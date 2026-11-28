@@ -12,10 +12,13 @@ import java.util.TreeMap;
 import org.junit.jupiter.api.Test;
 
 /**
- * 统计口径（监测项 M6）：能力缺口与真实加载器缺陷分开计数。
+ * 统计口径（监测项 M6）：能力缺口与真实加载器缺陷分开计数，且每条拒绝只进一个桶。
  *
  * <p>关键不变量由四条混合拒绝记录的可核对计数给出：缺口码即使 kind() 是 LOADER_DEFECT，
  * 也只进 CAPABILITY_GAP 桶，{@code count(LOADER_DEFECT)} 因此仍然是 1 而不是 2。
+ *
+ * <p>本轮把「多条件同时成立」的归属规则本身也锁住（口径文档 `docs/refusal-tally-rules.md`）：
+ * 优先级 {@code CAPABILITY_GAP} → 其它按 {@code kind()}，一条记录只计一次，{@code total()} 恒等于条数。
  */
 class RefusalTallyTest {
 
@@ -106,6 +109,182 @@ class RefusalTallyTest {
         assertEquals(1, tally.count(RefusalTally.Bucket.MOD_DEFECT));
         assertEquals(1, tally.count(RefusalTally.Bucket.MOD_CONFLICT));
         assertEquals(1, tally.count(RefusalTally.Bucket.LOADER_DEFECT));
+    }
+
+    /**
+     * 规则本身（而不是当前结果）：{@link RefusalTally#bucketOf} 给每条记录恰好一个桶，
+     * 混合语料做到「四桶之和 = 条数」「同一条记录在桶中恰好出现一次」「桶之并集 = 输入」，并含同码多条。
+     */
+    @Test
+    void everyRefusalLandsInExactlyOneBucketOfAMixedCorpus() {
+        LoadRefusal gapInherited = gap();
+        LoadRefusal gapScope = scopeGap();
+        LoadRefusal gapDuplicate = gap();
+        LoadRefusal unproven = unprovenLoaderDefect();
+        LoadRefusal modDefect = modDefect();
+        LoadRefusal conflict = conflict();
+        List<LoadRefusal> corpus =
+                List.of(gapInherited, unproven, gapScope, modDefect, gapDuplicate, conflict);
+
+        RefusalTally tally = RefusalTally.of(corpus);
+
+        assertEquals(corpus.size(), tally.total(), "total() 必须等于输入条数，一条记录不得被计两次");
+        int bucketSum = 0;
+        for (RefusalTally.Bucket bucket : RefusalTally.Bucket.values()) {
+            bucketSum += tally.count(bucket);
+        }
+        assertEquals(corpus.size(), bucketSum, "四桶计数之和必须等于输入条数");
+        assertEquals(3, tally.count(RefusalTally.Bucket.CAPABILITY_GAP), "同码两条也必须各计一次");
+        assertEquals(1, tally.count(RefusalTally.Bucket.LOADER_DEFECT));
+        assertEquals(1, tally.count(RefusalTally.Bucket.MOD_DEFECT));
+        assertEquals(1, tally.count(RefusalTally.Bucket.MOD_CONFLICT));
+
+        for (LoadRefusal refusal : corpus) {
+            int occurrences = 0;
+            for (RefusalTally.Bucket bucket : RefusalTally.Bucket.values()) {
+                for (LoadRefusal inBucket : tally.in(bucket)) {
+                    if (inBucket == refusal) {
+                        occurrences++;
+                    }
+                }
+            }
+            assertEquals(1, occurrences, () -> "同一条拒绝记录必须在桶中出现且只出现一次: " + refusal);
+            assertEquals(
+                    RefusalTally.bucketOf(refusal),
+                    bucketOfOccurrence(tally, refusal),
+                    "桶归属必须由 bucketOf 唯一决定，不能由调用方另算一遍");
+        }
+
+        int byCodeSum = 0;
+        for (int count : tally.byCode().values()) {
+            byCodeSum += count;
+        }
+        assertEquals(tally.total(), byCodeSum, "byCode 各计数之和必须等于 total()");
+        assertEquals(corpus.size(), unionOfBuckets(tally).size(), "四桶之并集必须逐条等于输入");
+    }
+
+    /**
+     * 「表面上同时满足两个条件」的可构造输入：能力缺口码 + 非加载器缺陷的归因证据。
+     *
+     * <p>{@link FailureClassifier} 校验的是归因证据本身是否完整，不校验「码与 kind 是否同类」，
+     * 因此 code 为缺口码、attribution 为 {@link Attribution.SingleModArtifact} 或
+     * {@link Attribution.ConflictWitness} 的记录可以被构造出来：本用例先断言它确实构造得出来
+     * （而不是"分类器拒绝这种组合，所以规则没必要"），再断言它只进缺口桶一次。
+     * 若按 kind 再计一次，缺口数会渗进 {@link RefusalTally.Bucket#MOD_DEFECT} /
+     * {@link RefusalTally.Bucket#MOD_CONFLICT}，且 {@code total()} 会大于记录条数。
+     */
+    @Test
+    void capabilityGapCodeWinsEvenWhenAnotherBucketConditionAlsoHolds() {
+        LoadRefusal gapWithLoaderKind = gap();
+        LoadRefusal gapWithModDefectKind = Refusals.refuse(new FailureClassifier.Draft(
+                CapabilityGapCodes.Code.MIXIN_TARGET_SCOPE_UNSUPPORTED.code(),
+                "examplemod",
+                "CLS-005",
+                "构造器注入目标超出 v1 能力边界，同时归因证据指向单个制品内部",
+                new Attribution.SingleModArtifact(
+                        "examplemod", "mixin 选择器规范", List.of("examplemod.mixins.json#/mixins"))));
+        LoadRefusal gapWithConflictKind = conflictAsCapabilityGap();
+
+        assertEquals(FailureKind.LOADER_DEFECT, gapWithLoaderKind.kind());
+        assertEquals(FailureKind.MOD_DEFECT, gapWithModDefectKind.kind(), "分类器不拒绝「缺口码 + 单制品归因」的组合");
+        assertEquals(FailureKind.MOD_CONFLICT, gapWithConflictKind.kind(), "分类器不拒绝「缺口码 + 冲突见证」的组合");
+        assertTrue(CapabilityGapCodes.isCapabilityGap(gapWithModDefectKind.code()));
+        assertTrue(CapabilityGapCodes.isCapabilityGap(gapWithConflictKind.code()));
+
+        RefusalTally tally =
+                RefusalTally.of(List.of(gapWithLoaderKind, gapWithModDefectKind, gapWithConflictKind));
+
+        assertEquals(3, tally.count(RefusalTally.Bucket.CAPABILITY_GAP), "缺口码优先于一切 kind");
+        assertEquals(0, tally.count(RefusalTally.Bucket.LOADER_DEFECT), "缺口不得渗进加载器缺陷计数");
+        assertEquals(0, tally.count(RefusalTally.Bucket.MOD_DEFECT), "缺口不得渗进模组缺陷计数");
+        assertEquals(0, tally.count(RefusalTally.Bucket.MOD_CONFLICT), "缺口不得渗进冲突计数");
+        assertEquals(3, tally.total(), "三条记录就是三，不得因为两个条件成立而变成六");
+        assertEquals(3, tally.in(RefusalTally.Bucket.CAPABILITY_GAP).size());
+        assertEquals(0, tally.in(RefusalTally.Bucket.MOD_CONFLICT).size());
+    }
+
+    /**
+     * 未登记的码按 kind 落桶——这正是「新码必须登记进 {@link CapabilityGapCodes}」的代价：
+     * 登记表是唯一入口，漏登记会让缺口静默落进缺陷桶，所以码表自检测试必须存在。
+     */
+    @Test
+    void unregisteredCodeFallsToItsKindBucket() {
+        LoadRefusal modDefect = modDefect();
+
+        assertFalse(CapabilityGapCodes.isCapabilityGap(modDefect.code()));
+        assertEquals(RefusalTally.Bucket.MOD_DEFECT, RefusalTally.bucketOf(modDefect));
+        assertEquals(0, RefusalTally.of(List.of(modDefect)).count(RefusalTally.Bucket.CAPABILITY_GAP));
+    }
+
+    /** 顺序确定性：同样的输入两种排列，计数完全相等（in() 保留输入顺序，因此只比计数与多重集）。 */
+    @Test
+    void countsDoNotDependOnInputOrder() {
+        List<LoadRefusal> forward = List.of(gap(), unprovenLoaderDefect(), gap(), modDefect(), conflict());
+        List<LoadRefusal> backward = List.of(conflict(), modDefect(), gap(), unprovenLoaderDefect(), gap());
+
+        RefusalTally first = RefusalTally.of(forward);
+        RefusalTally second = RefusalTally.of(backward);
+
+        assertEquals(first.byBucket(), second.byBucket(), "桶计数不得依赖输入顺序");
+        assertEquals(first.byCode(), second.byCode(), "码计数不得依赖输入顺序");
+        assertEquals(first.total(), second.total());
+        for (RefusalTally.Bucket bucket : RefusalTally.Bucket.values()) {
+            assertEquals(
+                    sortedDescriptions(first.in(bucket)),
+                    sortedDescriptions(second.in(bucket)),
+                    "桶内多重集不得依赖输入顺序: " + bucket.name());
+        }
+    }
+
+    private static RefusalTally.Bucket bucketOfOccurrence(RefusalTally tally, LoadRefusal refusal) {
+        for (RefusalTally.Bucket bucket : RefusalTally.Bucket.values()) {
+            for (LoadRefusal inBucket : tally.in(bucket)) {
+                if (inBucket == refusal) {
+                    return bucket;
+                }
+            }
+        }
+        throw new AssertionError("记录不在任何桶里: " + refusal);
+    }
+
+    private static List<LoadRefusal> unionOfBuckets(RefusalTally tally) {
+        List<LoadRefusal> union = new ArrayList<>();
+        for (RefusalTally.Bucket bucket : RefusalTally.Bucket.values()) {
+            union.addAll(tally.in(bucket));
+        }
+        return union;
+    }
+
+    private static List<String> sortedDescriptions(List<LoadRefusal> refusals) {
+        List<String> descriptions = new ArrayList<>();
+        for (LoadRefusal refusal : refusals) {
+            descriptions.add(refusal.code() + "|" + refusal.subject() + "|" + refusal.detail());
+        }
+        descriptions.sort(String::compareTo);
+        return descriptions;
+    }
+
+    private static LoadRefusal scopeGap() {
+        return Refusals.capabilityGap(
+                "mixin-preflight",
+                INVARIANT,
+                "CLS-005",
+                CapabilityGapCodes.Code.MIXIN_TARGET_SCOPE_UNSUPPORTED.code(),
+                "examplemod",
+                "成员 <init>()V 在宿主类是构造函数，v1 注入目标只覆盖方法级目标，不做构造器语义推断");
+    }
+
+    private static LoadRefusal conflictAsCapabilityGap() {
+        Attribution.ConflictWitness witness =
+                new Attribution.ConflictWitness(List.of("modalpha", "modbeta"), Map.of("modalpha", true, "modbeta", true));
+        LoadRefusal refusal = Refusals.refuse(new FailureClassifier.Draft(
+                CapabilityGapCodes.Code.MIXIN_TARGET_SIGNATURE_MISMATCH.code(),
+                "modalpha,modbeta",
+                "CLS-005",
+                "两条归属条件同时成立：缺口码配上完整冲突见证，用来验证优先级的唯一性",
+                witness));
+        assertInstanceOf(Attribution.ConflictWitness.class, refusal.attribution());
+        return refusal;
     }
 
     private static LoadRefusal gap() {

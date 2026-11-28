@@ -1,0 +1,144 @@
+# 拒绝统计的归属规则（RefusalTally）
+
+本文固定第四轮的两件事：多条件同时成立时一条拒绝记录**只进一个桶**的归属规则，以及两个插槽解析码
+（`MIXIN_TARGET_MEMBER_MALFORMED` / `MIXIN_TARGET_SCOPE_UNSUPPORTED`）在生产入口上的可达性结论。
+
+执行器：`dev.unimute.failure.RefusalTally`，规则的唯一实现处是 `RefusalTally.bucketOf(LoadRefusal)`。
+码表登记处：`dev.unimute.failure.CapabilityGapCodes`。
+
+## 1. 选定的口径
+
+**一条拒绝记录只进一个桶，优先级 `CAPABILITY_GAP` → 其它按 `kind()`。**
+
+即：`CapabilityGapCodes.isCapabilityGap(code)` 命中时进 `CAPABILITY_GAP`，无论它的
+`LoadRefusal.kind()` 是 `LOADER_DEFECT`、`MOD_DEFECT` 还是 `MOD_CONFLICT`；其余记录按 `kind()` 落桶。
+
+由此得到四条可执行的不变量（`RefusalTallyTest` 逐条断言）：
+
+1. `total()` 等于各桶计数之和，也等于输入拒绝记录条数；
+2. 同一个 `LoadRefusal` 在四个桶的 `in(bucket)` 里出现**恰好一次**（不重复计数）；
+3. `byCode()` 各计数之和等于 `total()`；
+4. 桶顺序固定为 `Bucket` 的声明顺序（`EnumMap`），码顺序按字符串升序（`TreeMap`）；同样的输入换一种排列，
+   `byBucket()`、`byCode()` 与每桶的多重集完全相等。`in(bucket)` 内部保留输入顺序，调用方的拒绝记录
+   本身已定序（`MixinPreflight` 按 code/subject 排序），所以最终输出仍是确定的。
+
+## 2. 为什么否决「多桶同时计数」
+
+「能力缺口码 + 其它桶条件同时成立」的记录不是假想：`FailureClassifier` 校验的是归因证据**本身**是否完整
+（`LoaderInternal` 可复现、`SingleModArtifact` 定位到制品内部、`ConflictWitness` 最小集成立），
+它不校验「码与归因是否同类」。因此下面三种记录都能用公开 API 构造出来，并由
+`RefusalTallyTest#capabilityGapCodeWinsEvenWhenAnotherBucketConditionAlsoHolds` 实测构造成功：
+
+- 缺口码 + `Attribution.LoaderInternal`（`kind()` = `LOADER_DEFECT`）：`Refusals.capabilityGap` 的常规形态；
+- 缺口码 + `Attribution.SingleModArtifact`（`kind()` = `MOD_DEFECT`）；
+- 缺口码 + `Attribution.ConflictWitness`（`kind()` = `MOD_CONFLICT`）。
+
+让一条记录同时进两个桶，会同时坏掉三件事：
+
+1. **缺口数渗进缺陷数**。缺口是「我们没实现」（CLS-005 的默认拒绝），缺陷是「加载器有 bug / 模组有 bug」。
+   两类混计后，缺陷计数不再能被当作缺陷证据阅读——这正是 M6 要求独立计数的原因。
+2. **总拒绝数大于拒绝记录条数**。`total()` 不再等于输入条数，审计者无法用「记录条数」核对统计表，
+   任何以 `total()` 为分母的比例都失去意义。
+3. **同一个对象被计两次**，`in(bucket)` 的并集出现重复元素，「每条拒绝对应一条记录」的对照关系断裂。
+
+反过来，单桶归属的代价只有一条，而且必须写明：**缺口码下的 `kind()` 信息在统计口径里被压掉了**。
+需要区分「缺口在归因上属谁」时，回到 `LoadRefusal.kind()` 逐条读，不靠桶计数。这是有意的取舍：
+桶回答「这次拒绝是谁的问题导致我们没装上」，`kind()` 回答「按三分法证据它归谁」。
+
+## 3. 未来新增码怎么归类
+
+`CapabilityGapCodes` 的登记表是**唯一入口**：
+
+- 新增一个 `MIXIN_TARGET_*` 能力缺口码，必须同时加进 `CapabilityGapCodes.Code` 枚举与 `REGISTERED` 清单，
+  两者不一致会在类初始化时抛 `IllegalStateException`，`CapabilityGapCodesTest#registeredSetMatchesDeclaredCodesExactly`
+  也会失败；
+- 未登记的码不会进缺口桶。`CapabilityGapCodes.isCapabilityGap` 对未知码返回 `false`（不猜测），
+  于是该记录按 `kind()` 落桶——缺口会静默落进缺陷桶。这条代价由
+  `RefusalTallyTest#unregisteredCodeFallsToItsKindBucket` 用一条真实的模组缺陷码显式写出来。
+
+由此推论：**新增缺口码而不登记 = 统计口径错误，且不会有任何运行时提示**。所以「登记」不是可选的文档动作，
+它是本规则的一部分。
+
+## 4. 生产可达性（必做 4）
+
+判定通道只有一条：`LoaderPipeline.loadAgainstHostJar(List<Path> modJars, Path hostJar)`。
+宿主 jar 在测试里合成（只含 `net/minecraft/client/MinecraftClient`），模组制品用 ASM 现场写出真实注解字节码
+（`@Mixin(value = MinecraftClient.class)` + `@Inject(method = {...})`），选择器字符串原样写进注解。
+执行器：`dev.unimute.preflight.ProductionPathCodesTest`。
+
+### 4.1 `MIXIN_TARGET_SCOPE_UNSUPPORTED`：生产可达（已补能触发的生产输入）
+
+结论：**可达，已用生产入口实测**。前置拦截码：无。
+
+| 输入（`@Inject.method` 选择器） | 生产路径实际码 | 用例 |
+| --- | --- | --- |
+| `<init>()V` | `MIXIN_TARGET_SCOPE_UNSUPPORTED` | `ProductionPathCodesTest#constructorSelectorReachesScopeUnsupportedThroughThePipeline` |
+| `<clinit>()V` | `MIXIN_TARGET_SCOPE_UNSUPPORTED` | `ProductionPathCodesTest#staticInitializerSelectorReachesScopeUnsupportedThroughThePipeline` |
+
+链路是：`MixinClassReader` 只要求选择器含 `(`，构造器选择器照常记成注入目标 →
+`MixinPreflight` 调注册表 → `JarInjectionTargetRegistry` 在格式检查之后、类解析之前判出范围限制。
+两条记录的 `kind()` 都是 `LOADER_DEFECT`，但在 `RefusalTally` 里进 `CAPABILITY_GAP`，
+即 `ProductionPathCodesTest#productionRefusalsOfBothCodesLandInTheCapabilityGapBucket` 断言的四桶计数 1/0/0/0。
+
+### 4.2 `MIXIN_TARGET_MEMBER_MALFORMED`：分层可达——含括号的畸形选择器可达，缺括号的被前置拦截
+
+结论：**可达，但只覆盖「含括号的畸形选择器」这一子集**；`MixinClassReader` 只要求选择器包含 `(`，
+所以不含括号的选择器根本到不了注册表，被转换阶段以 `UNMAPPED_DECLARATIONS` 拦下。**没有放宽转换阶段的校验**。
+
+| 输入（`@Inject.method` 选择器） | 生产路径实际码 | 用例 |
+| --- | --- | --- |
+| `(I)V`（缺方法名） | `MIXIN_TARGET_MEMBER_MALFORMED` | `ProductionPathCodesTest#malformedSelectorWithParenthesisReachesMalformedThroughThePipeline` |
+| `tick()Vgarbage`（描述符夹带多余内容） | `MIXIN_TARGET_MEMBER_MALFORMED` | 同上 |
+| `tick`（缺描述符括号） | `UNMAPPED_DECLARATIONS`（转换阶段） | `ProductionPathCodesTest#selectorWithoutParenthesisIsInterceptedBeforePreflight` |
+
+`tick` 这条是本轮刻意锁住的分层：`MixinClassReader` 把 `injection-selector-without-descriptor` 记成未映射声明，
+`FabricConverter` 因 `unmappedDeclarations` 非空按 CLS-006 拒绝，`MixinPreflight` 根本没有被调用。
+用例同时断言拒绝列表里没有 `MIXIN_TARGET_MEMBER_MALFORMED`，防止将来有人为了让 MALFORMED 更"可达"
+而去放宽转换阶段的校验——那会让没有描述符的选择器被猜成一个具体注入点，违反 CLS-006。
+
+### 4.3 已知缺陷：截断的描述符逃出注册表，抛未捕获运行时异常
+
+`tick(`、`tick(I)`、`tick()`（有括号但描述符缺返回类型）这三种形态**没有**给出
+`MIXIN_TARGET_MEMBER_MALFORMED`，而是让 `LoaderPipeline.loadAgainstHostJar` 抛出
+`java.lang.StringIndexOutOfBoundsException`：
+
+```
+at org.objectweb.asm.Type.getReturnType(Type.java:...)
+at dev.unimute.preflight.host.JarInjectionTargetRegistry.canonicalDescriptor(JarInjectionTargetRegistry.java:248)
+at dev.unimute.preflight.host.JarInjectionTargetRegistry.resolve(JarInjectionTargetRegistry.java:78)
+at dev.unimute.preflight.MixinPreflight.collectUnresolvedTargets(MixinPreflight.java:79)
+```
+
+原因：`resolve` 只捕获 `IllegalArgumentException`，而 ASM 对截断描述符抛的是
+`StringIndexOutOfBoundsException`（`Type.getReturnType` 直接对字符串取下标）。这是一条真实的生产缺陷：
+畸形输入没有变成「默认拒绝」，而是变成了一次崩溃。修复属于 `preflight/**` 主代码的持有者（不在本轮的写入权限内），
+建议把捕获类型放宽到能覆盖 ASM 的截断失败，并把
+`ProductionPathCodesTest#truncatedDescriptorEscapesCanonicalizationAsRuntimeException` 改为断言 MALFORMED 拒绝记录。
+本用例当前如实断言的**是这个缺陷本身**，不是期望行为。
+
+## 5. 测试映射
+
+| 判定 | 用例 |
+| --- | --- |
+| 混合语料每条恰好一个桶、四桶之和 = 条数、桶互不相交、并集 = 输入、含同码多条 | `RefusalTallyTest#everyRefusalLandsInExactlyOneBucketOfAMixedCorpus` |
+| 「表面同时满足两个条件」的输入可构造，且只进缺口桶一次 | `RefusalTallyTest#capabilityGapCodeWinsEvenWhenAnotherBucketConditionAlsoHolds` |
+| 未登记码按 `kind()` 落桶（登记表是唯一入口的代价） | `RefusalTallyTest#unregisteredCodeFallsToItsKindBucket` |
+| `byCode` 之和 = `total()`、顺序与输入排列无关 | `RefusalTallyTest#everyRefusalLandsInExactlyOneBucketOfAMixedCorpus` / `#countsDoNotDependOnInputOrder` / `#bucketAndCodeOrderingIsFixed` |
+| 缺口不并入加载器缺陷（M6） | `RefusalTallyTest#capabilityGapsAreNeverFoldedIntoLoaderDefects` |
+| `SCOPE_UNSUPPORTED` 生产可达（构造器 / 静态初始化器） | `ProductionPathCodesTest#constructorSelectorReachesScopeUnsupportedThroughThePipeline` / `#staticInitializerSelectorReachesScopeUnsupportedThroughThePipeline` |
+| `MALFORMED` 生产可达（含括号的畸形选择器） | `ProductionPathCodesTest#malformedSelectorWithParenthesisReachesMalformedThroughThePipeline` |
+| 缺括号选择器在转换阶段被拦截（分层锁住） | `ProductionPathCodesTest#selectorWithoutParenthesisIsInterceptedBeforePreflight` |
+| 截断描述符的现有缺陷（过渡证据） | `ProductionPathCodesTest#truncatedDescriptorEscapesCanonicalizationAsRuntimeException` |
+| 生产路径上的这两个码进缺口桶 | `ProductionPathCodesTest#productionRefusalsOfBothCodesLandInTheCapabilityGapBucket` |
+
+## 6. 已知边界与「只记录、不修」
+
+- **`kind()` 与 `code()` 的一致性不做交叉校验。** `FailureClassifier` 放行「缺口码 + 非加载器归因」的组合，
+  `RefusalTally` 也不拦。不在统计层加这条校验：统计的职责是计数，不是定责校验；在统计里加校验只会把
+  分类器的漏洞藏进计数代码。是否要在 `FailureClassifier` 里禁止该组合（缺口码必须配 `LoaderInternal`）
+  留给分类器的持有者判断。
+- **`in(bucket)` 保留输入顺序而非内部排序。** 桶内顺序因此依赖调用方的序；`total()` / `byBucket()` / `byCode()`
+  仍与顺序无关。这一不变式写在 `RefusalTally` 的类注释里。
+- **截断描述符的崩溃**（4.3）只记录、不修，理由是本轮对 `preflight/**` 主代码没有写入权限。
+- **`@Inject` 的 `at` 属性不被读取**（既有能力边界，非本轮引入）：真实 Mixin 的 `@Inject` 必带 `at`，
+  转换器目前只读 `method`，因此本文的生产可达性结论对「选择器形态」成立，不覆盖 `at` 语义。

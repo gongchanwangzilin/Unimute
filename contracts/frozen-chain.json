@@ -80,5 +80,15 @@
     "parentCommit" : "50aa0b8836a2914d325b06eb5bb28da0c160ad28",
     "changed" : [ "src/test/java/dev/unimute/boot/BootRefusalTest.java", "src/test/java/dev/unimute/boot/CommandPlannerTest.java" ],
     "reason" : "CLS-006 归档：新增 2 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/boot/CommandPlannerTest.java 与 BootRefusalTest.java"
+  }, {
+    "seq" : 9,
+    "version" : "1.2.36",
+    "manifestSha256" : "eef113732271aa53b8a571bfcb27b89be1eae8b18db2e4cb18caf7956811b532",
+    "anchorSha256" : "7a02fa19ea290e0e57e243b6c85631c3eaa02630754d389870e9eb970c99945f",
+    "previousEntrySha256" : "04c4b7e388f941c5e55bd0d5680f3049e934283251d2e48e6477ed4ac7e41db3",
+    "commit" : "410f4896d7c34fc77aab4537d5c22407ffebc7c7",
+    "parentCommit" : "74a4dfa34bcfb5f6f5067a3b74f708f46023e3a0",
+    "changed" : [ "src/test/java/dev/unimute/adapt/registry/RegistryCallParserTest.java" ],
+    "reason" : "CLS-006 归档：新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/adapt/registry/RegistryCallParserTest.java"
   } ]
 }

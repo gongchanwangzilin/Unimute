@@ -13,6 +13,7 @@
 | `SC004` | catch 块内以默认值兜底返回 | CLS-003 | 同上 |
 | `SC005` | `Objects.isNull(...)` / `Objects.nonNull(...)` 守卫分支静默退出或返回默认值 | CLS-003 | `src/test/resources/staticcheck/gap/GapViolations.java` |
 | `SC006` | `Optional.isEmpty()` / `Optional.isPresent()` 守卫分支静默退出或返回默认值 | CLS-003 | 同上 |
+| `SC007` | sealed 结果类型的失败分支未消费（default 不抛、覆盖不全、case 空体或仅 break） | CLS-015 | `src/test/resources/staticcheck/gap/SealedViolations.java` |
 
 第一轮声明的两个缺口里，`Objects.isNull/nonNull` 与 `Optional` 空值守卫在第二轮补上（SC005 / SC006），
 各自的命中样本、合规样本与范围边界样本都在 `src/test/resources/staticcheck/gap/` 下，由
@@ -51,6 +52,59 @@ javac 在这里只 parse 不 analyze（`RuleScanner` 拿到的是 `JavacTask.par
 才会被覆盖。`FabricConverter` 的 `Optional<String> id = textual("id"); if (id.isEmpty()) { return modDefect(...); }`
 是这条路径的真实例子：命中形态成立，但分支返回的是拒绝记录构造调用，不属于默认值，因此不报——规则与现有代码
 形态是吻合的，不是靠豁免。
+
+## SC007：sealed 结果类型的失败分支必须被消费
+
+sealed 类型把「失败也是一等结果」写进了类型：只要 `switch` 能把失败分支悄悄丢掉，sealed 就只是形式上的改进。
+SC007 把「丢掉」变成可判定的事实（条款 `CLS-015`）。
+
+### 判定条件
+
+规则先为每个 `switch` 语句 / `switch` 表达式求出选择子的**声明类型**，只有当该声明类型命中跨文件 sealed 索引时
+才参与判定。命中后，以下任一条成立即报 SC007：
+
+1. **有 `default`，但 default 体没有 `throw`。** 未匹配的分支被静默吞掉（返回默认值、赋值、`break`、空体都算）。
+   发现指向 `default` 行。
+2. **没有 `default`，且 case 标签没有覆盖索引里的全部 permitted 子类型。** 被漏掉的子类型即被丢弃的失败分支；
+   发现指向 `switch` 行，并在消息里列出缺失的子类型（按全名排序）。
+3. **某个 case 匹配了却不处理。** case 体为空、或只有 `break` / 空语句即违规；发现指向该 case 行。
+   规则式（`->`）case 的空体一律违规；语句式（`:`）case 的空体若是标签分组的落穿
+   （`case A: case B: 处理;`），由下一个 case 处理，不报。
+
+### 通过的形态
+
+- `default -> throw ...`、`default: throw ...;`，以及 `default -> { ...; throw ...; }`（throw 在 case 体顶层）；
+- 无 `default` 但 case 覆盖全部 permitted 子类型（含一个 case 同时列出多个标签：`case Ok ok, Bad bad -> ...`）；
+- 语句式落穿分组与「处理语句 + break」。
+
+合规样本见 `src/test/resources/staticcheck/gap/SealedCleanSample.java`，三种违规形态的命中样本见
+`SealedViolations.java`，两者都由 `dev.unimute.check.SealedFailureBranchTest` 断言（命中行集合与
+`// expect: SC007` 标记逐项相等，少报、多报、指错行都失败）。
+
+### 跨文件 sealed 索引
+
+sealed 与 permitted 子类型可能分散在不同文件里，单个编译单元看不出全集，所以索引由 `StaticCheckRunner` 在
+**解析完全部单元之后**一次性构建（`RuleScanner.SealedIndex.of`），再分发给每个单元的扫描：
+
+- 索引键是 sealed 类型的全名，值是 permitted 子类型的全名集合（`permits` 子句解析结果）；
+- 没有 `permits` 子句时，用密封类型体内的嵌套子类型补齐；
+- 索引按全名排序、permitted 集合去重排序，结果与文件遍历顺序无关（确定性）；
+- 任何一个 permitted 子类型解析不到，该 sealed 类型整体不进索引——覆盖度不可判定就不判定，
+  而不是猜一个覆盖集。
+
+### 明确不判定的范围
+
+- **选择子必须是标识符**（忽略外层括号）。`switch (readHeader(line))`、`switch ((Signal) payload)` 这类
+  方法调用 / 强制转型选择子不判定：它们要在语法层判定类型归属，需要类型镜像，而本检查器只 parse 不 analyze。
+  `SealedOutOfScope.java` 是这条边界的可执行证据。
+- **声明类型必须命中索引**。校验范围只覆盖同一批输入里的源码；sealed 类型来自第三方 jar（或不在本次检查的
+  文件集合里）时不在索引内，因此不判定。
+- **声明类型必须可静态解析**：变量声明（局部变量、参数、字段、record 组件、for / catch 参数）、且按最内层作用域
+  取第一个同名声明。泛型通配（`List<? extends Outcome>` 的泛型实参）、`var` 推断、跨文件的字段不判定。
+- **类型名解析有歧义时不判定**：多个同名候选（例如不同包下的 `Result`）且没有 import / 包 / 外层类可以消歧时，
+  规则返回「不判定」，而不是挑一个。
+- **`default` 体只认顶层 `throw` 语句存在**，不对异常类型做语义判定；嵌套在 `if` 里的 `throw` 不算覆盖。
+- 判定是纯语法的：不追踪数据流，也不判断 `throw` 是否可达。
 
 ## 唯一合法的失败出路
 

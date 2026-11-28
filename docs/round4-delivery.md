@@ -7,7 +7,7 @@
 
 | 必做项 | 合入内容 | 入口文件 | 对应测试 |
 | --- | --- | --- | --- |
-| 必做 1 真实 NeoForge 端到端 | 真实 Modrinth 制品走 `LoaderPipeline`；沿途修三条根因：`@Mod` 构造器取**实测 descriptor**、`${file.jarVersion}` 从 MANIFEST 解析、toml 行内注释与多行字面量 | `convert/NeoForgeConverter.java`、`depend/NeoForgeModsToml.java` | `convert/RealArtifactTest`（9 例全执行）、`convert/NeoForgeConverterTest`、`docs/neo-forge-capabilities.md` |
+| 必做 1 真实制品端到端（NeoForge 为主，附 Fabric/Forge 各一） | 真实 Modrinth 制品走 `LoaderPipeline`；沿途修三条根因：`@Mod` 构造器取**实测 descriptor**、`${file.jarVersion}` 从 MANIFEST 解析、toml 行内注释与多行字面量 | `convert/NeoForgeConverter.java`、`depend/NeoForgeModsToml.java` | `convert/RealArtifactTest`（9 例全执行）、`convert/NeoForgeConverterTest`、`docs/neo-forge-capabilities.md` |
 | 必做 2 多桶归属规则写死 | 单桶归属、优先级 `CAPABILITY_GAP → kind`、总数恒等于条数、桶间互斥；否决多桶计数的理由 | `failure/RefusalTally.java`、`docs/refusal-tally-rules.md` | `failure/RefusalTallyTest`（新增 5 例，含两条「表面多条件」输入） |
 | 必做 3 统计标注规则入册 | `AGENTS.md` 第 10 条 + `docs/delivery-template.md` + `CLS-017` 执行器；round3 统计表补「非真实模组语料」，原句保留 | `AGENTS.md`、`docs/delivery-template.md` | `contract/DeliveryDocLabelTest`（正反样本各两例） |
 | 必做 4 两码生产可达性 | `SCOPE_UNSUPPORTED` 与 `MEMBER_MALFORMED` 都能从 `LoaderPipeline` 触发；`tick`（缺括号）由转换阶段前置拦截这一点也写成测试 | `test/preflight/ProductionPathCodesTest.java` | 同上 |
@@ -62,6 +62,8 @@ S2 自行裁定「多桶同时成立不可能」的边界，S3 自行界定「�
 | `curios-neoforge-9.6.1+1.21.1.jar` | `84188457b9ef22e7` | 0.41 MB | REFUSED | `UNMAPPED_DECLARATIONS`（28 条） |
 | `jei-1.21.1-neoforge-19.76.1.483.jar` | `84d497eb971c0cc2` | 6.77 MB | REFUSED | `UNMAPPED_DECLARATIONS`（4 条：`ordering="AFTER"` 等） |
 | `balm-neoforge-1.21.1-21.0.67.jar` | `eaae887582a67a02` | 0.75 MB | REFUSED | `NEOFORGE_ENTRYPOINT_AMBIGUOUS`（两个 `@Mod` 类） |
+| `ferritecore-7.0.3-fabric.jar`（Fabric） | `98c3ab1d5aab8f14` | 0.12 MB | REFUSED | `UNMAPPED_DECLARATIONS`（95 条，首条 `environment`） |
+| `ForgeConfigAPIPort-v21.1.6-1.21.1-Forge.jar`（Forge） | `c83919bbb24e6aeb` | 0.28 MB | REFUSED | `SOURCE_LOADER_UNSUPPORTED`（能力缺口桶，归因 LOADER_DEFECT） |
 
 这是**样本**，不是全网拒绝率：六个制品只覆盖 NeoForge 1.21.1 的高下载量区段，且结论停在「转换阶段的具体码」，
 不代表更多模组会得到同一分布。真实语料的更大取样见 `docs/real-mod-corpus.md`。

@@ -8,7 +8,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import dev.unimute.failure.CapabilityGapCodes;
+import dev.unimute.failure.FailureKind;
 import dev.unimute.failure.LoadRefusal;
+import dev.unimute.failure.RefusalTally;
 import dev.unimute.host.LoaderPipeline;
 import dev.unimute.ir.UmIr;
 import dev.unimute.testsupport.ModJarBuilder;
@@ -65,6 +67,8 @@ class RealArtifactTest {
     private static final String BALM = "balm-neoforge-1.21.1-21.0.67.jar";
     private static final String JEI = "jei-1.21.1-neoforge-19.76.1.483.jar";
     private static final String CURIOS = "curios-neoforge-9.6.1%2B1.21.1.jar";
+    private static final String FERRITE_CORE = "ferritecore-7.0.3-fabric.jar";
+    private static final String FORGE_CONFIG_API_PORT = "ForgeConfigAPIPort-v21.1.6-1.21.1-Forge.jar";
 
     private static final String HOST_ENTRY = "net/minecraft/client/MinecraftClient.class";
     private static final String MOD_CLASS = "com.example.neoforge.NeoExampleMod";
@@ -394,6 +398,38 @@ class RealArtifactTest {
         return recipe.toString();
     }
 
+    /**
+     * Fabric 与 Forge 各一个真实制品：它们用来钉住两条「跨加载器」结论——
+     * Fabric 制品走 FabricConverter（当前白名单太窄，停在 UNMAPPED_DECLARATIONS），
+     * Forge 制品没有转换器，必须按能力缺口 {@code SOURCE_LOADER_UNSUPPORTED} 拒绝，而不是判成模组缺陷。
+     */
+    @Test
+    void fabricAndForgeArtifactsReachTheirOwnConclusions(@TempDir Path directory) throws IOException {
+        Map<String, Path> jars = realArtifacts();
+        Path host = hostJar(directory.resolve("host"));
+        assumeTrue(jars.containsKey(FERRITE_CORE) && jars.containsKey(FORGE_CONFIG_API_PORT),
+                () -> "缺少跨加载器样本，跳过；目录 " + MODS_DIR + "，下载配方见 docs/real-mod-corpus.md");
+
+        LoaderPipeline.Verdict fabric = LoaderPipeline.loadAgainstHostJar(List.of(jars.get(FERRITE_CORE)), host);
+        LoaderPipeline.Verdict forge = LoaderPipeline.loadAgainstHostJar(List.of(jars.get(FORGE_CONFIG_API_PORT)), host);
+
+        LoaderPipeline.Verdict.Refused fabricRefused =
+                assertInstanceOf(LoaderPipeline.Verdict.Refused.class, fabric, () -> describe(FERRITE_CORE, fabric));
+        assertEquals("UNMAPPED_DECLARATIONS", fabricRefused.refusals().get(0).code(),
+                "真实 Fabric 制品当前停在未映射声明，这是已声明的能力边界: " + describe(FERRITE_CORE, fabric));
+        assertTrue(fabricRefused.refusals().get(0).detail().contains("fabric.mod.json"),
+                "拒绝理由必须点明是哪份元数据里的声明没有被搬运");
+
+        LoaderPipeline.Verdict.Refused forgeRefused =
+                assertInstanceOf(LoaderPipeline.Verdict.Refused.class, forge, () -> describe(FORGE_CONFIG_API_PORT, forge));
+        assertEquals("SOURCE_LOADER_UNSUPPORTED", forgeRefused.refusals().get(0).code(),
+                "Forge 制品没有转换器，必须是能力缺口码: " + describe(FORGE_CONFIG_API_PORT, forge));
+        assertEquals(FailureKind.LOADER_DEFECT, forgeRefused.refusals().get(0).kind(),
+                "模组本身合法、缺的是我们的转换器，归因必须是加载器缺陷");
+        assertEquals(1, forgeRefused.tally().count(RefusalTally.Bucket.CAPABILITY_GAP),
+                "该拒绝必须计入能力缺口桶，不得混进加载器缺陷或模组缺陷统计");
+    }
+
     private static Map<String, String> orderedArtifacts() {
         Map<String, String> artifacts = new LinkedHashMap<>();
         artifacts.put(
@@ -412,6 +448,10 @@ class RealArtifactTest {
         artifacts.put(
                 "curios-neoforge-9.6.1%2B1.21.1.jar",
                 "84188457b9ef22e74113f1856fca7ffeb1195445627bfdf976f2e3006f0f3f5b");
+        artifacts.put(
+                FERRITE_CORE, "98c3ab1d5aab8f14b5d082d3f1a467727fd335f02d124555c94339761c4c18f2");
+        artifacts.put(
+                FORGE_CONFIG_API_PORT, "c83919bbb24e6aeb46df2c3fa79e1ef268b38571b11b20a510307ed58ff701e1");
         return Collections.unmodifiableMap(artifacts);
     }
 }

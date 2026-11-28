@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.15",
+  "frozenVersion" : "1.2.16",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "修正 DeliveryDocLabelTest：只把「表头+分隔行」当统计表，避免正文提到 CAPABILITY_GAP 就被误判",
+    "reason" : "第四轮补充：RealArtifactTest 纳入 Fabric/Forge 各一个真实制品（跨加载器结论钉死）",
     "added" : [ ],
-    "changed" : [ "src/test/java/dev/unimute/contract/DeliveryDocLabelTest.java（a1ca9a056b467c306ee0ae8d98077fb6cad88d5b9406975f6757c4a0c30746c4 → fff7abdb64dfe5752f98bc4328f8d0ea78fa1cb2bea70fac566467ef9bd18f32）" ],
+    "changed" : [ "src/test/java/dev/unimute/convert/RealArtifactTest.java（8caf5192321f06be24ff5a3dc761eaab1bcdb6eefb10859f2a5925d73224944f → e0e01714fab91c10c53508dd5d68a5d00b375af6880b977ebe1b64f86a6b6fcb）" ],
     "removed" : [ ]
   },
   "files" : [ {
@@ -118,7 +118,7 @@
     "sha256" : "bbffb440f32c4d9a224566707b8392c9d29dd88d06c127b29e3ad6a6789542aa"
   }, {
     "path" : "src/test/java/dev/unimute/convert/RealArtifactTest.java",
-    "sha256" : "8caf5192321f06be24ff5a3dc761eaab1bcdb6eefb10859f2a5925d73224944f"
+    "sha256" : "e0e01714fab91c10c53508dd5d68a5d00b375af6880b977ebe1b64f86a6b6fcb"
   }, {
     "path" : "src/test/java/dev/unimute/decision/ChecklistVersionTest.java",
     "sha256" : "f66a12fed2118d88c042b53c9a188f83ca86d3746013bcb2fe77b41cacc14d97"

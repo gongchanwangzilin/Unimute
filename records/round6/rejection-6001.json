@@ -1,0 +1,73 @@
+{
+  "recordType": "REJECTION",
+  "recordId": "REJ-6001",
+  "round": 6,
+  "phase": "第四轮验收的人工复核：两条历史记录自述不实，按勘误通道更正",
+  "producer": {
+    "role": "MAIN_AI",
+    "ref": "main-ai/round6"
+  },
+  "artifact": {
+    "kind": "RECORD",
+    "ref": "records/round4/monitoring-4001.json",
+    "paths": [
+      "records/round4/monitoring-4001.json",
+      "records/round4/rejection-4001.json",
+      "docs/round3-delivery.md"
+    ]
+  },
+  "clauses": [
+    "CLS-012",
+    "CLS-010"
+  ],
+  "defectSummary": "MON-4001 声称冻结清单「新增 10 项、变更 11 项、移除 0 项」，按 contracts/frozen-files.json 的 path+sha256 在 23bf9ba → d9808da 之间复算是新增 16、变更 13、移除 0；REJ-4001 的第一条证据引用的是跑完即删、已无法复核的临时探针 dev.unimute.check.TmpSealedProbeTest。两条都属于记录自述与实际不符，按 CLS-012 的可追溯要求必须更正。 另有一条文档出入：docs/round3-delivery.md 的「五种真实输入实测」被第四轮改成「五种输入取数」，而 docs/round4-delivery.md 却写成「原句保留」，交付清单与事实不符。",
+  "evidence": [
+    {
+      "kind": "MANUAL_READ",
+      "ref": "records/round4/monitoring-4001.json",
+      "observation": "notes 字段声称「新增 10 项、变更 11 项、移除 0 项」，与清单条目在 23bf9ba → d9808da 之间的实际差异（新增 16、变更 13、移除 0）不一致。"
+    },
+    {
+      "kind": "DIFF",
+      "ref": "d9808da",
+      "observation": "按 contracts/frozen-files.json 的 path+sha256 逐条比对 23bf9ba 与 d9808da：新增 16、变更 13、移除 0；1aecbe2 → d9808da 为新增 14、变更 13、移除 0。"
+    },
+    {
+      "kind": "TEST_FAILURE",
+      "ref": "dev.unimute.decision.RealRecordsTest#everyRealDecisionRecordValidates",
+      "observation": "强化证据校验后，REJ-4001 里指向已删除探针的证据条目无法解析，记录校验失败——这正好反证原来的证据不可复核。"
+    },
+    {
+      "kind": "MANUAL_READ",
+      "ref": "docs/round3-delivery.md",
+      "observation": "第四节统计表前的句子是「本轮用一轮临时探针（跑完即删，未入库）对 LoaderPipeline 的五种输入取数。」，原文的「真实输入实测」已被替换；而 docs/round4-delivery.md 的第三节却写成「原句保留」，两处不一致。"
+    }
+  ],
+  "corrections": [
+    {
+      "action": "AMEND_RECORD",
+      "commandId": "gradle.test",
+      "target": "records/round4/monitoring-4001.json：notes 补勘误，按清单条目复算改为新增 16、变更 13、移除 0，并保留原文引述",
+      "expectation": "记录里的数量与冻结清单的实际差异一致，且勘误本身可追溯到 REJ-6001"
+    },
+    {
+      "action": "AMEND_RECORD",
+      "commandId": "gradle.test",
+      "target": "records/round4/rejection-4001.json：证据 ref 从 dev.unimute.check.TmpSealedProbeTest 换成 SealedFailureBranchTest#constantFallbackIsReportedOnTheCaseLine",
+      "expectation": "证据指向可复跑的用例而不是已删除的临时探针，同一判定仍有证据"
+    },
+    {
+      "action": "FIX_CODE",
+      "commandId": "gradle.test",
+      "target": "DecisionRecordValidator#checkEvidence 与 #checkSummaryIsBackedByEvidence：evidence 逐条解析（路径/符号/失败码/提交 sha），叙述里提到的仓库文件必须出现在证据里",
+      "expectation": "伪造证据或与证据脱节的叙述被判失败，而不是整段跳过"
+    },
+    {
+      "action": "AMEND_RECORD",
+      "commandId": "gradle.test",
+      "target": "docs/round3-delivery.md：在统计表所在小节补勘误块，写明原文「五种真实输入实测」、改动者、理由与 REJ-6001 编号",
+      "expectation": "文档读者能看到原文是什么、谁改的、为什么改，不再需要从提交历史里反推"
+    }
+  ],
+  "disposition": "REJECTED"
+}

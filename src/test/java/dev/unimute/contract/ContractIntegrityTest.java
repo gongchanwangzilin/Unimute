@@ -1,6 +1,8 @@
 package dev.unimute.contract;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -13,6 +15,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -37,8 +40,9 @@ class ContractIntegrityTest {
     private static final String ANCHOR = "contracts/frozen-files.anchor.json";
 
     /** 覆盖率扫描范围；这两个文件本身是信任根，不登记在册（清单无法登记自己）。 */
-    private static final List<String> COVERAGE_ROOTS = List.of("schema", "contracts");
-    private static final Set<String> COVERAGE_EXEMPT = Set.of(MANIFEST, ANCHOR);
+    private static final List<String> COVERAGE_ROOTS = List.of("schema", "contracts", "records");
+    /** 信任链自身：清单、锚文件与重算链互相锚定，无法登记自己的哈希。 */
+    private static final Set<String> COVERAGE_EXEMPT = Set.of(MANIFEST, ANCHOR, "contracts/frozen-chain.json");
 
     @Test
     void frozenContractFilesAreUnmodified() throws IOException {
@@ -269,6 +273,140 @@ class ContractIntegrityTest {
 
         assertTrue(checkAnchor(directory).stream().anyMatch(problem -> problem.contains("冻结清单已被改动")),
                 "改写清单里的理由必须被锚文件抓到");
+    }
+
+    /** 理由里的数字必须与本次 diff 一致，否则重算就是把任意改动套上一句好听话。 */
+    @Test
+    void reasonCountsMustMatchTheActualDiff() {
+        IllegalArgumentException mismatch = assertThrows(
+                IllegalArgumentException.class,
+                () -> ContractFreezer.requireReasonMatchesDiff(
+                        "新增 6 项、变更 0 项、移除 0 项：CLS-016 相关调整", List.of("a", "b"), List.of(), List.of()));
+        assertTrue(mismatch.getMessage().contains("不符"), mismatch.getMessage());
+
+        IllegalArgumentException uncited = assertThrows(
+                IllegalArgumentException.class,
+                () -> ContractFreezer.requireReasonMatchesDiff(
+                        "新增 0 项、变更 1 项、移除 0 项：CLS-016 相关调整", List.of(), List.of("src/x.java"), List.of()));
+        assertTrue(uncited.getMessage().contains("点名至少一个本次变动的"), uncited.getMessage());
+
+        ContractFreezer.requireReasonMatchesDiff(
+                "新增 0 项、变更 1 项、移除 0 项：src/x.java 的 CLS-016 执行器同步",
+                List.of(),
+                List.of("src/x.java"),
+                List.of());
+    }
+
+    /** 历史记录只增不改：就地改写必须被拒绝，只有 AMEND_RECORD 点名时才放行。 */
+    @Test
+    void recordRewritesAreRejectedUnlessAmended(@TempDir Path directory) throws IOException {
+        Path records = Files.createDirectories(directory.resolve("records/round9"));
+        Files.writeString(records.resolve("monitoring-9001.json"), "{\"outcome\":\"FAIL\"}");
+
+        IllegalArgumentException refused = assertThrows(
+                IllegalArgumentException.class,
+                () -> ContractFreezer.requireNoRecordRewrites(
+                        List.of("records/round9/monitoring-9001.json"), directory));
+        assertTrue(refused.getMessage().contains("只增不改"), refused.getMessage());
+
+        Files.writeString(
+                records.resolve("rejection-9001.json"),
+                """
+                {"recordType":"REJECTION","corrections":[{"action":"AMEND_RECORD",
+                  "target":"records/round9/monitoring-9001.json 的勘误"}]}
+                """);
+        ContractFreezer.requireNoRecordRewrites(List.of("records/round9/monitoring-9001.json"), directory);
+    }
+
+    /** 删除既有测试方法必须点名方法名，而不是只给一条哈希失配。 */
+    @Test
+    void deletedTestMethodsAreNamedInTheFailure() throws IOException {
+        List<String> problems = deletedTestMethods(REPOSITORY_ROOT);
+        assertEquals(List.of(), problems, "冻结清单里登记过的测试方法不得消失");
+    }
+
+    @Test
+    void deletingATestMethodIsReportedByName(@TempDir Path directory) throws IOException {
+        Path testFile = directory.resolve("src/test/java/dev/unimute/SampleTest.java");
+        Files.createDirectories(testFile.getParent());
+        Files.writeString(
+                testFile,
+                """
+                class SampleTest {
+                    void survivingCase() {}
+                }
+                """);
+        ObjectNode manifest = new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode();
+        manifest.putArray("files").addObject().put("path", "src/test/java/dev/unimute/SampleTest.java").put("sha256", "0");
+        ObjectNode methods = manifest.putObject("testMethods");
+        methods.putArray("src/test/java/dev/unimute/SampleTest.java").add("survivingCase").add("deletedCase");
+        Path manifestFile = directory.resolve(MANIFEST);
+        Files.createDirectories(manifestFile.getParent());
+        Files.writeString(manifestFile, new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(manifest));
+
+        List<String> problems = deletedTestMethods(directory);
+
+        assertEquals(1, problems.size(), () -> problems.toString());
+        assertTrue(problems.get(0).contains("deletedCase"), "失败信息必须点名被删除的方法: " + problems.get(0));
+        assertFalse(problems.get(0).contains("survivingCase"), "没被删的方法不该出现在失败信息里: " + problems.get(0));
+    }
+
+    /** 清单 + 锚文件同时被手改时必须报「链断裂」，而不是一句含糊的哈希不一致。 */
+    @Test
+    void anchorChainReportsABrokenLinkWhenBothFilesAreHandEdited(@TempDir Path directory) throws IOException {
+        Path contracts = Files.createDirectories(directory.resolve("contracts"));
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        String reason = "新增 1 项、变更 0 项：src/x.java 的 CLS-016 同步";
+        ObjectNode manifest = mapper.createObjectNode();
+        manifest.put("frozenVersion", "1.0.1");
+        manifest.putArray("files");
+        manifest.putObject("lastChange").put("reason", reason);
+        Path manifestFile = contracts.resolve("frozen-files.json");
+        Files.writeString(manifestFile, mapper.writeValueAsString(manifest));
+        ObjectNode anchor = mapper.createObjectNode();
+        anchor.put("sha256", ContractFreezer.sha256Hex(Files.readAllBytes(manifestFile)));
+        anchor.put("lastChangeReason", reason);
+        Path anchorFile = contracts.resolve("frozen-files.anchor.json");
+        Files.writeString(anchorFile, mapper.writeValueAsString(anchor));
+        ObjectNode chain = mapper.createObjectNode();
+        var entries = chain.putArray("entries");
+        var entry = entries.addObject();
+        entry.put("version", "1.0.1");
+        entry.put("manifestSha256", ContractFreezer.sha256Hex(Files.readAllBytes(manifestFile)));
+        entry.put("anchorSha256", ContractFreezer.sha256Hex(Files.readAllBytes(anchorFile)));
+        entry.put("previousEntrySha256", "");
+        entry.put("reason", reason);
+        Files.writeString(contracts.resolve("frozen-chain.json"), mapper.writeValueAsString(chain));
+
+        assertEquals(List.of(), ContractFreezer.chainProblems(directory), "完整重算产生的链应当通过");
+
+        manifest.put("frozenVersion", "1.0.2");
+        Files.writeString(manifestFile, mapper.writeValueAsString(manifest));
+        anchor.put("sha256", ContractFreezer.sha256Hex(Files.readAllBytes(manifestFile)));
+        Files.writeString(anchorFile, mapper.writeValueAsString(anchor));
+
+        List<String> problems = ContractFreezer.chainProblems(directory);
+
+        assertTrue(problems.stream().anyMatch(problem -> problem.contains("重算链断裂")),
+                () -> "手改清单与锚文件必须报链断裂: " + problems);
+        assertTrue(problems.stream().anyMatch(problem -> problem.contains("没有重新走 freezeContract")),
+                () -> problems.toString());
+    }
+
+    private static List<String> deletedTestMethods(Path repositoryRoot) throws IOException {
+        Map<String, List<String>> frozen = ContractFreezer.readTestMethods(repositoryRoot);
+        Map<String, List<String>> declared = ContractFreezer.declaredTestMethods(repositoryRoot);
+        List<String> problems = new ArrayList<>();
+        for (Map.Entry<String, List<String>> entry : frozen.entrySet()) {
+            List<String> current = declared.getOrDefault(entry.getKey(), List.of());
+            for (String method : entry.getValue()) {
+                if (!current.contains(method)) {
+                    problems.add("冻结清单登记的测试方法消失: " + entry.getKey() + "#" + method
+                            + "（删除既有测试方法属于违规，必须保留或用新用例表达同一意图）");
+                }
+            }
+        }
+        return problems;
     }
 
     /** 逐文件比对内容哈希；返回问题描述（空 = 全部一致）。 */

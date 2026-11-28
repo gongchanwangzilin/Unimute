@@ -1,5 +1,6 @@
 package dev.unimute.contract;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.unimute.schema.JsonSchemaLite;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -16,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Stream;
 
@@ -35,6 +37,8 @@ public final class ContractFreezer {
 
     public static final String MANIFEST_PATH = "contracts/frozen-files.json";
     public static final String ANCHOR_PATH = "contracts/frozen-files.anchor.json";
+    /** 重算链：每次重算追加一条，条目之间用前一条的哈希串联；清单与锚文件同时被手改时会在这里断链。 */
+    public static final String CHAIN_PATH = "contracts/frozen-chain.json";
     public static final String NOTE =
             "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。"
             + "子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。"
@@ -70,6 +74,7 @@ public final class ContractFreezer {
 
         List<String> added = new ArrayList<>();
         List<String> changed = new ArrayList<>();
+        List<String> changedRaw = new ArrayList<>();
         List<String> removed = new ArrayList<>();
         for (Map.Entry<String, String> entry : current.entrySet()) {
             String old = previous.get(entry.getKey());
@@ -77,6 +82,7 @@ public final class ContractFreezer {
                 added.add(entry.getKey());
             } else if (!old.equals(entry.getValue())) {
                 changed.add(entry.getKey() + "（" + old + " → " + entry.getValue() + "）");
+                changedRaw.add(entry.getKey());
             }
         }
         for (String path : previous.keySet()) {
@@ -85,11 +91,248 @@ public final class ContractFreezer {
             }
         }
 
+        requireReasonMatchesDiff(reason, added, changedRaw, removed);
+        requireNoRecordRewrites(changedRaw, repositoryRoot);
+
         String manifestVersion = nextVersion(readManifestVersion(repositoryRoot));
         LastChange lastChange = new LastChange(reason.trim(), List.copyOf(added), List.copyOf(changed), List.copyOf(removed));
-        Path manifest = writeManifest(repositoryRoot, manifestVersion, current, lastChange);
-        Path anchor = writeAnchor(repositoryRoot, manifest);
+        List<LastChange> history = new ArrayList<>(readChangeHistory(repositoryRoot));
+        history.add(lastChange);
+        Path manifest = writeManifest(repositoryRoot, manifestVersion, current, lastChange, history);
+        Path anchor = writeAnchor(repositoryRoot, manifest, manifestVersion, lastChange);
+        writeChainEntry(repositoryRoot, manifestVersion, manifest, anchor, lastChange);
         return new Outcome(manifest, anchor, List.copyOf(added), List.copyOf(changed), List.copyOf(removed));
+    }
+
+    /**
+     * 理由必须与本次 diff 对得上：写清「新增 N / 变更 N / 移除 N」三个数字且与实际计算完全一致，
+     * 并点名至少一个本次真正变动的路径。
+     *
+     * <p>这条是为了堵「理由与实际改动无关」：人工复核时用一条与 diff 毫不相干的理由就能把任意篡改洗白。
+     * 数字对不上、或理由里一个变更路径都不提，直接拒绝重算。
+     */
+    static void requireReasonMatchesDiff(
+            String reason, List<String> added, List<String> changed, List<String> removed) {
+        Map<String, Integer> declared = declaredCounts(reason);
+        int[] actual = {added.size(), changed.size(), removed.size()};
+        String[] labels = {"新增", "变更", "移除"};
+        for (int index = 0; index < labels.length; index++) {
+            Integer value = declared.get(labels[index]);
+            if (value == null) {
+                throw new IllegalArgumentException(
+                        "重算理由必须写明「" + labels[index] + " N」，且数量要与本次 diff 一致才可能被核对");
+            }
+            if (value != actual[index]) {
+                throw new IllegalArgumentException("重算理由里的" + labels[index] + "数量与本次 diff 不符：理由写 "
+                        + value + "，实际 " + actual[index]);
+            }
+        }
+        if (!added.isEmpty() || !changed.isEmpty() || !removed.isEmpty()) {
+            boolean cites = false;
+            for (String path : concat(added, changed, removed)) {
+                if (reason.contains(path)) {
+                    cites = true;
+                    break;
+                }
+            }
+            if (!cites) {
+                throw new IllegalArgumentException(
+                        "重算理由必须点名至少一个本次变动的完整相对路径，否则无法判断理由与改动是否相关");
+            }
+        }
+    }
+
+    /**
+     * records/** 只增不改：既有决策记录被就地改写即拒绝重算；唯一例外是该记录被一份 AMEND_RECORD 修正指令点名
+     * （勘误走修正指令，不走「重算一次就洗白」）。
+     */
+    static void requireNoRecordRewrites(List<String> changedPaths, Path repositoryRoot) throws IOException {
+        Set<String> amended = amendmentTargets(repositoryRoot);
+        List<String> offenders = new ArrayList<>();
+        for (String path : changedPaths) {
+            if (!path.startsWith("records/")) {
+                continue;
+            }
+            boolean covered = false;
+            for (String target : amended) {
+                if (target.contains(path)) {
+                    covered = true;
+                    break;
+                }
+            }
+            if (!covered) {
+                offenders.add(path);
+            }
+        }
+        if (!offenders.isEmpty()) {
+            throw new IllegalArgumentException("records/** 只增不改：这些历史记录被就地改写且没有 AMEND_RECORD 修正指令点名它们: "
+                    + offenders);
+        }
+    }
+
+    /**
+     * 追加一条重算链记录。条目之间用 {@code previousEntrySha256} 串联：只手改清单与锚文件而不追加链条目，
+     * 会让最后一链条目与两个文件对不上，{@code ContractIntegrityTest} 因此能明确报「链断裂」而不是含糊的哈希不一致。
+     *
+     * <p>诚实边界：能同时伪造整条链的人仍然能过门禁——本地仓库没有可信执行方，这件事无法用代码根除；
+     * 这里的目标是让「静默手改」变成「必须伪造整条链」，并在断裂时给出可读结论。
+     */
+    private static Path writeChainEntry(
+            Path repositoryRoot, String version, Path manifest, Path anchor, LastChange lastChange)
+            throws IOException {
+        ObjectMapper mapper = new ObjectMapper();
+        Path chainFile = repositoryRoot.resolve(CHAIN_PATH);
+        ObjectNode root;
+        ArrayNode entries;
+        if (Files.isRegularFile(chainFile)) {
+            root = (ObjectNode) JsonSchemaLite.readJson(chainFile);
+            entries = (ArrayNode) root.get("entries");
+        } else {
+            root = mapper.createObjectNode();
+            root.put("chainNote", "每次重算追加一条；previousEntrySha256 串联前一条，链断即视为清单被手改。");
+            entries = root.putArray("entries");
+        }
+        String previousEntry = entries.isEmpty()
+                ? ""
+                : sha256Hex(entryFingerprint(entries.get(entries.size() - 1)));
+        ObjectNode entry = entries.addObject();
+        entry.put("version", version);
+        entry.put("manifestSha256", sha256Hex(Files.readAllBytes(manifest)));
+        entry.put("anchorSha256", sha256Hex(Files.readAllBytes(anchor)));
+        entry.put("previousEntrySha256", previousEntry);
+        entry.put("reason", lastChange.reason());
+        Files.writeString(chainFile, toJsonLf(mapper, root) + "\n");
+        return chainFile;
+    }
+
+    /** 链条目的指纹：只取哈希相关字段，理由文本变化不影响串联。 */
+    static byte[] entryFingerprint(com.fasterxml.jackson.databind.JsonNode entry) {
+        String text = entry.path("version").asText("")
+                + "|" + entry.path("manifestSha256").asText("")
+                + "|" + entry.path("anchorSha256").asText("")
+                + "|" + entry.path("previousEntrySha256").asText("");
+        return text.getBytes(StandardCharsets.UTF_8);
+    }
+
+    /** 链校验：返回问题描述（空 = 链完整且与当前清单/锚文件一致）。 */
+    public static List<String> chainProblems(Path repositoryRoot) throws IOException {
+        List<String> problems = new ArrayList<>();
+        Path chainFile = repositoryRoot.resolve(CHAIN_PATH);
+        if (!Files.isRegularFile(chainFile)) {
+            problems.add("缺少重算链文件 " + CHAIN_PATH + "：清单与锚文件无法证明是一致重算产生的");
+            return problems;
+        }
+        var entries = JsonSchemaLite.readJson(chainFile).path("entries");
+        if (entries.isEmpty()) {
+            problems.add("重算链为空：至少应有一条重算记录");
+            return problems;
+        }
+        for (int index = 1; index < entries.size(); index++) {
+            String expected = sha256Hex(entryFingerprint(entries.get(index - 1)));
+            String actual = entries.get(index).path("previousEntrySha256").asText("");
+            if (!expected.equals(actual)) {
+                problems.add("重算链断裂：第 " + (index + 1) + " 条的 previousEntrySha256 与前一条的指纹不一致"
+                        + "（旧 " + expected + "，实际 " + actual + "）——清单或锚文件被手工改动过");
+            }
+        }
+        var last = entries.get(entries.size() - 1);
+        Path manifest = repositoryRoot.resolve(MANIFEST_PATH);
+        Path anchor = repositoryRoot.resolve(ANCHOR_PATH);
+        if (!Files.isRegularFile(manifest) || !Files.isRegularFile(anchor)) {
+            problems.add("重算链存在但清单或锚文件缺失");
+            return problems;
+        }
+        String manifestHash = sha256Hex(Files.readAllBytes(manifest));
+        String anchorHash = sha256Hex(Files.readAllBytes(anchor));
+        if (!last.path("manifestSha256").asText("").equals(manifestHash)) {
+            problems.add("重算链断裂：最后一链记录的清单哈希（" + last.path("manifestSha256").asText("")
+                    + "）与当前清单（" + manifestHash + "）不一致——清单被手工改动过，没有重新走 freezeContract");
+        }
+        if (!last.path("anchorSha256").asText("").equals(anchorHash)) {
+            problems.add("重算链断裂：最后一链记录的锚文件哈希（" + last.path("anchorSha256").asText("")
+                    + "）与当前锚文件（" + anchorHash + "）不一致——锚文件被手工改动过");
+        }
+        return problems;
+    }
+
+    /** 全部 AMEND_RECORD 修正指令点名的记录路径（勘误白名单）。 */
+    private static Set<String> amendmentTargets(Path repositoryRoot) throws IOException {
+        Set<String> targets = new TreeSet<>();
+        Path records = repositoryRoot.resolve("records");
+        if (!Files.isDirectory(records)) {
+            return targets;
+        }
+        try (Stream<Path> files = Files.walk(records)) {
+            for (Path file : files.filter(path -> path.toString().endsWith(".json")).sorted().toList()) {
+                JsonNode record = JsonSchemaLite.readJson(file);
+                for (JsonNode correction : record.path("corrections")) {
+                    if ("AMEND_RECORD".equals(correction.path("action").asText())) {
+                        targets.add(correction.path("target").asText(""));
+                    }
+                }
+            }
+        }
+        return targets;
+    }
+
+    private static Map<String, Integer> declaredCounts(String reason) {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        java.util.regex.Matcher matcher =
+                java.util.regex.Pattern.compile("(新增|变更|移除)\\s*(\\d+)").matcher(reason);
+        while (matcher.find()) {
+            counts.put(matcher.group(1), Integer.parseInt(matcher.group(2)));
+        }
+        return counts;
+    }
+
+    private static List<String> concat(List<String> first, List<String> second, List<String> third) {
+        List<String> all = new ArrayList<>(first);
+        all.addAll(second);
+        all.addAll(third);
+        return all;
+    }
+
+    /** 清单里登记的每个测试文件声明的方法名（升序）。用于把「文件变了」细化成「少/多了哪个测试方法」。 */
+    public static Map<String, List<String>> readTestMethods(Path repositoryRoot) throws IOException {
+        Map<String, List<String>> methods = new TreeMap<>();
+        Path manifest = repositoryRoot.resolve(MANIFEST_PATH);
+        if (!Files.isRegularFile(manifest)) {
+            return methods;
+        }
+        var node = JsonSchemaLite.readJson(manifest).path("testMethods");
+        node.fieldNames().forEachRemaining(path -> methods.put(path, readTextArray(node.path(path))));
+        return methods;
+    }
+
+    /** 当前工作树里每个测试文件声明的方法名。 */
+    public static Map<String, List<String>> declaredTestMethods(Path repositoryRoot) throws IOException {
+        Map<String, List<String>> methods = new TreeMap<>();
+        Path root = repositoryRoot.resolve("src/test/java");
+        if (!Files.isDirectory(root)) {
+            return methods;
+        }
+        try (Stream<Path> files = Files.walk(root)) {
+            for (Path file : files.filter(path -> path.toString().endsWith(".java")).sorted().toList()) {
+                String relative = repositoryRoot.relativize(file).toString().replace('\\', '/');
+                methods.put(relative, methodNames(Files.readString(file)));
+            }
+        }
+        return methods;
+    }
+
+    /** 从 Java 源码文本里取出声明的方法名（只认形如 {@code void name(} 的声明，够覆盖测试方法）。 */
+    static List<String> methodNames(String source) {
+        List<String> names = new ArrayList<>();
+        java.util.regex.Matcher matcher =
+                java.util.regex.Pattern.compile("\\b(?:void|boolean|int|long|String)\\s+([A-Za-z_$][A-Za-z0-9_$]*)\\s*\\(")
+                        .matcher(source);
+        while (matcher.find()) {
+            if (!names.contains(matcher.group(1))) {
+                names.add(matcher.group(1));
+            }
+        }
+        names.sort(String::compareTo);
+        return names;
     }
 
     /** 清单登记的路径 → 哈希。 */
@@ -259,8 +502,37 @@ public final class ContractFreezer {
         return node.isTextual() && !node.asText().isBlank() ? List.of(node.asText()) : List.of();
     }
 
+    /** 重算历史：每次重算都追加一条，不覆盖上一次（否则连跑两次就会抹掉前一次的痕迹）。 */
+    public static List<LastChange> readChangeHistory(Path repositoryRoot) throws IOException {
+        Path manifest = repositoryRoot.resolve(MANIFEST_PATH);
+        if (!Files.isRegularFile(manifest)) {
+            return List.of();
+        }
+        List<LastChange> history = new ArrayList<>();
+        for (var node : JsonSchemaLite.readJson(manifest).path("changes")) {
+            history.add(new LastChange(
+                    node.path("reason").asText(""),
+                    readTextArray(node.path("added")),
+                    readTextArray(node.path("changed")),
+                    readTextArray(node.path("removed"))));
+        }
+        return history;
+    }
+
+    private static List<String> readTextArray(com.fasterxml.jackson.databind.JsonNode array) {
+        List<String> values = new ArrayList<>();
+        for (var node : array) {
+            values.add(node.asText());
+        }
+        return values;
+    }
+
     private static Path writeManifest(
-            Path repositoryRoot, String version, Map<String, String> hashes, LastChange lastChange)
+            Path repositoryRoot,
+            String version,
+            Map<String, String> hashes,
+            LastChange lastChange,
+            List<LastChange> history)
             throws IOException {
         ObjectMapper mapper = new ObjectMapper();
         ObjectNode root = mapper.createObjectNode();
@@ -273,6 +545,18 @@ public final class ContractFreezer {
         lastChange.added().forEach(change.putArray("added")::add);
         lastChange.changed().forEach(change.putArray("changed")::add);
         lastChange.removed().forEach(change.putArray("removed")::add);
+        ArrayNode changes = root.putArray("changes");
+        for (LastChange entry : history) {
+            ObjectNode item = changes.addObject();
+            item.put("reason", entry.reason());
+            entry.added().forEach(item.putArray("added")::add);
+            entry.changed().forEach(item.putArray("changed")::add);
+            entry.removed().forEach(item.putArray("removed")::add);
+        }
+        ObjectNode testMethods = root.putObject("testMethods");
+        for (Map.Entry<String, List<String>> entry : declaredTestMethods(repositoryRoot).entrySet()) {
+            entry.getValue().forEach(testMethods.putArray(entry.getKey())::add);
+        }
         ArrayNode files = root.putArray("files");
         new TreeSet<>(hashes.keySet()).forEach(path -> {
             ObjectNode entry = files.addObject();
@@ -285,7 +569,8 @@ public final class ContractFreezer {
         return manifest;
     }
 
-    private static Path writeAnchor(Path repositoryRoot, Path manifest) throws IOException {
+    private static Path writeAnchor(
+            Path repositoryRoot, Path manifest, String version, LastChange lastChange) throws IOException {
         ObjectMapper mapper = new ObjectMapper();
         ObjectNode root = mapper.createObjectNode();
         root.put("algorithm", "sha256");
@@ -296,6 +581,7 @@ public final class ContractFreezer {
                 "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。"
                         + "lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。");
         root.put("lastChangeReason", readLastChangeReason(repositoryRoot).stream().findFirst().orElse(""));
+        root.put("chainVersion", version);
         Path anchor = repositoryRoot.resolve(ANCHOR_PATH);
         Files.writeString(anchor, toJsonLf(mapper, root) + "\n");
         return anchor;

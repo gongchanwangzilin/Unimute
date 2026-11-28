@@ -67,6 +67,52 @@ final class RecordReferenceResolver {
     }
 
     /**
+     * 解析 {@code 路径#方法}：文件必须存在，且文件文本里出现 {@code 方法(}。
+     * 记录里用「文件#方法」定位比裸类名更精确，也必须同样可核对。
+     */
+    static Resolution resolveFileMember(Path repositoryRoot, String pathText, String method) {
+        String raw = pathText.strip();
+        if (!raw.contains("/")) {
+            // 只写了文件名（NeoForgeModsToml.java#decodeEscapes）：在源码根下按文件名唯一定位。
+            List<Path> matches = new ArrayList<>();
+            for (String root : SOURCE_ROOTS) {
+                Path sourceRoot = repositoryRoot.resolve(root);
+                if (!Files.isDirectory(sourceRoot)) {
+                    continue;
+                }
+                for (Path file : javaSources(sourceRoot)) {
+                    if (file.getFileName().toString().equals(raw)) {
+                        matches.add(file);
+                    }
+                }
+            }
+            if (matches.isEmpty()) {
+                return new Resolution(false, "仓库源码中找不到文件 " + raw);
+            }
+            if (matches.size() > 1) {
+                return new Resolution(false, "文件名 " + raw + " 不唯一，请写完整相对路径");
+            }
+            Path file = matches.get(0);
+            if (!mentionsMethodInSource(file, method.strip())) {
+                return new Resolution(false, relativeName(repositoryRoot, file) + " 中没有方法 " + method.strip());
+            }
+            return new Resolution(true, "文件内方法存在: " + relativeName(repositoryRoot, file) + "#" + method.strip());
+        }
+        Resolution file = resolveRepositoryPath(repositoryRoot, pathText.strip(), true);
+        if (!file.resolved()) {
+            return file;
+        }
+        if (!METHOD_NAME.matcher(method.strip()).matches()) {
+            return new Resolution(false, "方法名不是合法标识符: \"" + method + "\"");
+        }
+        Path file2 = repositoryRoot.resolve(pathText.strip()).normalize();
+        if (!mentionsMethodInSource(file2, method.strip())) {
+            return new Resolution(false, relativeName(repositoryRoot, file2) + " 中没有方法 " + method.strip());
+        }
+        return new Resolution(true, "文件内方法存在: " + pathText.strip() + "#" + method.strip());
+    }
+
+    /**
      * 解析记录文本里出现的 {@code 类#方法}：类必须在源码范围内且该方法真实存在。
      *
      * <p>类不在源码范围内时不判失败，而是返回带 {@link #UNKNOWN_CLASS_PREFIX} 的结果，由调用方跳过——

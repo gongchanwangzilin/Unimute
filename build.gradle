@@ -32,6 +32,11 @@ tasks.withType(JavaCompile).configureEach {
 
 tasks.named('test') {
     useJUnitPlatform()
+    // 门禁的输入必须显式声明：契约、监测清单、决策记录与交付文档任一变化都要让测试任务重跑。
+    // 否则 ./gradlew check 会以「Task :test UP-TO-DATE」掩盖哈希失配（人工复核 A1 就是这么绕过去的）。
+    inputs.files(fileTree('contracts'), fileTree('schema'), fileTree('records'), fileTree('docs'))
+    // 契约门禁不允许被增量构建跳过：这些测试每次都跑。
+    outputs.upToDateWhen { false }
     testLogging {
         events 'passed', 'failed', 'skipped'
         exceptionFormat 'full'

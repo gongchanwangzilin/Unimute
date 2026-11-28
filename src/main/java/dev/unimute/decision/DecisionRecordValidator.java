@@ -50,6 +50,20 @@ public final class DecisionRecordValidator {
     private static final Set<String> FILE_EXTENSIONS =
             Set.of("java", "json", "md", "toml", "txt", "gradle", "class", "jar", "schema");
 
+    /** 无包名书写时常见的外部标准类型（记录里写 Optional#empty 不该被判成伪造锚点）。 */
+    private static final Set<String> EXTERNAL_SIMPLE_TYPES = Set.of(
+            "Optional", "String", "Objects", "List", "Map", "Set", "Collection", "Integer", "Long", "Boolean",
+            "Double", "Float", "BigDecimal", "Arrays", "Stream", "Files", "Path", "Matcher", "Pattern", "Type",
+            "Exception", "RuntimeException", "IllegalStateException", "IllegalArgumentException", "Throwable",
+            "JsonNode", "ObjectNode", "ArrayNode", "ObjectMapper", "Class", "ClassLoader", "Thread");
+
+    /** 组织外部的类前缀：这些引用无法在本仓库核对，按外部跳过。 */
+    private static final List<String> EXTERNAL_OWNER_PREFIXES = List.of(
+            "java.", "javax.", "jdk.", "sun.", "com.sun.", "org.junit.", "org.objectweb.", "com.fasterxml.", "jakarta.");
+
+    private static final Pattern FILE_IN_TEXT =
+            Pattern.compile("[\\w./-]+\\.(java|json|md|toml|gradle|txt)");
+
     private static final Pattern HASH_SYMBOL =
             Pattern.compile("([A-Za-z_][A-Za-z0-9_.]*)#([A-Za-z_][A-Za-z0-9_]*)");
     private static final Pattern DOTTED_SYMBOL =
@@ -160,6 +174,87 @@ public final class DecisionRecordValidator {
             problems.add("defectSummary 缺少具体锚点（失败码 / 文件:行 / 测试方法引用），属于空泛理由: \"" + summary + "\"");
         }
         problems.addAll(checkSymbolReferences(repositoryRoot, "defectSummary", summary));
+        problems.addAll(checkEvidence(repositoryRoot, record));
+        problems.addAll(checkSummaryIsBackedByEvidence(repositoryRoot, record, summary));
+    }
+
+    /**
+     * evidence[].ref 必须可核对：路径要么真实存在，符号要么能解析（外部引用除外），
+     * 纯失败码形态也接受。人工复核指出 evidence 之前整段不被解析——于是随便填一个不存在的测试类也能通过。
+     */
+    private static List<String> checkEvidence(Path repositoryRoot, JsonNode record) {
+        List<String> problems = new ArrayList<>();
+        int position = 0;
+        for (JsonNode entry : record.path("evidence")) {
+            position++;
+            String reference = entry.path("ref").asText("").strip();
+            if (reference.isEmpty()) {
+                problems.add("evidence 第 " + position + " 项的 ref 为空");
+                continue;
+            }
+            if (reference.contains("#")) {
+                RecordReferenceResolver.Resolution resolution = resolveSymbolOrFileMember(repositoryRoot, firstToken(reference));
+                if (!resolution.resolved() && !looksExternal(firstToken(reference))) {
+                    problems.add("evidence 第 " + position + " 项引用不存在的符号: \"" + reference + "\"，" + resolution.detail());
+                }
+                continue;
+            }
+            if (reference.contains("/") || reference.matches(".*\\.(java|json|md|toml|txt|gradle).*")) {
+                String token = firstPathLikeToken(reference);
+                RecordReferenceResolver.Resolution resolution =
+                        RecordReferenceResolver.resolveEvidence(repositoryRoot, token);
+                if (!resolution.resolved()) {
+                    problems.add("evidence 第 " + position + " 项引用不存在的路径: \"" + reference + "\"，" + resolution.detail());
+                }
+                continue;
+            }
+            if (reference.matches("[0-9a-f]{7,40}")) {
+                // 提交 sha 可以作为证据引用（无法在本机复核内容，但它是可追溯的真实对象）。
+                continue;
+            }
+            if (!reference.matches("[A-Z][A-Z0-9_]{3,}.*")) {
+                problems.add("evidence 第 " + position + " 项的 ref 既不是路径、也不是符号、也不是失败码: \"" + reference + "\"");
+            }
+        }
+        return problems;
+    }
+
+    /** 叙述必须与证据对得上：defectSummary 里提到的每个文件 / 符号都要在 evidence 里出现过。 */
+    private static List<String> checkSummaryIsBackedByEvidence(Path repositoryRoot, JsonNode record, String summary) {
+        List<String> problems = new ArrayList<>();
+        StringBuilder evidence = new StringBuilder();
+        for (JsonNode entry : record.path("evidence")) {
+            evidence.append(entry.path("ref").asText("")).append(' ').append(entry.path("observation").asText("")).append('\n');
+        }
+        java.util.Set<String> anchors = new java.util.LinkedHashSet<>();
+        java.util.regex.Matcher files = FILE_IN_TEXT.matcher(summary);
+        while (files.find()) {
+            String candidate = files.group();
+            // 只有仓库里真实存在的文件才算「叙述里引用的文件」；fabric.mod.json 这类制品内部文件名不是仓库路径。
+            if (java.nio.file.Files.exists(repositoryRoot.resolve(candidate))) {
+                anchors.add(candidate);
+            }
+        }
+        for (String anchor : anchors) {
+            if (!evidence.toString().contains(anchor)) {
+                problems.add("defectSummary 提到的文件没有出现在 evidence 里，叙述与证据对不上: \"" + anchor + "\"");
+            }
+        }
+        return problems;
+    }
+
+    private static String firstToken(String reference) {
+        int split = 0;
+        while (split < reference.length() && !Character.isWhitespace(reference.charAt(split))) {
+            split++;
+        }
+        return reference.substring(0, split);
+    }
+
+    /** 从 {@code "SC002 src/main/java/X.java:312"} 这类混合文本里取出路径部分。 */
+    private static String firstPathLikeToken(String reference) {
+        java.util.regex.Matcher matcher = FILE_IN_TEXT.matcher(reference);
+        return matcher.find() ? matcher.group() : reference;
     }
 
     /**
@@ -172,13 +267,53 @@ public final class DecisionRecordValidator {
     private static List<String> checkSymbolReferences(Path repositoryRoot, String where, String text) {
         List<String> problems = new ArrayList<>();
         for (String reference : symbolReferences(text)) {
-            RecordReferenceResolver.Resolution resolution =
-                    RecordReferenceResolver.resolveSymbol(repositoryRoot, reference);
-            if (!resolution.resolved() && !resolution.detail().startsWith(RecordReferenceResolver.UNKNOWN_CLASS_PREFIX)) {
+            RecordReferenceResolver.Resolution resolution = resolveSymbolOrFileMember(repositoryRoot, reference);
+            if (!resolution.resolved() && !looksExternal(reference)) {
                 problems.add(where + " 引用的符号无法解析: \"" + reference + "\"，" + resolution.detail());
             }
         }
         return problems;
+    }
+
+    /** 符号引用两种写法都要认：{@code 类#方法} 与 {@code 路径#方法}。 */
+    private static RecordReferenceResolver.Resolution resolveSymbolOrFileMember(Path repositoryRoot, String reference) {
+        int hash = reference.lastIndexOf('#');
+        if (hash <= 0 || hash == reference.length() - 1) {
+            return new RecordReferenceResolver.Resolution(false, "引用不是 类#方法 或 路径#方法 形态");
+        }
+        String owner = reference.substring(0, hash);
+        String member = reference.substring(hash + 1);
+        if (owner.contains("/") || owner.endsWith(".java")) {
+            return RecordReferenceResolver.resolveFileMember(repositoryRoot, owner, member);
+        }
+        return RecordReferenceResolver.resolveSymbol(repositoryRoot, reference);
+    }
+
+    /**
+     * 外部引用（JDK / 第三方库 / URL / Maven 坐标）无法在本仓库核对，按外部跳过；
+     * 其余一律要求真实存在——人工复核指出「类不在源码范围内就跳过」等于对伪造引用完全放行。
+     */
+    private static boolean looksExternal(String reference) {
+        if (reference.contains("://")) {
+            return true;
+        }
+        String ownerText = reference.contains("#") ? reference.substring(0, reference.indexOf('#')) : reference;
+        if (ownerText.equals(ownerText.toUpperCase(java.util.Locale.ROOT))) {
+            // 全大写标识符是常量/字段（如 LOGGER），不是类型引用。
+            return true;
+        }
+        if (reference.matches("[A-Za-z0-9_.\\-]+:[A-Za-z0-9_.\\-]+:[A-Za-z0-9_.\\-]+.*")) {
+            return true;
+        }
+        String owner = reference.contains("#") ? reference.substring(0, reference.indexOf('#')) : reference;
+        for (String prefix : EXTERNAL_OWNER_PREFIXES) {
+            if (owner.startsWith(prefix)) {
+                return true;
+            }
+        }
+        // 无包名的 JDK 类型（Optional#empty 这种写法很常见）：属于外部引用，跳过而不判失败。
+        String simple = owner.contains(".") ? owner.substring(owner.lastIndexOf('.') + 1) : owner;
+        return EXTERNAL_SIMPLE_TYPES.contains(simple);
     }
 
     private static List<String> symbolReferences(String text) {
@@ -210,7 +345,8 @@ public final class DecisionRecordValidator {
         boolean hasFileRef = summary.matches(".*[\\w./-]+\\.(java|json|md|gradle).*");
         boolean hasLineRef = summary.matches(".*:\\d+.*");
         boolean hasMethodRef = summary.contains("#");
-        return hasCode || hasFileRef || hasLineRef || hasMethodRef || normalized.contains("CLS-");
+        // 只写「CLS-001 被违反」不算具体锚点：条款编号证明不了任何具体事实，还必须给出失败码 / 文件 / 行号 / 方法。
+        return hasCode || hasFileRef || hasLineRef || hasMethodRef;
     }
 
     private static void checkRegeneration(
@@ -259,6 +395,13 @@ public final class DecisionRecordValidator {
             if (!resolution.resolved()) {
                 problems.add("passedInventory 第 " + position + " 项的 evidenceRef 无法核对: \"" + evidenceRef
                         + "\"，" + resolution.detail());
+                continue;
+            }
+            boolean testMethod = evidenceRef.contains("#");
+            boolean sourceFile = evidenceRef.startsWith("src/main/java/") || evidenceRef.startsWith("src/test/java/");
+            if (!testMethod && !sourceFile) {
+                problems.add("passedInventory 第 " + position + " 项的 evidenceRef 必须指向测试方法（Class#method）"
+                        + "或 src/main/java 下的源码，指向文档或无关对象无法证明「这部分已通过」: \"" + evidenceRef + "\"");
             }
         }
         String newSubagentId = record.path("newSubagent").path("id").asText("");

@@ -296,10 +296,21 @@ class RealArtifactTest {
     // ------------------------------------------------------------------ 夹具
 
     /** 真实语料：目录与六个制品都在才运行；缺任一项就带着完整配方跳过。 */
+    /** 严格模式：语料缺失时失败而不是跳过（CI 应设置它，否则「真实制品端到端」会静默变成没跑）。 */
+    private static final boolean STRICT = "1".equals(System.getenv("UNIMUTE_REAL_MODS_STRICT"));
+
+    private static void requireCorpus(boolean present, java.util.function.Supplier<String> message) {
+        if (STRICT) {
+            assertTrue(present, message);
+        } else {
+            assumeTrue(present, message);
+        }
+    }
+
     private static Map<String, Path> realArtifacts() throws IOException {
-        assumeTrue(
+        requireCorpus(
                 Files.isDirectory(MODS_DIR),
-                () -> "真实 NeoForge 制品目录不存在，跳过（不是通过）。目录：" + MODS_DIR.toAbsolutePath()
+                () -> "真实 NeoForge 制品目录不存在（UNIMUTE_REAL_MODS_STRICT=1 时这算失败）。目录：" + MODS_DIR.toAbsolutePath()
                         + System.lineSeparator() + downloadRecipe());
         Map<String, Path> jars = new LinkedHashMap<>();
         List<String> missing = new ArrayList<>();
@@ -311,7 +322,7 @@ class RealArtifactTest {
                 missing.add(name);
             }
         }
-        assumeTrue(missing.isEmpty(), () -> "真实制品缺失，跳过（不是通过）：" + missing + System.lineSeparator()
+        requireCorpus(missing.isEmpty(), () -> "真实制品缺失（严格模式下算失败）：" + missing + System.lineSeparator()
                 + downloadRecipe());
         for (Map.Entry<String, Path> jar : jars.entrySet()) {
             String actual = sha256(jar.getValue());
@@ -407,8 +418,8 @@ class RealArtifactTest {
     void fabricAndForgeArtifactsReachTheirOwnConclusions(@TempDir Path directory) throws IOException {
         Map<String, Path> jars = realArtifacts();
         Path host = hostJar(directory.resolve("host"));
-        assumeTrue(jars.containsKey(FERRITE_CORE) && jars.containsKey(FORGE_CONFIG_API_PORT),
-                () -> "缺少跨加载器样本，跳过；目录 " + MODS_DIR + "，下载配方见 docs/real-mod-corpus.md");
+        requireCorpus(jars.containsKey(FERRITE_CORE) && jars.containsKey(FORGE_CONFIG_API_PORT),
+                () -> "缺少跨加载器样本；目录 " + MODS_DIR + "，下载配方见 docs/real-mod-corpus.md");
 
         LoaderPipeline.Verdict fabric = LoaderPipeline.loadAgainstHostJar(List.of(jars.get(FERRITE_CORE)), host);
         LoaderPipeline.Verdict forge = LoaderPipeline.loadAgainstHostJar(List.of(jars.get(FORGE_CONFIG_API_PORT)), host);

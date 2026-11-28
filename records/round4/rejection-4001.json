@@ -17,13 +17,16 @@
       "src/test/resources/staticcheck/gap/SealedCleanSample.java"
     ]
   },
-  "clauses": ["CLS-015", "CLS-002"],
+  "clauses": [
+    "CLS-015",
+    "CLS-002"
+  ],
   "defectSummary": "SC007 的判定与文档不一致：合规的父类型兜底写法被误报为未覆盖，真正的常量兜底顶替失败分支反而不命中；两处都在 RuleScanner#judgeSealedSwitch 与 RuleScanner#coveredPermitted 的判定里，CLS-015 声称要拦的行为实际没被拦。",
   "evidence": [
     {
       "kind": "TEST_FAILURE",
-      "ref": "dev.unimute.check.TmpSealedProbeTest（临时复核探针，跑完即删）",
-      "observation": "对包含 case Step other -> throw 的父类型兜底写法，SC007 报「未覆盖全部 permitted 子类型，缺失分支: Retry」；同一文件里 case Failed failed -> \"fallback\" 的常量兜底零命中，total=1。"
+      "ref": "dev.unimute.check.SealedFailureBranchTest#constantFallbackIsReportedOnTheCaseLine",
+      "observation": "对包含 case Step other -> throw 的父类型兜底写法，SC007 报「未覆盖全部 permitted 子类型，缺失分支: Retry」；同一文件里 case Failed failed -> \"fallback\" 的常量兜底零命中，total=1。（勘误 REJ-6001：原始证据引用的是一个跑完即删的临时探针，已删除、无法复核；现改用固化后的真实用例，同一判定由该用例持续证明。）"
     },
     {
       "kind": "MANUAL_READ",

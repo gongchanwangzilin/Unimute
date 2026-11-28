@@ -109,6 +109,54 @@ class EntrypointArgumentPreflightTest {
         assertEquals(0, tally.count(RefusalTally.Bucket.LOADER_DEFECT), "缺口不得并入加载器缺陷计数");
     }
 
+    /**
+     * 复核项 23 的一半：{@code (Ljava/lang/String;)V} 的 {@code @Mod} 类不得被放行。
+     *
+     * <p>第四轮的构造器判定只问「有没有唯一 public 构造器」，不看它的参数，于是任意单一 public 构造器
+     * 都得到 {@code Planned}。第五轮把参数交给本预检后，{@code String} 不在宿主可提供清单内，
+     * 生产入口必须给出 {@code ENTRYPOINT_ARGUMENT_UNSUPPORTED} 并点名缺的正是 {@code java/lang/String}。
+     * 本条把这个行为锁死：JDK 类型看起来「随手就能造」，恰是最容易被当成可提供的那一类。
+     */
+    @Test
+    void entrypointTakingAJavaLangStringIsRefusedNamingTheType(@TempDir Path directory) throws IOException {
+        assertUnlistedParameterIsRefused(directory, "neomod-string.jar", "Ljava/lang/String;", "java/lang/String");
+    }
+
+    /**
+     * 复核项 23 的另一半：{@code (Lcom/other/Unknown;)V}——宿主与制品都没有的类型，同样不得放行。
+     *
+     * <p>与 {@code String} 的区别只在于「谁也不知道这个类」，判定必须相同：清单外就是清单外，
+     * 不因类型是否有名而放宽。detail 同样必须点名缺哪个类型。
+     */
+    @Test
+    void entrypointTakingAnUnknownThirdPartyTypeIsRefusedNamingTheType(@TempDir Path directory) throws IOException {
+        assertUnlistedParameterIsRefused(directory, "neomod-unknown.jar", "Lcom/other/Unknown;", "com/other/Unknown");
+    }
+
+    private void assertUnlistedParameterIsRefused(
+            Path directory, String fileName, String parameterDescriptor, String expectedType) throws IOException {
+        Path host = hostJar(directory.resolve("host"));
+        Path mod = neoForgeJar(directory.resolve("mods"), fileName, "(" + parameterDescriptor + ")V");
+
+        EntrypointArgumentPreflight.Result.Refused direct = assertInstanceOf(
+                EntrypointArgumentPreflight.Result.Refused.class,
+                preflight.check(List.of(converted(mod)), NeoForgeEntrypointArguments.declared()),
+                "清单外参数类型必须在预检里被明确拒绝");
+        assertEquals(EntrypointArgumentPreflight.CODE_ARGUMENT_UNSUPPORTED, direct.refusals().get(0).code());
+        assertEquals(FailureKind.LOADER_DEFECT, direct.refusals().get(0).kind(), "缺的是宿主能力，不是模组缺陷");
+
+        LoaderPipeline.Verdict.Refused refused = assertInstanceOf(
+                LoaderPipeline.Verdict.Refused.class,
+                LoaderPipeline.loadAgainstHostJar(List.of(mod), host),
+                "生产入口不得把任意单一 public 构造器放行成 Planned；实际给出了: ");
+        assertEquals(EntrypointArgumentPreflight.CODE_ARGUMENT_UNSUPPORTED, refused.refusals().get(0).code());
+        assertTrue(
+                refused.refusals().get(0).detail().contains(expectedType),
+                "detail 必须点名缺哪个类型: " + refused.refusals().get(0).detail());
+        assertEquals(1, refused.tally().count(RefusalTally.Bucket.CAPABILITY_GAP));
+        assertEquals(0, refused.tally().count(RefusalTally.Bucket.MOD_DEFECT));
+    }
+
     /** 必做 3 的验收点 3：预检判定只读 provider 的声明，换一个能力更窄的 provider 判定随之改变。 */
     @Test
     void preflightJudgmentFollowsTheProvidersDeclarationInsteadOfAnInternalList(@TempDir Path directory)

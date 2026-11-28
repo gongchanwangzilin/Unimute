@@ -78,8 +78,12 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             if (!canonicalDescriptor(descriptor).equals(descriptor)) {
                 return unresolved(refuseMemberShape(className, memberText, "描述符含多余内容，不是规范的 name+descriptor"));
             }
-        } catch (IllegalArgumentException malformed) {
-            return unresolved(refuseMemberShape(className, memberText, "描述符不合法（" + malformed.getMessage() + "）"));
+        } catch (IllegalArgumentException | IndexOutOfBoundsException malformed) {
+            // ASM 的两种失败点：描述符语法错误抛 IllegalArgumentException，截断到没有返回类型
+            // （例如 "tick("）抛 StringIndexOutOfBoundsException。只捕获前者会让后者以运行时异常
+            // 逃出生产入口；两者都是「描述符不成立」的证据，落同一条 MALFORMED 拒绝记录。
+            return unresolved(refuseMemberShape(className, memberText, "描述符不合法（"
+                    + malformed.getClass().getSimpleName() + ": " + malformed.getMessage() + "）"));
         }
 
         if (CONSTRUCTOR.equals(methodName) || STATIC_INITIALIZER.equals(methodName)) {

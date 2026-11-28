@@ -232,6 +232,36 @@ class NeoForgeConverterTest {
         assertTrue(refusal.detail().contains("(Lnet/neoforged/bus/api/IEventBus;)V"), refusal.detail());
     }
 
+    /**
+     * 零个 public 构造器、但不止一个 private 构造器：detail 必须把**实测到的每一个**构造器都列出来
+     * （可见性 + 描述符），且列表顺序确定。
+     *
+     * <p>复核项 22 要求「零个 / 多个 public 构造器必须拒绝」这件事始终有用例；本条补的是上一轮只测了
+     * 单个 private 构造器的情形——拒绝理由必须能让人看出宿主到底看见了什么，而不是只报一个计数。
+     */
+    @Test
+    void refusesWhenEveryConstructorIsPrivateAndListsEachMeasuredOne(@TempDir Path directory) throws IOException {
+        Path jar = ModJarBuilder.neoForge("neomod-1.2.3.jar", ModJarBuilder.NEOFORGE_METADATA)
+                .modClass(
+                        MOD_CLASS,
+                        "neomod",
+                        List.of(
+                                new ModJarBuilder.ConstructorSpec(false, "(Ljava/lang/String;)V"),
+                                new ModJarBuilder.ConstructorSpec(false, "()V")))
+                .write(directory);
+
+        LoadRefusal refusal = refusal(jar);
+
+        assertEquals("NEOFORGE_ENTRYPOINT_CONSTRUCTOR_NOT_UNIQUE", refusal.code());
+        assertEquals(FailureKind.MOD_DEFECT, refusal.kind());
+        assertTrue(refusal.detail().contains("有 0 个 public 构造器"), refusal.detail());
+        assertTrue(refusal.detail().contains("private <init>()V"), "detail 必须列出实测构造器: " + refusal.detail());
+        assertTrue(
+                refusal.detail().contains("private <init>(Ljava/lang/String;)V"),
+                "detail 必须列出每一个实测构造器，而不只是计数: " + refusal.detail());
+        assertEquals(refusal.detail(), refusal(jar).detail(), "构造器列表顺序必须与调用顺序无关");
+    }
+
     @Test
     void mapsTheMeasuredConstructorDescriptorInsteadOfAssumingNoArgsConstructor(@TempDir Path directory)
             throws IOException {

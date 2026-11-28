@@ -96,9 +96,9 @@
 用例同时断言拒绝列表里没有 `MIXIN_TARGET_MEMBER_MALFORMED`，防止将来有人为了让 MALFORMED 更"可达"
 而去放宽转换阶段的校验——那会让没有描述符的选择器被猜成一个具体注入点，违反 CLS-006。
 
-### 4.3 已知缺陷：截断的描述符逃出注册表，抛未捕获运行时异常
+### 4.3 截断的描述符：拒绝码，而不是逃逸的运行时异常（第六轮修复）
 
-`tick(`、`tick(I)`、`tick()`（有括号但描述符缺返回类型）这三种形态**没有**给出
+`tick(`、`tick(I)`、`tick()`（有括号但描述符缺返回类型）这三种形态在第五轮**没有**给出
 `MIXIN_TARGET_MEMBER_MALFORMED`，而是让 `LoaderPipeline.loadAgainstHostJar` 抛出
 `java.lang.StringIndexOutOfBoundsException`：
 
@@ -110,11 +110,18 @@ at dev.unimute.preflight.MixinPreflight.collectUnresolvedTargets(MixinPreflight.
 ```
 
 原因：`resolve` 只捕获 `IllegalArgumentException`，而 ASM 对截断描述符抛的是
-`StringIndexOutOfBoundsException`（`Type.getReturnType` 直接对字符串取下标）。这是一条真实的生产缺陷：
-畸形输入没有变成「默认拒绝」，而是变成了一次崩溃。修复属于 `preflight/**` 主代码的持有者（不在本轮的写入权限内），
-建议把捕获类型放宽到能覆盖 ASM 的截断失败，并把
-`ProductionPathCodesTest#truncatedDescriptorEscapesCanonicalizationAsRuntimeException` 改为断言 MALFORMED 拒绝记录。
-本用例当前如实断言的**是这个缺陷本身**，不是期望行为。
+`StringIndexOutOfBoundsException`（`Type.getReturnType` 直接对字符串取下标）。
+
+**第六轮已修**：`resolve` 的捕获类型放宽到 `IllegalArgumentException | IndexOutOfBoundsException`——
+这两类正好覆盖 ASM 的两个失败点（语法错误 / 下标越界），没有更宽。三种形态现在都在生产入口上得到
+`MIXIN_TARGET_MEMBER_MALFORMED`（`FailureKind.LOADER_DEFECT`，缺口桶），detail 写明「描述符不合法」
+以及 ASM 抛出的异常类型与消息。用例是
+`ProductionPathCodesTest#truncatedDescriptorIsRefusedWithMalformedCode`（原
+`truncatedDescriptorEscapesCanonicalizationAsRuntimeException` 断言的是缺陷本身，已按新行为改名并改断言）。
+
+**异常与拒绝码的边界**（本文采用的口径）：输入来自制品内容时，一切不成立都必须是拒绝记录；只有
+**环境故障**（文件系统读不动、进程被中断）才允许以异常终止。理由是判定的价值在于「哪一类证据导致拒绝」，
+而运行时异常不带条款、不带 subject、也不进统计桶——它让一次默认拒绝变成一次崩溃，统计上完全隐身。
 
 ## 5. 测试映射
 
@@ -128,7 +135,7 @@ at dev.unimute.preflight.MixinPreflight.collectUnresolvedTargets(MixinPreflight.
 | `SCOPE_UNSUPPORTED` 生产可达（构造器 / 静态初始化器） | `ProductionPathCodesTest#constructorSelectorReachesScopeUnsupportedThroughThePipeline` / `#staticInitializerSelectorReachesScopeUnsupportedThroughThePipeline` |
 | `MALFORMED` 生产可达（含括号的畸形选择器） | `ProductionPathCodesTest#malformedSelectorWithParenthesisReachesMalformedThroughThePipeline` |
 | 缺括号选择器在转换阶段被拦截（分层锁住） | `ProductionPathCodesTest#selectorWithoutParenthesisIsInterceptedBeforePreflight` |
-| 截断描述符的现有缺陷（过渡证据） | `ProductionPathCodesTest#truncatedDescriptorEscapesCanonicalizationAsRuntimeException` |
+| 截断描述符被拒为 MALFORMED（不再抛运行时异常） | `ProductionPathCodesTest#truncatedDescriptorIsRefusedWithMalformedCode` |
 | 生产路径上的这两个码进缺口桶 | `ProductionPathCodesTest#productionRefusalsOfBothCodesLandInTheCapabilityGapBucket` |
 
 ## 6. 已知边界与「只记录、不修」
@@ -139,6 +146,6 @@ at dev.unimute.preflight.MixinPreflight.collectUnresolvedTargets(MixinPreflight.
   留给分类器的持有者判断。
 - **`in(bucket)` 保留输入顺序而非内部排序。** 桶内顺序因此依赖调用方的序；`total()` / `byBucket()` / `byCode()`
   仍与顺序无关。这一不变式写在 `RefusalTally` 的类注释里。
-- **截断描述符的崩溃**（4.3）只记录、不修，理由是本轮对 `preflight/**` 主代码没有写入权限。
+- **截断描述符的崩溃已在第六轮修复**（4.3）：捕获类型放宽到 `IllegalArgumentException | IndexOutOfBoundsException`，比这更宽的 `RuntimeException` 故意不捕获——非这两类的运行时异常仍是缺陷，应当响亮地暴露。
 - **`@Inject` 的 `at` 属性不被读取**（既有能力边界，非本轮引入）：真实 Mixin 的 `@Inject` 必带 `at`，
   转换器目前只读 `method`，因此本文的生产可达性结论对「选择器形态」成立，不覆盖 `at` 语义。

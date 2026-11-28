@@ -2,7 +2,6 @@ package dev.unimute.preflight;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.unimute.failure.FailureKind;
@@ -121,22 +120,25 @@ class ProductionPathCodesTest {
     }
 
     /**
-     * 过渡证据（缺陷记录，不是期望行为）：描述符被截断到没有返回类型（{@code "tick("}、{@code "tick(I)"}、
-     * {@code "tick()"}）时，{@code JarInjectionTargetRegistry.canonicalDescriptor} 只捕获
-     * {@link IllegalArgumentException}，而 ASM 的 {@code Type.getReturnType} 抛
-     * {@link StringIndexOutOfBoundsException}，于是生产入口抛出运行时异常而不是给出
-     * {@code MIXIN_TARGET_MEMBER_MALFORMED} 拒绝记录。
+     * 复核项 25：截断到没有返回类型的描述符（{@code "tick("}、{@code "tick(I)"}、{@code "tick()"}）
+     * 必须在生产入口上得到 {@code MIXIN_TARGET_MEMBER_MALFORMED} 拒绝记录，而不是让 ASM 的
+     * {@link StringIndexOutOfBoundsException} 逃出去。
      *
-     * <p>修复不在本轮的写入权限内（{@code preflight/**} 主代码由他人持有）：修复时应把捕获类型放宽到
-     * 能覆盖 ASM 的截断失败，并把本用例改为断言 MALFORMED 拒绝记录。见
-     * {@code docs/refusal-tally-rules.md} 的「生产可达性」一节。
+     * <p>此前本条断言的是「运行时异常从生产入口逃逸」，那是把缺陷写成了期望。判定依据相同：截断的描述符
+     * 不构成 name+descriptor，注册表无法在不猜测的前提下解析宿主成员。异常与拒绝码的边界见
+     * {@code docs/refusal-tally-rules.md} 的「生产可达性」一节：输入来自制品内容时一律是拒绝记录，
+     * 只有环境故障（IO）才允许以异常终止。
      */
     @Test
-    void truncatedDescriptorEscapesCanonicalizationAsRuntimeException(@TempDir Path directory) {
-        assertThrows(
-                StringIndexOutOfBoundsException.class,
-                () -> refused(directory, "tick("),
-                "记录当前缺陷：截断描述符应在注册表被判为 MALFORMED，实际抛出未捕获运行时异常");
+    void truncatedDescriptorIsRefusedWithMalformedCode(@TempDir Path directory) throws IOException {
+        for (String selector : List.of("tick(", "tick(I)", "tick()")) {
+            LoadRefusal refusal = singleRefusal(directory, selector);
+
+            assertEquals("MIXIN_TARGET_MEMBER_MALFORMED", refusal.code(), selector);
+            assertEquals(FailureKind.LOADER_DEFECT, refusal.kind(), selector);
+            assertTrue(refusal.detail().contains("描述符不合法"), selector + " -> " + refusal.detail());
+            assertTrue(refusal.detail().contains(selector), "detail 必须写出被拒绝的选择器: " + refusal.detail());
+        }
     }
 
     private static LoadRefusal singleRefusal(Path directory, String selector) throws IOException {

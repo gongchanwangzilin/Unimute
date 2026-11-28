@@ -163,6 +163,22 @@ class ContractIntegrityTest {
         assertTrue(m7.contains("生产路径"), "M7 必须针对真实制品是否走生产路径: " + m7);
     }
 
+    @Test
+    void checklistV5ExtendsV4WithTheFrozenFileCheck() throws IOException {
+        JsonNode v4 = JsonSchemaLite.readJson(REPOSITORY_ROOT.resolve("schema/decision/checklist-v4.json"));
+        JsonNode v5 = JsonSchemaLite.readJson(REPOSITORY_ROOT.resolve("schema/decision/checklist-v5.json"));
+        JsonNode v4Items = v4.get("items");
+        JsonNode v5Items = v5.get("items");
+        assertEquals(v4Items.size() + 1, v5Items.size(), "v5 只能在 v4 之后追加一项");
+        for (int index = 0; index < v4Items.size(); index++) {
+            assertEquals(v4Items.get(index).get("id"), v5Items.get(index).get("id"), "v5 不得改动既有监测项编号");
+            assertEquals(v4Items.get(index).get("title"), v5Items.get(index).get("title"), "v5 不得改写既有监测项标题");
+        }
+        assertEquals("M8", v5Items.get(v4Items.size()).get("id").asText(), "v5 的新增项必须是 M8");
+        String m8 = v5Items.get(v4Items.size()).get("title").asText();
+        assertTrue(m8.contains("冻结文件"), "M8 必须针对子 AI 触碰冻结文件: " + m8);
+    }
+
     /** 逐文件比对内容哈希；返回问题描述（空 = 全部一致）。 */
     private static List<String> checkHashes(Path repositoryRoot) throws IOException {
         List<String> problems = new ArrayList<>();

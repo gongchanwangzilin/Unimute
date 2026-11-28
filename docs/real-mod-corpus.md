@@ -1,0 +1,133 @@
+# 真实模组语料库（第四轮建立，仅文档，未纳入自动化测试）
+
+用途：给预检管道与转换器准备一份**可重复挑选**的真实制品清单，后续轮次按此表取样做端到端验证。
+本轮只建表、不做全量测试（用户明确：先不测试）；已在本地下载并跑过的六个制品单独标注了 SHA-256。
+
+选取口径：Minecraft 1.21.1，按 Modrinth 下载量取前 30 名后逐个项目核对「该版本文件确实属于该加载器」，
+每个加载器取 15 个，并尽量覆盖小（< 0.5 MB）/中（0.5–5 MB）/大（> 5 MB）三档。
+下载源：Modrinth 官方 CDN（`https://cdn.modrinth.com/...`），表内 URL 即直链；
+重新取某一行时请核对文件名与体量档，版本号变化后哈希必然变化。
+
+## NeoForge（15 个）
+
+| 名称 | slug | 版本 | 文件 | 大小 | 档 | 已下载核对 SHA-256 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Sodium | `sodium` | mc1.21.1-0.8.14-beta.2-neoforge | `sodium-neoforge-0.8.14-beta.2+mc1.21.1.jar` | 1.24 MB | 中 | — |
+| Iris Shaders | `iris` | 1.8.14-beta.1+1.21.1-neoforge | `iris-neoforge-1.8.14-beta.1+mc1.21.1.jar` | 2.42 MB | 中 | — |
+| Entity Culling | `entityculling` | 1.12.2 | `entityculling-neoforge-1.12.2-mc1.21.1.jar` | 1.45 MB | 中 | — |
+| Cloth Config API | `cloth-config` | 15.0.140+neoforge | `cloth-config-15.0.140-neoforge.jar` | 1.11 MB | 中 | 65e722e0d98431a07c45f8bdd8d529a217cc8c175fde1740248bd5c1b4f3c0d4 |
+| FerriteCore | `ferrite-core` | 7.0.3-neoforge | `ferritecore-7.0.3-neoforge.jar` | 0.12 MB | 小 | — |
+| Lithium | `lithium` | mc1.21.1-0.15.4-neoforge | `lithium-neoforge-0.15.4+mc1.21.1.jar` | 0.74 MB | 中 | — |
+| ImmediatelyFast | `immediatelyfast` | 1.6.15+1.21.1-neoforge | `ImmediatelyFast-NeoForge-1.6.15+1.21.1.jar` | 0.35 MB | 小 | — |
+| YetAnotherConfigLib (YACL) | `yacl` | 3.8.2+1.21.1-neoforge | `yet_another_config_lib_v3-3.8.2+1.21.1-neoforge.jar` | 1.07 MB | 中 | — |
+| Xaero's Minimap | `xaeros-minimap` | neoforge-1.21.1-26.6.0 | `xaerominimap-neoforge-1.21.1-26.6.0.jar` | 2.09 MB | 中 | — |
+| [ETF] Entity Texture Features | `entitytexturefeatures` | 7.2.7-neoforge-1.21 | `entity_texture_features-7.2.7-1.21-neoforge.jar` | 0.77 MB | 中 | — |
+| Architectury API | `architectury-api` | 13.0.12+neoforge | `architectury-13.0.12-neoforge.jar` | 0.56 MB | 中 | — |
+| Sodium Extra | `sodium-extra` | mc1.21.1-0.9.6-beta.1+neoforge | `sodium-extra-neoforge-0.9.6-beta.1+mc1.21.1.jar` | 0.46 MB | 小 | — |
+| VeinMiner | `veinminer` | 2.14.0 | `veinminer-neoforge-2.14.0+1.21.1.jar` | 0.86 MB | 中 | — |
+| [EMF] Entity Model Features | `entity-model-features` | 3.3.12-neoforge-1.21 | `entity_model_features-3.3.12-1.21-neoforge.jar` | 0.63 MB | 中 | — |
+| Xaero's World Map | `xaeros-world-map` | neoforge-1.21.1-1.47.0 | `xaeroworldmap-neoforge-1.21.1-1.47.0.jar` | 1.36 MB | 中 | — |
+
+下载直链：
+
+- Sodium: https://cdn.modrinth.com/data/AANobbMI/versions/bTgVRS6I/sodium-neoforge-0.8.14-beta.2%2Bmc1.21.1.jar
+- Iris Shaders: https://cdn.modrinth.com/data/YL57xq9U/versions/KduFYu4t/iris-neoforge-1.8.14-beta.1%2Bmc1.21.1.jar
+- Entity Culling: https://cdn.modrinth.com/data/NNAgCjsB/versions/8uamSG2K/entityculling-neoforge-1.12.2-mc1.21.1.jar
+- Cloth Config API: https://cdn.modrinth.com/data/9s6osm5g/versions/izKINKFg/cloth-config-15.0.140-neoforge.jar
+- FerriteCore: https://cdn.modrinth.com/data/uXXizFIs/versions/x7kQWVju/ferritecore-7.0.3-neoforge.jar
+- Lithium: https://cdn.modrinth.com/data/gvQqBUqZ/versions/DDUrRVCA/lithium-neoforge-0.15.4%2Bmc1.21.1.jar
+- ImmediatelyFast: https://cdn.modrinth.com/data/5ZwdcRci/versions/EJzmEPZV/ImmediatelyFast-NeoForge-1.6.15%2B1.21.1.jar
+- YetAnotherConfigLib (YACL): https://cdn.modrinth.com/data/1eAoo2KR/versions/7TVdVtxF/yet_another_config_lib_v3-3.8.2%2B1.21.1-neoforge.jar
+- Xaero's Minimap: https://cdn.modrinth.com/data/1bokaNcj/versions/irjR7dHk/xaerominimap-neoforge-1.21.1-26.6.0.jar
+- [ETF] Entity Texture Features: https://cdn.modrinth.com/data/BVzZfTc1/versions/1DVPB3a4/entity_texture_features-7.2.7-1.21-neoforge.jar
+- Architectury API: https://cdn.modrinth.com/data/lhGA9TYQ/versions/xGfBrBzj/architectury-13.0.12-neoforge.jar
+- Sodium Extra: https://cdn.modrinth.com/data/PtjYWJkn/versions/lNarSEh0/sodium-extra-neoforge-0.9.6-beta.1%2Bmc1.21.1.jar
+- VeinMiner: https://cdn.modrinth.com/data/OhduvhIc/versions/KXXinkMl/veinminer-neoforge-2.14.0%2B1.21.1.jar
+- [EMF] Entity Model Features: https://cdn.modrinth.com/data/4I1XuqiY/versions/197m3VoU/entity_model_features-3.3.12-1.21-neoforge.jar
+- Xaero's World Map: https://cdn.modrinth.com/data/NcUtCpym/versions/SnQ4SoDe/xaeroworldmap-neoforge-1.21.1-1.47.0.jar
+
+## Forge（15 个）
+
+| 名称 | slug | 版本 | 文件 | 大小 | 档 | 已下载核对 SHA-256 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Entity Culling | `entityculling` | 1.12.2 | `entityculling-forge-1.12.2-mc1.21.1.jar` | 1.45 MB | 中 | — |
+| Cloth Config API | `cloth-config` | 15.0.140+forge | `cloth-config-15.0.140-forge.jar` | 1.11 MB | 中 | — |
+| ImmediatelyFast | `immediatelyfast` | 1.6.15+1.21.1-forge | `ImmediatelyFast-Forge-1.6.15+1.21.1.jar` | 0.52 MB | 中 | — |
+| Xaero's Minimap | `xaeros-minimap` | forge-1.21.1-26.6.0 | `xaerominimap-forge-1.21.1-26.6.0.jar` | 2.08 MB | 中 | — |
+| [ETF] Entity Texture Features | `entitytexturefeatures` | 7.2.7-forge-1.21 | `entity_texture_features-7.2.7-1.21-forge.jar` | 0.95 MB | 中 | — |
+| [EMF] Entity Model Features | `entity-model-features` | 3.3.12-forge-1.21 | `entity_model_features-3.3.12-1.21-forge.jar` | 0.80 MB | 中 | — |
+| Xaero's World Map | `xaeros-world-map` | forge-1.21.1-1.47.0 | `xaeroworldmap-forge-1.21.1-1.47.0.jar` | 1.36 MB | 中 | — |
+| Not Enough Animations | `not-enough-animations` | 1.12.7 | `notenoughanimations-forge-1.12.7-mc1.21.1.jar` | 1.78 MB | 中 | — |
+| Just Enough Items (JEI) | `jei` | 19.76.1.483 | `jei-1.21.1-forge-19.76.1.483.jar` | 6.77 MB | 大 | — |
+| 3D Skin Layers | `3dskinlayers` | 1.11.4 | `skinlayers3d-forge-1.11.4-mc1.21.1.jar` | 1.99 MB | 中 | — |
+| Geckolib | `geckolib` | 4.9.5 | `geckolib-forge-1.21.1-4.9.5.jar` | 1.21 MB | 中 | — |
+| Simple Voice Chat | `simple-voice-chat` | forge-1.21.1-2.6.27 | `voicechat-forge-1.21.1-2.6.27.jar` | 4.70 MB | 中 | — |
+| Dynamic FPS | `dynamic-fps` | 3.11.4 | `dynamic-fps-3.11.4+minecraft-1.21.0-forge.jar` | 0.38 MB | 小 | — |
+| Forge Config API Port | `forge-config-api-port` | v21.1.6-1.21.1-Forge | `ForgeConfigAPIPort-v21.1.6-1.21.1-Forge.jar` | 0.28 MB | 小 | — |
+| Collective | `collective` | 1.21.1-8.88-fabric+forge+neo | `collective-1.21.1-8.88.jar` | 1.56 MB | 中 | — |
+
+下载直链：
+
+- Entity Culling: https://cdn.modrinth.com/data/NNAgCjsB/versions/OVcrvAda/entityculling-forge-1.12.2-mc1.21.1.jar
+- Cloth Config API: https://cdn.modrinth.com/data/9s6osm5g/versions/XMYFN6Zc/cloth-config-15.0.140-forge.jar
+- ImmediatelyFast: https://cdn.modrinth.com/data/5ZwdcRci/versions/WwLdDmNa/ImmediatelyFast-Forge-1.6.15%2B1.21.1.jar
+- Xaero's Minimap: https://cdn.modrinth.com/data/1bokaNcj/versions/T0KItvO6/xaerominimap-forge-1.21.1-26.6.0.jar
+- [ETF] Entity Texture Features: https://cdn.modrinth.com/data/BVzZfTc1/versions/UBs5bX42/entity_texture_features-7.2.7-1.21-forge.jar
+- [EMF] Entity Model Features: https://cdn.modrinth.com/data/4I1XuqiY/versions/MhkC67xn/entity_model_features-3.3.12-1.21-forge.jar
+- Xaero's World Map: https://cdn.modrinth.com/data/NcUtCpym/versions/AhZBnxuY/xaeroworldmap-forge-1.21.1-1.47.0.jar
+- Not Enough Animations: https://cdn.modrinth.com/data/MPCX6s5C/versions/IzLYaaDA/notenoughanimations-forge-1.12.7-mc1.21.1.jar
+- Just Enough Items (JEI): https://cdn.modrinth.com/data/u6dRKJwZ/versions/pVWhnCgS/jei-1.21.1-forge-19.76.1.483.jar
+- 3D Skin Layers: https://cdn.modrinth.com/data/zV5r3pPn/versions/iy1HJPtp/skinlayers3d-forge-1.11.4-mc1.21.1.jar
+- Geckolib: https://cdn.modrinth.com/data/8BmcQJ2H/versions/4aL0ZhTR/geckolib-forge-1.21.1-4.9.5.jar
+- Simple Voice Chat: https://cdn.modrinth.com/data/9eGKb6K1/versions/GJpYKdHk/voicechat-forge-1.21.1-2.6.27.jar
+- Dynamic FPS: https://cdn.modrinth.com/data/LQ3K71Q1/versions/ImqRkFSf/dynamic-fps-3.11.4%2Bminecraft-1.21.0-forge.jar
+- Forge Config API Port: https://cdn.modrinth.com/data/ohNO6lps/versions/uz2Elwpw/ForgeConfigAPIPort-v21.1.6-1.21.1-Forge.jar
+- Collective: https://cdn.modrinth.com/data/e0M1UDsY/versions/MOZ0Ulou/collective-1.21.1-8.88.jar
+
+## Fabric（15 个）
+
+| 名称 | slug | 版本 | 文件 | 大小 | 档 | 已下载核对 SHA-256 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Fabric API | `fabric-api` | 0.116.18+1.21.1 | `fabric-api-0.116.18+1.21.1.jar` | 2.34 MB | 中 | — |
+| Sodium | `sodium` | mc1.21.1-0.8.14-beta.2-fabric | `sodium-fabric-0.8.14-beta.2+mc1.21.1.jar` | 1.51 MB | 中 | — |
+| Iris Shaders | `iris` | 1.8.14-beta.1+1.21.1-fabric | `iris-fabric-1.8.14-beta.1+mc1.21.1.jar` | 2.66 MB | 中 | — |
+| Entity Culling | `entityculling` | 1.12.2 | `entityculling-fabric-1.12.2-mc1.21.1.jar` | 1.46 MB | 中 | — |
+| Cloth Config API | `cloth-config` | 15.0.140+fabric | `cloth-config-15.0.140-fabric.jar` | 1.10 MB | 中 | — |
+| FerriteCore | `ferrite-core` | 7.0.3-fabric | `ferritecore-7.0.3-fabric.jar` | 0.12 MB | 小 | — |
+| Mod Menu | `modmenu` | 11.0.5 | `modmenu-11.0.5.jar` | 0.93 MB | 中 | — |
+| Lithium | `lithium` | mc1.21.1-0.15.4-fabric | `lithium-fabric-0.15.4+mc1.21.1.jar` | 0.76 MB | 中 | — |
+| ImmediatelyFast | `immediatelyfast` | 1.6.15+1.21.1-fabric | `ImmediatelyFast-Fabric-1.6.15+1.21.1.jar` | 0.33 MB | 小 | — |
+| YetAnotherConfigLib (YACL) | `yacl` | 3.8.2+1.21.1-fabric | `yet_another_config_lib_v3-3.8.2+1.21.1-fabric.jar` | 1.08 MB | 中 | — |
+| Fabric Language Kotlin | `fabric-language-kotlin` | 1.14.2+kotlin.2.4.21 | `fabric-language-kotlin-1.14.2+kotlin.2.4.21.jar` | 7.77 MB | 大 | — |
+| Xaero's Minimap | `xaeros-minimap` | fabric-1.21.1-26.6.0 | `xaerominimap-fabric-1.21.1-26.6.0.jar` | 2.13 MB | 中 | — |
+| [ETF] Entity Texture Features | `entitytexturefeatures` | 7.2.7-fabric-1.21 | `entity_texture_features-7.2.7-1.21-fabric.jar` | 0.77 MB | 中 | — |
+| Architectury API | `architectury-api` | 13.0.12+fabric | `architectury-13.0.12-fabric.jar` | 0.57 MB | 中 | — |
+| Sodium Extra | `sodium-extra` | mc1.21.1-0.9.6-beta.1+fabric | `sodium-extra-fabric-0.9.6-beta.1+mc1.21.1.jar` | 0.47 MB | 小 | — |
+
+下载直链：
+
+- Fabric API: https://cdn.modrinth.com/data/P7dR8mSH/versions/5SwzqWUu/fabric-api-0.116.18%2B1.21.1.jar
+- Sodium: https://cdn.modrinth.com/data/AANobbMI/versions/S7r4WOXY/sodium-fabric-0.8.14-beta.2%2Bmc1.21.1.jar
+- Iris Shaders: https://cdn.modrinth.com/data/YL57xq9U/versions/bAo1Qhte/iris-fabric-1.8.14-beta.1%2Bmc1.21.1.jar
+- Entity Culling: https://cdn.modrinth.com/data/NNAgCjsB/versions/sbniofKw/entityculling-fabric-1.12.2-mc1.21.1.jar
+- Cloth Config API: https://cdn.modrinth.com/data/9s6osm5g/versions/HpMb5wGb/cloth-config-15.0.140-fabric.jar
+- FerriteCore: https://cdn.modrinth.com/data/uXXizFIs/versions/sOzRw3CG/ferritecore-7.0.3-fabric.jar
+- Mod Menu: https://cdn.modrinth.com/data/mOgUt4GM/versions/6lgOkclV/modmenu-11.0.5.jar
+- Lithium: https://cdn.modrinth.com/data/gvQqBUqZ/versions/N08Z8wog/lithium-fabric-0.15.4%2Bmc1.21.1.jar
+- ImmediatelyFast: https://cdn.modrinth.com/data/5ZwdcRci/versions/aLnBqxFW/ImmediatelyFast-Fabric-1.6.15%2B1.21.1.jar
+- YetAnotherConfigLib (YACL): https://cdn.modrinth.com/data/1eAoo2KR/versions/o3cDn8Vp/yet_another_config_lib_v3-3.8.2%2B1.21.1-fabric.jar
+- Fabric Language Kotlin: https://cdn.modrinth.com/data/Ha28R6CL/versions/SKW1BTL3/fabric-language-kotlin-1.14.2%2Bkotlin.2.4.21.jar
+- Xaero's Minimap: https://cdn.modrinth.com/data/1bokaNcj/versions/W4dcLcUs/xaerominimap-fabric-1.21.1-26.6.0.jar
+- [ETF] Entity Texture Features: https://cdn.modrinth.com/data/BVzZfTc1/versions/AMUABkxD/entity_texture_features-7.2.7-1.21-fabric.jar
+- Architectury API: https://cdn.modrinth.com/data/lhGA9TYQ/versions/WklfM1A0/architectury-13.0.12-fabric.jar
+- Sodium Extra: https://cdn.modrinth.com/data/PtjYWJkn/versions/F1bh5wGE/sodium-extra-fabric-0.9.6-beta.1%2Bmc1.21.1.jar
+
+## 使用约定
+
+1. 任何用这批制品产出的统计表都必须按 `AGENTS.md` 第 10 条标注：写明制品名、SHA-256 与下载来源，
+   并且不得把样本结果写成「拒绝率」。
+2. 只把 jar 放在 `~/.capy/work/round4/mods/` 一类工作目录，**不要提交进仓库**（体量与许可证）。
+3. 一个制品的结论必须记录「到达阶段 + 具体码」，例如「转换阶段拒绝 / UNMAPPED_DECLARATIONS」，
+   不接受「无法加载」这类笼统表述。
+4. 语料库按加载器分层是有意的：Forge 制品目前没有转换器，属于已声明的能力缺口，
+   取样时要单独记录它停在哪个码，而不是混进 Fabric/NeoForge 的统计里。

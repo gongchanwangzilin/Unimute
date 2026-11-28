@@ -1,0 +1,158 @@
+package dev.unimute.ir;
+
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * 中间表示 UMIR v1.0.0 的类型化模型。字段定义见 {@code schema/umir-v1.schema.json}，
+ * 人类可读字段表见 {@code docs/ir-spec-v1.md}（由测试保证与 schema 不漂移）。
+ *
+ * <p>设计约束：
+ * <ul>
+ *   <li>每个由模组声明派生的元素都带 {@link Origin}，否则无法审计转换是否忠实。</li>
+ *   <li>不含时间戳、绝对路径；列表按声明排序键排序，保证转换输出逐字节确定。</li>
+ *   <li>构造即校验必填字段，字段类型由静态类型保证。</li>
+ * </ul>
+ */
+public final class UmIr {
+
+    public static final String VERSION = "1.0.0";
+
+    /** 我们定义的入口点插槽（不是 Fabric/Forge 的插槽名）。 */
+    public enum Slot { PRE_LAUNCH, INIT, CLIENT_INIT, SERVER_INIT }
+
+    public enum DependencyKind { REQUIRED, RECOMMENDS, SUGGESTS, BREAKS, CONFLICTS }
+
+    public enum InjectionStrategy { OVERWRITE, INJECT, REDIRECT, MODIFY_ARG, MODIFY_VARIABLE, ACCESSOR, INVOKER }
+
+    /** 溯源：来源加载器、制品内路径、定位指针（JSON 指针或字节码位置）。 */
+    public record Origin(String loader, String path, String pointer) {
+        public Origin {
+            requireText(loader, "origin.loader");
+            requireText(path, "origin.path");
+            requireText(pointer, "origin.pointer");
+        }
+    }
+
+    public record Artifact(String fileName, String sha256, long sizeBytes) {
+        public Artifact {
+            requireText(fileName, "artifact.fileName");
+            requireText(sha256, "artifact.sha256");
+            if (!sha256.matches("[0-9a-f]{64}")) {
+                throw new IllegalArgumentException("artifact.sha256 必须是 64 位小写十六进制: " + sha256);
+            }
+            if (sizeBytes <= 0) {
+                throw new IllegalArgumentException("artifact.sizeBytes 必须为正数: " + sizeBytes);
+            }
+        }
+    }
+
+    public record Identity(String id, String version, String name) {
+        public Identity {
+            requireText(id, "mod.id");
+            requireText(version, "mod.version");
+        }
+    }
+
+    public record Entrypoint(
+            Slot slot,
+            String className,
+            String methodName,
+            String descriptor,
+            String sourceInterface,
+            String classEntry,
+            Origin origin) {
+        public Entrypoint {
+            Objects.requireNonNull(slot, "entrypoint.slot");
+            requireText(className, "entrypoint.className");
+            requireText(methodName, "entrypoint.methodName");
+            requireText(descriptor, "entrypoint.descriptor");
+            requireText(classEntry, "entrypoint.classEntry");
+            Objects.requireNonNull(origin, "entrypoint.origin");
+        }
+    }
+
+    public record InjectionTarget(String targetClass, String member, InjectionStrategy strategy, Origin origin) {
+        public InjectionTarget {
+            requireText(targetClass, "injectionTarget.targetClass");
+            requireText(member, "injectionTarget.member");
+            Objects.requireNonNull(strategy, "injectionTarget.strategy");
+            Objects.requireNonNull(origin, "injectionTarget.origin");
+        }
+    }
+
+    public record MixinClass(
+            String className,
+            String classEntry,
+            List<InjectionTarget> injectionTargets,
+            Origin origin) {
+        public MixinClass {
+            requireText(className, "mixinClass.className");
+            requireText(classEntry, "mixinClass.classEntry");
+            injectionTargets = List.copyOf(Objects.requireNonNull(injectionTargets, "mixinClass.injectionTargets"));
+            Objects.requireNonNull(origin, "mixinClass.origin");
+        }
+    }
+
+    public record MixinConfig(
+            String configId,
+            String configEntry,
+            String packageName,
+            List<MixinClass> mixins,
+            Origin origin) {
+        public MixinConfig {
+            requireText(configId, "mixin.configId");
+            requireText(configEntry, "mixin.configEntry");
+            requireText(packageName, "mixin.packageName");
+            mixins = List.copyOf(Objects.requireNonNull(mixins, "mixin.mixins"));
+            Objects.requireNonNull(origin, "mixin.origin");
+        }
+    }
+
+    public record Dependency(String modId, DependencyKind kind, String versionRange, Origin origin) {
+        public Dependency {
+            requireText(modId, "dependency.modId");
+            Objects.requireNonNull(kind, "dependency.kind");
+            Objects.requireNonNull(origin, "dependency.origin");
+        }
+    }
+
+    /** 已识别但 v1 无法转换的声明。非空即拒绝加载（CLS-006）。 */
+    public record UnmappedDeclaration(String declaration, String pointer, String reason) {
+        public UnmappedDeclaration {
+            requireText(declaration, "unmapped.declaration");
+            requireText(pointer, "unmapped.pointer");
+            requireText(reason, "unmapped.reason");
+        }
+    }
+
+    public record Mod(
+            String umirVersion,
+            String sourceLoader,
+            Artifact artifact,
+            Identity mod,
+            List<Entrypoint> entrypoints,
+            List<MixinConfig> mixins,
+            List<Dependency> dependencies,
+            List<UnmappedDeclaration> unmappedDeclarations) {
+        public Mod {
+            if (!VERSION.equals(umirVersion)) {
+                throw new IllegalArgumentException("umirVersion 必须为 " + VERSION + "，实际 " + umirVersion);
+            }
+            requireText(sourceLoader, "sourceLoader");
+            Objects.requireNonNull(artifact, "artifact");
+            Objects.requireNonNull(mod, "mod");
+            entrypoints = List.copyOf(Objects.requireNonNull(entrypoints, "entrypoints"));
+            mixins = List.copyOf(Objects.requireNonNull(mixins, "mixins"));
+            dependencies = List.copyOf(Objects.requireNonNull(dependencies, "dependencies"));
+            unmappedDeclarations =
+                    List.copyOf(Objects.requireNonNull(unmappedDeclarations, "unmappedDeclarations"));
+        }
+    }
+
+    private static void requireText(String value, String field) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException("UMIR 必填字段不得为空: " + field);
+        }
+    }
+}

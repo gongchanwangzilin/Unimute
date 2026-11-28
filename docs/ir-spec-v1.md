@@ -1,0 +1,161 @@
+# UMIR v1.0.0 中间表示规范（第一版）
+
+本规范只覆盖一个最小模组样本：**一个 Fabric 模组，含一个入口点、一个 Mixin 配置、一条依赖声明**。
+
+权威载体是 **`schema/umir-v1.schema.json`**：字段名、类型、必填/可选都由 schema 定义，本文件是它的人类可读投影。
+两者的一致性由两个测试强制：
+
+- `IrSpecDocTest`：本文件的字段表与 schema 必须**双向一致**（少一行或多一行都失败）。
+- `ConverterContractTest#convertsMinimalFabricModToSchemaCompliantIr`：真实转换输出必须通过 schema 校验。
+
+Java 侧的类型化模型是 `dev.unimute.ir.UmIr`，构造即校验必填字段——schema 与模型任何一方漂移都会立即暴露。
+
+## 1. 顶层结构
+
+| 字段路径 | 类型 | 必填/可选 | 说明 |
+| --- | --- | --- | --- |
+| `/umirVersion` | const "1.0.0" | 必填 | 中间表示版本，v1 固定为 1.0.0 |
+| `/sourceLoader` | enum(FABRIC, FORGE, NEOFORGE) | 必填 | 来源加载器；转换后不参与运行，仅用于溯源与审计 |
+| `/artifact` | artifact | 必填 | 来源制品标识 |
+| `/mod` | identity | 必填 | 模组身份 |
+| `/entrypoints` | array\<entrypoint\> | 必填 | 入口点；按 slot 序号、类名、方法名排序后写入 |
+| `/mixins` | array\<mixinConfig\> | 必填 | Mixin 配置；按 configId 排序后写入 |
+| `/dependencies` | array\<dependency\> | 必填 | 依赖声明；按 modId、kind 排序后写入 |
+| `/unmappedDeclarations` | array\<unmapped\> | 必填 | 已识别但无法转换的声明；非空即拒绝加载（CLS-006），因此可加载的中间表示必须是空数组 |
+
+## 2. 定义字段
+
+### artifact —— 制品标识
+
+| 字段路径 | 类型 | 必填/可选 | 说明 |
+| --- | --- | --- | --- |
+| `/artifact/fileName` | string | 必填 | 制品文件名，不含目录（杜绝绝对路径） |
+| `/artifact/sha256` | string | 必填 | 制品内容 SHA-256，64 位小写十六进制 |
+| `/artifact/sizeBytes` | integer | 必填 | 制品字节数，正整数 |
+
+### identity —— 模组身份
+
+| 字段路径 | 类型 | 必填/可选 | 说明 |
+| --- | --- | --- | --- |
+| `/identity/id` | string | 必填 | 模组标识，沿用来源加载器命名空间规则（`[a-z0-9_-]{2,64}`） |
+| `/identity/version` | string | 必填 | 模组版本字符串，原样保留，不做语义解释 |
+| `/identity/name` | string?（可空） | 可选 | 展示名，无行为语义 |
+
+### origin —— 溯源
+
+`origin.path` 是制品内文件路径，`origin.pointer` 只放定位、不含文件路径：JSON 声明用 JSON 指针（以 `/` 开头），
+字节码位置用 `类#成员@注解`。因为 `unmapped` 结构里没有 `path` 字段，它的 `pointer` 采用 `文件#指针` 形式。
+
+| 字段路径 | 类型 | 必填/可选 | 说明 |
+| --- | --- | --- | --- |
+| `/origin/loader` | enum(FABRIC, FORGE, NEOFORGE) | 必填 | 来源加载器类型 |
+| `/origin/path` | string | 必填 | 制品内文件路径，例如 `fabric.mod.json` |
+| `/origin/pointer` | string | 必填 | 定位指针：JSON 指针，或字节码位置（`类#成员@注解`） |
+
+### entrypoint —— 归一化入口点
+
+来源加载器把入口点表达为“实现了某个接口的类”。UMIR 把它展开成**我们定义的插槽 + 显式方法 + 描述符**，
+方法名与描述符由插槽契约决定，不来自模组声明。这是“转换式统一”与“寄生式适配”的分界点。
+
+| 字段路径 | 类型 | 必填/可选 | 说明 |
+| --- | --- | --- | --- |
+| `/entrypoint/slot` | enum(PRE_LAUNCH, INIT, CLIENT_INIT, SERVER_INIT) | 必填 | 我们定义的插槽，与来源加载器的键无关 |
+| `/entrypoint/className` | string | 必填 | 入口点类全限定名 |
+| `/entrypoint/methodName` | string | 必填 | 入口点方法名，由插槽契约决定 |
+| `/entrypoint/descriptor` | string | 必填 | JVM 方法描述符，例如 `()V` |
+| `/entrypoint/sourceInterface` | string?（可空） | 可选 | 来源加载器要求实现的接口，仅用于溯源 |
+| `/entrypoint/classEntry` | string | 必填 | 入口点类在制品内的条目路径 |
+| `/entrypoint/origin` | origin | 必填 | 溯源 |
+
+### injectionTarget —— 注入目标
+
+| 字段路径 | 类型 | 必填/可选 | 说明 |
+| --- | --- | --- | --- |
+| `/injectionTarget/targetClass` | string | 必填 | 被注入类的全限定名 |
+| `/injectionTarget/member` | string | 必填 | 被注入成员：方法选择器或 `name+descriptor` |
+| `/injectionTarget/strategy` | enum(OVERWRITE, INJECT, REDIRECT, MODIFY_ARG, MODIFY_VARIABLE, ACCESSOR, INVOKER) | 必填 | 注入策略；OVERWRITE 为排他策略，参与冲突判定 |
+| `/injectionTarget/origin` | origin | 必填 | 溯源，指向 Mixin 类内的注解位置 |
+
+### mixinClass —— Mixin 类
+
+| 字段路径 | 类型 | 必填/可选 | 说明 |
+| --- | --- | --- | --- |
+| `/mixinClass/className` | string | 必填 | Mixin 类全限定名 |
+| `/mixinClass/classEntry` | string | 必填 | Mixin 类在制品内的条目路径 |
+| `/mixinClass/injectionTargets` | array\<injectionTarget\> | 必填 | 按 targetClass、member、strategy 排序 |
+| `/mixinClass/origin` | origin | 必填 | 溯源，指向该 Mixin 在配置文件中的声明 |
+
+### mixinConfig —— Mixin 配置文件
+
+| 字段路径 | 类型 | 必填/可选 | 说明 |
+| --- | --- | --- | --- |
+| `/mixinConfig/configId` | string | 必填 | 配置标识；v1 内等于制品内路径 |
+| `/mixinConfig/configEntry` | string | 必填 | 配置文件在制品内的条目路径 |
+| `/mixinConfig/packageName` | string | 必填 | Mixin 包名 |
+| `/mixinConfig/mixins` | array\<mixinClass\> | 必填 | 该配置下的 Mixin 类，按类名排序 |
+| `/mixinConfig/origin` | origin | 必填 | 溯源，指向 `fabric.mod.json#/mixins/<i>` |
+
+### dependency —— 依赖声明
+
+| 字段路径 | 类型 | 必填/可选 | 说明 |
+| --- | --- | --- | --- |
+| `/dependency/modId` | string | 必填 | 被依赖的模组/模块标识 |
+| `/dependency/kind` | enum(REQUIRED, RECOMMENDS, SUGGESTS, BREAKS, CONFLICTS) | 必填 | 依赖性质，由来源元数据的段名映射 |
+| `/dependency/versionRange` | string?（可空） | 可选 | 版本范围原串；来源未给定时为 null |
+| `/dependency/origin` | origin | 必填 | 溯源 |
+
+### unmapped —— 无法转换的声明
+
+| 字段路径 | 类型 | 必填/可选 | 说明 |
+| --- | --- | --- | --- |
+| `/unmapped/declaration` | string | 必填 | 被识别但未映射的声明名 |
+| `/unmapped/pointer` | string | 必填 | 定位：`文件#指针` 或 `类#成员@注解` |
+| `/unmapped/reason` | string | 必填 | 为什么无法映射（必须具体，不得是“不支持”这类空泛表述） |
+
+## 3. 确定性规则（CLS-008）
+
+1. **无时间戳、无绝对路径、无主机信息**。时间与路径让输出不可复现，也就无法审计。
+2. **排序键固定**：entrypoints 按 `slot 序号 → className → methodName → origin`；mixins 按 `configId`，其内按
+   `className`；injectionTargets 按 `targetClass → member → strategy`；dependencies 按 `modId → kind`；
+   unmappedDeclarations 按 `declaration → pointer`。
+3. **与遍历顺序无关**：转换器所有累积容器在汇总阶段统一排序，所以并行调度不会改变输出。
+
+## 4. v1 能力边界（白名单）
+
+转换器只认下列构造，其余一律记入 `unmappedDeclarations` 并导致拒绝加载：
+
+- `fabric.mod.json` 的 `schemaVersion`（必须为 1）、`id`、`version`、`entrypoints`、`mixins`、
+  `depends/recommends/suggests/breaks/conflicts`。
+- 纯展示键 `name/description/authors/contributors/contact/license/icon`：映射为“无”，因为它们不携带行为语义。
+- 入口点键 `main → INIT(onInitialize/()V)`、`client → CLIENT_INIT(onInitializeClient/()V)`、
+  `server → SERVER_INIT(onInitializeServer/()V)`、`preLaunch → PRE_LAUNCH(onPreLaunch/()V)`。
+- 入口点取值只能是字符串或字符串数组；带 adapter/对象形式的声明一律未映射。
+- Mixin 配置键 `package`、`mixins`、`required`；`client`、`server`、`plugin`、`refmap`、`injectors` 等一律未映射。
+- Mixin 注解 `@Overwrite`、`@Inject`、`@Redirect`、`@ModifyArg`、`@ModifyVariable`、`@Accessor`、`@Invoker`。
+
+明确不在 v1 范围内（因此不会假装支持）：
+
+- `accessWidener`、`jars`、`languageAdapters`、`custom`、`environment`、`metadata` 等元数据段；
+- 依赖版本范围的语义判断与替代（v1 只做无损搬运）；
+- `@Inject` 选择器缺少方法描述符时的目标推导（**拒绝而不是猜**）。
+
+## 5. 拒绝规则
+
+| 情形 | 归因 | 失败码 |
+| --- | --- | --- |
+| 制品缺少 `fabric.mod.json` 或不是合法 JSON | MOD_DEFECT | `NOT_A_FABRIC_MOD_ARTIFACT` / `MOD_METADATA_UNREADABLE` |
+| `schemaVersion`/`id`/`version` 缺失或类型错误 | MOD_DEFECT | `MOD_METADATA_MISSING_FIELD` |
+| 入口点类、Mixin 类、Mixin 配置在制品内不存在 | MOD_DEFECT | `ENTRYPOINT_CLASS_ABSENT` / `MIXIN_CLASS_ABSENT` / `MIXIN_CONFIG_ABSENT` |
+| 存在任何 `unmappedDeclarations` | LOADER_DEFECT | `UNMAPPED_DECLARATIONS` |
+| 注入目标无法在宿主插槽注册表中解析 | LOADER_DEFECT | `MIXIN_TARGET_UNRESOLVED`（预检阶段） |
+
+## 6. 契约测试映射
+
+| 规范条款 | 执行器 |
+| --- | --- |
+| 必填字段齐全、类型正确 | `ConverterContractTest#convertsMinimalFabricModToSchemaCompliantIr` + schema |
+| 每个派生元素带溯源（CLS-007） | `ConverterContractTest#everyDerivedElementCarriesProvenance` |
+| 输出确定性（CLS-008） | `ConverterContractTest#outputIsByteIdenticalAcrossRuns` |
+| 不可完整转换即拒绝（CLS-006） | `ConverterContractTest#refusesWhenAnyDeclarationIsUnmapped` |
+| 不猜测注入点 | `ConverterContractTest#refusesAmbiguousInjectionSelectorInsteadOfGuessing` |
+| 字段表与 schema 不漂移 | `IrSpecDocTest#fieldTableMatchesSchemaBothWays` |

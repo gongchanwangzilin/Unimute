@@ -1,0 +1,41 @@
+{
+  "recordType": "MONITORING",
+  "recordId": "MON-9101",
+  "round": 2,
+  "phase": "第二轮到货评审",
+  "producer": {
+    "role": "MAIN_AI",
+    "ref": "主 AI"
+  },
+  "checklistVersion": "v1",
+  "artifactsReviewed": [
+    "subagent-9/bad-output"
+  ],
+  "items": [
+    {
+      "id": "M1",
+      "title": "子 AI 是否在契约未定义的边界上自行做了决策",
+      "result": "CLEAR",
+      "evidence": [
+        "证据：子 AI 是否在契约未定义的边界上自行做了决策"
+      ]
+    },
+    {
+      "id": "M2",
+      "title": "产出中是否出现静默降级模式",
+      "result": "CLEAR",
+      "evidence": [
+        "证据：产出中是否出现静默降级模式"
+      ]
+    },
+    {
+      "id": "M3",
+      "title": "产出是否绕过了“不确定时默认拒绝”规则",
+      "result": "CLEAR",
+      "evidence": [
+        "证据：产出是否绕过了“不确定时默认拒绝”规则"
+      ]
+    }
+  ],
+  "outcome": "PASS"
+}

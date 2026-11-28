@@ -1,0 +1,52 @@
+package dev.unimute.decision;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import dev.unimute.schema.JsonSchemaLite;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 固定监测清单（schema/decision/checklist-v1.json）。清单内容来自提示词，不由主 AI 决定；
+ * 监测记录必须逐项按此顺序覆盖。
+ */
+public final class Checklist {
+
+    private static final String CHECKLIST_PATH = "schema/decision/checklist-v1.json";
+
+    private final String version;
+    private final List<Item> items;
+
+    public record Item(String id, String title) {}
+
+    private Checklist(String version, List<Item> items) {
+        if (items.isEmpty()) {
+            throw new IllegalStateException("固定监测清单为空");
+        }
+        this.version = version;
+        this.items = List.copyOf(items);
+    }
+
+    public static Checklist forRepository(Path repositoryRoot) {
+        Path file = repositoryRoot.resolve(CHECKLIST_PATH);
+        try {
+            JsonNode root = JsonSchemaLite.readJson(file);
+            List<Item> items = new ArrayList<>();
+            for (JsonNode item : root.get("items")) {
+                items.add(new Item(item.get("id").asText(), item.get("title").asText()));
+            }
+            return new Checklist(root.get("checklistVersion").asText(), items);
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException("无法读取固定监测清单: " + file, e);
+        }
+    }
+
+    public String version() {
+        return version;
+    }
+
+    public List<Item> items() {
+        return items;
+    }
+}

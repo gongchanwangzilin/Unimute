@@ -1,0 +1,123 @@
+{
+  "registryVersion": "1.0.0",
+  "note": "每一条契约条款必须挂接到至少一个可执行执行器（测试方法 / 静态检查规则 / schema 指针）。ClauseCoverageTest 会验证所有引用都真实存在，引用不到的条款视为违规。",
+  "clauses": [
+    {
+      "id": "CLS-001",
+      "title": "失败三分法按证据形态可判定",
+      "statement": "任何负载失败必须归入 LOADER_DEFECT / MOD_DEFECT / MOD_CONFLICT 之一；每一类都有唯一对应的证据形态，证据形态与归因标签必须一一对应，不得混用。",
+      "enforcedBy": [
+        { "kind": "TEST", "ref": "dev.unimute.failure.FailureTrichotomyTest#kindIsBoundToOneEvidenceForm" }
+      ]
+    },
+    {
+      "id": "CLS-002",
+      "title": "禁止吞异常",
+      "statement": "catch 块不得为空，也不得只记录日志而不抛出、不生成拒绝记录。合法 catch 只有三种：抛出、调用拒绝汇（refusal sink）、或在方法上标注 @ExplicitAbstain 并给出条款与理由。",
+      "enforcedBy": [
+        { "kind": "RULE", "ref": "SC001" },
+        { "kind": "RULE", "ref": "SC002" }
+      ]
+    },
+    {
+      "id": "CLS-003",
+      "title": "禁止静默降级",
+      "statement": "目标为 null 或不可用时不得直接 return、return 默认值或跳过；必须生成拒绝记录，或以 @ExplicitAbstain 显式声明放弃并说明理由。",
+      "enforcedBy": [
+        { "kind": "RULE", "ref": "SC003" },
+        { "kind": "RULE", "ref": "SC004" }
+      ]
+    },
+    {
+      "id": "CLS-004",
+      "title": "不确定时默认拒绝",
+      "statement": "归因证据不足以判定责任方的失败，一律归为 LOADER_DEFECT 并拒绝加载，不得放行后运行期再看。",
+      "enforcedBy": [
+        { "kind": "TEST", "ref": "dev.unimute.failure.FailureTrichotomyTest#unprovenAttributionDefaultsToLoaderDefect" }
+      ]
+    },
+    {
+      "id": "CLS-005",
+      "title": "Mixin 注入目标缺失即加载器缺陷",
+      "statement": "预检阶段若某个已声明的注入目标无法在宿主目标注册表中解析，必须输出 LOADER_DEFECT 并阻止加载（插槽由我们定义，解析不到即我们的插槽代数不完备）。",
+      "enforcedBy": [
+        { "kind": "TEST", "ref": "dev.unimute.preflight.MixinPreflightTest#missingInjectionTargetRefusesLoadAsLoaderDefect" }
+      ]
+    },
+    {
+      "id": "CLS-006",
+      "title": "不可完整转换即拒绝",
+      "statement": "转换结果 unmappedDeclarations 非空时不得加载，不得部分加载、不得静默跳过未映射的声明。",
+      "enforcedBy": [
+        { "kind": "TEST", "ref": "dev.unimute.convert.ConverterContractTest#refusesWhenAnyDeclarationIsUnmapped" },
+        { "kind": "SCHEMA", "ref": "schema/umir-v1.schema.json#/properties/unmappedDeclarations/maxItems" }
+      ]
+    },
+    {
+      "id": "CLS-007",
+      "title": "中间表示必须携带溯源",
+      "statement": "中间表示中每一个由模组声明派生的元素都必须携带 origin（来源文件路径 + JSON 指针/字节码位置），否则无法审计转换是否正确。",
+      "enforcedBy": [
+        { "kind": "TEST", "ref": "dev.unimute.convert.ConverterContractTest#everyDerivedElementCarriesProvenance" }
+      ]
+    },
+    {
+      "id": "CLS-008",
+      "title": "转换输出确定性",
+      "statement": "同一输入必须产生逐字节一致的中间表示：数组按声明排序键排序，不得包含时间戳、绝对路径或哈希表遍历序。",
+      "enforcedBy": [
+        { "kind": "TEST", "ref": "dev.unimute.convert.ConverterContractTest#outputIsByteIdenticalAcrossRuns" }
+      ]
+    },
+    {
+      "id": "CLS-009",
+      "title": "决策记录可解析且理由不得空泛",
+      "statement": "拒绝 / 重生成 / 监测三类决策记录必须符合提交的 JSON Schema，并能通过语义校验；拒绝理由不得是“不符合契约”这类空泛表述，必须指向具体证据。",
+      "enforcedBy": [
+        { "kind": "TEST", "ref": "dev.unimute.decision.DecisionRecordSchemaTest#rejectsGenericReasonWithoutEvidence" }
+      ]
+    },
+    {
+      "id": "CLS-010",
+      "title": "拒绝记录必须引用真实条款并给出可执行修正指令",
+      "statement": "拒绝记录至少引用一条存在于契约登记表中的条款，且修正指令必须引用验证命令目录中真实存在的命令。",
+      "enforcedBy": [
+        { "kind": "TEST", "ref": "dev.unimute.decision.DecisionRecordSchemaTest#rejectsUnknownClauseReference" },
+        { "kind": "TEST", "ref": "dev.unimute.decision.DecisionRecordSchemaTest#rejectsCorrectionWithUnknownCommand" }
+      ]
+    },
+    {
+      "id": "CLS-011",
+      "title": "重生成记录必须携带已通过部分清单",
+      "statement": "重生成记录必须列出原产出中已通过的部分及其可复用方式，不允许新子 AI 从零开始。",
+      "enforcedBy": [
+        { "kind": "TEST", "ref": "dev.unimute.decision.DecisionRecordSchemaTest#rejectsEmptyPassedInventory" }
+      ]
+    },
+    {
+      "id": "CLS-012",
+      "title": "监测记录必须覆盖固定监测清单",
+      "statement": "监测记录必须逐项覆盖 checklist-v1.json 给定的固定监测项（M1-M4），顺序与条目不得增删；NOT_APPLICABLE 必须给出理由。",
+      "enforcedBy": [
+        { "kind": "TEST", "ref": "dev.unimute.decision.DecisionRecordSchemaTest#monitoringMustCoverFixedChecklistExactly" }
+      ]
+    },
+    {
+      "id": "CLS-013",
+      "title": "禁止纯自然语言契约",
+      "statement": "契约条款必须是可执行的：每条条款的 enforcedBy 必须解析到已存在的测试方法、已注册的静态检查规则或已存在的 schema 指针。",
+      "enforcedBy": [
+        { "kind": "TEST", "ref": "dev.unimute.contract.ClauseCoverageTest#everyClauseResolvesToExistingEnforcer" }
+      ]
+    },
+    {
+      "id": "CLS-014",
+      "title": "静态检查规则无排除名单",
+      "statement": "静态检查必须对加载器自身源码（src/main/java）零发现，不得维护任何排除文件或行内豁免；唯一豁免是 @ExplicitAbstain 且其 reason 与 clause 必须非空并指向真实条款。",
+      "enforcedBy": [
+        { "kind": "TEST", "ref": "dev.unimute.check.StaticCheckRulesTest#mainSourcesProduceZeroFindings" },
+        { "kind": "TEST", "ref": "dev.unimute.check.StaticCheckRulesTest#abstainAnnotationMustCiteExistingClause" }
+      ]
+    }
+  ]
+}

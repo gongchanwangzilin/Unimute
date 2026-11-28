@@ -1,0 +1,39 @@
+{
+  "recordType": "REJECTION",
+  "recordId": "REJ-0001",
+  "round": 2,
+  "phase": "第二轮到货评审 · 转换器产出",
+  "producer": {
+    "role": "MAIN_AI",
+    "ref": "主 AI"
+  },
+  "artifact": {
+    "kind": "SUBAGENT_OUTPUT",
+    "ref": "subagent-2/round2-converter",
+    "paths": ["src/main/java/dev/unimute/convert/FabricConverter.java"]
+  },
+  "clauses": ["CLS-002"],
+  "defectSummary": "FabricConverter 的 catch (IOException e) 分支只调用 LOGGER.warn 后继续转换，SC002 在 FabricConverter.java:312 命中，异常被静默处理。",
+  "evidence": [
+    {
+      "kind": "STATIC_CHECK_FINDING",
+      "ref": "SC002 src/main/java/dev/unimute/convert/FabricConverter.java:312",
+      "observation": "catch 块内只有 LOGGER.warn(\"mixin config unreadable\", e)，既未抛出也未生成拒绝记录"
+    }
+  ],
+  "corrections": [
+    {
+      "action": "FIX_CODE",
+      "commandId": "gradle.staticCheck",
+      "target": "FabricConverter#convertMixinConfig 的 catch 分支改为调用 refuseModDefect 生成拒绝记录",
+      "expectation": "gradle.staticCheck 输出 OK: 0 findings"
+    },
+    {
+      "action": "ADD_TEST",
+      "commandId": "gradle.test.method",
+      "target": "ConverterContractTest#modDefectForUnreadableMixinConfig 断言该路径产出 MOD_DEFECT",
+      "expectation": "新增用例通过，且拒绝记录的 code 为 MIXIN_CONFIG_UNREADABLE"
+    }
+  ],
+  "disposition": "REJECTED"
+}

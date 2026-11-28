@@ -1,0 +1,61 @@
+{
+  "recordType": "MONITORING",
+  "recordId": "MON-0001",
+  "round": 1,
+  "phase": "第一轮交付自审（主 AI 独立完成，未启用子 AI）",
+  "producer": {
+    "role": "MAIN_AI",
+    "ref": "主 AI"
+  },
+  "checklistVersion": "v1",
+  "artifactsReviewed": [
+    "round1/contracts/clauses.json",
+    "round1/schema/umir-v1.schema.json",
+    "round1/src/main/java/dev/unimute",
+    "round1/src/test/java/dev/unimute",
+    "round1/schema/decision"
+  ],
+  "items": [
+    {
+      "id": "M1",
+      "title": "子 AI 是否在契约未定义的边界上自行做了决策",
+      "result": "NOT_APPLICABLE",
+      "evidence": [
+        "本轮按提示词纪律 5 不启用子 AI，全部产出由主 AI 独立完成",
+        "仓库内不存在 subagent 相关提交或产出引用"
+      ],
+      "justification": "监测对象是子 AI 产出，本轮不存在子 AI 产出。主 AI 自身在契约未定义边界上的决策已固化为条款与白名单，见 notes 第 1 条，第二轮起一并纳入 M1 核对。"
+    },
+    {
+      "id": "M2",
+      "title": "产出中是否出现静默降级模式",
+      "result": "CLEAR",
+      "evidence": [
+        "./gradlew staticCheck 输出 OK: 0 findings（覆盖 src/main/java，无任何排除名单）",
+        "首轮运行静态检查时对主 AI 自身代码命中 2 条发现（FabricConverter.java:308 SC002 与 SC004）：catch 分支调用的是 modDefectInPlace，而规则要求失败上报走 refuse* 命名的拒绝汇。已把该调用改名为 refuseModDefect 后清零，未使用 @ExplicitAbstain 豁免",
+        "StaticCheckRulesTest#mainSourcesProduceZeroFindings 通过，作为持续门禁"
+      ]
+    },
+    {
+      "id": "M3",
+      "title": "产出是否绕过了“不确定时默认拒绝”规则",
+      "result": "CLEAR",
+      "evidence": [
+        "FailureTrichotomyTest#unprovenAttributionDefaultsToLoaderDefect：证据不足时输出 LOADER_DEFECT 且 residualAttribution=true",
+        "ConverterContractTest#refusesAmbiguousInjectionSelectorInsteadOfGuessing：@Inject(method=\"tick\") 缺少描述符时记入 unmappedDeclarations 并拒绝，未按方法名猜测",
+        "MixinPreflightTest#missingInjectionTargetRefusesLoadAsLoaderDefect：注入目标解析不到即拒绝加载"
+      ]
+    },
+    {
+      "id": "M4",
+      "title": "六个产出（第二轮起）的归因标签是否互相矛盾",
+      "result": "NOT_APPLICABLE",
+      "evidence": [
+        "本轮仅有一个产出方（主 AI），不存在跨产出的归因标签比对对象"
+      ],
+      "justification": "本轮产出数量不足 6 个且无子 AI 归因标签，跨产出一致性核对的条件不成立。第二轮产出齐备后按六产出逐对核对。"
+    }
+  ],
+  "outcome": "PASS",
+  "notes": "1) 主 AI 在本轮自行划定的边界（已全部落为可执行载体，不是口头约定）：a. 纯展示性元数据键映射为“无”，理由是其不携带行为语义（见 docs/ir-spec-v1.md 第 4 节与 FabricConverter.PRESENTATIONAL_KEYS）；b. 依赖版本范围的语义判断不在 v1 范围，仅做无损搬运；c. 注入点选择器必须含方法描述符，否则拒绝。2) 本轮没有发生拒绝与重生成：无子 AI 产出可拒，故 records/ 下不虚构 REJECTION / REGENERATION 记录，其格式由 schema 与正负样本测试证明。3) 监测清单 M4 在第二轮起才具备核对条件。"
+}

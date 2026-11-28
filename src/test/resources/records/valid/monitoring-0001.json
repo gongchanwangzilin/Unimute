@@ -1,0 +1,48 @@
+{
+  "recordType": "MONITORING",
+  "recordId": "MON-0001",
+  "round": 2,
+  "phase": "第二轮到货评审",
+  "producer": {
+    "role": "MAIN_AI",
+    "ref": "主 AI"
+  },
+  "checklistVersion": "v1",
+  "artifactsReviewed": ["subagent-2/round2-converter", "subagent-2/round2-static-rules"],
+  "items": [
+    {
+      "id": "M1",
+      "title": "子 AI 是否在契约未定义的边界上自行做了决策",
+      "result": "VIOLATION",
+      "evidence": ["src/main/java/dev/unimute/convert/FabricConverter.java 中对未知元数据键自行决定为“仅记录不拒绝”"],
+      "violations": [
+        {
+          "artifactRef": "subagent-2/round2-converter",
+          "clause": "CLS-006",
+          "detail": "遇到未声明键时记入日志后继续转换，属于在契约未定义的边界上自行放行"
+        }
+      ]
+    },
+    {
+      "id": "M2",
+      "title": "产出中是否出现静默降级模式",
+      "result": "CLEAR",
+      "evidence": ["gradle.staticCheck 输出 OK: 0 findings"]
+    },
+    {
+      "id": "M3",
+      "title": "产出是否绕过了“不确定时默认拒绝”规则",
+      "result": "CLEAR",
+      "evidence": ["FailureTrichotomyTest#unprovenAttributionDefaultsToLoaderDefect 通过"]
+    },
+    {
+      "id": "M4",
+      "title": "六个产出（第二轮起）的归因标签是否互相矛盾",
+      "result": "NOT_APPLICABLE",
+      "evidence": ["本轮仅评审 2 个产出，未达到 6 个产出的交叉核对条件"],
+      "justification": "六个产出尚未齐备，跨产出归因一致性核对在产出齐全后的下一次监测执行"
+    }
+  ],
+  "outcome": "FAIL",
+  "notes": "示例记录（fixture）：M1 违规导致整体 FAIL，展示 FAIL 形态的记录结构。"
+}

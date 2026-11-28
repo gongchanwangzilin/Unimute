@@ -1,0 +1,30 @@
+{
+  "catalogVersion": "1.0.0",
+  "note": "拒绝记录的 attachments[].commandId 必须引用本目录中的 id。每个 id 的 run 必须指向本仓库真实存在的 Gradle 任务或测试方法，DecisionRecordSchemaTest 会做交叉校验，避免“可执行修正指令”退化为自由文本。",
+  "commands": [
+    {
+      "id": "gradle.test",
+      "task": "test",
+      "run": "./gradlew test",
+      "expects": "全部契约测试通过；不允许 skip"
+    },
+    {
+      "id": "gradle.test.method",
+      "task": "test",
+      "run": "./gradlew test --tests '<Class>#<method>'",
+      "expects": "指定测试方法通过"
+    },
+    {
+      "id": "gradle.staticCheck",
+      "task": "staticCheck",
+      "run": "./gradlew staticCheck",
+      "expects": "输出 OK: 0 findings"
+    },
+    {
+      "id": "gradle.check",
+      "task": "check",
+      "run": "./gradlew check",
+      "expects": "staticCheck 与 test 同时通过"
+    }
+  ]
+}

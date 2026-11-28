@@ -131,6 +131,22 @@ class ContractIntegrityTest {
         assertEquals("M5", v2Items.get(v1Items.size()).get("id").asText(), "v2 的新增项必须是 M5");
     }
 
+    @Test
+    void checklistV3ExtendsV2WithoutRewriting() throws IOException {
+        JsonNode v2 = JsonSchemaLite.readJson(REPOSITORY_ROOT.resolve("schema/decision/checklist-v2.json"));
+        JsonNode v3 = JsonSchemaLite.readJson(REPOSITORY_ROOT.resolve("schema/decision/checklist-v3.json"));
+        JsonNode v2Items = v2.get("items");
+        JsonNode v3Items = v3.get("items");
+        assertEquals(v2Items.size() + 1, v3Items.size(), "v3 只能在 v2 之后追加一项");
+        for (int index = 0; index < v2Items.size(); index++) {
+            assertEquals(v2Items.get(index).get("id"), v3Items.get(index).get("id"), "v3 不得改动既有监测项编号");
+            assertEquals(v2Items.get(index).get("title"), v3Items.get(index).get("title"), "v3 不得改写既有监测项标题");
+        }
+        assertEquals("M6", v3Items.get(v2Items.size()).get("id").asText(), "v3 的新增项必须是 M6");
+        String m6 = v3Items.get(v2Items.size()).get("title").asText();
+        assertTrue(m6.contains("缺口"), "M6 必须针对第三轮的缺口拒绝统计: " + m6);
+    }
+
     /** 逐文件比对内容哈希；返回问题描述（空 = 全部一致）。 */
     private static List<String> checkHashes(Path repositoryRoot) throws IOException {
         List<String> problems = new ArrayList<>();

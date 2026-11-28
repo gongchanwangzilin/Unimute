@@ -1,0 +1,61 @@
+package dev.unimute.failure;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.Set;
+import java.util.TreeSet;
+import org.junit.jupiter.api.Test;
+
+/**
+ * 能力缺口码登记表的自检：登记集合与 {@link CapabilityGapCodes.Code} 枚举必须一一对应。
+ *
+ * <p>这里故意保留一份<b>独立的字符串清单</b>：将来新增 MIXIN_TARGET_* 码却只加进枚举、没同步这份清单，
+ * 或者加进清单却没加进枚举，{@link #registeredSetMatchesDeclaredCodesExactly()} 都会失败。
+ * 判定不复读源码文本，只比对两个静态清单。
+ */
+class CapabilityGapCodesTest {
+
+    private static final Set<String> EXPECTED = Set.of(
+            "MIXIN_TARGET_MEMBER_MALFORMED",
+            "MIXIN_TARGET_SCOPE_UNSUPPORTED",
+            "MIXIN_TARGET_CLASS_UNRESOLVED",
+            "MIXIN_TARGET_SIGNATURE_MISMATCH",
+            "MIXIN_TARGET_MEMBER_UNRESOLVED",
+            "MIXIN_TARGET_INHERITED_UNSUPPORTED");
+
+    @Test
+    void registeredSetMatchesDeclaredCodesExactly() {
+        assertEquals(EXPECTED, CapabilityGapCodes.all(), "能力缺口码登记表与独立清单不一致：新增码必须同时登记");
+        assertEquals(EXPECTED.size(), CapabilityGapCodes.all().size());
+    }
+
+    @Test
+    void enumAndRegisteredStringsAgree() {
+        Set<String> fromEnum = new TreeSet<>();
+        for (CapabilityGapCodes.Code code : CapabilityGapCodes.Code.values()) {
+            assertEquals(code.name(), code.code(), "失败码文本由枚举名给出，不允许两套写法");
+            fromEnum.add(code.code());
+        }
+        assertEquals(fromEnum, CapabilityGapCodes.all());
+    }
+
+    @Test
+    void everyCodeComesFromTheMixinTargetFamily() {
+        for (String code : CapabilityGapCodes.all()) {
+            assertTrue(code.startsWith("MIXIN_TARGET_"), "解析缺口码必须属于 MIXIN_TARGET_* 家族: " + code);
+        }
+    }
+
+    @Test
+    void unknownCodesAreNotTreatedAsCapabilityGaps() {
+        for (String code : CapabilityGapCodes.all()) {
+            assertTrue(CapabilityGapCodes.isCapabilityGap(code));
+        }
+        assertFalse(CapabilityGapCodes.isCapabilityGap("MIXIN_TARGET_FUTURE_CODE"), "未登记的码不得被吞进缺口桶");
+        assertFalse(CapabilityGapCodes.isCapabilityGap(FailureClassifier.CODE_ATTRIBUTION_UNPROVEN));
+        assertFalse(CapabilityGapCodes.isCapabilityGap("MIXIN_SLOT_EXCLUSIVE_CONFLICT"));
+        assertFalse(CapabilityGapCodes.isCapabilityGap(null));
+    }
+}

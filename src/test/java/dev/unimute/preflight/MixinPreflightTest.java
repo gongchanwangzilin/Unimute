@@ -27,9 +27,12 @@ class MixinPreflightTest {
         assertEquals(1, refused.refusals().size());
         LoadRefusal refusal = refused.refusals().get(0);
         assertEquals(FailureKind.LOADER_DEFECT, refusal.kind());
-        assertEquals("MIXIN_TARGET_UNRESOLVED", refusal.code());
+        assertEquals("MIXIN_TARGET_MEMBER_UNRESOLVED", refusal.code(), "拒绝记录必须携带注册表给出的具体码");
+        assertEquals("examplemod", refusal.subject(), "subject 保持为 mod id");
         assertEquals("CLS-005", refusal.clause());
         assertTrue(refusal.detail().contains("net.minecraft.client.MinecraftClient#tick()V"));
+        assertTrue(refusal.detail().contains("class#member"), "detail 保留目标声明的 path");
+        assertTrue(refusal.detail().contains("策略 OVERWRITE"), "detail 保留目标声明的策略");
         Attribution.LoaderInternal evidence = assertInstanceOf(Attribution.LoaderInternal.class, refusal.attribution());
         assertTrue(evidence.reproducibleWithoutAnyMod(), "插槽解析失败与模组语义无关，必须可脱离模组复现");
     }

@@ -34,7 +34,7 @@ public final class FailureClassifier {
     /**
      * 待定责的拒绝事件。
      *
-     * @param code        稳定的失败码，例如 MIXIN_TARGET_UNRESOLVED
+     * @param code        稳定的失败码，例如 MIXIN_TARGET_MEMBER_UNRESOLVED
      * @param subject     受影响对象：模组标识或加载器组件名
      * @param clause      失败所违反的契约条款
      * @param detail      具体失败描述

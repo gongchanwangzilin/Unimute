@@ -1,10 +1,10 @@
 {
-  "frozenVersion" : "1.2.3",
+  "frozenVersion" : "1.2.10",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "src/test" ],
   "files" : [ {
     "path" : "contracts/clauses.json",
-    "sha256" : "943041f2b8d8221be693a95d8f2bcdabfd86682a4d130034f594a8a3fa3b594d"
+    "sha256" : "914bcb88f00d84c5446e6797149dff1a6a70f0d9994689297617641fb0bae0da"
   }, {
     "path" : "contracts/verification-commands.json",
     "sha256" : "1685ed20bb9dc06c4133f3edce9dfd54bfc99a295b53ecb06991b11fd6f1394c"
@@ -15,8 +15,11 @@
     "path" : "schema/decision/checklist-v2.json",
     "sha256" : "efecfb4fee1a2af09cc7474efa241fed7cb657c993c6e016983885f53d2e6af5"
   }, {
+    "path" : "schema/decision/checklist-v3.json",
+    "sha256" : "0e768a8359ab1f6798e4ecdeced37cf8071a0328e11f50d1d676e142e65ac899"
+  }, {
     "path" : "schema/decision/monitoring.schema.json",
-    "sha256" : "7e3c4f0838060218ac063ab9d90b16eec7d5e3e9a540d8ab54d1f8d71c218ebf"
+    "sha256" : "ca1398e3207b670897fe69a9541facdf96b3763e3394203c5ba3103317b8be56"
   }, {
     "path" : "schema/decision/regeneration.schema.json",
     "sha256" : "d0774ea097daf43d19bdb10f11b96800f152a06efd6f18777ff3ad2642a60425"
@@ -45,6 +48,9 @@
     "path" : "src/test/java/dev/unimute/check/GapRulesTest.java",
     "sha256" : "c35f8c044ed3c3f6063d14a67227990b59a79a3b501600ee70f267ed2dec7ddd"
   }, {
+    "path" : "src/test/java/dev/unimute/check/SealedFailureBranchTest.java",
+    "sha256" : "a21571a33bf4162c5f25227d69b664b6a422ad9268f283bdd0d378abb416fa77"
+  }, {
     "path" : "src/test/java/dev/unimute/check/StaticCheckRulesTest.java",
     "sha256" : "2fd48ba947d219e0be2520fbb2a325ddb88be083120a480334f9e205065f02a3"
   }, {
@@ -52,16 +58,19 @@
     "sha256" : "8b2628b7951c00d4c2d2b009616b9e4cd4aa5baf03e46c6a2b968d01fd2e3066"
   }, {
     "path" : "src/test/java/dev/unimute/contract/ContractIntegrityTest.java",
-    "sha256" : "90b40a98086b3b53e76f8d2919d0d88abcd5622448f61eb7882fe4ccbdaab70d"
+    "sha256" : "55aeae67822a69211e4ec3e8a444138fe82f7b496165380b53008995ae0c23be"
   }, {
     "path" : "src/test/java/dev/unimute/convert/ConverterContractTest.java",
     "sha256" : "699c43cd179705b81ff472a7c146a51bacd7a371f0f48576324695f1dccf8bfb"
   }, {
     "path" : "src/test/java/dev/unimute/convert/FabricDeclarationParsingTest.java",
-    "sha256" : "07bd850612e852d2835db0fcc089d1319075f1159a1dc948c895325bc429f0c4"
+    "sha256" : "14e08bcd68e613dc040a6b9196ef204597b9e45a0af8b7c06e92047f648f0887"
   }, {
     "path" : "src/test/java/dev/unimute/convert/FabricFixtures.java",
     "sha256" : "2b2aa1d4ccc79442863e7972ba8834d03228d1439da16dca806caaffc39e3602"
+  }, {
+    "path" : "src/test/java/dev/unimute/convert/NeoForgeConverterTest.java",
+    "sha256" : "babbc5ba8686cbb1fddf7c3735f18b43178723ae251a5497e6a70785ac0e7212"
   }, {
     "path" : "src/test/java/dev/unimute/decision/ChecklistVersionTest.java",
     "sha256" : "f66a12fed2118d88c042b53c9a188f83ca86d3746013bcb2fe77b41cacc14d97"
@@ -76,31 +85,40 @@
     "sha256" : "ec606622461d205f585df15643f151ee95dff1c1ab86c1465a2003c705672a4a"
   }, {
     "path" : "src/test/java/dev/unimute/depend/DependencyMappingTest.java",
-    "sha256" : "a9c56a3f67061217dd9998a620d72a9388419daa5b627ba611696d3a54a38ea9"
+    "sha256" : "dd0fe7e4cc499d8b7d8b77dfa772d44c0a2f27abbac6f024139e50b19db3f467"
+  }, {
+    "path" : "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java",
+    "sha256" : "2d8beb7d3f6972d411cec108b94666a86b2bb32487426d9962842d8f8c84c62c"
   }, {
     "path" : "src/test/java/dev/unimute/failure/FailureTrichotomyTest.java",
-    "sha256" : "a516605813096b95404e646fd0c770cafe9fa0f960f06560323ddad2e9235d46"
+    "sha256" : "4159da8975b4dee3b51f9bc84bc760761a4b3f5a0a9c7a79a294aecf00ffacca"
+  }, {
+    "path" : "src/test/java/dev/unimute/failure/RefusalTallyTest.java",
+    "sha256" : "ba3452b132444ab4585ea33b0968a5868e0e9a8eb8cc0d0254d4c8d17f9ab9dd"
   }, {
     "path" : "src/test/java/dev/unimute/failure/ResidualReasonTest.java",
     "sha256" : "c82ad4bf14bdecf8bc247c1cca9341d4e79a04f32ec0aa968520a998418e1891"
   }, {
     "path" : "src/test/java/dev/unimute/host/LoaderPipelineTest.java",
-    "sha256" : "fca33cd3f409c04008670aa198108bcd6ee77f19b8ceb41700274c5ac5d025a9"
+    "sha256" : "28848ac403ac850b12dfc36c6cfb8177297d6010d1fe18fe2e748ec56ba959b3"
   }, {
     "path" : "src/test/java/dev/unimute/preflight/HostInjectionTargetTest.java",
-    "sha256" : "eb61088467f954971ed6968a12862602117a8b08b6cbd78d7fdb88d56b596d28"
+    "sha256" : "10c75911a6c44aed5d64d3a78670d8d291ce19ad7f4e60ded6055a5452432282"
   }, {
     "path" : "src/test/java/dev/unimute/preflight/MixinPreflightTest.java",
-    "sha256" : "7c2655fa44f0462301e275e580350b781f85ecca6de9e7f2ce2743b1b279801a"
+    "sha256" : "ef2b47706311ead92a989d639a3daa9e70eef8f7a9f399c2e593080d8809b281"
+  }, {
+    "path" : "src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java",
+    "sha256" : "04725062778ff37efaa04c36f6e76d3a57944cb2464feca1416239dd8d762645"
   }, {
     "path" : "src/test/java/dev/unimute/spec/IrSpecDocTest.java",
-    "sha256" : "9d4ab1ea9084ed79078f136bfaa23388153b60ba97fc2038deab31adb0e050ff"
+    "sha256" : "d6f52dd7024112e1bfe1bd52f18e300414d916d0161670afc3cd0fe7241e792c"
   }, {
     "path" : "src/test/java/dev/unimute/testsupport/IrFixtures.java",
-    "sha256" : "979b03e20372e31e18fa5dcfb2d75f67bdbb7f2ca94f75b6da8dfa2db79ec6e6"
+    "sha256" : "caf9ee971e5385d564817fa1f240e456de60e5da83b0e223dd2a9b24d7253ce5"
   }, {
     "path" : "src/test/java/dev/unimute/testsupport/ModJarBuilder.java",
-    "sha256" : "bc63f17a82ba1a57ce297acef473b33a845570280687bc077038c0cb7521132e"
+    "sha256" : "82556afae0bb9c100cd73c3cd13c9ed58dc140ce008703211732cc0753ee1fdc"
   }, {
     "path" : "src/test/java/dev/unimute/testsupport/Pipeline.java",
     "sha256" : "d1c059da29459161e245e58a05e98c4861093c3c34ecf46fe42d8ac81a5f4d5b"
@@ -196,7 +214,16 @@
     "sha256" : "55e42522f0a9ffe2d5b71584e09319cc81590ca9f5c122e73dd31d3c17a4f55f"
   }, {
     "path" : "src/test/resources/staticcheck/gap/GapViolations.java",
-    "sha256" : "ebb67809ae6e39a30bf2d5b8ec67da6402f8ab84b62da1c4d56f3e585ce0121a"
+    "sha256" : "08a97a9d2867c54054049bfd02a70f1719c226eb44ee1b9627844e3d6aeb297e"
+  }, {
+    "path" : "src/test/resources/staticcheck/gap/SealedCleanSample.java",
+    "sha256" : "f9190a52463339acfc932bde3362afb09458c0a238cada8db5d6866dd41b8031"
+  }, {
+    "path" : "src/test/resources/staticcheck/gap/SealedOutOfScope.java",
+    "sha256" : "6991844d35977ee2de03561b10b75cdf58fcd2755d0b7a2edfb3d5ad4d7f0333"
+  }, {
+    "path" : "src/test/resources/staticcheck/gap/SealedViolations.java",
+    "sha256" : "e04b7dd43c2732167fca0d0c849659fbc30f450e5d801e3f5f68da2907ffdeac"
   }, {
     "path" : "src/test/resources/staticcheck/violations/Violations.java",
     "sha256" : "eaae1c1901c70dee387581aa90116b0881e7a9963551ddf9b056dc43c986bb0c"

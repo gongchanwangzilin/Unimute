@@ -223,6 +223,44 @@
           "ref": "dev.unimute.check.GapRulesTest#newRulesAreBoundToTheSilentDegradationClause"
         }
       ]
+    },
+    {
+      "id": "CLS-015",
+      "title": "sealed 结果类型的失败分支必须被消费",
+      "statement": "sealed 结果类型上的 switch 必须显式处理每一个分支：要么穷尽匹配全部 permitted 子类型且每个分支的语句体非空（不得只有 break），要么用 default 传播（throw）。以 default 返回默认值、缺少分支、匹配后不处理，都等同于把失败分支静默丢弃，由静态检查规则 SC007 拦截。",
+      "enforcedBy": [
+        {
+          "kind": "RULE",
+          "ref": "SC007"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.check.SealedFailureBranchTest#sealedViolationsHitExactlyTheMarkedLines"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.check.SealedFailureBranchTest#compliantSealedSwitchesProduceNoFindings"
+        }
+      ]
+    },
+    {
+      "id": "CLS-016",
+      "title": "契约冻结门禁",
+      "statement": "契约本体（schema/、contracts/）与既有契约测试的内容哈希登记在 contracts/frozen-files.json，且清单自身由 contracts/frozen-files.anchor.json 锚定；比对失败即构建失败，失败信息必须同时给出文件、旧哈希与新哈希。子 AI 不得修改冻结文件使自己的产出通过，只有主 AI 能在决策记录下重算清单。",
+      "enforcedBy": [
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.contract.ContractIntegrityTest#frozenContractFilesAreUnmodified"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.contract.ContractIntegrityTest#manifestItselfIsAnchored"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.contract.ContractIntegrityTest#manifestCoversEveryProtectedFile"
+        }
+      ]
     }
   ]
 }

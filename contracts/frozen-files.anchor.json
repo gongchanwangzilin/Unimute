@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "2afd2dec30391a9fbbb07ed4f5b7fb03794857221ceeb5d9a89dc2d4aa123881",
+  "sha256" : "8eddecd8852434993d4fc83c171a01989b0d03e5d8e9f9746cf4acae057db0bb",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "CLS-025 归档：新增 2 项、变更 13 项、移除 0 项——新增 TraceValidator 与 TraceValidatorTest、records/round10/monitoring-1001.json，变更 LoadTrace/RuntimeKernel/TraceDiffer/LoaderMain/FabricConverter、trace schema（inputs 段）、ContractFreezer（记录守卫只约束决策记录）、ContractIntegrityTest 与四份真实制品 trace。",
-  "chainVersion" : "1.2.29"
+  "lastChangeReason" : "CLS-025 归档：新增 0 项、变更 0 项、移除 0 项——本提交只改 src/main/java/dev/unimute/host/TraceValidator.java（不在冻结根内），冻结面未变；链条目锚定该提交，使 c516dd3 之后的改动仍有声明可查。",
+  "chainVersion" : "1.2.30"
 }

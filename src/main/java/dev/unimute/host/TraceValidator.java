@@ -69,22 +69,23 @@ public final class TraceValidator {
         if (!Phase.FIRST.name().equals(phases.get(0))) {
             problems.add("phases 必须从 " + Phase.FIRST + " 开始，实际是 " + phases.get(0));
         }
-        PhaseMachine machine = new PhaseMachine();
-        for (String name : phases) {
+        Phase previous = Phase.FIRST;
+        for (int index = 0; index < phases.size(); index++) {
+            String name = phases.get(index);
             Phase phase = parse(name);
             if (phase == null) {
                 problems.add("phases 里出现未定义的阶段名: " + name);
                 return;
             }
-            try {
-                machine.enter(phase);
-            } catch (Phase.IllegalTransition violation) {
-                problems.add("phases 违反阶段转移表: " + violation.getMessage());
+            if (index > 0 && !phase.allowedPredecessors().contains(previous)) {
+                problems.add("phases 违反阶段转移表: 不允许从 " + previous + " 进入 " + phase
+                        + "（" + previous + " 的合法后继是 " + previous.allowedSuccessors() + "）");
                 return;
             }
+            previous = phase;
         }
         boolean refused = !trace.refusals().isEmpty();
-        Phase last = machine.current();
+        Phase last = previous;
         if (refused) {
             if (last != Phase.CONVERT && last != Phase.PREFLIGHT) {
                 problems.add("有拒绝记录的 trace 必须停在 CONVERT 或 PREFLIGHT，实际停在 " + last);

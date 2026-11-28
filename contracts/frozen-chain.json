@@ -130,5 +130,15 @@
     "parentCommit" : "6a98b62bdeb1ae4e2e1a37f599f7f85a3646b393",
     "changed" : [ "contracts/clauses.json", "schema/umir-v1.schema.json", "src/test/java/dev/unimute/convert/RealArtifactQuotaTest.java", "src/test/java/dev/unimute/convert/SideDeclarationTest.java", "src/test/java/dev/unimute/convert/SourceJarLimitsTest.java", "src/test/java/dev/unimute/preflight/SideCompatibilityTest.java", "src/test/java/dev/unimute/testsupport/IrFixtures.java" ],
     "reason" : "CLS-026：新增 3 项、变更 4 项、移除 0 项——schema/umir-v1.schema.json 增加 side 字段与 docs/ir-spec-v1.md 的对应行，contracts/clauses.json 增加 CLS-026（侧别）与 CLS-027（配额归因），新增三个用例文件 src/test/java/dev/unimute/convert/SideDeclarationTest.java、src/test/java/dev/unimute/preflight/SideCompatibilityTest.java、src/test/java/dev/unimute/convert/RealArtifactQuotaTest.java。"
+  }, {
+    "seq" : 14,
+    "version" : "1.2.41",
+    "manifestSha256" : "54c39cd911920614f177613eca792b5476a3efef1a9778440b3387108e0394ba",
+    "anchorSha256" : "82e7556a052cadec723299da1ff87b71baeb806ac86b267429c62ec2bd0a310b",
+    "previousEntrySha256" : "4a1a75c21631900d6e0ac3c51f6e61b7eae24dea105c8f9318751949bca4b7d5",
+    "commit" : "37749c9039b26c3ddf03a11d01fc6f83d9703be3",
+    "parentCommit" : "36a7241fc3b49401f0e2b93f61c37efd551b0da4",
+    "changed" : [ "schema/umir-v1.schema.json", "src/test/java/dev/unimute/convert/MixinSideDeclarationTest.java", "src/test/java/dev/unimute/preflight/MixinClassSideTest.java" ],
+    "reason" : "CLS-026 归档：新增 2 项、变更 1 项、移除 0 项——合并 L1：schema/umir-v1.schema.json 与 src/test/java/dev/unimute/ir/MixinSideDeclarationTest.java 等（MixinClass.side 与对象形式 mixins）。"
   } ]
 }

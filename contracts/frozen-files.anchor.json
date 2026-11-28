@@ -1,6 +1,7 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "378f928aa608d4bf054b91ccacdde838a80566eba9cbef2d408d03cdffb582ee",
-  "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。"
+  "sha256" : "ca2c38e5e2c568675111008457c87bee953bb4a6f89e4297f8a1edac7eacaefc",
+  "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
+  "lastChangeReason" : "第五轮收口：新增 1 项（MON-5001）、变更 0 项、移除 0 项——CLS-012 的监测记录入库冻结"
 }

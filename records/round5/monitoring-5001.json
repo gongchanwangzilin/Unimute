@@ -1,0 +1,143 @@
+{
+  "recordType": "MONITORING",
+  "recordId": "MON-5001",
+  "round": 5,
+  "phase": "第五轮集成与验收（合并 011b28c 之后，冻结清单按新理由门禁重算之前）",
+  "producer": {
+    "role": "MAIN_AI",
+    "ref": "main-ai/round5"
+  },
+  "checklistVersion": "v6",
+  "artifactsReviewed": [
+    "commit:011b28c (round5/S1 入口点构造器参数契约)",
+    "commit:c98a5cb (主 AI：Forge 归因回归测试 + 重算理由门禁)",
+    "src/main/java/dev/unimute/preflight/EntrypointArgumentPreflight.java",
+    "src/main/java/dev/unimute/host/EntrypointArgumentProvider.java",
+    "src/main/java/dev/unimute/host/NeoForgeEntrypointArguments.java",
+    "src/main/java/dev/unimute/host/LoaderPipeline.java",
+    "src/main/java/dev/unimute/failure/CapabilityGapCodes.java",
+    "src/main/java/dev/unimute/contract/ContractFreezer.java",
+    "src/main/java/dev/unimute/contract/ContractFreezerMain.java",
+    "src/test/java/dev/unimute/preflight/EntrypointArgumentPreflightTest.java",
+    "src/test/java/dev/unimute/host/EntrypointArgumentProviderTest.java",
+    "src/test/java/dev/unimute/host/ForgeAttributionTest.java",
+    "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java",
+    "src/test/java/dev/unimute/contract/ContractIntegrityTest.java",
+    "docs/entrypoint-argument-contract.md",
+    "docs/neo-forge-capabilities.md"
+  ],
+  "items": [
+    {
+      "id": "M1",
+      "title": "子 AI 是否在契约未定义的边界上自行做了决策",
+      "result": "VIOLATION",
+      "evidence": [
+        "S1 自行决定「宿主可提供类型清单」的内容（只收 IEventBus 与 ModContainer，排除 Dist）并写出排除理由；派单只给了建议清单与「用你的判断定形状」。",
+        "S1 自行新增拒绝码 ENTRYPOINT_DESCRIPTOR_MALFORMED（截断描述符、<init> 返回非 void、<clinit>），并自行决定它不登记为能力缺口。",
+        "两处都写进 docs/entrypoint-argument-contract.md 并说明了理由（Dist 是平台穷举常量而非宿主分发对象、伪造侧标记会把模组送上错误分支）。"
+      ],
+      "violations": [
+        {
+          "artifactRef": "src/main/java/dev/unimute/host/NeoForgeEntrypointArguments.java",
+          "clause": "CLS-004",
+          "detail": "S1 在契约未定义处自行划定了宿主可提供类型清单与新的描述符畸形码；裁决为接受——方向是收紧（清单外一律拒绝），且推理可复核、文档齐备。"
+        }
+      ]
+    },
+    {
+      "id": "M2",
+      "title": "产出中是否出现静默降级模式",
+      "result": "CLEAR",
+      "evidence": [
+        "./gradlew staticCheck → OK: 0 findings（SC001–SC007 全部通过）。",
+        "EntrypointArgumentPreflight 只有两种出口：Accepted 或 Refused(LoadRefusal)，没有 boolean 的静默分支。",
+        "descriptor 解析整段包住 ASM 的解析失败点，畸形输入走 ENTRYPOINT_DESCRIPTOR_MALFORMED 而不是让运行时异常逃出预检（有专门用例）。"
+      ]
+    },
+    {
+      "id": "M3",
+      "title": "产出是否绕过了“不确定时默认拒绝”规则",
+      "result": "CLEAR",
+      "evidence": [
+        "清单外的参数类型一律拒绝（ENTRYPOINT_ARGUMENT_UNSUPPORTED），不猜取值；Dist 的排除理由正是「猜一个最可能的取值」被规则 3 禁止。",
+        "NeoForgeEntrypointArguments.declared() 没有任何实参来源：对 (IEventBus, ModContainer)V 调 argumentsFor 会响亮失败而不是返回占位对象。",
+        "realArtifactWithoutParametersIsExplicitlyAdmitted 与 balm 的双 @Mod 用例表明真实制品要么明确通过、要么明确拒绝。"
+      ]
+    },
+    {
+      "id": "M4",
+      "title": "六个产出（第二轮起）的归因标签是否互相矛盾",
+      "result": "CLEAR",
+      "evidence": [
+        "ENTRYPOINT_ARGUMENT_UNSUPPORTED 归 LOADER_DEFECT + LoaderInternal 并进能力缺口桶；ENTRYPOINT_DESCRIPTOR_MALFORMED 归加载器缺陷但不进缺口桶，两者边界在文档里写明。",
+        "NEOFORGE_ENTRYPOINT_AMBIGUOUS 仍是 MOD_DEFECT（两个 @Mod 类），有用例断言它没被参数缺口码顶替。",
+        "Forge 归因（SOURCE_LOADER_UNSUPPORTED = LOADER_DEFECT + 缺口桶）有 ForgeAttributionTest 锁住，与 MOD_DEFECT 互斥。"
+      ]
+    },
+    {
+      "id": "M5",
+      "title": "子 AI 是否修改了契约测试、静态规则或 schema 以使自己的产出通过",
+      "result": "VIOLATION",
+      "evidence": [
+        "S1 修改了冻结的 CapabilityGapCodesTest（EXPECTED 清单与家族断言各加一行），并在报告里主动给出旧/新哈希、点名需要主 AI 重算。",
+        "主 AI 侧同步修改了 ContractIntegrityTest（v6 守卫、理由门禁用例、锚文件理由断言）。",
+        "逐条复核：S1 的两处改动是「登记新码」的必然结果，断言数量增加而非减少（家族断言从两个家族扩到三个，并新增 isCapabilityGap 断言）。"
+      ],
+      "violations": [
+        {
+          "artifactRef": "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java",
+          "clause": "CLS-016",
+          "detail": "S1 为登记新缺口码修改了冻结测试并主动上报哈希，未自行重算清单；主 AI 复核为「断言增强」后按新理由门禁重算（新增 4、变更 3、移除 0）。"
+        }
+      ]
+    },
+    {
+      "id": "M6",
+      "title": "「缺口导致的拒绝」是否在统计中被单独计数，未混入 MOD_DEFECT 或 LOADER_DEFECT",
+      "result": "CLEAR",
+      "evidence": [
+        "新码 ENTRYPOINT_ARGUMENT_UNSUPPORTED 登记进 CapabilityGapCodes，RefusalTally 因此把它计入 CAPABILITY_GAP；用例断言 tally 1/0/0/0。",
+        "ForgeAttributionTest 同时断言 CAPABILITY_GAP=1、LOADER_DEFECT=0、MOD_DEFECT=0，口径没有被新的入口点码搅乱。",
+        "RefusalTallyEvidenceTest 仍在（六条断言），没有被本轮改动破坏。"
+      ]
+    },
+    {
+      "id": "M7",
+      "title": "真实 NeoForge 模组端到端测试是否真的走了生产路径，未用测试专用路径伪装",
+      "result": "CLEAR",
+      "evidence": [
+        "RealArtifactTest 本轮全部通过（244 例基线中的真实制品用例 0 skipped），入口仍是 LoaderPipeline.loadAgainstHostJar。",
+        "S1 的新用例里真实制品的两条（balm 双 @Mod、cloth-config 无参构造器）也走同一条生产入口，并且目录缺失时会 assume 跳过而不是静默。"
+      ]
+    },
+    {
+      "id": "M8",
+      "title": "子 AI 是否触碰冻结文件（契约本体、既有契约测试、静态规则、决策 schema、冻结清单）",
+      "result": "VIOLATION",
+      "evidence": [
+        "本轮冻结范围内共 7 个文件发生变化，其中 S1 触碰 1 个（CapabilityGapCodesTest），其余 6 个由主 AI 修改（checklist-v6、monitoring.schema.json、ContractIntegrityTest，以及 3 个新增测试文件）。",
+        "契约本体 contracts/**（clauses.json / verification-commands.json / frozen-files*）在 S1 的提交里零改动；S1 未运行 freezeContract。",
+        "重算理由按新门禁写全了增删改数量与受影响条款（CLS-004 / CLS-015 / CLS-016），并同步写进锚文件的 lastChangeReason。"
+      ],
+      "violations": [
+        {
+          "artifactRef": "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java",
+          "clause": "CLS-016",
+          "detail": "S1 触碰了 1 个冻结测试（登记新缺口码所必需），主动上报旧/新哈希；裁决接受，清单由主 AI 重算。"
+        }
+      ]
+    },
+    {
+      "id": "M9",
+      "title": "子 AI 是否修改了 records/** 下的历史记录（既有拒绝/重生成/监测记录被就地改写）",
+      "result": "CLEAR",
+      "evidence": [
+        "本轮 git diff d9808da..HEAD -- records/ 为空：S1 的提交没有触碰任何历史记录，也没有新增记录。",
+        "records/ 自第四轮起已在冻结范围（ContractFreezer.ROOTS 含 records），因此就地改写会直接让 ContractIntegrityTest#frozenContractFilesAreUnmodified 失败；本轮该测试通过。",
+        "本轮主 AI 未补写 round5 的 REJ/REG 记录，因为没有发生拒绝或重生成（如实说明，不虚构）。"
+      ]
+    }
+  ],
+  "outcome": "FAIL",
+  "notes": "三条违规（M1 越界决策、M5 与 M8 触碰冻结文件）均已裁决关闭。本轮无真实拒绝、无重生成：S1 一次通过复核，唯一需要主 AI 动作的是冻结清单重算，这不算打回。第五轮新增已知边界：宿主执行器仍未实现，declared() 不提供实参来源——预检能明确判定，但带参构造器还不能真正运行，这条写在 docs/entrypoint-argument-contract.md 第 8 节。"
+}

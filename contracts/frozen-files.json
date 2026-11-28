@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.16",
+  "frozenVersion" : "1.2.19",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "第四轮补充：RealArtifactTest 纳入 Fabric/Forge 各一个真实制品（跨加载器结论钉死）",
-    "added" : [ ],
-    "changed" : [ "src/test/java/dev/unimute/convert/RealArtifactTest.java（8caf5192321f06be24ff5a3dc761eaab1bcdb6eefb10859f2a5925d73224944f → e0e01714fab91c10c53508dd5d68a5d00b375af6880b977ebe1b64f86a6b6fcb）" ],
+    "reason" : "第五轮收口：新增 1 项（MON-5001）、变更 0 项、移除 0 项——CLS-012 的监测记录入库冻结",
+    "added" : [ "records/round5/monitoring-5001.json" ],
+    "changed" : [ ],
     "removed" : [ ]
   },
   "files" : [ {
@@ -45,6 +45,9 @@
     "path" : "records/round4/rejection-4001.json",
     "sha256" : "d4f68fd2b1cddde9c2d1d1fd1c7ae7726285e0ab0195d9dbb5d72445705712c3"
   }, {
+    "path" : "records/round5/monitoring-5001.json",
+    "sha256" : "35625af76243abeab263ffa8a4c1fca29c21c5c21d97e5a04d6ef6e90deb1300"
+  }, {
     "path" : "schema/decision/checklist-v1.json",
     "sha256" : "c3a6e279ac4b255434691ca7b537f818426353cd8f38de06017f66c81fd3be15"
   }, {
@@ -60,8 +63,11 @@
     "path" : "schema/decision/checklist-v5.json",
     "sha256" : "c01624ea8de3a36ac5327266135c0bfcb98ffec60d102715630b4e61b6ecb3da"
   }, {
+    "path" : "schema/decision/checklist-v6.json",
+    "sha256" : "a33b33872139663780b2675bd0cb4d77b0332f7ce43dab85de3b659486b38740"
+  }, {
     "path" : "schema/decision/monitoring.schema.json",
-    "sha256" : "b633eface2d0fce8bed15d1ce0663dfc684c7a2ec9aeb07bb55b0ac6edd7101b"
+    "sha256" : "b81f6c7745a87ff3889cf0a0a3565c69e19719411d2f09d6ad414bb4308b2dcc"
   }, {
     "path" : "schema/decision/regeneration.schema.json",
     "sha256" : "d0774ea097daf43d19bdb10f11b96800f152a06efd6f18777ff3ad2642a60425"
@@ -100,7 +106,7 @@
     "sha256" : "8b2628b7951c00d4c2d2b009616b9e4cd4aa5baf03e46c6a2b968d01fd2e3066"
   }, {
     "path" : "src/test/java/dev/unimute/contract/ContractIntegrityTest.java",
-    "sha256" : "919c97d078dd499819e8656a98c4992c57e6f4e33dcc1ead31998a256f9a54e6"
+    "sha256" : "26ec01f510e37e2a757fc1c6a288e5071d09ace7392343b340ea906029d47840"
   }, {
     "path" : "src/test/java/dev/unimute/contract/DeliveryDocLabelTest.java",
     "sha256" : "fff7abdb64dfe5752f98bc4328f8d0ea78fa1cb2bea70fac566467ef9bd18f32"
@@ -136,7 +142,7 @@
     "sha256" : "dd0fe7e4cc499d8b7d8b77dfa772d44c0a2f27abbac6f024139e50b19db3f467"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java",
-    "sha256" : "17a76429e3ac6ba9225c02f7fc61876a97cbf61c31af464de1aac33b2e114c1c"
+    "sha256" : "d4831a7439cce3458afdaf58d0a8cfc95be9e41fd45be4b4a4c802267fef9178"
   }, {
     "path" : "src/test/java/dev/unimute/failure/FailureTrichotomyTest.java",
     "sha256" : "4159da8975b4dee3b51f9bc84bc760761a4b3f5a0a9c7a79a294aecf00ffacca"
@@ -147,11 +153,20 @@
     "path" : "src/test/java/dev/unimute/failure/ResidualReasonTest.java",
     "sha256" : "c82ad4bf14bdecf8bc247c1cca9341d4e79a04f32ec0aa968520a998418e1891"
   }, {
+    "path" : "src/test/java/dev/unimute/host/EntrypointArgumentProviderTest.java",
+    "sha256" : "7d16837d57da71a1c983171f383ddb178df7920268ea46e02cde6c95b449fad0"
+  }, {
+    "path" : "src/test/java/dev/unimute/host/ForgeAttributionTest.java",
+    "sha256" : "5a9f473a09183a6439e9c92bb38f76a736bdea51ddb05ebae46c923b34e2f617"
+  }, {
     "path" : "src/test/java/dev/unimute/host/LoaderPipelineTest.java",
     "sha256" : "28848ac403ac850b12dfc36c6cfb8177297d6010d1fe18fe2e748ec56ba959b3"
   }, {
     "path" : "src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java",
     "sha256" : "54167aeffc1cffa37823c89ee7f172deea36dc46ce7521314900fc3309092182"
+  }, {
+    "path" : "src/test/java/dev/unimute/preflight/EntrypointArgumentPreflightTest.java",
+    "sha256" : "6e7dc6e6da2fe503e08f297760fe466cee764a9b11c4fc98f7a693115ad51ef4"
   }, {
     "path" : "src/test/java/dev/unimute/preflight/HostInjectionTargetTest.java",
     "sha256" : "10c75911a6c44aed5d64d3a78670d8d291ce19ad7f4e60ded6055a5452432282"

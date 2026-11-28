@@ -55,6 +55,7 @@ tasks.register('freezeContract', JavaExec) {
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'dev.unimute.contract.ContractFreezerMain'
     args = [rootDir.absolutePath]
+    systemProperty 'contract.change.reason', project.findProperty('contractChangeReason') ?: ''
     dependsOn classes
 }
 

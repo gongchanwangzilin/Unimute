@@ -31,7 +31,7 @@
     {
       "action": "ADD_TEST",
       "commandId": "gradle.test.method",
-      "target": "ConverterContractTest#modDefectForUnreadableMixinConfig 断言该路径产出 MOD_DEFECT",
+      "target": "NeoForgeConverterTest#refusesWhenTheMixinConfigIsNotJson 断言该路径产出 MOD_DEFECT",
       "expectation": "新增用例通过，且拒绝记录的 code 为 MIXIN_CONFIG_UNREADABLE"
     }
   ],

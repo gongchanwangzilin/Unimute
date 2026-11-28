@@ -11,6 +11,8 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -44,6 +46,15 @@ public final class DecisionRecordValidator {
             "MONITORING", "schema/decision/monitoring.schema.json");
 
     /** 提示词明确点名的空泛理由；出现即判无效，不再谈判。 */
+    /** 文件名后缀不是方法名：`DecisionRecordValidator.java` 里的 `java` 不能被当成方法引用。 */
+    private static final Set<String> FILE_EXTENSIONS =
+            Set.of("java", "json", "md", "toml", "txt", "gradle", "class", "jar", "schema");
+
+    private static final Pattern HASH_SYMBOL =
+            Pattern.compile("([A-Za-z_][A-Za-z0-9_.]*)#([A-Za-z_][A-Za-z0-9_]*)");
+    private static final Pattern DOTTED_SYMBOL =
+            Pattern.compile("\\b([A-Z][A-Za-z0-9_]*)\\.([a-z][A-Za-z0-9_]*)\\b");
+
     private static final List<String> BANNED_PHRASES = List.of("不符合契约", "不满足规范", "未通过检查", "不合格");
 
     private DecisionRecordValidator() {}
@@ -137,6 +148,7 @@ public final class DecisionRecordValidator {
                 problems.add("修正指令的 target 缺少具体锚点（失败码 / 文件:行 / 方法引用 / 文件名），"
                         + "空泛指令无法执行: \"" + target + "\"");
             }
+            problems.addAll(checkSymbolReferences(repositoryRoot, "修正指令的 target", target));
         }
         String summary = record.path("defectSummary").asText("");
         for (String banned : BANNED_PHRASES) {
@@ -147,6 +159,46 @@ public final class DecisionRecordValidator {
         if (!hasConcreteAnchor(summary)) {
             problems.add("defectSummary 缺少具体锚点（失败码 / 文件:行 / 测试方法引用），属于空泛理由: \"" + summary + "\"");
         }
+        problems.addAll(checkSymbolReferences(repositoryRoot, "defectSummary", summary));
+    }
+
+    /**
+     * 符号解析：记录里写出的 {@code 类#方法} 与 {@code 类.方法} 必须真的存在。
+     *
+     * <p>只对「类在我们源码里」的引用做判定：类找不到就当作外部/JDK 引用跳过，避免误判；
+     * 类存在但方法不存在即失败（这正是 "FabricConverter.convertDependencySection" 这类伪造锚点暴露的地方）。
+     * 正则锚点只能证明"看起来像锚点"，这里证明"锚点指向的东西存在"。
+     */
+    private static List<String> checkSymbolReferences(Path repositoryRoot, String where, String text) {
+        List<String> problems = new ArrayList<>();
+        for (String reference : symbolReferences(text)) {
+            RecordReferenceResolver.Resolution resolution =
+                    RecordReferenceResolver.resolveSymbol(repositoryRoot, reference);
+            if (!resolution.resolved() && !resolution.detail().startsWith(RecordReferenceResolver.UNKNOWN_CLASS_PREFIX)) {
+                problems.add(where + " 引用的符号无法解析: \"" + reference + "\"，" + resolution.detail());
+            }
+        }
+        return problems;
+    }
+
+    private static List<String> symbolReferences(String text) {
+        List<String> references = new ArrayList<>();
+        Matcher hashForm = HASH_SYMBOL.matcher(text);
+        while (hashForm.find()) {
+            references.add(hashForm.group(1) + "#" + hashForm.group(2));
+        }
+        Matcher dottedForm = DOTTED_SYMBOL.matcher(text);
+        while (dottedForm.find()) {
+            String owner = dottedForm.group(1);
+            String method = dottedForm.group(2);
+            if (FILE_EXTENSIONS.contains(method)) {
+                continue;
+            }
+            if (!references.contains(owner + "#" + method)) {
+                references.add(owner + "#" + method);
+            }
+        }
+        return references;
     }
 
     /**
@@ -191,6 +243,12 @@ public final class DecisionRecordValidator {
         int decisionCount = record.path("carryOver").path("decisions").size();
         if (decisionCount == 0) {
             problems.add("carryOver.decisions 为空：重生成必须交接已作出的裁决与口径，否则等于让新子 AI 从零开始（CLS-011）");
+        }
+        boolean briefed = record.path("newSubagent").path("briefedWithInventory").asBoolean(false);
+        if (briefed && record.path("passedInventory").isEmpty()) {
+            problems.add("newSubagent.briefedWithInventory 声明为 true，但 passedInventory 为空："
+                    + "「已收到清单」没有任何可核对的对象，属于自证（CLS-011）——清单必须以条目形式列出，"
+                    + "每条带可解析的 evidenceRef");
         }
         int position = 0;
         for (JsonNode entry : record.path("passedInventory")) {

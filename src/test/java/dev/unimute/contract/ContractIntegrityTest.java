@@ -179,6 +179,34 @@ class ContractIntegrityTest {
         assertTrue(m8.contains("冻结文件"), "M8 必须针对子 AI 触碰冻结文件: " + m8);
     }
 
+    @Test
+    void manifestRecordsWhyItWasRecomputed() throws IOException {
+        List<String> reasons = ContractFreezer.readLastChangeReason(REPOSITORY_ROOT);
+        assertEquals(1, reasons.size(), "清单必须写明最近一次重算的理由（lastChange.reason），空理由的重算不允许发生");
+        assertTrue(reasons.get(0).strip().length() >= 12, "重算理由必须说清为什么，不能是占位文字: " + reasons.get(0));
+    }
+
+    /** records/ 只增不改：历史记录被就地改写必须失败（伪造监测结论的最短路径就是改这一层）。 */
+    @Test
+    void existingDecisionRecordsCannotBeRewrittenInPlace(@TempDir Path directory) throws IOException {
+        Path record = directory.resolve("records/round9/monitoring-9001.json");
+        Files.createDirectories(record.getParent());
+        Files.writeString(record, "{\"outcome\":\"FAIL\"}");
+        String original = ContractFreezer.sha256Hex(Files.readAllBytes(record));
+
+        Path manifestFile = directory.resolve(MANIFEST);
+        Files.createDirectories(manifestFile.getParent());
+        ObjectNode manifest = new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode();
+        manifest.putArray("files").addObject().put("path", "records/round9/monitoring-9001.json").put("sha256", original);
+        Files.writeString(manifestFile, new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(manifest));
+
+        Files.writeString(record, "{\"outcome\":\"PASS\"}");
+        List<String> problems = checkHashes(directory);
+
+        assertEquals(1, problems.size(), () -> "改写既有决策记录必须被冻结门禁抓到: " + problems);
+        assertTrue(problems.get(0).contains("records/round9/monitoring-9001.json"), problems.get(0));
+    }
+
     /** 逐文件比对内容哈希；返回问题描述（空 = 全部一致）。 */
     private static List<String> checkHashes(Path repositoryRoot) throws IOException {
         List<String> problems = new ArrayList<>();

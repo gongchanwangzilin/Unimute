@@ -5,9 +5,12 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.unimute.contract.ClauseRegistry;
 import dev.unimute.schema.JsonSchemaLite;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -197,6 +200,44 @@ class RecordSemanticChecksTest {
         assertTrue(problem.contains("artifactsReviewed"), problem);
 
         assertEquals(List.of(), problemsOf(VALID_RECORDS, "monitoring-0001.json"), "引用已评审产出不应报错");
+    }
+
+    /** 伪造的符号锚点必须被抓住：正则只能证明"像锚点"，这里要求锚点指向真方法（CLS-010）。 */
+    @Test
+    void correctionTargetMustResolveToARealSymbol() throws IOException {
+        JsonNode mutated = read("rejection-0001.json");
+        ObjectNode corrections = (ObjectNode) mutated.get("corrections").get(0);
+        corrections.put(
+                "target",
+                "FabricConverter.convertDependencySection 字符串数组改判为 LOADER_DEFECT/UNMAPPED_DECLARATIONS");
+        Path temporary = REPOSITORY_ROOT.resolve("build/tmp/fake-symbol-rejection.json");
+        Files.createDirectories(temporary.getParent());
+        new ObjectMapper().writeValue(temporary.toFile(), mutated);
+
+        List<String> problems = DecisionRecordValidator.validate(temporary).problems();
+
+        assertEquals(1, problems.size(), () -> "伪造符号应只命中一条问题: " + problems);
+        assertTrue(problems.get(0).contains("引用的符号无法解析"), problems.get(0));
+        assertTrue(problems.get(0).contains("convertDependencySection"), problems.get(0));
+    }
+
+    /** 「已收到清单」不能是自证：声明为 true 就必须真的把清单列出来（CLS-011）。 */
+    @Test
+    void briefedInventoryClaimRequiresTheInventoryItself() throws IOException {
+        JsonNode mutated = read("regeneration-0001.json");
+        ((ObjectNode) mutated).putArray("passedInventory");
+        assertEquals(true, mutated.get("newSubagent").get("briefedWithInventory").asBoolean(), "前置样本必须声明已收到清单");
+        Path temporary = REPOSITORY_ROOT.resolve("build/tmp/empty-inventory-regeneration.json");
+        Files.createDirectories(temporary.getParent());
+        new ObjectMapper().writeValue(temporary.toFile(), mutated);
+
+        List<String> problems = DecisionRecordValidator.validate(temporary).problems();
+
+        List<String> inventoryProblems = problems.stream()
+                .filter(problem -> problem.contains("briefedWithInventory"))
+                .toList();
+        assertEquals(1, inventoryProblems.size(), () -> "空清单必须且只能命中「自证」这一条检查: " + problems);
+        assertTrue(inventoryProblems.get(0).contains("自证"), inventoryProblems.get(0));
     }
 
     @Test

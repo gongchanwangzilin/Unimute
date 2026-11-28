@@ -33,6 +33,9 @@ final class RecordReferenceResolver {
 
     private RecordReferenceResolver() {}
 
+    /** 类不在源码范围内时的 detail 前缀：调用方据此把外部/JDK 引用跳过，而不是判失败。 */
+    static final String UNKNOWN_CLASS_PREFIX = "UNKNOWN_CLASS:";
+
     /** 解析结果：resolved 为真时 detail 说明依据，为假时 detail 说明失败原因。 */
     record Resolution(boolean resolved, String detail) {}
 
@@ -61,6 +64,24 @@ final class RecordReferenceResolver {
             return new Resolution(false, "引用为空");
         }
         return resolveRepositoryPath(repositoryRoot, trimmed, false);
+    }
+
+    /**
+     * 解析记录文本里出现的 {@code 类#方法}：类必须在源码范围内且该方法真实存在。
+     *
+     * <p>类不在源码范围内时不判失败，而是返回带 {@link #UNKNOWN_CLASS_PREFIX} 的结果，由调用方跳过——
+     * 记录里引用 JDK 或第三方类型是合法的，我们不能因此误报。类在源码范围内却找不到方法，才是伪造锚点。
+     */
+    static Resolution resolveSymbol(Path repositoryRoot, String reference) {
+        int hash = reference.lastIndexOf('#');
+        if (hash <= 0) {
+            return new Resolution(false, "引用不是 类#方法 形态: \"" + reference + "\"");
+        }
+        String classPart = reference.substring(0, hash).trim();
+        if (classSources(repositoryRoot, classPart).isEmpty()) {
+            return new Resolution(false, UNKNOWN_CLASS_PREFIX + " 源码范围内没有类 " + classPart + "（按外部引用跳过）");
+        }
+        return resolveMethodReference(repositoryRoot, reference);
     }
 
     private static Resolution resolveMethodReference(Path repositoryRoot, String reference) {
@@ -96,10 +117,10 @@ final class RecordReferenceResolver {
         } catch (ClassNotFoundException notOnClasspath) {
             return refuseUnverifiableClass(qualifiedName, relativeName(repositoryRoot, source), notOnClasspath);
         }
-        if (!declaresMethod(type, method)) {
-            return new Resolution(false, qualifiedName + " 中不存在方法 " + method);
+        if (!declaresMethod(type, method) && !mentionsMethodInSource(source, method)) {
+            return new Resolution(false, qualifiedName + " 中不存在方法 " + method + "（反射与源码文本均未命中）");
         }
-        return new Resolution(true, "反射解析到 " + qualifiedName + "#" + method);
+        return new Resolution(true, "解析到 " + qualifiedName + "#" + method);
     }
 
     /**
@@ -112,6 +133,19 @@ final class RecordReferenceResolver {
                 false,
                 "类 " + qualifiedName + "（源码 " + sourceFile + "）不在当前 classpath 上，无法反射核对方法: "
                         + failure.getMessage());
+    }
+
+    /**
+     * 反射之外的第二重核对：私有方法、内部类方法、测试方法都可能不在反射可见范围里，
+     * 但源码里出现 {@code name(} 就证明它真实存在。反射找不到且源码里也没有，才判失败。
+     */
+    private static boolean mentionsMethodInSource(Path source, String method) {
+        try {
+            String text = Files.readString(source);
+            return Pattern.compile("\\b" + Pattern.quote(method) + "\\s*\\(").matcher(text).find();
+        } catch (IOException e) {
+            throw new UncheckedIOException("无法读取源码以核对方法引用: " + source, e);
+        }
     }
 
     private static boolean declaresMethod(Class<?> type, String method) {

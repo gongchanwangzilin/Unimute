@@ -1,0 +1,64 @@
+{
+  "recordType": "REGENERATION",
+  "recordId": "REG-2001",
+  "round": 2,
+  "phase": "第二轮编排 · M1 重生成",
+  "producer": {
+    "role": "MAIN_AI",
+    "ref": "主 AI"
+  },
+  "originalArtifact": {
+    "kind": "SUBAGENT_OUTPUT",
+    "ref": "round2/subagent-1-fabric-converter"
+  },
+  "originalRejection": {
+    "recordId": "REJ-2001",
+    "clauses": [
+      "CLS-001",
+      "CLS-004"
+    ],
+    "causeCodes": [
+      "ATTRIBUTION_CONTRADICTION",
+      "UNPROVEN_MOD_DEFECT"
+    ]
+  },
+  "passedInventory": [
+    {
+      "item": "同插槽多入口点与声明顺序无关的指针",
+      "evidenceRef": "dev.unimute.convert.FabricDeclarationParsingTest#multipleEntrypointsInSameSlotKeepBothWithDeclarationIndexedPointers",
+      "reuseAs": "原样保留，重生成不得改动入口点收集与指针生成"
+    },
+    {
+      "item": "Mixin 类在一个配置内按类名排序（首轮真实缺陷修复）",
+      "evidenceRef": "dev.unimute.convert.FabricDeclarationParsingTest#mixinClassesWithinOneConfigAreSortedByClassName",
+      "reuseAs": "保留排序修复，它是 CLS-008 确定性的一部分"
+    },
+    {
+      "item": "被拒产出的其余部分：对象形式入口点/未知键/五段依赖/schemaVersion=2/展示键的用例",
+      "evidenceRef": "dev.unimute.convert.FabricDeclarationParsingTest#unmappedDeclarationIsRefusedAsLoaderDefect",
+      "reuseAs": "只改依赖值类型那一处判定，其余用例与实现保持不变"
+    }
+  ],
+  "newSubagent": {
+    "id": "subagent-1-redo",
+    "briefedWithInventory": true,
+    "scope": "仅修 convertDependencySection 的归因边界，并同步对应用例；不改其它行为"
+  },
+  "carryOver": {
+    "files": [
+      "src/main/java/dev/unimute/convert/FabricConverter.java",
+      "src/test/java/dev/unimute/convert/FabricFixtures.java",
+      "src/main/java/dev/unimute/depend/FabricDependencyMapper.java"
+    ],
+    "decisions": [
+      "字符串数组是合法表达但 v1 无法无损搬运，归 LOADER_DEFECT/UNMAPPED_DECLARATIONS",
+      "数字、布尔、对象、混入非字符串的数组可证明违反元数据格式，归 MOD_DEFECT/DEPENDENCY_METADATA_INVALID",
+      "unmapped.pointer 采用“文件#指针”形式，因为它没有独立 path 字段"
+    ]
+  },
+  "mustNotRedo": [
+    "入口点解析",
+    "Mixin 配置解析与排序",
+    "依赖五段 kind 映射与排序"
+  ]
+}

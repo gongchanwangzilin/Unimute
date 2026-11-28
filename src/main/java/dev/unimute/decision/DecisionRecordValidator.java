@@ -8,9 +8,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Stream;
 
@@ -19,6 +21,20 @@ import java.util.stream.Stream;
  * （条款是否存在、命令是否存在、跨记录引用是否成立、监测清单是否被逐项覆盖、结果是否自相矛盾）。
  *
  * <p>两级校验缺一不可：只有 schema 会漏掉“不明文写出的胡说”，只有语义校验会漏掉“字段缺失”。
+ *
+ * <p>语义层逐项核对的可核对事实：
+ *
+ * <ul>
+ *   <li>拒绝记录：条款存在、命令存在、缺陷陈述有具体锚点，且每条修正指令的 {@code target} 也必须有具体锚点
+ *       （失败码 / 文件:行 / 方法引用 / 文件名）——否则“修一下转换器”这类空泛指令会通过；
+ *   <li>重生成记录：原拒绝记录可解析、{@code passedInventory[].evidenceRef} 可核对
+ *       （类#方法 反射解析 / 仓库内路径真实存在）、{@code carryOver.files} 真实存在、
+ *       {@code newSubagent.id} 在同一记录目录内唯一；
+ *   <li>监测记录：清单逐项覆盖、结论与逐项结果一致，且违规引用的 {@code artifactRef} 必须出现在
+ *       {@code artifactsReviewed} 中——不许引用没评审过的产出。
+ * </ul>
+ *
+ * <p>问题列表按记录内的书写顺序与文件名顺序生成，同一目录的两次校验得到逐项相同的列表。
  */
 public final class DecisionRecordValidator {
 
@@ -44,7 +60,26 @@ public final class DecisionRecordValidator {
     }
 
     public static Result validate(Path recordFile) throws IOException {
-        return validate(recordFile, indexOf(List.of(recordFile)));
+        return validate(recordFile, indexOf(recordsBeside(recordFile)));
+    }
+
+    /**
+     * 单文件校验也把同目录的其它记录纳入索引：跨记录引用（原拒绝记录、newSubagent.id 唯一性）
+     * 只有在目录范围内才可核对。目录不可读时 IOException 直接抛出，不降级为“只看本文件”。
+     */
+    private static List<Path> recordsBeside(Path recordFile) throws IOException {
+        Path absolute = recordFile.toAbsolutePath().normalize();
+        Path directory = absolute.resolveSibling(".");
+        List<Path> files = new ArrayList<>();
+        try (Stream<Path> stream = Files.list(directory)) {
+            for (Path path : stream.filter(candidate -> candidate.toString().endsWith(".json")).sorted().toList()) {
+                files.add(path.toAbsolutePath().normalize());
+            }
+        }
+        if (!files.contains(absolute)) {
+            files.add(absolute);
+        }
+        return List.copyOf(files);
     }
 
     public static List<Result> validateDirectory(Path recordsDirectory) throws IOException {
@@ -76,7 +111,7 @@ public final class DecisionRecordValidator {
         problems.addAll(JsonSchemaLite.validate(repositoryRoot.resolve(schemaPath), record));
         switch (recordType) {
             case "REJECTION" -> checkRejection(record, repositoryRoot, problems);
-            case "REGENERATION" -> checkRegeneration(record, index, problems);
+            case "REGENERATION" -> checkRegeneration(record, recordFile, repositoryRoot, index, problems);
             case "MONITORING" -> checkMonitoring(record, repositoryRoot, problems);
             default -> problems.add("未覆盖的记录类型: " + recordType);
         }
@@ -96,6 +131,11 @@ public final class DecisionRecordValidator {
             if (!commands.contains(commandId)) {
                 problems.add("修正指令引用了不存在的验证命令 id: \"" + commandId + "\"（可用: " + commands.commands().stream()
                         .map(CommandCatalog.Command::id).toList() + "）");
+            }
+            String target = correction.path("target").asText("");
+            if (!hasConcreteAnchor(target)) {
+                problems.add("修正指令的 target 缺少具体锚点（失败码 / 文件:行 / 方法引用 / 文件名），"
+                        + "空泛指令无法执行: \"" + target + "\"");
             }
         }
         String summary = record.path("defectSummary").asText("");
@@ -122,18 +162,56 @@ public final class DecisionRecordValidator {
     }
 
     private static void checkRegeneration(
-            JsonNode record, Map<String, RecordIndexEntry> index, List<String> problems) {
+            JsonNode record,
+            Path recordFile,
+            Path repositoryRoot,
+            Map<String, RecordIndexEntry> index,
+            List<String> problems) {
         String rejectionId = record.path("originalRejection").path("recordId").asText("");
         RecordIndexEntry rejection = index.get(rejectionId);
         if (rejection == null) {
             problems.add("originalRejection.recordId 在同批记录中不存在: " + rejectionId);
-            return;
+        } else {
+            if (!"REJECTION".equals(rejection.recordType())) {
+                problems.add(rejectionId + " 不是拒绝记录，而是 " + rejection.recordType());
+            }
+            if (!"REJECTED".equals(rejection.disposition())) {
+                problems.add(rejectionId + " 的 disposition 不是 REJECTED，不能作为重生成依据");
+            }
         }
-        if (!"REJECTION".equals(rejection.recordType())) {
-            problems.add(rejectionId + " 不是拒绝记录，而是 " + rejection.recordType());
+        for (JsonNode file : record.path("carryOver").path("files")) {
+            String reference = file.asText("");
+            RecordReferenceResolver.Resolution resolution =
+                    RecordReferenceResolver.resolveCarryOverFile(repositoryRoot, reference);
+            if (!resolution.resolved()) {
+                problems.add("carryOver.files 交接的文件在仓库中解析不到: \"" + reference + "\"，"
+                        + resolution.detail() + "（交接不存在的文件等于让新子 AI 从零开始）");
+            }
         }
-        if (!"REJECTED".equals(rejection.disposition())) {
-            problems.add(rejectionId + " 的 disposition 不是 REJECTED，不能作为重生成依据");
+        int position = 0;
+        for (JsonNode entry : record.path("passedInventory")) {
+            position++;
+            String evidenceRef = entry.path("evidenceRef").asText("");
+            RecordReferenceResolver.Resolution resolution =
+                    RecordReferenceResolver.resolveEvidence(repositoryRoot, evidenceRef);
+            if (!resolution.resolved()) {
+                problems.add("passedInventory 第 " + position + " 项的 evidenceRef 无法核对: \"" + evidenceRef
+                        + "\"，" + resolution.detail());
+            }
+        }
+        String newSubagentId = record.path("newSubagent").path("id").asText("");
+        List<String> clashing = new ArrayList<>();
+        if (!newSubagentId.isBlank()) {
+            for (RecordIndexEntry entry : index.values()) {
+                boolean otherRecord = !entry.file().equals(recordFile.toAbsolutePath().normalize());
+                if (otherRecord && entry.newSubagentId().equals(newSubagentId)) {
+                    clashing.add(entry.file().getFileName().toString());
+                }
+            }
+        }
+        if (!clashing.isEmpty()) {
+            problems.add("newSubagent.id 在同一记录目录内重复: \"" + newSubagentId + "\" 已被 "
+                    + clashing + " 使用（本记录 " + recordFile.getFileName() + "）");
         }
     }
 
@@ -144,6 +222,10 @@ public final class DecisionRecordValidator {
             problems.add("checklistVersion 必须为 " + checklist.version() + "，实际 " + declaredVersion);
         }
         ClauseRegistry clauses = ClauseRegistry.forRepository(repositoryRoot);
+        Set<String> reviewed = new LinkedHashSet<>();
+        for (JsonNode artifact : record.path("artifactsReviewed")) {
+            reviewed.add(artifact.asText(""));
+        }
         JsonNode items = record.path("items");
         List<Checklist.Item> expected = checklist.items();
         List<String> seen = new ArrayList<>();
@@ -168,6 +250,11 @@ public final class DecisionRecordValidator {
                     String clause = violation.path("clause").asText("");
                     if (clauses.find(clause).isEmpty()) {
                         problems.add("监测项 " + id + " 的违规记录引用了不存在的条款: " + clause);
+                    }
+                    String artifactRef = violation.path("artifactRef").asText("");
+                    if (!reviewed.contains(artifactRef)) {
+                        problems.add("监测项 " + id + " 的违规记录引用了未评审的产出: \"" + artifactRef
+                                + "\"（artifactsReviewed 中不存在，已评审: " + reviewed + "）");
                     }
                 }
             }
@@ -194,10 +281,13 @@ public final class DecisionRecordValidator {
             index.put(
                     id,
                     new RecordIndexEntry(
-                            file, record.path("recordType").asText(""), record.path("disposition").asText("")));
+                            file.toAbsolutePath().normalize(),
+                            record.path("recordType").asText(""),
+                            record.path("disposition").asText(""),
+                            record.path("newSubagent").path("id").asText("")));
         }
         return new LinkedHashMap<>(index);
     }
 
-    private record RecordIndexEntry(Path file, String recordType, String disposition) {}
+    private record RecordIndexEntry(Path file, String recordType, String disposition, String newSubagentId) {}
 }

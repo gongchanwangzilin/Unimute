@@ -1,6 +1,6 @@
 {
-  "frozenVersion": "1.0.0",
-  "note": "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须先更新本清单并留下决策记录。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
+  "frozenVersion": "1.2.0",
+  "note": "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须先更新本清单并留下决策记录（第二轮变更见 records/round2/monitoring-2001.json 与 docs/round2-delivery.md 第 3 节）。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots": [
     "schema",
     "contracts/clauses.json",
@@ -10,7 +10,7 @@
   "files": [
     {
       "path": "contracts/clauses.json",
-      "sha256": "209335bf4939556be1c95f3789fa15c0be4eda41b1c6d6872b28ecb66f0e7bb8"
+      "sha256": "943041f2b8d8221be693a95d8f2bcdabfd86682a4d130034f594a8a3fa3b594d"
     },
     {
       "path": "contracts/verification-commands.json",
@@ -61,6 +61,10 @@
       "sha256": "0ee26a67719e5cd25f331dfbf59f533e020d093b5556de28f02c9d6a59495978"
     },
     {
+      "path": "src/test/java/dev/unimute/check/GapRulesTest.java",
+      "sha256": "c35f8c044ed3c3f6063d14a67227990b59a79a3b501600ee70f267ed2dec7ddd"
+    },
+    {
       "path": "src/test/java/dev/unimute/check/StaticCheckRulesTest.java",
       "sha256": "2fd48ba947d219e0be2520fbb2a325ddb88be083120a480334f9e205065f02a3"
     },
@@ -77,12 +81,44 @@
       "sha256": "699c43cd179705b81ff472a7c146a51bacd7a371f0f48576324695f1dccf8bfb"
     },
     {
+      "path": "src/test/java/dev/unimute/convert/FabricDeclarationParsingTest.java",
+      "sha256": "07bd850612e852d2835db0fcc089d1319075f1159a1dc948c895325bc429f0c4"
+    },
+    {
+      "path": "src/test/java/dev/unimute/convert/FabricFixtures.java",
+      "sha256": "2b2aa1d4ccc79442863e7972ba8834d03228d1439da16dca806caaffc39e3602"
+    },
+    {
       "path": "src/test/java/dev/unimute/decision/DecisionRecordSchemaTest.java",
       "sha256": "183565573da3989c0fc1d28c04ed38ba92c8410faeacccde086c8a608ab45845"
     },
     {
+      "path": "src/test/java/dev/unimute/decision/RealRecordsTest.java",
+      "sha256": "ba05971ee0aaaa279340774a9896f226136086bbcaabf28c4a428baca3fa7fe5"
+    },
+    {
+      "path": "src/test/java/dev/unimute/decision/RecordSemanticChecksTest.java",
+      "sha256": "ec606622461d205f585df15643f151ee95dff1c1ab86c1465a2003c705672a4a"
+    },
+    {
+      "path": "src/test/java/dev/unimute/depend/DependencyMappingTest.java",
+      "sha256": "a9c56a3f67061217dd9998a620d72a9388419daa5b627ba611696d3a54a38ea9"
+    },
+    {
       "path": "src/test/java/dev/unimute/failure/FailureTrichotomyTest.java",
       "sha256": "a516605813096b95404e646fd0c770cafe9fa0f960f06560323ddad2e9235d46"
+    },
+    {
+      "path": "src/test/java/dev/unimute/failure/ResidualReasonTest.java",
+      "sha256": "c82ad4bf14bdecf8bc247c1cca9341d4e79a04f32ec0aa968520a998418e1891"
+    },
+    {
+      "path": "src/test/java/dev/unimute/host/LoaderPipelineTest.java",
+      "sha256": "fca33cd3f409c04008670aa198108bcd6ee77f19b8ceb41700274c5ac5d025a9"
+    },
+    {
+      "path": "src/test/java/dev/unimute/preflight/HostInjectionTargetTest.java",
+      "sha256": "eb61088467f954971ed6968a12862602117a8b08b6cbd78d7fdb88d56b596d28"
     },
     {
       "path": "src/test/java/dev/unimute/preflight/MixinPreflightTest.java",
@@ -157,6 +193,46 @@
       "sha256": "5702d4e2f8e77006b34625738b28306ff23db16105725b80b09f568a5ea742e6"
     },
     {
+      "path": "src/test/resources/records/m6-invalid/monitoring-unreviewed-artifact.json",
+      "sha256": "4d80d09d5d7f817d894342d858462ffd28121f38ca576a3f09b77f8de58004ee"
+    },
+    {
+      "path": "src/test/resources/records/m6-invalid/regeneration-duplicate-subagent-a.json",
+      "sha256": "d9a5ec3f9a927afc23837fc3dc2c1b3a62e3fd49284321c91f8785139573439b"
+    },
+    {
+      "path": "src/test/resources/records/m6-invalid/regeneration-duplicate-subagent-b.json",
+      "sha256": "3aca6458d34a28f4535bb4fd1124d6b73a8fc89715b18d20878cd405621631a6"
+    },
+    {
+      "path": "src/test/resources/records/m6-invalid/regeneration-missing-carryover-file.json",
+      "sha256": "ef5267fb73d3c196e613ddb8c82696a1a8262b06f77cc9e7138e9055c3cf7646"
+    },
+    {
+      "path": "src/test/resources/records/m6-invalid/regeneration-nonexistent-evidence-path.json",
+      "sha256": "badc0ee778fb467221ebeb9c0f359bb0c0b9cf6836a78bc07cf581cb5750c59a"
+    },
+    {
+      "path": "src/test/resources/records/m6-invalid/regeneration-unresolvable-evidence.json",
+      "sha256": "f72b606b534a3b5a330d3ad2765dbec0ca1062074d33749d66dc759f7fdf7644"
+    },
+    {
+      "path": "src/test/resources/records/m6-invalid/rejection-vague-target.json",
+      "sha256": "e7b0869e35ab84303337d71bee4025ebf094406acf3486d62d5ce02d50ff0da8"
+    },
+    {
+      "path": "src/test/resources/records/m6-valid/monitoring-0001.json",
+      "sha256": "384b6f63f4bdd6cb9a40e0ad37d4adc9863c4cb5c9d1067e6dffc309bd926668"
+    },
+    {
+      "path": "src/test/resources/records/m6-valid/regeneration-0001.json",
+      "sha256": "f4d2f34cf6b8e9b4a64d3eb103310401159f794d51d29974cbf7586768e928b0"
+    },
+    {
+      "path": "src/test/resources/records/m6-valid/rejection-0001.json",
+      "sha256": "66698cd5524ce80dda5a83b2d58cb79e929cce9db9c5f1bef908dc3327e51953"
+    },
+    {
       "path": "src/test/resources/records/valid/monitoring-0001.json",
       "sha256": "6c841164ca224b7222d20d437c3034e6cdf4654618b24c369020122c18944397"
     },
@@ -175,6 +251,18 @@
     {
       "path": "src/test/resources/staticcheck/clean/CleanSample.java",
       "sha256": "2b48a3b6b7c8e5408d7f0269a75a808639316a5b46f7c807a4eefc59ff1d9e17"
+    },
+    {
+      "path": "src/test/resources/staticcheck/gap/GapCleanSample.java",
+      "sha256": "af030105939b6e2f4853c75888e96b35325197a6ce9ebbce840caf1703855cee"
+    },
+    {
+      "path": "src/test/resources/staticcheck/gap/GapNonOptionalReceivers.java",
+      "sha256": "55e42522f0a9ffe2d5b71584e09319cc81590ca9f5c122e73dd31d3c17a4f55f"
+    },
+    {
+      "path": "src/test/resources/staticcheck/gap/GapViolations.java",
+      "sha256": "ebb67809ae6e39a30bf2d5b8ec67da6402f8ab84b62da1c4d56f3e585ce0121a"
     },
     {
       "path": "src/test/resources/staticcheck/violations/Violations.java",

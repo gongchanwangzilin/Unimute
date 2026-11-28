@@ -1,0 +1,74 @@
+{
+  "recordType": "REGENERATION",
+  "recordId": "REG-2002",
+  "round": 2,
+  "phase": "第二轮编排 · M3 重生成",
+  "producer": {
+    "role": "MAIN_AI",
+    "ref": "主 AI"
+  },
+  "originalArtifact": {
+    "kind": "SUBAGENT_OUTPUT",
+    "ref": "round2/subagent-3-dependency-mapper"
+  },
+  "originalRejection": {
+    "recordId": "REJ-2002",
+    "clauses": [
+      "CLS-003",
+      "CLS-014",
+      "CLS-001"
+    ],
+    "causeCodes": [
+      "SC006",
+      "ATTRIBUTION_CONTRADICTION",
+      "SILENT_VALUE_LOSS"
+    ]
+  },
+  "passedInventory": [
+    {
+      "item": "Fabric 五段依赖映射与版本范围逐字符搬运",
+      "evidenceRef": "dev.unimute.depend.DependencyMappingTest#fabricSectionsMapToKindsAndKeepVersionRangesVerbatim",
+      "reuseAs": "原样保留；只改数组元素类型判定那一处"
+    },
+    {
+      "item": "NeoForge type 四值映射与 side/ordering 拒绝",
+      "evidenceRef": "dev.unimute.depend.DependencyMappingTest#neoForgeTypeValuesMapToOneKindEach",
+      "reuseAs": "保留映射表与 unmapped 记录形态，不改 kind 口径"
+    },
+    {
+      "item": "版本范围原样保留（含合法转义解码）",
+      "evidenceRef": "dev.unimute.depend.DependencyMappingTest#versionRangeIsCarriedCharacterForCharacter",
+      "reuseAs": "复用解码逻辑，只把它改成携带失败原因的结果类型"
+    },
+    {
+      "item": "DependencyDeclaration / DependencyMappingResult / refusal(subject) 的对外接口形态",
+      "evidenceRef": "dev.unimute.depend.DependencyMappingTest#mappingIsDeterministicForBothLoaders",
+      "reuseAs": "接口签名冻结，主 AI 已按此接线进 FabricConverter"
+    }
+  ],
+  "newSubagent": {
+    "id": "subagent-3-redo",
+    "briefedWithInventory": true,
+    "scope": "仅改取值读取的失败表达与数组元素判定，映射表与接口签名冻结"
+  },
+  "carryOver": {
+    "files": [
+      "src/main/java/dev/unimute/depend/DependencyDeclaration.java",
+      "src/main/java/dev/unimute/depend/DependencyMappingResult.java",
+      "src/main/java/dev/unimute/depend/FabricDependencyMapper.java",
+      "src/main/java/dev/unimute/depend/NeoForgeModsToml.java"
+    ],
+    "decisions": [
+      "字符串数组（元素全为字符串）是合法表达但 v1 无法无损合并，归 LOADER_DEFECT",
+      "含非字符串元素的数组与数字/布尔/对象可证明违反平台格式，归 MOD_DEFECT",
+      "NeoForge discouraged 映射为 SUGGESTS，required/optional/incompatible 分别对应 REQUIRED/RECOMMENDS/BREAKS",
+      "字段读取失败时整块不产出声明，字段级与块级各记一条 unmapped"
+    ]
+  },
+  "mustNotRedo": [
+    "Fabric 五段 kind 映射",
+    "NeoForge type 映射表",
+    "排序与确定性",
+    "对外接口签名"
+  ]
+}

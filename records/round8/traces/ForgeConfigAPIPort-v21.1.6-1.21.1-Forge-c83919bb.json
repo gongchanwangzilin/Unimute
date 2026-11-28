@@ -13,14 +13,14 @@
     }, {
       "phase" : "CONVERT",
       "kind" : "REFUSED",
-      "subject" : "SOURCE_LOADER_UNSUPPORTED"
+      "subject" : "UNMAPPED_DECLARATIONS"
     } ],
     "refusals" : [ {
-      "code" : "SOURCE_LOADER_UNSUPPORTED",
+      "code" : "UNMAPPED_DECLARATIONS",
       "kind" : "LOADER_DEFECT",
       "clause" : "CLS-006",
       "subject" : "ForgeConfigAPIPort-v21.1.6-1.21.1-Forge.jar",
-      "detail" : "制品带有 META-INF/mods.toml，是 Forge 模组，但 v1 只有 Fabric 与 NeoForge 两条转换路径；Forge 转换器尚未实现，属加载器能力缺口（不是模组缺陷），拒绝加载而不是当成无元数据制品"
+      "detail" : "存在 3 条 v1 无法转换的声明，按 CLS-006 拒绝加载: [[dependencies.forgeconfigapiport]].type @ META-INF/mods.toml#line 21——字段 type=\"required\" 携带行为语义：type 是 NeoForge 的枚举字段，Forge 1.20.1 用 mandatory 布尔表达依赖强弱；两种方言的取值不能互相翻译，v1 不做形式推断；v1 无等价表达，搬运即丢失语义"
     } ],
     "registry" : [ ],
     "ticks" : [ ]

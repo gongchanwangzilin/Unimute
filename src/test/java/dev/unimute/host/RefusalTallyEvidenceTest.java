@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.unimute.failure.RefusalTally;
+import dev.unimute.convert.forge.ForgeTomlFixtures;
 import dev.unimute.testsupport.ModJarBuilder;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -109,40 +110,76 @@ class RefusalTallyEvidenceTest {
                 "排他插槽争夺是模组间冲突，不得计入能力缺口");
     }
 
-    /** Forge 制品：合法的 Forge 模组但没有转换器 —— 必须计入能力缺口，不得判成模组缺陷。 */
+    /**
+     * Forge 制品里搬不动的声明：合法的 Forge 模组，声明里有 v1 无法表达的语义（{@code [[accessTransformers]]}），
+     * 必须计入加载器缺陷桶——缺的是我们的搬运能力，不是模组坏了。
+     */
     @Test
-    void forgeArtifactWithoutAConverterCountsAsCapabilityGap() throws IOException {
-        Path directory = Path.of("build/tmp/tally-evidence/forge");
+    void forgeArtifactWithAnUnmappedDeclarationCountsAsLoaderDefect() throws IOException {
+        Path directory = Path.of("build/tmp/tally-evidence/forge-unmapped");
         Path host = hostJar(directory.resolve("host"), false);
-        Path forgeMod = ModJarBuilder.write(
-                directory.resolve("mods"),
-                "forgemod-1.0.0.jar",
-                Map.of(
-                        "META-INF/mods.toml",
-                        """
+        Path forgeMod = ForgeTomlFixtures.withToml("forgemod-unmapped-1.0.0.jar", """
                         modLoader="javafml"
                         [[mods]]
                         modId="forgemod"
                         version="1.0.0"
-                        """.getBytes(java.nio.charset.StandardCharsets.UTF_8),
-                        "com/example/ForgeMod.class",
-                        ModJarBuilder.classBytes("net.minecraft.client.MinecraftClient")));
+                        [[accessTransformers]]
+                        file="META-INF/accesstransformer.cfg"
+                        """)
+                .modClass(
+                        "com.example.forge.ForgeMod",
+                        "forgemod",
+                        List.of(new ForgeTomlFixtures.ConstructorSpec(true, "()V")))
+                .write(directory.resolve("mods"));
 
         Map<RefusalTally.Bucket, Integer> counts =
                 countsOf(LoaderPipeline.loadAgainstHostJar(List.of(forgeMod), host));
         LoaderPipeline.Verdict.Refused refused = assertInstanceOf(
                 LoaderPipeline.Verdict.Refused.class, LoaderPipeline.loadAgainstHostJar(List.of(forgeMod), host));
 
-        assertEquals("SOURCE_LOADER_UNSUPPORTED", refused.refusals().get(0).code());
+        assertEquals("UNMAPPED_DECLARATIONS", refused.refusals().get(0).code());
         assertEquals(dev.unimute.failure.FailureKind.LOADER_DEFECT, refused.refusals().get(0).kind(),
-                "Forge 制品是模组本身合法、转换器缺失，归因必须是加载器缺陷");
+                "制品合法、缺的是搬运能力，归因必须是加载器缺陷");
         assertEquals(Map.of(
-                        RefusalTally.Bucket.CAPABILITY_GAP, 1,
-                        RefusalTally.Bucket.LOADER_DEFECT, 0,
+                        RefusalTally.Bucket.CAPABILITY_GAP, 0,
+                        RefusalTally.Bucket.LOADER_DEFECT, 1,
                         RefusalTally.Bucket.MOD_DEFECT, 0,
                         RefusalTally.Bucket.MOD_CONFLICT, 0),
                 counts,
-                "没有 Forge 转换器是能力缺口，不得混进加载器缺陷桶");
+                "未映射声明是加载器侧的搬运缺口（与 Fabric 同口径），不在能力缺口桶里");
+    }
+
+    /**
+     * Forge 制品缺 {@code @Mod} 入口点：元数据声明了模组，但制品里没有它的入口类。
+     * 这是制品自身的缺陷，必须计入模组缺陷桶。
+     */
+    @Test
+    void forgeArtifactWithoutAModClassCountsAsModDefect() throws IOException {
+        Path directory = Path.of("build/tmp/tally-evidence/forge-noentry");
+        Path host = hostJar(directory.resolve("host"), false);
+        Path forgeMod = ForgeTomlFixtures.withToml("forgemod-noentry-1.0.0.jar", """
+                        modLoader="javafml"
+                        [[mods]]
+                        modId="forgemod"
+                        version="1.0.0"
+                        """)
+                .write(directory.resolve("mods"));
+
+        Map<RefusalTally.Bucket, Integer> counts =
+                countsOf(LoaderPipeline.loadAgainstHostJar(List.of(forgeMod), host));
+        LoaderPipeline.Verdict.Refused refused = assertInstanceOf(
+                LoaderPipeline.Verdict.Refused.class, LoaderPipeline.loadAgainstHostJar(List.of(forgeMod), host));
+
+        assertEquals("FORGE_ENTRYPOINT_ABSENT", refused.refusals().get(0).code());
+        assertEquals(dev.unimute.failure.FailureKind.MOD_DEFECT, refused.refusals().get(0).kind(),
+                "元数据声明了模组而制品里没有 @Mod 入口类，责任在制品");
+        assertEquals(Map.of(
+                        RefusalTally.Bucket.CAPABILITY_GAP, 0,
+                        RefusalTally.Bucket.LOADER_DEFECT, 0,
+                        RefusalTally.Bucket.MOD_DEFECT, 1,
+                        RefusalTally.Bucket.MOD_CONFLICT, 0),
+                counts,
+                "入口点缺失是模组缺陷，不得计入加载器一侧");
     }
 
     private static Map<RefusalTally.Bucket, Integer> countsOf(LoaderPipeline.Verdict verdict) {

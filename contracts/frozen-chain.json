@@ -130,5 +130,15 @@
     "parentCommit" : "6a98b62bdeb1ae4e2e1a37f599f7f85a3646b393",
     "changed" : [ "contracts/clauses.json", "schema/umir-v1.schema.json", "src/test/java/dev/unimute/convert/RealArtifactQuotaTest.java", "src/test/java/dev/unimute/convert/SideDeclarationTest.java", "src/test/java/dev/unimute/convert/SourceJarLimitsTest.java", "src/test/java/dev/unimute/preflight/SideCompatibilityTest.java", "src/test/java/dev/unimute/testsupport/IrFixtures.java" ],
     "reason" : "CLS-026：新增 3 项、变更 4 项、移除 0 项——schema/umir-v1.schema.json 增加 side 字段与 docs/ir-spec-v1.md 的对应行，contracts/clauses.json 增加 CLS-026（侧别）与 CLS-027（配额归因），新增三个用例文件 src/test/java/dev/unimute/convert/SideDeclarationTest.java、src/test/java/dev/unimute/preflight/SideCompatibilityTest.java、src/test/java/dev/unimute/convert/RealArtifactQuotaTest.java。"
+  }, {
+    "seq" : 14,
+    "version" : "1.2.41",
+    "manifestSha256" : "e2b5a48859287e7b4c8c0b765b5e7015633c406536850bf3269121d09c8b028d",
+    "anchorSha256" : "dfa66bc346e5b82326d061c2e2eb09c4f581dbcfc29fca1c21140bae0ee60f6f",
+    "previousEntrySha256" : "4a1a75c21631900d6e0ac3c51f6e61b7eae24dea105c8f9318751949bca4b7d5",
+    "commit" : "36a7241fc3b49401f0e2b93f61c37efd551b0da4",
+    "parentCommit" : "e4f51b6f936a1bac5f24499cc82bfb6500fd525d",
+    "changed" : [ "records/round8/traces/ForgeConfigAPIPort-v21.1.6-1.21.1-Forge-c83919bb.json", "src/test/java/dev/unimute/convert/RealArtifactTest.java", "src/test/java/dev/unimute/convert/forge/ForgeConverterTest.java", "src/test/java/dev/unimute/convert/forge/ForgeRealArtifactTest.java", "src/test/java/dev/unimute/convert/forge/ForgeTomlFixtures.java", "src/test/java/dev/unimute/depend/ForgeModsTomlTest.java", "src/test/java/dev/unimute/host/ForgeAttributionTest.java", "src/test/java/dev/unimute/host/RealArtifactTraceTest.java", "src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java" ],
+    "reason" : "CLS-006：新增 4 项、变更 5 项、移除 0 项——Forge 转换层落地（src/main/java/dev/unimute/convert/forge/、src/main/java/dev/unimute/depend/ForgeModsToml.java 不受冻结清单管辖）；新增用例 src/test/java/dev/unimute/convert/forge/ForgeConverterTest.java、src/test/java/dev/unimute/convert/forge/ForgeRealArtifactTest.java、src/test/java/dev/unimute/convert/forge/ForgeTomlFixtures.java、src/test/java/dev/unimute/depend/ForgeModsTomlTest.java；变更 src/test/java/dev/unimute/host/ForgeAttributionTest.java 与 src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java（Forge 归因从「缺转换器」改为未映射声明/入口点两类）、src/test/java/dev/unimute/host/RealArtifactTraceTest.java 与 src/test/java/dev/unimute/convert/RealArtifactTest.java（真实 Forge 制品的拒绝码推进到 UNMAPPED_DECLARATIONS）、records/round8/traces/ForgeConfigAPIPort-v21.1.6-1.21.1-Forge-c83919bb.json（派生 trace 重算，非决策记录）。"
   } ]
 }

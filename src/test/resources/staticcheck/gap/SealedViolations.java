@@ -3,7 +3,7 @@ package fixtures;
 /**
  * SC007 的命中样本。本文件只被解析、不被编译，因此可以引用不存在的类型。
  *
- * <p>三种违规形态各至少一条，行尾的期望标记（{@code expect} 注释）是测试的唯一事实来源：
+ * <p>四种违规形态各至少一条，行尾的期望标记（{@code expect} 注释）是测试的唯一事实来源：
  * {@code SealedFailureBranchTest} 用标记推出期望的（行号, 规则）集合，与实际发现集合逐项比较，
  * 少报、多报、指错行都会失败。
  *
@@ -61,5 +61,31 @@ public class SealedViolations {
             case Ok ok -> consume(ok);
             case Bad bad -> {} // expect: SC007
         }
+    }
+
+    /** 形态四：失败分支被一个兜底常量顶替，绑定变量 failed 从未被使用，失败原因被静默丢弃。 */
+    public String constantReplacesFailure(Outcome outcome) {
+        return switch (outcome) {
+            case Ok ok -> Integer.toString(ok.value());
+            case Bad bad -> "fallback"; // expect: SC007
+        };
+    }
+
+    /** 形态四（语句式）：失败分支直接 return 一个字面量。 */
+    public String statementConstantReplacesFailure(Outcome outcome) {
+        switch (outcome) {
+            case Ok ok:
+                return Integer.toString(ok.value());
+            case Bad bad: // expect: SC007
+                return "fallback";
+        }
+    }
+
+    /** 形态四（null 兜底）：失败分支产出一个 null 常量。 */
+    public String nullReplacesFailure(Outcome outcome) {
+        return switch (outcome) {
+            case Ok ok -> Integer.toString(ok.value());
+            case Bad bad -> null; // expect: SC007
+        };
     }
 }

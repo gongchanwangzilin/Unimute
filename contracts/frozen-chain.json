@@ -1,4 +1,14 @@
 {
-  "chainNote": "每次重算追加一条；条目带 seq/commit/changed，并用 git 对象里的清单哈希与上一条做绑定。第九轮升级条目结构后从本轮重新起算：旧状态仍可从 git 历史（每次重算都提交过清单）复核。",
-  "entries": []
+  "chainNote" : "每次重算追加一条；条目带 seq/commit/changed，并用 git 对象里的清单哈希与上一条做绑定。第九轮升级条目结构后从本轮重新起算：旧状态仍可从 git 历史（每次重算都提交过清单）复核。",
+  "entries" : [ {
+    "seq" : 1,
+    "version" : "1.2.28",
+    "manifestSha256" : "404c9f963541807e4b2f836cb701e6e8e3bec78435c8e982f80e722f09e3079c",
+    "anchorSha256" : "533e88233c9ee253abd0e403650a7ae6d35c7653ffb3125d7a387a8094243837",
+    "previousEntrySha256" : "",
+    "commit" : "7ed63dfac0df8014dd571b9144303bb7e993b4a4",
+    "parentCommit" : "ea4ce6ed6f7cc608f1ae192b8d7eeeb18bdbe217",
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/test/java/dev/unimute/contract/ContractIntegrityTest.java" ],
+    "reason" : "CLS-024 归档：新增 0 项、变更 3 项、移除 0 项——src/main/java/dev/unimute/contract/ContractFreezer.java 修正链条目 seq、GateSelfProofTest 与 ContractIntegrityTest 跟随（链文件回到覆盖率豁免，理由写在注释里）。"
+  } ]
 }

@@ -82,14 +82,14 @@ class RealArtifactTraceTest {
                 RuntimeKernel.run(List.of(corpusJar(FORGE_CONFIG_API_PORT)), host, 2));
 
         assertEquals(List.of("DISCOVER", "CONVERT"), refused.trace().phases(),
-                "Forge 制品在 CONVERT 就被判 SOURCE_LOADER_UNSUPPORTED：阶段序列停在做出判断的那一步");
+                "Forge 制品在 CONVERT 就被判 UNMAPPED_DECLARATIONS：阶段序列停在做出判断的那一步");
         LoadTrace.RefusalEntry refusal = refused.trace().refusals().get(0);
-        assertEquals("SOURCE_LOADER_UNSUPPORTED", refusal.code());
+        assertEquals("UNMAPPED_DECLARATIONS", refusal.code());
         assertEquals(FailureKind.LOADER_DEFECT.name(), refusal.kind(),
-                "没有转换器是我们的能力缺口，不是模组缺陷");
+                "制品合法、缺的是搬运能力，不是模组缺陷");
         assertEquals("CLS-006", refusal.clause());
         assertTrue(refused.trace().events().contains(
-                        new LoadTrace.TraceEvent("CONVERT", "REFUSED", "SOURCE_LOADER_UNSUPPORTED")),
+                        new LoadTrace.TraceEvent("CONVERT", "REFUSED", "UNMAPPED_DECLARATIONS")),
                 "拒绝必须作为 REFUSED 事件出现在 trace 尾部，而不是异常退出或空 trace: " + refused.trace().events());
         assertEquals(List.of(), refused.trace().registry(), "拒绝的运行不产生注册表");
     }

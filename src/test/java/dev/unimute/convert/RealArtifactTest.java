@@ -497,7 +497,11 @@ class RealArtifactTest {
     /**
      * Fabric 与 Forge 各一个真实制品：它们用来钉住两条「跨加载器」结论——
      * Fabric 制品走 FabricConverter（当前白名单太窄，停在 UNMAPPED_DECLARATIONS），
-     * Forge 制品没有转换器，必须按能力缺口 {@code SOURCE_LOADER_UNSUPPORTED} 拒绝，而不是判成模组缺陷。
+     * Forge 制品走 ForgeConverter，同样停在**它自己的**未映射声明上。
+     *
+     * <p>ForgeConfigAPIPort 是 1.21.1 的 Forge 制品，却在 {@code [[dependencies.*]]} 里写了 NeoForge 的
+     * {@code type="required"}（FML 忽略未知键，所以我们不认），并且带一张 {@code [modproperties.*]} 表。
+     * 两条都是「不能搬运」而不是「制品坏了」，所以结论是加载器缺陷，而不是模组缺陷。
      */
     @Test
     void fabricAndForgeArtifactsReachTheirOwnConclusions(@TempDir Path directory) throws IOException {
@@ -522,12 +526,15 @@ class RealArtifactTest {
 
         LoaderPipeline.Verdict.Refused forgeRefused =
                 assertInstanceOf(LoaderPipeline.Verdict.Refused.class, forge, () -> describe(FORGE_CONFIG_API_PORT, forge));
-        assertEquals("SOURCE_LOADER_UNSUPPORTED", forgeRefused.refusals().get(0).code(),
-                "Forge 制品没有转换器，必须是能力缺口码: " + describe(FORGE_CONFIG_API_PORT, forge));
+        assertEquals("UNMAPPED_DECLARATIONS", forgeRefused.refusals().get(0).code(),
+                "Forge 制品已进入转换层，停在未映射声明而不是「没有转换器」: " + describe(FORGE_CONFIG_API_PORT, forge));
         assertEquals(FailureKind.LOADER_DEFECT, forgeRefused.refusals().get(0).kind(),
-                "模组本身合法、缺的是我们的转换器，归因必须是加载器缺陷");
-        assertEquals(1, forgeRefused.tally().count(RefusalTally.Bucket.CAPABILITY_GAP),
-                "该拒绝必须计入能力缺口桶，不得混进加载器缺陷或模组缺陷统计");
+                "制品合法、缺的是我们的搬运能力，归因必须是加载器缺陷");
+        assertTrue(forgeRefused.refusals().get(0).detail().contains("type"),
+                "首条理由必须是 NeoForge 方言字段混进 Forge 元数据这类真实缺口: "
+                        + forgeRefused.refusals().get(0).detail());
+        assertEquals(1, forgeRefused.tally().count(RefusalTally.Bucket.LOADER_DEFECT),
+                "未映射声明属于加载器缺陷桶，不得混进模组缺陷统计");
     }
 
     private static Map<String, String> orderedArtifacts() {

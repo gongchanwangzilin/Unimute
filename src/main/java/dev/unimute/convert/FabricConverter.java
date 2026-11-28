@@ -1,5 +1,6 @@
 package dev.unimute.convert;
 
+import dev.unimute.convert.member.MemberAnnotations;
 import dev.unimute.depend.DependencyMappingResult;
 import dev.unimute.depend.FabricDependencyMapper;
 import dev.unimute.failure.FailureClassifier;
@@ -506,7 +507,9 @@ public final class FabricConverter {
                         "MIXIN_CLASS_ABSENT");
                 return Optional.empty();
             }
-            MixinClassReader.Declared declared = MixinClassReader.read(className, jar.requireEntry(classEntry));
+            MixinClassReader.Declared declared = MemberAnnotations.enrich(
+                            SOURCE_LOADER, className, classEntry, jar.requireEntry(classEntry))
+                    .declared();
             if (!declared.declaresMixinTargets()) {
                 unmapped.add(new UmIr.UnmappedDeclaration(
                         "mixin-class-without-target", classEntry, "@Mixin 未声明任何目标类，注入点不可判定"));

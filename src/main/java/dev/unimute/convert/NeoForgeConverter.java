@@ -2,6 +2,7 @@ package dev.unimute.convert;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.unimute.convert.member.MemberAnnotations;
 import dev.unimute.depend.DependencyMappingResult;
 import dev.unimute.depend.NeoForgeModsToml;
 import dev.unimute.failure.Attribution;
@@ -633,7 +634,9 @@ public final class NeoForgeConverter {
                         MIXIN_SPEC);
                 return Optional.empty();
             }
-            MixinClassReader.Declared declared = MixinClassReader.read(className, jar.requireEntry(classEntry));
+            MixinClassReader.Declared declared = MemberAnnotations.enrich(
+                            SOURCE_LOADER, className, classEntry, jar.requireEntry(classEntry))
+                    .declared();
             if (!declared.declaresMixinTargets()) {
                 unmapped.add(new UmIr.UnmappedDeclaration(
                         "mixin-class-without-target", classEntry, "@Mixin 未声明任何目标类，注入点不可判定"));

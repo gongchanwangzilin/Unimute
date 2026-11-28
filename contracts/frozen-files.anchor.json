@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "47d92d5bd8a74d6cabe94ac26856748ddae4f156f9e8be4b3d22ee741f4fdab9",
+  "sha256" : "30db84d85cef5572df6f71288c03580f9ff2767fd6c4dbf0e8639812d36000ec",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "CLS-006 归档：新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/convert/SourceJarLimitsTest.java（SourceJar 配额与路径卫生的单元用例）。",
-  "chainVersion" : "1.2.33"
+  "lastChangeReason" : "CLS-006 归档：新增 2 项、变更 16 项、移除 0 项——合并 B2：schema/umir-v1.schema.json 增 required 与 ignoredKeys，convert/FabricConverter.java 与 NeoForgeConverter.java 承载声明，preflight 与 host 分流 optional，RefusalTally 独立计数。",
+  "chainVersion" : "1.2.34"
 }

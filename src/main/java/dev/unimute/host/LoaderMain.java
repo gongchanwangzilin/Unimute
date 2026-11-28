@@ -112,6 +112,8 @@ public final class LoaderMain {
                     yield EXIT_REFUSED;
                 }
                 printPlanned(planned, out);
+                RefusalTally tally = RefusalTally.of(List.of(), planned.plan().skipped());
+                out.println("skipped=" + tally.skipped());
                 out.println("traceFingerprint: " + trace.fingerprint());
                 yield EXIT_PLANNED;
             }
@@ -154,6 +156,11 @@ public final class LoaderMain {
                 out.println("slot " + slot.getKey() + " mod=" + claim.modId() + " strategy=" + claim.strategy()
                         + " declaredAt=" + claim.origin().path() + " " + claim.origin().pointer());
             }
+        }
+        for (MixinPreflight.OptionalMixinInapplicable skipped : planned.plan().optionalInapplicable()) {
+            out.println("skippedOptional mixin=" + skipped.mixinClass() + " target=" + skipped.target()
+                    + " declaredBy=" + skipped.declaredBy() + " origin=" + skipped.origin().path() + " "
+                    + skipped.origin().pointer());
         }
     }
 

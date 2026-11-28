@@ -42,6 +42,7 @@ class LoaderMainTest {
         assertTrue(
                 captured.out().contains("slot net.minecraft.client.MinecraftClient#tick()V mod=examplemod"),
                 "stdout 必须写出插槽及其占用者: " + captured.out());
+        assertTrue(captured.out().contains("skipped=0"), "PASS 后必须报告跳过的可选项数量: " + captured.out());
     }
 
     /** 退出码 1：宿主编不出注入目标，stdout 逐条给出具体码并给出四桶计数。 */
@@ -55,15 +56,48 @@ class LoaderMainTest {
 
         assertEquals(LoaderMain.EXIT_REFUSED, captured.exitCode(), captured.err());
         assertTrue(captured.out().contains("REFUSED"), captured.out());
-        assertTrue(captured.out().contains("MIXIN_TARGET_CLASS_UNRESOLVED"), captured.out());
-        assertTrue(captured.out().contains("LOADER_DEFECT/MIXIN_TARGET_CLASS_UNRESOLVED"),
+        assertTrue(captured.out().contains("MIXIN_REQUIRED_TARGET_UNRESOLVED"), captured.out());
+        assertTrue(captured.out().contains("MOD_DEFECT/MIXIN_REQUIRED_TARGET_UNRESOLVED"),
                 "逐条记录必须是 kind/code 形态: " + captured.out());
+        assertTrue(captured.out().contains("MIXIN_TARGET_CLASS_UNRESOLVED"), "detail 必须保留具体解析码: " + captured.out());
         assertTrue(captured.out().contains("clause="), "逐条记录必须带条款: " + captured.out());
         assertTrue(captured.out().contains("subject=examplemod"), "逐条记录必须带 subject: " + captured.out());
         assertTrue(
                 captured.out()
-                        .contains("tally CAPABILITY_GAP=1 LOADER_DEFECT=0 MOD_DEFECT=0 MOD_CONFLICT=0 total=1"),
+                        .contains("tally CAPABILITY_GAP=0 LOADER_DEFECT=0 MOD_DEFECT=1 MOD_CONFLICT=0 total=1"),
                 "最后一行必须是四桶计数与 total: " + captured.out());
+    }
+
+    /** required=false 的目标缺失：PASS 且 skipped=N，不产生拒绝记录。 */
+    @Test
+    void reportsSkippedOptionalMixinsAfterPass(@TempDir Path directory) throws IOException {
+        Path host = emptyHostJar(directory.resolve("host"));
+        Map<String, byte[]> entries = new LinkedHashMap<>();
+        entries.put("fabric.mod.json", """
+                {
+                  "schemaVersion": 1,
+                  "id": "examplemod",
+                  "version": "1.0.0",
+                  "entrypoints": {"main": ["com.example.mod.ExampleMod"]},
+                  "mixins": ["examplemod.mixins.json"]
+                }
+                """.getBytes(StandardCharsets.UTF_8));
+        entries.put("examplemod.mixins.json", """
+                {
+                  "package": "com.example.mixin",
+                  "required": false,
+                  "mixins": ["ExampleMixin"]
+                }
+                """.getBytes(StandardCharsets.UTF_8));
+        entries.put("com/example/mod/ExampleMod.class", ModJarBuilder.classBytes("com.example.mod.ExampleMod"));
+        entries.put("com/example/mixin/ExampleMixin.class", ModJarBuilder.classBytes("com.example.mixin.ExampleMixin"));
+        Path mod = ModJarBuilder.write(directory.resolve("mods"), "examplemod-1.0.0.jar", entries);
+
+        Captured captured = capture(host.toString(), mod.toString());
+
+        assertEquals(LoaderMain.EXIT_PLANNED, captured.exitCode(), captured.out());
+        assertTrue(captured.out().contains("skipped=1"), "required=false 的缺失目标必须计入 skipped: " + captured.out());
+        assertTrue(captured.out().contains("skippedOptional"), "静态计划必须逐条列出被跳过的注入: " + captured.out());
     }
 
     /** 退出码 2：一个参数都没有。 */

@@ -87,6 +87,27 @@ class RefusalTallyTest {
     }
 
     @Test
+    void skippedOptionalMixinsAreCountedOutsideEveryBucket() {
+        RefusalTally tally = RefusalTally.of(List.of(modDefect()), 2);
+
+        assertEquals(2, tally.skipped(), "跳过的 required=false 注入必须独立计数");
+        assertEquals(1, tally.total(), "skipped 不得计入拒绝总数");
+        assertEquals(1, tally.count(RefusalTally.Bucket.MOD_DEFECT));
+        assertEquals(0, tally.count(RefusalTally.Bucket.CAPABILITY_GAP));
+        assertEquals(Map.of(RefusalTally.Bucket.CAPABILITY_GAP, 0,
+                        RefusalTally.Bucket.LOADER_DEFECT, 0,
+                        RefusalTally.Bucket.MOD_DEFECT, 1,
+                        RefusalTally.Bucket.MOD_CONFLICT, 0),
+                tally.byBucket(), "skipped 是独立统计量，不新增也不污染任何拒绝桶");
+    }
+
+    @Test
+    void skippedSubjectCannotBeNegative() {
+        org.junit.jupiter.api.Assertions.assertThrows(
+                IllegalArgumentException.class, () -> RefusalTally.of(List.of(), -1));
+    }
+
+    @Test
     void sameCodeCountsAccumulate() {
         RefusalTally tally = RefusalTally.of(List.of(gap(), gap(), modDefect()));
 

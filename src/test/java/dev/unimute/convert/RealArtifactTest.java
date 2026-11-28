@@ -106,7 +106,14 @@ class RealArtifactTest {
             assertFalse(refusal.detail().isBlank(), () -> "拒绝记录必须带具体理由: " + refusal.code());
         }
 
-        assertRefusalCode(verdicts, BALM, "NEOFORGE_ENTRYPOINT_AMBIGUOUS");
+        LoaderPipeline.Verdict.Refused balm = assertInstanceOf(
+                LoaderPipeline.Verdict.Refused.class,
+                verdicts.get(BALM),
+                () -> "balm 仍会因真实语义缺口被拒，但不得再判入口点歧义: " + describeAll(verdicts));
+        assertEquals("UNMAPPED_DECLARATIONS", balm.refusals().get(0).code());
+        assertFalse(
+                balm.refusals().get(0).detail().contains("NEOFORGE_ENTRYPOINT_AMBIGUOUS"),
+                "client 专用 @Mod 类必须按单侧处理，不能被判成入口点歧义: " + balm.refusals().get(0).detail());
         assertDetailContains(verdicts, APPLESKIN, "side");
         assertDetailContains(verdicts, JEI, "ordering");
         assertRefusalCode(verdicts, CURIOS, "UNMAPPED_DECLARATIONS");
@@ -271,13 +278,13 @@ class RealArtifactTest {
                         .toList());
     }
 
+    /** injectors.defaultRequire 是注入要求，不是“未知配置键”：承载成 required 后必须能通过生产入口。 */
     @Test
-    void refusesInjectorsThroughThePipeline(@TempDir Path directory) throws IOException {
+    void mapsInjectorsDefaultRequireThroughThePipeline(@TempDir Path directory) throws IOException {
         Path host = hostJar(directory.resolve("host"));
         Path mod = ModJarBuilder.neoForge("neomod-1.2.3.jar", ModJarBuilder.NEOFORGE_METADATA)
                 .entry(ModJarBuilder.NEOFORGE_MIXIN_CONFIG_ENTRY, """
                         {
-                          "required": true,
                           "package": "com.example.mixin",
                           "mixins": ["ExampleMixin"],
                           "injectors": {"defaultRequire": 1}
@@ -286,11 +293,89 @@ class RealArtifactTest {
                 .modClass(MOD_CLASS, "neomod", true)
                 .write(directory.resolve("mods"));
 
-        LoaderPipeline.Verdict.Refused refused = assertInstanceOf(
-                LoaderPipeline.Verdict.Refused.class, LoaderPipeline.loadAgainstHostJar(List.of(mod), host));
+        LoaderPipeline.Verdict planned = LoaderPipeline.loadAgainstHostJar(List.of(mod), host);
 
-        assertEquals("UNMAPPED_DECLARATIONS", refused.refusals().get(0).code());
-        assertTrue(refused.refusals().get(0).detail().contains("injectors"));
+        assertInstanceOf(
+                LoaderPipeline.Verdict.Planned.class, planned,
+                () -> "defaultRequire 必须被承载为 required=true 而不是拒绝: " + planned);
+    }
+
+    /** Fabric 的默认 environment 值 "*"（两侧加载）丢弃无损，不能因为真实语料里出现得最多就被误杀。 */
+    @Test
+    void fabricEnvironmentStarStillConverts(@TempDir Path directory) throws IOException {
+        Path host = hostJar(directory.resolve("host"));
+        Path mod = ModJarBuilder.write(
+                directory.resolve("mods"),
+                "starmod-1.0.0.jar",
+                java.util.Map.of(
+                        "fabric.mod.json",
+                        """
+                        {
+                          "schemaVersion": 1,
+                          "id": "starmod",
+                          "version": "1.0.0",
+                          "environment": "*",
+                          "entrypoints": {"main": ["com.example.mod.ExampleMod"]},
+                          "mixins": ["starmod.mixins.json"]
+                        }
+                        """.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                        "starmod.mixins.json",
+                        """
+                        {
+                          "package": "com.example.mixin",
+                          "mixins": ["ExampleMixin"]
+                        }
+                        """.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                        "com/example/mod/ExampleMod.class",
+                        ModJarBuilder.classBytes("com.example.mod.ExampleMod"),
+                        "com/example/mixin/ExampleMixin.class",
+                        ModJarBuilder.classBytes("com.example.mixin.ExampleMixin")));
+
+        LoaderPipeline.Verdict planned = LoaderPipeline.loadAgainstHostJar(List.of(mod), host);
+
+        LoaderPipeline.Verdict.Planned accepted = assertInstanceOf(
+                LoaderPipeline.Verdict.Planned.class, planned, () -> "environment=\"*\" 必须放行: " + planned);
+        assertEquals(List.of("starmod"), accepted.modIds());
+    }
+
+    /** required=false：目标缺失时按 Mixin 语义跳过，PASS 并报告 skipped，而不是拒绝加载。 */
+    @Test
+    void optionalMixinTargetMissingStillPlansWithSkipped(@TempDir Path directory) throws IOException {
+        Path host = ModJarBuilder.write(
+                directory.resolve("host"), "empty-host.jar", java.util.Map.of());
+        Path mod = ModJarBuilder.write(
+                directory.resolve("mods"),
+                "optionalmod-1.0.0.jar",
+                java.util.Map.of(
+                        "fabric.mod.json",
+                        """
+                        {
+                          "schemaVersion": 1,
+                          "id": "optionalmod",
+                          "version": "1.0.0",
+                          "entrypoints": {"main": ["com.example.mod.ExampleMod"]},
+                          "mixins": ["optionalmod.mixins.json"]
+                        }
+                        """.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                        "optionalmod.mixins.json",
+                        """
+                        {
+                          "package": "com.example.mixin",
+                          "required": false,
+                          "mixins": ["ExampleMixin"]
+                        }
+                        """.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                        "com/example/mod/ExampleMod.class",
+                        ModJarBuilder.classBytes("com.example.mod.ExampleMod"),
+                        "com/example/mixin/ExampleMixin.class",
+                        ModJarBuilder.classBytes("com.example.mixin.ExampleMixin")));
+
+        LoaderPipeline.Verdict planned = LoaderPipeline.loadAgainstHostJar(List.of(mod), host);
+
+        LoaderPipeline.Verdict.Planned accepted = assertInstanceOf(
+                LoaderPipeline.Verdict.Planned.class, planned, () -> "required=false 必须放行: " + planned);
+        assertEquals(1, accepted.plan().skipped());
+        assertEquals("optionalmod", accepted.plan().optionalInapplicable().get(0).declaredBy());
     }
 
     // ------------------------------------------------------------------ 夹具
@@ -427,9 +512,13 @@ class RealArtifactTest {
         LoaderPipeline.Verdict.Refused fabricRefused =
                 assertInstanceOf(LoaderPipeline.Verdict.Refused.class, fabric, () -> describe(FERRITE_CORE, fabric));
         assertEquals("UNMAPPED_DECLARATIONS", fabricRefused.refusals().get(0).code(),
-                "真实 Fabric 制品当前停在未映射声明，这是已声明的能力边界: " + describe(FERRITE_CORE, fabric));
-        assertTrue(fabricRefused.refusals().get(0).detail().contains("fabric.mod.json"),
-                "拒绝理由必须点明是哪份元数据里的声明没有被搬运");
+                "真实 Fabric 制品仍停在未映射声明（@Final/@Mutable/@Shadow 等），但拒绝理由已推进到真正的语义缺口: "
+                        + describe(FERRITE_CORE, fabric));
+        assertTrue(fabricRefused.refusals().get(0).detail().contains("Mutable"),
+                "新行为的首条理由必须是注解级语义缺口，而不是 environment/minVersion 这类无行为语义的元数据: "
+                        + fabricRefused.refusals().get(0).detail());
+        assertFalse(fabricRefused.refusals().get(0).detail().contains("environment"),
+                "environment=\"*\" 已被识别为默认值，不得再成为拒绝理由");
 
         LoaderPipeline.Verdict.Refused forgeRefused =
                 assertInstanceOf(LoaderPipeline.Verdict.Refused.class, forge, () -> describe(FORGE_CONFIG_API_PORT, forge));

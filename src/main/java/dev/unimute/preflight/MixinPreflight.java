@@ -36,10 +36,31 @@ public final class MixinPreflight {
     public record SlotClaim(
             String modId, String targetClass, String member, UmIr.InjectionStrategy strategy, UmIr.Origin origin) {}
 
-    /** 确定性静态计划：插槽键 → 按 modId 排序的占用声明。 */
-    public record Plan(Map<String, List<SlotClaim>> bySlot) {
+    /**
+     * required=false 的配置在目标无法从宿主解析时不拒绝加载，而是记入静态计划，指明哪一份注入被跳过。
+     *
+     * @param mixinClass 声明注入的 Mixin 类全限定名
+     * @param target     无法解析的目标（{@code 类#成员}）
+     * @param declaredBy 声明该 Mixin 的模组标识
+     * @param origin     声明位置
+     */
+    public record OptionalMixinInapplicable(
+            String mixinClass, String target, String declaredBy, UmIr.Origin origin) {}
+
+    /** 确定性静态计划：插槽键 → 按 modId 排序的占用声明，外加按声明跳过的可选项。 */
+    public record Plan(Map<String, List<SlotClaim>> bySlot, List<OptionalMixinInapplicable> optionalInapplicable) {
         public Plan {
             bySlot = Map.copyOf(bySlot);
+            optionalInapplicable = List.copyOf(optionalInapplicable);
+        }
+
+        public Plan(Map<String, List<SlotClaim>> bySlot) {
+            this(bySlot, List.of());
+        }
+
+        /** required=false 且目标缺失、因此被跳过的注入数；不计入任何拒绝桶。 */
+        public int skipped() {
+            return optionalInapplicable.size();
         }
     }
 
@@ -55,8 +76,9 @@ public final class MixinPreflight {
         ordered.sort(Comparator.comparing(mod -> mod.mod().id()));
 
         List<LoadRefusal> refusals = new ArrayList<>();
+        List<OptionalMixinInapplicable> optional = new ArrayList<>();
         for (UmIr.Mod mod : ordered) {
-            collectUnresolvedTargets(mod, registry, refusals);
+            collectUnresolvedTargets(mod, registry, refusals, optional);
         }
         refusals.sort(Comparator.comparing(LoadRefusal::code).thenComparing(LoadRefusal::subject));
         if (!refusals.isEmpty()) {
@@ -68,25 +90,51 @@ public final class MixinPreflight {
         if (!conflicts.isEmpty()) {
             return new Result.Refused(List.copyOf(conflicts));
         }
-        return new Result.Accepted(buildPlan(ordered));
+        return new Result.Accepted(buildPlan(ordered, optional));
     }
 
-    private void collectUnresolvedTargets(UmIr.Mod mod, InjectionTargetRegistry registry, List<LoadRefusal> sink) {
+    /**
+     * 按配置的 required 声明分流：
+     * <ul>
+     *   <li>{@code required=true}：目标缺失是模组声明落空，按 MOD_DEFECT 拒绝，并在 detail 里保留注册表给出的
+     *       具体解析码与证据；</li>
+     *   <li>{@code required=false}：Mixin 语义允许该配置整体不生效，放行并把跳过的注入记入静态计划。</li>
+     * </ul>
+     */
+    private void collectUnresolvedTargets(
+            UmIr.Mod mod,
+            InjectionTargetRegistry registry,
+            List<LoadRefusal> refusals,
+            List<OptionalMixinInapplicable> optional) {
         for (UmIr.MixinConfig config : mod.mixins()) {
             for (UmIr.MixinClass mixinClass : config.mixins()) {
                 for (UmIr.InjectionTarget target : mixinClass.injectionTargets()) {
                     InjectionTargetRegistry.Resolution resolution =
                             registry.resolve(target.targetClass(), target.member());
-                    if (resolution instanceof InjectionTargetRegistry.Resolution.Unresolved unresolved) {
-                        sink.add(Refusals.refuse(new FailureClassifier.Draft(
-                                unresolved.refusal().code(),
+                    if (!(resolution instanceof InjectionTargetRegistry.Resolution.Unresolved unresolved)) {
+                        continue;
+                    }
+                    if (config.required()) {
+                        refusals.add(Refusals.refuse(new FailureClassifier.Draft(
+                                "MIXIN_REQUIRED_TARGET_UNRESOLVED",
                                 mod.mod().id(),
                                 unresolved.refusal().clause(),
                                 unresolved.refusal().detail()
                                         + "；目标 " + target.targetClass() + "#" + target.member()
                                         + " 声明于 " + target.origin().path() + " " + target.origin().pointer()
-                                        + "，策略 " + target.strategy(),
-                                unresolved.refusal().attribution())));
+                                        + "，策略 " + target.strategy() + "，required=true"
+                                        + "（具体解析码 " + unresolved.refusal().code() + "）",
+                                new Attribution.SingleModArtifact(
+                                        mod.artifact().fileName(),
+                                        "Mixin 配置 required=true 的注入目标必须可从宿主解析",
+                                        List.of(target.origin().path() + " " + target.origin().pointer(),
+                                                target.targetClass() + "#" + target.member())))));
+                    } else {
+                        optional.add(new OptionalMixinInapplicable(
+                                mixinClass.className(),
+                                target.targetClass() + "#" + target.member(),
+                                mod.mod().id(),
+                                target.origin()));
                     }
                 }
             }
@@ -132,7 +180,7 @@ public final class MixinPreflight {
             List<UmIr.Mod> alone = mods.stream().filter(mod -> mod.mod().id().equals(modId)).toList();
             List<LoadRefusal> unresolved = new ArrayList<>();
             for (UmIr.Mod mod : alone) {
-                collectUnresolvedTargets(mod, registry, unresolved);
+                collectUnresolvedTargets(mod, registry, unresolved, new ArrayList<>());
             }
             if (!unresolved.isEmpty()) {
                 return false;
@@ -154,11 +202,24 @@ public final class MixinPreflight {
     }
 
     private Plan buildPlan(List<UmIr.Mod> mods) {
+        return buildPlan(mods, List.of());
+    }
+
+    private Plan buildPlan(List<UmIr.Mod> mods, List<OptionalMixinInapplicable> optional) {
+        Set<String> skipped = new TreeSet<>();
+        for (OptionalMixinInapplicable entry : optional) {
+            skipped.add(entry.mixinClass() + "|" + entry.target() + "|" + entry.origin().path() + "|"
+                    + entry.origin().pointer());
+        }
         Map<String, List<SlotClaim>> bySlot = new TreeMap<>();
         for (UmIr.Mod mod : mods) {
             for (UmIr.MixinConfig config : mod.mixins()) {
                 for (UmIr.MixinClass mixinClass : config.mixins()) {
                     for (UmIr.InjectionTarget target : mixinClass.injectionTargets()) {
+                        if (skipped.contains(mixinClass.className() + "|" + target.targetClass() + "#"
+                                + target.member() + "|" + target.origin().path() + "|" + target.origin().pointer())) {
+                            continue;
+                        }
                         String key = target.targetClass() + "#" + target.member();
                         bySlot.computeIfAbsent(key, ignored -> new ArrayList<>())
                                 .add(new SlotClaim(
@@ -179,6 +240,12 @@ public final class MixinPreflight {
                     .thenComparing(claim -> claim.origin().pointer()));
             sorted.put(entry.getKey(), List.copyOf(claims));
         }
-        return new Plan(sorted);
+        List<OptionalMixinInapplicable> sortedOptional = new ArrayList<>(optional);
+        sortedOptional.sort(Comparator.comparing(OptionalMixinInapplicable::mixinClass)
+                .thenComparing(OptionalMixinInapplicable::target)
+                .thenComparing(OptionalMixinInapplicable::declaredBy)
+                .thenComparing(entry -> entry.origin().path())
+                .thenComparing(entry -> entry.origin().pointer()));
+        return new Plan(sorted, sortedOptional);
     }
 }

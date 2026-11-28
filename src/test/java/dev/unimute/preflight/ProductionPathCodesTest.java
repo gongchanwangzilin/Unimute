@@ -50,8 +50,7 @@ class ProductionPathCodesTest {
     void constructorSelectorReachesScopeUnsupportedThroughThePipeline(@TempDir Path directory) throws IOException {
         LoadRefusal refusal = singleRefusal(directory, "<init>()V");
 
-        assertEquals("MIXIN_TARGET_SCOPE_UNSUPPORTED", refusal.code());
-        assertEquals(FailureKind.LOADER_DEFECT, refusal.kind());
+        assertRequired(refusal, "MIXIN_TARGET_SCOPE_UNSUPPORTED");
         assertTrue(refusal.detail().contains("构造函数"), "detail 必须写明成员角色");
         assertTrue(refusal.detail().contains("<init>()V"), "detail 必须写出被拒绝的选择器");
         assertTrue(refusal.detail().contains(MIXIN_CLASS), "detail 必须写出声明位置");
@@ -62,23 +61,22 @@ class ProductionPathCodesTest {
             throws IOException {
         LoadRefusal refusal = singleRefusal(directory, "<clinit>()V");
 
-        assertEquals("MIXIN_TARGET_SCOPE_UNSUPPORTED", refusal.code());
-        assertEquals(FailureKind.LOADER_DEFECT, refusal.kind());
+        assertRequired(refusal, "MIXIN_TARGET_SCOPE_UNSUPPORTED");
         assertTrue(refusal.detail().contains("静态初始化器"), "detail 必须写明成员角色");
     }
 
     /**
-     * 派生统计口径：生产路径上的这两个码确实落进 {@link RefusalTally.Bucket#CAPABILITY_GAP}，
-     * 而不是 {@link RefusalTally.Bucket#LOADER_DEFECT}——M6 的独立计数在生产入口上成立。
+     * 派生统计口径：生产路径上 required=true 的目标缺失落进 {@link RefusalTally.Bucket#MOD_DEFECT}，
+     * 不混进能力缺口桶——具体解析码保留在 detail 里，用于审计解析失败形态。
      */
     @Test
-    void productionRefusalsOfBothCodesLandInTheCapabilityGapBucket(@TempDir Path directory) throws IOException {
+    void productionRefusalsOfRequiredTargetsLandInTheModDefectBucket(@TempDir Path directory) throws IOException {
         for (String selector : List.of("<init>()V", "(I)V")) {
             RefusalTally tally = refused(directory, selector).tally();
 
-            assertEquals(1, tally.count(RefusalTally.Bucket.CAPABILITY_GAP), selector);
+            assertEquals(0, tally.count(RefusalTally.Bucket.CAPABILITY_GAP), selector);
             assertEquals(0, tally.count(RefusalTally.Bucket.LOADER_DEFECT), selector);
-            assertEquals(0, tally.count(RefusalTally.Bucket.MOD_DEFECT), selector);
+            assertEquals(1, tally.count(RefusalTally.Bucket.MOD_DEFECT), selector);
             assertEquals(0, tally.count(RefusalTally.Bucket.MOD_CONFLICT), selector);
             assertEquals(1, tally.total(), selector);
         }
@@ -111,12 +109,10 @@ class ProductionPathCodesTest {
         LoadRefusal missingName = singleRefusal(directory, "(I)V");
         LoadRefusal trailingGarbage = singleRefusal(directory, "tick()Vgarbage");
 
-        assertEquals("MIXIN_TARGET_MEMBER_MALFORMED", missingName.code(), "缺方法名的选择器");
+        assertRequired(missingName, "MIXIN_TARGET_MEMBER_MALFORMED");
         assertTrue(missingName.detail().contains("缺少方法名"), missingName.detail());
-        assertEquals("MIXIN_TARGET_MEMBER_MALFORMED", trailingGarbage.code(), "描述符夹带多余内容的选择器");
+        assertRequired(trailingGarbage, "MIXIN_TARGET_MEMBER_MALFORMED");
         assertTrue(trailingGarbage.detail().contains("描述符含多余内容"), trailingGarbage.detail());
-        assertEquals(FailureKind.LOADER_DEFECT, missingName.kind());
-        assertEquals(FailureKind.LOADER_DEFECT, trailingGarbage.kind());
     }
 
     /**
@@ -134,11 +130,16 @@ class ProductionPathCodesTest {
         for (String selector : List.of("tick(", "tick(I)", "tick()")) {
             LoadRefusal refusal = singleRefusal(directory, selector);
 
-            assertEquals("MIXIN_TARGET_MEMBER_MALFORMED", refusal.code(), selector);
-            assertEquals(FailureKind.LOADER_DEFECT, refusal.kind(), selector);
+            assertRequired(refusal, "MIXIN_TARGET_MEMBER_MALFORMED");
             assertTrue(refusal.detail().contains("描述符不合法"), selector + " -> " + refusal.detail());
             assertTrue(refusal.detail().contains(selector), "detail 必须写出被拒绝的选择器: " + refusal.detail());
         }
+    }
+
+    private static void assertRequired(LoadRefusal refusal, String specificCode) {
+        assertEquals("MIXIN_REQUIRED_TARGET_UNRESOLVED", refusal.code());
+        assertEquals(FailureKind.MOD_DEFECT, refusal.kind());
+        assertTrue(refusal.detail().contains(specificCode), "detail 必须保留具体解析码: " + specificCode);
     }
 
     private static LoadRefusal singleRefusal(Path directory, String selector) throws IOException {

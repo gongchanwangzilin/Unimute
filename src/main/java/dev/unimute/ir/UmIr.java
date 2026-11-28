@@ -94,16 +94,27 @@ public final class UmIr {
         }
     }
 
+    /**
+     * 一个 Mixin 配置。
+     *
+     * @param required    配置自身的 required 声明；false 表示目标缺失时允许跳过该配置的注入
+     *                    （取值优先级：config.required &gt; injectors.defaultRequire &gt; true）
+     * @param ignoredKeys 已识别但对 v1 语义无影响的配置键，按字典序留痕，避免静默丢弃
+     */
     public record MixinConfig(
             String configId,
             String configEntry,
             String packageName,
+            boolean required,
+            List<String> ignoredKeys,
             List<MixinClass> mixins,
             Origin origin) {
         public MixinConfig {
             requireText(configId, "mixin.configId");
             requireText(configEntry, "mixin.configEntry");
             requireText(packageName, "mixin.packageName");
+            List<String> keys = List.copyOf(Objects.requireNonNull(ignoredKeys, "mixin.ignoredKeys"));
+            ignoredKeys = List.copyOf(new java.util.TreeSet<>(keys));
             mixins = List.copyOf(Objects.requireNonNull(mixins, "mixin.mixins"));
             Objects.requireNonNull(origin, "mixin.origin");
         }

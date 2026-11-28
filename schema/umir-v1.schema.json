@@ -219,7 +219,7 @@
       "description": "一个 Mixin 配置文件。",
       "type": "object",
       "additionalProperties": false,
-      "required": ["configId", "configEntry", "packageName", "mixins", "origin"],
+      "required": ["configId", "configEntry", "packageName", "required", "mixins", "origin"],
       "properties": {
         "configId": {
           "description": "配置标识（v1 内等于制品内路径）。",
@@ -235,6 +235,16 @@
           "description": "Mixin 包名。",
           "type": "string",
           "minLength": 1
+        },
+        "required": {
+          "description": "配置自身的 required 声明（缺省 true；取值 precedence：config.required > injectors.defaultRequire > true）。false 表示目标缺失时允许跳过该配置。",
+          "type": "boolean"
+        },
+        "ignoredKeys": {
+          "description": "已识别但对 UMIR v1 语义无影响的 Mixin 配置键（按字典序，用于留痕而不是静默丢弃）。",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "uniqueItems": true
         },
         "mixins": {
           "description": "该配置下的 Mixin 类，按类名排序。",

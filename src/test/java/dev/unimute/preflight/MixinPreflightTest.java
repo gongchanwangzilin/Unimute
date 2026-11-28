@@ -14,9 +14,13 @@ import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
-/** 预检的两条可判定规则：目标缺失即加载器缺陷（CLS-005），冲突必须有可重算的见证（CLS-001）。 */
+/**
+ * 预检的可判定规则：required=true 的目标缺失按模组缺陷拒绝；required=false 的目标缺失放行并记入静态计划；
+ * 冲突必须有可重算的见证（CLS-001）。
+ */
 class MixinPreflightTest {
 
+    /** 契约登记表把 CLS-005 挂在这个名字上；行为已按 B2 分流为 required=true → MOD_DEFECT。 */
     @Test
     void missingInjectionTargetRefusesLoadAsLoaderDefect() {
         UmIr.Mod mod = IrFixtures.mod("examplemod", List.of(IrFixtures.overwriteTick()));
@@ -26,15 +30,35 @@ class MixinPreflightTest {
         MixinPreflight.Result.Refused refused = assertInstanceOf(MixinPreflight.Result.Refused.class, result);
         assertEquals(1, refused.refusals().size());
         LoadRefusal refusal = refused.refusals().get(0);
-        assertEquals(FailureKind.LOADER_DEFECT, refusal.kind());
-        assertEquals("MIXIN_TARGET_MEMBER_UNRESOLVED", refusal.code(), "拒绝记录必须携带注册表给出的具体码");
+        assertEquals(FailureKind.MOD_DEFECT, refusal.kind(), "required=true 的目标缺失是模组声明落空");
+        assertEquals("MIXIN_REQUIRED_TARGET_UNRESOLVED", refusal.code());
         assertEquals("examplemod", refusal.subject(), "subject 保持为 mod id");
         assertEquals("CLS-005", refusal.clause());
         assertTrue(refusal.detail().contains("net.minecraft.client.MinecraftClient#tick()V"));
         assertTrue(refusal.detail().contains("class#member"), "detail 保留目标声明的 path");
         assertTrue(refusal.detail().contains("策略 OVERWRITE"), "detail 保留目标声明的策略");
-        Attribution.LoaderInternal evidence = assertInstanceOf(Attribution.LoaderInternal.class, refusal.attribution());
-        assertTrue(evidence.reproducibleWithoutAnyMod(), "插槽解析失败与模组语义无关，必须可脱离模组复现");
+        assertTrue(refusal.detail().contains("MIXIN_TARGET_MEMBER_UNRESOLVED"), "detail 保留注册表给出的具体解析码");
+        assertInstanceOf(Attribution.SingleModArtifact.class, refusal.attribution());
+    }
+
+    @Test
+    void optionalMixinsMissingTargetPassAndAreRecordedInThePlan() {
+        UmIr.Mod mod = IrFixtures.mod(
+                "examplemod",
+                List.of(IrFixtures.overwriteTick(),
+                        IrFixtures.target("net.minecraft.entity.LivingEntity", "jump()V", UmIr.InjectionStrategy.INJECT)),
+                false);
+
+        MixinPreflight.Result result = new MixinPreflight().check(List.of(mod), IrFixtures.registryContaining(Set.of()));
+
+        MixinPreflight.Result.Accepted accepted = assertInstanceOf(MixinPreflight.Result.Accepted.class, result);
+        assertEquals(2, accepted.plan().skipped(), "required=false 的两个缺失目标都被跳过");
+        assertEquals(2, accepted.plan().optionalInapplicable().size());
+        assertEquals(
+                "net.minecraft.entity.LivingEntity#jump()V",
+                accepted.plan().optionalInapplicable().get(1).target());
+        assertEquals("examplemod", accepted.plan().optionalInapplicable().get(0).declaredBy());
+        assertTrue(accepted.plan().bySlot().isEmpty(), "被跳过的目标不得进入插槽计划");
     }
 
     @Test
@@ -90,6 +114,24 @@ class MixinPreflightTest {
         assertEquals("examplemod", first.plan().bySlot().get(key).get(0).modId());
         assertEquals(first.plan().bySlot(), second.plan().bySlot(), "同一输入必须产出同一静态计划");
         assertFalse(first.plan().bySlot().get(key).get(0).origin().pointer().isBlank());
+    }
+
+    @Test
+    void oneModOverwritingAndInjectingTheSameTargetIsNotAConflict() {
+        UmIr.Mod overwriting = IrFixtures.mod(
+                "modalpha",
+                List.of(IrFixtures.target(
+                        IrFixtures.MINECRAFT, IrFixtures.TICK, UmIr.InjectionStrategy.OVERWRITE)));
+        UmIr.Mod injecting = IrFixtures.mod(
+                "modalpha",
+                List.of(IrFixtures.target(IrFixtures.MINECRAFT, IrFixtures.TICK, UmIr.InjectionStrategy.INJECT)));
+        InjectionTargetRegistry registry =
+                IrFixtures.registryContaining(IrFixtures.slot(IrFixtures.MINECRAFT, IrFixtures.TICK));
+
+        MixinPreflight.Result result = new MixinPreflight().check(List.of(overwriting, injecting), registry);
+
+        assertInstanceOf(
+                MixinPreflight.Result.Accepted.class, result, "同一模组的 OVERWRITE + INJECT 不构成跨模组冲突");
     }
 
     @Test

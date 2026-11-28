@@ -20,6 +20,10 @@ public final class IrFixtures {
     public static final String TICK = "tick()V";
 
     public static UmIr.Mod mod(String modId, List<UmIr.InjectionTarget> targets) {
+        return mod(modId, targets, true);
+    }
+
+    public static UmIr.Mod mod(String modId, List<UmIr.InjectionTarget> targets, boolean required) {
         return new UmIr.Mod(
                 UmIr.VERSION,
                 "FABRIC",
@@ -30,6 +34,8 @@ public final class IrFixtures {
                         modId + ".mixins.json",
                         modId + ".mixins.json",
                         "com.example.mixin",
+                        required,
+                        List.of(),
                         List.of(new UmIr.MixinClass(
                                 "com.example.mixin." + modId + "Mixin",
                                 "com/example/mixin/" + modId + "Mixin.class",

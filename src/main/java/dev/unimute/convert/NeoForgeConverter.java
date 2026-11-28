@@ -132,7 +132,7 @@ public final class NeoForgeConverter {
 
     /** {@code [[...]]} 之外可映射的 Mixin 配置键；其中 {@code client} / {@code server} 是额外的 Mixin 类清单。 */
     private static final Set<String> MIXIN_CONFIG_SUPPORTED_KEYS =
-            Set.of("package", "mixins", "client", "server", "required");
+            Set.of("package", "mixins", "client", "server", "required", "injectors");
 
     /** Mixin 类清单键：三者的取值都是“包内类简单名”的数组，语义差别只在单侧可见性。 */
     private static final List<String> MIXIN_CLASS_LISTS = List.of("mixins", "client", "server");
@@ -386,16 +386,21 @@ public final class NeoForgeConverter {
                         List.of(MODS_TOML),
                         METADATA_SPEC);
             }
-            if (annotated.size() > 1) {
+            // NeoForge 允许同一个 modId 声明多个 @Mod 类并按 dist 分工：不带 dist（或 dist=BOTH）的类在两侧都存在，
+            // 带 dist=CLIENT / DEDICATED_SERVER 的类只在单侧存在。v1 宿主是整合宿主，因此取双侧声明的那个；
+            // 只有单侧声明时按单侧处理（不因“多出来一个类”而判歧义）。
+            List<ModClass> bothSides = annotated.stream().filter(ModClass::bothSides).toList();
+            List<ModClass> candidates = bothSides.isEmpty() ? annotated : bothSides;
+            if (candidates.size() > 1) {
                 refuseModDefect(
                         "NEOFORGE_ENTRYPOINT_AMBIGUOUS",
-                        "找到 " + annotated.size() + " 个带 @" + MOD_ANNOTATION_NAME + " 的类（"
-                                + annotated.stream().map(ModClass::className).toList()
+                        "找到 " + candidates.size() + " 个双侧声明的 @" + MOD_ANNOTATION_NAME + " 类（"
+                                + candidates.stream().map(ModClass::describe).toList()
                                 + "）：多模组 jar 与多重入口在 v1 里没有表达，无法在不猜测的前提下选出唯一入口点",
-                        annotated.stream().map(ModClass::entry).toList(),
+                        candidates.stream().map(ModClass::entry).toList(),
                         METADATA_SPEC);
             }
-            ModClass only = annotated.get(0);
+            ModClass only = candidates.get(0);
             String declaredId = only.annotationValue();
             if (declaredId != null && !declaredId.isBlank() && !declaredId.equals(identity.id())) {
                 refuseModDefect(
@@ -475,6 +480,7 @@ public final class NeoForgeConverter {
                         MIXIN_SPEC);
             }
             String packageName = packageNode.asText();
+            boolean required = resolveRequired(config, configEntry);
             List<UmIr.MixinClass> mixinClasses = new ArrayList<>();
             Map<String, String> declaredIn = new TreeMap<>();
             for (String listKey : MIXIN_CLASS_LISTS) {
@@ -486,8 +492,69 @@ public final class NeoForgeConverter {
                     configEntry,
                     configEntry,
                     packageName,
+                    required,
+                    ignoredKeys(config),
                     List.copyOf(mixinClasses),
                     new UmIr.Origin(SOURCE_LOADER, configEntry, declaredPointer)));
+        }
+
+        /**
+         * required 的取值优先级：配置自身的 {@code required} &gt; {@code injectors.defaultRequire} &gt; true。
+         * 没有显式声明时等价于 Mixin 的默认值（required=true、defaultRequire=1）。
+         */
+        private boolean resolveRequired(JsonNode config, String configEntry) {
+            JsonNode declared = config.get("required");
+            if (declared != null) {
+                if (!declared.isBoolean()) {
+                    refuseModDefect(
+                            "MIXIN_CONFIG_INVALID",
+                            "Mixin 配置 " + configEntry + " 的 required 必须是布尔值",
+                            List.of(configEntry + "#/required"),
+                            MIXIN_SPEC);
+                }
+                return declared.asBoolean();
+            }
+            boolean required = true;
+            JsonNode injectors = config.get("injectors");
+            if (injectors != null) {
+                if (!injectors.isObject()) {
+                    refuseModDefect(
+                            "MIXIN_CONFIG_INVALID",
+                            "Mixin 配置 " + configEntry + " 的 injectors 必须是对象",
+                            List.of(configEntry + "#/injectors"),
+                            MIXIN_SPEC);
+                }
+                JsonNode defaultRequire = injectors.get("defaultRequire");
+                if (defaultRequire != null) {
+                    if (!defaultRequire.isIntegralNumber()) {
+                        refuseModDefect(
+                                "MIXIN_CONFIG_INVALID",
+                                "Mixin 配置 " + configEntry + " 的 injectors.defaultRequire 必须是整数",
+                                List.of(configEntry + "#/injectors/defaultRequire"),
+                                MIXIN_SPEC);
+                    }
+                    required = defaultRequire.asInt() != 0;
+                }
+                for (String key : asMap(injectors).keySet()) {
+                    if (!"defaultRequire".equals(key)) {
+                        unmapped.add(new UmIr.UnmappedDeclaration(
+                                "mixinConfig.injectors." + key + " (" + configEntry + ")",
+                                configEntry + "#/injectors/" + key,
+                                "injectors 的逐注解覆盖没有 v1 等价表达；只有 defaultRequire 被承载为配置级 required"));
+                    }
+                }
+            }
+            return required;
+        }
+
+        private List<String> ignoredKeys(JsonNode config) {
+            List<String> keys = new ArrayList<>();
+            for (String key : MIXIN_CONFIG_IGNORED_KEYS) {
+                if (config.has(key)) {
+                    keys.add(key);
+                }
+            }
+            return List.copyOf(keys);
         }
 
         /**
@@ -550,8 +617,7 @@ public final class NeoForgeConverter {
                 unmapped.add(new UmIr.UnmappedDeclaration(
                         "mixinConfig." + field.getKey() + " (" + configEntry + ")",
                         configEntry + "#/" + field.getKey(),
-                        "v1 未映射的 Mixin 配置键：它改变注入语义（例如 injectors 调整注入点要求），"
-                                + "忽略会让我们加载一份与模组意图不同的注入集合"));
+                        "v1 未映射的 Mixin 配置键：该键不在白名单内，无法判定它对注入目标集合没有影响"));
             }
         }
 
@@ -1024,6 +1090,7 @@ public final class NeoForgeConverter {
             String entry,
             String annotationValue,
             boolean annotated,
+            List<String> distSides,
             List<ConstructorFact> constructors) {
 
         static ModClass read(String entry, byte[] classBytes) {
@@ -1036,12 +1103,25 @@ public final class NeoForgeConverter {
         List<ConstructorFact> publicConstructors() {
             return constructors.stream().filter(ConstructorFact::isPublic).toList();
         }
+
+        /**
+         * 双侧声明：没有 {@code dist} 属性，或 {@code dist} 含 {@code BOTH}。
+         * 只有带 {@code CLIENT} / {@code DEDICATED_SERVER} 的类才是单侧声明。
+         */
+        boolean bothSides() {
+            return distSides.isEmpty() || distSides.contains("BOTH");
+        }
+
+        String describe() {
+            return className + " dist=" + (distSides.isEmpty() ? "BOTH(缺省)" : distSides);
+        }
     }
 
     private static final class ModClassVisitor extends ClassVisitor {
 
         private final String entry;
         private final List<ConstructorFact> constructors = new ArrayList<>();
+        private final List<String> distSides = new ArrayList<>();
         private String className = "";
         private String annotationValue;
         private boolean annotated;
@@ -1070,6 +1150,26 @@ public final class NeoForgeConverter {
                         annotationValue = text;
                     }
                 }
+
+                @Override
+                public void visitEnum(String name, String enumDescriptor, String value) {
+                    if ("dist".equals(name)) {
+                        distSides.add(value);
+                    }
+                }
+
+                @Override
+                public AnnotationVisitor visitArray(String name) {
+                    if (!"dist".equals(name)) {
+                        return null;
+                    }
+                    return new AnnotationVisitor(Opcodes.ASM9) {
+                        @Override
+                        public void visitEnum(String elementName, String enumDescriptor, String value) {
+                            distSides.add(value);
+                        }
+                    };
+                }
             };
         }
 
@@ -1086,7 +1186,8 @@ public final class NeoForgeConverter {
             List<ConstructorFact> sorted = new ArrayList<>(constructors);
             sorted.sort(Comparator.comparing(ConstructorFact::descriptor)
                     .thenComparing(ConstructorFact::visibility));
-            return new ModClass(className, entry, annotationValue, annotated, List.copyOf(sorted));
+            List<String> sides = new ArrayList<>(new java.util.TreeSet<>(distSides));
+            return new ModClass(className, entry, annotationValue, annotated, List.copyOf(sides), List.copyOf(sorted));
         }
 
         private static String visibility(int access) {

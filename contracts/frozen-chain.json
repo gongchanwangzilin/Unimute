@@ -60,5 +60,15 @@
     "parentCommit" : "baa0169271350377a51b1101130a1ff096281f61",
     "changed" : [ "src/test/java/dev/unimute/convert/SourceJarLimitsTest.java" ],
     "reason" : "CLS-006 归档：新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/convert/SourceJarLimitsTest.java（SourceJar 配额与路径卫生的单元用例）。"
+  }, {
+    "seq" : 7,
+    "version" : "1.2.34",
+    "manifestSha256" : "30db84d85cef5572df6f71288c03580f9ff2767fd6c4dbf0e8639812d36000ec",
+    "anchorSha256" : "3f53201124a9f6ce46550317c79a98ed4bd5ce67dfcba32f6d1fb2b3db51dd74",
+    "previousEntrySha256" : "4aec9216089a834adff9859dd3d5b375cb3812df801fbb89094ce6e63f2a0d5f",
+    "commit" : "3cd0f1c53ce8ab43b27945db777a7c30327ce190",
+    "parentCommit" : "62d4df75642505a10ca750bc52deab4224ca7405",
+    "changed" : [ "schema/umir-v1.schema.json", "src/test/java/com/example/mixin/NullableAnnotatedMixin.java", "src/test/java/dev/unimute/convert/FabricDeclarationParsingTest.java", "src/test/java/dev/unimute/convert/NeoForgeConverterTest.java", "src/test/java/dev/unimute/convert/RealArtifactTest.java", "src/test/java/dev/unimute/failure/FailureTrichotomyTest.java", "src/test/java/dev/unimute/failure/RefusalTallyTest.java", "src/test/java/dev/unimute/host/LoaderMainTest.java", "src/test/java/dev/unimute/host/LoaderPipelineTest.java", "src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java", "src/test/java/dev/unimute/preflight/EntrypointArgumentPreflightTest.java", "src/test/java/dev/unimute/preflight/HostInjectionTargetTest.java", "src/test/java/dev/unimute/preflight/MixinPreflightTest.java", "src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java", "src/test/java/dev/unimute/preflight/ProductionPathCodesTest.java", "src/test/java/dev/unimute/testsupport/IrFixtures.java", "src/test/java/dev/unimute/testsupport/ModJarBuilder.java", "src/test/java/org/jetbrains/annotations/Nullable.java" ],
+    "reason" : "CLS-006 归档：新增 2 项、变更 16 项、移除 0 项——合并 B2：schema/umir-v1.schema.json 增 required 与 ignoredKeys，convert/FabricConverter.java 与 NeoForgeConverter.java 承载声明，preflight 与 host 分流 optional，RefusalTally 独立计数。"
   } ]
 }

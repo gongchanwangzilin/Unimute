@@ -526,6 +526,31 @@ class FabricDeclarationParsingTest {
     // ---------------------------------------------------------------- 纯展示键
 
     @Test
+    void nullabilityAnnotationsAreHarmless(@TempDir Path directory) throws IOException {
+        Path jar = FabricFixtures.mod(
+                        "examplemod-nullable.jar",
+                        """
+                        {
+                          "schemaVersion": 1,
+                          "id": "examplemod",
+                          "version": "1.0.0",
+                          "mixins": ["examplemod.mixins.json"]
+                        }
+                        """)
+                .json("examplemod.mixins.json", """
+                        {"package": "com.example.mixin", "mixins": ["NullableAnnotatedMixin"]}
+                        """)
+                .classEntry("com.example.mixin.NullableAnnotatedMixin")
+                .write(directory);
+
+        UmIr.Mod ir = converted(new FabricConverter().convert(jar)).ir();
+
+        assertTrue(ir.unmappedDeclarations().isEmpty(), () -> "@Nullable 等空值注解不得产生未映射声明: "
+                + ir.unmappedDeclarations());
+        assertEquals(1, ir.mixins().get(0).mixins().get(0).injectionTargets().size());
+    }
+
+    @Test
     void presentationalKeysProduceNoUnmappedDeclarations(@TempDir Path directory) throws IOException {
         Path jar = FabricFixtures.mod(
                 "examplemod-presentational.jar",

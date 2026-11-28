@@ -16,6 +16,7 @@ import org.objectweb.asm.AnnotationVisitor;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
 
 /**
  * 构造真实的模组制品（jar）：条目为真实编译产物，以便 ASM 读到真实的注解字节码，
@@ -167,6 +168,7 @@ public final class ModJarBuilder {
     public static final String NEOFORGE_TOML_ENTRY = "META-INF/neoforge.mods.toml";
     public static final String NEOFORGE_MIXIN_CONFIG_ENTRY = "neomod.mixins.json";
     public static final String MOD_ANNOTATION_DESCRIPTOR = "Lnet/neoforged/fml/common/Mod;";
+    public static final String MANIFEST_ENTRY = "META-INF/MANIFEST.MF";
 
     /**
      * NeoForge 制品构造器：toml 文本与 {@code @Mod} 类的形态都可替换，其余条目固定为真实样例子集。
@@ -186,7 +188,27 @@ public final class ModJarBuilder {
 
         /** 放一个带 {@code @Mod} 的类；{@code publicNoArgConstructor=false} 时只有 {@code <init>(String)V}。 */
         public NeoForgeSpec modClass(String className, String annotationValue, boolean publicNoArgConstructor) {
-            entries.put(className.replace('.', '/') + ".class", annotatedModClass(className, annotationValue, publicNoArgConstructor));
+            return modClass(className, annotationValue, List.of(new ConstructorSpec(
+                    true, publicNoArgConstructor ? "()V" : "(Ljava/lang/String;)V")));
+        }
+
+        /**
+         * 放一个带 {@code @Mod} 的类，构造器表由调用方逐条给出——真实 NeoForge 模组的构造器带参数
+         * （{@code IEventBus} / {@code ModContainer} / {@code Dist}），样本必须能写出同形字节码。
+         */
+        public NeoForgeSpec modClass(
+                String className, String annotationValue, List<ConstructorSpec> constructors) {
+            entries.put(
+                    className.replace('.', '/') + ".class",
+                    annotatedModClass(className, annotationValue, constructors));
+            return this;
+        }
+
+        /** 写一份 {@code META-INF/MANIFEST.MF}，只带主节的 {@code Implementation-Version}。 */
+        public NeoForgeSpec manifest(String implementationVersion) {
+            entries.put(
+                    MANIFEST_ENTRY,
+                    utf8("Manifest-Version: 1.0\r\nImplementation-Version: " + implementationVersion + "\r\n\r\n"));
             return this;
         }
 
@@ -214,7 +236,11 @@ public final class ModJarBuilder {
                 .classEntry("com.example.mixin.ExampleMixin");
     }
 
-    private static byte[] annotatedModClass(String className, String annotationValue, boolean publicNoArgConstructor) {
+    /** 一个构造器的形态：可见性与实测描述符。 */
+    public record ConstructorSpec(boolean isPublic, String descriptor) {}
+
+    private static byte[] annotatedModClass(
+            String className, String annotationValue, List<ConstructorSpec> constructors) {
         String internalName = className.replace('.', '/');
         ClassWriter writer = new ClassWriter(0);
         writer.visit(Opcodes.V21, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER, internalName, null, "java/lang/Object", null);
@@ -223,14 +249,24 @@ public final class ModJarBuilder {
             annotation.visit("value", annotationValue);
         }
         annotation.visitEnd();
-        MethodVisitor constructor = writer.visitMethod(
-                Opcodes.ACC_PUBLIC, "<init>", publicNoArgConstructor ? "()V" : "(Ljava/lang/String;)V", null, null);
-        constructor.visitCode();
-        constructor.visitVarInsn(Opcodes.ALOAD, 0);
-        constructor.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false);
-        constructor.visitInsn(Opcodes.RETURN);
-        constructor.visitMaxs(1, 2);
-        constructor.visitEnd();
+        for (ConstructorSpec constructor : constructors) {
+            int slots = 1;
+            for (Type argument : Type.getArgumentTypes(constructor.descriptor())) {
+                slots += argument.getSize();
+            }
+            MethodVisitor body = writer.visitMethod(
+                    constructor.isPublic() ? Opcodes.ACC_PUBLIC : Opcodes.ACC_PRIVATE,
+                    "<init>",
+                    constructor.descriptor(),
+                    null,
+                    null);
+            body.visitCode();
+            body.visitVarInsn(Opcodes.ALOAD, 0);
+            body.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false);
+            body.visitInsn(Opcodes.RETURN);
+            body.visitMaxs(1, slots);
+            body.visitEnd();
+        }
         writer.visitEnd();
         return writer.toByteArray();
     }

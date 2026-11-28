@@ -10,6 +10,7 @@ import dev.unimute.failure.LoadRefusal;
 import dev.unimute.failure.RefusalTally;
 import dev.unimute.failure.Refusals;
 import dev.unimute.ir.UmIr;
+import dev.unimute.preflight.EntrypointArgumentPreflight;
 import dev.unimute.preflight.InjectionTargetRegistry;
 import dev.unimute.preflight.MixinPreflight;
 import dev.unimute.preflight.host.JarInjectionTargetRegistry;
@@ -27,6 +28,11 @@ import java.util.List;
  * 插槽解析由宿主注册表负责（{@link JarInjectionTargetRegistry} 读宿主 jar 的类结构），
  * 冲突判定由 {@link MixinPreflight} 负责。判决只看条目内容，不看文件名或后缀。
  *
+ * <p>预检分两步，顺序固定：先判每个入口点的参数能否被宿主提供（{@link EntrypointArgumentPreflight}
+ * 对 {@link NeoForgeEntrypointArguments#declared()} 的能力声明），再判注入目标与冲突（{@link MixinPreflight}）。
+ * 入口点参数这一步不允许「不知道怎么办」：要么每个参数类型都在宿主清单内，要么按
+ * {@code ENTRYPOINT_ARGUMENT_UNSUPPORTED} 明确拒绝。
+ *
  * <p>确定性：制品按文件名排序后依次处理，任一步拒绝即整体拒绝——不加载半套模组。
  */
 public final class LoaderPipeline {
@@ -39,6 +45,8 @@ public final class LoaderPipeline {
 
     private final FabricConverter fabricConverter = new FabricConverter();
     private final NeoForgeConverter neoForgeConverter = new NeoForgeConverter();
+    private final EntrypointArgumentPreflight entrypointArguments = new EntrypointArgumentPreflight();
+    private final EntrypointArgumentProvider entrypointArgumentProvider = NeoForgeEntrypointArguments.declared();
     private final MixinPreflight preflight = new MixinPreflight();
 
     public sealed interface Verdict {
@@ -101,6 +109,11 @@ public final class LoaderPipeline {
                 }
                 mods.add(((NeoForgeConverter.Outcome.Converted) outcome).ir());
             }
+        }
+
+        EntrypointArgumentPreflight.Result arguments = entrypointArguments.check(mods, entrypointArgumentProvider);
+        if (arguments instanceof EntrypointArgumentPreflight.Result.Refused refused) {
+            return new Verdict.Refused(refused.refusals());
         }
 
         MixinPreflight.Result result = preflight.check(mods, host);

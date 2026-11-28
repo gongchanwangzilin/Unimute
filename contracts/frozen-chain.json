@@ -50,5 +50,15 @@
     "parentCommit" : "a7d0ac2c9e5b364f7bcb17f4b7b21acd256b18f1",
     "changed" : [ "src/test/java/dev/unimute/convert/NeoForgeConverterTest.java" ],
     "reason" : "CLS-025 归档：新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/convert/NeoForgeConverterTest.java（新增行内 mods 表的正面用例）。"
+  }, {
+    "seq" : 6,
+    "version" : "1.2.33",
+    "manifestSha256" : "47d92d5bd8a74d6cabe94ac26856748ddae4f156f9e8be4b3d22ee741f4fdab9",
+    "anchorSha256" : "b6c380e26a8c78b2f4202efccc945ce1f499839f697d01eb72facd7328e6439a",
+    "previousEntrySha256" : "d18cc1fb514f79db8837f0ddc3b95392b865f273ef84216195821795eb74c604",
+    "commit" : "62d4df75642505a10ca750bc52deab4224ca7405",
+    "parentCommit" : "baa0169271350377a51b1101130a1ff096281f61",
+    "changed" : [ "src/test/java/dev/unimute/convert/SourceJarLimitsTest.java" ],
+    "reason" : "CLS-006 归档：新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/convert/SourceJarLimitsTest.java（SourceJar 配额与路径卫生的单元用例）。"
   } ]
 }

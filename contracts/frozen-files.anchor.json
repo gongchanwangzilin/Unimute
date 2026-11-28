@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "90190ffb06f4734c0c6a0489b44aa216bc6484bffa4e447b89a9b6e43239fcf2",
+  "sha256" : "47d92d5bd8a74d6cabe94ac26856748ddae4f156f9e8be4b3d22ee741f4fdab9",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "CLS-025 归档：新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/convert/NeoForgeConverterTest.java（新增行内 mods 表的正面用例）。",
-  "chainVersion" : "1.2.32"
+  "lastChangeReason" : "CLS-006 归档：新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/convert/SourceJarLimitsTest.java（SourceJar 配额与路径卫生的单元用例）。",
+  "chainVersion" : "1.2.33"
 }

@@ -1,0 +1,108 @@
+package dev.unimute.inject;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalLong;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+
+/**
+ * 一个注解的元素集合，按元素名取值。
+ *
+ * <p>取值入口只回答"注解里有没有这个元素、值是什么"，不替调用方兜底：缺元素返回空 Optional，
+ * 由解析器决定这是拒绝还是可省。{@link #names()} 按名字排序，保证遍历顺序与字节码里的写入顺序无关。
+ */
+record AnnotationElements(Map<String, AnnotationValue> elements) {
+
+    AnnotationElements {
+        elements = Collections.unmodifiableMap(new TreeMap<>(elements));
+    }
+
+    /** 全部元素名，升序。 */
+    Set<String> names() {
+        return new TreeSet<>(elements.keySet());
+    }
+
+    /** 元素的原始值（含 Sequence / Nested），用于区分形态。 */
+    Optional<AnnotationValue> raw(String name) {
+        return Optional.ofNullable(elements.get(name));
+    }
+
+    /** 单值文本元素；空串视为未声明。序列不在此列——那是 {@link #texts(String)}。 */
+    Optional<String> text(String name) {
+        return raw(name)
+                .flatMap(AnnotationElements::textOf)
+                .filter(value -> !value.isBlank());
+    }
+
+    /** 文本或枚举常量（{@code @At.value} 在部分 Mixin 版本里写成枚举）。 */
+    Optional<String> atom(String name) {
+        return raw(name).flatMap(AnnotationElements::atomOf);
+    }
+
+    /** 字符串数组元素，允许写成单值或数组；非文本元素不会被冒充成文本。 */
+    List<String> texts(String name) {
+        List<String> collected = new ArrayList<>();
+        raw(name).ifPresent(value -> collectTexts(value, collected));
+        return List.copyOf(collected);
+    }
+
+    /** 整数元素。 */
+    OptionalLong number(String name) {
+        return raw(name).map(AnnotationElements::numberOf).orElseGet(OptionalLong::empty);
+    }
+
+    /** 嵌套注解元素。 */
+    Optional<AnnotationElements> nested(String name) {
+        return raw(name).flatMap(AnnotationElements::nestedOf);
+    }
+
+    private static Optional<String> textOf(AnnotationValue value) {
+        if (value instanceof AnnotationValue.Text text) {
+            return Optional.of(text.value());
+        }
+        return Optional.empty();
+    }
+
+    private static Optional<String> atomOf(AnnotationValue value) {
+        if (value instanceof AnnotationValue.Text text) {
+            return Optional.of(text.value());
+        }
+        if (value instanceof AnnotationValue.Enumeration enumeration) {
+            return Optional.of(enumeration.constant());
+        }
+        return Optional.empty();
+    }
+
+    private static OptionalLong numberOf(AnnotationValue value) {
+        if (value instanceof AnnotationValue.Numeric number) {
+            return OptionalLong.of(number.value());
+        }
+        return OptionalLong.empty();
+    }
+
+    private static Optional<AnnotationElements> nestedOf(AnnotationValue value) {
+        if (value instanceof AnnotationValue.Nested nested) {
+            return Optional.of(new AnnotationElements(nested.elements()));
+        }
+        return Optional.empty();
+    }
+
+    private static void collectTexts(AnnotationValue value, List<String> sink) {
+        if (value instanceof AnnotationValue.Text text) {
+            sink.add(text.value());
+        }
+        if (value instanceof AnnotationValue.Enumeration enumeration) {
+            sink.add(enumeration.constant());
+        }
+        if (value instanceof AnnotationValue.Sequence sequence) {
+            for (AnnotationValue item : sequence.values()) {
+                collectTexts(item, sink);
+            }
+        }
+    }
+}

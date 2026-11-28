@@ -1,0 +1,64 @@
+package dev.unimute.inject;
+
+/**
+ * 拒绝码：一条注入注解为什么没有被映射成 {@link InjectionPlan}。
+ *
+ * <p>粒度按"修复动作"切分，而不是压成一枚 {@code UNSUPPORTED}：选择器缺描述符要改模组侧注解，
+ * 目标方法不存在要改宿主插槽代数或模组选择器，at 形态不支持要扩骨架能力，归宿完全不同。
+ */
+public enum InjectionRejectionCode {
+
+    /** 传入的 class 字节码本身无法解析。 */
+    UNREADABLE_CLASS,
+
+    /** 类上没有 {@code @Mixin}，无法确定注入目标类。 */
+    MIXIN_ANNOTATION_MISSING,
+
+    /** {@code @Mixin} 没有声明 {@code value}/{@code targets}。 */
+    MIXIN_TARGETS_MISSING,
+
+    /** 出现本骨架没有解析器的注解（类级 / 字段级 / 方法级都归此类）。 */
+    UNMAPPED_ANNOTATION,
+
+    /** 选择器驱动型注解没有给出 {@code method}。 */
+    SELECTOR_MISSING,
+
+    /** 选择器不含方法描述符，例如 {@code tick}。 */
+    SELECTOR_WITHOUT_DESCRIPTOR,
+
+    /** 选择器含括号但描述符语法不合法，例如 {@code tick(} 或 {@code tick()}. */
+    SELECTOR_MALFORMED,
+
+    /** 选择器驱动型注解没有给出 {@code at}。 */
+    AT_MISSING,
+
+    /** {@code at.value} 不在 {@link AtKind} 词表内。 */
+    AT_KIND_UNKNOWN,
+
+    /** {@code at.value} 是已知种类，但该注解不接受这个注入点。 */
+    AT_KIND_UNSUPPORTED,
+
+    /** {@code at} 的种类需要 {@code target}，但没给。 */
+    AT_TARGET_MISSING,
+
+    /** {@code at} 的种类不需要 {@code target}，却给了。 */
+    AT_TARGET_UNEXPECTED,
+
+    /** {@code at} 上出现未解释的元素（例如 {@code shift}、{@code by}、{@code args}、{@code slice}）。 */
+    AT_ELEMENT_UNSUPPORTED,
+
+    /** 注解上出现未解释的元素（例如 {@code @Inject.require}、{@code @ModifyVariable.index}）。 */
+    ELEMENT_UNSUPPORTED,
+
+    /** {@code @Accessor} 没有给出显式字段名。 */
+    ACCESSOR_FIELD_MISSING,
+
+    /** {@code @Accessor} 的方法形状既不是 getter 也不是 setter。 */
+    ACCESSOR_SHAPE_UNSUPPORTED,
+
+    /** 目标清单里没有这个宿主类。 */
+    TARGET_CLASS_ABSENT,
+
+    /** 宿主类存在，但没有这个成员。 */
+    TARGET_METHOD_ABSENT
+}

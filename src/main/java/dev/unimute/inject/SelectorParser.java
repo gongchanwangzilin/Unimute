@@ -1,0 +1,140 @@
+package dev.unimute.inject;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * 使用 {@code method = {...}} 选择器的注入注解的公共骨架：{@code @Inject}、{@code @Redirect}、
+ * {@code @ModifyArg}、{@code @ModifyVariable} 的差别只在"支持哪些 at 种类、允许哪些元素"，
+ * 选择器解析、目标核对与拒绝记录必须走同一条路，否则四个注解会对同一份选择器给出不同判定。
+ *
+ * <p>纪律：
+ *
+ * <ol>
+ *   <li>选择器必须自带描述符（{@code tick()V}）。缺描述符或描述符语法不合法都拒绝，不猜目标成员。</li>
+ *   <li>目标成员必须真的在宿主清单里：类不在清单是一种拒绝码，成员不在是另一种，两者修复动作不同。</li>
+ *   <li>{@code @Mixin} 的每个目标类各产出一条计划；任何一个目标解析不到都让整类不成立（整类要么全成，要么拒绝）。</li>
+ * </ol>
+ */
+abstract class SelectorParser implements InjectionAnnotationParser {
+
+    /** 方法成员选择器；描述符按 JVM 方法描述符语法逐段核对，不做宽松匹配。 */
+    private static final Pattern MEMBER = Pattern.compile(
+            "([A-Za-z0-9_$<>]+)"
+                    + "(\\((?:\\[*(?:[BCDFIJSZ]|L[^;\\s]+;))*\\)(?:\\[*(?:[BCDFIJSZ]|L[^;\\s]+;)|V))");
+
+    private final String descriptor;
+    private final InjectionKind kind;
+    private final Set<String> elements;
+    private final Set<AtKind> atKinds;
+
+    SelectorParser(String descriptor, InjectionKind kind, Set<String> elements, Set<AtKind> atKinds) {
+        this.descriptor = descriptor;
+        this.kind = kind;
+        this.elements = Set.copyOf(elements);
+        this.atKinds = Set.copyOf(atKinds);
+    }
+
+    @Override
+    public final String descriptor() {
+        return descriptor;
+    }
+
+    @Override
+    public final InjectionKind kind() {
+        return kind;
+    }
+
+    @Override
+    public final AnnotationParse parse(ParseContext context, AnnotationElements annotation) {
+        List<InjectionRejection> rejections = new ArrayList<>();
+        rejectUnsupportedElements(context, annotation, rejections);
+        List<String> selectors = annotation.texts("method");
+        if (selectors.isEmpty()) {
+            rejections.add(refuse(context, InjectionRejectionCode.SELECTOR_MISSING,
+                    "@" + annotationName() + " 缺少 method 选择器，无法确定注入目标"));
+        }
+        Optional<InjectionPoint> at = AtReader.read(context, annotationName(), annotation, atKinds, rejections);
+        List<InjectionPlan> plans = new ArrayList<>();
+        for (String selector : selectors) {
+            Optional<Member> member = Member.parse(selector);
+            if (member.isEmpty()) {
+                rejections.add(refuseSelector(context, selector));
+                continue;
+            }
+            if (at.isPresent()) {
+                collect(context, member.get(), at.get(), plans, rejections);
+            }
+        }
+        return new AnnotationParse(plans, rejections);
+    }
+
+    /** 对每个 {@code @Mixin} 目标类核对目标成员，成立则产出一条计划。 */
+    private void collect(
+            ParseContext context,
+            Member member,
+            InjectionPoint at,
+            List<InjectionPlan> plans,
+            List<InjectionRejection> rejections) {
+        for (String targetClass : context.targetClasses()) {
+            if (!TargetChecks.requireDeclared(context, targetClass, member.selector(), rejections)) {
+                continue;
+            }
+            plans.add(new InjectionPlan(
+                    targetClass,
+                    member.name(),
+                    member.descriptor(),
+                    kind,
+                    context.handlerMember(),
+                    Optional.of(at),
+                    new SourceRef(context.mixinClass(), "@" + annotationName(), context.handlerMember())));
+        }
+    }
+
+    /** 白名单之外的元素一律拒绝：宁可要求模组侧删掉，也不假装解释了一个会改变语义的元素。 */
+    private void rejectUnsupportedElements(
+            ParseContext context, AnnotationElements annotation, List<InjectionRejection> sink) {
+        for (String name : annotation.names()) {
+            if (!elements.contains(name)) {
+                sink.add(refuse(context, InjectionRejectionCode.ELEMENT_UNSUPPORTED,
+                        "@" + annotationName() + " 的元素 " + name + " 在本骨架里未被解释，忽略会改变注入语义"));
+            }
+        }
+    }
+
+    private InjectionRejection refuseSelector(ParseContext context, String selector) {
+        boolean hasDescriptor = selector.indexOf('(') > 0;
+        InjectionRejectionCode code = hasDescriptor
+                ? InjectionRejectionCode.SELECTOR_MALFORMED
+                : InjectionRejectionCode.SELECTOR_WITHOUT_DESCRIPTOR;
+        String reason = hasDescriptor
+                ? "选择器 \"" + selector + "\" 的方法描述符语法不合法，无法在不猜测的前提下确定目标成员"
+                : "选择器 \"" + selector + "\" 缺少方法描述符，无法在不猜测的前提下确定目标成员";
+        return refuse(context, code, reason);
+    }
+
+    private static InjectionRejection refuse(
+            ParseContext context, InjectionRejectionCode code, String reason) {
+        return new InjectionRejection(code, context.mixinClass(), context.handlerMember(), reason);
+    }
+
+    /** 已拆分并校验过的目标成员。 */
+    record Member(String name, String descriptor) {
+
+        String selector() {
+            return name + descriptor;
+        }
+
+        static Optional<Member> parse(String selector) {
+            Matcher matcher = MEMBER.matcher(selector.trim());
+            if (matcher.matches()) {
+                return Optional.of(new Member(matcher.group(1), matcher.group(2)));
+            }
+            return Optional.empty();
+        }
+    }
+}

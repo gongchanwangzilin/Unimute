@@ -19,11 +19,11 @@
     "CLS-001",
     "CLS-004"
   ],
-  "defectSummary": "FabricConverter.convertDependencySection 把 depends 里数组形式的版本谓词判为 MOD_DEFECT/MOD_METADATA_INVALID，而同轮 M3 的 depend/FabricDependencyMapper 对同一输入判 LOADER_DEFECT/UNMAPPED_DECLARATIONS；FabricDeclarationParsingTest 与 DependencyMappingTest 对同一事实给出互相矛盾的归因标签（CLS-001），且没有证据证明数组形式违反 fabric.mod.json 规范，按 CLS-004 应归加载器缺陷。",
+  "defectSummary": "FabricConverter.convertDependencies 把 depends 里数组形式的版本谓词判为 MOD_DEFECT/MOD_METADATA_INVALID，而同轮 M3 的 depend/FabricDependencyMapper 对同一输入判 LOADER_DEFECT/UNMAPPED_DECLARATIONS；FabricDeclarationParsingTest 与 DependencyMappingTest 对同一事实给出互相矛盾的归因标签（CLS-001），且没有证据证明数组形式违反 fabric.mod.json 规范，按 CLS-004 应归加载器缺陷。",
   "evidence": [
     {
       "kind": "MANUAL_READ",
-      "ref": "src/main/java/dev/unimute/convert/FabricConverter.java#convertDependencySection",
+      "ref": "src/main/java/dev/unimute/convert/FabricConverter.java#convertDependencies",
       "observation": "range.isTextual() 为假即调用 refuseModDefect(..., DEPENDENCY_METADATA_INVALID)，未区分“合法但转不了”与“非法”"
     },
     {
@@ -36,7 +36,7 @@
     {
       "action": "FIX_CODE",
       "commandId": "gradle.test.method",
-      "target": "FabricConverter.convertDependencySection：字符串数组记为 unmapped 并走 UNMAPPED_DECLARATIONS/LOADER_DEFECT，其它非字符串类型维持 DEPENDENCY_METADATA_INVALID/MOD_DEFECT",
+      "target": "FabricConverter.convertDependencies：字符串数组记为 unmapped 并走 UNMAPPED_DECLARATIONS/LOADER_DEFECT，其它非字符串类型维持 DEPENDENCY_METADATA_INVALID/MOD_DEFECT",
       "expectation": "./gradlew test --tests 'dev.unimute.convert.*' 全绿，数组用例断言 LOADER_DEFECT，数字用例断言 MOD_DEFECT"
     },
     {

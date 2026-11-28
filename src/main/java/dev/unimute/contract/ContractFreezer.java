@@ -31,7 +31,7 @@ public final class ContractFreezer {
 
     /** 需要纳入冻结的路径：契约本体 + 第一轮以来的全部测试与样本。 */
     public static final List<String> ROOTS = List.of(
-            "schema", "contracts/clauses.json", "contracts/verification-commands.json", "src/test");
+            "schema", "contracts/clauses.json", "contracts/verification-commands.json", "src/test", "records");
 
     public static final String MANIFEST_PATH = "contracts/frozen-files.json";
     public static final String ANCHOR_PATH = "contracts/frozen-files.anchor.json";
@@ -49,8 +49,18 @@ public final class ContractFreezer {
 
     private ContractFreezer() {}
 
-    /** 重新计算并写入清单与锚文件，返回与旧清单的差异，便于在提交说明里写清改了什么。 */
-    public static Outcome freeze(Path repositoryRoot) throws IOException {
+    /**
+     * 重新计算并写入清单与锚文件，返回与旧清单的差异，便于在提交说明里写清改了什么。
+     *
+     * <p>必须给出重算理由，且理由写进清单本身（{@code lastChange}）：本仓库无法校验"是谁在跑这条命令"，
+     * 所以目标不是阻止重算，而是让重算**不可能静默**——每一次重算都在清单里留下理由、时间无关的增删改清单，
+     * 供人工复核。空理由直接拒绝执行。
+     */
+    public static Outcome freeze(Path repositoryRoot, String reason) throws IOException {
+        if (reason == null || reason.isBlank()) {
+            throw new IllegalArgumentException(
+                    "重算冻结清单必须给出理由（-PcontractChangeReason=\"...\"）：空理由会让重算变成静默绕过门禁的手段");
+        }
         Map<String, String> previous = readManifest(repositoryRoot);
         Map<String, String> current = hashTree(repositoryRoot);
 
@@ -72,7 +82,8 @@ public final class ContractFreezer {
         }
 
         String manifestVersion = nextVersion(readManifestVersion(repositoryRoot));
-        Path manifest = writeManifest(repositoryRoot, manifestVersion, current);
+        LastChange lastChange = new LastChange(reason.trim(), List.copyOf(added), List.copyOf(changed), List.copyOf(removed));
+        Path manifest = writeManifest(repositoryRoot, manifestVersion, current, lastChange);
         Path anchor = writeAnchor(repositoryRoot, manifest);
         return new Outcome(manifest, anchor, List.copyOf(added), List.copyOf(changed), List.copyOf(removed));
     }
@@ -178,7 +189,22 @@ public final class ContractFreezer {
         return parts[0] + "." + parts[1] + "." + patch;
     }
 
-    private static Path writeManifest(Path repositoryRoot, String version, Map<String, String> hashes)
+    /** 最近一次重算的自述：谁都没法验证，但必须留下可复核的文字与清单。 */
+    public record LastChange(String reason, List<String> added, List<String> changed, List<String> removed) {}
+
+    /** 清单里登记的最近一次重算理由；空列表表示清单还没带自述（旧清单形态）。 */
+    public static List<String> readLastChangeReason(Path repositoryRoot) throws IOException {
+        Path manifest = repositoryRoot.resolve(MANIFEST_PATH);
+        if (!Files.isRegularFile(manifest)) {
+            return List.of();
+        }
+        JsonSchemaLite.readJson(manifest);
+        var node = JsonSchemaLite.readJson(manifest).path("lastChange").path("reason");
+        return node.isTextual() && !node.asText().isBlank() ? List.of(node.asText()) : List.of();
+    }
+
+    private static Path writeManifest(
+            Path repositoryRoot, String version, Map<String, String> hashes, LastChange lastChange)
             throws IOException {
         ObjectMapper mapper = new ObjectMapper();
         ObjectNode root = mapper.createObjectNode();
@@ -186,6 +212,11 @@ public final class ContractFreezer {
         root.put("note", NOTE);
         ArrayNode roots = root.putArray("roots");
         ROOTS.forEach(roots::add);
+        ObjectNode change = root.putObject("lastChange");
+        change.put("reason", lastChange.reason());
+        lastChange.added().forEach(change.putArray("added")::add);
+        lastChange.changed().forEach(change.putArray("changed")::add);
+        lastChange.removed().forEach(change.putArray("removed")::add);
         ArrayNode files = root.putArray("files");
         new TreeSet<>(hashes.keySet()).forEach(path -> {
             ObjectNode entry = files.addObject();

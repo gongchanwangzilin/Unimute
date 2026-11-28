@@ -265,9 +265,13 @@ public final class DecisionRecordValidator {
         String replacement = "";
         boolean cited = false;
         for (JsonNode amendment : amendments) {
-            if (pointer.equals(amendment.path("targetPath").asText())) {
-                cited = true;
-                replacement = amendment.path("replacementRef").asText("");
+            if (!pointer.equals(amendment.path("targetPath").asText())) {
+                continue;
+            }
+            cited = true;
+            String candidate = amendment.path("replacementRef").asText("");
+            if (!candidate.isBlank()) {
+                replacement = candidate;
                 break;
             }
         }

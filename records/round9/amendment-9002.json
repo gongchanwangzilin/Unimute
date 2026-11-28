@@ -1,0 +1,17 @@
+{
+  "recordType": "AMENDMENT",
+  "recordId": "AMD-9002",
+  "round": 9,
+  "producer": {
+    "role": "MAIN_AI",
+    "ref": "main-ai/round9"
+  },
+  "targetRecord": "REJ-4001",
+  "targetPath": "/evidence/0/ref",
+  "targetFileSha256": "d4f68fd2b1cddde9c2d1d1fd1c7ae7726285e0ab0195d9dbb5d72445705712c3",
+  "originalValueSha256": "69998047c99f2fdbefdf16aed376c60de221a1bea48e419d288293307073130b",
+  "replacementRef": "dev.unimute.check.SealedFailureBranchTest#constantFallbackIsReportedOnTheCaseLine",
+  "statement": "REJ-4001 第一条证据引用的临时探针已删除；可复核的替代引用是 dev.unimute.check.SealedFailureBranchTest#constantFallbackIsReportedOnTheCaseLine",
+  "reason": "第九轮取消「勘误短路解析」：原证据必须被重新核验，因此勘误要给出能被解析的替代引用，而不是只写一句说明。",
+  "decisionFieldsTouched": false
+}

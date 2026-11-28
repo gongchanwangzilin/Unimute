@@ -1,4 +1,14 @@
 {
-  "chainNote": "每次重算追加一条；条目带 seq/commit/changed，并用 git 对象里的清单哈希与上一条做绑定。第九轮升级条目结构后从本轮重新起算：旧状态仍可从 git 历史（每次重算都提交过清单）复核。",
-  "entries": []
+  "chainNote" : "每次重算追加一条；条目带 seq/commit/changed，并用 git 对象里的清单哈希与上一条做绑定。第九轮升级条目结构后从本轮重新起算：旧状态仍可从 git 历史（每次重算都提交过清单）复核。",
+  "entries" : [ {
+    "seq" : 2,
+    "version" : "1.2.27",
+    "manifestSha256" : "f52b7b7d70e3e194d4a4a72c4634ce490199f588f4f8e3209a296c53e60d450a",
+    "anchorSha256" : "5483373b76c02f49a9beb9f4cf69bd70b79d6889461ac52f3399056fdb36a450",
+    "previousEntrySha256" : "",
+    "commit" : "e81fde0a00f723ea388fdff8415cb7ac8f994997",
+    "parentCommit" : "d36bbb11dc7b7309a430bc33af61bf814e6393ed",
+    "changed" : [ "contracts/frozen-chain.json", "records/round9/removal-9003.json", "src/main/java/dev/unimute/contract/ContractFreezer.java", "src/test/java/dev/unimute/contract/GateSelfProofTest.java", "src/test/java/dev/unimute/contract/RecordImmutabilityTest.java" ],
+    "reason" : "CLS-024 归档：新增 1 项、变更 3 项、移除 1 项——新增 records/round9/removal-9003.json 声明 contracts/frozen-chain.json 移出哈希覆盖（自指无法自我登记），src/main/java/dev/unimute/contract/ContractFreezer.java、GateSelfProofTest.java 与 RecordImmutabilityTest.java 随链条目结构升级调整。"
+  } ]
 }

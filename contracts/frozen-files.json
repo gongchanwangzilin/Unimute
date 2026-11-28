@@ -1,12 +1,12 @@
 {
-  "frozenVersion" : "1.2.26",
+  "frozenVersion" : "1.2.27",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
-  "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/frozen-chain.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
+  "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "CLS-024 归档：新增 0 项、变更 2 项、移除 0 项——src/main/java/dev/unimute/contract/ContractFreezer.java 去掉 Optional 空守卫（SC006），contracts/frozen-chain.json 随重算追加一条。",
-    "added" : [ ],
-    "changed" : [ "contracts/frozen-chain.json（7ac225aa3218e84caa919d98e4d604d1839e2a3d6ce05da9e785a472d18e1b1e → 9dbe5e90a13740c21bbc8b3c8bf05e3fa3c72f335153d1f257e6f2f07cf2fdbc）", "src/main/java/dev/unimute/contract/ContractFreezer.java（b703fb3baa9e575945a638f5524816ddd026bce5a008f471c57e33cb470f32c4 → a07d5a9833425b1e54733c25c2e6cddf09b4e49790047dd2f694a3a3981e32ae）" ],
-    "removed" : [ ]
+    "reason" : "CLS-024 归档：新增 1 项、变更 3 项、移除 1 项——新增 records/round9/removal-9003.json 声明 contracts/frozen-chain.json 移出哈希覆盖（自指无法自我登记），src/main/java/dev/unimute/contract/ContractFreezer.java、GateSelfProofTest.java 与 RecordImmutabilityTest.java 随链条目结构升级调整。",
+    "added" : [ "records/round9/removal-9003.json" ],
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java（a07d5a9833425b1e54733c25c2e6cddf09b4e49790047dd2f694a3a3981e32ae → b10653b15e91564584a9f2f5961460ebc7361481345f313eed69fe1fdcfb78fb）", "src/test/java/dev/unimute/contract/GateSelfProofTest.java（c1fba38380c3a1fbf6a3e719e609c92123df9bf2edd72e3892826d2adfeb8ff0 → 8f4174a12e1f57404ca1a92969fbe46b4322b345a4213d63859337b70a20e32b）", "src/test/java/dev/unimute/contract/RecordImmutabilityTest.java（c87cf6c979e6b5d6a7aae1ac4755a9df01bae70f4b65069aa11df2806e427178 → 0b36dcc18e1647ca47cbe56539d11429b5764512a7a6d0de9edde4d8511b4e67）" ],
+    "removed" : [ "contracts/frozen-chain.json" ]
   },
   "changes" : [ {
     "reason" : "CLS-016 归档：新增 9 项、变更 9 项、移除 0 项——新增 records/round6/monitoring-6001.json（第六轮监测记录）与 5 个静态检查样本、3 个测试类（LoaderMainTest / CommandCatalogTest 等），变更 ContractIntegrityTest.java（重算链校验、理由-vs-diff、方法级删除检测）、SealedFailureBranchTest.java、NeoForgeConverterTest.java、EntrypointArgumentPreflightTest.java、RealArtifactTest.java、StaticCheckRulesTest.java、ProductionPathCodesTest.java 与对应样本，全部是本轮门禁硬化与静态规则修复的实测。",
@@ -43,6 +43,11 @@
     "added" : [ ],
     "changed" : [ "contracts/frozen-chain.json（7ac225aa3218e84caa919d98e4d604d1839e2a3d6ce05da9e785a472d18e1b1e → 9dbe5e90a13740c21bbc8b3c8bf05e3fa3c72f335153d1f257e6f2f07cf2fdbc）", "src/main/java/dev/unimute/contract/ContractFreezer.java（b703fb3baa9e575945a638f5524816ddd026bce5a008f471c57e33cb470f32c4 → a07d5a9833425b1e54733c25c2e6cddf09b4e49790047dd2f694a3a3981e32ae）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "CLS-024 归档：新增 1 项、变更 3 项、移除 1 项——新增 records/round9/removal-9003.json 声明 contracts/frozen-chain.json 移出哈希覆盖（自指无法自我登记），src/main/java/dev/unimute/contract/ContractFreezer.java、GateSelfProofTest.java 与 RecordImmutabilityTest.java 随链条目结构升级调整。",
+    "added" : [ "records/round9/removal-9003.json" ],
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java（a07d5a9833425b1e54733c25c2e6cddf09b4e49790047dd2f694a3a3981e32ae → b10653b15e91564584a9f2f5961460ebc7361481345f313eed69fe1fdcfb78fb）", "src/test/java/dev/unimute/contract/GateSelfProofTest.java（c1fba38380c3a1fbf6a3e719e609c92123df9bf2edd72e3892826d2adfeb8ff0 → 8f4174a12e1f57404ca1a92969fbe46b4322b345a4213d63859337b70a20e32b）", "src/test/java/dev/unimute/contract/RecordImmutabilityTest.java（c87cf6c979e6b5d6a7aae1ac4755a9df01bae70f4b65069aa11df2806e427178 → 0b36dcc18e1647ca47cbe56539d11429b5764512a7a6d0de9edde4d8511b4e67）" ],
+    "removed" : [ "contracts/frozen-chain.json" ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -103,9 +108,6 @@
   }, {
     "path" : "contracts/clauses.json",
     "sha256" : "94ca8b605a894ddcf5a76307213776f1605085ca11a66ffb13ffdd2c4004edaf"
-  }, {
-    "path" : "contracts/frozen-chain.json",
-    "sha256" : "9dbe5e90a13740c21bbc8b3c8bf05e3fa3c72f335153d1f257e6f2f07cf2fdbc"
   }, {
     "path" : "contracts/verification-commands.json",
     "sha256" : "1685ed20bb9dc06c4133f3edce9dfd54bfc99a295b53ecb06991b11fd6f1394c"
@@ -179,6 +181,9 @@
     "path" : "records/round9/monitoring-9001.json",
     "sha256" : "1b6555ffcc508d55968755b8268275efee3870d2440bb1ff87c6bb73fe9a60af"
   }, {
+    "path" : "records/round9/removal-9003.json",
+    "sha256" : "6cf714c93525b765a2be30d46cc314ceb6b2c600e586eeeeaa1736c33a921c97"
+  }, {
     "path" : "schema/decision/amendment.schema.json",
     "sha256" : "826953345e56b47fc0b4257959528664efcab0ddc456220cac55a8901d3ea232"
   }, {
@@ -225,7 +230,7 @@
     "sha256" : "1106906f5f361df33739faf90912feee262a9a84af38fa3bca679d0c26004737"
   }, {
     "path" : "src/main/java/dev/unimute/contract/ContractFreezer.java",
-    "sha256" : "a07d5a9833425b1e54733c25c2e6cddf09b4e49790047dd2f694a3a3981e32ae"
+    "sha256" : "b10653b15e91564584a9f2f5961460ebc7361481345f313eed69fe1fdcfb78fb"
   }, {
     "path" : "src/main/java/dev/unimute/contract/ContractFreezerMain.java",
     "sha256" : "c201a22dd3aca490b7ebdad8a15d29d608083740d3a92648b654b49c640e7cec"
@@ -273,10 +278,10 @@
     "sha256" : "fff7abdb64dfe5752f98bc4328f8d0ea78fa1cb2bea70fac566467ef9bd18f32"
   }, {
     "path" : "src/test/java/dev/unimute/contract/GateSelfProofTest.java",
-    "sha256" : "c1fba38380c3a1fbf6a3e719e609c92123df9bf2edd72e3892826d2adfeb8ff0"
+    "sha256" : "8f4174a12e1f57404ca1a92969fbe46b4322b345a4213d63859337b70a20e32b"
   }, {
     "path" : "src/test/java/dev/unimute/contract/RecordImmutabilityTest.java",
-    "sha256" : "c87cf6c979e6b5d6a7aae1ac4755a9df01bae70f4b65069aa11df2806e427178"
+    "sha256" : "0b36dcc18e1647ca47cbe56539d11429b5764512a7a6d0de9edde4d8511b4e67"
   }, {
     "path" : "src/test/java/dev/unimute/convert/ConverterContractTest.java",
     "sha256" : "699c43cd179705b81ff472a7c146a51bacd7a371f0f48576324695f1dccf8bfb"

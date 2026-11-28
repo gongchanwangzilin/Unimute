@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "2a0a87e35ce76da9282aa54fd4fccce04760e59df00d323e6a0336b11a43fd80",
+  "sha256" : "f52b7b7d70e3e194d4a4a72c4634ce490199f588f4f8e3209a296c53e60d450a",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "CLS-024 归档：新增 0 项、变更 2 项、移除 0 项——src/main/java/dev/unimute/contract/ContractFreezer.java 去掉 Optional 空守卫（SC006），contracts/frozen-chain.json 随重算追加一条。",
-  "chainVersion" : "1.2.26"
+  "lastChangeReason" : "CLS-024 归档：新增 1 项、变更 3 项、移除 1 项——新增 records/round9/removal-9003.json 声明 contracts/frozen-chain.json 移出哈希覆盖（自指无法自我登记），src/main/java/dev/unimute/contract/ContractFreezer.java、GateSelfProofTest.java 与 RecordImmutabilityTest.java 随链条目结构升级调整。",
+  "chainVersion" : "1.2.27"
 }

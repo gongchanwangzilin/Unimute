@@ -35,6 +35,23 @@ class NeoForgeConverterTest {
     private final ObjectMapper mapper = new ObjectMapper();
     private final NeoForgeConverter converter = new NeoForgeConverter();
 
+    /** 合法 TOML 的行内表写法：{@code mods = [{...}]} 必须按 mods 表解析，不得判缺字段。 */
+    @Test
+    void inlineModsTableIsParsedAsAModsTable(@TempDir Path directory) throws IOException {
+        String toml = """
+                modLoader = "javafml"
+                loaderVersion = "[1,)"
+                license = "MIT"
+                mods = [{ modId = "neomod", version = "1.2.3" }]
+                """;
+        Path jar = neoForgeJar(directory, toml);
+
+        UmIr.Mod mod = converted(jar);
+
+        assertEquals("neomod", mod.mod().id());
+        assertEquals("1.2.3", mod.mod().version());
+    }
+
     @Test
     void convertsNeoForgeModIntoCompleteIr(@TempDir Path directory) throws IOException {
         Path jar = neoForgeJar(directory, ModJarBuilder.NEOFORGE_METADATA);

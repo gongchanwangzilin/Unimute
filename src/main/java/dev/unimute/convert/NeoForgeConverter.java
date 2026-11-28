@@ -775,6 +775,13 @@ public final class NeoForgeConverter {
 
         private void acceptField(NeoForgeModsToml.Statement.Field field) {
             endLine = Math.max(endLine, field.lastLine());
+            String rawLine = field.firstLine() >= 1 && field.firstLine() <= lines.size()
+                    ? lines.get(field.firstLine() - 1).strip()
+                    : "";
+            if (kind == Kind.TOP_LEVEL && rawLine.startsWith("mods") && rawLine.contains("{")) {
+                acceptInlineModTables(rawLine, field.firstLine());
+                return;
+            }
             if (kind == Kind.TOP_LEVEL) {
                 acceptTopLevel(field);
             } else if (kind == Kind.MODS || kind == Kind.MIXINS) {
@@ -811,11 +818,58 @@ public final class NeoForgeConverter {
             fields = new TreeMap<>();
         }
 
+        /**
+         * NeoForge 允许把 {@code [[mods]]} 写成行内数组：{@code mods = [{ modId = "x", version = "1" }]}。
+         * 这是**合法 TOML**，语义与 [[mods]] 表完全相同；按“合法写法不许判死”的口径把它展开成表，
+         * 缺 modId/version 时才按缺字段拒绝。
+         */
+        private void acceptInlineModTables(String literal, int line) {
+            int index = 0;
+            while (index < literal.length()) {
+                int open = literal.indexOf('{', index);
+                if (open < 0) {
+                    break;
+                }
+                int close = literal.indexOf('}', open);
+                if (close < 0) {
+                    issues.add(new Issue(
+                            "NEOFORGE_MOD_METADATA_INVALID",
+                            MODS_TOML + " 第 " + line + " 行的 mods 行内表没有闭合的 }",
+                            List.of(MODS_TOML + "#line " + line)));
+                    return;
+                }
+                Map<String, Field> parsed = new TreeMap<>();
+                for (String pair : literal.substring(open + 1, close).split(",")) {
+                    int equals = pair.indexOf('=');
+                    if (equals < 0) {
+                        continue;
+                    }
+                    String key = pair.substring(0, equals).trim();
+                    String value = pair.substring(equals + 1).trim();
+                    if (value.length() > 1 && value.startsWith("\"") && value.endsWith("\"")) {
+                        value = value.substring(1, value.length() - 1);
+                    }
+                    parsed.put(key, new Field(value, line));
+                }
+                modTables.add(new ParsedTable("mods", line, Map.copyOf(parsed)));
+                index = close + 1;
+            }
+        }
+
         private void acceptTopLevel(NeoForgeModsToml.Statement.Field field) {
             switch (field.assignment()) {
-                case NeoForgeModsToml.Assignment.Values values ->
+                case NeoForgeModsToml.Assignment.Values values -> {
+                    if ("mods".equals(values.key()) && values.value().contains("{")) {
+                        acceptInlineModTables(values.value(), field.firstLine());
+                        return;
+                    }
                     classifyTopLevelKey(values, field.firstLine());
+                }
                 case NeoForgeModsToml.Assignment.NonText nonText -> {
+                    if ("mods".equals(nonText.key()) && nonText.literal().contains("{")) {
+                        acceptInlineModTables(nonText.literal(), field.firstLine());
+                        return;
+                    }
                     if (!TOP_LEVEL_PLATFORM_KEYS.contains(nonText.key())) {
                         unmapped.add(new UmIr.UnmappedDeclaration(
                                 nonText.key(),

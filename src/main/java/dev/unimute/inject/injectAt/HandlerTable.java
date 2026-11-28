@@ -1,0 +1,123 @@
+package dev.unimute.inject.injectAt;
+
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.TreeMap;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
+
+/**
+ * 由 Mixin 类字节码建出的处理器表。
+ *
+ * <p>只读方法表：每个 Mixin 类的每个方法按 {@code name+descriptor} 建索引。读不出来的类、以及同一类里
+ * 重复的方法成员，都会被记成该类的 {@code problem}，而不是悄悄从表里消失——后者会让"类读不了"冒充
+ * "类里没这个处理器"，调用方看到错误的修复方向。
+ */
+public final class HandlerTable implements HandlerLookup {
+
+    private record ClassEntry(Map<String, HandlerMethod> methods, Optional<String> problem) {}
+
+    private final Map<String, ClassEntry> classes;
+
+    private HandlerTable(Map<String, ClassEntry> classes) {
+        this.classes = Map.copyOf(classes);
+    }
+
+    /**
+     * 从 Mixin 类字节码建表。
+     *
+     * @param mixinClasses 键是 Mixin 类名（点分或内部名均可），值是类字节码
+     * @throws IllegalArgumentException 同一个 Mixin 类名出现两次（键规范化后冲突）
+     */
+    public static HandlerTable of(Map<String, byte[]> mixinClasses) {
+        Objects.requireNonNull(mixinClasses, "mixinClasses");
+        Map<String, ClassEntry> entries = new TreeMap<>();
+        for (Map.Entry<String, byte[]> entry : mixinClasses.entrySet()) {
+            String className = normalize(Objects.requireNonNull(entry.getKey(), "mixinClasses.key"));
+            byte[] bytes = Objects.requireNonNull(entry.getValue(), "mixinClasses[" + className + "]");
+            if (entries.put(className, read(className, bytes)) != null) {
+                throw new IllegalArgumentException("同一个 Mixin 类登记了两次: " + className);
+            }
+        }
+        return new HandlerTable(entries);
+    }
+
+    @Override
+    public Optional<String> ownerProblem(String mixinClass) {
+        ClassEntry entry = classes.get(normalize(mixinClass));
+        if (entry == null) {
+            return Optional.of("处理器表里没有 Mixin 类 " + mixinClass);
+        }
+        return entry.problem();
+    }
+
+    @Override
+    public Optional<HandlerMethod> find(String mixinClass, String member) {
+        return Optional.ofNullable(classes.get(normalize(mixinClass)))
+                .flatMap(entry -> Optional.ofNullable(entry.methods().get(member)));
+    }
+
+    private static ClassEntry read(String className, byte[] bytes) {
+        MethodCollector collector = new MethodCollector();
+        try {
+            new ClassReader(bytes).accept(collector, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        } catch (RuntimeException malformed) {
+            return refuseUnreadableOwner(malformed);
+        }
+        return collector.toEntry(className);
+    }
+
+    private static ClassEntry refuseUnreadableOwner(RuntimeException malformed) {
+        String detail = malformed.getClass().getSimpleName() + ": " + malformed.getMessage();
+        return new ClassEntry(Map.of(), Optional.of("字节码无法解析（" + detail + "）"));
+    }
+
+    private static ClassEntry refuseDuplicateMember(String className, String member) {
+        return new ClassEntry(
+                Map.of(), Optional.of("类 " + className + " 里重复声明了方法 " + member + "（非法字节码，不挑一个用）"));
+    }
+
+    private static String normalize(String className) {
+        return className.replace('/', '.');
+    }
+
+    /** 只取方法表：类名、接口标志与每个方法的名称 / 描述符 / 访问标志。 */
+    private static final class MethodCollector extends ClassVisitor {
+
+        private final Map<String, HandlerMethod> methods = new TreeMap<>();
+        private String owner;
+        private boolean ownerIsInterface;
+        private String duplicateMember;
+
+        private MethodCollector() {
+            super(Opcodes.ASM9);
+        }
+
+        @Override
+        public void visit(
+                int version, int access, String name, String signature, String superName, String[] interfaces) {
+            owner = name;
+            ownerIsInterface = (access & Opcodes.ACC_INTERFACE) != 0;
+        }
+
+        @Override
+        public MethodVisitor visitMethod(
+                int access, String name, String descriptor, String signature, String[] exceptions) {
+            String member = name + descriptor;
+            if (methods.put(member, new HandlerMethod(owner, name, descriptor, access, ownerIsInterface)) != null) {
+                duplicateMember = member;
+            }
+            return null;
+        }
+
+        private ClassEntry toEntry(String className) {
+            if (duplicateMember != null) {
+                return refuseDuplicateMember(className, duplicateMember);
+            }
+            return new ClassEntry(Map.copyOf(methods), Optional.empty());
+        }
+    }
+}

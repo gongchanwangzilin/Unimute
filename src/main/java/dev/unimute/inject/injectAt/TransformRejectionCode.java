@@ -1,0 +1,71 @@
+package dev.unimute.inject.injectAt;
+
+/**
+ * 变换层拒绝码：一条本来成立的 {@link dev.unimute.inject.InjectionPlan 注入计划} 为什么没有被写进字节码。
+ *
+ * <p>与 {@link dev.unimute.inject.InjectionRejectionCode} 分开：那一层回答"注解能不能读成计划"，
+ * 这一层回答"计划能不能落到字节码"。两层的修复动作不同——前者改模组侧注解，后者改宿主方法形状、
+ * 处理器形状或补变换能力——所以拒绝码不合并。
+ *
+ * <p>断言口径：变换要么把一条计划完整写进类，要么给出这里的某个码。没有"跳过这一条继续写别的"，
+ * 也没有"计划认得、字节码不认却照样返回成功"的路径。
+ */
+public enum TransformRejectionCode {
+
+    /** 宿主 class 字节码本身无法解析。 */
+    HOST_UNREADABLE,
+
+    /** 计划的 {@code targetClass} 与正在变换的类不是同一个类。 */
+    TARGET_CLASS_MISMATCH,
+
+    /** 宿主类里没有声明计划指向的方法（名称与描述符逐字段核对）。 */
+    TARGET_METHOD_ABSENT_IN_CLASS,
+
+    /** 计划种类不由本变换器承担（例如把 {@code @Redirect} 计划交给 {@code InjectTransform}）。 */
+    KIND_UNSUPPORTED,
+
+    /** {@code @Inject} 计划没有注入点，变换层同样不推断 HEAD 默认值。 */
+    AT_MISSING,
+
+    /** 注入点种类不在本变换器的能力内（例如 {@code TAIL}）。 */
+    AT_KIND_UNSUPPORTED,
+
+    /** 需要 {@code at.target} 的注入点没有给出 target。 */
+    AT_TARGET_MISSING,
+
+    /** {@code at.target} 不是 {@code L<owner>;<name><descriptor>} 形态。 */
+    AT_TARGET_MALFORMED,
+
+    /** 目标方法里没有匹配的指令（没有这个调用、没有 return 或方法体为空）。 */
+    AT_TARGET_ABSENT_IN_METHOD,
+
+    /** 负 {@code ordinal} 的"从尾部倒数"语义本变换器不实现，宁可拒绝也不猜。 */
+    ORDINAL_NEGATIVE_UNSUPPORTED,
+
+    /** {@code ordinal} 超出实际命中数。 */
+    ORDINAL_OUT_OF_RANGE,
+
+    /** 处理器表里没有这个 Mixin 类，或它的字节码读不了。 */
+    HANDLER_OWNER_UNAVAILABLE,
+
+    /** Mixin 类里没有计划声明的处理器方法（{@code name+descriptor}）。 */
+    HANDLER_ABSENT,
+
+    /** 处理器不是 {@code static}：v1 只以 {@code INVOKESTATIC} 调用处理器。 */
+    HANDLER_NOT_STATIC,
+
+    /** 处理器对宿主类不可见（private，或包可见但不同包）。 */
+    HANDLER_NOT_ACCESSIBLE,
+
+    /** {@code @Inject} 的处理器形状不是 {@code ()V}；搬运参数或返回值本变换器不实现。 */
+    INJECT_HANDLER_SHAPE_UNSUPPORTED,
+
+    /** {@code @Redirect} 的注入点不是 {@code INVOKE}；字段访问与对象构造的改写本变换器不实现。 */
+    REDIRECT_AT_KIND_UNSUPPORTED,
+
+    /** {@code @Redirect} 指向构造器（{@code <init>}/{@code <clinit>}）：改写需要工厂式语义，本变换器不实现。 */
+    REDIRECT_INIT_UNSUPPORTED,
+
+    /** 处理器描述符与被替换的调用不等价，替换后会改变栈上形状。 */
+    REDIRECT_HANDLER_DESCRIPTOR_MISMATCH
+}

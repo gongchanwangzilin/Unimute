@@ -1,0 +1,239 @@
+package dev.unimute.convert;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.unimute.failure.FailureKind;
+import dev.unimute.testsupport.ModJarBuilder;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import java.util.Random;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * 制品加固：畸形 jar（压缩炸弹、路径穿越）必须在展开时被拒绝码拦下，而不是让 OOM 或写到制品外的路径逃逸。
+ *
+ * <p>样本全部现场合成：只有合成样本才能把「16 MiB 单条目」「5000 条目」「压缩比 200」这些阈值
+ * 精确地压在两侧，并且测试自身不能因为样本而 OOM（超大条目按块写入，不整体驻留内存）。
+ */
+class SourceJarLimitsTest {
+
+    private static final int MEBI = 1024 * 1024;
+
+    @Test
+    void refusesEntryPathThatEscapesArtifactRoot(@TempDir Path directory) throws IOException {
+        Path jar = writeJar(directory, "traversal.jar", zip -> {
+            zip.putNextEntry(new ZipEntry("com/example/mod/ExampleMod.class"));
+            zip.write(new byte[] {1, 2, 3});
+            zip.closeEntry();
+            zip.putNextEntry(new ZipEntry("META-INF/../../outside/Evil.class"));
+            zip.write(new byte[] {4, 5, 6});
+            zip.closeEntry();
+        });
+
+        SourceJar.Outcome.Refused refused = assertInstanceOf(SourceJar.Outcome.Refused.class, SourceJar.read(jar));
+
+        assertEquals(SourceJar.CODE_ENTRY_PATH_ESCAPES, refused.refusal().code());
+        assertEquals(FailureKind.MOD_DEFECT, refused.refusal().kind());
+        assertTrue(
+                refused.refusal().detail().contains("META-INF/../../outside/Evil.class"),
+                "拒绝理由必须点名逃逸条目，不能只说「路径非法」: " + refused.refusal().detail());
+    }
+
+    @Test
+    void refusesEntryPathThatIsAbsolute(@TempDir Path directory) throws IOException {
+        Path jar = writeJar(directory, "absolute.jar", zip -> {
+            zip.putNextEntry(new ZipEntry("/etc/passwd"));
+            zip.write("root".getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+        });
+
+        SourceJar.Outcome.Refused refused = assertInstanceOf(SourceJar.Outcome.Refused.class, SourceJar.read(jar));
+
+        assertEquals(SourceJar.CODE_ENTRY_PATH_ESCAPES, refused.refusal().code());
+        assertTrue(refused.refusal().detail().contains("/etc/passwd"), refused.refusal().detail());
+    }
+
+    @Test
+    void refusesEntryPathThatCarriesADriveLetter(@TempDir Path directory) throws IOException {
+        Path jar = writeJar(directory, "drive.jar", zip -> {
+            zip.putNextEntry(new ZipEntry("C:/Windows/System32/evil.dll"));
+            zip.write(new byte[] {7});
+            zip.closeEntry();
+        });
+
+        SourceJar.Outcome.Refused refused = assertInstanceOf(SourceJar.Outcome.Refused.class, SourceJar.read(jar));
+
+        assertEquals(SourceJar.CODE_ENTRY_PATH_ESCAPES, refused.refusal().code());
+    }
+
+    @Test
+    void refusesEntryLargerThanTheSingleEntryBudget(@TempDir Path directory) throws IOException {
+        long payload = SourceJar.MAX_ENTRY_UNCOMPRESSED_BYTES + MEBI;
+        Path jar = writeJar(directory, "oversized.jar", zip -> {
+            zip.putNextEntry(new ZipEntry("assets/huge.bin"));
+            Random random = new Random(20261129L);
+            byte[] block = new byte[64 * 1024];
+            long remaining = payload;
+            while (remaining > 0) {
+                random.nextBytes(block);
+                int count = (int) Math.min(block.length, remaining);
+                zip.write(block, 0, count);
+                remaining -= count;
+            }
+            zip.closeEntry();
+        });
+
+        SourceJar.Outcome.Refused refused = assertInstanceOf(SourceJar.Outcome.Refused.class, SourceJar.read(jar));
+
+        assertEquals(SourceJar.CODE_ENTRY_TOO_LARGE, refused.refusal().code());
+        assertEquals(FailureKind.MOD_DEFECT, refused.refusal().kind());
+        assertTrue(refused.refusal().detail().contains("assets/huge.bin"), refused.refusal().detail());
+    }
+
+    @Test
+    void refusesWhenTheCentralDirectoryLiesAboutTheEntrySize(@TempDir Path directory) throws IOException {
+        Path jar = writeJar(directory, "lying-central-directory.jar", zip -> {
+            zip.putNextEntry(new ZipEntry("assets/huge.bin"));
+            Random random = new Random(20261130L);
+            byte[] block = new byte[64 * 1024];
+            long remaining = SourceJar.MAX_ENTRY_UNCOMPRESSED_BYTES + MEBI;
+            while (remaining > 0) {
+                random.nextBytes(block);
+                int count = (int) Math.min(block.length, remaining);
+                zip.write(block, 0, count);
+                remaining -= count;
+            }
+            zip.closeEntry();
+        });
+
+        byte[] raw = Files.readAllBytes(jar);
+        int central = lastIndexOfCentralHeader(raw);
+        assertTrue(central > 0, "样本必须有中央目录");
+        writeIntLittleEndian(raw, central + 24, 8);
+        Files.write(jar, raw);
+
+        SourceJar.Outcome.Refused refused = assertInstanceOf(SourceJar.Outcome.Refused.class, SourceJar.read(jar));
+
+        assertEquals(
+                SourceJar.CODE_ENTRY_TOO_LARGE,
+                refused.refusal().code(),
+                "中央目录声明 8 字节也必须按实际读到的字节数判超限: " + refused.refusal().detail());
+    }
+
+    @Test
+    void refusesEntryWhoseCompressionRatioIsAboveTheLimit(@TempDir Path directory) throws IOException {
+        Path jar = writeJar(directory, "bomb.jar", zip -> {
+            zip.putNextEntry(new ZipEntry("assets/zeros.bin"));
+            zip.write(new byte[MEBI]);
+            zip.closeEntry();
+        });
+
+        SourceJar.Outcome.Refused refused = assertInstanceOf(SourceJar.Outcome.Refused.class, SourceJar.read(jar));
+
+        assertEquals(SourceJar.CODE_COMPRESSION_RATIO_EXCEEDED, refused.refusal().code());
+        assertTrue(refused.refusal().detail().contains("assets/zeros.bin"), refused.refusal().detail());
+    }
+
+    @Test
+    void refusesArchiveWithMoreEntriesThanTheBudget(@TempDir Path directory) throws IOException {
+        Path jar = writeJar(directory, "many-entries.jar", zip -> {
+            for (int index = 0; index <= SourceJar.MAX_ENTRY_COUNT; index++) {
+                zip.putNextEntry(new ZipEntry("entries/" + index + ".txt"));
+                zip.closeEntry();
+            }
+        });
+
+        SourceJar.Outcome.Refused refused = assertInstanceOf(SourceJar.Outcome.Refused.class, SourceJar.read(jar));
+
+        assertEquals(SourceJar.CODE_ARCHIVE_LIMIT_EXCEEDED, refused.refusal().code());
+        assertTrue(
+                refused.refusal().detail().contains(String.valueOf(SourceJar.MAX_ENTRY_COUNT + 1)),
+                refused.refusal().detail());
+    }
+
+    @Test
+    void opensAWellFormedArtifactAndKeepsDigestAndEntries(@TempDir Path directory) throws IOException {
+        Path jar = ModJarBuilder.minimalFabricMod(directory);
+
+        SourceJar.Outcome.Opened opened =
+                assertInstanceOf(SourceJar.Outcome.Opened.class, SourceJar.read(jar));
+        SourceJar sourceJar = opened.jar();
+
+        assertEquals(Files.size(jar), sourceJar.sizeBytes());
+        assertEquals(sha256(Files.readAllBytes(jar)), sourceJar.sha256());
+        assertEquals(SourceJar.open(jar).sha256(), sourceJar.sha256(), "open 与 read 的判定与摘要必须一致");
+        assertTrue(sourceJar.has("fabric.mod.json"));
+        assertEquals(
+                ModJarBuilder.MINIMAL_METADATA,
+                new String(sourceJar.requireEntry("fabric.mod.json"), StandardCharsets.UTF_8));
+        assertTrue(sourceJar.entryNames().contains("com/example/mod/ExampleMod.class"));
+    }
+
+    /** 非 ZIP 内容不是 IO 故障：按零条目呈现，由调用方以缺少元数据的码拒绝（LoaderMain 的既有判决）。 */
+    @Test
+    void treatsNonZipContentAsAnArtifactWithNoEntries(@TempDir Path directory) throws IOException {
+        Path notAZip = directory.resolve("broken.jar");
+        Files.writeString(notAZip, "这不是 zip", StandardCharsets.UTF_8);
+
+        SourceJar.Outcome.Opened opened =
+                assertInstanceOf(SourceJar.Outcome.Opened.class, SourceJar.read(notAZip));
+
+        assertTrue(opened.jar().entryNames().isEmpty(), "非 zip 制品没有条目可展开");
+        assertEquals(Files.size(notAZip), opened.jar().sizeBytes());
+        assertEquals(sha256(Files.readAllBytes(notAZip)), opened.jar().sha256());
+    }
+
+    /** 现场写 jar：样本按块写入，测试自身不会因为「超限样本」而占用同等内存。 */
+    private interface EntryWriter {
+        void write(ZipOutputStream zip) throws IOException;
+    }
+
+    private static Path writeJar(Path directory, String fileName, EntryWriter writer) throws IOException {
+        Path jar = directory.resolve(fileName);
+        try (OutputStream file = Files.newOutputStream(jar);
+                ZipOutputStream zip = new ZipOutputStream(file, StandardCharsets.UTF_8)) {
+            writer.write(zip);
+        }
+        return jar;
+    }
+
+    /** 中央目录条目头签名；从尾部往前找，避免命中压缩数据里偶然出现的同样字节。 */
+    private static int lastIndexOfCentralHeader(byte[] raw) {
+        byte[] signature = {0x50, 0x4B, 0x01, 0x02};
+        for (int start = raw.length - signature.length; start >= 0; start--) {
+            boolean match = true;
+            for (int offset = 0; offset < signature.length && match; offset++) {
+                match = raw[start + offset] == signature[offset];
+            }
+            if (match) {
+                return start;
+            }
+        }
+        return -1;
+    }
+
+    private static void writeIntLittleEndian(byte[] raw, int offset, int value) {
+        for (int index = 0; index < 4; index++) {
+            raw[offset + index] = (byte) ((value >>> (8 * index)) & 0xFF);
+        }
+    }
+
+    private static String sha256(byte[] raw) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(raw));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("运行环境缺少 SHA-256 实现", e);
+        }
+    }
+}

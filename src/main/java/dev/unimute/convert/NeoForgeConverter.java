@@ -139,7 +139,7 @@ public final class NeoForgeConverter {
     private static final Set<String> MIXIN_CONFIG_SUPPORTED_KEYS =
             Set.of("package", "mixins", "client", "server", "required", "injectors");
 
-    /** Mixin 类清单键：三者的取值都是“包内类简单名”的数组，语义差别只在单侧可见性。 */
+    /** Mixin 类清单键：三者都是“包内类简单名”的数组，单侧可见性落到 {@link UmIr.MixinClass#side()}。 */
     private static final List<String> MIXIN_CLASS_LISTS = List.of("mixins", "client", "server");
 
     /**
@@ -586,10 +586,10 @@ public final class NeoForgeConverter {
         /**
          * 读一个 Mixin 类清单（{@code mixins} / {@code client} / {@code server}）。
          *
-         * <p>三个键的取值都是“{@code package} 内的类简单名”数组，差别只在单侧可见性：v1 的宿主是
-         * 客户端与服务端同进程的整合宿主，客户端专用 Mixin 类在该宿主上同样适用，因此三者一并映射进
-         * {@link UmIr.MixinConfig#mixins()}；UMIR v1 没有“只在某一侧生效”的字段，专用服务端宿主上的取舍
-         * 是记录在案的能力缺口。同一个类出现在两个清单里说明配置自相矛盾，拒绝而不是取其一。
+         * <p>三个键的取值都是“{@code package} 内的类简单名”数组，差别只在单侧可见性：{@code mixins} 两侧、
+         * {@code client} 仅客户端、{@code server} 仅服务端。后两者的单侧可见性落到
+         * {@link UmIr.MixinClass#side()}，由预检按宿主侧别逐类裁剪——服务端宿主上不再应用客户端 mixin。
+         * 同一个类出现在两个清单里说明配置自相矛盾，拒绝而不是取其一。
          */
         private void readMixinList(
                 String configEntry,
@@ -598,6 +598,9 @@ public final class NeoForgeConverter {
                 JsonNode config,
                 Map<String, String> declaredIn,
                 List<UmIr.MixinClass> sink) {
+            UmIr.Side classSide = "client".equals(listKey)
+                    ? UmIr.Side.CLIENT
+                    : "server".equals(listKey) ? UmIr.Side.SERVER : UmIr.Side.BOTH;
             JsonNode list = config.path(listKey);
             if (!list.isArray()) {
                 if (!list.isMissingNode()) {
@@ -629,7 +632,7 @@ public final class NeoForgeConverter {
                             MIXIN_SPEC);
                 }
                 Optional<UmIr.MixinClass> declared =
-                        readMixinClass(configEntry, packageName, simpleName, "/" + listKey + "/" + index);
+                        readMixinClass(configEntry, packageName, simpleName, "/" + listKey + "/" + index, classSide);
                 declared.ifPresent(sink::add);
             }
         }
@@ -648,7 +651,11 @@ public final class NeoForgeConverter {
         }
 
         private Optional<UmIr.MixinClass> readMixinClass(
-                String configEntry, String packageName, String simpleName, String pointer) {
+                String configEntry,
+                String packageName,
+                String simpleName,
+                String pointer,
+                UmIr.Side classSide) {
             String className = packageName + "." + simpleName;
             String classEntry = className.replace('.', '/') + ".class";
             if (!jar.has(classEntry)) {
@@ -682,7 +689,11 @@ public final class NeoForgeConverter {
                     .thenComparing(UmIr.InjectionTarget::member)
                     .thenComparing(target -> target.strategy().name()));
             return Optional.of(new UmIr.MixinClass(
-                    className, classEntry, List.copyOf(targets), new UmIr.Origin(SOURCE_LOADER, classEntry, pointer)));
+                    className,
+                    classEntry,
+                    classSide,
+                    List.copyOf(targets),
+                    new UmIr.Origin(SOURCE_LOADER, classEntry, pointer)));
         }
 
         /**

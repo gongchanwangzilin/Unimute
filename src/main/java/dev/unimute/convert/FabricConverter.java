@@ -62,13 +62,17 @@ public final class FabricConverter {
 
     /**
      * Mixin 配置里被映射或被承载的键。{@code required} 与 {@code injectors.defaultRequire} 决定该配置的
-     * required 声明；{@code client}/{@code server} 与 {@code mixins} 同形，都是包内类简单名数组。
+     * required 声明；{@code client}/{@code server} 与 {@code mixins} 同形，都是包内类简单名数组，
+     * 前两者的单侧可见性落到 {@link UmIr.MixinClass#side()}。
      */
     private static final Set<String> MIXIN_CONFIG_SUPPORTED_KEYS =
             Set.of("package", "mixins", "client", "server", "required", "injectors");
 
-    /** Mixin 类清单键：三者都是“包内类简单名”的数组，差别只在单侧可见性。 */
+    /** Mixin 类清单键：三者都是“包内类简单名”的数组，差别只在单侧可见性，后者落到 {@link UmIr.MixinClass#side()}。 */
     private static final List<String> MIXIN_CLASS_LISTS = List.of("mixins", "client", "server");
+
+    /** {@code fabric.mod.json#/mixins} 对象形式（Fabric Loader 0.15+）允许的键。 */
+    private static final Set<String> MIXIN_ENTRY_KEYS = Set.of("config", "environment");
 
     /**
      * 已识别但对 v1 语义无影响的 Mixin 配置键：{@code compatibilityLevel}（Mixin 字节码目标级别）、
@@ -322,6 +326,12 @@ public final class FabricConverter {
                     new UmIr.Origin(SOURCE_LOADER, MOD_JSON_ENTRY, pointer)));
         }
 
+        /**
+         * {@code mixins} 的两种写法都收：字符串路径，以及 Fabric Loader 0.15+ 的对象形式
+         * {@code {"config": "<路径>", "environment": "*" | "client" | "server"}}。对象形式的 environment
+         * 只收窄该配置下各类的 {@link UmIr.MixinClass#side()}，不改模组级 {@link UmIr.Mod#side()}；
+         * 同一份配置被多条声明指向时语义是并集（客户端 + 服务端 = 两侧），按路径合并后只转换一次。
+         */
         private void convertMixins() {
             com.fasterxml.jackson.databind.JsonNode node = root.get("mixins");
             if (node != null) {
@@ -332,26 +342,89 @@ public final class FabricConverter {
                             "MOD_METADATA_INVALID");
                     return;
                 }
-                Set<String> seen = new TreeSet<>();
+                Map<String, MixinEntry> entries = new TreeMap<>();
                 for (int index = 0; index < node.size(); index++) {
-                    com.fasterxml.jackson.databind.JsonNode configPath = node.get(index);
-                    if (!configPath.isTextual()) {
-                        refuseModDefect(
-                                "mixins[" + index + "] 必须是字符串路径",
-                                List.of(MOD_JSON_ENTRY + "#/mixins/" + index),
-                                "MOD_METADATA_INVALID");
-                        continue;
-                    }
-                    if (!seen.add(configPath.asText())) {
-                        // 同一份配置被重复声明：两次声明指向同一个 Mixin 配置，去重后语义不变。
-                        continue;
-                    }
-                    convertMixinConfig(configPath.asText(), index);
+                    readMixinEntry(node.get(index), index).ifPresent(
+                            entry -> entries.merge(entry.config(), entry, MixinEntry::mergedWith));
+                }
+                for (MixinEntry entry : entries.values()) {
+                    convertMixinConfig(entry.config(), entry.index(), entry.environment());
                 }
             }
         }
 
-        private void convertMixinConfig(String configEntry, int index) {
+        /** 一条 {@code mixins} 声明：配置路径、它在数组里的下标（定位指针用）、以及它收窄到的侧别。 */
+        private record MixinEntry(String config, int index, UmIr.Side environment) {
+            MixinEntry mergedWith(MixinEntry other) {
+                return new MixinEntry(
+                        config,
+                        Math.min(index, other.index),
+                        environment == other.environment ? environment : UmIr.Side.BOTH);
+            }
+        }
+
+        private Optional<MixinEntry> readMixinEntry(com.fasterxml.jackson.databind.JsonNode entry, int index) {
+            String pointer = MOD_JSON_ENTRY + "#/mixins/" + index;
+            if (entry.isTextual()) {
+                return Optional.of(new MixinEntry(entry.asText(), index, UmIr.Side.BOTH));
+            }
+            if (!entry.isObject()) {
+                refuseModDefect(
+                        "mixins[" + index + "] 必须是配置路径字符串或 {\"config\": ..., \"environment\": ...} 对象",
+                        List.of(pointer),
+                        "MOD_METADATA_INVALID");
+                return Optional.empty();
+            }
+            for (String key : new TreeMap<>(asMap(entry)).keySet()) {
+                if (!MIXIN_ENTRY_KEYS.contains(key)) {
+                    unmapped.add(new UmIr.UnmappedDeclaration(
+                            "mixins[" + index + "]." + key,
+                            pointer + "/" + key,
+                            "v1 没有 mixins 对象形式对该键的映射，无法判定它是否改变注入集合"));
+                }
+            }
+            com.fasterxml.jackson.databind.JsonNode config = entry.get("config");
+            if (config == null || !config.isTextual() || config.asText().isBlank()) {
+                refuseModDefect(
+                        "mixins[" + index + "] 的对象形式缺少非空字符串字段 config",
+                        List.of(pointer + "/config"),
+                        "MOD_METADATA_INVALID");
+                return Optional.empty();
+            }
+            return Optional.of(new MixinEntry(config.asText(), index, readMixinEntryEnvironment(entry, index)));
+        }
+
+        /**
+         * 对象形式的 {@code environment}：Fabric 只定义 {@code "*"} / {@code "client"} / {@code "server"}，
+         * 缺省等价于 {@code "*"}。其余取值不是 Fabric 定义的侧别，记入未映射（CLS-006）并拒绝加载——
+         * 这是我们没有侧别语义，不是模组写坏了。
+         */
+        private UmIr.Side readMixinEntryEnvironment(com.fasterxml.jackson.databind.JsonNode entry, int index) {
+            com.fasterxml.jackson.databind.JsonNode declared = entry.get("environment");
+            if (declared == null) {
+                return UmIr.Side.BOTH;
+            }
+            if (declared.isTextual()) {
+                String value = declared.asText();
+                if ("*".equals(value)) {
+                    return UmIr.Side.BOTH;
+                }
+                if ("client".equals(value)) {
+                    return UmIr.Side.CLIENT;
+                }
+                if ("server".equals(value)) {
+                    return UmIr.Side.SERVER;
+                }
+            }
+            unmapped.add(new UmIr.UnmappedDeclaration(
+                    "mixins[" + index + "].environment=" + declared,
+                    MOD_JSON_ENTRY + "#/mixins/" + index + "/environment",
+                    "mixins 对象形式的 environment 只有 \"*\" / \"client\" / \"server\" 三个取值，"
+                            + "其余取值没有可判定的侧别语义"));
+            return UmIr.Side.BOTH;
+        }
+
+        private void convertMixinConfig(String configEntry, int index, UmIr.Side entryEnvironment) {
             String originPointer = "/mixins/" + index;
             if (!jar.has(configEntry)) {
                 refuseModDefect(
@@ -385,7 +458,8 @@ public final class FabricConverter {
             List<UmIr.MixinClass> mixinClasses = new ArrayList<>();
             Map<String, String> declaredIn = new TreeMap<>();
             for (String listKey : MIXIN_CLASS_LISTS) {
-                readMixinList(configEntry, packageName, listKey, config, declaredIn, mixinClasses);
+                readMixinList(
+                        configEntry, packageName, listKey, config, declaredIn, mixinClasses, entryEnvironment);
             }
             mixinClasses.sort(Comparator.comparing(UmIr.MixinClass::className)
                     .thenComparing(UmIr.MixinClass::classEntry));
@@ -456,8 +530,10 @@ public final class FabricConverter {
         }
 
         /**
-         * 读一个 Mixin 类清单（{@code mixins} / {@code client} / {@code server}）。三者同形，差别只在单侧可见性；
-         * v1 的宿主是客户端与服务端同进程的整合宿主，因此一并映射。同一个类出现在两个清单里说明配置自相矛盾。
+         * 读一个 Mixin 类清单（{@code mixins} / {@code client} / {@code server}）。三者同形，差别只在单侧可见性：
+         * {@code mixins} 两侧、{@code client} 仅客户端、{@code server} 仅服务端。单侧可见性与配置声明
+         * （{@code mixins} 对象形式的 {@code environment}）求交后落到 {@link UmIr.MixinClass#side()}，
+         * 由预检按宿主侧别逐类裁剪——服务端宿主上不再应用客户端 mixin。同一个类出现在两个清单里说明配置自相矛盾。
          */
         private void readMixinList(
                 String configEntry,
@@ -465,7 +541,8 @@ public final class FabricConverter {
                 String listKey,
                 com.fasterxml.jackson.databind.JsonNode config,
                 Map<String, String> declaredIn,
-                List<UmIr.MixinClass> sink) {
+                List<UmIr.MixinClass> sink,
+                UmIr.Side entryEnvironment) {
             com.fasterxml.jackson.databind.JsonNode list = config.path(listKey);
             if (!list.isArray()) {
                 if (!list.isMissingNode()) {
@@ -474,6 +551,24 @@ public final class FabricConverter {
                             List.of(configEntry + "#/" + listKey),
                             "MIXIN_CONFIG_INVALID");
                 }
+                return;
+            }
+            UmIr.Side listSide = "client".equals(listKey)
+                    ? UmIr.Side.CLIENT
+                    : "server".equals(listKey) ? UmIr.Side.SERVER : UmIr.Side.BOTH;
+            UmIr.Side classSide;
+            if (entryEnvironment == UmIr.Side.BOTH) {
+                classSide = listSide;
+            } else if (listSide == UmIr.Side.BOTH) {
+                classSide = entryEnvironment;
+            } else if (entryEnvironment == listSide) {
+                classSide = listSide;
+            } else {
+                unmapped.add(new UmIr.UnmappedDeclaration(
+                        "mixins-" + listKey + "-list(" + configEntry + ")",
+                        configEntry + "#/" + listKey,
+                        "配置 environment=" + entryEnvironment + " 与 " + listKey
+                                + " 清单的单侧可见性互斥：这些类在任何宿主侧别上都不生效，v1 的 side 无法表达"));
                 return;
             }
             for (int index = 0; index < list.size(); index++) {
@@ -493,8 +588,8 @@ public final class FabricConverter {
                             List.of(configEntry + "#/" + previous, configEntry + "#/" + listKey + "/" + index),
                             "MIXIN_CONFIG_INVALID");
                 }
-                Optional<UmIr.MixinClass> declared =
-                        readMixinClass(configEntry, packageName, simpleName, "/" + listKey + "/" + index);
+                Optional<UmIr.MixinClass> declared = readMixinClass(
+                        configEntry, packageName, simpleName, "/" + listKey + "/" + index, classSide);
                 declared.ifPresent(sink::add);
             }
         }
@@ -512,7 +607,11 @@ public final class FabricConverter {
         }
 
         private Optional<UmIr.MixinClass> readMixinClass(
-                String configEntry, String packageName, String simpleName, String pointer) {
+                String configEntry,
+                String packageName,
+                String simpleName,
+                String pointer,
+                UmIr.Side classSide) {
             String className = packageName + "." + simpleName;
             String classEntry = className.replace('.', '/') + ".class";
             if (!jar.has(classEntry)) {
@@ -546,6 +645,7 @@ public final class FabricConverter {
             return Optional.of(new UmIr.MixinClass(
                     className,
                     classEntry,
+                    classSide,
                     List.copyOf(targets),
                     new UmIr.Origin(SOURCE_LOADER, classEntry, pointer)));
         }

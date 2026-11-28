@@ -21,7 +21,9 @@ import java.util.TreeSet;
  * <ol>
  *   <li><b>侧别先判</b>：模组声明的 {@link UmIr.Side} 与宿主侧别（{@link InjectionTargetRegistry#hostSide()}）
  *       不兼容时，该模组的注入不进入静态计划，记入 {@link Plan#sideInapplicable()}。这不是拒绝——客户端模组
- *       出现在纯服务端宿主上属于“不该生效”，而不是“制品有问题”；声明与宿主兼容的模组则必须完整加载。</li>
+ *       出现在纯服务端宿主上属于“不该生效”，而不是“制品有问题”；声明与宿主兼容的模组则必须完整加载。
+ *       模组侧别之外还有类级侧别（{@link UmIr.MixinClass#side()}，来自 Mixin 配置的 {@code client}/{@code server}
+ *       清单）：模组本身兼容时，单侧 Mixin 类仍按同一判据逐类裁剪，客户端 mixin 不会被应用到服务端宿主上。</li>
  *   <li><b>目标缺失 ⇒ LOADER_DEFECT</b>（CLS-005）。插槽由我们定义；解析不到说明我们的插槽代数不完备，
  *       责任在加载器，绝不“跳过这个注入点继续跑”。拒绝记录直接消费注册表给出的具体失败码与证据
  *       （类缺失 / 成员缺失 / 描述符不一致 / 范围限制 / 继承能力缺口），再补上模组标识与声明位置，
@@ -64,7 +66,7 @@ public final class MixinPreflight {
      *
      * @param modId    声明该注入的模组
      * @param target   不生效的目标（{@code 类#成员}）
-     * @param modSide  模组声明的侧别
+     * @param modSide  声明该注入的侧别：模组级声明，或单侧 Mixin 类清单带来的类级声明
      * @param hostSide 宿主自身的侧别
      * @param origin   声明位置
      */
@@ -126,19 +128,19 @@ public final class MixinPreflight {
         List<LoadRefusal> refusals = new ArrayList<>();
         List<OptionalMixinInapplicable> optional = new ArrayList<>();
         for (UmIr.Mod mod : applicable) {
-            collectUnresolvedTargets(mod, registry, refusals, optional);
+            collectUnresolvedTargets(mod, hostSide, registry, refusals, optional, sideSkipped);
         }
         refusals.sort(Comparator.comparing(LoadRefusal::code).thenComparing(LoadRefusal::subject));
         if (!refusals.isEmpty()) {
             return new Result.Refused(List.copyOf(refusals));
         }
 
-        List<LoadRefusal> conflicts = detectConflicts(applicable, registry);
+        List<LoadRefusal> conflicts = detectConflicts(applicable, hostSide, registry);
         conflicts.sort(Comparator.comparing(LoadRefusal::detail));
         if (!conflicts.isEmpty()) {
             return new Result.Refused(List.copyOf(conflicts));
         }
-        return new Result.Accepted(buildPlan(applicable, optional, sideSkipped));
+        return new Result.Accepted(buildPlan(applicable, optional, sideSkipped, hostSide));
     }
 
     /** 侧别不兼容的模组：逐条记下它的注入目标，供静态计划解释“为什么这条注入没有生效”。 */
@@ -157,6 +159,19 @@ public final class MixinPreflight {
         }
     }
 
+    /** 类级侧别不兼容：逐条记下该类声明的注入，解释“为什么这条注入没有生效”。 */
+    private void recordClassSideInapplicable(
+            UmIr.Mod mod, UmIr.MixinClass mixinClass, UmIr.Side hostSide, List<SideInapplicable> sink) {
+        for (UmIr.InjectionTarget target : mixinClass.injectionTargets()) {
+            sink.add(new SideInapplicable(
+                    mod.mod().id(),
+                    target.targetClass() + "#" + target.member(),
+                    mixinClass.side(),
+                    hostSide,
+                    target.origin()));
+        }
+    }
+
     /**
      * 按配置的 required 声明分流：
      * <ul>
@@ -167,11 +182,17 @@ public final class MixinPreflight {
      */
     private void collectUnresolvedTargets(
             UmIr.Mod mod,
+            UmIr.Side hostSide,
             InjectionTargetRegistry registry,
             List<LoadRefusal> refusals,
-            List<OptionalMixinInapplicable> optional) {
+            List<OptionalMixinInapplicable> optional,
+            List<SideInapplicable> sideSkipped) {
         for (UmIr.MixinConfig config : mod.mixins()) {
             for (UmIr.MixinClass mixinClass : config.mixins()) {
+                if (!mixinClass.side().appliesTo(hostSide)) {
+                    recordClassSideInapplicable(mod, mixinClass, hostSide, sideSkipped);
+                    continue;
+                }
                 for (UmIr.InjectionTarget target : mixinClass.injectionTargets()) {
                     InjectionTargetRegistry.Resolution resolution =
                             registry.resolve(target.targetClass(), target.member());
@@ -205,8 +226,9 @@ public final class MixinPreflight {
         }
     }
 
-    private List<LoadRefusal> detectConflicts(List<UmIr.Mod> mods, InjectionTargetRegistry registry) {
-        Map<String, List<SlotClaim>> claims = buildPlan(mods).bySlot();
+    private List<LoadRefusal> detectConflicts(
+            List<UmIr.Mod> mods, UmIr.Side hostSide, InjectionTargetRegistry registry) {
+        Map<String, List<SlotClaim>> claims = buildPlan(mods, hostSide).bySlot();
         List<LoadRefusal> refusals = new ArrayList<>();
         for (Map.Entry<String, List<SlotClaim>> slot : new TreeMap<>(claims).entrySet()) {
             List<SlotClaim> exclusive = slot.getValue().stream()
@@ -220,7 +242,7 @@ public final class MixinPreflight {
                 continue;
             }
             List<String> minimalSet = List.copyOf(contenders);
-            if (!eachPassesAlone(minimalSet, mods, registry)) {
+            if (!eachPassesAlone(minimalSet, mods, hostSide, registry)) {
                 continue;
             }
             Map<String, Boolean> singletonVerdicts = new LinkedHashMap<>();
@@ -239,17 +261,19 @@ public final class MixinPreflight {
     }
 
     /** 独立重算每个单元素子集：这是冲突见证成立的前提。 */
-    private boolean eachPassesAlone(List<String> modIds, List<UmIr.Mod> mods, InjectionTargetRegistry registry) {
+    private boolean eachPassesAlone(
+            List<String> modIds, List<UmIr.Mod> mods, UmIr.Side hostSide, InjectionTargetRegistry registry) {
         for (String modId : modIds) {
             List<UmIr.Mod> alone = mods.stream().filter(mod -> mod.mod().id().equals(modId)).toList();
             List<LoadRefusal> unresolved = new ArrayList<>();
             for (UmIr.Mod mod : alone) {
-                collectUnresolvedTargets(mod, registry, unresolved, new ArrayList<>());
+                collectUnresolvedTargets(
+                        mod, hostSide, registry, unresolved, new ArrayList<>(), new ArrayList<>());
             }
             if (!unresolved.isEmpty()) {
                 return false;
             }
-            Map<String, List<SlotClaim>> ownClaims = buildPlan(alone).bySlot();
+            Map<String, List<SlotClaim>> ownClaims = buildPlan(alone, hostSide).bySlot();
             for (List<SlotClaim> slotClaims : ownClaims.values()) {
                 Set<String> ownContenders = new TreeSet<>();
                 for (SlotClaim claim : slotClaims) {
@@ -265,12 +289,15 @@ public final class MixinPreflight {
         return true;
     }
 
-    private Plan buildPlan(List<UmIr.Mod> mods) {
-        return buildPlan(mods, List.of(), List.of());
+    private Plan buildPlan(List<UmIr.Mod> mods, UmIr.Side hostSide) {
+        return buildPlan(mods, List.of(), List.of(), hostSide);
     }
 
     private Plan buildPlan(
-            List<UmIr.Mod> mods, List<OptionalMixinInapplicable> optional, List<SideInapplicable> sideSkipped) {
+            List<UmIr.Mod> mods,
+            List<OptionalMixinInapplicable> optional,
+            List<SideInapplicable> sideSkipped,
+            UmIr.Side hostSide) {
         Set<String> skipped = new TreeSet<>();
         for (OptionalMixinInapplicable entry : optional) {
             skipped.add(entry.mixinClass() + "|" + entry.target() + "|" + entry.origin().path() + "|"
@@ -280,6 +307,9 @@ public final class MixinPreflight {
         for (UmIr.Mod mod : mods) {
             for (UmIr.MixinConfig config : mod.mixins()) {
                 for (UmIr.MixinClass mixinClass : config.mixins()) {
+                    if (!mixinClass.side().appliesTo(hostSide)) {
+                        continue;
+                    }
                     for (UmIr.InjectionTarget target : mixinClass.injectionTargets()) {
                         if (skipped.contains(mixinClass.className() + "|" + target.targetClass() + "#"
                                 + target.member() + "|" + target.origin().path() + "|" + target.origin().pointer())) {

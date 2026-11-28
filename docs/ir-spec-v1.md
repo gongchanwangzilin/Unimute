@@ -83,6 +83,7 @@ Java 侧的类型化模型是 `dev.unimute.ir.UmIr`，构造即校验必填字�
 | --- | --- | --- | --- |
 | `/mixinClass/className` | string | 必填 | Mixin 类全限定名 |
 | `/mixinClass/classEntry` | string | 必填 | Mixin 类在制品内的条目路径 |
+| `/mixinClass/side` | enum(CLIENT, SERVER, BOTH) | 必填 | 该类生效的侧别：`client` 清单 → CLIENT、`server` 清单 → SERVER、`mixins` 清单 → BOTH，再与 `fabric.mod.json#/mixins` 对象形式的 `environment` 求交；没有单侧声明时为 BOTH。只约束这一类，不改变模组级 `/side` |
 | `/mixinClass/injectionTargets` | array\<injectionTarget\> | 必填 | 按 targetClass、member、strategy 排序 |
 | `/mixinClass/origin` | origin | 必填 | 溯源，指向该 Mixin 在配置文件中的声明 |
 
@@ -129,6 +130,10 @@ Java 侧的类型化模型是 `dev.unimute.ir.UmIr`，构造即校验必填字�
 
 - `fabric.mod.json` 的 `schemaVersion`（必须为 1）、`id`、`version`、`entrypoints`、`mixins`、
   `environment`、`depends/recommends/suggests/breaks/conflicts`。
+- `mixins` 数组的两种写法都支持：字符串路径，以及 Fabric Loader 0.15+ 的对象形式
+  `{"config": "<路径>", "environment": "*" | "client" | "server"}`。对象形式里的 `environment`
+  只收窄该配置下各类的 `/mixinClass/side`，不改模组级 `/side`；同一路径多次声明时按并集合并。
+  对象里其余键、以及无法判定的 `environment` 取值，都按未映射拒绝——这是加载器的能力缺口，不是模组缺陷。
 - `environment` 是侧别声明：`"*"`（或缺省）→ `/side = BOTH`，`"client"` → `CLIENT`，`"server"` → `SERVER`；
   其余取值不是 Fabric 定义的侧别，仍按未映射拒绝。NeoForge 一侧的等价证据是 `@Mod` 注解的 `dist`
   （`CLIENT` / `DEDICATED_SERVER` → 单侧，`BOTH` 或不声明 → `BOTH`），`mods.toml` 没有侧别字段。
@@ -138,6 +143,7 @@ Java 侧的类型化模型是 `dev.unimute.ir.UmIr`，构造即校验必填字�
   `server → SERVER_INIT(onInitializeServer/()V)`、`preLaunch → PRE_LAUNCH(onPreLaunch/()V)`。
 - 入口点取值只能是字符串或字符串数组；带 adapter/对象形式的声明一律未映射。
 - Mixin 配置键 `package`、`mixins`、`client`、`server`、`required`、`injectors`（只承载 `defaultRequire`）；
+  `client` / `server` 两个类清单的单侧可见性落到 `/mixinClass/side`，不再当作无影响的清单合并；
   `compatibilityLevel`、`minVersion`、`refmap` 已识别但对语义无影响，记入 `ignoredKeys` 而不是拒绝；
   `plugin` 及其余键仍按未映射拒绝。
 - Mixin 注解 `@Overwrite`、`@Inject`、`@Redirect`、`@ModifyArg`、`@ModifyVariable`、`@Accessor`、`@Invoker`。

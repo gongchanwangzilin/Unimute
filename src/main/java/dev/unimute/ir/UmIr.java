@@ -100,16 +100,31 @@ public final class UmIr {
         }
     }
 
+    /**
+     * 一个 Mixin 类及其全部注入目标。
+     *
+     * @param side 该类生效的侧别：取「它在配置里的清单」与「{@code fabric.mod.json#/mixins} 对象形式的
+     *             {@code environment}」的交集——{@code mixins} 清单两侧、{@code client} 清单仅客户端、
+     *             {@code server} 清单仅服务端；来源没有任何单侧声明时为 {@link Side#BOTH}。单侧类在别的
+     *             宿主侧别上不生效，由预检逐类裁剪，与模组级 {@link Mod#side()} 是两层声明。
+     */
     public record MixinClass(
             String className,
             String classEntry,
+            Side side,
             List<InjectionTarget> injectionTargets,
             Origin origin) {
         public MixinClass {
             requireText(className, "mixinClass.className");
             requireText(classEntry, "mixinClass.classEntry");
+            side = side == null ? Side.BOTH : side;
             injectionTargets = List.copyOf(Objects.requireNonNull(injectionTargets, "mixinClass.injectionTargets"));
             Objects.requireNonNull(origin, "mixinClass.origin");
+        }
+
+        /** 不带类级侧别声明的便捷构造：等价于 {@code side=BOTH}。 */
+        public MixinClass(String className, String classEntry, List<InjectionTarget> injectionTargets, Origin origin) {
+            this(className, classEntry, Side.BOTH, injectionTargets, origin);
         }
     }
 

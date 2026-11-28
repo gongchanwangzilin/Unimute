@@ -196,7 +196,7 @@
       "description": "一个 Mixin 类及其全部注入目标。",
       "type": "object",
       "additionalProperties": false,
-      "required": ["className", "classEntry", "injectionTargets", "origin"],
+      "required": ["className", "classEntry", "side", "injectionTargets", "origin"],
       "properties": {
         "className": {
           "description": "Mixin 类全限定名。",
@@ -207,6 +207,10 @@
           "description": "Mixin 类在制品内的条目路径。",
           "type": "string",
           "pattern": "^.+\\.class$"
+        },
+        "side": {
+          "description": "该类生效的侧别：Mixin 配置里 client/server 清单带来的单侧可见性，与 fabric.mod.json#/mixins 对象形式 environment 的交集；没有单侧声明时为 BOTH。它只约束这一类，不改变模组级 /side。",
+          "enum": ["CLIENT", "SERVER", "BOTH"]
         },
         "injectionTargets": {
           "description": "按 targetClass、member、strategy 排序。",

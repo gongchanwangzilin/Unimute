@@ -1,0 +1,12 @@
+{
+  "recordType": "REMOVAL",
+  "recordId": "REM-9003",
+  "round": 9,
+  "removed": [
+    {
+      "path": "contracts/frozen-chain.json",
+      "sha256": "9dbe5e90a13740c21bbc8b3c8bf05e3fa3c72f335153d1f257e6f2f07cf2fdbc",
+      "reason": "重算链文件每次重算都会追加一条记录，无法登记自己的哈希（与清单、锚文件同样的自指问题）。第九轮把它移出哈希覆盖范围，完整性改由条目串联与 chainGitProblems 的 git 锚定负责。"
+    }
+  ]
+}

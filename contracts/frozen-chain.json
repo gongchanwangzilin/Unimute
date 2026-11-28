@@ -170,5 +170,15 @@
     "parentCommit" : "73d8a597e9c4270d84f4abc4c9c1b5e26ffd85af",
     "changed" : [ "src/test/java/dev/unimute/inject/arg/ArgFixture.java", "src/test/java/dev/unimute/inject/arg/ModifyArgTest.java", "src/test/java/dev/unimute/inject/arg/ModifyArgsTest.java", "src/test/java/dev/unimute/inject/arg/ModifyVariableTest.java", "src/test/java/dev/unimute/inject/arg/SliceInjectionTest.java" ],
     "reason" : "CLS-006 归档：新增 5 项、变更 0 项、移除 0 项——合并 L6：@Slice 承载与 @ModifyArg(s)/@ModifyVariable 静态定位（round18/l6-arg-slice）新增 src/test/java/dev/unimute/inject/arg/ArgFixture.java、src/test/java/dev/unimute/inject/arg/ModifyArgTest.java、src/test/java/dev/unimute/inject/arg/ModifyArgsTest.java、src/test/java/dev/unimute/inject/arg/ModifyVariableTest.java、src/test/java/dev/unimute/inject/arg/SliceInjectionTest.java，注入层代码不在冻结清单管辖。"
+  }, {
+    "seq" : 18,
+    "version" : "1.2.45",
+    "manifestSha256" : "2ffeea465c659a33b99520dc5b409e864c1964e320fa086462ce940927514f4b",
+    "anchorSha256" : "706439ea966e886392f598ed3529285460748b1f4ed2dd1dbb0666c356c02c2d",
+    "previousEntrySha256" : "6ffa90bcfd17663c3b6abba90a9ab9f46e09f998eb1323a29f6479816eb7fdb4",
+    "commit" : "f4cafd26e924895f267e86f4d0825f728dd9cc1d",
+    "parentCommit" : "ae2831132f0dbfe7d1237c0a8902cc1cb93c294f",
+    "changed" : [ "src/test/java/dev/unimute/convert/SourceJarLimitsTest.java", "src/test/java/dev/unimute/convert/member/MemberAnnotationsTest.java", "src/test/java/dev/unimute/host/T1TailsProductionTest.java", "src/test/java/dev/unimute/preflight/selector/SelectorResolverTest.java" ],
+    "reason" : "CLS-006 归档：新增 3 项、变更 1 项、移除 0 项——合并 T1（round15/t1-tails）：新增 src/test/java/dev/unimute/convert/member/MemberAnnotationsTest.java、src/test/java/dev/unimute/host/T1TailsProductionTest.java、src/test/java/dev/unimute/preflight/selector/SelectorResolverTest.java；变更 src/test/java/dev/unimute/convert/SourceJarLimitsTest.java（压缩比地板常量改名 COMPRESSION_RATIO_FLOOR_BYTES，压缩炸弹样本按字节写实），产品代码不在冻结清单管辖。"
   } ]
 }

@@ -201,8 +201,10 @@ MIXIN_REQUIRED_TARGET_UNRESOLVED  MOD_DEFECT  CLS-005
 
 ```bash
 # 0) 语料已在本机：r12/audit/corpus（8）+ r13/corpus/{overall,render,create,maid}（37）= 45 件
+# 构建按 crew 规则串行：先抢共享锁再 clean check（本机 16 GB，直接 ./gradlew 会 native OOM）
+bash ~/.capy/work/unimute-build.sh "$PWD"
 export JAVA_HOME='D:/Minecraft/meta/java_versions/mojang-java-runtime-epsilon-windows-x64-b374544c680d'
-./gradlew check compileTestJava
+./gradlew compileTestJava        # 测量脚本需要测试支撑类（ModJarBuilder）
 
 # 1) 编译测量脚本（只依赖主类 + 测试支撑类 + jackson + asm）
 javac -encoding UTF-8 -cp "build/classes/java/main;build/classes/java/test;<jackson-databind>;<asm>" \

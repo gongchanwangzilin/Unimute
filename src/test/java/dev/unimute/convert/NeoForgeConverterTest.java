@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.unimute.contract.ClauseRegistry;
+import dev.unimute.depend.NeoForgeModsToml;
 import dev.unimute.failure.FailureKind;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.ir.UmIr;
@@ -201,15 +202,153 @@ class NeoForgeConverterTest {
     }
 
     @Test
-    void refusesWhenTheModClassHasNoPublicNoArgConstructor(@TempDir Path directory) throws IOException {
+    void refusesWhenTheModClassHasNoPublicConstructor(@TempDir Path directory) throws IOException {
         Path jar = ModJarBuilder.neoForge("neomod-1.2.3.jar", ModJarBuilder.NEOFORGE_METADATA)
-                .modClass(MOD_CLASS, "neomod", false)
+                .modClass(MOD_CLASS, "neomod", List.of(new ModJarBuilder.ConstructorSpec(false, "()V")))
                 .write(directory);
 
         LoadRefusal refusal = refusal(jar);
 
-        assertEquals("NEOFORGE_ENTRYPOINT_NO_DEFAULT_CONSTRUCTOR", refusal.code());
-        assertTrue(refusal.detail().contains("<init>(Ljava/lang/String;)V"), "拒绝理由必须写出实测构造器");
+        assertEquals("NEOFORGE_ENTRYPOINT_CONSTRUCTOR_NOT_UNIQUE", refusal.code());
+        assertTrue(refusal.detail().contains("private <init>()V"), "拒绝理由必须写出实测构造器");
+    }
+
+    @Test
+    void refusesWhenTheModClassHasMoreThanOnePublicConstructor(@TempDir Path directory) throws IOException {
+        Path jar = ModJarBuilder.neoForge("neomod-1.2.3.jar", ModJarBuilder.NEOFORGE_METADATA)
+                .modClass(
+                        MOD_CLASS,
+                        "neomod",
+                        List.of(
+                                new ModJarBuilder.ConstructorSpec(true, "()V"),
+                                new ModJarBuilder.ConstructorSpec(
+                                        true, "(Lnet/neoforged/bus/api/IEventBus;)V")))
+                .write(directory);
+
+        LoadRefusal refusal = refusal(jar);
+
+        assertEquals("NEOFORGE_ENTRYPOINT_CONSTRUCTOR_NOT_UNIQUE", refusal.code());
+        assertTrue(refusal.detail().contains("()V"), refusal.detail());
+        assertTrue(refusal.detail().contains("(Lnet/neoforged/bus/api/IEventBus;)V"), refusal.detail());
+    }
+
+    @Test
+    void mapsTheMeasuredConstructorDescriptorInsteadOfAssumingNoArgsConstructor(@TempDir Path directory)
+            throws IOException {
+        Path jar = ModJarBuilder.neoForge("neomod-1.2.3.jar", ModJarBuilder.NEOFORGE_METADATA)
+                .modClass(
+                        MOD_CLASS,
+                        "neomod",
+                        List.of(new ModJarBuilder.ConstructorSpec(
+                                true, "(Lnet/neoforged/bus/api/IEventBus;Lnet/neoforged/fml/ModContainer;)V")))
+                .write(directory);
+
+        UmIr.Mod ir = converted(jar);
+
+        UmIr.Entrypoint entrypoint = ir.entrypoints().get(0);
+        assertEquals("<init>", entrypoint.methodName());
+        assertEquals(
+                "(Lnet/neoforged/bus/api/IEventBus;Lnet/neoforged/fml/ModContainer;)V",
+                entrypoint.descriptor(),
+                "入口点描述符必须是字节码里实测的那个，而不是我们编的 ()V");
+        assertTrue(ir.unmappedDeclarations().isEmpty());
+    }
+
+    @Test
+    void resolvesFileJarVersionFromTheManifest(@TempDir Path directory) throws IOException {
+        Path jar = ModJarBuilder.neoForge(
+                        "neomod-1.2.3.jar",
+                        ModJarBuilder.NEOFORGE_METADATA.replace("version=\"1.2.3\"", "version=\"${file.jarVersion}\""))
+                .modClass(MOD_CLASS, "neomod", true)
+                .manifest("1.2.3+build.9")
+                .write(directory);
+
+        UmIr.Mod ir = converted(jar);
+
+        assertEquals("1.2.3+build.9", ir.mod().version(), "版本号必须来自 MANIFEST 的 Implementation-Version");
+    }
+
+    @Test
+    void refusesFileJarVersionWithoutAManifest(@TempDir Path directory) throws IOException {
+        Path jar = ModJarBuilder.neoForge(
+                        "neomod-1.2.3.jar",
+                        ModJarBuilder.NEOFORGE_METADATA.replace("version=\"1.2.3\"", "version=\"${file.jarVersion}\""))
+                .modClass(MOD_CLASS, "neomod", true)
+                .write(directory);
+
+        LoadRefusal refusal = refusal(jar);
+
+        assertEquals("NEOFORGE_MOD_VERSION_PLACEHOLDER_UNRESOLVED", refusal.code());
+        assertTrue(refusal.detail().contains("${file.jarVersion}"), refusal.detail());
+        assertTrue(refusal.detail().contains(ModJarBuilder.MANIFEST_ENTRY), refusal.detail());
+    }
+
+    @Test
+    void refusesFileJarVersionWhenTheManifestLacksImplementationVersion(@TempDir Path directory) throws IOException {
+        Path jar = ModJarBuilder.neoForge(
+                        "neomod-1.2.3.jar",
+                        ModJarBuilder.NEOFORGE_METADATA.replace("version=\"1.2.3\"", "version=\"${file.jarVersion}\""))
+                .modClass(MOD_CLASS, "neomod", true)
+                .entry(ModJarBuilder.MANIFEST_ENTRY, "Manifest-Version: 1.0\r\nImplementation-Title: neomod\r\n\r\n")
+                .write(directory);
+
+        LoadRefusal refusal = refusal(jar);
+
+        assertEquals("NEOFORGE_MOD_VERSION_PLACEHOLDER_UNRESOLVED", refusal.code());
+        assertTrue(refusal.detail().contains("Implementation-Version"), refusal.detail());
+    }
+
+    @Test
+    void refusesAnUndefinedVersionPlaceholder(@TempDir Path directory) throws IOException {
+        Path jar = ModJarBuilder.neoForge(
+                        "neomod-1.2.3.jar",
+                        ModJarBuilder.NEOFORGE_METADATA.replace("version=\"1.2.3\"", "version=\"${gradle.version}\""))
+                .modClass(MOD_CLASS, "neomod", true)
+                .manifest("1.2.3")
+                .write(directory);
+
+        LoadRefusal refusal = refusal(jar);
+
+        assertEquals("NEOFORGE_MOD_VERSION_PLACEHOLDER_UNSUPPORTED", refusal.code());
+        assertTrue(refusal.detail().contains("${gradle.version}"), refusal.detail());
+    }
+
+    @Test
+    void stripsInlineCommentsAndAcceptsMultilineLiteralDescriptions(@TempDir Path directory) throws IOException {
+        Path jar = ModJarBuilder.neoForge(
+                        "neomod-1.2.3.jar",
+                        """
+                        modLoader="javafml" #mandatory
+                        loaderVersion="[4,)" #mandatory
+
+                        [[mods]] #mandatory
+                        modId="neomod" #mandatory
+                        version="1.2.3" #mandatory
+                        displayName="Neo Example Mod"
+                        description='''
+                        first line # not a comment
+                        second line
+                        '''
+
+                        [[mixins]]
+                        config="neomod.mixins.json" #mandatory
+
+                        [[dependencies.neomod]]
+                        modId="neoforge"
+                        type="required" #mandatory
+                        versionRange="[21.1,22)" #mandatory
+                        ordering="NONE"
+                        side="BOTH"
+                        """)
+                .modClass(MOD_CLASS, "neomod", true)
+                .write(directory);
+
+        UmIr.Mod ir = converted(jar);
+
+        assertEquals("1.2.3", ir.mod().version());
+        assertEquals("Neo Example Mod", ir.mod().name());
+        assertEquals(List.of("neoforge"), ir.dependencies().stream().map(UmIr.Dependency::modId).toList());
+        assertTrue(ir.unmappedDeclarations().isEmpty());
     }
 
     @Test
@@ -339,6 +478,94 @@ class NeoForgeConverterTest {
 
         assertNull(ir.mod().name(), "没有 displayName 时 name 必须为 null，而不是空字符串或缺省填值");
         assertTrue(ir.unmappedDeclarations().isEmpty());
+    }
+
+    @Test
+    void mapsClientAndServerMixinListsLikeTheMainList(@TempDir Path directory) throws IOException {
+        Path jar = ModJarBuilder.neoForge("neomod-1.2.3.jar", ModJarBuilder.NEOFORGE_METADATA)
+                .entry(ModJarBuilder.NEOFORGE_MIXIN_CONFIG_ENTRY, """
+                        {
+                          "required": true,
+                          "package": "com.example.mixin",
+                          "compatibilityLevel": "JAVA_21",
+                          "refmap": "neomod.refmap.json",
+                          "minVersion": "0.8",
+                          "mixins": [],
+                          "client": ["ExampleMixin"],
+                          "server": []
+                        }
+                        """)
+                .modClass(MOD_CLASS, "neomod", true)
+                .write(directory);
+
+        UmIr.Mod ir = converted(jar);
+
+        assertTrue(ir.unmappedDeclarations().isEmpty(), () -> "无行为语义的配置键不应产生未映射声明: "
+                + ir.unmappedDeclarations());
+        UmIr.MixinConfig config = ir.mixins().get(0);
+        assertEquals(1, config.mixins().size(), "client 清单里的 Mixin 类必须真正映射进来");
+        UmIr.MixinClass mixinClass = config.mixins().get(0);
+        assertEquals("com.example.mixin.ExampleMixin", mixinClass.className());
+        assertEquals(1, mixinClass.injectionTargets().size());
+        assertEquals("net.minecraft.client.MinecraftClient", mixinClass.injectionTargets().get(0).targetClass());
+        assertEquals("tick()V", mixinClass.injectionTargets().get(0).member());
+    }
+
+    @Test
+    void refusesInjectorsKeyBecauseItChangesInjectionSemantics(@TempDir Path directory) throws IOException {
+        Path jar = ModJarBuilder.neoForge("neomod-1.2.3.jar", ModJarBuilder.NEOFORGE_METADATA)
+                .entry(ModJarBuilder.NEOFORGE_MIXIN_CONFIG_ENTRY, """
+                        {
+                          "required": true,
+                          "package": "com.example.mixin",
+                          "mixins": ["ExampleMixin"],
+                          "injectors": {"defaultRequire": 1}
+                        }
+                        """)
+                .modClass(MOD_CLASS, "neomod", true)
+                .write(directory);
+
+        LoadRefusal refusal = refusal(jar);
+
+        assertEquals("UNMAPPED_DECLARATIONS", refusal.code());
+        assertTrue(refusal.detail().contains("injectors"), "拒绝理由必须点名改变注入语义的键");
+    }
+
+    @Test
+    void refusesAMixinClassListedInTwoLists(@TempDir Path directory) throws IOException {
+        Path jar = ModJarBuilder.neoForge("neomod-1.2.3.jar", ModJarBuilder.NEOFORGE_METADATA)
+                .entry(ModJarBuilder.NEOFORGE_MIXIN_CONFIG_ENTRY, """
+                        {
+                          "required": true,
+                          "package": "com.example.mixin",
+                          "mixins": ["ExampleMixin"],
+                          "client": ["ExampleMixin"]
+                        }
+                        """)
+                .modClass(MOD_CLASS, "neomod", true)
+                .write(directory);
+
+        LoadRefusal refusal = refusal(jar);
+
+        assertEquals("MIXIN_CONFIG_INVALID", refusal.code());
+        assertTrue(refusal.detail().contains("ExampleMixin"), refusal.detail());
+    }
+
+    @Test
+    void multilineLiteralKeepsHashCharactersAndTrimsOnlyTheLeadingNewline() {
+        List<NeoForgeModsToml.Statement> statements =
+                NeoForgeModsToml.scan("description='''\na # b\nc\n'''\nversion=\"1.2.3\" #mandatory\n");
+
+        assertTrue(statements.get(0) instanceof NeoForgeModsToml.Statement.Field, statements.toString());
+        NeoForgeModsToml.Assignment.Values description = assertInstanceOf(
+                NeoForgeModsToml.Assignment.Values.class,
+                ((NeoForgeModsToml.Statement.Field) statements.get(0)).assignment());
+        assertEquals("a # b\nc\n", description.value(), "多行 literal 里的 # 必须保留，紧跟分隔符的那一个换行被吞掉");
+
+        NeoForgeModsToml.Assignment.Values version = assertInstanceOf(
+                NeoForgeModsToml.Assignment.Values.class,
+                ((NeoForgeModsToml.Statement.Field) statements.get(1)).assignment());
+        assertEquals("1.2.3", version.value(), "值后面的行尾注释必须被去掉，不能进取值");
     }
 
     private Path neoForgeJar(Path directory, String toml) throws IOException {

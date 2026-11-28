@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.objectweb.asm.AnnotationVisitor;
 import org.objectweb.asm.ClassReader;
@@ -40,25 +41,36 @@ import org.objectweb.asm.Opcodes;
  * <p>NeoForge 没有 Fabric 那种 {@code entrypoints} 声明：FML 在模组构造阶段（mod construction）通过反射实例化
  * 每个模组类，类的构造器就是模组拿到的第一段代码，也是注册 {@code DeferredRegister} 之类内容的唯一时机。
  * 因此本转换器把「恰好一个带 {@code Lnet/neoforged/fml/common/Mod;} 注解的类」映射成
- * {@link UmIr.Slot#INIT} 上的 {@code <init>::()V}——宿主 INIT 阶段实例化该类，效果与 FML 的模组构造一致。
- * 选 {@code <init>::()V} 而不是某个自定义方法名，是因为这里搬运的是 JVM 语义本身（对象构造），
- * 不引入我们臆造的方法约定。
+ * {@link UmIr.Slot#INIT} 上的 {@code <init>}，方法名取 JVM 语义本身（对象构造），描述符取<b>字节码里实测的那个</b>。
+ *
+ * <p>第四轮的真实制品修订了这里的一条旧约定（第三轮要求 {@code <init>::()V}）：真实 NeoForge 模组的
+ * {@code @Mod} 类几乎总是带参数构造器——FML 会注入 {@code IEventBus}、{@code ModContainer}、{@code Dist} 等。
+ * 实测三个制品：{@code AppleSkin <init>(IEventBus;ModContainer)V}、{@code Jade <init>(IEventBus)V}、
+ * {@code JEI <init>(IEventBus;Dist)V}。把描述符写成 {@code ()V} 等于<b>编一个不存在的约定</b>、再把真实制品
+ * 全部拒之门外；记录真实描述符则保证 IR 里的入口点与制品字节码逐字符一致，宿主能否调用由宿主侧能力决定。
  *
  * <p>这条映射在下列情形会失效，届时一律拒绝而不是当作可加载：
  *
  * <ul>
- *   <li>{@code @Mod} 类没有 public 无参构造器：FML 可以注入参数化构造器，我们只搬运 {@code ()V}，
- *       猜 Injector 语义就等于篡改；</li>
+ *   <li>{@code @Mod} 类的 public 构造器不是恰好一个：零个或多于一个都无法在不猜测的前提下确定宿主该调用哪一个
+ *       （detail 会写出实测到的全部构造器）；</li>
  *   <li>没有任何 {@code @Mod} 类，或存在多个：无法在不猜测的前提下选出唯一入口点；</li>
  *   <li>{@code @Mod} 注解的取值与本制品 {@code [[mods]]} 的 modId 不一致：两种身份声明互相矛盾。</li>
  * </ul>
+ *
+ * <p>宿主侧缺口（本轮只记录，不实现）：带参数构造器的实参由 FML 注入，需要 {@code IEventBus} /
+ * {@code ModContainer} / {@code Dist} 的等价物；在宿主提供这些对象之前，带参数构造器的入口点<b>不可执行</b>。
+ * 详见 {@code docs/neo-forge-capabilities.md}。
  *
  * <p>另有一条同类的边界：{@code META-INF/} 下的条目（{@code module-info.class} 与多版本目录）不参与入口点扫描，
  * 因为多版本条目是同一个类的变体，计入会与主条目重复计数。
  *
  * <p>顶层 {@code modLoader} 必须是 {@code javafml}；{@code loaderVersion}、{@code license}、
- * {@code issueTrackerURL}、{@code logoFile} 属于平台级元数据，UMIR v1 没有等价字段，本宿主也不按它们做准入，
- * 因此既不映射也不产生未映射声明（显式取舍，记录在 round3 交付说明里）。
+ * {@code issueTrackerURL}、{@code logoFile}、{@code logoBlur} 属于平台级元数据（展示性，不来自模组行为），
+ * UMIR v1 没有等价字段，本宿主也不按它们做准入，因此既不映射也不产生未映射声明。
+ *
+ * <p>{@code [[mods]]} 的 {@code version} 允许写成 NeoForge 的 {@code ${file.jarVersion}}：它的取值来自制品
+ * {@code META-INF/MANIFEST.MF} 主节的 {@code Implementation-Version}。解析不到就拒绝，绝不把占位符当版本号放行。
  */
 public final class NeoForgeConverter {
 
@@ -71,13 +83,36 @@ public final class NeoForgeConverter {
     private static final String MOD_ANNOTATION_NAME = "net.neoforged.fml.common.Mod";
     private static final String DEFAULT_LOADER = "javafml";
     private static final String INIT_METHOD = "<init>";
-    private static final String INIT_DESCRIPTOR = "()V";
 
     private static final Pattern MOD_ID = Pattern.compile("^[a-z0-9_-]{2,64}$");
 
-    /** 平台级元数据：不来自模组行为，UMIR v1 没有等价字段。 */
-    private static final Set<String> TOP_LEVEL_PLATFORM_KEYS =
-            Set.of("loaderVersion", "license", "issueTrackerURL", "logoFile");
+    /** FML 从制品 MANIFEST 的 {@code Implementation-Version} 取值的版本占位符。 */
+    private static final String JAR_VERSION_PLACEHOLDER = "${file.jarVersion}";
+
+    private static final Pattern PLACEHOLDER = Pattern.compile("\\$\\{[^}]*}");
+
+    private static final String MANIFEST_ENTRY = "META-INF/MANIFEST.MF";
+    private static final String IMPLEMENTATION_VERSION = "Implementation-Version";
+
+    /**
+     * 平台级元数据：不来自模组行为，UMIR v1 没有等价字段。
+     *
+     * <p>{@code displayName}/{@code description}/{@code authors}/{@code credits}/{@code displayURL} 在顶层是
+     * NeoForge 允许的“所有 [[mods]] 的展示性默认值”，只有展示效果；{@code loaderVersion}/{@code license}/
+     * {@code issueTrackerURL}/{@code logoFile}/{@code logoBlur} 同理。逐条理由见
+     * {@code docs/neo-forge-capabilities.md}。
+     */
+    private static final Set<String> TOP_LEVEL_PLATFORM_KEYS = Set.of(
+            "loaderVersion",
+            "license",
+            "issueTrackerURL",
+            "logoFile",
+            "logoBlur",
+            "displayName",
+            "description",
+            "authors",
+            "credits",
+            "displayURL");
 
     /** {@code [[mods]]} 里被映射或被认定为展示性的键。 */
     private static final Set<String> MODS_KEYS = Set.of(
@@ -95,7 +130,19 @@ public final class NeoForgeConverter {
 
     private static final Set<String> MIXINS_KEYS = Set.of("config");
 
-    private static final Set<String> MIXIN_CONFIG_SUPPORTED_KEYS = Set.of("package", "mixins", "required");
+    /** {@code [[...]]} 之外可映射的 Mixin 配置键；其中 {@code client} / {@code server} 是额外的 Mixin 类清单。 */
+    private static final Set<String> MIXIN_CONFIG_SUPPORTED_KEYS =
+            Set.of("package", "mixins", "client", "server", "required");
+
+    /** Mixin 类清单键：三者的取值都是“包内类简单名”的数组，语义差别只在单侧可见性。 */
+    private static final List<String> MIXIN_CLASS_LISTS = List.of("mixins", "client", "server");
+
+    /**
+     * 对 UMIR v1 语义无影响的 Mixin 配置元数据键（白名单，逐条理由见 {@code docs/neo-forge-capabilities.md}）：
+     * {@code compatibilityLevel}（Mixin 字节码目标级别）、{@code minVersion}（Mixin 运行时版本下限）、
+     * {@code refmap}（运行期重映射表，UMIR 已把解析后的名称写死，对不上就在预检失败）都不改变注入目标集合。
+     */
+    private static final Set<String> MIXIN_CONFIG_IGNORED_KEYS = Set.of("compatibilityLevel", "minVersion", "refmap");
 
     private static final Map<String, Set<String>> REQUIRED_KEYS =
             Map.of("mods", Set.of("modId", "version"), "mixins", Set.of("config"));
@@ -222,12 +269,100 @@ public final class NeoForgeConverter {
             }
             String displayName =
                     Optional.ofNullable(table.fields().get("displayName")).map(Field::value).orElse(null);
-            return new UmIr.Identity(modId.value(), version.value(), displayName);
+            return new UmIr.Identity(modId.value(), resolveVersion(version), displayName);
+        }
+
+        /**
+         * 把 {@code [[mods]]} 的 version 解析成真实版本号。
+         *
+         * <p>NeoForge 允许 {@code version="${file.jarVersion}"}：FML 用制品 MANIFEST 主节的
+         * {@code Implementation-Version} 代入。我们做同一件事，并把两种失败分别报出：没有可代入的属性
+         * （{@code ..._PLACEHOLDER_UNRESOLVED}）与占位符本身不在平台定义内（{@code ..._PLACEHOLDER_UNSUPPORTED}）。
+         * 绝不把带 {@code ${...}} 的文本当版本号放行——那会让 IR 声称一个制品里并不存在的版本。
+         */
+        private String resolveVersion(Field version) {
+            String declared = version.value();
+            List<String> placeholders = new ArrayList<>();
+            Matcher matcher = PLACEHOLDER.matcher(declared);
+            while (matcher.find()) {
+                placeholders.add(matcher.group());
+            }
+            if (placeholders.isEmpty()) {
+                return declared;
+            }
+            List<String> unsupported = placeholders.stream()
+                    .filter(placeholder -> !JAR_VERSION_PLACEHOLDER.equals(placeholder))
+                    .distinct()
+                    .toList();
+            if (!unsupported.isEmpty()) {
+                refuseModDefect(
+                        "NEOFORGE_MOD_VERSION_PLACEHOLDER_UNSUPPORTED",
+                        "[[mods]] 的 version=\"" + declared + "\" 含占位符 " + unsupported + "；NeoForge 只定义 "
+                                + JAR_VERSION_PLACEHOLDER + "（取 " + MANIFEST_ENTRY + " 的 " + IMPLEMENTATION_VERSION
+                                + "），其余占位符没有可判定的取值来源，拒绝把未解析的文本当版本号放行",
+                        List.of(MODS_TOML + "#line " + version.lineNumber()),
+                        METADATA_SPEC);
+            }
+            return declared.replace(JAR_VERSION_PLACEHOLDER, jarImplementationVersion(declared, version.lineNumber()));
+        }
+
+        private String jarImplementationVersion(String declared, int lineNumber) {
+            if (!jar.has(MANIFEST_ENTRY)) {
+                refuseModDefect(
+                        "NEOFORGE_MOD_VERSION_PLACEHOLDER_UNRESOLVED",
+                        "[[mods]] 的 version=\"" + declared + "\" 依赖 " + JAR_VERSION_PLACEHOLDER + "，但制品里没有 "
+                                + MANIFEST_ENTRY + "：没有 " + IMPLEMENTATION_VERSION + " 可代入，拒绝把占位符当版本号",
+                        List.of(MODS_TOML + "#line " + lineNumber, MANIFEST_ENTRY + " (缺失)"),
+                        METADATA_SPEC);
+            }
+            List<String> attributes = manifestMainSection();
+            List<String> values = new ArrayList<>();
+            for (String attribute : attributes) {
+                int colon = attribute.indexOf(':');
+                if (colon > 0 && IMPLEMENTATION_VERSION.equalsIgnoreCase(attribute.substring(0, colon).strip())) {
+                    values.add(attribute.substring(colon + 1).strip());
+                }
+            }
+            if (values.isEmpty() || values.get(0).isEmpty()) {
+                refuseModDefect(
+                        "NEOFORGE_MOD_VERSION_PLACEHOLDER_UNRESOLVED",
+                        "[[mods]] 的 version=\"" + declared + "\" 依赖 " + JAR_VERSION_PLACEHOLDER + "，" + MANIFEST_ENTRY
+                                + " 存在但主节没有可用的 " + IMPLEMENTATION_VERSION + "（实测主节属性："
+                                + (attributes.isEmpty() ? "无" : attributes)
+                                + "），拒绝把占位符当版本号",
+                        List.of(MANIFEST_ENTRY, MODS_TOML + "#line " + lineNumber),
+                        METADATA_SPEC);
+            }
+            return values.get(0);
+        }
+
+        /**
+         * 读取 MANIFEST 主节属性行（JAR 规范：主节以空行结束，续行以单个空格开头；编码 ISO-8859-1）。
+         * 只做“名字: 值”的形式读取，不改写任何取值。
+         */
+        private List<String> manifestMainSection() {
+            String text = new String(jar.requireEntry(MANIFEST_ENTRY), StandardCharsets.ISO_8859_1);
+            List<String> attributes = new ArrayList<>();
+            for (String line : text.split("\\r\\n|\\n|\\r", -1)) {
+                if (line.isEmpty() && !attributes.isEmpty()) {
+                    break;
+                }
+                if (line.startsWith(" ") && !attributes.isEmpty()) {
+                    int last = attributes.size() - 1;
+                    attributes.set(last, attributes.get(last) + line.substring(1));
+                    continue;
+                }
+                if (!line.isEmpty()) {
+                    attributes.add(line);
+                }
+            }
+            return attributes;
         }
 
         /**
          * 扫描制品内全部主条目（跳过 {@code META-INF/}），找出唯一带 {@code @Mod} 的类，
-         * 并把它的 public 无参构造器映射成 {@link UmIr.Slot#INIT} 上的 {@code <init>::()V}。
+         * 并把它的唯一 public 构造器映射成 {@link UmIr.Slot#INIT} 上的 {@code <init>}，
+         * 描述符取字节码里实测的那个。
          */
         private UmIr.Entrypoint readEntrypoint(UmIr.Identity identity) {
             List<ModClass> annotated = new ArrayList<>();
@@ -270,12 +405,16 @@ public final class NeoForgeConverter {
                         List.of(only.entry() + "#@Mod", MODS_TOML + "#[[mods]]"),
                         METADATA_SPEC);
             }
-            if (!only.hasPublicNoArgConstructor()) {
+            if (only.publicConstructors().size() != 1) {
                 refuseModDefect(
-                        "NEOFORGE_ENTRYPOINT_NO_DEFAULT_CONSTRUCTOR",
-                        "@Mod 类 " + only.className() + " 没有 public 无参构造器（实测构造器："
-                                + (only.constructors().isEmpty() ? "无" : String.join(", ", only.constructors()))
-                                + "）；我们的 INIT 插槽要调用 <init>()V，无法确认即拒绝而不是当作可加载",
+                        "NEOFORGE_ENTRYPOINT_CONSTRUCTOR_NOT_UNIQUE",
+                        "@Mod 类 " + only.className() + " 有 " + only.publicConstructors().size()
+                                + " 个 public 构造器（实测全部构造器："
+                                + (only.constructors().isEmpty()
+                                        ? "无"
+                                        : only.constructors().stream().map(ConstructorFact::render).toList())
+                                + "）；宿主 INIT 阶段要实例化该类，入口点必须唯一可判定，"
+                                + "零个或多个 public 构造器都无法在不猜测的前提下确定该调用哪一个",
                         List.of(only.entry()),
                         METADATA_SPEC);
             }
@@ -283,7 +422,7 @@ public final class NeoForgeConverter {
                     UmIr.Slot.INIT,
                     only.className(),
                     INIT_METHOD,
-                    INIT_DESCRIPTOR,
+                    only.publicConstructors().get(0).descriptor(),
                     MOD_ANNOTATION_NAME,
                     only.entry(),
                     new UmIr.Origin(SOURCE_LOADER, only.entry(), "#@Mod"));
@@ -337,28 +476,9 @@ public final class NeoForgeConverter {
             }
             String packageName = packageNode.asText();
             List<UmIr.MixinClass> mixinClasses = new ArrayList<>();
-            JsonNode mixinList = config.get("mixins");
-            if (mixinList != null) {
-                if (!mixinList.isArray()) {
-                    refuseModDefect(
-                            "MIXIN_CONFIG_INVALID",
-                            "Mixin 配置 " + configEntry + " 的 mixins 必须是数组",
-                            List.of(configEntry + "#/mixins"),
-                            MIXIN_SPEC);
-                }
-                for (int index = 0; index < mixinList.size(); index++) {
-                    JsonNode mixinName = mixinList.get(index);
-                    if (!mixinName.isTextual()) {
-                        refuseModDefect(
-                                "MIXIN_CONFIG_INVALID",
-                                "Mixin 配置 " + configEntry + " 的 mixins[" + index + "] 必须是字符串",
-                                List.of(configEntry + "#/mixins/" + index),
-                                MIXIN_SPEC);
-                    }
-                    Optional<UmIr.MixinClass> declared =
-                            readMixinClass(configEntry, packageName, mixinName.asText(), "/mixins/" + index);
-                    declared.ifPresent(mixinClasses::add);
-                }
+            Map<String, String> declaredIn = new TreeMap<>();
+            for (String listKey : MIXIN_CLASS_LISTS) {
+                readMixinList(configEntry, packageName, listKey, config, declaredIn, mixinClasses);
             }
             mixinClasses.sort(Comparator.comparing(UmIr.MixinClass::className)
                     .thenComparing(UmIr.MixinClass::classEntry));
@@ -370,14 +490,68 @@ public final class NeoForgeConverter {
                     new UmIr.Origin(SOURCE_LOADER, configEntry, declaredPointer)));
         }
 
+        /**
+         * 读一个 Mixin 类清单（{@code mixins} / {@code client} / {@code server}）。
+         *
+         * <p>三个键的取值都是“{@code package} 内的类简单名”数组，差别只在单侧可见性：v1 的宿主是
+         * 客户端与服务端同进程的整合宿主，客户端专用 Mixin 类在该宿主上同样适用，因此三者一并映射进
+         * {@link UmIr.MixinConfig#mixins()}；UMIR v1 没有“只在某一侧生效”的字段，专用服务端宿主上的取舍
+         * 是记录在案的能力缺口。同一个类出现在两个清单里说明配置自相矛盾，拒绝而不是取其一。
+         */
+        private void readMixinList(
+                String configEntry,
+                String packageName,
+                String listKey,
+                JsonNode config,
+                Map<String, String> declaredIn,
+                List<UmIr.MixinClass> sink) {
+            JsonNode list = config.path(listKey);
+            if (!list.isArray()) {
+                if (!list.isMissingNode()) {
+                    refuseModDefect(
+                            "MIXIN_CONFIG_INVALID",
+                            "Mixin 配置 " + configEntry + " 的 " + listKey + " 必须是数组",
+                            List.of(configEntry + "#/" + listKey),
+                            MIXIN_SPEC);
+                }
+                return;
+            }
+            for (int index = 0; index < list.size(); index++) {
+                JsonNode mixinName = list.get(index);
+                if (!mixinName.isTextual()) {
+                    refuseModDefect(
+                            "MIXIN_CONFIG_INVALID",
+                            "Mixin 配置 " + configEntry + " 的 " + listKey + "[" + index + "] 必须是字符串",
+                            List.of(configEntry + "#/" + listKey + "/" + index),
+                            MIXIN_SPEC);
+                }
+                String simpleName = mixinName.asText();
+                String previous = declaredIn.put(simpleName, listKey + "[" + index + "]");
+                if (previous != null) {
+                    refuseModDefect(
+                            "MIXIN_CONFIG_INVALID",
+                            "Mixin 类 " + simpleName + " 在 " + configEntry + " 的 " + previous + " 与 " + listKey + "["
+                                    + index + "] 中重复声明：同一份注入被两条清单同时声明，无法判定该按哪一清单生效",
+                            List.of(configEntry + "#/" + previous, configEntry + "#/" + listKey + "/" + index),
+                            MIXIN_SPEC);
+                }
+                Optional<UmIr.MixinClass> declared =
+                        readMixinClass(configEntry, packageName, simpleName, "/" + listKey + "/" + index);
+                declared.ifPresent(sink::add);
+            }
+        }
+
         private void rejectUnsupportedMixinKeys(JsonNode config, String configEntry) {
             for (Map.Entry<String, JsonNode> field : asMap(config).entrySet()) {
-                if (!MIXIN_CONFIG_SUPPORTED_KEYS.contains(field.getKey())) {
-                    unmapped.add(new UmIr.UnmappedDeclaration(
-                            "mixinConfig." + field.getKey() + " (" + configEntry + ")",
-                            configEntry + "#/" + field.getKey(),
-                            "v1 未映射的 Mixin 配置键"));
+                if (MIXIN_CONFIG_SUPPORTED_KEYS.contains(field.getKey())
+                        || MIXIN_CONFIG_IGNORED_KEYS.contains(field.getKey())) {
+                    continue;
                 }
+                unmapped.add(new UmIr.UnmappedDeclaration(
+                        "mixinConfig." + field.getKey() + " (" + configEntry + ")",
+                        configEntry + "#/" + field.getKey(),
+                        "v1 未映射的 Mixin 配置键：它改变注入语义（例如 injectors 调整注入点要求），"
+                                + "忽略会让我们加载一份与模组意图不同的注入集合"));
             }
         }
 
@@ -498,40 +672,65 @@ public final class NeoForgeConverter {
             String dependencyView) {
 
         static Scan of(String toml) {
-            List<String> lines = toml.lines().toList();
-            List<String> view = new ArrayList<>(Collections.nCopies(lines.size(), ""));
-            List<ParsedTable> modTables = new ArrayList<>();
-            List<ParsedTable> mixinTables = new ArrayList<>();
-            List<Issue> issues = new ArrayList<>();
-            List<UmIr.UnmappedDeclaration> unmapped = new ArrayList<>();
-            Map<String, Integer> owners = new TreeMap<>();
-            for (MutableTable table : MutableTable.split(lines)) {
-                if (table.name.isEmpty()) {
-                    classifyTopLevel(table, issues, unmapped);
-                } else if (table.arrayOfTables && "mods".equals(table.name)) {
-                    modTables.add(parseTable(table, MODS_KEYS, issues, unmapped));
-                } else if (table.arrayOfTables && "mixins".equals(table.name)) {
-                    mixinTables.add(parseTable(table, MIXINS_KEYS, issues, unmapped));
-                } else if (table.arrayOfTables && table.name.startsWith(DEPENDENCIES_PREFIX)) {
-                    String owner = table.name.substring(DEPENDENCIES_PREFIX.length()).strip();
-                    if (isBareModId(owner)) {
-                        owners.putIfAbsent(owner, table.startLine);
+            return new ScanBuilder(toml).build();
+        }
+    }
+
+    /** 区块在 UMIR 侧的去向。 */
+    private enum Kind {
+        TOP_LEVEL,
+        MODS,
+        MIXINS,
+        DEPENDENCIES,
+        UNSUPPORTED
+    }
+
+    /**
+     * 按 {@link NeoForgeModsToml#scan(String)} 的语句流累积扫描状态。
+     *
+     * <p>依赖投影按物理行对齐：只有 {@code [[dependencies.<modid>]]} 的表头行与它的赋值行被复制回去，其余行留空。
+     * M3 因此在制品原文的行号上定位；被投影掉的行已在这里逐条记录，不存在被悄悄丢弃的声明。
+     */
+    private static final class ScanBuilder {
+
+        private final String toml;
+        private final List<String> lines;
+        private final List<String> view;
+        private final List<ParsedTable> modTables = new ArrayList<>();
+        private final List<ParsedTable> mixinTables = new ArrayList<>();
+        private final List<Issue> issues = new ArrayList<>();
+        private final List<UmIr.UnmappedDeclaration> unmapped = new ArrayList<>();
+        private final Map<String, Integer> owners = new TreeMap<>();
+
+        private Kind kind = Kind.TOP_LEVEL;
+        private String name = "";
+        private boolean arrayOfTables;
+        private int startLine = 1;
+        private int endLine = 1;
+        private Map<String, Field> fields = new TreeMap<>();
+
+        ScanBuilder(String toml) {
+            this.toml = toml;
+            this.lines = toml.lines().toList();
+            this.view = new ArrayList<>(Collections.nCopies(lines.size(), ""));
+        }
+
+        Scan build() {
+            for (NeoForgeModsToml.Statement statement : NeoForgeModsToml.scan(toml)) {
+                switch (statement) {
+                    case NeoForgeModsToml.Statement.Table table -> openTable(table);
+                    case NeoForgeModsToml.Statement.BrokenHeader broken -> {
+                        closeTable();
+                        kind = Kind.UNSUPPORTED;
+                        issues.add(new Issue(
+                                "NEOFORGE_MOD_METADATA_INVALID",
+                                MODS_TOML + " 第 " + broken.lineNumber() + " 行不是合法的表头：" + broken.problem(),
+                                List.of(MODS_TOML + "#line " + broken.lineNumber())));
                     }
-                    view.set(table.startLine - 1, lines.get(table.startLine - 1));
-                    for (Line line : table.lines) {
-                        view.set(line.lineNumber - 1, line.raw);
-                    }
-                } else {
-                    unmapped.add(new UmIr.UnmappedDeclaration(
-                            table.header(),
-                            table.pointer(),
-                            table.arrayOfTables
-                                    ? "v1 只承接 [[mods]]、[[mixins]] 与 [[dependencies.<modid>]]；" + table.header()
-                                            + " 的行为语义没有等价表达，忽略等于静默丢弃声明"
-                                    : "v1 只承接数组表 [[mods]]/[[mixins]]/[[dependencies.<modid>]]；单表 "
-                                            + table.header() + " 不做形式推断，忽略等于静默丢弃声明"));
+                    case NeoForgeModsToml.Statement.Field field -> acceptField(field);
                 }
             }
+            closeTable();
             return new Scan(
                     List.copyOf(modTables),
                     List.copyOf(mixinTables),
@@ -541,22 +740,151 @@ public final class NeoForgeConverter {
                     String.join("\n", view));
         }
 
-        private static void classifyTopLevel(
-                MutableTable table, List<Issue> issues, List<UmIr.UnmappedDeclaration> unmapped) {
-            for (Line line : table.contentLines()) {
-                switch (NeoForgeModsToml.readAssignment(line.raw)) {
-                    case NeoForgeModsToml.Assignment.Invalid invalid -> issues.add(new Issue(
-                            "NEOFORGE_MOD_METADATA_INVALID",
-                            MODS_TOML + " 第 " + line.lineNumber + " 行不是可解析的键值对：" + invalid.problem(),
-                            List.of(MODS_TOML + "#line " + line.lineNumber)));
-                    case NeoForgeModsToml.Assignment.Values values ->
-                        classifyTopLevelKey(values, line.lineNumber, unmapped);
+        private void openTable(NeoForgeModsToml.Statement.Table table) {
+            closeTable();
+            kind = classify(table);
+            name = table.name();
+            arrayOfTables = table.arrayOfTables();
+            startLine = table.lineNumber();
+            endLine = table.lineNumber();
+            fields = new TreeMap<>();
+            if (kind == Kind.DEPENDENCIES) {
+                String owner = name.substring(DEPENDENCIES_PREFIX.length()).strip();
+                if (isBareModId(owner)) {
+                    owners.putIfAbsent(owner, table.lineNumber());
                 }
+                view.set(table.lineNumber() - 1, lines.get(table.lineNumber() - 1));
             }
         }
 
-        private static void classifyTopLevelKey(
-                NeoForgeModsToml.Assignment.Values values, int lineNumber, List<UmIr.UnmappedDeclaration> unmapped) {
+        private static Kind classify(NeoForgeModsToml.Statement.Table table) {
+            if (!table.arrayOfTables()) {
+                return Kind.UNSUPPORTED;
+            }
+            if ("mods".equals(table.name())) {
+                return Kind.MODS;
+            }
+            if ("mixins".equals(table.name())) {
+                return Kind.MIXINS;
+            }
+            if (table.name().startsWith(DEPENDENCIES_PREFIX)) {
+                return Kind.DEPENDENCIES;
+            }
+            return Kind.UNSUPPORTED;
+        }
+
+        private void acceptField(NeoForgeModsToml.Statement.Field field) {
+            endLine = Math.max(endLine, field.lastLine());
+            if (kind == Kind.TOP_LEVEL) {
+                acceptTopLevel(field);
+            } else if (kind == Kind.MODS || kind == Kind.MIXINS) {
+                acceptMappedField(field);
+            } else if (kind == Kind.DEPENDENCIES) {
+                for (int line = field.firstLine(); line <= field.lastLine(); line++) {
+                    view.set(line - 1, lines.get(line - 1));
+                }
+            }
+            // Kind.UNSUPPORTED：整个区块已由一条区块级未映射声明覆盖，区块内键值不再重复定责。
+        }
+
+        private void closeTable() {
+            if (kind == Kind.MODS || kind == Kind.MIXINS) {
+                for (String required : REQUIRED_KEYS.getOrDefault(name, Set.of())) {
+                    if (!fields.containsKey(required)) {
+                        issues.add(new Issue(
+                                "NEOFORGE_MOD_METADATA_MISSING_FIELD",
+                                header() + " 块（第 " + startLine + " 行）缺少必填字段 " + required + "（"
+                                        + REQUIRED_REASONS.get(required) + "）",
+                                List.of(MODS_TOML + "#line " + startLine)));
+                    }
+                }
+                ParsedTable parsed = new ParsedTable(name, startLine, Map.copyOf(fields));
+                if (kind == Kind.MODS) {
+                    modTables.add(parsed);
+                } else {
+                    mixinTables.add(parsed);
+                }
+            } else if (kind == Kind.UNSUPPORTED) {
+                unmapped.add(new UmIr.UnmappedDeclaration(header(), pointer(), unsupportedReason()));
+            }
+            kind = Kind.TOP_LEVEL;
+            fields = new TreeMap<>();
+        }
+
+        private void acceptTopLevel(NeoForgeModsToml.Statement.Field field) {
+            switch (field.assignment()) {
+                case NeoForgeModsToml.Assignment.Values values ->
+                    classifyTopLevelKey(values, field.firstLine());
+                case NeoForgeModsToml.Assignment.NonText nonText -> {
+                    if (!TOP_LEVEL_PLATFORM_KEYS.contains(nonText.key())) {
+                        unmapped.add(new UmIr.UnmappedDeclaration(
+                                nonText.key(),
+                                MODS_TOML + "#line " + field.firstLine(),
+                                "顶层键 " + nonText.key() + " = " + nonText.literal() + " 是 TOML "
+                                        + nonText.type().label() + " 字面量：v1 没有该顶层键的映射，其行为语义会随搬运丢失"));
+                    }
+                }
+                case NeoForgeModsToml.Assignment.MalformedLine malformed -> issues.add(new Issue(
+                        "NEOFORGE_MOD_METADATA_INVALID",
+                        MODS_TOML + " 第 " + field.firstLine() + " 行不是可解析的键值对：" + malformed.problem(),
+                        List.of(MODS_TOML + "#line " + field.firstLine())));
+                case NeoForgeModsToml.Assignment.MalformedValue malformed -> issues.add(new Issue(
+                        "NEOFORGE_MOD_METADATA_INVALID",
+                        MODS_TOML + " 第 " + field.firstLine() + " 行的字段 " + malformed.key() + " 取值无法读取："
+                                + malformed.problem(),
+                        List.of(MODS_TOML + "#line " + field.firstLine())));
+            }
+        }
+
+        private void acceptMappedField(NeoForgeModsToml.Statement.Field field) {
+            Set<String> mappedOrPresentational = kind == Kind.MODS ? MODS_KEYS : MIXINS_KEYS;
+            String pointer = MODS_TOML + "#line " + field.firstLine();
+            switch (field.assignment()) {
+                case NeoForgeModsToml.Assignment.Values values -> {
+                    Field previous = fields.put(values.key(), new Field(values.value(), field.firstLine()));
+                    if (previous != null) {
+                        issues.add(new Issue(
+                                "NEOFORGE_MOD_METADATA_INVALID",
+                                header() + " 块（第 " + startLine + " 行）内重复声明字段 " + values.key()
+                                        + "，TOML 不允许同表重复键",
+                                List.of(pointer)));
+                    }
+                    if (!mappedOrPresentational.contains(values.key())) {
+                        unmapped.add(new UmIr.UnmappedDeclaration(
+                                header() + "." + values.key(),
+                                pointer,
+                                "v1 没有 " + header() + " 的键 " + values.key() + " 的映射，其行为语义会随搬运丢失"));
+                    }
+                }
+                case NeoForgeModsToml.Assignment.NonText nonText -> {
+                    if (mappedOrPresentational.contains(nonText.key())) {
+                        issues.add(new Issue(
+                                "NEOFORGE_MOD_METADATA_INVALID",
+                                header() + " 的键 " + nonText.key() + " 取值 " + nonText.literal() + " 是 TOML "
+                                        + nonText.type().label() + " 字面量，而该字段要求字符串",
+                                List.of(pointer)));
+                    } else {
+                        unmapped.add(new UmIr.UnmappedDeclaration(
+                                header() + "." + nonText.key(),
+                                pointer,
+                                "v1 没有 " + header() + " 的键 " + nonText.key() + " 的映射（实测为 TOML "
+                                        + nonText.type().label() + " 字面量），其行为语义会随搬运丢失"));
+                    }
+                }
+                case NeoForgeModsToml.Assignment.MalformedLine malformed -> issues.add(new Issue(
+                        "NEOFORGE_MOD_METADATA_INVALID",
+                        MODS_TOML + " 第 " + field.firstLine() + " 行（" + header() + " 块内）不是可解析的键值对："
+                                + malformed.problem(),
+                        List.of(pointer)));
+                case NeoForgeModsToml.Assignment.MalformedValue malformed -> issues.add(new Issue(
+                        "NEOFORGE_MOD_METADATA_INVALID",
+                        MODS_TOML + " 第 " + field.firstLine() + " 行（" + header() + " 块内）的字段 " + malformed.key()
+                                + " 取值无法读取：" + malformed.problem(),
+                        List.of(pointer)));
+            }
+        }
+
+        private void classifyTopLevelKey(NeoForgeModsToml.Assignment.Values values, int lineNumber) {
             String pointer = MODS_TOML + "#line " + lineNumber;
             if ("modLoader".equals(values.key())) {
                 if (!DEFAULT_LOADER.equals(values.value())) {
@@ -583,47 +911,22 @@ public final class NeoForgeConverter {
                     values.key(), pointer, "v1 没有顶层键 " + values.key() + " 的映射，其行为语义会随搬运丢失"));
         }
 
-        private static ParsedTable parseTable(
-                MutableTable table,
-                Set<String> mappedOrPresentational,
-                List<Issue> issues,
-                List<UmIr.UnmappedDeclaration> unmapped) {
-            Map<String, Field> fields = new TreeMap<>();
-            for (Line line : table.contentLines()) {
-                switch (NeoForgeModsToml.readAssignment(line.raw)) {
-                    case NeoForgeModsToml.Assignment.Invalid invalid -> issues.add(new Issue(
-                            "NEOFORGE_MOD_METADATA_INVALID",
-                            MODS_TOML + " 第 " + line.lineNumber + " 行（" + table.header() + " 块内）不是可解析的键值对："
-                                    + invalid.problem(),
-                            List.of(MODS_TOML + "#line " + line.lineNumber)));
-                    case NeoForgeModsToml.Assignment.Values values -> {
-                        Field previous = fields.put(values.key(), new Field(values.value(), line.lineNumber));
-                        if (previous != null) {
-                            issues.add(new Issue(
-                                    "NEOFORGE_MOD_METADATA_INVALID",
-                                    table.header() + " 块（第 " + table.startLine + " 行）内重复声明字段 "
-                                            + values.key() + "，TOML 不允许同表重复键",
-                                    List.of(MODS_TOML + "#line " + line.lineNumber)));
-                        }
-                        if (!mappedOrPresentational.contains(values.key())) {
-                            unmapped.add(new UmIr.UnmappedDeclaration(
-                                    table.header() + "." + values.key(),
-                                    MODS_TOML + "#line " + line.lineNumber,
-                                    "v1 没有 " + table.header() + " 的键 " + values.key() + " 的映射，其行为语义会随搬运丢失"));
-                        }
-                    }
-                }
-            }
-            for (String required : REQUIRED_KEYS.getOrDefault(table.name, Set.of())) {
-                if (!fields.containsKey(required)) {
-                    issues.add(new Issue(
-                            "NEOFORGE_MOD_METADATA_MISSING_FIELD",
-                            table.header() + " 块（第 " + table.startLine + " 行）缺少必填字段 " + required + "（"
-                                    + REQUIRED_REASONS.get(required) + "）",
-                            List.of(MODS_TOML + "#line " + table.startLine)));
-                }
-            }
-            return new ParsedTable(table.name, table.startLine, Map.copyOf(fields));
+        private String header() {
+            return arrayOfTables ? "[[" + name + "]]" : "[" + name + "]";
+        }
+
+        private String pointer() {
+            return endLine == startLine
+                    ? MODS_TOML + "#line " + startLine
+                    : MODS_TOML + "#lines " + startLine + "-" + endLine;
+        }
+
+        private String unsupportedReason() {
+            return arrayOfTables
+                    ? "v1 只承接 [[mods]]、[[mixins]] 与 [[dependencies.<modid>]]；" + header()
+                            + " 的行为语义没有等价表达，忽略等于静默丢弃声明"
+                    : "v1 只承接数组表 [[mods]]/[[mixins]]/[[dependencies.<modid>]]；单表 " + header()
+                            + " 不做形式推断，忽略等于静默丢弃声明";
         }
 
         private static boolean isBareModId(String candidate) {
@@ -631,64 +934,7 @@ public final class NeoForgeConverter {
                     && candidate.chars().allMatch(ch -> Character.isLetterOrDigit(ch) || ch == '_' || ch == '-');
         }
     }
-
-    /** 一个 {@code [[...]]}（或单表 {@code [...]}）区块，行号保持 1 基、与制品原文一致。 */
-    private static final class MutableTable {
-
-        private final String name;
-        private final boolean arrayOfTables;
-        private final int startLine;
-        private final List<Line> lines = new ArrayList<>();
-        private int endLine;
-
-        private MutableTable(String name, boolean arrayOfTables, int startLine) {
-            this.name = name;
-            this.arrayOfTables = arrayOfTables;
-            this.startLine = startLine;
-            this.endLine = startLine;
-        }
-
-        static List<MutableTable> split(List<String> lines) {
-            List<MutableTable> tables = new ArrayList<>();
-            MutableTable current = new MutableTable("", false, 1);
-            for (int index = 0; index < lines.size(); index++) {
-                String probe = lines.get(index).strip();
-                if (!probe.startsWith("[")) {
-                    current.lines.add(new Line(index + 1, lines.get(index)));
-                    current.endLine = index + 1;
-                    continue;
-                }
-                tables.add(current);
-                boolean array = probe.startsWith("[[");
-                String body = probe.substring(array ? 2 : 1);
-                int close = body.indexOf(array ? "]]" : "]");
-                String name = close >= 0 ? body.substring(0, close).strip() : "";
-                current = new MutableTable(name, array, index + 1);
-            }
-            tables.add(current);
-            return tables;
-        }
-
-        List<Line> contentLines() {
-            return lines.stream()
-                    .filter(line -> !line.raw.strip().isEmpty())
-                    .filter(line -> !line.raw.strip().startsWith("#"))
-                    .toList();
-        }
-
-        String header() {
-            return arrayOfTables ? "[[" + name + "]]" : "[" + name + "]";
-        }
-
-        String pointer() {
-            return endLine == startLine
-                    ? MODS_TOML + "#line " + startLine
-                    : MODS_TOML + "#lines " + startLine + "-" + endLine;
-        }
-    }
-
-    private record Line(int lineNumber, String raw) {}
-
+    /** 一个已映射区块的字段：取值与它出现的物理行号。 */
     private record Field(String value, int lineNumber) {}
 
     /** 一个已解析的区块：字段按键名索引，行号用于生成定位指针。 */
@@ -706,30 +952,45 @@ public final class NeoForgeConverter {
     /** 结构级问题：定责到本制品内部，带定位指针。 */
     private record Issue(String code, String detail, List<String> locations) {}
 
+    /** 一个构造器的字节码事实：可见性 + 实测描述符。 */
+    private record ConstructorFact(String visibility, String descriptor) {
+
+        boolean isPublic() {
+            return "public".equals(visibility);
+        }
+
+        String render() {
+            return visibility + " <init>" + descriptor;
+        }
+    }
+
     /** 一个带 {@code @Mod} 注解的类的字节码事实。 */
     private record ModClass(
             String className,
             String entry,
             String annotationValue,
             boolean annotated,
-            boolean hasPublicNoArgConstructor,
-            List<String> constructors) {
+            List<ConstructorFact> constructors) {
 
         static ModClass read(String entry, byte[] classBytes) {
             ModClassVisitor visitor = new ModClassVisitor(entry);
             new ClassReader(classBytes).accept(visitor, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG);
             return visitor.finish();
         }
+
+        /** 全部 public 构造器，按描述符排序（确定性）。 */
+        List<ConstructorFact> publicConstructors() {
+            return constructors.stream().filter(ConstructorFact::isPublic).toList();
+        }
     }
 
     private static final class ModClassVisitor extends ClassVisitor {
 
         private final String entry;
-        private final List<String> constructors = new ArrayList<>();
+        private final List<ConstructorFact> constructors = new ArrayList<>();
         private String className = "";
         private String annotationValue;
         private boolean annotated;
-        private boolean publicNoArgConstructor;
 
         ModClassVisitor(String entry) {
             super(Opcodes.ASM9);
@@ -762,35 +1023,29 @@ public final class NeoForgeConverter {
         public MethodVisitor visitMethod(
                 int access, String name, String descriptor, String signature, String[] exceptions) {
             if ("<init>".equals(name)) {
-                constructors.add(visibilities(access) + "<init>" + descriptor);
-                if (INIT_DESCRIPTOR.equals(descriptor) && (access & Opcodes.ACC_PUBLIC) != 0) {
-                    publicNoArgConstructor = true;
-                }
+                constructors.add(new ConstructorFact(visibility(access), descriptor));
             }
             return null;
         }
 
         ModClass finish() {
-            return new ModClass(
-                    className,
-                    entry,
-                    annotationValue,
-                    annotated,
-                    publicNoArgConstructor,
-                    List.copyOf(new java.util.TreeSet<>(constructors)));
+            List<ConstructorFact> sorted = new ArrayList<>(constructors);
+            sorted.sort(Comparator.comparing(ConstructorFact::descriptor)
+                    .thenComparing(ConstructorFact::visibility));
+            return new ModClass(className, entry, annotationValue, annotated, List.copyOf(sorted));
         }
 
-        private static String visibilities(int access) {
+        private static String visibility(int access) {
             if ((access & Opcodes.ACC_PUBLIC) != 0) {
-                return "public ";
+                return "public";
             }
             if ((access & Opcodes.ACC_PROTECTED) != 0) {
-                return "protected ";
+                return "protected";
             }
             if ((access & Opcodes.ACC_PRIVATE) != 0) {
-                return "private ";
+                return "private";
             }
-            return "package-private ";
+            return "package-private";
         }
     }
 }

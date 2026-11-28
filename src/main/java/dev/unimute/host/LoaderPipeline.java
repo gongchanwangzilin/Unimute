@@ -7,6 +7,7 @@ import dev.unimute.depend.NeoForgeModsToml;
 import dev.unimute.failure.Attribution;
 import dev.unimute.failure.FailureClassifier;
 import dev.unimute.failure.LoadRefusal;
+import dev.unimute.failure.RefusalTally;
 import dev.unimute.failure.Refusals;
 import dev.unimute.ir.UmIr;
 import dev.unimute.preflight.InjectionTargetRegistry;
@@ -43,7 +44,20 @@ public final class LoaderPipeline {
         record Planned(List<String> modIds, MixinPreflight.Plan plan) implements Verdict {}
 
         /** 拒绝时给出全部拒绝记录（定序），不返回任何部分计划。 */
-        record Refused(List<LoadRefusal> refusals) implements Verdict {}
+        record Refused(List<LoadRefusal> refusals) implements Verdict {
+
+            public Refused {
+                refusals = List.copyOf(refusals);
+            }
+
+            /**
+             * 拒绝的固定口径统计：能力缺口（我们没实现/没索引）与真实的加载器缺陷、模组缺陷、冲突分开计数，
+             * 缺口绝不并入 {@link RefusalTally.Bucket#LOADER_DEFECT}（CLS-005 的默认拒绝不是缺陷证据）。
+             */
+            public RefusalTally tally() {
+                return RefusalTally.of(refusals);
+            }
+        }
     }
 
     public static Verdict loadAgainstHostJar(List<Path> modJars, Path hostJar) throws IOException {

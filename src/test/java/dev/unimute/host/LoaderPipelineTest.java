@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.unimute.failure.FailureKind;
+import dev.unimute.failure.RefusalTally;
 import dev.unimute.ir.UmIr;
 import dev.unimute.preflight.MixinPreflight;
 import dev.unimute.testsupport.ModJarBuilder;
@@ -175,6 +176,35 @@ class LoaderPipelineTest {
         assertEquals(FailureKind.MOD_DEFECT, refused.refusals().get(0).kind());
         assertTrue(refused.refusals().get(0).detail().contains("fabric.mod.json"));
         assertTrue(refused.refusals().get(0).detail().contains("META-INF/neoforge.mods.toml"));
+    }
+
+    @Test
+    void gapRefusalsAreCountedSeparatelyFromLoaderDefects(@TempDir Path directory) throws IOException {
+        Path host = hostJarWithout(directory.resolve("host"), List.of(MINECRAFT_ENTRY));
+        Path mod = ModJarBuilder.minimalFabricMod(directory.resolve("mods"));
+
+        LoaderPipeline.Verdict.Refused refused = assertInstanceOf(
+                LoaderPipeline.Verdict.Refused.class, LoaderPipeline.loadAgainstHostJar(List.of(mod), host));
+
+        RefusalTally tally = refused.tally();
+        assertEquals(1, tally.count(RefusalTally.Bucket.CAPABILITY_GAP), "类缺失属能力缺口（CLS-005）");
+        assertEquals(0, tally.count(RefusalTally.Bucket.LOADER_DEFECT), "缺口不得并入加载器缺陷计数");
+        assertEquals(0, tally.count(RefusalTally.Bucket.MOD_DEFECT));
+        assertEquals(1, tally.total());
+    }
+
+    @Test
+    void modSideRefusalsDoNotEnterTheGapBucket(@TempDir Path directory) throws IOException {
+        Path host = hostJarWithout(directory.resolve("host"), List.of());
+        Path broken = ModJarBuilder.fabricModMissingVersion(directory.resolve("mods"));
+
+        LoaderPipeline.Verdict.Refused refused = assertInstanceOf(
+                LoaderPipeline.Verdict.Refused.class, LoaderPipeline.loadAgainstHostJar(List.of(broken), host));
+
+        RefusalTally tally = refused.tally();
+        assertEquals(0, tally.count(RefusalTally.Bucket.CAPABILITY_GAP), "模组自身缺陷不是能力缺口");
+        assertEquals(1, tally.count(RefusalTally.Bucket.MOD_DEFECT));
+        assertEquals(0, tally.count(RefusalTally.Bucket.LOADER_DEFECT));
     }
 
     /** 宿主 jar：包含 MinecraftClient（可选包含 tick 方法），用来区分“类缺失”与“成员缺失”。 */

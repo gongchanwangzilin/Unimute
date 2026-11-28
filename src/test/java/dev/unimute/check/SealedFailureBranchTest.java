@@ -39,8 +39,8 @@ class SealedFailureBranchTest {
         }
 
         assertEquals(expectedMarkers(fixture), actual, () -> "发现与样本标记不一致: " + findings);
-        assertEquals(5, findings.size(), () -> "SealedViolations 的发现数不符: " + findings);
-        assertEquals(5, count(findings, RuleId.SC007), "三种违规形态共 5 条");
+        assertEquals(8, findings.size(), () -> "SealedViolations 的发现数不符: " + findings);
+        assertEquals(8, count(findings, RuleId.SC007), "四种违规形态共 8 条");
     }
 
     @Test
@@ -72,6 +72,49 @@ class SealedFailureBranchTest {
     void compliantSealedSwitchesProduceNoFindings() throws IOException {
         List<Finding> findings = StaticCheckRunner.check(List.of(GAP.resolve("SealedCleanSample.java")));
         assertEquals(List.of(), findings, "default -> throw 与全量覆盖都属于合法形态，误报会让规则只能靠豁免绕过");
+    }
+
+    /**
+     * 缺陷 1 的回归证据：标签是 sealed 父类型时覆盖它的全部 permitted 子类型，不能再报「缺失分支」。
+     *
+     * <p>样本里同时断言父类型兜底与传递展开的两种写法存在，否则这条测试会因为样本被删而空转。
+     */
+    @Test
+    void parentTypeFallbackCountsAsCoveringEveryPermittedSubtype() throws IOException {
+        Path fixture = GAP.resolve("SealedCleanSample.java");
+        String source = Files.readString(fixture, StandardCharsets.UTF_8);
+        assertTrue(source.contains("case Verdict other ->"), "样本必须保留父类型兜底写法");
+        assertTrue(source.contains("case Tree tree ->"), "样本必须保留跨层父类型兜底写法");
+
+        List<Finding> findings = StaticCheckRunner.check(List.of(fixture));
+        assertFalse(
+                findings.stream().anyMatch(finding -> finding.message().contains("缺失分支")),
+                () -> "父类型兜底覆盖全部 permitted 子类型，不得再报缺失分支: " + findings);
+        assertEquals(List.of(), findings, () -> "父类型兜底 + 传播属于合规写法: " + findings);
+    }
+
+    /**
+     * 缺陷 2 的回归证据：失败分支被一个字面量常量顶替时必须命中，且发现指向该 case 行。
+     *
+     * <p>期望样本给出三条：switch 表达式里的字符串常量、语句式里的 {@code return} 字面量、以及 null 常量。
+     */
+    @Test
+    void constantFallbackIsReportedOnTheCaseLine() throws IOException {
+        Path fixture = GAP.resolve("SealedViolations.java");
+        List<Finding> constant = StaticCheckRunner.check(List.of(fixture)).stream()
+                .filter(finding -> finding.message().contains("兜底常量"))
+                .toList();
+
+        assertEquals(3, constant.size(), () -> "用兜底常量顶替失败分支必须命中三处: " + constant);
+        for (Finding finding : constant) {
+            assertEquals(RuleId.SC007, finding.rule());
+            String line = sourceLine(fixture, finding.line());
+            assertTrue(
+                    line.contains("case Bad bad") || line.contains("\"fallback\"") || line.contains("null"),
+                    "常量兜底的发现必须指向产出常量的 case 行，实际指向: " + line);
+        }
+        Set<Long> lines = new LinkedHashSet<>(constant.stream().map(Finding::line).toList());
+        assertEquals(3, lines.size(), "三条常量兜底发现必须落在不同的 case 行上: " + constant);
     }
 
     @Test
@@ -108,7 +151,7 @@ class SealedFailureBranchTest {
                 expected.add(matcher.group(1) + "@" + (index + 1));
             }
         }
-        assertEquals(5, expected.size(), "样本里必须有三种形态的命中标记，否则这个测试等于没检查");
+        assertEquals(8, expected.size(), "样本里必须有四种形态的命中标记，否则这个测试等于没检查");
         return expected;
     }
 

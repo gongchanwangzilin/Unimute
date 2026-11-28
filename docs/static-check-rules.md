@@ -13,7 +13,7 @@
 | `SC004` | catch 块内以默认值兜底返回 | CLS-003 | 同上 |
 | `SC005` | `Objects.isNull(...)` / `Objects.nonNull(...)` 守卫分支静默退出或返回默认值 | CLS-003 | `src/test/resources/staticcheck/gap/GapViolations.java` |
 | `SC006` | `Optional.isEmpty()` / `Optional.isPresent()` 守卫分支静默退出或返回默认值 | CLS-003 | 同上 |
-| `SC007` | sealed 结果类型的失败分支未消费（default 不抛、覆盖不全、case 空体或仅 break） | CLS-015 | `src/test/resources/staticcheck/gap/SealedViolations.java` |
+| `SC007` | sealed 结果类型的失败分支未消费（default 不抛、覆盖不全、case 空体或仅 break、失败分支被兜底常量顶替） | CLS-015 | `src/test/resources/staticcheck/gap/SealedViolations.java` |
 
 第一轮声明的两个缺口里，`Objects.isNull/nonNull` 与 `Optional` 空值守卫在第二轮补上（SC005 / SC006），
 各自的命中样本、合规样本与范围边界样本都在 `src/test/resources/staticcheck/gap/` 下，由
@@ -66,20 +66,59 @@ SC007 把「丢掉」变成可判定的事实（条款 `CLS-015`）。
 1. **有 `default`，但 default 体没有 `throw`。** 未匹配的分支被静默吞掉（返回默认值、赋值、`break`、空体都算）。
    发现指向 `default` 行。
 2. **没有 `default`，且 case 标签没有覆盖索引里的全部 permitted 子类型。** 被漏掉的子类型即被丢弃的失败分支；
-   发现指向 `switch` 行，并在消息里列出缺失的子类型（按全名排序）。
+   发现指向 `switch` 行，并在消息里列出缺失的子类型（按全名排序）。「覆盖」按传递展开计算，见下一节。
 3. **某个 case 匹配了却不处理。** case 体为空、或只有 `break` / 空语句即违规；发现指向该 case 行。
    规则式（`->`）case 的空体一律违规；语句式（`:`）case 的空体若是标签分组的落穿
    （`case A: case B: 处理;`），由下一个 case 处理，不报。
+4. **某个 case 匹配了，却只产出一个常量。** case 体是单一常量产出，即匹配到的结果被一个兜底常量顶替，
+   失败分支连同它的原因被静默丢弃。发现指向该 case 行。常量产出的精确边界：
+   - 规则式：体就是字面量表达式本身，如 `case Failed failed -> "fallback";`；
+   - 语句式：体是 `return <字面量>;` / `yield <字面量>;`，如 `case Failed failed: return "fallback";`；
+   - 字面量 = 字符串 / 整数 / 长整 / 浮点 / 双精度 / 字符 / 布尔 / `null` 字面量（外层括号忽略）。
+
+   这一形态的判定**与绑定变量是否被使用无关**：常量本来就不使用绑定变量，正因为它不使用，
+   失败原因才被丢弃。反过来，分支体调用了绑定变量的方法或读它的字段，就不属于这个形态
+   （例如 `case Failed failed -> failed.reason();`）。该形态只对「标签覆盖到某个 permitted 子类型」的 case 生效，
+   标签不属于 sealed 类型的父子体系时（例如外层 `String` switch 的 `case "a" -> "handled";`）不判定。
+
+### 覆盖判定：沿 permitted 边传递展开
+
+一个 case 标签覆盖的类型是「**标签类型自身 ∪ 它沿 permitted 边传递展开的全部子类型**」，
+再与 switch 的 sealed 类型的 permitted 集合求交。因此父类型兜底是合规的全覆盖写法：
+
+```java
+sealed interface Step permits Done, Failed, Retry {}
+
+return switch (step) {
+    case Done done -> done.value();
+    case Failed failed -> throw new IllegalStateException(failed.reason());
+    case Step other -> throw new IllegalStateException("unexpected: " + other); // 覆盖 Done/Failed/Retry
+};
+```
+
+传递展开的必要性在于标签可以是任意一层父类型：`sealed interface Tree permits Leaf, Group` 且
+`sealed interface Group extends Tree permits PairGroup, SingleGroup` 时，对 `switch (group)` 使用
+`case Tree tree ->` 要沿 `Tree → Group → PairGroup / SingleGroup` 展开两层才能得到 `Group` 的全集。
+
+标签类型的解析只在索引内有意义：
+
+- 候选是索引里全部声明的全名，按包名、显式导入、简单名规则匹配；匹配到多个（歧义）时不判定该标签的覆盖；
+- 只有「能覆盖到本 sealed 类型某个 permitted 子类型」的候选才被采用，所以 `java.lang.String` 与索引外的
+  第三方类型天然是空集——它们覆盖不到任何 permitted 子类型；
+- 解析不到或有歧义时按空集处理，与「这个标签没覆盖什么」等价。
 
 ### 通过的形态
 
 - `default -> throw ...`、`default: throw ...;`，以及 `default -> { ...; throw ...; }`（throw 在 case 体顶层）；
 - 无 `default` 但 case 覆盖全部 permitted 子类型（含一个 case 同时列出多个标签：`case Ok ok, Bad bad -> ...`）；
+- **父类型兜底**：`case Step other -> throw ...`（或体内调用拒绝汇 / 正常处理），即使没有逐个子类型列出；
 - 语句式落穿分组与「处理语句 + break」。
 
-合规样本见 `src/test/resources/staticcheck/gap/SealedCleanSample.java`，三种违规形态的命中样本见
-`SealedViolations.java`，两者都由 `dev.unimute.check.SealedFailureBranchTest` 断言（命中行集合与
-`// expect: SC007` 标记逐项相等，少报、多报、指错行都失败）。
+合规样本见 `src/test/resources/staticcheck/gap/SealedCleanSample.java`（含父类型兜底与传递展开），四种违规形态的命中样本见
+`SealedViolations.java`（含常量兜底的三条），范围边界样本见 `SealedOutOfScope.java`，三者都由
+`dev.unimute.check.SealedFailureBranchTest` 断言（命中行集合与 `// expect: SC007` 标记逐项相等，
+少报、多报、指错行都失败）。父类型兜底与常量兜底各有一个专门的方法：
+`parentTypeFallbackCountsAsCoveringEveryPermittedSubtype` 与 `constantFallbackIsReportedOnTheCaseLine`。
 
 ### 跨文件 sealed 索引
 
@@ -87,6 +126,7 @@ sealed 与 permitted 子类型可能分散在不同文件里，单个编译单�
 **解析完全部单元之后**一次性构建（`RuleScanner.SealedIndex.of`），再分发给每个单元的扫描：
 
 - 索引键是 sealed 类型的全名，值是 permitted 子类型的全名集合（`permits` 子句解析结果）；
+- 索引同时登记全部声明的全名，case 标签的父类型兜底靠它解析成全名，再沿 permitted 边展开；
 - 没有 `permits` 子句时，用密封类型体内的嵌套子类型补齐；
 - 索引按全名排序、permitted 集合去重排序，结果与文件遍历顺序无关（确定性）；
 - 任何一个 permitted 子类型解析不到，该 sealed 类型整体不进索引——覆盖度不可判定就不判定，
@@ -104,6 +144,12 @@ sealed 与 permitted 子类型可能分散在不同文件里，单个编译单�
 - **类型名解析有歧义时不判定**：多个同名候选（例如不同包下的 `Result`）且没有 import / 包 / 外层类可以消歧时，
   规则返回「不判定」，而不是挑一个。
 - **`default` 体只认顶层 `throw` 语句存在**，不对异常类型做语义判定；嵌套在 `if` 里的 `throw` 不算覆盖。
+- **常量兜底只认语法字面量**。`case Failed failed -> DEFAULT_REASON;`（常量字段）、
+  `-> someMethod();`、`-> flag ? "a" : "b";`、`-> String.valueOf(code);` 都不推断取值，
+  因此不判为常量兜底。要把这些形态一并覆盖，需要在分支体里显式写出字面量，或直接抛出 / 调用拒绝汇。
+- **`case null` 标签不参与覆盖与常量兜底**：标签文本不是类型名，覆盖集为空，只保留「空体或仅 break」的判定。
+- **父类型兜底要求标签类型能被索引解析**：标签写成索引外的第三方父类型（不在本次检查的输入集合里）时解析不到，
+  覆盖集为空，会按覆盖不全报出缺失分支——这是「不确定时默认拒绝」的方向安全选择。
 - 判定是纯语法的：不追踪数据流，也不判断 `throw` 是否可达。
 
 ## 唯一合法的失败出路

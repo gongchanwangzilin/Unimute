@@ -31,12 +31,15 @@ import com.sun.source.tree.ThrowTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.UnaryTree;
 import com.sun.source.tree.VariableTree;
+import com.sun.source.tree.YieldTree;
 import com.sun.source.util.SourcePositions;
 import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
 import com.sun.source.util.TreeScanner;
 import com.sun.source.util.Trees;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -68,6 +71,16 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
             List.of("Objects.nonNull", "java.util.Objects.nonNull");
     private static final List<String> OPTIONAL_FACTORIES =
             List.of("Optional.of", "Optional.ofNullable", "java.util.Optional.of", "java.util.Optional.ofNullable");
+    /** 语法可判定的常量产出：字面量。方法调用、变量、运算结果都不在其列。 */
+    private static final Set<Tree.Kind> LITERAL_KINDS = Set.of(
+            Tree.Kind.STRING_LITERAL,
+            Tree.Kind.INT_LITERAL,
+            Tree.Kind.LONG_LITERAL,
+            Tree.Kind.FLOAT_LITERAL,
+            Tree.Kind.DOUBLE_LITERAL,
+            Tree.Kind.CHAR_LITERAL,
+            Tree.Kind.BOOLEAN_LITERAL,
+            Tree.Kind.NULL_LITERAL);
 
     private final CompilationUnitTree unit;
     private final Trees trees;
@@ -170,11 +183,12 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
     }
 
     /**
-     * SC007 的三种判定形态（范围限制见 docs/static-check-rules.md）：
+     * SC007 的四种判定形态（范围限制见 docs/static-check-rules.md）：
      * <ol>
      *   <li>有 default，但 default 体里没有 throw —— 未匹配到的分支被静默丢弃；</li>
      *   <li>没有 default，且 case 未覆盖索引里的全部 permitted 子类型 —— 分支被丢弃；</li>
-     *   <li>某个 case 体为空或只有 break —— 匹配了却不处理。</li>
+     *   <li>某个 case 体为空或只有 break —— 匹配了却不处理；</li>
+     *   <li>某个 case 体只产出一个字面量常量 —— 匹配到的结果被一个兜底常量顶替。</li>
      * </ol>
      */
     private void inspectSealedSwitch(ExpressionTree selector, List<? extends CaseTree> cases, Tree switchTree) {
@@ -214,14 +228,32 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
         }
         for (int index = 0; index < cases.size(); index++) {
             CaseTree caseTree = cases.get(index);
-            if (!isDefaultCase(caseTree)
-                    && isDroppedBody(caseBody(caseTree), mayFallThrough(caseTree, index, cases.size()))) {
+            if (isDefaultCase(caseTree)) {
+                continue;
+            }
+            List<? extends Tree> body = caseBody(caseTree);
+            if (isDroppedBody(body, mayFallThrough(caseTree, index, cases.size()))) {
                 report(
                         RuleId.SC007,
                         caseTree,
                         "sealed 结果类型 " + sealed.relativeName() + " 的 case 分支未处理匹配到的结果（空体或仅 break）");
+            } else if (isConstantPlaceholder(body) && coversSealedResult(sealed, caseTree)) {
+                report(
+                        RuleId.SC007,
+                        caseTree,
+                        "sealed 结果类型 " + sealed.relativeName()
+                                + " 的 case 分支只产出一个常量：匹配到的结果被兜底常量顶替，失败分支被静默丢弃");
             }
         }
+    }
+
+    /** 该 case 的标签覆盖到至少一个 permitted 子类型；标签不是 sealed 子类型/父类型时不在常量兜底形态内。 */
+    private boolean coversSealedResult(SealedIndex.SealedType sealed, CaseTree caseTree) {
+        return caseTree.getLabels().stream()
+                .filter(label -> label.getKind() != Tree.Kind.DEFAULT_CASE_LABEL)
+                .anyMatch(label -> !sealedIndex
+                        .coveredPermitted(sealed, labelTypeName(label), unit)
+                        .isEmpty());
     }
 
     /** 语句式 case 的空体可以靠落穿交给下一个 case 处理；规则式 case 与末尾 case 没有落穿对象。 */
@@ -234,7 +266,7 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
         for (CaseTree caseTree : cases) {
             for (CaseLabelTree label : caseTree.getLabels()) {
                 if (label.getKind() != Tree.Kind.DEFAULT_CASE_LABEL) {
-                    sealedIndex.matchPermitted(sealed, labelTypeName(label), unit).ifPresent(covered::add);
+                    covered.addAll(sealedIndex.coveredPermitted(sealed, labelTypeName(label), unit));
                 }
             }
         }
@@ -273,6 +305,32 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
         }
         return body.stream()
                 .allMatch(statement -> statement instanceof BreakTree || statement instanceof EmptyStatementTree);
+    }
+
+    /**
+     * case 体是否「用一个常量顶替匹配到的结果」：体只由一个语法常量产出构成 —— 字面量表达式，
+     * 或 {@code return}/{@code yield} 一个字面量。只认语法可判定的常量，不推断方法调用或变量的取值。
+     */
+    private static boolean isConstantPlaceholder(List<? extends Tree> body) {
+        return body.size() == 1 && isConstantProduction(body.get(0));
+    }
+
+    private static boolean isConstantProduction(Tree statement) {
+        if (statement instanceof ReturnTree returnTree) {
+            return returnTree.getExpression() != null && isLiteral(returnTree.getExpression());
+        }
+        if (statement instanceof YieldTree yieldTree) {
+            return isLiteral(yieldTree.getValue());
+        }
+        return statement instanceof ExpressionTree expression && isLiteral(expression);
+    }
+
+    private static boolean isLiteral(ExpressionTree expression) {
+        ExpressionTree candidate = expression;
+        while (candidate instanceof ParenthesizedTree parenthesized) {
+            candidate = parenthesized.getExpression();
+        }
+        return LITERAL_KINDS.contains(candidate.getKind());
     }
 
     /** case 标签里的类型名文本：{@code Ok ok} → {@code Ok}，{@code Result.Refused r} → {@code Result.Refused}。 */
@@ -561,6 +619,9 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
      *
      * <p>permitted 子类型有任何一个解析不到时，该 sealed 类型整体不进索引：覆盖度不可判定，就不做判定
      * （不确定时默认拒绝，而不是猜一个覆盖集）。
+     *
+     * <p>覆盖判定沿 permitted 边传递展开：一个 case 标签覆盖的类型是「标签类型自身 ∪ 它的全部传递子类型」，
+     * 因此 {@code case Step other ->} 这种父类型兜底算覆盖 {@code Step} 的全部子类型。
      */
     static final class SealedIndex {
 
@@ -575,13 +636,19 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
         private record Declaration(String fqn, String packageName, String relativeName, ClassTree clazz) {}
 
         private final List<SealedType> types;
+        /** 索引里全部声明的全名（含非 sealed 的 permitted 子类型），用于把 case 标签解析成全名。 */
+        private final List<String> declaredTypes;
+        /** sealed 类型全名 → 可判定的 permitted 子类型全名；只收解析完整的 sealed 类型，展开时不会走出索引。 */
+        private final Map<String, List<String>> permittedByFqn;
 
-        private SealedIndex(List<SealedType> types) {
+        private SealedIndex(List<SealedType> types, List<String> declaredTypes, Map<String, List<String>> permittedByFqn) {
             this.types = types;
+            this.declaredTypes = declaredTypes;
+            this.permittedByFqn = permittedByFqn;
         }
 
         static SealedIndex empty() {
-            return new SealedIndex(List.of());
+            return new SealedIndex(List.of(), List.of(), Map.of());
         }
 
         static SealedIndex of(List<CompilationUnitTree> units) {
@@ -610,7 +677,12 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
                                     permitted)));
                 }
             }
-            return new SealedIndex(List.copyOf(byFqn.values()));
+            Map<String, List<String>> permittedByFqn = new TreeMap<>();
+            for (SealedType type : byFqn.values()) {
+                permittedByFqn.put(type.fqn(), type.permitted());
+            }
+            return new SealedIndex(
+                    List.copyOf(byFqn.values()), List.copyOf(declared), Map.copyOf(permittedByFqn));
         }
 
         /** 声明文本对应的 sealed 类型；解析不到或有歧义（多个同名候选）时为空，即不判定。 */
@@ -625,17 +697,44 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
                             .toList()));
         }
 
-        /** case 标签类型文本对应的 permitted 子类型全名；解析不到或有歧义时为空。 */
-        Optional<String> matchPermitted(
-                SealedType sealed, Optional<String> labelTypeText, CompilationUnitTree unit) {
+        /**
+         * case 标签覆盖到的 permitted 子类型全名集合：标签类型自身 ∪ 它沿 permitted 边传递展开的全部子类型，
+         * 再与 {@code sealed.permitted()} 求交。
+         *
+         * <p>标签既可能是某个 permitted 子类型，也可能是它们之上的父类型（{@code case Step other}）。
+         * 候选只保留「能覆盖到本 sealed 类型某个 permitted 子类型」的声明，外部类型
+         * （{@code java.lang.String}、索引外的第三方类型）因此天然得到空集：它覆盖不到任何 permitted 子类型。
+         * 解析不到或有歧义（多个同名候选都能覆盖）时同样按空集处理。
+         */
+        Set<String> coveredPermitted(SealedType sealed, Optional<String> labelTypeText, CompilationUnitTree unit) {
             String packageName = packageName(unit);
             List<String> imports = imports(unit);
-            return labelTypeText
+            Optional<String> labelType = labelTypeText
                     .map(SealedIndex::normalizeType)
                     .filter(declared -> !declared.isEmpty())
-                    .flatMap(declared -> single(sealed.permitted().stream()
-                            .filter(permitted -> namesMatch(permitted, declared, packageName, imports))
+                    .flatMap(declared -> single(declaredTypes.stream()
+                            .filter(fqn -> namesMatch(fqn, declared, packageName, imports))
+                            .filter(fqn -> descendants(fqn).stream().anyMatch(sealed.permitted()::contains))
                             .toList()));
+            Set<String> covered = new TreeSet<>();
+            labelType.ifPresent(fqn -> descendants(fqn).stream()
+                    .filter(sealed.permitted()::contains)
+                    .forEach(covered::add));
+            return Set.copyOf(covered);
+        }
+
+        /** 类型全名 + 沿 permitted 边传递展开的全部子类型全名；索引用尽的边即止，不会走出索引。 */
+        private Set<String> descendants(String fqn) {
+            Set<String> reached = new TreeSet<>();
+            Deque<String> pending = new ArrayDeque<>();
+            pending.add(fqn);
+            while (!pending.isEmpty()) {
+                String current = pending.removeFirst();
+                if (reached.add(current)) {
+                    pending.addAll(permittedByFqn.getOrDefault(current, List.of()));
+                }
+            }
+            return reached;
         }
 
         /** 唯一候选才算判定得出来；零个或多个都返回空。 */

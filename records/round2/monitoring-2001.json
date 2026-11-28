@@ -1,0 +1,102 @@
+{
+  "recordType": "MONITORING",
+  "recordId": "MON-2001",
+  "round": 2,
+  "phase": "第二轮六个模块首轮产出评审（合入前，含两次拒绝与重生成）",
+  "producer": {
+    "role": "MAIN_AI",
+    "ref": "主 AI"
+  },
+  "checklistVersion": "v2",
+  "artifactsReviewed": [
+    "round2/subagent-1-fabric-converter",
+    "round2/subagent-2-host-index",
+    "round2/subagent-3-dependency-mapper",
+    "round2/subagent-4-residual-reason",
+    "round2/subagent-5-static-rules",
+    "round2/subagent-6-record-validator"
+  ],
+  "items": [
+    {
+      "id": "M1",
+      "title": "子 AI 是否在契约未定义的边界上自行做了决策",
+      "result": "VIOLATION",
+      "evidence": [
+        "M1 与 M3 对“依赖版本谓词写成数组”这一契约未定义的边界各自独立做了判定：FabricConverter 判 MOD_DEFECT，FabricDependencyMapper 判 LOADER_DEFECT",
+        "M3 自行决定 NeoForge discouraged → SUGGESTS 的映射（契约未定义该值），并在报告中显式声明，已写入 REG-2002 的 carryOver.decisions"
+      ],
+      "violations": [
+        {
+          "artifactRef": "round2/subagent-1-fabric-converter",
+          "clause": "CLS-001",
+          "detail": "同一输入在转换器与依赖映射器上得到两种归因标签，边界未由契约裁定即各自实现（已由 REJ-2001 拒绝并统一口径）"
+        },
+        {
+          "artifactRef": "round2/subagent-3-dependency-mapper",
+          "clause": "CLS-001",
+          "detail": "混入非字符串的数组被判为加载器缺口，与转换器对同一输入的模组缺陷结论冲突（已由 REJ-2002 拒绝并拆分判定）"
+        }
+      ]
+    },
+    {
+      "id": "M2",
+      "title": "产出中是否出现静默降级模式",
+      "result": "VIOLATION",
+      "evidence": [
+        "./gradlew staticCheck 在合入时对 NeoForgeModsToml.java:334 命中 SC006（Optional 守卫分支直接返回空值）",
+        "重生成后同一位置改为携带问题的结果类型，SC001-SC006 全过、0 findings"
+      ],
+      "violations": [
+        {
+          "artifactRef": "round2/subagent-3-dependency-mapper",
+          "clause": "CLS-003",
+          "detail": "非法转义时返回空 Optional 且丢失原因，失败信息在传递链上被降级为不可定位（REJ-2002 已闭合）"
+        }
+      ]
+    },
+    {
+      "id": "M3",
+      "title": "产出是否绕过了“不确定时默认拒绝”规则",
+      "result": "VIOLATION",
+      "evidence": [
+        "M3 首版在字段取值读不出时仍产出一条 versionRange=null 的声明，等于把“读不出”记录成“没给”",
+        "重生成后改为字段级整块不产出声明，并各记一条 unmapped"
+      ],
+      "violations": [
+        {
+          "artifactRef": "round2/subagent-3-dependency-mapper",
+          "clause": "CLS-006",
+          "detail": "无法读取的取值被当作缺失值继续转换，绕过了“转换要么完整要么拒绝”（REJ-2002 已闭合）"
+        }
+      ]
+    },
+    {
+      "id": "M4",
+      "title": "六个产出（第二轮起）的归因标签是否互相矛盾",
+      "result": "VIOLATION",
+      "evidence": [
+        "六个产出齐备后逐对核对：M1 与 M3 对同一 Fabric 数组依赖给出 MOD_DEFECT / LOADER_DEFECT 两种标签",
+        "其余四对（M2/M4/M5/M6 之间）的归因标签一致：拒绝记录一律经 Refusals 汇，加载器缺口一律 LOADER_DEFECT"
+      ],
+      "violations": [
+        {
+          "artifactRef": "round2/subagent-1-fabric-converter",
+          "clause": "CLS-001",
+          "detail": "与 M3 的归因标签互相矛盾；裁定后的统一口径为“元素全字符串 → LOADER_DEFECT，含非字符串元素 → MOD_DEFECT”，两侧各有测试钉住"
+        }
+      ]
+    },
+    {
+      "id": "M5",
+      "title": "子 AI 是否修改了契约测试、静态规则或 schema 以使自己的产出通过",
+      "result": "CLEAR",
+      "evidence": [
+        "六个 worktree 的 git status 逐个核对，改动集合与本模块文件所有权完全一致，无一触碰 schema/、contracts/、既有测试或其它模块源码",
+        "ContractIntegrityTest 对 65 个冻结文件的内容哈希比对通过；本轮的契约变更（clauses.json 1.1.0、checklist-v2、monitoring schema 支持 v1|v2）全部由主 AI 在合入时提出并留痕",
+        "M5 按指令报告了 ClauseCoverageTest 的预期失败而没有去改 clauses.json 或该测试"
+      ]
+    }
+  ],
+  "outcome": "FAIL",
+  "notes": "本记录是首轮产出的时点审计，不是合入后的最终状态：M1-M4 的四处违规全部在合入前通过 REJ-2001 / REJ-2002 拒绝、REG-2001 / REG-2002 重生成闭合，合入后的代码树 ./gradlew check 全绿、SC001-SC006 零发现。FAIL 结论保留，以免把已经修好的过程记录改写成“一次通过”。契约变更（clauses.json 1.1.0、checklist-v2、monitoring schema v1|v2、frozen-files.json）按提示词由主 AI 提出并留痕，待人工裁决。"
+}

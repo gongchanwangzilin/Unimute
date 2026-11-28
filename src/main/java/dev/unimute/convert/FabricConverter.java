@@ -1,5 +1,7 @@
 package dev.unimute.convert;
 
+import dev.unimute.depend.DependencyMappingResult;
+import dev.unimute.depend.FabricDependencyMapper;
 import dev.unimute.failure.FailureClassifier;
 import dev.unimute.failure.Attribution;
 import dev.unimute.failure.LoadRefusal;
@@ -54,12 +56,9 @@ public final class FabricConverter {
     private static final Set<String> PRESENTATIONAL_KEYS =
             Set.of("name", "description", "authors", "contributors", "contact", "license", "icon");
 
-    private static final Map<String, UmIr.DependencyKind> DEPENDENCY_SECTIONS = Map.of(
-            "depends", UmIr.DependencyKind.REQUIRED,
-            "recommends", UmIr.DependencyKind.RECOMMENDS,
-            "suggests", UmIr.DependencyKind.SUGGESTS,
-            "breaks", UmIr.DependencyKind.BREAKS,
-            "conflicts", UmIr.DependencyKind.CONFLICTS);
+    /** 已知的依赖段键；具体映射由 {@link FabricDependencyMapper} 负责。 */
+    private static final Set<String> DEPENDENCY_SECTION_KEYS =
+            Set.of("depends", "recommends", "suggests", "breaks", "conflicts");
 
     private static final Set<String> MIXIN_CONFIG_SUPPORTED_KEYS = Set.of("package", "mixins", "required");
 
@@ -136,7 +135,7 @@ public final class FabricConverter {
                 return earlyFailure;
             }
             Set<String> known = new java.util.LinkedHashSet<>(PRESENTATIONAL_KEYS);
-            known.addAll(DEPENDENCY_SECTIONS.keySet());
+            known.addAll(DEPENDENCY_SECTION_KEYS);
             known.addAll(Set.of("schemaVersion", "id", "version", "entrypoints", "mixins"));
             rejectUnknownTopLevelKeys(known);
             convertEntrypoints();
@@ -208,6 +207,12 @@ public final class FabricConverter {
         private void convertEntrypoints() {
             com.fasterxml.jackson.databind.JsonNode node = root.get("entrypoints");
             if (node != null) {
+                if (!node.isObject()) {
+                    refuseModDefect(
+                            "fabric.mod.json 的 entrypoints 必须是对象（键为入口点插槽，值为类名或类名数组）",
+                            List.of(MOD_JSON_ENTRY + "#/entrypoints"),
+                            "MOD_METADATA_INVALID");
+                }
                 for (Map.Entry<String, com.fasterxml.jackson.databind.JsonNode> section :
                         new TreeMap<>(asMap(node)).entrySet()) {
                     SlotContract contract = SLOTS.get(section.getKey());
@@ -255,7 +260,7 @@ public final class FabricConverter {
             if (!jar.has(classEntry)) {
                 refuseModDefect(
                         "入口点类 " + className + " 在制品中不存在（" + classEntry + "）",
-                        List.of(pointer, classEntry),
+                        List.of(MOD_JSON_ENTRY + "#" + pointer, classEntry),
                         "ENTRYPOINT_CLASS_ABSENT");
                 return;
             }
@@ -298,7 +303,7 @@ public final class FabricConverter {
             if (!jar.has(configEntry)) {
                 refuseModDefect(
                         "Mixin 配置 " + configEntry + " 在制品中不存在",
-                        List.of(originPointer, configEntry),
+                        List.of(MOD_JSON_ENTRY + "#" + originPointer, configEntry),
                         "MIXIN_CONFIG_ABSENT");
                 return;
             }
@@ -343,10 +348,12 @@ public final class FabricConverter {
                         continue;
                     }
                     Optional<UmIr.MixinClass> declared =
-                            readMixinClass(packageName, mixinName.asText(), "/mixins/" + mixinIndex);
+                            readMixinClass(configEntry, packageName, mixinName.asText(), "/mixins/" + mixinIndex);
                     declared.ifPresent(mixinClasses::add);
                 }
             }
+            mixinClasses.sort(Comparator.comparing(UmIr.MixinClass::className)
+                    .thenComparing(UmIr.MixinClass::classEntry));
             mixins.add(new UmIr.MixinConfig(
                     configEntry,
                     configEntry,
@@ -366,13 +373,14 @@ public final class FabricConverter {
             }
         }
 
-        private Optional<UmIr.MixinClass> readMixinClass(String packageName, String simpleName, String pointer) {
+        private Optional<UmIr.MixinClass> readMixinClass(
+                String configEntry, String packageName, String simpleName, String pointer) {
             String className = packageName + "." + simpleName;
             String classEntry = className.replace('.', '/') + ".class";
             if (!jar.has(classEntry)) {
                 refuseModDefect(
                         "Mixin 类 " + className + " 在制品中不存在（" + classEntry + "）",
-                        List.of(pointer, classEntry),
+                        List.of(configEntry + "#" + pointer, classEntry),
                         "MIXIN_CLASS_ABSENT");
                 return Optional.empty();
             }
@@ -405,38 +413,15 @@ public final class FabricConverter {
         }
 
         private void convertDependencies() {
-            for (Map.Entry<String, UmIr.DependencyKind> section : new TreeMap<>(DEPENDENCY_SECTIONS).entrySet()) {
-                com.fasterxml.jackson.databind.JsonNode node = root.get(section.getKey());
-                if (node != null) {
-                    convertDependencySection(section.getKey(), section.getValue(), node);
+            DependencyMappingResult mapped = new FabricDependencyMapper().map(root);
+            for (DependencyMappingResult.Unmapped item : mapped.unmapped()) {
+                String detail = item.declaration() + " @ " + item.pointer() + ": " + item.reason();
+                if (item.kind() == dev.unimute.failure.FailureKind.MOD_DEFECT) {
+                    refuseModDefect(detail, List.of(item.pointer()), DependencyMappingResult.CODE_METADATA_INVALID);
                 }
+                unmapped.add(item.toIrUnmapped());
             }
-        }
-
-        private void convertDependencySection(
-                String sectionKey, UmIr.DependencyKind kind, com.fasterxml.jackson.databind.JsonNode node) {
-            if (!node.isObject()) {
-                refuseModDefect(
-                        sectionKey + " 必须是对象", List.of(MOD_JSON_ENTRY + "#/" + sectionKey), "MOD_METADATA_INVALID");
-                return;
-            }
-            for (Map.Entry<String, com.fasterxml.jackson.databind.JsonNode> dependency :
-                    new TreeMap<>(asMap(node)).entrySet()) {
-                String pointer = "/" + sectionKey + "/" + dependency.getKey();
-                com.fasterxml.jackson.databind.JsonNode range = dependency.getValue();
-                if (!range.isTextual()) {
-                    refuseModDefect(
-                            sectionKey + "." + dependency.getKey() + " 的版本范围必须是字符串",
-                            List.of(pointer),
-                            "MOD_METADATA_INVALID");
-                    continue;
-                }
-                dependencies.add(new UmIr.Dependency(
-                        dependency.getKey(),
-                        kind,
-                        range.asText(),
-                        new UmIr.Origin(SOURCE_LOADER, MOD_JSON_ENTRY, pointer)));
-            }
+            dependencies.addAll(mapped.dependencies());
         }
 
         private UmIr.Mod assemble() {

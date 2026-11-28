@@ -1,0 +1,50 @@
+{
+  "recordType": "REJECTION",
+  "recordId": "REJ-2001",
+  "round": 2,
+  "phase": "第二轮编排 · M1 Fabric 声明解析器首轮产出评审",
+  "producer": {
+    "role": "MAIN_AI",
+    "ref": "主 AI"
+  },
+  "artifact": {
+    "kind": "SUBAGENT_OUTPUT",
+    "ref": "round2/subagent-1-fabric-converter",
+    "paths": [
+      "src/main/java/dev/unimute/convert/FabricConverter.java",
+      "src/test/java/dev/unimute/convert/FabricDeclarationParsingTest.java"
+    ]
+  },
+  "clauses": [
+    "CLS-001",
+    "CLS-004"
+  ],
+  "defectSummary": "FabricConverter.convertDependencySection 把 depends 里数组形式的版本谓词判为 MOD_DEFECT/MOD_METADATA_INVALID，而同轮 M3 的 depend/FabricDependencyMapper 对同一输入判 LOADER_DEFECT/UNMAPPED_DECLARATIONS；FabricDeclarationParsingTest 与 DependencyMappingTest 对同一事实给出互相矛盾的归因标签（CLS-001），且没有证据证明数组形式违反 fabric.mod.json 规范，按 CLS-004 应归加载器缺陷。",
+  "evidence": [
+    {
+      "kind": "MANUAL_READ",
+      "ref": "src/main/java/dev/unimute/convert/FabricConverter.java#convertDependencySection",
+      "observation": "range.isTextual() 为假即调用 refuseModDefect(..., DEPENDENCY_METADATA_INVALID)，未区分“合法但转不了”与“非法”"
+    },
+    {
+      "kind": "MANUAL_READ",
+      "ref": "src/main/java/dev/unimute/depend/FabricDependencyMapper.java",
+      "observation": "同一输入被映射为 unmapped(declaration=depends.minecraft) 并归 LOADER_DEFECT，与 M1 结论冲突"
+    }
+  ],
+  "corrections": [
+    {
+      "action": "FIX_CODE",
+      "commandId": "gradle.test.method",
+      "target": "FabricConverter.convertDependencySection：字符串数组记为 unmapped 并走 UNMAPPED_DECLARATIONS/LOADER_DEFECT，其它非字符串类型维持 DEPENDENCY_METADATA_INVALID/MOD_DEFECT",
+      "expectation": "./gradlew test --tests 'dev.unimute.convert.*' 全绿，数组用例断言 LOADER_DEFECT，数字用例断言 MOD_DEFECT"
+    },
+    {
+      "action": "ADD_TEST",
+      "commandId": "gradle.test.method",
+      "target": "FabricDeclarationParsingTest#stringArrayDependencyRangeIsALoaderGap 与 modDefectCases 的“数字”“混合数组”两行",
+      "expectation": "两条用例分别钉住两侧边界，去掉修复后必须变红"
+    }
+  ],
+  "disposition": "REJECTED"
+}

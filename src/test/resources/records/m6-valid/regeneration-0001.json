@@ -1,0 +1,52 @@
+{
+  "recordType": "REGENERATION",
+  "recordId": "REG-9201",
+  "round": 2,
+  "phase": "第二轮到货评审 · M6 语义校验正向样本重生成",
+  "producer": {
+    "role": "MAIN_AI",
+    "ref": "主 AI"
+  },
+  "originalArtifact": {
+    "kind": "SUBAGENT_OUTPUT",
+    "ref": "subagent-6/decision-record-validator"
+  },
+  "originalRejection": {
+    "recordId": "REJ-9201",
+    "clauses": ["CLS-002"],
+    "causeCodes": ["SC002"]
+  },
+  "passedInventory": [
+    {
+      "item": "schema 层校验（DecisionRecordValidator 的 JsonSchemaLite 分支）",
+      "evidenceRef": "dev.unimute.decision.DecisionRecordSchemaTest#schemaIsNotVacuous",
+      "reuseAs": "原样保留，新子 AI 不得放宽 schema 校验"
+    },
+    {
+      "item": "已通过的修正指令具体性判定（hasConcreteAnchor 口径）",
+      "evidenceRef": "DecisionRecordSchemaTest#validRecordsPassBothLayers",
+      "reuseAs": "保留 hasConcreteAnchor 口径，仅把同一口径扩展到 corrections[].target"
+    },
+    {
+      "item": "拒绝记录的正负样本（DecisionRecordSchemaTest 源文件）",
+      "evidenceRef": "src/test/java/dev/unimute/decision/DecisionRecordSchemaTest.java",
+      "reuseAs": "作为重生成后的回归基线，既有样本不得改写"
+    }
+  ],
+  "newSubagent": {
+    "id": "subagent-6-m6-ok",
+    "briefedWithInventory": true,
+    "scope": "仅补语义校验，既有 schema 与判定口径冻结"
+  },
+  "carryOver": {
+    "files": [
+      "src/main/java/dev/unimute/decision/DecisionRecordValidator.java",
+      "schema/decision/regeneration.schema.json"
+    ],
+    "decisions": [
+      "理由必须带具体锚点，否则视为空泛理由",
+      "不确定时默认拒绝，不猜不跳过"
+    ]
+  },
+  "mustNotRedo": ["schema 校验", "具体性判定口径"]
+}

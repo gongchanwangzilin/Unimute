@@ -1,0 +1,209 @@
+package dev.unimute.contract;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.unimute.schema.JsonSchemaLite;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.stream.Stream;
+
+/**
+ * 契约冻结清单的生成器：主 AI 修改契约后运行它，把新哈希写回清单与锚文件。
+ *
+ * <p>为什么需要锚文件：清单本身不可能登记自己的哈希（自引用）。因此清单的哈希写进
+ * {@code contracts/frozen-files.anchor.json}，由 {@code ContractIntegrityTest} 校验。
+ * 篡改清单（例如删掉一条再改对应文件）必须同时改锚文件，两次改动都会出现在 diff 里——
+ * 这就是本机制的边界，也是它必须被人工复核的原因。
+ */
+public final class ContractFreezer {
+
+    /** 需要纳入冻结的路径：契约本体 + 第一轮以来的全部测试与样本。 */
+    public static final List<String> ROOTS = List.of(
+            "schema", "contracts/clauses.json", "contracts/verification-commands.json", "src/test");
+
+    public static final String MANIFEST_PATH = "contracts/frozen-files.json";
+    public static final String ANCHOR_PATH = "contracts/frozen-files.anchor.json";
+    public static final String NOTE =
+            "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。"
+            + "子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。"
+            + "schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。";
+
+    public record Outcome(
+            Path manifest, Path anchor, List<String> added, List<String> changed, List<String> removed) {
+        public boolean clean() {
+            return added.isEmpty() && changed.isEmpty() && removed.isEmpty();
+        }
+    }
+
+    private ContractFreezer() {}
+
+    /** 重新计算并写入清单与锚文件，返回与旧清单的差异，便于在提交说明里写清改了什么。 */
+    public static Outcome freeze(Path repositoryRoot) throws IOException {
+        Map<String, String> previous = readManifest(repositoryRoot);
+        Map<String, String> current = hashTree(repositoryRoot);
+
+        List<String> added = new ArrayList<>();
+        List<String> changed = new ArrayList<>();
+        List<String> removed = new ArrayList<>();
+        for (Map.Entry<String, String> entry : current.entrySet()) {
+            String old = previous.get(entry.getKey());
+            if (old == null) {
+                added.add(entry.getKey());
+            } else if (!old.equals(entry.getValue())) {
+                changed.add(entry.getKey() + "（" + old + " → " + entry.getValue() + "）");
+            }
+        }
+        for (String path : previous.keySet()) {
+            if (!current.containsKey(path)) {
+                removed.add(path);
+            }
+        }
+
+        String manifestVersion = nextVersion(readManifestVersion(repositoryRoot));
+        Path manifest = writeManifest(repositoryRoot, manifestVersion, current);
+        Path anchor = writeAnchor(repositoryRoot, manifest);
+        return new Outcome(manifest, anchor, List.copyOf(added), List.copyOf(changed), List.copyOf(removed));
+    }
+
+    /** 清单登记的路径 → 哈希。 */
+    public static Map<String, String> readManifest(Path repositoryRoot) throws IOException {
+        Path manifest = repositoryRoot.resolve(MANIFEST_PATH);
+        Map<String, String> hashes = new LinkedHashMap<>();
+        if (!Files.isRegularFile(manifest)) {
+            return hashes;
+        }
+        for (var entry : JsonSchemaLite.readJson(manifest).get("files")) {
+            hashes.put(entry.get("path").asText(), entry.get("sha256").asText());
+        }
+        return hashes;
+    }
+
+    public static String sha256Hex(byte[] content) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("运行环境缺少 SHA-256", e);
+        }
+    }
+
+    private static Map<String, String> hashTree(Path repositoryRoot) throws IOException {
+        Map<String, String> hashes = new TreeMap<>();
+        for (String root : ROOTS) {
+            Path absolute = repositoryRoot.resolve(root);
+            for (Path file : filesUnder(absolute)) {
+                String relative = repositoryRoot.relativize(file).toString().replace('\\', '/');
+                hashes.put(relative, sha256Hex(Files.readAllBytes(file)));
+            }
+        }
+        return hashes;
+    }
+
+    private static List<Path> filesUnder(Path root) throws IOException {
+        if (Files.isRegularFile(root)) {
+            return List.of(root);
+        }
+        if (!Files.isDirectory(root)) {
+            return List.of();
+        }
+        try (Stream<Path> walk = Files.walk(root)) {
+            return walk.filter(Files::isRegularFile)
+                    .filter(path -> !path.toString().contains("build" + java.io.File.separator))
+                    .filter(ContractFreezer::isFreezable)
+                    .sorted()
+                    .toList();
+        }
+    }
+
+    private static boolean isFreezable(Path path) {
+        String name = path.getFileName().toString();
+        return name.endsWith(".java")
+                || name.endsWith(".json")
+                || name.endsWith(".toml")
+                || name.endsWith(".md")
+                || name.endsWith(".txt");
+    }
+
+    private static String readManifestVersion(Path repositoryRoot) throws IOException {
+        Path manifest = repositoryRoot.resolve(MANIFEST_PATH);
+        if (!Files.isRegularFile(manifest)) {
+            return "1.0.0";
+        }
+        return JsonSchemaLite.readJson(manifest).path("frozenVersion").asText("1.0.0");
+    }
+
+    /** 小版本递增：冻结清单的每次变更都可追溯。 */
+    private static String nextVersion(String version) {
+        String[] parts = version.split("\\.");
+        if (parts.length < 3) {
+            return "1.0.0";
+        }
+        int patch = Integer.parseInt(parts[2]) + 1;
+        return parts[0] + "." + parts[1] + "." + patch;
+    }
+
+    private static Path writeManifest(Path repositoryRoot, String version, Map<String, String> hashes)
+            throws IOException {
+        ObjectMapper mapper = new ObjectMapper();
+        ObjectNode root = mapper.createObjectNode();
+        root.put("frozenVersion", version);
+        root.put("note", NOTE);
+        ArrayNode roots = root.putArray("roots");
+        ROOTS.forEach(roots::add);
+        ArrayNode files = root.putArray("files");
+        new TreeSet<>(hashes.keySet()).forEach(path -> {
+            ObjectNode entry = files.addObject();
+            entry.put("path", path);
+            entry.put("sha256", hashes.get(path));
+        });
+        Path manifest = repositoryRoot.resolve(MANIFEST_PATH);
+        Files.createDirectories(manifest.getParent());
+        Files.writeString(manifest, mapper.writerWithDefaultPrettyPrinter().writeValueAsString(root) + "\n");
+        return manifest;
+    }
+
+    private static Path writeAnchor(Path repositoryRoot, Path manifest) throws IOException {
+        ObjectMapper mapper = new ObjectMapper();
+        ObjectNode root = mapper.createObjectNode();
+        root.put("algorithm", "sha256");
+        root.put("path", MANIFEST_PATH);
+        root.put("sha256", sha256Hex(Files.readAllBytes(manifest)));
+        root.put(
+                "note",
+                "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。");
+        Path anchor = repositoryRoot.resolve(ANCHOR_PATH);
+        Files.writeString(anchor, mapper.writerWithDefaultPrettyPrinter().writeValueAsString(root) + "\n");
+        return anchor;
+    }
+
+    static String describe(Outcome outcome) {
+        StringBuilder report = new StringBuilder();
+        report.append("manifest: ").append(outcome.manifest()).append(System.lineSeparator());
+        report.append("anchor:   ").append(outcome.anchor()).append(System.lineSeparator());
+        report.append("新增 ").append(outcome.added().size()).append(" 项");
+        report.append("、变更 ").append(outcome.changed().size()).append(" 项");
+        report.append("、移除 ").append(outcome.removed().size()).append(" 项");
+        if (!outcome.clean()) {
+            outcome.added().forEach(path -> report.append(System.lineSeparator()).append("  + ").append(path));
+            outcome.changed().forEach(entry -> report.append(System.lineSeparator()).append("  ~ ").append(entry));
+            outcome.removed().forEach(path -> report.append(System.lineSeparator()).append("  - ").append(path));
+        }
+        return report.toString();
+    }
+
+    /** 供测试与工具使用：按 UTF-8 读文本。 */
+    static String readText(Path path) throws IOException {
+        return Files.readString(path, StandardCharsets.UTF_8);
+    }
+}

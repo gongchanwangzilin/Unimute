@@ -35,7 +35,7 @@ import org.objectweb.asm.Type;
 public final class ArgPointResolver {
 
     private static final String ARGS_CARRIER =
-            "Lorg/spongepowered/asm/mixin/injection/callback/Args;";
+            "Lorg/spongepowered/asm/mixin/injection/invoke/arg/Args;";
 
     /**
      * 定位一条计划。

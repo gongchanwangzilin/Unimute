@@ -1,0 +1,103 @@
+package dev.unimute.inject;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.unimute.inject.injectAt.TransformFixtures;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.objectweb.asm.Opcodes;
+
+/**
+ * 生产入口的用例：注入层对外的唯一调用点必须把"写进去了"与"只是定位到了"分开记账，
+ * 并且遵守整类要么全成、要么一条字节码都不返回的纪律。
+ */
+class InjectionEngineTest {
+
+    private static final String HOST_CLASS = "bench.Host";
+    private static final String MIXIN_CLASS = "com.example.mixin.TickMixin";
+
+    private static InjectionEngine.MixinSource mixin(MixinFixture fixture) {
+        return new InjectionEngine.MixinSource(MIXIN_CLASS, fixture.build());
+    }
+
+    private static MixinFixture tickMixin() {
+        return MixinFixture.of(MIXIN_CLASS).targets(HOST_CLASS);
+    }
+
+    private static Map<String, byte[]> hostClasses(byte[] host) {
+        return Map.of(HOST_CLASS.replace('.', '/'), host);
+    }
+
+    @Test
+    void injectHeadIsAppliedAndReportsTheLandingSite() {
+        InjectionEngine.Outcome outcome = InjectionEngine.apply(
+                List.of(mixin(tickMixin().handler("onTick", "()V", Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC,
+                        MixinFixture.INJECT, elements -> elements.selectors("tick()V").at("HEAD")))),
+                hostClasses(TransformFixtures.host("tick", "()V", TransformFixtures.EMPTY_VOID)));
+
+        assertEquals(1, outcome.of(InjectionEngine.Status.APPLIED).size(), outcome.ledger().toString());
+        assertTrue(outcome.complete(), "只应用不定位不拒绝时台账才算把话说完");
+        assertTrue(outcome.transformedClasses().containsKey(HOST_CLASS.replace('.', '/')),
+                "应用成功必须带回改写后的宿主字节");
+        InjectionEngine.LedgerEntry entry = outcome.of(InjectionEngine.Status.APPLIED).get(0);
+        assertEquals("Inject", entry.annotation());
+        assertEquals("INJECT", entry.kind());
+        assertEquals("tick()V", entry.targetMember());
+        assertTrue(entry.site().contains("HEAD"), entry.site());
+    }
+
+    @Test
+    void nonStaticHandlerIsRefusedAndNoBytesAreReturned() {
+        InjectionEngine.Outcome outcome = InjectionEngine.apply(
+                List.of(mixin(tickMixin().handler("onTick", "()V", MixinFixture.INJECT,
+                        elements -> elements.selectors("tick()V").at("HEAD")))),
+                hostClasses(TransformFixtures.host("tick", "()V", TransformFixtures.EMPTY_VOID)));
+
+        assertEquals(List.of("HANDLER_NOT_STATIC"),
+                outcome.of(InjectionEngine.Status.REFUSED).stream().map(InjectionEngine.LedgerEntry::code).toList());
+        assertTrue(outcome.transformedClasses().isEmpty(), "有拒绝就不许返回半成品字节");
+        assertFalse(outcome.complete());
+    }
+
+    @Test
+    void oneRefusedPlanAbortsEveryOtherPlanOnTheSameClass() {
+        InjectionEngine.Outcome outcome = InjectionEngine.apply(
+                List.of(new InjectionEngine.MixinSource(MIXIN_CLASS, tickMixin()
+                        .handler("onTick", "()V", Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, MixinFixture.INJECT,
+                                elements -> elements.selectors("tick()V").at("HEAD"))
+                        .handler("onBreak", "()V", MixinFixture.INJECT,
+                                elements -> elements.selectors("tick()V").at("RETURN"))
+                        .build())),
+                hostClasses(TransformFixtures.host("tick", "()V", TransformFixtures.EMPTY_VOID)));
+
+        List<String> codes = outcome.of(InjectionEngine.Status.REFUSED).stream()
+                .map(InjectionEngine.LedgerEntry::code)
+                .sorted()
+                .toList();
+        assertEquals(List.of("CLASS_TRANSFORM_ABORTED", "HANDLER_NOT_STATIC"), codes);
+        assertTrue(outcome.transformedClasses().isEmpty());
+    }
+
+    @Test
+    void modifyArgPlanIsLocatedAndNeverReportedAsApplied() {
+        InjectionEngine.Outcome outcome = InjectionEngine.apply(
+                List.of(mixin(tickMixin().handler("onArg", "(I)I", Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC,
+                        MixinFixture.MODIFY_ARG, elements -> elements
+                                .selectors("tick()V")
+                                .at("INVOKE", "Lbench/Sink;mix(II)V", 0)
+                                .number("index", 0)))),
+                hostClasses(TransformFixtures.host("tick", "()V",
+                        TransformFixtures.repeatedCalls("bench/Sink", "mix", "(II)V", 1))));
+
+        assertEquals(1, outcome.of(InjectionEngine.Status.LOCATED).size(), outcome.ledger().toString());
+        InjectionEngine.LedgerEntry entry = outcome.of(InjectionEngine.Status.LOCATED).get(0);
+        assertEquals("ARG_TRANSFORM_UNIMPLEMENTED", entry.code());
+        assertEquals("ModifyArg", entry.annotation());
+        assertFalse(entry.site().isEmpty(), "定位到的落点要写进台账");
+        assertFalse(outcome.complete(), "定位到了但没改写，不许当成已完成");
+        assertTrue(outcome.of(InjectionEngine.Status.APPLIED).isEmpty());
+    }
+}

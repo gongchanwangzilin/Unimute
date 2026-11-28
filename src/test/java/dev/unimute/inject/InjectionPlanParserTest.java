@@ -243,12 +243,45 @@ class InjectionPlanParserTest {
     }
 
     @Test
-    void unmappedMethodAnnotationIsRejected() {
+    void injectWithoutAtDefaultsToHead() {
+        InjectionPlan plan = plans(parse(tickMixin()
+                .handler("onTick", "()V", MixinFixture.INJECT, elements -> elements.selectors("tick()V"))))
+                .get(0);
+
+        assertEquals("HEAD", plan.at().orElseThrow().describe(),
+                "@Inject 缺省 at 时按 Mixin 语义取 HEAD，不是拒绝也不是别的注入点");
+    }
+
+    @Test
+    void injectRemapElementIsInert() {
+        InjectionPlan plan = plans(parse(tickMixin()
+                .handler("onTick", "()V", MixinFixture.INJECT,
+                        elements -> elements.selectors("tick()V").at("HEAD").number("remap", 0))))
+                .get(0);
+
+        assertEquals("HEAD", plan.at().orElseThrow().describe(),
+                "remap 只影响 refmap 重映射，宿主名按字面量解析时对计划无意义");
+    }
+
+    @Test
+    void declarationAnnotationIsNotTreatedAsInjection() {
+        InjectionPlan plan = plans(parse(tickMixin()
+                .handler("shadowed", "()I", MixinFixture.SHADOW, elements -> {})
+                .handler("onTick", "()V", MixinFixture.INJECT, elements -> elements.selectors("tick()V").at("HEAD"))))
+                .get(0);
+
+        assertEquals("onTick()V", plan.handler(), "@Shadow 是声明不是注入，不能让它把整类拦下");
+    }
+
+    @Test
+    void unsupportedInjectionAnnotationIsStillRejected() {
         InjectionPlanResult result = parse(tickMixin()
-                .handler("shadowed", "()I", MixinFixture.SHADOW, elements -> {}));
+                .handler("onConstant", "(I)I",
+                        "Lorg/spongepowered/asm/mixin/injection/ModifyConstant;",
+                        elements -> elements.selectors("tick()V").at("INVOKE", INVOKE_TICK)));
 
         assertEquals(List.of(InjectionRejectionCode.UNMAPPED_ANNOTATION), codes(result));
-        assertTrue(rejections(result).get(0).reason().contains("Shadow"), rejections(result).get(0).reason());
+        assertTrue(rejections(result).get(0).reason().contains("ModifyConstant"), rejections(result).get(0).reason());
     }
 
     @Test

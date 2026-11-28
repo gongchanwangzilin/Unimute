@@ -40,5 +40,15 @@
     "parentCommit" : "90f1a4ca19e4c0e5b28490b61a12fceb0dedd056",
     "changed" : [ "build.gradle", "contracts/clauses.json", "contracts/frozen-chain.json", "records/round9/amendment-9002.json", "records/round9/monitoring-9001.json", "schema/decision/amendment.schema.json", "schema/decision/removal.schema.json", "src/main/java/dev/unimute/contract/Clause.java", "src/main/java/dev/unimute/contract/ClauseRegistry.java", "src/main/java/dev/unimute/contract/ContractFreezer.java", "src/main/java/dev/unimute/contract/ContractFreezerMain.java", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test/java/dev/unimute/contract/ContractIntegrityTest.java", "src/test/java/dev/unimute/contract/GateSelfProofTest.java", "src/test/java/dev/unimute/decision/RealRecordsTest.java" ],
     "reason" : "CLS-024 归档：新增 12 项、变更 4 项、移除 0 项——第九轮把门禁实现自身纳入冻结范围（build.gradle、contract/**、AmendmentChecks、EffectiveRecords、重算链），新增 records/round9/monitoring-9001.json、amendment-9002.json 与 GateSelfProofTest、removal schema，并改写链条目结构。"
+  }, {
+    "seq" : 8,
+    "version" : "1.2.26",
+    "manifestSha256" : "2a0a87e35ce76da9282aa54fd4fccce04760e59df00d323e6a0336b11a43fd80",
+    "anchorSha256" : "7ad59b562fcd8dcebb66fb5c4e0afc7dca3e3932e06f28192d1f4086dc38ae01",
+    "previousEntrySha256" : "9b419fd2d181bd177b3840afaa432d723f2798fc0aec579af31029b34924f8e1",
+    "commit" : "d4ac6f1d231b98bc8c6b696e78c4968b6ee24869",
+    "parentCommit" : "77fff3e4c9921b1e4558e643ffdcf10b1820833b",
+    "changed" : [ "contracts/frozen-chain.json", "src/main/java/dev/unimute/contract/ContractFreezer.java" ],
+    "reason" : "CLS-024 归档：新增 0 项、变更 2 项、移除 0 项——src/main/java/dev/unimute/contract/ContractFreezer.java 去掉 Optional 空守卫（SC006），contracts/frozen-chain.json 随重算追加一条。"
   } ]
 }

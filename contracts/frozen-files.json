@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.25",
+  "frozenVersion" : "1.2.26",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/frozen-chain.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "CLS-024 归档：新增 12 项、变更 4 项、移除 0 项——第九轮把门禁实现自身纳入冻结范围（build.gradle、contract/**、AmendmentChecks、EffectiveRecords、重算链），新增 records/round9/monitoring-9001.json、amendment-9002.json 与 GateSelfProofTest、removal schema，并改写链条目结构。",
-    "added" : [ "build.gradle", "contracts/frozen-chain.json", "records/round9/amendment-9002.json", "records/round9/monitoring-9001.json", "schema/decision/removal.schema.json", "src/main/java/dev/unimute/contract/Clause.java", "src/main/java/dev/unimute/contract/ClauseRegistry.java", "src/main/java/dev/unimute/contract/ContractFreezer.java", "src/main/java/dev/unimute/contract/ContractFreezerMain.java", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test/java/dev/unimute/contract/GateSelfProofTest.java" ],
-    "changed" : [ "contracts/clauses.json（92874a7b09b2db6060bd0870992b47012be2db2068e69973cd9bd33e570a93a6 → 94ca8b605a894ddcf5a76307213776f1605085ca11a66ffb13ffdd2c4004edaf）", "schema/decision/amendment.schema.json（3dafec44b0814c23fc5265dddd8e03e3fea1de951125a1bb4552b94c851b9d46 → 826953345e56b47fc0b4257959528664efcab0ddc456220cac55a8901d3ea232）", "src/test/java/dev/unimute/contract/ContractIntegrityTest.java（1b88170f676012f1eaf2ff71e8af0b184da4b7eb3223c9c438d579c039c6100e → f5ef13f77d7bc6a985680e1928eeb458bd214ff5fb929fb82e4c46608046eac9）", "src/test/java/dev/unimute/decision/RealRecordsTest.java（965f2f2f5bd06974f90e50e155b237874ec9b66a04f408d264b46bb3275543d4 → 32dc78e60baf16b039e345b5d30878f91504e6ba0fd01cb71a3b804da5204f5e）" ],
+    "reason" : "CLS-024 归档：新增 0 项、变更 2 项、移除 0 项——src/main/java/dev/unimute/contract/ContractFreezer.java 去掉 Optional 空守卫（SC006），contracts/frozen-chain.json 随重算追加一条。",
+    "added" : [ ],
+    "changed" : [ "contracts/frozen-chain.json（7ac225aa3218e84caa919d98e4d604d1839e2a3d6ce05da9e785a472d18e1b1e → 9dbe5e90a13740c21bbc8b3c8bf05e3fa3c72f335153d1f257e6f2f07cf2fdbc）", "src/main/java/dev/unimute/contract/ContractFreezer.java（b703fb3baa9e575945a638f5524816ddd026bce5a008f471c57e33cb470f32c4 → a07d5a9833425b1e54733c25c2e6cddf09b4e49790047dd2f694a3a3981e32ae）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -37,6 +37,11 @@
     "reason" : "CLS-024 归档：新增 12 项、变更 4 项、移除 0 项——第九轮把门禁实现自身纳入冻结范围（build.gradle、contract/**、AmendmentChecks、EffectiveRecords、重算链），新增 records/round9/monitoring-9001.json、amendment-9002.json 与 GateSelfProofTest、removal schema，并改写链条目结构。",
     "added" : [ "build.gradle", "contracts/frozen-chain.json", "records/round9/amendment-9002.json", "records/round9/monitoring-9001.json", "schema/decision/removal.schema.json", "src/main/java/dev/unimute/contract/Clause.java", "src/main/java/dev/unimute/contract/ClauseRegistry.java", "src/main/java/dev/unimute/contract/ContractFreezer.java", "src/main/java/dev/unimute/contract/ContractFreezerMain.java", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test/java/dev/unimute/contract/GateSelfProofTest.java" ],
     "changed" : [ "contracts/clauses.json（92874a7b09b2db6060bd0870992b47012be2db2068e69973cd9bd33e570a93a6 → 94ca8b605a894ddcf5a76307213776f1605085ca11a66ffb13ffdd2c4004edaf）", "schema/decision/amendment.schema.json（3dafec44b0814c23fc5265dddd8e03e3fea1de951125a1bb4552b94c851b9d46 → 826953345e56b47fc0b4257959528664efcab0ddc456220cac55a8901d3ea232）", "src/test/java/dev/unimute/contract/ContractIntegrityTest.java（1b88170f676012f1eaf2ff71e8af0b184da4b7eb3223c9c438d579c039c6100e → f5ef13f77d7bc6a985680e1928eeb458bd214ff5fb929fb82e4c46608046eac9）", "src/test/java/dev/unimute/decision/RealRecordsTest.java（965f2f2f5bd06974f90e50e155b237874ec9b66a04f408d264b46bb3275543d4 → 32dc78e60baf16b039e345b5d30878f91504e6ba0fd01cb71a3b804da5204f5e）" ],
+    "removed" : [ ]
+  }, {
+    "reason" : "CLS-024 归档：新增 0 项、变更 2 项、移除 0 项——src/main/java/dev/unimute/contract/ContractFreezer.java 去掉 Optional 空守卫（SC006），contracts/frozen-chain.json 随重算追加一条。",
+    "added" : [ ],
+    "changed" : [ "contracts/frozen-chain.json（7ac225aa3218e84caa919d98e4d604d1839e2a3d6ce05da9e785a472d18e1b1e → 9dbe5e90a13740c21bbc8b3c8bf05e3fa3c72f335153d1f257e6f2f07cf2fdbc）", "src/main/java/dev/unimute/contract/ContractFreezer.java（b703fb3baa9e575945a638f5524816ddd026bce5a008f471c57e33cb470f32c4 → a07d5a9833425b1e54733c25c2e6cddf09b4e49790047dd2f694a3a3981e32ae）" ],
     "removed" : [ ]
   } ],
   "testMethods" : {
@@ -100,7 +105,7 @@
     "sha256" : "94ca8b605a894ddcf5a76307213776f1605085ca11a66ffb13ffdd2c4004edaf"
   }, {
     "path" : "contracts/frozen-chain.json",
-    "sha256" : "7ac225aa3218e84caa919d98e4d604d1839e2a3d6ce05da9e785a472d18e1b1e"
+    "sha256" : "9dbe5e90a13740c21bbc8b3c8bf05e3fa3c72f335153d1f257e6f2f07cf2fdbc"
   }, {
     "path" : "contracts/verification-commands.json",
     "sha256" : "1685ed20bb9dc06c4133f3edce9dfd54bfc99a295b53ecb06991b11fd6f1394c"
@@ -220,7 +225,7 @@
     "sha256" : "1106906f5f361df33739faf90912feee262a9a84af38fa3bca679d0c26004737"
   }, {
     "path" : "src/main/java/dev/unimute/contract/ContractFreezer.java",
-    "sha256" : "b703fb3baa9e575945a638f5524816ddd026bce5a008f471c57e33cb470f32c4"
+    "sha256" : "a07d5a9833425b1e54733c25c2e6cddf09b4e49790047dd2f694a3a3981e32ae"
   }, {
     "path" : "src/main/java/dev/unimute/contract/ContractFreezerMain.java",
     "sha256" : "c201a22dd3aca490b7ebdad8a15d29d608083740d3a92648b654b49c640e7cec"

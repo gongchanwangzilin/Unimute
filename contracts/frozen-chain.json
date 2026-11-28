@@ -110,5 +110,15 @@
     "parentCommit" : "960244db7ee5a8df70241c8c42f1006ebe288707",
     "changed" : [ "src/test/java/dev/unimute/adapt/event/EventSubscriptionParserTest.java" ],
     "reason" : "CLS-006 归档：新增 1 项、变更 0 项、移除 0 项——合并 S2b：新增 src/test/java/dev/unimute/adapt/event/EventSubscriptionParserTest.java 事件订阅解析用例。"
+  }, {
+    "seq" : 12,
+    "version" : "1.2.39",
+    "manifestSha256" : "b1e5700b6f1857f43326a75fb3e48ab9f092159bc0989c6f6f446546049b6658",
+    "anchorSha256" : "6e15962062417feab1965c7e34daaabc45fa121b41715640dfd69e63e77a719e",
+    "previousEntrySha256" : "4b2d8bfcca23c5c84999aae5e4f11db5531c52a5a3c919ab792cc0761a4688c0",
+    "commit" : "6a98b62bdeb1ae4e2e1a37f599f7f85a3646b393",
+    "parentCommit" : "281d012f89d40fdde993f5809c6c85250c229845",
+    "changed" : [ "src/test/java/dev/unimute/adapt/client/ClientAdapterTest.java" ],
+    "reason" : "CLS-006 归档：新增 1 项、变更 0 项、移除 0 项——合并 S2c：新增 src/test/java/dev/unimute/adapt/client/ClientAdapterTest.java 客户端适配用例。"
   } ]
 }

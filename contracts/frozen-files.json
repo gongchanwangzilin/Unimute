@@ -1,10 +1,10 @@
 {
-  "frozenVersion" : "1.2.36",
+  "frozenVersion" : "1.2.37",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "CLS-006 归档：新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/adapt/registry/RegistryCallParserTest.java",
-    "added" : [ "src/test/java/dev/unimute/adapt/registry/RegistryCallParserTest.java" ],
+    "reason" : "CLS-006 归档：新增 2 项、变更 0 项、移除 0 项——合并 S3：新增 src/test/java/dev/unimute/inject/InjectionPlanParserTest.java 与 MixinFixture.java 单元用例。",
+    "added" : [ "src/test/java/dev/unimute/inject/InjectionPlanParserTest.java", "src/test/java/dev/unimute/inject/MixinFixture.java" ],
     "changed" : [ ],
     "removed" : [ ]
   },
@@ -93,6 +93,11 @@
     "added" : [ "src/test/java/dev/unimute/adapt/registry/RegistryCallParserTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
+  }, {
+    "reason" : "CLS-006 归档：新增 2 项、变更 0 项、移除 0 项——合并 S3：新增 src/test/java/dev/unimute/inject/InjectionPlanParserTest.java 与 MixinFixture.java 单元用例。",
+    "added" : [ "src/test/java/dev/unimute/inject/InjectionPlanParserTest.java", "src/test/java/dev/unimute/inject/MixinFixture.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -138,6 +143,8 @@
     "src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java" : [ "brokenMetadataCountsAsModDefectNotGap", "exclusiveSlotFightCountsAsConflictNotGap", "forgeArtifactWithoutAConverterCountsAsCapabilityGap", "healthyModIsPlannedAndProducesNoRefusal", "hostMissingTheTargetForARequiredMixinCountsAsModDefect", "incompleteMappingCountsAsLoaderDefectNotGap" ],
     "src/test/java/dev/unimute/host/RuntimeKernelTest.java" : [ "differNamesTheFirstDivergenceWithBothValues", "illegalTransitionIsAttributedToTheLoaderDefect", "illegalTransitionsAreRefusedWithPhaseNames", "runsTheFixtureThroughEveryPhaseAndRecordsThePlan", "sameFixtureTwiceProducesByteIdenticalTrace", "traceCarriesNoTimestampOrAbsolutePath" ],
     "src/test/java/dev/unimute/host/TraceValidatorTest.java" : [ "cleanTraceHasNoProblems", "clearedTicksAreRejected", "duplicateTickNumberIsRejected", "refusalTraceMustStopWhereTheDecisionWasMade", "reversedRegistryIsRejected", "skippedTickNumberIsRejected", "swappedEventsAreRejected", "tamperedDispatchSubjectBreaksTheTickDigest", "truncatedPhaseSequenceIsRejected" ],
+    "src/test/java/dev/unimute/inject/InjectionPlanParserTest.java" : [ "accessorGetterProducesFieldPlan", "accessorHandlerShapeThatIsNeitherGetterNorSetterIsRejected", "accessorWithoutExplicitFieldNameIsRejected", "classWithoutMixinAnnotationIsRejected", "injectAtShiftIsRejectedInsteadOfIgnored", "injectHeadProducesPlanWithTargetMethodDescriptorAndAt", "injectKnownButUnsupportedAtKindIsRejected", "injectSelectorWithoutDescriptorIsRejected", "injectTargetClassAbsentIsRejected", "injectTargetMethodAbsentIsRejected", "injectUnknownAtLiteralIsRejected", "mixinWithoutTargetsIsRejected", "modifyArgIndexElementIsRejected", "modifyArgInvokeKeepsAtOrdinal", "modifyVariableIndexSelectorIsRejected", "modifyVariableStoreProducesPlan", "oneRejectedHandlerDiscardsEveryPlanOfTheClass", "overwriteTargetMethodAbsentIsRejected", "overwriteUsesHandlerMethodAsTarget", "plansAreSortedByTargetClassRegardlessOfDeclarationOrder", "redirectInvokeProducesPlanWithAtTarget", "redirectInvokeWithoutTargetIsRejected", "unmappedMethodAnnotationIsRejected" ],
+    "src/test/java/dev/unimute/inject/MixinFixture.java" : [ "write", "writeMethod", "writeMixin" ],
     "src/test/java/dev/unimute/preflight/EntrypointArgumentPreflightTest.java" : [ "assertUnlistedParameterIsRefused", "constructorDescriptorReturningSomethingElseIsRefusedAsMalformed", "descriptorThatIsNotAMethodDescriptorIsRefusedAsMalformed", "entrypointAskingForAnUnlistedTypeIsRefusedNamingTheMissingType", "entrypointTakingAJavaLangStringIsRefusedNamingTheType", "entrypointTakingAnUnknownThirdPartyTypeIsRefusedNamingTheType", "entrypointTakingBusAndContainerIsExplicitlyAdmittedThroughThePipeline", "preflightJudgmentFollowsTheProvidersDeclarationInsteadOfAnInternalList", "realArtifactWithoutParametersIsExplicitlyAdmitted", "singleSideModClassIsNotAnEntrypointAmbiguity", "twoBothSideModClassesStayAnExplicitAmbiguityRefusal" ],
     "src/test/java/dev/unimute/preflight/HostInjectionTargetTest.java" : [ "classPresenceAloneDoesNotResolveMember", "constructorsAndStaticInitializersAreOutOfScope", "corruptClassAbortsIndexingInsteadOfBeingSkipped", "emptyHostResolvesNothingAndStillConstructs", "indexIsDeterministicRegardlessOfEntryOrder", "indexesClassesDirectoryAsHost", "memberWithoutDescriptorIsRefusedNotGuessed", "preflightAcceptsWhenHostDeclaresTarget", "preflightRefusesWhenHostLacksTarget", "resolved", "resolvesDeclaredMethodInHostJar", "writeClassFiles" ],
     "src/test/java/dev/unimute/preflight/MixinPreflightTest.java" : [ "acceptedPlanIsDeterministicAndComplete", "allRefusalsAreReportedNotJustTheFirst", "eachModAlonePassesButTogetherConflict", "missingInjectionTargetRefusesLoadAsLoaderDefect", "nonExclusiveStrategiesDoNotConflict", "oneModOverwritingAndInjectingTheSameTargetIsNotAConflict", "optionalMixinsMissingTargetPassAndAreRecordedInThePlan" ],
@@ -427,6 +434,12 @@
   }, {
     "path" : "src/test/java/dev/unimute/host/TraceValidatorTest.java",
     "sha256" : "1d48e9a4e0286a76aaa9ec3f54c6e8047847efaed9c9b84fc04987b4c1823d9f"
+  }, {
+    "path" : "src/test/java/dev/unimute/inject/InjectionPlanParserTest.java",
+    "sha256" : "a346f72b0210b40286f32b2ada6a4200b105bb4dd3ee18d94634b2471fd0ba57"
+  }, {
+    "path" : "src/test/java/dev/unimute/inject/MixinFixture.java",
+    "sha256" : "d98b6b57cd9dc490c06bb2269a2d65312d8355c6e0a6e4e44dd4d1ad3c13537d"
   }, {
     "path" : "src/test/java/dev/unimute/preflight/EntrypointArgumentPreflightTest.java",
     "sha256" : "560443879fc0677481eb1a8e0e45060c72e0bbfb57b6f5fe2ad04381b1763429"

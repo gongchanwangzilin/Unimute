@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "eef113732271aa53b8a571bfcb27b89be1eae8b18db2e4cb18caf7956811b532",
+  "sha256" : "8286a7450f0e0a0345ed91fe1ebf1cbaf32025080b3b4808ebea8b2975b1c3e0",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "CLS-006 归档：新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/adapt/registry/RegistryCallParserTest.java",
-  "chainVersion" : "1.2.36"
+  "lastChangeReason" : "CLS-006 归档：新增 2 项、变更 0 项、移除 0 项——合并 S3：新增 src/test/java/dev/unimute/inject/InjectionPlanParserTest.java 与 MixinFixture.java 单元用例。",
+  "chainVersion" : "1.2.37"
 }

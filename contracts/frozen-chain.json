@@ -90,5 +90,15 @@
     "parentCommit" : "74a4dfa34bcfb5f6f5067a3b74f708f46023e3a0",
     "changed" : [ "src/test/java/dev/unimute/adapt/registry/RegistryCallParserTest.java" ],
     "reason" : "CLS-006 归档：新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/adapt/registry/RegistryCallParserTest.java"
+  }, {
+    "seq" : 10,
+    "version" : "1.2.37",
+    "manifestSha256" : "8286a7450f0e0a0345ed91fe1ebf1cbaf32025080b3b4808ebea8b2975b1c3e0",
+    "anchorSha256" : "66b46b562afadea5949326a92334293f63369a8be4a6db5c02d77e5ac17ff449",
+    "previousEntrySha256" : "9b7d03ffa9e9e91b372282c095d13877f45a5e1f0d36473991dc3629f17d4c1f",
+    "commit" : "071adafbb26d432c2ffe93ba75dc2a06d9639c30",
+    "parentCommit" : "b7fe94282546128f5ea963332a73a0cb487a772e",
+    "changed" : [ "src/test/java/dev/unimute/inject/InjectionPlanParserTest.java", "src/test/java/dev/unimute/inject/MixinFixture.java" ],
+    "reason" : "CLS-006 归档：新增 2 项、变更 0 项、移除 0 项——合并 S3：新增 src/test/java/dev/unimute/inject/InjectionPlanParserTest.java 与 MixinFixture.java 单元用例。"
   } ]
 }

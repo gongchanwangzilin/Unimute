@@ -42,5 +42,13 @@ public class SealedOutOfScope {
         }
     }
 
+    /** 选择子不是 sealed 类型：分支产出字面量也不判定，常量兜底形态只在 sealed 判定内生效。 */
+    public String literalBranchesOnStringSelector(String name) {
+        return switch (name) {
+            case "a" -> "handled";
+            default -> "fallback";
+        };
+    }
+
     private interface Handler {}
 }

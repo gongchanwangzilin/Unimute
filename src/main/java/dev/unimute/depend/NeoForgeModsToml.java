@@ -85,6 +85,48 @@ public final class NeoForgeModsToml {
         record Unsupported(String name, String problem, FailureKind kind) implements Header {}
     }
 
+    /** 一行 TOML 赋值的读取结果：要么是裸键与字符串值，要么是一条含位置的具体问题。 */
+    public sealed interface Assignment {
+
+        record Values(String key, String value) implements Assignment {}
+
+        record Invalid(String problem) implements Assignment {}
+    }
+
+    /**
+     * 读取一行 TOML 赋值（{@code 键 = "字符串"}），供本类之外的区块消费者复用同一套字面量规则。
+     *
+     * <p>{@link #parse(String)} 只解析 {@code [[dependencies.<modid>]]}；{@code [[mods]]}、{@code [[mixins]]}
+     * 与顶层标量由转换器负责，但它们必须与依赖解析对同一个取值得到同一个结论——两边各写一份转义规则迟早分叉，
+     * 因此这里把「去注释 + 找 '=' + 读字符串字面量」暴露成唯一入口。
+     *
+     * <p>不认识的写法（缺 '='、非字符串取值、多行字符串、内联结构）一律返回 {@link Assignment.Invalid}，
+     * 由调用方决定定责；本方法不返回默认值。
+     */
+    public static Assignment readAssignment(String rawLine) {
+        String line = stripComment(rawLine).strip();
+        if (line.isEmpty()) {
+            return new Assignment.Invalid("该行去掉注释后为空，不是键值对");
+        }
+        int separator = line.indexOf('=');
+        if (separator < 0) {
+            return new Assignment.Invalid("行内缺少 '='，无法解析为键值对：" + line);
+        }
+        String key = line.substring(0, separator).strip();
+        if (key.isEmpty()) {
+            return new Assignment.Invalid("'=' 左侧缺少键名：" + line);
+        }
+        if (key.indexOf('"') >= 0 || key.indexOf('\'') >= 0 || key.indexOf('[') >= 0 || key.indexOf(']') >= 0) {
+            return new Assignment.Invalid("键名 " + key + " 含引号或方括号，引号键/内联表不在 v1 子集内，不做形式推断");
+        }
+        String value = line.substring(separator + 1).strip();
+        return switch (literalString(value)) {
+            case Literal.Text text -> new Assignment.Values(key, text.value());
+            case Literal.Invalid invalid ->
+                new Assignment.Invalid("取值 " + value + " 无法作为 TOML 字符串字面量读取：" + invalid.problem());
+        };
+    }
+
     /** 解析一整份 {@code neoforge.mods.toml} 文本。 */
     public DependencyMappingResult parse(String toml) {
         if (toml == null) {

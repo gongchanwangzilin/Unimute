@@ -23,6 +23,7 @@ import org.junit.jupiter.api.io.TempDir;
 class LoaderPipelineTest {
 
     private static final String MINECRAFT_ENTRY = "net/minecraft/client/MinecraftClient.class";
+    private static final String NEO_MOD_CLASS = "com.example.neoforge.NeoExampleMod";
 
     @Test
     void plansAModAgainstARealHostJar(@TempDir Path directory) throws IOException {
@@ -87,6 +88,93 @@ class LoaderPipelineTest {
 
         assertEquals(first, second, "同一输入两次装配必须产出同一结论与同一计划");
         assertTrue(first instanceof LoaderPipeline.Verdict.Planned);
+    }
+
+    @Test
+    void plansARealNeoForgeModThroughTheNeoForgePath(@TempDir Path directory) throws IOException {
+        Path host = hostJarWithout(directory.resolve("host"), List.of());
+        Path mod = ModJarBuilder.neoForge("neomod-1.2.3.jar", ModJarBuilder.NEOFORGE_METADATA)
+                .modClass(NEO_MOD_CLASS, "neomod", true)
+                .write(directory.resolve("mods"));
+
+        LoaderPipeline.Verdict.Planned planned = assertInstanceOf(
+                LoaderPipeline.Verdict.Planned.class, LoaderPipeline.loadAgainstHostJar(List.of(mod), host));
+
+        assertEquals(List.of("neomod"), planned.modIds(), "模组身份必须来自 neoforge.mods.toml 的 [[mods]]");
+        String slot = "net.minecraft.client.MinecraftClient#tick()V";
+        assertEquals(1, planned.plan().bySlot().size(), "计划里的插槽只能来自 [[mixins]] 指向的那份配置");
+        assertEquals(1, planned.plan().bySlot().get(slot).size());
+        assertEquals("neomod", planned.plan().bySlot().get(slot).get(0).modId());
+        assertEquals(UmIr.InjectionStrategy.OVERWRITE, planned.plan().bySlot().get(slot).get(0).strategy());
+    }
+
+    @Test
+    void plansNeoForgeModDeterministically(@TempDir Path directory) throws IOException {
+        Path host = hostJarWithout(directory.resolve("host"), List.of());
+        Path mod = ModJarBuilder.neoForge("neomod-1.2.3.jar", ModJarBuilder.NEOFORGE_METADATA)
+                .modClass(NEO_MOD_CLASS, "neomod", true)
+                .write(directory.resolve("mods"));
+
+        assertEquals(
+                LoaderPipeline.loadAgainstHostJar(List.of(mod), host),
+                LoaderPipeline.loadAgainstHostJar(List.of(mod), host),
+                "同一 NeoForge 制品两次装配必须产出同一判决与同一计划");
+    }
+
+    /** 唯一缺陷在依赖段：只有真的走 M3 的依赖映射，pipeline 才会给出这条拒绝。 */
+    @Test
+    void refusesThroughTheNeoForgeDependencyMappingWhenDeclarationsAreUnmapped(@TempDir Path directory)
+            throws IOException {
+        Path host = hostJarWithout(directory.resolve("host"), List.of());
+        Path mod = ModJarBuilder.neoForge(
+                        "neomod-1.2.3.jar",
+                        ModJarBuilder.NEOFORGE_METADATA.replace(
+                                "versionRange=\"[21.1,22)\"", "versionRange=\"[21.1,22)\"\nside=\"CLIENT\""))
+                .modClass(NEO_MOD_CLASS, "neomod", true)
+                .write(directory.resolve("mods"));
+
+        LoaderPipeline.Verdict.Refused refused = assertInstanceOf(
+                LoaderPipeline.Verdict.Refused.class, LoaderPipeline.loadAgainstHostJar(List.of(mod), host));
+
+        assertEquals("UNMAPPED_DECLARATIONS", refused.refusals().get(0).code());
+        assertTrue(refused.refusals().get(0).detail().contains("[[dependencies.neomod]]"));
+        assertTrue(refused.refusals().get(0).detail().contains("side"));
+    }
+
+    @Test
+    void refusesWhenArtifactCarriesBothLoaderMetadata(@TempDir Path directory) throws IOException {
+        Path host = hostJarWithout(directory.resolve("host"), List.of());
+        Path mod = ModJarBuilder.neoForge("ambiguous-1.0.0.jar", ModJarBuilder.NEOFORGE_METADATA)
+                .modClass(NEO_MOD_CLASS, "neomod", true)
+                .entry("fabric.mod.json", ModJarBuilder.MINIMAL_METADATA)
+                .write(directory.resolve("mods"));
+
+        LoaderPipeline.Verdict.Refused refused = assertInstanceOf(
+                LoaderPipeline.Verdict.Refused.class, LoaderPipeline.loadAgainstHostJar(List.of(mod), host));
+
+        assertEquals("MOD_METADATA_AMBIGUOUS", refused.refusals().get(0).code());
+        assertEquals(FailureKind.MOD_DEFECT, refused.refusals().get(0).kind());
+        assertTrue(refused.refusals().get(0).detail().contains("fabric.mod.json"));
+        assertTrue(refused.refusals().get(0).detail().contains("META-INF/neoforge.mods.toml"));
+    }
+
+    @Test
+    void refusesWhenArtifactCarriesNoLoaderMetadata(@TempDir Path directory) throws IOException {
+        Path host = hostJarWithout(directory.resolve("host"), List.of());
+        Path mod = ModJarBuilder.write(
+                directory.resolve("mods"),
+                "plainmod-1.0.0.jar",
+                Map.of(
+                        "com/example/mixin/ExampleMixin.class",
+                        ModJarBuilder.classBytes("com.example.mixin.ExampleMixin")));
+
+        LoaderPipeline.Verdict.Refused refused = assertInstanceOf(
+                LoaderPipeline.Verdict.Refused.class, LoaderPipeline.loadAgainstHostJar(List.of(mod), host));
+
+        assertEquals("MOD_METADATA_MISSING", refused.refusals().get(0).code());
+        assertEquals(FailureKind.MOD_DEFECT, refused.refusals().get(0).kind());
+        assertTrue(refused.refusals().get(0).detail().contains("fabric.mod.json"));
+        assertTrue(refused.refusals().get(0).detail().contains("META-INF/neoforge.mods.toml"));
     }
 
     /** 宿主 jar：包含 MinecraftClient（可选包含 tick 方法），用来区分“类缺失”与“成员缺失”。 */

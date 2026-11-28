@@ -12,6 +12,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+import org.objectweb.asm.AnnotationVisitor;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
 
 /**
  * 构造真实的模组制品（jar）：条目为真实编译产物，以便 ASM 读到真实的注解字节码，
@@ -138,6 +142,97 @@ public final class ModJarBuilder {
         entries.put("com/example/mod/ExampleMod.class", classBytes("com.example.mod.ExampleMod"));
         entries.put("com/example/mixin/AmbiguousMixin.class", classBytes("com.example.mixin.AmbiguousMixin"));
         return write(directory, "examplemod-ambiguous-1.0.0.jar", entries);
+    }
+
+    /** NeoForge 的最小样本元数据：模组身份 + 一份 Mixin 配置 + 一条依赖声明。 */
+    public static final String NEOFORGE_METADATA = """
+            modLoader="javafml"
+            loaderVersion="[4,)"
+            license="MIT"
+
+            [[mods]]
+            modId="neomod"
+            version="1.2.3"
+            displayName="Neo Example Mod"
+
+            [[mixins]]
+            config="neomod.mixins.json"
+
+            [[dependencies.neomod]]
+            modId="neoforge"
+            type="required"
+            versionRange="[21.1,22)"
+            """;
+
+    public static final String NEOFORGE_TOML_ENTRY = "META-INF/neoforge.mods.toml";
+    public static final String NEOFORGE_MIXIN_CONFIG_ENTRY = "neomod.mixins.json";
+    public static final String MOD_ANNOTATION_DESCRIPTOR = "Lnet/neoforged/fml/common/Mod;";
+
+    /**
+     * NeoForge 制品构造器：toml 文本与 {@code @Mod} 类的形态都可替换，其余条目固定为真实样例子集。
+     *
+     * <p>{@code @Mod} 类由 ASM 直接写成真实字节码（含类级注解与构造器方法表），不是测试伪造的字符串；
+     * 测试类路径上没有 NeoForge 的注解类型，注解必须以字节码形态出现在制品里，转换器才读到与真实制品相同的形态。
+     */
+    public static final class NeoForgeSpec {
+
+        private final String fileName;
+        private final Map<String, byte[]> entries = new LinkedHashMap<>();
+
+        private NeoForgeSpec(String fileName, String toml) {
+            this.fileName = fileName;
+            entries.put(NEOFORGE_TOML_ENTRY, utf8(toml));
+        }
+
+        /** 放一个带 {@code @Mod} 的类；{@code publicNoArgConstructor=false} 时只有 {@code <init>(String)V}。 */
+        public NeoForgeSpec modClass(String className, String annotationValue, boolean publicNoArgConstructor) {
+            entries.put(className.replace('.', '/') + ".class", annotatedModClass(className, annotationValue, publicNoArgConstructor));
+            return this;
+        }
+
+        /** 追加一个 UTF-8 文本条目（Mixin 配置、其它元数据等）。 */
+        public NeoForgeSpec entry(String path, String text) {
+            entries.put(path, utf8(text));
+            return this;
+        }
+
+        /** 按类全限定名放置真实编译产物（例如 Mixin 类）。 */
+        public NeoForgeSpec classEntry(String className) throws IOException {
+            entries.put(className.replace('.', '/') + ".class", classBytes(className));
+            return this;
+        }
+
+        public Path write(Path directory) throws IOException {
+            return ModJarBuilder.write(directory, fileName, entries);
+        }
+    }
+
+    /** 一个 NeoForge 样本：toml + 示例 Mixin 配置与 Mixin 类，{@code @Mod} 类由调用方给出。 */
+    public static NeoForgeSpec neoForge(String fileName, String toml) throws IOException {
+        return new NeoForgeSpec(fileName, toml)
+                .entry(NEOFORGE_MIXIN_CONFIG_ENTRY, MINIMAL_MIXIN_CONFIG)
+                .classEntry("com.example.mixin.ExampleMixin");
+    }
+
+    private static byte[] annotatedModClass(String className, String annotationValue, boolean publicNoArgConstructor) {
+        String internalName = className.replace('.', '/');
+        ClassWriter writer = new ClassWriter(0);
+        writer.visit(Opcodes.V21, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER, internalName, null, "java/lang/Object", null);
+        AnnotationVisitor annotation = writer.visitAnnotation(MOD_ANNOTATION_DESCRIPTOR, true);
+        if (annotationValue != null) {
+            annotation.visit("value", annotationValue);
+        }
+        annotation.visitEnd();
+        MethodVisitor constructor = writer.visitMethod(
+                Opcodes.ACC_PUBLIC, "<init>", publicNoArgConstructor ? "()V" : "(Ljava/lang/String;)V", null, null);
+        constructor.visitCode();
+        constructor.visitVarInsn(Opcodes.ALOAD, 0);
+        constructor.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false);
+        constructor.visitInsn(Opcodes.RETURN);
+        constructor.visitMaxs(1, 2);
+        constructor.visitEnd();
+        writer.visitEnd();
+        return writer.toByteArray();
     }
 
     public static byte[] classBytes(String className) throws IOException {

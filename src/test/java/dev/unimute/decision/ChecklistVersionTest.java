@@ -30,7 +30,7 @@ import org.junit.jupiter.api.io.TempDir;
 class ChecklistVersionTest {
 
     private static final Path REPOSITORY_ROOT = ClauseRegistry.resolveRepositoryRoot();
-    private static final Path ROUND1 = REPOSITORY_ROOT.resolve("records/round1/monitoring-0001.json");
+    private static final Path ROUND1 = REPOSITORY_ROOT.resolve("records/round1/monitoring-1001.json");
     private static final Path ROUND2 = REPOSITORY_ROOT.resolve("records/round2/monitoring-2001.json");
 
     @Test

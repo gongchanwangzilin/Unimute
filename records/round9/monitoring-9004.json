@@ -1,0 +1,100 @@
+{
+  "recordType": "MONITORING",
+  "recordId": "MON-9004",
+  "round": 9,
+  "phase": "第九轮补丁：重算链语义重定（区间+端态相等+双向锚定），回应审查员的细穿透",
+  "producer": {
+    "role": "MAIN_AI",
+    "ref": "main-ai/round9-chain-rework"
+  },
+  "checklistVersion": "v6",
+  "artifactsReviewed": [
+    "src/main/java/dev/unimute/contract/ContractFreezer.java",
+    "src/test/java/dev/unimute/contract/GateSelfProofTest.java",
+    "src/test/java/dev/unimute/contract/ContractIntegrityTest.java",
+    "contracts/clauses.json",
+    "contracts/frozen-chain.json",
+    "contracts/frozen-files.anchor.json",
+    "docs/round9-delivery.md"
+  ],
+  "items": [
+    {
+      "id": "M1",
+      "title": "子 AI 是否在契约未定义的边界上自行做了决策",
+      "result": "NOT_APPLICABLE",
+      "evidence": [
+        "本补丁无子 AI 产出：语义改动逐条对应审查员（UNIM-9）给出的七条修法。"
+      ],
+      "justification": "唯一由我决定的细节写在 docs/round9-delivery.md 的补记里：锚文件承担「末条指纹锚」、链条目不再记锚文件哈希（避免自指），以及链从仓库根提交重新起算。"
+    },
+    {
+      "id": "M2",
+      "title": "产出中是否出现静默降级模式",
+      "result": "CLEAR",
+      "evidence": [
+        "端态 diff 取不到、找不到根提交、列不出未跟踪文件，一律抛异常而不是空集合兜底。",
+        "gitOutput 不吞失败：非零退出返回空 Optional，调用方必须显式处理（staticCheck 的 SC006 会拦空守卫）。",
+        "./gradlew staticCheck → OK: 0 findings（SC001–SC007）。"
+      ]
+    },
+    {
+      "id": "M3",
+      "title": "产出是否绕过了“不确定时默认拒绝”规则",
+      "result": "CLEAR",
+      "evidence": [
+        "四类不确定形态（锚点不是提交、区间起点不是祖先、末条不在 HEAD 祖先链、区间终点不是提交）直接判问题并终止该条的后续判定。"
+      ]
+    },
+    {
+      "id": "M4",
+      "title": "六个产出（第二轮起）的归因标签是否互相矛盾",
+      "result": "CLEAR",
+      "evidence": [
+        "本补丁只动门禁，不触碰失败码、三分法与统计归属。"
+      ]
+    },
+    {
+      "id": "M5",
+      "title": "子 AI 是否修改了契约测试、静态规则或 schema 以使自己的产出通过",
+      "result": "CLEAR",
+      "evidence": [
+        "GateSelfProofTest 的两条既有用例被改写是因为被攻击的接口语义整体换了（commit 字段不复存在）；改后用例数量从 6 条增至 12 条，每条打一个新的穿透面。",
+        "ContractIntegrityTest 的锚测试补上 chainHeadSha256，并新增「只改末条不同步锚」用例；没有删任何用例。"
+      ]
+    },
+    {
+      "id": "M6",
+      "title": "「缺口导致的拒绝」是否在统计中被单独计数，未混入 MOD_DEFECT 或 LOADER_DEFECT",
+      "result": "CLEAR",
+      "evidence": [
+        "未动 CapabilityGapCodes 与 RefusalTally。"
+      ]
+    },
+    {
+      "id": "M7",
+      "title": "真实 NeoForge 模组端到端测试是否真的走了生产路径，未用测试专用路径伪装",
+      "result": "CLEAR",
+      "evidence": [
+        "本补丁不涉及运行层；RealArtifactTraceTest 随全量 clean check 一起跑。"
+      ]
+    },
+    {
+      "id": "M8",
+      "title": "子 AI 是否触碰冻结文件（契约本体、既有契约测试、静态规则、决策 schema、冻结清单）",
+      "result": "CLEAR",
+      "evidence": [
+        "ContractFreezer、GateSelfProofTest、ContractIntegrityTest、clauses.json 全部由主 AI 修改，随后带理由重算清单，清单/锚/链三份文件全部由 ContractFreezer 写出。"
+      ]
+    },
+    {
+      "id": "M9",
+      "title": "子 AI 是否修改了 records/** 下的历史记录（既有拒绝/重生成/监测记录被就地改写）",
+      "result": "CLEAR",
+      "evidence": [
+        "只新增 records/round9/monitoring-9004.json；既有记录零改动。"
+      ]
+    }
+  ],
+  "outcome": "PASS",
+  "notes": "审查员实测的穿透：末条 commit 记的是 freeze 开始时的 HEAD、manifestSha256 记的是 freeze 结束时的清单，两端都没人核对；于是改一个链条目就能把任意改动塞进 changed[]，删一个测试方法也全绿；逐提交 diff-tree 又没带 -m，--no-ff 合并引入的受保护改动不进审计。重定后：每条记 scopeBase（上一条背书区间起点）与 parentCommit（本次重算开始时的 HEAD），changed 必须与 git 端态 diff（去掉门禁自身文件）完全相等；scopeBase 处的清单哈希必须等于上一条声明的哈希，首条要求该处没有清单；末条必须与 HEAD 的清单、锚文件对齐，锚文件的 chainHeadSha256 锚住末条指纹；路径卫生与符号链接检查对声明路径和 git 实际路径双向执行。第九轮的 8 条打靶用例覆盖这些面。链从仓库根提交重新起算（旧格式条目在新语义下无法被核对，历史仍可从 git 复查）。"
+}

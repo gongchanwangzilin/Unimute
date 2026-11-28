@@ -119,9 +119,7 @@ public final class DecisionRecordValidator {
         try (Stream<Path> stream = Files.list(recordsDirectory)) {
             files = stream.filter(path -> path.toString().endsWith(".json")).sorted().toList();
         }
-        if (files.isEmpty()) {
-            throw new IllegalArgumentException("记录目录中没有 .json 记录，拒绝在空目录上给出结论: " + recordsDirectory);
-        }
+
         Map<String, RecordIndexEntry> index = indexOf(files);
         List<Result> results = new ArrayList<>();
         Path repositoryRoot = ClauseRegistry.resolveRepositoryRoot();

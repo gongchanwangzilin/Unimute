@@ -109,7 +109,7 @@ public final class ContractFreezer {
 
         requireReasonMatchesDiff(reason, added, changedRaw, removed);
         requireNoRecordRewrites(changedRaw);
-        requireRemovalDeclarations(repositoryRoot, removed, previous);
+        requireRemovalDeclarations(repositoryRoot, removed, added, previous);
         String head = gitOutput(repositoryRoot, "rev-parse", "HEAD")
                 .orElseThrow(() -> new IllegalArgumentException(
                         "重算必须在 git 仓库里运行：重算链要锚定到提交历史，否则链可以凭空伪造"));
@@ -119,10 +119,12 @@ public final class ContractFreezer {
         List<LastChange> history = new ArrayList<>(readChangeHistory(repositoryRoot));
         history.add(lastChange);
         Path manifest = writeManifest(repositoryRoot, manifestVersion, current, lastChange, history);
-        Path anchor = writeAnchor(repositoryRoot, manifest, manifestVersion, lastChange);
-        writeChainEntry(repositoryRoot, manifestVersion, manifest, anchor, lastChange, head,
-                gitOutput(repositoryRoot, "rev-parse", "HEAD^").orElse(""),
-                concat(added, changedRaw, removed));
+        String scopeBase = chainScopeBase(repositoryRoot, head);
+        List<String> blessed = pendingChangeSet(repositoryRoot, scopeBase);
+        blessed.removeIf(SELF_FILES::contains);
+        String chainHead = writeChainEntry(repositoryRoot, manifestVersion, manifest, lastChange, head, scopeBase,
+                blessed);
+        Path anchor = writeAnchor(repositoryRoot, manifest, manifestVersion, lastChange, chainHead);
         return new Outcome(manifest, anchor, List.copyOf(added), List.copyOf(changed), List.copyOf(removed));
     }
 
@@ -175,7 +177,7 @@ public final class ContractFreezer {
         try {
             Process process = new ProcessBuilder(command)
                     .directory(repositoryRoot.toFile())
-                    .redirectErrorStream(true)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD)
                     .start();
             String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).strip();
             int exit = process.waitFor();
@@ -201,23 +203,34 @@ public final class ContractFreezer {
         if (path.indexOf('\\') >= 0) {
             problems.add("路径含反斜杠（必须用 / 分隔）: " + path);
         }
-        for (String segment : path.split("/")) {
+        for (String segment : path.split("/", -1)) {
             if ("..".equals(segment) || ".".equals(segment)) {
                 problems.add("路径含 .. 或 . 段: " + path);
+            }
+            if (segment.isEmpty()) {
+                problems.add("路径含空段（// 或结尾斜杠）: " + path);
+            }
+            if (segment.endsWith(" ") || segment.endsWith(".")) {
+                problems.add("路径段以空格或点结尾（Windows 上会被折叠，与 git 记录的实际路径不再是一回事）: " + path);
             }
         }
         return problems;
     }
 
     /**
-     * 重算链与 git 历史的绑定校验（第九轮 F1）。三件事按顺序验：
+     * 重算链与 git 历史的绑定校验（第九轮 F1 重定，审查员第 C/D 轮穿透后）。
+     *
+     * <p>五件事，全部由 git 对象判定，不信任链条目自己写的任何「我锚在哪」：
      *
      * <ol>
-     *   <li><b>祖先关系</b>：每个链条目的 commit 必须真的在 HEAD 的祖先链里；
-     *   <li><b>哈希绑定</b>：{@code git show <commit>:contracts/frozen-files.json} 的 sha256 必须等于**上一条**
-     *       链条目记录的 manifestSha256——链说它锚在哪个状态，由 git 对象本身判定；
-     *   <li><b>改动集合</b>：从该锚点往后的每个提交改过的文件，必须 ⊆ 后续链条目声明过的 changed ∪ 三个门禁自身文件。
-     *       用 {@code --no-renames} 与逐提交列表，先删后加（净变化为零）也按「出现过」处理。
+     *   <li><b>区间真实</b>：{@code scopeBase} 与 {@code parentCommit} 都是提交对象，前者是后者的祖先；
+     *   <li><b>上游绑定</b>：{@code scopeBase} 处的清单哈希必须等于上一条声明的清单哈希——首条也绑，
+     *       要求它之前的那个提交里**没有清单**，否则首条可以从任意旧状态凭空起算；
+     *   <li><b>末条绑 HEAD</b>：HEAD 处的清单哈希必须等于末条声明的清单哈希，未提交的重算与未重算的提交都会失败；
+     *   <li><b>改动集合相等</b>：{@code git diff --no-renames --name-only scopeBase endpoint} 的端态集合
+     *       （去掉三个门禁自身文件）必须与 {@code changed} **完全相等**。相等比子集硬：多声明一条也失败，
+     *       于是「改末条 changed 塞路径」不再是零成本；端态比较天然含 merge 引入的改动，不需要逐提交审计；
+     *   <li><b>路径卫生双向</b>：声明的路径与 git 实际吐出的路径都要过路径规范检查，且两侧都要确认不是符号链接。
      * </ol>
      */
     public static List<String> chainGitProblems(Path repositoryRoot) throws IOException {
@@ -234,56 +247,173 @@ public final class ContractFreezer {
         }
         String head = gitOutput(repositoryRoot, "rev-parse", "HEAD")
                 .orElseThrow(() -> new IllegalStateException("仓库没有 HEAD 提交，重算链无法锚定"));
-
-        for (int index = 0; index < entries.size(); index++) {
+        int lastIndex = entries.size() - 1;
+        for (int index = 0; index <= lastIndex; index++) {
             var entry = entries.get(index);
-            String commit = entry.path("commit").asText("");
-            if (commit.isEmpty()) {
-                problems.add("链条目第 " + (index + 1) + " 条没有 commit：无法锚定到提交历史");
+            String label = "链条目第 " + (index + 1) + " 条";
+            String scopeBase = entry.path("scopeBase").asText("");
+            String parentCommit = entry.path("parentCommit").asText("");
+            if (!"commit".equals(commitType(repositoryRoot, scopeBase))) {
+                problems.add(label + "的 scopeBase " + scopeBase + " 不是提交对象——声明的区间起点是伪造的");
                 continue;
             }
-            if (entry.path("seq").asInt(0) != index + 1) {
-                problems.add("链条目序号必须从 1 连续递增：第 " + (index + 1) + " 条写的是 "
-                        + entry.path("seq").asInt(0));
-            }
-            if (gitOutput(repositoryRoot, "merge-base", "--is-ancestor", commit, head).isEmpty()) {
-                problems.add("链条目第 " + (index + 1) + " 条的 commit " + commit
-                        + " 不在 HEAD 的祖先链里——锚点凭空捏造或历史被改写");
+            if (!"commit".equals(commitType(repositoryRoot, parentCommit))) {
+                problems.add(label + "的 parentCommit " + parentCommit + " 不是提交对象——锚点凭空捏造");
                 continue;
             }
-            for (String path : changedOf(entry)) {
-                problems.addAll(pathHygieneProblems(path));
-                if (isSymlink(repositoryRoot, commit, path)) {
-                    problems.add("链条目声明的路径是符号链接（120000），不接受: " + path);
-                }
+            if (!isAncestor(repositoryRoot, scopeBase, parentCommit)) {
+                problems.add(label + "的 scopeBase " + scopeBase + " 不在 parentCommit " + parentCommit
+                        + " 的祖先链里——声明的区间是伪造的");
+                continue;
             }
-            if (index > 0) {
-                String previousManifestSha = entries.get(index - 1).path("manifestSha256").asText("");
-                Optional<String> atCommit = gitShowSha256(repositoryRoot, commit, MANIFEST_PATH);
-                if (atCommit.isEmpty()) {
-                    problems.add("链条目第 " + (index + 1) + " 条的锚点提交里没有 " + MANIFEST_PATH);
-                } else if (!atCommit.get().equals(previousManifestSha)) {
-                    problems.add("链条目第 " + (index + 1) + " 条的锚点提交里登记清单的哈希是 " + atCommit.get()
-                            + "，而上一条链条目声明的是 " + previousManifestSha
-                            + "——链与 git 对象对不上（清单在锚点之前就被改过）");
-                }
+            if (index == lastIndex && !isAncestor(repositoryRoot, parentCommit, head)) {
+                problems.add(label + "的 parentCommit " + parentCommit + " 不在 HEAD 的祖先链里——重算链没有锚在当前历史");
+                continue;
             }
-            String nextCommit = index + 1 < entries.size()
-                    ? entries.get(index + 1).path("commit").asText("")
+            problems.addAll(upstreamProblems(repositoryRoot, entries, index));
+            if (index == lastIndex) {
+                problems.addAll(headBindingProblems(repositoryRoot, head, entry, label));
+            }
+            String endpoint = index < lastIndex
+                    ? entries.get(index + 1).path("scopeBase").asText("")
                     : head;
-            Set<String> allowed = new TreeSet<>(SELF_FILES);
-            for (int later = index; later < entries.size(); later++) {
-                allowed.addAll(changedOf(entries.get(later)));
+            if (!"commit".equals(commitType(repositoryRoot, endpoint))) {
+                problems.add(label + "的区间终点 " + endpoint + " 不是提交对象——区间无法比对");
+                continue;
             }
-            Set<String> allowedLower = new TreeSet<>();
-            allowed.forEach(path -> allowedLower.add(path.toLowerCase(java.util.Locale.ROOT)));
-            for (String touched : filesTouchedBetween(repositoryRoot, commit, nextCommit)) {
-                if (!allowedLower.contains(touched.toLowerCase(java.util.Locale.ROOT))) {
-                    problems.add("链条目第 " + (index + 1) + " 条之后改动过的文件没有被任何链条目声明: " + touched);
-                }
-            }
+            problems.addAll(changedSetProblems(repositoryRoot, index, entry, scopeBase, endpoint, label));
         }
         return problems;
+    }
+
+    /** 上游绑定：scopeBase 处的清单必须正是上一条写下的那一份；首条要求该处没有清单。 */
+    private static List<String> upstreamProblems(Path repositoryRoot, JsonNode entries, int index) {
+        List<String> problems = new ArrayList<>();
+        String label = "链条目第 " + (index + 1) + " 条";
+        String scopeBase = entries.get(index).path("scopeBase").asText("");
+        Optional<String> atBase = gitShowSha256(repositoryRoot, scopeBase, MANIFEST_PATH);
+        if (index == 0) {
+            if (atBase.isPresent()) {
+                problems.add(label + "的 scopeBase 处已经存在清单（" + atBase.get()
+                        + "）——首条必须从「没有清单」的起点开始，否则可以从任意旧状态凭空起算");
+            }
+            return problems;
+        }
+        String declared = entries.get(index - 1).path("manifestSha256").asText("");
+        if (atBase.isEmpty()) {
+            problems.add(label + "的 scopeBase 处没有清单，无法绑定上一条声明的 " + declared);
+        } else if (!atBase.get().equals(declared)) {
+            problems.add(label + "的 scopeBase 处登记清单的哈希是 " + atBase.get() + "，而上一条声明的是 " + declared
+                    + "——链与 git 对象对不上（清单在区间起点之前就被改过）");
+        }
+        return problems;
+    }
+
+    /** 末条绑定 HEAD：未提交的重算、提交了却没重算，都会在这里失败。 */
+    private static List<String> headBindingProblems(Path repositoryRoot, String head, JsonNode entry, String label) {
+        List<String> problems = new ArrayList<>();
+        Optional<String> manifestAtHead = gitShowSha256(repositoryRoot, head, MANIFEST_PATH);
+        String declared = entry.path("manifestSha256").asText("");
+        String atHead = manifestAtHead.orElse("HEAD 里没有 " + MANIFEST_PATH);
+        if (!atHead.equals(declared)) {
+            problems.add(label + "与 HEAD 解绑：HEAD 处的清单是 " + atHead + "，末条声明的是 " + declared
+                    + "——重算了却没提交，或提交了却没重算");
+        }
+        if (gitShowSha256(repositoryRoot, head, ANCHOR_PATH).isEmpty()) {
+            problems.add(label + "与 HEAD 解绑：HEAD 里没有 " + ANCHOR_PATH);
+        }
+        return problems;
+    }
+
+    /** 改动集合必须相等：端态 diff（去掉门禁自身文件）与 changed 逐条对齐，多声明与漏声明同样失败。 */
+    private static List<String> changedSetProblems(
+            Path repositoryRoot, int index, JsonNode entry, String scopeBase, String endpoint, String label) {
+        List<String> problems = new ArrayList<>();
+        List<String> declaredRaw = changedOf(entry);
+        if (new TreeSet<>(declaredRaw).size() != declaredRaw.size()) {
+            problems.add(label + "的 changed 有重复路径——声明集合必须与 git 端态 diff 一一对应");
+        }
+        List<String> actual = endpointDiff(repositoryRoot, scopeBase, endpoint);
+        actual.removeIf(SELF_FILES::contains);
+        for (String path : actual) {
+            problems.addAll(pathHygieneProblems(path));
+            if (isSymlinkAt(repositoryRoot, endpoint, path)) {
+                problems.add(label + "的区间里出现符号链接（120000），不接受: " + path);
+            }
+        }
+        for (String path : declaredRaw) {
+            problems.addAll(pathHygieneProblems(path));
+            if (isSymlinkAt(repositoryRoot, scopeBase, path) || isSymlinkAt(repositoryRoot, endpoint, path)) {
+                problems.add(label + "声明的路径是符号链接（120000），不接受: " + path);
+            }
+        }
+        Set<String> declared = new TreeSet<>(declaredRaw);
+        Set<String> required = new TreeSet<>(actual);
+        Set<String> undeclared = new TreeSet<>(required);
+        undeclared.removeAll(declared);
+        Set<String> extra = new TreeSet<>(declared);
+        extra.removeAll(required);
+        for (String path : undeclared) {
+            problems.add(label + "之后改动过的文件没有被任何链条目声明: " + path);
+        }
+        for (String path : extra) {
+            problems.add(label + "声明了区间里没有改动的文件: " + path);
+        }
+        return problems;
+    }
+
+    private static String commitType(Path repositoryRoot, String commit) {
+        return gitOutput(repositoryRoot, "cat-file", "-t", commit).orElse("");
+    }
+
+    private static boolean isAncestor(Path repositoryRoot, String ancestor, String descendant) {
+        return gitOutput(repositoryRoot, "merge-base", "--is-ancestor", ancestor, descendant).isPresent();
+    }
+
+    /**
+     * 本次重算将要背书的改动集合：{@code scopeBase..HEAD} 的已提交改动，加上工作区里尚未提交的改动
+     * （已跟踪的改动与未跟踪的新文件）。它必须等于「把当前工作区整体提交」后 git 会给出的端态 diff——
+     * 重算在脏工作区上跑也不会漏声明，因为漏掉的那部分一定会出现在提交里。
+     */
+    static List<String> pendingChangeSet(Path repositoryRoot, String scopeBase) {
+        Set<String> paths = new TreeSet<>(endpointDiff(repositoryRoot, scopeBase, "HEAD"));
+        String tracked = gitOutput(repositoryRoot, "diff", "--no-renames", "--name-only", "-z", scopeBase)
+                .orElseThrow(() -> new IllegalStateException(
+                        "无法比对工作区与 " + scopeBase + "：重算链要声明本次重算背书的改动集合"));
+        for (String path : tracked.split("\u0000")) {
+            if (!path.isEmpty()) {
+                paths.add(path);
+            }
+        }
+        String untracked = gitOutput(repositoryRoot, "ls-files", "--others", "--exclude-standard", "-z")
+                .orElseThrow(() -> new IllegalStateException("无法列出未跟踪文件：重算链要声明本次重算背书的改动集合"));
+        for (String path : untracked.split("\u0000")) {
+            if (!path.isEmpty()) {
+                paths.add(path);
+            }
+        }
+        return new ArrayList<>(paths);
+    }
+
+    /** 端态 diff：只看两个提交的树，天然包含 merge 引入的改动。 */
+    static List<String> endpointDiff(Path repositoryRoot, String from, String to) {
+        String raw = gitOutput(repositoryRoot, "diff", "--no-renames", "--name-only", "-z", from, to)
+                .orElseThrow(() -> new IllegalStateException(
+                        "无法比对端态 diff " + from + ".." + to + "：重算链的改动集合必须由 git 判定"));
+        List<String> paths = new ArrayList<>();
+        for (String path : raw.split("\u0000")) {
+            if (!path.isEmpty()) {
+                paths.add(path);
+            }
+        }
+        return paths;
+    }
+
+    /** 符号链接判定：ls-tree 的模式位，取不到（路径在该提交里不存在）不算符号链接。 */
+    private static boolean isSymlinkAt(Path repositoryRoot, String commit, String path) {
+        return gitOutput(repositoryRoot, "ls-tree", commit, "--", path)
+                .map(line -> line.startsWith("120000"))
+                .orElse(false);
     }
 
     private static List<String> changedOf(JsonNode entry) {
@@ -314,68 +444,54 @@ public final class ContractFreezer {
         }
     }
 
-    private static boolean isSymlink(Path repositoryRoot, String commit, String path) {
-        Optional<String> listing = gitOutput(repositoryRoot, "ls-tree", commit, "--", path);
-        return listing.map(line -> line.startsWith("120000")).orElse(false);
-    }
-
-    /** from..to 之间每个提交改过的文件（--no-renames、逐提交；净变化为零的路径也会出现在这里）。 */
-    static List<String> filesTouchedBetween(Path repositoryRoot, String from, String to) {
-        if (from.equals(to)) {
-            return List.of();
-        }
-        String commitList = gitOutput(repositoryRoot, "rev-list", from + ".." + to).orElse("");
-        Set<String> files = new TreeSet<>();
-        for (String commit : commitList.split("\\s+")) {
-            if (commit.isBlank()) {
-                continue;
-            }
-            Optional<String> names = gitOutput(repositoryRoot, "diff-tree", "--no-commit-id", "--no-renames",
-                    "--name-only", "-r", commit);
-            names.ifPresent(text -> {
-                for (String name : text.split("\\R")) {
-                    if (!name.isBlank()) {
-                        files.add(name.trim());
-                    }
-                }
-            });
-        }
-        return List.copyOf(files);
-    }
-
     /**
-     * 删除必须被点名（第九轮 F4）：`removed` 非空时，每个被删文件都要在
-     * {@code records/roundN/removal-*.json} 里被字段级点名，且登记的是它在清单里的原始哈希。
+     * 删除必须被点名，而且点名要**可核对到具体那一条记录**（第九轮 F4 + 审查员穿透后收紧）：
+     *
+     * <ol>
+     *   <li>声明文件必须与删除**同一次重算**产生（在本次 `added` 里，不是翻出一条旧声明）；
+     *   <li>落点必须是 {@code records/roundN/removal-*.json}：根目录 {@code records/removal-*.json} 一律不认；
+     *   <li>一条声明只能覆盖**一条**记录（`removed` 长度必须为 1，不许批量）；
+     *   <li>声明理由（`reason`）必须点名被删记录的 {@code recordId} 与 {@code outcome}——从被删记录在
+     *       上一个提交里的原文读出来，不接受自述。
+     * </ol>
      */
     static void requireRemovalDeclarations(
-            Path repositoryRoot, List<String> removed, Map<String, String> previousHashes) throws IOException {
+            Path repositoryRoot,
+            List<String> removed,
+            List<String> added,
+            Map<String, String> previousHashes)
+            throws IOException {
         if (removed.isEmpty()) {
             return;
         }
-        Map<String, String> declared = new LinkedHashMap<>();
         Path records = repositoryRoot.resolve("records");
+        List<Path> files = new ArrayList<>();
         if (Files.isDirectory(records)) {
-            List<Path> files = new ArrayList<>();
             try (Stream<Path> walk = Files.walk(records)) {
                 walk.filter(path -> path.getFileName().toString().startsWith("removal-"))
                         .filter(path -> path.toString().endsWith(".json"))
                         .sorted()
                         .forEach(files::add);
             }
-            for (Path file : files) {
-                for (JsonNode entry : JsonSchemaLite.readJson(file).path("removed")) {
-                    declared.put(entry.path("path").asText(""), entry.path("sha256").asText(""));
-                }
-            }
         }
         List<String> problems = new ArrayList<>();
         for (String path : removed) {
             String registered = previousHashes.getOrDefault(path, "");
-            String declaredSha = declared.get(path);
-            if (declaredSha == null) {
+            List<String> covering = new ArrayList<>();
+            for (Path file : files) {
+                JsonNode body = JsonSchemaLite.readJson(file);
+                for (JsonNode entry : body.path("removed")) {
+                    if (entry.path("path").asText("").equals(path)) {
+                        covering.add(repositoryRoot.relativize(file).toString().replace('\\', '/'));
+                    }
+                }
+            }
+            if (covering.isEmpty()) {
                 problems.add(path + "（没有被任何 records/roundN/removal-*.json 点名）");
-            } else if (!declaredSha.equals(registered)) {
-                problems.add(path + "（删除声明里的哈希 " + declaredSha + " 与清单登记的 " + registered + " 不一致）");
+                continue;
+            }
+            for (String declaration : covering) {
+                problems.addAll(removalDeclarationProblems(repositoryRoot, path, registered, added, declaration));
             }
         }
         if (!problems.isEmpty()) {
@@ -383,6 +499,168 @@ public final class ContractFreezer {
                     "删除冻结文件必须先有删除声明（records/roundN/removal-*.json，逐条写明路径与清单登记的原始哈希）: "
                             + problems);
         }
+    }
+
+    private static List<String> removalDeclarationProblems(
+            Path repositoryRoot, String removedPath, String registeredHash, List<String> added, String declaration)
+            throws IOException {
+        List<String> problems = new ArrayList<>();
+        if (!added.contains(declaration)) {
+            problems.add(declaration + "（声明不是本次重算新增的：删除与声明必须在同一次提交里）");
+        }
+        if (!declaration.matches("^records/round[0-9]+/removal-[^/]+\\.json$")) {
+            problems.add(declaration + "（落点必须是 records/roundN/removal-*.json，records/ 根目录不认）");
+        }
+        JsonNode body = JsonSchemaLite.readJson(repositoryRoot.resolve(declaration));
+        var entries = body.path("removed");
+        if (entries.size() != 1) {
+            problems.add(declaration + "（一条声明只能覆盖一条记录，实际声明了 " + entries.size() + " 条）");
+        }
+        String declaredSha = entries.size() == 1 ? entries.get(0).path("sha256").asText("") : "";
+        if (!declaredSha.equals(registeredHash)) {
+            problems.add(declaration + "（删除声明里的哈希 " + declaredSha + " 与清单登记的 " + registeredHash + " 不一致）");
+        }
+        String entryReason = entries.size() == 1
+                ? entries.get(0).path("reason").asText("")
+                : "";
+        String declarationReason = body.path("reason").asText("") + " " + entryReason;
+        if (!reasonNamesDeletedRecord(repositoryRoot, removedPath, declarationReason)) {
+            problems.add(declaration + "（删除理由既没有点名被删记录的 recordId/outcome，也没有写出被删路径，"
+                    + "无法核对删的是哪一条）");
+        }
+        return problems;
+    }
+
+    /**
+     * 删除理由是否点名了被删的那一条：优先要 recordId 与 outcome，两者都读不出来（被删的不是记录文件，
+     * 例如测试或 schema）时退到「理由里写出被删路径」——可核对的东西必须存在，不接受空口理由。
+     */
+    private static boolean reasonNamesDeletedRecord(Path repositoryRoot, String removedPath, String reason) {
+        JsonNode deleted = gitShowJson(repositoryRoot, "HEAD", removedPath);
+        List<String> identifiers = new ArrayList<>();
+        for (String field : List.of("recordId", "outcome")) {
+            String value = deleted.path(field).asText("");
+            if (!value.isEmpty()) {
+                identifiers.add(value);
+            }
+        }
+        if (identifiers.isEmpty()) {
+            return reason.contains(removedPath);
+        }
+        return identifiers.stream().allMatch(reason::contains);
+    }
+
+    /** 某个提交里某个文件的 JSON 原文；读不到或不是 JSON（测试、schema 等）就是空对象。 */
+    static JsonNode gitShowJson(Path repositoryRoot, String commit, String path) {
+        ObjectMapper mapper = new ObjectMapper();
+        String text = gitOutput(repositoryRoot, "show", commit + ":" + path).orElse("");
+        try {
+            return mapper.readTree(text.isBlank() || !text.stripLeading().startsWith("{") ? "{}" : text);
+        } catch (IOException failure) {
+            throw new IllegalStateException("无法解析 " + commit + ":" + path + " 的原文: " + failure.getMessage(), failure);
+        }
+    }
+
+    /**
+     * 路径级历史规则：某路径只要在 git 历史里以 {@code records/**} 出现过、被移除过，之后以同一路径重新加入时，
+     * 内容哈希必须与**首次移除前**一致。这杀死「先删掉 FAIL 记录、再用翻转后的版本加回来」这条零勘误路径，
+     * 也顺带覆盖「改名后再加回」——改名的路径同样是「不同路径」，不会被当成同一条记录。
+     */
+    public static List<String> recordsPathHistoryProblems(Path repositoryRoot) {
+        List<String> problems = new ArrayList<>();
+        String commits = gitOutput(repositoryRoot, "rev-list", "--reverse", "HEAD", "--", "records").orElse("");
+        Map<String, String> lastHashBeforeRemoval = new LinkedHashMap<>();
+        Set<String> seen = new TreeSet<>();
+        for (String commit : commits.lines().toList()) {
+            if (commit.isBlank()) {
+                continue;
+            }
+            String names = gitOutput(repositoryRoot, "diff-tree", "--no-commit-id", "--no-renames",
+                    "--name-status", "-r", commit.trim()).orElse("");
+            for (String line : names.lines().toList()) {
+                String[] parts = line.split("\t");
+                if (parts.length < 2 || !parts[1].startsWith("records/")) {
+                    continue;
+                }
+                String status = parts[0];
+                String path = parts[1];
+                if (status.startsWith("D")) {
+                    gitShowSha256(repositoryRoot, commit.trim() + "^", path)
+                            .ifPresent(hash -> lastHashBeforeRemoval.put(path, hash));
+                    continue;
+                }
+                if (status.startsWith("A") || status.startsWith("M")) {
+                    String current = gitShowSha256(repositoryRoot, commit.trim(), path).orElse("");
+                    String first = lastHashBeforeRemoval.get(path);
+                    if (first != null && !first.equals(current)) {
+                        problems.add(path + "（记录路径被移除后又以不同内容加回：移除前 " + first + "，现在 "
+                                + current + "——记录不可改写，更正必须新增记录）");
+                    }
+                    if (seen.add(path) && first == null) {
+                        lastHashBeforeRemoval.remove(path);
+                    }
+                }
+            }
+        }
+        return problems;
+    }
+
+    /**
+     * 空目录规则：某轮的记录目录变空，只有在该目录里最后一条记录被删除声明覆盖时才合法；
+     * 而历史里存在过、现在整轮目录消失的，必须报错（整轮消失不是「删一条」）。
+     */
+    public static List<String> emptyRoundDirectoryProblems(Path repositoryRoot) throws IOException {
+        List<String> problems = new ArrayList<>();
+        Path records = repositoryRoot.resolve("records");
+        if (!Files.isDirectory(records)) {
+            problems.add("records/ 目录不存在：记录系统是整个契约的证据载体");
+            return problems;
+        }
+        Set<String> declaredRemovals = new TreeSet<>();
+        List<Path> files = new ArrayList<>();
+        try (Stream<Path> walk = Files.walk(records)) {
+            walk.filter(path -> path.getFileName().toString().startsWith("removal-"))
+                    .filter(path -> path.toString().endsWith(".json"))
+                    .sorted()
+                    .forEach(files::add);
+        } catch (IOException failure) {
+            throw new IllegalStateException("无法遍历 records/ 下的删除声明: " + failure.getMessage(), failure);
+        }
+        for (Path file : files) {
+            for (JsonNode entry : JsonSchemaLite.readJson(file).path("removed")) {
+                declaredRemovals.add(entry.path("path").asText(""));
+            }
+        }
+        String history = gitOutput(repositoryRoot, "rev-list", "--reverse", "HEAD", "--", "records").orElse("");
+        Set<String> roundsInHistory = new TreeSet<>();
+        for (String commit : history.lines().toList()) {
+            String names = gitOutput(repositoryRoot, "diff-tree", "--no-commit-id", "--no-renames",
+                    "--name-only", "-r", commit.trim()).orElse("");
+            for (String path : names.lines().toList()) {
+                if (path.startsWith("records/round")) {
+                    String round = path.substring(0, path.indexOf('/', "records/".length()));
+                    roundsInHistory.add(round);
+                }
+            }
+        }
+        for (String round : roundsInHistory) {
+            Path directory = repositoryRoot.resolve(round);
+            if (!Files.isDirectory(directory)) {
+                problems.add(round + " 整轮目录在历史里存在过、现在消失了——删除记录必须逐条走删除声明");
+                continue;
+            }
+            List<Path> recordsHere;
+            try (Stream<Path> stream = Files.list(directory)) {
+                recordsHere = stream.filter(path -> path.toString().endsWith(".json")).toList();
+            } catch (IOException failure) {
+                throw new IllegalStateException("无法列出 " + round + ": " + failure.getMessage(), failure);
+            }
+            if (recordsHere.isEmpty()
+                    && declaredRemovals.stream().noneMatch(path -> path.startsWith(round + "/"))) {
+                problems.add(round + " 变成空目录，且没有任何删除声明覆盖该目录下的记录——空目录不是「删掉一条记录」的合法形态");
+            }
+        }
+        return problems;
     }
 
     /**
@@ -410,65 +688,126 @@ public final class ContractFreezer {
     }
 
     /**
-     * 追加一条重算链记录。条目之间用 {@code previousEntrySha256} 串联：只手改清单与锚文件而不追加链条目，
-     * 会让最后一链条目与两个文件对不上，{@code ContractIntegrityTest} 因此能明确报「链断裂」而不是含糊的哈希不一致。
+     * 写出重算链并返回末条指纹（供锚文件绑定）。
      *
-     * <p>诚实边界：能同时伪造整条链的人仍然能过门禁——本地仓库没有可信执行方，这件事无法用代码根除；
-     * 这里的目标是让「静默手改」变成「必须伪造整条链」，并在断裂时给出可读结论。
+     * <p>**链是 git 历史的投影，不是权威**：内容完全由「所有改动过清单的提交」重建——每个这样的提交一条，
+     * 取 {@code scopeBase = 上一个改动清单的提交}（首条取仓库根提交）、{@code parentCommit = 该提交的父提交}、
+     * {@code manifestSha256 = 该提交里的清单哈希}、{@code changed = diff(scopeBase, 该提交) 去掉三个门禁自身文件}。
+     * 本次尚未提交的重算作为待提交条目追加在末尾（{@code parentCommit = HEAD}）。
+     *
+     * <p>校验因此不需要相信这个文件：{@link #chainGitProblems} 拿文件与重建结果逐条逐字段比对。
+     * 伪造链只能靠伪造提交历史，而那要 force-push，在历史里可见。
      */
-    private static Path writeChainEntry(
+    private static String writeChainEntry(
             Path repositoryRoot,
             String version,
             Path manifest,
-            Path anchor,
             LastChange lastChange,
-            String commit,
             String parentCommit,
+            String scopeBase,
             List<String> changed)
             throws IOException {
         ObjectMapper mapper = new ObjectMapper();
-        Path chainFile = repositoryRoot.resolve(CHAIN_PATH);
-        ObjectNode root;
-        ArrayNode entries;
-        if (Files.isRegularFile(chainFile)) {
-            root = (ObjectNode) JsonSchemaLite.readJson(chainFile);
-            entries = (ArrayNode) root.get("entries");
-        } else {
-            root = mapper.createObjectNode();
-            root.put("chainNote", "每次重算追加一条；previousEntrySha256 串联前一条，链断即视为清单被手改。");
-            entries = root.putArray("entries");
-        }
-        String previousEntry = entries.isEmpty()
-                ? ""
-                : sha256Hex(entryFingerprint(entries.get(entries.size() - 1)));
-        ObjectNode entry = entries.addObject();
-        entry.put("seq", entries.size());
-        entry.put("version", version);
-        entry.put("manifestSha256", sha256Hex(Files.readAllBytes(manifest)));
-        entry.put("anchorSha256", sha256Hex(Files.readAllBytes(anchor)));
-        entry.put("previousEntrySha256", previousEntry);
-        entry.put("commit", commit);
-        entry.put("parentCommit", parentCommit);
-        ArrayNode changedNode = entry.putArray("changed");
+        List<ObjectNode> entries = new ArrayList<>(rebuildEntries(repositoryRoot, parentCommit));
+        ObjectNode pending = mapper.createObjectNode();
+        pending.put("seq", entries.size() + 1);
+        pending.put("version", version);
+        pending.put("scopeBase", scopeBase);
+        pending.put("parentCommit", parentCommit);
+        pending.put("manifestSha256", sha256Hex(Files.readAllBytes(manifest)));
+        ArrayNode changedNode = pending.putArray("changed");
         new TreeSet<>(changed).forEach(changedNode::add);
-        entry.put("reason", lastChange.reason());
-        Files.writeString(chainFile, toJsonLf(mapper, root) + "\n");
-        return chainFile;
+        pending.put("reason", lastChange.reason());
+        entries.add(pending);
+
+        ObjectNode root = mapper.createObjectNode();
+        root.put("chainNote",
+                "链是 git 历史的投影：每条对应一个改动过清单的提交（末条是尚未提交的本次重算）。"
+                        + "校验时由 git 历史重建期望值逐字段比对，改这个文件只会让它与历史不符。");
+        ArrayNode array = root.putArray("entries");
+        String previousEntry = "";
+        for (ObjectNode entry : entries) {
+            entry.put("previousEntrySha256", previousEntry);
+            previousEntry = sha256Hex(entryFingerprint(entry));
+            array.add(entry);
+        }
+        Files.writeString(repositoryRoot.resolve(CHAIN_PATH), toJsonLf(mapper, root) + "\n");
+        return previousEntry;
     }
 
-    /** 链条目的指纹：只取哈希相关字段，理由文本变化不影响串联。 */
-    static byte[] entryFingerprint(com.fasterxml.jackson.databind.JsonNode entry) {
+    /**
+     * 由 git 历史重建截止 {@code head} 的全部链条目：每个改动过清单的提交一条，字段全部来自 git 对象。
+     */
+    static List<ObjectNode> rebuildEntries(Path repositoryRoot, String head) {
+        List<ObjectNode> entries = new ArrayList<>();
+        ObjectMapper mapper = new ObjectMapper();
+        String manifestCommits = gitOutput(repositoryRoot, "rev-list", "--reverse", head, "--", MANIFEST_PATH)
+                .orElseThrow(() -> new IllegalStateException(
+                        "无法列出改动过清单的提交：链是 git 历史的投影，缺了它无法重建"));
+        String previous = rootCommit(repositoryRoot, head);
+        for (String commit : manifestCommits.lines().toList()) {
+            if (commit.isBlank()) {
+                continue;
+            }
+            String trimmed = commit.trim();
+            ObjectNode entry = mapper.createObjectNode();
+            entry.put("seq", entries.size() + 1);
+            entry.put("version", versionAt(repositoryRoot, trimmed));
+            entry.put("scopeBase", previous);
+            entry.put("parentCommit", gitOutput(repositoryRoot, "rev-parse", trimmed + "^").orElse(previous));
+            entry.put("manifestSha256", gitShowSha256(repositoryRoot, trimmed, MANIFEST_PATH).orElse(""));
+            ArrayNode changedNode = entry.putArray("changed");
+            List<String> changed = endpointDiff(repositoryRoot, previous, trimmed);
+            changed.removeIf(SELF_FILES::contains);
+            new TreeSet<>(changed).forEach(changedNode::add);
+            entry.put("reason", "");
+            entries.add(entry);
+            previous = trimmed;
+        }
+        return entries;
+    }
+
+    /** 某个提交里清单登记的版本号（重建历史条目时用）；取不到就是空串。 */
+    private static String versionAt(Path repositoryRoot, String commit) {
+        try {
+            return new com.fasterxml.jackson.databind.ObjectMapper()
+                    .readTree(gitOutput(repositoryRoot, "show", commit + ":" + MANIFEST_PATH).orElse(""))
+                    .path("frozenVersion").asText("");
+        } catch (IOException failure) {
+            throw new IllegalStateException("无法解析提交 " + commit + " 里的清单: " + failure.getMessage(), failure);
+        }
+    }
+
+    /** 链条目的指纹：只取绑定字段，理由文本变化不影响串联。 */
+    static byte[] entryFingerprint(JsonNode entry) {
         StringBuilder changed = new StringBuilder();
         entry.path("changed").forEach(node -> changed.append(node.asText()).append(','));
         String text = entry.path("seq").asInt(0)
                 + "|" + entry.path("version").asText("")
-                + "|" + entry.path("manifestSha256").asText("")
-                + "|" + entry.path("anchorSha256").asText("")
-                + "|" + entry.path("previousEntrySha256").asText("")
-                + "|" + entry.path("commit").asText("")
+                + "|" + entry.path("scopeBase").asText("")
                 + "|" + entry.path("parentCommit").asText("")
+                + "|" + entry.path("manifestSha256").asText("")
+                + "|" + entry.path("previousEntrySha256").asText("")
                 + "|" + changed;
         return text.getBytes(StandardCharsets.UTF_8);
+    }
+
+    /**
+     * 本条目背书区间的起点：上一次重算写下的那个提交。
+     *
+     * <p>历史里还没有任何提交改过清单时（新仓库的首次重算）取仓库根提交：首条也必须有一个可核对的起点。
+     */
+    static String chainScopeBase(Path repositoryRoot, String head) {
+        return gitOutput(repositoryRoot, "rev-list", "-n", "1", head, "--", MANIFEST_PATH)
+                .filter(text -> !text.isBlank())
+                .orElseGet(() -> rootCommit(repositoryRoot, head));
+    }
+
+    private static String rootCommit(Path repositoryRoot, String head) {
+        return gitOutput(repositoryRoot, "rev-list", "--max-parents=0", head)
+                .filter(text -> !text.isBlank() && !text.contains("\n"))
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "找不到仓库根提交：重算链的首条必须有一个可核对的起点"));
     }
 
     /** 链校验：返回问题描述（空 = 链完整且与当前清单/锚文件一致）。 */
@@ -484,12 +823,26 @@ public final class ContractFreezer {
             problems.add("重算链为空：至少应有一条重算记录");
             return problems;
         }
-        for (int index = 1; index < entries.size(); index++) {
-            String expected = sha256Hex(entryFingerprint(entries.get(index - 1)));
-            String actual = entries.get(index).path("previousEntrySha256").asText("");
-            if (!expected.equals(actual)) {
-                problems.add("重算链断裂：第 " + (index + 1) + " 条的 previousEntrySha256 与前一条的指纹不一致"
-                        + "（旧 " + expected + "，实际 " + actual + "）——清单或锚文件被手工改动过");
+        for (int index = 0; index < entries.size(); index++) {
+            var entry = entries.get(index);
+            if (entry.path("seq").asInt(0) != index + 1) {
+                problems.add("链条目序号必须从 1 连续递增：第 " + (index + 1) + " 条写的是 "
+                        + entry.path("seq").asInt(0));
+            }
+            for (String field : List.of("scopeBase", "parentCommit", "manifestSha256")) {
+                if (entry.path(field).asText("").isBlank()) {
+                    problems.add("链条目第 " + (index + 1) + " 条缺少 " + field + "：该条无法被核对");
+                }
+            }
+            if (index > 0) {
+                String expected = sha256Hex(entryFingerprint(entries.get(index - 1)));
+                String actual = entry.path("previousEntrySha256").asText("");
+                if (!expected.equals(actual)) {
+                    problems.add("重算链断裂：第 " + (index + 1) + " 条的 previousEntrySha256 与前一条的指纹不一致"
+                            + "（旧 " + expected + "，实际 " + actual + "）——清单或锚文件被手工改动过");
+                }
+            } else if (!entry.path("previousEntrySha256").asText("").isEmpty()) {
+                problems.add("重算链首条的 previousEntrySha256 必须为空：它没有上游可串联");
             }
         }
         var last = entries.get(entries.size() - 1);
@@ -500,14 +853,18 @@ public final class ContractFreezer {
             return problems;
         }
         String manifestHash = sha256Hex(Files.readAllBytes(manifest));
-        String anchorHash = sha256Hex(Files.readAllBytes(anchor));
         if (!last.path("manifestSha256").asText("").equals(manifestHash)) {
             problems.add("重算链断裂：最后一链记录的清单哈希（" + last.path("manifestSha256").asText("")
                     + "）与当前清单（" + manifestHash + "）不一致——清单被手工改动过，没有重新走 freezeContract");
         }
-        if (!last.path("anchorSha256").asText("").equals(anchorHash)) {
-            problems.add("重算链断裂：最后一链记录的锚文件哈希（" + last.path("anchorSha256").asText("")
-                    + "）与当前锚文件（" + anchorHash + "）不一致——锚文件被手工改动过");
+        var anchorNode = JsonSchemaLite.readJson(anchor);
+        if (!anchorNode.path("sha256").asText("").equals(manifestHash)) {
+            problems.add("锚文件登记的清单哈希与当前清单不一致——锚文件或清单被手工改动过，没有重新走 freezeContract");
+        }
+        String lastFingerprint = sha256Hex(entryFingerprint(last));
+        if (!anchorNode.path("chainHeadSha256").asText("").equals(lastFingerprint)) {
+            problems.add("锚文件没有锚住最后一链条目（锚文件记 " + anchorNode.path("chainHeadSha256").asText("")
+                    + "，末条指纹 " + lastFingerprint + "）——末条被改过，或重算没有同时写两条");
         }
         return problems;
     }
@@ -807,7 +1164,8 @@ public final class ContractFreezer {
     }
 
     private static Path writeAnchor(
-            Path repositoryRoot, Path manifest, String version, LastChange lastChange) throws IOException {
+            Path repositoryRoot, Path manifest, String version, LastChange lastChange, String chainHead)
+            throws IOException {
         ObjectMapper mapper = new ObjectMapper();
         ObjectNode root = mapper.createObjectNode();
         root.put("algorithm", "sha256");
@@ -819,6 +1177,10 @@ public final class ContractFreezer {
                         + "lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。");
         root.put("lastChangeReason", readLastChangeReason(repositoryRoot).stream().findFirst().orElse(""));
         root.put("chainVersion", version);
+        root.put("chainHeadSha256", chainHead);
+        root.put("chainHeadNote",
+                "链条目的只追加哈希锚：本字段是最后一次重算写下的末条指纹。改末条 changed 必须同时改本字段，"
+                        + "而末条的 changed 由 git 端态 diff 判定，改不动——两根绳索任断一根都会在 ContractIntegrityTest 里报出来。");
         Path anchor = repositoryRoot.resolve(ANCHOR_PATH);
         Files.writeString(anchor, toJsonLf(mapper, root) + "\n");
         return anchor;

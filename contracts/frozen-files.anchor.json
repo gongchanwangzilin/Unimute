@@ -1,8 +1,10 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "404c9f963541807e4b2f836cb701e6e8e3bec78435c8e982f80e722f09e3079c",
+  "sha256" : "1ce9668cf98023d6e1e155f32681d3aadf48bec887f328aeb5dae5bb9d09319f",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "CLS-024 归档：新增 0 项、变更 3 项、移除 0 项——src/main/java/dev/unimute/contract/ContractFreezer.java 修正链条目 seq、GateSelfProofTest 与 ContractIntegrityTest 跟随（链文件回到覆盖率豁免，理由写在注释里）。",
-  "chainVersion" : "1.2.28"
+  "lastChangeReason" : "CLS-024 归档：新增 2 项、变更 4 项、移除 0 项——新增 records/round9/monitoring-9004.json 与 monitoring-9005.json；变更 src/main/java/dev/unimute/contract/ContractFreezer.java、decision/DecisionRecordValidator.java（空目录硬拒改为声明覆盖）、contracts/clauses.json、GateSelfProofTest 与 ContractIntegrityTest（链降级为 git 历史投影、路径级历史规则、删除声明收紧、空目录判定）。",
+  "chainVersion" : "1.2.29",
+  "chainHeadSha256" : "2db4d7cfd1a43e3a86e13caacad6d66db2764a44eb41be82cbb033c3cce264d8",
+  "chainHeadNote" : "链条目的只追加哈希锚：本字段是最后一次重算写下的末条指纹。改末条 changed 必须同时改本字段，而末条的 changed 由 git 端态 diff 判定，改不动——两根绳索任断一根都会在 ContractIntegrityTest 里报出来。"
 }

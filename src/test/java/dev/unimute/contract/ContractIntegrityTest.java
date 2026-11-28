@@ -376,19 +376,27 @@ class ContractIntegrityTest {
         manifest.putObject("lastChange").put("reason", reason);
         Path manifestFile = contracts.resolve("frozen-files.json");
         Files.writeString(manifestFile, mapper.writeValueAsString(manifest));
-        ObjectNode anchor = mapper.createObjectNode();
-        anchor.put("sha256", ContractFreezer.sha256Hex(Files.readAllBytes(manifestFile)));
-        anchor.put("lastChangeReason", reason);
-        Path anchorFile = contracts.resolve("frozen-files.anchor.json");
-        Files.writeString(anchorFile, mapper.writeValueAsString(anchor));
-        ObjectNode chain = mapper.createObjectNode();
-        var entries = chain.putArray("entries");
-        var entry = entries.addObject();
+
+        ObjectNode entry = mapper.createObjectNode();
+        entry.put("seq", 1);
         entry.put("version", "1.0.1");
+        entry.put("scopeBase", "a".repeat(40));
+        entry.put("parentCommit", "b".repeat(40));
         entry.put("manifestSha256", ContractFreezer.sha256Hex(Files.readAllBytes(manifestFile)));
-        entry.put("anchorSha256", ContractFreezer.sha256Hex(Files.readAllBytes(anchorFile)));
+        entry.putArray("changed").add("src/x.java");
         entry.put("previousEntrySha256", "");
         entry.put("reason", reason);
+        String chainHead = ContractFreezer.sha256Hex(ContractFreezer.entryFingerprint(entry));
+
+        ObjectNode anchor = mapper.createObjectNode();
+        anchor.put("sha256", ContractFreezer.sha256Hex(Files.readAllBytes(manifestFile)));
+        anchor.put("chainVersion", "1.0.1");
+        anchor.put("chainHeadSha256", chainHead);
+        Path anchorFile = contracts.resolve("frozen-files.anchor.json");
+        Files.writeString(anchorFile, mapper.writeValueAsString(anchor));
+
+        ObjectNode chain = mapper.createObjectNode();
+        chain.putArray("entries").add(entry);
         Files.writeString(contracts.resolve("frozen-chain.json"), mapper.writeValueAsString(chain));
 
         assertEquals(List.of(), ContractFreezer.chainProblems(directory), "完整重算产生的链应当通过");
@@ -404,6 +412,47 @@ class ContractIntegrityTest {
                 () -> "手改清单与锚文件必须报链断裂: " + problems);
         assertTrue(problems.stream().anyMatch(problem -> problem.contains("没有重新走 freezeContract")),
                 () -> problems.toString());
+    }
+
+    /** 只改末条、不同步锚文件：末尾锚必须报「末条被改过」。 */
+    @Test
+    void editingTheLastEntryWithoutTheAnchorIsReported(@TempDir Path directory) throws IOException {
+        Path contracts = Files.createDirectories(directory.resolve("contracts"));
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        String reason = "新增 1 项、变更 0 项：src/x.java 的 CLS-016 同步";
+        ObjectNode manifest = mapper.createObjectNode();
+        manifest.put("frozenVersion", "1.0.1");
+        manifest.putArray("files");
+        manifest.putObject("lastChange").put("reason", reason);
+        Path manifestFile = contracts.resolve("frozen-files.json");
+        Files.writeString(manifestFile, mapper.writeValueAsString(manifest));
+
+        ObjectNode entry = mapper.createObjectNode();
+        entry.put("seq", 1);
+        entry.put("version", "1.0.1");
+        entry.put("scopeBase", "a".repeat(40));
+        entry.put("parentCommit", "b".repeat(40));
+        entry.put("manifestSha256", ContractFreezer.sha256Hex(Files.readAllBytes(manifestFile)));
+        entry.putArray("changed").add("src/x.java");
+        entry.put("previousEntrySha256", "");
+        entry.put("reason", reason);
+
+        ObjectNode anchor = mapper.createObjectNode();
+        anchor.put("sha256", ContractFreezer.sha256Hex(Files.readAllBytes(manifestFile)));
+        anchor.put("chainHeadSha256", ContractFreezer.sha256Hex(ContractFreezer.entryFingerprint(entry)));
+        Files.writeString(contracts.resolve("frozen-files.anchor.json"), mapper.writeValueAsString(anchor));
+
+        ObjectNode chain = mapper.createObjectNode();
+        chain.putArray("entries").add(entry);
+        Files.writeString(contracts.resolve("frozen-chain.json"), mapper.writeValueAsString(chain));
+        assertEquals(List.of(), ContractFreezer.chainProblems(directory));
+
+        ((com.fasterxml.jackson.databind.node.ArrayNode) entry.get("changed")).add("src/y.java");
+        Files.writeString(contracts.resolve("frozen-chain.json"), mapper.writeValueAsString(chain));
+
+        List<String> problems = ContractFreezer.chainProblems(directory);
+        assertTrue(problems.stream().anyMatch(problem -> problem.contains("锚文件没有锚住最后一链条目")),
+                () -> "改末条必须被末尾锚抓住: " + problems);
     }
 
     private static List<String> deletedTestMethods(Path repositoryRoot) throws IOException {
@@ -434,6 +483,20 @@ class ContractIntegrityTest {
     void repositoryRecomputeChainIsLinked() throws IOException {
         assertEquals(List.of(), ContractFreezer.chainProblems(REPOSITORY_ROOT),
                 "重算链断裂意味着清单或锚文件被手工改动而没走 freezeContract");
+    }
+
+    /** 记录路径级历史规则：被移除过的 records/** 路径重新加入时，内容必须与移除前一致。 */
+    @Test
+    void recordsPathsNeverComeBackWithDifferentContent() {
+        assertEquals(List.of(), ContractFreezer.recordsPathHistoryProblems(REPOSITORY_ROOT),
+                "记录不可改写：被移除过的路径只能原样回到历史里，否则就是换个花样改历史记录");
+    }
+
+    /** 空目录/整轮消失必须能交代：每条被删记录都有删除声明覆盖。 */
+    @Test
+    void roundDirectoriesAreFullyAccountedFor() throws IOException {
+        assertEquals(List.of(), ContractFreezer.emptyRoundDirectoryProblems(REPOSITORY_ROOT),
+                "records/roundN 变成空目录或整轮消失，必须由删除声明逐条覆盖");
     }
 
     /** 逐文件比对内容哈希；返回问题描述（空 = 全部一致）。 */

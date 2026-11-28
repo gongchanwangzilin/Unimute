@@ -30,6 +30,8 @@
 ## 常用命令
 
 ```bash
+# 工作流固定：写完文档与代码 → ./gradlew freezeContract → 一次提交
+# freezeContract 必须是提交前的最后一步；提交之后再改任何受保护文件都会让门禁变红
 ./gradlew check        # 静态检查 + 全部契约测试（提交前必跑）
 ./gradlew staticCheck  # 只跑静态检查
 ./gradlew test         # 只跑测试

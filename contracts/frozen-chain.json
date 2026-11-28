@@ -1,14 +1,193 @@
 {
-  "chainNote" : "每次重算追加一条；条目带 seq/commit/changed，并用 git 对象里的清单哈希与上一条做绑定。第九轮升级条目结构后从本轮重新起算：旧状态仍可从 git 历史（每次重算都提交过清单）复核。",
+  "chainNote" : "链是 git 历史的投影：每条对应一个改动过清单的提交（末条是尚未提交的本次重算）。校验时由 git 历史重建期望值逐字段比对，改这个文件只会让它与历史不符。",
   "entries" : [ {
     "seq" : 1,
+    "version" : "1.0.0",
+    "scopeBase" : "1f884ea3b7a8a3787f28bbdc8589660f3d4e618e",
+    "parentCommit" : "a3c729767fbbe5f359102ff97e85592d95b86fe3",
+    "manifestSha256" : "e6a0e697c5b584e604daae2c9f08b7c6a309e82c9238ad6fd8a568622cc118eb",
+    "changed" : [ ".gitignore", "AGENTS.md", "README.md", "build.gradle", "contracts/clauses.json", "contracts/verification-commands.json", "docs/ir-spec-v1.md", "docs/round1-delivery.md", "docs/static-check-rules.md", "gradle/wrapper/gradle-wrapper.jar", "gradle/wrapper/gradle-wrapper.properties", "gradlew", "gradlew.bat", "records/round1/monitoring-0001.json", "schema/decision/checklist-v1.json", "schema/decision/checklist-v2.json", "schema/decision/monitoring.schema.json", "schema/decision/regeneration.schema.json", "schema/decision/rejection.schema.json", "schema/umir-v1.schema.json", "settings.gradle", "src/main/java/dev/unimute/check/ExplicitAbstain.java", "src/main/java/dev/unimute/check/Finding.java", "src/main/java/dev/unimute/check/RuleId.java", "src/main/java/dev/unimute/check/RuleScanner.java", "src/main/java/dev/unimute/check/StaticCheckMain.java", "src/main/java/dev/unimute/check/StaticCheckRunner.java", "src/main/java/dev/unimute/contract/Clause.java", "src/main/java/dev/unimute/contract/ClauseRegistry.java", "src/main/java/dev/unimute/convert/FabricConverter.java", "src/main/java/dev/unimute/convert/MixinClassReader.java", "src/main/java/dev/unimute/convert/ModDefectSignal.java", "src/main/java/dev/unimute/convert/SourceJar.java", "src/main/java/dev/unimute/decision/Checklist.java", "src/main/java/dev/unimute/decision/CommandCatalog.java", "src/main/java/dev/unimute/decision/DecisionRecordValidator.java", "src/main/java/dev/unimute/failure/Attribution.java", "src/main/java/dev/unimute/failure/FailureClassifier.java", "src/main/java/dev/unimute/failure/FailureKind.java", "src/main/java/dev/unimute/failure/LoadRefusal.java", "src/main/java/dev/unimute/failure/Refusals.java", "src/main/java/dev/unimute/ir/UmIr.java", "src/main/java/dev/unimute/preflight/InjectionTargetRegistry.java", "src/main/java/dev/unimute/preflight/MixinPreflight.java", "src/main/java/dev/unimute/schema/JsonSchemaLite.java", "src/test/java/com/example/mixin/AmbiguousMixin.java", "src/test/java/com/example/mixin/ExampleMixin.java", "src/test/java/com/example/mod/ExampleMod.java", "src/test/java/com/example/other/OtherMod.java", "src/test/java/com/example/other/mixin/OtherMixin.java", "src/test/java/dev/unimute/check/StaticCheckRulesTest.java", "src/test/java/dev/unimute/contract/ClauseCoverageTest.java", "src/test/java/dev/unimute/contract/ContractIntegrityTest.java", "src/test/java/dev/unimute/convert/ConverterContractTest.java", "src/test/java/dev/unimute/decision/DecisionRecordSchemaTest.java", "src/test/java/dev/unimute/failure/FailureTrichotomyTest.java", "src/test/java/dev/unimute/preflight/MixinPreflightTest.java", "src/test/java/dev/unimute/spec/IrSpecDocTest.java", "src/test/java/dev/unimute/testsupport/IrFixtures.java", "src/test/java/dev/unimute/testsupport/ModJarBuilder.java", "src/test/java/dev/unimute/testsupport/Pipeline.java", "src/test/java/net/fabricmc/api/ModInitializer.java", "src/test/java/net/minecraft/client/MinecraftClient.java", "src/test/java/org/spongepowered/asm/mixin/Mixin.java", "src/test/java/org/spongepowered/asm/mixin/Overwrite.java", "src/test/java/org/spongepowered/asm/mixin/injection/Inject.java", "src/test/resources/records/invalid/monitoring-missing-item.json", "src/test/resources/records/invalid/monitoring-outcome-contradiction.json", "src/test/resources/records/invalid/monitoring-swapped-order.json", "src/test/resources/records/invalid/regeneration-empty-inventory.json", "src/test/resources/records/invalid/regeneration-missing-rejection.json", "src/test/resources/records/invalid/rejection-generic-reason.json", "src/test/resources/records/invalid/rejection-unknown-clause.json", "src/test/resources/records/invalid/rejection-unknown-command.json", "src/test/resources/records/valid/monitoring-0001.json", "src/test/resources/records/valid/regeneration-0001.json", "src/test/resources/records/valid/rejection-0001.json", "src/test/resources/staticcheck/abstain/AbstainedSample.java", "src/test/resources/staticcheck/clean/CleanSample.java", "src/test/resources/staticcheck/violations/Violations.java" ],
+    "reason" : "",
+    "previousEntrySha256" : ""
+  }, {
+    "seq" : 2,
+    "version" : "1.2.0",
+    "scopeBase" : "d23dfe90f03422507656843b00086c5c2601b48d",
+    "parentCommit" : "d23dfe90f03422507656843b00086c5c2601b48d",
+    "manifestSha256" : "7de740af0ce1943a2969d2a111ed3e3d9dbb717aae82549514941143dfc62342",
+    "changed" : [ "AGENTS.md", "contracts/clauses.json", "docs/round2-delivery.md", "docs/static-check-rules.md", "records/round2/monitoring-2001.json", "records/round2/regeneration-2001.json", "records/round2/regeneration-2002.json", "records/round2/rejection-2001.json", "records/round2/rejection-2002.json", "src/main/java/dev/unimute/check/RuleId.java", "src/main/java/dev/unimute/check/RuleScanner.java", "src/main/java/dev/unimute/convert/FabricConverter.java", "src/main/java/dev/unimute/decision/DecisionRecordValidator.java", "src/main/java/dev/unimute/decision/RecordReferenceResolver.java", "src/main/java/dev/unimute/depend/DependencyDeclaration.java", "src/main/java/dev/unimute/depend/DependencyMappingResult.java", "src/main/java/dev/unimute/depend/FabricDependencyMapper.java", "src/main/java/dev/unimute/depend/NeoForgeModsToml.java", "src/main/java/dev/unimute/failure/FailureClassifier.java", "src/main/java/dev/unimute/failure/ResidualReason.java", "src/main/java/dev/unimute/host/LoaderPipeline.java", "src/main/java/dev/unimute/preflight/host/HostClassIndex.java", "src/main/java/dev/unimute/preflight/host/JarInjectionTargetRegistry.java", "src/test/java/dev/unimute/check/GapRulesTest.java", "src/test/java/dev/unimute/convert/FabricDeclarationParsingTest.java", "src/test/java/dev/unimute/convert/FabricFixtures.java", "src/test/java/dev/unimute/decision/RealRecordsTest.java", "src/test/java/dev/unimute/decision/RecordSemanticChecksTest.java", "src/test/java/dev/unimute/depend/DependencyMappingTest.java", "src/test/java/dev/unimute/failure/ResidualReasonTest.java", "src/test/java/dev/unimute/host/LoaderPipelineTest.java", "src/test/java/dev/unimute/preflight/HostInjectionTargetTest.java", "src/test/resources/records/m6-invalid/monitoring-unreviewed-artifact.json", "src/test/resources/records/m6-invalid/regeneration-duplicate-subagent-a.json", "src/test/resources/records/m6-invalid/regeneration-duplicate-subagent-b.json", "src/test/resources/records/m6-invalid/regeneration-missing-carryover-file.json", "src/test/resources/records/m6-invalid/regeneration-nonexistent-evidence-path.json", "src/test/resources/records/m6-invalid/regeneration-unresolvable-evidence.json", "src/test/resources/records/m6-invalid/rejection-vague-target.json", "src/test/resources/records/m6-valid/monitoring-0001.json", "src/test/resources/records/m6-valid/regeneration-0001.json", "src/test/resources/records/m6-valid/rejection-0001.json", "src/test/resources/staticcheck/gap/GapCleanSample.java", "src/test/resources/staticcheck/gap/GapNonOptionalReceivers.java", "src/test/resources/staticcheck/gap/GapViolations.java" ],
+    "reason" : "",
+    "previousEntrySha256" : "d07621220f73ba626f2734392e720221cb518a3820ed66b8df6522d153a34cbd"
+  }, {
+    "seq" : 3,
+    "version" : "1.2.2",
+    "scopeBase" : "c979035fa4dfefe3b21739fbb53116591aa2f58e",
+    "parentCommit" : "c979035fa4dfefe3b21739fbb53116591aa2f58e",
+    "manifestSha256" : "d16a13e7b70f0797357df2970d8668f780e12238a06c952488bfe747f62ee885",
+    "changed" : [ "AGENTS.md", "build.gradle", "docs/round2-delivery.md", "docs/round3-backlog.md", "src/main/java/dev/unimute/contract/ContractFreezer.java", "src/main/java/dev/unimute/contract/ContractFreezerMain.java", "src/main/java/dev/unimute/decision/DecisionRecordValidator.java", "src/test/java/dev/unimute/contract/ContractIntegrityTest.java", "src/test/java/dev/unimute/decision/ChecklistVersionTest.java", "src/test/java/dev/unimute/decision/RealRecordsTest.java" ],
+    "reason" : "",
+    "previousEntrySha256" : "04f1da9708c44d820551d2b3753fd432ac03a07427099051cad014407716987f"
+  }, {
+    "seq" : 4,
+    "version" : "1.2.3",
+    "scopeBase" : "abfb2e1a6ce7fa73b8714bbfa498a76a78d3c9c1",
+    "parentCommit" : "abfb2e1a6ce7fa73b8714bbfa498a76a78d3c9c1",
+    "manifestSha256" : "62970cb07a6072e9b11183f73033705b3c45522249d125780131a29f4e59ba95",
+    "changed" : [ "docs/round1-delivery.md", "docs/round2-delivery.md", "records/round1/monitoring-0001.json", "records/round1/monitoring-1001.json", "src/test/java/dev/unimute/decision/ChecklistVersionTest.java" ],
+    "reason" : "",
+    "previousEntrySha256" : "527f0729409fea7b802dd1940090a749c57fbe8ede406ef12575a424434c7ef7"
+  }, {
+    "seq" : 5,
+    "version" : "1.2.7",
+    "scopeBase" : "6a07399e9b840a0f61789ed84cd2e6d63a2b47d9",
+    "parentCommit" : "c8d805746769a98cd6924f42c8a8a2551ba7713f",
+    "manifestSha256" : "432775810cdbcffd53288f80ae541a7361efa00cbd3f7cd8f0e8f8fc565752f1",
+    "changed" : [ ".gitattributes", "src/main/java/dev/unimute/contract/ContractFreezer.java" ],
+    "reason" : "",
+    "previousEntrySha256" : "a6a25d204bef815eb097e059fdf5a900d31d89f425d9e79e906076026a06b9ee"
+  }, {
+    "seq" : 6,
+    "version" : "1.2.8",
+    "scopeBase" : "f7997ea5bd68235dc25aeaedef98ff3a82e793cb",
+    "parentCommit" : "f7997ea5bd68235dc25aeaedef98ff3a82e793cb",
+    "manifestSha256" : "1db663df386f1907f45a0834e8648700b9421f36287d1e3722b28fbaefdd8fc1",
+    "changed" : [ "schema/decision/checklist-v3.json", "schema/decision/monitoring.schema.json", "src/test/java/dev/unimute/contract/ContractIntegrityTest.java" ],
+    "reason" : "",
+    "previousEntrySha256" : "8c055ca384f10677ca77177531e87fca84f96234ea855dd388e190fa5a252c60"
+  }, {
+    "seq" : 7,
+    "version" : "1.2.10",
+    "scopeBase" : "354c9784d8bc815f9d19a9077faf1eaac325b24a",
+    "parentCommit" : "7509c3412a6949c606ea1fe0d35c988fead6e576",
+    "manifestSha256" : "f883d4a40209a50da2e4ad700310399d0f59d9e3e7c0fc331dcc2791c60d9601",
+    "changed" : [ "contracts/clauses.json", "docs/ir-spec-v1.md", "docs/preflight-resolution.md", "docs/round3-delivery.md", "docs/static-check-rules.md", "records/round3/monitoring-3001.json", "src/main/java/dev/unimute/check/RuleId.java", "src/main/java/dev/unimute/check/RuleScanner.java", "src/main/java/dev/unimute/check/StaticCheckRunner.java", "src/main/java/dev/unimute/convert/NeoForgeConverter.java", "src/main/java/dev/unimute/decision/Checklist.java", "src/main/java/dev/unimute/depend/NeoForgeModsToml.java", "src/main/java/dev/unimute/failure/CapabilityGapCodes.java", "src/main/java/dev/unimute/failure/FailureClassifier.java", "src/main/java/dev/unimute/failure/RefusalTally.java", "src/main/java/dev/unimute/host/LoaderPipeline.java", "src/main/java/dev/unimute/preflight/InjectionTargetRegistry.java", "src/main/java/dev/unimute/preflight/MixinPreflight.java", "src/main/java/dev/unimute/preflight/host/HostClassIndex.java", "src/main/java/dev/unimute/preflight/host/JarInjectionTargetRegistry.java", "src/test/java/dev/unimute/check/SealedFailureBranchTest.java", "src/test/java/dev/unimute/convert/NeoForgeConverterTest.java", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/failure/FailureTrichotomyTest.java", "src/test/java/dev/unimute/failure/RefusalTallyTest.java", "src/test/java/dev/unimute/host/LoaderPipelineTest.java", "src/test/java/dev/unimute/preflight/HostInjectionTargetTest.java", "src/test/java/dev/unimute/preflight/MixinPreflightTest.java", "src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java", "src/test/java/dev/unimute/spec/IrSpecDocTest.java", "src/test/java/dev/unimute/testsupport/IrFixtures.java", "src/test/java/dev/unimute/testsupport/ModJarBuilder.java", "src/test/resources/staticcheck/gap/SealedCleanSample.java", "src/test/resources/staticcheck/gap/SealedOutOfScope.java", "src/test/resources/staticcheck/gap/SealedViolations.java" ],
+    "reason" : "",
+    "previousEntrySha256" : "5a2152c9a5e892a7389bb3a14d24537ee9fc7246c44ef7338f81fafb8f35496e"
+  }, {
+    "seq" : 8,
+    "version" : "1.2.11",
+    "scopeBase" : "fefc6bbe9e5735a92ea2ab0e9ee3d77599f778d5",
+    "parentCommit" : "1a2d24ef87952b95de21dbd7e7e17d4395395c06",
+    "manifestSha256" : "436589db29853af9529d6d7597a8f171856d30b75d07a868607d54593206d46b",
+    "changed" : [ "AGENTS.md", "contracts/clauses.json", "docs/delivery-template.md", "docs/round3-delivery.md", "schema/decision/checklist-v4.json", "schema/decision/monitoring.schema.json", "src/main/java/dev/unimute/contract/ContractFreezer.java", "src/test/java/dev/unimute/contract/ContractIntegrityTest.java", "src/test/java/dev/unimute/contract/DeliveryDocLabelTest.java" ],
+    "reason" : "",
+    "previousEntrySha256" : "64610cbd8423ce8384e679daf1f7ab2082e56a0a7efa7926a747f04b9879ccd8"
+  }, {
+    "seq" : 9,
+    "version" : "1.2.12",
+    "scopeBase" : "b03e3e0d15a16c085eb98d519719f93c817639a5",
+    "parentCommit" : "b03e3e0d15a16c085eb98d519719f93c817639a5",
+    "manifestSha256" : "fcbb9c0782f22ea6da59e254531ca74ae9a3ee17540fd490877e611bfd9ac197",
+    "changed" : [ "docs/delivery-template.md", "docs/real-mod-corpus.md", "schema/decision/checklist-v5.json", "schema/decision/monitoring.schema.json", "src/test/java/dev/unimute/contract/ContractIntegrityTest.java" ],
+    "reason" : "",
+    "previousEntrySha256" : "3c14c6afa15d9183c7d76b7163914d73446a2fbdb78ed5eaf4aadbdaf9ab36dd"
+  }, {
+    "seq" : 10,
+    "version" : "1.2.15",
+    "scopeBase" : "5a71ed281d57d15852b1a587eb5ee696c88f84a9",
+    "parentCommit" : "e961e311439d213db9999a01d4a10a04c232fd03",
+    "manifestSha256" : "e926a01e94212c39f4a32cc36143f601a8283532b170059b7d034abc03d9e933",
+    "changed" : [ "build.gradle", "docs/neo-forge-capabilities.md", "docs/real-mod-corpus.md", "docs/refusal-tally-rules.md", "docs/round4-delivery.md", "docs/static-check-rules.md", "records/round2/rejection-2001.json", "records/round4/monitoring-4001.json", "records/round4/regeneration-4001.json", "records/round4/rejection-4001.json", "src/main/java/dev/unimute/check/RuleScanner.java", "src/main/java/dev/unimute/contract/ContractFreezer.java", "src/main/java/dev/unimute/contract/ContractFreezerMain.java", "src/main/java/dev/unimute/convert/NeoForgeConverter.java", "src/main/java/dev/unimute/decision/DecisionRecordValidator.java", "src/main/java/dev/unimute/decision/RecordReferenceResolver.java", "src/main/java/dev/unimute/depend/NeoForgeModsToml.java", "src/main/java/dev/unimute/failure/CapabilityGapCodes.java", "src/main/java/dev/unimute/failure/RefusalTally.java", "src/main/java/dev/unimute/host/LoaderPipeline.java", "src/test/java/dev/unimute/check/SealedFailureBranchTest.java", "src/test/java/dev/unimute/contract/ContractIntegrityTest.java", "src/test/java/dev/unimute/contract/DeliveryDocLabelTest.java", "src/test/java/dev/unimute/convert/NeoForgeConverterTest.java", "src/test/java/dev/unimute/convert/RealArtifactTest.java", "src/test/java/dev/unimute/decision/RecordSemanticChecksTest.java", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/failure/RefusalTallyTest.java", "src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java", "src/test/java/dev/unimute/preflight/ProductionPathCodesTest.java", "src/test/java/dev/unimute/testsupport/ModJarBuilder.java", "src/test/resources/records/valid/rejection-0001.json", "src/test/resources/staticcheck/gap/SealedCleanSample.java", "src/test/resources/staticcheck/gap/SealedOutOfScope.java", "src/test/resources/staticcheck/gap/SealedViolations.java" ],
+    "reason" : "",
+    "previousEntrySha256" : "44366ef6418b6b964e03af4bb9ab443201eb7518db458398b99e52e2625ad6f1"
+  }, {
+    "seq" : 11,
+    "version" : "1.2.16",
+    "scopeBase" : "8fe22fc0f3fb5406d45ea65ecb1c86d5ac08428a",
+    "parentCommit" : "8fe22fc0f3fb5406d45ea65ecb1c86d5ac08428a",
+    "manifestSha256" : "378f928aa608d4bf054b91ccacdde838a80566eba9cbef2d408d03cdffb582ee",
+    "changed" : [ "docs/round4-delivery.md", "src/test/java/dev/unimute/convert/RealArtifactTest.java" ],
+    "reason" : "",
+    "previousEntrySha256" : "c8f50644d1c1ea25a5f30258403f68e7ac1b05df6366658a65fd4e1bf0c48d79"
+  }, {
+    "seq" : 12,
+    "version" : "1.2.19",
+    "scopeBase" : "002c00e38906e5c4f4e8db52456cf53b0320d9b7",
+    "parentCommit" : "b43f09cc4c4f457695073d533525f2e96bb73480",
+    "manifestSha256" : "ca2c38e5e2c568675111008457c87bee953bb4a6f89e4297f8a1edac7eacaefc",
+    "changed" : [ "docs/delivery-template.md", "docs/entrypoint-argument-contract.md", "docs/neo-forge-capabilities.md", "docs/round5-delivery.md", "records/round5/monitoring-5001.json", "schema/decision/checklist-v6.json", "schema/decision/monitoring.schema.json", "src/main/java/dev/unimute/contract/ContractFreezer.java", "src/main/java/dev/unimute/failure/CapabilityGapCodes.java", "src/main/java/dev/unimute/host/EntrypointArgumentProvider.java", "src/main/java/dev/unimute/host/LoaderPipeline.java", "src/main/java/dev/unimute/host/NeoForgeEntrypointArguments.java", "src/main/java/dev/unimute/preflight/EntrypointArgumentPreflight.java", "src/test/java/dev/unimute/contract/ContractIntegrityTest.java", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/host/EntrypointArgumentProviderTest.java", "src/test/java/dev/unimute/host/ForgeAttributionTest.java", "src/test/java/dev/unimute/preflight/EntrypointArgumentPreflightTest.java" ],
+    "reason" : "",
+    "previousEntrySha256" : "3d0fc4c0eb93f38f2d811e070ce1ccf6363bb3e110c07e977b0fbfc256286ae2"
+  }, {
+    "seq" : 13,
+    "version" : "1.2.20",
+    "scopeBase" : "a49555ce56a18a443638eb63f1e9de77e8bf1cd5",
+    "parentCommit" : "d650430421a60bacbd0288297d6ba58e333c1630",
+    "manifestSha256" : "62790dd22f5653ad6d96b0e3af2e4b52c83995bd8a9f7d011d528571b6da3f5d",
+    "changed" : [ "build.gradle", "docs/real-mod-corpus.md", "docs/refusal-tally-rules.md", "docs/round3-delivery.md", "docs/round6-delivery.md", "docs/static-check-rules.md", "records/round4/monitoring-4001.json", "records/round4/rejection-4001.json", "records/round6/monitoring-6001.json", "records/round6/rejection-6001.json", "src/main/java/dev/unimute/check/RuleScanner.java", "src/main/java/dev/unimute/contract/ContractFreezer.java", "src/main/java/dev/unimute/decision/DecisionRecordValidator.java", "src/main/java/dev/unimute/decision/RecordReferenceResolver.java", "src/main/java/dev/unimute/host/LoaderMain.java", "src/main/java/dev/unimute/preflight/host/JarInjectionTargetRegistry.java", "src/test/java/dev/unimute/check/SealedFailureBranchTest.java", "src/test/java/dev/unimute/check/StaticCheckRulesTest.java", "src/test/java/dev/unimute/contract/ContractIntegrityTest.java", "src/test/java/dev/unimute/convert/NeoForgeConverterTest.java", "src/test/java/dev/unimute/convert/RealArtifactTest.java", "src/test/java/dev/unimute/decision/CommandCatalogTest.java", "src/test/java/dev/unimute/host/LoaderMainTest.java", "src/test/java/dev/unimute/preflight/EntrypointArgumentPreflightTest.java", "src/test/java/dev/unimute/preflight/ProductionPathCodesTest.java", "src/test/resources/staticcheck/gap/RefusalSinkSample.java", "src/test/resources/staticcheck/gap/SealedConstantTable.java", "src/test/resources/staticcheck/gap/SealedMixedFallback.java", "src/test/resources/staticcheck/gap/SealedNestedLeafGaps.java", "src/test/resources/staticcheck/gap/SealedNestedLeaves.java" ],
+    "reason" : "",
+    "previousEntrySha256" : "9586377d691206bc4e8bdf0ebe7102221fe28f229cd286cdc937fd937397e5be"
+  }, {
+    "seq" : 14,
+    "version" : "1.2.22",
+    "scopeBase" : "fd598acaa22e0525ce331656cc6e545dcf2c95d9",
+    "parentCommit" : "fd598acaa22e0525ce331656cc6e545dcf2c95d9",
+    "manifestSha256" : "f6bc3ba86ae2fb20910f88c86c8da258d5f0d362e04b56729c21c79f40cdfb2c",
+    "changed" : [ "contracts/clauses.json", "docs/round6-delivery.md", "records/round4/monitoring-4001.json", "records/round4/rejection-4001.json", "records/round6/amendment-6001.json", "records/round6/amendment-6002.json", "records/round6/monitoring-6001.json", "records/round6/rejection-6001.json", "schema/decision/amendment.schema.json", "src/main/java/dev/unimute/contract/ContractFreezer.java", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/DecisionRecordValidator.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test/java/dev/unimute/contract/ContractIntegrityTest.java", "src/test/java/dev/unimute/contract/RecordImmutabilityTest.java", "src/test/java/dev/unimute/decision/AmendmentRecordTest.java" ],
+    "reason" : "",
+    "previousEntrySha256" : "0a4c4407d9998c59a0551e7c3539ea2984d863b83717e00762886418b42aff6b"
+  }, {
+    "seq" : 15,
+    "version" : "1.2.23",
+    "scopeBase" : "5451394ca0ba88979e9fa8d95222c1b7eb22159c",
+    "parentCommit" : "5451394ca0ba88979e9fa8d95222c1b7eb22159c",
+    "manifestSha256" : "5275c9b6db4edbcf83dc0130075c5a4024b9e30e704699fe4732498792af6a85",
+    "changed" : [ "contracts/clauses.json", "docs/round7-delivery.md", "docs/runtime-contract-v1.md", "records/round7/monitoring-7001.json", "schema/runtime-trace-v1.schema.json", "src/main/java/dev/unimute/host/LoadTrace.java", "src/main/java/dev/unimute/host/LoaderPipeline.java", "src/main/java/dev/unimute/host/Phase.java", "src/main/java/dev/unimute/host/PhaseMachine.java", "src/main/java/dev/unimute/host/RuntimeKernel.java", "src/main/java/dev/unimute/host/TraceDiffer.java", "src/test/java/com/example/mixin/InjectMixin.java", "src/test/java/dev/unimute/host/RuntimeKernelTest.java", "src/test/java/dev/unimute/testsupport/ModJarBuilder.java" ],
+    "reason" : "",
+    "previousEntrySha256" : "d2f11e800857658b9bff78720cf0a35a8efa6998b7ff15e5a1159b1231d9d45e"
+  }, {
+    "seq" : 16,
+    "version" : "1.2.24",
+    "scopeBase" : "f1ea9372989bb2b8f75f53f24a6142b01dbc1b8f",
+    "parentCommit" : "f1ea9372989bb2b8f75f53f24a6142b01dbc1b8f",
+    "manifestSha256" : "4c591a48b668fe674c864f883e3b125ef16eadd7a81655467fa6ad3024b34b45",
+    "changed" : [ "docs/round8-delivery.md", "records/round8/monitoring-8001.json", "records/round8/traces/ForgeConfigAPIPort-v21.1.6-1.21.1-Forge-c83919bb.json", "records/round8/traces/Jade-1.21.1-NeoForge-15.10.6-276f1f65.json", "records/round8/traces/cloth-config-15.0.140-neoforge-65e722e0.json", "records/round8/traces/ferritecore-7.0.3-fabric-98c3ab1d.json", "schema/runtime-trace-v1.schema.json", "src/main/java/dev/unimute/host/LoadTrace.java", "src/main/java/dev/unimute/host/RuntimeKernel.java", "src/main/java/dev/unimute/host/TraceDiffer.java", "src/test/java/dev/unimute/host/RealArtifactTraceTest.java" ],
+    "reason" : "",
+    "previousEntrySha256" : "e971149f2c8ad5cdb6e6e5049655c52b8bab3f6c1a9b9d017f6f542c6c0bc931"
+  }, {
+    "seq" : 17,
+    "version" : "1.2.25",
+    "scopeBase" : "4a512b3d867a635f4847cbf6bed7e5c10eaab16c",
+    "parentCommit" : "9c312b3fce7d55545e25928365c0cb303948d3ac",
+    "manifestSha256" : "e3e2f6ba8679594fb750f842c0d8e811740c6f3ba6b5d64b6cf9000915260d3d",
+    "changed" : [ "contracts/clauses.json", "docs/round9-delivery.md", "records/round9/amendment-9002.json", "records/round9/monitoring-9001.json", "schema/decision/amendment.schema.json", "schema/decision/removal.schema.json", "src/main/java/dev/unimute/contract/ContractFreezer.java", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/DecisionRecordValidator.java", "src/main/java/dev/unimute/host/TraceDiffer.java", "src/test/java/dev/unimute/contract/ContractIntegrityTest.java", "src/test/java/dev/unimute/contract/GateSelfProofTest.java", "src/test/java/dev/unimute/decision/RealRecordsTest.java" ],
+    "reason" : "",
+    "previousEntrySha256" : "5cb0b046cc64955689322964ffa352bdca313fb0b0b32e78a327665b5b0557f1"
+  }, {
+    "seq" : 18,
+    "version" : "1.2.26",
+    "scopeBase" : "77fff3e4c9921b1e4558e643ffdcf10b1820833b",
+    "parentCommit" : "d4ac6f1d231b98bc8c6b696e78c4968b6ee24869",
+    "manifestSha256" : "2a0a87e35ce76da9282aa54fd4fccce04760e59df00d323e6a0336b11a43fd80",
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java" ],
+    "reason" : "",
+    "previousEntrySha256" : "e4bc82ec697a0019b7843b11d2d8d7016a144572045ca9e8505c8c14b258b215"
+  }, {
+    "seq" : 19,
+    "version" : "1.2.27",
+    "scopeBase" : "8068752bc8771658b21528a2e61255e630571a9f",
+    "parentCommit" : "e81fde0a00f723ea388fdff8415cb7ac8f994997",
+    "manifestSha256" : "f52b7b7d70e3e194d4a4a72c4634ce490199f588f4f8e3209a296c53e60d450a",
+    "changed" : [ "records/round9/removal-9003.json", "src/main/java/dev/unimute/contract/ContractFreezer.java", "src/test/java/dev/unimute/contract/GateSelfProofTest.java", "src/test/java/dev/unimute/contract/RecordImmutabilityTest.java" ],
+    "reason" : "",
+    "previousEntrySha256" : "d0ab71bb5c7e6534b8dfe28616d25d51a9b2de1ee70da467b9863e9e3468f9ac"
+  }, {
+    "seq" : 20,
     "version" : "1.2.28",
+    "scopeBase" : "ea4ce6ed6f7cc608f1ae192b8d7eeeb18bdbe217",
+    "parentCommit" : "7ed63dfac0df8014dd571b9144303bb7e993b4a4",
     "manifestSha256" : "404c9f963541807e4b2f836cb701e6e8e3bec78435c8e982f80e722f09e3079c",
-    "anchorSha256" : "533e88233c9ee253abd0e403650a7ae6d35c7653ffb3125d7a387a8094243837",
-    "previousEntrySha256" : "",
-    "commit" : "7ed63dfac0df8014dd571b9144303bb7e993b4a4",
-    "parentCommit" : "ea4ce6ed6f7cc608f1ae192b8d7eeeb18bdbe217",
     "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/test/java/dev/unimute/contract/ContractIntegrityTest.java" ],
-    "reason" : "CLS-024 归档：新增 0 项、变更 3 项、移除 0 项——src/main/java/dev/unimute/contract/ContractFreezer.java 修正链条目 seq、GateSelfProofTest 与 ContractIntegrityTest 跟随（链文件回到覆盖率豁免，理由写在注释里）。"
+    "reason" : "",
+    "previousEntrySha256" : "a2235a37ecad215232fd03c2560338ce33507097770f791787a4027001f032c3"
+  }, {
+    "seq" : 21,
+    "version" : "1.2.29",
+    "scopeBase" : "bd101a5a35f82dcb8ebc1b364866e49ae648bcc2",
+    "parentCommit" : "bd101a5a35f82dcb8ebc1b364866e49ae648bcc2",
+    "manifestSha256" : "1ce9668cf98023d6e1e155f32681d3aadf48bec887f328aeb5dae5bb9d09319f",
+    "changed" : [ "AGENTS.md", "contracts/clauses.json", "docs/round9-delivery.md", "records/round9/monitoring-9004.json", "records/round9/monitoring-9005.json", "src/main/java/dev/unimute/contract/ContractFreezer.java", "src/main/java/dev/unimute/decision/DecisionRecordValidator.java", "src/test/java/dev/unimute/contract/ContractIntegrityTest.java", "src/test/java/dev/unimute/contract/GateSelfProofTest.java" ],
+    "reason" : "CLS-024 归档：新增 2 项、变更 4 项、移除 0 项——新增 records/round9/monitoring-9004.json 与 monitoring-9005.json；变更 src/main/java/dev/unimute/contract/ContractFreezer.java、decision/DecisionRecordValidator.java（空目录硬拒改为声明覆盖）、contracts/clauses.json、GateSelfProofTest 与 ContractIntegrityTest（链降级为 git 历史投影、路径级历史规则、删除声明收紧、空目录判定）。",
+    "previousEntrySha256" : "2b78627764fcefdcbb8b55e33122fd987da159f995c762b6ef63b322abbaadd5"
   } ]
 }

@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.unimute.decision.AmendmentChecks;
 import dev.unimute.decision.DecisionRecordValidator;
@@ -28,27 +29,26 @@ import org.junit.jupiter.api.io.TempDir;
 class GateSelfProofTest {
 
     @Test
-    void forgedChainEntryIsRejectedBecauseItsCommitIsNotInHistory(@TempDir Path repository) throws Exception {
+    void forgedChainEntryIsRejectedBecauseItsAnchorIsNotACommit(@TempDir Path repository) throws Exception {
         TempRepo repo = TempRepo.create(repository);
         repo.commit("baseline");
         repo.freeze(4, 0, 0);
 
-        ObjectNode chain = (ObjectNode) JsonSchemaLite.readJson(repo.root.resolve(ContractFreezer.CHAIN_PATH));
+        var chain = (ObjectNode) JsonSchemaLite.readJson(repo.root.resolve(ContractFreezer.CHAIN_PATH));
         ObjectNode forged = chain.withArray("entries").addObject();
         forged.put("seq", 2);
         forged.put("version", "9.9.9");
+        forged.put("scopeBase", "0".repeat(40));
+        forged.put("parentCommit", "0".repeat(40));
         forged.put("manifestSha256", "0".repeat(64));
-        forged.put("anchorSha256", "0".repeat(64));
         forged.put("previousEntrySha256", "0".repeat(64));
-        forged.put("commit", "0000000000000000000000000000000000000000");
-        forged.put("parentCommit", "");
         forged.putArray("changed").add("records/round2/monitoring-2001.json");
         forged.put("reason", "伪造链条目");
         repo.write(ContractFreezer.CHAIN_PATH, chain.toString());
 
         List<String> problems = ContractFreezer.chainGitProblems(repo.root);
-        assertTrue(problems.stream().anyMatch(problem -> problem.contains("祖先链")),
-                "锚点不在 HEAD 历史里必须直接失败: " + problems);
+        assertTrue(problems.stream().anyMatch(problem -> problem.contains("不是提交对象")),
+                "锚点不是真实提交必须直接失败: " + problems);
     }
 
     @Test
@@ -62,7 +62,139 @@ class GateSelfProofTest {
 
         List<String> problems = ContractFreezer.chainGitProblems(repo.root);
         assertTrue(problems.stream().anyMatch(problem -> problem.contains("没有被任何链条目声明")),
-                "锚点之后出现的未声明改动必须被拒: " + problems);
+                "区间里出现的未声明改动必须被拒: " + problems);
+    }
+
+    @Test
+    void lastEntryCannotDeclareAnExtraPath(@TempDir Path repository) throws Exception {
+        TempRepo repo = TempRepo.create(repository);
+        repo.commit("baseline");
+        repo.freeze(4, 0, 0);
+        repo.commit("freeze");
+
+        var chain = (ObjectNode) JsonSchemaLite.readJson(repo.root.resolve(ContractFreezer.CHAIN_PATH));
+        var entries = chain.withArray("entries");
+        var changed = (ArrayNode) entries.get(entries.size() - 1).get("changed");
+        changed.add("src/test/java/dev/unimute/Ghost.java");
+        repo.write(ContractFreezer.CHAIN_PATH, chain.toString());
+
+        List<String> problems = ContractFreezer.chainGitProblems(repo.root);
+        assertTrue(problems.stream().anyMatch(problem -> problem.contains("声明了区间里没有改动的文件")
+                        && problem.contains("Ghost.java")),
+                "往末条 changed 里塞路径必须被相等判定挡住: " + problems);
+    }
+
+    @Test
+    void freezeWithoutCommitIsCaughtByTheHeadBinding(@TempDir Path repository) throws Exception {
+        TempRepo repo = TempRepo.create(repository);
+        repo.commit("baseline");
+        repo.freeze(4, 0, 0);
+
+        List<String> problems = ContractFreezer.chainGitProblems(repo.root);
+        assertTrue(problems.stream().anyMatch(problem -> problem.contains("与 HEAD 解绑")),
+                "重算了却没提交，末条必须与 HEAD 解绑: " + problems);
+    }
+
+    @Test
+    void firstEntryCannotStartFromACommitThatAlreadyHasAManifest(@TempDir Path repository) throws Exception {
+        TempRepo repo = TempRepo.create(repository);
+        repo.commit("baseline");
+        repo.freeze(4, 0, 0);
+        repo.commit("freeze");
+        repo.freeze(0, 0, 0);
+        repo.commit("second freeze");
+
+        var chain = (ObjectNode) JsonSchemaLite.readJson(repo.root.resolve(ContractFreezer.CHAIN_PATH));
+        var entries = chain.withArray("entries");
+        ObjectNode first = (ObjectNode) entries.get(0);
+        first.put("scopeBase", entries.get(1).path("scopeBase").asText());
+        first.put("parentCommit", entries.get(1).path("parentCommit").asText());
+        repo.write(ContractFreezer.CHAIN_PATH, chain.toString());
+
+        List<String> problems = ContractFreezer.chainGitProblems(repo.root);
+        assertTrue(problems.stream().anyMatch(problem -> problem.contains("首条必须从「没有清单」的起点开始")),
+                "首条从带清单的提交起算必须被拒: " + problems);
+    }
+
+    @Test
+    void mergedBranchChangesAreAuditedByTheEndpointDiff(@TempDir Path repository) throws Exception {
+        TempRepo repo = TempRepo.create(repository);
+        repo.commit("baseline");
+        repo.freeze(4, 0, 0);
+        repo.commit("freeze");
+        String defaultBranch = ContractFreezer.gitOutput(repo.root, "rev-parse", "--abbrev-ref", "HEAD")
+                .orElseThrow(() -> new IllegalStateException("取不到当前分支"));
+
+        ContractFreezer.gitOutput(repo.root, "checkout", "-q", "-b", "side").orElseThrow();
+        repo.write("records/round2/side-notes.json", "{\"recordType\": \"SIDE\"}\n");
+        repo.commit("side change");
+        ContractFreezer.gitOutput(repo.root, "checkout", "-q", defaultBranch).orElseThrow();
+        ContractFreezer.gitOutput(repo.root, "merge", "-q", "--no-ff", "-m", "merge side", "side")
+                .orElseThrow(() -> new IllegalStateException("合并失败"));
+
+        List<String> problems = ContractFreezer.chainGitProblems(repo.root);
+        assertTrue(problems.stream().anyMatch(problem -> problem.contains("side-notes.json")),
+                "merge 引入的受保护改动必须出现在审计里: " + problems);
+    }
+
+    @Test
+    void declaredPathsMustPassHygieneInBothDirections(@TempDir Path repository) throws Exception {
+        TempRepo repo = TempRepo.create(repository);
+        repo.commit("baseline");
+        repo.freeze(4, 0, 0);
+        repo.commit("freeze");
+
+        var chain = (ObjectNode) JsonSchemaLite.readJson(repo.root.resolve(ContractFreezer.CHAIN_PATH));
+        var entries = chain.withArray("entries");
+        var changed = (ArrayNode) entries.get(entries.size() - 1).get("changed");
+        changed.add("records//round2/monitoring-2001.json");
+        changed.add("/absolute/path.json");
+        repo.write(ContractFreezer.CHAIN_PATH, chain.toString());
+
+        List<String> problems = ContractFreezer.chainGitProblems(repo.root);
+        assertTrue(problems.stream().anyMatch(problem -> problem.contains("空段")),
+                "空段路径必须被拒: " + problems);
+        assertTrue(problems.stream().anyMatch(problem -> problem.contains("绝对路径")),
+                "绝对路径必须被拒: " + problems);
+    }
+
+    @Test
+    void rewritingAnEarlierEntryBreaksTheChain(@TempDir Path repository) throws Exception {
+        TempRepo repo = TempRepo.create(repository);
+        repo.commit("baseline");
+        repo.freeze(4, 0, 0);
+        repo.commit("freeze");
+        repo.freeze(0, 0, 0);
+        repo.commit("second freeze");
+
+        var chain = (ObjectNode) JsonSchemaLite.readJson(repo.root.resolve(ContractFreezer.CHAIN_PATH));
+        var entries = chain.withArray("entries");
+        var changed = (ArrayNode) entries.get(0).get("changed");
+        changed.add("records/round2/monitoring-2001.json");
+        repo.write(ContractFreezer.CHAIN_PATH, chain.toString());
+
+        List<String> problems = ContractFreezer.chainProblems(repo.root);
+        assertTrue(problems.stream().anyMatch(problem -> problem.contains("previousEntrySha256")),
+                "改历史条目必须断链: " + problems);
+    }
+
+    @Test
+    void recordPathReaddedWithDifferentContentIsRejected(@TempDir Path repository) throws Exception {
+        TempRepo repo = TempRepo.create(repository);
+        repo.commit("baseline");
+        String original = "{\"recordType\": \"MONITORING\", \"recordId\": \"MON-2001\", \"outcome\": \"FAIL\"}" + "\n";
+        repo.write("records/round2/monitoring-2001.json", original);
+        repo.commit("record as FAIL");
+        Files.delete(repo.root.resolve("records/round2/monitoring-2001.json"));
+        repo.commit("remove the FAIL record");
+        repo.write("records/round2/monitoring-2001.json",
+                original.replace("FAIL", "PASS"));
+        repo.commit("add it back as PASS");
+
+        List<String> problems = ContractFreezer.recordsPathHistoryProblems(repo.root);
+        assertTrue(problems.stream().anyMatch(problem -> problem.contains("又不同内容加回")
+                        || problem.contains("又以不同内容加回")),
+                "删掉 FAIL 再加回 PASS 必须被路径级历史规则挡住: " + problems);
     }
 
     @Test
@@ -83,7 +215,7 @@ class GateSelfProofTest {
                   "recordType": "REMOVAL",
                   "recordId": "REM-9001",
                   "removed": [
-                    {"path": "src/test/java/dev/unimute/SampleTest.java", "sha256": "%s", "reason": "样本仓库里的删除声明"}
+                    {"path": "src/test/java/dev/unimute/SampleTest.java", "sha256": "%s", "reason": "样本仓库里的删除声明：删除 src/test/java/dev/unimute/SampleTest.java"}
                   ]
                 }
                 """.formatted(registered));

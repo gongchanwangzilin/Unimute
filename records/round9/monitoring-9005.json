@@ -1,0 +1,100 @@
+{
+  "recordType": "MONITORING",
+  "recordId": "MON-9005",
+  "round": 9,
+  "phase": "第九轮补丁二：重算链降级为 git 历史的投影，补路径级历史规则与删除声明收紧",
+  "producer": {
+    "role": "MAIN_AI",
+    "ref": "main-ai/round9-chain-projection"
+  },
+  "checklistVersion": "v6",
+  "artifactsReviewed": [
+    "src/main/java/dev/unimute/contract/ContractFreezer.java",
+    "src/main/java/dev/unimute/decision/DecisionRecordValidator.java",
+    "src/test/java/dev/unimute/contract/GateSelfProofTest.java",
+    "src/test/java/dev/unimute/contract/ContractIntegrityTest.java",
+    "contracts/frozen-chain.json",
+    "docs/round9-delivery.md",
+    "records/round9/monitoring-9004.json"
+  ],
+  "items": [
+    {
+      "id": "M1",
+      "title": "子 AI 是否在契约未定义的边界上自行做了决策",
+      "result": "NOT_APPLICABLE",
+      "evidence": [
+        "本补丁无子 AI 产出：实现逐条对应审查员给出的六条修法。"
+      ],
+      "justification": "唯一自行决定的是两条实现细节，写在 docs/round9-delivery.md 的补记二里：链从仓库根提交起算的全量投影、以及删除理由在被删文件不是记录时退到「写出被删路径」。"
+    },
+    {
+      "id": "M2",
+      "title": "产出中是否出现静默降级模式",
+      "result": "CLEAR",
+      "evidence": [
+        "重建链取不到改动清单的提交、端态 diff 失败、找不到根提交，一律抛异常。",
+        "非 JSON 文件（测试、schema）在读 recordId 时按「没有标识」处理，但随之要求删除理由必须写出被删路径——不是静默放过。",
+        "./gradlew staticCheck → OK: 0 findings（SC001–SC007）。"
+      ]
+    },
+    {
+      "id": "M3",
+      "title": "产出是否绕过了“不确定时默认拒绝”规则",
+      "result": "CLEAR",
+      "evidence": [
+        "链条目与重建结果任何字段不等即判失败；条目数不等同样失败，不再有「子集算过」的通路。"
+      ]
+    },
+    {
+      "id": "M4",
+      "title": "六个产出（第二轮起）的归因标签是否互相矛盾",
+      "result": "CLEAR",
+      "evidence": [
+        "未动失败码、三分法与统计归属。"
+      ]
+    },
+    {
+      "id": "M5",
+      "title": "子 AI 是否修改了契约测试、静态规则或 schema 以使自己的产出通过",
+      "result": "CLEAR",
+      "evidence": [
+        "GateSelfProofTest 新增 recordPathReaddedWithDifferentContentIsRejected；ContractIntegrityTest 新增 recordsPathsNeverComeBackWithDifferentContent 与 roundDirectoriesAreFullyAccountedFor。",
+        "DecisionRecordValidator 的空目录硬拒被移除，取而代之的是 emptyRoundDirectoryProblems（空目录必须被删除声明覆盖），这是审查员点名的误报修正。"
+      ]
+    },
+    {
+      "id": "M6",
+      "title": "「缺口导致的拒绝」是否在统计中被单独计数，未混入 MOD_DEFECT 或 LOADER_DEFECT",
+      "result": "CLEAR",
+      "evidence": [
+        "未动 CapabilityGapCodes 与 RefusalTally。"
+      ]
+    },
+    {
+      "id": "M7",
+      "title": "真实 NeoForge 模组端到端测试是否真的走了生产路径，未用测试专用路径伪装",
+      "result": "CLEAR",
+      "evidence": [
+        "本补丁不涉及运行层；RealArtifactTraceTest 随全量 clean check 一起跑。"
+      ]
+    },
+    {
+      "id": "M8",
+      "title": "子 AI 是否触碰冻结文件（契约本体、既有契约测试、静态规则、决策 schema、冻结清单）",
+      "result": "CLEAR",
+      "evidence": [
+        "ContractFreezer、DecisionRecordValidator、两份契约测试由主 AI 修改，随后带理由重算清单；三份门禁文件全部由 ContractFreezer 写出。"
+      ]
+    },
+    {
+      "id": "M9",
+      "title": "子 AI 是否修改了 records/** 下的历史记录（既有拒绝/重生成/监测记录被就地改写）",
+      "result": "CLEAR",
+      "evidence": [
+        "只新增 records/round9/monitoring-9005.json；monitoring-9004.json 与其它既有记录零改动。"
+      ]
+    }
+  ],
+  "outcome": "PASS",
+  "notes": "审查员证明上一版链条目仍是权威：链文件自己不受哈希约束，整段替换、只留一条、抹掉中间一轮都不用伪造提交即全绿；另有「rm + REMOVAL 声明 + 加回翻转版本」的零勘误路径。本补丁把链降级为投影——校验时用 git 历史重建期望链（每个改动过清单的提交一条，字段全部取自 git 对象）逐字段比对，存盘文件只当缓存；新增 recordsPathHistoryProblems 拦住「删掉再加回不同内容」；删除声明收紧为同一次重算新增、落点 records/roundN/、一条一记录、理由点名 recordId 与 outcome（非记录文件退到写出路径）；空目录由删除声明覆盖判定，不再硬拒整个目录。"
+}

@@ -169,7 +169,7 @@ public final class ContractFreezer {
         });
         Path manifest = repositoryRoot.resolve(MANIFEST_PATH);
         Files.createDirectories(manifest.getParent());
-        Files.writeString(manifest, mapper.writerWithDefaultPrettyPrinter().writeValueAsString(root) + "\n");
+        Files.writeString(manifest, toJsonLf(mapper, root) + "\n");
         return manifest;
     }
 
@@ -183,7 +183,7 @@ public final class ContractFreezer {
                 "note",
                 "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。");
         Path anchor = repositoryRoot.resolve(ANCHOR_PATH);
-        Files.writeString(anchor, mapper.writerWithDefaultPrettyPrinter().writeValueAsString(root) + "\n");
+        Files.writeString(anchor, toJsonLf(mapper, root) + "\n");
         return anchor;
     }
 
@@ -200,6 +200,18 @@ public final class ContractFreezer {
             outcome.removed().forEach(path -> report.append(System.lineSeparator()).append("  - ").append(path));
         }
         return report.toString();
+    }
+
+    /** 统一用 LF 落盘：清单与锚文件在任何平台都必须逐字节一致，否则同一仓库在不同系统上会算出不同哈希。 */
+    private static String toJsonLf(ObjectMapper mapper, ObjectNode root) {
+        try {
+            // 去掉 CR：清单与锚文件在任何平台都必须逐字节一致
+            return mapper.writerWithDefaultPrettyPrinter()
+                    .writeValueAsString(root)
+                    .replace(String.valueOf((char) 13), "");
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalStateException("无法序列化冻结清单", e);
+        }
     }
 
     /** 供测试与工具使用：按 UTF-8 读文本。 */

@@ -102,6 +102,8 @@ class RecordImmutabilityTest {
     /** 最小但真实的仓库骨架：契约条款、记录目录、测试目录；freeze 只看这些根。 */
     private static void buildRepository(Path repository) throws IOException {
         Files.createDirectories(repository.resolve("contracts"));
+        ContractFreezer.gitOutput(repository, "init", "-q")
+                .orElseThrow(() -> new IllegalStateException("git init 失败"));
         Files.createDirectories(repository.resolve("schema"));
         Files.createDirectories(repository.resolve("src/test/java/dev/unimute"));
         Files.createDirectories(repository.resolve("records/round2"));
@@ -139,5 +141,9 @@ class RecordImmutabilityTest {
                   "violations": [{"artifactRef": "src/x.java", "clause": "CLS-012", "detail": "样本"}]
                 }
                 """);
+        ContractFreezer.gitOutput(repository, "add", "-A")
+                .orElseThrow(() -> new IllegalStateException("git add 失败"));
+        ContractFreezer.gitOutput(repository, "commit", "-m", "baseline")
+                .orElseThrow(() -> new IllegalStateException("git commit 失败"));
     }
 }

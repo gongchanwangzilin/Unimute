@@ -35,13 +35,15 @@ public final class ContractFreezer {
     /** 需要纳入冻结的路径：契约本体 + 第一轮以来的全部测试与样本。 */
     /**
      * 冻结范围。除了契约本体与既有测试，还包含**门禁自己的实现**：`build.gradle`、`contract/`、`AmendmentChecks`、
-     * `EffectiveRecords` 与重算链文件都在册——注释掉两行输入声明也要先过门禁（第九轮 F5）。
+     * `EffectiveRecords`——注释掉两行输入声明也要先过门禁（第九轮 F5）。
+     *
+     * <p>重算链文件不在这里：它每次重算都会追加一条记录，无法登记自己的哈希（与清单、锚文件同样的自指问题）。
+     * 它的完整性由两处保证——条目自身的串联哈希，以及 {@link #chainGitProblems} 的 git 锚定。
      */
     public static final List<String> ROOTS = List.of(
             "schema",
             "contracts/clauses.json",
             "contracts/verification-commands.json",
-            "contracts/frozen-chain.json",
             "build.gradle",
             "src/main/java/dev/unimute/contract",
             "src/main/java/dev/unimute/decision/AmendmentChecks.java",

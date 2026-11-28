@@ -155,10 +155,12 @@ class GateSelfProofTest {
                 "src/main/java/dev/unimute/contract/ContractFreezerMain.java",
                 "src/test/java/dev/unimute/contract/ContractIntegrityTest.java",
                 "src/main/java/dev/unimute/decision/AmendmentChecks.java",
-                "src/main/java/dev/unimute/decision/EffectiveRecords.java",
-                "contracts/frozen-chain.json")) {
+                "src/main/java/dev/unimute/decision/EffectiveRecords.java")) {
             assertTrue(covered.contains(required), "门禁实现必须在冻结清单里: " + required);
         }
+        assertTrue(Files.isRegularFile(repository.resolve(ContractFreezer.CHAIN_PATH)),
+                "重算链文件必须存在（它无法登记自己的哈希，完整性由串联与 git 锚定负责）");
+        assertEquals(List.of(), ContractFreezer.chainProblems(repository));
     }
 
     @Test
@@ -300,7 +302,7 @@ class GateSelfProofTest {
         }
 
         private static String reason(int added, int changed, int removed) {
-            return "CLS-012 归档：新增 %d 项、变更 %d 项、移除 %d 项——样本仓库里的重算，涉及 records/round2/monitoring-2001.json 与 contracts/frozen-chain.json"
+            return "CLS-012 归档：新增 %d 项、变更 %d 项、移除 %d 项——样本仓库里的重算，涉及 records/round2/monitoring-2001.json、src/test/java/dev/unimute/SampleTest.java 与 contracts/frozen-chain.json"
                     .formatted(added, changed, removed);
         }
     }

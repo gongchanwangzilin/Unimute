@@ -1,6 +1,7 @@
 package dev.unimute.convert;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -559,23 +560,71 @@ class NeoForgeConverterTest {
     }
 
     @Test
-    void refusesInjectorsKeyBecauseItChangesInjectionSemantics(@TempDir Path directory) throws IOException {
+    void carriesInjectorsDefaultRequireAsTheConfigRequiredFlag(@TempDir Path directory) throws IOException {
         Path jar = ModJarBuilder.neoForge("neomod-1.2.3.jar", ModJarBuilder.NEOFORGE_METADATA)
                 .entry(ModJarBuilder.NEOFORGE_MIXIN_CONFIG_ENTRY, """
                         {
-                          "required": true,
                           "package": "com.example.mixin",
                           "mixins": ["ExampleMixin"],
-                          "injectors": {"defaultRequire": 1}
+                          "injectors": {"defaultRequire": 0}
                         }
                         """)
                 .modClass(MOD_CLASS, "neomod", true)
                 .write(directory);
 
-        LoadRefusal refusal = refusal(jar);
+        UmIr.Mod ir = converted(jar);
 
-        assertEquals("UNMAPPED_DECLARATIONS", refusal.code());
-        assertTrue(refusal.detail().contains("injectors"), "拒绝理由必须点名改变注入语义的键");
+        assertTrue(ir.unmappedDeclarations().isEmpty(), () -> "injectors.defaultRequire 必须被承载而不是拒绝: "
+                + ir.unmappedDeclarations());
+        UmIr.MixinConfig config = ir.mixins().get(0);
+        assertFalse(config.required(), "defaultRequire=0 表示该配置允许目标缺失时跳过");
+        assertTrue(config.ignoredKeys().isEmpty(), "没有兼容级别/运行时下限/refmap 时不产生留痕项");
+    }
+
+    @Test
+    void carriesExplicitRequiredAndLeavesATraceForIgnoredKeys(@TempDir Path directory) throws IOException {
+        Path jar = ModJarBuilder.neoForge("neomod-1.2.3.jar", ModJarBuilder.NEOFORGE_METADATA)
+                .entry(ModJarBuilder.NEOFORGE_MIXIN_CONFIG_ENTRY, """
+                        {
+                          "required": false,
+                          "package": "com.example.mixin",
+                          "mixins": ["ExampleMixin"],
+                          "injectors": {"defaultRequire": 1},
+                          "minVersion": "0.8",
+                          "compatibilityLevel": "JAVA_21",
+                          "refmap": "neomod.refmap.json"
+                        }
+                        """)
+                .modClass(MOD_CLASS, "neomod", true)
+                .write(directory);
+
+        UmIr.Mod ir = converted(jar);
+
+        assertTrue(ir.unmappedDeclarations().isEmpty(), () -> "无行为语义的键必须已识别并留痕: "
+                + ir.unmappedDeclarations());
+        UmIr.MixinConfig config = ir.mixins().get(0);
+        assertFalse(config.required(), "配置自身的 required 优先于 injectors.defaultRequire");
+        assertEquals(List.of("compatibilityLevel", "minVersion", "refmap"), config.ignoredKeys());
+    }
+
+    @Test
+    void singleSideModClassIsNotTreatedAsAMissingOrAmbiguousEntrypoint(@TempDir Path directory) throws IOException {
+        Path jar = ModJarBuilder.neoForge("neomod-1.2.3.jar", ModJarBuilder.NEOFORGE_METADATA)
+                .modClass(
+                        "com.example.neoforge.NeoExampleMod",
+                        "neomod",
+                        List.of(new ModJarBuilder.ConstructorSpec(true, "()V")))
+                .modClass(
+                        "com.example.neoforge.client.NeoExampleClient",
+                        "neomod",
+                        List.of(new ModJarBuilder.ConstructorSpec(true, "()V")),
+                        List.of("CLIENT"))
+                .write(directory);
+
+        UmIr.Mod ir = converted(jar);
+
+        assertEquals("com.example.neoforge.NeoExampleMod", ir.entrypoints().get(0).className(),
+                "双侧声明的 @Mod 类是整合宿主上的入口点，单侧声明按单侧处理");
     }
 
     @Test

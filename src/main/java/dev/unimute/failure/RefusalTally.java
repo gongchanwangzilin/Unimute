@@ -36,15 +36,33 @@ public final class RefusalTally {
 
     private final Map<Bucket, List<LoadRefusal>> refusalsByBucket;
     private final Map<String, Integer> countByCode;
+    private final int skippedOptional;
 
-    private RefusalTally(Map<Bucket, List<LoadRefusal>> refusalsByBucket, Map<String, Integer> countByCode) {
+    private RefusalTally(
+            Map<Bucket, List<LoadRefusal>> refusalsByBucket, Map<String, Integer> countByCode, int skippedOptional) {
         this.refusalsByBucket = refusalsByBucket;
         this.countByCode = countByCode;
+        this.skippedOptional = skippedOptional;
     }
 
     public static RefusalTally of(List<LoadRefusal> refusals) {
+        return of(refusals, 0);
+    }
+
+    /**
+     * 同一份统计口径，外加一个<b>独立</b>的「按声明跳过的注入」计数。
+     *
+     * <p>被跳过的 required=false 注入不是拒绝记录：它不进任何桶、不计入 {@link #total()}、不出现在
+     * {@link #byCode()}。单独成列是为了让 PASS 结果也能报告“跳过了多少”，同时不污染拒绝率的分母。
+     *
+     * @param skippedOptional required=false 且目标缺失、被静态计划跳过的注入数；不得为负
+     */
+    public static RefusalTally of(List<LoadRefusal> refusals, int skippedOptional) {
         if (refusals == null) {
             throw new IllegalArgumentException("拒绝记录列表不得为空引用；无拒绝时传空列表");
+        }
+        if (skippedOptional < 0) {
+            throw new IllegalArgumentException("跳过的注入数不得为负: " + skippedOptional);
         }
         Map<Bucket, List<LoadRefusal>> grouped = new EnumMap<>(Bucket.class);
         for (Bucket bucket : Bucket.values()) {
@@ -62,7 +80,13 @@ public final class RefusalTally {
         for (Bucket bucket : Bucket.values()) {
             frozen.put(bucket, List.copyOf(grouped.get(bucket)));
         }
-        return new RefusalTally(Collections.unmodifiableMap(frozen), Collections.unmodifiableMap(codes));
+        return new RefusalTally(
+                Collections.unmodifiableMap(frozen), Collections.unmodifiableMap(codes), skippedOptional);
+    }
+
+    /** 按 required=false 跳过的注入数：独立计数，不属于四个拒绝桶，也不计入 {@link #total()}。 */
+    public int skipped() {
+        return skippedOptional;
     }
 
     /**

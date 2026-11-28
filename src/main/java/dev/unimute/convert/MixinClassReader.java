@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Consumer;
 import org.objectweb.asm.AnnotationVisitor;
@@ -45,6 +46,12 @@ public final class MixinClassReader {
             MODIFY_VARIABLE, dev.unimute.ir.UmIr.InjectionStrategy.MODIFY_VARIABLE);
 
     public record Injection(String targetMember, dev.unimute.ir.UmIr.InjectionStrategy strategy, String location) {}
+
+    /**
+     * 空值注解（{@code @Nullable}/{@code @NonNull}/{@code @NotNull}）只描述可空性，不参与注入目标判定，
+     * 归为无害：既不映射也不记为未映射声明。
+     */
+    private static final Set<String> HARMLESS_ANNOTATIONS = Set.of("Nullable", "NonNull", "NotNull");
 
     public record Unmapped(String declaration, String location, String reason) {}
 
@@ -89,6 +96,9 @@ public final class MixinClassReader {
                             }
                         });
             }
+            if (HARMLESS_ANNOTATIONS.contains(simpleName(descriptor))) {
+                return null;
+            }
             unmappable.add(new Unmapped(
                     simpleName(descriptor),
                     className + ".class",
@@ -101,6 +111,9 @@ public final class MixinClassReader {
             return new FieldVisitor(Opcodes.ASM9) {
                 @Override
                 public AnnotationVisitor visitAnnotation(String annotationDescriptor, boolean visible) {
+                    if (HARMLESS_ANNOTATIONS.contains(simpleName(annotationDescriptor))) {
+                        return null;
+                    }
                     unmappable.add(new Unmapped(
                             simpleName(annotationDescriptor),
                             className + "#" + name,
@@ -137,6 +150,9 @@ public final class MixinClassReader {
                                         selector, selectorDriven, location + "@" + simpleName(annotationDescriptor)));
                             }
                         });
+                    }
+                    if (HARMLESS_ANNOTATIONS.contains(simpleName(annotationDescriptor))) {
+                        return null;
                     }
                     unmappable.add(new Unmapped(
                             simpleName(annotationDescriptor),

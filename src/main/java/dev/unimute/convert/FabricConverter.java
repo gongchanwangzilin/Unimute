@@ -60,7 +60,23 @@ public final class FabricConverter {
     private static final Set<String> DEPENDENCY_SECTION_KEYS =
             Set.of("depends", "recommends", "suggests", "breaks", "conflicts");
 
-    private static final Set<String> MIXIN_CONFIG_SUPPORTED_KEYS = Set.of("package", "mixins");
+    /**
+     * Mixin 配置里被映射或被承载的键。{@code required} 与 {@code injectors.defaultRequire} 决定该配置的
+     * required 声明；{@code client}/{@code server} 与 {@code mixins} 同形，都是包内类简单名数组。
+     */
+    private static final Set<String> MIXIN_CONFIG_SUPPORTED_KEYS =
+            Set.of("package", "mixins", "client", "server", "required", "injectors");
+
+    /** Mixin 类清单键：三者都是“包内类简单名”的数组，差别只在单侧可见性。 */
+    private static final List<String> MIXIN_CLASS_LISTS = List.of("mixins", "client", "server");
+
+    /**
+     * 已识别但对 v1 语义无影响的 Mixin 配置键：{@code compatibilityLevel}（Mixin 字节码目标级别）、
+     * {@code minVersion}（Mixin 运行时版本下限）、{@code refmap}（运行期重映射表，v1 已把解析后的名称写死）。
+     * 它们不改变注入目标集合，因此不拒绝；但必须逐条留痕（{@link UmIr.MixinConfig#ignoredKeys()}），
+     * 不允许静默丢弃。
+     */
+    private static final Set<String> MIXIN_CONFIG_IGNORED_KEYS = Set.of("compatibilityLevel", "minVersion", "refmap");
 
     private record SlotContract(UmIr.Slot slot, String methodName, String descriptor, String sourceInterface) {}
 
@@ -136,7 +152,8 @@ public final class FabricConverter {
             }
             Set<String> known = new java.util.LinkedHashSet<>(PRESENTATIONAL_KEYS);
             known.addAll(DEPENDENCY_SECTION_KEYS);
-            known.addAll(Set.of("schemaVersion", "id", "version", "entrypoints", "mixins"));
+            known.addAll(Set.of("schemaVersion", "id", "version", "entrypoints", "mixins", "environment"));
+            rejectNonDefaultEnvironment();
             rejectUnknownTopLevelKeys(known);
             convertEntrypoints();
             convertMixins();
@@ -194,6 +211,20 @@ public final class FabricConverter {
                         "MOD_METADATA_MISSING_FIELD");
             }
             return null;
+        }
+
+        /**
+         * {@code environment} 的默认值就是 {@code "*"}（两侧都加载），丢弃它语义无损——真实语料里它出现得最多，
+         * 拒绝它是纯粹的误杀。{@code client} / {@code server} 表示单侧可见，UMIR v1 没有侧别表达，仍按未映射拒绝。
+         */
+        private void rejectNonDefaultEnvironment() {
+            com.fasterxml.jackson.databind.JsonNode node = root.get("environment");
+            if (node != null && (!node.isTextual() || !"*".equals(node.asText()))) {
+                unmapped.add(new UmIr.UnmappedDeclaration(
+                        "environment=" + node,
+                        MOD_JSON_ENTRY + "#/environment",
+                        "v1 没有侧别表达，只接受 Fabric 默认值 \"*\""));
+            }
         }
 
         private void rejectUnknownTopLevelKeys(Set<String> known) {
@@ -285,6 +316,7 @@ public final class FabricConverter {
                             "MOD_METADATA_INVALID");
                     return;
                 }
+                Set<String> seen = new TreeSet<>();
                 for (int index = 0; index < node.size(); index++) {
                     com.fasterxml.jackson.databind.JsonNode configPath = node.get(index);
                     if (!configPath.isTextual()) {
@@ -292,6 +324,10 @@ public final class FabricConverter {
                                 "mixins[" + index + "] 必须是字符串路径",
                                 List.of(MOD_JSON_ENTRY + "#/mixins/" + index),
                                 "MOD_METADATA_INVALID");
+                        continue;
+                    }
+                    if (!seen.add(configPath.asText())) {
+                        // 同一份配置被重复声明：两次声明指向同一个 Mixin 配置，去重后语义不变。
                         continue;
                     }
                     convertMixinConfig(configPath.asText(), index);
@@ -329,29 +365,11 @@ public final class FabricConverter {
                 return;
             }
             String packageName = packageNode.asText();
+            boolean required = resolveRequired(config, configEntry);
             List<UmIr.MixinClass> mixinClasses = new ArrayList<>();
-            com.fasterxml.jackson.databind.JsonNode mixinList = config.get("mixins");
-            if (mixinList != null) {
-                if (!mixinList.isArray()) {
-                    refuseModDefect(
-                            "Mixin 配置 " + configEntry + " 的 mixins 必须是数组",
-                            List.of(configEntry + "#/mixins"),
-                            "MIXIN_CONFIG_INVALID");
-                    return;
-                }
-                for (int mixinIndex = 0; mixinIndex < mixinList.size(); mixinIndex++) {
-                    com.fasterxml.jackson.databind.JsonNode mixinName = mixinList.get(mixinIndex);
-                    if (!mixinName.isTextual()) {
-                        refuseModDefect(
-                                "Mixin 配置 " + configEntry + " 的 mixins[" + mixinIndex + "] 必须是字符串",
-                                List.of(configEntry + "#/mixins/" + mixinIndex),
-                                "MIXIN_CONFIG_INVALID");
-                        continue;
-                    }
-                    Optional<UmIr.MixinClass> declared =
-                            readMixinClass(configEntry, packageName, mixinName.asText(), "/mixins/" + mixinIndex);
-                    declared.ifPresent(mixinClasses::add);
-                }
+            Map<String, String> declaredIn = new TreeMap<>();
+            for (String listKey : MIXIN_CLASS_LISTS) {
+                readMixinList(configEntry, packageName, listKey, config, declaredIn, mixinClasses);
             }
             mixinClasses.sort(Comparator.comparing(UmIr.MixinClass::className)
                     .thenComparing(UmIr.MixinClass::classEntry));
@@ -359,18 +377,121 @@ public final class FabricConverter {
                     configEntry,
                     configEntry,
                     packageName,
+                    required,
+                    ignoredKeys(config),
                     List.copyOf(mixinClasses),
                     new UmIr.Origin(SOURCE_LOADER, configEntry, originPointer)));
         }
 
+        /**
+         * required 的取值优先级：配置自身的 {@code required} &gt; {@code injectors.defaultRequire} &gt; true。
+         * 没有显式声明时等价于 Mixin 的默认值（required=true、defaultRequire=1），不能因为键缺失就当作 false。
+         */
+        private boolean resolveRequired(com.fasterxml.jackson.databind.JsonNode config, String configEntry) {
+            com.fasterxml.jackson.databind.JsonNode declared = config.get("required");
+            if (declared != null) {
+                if (!declared.isBoolean()) {
+                    refuseModDefect(
+                            "Mixin 配置 " + configEntry + " 的 required 必须是布尔值",
+                            List.of(configEntry + "#/required"),
+                            "MIXIN_CONFIG_INVALID");
+                }
+                return declared.asBoolean();
+            }
+            boolean required = true;
+            com.fasterxml.jackson.databind.JsonNode injectors = config.get("injectors");
+            if (injectors != null) {
+                if (!injectors.isObject()) {
+                    refuseModDefect(
+                            "Mixin 配置 " + configEntry + " 的 injectors 必须是对象",
+                            List.of(configEntry + "#/injectors"),
+                            "MIXIN_CONFIG_INVALID");
+                }
+                com.fasterxml.jackson.databind.JsonNode defaultRequire = injectors.get("defaultRequire");
+                if (defaultRequire != null) {
+                    if (!defaultRequire.isIntegralNumber()) {
+                        refuseModDefect(
+                                "Mixin 配置 " + configEntry + " 的 injectors.defaultRequire 必须是整数",
+                                List.of(configEntry + "#/injectors/defaultRequire"),
+                                "MIXIN_CONFIG_INVALID");
+                    }
+                    required = defaultRequire.asInt() != 0;
+                }
+                for (String key : new TreeMap<>(asMap(injectors)).keySet()) {
+                    if (!"defaultRequire".equals(key)) {
+                        unmapped.add(new UmIr.UnmappedDeclaration(
+                                "mixinConfig.injectors." + key + " (" + configEntry + ")",
+                                configEntry + "#/injectors/" + key,
+                                "injectors 的逐注解覆盖没有 v1 等价表达；只有 defaultRequire 被承载为配置级 required"));
+                    }
+                }
+            }
+            return required;
+        }
+
+        private List<String> ignoredKeys(com.fasterxml.jackson.databind.JsonNode config) {
+            List<String> keys = new ArrayList<>();
+            for (String key : MIXIN_CONFIG_IGNORED_KEYS) {
+                if (config.has(key)) {
+                    keys.add(key);
+                }
+            }
+            return List.copyOf(keys);
+        }
+
+        /**
+         * 读一个 Mixin 类清单（{@code mixins} / {@code client} / {@code server}）。三者同形，差别只在单侧可见性；
+         * v1 的宿主是客户端与服务端同进程的整合宿主，因此一并映射。同一个类出现在两个清单里说明配置自相矛盾。
+         */
+        private void readMixinList(
+                String configEntry,
+                String packageName,
+                String listKey,
+                com.fasterxml.jackson.databind.JsonNode config,
+                Map<String, String> declaredIn,
+                List<UmIr.MixinClass> sink) {
+            com.fasterxml.jackson.databind.JsonNode list = config.path(listKey);
+            if (!list.isArray()) {
+                if (!list.isMissingNode()) {
+                    refuseModDefect(
+                            "Mixin 配置 " + configEntry + " 的 " + listKey + " 必须是数组",
+                            List.of(configEntry + "#/" + listKey),
+                            "MIXIN_CONFIG_INVALID");
+                }
+                return;
+            }
+            for (int index = 0; index < list.size(); index++) {
+                com.fasterxml.jackson.databind.JsonNode mixinName = list.get(index);
+                if (!mixinName.isTextual()) {
+                    refuseModDefect(
+                            "Mixin 配置 " + configEntry + " 的 " + listKey + "[" + index + "] 必须是字符串",
+                            List.of(configEntry + "#/" + listKey + "/" + index),
+                            "MIXIN_CONFIG_INVALID");
+                }
+                String simpleName = mixinName.asText();
+                String previous = declaredIn.put(simpleName, listKey + "[" + index + "]");
+                if (previous != null) {
+                    refuseModDefect(
+                            "Mixin 类 " + simpleName + " 在 " + configEntry + " 的 " + previous + " 与 " + listKey + "["
+                                    + index + "] 中重复声明：同一份注入被两条清单同时声明，无法判定该按哪一清单生效",
+                            List.of(configEntry + "#/" + previous, configEntry + "#/" + listKey + "/" + index),
+                            "MIXIN_CONFIG_INVALID");
+                }
+                Optional<UmIr.MixinClass> declared =
+                        readMixinClass(configEntry, packageName, simpleName, "/" + listKey + "/" + index);
+                declared.ifPresent(sink::add);
+            }
+        }
+
         private void rejectUnsupportedMixinKeys(com.fasterxml.jackson.databind.JsonNode config, String configEntry) {
             for (String key : new TreeMap<>(asMap(config)).keySet()) {
-                if (!MIXIN_CONFIG_SUPPORTED_KEYS.contains(key)) {
-                    unmapped.add(new UmIr.UnmappedDeclaration(
-                            "mixinConfig." + key + " (" + configEntry + ")",
-                            configEntry + "#/" + key,
-                            "v1 未映射的 Mixin 配置键"));
+                if (MIXIN_CONFIG_SUPPORTED_KEYS.contains(key) || MIXIN_CONFIG_IGNORED_KEYS.contains(key)) {
+                    continue;
                 }
+                unmapped.add(new UmIr.UnmappedDeclaration(
+                        "mixinConfig." + key + " (" + configEntry + ")",
+                        configEntry + "#/" + key,
+                        "v1 未映射的 Mixin 配置键：该键不在白名单内，无法判定它对注入目标集合没有影响"));
             }
         }
 

@@ -92,6 +92,8 @@ Java 侧的类型化模型是 `dev.unimute.ir.UmIr`，构造即校验必填字�
 | `/mixinConfig/configId` | string | 必填 | 配置标识；v1 内等于制品内路径 |
 | `/mixinConfig/configEntry` | string | 必填 | 配置文件在制品内的条目路径 |
 | `/mixinConfig/packageName` | string | 必填 | Mixin 包名 |
+| `/mixinConfig/required` | boolean | 必填 | 配置自身的 required 声明（缺省 true；优先级：config.required > injectors.defaultRequire > true）。false 表示目标缺失时允许跳过 |
+| `/mixinConfig/ignoredKeys` | array\<string\> | 可选 | 已识别但对 v1 语义无影响的配置键，按字典序留痕 |
 | `/mixinConfig/mixins` | array\<mixinClass\> | 必填 | 该配置下的 Mixin 类，按类名排序 |
 | `/mixinConfig/origin` | origin | 必填 | 溯源，指向 `fabric.mod.json#/mixins/<i>` |
 
@@ -130,7 +132,9 @@ Java 侧的类型化模型是 `dev.unimute.ir.UmIr`，构造即校验必填字�
 - 入口点键 `main → INIT(onInitialize/()V)`、`client → CLIENT_INIT(onInitializeClient/()V)`、
   `server → SERVER_INIT(onInitializeServer/()V)`、`preLaunch → PRE_LAUNCH(onPreLaunch/()V)`。
 - 入口点取值只能是字符串或字符串数组；带 adapter/对象形式的声明一律未映射。
-- Mixin 配置键 `package`、`mixins`、`required`；`client`、`server`、`plugin`、`refmap`、`injectors` 等一律未映射。
+- Mixin 配置键 `package`、`mixins`、`client`、`server`、`required`、`injectors`（只承载 `defaultRequire`）；
+  `compatibilityLevel`、`minVersion`、`refmap` 已识别但对语义无影响，记入 `ignoredKeys` 而不是拒绝；
+  `plugin` 及其余键仍按未映射拒绝。
 - Mixin 注解 `@Overwrite`、`@Inject`、`@Redirect`、`@ModifyArg`、`@ModifyVariable`、`@Accessor`、`@Invoker`。
 
 明确不在 v1 范围内（因此不会假装支持）：

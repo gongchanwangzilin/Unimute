@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.unimute.failure.Attribution;
 import dev.unimute.failure.CapabilityGapCodes;
 import dev.unimute.failure.FailureKind;
 import dev.unimute.failure.LoadRefusal;
@@ -51,68 +52,61 @@ class MixinRefusalCodesTest {
     void memberWithoutDescriptorReportsMalformed(@TempDir Path temp) throws IOException {
         LoadRefusal refusal = singleRefusal(temp, PLAIN, "tick");
 
-        assertEquals("MIXIN_TARGET_MEMBER_MALFORMED", refusal.code());
+        assertRequiredCode(refusal, "MIXIN_TARGET_MEMBER_MALFORMED");
         assertTrue(refusal.detail().contains("不是合法的 name+descriptor"));
-        assertSpecificCode(refusal);
     }
 
     @Test
     void constructorReportsScopeUnsupported(@TempDir Path temp) throws IOException {
         LoadRefusal refusal = singleRefusal(temp, PLAIN, "<init>()V");
 
-        assertEquals("MIXIN_TARGET_SCOPE_UNSUPPORTED", refusal.code());
+        assertRequiredCode(refusal, "MIXIN_TARGET_SCOPE_UNSUPPORTED");
         assertTrue(refusal.detail().contains("构造函数"));
-        assertSpecificCode(refusal);
     }
 
     @Test
     void absentClassReportsClassUnresolved(@TempDir Path temp) throws IOException {
         LoadRefusal refusal = singleRefusal(temp, ABSENT, TICK);
 
-        assertEquals("MIXIN_TARGET_CLASS_UNRESOLVED", refusal.code());
+        assertRequiredCode(refusal, "MIXIN_TARGET_CLASS_UNRESOLVED");
         assertTrue(refusal.detail().contains(ABSENT));
-        assertSpecificCode(refusal);
     }
 
     @Test
     void sameNameDifferentDescriptorReportsSignatureMismatch(@TempDir Path temp) throws IOException {
         LoadRefusal refusal = singleRefusal(temp, SIG, "tick(I)V");
 
-        assertEquals("MIXIN_TARGET_SIGNATURE_MISMATCH", refusal.code(), "同名不同描述符不得退化成成员缺失");
+        assertRequiredCode(refusal, "MIXIN_TARGET_SIGNATURE_MISMATCH");
         assertTrue(refusal.detail().contains("tick()V"), "detail 必须列出同名候选");
         assertTrue(refusal.detail().contains("tick(J)V"), "detail 必须列出同名候选");
         assertTrue(refusal.detail().contains("描述符不一致"));
-        assertSpecificCode(refusal);
     }
 
     @Test
     void missingMemberOnlyReportedAfterFullChainIsExplored(@TempDir Path temp) throws IOException {
         LoadRefusal refusal = singleRefusal(temp, PLAIN, TICK);
 
-        assertEquals("MIXIN_TARGET_MEMBER_UNRESOLVED", refusal.code());
+        assertRequiredCode(refusal, "MIXIN_TARGET_MEMBER_UNRESOLVED");
         assertTrue(refusal.detail().contains("继承链已完整探查"));
         assertTrue(refusal.detail().contains("jump()V"), "detail 保留该类真实声明的方法");
-        assertSpecificCode(refusal);
     }
 
     @Test
     void parentOutsideIndexReportsInheritedUnsupported(@TempDir Path temp) throws IOException {
         LoadRefusal refusal = singleRefusal(temp, ORPHAN, TICK);
 
-        assertEquals("MIXIN_TARGET_INHERITED_UNSUPPORTED", refusal.code());
+        assertRequiredCode(refusal, "MIXIN_TARGET_INHERITED_UNSUPPORTED");
         assertTrue(refusal.detail().contains(MISSING), "detail 必须写出不在索引内的父类名");
         assertTrue(refusal.detail().contains("继承推断只做一层"), "detail 必须写出能力边界");
-        assertSpecificCode(refusal);
     }
 
     @Test
     void parentIndexedButUpperLevelUnsampledReportsInheritedUnsupported(@TempDir Path temp) throws IOException {
         LoadRefusal refusal = singleRefusal(temp, GRANDCHILD, TICK);
 
-        assertEquals("MIXIN_TARGET_INHERITED_UNSUPPORTED", refusal.code());
+        assertRequiredCode(refusal, "MIXIN_TARGET_INHERITED_UNSUPPORTED");
         assertTrue(refusal.detail().contains(MID), "detail 必须写出已索引却未声明该成员的父类名");
         assertTrue(refusal.detail().contains("继承推断只做一层"), "detail 必须写出能力边界");
-        assertSpecificCode(refusal);
     }
 
     @Test
@@ -145,17 +139,20 @@ class MixinRefusalCodesTest {
         assertTrue(refusal.detail().contains(targetClass + "#" + member), "detail 保留目标与成员");
         assertTrue(refusal.detail().contains("class#member"), "detail 保留声明的 path");
         assertTrue(refusal.detail().contains("策略 INJECT"), "detail 保留声明的策略");
-        assertEquals(FailureKind.LOADER_DEFECT, refusal.kind());
         assertEquals("CLS-005", refusal.clause());
         assertFalse(refusal.residualAttribution(), "具体码的拒绝不依赖残余分支");
         return refusal;
     }
 
-    private static void assertSpecificCode(LoadRefusal refusal) {
+    /** required=true 时统一按模组缺陷拒绝，具体解析码必须保留在 detail 里，不得被压平。 */
+    private static void assertRequiredCode(LoadRefusal refusal, String specificCode) {
+        assertEquals("MIXIN_REQUIRED_TARGET_UNRESOLVED", refusal.code());
+        assertEquals(FailureKind.MOD_DEFECT, refusal.kind());
+        assertTrue(refusal.detail().contains(specificCode), "detail 必须保留具体解析码: " + specificCode);
         assertTrue(
-                CapabilityGapCodes.isCapabilityGap(refusal.code()),
-                "产出的码必须登记在能力缺口码表里: " + refusal.code());
-        assertTrue(refusal.code().startsWith("MIXIN_TARGET_"), "解析拒绝码必须是细粒度 MIXIN_TARGET_* 码");
+                CapabilityGapCodes.isCapabilityGap(specificCode),
+                "具体解析码仍登记在能力缺口码表里，便于审计解析失败形态: " + specificCode);
+        assertInstanceOf(Attribution.SingleModArtifact.class, refusal.attribution());
     }
 
     private static UmIr.Mod mod(String targetClass, String member) {

@@ -226,9 +226,18 @@ public final class ModJarBuilder {
          */
         public NeoForgeSpec modClass(
                 String className, String annotationValue, List<ConstructorSpec> constructors) {
+            return modClass(className, annotationValue, constructors, List.of());
+        }
+
+        /** 带 {@code @Mod.dist} 的类：单侧声明写作 {@code CLIENT} / {@code DEDICATED_SERVER}。 */
+        public NeoForgeSpec modClass(
+                String className,
+                String annotationValue,
+                List<ConstructorSpec> constructors,
+                List<String> distSides) {
             entries.put(
                     className.replace('.', '/') + ".class",
-                    annotatedModClass(className, annotationValue, constructors));
+                    annotatedModClass(className, annotationValue, constructors, distSides));
             return this;
         }
 
@@ -268,13 +277,23 @@ public final class ModJarBuilder {
     public record ConstructorSpec(boolean isPublic, String descriptor) {}
 
     private static byte[] annotatedModClass(
-            String className, String annotationValue, List<ConstructorSpec> constructors) {
+            String className,
+            String annotationValue,
+            List<ConstructorSpec> constructors,
+            List<String> distSides) {
         String internalName = className.replace('.', '/');
         ClassWriter writer = new ClassWriter(0);
         writer.visit(Opcodes.V21, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER, internalName, null, "java/lang/Object", null);
         AnnotationVisitor annotation = writer.visitAnnotation(MOD_ANNOTATION_DESCRIPTOR, true);
         if (annotationValue != null) {
             annotation.visit("value", annotationValue);
+        }
+        if (!distSides.isEmpty()) {
+            AnnotationVisitor dist = annotation.visitArray("dist");
+            for (String side : distSides) {
+                dist.visitEnum(null, "Lnet/neoforged/api/distmarker/Dist;", side);
+            }
+            dist.visitEnd();
         }
         annotation.visitEnd();
         for (ConstructorSpec constructor : constructors) {

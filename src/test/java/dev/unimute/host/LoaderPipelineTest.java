@@ -50,8 +50,10 @@ class LoaderPipelineTest {
                 LoaderPipeline.Verdict.Refused.class, LoaderPipeline.loadAgainstHostJar(List.of(mod), host));
 
         assertEquals(1, refused.refusals().size());
-        assertEquals(FailureKind.LOADER_DEFECT, refused.refusals().get(0).kind());
-        assertEquals("MIXIN_TARGET_CLASS_UNRESOLVED", refused.refusals().get(0).code());
+        assertEquals(FailureKind.MOD_DEFECT, refused.refusals().get(0).kind(),
+                "required=true 的注入目标缺失是模组声明落空");
+        assertEquals("MIXIN_REQUIRED_TARGET_UNRESOLVED", refused.refusals().get(0).code());
+        assertTrue(refused.refusals().get(0).detail().contains("MIXIN_TARGET_CLASS_UNRESOLVED"));
     }
 
     @Test
@@ -187,9 +189,9 @@ class LoaderPipelineTest {
                 LoaderPipeline.Verdict.Refused.class, LoaderPipeline.loadAgainstHostJar(List.of(mod), host));
 
         RefusalTally tally = refused.tally();
-        assertEquals(1, tally.count(RefusalTally.Bucket.CAPABILITY_GAP), "类缺失属能力缺口（CLS-005）");
-        assertEquals(0, tally.count(RefusalTally.Bucket.LOADER_DEFECT), "缺口不得并入加载器缺陷计数");
-        assertEquals(0, tally.count(RefusalTally.Bucket.MOD_DEFECT));
+        assertEquals(0, tally.count(RefusalTally.Bucket.CAPABILITY_GAP));
+        assertEquals(0, tally.count(RefusalTally.Bucket.LOADER_DEFECT));
+        assertEquals(1, tally.count(RefusalTally.Bucket.MOD_DEFECT), "required=true 的目标缺失按模组缺陷计数");
         assertEquals(1, tally.total());
     }
 

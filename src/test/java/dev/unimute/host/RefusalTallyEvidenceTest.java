@@ -40,7 +40,7 @@ class RefusalTallyEvidenceTest {
     }
 
     @Test
-    void hostMissingTheTargetCountsAsCapabilityGapOnly() throws IOException {
+    void hostMissingTheTargetForARequiredMixinCountsAsModDefect() throws IOException {
         Path directory = Path.of("build/tmp/tally-evidence/gap");
         Path host = hostJar(directory.resolve("host"), true);
         Path mod = ModJarBuilder.minimalFabricMod(directory.resolve("mods"));
@@ -48,12 +48,12 @@ class RefusalTallyEvidenceTest {
         Map<RefusalTally.Bucket, Integer> counts = countsOf(LoaderPipeline.loadAgainstHostJar(List.of(mod), host));
 
         assertEquals(Map.of(
-                        RefusalTally.Bucket.CAPABILITY_GAP, 1,
+                        RefusalTally.Bucket.CAPABILITY_GAP, 0,
                         RefusalTally.Bucket.LOADER_DEFECT, 0,
-                        RefusalTally.Bucket.MOD_DEFECT, 0,
+                        RefusalTally.Bucket.MOD_DEFECT, 1,
                         RefusalTally.Bucket.MOD_CONFLICT, 0),
                 counts,
-                "宿主缺注入目标类属能力缺口，不得计入加载器缺陷或模组缺陷");
+                "required=true 的注入目标缺失是模组声明落空，计入模组缺陷而不是能力缺口");
     }
 
     @Test

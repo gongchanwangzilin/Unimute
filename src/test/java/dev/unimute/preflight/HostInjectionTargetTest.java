@@ -136,8 +136,9 @@ class HostInjectionTargetTest {
                 MixinPreflight.Result.Refused.class, new MixinPreflight().check(List.of(mod), registry));
 
         LoadRefusal refusal = refused.refusals().get(0);
-        assertEquals("MIXIN_TARGET_CLASS_UNRESOLVED", refusal.code(), "宿主缺类时必须是类缺失码");
-        assertEquals(FailureKind.LOADER_DEFECT, refusal.kind());
+        assertEquals("MIXIN_REQUIRED_TARGET_UNRESOLVED", refusal.code(), "required=true 时统一按目标缺失拒绝");
+        assertEquals(FailureKind.MOD_DEFECT, refusal.kind());
+        assertTrue(refusal.detail().contains("MIXIN_TARGET_CLASS_UNRESOLVED"), "detail 保留类缺失码");
         assertEquals("examplemod", refusal.subject(), "subject 是模组标识");
         assertTrue(refusal.detail().contains(MINECRAFT + "#" + TICK));
         assertTrue(refusal.detail().contains("class#member"), "detail 保留声明的 path");

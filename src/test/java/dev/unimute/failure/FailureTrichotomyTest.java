@@ -28,10 +28,11 @@ class FailureTrichotomyTest {
 
         LoadRefusal refusal = Pipeline.refusalOf(Pipeline.convertAndPreflight(jar, emptyRegistry));
 
-        assertEquals(FailureKind.LOADER_DEFECT, refusal.kind());
-        assertEquals("MIXIN_TARGET_MEMBER_UNRESOLVED", refusal.code());
+        assertEquals(FailureKind.MOD_DEFECT, refusal.kind(), "required=true 的注入目标缺失是模组声明落空");
+        assertEquals("MIXIN_REQUIRED_TARGET_UNRESOLVED", refusal.code());
         assertEquals("CLS-005", refusal.clause());
-        assertTrue(refusal.attribution() instanceof Attribution.LoaderInternal);
+        assertTrue(refusal.detail().contains("MIXIN_TARGET_MEMBER_UNRESOLVED"), "detail 保留具体解析码");
+        assertTrue(refusal.attribution() instanceof Attribution.SingleModArtifact);
         assertFalse(refusal.residualAttribution());
     }
 

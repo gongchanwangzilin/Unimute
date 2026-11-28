@@ -23,6 +23,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -196,10 +197,9 @@ class EntrypointArgumentPreflightTest {
      * 与本轮消灭的「不知道怎么办」不是同一件事。
      */
     @Test
-    void twoModClassesStayAnExplicitAmbiguityRefusal(@TempDir Path directory) throws IOException {
+    void twoBothSideModClassesStayAnExplicitAmbiguityRefusal(@TempDir Path directory) throws IOException {
         Path host = hostJar(directory.resolve("host"));
-        Path realBalm = MODS_DIR.resolve("balm-neoforge-1.21.1-21.0.67.jar");
-        Path mod = Files.isRegularFile(realBalm) ? realBalm : twoModClassJar(directory.resolve("mods"));
+        Path mod = twoModClassJar(directory.resolve("mods"));
 
         LoaderPipeline.Verdict.Refused refused = assertInstanceOf(
                 LoaderPipeline.Verdict.Refused.class, LoaderPipeline.loadAgainstHostJar(List.of(mod), host));
@@ -208,6 +208,24 @@ class EntrypointArgumentPreflightTest {
         assertEquals(FailureKind.MOD_DEFECT, refusal.kind());
         assertFalse(EntrypointArgumentPreflight.CODE_ARGUMENT_UNSUPPORTED.equals(refusal.code()),
                 "入口点歧义不得被参数缺口码顶替：歧义是明确的拒绝，不是能力缺口");
+    }
+
+    /** 真实 balm：两个 @Mod 类里有一个带 dist=CLIENT，属于单侧声明，不构成入口点歧义。 */
+    @Test
+    void singleSideModClassIsNotAnEntrypointAmbiguity(@TempDir Path directory) throws IOException {
+        Path realBalm = MODS_DIR.resolve("balm-neoforge-1.21.1-21.0.67.jar");
+        Assumptions.assumeTrue(Files.isRegularFile(realBalm), "真实 balm 语料缺失: " + realBalm);
+        Path host = hostJar(directory.resolve("host"));
+
+        LoaderPipeline.Verdict verdict = LoaderPipeline.loadAgainstHostJar(List.of(realBalm), host);
+
+        if (verdict instanceof LoaderPipeline.Verdict.Refused refused) {
+            assertFalse(
+                    "NEOFORGE_ENTRYPOINT_AMBIGUOUS".equals(refused.refusals().get(0).code()),
+                    () -> "单侧 @Mod 类必须按单侧处理而不是判歧义: " + refused.refusals().get(0));
+        } else {
+            assertInstanceOf(LoaderPipeline.Verdict.Planned.class, verdict);
+        }
     }
 
     /** 描述符本身不成立：转换产物不可信，按加载器缺陷拒绝，且不登记为能力缺口。 */

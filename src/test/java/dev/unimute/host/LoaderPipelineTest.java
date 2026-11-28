@@ -49,7 +49,7 @@ class LoaderPipelineTest {
 
         assertEquals(1, refused.refusals().size());
         assertEquals(FailureKind.LOADER_DEFECT, refused.refusals().get(0).kind());
-        assertEquals("MIXIN_TARGET_UNRESOLVED", refused.refusals().get(0).code());
+        assertEquals("MIXIN_TARGET_CLASS_UNRESOLVED", refused.refusals().get(0).code());
     }
 
     @Test

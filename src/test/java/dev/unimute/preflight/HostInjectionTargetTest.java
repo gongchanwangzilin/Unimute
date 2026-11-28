@@ -9,9 +9,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.unimute.failure.FailureKind;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.ir.UmIr;
+import dev.unimute.preflight.InjectionTargetRegistry.Resolution;
 import dev.unimute.preflight.host.HostClassIndex;
 import dev.unimute.preflight.host.JarInjectionTargetRegistry;
-import dev.unimute.preflight.host.JarInjectionTargetRegistry.Resolution;
 import dev.unimute.testsupport.IrFixtures;
 import dev.unimute.testsupport.ModJarBuilder;
 import java.io.IOException;
@@ -28,7 +28,7 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * M2 · 宿主类结构索引与注入目标解析。
  *
- * <p>断言的落点全部是可核对的事实：解析布尔值、拒绝码、条款、归因标签、排序后的类/方法集合。
+ * <p>断言的落点全部是可核对的事实：结构化解析结果、具体拒绝码、条款、归因标签、排序后的类/方法/父类集合。
  * 负向用例走真实字节码（{@link ModJarBuilder#classBytes}）构造的宿主，不使用伪造字符串。
  */
 class HostInjectionTargetTest {
@@ -42,10 +42,11 @@ class HostInjectionTargetTest {
     void resolvesDeclaredMethodInHostJar(@TempDir Path temp) throws IOException {
         JarInjectionTargetRegistry registry = JarInjectionTargetRegistry.fromHostJar(hostJar(temp, MINECRAFT));
 
-        assertTrue(registry.resolves(MINECRAFT, TICK));
+        Resolution.Resolved resolved =
+                assertInstanceOf(Resolution.Resolved.class, registry.resolve(MINECRAFT, TICK));
+        assertEquals(MINECRAFT, resolved.declaredBy(), "目标类自身声明时，真实声明者就是目标类");
 
         Resolution.Unresolved absent = assertInstanceOf(Resolution.Unresolved.class, registry.resolve(MINECRAFT, "jump()V"));
-        assertFalse(registry.resolves(MINECRAFT, "jump()V"));
         LoadRefusal refusal = absent.refusal();
         assertEquals("MIXIN_TARGET_MEMBER_UNRESOLVED", refusal.code());
         assertEquals("CLS-005", refusal.clause());
@@ -58,13 +59,21 @@ class HostInjectionTargetTest {
         JarInjectionTargetRegistry registry = JarInjectionTargetRegistry.fromHostJar(hostJar(temp, MINECRAFT));
 
         assertTrue(registry.index().declaresClass(MINECRAFT), "宿主里确实有这个类");
-        assertFalse(registry.resolves(MINECRAFT, "jump()V"), "类存在但方法不存在时必须判否");
-        assertFalse(registry.resolves(MINECRAFT, "tick(I)V"), "同名不同描述符是不同注入目标");
+        assertFalse(resolved(registry, MINECRAFT, "jump()V"), "类存在但方法不存在时必须判否");
+        assertFalse(resolved(registry, MINECRAFT, "tick(I)V"), "同名不同描述符是不同注入目标");
 
-        Resolution.Unresolved unresolved =
+        Resolution.Unresolved absentName =
+                assertInstanceOf(Resolution.Unresolved.class, registry.resolve(MINECRAFT, "jump()V"));
+        assertEquals("MIXIN_TARGET_MEMBER_UNRESOLVED", absentName.refusal().code());
+        assertTrue(absentName.refusal().detail().contains("tick()V"), "拒绝理由必须列出该类真实声明的方法");
+
+        Resolution.Unresolved mismatch =
                 assertInstanceOf(Resolution.Unresolved.class, registry.resolve(MINECRAFT, "tick(I)V"));
-        assertEquals("MIXIN_TARGET_MEMBER_UNRESOLVED", unresolved.refusal().code());
-        assertTrue(unresolved.refusal().detail().contains("tick()V"), "拒绝理由必须列出该类真实声明的方法");
+        assertEquals(
+                "MIXIN_TARGET_SIGNATURE_MISMATCH",
+                mismatch.refusal().code(),
+                "目标类声明了同名方法但描述符不同：必须是签名不一致，不得退化成成员缺失");
+        assertTrue(mismatch.refusal().detail().contains("tick()V"), "同名候选必须写进 detail");
     }
 
     @Test
@@ -75,8 +84,12 @@ class HostInjectionTargetTest {
         JarInjectionTargetRegistry registry = JarInjectionTargetRegistry.fromClassesDirectory(classes);
 
         assertEquals(SORTED_CLASS_NAMES, List.copyOf(registry.index().classNames()));
-        assertTrue(registry.resolves(MINECRAFT, TICK));
-        assertFalse(registry.resolves(MINECRAFT, "jump()V"));
+        assertTrue(resolved(registry, MINECRAFT, TICK));
+        assertFalse(resolved(registry, MINECRAFT, "jump()V"));
+        assertEquals(
+                List.of("java.lang.Object"),
+                registry.index().facts(MINECRAFT).orElseThrow().superClassName().stream().toList(),
+                "classes 目录路径同样记录父类二进制名");
     }
 
     @Test
@@ -92,6 +105,10 @@ class HostInjectionTargetTest {
         assertEquals(first.snapshot(), second.snapshot(), "条目顺序不得影响索引内容");
         assertEquals(first.snapshot(), again.snapshot(), "同一宿主两次索引必须相等");
         assertTrue(first.declaredMethods(MINECRAFT).orElseThrow().contains(TICK));
+        assertEquals(
+                List.of("java.lang.Object"),
+                first.facts(MINECRAFT).orElseThrow().superClassName().stream().toList(),
+                "父类二进制名进入确定性快照");
     }
 
     @Test
@@ -119,9 +136,12 @@ class HostInjectionTargetTest {
                 MixinPreflight.Result.Refused.class, new MixinPreflight().check(List.of(mod), registry));
 
         LoadRefusal refusal = refused.refusals().get(0);
-        assertEquals("MIXIN_TARGET_UNRESOLVED", refusal.code());
+        assertEquals("MIXIN_TARGET_CLASS_UNRESOLVED", refusal.code(), "宿主缺类时必须是类缺失码");
         assertEquals(FailureKind.LOADER_DEFECT, refusal.kind());
+        assertEquals("examplemod", refusal.subject(), "subject 是模组标识");
         assertTrue(refusal.detail().contains(MINECRAFT + "#" + TICK));
+        assertTrue(refusal.detail().contains("class#member"), "detail 保留声明的 path");
+        assertTrue(refusal.detail().contains("#tick()V"), "detail 保留声明的 pointer");
     }
 
     @Test
@@ -151,7 +171,7 @@ class HostInjectionTargetTest {
 
         for (JarInjectionTargetRegistry registry : List.of(fromEmptyJar, fromEmptyDirectory)) {
             assertEquals(0, registry.index().classCount());
-            assertFalse(registry.resolves(MINECRAFT, TICK));
+            assertFalse(resolved(registry, MINECRAFT, TICK));
             Resolution.Unresolved unresolved =
                     assertInstanceOf(Resolution.Unresolved.class, registry.resolve(MINECRAFT, TICK));
             assertEquals("MIXIN_TARGET_CLASS_UNRESOLVED", unresolved.refusal().code());
@@ -166,8 +186,8 @@ class HostInjectionTargetTest {
                 registry.index().declaredMethods(MINECRAFT).orElseThrow().contains("<init>()V"),
                 "宿主类确实声明了构造器：拒绝必须来自范围限制，而不是“看不见它”");
 
-        assertFalse(registry.resolves(MINECRAFT, "<init>()V"));
-        assertFalse(registry.resolves(MINECRAFT, "<clinit>()V"));
+        assertFalse(resolved(registry, MINECRAFT, "<init>()V"));
+        assertFalse(resolved(registry, MINECRAFT, "<clinit>()V"));
 
         Resolution.Unresolved constructor =
                 assertInstanceOf(Resolution.Unresolved.class, registry.resolve(MINECRAFT, "<init>()V"));
@@ -183,8 +203,8 @@ class HostInjectionTargetTest {
     void memberWithoutDescriptorIsRefusedNotGuessed(@TempDir Path temp) throws IOException {
         JarInjectionTargetRegistry registry = JarInjectionTargetRegistry.fromHostJar(hostJar(temp, MINECRAFT));
 
-        assertFalse(registry.resolves(MINECRAFT, "tick"));
-        assertFalse(registry.resolves(MINECRAFT, "tick()V vs"));
+        assertFalse(resolved(registry, MINECRAFT, "tick"));
+        assertFalse(resolved(registry, MINECRAFT, "tick()V vs"));
 
         Resolution.Unresolved bare = assertInstanceOf(Resolution.Unresolved.class, registry.resolve(MINECRAFT, "tick"));
         assertEquals("MIXIN_TARGET_MEMBER_MALFORMED", bare.refusal().code());
@@ -193,6 +213,10 @@ class HostInjectionTargetTest {
                 assertInstanceOf(Resolution.Unresolved.class, registry.resolve(MINECRAFT, "tick()V vs"))
                         .refusal()
                         .code());
+    }
+
+    private static boolean resolved(JarInjectionTargetRegistry registry, String targetClass, String member) {
+        return registry.resolve(targetClass, member) instanceof Resolution.Resolved;
     }
 
     private static Path hostJar(Path directory, String... classNames) throws IOException {

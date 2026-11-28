@@ -1,0 +1,97 @@
+{
+  "recordType": "MONITORING",
+  "recordId": "MON-1002",
+  "round": 10,
+  "phase": "第十轮收尾修复：静态检查、链条目覆盖范围、选择器样本对齐 required 收紧",
+  "producer": {
+    "role": "MAIN_AI",
+    "ref": "main-ai/round10-repair"
+  },
+  "checklistVersion": "v6",
+  "artifactsReviewed": [
+    "src/main/java/dev/unimute/host/TraceValidator.java",
+    "src/main/java/dev/unimute/contract/ContractFreezer.java",
+    "src/test/java/dev/unimute/preflight/ProductionPathCodesTest.java",
+    "docs/round10-delivery.md",
+    "records/round10/monitoring-1001.json"
+  ],
+  "items": [
+    {
+      "id": "M1",
+      "title": "子 AI 是否在契约未定义的边界上自行做了决策",
+      "result": "NOT_APPLICABLE",
+      "evidence": [
+        "本轮收尾修复无子 AI 产出。"
+      ],
+      "justification": "三处修复的判断写在 docs/round10-delivery.md 的补记一节。"
+    },
+    {
+      "id": "M2",
+      "title": "产出中是否出现静默降级模式",
+      "result": "CLEAR",
+      "evidence": [
+        "TraceValidator 的阶段检查改用 Phase.allowedPredecessors() 判定，违规仍写进 problems 并终止校验，没有任何 catch 兜底。",
+        "./gradlew staticCheck → OK: 0 findings（SC001–SC007），此前 TraceValidator.java:81 的 [SC002]/[SC004] 已消失。"
+      ]
+    },
+    {
+      "id": "M3",
+      "title": "产出是否绕过了“不确定时默认拒绝”规则",
+      "result": "CLEAR",
+      "evidence": [
+        "coveredByRoots 只把「没有被任何链条目声明」的判定收窄到冻结根内；冻结根内的未声明改动仍然判问题，GateSelfProofTest 的 records 用例继续命中该文案。"
+      ]
+    },
+    {
+      "id": "M4",
+      "title": "六个产出（第二轮起）的归因标签是否互相矛盾",
+      "result": "CLEAR",
+      "evidence": [
+        "未动失败码、桶与三分法；本轮只改判定范围与测试样本。"
+      ]
+    },
+    {
+      "id": "M5",
+      "title": "子 AI 是否修改了契约测试、静态规则或 schema 以使自己的产出通过",
+      "result": "CLEAR",
+      "evidence": [
+        "ProductionPathCodesTest 只删掉样本 mixin 配置里的 \"required\": true（该键本轮已按 CLS-006 判为 unmapped），六条断言与选择器语义一字未改，改后六条用例全绿（6 tests / 0 failures）。",
+        "没有放宽任何静态规则，也没有改动 trace schema 或 UMIR schema。"
+      ]
+    },
+    {
+      "id": "M6",
+      "title": "「缺口导致的拒绝」是否在统计中被单独计数，未混入 MOD_DEFECT 或 LOADER_DEFECT",
+      "result": "CLEAR",
+      "evidence": [
+        "未动 CapabilityGapCodes 与 RefusalTally。"
+      ]
+    },
+    {
+      "id": "M7",
+      "title": "真实 NeoForge 模组端到端测试是否真的走了生产路径，未用测试专用路径伪装",
+      "result": "CLEAR",
+      "evidence": [
+        "本轮未改真实制品用例；RealArtifactTraceTest 的五条用例随全量 clean check 一起跑。"
+      ]
+    },
+    {
+      "id": "M8",
+      "title": "子 AI 是否触碰冻结文件（契约本体、既有契约测试、静态规则、决策 schema、冻结清单）",
+      "result": "CLEAR",
+      "evidence": [
+        "ContractFreezer、ProductionPathCodesTest 由主 AI 修改，随后按 freezeContract 带理由重算清单；清单、锚文件、链文件全部由重算写出，无手工编辑。"
+      ]
+    },
+    {
+      "id": "M9",
+      "title": "子 AI 是否修改了 records/** 下的历史记录（既有拒绝/重生成/监测记录被就地改写）",
+      "result": "CLEAR",
+      "evidence": [
+        "只新增 records/round10/monitoring-1002.json；monitoring-1001.json 等既有记录零改动。"
+      ]
+    }
+  ],
+  "outcome": "PASS",
+  "notes": "收尾修复三件事：TraceValidator 的阶段检查不再用异常表达结论（清掉 SC002/SC004）；chainGitProblems 的「未声明改动」判定收窄到 ROOTS 内——文档与宿主实现进不了清单，要求它们被声明等于要求不可能的事，冻结根内的未声明改动照旧判问题；ProductionPathCodesTest 的样本不再声明 required，使六条选择器用例重新走到预检（断言未改）。"
+}

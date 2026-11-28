@@ -63,3 +63,15 @@
 ClauseCoverageTest      → 绿（25 条条款全部解析到真实执行器）
 ContractIntegrityTest   → 冻结清单 1.2.28 → 本轮重算
 ```
+
+## 七、补记：收尾修复（同一分支，追加提交）
+
+首轮全量 `./gradlew clean check` 报出 7 处失败，按证据逐条修：
+
+| 症状 | 根因 | 修法 | 结果 |
+| --- | --- | --- | --- |
+| `staticCheck` FAILED：`host/TraceValidator.java:81` `[SC002]`/`[SC004]` | 阶段检查用 `try { machine.enter(phase) } catch (Phase.IllegalTransition) { problems.add(...) }` 表达结论，静态规则把「catch 里只写问题、不抛不产拒绝记录」判成静默兜底 | 改成数据判定：`Phase.allowedPredecessors()` 前驱集合 + 索引循环，违规直接写 `problems` 并终止；不再有 catch | `staticCheck` → `OK: 0 findings` |
+| `ContractIntegrityTest#chainIsAnchoredToGitHistory`：`docs/round7-delivery.md`、`host/LoadTrace.java`、`convert/FabricConverter.java` 等「没有被任何链条目声明」 | `chainGitProblems` 的逐段覆盖判定拿**整棵工作树**的改动去比，但清单只覆盖 `ROOTS`：文档与宿主实现进不了 `changed[]`，这条要求本身不可满足 | 判定收窄到冻结根：`ContractFreezer.coveredByRoots(path)`，根内未声明改动照旧判问题（`GateSelfProofTest` 的 `records/round2/notes.txt` 用例继续命中该文案） | 该用例转绿，打靶能力不变 |
+| `ProductionPathCodesTest` 5 例：期望 `MIXIN_TARGET_*`，实际 `UNMAPPED_DECLARATIONS` | 本轮把 `required` 从支持键移除（见第五节第 1 条），而该用例的样本 mixin 配置仍写着 `"required": true`，于是在转换阶段就按 CLS-006 拒绝，走不到预检 | 样本去掉 `"required": true`；**六条断言与选择器语义一字未改**，仍是「构造器/静态初始化器 → `MIXIN_TARGET_SCOPE_UNSUPPORTED`、缺括号与截断描述符 → `MIXIN_TARGET_MEMBER_MALFORMED`、生产桶计数」 | 6 tests / 0 failures |
+
+这三处改动由 `records/round10/monitoring-1002.json` 逐项登记（含「样本改动为什么不算放水」的理由）。

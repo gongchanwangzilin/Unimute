@@ -169,7 +169,6 @@ class ProductionPathCodesTest {
                 + "  \"mixins\": [\"" + MIXIN_CONFIG + "\"]\n"
                 + "}\n";
         String mixinConfig = "{\n"
-                + "  \"required\": true,\n"
                 + "  \"package\": \"" + MIXIN_PACKAGE + "\",\n"
                 + "  \"mixins\": [\"" + MIXIN_SIMPLE + "\"]\n"
                 + "}\n";

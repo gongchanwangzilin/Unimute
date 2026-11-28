@@ -278,12 +278,29 @@ public final class ContractFreezer {
             Set<String> allowedLower = new TreeSet<>();
             allowed.forEach(path -> allowedLower.add(path.toLowerCase(java.util.Locale.ROOT)));
             for (String touched : filesTouchedBetween(repositoryRoot, commit, nextCommit)) {
+                if (!coveredByRoots(touched)) {
+                    continue;
+                }
                 if (!allowedLower.contains(touched.toLowerCase(java.util.Locale.ROOT))) {
                     problems.add("链条目第 " + (index + 1) + " 条之后改动过的文件没有被任何链条目声明: " + touched);
                 }
             }
         }
         return problems;
+    }
+
+    /**
+     * 链条目只对冻结根负责：文档、宿主实现等不在 {@link #ROOTS} 里的路径进不了清单，
+     * 也就不可能出现在任何条目的 changed 里。要求它们「被声明」等于要求不可能的事。
+     * 冻结根内的每一处改动仍然必须被某个条目点名，这才是链要守的东西。
+     */
+    static boolean coveredByRoots(String path) {
+        for (String root : ROOTS) {
+            if (path.equals(root) || path.startsWith(root + "/")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static List<String> changedOf(JsonNode entry) {

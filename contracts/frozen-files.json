@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.30",
+  "frozenVersion" : "1.2.31",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "CLS-025 归档：新增 0 项、变更 0 项、移除 0 项——本提交只改 src/main/java/dev/unimute/host/TraceValidator.java（不在冻结根内），冻结面未变；链条目锚定该提交，使 c516dd3 之后的改动仍有声明可查。",
-    "added" : [ ],
-    "changed" : [ ],
+    "reason" : "CLS-025 归档：新增 1 项、变更 2 项、移除 0 项——新增 records/round10/monitoring-1002.json 登记收尾修复；变更 src/main/java/dev/unimute/contract/ContractFreezer.java（链条目覆盖范围收窄到冻结根）与 src/test/java/dev/unimute/preflight/ProductionPathCodesTest.java（样本对齐 required 收紧）。",
+    "added" : [ "records/round10/monitoring-1002.json" ],
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java（f1afaae23187af7d627d5c7fdd0a7d0eeab45fb589c65ac6c9b5ac20e68d99b1 → 367194b3c332deeefc833b291e8092a49d5f966a48ccd8c34097367062f88b59）", "src/test/java/dev/unimute/preflight/ProductionPathCodesTest.java（4fead8e496d463675e31e80053ee43e059401f35ee30e67012398d337f9be509 → 4b5cff07ec17d2aafd098621aeb647de26477a6a1eea59f5fa444377a22db269）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -62,6 +62,11 @@
     "reason" : "CLS-025 归档：新增 0 项、变更 0 项、移除 0 项——本提交只改 src/main/java/dev/unimute/host/TraceValidator.java（不在冻结根内），冻结面未变；链条目锚定该提交，使 c516dd3 之后的改动仍有声明可查。",
     "added" : [ ],
     "changed" : [ ],
+    "removed" : [ ]
+  }, {
+    "reason" : "CLS-025 归档：新增 1 项、变更 2 项、移除 0 项——新增 records/round10/monitoring-1002.json 登记收尾修复；变更 src/main/java/dev/unimute/contract/ContractFreezer.java（链条目覆盖范围收窄到冻结根）与 src/test/java/dev/unimute/preflight/ProductionPathCodesTest.java（样本对齐 required 收紧）。",
+    "added" : [ "records/round10/monitoring-1002.json" ],
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java（f1afaae23187af7d627d5c7fdd0a7d0eeab45fb589c65ac6c9b5ac20e68d99b1 → 367194b3c332deeefc833b291e8092a49d5f966a48ccd8c34097367062f88b59）", "src/test/java/dev/unimute/preflight/ProductionPathCodesTest.java（4fead8e496d463675e31e80053ee43e059401f35ee30e67012398d337f9be509 → 4b5cff07ec17d2aafd098621aeb647de26477a6a1eea59f5fa444377a22db269）" ],
     "removed" : [ ]
   } ],
   "testMethods" : {
@@ -133,6 +138,9 @@
   }, {
     "path" : "records/round10/monitoring-1001.json",
     "sha256" : "17e2096872b3b221bf296c01cead1cf12cd9c4f040f3c9cd320a3ed9c78534f4"
+  }, {
+    "path" : "records/round10/monitoring-1002.json",
+    "sha256" : "58b541debe933c90dbd6892dd005ee9d0e6d9e58c31825d3792eec61345d4dbc"
   }, {
     "path" : "records/round2/monitoring-2001.json",
     "sha256" : "4dbcf1f017c0cac3aecb4ab7631a7d8fd67ec8d2dedf300cc57f523b00c27819"
@@ -249,7 +257,7 @@
     "sha256" : "1106906f5f361df33739faf90912feee262a9a84af38fa3bca679d0c26004737"
   }, {
     "path" : "src/main/java/dev/unimute/contract/ContractFreezer.java",
-    "sha256" : "f1afaae23187af7d627d5c7fdd0a7d0eeab45fb589c65ac6c9b5ac20e68d99b1"
+    "sha256" : "367194b3c332deeefc833b291e8092a49d5f966a48ccd8c34097367062f88b59"
   }, {
     "path" : "src/main/java/dev/unimute/contract/ContractFreezerMain.java",
     "sha256" : "c201a22dd3aca490b7ebdad8a15d29d608083740d3a92648b654b49c640e7cec"
@@ -387,7 +395,7 @@
     "sha256" : "04725062778ff37efaa04c36f6e76d3a57944cb2464feca1416239dd8d762645"
   }, {
     "path" : "src/test/java/dev/unimute/preflight/ProductionPathCodesTest.java",
-    "sha256" : "4fead8e496d463675e31e80053ee43e059401f35ee30e67012398d337f9be509"
+    "sha256" : "4b5cff07ec17d2aafd098621aeb647de26477a6a1eea59f5fa444377a22db269"
   }, {
     "path" : "src/test/java/dev/unimute/spec/IrSpecDocTest.java",
     "sha256" : "d6f52dd7024112e1bfe1bd52f18e300414d916d0161670afc3cd0fe7241e792c"

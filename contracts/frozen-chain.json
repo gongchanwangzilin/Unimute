@@ -30,5 +30,15 @@
     "parentCommit" : "b4898a723e5d38c268f1349236c759dbfc259835",
     "changed" : [ ],
     "reason" : "CLS-025 归档：新增 0 项、变更 0 项、移除 0 项——本提交只改 src/main/java/dev/unimute/host/TraceValidator.java（不在冻结根内），冻结面未变；链条目锚定该提交，使 c516dd3 之后的改动仍有声明可查。"
+  }, {
+    "seq" : 4,
+    "version" : "1.2.31",
+    "manifestSha256" : "20f3731493d0a767a79947137e8ac456e3950cc98b5534b8d8e86217c53dd431",
+    "anchorSha256" : "14ac68dbc546967015ec6569cf24995ae994343ed42769d12f7f1e8cdd3f8774",
+    "previousEntrySha256" : "ef87b897ff600e3e202727d3a1b60fba1a60e9206e911b9aa7e90a87bdcac802",
+    "commit" : "97d7f3753bc003c0960d982e499013171c2f507b",
+    "parentCommit" : "cec1df806b6b0537925a69ad2fcfa04ccbacc943",
+    "changed" : [ "records/round10/monitoring-1002.json", "src/main/java/dev/unimute/contract/ContractFreezer.java", "src/test/java/dev/unimute/preflight/ProductionPathCodesTest.java" ],
+    "reason" : "CLS-025 归档：新增 1 项、变更 2 项、移除 0 项——新增 records/round10/monitoring-1002.json 登记收尾修复；变更 src/main/java/dev/unimute/contract/ContractFreezer.java（链条目覆盖范围收窄到冻结根）与 src/test/java/dev/unimute/preflight/ProductionPathCodesTest.java（样本对齐 required 收紧）。"
   } ]
 }

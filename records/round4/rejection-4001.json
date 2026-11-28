@@ -1,0 +1,60 @@
+{
+  "recordType": "REJECTION",
+  "recordId": "REJ-4001",
+  "round": 4,
+  "phase": "第三轮产出的人工复核：静态规则 SC007 判定错误，退回重做",
+  "producer": {
+    "role": "MAIN_AI",
+    "ref": "main-ai/round4"
+  },
+  "artifact": {
+    "kind": "COMMIT",
+    "ref": "734e3c2",
+    "paths": [
+      "src/main/java/dev/unimute/check/RuleScanner.java",
+      "src/test/java/dev/unimute/check/SealedFailureBranchTest.java",
+      "src/test/resources/staticcheck/gap/SealedViolations.java",
+      "src/test/resources/staticcheck/gap/SealedCleanSample.java"
+    ]
+  },
+  "clauses": ["CLS-015", "CLS-002"],
+  "defectSummary": "SC007 的判定与文档不一致：合规的父类型兜底写法被误报为未覆盖，真正的常量兜底顶替失败分支反而不命中；两处都在 RuleScanner#judgeSealedSwitch 与 RuleScanner#coveredPermitted 的判定里，CLS-015 声称要拦的行为实际没被拦。",
+  "evidence": [
+    {
+      "kind": "TEST_FAILURE",
+      "ref": "dev.unimute.check.TmpSealedProbeTest（临时复核探针，跑完即删）",
+      "observation": "对包含 case Step other -> throw 的父类型兜底写法，SC007 报「未覆盖全部 permitted 子类型，缺失分支: Retry」；同一文件里 case Failed failed -> \"fallback\" 的常量兜底零命中，total=1。"
+    },
+    {
+      "kind": "MANUAL_READ",
+      "ref": "src/main/java/dev/unimute/check/RuleScanner.java#coveredPermitted",
+      "observation": "覆盖判定只做「标签名 == permitted 子类型名」的精确匹配，没有把标签是 sealed 父类型的情况算成覆盖其全部子类型；判定里也没有「分支体只产出常量」这一形态。"
+    },
+    {
+      "kind": "DIFF",
+      "ref": "a00d0d7",
+      "observation": "修复后同一 fixture 的发现从 {24,34,42,53,62} 变成 {24,34,42,53,62,70,79,88}，四条父类型兜底误报消失、三条常量兜底命中，SC001–SC006 发现数不变。"
+    }
+  ],
+  "corrections": [
+    {
+      "action": "FIX_CODE",
+      "commandId": "gradle.test.method",
+      "target": "RuleScanner#coveredPermitted 把 case 标签解析成类型全名后取「自身 ∪ 传递展开的子类型」再与 permitted 求交，不允许只做名字精确匹配",
+      "expectation": "父类型兜底（case Step other / case Tree tree 覆盖多层嵌套）判为覆盖完整，不再报缺失分支"
+    },
+    {
+      "action": "FIX_CODE",
+      "commandId": "gradle.test.method",
+      "target": "RuleScanner#judgeSealedSwitch 增加第四形态：case 体是单一字面量产出（含 return/yield 字面量与 null）且标签覆盖到 permitted 子类型时判违规",
+      "expectation": "case Failed failed -> \"fallback\" 与语句式 return \"fallback\" 都命中 SC007，消息点名「兜底常量」"
+    },
+    {
+      "action": "ADD_TEST",
+      "commandId": "gradle.test.method",
+      "target": "SealedFailureBranchTest#parentTypeFallbackCountsAsCoveringEveryPermittedSubtype 与 #constantFallbackIsReportedOnTheCaseLine",
+      "expectation": "两条新用例分别锁住误报消失与漏报命中，样本标记行逐行比对，样本被删或标记被改都会失败"
+    }
+  ],
+  "disposition": "REJECTED"
+}

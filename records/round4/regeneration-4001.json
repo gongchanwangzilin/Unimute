@@ -1,0 +1,60 @@
+{
+  "recordType": "REGENERATION",
+  "recordId": "REG-4001",
+  "round": 4,
+  "phase": "REJ-4001 之后重做静态规则 SC007：由新的子 AI 在已通过部分之上修正判定",
+  "producer": {
+    "role": "MAIN_AI",
+    "ref": "main-ai/round4"
+  },
+  "originalArtifact": {
+    "kind": "COMMIT",
+    "ref": "734e3c2"
+  },
+  "originalRejection": {
+    "recordId": "REJ-4001",
+    "clauses": ["CLS-015", "CLS-002"],
+    "causeCodes": ["SC007"]
+  },
+  "passedInventory": [
+    {
+      "item": "sealed 类型索引（SealedIndex.of 在 StaticCheckRunner 里构建，跨编译单元收集 permitted 子类型）",
+      "evidenceRef": "dev.unimute.check.SealedFailureBranchTest#sealedViolationsHitExactlyTheMarkedLines",
+      "reuseAs": "原封不动复用：索引构建与标记行比对机制都成立，只需扩展覆盖判定与新增第四形态"
+    },
+    {
+      "item": "SC001–SC006 的判定与样本零回归（GapRulesTest 的标记比对机制）",
+      "evidenceRef": "dev.unimute.check.GapRulesTest#gapViolationsHitExactlyTheMarkedLines",
+      "reuseAs": "作为回归基线：重做后必须保证这六条规则的发现数与行号完全不变"
+    },
+    {
+      "item": "静态检查自身的零发现约束（src/main/java 全部通过 SC001–SC007）",
+      "evidenceRef": "dev.unimute.check.StaticCheckRulesTest#mainSourcesProduceZeroFindings",
+      "reuseAs": "重做时用来发现「判定过头」：父类型兜底修复若引入误报，会先在这条测试上炸"
+    }
+  ],
+  "newSubagent": {
+    "id": "subagent-13-sc007-fix",
+    "briefedWithInventory": true,
+    "scope": "只改 check 包的 RuleScanner/RuleId/StaticCheckRunner 与 SC007 的样本、测试与文档；契约、records、清单不动"
+  },
+  "carryOver": {
+    "files": [
+      "src/main/java/dev/unimute/check/RuleScanner.java",
+      "src/main/java/dev/unimute/check/StaticCheckRunner.java",
+      "src/test/java/dev/unimute/check/SealedFailureBranchTest.java",
+      "docs/static-check-rules.md"
+    ],
+    "decisions": [
+      "SC007 判定四种形态：default 不传播、覆盖不全、空体或仅 break、分支体只产出常量；覆盖判定按「标签类型 ∪ 传递子类型」求交",
+      "父类型兜底写成索引外第三方父类型时解析不到，退化成覆盖不全报缺失——方向安全，允许",
+      "非字面量常量（常量字段、方法调用、三元）不推断取值，写进 docs 的范围限制",
+      "样本行标记是期望的唯一事实来源，新增形态必须同时加标记，禁止只改测试不改样本"
+    ]
+  },
+  "mustNotRedo": [
+    "sealed 索引的跨编译单元构建方式",
+    "SC001–SC006 的任何判定逻辑",
+    "标记行驱动的期望比对机制"
+  ]
+}

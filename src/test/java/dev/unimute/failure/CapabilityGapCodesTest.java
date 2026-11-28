@@ -23,7 +23,8 @@ class CapabilityGapCodesTest {
             "MIXIN_TARGET_CLASS_UNRESOLVED",
             "MIXIN_TARGET_SIGNATURE_MISMATCH",
             "MIXIN_TARGET_MEMBER_UNRESOLVED",
-            "MIXIN_TARGET_INHERITED_UNSUPPORTED");
+            "MIXIN_TARGET_INHERITED_UNSUPPORTED",
+            "SOURCE_LOADER_UNSUPPORTED");
 
     @Test
     void registeredSetMatchesDeclaredCodesExactly() {
@@ -41,11 +42,19 @@ class CapabilityGapCodesTest {
         assertEquals(fromEnum, CapabilityGapCodes.all());
     }
 
+    /** 缺口码只允许两个家族：六个插槽解析码（CLS-005）与来源加载器缺口码（CLS-006）。 */
     @Test
-    void everyCodeComesFromTheMixinTargetFamily() {
+    void everyCodeComesFromADeclaredGapFamily() {
         for (String code : CapabilityGapCodes.all()) {
-            assertTrue(code.startsWith("MIXIN_TARGET_"), "解析缺口码必须属于 MIXIN_TARGET_* 家族: " + code);
+            assertTrue(
+                    code.startsWith("MIXIN_TARGET_") || code.equals("SOURCE_LOADER_UNSUPPORTED"),
+                    "缺口码必须属于已声明的缺口家族: " + code);
         }
+        assertEquals(
+                6,
+                CapabilityGapCodes.all().stream().filter(code -> code.startsWith("MIXIN_TARGET_")).count(),
+                "插槽解析缺口码仍是六个");
+        assertTrue(CapabilityGapCodes.isCapabilityGap("SOURCE_LOADER_UNSUPPORTED"), "Forge 制品属加载器能力缺口");
     }
 
     @Test

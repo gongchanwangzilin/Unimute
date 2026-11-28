@@ -136,7 +136,8 @@ public final class FabricConverter {
             }
             Set<String> known = new java.util.LinkedHashSet<>(PRESENTATIONAL_KEYS);
             known.addAll(DEPENDENCY_SECTION_KEYS);
-            known.addAll(Set.of("schemaVersion", "id", "version", "entrypoints", "mixins"));
+            known.addAll(Set.of("schemaVersion", "id", "version", "entrypoints", "mixins", "environment"));
+            rejectNonDefaultEnvironment();
             rejectUnknownTopLevelKeys(known);
             convertEntrypoints();
             convertMixins();
@@ -194,6 +195,20 @@ public final class FabricConverter {
                         "MOD_METADATA_MISSING_FIELD");
             }
             return null;
+        }
+
+        /**
+         * {@code environment} 的默认值就是 {@code "*"}（两侧都加载），丢弃它语义无损——真实语料里它出现得最多，
+         * 而拒绝它是纯粹的误杀。{@code client} / {@code server} 表示单侧可见，UMIR v1 没有侧别表达，仍按未映射拒绝。
+         */
+        private void rejectNonDefaultEnvironment() {
+            String value = textual("environment").orElse("");
+            if (!value.isEmpty() && !"*".equals(value)) {
+                unmapped.add(new UmIr.UnmappedDeclaration(
+                        "environment=" + value,
+                        MOD_JSON_ENTRY + "#/environment",
+                        "v1 没有侧别表达，只接受 Fabric 默认值 \"*\""));
+            }
         }
 
         private void rejectUnknownTopLevelKeys(Set<String> known) {

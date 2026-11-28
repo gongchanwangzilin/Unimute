@@ -16,6 +16,7 @@ Java 侧的类型化模型是 `dev.unimute.ir.UmIr`，构造即校验必填字�
 | --- | --- | --- | --- |
 | `/umirVersion` | const "1.0.0" | 必填 | 中间表示版本，v1 固定为 1.0.0 |
 | `/sourceLoader` | enum(FABRIC, FORGE, NEOFORGE) | 必填 | 来源加载器；转换后不参与运行，仅用于溯源与审计 |
+| `/side` | enum(CLIENT, SERVER, BOTH) | 可选 | 模组声明的侧别；字段缺失等价于 BOTH（Fabric 的 `environment="*"`、NeoForge `@Mod` 不带 `dist`） |
 | `/artifact` | artifact | 必填 | 来源制品标识 |
 | `/mod` | identity | 必填 | 模组身份 |
 | `/entrypoints` | array\<entrypoint\> | 必填 | 入口点；按 slot 序号、类名、方法名排序后写入 |
@@ -127,7 +128,11 @@ Java 侧的类型化模型是 `dev.unimute.ir.UmIr`，构造即校验必填字�
 转换器只认下列构造，其余一律记入 `unmappedDeclarations` 并导致拒绝加载：
 
 - `fabric.mod.json` 的 `schemaVersion`（必须为 1）、`id`、`version`、`entrypoints`、`mixins`、
-  `depends/recommends/suggests/breaks/conflicts`。
+  `environment`、`depends/recommends/suggests/breaks/conflicts`。
+- `environment` 是侧别声明：`"*"`（或缺省）→ `/side = BOTH`，`"client"` → `CLIENT`，`"server"` → `SERVER`；
+  其余取值不是 Fabric 定义的侧别，仍按未映射拒绝。NeoForge 一侧的等价证据是 `@Mod` 注解的 `dist`
+  （`CLIENT` / `DEDICATED_SERVER` → 单侧，`BOTH` 或不声明 → `BOTH`），`mods.toml` 没有侧别字段。
+  侧别只是声明：兼容性是预检按宿主侧别判的，见 `docs/preflight-resolution.md`。
 - 纯展示键 `name/description/authors/contributors/contact/license/icon`：映射为“无”，因为它们不携带行为语义。
 - 入口点键 `main → INIT(onInitialize/()V)`、`client → CLIENT_INIT(onInitializeClient/()V)`、
   `server → SERVER_INIT(onInitializeServer/()V)`、`preLaunch → PRE_LAUNCH(onPreLaunch/()V)`。
@@ -139,7 +144,7 @@ Java 侧的类型化模型是 `dev.unimute.ir.UmIr`，构造即校验必填字�
 
 明确不在 v1 范围内（因此不会假装支持）：
 
-- `accessWidener`、`jars`、`languageAdapters`、`custom`、`environment`、`metadata` 等元数据段；
+- `accessWidener`、`jars`、`languageAdapters`、`custom`、`metadata` 等元数据段；
 - 依赖版本范围的语义判断与替代（v1 只做无损搬运）；
 - `@Inject` 选择器缺少方法描述符时的目标推导（**拒绝而不是猜**）。
 

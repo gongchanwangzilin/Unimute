@@ -24,9 +24,15 @@ public final class IrFixtures {
     }
 
     public static UmIr.Mod mod(String modId, List<UmIr.InjectionTarget> targets, boolean required) {
+        return mod(modId, targets, required, UmIr.Side.BOTH);
+    }
+
+    public static UmIr.Mod mod(
+            String modId, List<UmIr.InjectionTarget> targets, boolean required, UmIr.Side side) {
         return new UmIr.Mod(
                 UmIr.VERSION,
                 "FABRIC",
+                side,
                 new UmIr.Artifact(modId + ".jar", "0".repeat(64), 128L),
                 new UmIr.Identity(modId, "1.0.0", null),
                 List.of(),
@@ -57,8 +63,18 @@ public final class IrFixtures {
 
     /** 按 "类#成员" 键解析的宿主插槽注册表；未登记的插槽给出与真实注册表同形态的成员缺失拒绝。 */
     public static InjectionTargetRegistry registryContaining(Set<String> slots) {
+        return registryContaining(slots, UmIr.Side.BOTH);
+    }
+
+    /** 同上，但声明宿主的侧别——侧别判定只读这个声明，不看注册表里恰好有哪些类。 */
+    public static InjectionTargetRegistry registryContaining(Set<String> slots, UmIr.Side hostSide) {
         Set<String> resolved = new TreeSet<>(slots);
         return new InjectionTargetRegistry() {
+            @Override
+            public UmIr.Side hostSide() {
+                return hostSide;
+            }
+
             @Override
             public Resolution resolve(String targetClass, String member) {
                 String slot = targetClass + "#" + member;

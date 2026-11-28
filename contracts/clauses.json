@@ -424,6 +424,80 @@
           "ref": "dev.unimute.host.RuntimeKernelTest#runsTheFixtureThroughEveryPhaseAndRecordsThePlan"
         }
       ]
+    },
+    {
+      "id": "CLS-026",
+      "title": "侧别声明进 IR 与静态计划：只按与宿主侧别兼容判定",
+      "statement": "来源声明的侧别必须落成 UMIR 的 side 字段，而不是被当成“v1 没有的表达”拒绝：Fabric 的 environment=\"*\" / \"client\" / \"server\" 与 NeoForge @Mod.dist 的 CLIENT / DEDICATED_SERVER / BOTH 一一映射为 BOTH / CLIENT / SERVER，缺省与 \"*\" 同为 BOTH；三个取值之外的取值仍按未映射拒绝（CLS-006）。预检是侧别唯一的判定点，且只按“模组声明与宿主侧别是否兼容”来判：兼容的模组完整加载，不兼容的注入不进入静态计划并逐条记入 Plan.sideInapplicable（含模组侧别与宿主侧别），既不拒绝加载、也不参与目标解析与冲突判定。宿主侧别由 InjectionTargetRegistry.hostSide() 声明，v1 整合宿主为 BOTH。",
+      "enforcedBy": [
+        {
+          "kind": "SCHEMA",
+          "ref": "schema/umir-v1.schema.json#/properties/side"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.convert.SideDeclarationTest#fabricEnvironmentClientBecomesAClientSideDeclaration"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.convert.SideDeclarationTest#fabricEnvironmentOutsideTheThreeDefinedValuesIsStillRefused"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.convert.SideDeclarationTest#neoForgeModDistClientBecomesAClientSideDeclaration"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.preflight.SideCompatibilityTest#clientModLoadsOnTheIntegratedHostAndKeepsItsSideInThePlan"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.preflight.SideCompatibilityTest#serverOnlyModIsSkippedWithEvidenceInsteadOfRefusedOnAClientOnlyHost"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.preflight.SideCompatibilityTest#sideIncompatibleClaimsAreSkippedBeforeTargetResolution"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.preflight.SideCompatibilityTest#sideIncompatibleClaimsCannotCauseAConflict"
+        }
+      ]
+    },
+    {
+      "id": "CLS-027",
+      "title": "制品展开配额是本加载器限额，超限归加载器缺陷并写明限额",
+      "statement": "制品展开的四条配额（条目数 40000、整包解压总量 256 MiB、单条目解压 32 MiB、压缩比 200 且只对解压后 ≥ 8 MiB 的条目生效）是本加载器的策略上限，JAR 规范不设这些上限；因此四条配额拒绝一律归 LOADER_DEFECT，detail 必须写明“本加载器限额”，不得记为 MOD_DEFECT。路径逃逸等制品自身的规范违规仍归 MOD_DEFECT。配额以真实制品画像定值：语料里最大的整包 52.4 MiB、单条目 3.88 MiB、条目数 24524，都是完全合法的制品，不得被限额误杀。",
+      "enforcedBy": [
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.convert.SourceJarLimitsTest#refusesArchiveWithMoreEntriesThanTheBudget"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.convert.SourceJarLimitsTest#refusesArchiveWhoseDeclaredTotalExceedsTheBudget"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.convert.SourceJarLimitsTest#refusesEntryLargerThanTheSingleEntryBudget"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.convert.SourceJarLimitsTest#refusesEntryWhoseCompressionRatioIsAboveTheLimit"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.convert.SourceJarLimitsTest#acceptsSmallHighlyCompressibleEntryBelowTheRatioThreshold"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.convert.SourceJarLimitsTest#refusesEntryPathThatEscapesArtifactRoot"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.convert.RealArtifactQuotaTest#theFourLargeArtifactsThatTheFormerEntryCapRejectedNowPass"
+        }
+      ]
     }
   ]
 }

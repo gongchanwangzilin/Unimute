@@ -21,6 +21,25 @@ public final class UmIr {
     /** 我们定义的入口点插槽（不是 Fabric/Forge 的插槽名）。 */
     public enum Slot { PRE_LAUNCH, INIT, CLIENT_INIT, SERVER_INIT }
 
+    /**
+     * 侧别：模组声明的可见范围。
+     *
+     * <p>来源加载器的缺省值（Fabric 的 {@code environment="*"}、NeoForge {@code @Mod} 不带 {@code dist}）
+     * 一律落成 {@link #BOTH}；{@code client} / {@code server} 落成 {@link #CLIENT} / {@link #SERVER}。
+     * 侧别只是声明，是否生效由预检按宿主自身的侧别判定。
+     */
+    public enum Side {
+        CLIENT,
+        SERVER,
+        BOTH;
+
+        /** 该声明在给定宿主侧别上是否生效：{@code BOTH} 的声明在两侧都生效，单侧声明只与同名一侧及整合宿主兼容。 */
+        public boolean appliesTo(Side hostSide) {
+            Objects.requireNonNull(hostSide, "hostSide 必须显式声明，不得用 null 表示“未知”");
+            return hostSide == BOTH || this == BOTH || this == hostSide;
+        }
+    }
+
     public enum DependencyKind { REQUIRED, RECOMMENDS, SUGGESTS, BREAKS, CONFLICTS }
 
     public enum InjectionStrategy { OVERWRITE, INJECT, REDIRECT, MODIFY_ARG, MODIFY_VARIABLE, ACCESSOR, INVOKER }
@@ -137,20 +156,49 @@ public final class UmIr {
         }
     }
 
+    /**
+     * 一次转换的完整产物。
+     *
+     * @param side 模组声明的侧别；来源没有侧别声明时为 {@link Side#BOTH}（Fabric 的 {@code "*"}）
+     */
     public record Mod(
             String umirVersion,
             String sourceLoader,
+            Side side,
             Artifact artifact,
             Identity mod,
             List<Entrypoint> entrypoints,
             List<MixinConfig> mixins,
             List<Dependency> dependencies,
             List<UnmappedDeclaration> unmappedDeclarations) {
+        /** 不带侧别声明的便捷构造：等价于 {@code side=BOTH}。 */
+        public Mod(
+                String umirVersion,
+                String sourceLoader,
+                Artifact artifact,
+                Identity mod,
+                List<Entrypoint> entrypoints,
+                List<MixinConfig> mixins,
+                List<Dependency> dependencies,
+                List<UnmappedDeclaration> unmappedDeclarations) {
+            this(
+                    umirVersion,
+                    sourceLoader,
+                    Side.BOTH,
+                    artifact,
+                    mod,
+                    entrypoints,
+                    mixins,
+                    dependencies,
+                    unmappedDeclarations);
+        }
+
         public Mod {
             if (!VERSION.equals(umirVersion)) {
                 throw new IllegalArgumentException("umirVersion 必须为 " + VERSION + "，实际 " + umirVersion);
             }
             requireText(sourceLoader, "sourceLoader");
+            side = side == null ? Side.BOTH : side;
             Objects.requireNonNull(artifact, "artifact");
             Objects.requireNonNull(mod, "mod");
             entrypoints = List.copyOf(Objects.requireNonNull(entrypoints, "entrypoints"));

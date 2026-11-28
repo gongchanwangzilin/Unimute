@@ -139,6 +139,7 @@ public final class FabricConverter {
         private final List<UmIr.MixinConfig> mixins = new ArrayList<>();
         private final List<UmIr.Dependency> dependencies = new ArrayList<>();
         private final List<UmIr.UnmappedDeclaration> unmapped = new ArrayList<>();
+        private UmIr.Side side = UmIr.Side.BOTH;
 
         Session(SourceJar jar) throws IOException {
             this.jar = jar;
@@ -153,7 +154,7 @@ public final class FabricConverter {
             Set<String> known = new java.util.LinkedHashSet<>(PRESENTATIONAL_KEYS);
             known.addAll(DEPENDENCY_SECTION_KEYS);
             known.addAll(Set.of("schemaVersion", "id", "version", "entrypoints", "mixins", "environment"));
-            rejectNonDefaultEnvironment();
+            side = readEnvironment();
             rejectUnknownTopLevelKeys(known);
             convertEntrypoints();
             convertMixins();
@@ -214,17 +215,32 @@ public final class FabricConverter {
         }
 
         /**
-         * {@code environment} 的默认值就是 {@code "*"}（两侧都加载），丢弃它语义无损——真实语料里它出现得最多，
-         * 拒绝它是纯粹的误杀。{@code client} / {@code server} 表示单侧可见，UMIR v1 没有侧别表达，仍按未映射拒绝。
+         * {@code environment} 就是 Fabric 的侧别声明，直接落成 {@link UmIr.Side}：{@code "*"}（缺省）两侧都加载，
+         * {@code "client"} / {@code "server"} 单侧可见。只接受这三个取值——其余取值不是 Fabric 定义的侧别，
+         * 记入未映射声明（CLS-006）并拒绝加载，不按“猜测它大概是什么”处理。
          */
-        private void rejectNonDefaultEnvironment() {
+        private UmIr.Side readEnvironment() {
             com.fasterxml.jackson.databind.JsonNode node = root.get("environment");
-            if (node != null && (!node.isTextual() || !"*".equals(node.asText()))) {
-                unmapped.add(new UmIr.UnmappedDeclaration(
-                        "environment=" + node,
-                        MOD_JSON_ENTRY + "#/environment",
-                        "v1 没有侧别表达，只接受 Fabric 默认值 \"*\""));
+            if (node == null) {
+                return UmIr.Side.BOTH;
             }
+            if (node.isTextual()) {
+                String declared = node.asText();
+                if ("*".equals(declared)) {
+                    return UmIr.Side.BOTH;
+                }
+                if ("client".equals(declared)) {
+                    return UmIr.Side.CLIENT;
+                }
+                if ("server".equals(declared)) {
+                    return UmIr.Side.SERVER;
+                }
+            }
+            unmapped.add(new UmIr.UnmappedDeclaration(
+                    "environment=" + node,
+                    MOD_JSON_ENTRY + "#/environment",
+                    "Fabric 的 environment 只有 \"*\" / \"client\" / \"server\" 三个取值，其余取值没有可判定的侧别语义"));
+            return UmIr.Side.BOTH;
         }
 
         private void rejectUnknownTopLevelKeys(Set<String> known) {
@@ -564,6 +580,7 @@ public final class FabricConverter {
             return new UmIr.Mod(
                     UmIr.VERSION,
                     SOURCE_LOADER,
+                    side,
                     new UmIr.Artifact(jar.fileName(), jar.sha256(), jar.sizeBytes()),
                     new UmIr.Identity(textual("id").orElseThrow(), textual("version").orElseThrow(), textual("name").orElse(null)),
                     List.copyOf(sortedEntrypoints),

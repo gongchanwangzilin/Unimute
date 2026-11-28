@@ -17,8 +17,11 @@ import java.util.TreeSet;
 /**
  * Mixin 预检：把已转换的中间表示逐个注入点对着宿主的插槽注册表解析，并在多个模组间做冲突判定。
  *
- * <p>两条可判定规则：
+ * <p>三条可判定规则：
  * <ol>
+ *   <li><b>侧别先判</b>：模组声明的 {@link UmIr.Side} 与宿主侧别（{@link InjectionTargetRegistry#hostSide()}）
+ *       不兼容时，该模组的注入不进入静态计划，记入 {@link Plan#sideInapplicable()}。这不是拒绝——客户端模组
+ *       出现在纯服务端宿主上属于“不该生效”，而不是“制品有问题”；声明与宿主兼容的模组则必须完整加载。</li>
  *   <li><b>目标缺失 ⇒ LOADER_DEFECT</b>（CLS-005）。插槽由我们定义；解析不到说明我们的插槽代数不完备，
  *       责任在加载器，绝不“跳过这个注入点继续跑”。拒绝记录直接消费注册表给出的具体失败码与证据
  *       （类缺失 / 成员缺失 / 描述符不一致 / 范围限制 / 继承能力缺口），再补上模组标识与声明位置，
@@ -32,9 +35,18 @@ public final class MixinPreflight {
 
     private static final Set<UmIr.InjectionStrategy> EXCLUSIVE_STRATEGIES = Set.of(UmIr.InjectionStrategy.OVERWRITE);
 
-    /** 一个模组对一个插槽的占用声明，用于后续静态计划。 */
+    /**
+     * 一个模组对一个插槽的占用声明，用于后续静态计划。
+     *
+     * @param side 声明该注入的模组侧别：计划里留下它，才能在审计时区分“注入生效”与“因侧别不生效”
+     */
     public record SlotClaim(
-            String modId, String targetClass, String member, UmIr.InjectionStrategy strategy, UmIr.Origin origin) {}
+            String modId,
+            String targetClass,
+            String member,
+            UmIr.InjectionStrategy strategy,
+            UmIr.Side side,
+            UmIr.Origin origin) {}
 
     /**
      * required=false 的配置在目标无法从宿主解析时不拒绝加载，而是记入静态计划，指明哪一份注入被跳过。
@@ -47,20 +59,45 @@ public final class MixinPreflight {
     public record OptionalMixinInapplicable(
             String mixinClass, String target, String declaredBy, UmIr.Origin origin) {}
 
-    /** 确定性静态计划：插槽键 → 按 modId 排序的占用声明，外加按声明跳过的可选项。 */
-    public record Plan(Map<String, List<SlotClaim>> bySlot, List<OptionalMixinInapplicable> optionalInapplicable) {
+    /**
+     * 声明的侧别与宿主侧别不兼容、因此不进入静态计划的注入。
+     *
+     * @param modId    声明该注入的模组
+     * @param target   不生效的目标（{@code 类#成员}）
+     * @param modSide  模组声明的侧别
+     * @param hostSide 宿主自身的侧别
+     * @param origin   声明位置
+     */
+    public record SideInapplicable(
+            String modId, String target, UmIr.Side modSide, UmIr.Side hostSide, UmIr.Origin origin) {}
+
+    /** 确定性静态计划：插槽键 → 按 modId 排序的占用声明，外加按声明跳过与因侧别不生效的两类可选项。 */
+    public record Plan(
+            Map<String, List<SlotClaim>> bySlot,
+            List<OptionalMixinInapplicable> optionalInapplicable,
+            List<SideInapplicable> sideInapplicable) {
         public Plan {
             bySlot = Map.copyOf(bySlot);
             optionalInapplicable = List.copyOf(optionalInapplicable);
+            sideInapplicable = List.copyOf(sideInapplicable);
         }
 
         public Plan(Map<String, List<SlotClaim>> bySlot) {
-            this(bySlot, List.of());
+            this(bySlot, List.of(), List.of());
+        }
+
+        public Plan(Map<String, List<SlotClaim>> bySlot, List<OptionalMixinInapplicable> optionalInapplicable) {
+            this(bySlot, optionalInapplicable, List.of());
         }
 
         /** required=false 且目标缺失、因此被跳过的注入数；不计入任何拒绝桶。 */
         public int skipped() {
             return optionalInapplicable.size();
+        }
+
+        /** 侧别与宿主不兼容、因此不进入计划的注入数；不计入任何拒绝桶。 */
+        public int sideSkipped() {
+            return sideInapplicable.size();
         }
     }
 
@@ -75,9 +112,20 @@ public final class MixinPreflight {
         List<UmIr.Mod> ordered = new ArrayList<>(mods);
         ordered.sort(Comparator.comparing(mod -> mod.mod().id()));
 
+        UmIr.Side hostSide = registry.hostSide();
+        List<UmIr.Mod> applicable = new ArrayList<>();
+        List<SideInapplicable> sideSkipped = new ArrayList<>();
+        for (UmIr.Mod mod : ordered) {
+            if (mod.side().appliesTo(hostSide)) {
+                applicable.add(mod);
+            } else {
+                collectSideInapplicable(mod, hostSide, sideSkipped);
+            }
+        }
+
         List<LoadRefusal> refusals = new ArrayList<>();
         List<OptionalMixinInapplicable> optional = new ArrayList<>();
-        for (UmIr.Mod mod : ordered) {
+        for (UmIr.Mod mod : applicable) {
             collectUnresolvedTargets(mod, registry, refusals, optional);
         }
         refusals.sort(Comparator.comparing(LoadRefusal::code).thenComparing(LoadRefusal::subject));
@@ -85,12 +133,28 @@ public final class MixinPreflight {
             return new Result.Refused(List.copyOf(refusals));
         }
 
-        List<LoadRefusal> conflicts = detectConflicts(ordered, registry);
+        List<LoadRefusal> conflicts = detectConflicts(applicable, registry);
         conflicts.sort(Comparator.comparing(LoadRefusal::detail));
         if (!conflicts.isEmpty()) {
             return new Result.Refused(List.copyOf(conflicts));
         }
-        return new Result.Accepted(buildPlan(ordered, optional));
+        return new Result.Accepted(buildPlan(applicable, optional, sideSkipped));
+    }
+
+    /** 侧别不兼容的模组：逐条记下它的注入目标，供静态计划解释“为什么这条注入没有生效”。 */
+    private void collectSideInapplicable(UmIr.Mod mod, UmIr.Side hostSide, List<SideInapplicable> sink) {
+        for (UmIr.MixinConfig config : mod.mixins()) {
+            for (UmIr.MixinClass mixinClass : config.mixins()) {
+                for (UmIr.InjectionTarget target : mixinClass.injectionTargets()) {
+                    sink.add(new SideInapplicable(
+                            mod.mod().id(),
+                            target.targetClass() + "#" + target.member(),
+                            mod.side(),
+                            hostSide,
+                            target.origin()));
+                }
+            }
+        }
     }
 
     /**
@@ -202,10 +266,11 @@ public final class MixinPreflight {
     }
 
     private Plan buildPlan(List<UmIr.Mod> mods) {
-        return buildPlan(mods, List.of());
+        return buildPlan(mods, List.of(), List.of());
     }
 
-    private Plan buildPlan(List<UmIr.Mod> mods, List<OptionalMixinInapplicable> optional) {
+    private Plan buildPlan(
+            List<UmIr.Mod> mods, List<OptionalMixinInapplicable> optional, List<SideInapplicable> sideSkipped) {
         Set<String> skipped = new TreeSet<>();
         for (OptionalMixinInapplicable entry : optional) {
             skipped.add(entry.mixinClass() + "|" + entry.target() + "|" + entry.origin().path() + "|"
@@ -227,6 +292,7 @@ public final class MixinPreflight {
                                         target.targetClass(),
                                         target.member(),
                                         target.strategy(),
+                                        mod.side(),
                                         target.origin()));
                     }
                 }
@@ -246,6 +312,11 @@ public final class MixinPreflight {
                 .thenComparing(OptionalMixinInapplicable::declaredBy)
                 .thenComparing(entry -> entry.origin().path())
                 .thenComparing(entry -> entry.origin().pointer()));
-        return new Plan(sorted, sortedOptional);
+        List<SideInapplicable> sortedSideSkipped = new ArrayList<>(sideSkipped);
+        sortedSideSkipped.sort(Comparator.comparing(SideInapplicable::modId)
+                .thenComparing(SideInapplicable::target)
+                .thenComparing(entry -> entry.origin().path())
+                .thenComparing(entry -> entry.origin().pointer()));
+        return new Plan(sorted, sortedOptional, sortedSideSkipped);
     }
 }

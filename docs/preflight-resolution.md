@@ -73,3 +73,22 @@
 - `MIXIN_TARGET_SIGNATURE_MISMATCH` 只针对目标类自身的同名候选；直接父类的同名不同描述符候选在当前判定
   路径里表现为 `MIXIN_TARGET_MEMBER_UNRESOLVED`（链已完整探查时）或 `MIXIN_TARGET_INHERITED_UNSUPPORTED`
   （更上层未覆盖时），因为此时无法证明"名字对、描述符错"是模组的真实缺陷。
+
+## 7. 侧别判定（CLS-026）
+
+`MixinPreflight.check` 先按侧别分拣，再解析目标：
+
+1. 宿主侧别由 `InjectionTargetRegistry.hostSide()` 声明，v1 整合宿主是 `BOTH`（客户端与服务端同进程），
+   单侧宿主由实现覆盖默认值。
+2. 兼容性只有一个判据：`mod.side().appliesTo(hostSide)`——`BOTH` 的声明在两侧都生效，单侧声明只与同名
+   一侧及 `BOTH` 宿主兼容。
+3. 不兼容的模组**不进入静态计划**，逐条记入 `Plan.sideInapplicable`（模组、目标、模组侧别、宿主侧别、声明位置），
+   并以 `Plan.sideSkipped()` 计数。它不是拒绝：客户端模组出现在纯服务端宿主上属于“不该生效”，
+   不是“制品有问题”，也不是加载器缺陷。
+4. 分拣发生在目标解析与冲突判定**之前**：客户端注入目标（`net.minecraft.client.*`）在纯服务端宿主上本就解析不到，
+   先解析会把它误判成 `MIXIN_REQUIRED_TARGET_UNRESOLVED`（加载器缺陷）；不生效的占用也不可能与别人抢插槽，
+   因此不参与冲突见证。
+
+执行器：`SideCompatibilityTest`（兼容、跳过、先于解析、不参与冲突）与 `SideDeclarationTest`（两侧转换器如何把
+来源声明落成 `side`）。
+

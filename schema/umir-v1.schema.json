@@ -24,6 +24,10 @@
       "description": "来源加载器。转换后不再参与运行，仅用于溯源与审计。",
       "enum": ["FABRIC", "FORGE", "NEOFORGE"]
     },
+    "side": {
+      "description": "模组声明的侧别。字段缺失等价于 BOTH，对应 Fabric 的 environment=\"*\" 与 NeoForge @Mod 不带 dist；CLIENT / SERVER 是来源声明的单侧可见。侧别只是声明，是否生效由预检按宿主侧别判定。",
+      "enum": ["CLIENT", "SERVER", "BOTH"]
+    },
     "artifact": {
       "$ref": "#/$defs/artifact"
     },

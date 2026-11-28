@@ -1,6 +1,7 @@
 package dev.unimute.preflight;
 
 import dev.unimute.failure.LoadRefusal;
+import dev.unimute.ir.UmIr;
 import java.util.Objects;
 
 /**
@@ -51,4 +52,14 @@ public interface InjectionTargetRegistry {
      * @return 结构化解析结果；不可解析时拒绝记录已带具体失败码与证据
      */
     Resolution resolve(String targetClass, String member);
+
+    /**
+     * 宿主自身的侧别：预检只按它与模组声明是否兼容来判侧别，不做别的推断。
+     *
+     * <p>v1 的宿主是客户端与服务端同进程的整合宿主，因此缺省为 {@link UmIr.Side#BOTH}——客户端模组在该宿主上
+     * 真实可加载。单侧宿主由实现覆盖这个默认值（例如只装了服务端类索引的宿主）。
+     */
+    default UmIr.Side hostSide() {
+        return UmIr.Side.BOTH;
+    }
 }

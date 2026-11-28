@@ -18,6 +18,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
@@ -83,6 +84,10 @@ public final class NeoForgeConverter {
     private static final String MOD_ANNOTATION_NAME = "net.neoforged.fml.common.Mod";
     private static final String DEFAULT_LOADER = "javafml";
     private static final String INIT_METHOD = "<init>";
+
+    /** {@code @Mod.dist} 的两个单侧取值；缺省与 {@code BOTH} 都表示两侧。 */
+    private static final String CLIENT_DIST = "CLIENT";
+    private static final String SERVER_DIST = "DEDICATED_SERVER";
 
     private static final Pattern MOD_ID = Pattern.compile("^[a-z0-9_-]{2,64}$");
 
@@ -224,14 +229,14 @@ public final class NeoForgeConverter {
             }
             refuseOnIssues();
             UmIr.Identity identity = identityOf(scan.modTables().get(0));
-            UmIr.Entrypoint entrypoint = readEntrypoint(identity);
+            EntrypointRead entrypoint = readEntrypoint(identity);
             convertMixins();
             convertDependencies();
 
             unmapped.addAll(scan.unmapped());
             unmapped.sort(Comparator.comparing(UmIr.UnmappedDeclaration::declaration)
                     .thenComparing(UmIr.UnmappedDeclaration::pointer));
-            UmIr.Mod ir = assemble(identity, entrypoint);
+            UmIr.Mod ir = assemble(identity, entrypoint.entrypoint(), entrypoint.side());
             if (!unmapped.isEmpty()) {
                 UmIr.UnmappedDeclaration first = unmapped.get(0);
                 LoadRefusal refusal = Refusals.capabilityGap(
@@ -364,7 +369,7 @@ public final class NeoForgeConverter {
          * 并把它的唯一 public 构造器映射成 {@link UmIr.Slot#INIT} 上的 {@code <init>}，
          * 描述符取字节码里实测的那个。
          */
-        private UmIr.Entrypoint readEntrypoint(UmIr.Identity identity) {
+        private EntrypointRead readEntrypoint(UmIr.Identity identity) {
             List<ModClass> annotated = new ArrayList<>();
             int scanned = 0;
             for (String entry : jar.entryNames()) {
@@ -387,8 +392,8 @@ public final class NeoForgeConverter {
                         METADATA_SPEC);
             }
             // NeoForge 允许同一个 modId 声明多个 @Mod 类并按 dist 分工：不带 dist（或 dist=BOTH）的类在两侧都存在，
-            // 带 dist=CLIENT / DEDICATED_SERVER 的类只在单侧存在。v1 宿主是整合宿主，因此取双侧声明的那个；
-            // 只有单侧声明时按单侧处理（不因“多出来一个类”而判歧义）。
+            // 带 dist=CLIENT / DEDICATED_SERVER 的类只在单侧存在。优先取双侧声明的那个；
+            // 只有单侧声明时按单侧处理（不因“多出来一个类”而判歧义），并把它的 dist 作为模组侧别写进 IR。
             List<ModClass> bothSides = annotated.stream().filter(ModClass::bothSides).toList();
             List<ModClass> candidates = bothSides.isEmpty() ? annotated : bothSides;
             if (candidates.size() > 1) {
@@ -423,7 +428,7 @@ public final class NeoForgeConverter {
                         List.of(only.entry()),
                         METADATA_SPEC);
             }
-            return new UmIr.Entrypoint(
+            UmIr.Entrypoint entrypoint = new UmIr.Entrypoint(
                     UmIr.Slot.INIT,
                     only.className(),
                     INIT_METHOD,
@@ -431,6 +436,27 @@ public final class NeoForgeConverter {
                     MOD_ANNOTATION_NAME,
                     only.entry(),
                     new UmIr.Origin(SOURCE_LOADER, only.entry(), "#@Mod"));
+            return new EntrypointRead(entrypoint, sideOf(only));
+        }
+
+        /**
+         * {@code @Mod.dist} 是 NeoForge 自己的侧别声明：{@code CLIENT} / {@code DEDICATED_SERVER} 单侧可见，
+         * {@code BOTH} 或不声明则两侧都存在。这是 v1 唯一可判定来源的侧别证据——{@code mods.toml} 里
+         * 没有侧别字段（Forge 的 {@code clientSideOnly} 不在 NeoForge 的元数据规范内）。
+         */
+        private UmIr.Side sideOf(ModClass modClass) {
+            boolean client = modClass.distSides().contains(CLIENT_DIST);
+            boolean server = modClass.distSides().contains(SERVER_DIST);
+            if (client && server) {
+                return UmIr.Side.BOTH;
+            }
+            if (client) {
+                return UmIr.Side.CLIENT;
+            }
+            if (server) {
+                return UmIr.Side.SERVER;
+            }
+            return UmIr.Side.BOTH;
         }
 
         private void convertMixins() {
@@ -691,7 +717,7 @@ public final class NeoForgeConverter {
             }
         }
 
-        private UmIr.Mod assemble(UmIr.Identity identity, UmIr.Entrypoint entrypoint) {
+        private UmIr.Mod assemble(UmIr.Identity identity, UmIr.Entrypoint entrypoint, UmIr.Side side) {
             List<UmIr.MixinConfig> sortedMixins = new ArrayList<>(mixins);
             sortedMixins.sort(Comparator.comparing(UmIr.MixinConfig::configId));
             List<UmIr.Dependency> sortedDependencies = new ArrayList<>(dependencies);
@@ -703,6 +729,7 @@ public final class NeoForgeConverter {
             return new UmIr.Mod(
                     UmIr.VERSION,
                     SOURCE_LOADER,
+                    side,
                     new UmIr.Artifact(jar.fileName(), jar.sha256(), jar.sizeBytes()),
                     identity,
                     List.of(entrypoint),
@@ -1081,6 +1108,14 @@ public final class NeoForgeConverter {
 
         String render() {
             return visibility + " <init>" + descriptor;
+        }
+    }
+
+    /** 入口点映射的结果：INIT 插槽上的入口点，以及选出它的那个 {@code @Mod} 类声明的侧别。 */
+    record EntrypointRead(UmIr.Entrypoint entrypoint, UmIr.Side side) {
+        EntrypointRead {
+            Objects.requireNonNull(entrypoint, "entrypoint");
+            Objects.requireNonNull(side, "side");
         }
     }
 

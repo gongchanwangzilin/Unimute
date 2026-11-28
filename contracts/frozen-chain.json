@@ -120,5 +120,15 @@
     "parentCommit" : "281d012f89d40fdde993f5809c6c85250c229845",
     "changed" : [ "src/test/java/dev/unimute/adapt/client/ClientAdapterTest.java" ],
     "reason" : "CLS-006 归档：新增 1 项、变更 0 项、移除 0 项——合并 S2c：新增 src/test/java/dev/unimute/adapt/client/ClientAdapterTest.java 客户端适配用例。"
+  }, {
+    "seq" : 13,
+    "version" : "1.2.40",
+    "manifestSha256" : "c88f97ddb1e5aadce1b75c2411d693c6a45753db54ee6c65844ac12e72ad8ce1",
+    "anchorSha256" : "0f375f12f227cd465db63803b624e20c9737ddd1ea2bdf6f1f29148589abe033",
+    "previousEntrySha256" : "4ca19e5aba251d0304b0d30040a7465c52d5f1ba663c958fb2641c04d5b3199e",
+    "commit" : "e4f51b6f936a1bac5f24499cc82bfb6500fd525d",
+    "parentCommit" : "6a98b62bdeb1ae4e2e1a37f599f7f85a3646b393",
+    "changed" : [ "contracts/clauses.json", "schema/umir-v1.schema.json", "src/test/java/dev/unimute/convert/RealArtifactQuotaTest.java", "src/test/java/dev/unimute/convert/SideDeclarationTest.java", "src/test/java/dev/unimute/convert/SourceJarLimitsTest.java", "src/test/java/dev/unimute/preflight/SideCompatibilityTest.java", "src/test/java/dev/unimute/testsupport/IrFixtures.java" ],
+    "reason" : "CLS-026：新增 3 项、变更 4 项、移除 0 项——schema/umir-v1.schema.json 增加 side 字段与 docs/ir-spec-v1.md 的对应行，contracts/clauses.json 增加 CLS-026（侧别）与 CLS-027（配额归因），新增三个用例文件 src/test/java/dev/unimute/convert/SideDeclarationTest.java、src/test/java/dev/unimute/preflight/SideCompatibilityTest.java、src/test/java/dev/unimute/convert/RealArtifactQuotaTest.java。"
   } ]
 }

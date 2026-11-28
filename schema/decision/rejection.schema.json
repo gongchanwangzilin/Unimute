@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://unimute.dev/schema/decision/rejection.schema.json",
+  "title": "拒绝记录 v1",
+  "description": "主 AI 拒绝一份产出时的结构化记录。理由不得空泛：必须引用真实条款、给出证据、并给出引用验证命令目录的可执行修正指令。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "recordType",
+    "recordId",
+    "round",
+    "phase",
+    "producer",
+    "artifact",
+    "clauses",
+    "defectSummary",
+    "evidence",
+    "corrections",
+    "disposition"
+  ],
+  "properties": {
+    "recordType": { "const": "REJECTION" },
+    "recordId": { "type": "string", "pattern": "^REJ-[0-9]{4,}$" },
+    "round": { "type": "integer", "minimum": 1 },
+    "phase": { "type": "string", "minLength": 1 },
+    "producer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "ref"],
+      "properties": {
+        "role": { "enum": ["MAIN_AI", "SUB_AI", "HUMAN"] },
+        "ref": { "type": "string", "minLength": 1 }
+      }
+    },
+    "artifact": {
+      "description": "被拒产出的标识：产出类型 + 唯一引用（提交号、PR 号、文件路径或产出编号）。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "ref"],
+      "properties": {
+        "kind": { "enum": ["SUBAGENT_OUTPUT", "COMMIT", "PULL_REQUEST", "FILE", "RECORD"] },
+        "ref": { "type": "string", "minLength": 3 },
+        "paths": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+      }
+    },
+    "clauses": {
+      "description": "被违反的契约条款编号，必须存在于 contracts/clauses.json。",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^CLS-[0-9]{3}$" }
+    },
+    "defectSummary": {
+      "description": "具体缺陷陈述。禁止“不符合契约”这类空泛理由：必须是可核对的事实描述。",
+      "type": "string",
+      "minLength": 40
+    },
+    "evidence": {
+      "description": "机器可核对的证据。至少一条。",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "ref", "observation"],
+        "properties": {
+          "kind": { "enum": ["TEST_FAILURE", "STATIC_CHECK_FINDING", "SCHEMA_VIOLATION", "DIFF", "MANUAL_READ"] },
+          "ref": { "type": "string", "minLength": 1 },
+          "observation": { "type": "string", "minLength": 12 }
+        }
+      }
+    },
+    "corrections": {
+      "description": "可执行修正指令。每条必须引用验证命令目录中的命令 id，并写明修正目标与验收期望。",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["action", "commandId", "target", "expectation"],
+        "properties": {
+          "action": {
+            "enum": ["FIX_CODE", "ADD_TEST", "TIGHTEN_SCHEMA", "ADD_RULE", "REGENERATE", "AMEND_RECORD"]
+          },
+          "commandId": { "type": "string", "minLength": 1 },
+          "target": { "type": "string", "minLength": 1 },
+          "expectation": { "type": "string", "minLength": 12 }
+        }
+      }
+    },
+    "disposition": { "enum": ["REJECTED", "REJECTED_PENDING_DECISION"] }
+  }
+}

@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://unimute.dev/schema/decision/regeneration.schema.json",
+  "title": "重生成记录 v1",
+  "description": "拒绝后生成新子 AI 时的结构化记录。必须携带原产出的已通过部分清单，供新子 AI 复用；不允许从零开始。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "recordType",
+    "recordId",
+    "round",
+    "phase",
+    "producer",
+    "originalArtifact",
+    "originalRejection",
+    "passedInventory",
+    "newSubagent",
+    "carryOver"
+  ],
+  "properties": {
+    "recordType": { "const": "REGENERATION" },
+    "recordId": { "type": "string", "pattern": "^REG-[0-9]{4,}$" },
+    "round": { "type": "integer", "minimum": 1 },
+    "phase": { "type": "string", "minLength": 1 },
+    "producer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "ref"],
+      "properties": {
+        "role": { "enum": ["MAIN_AI", "HUMAN"] },
+        "ref": { "type": "string", "minLength": 1 }
+      }
+    },
+    "originalArtifact": {
+      "description": "原产出标识。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "ref"],
+      "properties": {
+        "kind": { "enum": ["SUBAGENT_OUTPUT", "COMMIT", "PULL_REQUEST", "FILE", "RECORD"] },
+        "ref": { "type": "string", "minLength": 3 }
+      }
+    },
+    "originalRejection": {
+      "description": "触发本次重生成的拒绝记录，必须能在同一记录目录中被解析到。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["recordId", "clauses", "causeCodes"],
+      "properties": {
+        "recordId": { "type": "string", "pattern": "^REJ-[0-9]{4,}$" },
+        "clauses": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^CLS-[0-9]{3}$" }
+        },
+        "causeCodes": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 3 }
+        }
+      }
+    },
+    "passedInventory": {
+      "description": "已通过部分清单。每项必须说明证据与复用方式；空清单直接违规（CLS-011）。",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["item", "evidenceRef", "reuseAs"],
+        "properties": {
+          "item": { "type": "string", "minLength": 3 },
+          "evidenceRef": { "type": "string", "minLength": 1 },
+          "reuseAs": { "type": "string", "minLength": 8 }
+        }
+      }
+    },
+    "newSubagent": {
+      "description": "新子 AI。briefedWithInventory 必须为 true，表示已收到并加载了已通过部分清单。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "briefedWithInventory"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "briefedWithInventory": { "const": true },
+        "scope": { "type": "string", "minLength": 8 }
+      }
+    },
+    "carryOver": {
+      "description": "随重生成一并交接的既有成果（文件、决策、契约条款），新子 AI 不得重做。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["files", "decisions"],
+      "properties": {
+        "files": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "decisions": { "type": "array", "items": { "type": "string", "minLength": 8 } }
+      }
+    },
+    "mustNotRedo": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 3 }
+    }
+  }
+}

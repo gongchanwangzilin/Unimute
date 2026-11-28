@@ -1,0 +1,298 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://unimute.dev/schema/umir-v1.schema.json",
+  "title": "UMIR v1.0.0（可加载的中间表示）",
+  "description": "本 schema 是可加载中间表示的唯一规范。unmappedDeclarations 必须为空：任何未被完整转换的声明都会让中间表示不再是可加载计划（CLS-006）。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "umirVersion",
+    "sourceLoader",
+    "artifact",
+    "mod",
+    "entrypoints",
+    "mixins",
+    "dependencies",
+    "unmappedDeclarations"
+  ],
+  "properties": {
+    "umirVersion": {
+      "description": "中间表示版本。v1 固定为 1.0.0。",
+      "const": "1.0.0"
+    },
+    "sourceLoader": {
+      "description": "来源加载器。转换后不再参与运行，仅用于溯源与审计。",
+      "enum": ["FABRIC", "FORGE", "NEOFORGE"]
+    },
+    "artifact": {
+      "$ref": "#/$defs/artifact"
+    },
+    "mod": {
+      "$ref": "#/$defs/identity"
+    },
+    "entrypoints": {
+      "description": "入口点。按 slot 序号、类名、方法名排序后写入。",
+      "type": "array",
+      "items": { "$ref": "#/$defs/entrypoint" },
+      "uniqueItems": true
+    },
+    "mixins": {
+      "description": "Mixin 配置。按 configId 排序后写入。",
+      "type": "array",
+      "items": { "$ref": "#/$defs/mixinConfig" },
+      "uniqueItems": true
+    },
+    "dependencies": {
+      "description": "依赖声明。按 modId、kind 排序后写入。",
+      "type": "array",
+      "items": { "$ref": "#/$defs/dependency" },
+      "uniqueItems": true
+    },
+    "unmappedDeclarations": {
+      "description": "已识别但 v1 无法转换的声明。非空即拒绝加载（CLS-006），因此可加载的中间表示必须为空数组。",
+      "type": "array",
+      "items": { "$ref": "#/$defs/unmapped" },
+      "uniqueItems": true,
+      "maxItems": 0
+    }
+  },
+  "$defs": {
+    "artifact": {
+      "description": "来源制品标识。用内容哈希代替路径与时间戳，保证确定性。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fileName", "sha256", "sizeBytes"],
+      "properties": {
+        "fileName": {
+          "description": "制品文件名（不含目录，杜绝绝对路径）。",
+          "type": "string",
+          "pattern": "^[^/\\\\]+$"
+        },
+        "sha256": {
+          "description": "制品内容 SHA-256，小写十六进制。",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "sizeBytes": {
+          "description": "制品字节数。",
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "identity": {
+      "description": "模组身份。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version"],
+      "properties": {
+        "id": {
+          "description": "模组标识（沿用来源加载器的命名空间规则）。",
+          "type": "string",
+          "pattern": "^[a-z0-9_-]{2,64}$"
+        },
+        "version": {
+          "description": "模组版本字符串，原样保留。",
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "description": "展示名（可选，无行为语义）。",
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "origin": {
+      "description": "溯源。每个派生元素必须能指回制品内的原始声明。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["loader", "path", "pointer"],
+      "properties": {
+        "loader": {
+          "description": "来源加载器类型。",
+          "enum": ["FABRIC", "FORGE", "NEOFORGE"]
+        },
+        "path": {
+          "description": "制品内文件路径，例如 fabric.mod.json。",
+          "type": "string",
+          "minLength": 1
+        },
+        "pointer": {
+          "description": "定位指针：JSON 指针，或字节码位置（类#成员@注解）。",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "entrypoint": {
+      "description": "归一化后的入口点：来源接口被展开成显式的 类 + 方法 + 描述符。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slot", "className", "methodName", "descriptor", "classEntry", "origin"],
+      "properties": {
+        "slot": {
+          "description": "我们定义的入口点插槽，与来源加载器的键无关。",
+          "enum": ["PRE_LAUNCH", "INIT", "CLIENT_INIT", "SERVER_INIT"]
+        },
+        "className": {
+          "description": "入口点类全限定名。",
+          "type": "string",
+          "pattern": "^([A-Za-z_$][A-Za-z0-9_$]*\\.)*[A-Za-z_$][A-Za-z0-9_$]*$"
+        },
+        "methodName": {
+          "description": "入口点方法名（由插槽契约决定，不来自模组声明）。",
+          "type": "string",
+          "minLength": 1
+        },
+        "descriptor": {
+          "description": "JVM 方法描述符，例如 ()V。",
+          "type": "string",
+          "pattern": "^\\(.*\\).+$"
+        },
+        "sourceInterface": {
+          "description": "来源加载器要求实现的接口，仅溯源用。",
+          "type": ["string", "null"]
+        },
+        "classEntry": {
+          "description": "入口点类在制品内的条目路径。",
+          "type": "string",
+          "pattern": "^.+\\.class$"
+        },
+        "origin": {
+          "$ref": "#/$defs/origin"
+        }
+      }
+    },
+    "injectionTarget": {
+      "description": "一个注入目标：宿主侧类 + 成员 + 策略。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["targetClass", "member", "strategy", "origin"],
+      "properties": {
+        "targetClass": {
+          "description": "被注入类的全限定名。",
+          "type": "string",
+          "minLength": 1
+        },
+        "member": {
+          "description": "被注入成员，方法选择器或 name+descriptor。",
+          "type": "string",
+          "minLength": 1
+        },
+        "strategy": {
+          "description": "注入策略；OVERWRITE 为排他策略，参与冲突判定。",
+          "enum": ["OVERWRITE", "INJECT", "REDIRECT", "MODIFY_ARG", "MODIFY_VARIABLE", "ACCESSOR", "INVOKER"]
+        },
+        "origin": {
+          "$ref": "#/$defs/origin"
+        }
+      }
+    },
+    "mixinClass": {
+      "description": "一个 Mixin 类及其全部注入目标。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["className", "classEntry", "injectionTargets", "origin"],
+      "properties": {
+        "className": {
+          "description": "Mixin 类全限定名。",
+          "type": "string",
+          "minLength": 1
+        },
+        "classEntry": {
+          "description": "Mixin 类在制品内的条目路径。",
+          "type": "string",
+          "pattern": "^.+\\.class$"
+        },
+        "injectionTargets": {
+          "description": "按 targetClass、member、strategy 排序。",
+          "type": "array",
+          "items": { "$ref": "#/$defs/injectionTarget" },
+          "uniqueItems": true
+        },
+        "origin": {
+          "$ref": "#/$defs/origin"
+        }
+      }
+    },
+    "mixinConfig": {
+      "description": "一个 Mixin 配置文件。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["configId", "configEntry", "packageName", "mixins", "origin"],
+      "properties": {
+        "configId": {
+          "description": "配置标识（v1 内等于制品内路径）。",
+          "type": "string",
+          "minLength": 1
+        },
+        "configEntry": {
+          "description": "配置文件在制品内的条目路径。",
+          "type": "string",
+          "minLength": 1
+        },
+        "packageName": {
+          "description": "Mixin 包名。",
+          "type": "string",
+          "minLength": 1
+        },
+        "mixins": {
+          "description": "该配置下的 Mixin 类，按类名排序。",
+          "type": "array",
+          "items": { "$ref": "#/$defs/mixinClass" },
+          "uniqueItems": true
+        },
+        "origin": {
+          "$ref": "#/$defs/origin"
+        }
+      }
+    },
+    "dependency": {
+      "description": "一条依赖声明。v1 原样保留版本范围，不做语义解释。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["modId", "kind", "origin"],
+      "properties": {
+        "modId": {
+          "description": "被依赖的模组/模块标识。",
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "description": "依赖性质。",
+          "enum": ["REQUIRED", "RECOMMENDS", "SUGGESTS", "BREAKS", "CONFLICTS"]
+        },
+        "versionRange": {
+          "description": "版本范围原串；来源未给定时为 null。",
+          "type": ["string", "null"]
+        },
+        "origin": {
+          "$ref": "#/$defs/origin"
+        }
+      }
+    },
+    "unmapped": {
+      "description": "一条无法转换的声明。存在即意味着转换不完整。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["declaration", "pointer", "reason"],
+      "properties": {
+        "declaration": {
+          "description": "被识别但未映射的声明名。",
+          "type": "string",
+          "minLength": 1
+        },
+        "pointer": {
+          "description": "定位：文件#指针 或 类#成员@注解。",
+          "type": "string",
+          "minLength": 1
+        },
+        "reason": {
+          "description": "为什么无法映射（必须具体，不得为“不支持”这类空泛表述）。",
+          "type": "string",
+          "minLength": 8
+        }
+      }
+    }
+  }
+}

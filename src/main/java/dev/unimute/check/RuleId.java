@@ -1,0 +1,27 @@
+package dev.unimute.check;
+
+/**
+ * 静态检查规则编号。规则本身实现在 {@link RuleScanner}，原因与范围限制见 docs/static-check-rules.md。
+ */
+public enum RuleId {
+    SC001("catch 块为空：异常被完全吞掉", "CLS-002"),
+    SC002("catch 块既不抛出也不生成拒绝记录（仅记录日志或仅兜底）", "CLS-002"),
+    SC003("null 守卫分支静默退出或返回默认值", "CLS-003"),
+    SC004("catch 块内以默认值兜底返回", "CLS-003");
+
+    private final String description;
+    private final String clause;
+
+    RuleId(String description, String clause) {
+        this.description = description;
+        this.clause = clause;
+    }
+
+    public String description() {
+        return description;
+    }
+
+    public String clause() {
+        return clause;
+    }
+}

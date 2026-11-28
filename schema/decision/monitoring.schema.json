@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://unimute.dev/schema/decision/monitoring.schema.json",
+  "title": "监测记录 v1",
+  "description": "主 AI 对照固定监测清单的逐项结果。清单条目与顺序由 schema/decision/checklist-v1.json 给定，不得自行增删或改写。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "recordType",
+    "recordId",
+    "round",
+    "phase",
+    "producer",
+    "checklistVersion",
+    "artifactsReviewed",
+    "items",
+    "outcome"
+  ],
+  "properties": {
+    "recordType": { "const": "MONITORING" },
+    "recordId": { "type": "string", "pattern": "^MON-[0-9]{4,}$" },
+    "round": { "type": "integer", "minimum": 1 },
+    "phase": { "type": "string", "minLength": 1 },
+    "producer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "ref"],
+      "properties": {
+        "role": { "enum": ["MAIN_AI", "SUB_AI"] },
+        "ref": { "type": "string", "minLength": 1 }
+      }
+    },
+    "checklistVersion": { "const": "v1" },
+    "artifactsReviewed": {
+      "description": "本次监测覆盖的产出引用。",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "items": {
+      "description": "必须恰好覆盖 M1-M4，顺序与 checklist-v1.json 一致。",
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "title", "result", "evidence"],
+        "properties": {
+          "id": { "enum": ["M1", "M2", "M3", "M4"] },
+          "title": { "type": "string", "minLength": 8 },
+          "result": { "enum": ["CLEAR", "VIOLATION", "NOT_APPLICABLE"] },
+          "evidence": {
+            "description": "判定依据。凭空判定 CLEAR 不算监测。",
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "justification": {
+            "description": "result=NOT_APPLICABLE 时必须给出理由。",
+            "type": "string",
+            "minLength": 16
+          },
+          "violations": {
+            "description": "result=VIOLATION 时至少一条。",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["artifactRef", "clause", "detail"],
+              "properties": {
+                "artifactRef": { "type": "string", "minLength": 1 },
+                "clause": { "type": "string", "pattern": "^CLS-[0-9]{3}$" },
+                "detail": { "type": "string", "minLength": 12 }
+              }
+            }
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "required": ["result"],
+              "properties": { "result": { "const": "NOT_APPLICABLE" } }
+            },
+            "then": { "required": ["justification"] }
+          },
+          {
+            "if": {
+              "required": ["result"],
+              "properties": { "result": { "const": "VIOLATION" } }
+            },
+            "then": {
+              "required": ["violations"],
+              "properties": { "violations": { "minItems": 1 } }
+            }
+          }
+        ]
+      }
+    },
+    "outcome": {
+      "description": "任一 VIOLATION 即 FAIL；全部 CLEAR/NOT_APPLICABLE 才是 PASS。",
+      "enum": ["PASS", "FAIL"]
+    },
+    "notes": { "type": "string", "minLength": 1 }
+  }
+}

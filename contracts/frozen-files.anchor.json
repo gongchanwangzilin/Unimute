@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "4c591a48b668fe674c864f883e3b125ef16eadd7a81655467fa6ad3024b34b45",
+  "sha256" : "e3e2f6ba8679594fb750f842c0d8e811740c6f3ba6b5d64b6cf9000915260d3d",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "CLS-019 归档：新增 6 项、变更 1 项、移除 0 项——新增 records/round8/traces 下四份真实制品 trace、records/round8/monitoring-8001.json 与 src/test/java/dev/unimute/host/RealArtifactTraceTest.java；变更 schema/runtime-trace-v1.schema.json 加入 refusals 段与 REFUSED 事件（判据语义不变，只补拒绝的形态）。",
-  "chainVersion" : "1.2.24"
+  "lastChangeReason" : "CLS-024 归档：新增 12 项、变更 4 项、移除 0 项——第九轮把门禁实现自身纳入冻结范围（build.gradle、contract/**、AmendmentChecks、EffectiveRecords、重算链），新增 records/round9/monitoring-9001.json、amendment-9002.json 与 GateSelfProofTest、removal schema，并改写链条目结构。",
+  "chainVersion" : "1.2.25"
 }

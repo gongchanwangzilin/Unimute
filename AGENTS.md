@@ -23,6 +23,10 @@
 9. **监测记录可追溯**。命名固定为 `records/roundN/monitoring-NNNN.json`（NNNN = 轮次 × 1000 + 序号），
    记录内 `artifactsReviewed` 必须覆盖所有被评审产出，违规项必须引用对应的 REJ/REG 记录编号。
 
+10. **统计表不得伪装成实测**。没有真实制品语料的统计表，标题不得使用「拒绝率」或「实测」字样，
+    必须在表格紧邻处标注「非真实模组语料」；用了真实下载制品的统计表必须写明制品名、校验和与下载来源。
+    交付清单模板见 `docs/delivery-template.md`，规则由 `dev.unimute.contract.DeliveryDocLabelTest` 执行。
+
 ## 常用命令
 
 ```bash

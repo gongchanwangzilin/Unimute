@@ -45,7 +45,10 @@
 **即使其归因仍是 `LOADER_DEFECT`**；其余按 `LoadRefusal#kind()` 落桶；`total()` 恒等于四桶之和。
 
 生产路径直接可取：`LoaderPipeline.Verdict.Refused#tally()`。本轮用一轮临时探针（跑完即删，未入库）对
-`LoaderPipeline` 的五种真实输入实测：
+`LoaderPipeline` 的五种输入取数。
+
+**非真实模组语料**：下表各行的制品由测试支撑 `ModJarBuilder` 构造，不是从模组站下载的真实制品，
+因此它是分桶口径的证据，不是拒绝率。
 
 | 输入 | CAPABILITY_GAP | LOADER_DEFECT | MOD_DEFECT | MOD_CONFLICT | byCode |
 | --- | --- | --- | --- | --- | --- |

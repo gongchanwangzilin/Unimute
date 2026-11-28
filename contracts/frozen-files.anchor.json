@@ -1,6 +1,6 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "e926a01e94212c39f4a32cc36143f601a8283532b170059b7d034abc03d9e933",
+  "sha256" : "378f928aa608d4bf054b91ccacdde838a80566eba9cbef2d408d03cdffb582ee",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。"
 }

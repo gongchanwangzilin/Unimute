@@ -10,5 +10,15 @@
     "parentCommit" : "ea4ce6ed6f7cc608f1ae192b8d7eeeb18bdbe217",
     "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/test/java/dev/unimute/contract/ContractIntegrityTest.java" ],
     "reason" : "CLS-024 归档：新增 0 项、变更 3 项、移除 0 项——src/main/java/dev/unimute/contract/ContractFreezer.java 修正链条目 seq、GateSelfProofTest 与 ContractIntegrityTest 跟随（链文件回到覆盖率豁免，理由写在注释里）。"
+  }, {
+    "seq" : 2,
+    "version" : "1.2.29",
+    "manifestSha256" : "2afd2dec30391a9fbbb07ed4f5b7fb03794857221ceeb5d9a89dc2d4aa123881",
+    "anchorSha256" : "f5ca0ddea1cf2e668f8020d6dcfaa675b92cc1278e76533102c0b4beaae9c3b0",
+    "previousEntrySha256" : "99651d27df3d848fd8093cac07d00de253399909f1da424b5d46a2d6eb8455ab",
+    "commit" : "c516dd365881a61313dbf7f2a0920f26dd87c898",
+    "parentCommit" : "0556cfbd4a39d0247b25efd066d458296d64e4bd",
+    "changed" : [ "contracts/clauses.json", "records/round10/monitoring-1001.json", "records/round8/traces/ForgeConfigAPIPort-v21.1.6-1.21.1-Forge-c83919bb.json", "records/round8/traces/Jade-1.21.1-NeoForge-15.10.6-276f1f65.json", "records/round8/traces/cloth-config-15.0.140-neoforge-65e722e0.json", "records/round8/traces/ferritecore-7.0.3-fabric-98c3ab1d.json", "schema/runtime-trace-v1.schema.json", "src/main/java/dev/unimute/contract/ContractFreezer.java", "src/test/java/dev/unimute/contract/ContractIntegrityTest.java", "src/test/java/dev/unimute/contract/GateSelfProofTest.java", "src/test/java/dev/unimute/convert/FabricDeclarationParsingTest.java", "src/test/java/dev/unimute/host/RealArtifactTraceTest.java", "src/test/java/dev/unimute/host/RuntimeKernelTest.java", "src/test/java/dev/unimute/host/TraceValidatorTest.java", "src/test/java/dev/unimute/testsupport/ModJarBuilder.java" ],
+    "reason" : "CLS-025 归档：新增 2 项、变更 13 项、移除 0 项——新增 TraceValidator 与 TraceValidatorTest、records/round10/monitoring-1001.json，变更 LoadTrace/RuntimeKernel/TraceDiffer/LoaderMain/FabricConverter、trace schema（inputs 段）、ContractFreezer（记录守卫只约束决策记录）、ContractIntegrityTest 与四份真实制品 trace。"
   } ]
 }

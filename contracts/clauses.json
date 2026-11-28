@@ -303,6 +303,65 @@
           "ref": "dev.unimute.decision.AmendmentRecordTest#legitimateAmendmentsAreReadableAsOriginalPlusStatement"
         }
       ]
+    },
+    {
+      "id": "CLS-018",
+      "title": "生命周期阶段与转移固定，非法转移必须显式拒绝",
+      "statement": "宿主生命周期固定为 DISCOVER→CONVERT→PREFLIGHT→PLAN→REGISTER→INIT→TICK→SHUTDOWN：TICK 可重复，SHUTDOWN 为终止态。任何跳过、回退或终止之后再进入阶段的调用都必须被显式拒绝，错误信息必须包含当前阶段、目标阶段与拒绝原因，不得静默继续。",
+      "enforcedBy": [
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.host.RuntimeKernelTest#illegalTransitionsAreRefusedWithPhaseNames"
+        }
+      ]
+    },
+    {
+      "id": "CLS-019",
+      "title": "trace 的形态确定且不含时间与绝对路径",
+      "statement": "运行 trace 必须符合 schema/runtime-trace-v1.schema.json：记录阶段序列、事件分发序列、注册表快照与每 tick 的状态摘要；不含时间戳、随机数与绝对路径，制品只以文件名出现，列表按固定排序键排序。运行时专用字段只写在这份 schema 里，不扩 UMIR schema 字段集。",
+      "enforcedBy": [
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.host.RuntimeKernelTest#traceCarriesNoTimestampOrAbsolutePath"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.host.RuntimeKernelTest#runsTheFixtureThroughEveryPhaseAndRecordsThePlan"
+        }
+      ]
+    },
+    {
+      "id": "CLS-020",
+      "title": "同一输入两次运行的 trace 必须逐字节相同",
+      "statement": "给定同一制品与同一宿主，宿主两次运行产出的 trace 规范化文本必须逐字节相同；确定性来自制品按文件名排序、注册表按 (slot, modId, member) 排序与 tick 按序号递增，任何一处不确定都必须先修掉而不是放宽判据。",
+      "enforcedBy": [
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.host.RuntimeKernelTest#sameFixtureTwiceProducesByteIdenticalTrace"
+        }
+      ]
+    },
+    {
+      "id": "CLS-021",
+      "title": "trace 比对器只判序列相等与快照相等，不等时给出第一处分歧",
+      "statement": "TraceDiffer 只做两件事：序列相等、快照相等。两份 trace 不等时必须按 phases→events→registry→ticks 的固定顺序给出第一处分歧的定位（部分、条目序号、双方值），不得只给一个笼统的「不相等」。",
+      "enforcedBy": [
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.host.RuntimeKernelTest#differNamesTheFirstDivergenceWithBothValues"
+        }
+      ]
+    },
+    {
+      "id": "CLS-022",
+      "title": "运行期失败同样落到三分法，不开第四种标签",
+      "statement": "运行期失败（含非法阶段转移）必须归入 LOADER_DEFECT / MOD_DEFECT / MOD_CONFLICT 之一，并给出对应形态的归因证据；阶段顺序被破坏属于加载器自身不变量被破坏，归 LOADER_DEFECT，不允许出现「运行期错误」这类第四种标签。",
+      "enforcedBy": [
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.host.RuntimeKernelTest#illegalTransitionIsAttributedToTheLoaderDefect"
+        }
+      ]
     }
   ]
 }

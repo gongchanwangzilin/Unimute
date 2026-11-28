@@ -1,0 +1,201 @@
+package dev.unimute.host;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * 一次宿主运行的 trace：阶段序列、事件分发序列、注册表快照、每个 tick 之后的状态摘要。
+ *
+ * <p>格式的唯一权威载体是 {@code schema/runtime-trace-v1.schema.json}；「运行正确」的判据是
+ * 「同一输入两次运行的 trace 逐字节相同，不同输入的差异由 {@link TraceDiffer} 定位到第一处」。
+ *
+ * <p>确定性约束（CLS-019）：
+ * <ul>
+ *   <li>不含时间戳、随机数、绝对路径——制品只用文件名，类只用类名；</li>
+ *   <li>列表按固定排序键排序：注册表按 (slot, modId, member)，tick 按序号；</li>
+ *   <li>{@link #canonicalJson()} 逐字符由本类写死，不经过任何 Map 迭代顺序或默认格式化器。</li>
+ * </ul>
+ */
+public record LoadTrace(
+        String traceVersion,
+        List<String> phases,
+        List<TraceEvent> events,
+        List<RegistryEntry> registry,
+        List<TickDigest> ticks) {
+
+    public static final String TRACE_VERSION = "1";
+
+    public LoadTrace {
+        Objects.requireNonNull(traceVersion, "traceVersion");
+        phases = List.copyOf(Objects.requireNonNull(phases, "phases"));
+        events = List.copyOf(Objects.requireNonNull(events, "events"));
+        registry = List.copyOf(Objects.requireNonNull(registry, "registry"));
+        ticks = List.copyOf(Objects.requireNonNull(ticks, "ticks"));
+    }
+
+    /** 一次事件分发：发生在哪个阶段、分发的是什么、分发给谁。 */
+    public record TraceEvent(String phase, String kind, String subject) {
+        public TraceEvent {
+            Objects.requireNonNull(phase, "event.phase");
+            Objects.requireNonNull(kind, "event.kind");
+            Objects.requireNonNull(subject, "event.subject");
+        }
+
+        /** 单条事件的可比较文本：阶段:类别:对象。 */
+        public String render() {
+            return phase + ":" + kind + ":" + subject;
+        }
+    }
+
+    /** 注册表条目：静态计划里的一个插槽占用。 */
+    public record RegistryEntry(String slot, String modId, String member, String strategy) {
+        public RegistryEntry {
+            Objects.requireNonNull(slot, "registry.slot");
+            Objects.requireNonNull(modId, "registry.modId");
+            Objects.requireNonNull(member, "registry.member");
+            Objects.requireNonNull(strategy, "registry.strategy");
+        }
+
+        /** 注册键：插槽 + 模组 + 成员。策略不属于注册键，它只出现在注册表快照里。 */
+        public String key() {
+            return slot + "|" + modId + "|" + member;
+        }
+
+        /** 完整条目文本：注册键 + 策略。 */
+        public String render() {
+            return key() + "|" + strategy;
+        }
+    }
+
+    /** tick 之后的状态摘要：序号 + 由状态算出的哈希（不是时间，可复算）。 */
+    public record TickDigest(int tick, String digest) {
+        public TickDigest {
+            if (tick < 0) {
+                throw new IllegalArgumentException("tick 序号不得为负: " + tick);
+            }
+            Objects.requireNonNull(digest, "tick.digest");
+        }
+
+        public String render() {
+            return tick + ":" + digest;
+        }
+    }
+
+    /** 结构化形态：供 schema 校验使用。 */
+    public JsonNode toJson() {
+        ObjectMapper mapper = new ObjectMapper();
+        ObjectNode root = mapper.createObjectNode();
+        root.put("traceVersion", traceVersion);
+        ArrayNode phaseArray = root.putArray("phases");
+        phases.forEach(phaseArray::add);
+        ArrayNode eventArray = root.putArray("events");
+        for (TraceEvent event : events) {
+            ObjectNode node = eventArray.addObject();
+            node.put("phase", event.phase());
+            node.put("kind", event.kind());
+            node.put("subject", event.subject());
+        }
+        ArrayNode registryArray = root.putArray("registry");
+        for (RegistryEntry entry : registry) {
+            ObjectNode node = registryArray.addObject();
+            node.put("slot", entry.slot());
+            node.put("modId", entry.modId());
+            node.put("member", entry.member());
+            node.put("strategy", entry.strategy());
+        }
+        ArrayNode tickArray = root.putArray("ticks");
+        for (TickDigest digest : ticks) {
+            ObjectNode node = tickArray.addObject();
+            node.put("tick", digest.tick());
+            node.put("digest", digest.digest());
+        }
+        return root;
+    }
+
+    /** 规范化文本：固定键序、LF 换行、两空格缩进；两次运行必须逐字节相同。 */
+    public String canonicalJson() {
+        StringBuilder text = new StringBuilder();
+        text.append("{\n");
+        text.append("  \"traceVersion\": ").append(quote(traceVersion)).append(",\n");
+        text.append("  \"phases\": [");
+        for (int index = 0; index < phases.size(); index++) {
+            text.append(index == 0 ? "" : ", ").append(quote(phases.get(index)));
+        }
+        text.append("],\n");
+        text.append("  \"events\": [");
+        for (int index = 0; index < events.size(); index++) {
+            TraceEvent event = events.get(index);
+            text.append(index == 0 ? "\n" : ",\n");
+            text.append("    {\"phase\": ").append(quote(event.phase()))
+                    .append(", \"kind\": ").append(quote(event.kind()))
+                    .append(", \"subject\": ").append(quote(event.subject())).append("}");
+        }
+        text.append(events.isEmpty() ? "],\n" : "\n  ],\n");
+        text.append("  \"registry\": [");
+        for (int index = 0; index < registry.size(); index++) {
+            RegistryEntry entry = registry.get(index);
+            text.append(index == 0 ? "\n" : ",\n");
+            text.append("    {\"slot\": ").append(quote(entry.slot()))
+                    .append(", \"modId\": ").append(quote(entry.modId()))
+                    .append(", \"member\": ").append(quote(entry.member()))
+                    .append(", \"strategy\": ").append(quote(entry.strategy())).append("}");
+        }
+        text.append(registry.isEmpty() ? "],\n" : "\n  ],\n");
+        text.append("  \"ticks\": [");
+        for (int index = 0; index < ticks.size(); index++) {
+            TickDigest digest = ticks.get(index);
+            text.append(index == 0 ? "\n" : ",\n");
+            text.append("    {\"tick\": ").append(digest.tick())
+                    .append(", \"digest\": ").append(quote(digest.digest())).append("}");
+        }
+        text.append(ticks.isEmpty() ? "]\n" : "\n  ]\n");
+        text.append("}\n");
+        return text.toString();
+    }
+
+    /** 整份 trace 的指纹：判「两次运行是否逐字节相同」时用，避免调用方自己再维护一套哈希。 */
+    public String fingerprint() {
+        return sha256(canonicalJson());
+    }
+
+    /** 对给定文本算 sha256（tick 摘要与 trace 指纹共用，避免两套实现漂移）。 */
+    public static String sha256(String text) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(digest.digest(text.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException error) {
+            throw new IllegalStateException("JDK 必须提供 SHA-256", error);
+        }
+    }
+
+    /** trace 里的字符串只用作标识符；这里仍然做最小转义，避免取值里出现引号时产出非 JSON 文本。 */
+    private static String quote(String value) {
+        StringBuilder escaped = new StringBuilder("\"");
+        for (int index = 0; index < value.length(); index++) {
+            char character = value.charAt(index);
+            switch (character) {
+                case '"' -> escaped.append("\\\"");
+                case '\\' -> escaped.append("\\\\");
+                case '\n' -> escaped.append("\\n");
+                case '\r' -> escaped.append("\\r");
+                case '\t' -> escaped.append("\\t");
+                default -> {
+                    if (character < 0x20) {
+                        escaped.append(String.format("\\u%04x", (int) character));
+                    } else {
+                        escaped.append(character);
+                    }
+                }
+            }
+        }
+        return escaped.append('"').toString();
+    }
+}

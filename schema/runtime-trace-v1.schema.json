@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://unimute.dev/schema/runtime-trace-v1.schema.json",
+  "title": "宿主运行 trace v1",
+  "description": "一次宿主运行的可比记录：阶段序列、事件分发序列、注册表快照、每个 tick 之后的状态摘要。不含时间戳、随机数与绝对路径；所有列表按固定排序键排序，同一输入两次运行必须逐字节相同。运行时专用字段只写在这里，不扩 UMIR schema 字段集。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["traceVersion", "phases", "events", "registry", "ticks"],
+  "properties": {
+    "traceVersion": { "const": "1" },
+    "phases": {
+      "description": "按进入顺序记录的生命周期阶段，重复的 TICK 逐条记录。",
+      "type": "array",
+      "minItems": 1,
+      "items": { "enum": ["DISCOVER", "CONVERT", "PREFLIGHT", "PLAN", "REGISTER", "INIT", "TICK", "SHUTDOWN"] }
+    },
+    "events": {
+      "description": "事件分发序列，顺序即分发顺序。",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["phase", "kind", "subject"],
+        "properties": {
+          "phase": { "enum": ["DISCOVER", "CONVERT", "PREFLIGHT", "PLAN", "REGISTER", "INIT", "TICK", "SHUTDOWN"] },
+          "kind": { "enum": ["ARTIFACT", "UMIR", "SLOT_FROZEN", "LISTENER", "ENTRYPOINT", "DISPATCH", "CLOSE"] },
+          "subject": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "registry": {
+      "description": "静态计划冻结出的注册表快照：(slot, modId) 升序，同一插槽内按 modId 排序。",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["slot", "modId", "member", "strategy"],
+        "properties": {
+          "slot": { "type": "string", "minLength": 1 },
+          "modId": { "type": "string", "minLength": 1 },
+          "member": { "type": "string", "minLength": 1 },
+          "strategy": {
+            "enum": ["OVERWRITE", "INJECT", "REDIRECT", "MODIFY_ARG", "MODIFY_VARIABLE", "ACCESSOR", "INVOKER"]
+          }
+        }
+      }
+    },
+    "ticks": {
+      "description": "每个 tick 之后的状态摘要：序号 0 起连号，digest 为状态文本的 sha256。",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["tick", "digest"],
+        "properties": {
+          "tick": { "type": "integer", "minimum": 0 },
+          "digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        }
+      }
+    }
+  }
+}

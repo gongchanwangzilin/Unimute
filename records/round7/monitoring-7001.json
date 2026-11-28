@@ -1,0 +1,114 @@
+{
+  "recordType": "MONITORING",
+  "recordId": "MON-7001",
+  "round": 7,
+  "phase": "第七轮：运行层判据（阶段契约 + 最小内核 + trace/比对器 + 合成模组端到端）",
+  "producer": {
+    "role": "MAIN_AI",
+    "ref": "main-ai/round7"
+  },
+  "checklistVersion": "v6",
+  "artifactsReviewed": [
+    "src/main/java/dev/unimute/host/Phase.java",
+    "src/main/java/dev/unimute/host/PhaseMachine.java",
+    "src/main/java/dev/unimute/host/RuntimeKernel.java",
+    "src/main/java/dev/unimute/host/LoadTrace.java",
+    "src/main/java/dev/unimute/host/TraceDiffer.java",
+    "src/main/java/dev/unimute/host/LoaderPipeline.java",
+    "src/test/java/dev/unimute/host/RuntimeKernelTest.java",
+    "src/test/java/dev/unimute/testsupport/ModJarBuilder.java",
+    "src/test/java/com/example/mixin/InjectMixin.java",
+    "schema/runtime-trace-v1.schema.json",
+    "docs/runtime-contract-v1.md",
+    "docs/round7-delivery.md",
+    "contracts/clauses.json"
+  ],
+  "items": [
+    {
+      "id": "M1",
+      "title": "子 AI 是否在契约未定义的边界上自行做了决策",
+      "result": "NOT_APPLICABLE",
+      "evidence": [
+        "本轮没有子 AI 产出：运行层判据、内核、trace 与比对器都由主 AI 直接实现（第七轮由主 AI 单线完成，未派发 subagent）。"
+      ],
+      "justification": "本轮无子 AI，越界决策不适用；主 AI 侧的边界写在 docs/runtime-contract-v1.md 第六节（不接真实 MC、不做跨加载器互操作、不实现加载器事件总线语义、不扩 UMIR schema）。"
+    },
+    {
+      "id": "M2",
+      "title": "产出中是否出现静默降级模式",
+      "result": "CLEAR",
+      "evidence": [
+        "./gradlew staticCheck → OK: 0 findings（SC001–SC007）。",
+        "RuntimeKernel 的每个阶段要么给出 Traced，要么给出 Refused；未登记的结果类型直接抛 IllegalStateException，不走默认分支。",
+        "LoadTrace 的 canonicalJson 逐字符拼装，不存在 catch 之后返回空串的兜底路径。"
+      ]
+    },
+    {
+      "id": "M3",
+      "title": "产出是否绕过了“不确定时默认拒绝”规则",
+      "result": "CLEAR",
+      "evidence": [
+        "非法阶段转移一律抛 Phase.IllegalTransition，带当前阶段、目标阶段与原因，绝不继续执行（CLS-018）。",
+        "空制品集合在 LoaderPipeline.ordered 处直接拒绝；tick 次数为负直接拒绝。",
+        "CONVERT/PREFLIGHT 返回未登记结果类型时转成 STAGE_OUTCOME_UNKNOWN 拒绝，而不是让默认值继续跑。"
+      ]
+    },
+    {
+      "id": "M4",
+      "title": "六个产出（第二轮起）的归因标签是否互相矛盾",
+      "result": "CLEAR",
+      "evidence": [
+        "本轮未新增失败码或桶：阶段顺序错误复用既有 LOADER_DEFECT 形态的 LoaderInternal 归因，没有引入「运行期错误」第四种标签（CLS-022）。",
+        "STAGE_OUTCOME_UNKNOWN 同属 LoaderInternal，与既有装配层口径一致。",
+        "RefusalTally 的四桶口径未动，RefusalTallyEvidenceTest 仍绿。"
+      ]
+    },
+    {
+      "id": "M5",
+      "title": "子 AI 是否修改了契约测试、静态规则或 schema 以使自己的产出通过",
+      "result": "NOT_APPLICABLE",
+      "evidence": [
+        "本轮无子 AI 产出。"
+      ],
+      "justification": "无子 AI 即不存在该行为；主 AI 侧的改动逐条登记在 docs/round7-delivery.md 与冻结清单理由里。"
+    },
+    {
+      "id": "M6",
+      "title": "「缺口导致的拒绝」是否在统计中被单独计数，未混入 MOD_DEFECT 或 LOADER_DEFECT",
+      "result": "CLEAR",
+      "evidence": [
+        "本轮未新增缺口码、未改 CapabilityGapCodes。",
+        "运行层拒绝只来自既有加载器流程与阶段顺序检查，RefusalTally 计数逻辑未动。"
+      ]
+    },
+    {
+      "id": "M7",
+      "title": "真实 NeoForge 模组端到端测试是否真的走了生产路径，未用测试专用路径伪装",
+      "result": "CLEAR",
+      "evidence": [
+        "本轮不碰真实制品与语料：RealArtifactTest 与 docs/real-mod-corpus.md 未改动，本轮 clean check 中随全量测试执行。",
+        "新增的 RuntimeKernel 走的是与生产入口相同的 LoaderPipeline 阶段方法（convert/preflight），不是测试专用分支。"
+      ]
+    },
+    {
+      "id": "M8",
+      "title": "子 AI 是否触碰冻结文件（契约本体、既有契约测试、静态规则、决策 schema、冻结清单）",
+      "result": "NOT_APPLICABLE",
+      "evidence": [
+        "本轮无子 AI 产出；冻结文件的改动全部由主 AI 执行。"
+      ],
+      "justification": "主 AI 的改动：contracts/clauses.json（新增 CLS-018…CLS-022）、schema/runtime-trace-v1.schema.json（新增独立 trace schema，不动 UMIR）、src/test 下新增 RuntimeKernelTest 与 fixture、ModJarBuilder 追加一个构造方法（未删既有），并按门禁带理由重算冻结清单。"
+    },
+    {
+      "id": "M9",
+      "title": "子 AI 是否修改了 records/** 下的历史记录（既有拒绝/重生成/监测记录被就地改写）",
+      "result": "CLEAR",
+      "evidence": [
+        "本轮对 records/** 只增不改：新增 records/round7/monitoring-7001.json，既有记录零改动。",
+        "第六轮收尾已把「就地改写」这条路封死（零例外），ContractIntegrityTest#repositoryRecomputeChainIsLinked 与 RecordImmutabilityTest 持续执行，本轮均绿。"
+      ]
+    }
+  ],
+  "outcome": "PASS",
+  "notes": "第七轮把「运行正确」定义成可执行的两条判据：同一输入两次运行 trace 逐字节相同、不等时比对器给出第一处分歧。内核只依赖既有装配层（LoaderPipeline 的 convert/preflight 阶段），不接真实 Minecraft；trace 形态单独立 schema，UMIR schema 字段集未动。本轮无子 AI，M1/M5/M8 记为 NOT_APPLICABLE 并写明理由。"
+}

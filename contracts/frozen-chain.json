@@ -18,5 +18,11 @@
     "anchorSha256" : "8102cb3a03722a3bfe2a6637b2fbf99d56563ab8703982eb5443bd0c8f27f9c5",
     "previousEntrySha256" : "a87282f6e6057f676ac12ee5c4f947f06a32576814c496d43575d3de793e86f2",
     "reason" : "CLS-012 归档：新增 2 项、变更 2 项、移除 0 项——records/round6/rejection-6001.json 的 ADD_TEST 修正指令补上可解析的测试锚点（dev.unimute.contract.RecordImmutabilityTest#rewritingAHistoryRecordAndAppendingAnAmendmentInstructionIsRejected），同一次重算把本轮新增门禁的源码与测试纳入清单。"
+  }, {
+    "version" : "1.2.23",
+    "manifestSha256" : "5275c9b6db4edbcf83dc0130075c5a4024b9e30e704699fe4732498792af6a85",
+    "anchorSha256" : "b38066c28f1d1988828b1ad1b887a243ee334a64dd6cd4fdf5a6101a176abcda",
+    "previousEntrySha256" : "3f3a1b6d563f92e0cf0c70e51e6a15c63cfbbef93719203eae799da19d686b0b",
+    "reason" : "CLS-021 归档：新增 4 项、变更 2 项、移除 0 项——新增 schema/runtime-trace-v1.schema.json、src/test/java/dev/unimute/host/RuntimeKernelTest.java、records/round7/monitoring-7001.json 与 InjectMixin 样本，变更 contracts/clauses.json（新增 CLS-018…CLS-022）与 ModJarBuilder（追加一个构造方法）。"
   } ]
 }

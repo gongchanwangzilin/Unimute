@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.22",
+  "frozenVersion" : "1.2.23",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "CLS-012 归档：新增 2 项、变更 2 项、移除 0 项——records/round6/rejection-6001.json 的 ADD_TEST 修正指令补上可解析的测试锚点（dev.unimute.contract.RecordImmutabilityTest#rewritingAHistoryRecordAndAppendingAnAmendmentInstructionIsRejected），同一次重算把本轮新增门禁的源码与测试纳入清单。",
-    "added" : [ "src/test/java/dev/unimute/contract/RecordImmutabilityTest.java", "src/test/java/dev/unimute/decision/AmendmentRecordTest.java" ],
-    "changed" : [ "records/round6/rejection-6001.json（54510a513482dc12eaab958291e9a6970a2ae8da7dadf13589d698d3eae8e37b → 6cb0df391dd3a18c179b5b81b4e5914f3e39aa9c9cef79cb4e7cd5ece7885cf7）", "src/test/java/dev/unimute/contract/ContractIntegrityTest.java（538a140ce119fcea31df5ba711d059968027cb300027bf38699c52dc76345415 → 1b88170f676012f1eaf2ff71e8af0b184da4b7eb3223c9c438d579c039c6100e）" ],
+    "reason" : "CLS-021 归档：新增 4 项、变更 2 项、移除 0 项——新增 schema/runtime-trace-v1.schema.json、src/test/java/dev/unimute/host/RuntimeKernelTest.java、records/round7/monitoring-7001.json 与 InjectMixin 样本，变更 contracts/clauses.json（新增 CLS-018…CLS-022）与 ModJarBuilder（追加一个构造方法）。",
+    "added" : [ "records/round7/monitoring-7001.json", "schema/runtime-trace-v1.schema.json", "src/test/java/com/example/mixin/InjectMixin.java", "src/test/java/dev/unimute/host/RuntimeKernelTest.java" ],
+    "changed" : [ "contracts/clauses.json（1c607abb031fa6a63bb03d130b759d3085a62da3502d363ac4bfb3b63509c6f7 → 92874a7b09b2db6060bd0870992b47012be2db2068e69973cd9bd33e570a93a6）", "src/test/java/dev/unimute/testsupport/ModJarBuilder.java（593ab21c1c7b8212c87dfa09363a97cf07f99a2f234678ae09be067b9c04efec → a5070a334606e48e00bde8463a647e3092f48a7d5e906616a78aa0ee4d09b50c）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -23,10 +23,16 @@
     "added" : [ "src/test/java/dev/unimute/contract/RecordImmutabilityTest.java", "src/test/java/dev/unimute/decision/AmendmentRecordTest.java" ],
     "changed" : [ "records/round6/rejection-6001.json（54510a513482dc12eaab958291e9a6970a2ae8da7dadf13589d698d3eae8e37b → 6cb0df391dd3a18c179b5b81b4e5914f3e39aa9c9cef79cb4e7cd5ece7885cf7）", "src/test/java/dev/unimute/contract/ContractIntegrityTest.java（538a140ce119fcea31df5ba711d059968027cb300027bf38699c52dc76345415 → 1b88170f676012f1eaf2ff71e8af0b184da4b7eb3223c9c438d579c039c6100e）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "CLS-021 归档：新增 4 项、变更 2 项、移除 0 项——新增 schema/runtime-trace-v1.schema.json、src/test/java/dev/unimute/host/RuntimeKernelTest.java、records/round7/monitoring-7001.json 与 InjectMixin 样本，变更 contracts/clauses.json（新增 CLS-018…CLS-022）与 ModJarBuilder（追加一个构造方法）。",
+    "added" : [ "records/round7/monitoring-7001.json", "schema/runtime-trace-v1.schema.json", "src/test/java/com/example/mixin/InjectMixin.java", "src/test/java/dev/unimute/host/RuntimeKernelTest.java" ],
+    "changed" : [ "contracts/clauses.json（1c607abb031fa6a63bb03d130b759d3085a62da3502d363ac4bfb3b63509c6f7 → 92874a7b09b2db6060bd0870992b47012be2db2068e69973cd9bd33e570a93a6）", "src/test/java/dev/unimute/testsupport/ModJarBuilder.java（593ab21c1c7b8212c87dfa09363a97cf07f99a2f234678ae09be067b9c04efec → a5070a334606e48e00bde8463a647e3092f48a7d5e906616a78aa0ee4d09b50c）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
     "src/test/java/com/example/mixin/ExampleMixin.java" : [ "tick" ],
+    "src/test/java/com/example/mixin/InjectMixin.java" : [ "onTick" ],
     "src/test/java/com/example/mod/ExampleMod.java" : [ "onInitialize" ],
     "src/test/java/com/example/other/OtherMod.java" : [ "onInitialize" ],
     "src/test/java/com/example/other/mixin/OtherMixin.java" : [ "tick" ],
@@ -58,6 +64,7 @@
     "src/test/java/dev/unimute/host/LoaderMainTest.java" : [ "nonZipArtifactIsRefusedWithACodeInsteadOfBeingPassed", "printsTheModIdsAndSlotsAndExitsZeroWhenTheLoadIsPlanned", "printsTheUsageAndExitsTwoWhenAJarPathDoesNotExist", "printsTheUsageAndExitsTwoWhenNoArgumentIsGiven", "printsTheUsageAndExitsTwoWhenOnlyTheHostJarIsGiven", "refusesWithTheConcreteCodeAndTheFourBucketTallyWhenTheHostLacksTheTarget" ],
     "src/test/java/dev/unimute/host/LoaderPipelineTest.java" : [ "gapRefusalsAreCountedSeparatelyFromLoaderDefects", "modSideRefusalsDoNotEnterTheGapBucket", "planningIsDeterministic", "plansAModAgainstARealHostJar", "plansARealNeoForgeModThroughTheNeoForgePath", "plansNeoForgeModDeterministically", "refusesBeforePreflightWhenConversionIsIncomplete", "refusesThroughTheNeoForgeDependencyMappingWhenDeclarationsAreUnmapped", "refusesWhenArtifactCarriesBothLoaderMetadata", "refusesWhenArtifactCarriesNoLoaderMetadata", "refusesWhenTwoModsFightOverTheSameExclusiveSlot", "refusesWholeLoadWhenHostLacksTheInjectionTarget" ],
     "src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java" : [ "brokenMetadataCountsAsModDefectNotGap", "exclusiveSlotFightCountsAsConflictNotGap", "forgeArtifactWithoutAConverterCountsAsCapabilityGap", "healthyModIsPlannedAndProducesNoRefusal", "hostMissingTheTargetCountsAsCapabilityGapOnly", "incompleteMappingCountsAsLoaderDefectNotGap" ],
+    "src/test/java/dev/unimute/host/RuntimeKernelTest.java" : [ "differNamesTheFirstDivergenceWithBothValues", "illegalTransitionIsAttributedToTheLoaderDefect", "illegalTransitionsAreRefusedWithPhaseNames", "runsTheFixtureThroughEveryPhaseAndRecordsThePlan", "sameFixtureTwiceProducesByteIdenticalTrace", "traceCarriesNoTimestampOrAbsolutePath" ],
     "src/test/java/dev/unimute/preflight/EntrypointArgumentPreflightTest.java" : [ "assertUnlistedParameterIsRefused", "constructorDescriptorReturningSomethingElseIsRefusedAsMalformed", "descriptorThatIsNotAMethodDescriptorIsRefusedAsMalformed", "entrypointAskingForAnUnlistedTypeIsRefusedNamingTheMissingType", "entrypointTakingAJavaLangStringIsRefusedNamingTheType", "entrypointTakingAnUnknownThirdPartyTypeIsRefusedNamingTheType", "entrypointTakingBusAndContainerIsExplicitlyAdmittedThroughThePipeline", "preflightJudgmentFollowsTheProvidersDeclarationInsteadOfAnInternalList", "realArtifactWithoutParametersIsExplicitlyAdmitted", "twoModClassesStayAnExplicitAmbiguityRefusal" ],
     "src/test/java/dev/unimute/preflight/HostInjectionTargetTest.java" : [ "classPresenceAloneDoesNotResolveMember", "constructorsAndStaticInitializersAreOutOfScope", "corruptClassAbortsIndexingInsteadOfBeingSkipped", "emptyHostResolvesNothingAndStillConstructs", "indexIsDeterministicRegardlessOfEntryOrder", "indexesClassesDirectoryAsHost", "memberWithoutDescriptorIsRefusedNotGuessed", "preflightAcceptsWhenHostDeclaresTarget", "preflightRefusesWhenHostLacksTarget", "resolved", "resolvesDeclaredMethodInHostJar", "writeClassFiles" ],
     "src/test/java/dev/unimute/preflight/MixinPreflightTest.java" : [ "acceptedPlanIsDeterministicAndComplete", "allRefusalsAreReportedNotJustTheFirst", "eachModAlonePassesButTogetherConflict", "missingInjectionTargetRefusesLoadAsLoaderDefect", "nonExclusiveStrategiesDoNotConflict" ],
@@ -75,7 +82,7 @@
   },
   "files" : [ {
     "path" : "contracts/clauses.json",
-    "sha256" : "1c607abb031fa6a63bb03d130b759d3085a62da3502d363ac4bfb3b63509c6f7"
+    "sha256" : "92874a7b09b2db6060bd0870992b47012be2db2068e69973cd9bd33e570a93a6"
   }, {
     "path" : "contracts/verification-commands.json",
     "sha256" : "1685ed20bb9dc06c4133f3edce9dfd54bfc99a295b53ecb06991b11fd6f1394c"
@@ -125,6 +132,9 @@
     "path" : "records/round6/rejection-6001.json",
     "sha256" : "6cb0df391dd3a18c179b5b81b4e5914f3e39aa9c9cef79cb4e7cd5ece7885cf7"
   }, {
+    "path" : "records/round7/monitoring-7001.json",
+    "sha256" : "ecb3cb21c1d9a562de83b9c6a1ec2d7681227a94f9a664a0550dec19b6e862de"
+  }, {
     "path" : "schema/decision/amendment.schema.json",
     "sha256" : "3dafec44b0814c23fc5265dddd8e03e3fea1de951125a1bb4552b94c851b9d46"
   }, {
@@ -155,6 +165,9 @@
     "path" : "schema/decision/rejection.schema.json",
     "sha256" : "78bda482b1d9ea703ae24e4c662a802d62a589f5d3e32dab8fef92074cf4862a"
   }, {
+    "path" : "schema/runtime-trace-v1.schema.json",
+    "sha256" : "3dafa672f7ef5678ff219d188ea42154f53bd071ad1d33ac8cf37e6a5d58bdb2"
+  }, {
     "path" : "schema/umir-v1.schema.json",
     "sha256" : "f5d115277f979c63b032e7dc5041285fc638f5df26d212fbf49606aa3249d300"
   }, {
@@ -163,6 +176,9 @@
   }, {
     "path" : "src/test/java/com/example/mixin/ExampleMixin.java",
     "sha256" : "8972a438ef9583506f0d1cb50e5f4ffc4631b9c33c63213e15be1c3926db898f"
+  }, {
+    "path" : "src/test/java/com/example/mixin/InjectMixin.java",
+    "sha256" : "d4453b804141e920eb38c1dfbcfc07c2801b28f8405c51f9ed227366ccbd009a"
   }, {
     "path" : "src/test/java/com/example/mod/ExampleMod.java",
     "sha256" : "709f1284d3a6b8c46022924fa3fc0ef9b2d088cbd8c7dc9431a6b7e82cd08628"
@@ -257,6 +273,9 @@
     "path" : "src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java",
     "sha256" : "54167aeffc1cffa37823c89ee7f172deea36dc46ce7521314900fc3309092182"
   }, {
+    "path" : "src/test/java/dev/unimute/host/RuntimeKernelTest.java",
+    "sha256" : "2ce7e520dd1dc54512bcd1706e5ba24dae1a71d66eb50c5f488fd8a1fe5efc6e"
+  }, {
     "path" : "src/test/java/dev/unimute/preflight/EntrypointArgumentPreflightTest.java",
     "sha256" : "727067d3abfcafb346365a450bfe7bb21e49af1ac3369dc66ad4e228c40f0f93"
   }, {
@@ -279,7 +298,7 @@
     "sha256" : "caf9ee971e5385d564817fa1f240e456de60e5da83b0e223dd2a9b24d7253ce5"
   }, {
     "path" : "src/test/java/dev/unimute/testsupport/ModJarBuilder.java",
-    "sha256" : "593ab21c1c7b8212c87dfa09363a97cf07f99a2f234678ae09be067b9c04efec"
+    "sha256" : "a5070a334606e48e00bde8463a647e3092f48a7d5e906616a78aa0ee4d09b50c"
   }, {
     "path" : "src/test/java/dev/unimute/testsupport/Pipeline.java",
     "sha256" : "d1c059da29459161e245e58a05e98c4861093c3c34ecf46fe42d8ac81a5f4d5b"

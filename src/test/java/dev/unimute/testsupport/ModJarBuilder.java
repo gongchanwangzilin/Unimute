@@ -83,6 +83,37 @@ public final class ModJarBuilder {
         return write(directory, "examplemod-1.0.0.jar", entries);
     }
 
+    /** 与 minimalFabricMod 同一切片，但 Mixin 用 @Inject（INJECT 策略）：用来制造「只改一处注册」的 trace 差异。 */
+    public static Path fabricModWithInjectStrategy(Path directory) throws IOException {
+        Map<String, byte[]> entries = new LinkedHashMap<>();
+        entries.put("fabric.mod.json", utf8("""
+                {
+                  "schemaVersion": 1,
+                  "id": "examplemod",
+                  "version": "1.0.0",
+                  "name": "Example Mod",
+                  "entrypoints": {
+                    "main": ["com.example.mod.ExampleMod"]
+                  },
+                  "mixins": ["examplemod.mixins.json"],
+                  "depends": {
+                    "minecraft": ">=1.21 <1.22",
+                    "fabricloader": ">=0.15.0"
+                  }
+                }
+                """));
+        entries.put("examplemod.mixins.json", utf8("""
+                {
+                  "required": true,
+                  "package": "com.example.mixin",
+                  "mixins": ["InjectMixin"]
+                }
+                """));
+        entries.put("com/example/mod/ExampleMod.class", classBytes("com.example.mod.ExampleMod"));
+        entries.put("com/example/mixin/InjectMixin.class", classBytes("com.example.mixin.InjectMixin"));
+        return write(directory, "examplemod-1.0.0.jar", entries);
+    }
+
     public static Path otherMod(Path directory) throws IOException {
         Map<String, byte[]> entries = new LinkedHashMap<>();
         entries.put("fabric.mod.json", utf8(OTHER_METADATA));
@@ -305,7 +336,8 @@ public final class ModJarBuilder {
                 "com.example.mixin.ExampleMixin",
                 "com.example.mixin.AmbiguousMixin",
                 "com.example.other.OtherMod",
-                "com.example.other.mixin.OtherMixin");
+                "com.example.other.mixin.OtherMixin",
+                "com.example.mixin.InjectMixin");
     }
 
     private static byte[] utf8(String text) {

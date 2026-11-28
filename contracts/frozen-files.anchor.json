@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "f6bc3ba86ae2fb20910f88c86c8da258d5f0d362e04b56729c21c79f40cdfb2c",
+  "sha256" : "5275c9b6db4edbcf83dc0130075c5a4024b9e30e704699fe4732498792af6a85",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "CLS-012 归档：新增 2 项、变更 2 项、移除 0 项——records/round6/rejection-6001.json 的 ADD_TEST 修正指令补上可解析的测试锚点（dev.unimute.contract.RecordImmutabilityTest#rewritingAHistoryRecordAndAppendingAnAmendmentInstructionIsRejected），同一次重算把本轮新增门禁的源码与测试纳入清单。",
-  "chainVersion" : "1.2.22"
+  "lastChangeReason" : "CLS-021 归档：新增 4 项、变更 2 项、移除 0 项——新增 schema/runtime-trace-v1.schema.json、src/test/java/dev/unimute/host/RuntimeKernelTest.java、records/round7/monitoring-7001.json 与 InjectMixin 样本，变更 contracts/clauses.json（新增 CLS-018…CLS-022）与 ModJarBuilder（追加一个构造方法）。",
+  "chainVersion" : "1.2.23"
 }

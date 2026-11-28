@@ -70,58 +70,133 @@ public final class LoaderPipeline {
         }
     }
 
+    /** CONVERT / PREFLIGHT 两个阶段的输出：要么给出该阶段的产物，要么给出该阶段的拒绝记录。 */
+    public sealed interface Stage {
+        /** CONVERT 成功：UMIR 模组列表，按模组标识排序由调用方决定是否再排。 */
+        record Converted(List<UmIr.Mod> mods) implements Stage {}
+
+        /** PREFLIGHT 成功：确定性的静态计划。 */
+        record Planned(MixinPreflight.Plan plan) implements Stage {}
+
+        /** 该阶段拒绝：给出全部拒绝记录（定序），不返回部分产物。 */
+        record Refused(List<LoadRefusal> refusals) implements Stage {}
+    }
+
     public static Verdict loadAgainstHostJar(List<Path> modJars, Path hostJar) throws IOException {
         return new LoaderPipeline().load(modJars, JarInjectionTargetRegistry.fromHostJar(hostJar));
     }
 
-    public Verdict load(List<Path> modJars, InjectionTargetRegistry host) throws IOException {
+    /** 制品处理顺序：按文件名排序，空集合直接拒绝——顺序本身是确定性的一部分。 */
+    public static List<Path> ordered(List<Path> modJars) {
         if (modJars.isEmpty()) {
             throw new IllegalArgumentException("没有待加载的模组制品，拒绝在空集合上给出“通过”");
         }
-        List<Path> ordered = new ArrayList<>(modJars);
-        ordered.sort(Comparator.comparing(path -> path.getFileName().toString()));
+        List<Path> copy = new ArrayList<>(modJars);
+        copy.sort(Comparator.comparing(path -> path.getFileName().toString()));
+        return List.copyOf(copy);
+    }
 
+    /** CONVERT 阶段：制品 → UMIR。任一份制品被拒绝即整体拒绝（CLS-006）。 */
+    public Stage convert(List<Path> ordered) throws IOException {
         List<UmIr.Mod> mods = new ArrayList<>();
         for (Path path : ordered) {
-            SourceJar jar = SourceJar.open(path);
-            boolean fabric = jar.has(FABRIC_METADATA);
-            boolean neoForge = jar.has(NEOFORGE_METADATA);
-            boolean forge = jar.has(FORGE_METADATA);
-            if (forge && !fabric && !neoForge) {
-                return new Verdict.Refused(List.of(refuseUnsupportedSourceLoader(jar)));
+            Stage outcome = convertOne(path);
+            if (outcome instanceof Stage.Refused refused) {
+                return refused;
             }
-            if (fabric && neoForge) {
-                return new Verdict.Refused(List.of(refuseAmbiguousMetadata(jar)));
+            if (outcome instanceof Stage.Converted converted) {
+                mods.addAll(converted.mods());
+                continue;
             }
-            if (!fabric && !neoForge) {
-                return new Verdict.Refused(List.of(refuseMissingMetadata(jar)));
-            }
-            if (fabric) {
-                FabricConverter.Outcome outcome = fabricConverter.convert(jar);
-                if (outcome instanceof FabricConverter.Outcome.Refused refused) {
-                    return new Verdict.Refused(List.of(refused.refusal()));
-                }
-                mods.add(((FabricConverter.Outcome.Converted) outcome).ir());
-            } else {
-                NeoForgeConverter.Outcome outcome = neoForgeConverter.convert(jar);
-                if (outcome instanceof NeoForgeConverter.Outcome.Refused refused) {
-                    return new Verdict.Refused(List.of(refused.refusal()));
-                }
-                mods.add(((NeoForgeConverter.Outcome.Converted) outcome).ir());
-            }
+            throw new IllegalStateException("单制品转换只能返回 Converted 或 Refused，实际 " + outcome);
         }
+        return new Stage.Converted(List.copyOf(mods));
+    }
 
+    private Stage convertOne(Path path) throws IOException {
+        SourceJar jar = SourceJar.open(path);
+        boolean fabric = jar.has(FABRIC_METADATA);
+        boolean neoForge = jar.has(NEOFORGE_METADATA);
+        boolean forge = jar.has(FORGE_METADATA);
+        if (forge && !fabric && !neoForge) {
+            return new Stage.Refused(List.of(refuseUnsupportedSourceLoader(jar)));
+        }
+        if (fabric && neoForge) {
+            return new Stage.Refused(List.of(refuseAmbiguousMetadata(jar)));
+        }
+        if (!fabric && !neoForge) {
+            return new Stage.Refused(List.of(refuseMissingMetadata(jar)));
+        }
+        if (fabric) {
+            FabricConverter.Outcome outcome = fabricConverter.convert(jar);
+            if (outcome instanceof FabricConverter.Outcome.Refused refused) {
+                return new Stage.Refused(List.of(refused.refusal()));
+            }
+            if (outcome instanceof FabricConverter.Outcome.Converted converted) {
+                return new Stage.Converted(List.of(converted.ir()));
+            }
+            return new Stage.Refused(List.of(refuseUnknownOutcome(jar, outcome)));
+        }
+        NeoForgeConverter.Outcome outcome = neoForgeConverter.convert(jar);
+        if (outcome instanceof NeoForgeConverter.Outcome.Refused refused) {
+            return new Stage.Refused(List.of(refused.refusal()));
+        }
+        if (outcome instanceof NeoForgeConverter.Outcome.Converted converted) {
+            return new Stage.Converted(List.of(converted.ir()));
+        }
+        return new Stage.Refused(List.of(refuseUnknownOutcome(jar, outcome)));
+    }
+
+    /** PREFLIGHT 阶段：入口点参数 → 注入目标 → 冲突。顺序固定，任一步拒绝即整体拒绝。 */
+    public Stage preflight(List<UmIr.Mod> mods, InjectionTargetRegistry host) {
         EntrypointArgumentPreflight.Result arguments = entrypointArguments.check(mods, entrypointArgumentProvider);
         if (arguments instanceof EntrypointArgumentPreflight.Result.Refused refused) {
-            return new Verdict.Refused(refused.refusals());
+            return new Stage.Refused(refused.refusals());
         }
-
         MixinPreflight.Result result = preflight.check(mods, host);
         if (result instanceof MixinPreflight.Result.Refused refused) {
+            return new Stage.Refused(refused.refusals());
+        }
+        if (result instanceof MixinPreflight.Result.Accepted accepted) {
+            return new Stage.Planned(accepted.plan());
+        }
+        return new Stage.Refused(List.of(refuseUnknownOutcome(mods.get(0).artifact().fileName(), result)));
+    }
+
+    public Verdict load(List<Path> modJars, InjectionTargetRegistry host) throws IOException {
+        Stage converted = convert(ordered(modJars));
+        if (converted instanceof Stage.Refused refused) {
             return new Verdict.Refused(refused.refusals());
         }
-        List<String> modIds = mods.stream().map(mod -> mod.mod().id()).toList();
-        return new Verdict.Planned(modIds, ((MixinPreflight.Result.Accepted) result).plan());
+        if (!(converted instanceof Stage.Converted convertedMods)) {
+            return new Verdict.Refused(List.of(refuseUnknownOutcome("load", converted)));
+        }
+        Stage planned = preflight(convertedMods.mods(), host);
+        if (planned instanceof Stage.Refused refused) {
+            return new Verdict.Refused(refused.refusals());
+        }
+        if (!(planned instanceof Stage.Planned accepted)) {
+            return new Verdict.Refused(List.of(refuseUnknownOutcome("load", planned)));
+        }
+        List<String> modIds =
+                convertedMods.mods().stream().map(mod -> mod.mod().id()).toList();
+        return new Verdict.Planned(modIds, accepted.plan());
+    }
+
+    /**
+     * 结果类型的未知分支：CONVERT / PREFLIGHT 的实现被替换却忘了登记新分支时，
+     * 必须在装配层响亮失败，而不是让某个默认值继续跑。
+     */
+    private LoadRefusal refuseUnknownOutcome(Object subject, Object outcome) {
+        return Refusals.refuse(new FailureClassifier.Draft(
+                "STAGE_OUTCOME_UNKNOWN",
+                "loader-pipeline",
+                "CLS-018",
+                "装配层收到未登记的阶段结果类型 " + outcome.getClass().getName()
+                        + "（subject=" + subject + "）：阶段的返回值必须落在 Converted / Planned / Refused 之一，"
+                        + "未知形态不允许继续执行",
+                new Attribution.LoaderInternal(
+                        "loader-pipeline", "阶段返回值必须属于契约声明的结果类型集合", true)));
     }
 
     /**

@@ -297,25 +297,34 @@ class ContractIntegrityTest {
                 List.of());
     }
 
-    /** 历史记录只增不改：就地改写必须被拒绝，只有 AMEND_RECORD 点名时才放行。 */
+    /**
+     * 历史记录只增不改，零例外：就地改写被拒绝；追加一条带 AMEND_RECORD 指令的记录也不放行
+     * （旧机制曾能从任意记录收集该指令、并用子串匹配自由文本给任意历史记录开豁免）。
+     */
     @Test
     void recordRewritesAreRejectedUnlessAmended(@TempDir Path directory) throws IOException {
         Path records = Files.createDirectories(directory.resolve("records/round9"));
-        Files.writeString(records.resolve("monitoring-9001.json"), "{\"outcome\":\"FAIL\"}");
+        Path monitoring = records.resolve("monitoring-9001.json");
+        Files.writeString(monitoring, "{\"recordType\":\"MONITORING\",\"recordId\":\"MON-9001\",\"outcome\":\"FAIL\"}");
 
         IllegalArgumentException refused = assertThrows(
                 IllegalArgumentException.class,
                 () -> ContractFreezer.requireNoRecordRewrites(
-                        List.of("records/round9/monitoring-9001.json"), directory));
+                        List.of("records/round9/monitoring-9001.json")));
         assertTrue(refused.getMessage().contains("只增不改"), refused.getMessage());
 
+        Files.writeString(monitoring, "{\"recordType\":\"MONITORING\",\"recordId\":\"MON-9001\",\"outcome\":\"PASS\"}");
         Files.writeString(
                 records.resolve("rejection-9001.json"),
                 """
-                {"recordType":"REJECTION","corrections":[{"action":"AMEND_RECORD",
+                {"recordType":"REJECTION","recordId":"REJ-9001","corrections":[{"action":"AMEND_RECORD",
                   "target":"records/round9/monitoring-9001.json 的勘误"}]}
                 """);
-        ContractFreezer.requireNoRecordRewrites(List.of("records/round9/monitoring-9001.json"), directory);
+        IllegalArgumentException stillRefused = assertThrows(
+                IllegalArgumentException.class,
+                () -> ContractFreezer.requireNoRecordRewrites(
+                        List.of("records/round9/monitoring-9001.json")));
+        assertTrue(stillRefused.getMessage().contains("AMENDMENT"), stillRefused.getMessage());
     }
 
     /** 删除既有测试方法必须点名方法名，而不是只给一条哈希失配。 */

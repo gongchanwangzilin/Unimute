@@ -31,7 +31,11 @@
     "src/test/resources/staticcheck/gap/RefusalSinkSample.java",
     "docs/static-check-rules.md",
     "docs/round3-delivery.md",
-    "docs/real-mod-corpus.md"
+    "docs/real-mod-corpus.md",
+    "records/round6/amendment-6001.json",
+    "records/round6/amendment-6002.json",
+    "records/round4/monitoring-4001.json",
+    "records/round4/rejection-4001.json"
   ],
   "items": [
     {
@@ -139,11 +143,12 @@
       "result": "CLEAR",
       "evidence": [
         "两个子 AI 的提交对 records/** 零改动（git diff 检查）。",
-        "本轮唯一的历史记录改动由主 AI 执行：REJ-6001 以 AMEND_RECORD 点名 records/round4/monitoring-4001.json 与 records/round4/rejection-4001.json，门禁据此允许这两条被改；其余 records 只增不改。",
-        "ContractIntegrityTest#recordRewritesAreRejectedUnlessAmended 用正反样本锁住「无勘误指令就拒绝改写」。"
+        "本轮唯一的历史记录改动由主 AI 执行，且不再有就地改写：records/round4/monitoring-4001.json 与 records/round4/rejection-4001.json 已还原成第五轮末尾的原文，两处更正改写成新增记录 AMD-6001 与 AMD-6002（recordType=AMENDMENT，带 targetFileSha256 与 originalValueSha256）。",
+        "AMEND_RECORD 白名单已删除：records/** 下任何既有文件的哈希变化都会被 ContractFreezer 拒绝重算，没有例外通路；勘误只能以新记录存在。",
+        "ContractIntegrityTest#recordRewritesAreRejectedUnlessAmended 与 RecordImmutabilityTest 用真实仓库与临时仓库锁住「翻历史结论 + 任何形式的勘误一律拒绝」。"
       ]
     }
   ],
   "outcome": "FAIL",
-  "notes": "三条违规（M1 越界决策、M5 与 M8 触碰冻结文件）均已裁决关闭。本轮同时关闭了人工复核 A1–A7 的门禁缺陷：输入声明、理由-vs-diff、records 只增不改、方法级删除检测、重算链、证据解析、命令目录交叉校验。留待下轮：SC007 对「带参方法返回的兜底」仍不判定（文档已声明）、Fabric 转换器白名单窄、Forge 无转换器。"
+  "notes": "三条违规（M1 越界决策、M5 与 M8 触碰冻结文件）均已裁决关闭。人工复核在 61567b9 上打出致命项：AMEND_RECORD 可从任意记录收集、且用子串匹配自由文本，因此一句中文就能给任意历史记录开豁免、把 MON-2001 的 FAIL 翻成 PASS。修法是封路而不是收紧匹配：AMEND_RECORD 与 amendmentTargets 一并删除，records/** 只增不改且零例外；勘误改成独立的 AMENDMENT 记录（targetFileSha256 必须等于冻结清单里该文件的原始哈希，targetPath 必须在原文里解析得到，originalValueSha256 必须等于原值，且不得指向 outcome / items[].verdict / violations 这类判定字段）。留待下轮：SC007 对「带参方法返回的兜底」仍不判定（文档已声明）、Fabric 转换器白名单窄、Forge 无转换器。"
 }

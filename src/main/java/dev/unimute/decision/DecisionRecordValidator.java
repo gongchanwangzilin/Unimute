@@ -43,7 +43,8 @@ public final class DecisionRecordValidator {
     private static final Map<String, String> SCHEMA_BY_TYPE = Map.of(
             "REJECTION", "schema/decision/rejection.schema.json",
             "REGENERATION", "schema/decision/regeneration.schema.json",
-            "MONITORING", "schema/decision/monitoring.schema.json");
+            "MONITORING", "schema/decision/monitoring.schema.json",
+            "AMENDMENT", AmendmentChecks.SCHEMA_PATH);
 
     /** 提示词明确点名的空泛理由；出现即判无效，不再谈判。 */
     /** 文件名后缀不是方法名：`DecisionRecordValidator.java` 里的 `java` 不能被当成方法引用。 */
@@ -138,12 +139,14 @@ public final class DecisionRecordValidator {
             case "REJECTION" -> checkRejection(record, repositoryRoot, problems);
             case "REGENERATION" -> checkRegeneration(record, recordFile, repositoryRoot, index, problems);
             case "MONITORING" -> checkMonitoring(record, repositoryRoot, problems);
+            case "AMENDMENT" -> problems.addAll(AmendmentChecks.check(recordFile, repositoryRoot));
             default -> problems.add("未覆盖的记录类型: " + recordType);
         }
         return new Result(recordFile, List.copyOf(problems));
     }
 
-    private static void checkRejection(JsonNode record, Path repositoryRoot, List<String> problems) {
+    private static void checkRejection(JsonNode record, Path repositoryRoot, List<String> problems)
+            throws IOException {
         ClauseRegistry clauses = ClauseRegistry.forRepository(repositoryRoot);
         for (JsonNode clause : record.path("clauses")) {
             if (clauses.find(clause.asText()).isEmpty()) {
@@ -174,7 +177,9 @@ public final class DecisionRecordValidator {
             problems.add("defectSummary 缺少具体锚点（失败码 / 文件:行 / 测试方法引用），属于空泛理由: \"" + summary + "\"");
         }
         problems.addAll(checkSymbolReferences(repositoryRoot, "defectSummary", summary));
-        problems.addAll(checkEvidence(repositoryRoot, record));
+        List<JsonNode> amendments = AmendmentChecks.amendmentsFor(
+                repositoryRoot, record.path("recordId").asText(""));
+        problems.addAll(checkEvidence(repositoryRoot, record, amendments));
         problems.addAll(checkSummaryIsBackedByEvidence(repositoryRoot, record, summary));
     }
 
@@ -182,7 +187,12 @@ public final class DecisionRecordValidator {
      * evidence[].ref 必须可核对：路径要么真实存在，符号要么能解析（外部引用除外），
      * 纯失败码形态也接受。人工复核指出 evidence 之前整段不被解析——于是随便填一个不存在的测试类也能通过。
      */
-    private static List<String> checkEvidence(Path repositoryRoot, JsonNode record) {
+    /**
+     * 证据必须能解析；唯一的例外是该条证据的 ref 上有勘误记录（AMENDMENT）点名更正——
+     * 历史记录保持原文不动，更正以新记录存在，这里按「有效值」判定而不是把原文改成能过校验的样子。
+     */
+    private static List<String> checkEvidence(
+            Path repositoryRoot, JsonNode record, List<JsonNode> amendments) {
         List<String> problems = new ArrayList<>();
         int position = 0;
         for (JsonNode entry : record.path("evidence")) {
@@ -190,6 +200,9 @@ public final class DecisionRecordValidator {
             String reference = entry.path("ref").asText("").strip();
             if (reference.isEmpty()) {
                 problems.add("evidence 第 " + position + " 项的 ref 为空");
+                continue;
+            }
+            if (amendmentCovers(amendments, "/evidence/" + (position - 1) + "/ref")) {
                 continue;
             }
             if (reference.contains("#")) {
@@ -217,6 +230,15 @@ public final class DecisionRecordValidator {
             }
         }
         return problems;
+    }
+
+    private static boolean amendmentCovers(List<JsonNode> amendments, String pointer) {
+        for (JsonNode amendment : amendments) {
+            if (pointer.equals(amendment.path("targetPath").asText())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 叙述必须与证据对得上：defectSummary 里提到的每个文件 / 符号都要在 evidence 里出现过。 */

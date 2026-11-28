@@ -1,0 +1,16 @@
+{
+  "recordType": "AMENDMENT",
+  "recordId": "AMD-6001",
+  "round": 6,
+  "targetRecord": "MON-4001",
+  "targetPath": "/notes",
+  "targetFileSha256": "2dc8e1eb1e8d5597a94c6c9c757146b54dd7f65b3f0e57a90392f39ef7f403b1",
+  "originalValueSha256": "8f2394812e695709f66d4c4ee9d0f4e05171d35374ce07790ebf13f2b6ddfdf5",
+  "statement": "MON-4001 的 notes 里「冻结清单新增 10 项、变更 11 项、移除 0 项」是错的：按 contracts/frozen-files.json 的 path+sha256 在 23bf9ba → d9808da 之间逐条复算是「新增 16、变更 13、移除 0」，1aecbe2 → d9808da 是「新增 14、变更 13、移除 0」。原文保留在上一条记录里不动，本勘误给出正确数字。",
+  "reason": "错误来自把两次重算的增删数字记混；复核时按清单条目的 path 与 sha256 在两个提交之间重新求差集得出，不依赖任何人的口头结论。",
+  "decisionFieldsTouched": false,
+  "producer": {
+    "role": "MAIN_AI",
+    "ref": "main-ai/round6"
+  }
+}

@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://unimute.dev/schema/decision/amendment.schema.json",
+  "title": "勘误记录 v1（AMENDMENT）",
+  "description": "对已冻结记录的字段级更正。勘误不能改写原文件（records/** 只增不改、零例外），只能作为新记录存在：targetFileSha256 必须等于契约冻结清单里该文件的原始哈希，targetPath 必须能在原文里解析得到，originalValueSha256 必须等于该路径原值的哈希。判定字段（outcome、items[].verdict、violations）不可被勘误覆盖，只能补充说明。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "recordType",
+    "recordId",
+    "round",
+    "producer",
+    "targetRecord",
+    "targetPath",
+    "targetFileSha256",
+    "originalValueSha256",
+    "statement",
+    "reason",
+    "decisionFieldsTouched"
+  ],
+  "properties": {
+    "recordType": { "const": "AMENDMENT" },
+    "recordId": { "type": "string", "pattern": "^AMD-[0-9]{4,}$" },
+    "round": { "type": "integer", "minimum": 1 },
+    "producer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "ref"],
+      "properties": {
+        "role": { "enum": ["MAIN_AI", "SUB_AI"] },
+        "ref": { "type": "string", "minLength": 1 }
+      }
+    },
+    "targetRecord": {
+      "description": "被更正记录的 recordId，例如 MON-4001。",
+      "type": "string",
+      "pattern": "^(MON|REJ|REG|AMD)-[0-9]{4,}$"
+    },
+    "targetPath": {
+      "description": "JSON Pointer，精确到被更正的字段，例如 /notes 或 /evidence/0/ref。",
+      "type": "string",
+      "pattern": "^/.+"
+    },
+    "targetFileSha256": {
+      "description": "目标记录在契约冻结清单里登记的原始哈希：改动过之后再补勘误无法通过这一条。",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "originalValueSha256": {
+      "description": "targetPath 处原值的哈希，证明勘误针对的是原文而不是事后编造的值。",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "statement": {
+      "description": "更正后的陈述（正确的值或事实）。",
+      "type": "string",
+      "minLength": 1
+    },
+    "reason": {
+      "description": "为什么原文是错的、错在哪里。",
+      "type": "string",
+      "minLength": 1
+    },
+    "decisionFieldsTouched": {
+      "description": "必须为 false：勘误不得落在 outcome / items[].verdict / violations 上。",
+      "const": false
+    }
+  }
+}

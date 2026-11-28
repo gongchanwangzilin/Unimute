@@ -6,5 +6,17 @@
     "anchorSha256" : "0b202e6cd9fa44ff309ae0df5804ba49aa64c5c8c338c2d523b42a10b149d170",
     "previousEntrySha256" : "",
     "reason" : "CLS-016 归档：新增 9 项、变更 9 项、移除 0 项——新增 records/round6/monitoring-6001.json（第六轮监测记录）与 5 个静态检查样本、3 个测试类（LoaderMainTest / CommandCatalogTest 等），变更 ContractIntegrityTest.java（重算链校验、理由-vs-diff、方法级删除检测）、SealedFailureBranchTest.java、NeoForgeConverterTest.java、EntrypointArgumentPreflightTest.java、RealArtifactTest.java、StaticCheckRulesTest.java、ProductionPathCodesTest.java 与对应样本，全部是本轮门禁硬化与静态规则修复的实测。"
+  }, {
+    "version" : "1.2.21",
+    "manifestSha256" : "6aa7b650bd03aab1b7c9a115b8f12a7fa25d830100979723815b7f4a08b0aea7",
+    "anchorSha256" : "d830e46be7f64ed247d9e0a0d6de8ca574852869550815ceef6081510d18b0ef",
+    "previousEntrySha256" : "37297ec29575eafc9d4237ff8d1bbf13180291f7a39c5e4865f7de006d78317a",
+    "reason" : "CLS-012 归档：新增 3 项、变更 5 项、移除 0 项——records/round4/monitoring-4001.json 与 records/round4/rejection-4001.json 还原成第五轮原文，两处更正改写成新增记录 records/round6/amendment-6001.json、records/round6/amendment-6002.json；新增 schema/decision/amendment.schema.json 与 CLS-023，records/round6 两条记录随之改写，并声明 AMEND_RECORD 本次之后删除。"
+  }, {
+    "version" : "1.2.22",
+    "manifestSha256" : "f6bc3ba86ae2fb20910f88c86c8da258d5f0d362e04b56729c21c79f40cdfb2c",
+    "anchorSha256" : "8102cb3a03722a3bfe2a6637b2fbf99d56563ab8703982eb5443bd0c8f27f9c5",
+    "previousEntrySha256" : "a87282f6e6057f676ac12ee5c4f947f06a32576814c496d43575d3de793e86f2",
+    "reason" : "CLS-012 归档：新增 2 项、变更 2 项、移除 0 项——records/round6/rejection-6001.json 的 ADD_TEST 修正指令补上可解析的测试锚点（dev.unimute.contract.RecordImmutabilityTest#rewritingAHistoryRecordAndAppendingAnAmendmentInstructionIsRejected），同一次重算把本轮新增门禁的源码与测试纳入清单。"
   } ]
 }

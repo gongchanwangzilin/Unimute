@@ -92,7 +92,7 @@ public final class ContractFreezer {
         }
 
         requireReasonMatchesDiff(reason, added, changedRaw, removed);
-        requireNoRecordRewrites(changedRaw, repositoryRoot);
+        requireNoRecordRewrites(changedRaw);
 
         String manifestVersion = nextVersion(readManifestVersion(repositoryRoot));
         LastChange lastChange = new LastChange(reason.trim(), List.copyOf(added), List.copyOf(changed), List.copyOf(removed));
@@ -143,30 +143,26 @@ public final class ContractFreezer {
     }
 
     /**
-     * records/** 只增不改：既有决策记录被就地改写即拒绝重算；唯一例外是该记录被一份 AMEND_RECORD 修正指令点名
-     * （勘误走修正指令，不走「重算一次就洗白」）。
+     * records/** 只增不改，**零例外**：任何既有记录的哈希变化都拒绝重算。
+     *
+     * <p>为什么不给「勘误」留白名单：曾经的白名单从 records/ 下任意记录收集 AMEND_RECORD 指令、并用子串匹配自由文本，
+     * 于是一句中文就能给任意历史记录开豁免——把已经冻结的监测结论从 FAIL 改成 PASS 也能过门禁（第六轮人工复核实测）。
+     * 豁免通路本身就是漏洞，所以整条路封掉。
+     *
+     * <p>勘误只能以**新记录**存在：{@code recordType: "AMENDMENT"}，带 {@code targetFileSha256}（必须是清单里登记的原始哈希）、
+     * {@code targetPath}（必须能在原文里解析）、{@code originalValueSha256}（必须等于原值），由
+     * {@link dev.unimute.decision.AmendmentChecks} 校验、{@link dev.unimute.decision.EffectiveRecords} 负责读取侧叠加。
      */
-    static void requireNoRecordRewrites(List<String> changedPaths, Path repositoryRoot) throws IOException {
-        Set<String> amended = amendmentTargets(repositoryRoot);
+    static void requireNoRecordRewrites(List<String> changedPaths) {
         List<String> offenders = new ArrayList<>();
         for (String path : changedPaths) {
-            if (!path.startsWith("records/")) {
-                continue;
-            }
-            boolean covered = false;
-            for (String target : amended) {
-                if (target.contains(path)) {
-                    covered = true;
-                    break;
-                }
-            }
-            if (!covered) {
+            if (path.startsWith("records/")) {
                 offenders.add(path);
             }
         }
         if (!offenders.isEmpty()) {
-            throw new IllegalArgumentException("records/** 只增不改：这些历史记录被就地改写且没有 AMEND_RECORD 修正指令点名它们: "
-                    + offenders);
+            throw new IllegalArgumentException("records/** 只增不改（零例外）：这些既有记录被就地改写: " + offenders
+                    + "；勘误请新增 recordType=AMENDMENT 的记录，而不是改写历史文件");
         }
     }
 
@@ -253,26 +249,6 @@ public final class ContractFreezer {
                     + "）与当前锚文件（" + anchorHash + "）不一致——锚文件被手工改动过");
         }
         return problems;
-    }
-
-    /** 全部 AMEND_RECORD 修正指令点名的记录路径（勘误白名单）。 */
-    private static Set<String> amendmentTargets(Path repositoryRoot) throws IOException {
-        Set<String> targets = new TreeSet<>();
-        Path records = repositoryRoot.resolve("records");
-        if (!Files.isDirectory(records)) {
-            return targets;
-        }
-        try (Stream<Path> files = Files.walk(records)) {
-            for (Path file : files.filter(path -> path.toString().endsWith(".json")).sorted().toList()) {
-                JsonNode record = JsonSchemaLite.readJson(file);
-                for (JsonNode correction : record.path("corrections")) {
-                    if ("AMEND_RECORD".equals(correction.path("action").asText())) {
-                        targets.add(correction.path("target").asText(""));
-                    }
-                }
-            }
-        }
-        return targets;
     }
 
     private static Map<String, Integer> declaredCounts(String reason) {

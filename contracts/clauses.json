@@ -276,6 +276,33 @@
           "ref": "dev.unimute.contract.DeliveryDocLabelTest#unlabelledStatsTableIsRejected"
         }
       ]
+    },
+    {
+      "id": "CLS-023",
+      "title": "记录不可改写，勘误只能新增",
+      "statement": "records/** 只增不改，零例外：任何既有记录的内容哈希变化都由重算门禁直接拒绝，没有任何豁免指令。勘误必须以 recordType=AMENDMENT 的新记录存在，并携带 targetFileSha256（必须等于契约冻结清单里该文件的原始哈希）、targetPath（必须能在原文里解析到）与 originalValueSha256（必须等于该路径原值的哈希）。判定字段 outcome、items[].verdict、violations 不可被勘误覆盖：读取侧只能把勘误作为说明叠加在原文之上，判定结论永远取原文。",
+      "enforcedBy": [
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.contract.RecordImmutabilityTest#rewritingAHistoryRecordAndAppendingAnAmendmentInstructionIsRejected"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.contract.RecordImmutabilityTest#rewritingWithoutAnyInstructionIsRejectedToo"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.decision.AmendmentRecordTest#amendmentWhoseTargetHashIsNotTheFrozenOneIsRefused"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.decision.AmendmentRecordTest#amendmentThatTouchesAVerdictIsRefused"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.decision.AmendmentRecordTest#legitimateAmendmentsAreReadableAsOriginalPlusStatement"
+        }
+      ]
     }
   ]
 }

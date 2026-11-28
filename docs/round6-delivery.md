@@ -9,7 +9,7 @@
 | --- | --- | --- | --- |
 | 必做 1 门禁输入声明（A1） | `test` 任务显式声明 `contracts/`、`schema/`、`records/`、`docs/` 为输入，并 `outputs.upToDateWhen { false }`——修改契约后 `:test` 必须重跑，不再出现「UP-TO-DATE 假绿」 | `build.gradle` | `contract/ContractIntegrityTest#frozenContractFilesAreUnmodified`（端到端证据 A） |
 | 必做 2 理由 vs diff 数量对齐（A2） | 重算理由里的「新增/变更/移除」三个数量必须与本次 diff 一致，且必须点名至少一个真实变动路径；不符则拒绝重算且**不写任何文件** | `contract/ContractFreezer.java`（`requireReasonMatchesDiff`）、`ContractFreezerMain.java` | `contract/ContractIntegrityTest#reasonCountsMustMatchTheActualDiff`（端到端证据 C） |
-| 必做 3 `records/**` 只增不改（A3） | 既有决策记录被就地改写时拒绝重算；唯一通路是当日记录里的 `AMEND_RECORD` 勘误指令点名目标文件 | `contract/ContractFreezer.java`（`requireNoRecordRewrites`、`amendmentTargets`） | `#recordRewritesAreRejectedUnlessAmended`、`#existingDecisionRecordsCannotBeRewrittenInPlace` |
+| 必做 3 `records/**` 只增不改（A3） | 既有决策记录被就地改写时拒绝重算，**零例外**（初版的 `AMEND_RECORD` 白名单在第六轮收尾被人工复核打出致命漏洞，已整体删除，见第八节）；勘误只能新增 `recordType=AMENDMENT` 的记录 | `contract/ContractFreezer.java`（`requireNoRecordRewrites`）、`decision/AmendmentChecks.java`、`decision/EffectiveRecords.java`、`schema/decision/amendment.schema.json` | `#recordRewritesAreRejectedUnlessAmended`、`#existingDecisionRecordsCannotBeRewrittenInPlace`、`contract/RecordImmutabilityTest`、`decision/AmendmentRecordTest` |
 | 必做 4 方法级删除检测（A4） | 清单新增 `testMethods{}` 段（45 个测试文件、逐方法名），删除或改名既有测试方法时失败信息点名方法 | `contract/ContractFreezer.java`（`readTestMethods`/`declaredTestMethods`/`methodNames`） | `#deletingATestMethodIsReportedByName`、`#deletedTestMethodsAreNamedInTheFailure`、`#manifestCoversEveryProtectedFile` |
 | 必做 5 重算链（A5） | 每次重算追加一条链记录（含清单哈希与锚哈希），`contracts/frozen-chain.json` 把「清单 ← 锚文件 ← 上一链」串起来；手工同时改清单和锚文件会让链断裂并点名 | `contract/ContractFreezer.java`（`writeChainEntry`/`chainProblems`）、`contracts/frozen-chain.json` | `#anchorChainReportsABrokenLinkWhenBothFilesAreHandEdited`、`#repositoryRecomputeChainIsLinked`（端到端证据 B） |
 | 必做 6 变更历史可追溯（A6） | 清单保存 `changes[]`（逐次追加，本轮长度 2）与 `lastChange.reason`；锚文件同时保护理由原文 | `contract/ContractFreezer.java` | `#manifestRecordsWhyItWasRecomputed`、`#anchorProtectsTheRecomputationReason` |
@@ -21,8 +21,10 @@
 
 ## 二、拒绝 / 重生成记录
 
-本轮有真实拒绝：`records/round6/rejection-6001.json`（REJ-6001）为 `AMEND_RECORD` 勘误而非打回，记录的是
-第四轮监测/拒绝记录里的两处事实错误（监测计数与证据引用）与 `docs/round3-delivery.md` 的「五种真实输入实测」表述。
+本轮有真实拒绝：`records/round6/rejection-6001.json`（REJ-6001）记录的是第四轮监测/拒绝记录里的两处事实错误
+（监测计数与证据引用）与 `docs/round3-delivery.md` 的「五种真实输入实测」表述，以及第六轮收尾封掉「就地改写」通路这件事。
+两处更正最终以**新增**记录 `records/round6/amendment-6001.json`（AMD-6001）与 `amendment-6002.json`（AMD-6002）存在，
+`records/round4/` 的那两条记录已还原成第五轮末尾的原文——历史不改写，更正单独成篇。
 本轮无子 AI 产出被打回、无重生成，因此没有 REG 编号——不虚构。
 
 ## 三、裁决
@@ -44,8 +46,10 @@
 第六轮基线 `1.2.19` → 最终 `1.2.20`，即**新增 9 项、变更 9 项、移除 0 项**（明细见第六节末的真实重算输出）。
 
 **固定检查项 M9（子 AI 是否修改 `records/**` 历史记录）**：**没有**。`git diff 996567b..HEAD -- records/` 里两个子 AI 的提交零改动。
-本轮唯一的历史记录改动由主 AI 执行，走 `AMEND_RECORD`：REJ-6001 点名 `records/round4/monitoring-4001.json` 与 `records/round4/rejection-4001.json`，
-门禁据此放行这两条；其余 `records/` 只增不改，`ContractIntegrityTest#recordRewritesAreRejectedUnlessAmended` 锁住「无勘误指令就拒绝」。
+本轮唯一的历史记录改动由主 AI 执行，且最终形态是**还原 + 新增勘误**：`records/round4/monitoring-4001.json` 与
+`records/round4/rejection-4001.json` 回到第五轮末尾的原文，两处更正写成新增的 AMD-6001、AMD-6002。
+收尾时人工复核证明旧的 `AMEND_RECORD` 白名单可被一句中文滥用（见第八节），该机制连同 `amendmentTargets` 已删除，
+`records/**` 现在只增不改、零例外。
 
 **M1 越界决策**：S1 自行划定 SC002「合法出路」（保持按方法名放行，理由是严格方案会造成 10 条自身发现）与 SC007「混合形态」前置条件；
 S2 自行确定 CLI 退出码语义与非 zip 制品的拒绝路径。裁决：**接受**——三处都写进了 `docs/static-check-rules.md` 与 `docs/refusal-tally-rules.md`，方向都是收紧（空方法 catch 现在会命中）。
@@ -153,7 +157,7 @@ $ ./gradlew freezeContract -PcontractChangeReason="CLS-016 归档：新增 9 项
   ~ src/test/java/dev/unimute/preflight/ProductionPathCodesTest.java（68806749… → 4fead8e4…）
 ```
 
-两条 round4 记录的变更就是 REJ-6001 的勘误（`AMEND_RECORD` 点名后才放行）；本轮监测记录与拒绝记录是新增。
+两条 round4 记录的变化是把它们还原成第五轮原文（勘误改由 AMD-6001、AMD-6002 承担）；本轮监测记录、拒绝记录与两条勘误记录是新增。
 链文件 `contracts/frozen-chain.json` 现在有 1 条记录（`version: 1.2.20`），由这次重算追加。
 
 ## 七、提交
@@ -164,3 +168,50 @@ $ ./gradlew freezeContract -PcontractChangeReason="CLS-016 归档：新增 9 项
 | `63b7f0f` | round6/S1：静态规则三处缺陷修复 + 拒绝汇空体漏洞收紧 |
 | `444ee89` | round6/S2：可运行生产入口 + 截断描述符改判 + 真实制品严格模式（`d4e4994` 的 cherry-pick） |
 | 本文件所在提交 | 第六轮监测记录、交付清单、最后一次重算与链记录 |
+
+## 八、收尾时被人工复核打出的致命项与修法（第六轮第二次收口）
+
+**漏洞**：初版把「勘误」实现成 `AMEND_RECORD` 白名单——从 `records/` 下**任何**记录收集该指令，再用
+`target.contains(path)` 的子串匹配自由文本判定豁免。于是在 `61567b9` 的干净副本上，改
+`records/round2/monitoring-2001.json` 的 `outcome` 为 `PASS`、清空 `violations`，再补一条带 `AMEND_RECORD` 的拒绝记录，
+`freezeContract` 照样 `BUILD SUCCESSFUL`：历史结论被翻转、门禁放行、无报错。
+
+**修法（封路，不是收紧匹配）**：
+
+1. `records/**` 只增不改、**零例外**：删掉 `AMEND_RECORD` 白名单与 `amendmentTargets`，任何既有记录的哈希变化都拒绝重算。
+2. 勘误只能以新记录存在：`recordType: "AMENDMENT"`（`schema/decision/amendment.schema.json`），字段
+   `targetRecord`、`targetPath`（JSON Pointer）、`targetFileSha256`、`originalValueSha256`、`statement`、`reason`、`decisionFieldsTouched`。
+3. `AmendmentChecks` 校验三条：`targetFileSha256` 必须等于冻结清单里登记的原始哈希、`targetPath` 必须在原文解析得到、
+   `originalValueSha256` 必须等于该路径原值；并拒绝落在 `outcome` / `items[].verdict` / `violations` 上的勘误。
+4. `EffectiveRecords` 是唯一的读取侧：判定字段永远取原文，非判定字段返回「原文 + 勘误陈述」。
+   校验器判定 `evidence[].ref` 时也走有效值（AMD-6002 让 round4 那条已删除探针的引用可被复核）。
+5. 条款 `CLS-023` 把上面四条登记成可执行契约，执行器是 `RecordImmutabilityTest` 与 `AmendmentRecordTest`。
+
+**修复后被拒绝的真实输出**（同一攻击、同一个理由）：
+
+```
+$ ./gradlew freezeContract -PcontractChangeReason="新增 1 项、变更 1 项、移除 0 项：CLS-012 records/round2/monitoring-2001.json 表述统一，REJ-6002 入库"
+Exception in thread "main" java.lang.IllegalArgumentException: records/** 只增不改（零例外）：这些既有记录被就地改写:
+  [records/round2/monitoring-2001.json]；勘误请新增 recordType=AMENDMENT 的记录，而不是改写历史文件
+    at dev.unimute.contract.ContractFreezer.requireNoRecordRewrites(ContractFreezer.java:164)
+$ md5sum -c before.md5
+contracts/frozen-files.json: OK
+contracts/frozen-files.anchor.json: OK
+contracts/frozen-chain.json: OK
+```
+
+拒绝发生在写文件之前：清单、锚文件、重算链三个文件一个字节都没动。攻击样本跑完即还原。
+
+**四条攻击面各有用例**（不是测试替身，临时仓库里跑真实 `freezeContract`）：
+
+| 攻击 | 断言 |
+| --- | --- |
+| 翻历史结论 + 追加 `AMEND_RECORD` | `RecordImmutabilityTest#rewritingAHistoryRecordAndAppendingAnAmendmentInstructionIsRejected`：拒绝、理由点名 AMENDMENT 合法通路、清单字节不变 |
+| 只改记录、不加任何指令 | `#rewritingWithoutAnyInstructionIsRejectedToo`：同样拒绝、清单字节不变 |
+| 形状合法但 `targetFileSha256` 与清单不符 | `AmendmentRecordTest#amendmentWhoseTargetHashIsNotTheFrozenOneIsRefused`：拒绝并点名哈希不符 |
+| 试图用勘误把 `outcome: FAIL` 改成通过 | `#amendmentThatTouchesAVerdictIsRefused`：拒绝并点名判定字段 |
+| 合法字段级勘误 | `#legitimateAmendmentsAreReadableAsOriginalPlusStatement`：通过，读取侧拼出「原文 + 勘误」，`outcome` 仍取原文 |
+
+**这一节的账目**：冻结清单 `1.2.20 → 1.2.22`；`records/round4/` 两条记录还原（哈希回到 `2dc8e1eb…`、`d4f68fd2…`），
+新增 AMD-6001、AMD-6002 与 `schema/decision/amendment.schema.json`，条款 `CLS-018` 之后追加 `CLS-023`。
+最终 `./gradlew clean check` 291 tests / 0 failures / 0 skipped，`staticCheck` 0 findings。

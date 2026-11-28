@@ -2,7 +2,7 @@
   "recordType": "REJECTION",
   "recordId": "REJ-6001",
   "round": 6,
-  "phase": "第四轮验收的人工复核：两条历史记录自述不实，按勘误通道更正",
+  "phase": "第六轮收尾的人工复核：封掉「就地改写历史记录」这条路，勘误改为新增 AMENDMENT 记录",
   "producer": {
     "role": "MAIN_AI",
     "ref": "main-ai/round6"
@@ -47,23 +47,35 @@
     {
       "action": "AMEND_RECORD",
       "commandId": "gradle.test",
-      "target": "records/round4/monitoring-4001.json：notes 补勘误，按清单条目复算改为新增 16、变更 13、移除 0，并保留原文引述",
-      "expectation": "记录里的数量与冻结清单的实际差异一致，且勘误本身可追溯到 REJ-6001"
+      "target": "records/round4/monitoring-4001.json：不再就地改写，已还原成第五轮末尾原文；两处数量更正改由新增记录 records/round6/amendment-6001.json（AMD-6001）承担，原文一字不动",
+      "expectation": "历史记录保持原文可复核，更正以新记录存在并带 targetFileSha256 与 originalValueSha256"
     },
     {
       "action": "AMEND_RECORD",
       "commandId": "gradle.test",
-      "target": "records/round4/rejection-4001.json：证据 ref 从 dev.unimute.check.TmpSealedProbeTest 换成 SealedFailureBranchTest#constantFallbackIsReportedOnTheCaseLine",
-      "expectation": "证据指向可复跑的用例而不是已删除的临时探针，同一判定仍有证据"
+      "target": "records/round4/rejection-4001.json：同上，已还原原文，证据引用的更正由新增记录 records/round6/amendment-6002.json（AMD-6002）承担",
+      "expectation": "证据引用指向可复跑的固化用例，历史记录本身不被改写"
+    },
+    {
+      "action": "AMEND_RECORD",
+      "commandId": "gradle.test",
+      "target": "records/round6/monitoring-6001.json 与 records/round6/rejection-6001.json：改成当前形态，并声明 AMEND_RECORD 机制在本次重算之后删除（这是它最后一次被使用）",
+      "expectation": "重算之后 records/** 只剩「只增」一条路，任何既有文件的哈希变化都被拒绝"
     },
     {
       "action": "FIX_CODE",
       "commandId": "gradle.test",
-      "target": "DecisionRecordValidator#checkEvidence 与 #checkSummaryIsBackedByEvidence：evidence 逐条解析（路径/符号/失败码/提交 sha），叙述里提到的仓库文件必须出现在证据里",
-      "expectation": "伪造证据或与证据脱节的叙述被判失败，而不是整段跳过"
+      "target": "ContractFreezer#requireNoRecordRewrites：删除 AMEND_RECORD 白名单与 amendmentTargets，records/** 零例外拒绝改写；勘误校验移入 AmendmentChecks，读取侧由 EffectiveRecords 叠加说明",
+      "expectation": "翻历史结论 + 追加任何形式的勘误指令一律被拒，且拒绝时清单一个字节都不动"
     },
     {
-      "action": "AMEND_RECORD",
+      "action": "ADD_TEST",
+      "commandId": "gradle.test",
+      "target": "RecordImmutabilityTest 与 AmendmentRecordTest：在临时仓库上跑真实 freezeContract，由 dev.unimute.contract.RecordImmutabilityTest#rewritingAHistoryRecordAndAppendingAnAmendmentInstructionIsRejected 与 dev.unimute.decision.AmendmentRecordTest#amendmentThatTouchesAVerdictIsRefused 锁住四种形态（翻结论被拒、targetFileSha256 不符被拒、勘误指向判定字段被拒、合法勘误可读成原文加说明）",
+      "expectation": "四条攻击面各有用例，且都不依赖测试替身"
+    },
+    {
+      "action": "FIX_CODE",
       "commandId": "gradle.test",
       "target": "docs/round3-delivery.md：在统计表所在小节补勘误块，写明原文「五种真实输入实测」、改动者、理由与 REJ-6001 编号",
       "expectation": "文档读者能看到原文是什么、谁改的、为什么改，不再需要从提交历史里反推"

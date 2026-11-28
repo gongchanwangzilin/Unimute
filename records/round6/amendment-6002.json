@@ -1,0 +1,16 @@
+{
+  "recordType": "AMENDMENT",
+  "recordId": "AMD-6002",
+  "round": 6,
+  "targetRecord": "REJ-4001",
+  "targetPath": "/evidence/0/ref",
+  "targetFileSha256": "d4f68fd2b1cddde9c2d1d1fd1c7ae7726285e0ab0195d9dbb5d72445705712c3",
+  "originalValueSha256": "69998047c99f2fdbefdf16aed376c60de221a1bea48e419d288293307073130b",
+  "statement": "REJ-4001 的第一条证据引用的是「dev.unimute.check.TmpSealedProbeTest（临时复核探针，跑完即删）」，该类已删除、无法复核。同一条判定现在由固化用例 dev.unimute.check.SealedFailureBranchTest#constantFallbackIsReportedOnTheCaseLine 持续证明，引用应以它为准。原文保留不动，本勘误给出可复核的替代引用。",
+  "reason": "临时探针不入库，任何引用它的证据都无法复核；把证据指向固化用例，同一判定才有持续的执行者。",
+  "decisionFieldsTouched": false,
+  "producer": {
+    "role": "MAIN_AI",
+    "ref": "main-ai/round6"
+  }
+}

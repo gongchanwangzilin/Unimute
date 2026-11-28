@@ -1,5 +1,5 @@
 {
-  "frozenVersion" : "1.2.7",
+  "frozenVersion" : "1.2.8",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "src/test" ],
   "files" : [ {
@@ -15,8 +15,11 @@
     "path" : "schema/decision/checklist-v2.json",
     "sha256" : "efecfb4fee1a2af09cc7474efa241fed7cb657c993c6e016983885f53d2e6af5"
   }, {
+    "path" : "schema/decision/checklist-v3.json",
+    "sha256" : "0e768a8359ab1f6798e4ecdeced37cf8071a0328e11f50d1d676e142e65ac899"
+  }, {
     "path" : "schema/decision/monitoring.schema.json",
-    "sha256" : "7e3c4f0838060218ac063ab9d90b16eec7d5e3e9a540d8ab54d1f8d71c218ebf"
+    "sha256" : "ca1398e3207b670897fe69a9541facdf96b3763e3394203c5ba3103317b8be56"
   }, {
     "path" : "schema/decision/regeneration.schema.json",
     "sha256" : "d0774ea097daf43d19bdb10f11b96800f152a06efd6f18777ff3ad2642a60425"
@@ -52,7 +55,7 @@
     "sha256" : "8b2628b7951c00d4c2d2b009616b9e4cd4aa5baf03e46c6a2b968d01fd2e3066"
   }, {
     "path" : "src/test/java/dev/unimute/contract/ContractIntegrityTest.java",
-    "sha256" : "90b40a98086b3b53e76f8d2919d0d88abcd5622448f61eb7882fe4ccbdaab70d"
+    "sha256" : "55aeae67822a69211e4ec3e8a444138fe82f7b496165380b53008995ae0c23be"
   }, {
     "path" : "src/test/java/dev/unimute/convert/ConverterContractTest.java",
     "sha256" : "699c43cd179705b81ff472a7c146a51bacd7a371f0f48576324695f1dccf8bfb"

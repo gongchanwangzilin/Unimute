@@ -1,6 +1,6 @@
 {
   "recordType": "MONITORING",
-  "recordId": "MON-0001",
+  "recordId": "MON-1001",
   "round": 1,
   "phase": "第一轮交付自审（主 AI 独立完成，未启用子 AI）",
   "producer": {

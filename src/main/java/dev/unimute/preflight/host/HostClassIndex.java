@@ -1,0 +1,196 @@
+package dev.unimute.preflight.host;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
+
+/**
+ * 宿主类结构索引：从宿主字节码（jar 或 classes 目录）读出「类 → 该类字节码里声明的方法 name+descriptor」。
+ *
+ * <p>三条诚实性约定：
+ *
+ * <ol>
+ *   <li><b>只记录真实声明</b>。索引内容全部来自 ASM 读到的字节码方法表，不读宿主源码、不推断继承方法或桥接方法；
+ *       索引里没有的成员就是没有，绝不用“类存在”推导“成员存在”。</li>
+ *   <li><b>任何一个 class 解析失败就中止整次建索引</b>（{@link CorruptClassException}），绝不跳过损坏的类继续。
+ *       跳过会让「注入目标缺失」与「宿主字节码损坏」这两种归因完全不同的结论混成同一种。</li>
+ *   <li><b>结果确定</b>。类名与成员名都存放在排序结构里，同一宿主两次索引得到相等的快照，
+ *       与 zip 条目顺序、目录遍历顺序无关。</li>
+ * </ol>
+ *
+ * <p>范围：本索引只描述字节码事实，不持有“哪些是合法注入目标”的策略——那是
+ * {@link JarInjectionTargetRegistry} 的事。
+ *
+ * <p>显式的范围边界（写出来而不是悄悄跳过）：jar 里 {@code META-INF/} 下的条目一律不参与索引，
+ * 包括 jar 签名等元数据与 multi-release 变体（{@code META-INF/versions/N/...}）。宿主游戏 jar 不含
+ * multi-release 条目；若将来需要支持，必须把“变体选择”定义成显式规则，而不是在这里猜。
+ */
+public final class HostClassIndex {
+
+    private static final String CLASS_SUFFIX = ".class";
+    private static final String JAR_METADATA_PREFIX = "META-INF/";
+    private static final int FLAGS = ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES;
+
+    private final Map<String, Set<String>> methodsByClass;
+
+    private HostClassIndex(Map<String, Set<String>> methodsByClass) {
+        this.methodsByClass = Collections.unmodifiableMap(methodsByClass);
+    }
+
+    /** 宿主的 class 字节码无法解析：建索引中止，而不是跳过该 class。 */
+    public static final class CorruptClassException extends RuntimeException {
+
+        private final String origin;
+
+        CorruptClassException(String origin, RuntimeException cause) {
+            super("宿主 class 无法解析，中止建索引（不跳过损坏的 class）: " + origin + "；原因: " + cause, cause);
+            this.origin = origin;
+        }
+
+        /** 出问题的 class 在宿主内的定位（jar 条目路径或相对 classes 目录的路径）。 */
+        public String origin() {
+            return origin;
+        }
+    }
+
+    /** 从宿主 jar 建索引；条目顺序不影响结果。 */
+    public static HostClassIndex ofJar(Path jarPath) throws IOException {
+        Path jar = requirePath(jarPath, "jarPath");
+        Map<String, Set<String>> index = new TreeMap<>();
+        try (InputStream raw = Files.newInputStream(jar);
+                ZipInputStream zip = new ZipInputStream(raw)) {
+            ZipEntry entry = zip.getNextEntry();
+            while (entry != null) {
+                String name = entry.getName();
+                if (!entry.isDirectory() && name.endsWith(CLASS_SUFFIX) && !name.startsWith(JAR_METADATA_PREFIX)) {
+                    indexClass(readEntry(zip), name, index);
+                }
+                zip.closeEntry();
+                entry = zip.getNextEntry();
+            }
+        }
+        return new HostClassIndex(index);
+    }
+
+    /** 从宿主 classes 目录（例如 {@code build/classes/java/test}）建索引；遍历顺序不影响结果。 */
+    public static HostClassIndex ofClassesDirectory(Path classesRoot) throws IOException {
+        Path root = requirePath(classesRoot, "classesRoot");
+        if (!Files.isDirectory(root)) {
+            throw new IllegalArgumentException("宿主 classes 目录不存在或不是目录: " + root.getFileName());
+        }
+        Map<String, Set<String>> index = new TreeMap<>();
+        try (Stream<Path> files = Files.walk(root)) {
+            for (Path file : files.filter(Files::isRegularFile)
+                    .filter(path -> path.getFileName().toString().endsWith(CLASS_SUFFIX))
+                    .sorted()
+                    .toList()) {
+                indexClass(Files.readAllBytes(file), relativeEntry(root, file), index);
+            }
+        }
+        return new HostClassIndex(index);
+    }
+
+    /** 已索引的宿主类名（点分二进制名），升序。 */
+    public Set<String> classNames() {
+        return Collections.unmodifiableSet(new TreeSet<>(methodsByClass.keySet()));
+    }
+
+    public int classCount() {
+        return methodsByClass.size();
+    }
+
+    public boolean declaresClass(String className) {
+        return methodsByClass.containsKey(normalizeClassName(className));
+    }
+
+    /**
+     * 该类字节码里声明的方法（含 {@code <init>} / {@code <clinit>}，原样保留字面名称）。
+     *
+     * @return 空 Optional 表示宿主里没有这个类；有类但没有方法时返回空集合
+     */
+    public Optional<Set<String>> declaredMethods(String className) {
+        return Optional.ofNullable(methodsByClass.get(normalizeClassName(className)));
+    }
+
+    /** 确定性快照：类名升序，每个类的成员升序，均为不可变结构。 */
+    public Map<String, Set<String>> snapshot() {
+        Map<String, Set<String>> copy = new LinkedHashMap<>();
+        for (Map.Entry<String, Set<String>> entry : methodsByClass.entrySet()) {
+            copy.put(entry.getKey(), Collections.unmodifiableSet(new TreeSet<>(entry.getValue())));
+        }
+        return Collections.unmodifiableMap(copy);
+    }
+
+    private static void indexClass(byte[] bytes, String origin, Map<String, Set<String>> sink) {
+        ClassReader reader;
+        try {
+            reader = new ClassReader(bytes);
+        } catch (RuntimeException malformed) {
+            throw new CorruptClassException(origin, malformed);
+        }
+        Set<String> methods = sink.computeIfAbsent(
+                reader.getClassName().replace('/', '.'), ignored -> new TreeSet<>());
+        try {
+            reader.accept(new MethodCollector(methods), FLAGS);
+        } catch (RuntimeException malformed) {
+            throw new CorruptClassException(origin, malformed);
+        }
+    }
+
+    private static byte[] readEntry(ZipInputStream zip) throws IOException {
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        zip.transferTo(buffer);
+        return buffer.toByteArray();
+    }
+
+    private static String relativeEntry(Path root, Path file) {
+        return root.relativize(file).toString().replace('\\', '/');
+    }
+
+    private static Path requirePath(Path path, String field) {
+        if (path == null) {
+            throw new IllegalArgumentException("宿主路径不得为空: " + field);
+        }
+        return path.toAbsolutePath().normalize();
+    }
+
+    private static String normalizeClassName(String className) {
+        if (className == null || className.isBlank()) {
+            throw new IllegalArgumentException("查询类名不得为空");
+        }
+        return className.replace('/', '.');
+    }
+
+    private static final class MethodCollector extends ClassVisitor {
+
+        private final Set<String> methods;
+
+        MethodCollector(Set<String> methods) {
+            super(Opcodes.ASM9);
+            this.methods = methods;
+        }
+
+        @Override
+        public MethodVisitor visitMethod(
+                int access, String name, String descriptor, String signature, String[] exceptions) {
+            methods.add(name + descriptor);
+            return null;
+        }
+    }
+}

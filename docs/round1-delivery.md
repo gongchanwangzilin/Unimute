@@ -101,7 +101,7 @@ export JAVA_HOME="/d/Minecraft/meta/java_versions/mojang-java-runtime-epsilon-wi
 - `src/main/java/dev/unimute/decision/{Checklist,CommandCatalog}.java`
 - `src/main/java/dev/unimute/schema/JsonSchemaLite.java` —— 仓库内 JSON Schema（2020-12 子集）解释器；遇到不支持的校验关键字直接抛错，避免“写了没生效”
 - `contracts/verification-commands.json` —— 修正指令可引用的验证命令目录（与 `build.gradle` 任务交叉校验）
-- `records/round1/monitoring-0001.json` —— 第一轮真实监测记录
+- `records/round1/monitoring-1001.json` —— 第一轮真实监测记录
 - `src/test/resources/records/valid/` —— 三类正向样本
 - `src/test/resources/records/invalid/` —— 8 个负向样本（空泛理由、未知条款、未知命令、空清单、孤立重生成、漏项、乱序、结论矛盾）
 - `src/test/java/dev/unimute/decision/DecisionRecordSchemaTest.java`

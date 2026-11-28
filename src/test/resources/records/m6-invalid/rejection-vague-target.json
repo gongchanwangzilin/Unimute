@@ -1,0 +1,33 @@
+{
+  "recordType": "REJECTION",
+  "recordId": "REJ-9301",
+  "round": 2,
+  "phase": "第二轮到货评审 · M6 语义校验负向样本",
+  "producer": {
+    "role": "MAIN_AI",
+    "ref": "主 AI"
+  },
+  "artifact": {
+    "kind": "SUBAGENT_OUTPUT",
+    "ref": "subagent-6/decision-record-validator",
+    "paths": ["src/main/java/dev/unimute/decision/DecisionRecordValidator.java"]
+  },
+  "clauses": ["CLS-002"],
+  "defectSummary": "DecisionRecordValidator 的 catch 分支只调用 LOGGER.warn 后继续校验，SC002 在 DecisionRecordValidator.java:88 命中，异常被静默处理。",
+  "evidence": [
+    {
+      "kind": "STATIC_CHECK_FINDING",
+      "ref": "SC002 src/main/java/dev/unimute/decision/DecisionRecordValidator.java:88",
+      "observation": "catch 块内只有 LOGGER.warn(reading record failed)，既未抛出也未生成拒绝记录"
+    }
+  ],
+  "corrections": [
+    {
+      "action": "FIX_CODE",
+      "commandId": "gradle.staticCheck",
+      "target": "修一下转换器，让异常别再被吞掉",
+      "expectation": "gradle.staticCheck 输出 OK: 0 findings"
+    }
+  ],
+  "disposition": "REJECTED"
+}

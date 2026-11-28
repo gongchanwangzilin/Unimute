@@ -13,7 +13,7 @@ import java.util.List;
  */
 public final class Checklist {
 
-    private static final String CHECKLIST_PATH = "schema/decision/checklist-v1.json";
+    private static final String CHECKLIST_PATH_PATTERN = "schema/decision/checklist-%s.json";
 
     private final String version;
     private final List<Item> items;
@@ -28,8 +28,12 @@ public final class Checklist {
         this.items = List.copyOf(items);
     }
 
-    public static Checklist forRepository(Path repositoryRoot) {
-        Path file = repositoryRoot.resolve(CHECKLIST_PATH);
+    /** 按版本加载：v1 为第一轮四项，v2 增加契约篡改监测项。 */
+    public static Checklist forVersion(Path repositoryRoot, String version) {
+        if (!version.matches("v[0-9]+")) {
+            throw new IllegalArgumentException("非法的监测清单版本: " + version);
+        }
+        Path file = repositoryRoot.resolve(CHECKLIST_PATH_PATTERN.formatted(version));
         try {
             JsonNode root = JsonSchemaLite.readJson(file);
             List<Item> items = new ArrayList<>();

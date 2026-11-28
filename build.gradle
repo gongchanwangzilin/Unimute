@@ -49,6 +49,15 @@ tasks.register('staticCheck', JavaExec) {
     dependsOn classes
 }
 
+tasks.register('freezeContract', JavaExec) {
+    group = 'verification'
+    description = '主 AI 修改契约后运行：重算 contracts/frozen-files.json 与锚文件，并打印增删改差异'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'dev.unimute.contract.ContractFreezerMain'
+    args = [rootDir.absolutePath]
+    dependsOn classes
+}
+
 tasks.register('decisionRecords') {
     group = 'verification'
     description = '解析并校验 records/ 下的决策记录文件'

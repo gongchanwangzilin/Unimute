@@ -1,0 +1,57 @@
+{
+  "recordType": "REJECTION",
+  "recordId": "REJ-2002",
+  "round": 2,
+  "phase": "第二轮编排 · M3 依赖声明转换器首轮产出评审（合入时静态检查与接线暴露）",
+  "producer": {
+    "role": "MAIN_AI",
+    "ref": "主 AI"
+  },
+  "artifact": {
+    "kind": "SUBAGENT_OUTPUT",
+    "ref": "round2/subagent-3-dependency-mapper",
+    "paths": [
+      "src/main/java/dev/unimute/depend/NeoForgeModsToml.java",
+      "src/main/java/dev/unimute/depend/FabricDependencyMapper.java"
+    ]
+  },
+  "clauses": [
+    "CLS-003",
+    "CLS-014",
+    "CLS-001"
+  ],
+  "defectSummary": "两处真实缺陷：NeoForgeModsToml.decodeEscapes 在非法转义时以 if (replacement.isEmpty()) { return Optional.empty(); }（第 334 行）丢弃失败原因，被 M5 新增的 SC006 命中；FabricDependencyMapper 把混入非字符串的数组 [\">=1.21\", 1.22] 判为 LOADER_DEFECT，而 M1 的 FabricConverter 对同一输入判 MOD_DEFECT，同一事实两种归因标签。",
+  "evidence": [
+    {
+      "kind": "STATIC_CHECK_FINDING",
+      "ref": "SC006 src/main/java/dev/unimute/depend/NeoForgeModsToml.java:334",
+      "observation": "守卫分支直接返回 Optional.empty()，空值把“哪个转义非法、在第几个字符”的信息丢掉，调用方只能产出不具体的拒绝理由"
+    },
+    {
+      "kind": "MANUAL_READ",
+      "ref": "src/main/java/dev/unimute/depend/FabricDependencyMapper.java#isArray 分支",
+      "observation": "isArray() 为真即记 unmapped/LOADER_DEFECT，未检查元素类型；与 FabricDeclarationParsingTest 的 MOD_DEFECT 期望相冲突"
+    }
+  ],
+  "corrections": [
+    {
+      "action": "FIX_CODE",
+      "commandId": "gradle.staticCheck",
+      "target": "depend/NeoForgeModsToml.java#decodeEscapes：取值读取改为携带问题的 sealed 结果类型（Literal.Text/Invalid、Header.Dependencies/Unsupported），去掉全部 Optional 守卫",
+      "expectation": "./gradlew staticCheck 输出 OK: 0 findings（SC001-SC006 全过）"
+    },
+    {
+      "action": "FIX_CODE",
+      "commandId": "gradle.test.method",
+      "target": "depend/FabricDependencyMapper.java#firstNonStringIndex：数组判定拆成“元素全为字符串 → LOADER_DEFECT”与“含非字符串元素 → MOD_DEFECT”",
+      "expectation": "./gradlew test --tests 'dev.unimute.convert.*' 与 'dev.unimute.depend.*' 同时全绿，同一输入两侧归因一致"
+    },
+    {
+      "action": "ADD_TEST",
+      "commandId": "gradle.test.method",
+      "target": "DependencyMappingTest#illegalEscapeIsRefusedWithTheCharacterAndItsPosition 断言理由含 \\q 与位置；数组用例双方向断言",
+      "expectation": "两条新用例通过，去掉修复即变红"
+    }
+  ],
+  "disposition": "REJECTED"
+}

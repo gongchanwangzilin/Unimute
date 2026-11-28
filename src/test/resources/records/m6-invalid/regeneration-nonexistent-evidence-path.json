@@ -1,0 +1,35 @@
+{
+  "recordType": "REGENERATION",
+  "recordId": "REG-9303",
+  "round": 2,
+  "phase": "第二轮到货评审 · M6 语义校验负向样本",
+  "producer": {
+    "role": "MAIN_AI",
+    "ref": "主 AI"
+  },
+  "originalArtifact": {
+    "kind": "SUBAGENT_OUTPUT",
+    "ref": "subagent-6/decision-record-validator"
+  },
+  "originalRejection": {
+    "recordId": "REJ-9301",
+    "clauses": ["CLS-002"],
+    "causeCodes": ["SC002"]
+  },
+  "passedInventory": [
+    {
+      "item": "指向不存在的测试源文件的证据引用",
+      "evidenceRef": "src/test/java/dev/unimute/decision/GhostRecordTest.java",
+      "reuseAs": "该项声称已通过，实际源文件不存在"
+    }
+  ],
+  "newSubagent": {
+    "id": "subagent-6-m6-unresolvable-path",
+    "briefedWithInventory": true,
+    "scope": "仅补失败上报路径，其余文件冻结"
+  },
+  "carryOver": {
+    "files": ["src/main/java/dev/unimute/decision/DecisionRecordValidator.java"],
+    "decisions": ["理由必须带具体锚点"]
+  }
+}

@@ -126,7 +126,7 @@ class DeliveryDocLabelTest {
         List<String> problems = new ArrayList<>();
         for (int index = 0; index < lines.size(); index++) {
             String line = lines.get(index);
-            if (!isStatsTableHeader(line)) {
+            if (!isStatsTableHeader(line, index < lines.size() - 1 ? lines.get(index + 1) : "")) {
                 continue;
             }
             int from = Math.max(0, index - LOOKBACK);
@@ -143,8 +143,16 @@ class DeliveryDocLabelTest {
         return problems;
     }
 
-    private static boolean isStatsTableHeader(String line) {
-        if (!line.stripLeading().startsWith("|")) {
+    /**
+     * 只把「表头 + 紧随其后的分隔行」当成统计表：正文单元格里提到 {@code CAPABILITY_GAP} 不算统计表，
+     * 否则各类交付表里只要出现这个桶名就会被误判。
+     */
+    private static boolean isStatsTableHeader(String line, String nextLine) {
+        if (!line.stripLeading().startsWith("|") || !nextLine.stripLeading().startsWith("|")) {
+            return false;
+        }
+        boolean separator = nextLine.replace("|", "").replace("-", "").replace(":", "").strip().isEmpty();
+        if (!separator) {
             return false;
         }
         for (String column : REQUIRED_FOR_STATS) {

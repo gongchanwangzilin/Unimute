@@ -18,7 +18,7 @@ import java.util.Set;
  */
 public final class CapabilityGapCodes {
 
-    /** 六个插槽解析失败码，全部归 CLS-005，全部属于能力缺口。 */
+    /** 能力缺口码：六个插槽解析码（CLS-005）+ 一个来源加载器缺口码（CLS-006）。 */
     public enum Code {
         /** 成员声明不是合法的 name+descriptor。 */
         MIXIN_TARGET_MEMBER_MALFORMED,
@@ -31,7 +31,9 @@ public final class CapabilityGapCodes {
         /** 方法不存在，且继承链已完整探查后仍不存在。 */
         MIXIN_TARGET_MEMBER_UNRESOLVED,
         /** 无法推断：父类不在索引内，或更上层仍存在未探查的层级（继承推断只做一层）。 */
-        MIXIN_TARGET_INHERITED_UNSUPPORTED;
+        MIXIN_TARGET_INHERITED_UNSUPPORTED,
+        /** 制品属于没有转换器的来源加载器（当前是 Forge）：我们没实现，不是模组缺陷。 */
+        SOURCE_LOADER_UNSUPPORTED;
 
         /** 稳定的失败码文本，与枚举名一致。 */
         public String code() {
@@ -45,7 +47,8 @@ public final class CapabilityGapCodes {
             Code.MIXIN_TARGET_CLASS_UNRESOLVED.code(),
             Code.MIXIN_TARGET_SIGNATURE_MISMATCH.code(),
             Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code(),
-            Code.MIXIN_TARGET_INHERITED_UNSUPPORTED.code());
+            Code.MIXIN_TARGET_INHERITED_UNSUPPORTED.code(),
+            Code.SOURCE_LOADER_UNSUPPORTED.code());
 
     private static final Set<String> ALL;
 

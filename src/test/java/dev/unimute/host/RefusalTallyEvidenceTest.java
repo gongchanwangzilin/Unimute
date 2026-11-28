@@ -109,6 +109,42 @@ class RefusalTallyEvidenceTest {
                 "排他插槽争夺是模组间冲突，不得计入能力缺口");
     }
 
+    /** Forge 制品：合法的 Forge 模组但没有转换器 —— 必须计入能力缺口，不得判成模组缺陷。 */
+    @Test
+    void forgeArtifactWithoutAConverterCountsAsCapabilityGap() throws IOException {
+        Path directory = Path.of("build/tmp/tally-evidence/forge");
+        Path host = hostJar(directory.resolve("host"), false);
+        Path forgeMod = ModJarBuilder.write(
+                directory.resolve("mods"),
+                "forgemod-1.0.0.jar",
+                Map.of(
+                        "META-INF/mods.toml",
+                        """
+                        modLoader="javafml"
+                        [[mods]]
+                        modId="forgemod"
+                        version="1.0.0"
+                        """.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                        "com/example/ForgeMod.class",
+                        ModJarBuilder.classBytes("net.minecraft.client.MinecraftClient")));
+
+        Map<RefusalTally.Bucket, Integer> counts =
+                countsOf(LoaderPipeline.loadAgainstHostJar(List.of(forgeMod), host));
+        LoaderPipeline.Verdict.Refused refused = assertInstanceOf(
+                LoaderPipeline.Verdict.Refused.class, LoaderPipeline.loadAgainstHostJar(List.of(forgeMod), host));
+
+        assertEquals("SOURCE_LOADER_UNSUPPORTED", refused.refusals().get(0).code());
+        assertEquals(dev.unimute.failure.FailureKind.LOADER_DEFECT, refused.refusals().get(0).kind(),
+                "Forge 制品是模组本身合法、转换器缺失，归因必须是加载器缺陷");
+        assertEquals(Map.of(
+                        RefusalTally.Bucket.CAPABILITY_GAP, 1,
+                        RefusalTally.Bucket.LOADER_DEFECT, 0,
+                        RefusalTally.Bucket.MOD_DEFECT, 0,
+                        RefusalTally.Bucket.MOD_CONFLICT, 0),
+                counts,
+                "没有 Forge 转换器是能力缺口，不得混进加载器缺陷桶");
+    }
+
     private static Map<RefusalTally.Bucket, Integer> countsOf(LoaderPipeline.Verdict verdict) {
         LoaderPipeline.Verdict.Refused refused = assertInstanceOf(LoaderPipeline.Verdict.Refused.class, verdict);
         RefusalTally tally = refused.tally();

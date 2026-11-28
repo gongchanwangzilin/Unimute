@@ -33,6 +33,8 @@ public final class LoaderPipeline {
 
     static final String FABRIC_METADATA = "fabric.mod.json";
     static final String NEOFORGE_METADATA = NeoForgeModsToml.PATH;
+    /** 旧 Forge（mods.toml）的元数据入口：目前没有转换器，必须按能力缺口拒绝而不是当成坏制品。 */
+    static final String FORGE_METADATA = "META-INF/mods.toml";
     private static final String METADATA_SPEC = "fabric.mod.json 与 META-INF/neoforge.mods.toml（按内容二选一）";
 
     private final FabricConverter fabricConverter = new FabricConverter();
@@ -76,6 +78,10 @@ public final class LoaderPipeline {
             SourceJar jar = SourceJar.open(path);
             boolean fabric = jar.has(FABRIC_METADATA);
             boolean neoForge = jar.has(NEOFORGE_METADATA);
+            boolean forge = jar.has(FORGE_METADATA);
+            if (forge && !fabric && !neoForge) {
+                return new Verdict.Refused(List.of(refuseUnsupportedSourceLoader(jar)));
+            }
             if (fabric && neoForge) {
                 return new Verdict.Refused(List.of(refuseAmbiguousMetadata(jar)));
             }
@@ -103,6 +109,23 @@ public final class LoaderPipeline {
         }
         List<String> modIds = mods.stream().map(mod -> mod.mod().id()).toList();
         return new Verdict.Planned(modIds, ((MixinPreflight.Result.Accepted) result).plan());
+    }
+
+    /**
+     * 制品是合法的 Forge 模组（有 META-INF/mods.toml），但我们的转换器还没实现 Forge 分支。
+     *
+     * <p>这是加载器侧的能力缺口，不是模组缺陷：把 Forge 制品判成 MOD_DEFECT 会让拒绝率统计把"我们没做"
+     * 记成"模组坏了"。码登记在 {@link dev.unimute.failure.CapabilityGapCodes}，因此统计里单独成桶。
+     */
+    private LoadRefusal refuseUnsupportedSourceLoader(SourceJar jar) {
+        return Refusals.capabilityGap(
+                "loader-pipeline",
+                "来源加载器必须有对应转换器；没有转换器的加载器按能力缺口拒绝，不得判为模组缺陷",
+                "CLS-006",
+                dev.unimute.failure.CapabilityGapCodes.Code.SOURCE_LOADER_UNSUPPORTED.code(),
+                jar.fileName(),
+                "制品带有 " + FORGE_METADATA + "，是 Forge 模组，但 v1 只有 Fabric 与 NeoForge 两条转换路径；"
+                        + "Forge 转换器尚未实现，属加载器能力缺口（不是模组缺陷），拒绝加载而不是当成无元数据制品");
     }
 
     /** 两份加载器元数据同时存在：按哪个转换都会丢掉另一份声明，不猜。 */

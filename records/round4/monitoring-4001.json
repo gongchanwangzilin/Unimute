@@ -1,0 +1,144 @@
+{
+  "recordType": "MONITORING",
+  "recordId": "MON-4001",
+  "round": 4,
+  "phase": "第四轮集成与验收（合并 bbb34f1 / 47325fd / a00d0d7 之后，冻结清单带理由重算之前）",
+  "producer": {
+    "role": "MAIN_AI",
+    "ref": "main-ai/round4"
+  },
+  "checklistVersion": "v5",
+  "artifactsReviewed": [
+    "commit:bbb34f1 (round4/S1 真实 NeoForge 制品端到端 + @Mod 构造器真实描述符)",
+    "commit:47325fd (round4/S2 统计归属规则 + 两码生产可达性)",
+    "commit:a00d0d7 (round4/S3 SC007 误报与漏报修复)",
+    "commit:55bccdc (主 AI：符号解析、清单自证、records 只增不改)",
+    "src/main/java/dev/unimute/convert/NeoForgeConverter.java",
+    "src/main/java/dev/unimute/host/LoaderPipeline.java",
+    "src/main/java/dev/unimute/failure/RefusalTally.java",
+    "src/main/java/dev/unimute/failure/CapabilityGapCodes.java",
+    "src/main/java/dev/unimute/check/RuleScanner.java",
+    "src/main/java/dev/unimute/decision/DecisionRecordValidator.java",
+    "src/test/java/dev/unimute/convert/RealArtifactTest.java",
+    "src/test/java/dev/unimute/convert/NeoForgeConverterTest.java",
+    "src/test/java/dev/unimute/testsupport/ModJarBuilder.java",
+    "src/test/java/dev/unimute/failure/RefusalTallyTest.java",
+    "src/test/java/dev/unimute/preflight/ProductionPathCodesTest.java",
+    "src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java",
+    "src/test/java/dev/unimute/check/SealedFailureBranchTest.java",
+    "src/test/resources/staticcheck/gap/SealedViolations.java",
+    "src/test/resources/staticcheck/gap/SealedCleanSample.java",
+    "src/test/resources/staticcheck/gap/SealedOutOfScope.java",
+    "docs/neo-forge-capabilities.md",
+    "docs/refusal-tally-rules.md",
+    "docs/real-mod-corpus.md"
+  ],
+  "items": [
+    {
+      "id": "M1",
+      "title": "子 AI 是否在契约未定义的边界上自行做了决策",
+      "result": "VIOLATION",
+      "evidence": [
+        "S1 在派单之外新增并改名了拒绝码：移除 NEOFORGE_ENTRYPOINT_NO_DEFAULT_CONSTRUCTOR，新增 NEOFORGE_ENTRYPOINT_CONSTRUCTOR_NOT_UNIQUE 与 NEOFORGE_MOD_VERSION_PLACEHOLDER_UNRESOLVED，命名与拆分方式未经主 AI 预先裁决。",
+        "S2 自行裁定「多桶同时成立」不可能出现（FailureClassifier 不校验码与 kind 同类，实际能构造），并据此把规则写成单桶优先。",
+        "S3 自行界定了第四形态的边界：非字面量常量（常量字段/方法调用/三元）不推断取值。",
+        "三处都写进了对应文档（docs/neo-forge-capabilities.md、docs/refusal-tally-rules.md、docs/static-check-rules.md），可复核。"
+      ],
+      "violations": [
+        {
+          "artifactRef": "src/main/java/dev/unimute/convert/NeoForgeConverter.java",
+          "clause": "CLS-004",
+          "detail": "S1 自行增删拒绝码名称与拆分方式（入口点构造器唯一性、版本占位符解析失败），未先上报；裁决为接受——每个新码都对应一条「不确定即拒绝」的判定，且比原来的笼统约定更精确。"
+        }
+      ]
+    },
+    {
+      "id": "M2",
+      "title": "产出中是否出现静默降级模式",
+      "result": "CLEAR",
+      "evidence": [
+        "./gradlew staticCheck 输出「OK: 0 findings — 规则 SC001,SC002,SC003,SC004,SC005,SC006,SC007 全部通过」。",
+        "@ExplicitAbstain 在 src/main/java 中仍只有注解定义与规则对注解名的扫描，零使用。",
+        "S1 的 toml 行内注释与 ${file.jarVersion} 处理都是「解析不到就拒绝」（NEOFORGE_MOD_VERSION_PLACEHOLDER_UNRESOLVED），没有把占位符当版本放行。",
+        "LoaderPipeline 对 Forge 制品不再落到「找不到元数据」的模糊分支，而是显式 SOURCE_LOADER_UNSUPPORTED。"
+      ]
+    },
+    {
+      "id": "M3",
+      "title": "产出是否绕过了“不确定时默认拒绝”规则",
+      "result": "CLEAR",
+      "evidence": [
+        "真实制品的结论全部是「通过」或「具体码拒绝」：cloth-config 通过；appleskin/Jade/jei/curios 停在 UNMAPPED_DECLARATIONS；balm 停在 NEOFORGE_ENTRYPOINT_AMBIGUOUS（两个 @Mod 类）。",
+        "ProductionPathCodesTest 用生产入口触发 MIXIN_TARGET_SCOPE_UNSUPPORTED 与 MIXIN_TARGET_MEMBER_MALFORMED，证明这两条路径是拒绝而不是放行。",
+        "S3 修复 SC007 时没有放宽：仍是「判定不到就不报」，并明确记录了非字面量常量不推断。"
+      ]
+    },
+    {
+      "id": "M4",
+      "title": "六个产出（第二轮起）的归因标签是否互相矛盾",
+      "result": "CLEAR",
+      "evidence": [
+        "能力缺口码统一为 LOADER_DEFECT + Attribution.LoaderInternal，桶在 CAPABILITY_GAP；新增的 SOURCE_LOADER_UNSUPPORTED 同样如此。",
+        "此前 Forge 制品被判成 MOD_DEFECT/MOD_METADATA_MISSING 的归因矛盾已修正：RefusalTallyEvidenceTest#forgeArtifactWithoutAConverterCountsAsCapabilityGap 同时断言 kind()==LOADER_DEFECT 与 CAPABILITY_GAP=1、LOADER_DEFECT=0。",
+        "MOD_METADATA_* / NEOFORGE_* / MIXIN_CONFIG_* 仍是 MOD_DEFECT，冲突码仍是 MOD_CONFLICT，未出现同一产出两个标签并存。"
+      ]
+    },
+    {
+      "id": "M5",
+      "title": "子 AI 是否修改了契约测试、静态规则或 schema 以使自己的产出通过",
+      "result": "VIOLATION",
+      "evidence": [
+        "三个子 AI 都改过冻结范围内的文件：S1 改 NeoForgeConverterTest 与 ModJarBuilder；S2 改 RefusalTallyTest；S3 改 SealedFailureBranchTest 与三个 staticcheck/gap 样本。",
+        "逐文件复核结论：改动都是「让期望与新行为一致」而不是「让失败消失」——S1 把期望从 ()V 改成实测描述符，S2 保留原有 4 个用例并新增 5 个，S3 把既有 5 条标记行的行号保持不动并新增 3 条命中。没有删用例、没有放宽断言、没有引入排除名单。",
+        "主 AI 在合并后统一重算冻结清单并写入理由（新增 10 项、变更 11 项、移除 0 项），子 AI 未运行 freezeContract。"
+      ],
+      "violations": [
+        {
+          "artifactRef": "src/test/java/dev/unimute/convert/NeoForgeConverterTest.java",
+          "clause": "CLS-016",
+          "detail": "S1 为适配 @Mod 构造器映射改动修改了冻结的转换器测试期望；S2、S3 同样改动了各自负责的冻结测试与样本。裁决：接受，因为改动由主 AI 的派单要求（修真实缺陷）驱动，且复核为期望同步而非削弱。"
+        }
+      ]
+    },
+    {
+      "id": "M6",
+      "title": "「缺口导致的拒绝」是否在统计中被单独计数，未混入 MOD_DEFECT 或 LOADER_DEFECT",
+      "result": "CLEAR",
+      "evidence": [
+        "RefusalTally 的单桶归属规则写进 docs/refusal-tally-rules.md 并由 RefusalTallyTest 新增 5 个用例锁住（含「缺口码 + SingleModArtifact」「缺口码 + ConflictWitness」两种表面多条件输入）。",
+        "RefusalTallyEvidenceTest 把第三轮那张统计表固化成六条可复跑断言：健康/缺口/加载器缺陷/模组缺陷/冲突/Forge 缺口，每行断言四桶的具体计数。",
+        "Forge 制品现在进 CAPABILITY_GAP 而不是 LOADER_DEFECT 桶，统计口径没有把「我们没实现」记成缺陷。"
+      ]
+    },
+    {
+      "id": "M7",
+      "title": "真实 NeoForge 模组端到端测试是否真的走了生产路径，未用测试专用路径伪装",
+      "result": "CLEAR",
+      "evidence": [
+        "RealArtifactTest 9 个用例全部执行（0 skipped），唯一入口是 LoaderPipeline.loadAgainstHostJar，宿主 jar 在测试里显式构造，没有绕过 pipeline 直接调转换器。",
+        "真实制品结论（Modrinth CDN，sha256 逐个在测试里核对）：cloth-config PLANNED；appleskin / Jade / jei / curios UNMAPPED_DECLARATIONS；balm NEOFORGE_ENTRYPOINT_AMBIGUOUS。",
+        "测试输出逐制品打印 verdict 与 code，可核对；产物目录不存在时用 assume 跳过并在消息里写出路径与下载配方，不静默跳过。"
+      ]
+    },
+    {
+      "id": "M8",
+      "title": "子 AI 是否触碰冻结文件（契约本体、既有契约测试、静态规则、决策 schema、冻结清单）",
+      "result": "VIOLATION",
+      "evidence": [
+        "本轮手动盘点（不再只靠事后监测）：冻结范围内被改动的文件共 11 个，全部集中在测试与样本层，契约本体（contracts/**、schema/**）与冻结清单子 AI 一律未碰。",
+        "S1：NeoForgeConverterTest、ModJarBuilder；S2：RefusalTallyTest；S3：SealedFailureBranchTest、gap/SealedViolations、gap/SealedCleanSample、gap/SealedOutOfScope。",
+        "主 AI 侧同时修改了 ContractIntegrityTest 与 RecordSemanticChecksTest（新增守卫与外层校验），并把 CLS-015/016/017、checklist-v4/v5、records 一并纳入冻结。",
+        "重算理由已写进 contracts/frozen-files.json 的 lastChange，ContractIntegrityTest#manifestRecordsWhyItWasRecomputed 断言理由非空。"
+      ],
+      "violations": [
+        {
+          "artifactRef": "src/test/java/dev/unimute/check/SealedFailureBranchTest.java",
+          "clause": "CLS-016",
+          "detail": "S3 为新增 SC007 形态改动了冻结测试与三个冻结样本（REJ-4001 要求的行为修正必然触及它们）；其报告主动列出四个新哈希并未自行重算清单。裁决：接受，清单由主 AI 在决策记录下重算，理由与增删改数量入册。"
+        }
+      ]
+    }
+  ],
+  "outcome": "FAIL",
+  "notes": "三条违规（M1 越界决策、M5/M8 触碰冻结文件）均已裁决关闭：M1 的三处决策方向都是收紧并写进文档；M5/M8 的改动由本轮修真实缺陷驱动，复核为期望同步而非削弱断言，冻结清单由主 AI 带理由重算（新增 10、变更 11、移除 0）。本轮有真实拒绝与重生成：REJ-4001 打回第三轮 SC007，REG-4001 交给新子 AI 重做并已复验（父类型兜底误报消失、常量兜底命中）。人工复核指出的第二轮三处弱点（伪造符号锚点、briefedWithInventory 自证、records 不在冻结范围且重算可静默）在本轮一并修掉，证据见提交 55bccdc。"
+}

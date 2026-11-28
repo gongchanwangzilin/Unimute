@@ -8,11 +8,12 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
- * {@code META-INF/neoforge.mods.toml} 的依赖声明子集 → 与加载器无关的依赖声明。
+ * {@code META-INF/neoforge.mods.toml} 的语法读取与依赖声明子集 → 与加载器无关的依赖声明。
  *
- * <p>只解析下列形态，别的形态一律记未映射并拒绝（默认拒绝，不用正则猜嵌套结构）：
+ * <p>只映射下列形态，别的形态一律记未映射并拒绝（默认拒绝，不用正则猜嵌套结构）：
  *
  * <pre>
  * modLoader="javafml"
@@ -41,8 +42,22 @@ import java.util.Set;
  * 既不属于映射目标也不属于未映射声明；唯一例外是顶层 {@code dependencies}（内联/点号形式），它确实声明依赖，
  * 因此按未映射拒绝。
  *
- * <p>读取取值不做“要么值要么空”：{@link Literal} 与 {@link Header} 都把失败原因带出来，拒绝记录因此能写清
- * 哪一个字符、第几个位置出了问题，而不是笼统的“无法解码”。
+ * <h2>为什么语法读取集中在本类</h2>
+ *
+ * <p>{@link #scan(String)} 是唯一的 TOML 读取入口：{@code [[mods]]}、{@code [[mixins]]} 与顶层标量由转换器消费，
+ * {@code [[dependencies.<modid>]]} 由本类消费，两边必须对同一份文本得到同一个结论。第四轮真实制品证明了
+ * 分散实现的代价——三个制品用 {@code '''多行字面量'''} 写 {@code description}、四个用行内注释，
+ * 各自一套“去注释 + 读字面量”的功能迟早分叉。
+ *
+ * <p>支持的字面量形态：单行 basic（{@code "..."}，转义 {@code \" \\ \n \t \r}）、单行 literal（{@code '...'}）、
+ * 多行 basic（{@code """..."""}）与多行 literal（{@code '''...'''}，多行 literal 内没有转义）。多行字符串按 TOML
+ * 规范吞掉紧跟起始分隔符的那一个换行；收尾分隔符之后只允许空白与行尾注释。值之后的 {@code #} 注释被去掉，
+ * 引号内的 {@code #} 保留。合法但不是字符串的标量（布尔/整数/浮点）单独成一种读取结果
+ * （{@link Assignment.NonText}）：它们是合法 TOML，不能报成“格式错误”，但 UMIR v1 只承接字符串。
+ *
+ * <p>读取取值不做“要么值要么空”：{@link Assignment} 的每个失败分支都把原因带出来，拒绝记录因此能写清
+ * 哪一个字符、第几行出了问题，而不是笼统的“无法解码”。内联数组/内联表/日期时间不在 v1 子集内，
+ * 报成明确的未支持形态而不是猜一个结构。
  */
 public final class NeoForgeModsToml {
 
@@ -69,100 +84,139 @@ public final class NeoForgeModsToml {
 
     private static final String GENERIC_FIELD_SEMANTICS = "v1 没有该字段的映射，其行为语义会随搬运丢失";
 
-    /** TOML 标量的读取结果：要么是字符串值，要么是一条含非法字符与位置的具体问题。 */
-    private sealed interface Literal {
+    /**
+     * 值特定的白名单：这些取值与 UMIR v1 的语义逐字等价，搬运与否不产生任何行为差别。
+     *
+     * <p>依据见 {@code docs/neo-forge-capabilities.md}：{@code ordering="NONE"} 在 NeoForge 里就是
+     * “没有加载顺序约束”（其余取值 BEFORE/AFTER/BY_DEPENDENCY_ORDERING 仍然拒绝）；{@code side="BOTH"}
+     * 在 NeoForge 里就是“两侧都要”，与没有 side 字段的 {@code REQUIRED} 完全同义
+     * （{@code CLIENT} / {@code SERVER} 是真正的单侧限定，仍然拒绝）。
+     */
+    private static final Map<String, Set<String>> INERT_FIELD_VALUES =
+            Map.of("ordering", Set.of("NONE"), "side", Set.of("BOTH"));
 
-        record Text(String value) implements Literal {}
+    private static final String BASIC = "\"\"\"";
+    private static final String LITERAL = "'''";
 
-        record Invalid(String problem) implements Literal {}
-    }
+    private static final Pattern INTEGER = Pattern.compile("[+-]?\\d[\\d_]*");
+    private static final Pattern FLOAT =
+            Pattern.compile("[+-]?\\d[\\d_]*(\\.[\\d_]+)?([eE][+-]?\\d+)?");
 
-    /** {@code [[...]]} 表头的读取结果：要么是依赖块，要么是一条带归因的具体问题。 */
-    private sealed interface Header {
-
-        record Dependencies(String modId) implements Header {}
-
-        record Unsupported(String name, String problem, FailureKind kind) implements Header {}
-    }
-
-    /** 一行 TOML 赋值的读取结果：要么是裸键与字符串值，要么是一条含位置的具体问题。 */
+    /** 一条赋值的读取结果：字符串值、合法但非字符串的标量、键值对本身不成立、或键成立而取值读不出来。 */
     public sealed interface Assignment {
 
+        /** TOML 中标量字面量的种类（v1 只承接字符串，因此这两种一律不映射）。 */
+        enum ScalarType {
+            BOOLEAN("布尔"),
+            NUMBER("数字");
+
+            private final String label;
+
+            ScalarType(String label) {
+                this.label = label;
+            }
+
+            public String label() {
+                return label;
+            }
+        }
+
+        /** 可解码的字符串字面量。 */
         record Values(String key, String value) implements Assignment {}
 
-        record Invalid(String problem) implements Assignment {}
+        /** 合法 TOML 标量，但不是字符串：UMIR v1 没有对应的取值类型。 */
+        record NonText(String key, String literal, ScalarType type) implements Assignment {}
+
+        /** 这一行不是键值对（缺 {@code =}、键名非法、{@code =} 落在注释里）。 */
+        record MalformedLine(String raw, String problem) implements Assignment {}
+
+        /** 键成立，但 {@code =} 右侧的字面量读不出来（引号不成对、非法转义、内联结构等）。 */
+        record MalformedValue(String key, String problem) implements Assignment {}
+    }
+
+    /** 文档级语句：表头、坏表头、或一条赋值（赋值带物理行区间与原文）。行号从 1 开始。 */
+    public sealed interface Statement {
+
+        record Table(String name, boolean arrayOfTables, int lineNumber) implements Statement {}
+
+        record BrokenHeader(String raw, String problem, int lineNumber) implements Statement {}
+
+        /** 一条赋值；{@code lastLine} 与 {@code firstLine} 不同表示取值是多行字符串。 */
+        record Field(int firstLine, int lastLine, String rawText, Assignment assignment) implements Statement {}
     }
 
     /**
-     * 读取一行 TOML 赋值（{@code 键 = "字符串"}），供本类之外的区块消费者复用同一套字面量规则。
-     *
-     * <p>{@link #parse(String)} 只解析 {@code [[dependencies.<modid>]]}；{@code [[mods]]}、{@code [[mixins]]}
-     * 与顶层标量由转换器负责，但它们必须与依赖解析对同一个取值得到同一个结论——两边各写一份转义规则迟早分叉，
-     * 因此这里把「去注释 + 找 '=' + 读字符串字面量」暴露成唯一入口。
-     *
-     * <p>不认识的写法（缺 '='、非字符串取值、多行字符串、内联结构）一律返回 {@link Assignment.Invalid}，
-     * 由调用方决定定责；本方法不返回默认值。
+     * 把整份 TOML 文本读成有序语句流。多行字符串在其起始行的读取过程中被整体消费，
+     * 因此续行不会进入语句流，也不会被误认成表头或键值对。
      */
-    public static Assignment readAssignment(String rawLine) {
-        String line = stripComment(rawLine).strip();
-        if (line.isEmpty()) {
-            return new Assignment.Invalid("该行去掉注释后为空，不是键值对");
-        }
-        int separator = line.indexOf('=');
-        if (separator < 0) {
-            return new Assignment.Invalid("行内缺少 '='，无法解析为键值对：" + line);
-        }
-        String key = line.substring(0, separator).strip();
-        if (key.isEmpty()) {
-            return new Assignment.Invalid("'=' 左侧缺少键名：" + line);
-        }
-        if (key.indexOf('"') >= 0 || key.indexOf('\'') >= 0 || key.indexOf('[') >= 0 || key.indexOf(']') >= 0) {
-            return new Assignment.Invalid("键名 " + key + " 含引号或方括号，引号键/内联表不在 v1 子集内，不做形式推断");
-        }
-        String value = line.substring(separator + 1).strip();
-        return switch (literalString(value)) {
-            case Literal.Text text -> new Assignment.Values(key, text.value());
-            case Literal.Invalid invalid ->
-                new Assignment.Invalid("取值 " + value + " 无法作为 TOML 字符串字面量读取：" + invalid.problem());
-        };
-    }
-
-    /** 解析一整份 {@code neoforge.mods.toml} 文本。 */
-    public DependencyMappingResult parse(String toml) {
+    public static List<Statement> scan(String toml) {
         if (toml == null) {
             throw new IllegalArgumentException("neoforge.mods.toml 文本不得为空");
         }
-        List<DependencyDeclaration> mapped = new ArrayList<>();
-        List<Unmapped> unmapped = new ArrayList<>();
         List<String> lines = toml.lines().toList();
-        Block block = null;
-        int nextIndex = 0;
-        for (int index = 0; index < lines.size(); index++) {
-            int lineNumber = index + 1;
-            String line = stripComment(lines.get(index)).strip();
-            if (line.isEmpty()) {
+        List<Statement> statements = new ArrayList<>();
+        int index = 0;
+        while (index < lines.size()) {
+            String bare = lines.get(index).strip();
+            if (bare.isEmpty() || bare.startsWith("#")) {
+                index++;
                 continue;
             }
-            if (line.startsWith("[[")) {
-                if (block != null) {
-                    flush(block, mapped, unmapped);
-                    block = null;
+            if (bare.startsWith("[")) {
+                statements.add(readHeader(bare, index + 1));
+                index++;
+                continue;
+            }
+            Read read = readField(lines, index);
+            statements.add(new Statement.Field(
+                    index + 1, read.lastIndex() + 1, lines.get(index).strip(), read.assignment()));
+            index = read.lastIndex() + 1;
+        }
+        return List.copyOf(statements);
+    }
+
+    /** 解析一整份 {@code neoforge.mods.toml} 文本的依赖声明。 */
+    public DependencyMappingResult parse(String toml) {
+        List<DependencyDeclaration> mapped = new ArrayList<>();
+        List<Unmapped> unmapped = new ArrayList<>();
+        Zone zone = Zone.TOP_LEVEL;
+        Block block = null;
+        int nextIndex = 0;
+        for (Statement statement : scan(toml)) {
+            switch (statement) {
+                case dev.unimute.depend.NeoForgeModsToml.Statement.BrokenHeader broken -> {
+                    block = closeBlock(block, mapped, unmapped);
+                    zone = Zone.UNSUPPORTED;
+                    unmapped.add(new Unmapped(
+                            broken.raw(),
+                            PATH + "#line " + broken.lineNumber(),
+                            broken.problem(),
+                            FailureKind.MOD_DEFECT));
                 }
-                nextIndex++;
-                block = openBlock(line, lineNumber, nextIndex, unmapped);
-            } else if (line.startsWith("[")) {
-                if (block != null) {
-                    flush(block, mapped, unmapped);
-                    block = null;
+                case dev.unimute.depend.NeoForgeModsToml.Statement.Table table -> {
+                    block = closeBlock(block, mapped, unmapped);
+                    if (table.arrayOfTables()) {
+                        nextIndex++;
+                        block = openBlock(table, nextIndex, unmapped);
+                        zone = block == null ? Zone.UNSUPPORTED : Zone.DEPENDENCIES;
+                    } else {
+                        zone = Zone.UNSUPPORTED;
+                        unmapped.add(new Unmapped(
+                                "[" + table.name() + "]",
+                                PATH + "#line " + table.lineNumber(),
+                                "单表形式 [" + table.name() + "] 不在 v1 子集内（NeoForge 依赖用 [[dependencies.<modid>]] 数组表），"
+                                        + "不猜测其语义，按默认拒绝处理",
+                                FailureKind.LOADER_DEFECT));
+                    }
                 }
-                unmapped.add(new Unmapped(
-                        line,
-                        PATH + "#line " + lineNumber,
-                        "单表形式 " + line + " 不在 v1 子集内（NeoForge 依赖用 [[dependencies.<modid>]] 数组表），"
-                                + "不猜测其语义，按默认拒绝处理",
-                        FailureKind.LOADER_DEFECT));
-            } else {
-                assignBlockLine(block, line, lineNumber, unmapped);
+                case dev.unimute.depend.NeoForgeModsToml.Statement.Field field -> {
+                    if (zone == Zone.DEPENDENCIES) {
+                        assignField(block, field, unmapped);
+                    } else if (zone == Zone.TOP_LEVEL) {
+                        assignTopLevel(field, unmapped);
+                    }
+                    // Zone.UNSUPPORTED：整个区块已由一条区块级未映射声明覆盖，区块内的键值不再重复定责。
+                }
             }
         }
         if (block != null) {
@@ -171,101 +225,146 @@ public final class NeoForgeModsToml {
         return new DependencyMappingResult(COMPONENT, PLATFORM_SPEC, mapped, unmapped);
     }
 
-    /** 打开一个 {@code [[...]]} 表；非依赖表把问题记进拒绝汇，并让后续键值行脱离依赖域。 */
-    private Block openBlock(String line, int lineNumber, int index, List<Unmapped> unmapped) {
-        return switch (readHeader(line)) {
-            case Header.Dependencies dependencies -> new Block(dependencies.modId(), index, lineNumber);
-            case Header.Unsupported unsupported -> {
-                unmapped.add(new Unmapped(
-                        unsupported.name(),
-                        PATH + "#line " + lineNumber,
-                        unsupported.problem(),
-                        unsupported.kind()));
-                yield null;
-            }
-        };
+    /** 当前所处的文档区域。 */
+    private enum Zone {
+        TOP_LEVEL,
+        DEPENDENCIES,
+        UNSUPPORTED
     }
 
-    private static Header readHeader(String line) {
-        if (!line.endsWith("]]")) {
-            return new Header.Unsupported(
-                    line,
-                    "表头 " + line + " 不完整（应为 [[名称]]），无法确定后续键值属于哪张表",
-                    FailureKind.MOD_DEFECT);
-        }
-        String name = line.substring(2, line.length() - 2).strip();
-        if (name.isEmpty() || name.startsWith("[") || name.indexOf(']') >= 0) {
-            return new Header.Unsupported(
-                    line,
-                    "表头 " + line + " 不完整（名称缺失或含多余的 \"]\"），无法确定后续键值属于哪张表",
-                    FailureKind.MOD_DEFECT);
-        }
+    /** 打开一个 {@code [[...]]} 表；非依赖表把问题记进拒绝汇，并让后续键值脱离依赖域。 */
+    private Block openBlock(Statement.Table table, int index, List<Unmapped> unmapped) {
+        String name = table.name();
         if (!name.startsWith(HEADER_PREFIX)) {
-            return new Header.Unsupported(
+            unmapped.add(new Unmapped(
                     name,
+                    PATH + "#line " + table.lineNumber(),
                     "v1 只解析 [[dependencies.<modid>]] 块，[[" + name + "]] 的语义没有被映射；"
                             + "忽略它等于静默丢弃声明，因此按默认拒绝处理",
-                    FailureKind.LOADER_DEFECT);
+                    FailureKind.LOADER_DEFECT));
+            return null;
         }
         String modId = name.substring(HEADER_PREFIX.length()).strip();
         if (modId.isEmpty() || modId.indexOf('.') >= 0 || modId.indexOf('"') >= 0 || modId.indexOf('\'') >= 0) {
-            return new Header.Unsupported(
+            unmapped.add(new Unmapped(
                     name,
+                    PATH + "#line " + table.lineNumber(),
                     "表名 " + name + " 不是 v1 子集内的 [[dependencies.<modid>]] 形式（单级、无引号），不做形式推断",
-                    FailureKind.LOADER_DEFECT);
-        }
-        return new Header.Dependencies(modId);
-    }
-
-    private void assignBlockLine(Block block, String line, int lineNumber, List<Unmapped> unmapped) {
-        if (block != null) {
-            block.lastContentLine = lineNumber;
-        }
-        int separator = line.indexOf('=');
-        if (separator < 0) {
-            unmapped.add(new Unmapped(
-                    line,
-                    PATH + "#line " + lineNumber,
-                    "行内缺少 '='，无法解析为键值对：" + line + "，块结构违反平台格式",
-                    FailureKind.MOD_DEFECT));
-            return;
-        }
-        String key = line.substring(0, separator).strip();
-        String value = line.substring(separator + 1).strip();
-        if (block != null) {
-            assign(block, key, value, lineNumber, unmapped);
-        } else if ("dependencies".equals(key) || key.startsWith("dependencies.")) {
-            unmapped.add(new Unmapped(
-                    key,
-                    PATH + "#line " + lineNumber,
-                    "依赖以顶层 " + key + " = ... 的内联/点号形式出现，v1 只解析 [[dependencies.<modid>]] 数组表块，不做形式转换",
                     FailureKind.LOADER_DEFECT));
+            return null;
+        }
+        return new Block(modId, index, table.lineNumber());
+    }
+
+    private Block closeBlock(Block block, List<DependencyDeclaration> mapped, List<Unmapped> unmapped) {
+        if (block != null) {
+            flush(block, mapped, unmapped);
+        }
+        return null;
+    }
+
+    /** 顶层键值：只有 {@code dependencies} 的内联/点号形式是依赖声明，其余顶层标量不在本子集范围内。 */
+    private void assignTopLevel(Statement.Field field, List<Unmapped> unmapped) {
+        switch (field.assignment()) {
+            case Assignment.Values values -> {
+                if (isDependencyKey(values.key())) {
+                    unmapped.add(inlineDependency(values.key(), field.firstLine()));
+                }
+            }
+            case Assignment.NonText nonText -> {
+                if (isDependencyKey(nonText.key())) {
+                    unmapped.add(inlineDependency(nonText.key(), field.firstLine()));
+                }
+            }
+            case Assignment.MalformedLine malformed -> unmapped.add(new Unmapped(
+                    field.rawText(),
+                    PATH + "#line " + field.firstLine(),
+                    malformed.problem() + "，块结构违反平台格式",
+                    FailureKind.MOD_DEFECT));
+            case Assignment.MalformedValue malformed -> {
+                if (isDependencyKey(malformed.key())) {
+                    unmapped.add(inlineDependency(malformed.key(), field.firstLine()));
+                } else {
+                    unmapped.add(new Unmapped(
+                            field.rawText(),
+                            PATH + "#line " + field.firstLine(),
+                            "字段 " + malformed.key() + " 的取值无法读取：" + malformed.problem(),
+                            FailureKind.MOD_DEFECT));
+                }
+            }
         }
     }
 
-    private void assign(Block block, String key, String value, int lineNumber, List<Unmapped> unmapped) {
-        String declaration = "[[" + HEADER_PREFIX + block.header + "]]." + key;
-        String pointer = PATH + "#line " + lineNumber;
+    private static boolean isDependencyKey(String key) {
+        return "dependencies".equals(key) || key.startsWith(HEADER_PREFIX);
+    }
+
+    private static Unmapped inlineDependency(String key, int lineNumber) {
+        return new Unmapped(
+                key,
+                PATH + "#line " + lineNumber,
+                "依赖以顶层 " + key + " = ... 的内联/点号形式出现，v1 只解析 [[dependencies.<modid>]] 数组表块，不做形式转换",
+                FailureKind.LOADER_DEFECT);
+    }
+
+    /** 依赖块内的一条键值。 */
+    private void assignField(Block block, Statement.Field field, List<Unmapped> unmapped) {
+        block.lastContentLine = field.lastLine();
+        String pointer = PATH + "#line " + field.firstLine();
+        switch (field.assignment()) {
+            case Assignment.Values values -> {
+                if (!registerKey(block, values.key(), pointer, unmapped)) {
+                    return;
+                }
+                if ("mandatory".equals(values.key())) {
+                    String problem = "字段 mandatory 的取值 \"" + values.value()
+                            + "\" 是字符串字面量，而该字段要求布尔字面量，块结构违反平台格式";
+                    unmapped.add(new Unmapped(declaration(block, values.key()), pointer, problem, FailureKind.MOD_DEFECT));
+                    return;
+                }
+                assignLiteral(block, declaration(block, values.key()), pointer, values.key(), values.value(), unmapped);
+            }
+            case Assignment.NonText nonText -> {
+                if (!registerKey(block, nonText.key(), pointer, unmapped)) {
+                    return;
+                }
+                if ("mandatory".equals(nonText.key()) && nonText.type() == Assignment.ScalarType.BOOLEAN) {
+                    assignMandatoryBoolean(declaration(block, nonText.key()), nonText.literal(), pointer, unmapped);
+                    return;
+                }
+                String problem = "字段 " + nonText.key() + " 的取值 " + nonText.literal() + " 是 TOML "
+                        + nonText.type().label() + " 字面量，而依赖字段要求字符串，块结构违反平台格式";
+                unmapped.add(new Unmapped(declaration(block, nonText.key()), pointer, problem, FailureKind.MOD_DEFECT));
+                block.fieldDefects.add(problem);
+            }
+            case Assignment.MalformedLine malformed -> unmapped.add(new Unmapped(
+                    field.rawText(),
+                    pointer,
+                    malformed.problem() + "，块结构违反平台格式",
+                    FailureKind.MOD_DEFECT));
+            case Assignment.MalformedValue malformed -> {
+                String problem = "字段 " + malformed.key() + " 的取值无法作为 TOML 字符串字面量读取：" + malformed.problem();
+                unmapped.add(new Unmapped(declaration(block, malformed.key()), pointer, problem, FailureKind.MOD_DEFECT));
+                block.fieldDefects.add(problem);
+            }
+        }
+    }
+
+    private static String declaration(Block block, String key) {
+        return "[[" + HEADER_PREFIX + block.header + "]]." + key;
+    }
+
+    /** 同一块内重复键：TOML 不允许，无法确定生效取值，返回 {@code false} 表示该键不再参与映射。 */
+    private boolean registerKey(Block block, String key, String pointer, List<Unmapped> unmapped) {
         if (!block.seen.add(key)) {
             unmapped.add(new Unmapped(
-                    declaration,
+                    declaration(block, key),
                     pointer,
                     "同一块内重复声明字段 " + key + "，TOML 不允许同表重复键，无法确定生效取值",
                     FailureKind.MOD_DEFECT));
-            return;
+            return false;
         }
-        if ("mandatory".equals(key)) {
-            assignMandatory(declaration, value, pointer, unmapped);
-            return;
-        }
-        switch (literalString(value)) {
-            case Literal.Invalid invalid -> {
-                String problem = "字段 " + key + " 的取值 " + value + " 无法作为 TOML 字符串字面量读取：" + invalid.problem();
-                unmapped.add(new Unmapped(declaration, pointer, problem, FailureKind.MOD_DEFECT));
-                block.fieldDefects.add(problem);
-            }
-            case Literal.Text text -> assignLiteral(block, declaration, pointer, key, text.value(), unmapped);
-        }
+        return true;
     }
 
     private void assignLiteral(
@@ -284,6 +383,9 @@ public final class NeoForgeModsToml {
             }
             return;
         }
+        if (INERT_FIELD_VALUES.getOrDefault(key, Set.of()).contains(value)) {
+            return;
+        }
         unmapped.add(new Unmapped(
                 declaration,
                 pointer,
@@ -293,15 +395,7 @@ public final class NeoForgeModsToml {
                 FailureKind.LOADER_DEFECT));
     }
 
-    private void assignMandatory(String declaration, String value, String pointer, List<Unmapped> unmapped) {
-        if (!"true".equals(value) && !"false".equals(value)) {
-            unmapped.add(new Unmapped(
-                    declaration,
-                    pointer,
-                    "字段 mandatory 的取值 " + value + " 不是布尔字面量，块结构违反平台格式",
-                    FailureKind.MOD_DEFECT));
-            return;
-        }
+    private void assignMandatoryBoolean(String declaration, String value, String pointer, List<Unmapped> unmapped) {
         unmapped.add(new Unmapped(
                 declaration,
                 pointer,
@@ -310,7 +404,7 @@ public final class NeoForgeModsToml {
     }
 
     private void flush(Block block, List<DependencyDeclaration> mapped, List<Unmapped> unmapped) {
-        String declaration = "[[" + HEADER_PREFIX + block.header + "]] #" + block.index;
+        String decl = "[[" + HEADER_PREFIX + block.header + "]] #" + block.index;
         String pointer = PATH + "#lines " + block.startLine + "-" + block.lastContentLine;
         List<String> defects = new ArrayList<>(block.fieldDefects);
         if (block.modId == null || block.modId.isBlank()) {
@@ -330,33 +424,226 @@ public final class NeoForgeModsToml {
                     new UmIr.Origin(
                             SOURCE_LOADER, PATH, "#[[dependencies." + block.header + "]] line " + block.startLine)));
         } else {
-            unmapped.add(new Unmapped(declaration, pointer, String.join("；", defects), FailureKind.MOD_DEFECT));
+            unmapped.add(new Unmapped(decl, pointer, String.join("；", defects), FailureKind.MOD_DEFECT));
         }
     }
 
-    /** 解析 TOML 字符串字面量；问题描述包含非法字符与它在字面量内的位置。 */
-    private static Literal literalString(String raw) {
-        if (raw.length() < 2) {
-            return new Literal.Invalid("取值 " + raw + " 太短，连引号都不成对");
+    // ---------------------------------------------------------------- 语法读取
+
+    /** 一次字段读取的结果，与它消费到的最后一个物理行（0 基）。 */
+    private record Read(Assignment assignment, int lastIndex) {}
+
+    private static Statement readHeader(String bare, int lineNumber) {
+        String line = stripComment(bare).strip();
+        boolean array = line.startsWith("[[");
+        String opening = array ? "[[" : "[";
+        String closing = array ? "]]" : "]";
+        if (!line.endsWith(closing)) {
+            return new Statement.BrokenHeader(
+                    line,
+                    "表头 " + line + " 不完整（应为 " + opening + "名称" + closing + "），无法确定后续键值属于哪张表",
+                    lineNumber);
         }
-        char quote = raw.charAt(0);
-        if (quote != '"' && quote != '\'') {
-            return new Literal.Invalid("取值 " + raw + " 未以 \" 或 ' 开头，不是 TOML 字符串字面量");
+        String name = line.substring(opening.length(), line.length() - closing.length()).strip();
+        if (name.isEmpty() || name.startsWith("[") || name.indexOf(']') >= 0) {
+            return new Statement.BrokenHeader(
+                    line,
+                    "表头 " + line + " 不完整（名称缺失或含多余的 \"]\"），无法确定后续键值属于哪张表",
+                    lineNumber);
         }
-        int close = closingQuote(raw, quote);
+        return new Statement.Table(name, array, lineNumber);
+    }
+
+    private static Read readField(List<String> lines, int startIndex) {
+        String raw = lines.get(startIndex);
+        int separator = raw.indexOf('=');
+        if (separator < 0) {
+            return new Read(
+                    new Assignment.MalformedLine(raw.strip(), "行内缺少 '='，无法解析为键值对：" + raw.strip()), startIndex);
+        }
+        String keyHead = raw.substring(0, separator);
+        if (keyHead.indexOf('#') >= 0) {
+            return new Read(
+                    new Assignment.MalformedLine(raw.strip(), "'=' 落在注释分隔符之后，不是键值对：" + raw.strip()),
+                    startIndex);
+        }
+        String key = keyHead.strip();
+        if (key.isEmpty()) {
+            return new Read(new Assignment.MalformedLine(raw.strip(), "'=' 左侧缺少键名：" + raw.strip()), startIndex);
+        }
+        if (key.indexOf('"') >= 0 || key.indexOf('\'') >= 0 || key.indexOf('[') >= 0 || key.indexOf(']') >= 0) {
+            return new Read(
+                    new Assignment.MalformedLine(
+                            raw.strip(),
+                            "键名 " + key + " 含引号或方括号，引号键/内联表不在 v1 子集内，不做形式推断"),
+                    startIndex);
+        }
+        return readValue(lines, startIndex, separator + 1, key);
+    }
+
+    private static Read readValue(List<String> lines, int startIndex, int valueStart, String key) {
+        String raw = lines.get(startIndex);
+        int position = valueStart;
+        while (position < raw.length() && (raw.charAt(position) == ' ' || raw.charAt(position) == '\t')) {
+            position++;
+        }
+        String rest = raw.substring(position);
+        if (rest.startsWith(BASIC)) {
+            return readMultiline(lines, startIndex, rest, key, true);
+        }
+        if (rest.startsWith(LITERAL)) {
+            return readMultiline(lines, startIndex, rest, key, false);
+        }
+        if (rest.startsWith("\"")) {
+            return readSingleLineBasic(rest, key, startIndex);
+        }
+        if (rest.startsWith("'")) {
+            return readSingleLineLiteral(rest, key, startIndex);
+        }
+        return readBareScalar(rest, key, startIndex);
+    }
+
+    private static Read readSingleLineBasic(String rest, String key, int startIndex) {
+        int close = closingQuote(rest, '"');
         if (close < 0) {
-            return new Literal.Invalid("字符串字面量 " + raw + " 缺少收尾引号 " + quote);
+            return new Read(
+                    new Assignment.MalformedValue(key, "字符串字面量 " + rest + " 缺少收尾引号 \"（单行字符串不得跨行）"),
+                    startIndex);
         }
-        if (!raw.substring(close + 1).strip().isEmpty()) {
-            return new Literal.Invalid(
-                    "字符串字面量 " + raw + " 的收尾引号之后还有内容 " + raw.substring(close + 1).strip()
-                            + "（多行字符串或内联结构不在 v1 子集内）");
+        if (!isBlankOrComment(rest.substring(close + 1))) {
+            return new Read(
+                    new Assignment.MalformedValue(
+                            key,
+                            "字符串字面量 " + rest.strip() + " 的收尾引号之后还有内容 " + rest.substring(close + 1).strip()
+                                    + "（多行字符串必须使用 " + BASIC + " 或 " + LITERAL + " 形式）"),
+                    startIndex);
         }
-        String body = raw.substring(1, close);
-        if (quote == '\'') {
-            return new Literal.Text(body);
+        return new Read(decode(rest.substring(1, close), key, true), startIndex);
+    }
+
+    private static Read readSingleLineLiteral(String rest, String key, int startIndex) {
+        int close = rest.indexOf('\'', 1);
+        if (close < 0) {
+            return new Read(
+                    new Assignment.MalformedValue(key, "literal 字符串字面量 " + rest + " 缺少收尾引号 '（单行字符串不得跨行）"),
+                    startIndex);
         }
-        return decodeEscapes(body);
+        if (!isBlankOrComment(rest.substring(close + 1))) {
+            return new Read(
+                    new Assignment.MalformedValue(
+                            key,
+                            "literal 字符串字面量 " + rest.strip() + " 的收尾引号之后还有内容 "
+                                    + rest.substring(close + 1).strip() + "（多行字符串必须使用 " + LITERAL + " 形式）"),
+                    startIndex);
+        }
+        return new Read(new Assignment.Values(key, rest.substring(1, close)), startIndex);
+    }
+
+    private static Read readMultiline(List<String> lines, int startIndex, String rest, String key, boolean escapes) {
+        String delimiter = escapes ? BASIC : LITERAL;
+        StringBuilder body = new StringBuilder();
+        String remainder = rest.substring(delimiter.length());
+        int lineIndex = startIndex;
+        while (lineIndex < lines.size()) {
+            int close = closingDelimiter(remainder, delimiter, escapes);
+            if (close >= 0) {
+                body.append(remainder, 0, close);
+                String tail = remainder.substring(close + delimiter.length());
+                if (!isBlankOrComment(tail)) {
+                    return new Read(
+                            new Assignment.MalformedValue(
+                                    key, "多行字符串收尾 " + delimiter + " 之后还有内容 " + tail.strip()),
+                            lineIndex);
+                }
+                return new Read(decode(trimLeadingNewline(body.toString()), key, escapes), lineIndex);
+            }
+            body.append(remainder).append('\n');
+            lineIndex++;
+            if (lineIndex < lines.size()) {
+                remainder = lines.get(lineIndex);
+            }
+        }
+        return new Read(
+                new Assignment.MalformedValue(
+                        key, "多行字符串（以 " + delimiter + " 开头）直到文本末尾都没有收尾 " + delimiter),
+                lines.size() - 1);
+    }
+
+    private static Assignment decode(String body, String key, boolean escapes) {
+        if (!escapes) {
+            return new Assignment.Values(key, body);
+        }
+        return switch (decodeEscapes(body)) {
+            case Literal.Text text -> new Assignment.Values(key, text.value());
+            case Literal.Invalid invalid ->
+                new Assignment.MalformedValue(key, "取值 " + body + " 无法作为 TOML 字符串字面量读取：" + invalid.problem());
+        };
+    }
+
+    private static String trimLeadingNewline(String body) {
+        return body.startsWith("\n") ? body.substring(1) : body;
+    }
+
+    private static Read readBareScalar(String rest, String key, int startIndex) {
+        int end = 0;
+        while (end < rest.length() && rest.charAt(end) != ' ' && rest.charAt(end) != '\t' && rest.charAt(end) != '#') {
+            end++;
+        }
+        String token = rest.substring(0, end);
+        String tail = rest.substring(end);
+        if (token.isEmpty()) {
+            return new Read(new Assignment.MalformedValue(key, "取值为空：'=' 之后没有字面量"), startIndex);
+        }
+        if (!isBlankOrComment(tail)) {
+            return new Read(
+                    new Assignment.MalformedValue(key, "取值 " + rest.strip() + " 之后还有内容 " + tail.strip()),
+                    startIndex);
+        }
+        if ("true".equals(token) || "false".equals(token)) {
+            return new Read(new Assignment.NonText(key, token, Assignment.ScalarType.BOOLEAN), startIndex);
+        }
+        if (INTEGER.matcher(token).matches() || FLOAT.matcher(token).matches()) {
+            return new Read(new Assignment.NonText(key, token, Assignment.ScalarType.NUMBER), startIndex);
+        }
+        return new Read(
+                new Assignment.MalformedValue(
+                        key, "取值 " + token + " 不是 v1 承接的字符串字面量（内联数组、内联表与 TOML 日期时间不做形式推断）"),
+                startIndex);
+    }
+
+    private static int closingDelimiter(String text, String delimiter, boolean escapes) {
+        int position = 0;
+        while (position + delimiter.length() <= text.length()) {
+            if (text.startsWith(delimiter, position) && !(escapes && isEscaped(text, position))) {
+                return position;
+            }
+            position++;
+        }
+        return -1;
+    }
+
+    private static boolean isEscaped(String text, int position) {
+        int backslashes = 0;
+        int index = position - 1;
+        while (index >= 0 && text.charAt(index) == '\\') {
+            backslashes++;
+            index--;
+        }
+        return backslashes % 2 == 1;
+    }
+
+    /** 收尾之后是否只剩空白与一条行尾注释。 */
+    private static boolean isBlankOrComment(String tail) {
+        String stripped = tail.strip();
+        return stripped.isEmpty() || stripped.startsWith("#");
+    }
+
+    /** TOML 标量的读取结果：要么是字符串值，要么是一条含非法字符与位置的具体问题。 */
+    private sealed interface Literal {
+
+        record Text(String value) implements Literal {}
+
+        record Invalid(String problem) implements Literal {}
     }
 
     private static int closingQuote(String raw, char quote) {

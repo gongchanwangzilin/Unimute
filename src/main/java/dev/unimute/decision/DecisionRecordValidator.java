@@ -188,6 +188,10 @@ public final class DecisionRecordValidator {
                         + resolution.detail() + "（交接不存在的文件等于让新子 AI 从零开始）");
             }
         }
+        int decisionCount = record.path("carryOver").path("decisions").size();
+        if (decisionCount == 0) {
+            problems.add("carryOver.decisions 为空：重生成必须交接已作出的裁决与口径，否则等于让新子 AI 从零开始（CLS-011）");
+        }
         int position = 0;
         for (JsonNode entry : record.path("passedInventory")) {
             position++;

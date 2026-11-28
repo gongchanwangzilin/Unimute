@@ -1,6 +1,6 @@
 # 第二轮交付清单
 
-**状态**：`./gradlew check` 通过 · **132 个契约测试全绿**（第一轮 46 + 本轮 86）· 静态检查 `SC001–SC006` 对 `src/main/java` **0 findings** ·
+**状态**：`./gradlew check` 通过 · **143 个契约测试全绿**（第一轮 46 + 本轮 97）· 静态检查 `SC001–SC006` 对 `src/main/java` **0 findings** ·
 `@ExplicitAbstain` 使用数 **0** · 真实决策记录 5 份（2 拒绝 / 2 重生成 / 1 监测）
 
 ## 0. 验收命令
@@ -48,14 +48,15 @@ export JAVA_HOME="/d/Minecraft/meta/java_versions/mojang-java-runtime-epsilon-wi
 | `ConverterContractTest` | 8 |
 | `FailureTrichotomyTest` | 8 |
 | `GapRulesTest` | 7 |
-| `ContractIntegrityTest` | 5 |
+| `ContractIntegrityTest` | 7 |
 | `LoaderPipelineTest` | 5 |
 | `MixinPreflightTest` | 5 |
+| `RealRecordsTest` | 5 |
+| `ChecklistVersionTest` | 6 |
 | `ClauseCoverageTest` | 3 |
-| `RealRecordsTest` | 2 |
 | `IrSpecDocTest` | 2 |
 | `DecisionRecordSchemaTest` | 11 |
-| **合计** | **132** |
+| **合计** | **143** |
 
 ---
 
@@ -74,26 +75,71 @@ export JAVA_HOME="/d/Minecraft/meta/java_versions/mojang-java-runtime-epsilon-wi
 
 ---
 
-## 3. 契约变更（主 AI 提出，**待人工裁决**）
+## 3. 契约变更：已批准，四条附加条件均已落地
 
-按提示词「任何对契约的修改必须由你提出、留记录、由人工裁决」，以下四处变更由主 AI 在合入时提出，
-全部属于**挂接与门禁增强**，没有放宽任何既有约束：
+四处变更由主 AI 在合入时提出，人工已裁决**全部批准**，各带一条附加条件。落地情况如下。
 
-1. **`contracts/clauses.json` 1.0.0 → 1.1.0**：把新规则 `SC005`/`SC006` 挂到 CLS-003；把本轮 6 条新测试挂到
-   CLS-002/004/005/006/010/011/012/014。原因：`ClauseCoverageTest` 要求「每条规则恰好挂接一次条款」，
-   新增规则若不登记就会游离在契约之外（这是 Subagent 5 报告、由主 AI 执行的变更）。
-2. **`schema/decision/checklist-v2.json` + 监测 schema 接受 `v1|v2`**：按本轮提示词新增第 5 个监测项
-   「子 AI 是否修改了契约测试、静态规则或 schema」。v1 的 M1–M4 编号、标题、顺序被 `ContractIntegrityTest`
-   锁死不得改写，v1 记录仍按 `checklist-v1.json` 校验。
-3. **`contracts/frozen-files.json` + `ContractIntegrityTest`**：内容哈希门禁。子 AI 修改既有测试、schema、
-   条款登记表会让构建直接失败；`schema/` 与 `contracts/` 下的**新增文件**同样受覆盖率检查，防止「删清单条目再改」。
-   主 AI 修改契约时必须同步更新清单（本轮两次更新：1.1.0 / 1.2.0）。
-4. **`records/round2` + `RealRecordsTest`**：真实决策记录纳入构建门禁，`records/` 下任何一轮记录未通过校验即失败。
+### ① `contracts/clauses.json` 1.0.0 → 1.1.0（批准）
 
-**驳回后的回滚方式**：1、2 两处可用 `git revert` 单个提交；3、4 删除对应测试与清单并把 AGENTS.md 第 7 条撤掉即可，
-不涉及 `src/main` 与 UMIR schema。
+**只增不删的机械证明**（对 `ba79de9` 的条款登记表逐条比对执行器集合）：
 
----
+```
+版本:        1.0.0 -> 1.1.0
+删除的条款:   无
+被弱化的条款: 无（没有任何执行器被移除）
+新增执行器:   11 条（SC005/SC006 → CLS-003；GapRulesTest / ResidualReasonTest /
+              HostInjectionTargetTest / DependencyMappingTest / RecordSemanticChecksTest 的用例挂到
+              CLS-002/004/005/006/010/011/012/014）
+```
+
+**附加条件落地**：本节即为变更理由记录。规则已写入 `AGENTS.md`：版本号只允许因「新增挂接」递增；
+任何**删除或弱化**既有条款必须单独走人工裁决，不得靠版本号递增掩盖。
+
+### ② 监测清单 v1|v2（批准）
+
+**附加条件落地**——行为已固定并由 `ChecklistVersionTest`（6 个用例）钉住：
+
+| 情形 | 行为 | 用例 |
+| --- | --- | --- |
+| v1 记录（`records/round1/monitoring-0001.json`）交给支持 v2 的校验器 | 通过，按记录声明的版本加载 `checklist-v1.json` | `v1RecordsKeepWorkingUnderTheV2CapableValidator` |
+| v2 记录谎报 `checklistVersion: "v1"` | **拒绝**（清单条目数对不上，报「监测项未逐项覆盖」） | `v2RecordClaimingV1ChecklistIsRejected` |
+| v2 记录缺第 5 项 M5 | **拒绝**（M5 是强制的，不是可选） | `v2RecordWithoutTheNewItemIsRejected` |
+| 未知版本 `v99` | 抛异常而不是降级 | `unknownChecklistVersionFailsLoudly` |
+
+v1 的 M1–M4 编号、标题、顺序被 `ContractIntegrityTest#checklistV2ExtendsV1WithoutRewriting` 锁死。
+
+### ③ 契约冻结门禁（批准）
+
+**附加条件落地**：
+- **失败信息含旧哈希与新哈希**：`契约冻结门禁失败: 冻结文件被修改: <path>（旧哈希 …, 新哈希 …）`，
+  由 `ContractIntegrityTest#changedFileReportsOldAndNewHash` 断言（构造一个哈希故意写错的清单）。
+- **清单自身纳入保护**：清单无法登记自己，因此引入 `contracts/frozen-files.anchor.json` 记录清单哈希，
+  由 `ContractIntegrityTest#manifestItselfIsAnchored` 校验；`#droppingAManifestEntryIsCaughtByTheAnchor`
+  模拟「删掉一条登记项」并断言被锚抓住。**边界写明**：篡改清单必须同时改锚文件，这两处改动都会出现在 diff 里，
+  所以本机制要求人工复核这一对改动——它不是不可绕过的，而是不可静默的。
+- 冻结清单从此由 `./gradlew freezeContract` 生成（工具会打印增删改与新旧哈希），不再手改 JSON。
+
+### ④ 真实记录门禁（批准）
+
+**附加条件落地**：`RealRecordsTest` 与 `DecisionRecordValidator` 是**同一个入口**（`validateDirectory`），
+格式与语义两层同时生效。为证明不是「格式合法就放行」，加了三条变异用例（以真实记录为底本做单点修改）：
+
+| 变异 | 拒绝理由 | 用例 |
+| --- | --- | --- |
+| 修正指令清空 `corrections: []` | schema：元素数不得少于 1 | `realRecordWithEmptyCorrectionsIsRejected` |
+| 继承上下文清空 `carryOver.decisions: []` | 语义：`carryOver.decisions 为空`（本轮为此新增的检查） | `realRecordWithEmptyInheritanceContextIsRejected` |
+| 修正指令改成「修一下那个地方」 | 语义：target 缺少具体锚点 | `realRecordWithVagueCorrectionTargetIsRejected` |
+
+### 修正指令的可执行性抽查（人工要求）
+
+抽查 `REJ-2001` / `REJ-2002` 的 `corrections`：每条都有 `commandId`（指向 `gradle.test.method` /
+`gradle.staticCheck`）、`target`（`文件#符号` 形式，例如 `FabricConverter.convertDependencySection`、
+`depend/NeoForgeModsToml.java#decodeEscapes`）、`expectation`（可判定的验收结果）。
+可执行性的最强证据是执行结果：Subagent 1 与 Subagent 3 拿到指令后**一次改到位**，
+各自报告中的新用例名（`stringArrayDependencyRangeIsALoaderGap`、
+`illegalEscapeIsRefusedWithTheCharacterAndItsPosition`）与指令要求的断言一一对应，没有再向主 AI 追问。
+顺带一提：`REJ-2002` 的初版 `target` 被 M6 的「修正指令必须带具体锚点」检查判为不合格，
+主 AI 自己按同一标准改写了这三条指令——门禁对自己的记录同样生效。
 
 ## 4. 本轮新增的已知能力缺口
 

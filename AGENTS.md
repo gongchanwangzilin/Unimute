@@ -18,12 +18,18 @@
    `ContractIntegrityTest` 比对；改动冻结文件会直接让构建失败。子 AI 不得修改契约来让自己的产出通过，
    主 AI 修改必须同时更新清单并留下决策记录。
 
+8. **每轮必须提交**。本轮结束前必须把产出提交到指定分支；未提交视为本轮未完成（第一轮教训：
+   交付文件无跟踪状态，下一轮开工才发现）。提交在验收清单里与测试同等地位。
+9. **监测记录可追溯**。命名固定为 `records/roundN/monitoring-NNNN.json`（NNNN = 轮次 × 1000 + 序号），
+   记录内 `artifactsReviewed` 必须覆盖所有被评审产出，违规项必须引用对应的 REJ/REG 记录编号。
+
 ## 常用命令
 
 ```bash
 ./gradlew check        # 静态检查 + 全部契约测试（提交前必跑）
 ./gradlew staticCheck  # 只跑静态检查
 ./gradlew test         # 只跑测试
+./gradlew freezeContract  # 主 AI 修改契约后运行：重算冻结清单与锚文件
 ```
 
 ## 目录

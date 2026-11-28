@@ -53,7 +53,9 @@ public final class AmendmentChecks {
         if (targetRecord.startsWith("AMD-")) {
             problems.add("禁止 AMD → AMD 链：勘误只能更正原始记录（MON/REJ/REG），更正一条勘误本身必须改原文或另立记录");
         }
-        if (targetPath.startsWith("/evidence/") && amendment.path("replacementRef").asText("").isBlank()) {
+        if (targetPath.startsWith("/evidence/")
+                && amendment.path("replacementRef").asText("").isBlank()
+                && !siblingSuppliesReplacement(repositoryRoot, targetRecord, targetPath)) {
             problems.add("更正证据引用时必须给出 replacementRef：勘误不豁免解析，替代引用本身也要能被解析");
         }
         if (isDecisionPath(targetPath)) {
@@ -109,6 +111,18 @@ public final class AmendmentChecks {
             }
         }
         return List.copyOf(matched);
+    }
+
+    /** 同一记录同一指针上是否另有勘误给出了可解析的替代引用。 */
+    private static boolean siblingSuppliesReplacement(Path repositoryRoot, String targetRecord, String targetPath)
+            throws IOException {
+        for (JsonNode sibling : amendmentsFor(repositoryRoot, targetRecord)) {
+            if (targetPath.equals(sibling.path("targetPath").asText())
+                    && !sibling.path("replacementRef").asText("").isBlank()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 判定字段：outcome、整个 violations、整个 items（含 items[].verdict）都算。 */

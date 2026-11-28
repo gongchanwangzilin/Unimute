@@ -442,7 +442,7 @@ public final class ContractFreezer {
                 ? ""
                 : sha256Hex(entryFingerprint(entries.get(entries.size() - 1)));
         ObjectNode entry = entries.addObject();
-        entry.put("seq", entries.size() + 1);
+        entry.put("seq", entries.size());
         entry.put("version", version);
         entry.put("manifestSha256", sha256Hex(Files.readAllBytes(manifest)));
         entry.put("anchorSha256", sha256Hex(Files.readAllBytes(anchor)));

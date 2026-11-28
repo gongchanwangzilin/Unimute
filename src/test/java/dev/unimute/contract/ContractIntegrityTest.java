@@ -42,7 +42,11 @@ class ContractIntegrityTest {
     /** 覆盖率扫描范围；这两个文件本身是信任根，不登记在册（清单无法登记自己）。 */
     private static final List<String> COVERAGE_ROOTS = List.of("schema", "contracts", "records");
     /** 信任链自身：清单、锚文件与重算链互相锚定，无法登记自己的哈希。 */
-    private static final Set<String> COVERAGE_EXEMPT = Set.of(MANIFEST, ANCHOR);
+    /**
+     * 信任链自身：清单、锚文件与重算链都无法登记自己的哈希（自指）。
+     * 链文件另由条目串联与 {@code chainGitProblems} 的 git 锚定保护，见 CLS-024。
+     */
+    private static final Set<String> COVERAGE_EXEMPT = Set.of(MANIFEST, ANCHOR, "contracts/frozen-chain.json");
 
     @Test
     void frozenContractFilesAreUnmodified() throws IOException {

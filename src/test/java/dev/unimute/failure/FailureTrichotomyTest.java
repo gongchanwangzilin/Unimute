@@ -29,7 +29,7 @@ class FailureTrichotomyTest {
         LoadRefusal refusal = Pipeline.refusalOf(Pipeline.convertAndPreflight(jar, emptyRegistry));
 
         assertEquals(FailureKind.LOADER_DEFECT, refusal.kind());
-        assertEquals("MIXIN_TARGET_UNRESOLVED", refusal.code());
+        assertEquals("MIXIN_TARGET_MEMBER_UNRESOLVED", refusal.code());
         assertEquals("CLS-005", refusal.clause());
         assertTrue(refusal.attribution() instanceof Attribution.LoaderInternal);
         assertFalse(refusal.residualAttribution());

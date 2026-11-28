@@ -1,5 +1,7 @@
 package dev.unimute.testsupport;
 
+import dev.unimute.failure.CapabilityGapCodes;
+import dev.unimute.failure.Refusals;
 import dev.unimute.ir.UmIr;
 import dev.unimute.preflight.InjectionTargetRegistry;
 import java.util.ArrayList;
@@ -47,13 +49,23 @@ public final class IrFixtures {
         return target(MINECRAFT, TICK, UmIr.InjectionStrategy.OVERWRITE);
     }
 
-    /** 按 "类#成员" 键解析的宿主插槽注册表。 */
+    /** 按 "类#成员" 键解析的宿主插槽注册表；未登记的插槽给出与真实注册表同形态的成员缺失拒绝。 */
     public static InjectionTargetRegistry registryContaining(Set<String> slots) {
         Set<String> resolved = new TreeSet<>(slots);
         return new InjectionTargetRegistry() {
             @Override
-            public boolean resolves(String targetClass, String member) {
-                return resolved.contains(targetClass + "#" + member);
+            public Resolution resolve(String targetClass, String member) {
+                String slot = targetClass + "#" + member;
+                if (resolved.contains(slot)) {
+                    return new Resolution.Resolved(targetClass, member, targetClass);
+                }
+                return new Resolution.Unresolved(Refusals.capabilityGap(
+                        "mixin-preflight",
+                        "夹具注册表：只有显式登记的插槽可解析",
+                        "CLS-005",
+                        CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code(),
+                        slot,
+                        "夹具注册表未登记插槽 " + slot + "，无法解析该注入目标"));
             }
         };
     }

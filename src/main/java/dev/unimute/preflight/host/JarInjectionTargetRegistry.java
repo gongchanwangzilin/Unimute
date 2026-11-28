@@ -1,5 +1,6 @@
 package dev.unimute.preflight.host;
 
+import dev.unimute.failure.CapabilityGapCodes;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.failure.Refusals;
 import dev.unimute.preflight.InjectionTargetRegistry;
@@ -8,35 +9,45 @@ import java.nio.file.Path;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import org.objectweb.asm.Type;
 
 /**
  * 由宿主字节码索引驱动的注入目标注册表：回答「这个注入目标在宿主里真实存在吗」。
  *
- * <p>可解析的判定只有一个形态：类名在 {@link HostClassIndex} 里存在，且该类字节码里声明了<b>逐个字符相同</b>的
- * {@code name+descriptor}（{@code tick()V} 与 {@code tick(I)V} 是不同目标）。类存在不等于成员存在，
- * 继承与桥接方法不推断。
+ * <p>解析顺序固定：目标类声明的方法 → 直接父类声明的方法（一层继承，命中时把真实声明者作为
+ * {@link Resolution.Resolved#declaredBy()} 带出去）→ 仍不命中才判否定。匹配条件是<b>逐个字符相同</b>的
+ * {@code name+descriptor}（{@code tick()V} 与 {@code tick(I)V} 是不同目标）。
  *
- * <p>能力边界（CLS-005：解析不到即我们的插槽代数不完备，属加载器缺陷）：
+ * <p>否定分支按证据形态给具体码（全部经 {@link Refusals#capabilityGap}，条款 CLS-005）：
  *
  * <ul>
- *   <li>只覆盖方法级注入目标（{@code @Inject} 语义）；构造器 {@code <init>}、静态初始化器 {@code <clinit>}
- *       超出范围，一律拒绝而不是猜。</li>
- *   <li>成员描述缺方法名或描述符时不按名字猜，直接拒绝。</li>
+ *   <li>{@code MIXIN_TARGET_MEMBER_MALFORMED}：成员声明不是合法的 name+descriptor。</li>
+ *   <li>{@code MIXIN_TARGET_SCOPE_UNSUPPORTED}：构造器 {@code <init>} / 静态初始化器 {@code <clinit>}，
+ *       v1 不做语义推断。</li>
+ *   <li>{@code MIXIN_TARGET_CLASS_UNRESOLVED}：宿主索引里没有这个类。</li>
+ *   <li>{@code MIXIN_TARGET_SIGNATURE_MISMATCH}：目标类里存在同名方法但描述符不同；
+ *       detail 列出同类已声明的同名候选。绝不退化成"成员缺失"。</li>
+ *   <li>{@code MIXIN_TARGET_MEMBER_UNRESOLVED}：继承链已完整探查（目标类 + 直接父类 + {@code java.lang.Object}）
+ *       后仍不存在。这是"成员确实没有"的强证据。</li>
+ *   <li>{@code MIXIN_TARGET_INHERITED_UNSUPPORTED}：无法推断——直接父类不在索引内，或直接父类已索引但没有该成员
+ *       且更上层仍存在未探查的层级。detail 写出父类名与"继承推断只做一层"的能力边界。
+ *       这类拒绝是能力缺口，不是模组缺陷。</li>
  * </ul>
  *
- * <p>{@link #resolves} 只回答布尔值以适配 {@link InjectionTargetRegistry}；需要理由的调用方用
- * {@link #resolve}，每种否定都带一条可审计的拒绝记录（{@link Refusals#capabilityGap}），不静默返回 false。
+ * <p>能力边界（CLS-005：解析不到即我们的插槽代数不完备，属加载器缺陷）：只覆盖方法级注入目标
+ * （{@code @Inject} 语义），只沿直接父类推断一层；成员描述缺方法名或描述符时不按名字猜，直接拒绝。
  */
 public final class JarInjectionTargetRegistry implements InjectionTargetRegistry {
 
     public static final String COMPONENT = "mixin-preflight";
     private static final String CLAUSE = "CLS-005";
     private static final String INVARIANT =
-            "宿主注入目标必须是宿主字节码中真实声明的方法：类名存在且 name+descriptor 精确匹配";
+            "宿主注入目标必须是宿主类或其直接父类字节码中真实声明的方法：类名存在且 name+descriptor 精确匹配";
     private static final int MAX_LISTED_METHODS = 8;
     private static final String CONSTRUCTOR = "<init>";
     private static final String STATIC_INITIALIZER = "<clinit>";
+    private static final String ROOT_CLASS = "java.lang.Object";
 
     private final HostClassIndex index;
 
@@ -52,57 +63,72 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         return new JarInjectionTargetRegistry(HostClassIndex.ofClassesDirectory(classesRoot));
     }
 
-    /** 一次目标解析的结构化结果：要么可解析，要么带一条拒绝记录说明为什么不可解析。 */
-    public sealed interface Resolution {
-
-        record Resolved(String targetClass, String member) implements Resolution {}
-
-        record Unresolved(LoadRefusal refusal) implements Resolution {}
-    }
-
     @Override
-    public boolean resolves(String targetClass, String member) {
-        return resolve(targetClass, member) instanceof Resolution.Resolved;
-    }
-
     public Resolution resolve(String targetClass, String member) {
         String className = requireText(targetClass, "targetClass").replace('/', '.');
         String memberText = requireText(member, "member");
 
         int paren = memberText.indexOf('(');
         if (paren <= 0) {
-            return new Resolution.Unresolved(
-                    refuseMemberShape(className, memberText, "缺少方法名或描述符括号"));
+            return unresolved(refuseMemberShape(className, memberText, "缺少方法名或描述符括号"));
         }
         String methodName = memberText.substring(0, paren);
         String descriptor = memberText.substring(paren);
         try {
             if (!canonicalDescriptor(descriptor).equals(descriptor)) {
-                return new Resolution.Unresolved(
-                        refuseMemberShape(className, memberText, "描述符含多余内容，不是规范的 name+descriptor"));
+                return unresolved(refuseMemberShape(className, memberText, "描述符含多余内容，不是规范的 name+descriptor"));
             }
         } catch (IllegalArgumentException malformed) {
-            return new Resolution.Unresolved(
-                    refuseMemberShape(className, memberText, "描述符不合法（" + malformed.getMessage() + "）"));
+            return unresolved(refuseMemberShape(className, memberText, "描述符不合法（" + malformed.getMessage() + "）"));
         }
 
         if (CONSTRUCTOR.equals(methodName) || STATIC_INITIALIZER.equals(methodName)) {
-            return new Resolution.Unresolved(refuseOutOfScopeMember(className, memberText, methodName));
+            return unresolved(refuseOutOfScopeMember(className, memberText, methodName));
         }
 
-        Optional<Set<String>> declared = index.declaredMethods(className);
+        Optional<HostClassIndex.ClassFacts> declared = index.facts(className);
         if (declared.isEmpty()) {
-            return new Resolution.Unresolved(refuseClassUnresolved(className, memberText));
+            return unresolved(refuseClassUnresolved(className, memberText));
         }
-        Set<String> methods = declared.get();
-        if (!methods.contains(memberText)) {
-            return new Resolution.Unresolved(refuseMemberUnresolved(className, memberText, methods));
+        HostClassIndex.ClassFacts facts = declared.get();
+        if (facts.methods().contains(memberText)) {
+            return new Resolution.Resolved(className, memberText, className);
         }
-        return new Resolution.Resolved(className, memberText);
+
+        Optional<String> superName = facts.superClassName().filter(name -> !ROOT_CLASS.equals(name));
+        if (superName.isPresent()) {
+            Optional<HostClassIndex.ClassFacts> parent = index.facts(superName.get());
+            if (parent.isPresent() && parent.get().methods().contains(memberText)) {
+                return new Resolution.Resolved(className, memberText, superName.get());
+            }
+        }
+
+        Set<String> candidates = sameNameCandidates(facts.methods(), methodName);
+        if (!candidates.isEmpty()) {
+            return unresolved(refuseSignatureMismatch(className, memberText, candidates));
+        }
+        if (superName.isEmpty()) {
+            return unresolved(refuseMemberUnresolved(className, memberText, facts.methods()));
+        }
+        String parentName = superName.get();
+        Optional<HostClassIndex.ClassFacts> parent = index.facts(parentName);
+        if (parent.isEmpty()) {
+            return unresolved(refuseParentAbsent(className, memberText, parentName, facts.methods()));
+        }
+        Optional<String> grandName = parent.get().superClassName();
+        if (grandName.isEmpty() || ROOT_CLASS.equals(grandName.get())) {
+            return unresolved(
+                    refuseMemberUnresolvedInHierarchy(className, memberText, parentName, facts.methods(), parent.get().methods()));
+        }
+        return unresolved(refuseUpperLevelUnsampled(className, memberText, parentName, grandName.get(), facts.methods()));
     }
 
     public HostClassIndex index() {
         return index;
+    }
+
+    private static Resolution unresolved(LoadRefusal refusal) {
+        return new Resolution.Unresolved(refusal);
     }
 
     private LoadRefusal refuseClassUnresolved(String className, String member) {
@@ -110,7 +136,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 COMPONENT,
                 INVARIANT,
                 CLAUSE,
-                "MIXIN_TARGET_CLASS_UNRESOLVED",
+                CapabilityGapCodes.Code.MIXIN_TARGET_CLASS_UNRESOLVED.code(),
                 className + "#" + member,
                 "宿主字节码索引中不存在类 " + className + "（索引共 " + index.classCount() + " 个类），"
                         + "注入目标 " + member + " 无法解析");
@@ -121,10 +147,36 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 COMPONENT,
                 INVARIANT,
                 CLAUSE,
-                "MIXIN_TARGET_MEMBER_UNRESOLVED",
+                CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code(),
                 className + "#" + member,
-                "宿主类 " + className + " 已索引，但未声明成员 " + member + "；该类已声明的方法: "
-                        + describe(declared));
+                "宿主类 " + className + " 的直接父类为 " + ROOT_CLASS + "（或无父类），继承链已完整探查，"
+                        + "成员 " + member + " 确实不存在；该类已声明的方法: " + describe(declared));
+    }
+
+    private LoadRefusal refuseMemberUnresolvedInHierarchy(
+            String className, String member, String parentName, Set<String> declared, Set<String> parentDeclared) {
+        return Refusals.capabilityGap(
+                COMPONENT,
+                INVARIANT,
+                CLAUSE,
+                CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code(),
+                className + "#" + member,
+                "宿主类 " + className + " 与直接父类 " + parentName + " 都未声明 " + member
+                        + "，且 " + parentName + " 的直接父类为 " + ROOT_CLASS + "（或无父类），"
+                        + "继承链已完整探查（" + className + " → " + parentName + " → " + ROOT_CLASS + "），"
+                        + "成员确实不存在；" + className + " 已声明的方法: " + describe(declared)
+                        + "；" + parentName + " 已声明的方法: " + describe(parentDeclared));
+    }
+
+    private LoadRefusal refuseSignatureMismatch(String className, String member, Set<String> candidates) {
+        return Refusals.capabilityGap(
+                COMPONENT,
+                INVARIANT,
+                CLAUSE,
+                CapabilityGapCodes.Code.MIXIN_TARGET_SIGNATURE_MISMATCH.code(),
+                className + "#" + member,
+                "宿主类 " + className + " 声明了 " + describe(candidates) + "，与目标 " + member
+                        + " 描述符不一致：名+描述符必须逐字符匹配，同名不代表同一注入目标");
     }
 
     private LoadRefusal refuseOutOfScopeMember(String className, String member, String methodName) {
@@ -133,10 +185,38 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 COMPONENT,
                 INVARIANT,
                 CLAUSE,
-                "MIXIN_TARGET_SCOPE_UNSUPPORTED",
+                CapabilityGapCodes.Code.MIXIN_TARGET_SCOPE_UNSUPPORTED.code(),
                 className + "#" + member,
                 "成员 " + member + " 在宿主类 " + className + " 上是" + kind
                         + "，v1 注入目标只覆盖方法级目标，不做构造器/初始化器语义推断");
+    }
+
+    private LoadRefusal refuseParentAbsent(
+            String className, String member, String parentName, Set<String> declared) {
+        return Refusals.capabilityGap(
+                COMPONENT,
+                INVARIANT,
+                CLAUSE,
+                CapabilityGapCodes.Code.MIXIN_TARGET_INHERITED_UNSUPPORTED.code(),
+                className + "#" + member,
+                "宿主类 " + className + " 未声明 " + member + "，直接父类 " + parentName
+                        + " 不在宿主索引内，无法判定该成员是声明在更上层还是确实不存在；"
+                        + "继承推断只做一层（v1 能力边界），拒绝而不是猜；"
+                        + className + " 已声明的方法: " + describe(declared));
+    }
+
+    private LoadRefusal refuseUpperLevelUnsampled(
+            String className, String member, String parentName, String grandName, Set<String> declared) {
+        return Refusals.capabilityGap(
+                COMPONENT,
+                INVARIANT,
+                CLAUSE,
+                CapabilityGapCodes.Code.MIXIN_TARGET_INHERITED_UNSUPPORTED.code(),
+                className + "#" + member,
+                "宿主类 " + className + " 未声明 " + member + "，直接父类 " + parentName
+                        + " 已索引但未声明该成员，且 " + parentName + " 的直接父类 " + grandName
+                        + " 仍存在未探查的层级；继承推断只做一层（v1 能力边界），无法判定该成员是否声明在更上层；"
+                        + className + " 已声明的方法: " + describe(declared));
     }
 
     private LoadRefusal refuseMemberShape(String className, String member, String reason) {
@@ -144,10 +224,22 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 COMPONENT,
                 INVARIANT,
                 CLAUSE,
-                "MIXIN_TARGET_MEMBER_MALFORMED",
+                CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_MALFORMED.code(),
                 className + "#" + member,
                 "注入成员 \"" + member + "\" 不是合法的 name+descriptor（" + reason + "），"
                         + "无法在不猜测的前提下解析宿主类 " + className);
+    }
+
+    /** 目标类里与方法名相同、但描述符不同的候选；升序且去重。 */
+    private static Set<String> sameNameCandidates(Set<String> declared, String methodName) {
+        String prefix = methodName + "(";
+        Set<String> candidates = new TreeSet<>();
+        for (String method : declared) {
+            if (method.startsWith(prefix)) {
+                candidates.add(method);
+            }
+        }
+        return candidates;
     }
 
     /** 按 ASM 重新拼出的规范描述符：与原文不相等即原文夹带了多余内容。 */
@@ -168,7 +260,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 break;
             }
             if (listed > 0) {
-                text.append(", ");
+                text.append("、");
             }
             text.append(method);
             listed++;

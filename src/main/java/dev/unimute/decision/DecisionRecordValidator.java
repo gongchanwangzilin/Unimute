@@ -138,10 +138,10 @@ public final class DecisionRecordValidator {
     }
 
     private static void checkMonitoring(JsonNode record, Path repositoryRoot, List<String> problems) {
-        Checklist checklist = Checklist.forRepository(repositoryRoot);
-        if (!checklist.version().equals(record.path("checklistVersion").asText(""))) {
-            problems.add("checklistVersion 必须为 " + checklist.version() + "，实际 "
-                    + record.path("checklistVersion").asText(""));
+        String declaredVersion = record.path("checklistVersion").asText("");
+        Checklist checklist = Checklist.forVersion(repositoryRoot, declaredVersion);
+        if (!checklist.version().equals(declaredVersion)) {
+            problems.add("checklistVersion 必须为 " + checklist.version() + "，实际 " + declaredVersion);
         }
         ClauseRegistry clauses = ClauseRegistry.forRepository(repositoryRoot);
         JsonNode items = record.path("items");

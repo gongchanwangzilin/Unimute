@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "e6f3e3d537660cfccf582b2f3d9e2ae0244f18cf202adf8c99b8efd1ea442811",
+  "sha256" : "9ceba6b5fe4e890515ba7550d60fc1cf7c95c834a3f13987582ff7679c8288f4",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "CLS-006 归档：新增 4 项、变更 0 项、移除 0 项——合并 L5：@Inject / @Redirect 真字节码变换（round18/l5-asm-transform）新增 src/test/java/dev/unimute/inject/injectAt/InjectTransformTest.java、src/test/java/dev/unimute/inject/injectAt/TransformFixtures.java、src/test/java/dev/unimute/inject/injectAt/TransformRuntimeTest.java、src/test/java/dev/unimute/inject/redirect/RedirectTransformTest.java，转换层与注入层代码不在冻结清单管辖。",
-  "chainVersion" : "1.2.43"
+  "lastChangeReason" : "CLS-006 归档：新增 5 项、变更 0 项、移除 0 项——合并 L6：@Slice 承载与 @ModifyArg(s)/@ModifyVariable 静态定位（round18/l6-arg-slice）新增 src/test/java/dev/unimute/inject/arg/ArgFixture.java、src/test/java/dev/unimute/inject/arg/ModifyArgTest.java、src/test/java/dev/unimute/inject/arg/ModifyArgsTest.java、src/test/java/dev/unimute/inject/arg/ModifyVariableTest.java、src/test/java/dev/unimute/inject/arg/SliceInjectionTest.java，注入层代码不在冻结清单管辖。",
+  "chainVersion" : "1.2.44"
 }

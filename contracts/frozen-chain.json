@@ -160,5 +160,15 @@
     "parentCommit" : "a7271eddbcd0b4c629ff7132b855567685f3b8a5",
     "changed" : [ "src/test/java/dev/unimute/inject/injectAt/InjectTransformTest.java", "src/test/java/dev/unimute/inject/injectAt/TransformFixtures.java", "src/test/java/dev/unimute/inject/injectAt/TransformRuntimeTest.java", "src/test/java/dev/unimute/inject/redirect/RedirectTransformTest.java" ],
     "reason" : "CLS-006 归档：新增 4 项、变更 0 项、移除 0 项——合并 L5：@Inject / @Redirect 真字节码变换（round18/l5-asm-transform）新增 src/test/java/dev/unimute/inject/injectAt/InjectTransformTest.java、src/test/java/dev/unimute/inject/injectAt/TransformFixtures.java、src/test/java/dev/unimute/inject/injectAt/TransformRuntimeTest.java、src/test/java/dev/unimute/inject/redirect/RedirectTransformTest.java，转换层与注入层代码不在冻结清单管辖。"
+  }, {
+    "seq" : 17,
+    "version" : "1.2.44",
+    "manifestSha256" : "9ceba6b5fe4e890515ba7550d60fc1cf7c95c834a3f13987582ff7679c8288f4",
+    "anchorSha256" : "a57b93e3e23b075104945c2b5bf17018b145994cd6bfdfa15f4e781ae9152744",
+    "previousEntrySha256" : "c528528c1252054672366e663f1067e99505b629cc2795117dba8c18651f1e86",
+    "commit" : "e5bf89e0df224029aa597a1886e2a88619f4063c",
+    "parentCommit" : "73d8a597e9c4270d84f4abc4c9c1b5e26ffd85af",
+    "changed" : [ "src/test/java/dev/unimute/inject/arg/ArgFixture.java", "src/test/java/dev/unimute/inject/arg/ModifyArgTest.java", "src/test/java/dev/unimute/inject/arg/ModifyArgsTest.java", "src/test/java/dev/unimute/inject/arg/ModifyVariableTest.java", "src/test/java/dev/unimute/inject/arg/SliceInjectionTest.java" ],
+    "reason" : "CLS-006 归档：新增 5 项、变更 0 项、移除 0 项——合并 L6：@Slice 承载与 @ModifyArg(s)/@ModifyVariable 静态定位（round18/l6-arg-slice）新增 src/test/java/dev/unimute/inject/arg/ArgFixture.java、src/test/java/dev/unimute/inject/arg/ModifyArgTest.java、src/test/java/dev/unimute/inject/arg/ModifyArgsTest.java、src/test/java/dev/unimute/inject/arg/ModifyVariableTest.java、src/test/java/dev/unimute/inject/arg/SliceInjectionTest.java，注入层代码不在冻结清单管辖。"
   } ]
 }

@@ -1,10 +1,10 @@
 {
-  "frozenVersion" : "1.2.43",
+  "frozenVersion" : "1.2.44",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "CLS-006 归档：新增 4 项、变更 0 项、移除 0 项——合并 L5：@Inject / @Redirect 真字节码变换（round18/l5-asm-transform）新增 src/test/java/dev/unimute/inject/injectAt/InjectTransformTest.java、src/test/java/dev/unimute/inject/injectAt/TransformFixtures.java、src/test/java/dev/unimute/inject/injectAt/TransformRuntimeTest.java、src/test/java/dev/unimute/inject/redirect/RedirectTransformTest.java，转换层与注入层代码不在冻结清单管辖。",
-    "added" : [ "src/test/java/dev/unimute/inject/injectAt/InjectTransformTest.java", "src/test/java/dev/unimute/inject/injectAt/TransformFixtures.java", "src/test/java/dev/unimute/inject/injectAt/TransformRuntimeTest.java", "src/test/java/dev/unimute/inject/redirect/RedirectTransformTest.java" ],
+    "reason" : "CLS-006 归档：新增 5 项、变更 0 项、移除 0 项——合并 L6：@Slice 承载与 @ModifyArg(s)/@ModifyVariable 静态定位（round18/l6-arg-slice）新增 src/test/java/dev/unimute/inject/arg/ArgFixture.java、src/test/java/dev/unimute/inject/arg/ModifyArgTest.java、src/test/java/dev/unimute/inject/arg/ModifyArgsTest.java、src/test/java/dev/unimute/inject/arg/ModifyVariableTest.java、src/test/java/dev/unimute/inject/arg/SliceInjectionTest.java，注入层代码不在冻结清单管辖。",
+    "added" : [ "src/test/java/dev/unimute/inject/arg/ArgFixture.java", "src/test/java/dev/unimute/inject/arg/ModifyArgTest.java", "src/test/java/dev/unimute/inject/arg/ModifyArgsTest.java", "src/test/java/dev/unimute/inject/arg/ModifyVariableTest.java", "src/test/java/dev/unimute/inject/arg/SliceInjectionTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
   },
@@ -128,6 +128,11 @@
     "added" : [ "src/test/java/dev/unimute/inject/injectAt/InjectTransformTest.java", "src/test/java/dev/unimute/inject/injectAt/TransformFixtures.java", "src/test/java/dev/unimute/inject/injectAt/TransformRuntimeTest.java", "src/test/java/dev/unimute/inject/redirect/RedirectTransformTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
+  }, {
+    "reason" : "CLS-006 归档：新增 5 项、变更 0 项、移除 0 项——合并 L6：@Slice 承载与 @ModifyArg(s)/@ModifyVariable 静态定位（round18/l6-arg-slice）新增 src/test/java/dev/unimute/inject/arg/ArgFixture.java、src/test/java/dev/unimute/inject/arg/ModifyArgTest.java、src/test/java/dev/unimute/inject/arg/ModifyArgsTest.java、src/test/java/dev/unimute/inject/arg/ModifyVariableTest.java、src/test/java/dev/unimute/inject/arg/SliceInjectionTest.java，注入层代码不在冻结清单管辖。",
+    "added" : [ "src/test/java/dev/unimute/inject/arg/ArgFixture.java", "src/test/java/dev/unimute/inject/arg/ModifyArgTest.java", "src/test/java/dev/unimute/inject/arg/ModifyArgsTest.java", "src/test/java/dev/unimute/inject/arg/ModifyVariableTest.java", "src/test/java/dev/unimute/inject/arg/SliceInjectionTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -184,6 +189,11 @@
     "src/test/java/dev/unimute/host/TraceValidatorTest.java" : [ "cleanTraceHasNoProblems", "clearedTicksAreRejected", "duplicateTickNumberIsRejected", "refusalTraceMustStopWhereTheDecisionWasMade", "reversedRegistryIsRejected", "skippedTickNumberIsRejected", "swappedEventsAreRejected", "tamperedDispatchSubjectBreaksTheTickDigest", "truncatedPhaseSequenceIsRejected" ],
     "src/test/java/dev/unimute/inject/InjectionPlanParserTest.java" : [ "accessorGetterProducesFieldPlan", "accessorHandlerShapeThatIsNeitherGetterNorSetterIsRejected", "accessorWithoutExplicitFieldNameIsRejected", "classWithoutMixinAnnotationIsRejected", "injectAtShiftIsRejectedInsteadOfIgnored", "injectHeadProducesPlanWithTargetMethodDescriptorAndAt", "injectKnownButUnsupportedAtKindIsRejected", "injectSelectorWithoutDescriptorIsRejected", "injectTargetClassAbsentIsRejected", "injectTargetMethodAbsentIsRejected", "injectUnknownAtLiteralIsRejected", "mixinWithoutTargetsIsRejected", "modifyArgIndexElementIsRejected", "modifyArgInvokeKeepsAtOrdinal", "modifyVariableIndexSelectorIsRejected", "modifyVariableStoreProducesPlan", "oneRejectedHandlerDiscardsEveryPlanOfTheClass", "overwriteTargetMethodAbsentIsRejected", "overwriteUsesHandlerMethodAsTarget", "plansAreSortedByTargetClassRegardlessOfDeclarationOrder", "redirectInvokeProducesPlanWithAtTarget", "redirectInvokeWithoutTargetIsRejected", "unmappedMethodAnnotationIsRejected" ],
     "src/test/java/dev/unimute/inject/MixinFixture.java" : [ "write", "writeMethod", "writeMixin" ],
+    "src/test/java/dev/unimute/inject/arg/ArgFixture.java" : [ "finish", "writeAt" ],
+    "src/test/java/dev/unimute/inject/arg/ModifyArgTest.java" : [ "automaticModeRefusesWhenTwoArgumentsShareTheHandlerType", "explicitIndexPinsTheArgumentAndTheInvocationInstruction", "indexBeyondTheInvocationArgumentsIsRefused", "indexWithTheWrongHandlerTypeIsRefused", "invocationWithoutArgumentsIsRefused", "missingIndexUsesMixinsAutomaticModeAndFindsTheUniqueSameTypedArgument", "nonInvokeInjectionPointIsRefusedBecauseThereIsNoArgumentToRewrite", "targetWithoutDescriptorIsRefusedInsteadOfMatchingByName" ],
+    "src/test/java/dev/unimute/inject/arg/ModifyArgsTest.java" : [ "nonArgsHandlerShapeIsRefusedWithTheExpectedDescriptorInTheReason", "standardArgsHandlerResolvesTheWholeInvocation" ],
+    "src/test/java/dev/unimute/inject/arg/ModifyVariableTest.java" : [ "capturedVariableOutsideItsTableScopeIsRefused", "debugNameResolvesThroughTheLocalVariableTable", "explicitIndexCarriesTheSlotAndMatchesTheStoreInstruction", "indexZeroOnANonStaticMethodIsThisAndIsRefused", "nameWithoutLocalVariableTableIsRefusedNotGuessed", "nonArgumentSlotWithoutLocalVariableTableIsRefusedBecauseItsTypeIsUnprovable", "ordinalBeyondTheSameTypedVariablesIsRefused", "printDirectiveIsRefusedBecauseItIsNotAnInjection" ],
+    "src/test/java/dev/unimute/inject/arg/SliceInjectionTest.java" : [ "sliceAllSpecifierIsRejectedBecauseEndpointsMustConvergeToOneInstruction", "sliceCarriesRangeAndMovesOrdinalZeroIntoTheMarkerRegion", "sliceEndpointThatMatchesNothingIsRefusedNotDegenerated", "sliceWithToBeforeFromIsRejectedAsNegativeRange", "unknownSliceEndpointKindIsRejectedInsteadOfWideningTheSearch", "withoutSliceTheSameOrdinalSelectsTheFirstInvocationInTheWholeMethod" ],
     "src/test/java/dev/unimute/inject/injectAt/InjectTransformTest.java" : [ "absentHandlerIsRefusedWithCode", "absentInvokeTargetIsRefusedWithCode", "handlerWithArgumentsIsRefusedWithCode", "headInsertsHandlerCallBeforeFirstInstruction", "headOrdinalBeyondTheSingleSiteIsRefusedWithCode", "invokeInjectionLandsBeforeEveryMatchingCall", "invokeOrdinalSelectsOnlyThatCall", "malformedInvokeTargetIsRefusedWithCode", "negativeOrdinalIsRefusedWithCode", "nonStaticHandlerIsRefusedWithCode", "oneRefusalDiscardsEveryPlan", "ordinalBeyondMatchesIsRefusedWithCode", "packageVisibleHandlerInAnotherPackageIsRefusedWithCode", "redirectPlanIsRefusedByInjectTransform", "returnInjectionLandsBeforeEveryReturn", "returnOrdinalSelectsOnlyThatReturn", "tailInjectionPointIsRefusedWithCode", "targetClassMismatchIsRefusedWithCode", "targetMethodAbsentFromClassIsRefusedWithCode", "unreadableHostIsRefusedWithCode", "unregisteredMixinClassIsRefusedWithCode" ],
     "src/test/java/dev/unimute/inject/injectAt/TransformFixtures.java" : [ "calls", "visitInsn", "visitMethodInsn", "write" ],
     "src/test/java/dev/unimute/inject/injectAt/TransformRuntimeTest.java" : [ "transformedClassRunsInjectedAndRedirectedHandlersInOrder" ],
@@ -512,6 +522,21 @@
   }, {
     "path" : "src/test/java/dev/unimute/inject/MixinFixture.java",
     "sha256" : "d98b6b57cd9dc490c06bb2269a2d65312d8355c6e0a6e4e44dd4d1ad3c13537d"
+  }, {
+    "path" : "src/test/java/dev/unimute/inject/arg/ArgFixture.java",
+    "sha256" : "d33a0bd962d9a91a5f5d785203a9d9958b66288160dac3ebb94f34fe68024d93"
+  }, {
+    "path" : "src/test/java/dev/unimute/inject/arg/ModifyArgTest.java",
+    "sha256" : "2363efb4c634290278013dc2823fcf9dc8b21bbc0c59a344da5a6f34216bdef4"
+  }, {
+    "path" : "src/test/java/dev/unimute/inject/arg/ModifyArgsTest.java",
+    "sha256" : "376ad6172e5445633ace51f4d19993f0398c29de784347399550bac01f514330"
+  }, {
+    "path" : "src/test/java/dev/unimute/inject/arg/ModifyVariableTest.java",
+    "sha256" : "c2177a47f46e355378549b09c3b6baf88dbd72ddcfac0b67aa85bf36afc00247"
+  }, {
+    "path" : "src/test/java/dev/unimute/inject/arg/SliceInjectionTest.java",
+    "sha256" : "dee6e14defbef5fd5c2f136067818be58ba1a2b1617676009e802dabe31802e9"
   }, {
     "path" : "src/test/java/dev/unimute/inject/injectAt/InjectTransformTest.java",
     "sha256" : "1cf64f1113220fef0d9daa7facfe55c390a224be44acefe52ae426f6056e765f"

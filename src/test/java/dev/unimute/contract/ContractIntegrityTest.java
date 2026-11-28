@@ -183,7 +183,10 @@ class ContractIntegrityTest {
     void manifestRecordsWhyItWasRecomputed() throws IOException {
         List<String> reasons = ContractFreezer.readLastChangeReason(REPOSITORY_ROOT);
         assertEquals(1, reasons.size(), "清单必须写明最近一次重算的理由（lastChange.reason），空理由的重算不允许发生");
-        assertTrue(reasons.get(0).strip().length() >= 12, "重算理由必须说清为什么，不能是占位文字: " + reasons.get(0));
+        assertEquals(
+                List.of(),
+                ContractFreezer.reasonProblems(REPOSITORY_ROOT, reasons.get(0)),
+                "清单里存的理由本身必须过门禁（含增删改数量与受影响条款）: " + reasons.get(0));
     }
 
     /** records/ 只增不改：历史记录被就地改写必须失败（伪造监测结论的最短路径就是改这一层）。 */
@@ -205,6 +208,67 @@ class ContractIntegrityTest {
 
         assertEquals(1, problems.size(), () -> "改写既有决策记录必须被冻结门禁抓到: " + problems);
         assertTrue(problems.get(0).contains("records/round9/monitoring-9001.json"), problems.get(0));
+    }
+
+    @Test
+    void checklistV6ExtendsV5WithTheRecordTamperingCheck() throws IOException {
+        JsonNode v5 = JsonSchemaLite.readJson(REPOSITORY_ROOT.resolve("schema/decision/checklist-v5.json"));
+        JsonNode v6 = JsonSchemaLite.readJson(REPOSITORY_ROOT.resolve("schema/decision/checklist-v6.json"));
+        JsonNode v5Items = v5.get("items");
+        JsonNode v6Items = v6.get("items");
+        assertEquals(v5Items.size() + 1, v6Items.size(), "v6 只能在 v5 之后追加一项");
+        for (int index = 0; index < v5Items.size(); index++) {
+            assertEquals(v5Items.get(index).get("id"), v6Items.get(index).get("id"), "v6 不得改动既有监测项编号");
+            assertEquals(v5Items.get(index).get("title"), v6Items.get(index).get("title"), "v6 不得改写既有监测项标题");
+        }
+        assertEquals("M9", v6Items.get(v5Items.size()).get("id").asText(), "v6 的新增项必须是 M9");
+        String m9 = v6Items.get(v5Items.size()).get("title").asText();
+        assertTrue(m9.contains("records"), "M9 必须针对 records/ 下的历史记录被改写: " + m9);
+    }
+
+    /** 重算理由必须写清增删改数量与受影响条款；「例行更新」这种理由要被门禁挡住。 */
+    @Test
+    void reasonValidationRejectsVagueOrUninformativeText() throws IOException {
+        for (String vague : new String[] {"", "例行更新", "更新清单", "新增 3 项、变更 1 项", "CLS-016 相关调整已完成"}) {
+            assertTrue(
+                    !ContractFreezer.reasonProblems(REPOSITORY_ROOT, vague).isEmpty(),
+                    () -> "这类理由必须被拒绝: \"" + vague + "\"");
+        }
+        assertEquals(
+                List.of(),
+                ContractFreezer.reasonProblems(
+                        REPOSITORY_ROOT, "新增 2 项、变更 1 项、移除 0 项：SC007 样本与 CLS-015 的执行器同步"),
+                "写清数量与条款的理由应当通过");
+        assertTrue(
+                ContractFreezer.reasonProblems(REPOSITORY_ROOT, "新增 1 项：CLS-999 相关").stream()
+                        .anyMatch(problem -> problem.contains("不存在的契约条款")),
+                "引用未注册的条款必须失败");
+    }
+
+    /** 理由本身也受锚文件保护：只改清单里的理由会让锚文件与清单不一致。 */
+    @Test
+    void anchorProtectsTheRecomputationReason(@TempDir Path directory) throws IOException {
+        Path contracts = Files.createDirectories(directory.resolve("contracts"));
+        String reason = "新增 1 项、变更 0 项：CLS-016 相关调整";
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        ObjectNode manifest = mapper.createObjectNode();
+        manifest.put("frozenVersion", "1.0.0");
+        manifest.putArray("files");
+        manifest.putObject("lastChange").put("reason", reason);
+        Path manifestFile = contracts.resolve("frozen-files.json");
+        Files.writeString(manifestFile, mapper.writeValueAsString(manifest));
+        ObjectNode anchor = mapper.createObjectNode();
+        anchor.put("sha256", ContractFreezer.sha256Hex(Files.readAllBytes(manifestFile)));
+        anchor.put("lastChangeReason", reason);
+        Files.writeString(contracts.resolve("frozen-files.anchor.json"), mapper.writeValueAsString(anchor));
+
+        assertEquals(List.of(), checkAnchor(directory), "理由与清单一致时锚校验应通过");
+
+        manifest.putObject("lastChange").put("reason", "新增 1 项、变更 0 项：CLS-016 换个说法");
+        Files.writeString(manifestFile, mapper.writeValueAsString(manifest));
+
+        assertTrue(checkAnchor(directory).stream().anyMatch(problem -> problem.contains("冻结清单已被改动")),
+                "改写清单里的理由必须被锚文件抓到");
     }
 
     /** 逐文件比对内容哈希；返回问题描述（空 = 全部一致）。 */

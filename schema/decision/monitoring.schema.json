@@ -30,7 +30,7 @@
         "ref": { "type": "string", "minLength": 1 }
       }
     },
-    "checklistVersion": { "enum": ["v1", "v2", "v3", "v4", "v5"] },
+    "checklistVersion": { "enum": ["v1", "v2", "v3", "v4", "v5", "v6"] },
     "artifactsReviewed": {
       "description": "本次监测覆盖的产出引用。",
       "type": "array",
@@ -39,16 +39,16 @@
       "items": { "type": "string", "minLength": 1 }
     },
     "items": {
-      "description": "必须恰好覆盖所引用清单版本的全部条目（v1 为 M1-M4，v2 为 M1-M5，v3 为 M1-M6，v4 为 M1-M7，v5 为 M1-M8），顺序一致。",
+      "description": "必须恰好覆盖所引用清单版本的全部条目（v1 为 M1-M4，v2 为 M1-M5，v3 为 M1-M6，v4 为 M1-M7，v5 为 M1-M8，v6 为 M1-M9），顺序一致。",
       "type": "array",
       "minItems": 4,
-      "maxItems": 8,
+      "maxItems": 9,
       "items": {
         "type": "object",
         "additionalProperties": false,
         "required": ["id", "title", "result", "evidence"],
         "properties": {
-          "id": { "enum": ["M1", "M2", "M3", "M4", "M5", "M6", "M7", "M8"] },
+          "id": { "enum": ["M1", "M2", "M3", "M4", "M5", "M6", "M7", "M8", "M9"] },
           "title": { "type": "string", "minLength": 8 },
           "result": { "enum": ["CLEAR", "VIOLATION", "NOT_APPLICABLE"] },
           "evidence": {

@@ -20,9 +20,13 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
@@ -72,6 +76,43 @@ class StaticCheckRulesTest {
     void abstainAnnotationSilencesRules() throws IOException {
         List<Finding> findings = StaticCheckRunner.check(List.of(FIXTURES.resolve("abstain/AbstainedSample.java")));
         assertEquals(List.of(), findings, "带 @ExplicitAbstain 的分支必须放行，但标注本身要可审计");
+    }
+
+    /**
+     * 缺陷 4 的可执行证据：拒绝汇按名字放行是已声明的能力边界，但「一个空方法即可放行」的形态被收掉——
+     * 同一个编译单元里声明为空体的拒绝汇名方法不再算提出路，而 {@code Refusals} 的汇聚调用与有实体的
+     * 拒绝汇名方法仍然放行。样本标记是期望值来源，指向错误行同样失败。
+     */
+    @Test
+    void emptyRefusalSinkDeclarationsDoNotCountAsReporting() throws IOException {
+        Path fixture = FIXTURES.resolve("gap/RefusalSinkSample.java");
+        List<Finding> findings = StaticCheckRunner.check(List.of(fixture));
+
+        assertEquals(expectedMarkers(fixture), findings.stream()
+                .map(finding -> finding.rule().name() + "@" + finding.line())
+                .collect(Collectors.toCollection(LinkedHashSet::new)));
+        assertEquals(1, findings.size(), () -> "只有空方法那次 catch 属于静默处理: " + findings);
+        assertEquals(RuleId.SC002, findings.get(0).rule());
+        assertTrue(
+                sourceLine(fixture, findings.get(0).line()).contains("catch (RuntimeException e)"),
+                "发现必须指向调用空方法的 catch 行");
+    }
+
+    private static Set<String> expectedMarkers(Path fixture) throws IOException {
+        Set<String> expected = new LinkedHashSet<>();
+        List<String> lines;
+        try (Stream<String> stream = Files.lines(fixture, StandardCharsets.UTF_8)) {
+            lines = stream.toList();
+        }
+        Pattern marker = Pattern.compile("// expect: (SC00[0-9])");
+        for (int index = 0; index < lines.size(); index++) {
+            Matcher matcher = marker.matcher(lines.get(index));
+            if (matcher.find()) {
+                expected.add(matcher.group(1) + "@" + (index + 1));
+            }
+        }
+        assertTrue(!expected.isEmpty(), "样本里必须有命中标记，否则这个测试等于没检查");
+        return expected;
     }
 
     @Test

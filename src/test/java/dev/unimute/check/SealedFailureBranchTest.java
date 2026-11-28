@@ -123,6 +123,112 @@ class SealedFailureBranchTest {
         assertEquals(List.of(), findings, "非标识符选择子、非 sealed 声明类型都属于已声明的判定边界");
     }
 
+    /**
+     * 缺陷 1 的回归证据：嵌套 sealed 的逐叶子 case 由 javac 判穷尽，规则也必须判穷尽。
+     *
+     * <p>样本里必须同时保留「选择子是中间 sealed 类型」与「选择子是根类型」两种逐叶子写法，
+     * 以及「整组处理中间节点」的等价写法，否则这条测试会因为样本被删而空转。
+     */
+    @Test
+    void nestedSealedLeafCoverageIsExhaustive() throws IOException {
+        Path fixture = GAP.resolve("SealedNestedLeaves.java");
+        String source = Files.readString(fixture, StandardCharsets.UTF_8);
+        assertTrue(
+                source.contains("sealed interface Bundle extends Node permits Pair, Single"),
+                "样本必须保留嵌套 sealed 层级（Node → Bundle → Pair/Single）");
+        assertTrue(source.contains("case Pair pair -> pair.left();"), "样本必须保留逐叶子 case（Pair）");
+        assertTrue(source.contains("case Single single -> single.only();"), "样本必须保留逐叶子 case（Single）");
+        assertTrue(source.contains("case Bundle group:"), "样本必须保留整组处理中间节点的等价写法");
+
+        List<Finding> findings = StaticCheckRunner.check(List.of(fixture));
+        assertFalse(
+                findings.stream().anyMatch(finding -> finding.message().contains("缺失分支")),
+                () -> "逐叶子覆盖是穷尽的，中间节点不得再被报成缺失分支: " + findings);
+        assertEquals(List.of(), findings, () -> "嵌套 sealed 的逐叶子处理属于合规写法: " + findings);
+    }
+
+    /** 缺陷 1 的另一半：覆盖不全时，缺失集合按叶子列出，而不是中间节点。 */
+    @Test
+    void missingCoverageIsReportedAsLeavesNotIntermediateNodes() throws IOException {
+        Path fixture = GAP.resolve("SealedNestedLeafGaps.java");
+        List<Finding> findings = StaticCheckRunner.check(List.of(fixture));
+
+        assertEquals(markedLines(fixture), markersOf(findings), () -> "发现与样本标记不一致: " + findings);
+        assertEquals(2, findings.size(), () -> "只覆盖部分叶子必须逐条命中: " + findings);
+        for (Finding finding : findings) {
+            assertTrue(finding.message().contains("缺失分支"), "发现必须指明缺失了哪些叶子: " + finding.message());
+        }
+        Finding partial = findings.get(0);
+        assertTrue(
+                partial.message().contains("Left") && partial.message().contains("Right"),
+                "缺失集合必须是 Left / Right 两个叶子: " + partial.message());
+        assertFalse(
+                partial.message().contains("Branch"),
+                "中间节点 Branch 不是覆盖计量的单位，不得出现在缺失分支里: " + partial.message());
+    }
+
+    /** 缺陷 2 的回归证据：整表都产常量的 switch 是该类型的正常取值，0 命中。 */
+    @Test
+    void wholeTableConstantsAreNotPlaceholderFallbacks() throws IOException {
+        Path fixture = GAP.resolve("SealedConstantTable.java");
+        String source = Files.readString(fixture, StandardCharsets.UTF_8);
+        assertTrue(source.contains("case Fine ok -> 1;"), "样本必须保留整表字面量写法");
+        assertTrue(source.contains("case Broken failed -> 2;"), "样本必须保留整表字面量写法");
+        assertTrue(source.contains("return OK_TEXT;"), "样本必须保留整表常量字段写法");
+
+        List<Finding> findings = StaticCheckRunner.check(List.of(fixture));
+        assertEquals(List.of(), findings, () -> "没有分支使用绑定变量时，常量是正常取值而不是兜底顶替: " + findings);
+    }
+
+    /**
+     * 缺陷 2 / 3 的回归证据：混合形态下，常量字段与无参方法调用同样是「兜底常量顶替」，
+     * 并且发现指向各自的 case 行；带参数调用、三元、读绑定变量的字段都不判定。
+     */
+    @Test
+    void mixedFallbackOfFieldAccessAndBareCallIsReported() throws IOException {
+        Path fixture = GAP.resolve("SealedMixedFallback.java");
+        List<Finding> findings = StaticCheckRunner.check(List.of(fixture));
+
+        assertEquals(markedLines(fixture), markersOf(findings), () -> "发现与样本标记不一致: " + findings);
+        assertEquals(4, findings.size(), () -> "两处混合 switch 各两个常量分支: " + findings);
+        assertEquals(4, count(findings, RuleId.SC007), "全部命中都必须是 SC007");
+        String source = Files.readString(fixture, StandardCharsets.UTF_8);
+        assertTrue(source.contains("-> Codes.FALLBACK;") && source.contains("return Codes.FALLBACK;"),
+                "样本必须保留常量字段（成员选择）形态");
+        assertTrue(source.contains("-> fallbackText();") && source.contains("return fallbackText();"),
+                "样本必须保留无参方法调用形态");
+        for (Finding finding : findings) {
+            assertTrue(
+                    sourceLine(fixture, finding.line()).contains("case "),
+                    "发现必须指向产出常量的 case 行，实际指向: " + sourceLine(fixture, finding.line()));
+        }
+    }
+
+    /**
+     * 样本之间不得互相削弱：整目录一次扫描的发现必须与逐文件扫描的并集完全一致。
+     *
+     * <p>sealed 索引按简单名解析，两个样本若在同一个包里声明同名类型，一起扫描时会因为「歧义」退回不判定，
+     * 逐文件扫描却仍然命中——那正是隐藏漏判的形态。这条测试把该形态变成可执行的红灯。
+     */
+    @Test
+    void scanningTheWholeGapDirectoryYieldsTheSameFindingsAsEachFileAlone() throws IOException {
+        List<Path> files = StaticCheckRunner.collectJavaFiles(List.of(GAP));
+        Set<String> together = new LinkedHashSet<>();
+        for (Finding finding : StaticCheckRunner.check(files)) {
+            together.add(finding.file() + "@" + finding.line() + "#" + finding.rule().name());
+        }
+
+        Set<String> oneAtATime = new LinkedHashSet<>();
+        for (Path file : files) {
+            for (Finding finding : StaticCheckRunner.check(List.of(file))) {
+                oneAtATime.add(finding.file() + "@" + finding.line() + "#" + finding.rule().name());
+            }
+        }
+
+        assertEquals(oneAtATime, together, "整目录扫描与逐文件扫描必须给出同一组发现（同名类型不得让判定静默退化）");
+        assertFalse(together.isEmpty(), "gap 目录里必须有命中样本，否则这条测试等于没检查");
+    }
+
     @Test
     void existingViolationFixtureGainsNoNewFindings() throws IOException {
         List<Finding> findings = StaticCheckRunner.check(List.of(VIOLATIONS));
@@ -142,7 +248,21 @@ class SealedFailureBranchTest {
         return (int) findings.stream().filter(finding -> finding.rule() == rule).count();
     }
 
+    private static Set<String> markersOf(List<Finding> findings) {
+        Set<String> actual = new LinkedHashSet<>();
+        for (Finding finding : findings) {
+            actual.add(finding.rule().name() + "@" + finding.line());
+        }
+        return actual;
+    }
+
     private static Set<String> expectedMarkers(Path fixture) throws IOException {
+        Set<String> expected = markedLines(fixture);
+        assertEquals(8, expected.size(), "样本里必须有四种形态的命中标记，否则这个测试等于没检查");
+        return expected;
+    }
+
+    private static Set<String> markedLines(Path fixture) throws IOException {
         Set<String> expected = new LinkedHashSet<>();
         List<String> lines = readLines(fixture);
         for (int index = 0; index < lines.size(); index++) {
@@ -151,7 +271,7 @@ class SealedFailureBranchTest {
                 expected.add(matcher.group(1) + "@" + (index + 1));
             }
         }
-        assertEquals(8, expected.size(), "样本里必须有四种形态的命中标记，否则这个测试等于没检查");
+        assertFalse(expected.isEmpty(), "样本里必须有命中标记，否则这个测试等于没检查");
         return expected;
     }
 

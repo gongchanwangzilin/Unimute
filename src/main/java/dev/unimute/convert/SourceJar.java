@@ -58,6 +58,16 @@ public final class SourceJar {
     /** 单条目压缩比上限：解压后字节数 / 压缩后字节数。 */
     public static final long MAX_COMPRESSION_RATIO = 200;
 
+    /**
+     * 压缩比判定的绝对尺寸地板：解压后不超过 8 MiB 的条目不参与压缩比判定。
+     *
+     * <p>压缩比在地板之上才有区分度：合规的 1 MiB 描述文本（空白、重复字符、表格）压缩比轻松超过 200，
+     * 而它的绝对体积不到单条目上限的零头，按比例拒绝就是误杀。炸弹不会因此漏过——地板之上的
+     * {@link #MAX_ENTRY_UNCOMPRESSED_BYTES}（16 MiB）与 {@link #MAX_ARCHIVE_UNCOMPRESSED_BYTES}（64 MiB）
+     * 仍然按绝对字节数兜底，且展开时按实际读到的字节数复算。
+     */
+    public static final int COMPRESSION_RATIO_FLOOR_BYTES = 8 * 1024 * 1024;
+
     public static final String CODE_ENTRY_TOO_LARGE = "ARTIFACT_ENTRY_TOO_LARGE";
     public static final String CODE_ARCHIVE_LIMIT_EXCEEDED = "ARTIFACT_ARCHIVE_LIMIT_EXCEEDED";
     public static final String CODE_COMPRESSION_RATIO_EXCEEDED = "ARTIFACT_COMPRESSION_RATIO_EXCEEDED";
@@ -270,7 +280,7 @@ public final class SourceJar {
     }
 
     private static boolean compressionRatioExceeded(long uncompressed, long compressed) {
-        if (uncompressed <= 0) {
+        if (uncompressed <= COMPRESSION_RATIO_FLOOR_BYTES) {
             return false;
         }
         if (compressed <= 0) {

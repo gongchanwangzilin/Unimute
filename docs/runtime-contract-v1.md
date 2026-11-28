@@ -75,3 +75,37 @@ fixture 是测试资源里真实编译出的类（`com.example.mod.ExampleMod`�
 - 不下载、不启动真实 Minecraft；不接真实模组；语料与真实制品测试不动（第五轮遗留口径不变）。
 - 不做跨加载器互操作；不实现任何加载器的事件总线语义（阶段/顺序/快照这套骨架先在最小内核上成立）。
 - 不扩 UMIR schema 字段集；运行时专用字段只写 `schema/runtime-trace-v1.schema.json`。
+
+## 七、制品配额与入口的判决形态
+
+制品是不可信输入，`dev.unimute.convert.SourceJar` 在展开前只看中央目录、展开时按实际读到的字节数复算，
+两遍都有上限；配额本身是契约的一部分，改值必须同时改注释与本表。
+
+| 配额 | 值 | 判据与码 |
+| --- | --- | --- |
+| 单条目解压上限 | 16 MiB | 声明值与实测值都判，`ARTIFACT_ENTRY_TOO_LARGE` |
+| 整包解压总量上限 | 64 MiB | 同上，`ARTIFACT_ARCHIVE_LIMIT_EXCEEDED` |
+| 中央目录条目数上限 | 5000 | 只看中央目录，`ARTIFACT_ARCHIVE_LIMIT_EXCEEDED` |
+| 单条目压缩比上限 | 200 | 声明值判定，`ARTIFACT_COMPRESSION_RATIO_EXCEEDED` |
+| 压缩比判定的绝对尺寸地板 | 8 MiB（`SourceJar.COMPRESSION_RATIO_FLOOR_BYTES`） | 解压后不超过地板的条目不判压缩比 |
+| 条目路径卫生 | 不得 `../`、绝对路径、盘符、反斜杠 | `ARTIFACT_ENTRY_PATH_ESCAPES` |
+| 单条拒绝理由长度 | 2000 字符（`LoadRefusal.MAX_DETAIL_CHARS`） | 超长截断并标注截去的字节数与原文长度 |
+
+**为什么压缩比要有地板**：压缩比的区分度只在大体量条目上成立。合规的 1 MiB 描述文本（空白、重复字符、
+表格）压缩比轻松超过 200，而它的绝对体积连单条目上限的零头都不到；按比例拒绝它属于误杀，且会顺带把
+「小文件写得啰嗦」记成模组缺陷。地板之上仍有 16 MiB 单条目上限与 64 MiB 整包上限按绝对字节数兜底，
+炸弹不会因为跳过小条目而漏过——真实炸弹样本（12 MiB 零字节条目）在 `T1TailsProductionTest` 里仍被拒绝。
+
+**生产入口的四档退出码**（`dev.unimute.host.LoaderMain`）：
+
+| 退出码 | 含义 | 输出 |
+| --- | --- | --- |
+| 0 | 全部转换与预检通过 | stdout：`PASS`、mod id、插槽、`skipped=`、trace 指纹 |
+| 1 | 拒绝加载（含制品级拒绝） | stdout：`REFUSED`、逐条 `refusal kind/code/clause/subject/detail`、`tally` 行 |
+| 2 | 参数错误 | stderr：错误说明与用法 |
+| 3 | 未捕获异常（环境或装配故障） | stderr：诊断；stdout 为空 |
+
+第 3 档独立存在的原因是可执行性：JVM 未捕获异常的默认退出码是 1，与「拒绝加载」撞车，脚本会把「加载器
+崩了」读成「模组被拒绝」。制品级拒绝（压缩炸弹、路径逃逸、超尺寸条目）**不是**第 3 档：它们在
+`LoaderPipeline.convertOne` 里转成拒绝记录，与预检拒绝同一条 1 号出路，理由是「制品有问题」而不是
+「环境有问题」。

@@ -131,11 +131,22 @@ class SourceJarLimitsTest {
                 "中央目录声明 8 字节也必须按实际读到的字节数判超限: " + refused.refusal().detail());
     }
 
+    /**
+     * 压缩比只在地板（{@link SourceJar#COMPRESSION_RATIO_FLOOR_BYTES}）之上判定：样本必须超过地板，
+     * 否则它测的是「小文件压缩比」，而那条判据已被 8 MiB 地板显式排除（合规的 1 MiB 描述文本不得被拒）。
+     */
     @Test
     void refusesEntryWhoseCompressionRatioIsAboveTheLimit(@TempDir Path directory) throws IOException {
+        long payload = SourceJar.COMPRESSION_RATIO_FLOOR_BYTES + MEBI;
         Path jar = writeJar(directory, "bomb.jar", zip -> {
             zip.putNextEntry(new ZipEntry("assets/zeros.bin"));
-            zip.write(new byte[MEBI]);
+            byte[] block = new byte[MEBI];
+            long remaining = payload;
+            while (remaining > 0) {
+                int count = (int) Math.min(block.length, remaining);
+                zip.write(block, 0, count);
+                remaining -= count;
+            }
             zip.closeEntry();
         });
 

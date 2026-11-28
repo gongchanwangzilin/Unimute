@@ -73,11 +73,13 @@ public final class FabricConverter {
 
     /**
      * 已识别但对 v1 语义无影响的 Mixin 配置键：{@code compatibilityLevel}（Mixin 字节码目标级别）、
-     * {@code minVersion}（Mixin 运行时版本下限）、{@code refmap}（运行期重映射表，v1 已把解析后的名称写死）。
+     * {@code minVersion}（Mixin 运行时版本下限）、{@code refmap}（运行期重映射表，v1 已把解析后的名称写死）、
+     * {@code verbose}（只控制 Mixin 自己的调试输出，不改变任何注入目标或要求）。
      * 它们不改变注入目标集合，因此不拒绝；但必须逐条留痕（{@link UmIr.MixinConfig#ignoredKeys()}），
      * 不允许静默丢弃。
      */
-    private static final Set<String> MIXIN_CONFIG_IGNORED_KEYS = Set.of("compatibilityLevel", "minVersion", "refmap");
+    private static final Set<String> MIXIN_CONFIG_IGNORED_KEYS =
+            Set.of("compatibilityLevel", "minVersion", "refmap", "verbose");
 
     private record SlotContract(UmIr.Slot slot, String methodName, String descriptor, String sourceInterface) {}
 
@@ -147,6 +149,10 @@ public final class FabricConverter {
         }
 
         Outcome run() {
+            Outcome shapeFailure = rejectNonObjectRoot();
+            if (shapeFailure != null) {
+                return shapeFailure;
+            }
             Outcome earlyFailure = validateIdentity();
             if (earlyFailure != null) {
                 return earlyFailure;
@@ -174,6 +180,23 @@ public final class FabricConverter {
                 return new Outcome.Refused(refusal, Optional.of(ir));
             }
             return new Outcome.Converted(ir);
+        }
+
+        /**
+         * 根不是 JSON 对象时先报形态：以数组或标量为根的元数据没有 schemaVersion/id/version 可读，
+         * 判「缺少 schemaVersion」会把「形态不对」说成「缺字段」，复查者会去补一个根本无处可补的字段。
+         */
+        private Outcome rejectNonObjectRoot() {
+            if (root.isObject()) {
+                return null;
+            }
+            return modDefect(
+                    jar,
+                    Optional.empty(),
+                    "fabric.mod.json 的根必须是对象（JSON object），实际是 " + root.getNodeType()
+                            + "：以数组或标量为根的元数据没有 schemaVersion/id/version 可读，是形态错误而不是缺字段",
+                    List.of(MOD_JSON_ENTRY + "#"),
+                    "MOD_METADATA_ROOT_NOT_OBJECT");
         }
 
         /** 身份与 schemaVersion 是构造 IR 的前提，失败早退。 */
@@ -355,6 +378,13 @@ public final class FabricConverter {
                         "MIXIN_CONFIG_UNREADABLE");
                 return;
             }
+            if (!config.isObject()) {
+                refuseModDefect(
+                        "Mixin 配置 " + configEntry + " 的根必须是对象（JSON object），实际是 " + config.getNodeType()
+                                + "：数组或标量根没有 package/mixins 可读，是形态错误而不是缺字段",
+                        List.of(configEntry + "#"),
+                        "MIXIN_CONFIG_ROOT_NOT_OBJECT");
+            }
             rejectUnsupportedMixinKeys(config, configEntry);
 
             com.fasterxml.jackson.databind.JsonNode packageNode = config.get("package");
@@ -387,8 +417,17 @@ public final class FabricConverter {
         /**
          * required 的取值优先级：配置自身的 {@code required} &gt; {@code injectors.defaultRequire} &gt; true。
          * 没有显式声明时等价于 Mixin 的默认值（required=true、defaultRequire=1），不能因为键缺失就当作 false。
+         *
+         * <p>{@code injectors} 无论 {@code required} 是否在场都要读：真实语料里
+         * {@code "required": true} 与 {@code "injectors": {"defaultRequire": 1}} 几乎总是同时出现，
+         * 一旦「有 required 就早退」，{@code defaultRequire} 与 {@code injectors} 里的其它键都会被静默丢弃——
+         * 那不是承载，只是把两个独立声明读成了一个。
+         *
+         * <p>UMIR v1 只有一个布尔槽位，因此只承载 {@code defaultRequire} 的两种可表达取值：0（允许跳过）、
+         * 1（要求生效）。其它取值（≥2 的计数要求）记入未映射并按 CLS-006 拒绝，不悄悄折成 true。
          */
         private boolean resolveRequired(com.fasterxml.jackson.databind.JsonNode config, String configEntry) {
+            boolean required = true;
             com.fasterxml.jackson.databind.JsonNode declared = config.get("required");
             if (declared != null) {
                 if (!declared.isBoolean()) {
@@ -397,34 +436,45 @@ public final class FabricConverter {
                             List.of(configEntry + "#/required"),
                             "MIXIN_CONFIG_INVALID");
                 }
-                return declared.asBoolean();
+                required = declared.asBoolean();
             }
-            boolean required = true;
             com.fasterxml.jackson.databind.JsonNode injectors = config.get("injectors");
-            if (injectors != null) {
-                if (!injectors.isObject()) {
+            if (injectors == null) {
+                return required;
+            }
+            if (!injectors.isObject()) {
+                refuseModDefect(
+                        "Mixin 配置 " + configEntry + " 的 injectors 必须是对象",
+                        List.of(configEntry + "#/injectors"),
+                        "MIXIN_CONFIG_INVALID");
+            }
+            com.fasterxml.jackson.databind.JsonNode defaultRequire = injectors.get("defaultRequire");
+            if (defaultRequire != null) {
+                if (!defaultRequire.isIntegralNumber()) {
                     refuseModDefect(
-                            "Mixin 配置 " + configEntry + " 的 injectors 必须是对象",
-                            List.of(configEntry + "#/injectors"),
+                            "Mixin 配置 " + configEntry + " 的 injectors.defaultRequire 必须是整数",
+                            List.of(configEntry + "#/injectors/defaultRequire"),
                             "MIXIN_CONFIG_INVALID");
                 }
-                com.fasterxml.jackson.databind.JsonNode defaultRequire = injectors.get("defaultRequire");
-                if (defaultRequire != null) {
-                    if (!defaultRequire.isIntegralNumber()) {
-                        refuseModDefect(
-                                "Mixin 配置 " + configEntry + " 的 injectors.defaultRequire 必须是整数",
-                                List.of(configEntry + "#/injectors/defaultRequire"),
-                                "MIXIN_CONFIG_INVALID");
+                int carried = defaultRequire.asInt();
+                if (carried == 0 || carried == 1) {
+                    if (declared == null) {
+                        required = carried != 0;
                     }
-                    required = defaultRequire.asInt() != 0;
+                } else {
+                    unmapped.add(new UmIr.UnmappedDeclaration(
+                            "mixinConfig.injectors.defaultRequire=" + carried + " (" + configEntry + ")",
+                            configEntry + "#/injectors/defaultRequire",
+                            "UMIR v1 的 required 只能承载 defaultRequire∈{0,1}（0=允许跳过、1=要求生效）；"
+                                    + carried + " 是计数要求，v1 无等价表达"));
                 }
-                for (String key : new TreeMap<>(asMap(injectors)).keySet()) {
-                    if (!"defaultRequire".equals(key)) {
-                        unmapped.add(new UmIr.UnmappedDeclaration(
-                                "mixinConfig.injectors." + key + " (" + configEntry + ")",
-                                configEntry + "#/injectors/" + key,
-                                "injectors 的逐注解覆盖没有 v1 等价表达；只有 defaultRequire 被承载为配置级 required"));
-                    }
+            }
+            for (String key : new TreeMap<>(asMap(injectors)).keySet()) {
+                if (!"defaultRequire".equals(key)) {
+                    unmapped.add(new UmIr.UnmappedDeclaration(
+                            "mixinConfig.injectors." + key + " (" + configEntry + ")",
+                            configEntry + "#/injectors/" + key,
+                            "injectors 的逐注解覆盖没有 v1 等价表达；只有 defaultRequire 被承载为配置级 required"));
                 }
             }
             return required;

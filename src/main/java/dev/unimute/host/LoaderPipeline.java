@@ -114,7 +114,13 @@ public final class LoaderPipeline {
     }
 
     private Stage convertOne(Path path) throws IOException {
-        SourceJar jar = SourceJar.open(path);
+        SourceJar jar;
+        switch (SourceJar.read(path)) {
+            case SourceJar.Outcome.Opened opened -> jar = opened.jar();
+            case SourceJar.Outcome.Refused refused -> {
+                return new Stage.Refused(List.of(refused.refusal()));
+            }
+        }
         boolean fabric = jar.has(FABRIC_METADATA);
         boolean neoForge = jar.has(NEOFORGE_METADATA);
         boolean forge = jar.has(FORGE_METADATA);

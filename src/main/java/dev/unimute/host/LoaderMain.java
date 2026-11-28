@@ -20,18 +20,22 @@ import java.util.TreeMap;
  * <p>用法：{@code java -cp <classpath> dev.unimute.host.LoaderMain <hostJar> <modJar>...}。
  * 结论写 stdout，用法与参数错误写 stderr。
  *
- * <p>退出码固定三档：
+ * <p>退出码固定四档：
  * <ul>
  *   <li>{@value #EXIT_PLANNED}：全部转换与预检通过，stdout 打印 mod id 列表与静态计划的插槽；</li>
  *   <li>{@value #EXIT_REFUSED}：拒绝加载，stdout 逐条打印 {@code kind/code/clause/subject/detail}，
- *       最后一行是 {@link RefusalTally} 的四个桶与 {@code total}；</li>
+ *       最后一行是 {@link RefusalTally} 的四个桶与 {@code total}；制品级拒绝（压缩炸弹、路径逃逸、
+ *       超尺寸条目）也走这一档，见 {@link #execute}；</li>
  *   <li>{@value #EXIT_USAGE}：参数错误（缺 host jar、缺模组 jar、路径不存在或不指向普通文件），
- *       打印用法并以 2 退出，绝不把参数错误当成「通过」。</li>
+ *       打印用法并以 2 退出，绝不把参数错误当成「通过」；</li>
+ *   <li>{@value #EXIT_ERROR}：未捕获的异常（文件系统故障、装配层自检失败）。环境故障不是「通过」也不是
+ *       「拒绝」，因此单独成档：JVM 的默认异常退出码是 1，与 {@value #EXIT_REFUSED} 撞车，脚本会把「加载器
+ *       崩了」读成「模组被拒绝」。{@link #main} 接住异常，向 stderr 写诊断，再以 3 退出。</li>
  * </ul>
  *
- * <p><b>IO 错误不折算成退出码</b>：文件系统故障（路径不可读、读取中途失败）是环境问题，不是「通过」也不是
- * 「拒绝」，因此 {@link IOException} 照常抛出，由 JVM 以非零退出码和堆栈终止进程——这样它不会被误读成
- * 三档判决之一，也不会被静默吞掉。只有参数错误走 {@value #EXIT_USAGE}。
+ * <p><b>IO 错误不折算成拒绝</b>：文件系统故障（路径不可读、ZIP 中央目录损坏）是环境问题，
+ * {@link #run} 照常抛出 {@link IOException} 供测试断言；进程入口 {@link #execute} 把它折成
+ * {@value #EXIT_ERROR}，所以既不会被误读成 {@value #EXIT_REFUSED}，也不会被静默吞掉。
  *
  * <p>反过来，<b>内容不是 zip</b> 的制品不是 IO 错误：它被读成零个条目的制品，由 {@link LoaderPipeline} 以
  * 具体码（{@code MOD_METADATA_MISSING}）拒绝，也就是判为「制品有问题」而不是「环境有问题」。
@@ -44,29 +48,52 @@ public final class LoaderMain {
     public static final int EXIT_PLANNED = 0;
     public static final int EXIT_REFUSED = 1;
     public static final int EXIT_USAGE = 2;
+    public static final int EXIT_ERROR = 3;
 
     private static final String USAGE = """
             用法: java -cp <classpath> dev.unimute.host.LoaderMain <hostJar> <modJar>...
               <hostJar>  宿主 jar：注入目标类结构的来源
               <modJar>   一个或多个待加载的模组 jar（按文件名排序后依次转换）
-            退出码: 0=通过（打印 mod id 与插槽）, 1=拒绝（逐条打印拒绝记录与分桶计数）, 2=参数错误
+            退出码: 0=通过（打印 mod id 与插槽）, 1=拒绝（逐条打印拒绝记录与分桶计数）, 2=参数错误,
+                    3=未捕获异常（环境故障，不是判决）
             """;
 
     private LoaderMain() {}
 
+    /** 进程入口：判决交给 {@link #execute}，只负责把返回值交给 {@link System#exit(int)}。 */
+    public static void main(String[] args) {
+        System.exit(execute(args, System.out, System.err));
+    }
+
     /**
-     * 进程入口：只负责把 {@link #run(String[])} 的返回值交给 {@link System#exit(int)}。
+     * 进程级判决：{@link #run(String[], PrintStream, PrintStream)} 的异常折成 {@value #EXIT_ERROR}。
      *
-     * @throws IOException 制品不可读；见类注释，IO 错误不折算成三档判决
+     * <p>制品级拒绝不在这里：{@code SourceJar.Outcome.Refused} 由装配层转成拒绝记录，
+     * 与预检拒绝同一条 {@value #EXIT_REFUSED} 出路。这里接住的只有「连判决都做不出来」的故障
+     * （文件系统不可读、ZIP 容器损坏、装配层遇到未登记的结果类型）。
      */
-    public static void main(String[] args) throws IOException {
-        System.exit(run(args));
+    static int execute(String[] args, PrintStream out, PrintStream err) {
+        try {
+            return run(args, out, err);
+        } catch (IOException | RuntimeException failure) {
+            return refuseUncaught(failure, err);
+        }
+    }
+
+    /**
+     * 未捕获异常的唯一出口：stderr 写诊断，返回 {@value #EXIT_ERROR}。类名在这里出现是对的——这是崩溃诊断，
+     * 不是拒绝理由（拒绝理由不含异常类名，见 {@code dev.unimute.failure.LoadRefusal}）。
+     */
+    private static int refuseUncaught(Exception failure, PrintStream err) {
+        err.println("ERROR 加载器因未捕获的异常终止（退出码 " + EXIT_ERROR + "，不是三档判决之一）: "
+                + failure.getClass().getName() + ": " + failure.getMessage());
+        return EXIT_ERROR;
     }
 
     /**
      * 一次完整的入口调用，返回退出码而不是终止进程——测试直接调它，测试 JVM 不会被 {@link System#exit} 杀掉。
      *
-     * @throws IOException 制品不可读；见类注释
+     * @throws IOException 制品不可读；见类注释，IO 错误不是拒绝
      */
     public static int run(String[] args) throws IOException {
         return run(args, System.out, System.err);

@@ -32,13 +32,18 @@ public final class RuntimeKernel {
     public sealed interface Outcome {
         record Traced(LoadTrace trace, List<String> modIds) implements Outcome {}
 
-        record Refused(List<LoadRefusal> refusals) implements Outcome {}
+        /**
+         * 拒绝也是运行结果：trace 里保留到「做出拒绝判断的那一步」为止的阶段序列、之前的全部事件，
+         * 末尾追加一条 REFUSED 事件与结构化拒绝记录——不是异常退出，也不是空 trace。
+         */
+        record Refused(List<LoadRefusal> refusals, LoadTrace trace) implements Outcome {}
     }
 
     private final LoaderPipeline pipeline = new LoaderPipeline();
     private final PhaseMachine machine = new PhaseMachine();
     private final List<LoadTrace.TraceEvent> events = new ArrayList<>();
     private final List<LoadTrace.TickDigest> tickDigests = new ArrayList<>();
+    private final List<LoadTrace.RefusalEntry> refusals = new ArrayList<>();
     private List<LoadTrace.RegistryEntry> registry = List.of();
 
     public static Outcome run(List<Path> modJars, Path hostJar, int ticks) throws IOException {
@@ -63,7 +68,7 @@ public final class RuntimeKernel {
         machine.enter(Phase.CONVERT);
         LoaderPipeline.Stage converted = pipeline.convert(ordered);
         if (converted instanceof LoaderPipeline.Stage.Refused refused) {
-            return new Outcome.Refused(refused.refusals());
+            return refuse(refused.refusals());
         }
         if (!(converted instanceof LoaderPipeline.Stage.Converted convertedMods)) {
             throw new IllegalStateException("CONVERT 阶段返回了未登记的结果类型: " + converted);
@@ -78,11 +83,13 @@ public final class RuntimeKernel {
         machine.enter(Phase.PREFLIGHT);
         LoaderPipeline.Stage planned = pipeline.preflight(mods, host);
         if (planned instanceof LoaderPipeline.Stage.Refused refused) {
-            return new Outcome.Refused(refused.refusals());
+            return refuse(refused.refusals());
         }
         if (!(planned instanceof LoaderPipeline.Stage.Planned accepted)) {
             throw new IllegalStateException("PREFLIGHT 阶段返回了未登记的结果类型: " + planned);
         }
+        List<String> modIds = sortedMods.stream().map(mod -> mod.mod().id()).toList();
+        // 到这里为止放行；下面的阶段不会再产生拒绝，计划一旦冻结就是确定的。
 
         machine.enter(Phase.PLAN);
         registry = freezePlan(accepted.plan());
@@ -111,7 +118,6 @@ public final class RuntimeKernel {
         machine.enter(Phase.SHUTDOWN);
         events.add(new LoadTrace.TraceEvent(Phase.SHUTDOWN.name(), "CLOSE", "registry=" + registry.size()));
 
-        List<String> modIds = sortedMods.stream().map(mod -> mod.mod().id()).toList();
         return new Outcome.Traced(trace(), modIds);
     }
 
@@ -167,8 +173,22 @@ public final class RuntimeKernel {
         return LoadTrace.sha256(state.toString());
     }
 
+    /** 把一次拒绝变成可比的运行结果：一条 REFUSED 事件 + 结构化记录，阶段序列停在当前阶段。 */
+    private Outcome refuse(List<LoadRefusal> loadRefusals) {
+        for (LoadRefusal refusal : loadRefusals) {
+            refusals.add(new LoadTrace.RefusalEntry(
+                    refusal.code(),
+                    refusal.attribution().kind().name(),
+                    refusal.clause(),
+                    refusal.subject(),
+                    refusal.detail()));
+            events.add(new LoadTrace.TraceEvent(machine.current().name(), "REFUSED", refusal.code()));
+        }
+        return new Outcome.Refused(loadRefusals, trace());
+    }
+
     private LoadTrace trace() {
         List<String> phases = machine.entered().stream().map(Phase::name).toList();
-        return new LoadTrace(LoadTrace.TRACE_VERSION, phases, events, registry, tickDigests);
+        return new LoadTrace(LoadTrace.TRACE_VERSION, phases, events, refusals, registry, tickDigests);
     }
 }

@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.23",
+  "frozenVersion" : "1.2.24",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "CLS-021 归档：新增 4 项、变更 2 项、移除 0 项——新增 schema/runtime-trace-v1.schema.json、src/test/java/dev/unimute/host/RuntimeKernelTest.java、records/round7/monitoring-7001.json 与 InjectMixin 样本，变更 contracts/clauses.json（新增 CLS-018…CLS-022）与 ModJarBuilder（追加一个构造方法）。",
-    "added" : [ "records/round7/monitoring-7001.json", "schema/runtime-trace-v1.schema.json", "src/test/java/com/example/mixin/InjectMixin.java", "src/test/java/dev/unimute/host/RuntimeKernelTest.java" ],
-    "changed" : [ "contracts/clauses.json（1c607abb031fa6a63bb03d130b759d3085a62da3502d363ac4bfb3b63509c6f7 → 92874a7b09b2db6060bd0870992b47012be2db2068e69973cd9bd33e570a93a6）", "src/test/java/dev/unimute/testsupport/ModJarBuilder.java（593ab21c1c7b8212c87dfa09363a97cf07f99a2f234678ae09be067b9c04efec → a5070a334606e48e00bde8463a647e3092f48a7d5e906616a78aa0ee4d09b50c）" ],
+    "reason" : "CLS-019 归档：新增 6 项、变更 1 项、移除 0 项——新增 records/round8/traces 下四份真实制品 trace、records/round8/monitoring-8001.json 与 src/test/java/dev/unimute/host/RealArtifactTraceTest.java；变更 schema/runtime-trace-v1.schema.json 加入 refusals 段与 REFUSED 事件（判据语义不变，只补拒绝的形态）。",
+    "added" : [ "records/round8/monitoring-8001.json", "records/round8/traces/ForgeConfigAPIPort-v21.1.6-1.21.1-Forge-c83919bb.json", "records/round8/traces/Jade-1.21.1-NeoForge-15.10.6-276f1f65.json", "records/round8/traces/cloth-config-15.0.140-neoforge-65e722e0.json", "records/round8/traces/ferritecore-7.0.3-fabric-98c3ab1d.json", "src/test/java/dev/unimute/host/RealArtifactTraceTest.java" ],
+    "changed" : [ "schema/runtime-trace-v1.schema.json（3dafa672f7ef5678ff219d188ea42154f53bd071ad1d33ac8cf37e6a5d58bdb2 → 8975dcb288add4aba444beaaad5421237f633fecd169cfbff7c3c7ccd309ee4d）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -27,6 +27,11 @@
     "reason" : "CLS-021 归档：新增 4 项、变更 2 项、移除 0 项——新增 schema/runtime-trace-v1.schema.json、src/test/java/dev/unimute/host/RuntimeKernelTest.java、records/round7/monitoring-7001.json 与 InjectMixin 样本，变更 contracts/clauses.json（新增 CLS-018…CLS-022）与 ModJarBuilder（追加一个构造方法）。",
     "added" : [ "records/round7/monitoring-7001.json", "schema/runtime-trace-v1.schema.json", "src/test/java/com/example/mixin/InjectMixin.java", "src/test/java/dev/unimute/host/RuntimeKernelTest.java" ],
     "changed" : [ "contracts/clauses.json（1c607abb031fa6a63bb03d130b759d3085a62da3502d363ac4bfb3b63509c6f7 → 92874a7b09b2db6060bd0870992b47012be2db2068e69973cd9bd33e570a93a6）", "src/test/java/dev/unimute/testsupport/ModJarBuilder.java（593ab21c1c7b8212c87dfa09363a97cf07f99a2f234678ae09be067b9c04efec → a5070a334606e48e00bde8463a647e3092f48a7d5e906616a78aa0ee4d09b50c）" ],
+    "removed" : [ ]
+  }, {
+    "reason" : "CLS-019 归档：新增 6 项、变更 1 项、移除 0 项——新增 records/round8/traces 下四份真实制品 trace、records/round8/monitoring-8001.json 与 src/test/java/dev/unimute/host/RealArtifactTraceTest.java；变更 schema/runtime-trace-v1.schema.json 加入 refusals 段与 REFUSED 事件（判据语义不变，只补拒绝的形态）。",
+    "added" : [ "records/round8/monitoring-8001.json", "records/round8/traces/ForgeConfigAPIPort-v21.1.6-1.21.1-Forge-c83919bb.json", "records/round8/traces/Jade-1.21.1-NeoForge-15.10.6-276f1f65.json", "records/round8/traces/cloth-config-15.0.140-neoforge-65e722e0.json", "records/round8/traces/ferritecore-7.0.3-fabric-98c3ab1d.json", "src/test/java/dev/unimute/host/RealArtifactTraceTest.java" ],
+    "changed" : [ "schema/runtime-trace-v1.schema.json（3dafa672f7ef5678ff219d188ea42154f53bd071ad1d33ac8cf37e6a5d58bdb2 → 8975dcb288add4aba444beaaad5421237f633fecd169cfbff7c3c7ccd309ee4d）" ],
     "removed" : [ ]
   } ],
   "testMethods" : {
@@ -63,6 +68,7 @@
     "src/test/java/dev/unimute/host/ForgeAttributionTest.java" : [ "legalForgeArtifactIsAttributedToTheLoaderThatLacksAConverter" ],
     "src/test/java/dev/unimute/host/LoaderMainTest.java" : [ "nonZipArtifactIsRefusedWithACodeInsteadOfBeingPassed", "printsTheModIdsAndSlotsAndExitsZeroWhenTheLoadIsPlanned", "printsTheUsageAndExitsTwoWhenAJarPathDoesNotExist", "printsTheUsageAndExitsTwoWhenNoArgumentIsGiven", "printsTheUsageAndExitsTwoWhenOnlyTheHostJarIsGiven", "refusesWithTheConcreteCodeAndTheFourBucketTallyWhenTheHostLacksTheTarget" ],
     "src/test/java/dev/unimute/host/LoaderPipelineTest.java" : [ "gapRefusalsAreCountedSeparatelyFromLoaderDefects", "modSideRefusalsDoNotEnterTheGapBucket", "planningIsDeterministic", "plansAModAgainstARealHostJar", "plansARealNeoForgeModThroughTheNeoForgePath", "plansNeoForgeModDeterministically", "refusesBeforePreflightWhenConversionIsIncomplete", "refusesThroughTheNeoForgeDependencyMappingWhenDeclarationsAreUnmapped", "refusesWhenArtifactCarriesBothLoaderMetadata", "refusesWhenArtifactCarriesNoLoaderMetadata", "refusesWhenTwoModsFightOverTheSameExclusiveSlot", "refusesWholeLoadWhenHostLacksTheInjectionTarget" ],
+    "src/test/java/dev/unimute/host/RealArtifactTraceTest.java" : [ "contractRelevantChangeMovesTheDivergenceIntoEvents", "forgeArtifactIsRefusedInsideTheTraceAtConvert", "goldenTracesMatchAFreshRun", "harmlessMetadataChangeKeepsTheTraceIdentical", "matchesAt", "sameArtifactTwiceIsByteIdentical", "sha256" ],
     "src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java" : [ "brokenMetadataCountsAsModDefectNotGap", "exclusiveSlotFightCountsAsConflictNotGap", "forgeArtifactWithoutAConverterCountsAsCapabilityGap", "healthyModIsPlannedAndProducesNoRefusal", "hostMissingTheTargetCountsAsCapabilityGapOnly", "incompleteMappingCountsAsLoaderDefectNotGap" ],
     "src/test/java/dev/unimute/host/RuntimeKernelTest.java" : [ "differNamesTheFirstDivergenceWithBothValues", "illegalTransitionIsAttributedToTheLoaderDefect", "illegalTransitionsAreRefusedWithPhaseNames", "runsTheFixtureThroughEveryPhaseAndRecordsThePlan", "sameFixtureTwiceProducesByteIdenticalTrace", "traceCarriesNoTimestampOrAbsolutePath" ],
     "src/test/java/dev/unimute/preflight/EntrypointArgumentPreflightTest.java" : [ "assertUnlistedParameterIsRefused", "constructorDescriptorReturningSomethingElseIsRefusedAsMalformed", "descriptorThatIsNotAMethodDescriptorIsRefusedAsMalformed", "entrypointAskingForAnUnlistedTypeIsRefusedNamingTheMissingType", "entrypointTakingAJavaLangStringIsRefusedNamingTheType", "entrypointTakingAnUnknownThirdPartyTypeIsRefusedNamingTheType", "entrypointTakingBusAndContainerIsExplicitlyAdmittedThroughThePipeline", "preflightJudgmentFollowsTheProvidersDeclarationInsteadOfAnInternalList", "realArtifactWithoutParametersIsExplicitlyAdmitted", "twoModClassesStayAnExplicitAmbiguityRefusal" ],
@@ -135,6 +141,21 @@
     "path" : "records/round7/monitoring-7001.json",
     "sha256" : "ecb3cb21c1d9a562de83b9c6a1ec2d7681227a94f9a664a0550dec19b6e862de"
   }, {
+    "path" : "records/round8/monitoring-8001.json",
+    "sha256" : "1ec42e97dfbfd714e9570988ec3f8b8696456a7661d84bec32428e8ba58229a1"
+  }, {
+    "path" : "records/round8/traces/ForgeConfigAPIPort-v21.1.6-1.21.1-Forge-c83919bb.json",
+    "sha256" : "e73d95c4048e8c404397d218e8b4fd7448d24a86f931d3216393d11ad43cceb7"
+  }, {
+    "path" : "records/round8/traces/Jade-1.21.1-NeoForge-15.10.6-276f1f65.json",
+    "sha256" : "967a12bab0726803007381a5ffb0230038e1d6a667ab56d4208a20672077cb8a"
+  }, {
+    "path" : "records/round8/traces/cloth-config-15.0.140-neoforge-65e722e0.json",
+    "sha256" : "4a9958fbb952df1fee5558ab8cecc0186c3c879739f8b9b272ea6f8ddd7237c4"
+  }, {
+    "path" : "records/round8/traces/ferritecore-7.0.3-fabric-98c3ab1d.json",
+    "sha256" : "5e6563bb3192e438d3416609a4a25a89dc7368c068b1ec0c35b2a217a1238f5a"
+  }, {
     "path" : "schema/decision/amendment.schema.json",
     "sha256" : "3dafec44b0814c23fc5265dddd8e03e3fea1de951125a1bb4552b94c851b9d46"
   }, {
@@ -166,7 +187,7 @@
     "sha256" : "78bda482b1d9ea703ae24e4c662a802d62a589f5d3e32dab8fef92074cf4862a"
   }, {
     "path" : "schema/runtime-trace-v1.schema.json",
-    "sha256" : "3dafa672f7ef5678ff219d188ea42154f53bd071ad1d33ac8cf37e6a5d58bdb2"
+    "sha256" : "8975dcb288add4aba444beaaad5421237f633fecd169cfbff7c3c7ccd309ee4d"
   }, {
     "path" : "schema/umir-v1.schema.json",
     "sha256" : "f5d115277f979c63b032e7dc5041285fc638f5df26d212fbf49606aa3249d300"
@@ -269,6 +290,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/host/LoaderPipelineTest.java",
     "sha256" : "28848ac403ac850b12dfc36c6cfb8177297d6010d1fe18fe2e748ec56ba959b3"
+  }, {
+    "path" : "src/test/java/dev/unimute/host/RealArtifactTraceTest.java",
+    "sha256" : "6bc91f8186019cb388a37d7d78d5b0239d823652fb6707ae64a9fb8bc374fc61"
   }, {
     "path" : "src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java",
     "sha256" : "54167aeffc1cffa37823c89ee7f172deea36dc46ce7521314900fc3309092182"

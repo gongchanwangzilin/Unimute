@@ -1,0 +1,35 @@
+{
+  "artifact" : "cloth-config-15.0.140-neoforge.jar",
+  "sha256" : "65e722e0d98431a07c45f8bdd8d529a217cc8c175fde1740248bd5c1b4f3c0d4",
+  "note" : "由 RealArtifactTraceTest 现场重跑逐字节对照：trace 段必须与重跑结果一致。制品本体不入库。",
+  "trace" : {
+    "traceVersion" : "1",
+    "phases" : [ "DISCOVER", "CONVERT", "PREFLIGHT", "PLAN", "REGISTER", "INIT", "TICK", "TICK", "SHUTDOWN" ],
+    "events" : [ {
+      "phase" : "DISCOVER",
+      "kind" : "ARTIFACT",
+      "subject" : "cloth-config-15.0.140-neoforge.jar"
+    }, {
+      "phase" : "CONVERT",
+      "kind" : "UMIR",
+      "subject" : "cloth_config"
+    }, {
+      "phase" : "INIT",
+      "kind" : "ENTRYPOINT",
+      "subject" : "cloth_config@INIT:me.shedaniel.clothconfig.ClothConfigForge#<init>()V"
+    }, {
+      "phase" : "SHUTDOWN",
+      "kind" : "CLOSE",
+      "subject" : "registry=0"
+    } ],
+    "refusals" : [ ],
+    "registry" : [ ],
+    "ticks" : [ {
+      "tick" : 0,
+      "digest" : "4a9391e7f24ee65314f838cc7a01b310e656d0f6f73cfb275883ab279c9ca2cf"
+    }, {
+      "tick" : 1,
+      "digest" : "4853fddf8231af8cb338414c85e6d4a671c9c819739f4e9823ec0e0f75cf72c9"
+    } ]
+  }
+}

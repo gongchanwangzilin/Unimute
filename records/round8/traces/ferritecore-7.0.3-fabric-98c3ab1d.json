@@ -1,0 +1,27 @@
+{
+  "artifact" : "ferritecore-7.0.3-fabric.jar",
+  "sha256" : "98c3ab1d5aab8f14b5d082d3f1a467727fd335f02d124555c94339761c4c18f2",
+  "note" : "由 RealArtifactTraceTest 现场重跑逐字节对照：trace 段必须与重跑结果一致。制品本体不入库。",
+  "trace" : {
+    "traceVersion" : "1",
+    "phases" : [ "DISCOVER", "CONVERT" ],
+    "events" : [ {
+      "phase" : "DISCOVER",
+      "kind" : "ARTIFACT",
+      "subject" : "ferritecore-7.0.3-fabric.jar"
+    }, {
+      "phase" : "CONVERT",
+      "kind" : "REFUSED",
+      "subject" : "UNMAPPED_DECLARATIONS"
+    } ],
+    "refusals" : [ {
+      "code" : "UNMAPPED_DECLARATIONS",
+      "kind" : "LOADER_DEFECT",
+      "clause" : "CLS-006",
+      "subject" : "ferritecore-7.0.3-fabric.jar",
+      "detail" : "存在 95 条 v1 无法转换的声明，按 CLS-006 拒绝加载: environment @ fabric.mod.json#/environment"
+    } ],
+    "registry" : [ ],
+    "ticks" : [ ]
+  }
+}

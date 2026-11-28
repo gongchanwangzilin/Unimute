@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
@@ -28,6 +29,7 @@ public record LoadTrace(
         String traceVersion,
         List<String> phases,
         List<TraceEvent> events,
+        List<RefusalEntry> refusals,
         List<RegistryEntry> registry,
         List<TickDigest> ticks) {
 
@@ -37,6 +39,7 @@ public record LoadTrace(
         Objects.requireNonNull(traceVersion, "traceVersion");
         phases = List.copyOf(Objects.requireNonNull(phases, "phases"));
         events = List.copyOf(Objects.requireNonNull(events, "events"));
+        refusals = List.copyOf(Objects.requireNonNull(refusals, "refusals"));
         registry = List.copyOf(Objects.requireNonNull(registry, "registry"));
         ticks = List.copyOf(Objects.requireNonNull(ticks, "ticks"));
     }
@@ -52,6 +55,24 @@ public record LoadTrace(
         /** 单条事件的可比较文本：阶段:类别:对象。 */
         public String render() {
             return phase + ":" + kind + ":" + subject;
+        }
+    }
+
+    /**
+     * 一条拒绝记录在 trace 里的形态：谁拒的（code）、归哪一类（kind）、依据哪条契约（clause）、
+     * 对象是谁（subject）、为什么（detail）。拒绝与放行一样是可比的运行结果，不是异常退出。
+     */
+    public record RefusalEntry(String code, String kind, String clause, String subject, String detail) {
+        public RefusalEntry {
+            Objects.requireNonNull(code, "refusal.code");
+            Objects.requireNonNull(kind, "refusal.kind");
+            Objects.requireNonNull(clause, "refusal.clause");
+            Objects.requireNonNull(subject, "refusal.subject");
+            Objects.requireNonNull(detail, "refusal.detail");
+        }
+
+        public String render() {
+            return kind + "|" + code + "|" + clause + "|" + subject;
         }
     }
 
@@ -103,6 +124,15 @@ public record LoadTrace(
             node.put("kind", event.kind());
             node.put("subject", event.subject());
         }
+        ArrayNode refusalArray = root.putArray("refusals");
+        for (RefusalEntry refusal : refusals) {
+            ObjectNode node = refusalArray.addObject();
+            node.put("code", refusal.code());
+            node.put("kind", refusal.kind());
+            node.put("clause", refusal.clause());
+            node.put("subject", refusal.subject());
+            node.put("detail", refusal.detail());
+        }
         ArrayNode registryArray = root.putArray("registry");
         for (RegistryEntry entry : registry) {
             ObjectNode node = registryArray.addObject();
@@ -118,6 +148,39 @@ public record LoadTrace(
             node.put("digest", digest.digest());
         }
         return root;
+    }
+
+    /**
+     * 从 trace JSON 还原：读回落盘的 trace（例如 records 里的真实制品 trace）后可以直接用 {@link TraceDiffer} 对照。
+     * 字段缺失不是「空值」而是结构错误，直接拒绝——读进来却不能比对的 trace 没有意义。
+     */
+    public static LoadTrace fromJson(JsonNode json) {
+        List<String> phases = new ArrayList<>();
+        json.path("phases").forEach(node -> phases.add(node.asText()));
+        List<TraceEvent> events = new ArrayList<>();
+        json.path("events").forEach(node -> events.add(new TraceEvent(
+                node.path("phase").asText(), node.path("kind").asText(), node.path("subject").asText())));
+        List<RefusalEntry> refusals = new ArrayList<>();
+        json.path("refusals").forEach(node -> refusals.add(new RefusalEntry(
+                node.path("code").asText(),
+                node.path("kind").asText(),
+                node.path("clause").asText(),
+                node.path("subject").asText(),
+                node.path("detail").asText())));
+        List<RegistryEntry> registry = new ArrayList<>();
+        json.path("registry").forEach(node -> registry.add(new RegistryEntry(
+                node.path("slot").asText(),
+                node.path("modId").asText(),
+                node.path("member").asText(),
+                node.path("strategy").asText())));
+        List<TickDigest> ticks = new ArrayList<>();
+        json.path("ticks").forEach(node -> ticks.add(new TickDigest(
+                node.path("tick").asInt(-1), node.path("digest").asText())));
+        String version = json.path("traceVersion").asText("");
+        if (version.isEmpty()) {
+            throw new IllegalArgumentException("trace 缺少 traceVersion，无法判定它是哪一版格式");
+        }
+        return new LoadTrace(version, phases, events, refusals, registry, ticks);
     }
 
     /** 规范化文本：固定键序、LF 换行、两空格缩进；两次运行必须逐字节相同。 */

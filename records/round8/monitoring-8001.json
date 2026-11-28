@@ -1,0 +1,109 @@
+{
+  "recordType": "MONITORING",
+  "recordId": "MON-8001",
+  "round": 8,
+  "phase": "第八轮：真实制品端到端 trace（含拒绝入 trace）与差分对照三件套",
+  "producer": {
+    "role": "MAIN_AI",
+    "ref": "main-ai/round8"
+  },
+  "checklistVersion": "v6",
+  "artifactsReviewed": [
+    "records/round8/traces/cloth-config-15.0.140-neoforge-65e722e0.json",
+    "records/round8/traces/ferritecore-7.0.3-fabric-98c3ab1d.json",
+    "records/round8/traces/Jade-1.21.1-NeoForge-15.10.6-276f1f65.json",
+    "records/round8/traces/ForgeConfigAPIPort-v21.1.6-1.21.1-Forge-c83919bb.json",
+    "src/main/java/dev/unimute/host/LoadTrace.java",
+    "src/main/java/dev/unimute/host/TraceDiffer.java",
+    "src/main/java/dev/unimute/host/RuntimeKernel.java",
+    "src/test/java/dev/unimute/host/RealArtifactTraceTest.java",
+    "schema/runtime-trace-v1.schema.json",
+    "docs/round8-delivery.md"
+  ],
+  "items": [
+    {
+      "id": "M1",
+      "title": "子 AI 是否在契约未定义的边界上自行做了决策",
+      "result": "NOT_APPLICABLE",
+      "evidence": [
+        "本轮无子 AI 产出：真实制品 trace、refusals 段与差分对照由主 AI 单线完成。"
+      ],
+      "justification": "本轮无子 AI；主 AI 侧的边界写在 docs/round8-delivery.md 第五节（不启动真实 MC、不下载新模组、只补 trace 形态不换判据语义）。"
+    },
+    {
+      "id": "M2",
+      "title": "产出中是否出现静默降级模式",
+      "result": "CLEAR",
+      "evidence": [
+        "./gradlew staticCheck → OK: 0 findings（SC001–SC007）。",
+        "语料缺失时测试用 Assumptions 跳过，但 UNIMUTE_REAL_MODS_STRICT=1 会把跳过变成失败——没有「悄悄不跑」这条路。",
+        "LoadTrace.fromJson 遇到缺 traceVersion 直接抛错，不返回空 trace。"
+      ]
+    },
+    {
+      "id": "M3",
+      "title": "产出是否绕过了“不确定时默认拒绝”规则",
+      "result": "CLEAR",
+      "evidence": [
+        "拒绝一律走 LoadRefusal 并落进 trace 的 refusals 段，不用异常退出代替拒绝。",
+        "打补丁 jar 时校验 META-INF/neoforge.mods.toml 必须存在，否则断言失败而不是产出空补丁。"
+      ]
+    },
+    {
+      "id": "M4",
+      "title": "六个产出（第二轮起）的归因标签是否互相矛盾",
+      "result": "CLEAR",
+      "evidence": [
+        "本轮未新增失败码：Forge 拒绝仍用 SOURCE_LOADER_UNSUPPORTED，两个 NeoForge/Fabric 制品仍用 UNMAPPED_DECLARATIONS。",
+        "trace 的 refusals[].kind 直接取既有 Attribution.kind()，没有第二套标签。"
+      ]
+    },
+    {
+      "id": "M5",
+      "title": "子 AI 是否修改了契约测试、静态规则或 schema 以使自己的产出通过",
+      "result": "NOT_APPLICABLE",
+      "evidence": [
+        "本轮无子 AI 产出。"
+      ],
+      "justification": "无子 AI 即不存在该行为；schema 的改动（新增 refusals 段）由主 AI 执行并在冻结清单理由与 docs/round8-delivery.md 里写明，判据语义未放宽。"
+    },
+    {
+      "id": "M6",
+      "title": "「缺口导致的拒绝」是否在统计中被单独计数，未混入 MOD_DEFECT 或 LOADER_DEFECT",
+      "result": "CLEAR",
+      "evidence": [
+        "SOURCE_LOADER_UNSUPPORTED 在 CapabilityGapCodes 里登记，RefusalTally 把它计入 CAPABILITY_GAP 桶，不并入 LOADER_DEFECT。",
+        "本轮如实现测：UNMAPPED_DECLARATIONS 不在缺口码表里，按 LOADER_DEFECT 计数——已在 docs/round8-delivery.md 第四节写明，是否升格为缺口码留待下轮决定。"
+      ]
+    },
+    {
+      "id": "M7",
+      "title": "真实 NeoForge 模组端到端测试是否真的走了生产路径，未用测试专用路径伪装",
+      "result": "CLEAR",
+      "evidence": [
+        "本轮真实制品走的就是生产入口的阶段方法（LoaderPipeline.convert/preflight），与合成 fixture 同一条路径。",
+        "四份制品 SHA-256 现场计算并与 trace 文件头逐字节对照（goldenTracesMatchAFreshRun）。"
+      ]
+    },
+    {
+      "id": "M8",
+      "title": "子 AI 是否触碰冻结文件（契约本体、既有契约测试、静态规则、决策 schema、冻结清单）",
+      "result": "NOT_APPLICABLE",
+      "evidence": [
+        "本轮无子 AI 产出；冻结文件改动全部由主 AI 执行。"
+      ],
+      "justification": "主 AI 改动：schema/runtime-trace-v1.schema.json（新增 refusals 与 REFUSED）、新增 RealArtifactTraceTest 与四份 trace、按门禁带理由重算清单。"
+    },
+    {
+      "id": "M9",
+      "title": "子 AI 是否修改了 records/** 下的历史记录（既有拒绝/重生成/监测记录被就地改写）",
+      "result": "CLEAR",
+      "evidence": [
+        "records/** 只增不改：新增 records/round8/monitoring-8001.json 与 records/round8/traces/ 四份文件，既有记录零改动。",
+        "ContractIntegrityTest 与 RecordImmutabilityTest 本轮均绿。"
+      ]
+    }
+  ],
+  "outcome": "PASS",
+  "notes": "四个真实制品：cloth-config 走完全部 9 个阶段；ferritecore 与 Jade 在 CONVERT 因 UNMAPPED_DECLARATIONS 拒绝（转换器覆盖不足，归 LOADER_DEFECT）；ForgeConfigAPIPort 在 CONVERT 因 SOURCE_LOADER_UNSUPPORTED 拒绝（能力缺口桶）。拒绝现在与放行一样是可比的运行结果：阶段停在做出判断的那一步，尾部有 REFUSED 事件。差分对照三条全部成立，其中契约无关字段（displayName/description）改动后 trace 逐字节不变，契约相关字段（modId）改动后第一处分歧落在 events。"
+}

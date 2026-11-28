@@ -1,0 +1,27 @@
+{
+  "artifact" : "Jade-1.21.1-NeoForge-15.10.6.jar",
+  "sha256" : "276f1f65a20d04f536989c4f311949d770b52c440c23c2b904a08860f3c93810",
+  "note" : "由 RealArtifactTraceTest 现场重跑逐字节对照：trace 段必须与重跑结果一致。制品本体不入库。",
+  "trace" : {
+    "traceVersion" : "1",
+    "phases" : [ "DISCOVER", "CONVERT" ],
+    "events" : [ {
+      "phase" : "DISCOVER",
+      "kind" : "ARTIFACT",
+      "subject" : "Jade-1.21.1-NeoForge-15.10.6.jar"
+    }, {
+      "phase" : "CONVERT",
+      "kind" : "REFUSED",
+      "subject" : "UNMAPPED_DECLARATIONS"
+    } ],
+    "refusals" : [ {
+      "code" : "UNMAPPED_DECLARATIONS",
+      "kind" : "LOADER_DEFECT",
+      "clause" : "CLS-006",
+      "subject" : "Jade-1.21.1-NeoForge-15.10.6.jar",
+      "detail" : "存在 22 条 v1 无法转换的声明，按 CLS-006 拒绝加载: Final @ snownee/jade/mixin/StringRenderOutputMixin.class#snownee.jade.mixin.StringRenderOutputMixin#a——v1 未映射 Mixin 字段级注解"
+    } ],
+    "registry" : [ ],
+    "ticks" : [ ]
+  }
+}

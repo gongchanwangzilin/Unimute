@@ -1,0 +1,27 @@
+{
+  "artifact" : "ForgeConfigAPIPort-v21.1.6-1.21.1-Forge.jar",
+  "sha256" : "c83919bbb24e6aeb46df2c3fa79e1ef268b38571b11b20a510307ed58ff701e1",
+  "note" : "由 RealArtifactTraceTest 现场重跑逐字节对照：trace 段必须与重跑结果一致。制品本体不入库。",
+  "trace" : {
+    "traceVersion" : "1",
+    "phases" : [ "DISCOVER", "CONVERT" ],
+    "events" : [ {
+      "phase" : "DISCOVER",
+      "kind" : "ARTIFACT",
+      "subject" : "ForgeConfigAPIPort-v21.1.6-1.21.1-Forge.jar"
+    }, {
+      "phase" : "CONVERT",
+      "kind" : "REFUSED",
+      "subject" : "SOURCE_LOADER_UNSUPPORTED"
+    } ],
+    "refusals" : [ {
+      "code" : "SOURCE_LOADER_UNSUPPORTED",
+      "kind" : "LOADER_DEFECT",
+      "clause" : "CLS-006",
+      "subject" : "ForgeConfigAPIPort-v21.1.6-1.21.1-Forge.jar",
+      "detail" : "制品带有 META-INF/mods.toml，是 Forge 模组，但 v1 只有 Fabric 与 NeoForge 两条转换路径；Forge 转换器尚未实现，属加载器能力缺口（不是模组缺陷），拒绝加载而不是当成无元数据制品"
+    } ],
+    "registry" : [ ],
+    "ticks" : [ ]
+  }
+}

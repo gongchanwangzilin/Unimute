@@ -5,14 +5,34 @@
   "description": "一次宿主运行的可比记录：阶段序列、事件分发序列、注册表快照、每个 tick 之后的状态摘要。不含时间戳、随机数与绝对路径；所有列表按固定排序键排序，同一输入两次运行必须逐字节相同。运行时专用字段只写在这里，不扩 UMIR schema 字段集。",
   "type": "object",
   "additionalProperties": false,
-  "required": ["traceVersion", "phases", "events", "registry", "ticks"],
+  "required": [
+    "traceVersion",
+    "phases",
+    "events",
+    "refusals",
+    "registry",
+    "ticks"
+  ],
   "properties": {
-    "traceVersion": { "const": "1" },
+    "traceVersion": {
+      "const": "1"
+    },
     "phases": {
       "description": "按进入顺序记录的生命周期阶段，重复的 TICK 逐条记录。",
       "type": "array",
       "minItems": 1,
-      "items": { "enum": ["DISCOVER", "CONVERT", "PREFLIGHT", "PLAN", "REGISTER", "INIT", "TICK", "SHUTDOWN"] }
+      "items": {
+        "enum": [
+          "DISCOVER",
+          "CONVERT",
+          "PREFLIGHT",
+          "PLAN",
+          "REGISTER",
+          "INIT",
+          "TICK",
+          "SHUTDOWN"
+        ]
+      }
     },
     "events": {
       "description": "事件分发序列，顺序即分发顺序。",
@@ -20,11 +40,80 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["phase", "kind", "subject"],
+        "required": [
+          "phase",
+          "kind",
+          "subject"
+        ],
         "properties": {
-          "phase": { "enum": ["DISCOVER", "CONVERT", "PREFLIGHT", "PLAN", "REGISTER", "INIT", "TICK", "SHUTDOWN"] },
-          "kind": { "enum": ["ARTIFACT", "UMIR", "SLOT_FROZEN", "LISTENER", "ENTRYPOINT", "DISPATCH", "CLOSE"] },
-          "subject": { "type": "string", "minLength": 1 }
+          "phase": {
+            "enum": [
+              "DISCOVER",
+              "CONVERT",
+              "PREFLIGHT",
+              "PLAN",
+              "REGISTER",
+              "INIT",
+              "TICK",
+              "SHUTDOWN"
+            ]
+          },
+          "kind": {
+            "enum": [
+              "ARTIFACT",
+              "UMIR",
+              "SLOT_FROZEN",
+              "LISTENER",
+              "ENTRYPOINT",
+              "DISPATCH",
+              "REFUSED",
+              "CLOSE"
+            ]
+          },
+          "subject": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "refusals": {
+      "description": "拒绝记录：与放行一样是可比的运行结果。谁拒的（code）、归哪一类（kind）、依据哪条契约（clause）、对象是谁（subject）、为什么（detail）。",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "kind",
+          "clause",
+          "subject",
+          "detail"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Z0-9_]{3,}$"
+          },
+          "kind": {
+            "enum": [
+              "LOADER_DEFECT",
+              "MOD_DEFECT",
+              "MOD_CONFLICT"
+            ]
+          },
+          "clause": {
+            "type": "string",
+            "pattern": "^CLS-[0-9]{3}$"
+          },
+          "subject": {
+            "type": "string",
+            "minLength": 1
+          },
+          "detail": {
+            "type": "string",
+            "minLength": 16
+          }
         }
       }
     },
@@ -34,13 +123,35 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["slot", "modId", "member", "strategy"],
+        "required": [
+          "slot",
+          "modId",
+          "member",
+          "strategy"
+        ],
         "properties": {
-          "slot": { "type": "string", "minLength": 1 },
-          "modId": { "type": "string", "minLength": 1 },
-          "member": { "type": "string", "minLength": 1 },
+          "slot": {
+            "type": "string",
+            "minLength": 1
+          },
+          "modId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "member": {
+            "type": "string",
+            "minLength": 1
+          },
           "strategy": {
-            "enum": ["OVERWRITE", "INJECT", "REDIRECT", "MODIFY_ARG", "MODIFY_VARIABLE", "ACCESSOR", "INVOKER"]
+            "enum": [
+              "OVERWRITE",
+              "INJECT",
+              "REDIRECT",
+              "MODIFY_ARG",
+              "MODIFY_VARIABLE",
+              "ACCESSOR",
+              "INVOKER"
+            ]
           }
         }
       }
@@ -51,10 +162,19 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["tick", "digest"],
+        "required": [
+          "tick",
+          "digest"
+        ],
         "properties": {
-          "tick": { "type": "integer", "minimum": 0 },
-          "digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+          "tick": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
         }
       }
     }

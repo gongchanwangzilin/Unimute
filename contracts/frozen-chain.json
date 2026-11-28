@@ -24,5 +24,11 @@
     "anchorSha256" : "b38066c28f1d1988828b1ad1b887a243ee334a64dd6cd4fdf5a6101a176abcda",
     "previousEntrySha256" : "3f3a1b6d563f92e0cf0c70e51e6a15c63cfbbef93719203eae799da19d686b0b",
     "reason" : "CLS-021 归档：新增 4 项、变更 2 项、移除 0 项——新增 schema/runtime-trace-v1.schema.json、src/test/java/dev/unimute/host/RuntimeKernelTest.java、records/round7/monitoring-7001.json 与 InjectMixin 样本，变更 contracts/clauses.json（新增 CLS-018…CLS-022）与 ModJarBuilder（追加一个构造方法）。"
+  }, {
+    "version" : "1.2.24",
+    "manifestSha256" : "4c591a48b668fe674c864f883e3b125ef16eadd7a81655467fa6ad3024b34b45",
+    "anchorSha256" : "06bd9a453e14afd1ba301e024ba19719b7c5fcdc7731cd96dd480f01dc4e7fe0",
+    "previousEntrySha256" : "86fad226ed82a1459c8a4ed30fa0d885449a014f72ec5a576b756da09c3ec950",
+    "reason" : "CLS-019 归档：新增 6 项、变更 1 项、移除 0 项——新增 records/round8/traces 下四份真实制品 trace、records/round8/monitoring-8001.json 与 src/test/java/dev/unimute/host/RealArtifactTraceTest.java；变更 schema/runtime-trace-v1.schema.json 加入 refusals 段与 REFUSED 事件（判据语义不变，只补拒绝的形态）。"
   } ]
 }

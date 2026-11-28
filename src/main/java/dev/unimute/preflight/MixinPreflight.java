@@ -20,7 +20,9 @@ import java.util.TreeSet;
  * <p>两条可判定规则：
  * <ol>
  *   <li><b>目标缺失 ⇒ LOADER_DEFECT</b>（CLS-005）。插槽由我们定义；解析不到说明我们的插槽代数不完备，
- *       责任在加载器，绝不“跳过这个注入点继续跑”。</li>
+ *       责任在加载器，绝不“跳过这个注入点继续跑”。拒绝记录直接消费注册表给出的具体失败码与证据
+ *       （类缺失 / 成员缺失 / 描述符不一致 / 范围限制 / 继承能力缺口），再补上模组标识与声明位置，
+ *       不再用笼统码把原因压平。</li>
  *   <li><b>冲突 ⇒ 必须给出见证</b>：同一 (targetClass, member) 被 ≥2 个模组以排他策略
  *       （{@link UmIr.InjectionStrategy#OVERWRITE}）占用，且每个模组单独存在时预检通过。
  *       见证由本类实际重算得到，不允许调用方声称。</li>
@@ -29,8 +31,6 @@ import java.util.TreeSet;
 public final class MixinPreflight {
 
     private static final Set<UmIr.InjectionStrategy> EXCLUSIVE_STRATEGIES = Set.of(UmIr.InjectionStrategy.OVERWRITE);
-    private static final String COMPONENT = "mixin-preflight";
-    private static final String INVARIANT = "每个已声明的注入目标都必须在宿主插槽注册表中可解析";
 
     /** 一个模组对一个插槽的占用声明，用于后续静态计划。 */
     public record SlotClaim(
@@ -75,18 +75,18 @@ public final class MixinPreflight {
         for (UmIr.MixinConfig config : mod.mixins()) {
             for (UmIr.MixinClass mixinClass : config.mixins()) {
                 for (UmIr.InjectionTarget target : mixinClass.injectionTargets()) {
-                    if (!registry.resolves(target.targetClass(), target.member())) {
+                    InjectionTargetRegistry.Resolution resolution =
+                            registry.resolve(target.targetClass(), target.member());
+                    if (resolution instanceof InjectionTargetRegistry.Resolution.Unresolved unresolved) {
                         sink.add(Refusals.refuse(new FailureClassifier.Draft(
-                                "MIXIN_TARGET_UNRESOLVED",
+                                unresolved.refusal().code(),
                                 mod.mod().id(),
-                                "CLS-005",
-                                "注入目标 " + target.targetClass() + "#" + target.member() + " 无法在宿主插槽注册表中解析"
-                                        + "（声明于 " + target.origin().path() + " " + target.origin().pointer()
-                                        + "，策略 " + target.strategy() + "）",
-                                new Attribution.LoaderInternal(
-                                        COMPONENT,
-                                        INVARIANT + "：未解析 " + target.targetClass() + "#" + target.member(),
-                                        true))));
+                                unresolved.refusal().clause(),
+                                unresolved.refusal().detail()
+                                        + "；目标 " + target.targetClass() + "#" + target.member()
+                                        + " 声明于 " + target.origin().path() + " " + target.origin().pointer()
+                                        + "，策略 " + target.strategy(),
+                                unresolved.refusal().attribution())));
                     }
                 }
             }

@@ -8,7 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 固定监测清单（schema/decision/checklist-v1.json）。清单内容来自提示词，不由主 AI 决定；
+ * 固定监测清单（schema/decision/checklist-v1.json / -v2.json / -v3.json）。清单内容来自提示词，不由主 AI 决定；
  * 监测记录必须逐项按此顺序覆盖。
  */
 public final class Checklist {
@@ -28,7 +28,7 @@ public final class Checklist {
         this.items = List.copyOf(items);
     }
 
-    /** 按版本加载：v1 为第一轮四项，v2 增加契约篡改监测项。 */
+    /** 按版本加载：v1 为第一轮四项，v2 增加契约篡改监测项（M5），v3 增加缺口拒绝独立计数项（M6）。 */
     public static Checklist forVersion(Path repositoryRoot, String version) {
         if (!version.matches("v[0-9]+")) {
             throw new IllegalArgumentException("非法的监测清单版本: " + version);

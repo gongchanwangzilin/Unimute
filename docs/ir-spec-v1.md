@@ -147,7 +147,7 @@ Java 侧的类型化模型是 `dev.unimute.ir.UmIr`，构造即校验必填字�
 | `schemaVersion`/`id`/`version` 缺失或类型错误 | MOD_DEFECT | `MOD_METADATA_MISSING_FIELD` |
 | 入口点类、Mixin 类、Mixin 配置在制品内不存在 | MOD_DEFECT | `ENTRYPOINT_CLASS_ABSENT` / `MIXIN_CLASS_ABSENT` / `MIXIN_CONFIG_ABSENT` |
 | 存在任何 `unmappedDeclarations` | LOADER_DEFECT | `UNMAPPED_DECLARATIONS` |
-| 注入目标无法在宿主插槽注册表中解析 | LOADER_DEFECT | `MIXIN_TARGET_UNRESOLVED`（预检阶段） |
+| 注入目标无法在宿主插槽注册表中解析 | LOADER_DEFECT | 细粒度码（预检阶段，全部属 CLS-005 能力缺口）：`MIXIN_TARGET_MEMBER_MALFORMED` / `MIXIN_TARGET_SCOPE_UNSUPPORTED` / `MIXIN_TARGET_CLASS_UNRESOLVED` / `MIXIN_TARGET_SIGNATURE_MISMATCH` / `MIXIN_TARGET_MEMBER_UNRESOLVED` / `MIXIN_TARGET_INHERITED_UNSUPPORTED` |
 
 ## 6. 契约测试映射
 

@@ -1,0 +1,76 @@
+package dev.unimute.failure;
+
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * 插槽解析阶段的能力缺口码登记表。
+ *
+ * <p>"能力缺口"与"真实缺陷"是两种归因，必须在统计口径上分开：前者表示我们的插槽代数/推断能力不完备，
+ * 拒绝加载是默认正确行为（CLS-005），但它不是模组的问题，也不该混进加载器缺陷计数。
+ * 本类登记全部 {@code MIXIN_TARGET_*} 解析码，并作为唯一的判定入口（{@link #isCapabilityGap}）。
+ *
+ * <p>不变的约束：新增一个 {@code MIXIN_TARGET_*} 码必须同时加进 {@link Code}，
+ * 集合从枚举派生，因此"登记"与"存在"在同一处；{@code CapabilityGapCodesTest} 用独立清单核对两者一致，
+ * 漏登记会直接让测试失败（而不是静默落进加载器缺陷桶）。
+ */
+public final class CapabilityGapCodes {
+
+    /** 六个插槽解析失败码，全部归 CLS-005，全部属于能力缺口。 */
+    public enum Code {
+        /** 成员声明不是合法的 name+descriptor。 */
+        MIXIN_TARGET_MEMBER_MALFORMED,
+        /** 构造器 / 静态初始化器：v1 不做语义推断。 */
+        MIXIN_TARGET_SCOPE_UNSUPPORTED,
+        /** 宿主索引里没有这个类。 */
+        MIXIN_TARGET_CLASS_UNRESOLVED,
+        /** 目标类声明了同名方法但描述符不同（真实签名的否定证据）。 */
+        MIXIN_TARGET_SIGNATURE_MISMATCH,
+        /** 方法不存在，且继承链已完整探查后仍不存在。 */
+        MIXIN_TARGET_MEMBER_UNRESOLVED,
+        /** 无法推断：父类不在索引内，或更上层仍存在未探查的层级（继承推断只做一层）。 */
+        MIXIN_TARGET_INHERITED_UNSUPPORTED;
+
+        /** 稳定的失败码文本，与枚举名一致。 */
+        public String code() {
+            return name();
+        }
+    }
+
+    private static final List<String> REGISTERED = List.of(
+            Code.MIXIN_TARGET_MEMBER_MALFORMED.code(),
+            Code.MIXIN_TARGET_SCOPE_UNSUPPORTED.code(),
+            Code.MIXIN_TARGET_CLASS_UNRESOLVED.code(),
+            Code.MIXIN_TARGET_SIGNATURE_MISMATCH.code(),
+            Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code(),
+            Code.MIXIN_TARGET_INHERITED_UNSUPPORTED.code());
+
+    private static final Set<String> ALL;
+
+    static {
+        Set<String> all = new LinkedHashSet<>();
+        for (Code code : Code.values()) {
+            if (!all.add(code.code())) {
+                throw new IllegalStateException("能力缺口码重复登记: " + code.code());
+            }
+        }
+        if (!all.equals(new LinkedHashSet<>(REGISTERED))) {
+            throw new IllegalStateException("能力缺口码登记表与枚举不一致，新增码必须同时登记: " + all);
+        }
+        ALL = Collections.unmodifiableSet(all);
+    }
+
+    private CapabilityGapCodes() {}
+
+    /** 已登记的能力缺口码（插入顺序固定：枚举声明顺序）。 */
+    public static Set<String> all() {
+        return ALL;
+    }
+
+    /** 该失败码是否属于能力缺口；未知码与空值一律返回 false（不猜测）。 */
+    public static boolean isCapabilityGap(String code) {
+        return code != null && ALL.contains(code);
+    }
+}

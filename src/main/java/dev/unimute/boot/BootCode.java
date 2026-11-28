@@ -1,0 +1,48 @@
+package dev.unimute.boot;
+
+/**
+ * 引导链的拒绝码：每一个都能被「哪一步、拿什么证据」说清楚，没有「启动失败」这种笼统码。
+ *
+ * <p>码只描述<b>拒绝的原因</b>，不描述处置：处置固定为抛出 {@link BootRefusal}，由进程以非零退出码终止。
+ * 引导链上没有任何「先跑起来再看」的通道——缺 java、缺 jar、占位符没绑定都在拼命令行阶段就停下。
+ */
+public enum BootCode {
+
+    /** 版本 json 不存在或不是普通文件。 */
+    VERSION_JSON_MISSING,
+
+    /** 版本 json 结构不符：缺 id / mainClass / arguments / javaVersion，或字段类型不对。 */
+    VERSION_JSON_INVALID,
+
+    /** 版本 jar（{@code versions/<id>/<id>.jar}）不存在。 */
+    VERSION_JAR_MISSING,
+
+    /** 版本 json 点名、但磁盘上没有的库 jar；detail 列出全部缺失的相对路径。 */
+    LIBRARY_JAR_MISSING,
+
+    /** 本地库目录不存在或没有任何本地库文件：{@code -Djna.tmpdir} 与 {@code java.library.path} 会指向它。 */
+    NATIVES_DIRECTORY_MISSING,
+
+    /** {@code meta/java_versions} 下没有满足版本要求的运行时，或显式指定的 java 不可执行。 */
+    JAVA_RUNTIME_MISSING,
+
+    /** 参数模板里的 {@code ${...}} 没有绑定值；detail 点名占位符与它出现的参数。 */
+    PLACEHOLDER_UNBOUND,
+
+    /** 入口类在启动层的已解析模块里找不到，或没有 {@code public static void main(String[])}。 */
+    ENTRYPOINT_UNREACHABLE,
+
+    /** 游戏目录不存在：命令行的 {@code --gameDir} 不允许由我们代建。 */
+    GAME_DIRECTORY_MISSING,
+
+    /** 资源目录不存在：{@code --assetsDir} 必须指向一份真实资源，不能由我们代建。 */
+    ASSETS_DIRECTORY_MISSING,
+
+    /** 命令行用法错误：缺选项、不认识的选项、不认识的子命令。 */
+    USAGE;
+
+    /** 拒绝码的稳定文本形式，用于输出与断言。 */
+    public String text() {
+        return name();
+    }
+}

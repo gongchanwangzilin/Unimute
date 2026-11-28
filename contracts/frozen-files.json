@@ -1,0 +1,184 @@
+{
+  "frozenVersion": "1.0.0",
+  "note": "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须先更新本清单并留下决策记录。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
+  "roots": [
+    "schema",
+    "contracts/clauses.json",
+    "contracts/verification-commands.json",
+    "src/test"
+  ],
+  "files": [
+    {
+      "path": "contracts/clauses.json",
+      "sha256": "209335bf4939556be1c95f3789fa15c0be4eda41b1c6d6872b28ecb66f0e7bb8"
+    },
+    {
+      "path": "contracts/verification-commands.json",
+      "sha256": "1685ed20bb9dc06c4133f3edce9dfd54bfc99a295b53ecb06991b11fd6f1394c"
+    },
+    {
+      "path": "schema/decision/checklist-v1.json",
+      "sha256": "c3a6e279ac4b255434691ca7b537f818426353cd8f38de06017f66c81fd3be15"
+    },
+    {
+      "path": "schema/decision/checklist-v2.json",
+      "sha256": "efecfb4fee1a2af09cc7474efa241fed7cb657c993c6e016983885f53d2e6af5"
+    },
+    {
+      "path": "schema/decision/monitoring.schema.json",
+      "sha256": "7e3c4f0838060218ac063ab9d90b16eec7d5e3e9a540d8ab54d1f8d71c218ebf"
+    },
+    {
+      "path": "schema/decision/regeneration.schema.json",
+      "sha256": "d0774ea097daf43d19bdb10f11b96800f152a06efd6f18777ff3ad2642a60425"
+    },
+    {
+      "path": "schema/decision/rejection.schema.json",
+      "sha256": "78bda482b1d9ea703ae24e4c662a802d62a589f5d3e32dab8fef92074cf4862a"
+    },
+    {
+      "path": "schema/umir-v1.schema.json",
+      "sha256": "f5d115277f979c63b032e7dc5041285fc638f5df26d212fbf49606aa3249d300"
+    },
+    {
+      "path": "src/test/java/com/example/mixin/AmbiguousMixin.java",
+      "sha256": "aebc03db06633f01c3ce9a37089af9af2847aab464bbdc43ff69dd01c38306cf"
+    },
+    {
+      "path": "src/test/java/com/example/mixin/ExampleMixin.java",
+      "sha256": "8972a438ef9583506f0d1cb50e5f4ffc4631b9c33c63213e15be1c3926db898f"
+    },
+    {
+      "path": "src/test/java/com/example/mod/ExampleMod.java",
+      "sha256": "709f1284d3a6b8c46022924fa3fc0ef9b2d088cbd8c7dc9431a6b7e82cd08628"
+    },
+    {
+      "path": "src/test/java/com/example/other/OtherMod.java",
+      "sha256": "f75431abeba6cfd32b4e24473694a97085423e95e9ebaf6aca560b9b41092967"
+    },
+    {
+      "path": "src/test/java/com/example/other/mixin/OtherMixin.java",
+      "sha256": "0ee26a67719e5cd25f331dfbf59f533e020d093b5556de28f02c9d6a59495978"
+    },
+    {
+      "path": "src/test/java/dev/unimute/check/StaticCheckRulesTest.java",
+      "sha256": "2fd48ba947d219e0be2520fbb2a325ddb88be083120a480334f9e205065f02a3"
+    },
+    {
+      "path": "src/test/java/dev/unimute/contract/ClauseCoverageTest.java",
+      "sha256": "8b2628b7951c00d4c2d2b009616b9e4cd4aa5baf03e46c6a2b968d01fd2e3066"
+    },
+    {
+      "path": "src/test/java/dev/unimute/contract/ContractIntegrityTest.java",
+      "sha256": "2cdd39776fa38ee6e7b285d097d1f990b2ff9df14976e67b98349b32fdbcb5da"
+    },
+    {
+      "path": "src/test/java/dev/unimute/convert/ConverterContractTest.java",
+      "sha256": "699c43cd179705b81ff472a7c146a51bacd7a371f0f48576324695f1dccf8bfb"
+    },
+    {
+      "path": "src/test/java/dev/unimute/decision/DecisionRecordSchemaTest.java",
+      "sha256": "183565573da3989c0fc1d28c04ed38ba92c8410faeacccde086c8a608ab45845"
+    },
+    {
+      "path": "src/test/java/dev/unimute/failure/FailureTrichotomyTest.java",
+      "sha256": "a516605813096b95404e646fd0c770cafe9fa0f960f06560323ddad2e9235d46"
+    },
+    {
+      "path": "src/test/java/dev/unimute/preflight/MixinPreflightTest.java",
+      "sha256": "7c2655fa44f0462301e275e580350b781f85ecca6de9e7f2ce2743b1b279801a"
+    },
+    {
+      "path": "src/test/java/dev/unimute/spec/IrSpecDocTest.java",
+      "sha256": "9d4ab1ea9084ed79078f136bfaa23388153b60ba97fc2038deab31adb0e050ff"
+    },
+    {
+      "path": "src/test/java/dev/unimute/testsupport/IrFixtures.java",
+      "sha256": "979b03e20372e31e18fa5dcfb2d75f67bdbb7f2ca94f75b6da8dfa2db79ec6e6"
+    },
+    {
+      "path": "src/test/java/dev/unimute/testsupport/ModJarBuilder.java",
+      "sha256": "bc63f17a82ba1a57ce297acef473b33a845570280687bc077038c0cb7521132e"
+    },
+    {
+      "path": "src/test/java/dev/unimute/testsupport/Pipeline.java",
+      "sha256": "d1c059da29459161e245e58a05e98c4861093c3c34ecf46fe42d8ac81a5f4d5b"
+    },
+    {
+      "path": "src/test/java/net/fabricmc/api/ModInitializer.java",
+      "sha256": "eda7de94774087c4887bd3aa9f21191533cec1c02f7a00b2c1a22a04484003ed"
+    },
+    {
+      "path": "src/test/java/net/minecraft/client/MinecraftClient.java",
+      "sha256": "a70eed048462cdfb247a52c13e72b4c7d625d774256f9b7f1392eb1c038e9569"
+    },
+    {
+      "path": "src/test/java/org/spongepowered/asm/mixin/Mixin.java",
+      "sha256": "97c78ca5b0cf97f339af67b6f1d83fea1a6e3820138f9ea537f65e833b9f2e22"
+    },
+    {
+      "path": "src/test/java/org/spongepowered/asm/mixin/Overwrite.java",
+      "sha256": "017658c3e92312125c66afb8322d18c0b08795099860a2131d37638768ebbd1c"
+    },
+    {
+      "path": "src/test/java/org/spongepowered/asm/mixin/injection/Inject.java",
+      "sha256": "10599c155d3e6ecb6b5f271bd5d84168d0ce14b2fb76d8992c0e20ca581e85c2"
+    },
+    {
+      "path": "src/test/resources/records/invalid/monitoring-missing-item.json",
+      "sha256": "6bb72a5f4ba77e41b908ccec9e28067ec21a598d70947d072627e2cd569a826d"
+    },
+    {
+      "path": "src/test/resources/records/invalid/monitoring-outcome-contradiction.json",
+      "sha256": "a0910e3c44a0cac55d1b6ed9001fd76c0c64f89cfa3e0900455538bd52e7cf9a"
+    },
+    {
+      "path": "src/test/resources/records/invalid/monitoring-swapped-order.json",
+      "sha256": "b24bf2531f4ed0d590c1189617cc13bdfee8aca832d01888f3a1e9096d7fdf7c"
+    },
+    {
+      "path": "src/test/resources/records/invalid/regeneration-empty-inventory.json",
+      "sha256": "9932e7daaa02d16534fc04daa8fdcefad1f368142e5a43a42295719e00803116"
+    },
+    {
+      "path": "src/test/resources/records/invalid/regeneration-missing-rejection.json",
+      "sha256": "267d3b65292e3d3f36d6a2fac5a92126eae97af2c62569d9d4ea3b08bba42115"
+    },
+    {
+      "path": "src/test/resources/records/invalid/rejection-generic-reason.json",
+      "sha256": "336dd35be869e9a9a638d8b979b7894062555b8df3742fd1ce563045c96adf8f"
+    },
+    {
+      "path": "src/test/resources/records/invalid/rejection-unknown-clause.json",
+      "sha256": "c976cba307d93ca5ce8d5cd9c711b9cece4ee1887b01e389d662f3713327d3cb"
+    },
+    {
+      "path": "src/test/resources/records/invalid/rejection-unknown-command.json",
+      "sha256": "5702d4e2f8e77006b34625738b28306ff23db16105725b80b09f568a5ea742e6"
+    },
+    {
+      "path": "src/test/resources/records/valid/monitoring-0001.json",
+      "sha256": "6c841164ca224b7222d20d437c3034e6cdf4654618b24c369020122c18944397"
+    },
+    {
+      "path": "src/test/resources/records/valid/regeneration-0001.json",
+      "sha256": "ca4714976060628359466e385367b72cb2f592c6c1ff9fb043f0595d3e132b3f"
+    },
+    {
+      "path": "src/test/resources/records/valid/rejection-0001.json",
+      "sha256": "b5d752005acbc4df754f806f42b44d64027da0ceda73d84b50483397975e2c1d"
+    },
+    {
+      "path": "src/test/resources/staticcheck/abstain/AbstainedSample.java",
+      "sha256": "4a11e0e37cdd1fe47284543c49c0a263abb4e025d11aef1fe1ba7c4a85fc9442"
+    },
+    {
+      "path": "src/test/resources/staticcheck/clean/CleanSample.java",
+      "sha256": "2b48a3b6b7c8e5408d7f0269a75a808639316a5b46f7c807a4eefc59ff1d9e17"
+    },
+    {
+      "path": "src/test/resources/staticcheck/violations/Violations.java",
+      "sha256": "eaae1c1901c70dee387581aa90116b0881e7a9963551ddf9b056dc43c986bb0c"
+    }
+  ]
+}

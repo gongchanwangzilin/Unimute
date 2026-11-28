@@ -49,7 +49,7 @@ class IrSpecDocTest {
         for (String required : new String[] {
             "schema/umir-v1.schema.json",
             "unmappedDeclarations",
-            "MIXIN_TARGET_UNRESOLVED",
+            "MIXIN_TARGET_CLASS_UNRESOLVED",
             "UNMAPPED_DECLARATIONS",
             "拒绝而不是猜",
             "无时间戳"

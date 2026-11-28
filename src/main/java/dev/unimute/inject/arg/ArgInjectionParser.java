@@ -1,0 +1,514 @@
+package dev.unimute.inject.arg;
+
+import dev.unimute.inject.AtKind;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.Set;
+import java.util.TreeSet;
+
+/**
+ * 实参族注解的解析入口：读一个 Mixin 类的字节码，把 {@code @ModifyArg}、{@code @ModifyArgs}、
+ * {@code @ModifyVariable} 以及它们携带的 {@code @Slice} 翻成 {@link ArgPlan}。
+ *
+ * <p>判定纪律（与既有 {@link dev.unimute.inject.InjectionPlanParser} 一致）：
+ *
+ * <ol>
+ *   <li><b>Slice 要么承载要么拒绝</b>：端点原样进 {@link Slice}，任何一端无法解释都落成拒绝记录；
+ *       不存在"读到 slice 但忽略它"的路径——那会把查询范围放大到整个方法，静默选错注入点。</li>
+ *   <li><b>十进制默认值不猜</b>：{@code @ModifyArg.index} 缺省按 Mixin 语义记为"自动"（空 Optional），
+ *       不是 0；{@code @ModifyVariable} 的 {@code ordinal > index > name > 隐式} 优先级原样保留，
+ *       由定位阶段按优先级解析。</li>
+ *   <li><b>整类要么全成，要么拒绝</b>：类里只要有一条拒绝，结果就是 {@link ArgParseResult.Rejected}，
+ *       不携带任何计划（CLS-006）。</li>
+ *   <li><b>结果确定</b>：计划按种类、目标类、目标成员、处理器、注入点、slice 排序；拒绝按码、定位、
+ *       理由排序，与字节码里的声明顺序无关。</li>
+ * </ol>
+ *
+ * <p>本解析器只认上面三个注解描述符；{@code @Inject}、{@code @Redirect}、{@code @Overwrite}、
+ * {@code @Accessor} 等归别的模块，不在这里记成"未映射"——否则同一个类会被两条线各报一次。
+ */
+public final class ArgInjectionParser {
+
+    private static final String MODIFY_ARG_DESCRIPTOR = "Lorg/spongepowered/asm/mixin/injection/ModifyArg;";
+    private static final String MODIFY_ARGS_DESCRIPTOR = "Lorg/spongepowered/asm/mixin/injection/ModifyArgs;";
+    private static final String MODIFY_VARIABLE_DESCRIPTOR =
+            "Lorg/spongepowered/asm/mixin/injection/ModifyVariable;";
+
+    private static final Set<String> COMMON_ELEMENTS = Set.of("method", "slice", "at", "remap");
+    private static final Set<String> MODIFY_ARG_ELEMENTS =
+            union(COMMON_ELEMENTS, Set.of("index"));
+    private static final Set<String> MODIFY_VARIABLE_ELEMENTS =
+            union(COMMON_ELEMENTS, Set.of("print", "ordinal", "index", "name", "argsOnly"));
+
+    private static final Set<String> AT_ELEMENTS = Set.of("value", "target", "ordinal", "shift", "remap");
+    private static final Set<String> SLICE_ELEMENTS = Set.of("id", "from", "to");
+
+    private static final Set<AtKind> INVOKE_ONLY = Set.of(AtKind.INVOKE);
+    private static final Set<AtKind> VARIABLE_POINTS = Set.of(
+            AtKind.HEAD, AtKind.RETURN, AtKind.TAIL, AtKind.INVOKE, AtKind.FIELD, AtKind.NEW,
+            AtKind.STORE, AtKind.LOAD);
+    private static final Set<AtKind> SLICE_ENDPOINT_POINTS = Set.of(
+            AtKind.HEAD, AtKind.RETURN, AtKind.TAIL, AtKind.INVOKE, AtKind.FIELD, AtKind.NEW);
+
+    /**
+     * 解析一个 Mixin 类的字节码。
+     *
+     * @param mixinClassBytes class 文件字节
+     */
+    public ArgParseResult parse(byte[] mixinClassBytes) {
+        AnnotationScan.Scan scan;
+        try {
+            scan = AnnotationScan.scan(mixinClassBytes);
+        } catch (RuntimeException malformed) {
+            return refuseUnreadableClass(malformed);
+        }
+
+        List<ArgRefusal> refusals = new ArrayList<>();
+        if (!scan.hasMixin()) {
+            refusals.add(new ArgRefusal(
+                    ArgRefusalCode.MIXIN_ANNOTATION_MISSING,
+                    scan.className(),
+                    "<class>",
+                    "类上没有 @Mixin 注解，无法确定注入目标类；实参族注解的 method 选择器没有宿主可核对"));
+        }
+        if (scan.targets().isEmpty()) {
+            refusals.add(new ArgRefusal(
+                    ArgRefusalCode.MIXIN_TARGETS_MISSING,
+                    scan.className(),
+                    "<class>",
+                    "@Mixin 没有声明 value/targets，骨架不推断目标类"));
+        }
+
+        List<ArgPlan> plans = new ArrayList<>();
+        if (scan.hasMixin() && !scan.targets().isEmpty()) {
+            for (AnnotationScan.AnnotatedMethod method : scan.methods()) {
+                for (AnnotationScan.Annotated annotation : method.annotations()) {
+                    Optional<ArgKind> kind = kindOf(annotation.descriptor());
+                    if (kind.isPresent()) {
+                        plans.addAll(parseAnnotation(scan, method, annotation, kind.get(), refusals));
+                    }
+                }
+            }
+        }
+
+        if (!refusals.isEmpty()) {
+            return new ArgParseResult.Rejected(sortedRefusals(refusals));
+        }
+        return new ArgParseResult.Accepted(sortedPlans(plans));
+    }
+
+    private List<ArgPlan> parseAnnotation(
+            AnnotationScan.Scan scan,
+            AnnotationScan.AnnotatedMethod method,
+            AnnotationScan.Annotated annotation,
+            ArgKind kind,
+            List<ArgRefusal> refusals) {
+        String subject = scan.className();
+        String declaration = method.member();
+        String name = annotationName(annotation.descriptor());
+        AnnotationValues values = annotation.values();
+        int before = refusals.size();
+
+        Set<String> allowed = allowedElements(kind);
+        for (String element : values.names()) {
+            if (allowed.contains(element)) {
+                continue;
+            }
+            if ("target".equals(element)) {
+                refusals.add(refuse(subject, declaration, ArgRefusalCode.SELECTOR_TARGET_ARRAY_UNSUPPORTED,
+                        "@" + name + " 的元素 target（@Desc 数组选择器）本骨架不承载；"
+                                + "请改用带描述符的 method 选择器"));
+            } else {
+                refusals.add(refuse(subject, declaration, ArgRefusalCode.ELEMENT_UNSUPPORTED,
+                        "@" + name + " 的元素 " + element + " 未被解释；忽略会改变注入语义"));
+            }
+        }
+
+        List<MemberRef> selectors = new ArrayList<>();
+        for (String selector : values.texts("method")) {
+            Optional<MemberRef> parsed = MemberRef.parseMethod(selector);
+            if (parsed.isEmpty()) {
+                selectors.clear();
+                refusals.add(refuseSelector(subject, declaration, name, selector));
+                break;
+            }
+            selectors.add(parsed.get());
+        }
+        if (selectors.isEmpty() && values.texts("method").isEmpty()) {
+            refusals.add(refuse(subject, declaration, ArgRefusalCode.SELECTOR_MISSING,
+                    "@" + name + " 缺少 method 选择器，无法确定注入目标"));
+        }
+
+        Optional<ArgAt> at = readQueryAt(subject, declaration, name, values, kind, refusals);
+        if (at.isPresent() && kind != ArgKind.MODIFY_VARIABLE && at.get().shift() != ArgAt.Shift.NONE) {
+            refusals.add(refuse(subject, declaration, ArgRefusalCode.AT_ELEMENT_UNSUPPORTED,
+                    "@" + name + " 的 at.shift=" + at.get().shift()
+                            + " 会把注入点移离 INVOKE 指令；该注解只能改被调用方法的实参，注入点必须落在调用指令上"));
+        }
+        Optional<Slice> slice = readSlice(subject, declaration, name, values, refusals);
+
+        Integer argumentIndex = null;
+        Integer variableIndex = null;
+        Integer variableOrdinal = null;
+        List<String> variableNames = List.of();
+        boolean argsOnly = false;
+        if (kind == ArgKind.MODIFY_ARG) {
+            int index = values.number("index").orElse(-1);
+            if (index < -1) {
+                refusals.add(refuse(subject, declaration, ArgRefusalCode.ARG_INDEX_NEGATIVE,
+                        "@ModifyArg 的 index=" + index + "；Mixin 只接受 -1（自动）或非负实参序号"));
+            }
+            if (index >= 0) {
+                argumentIndex = index;
+            }
+        }
+        if (kind == ArgKind.MODIFY_VARIABLE) {
+            if (values.flag("print").orElse(false)) {
+                refusals.add(refuse(subject, declaration, ArgRefusalCode.VARIABLE_PRINT_UNSUPPORTED,
+                        "@ModifyVariable 的 print=true：这是打印局部变量表的调试指令，Mixin 不产生注入；"
+                                + "本骨架不把调试形态当成注入"));
+            }
+            int ordinal = values.number("ordinal").orElse(-1);
+            if (ordinal < -1) {
+                refusals.add(refuse(subject, declaration, ArgRefusalCode.VARIABLE_ORDINAL_NEGATIVE,
+                        "@ModifyVariable 的 ordinal=" + ordinal + "；Mixin 只接受 -1（不启用）或非负序号"));
+            }
+            int index = values.number("index").orElse(-1);
+            if (index < -1) {
+                refusals.add(refuse(subject, declaration, ArgRefusalCode.VARIABLE_INDEX_NEGATIVE,
+                        "@ModifyVariable 的 index=" + index + "；Mixin 只接受 -1（不启用）或非负槽位"));
+            }
+            if (ordinal >= 0) {
+                variableOrdinal = ordinal;
+            }
+            if (index >= 0) {
+                variableIndex = index;
+            }
+            variableNames = values.texts("name");
+            argsOnly = values.flag("argsOnly").orElse(false);
+        }
+
+        if (refusals.size() != before) {
+            return List.of();
+        }
+        ArgAt queryAt = at.orElseThrow();
+        Slice querySlice = slice.orElseThrow();
+
+        HandlerRef handler = new HandlerRef(method.name(), method.descriptor());
+        List<ArgPlan> plans = new ArrayList<>();
+        for (MemberRef selector : selectors) {
+            for (String targetClass : scan.targets()) {
+                plans.add(new ArgPlan(
+                        kind,
+                        targetClass,
+                        selector.name().orElseThrow(),
+                        selector.descriptor(),
+                        queryAt,
+                        querySlice,
+                        optionalInt(argumentIndex),
+                        optionalInt(variableIndex),
+                        optionalInt(variableOrdinal),
+                        variableNames,
+                        argsOnly,
+                        handler,
+                        subject,
+                        name));
+            }
+        }
+        return plans;
+    }
+
+    private Optional<ArgAt> readQueryAt(
+            String subject,
+            String declaration,
+            String name,
+            AnnotationValues values,
+            ArgKind kind,
+            List<ArgRefusal> refusals) {
+        Set<AtKind> allowed = kind == ArgKind.MODIFY_VARIABLE ? VARIABLE_POINTS : INVOKE_ONLY;
+        Optional<AnnotationValues> at = values.nested("at");
+        if (at.isEmpty()) {
+            refusals.add(refuse(subject, declaration, ArgRefusalCode.AT_MISSING,
+                    "@" + name + " 的 at 缺失；该注解的注入点没有可推断的默认值"));
+            return Optional.empty();
+        }
+        return readAt("@" + name + " 的 at", at.get(), allowed, false, subject, declaration, refusals);
+    }
+
+    private Optional<Slice> readSlice(
+            String subject,
+            String declaration,
+            String name,
+            AnnotationValues values,
+            List<ArgRefusal> refusals) {
+        Optional<AnnotationValues> slice = values.nested("slice");
+        if (slice.isEmpty()) {
+            return Optional.of(Slice.whole());
+        }
+        AnnotationValues elements = slice.get();
+        int before = refusals.size();
+        for (String element : elements.names()) {
+            if (!SLICE_ELEMENTS.contains(element)) {
+                refusals.add(refuse(subject, declaration, ArgRefusalCode.SLICE_ELEMENT_UNSUPPORTED,
+                        "@" + name + " 的 slice." + element + " 未被解释；slice 只承载 id/from/to"));
+            }
+        }
+        String id = elements.text("id").orElse("");
+        Optional<ArgAt> from = readEndpoint("@" + name + " 的 slice.from", "from", elements, subject, declaration,
+                refusals, AtKind.HEAD);
+        Optional<ArgAt> to = readEndpoint("@" + name + " 的 slice.to", "to", elements, subject, declaration,
+                refusals, AtKind.TAIL);
+        if (refusals.size() != before) {
+            return Optional.empty();
+        }
+        return Optional.of(new Slice(id, from.orElseThrow(), to.orElseThrow()));
+    }
+
+    private Optional<ArgAt> readEndpoint(
+            String origin,
+            String element,
+            AnnotationValues slice,
+            String subject,
+            String declaration,
+            List<ArgRefusal> refusals,
+            AtKind fallback) {
+        Optional<AnnotationValues> endpoint = slice.nested(element);
+        if (endpoint.isEmpty()) {
+            return Optional.of(new ArgAt(fallback, Optional.empty(), OptionalInt.empty(),
+                    ArgAt.Shift.NONE, ArgAt.Specifier.DEFAULT));
+        }
+        return readAt(origin, endpoint.get(), SLICE_ENDPOINT_POINTS, true, subject, declaration, refusals);
+    }
+
+    private Optional<ArgAt> readAt(
+            String origin,
+            AnnotationValues at,
+            Set<AtKind> allowed,
+            boolean sliceEndpoint,
+            String subject,
+            String declaration,
+            List<ArgRefusal> refusals) {
+        int before = refusals.size();
+        for (String element : at.names()) {
+            if (!AT_ELEMENTS.contains(element)) {
+                refusals.add(refuse(subject, declaration, ArgRefusalCode.AT_ELEMENT_UNSUPPORTED,
+                        origin + " 的元素 " + element + " 未被解释；忽略会改变注入位置"));
+            }
+        }
+        Optional<String> literal = at.atom("value");
+        if (literal.isEmpty()) {
+            refusals.add(refuse(subject, declaration, ArgRefusalCode.AT_MISSING,
+                    origin + " 缺少 value，无法确定注入点种类"));
+            return Optional.empty();
+        }
+        String valueText = literal.get();
+        int colon = valueText.indexOf(':');
+        String kindText = colon < 0 ? valueText : valueText.substring(0, colon);
+        Optional<AtKind> kind = AtKind.byName(kindText);
+        if (kind.isEmpty()) {
+            refusals.add(refuse(subject, declaration, ArgRefusalCode.AT_KIND_UNKNOWN,
+                    origin + " 的 value=\"" + valueText + "\" 不在骨架的注入点词表内；"
+                            + "缺失的种类不能被当成 HEAD 猜测"));
+            return Optional.empty();
+        }
+        if (!allowed.contains(kind.get())) {
+            refusals.add(refuse(subject, declaration, ArgRefusalCode.AT_KIND_UNSUPPORTED,
+                    origin + "=" + kind.get() + " 不被该注解支持，可用种类为 " + joinKinds(allowed)));
+            return Optional.empty();
+        }
+        ArgAt.Specifier specifier = ArgAt.Specifier.DEFAULT;
+        if (colon >= 0) {
+            specifier = parseSpecifier(valueText.substring(colon + 1)).orElse(null);
+            if (specifier == null) {
+                refusals.add(refuse(subject, declaration, ArgRefusalCode.AT_KIND_UNKNOWN,
+                        origin + " 的说明符 \"" + valueText + "\" 不在 FIRST/LAST/ONE/ALL 词表内"));
+                return Optional.empty();
+            }
+            if (sliceEndpoint && specifier == ArgAt.Specifier.ALL) {
+                refusals.add(refuse(subject, declaration, ArgRefusalCode.SLICE_SPECIFIER_UNSUPPORTED,
+                        origin + " 使用 :ALL；slice 端点必须收敛到一条指令，Mixin 的 MethodSlice 只接受 FIRST/LAST/ONE"));
+                return Optional.empty();
+            }
+        }
+        Optional<String> targetText = at.text("target");
+        if (AtKind.TARGET_BEARING.contains(kind.get()) && targetText.isEmpty()) {
+            refusals.add(refuse(subject, declaration, ArgRefusalCode.AT_TARGET_MISSING,
+                    origin + "=" + kind.get() + " 必须给出 target，否则无法确定盯住哪个调用/字段/类型"));
+            return Optional.empty();
+        }
+        if (!AtKind.TARGET_BEARING.contains(kind.get()) && targetText.isPresent()) {
+            refusals.add(refuse(subject, declaration, ArgRefusalCode.AT_TARGET_UNEXPECTED,
+                    origin + "=" + kind.get() + " 不接受 target=\"" + targetText.get() + "\""));
+            return Optional.empty();
+        }
+        Optional<MemberRef> target = Optional.empty();
+        if (targetText.isPresent()) {
+            target = parseTarget(origin, kind.get(), targetText.get(), subject, declaration, refusals);
+        }
+        int ordinal = at.number("ordinal").orElse(-1);
+        Optional<ArgAt.Shift> shift = Optional.of(ArgAt.Shift.NONE);
+        Optional<AnnotationValues.EnumValue> shiftValue = at.enumeration("shift");
+        if (shiftValue.isPresent()) {
+            shift = parseShift(origin, shiftValue.get().constant(), subject, declaration, refusals);
+        }
+        if (refusals.size() != before) {
+            return Optional.empty();
+        }
+        return Optional.of(new ArgAt(
+                kind.get(),
+                target,
+                ordinal >= 0 ? OptionalInt.of(ordinal) : OptionalInt.empty(),
+                shift.orElse(ArgAt.Shift.NONE),
+                specifier));
+    }
+
+    private Optional<MemberRef> parseTarget(
+            String origin,
+            AtKind kind,
+            String targetText,
+            String subject,
+            String declaration,
+            List<ArgRefusal> refusals) {
+        Optional<MemberRef> target = switch (kind) {
+            case INVOKE -> MemberRef.parseMethod(targetText);
+            case FIELD -> MemberRef.parseField(targetText);
+            case NEW -> MemberRef.parseType(targetText);
+            default -> Optional.empty();
+        };
+        if (target.isPresent()) {
+            return target;
+        }
+        boolean hasDescriptor = switch (kind) {
+            case INVOKE -> targetText.indexOf('(') > 0;
+            case FIELD -> targetText.indexOf(':') > 0;
+            case NEW -> false;
+            default -> false;
+        };
+        ArgRefusalCode code = hasDescriptor
+                ? ArgRefusalCode.AT_TARGET_MALFORMED
+                : ArgRefusalCode.AT_TARGET_WITHOUT_DESCRIPTOR;
+        String reason = hasDescriptor
+                ? origin + " 的 target=\"" + targetText + "\" 语法不合法，无法在不猜测的前提下定位成员"
+                : origin + " 的 target=\"" + targetText + "\" 缺少描述符；只按名字匹配会把同名重载/字段挑错";
+        refusals.add(refuse(subject, declaration, code, reason));
+        return Optional.empty();
+    }
+
+    private Optional<ArgAt.Shift> parseShift(
+            String origin,
+            String constant,
+            String subject,
+            String declaration,
+            List<ArgRefusal> refusals) {
+        return switch (constant) {
+            case "NONE" -> Optional.of(ArgAt.Shift.NONE);
+            case "BEFORE" -> Optional.of(ArgAt.Shift.BEFORE);
+            case "AFTER" -> Optional.of(ArgAt.Shift.AFTER);
+            case "BY" -> {
+                refusals.add(refuse(subject, declaration, ArgRefusalCode.AT_SHIFT_BY_UNSUPPORTED,
+                        origin + " 的 shift=BY 需要同时给出 by=<N>；按 N 条指令平移会越过不确定数量的指令，"
+                                + "本骨架只承载 BEFORE/AFTER"));
+                yield Optional.empty();
+            }
+            default -> {
+                refusals.add(refuse(subject, declaration, ArgRefusalCode.AT_ELEMENT_UNSUPPORTED,
+                        origin + " 的 shift=" + constant + " 不在 NONE/BEFORE/AFTER/BY 词表内"));
+                yield Optional.empty();
+            }
+        };
+    }
+
+    private static Optional<ArgAt.Specifier> parseSpecifier(String text) {
+        return switch (text) {
+            case "ALL" -> Optional.of(ArgAt.Specifier.ALL);
+            case "FIRST" -> Optional.of(ArgAt.Specifier.FIRST);
+            case "LAST" -> Optional.of(ArgAt.Specifier.LAST);
+            case "ONE" -> Optional.of(ArgAt.Specifier.ONE);
+            default -> Optional.empty();
+        };
+    }
+
+    private ArgRefusal refuseSelector(String subject, String declaration, String name, String selector) {
+        boolean hasDescriptor = selector.indexOf('(') > 0;
+        ArgRefusalCode code = hasDescriptor
+                ? ArgRefusalCode.SELECTOR_MALFORMED
+                : ArgRefusalCode.SELECTOR_WITHOUT_DESCRIPTOR;
+        String reason = hasDescriptor
+                ? "@" + name + " 的选择器 \"" + selector + "\" 方法描述符语法不合法"
+                : "@" + name + " 的选择器 \"" + selector + "\" 缺少方法描述符，无法在不猜测的前提下确定目标成员";
+        return refuse(subject, declaration, code, reason);
+    }
+
+    private static ArgRefusal refuse(
+            String subject, String declaration, ArgRefusalCode code, String reason) {
+        return new ArgRefusal(code, subject, declaration, reason);
+    }
+
+    private static ArgParseResult refuseUnreadableClass(RuntimeException malformed) {
+        return new ArgParseResult.Rejected(List.of(new ArgRefusal(
+                ArgRefusalCode.UNREADABLE_CLASS,
+                "<unreadable>",
+                "<class>",
+                "class 字节码无法解析: " + malformed.getMessage())));
+    }
+
+    private static Optional<ArgKind> kindOf(String descriptor) {
+        return switch (descriptor) {
+            case MODIFY_ARG_DESCRIPTOR -> Optional.of(ArgKind.MODIFY_ARG);
+            case MODIFY_ARGS_DESCRIPTOR -> Optional.of(ArgKind.MODIFY_ARGS);
+            case MODIFY_VARIABLE_DESCRIPTOR -> Optional.of(ArgKind.MODIFY_VARIABLE);
+            default -> Optional.empty();
+        };
+    }
+
+    private static Set<String> allowedElements(ArgKind kind) {
+        return switch (kind) {
+            case MODIFY_ARG -> MODIFY_ARG_ELEMENTS;
+            case MODIFY_ARGS -> COMMON_ELEMENTS;
+            case MODIFY_VARIABLE -> MODIFY_VARIABLE_ELEMENTS;
+        };
+    }
+
+    private static String annotationName(String descriptor) {
+        String payload = descriptor.substring(1, descriptor.length() - 1);
+        return payload.substring(payload.lastIndexOf('/') + 1);
+    }
+
+    private static String joinKinds(Set<AtKind> kinds) {
+        return kinds.stream().map(Enum::name).sorted().reduce((left, right) -> left + "/" + right).orElse("");
+    }
+
+    private static Set<String> union(Set<String> left, Set<String> right) {
+        TreeSet<String> merged = new TreeSet<>(left);
+        merged.addAll(right);
+        return Set.copyOf(merged);
+    }
+
+    private static List<ArgPlan> sortedPlans(List<ArgPlan> plans) {
+        List<ArgPlan> sorted = new ArrayList<>(plans);
+        sorted.sort(Comparator.comparing((ArgPlan plan) -> plan.kind().name())
+                .thenComparing(ArgPlan::targetClass)
+                .thenComparing(ArgPlan::targetMethod)
+                .thenComparing(ArgPlan::targetDescriptor)
+                .thenComparing(plan -> plan.handler().member())
+                .thenComparing(plan -> plan.at().describe())
+                .thenComparing(plan -> plan.slice().describe()));
+        return List.copyOf(sorted);
+    }
+
+    private static List<ArgRefusal> sortedRefusals(List<ArgRefusal> refusals) {
+        List<ArgRefusal> sorted = new ArrayList<>(refusals);
+        sorted.sort(Comparator.comparing((ArgRefusal refusal) -> refusal.code().name())
+                .thenComparing(ArgRefusal::declaration)
+                .thenComparing(ArgRefusal::reason));
+        return List.copyOf(sorted);
+    }
+
+    /** 区分"未声明"与"显式 0"：{@code null} 是未声明。 */
+    private static java.util.OptionalInt optionalInt(Integer value) {
+        return value == null ? java.util.OptionalInt.empty() : java.util.OptionalInt.of(value);
+    }
+}

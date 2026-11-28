@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "edfac8ffd3df0958fe2b058e7f6f57f4d3d260810690a5164f332b5b54787d00",
+  "sha256" : "e6f3e3d537660cfccf582b2f3d9e2ae0244f18cf202adf8c99b8efd1ea442811",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "CLS-006 归档：新增 4 项、变更 5 项、移除 0 项——合并 L7 把 Forge 转换层合入主线（src/main/java/dev/unimute/convert/forge/、src/main/java/dev/unimute/depend/ForgeModsToml.java 不在冻结清单管辖）；新增 src/test/java/dev/unimute/convert/forge/ForgeConverterTest.java、src/test/java/dev/unimute/convert/forge/ForgeRealArtifactTest.java、src/test/java/dev/unimute/convert/forge/ForgeTomlFixtures.java、src/test/java/dev/unimute/depend/ForgeModsTomlTest.java；变更 src/test/java/dev/unimute/host/ForgeAttributionTest.java、src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java、src/test/java/dev/unimute/host/RealArtifactTraceTest.java、src/test/java/dev/unimute/convert/RealArtifactTest.java、records/round8/traces/ForgeConfigAPIPort-v21.1.6-1.21.1-Forge-c83919bb.json。",
-  "chainVersion" : "1.2.42"
+  "lastChangeReason" : "CLS-006 归档：新增 4 项、变更 0 项、移除 0 项——合并 L5：@Inject / @Redirect 真字节码变换（round18/l5-asm-transform）新增 src/test/java/dev/unimute/inject/injectAt/InjectTransformTest.java、src/test/java/dev/unimute/inject/injectAt/TransformFixtures.java、src/test/java/dev/unimute/inject/injectAt/TransformRuntimeTest.java、src/test/java/dev/unimute/inject/redirect/RedirectTransformTest.java，转换层与注入层代码不在冻结清单管辖。",
+  "chainVersion" : "1.2.43"
 }

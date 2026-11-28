@@ -150,5 +150,15 @@
     "parentCommit" : "48158a070c3b802fd7041a600add013c97a3c0ff",
     "changed" : [ "records/round8/traces/ForgeConfigAPIPort-v21.1.6-1.21.1-Forge-c83919bb.json", "src/test/java/dev/unimute/convert/RealArtifactTest.java", "src/test/java/dev/unimute/convert/forge/ForgeConverterTest.java", "src/test/java/dev/unimute/convert/forge/ForgeRealArtifactTest.java", "src/test/java/dev/unimute/convert/forge/ForgeTomlFixtures.java", "src/test/java/dev/unimute/depend/ForgeModsTomlTest.java", "src/test/java/dev/unimute/host/ForgeAttributionTest.java", "src/test/java/dev/unimute/host/RealArtifactTraceTest.java", "src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java" ],
     "reason" : "CLS-006 归档：新增 4 项、变更 5 项、移除 0 项——合并 L7 把 Forge 转换层合入主线（src/main/java/dev/unimute/convert/forge/、src/main/java/dev/unimute/depend/ForgeModsToml.java 不在冻结清单管辖）；新增 src/test/java/dev/unimute/convert/forge/ForgeConverterTest.java、src/test/java/dev/unimute/convert/forge/ForgeRealArtifactTest.java、src/test/java/dev/unimute/convert/forge/ForgeTomlFixtures.java、src/test/java/dev/unimute/depend/ForgeModsTomlTest.java；变更 src/test/java/dev/unimute/host/ForgeAttributionTest.java、src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java、src/test/java/dev/unimute/host/RealArtifactTraceTest.java、src/test/java/dev/unimute/convert/RealArtifactTest.java、records/round8/traces/ForgeConfigAPIPort-v21.1.6-1.21.1-Forge-c83919bb.json。"
+  }, {
+    "seq" : 16,
+    "version" : "1.2.43",
+    "manifestSha256" : "e6f3e3d537660cfccf582b2f3d9e2ae0244f18cf202adf8c99b8efd1ea442811",
+    "anchorSha256" : "925e0189703ea468fff3e13bc04996c1f3768044dead3285c12f28cdb4fde811",
+    "previousEntrySha256" : "ce4fa078682086b20444ffd40272d3b543ceb99287f4ccb583aec2c4748c34a1",
+    "commit" : "28c89599d7eda38bfa9551652643cf9c750787db",
+    "parentCommit" : "a7271eddbcd0b4c629ff7132b855567685f3b8a5",
+    "changed" : [ "src/test/java/dev/unimute/inject/injectAt/InjectTransformTest.java", "src/test/java/dev/unimute/inject/injectAt/TransformFixtures.java", "src/test/java/dev/unimute/inject/injectAt/TransformRuntimeTest.java", "src/test/java/dev/unimute/inject/redirect/RedirectTransformTest.java" ],
+    "reason" : "CLS-006 归档：新增 4 项、变更 0 项、移除 0 项——合并 L5：@Inject / @Redirect 真字节码变换（round18/l5-asm-transform）新增 src/test/java/dev/unimute/inject/injectAt/InjectTransformTest.java、src/test/java/dev/unimute/inject/injectAt/TransformFixtures.java、src/test/java/dev/unimute/inject/injectAt/TransformRuntimeTest.java、src/test/java/dev/unimute/inject/redirect/RedirectTransformTest.java，转换层与注入层代码不在冻结清单管辖。"
   } ]
 }

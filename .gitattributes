@@ -1,0 +1,11 @@
+# 统一换行符：契约冻结用内容哈希比对，工作区与索引必须是 LF，
+# 否则 Windows 检出（CRLF）会让哈希与任何平台上的清单都不一致。
+* text=auto eol=lf
+
+# 二进制文件不做换行符转换
+*.jar binary
+*.class binary
+*.zip binary
+
+# Windows 批处理保留 CRLF
+*.bat text eol=crlf

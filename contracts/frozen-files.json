@@ -1,10 +1,10 @@
 {
-  "frozenVersion" : "1.2.37",
+  "frozenVersion" : "1.2.38",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "CLS-006 归档：新增 2 项、变更 0 项、移除 0 项——合并 S3：新增 src/test/java/dev/unimute/inject/InjectionPlanParserTest.java 与 MixinFixture.java 单元用例。",
-    "added" : [ "src/test/java/dev/unimute/inject/InjectionPlanParserTest.java", "src/test/java/dev/unimute/inject/MixinFixture.java" ],
+    "reason" : "CLS-006 归档：新增 1 项、变更 0 项、移除 0 项——合并 S2b：新增 src/test/java/dev/unimute/adapt/event/EventSubscriptionParserTest.java 事件订阅解析用例。",
+    "added" : [ "src/test/java/dev/unimute/adapt/event/EventSubscriptionParserTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
   },
@@ -98,6 +98,11 @@
     "added" : [ "src/test/java/dev/unimute/inject/InjectionPlanParserTest.java", "src/test/java/dev/unimute/inject/MixinFixture.java" ],
     "changed" : [ ],
     "removed" : [ ]
+  }, {
+    "reason" : "CLS-006 归档：新增 1 项、变更 0 项、移除 0 项——合并 S2b：新增 src/test/java/dev/unimute/adapt/event/EventSubscriptionParserTest.java 事件订阅解析用例。",
+    "added" : [ "src/test/java/dev/unimute/adapt/event/EventSubscriptionParserTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -107,6 +112,7 @@
     "src/test/java/com/example/mod/ExampleMod.java" : [ "onInitialize" ],
     "src/test/java/com/example/other/OtherMod.java" : [ "onInitialize" ],
     "src/test/java/com/example/other/mixin/OtherMixin.java" : [ "tick" ],
+    "src/test/java/dev/unimute/adapt/event/EventSubscriptionParserTest.java" : [ "anonymousClassCallback", "anonymousClassWithConstructorArgumentsIsUnmapped", "anonymousClassWithWrongMethodIsUnmapped", "bootstrap", "eventSubscriptionRejectsTypeOutsideWhitelist", "fullyQualifiedConstantAndInterfaceAreNormalized", "lambdaWithWrongParameterCountIsUnmapped", "methodReferenceCallbackIsUnmapped", "onInitialize", "onServerStarted", "onServerStopping", "onStarting", "onTick", "playerJoinLambdaInsideOnInitialize", "registerOnOtherReceiversIsNotAnEventSubscription", "registrationInsideStaticInitializerBlock", "serverStartingLambdaInStaticFieldInitializer", "staticallyImportedConstantIsStillASubscription", "unlistedConstantOfCoveredClassIsUnmapped", "unparsableSourceIsUnmappedInsteadOfThrown", "unsupportedEventClassIsUnmapped", "whitelistCoversServerLifecycleAndPlayerEvents", "wildcardStaticImportResolvesListenerConstant", "wrongArgumentCountIsUnmapped", "x" ],
     "src/test/java/dev/unimute/adapt/registry/RegistryCallParserTest.java" : [ "anonymousValueClassIsUnmapped", "blockItemRegistrationStaysInItemRegistry", "blockRegistrationWithFabricBlockSettings", "bootstrap", "entityTypeRegistrationWithGenericConstructor", "fullyQualifiedNamesAndSingleArgumentIdentifierOfAreNormalized", "identifierWithVariableArgumentIsUnmapped", "identifierWithoutNamespaceIsUnmapped", "itemRegistrationWithFabricItemSettings", "registerOnOtherReceiversIsNotAFabricRegistryCall", "registrationInsideStaticInitializerBlock", "registryArgumentThatIsNotAConstantIsUnmapped", "registryCallRejectsKeyOutsideWhitelist", "staticallyImportedRegisterIsStillARegistryCall", "unparsableSourceIsUnmappedInsteadOfThrown", "unsupportedRegistryKeyIsUnmapped", "uppercaseIdentifierIsUnmapped", "valueClassOutsideWhitelistIsUnmapped", "valueNotConstructedInlineIsUnmapped", "whitelistCoversExactlyItemsBlocksAndEntityTypes", "wrongArgumentCountIsUnmapped", "x" ],
     "src/test/java/dev/unimute/boot/BootRefusalTest.java" : [ "missingJavaRuntimeAndMissingLibraryJarAreRefusedWithCodeAndPath" ],
     "src/test/java/dev/unimute/boot/CommandPlannerTest.java" : [ "versionJsonIsRenderedIntoTheExactCommandLine" ],
@@ -326,6 +332,9 @@
   }, {
     "path" : "src/test/java/com/example/other/mixin/OtherMixin.java",
     "sha256" : "0ee26a67719e5cd25f331dfbf59f533e020d093b5556de28f02c9d6a59495978"
+  }, {
+    "path" : "src/test/java/dev/unimute/adapt/event/EventSubscriptionParserTest.java",
+    "sha256" : "9ee76f5b997c72974aece1eda3bc32eb1e831810417e22af813e7e4e4e0f40e8"
   }, {
     "path" : "src/test/java/dev/unimute/adapt/registry/RegistryCallParserTest.java",
     "sha256" : "ffbb4f56374c191365758a6bee30b74ee949289f96120eb98883abc349608942"

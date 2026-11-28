@@ -100,5 +100,15 @@
     "parentCommit" : "b7fe94282546128f5ea963332a73a0cb487a772e",
     "changed" : [ "src/test/java/dev/unimute/inject/InjectionPlanParserTest.java", "src/test/java/dev/unimute/inject/MixinFixture.java" ],
     "reason" : "CLS-006 归档：新增 2 项、变更 0 项、移除 0 项——合并 S3：新增 src/test/java/dev/unimute/inject/InjectionPlanParserTest.java 与 MixinFixture.java 单元用例。"
+  }, {
+    "seq" : 11,
+    "version" : "1.2.38",
+    "manifestSha256" : "db29d95db5413b93bb30de8bb5d36550c697dd889e97c29bc4f98f2e2f09fac3",
+    "anchorSha256" : "b63fc5835032c41c2d56711d67f3bb129a231edc33364a9746e3be6b77957ab8",
+    "previousEntrySha256" : "5c4298b31302d52596941bcb68f4d93917639c9500ed5feace57ee9dd3b7657b",
+    "commit" : "5927ad1b926515116a003f08f376f34b0e4b6243",
+    "parentCommit" : "960244db7ee5a8df70241c8c42f1006ebe288707",
+    "changed" : [ "src/test/java/dev/unimute/adapt/event/EventSubscriptionParserTest.java" ],
+    "reason" : "CLS-006 归档：新增 1 项、变更 0 项、移除 0 项——合并 S2b：新增 src/test/java/dev/unimute/adapt/event/EventSubscriptionParserTest.java 事件订阅解析用例。"
   } ]
 }

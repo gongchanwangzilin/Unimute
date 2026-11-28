@@ -4,14 +4,19 @@ import com.sun.source.tree.AnnotationTree;
 import com.sun.source.tree.BinaryTree;
 import com.sun.source.tree.BlockTree;
 import com.sun.source.tree.BreakTree;
+import com.sun.source.tree.CaseLabelTree;
+import com.sun.source.tree.CaseTree;
 import com.sun.source.tree.CatchTree;
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.CompilationUnitTree;
 import com.sun.source.tree.ContinueTree;
 import com.sun.source.tree.EmptyStatementTree;
+import com.sun.source.tree.EnhancedForLoopTree;
 import com.sun.source.tree.ExpressionTree;
+import com.sun.source.tree.ForLoopTree;
 import com.sun.source.tree.IdentifierTree;
 import com.sun.source.tree.IfTree;
+import com.sun.source.tree.LambdaExpressionTree;
 import com.sun.source.tree.LiteralTree;
 import com.sun.source.tree.MemberSelectTree;
 import com.sun.source.tree.MethodInvocationTree;
@@ -20,6 +25,8 @@ import com.sun.source.tree.ModifiersTree;
 import com.sun.source.tree.ParenthesizedTree;
 import com.sun.source.tree.ReturnTree;
 import com.sun.source.tree.StatementTree;
+import com.sun.source.tree.SwitchExpressionTree;
+import com.sun.source.tree.SwitchTree;
 import com.sun.source.tree.ThrowTree;
 import com.sun.source.tree.Tree;
 import com.sun.source.tree.UnaryTree;
@@ -32,7 +39,12 @@ import com.sun.source.util.Trees;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import javax.lang.model.element.Modifier;
 
 /**
  * 规则实现。全部基于 javac 的语法树，而不是正则：正则无法区分“catch 里抛异常”与
@@ -61,20 +73,27 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
     private final Trees trees;
     private final String file;
     private final List<Finding> findings;
+    private final SealedIndex sealedIndex;
     /** 本编译单元内声明为 Optional 的变量名 —— javac 只 parse 不 analyze，Optional 归属靠这个语法事实判定。 */
     private final Set<String> optionalVariables;
 
-    private RuleScanner(CompilationUnitTree unit, Trees trees, String file, List<Finding> findings) {
+    private RuleScanner(
+            CompilationUnitTree unit, Trees trees, String file, List<Finding> findings, SealedIndex sealedIndex) {
         this.unit = unit;
         this.trees = trees;
         this.file = file;
         this.findings = findings;
+        this.sealedIndex = sealedIndex;
         this.optionalVariables = optionalVariables(unit);
     }
 
     static List<Finding> scan(CompilationUnitTree unit, Trees trees, String file) {
+        return scan(unit, trees, file, SealedIndex.empty());
+    }
+
+    static List<Finding> scan(CompilationUnitTree unit, Trees trees, String file, SealedIndex sealedIndex) {
         List<Finding> findings = new ArrayList<>();
-        new RuleScanner(unit, trees, file, findings).scan(unit, null);
+        new RuleScanner(unit, trees, file, findings, sealedIndex).scan(unit, null);
         return findings;
     }
 
@@ -130,6 +149,198 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
             case SC006 -> "Optional.isEmpty/Optional.isPresent 守卫分支直接退出/返回默认值，未生成拒绝记录也未显式弃权：";
             default -> throw new IllegalArgumentException("规则 " + rule + " 不是守卫规则，没有对应的守卫消息");
         };
+    }
+
+    /** sealed 结果类型的 switch 语句：失败分支必须被消费（匹配并处理，或显式传播）。 */
+    @Override
+    public Void visitSwitch(SwitchTree node, Void unused) {
+        if (!abstained()) {
+            inspectSealedSwitch(node.getExpression(), node.getCases(), node);
+        }
+        return super.visitSwitch(node, unused);
+    }
+
+    /** sealed 结果类型的 switch 表达式：同上。 */
+    @Override
+    public Void visitSwitchExpression(SwitchExpressionTree node, Void unused) {
+        if (!abstained()) {
+            inspectSealedSwitch(node.getExpression(), node.getCases(), node);
+        }
+        return super.visitSwitchExpression(node, unused);
+    }
+
+    /**
+     * SC007 的三种判定形态（范围限制见 docs/static-check-rules.md）：
+     * <ol>
+     *   <li>有 default，但 default 体里没有 throw —— 未匹配到的分支被静默丢弃；</li>
+     *   <li>没有 default，且 case 未覆盖索引里的全部 permitted 子类型 —— 分支被丢弃；</li>
+     *   <li>某个 case 体为空或只有 break —— 匹配了却不处理。</li>
+     * </ol>
+     */
+    private void inspectSealedSwitch(ExpressionTree selector, List<? extends CaseTree> cases, Tree switchTree) {
+        ExpressionTree selected = selector;
+        while (selected instanceof ParenthesizedTree parenthesized) {
+            selected = parenthesized.getExpression();
+        }
+        if (selected instanceof IdentifierTree identifier) {
+            sealedIndex
+                    .resolve(declaredTypeOf(identifier.getName().toString()), unit)
+                    .ifPresent(sealed -> judgeSealedSwitch(sealed, cases, switchTree));
+        }
+    }
+
+    private void judgeSealedSwitch(SealedIndex.SealedType sealed, List<? extends CaseTree> cases, Tree switchTree) {
+        List<? extends CaseTree> defaultCases =
+                cases.stream().filter(RuleScanner::isDefaultCase).toList();
+        if (defaultCases.isEmpty()) {
+            List<String> missing = missingPermitted(sealed, cases);
+            if (!missing.isEmpty()) {
+                report(
+                        RuleId.SC007,
+                        switchTree,
+                        "sealed 结果类型 " + sealed.relativeName()
+                                + " 的 switch 没有 default 且未覆盖全部 permitted 子类型，缺失分支: "
+                                + String.join(", ", missing));
+            }
+        } else {
+            for (CaseTree defaultCase : defaultCases) {
+                if (!throwsOutright(defaultCase)) {
+                    report(
+                            RuleId.SC007,
+                            defaultCase,
+                            "sealed 结果类型 " + sealed.relativeName() + " 的 default 分支没有抛出：未匹配的失败分支被静默丢弃");
+                }
+            }
+        }
+        for (int index = 0; index < cases.size(); index++) {
+            CaseTree caseTree = cases.get(index);
+            if (!isDefaultCase(caseTree)
+                    && isDroppedBody(caseBody(caseTree), mayFallThrough(caseTree, index, cases.size()))) {
+                report(
+                        RuleId.SC007,
+                        caseTree,
+                        "sealed 结果类型 " + sealed.relativeName() + " 的 case 分支未处理匹配到的结果（空体或仅 break）");
+            }
+        }
+    }
+
+    /** 语句式 case 的空体可以靠落穿交给下一个 case 处理；规则式 case 与末尾 case 没有落穿对象。 */
+    private static boolean mayFallThrough(CaseTree caseTree, int index, int caseCount) {
+        return caseTree.getCaseKind() == CaseTree.CaseKind.STATEMENT && index < caseCount - 1;
+    }
+
+    private List<String> missingPermitted(SealedIndex.SealedType sealed, List<? extends CaseTree> cases) {
+        Set<String> covered = new TreeSet<>();
+        for (CaseTree caseTree : cases) {
+            for (CaseLabelTree label : caseTree.getLabels()) {
+                if (label.getKind() != Tree.Kind.DEFAULT_CASE_LABEL) {
+                    sealedIndex.matchPermitted(sealed, labelTypeName(label), unit).ifPresent(covered::add);
+                }
+            }
+        }
+        return sealed.permitted().stream().filter(permitted -> !covered.contains(permitted)).toList();
+    }
+
+    private static boolean isDefaultCase(CaseTree caseTree) {
+        return caseTree.getLabels().stream().anyMatch(label -> label.getKind() == Tree.Kind.DEFAULT_CASE_LABEL);
+    }
+
+    /** case 体的顶层语句序列：规则式取 {@code body}（块则取其语句），语句式取 {@code statements}。 */
+    private static List<? extends Tree> caseBody(CaseTree caseTree) {
+        if (caseTree.getCaseKind() == CaseTree.CaseKind.RULE) {
+            Tree body = caseTree.getBody();
+            if (body instanceof BlockTree block) {
+                return block.getStatements();
+            }
+            return body == null ? List.of() : List.of(body);
+        }
+        List<? extends StatementTree> statements = caseTree.getStatements();
+        return statements == null ? List.of() : statements;
+    }
+
+    /** default 是否显式传播失败：只看顶层语句里有没有 throw，不做异常类型与嵌套条件的语义判定。 */
+    private static boolean throwsOutright(CaseTree defaultCase) {
+        return caseBody(defaultCase).stream().anyMatch(statement -> statement instanceof ThrowTree);
+    }
+
+    /**
+     * case 体是否「匹配了却不处理」：只有 break / 空语句即违规；空体在规则式下总是违规，
+     * 在语句式下只有末尾 case（无可落穿的下一分支）才算违规。
+     */
+    private static boolean isDroppedBody(List<? extends Tree> body, boolean mayFallThrough) {
+        if (body.isEmpty()) {
+            return !mayFallThrough;
+        }
+        return body.stream()
+                .allMatch(statement -> statement instanceof BreakTree || statement instanceof EmptyStatementTree);
+    }
+
+    /** case 标签里的类型名文本：{@code Ok ok} → {@code Ok}，{@code Result.Refused r} → {@code Result.Refused}。 */
+    private static Optional<String> labelTypeName(CaseLabelTree label) {
+        String text = label.toString();
+        int cut = text.length();
+        for (char boundary : new char[] {' ', '\t', '(', ','}) {
+            int index = text.indexOf(boundary);
+            if (index >= 0 && index < cut) {
+                cut = index;
+            }
+        }
+        String type = text.substring(0, cut).strip();
+        return type.isEmpty() || "null".equals(type) ? Optional.empty() : Optional.of(type);
+    }
+
+    /** switch 选择子标识符的声明类型文本；按最内层作用域查找，找不到即判定范围外。 */
+    private Optional<String> declaredTypeOf(String name) {
+        List<Tree> ancestry = new ArrayList<>();
+        for (TreePath path = getCurrentPath(); path != null; path = path.getParentPath()) {
+            ancestry.add(path.getLeaf());
+        }
+        return ancestry.stream()
+                .map(leaf -> declaredIn(leaf, name))
+                .flatMap(Optional::stream)
+                .findFirst();
+    }
+
+    private static Optional<String> declaredIn(Tree leaf, String name) {
+        if (leaf instanceof MethodTree method) {
+            return declaredType(method.getParameters(), name);
+        }
+        if (leaf instanceof BlockTree block) {
+            return declaredType(block.getStatements(), name);
+        }
+        if (leaf instanceof ClassTree clazz) {
+            return declaredType(clazz.getMembers(), name);
+        }
+        if (leaf instanceof EnhancedForLoopTree loop) {
+            return matchingName(loop.getVariable(), name);
+        }
+        if (leaf instanceof ForLoopTree forLoop) {
+            return declaredType(forLoop.getInitializer(), name);
+        }
+        if (leaf instanceof CatchTree caught) {
+            return matchingName(caught.getParameter(), name);
+        }
+        if (leaf instanceof LambdaExpressionTree lambda) {
+            return declaredType(lambda.getParameters(), name);
+        }
+        return Optional.empty();
+    }
+
+    private static Optional<String> declaredType(List<? extends Tree> declarations, String name) {
+        return declarations.stream()
+                .filter(declaration -> declaration instanceof VariableTree variable
+                        && name.equals(variable.getName().toString()))
+                .map(declaration -> (VariableTree) declaration)
+                .findFirst()
+                .flatMap(RuleScanner::typeTextOf);
+    }
+
+    private static Optional<String> matchingName(VariableTree variable, String name) {
+        return name.equals(variable.getName().toString()) ? typeTextOf(variable) : Optional.empty();
+    }
+
+    private static Optional<String> typeTextOf(VariableTree variable) {
+        return Optional.ofNullable(variable.getType()).map(Tree::toString);
     }
 
     /** 一条守卫谓词：{@code missingNow} 为真时守卫分支是 then，否则是 else。 */
@@ -340,5 +551,236 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
         long line = unit.getLineMap().getLineNumber(position);
         long column = unit.getLineMap().getColumnNumber(position);
         findings.add(new Finding(rule, file, line, column, message));
+    }
+
+    /**
+     * 跨编译单元的 sealed 类型索引：sealed 类型全名 → permitted 子类型全名集合。
+     *
+     * <p>索引由 {@link StaticCheckRunner} 在解析完全部单元后一次性构建（单个单元看不出「这个接口是不是 sealed、
+     * 有哪些 permitted 子类型」）。构建结果按全名排序、permitted 集合去重排序，与文件遍历顺序无关。
+     *
+     * <p>permitted 子类型有任何一个解析不到时，该 sealed 类型整体不进索引：覆盖度不可判定，就不做判定
+     * （不确定时默认拒绝，而不是猜一个覆盖集）。
+     */
+    static final class SealedIndex {
+
+        record SealedType(String fqn, String packageName, String relativeName, List<String> permitted) {
+
+            String simpleName() {
+                int dot = fqn.lastIndexOf('.');
+                return dot < 0 ? fqn : fqn.substring(dot + 1);
+            }
+        }
+
+        private record Declaration(String fqn, String packageName, String relativeName, ClassTree clazz) {}
+
+        private final List<SealedType> types;
+
+        private SealedIndex(List<SealedType> types) {
+            this.types = types;
+        }
+
+        static SealedIndex empty() {
+            return new SealedIndex(List.of());
+        }
+
+        static SealedIndex of(List<CompilationUnitTree> units) {
+            List<Declaration> declarations = new ArrayList<>();
+            for (CompilationUnitTree unit : units) {
+                String packageName = packageName(unit);
+                for (Tree type : unit.getTypeDecls()) {
+                    if (type instanceof ClassTree clazz) {
+                        collect(clazz, packageName, "", declarations);
+                    }
+                }
+            }
+            Set<String> declared = new TreeSet<>();
+            for (Declaration declaration : declarations) {
+                declared.add(declaration.fqn());
+            }
+            Map<String, SealedType> byFqn = new TreeMap<>();
+            for (Declaration declaration : declarations) {
+                if (declaration.clazz().getModifiers().getFlags().contains(Modifier.SEALED)) {
+                    permittedNames(declaration, declared).ifPresent(permitted -> byFqn.put(
+                            declaration.fqn(),
+                            new SealedType(
+                                    declaration.fqn(),
+                                    declaration.packageName(),
+                                    declaration.relativeName(),
+                                    permitted)));
+                }
+            }
+            return new SealedIndex(List.copyOf(byFqn.values()));
+        }
+
+        /** 声明文本对应的 sealed 类型；解析不到或有歧义（多个同名候选）时为空，即不判定。 */
+        Optional<SealedType> resolve(Optional<String> declaredTypeText, CompilationUnitTree unit) {
+            String packageName = packageName(unit);
+            List<String> imports = imports(unit);
+            return declaredTypeText
+                    .map(SealedIndex::normalizeType)
+                    .filter(declared -> !declared.isEmpty())
+                    .flatMap(declared -> single(types.stream()
+                            .filter(type -> visibleAs(type, declared, packageName, imports))
+                            .toList()));
+        }
+
+        /** case 标签类型文本对应的 permitted 子类型全名；解析不到或有歧义时为空。 */
+        Optional<String> matchPermitted(
+                SealedType sealed, Optional<String> labelTypeText, CompilationUnitTree unit) {
+            String packageName = packageName(unit);
+            List<String> imports = imports(unit);
+            return labelTypeText
+                    .map(SealedIndex::normalizeType)
+                    .filter(declared -> !declared.isEmpty())
+                    .flatMap(declared -> single(sealed.permitted().stream()
+                            .filter(permitted -> namesMatch(permitted, declared, packageName, imports))
+                            .toList()));
+        }
+
+        /** 唯一候选才算判定得出来；零个或多个都返回空。 */
+        private static <T> Optional<T> single(List<T> candidates) {
+            return candidates.size() == 1 ? Optional.of(candidates.get(0)) : Optional.empty();
+        }
+
+        private static Optional<List<String>> permittedNames(Declaration sealed, Set<String> declared) {
+            List<? extends Tree> explicit = sealed.clazz().getPermitsClause();
+            if (explicit.isEmpty()) {
+                List<String> nested = new ArrayList<>();
+                for (Tree member : sealed.clazz().getMembers()) {
+                    if (member instanceof ClassTree type) {
+                        nested.add(sealed.fqn() + "." + type.getSimpleName());
+                    }
+                }
+                List<String> sorted = List.copyOf(new TreeSet<>(nested));
+                return sorted.isEmpty() ? Optional.empty() : Optional.of(sorted);
+            }
+            List<Optional<String>> resolved = explicit.stream()
+                    .map(permit -> resolvePermit(permit.toString(), sealed, declared))
+                    .toList();
+            List<String> complete = resolved.stream().flatMap(Optional::stream).toList();
+            if (complete.size() != resolved.size()) {
+                return Optional.empty();
+            }
+            return Optional.of(List.copyOf(new TreeSet<>(complete)));
+        }
+
+        private static Optional<String> resolvePermit(String name, Declaration sealed, Set<String> declared) {
+            String text = name.replace(" ", "");
+            List<String> candidates = new ArrayList<>();
+            candidates.add(text);
+            for (String prefix : new String[] {sealed.packageName(), sealed.fqn(), enclosing(sealed.fqn())}) {
+                if (!prefix.isEmpty()) {
+                    candidates.add(prefix + "." + text);
+                }
+            }
+            Optional<String> direct = candidates.stream().filter(declared::contains).findFirst();
+            if (direct.isPresent()) {
+                return direct;
+            }
+            String simple = text.substring(text.lastIndexOf('.') + 1);
+            return single(declared.stream()
+                    .filter(fqn -> fqn.equals(simple) || fqn.endsWith("." + simple))
+                    .toList());
+        }
+
+        private static void collect(
+                ClassTree clazz, String packageName, String enclosingRelative, List<Declaration> out) {
+            String simple = clazz.getSimpleName().toString();
+            String relative = simple.isEmpty() ? enclosingRelative : join(enclosingRelative, simple);
+            if (!simple.isEmpty()) {
+                out.add(new Declaration(join(packageName, relative), packageName, relative, clazz));
+            }
+            for (Tree member : clazz.getMembers()) {
+                if (member instanceof ClassTree nested) {
+                    collect(nested, packageName, relative, out);
+                }
+            }
+        }
+
+        private static boolean visibleAs(SealedType type, String declared, String packageName, List<String> imports) {
+            if (declared.equals(type.fqn())) {
+                return true;
+            }
+            if (packageName.equals(type.packageName())
+                    && (declared.equals(type.relativeName()) || declared.equals(type.simpleName()))) {
+                return true;
+            }
+            for (String candidate : importedCandidates(declared, imports)) {
+                if (candidate.equals(type.fqn())) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static boolean namesMatch(String fqn, String declared, String packageName, List<String> imports) {
+            if (declared.equals(fqn)) {
+                return true;
+            }
+            if (!packageName.isEmpty() && (packageName + "." + declared).equals(fqn)) {
+                return true;
+            }
+            if (!declared.contains(".") && fqn.endsWith("." + declared)) {
+                return true;
+            }
+            for (String candidate : importedCandidates(declared, imports)) {
+                if (candidate.equals(fqn)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /** 按 import 把声明文本展开成可能的全名：显式导入、外层类型导入、按需导入。 */
+        private static List<String> importedCandidates(String declared, List<String> imports) {
+            List<String> candidates = new ArrayList<>();
+            for (String imported : imports) {
+                if (imported.endsWith(".*")) {
+                    candidates.add(imported.substring(0, imported.length() - 2) + "." + declared);
+                    continue;
+                }
+                candidates.add(imported);
+                candidates.add(imported + "." + declared);
+                int dot = imported.lastIndexOf('.');
+                if (dot < 0) {
+                    continue;
+                }
+                String simple = imported.substring(dot + 1);
+                if (declared.startsWith(simple + ".")) {
+                    candidates.add(imported + declared.substring(simple.length()));
+                }
+            }
+            return candidates;
+        }
+
+        private static String normalizeType(String text) {
+            String type = text.replaceAll("\\s+", "");
+            int generic = type.indexOf('<');
+            if (generic >= 0) {
+                type = type.substring(0, generic);
+            }
+            type = type.replace("[]", "").replace("...", "");
+            return type;
+        }
+
+        private static String packageName(CompilationUnitTree unit) {
+            return unit.getPackageName() == null ? "" : unit.getPackageName().toString();
+        }
+
+        private static List<String> imports(CompilationUnitTree unit) {
+            List<String> imports = new ArrayList<>();
+            unit.getImports().forEach(imported -> imports.add(imported.getQualifiedIdentifier().toString()));
+            return imports;
+        }
+
+        private static String enclosing(String fqn) {
+            int dot = fqn.lastIndexOf('.');
+            return dot < 0 ? "" : fqn.substring(0, dot);
+        }
+
+        private static String join(String prefix, String name) {
+            return prefix.isEmpty() ? name : prefix + "." + name;
+        }
     }
 }

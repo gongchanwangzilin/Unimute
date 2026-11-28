@@ -13,7 +13,7 @@
 | `SC004` | catch 块内以默认值兜底返回 | CLS-003 | 同上 |
 | `SC005` | `Objects.isNull(...)` / `Objects.nonNull(...)` 守卫分支静默退出或返回默认值 | CLS-003 | `src/test/resources/staticcheck/gap/GapViolations.java` |
 | `SC006` | `Optional.isEmpty()` / `Optional.isPresent()` 守卫分支静默退出或返回默认值 | CLS-003 | 同上 |
-| `SC007` | sealed 结果类型的失败分支未消费（default 不抛、覆盖不全、case 空体或仅 break、失败分支被兜底常量顶替） | CLS-015 | `src/test/resources/staticcheck/gap/SealedViolations.java` |
+| `SC007` | sealed 结果类型的失败分支未消费（default 不抛、叶子覆盖不全、case 空体或仅 break、混合形态下失败分支被兜底常量顶替） | CLS-015 | `src/test/resources/staticcheck/gap/SealedViolations.java`、`SealedNestedLeafGaps.java`、`SealedMixedFallback.java` |
 
 第一轮声明的两个缺口里，`Objects.isNull/nonNull` 与 `Optional` 空值守卫在第二轮补上（SC005 / SC006），
 各自的命中样本、合规样本与范围边界样本都在 `src/test/resources/staticcheck/gap/` 下，由
@@ -65,26 +65,31 @@ SC007 把「丢掉」变成可判定的事实（条款 `CLS-015`）。
 
 1. **有 `default`，但 default 体没有 `throw`。** 未匹配的分支被静默吞掉（返回默认值、赋值、`break`、空体都算）。
    发现指向 `default` 行。
-2. **没有 `default`，且 case 标签没有覆盖索引里的全部 permitted 子类型。** 被漏掉的子类型即被丢弃的失败分支；
-   发现指向 `switch` 行，并在消息里列出缺失的子类型（按全名排序）。「覆盖」按传递展开计算，见下一节。
+2. **没有 `default`，且 case 标签没有覆盖索引里的全部叶子子类型。** 被漏掉的叶子即被丢弃的失败分支；
+   发现指向 `switch` 行，并在消息里列出缺失的叶子（按全名排序）。「覆盖」按传递展开计算，计量单位是叶子，
+   见下一节。
 3. **某个 case 匹配了却不处理。** case 体为空、或只有 `break` / 空语句即违规；发现指向该 case 行。
    规则式（`->`）case 的空体一律违规；语句式（`:`）case 的空体若是标签分组的落穿
    （`case A: case B: 处理;`），由下一个 case 处理，不报。
-4. **某个 case 匹配了，却只产出一个常量。** case 体是单一常量产出，即匹配到的结果被一个兜底常量顶替，
-   失败分支连同它的原因被静默丢弃。发现指向该 case 行。常量产出的精确边界：
-   - 规则式：体就是字面量表达式本身，如 `case Failed failed -> "fallback";`；
-   - 语句式：体是 `return <字面量>;` / `yield <字面量>;`，如 `case Failed failed: return "fallback";`；
-   - 字面量 = 字符串 / 整数 / 长整 / 浮点 / 双精度 / 字符 / 布尔 / `null` 字面量（外层括号忽略）。
+4. **混合形态下，某个 case 匹配了，却只产出一个常量。** 这时匹配到的结果被一个兜底常量顶替，
+   失败分支连同它的原因被静默丢弃。发现指向该 case 行。「混合形态」的定义与常量产出的精确边界：
+   - **混合**：同一个 switch 里，既有分支使用了自己的绑定变量（调用其方法、访问其字段），又有分支只产出一个常量。
+     整表都产常量的 switch 不属于混合形态——那是该 sealed 类型的正常取值范围，不是兜底顶替；
+   - 规则式：体就是常量表达式本身，如 `case Failed failed -> "fallback";`、`-> Codes.FALLBACK;`、`-> fallbackText();`；
+   - 语句式：体是 `return <常量>;` / `yield <常量>;`，如 `case Failed failed: return "fallback";`；
+   - 常量 = 字面量（字符串 / 整数 / 长整 / 浮点 / 双精度 / 字符 / 布尔 / `null`，外层括号忽略）、
+     成员选择形式的字段访问（`X.Y`，接收者是本 case 绑定变量的除外——`rejected.reason` 是在用绑定变量）、
+     无参且以裸名调用的方法（`foo()`）。带参数的方法调用、三元、字符串拼接明确不判定，见「明确不判定的范围」。
 
-   这一形态的判定**与绑定变量是否被使用无关**：常量本来就不使用绑定变量，正因为它不使用，
-   失败原因才被丢弃。反过来，分支体调用了绑定变量的方法或读它的字段，就不属于这个形态
-   （例如 `case Failed failed -> failed.reason();`）。该形态只对「标签覆盖到某个 permitted 子类型」的 case 生效，
-   标签不属于 sealed 类型的父子体系时（例如外层 `String` switch 的 `case "a" -> "handled";`）不判定。
+   该形态只对「标签覆盖到某个叶子子类型」的 case 生效，标签不属于 sealed 类型的父子体系时
+   （例如外层 `String` switch 的 `case "a" -> "handled";`）不判定。
 
-### 覆盖判定：沿 permitted 边传递展开
+### 覆盖判定：按叶子计量，沿 permitted 边传递展开
 
-一个 case 标签覆盖的类型是「**标签类型自身 ∪ 它沿 permitted 边传递展开的全部子类型**」，
-再与 switch 的 sealed 类型的 permitted 集合求交。因此父类型兜底是合规的全覆盖写法：
+覆盖判定的计量单位是**叶子**子类型（自身没有 permitted 子类型的那些）。一个 case 标签覆盖的类型是
+「**标签类型自身 ∪ 它沿 permitted 边传递展开的全部子类型**」，再与叶子集合求交；完整性要求**每个叶子**都被
+某个标签覆盖。中间节点不单独计入「已覆盖」——覆盖中间节点就等于覆盖它展开的全部叶子，所以父类型兜底
+仍然是合规的全覆盖写法：
 
 ```java
 sealed interface Step permits Done, Failed, Retry {}
@@ -96,29 +101,54 @@ return switch (step) {
 };
 ```
 
-传递展开的必要性在于标签可以是任意一层父类型：`sealed interface Tree permits Leaf, Group` 且
-`sealed interface Group extends Tree permits PairGroup, SingleGroup` 时，对 `switch (group)` 使用
-`case Tree tree ->` 要沿 `Tree → Group → PairGroup / SingleGroup` 展开两层才能得到 `Group` 的全集。
+按叶子计量是为了让嵌套 sealed 与 javac 的判断对齐。`sealed interface Node permits Tip, Bundle` 且
+`sealed interface Bundle extends Node permits Pair, Single` 时，下面这段 switch 由 javac 判穷尽：
+
+```java
+switch (node) {
+    case Tip tip -> ...;
+    case Pair pair -> ...;
+    case Single single -> ...;
+}
+```
+
+逐叶子列出时中间节点 `Bundle` 从来没有被单独匹配过，若拿 `Node` 的直接 permitted 集合
+（`Tip`、`Bundle`）当全集，`Bundle` 就会被报成「缺失分支」——那是误报（第六轮缺陷 1 的复现）。
+按叶子计量后全集是 `Tip / Pair / Single`，三个 case 各自覆盖一个叶子，判定为穷尽。反过来，
+只处理叶子的一部分时，缺失集合列出的也是漏掉的叶子，不是中间节点：`Bundle` 被覆盖却不覆盖它的叶子
+这种状态在新口径下不存在，因为「覆盖 `Bundle`」的含义就是覆盖 `Pair` 与 `Single`。
+
+传递展开的必要性在于标签可以是任意一层父类型：对 `switch (group)` 使用 `case Tree tree ->` 要沿
+`Tree → Group → PairGroup / SingleGroup`（`SealedCleanSample` 里的层级）展开两层才能得到 `Group` 的叶子全集。
+叶子集合由同一份索引算出，层级里任何一层的 permitted 解析不到时，该 sealed 类型整体不进索引（见下文），
+不会出现「半个叶子集」。
 
 标签类型的解析只在索引内有意义：
 
 - 候选是索引里全部声明的全名，按包名、显式导入、简单名规则匹配；匹配到多个（歧义）时不判定该标签的覆盖；
-- 只有「能覆盖到本 sealed 类型某个 permitted 子类型」的候选才被采用，所以 `java.lang.String` 与索引外的
-  第三方类型天然是空集——它们覆盖不到任何 permitted 子类型；
+- 只有「能覆盖到本 sealed 层级某个叶子子类型」的候选才被采用，所以 `java.lang.String` 与索引外的
+  第三方类型天然是空集——它们覆盖不到任何叶子子类型；
 - 解析不到或有歧义时按空集处理，与「这个标签没覆盖什么」等价。
 
 ### 通过的形态
 
 - `default -> throw ...`、`default: throw ...;`，以及 `default -> { ...; throw ...; }`（throw 在 case 体顶层）；
-- 无 `default` 但 case 覆盖全部 permitted 子类型（含一个 case 同时列出多个标签：`case Ok ok, Bad bad -> ...`）；
+- 无 `default` 但 case 覆盖全部叶子子类型（含一个 case 同时列出多个标签：`case Ok ok, Bad bad -> ...`，
+  以及嵌套 sealed 的逐叶子写法：`case Tip / Pair / Single`）；
 - **父类型兜底**：`case Step other -> throw ...`（或体内调用拒绝汇 / 正常处理），即使没有逐个子类型列出；
-- 语句式落穿分组与「处理语句 + break」。
+- 语句式落穿分组与「处理语句 + break」；
+- **整表返回常量**：`case Ok ok -> 1; case Failed failed -> 2;` —— 没有分支使用绑定变量时，常量是该类型的
+  正常取值，不是兜底顶替（`SealedConstantTable.java`）。
 
-合规样本见 `src/test/resources/staticcheck/gap/SealedCleanSample.java`（含父类型兜底与传递展开），四种违规形态的命中样本见
-`SealedViolations.java`（含常量兜底的三条），范围边界样本见 `SealedOutOfScope.java`，三者都由
-`dev.unimute.check.SealedFailureBranchTest` 断言（命中行集合与 `// expect: SC007` 标记逐项相等，
-少报、多报、指错行都失败）。父类型兜底与常量兜底各有一个专门的方法：
-`parentTypeFallbackCountsAsCoveringEveryPermittedSubtype` 与 `constantFallbackIsReportedOnTheCaseLine`。
+合规样本见 `src/test/resources/staticcheck/gap/SealedCleanSample.java`（含父类型兜底与传递展开）、
+`SealedNestedLeaves.java`（嵌套 sealed 逐叶子，round6 缺陷 1）与 `SealedConstantTable.java`（整表常量，round6 缺陷 2）；
+命中样本见 `SealedViolations.java`（四种形态共 8 条）、`SealedNestedLeafGaps.java`（缺失集合按叶子，round6 缺陷 1）与
+`SealedMixedFallback.java`（混合形态下的常量字段 / 无参调用，round6 缺陷 2、3）；范围边界样本见
+`SealedOutOfScope.java`。全部由 `dev.unimute.check.SealedFailureBranchTest` 断言（命中行集合与
+`// expect: SC007` 标记逐项相等，少报、多报、指错行都失败）。父类型兜底、常量兜底、嵌套叶子与整表常量各有专门的方法：
+`parentTypeFallbackCountsAsCoveringEveryPermittedSubtype`、`constantFallbackIsReportedOnTheCaseLine`、
+`nestedSealedLeafCoverageIsExhaustive`、`missingCoverageIsReportedAsLeavesNotIntermediateNodes`、
+`wholeTableConstantsAreNotPlaceholderFallbacks` 与 `mixedFallbackOfFieldAccessAndBareCallIsReported`。
 
 ### 跨文件 sealed 索引
 
@@ -144,9 +174,12 @@ sealed 与 permitted 子类型可能分散在不同文件里，单个编译单�
 - **类型名解析有歧义时不判定**：多个同名候选（例如不同包下的 `Result`）且没有 import / 包 / 外层类可以消歧时，
   规则返回「不判定」，而不是挑一个。
 - **`default` 体只认顶层 `throw` 语句存在**，不对异常类型做语义判定；嵌套在 `if` 里的 `throw` 不算覆盖。
-- **常量兜底只认语法字面量**。`case Failed failed -> DEFAULT_REASON;`（常量字段）、
-  `-> someMethod();`、`-> flag ? "a" : "b";`、`-> String.valueOf(code);` 都不推断取值，
-  因此不判为常量兜底。要把这些形态一并覆盖，需要在分支体里显式写出字面量，或直接抛出 / 调用拒绝汇。
+- **常量兜底只在混合形态下判定，且只认语法可判定的常量**。`-> flag ? "a" : "b";`（三元）、
+  `-> "a" + code;`（字符串拼接）、`-> String.valueOf(code);` / `-> describe(failed.reason());`（带参数调用）
+  都不推断取值，因此不判为常量兜底；整表都产常量的 switch 也不判定（见「通过的形态」）。
+  可判定的三种形态是字面量、`X.Y` 形式的字段访问、无参裸名调用 `foo()`。
+- **裸名字段（无 `X.` 限定）不判定**：`-> FALLBACK;` 与同名局部变量在语法层无法区分，只认成员选择。
+  同理只认无参方法调用，带参数的调用即使实际返回常量也不判定。
 - **`case null` 标签不参与覆盖与常量兜底**：标签文本不是类型名，覆盖集为空，只保留「空体或仅 break」的判定。
 - **父类型兜底要求标签类型能被索引解析**：标签写成索引外的第三方父类型（不在本次检查的输入集合里）时解析不到，
   覆盖集为空，会按覆盖不全报出缺失分支——这是「不确定时默认拒绝」的方向安全选择。
@@ -154,13 +187,39 @@ sealed 与 permitted 子类型可能分散在不同文件里，单个编译单�
 
 ## 唯一合法的失败出路
 
-一条 catch 块或一个守卫分支（null 守卫、`Objects.isNull/nonNull`、`Optional` 空值守卫），若没有 `throw`，就必须调用**拒绝汇**：
-方法名等于 `refuse`、`emitRefusal`、`reportDefect`、`requirePresent`、`failWith`，或以 `refuse` 开头后接大写字母
-（例如 `refuseModDefect`、`refuseOutcome`）。
+一条 catch 块或一个守卫分支（null 守卫、`Objects.isNull/nonNull`、`Optional` 空值守卫），若没有 `throw`，
+就必须调用**拒绝汇**。判定分两层：
+
+1. **对 `Refusals` 的调用总是合法出路**（`Refusals.refuse(...)`、`Refusals.capabilityGap(...)`）。
+   拒绝记录的唯一构造入口是 `dev.unimute.failure.Refusals`，调用它不依赖调用点命名，也无法用空方法伪造。
+2. **名为拒绝汇的方法调用按名字放行**：方法名等于 `refuse`、`emitRefusal`、`reportDefect`、`requirePresent`、
+   `failWith`，或以 `refuse` 开头后接大写字母（例如 `refuseModDefect`、`refuseOutcome`）。但同一个编译单元里
+   该名字的声明**全是空体**时不放行——`catch (Exception e) { refuseEverything(); }` 配 `private void refuseEverything() {}`
+   正是「一个空方法即可放行」的漏洞，现在会被 SC002 命中（`gap/RefusalSinkSample.java`，
+   `StaticCheckRulesTest#emptyRefusalSinkDeclarationsDoNotCountAsReporting`）。重载里只要有一个非空体，该名字仍放行。
 
 这条约定不是风格偏好，而是让「有没有报告失败」成为语法可判定的事实。第一轮实现时就撞上了它：
 `FabricConverter` 的 catch 分支调用的是 `modDefectInPlace`，语义上确实生成了拒绝记录，但命名不在拒绝汇里，
 SC002 与 SC004 各命中一次。修正方式是把调用改名为 `refuseModDefect`——**改代码，而不是加豁免**。
+
+### 能力边界：为什么保留按名字放行（round6 缺陷 4 的裁决）
+
+本轮（第六轮缺陷 4）评估过更严的口径：catch 内的合法出路**只**认 `throw` 与对 `Refusals` 的调用，完全不按名字放行。
+实测这个口径会让加载器自身源码产生 **10 条**发现（7 个 catch：`FabricConverter:97`、`FabricConverter:313`、
+`NeoForgeConverter:180`、`NeoForgeConverter:459`、`RecordReferenceResolver:117`、
+`EntrypointArgumentPreflight:121`、`JarInjectionTargetRegistry:81`），而这些 catch 的形态是**合法地返回一个拒绝记录**
+（`return refuseOutcome(signal.refusal());`、`refusals.add(refuseMalformed(...));`），其中被调用的助手在方法体内
+构造 `Refusals` 并返回记录。要按严格口径通过，只能把这 7 处生产代码的拒绝装配路径重写成「在 catch 里直接构造
+拒绝记录」——那是转换器与预检的行为改动，超出静态规则修复的范围，而且改完仍依赖返回值类型，语法层判定不了。
+
+所以本轮的裁决是**保留按名字放行，同时把边界写清并收掉空体漏洞**：
+
+- 已收掉：同编译单元内声明为空体的拒绝汇名（上面第 2 条的例外）。这一条直接消灭了「空方法放行」的最小复现。
+- 仍保留：跨编译单元的拒绝汇名调用按名字放行。语法层看不到别的文件的实现，一个仅有日志的非空方法
+  （`void refuseEverything() { LOGGER.warn(...); }`）在当前口径下仍会被当成已上报。这是**已知能力边界**，
+  加固方向是引入类型归属（JDK 的 `javax.lang.model` 语义分析）或把拒绝汇收敛为 `Refusals` 一类、
+  同时接受返回拒绝记录的调用形态——两者都需要额外的契约与重写，不在本轮。
+- 未因此放宽任何既有判定：其他规则（SC001、SC003、SC005、SC006 的分支条件）与 SC007 的四种形态都没有放宽。
 
 ## 唯一允许的豁免：`@ExplicitAbstain`
 
@@ -191,6 +250,11 @@ SC002 与 SC004 各命中一次。修正方式是把调用改名为 `refuseModDe
   反过来，把失败记录进字段再统一上报、或返回一个「拒绝记录构造调用」，都不算默认值，因此不报。
 - 规则只看语法树，不做数据流分析：`try/catch` 中把异常存进字段再统一上报，对 SC002 而言算「调用了拒绝汇」，
   前提是上报点确实以拒绝汇命名。
+- SC002 / SC004 的提出路仍含「按方法名放行」这一层（跨编译单元的拒绝汇名、以及同单元内非空体的拒绝汇名），
+  边界、实测代价与加固方向写在「唯一合法的失败出路 · 能力边界」。
+- SC007 的常量兜底只在混合形态下判定：整表返回常量属于该类型的正常取值。混合形态的判定近似于「有分支的
+  分支体出现过自己的绑定变量名」，不追踪该变量在运行期是否真的被用于区分失败原因；常量判定也只覆盖
+  字面量、`X.Y` 字段访问、无参裸名调用，三元、字符串拼接与带参数调用都不推断取值。
 
 ## 如何运行
 

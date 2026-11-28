@@ -40,6 +40,7 @@ import com.sun.source.util.Trees;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -61,6 +62,8 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
 
     private static final Set<String> SINK_NAMES =
             Set.of("refuse", "emitRefusal", "reportDefect", "requirePresent", "failWith");
+    /** 拒绝记录的唯一构造入口：对它的调用不依赖调用点命名，总是构成合法出路。 */
+    private static final List<String> REFUSALS_RECEIVERS = List.of("Refusals", "dev.unimute.failure.Refusals");
     private static final List<String> EMPTY_FACTORIES =
             List.of("Optional.empty", "Collections.emptyList", "Collections.emptySet", "Collections.emptyMap", "List.of",
                     "Map.of", "Set.of");
@@ -71,7 +74,7 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
             List.of("Objects.nonNull", "java.util.Objects.nonNull");
     private static final List<String> OPTIONAL_FACTORIES =
             List.of("Optional.of", "Optional.ofNullable", "java.util.Optional.of", "java.util.Optional.ofNullable");
-    /** 语法可判定的常量产出：字面量。方法调用、变量、运算结果都不在其列。 */
+    /** 语法可判定的常量产出：字面量、字段访问、无参裸名方法调用。带参数调用与运算结果都不在其列。 */
     private static final Set<Tree.Kind> LITERAL_KINDS = Set.of(
             Tree.Kind.STRING_LITERAL,
             Tree.Kind.INT_LITERAL,
@@ -89,6 +92,8 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
     private final SealedIndex sealedIndex;
     /** 本编译单元内声明为 Optional 的变量名 —— javac 只 parse 不 analyze，Optional 归属靠这个语法事实判定。 */
     private final Set<String> optionalVariables;
+    /** 本编译单元内「拒绝汇名 + 声明全是空体」的方法名：调用它们等于什么都没做，不构成提出路。 */
+    private final Set<String> emptySinkDeclarations;
 
     private RuleScanner(
             CompilationUnitTree unit, Trees trees, String file, List<Finding> findings, SealedIndex sealedIndex) {
@@ -98,6 +103,7 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
         this.findings = findings;
         this.sealedIndex = sealedIndex;
         this.optionalVariables = optionalVariables(unit);
+        this.emptySinkDeclarations = collectEmptySinkDeclarations(unit);
     }
 
     static List<Finding> scan(CompilationUnitTree unit, Trees trees, String file) {
@@ -186,9 +192,9 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
      * SC007 的四种判定形态（范围限制见 docs/static-check-rules.md）：
      * <ol>
      *   <li>有 default，但 default 体里没有 throw —— 未匹配到的分支被静默丢弃；</li>
-     *   <li>没有 default，且 case 未覆盖索引里的全部 permitted 子类型 —— 分支被丢弃；</li>
+     *   <li>没有 default，且 case 未覆盖索引里的全部叶子子类型 —— 分支被丢弃；</li>
      *   <li>某个 case 体为空或只有 break —— 匹配了却不处理；</li>
-     *   <li>某个 case 体只产出一个字面量常量 —— 匹配到的结果被一个兜底常量顶替。</li>
+     *   <li>混合形态下，某个 case 体只产出一个常量 —— 匹配到的结果被一个兜底常量顶替。</li>
      * </ol>
      */
     private void inspectSealedSwitch(ExpressionTree selector, List<? extends CaseTree> cases, Tree switchTree) {
@@ -213,7 +219,7 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
                         RuleId.SC007,
                         switchTree,
                         "sealed 结果类型 " + sealed.relativeName()
-                                + " 的 switch 没有 default 且未覆盖全部 permitted 子类型，缺失分支: "
+                                + " 的 switch 没有 default 且未覆盖全部叶子子类型，缺失分支: "
                                 + String.join(", ", missing));
             }
         } else {
@@ -226,6 +232,9 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
                 }
             }
         }
+        boolean mixedBranches = cases.stream()
+                .filter(caseTree -> !isDefaultCase(caseTree))
+                .anyMatch(caseTree -> usesBinding(caseBody(caseTree), bindingNames(caseTree)));
         for (int index = 0; index < cases.size(); index++) {
             CaseTree caseTree = cases.get(index);
             if (isDefaultCase(caseTree)) {
@@ -237,7 +246,9 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
                         RuleId.SC007,
                         caseTree,
                         "sealed 结果类型 " + sealed.relativeName() + " 的 case 分支未处理匹配到的结果（空体或仅 break）");
-            } else if (isConstantPlaceholder(body) && coversSealedResult(sealed, caseTree)) {
+            } else if (mixedBranches
+                    && isConstantPlaceholder(body, bindingNames(caseTree))
+                    && coversSealedResult(sealed, caseTree)) {
                 report(
                         RuleId.SC007,
                         caseTree,
@@ -247,7 +258,7 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
         }
     }
 
-    /** 该 case 的标签覆盖到至少一个 permitted 子类型；标签不是 sealed 子类型/父类型时不在常量兜底形态内。 */
+    /** 该 case 的标签覆盖到至少一个叶子子类型；标签不是 sealed 子类型/父类型时不在常量兜底形态内。 */
     private boolean coversSealedResult(SealedIndex.SealedType sealed, CaseTree caseTree) {
         return caseTree.getLabels().stream()
                 .filter(label -> label.getKind() != Tree.Kind.DEFAULT_CASE_LABEL)
@@ -270,7 +281,7 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
                 }
             }
         }
-        return sealed.permitted().stream().filter(permitted -> !covered.contains(permitted)).toList();
+        return sealedIndex.leaves(sealed).stream().filter(leaf -> !covered.contains(leaf)).toList();
     }
 
     private static boolean isDefaultCase(CaseTree caseTree) {
@@ -308,29 +319,91 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
     }
 
     /**
-     * case 体是否「用一个常量顶替匹配到的结果」：体只由一个语法常量产出构成 —— 字面量表达式，
-     * 或 {@code return}/{@code yield} 一个字面量。只认语法可判定的常量，不推断方法调用或变量的取值。
+     * case 体是否「用一个常量顶替匹配到的结果」：体只由一个语法可判定的常量产出构成 —— 字面量、
+     * 字段访问、无参裸名方法调用，或 {@code return}/{@code yield} 其中一种。只在混合形态下才判定，
+     * 由调用方保证；整表都产常量的 switch 属于该类型的正常取值，不是兜底顶替。
      */
-    private static boolean isConstantPlaceholder(List<? extends Tree> body) {
-        return body.size() == 1 && isConstantProduction(body.get(0));
+    private static boolean isConstantPlaceholder(List<? extends Tree> body, Set<String> bindings) {
+        return body.size() == 1 && isConstantProduction(body.get(0), bindings);
     }
 
-    private static boolean isConstantProduction(Tree statement) {
+    private static boolean isConstantProduction(Tree statement, Set<String> bindings) {
         if (statement instanceof ReturnTree returnTree) {
-            return returnTree.getExpression() != null && isLiteral(returnTree.getExpression());
+            return returnTree.getExpression() != null && isConstantValue(returnTree.getExpression(), bindings);
         }
         if (statement instanceof YieldTree yieldTree) {
-            return isLiteral(yieldTree.getValue());
+            return isConstantValue(yieldTree.getValue(), bindings);
         }
-        return statement instanceof ExpressionTree expression && isLiteral(expression);
+        return statement instanceof ExpressionTree expression && isConstantValue(expression, bindings);
     }
 
-    private static boolean isLiteral(ExpressionTree expression) {
+    /**
+     * 语法可判定的常量取值：字面量、成员选择形式的字段访问（{@code X.Y}，接收者是本 case 绑定变量的除外 ——
+     * 那是在用绑定变量）、无参且以裸名调用的方法（{@code foo()}）。带参数的方法调用、三元、字符串拼接等
+     * 无法静态定值，明确不判定（见 docs/static-check-rules.md）。
+     */
+    private static boolean isConstantValue(ExpressionTree expression, Set<String> bindings) {
+        ExpressionTree candidate = withoutParentheses(expression);
+        if (LITERAL_KINDS.contains(candidate.getKind())) {
+            return true;
+        }
+        if (candidate instanceof MemberSelectTree fieldAccess) {
+            return !(withoutParentheses(fieldAccess.getExpression()) instanceof IdentifierTree receiver
+                    && bindings.contains(receiver.getName().toString()));
+        }
+        return candidate instanceof MethodInvocationTree invocation
+                && invocation.getArguments().isEmpty()
+                && invocation.getMethodSelect() instanceof IdentifierTree;
+    }
+
+    private static ExpressionTree withoutParentheses(ExpressionTree expression) {
         ExpressionTree candidate = expression;
         while (candidate instanceof ParenthesizedTree parenthesized) {
             candidate = parenthesized.getExpression();
         }
-        return LITERAL_KINDS.contains(candidate.getKind());
+        return candidate;
+    }
+
+    /** case 标签绑定的变量名：{@code case Ok ok ->} 得到 {@code ok}，{@code case Ok ok when ...} 同样得到 {@code ok}。 */
+    private static Set<String> bindingNames(CaseTree caseTree) {
+        Set<String> names = new HashSet<>();
+        for (CaseLabelTree label : caseTree.getLabels()) {
+            String text = label.toString();
+            int space = text.indexOf(' ');
+            if (space < 0) {
+                continue;
+            }
+            String name = text.substring(space + 1).strip();
+            for (char boundary : new char[] {' ', ',', '(', ')'}) {
+                int index = name.indexOf(boundary);
+                if (index >= 0) {
+                    name = name.substring(0, index);
+                }
+            }
+            name = name.strip();
+            if (!name.isEmpty() && Character.isJavaIdentifierStart(name.charAt(0))) {
+                names.add(name);
+            }
+        }
+        return names;
+    }
+
+    /** case 体是否使用了自己的绑定变量：调用它的方法、读它的字段都表现为该名字的标识符出现。 */
+    private static boolean usesBinding(List<? extends Tree> body, Set<String> bindings) {
+        if (bindings.isEmpty()) {
+            return false;
+        }
+        boolean[] used = {false};
+        new TreeScanner<Void, Void>() {
+            @Override
+            public Void visitIdentifier(IdentifierTree node, Void unused) {
+                if (bindings.contains(node.getName().toString())) {
+                    used[0] = true;
+                }
+                return null;
+            }
+        }.scan(body, null);
+        return used[0];
     }
 
     /** case 标签里的类型名文本：{@code Ok ok} → {@code Ok}，{@code Result.Refused r} → {@code Result.Refused}。 */
@@ -463,7 +536,7 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
     }
 
     /** 在 catch / null 守卫的子树里找“提出路”：throw 或调用拒绝汇。 */
-    static boolean reportsFailure(Tree subtree) {
+    boolean reportsFailure(Tree subtree) {
         boolean[] found = {false};
         new TreeScanner<Void, Void>() {
             @Override
@@ -474,7 +547,7 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
 
             @Override
             public Void visitMethodInvocation(MethodInvocationTree node, Void unused) {
-                if (isSinkName(invocationName(node))) {
+                if (reportsThroughCall(node)) {
                     found[0] = true;
                     return null;
                 }
@@ -482,6 +555,47 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
             }
         }.scan(subtree, null);
         return found[0];
+    }
+
+    /**
+     * 一次调用是否构成提出路。两条判定：
+     * <ul>
+     *   <li>调用 {@code Refusals} 的汇聚方法是唯一审计过的出口，与调用点命名无关，总是成立；</li>
+     *   <li>名为拒绝汇的方法调用按名字放行，但同一个编译单元里该名字的声明若是空体，调用它等于什么都没做，
+     *       不放行 —— 「一个空方法即可放行」正是这条规则要堵的漏。</li>
+     * </ul>
+     * 跨编译单元的拒绝汇名调用仍按名字放行，这是已写入 docs 的能力边界（语法层看不到别的文件的实现）。
+     */
+    private boolean reportsThroughCall(MethodInvocationTree invocation) {
+        if (invocation.getMethodSelect() instanceof MemberSelectTree memberSelect
+                && REFUSALS_RECEIVERS.contains(memberSelect.getExpression().toString())) {
+            return true;
+        }
+        String name = invocationName(invocation);
+        return isSinkName(name) && !emptySinkDeclarations.contains(name);
+    }
+
+    /** 本单元内「拒绝汇名 + 声明全是空体」的方法名；重载里只要有一个非空体，该名字就仍可放行。 */
+    private static Set<String> collectEmptySinkDeclarations(CompilationUnitTree unit) {
+        Map<String, Boolean> hasBody = new HashMap<>();
+        new TreeScanner<Void, Void>() {
+            @Override
+            public Void visitMethod(MethodTree node, Void unused) {
+                String name = node.getName().toString();
+                if (isSinkName(name)) {
+                    boolean nonEmpty = node.getBody() != null && !node.getBody().getStatements().isEmpty();
+                    hasBody.merge(name, nonEmpty, Boolean::logicalOr);
+                }
+                return super.visitMethod(node, unused);
+            }
+        }.scan(unit, null);
+        Set<String> empty = new HashSet<>();
+        hasBody.forEach((name, nonEmpty) -> {
+            if (!nonEmpty) {
+                empty.add(name);
+            }
+        });
+        return Set.copyOf(empty);
     }
 
     static boolean isSinkName(String name) {
@@ -698,27 +812,50 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
         }
 
         /**
-         * case 标签覆盖到的 permitted 子类型全名集合：标签类型自身 ∪ 它沿 permitted 边传递展开的全部子类型，
-         * 再与 {@code sealed.permitted()} 求交。
+         * 覆盖判定的计量单位：本 sealed 层级里的**叶子**子类型（自身没有 permitted 子类型）。完整性要求每个叶子
+         * 都被某个标签覆盖；中间节点不单独计入「已覆盖」，因为覆盖中间节点就等于覆盖它展开的全部叶子。
          *
-         * <p>标签既可能是某个 permitted 子类型，也可能是它们之上的父类型（{@code case Step other}）。
-         * 候选只保留「能覆盖到本 sealed 类型某个 permitted 子类型」的声明，外部类型
-         * （{@code java.lang.String}、索引外的第三方类型）因此天然得到空集：它覆盖不到任何 permitted 子类型。
+         * <p>嵌套 sealed 因此不会再把中间节点报成「缺失分支」：{@code Tree permits Leaf, Group} 且
+         * {@code Group extends Tree permits Pair, Single} 时，逐叶子列出 {@code Leaf / Pair / Single} 即穷尽。
+         */
+        List<String> leaves(SealedType sealed) {
+            Set<String> reached = new TreeSet<>(sealed.permitted());
+            Deque<String> pending = new ArrayDeque<>(sealed.permitted());
+            while (!pending.isEmpty()) {
+                for (String child : permittedByFqn.getOrDefault(pending.removeFirst(), List.of())) {
+                    if (reached.add(child)) {
+                        pending.addLast(child);
+                    }
+                }
+            }
+            return reached.stream()
+                    .filter(fqn -> permittedByFqn.getOrDefault(fqn, List.of()).isEmpty())
+                    .toList();
+        }
+
+        /**
+         * case 标签覆盖到的叶子子类型全名集合：标签类型自身 ∪ 它沿 permitted 边传递展开的全部子类型，
+         * 再与叶子集合求交。
+         *
+         * <p>标签既可能是某个叶子子类型，也可能是它们之上的父类型（{@code case Step other}）。
+         * 候选只保留「能覆盖到本 sealed 层级某个叶子子类型」的声明，外部类型
+         * （{@code java.lang.String}、索引外的第三方类型）因此天然得到空集：它覆盖不到任何叶子子类型。
          * 解析不到或有歧义（多个同名候选都能覆盖）时同样按空集处理。
          */
         Set<String> coveredPermitted(SealedType sealed, Optional<String> labelTypeText, CompilationUnitTree unit) {
             String packageName = packageName(unit);
             List<String> imports = imports(unit);
+            Set<String> leaves = Set.copyOf(leaves(sealed));
             Optional<String> labelType = labelTypeText
                     .map(SealedIndex::normalizeType)
                     .filter(declared -> !declared.isEmpty())
                     .flatMap(declared -> single(declaredTypes.stream()
                             .filter(fqn -> namesMatch(fqn, declared, packageName, imports))
-                            .filter(fqn -> descendants(fqn).stream().anyMatch(sealed.permitted()::contains))
+                            .filter(fqn -> descendants(fqn).stream().anyMatch(leaves::contains))
                             .toList()));
             Set<String> covered = new TreeSet<>();
             labelType.ifPresent(fqn -> descendants(fqn).stream()
-                    .filter(sealed.permitted()::contains)
+                    .filter(leaves::contains)
                     .forEach(covered::add));
             return Set.copyOf(covered);
         }

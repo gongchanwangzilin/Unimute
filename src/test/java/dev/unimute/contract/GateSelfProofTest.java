@@ -165,8 +165,8 @@ class GateSelfProofTest {
 
     @Test
     void traceVersionDifferenceIsReportedFirst() {
-        LoadTrace left = new LoadTrace("1", List.of("DISCOVER"), List.of(), List.of(), List.of(), List.of());
-        LoadTrace right = new LoadTrace("2", List.of("DISCOVER"), List.of(), List.of(), List.of(), List.of());
+        LoadTrace left = new LoadTrace("1", List.of(), List.of("DISCOVER"), List.of(), List.of(), List.of(), List.of());
+        LoadTrace right = new LoadTrace("2", List.of(), List.of("DISCOVER"), List.of(), List.of(), List.of(), List.of());
 
         TraceDiffer.Divergence divergence = TraceDiffer.firstDivergence(left, right).orElseThrow();
 

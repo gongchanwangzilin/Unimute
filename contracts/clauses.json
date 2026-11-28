@@ -393,6 +393,37 @@
           "ref": "dev.unimute.contract.GateSelfProofTest#gateImplementationItselfIsFrozen"
         }
       ]
+    },
+    {
+      "id": "CLS-025",
+      "title": "trace 必须记录输入事实，并由校验器强制语义约束",
+      "statement": "trace 的 inputs 必须记录每份制品的文件名、内容 sha256、字节数、模组标识、版本与依赖声明（全部取自 UMIR），按 modId 升序；单份 trace 必须通过 TraceValidator：阶段序列符合契约表、TICK 数与 ticks 数一致、ticks 序号 0 起连号且 digest 能由该 tick 实际分发出去的条目重算、注册表按 (slot, modId) 升序且无重复、REFUSED 事件与 refusals 一一对应且停在 CONVERT/PREFLIGHT。只靠 schema description 描述的约束不算约束。",
+      "enforcedBy": [
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.host.TraceValidatorTest#cleanTraceHasNoProblems"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.host.TraceValidatorTest#skippedTickNumberIsRejected"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.host.TraceValidatorTest#tamperedDispatchSubjectBreaksTheTickDigest"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.host.TraceValidatorTest#reversedRegistryIsRejected"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.host.RealArtifactTraceTest#harmlessMetadataChangeKeepsTheTraceIdentical"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.host.RuntimeKernelTest#runsTheFixtureThroughEveryPhaseAndRecordsThePlan"
+        }
+      ]
     }
   ]
 }

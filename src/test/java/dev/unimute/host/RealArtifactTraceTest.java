@@ -118,8 +118,15 @@ class RealArtifactTraceTest {
         LoadTrace after = runKernel(patched, host);
 
         assertTrue(!sha256(original).equals(sha256(patched)), "patch 必须真的改动了制品字节，否则这条断言没意义");
-        assertEquals(before.canonicalJson(), after.canonicalJson(),
-                "描述与显示名是契约无关字段：trace 不得变化（trace 不记录整个 jar）");
+        assertEquals(before.inputs().get(0).sha256(), sha256(original));
+        assertTrue(!before.canonicalJson().equals(after.canonicalJson()),
+                "制品字节变了，inputs 的 sha256 必须跟着变（第十轮：trace 要覆盖内容，不只是声明形状）");
+        assertEquals(before.phases(), after.phases(), "契约无关字段不得影响阶段序列");
+        assertEquals(before.events(), after.events(), "契约无关字段不得影响事件分发序列");
+        assertEquals(before.registry(), after.registry(), "契约无关字段不得影响注册表");
+        assertEquals(before.ticks(), after.ticks(), "契约无关字段不得影响 tick 摘要");
+        assertEquals(before.inputs().get(0).modId(), after.inputs().get(0).modId(),
+                "描述与显示名不改变模组标识，inputs 的身份部分必须一致");
     }
 
     @Test
@@ -134,9 +141,18 @@ class RealArtifactTraceTest {
         TraceDiffer.Divergence divergence =
                 TraceDiffer.firstDivergence(before, after).orElseThrow();
 
-        assertEquals("events", divergence.section(), "模组标识是契约相关字段：第一处分歧必须落在事件序列");
+        assertEquals("inputs", divergence.section(),
+                "模组标识是契约相关字段，且制品字节也变了：第一处分歧落在 inputs: " + divergence.describe());
         assertTrue(divergence.expected().contains("cloth_config"), divergence.expected());
         assertTrue(divergence.actual().contains("cloth_confiy"), divergence.actual());
+
+        // 把 inputs 对齐后，差异必须继续出现在事件序列里——证明契约相关改动不止于哈希
+        LoadTrace left = new LoadTrace(before.traceVersion(), after.inputs(), before.phases(), before.events(),
+                before.refusals(), before.registry(), before.ticks());
+        TraceDiffer.Divergence events = TraceDiffer.firstDivergence(left, after).orElseThrow();
+        assertEquals("events", events.section(), "对齐 inputs 之后第一处分歧必须落在事件序列");
+        assertTrue(events.expected().contains("cloth_config"), events.expected());
+        assertTrue(events.actual().contains("cloth_confiy"), events.actual());
     }
 
     private static LoadTrace traceOf(RuntimeKernel.Outcome outcome) {

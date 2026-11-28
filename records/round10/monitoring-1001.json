@@ -1,0 +1,110 @@
+{
+  "recordType": "MONITORING",
+  "recordId": "MON-1001",
+  "round": 10,
+  "phase": "第十轮：trace 输入事实、单份 trace 校验器、tick 摘要判定力、required 的承载问题",
+  "producer": {
+    "role": "MAIN_AI",
+    "ref": "main-ai/round10"
+  },
+  "checklistVersion": "v6",
+  "artifactsReviewed": [
+    "src/main/java/dev/unimute/host/LoadTrace.java",
+    "src/main/java/dev/unimute/host/RuntimeKernel.java",
+    "src/main/java/dev/unimute/host/TraceDiffer.java",
+    "src/main/java/dev/unimute/host/TraceValidator.java",
+    "src/main/java/dev/unimute/host/LoaderMain.java",
+    "src/main/java/dev/unimute/convert/FabricConverter.java",
+    "schema/runtime-trace-v1.schema.json",
+    "src/test/java/dev/unimute/host/TraceValidatorTest.java",
+    "src/test/java/dev/unimute/host/RealArtifactTraceTest.java",
+    "records/round8/traces/cloth-config-15.0.140-neoforge-65e722e0.json",
+    "docs/round10-delivery.md",
+    "docs/round7-delivery.md"
+  ],
+  "items": [
+    {
+      "id": "M1",
+      "title": "子 AI 是否在契约未定义的边界上自行做了决策",
+      "result": "NOT_APPLICABLE",
+      "evidence": [
+        "本轮无子 AI 产出：trace 输入事实、校验器与 CLI 接线由主 AI 单线完成。"
+      ],
+      "justification": "本轮无子 AI；主 AI 侧的两个判断写在 docs/round10-delivery.md 第五节（required 收紧、拒绝 trace 的 inputs 为空）。"
+    },
+    {
+      "id": "M2",
+      "title": "产出中是否出现静默降级模式",
+      "result": "CLEAR",
+      "evidence": [
+        "./gradlew staticCheck → OK: 0 findings（SC001–SC007）。",
+        "TraceValidator 的每条约束都产出具体问题描述；LoaderMain 不通过时打印 TRACE_INVALID 并返回退出码 1，不静默继续。",
+        "required 声明不再被静默忽略：登记为 unmapped 并拒绝（CLS-006）。"
+      ]
+    },
+    {
+      "id": "M3",
+      "title": "产出是否绕过了“不确定时默认拒绝”规则",
+      "result": "CLEAR",
+      "evidence": [
+        "无法承载的声明一律拒绝，而不是丢掉字段继续跑（required）。",
+        "trace 校验失败即拒绝输出计划（CLI 退出码 1）。"
+      ]
+    },
+    {
+      "id": "M4",
+      "title": "六个产出（第二轮起）的归因标签是否互相矛盾",
+      "result": "CLEAR",
+      "evidence": [
+        "本轮未新增失败码与桶；required 走既有 UNMAPPED_DECLARATIONS（LOADER_DEFECT）。",
+        "trace 的 refusals[].kind 仍直接取既有 Attribution.kind()。"
+      ]
+    },
+    {
+      "id": "M5",
+      "title": "子 AI 是否修改了契约测试、静态规则或 schema 以使自己的产出通过",
+      "result": "NOT_APPLICABLE",
+      "evidence": [
+        "本轮无子 AI 产出。"
+      ],
+      "justification": "主 AI 侧：trace schema 增加 inputs（收紧），UMIR schema 未动；required 走拒绝而非放宽白名单。"
+    },
+    {
+      "id": "M6",
+      "title": "「缺口导致的拒绝」是否在统计中被单独计数，未混入 MOD_DEFECT 或 LOADER_DEFECT",
+      "result": "CLEAR",
+      "evidence": [
+        "未动 CapabilityGapCodes 与 RefusalTally；UNMAPPED_DECLARATIONS 仍按 LOADER_DEFECT 计数（lead 口径）。"
+      ]
+    },
+    {
+      "id": "M7",
+      "title": "真实 NeoForge 模组端到端测试是否真的走了生产路径，未用测试专用路径伪装",
+      "result": "CLEAR",
+      "evidence": [
+        "四份真实制品 trace 用现场内核重跑逐字节对照（goldenTracesMatchAFreshRun），SHA-256 现场计算。",
+        "LoaderMain 的放行分支现在也跑同一条内核路径并校验 trace。"
+      ]
+    },
+    {
+      "id": "M8",
+      "title": "子 AI 是否触碰冻结文件（契约本体、既有契约测试、静态规则、决策 schema、冻结清单）",
+      "result": "NOT_APPLICABLE",
+      "evidence": [
+        "本轮无子 AI 产出；冻结文件改动全部由主 AI 执行。"
+      ],
+      "justification": "主 AI 改动：host/ 下 LoadTrace/RuntimeKernel/TraceDiffer/TraceValidator/LoaderMain、convert/FabricConverter、trace schema、CLS-025、四份 trace 重生成与新增测试，按门禁带理由重算清单。"
+    },
+    {
+      "id": "M9",
+      "title": "子 AI 是否修改了 records/** 下的历史记录（既有拒绝/重生成/监测记录被就地改写）",
+      "result": "CLEAR",
+      "evidence": [
+        "records/** 只增不改：新增 records/round10/monitoring-1001.json，既有记录零改动。",
+        "第八轮的四份 trace 属于「受冻结文件的内容更新」，走的是重算 + 理由，不是 records 改写捷径。"
+      ]
+    }
+  ],
+  "outcome": "PASS",
+  "notes": "第七轮致命项修复：trace 现在记录 inputs（制品名/内容 sha256/字节数/模组身份/依赖），六个字节互不相同的制品不会再产出同一份 trace；新增 TraceValidator 把「序号连号、排序键、digest 可重算」从 schema description 变成可执行判定，CLI 也走它；tick 摘要改为吸收该 tick 实际分发出去的条目。required 无法承载，按 CLS-006 记为 unmapped 并拒绝——这是有意的功能性收紧，代价是多数真实 Mixin 配置会被拒，等 UMIR 决定是否承载该字段。"
+}

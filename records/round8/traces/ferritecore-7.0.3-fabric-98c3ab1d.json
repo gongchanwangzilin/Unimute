@@ -4,6 +4,7 @@
   "note" : "由 RealArtifactTraceTest 现场重跑逐字节对照：trace 段必须与重跑结果一致。制品本体不入库。",
   "trace" : {
     "traceVersion" : "1",
+    "inputs" : [ ],
     "phases" : [ "DISCOVER", "CONVERT" ],
     "events" : [ {
       "phase" : "DISCOVER",
@@ -19,7 +20,7 @@
       "kind" : "LOADER_DEFECT",
       "clause" : "CLS-006",
       "subject" : "ferritecore-7.0.3-fabric.jar",
-      "detail" : "存在 95 条 v1 无法转换的声明，按 CLS-006 拒绝加载: environment @ fabric.mod.json#/environment"
+      "detail" : "存在 106 条 v1 无法转换的声明，按 CLS-006 拒绝加载: environment @ fabric.mod.json#/environment"
     } ],
     "registry" : [ ],
     "ticks" : [ ]

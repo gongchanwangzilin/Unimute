@@ -95,7 +95,14 @@ public final class LoaderMain {
 
         return switch (LoaderPipeline.loadAgainstHostJar(modJars, hostJar)) {
             case LoaderPipeline.Verdict.Planned planned -> {
+                LoadTrace trace = traceOf(RuntimeKernel.run(modJars, hostJar, TRACE_TICKS));
+                List<String> traceProblems = TraceValidator.problems(trace);
+                if (!traceProblems.isEmpty()) {
+                    err.println("TRACE_INVALID " + String.join(" | ", traceProblems));
+                    yield EXIT_REFUSED;
+                }
                 printPlanned(planned, out);
+                out.println("traceFingerprint: " + trace.fingerprint());
                 yield EXIT_PLANNED;
             }
             case LoaderPipeline.Verdict.Refused refused -> {
@@ -109,6 +116,19 @@ public final class LoaderMain {
         err.println("错误: " + problem);
         err.print(USAGE);
         return EXIT_USAGE;
+    }
+
+    /** 生产入口跑的 tick 次数：固定值保证同一输入产出的 trace 逐字节相同。 */
+    static final int TRACE_TICKS = 2;
+
+    private static LoadTrace traceOf(RuntimeKernel.Outcome outcome) {
+        if (outcome instanceof RuntimeKernel.Outcome.Traced traced) {
+            return traced.trace();
+        }
+        if (outcome instanceof RuntimeKernel.Outcome.Refused refused) {
+            return refused.trace();
+        }
+        throw new IllegalStateException("内核返回了未登记的结果类型: " + outcome);
     }
 
     private static void printPlanned(LoaderPipeline.Verdict.Planned planned, PrintStream out) {

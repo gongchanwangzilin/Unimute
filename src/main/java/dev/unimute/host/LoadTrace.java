@@ -27,6 +27,7 @@ import java.util.Objects;
  */
 public record LoadTrace(
         String traceVersion,
+        List<TraceInputs> inputs,
         List<String> phases,
         List<TraceEvent> events,
         List<RefusalEntry> refusals,
@@ -37,11 +38,57 @@ public record LoadTrace(
 
     public LoadTrace {
         Objects.requireNonNull(traceVersion, "traceVersion");
+        inputs = List.copyOf(Objects.requireNonNull(inputs, "inputs"));
         phases = List.copyOf(Objects.requireNonNull(phases, "phases"));
         events = List.copyOf(Objects.requireNonNull(events, "events"));
         refusals = List.copyOf(Objects.requireNonNull(refusals, "refusals"));
         registry = List.copyOf(Objects.requireNonNull(registry, "registry"));
         ticks = List.copyOf(Objects.requireNonNull(ticks, "ticks"));
+    }
+
+    /**
+     * 一份制品的输入事实：文件名、内容哈希、字节数与声明出来的身份/依赖。
+     * 这些字段全部来自现成的 {@code UmIr}，不新解析任何东西；它们进 trace 是因为
+     * 「同一输入 ⇒ 同一 trace」里的「输入」必须包含制品内容与声明，而不只是声明形状（第十轮致命项）。
+     */
+    public record TraceInputs(
+            String fileName,
+            String sha256,
+            long sizeBytes,
+            String modId,
+            String version,
+            List<TraceDependency> dependencies) {
+
+        public TraceInputs {
+            Objects.requireNonNull(fileName, "inputs.fileName");
+            Objects.requireNonNull(sha256, "inputs.sha256");
+            Objects.requireNonNull(modId, "inputs.modId");
+            Objects.requireNonNull(version, "inputs.version");
+            dependencies = List.copyOf(Objects.requireNonNull(dependencies, "inputs.dependencies"));
+        }
+
+        public String render() {
+            StringBuilder text =
+                    new StringBuilder(fileName + "|" + sha256 + "|" + sizeBytes + "|" + modId + "|" + version);
+            for (TraceDependency dependency : dependencies) {
+                text.append("|dep:").append(dependency.render());
+            }
+            return text.toString();
+        }
+    }
+
+    /** 一条依赖声明：谁、哪种依赖、版本范围、出自制品哪里。 */
+    public record TraceDependency(String modId, String kind, String versionRange, String origin) {
+        public TraceDependency {
+            Objects.requireNonNull(modId, "dependency.modId");
+            Objects.requireNonNull(kind, "dependency.kind");
+            Objects.requireNonNull(versionRange, "dependency.versionRange");
+            Objects.requireNonNull(origin, "dependency.origin");
+        }
+
+        public String render() {
+            return modId + ":" + kind + ":" + versionRange + "@" + origin;
+        }
     }
 
     /** 一次事件分发：发生在哪个阶段、分发的是什么、分发给谁。 */
@@ -115,6 +162,23 @@ public record LoadTrace(
         ObjectMapper mapper = new ObjectMapper();
         ObjectNode root = mapper.createObjectNode();
         root.put("traceVersion", traceVersion);
+        ArrayNode inputArray = root.putArray("inputs");
+        for (TraceInputs input : inputs) {
+            ObjectNode node = inputArray.addObject();
+            node.put("fileName", input.fileName());
+            node.put("sha256", input.sha256());
+            node.put("sizeBytes", input.sizeBytes());
+            node.put("modId", input.modId());
+            node.put("version", input.version());
+            ArrayNode dependencies = node.putArray("dependencies");
+            for (TraceDependency dependency : input.dependencies()) {
+                ObjectNode dep = dependencies.addObject();
+                dep.put("modId", dependency.modId());
+                dep.put("kind", dependency.kind());
+                dep.put("versionRange", dependency.versionRange());
+                dep.put("origin", dependency.origin());
+            }
+        }
         ArrayNode phaseArray = root.putArray("phases");
         phases.forEach(phaseArray::add);
         ArrayNode eventArray = root.putArray("events");
@@ -155,6 +219,22 @@ public record LoadTrace(
      * 字段缺失不是「空值」而是结构错误，直接拒绝——读进来却不能比对的 trace 没有意义。
      */
     public static LoadTrace fromJson(JsonNode json) {
+        List<TraceInputs> inputs = new ArrayList<>();
+        json.path("inputs").forEach(node -> {
+            List<TraceDependency> dependencies = new ArrayList<>();
+            node.path("dependencies").forEach(dep -> dependencies.add(new TraceDependency(
+                    dep.path("modId").asText(),
+                    dep.path("kind").asText(),
+                    dep.path("versionRange").asText(),
+                    dep.path("origin").asText())));
+            inputs.add(new TraceInputs(
+                    node.path("fileName").asText(),
+                    node.path("sha256").asText(),
+                    node.path("sizeBytes").asLong(0),
+                    node.path("modId").asText(),
+                    node.path("version").asText(),
+                    dependencies));
+        });
         List<String> phases = new ArrayList<>();
         json.path("phases").forEach(node -> phases.add(node.asText()));
         List<TraceEvent> events = new ArrayList<>();
@@ -180,7 +260,7 @@ public record LoadTrace(
         if (version.isEmpty()) {
             throw new IllegalArgumentException("trace 缺少 traceVersion，无法判定它是哪一版格式");
         }
-        return new LoadTrace(version, phases, events, refusals, registry, ticks);
+        return new LoadTrace(version, inputs, phases, events, refusals, registry, ticks);
     }
 
     /** 规范化文本：固定键序、LF 换行、两空格缩进；两次运行必须逐字节相同。 */
@@ -188,6 +268,27 @@ public record LoadTrace(
         StringBuilder text = new StringBuilder();
         text.append("{\n");
         text.append("  \"traceVersion\": ").append(quote(traceVersion)).append(",\n");
+        text.append("  \"inputs\": [");
+        for (int index = 0; index < inputs.size(); index++) {
+            TraceInputs input = inputs.get(index);
+            text.append(index == 0 ? "\n" : ",\n");
+            text.append("    {\"fileName\": ").append(quote(input.fileName()))
+                    .append(", \"sha256\": ").append(quote(input.sha256()))
+                    .append(", \"sizeBytes\": ").append(input.sizeBytes())
+                    .append(", \"modId\": ").append(quote(input.modId()))
+                    .append(", \"version\": ").append(quote(input.version()))
+                    .append(", \"dependencies\": [");
+            for (int dep = 0; dep < input.dependencies().size(); dep++) {
+                TraceDependency dependency = input.dependencies().get(dep);
+                text.append(dep == 0 ? "" : ", ");
+                text.append("{\"modId\": ").append(quote(dependency.modId()))
+                        .append(", \"kind\": ").append(quote(dependency.kind()))
+                        .append(", \"versionRange\": ").append(quote(dependency.versionRange()))
+                        .append(", \"origin\": ").append(quote(dependency.origin())).append("}");
+            }
+            text.append("]}");
+        }
+        text.append(inputs.isEmpty() ? "],\n" : "\n  ],\n");
         text.append("  \"phases\": [");
         for (int index = 0; index < phases.size(); index++) {
             text.append(index == 0 ? "" : ", ").append(quote(phases.get(index)));

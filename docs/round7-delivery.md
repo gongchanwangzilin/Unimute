@@ -68,7 +68,7 @@ ContractIntegrityTest    → 冻结清单 1.2.22 → 1.2.23；新增 4 项、变
 ### 真实 trace（同一 fixture，tick×2）
 
 ```
-$ java ... TraceDemo
+$ java -cp <build/classes + jackson> TraceDemo   # 一次性验证程序，跑完即删，不在仓库里
 fingerprint=93dd94c84bb91cf7d427c26737cc88a30d38b26cf93b8dc53882987d4e05f4bb
 {
   "traceVersion": "1",
@@ -114,3 +114,10 @@ fingerprint=93dd94c84bb91cf7d427c26737cc88a30d38b26cf93b8dc53882987d4e05f4bb
 | `docs/runtime-contract-v1.md` + `CLS-018…CLS-022` | 契约正文与可执行条款 |
 | `RuntimeKernelTest` + fixture | 六条用例（阶段、确定性、分歧定位、无时间戳/绝对路径、非法转移、三分法归因） |
 | 本文件所在提交 | 监测记录与交付清单、最终重算 |
+
+## 勘误（第十轮人工复核）
+
+1. 上面「真实 trace」一节的 `TraceDemo` 是一次性验证程序，**不在仓库里**（跑完即删）。命令写成了 `$ java ... TraceDemo`，
+   容易读成仓库内可复现脚本；实际复现方式是 `RuntimeKernelTest` / `RealArtifactTraceTest`。
+2. 冻结文件清单里 `ModJarBuilder` 写成了「只追加一个构造方法」，实际还改动了既有 `allFixtureClasses()` 名单一行。
+   按实际改动更正，不写宽。

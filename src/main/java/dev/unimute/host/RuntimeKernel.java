@@ -44,6 +44,7 @@ public final class RuntimeKernel {
     private final List<LoadTrace.TraceEvent> events = new ArrayList<>();
     private final List<LoadTrace.TickDigest> tickDigests = new ArrayList<>();
     private final List<LoadTrace.RefusalEntry> refusals = new ArrayList<>();
+    private List<LoadTrace.TraceInputs> inputs = List.of();
     private List<LoadTrace.RegistryEntry> registry = List.of();
 
     public static Outcome run(List<Path> modJars, Path hostJar, int ticks) throws IOException {
@@ -92,6 +93,7 @@ public final class RuntimeKernel {
         // 到这里为止放行；下面的阶段不会再产生拒绝，计划一旦冻结就是确定的。
 
         machine.enter(Phase.PLAN);
+        inputs = collectInputs(sortedMods);
         registry = freezePlan(accepted.plan());
         for (LoadTrace.RegistryEntry entry : registry) {
             events.add(new LoadTrace.TraceEvent(Phase.PLAN.name(), "SLOT_FROZEN", entry.slot()));
@@ -109,16 +111,53 @@ public final class RuntimeKernel {
 
         for (int tick = 0; tick < ticks; tick++) {
             machine.enter(Phase.TICK);
+            List<String> dispatched = new ArrayList<>();
             for (LoadTrace.RegistryEntry entry : registry) {
                 events.add(new LoadTrace.TraceEvent(Phase.TICK.name(), "DISPATCH", entry.key()));
+                dispatched.add(entry.key());
             }
-            tickDigests.add(new LoadTrace.TickDigest(tick, stateDigest(tick)));
+            tickDigests.add(new LoadTrace.TickDigest(tick, tickDigest(tick, dispatched)));
         }
 
         machine.enter(Phase.SHUTDOWN);
         events.add(new LoadTrace.TraceEvent(Phase.SHUTDOWN.name(), "CLOSE", "registry=" + registry.size()));
 
         return new Outcome.Traced(trace(), modIds);
+    }
+
+    /**
+     * 输入事实：制品名/哈希/字节数 + 模组身份 + 依赖声明，全部取自现成的 UMIR。
+     * 排序固定（modId → 依赖 modId → 依赖种类 → 版本范围），保证同一输入两次运行的次序一致。
+     */
+    private static List<LoadTrace.TraceInputs> collectInputs(List<UmIr.Mod> sortedMods) {
+        List<LoadTrace.TraceInputs> collected = new ArrayList<>();
+        for (UmIr.Mod mod : sortedMods) {
+            List<UmIr.Dependency> dependencies = new ArrayList<>(mod.dependencies());
+            dependencies.sort((left, right) -> {
+                int byId = left.modId().compareTo(right.modId());
+                if (byId != 0) {
+                    return byId;
+                }
+                int byKind = left.kind().compareTo(right.kind());
+                return byKind != 0 ? byKind : left.versionRange().compareTo(right.versionRange());
+            });
+            List<LoadTrace.TraceDependency> rendered = new ArrayList<>();
+            for (UmIr.Dependency dependency : dependencies) {
+                rendered.add(new LoadTrace.TraceDependency(
+                        dependency.modId(),
+                        dependency.kind().name(),
+                        dependency.versionRange(),
+                        dependency.origin().path() + "#" + dependency.origin().pointer()));
+            }
+            collected.add(new LoadTrace.TraceInputs(
+                    mod.artifact().fileName(),
+                    mod.artifact().sha256(),
+                    mod.artifact().sizeBytes(),
+                    mod.mod().id(),
+                    mod.mod().version(),
+                    rendered));
+        }
+        return List.copyOf(collected);
     }
 
     /** 静态计划 → 注册表快照：插槽按名称排序，同一插槽的占用按 modId 排序。 */
@@ -160,17 +199,11 @@ public final class RuntimeKernel {
     }
 
     /**
-     * tick 后的状态摘要：由「tick 序号 + 当前注册表 + 本 tick 分发条数」算出，不含时间与随机数，
-     * 同一状态必然得到同一摘要；状态变了摘要必然变。
+     * tick 摘要：吸收**本 tick 实际分发出去的条目**（而不是注册表快照的纯函数），
+     * 因此分发顺序、条数、成员任何一处变化都会改变摘要；不含时间与随机数。
      */
-    private String stateDigest(int tick) {
-        StringBuilder state = new StringBuilder();
-        state.append(tick).append('|');
-        for (LoadTrace.RegistryEntry entry : registry) {
-            state.append(entry.render()).append('|');
-        }
-        state.append("dispatched=").append(registry.size());
-        return LoadTrace.sha256(state.toString());
+    static String tickDigest(int tick, List<String> dispatchedThisTick) {
+        return LoadTrace.sha256("tick=" + tick + "|" + String.join(",", dispatchedThisTick));
     }
 
     /** 把一次拒绝变成可比的运行结果：一条 REFUSED 事件 + 结构化记录，阶段序列停在当前阶段。 */
@@ -189,6 +222,6 @@ public final class RuntimeKernel {
 
     private LoadTrace trace() {
         List<String> phases = machine.entered().stream().map(Phase::name).toList();
-        return new LoadTrace(LoadTrace.TRACE_VERSION, phases, events, refusals, registry, tickDigests);
+        return new LoadTrace(LoadTrace.TRACE_VERSION, inputs, phases, events, refusals, registry, tickDigests);
     }
 }

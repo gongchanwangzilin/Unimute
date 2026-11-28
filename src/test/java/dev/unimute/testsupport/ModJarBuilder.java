@@ -45,7 +45,6 @@ public final class ModJarBuilder {
 
     public static final String MINIMAL_MIXIN_CONFIG = """
             {
-              "required": true,
               "package": "com.example.mixin",
               "mixins": ["ExampleMixin"]
             }
@@ -68,7 +67,6 @@ public final class ModJarBuilder {
 
     public static final String OTHER_MIXIN_CONFIG = """
             {
-              "required": true,
               "package": "com.example.other.mixin",
               "mixins": ["OtherMixin"]
             }
@@ -104,8 +102,7 @@ public final class ModJarBuilder {
                 """));
         entries.put("examplemod.mixins.json", utf8("""
                 {
-                  "required": true,
-                  "package": "com.example.mixin",
+                    "package": "com.example.mixin",
                   "mixins": ["InjectMixin"]
                 }
                 """));

@@ -4,6 +4,7 @@
   "note" : "由 RealArtifactTraceTest 现场重跑逐字节对照：trace 段必须与重跑结果一致。制品本体不入库。",
   "trace" : {
     "traceVersion" : "1",
+    "inputs" : [ ],
     "phases" : [ "DISCOVER", "CONVERT" ],
     "events" : [ {
       "phase" : "DISCOVER",

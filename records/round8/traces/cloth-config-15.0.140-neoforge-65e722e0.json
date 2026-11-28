@@ -4,6 +4,19 @@
   "note" : "由 RealArtifactTraceTest 现场重跑逐字节对照：trace 段必须与重跑结果一致。制品本体不入库。",
   "trace" : {
     "traceVersion" : "1",
+    "inputs" : [ {
+      "fileName" : "cloth-config-15.0.140-neoforge.jar",
+      "sha256" : "65e722e0d98431a07c45f8bdd8d529a217cc8c175fde1740248bd5c1b4f3c0d4",
+      "sizeBytes" : 1163890,
+      "modId" : "cloth_config",
+      "version" : "15.0.140",
+      "dependencies" : [ {
+        "modId" : "neoforge",
+        "kind" : "REQUIRED",
+        "versionRange" : "[21.0.110-beta,)",
+        "origin" : "META-INF/neoforge.mods.toml##[[dependencies.cloth_config]] line 17"
+      } ]
+    } ],
     "phases" : [ "DISCOVER", "CONVERT", "PREFLIGHT", "PLAN", "REGISTER", "INIT", "TICK", "TICK", "SHUTDOWN" ],
     "events" : [ {
       "phase" : "DISCOVER",
@@ -26,10 +39,10 @@
     "registry" : [ ],
     "ticks" : [ {
       "tick" : 0,
-      "digest" : "4a9391e7f24ee65314f838cc7a01b310e656d0f6f73cfb275883ab279c9ca2cf"
+      "digest" : "ebcd4dc83c9d6f9a4be74be88df98bf918782a7e24c0828078144b70e574be46"
     }, {
       "tick" : 1,
-      "digest" : "4853fddf8231af8cb338414c85e6d4a671c9c819739f4e9823ec0e0f75cf72c9"
+      "digest" : "01b1126cc8e2ed587313d7928dd6b630e6dfa8b8e6247bc93a79a87b8b996904"
     } ]
   }
 }

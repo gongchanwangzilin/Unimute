@@ -7,6 +7,7 @@
   "additionalProperties": false,
   "required": [
     "traceVersion",
+    "inputs",
     "phases",
     "events",
     "refusals",
@@ -16,6 +17,13 @@
   "properties": {
     "traceVersion": {
       "const": "1"
+    },
+    "inputs": {
+      "description": "输入事实：制品名、内容哈希、字节数、模组身份与依赖声明。它们是「同一输入 ⇒ 同一 trace」里的输入，缺了它们，六个字节互不相同的制品会产出同一份 trace（第十轮致命项）。",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/input"
+      }
     },
     "phases": {
       "description": "按进入顺序记录的生命周期阶段，重复的 TICK 逐条记录。",
@@ -175,6 +183,80 @@
             "type": "string",
             "pattern": "^[0-9a-f]{64}$"
           }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "fileName",
+        "sha256",
+        "sizeBytes",
+        "modId",
+        "version",
+        "dependencies"
+      ],
+      "properties": {
+        "fileName": {
+          "type": "string",
+          "pattern": "^[^/\\\\]+$"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "modId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "dependencies": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/dependency"
+          }
+        }
+      }
+    },
+    "dependency": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "modId",
+        "kind",
+        "versionRange",
+        "origin"
+      ],
+      "properties": {
+        "modId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "REQUIRED",
+            "RECOMMENDS",
+            "SUGGESTS",
+            "BREAKS",
+            "CONFLICTS"
+          ]
+        },
+        "versionRange": {
+          "type": "string"
+        },
+        "origin": {
+          "type": "string",
+          "minLength": 1
         }
       }
     }

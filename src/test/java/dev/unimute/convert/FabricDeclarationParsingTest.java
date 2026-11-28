@@ -418,12 +418,12 @@ class FabricDeclarationParsingTest {
                 .json(
                         "zeta.mixins.json",
                         """
-                        {"required": true, "package": "com.example.other.mixin", "mixins": ["OtherMixin"]}
+                        {"package": "com.example.other.mixin", "mixins": ["OtherMixin"]}
                         """)
                 .json(
                         "alpha.mixins.json",
                         """
-                        {"required": true, "package": "com.example.mixin", "mixins": ["ExampleMixin"]}
+                        {"package": "com.example.mixin", "mixins": ["ExampleMixin"]}
                         """)
                 .classEntry("com.example.other.mixin.OtherMixin")
                 .classEntry("com.example.mixin.ExampleMixin")
@@ -471,7 +471,7 @@ class FabricDeclarationParsingTest {
                 .json(
                         "examplemod.mixins.json",
                         """
-                        {"required": true, "package": "com.example.mixin", "mixins": ["ZebraMixin", "AntMixin"]}
+                        {"package": "com.example.mixin", "mixins": ["ZebraMixin", "AntMixin"]}
                         """)
                 .classAt("dev.unimute.convert.FabricFixtures$ZebraMixin", "com/example/mixin/ZebraMixin.class")
                 .classAt("dev.unimute.convert.FabricFixtures$AntMixin", "com/example/mixin/AntMixin.class")
@@ -505,7 +505,7 @@ class FabricDeclarationParsingTest {
                 .json(
                         "examplemod.mixins.json",
                         """
-                        {"required": true, "package": "com.example.mixin", "mixins": ["GhostMixin"]}
+                        {"package": "com.example.mixin", "mixins": ["GhostMixin"]}
                         """)
                 .write(directory);
 

@@ -60,7 +60,7 @@ public final class FabricConverter {
     private static final Set<String> DEPENDENCY_SECTION_KEYS =
             Set.of("depends", "recommends", "suggests", "breaks", "conflicts");
 
-    private static final Set<String> MIXIN_CONFIG_SUPPORTED_KEYS = Set.of("package", "mixins", "required");
+    private static final Set<String> MIXIN_CONFIG_SUPPORTED_KEYS = Set.of("package", "mixins");
 
     private record SlotContract(UmIr.Slot slot, String methodName, String descriptor, String sourceInterface) {}
 

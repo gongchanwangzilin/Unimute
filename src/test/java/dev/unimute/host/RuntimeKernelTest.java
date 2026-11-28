@@ -56,6 +56,8 @@ class RuntimeKernelTest {
         assertEquals(List.of(), JsonSchemaLite.validate(
                         REPOSITORY_ROOT.resolve("schema/runtime-trace-v1.schema.json"), traced.trace().toJson()),
                 "trace 必须符合 schema/runtime-trace-v1.schema.json");
+        assertEquals(List.of(), TraceValidator.problems(traced.trace()),
+                "trace 必须通过语义校验器（序号/排序/摘要可重算）");
     }
 
     @Test
@@ -89,14 +91,33 @@ class RuntimeKernelTest {
                         RuntimeKernel.Outcome.Traced.class, RuntimeKernel.run(List.of(inject), host, 1))
                 .trace();
 
-        TraceDiffer.Divergence divergence =
-                TraceDiffer.firstDivergence(baseline, changed).orElseThrow();
+        // 两个制品的字节不同：第一处分歧必须落在 inputs（制品哈希），而不是被下游事件淹没
+        TraceDiffer.Divergence inputs = TraceDiffer.firstDivergence(baseline, changed).orElseThrow();
+        assertEquals("inputs", inputs.section(), "制品字节不同时第一处分歧必须是 inputs: " + inputs.describe());
+        assertTrue(inputs.expected().contains(baseline.inputs().get(0).sha256()), inputs.expected());
+        assertTrue(inputs.actual().contains(changed.inputs().get(0).sha256()), inputs.actual());
 
-        assertEquals("registry", divergence.section(), "只改一处注册时第一处分歧必须在注册表");
-        assertEquals(0, divergence.index());
-        assertTrue(divergence.expected().endsWith("|OVERWRITE"), divergence.expected());
-        assertTrue(divergence.actual().endsWith("|INJECT"), divergence.actual());
-        assertTrue(divergence.describe().contains("第一处分歧"), divergence.describe());
+        // 只改一处注册（结构与输入都相同）时，第一处分歧必须落在 registry 并给出双方值
+        LoadTrace sameInputsDifferentRegistry = new LoadTrace(
+                baseline.traceVersion(),
+                baseline.inputs(),
+                baseline.phases(),
+                baseline.events(),
+                baseline.refusals(),
+                List.of(new LoadTrace.RegistryEntry(
+                        baseline.registry().get(0).slot(),
+                        baseline.registry().get(0).modId(),
+                        baseline.registry().get(0).member(),
+                        "INJECT")),
+                baseline.ticks());
+
+        TraceDiffer.Divergence registry =
+                TraceDiffer.firstDivergence(baseline, sameInputsDifferentRegistry).orElseThrow();
+        assertEquals("registry", registry.section());
+        assertEquals(0, registry.index());
+        assertTrue(registry.expected().endsWith("|OVERWRITE"), registry.expected());
+        assertTrue(registry.actual().endsWith("|INJECT"), registry.actual());
+        assertTrue(registry.describe().contains("第一处分歧"), registry.describe());
     }
 
     @Test

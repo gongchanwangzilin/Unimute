@@ -151,7 +151,8 @@ public final class FabricConverter {
                         "UNMAPPED_DECLARATIONS",
                         jar.fileName(),
                         "存在 " + unmapped.size() + " 条 v1 无法转换的声明，按 CLS-006 拒绝加载: "
-                                + unmapped.get(0).declaration() + " @ " + unmapped.get(0).pointer());
+                                + unmapped.get(0).declaration() + " @ " + unmapped.get(0).pointer()
+                                + " —— 原因: " + unmapped.get(0).reason());
                 return new Outcome.Refused(refusal, Optional.of(ir));
             }
             return new Outcome.Converted(ir);

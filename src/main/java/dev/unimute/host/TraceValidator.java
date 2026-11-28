@@ -42,6 +42,9 @@ public final class TraceValidator {
     }
 
     private static void checkInputs(LoadTrace trace, List<String> problems) {
+        if (trace.inputs().isEmpty()) {
+            problems.add("inputs 不能为空：放行的 trace 必须能说出加载了哪些制品");
+        }
         String previous = "";
         for (LoadTrace.TraceInputs input : trace.inputs()) {
             if (!input.sha256().matches("[0-9a-f]{64}")) {

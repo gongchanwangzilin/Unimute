@@ -2,6 +2,7 @@ package dev.unimute.host;
 
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.failure.RefusalTally;
+import dev.unimute.failure.Refusals;
 import dev.unimute.preflight.MixinPreflight;
 import java.io.IOException;
 import java.io.PrintStream;
@@ -98,7 +99,16 @@ public final class LoaderMain {
                 LoadTrace trace = traceOf(RuntimeKernel.run(modJars, hostJar, TRACE_TICKS));
                 List<String> traceProblems = TraceValidator.problems(trace);
                 if (!traceProblems.isEmpty()) {
-                    err.println("TRACE_INVALID " + String.join(" | ", traceProblems));
+                    LoadRefusal refusal = Refusals.capabilityGap(
+                            "loader-main",
+                            "放行前必须给出自洽的 trace：trace 不自洽说明装配层已经出错",
+                            "CLS-025",
+                            "TRACE_INVALID",
+                            planned.modIds().toString(),
+                            "trace 校验未通过，拒绝放行: " + String.join(" | ", traceProblems));
+                    out.println("REFUSED");
+                    out.println("refusal " + refusal);
+                    out.println("tally CAPABILITY_GAP=1 LOADER_DEFECT=0 MOD_DEFECT=0 MOD_CONFLICT=0 total=1");
                     yield EXIT_REFUSED;
                 }
                 printPlanned(planned, out);

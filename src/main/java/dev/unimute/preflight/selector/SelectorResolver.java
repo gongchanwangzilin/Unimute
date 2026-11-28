@@ -1,0 +1,233 @@
+package dev.unimute.preflight.selector;
+
+import dev.unimute.preflight.host.HostClassIndex;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * 无描述符选择器的两步处理：先分类，再对着宿主结构索引按「方法名 + 参数形态」唯一解析。
+ *
+ * <h2>两步为什么不能合并</h2>
+ *
+ * <p>转换阶段手里只有制品，没有宿主字节码；预检阶段才有 {@link HostClassIndex}。所以：
+ *
+ * <ol>
+ *   <li><b>第一步</b>（{@link #parse(String)}，无宿主）：只判选择器的<b>形态</b>——显式 {@code name(descriptor)}、
+ *       缺描述符的 {@code name}、正则 {@code /pattern/}、还是语法不成立。缺描述符的选择器在这一步<b>不再拒绝</b>，
+ *       而是变成待解析候选；补描述符是猜测，第一阶段绝不补。</li>
+ *   <li><b>第二步</b>（{@link #resolve}，需要宿主索引）：在宿主方法表里按方法名取候选，用参数形态（描述符）
+ *       判定唯一性：唯一命中即放行并给出真实 {@code name+descriptor}；多个同名候选给出 {@link Code#SELECTOR_AMBIGUOUS}
+ *       并<b>列出全部候选</b>；一个都没有给出 {@link Code#SELECTOR_UNRESOLVED}。</li>
+ * </ol>
+ *
+ * <h2>与既有码的分工</h2>
+ *
+ * <p>这两个码回答的是「选择器写得够不够精确」，修复动作在模组侧（补描述符）；它们与插槽注册表的
+ * {@code MIXIN_TARGET_*} 码回答的是「宿主里到底有没有这个成员」，修复动作可能在加载器侧（插槽代数）。
+ * 混用会把两种修复动作压成一枚笼统码——那正是本仓库反复打回过的形态。
+ *
+ * <p>能力边界（写出来而不是省略）：候选只在目标类与其<b>直接父类</b>里取，与
+ * {@code JarInjectionTargetRegistry} 的单层继承口径一致；更上层不在索引内时不推断，落入
+ * {@link Code#SELECTOR_UNRESOLVED} 并写明已探查的层级。正则选择器（{@code /.../}）需要宿主方法表之外的匹配语义，
+ * 本阶段不解释，按未解析处理而不是按名字猜。
+ */
+public final class SelectorResolver {
+
+    /** 选择器解析失败的精确码。 */
+    public enum Code {
+        /** 方法名在宿主里对应多个参数形态：不猜，列出候选让模组侧补描述符。 */
+        SELECTOR_AMBIGUOUS,
+        /** 方法名在已探查的宿主层级里一个候选都没有。 */
+        SELECTOR_UNRESOLVED;
+
+        public String text() {
+            return name();
+        }
+    }
+
+    /** 第一步的形态分类：只描述选择器长什么样，不碰宿主。 */
+    public sealed interface Parsed {
+        /** 显式 {@code name(descriptor)}：不需要宿主解析，原样通过。 */
+        record Explicit(String name, String descriptor) implements Parsed {
+            public String member() {
+                return name + descriptor;
+            }
+        }
+
+        /** 只有方法名，缺描述符：待宿主第二阶段解析。 */
+        record Descriptorless(String name) implements Parsed {}
+
+        /** {@code /pattern/} 形态的正则选择器：v1 不解释。 */
+        record Regex(String pattern) implements Parsed {}
+
+        /** 语法不成立（空串、含空白、括号不闭合等）。 */
+        record Malformed(String text) implements Parsed {}
+    }
+
+    /** 第二步的结果：唯一解析、多候选、无候选，三者互斥且都带证据。 */
+    public sealed interface Resolution {
+        /**
+         * 唯一解析。
+         *
+         * @param member     真实的 {@code name+descriptor}
+         * @param declaredBy 声明该方法的宿主类（目标类自身或其直接父类）
+         */
+        record Unique(String member, String declaredBy) implements Resolution {}
+
+        /**
+         * 同名多候选。
+         *
+         * @param name       选择器里的方法名
+         * @param candidates 全部同名候选（{@code name+descriptor}，升序）
+         */
+        record Ambiguous(String name, List<String> candidates) implements Resolution {
+            public Ambiguous {
+                candidates = List.copyOf(candidates);
+            }
+
+            public Code code() {
+                return Code.SELECTOR_AMBIGUOUS;
+            }
+
+            public String detail() {
+                return "选择器 \"" + name + "\" 在宿主里有 " + candidates.size() + " 个同名候选取法（参数形态不同）: "
+                        + String.join("、", candidates) + "；不按名字猜参数形态，需要模组侧补全方法描述符";
+            }
+        }
+
+        /**
+         * 已探查范围内没有候选。
+         *
+         * @param name      选择器里的方法名
+         * @param reason    已探查到哪一层、为什么仍不成立
+         */
+        record Unresolved(String name, String reason) implements Resolution {
+            public Code code() {
+                return Code.SELECTOR_UNRESOLVED;
+            }
+
+            public String detail() {
+                return "选择器 \"" + name + "\" 无法解析: " + reason;
+            }
+        }
+    }
+
+    private static final String VALUE_TYPE = "\\[*(?:[BCDFIJSZ]|L[^;\\s]+;)";
+    private static final Pattern EXPLICIT = Pattern.compile(
+            "([A-Za-z0-9_$<>]+)(\\((?:\\[*(?:[BCDFIJSZ]|L[^;\\s]+;))*\\)(?:" + VALUE_TYPE + "|V))");
+    private static final Pattern NAME = Pattern.compile("[A-Za-z0-9_$<>]+");
+    private static final String ROOT_CLASS = "java.lang.Object";
+
+    private SelectorResolver() {}
+
+    /** 第一步：分类选择器形态。绝不补描述符、绝不按名字猜成员。 */
+    public static Parsed parse(String selector) {
+        if (selector == null) {
+            throw new IllegalArgumentException("选择器不得为空");
+        }
+        String text = selector.trim();
+        if (text.isEmpty()) {
+            return new Parsed.Malformed(text);
+        }
+        if (text.length() > 1 && text.startsWith("/") && text.endsWith("/")) {
+            return new Parsed.Regex(text.substring(1, text.length() - 1));
+        }
+        if (NAME.matcher(text).matches()) {
+            return new Parsed.Descriptorless(text);
+        }
+        Matcher explicit = EXPLICIT.matcher(text);
+        if (explicit.matches()) {
+            return new Parsed.Explicit(explicit.group(1), explicit.group(2));
+        }
+        return new Parsed.Malformed(text);
+    }
+
+    /**
+     * 第二步：对着宿主结构索引解析选择器。
+     *
+     * <p>显式描述符原样通过（放行判据由插槽注册表负责）；缺描述符的按方法名取候选，唯一才放行。
+     * 正则与畸形选择器不解析：它们的修复动作是重写选择器，不是补描述符。
+     */
+    public static Resolution resolve(HostClassIndex index, String targetClass, String selector) {
+        if (index == null) {
+            throw new IllegalArgumentException("宿主类索引不得为空");
+        }
+        if (targetClass == null || targetClass.isBlank()) {
+            throw new IllegalArgumentException("解析选择器必须给出目标类");
+        }
+        Parsed parsed = parse(selector);
+        if (parsed instanceof Parsed.Explicit explicit) {
+            return new Resolution.Unique(explicit.member(), targetClass.replace('/', '.'));
+        }
+        if (parsed instanceof Parsed.Regex regex) {
+            return new Resolution.Unresolved(
+                    "/" + regex.pattern() + "/",
+                    "正则选择器需要宿主方法表之外的匹配语义，v1 不做正则匹配推断");
+        }
+        if (parsed instanceof Parsed.Malformed malformed) {
+            return new Resolution.Unresolved(malformed.text(), "选择器语法不成立，既不是 name(descriptor) 也不是裸方法名");
+        }
+        Parsed.Descriptorless descriptorless = (Parsed.Descriptorless) parsed;
+        return resolveName(index, targetClass.replace('/', '.'), descriptorless.name());
+    }
+
+    private static Resolution resolveName(HostClassIndex index, String className, String name) {
+        Optional<HostClassIndex.ClassFacts> facts = index.facts(className);
+        if (facts.isEmpty()) {
+            return new Resolution.Unresolved(name, "宿主字节码索引里没有类 " + className);
+        }
+        HostClassIndex.ClassFacts own = facts.get();
+        Resolution ownCandidates = byName(own.methods(), name, className);
+        if (ownCandidates != null) {
+            return ownCandidates;
+        }
+        Optional<String> superName = own.superClassName().filter(candidate -> !ROOT_CLASS.equals(candidate));
+        if (superName.isPresent()) {
+            String parentName = superName.get();
+            Optional<HostClassIndex.ClassFacts> parent = index.facts(parentName);
+            if (parent.isPresent()) {
+                Resolution inherited = byName(parent.get().methods(), name, parentName);
+                if (inherited != null) {
+                    return inherited;
+                }
+                return new Resolution.Unresolved(
+                        name,
+                        "宿主类 " + className + " 与直接父类 " + parentName + " 都没有名为 " + name
+                                + " 的方法；继承推断只做一层（v1 能力边界），更上层不在本次探查范围内");
+            }
+            return new Resolution.Unresolved(
+                    name,
+                    "宿主类 " + className + " 没有名为 " + name + " 的方法，直接父类 " + parentName
+                            + " 不在宿主索引内，无法判定它是否声明在更上层");
+        }
+        return new Resolution.Unresolved(
+                name, "宿主类 " + className + " 没有名为 " + name + " 的方法，且其直接父类为 " + ROOT_CLASS + "（或无父类）");
+    }
+
+    /**
+     * 按方法名取候选并判唯一性。
+     *
+     * @return {@code null} 表示该类一个同名方法都没有，交由调用方继续探查父类
+     */
+    private static Resolution byName(Set<String> methods, String name, String declaredBy) {
+        Set<String> candidates = new TreeSet<>();
+        String prefix = name + "(";
+        for (String method : methods) {
+            if (method.startsWith(prefix)) {
+                candidates.add(method);
+            }
+        }
+        if (candidates.isEmpty()) {
+            return null;
+        }
+        if (candidates.size() == 1) {
+            return new Resolution.Unique(candidates.iterator().next(), declaredBy);
+        }
+        return new Resolution.Ambiguous(name, List.copyOf(new LinkedHashSet<>(candidates)));
+    }
+}

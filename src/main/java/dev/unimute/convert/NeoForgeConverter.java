@@ -2,6 +2,7 @@ package dev.unimute.convert;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.unimute.convert.member.MemberAnnotations;
 import dev.unimute.depend.DependencyMappingResult;
 import dev.unimute.depend.NeoForgeModsToml;
 import dev.unimute.failure.Attribution;
@@ -145,9 +146,11 @@ public final class NeoForgeConverter {
     /**
      * 对 UMIR v1 语义无影响的 Mixin 配置元数据键（白名单，逐条理由见 {@code docs/neo-forge-capabilities.md}）：
      * {@code compatibilityLevel}（Mixin 字节码目标级别）、{@code minVersion}（Mixin 运行时版本下限）、
-     * {@code refmap}（运行期重映射表，UMIR 已把解析后的名称写死，对不上就在预检失败）都不改变注入目标集合。
+     * {@code refmap}（运行期重映射表，UMIR 已把解析后的名称写死，对不上就在预检失败）、
+     * {@code verbose}（只控制 Mixin 自己的调试输出）都不改变注入目标集合。
      */
-    private static final Set<String> MIXIN_CONFIG_IGNORED_KEYS = Set.of("compatibilityLevel", "minVersion", "refmap");
+    private static final Set<String> MIXIN_CONFIG_IGNORED_KEYS =
+            Set.of("compatibilityLevel", "minVersion", "refmap", "verbose");
 
     private static final Map<String, Set<String>> REQUIRED_KEYS =
             Map.of("mods", Set.of("modId", "version"), "mixins", Set.of("config"));
@@ -495,6 +498,14 @@ public final class NeoForgeConverter {
                         MIXIN_SPEC);
                 return;
             }
+            if (!config.isObject()) {
+                refuseModDefect(
+                        "MIXIN_CONFIG_ROOT_NOT_OBJECT",
+                        "Mixin 配置 " + configEntry + " 的根必须是对象（JSON object），实际是 " + config.getNodeType()
+                                + "：数组或标量根没有 package/mixins 可读，是形态错误而不是缺字段",
+                        List.of(configEntry + "#"),
+                        MIXIN_SPEC);
+            }
             rejectUnsupportedMixinKeys(config, configEntry);
 
             JsonNode packageNode = config.get("package");
@@ -527,8 +538,17 @@ public final class NeoForgeConverter {
         /**
          * required 的取值优先级：配置自身的 {@code required} &gt; {@code injectors.defaultRequire} &gt; true。
          * 没有显式声明时等价于 Mixin 的默认值（required=true、defaultRequire=1）。
+         *
+         * <p>{@code injectors} 无论 {@code required} 是否在场都要读：真实语料里
+         * {@code "required": true} 与 {@code "injectors": {"defaultRequire": 1}} 几乎总是同时出现，
+         * 一旦「有 required 就早退」，{@code defaultRequire} 与 {@code injectors} 里的其它键都会被静默丢弃——
+         * 那不是承载，只是把两个独立声明读成了一个。
+         *
+         * <p>UMIR v1 只有一个布尔槽位，因此只承载 {@code defaultRequire} 的两种可表达取值：0（允许跳过）、
+         * 1（要求生效）。其它取值（≥2 的计数要求）记入未映射并按 CLS-006 拒绝，不悄悄折成 true。
          */
         private boolean resolveRequired(JsonNode config, String configEntry) {
+            boolean required = true;
             JsonNode declared = config.get("required");
             if (declared != null) {
                 if (!declared.isBoolean()) {
@@ -538,36 +558,47 @@ public final class NeoForgeConverter {
                             List.of(configEntry + "#/required"),
                             MIXIN_SPEC);
                 }
-                return declared.asBoolean();
+                required = declared.asBoolean();
             }
-            boolean required = true;
             JsonNode injectors = config.get("injectors");
-            if (injectors != null) {
-                if (!injectors.isObject()) {
+            if (injectors == null) {
+                return required;
+            }
+            if (!injectors.isObject()) {
+                refuseModDefect(
+                        "MIXIN_CONFIG_INVALID",
+                        "Mixin 配置 " + configEntry + " 的 injectors 必须是对象",
+                        List.of(configEntry + "#/injectors"),
+                        MIXIN_SPEC);
+            }
+            JsonNode defaultRequire = injectors.get("defaultRequire");
+            if (defaultRequire != null) {
+                if (!defaultRequire.isIntegralNumber()) {
                     refuseModDefect(
                             "MIXIN_CONFIG_INVALID",
-                            "Mixin 配置 " + configEntry + " 的 injectors 必须是对象",
-                            List.of(configEntry + "#/injectors"),
+                            "Mixin 配置 " + configEntry + " 的 injectors.defaultRequire 必须是整数",
+                            List.of(configEntry + "#/injectors/defaultRequire"),
                             MIXIN_SPEC);
                 }
-                JsonNode defaultRequire = injectors.get("defaultRequire");
-                if (defaultRequire != null) {
-                    if (!defaultRequire.isIntegralNumber()) {
-                        refuseModDefect(
-                                "MIXIN_CONFIG_INVALID",
-                                "Mixin 配置 " + configEntry + " 的 injectors.defaultRequire 必须是整数",
-                                List.of(configEntry + "#/injectors/defaultRequire"),
-                                MIXIN_SPEC);
+                int carried = defaultRequire.asInt();
+                if (carried == 0 || carried == 1) {
+                    if (declared == null) {
+                        required = carried != 0;
                     }
-                    required = defaultRequire.asInt() != 0;
+                } else {
+                    unmapped.add(new UmIr.UnmappedDeclaration(
+                            "mixinConfig.injectors.defaultRequire=" + carried + " (" + configEntry + ")",
+                            configEntry + "#/injectors/defaultRequire",
+                            "UMIR v1 的 required 只能承载 defaultRequire∈{0,1}（0=允许跳过、1=要求生效）；"
+                                    + carried + " 是计数要求，v1 无等价表达"));
                 }
-                for (String key : asMap(injectors).keySet()) {
-                    if (!"defaultRequire".equals(key)) {
-                        unmapped.add(new UmIr.UnmappedDeclaration(
-                                "mixinConfig.injectors." + key + " (" + configEntry + ")",
-                                configEntry + "#/injectors/" + key,
-                                "injectors 的逐注解覆盖没有 v1 等价表达；只有 defaultRequire 被承载为配置级 required"));
-                    }
+            }
+            for (String key : asMap(injectors).keySet()) {
+                if (!"defaultRequire".equals(key)) {
+                    unmapped.add(new UmIr.UnmappedDeclaration(
+                            "mixinConfig.injectors." + key + " (" + configEntry + ")",
+                            configEntry + "#/injectors/" + key,
+                            "injectors 的逐注解覆盖没有 v1 等价表达；只有 defaultRequire 被承载为配置级 required"));
                 }
             }
             return required;
@@ -666,7 +697,9 @@ public final class NeoForgeConverter {
                         MIXIN_SPEC);
                 return Optional.empty();
             }
-            MixinClassReader.Declared declared = MixinClassReader.read(className, jar.requireEntry(classEntry));
+            MixinClassReader.Declared declared = MemberAnnotations.enrich(
+                            SOURCE_LOADER, className, classEntry, jar.requireEntry(classEntry))
+                    .declared();
             if (!declared.declaresMixinTargets()) {
                 unmapped.add(new UmIr.UnmappedDeclaration(
                         "mixin-class-without-target", classEntry, "@Mixin 未声明任何目标类，注入点不可判定"));

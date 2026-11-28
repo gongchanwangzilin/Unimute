@@ -108,7 +108,7 @@ public final class ContractFreezer {
         }
 
         requireReasonMatchesDiff(reason, added, changedRaw, removed);
-        requireNoRecordRewrites(changedRaw);
+        requireNoRecordRewrites(repositoryRoot, changedRaw);
         requireRemovalDeclarations(repositoryRoot, removed, previous);
         String head = gitOutput(repositoryRoot, "rev-parse", "HEAD")
                 .orElseThrow(() -> new IllegalArgumentException(
@@ -396,16 +396,32 @@ public final class ContractFreezer {
      * {@code targetPath}（必须能在原文里解析）、{@code originalValueSha256}（必须等于原值），由
      * {@link dev.unimute.decision.AmendmentChecks} 校验、{@link dev.unimute.decision.EffectiveRecords} 负责读取侧叠加。
      */
-    static void requireNoRecordRewrites(List<String> changedPaths) {
+    static void requireNoRecordRewrites(Path repositoryRoot, List<String> changedPaths) throws IOException {
         List<String> offenders = new ArrayList<>();
         for (String path : changedPaths) {
-            if (path.startsWith("records/")) {
+            if (path.startsWith("records/") && isDecisionRecord(repositoryRoot.resolve(path))) {
                 offenders.add(path);
             }
         }
         if (!offenders.isEmpty()) {
-            throw new IllegalArgumentException("records/** 只增不改（零例外）：这些既有记录被就地改写: " + offenders
+            throw new IllegalArgumentException("records/** 只增不改（零例外）：这些既有决策记录被就地改写: " + offenders
                     + "；勘误请新增 recordType=AMENDMENT 的记录，而不是改写历史文件");
+        }
+    }
+
+    /**
+     * 只有**决策记录**（带 recordType 的 JSON：REJ/REG/MON/AMD/REM）受「只增不改」约束。
+     * records/ 下还有派生产物（例如真实制品 trace），它们的内容由重算与对应用例负责，
+     * 不属于「历史结论」——把它们也锁死只会让重算永远无法更新自己的输出。
+     */
+    private static boolean isDecisionRecord(Path file) {
+        if (!Files.isRegularFile(file) || !file.toString().endsWith(".json")) {
+            return false;
+        }
+        try {
+            return !JsonSchemaLite.readJson(file).path("recordType").asText("").isEmpty();
+        } catch (IOException error) {
+            throw new IllegalStateException("记录文件无法解析，拒绝在解析失败上继续重算: " + file, error);
         }
     }
 

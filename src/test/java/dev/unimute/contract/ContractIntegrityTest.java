@@ -314,7 +314,7 @@ class ContractIntegrityTest {
         IllegalArgumentException refused = assertThrows(
                 IllegalArgumentException.class,
                 () -> ContractFreezer.requireNoRecordRewrites(
-                        List.of("records/round9/monitoring-9001.json")));
+                        directory, List.of("records/round9/monitoring-9001.json")));
         assertTrue(refused.getMessage().contains("只增不改"), refused.getMessage());
 
         Files.writeString(monitoring, "{\"recordType\":\"MONITORING\",\"recordId\":\"MON-9001\",\"outcome\":\"PASS\"}");
@@ -327,7 +327,7 @@ class ContractIntegrityTest {
         IllegalArgumentException stillRefused = assertThrows(
                 IllegalArgumentException.class,
                 () -> ContractFreezer.requireNoRecordRewrites(
-                        List.of("records/round9/monitoring-9001.json")));
+                        directory, List.of("records/round9/monitoring-9001.json")));
         assertTrue(stillRefused.getMessage().contains("AMENDMENT"), stillRefused.getMessage());
     }
 

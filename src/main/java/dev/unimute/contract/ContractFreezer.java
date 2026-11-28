@@ -61,6 +61,10 @@ public final class ContractFreezer {
             throw new IllegalArgumentException(
                     "重算冻结清单必须给出理由（-PcontractChangeReason=\"...\"）：空理由会让重算变成静默绕过门禁的手段");
         }
+        List<String> reasonProblems = reasonProblems(repositoryRoot, reason);
+        if (!reasonProblems.isEmpty()) {
+            throw new IllegalArgumentException("重算理由不合格，拒绝重算: " + reasonProblems);
+        }
         Map<String, String> previous = readManifest(repositoryRoot);
         Map<String, String> current = hashTree(repositoryRoot);
 
@@ -189,6 +193,58 @@ public final class ContractFreezer {
         return parts[0] + "." + parts[1] + "." + patch;
     }
 
+    /** 无信息理由：出现即视为没写理由，直接拒绝重算。 */
+    private static final List<String> VAGUE_REASON_PHRASES =
+            List.of("例行", "常规", "无信息", "随便", "例行更新", "misc", "update", "fix", "临时");
+
+    /**
+     * 重算理由的合法性问题（空 = 合法）。要求三件事，缺一不可：
+     *
+     * <ol>
+     *   <li>写明增删改数量（出现 {@code 新增 N} / {@code 变更 N} / {@code 移除 N} 之一）；</li>
+     *   <li>点名受影响的契约条款（至少一个 {@code CLS-NNN}，且该条款必须已在 clauses.json 注册）；</li>
+     *   <li>不含「例行/常规/update」这类无信息措辞，且长度足够。</li>
+     * </ol>
+     *
+     * <p>这三条都是可机读的，所以它们不是风格建议，而是门禁：理由写不清就不许重算。
+     */
+    public static List<String> reasonProblems(Path repositoryRoot, String reason) throws IOException {
+        List<String> problems = new ArrayList<>();
+        String text = reason == null ? "" : reason.strip();
+        if (text.isEmpty()) {
+            problems.add("重算理由为空");
+            return problems;
+        }
+        if (text.length() < 20) {
+            problems.add("重算理由过短（需 ≥ 20 字符），无法说明为什么必须重算: \"" + text + "\"");
+        }
+        boolean hasCounts = text.matches(".*(新增|变更|移除|删除)\\s*\\d+.*");
+        if (!hasCounts) {
+            problems.add("重算理由必须写出增删改数量（例如「新增 3 项、变更 1 项」），否则无法核对本次改了什么: \"" + text + "\"");
+        }
+        java.util.regex.Matcher clause = java.util.regex.Pattern.compile("CLS-\\d{3}").matcher(text);
+        List<String> cited = new ArrayList<>();
+        while (clause.find()) {
+            cited.add(clause.group());
+        }
+        if (cited.isEmpty()) {
+            problems.add("重算理由必须点名受影响的契约条款（CLS-NNN），否则不知道哪条契约被动过: \"" + text + "\"");
+        } else {
+            dev.unimute.contract.ClauseRegistry registry = ClauseRegistry.forRepository(repositoryRoot);
+            for (String clauseId : cited) {
+                if (registry.find(clauseId).isEmpty()) {
+                    problems.add("重算理由引用了不存在的契约条款: " + clauseId);
+                }
+            }
+        }
+        for (String vague : VAGUE_REASON_PHRASES) {
+            if (text.contains(vague)) {
+                problems.add("重算理由含无信息措辞「" + vague + "」，属于「例行更新」式的空理由: \"" + text + "\"");
+            }
+        }
+        return problems;
+    }
+
     /** 最近一次重算的自述：谁都没法验证，但必须留下可复核的文字与清单。 */
     public record LastChange(String reason, List<String> added, List<String> changed, List<String> removed) {}
 
@@ -237,7 +293,9 @@ public final class ContractFreezer {
         root.put("sha256", sha256Hex(Files.readAllBytes(manifest)));
         root.put(
                 "note",
-                "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。");
+                "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。"
+                        + "lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。");
+        root.put("lastChangeReason", readLastChangeReason(repositoryRoot).stream().findFirst().orElse(""));
         Path anchor = repositoryRoot.resolve(ANCHOR_PATH);
         Files.writeString(anchor, toJsonLf(mapper, root) + "\n");
         return anchor;

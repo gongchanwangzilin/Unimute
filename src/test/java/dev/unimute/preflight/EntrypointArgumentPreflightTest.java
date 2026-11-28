@@ -1,0 +1,259 @@
+package dev.unimute.preflight;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.unimute.convert.NeoForgeConverter;
+import dev.unimute.convert.SourceJar;
+import dev.unimute.failure.CapabilityGapCodes;
+import dev.unimute.failure.FailureKind;
+import dev.unimute.failure.LoadRefusal;
+import dev.unimute.failure.RefusalTally;
+import dev.unimute.host.EntrypointArgumentProvider;
+import dev.unimute.host.LoaderPipeline;
+import dev.unimute.host.NeoForgeEntrypointArguments;
+import dev.unimute.ir.UmIr;
+import dev.unimute.testsupport.ModJarBuilder;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * 入口点参数契约的验收：预检对每个入口点只给「明确通过」与「明确拒绝」，且拒绝码、归因与统计桶都定死。
+ *
+ * <h2>为什么断言「参数检查本身通过」</h2>
+ *
+ * <p>流水线到 {@code Planned} 只能证明整体通过，不能排除「参数检查被跳过」。因此每个用例先直接对转换出的 IR
+ * 调 {@link EntrypointArgumentPreflight#check}，断言它给出 {@code Accepted} 且带出参数类型列表，再断言装配层
+ * 的结论。沉默（既不进 admissions 也不产生拒绝记录）在这里是不可能的：{@code check} 的两个结果都是 sealed。
+ *
+ * <h2>真实制品</h2>
+ *
+ * <p>{@code ~/.capy/work/round4/mods/} 存在时直接用真实下载件（cloth-config 的 {@code @Mod} 类无参构造器、
+ * balm 的两个 {@code @Mod} 类）；不存在时用 {@code ModJarBuilder} 构造出同一形态的字节码，用例照常执行，
+ * 不静默跳过。
+ */
+class EntrypointArgumentPreflightTest {
+
+    private static final Path MODS_DIR =
+            Path.of(System.getProperty("user.home"), ".capy", "work", "round4", "mods");
+    private static final String MOD_CLASS = "com.example.neoforge.NeoExampleMod";
+    private static final String HOST_ENTRY = "net/minecraft/client/MinecraftClient.class";
+
+    private static final String BUS = NeoForgeEntrypointArguments.EVENT_BUS;
+    private static final String CONTAINER = NeoForgeEntrypointArguments.MOD_CONTAINER;
+    private static final String DIST = "net/neoforged/api/distmarker/Dist";
+    private static final String BUS_DESCRIPTOR = "Lnet/neoforged/bus/api/IEventBus;";
+    private static final String CONTAINER_DESCRIPTOR = "Lnet/neoforged/fml/ModContainer;";
+    private static final String DIST_DESCRIPTOR = "Lnet/neoforged/api/distmarker/Dist;";
+
+    private final EntrypointArgumentPreflight preflight = new EntrypointArgumentPreflight();
+
+    /** 必做 3 的验收点 1：带 (IEventBus, ModContainer) 构造器的模组在参数检查上明确通过，装配层到 Planned。 */
+    @Test
+    void entrypointTakingBusAndContainerIsExplicitlyAdmittedThroughThePipeline(@TempDir Path directory)
+            throws IOException {
+        Path host = hostJar(directory.resolve("host"));
+        Path mod = neoForgeJar(
+                directory.resolve("mods"), "neomod-two-args.jar", "(" + BUS_DESCRIPTOR + CONTAINER_DESCRIPTOR + ")V");
+
+        EntrypointArgumentPreflight.Result.Accepted accepted = assertInstanceOf(
+                EntrypointArgumentPreflight.Result.Accepted.class,
+                preflight.check(List.of(converted(mod)), NeoForgeEntrypointArguments.declared()),
+                "参数检查必须明确通过，而不是沉默");
+        assertEquals(1, accepted.admissions().size());
+        EntrypointArgumentPreflight.Admission admission = accepted.admissions().get(0);
+        assertEquals("neomod", admission.modId());
+        assertEquals(MOD_CLASS, admission.className());
+        assertEquals("<init>", admission.methodName(), "@Mod 类的入口点就是它的构造器");
+        assertEquals(List.of(BUS, CONTAINER), admission.argumentTypes());
+
+        LoaderPipeline.Verdict.Planned planned = assertInstanceOf(
+                LoaderPipeline.Verdict.Planned.class, LoaderPipeline.loadAgainstHostJar(List.of(mod), host));
+        assertEquals(List.of("neomod"), planned.modIds());
+    }
+
+    /** 必做 3 的验收点 2：清单外的参数类型被明确拒绝，码为新码，detail 点明缺哪个类型。 */
+    @Test
+    void entrypointAskingForAnUnlistedTypeIsRefusedNamingTheMissingType(@TempDir Path directory) throws IOException {
+        Path host = hostJar(directory.resolve("host"));
+        Path mod = neoForgeJar(directory.resolve("mods"), "neomod-dist.jar", "(" + DIST_DESCRIPTOR + ")V");
+
+        EntrypointArgumentPreflight.Result.Refused direct = assertInstanceOf(
+                EntrypointArgumentPreflight.Result.Refused.class,
+                preflight.check(List.of(converted(mod)), NeoForgeEntrypointArguments.declared()));
+        assertEquals(1, direct.refusals().size());
+        assertEquals(EntrypointArgumentPreflight.CODE_ARGUMENT_UNSUPPORTED, direct.refusals().get(0).code());
+        assertEquals(FailureKind.LOADER_DEFECT, direct.refusals().get(0).kind(), "缺的是宿主能力，不是模组缺陷");
+
+        LoaderPipeline.Verdict.Refused refused = assertInstanceOf(
+                LoaderPipeline.Verdict.Refused.class, LoaderPipeline.loadAgainstHostJar(List.of(mod), host));
+        LoadRefusal refusal = refused.refusals().get(0);
+        assertEquals(EntrypointArgumentPreflight.CODE_ARGUMENT_UNSUPPORTED, refusal.code());
+        assertEquals("neomod", refusal.subject());
+        assertTrue(refusal.detail().contains(DIST), "detail 必须写出缺哪个参数类型: " + refusal.detail());
+        assertTrue(refusal.detail().contains(BUS) && refusal.detail().contains(CONTAINER),
+                "detail 必须写出宿主目前能提供哪些类型: " + refusal.detail());
+
+        RefusalTally tally = refused.tally();
+        assertEquals(1, tally.count(RefusalTally.Bucket.CAPABILITY_GAP), "参数不受支持属能力缺口");
+        assertEquals(0, tally.count(RefusalTally.Bucket.MOD_DEFECT), "模组本身合法，不得判成 MOD_DEFECT");
+        assertEquals(0, tally.count(RefusalTally.Bucket.LOADER_DEFECT), "缺口不得并入加载器缺陷计数");
+    }
+
+    /** 必做 3 的验收点 3：预检判定只读 provider 的声明，换一个能力更窄的 provider 判定随之改变。 */
+    @Test
+    void preflightJudgmentFollowsTheProvidersDeclarationInsteadOfAnInternalList(@TempDir Path directory)
+            throws IOException {
+        UmIr.Mod busOnly = converted(neoForgeJar(
+                directory.resolve("mods"), "neomod-bus.jar", "(" + BUS_DESCRIPTOR + ")V"));
+        UmIr.Mod busAndContainer = converted(neoForgeJar(
+                directory.resolve("mods"), "neomod-bus-container.jar",
+                "(" + BUS_DESCRIPTOR + CONTAINER_DESCRIPTOR + ")V"));
+        EntrypointArgumentProvider onlyBus = new DeclaredTypes(Set.of(BUS));
+
+        EntrypointArgumentPreflight.Result.Accepted accepted = assertInstanceOf(
+                EntrypointArgumentPreflight.Result.Accepted.class,
+                preflight.check(List.of(busOnly), onlyBus),
+                "provider 提供 IEventBus 时，(IEventBus)V 必须通过");
+        assertEquals(List.of(BUS), accepted.admissions().get(0).argumentTypes());
+
+        EntrypointArgumentPreflight.Result.Refused refused = assertInstanceOf(
+                EntrypointArgumentPreflight.Result.Refused.class,
+                preflight.check(List.of(busAndContainer), onlyBus),
+                "同一个 provider 说不了 ModContainer，(IEventBus, ModContainer)V 必须被拒绝");
+        assertEquals(EntrypointArgumentPreflight.CODE_ARGUMENT_UNSUPPORTED, refused.refusals().get(0).code());
+        assertTrue(refused.refusals().get(0).detail().contains(CONTAINER),
+                "detail 必须点名缺 ModContainer: " + refused.refusals().get(0).detail());
+
+        assertInstanceOf(
+                EntrypointArgumentPreflight.Result.Accepted.class,
+                preflight.check(List.of(busAndContainer), NeoForgeEntrypointArguments.declared()),
+                "宿主的声明实例提供两个类型，同一个入口点必须通过——判定来自声明源，不来自预检内的清单");
+        assertEquals(Set.of(BUS, CONTAINER), NeoForgeEntrypointArguments.declared().suppliedTypes());
+        assertTrue(CapabilityGapCodes.isCapabilityGap(EntrypointArgumentPreflight.CODE_ARGUMENT_UNSUPPORTED),
+                "新码必须登记进 CapabilityGapCodes，否则会静默落进加载器缺陷桶");
+    }
+
+    /**
+     * 必做 3 的验收点 4：两个 {@code @Mod} 类的制品仍是「明确的拒绝」（无法在不猜测的前提下选唯一入口点），
+     * 与本轮消灭的「不知道怎么办」不是同一件事。
+     */
+    @Test
+    void twoModClassesStayAnExplicitAmbiguityRefusal(@TempDir Path directory) throws IOException {
+        Path host = hostJar(directory.resolve("host"));
+        Path realBalm = MODS_DIR.resolve("balm-neoforge-1.21.1-21.0.67.jar");
+        Path mod = Files.isRegularFile(realBalm) ? realBalm : twoModClassJar(directory.resolve("mods"));
+
+        LoaderPipeline.Verdict.Refused refused = assertInstanceOf(
+                LoaderPipeline.Verdict.Refused.class, LoaderPipeline.loadAgainstHostJar(List.of(mod), host));
+        LoadRefusal refusal = refused.refusals().get(0);
+        assertEquals("NEOFORGE_ENTRYPOINT_AMBIGUOUS", refusal.code());
+        assertEquals(FailureKind.MOD_DEFECT, refusal.kind());
+        assertFalse(EntrypointArgumentPreflight.CODE_ARGUMENT_UNSUPPORTED.equals(refusal.code()),
+                "入口点歧义不得被参数缺口码顶替：歧义是明确的拒绝，不是能力缺口");
+    }
+
+    /** 描述符本身不成立：转换产物不可信，按加载器缺陷拒绝，且不登记为能力缺口。 */
+    @Test
+    void descriptorThatIsNotAMethodDescriptorIsRefusedAsMalformed() {
+        EntrypointArgumentPreflight.Result.Refused truncated = assertInstanceOf(
+                EntrypointArgumentPreflight.Result.Refused.class,
+                preflight.check(
+                        List.of(irWithEntrypoint("<init>", "(" + BUS_DESCRIPTOR)),
+                        NeoForgeEntrypointArguments.declared()));
+        assertEquals(EntrypointArgumentPreflight.CODE_DESCRIPTOR_MALFORMED, truncated.refusals().get(0).code());
+        assertEquals(FailureKind.LOADER_DEFECT, truncated.refusals().get(0).kind());
+        assertEquals(1, RefusalTally.of(truncated.refusals()).count(RefusalTally.Bucket.LOADER_DEFECT));
+        assertFalse(CapabilityGapCodes.isCapabilityGap(EntrypointArgumentPreflight.CODE_DESCRIPTOR_MALFORMED),
+                "畸形描述符是加载器缺陷，不是能力缺口");
+    }
+
+    /** {@code <init>} 必须返回 void：返回非 void 的描述符在 JVM 上不是构造器。 */
+    @Test
+    void constructorDescriptorReturningSomethingElseIsRefusedAsMalformed() {
+        EntrypointArgumentPreflight.Result.Refused refused = assertInstanceOf(
+                EntrypointArgumentPreflight.Result.Refused.class,
+                preflight.check(
+                        List.of(irWithEntrypoint("<init>", "()" + CONTAINER_DESCRIPTOR)),
+                        NeoForgeEntrypointArguments.declared()));
+        assertEquals(EntrypointArgumentPreflight.CODE_DESCRIPTOR_MALFORMED, refused.refusals().get(0).code());
+        assertTrue(refused.refusals().get(0).detail().contains("void"), refused.refusals().get(0).detail());
+    }
+
+    /** 真实制品（或同形态构造制品）：无参构造器被明确通过，说明本检查不会把「不需要任何实参」判成问题。 */
+    @Test
+    void realArtifactWithoutParametersIsExplicitlyAdmitted(@TempDir Path directory) throws IOException {
+        Path realClothConfig = MODS_DIR.resolve("cloth-config-15.0.140-neoforge.jar");
+        Path jar = Files.isRegularFile(realClothConfig)
+                ? realClothConfig
+                : neoForgeJar(directory.resolve("mods"), "neomod-noargs.jar", "()V");
+
+        EntrypointArgumentPreflight.Result.Accepted accepted = assertInstanceOf(
+                EntrypointArgumentPreflight.Result.Accepted.class,
+                preflight.check(List.of(converted(jar)), NeoForgeEntrypointArguments.declared()));
+
+        assertEquals(1, accepted.admissions().size());
+        assertEquals("()V", accepted.admissions().get(0).descriptor());
+        assertEquals(List.of(), accepted.admissions().get(0).argumentTypes(), "无参构造器不需要宿主提供任何实参");
+    }
+
+    /** 只声明、不造对象的 provider 替身：契约测试只用它证明判定读的是声明源。 */
+    private record DeclaredTypes(Set<String> suppliedTypes) implements EntrypointArgumentProvider {
+        @Override
+        public Object[] argumentsFor(String ownerClass, String descriptor) {
+            throw new UnsupportedOperationException("测试替身只声明能力，不造对象: " + ownerClass + descriptor);
+        }
+    }
+
+    private static UmIr.Mod converted(Path jar) throws IOException {
+        NeoForgeConverter.Outcome outcome = new NeoForgeConverter().convert(SourceJar.open(jar));
+        return assertInstanceOf(NeoForgeConverter.Outcome.Converted.class, outcome, "样本制品必须能转换").ir();
+    }
+
+    private static Path neoForgeJar(Path directory, String fileName, String descriptor) throws IOException {
+        return ModJarBuilder.neoForge(fileName, ModJarBuilder.NEOFORGE_METADATA)
+                .modClass(MOD_CLASS, "neomod", List.of(new ModJarBuilder.ConstructorSpec(true, descriptor)))
+                .write(directory);
+    }
+
+    private static Path twoModClassJar(Path directory) throws IOException {
+        return ModJarBuilder.neoForge("neomod-two-mods.jar", ModJarBuilder.NEOFORGE_METADATA)
+                .modClass(MOD_CLASS, "neomod", true)
+                .modClass("com.example.neoforge.NeoExampleClientMod", "neomod", true)
+                .write(directory);
+    }
+
+    private static UmIr.Mod irWithEntrypoint(String methodName, String descriptor) {
+        return new UmIr.Mod(
+                UmIr.VERSION,
+                "NEOFORGE",
+                new UmIr.Artifact("neomod.jar", "0".repeat(64), 128L),
+                new UmIr.Identity("neomod", "1.2.3", null),
+                List.of(new UmIr.Entrypoint(
+                        UmIr.Slot.INIT,
+                        MOD_CLASS,
+                        methodName,
+                        descriptor,
+                        ModJarBuilder.MOD_ANNOTATION_DESCRIPTOR,
+                        MOD_CLASS.replace('.', '/') + ".class",
+                        new UmIr.Origin("NEOFORGE", MOD_CLASS.replace('.', '/') + ".class", "#@Mod"))),
+                List.of(),
+                List.of(),
+                List.of());
+    }
+
+    private static Path hostJar(Path directory) throws IOException {
+        Map<String, byte[]> entries = new LinkedHashMap<>();
+        entries.put(HOST_ENTRY, ModJarBuilder.classBytes("net.minecraft.client.MinecraftClient"));
+        return ModJarBuilder.write(directory, "host.jar", entries);
+    }
+}

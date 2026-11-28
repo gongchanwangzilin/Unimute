@@ -50,6 +50,12 @@ public final class AmendmentChecks {
         String declaredFileSha = amendment.path("targetFileSha256").asText("");
         String declaredValueSha = amendment.path("originalValueSha256").asText("");
 
+        if (targetRecord.startsWith("AMD-")) {
+            problems.add("禁止 AMD → AMD 链：勘误只能更正原始记录（MON/REJ/REG），更正一条勘误本身必须改原文或另立记录");
+        }
+        if (targetPath.startsWith("/evidence/") && amendment.path("replacementRef").asText("").isBlank()) {
+            problems.add("更正证据引用时必须给出 replacementRef：勘误不豁免解析，替代引用本身也要能被解析");
+        }
         if (isDecisionPath(targetPath)) {
             problems.add("勘误不得指向判定字段（outcome / items[].verdict / violations），只能补充说明: " + targetPath);
         }

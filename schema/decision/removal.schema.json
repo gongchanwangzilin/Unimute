@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://unimute.dev/schema/decision/removal.schema.json",
+  "title": "删除声明 v1（REMOVAL）",
+  "description": "删除冻结文件必须先有删除声明：逐条写明被删路径、它在冻结清单里登记的原始哈希与删除理由。没有声明的删除会被重算门禁拒绝（第九轮 F4）。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "recordType",
+    "recordId",
+    "removed"
+  ],
+  "properties": {
+    "recordType": {
+      "const": "REMOVAL"
+    },
+    "recordId": {
+      "type": "string",
+      "pattern": "^REM-[0-9]{4,}$"
+    },
+    "round": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "removed": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "sha256",
+          "reason"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  }
+}

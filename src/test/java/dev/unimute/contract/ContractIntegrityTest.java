@@ -42,7 +42,7 @@ class ContractIntegrityTest {
     /** 覆盖率扫描范围；这两个文件本身是信任根，不登记在册（清单无法登记自己）。 */
     private static final List<String> COVERAGE_ROOTS = List.of("schema", "contracts", "records");
     /** 信任链自身：清单、锚文件与重算链互相锚定，无法登记自己的哈希。 */
-    private static final Set<String> COVERAGE_EXEMPT = Set.of(MANIFEST, ANCHOR, "contracts/frozen-chain.json");
+    private static final Set<String> COVERAGE_EXEMPT = Set.of(MANIFEST, ANCHOR);
 
     @Test
     void frozenContractFilesAreUnmodified() throws IOException {
@@ -416,6 +416,13 @@ class ContractIntegrityTest {
             }
         }
         return problems;
+    }
+
+    /** 重算链必须锚定在 git 历史里：祖先关系、哈希绑定、改动集合三项都由 git 对象判定（第九轮 F1）。 */
+    @Test
+    void chainIsAnchoredToGitHistory() throws IOException {
+        assertEquals(List.of(), ContractFreezer.chainGitProblems(REPOSITORY_ROOT),
+                "重算链与 git 历史对不上：伪造链条目必须同时伪造提交历史");
     }
 
     /** 真实仓库的重算链必须完整：清单、锚文件与最后一链条目三者一致。 */

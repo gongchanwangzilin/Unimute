@@ -19,16 +19,35 @@
     "decisionFieldsTouched"
   ],
   "properties": {
-    "recordType": { "const": "AMENDMENT" },
-    "recordId": { "type": "string", "pattern": "^AMD-[0-9]{4,}$" },
-    "round": { "type": "integer", "minimum": 1 },
+    "recordType": {
+      "const": "AMENDMENT"
+    },
+    "recordId": {
+      "type": "string",
+      "pattern": "^AMD-[0-9]{4,}$"
+    },
+    "round": {
+      "type": "integer",
+      "minimum": 1
+    },
     "producer": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["role", "ref"],
+      "required": [
+        "role",
+        "ref"
+      ],
       "properties": {
-        "role": { "enum": ["MAIN_AI", "SUB_AI"] },
-        "ref": { "type": "string", "minLength": 1 }
+        "role": {
+          "enum": [
+            "MAIN_AI",
+            "SUB_AI"
+          ]
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        }
       }
     },
     "targetRecord": {
@@ -64,6 +83,11 @@
     "decisionFieldsTouched": {
       "description": "必须为 false：勘误不得落在 outcome / items[].verdict / violations 上。",
       "const": false
+    },
+    "replacementRef": {
+      "description": "当目标字段是证据引用（/evidence/N/ref）时，必须给出可解析的替代引用；校验器会把替代引用重新解析一遍，勘误不能豁免任何解析。",
+      "type": "string",
+      "minLength": 3
     }
   }
 }

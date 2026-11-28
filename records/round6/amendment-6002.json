@@ -12,5 +12,6 @@
   "producer": {
     "role": "MAIN_AI",
     "ref": "main-ai/round6"
-  }
+  },
+  "replacementRef": "dev.unimute.check.SealedFailureBranchTest#constantFallbackIsReportedOnTheCaseLine"
 }

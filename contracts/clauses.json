@@ -362,6 +362,37 @@
           "ref": "dev.unimute.host.RuntimeKernelTest#illegalTransitionIsAttributedToTheLoaderDefect"
         }
       ]
+    },
+    {
+      "id": "CLS-024",
+      "title": "门禁必须能自证：链锚定提交历史、删除需声明、勘误不豁免解析、门禁实现自身入册",
+      "statement": "重算链的每个条目必须锚定到 git 提交（祖先关系由 git 判定）、用 git 对象里的清单哈希与上一条链条目做哈希绑定、且锚点之后出现的每个改动都必须被某个链条目声明（含先删后加这类净变化为零的路径）。删除冻结文件必须先有 records/roundN/removal-*.json 逐条点名并写明清单登记的原始哈希。勘误不得豁免任何解析：证据一律按原文校验，只有替代引用本身能被解析时才放行。门禁自身的实现（build.gradle、contract/、AmendmentChecks、EffectiveRecords、重算链文件）必须在冻结清单内。",
+      "enforcedBy": [
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.contract.ContractIntegrityTest#chainIsAnchoredToGitHistory"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.contract.GateSelfProofTest#forgedChainEntryIsRejectedBecauseItsCommitIsNotInHistory"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.contract.GateSelfProofTest#chainEntryMayNotSmuggleUndeclaredChanges"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.contract.GateSelfProofTest#deletingAProtectedFileNeedsARemovalRecord"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.contract.GateSelfProofTest#amendmentCannotExemptEvidenceParsing"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.contract.GateSelfProofTest#gateImplementationItselfIsFrozen"
+        }
+      ]
     }
   ]
 }

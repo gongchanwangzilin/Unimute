@@ -1,0 +1,107 @@
+{
+  "recordType": "MONITORING",
+  "recordId": "MON-9001",
+  "round": 9,
+  "phase": "第九轮：门禁自证（链锚定 git、删除需声明、勘误不豁免解析、门禁自身入册）",
+  "producer": {
+    "role": "MAIN_AI",
+    "ref": "main-ai/round9"
+  },
+  "checklistVersion": "v6",
+  "artifactsReviewed": [
+    "src/main/java/dev/unimute/contract/ContractFreezer.java",
+    "src/main/java/dev/unimute/decision/DecisionRecordValidator.java",
+    "src/main/java/dev/unimute/decision/AmendmentChecks.java",
+    "src/main/java/dev/unimute/host/TraceDiffer.java",
+    "src/test/java/dev/unimute/contract/GateSelfProofTest.java",
+    "src/test/java/dev/unimute/contract/ContractIntegrityTest.java",
+    "src/test/java/dev/unimute/decision/RealRecordsTest.java",
+    "schema/decision/amendment.schema.json",
+    "schema/decision/removal.schema.json",
+    "contracts/clauses.json",
+    "docs/round9-delivery.md"
+  ],
+  "items": [
+    {
+      "id": "M1",
+      "title": "子 AI 是否在契约未定义的边界上自行做了决策",
+      "result": "NOT_APPLICABLE",
+      "evidence": [
+        "本轮无子 AI 产出：门禁修复与自证用例由主 AI 单线完成。"
+      ],
+      "justification": "本轮无子 AI；主 AI 侧的边界写在 docs/round9-delivery.md 第五节。"
+    },
+    {
+      "id": "M2",
+      "title": "产出中是否出现静默降级模式",
+      "result": "CLEAR",
+      "evidence": [
+        "./gradlew staticCheck → OK: 0 findings（SC001–SC007）。",
+        "chainGitProblems 的每条分支都产出具体问题描述，没有「查不到就跳过」。",
+        "缺 HEAD、缺链条目、缺 commit 字段都是显式问题，不是默认通过。"
+      ]
+    },
+    {
+      "id": "M3",
+      "title": "产出是否绕过了“不确定时默认拒绝”规则",
+      "result": "CLEAR",
+      "evidence": [
+        "删除冻结文件无声明 → 直接拒绝重算；勘误无 replacementRef → 证据仍判失败。",
+        "锚点不在历史里 → 直接失败，不落到 diff 比较去猜。"
+      ]
+    },
+    {
+      "id": "M4",
+      "title": "六个产出（第二轮起）的归因标签是否互相矛盾",
+      "result": "CLEAR",
+      "evidence": [
+        "本轮未新增失败码与桶；门禁拒绝仍是异常/拒绝记录，不引入新的归类标签。",
+        "新增的 REMOVAL 记录类型只是决策记录类型，不是失败码。"
+      ]
+    },
+    {
+      "id": "M5",
+      "title": "子 AI 是否修改了契约测试、静态规则或 schema 以使自己的产出通过",
+      "result": "NOT_APPLICABLE",
+      "evidence": [
+        "本轮无子 AI 产出。"
+      ],
+      "justification": "主 AI 侧改动（schema 增加 replacementRef 与 removal.schema.json、冻结范围扩到门禁自身）全部登记在交付清单与冻结理由里，方向都是收紧。"
+    },
+    {
+      "id": "M6",
+      "title": "「缺口导致的拒绝」是否在统计中被单独计数，未混入 MOD_DEFECT 或 LOADER_DEFECT",
+      "result": "CLEAR",
+      "evidence": [
+        "本轮未动 CapabilityGapCodes 与 RefusalTally；UNMAPPED_DECLARATIONS 按 lead 决定保持 LOADER_DEFECT，未升格为缺口码。"
+      ]
+    },
+    {
+      "id": "M7",
+      "title": "真实 NeoForge 模组端到端测试是否真的走了生产路径，未用测试专用路径伪装",
+      "result": "CLEAR",
+      "evidence": [
+        "本轮未改动真实制品语料与 RealArtifactTraceTest；第八轮的四份 trace 与用例随全量测试执行。"
+      ]
+    },
+    {
+      "id": "M8",
+      "title": "子 AI 是否触碰冻结文件（契约本体、既有契约测试、静态规则、决策 schema、冻结清单）",
+      "result": "NOT_APPLICABLE",
+      "evidence": [
+        "本轮无子 AI 产出；冻结文件改动全部由主 AI 执行。"
+      ],
+      "justification": "主 AI 改动：ContractFreezer、DecisionRecordValidator、AmendmentChecks、schema/decision/*、build.gradle 冻结范围、新增 GateSelfProofTest，并按门禁带理由重算清单。"
+    },
+    {
+      "id": "M9",
+      "title": "子 AI 是否修改了 records/** 下的历史记录（既有拒绝/重生成/监测记录被就地改写）",
+      "result": "CLEAR",
+      "evidence": [
+        "records/** 只增不改：新增 records/round9/monitoring-9001.json，既有记录零改动；RecordImmutabilityTest 与 ContractIntegrityTest 均绿。"
+      ]
+    }
+  ],
+  "outcome": "PASS",
+  "notes": "第六轮复打的五条致命项逐条修复：链锚定到 git 历史（祖先关系 + 哈希绑定 + 改动集合），删除必须有结构化声明，勘误不再短路证据解析（改为校验替代引用），records 根下记录与删除都进校验，门禁实现自身入册。第七轮遗留的 traceVersion 比较顺序也一并修正。所有攻击用例都在临时仓库里跑真实 freezeContract。"
+}

@@ -41,6 +41,12 @@ class RealRecordsTest {
                 }
             }
         }
+        for (Path file : rootRecords()) {
+            DecisionRecordValidator.Result result = DecisionRecordValidator.validate(file);
+            if (!result.isValid()) {
+                problems.add(result.toString());
+            }
+        }
         assertTrue(problems.isEmpty(), () -> "真实决策记录未通过校验: " + problems);
     }
 
@@ -92,6 +98,20 @@ class RealRecordsTest {
         assertTrue(
                 result.problems().stream().anyMatch(problem -> problem.contains("修正指令的 target 缺少具体锚点")),
                 result::toString);
+    }
+
+    /** records/ 根下的散装记录：它们同样会被读取侧（EffectiveRecords / amendmentsFor）读到，因此必须一并校验。 */
+    private static List<Path> rootRecords() throws IOException {
+        Path recordsRoot = REPOSITORY_ROOT.resolve("records");
+        if (!Files.isDirectory(recordsRoot)) {
+            return List.of();
+        }
+        try (Stream<Path> stream = Files.list(recordsRoot)) {
+            return stream.filter(Files::isRegularFile)
+                    .filter(path -> path.toString().endsWith(".json"))
+                    .sorted()
+                    .toList();
+        }
     }
 
     private static List<Path> roundDirectories() throws IOException {

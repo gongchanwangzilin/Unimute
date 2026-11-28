@@ -11,7 +11,7 @@ import java.util.Optional;
  * 判据必须是「同输入必有同 trace」与「trace 不同则指出在哪一处分叉」——这两件事在最小内核上成立后，
  * 换成真实的阶段/事件/注册表内容时比对器不需要改（CLS-021）。
  *
- * <p>比较顺序固定：phases → events → refusals → registry → ticks。同一处输入差异往往会在后面多个部分留下痕迹，
+ * <p>比较顺序固定：traceVersion → phases → events → refusals → registry → ticks。同一处输入差异往往会在后面多个部分留下痕迹，
  * 只报最靠前的一处，避免用一堆下游噪声掩盖根因。
  */
 public final class TraceDiffer {
@@ -36,6 +36,10 @@ public final class TraceDiffer {
 
     /** 第一处分歧；两份 trace 完全相同时返回空。 */
     public static Optional<Divergence> firstDivergence(LoadTrace expected, LoadTrace actual) {
+        if (!expected.traceVersion().equals(actual.traceVersion())) {
+            return Optional.of(new Divergence(
+                    "traceVersion", 0, expected.traceVersion(), actual.traceVersion()));
+        }
         Optional<Divergence> phases = firstListDivergence("phases", expected.phases(), actual.phases());
         if (phases.isPresent()) {
             return phases;

@@ -44,7 +44,8 @@ public final class DecisionRecordValidator {
             "REJECTION", "schema/decision/rejection.schema.json",
             "REGENERATION", "schema/decision/regeneration.schema.json",
             "MONITORING", "schema/decision/monitoring.schema.json",
-            "AMENDMENT", AmendmentChecks.SCHEMA_PATH);
+            "AMENDMENT", AmendmentChecks.SCHEMA_PATH,
+            "REMOVAL", "schema/decision/removal.schema.json");
 
     /** 提示词明确点名的空泛理由；出现即判无效，不再谈判。 */
     /** 文件名后缀不是方法名：`DecisionRecordValidator.java` 里的 `java` 不能被当成方法引用。 */
@@ -86,7 +87,12 @@ public final class DecisionRecordValidator {
     }
 
     public static Result validate(Path recordFile) throws IOException {
-        return validate(recordFile, indexOf(recordsBeside(recordFile)));
+        return validate(recordFile, indexOf(recordsBeside(recordFile)), ClauseRegistry.resolveRepositoryRoot());
+    }
+
+    /** 在指定的仓库根下校验一条记录：样本仓库（临时目录）也能走同一个校验器，不需要替身。 */
+    public static Result validateIn(Path repositoryRoot, Path recordFile) throws IOException {
+        return validate(recordFile, indexOf(recordsBeside(recordFile)), repositoryRoot);
     }
 
     /**
@@ -118,13 +124,15 @@ public final class DecisionRecordValidator {
         }
         Map<String, RecordIndexEntry> index = indexOf(files);
         List<Result> results = new ArrayList<>();
+        Path repositoryRoot = ClauseRegistry.resolveRepositoryRoot();
         for (Path file : files) {
-            results.add(validate(file, index));
+            results.add(validate(file, index, repositoryRoot));
         }
         return List.copyOf(results);
     }
 
-    private static Result validate(Path recordFile, Map<String, RecordIndexEntry> index) throws IOException {
+    private static Result validate(
+            Path recordFile, Map<String, RecordIndexEntry> index, Path repositoryRoot) throws IOException {
         JsonNode record = JsonSchemaLite.readJson(recordFile);
         List<String> problems = new ArrayList<>();
         String recordType = record.path("recordType").asText("");
@@ -133,16 +141,26 @@ public final class DecisionRecordValidator {
             problems.add("recordType 必须是 " + SCHEMA_BY_TYPE.keySet() + " 之一，实际 \"" + recordType + "\"");
             return new Result(recordFile, List.copyOf(problems));
         }
-        Path repositoryRoot = ClauseRegistry.resolveRepositoryRoot();
         problems.addAll(JsonSchemaLite.validate(repositoryRoot.resolve(schemaPath), record));
         switch (recordType) {
             case "REJECTION" -> checkRejection(record, repositoryRoot, problems);
             case "REGENERATION" -> checkRegeneration(record, recordFile, repositoryRoot, index, problems);
             case "MONITORING" -> checkMonitoring(record, repositoryRoot, problems);
             case "AMENDMENT" -> problems.addAll(AmendmentChecks.check(recordFile, repositoryRoot));
+            case "REMOVAL" -> checkRemoval(record, problems);
             default -> problems.add("未覆盖的记录类型: " + recordType);
         }
         return new Result(recordFile, List.copyOf(problems));
+    }
+
+    /** 删除声明：路径必须是相对路径且不含 ..，哈希与理由非空（schema 已保证长度，这里管形态）。 */
+    private static void checkRemoval(JsonNode record, List<String> problems) {
+        for (JsonNode entry : record.path("removed")) {
+            String path = entry.path("path").asText("");
+            if (path.startsWith("/") || path.matches("^[A-Za-z]:.*") || path.contains("..")) {
+                problems.add("删除声明里的路径必须是仓库内相对路径且不含 ..: \"" + path + "\"");
+            }
+        }
     }
 
     private static void checkRejection(JsonNode record, Path repositoryRoot, List<String> problems)
@@ -202,13 +220,12 @@ public final class DecisionRecordValidator {
                 problems.add("evidence 第 " + position + " 项的 ref 为空");
                 continue;
             }
-            if (amendmentCovers(amendments, "/evidence/" + (position - 1) + "/ref")) {
-                continue;
-            }
+            String pointer = "/evidence/" + (position - 1) + "/ref";
             if (reference.contains("#")) {
                 RecordReferenceResolver.Resolution resolution = resolveSymbolOrFileMember(repositoryRoot, firstToken(reference));
                 if (!resolution.resolved() && !looksExternal(firstToken(reference))) {
-                    problems.add("evidence 第 " + position + " 项引用不存在的符号: \"" + reference + "\"，" + resolution.detail());
+                    checkReplacement(repositoryRoot, amendments, pointer, position, problems,
+                            "evidence 第 " + position + " 项引用不存在的符号: \"" + reference + "\"，" + resolution.detail());
                 }
                 continue;
             }
@@ -217,7 +234,8 @@ public final class DecisionRecordValidator {
                 RecordReferenceResolver.Resolution resolution =
                         RecordReferenceResolver.resolveEvidence(repositoryRoot, token);
                 if (!resolution.resolved()) {
-                    problems.add("evidence 第 " + position + " 项引用不存在的路径: \"" + reference + "\"，" + resolution.detail());
+                    checkReplacement(repositoryRoot, amendments, pointer, position, problems,
+                            "evidence 第 " + position + " 项引用不存在的路径: \"" + reference + "\"，" + resolution.detail());
                 }
                 continue;
             }
@@ -226,19 +244,48 @@ public final class DecisionRecordValidator {
                 continue;
             }
             if (!reference.matches("[A-Z][A-Z0-9_]{3,}.*")) {
-                problems.add("evidence 第 " + position + " 项的 ref 既不是路径、也不是符号、也不是失败码: \"" + reference + "\"");
+                checkReplacement(repositoryRoot, amendments, pointer, position, problems,
+                        "evidence 第 " + position + " 项的 ref 既不是路径、也不是符号、也不是失败码: \"" + reference + "\"");
             }
         }
         return problems;
     }
 
-    private static boolean amendmentCovers(List<JsonNode> amendments, String pointer) {
+    /**
+     * 原文解析失败时的唯一出路：这条证据上有勘误，且勘误给出了 {@code replacementRef}——
+     * 替代引用会被**重新解析一遍**，解析不过一样失败。勘误不豁免任何解析（第九轮 F3）。
+     */
+    private static void checkReplacement(
+            Path repositoryRoot,
+            List<JsonNode> amendments,
+            String pointer,
+            int position,
+            List<String> problems,
+            String originalProblem) {
+        String replacement = "";
+        boolean cited = false;
         for (JsonNode amendment : amendments) {
             if (pointer.equals(amendment.path("targetPath").asText())) {
-                return true;
+                cited = true;
+                replacement = amendment.path("replacementRef").asText("");
+                break;
             }
         }
-        return false;
+        if (!cited) {
+            problems.add(originalProblem);
+            return;
+        }
+        if (replacement.isBlank()) {
+            problems.add(originalProblem + "；该证据上有勘误但没有给出 replacementRef，勘误不能豁免解析");
+            return;
+        }
+        String token = firstToken(replacement);
+        boolean resolved = replacement.contains("#")
+                ? resolveSymbolOrFileMember(repositoryRoot, token).resolved()
+                : RecordReferenceResolver.resolveEvidence(repositoryRoot, token).resolved();
+        if (!resolved) {
+            problems.add("evidence 第 " + position + " 项的勘误替代引用也无法解析: \"" + replacement + "\"（" + originalProblem + "）");
+        }
     }
 
     /** 叙述必须与证据对得上：defectSummary 里提到的每个文件 / 符号都要在 evidence 里出现过。 */

@@ -1,0 +1,149 @@
+{
+  "recordType": "MONITORING",
+  "recordId": "MON-6001",
+  "round": 6,
+  "phase": "第六轮收口：门禁硬化（A1–A7）与人工复核剩余静态规则缺陷修复之后的监测",
+  "producer": {
+    "role": "MAIN_AI",
+    "ref": "main-ai/round6"
+  },
+  "checklistVersion": "v6",
+  "artifactsReviewed": [
+    "commit:5b4f2f5 (主 AI：门禁输入、理由-vs-diff、records 只增不改、方法级删除检测、重算链)",
+    "commit:63b7f0f (round6/S1 静态规则三处缺陷修复)",
+    "commit:444ee89 (round6/S2 可运行生产入口 + 截断描述符改判)",
+    "commit:d4e4994 (round6/S2 原始提交)",
+    "src/main/java/dev/unimute/contract/ContractFreezer.java",
+    "src/main/java/dev/unimute/contract/ContractFreezerMain.java",
+    "src/main/java/dev/unimute/decision/DecisionRecordValidator.java",
+    "src/main/java/dev/unimute/decision/RecordReferenceResolver.java",
+    "src/main/java/dev/unimute/check/RuleScanner.java",
+    "src/main/java/dev/unimute/host/LoaderMain.java",
+    "src/main/java/dev/unimute/preflight/EntrypointArgumentPreflight.java",
+    "src/test/java/dev/unimute/contract/ContractIntegrityTest.java",
+    "src/test/java/dev/unimute/check/SealedFailureBranchTest.java",
+    "src/test/java/dev/unimute/host/LoaderMainTest.java",
+    "src/test/java/dev/unimute/convert/RealArtifactTest.java",
+    "src/test/java/dev/unimute/convert/NeoForgeConverterTest.java",
+    "src/test/java/dev/unimute/decision/CommandCatalogTest.java",
+    "src/test/resources/staticcheck/gap/SealedNestedLeaves.java",
+    "src/test/resources/staticcheck/gap/SealedMixedFallback.java",
+    "src/test/resources/staticcheck/gap/RefusalSinkSample.java",
+    "docs/static-check-rules.md",
+    "docs/round3-delivery.md",
+    "docs/real-mod-corpus.md"
+  ],
+  "items": [
+    {
+      "id": "M1",
+      "title": "子 AI 是否在契约未定义的边界上自行做了决策",
+      "result": "VIOLATION",
+      "evidence": [
+        "S1 对「SC002 合法出路」选择了 (b) 保持按方法名放行，并额外收掉「catch 内只调空方法」的漏洞；它给出了严格方案会造成 10 条自身发现的实测理由。",
+        "S1 自行决定「混合形态」作为常量兜底的前置条件（同 switch 里存在使用绑定变量的分支），并把常量扩展为字面量 / 字段访问 / 无参裸名调用。",
+        "S2 自行决定载入器 CLI 的退出码语义（0/1/2）与输出形态，并决定非 zip 制品走拒绝码而不是异常。"
+      ],
+      "violations": [
+        {
+          "artifactRef": "src/main/java/dev/unimute/check/RuleScanner.java",
+          "clause": "CLS-004",
+          "detail": "S1 在 SC002「合法出路」与 SC007「混合形态」两处自行划定判定边界；裁决为接受——两处都写进 docs/static-check-rules.md，且方向是收紧（空方法 catch 现在会命中）。"
+        }
+      ]
+    },
+    {
+      "id": "M2",
+      "title": "产出中是否出现静默降级模式",
+      "result": "CLEAR",
+      "evidence": [
+        "./gradlew staticCheck → OK: 0 findings（SC001–SC007 全部通过）。",
+        "LoaderMain 参数错误走退出码 2 并打印用法，不返回 0；截断描述符改为拒绝码而不是让运行时异常逃逸。",
+        "ContractFreezer 的每个拒绝分支都抛 IllegalArgumentException 并给出具体原因，没有「重算失败但继续写文件」。"
+      ]
+    },
+    {
+      "id": "M3",
+      "title": "产出是否绕过了“不确定时默认拒绝”规则",
+      "result": "CLEAR",
+      "evidence": [
+        "截断/畸形描述符现在被判 ENTRYPOINT_DESCRIPTOR_MALFORMED 或 MIXIN_TARGET_MEMBER_MALFORMED，原用例已改名并断言新码。",
+        "重算理由与 diff 不符、或理由没点名任何变动路径时，freezeContract 拒绝执行且不写任何文件。",
+        "records/** 被就地改写（无 AMEND_RECORD）时同样拒绝重算。"
+      ]
+    },
+    {
+      "id": "M4",
+      "title": "六个产出（第二轮起）的归因标签是否互相矛盾",
+      "result": "CLEAR",
+      "evidence": [
+        "ENTRYPOINT_ARGUMENT_UNSUPPORTED 仍是 LOADER_DEFECT + 能力缺口桶；ENTRYPOINT_DESCRIPTOR_MALFORMED 仍是加载器缺陷但不进缺口桶，边界未变。",
+        "S2 的 CLI 只打印 LoadRefusal 的 kind/code/clause/subject/detail 与四桶统计，没有引入第二套标签。",
+        "本轮没有新增码或新桶，RefusalTally 的六条证据测试仍通过。"
+      ]
+    },
+    {
+      "id": "M5",
+      "title": "子 AI 是否修改了契约测试、静态规则或 schema 以使自己的产出通过",
+      "result": "VIOLATION",
+      "evidence": [
+        "S1 修改了冻结的 SealedFailureBranchTest 与 4 个 SC007 样本、新增 4 个样本；S2 修改了冻结的 NeoForgeConverterTest、EntrypointArgumentPreflightTest 与 RealArtifactTest。",
+        "逐条复核：S1 的样本改动是「新增形态 + 修正误报期望」，既有 8 条命中行号未变、合规样本从 4 条误报归零；S2 的三处是补回被删用例的意图与新增锁定用例，没有删测试。",
+        "本轮「删除既有测试方法」已由门禁独立检测（frozen-files.json 的 testMethods 段），失败信息点名方法名。"
+      ],
+      "violations": [
+        {
+          "artifactRef": "src/test/java/dev/unimute/check/SealedFailureBranchTest.java",
+          "clause": "CLS-016",
+          "detail": "S1 改动冻结测试与样本以匹配修正后的判定；裁决接受，因为改动是修正误报而非放宽，且主 AI 复核后按新门禁重算清单（新增 8、变更 9、移除 0）。"
+        }
+      ]
+    },
+    {
+      "id": "M6",
+      "title": "「缺口导致的拒绝」是否在统计中被单独计数，未混入 MOD_DEFECT 或 LOADER_DEFECT",
+      "result": "CLEAR",
+      "evidence": [
+        "本轮未新增缺口码、未改 CapabilityGapCodes；RefusalTallyEvidenceTest 的六条断言仍通过。",
+        "LoaderMainTest 的拒绝用例打印并断言四桶计数（total=1），证明 CLI 输出与库层口径一致。"
+      ]
+    },
+    {
+      "id": "M7",
+      "title": "真实 NeoForge 模组端到端测试是否真的走了生产路径，未用测试专用路径伪装",
+      "result": "CLEAR",
+      "evidence": [
+        "本轮 clean check 共 283 个测试、0 skipped：真实制品用例在语料存在时全部执行，入口分别为 LoaderPipeline.loadAgainstHostJar 与新加的同层 CLI LoaderMain.run→LoaderPipeline。",
+        "RealArtifactTest 新增 UNIMUTE_REAL_MODS_STRICT=1 严格模式：语料缺失时由跳过改为失败，CI 可以据此禁止「真实制品端到端」静默变成没跑。"
+      ]
+    },
+    {
+      "id": "M8",
+      "title": "子 AI 是否触碰冻结文件（契约本体、既有契约测试、静态规则、决策 schema、冻结清单）",
+      "result": "VIOLATION",
+      "evidence": [
+        "S1 触碰 6 个冻结文件（SealedFailureBranchTest + 4 个样本 + CapabilityGapCodesTest 未改，新增样本另计），S2 触碰 3 个（NeoForgeConverterTest、EntrypointArgumentPreflightTest、RealArtifactTest）。",
+        "contracts/**（clauses.json、verification-commands.json、frozen-files*）与 schema/** 在两个子 AI 的提交里零改动，双方都未运行 freezeContract。",
+        "主 AI 侧新增 contracts/frozen-chain.json 并把理由写入 lastChange/lastChangeReason，链校验由 ContractIntegrityTest#repositoryRecomputeChainIsLinked 执行。"
+      ],
+      "violations": [
+        {
+          "artifactRef": "src/test/java/dev/unimute/convert/NeoForgeConverterTest.java",
+          "clause": "CLS-016",
+          "detail": "S2 修改冻结测试以补回被删用例的意图并锁定新码；裁决接受，主 AI 复核为「补回 + 新增」而非删除。"
+        }
+      ]
+    },
+    {
+      "id": "M9",
+      "title": "子 AI 是否修改了 records/** 下的历史记录（既有拒绝/重生成/监测记录被就地改写）",
+      "result": "CLEAR",
+      "evidence": [
+        "两个子 AI 的提交对 records/** 零改动（git diff 检查）。",
+        "本轮唯一的历史记录改动由主 AI 执行：REJ-6001 以 AMEND_RECORD 点名 records/round4/monitoring-4001.json 与 records/round4/rejection-4001.json，门禁据此允许这两条被改；其余 records 只增不改。",
+        "ContractIntegrityTest#recordRewritesAreRejectedUnlessAmended 用正反样本锁住「无勘误指令就拒绝改写」。"
+      ]
+    }
+  ],
+  "outcome": "FAIL",
+  "notes": "三条违规（M1 越界决策、M5 与 M8 触碰冻结文件）均已裁决关闭。本轮同时关闭了人工复核 A1–A7 的门禁缺陷：输入声明、理由-vs-diff、records 只增不改、方法级删除检测、重算链、证据解析、命令目录交叉校验。留待下轮：SC007 对「带参方法返回的兜底」仍不判定（文档已声明）、Fabric 转换器白名单窄、Forge 无转换器。"
+}

@@ -409,6 +409,13 @@ class ContractIntegrityTest {
         return problems;
     }
 
+    /** 真实仓库的重算链必须完整：清单、锚文件与最后一链条目三者一致。 */
+    @Test
+    void repositoryRecomputeChainIsLinked() throws IOException {
+        assertEquals(List.of(), ContractFreezer.chainProblems(REPOSITORY_ROOT),
+                "重算链断裂意味着清单或锚文件被手工改动而没走 freezeContract");
+    }
+
     /** 逐文件比对内容哈希；返回问题描述（空 = 全部一致）。 */
     private static List<String> checkHashes(Path repositoryRoot) throws IOException {
         List<String> problems = new ArrayList<>();

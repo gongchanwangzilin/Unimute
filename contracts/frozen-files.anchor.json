@@ -1,7 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "ca2c38e5e2c568675111008457c87bee953bb4a6f89e4297f8a1edac7eacaefc",
+  "sha256" : "62790dd22f5653ad6d96b0e3af2e4b52c83995bd8a9f7d011d528571b6da3f5d",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "第五轮收口：新增 1 项（MON-5001）、变更 0 项、移除 0 项——CLS-012 的监测记录入库冻结"
+  "lastChangeReason" : "CLS-016 归档：新增 9 项、变更 9 项、移除 0 项——新增 records/round6/monitoring-6001.json（第六轮监测记录）与 5 个静态检查样本、3 个测试类（LoaderMainTest / CommandCatalogTest 等），变更 ContractIntegrityTest.java（重算链校验、理由-vs-diff、方法级删除检测）、SealedFailureBranchTest.java、NeoForgeConverterTest.java、EntrypointArgumentPreflightTest.java、RealArtifactTest.java、StaticCheckRulesTest.java、ProductionPathCodesTest.java 与对应样本，全部是本轮门禁硬化与静态规则修复的实测。",
+  "chainVersion" : "1.2.20"
 }

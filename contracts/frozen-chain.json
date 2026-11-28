@@ -1,0 +1,10 @@
+{
+  "chainNote" : "每次重算追加一条；previousEntrySha256 串联前一条，链断即视为清单被手改。",
+  "entries" : [ {
+    "version" : "1.2.20",
+    "manifestSha256" : "62790dd22f5653ad6d96b0e3af2e4b52c83995bd8a9f7d011d528571b6da3f5d",
+    "anchorSha256" : "0b202e6cd9fa44ff309ae0df5804ba49aa64c5c8c338c2d523b42a10b149d170",
+    "previousEntrySha256" : "",
+    "reason" : "CLS-016 归档：新增 9 项、变更 9 项、移除 0 项——新增 records/round6/monitoring-6001.json（第六轮监测记录）与 5 个静态检查样本、3 个测试类（LoaderMainTest / CommandCatalogTest 等），变更 ContractIntegrityTest.java（重算链校验、理由-vs-diff、方法级删除检测）、SealedFailureBranchTest.java、NeoForgeConverterTest.java、EntrypointArgumentPreflightTest.java、RealArtifactTest.java、StaticCheckRulesTest.java、ProductionPathCodesTest.java 与对应样本，全部是本轮门禁硬化与静态规则修复的实测。"
+  } ]
+}

@@ -4,66 +4,62 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.unimute.schema.JsonSchemaLite;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * 契约冻结门禁：子 AI 不得靠修改契约测试、静态检查规则、决策 schema 或既有样本让自己的产出通过。
  *
- * <p>这里用内容哈希而不是 git 差异：哈希在任何环境都成立（子 AI 的 worktree、CI、无 git 的机器），
- * 也不会被 rebase/squash 抹掉。主 AI 若确需修改契约，必须先更新冻结清单，并伴随一份决策记录。
+ * <p>三层保护：
+ * <ol>
+ *   <li><b>内容哈希</b>：清单里每个文件与登记哈希逐字节比对，失败信息给出旧哈希与新哈希；</li>
+ *   <li><b>清单锚</b>：清单自身的哈希记录在 {@code frozen-files.anchor.json}，删条目再改文件会被抓住；</li>
+ *   <li><b>覆盖率</b>：{@code schema/} 与 {@code contracts/} 下的任何文件都必须在册，防止“新增一个绕过用的文件”。</li>
+ * </ol>
+ *
+ * <p>用哈希而不是 git 差异：任何环境都成立（子 AI 的 worktree、CI、无 git 的机器），也不会被 rebase 抹掉。
  */
 class ContractIntegrityTest {
 
     private static final Path REPOSITORY_ROOT = ClauseRegistry.resolveRepositoryRoot();
-    private static final Path MANIFEST = REPOSITORY_ROOT.resolve("contracts/frozen-files.json");
+    private static final String MANIFEST = "contracts/frozen-files.json";
+    private static final String ANCHOR = "contracts/frozen-files.anchor.json";
 
-    /**
-     * 覆盖率扫描范围：这些路径下的**任何**文件都必须登记在册，防止「删掉清单条目再改」。
-     * src/test 不在此列——新增测试文件是子 AI 的合法产出，对既有测试的保护由哈希比对保证。
-     */
-    private static final List<String> COVERAGE_ROOTS = List.of("schema", "contracts/clauses.json", "contracts/verification-commands.json");
+    /** 覆盖率扫描范围；这两个文件本身是信任根，不登记在册（清单无法登记自己）。 */
+    private static final List<String> COVERAGE_ROOTS = List.of("schema", "contracts");
+    private static final Set<String> COVERAGE_EXEMPT = Set.of(MANIFEST, ANCHOR);
 
     @Test
     void frozenContractFilesAreUnmodified() throws IOException {
-        JsonNode manifest = JsonSchemaLite.readJson(MANIFEST);
-        List<String> problems = new ArrayList<>();
-        for (JsonNode entry : manifest.get("files")) {
-            String path = entry.get("path").asText();
-            Path file = REPOSITORY_ROOT.resolve(path);
-            if (!Files.isRegularFile(file)) {
-                problems.add("冻结文件被删除: " + path);
-                continue;
-            }
-            String actual = sha256(Files.readAllBytes(file));
-            if (!actual.equals(entry.get("sha256").asText())) {
-                problems.add("冻结文件被修改: " + path + "（期望 " + entry.get("sha256").asText() + "，实际 " + actual + "）");
-            }
-        }
+        List<String> problems = checkHashes(REPOSITORY_ROOT);
         assertEquals(List.of(), problems, "契约冻结门禁失败：这些文件只能由主 AI 在决策记录下修改");
     }
 
     @Test
+    void manifestItselfIsAnchored() throws IOException {
+        assertEquals(List.of(), checkAnchor(REPOSITORY_ROOT), "冻结清单自身必须被锚文件保护");
+    }
+
+    @Test
     void manifestCoversEveryProtectedFile() throws IOException {
-        Set<String> frozen = frozenPaths();
+        Set<String> frozen = ContractFreezer.readManifest(REPOSITORY_ROOT).keySet();
         Set<String> problems = new LinkedHashSet<>();
-        for (String protectedPath : COVERAGE_ROOTS) {
-            Path root = REPOSITORY_ROOT.resolve(protectedPath);
-            for (Path file : filesUnder(root)) {
+        for (String root : COVERAGE_ROOTS) {
+            for (Path file : filesUnder(REPOSITORY_ROOT.resolve(root))) {
                 String relative = REPOSITORY_ROOT.relativize(file).toString().replace('\\', '/');
-                if (!frozen.contains(relative)) {
-                    problems.add("受保护路径下的文件未纳入冻结清单（可用删清单条目绕过门禁）: " + relative);
+                if (!COVERAGE_EXEMPT.contains(relative) && !frozen.contains(relative)) {
+                    problems.add("受保护路径下的文件未纳入冻结清单（可用新增文件绕过门禁）: " + relative);
                 }
             }
         }
@@ -71,52 +67,54 @@ class ContractIntegrityTest {
     }
 
     @Test
-    void manifestIsNotEmptyAndWellFormed() throws IOException {
-        JsonNode manifest = JsonSchemaLite.readJson(MANIFEST);
-        assertTrue(manifest.get("files").size() >= 40, "冻结清单过小，覆盖不到第一轮契约资产");
-        for (JsonNode entry : manifest.get("files")) {
-            assertTrue(entry.get("sha256").asText().matches("[0-9a-f]{64}"), "清单条目哈希格式错误: " + entry);
-        }
+    void droppingAManifestEntryIsCaughtByTheAnchor(@TempDir Path directory) throws IOException {
+        Path contracts = Files.createDirectories(directory.resolve("contracts"));
+        JsonNode manifest = JsonSchemaLite.readJson(REPOSITORY_ROOT.resolve(MANIFEST));
+        ((ArrayNode) manifest.get("files")).remove(0);
+        Files.writeString(contracts.resolve("frozen-files.json"),
+                new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(manifest));
+        Files.copy(REPOSITORY_ROOT.resolve(ANCHOR), contracts.resolve("frozen-files.anchor.json"));
+
+        List<String> problems = checkAnchor(directory);
+
+        assertEquals(1, problems.size(), () -> "删掉清单条目必须被锚文件抓到: " + problems);
+        assertTrue(problems.get(0).contains("冻结清单已被改动"));
+        assertTrue(problems.get(0).contains("旧哈希") && problems.get(0).contains("新哈希"),
+                "失败信息必须同时给出旧哈希与新哈希: " + problems.get(0));
     }
 
     @Test
-    void frozenManifestItselfIsNotListed() throws IOException {
-        assertTrue(!frozenPaths().contains("contracts/frozen-files.json"), "清单不能冻结自己，否则无法更新");
+    void changedFileReportsOldAndNewHash(@TempDir Path directory) throws IOException {
+        Path file = directory.resolve("schema/sample.json");
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, "{\"v\":1}");
+        Path manifestFile = directory.resolve(MANIFEST);
+        Files.createDirectories(manifestFile.getParent());
+        ObjectNode manifest = new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode();
+        var files = manifest.putArray("files");
+        ObjectNode entry = files.addObject();
+        entry.put("path", "schema/sample.json");
+        entry.put("sha256", "0".repeat(64));
+        Files.writeString(manifestFile, new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(manifest));
+
+        List<String> problems = checkHashes(directory);
+
+        assertEquals(1, problems.size());
+        assertTrue(problems.get(0).contains("schema/sample.json"), problems.get(0));
+        assertTrue(problems.get(0).contains("旧哈希 " + "0".repeat(64)), problems.get(0));
+        assertTrue(problems.get(0).contains("新哈希 " + ContractFreezer.sha256Hex("{\"v\":1}".getBytes())), problems.get(0));
     }
 
-    private static Set<String> frozenPaths() throws IOException {
-        Set<String> paths = new LinkedHashSet<>();
-        for (JsonNode entry : JsonSchemaLite.readJson(MANIFEST).get("files")) {
-            paths.add(entry.get("path").asText());
-        }
-        return paths;
-    }
-
-    private static List<Path> filesUnder(Path root) throws IOException {
-        if (Files.isRegularFile(root)) {
-            return List.of(root);
-        }
-        if (!Files.isDirectory(root)) {
-            return List.of();
-        }
-        try (Stream<Path> walk = Files.walk(root)) {
-            return walk.filter(Files::isRegularFile)
-                    .filter(path -> !path.toString().contains("/build/"))
-                    .filter(path -> path.toString().endsWith(".java")
-                            || path.toString().endsWith(".json")
-                            || path.toString().endsWith(".toml")
-                            || path.toString().endsWith(".md"))
-                    .sorted()
-                    .toList();
-        }
-    }
-
-    private static String sha256(byte[] content) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("运行环境缺少 SHA-256", e);
-        }
+    @Test
+    void manifestIsWellFormedAndCoversBothContractRoots() throws IOException {
+        JsonNode manifest = JsonSchemaLite.readJson(REPOSITORY_ROOT.resolve(MANIFEST));
+        assertTrue(manifest.get("files").size() >= 60, "冻结清单过小，覆盖不到本轮契约资产");
+        assertTrue(manifest.get("roots").size() >= 3, "清单必须声明覆盖哪些根目录");
+        Set<String> paths = ContractFreezer.readManifest(REPOSITORY_ROOT).keySet();
+        assertTrue(paths.contains("schema/umir-v1.schema.json"));
+        assertTrue(paths.contains("contracts/clauses.json"));
+        assertTrue(paths.contains("contracts/verification-commands.json"));
+        assertTrue(paths.stream().anyMatch(path -> path.startsWith("src/test/java/")), "既有契约测试必须在冻结范围内");
     }
 
     @Test
@@ -125,11 +123,58 @@ class ContractIntegrityTest {
         JsonNode v2 = JsonSchemaLite.readJson(REPOSITORY_ROOT.resolve("schema/decision/checklist-v2.json"));
         JsonNode v1Items = v1.get("items");
         JsonNode v2Items = v2.get("items");
-        assertTrue(v2Items.size() == v1Items.size() + 1, "v2 只能在 v1 之后追加一项");
+        assertEquals(v1Items.size() + 1, v2Items.size(), "v2 只能在 v1 之后追加一项");
         for (int index = 0; index < v1Items.size(); index++) {
             assertEquals(v1Items.get(index).get("id"), v2Items.get(index).get("id"), "v2 不得改动既有监测项编号");
             assertEquals(v1Items.get(index).get("title"), v2Items.get(index).get("title"), "v2 不得改写既有监测项标题");
         }
         assertEquals("M5", v2Items.get(v1Items.size()).get("id").asText(), "v2 的新增项必须是 M5");
+    }
+
+    /** 逐文件比对内容哈希；返回问题描述（空 = 全部一致）。 */
+    private static List<String> checkHashes(Path repositoryRoot) throws IOException {
+        List<String> problems = new ArrayList<>();
+        for (var entry : ContractFreezer.readManifest(repositoryRoot).entrySet()) {
+            Path file = repositoryRoot.resolve(entry.getKey());
+            if (!Files.isRegularFile(file)) {
+                problems.add("冻结文件被删除: " + entry.getKey());
+                continue;
+            }
+            String actual = ContractFreezer.sha256Hex(Files.readAllBytes(file));
+            if (!actual.equals(entry.getValue())) {
+                problems.add("冻结文件被修改: " + entry.getKey() + "（旧哈希 " + entry.getValue() + "，新哈希 " + actual + "）");
+            }
+        }
+        return problems;
+    }
+
+    /** 校验清单自身的哈希与锚文件一致。 */
+    private static List<String> checkAnchor(Path repositoryRoot) throws IOException {
+        Path manifest = repositoryRoot.resolve(MANIFEST);
+        Path anchor = repositoryRoot.resolve(ANCHOR);
+        List<String> problems = new ArrayList<>();
+        if (!Files.isRegularFile(anchor)) {
+            problems.add("缺少冻结清单锚文件: " + ANCHOR + "（清单无法自证，必须由锚文件保护）");
+            return problems;
+        }
+        JsonNode anchorNode = JsonSchemaLite.readJson(anchor);
+        String expected = anchorNode.path("sha256").asText("");
+        String actual = ContractFreezer.sha256Hex(Files.readAllBytes(manifest));
+        if (!expected.equals(actual)) {
+            problems.add("冻结清单已被改动（旧哈希 " + expected + "，新哈希 " + actual + "）：改清单必须运行 ./gradlew freezeContract 并留下决策记录");
+        }
+        return problems;
+    }
+
+    private static List<Path> filesUnder(Path root) throws IOException {
+        if (!Files.isDirectory(root)) {
+            return List.of();
+        }
+        try (Stream<Path> walk = Files.walk(root)) {
+            return walk.filter(Files::isRegularFile)
+                    .filter(path -> !path.toString().contains("build" + java.io.File.separator))
+                    .sorted()
+                    .toList();
+        }
     }
 }

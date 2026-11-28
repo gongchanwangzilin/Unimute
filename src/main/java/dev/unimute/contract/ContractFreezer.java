@@ -92,10 +92,35 @@ public final class ContractFreezer {
 
     public static String sha256Hex(byte[] content) {
         try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content));
+            return HexFormat.of()
+                    .formatHex(MessageDigest.getInstance("SHA-256").digest(normalizeLineEndings(content)));
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("运行环境缺少 SHA-256", e);
         }
+    }
+
+    /**
+     * 换行符规范化：冻结与校验两侧都按 LF 计算哈希，清单因此与检出形态无关。
+     *
+     * <p>只规范化文本内容（不含 NUL 字节）；二进制条目按原字节比对，避免把「换行符差异」与「内容差异」
+     * 混成同一类。这条规则是为了让 Windows 检出（core.autocrlf=true 会覆盖 .gitattributes 的 eol=lf）
+     * 与 Linux/CI 得到同一结论，而不是允许契约文件被改写。
+     */
+    private static byte[] normalizeLineEndings(byte[] content) {
+        for (byte value : content) {
+            if (value == 0) {
+                return content;
+            }
+        }
+        java.io.ByteArrayOutputStream buffer = new java.io.ByteArrayOutputStream(content.length);
+        for (int index = 0; index < content.length; index++) {
+            byte value = content[index];
+            if (value == '\r' && index + 1 < content.length && content[index + 1] == '\n') {
+                continue;
+            }
+            buffer.write(value);
+        }
+        return buffer.toByteArray();
     }
 
     private static Map<String, String> hashTree(Path repositoryRoot) throws IOException {

@@ -101,7 +101,7 @@ export JAVA_HOME="/d/Minecraft/meta/java_versions/mojang-java-runtime-epsilon-wi
 
 | 情形 | 行为 | 用例 |
 | --- | --- | --- |
-| v1 记录（`records/round1/monitoring-0001.json`）交给支持 v2 的校验器 | 通过，按记录声明的版本加载 `checklist-v1.json` | `v1RecordsKeepWorkingUnderTheV2CapableValidator` |
+| v1 记录（`records/round1/monitoring-1001.json`）交给支持 v2 的校验器 | 通过，按记录声明的版本加载 `checklist-v1.json` | `v1RecordsKeepWorkingUnderTheV2CapableValidator` |
 | v2 记录谎报 `checklistVersion: "v1"` | **拒绝**（清单条目数对不上，报「监测项未逐项覆盖」） | `v2RecordClaimingV1ChecklistIsRejected` |
 | v2 记录缺第 5 项 M5 | **拒绝**（M5 是强制的，不是可选） | `v2RecordWithoutTheNewItemIsRejected` |
 | 未知版本 `v99` | 抛异常而不是降级 | `unknownChecklistVersionFailsLoudly` |

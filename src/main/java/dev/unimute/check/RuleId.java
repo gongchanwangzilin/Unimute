@@ -9,7 +9,8 @@ public enum RuleId {
     SC003("null 守卫分支静默退出或返回默认值", "CLS-003"),
     SC004("catch 块内以默认值兜底返回", "CLS-003"),
     SC005("Objects.isNull/Objects.nonNull 守卫分支静默退出或返回默认值", "CLS-003"),
-    SC006("Optional.isEmpty/Optional.isPresent 守卫分支静默退出或返回默认值", "CLS-003");
+    SC006("Optional.isEmpty/Optional.isPresent 守卫分支静默退出或返回默认值", "CLS-003"),
+    SC007("sealed 结果类型的失败分支未消费", "CLS-015");
 
     private final String description;
     private final String clause;

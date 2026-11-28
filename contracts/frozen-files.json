@@ -1,10 +1,10 @@
 {
-  "frozenVersion" : "1.2.10",
+  "frozenVersion" : "1.2.11",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "src/test" ],
   "files" : [ {
     "path" : "contracts/clauses.json",
-    "sha256" : "914bcb88f00d84c5446e6797149dff1a6a70f0d9994689297617641fb0bae0da"
+    "sha256" : "b13a04f68e2bc7e2a1b30d90cd47fbce27666d39bd48353b595b3419db46e80c"
   }, {
     "path" : "contracts/verification-commands.json",
     "sha256" : "1685ed20bb9dc06c4133f3edce9dfd54bfc99a295b53ecb06991b11fd6f1394c"
@@ -18,8 +18,11 @@
     "path" : "schema/decision/checklist-v3.json",
     "sha256" : "0e768a8359ab1f6798e4ecdeced37cf8071a0328e11f50d1d676e142e65ac899"
   }, {
+    "path" : "schema/decision/checklist-v4.json",
+    "sha256" : "0fb683490ba4af512ed3079434d2a41f0e77a3a1f6d0170b9a85ab91921614f9"
+  }, {
     "path" : "schema/decision/monitoring.schema.json",
-    "sha256" : "ca1398e3207b670897fe69a9541facdf96b3763e3394203c5ba3103317b8be56"
+    "sha256" : "94c5eb59dd9b9cf1b180e0c882de25074d128f6009faa4697eaa01477a3d57ed"
   }, {
     "path" : "schema/decision/regeneration.schema.json",
     "sha256" : "d0774ea097daf43d19bdb10f11b96800f152a06efd6f18777ff3ad2642a60425"
@@ -58,7 +61,10 @@
     "sha256" : "8b2628b7951c00d4c2d2b009616b9e4cd4aa5baf03e46c6a2b968d01fd2e3066"
   }, {
     "path" : "src/test/java/dev/unimute/contract/ContractIntegrityTest.java",
-    "sha256" : "55aeae67822a69211e4ec3e8a444138fe82f7b496165380b53008995ae0c23be"
+    "sha256" : "f582dc2fa3b0fac2d7f46361bf560aaafbe169b96d237a3e753b52bddd6c2714"
+  }, {
+    "path" : "src/test/java/dev/unimute/contract/DeliveryDocLabelTest.java",
+    "sha256" : "a1ca9a056b467c306ee0ae8d98077fb6cad88d5b9406975f6757c4a0c30746c4"
   }, {
     "path" : "src/test/java/dev/unimute/convert/ConverterContractTest.java",
     "sha256" : "699c43cd179705b81ff472a7c146a51bacd7a371f0f48576324695f1dccf8bfb"

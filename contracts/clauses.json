@@ -261,6 +261,21 @@
           "ref": "dev.unimute.contract.ContractIntegrityTest#manifestCoversEveryProtectedFile"
         }
       ]
+    },
+    {
+      "id": "CLS-017",
+      "title": "统计表不得伪装成实测",
+      "statement": "没有真实制品语料的统计表不得使用「拒绝率」或「实测」作为标题用语，必须在表格紧邻处标注「非真实模组语料」；使用真实下载制品的统计表必须写明制品名、SHA-256 与下载来源。标注缺失即视为把构造语料冒充实测，由 DeliveryDocLabelTest 拦截。",
+      "enforcedBy": [
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.contract.DeliveryDocLabelTest#everyDeliveryDocStatsTableDeclaresItsCorpus"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.contract.DeliveryDocLabelTest#unlabelledStatsTableIsRejected"
+        }
+      ]
     }
   ]
 }

@@ -322,12 +322,9 @@ public final class ContractFreezer {
         if (from.equals(to)) {
             return List.of();
         }
-        Optional<String> commits = gitOutput(repositoryRoot, "rev-list", from + ".." + to);
-        if (commits.isEmpty()) {
-            return List.of();
-        }
+        String commitList = gitOutput(repositoryRoot, "rev-list", from + ".." + to).orElse("");
         Set<String> files = new TreeSet<>();
-        for (String commit : commits.get().split("\\s+")) {
+        for (String commit : commitList.split("\\s+")) {
             if (commit.isBlank()) {
                 continue;
             }

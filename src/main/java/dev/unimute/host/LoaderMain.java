@@ -315,6 +315,28 @@ public final class LoaderMain {
         }
         LoaderPipeline pipeline = new LoaderPipeline();
         LoaderPipeline.Verdict verdict = pipeline.load(modJars, index);
+        // 逐件判决先行：组模式下每件制品都要有一行，被拒的那件只记它自己。
+        // 此前聚合处遇到第一件拒绝就整批结束，45 件语料那次只有 1 件有判决行、44 件连转换都没做——
+        // 没有逐件判决就没有通过率。
+        for (LoaderPipeline.ArtifactOutcome outcome : pipeline.artifactOutcomes()) {
+            if (outcome.refused()) {
+                for (LoadRefusal refusal : outcome.refusals()) {
+                    out.println("REFUSED " + outcome.artifact() + " code=" + refusal.code()
+                            + " detail=" + refusal.detail());
+                }
+            } else {
+                out.println("PASS " + outcome.artifact() + " mods=" + String.join(",", outcome.modIds()));
+            }
+        }
+        for (String debt : pipeline.unmappedDebts()) {
+            out.println("DEBT " + debt);
+        }
+        if (strict && !pipeline.unmappedDebts().isEmpty()) {
+            // 严格模式是我们自己验收时「有债就停」的开关，不是默认行为：默认带着缺口继续加载、逐条打印，
+            // 玩家自己决定要不要冒险，但知情权不能省。
+            out.println("REFUSED strict: " + pipeline.unmappedDebts().size() + " 条能力缺口（--strict）");
+            return EXIT_REFUSED;
+        }
         int dumpResult = dumpUnmapped(verdict, dumpUnmapped, out, err);
         if (dumpResult != EXIT_PLANNED) {
             return dumpResult;
@@ -343,30 +365,12 @@ public final class LoaderMain {
                 }
                 LoadTrace trace = traceOf(kernel);
                 // 零模组启动也是放行：那时「inputs 不能为空」是空判据（空 inputs 正是事实），其余判据照旧。
-                List<String> traceProblems = TraceValidator.problems(trace, !planned.modIds().isEmpty());
-                if (!traceProblems.isEmpty()) {
-                    // 码要与事实一致：注册表里出现重复条目是「同一个声明者对同一成员声明了两遍」，
-                    // 报成 TRACE_INVALID 会让人去查 trace 链路，而真正要看的是注册表。
-                    boolean duplicateEntry = traceProblems.stream()
-                            .anyMatch(problem -> problem.startsWith("registry 里出现重复条目"));
-                    LoadRefusal refusal = Refusals.capabilityGap(
-                            "loader-main",
-                            "放行前必须给出自洽的 trace：trace 不自洽说明装配层已经出错",
-                            "CLS-025",
-                            duplicateEntry ? "REGISTRY_DUPLICATE_ENTRY" : "TRACE_INVALID",
-                            planned.modIds().toString(),
-                            "trace 校验未通过，拒绝放行: " + String.join(" | ", traceProblems));
-                    out.println("REFUSED");
-                    out.println("refusal " + refusal);
-                    RefusalTally traceTally = RefusalTally.of(List.of(refusal));
-                    Map<RefusalTally.Bucket, Integer> traceBuckets = traceTally.byBucket();
-                    out.println("tally CAPABILITY_GAP=" + traceBuckets.get(RefusalTally.Bucket.CAPABILITY_GAP)
-                            + " LOADER_DEFECT=" + traceBuckets.get(RefusalTally.Bucket.LOADER_DEFECT)
-                            + " MOD_DEFECT=" + traceBuckets.get(RefusalTally.Bucket.MOD_DEFECT)
-                            + " MOD_CONFLICT=" + traceBuckets.get(RefusalTally.Bucket.MOD_CONFLICT)
-                            + " total=" + traceTally.total());
-                    yield EXIT_REFUSED;
-                }
+                // 放行前的 trace 自检不过，说明**我们装配出来的 trace 自己不成立**——那是我们的 bug，
+                // 不是模组的事。此前它经 capabilityGap 出去、动作是拒绝放行，于是正常制品（appleskin）
+                // 被一个「我们自己记错了」的结论判死，玩家看到一条指着模组的拒绝。
+                // 改走 EXIT_ERROR(3) + INTERNAL_DEFECT：退出码与判决行两个维度都把它与「模组被拒」分开。
+                requireSelfConsistentTrace(
+                        TraceValidator.problems(trace, !planned.modIds().isEmpty()));
                 printPlanned(planned, out);
                 for (String note : pipeline.formatNotes()) {
                     out.println("format " + note);
@@ -384,7 +388,31 @@ public final class LoaderMain {
                 printRefused(refused, out);
                 yield EXIT_REFUSED;
             }
+            case LoaderPipeline.Verdict.PartiallyRefused partial -> {
+                // 首行判决仍只有两个值：有任意制品被拒 → REFUSED。逐件明细行已经在本方法前面逐条打过，
+                // 真相在那里；组级的「部分放行」不进通过率，通过率永远按制品算。
+                printRefused(partial.refusals(), partial.modIds(), out);
+                yield EXIT_REFUSED;
+            }
         };
+    }
+
+    /**
+     * 放行前的 trace 自检：不自洽就抛，走 {@code EXIT_ERROR}(3) + {@code INTERNAL_DEFECT}。
+     *
+     * <p>为什么是崩溃而不是拒绝：这道检查问的是**我们自己生成的 trace 是否成立**（inputs 是否为空、
+     * 记账有没有记重），它与任何模组的声明无关。用一个拒绝码把它送进制品判决，等于用我们的 bug
+     * 把正常模组判死——而「带码拒绝」与「加载器崩了」在退出码上必须分得开，正是三项同看那条判据的理由。
+     *
+     * <p>包内可见是为了让用例能直接喂一份自相矛盾的 trace，断言这里抛而不返回拒绝记录。
+     */
+    static void requireSelfConsistentTrace(List<String> problems) {
+        if (problems.isEmpty()) {
+            return;
+        }
+        throw new IllegalStateException(CrashDiagnostic.CODE
+                + " 放行前 trace 不自洽（这是我们自己的装配 bug，不是模组被拒）："
+                + String.join(" | ", problems));
     }
 
     /**
@@ -781,6 +809,11 @@ public final class LoaderMain {
         }
         // 摘要行与它的缺口逐条相邻打印：四项同一次取出，unmatched 与「按缺口记录处理的规则」紧跟其后。
         out.println(report.registry().line());
+        // 声明分量没接线时把这句话说在摘要旁边：registered 那一栏此刻是 UNKNOWN，不是 0——
+        // 不然读的人会把「我们没量」读成「模组没注册」。
+        if (!report.registry().declarationsWired()) {
+            out.println("registry-readback not-wired: 本次未启用注册读回，registered 未量");
+        }
         for (String landed : report.registry().ledger()) {
             out.println(landed);
         }
@@ -1162,6 +1195,25 @@ public final class LoaderMain {
                     + " declaredBy=" + skipped.declaredBy() + " origin=" + skipped.origin().path() + " "
                     + skipped.origin().pointer());
         }
+    }
+
+    /**
+     * 部分放行的拒绝段落：首行仍然是 {@code REFUSED}（有制品被拒就是这个值），下面逐条拒绝记录 + tally，
+     * 并明说还有哪些模组进了装材集——审查员读明细行，玩家读这一行能看出「谁被拒、谁还在」。
+     */
+    private static void printRefused(List<LoadRefusal> refusals, List<String> survivingModIds, PrintStream out) {
+        out.println("REFUSED");
+        for (LoadRefusal refusal : refusals) {
+            out.println("refusal " + refusal);
+        }
+        RefusalTally tally = RefusalTally.of(refusals);
+        Map<RefusalTally.Bucket, Integer> byBucket = tally.byBucket();
+        out.println("tally CAPABILITY_GAP=" + byBucket.get(RefusalTally.Bucket.CAPABILITY_GAP)
+                + " LOADER_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_DEFECT)
+                + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
+                + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
+                + " total=" + tally.total());
+        out.println("surviving mods=" + String.join(",", survivingModIds));
     }
 
     private static void printRefused(LoaderPipeline.Verdict.Refused refused, PrintStream out) {

@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "afde18cfec6d59efddd9b4837ee14b0f72e03bd89a0be9d7589b6cd7706e8088",
+  "sha256" : "3f9b6cf902b0cf5946297e7d23d223644fc85d67711d00a03b99e07967463bcd",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "契约冻结重算：合入 L2/L3/L4/L6 四层提交后收口；别名断言反向、MALFORMED 暂留缺口表、L2 新用例 IR 路径修正；新增 5 变更 3 移除 0——src/test/java/dev/unimute/convert/SelectorShapeJudgementTest.java, src/test/java/dev/unimute/inject/injectAt/MergedReceiverTypeTest.java, src/test/java/dev/unimute/boot/launcher/Pcl2VersionJsonTest.java，涉及 CLS-005",
-  "chainVersion" : "1.2.113"
+  "lastChangeReason" : "round19 集成：登记 L5 e245ae8f 带入的 src/test 用例（src/test/java/dev/unimute/host/MappingsAbsentRefusalTest.java、RegistryReadbackReconciliationTest.java、RegistryScanAbsenceTest.java、UnmeasuredCountsTest.java、ViewTargetCoverageUnprovenTest.java），新增 5 变更 0 移除 0，涉及 CLS-012",
+  "chainVersion" : "1.2.125"
 }

@@ -56,9 +56,18 @@ class MixinSliceFamilyTest {
                 .filter(target -> target.slice() != null)
                 .count();
         assertEquals(1, slices, "@" + annotation + " 上的合法 @Slice 必须进 IR，而不是被当成没写");
-        assertTrue(
-                converted.gaps().isEmpty(),
-                "@" + annotation + " 的合法 slice 不该产生缺口: " + converted.gaps());
+        // 原断言是 gaps().isEmpty()，太宽：这条样本本身不带 refmap、选择器是命名名，
+        // 「形态认不出」那条缺口在 slice 分支之前就按每条注入各记一次——slice 本身无辜。
+        // 收紧成「唯一允许的缺口是命名空间认不出」，既不放过 slice 相关缺口，也不把已知的
+        // 那条债算到 slice 头上。这是第三桶（形态认不出）第一次被真实触发。
+        List<String> codes = converted.gaps().stream()
+                .map(dev.unimute.failure.CapabilityGap::code)
+                .toList();
+        assertEquals(
+                List.of("MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN"),
+                codes,
+                "@" + annotation + " 的样本不带 refmap，选择器是命名名：唯一允许的缺口是「形态认不出」，"
+                        + "不许有 slice 相关缺口");
     }
 
     @ParameterizedTest

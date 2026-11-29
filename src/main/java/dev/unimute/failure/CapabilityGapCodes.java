@@ -21,17 +21,17 @@ public final class CapabilityGapCodes {
     /**
      * 能力缺口码：插槽解析码（CLS-005）+ 来源加载器缺口码（CLS-006）+ 入口点参数缺口码（CLS-004）。
      *
-     * <p><b>{@link Code#MIXIN_TARGET_MEMBER_MALFORMED} 暂时仍在这张表里，这是刻意的时序</b>：
-     * 按判据「文本不成形 = 模组的事」，它该移到 {@code MOD_DEFECT} 桶；但 L2 眼下正借用它表达
-     * 「名字成形、我们认不出属于哪个命名空间」（{@code convert/GapLedger:193}，{@code named-without-refmap}），
-     * 那是<b>我方债</b>。先移出表，那一批拒绝就会在报表上被记成模组缺陷——本仓库最贵的一类错。
+     * <p><b>{@link Code#MIXIN_TARGET_MEMBER_MALFORMED} 算不算缺口由 {@link #NOT_A_CAPABILITY_GAP} 决定</b>，
+     * 选择器文本本身不成形是模组写坏了，不是我们没做到。把它算作我方债，两边都失真——读报表的人
+     * 替我们认了错，模组作者也不会去改。
      *
-     * <p>移出条件（缺一不可）：① {@link #MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN} 已登记（已满足）；
-     * ② {@code GapLedger#kindOf} 那一处改指新码。两步齐了才把这条移出。
-     * 三桶的分工写在 {@link #MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN} 的注释里。
+     * <p>这条移出曾等过一段时序：L2 一度借它表达「名字成形、我们认不出属于哪个命名空间」
+     * （{@code named-without-refmap}），那是我们的债，先移出就会把那批拒绝记成模组缺陷。
+     * 现在 {@code convert/GapLedger#kindOf} 已改指 {@link #MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN}，
+     * 窗口关闭。三桶分工写在 {@link #MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN} 的注释里。
      */
     public enum Code {
-        /** 成员声明不是合法的 name+descriptor。按判据不是缺口，因 L2 借用暂留表内，见类注释。 */
+        /** 成员声明不是合法的 name+descriptor。<b>不是缺口</b>（模组的事），见类注释。 */
         MIXIN_TARGET_MEMBER_MALFORMED,
         /** 构造器 / 静态初始化器：v1 不做语义推断。 */
         MIXIN_TARGET_SCOPE_UNSUPPORTED,
@@ -93,6 +93,23 @@ public final class CapabilityGapCodes {
          * 写成模组的缺陷。归我方债，继续加载，启动摘要里记「放弃了哪条注入」。
          */
         MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT,
+        /**
+         * Mixin 配置 {@code required=true} 的注入目标缺失，而类索引在该命名空间上**已证完整**。
+         *
+         * <p>与 {@link #MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT} 是一对，不许合并：那一档是
+         * 「我们说不了它在不在」（我方债），这一档是「目标确实不在」（模组声明与宿主不匹配）。
+         * 归模组的前提是正面证据——{@code classCoverage == COMPLETE}；没有那条证据就走那一档。
+         *
+         * <p>为此它在 {@link #NOT_A_CAPABILITY_GAP} 里：登记照旧、「算不算债」另说。
+         */
+        MIXIN_REQUIRED_TARGET_UNRESOLVED,
+        /**
+         * 条款登记表本身取不到（打包启动里没有仓库根、也没有随包带条款表）。
+         *
+         * <p>我们的债，不是制品的：它只影响「这条拒绝引用哪条条款」这一件事，不许把一次真实的制品级拒绝
+         * 换成一条「找不到仓库根目录」的错——那会把模组的失败永久吞掉，比崩溃更贵。
+         */
+        CLAUSE_REGISTRY_UNAVAILABLE,
         /** 制品属于没有转换器的来源加载器（当前是 Forge）：我们没实现，不是模组缺陷。 */
         SOURCE_LOADER_UNSUPPORTED,
         /** 入口点描述符里的某个参数类型不在宿主可提供清单内：宿主没实现该类型的实参来源，不是模组缺陷。 */
@@ -206,7 +223,28 @@ public final class CapabilityGapCodes {
          * <p>detail 必须写清：目标类、成员名原文、<b>我们试过哪几套拼写</b>（intermediary、mojmap、运行名）、
          * 以及为什么都认不出。少写「试过哪几套」，这条码与「我们根本没试」无法区分。
          */
-        MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN;
+        MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN,
+        /**
+         * 我们在转换里看见了上游的启动插件声明（{@code META-INF/services/…}），但<b>我们从来没有那个阶段</b>。
+         *
+         * <p>它必须是我们这一栏的缺口，而不是「上游说没有插件」：我们一个 plugin 都不装载，
+         * 所以既不能回空列表（那等于告诉模组「问过了，确实没有」），也不能判它坏。
+         *
+         * <p>detail 必须写清三样：制品名、它声明的 service 文件路径、以及我们缺的那个阶段名。
+         * 少写阶段名，读报表的人会以为是插件内容不支持，而不是整段生命周期不存在。
+         */
+        LAUNCH_PLUGIN_UNSUPPORTED,
+        /**
+         * 我们读到的宿主索引与当前生成器的指纹不符：**我们拿着过期索引在作答**。
+         *
+         * <p>归我方缺陷（{@code LOADER_DEFECT} + 缺口桶）。这条码存在的理由是本仓库记过多次的那个坑：
+         * 拿着过期索引当基准，得出的结论会集体指向模组，而模组是对的。所以它不是「可能读到了旧索引」，
+         * 而是「读到了就带码拒」。
+         *
+         * <p>detail 必须写清三样：{@code generator.class.sha256} 的期望值与实际值、索引文件路径、以及类数。
+         * 少了期望值，读日志的人无法判断到底是索引旧还是生成器变了。
+         */
+        HOST_INDEX_PROVENANCE_MISMATCH;
 
         /** 稳定的失败码文本，与枚举名一致。 */
         public String code() {
@@ -215,7 +253,6 @@ public final class CapabilityGapCodes {
     }
 
     private static final List<String> REGISTERED = List.of(
-            Code.MIXIN_TARGET_MEMBER_MALFORMED.code(),
             Code.MIXIN_TARGET_SCOPE_UNSUPPORTED.code(),
             Code.MIXIN_TARGET_CLASS_UNRESOLVED.code(),
             Code.MIXIN_TARGET_SIGNATURE_MISMATCH.code(),
@@ -258,7 +295,27 @@ public final class CapabilityGapCodes {
             Code.MULTI_MOD_ARTIFACT_UNSUPPORTED.code(),
             Code.MIXIN_CONFIG_PARENT_UNSUPPORTED.code(),
             Code.MIXIN_TARGET_COVERAGE_UNPROVEN.code(),
-            Code.MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN.code());
+            Code.MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN.code(),
+            Code.LAUNCH_PLUGIN_UNSUPPORTED.code(),
+            Code.HOST_INDEX_PROVENANCE_MISMATCH.code(),
+            // 枚举里有、按判据不算我方债的码也登记在这里：登记表要与枚举一一对应（稳定性检查不变），
+            // 是不是缺口由 NOT_A_CAPABILITY_GAP 排除。这样「存在」与「算不算债」是两个可分别核对的事实。
+            Code.MIXIN_TARGET_MEMBER_MALFORMED.code(),
+            Code.MIXIN_REQUIRED_TARGET_UNRESOLVED.code(),
+            Code.CLAUSE_REGISTRY_UNAVAILABLE.code());
+
+    /**
+     * 枚举里有、但<b>不算我方债</b>的码：判据上它们讲的是模组自己的事。
+     *
+     * <p>{@code MIXIN_TARGET_MEMBER_MALFORMED}（文本不成形）在这里。它当年算缺口是因为 L2 借它表达
+     * 「我们认不出这个名字属于哪套拼写」；那个含义已经挪到 {@link Code#MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN}。
+     *
+     * <p>为什么不直接从 {@link Code} 删掉：码还会被产出（{@code JarInjectionTargetRegistry} 的畸形分支），
+     * 删了就变成裸字符串。为什么不从 {@link #REGISTERED} 删掉：那样登记表与枚举不再一一对应，
+     * 这条自检就失去意义了。所以「登记」照旧、「算不算债」另说，两件事分开核对。
+     */
+    private static final Set<String> NOT_A_CAPABILITY_GAP =
+            Set.of(Code.MIXIN_TARGET_MEMBER_MALFORMED.code(), Code.MIXIN_REQUIRED_TARGET_UNRESOLVED.code());
 
     private static final Set<String> ALL;
 
@@ -272,7 +329,14 @@ public final class CapabilityGapCodes {
         if (!all.equals(new LinkedHashSet<>(REGISTERED))) {
             throw new IllegalStateException("能力缺口码登记表与枚举不一致，新增码必须同时登记: " + all);
         }
-        ALL = Collections.unmodifiableSet(all);
+        Set<String> gaps = new LinkedHashSet<>(all);
+        for (String excluded : NOT_A_CAPABILITY_GAP) {
+            if (!all.contains(excluded)) {
+                throw new IllegalStateException("排除表里的码不在枚举里，排除它就是空的: " + excluded);
+            }
+            gaps.remove(excluded);
+        }
+        ALL = Collections.unmodifiableSet(gaps);
     }
 
     private CapabilityGapCodes() {}
@@ -280,6 +344,16 @@ public final class CapabilityGapCodes {
     /** 已登记的能力缺口码（插入顺序固定：枚举声明顺序）。 */
     public static Set<String> all() {
         return ALL;
+    }
+
+    /**
+     * 枚举里有、但不算我方债的码（判据上说的是模组的事）。
+     *
+     * <p>对外暴露的理由：{@code enumAndRegisteredStringsAgree} 要能核对「枚举 = 缺口 ∪ 排除」这条不变式。
+     * 少了它，那条用例只能删掉，而它正是防止「枚举加了码、判定表没跟」的那道闸。
+     */
+    public static Set<String> notCapabilityGaps() {
+        return NOT_A_CAPABILITY_GAP;
     }
 
     /** 该失败码是否属于能力缺口；未知码与空值一律返回 false（不猜测）。 */

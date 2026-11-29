@@ -82,6 +82,9 @@ public final class RegistryBridge {
     /** 识不出目标注册表、或规则本身落地不了的缺口码：属于「调用可识别，但我们没有执行路径」。 */
     static final String UNMAPPED_GAP_CODE = CapabilityGapCodes.Code.REGISTRY_UNMAPPED.code();
 
+    /** 声明分量没接线时 {@code registered=} 的取值：这是「没量过」，不是数字 0。 */
+    static final String UNKNOWN = "UNKNOWN";
+
     private static final Object LOCK = new Object();
 
     private static boolean installed;
@@ -210,11 +213,41 @@ public final class RegistryBridge {
             int unmatched,
             List<Landed> landed,
             Route route,
-            Landing landing) {
+            Landing landing,
+            boolean declarationsWired) {
 
         /** 老调用点（只有计数与落地条目）：按命令行路径、落地已完成，与这条接口出现时唯一的形态一致。 */
         public Summary(int scanned, int matched, int executable, int blocked, int unmatched, List<Landed> landed) {
             this(scanned, matched, executable, blocked, unmatched, landed, Route.CLI, Landing.DONE);
+        }
+
+        /** 已知从未接线之外的一切调用点：声明分量来自真实扫描/读回。 */
+        public Summary(
+                int scanned,
+                int matched,
+                int executable,
+                int blocked,
+                int unmatched,
+                List<Landed> landed,
+                Route route,
+                Landing landing) {
+            this(scanned, matched, executable, blocked, unmatched, landed, route, landing, true);
+        }
+
+        /**
+         * 同一批计数，但三个声明分量是占位的（装配点还没接线）。
+         *
+         * <p>为什么不直接印 {@code registered=0}：那个 0 的来源是「我们没把声明给进来」，不是「没有注册项落地」。
+         * 两者在没有声明输入时长得一模一样，而空输入永远给出一个合法的结论——这正是要消掉的假零。
+         */
+        public Summary withDeclarationsUnwired() {
+            return new Summary(
+                    scanned, matched, executable, blocked, unmatched, landed, route, landing, false);
+        }
+
+        /** 三个声明分量是不是真的量过；未接线时 {@code registered} 是「没量」而不是「是 0」。 */
+        public boolean declarationsWired() {
+            return declarationsWired;
         }
 
         public Summary {
@@ -241,7 +274,8 @@ public final class RegistryBridge {
         public String line() {
             return "registry scanned=" + scanned + " matched=" + matched + " blocked=" + blocked
                     + " executable=" + executable + " unmatched=" + unmatched
-                    + " registered=" + landed.size() + " ids=" + ids()
+                    + " registered=" + (declarationsWired ? Integer.toString(landed.size()) : UNKNOWN)
+                    + " ids=" + ids()
                     + " path=" + route.text() + " landing=" + landing.text();
         }
 
@@ -284,6 +318,11 @@ public final class RegistryBridge {
         int blocked = 0;
         int unmatched = 0;
         for (RegistrySiteScanner.Scan sites : scans) {
+            // 没扫过的那一份不计入任何一个计数：它的 0 不是结论，而它缺席这件事已经按模组落了
+            // NESTED_JAR_UNSUPPORTED 缺口（一条制品的视野限制一条记录，不在这里再编一个 0）。
+            if (!sites.scannedSites()) {
+                continue;
+            }
             scanned += sites.scannedClasses();
             matched += sites.matched().size();
             unmatched += sites.unmatched().size();
@@ -525,7 +564,13 @@ public final class RegistryBridge {
     }
 
     /** 原版注册表实例清单：键（标识符）→ 注册表。键读不出来的字段不参与匹配，也不静默当成空表。 */
-    private static Map<String, Object> vanillaRegistries(ClassLoader loader) {
+    /**
+     * 内建注册表：**按注册表自己登记的键**建索引（{@code minecraft:item} 这类），而不是按字段名列表。
+     *
+     * <p>为什么包内可见：读回（{@link RegistryReadbackWiring}）要用同一份对照，否则「哪个字段是哪张表」
+     * 会在两个地方各写一遍——那种漂移今天已经出现过好几次。
+     */
+    static Map<String, Object> vanillaRegistries(ClassLoader loader) {
         Class<?> registries = load(loader, VANILLA_REGISTRIES);
         Class<?> registryType = load(loader, VANILLA_REGISTRY);
         Map<String, Object> byKey = new TreeMap<>();

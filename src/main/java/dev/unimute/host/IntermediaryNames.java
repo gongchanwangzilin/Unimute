@@ -10,7 +10,6 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -57,8 +56,15 @@ public final class IntermediaryNames {
      * @param vanillaJar 原版客户端 jar（混淆名）；只读结构与类名，不读方法体
      */
     public static IntermediaryNames load(Path tiny, Path vanillaJar) throws IOException {
-        Objects.requireNonNull(tiny, "tiny");
-        Objects.requireNonNull(vanillaJar, "vanillaJar");
+        // 缺输入不是「空表」，是「我们没拿到映射表」：裸 NPE 与「加载器崩了」在外部判据里分不开。
+        // 接缝（HostLauncher.launch）会先按 MAPPINGS_ABSENT 拒绝；这里是直调时的守卫。
+        if (tiny == null) {
+            throw new IllegalArgumentException(
+                    "映射表路径为空：没有 mappings 就无法把 intermediary 名解析成官方名（接缝按 MAPPINGS_ABSENT 拒绝）");
+        }
+        if (vanillaJar == null) {
+            throw new IllegalArgumentException("原版 jar 路径为空：没有类结构可读，映射无从核对");
+        }
         HostNameMappings mappings = HostNameMappings.fromTinyV2("intermediary", tiny);
         Map<String, String> superOf = new HashMap<>();
         Map<String, List<String>> interfacesOf = new HashMap<>();

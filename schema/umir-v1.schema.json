@@ -498,6 +498,18 @@
           },
           "uniqueItems": true
         },
+        "priority": {
+          "description": "Mixin 配置优先级（上游 mixinPriority：多个 mixin 打同一个类时决定先后，缺省 1000）。缺省值不写进 IR 时按 1000 解释；负数在构造器里拒绝。",
+          "type": "integer",
+          "minimum": 0,
+          "default": 1000
+        },
+        "mixinPriority": {
+          "description": "与 priority 同义的别名（上游配置键的两种写法之一）。两者同时出现时以 priority 为准。",
+          "type": "integer",
+          "minimum": 0,
+          "default": 1000
+        },
         "mixins": {
           "description": "该配置下的 Mixin 类，按类名排序。",
           "type": "array",

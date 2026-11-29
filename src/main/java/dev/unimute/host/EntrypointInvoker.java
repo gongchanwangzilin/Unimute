@@ -160,7 +160,22 @@ public final class EntrypointInvoker {
         Class<?> component = arrayType.getElementType().getSort() == Type.OBJECT
                 ? loader.load(arrayType.getElementType().getClassName())
                 : primitive(arrayType.getElementType());
-        return java.lang.reflect.Array.newInstance(component, 0).getClass();
+        return arrayClass(component, arrayType.getDimensions());
+    }
+
+    /**
+     * 按维度数建数组类。
+     *
+     * <p>为什么维度要显式传：{@code Type.getElementType()} 剥掉的是**全部**维度，
+     * {@code [[I} 的元素类型是 {@code I}。按「元素类型 + 一层数组」去构造，得到的是 {@code int[]}，
+     * 而方法参数声明的是 {@code int[][]}——反射调用当场 {@code IllegalArgumentException}，
+     * 且报错只说参数不匹配，不指向这里。
+     */
+    static Class<?> arrayClass(Class<?> component, int dimensions) {
+        if (dimensions <= 0) {
+            throw new IllegalArgumentException("数组维度必须为正: " + dimensions);
+        }
+        return java.lang.reflect.Array.newInstance(component, new int[dimensions]).getClass();
     }
 
     private static Class<?> primitive(Type type) {
@@ -276,9 +291,10 @@ public final class EntrypointInvoker {
         } catch (NoSuchMethodException absent) {
             throw new ModClassLoader.HostFailureException(HostFailure.refuseModDefect(
                     modId,
-                    HostFailure.ENTRYPOINT_METHOD_ABSENT,
+                    HostFailure.ENTRYPOINT_CONSTRUCTOR_ABSENT,
                     "CLS-022",
-                    "构造器入口点 " + type.getName() + " 缺少 " + entrypoint.descriptor() + " 的构造器",
+                    "构造器入口点 " + type.getName() + " 缺少 " + entrypoint.descriptor() + " 的构造器"
+                            + "（构造器不继承，这一档只可能是不一致或无参形态对不上）",
                     List.of(entrypoint.classEntry(), entrypoint.origin().pointer())));
         }
         if (!constructor.trySetAccessible()) {

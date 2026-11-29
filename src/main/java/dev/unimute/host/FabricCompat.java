@@ -56,6 +56,8 @@ public final class FabricCompat {
 
     /** 入口点接口：只声明方法签名，谁实现由模组决定，调用由 {@link EntrypointInvoker} 负责。 */
     private static byte[] entrypointInterface(String internalName, String method) {
+        // 从零生成的垫片类：方法体全是直线代码（无跳转、无帧表），COMPUTE_MAXS 够用——
+        // 这里没有会改变栈形的改写，也没有需要重算的 StackMapTable。
         ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
         writer.visit(
                 Opcodes.V1_8,
@@ -72,6 +74,8 @@ public final class FabricCompat {
 
     /** {@code EnvType} 枚举：模组在 {@code @Environment} 里分支时按值比较，因此必须是真枚举。 */
     private static byte[] envType() {
+        // 从零生成的垫片类：方法体全是直线代码（无跳转、无帧表），COMPUTE_MAXS 够用——
+        // 这里没有会改变栈形的改写，也没有需要重算的 StackMapTable。
         ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
         writer.visit(
                 Opcodes.V1_8,
@@ -172,6 +176,8 @@ public final class FabricCompat {
 
     /** {@code @Environment(EnvType.CLIENT)}：注解保留到运行期，模组靠它声明侧别。 */
     private static byte[] environmentAnnotation() {
+        // 从零生成的垫片类：方法体全是直线代码（无跳转、无帧表），COMPUTE_MAXS 够用——
+        // 这里没有会改变栈形的改写，也没有需要重算的 StackMapTable。
         ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
         writer.visit(
                 Opcodes.V1_8,

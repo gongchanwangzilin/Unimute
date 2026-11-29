@@ -45,6 +45,7 @@ public final class MixinMerge {
     private static final String MIXIN_ANNOTATION_PREFIX = "Lorg/spongepowered/asm/mixin/";
     private static final String SHADOW = MIXIN_ANNOTATION_PREFIX + "Shadow;";
     private static final String UNIQUE = MIXIN_ANNOTATION_PREFIX + "Unique;";
+    private static final String COERCE = MIXIN_ANNOTATION_PREFIX + "injection/Coerce;";
     private static final String MERGED_PREFIX = "unimute$";
 
     /** 合入结果：宿主字节码 + 处理器成员到宿主成员的对应表（键是 {@code mixinClass#member}）。 */
@@ -207,7 +208,19 @@ public final class MixinMerge {
             }
             fieldNames.put(key, emitted);
         }
-        for (String key : closure.shadows()) {
+        // 核对的是**该 Mixin 声明的每一条 @Shadow**，不只是处理器链路里引用到的那几条。
+        // 上游在预处理阶段就逐条核对声明，缺了就抛 InvalidMixinException；我们此前只查被引用到的，
+        // 于是「声明了但没人用」的 @Shadow 被静默接受，然后模组在别处炸成 NoSuchFieldError——
+        // 那时候归因会指向我们。宽在这一处不是宽容，是制造后置崩溃。
+        Set<String> declaredShadows = new TreeSet<>(closure.shadows());
+        for (MemberScan source : tree.scans()) {
+            for (Map.Entry<String, Member> declared : source.members().entrySet()) {
+                if (declared.getValue().shadow()) {
+                    declaredShadows.add(declared.getKey());
+                }
+            }
+        }
+        for (String key : declaredShadows) {
             if (host.members().containsKey(key)) {
                 continue;
             }
@@ -274,7 +287,7 @@ public final class MixinMerge {
             // 一个仍写着混响类的形参，校验器判 Argument 1: expected Lmixin; but found Lhost;。
             handlers.put(plan.sourceRef().mixinClass() + "#" + key, new HandlerMethod(
                     hostInternal, methodNames.get(key), remap.descriptor(member.descriptor()),
-                    member.access(), false));
+                    member.access(), false, member.coerced()));
         }
         return new Applied(writer.toByteArray(), handlers);
     }
@@ -642,11 +655,21 @@ public final class MixinMerge {
             List<Reference> found = new ArrayList<>();
             references.put(key, found);
             Set<String> annotations = new LinkedHashSet<>();
+            Set<Integer> coerced = new LinkedHashSet<>();
             return new MethodVisitor(Opcodes.ASM9) {
                 @Override
                 public org.objectweb.asm.AnnotationVisitor visitAnnotation(String annotationDescriptor,
                         boolean visible) {
                     annotations.add(annotationDescriptor);
+                    return null;
+                }
+
+                @Override
+                public org.objectweb.asm.AnnotationVisitor visitParameterAnnotation(
+                        int parameter, String annotationDescriptor, boolean visible) {
+                    if (COERCE.equals(annotationDescriptor)) {
+                        coerced.add(parameter);
+                    }
                     return null;
                 }
 
@@ -692,7 +715,7 @@ public final class MixinMerge {
                 @Override
                 public void visitEnd() {
                     members.put(key, Member.method(access, methodName, descriptor, signature,
-                            annotations.contains(SHADOW), annotations.contains(UNIQUE)));
+                            annotations.contains(SHADOW), annotations.contains(UNIQUE), coerced));
                 }
             };
         }
@@ -721,20 +744,20 @@ public final class MixinMerge {
         return MemberScan.of(bytes).withBytes(bytes);
     }
 
-    /** 一条成员声明。 */
+    /** 一条成员声明。{@code coerced} 是标了 {@code @Coerce} 的形参下标，只有方法用得上。 */
     private record Member(Kind kind, int access, String name, String descriptor, String signature,
-            boolean shadow, boolean unique) {
+            boolean shadow, boolean unique, Set<Integer> coerced) {
 
         private enum Kind { METHOD, FIELD }
 
         private static Member method(int access, String name, String descriptor, String signature,
-                boolean shadow, boolean unique) {
-            return new Member(Kind.METHOD, access, name, descriptor, signature, shadow, unique);
+                boolean shadow, boolean unique, Set<Integer> coerced) {
+            return new Member(Kind.METHOD, access, name, descriptor, signature, shadow, unique, coerced);
         }
 
         private static Member field(int access, String name, String descriptor, String signature,
                 boolean shadow, boolean unique) {
-            return new Member(Kind.FIELD, access, name, descriptor, signature, shadow, unique);
+            return new Member(Kind.FIELD, access, name, descriptor, signature, shadow, unique, Set.of());
         }
     }
 

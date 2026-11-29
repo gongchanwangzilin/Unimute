@@ -173,7 +173,14 @@ public final class ModJarBuilder {
         return write(directory, "examplemod-ambiguous-1.0.0.jar", entries);
     }
 
-    /** NeoForge 的最小样本元数据：模组身份 + 一份 Mixin 配置 + 一条依赖声明。 */
+    /**
+     * NeoForge 的最小样本元数据：模组身份 + 一份 Mixin 配置 + 一条依赖声明。
+     *
+     * <p>{@code versionRange} 写的是 NeoForge 47.x 线 = MC 1.20.1，也就是我们支持的那一版。
+     * 它原先写的是 {@code [21.1,22)}（NeoForge 21.1 线 = MC 1.21.1），于是十几个与版本无关的用例
+     * 在版本闸上就被拒了，看上去像产品回归——**闸门是对的、夹具声明的是我们不支持的版本**。
+     * 闸门本身仍有专门的守卫：{@code NeoForgeVersionLineGateTest} 用 21.1 线的制品钉住「必须拒」。
+     */
     public static final String NEOFORGE_METADATA = """
             modLoader="javafml"
             loaderVersion="[4,)"
@@ -190,7 +197,7 @@ public final class ModJarBuilder {
             [[dependencies.neomod]]
             modId="neoforge"
             type="required"
-            versionRange="[21.1,22)"
+            versionRange="[47.1,48)"
             """;
 
     public static final String NEOFORGE_TOML_ENTRY = "META-INF/neoforge.mods.toml";

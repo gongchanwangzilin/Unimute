@@ -62,6 +62,8 @@ public final class ForgeCompat {
     }
 
     private static byte[] eventBusInterface() {
+        // 从零生成的垫片类：方法体全是直线代码（无跳转、无帧表），COMPUTE_MAXS 够用——
+        // 这里没有会改变栈形的改写，也没有需要重算的 StackMapTable。
         ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
         writer.visit(
                 Opcodes.V1_8,
@@ -90,6 +92,8 @@ public final class ForgeCompat {
 
     /** 总线垫片：静态单例 + 两个 {@code addListener} 重载，全部落到 {@link ForgeBusBridge}。 */
     private static byte[] eventBusShim() {
+        // 从零生成的垫片类：方法体全是直线代码（无跳转、无帧表），COMPUTE_MAXS 够用——
+        // 这里没有会改变栈形的改写，也没有需要重算的 StackMapTable。
         ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
         writer.visit(
                 Opcodes.V1_8,
@@ -131,6 +135,8 @@ public final class ForgeCompat {
 
     /** 容器句柄：{@code getModId()} 回答 {@code unimute}——加载器自己也是一个模组。 */
     private static byte[] modContainer() {
+        // 从零生成的垫片类：方法体全是直线代码（无跳转、无帧表），COMPUTE_MAXS 够用——
+        // 这里没有会改变栈形的改写，也没有需要重算的 StackMapTable。
         ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
         writer.visit(
                 Opcodes.V1_8,
@@ -161,6 +167,8 @@ public final class ForgeCompat {
 
     /** {@code ModLoadingContext.get()} 返回宿主自己的加载上下文。 */
     private static byte[] modLoadingContext() {
+        // 从零生成的垫片类：方法体全是直线代码（无跳转、无帧表），COMPUTE_MAXS 够用——
+        // 这里没有会改变栈形的改写，也没有需要重算的 StackMapTable。
         ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
         writer.visit(
                 Opcodes.V1_8,
@@ -193,6 +201,8 @@ public final class ForgeCompat {
 
     /** {@code FMLJavaModLoadingContext.get().getModEventBus()} 返回我们自己的总线。 */
     private static byte[] fmlContext() {
+        // 从零生成的垫片类：方法体全是直线代码（无跳转、无帧表），COMPUTE_MAXS 够用——
+        // 这里没有会改变栈形的改写，也没有需要重算的 StackMapTable。
         ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
         writer.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER, FML_CONTEXT, null, "java/lang/Object", null);
         writer.visitField(
@@ -217,6 +227,8 @@ public final class ForgeCompat {
 
     /** {@code @Mod} 注解类型：只供反射读取，不走实现。 */
     private static byte[] modAnnotation() {
+        // 从零生成的垫片类：方法体全是直线代码（无跳转、无帧表），COMPUTE_MAXS 够用——
+        // 这里没有会改变栈形的改写，也没有需要重算的 StackMapTable。
         ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
         writer.visit(
                 Opcodes.V1_8,

@@ -9,6 +9,7 @@ import dev.unimute.adapt.event.EventKind;
 import dev.unimute.adapt.event.EventScanResult;
 import dev.unimute.adapt.registry.RegistryBinder;
 import dev.unimute.adapt.registry.RegistryScanResult;
+import dev.unimute.failure.CapabilityGapCodes;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.ir.UmIr;
 import java.io.IOException;
@@ -16,10 +17,12 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
 
 /**
@@ -75,18 +78,31 @@ public final class HostRunner implements AutoCloseable {
     /**
      * 一个模组在适配层的声明：注册调用、事件订阅、客户端注册。缺少扫描结果就是空列表——
      * 「没有声明」与「扫描失败」是两件事，后者在扫描结果里以未映射项出现。
+     *
+     * @param source 三个列表的来处。{@code NOT_WIRED} 表示装配点还没接线、列表只是占位空表：
+     *               这时候「0 条注册」不是量出来的结论，界面与摘要必须以「没量过」呈现
      */
     public record ModDeclarations(
             List<RegistryScanResult> registry,
             List<EventScanResult> events,
             List<ClientScanResult<ClientRegistration>> client,
-            RegistrySiteScanner.Scan sites) {
+            RegistrySiteScanner.Scan sites,
+            Source source) {
+
+        /** 三个声明分量的来处。两种状态必须能在类型上分开——空列表本身分不出「没有」与「没量」。 */
+        public enum Source {
+            /** 真实声明（源码级或扫描/读回）。 */
+            MOD_DECLARED,
+            /** 装配点还没接线：三个列表是占位空表，任何由它们导出的计数都是「没量」。 */
+            NOT_WIRED
+        }
 
         public ModDeclarations {
             registry = List.copyOf(Objects.requireNonNull(registry, "registry"));
             events = List.copyOf(Objects.requireNonNull(events, "events"));
             client = List.copyOf(Objects.requireNonNull(client, "client"));
             Objects.requireNonNull(sites, "sites");
+            Objects.requireNonNull(source, "source");
         }
 
         /** 只有源码级声明、没有制品字节可扫时的声明：扫描面是空表，不假装扫过。 */
@@ -94,7 +110,21 @@ public final class HostRunner implements AutoCloseable {
                 List<RegistryScanResult> registry,
                 List<EventScanResult> events,
                 List<ClientScanResult<ClientRegistration>> client) {
-            this(registry, events, client, RegistrySiteScanner.Scan.empty());
+            this(registry, events, client, RegistrySiteScanner.Scan.notScanned(), Source.MOD_DECLARED);
+        }
+
+        /** 真实声明带扫描面：来处是 {@link Source#MOD_DECLARED}。 */
+        public ModDeclarations(
+                List<RegistryScanResult> registry,
+                List<EventScanResult> events,
+                List<ClientScanResult<ClientRegistration>> client,
+                RegistrySiteScanner.Scan sites) {
+            this(registry, events, client, sites, Source.MOD_DECLARED);
+        }
+
+        /** 三个列表真的量过没有。 */
+        public boolean countsMeasured() {
+            return source == Source.MOD_DECLARED;
         }
 
         public static ModDeclarations none() {
@@ -135,7 +165,8 @@ public final class HostRunner implements AutoCloseable {
             List<String> clientHooks,
             List<Gap> gaps,
             int ticks,
-            RegistryBridge.Summary registry) {
+            RegistryBridge.Summary registry,
+            Set<String> countUnmeasured) {
 
         public Report {
             executed = List.copyOf(executed);
@@ -144,6 +175,7 @@ public final class HostRunner implements AutoCloseable {
             clientHooks = List.copyOf(clientHooks);
             gaps = List.copyOf(gaps);
             Objects.requireNonNull(registry, "registry");
+            countUnmeasured = Set.copyOf(Objects.requireNonNull(countUnmeasured, "countUnmeasured"));
             if (ticks < 0) {
                 throw new IllegalArgumentException("ticks 不得为负: " + ticks);
             }
@@ -165,6 +197,21 @@ public final class HostRunner implements AutoCloseable {
 
         public int clientHooksOf(String modId) {
             return countTagged(clientHooks, modId);
+        }
+
+        /**
+         * 这三个计数对这个模组是否有量过。
+         *
+         * <p>{@code false} 表示装配点还没接线：那三个 0 的来处是「没有输入」，不是「没有落地」。
+         * 界面必须把这个区别印出来——空输入永远给出一个合法的 0，而那个 0 会被读成结论。
+         */
+        public boolean countsMeasured(String modId) {
+            return !countUnmeasured.contains(modId);
+        }
+
+        /** 整次运行有没有任何一个模组的计数是「没量过」。 */
+        public boolean allCountsMeasured() {
+            return countUnmeasured.isEmpty();
         }
 
         private static int countTagged(List<String> lines, String modId) {
@@ -341,6 +388,7 @@ public final class HostRunner implements AutoCloseable {
         List<String> clientHookLines = new ArrayList<>();
         List<Gap> gaps = new ArrayList<>();
         List<LoadRefusal> failures = new ArrayList<>();
+        Set<String> unmeasured = unmeasured(declarations);
 
         loaders.putAll(openModLoaders(mods, jarsByFileName, parent, classes));
         ModListenerResolver listeners = new ModListenerResolver(loaders);
@@ -363,12 +411,12 @@ public final class HostRunner implements AutoCloseable {
         gaps.addAll(scan.gaps());
         RegistryBridge.Summary summary = scan.summary(List.of());
         if (!failures.isEmpty()) {
-            return refused(failures, registered, subscribed, clientHookLines, gaps, summary);
+            return refused(failures, registered, subscribed, clientHookLines, gaps, summary, unmeasured);
         }
 
         collect(dispatch(EventKind.SERVER_STARTING, "starting"), gaps, failures);
         if (!failures.isEmpty()) {
-            return refused(failures, registered, subscribed, clientHookLines, gaps, summary);
+            return refused(failures, registered, subscribed, clientHookLines, gaps, summary, unmeasured);
         }
 
         // 入口点分两步：先登记，再触发。「引导必须已经发生」是它们的前提，而引导发生在原版 Bootstrap 里，
@@ -386,7 +434,7 @@ public final class HostRunner implements AutoCloseable {
         if (!pending.failures().isEmpty()) {
             return new Outcome.Refused(
                     pending.failures(),
-                    new Report(executed, registered, subscribed, clientHookLines, gaps, 0, summary));
+                    new Report(executed, registered, subscribed, clientHookLines, gaps, 0, summary, unmeasured));
         }
 
         collect(dispatch(EventKind.SERVER_STARTED, "started"), gaps, failures);
@@ -407,7 +455,8 @@ public final class HostRunner implements AutoCloseable {
         collect(dispatch(EventKind.SERVER_STOPPING, "stopping"), gaps, failures);
         collect(dispatch(EventKind.SERVER_STOPPED, "stopped"), gaps, failures);
 
-        Report report = new Report(executed, registered, subscribed, clientHookLines, gaps, ticks, summary);
+        Report report =
+                new Report(executed, registered, subscribed, clientHookLines, gaps, ticks, summary, unmeasured);
         if (!failures.isEmpty()) {
             return new Outcome.Refused(List.copyOf(failures), report);
         }
@@ -474,6 +523,10 @@ public final class HostRunner implements AutoCloseable {
      * 落地账与静态账是两条轴：{@code pendings == landed + landingGaps}。
      */
     static RegistryBridge.Summary landNow(GameBinding binding, ClassLoader loader, Consumer<String> out) {
+        // 落地之前的注册表快照：注册读回的唯一基准。拍不成时读回落缺口、对账整段不跑（不静默当空表）。
+        List<Gap> readbackGaps = new ArrayList<>();
+        Optional<RegistryReadback.Snapshot> before =
+                RegistryReadbackWiring.snapshot(loader, readbackGaps::add);
         RegistryBridge.Result landing = RegistryBridge.land(loader);
         for (RegistryBridge.Landed landed : landing.landed()) {
             out.accept(landed.line());
@@ -481,11 +534,58 @@ public final class HostRunner implements AutoCloseable {
         for (Gap gap : landing.gaps()) {
             out.accept(gap.line());
         }
+        for (Gap gap : readbackGaps) {
+            out.accept(gap.line());
+        }
         RegistryBridge.Summary summary =
                 binding.scan().summary(landing.landed(), RegistryBridge.Landing.DONE);
         RegistryBridge.remember(summary);
         out.accept(summary.line());
+        reconcileReadback(before, loader, landing.landed(), out);
         return summary;
+    }
+
+    /**
+     * 落地之后的对账：台账（我们做到的）与读回（表里真的多了的）两个数都印出来，差异逐条带码。
+     *
+     * <p>为什么两个数都要印：只印 diff 分不出是哪一类差异，而两类归因正好相反——
+     * 台账有、读回没有是<b>静默少做</b>（我们记了却没落地），读回有、台账没有是<b>覆盖面缺口</b>
+     * （模组绕过了我们的桥，是我们的债）。归因方向反了，玩家就会以为是模组坏了。
+     */
+    private static void reconcileReadback(
+            Optional<RegistryReadback.Snapshot> before,
+            ClassLoader loader,
+            List<RegistryBridge.Landed> ledger,
+            Consumer<String> out) {
+        if (before.isEmpty()) {
+            out.accept("registry-readback skipped: 落地前的快照没能拍到，本次不拿差集说话");
+            return;
+        }
+        List<Gap> readbackGaps = new ArrayList<>();
+        Optional<RegistryReadback.Snapshot> after = RegistryReadbackWiring.snapshot(loader, readbackGaps::add);
+        for (Gap gap : readbackGaps) {
+            out.accept(gap.line());
+        }
+        if (after.isEmpty()) {
+            out.accept("registry-readback skipped: 落地后的快照没能拍到，本次不拿差集说话");
+            return;
+        }
+        RegistryReadback.Diff diff = RegistryReadback.diff(before.get(), after.get());
+        RegistryReadbackWiring.Reconciliation reconciliation =
+                RegistryReadbackWiring.reconcile(ledger, diff.added());
+        out.accept(reconciliation.line(ledger.size(), diff.added().size()));
+        for (String line : reconciliation.lines()) {
+            out.accept(line);
+        }
+        for (Gap gap : reconciliation.gaps()) {
+            out.accept(gap.line());
+        }
+        for (String replaced : diff.replaced()) {
+            out.accept("registry-readback replaced " + replaced);
+        }
+        for (String removed : diff.removed()) {
+            out.accept("registry-readback removed " + removed);
+        }
     }
 
     /**
@@ -510,7 +610,8 @@ public final class HostRunner implements AutoCloseable {
                     counted.unmatched(),
                     landed,
                     counted.route(),
-                    landing);
+                    landing,
+                    counted.declarationsWired());
         }
     }
 
@@ -530,7 +631,24 @@ public final class HostRunner implements AutoCloseable {
         }
         // 计数只有一处实现：与游戏内路径共用 RegistryBridge.survey。
         RegistryBridge.Summary counted = RegistryBridge.survey(scans, List.of(), route, landing);
-        return new RegistryScan(counted, List.copyOf(gaps));
+        // 声明分量没接线时，registered=0 的来处是「没有输入」，不是「没有落地」——摘要必须照这个说。
+        return new RegistryScan(
+                countsMeasured(declarations) ? counted : counted.withDeclarationsUnwired(), List.copyOf(gaps));
+    }
+
+    /**
+     * 这批声明是不是都真的量过（{@link ModDeclarations.Source#MOD_DECLARED}）。
+     *
+     * <p>只要有一个模组的三个列表是占位空表，由它们导出的「0 条注册」就不是结论；摘要与界面因此印
+     * {@code UNKNOWN}。空映射返回 {@code true}：没有模组时没有计数要报，与「没量过」不是一件事。
+     */
+    private static boolean countsMeasured(Map<String, ModDeclarations> declarations) {
+        for (ModDeclarations declared : declarations.values()) {
+            if (!declared.countsMeasured()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -552,7 +670,8 @@ public final class HostRunner implements AutoCloseable {
             }
             declarations.put(mod.mod().id(), new ModDeclarations(
                     List.of(), List.of(), List.of(),
-                    RegistrySiteScanner.scan(HostClassLoader.readClasses(jar))));
+                    RegistrySiteScanner.scan(HostClassLoader.readClasses(jar)),
+                    ModDeclarations.Source.NOT_WIRED));
         }
         return declarations;
     }
@@ -569,6 +688,18 @@ public final class HostRunner implements AutoCloseable {
     private static SiteGaps siteGaps(String modId, RegistrySiteScanner.Scan sites) {
         List<Gap> gaps = new ArrayList<>();
         int blocked = 0;
+        if (!sites.scannedSites()) {
+            // 顶层一个类字节都没有（fabric-api 这类全在嵌套 jar 里的制品）：这不是「没有注册」，是我们
+            // 看不到它的注册面。落 NESTED_JAR_UNSUPPORTED——同一个事实在转换层也用它，语义是「内层声明
+            // 进不来」，因此不需要再登记一个新码。
+            gaps.add(RegistryBridge.gap(
+                    CapabilityGapCodes.Code.NESTED_JAR_UNSUPPORTED.code(),
+                    modId,
+                    "registry-scan",
+                    "top-level-classes",
+                    "制品顶层没有类字节（类都在嵌套 jar 里），注册面没有扫到——是我们的视野限制"));
+            return new SiteGaps(List.copyOf(gaps), 0);
+        }
         for (RegistrySiteScanner.Site site : sites.matched()) {
             Optional<String> reason = site.kind().gapReason();
             if (reason.isPresent()) {
@@ -692,10 +823,23 @@ public final class HostRunner implements AutoCloseable {
             List<String> subscribed,
             List<String> clientHookLines,
             List<Gap> gaps,
-            RegistryBridge.Summary registry) {
+            RegistryBridge.Summary registry,
+            Set<String> countUnmeasured) {
         return new Outcome.Refused(
                 List.copyOf(failures),
-                new Report(List.of(), registered, subscribed, clientHookLines, gaps, 0, registry));
+                new Report(
+                        List.of(), registered, subscribed, clientHookLines, gaps, 0, registry, countUnmeasured));
+    }
+
+    /** 这批声明里，哪些模组的三个计数是「没量过」。装配点写 {@code NOT_WIRED} 的都在这里，逐条可查。 */
+    private static Set<String> unmeasured(Map<String, ModDeclarations> declarations) {
+        Set<String> unmeasured = new LinkedHashSet<>();
+        for (Map.Entry<String, ModDeclarations> declared : declarations.entrySet()) {
+            if (!declared.getValue().countsMeasured()) {
+                unmeasured.add(declared.getKey());
+            }
+        }
+        return Set.copyOf(unmeasured);
     }
 
     /**

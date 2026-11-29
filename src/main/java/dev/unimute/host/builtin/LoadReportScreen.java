@@ -204,6 +204,7 @@ public final class LoadReportScreen {
         String screen = SCREEN.replace('.', '/');
         String text = TEXT.replace('.', '/');
         String graphics = GRAPHICS.replace('.', '/');
+        // 四个方法都是直线代码（无跳转、无帧表）：写成不同的页号只换常量，不换指令序列。
         ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
         writer.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC | Opcodes.ACC_FINAL | Opcodes.ACC_SUPER, self, null,
                 screen, null);

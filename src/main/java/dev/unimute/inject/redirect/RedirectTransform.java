@@ -5,6 +5,7 @@ import dev.unimute.inject.InjectionKind;
 import dev.unimute.inject.InjectionPlan;
 import dev.unimute.inject.InjectionPoint;
 import dev.unimute.inject.injectAt.AtTarget;
+import dev.unimute.inject.injectAt.FrameHierarchy;
 import dev.unimute.inject.injectAt.HandlerLookup;
 import dev.unimute.inject.injectAt.HandlerMethod;
 import dev.unimute.inject.injectAt.HostScan;
@@ -79,6 +80,19 @@ public final class RedirectTransform {
      * @param handlers  处理器表，用来核对处理器存在、static、对宿主可见且描述符等价
      */
     public static TransformResult apply(byte[] hostBytes, List<InjectionPlan> plans, HandlerLookup handlers) {
+        return apply(hostBytes, plans, handlers, Map.of());
+    }
+
+    /**
+     * 带宿主类表的写法。
+     *
+     * <p>此前这里写死 {@code COMPUTE_MAXS}：它只算 maxStack/maxLocals，**不重算 StackMapTable**。
+     * 重定向把一次调用换成处理器调用、并在两侧压弹栈，原帧于是与实际栈形对不上——我们交出去的
+     * 字节码在游戏的类校验器里才崩，报错完全不指向我们。与 {@code InjectTransform}/{@code ArgTransform}
+     * 同源：{@link FrameHierarchy} 出 writer，读的时候展开帧。
+     */
+    public static TransformResult apply(
+            byte[] hostBytes, List<InjectionPlan> plans, HandlerLookup handlers, Map<String, byte[]> classTable) {
         Objects.requireNonNull(hostBytes, "hostBytes");
         Objects.requireNonNull(plans, "plans");
         Objects.requireNonNull(handlers, "handlers");
@@ -102,8 +116,16 @@ public final class RedirectTransform {
         for (PlannedSite site : planned) {
             byMember.computeIfAbsent(site.site().member(), unused -> new ArrayList<>()).add(site);
         }
-        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
-        reader.accept(new RedirectingClassVisitor(writer, byMember), 0);
+        FrameHierarchy hierarchy = new FrameHierarchy(classTable);
+        ClassWriter writer = hierarchy.writer();
+        reader.accept(new RedirectingClassVisitor(writer, byMember), ClassReader.EXPAND_FRAMES);
+        // 算不出层级是返回值不是异常：那种情况下这一份字节码必须丢掉。
+        String frameFailure = hierarchy.frameFailure().orElse("");
+        if (!frameFailure.isEmpty()) {
+            return new TransformResult.Rejected(List.of(new TransformRejection(
+                    TransformRejectionCode.FRAME_HIERARCHY_UNRESOLVED, plans.get(0).targetClass(),
+                    plans.get(0).targetSelector(), plans.get(0).handler(), frameFailure)));
+        }
         List<TransformSite> sites = new ArrayList<>();
         for (PlannedSite site : planned) {
             sites.add(site.site());
@@ -232,8 +254,11 @@ public final class RedirectTransform {
                 continue;
             }
             planned.add(new PlannedSite(
+                    // matchIndex 记的是「第几个匹配」（0 基，与上游 @At(ordinal=N) 同一度量），
+                    // 不是「方法里第几条指令」。此前这里传 instruction.index()，而 InjectTransform 传的是
+                    // candidates.indexOf(...)：同一件事在两条变换里用了两种度量，台账上看起来像选错了落点。
                     new TransformSite(InjectionKind.REDIRECT, AtKind.INVOKE, plan.targetClass(),
-                            plan.targetSelector(), at.target(), instruction.index()),
+                            plan.targetSelector(), at.target(), index, "", instruction.index()),
                     handler,
                     operandTypes(opcode, callTarget),
                     captured.slots(),
@@ -299,7 +324,7 @@ public final class RedirectTransform {
             }
             planned.add(new PlannedSite(
                     new TransformSite(InjectionKind.REDIRECT, AtKind.FIELD, plan.targetClass(),
-                            plan.targetSelector(), at.target(), instruction.index()),
+                            plan.targetSelector(), at.target(), index, "", instruction.index()),
                     handler,
                     fieldOperands(instruction.opcode(), field),
                     captured.slots(),
@@ -522,14 +547,26 @@ public final class RedirectTransform {
             return all;
         }
         int wanted = ordinal.getAsInt();
-        if (wanted < 0) {
-            sink.add(refuse(plan, TransformRejectionCode.ORDINAL_NEGATIVE_UNSUPPORTED,
-                    subject + " 的 ordinal=" + wanted + " 需要从尾部倒数，本变换器不实现这种语义"));
+        if (wanted == -1) {
+            // 上游 At.java:174-185：ordinal 属于该注入点自己匹配出来的列表，-1 不改变行为、返回全部匹配。
+            // 显式写 ordinal=-1 必须与不写等价（矩阵 B02），不是「从尾部倒数」。
+            List<Integer> all = new ArrayList<>(matches);
+            for (int index = 0; index < matches; index++) {
+                all.add(index);
+            }
+            return all;
+        }
+        if (wanted < -1) {
+            sink.add(refuse(plan, TransformRejectionCode.ORDINAL_OUT_OF_RANGE,
+                    subject + " 的 ordinal=" + wanted + " 既不是 -1（全部匹配），也不是 0.." + (matches - 1)
+                            + " 里的序号"));
             return List.of();
         }
         if (wanted >= matches) {
-            sink.add(refuse(plan, TransformRejectionCode.ORDINAL_OUT_OF_RANGE,
-                    subject + " 只有 " + matches + " 处命中，ordinal=" + wanted + " 超出范围"));
+            // 「这一轮没找到这个目标」，不是「选错落点」：交给 require/expect 的计数规则（require=0 安静跳过）。
+            // 绝不挪到相邻指令上——那会注入「成功」但打在没人走的位置。
+            sink.add(refuse(plan, TransformRejectionCode.AT_TARGET_ABSENT_IN_METHOD,
+                    subject + " 只有 " + matches + " 处命中，ordinal=" + wanted + " 这一轮没有目标"));
             return List.of();
         }
         return List.of(wanted);
@@ -654,7 +691,7 @@ public final class RedirectTransform {
                         site.site().atKind() == AtKind.FIELD ? fieldReplacements : replacements;
                 destination
                         .computeIfAbsent(site.site().atTarget().orElseThrow(), unused -> new TreeMap<>())
-                        .put(site.site().matchIndex(), site);
+                        .put(site.site().insnIndex(), site);
             }
         }
 

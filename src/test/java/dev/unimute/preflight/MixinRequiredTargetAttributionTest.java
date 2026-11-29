@@ -1,6 +1,7 @@
 package dev.unimute.preflight;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -19,6 +20,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalInt;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.objectweb.asm.ClassWriter;
@@ -79,11 +81,34 @@ class MixinRequiredTargetAttributionTest {
         }
     }
 
+    /**
+     * 库条数取不到时，那一栏必须印 {@code libs=?}，**不许印成 {@code libs=0}**。
+     *
+     * <p>同一行字里的两个相反结论：{@code libs=0} 是一个事实（一条库都没并，那正是「索引不全」的证据），
+     * {@code libs=?} 是「我们没取到这个数」。把后者印成前者，读者会照着那一行下判断，
+     * 而判断的方向恰好是反的。
+     */
+    @Test
+    void unknownLibraryCountIsNotRenderedAsZero(@TempDir Path temp) throws IOException {
+        UmIr.Mod mod = IrFixtures.mod(MOD_ID,
+                List.of(IrFixtures.target(ABSENT, TICK, UmIr.InjectionStrategy.INJECT)));
+        MixinPreflight.Result result = new MixinPreflight().check(
+                List.of(mod), coverageOf(registry(temp), ClassCoverage.UNKNOWN, OptionalInt.empty()));
+
+        MixinPreflight.Result.Refused refused =
+                assertInstanceOf(MixinPreflight.Result.Refused.class, result);
+        String detail = refused.refusals().get(0).detail();
+        assertTrue(detail.contains("libs=?"), "取不到的库条数必须印成问号：" + detail);
+        assertFalse(detail.contains("libs=0"), "「没取到」不许印成「一条都没并」：" + detail);
+    }
+
     /** 同一个缺失目标、同一份模组，只换注册表对索引完整度的回答。 */
     private static LoadRefusal requiredTargetRefusal(Path temp, ClassCoverage coverage) throws IOException {
         UmIr.Mod mod = IrFixtures.mod(MOD_ID,
                 List.of(IrFixtures.target(ABSENT, TICK, UmIr.InjectionStrategy.INJECT)));
-        MixinPreflight.Result result = new MixinPreflight().check(List.of(mod), coverageOf(registry(temp), coverage));
+        OptionalInt libs = OptionalInt.of(coverage == ClassCoverage.COMPLETE ? 3 : 0);
+        MixinPreflight.Result result = new MixinPreflight().check(
+                List.of(mod), coverageOf(registry(temp), coverage, libs));
         MixinPreflight.Result.Refused refused =
                 assertInstanceOf(MixinPreflight.Result.Refused.class, result, "required=true 的目标缺失必须拒绝");
         assertEquals(1, refused.refusals().size(), "一件制品一条目标，只该产出一条拒绝");
@@ -96,8 +121,8 @@ class MixinRequiredTargetAttributionTest {
      * <p>{@code COMPLETE} 配 {@code libs=3}、其余配 {@code libs=0}，正是 L3 三档回答的真实形状——
      * 「完整」这个结论只有「客户端 jar + 已并入库清单」才说得出，所以它必然带着非零的库条数。
      */
-    private static InjectionTargetRegistry coverageOf(InjectionTargetRegistry delegate, ClassCoverage coverage) {
-        int libs = coverage == ClassCoverage.COMPLETE ? 3 : 0;
+    private static InjectionTargetRegistry coverageOf(
+            InjectionTargetRegistry delegate, ClassCoverage coverage, OptionalInt libs) {
         return new InjectionTargetRegistry() {
             @Override
             public ClassCoverage classCoverage(String targetClass) {
@@ -105,7 +130,7 @@ class MixinRequiredTargetAttributionTest {
             }
 
             @Override
-            public int libraryJarCount() {
+            public OptionalInt libraryJarCount() {
                 return libs;
             }
 

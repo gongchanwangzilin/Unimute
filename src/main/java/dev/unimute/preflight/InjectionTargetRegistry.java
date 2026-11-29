@@ -3,6 +3,7 @@ package dev.unimute.preflight;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.ir.UmIr;
 import java.util.Objects;
+import java.util.OptionalInt;
 
 /**
  * 宿主侧注入目标注册表：由我们定义哪些类/成员是可注入的插槽。
@@ -69,13 +70,17 @@ public interface InjectionTargetRegistry {
     }
 
     /**
-     * 建注册表时并入的库 jar 条数：这是 {@link ClassCoverage#COMPLETE} 的依据。没表态时 0。
+     * 建注册表时并入的库 jar 条数：这是 {@link ClassCoverage#COMPLETE} 的依据。
+     *
+     * <p><b>没表态就是空，不是 0。</b>{@code 0} 是一个事实（「一条库都没并」），{@code -1} 是哨兵值，
+     * 两者都能被任何消费方悄悄当成测量结果：拿它去比大小、算比例、写进报表，就等于造了一个不存在的数。
+     * 用类型表达缺席，编译器替我们守这条——想用这个数的人必须先回答「没有值的时候你要怎么办」。
      *
      * <p>覆盖它的实现必须与 {@link #classCoverage} 同源——只有「客户端 jar + 已解析的库清单」这种完整源
      * 才能同时说出「完整」与「并入了几条库」。
      */
-    default int libraryJarCount() {
-        return 0;
+    default OptionalInt libraryJarCount() {
+        return OptionalInt.empty();
     }
 
     /**
@@ -108,19 +113,29 @@ public interface InjectionTargetRegistry {
      * <p>为什么四栏必须一次取出：分两次查会印出自相矛盾的行（{@code coverage=COMPLETE} 配一份别的索引的
      * 来源），而那种行比没有更糟——它看起来像个证据。
      */
-    record CoverageEvidence(ClassCoverage coverage, int libraryJarCount, IndexSource source) {
+    record CoverageEvidence(ClassCoverage coverage, OptionalInt libraryJarCount, IndexSource source) {
 
         public CoverageEvidence {
             Objects.requireNonNull(coverage, "coverageEvidence.coverage");
             Objects.requireNonNull(source, "coverageEvidence.source");
-            if (libraryJarCount < 0) {
-                throw new IllegalArgumentException("coverageEvidence.libraryJarCount 不能为负: " + libraryJarCount);
+            Objects.requireNonNull(libraryJarCount, "coverageEvidence.libraryJarCount");
+            if (libraryJarCount.isPresent() && libraryJarCount.getAsInt() < 0) {
+                throw new IllegalArgumentException(
+                        "coverageEvidence.libraryJarCount 不能为负: " + libraryJarCount.getAsInt());
             }
         }
 
-        /** 日志与拒绝理由里的同一行写法：{@code coverage=COMPLETE libs=3 source=client-jar+libraries provenance=none}。 */
+        /**
+         * 日志与拒绝理由里的同一行写法：
+         * {@code coverage=COMPLETE libs=3 source=client-jar+libraries provenance=none}。
+         *
+         * <p>没有库条数时印 {@code libs=?}，**不印 {@code libs=0}**：那一栏的用途是「我们凭什么说索引完整」，
+         * 一个没取到的 0 会把「不知道」读成「一条都没并」，而后者恰恰是「索引不全」的证据——同一行字，
+         * 两个相反的结论。问号让人回去补证据，0 让人直接下判断。
+         */
         public String describe() {
-            return "coverage=" + coverage + " libs=" + libraryJarCount + " " + source.describe();
+            String libs = libraryJarCount.isPresent() ? Integer.toString(libraryJarCount.getAsInt()) : "?";
+            return "coverage=" + coverage + " libs=" + libs + " " + source.describe();
         }
     }
 

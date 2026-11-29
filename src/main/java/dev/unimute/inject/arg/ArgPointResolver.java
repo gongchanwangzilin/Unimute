@@ -88,7 +88,8 @@ public final class ArgPointResolver {
             return refused(plan, refusals);
         }
 
-        List<ArgPoint> points = buildPoints(plan, method, matched.get(), variable, refusals);
+        List<ArgPoint> points =
+                buildPoints(plan, method, matched.get(), variable, refusals, range.get().selection());
         if (!refusals.isEmpty()) {
             return refused(plan, refusals);
         }
@@ -106,8 +107,9 @@ public final class ArgPointResolver {
     private Optional<Range> resolveSlice(ArgPlan plan, MethodCode.Method method, List<ArgRefusal> sink) {
         int before = sink.size();
         int last = method.instructions().size() - 1;
-        OptionalInt from = endpoint(plan, method, plan.slice().from(), "slice.from", 0, last, sink);
-        OptionalInt to = endpoint(plan, method, plan.slice().to(), "slice.to", 0, last, sink);
+        StringBuilder selection = new StringBuilder();
+        OptionalInt from = endpoint(plan, method, plan.slice().from(), "slice.from", 0, last, sink, selection);
+        OptionalInt to = endpoint(plan, method, plan.slice().to(), "slice.to", 0, last, sink, selection);
         if (sink.size() != before) {
             return Optional.empty();
         }
@@ -117,7 +119,7 @@ public final class ArgPointResolver {
                             + from.getAsInt() + " 条；区间大小为负，Mixin 的 MethodSlice 会直接报错"));
             return Optional.empty();
         }
-        return Optional.of(new Range(from.getAsInt(), to.getAsInt()));
+        return Optional.of(new Range(from.getAsInt(), to.getAsInt(), selection.toString()));
     }
 
     private OptionalInt endpoint(
@@ -127,7 +129,8 @@ public final class ArgPointResolver {
             String where,
             int from,
             int to,
-            List<ArgRefusal> sink) {
+            List<ArgRefusal> sink,
+            StringBuilder selection) {
         List<Integer> candidates = candidates(method, at, from, to, OptionalInt.empty());
         if (candidates.isEmpty()) {
             sink.add(refuse(plan, ArgRefusalCode.SLICE_ENDPOINT_UNMATCHED,
@@ -143,6 +146,7 @@ public final class ArgPointResolver {
                                 + " 条匹配，无法取 ordinal=" + ordinal + "；端点必须收敛到一条指令"));
                 return OptionalInt.empty();
             }
+            noteSelection(selection, where, at, candidates, candidates.get(ordinal));
             return OptionalInt.of(candidates.get(ordinal));
         }
         Optional<List<Integer>> selected = applySpecifier(candidates, at.specifier(), true);
@@ -152,7 +156,28 @@ public final class ArgPointResolver {
                             + " 条指令，说明符 " + at.specifier() + " 未能收敛到一条"));
             return OptionalInt.empty();
         }
+        noteSelection(selection, where, at, candidates, selected.get().get(0));
         return OptionalInt.of(selected.get().get(0));
+    }
+
+    /**
+     * 端点有多条候选时，写下「匹配到几条、用了第几条（指令序号）」。
+     *
+     * <p>上游 {@code @Slice} 的端点缺省取第一条，但**选了就有代价**：区间边界挪一条，注入点就换了地方。
+     * inject 族走 {@code InstructionRange} 时一直有这条说明，arg 族此前选了第一条什么也不说——两条路
+     * 服务不同注解族，判据相同而记录不同，玩家看到的差别就是「有的注入能追到为什么选了这一段，有的不能」。
+     */
+    private static void noteSelection(
+            StringBuilder note, String where, ArgAt at, List<Integer> candidates, int chosen) {
+        if (candidates.size() <= 1) {
+            return;
+        }
+        if (note.length() > 0) {
+            note.append("；");
+        }
+        note.append(where).append('=').append(at.describe()).append(" 匹配到 ").append(candidates.size())
+                .append(" 条，选用第 ").append(candidates.indexOf(chosen)).append(" 条（序号 ").append(chosen)
+                .append('）');
     }
 
     private Optional<List<Integer>> matchQuery(
@@ -282,7 +307,8 @@ public final class ArgPointResolver {
             MethodCode.Method method,
             List<Integer> matched,
             Optional<Variable> variable,
-            List<ArgRefusal> sink) {
+            List<ArgRefusal> sink,
+            String selection) {
         List<ArgPoint> points = new ArrayList<>();
         for (int index : matched) {
             int shifted = shift(plan, index, method.instructions().size(), sink);
@@ -294,7 +320,7 @@ public final class ArgPointResolver {
                 OptionalInt argumentIndex = argumentIndex(plan, instruction, sink);
                 if (argumentIndex.isPresent()) {
                     points.add(new ArgPoint(shifted, instruction.opcode(),
-                            "arg@" + instruction.describe(), argumentIndex, OptionalInt.empty()));
+                            "arg@" + instruction.describe(), argumentIndex, OptionalInt.empty(), selection));
                 }
                 continue;
             }
@@ -314,7 +340,7 @@ public final class ArgPointResolver {
                     continue;
                 }
                 points.add(new ArgPoint(shifted, instruction.opcode(),
-                        "args@" + instruction.describe(), OptionalInt.empty(), OptionalInt.empty()));
+                        "args@" + instruction.describe(), OptionalInt.empty(), OptionalInt.empty(), selection));
                 continue;
             }
             Variable selected = variable.orElseThrow();
@@ -327,7 +353,7 @@ public final class ArgPointResolver {
                 continue;
             }
             points.add(new ArgPoint(shifted, instruction.opcode(), instruction.describe(),
-                    OptionalInt.empty(), OptionalInt.of(selected.slot())));
+                    OptionalInt.empty(), OptionalInt.of(selected.slot()), selection));
         }
         points.sort(Comparator.comparingInt(ArgPoint::instructionIndex));
         return points;
@@ -638,7 +664,12 @@ public final class ArgPointResolver {
     }
 
     /** 指令区间，闭区间两端。 */
-    private record Range(int from, int to) {}
+    private record Range(int from, int to, String selection) {
+
+        private Range {
+            selection = selection == null ? "" : selection;
+        }
+    }
 
     /** 捕获到的局部变量：槽位、描述符，以及可能的 LocalVariableTable 条目（用于作用域核对）。 */
     private record Variable(int slot, String descriptor, Optional<MethodCode.Local> local) {}

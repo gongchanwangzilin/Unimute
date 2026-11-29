@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.121",
+  "frozenVersion" : "1.2.122",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "契约冻结重算：登记 UNMAPPED_DECLARATIONS 归因并加键集合自检；新增 0 变更 1 移除 0——src/test/java/dev/unimute/failure/AttributionTableTest.java，涉及 CLS-006",
+    "reason" : "契约冻结重算：slice 缺口断言收窄、别名断言去掉具体坐标；新增 0 变更 2 移除 0——src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java, src/test/java/dev/unimute/boot/launcher/Pcl2VersionJsonTest.java，涉及 CLS-005",
     "added" : [ ],
-    "changed" : [ "src/test/java/dev/unimute/failure/AttributionTableTest.java（23bf53c043ee989ecef5744560eee5cb77a51ee3f3d29bc2aab7f2b99e3669f1 → 65c98298effa98a578a81465b0990bd477aaa12526db7a309032414777c3af64）" ],
+    "changed" : [ "src/test/java/dev/unimute/boot/launcher/Pcl2VersionJsonTest.java（40f3591f058d855b1cb8ce8ceefbd8d4add92153122a34b7003d4c737648b3ff → fcddf0674ad75738454c0e3f1731c3374bf38a43c8f3de764f5d81fa0052a5a9）", "src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java（2c6266f00bd39d28e20a86559e3d7d4ecb54e0307a493604d3cb12ab172fb8af → f8a3ee91df46a1852fff6432d1eee0df63417f344a44f4b45020330730b9dd88）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -518,6 +518,11 @@
     "added" : [ ],
     "changed" : [ "src/test/java/dev/unimute/failure/AttributionTableTest.java（23bf53c043ee989ecef5744560eee5cb77a51ee3f3d29bc2aab7f2b99e3669f1 → 65c98298effa98a578a81465b0990bd477aaa12526db7a309032414777c3af64）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "契约冻结重算：slice 缺口断言收窄、别名断言去掉具体坐标；新增 0 变更 2 移除 0——src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java, src/test/java/dev/unimute/boot/launcher/Pcl2VersionJsonTest.java，涉及 CLS-005",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/boot/launcher/Pcl2VersionJsonTest.java（40f3591f058d855b1cb8ce8ceefbd8d4add92153122a34b7003d4c737648b3ff → fcddf0674ad75738454c0e3f1731c3374bf38a43c8f3de764f5d81fa0052a5a9）", "src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java（2c6266f00bd39d28e20a86559e3d7d4ecb54e0307a493604d3cb12ab172fb8af → f8a3ee91df46a1852fff6432d1eee0df63417f344a44f4b45020330730b9dd88）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -944,7 +949,7 @@
     "sha256" : "145a34dd522aa3726fac6f825416fee3190d377757a9a96fc17ad22ebd1a265c"
   }, {
     "path" : "src/test/java/dev/unimute/boot/launcher/Pcl2VersionJsonTest.java",
-    "sha256" : "40f3591f058d855b1cb8ce8ceefbd8d4add92153122a34b7003d4c737648b3ff"
+    "sha256" : "fcddf0674ad75738454c0e3f1731c3374bf38a43c8f3de764f5d81fa0052a5a9"
   }, {
     "path" : "src/test/java/dev/unimute/boot/launcher/VersionMergeTest.java",
     "sha256" : "8776a9204141517309e02bb93d90f79939d77b6c6f9bf5620a20cca91f9202ca"
@@ -1043,7 +1048,7 @@
     "sha256" : "3bfa0ef4c00691026657186069889b22afff5d6f3992a755bd527111fd309b44"
   }, {
     "path" : "src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java",
-    "sha256" : "2c6266f00bd39d28e20a86559e3d7d4ecb54e0307a493604d3cb12ab172fb8af"
+    "sha256" : "f8a3ee91df46a1852fff6432d1eee0df63417f344a44f4b45020330730b9dd88"
   }, {
     "path" : "src/test/java/dev/unimute/convert/NeoForgeConverterTest.java",
     "sha256" : "76851c51bb3c548045aab6379ad941f8726994fb907535a1507c60baf96b3f02"

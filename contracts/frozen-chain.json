@@ -946,5 +946,15 @@
     "parentCommit" : "7e8283d11fedd94ff891e6104da7b80a48818151",
     "changed" : [ "src/test/java/dev/unimute/failure/AttributionTableTest.java" ],
     "reason" : "契约冻结重算：登记 UNMAPPED_DECLARATIONS 归因并加键集合自检；新增 0 变更 1 移除 0——src/test/java/dev/unimute/failure/AttributionTableTest.java，涉及 CLS-006"
+  }, {
+    "seq" : 95,
+    "version" : "1.2.122",
+    "manifestSha256" : "8d21be8a1f2d860e571ebbd559d0d876ab9d1216a8badab2e3ac25aa79d75534",
+    "anchorSha256" : "d49558274f6f17c90381178458379dfe3f7bfc6b5c15a65530d83dc51619f8bd",
+    "previousEntrySha256" : "a534d030dc3e74d3b58fb600459f9327669f9680052206df418926737ad3e7a9",
+    "commit" : "18ec4cb68737e2a575f89066331d6b11bb8e5f35",
+    "parentCommit" : "423a794ba24f9b0556514cd8987d241300edcda3",
+    "changed" : [ "src/test/java/dev/unimute/boot/launcher/Pcl2VersionJsonTest.java", "src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java" ],
+    "reason" : "契约冻结重算：slice 缺口断言收窄、别名断言去掉具体坐标；新增 0 变更 2 移除 0——src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java, src/test/java/dev/unimute/boot/launcher/Pcl2VersionJsonTest.java，涉及 CLS-005"
   } ]
 }

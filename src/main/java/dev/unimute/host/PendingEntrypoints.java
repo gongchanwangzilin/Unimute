@@ -113,6 +113,29 @@ public final class PendingEntrypoints {
         return lastExecuted;
     }
 
+    /**
+     * 本次登记的入口点条数；还没有登记簿时返回 {@code -1}。
+     *
+     * <p>返回 {@code -1} 而不是 {@code 0}：界面上的 {@code 0/0} 会被读成「这次没有入口点」，
+     * 而真实情况是「登记簿还没建起来」，这是两件事，必须能分开。
+     */
+    public static synchronized int pendingCountSnapshot() {
+        PendingEntrypoints session = current;
+        return session == null ? -1 : session.deferred.size();
+    }
+
+    /** 本次真的执行过的入口点条数；还没有登记簿时返回 {@code -1}（理由同 {@link #pendingCountSnapshot()}）。 */
+    public static synchronized int ranCountSnapshot() {
+        PendingEntrypoints session = current;
+        return session == null ? -1 : session.executed.size();
+    }
+
+    /** 本次的入口点级失败（只读快照，顺序即发生顺序）；还没有登记簿时为空。 */
+    public static synchronized List<LoadRefusal> failuresSnapshot() {
+        PendingEntrypoints session = current;
+        return session == null ? List.of() : session.failures();
+    }
+
     /** 登记一个模组的全部入口点（不执行、不打印：一行 total 台账由 {@link #announceDeferred()} 打）。 */
     void register(String modId, ModClassLoader loader, List<UmIr.Entrypoint> entrypoints) {
         for (UmIr.Entrypoint entrypoint : Objects.requireNonNull(entrypoints, "entrypoints")) {

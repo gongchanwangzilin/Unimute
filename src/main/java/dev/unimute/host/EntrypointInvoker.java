@@ -341,6 +341,25 @@ public final class EntrypointInvoker {
         }
     }
 
+    /** 异常链里有没有原版引导守卫（{@code IllegalStateException: Not bootstrapped}）。 */
+    static boolean notBootstrapped(Throwable thrown) {
+        for (Throwable current = thrown; current != null; current = current.getCause()) {
+            if (current instanceof IllegalStateException
+                    && current.getMessage() != null
+                    && current.getMessage().contains("Not bootstrapped")) {
+                return true;
+            }
+            if (current.getCause() == current) {
+                break;
+            }
+        }
+        return false;
+    }
+
+    private static String describe(Throwable thrown) {
+        return thrown == null ? "（没有异常对象）" : thrown.getClass().getName() + ": " + thrown.getMessage();
+    }
+
     /**
      * 把调用中逃出来的东西折成具体码：静态初始化失败 → {@code MOD_CLASS_INIT_FAILED}，
      * 链接错误 → {@code MOD_CLASS_LINK_FAILED}，其余（模组自己抛的）→ {@code ENTRYPOINT_INVOCATION_FAILED}。
@@ -349,6 +368,18 @@ public final class EntrypointInvoker {
             ModClassLoader loader, String modId, UmIr.Entrypoint entrypoint, String what, Throwable thrown) {
         String reference = "入口点 " + entrypoint.className() + "#" + entrypoint.methodName()
                 + entrypoint.descriptor();
+        // 判据：入口点执行的前提条件不满足时，归加载器缺陷，不归模组缺陷——前提是我们该负责的运行时状态。
+        // 原版 Bootstrap 的守卫原文是 "Not bootstrapped"，而唯一调 Bootstrap.bootStrap() 的是
+        // net.minecraft.client.main.Main（字节码 1170 处 invokestatic acs.a()），我们在这之前跑入口点。
+        if (notBootstrapped(thrown)) {
+            return new ModClassLoader.HostFailureException(HostFailure.refuseLoaderGap(
+                    "entrypoint",
+                    HostFailure.REGISTRY_NOT_BOOTSTRAPPED,
+                    "CLS-022",
+                    reference,
+                    reference + " 执行时原版注册表未引导（运行路径未完成 Bootstrap.bootStrap()）："
+                            + describe(thrown)));
+        }
         // ExceptionInInitializerError 是 LinkageError 的子类：先判它，否则「静态初始化失败」永远被
         // 折成 MOD_CLASS_LINK_FAILED，下面那句 MOD_CLASS_INIT_FAILED 就成了永不产出的死分支。
         if (thrown instanceof ExceptionInInitializerError initializerFailed) {
@@ -369,8 +400,7 @@ public final class EntrypointInvoker {
                     what + "（" + reference + "）",
                     List.of(entrypoint.classEntry(), entrypoint.origin().pointer())));
         }
-        String description = what + "："
-                + (thrown == null ? "（没有异常对象）" : thrown.getClass().getName() + ": " + thrown.getMessage());
+        String description = what + "：" + describe(thrown);
         return new ModClassLoader.HostFailureException(HostFailure.refuseModDefect(
                 modId,
                 HostFailure.ENTRYPOINT_INVOCATION_FAILED,

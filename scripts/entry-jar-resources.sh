@@ -19,6 +19,12 @@
 ENTRY_JAR_RESOURCES_UNBUILT=6
 ENTRY_JAR_RESOURCES_MISSING=7
 
+# 条目列举不另写一份：用 entry-jar-libs-check.sh 里那一个 `entry_jar_names_file`。
+# 它走 python 的 zipfile、按 LF 写文件，正是为了躲开 Git Bash `unzip -Z1` 的行尾/前缀差异——
+# 那条路我们已经踩过一次（核对器在一条完全正确的产物上报「10 个坐标全部找不到」）。
+ENTRY_JAR_RESOURCES_HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+. "$ENTRY_JAR_RESOURCES_HERE/entry-jar-libs-check.sh"
+
 # 数一棵树下有多少个普通文件；目录不存在就是 0（不是错误，用它区分「没有」与「没读到」）。
 entry_jar_count_files() {
     [ -d "$1" ] || { printf '0\n'; return 0; }
@@ -50,6 +56,10 @@ entry_jar_stage_resources() {
 
 # 从**产物**里读回资源条目（$1 = 落盘后的 jar，$2 = 用于对照的资源目录）。
 # staging 里有过、jar 里没有 = 打包把资源漏了，这一条是它唯一能抓住的地方。
+#
+# 三条不许混：①读不出条目（核对本身失败）、②条目读到了但没有这一条（真的漏打）、
+# ③名字形态不同（前缀/尾随空白）——第三种要把产物里同名的条目贴出来，否则日志里
+# 「真的没打进去」与「打进去了但名字不一样」长得一模一样。
 entry_jar_verify_resources() {
     local jar=$1 built=$2
     local total
@@ -58,23 +68,40 @@ entry_jar_verify_resources() {
         printf 'ENTRY_JAR_RESOURCES_IN_JAR resources_in_jar=0 expected=0\n'
         return 0
     fi
-    local entries=() jar_entries=() missing=() entry
+    local entries=() missing=() entry base matches jar_count
     mapfile -t entries < <(cd "$built" && find . -type f | sed 's|^\./||' | sort)
-    mapfile -t jar_entries < <(unzip -Z1 "$jar" | tr -d '\r')
-    # 「读不出产物」与「产物里没有这条资源」必须分开：前者是核对本身失败，
-    # 混进后者会让一条读不出条目的 jar 看起来像「资源漏打」。
-    if [ "${#jar_entries[@]}" -eq 0 ]; then
-        printf '产物读不出任何条目（unzip -Z1 空输出）：%s\n' "$jar" >&2
+    list=$(mktemp)
+    if ! entry_jar_names_file "$jar" "$list"; then
+        rm -f "$list"
+        printf '产物读不出条目（%s）：核对无法进行，这一条不当作「资源漏打」\n' "$jar" >&2
+        return "$ENTRY_JAR_RESOURCES_MISSING"
+    fi
+    jar_count=$(wc -l < "$list" | tr -d ' \n')
+    # 自证读数：下次看日志就知道「条目没读到」还是「条目真缺」，不必再猜。
+    printf 'ENTRY_JAR_RESOURCES_JAR_LIST jar=%s jar_entries=%s expected=%s\n' \
+        "$jar" "${jar_count:-0}" "$total"
+    if [ "${jar_count:-0}" -eq 0 ]; then
+        rm -f "$list"
+        printf '产物里一个条目都没有：%s\n' "$jar" >&2
         return "$ENTRY_JAR_RESOURCES_MISSING"
     fi
     for entry in "${entries[@]}"; do
-        printf '%s\n' "${jar_entries[@]}" | grep -qxF "$entry" || missing+=("$entry")
+        grep -Fxq -- "$entry" "$list" || missing+=("$entry")
     done
     if [ "${#missing[@]}" -gt 0 ]; then
         printf '资源没有进产物：%s\n' "${missing[*]}" >&2
         printf '入口 jar 缺 %s 个资源条目（staging 带着 %s 个）：产物与宣称不符\n' "${#missing[@]}" "$total" >&2
+        for entry in "${missing[@]}"; do
+            base=${entry##*/}
+            matches=$(grep -F -- "$base" "$list" | head -3)
+            if [ -n "$matches" ]; then
+                printf '产物里同名的条目（形态可能不同）：%s\n' "$matches" >&2
+            fi
+        done
+        rm -f "$list"
         return "$ENTRY_JAR_RESOURCES_MISSING"
     fi
+    rm -f "$list"
     printf 'ENTRY_JAR_RESOURCES_IN_JAR resources_in_jar=%s expected=%s\n' "${#entries[@]}" "$total"
     return 0
 }

@@ -169,9 +169,27 @@ else
     fail "端到端：产物里没有资源（code=$CODE out=$(printf '%s' "$OUT" | tail -3)）"
 fi
 
+# 8) 名字形态不同：产物里是 `./dev/...`，必须失败，但要把同名条目贴出来（不是静默报「缺」）。
+# 这一条是那类错报的判据：日志必须让「真的没打进去」与「打进去了但名字形态不同」分得开。
+JAR8="$WORK/prefixed.jar"
+python - "$(cygpath -w "$JAR8")" "$AT" "$OTHER" <<'PY'
+import sys, zipfile
+jar, *entries = sys.argv[1:]
+with zipfile.ZipFile(jar, "w") as z:
+    z.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\n")
+    for e in entries:
+        z.writestr("./" + e, "x")
+PY
+OUT=$(entry_jar_verify_resources "$JAR8" "$R1/build/resources/main" 2>&1); CODE=$?
+if [ "$CODE" -eq 7 ] && printf '%s' "$OUT" | grep -q '产物里同名的条目（形态可能不同）'; then
+    pass "名字形态不同时失败，并把产物里的同名条目贴出来"
+else
+    fail "名字形态不同时没有给出形态提示（code=$CODE out=$OUT）"
+fi
+
 echo
 if [ "$FAILED" -eq 0 ]; then
-    echo "全部通过（7 条）"
+    echo "全部通过（8 条）"
 else
     echo "$FAILED 条失败"
 fi

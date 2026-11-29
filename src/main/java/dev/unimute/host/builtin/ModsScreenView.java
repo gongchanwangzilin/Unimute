@@ -27,6 +27,15 @@ public final class ModsScreenView extends class_437 {
         ModsScreen.initScreen(this);
     }
 
+    /**
+     * 键盘：详情区的数字键跳节与翻页由 {@link ModsScreen#keyPressed} 处理，其余按键原样交回原版
+     * （{@code ESC} 走 {@link #method_25419}，不在这里）。
+     */
+    @Override
+    public boolean method_25404(int keyCode, int scanCode, int modifiers) {
+        return ModsScreen.keyPressed(keyCode) || super.method_25404(keyCode, scanCode, modifiers);
+    }
+
     @Override
     public void method_25394(class_332 graphics, int mouseX, int mouseY, float delta) {
         super.method_25394(graphics, mouseX, mouseY, delta);

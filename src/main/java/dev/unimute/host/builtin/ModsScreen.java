@@ -64,8 +64,31 @@ public final class ModsScreen {
     /** 底栏那句话：一个字都不省，靠折行与裁剪装进框里。 */
     private static final String FOOTER_TEXT = "数据来源：本次加载报告（与 unimute-report.json 同一份）";
 
+    /**
+     * 详情的分节规则：按码前缀归桶。一件 create 的详情能排到上千行，整块给玩家等于没给——
+     * 玩家要的是「先看入口点那一段」。
+     */
+    private static final String[][] SECTION_RULES = {
+        {"入口点", "ENTRYPOINT_", "ENTRYPOINTS_"},
+        {"注入", "MIXIN_", "INJECT_", "SLICE_"},
+        {"注册与事件", "REGISTRY_", "REGISTER_", "EVENT_"},
+        {"能力缺口", "GAP_", "UNSUPPORTED_", "UNMAPPED_", "CAPABILITY_"},
+    };
+
+    /** 兜底那一节：码不在上面的族里（含「无码」）。 */
+    private static final String OTHER_SECTION = "其它";
+
     /** 当前选中的条目（屏幕关闭后保留，重新打开还在原来那一行）。 */
     private static int selected;
+
+    /** 详情的第一行可见行（分页用）与该屏能显示几行。 */
+    private static int scroll;
+    private static int visibleRows = 1;
+
+    /** 当前选中项的分节起点、节名与节行数（分节跳转与证据行读它们）。 */
+    private static int[] sectionStarts = new int[0];
+    private static String[] sectionNames = new String[0];
+    private static int[] sectionLines = new int[0];
 
     private static boolean searchReported;
 
@@ -221,7 +244,8 @@ public final class ModsScreen {
         api.fill(graphics, detailLeft, PADDING, detailRight, bottom, PANEL_COLOR);
         api.draw(graphics, font, "已加载 " + rows.size() + " 件", listPanelLeft() + PADDING, PADDING,
                 HEADLINE_COLOR);
-        api.draw(graphics, font, detailHeadline(rows), detailTextLeft, PADDING, HEADLINE_COLOR);
+        api.draw(graphics, font, detailHeadline(rows, detailLayout(api, font, rows, detailTextWidth).size()),
+                detailTextLeft, PADDING, HEADLINE_COLOR);
         if (rows.isEmpty()) {
             api.draw(graphics, font, "本次没有放行任何制品（见加载报告）", listPanelLeft() + PADDING,
                     rowsTop(api, font), TEXT_COLOR);
@@ -230,10 +254,14 @@ public final class ModsScreen {
         // 详情区：有下界。底栏那行「自己叠字」的真因就是这里没有下界——缺口多了以后，
         // 详情行一路画到窗口底部，正好落在底栏那句上。
         List<String> detail = detailLayout(api, font, rows, detailTextWidth);
-        api.scissorOn(graphics, detailTextLeft, rowsTop(api, font), detailRight - PADDING, bottom - PADDING);
-        int y = rowsTop(api, font);
-        for (String line : detail) {
-            api.draw(graphics, font, line, detailTextLeft, y, TEXT_COLOR);
+        int detailTop = rowsTop(api, font);
+        int detailBottom = bottom - PADDING;
+        visibleRows = Math.max(1, (detailBottom - detailTop) / pitch);
+        clampScroll(detail.size());
+        api.scissorOn(graphics, detailTextLeft, detailTop, detailRight - PADDING, detailBottom);
+        int y = detailTop;
+        for (int index = scroll; index < detail.size() && index < scroll + visibleRows; index++) {
+            api.draw(graphics, font, detail.get(index), detailTextLeft, y, TEXT_COLOR);
             y += pitch;
         }
         api.scissorOff(graphics);
@@ -301,6 +329,8 @@ public final class ModsScreen {
                 + (width - PADDING * 2) + "," + (height - PADDING) + "]"
                 + " detailLines=" + detail.size()
                 + " detailMaxLineWidth=" + detailMax
+                + " visibleRows=" + visibleRows
+                + " sectionLines=[" + sectionEvidence() + "]"
                 + " repeat=" + (geometryRepeats + 1));
         geometryLoggedKey = key;
         geometryRepeats = 0;
@@ -391,6 +421,7 @@ public final class ModsScreen {
 
     private static void select(int row) {
         selected = row;
+        scroll = 0;
         System.out.println("unimute ui mods select row=" + row + " artifact=" + rows().get(row).artifact());
     }
 
@@ -410,12 +441,16 @@ public final class ModsScreen {
         return row.artifact() + "  [" + row.status() + "]";
     }
 
-    private static String detailHeadline(List<LoadOutcomeModel.Row> rows) {
+    /** 详情标题：制品 + 状态，必要时带上「第几行 / 共几行」，玩家至少知道自己在哪一段。 */
+    private static String detailHeadline(List<LoadOutcomeModel.Row> rows, int totalLines) {
         if (rows.isEmpty()) {
             return "详情";
         }
         LoadOutcomeModel.Row row = rows.get(Math.min(selected, rows.size() - 1));
-        return row.artifact() + " — " + row.status();
+        String headline = row.artifact() + " — " + row.status();
+        return totalLines > visibleRows
+                ? headline + "  (" + (scroll + 1) + "/" + totalLines + ")"
+                : headline;
     }
 
     /**
@@ -434,7 +469,9 @@ public final class ModsScreen {
             detailSuppressed++;
             return layoutLines;
         }
+        resetSections();
         List<String> lines = detailLines(rows, api, font, maxWidth);
+        clampScroll(lines.size());
         layoutRow = row;
         layoutWidth = maxWidth;
         layoutRows = rows.size();
@@ -480,11 +517,128 @@ public final class ModsScreen {
         lines.addAll(LoadOutcomeModel.wrap("状态: " + row.status(), api.measurer(font), maxWidth));
         lines.addAll(LoadOutcomeModel.wrap("作者/模组id/版本: 报告未携带（" + FIELD_UNKNOWN + "）",
                 api.measurer(font), maxWidth));
-        if (!row.missing().isBlank()) {
-            lines.addAll(LoadOutcomeModel.wrap("缺口:", api.measurer(font), maxWidth));
-            lines.addAll(LoadOutcomeModel.wrap("  " + row.missing(), api.measurer(font), maxWidth));
+        if (row.losses().isEmpty()) {
+            return lines;
         }
+        // 分节：一件 create 的详情能有上千行，整块摊开等于没有详情。按码前缀归桶，每节带条数与小标题；
+        // 玩家可以用数字键跳到第 N 节（见 keyPressed），PageUp/PageDown 翻页。
+        List<String> names = new java.util.ArrayList<>();
+        List<Integer> starts = new java.util.ArrayList<>();
+        List<Integer> counts = new java.util.ArrayList<>();
+        List<String> loss = new java.util.ArrayList<>();
+        for (String name : sectionOrder(row.losses())) {
+            List<String> ofSection = new java.util.ArrayList<>();
+            for (String entry : row.losses()) {
+                if (sectionOf(entry).equals(name)) {
+                    ofSection.add(entry);
+                }
+            }
+            names.add(name);
+            counts.add(ofSection.size());
+            starts.add(lines.size());
+            lines.addAll(LoadOutcomeModel.wrap("== " + name + "（" + ofSection.size() + " 条）==",
+                    api.measurer(font), maxWidth));
+            for (String entry : ofSection) {
+                loss.clear();
+                loss.addAll(LoadOutcomeModel.wrap("  " + entry, api.measurer(font), maxWidth));
+                lines.addAll(loss);
+            }
+        }
+        sectionNames = names.toArray(new String[0]);
+        sectionStarts = starts.stream().mapToInt(Integer::intValue).toArray();
+        sectionLines = counts.stream().mapToInt(Integer::intValue).toArray();
         return lines;
+    }
+
+    /** 一节的归属：码前缀命中哪一族就是哪一族，命中不了进「其它」（含「无码」）。 */
+    static String sectionOf(String entry) {
+        for (String[] rule : SECTION_RULES) {
+            for (int index = 1; index < rule.length; index++) {
+                if (entry.startsWith(rule[index])) {
+                    return rule[0];
+                }
+            }
+        }
+        return OTHER_SECTION;
+    }
+
+    /** 分节的显示顺序：按规则表，末尾接「其它」——顺序固定，两次打开同一件制品看到的是同一个顺序。 */
+    private static List<String> sectionOrder(List<String> losses) {
+        List<String> names = new java.util.ArrayList<>();
+        for (String[] rule : SECTION_RULES) {
+            for (String entry : losses) {
+                if (rule[0].equals(sectionOf(entry)) && !names.contains(rule[0])) {
+                    names.add(rule[0]);
+                }
+            }
+        }
+        for (String entry : losses) {
+            if (OTHER_SECTION.equals(sectionOf(entry)) && !names.contains(OTHER_SECTION)) {
+                names.add(OTHER_SECTION);
+            }
+        }
+        return names;
+    }
+
+    /** 分节证据：{@code 入口点:312,注入:900}，验收按它核「分节真的切开了」。 */
+    private static String sectionEvidence() {
+        StringBuilder text = new StringBuilder();
+        for (int index = 0; index < sectionNames.length; index++) {
+            if (index > 0) {
+                text.append(',');
+            }
+            text.append(sectionNames[index]).append(':').append(sectionLines[index])
+                    .append('@').append(sectionStarts[index]);
+        }
+        return text.toString();
+    }
+
+    private static void resetSections() {
+        sectionStarts = new int[0];
+        sectionNames = new String[0];
+        sectionLines = new int[0];
+    }
+
+    /** 滚动位置必须夹在 [0, 总行数-1]：内容变短（换选中项、换宽度）时不许停在半空。 */
+    private static void clampScroll(int total) {
+        int max = Math.max(0, total - 1);
+        if (scroll > max) {
+            scroll = max;
+        }
+        if (scroll < 0) {
+            scroll = 0;
+        }
+    }
+
+    /**
+     * 详情区的按键：数字键跳节、PageUp/PageDown/Home/End 翻页。返回 {@code true} 表示这次按键我们吃掉了。
+     *
+     * <p>键码用 GLFW 的数值（{@code '1'..'9' = 49..57}、{@code PAGE_UP = 266}、{@code PAGE_DOWN = 267}、
+     * {@code HOME = 268}、{@code END = 269}）——不引入任何原版常量类，屏幕类在被加载时不许再拉依赖。
+     */
+    static boolean keyPressed(int keyCode) {
+        if (keyCode >= 49 && keyCode <= 57) {
+            int index = keyCode - 49;
+            if (index < sectionStarts.length) {
+                scroll = sectionStarts[index];
+                System.out.println("unimute ui mods jump section=" + sectionNames[index] + " line=" + scroll);
+                return true;
+            }
+            return false;
+        }
+        int total = layoutLines.size();
+        int page = Math.max(1, visibleRows - 1);
+        switch (keyCode) {
+            case 266 -> scroll = Math.max(0, scroll - page);
+            case 267 -> scroll = Math.min(Math.max(0, total - 1), scroll + page);
+            case 268 -> scroll = 0;
+            case 269 -> scroll = Math.max(0, total - 1);
+            default -> {
+                return false;
+            }
+        }
+        System.out.println("unimute ui mods scroll line=" + scroll + "/" + total);
+        return true;
     }
 
     /** 预编译屏幕类的全名：在宿主 jar 里，点击时只 findClass + new。 */

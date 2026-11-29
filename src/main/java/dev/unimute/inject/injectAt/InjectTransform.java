@@ -19,6 +19,7 @@ import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Type;
 import org.objectweb.asm.Opcodes;
 
 /**
@@ -45,6 +46,10 @@ import org.objectweb.asm.Opcodes;
  * <p>一条计划落不下去，整类不产出字节码（{@link TransformResult.Rejected}）：不做部分变换。
  */
 public final class InjectTransform {
+    private static final String CALLBACK_INFO =
+            "org/spongepowered/asm/mixin/injection/callback/CallbackInfo";
+    private static final String CANCELLABLE_HANDLER = "(L" + CALLBACK_INFO + ";)V";
+
 
     private InjectTransform() {}
 
@@ -78,8 +83,15 @@ public final class InjectTransform {
         for (PlannedSite site : planned) {
             byMember.computeIfAbsent(site.site().member(), unused -> new ArrayList<>()).add(site);
         }
-        ClassWriter writer = new ClassWriter(0);
-        reader.accept(new InjectingClassVisitor(writer, byMember), 0);
+        boolean needsFrames = planned.stream().anyMatch(PlannedSite::cancellable);
+        Map<String, Integer> locals = needsFrames ? maxLocalsOf(reader) : Map.of();
+        ClassWriter writer = needsFrames ? new FrameComputingWriter() : new ClassWriter(0);
+        try {
+            reader.accept(new InjectingClassVisitor(writer, byMember, locals),
+                    needsFrames ? ClassReader.EXPAND_FRAMES : 0);
+        } catch (IllegalStateException unresolved) {
+            return refuseUnresolvedHierarchy(planned, unresolved);
+        }
         List<TransformSite> sites = new ArrayList<>();
         for (PlannedSite site : planned) {
             sites.add(site.site());
@@ -134,7 +146,21 @@ public final class InjectTransform {
                             + plan.handler()));
             return;
         }
-        if (!"()V".equals(handler.descriptor())) {
+        if (plan.cancellable()) {
+            if (!CANCELLABLE_HANDLER.equals(handler.descriptor())) {
+                sink.add(refuse(plan, TransformRejectionCode.INJECT_HANDLER_SHAPE_UNSUPPORTED,
+                        "cancellable 的处理器 " + plan.handler() + " 形状必须是 void(" + CALLBACK_INFO
+                                + ")；实际是 " + handler.descriptor()
+                                + "。短路要靠 CallbackInfo 实例，别的形状拿不到它"));
+                return;
+            }
+            if (!Type.getReturnType(plan.targetDescriptor()).equals(Type.VOID_TYPE)) {
+                sink.add(refuse(plan, TransformRejectionCode.CANCELLABLE_RETURN_VALUE_UNSUPPORTED,
+                        "cancellable 落在有返回值的方法 " + plan.targetSelector()
+                                + " 上：短路必须返回 CallbackInfoReturnable 的值，那条路径本变换器还没实现"));
+                return;
+            }
+        } else if (!"()V".equals(handler.descriptor())) {
             sink.add(refuse(plan, TransformRejectionCode.INJECT_HANDLER_SHAPE_UNSUPPORTED,
                     "v1 只把无参 void 处理器写进注入点，处理器 " + plan.handler()
                             + " 的描述符是 " + handler.descriptor() + "；搬运参数或返回值不在本变换器能力内"));
@@ -167,7 +193,7 @@ public final class InjectTransform {
             planned.add(new PlannedSite(
                     new TransformSite(InjectionKind.INJECT, at.kind(), plan.targetClass(), plan.targetSelector(),
                             at.target(), ordinal),
-                    handler, instruction.index()));
+                    handler, instruction.index(), plan.cancellable()));
         }
     }
 
@@ -287,23 +313,111 @@ public final class InjectTransform {
                 "class 字节码无法解析: " + malformed.getMessage())));
     }
 
+    /**
+     * 每条方法原有的 {@code max_locals}：新注入的 {@code CallbackInfo} 槽位排在它之后，绝不与原有局部变量重叠。
+     */
+    private static Map<String, Integer> maxLocalsOf(ClassReader reader) {
+        Map<String, Integer> found = new TreeMap<>();
+        reader.accept(new ClassVisitor(Opcodes.ASM9) {
+            @Override
+            public MethodVisitor visitMethod(
+                    int access, String name, String descriptor, String signature, String[] exceptions) {
+                String member = name + descriptor;
+                return new MethodVisitor(Opcodes.ASM9) {
+                    @Override
+                    public void visitMaxs(int maxStack, int maxLocals) {
+                        found.put(member, maxLocals);
+                    }
+                };
+            }
+        }, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        return found;
+    }
+
+    /**
+     * 需要重算栈帧时用的 writer：公共父类优先按能加载到的类推断，加载不到就退到 {@code java/lang/Object}。
+     *
+     * <p>退到 {@code Object} 是保守方向——声明的类型比真实类型更宽，校验器不会因此判错；真正会让它出问题的是
+     * 把两条不可合并的类型硬凑成一条具体类型，那是另一回事。这类输出仍然要过 {@code VerifyInjected} 的真加载核对。
+     */
+    private static final class FrameComputingWriter extends ClassWriter {
+
+        private FrameComputingWriter() {
+            super(ClassWriter.COMPUTE_FRAMES);
+        }
+
+        @Override
+        protected String getCommonSuperClass(String first, String second) {
+            Class<?> left = require(first);
+            Class<?> right = require(second);
+            if (left.isAssignableFrom(right)) {
+                return first;
+            }
+            if (right.isAssignableFrom(left)) {
+                return second;
+            }
+            if (left.isInterface() || right.isInterface()) {
+                return "java/lang/Object";
+            }
+            Class<?> walker = left;
+            while (!walker.isAssignableFrom(right)) {
+                walker = walker.getSuperclass();
+                if (walker == null) {
+                    return "java/lang/Object";
+                }
+            }
+            return walker.getName().replace('.', '/');
+        }
+
+        /**
+         * 解析一个类型给栈帧计算用；解析不到就抛，让整类变换变成带码的拒绝。
+         *
+         * <p>这里不返回"猜一个父类"：帧里的类型写错了，运行期会在校验期炸成 {@code VerifyError}，
+         * 那是把问题推给玩家。抛出去之后由 {@code apply} 转成 {@code FRAME_HIERARCHY_UNRESOLVED}。
+         */
+        private static Class<?> require(String internalName) {
+            try {
+                return Class.forName(internalName.replace('/', '.'), false,
+                        Thread.currentThread().getContextClassLoader());
+            } catch (ClassNotFoundException | LinkageError absent) {
+                throw new IllegalStateException("栈帧重算解析不到类型 " + internalName + ": " + absent);
+            }
+        }
+    }
+
+    private static TransformResult refuseUnresolvedHierarchy(
+            List<PlannedSite> planned, IllegalStateException unresolved) {
+        List<TransformRejection> rejections = new ArrayList<>();
+        for (PlannedSite site : planned) {
+            rejections.add(new TransformRejection(TransformRejectionCode.FRAME_HIERARCHY_UNRESOLVED,
+                    site.site().targetClass(), site.site().member(), "<handler>",
+                    "这条注入要重算栈帧（cancellable），但类型解析失败：" + unresolved.getMessage()
+                            + "；不猜父类，宁可拒绝"));
+        }
+        return new TransformResult.Rejected(rejections);
+    }
+
     private static TransformRejection refuse(
             InjectionPlan plan, TransformRejectionCode code, String reason) {
         return new TransformRejection(
                 code, plan.targetClass(), plan.targetSelector(), plan.handler(), reason);
     }
 
-    /** 一处已判定可写的插入：写入点记录 + 处理器 + 目标指令的绝对序号。 */
-    private record PlannedSite(TransformSite site, HandlerMethod handler, int instructionIndex) {}
+    /** 一处已判定可写的插入：写入点记录 + 处理器 + 目标指令的绝对序号 + 是否需要 CallbackInfo 短路。 */
+    private record PlannedSite(
+            TransformSite site, HandlerMethod handler, int instructionIndex, boolean cancellable) {}
 
     /** 只给已判定要改的方法挂上插入器，其余方法原样透传。 */
     private static final class InjectingClassVisitor extends ClassVisitor {
 
         private final Map<String, List<PlannedSite>> byMember;
+        private final Map<String, Integer> locals;
 
-        private InjectingClassVisitor(ClassVisitor delegate, Map<String, List<PlannedSite>> byMember) {
+        private InjectingClassVisitor(
+                ClassVisitor delegate, Map<String, List<PlannedSite>> byMember, Map<String, Integer> locals) {
             super(Opcodes.ASM9, delegate);
             this.byMember = byMember;
+            this.locals = locals;
         }
 
         @Override
@@ -314,7 +428,7 @@ public final class InjectTransform {
             if (planned == null) {
                 return plain;
             }
-            return new InjectingMethodVisitor(plain, planned);
+            return new InjectingMethodVisitor(plain, planned, locals.getOrDefault(name + descriptor, 0));
         }
     }
 
@@ -326,15 +440,17 @@ public final class InjectTransform {
      */
     private static final class InjectingMethodVisitor extends MethodVisitor {
 
-        private final Map<Integer, List<HandlerMethod>> byIndex = new TreeMap<>();
+        private final Map<Integer, List<PlannedSite>> byIndex = new TreeMap<>();
         private final boolean receiverSlot;
+        private final int ciSlot;
         private int index;
 
-        private InjectingMethodVisitor(MethodVisitor delegate, List<PlannedSite> planned) {
+        private InjectingMethodVisitor(MethodVisitor delegate, List<PlannedSite> planned, int firstFreeSlot) {
             super(Opcodes.ASM9, delegate);
+            this.ciSlot = firstFreeSlot;
             boolean needsReceiver = false;
             for (PlannedSite site : planned) {
-                byIndex.computeIfAbsent(site.instructionIndex(), unused -> new ArrayList<>()).add(site.handler());
+                byIndex.computeIfAbsent(site.instructionIndex(), unused -> new ArrayList<>()).add(site);
                 needsReceiver |= site.handler().needsReceiver();
             }
             this.receiverSlot = needsReceiver;
@@ -346,13 +462,50 @@ public final class InjectTransform {
         }
 
         private void before() {
-            List<HandlerMethod> handlers = byIndex.get(index);
-            if (handlers != null) {
-                for (HandlerMethod handler : handlers) {
-                    handler.emitInvocation(mv);
+            List<PlannedSite> sites = byIndex.get(index);
+            if (sites != null) {
+                for (PlannedSite site : sites) {
+                    if (site.cancellable()) {
+                        emitCancellable(site);
+                    } else {
+                        site.handler().emitInvocation(mv);
+                    }
                 }
             }
             index++;
+        }
+
+        /**
+         * 写一段能真短路的注入：造 {@code CallbackInfo(method, true)} → 调处理器 → 按
+         * {@code isCancelled()} 决定要不要立刻 {@code RETURN}。
+         *
+         * <p>这段代码新增了局部变量槽与跳转目标，原有 {@code StackMapTable} 不再成立，所以整类改由
+         * {@link FrameComputingWriter} 重算栈帧；{@code ci} 放在原 {@code max_locals} 之后，不与任何原局部变量争槽。
+         */
+        private void emitCancellable(PlannedSite site) {
+            HandlerMethod handler = site.handler();
+            mv.visitTypeInsn(Opcodes.NEW, CALLBACK_INFO);
+            mv.visitInsn(Opcodes.DUP);
+            mv.visitLdcInsn(site.site().member());
+            mv.visitInsn(Opcodes.ICONST_1);
+            mv.visitMethodInsn(Opcodes.INVOKESPECIAL, CALLBACK_INFO, "<init>", "(Ljava/lang/String;Z)V", false);
+            mv.visitVarInsn(Opcodes.ASTORE, ciSlot);
+            if (handler.isStatic()) {
+                mv.visitVarInsn(Opcodes.ALOAD, ciSlot);
+                mv.visitMethodInsn(Opcodes.INVOKESTATIC, handler.owner(), handler.name(),
+                        handler.descriptor(), handler.ownerIsInterface());
+            } else {
+                mv.visitVarInsn(Opcodes.ALOAD, 0);
+                mv.visitVarInsn(Opcodes.ALOAD, ciSlot);
+                mv.visitMethodInsn(Opcodes.INVOKESPECIAL, handler.owner(), handler.name(),
+                        handler.descriptor(), false);
+            }
+            Label continueLabel = new Label();
+            mv.visitVarInsn(Opcodes.ALOAD, ciSlot);
+            mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, CALLBACK_INFO, "isCancelled", "()Z", false);
+            mv.visitJumpInsn(Opcodes.IFEQ, continueLabel);
+            mv.visitInsn(Opcodes.RETURN);
+            mv.visitLabel(continueLabel);
         }
 
         @Override

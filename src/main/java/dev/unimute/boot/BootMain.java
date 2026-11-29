@@ -21,30 +21,52 @@ import java.util.concurrent.TimeUnit;
  *   <li>{@code probe}：用同一份命令行（只换入口）起一个短命 JVM，验证 JVM 起得来、classpath 与模块路径解析了、
  *       版本 json 的 {@code mainClass} 可加载且带 {@code main}，然后退出——不跑游戏主循环；</li>
  *   <li>{@code entry-check}：换成 {@link UnimuteEntry} 并带自检开关，证明「换入口」的命令行确实以我们的类为入口；</li>
- *   <li>{@code run}：把命令行真的跑起来（{@code --entry} 可换入口），超时由 {@code --timeout} 兜住。</li>
+ *   <li>{@code run}：把命令行真的跑起来（{@code --entry} 可换入口），超时由 {@code --timeout} 兜住；</li>
+ *   <li>{@code classpath}：只打印那一刻的 classpath，给「用同一套库跑别的 mainClass」的脚本用。</li>
  * </ul>
  *
- * <p>退出码：{@value #EXIT_OK} 成功；{@value #EXIT_REFUSED} 引导链拒绝（stderr 一行 {@code 码: 证据}）；
- * {@code probe} 子命令另外把见证进程自己的退出码透传出来。
+ * <p>退出码（四种结局互不混淆，脚本可以只看码分流）：
+ * <ul>
+ *   <li>{@value #EXIT_OK} 进程正常结束（子 JVM 自己退出了，且退出码是 0）；</li>
+ *   <li>{@value #EXIT_REFUSED} <b>我们的引导链</b>拒绝（stderr 一行 {@code 码: 证据}）；</li>
+ *   <li>{@value #EXIT_CHILD_FAILED} 子 JVM 非零退出：崩了、或抛了未捕获异常。stderr 记 {@code CHILD_EXIT} 与真实码；</li>
+ *   <li>{@value #EXIT_TIMEOUT} 到了 {@code --timeout} 还在跑，被强制结束。这是「没有判决」，不是失败。</li>
+ * </ul>
+ * 拒绝与崩溃必须不同码：把「我们拒绝了」和「游戏自己炸了」混成同一个非零码，日志里就分不出是谁的问题。
  */
 public final class BootMain {
 
     public static final int EXIT_OK = 0;
     public static final int EXIT_REFUSED = 1;
+    public static final int EXIT_CHILD_FAILED = 3;
+    public static final int EXIT_TIMEOUT = 4;
 
-    private static final String DEFAULT_VERSION = "1.20.1-47.4.28";
+    /** 默认启动原版 profile：我们的入口接管的是原版客户端，不是任何第三方加载器的 bootstrap。 */
+    private static final String DEFAULT_VERSION = "1.20.1";
+
+    /**
+     * 第三方加载器的入口类：它们的 profile 只能当 libraries 清单的数据源，永远不许当启动入口。
+     * 选中它们等于把加载这一步外包给 Forge / Fabric，日志里连我们的接管行都不会出现。
+     */
+    private static final List<String> LOADER_BOOTSTRAPS =
+            List.of("cpw.mods.bootstraplauncher.BootstrapLauncher",
+                    "net.fabricmc.loader.impl.launch.knot.KnotClient");
 
     private static final String USAGE = """
-            用法: java -cp <classpath> dev.unimute.boot.BootMain <plan|swap|probe|entry-check|run> --meta <dir> --game-dir <dir> [选项]
+            用法: java -cp <classpath> dev.unimute.boot.BootMain <plan|swap|probe|entry-check|run|classpath> --meta <dir> --game-dir <dir> [选项]
               --meta <dir>         meta 根目录（含 versions/ libraries/ natives/ assets/ java_versions/）
               --game-dir <dir>     本次启动的工作目录（--gameDir），必须已存在；不会替你创建
-              --version <id>       版本 id，默认 %s
+              --version <id>       版本 id，默认 %s（原版 profile；Forge/Fabric 的 profile 会被拒绝）
               --java <exe>         显式指定 java；不给则从 meta/java_versions 里按版本要求挑
               --assets <dir>       资源目录，默认 <meta>/assets
               --entry <class>      swap / entry-check 用的入口类，默认 dev.unimute.boot.UnimuteEntry
               --entry-jar <path>   swap / entry-check 追加到 -cp 的入口 jar
-              --timeout <seconds>  probe / entry-check 等待子进程的上限，默认 120
-            """.formatted(DEFAULT_VERSION);
+              --max-heap <size>    子 JVM 堆上限，默认 %s；写错即拒绝
+              --metaspace <size>   子 JVM 元空间上限，默认 %s
+              --timeout <seconds>  probe / entry-check / run 等待子进程的上限，默认 120
+              --game-arg <arg>     swap / run 追加一条 game 参数（可重复）
+              --jvm-arg <arg>      swap / run 追加一条 JVM 参数（可重复），例如 --jvm-arg -Dunimute.splash.dump=<目录>
+            """.formatted(DEFAULT_VERSION, JvmMemory.DEFAULT_MAX_HEAP, JvmMemory.DEFAULT_METASPACE);
 
     private BootMain() {}
 
@@ -67,7 +89,9 @@ public final class BootMain {
         if (args.length == 0) {
             throw BootRefusal.refuse(BootCode.USAGE, USAGE);
         }
-        Map<String, String> options = options(args);
+        List<String> gameArguments = new ArrayList<>();
+        List<String> extraJvmArguments = new ArrayList<>();
+        Map<String, String> options = options(args, gameArguments, extraJvmArguments);
         Path meta = Path.of(required(options, "meta"));
         String versionId = options.getOrDefault("version", DEFAULT_VERSION);
         Path json = meta.resolve("versions").resolve(versionId).resolve(versionId + ".json");
@@ -75,6 +99,7 @@ public final class BootMain {
             throw BootRefusal.refuse(BootCode.VERSION_JSON_MISSING, "版本 json 不存在: " + json);
         }
         VersionManifest manifest = VersionManifest.read(json);
+        requireVanillaProfile(manifest, versionId);
         LaunchTarget target = LaunchTarget.current();
         LaunchLayout layout = new LaunchLayout(
                 meta,
@@ -85,10 +110,11 @@ public final class BootMain {
 
         return switch (args[0]) {
             case "plan" -> printPlan(out, CommandPlanner.plan(manifest, layout, target));
-            case "swap" -> printPlan(out, swapped(manifest, layout, target, options));
+            case "swap" -> printPlan(out, swapped(manifest, layout, target, options, gameArguments, extraJvmArguments));
             case "probe" -> probe(manifest, layout, target, options, err);
             case "entry-check" -> entryCheck(manifest, layout, target, options, err);
-            case "run" -> execute(swapped(manifest, layout, target, options).argv(),
+            case "classpath" -> printClasspath(out, CommandPlanner.plan(manifest, layout, target), target);
+            case "run" -> execute(swapped(manifest, layout, target, options, gameArguments, extraJvmArguments).argv(),
                     layout.gameDirectory(), options, err, "RUN_COMMAND");
             default -> throw BootRefusal.refuse(BootCode.USAGE, "不认识的子命令 " + args[0] + "\n" + USAGE);
         };
@@ -100,11 +126,37 @@ public final class BootMain {
     }
 
     private static LaunchPlan swapped(
-            VersionManifest manifest, LaunchLayout layout, LaunchTarget target, Map<String, String> options) {
+            VersionManifest manifest, LaunchLayout layout, LaunchTarget target,
+            Map<String, String> options, List<String> gameArguments, List<String> extraJvmArguments) {
         String entryClass = options.getOrDefault("entry", UnimuteEntry.class.getName());
         List<Path> entryJars = options.containsKey("entry-jar") ? List.of(Path.of(options.get("entry-jar"))) : List.of();
         return CommandPlanner.plan(manifest, layout, target,
-                CommandPlanner.Entrypoint.replaceMainClass(manifest, entryClass).with(List.of(), entryJars));
+                CommandPlanner.Entrypoint.replaceMainClass(manifest, entryClass)
+                        .with(jvmArgumentsFor(manifest, options, extraJvmArguments), entryJars)
+                        .withGameArguments(gameArguments));
+    }
+
+    /**
+     * 换入口时要带的两类 JVM 参数：内存上限，以及「原版 profile 的 mainClass 是谁」。
+     *
+     * <p>后者用系统属性传给 {@link UnimuteEntry}：原版 profile 没有 {@code -p} 模块路径，
+     * 目标类就在 classpath 上，入口只能靠这个属性知道该把参数交给谁。
+     */
+    private static List<String> jvmArgumentsFor(
+            VersionManifest manifest, Map<String, String> options, List<String> extraJvmArguments) {
+        List<String> arguments = new ArrayList<>(memoryArguments(options));
+        arguments.add("-D" + UnimuteEntry.BOOTSTRAP_MAIN_PROPERTY + "=" + manifest.mainClass());
+        // 主菜单左下角那行版本串由引导链生成，宿主（L5 的 ClientBrandRetriever）直接读这个属性。
+        arguments.add("-D" + UnimuteEntry.BRAND_PROPERTY + "="
+                + UnimuteEntry.versionString(manifest.id()));
+        arguments.addAll(extraJvmArguments);
+        return arguments;
+    }
+
+    /** 只打印那一刻的 classpath（一条，分隔符按目标平台）：给需要「用同一套库跑别的 mainClass」的脚本用。 */
+    private static int printClasspath(PrintStream out, LaunchPlan plan, LaunchTarget target) {
+        out.println(String.join(target.pathSeparator(), plan.classpath()));
+        return EXIT_OK;
     }
 
     /**
@@ -116,7 +168,7 @@ public final class BootMain {
             Map<String, String> options, PrintStream err) throws IOException, InterruptedException {
         LaunchPlan plan = CommandPlanner.plan(manifest, layout, target,
                 CommandPlanner.Entrypoint.replaceMainClass(manifest, MainClassProbe.class.getName())
-                        .with(List.of(), List.of(ownClassesEntry())));
+                        .with(memoryArguments(options), List.of(ownClassesEntry())));
         List<String> argv = new ArrayList<>(plan.argv());
         argv.add(MainClassProbe.TARGET_FLAG);
         argv.add(manifest.mainClass());
@@ -136,13 +188,19 @@ public final class BootMain {
         String entryClass = options.getOrDefault("entry", UnimuteEntry.class.getName());
         LaunchPlan plan = CommandPlanner.plan(manifest, layout, target,
                 CommandPlanner.Entrypoint.replaceMainClass(manifest, entryClass)
-                        .with(List.of(), List.of(Path.of(options.get("entry-jar")))));
+                        .with(memoryArguments(options), List.of(Path.of(options.get("entry-jar")))));
         List<String> argv = new ArrayList<>(plan.argv());
         argv.add(UnimuteEntry.SELF_CHECK);
         return execute(argv, layout.gameDirectory(), options, err, "ENTRY_COMMAND");
     }
 
-    /** 起子进程并透传它的退出码；超时则强制结束并拒绝。stdout/stderr 直接接到本进程，输出就是证据。 */
+    /**
+     * 起子进程，把它的结局翻成四种退出码之一。stdout/stderr 直接接到本进程，输出就是证据。
+     *
+     * <p>子进程非零退出<b>不是</b>引导链拒绝：那是 JVM 侧的事（未捕获异常、驱动崩溃、Forge 报错），
+     * 所以走 {@value #EXIT_CHILD_FAILED} 并把真实退出码打在 stderr 上。超时同理：还在跑说明没判决，
+     * 用 {@value #EXIT_TIMEOUT} 与「拒绝」区分开。
+     */
     private static int execute(
             List<String> argv, Path workingDirectory, Map<String, String> options,
             PrintStream err, String label) throws IOException, InterruptedException {
@@ -154,10 +212,37 @@ public final class BootMain {
         long timeout = Long.parseLong(options.getOrDefault("timeout", "120"));
         if (!process.waitFor(timeout, TimeUnit.SECONDS)) {
             process.destroyForcibly();
-            throw BootRefusal.refuse(BootCode.ENTRYPOINT_UNREACHABLE,
-                    "子进程 " + timeout + " 秒内没有退出，已强制结束（超时是上限，不是失败判据；需要更长时间请调大 --timeout）");
+            err.println("RUN_TIMEOUT: 子进程 " + timeout + " 秒内仍在运行，已强制结束（没有判决，不是失败判据；"
+                    + "需要更长时间请调大 --timeout）");
+            return EXIT_TIMEOUT;
         }
-        return process.exitValue();
+        int childExit = process.exitValue();
+        if (childExit != 0) {
+            err.println("CHILD_EXIT " + childExit + ": " + label + " 的子 JVM 非零退出（引导链没有拒绝，是子进程自己结束了）");
+            return EXIT_CHILD_FAILED;
+        }
+        return EXIT_OK;
+    }
+
+    /**
+     * 硬闸：profile 的 {@code mainClass} 是第三方加载器的 bootstrap 就拒绝。
+     *
+     * <p>不是「提示一下还能跑」：让 FML 当入口，等于把我们自己的接管点从命令行里删掉——实测那一次
+     * 客户端起得来，但日志里只有 Forge 的 early display 与 FML，`UnimuteEntry` 从头到尾没被调用。
+     */
+    private static void requireVanillaProfile(VersionManifest manifest, String versionId) {
+        if (LOADER_BOOTSTRAPS.contains(manifest.mainClass())) {
+            throw BootRefusal.refuse(BootCode.BOOT_LOADER_PROFILE_REFUSED,
+                    "版本 " + versionId + " 的 mainClass 是第三方加载器的 bootstrap: " + manifest.mainClass()
+                            + "；它的 profile 只能当 libraries 清单的数据源，启动入口必须是原版 profile（如 1.20.1）");
+        }
+    }
+
+    /** 子 JVM 的内存上限；{@code plan} 打印的是 json 原样命令行，所以只有真的起进程的三个子命令会带上。 */
+    private static List<String> memoryArguments(Map<String, String> options) {
+        return JvmMemory.arguments(
+                options.getOrDefault("max-heap", JvmMemory.DEFAULT_MAX_HEAP),
+                options.getOrDefault("metaspace", JvmMemory.DEFAULT_METASPACE));
     }
 
     private static Path javaExecutable(
@@ -176,14 +261,28 @@ public final class BootMain {
         }
     }
 
-    private static Map<String, String> options(String[] args) {
+    /**
+     * 解析选项。{@code --game-arg} 可重复，值进 {@code gameArguments}；其余键只能出现一次，
+     * 重复出现（除了 {@code --game-arg}）是用法错误——静默「后一个覆盖前一个」会让拼出来的命令行和调用者的意图不符。
+     */
+    private static Map<String, String> options(
+            String[] args, List<String> gameArguments, List<String> jvmArguments) {
         Map<String, String> options = new LinkedHashMap<>();
         for (int index = 1; index < args.length; index++) {
             String argument = args[index];
             if (!argument.startsWith("--") || index + 1 >= args.length) {
                 throw BootRefusal.refuse(BootCode.USAGE, "选项必须写成 --名字 值 的形式，收到: " + argument);
             }
-            options.put(argument.substring(2), args[++index]);
+            String name = argument.substring(2);
+            String value = args[++index];
+            if ("jvm-arg".equals(name)) {
+                jvmArguments.add(value);
+            } else if ("game-arg".equals(name)) {
+                gameArguments.add(value);
+            } else if (options.put(name, value) != null) {
+                throw BootRefusal.refuse(BootCode.USAGE, "选项 --" + name + " 出现了两次，值分别是 "
+                        + options.get(name) + " 与 " + value);
+            }
         }
         return options;
     }

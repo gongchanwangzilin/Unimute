@@ -27,6 +27,14 @@ public final class CommandPlanner {
     /** 写进 {@code -Dminecraft.launcher.version} 的版本。 */
     public static final String LAUNCHER_VERSION = "0.1.0-round13";
 
+    /**
+     * 第三方加载器的库文件名标记：这些 jar 只当数据源（读 libraries 清单、读 API 签名），绝不进运行时 classpath。
+     * 文件名匹配而不是坐标匹配：json 里写的是 maven 坐标，落到磁盘上是文件名，证据以磁盘上那一份为准。
+     */
+    private static final List<String> LOADER_LIBRARY_MARKERS = List.of(
+            "fmlloader", "forge-", "fabric-loader", "modlauncher", "securejarhandler",
+            "javafmllanguage", "mclanguage", "lowcodelanguage", "forgespi", "coremods", "accesstransformers");
+
     private static final Pattern PLACEHOLDER = Pattern.compile("\\$\\{([A-Za-z0-9_]+)}");
 
     private CommandPlanner() {}
@@ -37,16 +45,20 @@ public final class CommandPlanner {
      * <p>{@code extraClasspath} 里的条目会拼在 {@code -cp} 尾部，所以我们的入口类在同一个 JVM 里可见，
      * 而 {@code -p} 模块路径与 {@code --add-opens} 仍是 json 给出的那一份——这是「不重新发明启动器」的前提。
      */
-    public record Entrypoint(String mainClass, List<String> extraJvmArguments, List<Path> extraClasspath) {
+    public record Entrypoint(
+            String mainClass,
+            List<String> extraJvmArguments,
+            List<Path> extraClasspath,
+            List<String> extraGameArguments) {
 
         /** 原样使用 json 的入口。 */
         public static Entrypoint fromManifest(VersionManifest manifest) {
-            return new Entrypoint(manifest.mainClass(), List.of(), List.of());
+            return new Entrypoint(manifest.mainClass(), List.of(), List.of(), List.of());
         }
 
         /** 用我们的入口类替换 json 的 {@code mainClass}。 */
         public static Entrypoint replaceMainClass(VersionManifest manifest, String ourMainClass) {
-            return new Entrypoint(ourMainClass, List.of(), List.of());
+            return new Entrypoint(ourMainClass, List.of(), List.of(), List.of());
         }
 
         /** 在 {@link #replaceMainClass} 基础上追加 JVM 参数与 classpath 条目。 */
@@ -55,7 +67,19 @@ public final class CommandPlanner {
             arguments.addAll(jvmArguments);
             List<Path> entries = new ArrayList<>(extraClasspath);
             entries.addAll(classpathEntries);
-            return new Entrypoint(mainClass, List.copyOf(arguments), List.copyOf(entries));
+            return new Entrypoint(mainClass, List.copyOf(arguments), List.copyOf(entries), extraGameArguments);
+        }
+
+        /**
+         * 追加 game 参数（{@code --quickPlaySingleplayer <世界>} 这类）。
+         *
+         * <p>必须拼在 json 的 game 参数<b>之后</b>：原版解析器对同一个开关只认最后一次出现，
+         * 而 {@code --versionType}、{@code --launchTarget} 那些必须保持在原位置。
+         */
+        public Entrypoint withGameArguments(List<String> gameArguments) {
+            List<String> arguments = new ArrayList<>(extraGameArguments);
+            arguments.addAll(gameArguments);
+            return new Entrypoint(mainClass, extraJvmArguments, extraClasspath, List.copyOf(arguments));
         }
     }
 
@@ -101,6 +125,7 @@ public final class CommandPlanner {
         jvmArguments.addAll(entrypoint.extraJvmArguments());
         List<String> gameArguments = substitute(
                 VersionManifest.valuesOf(manifest.gameArguments(), target, Map.of()), placeholders);
+        gameArguments.addAll(entrypoint.extraGameArguments());
 
         List<String> argv = new ArrayList<>();
         argv.add(layout.javaExecutable().toString());
@@ -137,6 +162,16 @@ public final class CommandPlanner {
         entries.add(layout.versionDirectory(manifest.id()).resolve(manifest.id() + ".jar").toString());
         for (Path extra : extraEntries) {
             entries.add(extra.toString());
+        }
+        for (String entry : entries) {
+            String fileName = Path.of(entry).getFileName().toString().toLowerCase(java.util.Locale.ROOT);
+            for (String marker : LOADER_LIBRARY_MARKERS) {
+                if (fileName.contains(marker)) {
+                    throw BootRefusal.refuse(BootCode.BOOT_LOADER_LIBRARY_REFUSED,
+                            "运行时 classpath 里出现了第三方加载器的库 " + fileName
+                                    + "（匹配标记 " + marker + "）；它只能当数据源，启动入口必须是原版 profile");
+                }
+            }
         }
         return entries;
     }

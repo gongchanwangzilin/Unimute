@@ -153,7 +153,7 @@ class RealHostIndexTest {
 
             List<String> gapsBefore = classGaps(artifact.getValue(), stubHost);
             classGapsBefore.put(name, gapsBefore.size());
-            beforeTargets.addAll(gapsBefore);
+            beforeTargets.addAll(targetsOf(artifact.getValue()));
             int vanillaAfter = 0;
             for (String gap : classGaps(artifact.getValue(), realHost)) {
                 if (isVanilla(classOf(gap))) {
@@ -172,10 +172,10 @@ class RealHostIndexTest {
                 beforeTargets.stream()
                         .anyMatch(target -> target.startsWith(
                                 "net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity#")),
-                "改前证据: 宿主桩里没有 AbstractFurnaceBlockEntity，实际 " + beforeTargets);
+                "改前证据: Jade 的目标里没有 AbstractFurnaceBlockEntity，实际 " + beforeTargets);
         assertTrue(
                 beforeTargets.stream().anyMatch(target -> target.startsWith("net.minecraft.server.level.ChunkMap#")),
-                "改前证据: 宿主桩里没有 ChunkMap，实际 " + beforeTargets);
+                "改前证据: 目标里没有 ChunkMap，实际 " + beforeTargets);
         assertTrue(classGapsBefore.get(JADE) >= 2, "Jade 改前的类缺失至少 2 条，实际 " + classGapsBefore.get(JADE));
         assertTrue(classGapsBefore.get(BALM) >= 10, "balm 改前的类缺失至少 10 条，实际 " + classGapsBefore.get(BALM));
         assertEquals(List.of(), vanillaClassGaps, "真宿主索引上线后，vanilla 类的「宿主里没有这个类」拒绝必须归零");
@@ -186,6 +186,32 @@ class RealHostIndexTest {
                 "索引之后剩下的类缺失只能是 modloader 提供的类（不在客户端 jar 里），实际 " + providerClassGaps);
         assertNotEquals(before.get(JADE), after.get(JADE), "Jade 的判决必须因真宿主索引而改变");
         assertNotEquals(before.get(BALM), after.get(BALM), "balm 的判决必须因真宿主索引而改变");
+    }
+
+    /**
+     * 制品解析出的全部注入目标（{@code class#member}），不看宿主。
+     *
+     * <p>「改前有没有这条目标」是**转换侧**的事实，与宿主桩里恰好有哪些类无关。原先拿「宿主桩里没有它
+     * 所以它出现在缺口里」当证据，等于把结论押在桩的内容上：桩一变、转换一变，断言就红在一个与它要
+     * 证明的东西无关的地方。
+     */
+    private static List<String> targetsOf(Path modJar) throws IOException {
+        LoaderPipeline pipeline = new LoaderPipeline();
+        LoaderPipeline.Stage stage = pipeline.convert(LoaderPipeline.ordered(List.of(modJar)));
+        if (!(stage instanceof LoaderPipeline.Stage.Converted converted)) {
+            return List.of();
+        }
+        List<String> targets = new ArrayList<>();
+        for (dev.unimute.ir.UmIr.Mod mod : converted.mods()) {
+            for (dev.unimute.ir.UmIr.MixinConfig config : mod.mixins()) {
+                for (dev.unimute.ir.UmIr.MixinClass mixinClass : config.mixins()) {
+                    for (dev.unimute.ir.UmIr.InjectionTarget target : mixinClass.injectionTargets()) {
+                        targets.add(target.targetClass() + "#" + target.member());
+                    }
+                }
+            }
+        }
+        return targets;
     }
 
     /**

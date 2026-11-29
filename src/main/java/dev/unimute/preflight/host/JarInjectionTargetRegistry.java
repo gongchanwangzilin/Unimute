@@ -17,9 +17,13 @@ import org.objectweb.asm.Type;
 /**
  * 由宿主字节码索引驱动的注入目标注册表：回答「这个注入目标在宿主里真实存在吗」。
  *
- * <p>解析顺序固定：目标类声明的方法 → 直接父类声明的方法（一层继承，命中时把真实声明者作为
- * {@link Resolution.Resolved#declaredBy()} 带出去）→ 仍不命中才判否定。匹配条件是<b>逐个字符相同</b>的
- * {@code name+descriptor}（{@code tick()V} 与 {@code tick(I)V} 是不同目标）。
+ * <p>解析顺序固定：目标类声明的方法 → 继承链上声明的方法（**含接口且传递**：类 → 全部直接接口 →
+ * 父类的全部接口 …… → {@code java.lang.Object}；命中时把真实声明者作为
+ * {@link Resolution.Resolved#declaredBy()} 带出去）→ 整条链探完仍不命中才判否定。匹配条件是
+ * <b>逐个字符相同</b>的 {@code name+descriptor}（{@code tick()V} 与 {@code tick(I)V} 是不同目标）。
+ *
+ * <p>接口在这条链上不是可选项：{@code Level#method_8314} 这类成员声明在 {@code LevelAccessor} 接口上，
+ * 接口的 {@code default} 方法更是完全不在父类链上。只走父类会把它们判成「成员确实不存在」——**假缺口**。
  *
  * <p>否定分支按证据形态给具体码（全部经 {@link Refusals#capabilityGap}，条款 CLS-005）：
  *
@@ -30,15 +34,15 @@ import org.objectweb.asm.Type;
  *   <li>{@code MIXIN_TARGET_CLASS_UNRESOLVED}：宿主索引里没有这个类。</li>
  *   <li>{@code MIXIN_TARGET_SIGNATURE_MISMATCH}：目标类里存在同名方法但描述符不同；
  *       detail 列出同类已声明的同名候选。绝不退化成"成员缺失"。</li>
- *   <li>{@code MIXIN_TARGET_MEMBER_UNRESOLVED}：继承链已完整探查（目标类 + 直接父类 + {@code java.lang.Object}）
- *       后仍不存在。这是"成员确实没有"的强证据。</li>
- *   <li>{@code MIXIN_TARGET_INHERITED_UNSUPPORTED}：无法推断——直接父类不在索引内，或直接父类已索引但没有该成员
- *       且更上层仍存在未探查的层级。detail 写出父类名与"继承推断只做一层"的能力边界。
+ *   <li>{@code MIXIN_TARGET_MEMBER_UNRESOLVED}：**整条**继承链（含接口、传递）都探查过、仍不存在。
+ *       detail 列出探过的类型数与前若干个类型名，供复核。这是"成员确实没有"的强证据。</li>
+ *   <li>{@code MIXIN_TARGET_INHERITED_UNSUPPORTED}：继承链上有类型不在索引内，无法判定。
+ *       detail 写出未索引的类型与已探类型清单。「我没探到」不许写成「它不存在」。
  *       这类拒绝是能力缺口，不是模组缺陷。</li>
  * </ul>
  *
  * <p>能力边界（CLS-005：解析不到即我们的插槽代数不完备，属加载器缺陷）：只覆盖方法级注入目标
- * （{@code @Inject} 语义），只沿直接父类推断一层；成员描述缺方法名或描述符时不按名字猜，直接拒绝。
+ * （{@code @Inject} 语义）；成员描述缺方法名或描述符时不按名字猜，直接拒绝。
  */
 public final class JarInjectionTargetRegistry implements InjectionTargetRegistry {
 
@@ -137,32 +141,36 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             return new Resolution.Resolved(className, memberText, className);
         }
 
-        Optional<String> superName = facts.superClassName().filter(name -> !ROOT_CLASS.equals(name));
-        if (superName.isPresent()) {
-            Optional<HostClassIndex.ClassFacts> parent = index.facts(superName.get());
-            if (parent.isPresent() && parent.get().methods().contains(memberText)) {
-                return new Resolution.Resolved(className, memberText, superName.get());
-            }
-        }
-
         Set<String> candidates = sameNameCandidates(facts.methods(), methodName);
         if (!candidates.isEmpty()) {
             return unresolved(refuseSignatureMismatch(className, memberText, candidates));
         }
-        if (superName.isEmpty()) {
-            return unresolved(refuseMemberUnresolved(className, memberText, facts.methods()));
+
+        // 继承链**含接口且传递**：类 → 全部直接接口 → 父类的全部接口 …… → java.lang.Object。
+        // 只走直接父类会把接口 default 方法判成「成员确实不存在」，而那句措辞只有在整条链都探过时才成立。
+        Set<String> explored = new TreeSet<>();
+        Set<String> unindexed = new TreeSet<>();
+        java.util.Deque<String> pending = new java.util.ArrayDeque<>();
+        pending.add(className);
+        while (!pending.isEmpty()) {
+            String current = pending.poll();
+            if (current == null || !explored.add(current)) {
+                continue;
+            }
+            Optional<HostClassIndex.ClassFacts> currentFacts = index.facts(current);
+            if (currentFacts.isEmpty()) {
+                unindexed.add(current);
+                continue;
+            }
+            if (!current.equals(className) && currentFacts.get().methods().contains(memberText)) {
+                return new Resolution.Resolved(className, memberText, current);
+            }
+            index.superTypes(current).ifPresent(pending::addAll);
         }
-        String parentName = superName.get();
-        Optional<HostClassIndex.ClassFacts> parent = index.facts(parentName);
-        if (parent.isEmpty()) {
-            return unresolved(refuseParentAbsent(className, memberText, parentName, facts.methods()));
+        if (!unindexed.isEmpty()) {
+            return unresolved(refuseHierarchyIncomplete(className, memberText, explored, unindexed));
         }
-        Optional<String> grandName = parent.get().superClassName();
-        if (grandName.isEmpty() || ROOT_CLASS.equals(grandName.get())) {
-            return unresolved(
-                    refuseMemberUnresolvedInHierarchy(className, memberText, parentName, facts.methods(), parent.get().methods()));
-        }
-        return unresolved(refuseUpperLevelUnsampled(className, memberText, parentName, grandName.get(), facts.methods()));
+        return unresolved(refuseMemberUnresolved(className, memberText, explored, facts.methods()));
     }
 
     public HostClassIndex index() {
@@ -208,30 +216,40 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                         + "注入目标 " + member + " 无法解析");
     }
 
-    private LoadRefusal refuseMemberUnresolved(String className, String member, Set<String> declared) {
+    /**
+     * 整条继承链（含接口、传递）都探查过、仍然没有这个成员——这才是「确实不存在」的强证据。
+     *
+     * <p>措辞里带上探过的类型清单：拒绝理由要能被审阅者复核，而不是让他相信一句「已完整探查」。
+     */
+    private LoadRefusal refuseMemberUnresolved(
+            String className, String member, Set<String> explored, Set<String> declared) {
         return Refusals.capabilityGap(
                 COMPONENT,
                 INVARIANT,
                 CLAUSE,
                 CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code(),
                 className + "#" + member,
-                "宿主类 " + className + " 的直接父类为 " + ROOT_CLASS + "（或无父类），继承链已完整探查，"
-                        + "成员 " + member + " 确实不存在；该类已声明的方法: " + describe(declared));
+                "宿主类 " + className + " 的继承链已完整探查（" + explored.size() + " 个类型，含接口与其父类型: "
+                        + describe(explored) + "），成员 " + member + " 确实不存在；"
+                        + "该类已声明的方法: " + describe(declared));
     }
 
-    private LoadRefusal refuseMemberUnresolvedInHierarchy(
-            String className, String member, String parentName, Set<String> declared, Set<String> parentDeclared) {
+    /**
+     * 继承链上有类型不在索引里——**「我没探到」不是「它不存在」**。
+     *
+     * <p>这条边界比修 bug 本身重要：把未探到的层级写成「确实不存在」，会让拒绝理由失去被信任的资格。
+     */
+    private LoadRefusal refuseHierarchyIncomplete(
+            String className, String member, Set<String> explored, Set<String> unindexed) {
         return Refusals.capabilityGap(
                 COMPONENT,
                 INVARIANT,
                 CLAUSE,
-                CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code(),
+                CapabilityGapCodes.Code.MIXIN_TARGET_INHERITED_UNSUPPORTED.code(),
                 className + "#" + member,
-                "宿主类 " + className + " 与直接父类 " + parentName + " 都未声明 " + member
-                        + "，且 " + parentName + " 的直接父类为 " + ROOT_CLASS + "（或无父类），"
-                        + "继承链已完整探查（" + className + " → " + parentName + " → " + ROOT_CLASS + "），"
-                        + "成员确实不存在；" + className + " 已声明的方法: " + describe(declared)
-                        + "；" + parentName + " 已声明的方法: " + describe(parentDeclared));
+                "宿主类 " + className + " 未声明 " + member + "，继承链上有 " + unindexed.size()
+                        + " 个类型不在宿主索引内（" + describe(unindexed) + "），无法判定该成员是声明在更上层还是确实不存在；"
+                        + "已探查 " + explored.size() + " 个类型: " + describe(explored));
     }
 
     private LoadRefusal refuseSignatureMismatch(String className, String member, Set<String> candidates) {
@@ -255,34 +273,6 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 className + "#" + member,
                 "成员 " + member + " 在宿主类 " + className + " 上是" + kind
                         + "，v1 注入目标只覆盖方法级目标，不做构造器/初始化器语义推断");
-    }
-
-    private LoadRefusal refuseParentAbsent(
-            String className, String member, String parentName, Set<String> declared) {
-        return Refusals.capabilityGap(
-                COMPONENT,
-                INVARIANT,
-                CLAUSE,
-                CapabilityGapCodes.Code.MIXIN_TARGET_INHERITED_UNSUPPORTED.code(),
-                className + "#" + member,
-                "宿主类 " + className + " 未声明 " + member + "，直接父类 " + parentName
-                        + " 不在宿主索引内，无法判定该成员是声明在更上层还是确实不存在；"
-                        + "继承推断只做一层（v1 能力边界），拒绝而不是猜；"
-                        + className + " 已声明的方法: " + describe(declared));
-    }
-
-    private LoadRefusal refuseUpperLevelUnsampled(
-            String className, String member, String parentName, String grandName, Set<String> declared) {
-        return Refusals.capabilityGap(
-                COMPONENT,
-                INVARIANT,
-                CLAUSE,
-                CapabilityGapCodes.Code.MIXIN_TARGET_INHERITED_UNSUPPORTED.code(),
-                className + "#" + member,
-                "宿主类 " + className + " 未声明 " + member + "，直接父类 " + parentName
-                        + " 已索引但未声明该成员，且 " + parentName + " 的直接父类 " + grandName
-                        + " 仍存在未探查的层级；继承推断只做一层（v1 能力边界），无法判定该成员是否声明在更上层；"
-                        + className + " 已声明的方法: " + describe(declared));
     }
 
     private LoadRefusal refuseMemberShape(String className, String member, String reason) {

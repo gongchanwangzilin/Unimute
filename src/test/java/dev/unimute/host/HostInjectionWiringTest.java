@@ -1,0 +1,158 @@
+package dev.unimute.host;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.unimute.ir.UmIr;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.objectweb.asm.AnnotationVisitor;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
+
+/**
+ * 注入接线的两条判据：变换后的宿主字节**真的被类加载器用上**；台账**真的进得了加载报告**。
+ *
+ * <p>第一条绕开注入层的变换正确性（那是 L4 的判据），只证明「宿主类加载器优先使用注入层返回的字节」：
+ * 同一个类的两份字节返回不同的字符串，看加载出来的是哪一份。
+ *
+ * <p>第二条把一条注入层不支持的注解喂进生产入口，断言它变成台账里的 {@code REFUSED} 行、计入报告，
+ * 且不抛裸异常——接线工作不是「调用一下就完」。
+ */
+class HostInjectionWiringTest {
+
+    private static final String HOST_INTERNAL = "net/example/HostWidget";
+
+    @Test
+    void transformedHostBytesAreWhatTheLoaderActuallyDefines(@TempDir Path directory) throws Exception {
+        Path hostJar = hostJar(directory, "original");
+        byte[] transformed = widgetClass(HOST_INTERNAL, "transformed");
+
+        try (HostClassLoader plain = HostClassLoader.open(hostJar, Map.of())) {
+            assertEquals("original", marker(plain), "对照组：没有变换时加载的是宿主 jar 里的原字节");
+        }
+        try (HostClassLoader injected = HostClassLoader.open(hostJar, Map.of(HOST_INTERNAL, transformed))) {
+            assertEquals(1, injected.transformedCount());
+            assertEquals("transformed", marker(injected),
+                    "注入层返回的字节必须真的被这个加载器定义，而不是算完就丢");
+        }
+    }
+
+    @Test
+    void unsupportedInjectionAnnotationLandsInTheLedgerAsRefused(@TempDir Path directory) throws IOException {
+        Path hostJar = hostJar(directory, "original");
+        Path modJar = jar(directory.resolve("mod.jar"), Map.of(
+                "fabric.mod.json", "{\"schemaVersion\":1,\"id\":\"probemod\",\"version\":\"1.0.0\"}"
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                "com/example/mixin/ProbeMixin.class", mixinClass("com/example/mixin/ProbeMixin")));
+
+        UmIr.MixinClass mixin = new UmIr.MixinClass(
+                "com.example.mixin.ProbeMixin",
+                "com/example/mixin/ProbeMixin.class",
+                List.of(new UmIr.InjectionTarget(
+                        "net.example.HostWidget",
+                        "marker()Ljava/lang/String;",
+                        UmIr.InjectionStrategy.MODIFY_ARG,
+                        new UmIr.Origin("FABRIC", "probemod.mixins.json", "/mixins/0"))),
+                new UmIr.Origin("FABRIC", "probemod.mixins.json", "/mixins/0"));
+        UmIr.Mod mod = new UmIr.Mod(
+                UmIr.VERSION,
+                "FABRIC",
+                UmIr.Side.BOTH,
+                new UmIr.Artifact("probemod.jar", "0".repeat(63) + "2", 1024L),
+                new UmIr.Identity("probemod", "1.0.0", "probemod"),
+                List.of(),
+                List.of(new UmIr.MixinConfig(
+                        "probemod.mixins.json",
+                        "probemod.mixins.json",
+                        "com.example.mixin",
+                        true,
+                        List.of(),
+                        List.of(mixin),
+                        new UmIr.Origin("FABRIC", "probemod.mixins.json", "/mixins/0"))),
+                List.of(),
+                List.of());
+
+        InjectionWiring.Applied applied = InjectionWiring.apply(
+                List.of(mod), Map.of("probemod.jar", modJar), HostClassLoader.readClasses(hostJar));
+
+        assertEquals(0, applied.applied(), "这条注解本层不实现，不能被算成已应用");
+        assertTrue(applied.refused() >= 1, "不支持的注入注解必须以 REFUSED 进台账: " + applied.ledgerLines());
+        assertEquals(
+                applied.refused(),
+                applied.ledgerLines().stream().filter(line -> line.contains("REFUSED")).count(),
+                "台账行与计数必须一致，不能各说各话");
+        assertEquals(
+                "injection applied=" + applied.applied() + " located=" + applied.located() + " refused="
+                        + applied.refused() + " classes=" + applied.transformedClasses().size(),
+                applied.summary());
+    }
+
+    // ---------------------------------------------------------------- fixtures
+
+    private static String marker(ClassLoader loader) throws Exception {
+        Class<?> widget = Class.forName(HOST_INTERNAL.replace('/', '.'), true, loader);
+        return (String) widget.getMethod("marker").invoke(null);
+    }
+
+    private static Path hostJar(Path directory, String marker) throws IOException {
+        return jar(directory.resolve("host.jar"), Map.of(
+                HOST_INTERNAL + ".class", widgetClass(HOST_INTERNAL, marker)));
+    }
+
+    private static Path jar(Path jar, Map<String, byte[]> entries) throws IOException {
+        Files.createDirectories(jar.getParent());
+        try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(jar))) {
+            for (Map.Entry<String, byte[]> entry : entries.entrySet()) {
+                out.putNextEntry(new ZipEntry(entry.getKey()));
+                out.write(entry.getValue());
+                out.closeEntry();
+            }
+        }
+        return jar;
+    }
+
+    /** 一个只有静态方法 {@code marker()} 的类：返回常量，用来区分「哪一份字节被定义了」。 */
+    private static byte[] widgetClass(String internalName, String marker) {
+        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+        writer.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER, internalName, null, "java/lang/Object", null);
+        MethodVisitor body = writer.visitMethod(
+                Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "marker", "()Ljava/lang/String;", null, null);
+        body.visitCode();
+        body.visitLdcInsn(marker);
+        body.visitInsn(Opcodes.ARETURN);
+        body.visitMaxs(0, 0);
+        body.visitEnd();
+        writer.visitEnd();
+        return writer.toByteArray();
+    }
+
+    /** 一个声明了 {@code @Mixin} 的类，方法上挂一条本层不支持的 {@code @ModifyConstant}。 */
+    private static byte[] mixinClass(String internalName) {
+        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+        writer.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER, internalName, null, "java/lang/Object", null);
+        AnnotationVisitor mixin = writer.visitAnnotation("Lorg/spongepowered/asm/mixin/Mixin;", false);
+        mixin.visit("targets", HOST_INTERNAL);
+        mixin.visitEnd();
+        MethodVisitor handler = writer.visitMethod(
+                Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC, "probe", "()V", null, null);
+        AnnotationVisitor modifyConstant =
+                handler.visitAnnotation("Lorg/spongepowered/asm/mixin/injection/ModifyConstant;", false);
+        modifyConstant.visit("method", "marker()Ljava/lang/String;");
+        modifyConstant.visitEnd();
+        handler.visitCode();
+        handler.visitInsn(Opcodes.RETURN);
+        handler.visitMaxs(0, 0);
+        handler.visitEnd();
+        writer.visitEnd();
+        return writer.toByteArray();
+    }
+}

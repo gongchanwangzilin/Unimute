@@ -71,7 +71,8 @@ abstract class SelectorParser implements InjectionAnnotationParser {
                 continue;
             }
             if (at.isPresent()) {
-                collect(context, member.get(), at.get(), slice, plans, rejections);
+                collect(context, selector, member.get(), at.get(), slice, cancellable(annotation), plans,
+                        rejections);
             }
         }
         return new AnnotationParse(plans, rejections);
@@ -88,12 +89,24 @@ abstract class SelectorParser implements InjectionAnnotationParser {
         return Optional.empty();
     }
 
+    /**
+     * 注解上的 {@code cancellable} 开关；默认注解没有这个元素。
+     *
+     * <p>有它就是真语义：注入之后要按 {@code CallbackInfo.isCancelled()} 决定是否短路剩余原逻辑，
+     * 所以它必须进计划，不能停在解析层。
+     */
+    boolean cancellable(AnnotationElements annotation) {
+        return false;
+    }
+
     /** 对每个 {@code @Mixin} 目标类核对目标成员，成立则产出一条计划。 */
     private void collect(
             ParseContext context,
+            String selector,
             Member member,
             InjectionPoint at,
             Optional<dev.unimute.inject.arg.Slice> slice,
+            boolean cancellable,
             List<InjectionPlan> plans,
             List<InjectionRejection> rejections) {
         for (String targetClass : context.targetClasses()) {
@@ -108,7 +121,8 @@ abstract class SelectorParser implements InjectionAnnotationParser {
                     context.handlerMember(),
                     Optional.of(at),
                     slice,
-                    new SourceRef(context.mixinClass(), "@" + annotationName(), context.handlerMember())));
+                    new SourceRef(context.mixinClass(), "@" + annotationName(), context.handlerMember()),
+                    cancellable, selector, Optional.empty()));
         }
     }
 

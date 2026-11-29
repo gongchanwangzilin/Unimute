@@ -9,9 +9,10 @@ import java.util.Set;
  *
  * <p>v1 支持 {@code HEAD / RETURN / TAIL / INVOKE} 四个注入点；{@code JUMP}、{@code CONSTANT}、
  * {@code INVOKE_ASSIGN} 等会改变"在哪条指令上命中"的种类不在词表内，按
- * {@link InjectionRejectionCode#AT_KIND_UNSUPPORTED} 拒绝。{@code cancellable}、{@code require}、
- * {@code locals}、{@code constraints}、{@code id} 会让注入结果与模组意图不同，骨架不解释它们，
- * 出现即拒绝；计划里也没有对应字段可以承载。
+ * {@link InjectionRejectionCode#AT_KIND_UNSUPPORTED} 拒绝。{@code cancellable} 现在是真能力：读进计划，
+ * 由 {@code InjectTransform} 生成 {@code CallbackInfo} 并以 {@code isCancelled()} 短路剩余原逻辑。
+ * {@code require}/{@code allow}/{@code locals}/{@code constraints}/{@code id} 仍会让注入结果与模组意图不同，
+ * 骨架不解释它们，出现即拒绝。
  *
  * <p>缺省 {@code at} 按 Mixin 的语义取 {@code @At("HEAD")}：这不是猜测，而是注解自己声明的默认值。
  * {@code slice} 由 {@link SliceReader} 读成闭区间并在变换阶段真求值；读不懂就带码拒绝。
@@ -27,8 +28,13 @@ final class InjectParser extends SelectorParser {
         super(
                 DESCRIPTOR,
                 InjectionKind.INJECT,
-                Set.of("method", "at", "slice", "remap"),
+                Set.of("method", "at", "slice", "remap", "cancellable"),
                 Set.of(AtKind.HEAD, AtKind.RETURN, AtKind.TAIL, AtKind.INVOKE));
+    }
+
+    @Override
+    boolean cancellable(AnnotationElements annotation) {
+        return annotation.flag("cancellable").orElse(false);
     }
 
     @Override

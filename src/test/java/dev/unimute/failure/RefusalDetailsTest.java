@@ -47,8 +47,16 @@ class RefusalDetailsTest {
 
         assertTrue(text.length() <= LoadRefusal.MAX_DETAIL_CHARS, "排版不得突破理由长度不变量: " + text.length());
         assertTrue(text.contains("另有"), "装不下的部分必须说出剩余条数: " + text);
-        assertTrue(text.contains("审计中间表示"), "并且要指出完整清单在哪: " + text);
+        assertTrue(text.contains("--dump-unmapped"), "并且要给出能复跑的入口，不是一句「详见」: " + text);
         assertEquals(200, items.size(), "排版不得改动输入");
+
+        int visible = text.split("\\d+) ").length - 1;
+        java.util.regex.Matcher omitted = java.util.regex.Pattern.compile("另有 (\\d+) 条").matcher(text);
+        assertTrue(omitted.find(), "必须有剩余条数: " + text);
+        assertEquals(
+                200,
+                visible + Integer.parseInt(omitted.group(1)),
+                "可见条数 + 剩余条数必须等于总数，否则分母又被搞错: " + text);
     }
 
     @Test

@@ -63,8 +63,14 @@ public enum TransformRejectionCode {
     /** 处理器对宿主类不可见（private，或包可见但不同包）。 */
     HANDLER_NOT_ACCESSIBLE,
 
-    /** {@code @Inject} 的处理器形状不是 {@code ()V}；搬运参数或返回值本变换器不实现。 */
+    /** {@code @Inject} 的处理器形状不是本变换器能承载的那种（无参 {@code ()V}，或 {@code cancellable} 的 {@code (CallbackInfo)V}）。 */
     INJECT_HANDLER_SHAPE_UNSUPPORTED,
+
+    /** 重算栈帧时需要公共父类，但这批类型里有解析不到的（不在本 JVM 的类路径上）：宁可拒绝也不编一个父类。 */
+    FRAME_HIERARCHY_UNRESOLVED,
+
+    /** {@code cancellable} 用在了有返回值的方法上：短路要返回 {@code CallbackInfoReturnable} 的默认值，本变换器还没做。 */
+    CANCELLABLE_RETURN_VALUE_UNSUPPORTED,
 
     /** {@code @Redirect} 的注入点不是 {@code INVOKE}；字段访问与对象构造的改写本变换器不实现。 */
     REDIRECT_AT_KIND_UNSUPPORTED,

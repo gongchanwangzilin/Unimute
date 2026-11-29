@@ -1,6 +1,7 @@
 package dev.unimute.preflight.host;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -9,6 +10,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import dev.unimute.check.ExplicitAbstain;
 import org.objectweb.asm.Type;
@@ -125,6 +127,7 @@ public final class HostMemberProjection {
     private final Map<NameKey, Set<String>> nameOnlyToIntermediary;
     private final Map<NameKey, Set<String>> nameOnlyToMojmap;
     private final int unjoinedCount;
+    private final Set<String> unjoinedEntries;
 
     private HostMemberProjection(
             HostNameMappings mojmapSide,
@@ -133,7 +136,8 @@ public final class HostMemberProjection {
             Map<Key, Key> intermediaryToMojmap,
             Map<NameKey, Set<String>> nameOnlyToIntermediary,
             Map<NameKey, Set<String>> nameOnlyToMojmap,
-            int unjoinedCount) {
+            int unjoinedCount,
+            Set<String> unjoinedEntries) {
         this.toMojmapSide = mojmapSide;
         this.toIntermediarySide = intermediarySide;
         this.mojmapNamespace = mojmapSide.namespace();
@@ -143,6 +147,7 @@ public final class HostMemberProjection {
         this.nameOnlyToIntermediary = Map.copyOf(nameOnlyToIntermediary);
         this.nameOnlyToMojmap = Map.copyOf(nameOnlyToMojmap);
         this.unjoinedCount = unjoinedCount;
+        this.unjoinedEntries = Collections.unmodifiableSet(new TreeSet<>(unjoinedEntries));
     }
 
     /**
@@ -163,11 +168,17 @@ public final class HostMemberProjection {
         Map<NameKey, Set<String>> forwardNames = new HashMap<>();
         Map<NameKey, Set<String>> backwardNames = new HashMap<>();
         int unjoined = 0;
+        Set<String> unjoinedEntries = new TreeSet<>();
         for (HostNameMappings.MemberEntry entry : mojmapSide.memberEntries()) {
             Optional<String> intermediaryName = intermediarySide.mappedMember(
                     entry.owner(), entry.name(), entry.descriptor(), entry.kind());
             if (intermediaryName.isEmpty()) {
                 unjoined++;
+                String owner = mojmapSide.classNameOrSame(entry.owner());
+                String text = entry.kind() == HostNameMappings.MemberKind.FIELD
+                        ? entry.mappedName() + ":" + mojmapSide.remapDescriptor(entry.descriptor())
+                        : entry.mappedName() + mojmapSide.remapDescriptor(entry.descriptor());
+                unjoinedEntries.add(owner + "#" + text);
                 continue;
             }
             Key mojmapKey = new Key(
@@ -184,7 +195,14 @@ public final class HostMemberProjection {
             collect(backwardNames, new NameKey(intermediaryKey.owner(), intermediaryKey.name()), mojmapKey.name());
         }
         return new HostMemberProjection(
-                mojmapSide, intermediarySide, forward, backward, forwardNames, backwardNames, unjoined);
+                mojmapSide,
+                intermediarySide,
+                forward,
+                backward,
+                forwardNames,
+                backwardNames,
+                unjoined,
+                unjoinedEntries);
     }
 
     private static void collect(Map<NameKey, Set<String>> sink, NameKey key, String name) {
@@ -212,6 +230,37 @@ public final class HostMemberProjection {
     /** 一侧映射有、另一侧没有、因此没有编造进来的成员条数。 */
     public int unjoinedCount() {
         return unjoinedCount;
+    }
+
+    /**
+     * 未联结的成员坐标（{@code owner#name+descriptor}，mojmap 侧），升序。
+     *
+     * <p>只给坐标不给“结论”：这些成员在两侧映射里对不上，就是没有对照，不推测它们在另一边叫什么。
+     * 暴露出来是为了能回答“这个缺口有多大、被引到多少条”，而不是让它停在一个计数里。
+     */
+    public Set<String> unjoinedEntries() {
+        return Collections.unmodifiableSet(unjoinedEntries);
+    }
+
+    /** 未联结成员的描述符直方图（描述符 → 条数），降序在前由调用方决定。 */
+    public Map<String, Integer> unjoinedDescriptorHistogram() {
+        Map<String, Integer> histogram = new TreeMap<>();
+        for (String entry : unjoinedEntries) {
+            int separator = entry.indexOf('#');
+            String member = separator < 0 ? entry : entry.substring(separator + 1);
+            int open = member.indexOf('(');
+            int colon = member.indexOf(':');
+            String descriptor;
+            if (open >= 0) {
+                descriptor = member.substring(open);
+            } else if (colon >= 0) {
+                descriptor = member.substring(colon + 1);
+            } else {
+                descriptor = "?";
+            }
+            histogram.merge(descriptor, 1, Integer::sum);
+        }
+        return Map.copyOf(histogram);
     }
 
     /** 确定性快照：两向条目数与未联结数，用于把报告口径写死而不是口头描述。 */

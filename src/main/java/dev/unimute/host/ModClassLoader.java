@@ -298,15 +298,27 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
      */
     private static String causeChain(Throwable broken) {
         StringBuilder chain = new StringBuilder();
+        java.util.Set<Throwable> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        seen.add(broken);
         Throwable cause = broken.getCause();
-        int depth = 0;
-        while (cause != null && depth < 6) {
+        Throwable deepest = broken;
+        while (cause != null && seen.add(cause)) {
             chain.append(" ← caused by ").append(cause.getClass().getName()).append(": ")
-                    .append(cause.getMessage());
+                    .append(nameOf(cause));
+            deepest = cause;
             cause = cause.getCause();
-            depth++;
+        }
+        // 最内层单独点一次：判据是「最后一行要能直接指出缺的是哪个类」。
+        if (deepest != broken) {
+            chain.append(" ← 最内层 ").append(deepest.getClass().getName()).append(": ").append(nameOf(deepest));
         }
         return chain.toString();
+    }
+
+    /** 异常消息；{@code NoClassDefFoundError} 的消息就是缺失类型的内部名，原样给出来，不截断。 */
+    private static String nameOf(Throwable throwable) {
+        String message = throwable.getMessage();
+        return message == null || message.isBlank() ? "（无消息）" : message;
     }
 
     /** 由我们作答的上游包前缀：这些类型里的成员缺失是我们的债。 */

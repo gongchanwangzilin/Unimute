@@ -516,35 +516,35 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         if (startsWith(internal, PLATFORM_PREFIXES)) {
             return getParent().loadClass(name);
         }
-        // 查找链用一次表达式写出来，不写成「守卫后 return」：
-        //   ① 宿主类里的注入代码引用模组自己的类（Sodium 死在这一步）→ 交给模组加载器，拿回它定义的那个实例；
-        //   ② 入口 jar 里 bundled 的真库（nightconfig、jackson、asm、mixin、tiny-remapper、mapping-io）——
-        //      它们的名字出现在模组的描述符里（Forge 的 registerConfig 就带 com.electronwill.nightconfig.*），
-        //      可见集合里没有真库就是链接期 NoClassDefFoundError（真机：ponder 的入口点）；
-        //   ③ 都没有 → 父加载器 / 宿主 jar 那条原路（super.loadClass），「没有」自然往下流。
-        // ①② 都没有不是答案，只是这一级没找到。
-        Optional<Class<?>> fromMod = Optional.ofNullable(modClass(name));
-        if (fromMod.isPresent()) {
-            return fromMod.get();
-        }
-        // 顺序是有讲究的：**父加载器（libraries）先答，应用加载器（入口 jar 的 bundled 库）只作最后一级**。
-        // 反过来会让入口 jar 里那份与 libraries 里那份同名不同版本的库抢先（真机代价：内建注入产物校验不过、
-        // 重映射走 fallback）——同一 classpath 上两个版本的同类库，谁先赢决定了产物，而报错会指向别处。
+        // 宿主/游戏类加载器的查找链，次序写死在这里：**自己的 jar → libraries → bundled 库 → 模组装载器最后**。
+        //   · 自己那一级由上面三个分支（独占包 / 我们自己的类 / 平台包）负责，`net/minecraft/**` 永远由本加载器答，
+        //     不会被模组抢走——类归属不许换手；
+        //   · libraries 与入口 jar 的 bundled 真库（nightconfig、jackson、asm…）在中间：同名不同版本的库
+        //     一旦让入口 jar 那份抢先，注入产物校验与重映射都会跟着变（真机代价），所以它们排在模组之前；
+        //   · 模组装载器**最后**：宿主类里的注入调用点指向模组自己的类时（Sodium 的 VertexSorters）才轮到这里，
+        //     而它只回答「谁定义了它」，不复制字节。
         try {
             return super.loadClass(name, resolve);
         } catch (ClassNotFoundException absent) {
-            // 父加载器没有，才去问入口 jar 里的 bundled 库；两边都没有就把**原来那条**未找到异常抛回去，
-            // 不换一个「看起来更像我们」的错——那会掩盖「父加载器本来应该有」这种情形。
             return requirePresent(name, internal, absent);
         }
     }
 
-    /** 最后一级来源：入口 jar 的 bundled 库；它也没有时把父加载器那条未找到异常原样抛回。 */
+    /**
+     * 最后两级来源：入口 jar 的 bundled 真库，然后才是模组装载器；都没有时把父加载器那条未找到异常原样抛回。
+     *
+     * <p>模组在后面，是因为「类归属不许换手」：一个名字只要 libraries 或 bundled 能答，就不该由模组的字节回答；
+     * 反之宿主类里注入代码引用模组自己的类时，前面几级都答不上，自然落到这里。
+     */
     private Class<?> requirePresent(String binaryName, String internal, ClassNotFoundException absent)
             throws ClassNotFoundException {
         Optional<Class<?>> bundled = bundledClass(binaryName, internal);
         if (bundled.isPresent()) {
             return bundled.get();
+        }
+        Optional<Class<?>> fromMod = Optional.ofNullable(modClass(binaryName));
+        if (fromMod.isPresent()) {
+            return fromMod.get();
         }
         throw absent;
     }

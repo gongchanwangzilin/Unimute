@@ -12,7 +12,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import dev.unimute.check.ExplicitAbstain;
 import org.objectweb.asm.Type;
 
 /**
@@ -346,6 +345,7 @@ public final class HostMemberProjection {
         }
 
         Set<String> visited = new LinkedHashSet<>();
+        Set<String> unindexed = new TreeSet<>();
         if (text.descriptor() == null) {
             return resolveByName(index, classNamespace, memberNamespace, dotted, member, text, visited);
         }
@@ -353,7 +353,7 @@ public final class HostMemberProjection {
         String toNamespace = memberNamespace.equals(mojmapNamespace) ? intermediaryNamespace : mojmapNamespace;
         List<Candidate> candidates = candidates(index, mojmapClass, memberNamespace, text);
         for (Candidate candidate : candidates) {
-            Optional<String> declaring = declaringClass(index, dotted, candidate.member(), visited);
+            Optional<String> declaring = declaringClass(index, dotted, candidate.member(), visited, unindexed);
             if (declaring.isPresent()) {
                 return new Resolution.Resolved(
                         memberNamespace,
@@ -380,7 +380,7 @@ public final class HostMemberProjection {
                 ? Reason.MEMBER_NOT_IN_CLASS
                 : Reason.MEMBER_NOT_MAPPED;
         return refuse(reason, dotted, candidates.get(0).member(), describeAbsentMember(
-                index, memberNamespace, dotted, member, candidates, text, visited));
+                index, memberNamespace, dotted, member, candidates, text, visited, unindexed));
     }
 
     /**
@@ -405,12 +405,13 @@ public final class HostMemberProjection {
         }
         Set<String> mojmapNames = mojmapNamesOf(index, dotted, memberNamespace.equals(mojmapNamespace), text.name());
         Set<String> matches = new TreeSet<>();
+        Set<String> unindexed = new TreeSet<>();
         for (String name : mojmapNames) {
-            matches.addAll(membersNamed(index, dotted, name, visited));
+            matches.addAll(membersNamed(index, dotted, name, visited, unindexed));
         }
         if (matches.size() == 1) {
             String member2 = matches.iterator().next();
-            Optional<String> declaring = declaringClass(index, dotted, member2, new LinkedHashSet<>());
+            Optional<String> declaring = declaringClass(index, dotted, member2, new LinkedHashSet<>(), unindexed);
             if (declaring.isPresent()) {
                 return new Resolution.Resolved(
                         memberNamespace,
@@ -437,7 +438,8 @@ public final class HostMemberProjection {
                 dotted,
                 text.name(),
                 "只有名字的引用 \"" + text.name() + "\" 在映射表里没有对照（候选名 " + describe(mojmapNames)
-                        + "），宿主 " + dotted + " 的父类型链上也没有同名成员");
+                        + "），宿主 " + dotted + " 的父类型链上也没有同名成员"
+                        + (unindexed.isEmpty() ? "" : "；链上未索引因而没探: " + describe(unindexed)));
     }
 
     /**
@@ -446,9 +448,6 @@ public final class HostMemberProjection {
      * <p>原名字始终是候选之一：名字表里没有对照的成员（构造器 {@code <init>}/{@code <clinit>}、未映射成员）
      * 在两个命名空间里同名——这是恒等，不是猜测。
      */
-    @ExplicitAbstain(
-            clause = "CLS-005",
-            reason = "名字表与父类型链一样按已索引的类走；缺失的环不影响最终判定的带码拒绝，只影响候选名的数量")
     private Set<String> mojmapNamesOf(HostClassIndex index, String dotted, boolean sameNamespace, String name) {
         if (sameNamespace) {
             return Set.of(name);
@@ -477,11 +476,8 @@ public final class HostMemberProjection {
      * <p>链上某一环不在索引内时不再向上——这不是静默降级：调用方已经核过目标类存在，且最终「一个都没命中」
      * 由 {@link #resolveByName} 带码拒绝，探查过的类也全部写进 detail。
      */
-    @ExplicitAbstain(
-            clause = "CLS-005",
-            reason = "父类型链上一环不在宿主索引时停止向上查找；未命中的结论由调用方带 MEMBER_NOT_MAPPED 拒绝并列出已探查的链")
     private static List<String> membersNamed(
-            HostClassIndex index, String dotted, String name, Set<String> visited) {
+            HostClassIndex index, String dotted, String name, Set<String> visited, Set<String> unindexed) {
         List<String> matches = new ArrayList<>();
         Set<String> pending = new LinkedHashSet<>(List.of(dotted));
         Set<String> seen = new LinkedHashSet<>();
@@ -493,21 +489,22 @@ public final class HostMemberProjection {
             }
             visited.add(current);
             Optional<HostClassIndex.ClassFacts> facts = index.facts(current);
-            if (facts.isEmpty()) {
-                continue;
-            }
-            for (String method : facts.get().methods()) {
-                if (method.startsWith(name + "(")) {
-                    matches.add(method);
+            if (facts.isPresent()) {
+                for (String method : facts.get().methods()) {
+                    if (method.startsWith(name + "(")) {
+                        matches.add(method);
+                    }
                 }
-            }
-            for (String field : facts.get().fields()) {
-                int separator = field.indexOf(':');
-                if (separator > 0 && field.substring(0, separator).equals(name)) {
-                    matches.add(field);
+                for (String field : facts.get().fields()) {
+                    int separator = field.indexOf(':');
+                    if (separator > 0 && field.substring(0, separator).equals(name)) {
+                        matches.add(field);
+                    }
                 }
+                index.superTypes(current).ifPresent(pending::addAll);
+            } else {
+                unindexed.add(current);
             }
-            index.superTypes(current).ifPresent(pending::addAll);
         }
         return matches;
     }
@@ -568,11 +565,8 @@ public final class HostMemberProjection {
      * <p>链上某一环不在索引内时不再向上；探查过的类都写进 {@code visited}，最终「没找到」与「没查完」
      * 都由调用方的带码拒绝区分，不在这里静默返回成功。
      */
-    @ExplicitAbstain(
-            clause = "CLS-005",
-            reason = "父类型链上一环不在宿主索引时停止向上；未命中由调用方带码拒绝，不再向上这一事实写进 detail 的已探查链")
     private static Optional<String> declaringClass(
-            HostClassIndex index, String dotted, String member, Set<String> visited) {
+            HostClassIndex index, String dotted, String member, Set<String> visited, Set<String> unindexed) {
         Set<String> pending = new LinkedHashSet<>(List.of(dotted));
         while (!pending.isEmpty()) {
             String current = pending.iterator().next();
@@ -581,13 +575,14 @@ public final class HostMemberProjection {
                 continue;
             }
             Optional<HostClassIndex.ClassFacts> facts = index.facts(current);
-            if (facts.isEmpty()) {
-                continue;
-            }
-            if (facts.get().methods().contains(member) || facts.get().fields().contains(member)) {
+            if (facts.isPresent() && (facts.get().methods().contains(member)
+                    || facts.get().fields().contains(member))) {
                 return Optional.of(current);
+            } else if (facts.isPresent()) {
+                index.superTypes(current).ifPresent(pending::addAll);
+            } else {
+                unindexed.add(current);
             }
-            index.superTypes(current).ifPresent(pending::addAll);
         }
         return Optional.empty();
     }
@@ -672,7 +667,8 @@ public final class HostMemberProjection {
             String inputMember,
             List<Candidate> candidates,
             MemberText text,
-            Set<String> visited) {
+            Set<String> visited,
+            Set<String> unindexed) {
         StringBuilder detail = new StringBuilder();
         detail.append("输入 ").append(memberNamespace).append(" 成员 ").append(inputMember);
         detail.append("；尝试过的写法: ");

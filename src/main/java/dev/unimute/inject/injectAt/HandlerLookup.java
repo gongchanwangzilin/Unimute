@@ -27,8 +27,8 @@ public interface HandlerLookup {
      * 核对一条计划声明的处理器能不能用；不能用时向 {@code sink} 落一条拒绝并返回空。
      *
      * @param hostClass       正在变换的宿主类（点分二进制名），用于判断处理器的可见性
-     * @param instanceAllowed 实例处理器能不能用（{@code @Inject} 能，因为它已经被合入宿主；
-     *                        {@code @Redirect} 不能，就地替换没有放 {@code this} 的位置）
+     * @param instanceAllowed 实例处理器能不能用：能用的前提是它已经被 {@code MixinMerge} 合入宿主，
+     *                        这样 {@code this} 就是从宿主自己的槽 0 读出来的，不是凭空造的
      */
     static Optional<HandlerMethod> resolve(
             HandlerLookup lookup,
@@ -53,8 +53,8 @@ public interface HandlerLookup {
         boolean mergedIntoHost = found.owner().equals(hostClass.replace('.', '/'));
         if (!found.isStatic() && !(instanceAllowed && mergedIntoHost)) {
             sink.add(refuse(plan, TransformRejectionCode.HANDLER_NOT_STATIC,
-                    "处理器 " + mixinClass + "#" + plan.handler() + " 不是 static，也没有被合入宿主 "
-                            + hostClass + "；实例处理器必须先过 MixinMerge，否则没有接收者可传"));
+                    "处理器 " + mixinClass + "#" + plan.handler() + " 不是 static，宿主 " + hostClass
+                            + " 里也没有同名同描述符的成员；实例处理器必须先过 MixinMerge 才有接收者可传"));
             return Optional.empty();
         }
         if (!mergedIntoHost && !found.isAccessibleFrom(hostClass)) {

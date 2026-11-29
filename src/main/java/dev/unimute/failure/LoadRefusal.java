@@ -24,15 +24,6 @@ public record LoadRefusal(
     /** 单条拒绝理由的字符上限；超长时截断并在末尾标注截去的字节数。 */
     public static final int MAX_DETAIL_CHARS = 2000;
 
-    /**
-     * 运行时异常类名的形态：{@code StringIndexOutOfBoundsException}、{@code ZipException}、
-     * {@code IllegalStateError} 之类。类名回答的是「在哪抛的」，拒绝理由要回答的是「为什么拒绝」，
-     * 前者进诊断输出，后者进记录。
-     */
-    private static final Pattern EXCEPTION_CLASS_NAME =
-            Pattern.compile("\\b[A-Z][A-Za-z0-9_$]*(?:Exception|Error|Throwable)\\b");
-
-    private static final String EXCEPTION_CLASS_PLACEHOLDER = "运行时异常（类名已省略）";
 
     /**
      * JVM 自带的异常消息形态：{@code Index 1 out of bounds for length 1}、
@@ -72,23 +63,34 @@ public record LoadRefusal(
         return attribution.kind();
     }
 
+    /**
+     * 一行拒绝文本。开头那个桶名**必须查表得出**，不许在这里自己按 {@link #kind()} 推。
+     *
+     * <p>踩过的坑：`kind()` 只看归因形态，而统计桶还要看「这个码是不是已登记的能力缺口」。
+     * 两处各自推导时，`create` 那 75 条缺口在行头被印成 `LOADER_DEFECT/…`、在 tally 里算进
+     * `CAPABILITY_GAP=75`——数字一致、结论相反。报表读起来就是「75 个模组缺陷」，而实际是
+     * 「75 笔我们的债」。所以桶名只有一个来源：{@link RefusalTally#bucketOf}。
+     */
     @Override
     public String toString() {
-        return kind() + "/" + code + " clause=" + clause + " subject=" + subject + " detail=" + detail;
+        return RefusalTally.bucketOf(this) + "/" + code + " clause=" + clause + " subject=" + subject
+                + " detail=" + detail;
     }
 
     /**
      * 理由的两条规范化规则，顺序固定：先去类名，再压长度。
      *
      * <ol>
-     *   <li>异常类名换成 {@value #EXCEPTION_CLASS_PLACEHOLDER}：调用点常常把
+     *   <li><b>异常类名不脱敏</b>（主导者 2026-11-29 裁决）：{@code java.lang.IllegalStateException}
+     *       这类二进制名不可能承载注入物，而「入口点抛了什么」往往是这条拒绝里最有用的证据。
+     *       曾经把它替换成「运行时异常（类名已省略）」，结果模组抛了什么无从判断——脱敏脱掉了证据，只剩安慰。</li>
      *       {@code e.getClass().getSimpleName()} 拼进理由，理由是给复查者读的判据，不是堆栈摘要；</li>
      *   <li>超过 {@value #MAX_DETAIL_CHARS} 字符时截断，并在末尾写明原文长度与被截去的字节数——
      *       截断必须留痕，否则「理由被砍掉一半」这件事本身不可见。</li>
      * </ol>
      */
     private static String normalizeDetail(String detail) {
-        String sanitized = EXCEPTION_CLASS_NAME.matcher(detail).replaceAll(EXCEPTION_CLASS_PLACEHOLDER);
+        String sanitized = detail;
         sanitized = JVM_MESSAGE_SHAPE.matcher(sanitized).replaceAll(JVM_MESSAGE_PLACEHOLDER);
         if (sanitized.length() <= MAX_DETAIL_CHARS) {
             return sanitized;

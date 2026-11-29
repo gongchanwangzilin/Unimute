@@ -93,7 +93,25 @@ public final class FabricConverter {
 
     /** 转换结果。拒绝时若已产出部分 IR，会随结果返回以便审计。 */
     public sealed interface Outcome {
-        record Converted(UmIr.Mod ir, List<dev.unimute.failure.CapabilityGap> gaps) implements Outcome {
+        /**
+         * 转换成功。
+         *
+         * @param ir     中间表示
+         * @param gaps   能力缺口台账（债，不是通过）
+         * @param source {@code FRESH} 表示这次真的转换了，{@code CACHE} 表示复用缓存；
+         *               报表据此区分「这次真转了」和「这次捡了旧的」
+         */
+        record Converted(UmIr.Mod ir, List<dev.unimute.failure.CapabilityGap> gaps, String source)
+                implements Outcome {
+
+            public Converted {
+                source = source == null || source.isBlank() ? "FRESH" : source;
+            }
+
+            public Converted(UmIr.Mod ir, List<dev.unimute.failure.CapabilityGap> gaps) {
+                this(ir, gaps, "FRESH");
+            }
+
             /** 声明面对账：声明 N 条 / 承载 M 个 / gaps K 条，供 PASS 行自证。 */
             public GapLedger.Reconciliation reconciliation() {
                 return GapLedger.reconcile(ir, gaps);
@@ -106,6 +124,24 @@ public final class FabricConverter {
         }
 
         record Refused(LoadRefusal refusal, Optional<UmIr.Mod> auditIr) implements Outcome {}
+    }
+
+    /**
+     * 带缓存的转换入口：命中就复用，未命中就转换一次并写回。
+     *
+     * <p>命中时连 {@code gaps} 一起带回来——只带中间表示会让一个走缓存的制品在报表里变成「干净件」，
+     * 那是把已经算出来的债洗掉。命中的 {@code source} 标 {@code CACHE}，报表可区分来源。
+     */
+    public Outcome convertCached(Path jarPath, ConversionCache cache) throws IOException {
+        ConversionCache.Decision decision = cache.lookup(jarPath);
+        if (decision instanceof ConversionCache.Decision.Hit hit) {
+            return new Outcome.Converted(hit.ir(), hit.gaps(), "CACHE");
+        }
+        Outcome outcome = convert(jarPath);
+        if (outcome instanceof Outcome.Converted converted) {
+            cache.store(jarPath, converted.ir(), converted.gaps());
+        }
+        return outcome;
     }
 
     public Outcome convert(Path jarPath) throws IOException {
@@ -211,6 +247,13 @@ public final class FabricConverter {
             if (earlyFailure != null) {
                 return earlyFailure;
             }
+            // 版本闸门必须早于任何内容转换：1.21 的制品不该先崩在 access widener 上再谈版本。
+            // 实测代价——ferritecore-7.0.3-fabric 曾在 convertAccessWidener 里抛 NPE，而版本判定排在它后面，
+            // 于是外部脚本读到的结论是「加载器崩了」而不是「这个制品是 1.21 的」。
+            Outcome versionFailure = enforceTargetVersion();
+            if (versionFailure != null) {
+                return versionFailure;
+            }
             Set<String> known = new java.util.LinkedHashSet<>(PRESENTATIONAL_KEYS);
             known.addAll(DEPENDENCY_SECTION_KEYS);
             known.addAll(Set.of("schemaVersion", "id", "version", "entrypoints", "mixins", "environment"));
@@ -223,14 +266,6 @@ public final class FabricConverter {
             known.add("accessWidener");
             side = readEnvironment();
             rejectUnknownTopLevelKeys(known);
-            TargetVersion verdict = TargetVersion.decide(
-                    dependencyClauses("depends", "minecraft"), "fabric", dependencyRange("depends", "fabricloader"));
-            if (verdict instanceof TargetVersion.Undeclared undeclared) {
-                unmapped.add(new UmIr.UnmappedDeclaration(
-                        "mc-version-undeclared",
-                        MOD_JSON_ENTRY + "#/depends/minecraft",
-                        undeclared.detail()));
-            }
             convertAccessWidener();
             convertEntrypoints();
             convertMixins();
@@ -255,17 +290,31 @@ public final class FabricConverter {
                                         .toList()));
                 return new Outcome.Refused(refusal, Optional.of(audit));
             }
-            // 目标版本闸门放在所有结构判定之后：粗判不许盖住更具体的判定
-            // （缺类、未承载声明、必需注入目标解析不到）。顺序反了会把「哪里坏了」说成「版本不对」，
-            // 而版本是最粗的一条判据——它只能兜最后一道。
+            return new Outcome.Converted(assemble(List.of()), split.gaps());
+        }
+
+        /** 目标版本闸门：对不上立刻拒绝，判不了记一条缺口（缺口是债，不是通过）。 */
+        private Outcome enforceTargetVersion() {
+            TargetVersion verdict = TargetVersion.decide(
+                    dependencyClauses("depends", "minecraft"),
+                    "fabric",
+                    dependencyRange("depends", "fabricloader"),
+                    MOD_JSON_ENTRY);
             if (verdict instanceof TargetVersion.Mismatch mismatch) {
-                refuseModDefect(
+                return modDefect(
+                        jar,
+                        Optional.empty(),
                         "目标版本闸门拒绝： " + mismatch.detail(),
                         List.of(MOD_JSON_ENTRY + "#/depends/minecraft"),
                         "TARGET_VERSION_MISMATCH");
-                return null;
             }
-            return new Outcome.Converted(assemble(List.of()), split.gaps());
+            if (verdict instanceof TargetVersion.Undeclared undeclared) {
+                unmapped.add(new UmIr.UnmappedDeclaration(
+                        "mc-version-undeclared",
+                        MOD_JSON_ENTRY + "#/depends/minecraft",
+                        undeclared.detail()));
+            }
+            return null;
         }
 
         /**
@@ -534,7 +583,7 @@ public final class FabricConverter {
                                 + " 需要单独的方法引用插槽（静态/实例、描述符），UMIR v1 的入口点只有"
                                 + "「实现某个初始化接口」这一种形态，没有等价表达",
                         List.of(MOD_JSON_ENTRY + "#" + pointer),
-                        "ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED");
+                        dev.unimute.failure.Refusals.ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED);
                 return;
             }
             String classEntry = className.replace('.', '/') + ".class";
@@ -969,9 +1018,31 @@ public final class FabricConverter {
                         return Optional.empty();
                     }
                     String member = injection.targetMember();
-                    RefMap.Resolved mapped = activeRefMap.resolve(classEntry.substring(0, classEntry.length() - 6), member);
+                    RefMap.Resolved mapped =
+                            activeRefMap.resolve(classEntry.substring(0, classEntry.length() - 6), member);
                     if (mapped != null) {
                         member = mapped.member();
+                        if (mapped.wildcard()) {
+                            // 前缀通配是 Mixin 的正常语义（"setupAnim*" 命中多个），我们没有多值入口：
+                            // 记缺口、不猜具体成员，也不让下游把它说成"成员不存在"。
+                            unmapped.add(new UmIr.UnmappedDeclaration(
+                                    "mixinSelector.wildcard (" + configEntry + ")",
+                                    classEntry,
+                                    "选择器 \"" + injection.targetMember() + "\" 是 Mixin 的前缀通配（合法语法，键以 * 结尾），"
+                                            + "前缀 \"" + mapped.prefix() + "\" 下每个同名方法都是落点，命中多个是正常语义；"
+                                            + "我们缺的是「一条注入对应多个落点」的多值入口，不是目标不存在。"
+                                            + "refmap 给出的代表落点: " + mapped.member()));
+                            continue;
+                        }
+                    }
+                    if (MemberNamespace.classify(member, List.of(packageName)) == MemberNamespace.SRG) {
+                        // SRG 名对 intermediary/mojmap 索引：这是成员级投影缺口，不是"成员确实不存在"。
+                        unmapped.add(new UmIr.UnmappedDeclaration(
+                                "mixinSelector.srg (" + configEntry + ")",
+                                classEntry,
+                                "选择器 \"" + member + "\" 属于 SRG 命名空间，本加载器尚未接入 SRG↔官方名的"
+                                        + "成员级投影，无法判定它是否存在于目标类"));
+                        continue;
                     }
                     targets.add(new UmIr.InjectionTarget(
                             targetClass,
@@ -1019,7 +1090,7 @@ public final class FabricConverter {
                             + "）声明了 " + where + " 的 @At(\"" + raw + "\")，本加载器不支持该注入点种类："
                             + "拒绝而不是按全方法注入，因为那会把注入范围放大到整个方法",
                     List.of(configEntry, classEntry),
-                    "MIXIN_SLICE_UNSUPPORTED");
+                    dev.unimute.failure.Refusals.MIXIN_SLICE_UNSUPPORTED);
         }
 
         private void convertDependencies() {

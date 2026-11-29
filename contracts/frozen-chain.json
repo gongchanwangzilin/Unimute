@@ -380,5 +380,115 @@
     "parentCommit" : "8cc21e9b33a23623f6b3a2dbf5c31ac50c4cff58",
     "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
     "reason" : "CLS-006 归档：新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（独立清单加 MIXIN_TARGET_WILDCARD_UNSUPPORTED：前缀通配命中多落点而入口只接受单值，通配是合法 Mixin 语法、多命中是正常语义，属我们缺多值入口；产品侧登记在同一批的 src/main/java/dev/unimute/failure/CapabilityGapCodes.java）。"
+  }, {
+    "seq" : 39,
+    "version" : "1.2.66",
+    "manifestSha256" : "da0ff4dd7365ac6f9faab8d68e74c28982e3cb2889c864cf829529382e0c4d49",
+    "anchorSha256" : "e1755dbc4dc428cedd76544aaec7b4ef328d5d3d611c74603bb09051aa063f5d",
+    "previousEntrySha256" : "6f2121ae03d77a84399fc7a578f1bf36e1404432f65d4b1f594d2338a5615d74",
+    "commit" : "428c256d8ea316014ee73919535da88b60781f70",
+    "parentCommit" : "07d7c0540c32f9d0433b5eedf05fe0b1494024b0",
+    "changed" : [ "build.gradle", "src/test/java/dev/unimute/failure/FailureTrichotomyTest.java", "src/test/java/dev/unimute/failure/RefusalHeaderConsistencyTest.java" ],
+    "reason" : "CLS-006 归档：新增 1 项、变更 2 项、移除 0 项——新增 src/test/java/dev/unimute/failure/RefusalHeaderConsistencyTest.java（行头桶名必须等于 tally 统计栏的不变式）；变更 src/test/java/dev/unimute/failure/FailureTrichotomyTest.java（缺目标的内层码是能力缺口时外层拒绝改用内层码）与 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（通配码入册）。"
+  }, {
+    "seq" : 40,
+    "version" : "1.2.67",
+    "manifestSha256" : "6acae2e34906f003e03577afe2c18ba9ac51bb1d9563141d859203e11eacb0cb",
+    "anchorSha256" : "5254b545ea2f75416efb4c3504803f0bccc293330f67279a2dd189903f755e10",
+    "previousEntrySha256" : "e4e696ad3e01a40e7e233aa3baf7440a1273dad0a6b7a2a00c834ee394fdef34",
+    "commit" : "831fae2f8554af7db926bdd25ba0cd1f12fe3d44",
+    "parentCommit" : "5796a2c622509718ed2fb0cdf07eccc9b02da22a",
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/preflight/host/RegistryAccessVerdictTest.java", "src/test/java/dev/unimute/preflight/host/RegistryMemberNamespaceTest.java" ],
+    "reason" : "CLS-006 归档：新增 2 项、变更 1 项、移除 0 项——新增 src/test/java/dev/unimute/preflight/host/RegistryAccessVerdictTest.java 与 RegistryMemberNamespaceTest.java（L3 的访问裁决与命名空间槽位用例）；变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（登记 SLICE_ENDPOINT_UNSUPPORTED 为端点形态缺口的唯一码）。"
+  }, {
+    "seq" : 41,
+    "version" : "1.2.68",
+    "manifestSha256" : "5c6b706507e66aceee7a10773572d67f3d428cf710da84398e625f3b7d432d62",
+    "anchorSha256" : "63408c6904619db37120ba2f01f1e02a4b16b0eaf9599e06cc9d149708c40d52",
+    "previousEntrySha256" : "bc24365bec48068eb076003ad97dfbc34d7a0574fa340e53edc000623b14bcdd",
+    "commit" : "6be3f00ad7d4e57c91d3ec5f97116139a3e83785",
+    "parentCommit" : "831fae2f8554af7db926bdd25ba0cd1f12fe3d44",
+    "changed" : [ "schema/umir-v1.schema.json", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
+    "reason" : "CLS-006 归档：新增 0 项、变更 2 项、移除 0 项——变更 schema/umir-v1.schema.json（injectionTargets[].memberNamespace：INTERMEDIARY/SRG/MOJMAP/MOD_OWN/UNKNOWN，UNKNOWN 是证据、null 才是缺席）与 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（登记 MIXIN_TARGET_SELECTOR_REGEX_UNSUPPORTED 与 SLICE_ENDPOINT_UNSUPPORTED）。"
+  }, {
+    "seq" : 42,
+    "version" : "1.2.69",
+    "manifestSha256" : "93cf2c58b7ce9238873495140897a9be9f07060ff1d3f99ec09f9bcd64571596",
+    "anchorSha256" : "2c08eec4861ce29379c9c464dbd925fb9f94b875a23593e1cdda3a864d3ad22e",
+    "previousEntrySha256" : "16ee61a0601faba1237608b89643e945310c74e4523b823096b67d3b4bfde3f7",
+    "commit" : "c3a94077726cb13c43ea6442f0cf0ac5d0b5db67",
+    "parentCommit" : "6be3f00ad7d4e57c91d3ec5f97116139a3e83785",
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
+    "reason" : "CLS-006 归档：新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（按主导者裁决把端点形态缺口码定回 MIXIN_SLICE_UNSUPPORTED，SLICE_ENDPOINT_UNSUPPORTED 退役）。"
+  }, {
+    "seq" : 43,
+    "version" : "1.2.70",
+    "manifestSha256" : "b0089fe180dc05fcaf84f3c6b884e935ec11716fbdbdd3ef618739604fb19f7f",
+    "anchorSha256" : "322e3d752564a4e0291f8cd324679c188a424d72995941877141d194c126e83e",
+    "previousEntrySha256" : "b4e36bc1fa5467afbf5ba4b1659b0bcb6ddc9a3d3f4e166097fdf3bd2befd257",
+    "commit" : "2c8bf6d6da856544c43bc40e1b514f087e25e201",
+    "parentCommit" : "c3a94077726cb13c43ea6442f0cf0ac5d0b5db67",
+    "changed" : [ "src/test/java/dev/unimute/failure/EventCodesTest.java" ],
+    "reason" : "CLS-006 归档：新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/failure/EventCodesTest.java（记账事件码不许被当成拒绝码，保护通过率分母）；产品侧新增 src/main/java/dev/unimute/failure/EventCodes.java 登记 METADATA_STUB_IGNORED 与 HYBRID_FORMAT_CHOSEN，该文件不在冻结清单管辖。"
+  }, {
+    "seq" : 44,
+    "version" : "1.2.71",
+    "manifestSha256" : "b46ab35cd1a5a9d2818161c5b235773d6db3dffa7885ee34976b224eda613d8a",
+    "anchorSha256" : "c4f077f5af87a2185bbf23f86102af7c6165fcf1372edcbf86412b3ec6efde89",
+    "previousEntrySha256" : "dc765de15a586b5aa33cefa3e7f43822f56c5aaf4b3fd946015e1f86b480303d",
+    "commit" : "cc7de6131ba237a4e122b1b54b500110229afeaa",
+    "parentCommit" : "d62a30bf488b8853554cb1722a95edabded9f5b5",
+    "changed" : [ "src/test/java/dev/unimute/host/HostEntrypointTest.java", "src/test/java/dev/unimute/host/HostPipelineTest.java" ],
+    "reason" : "CLS-006 归档：新增 0 项、变更 2 项、移除 0 项——变更 src/test/java/dev/unimute/host/HostEntrypointTest.java 与 src/test/java/dev/unimute/host/HostPipelineTest.java：只修夹具造出的畸形字节码（this_class 用了带点的二进制名，实测 ClassFormatException: Illegal class name，任何加载器都装不了），并给 tick 触发证据加断言；断言一个字都没有削弱。"
+  }, {
+    "seq" : 45,
+    "version" : "1.2.72",
+    "manifestSha256" : "37bf28424602ed1bac73e83e9a3dd2de9386a70b22141d70a85437a92bda9408",
+    "anchorSha256" : "2c555b767fffb0692559c4363a28f0c4729d078db90e6ddcecf2e8e73053aab5",
+    "previousEntrySha256" : "bf5d6df369c7edcec8221f211191df8188f6fcdc79c17868400391101e743c32",
+    "commit" : "62645b4f5e7cd7cafee6a513dc22be8b8855ba20",
+    "parentCommit" : "b47ad413021f3daa6429cc2bc32d6957eb3f8a1c",
+    "changed" : [ "src/test/java/dev/unimute/host/CallbackInfoBehaviourTest.java", "src/test/java/dev/unimute/host/DuplicateModIdTest.java", "src/test/java/dev/unimute/host/EntrypointAttributionOrderTest.java", "src/test/java/dev/unimute/inject/CancellableElementReadTest.java", "src/test/java/dev/unimute/inject/SliceEndpointRefusalTest.java", "src/test/java/dev/unimute/preflight/host/HostMemberOverloadProjectionTest.java", "src/test/java/dev/unimute/preflight/host/RealHostIndexTest.java" ],
+    "reason" : "契约冻结重算：新增 4 项、变更 3 项、移除 0 项——合入 L5/L3/L4 分支带进的新测试 src/test/java/dev/unimute/host/DuplicateModIdTest.java，以及三处既有测试锚点改动（SliceEndpointRefusalTest 的码名按裁决收成 MIXIN_SLICE_UNSUPPORTED），涉及 CLS-016 与 CLS-024"
+  }, {
+    "seq" : 46,
+    "version" : "1.2.73",
+    "manifestSha256" : "d1fe3eb0ee81fc0d36c83ae979b4d1d387b9b614fc59e46ed478c6e388827767",
+    "anchorSha256" : "90387a7e3c2d964a62d62107a66ece0250d22dd0c52d31623f20f4400b6cff63",
+    "previousEntrySha256" : "605bf5f04ed1b373f0985657f19210c5b43204516f83554e8f6d6b0372dce13e",
+    "commit" : "7e2700f03a36b6ef7dc57e2b1917545a8e423ca2",
+    "parentCommit" : "3012938fa8278ee86882bb3893cff113d0192f02",
+    "changed" : [ "src/test/java/dev/unimute/convert/ConversionCacheGapsTest.java", "src/test/java/dev/unimute/convert/DescriptorVersionTest.java", "src/test/java/dev/unimute/convert/FixtureJar.java", "src/test/java/dev/unimute/convert/LoaderClaimsTest.java", "src/test/java/dev/unimute/depend/PlatformIdentityDependencyTest.java", "src/test/java/dev/unimute/preflight/host/RealHostIndexTest.java" ],
+    "reason" : "契约冻结重算：新增 5 项、变更 1 项、移除 0 项——合入 L2 带进的 src/test/java/dev/unimute/convert/LoaderClaimsTest.java 等五条新用例，以及 RealHostIndexTest 改成 1.20.1 语料且缺料时红着报未验（不再 assumeTrue 跳过），涉及 CLS-016 与 CLS-024"
+  }, {
+    "seq" : 47,
+    "version" : "1.2.74",
+    "manifestSha256" : "01b5f10a7b9551862f6d4c5668e21d92dd955652a8b1d04f2f82e8951a2d9eb9",
+    "anchorSha256" : "926c31bf3934445beec73f57cf669dfa5e2a595af28d238a98e7500ff383d223",
+    "previousEntrySha256" : "4c3d3fdfb7c4524f5d8434aecf1f77b60b2a5e1e1f1c0284b3cb9c994c9d5832",
+    "commit" : "596a62da62a107f2c0bc1d5adfbc951ac36d5015",
+    "parentCommit" : "e50232550106fc16d2b3814f3d119dd64be2b120",
+    "changed" : [ "src/test/java/dev/unimute/host/HostProvidedDependenciesTest.java", "src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java" ],
+    "reason" : "契约冻结重算：新增 1 项、变更 1 项、移除 0 项——新增 src/test/java/dev/unimute/host/HostProvidedDependenciesTest.java，以及 MixinRefusalCodesTest 两处措辞断言改成断在（继承推断改走完整条链后 detail 是可复查的断点描述，码断言不变），涉及 CLS-016"
+  }, {
+    "seq" : 48,
+    "version" : "1.2.75",
+    "manifestSha256" : "4916bec9a8d627bd477e495b38b1bbf0b368fc25547a642936b1e0aad4c52666",
+    "anchorSha256" : "ea8fb0dc08fdbf0b9933ba02ee497bca876be20461d87af7b3c1a98d616e35ac",
+    "previousEntrySha256" : "7e5264f7132e8b11e416dd23b297a90411ad65ad3507f218ec5cb61487c7a090",
+    "commit" : "e5ab397432585b9b7a3578f5014dd1516eed1d32",
+    "parentCommit" : "596a62da62a107f2c0bc1d5adfbc951ac36d5015",
+    "changed" : [ "schema/umir-v1.schema.json" ],
+    "reason" : "契约冻结重算：新增 0 项、变更 1 项、移除 0 项——schema/umir-v1.schema.json 的 identity 新增 provides（别名供货声明，生效字段），理由在字段描述里写清；docs/ir-spec-v1.md 同步字段表，涉及 CLS-006"
+  }, {
+    "seq" : 49,
+    "version" : "1.2.76",
+    "manifestSha256" : "7a82ca470d8b0479117020b24c684d423518ffc0695c3895f22ec5dec6d171e1",
+    "anchorSha256" : "9c43bec5172ea277eb33d70214dfe316fce13b2686f878f3ce5783801cce4acd",
+    "previousEntrySha256" : "cc1e87a433d1e3547ed3a5e1a09a672490fb97ee9ec87747dfe66cd90f48e4d1",
+    "commit" : "86de1efc2b71b5542959f9f063a1919eeb561a93",
+    "parentCommit" : "e5ab397432585b9b7a3578f5014dd1516eed1d32",
+    "changed" : [ "src/test/java/dev/unimute/failure/LoadReportTest.java" ],
+    "reason" : "契约冻结重算：新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/failure/LoadReportTest.java（LoadReport 的确定性排序、UNKNOWN 不许当生效、负例必带码三条判据），涉及 CLS-006"
   } ]
 }

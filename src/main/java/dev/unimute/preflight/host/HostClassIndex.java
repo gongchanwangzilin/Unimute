@@ -265,6 +265,73 @@ public final class HostClassIndex {
     }
 
     /** 已索引的宿主类名（点分二进制名），升序。 */
+    /**
+     * 把整份索引换到另一套命名空间（例如宿主 jar 是混淆名、选择器写的是 intermediary）。
+     *
+     * <p>为什么不是「查的时候再翻译一次」：解析器要沿继承链走、要按成员文本比对，
+     * 每一处都翻译一次意味着每处都可能漏翻一次——而漏翻的表现正是「索引里没有这个类」，
+     * 一句与事实相反的结论。**把命名换一次，之后所有判据都在同一套名字里工作。**
+     *
+     * <p>换名只改名字，不改事实：方法/字段集合、访问位、父类、接口、来源全部照旧，只是拼写换成本命名空间。
+     * 映射表里没有对照的类保留原名（JDK、libraries 与本来就未混淆的类）。
+     */
+    public HostClassIndex inNamespace(HostNameMappings naming) {
+        Objects.requireNonNull(naming, "映射表不得为空");
+        Map<String, ClassFacts> renamed = new LinkedHashMap<>();
+        Map<String, String> renamedOrigins = new LinkedHashMap<>();
+        Map<String, SourceKind> renamedKinds = new LinkedHashMap<>();
+        Map<String, Set<String>> renamedInterfaces = new LinkedHashMap<>();
+        for (Map.Entry<String, ClassFacts> entry : classes.entrySet()) {
+            String source = entry.getKey();
+            String sourceInternal = source.replace('.', '/');
+            String target = normalizeClassName(naming.classNameOrSame(sourceInternal));
+            renamed.put(target, factsIn(naming, sourceInternal, entry.getValue()));
+            renamedOrigins.put(target, origins.getOrDefault(source, target));
+            Optional.ofNullable(kinds.get(source)).ifPresent(kind -> renamedKinds.put(target, kind));
+            Set<String> declared = interfaces.get(source);
+            if (declared != null) {
+                Set<String> mapped = new TreeSet<>();
+                for (String declaredInterface : declared) {
+                    mapped.add(normalizeClassName(naming.classNameOrSame(declaredInterface.replace('.', '/'))));
+                }
+                renamedInterfaces.put(target, mapped);
+            }
+        }
+        return new HostClassIndex(renamed, renamedOrigins, renamedKinds, renamedInterfaces);
+    }
+
+    private static ClassFacts factsIn(HostNameMappings naming, String source, ClassFacts facts) {
+        Set<String> methods = new TreeSet<>();
+        Map<String, Integer> methodAccess = new TreeMap<>();
+        for (String method : facts.methods()) {
+            int paren = method.indexOf('(');
+            String name = paren > 0 ? method.substring(0, paren) : method;
+            String descriptor = paren > 0 ? method.substring(paren) : "";
+            String renamed = naming.methodName(source, name, descriptor) + naming.remapDescriptor(descriptor);
+            methods.add(renamed);
+            Optional.ofNullable(facts.methodAccess().get(method))
+                    .ifPresent(access -> methodAccess.put(renamed, access));
+        }
+        Set<String> fields = new TreeSet<>();
+        Map<String, Integer> fieldAccess = new TreeMap<>();
+        for (String field : facts.fields()) {
+            int colon = field.indexOf(':');
+            String name = colon > 0 ? field.substring(0, colon) : field;
+            String descriptor = colon > 0 ? field.substring(colon + 1) : "";
+            String renamed = naming.fieldName(source, name, descriptor) + ":" + naming.remapDescriptor(descriptor);
+            fields.add(renamed);
+            Optional.ofNullable(facts.fieldAccess().get(field))
+                    .ifPresent(access -> fieldAccess.put(renamed, access));
+        }
+        return new ClassFacts(
+                facts.superClassName().map(name -> normalizeClassName(naming.classNameOrSame(name.replace('.', '/')))),
+                methods,
+                fields,
+                facts.classAccess(),
+                methodAccess,
+                fieldAccess);
+    }
+
     public Set<String> classNames() {
         return Collections.unmodifiableSet(new TreeSet<>(classes.keySet()));
     }

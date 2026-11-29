@@ -76,6 +76,15 @@ public final class SelectorResolver {
          */
         record Wildcard(String prefix) implements Parsed {}
 
+        /**
+         * 带声明者前缀的成员选择器：{@code Lowner;name(descriptor)ret}。
+         *
+         * <p>Mixin 允许这么写（{@code @At} 与部分 refmap 产出都是这个形态），它的语义是
+         * 「这个成员声明在 owner 上」，比裸名更强而不是更弱——前缀不是要丢掉的噪声，
+         * 它把查找范围从「目标类的整条继承链」收窄到一个具体类型。
+         */
+        record Qualified(String owner, String member) implements Parsed {}
+
         /** 语法不成立（空串、含空白、括号不闭合等）。 */
         record Malformed(String text) implements Parsed {}
     }
@@ -148,6 +157,9 @@ public final class SelectorResolver {
     private static final Pattern EXPLICIT = Pattern.compile(
             "([A-Za-z0-9_$<>]+)(\\((?:\\[*(?:[BCDFIJSZ]|L[^;\\s]+;))*\\)(?:" + VALUE_TYPE + "|V))");
     private static final Pattern NAME = Pattern.compile("[A-Za-z0-9_$<>]+");
+
+    /** 声明者前缀里的类路径：内部名，可带前导 L。不是类路径的前缀（例如构造器描述符）不算。 */
+    private static final Pattern CLASS_PATH = Pattern.compile("L?[A-Za-z0-9_$/]+");
     private static final String ROOT_CLASS = "java.lang.Object";
 
     private SelectorResolver() {}
@@ -160,6 +172,12 @@ public final class SelectorResolver {
         String text = selector.trim();
         if (text.isEmpty()) {
             return new Parsed.Malformed(text);
+        }
+        int qualifier = text.indexOf(';');
+        if (qualifier > 1 && CLASS_PATH.matcher(text.substring(0, qualifier)).matches()) {
+            // 两种写法：Lowner;member（描述符形态）与 owner/member（斜杠形态，refmap 产出里很常见）。
+            int start = text.startsWith("L") ? 1 : 0;
+            return new Parsed.Qualified(text.substring(start, qualifier), text.substring(qualifier + 1));
         }
         if (text.length() > 1 && text.startsWith("/") && text.endsWith("/")) {
             return new Parsed.Regex(text.substring(1, text.length() - 1));
@@ -207,6 +225,9 @@ public final class SelectorResolver {
         }
         if (parsed instanceof Parsed.Malformed malformed) {
             return new Resolution.Unresolved(malformed.text(), "选择器语法不成立，既不是 name(descriptor) 也不是裸方法名");
+        }
+        if (parsed instanceof Parsed.Qualified qualified) {
+            return resolve(index, qualified.owner().replace('/', '.'), qualified.member());
         }
         Parsed.Descriptorless descriptorless = (Parsed.Descriptorless) parsed;
         return resolveName(index, targetClass.replace('/', '.'), descriptorless.name());

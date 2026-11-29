@@ -2,7 +2,10 @@ package dev.unimute.convert.forge;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.unimute.convert.ConversionCache;
+import dev.unimute.convert.DescriptorVersion;
 import dev.unimute.convert.GapLedger;
+import dev.unimute.convert.MemberNamespace;
 import dev.unimute.convert.MixinClassReader;
 import dev.unimute.convert.RefMap;
 import dev.unimute.convert.member.MemberAnnotations;
@@ -172,8 +175,28 @@ public final class ForgeConverter {
         /** 已识别但不承载的声明，按 declaration → pointer 排序；两种结论都带着它，禁止静默丢弃。 */
         List<IgnoredDeclaration> ignoredDeclarations();
 
-        record Converted(UmIr.Mod ir, List<dev.unimute.failure.CapabilityGap> gaps, List<IgnoredDeclaration> ignoredDeclarations)
-                implements Outcome {
+        /**
+         * 转换成功。
+         *
+         * @param source {@code FRESH} 表示这次真的转换了，{@code CACHE} 表示复用缓存（报表据此区分来源）
+         */
+        record Converted(
+                UmIr.Mod ir,
+                List<dev.unimute.failure.CapabilityGap> gaps,
+                List<IgnoredDeclaration> ignoredDeclarations,
+                String source) implements Outcome {
+
+            public Converted {
+                source = source == null || source.isBlank() ? "FRESH" : source;
+            }
+
+            public Converted(
+                    UmIr.Mod ir,
+                    List<dev.unimute.failure.CapabilityGap> gaps,
+                    List<IgnoredDeclaration> ignoredDeclarations) {
+                this(ir, gaps, ignoredDeclarations, "FRESH");
+            }
+
             /** 声明面对账：声明 N 条 / 承载 M 个 / gaps K 条，供 PASS 行自证。 */
             public GapLedger.Reconciliation reconciliation() {
                 return GapLedger.reconcile(ir, gaps);
@@ -188,6 +211,23 @@ public final class ForgeConverter {
         record Refused(
                 LoadRefusal refusal, Optional<UmIr.Mod> auditIr, List<IgnoredDeclaration> ignoredDeclarations)
                 implements Outcome {}
+    }
+
+    /**
+     * 带缓存的转换入口：命中就复用，未命中就转换一次并写回。
+     *
+     * <p>命中时连 {@code gaps} 与 {@code ignoredDeclarations} 一起带回来，否则走缓存的制品会丢掉台账。
+     */
+    public Outcome convertCached(Path jarPath, ConversionCache cache) throws IOException {
+        ConversionCache.Decision decision = cache.lookup(jarPath);
+        if (decision instanceof ConversionCache.Decision.Hit hit) {
+            return new Outcome.Converted(hit.ir(), hit.gaps(), List.of(), "CACHE");
+        }
+        Outcome outcome = convert(jarPath);
+        if (outcome instanceof Outcome.Converted converted) {
+            cache.store(jarPath, converted.ir(), converted.gaps());
+        }
+        return outcome;
     }
 
     public Outcome convert(Path jarPath) throws IOException {
@@ -228,9 +268,12 @@ public final class ForgeConverter {
         private final Map<String, String> dependencySides = new TreeMap<>();
         private List<ManifestAttribute> manifest;
 
+        private final String toml;
+
         Session(SourceJar jar) {
             this.jar = jar;
-            this.scan = ModsTomlScan.Scanned.of(new String(jar.requireEntry(MODS_TOML), StandardCharsets.UTF_8));
+            this.toml = new String(jar.requireEntry(MODS_TOML), StandardCharsets.UTF_8);
+            this.scan = ModsTomlScan.Scanned.of(toml);
         }
 
         Outcome run() {
@@ -263,9 +306,10 @@ public final class ForgeConverter {
             refuseOnIssues();
             UmIr.Identity identity = identityOf(scan.modTables().get(0));
             UmIr.Entrypoint entrypoint = readEntrypoint(identity);
+            // 版本闸门必须早于任何内容转换，见 DescriptorVersion 的类注释。
+            enforceTargetVersion();
             convertMixins();
             convertDependencies();
-            enforceTargetVersion();
 
             unmapped.addAll(scan.unmapped());
             unmapped.sort(Comparator.comparing(UmIr.UnmappedDeclaration::declaration)
@@ -297,20 +341,22 @@ public final class ForgeConverter {
         }
 
 
-        /** 制品对 Minecraft 的版本要求：依赖里 {@code modId=minecraft} 的那条范围，没有就 {@code null}。 */
+        /**
+         * 制品对 Minecraft 的版本要求：描述符里 {@code modId=minecraft} 那条依赖的范围。
+         *
+         * <p>直接读描述符文本，不读转换出来的依赖表——闸门要跑在内容转换之前。
+         */
         private String minecraftRange() {
-            for (UmIr.Dependency dependency : dependencies) {
-                if (dependency.modId().equals("minecraft")) {
-                    return dependency.versionRange();
-                }
-            }
-            return null;
+            return DescriptorVersion.minecraftRange(toml).orElse(null);
         }
 
         /** 目标版本闸门：对不上就拒绝并给出是哪条证据判的。 */
         private void enforceTargetVersion() {
             TargetVersion verdict = TargetVersion.decide(
-                    minecraftRange(), "forge", scan.topLevelScalars().get("loaderVersion"));
+                    minecraftRange(),
+                    "forge",
+                    scan.topLevelScalars().get("loaderVersion"),
+                    MODS_TOML);
             if (verdict instanceof TargetVersion.Mismatch mismatch) {
                 refuseModDefect(
                         "TARGET_VERSION_MISMATCH",
@@ -974,7 +1020,7 @@ public final class ForgeConverter {
             String where = fromBad ? "slice.from" : "slice.to";
             String raw = fromBad ? injection.slice().from().target() : injection.slice().to().target();
             refuseModDefect(
-                    "MIXIN_SLICE_UNSUPPORTED",
+                    dev.unimute.failure.Refusals.MIXIN_SLICE_UNSUPPORTED,
                     "混合类 " + className + " 的 @" + injection.strategy().name() + "（" + injection.targetMember()
                             + "）声明了 " + where + " 的 @At(\"" + raw + "\")，本加载器不支持该注入点种类："
                             + "拒绝而不是按全方法注入，因为那会把注入范围放大到整个方法",
@@ -1015,6 +1061,27 @@ public final class ForgeConverter {
                             activeRefMap.resolve(classEntry.substring(0, classEntry.length() - 6), member);
                     if (mapped != null) {
                         member = mapped.member();
+                        if (mapped.wildcard()) {
+                            // 前缀通配是 Mixin 的正常语义（"setupAnim*" 命中多个），我们没有多值入口：
+                            // 记缺口、不猜具体成员，也不让下游把它说成"成员不存在"。
+                            unmapped.add(new UmIr.UnmappedDeclaration(
+                                    "mixinSelector.wildcard (" + configEntry + ")",
+                                    classEntry,
+                                    "选择器 \"" + injection.targetMember() + "\" 是 Mixin 的前缀通配（合法语法，键以 * 结尾），"
+                                            + "前缀 \"" + mapped.prefix() + "\" 下每个同名方法都是落点，命中多个是正常语义；"
+                                            + "我们缺的是「一条注入对应多个落点」的多值入口，不是目标不存在。"
+                                            + "refmap 给出的代表落点: " + mapped.member()));
+                            continue;
+                        }
+                    }
+                    if (MemberNamespace.classify(member, List.of(packageName)) == MemberNamespace.SRG) {
+                        // SRG 名对 intermediary/mojmap 索引：这是成员级投影缺口，不是"成员确实不存在"。
+                        unmapped.add(new UmIr.UnmappedDeclaration(
+                                "mixinSelector.srg (" + configEntry + ")",
+                                classEntry,
+                                "选择器 \"" + member + "\" 属于 SRG 命名空间，本加载器尚未接入 SRG↔官方名的"
+                                        + "成员级投影，无法判定它是否存在于目标类"));
+                        continue;
                     }
                     targets.add(new UmIr.InjectionTarget(
                             targetClass,

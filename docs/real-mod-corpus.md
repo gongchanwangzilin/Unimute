@@ -1,5 +1,9 @@
 # 真实模组语料库
 
+> **本表是 1.21.1 拒绝语料。** 表内制品声明的 Minecraft 版本是 1.21.1，而当前宿主索引与目标版本是 **1.20.1**。
+> 所以它们在这条链上只会得到 `TARGET_VERSION_MISMATCH` 拒绝——那是**正确的拒绝**，不是缺陷，也不进通过率分子。
+> 真正的通过率语料是 1.20.1 那 45 件（审查员按 Modrinth 官方 CDN 下载、登记 SHA-256，见 `~/.capy/work/corpus1201/ledger.tsv`）。
+
 用途：给预检管道与转换器准备一份**可重复挑选**的真实制品清单，后续轮次按此表取样做端到端验证。
 
 **与自动化测试的关系（2026-11-29 更新）**：本表最初只作文档。第四轮起，其中 8 个制品已被
@@ -125,6 +129,21 @@
 - [ETF] Entity Texture Features: https://cdn.modrinth.com/data/BVzZfTc1/versions/AMUABkxD/entity_texture_features-7.2.7-1.21-fabric.jar
 - Architectury API: https://cdn.modrinth.com/data/lhGA9TYQ/versions/WklfM1A0/architectury-13.0.12-fabric.jar
 - Sodium Extra: https://cdn.modrinth.com/data/PtjYWJkn/versions/F1bh5wGE/sodium-extra-fabric-0.9.6-beta.1%2Bmc1.21.1.jar
+
+## 判据（2026-11-29 定）
+
+1. **45 件必须整组跑，不许抽样。** 分母是全部制品，分子只含「PASS(clean)」与四类非我方问题
+   （模组冲突 / 模组重名 / 重复模组 / 不正常依赖）；任何 `gaps > 0` 的制品记 REFUSED（我方），不进分子。
+2. **转换层与执行层两个数分开报。** 「转换 + 预检出了计划」和「在真实 MC 里跑起来没崩」是两件事，
+   合成一个数字会让判定正确掩盖跑不起来。对外报数一律两栏并列。
+3. **1.21.1 语料只用于拒绝路径**：它的期望结论是 `TARGET_VERSION_MISMATCH`，永远不许记成通过。
+
+## NeoForge 路径的真实覆盖面很小（2026-11-29 记）
+
+1.20.1 时代几乎没有纯 NeoForge 制品：七件大模组（Create、Jade、balm、curios 等）的 NeoForge 构建
+要么与时共用同一个 jar（`forge+neoforge` 标记），要么根本不存在 1.20.1 版本。所以 NeoForge 转换器
+在 1.20.1 上的真实覆盖面就是那几件共 jar 制品，**不要按它的代码量排工作**：它能被覆盖的部分已经
+被 Forge 路径挡住了大半。把预算放在 Fabric 与 Forge 两条真实路径上。
 
 ## 使用约定
 

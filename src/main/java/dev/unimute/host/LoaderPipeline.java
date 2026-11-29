@@ -2,6 +2,7 @@ package dev.unimute.host;
 
 import dev.unimute.convert.FabricConverter;
 import dev.unimute.convert.GapLedger;
+import dev.unimute.convert.LoaderClaims;
 import dev.unimute.depend.DependencyGraph;
 import dev.unimute.convert.NeoForgeConverter;
 import dev.unimute.convert.SourceJar;
@@ -78,6 +79,9 @@ public final class LoaderPipeline {
     private static final String METADATA_SPEC =
             "fabric.mod.json、META-INF/neoforge.mods.toml 与 META-INF/mods.toml（按内容三选一）";
 
+    /** 来源格式判定留下的观测量（选了哪一侧、忽略了哪份描述符桩），由入口写进启动摘要。 */
+    private final List<String> formatNotes = new ArrayList<>();
+
     private final FabricConverter fabricConverter = new FabricConverter();
     private final NeoForgeConverter neoForgeConverter = new NeoForgeConverter();
     private final ForgeConverter forgeConverter = new ForgeConverter();
@@ -143,6 +147,15 @@ public final class LoaderPipeline {
 
         /** 该阶段拒绝：给出全部拒绝记录（定序），不返回部分产物。 */
         record Refused(List<LoadRefusal> refusals) implements Stage {}
+    }
+
+    /**
+     * 来源格式判定留下的观测量：选了哪一侧、忽略了哪份描述符桩、为什么判它是桩。
+     *
+     * <p>启动摘要里必须有这一节（用户口径：本次加载我们放弃了什么，一行一条）。
+     */
+    public List<String> formatNotes() {
+        return List.copyOf(formatNotes);
     }
 
     public static Verdict loadAgainstHostJar(List<Path> modJars, Path hostJar) throws IOException {
@@ -262,10 +275,25 @@ public final class LoaderPipeline {
                 return new Stage.Refused(List.of(refused.refusal()));
             }
         }
-        boolean fabric = jar.has(FABRIC_METADATA);
-        boolean neoForge = jar.has(NEOFORGE_METADATA);
-        boolean forge = jar.has(FORGE_METADATA);
-        if (forge && !fabric && !neoForge) {
+        // 来源格式按「描述符有没有被 jar 里的代码实质化」判，不按描述符份数判：
+        // 数份数会把作者故意放的桩（journeymap 的 fabric.mod.json 只有一个 preLaunch）判成冲突。
+        switch (LoaderClaims.select(jar)) {
+            case LoaderClaims.Ambiguous ambiguous -> {
+                return new Stage.Refused(List.of(refuseAmbiguousMetadata(jar, ambiguous)));
+            }
+            case LoaderClaims.Unsubstantiated unsubstantiated -> {
+                return new Stage.Refused(List.of(refuseMissingMetadata(jar, unsubstantiated.detail())));
+            }
+            case LoaderClaims.Chosen chosen -> {
+                formatNotes.addAll(chosen.notes());
+                return convertAs(jar, chosen.format());
+            }
+        }
+    }
+
+    /** 按判定出的来源格式走对应转换器。 */
+    private Stage convertAs(SourceJar jar, LoaderClaims.Format format) {
+        if (format == LoaderClaims.Format.FORGE) {
             ForgeConverter.Outcome outcome = forgeConverter.convert(jar);
             if (outcome instanceof ForgeConverter.Outcome.Refused refused) {
                 return new Stage.Refused(List.of(refused.refusal()));
@@ -275,25 +303,17 @@ public final class LoaderPipeline {
             }
             return new Stage.Refused(List.of(refuseUnknownOutcome(jar, outcome)));
         }
-        // 一条判据覆盖全部组合：三个描述符里出现两个及以上就是 hybrid，不枚举组合——
-        // 枚举的写法每加一个描述符就要改一次，而漏掉的组合会把正常制品送进错误的转换器。
-        List<String> metadata = new ArrayList<>();
-        if (fabric) {
-            metadata.add(FABRIC_METADATA);
+        if (format == LoaderClaims.Format.NEOFORGE) {
+            NeoForgeConverter.Outcome outcome = neoForgeConverter.convert(jar);
+            if (outcome instanceof NeoForgeConverter.Outcome.Refused refused) {
+                return new Stage.Refused(List.of(refused.refusal()));
+            }
+            if (outcome instanceof NeoForgeConverter.Outcome.Converted converted) {
+                return new Stage.Converted(List.of(converted.ir()), reconciliationOf(converted.ir(), converted.reconciliation()));
+            }
+            return new Stage.Refused(List.of(refuseUnknownOutcome(jar, outcome)));
         }
-        if (neoForge) {
-            metadata.add(NEOFORGE_METADATA);
-        }
-        if (forge) {
-            metadata.add(FORGE_METADATA);
-        }
-        if (metadata.size() > 1) {
-            return new Stage.Refused(List.of(refuseAmbiguousMetadata(jar, metadata)));
-        }
-        if (metadata.isEmpty()) {
-            return new Stage.Refused(List.of(refuseMissingMetadata(jar)));
-        }
-        if (fabric) {
+        if (format == LoaderClaims.Format.FABRIC) {
             FabricConverter.Outcome outcome = fabricConverter.convert(jar);
             if (outcome instanceof FabricConverter.Outcome.Refused refused) {
                 return new Stage.Refused(List.of(refused.refusal()));
@@ -303,14 +323,7 @@ public final class LoaderPipeline {
             }
             return new Stage.Refused(List.of(refuseUnknownOutcome(jar, outcome)));
         }
-        NeoForgeConverter.Outcome outcome = neoForgeConverter.convert(jar);
-        if (outcome instanceof NeoForgeConverter.Outcome.Refused refused) {
-            return new Stage.Refused(List.of(refused.refusal()));
-        }
-        if (outcome instanceof NeoForgeConverter.Outcome.Converted converted) {
-            return new Stage.Converted(List.of(converted.ir()), reconciliationOf(converted.ir(), converted.reconciliation()));
-        }
-        return new Stage.Refused(List.of(refuseUnknownOutcome(jar, outcome)));
+        throw new IllegalStateException("来源格式只有 FABRIC / NEOFORGE / FORGE 三种，实际 " + format);
     }
 
     /** PREFLIGHT 阶段：入口点参数 → 注入目标 → 冲突。顺序固定，任一步拒绝即整体拒绝。 */
@@ -374,28 +387,34 @@ public final class LoaderPipeline {
                         "loader-pipeline", "阶段返回值必须属于契约声明的结果类型集合", true)));
     }
 
-    /** 两份加载器元数据同时存在：按哪个转换都会丢掉另一份声明，不猜。 */
-    private LoadRefusal refuseAmbiguousMetadata(SourceJar jar, List<String> descriptors) {
+    /** 两份以上加载器声明都被代码实质化、且 modId 不同：按哪一份转换都会丢掉另一份声明，不猜。 */
+    private LoadRefusal refuseAmbiguousMetadata(SourceJar jar, LoaderClaims.Ambiguous ambiguous) {
+        List<String> locations = ambiguous.claims().stream()
+                .filter(LoaderClaims.Claim::substantiated)
+                .map(claim -> claim.descriptor() + "(id=" + claim.declaredId() + ")")
+                .toList();
         return Refusals.refuse(new FailureClassifier.Draft(
-                "MOD_METADATA_AMBIGUOUS",
+                Refusals.MOD_METADATA_AMBIGUOUS,
                 jar.fileName(),
                 "CLS-006",
-                "制品同时包含 " + String.join(" 与 ", descriptors)
-                        + "：多条转换路径都会把对方的声明当成不存在，无法在不猜测的前提下决定来源加载器",
-                new Attribution.SingleModArtifact(
-                        jar.fileName(), METADATA_SPEC, List.of(FABRIC_METADATA, NEOFORGE_METADATA))));
+                ambiguous.detail(),
+                new Attribution.SingleModArtifact(jar.fileName(), METADATA_SPEC, locations)));
     }
 
-    /** 一份加载器元数据都没有：没有任何可判定的来源加载器，拒绝在“看起来像模组”的制品上放行。 */
-    private LoadRefusal refuseMissingMetadata(SourceJar jar) {
+    /**
+     * 没有任何可判定的来源加载器：描述符一份都没有，或者有描述符但没有一份被 jar 里的代码实质化。
+     *
+     * <p>两种情况共用同一个码（码表在契约侧，新增码要走 `主`），但 {@code detail} 必须把
+     * 「一份描述符都没有」与「描述符在、但没有代码证据」写清楚——那是两个不同的结论，混成一句
+     * 「没有版本声明」会让外部脚本把「我们没读到」当成「制品没写」。
+     */
+    private LoadRefusal refuseMissingMetadata(SourceJar jar, String detail) {
         return Refusals.refuse(new FailureClassifier.Draft(
-                "MOD_METADATA_MISSING",
+                Refusals.MOD_METADATA_MISSING,
                 jar.fileName(),
                 "CLS-006",
-                "制品既没有 " + FABRIC_METADATA + "、没有 " + NEOFORGE_METADATA + " 也没有 " + FORGE_METADATA
-                        + "：在 " + jar.entryNames().size()
-                        + " 个条目里没有找到任何可判定的来源加载器元数据（已找过的条目：" + FABRIC_METADATA
-                        + "、" + NEOFORGE_METADATA + "、" + FORGE_METADATA + "）",
+                detail + "（在 " + jar.entryNames().size() + " 个条目里核过 " + FABRIC_METADATA + "、"
+                        + NEOFORGE_METADATA + "、" + FORGE_METADATA + "）",
                 new Attribution.SingleModArtifact(
                         jar.fileName(),
                         METADATA_SPEC,

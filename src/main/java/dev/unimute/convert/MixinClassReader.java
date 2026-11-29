@@ -43,9 +43,19 @@ public final class MixinClassReader {
     private static final String ACCESSOR = "Lorg/spongepowered/asm/mixin/gen/Accessor;";
     private static final String INVOKER = "Lorg/spongepowered/asm/mixin/gen/Invoker;";
 
-    /** 无选择器的注解：注入点就是被注解方法自身的签名。 */
+    /**
+     * 无选择器的注解：注入点就是被注解方法自身的签名。
+     *
+     * <p>{@code @Accessor}/{@code @Invoker} <b>不在这里</b>——它们的目标是注解的 {@code value}（省略时按
+     * {@code get/set/is/call} 前缀推导），不是被注解方法自己的名字。把两者混在一起会让 create 那种
+     * {@code create$getCapturedFrustum()} 被拿去索引里查，查不到就报「模组的方法不存在」——
+     * 而模组写法完全合规，那是把我们的读法错误写成模组的错。
+     */
     private static final Map<String, dev.unimute.ir.UmIr.InjectionStrategy> SELF_SELECTING = Map.of(
-            OVERWRITE, dev.unimute.ir.UmIr.InjectionStrategy.OVERWRITE,
+            OVERWRITE, dev.unimute.ir.UmIr.InjectionStrategy.OVERWRITE);
+
+    /** {@code @Accessor}/{@code @Invoker}：目标来自注解 value 或方法名前缀。 */
+    private static final Map<String, dev.unimute.ir.UmIr.InjectionStrategy> GENERATED_ACCESSORS = Map.of(
             ACCESSOR, dev.unimute.ir.UmIr.InjectionStrategy.ACCESSOR,
             INVOKER, dev.unimute.ir.UmIr.InjectionStrategy.INVOKER);
 
@@ -235,6 +245,21 @@ public final class MixinClassReader {
             return new MethodVisitor(Opcodes.ASM9) {
                 @Override
                 public AnnotationVisitor visitAnnotation(String annotationDescriptor, boolean visible) {
+                    dev.unimute.ir.UmIr.InjectionStrategy generated = GENERATED_ACCESSORS.get(annotationDescriptor);
+                    if (generated != null) {
+                        return new GeneratedAccessorCollector(target -> {
+                            if (target == null) {
+                                unmappable.add(new Unmapped(
+                                        "mixin-accessor-without-name",
+                                        location + "@" + simpleName(annotationDescriptor),
+                                        "生成器注解没有显式 value，方法名也不符合 get/set/is/call 前缀约定，"
+                                                + "推不出它要访问哪个字段或方法"));
+                                return;
+                            }
+                            injections.add(new Injection(
+                                    target, generated, location + "@" + simpleName(annotationDescriptor)));
+                        }, name);
+                    }
                     dev.unimute.ir.UmIr.InjectionStrategy selfSelecting = SELF_SELECTING.get(annotationDescriptor);
                     if (selfSelecting != null) {
                         injections.add(new Injection(member, selfSelecting, location + "@" + simpleName(annotationDescriptor)));
@@ -370,6 +395,51 @@ public final class MixinClassReader {
     private record Targets(List<String> classNames, List<String> rawTargets) {}
 
     /** 收集 {@code method = {...}} 选择器。 */
+    /**
+     * {@code @Accessor}/{@code @Invoker}：目标是注解 {@code value}；省略时按 Mixin 的前缀约定推导
+     * （{@code get}/{@code set}/{@code is} → 字段，{@code call} → 方法），模组自有的 {@code create$} 前缀先剥掉。
+     *
+     * <p>推导不出来就报 {@code mixin-accessor-without-name}——那是「我们推不出来」，不是「模组写错」，
+     * 所以进能力缺口而不是制品缺陷。
+     */
+    private static final class GeneratedAccessorCollector extends AnnotationVisitor {
+
+        private final Consumer<String> sink;
+        private final String methodName;
+        private String declared;
+
+        GeneratedAccessorCollector(Consumer<String> sink, String methodName) {
+            super(Opcodes.ASM9);
+            this.sink = sink;
+            this.methodName = methodName;
+        }
+
+        @Override
+        public void visit(String name, Object value) {
+            if ("value".equals(name) && value instanceof String text && !text.isBlank()) {
+                declared = text;
+            }
+        }
+
+        @Override
+        public void visitEnd() {
+            sink.accept(declared != null ? declared : derive(methodName));
+        }
+
+        private static String derive(String methodName) {
+            String simple = methodName.substring(methodName.lastIndexOf('$') + 1);
+            for (String prefix : new String[] {"get", "set", "is", "call"}) {
+                if (simple.length() > prefix.length()
+                        && simple.startsWith(prefix)
+                        && Character.isUpperCase(simple.charAt(prefix.length()))) {
+                    String rest = simple.substring(prefix.length());
+                    return Character.toLowerCase(rest.charAt(0)) + rest.substring(1);
+                }
+            }
+            return null;
+        }
+    }
+
     private static final class SelectorCollector extends AnnotationVisitor {
 
         private final Consumer<Selectors> sink;

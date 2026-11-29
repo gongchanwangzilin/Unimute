@@ -41,6 +41,7 @@ Java 侧的类型化模型是 `dev.unimute.ir.UmIr`，构造即校验必填字�
 | `/identity/id` | string | 必填 | 模组标识，沿用来源加载器命名空间规则（`[a-z0-9_-]{2,64}`） |
 | `/identity/version` | string | 必填 | 模组版本字符串，原样保留，不做语义解释 |
 | `/identity/name` | string?（可空） | 可选 | 展示名，无行为语义 |
+| `/identity/provides` | array\<object\> | 可选 | 别名供货声明（fabric.mod.json 的 `provides`），**生效字段**：每项带 `modId`（本制品提供的模组标识，另有可选 `origin`）。依赖解析按它判 REQUIRED 是否被满足，不是台账；同一标识被两个不同制品以真名声明时由装配层判冲突并拒绝。没有 provides 的制品写空数组 |
 | `/identity/accessWideners` | array\<object\> | 可选 | 访问扩宽声明（AW），**生效字段**：每条 `declarations` 带 `modifier`（ACCESSIBLE/EXTENDABLE/MUTABLE）、`kind`（CLASS/METHOD/FIELD）与 `target`，宿主类加载器据此放宽访问 |
 | `/identity/ignoredKeys` | array\<string\> | 可选 | 模组级元数据里已识别但无语义的键（展示字段、ApiStatus 标注这类），按字典序留痕；与 `/mixinConfig/ignoredKeys` 分工不同 |
 
@@ -81,6 +82,7 @@ Java 侧的类型化模型是 `dev.unimute.ir.UmIr`，构造即校验必填字�
 | `/injectionTarget/member` | string | 必填 | 被注入成员：方法选择器或 `name+descriptor` |
 | `/injectionTarget/strategy` | enum(OVERWRITE, INJECT, REDIRECT, MODIFY_ARG, MODIFY_VARIABLE, ACCESSOR, INVOKER) | 必填 | 注入策略；OVERWRITE 为排他策略，参与冲突判定 |
 | `/injectionTarget/origin` | origin | 必填 | 溯源，指向 Mixin 类内的注解位置 |
+| `/injectionTarget/memberNamespace` | enum(INTERMEDIARY, SRG, MOJMAP, MOD_OWN, UNKNOWN) 或 null | 可选 | 选择器成员名的命名空间。`UNKNOWN` 是合法值（写了但判不出来，保留原文供下游拒绝或降级），**`null` 只表示没写**——两者不许合并：前者是证据，后者是缺席。当前实现里该字段非空，实际输出总是五个枚举值之一；schema 留 null 只为将来能表达『缺席』 |
 | `/injectionTarget/slice` | object\<slice\> 或 null | 可选 | `@Slice` 窗口；null 表示模组没写 slice（按注解缺省取全方法范围），非 null 但含 `UNRECOGNIZED` 表示写了我们不解释的 `@At`，调用方必须拒绝而不是当成没写 |
 
 ### slice —— `@Slice` 窗口

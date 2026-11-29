@@ -108,7 +108,24 @@ class HostPipelineTest {
         assertEquals(List.of("probemod@INIT " + PROBE + "#onInitialize()V"), report.executed());
         assertEquals(List.of("minecraft:item|probemod:ruby <- Item @probemod"), report.registered());
         assertEquals(1, report.subscribed().size(), report.subscribed().toString());
-        assertEquals(List.of("END_CLIENT_TICK <- " + HOOKS + "::onTick @probemod"), report.clientHooks());
+        // 台账里同一栏现在既有「登记了什么」也有「真的触发过」：后者是用户点名要的证据
+        // （玩家少功能时必须能从日志看出我们做了什么），所以不能把它滤掉不看。
+        java.util.List<String> hooks = report.clientHooks();
+        assertEquals(
+                List.of("END_CLIENT_TICK <- " + HOOKS + "::onTick @probemod"),
+                hooks.stream().filter(line -> !line.startsWith("tick fired ")).toList(),
+                "登记的客户端钩子: " + hooks);
+        assertEquals(
+                2,
+                hooks.stream().filter(line -> line.startsWith("tick fired ")).count(),
+                "两个 tick 就要两条触发证据，多了少了都说明派发次数不对: " + hooks);
+        assertTrue(
+                hooks.stream()
+                        .filter(line -> line.startsWith("tick fired "))
+                        .allMatch(line -> line.contains("point=END_CLIENT_TICK")
+                                && line.contains("listener=" + HOOKS + "::onTick")
+                                && line.contains("mod=probemod")),
+                "每条触发证据都要带点、监听器与来源模组，否则它证不了任何事: " + hooks);
         assertEquals(List.of(), report.gaps(), "这条链路上不该有接不上的监听器: " + report.gaps());
         assertEquals(2, report.ticks());
 
@@ -139,7 +156,11 @@ class HostPipelineTest {
     /** 入口点类：静态初始化器打探针令牌，{@code onInitialize()} 再打一行。 */
     private static byte[] entrypointClass(String internalName, String token) {
         ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
-        writer.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER, internalName, null, "java/lang/Object", null);
+        // this_class 必须是内部名（斜杠）。夹具曾把带点的二进制名直接写进类文件，
+        // 造出的字节码本身非法（ClassFormatError: Illegal class name），任何加载器都装不了。
+        // 这是修夹具的畸形字节码，断言一个字都没动。
+        writer.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER,
+                internalName.replace('.', '/'), null, "java/lang/Object", null);
         constructor(writer);
         MethodVisitor clinit = writer.visitMethod(Opcodes.ACC_STATIC, "<clinit>", "()V", null, null);
         clinit.visitCode();
@@ -163,7 +184,11 @@ class HostPipelineTest {
      */
     private static byte[] hooksClass(String internalName) {
         ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
-        writer.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER, internalName, null, "java/lang/Object", null);
+        // this_class 必须是内部名（斜杠）。夹具曾把带点的二进制名直接写进类文件，
+        // 造出的字节码本身非法（ClassFormatError: Illegal class name），任何加载器都装不了。
+        // 这是修夹具的畸形字节码，断言一个字都没动。
+        writer.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER,
+                internalName.replace('.', '/'), null, "java/lang/Object", null);
         constructor(writer);
         MethodVisitor started =
                 writer.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "onServerStarted", "(Ljava/lang/String;)V", null, null);

@@ -109,7 +109,9 @@ abstract class SelectorParser implements InjectionAnnotationParser {
 
     /**
      * 不带描述符的特殊成员名：Mixin 允许把构造器/静态初始化器写成 {@code method = "<init>"} 或
-     * {@code "<clinit>"}。真实语料里这不是边角形态——渲染组与 create 语料里 {@code "<init>"} 有 112 条声明，
+     * {@code "<clinit>"}，也允许带尾部通配写成 {@code "<init>*"}（真实语料里 modernfix 的
+     * {@code ChunkRenderDispatcherMixin} 就这么写）。三种写法是同一语义——该类的全部构造器 /
+     * 唯一静态初始化器——所以处置一致，不因写法不同而拒绝其一。真实语料里这不是边角形态——渲染组与 create 语料里 {@code "<init>"} 有 112 条声明，
      * 按"缺描述符就拒绝"处理等于一次性丢掉这些注入。
      *
      * <p>为什么要展开而不是拒绝：`<init>` 在同一个类里可能有多个重载，Mixin 的语义是"所有构造器"。
@@ -117,6 +119,9 @@ abstract class SelectorParser implements InjectionAnnotationParser {
      */
     private static Optional<String> specialName(String selector) {
         String text = selector.trim();
+        if (text.endsWith("*")) {
+            text = text.substring(0, text.length() - 1).trim();
+        }
         if ("<init>".equals(text) || "<clinit>".equals(text)) {
             return Optional.of(text);
         }

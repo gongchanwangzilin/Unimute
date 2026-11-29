@@ -93,6 +93,21 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 HostClassIndex.ofJar(hostJar), HostMemberProjection.join(mojmapSide, intermediarySide));
     }
 
+    /**
+     * 用**已经建好的**索引与投影造注册表。
+     *
+     * <p>为什么要这个入口：模组把自己的 mixin 打在自己的类上是极常见写法（sodium 的 {@code FluidRenderer}、
+     * indium 的 {@code ColorHelper}），那些类永远不在宿主 jar 里。只索引宿主的话，这类目标在真实链路上
+     * 必然被拒——**不是我们解析不到，是我们没把加载集算进去**。
+     * 调用方用 {@link HostClassIndex#ofSources} 把宿主源与参评集里的制品源一起建索引，再从这里传进来；
+     * 归因靠 {@link HostClassIndex#kindOf} 分清「宿主提供」与「某个制品提供」。
+     */
+    public static JarInjectionTargetRegistry withIndex(
+            HostClassIndex index, HostMemberProjection projection) {
+        Objects.requireNonNull(index, "索引不得为空");
+        return new JarInjectionTargetRegistry(index, projection);
+    }
+
     public static JarInjectionTargetRegistry fromClassesDirectory(Path classesRoot) throws IOException {
         return new JarInjectionTargetRegistry(HostClassIndex.ofClassesDirectory(classesRoot));
     }

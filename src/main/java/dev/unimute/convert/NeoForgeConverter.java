@@ -164,7 +164,25 @@ public final class NeoForgeConverter {
 
     /** 转换结果。拒绝时若已产出部分 IR，会随结果返回以便审计（与 {@link FabricConverter} 同形）。 */
     public sealed interface Outcome {
-        record Converted(UmIr.Mod ir, List<dev.unimute.failure.CapabilityGap> gaps) implements Outcome {
+        /**
+         * 转换成功。
+         *
+         * @param ir     中间表示
+         * @param gaps   能力缺口台账（债，不是通过）
+         * @param source {@code FRESH} 表示这次真的转换了，{@code CACHE} 表示复用缓存；
+         *               报表据此区分「这次真转了」和「这次捡了旧的」
+         */
+        record Converted(UmIr.Mod ir, List<dev.unimute.failure.CapabilityGap> gaps, String source)
+                implements Outcome {
+
+            public Converted {
+                source = source == null || source.isBlank() ? "FRESH" : source;
+            }
+
+            public Converted(UmIr.Mod ir, List<dev.unimute.failure.CapabilityGap> gaps) {
+                this(ir, gaps, "FRESH");
+            }
+
             /** 声明面对账：声明 N 条 / 承载 M 个 / gaps K 条，供 PASS 行自证。 */
             public GapLedger.Reconciliation reconciliation() {
                 return GapLedger.reconcile(ir, gaps);
@@ -177,6 +195,24 @@ public final class NeoForgeConverter {
         }
 
         record Refused(LoadRefusal refusal, Optional<UmIr.Mod> auditIr) implements Outcome {}
+    }
+
+    /**
+     * 带缓存的转换入口：命中就复用，未命中就转换一次并写回。
+     *
+     * <p>命中时连 {@code gaps} 一起带回来——只带中间表示会让一个走缓存的制品在报表里变成「干净件」，
+     * 那是把已经算出来的债洗掉。命中的 {@code source} 标 {@code CACHE}，报表可区分来源。
+     */
+    public Outcome convertCached(Path jarPath, ConversionCache cache) throws IOException {
+        ConversionCache.Decision decision = cache.lookup(jarPath);
+        if (decision instanceof ConversionCache.Decision.Hit hit) {
+            return new Outcome.Converted(hit.ir(), hit.gaps(), "CACHE");
+        }
+        Outcome outcome = convert(jarPath);
+        if (outcome instanceof Outcome.Converted converted) {
+            cache.store(jarPath, converted.ir(), converted.gaps());
+        }
+        return outcome;
     }
 
     public Outcome convert(Path jarPath) throws IOException {
@@ -248,9 +284,12 @@ public final class NeoForgeConverter {
         private final List<UmIr.Dependency> dependencies = new ArrayList<>();
         private final List<UmIr.UnmappedDeclaration> unmapped = new ArrayList<>();
 
+        private final String toml;
+
         Session(SourceJar jar) {
             this.jar = jar;
-            this.scan = Scan.of(new String(jar.requireEntry(MODS_TOML), StandardCharsets.UTF_8));
+            this.toml = new String(jar.requireEntry(MODS_TOML), StandardCharsets.UTF_8);
+            this.scan = Scan.of(toml);
         }
 
         Outcome run() {
@@ -276,9 +315,10 @@ public final class NeoForgeConverter {
             refuseOnIssues();
             UmIr.Identity identity = identityOf(scan.modTables().get(0));
             EntrypointRead entrypoint = readEntrypoint(identity);
+            // 版本闸门必须早于任何内容转换，见 DescriptorVersion 的类注释。
+            enforceTargetVersion();
             convertMixins();
             convertDependencies();
-            enforceTargetVersion();
 
             unmapped.addAll(scan.unmapped());
             unmapped.sort(Comparator.comparing(UmIr.UnmappedDeclaration::declaration)
@@ -304,20 +344,19 @@ public final class NeoForgeConverter {
         }
 
 
-        /** 制品对 Minecraft 的版本要求：依赖里 {@code modId=minecraft} 的那条范围，没有就 {@code null}。 */
+        /**
+         * 制品对 Minecraft 的版本要求：描述符里 {@code modId=minecraft} 那条依赖的范围。
+         *
+         * <p>直接读描述符文本，不读转换出来的依赖表——闸门要跑在内容转换之前。
+         */
         private String minecraftRange() {
-            for (UmIr.Dependency dependency : dependencies) {
-                if (dependency.modId().equals("minecraft")) {
-                    return dependency.versionRange();
-                }
-            }
-            return null;
+            return DescriptorVersion.minecraftRange(toml).orElse(null);
         }
 
         /** 目标版本闸门：对不上就拒绝并给出是哪条证据判的。 */
         private void enforceTargetVersion() {
             TargetVersion verdict = TargetVersion.decide(
-                    minecraftRange(), "neoforge", scan.topLevelScalars().get("loaderVersion"));
+                    minecraftRange(), "neoforge", scan.topLevelScalars().get("loaderVersion"), MODS_TOML);
             if (verdict instanceof TargetVersion.Mismatch mismatch) {
                 refuseModDefect(
                         "TARGET_VERSION_MISMATCH",
@@ -920,8 +959,10 @@ public final class NeoForgeConverter {
                             unmapped.add(new UmIr.UnmappedDeclaration(
                                     "mixinSelector.wildcard (" + configEntry + ")",
                                     classEntry,
-                                    "选择器 \"" + injection.targetMember() + "\" 是 Mixin 前缀通配（refmap 键以 * 结尾），"
-                                            + "命中多个目标属正常语义；v1 没有多值注入入口，这条注入不承载"));
+                                    "选择器 \"" + injection.targetMember() + "\" 是 Mixin 的前缀通配（合法语法，键以 * 结尾），"
+                                            + "前缀 \"" + mapped.prefix() + "\" 下每个同名方法都是落点，命中多个是正常语义；"
+                                            + "我们缺的是「一条注入对应多个落点」的多值入口，不是目标不存在。"
+                                            + "refmap 给出的代表落点: " + mapped.member()));
                             continue;
                         }
                     }

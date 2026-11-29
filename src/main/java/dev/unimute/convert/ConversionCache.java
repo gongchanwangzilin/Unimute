@@ -68,6 +68,14 @@ public final class ConversionCache {
 
     private static final String UMIR_FILE = "umir.json";
     private static final String META_FILE = "meta.json";
+
+    /**
+     * 缓存格式版本：参与命中判定，旧格式自然失效重转。
+     *
+     * <p>v2 起 {@code meta.json} 里带 {@code gaps}：命中缓存必须连能力缺口台账一起带回来，
+     * 否则一个走缓存的制品在报表里会变成「干净件」——那是把已经算出来的债洗掉。
+     */
+    public static final int FORMAT_VERSION = 2;
     private static final String LOCK_FILE = ".lock";
     private static final String TEMP_PREFIX = ".tmp-";
     private static final int SHA_PREFIX = 16;
@@ -100,11 +108,34 @@ public final class ConversionCache {
     /** 一次查找的判定：命中、未命中（带原因）、坏缓存被丢弃（带原因）。 */
     public sealed interface Decision {
 
-        record Hit(UmIr.Mod ir) implements Decision {
+        /**
+         * 命中：带回中间表示<b>与能力缺口台账</b>。
+         *
+         * @param ir     中间表示
+         * @param gaps   转换时算出的能力缺口；命中缓存时从 meta.json 还原，与新鲜转换逐条相等
+         * @param source 来源标记（{@code CACHE}），报表据此区分「这次真转了」和「这次捡了旧的」
+         * @param artifact 原制品路径
+         * @param digest 原制品 sha256
+         */
+        record Hit(
+                UmIr.Mod ir,
+                List<dev.unimute.failure.CapabilityGap> gaps,
+                String source,
+                Path artifact,
+                String digest) implements Decision {
+
             public Hit {
                 if (ir == null) {
                     throw new IllegalArgumentException("命中必须带回中间表示");
                 }
+                gaps = List.copyOf(gaps);
+                requireText(source, "hit.source");
+                requireText(digest, "hit.digest");
+            }
+
+            /** 兼容旧调用点：只关心中间表示时用它，来源与缺口按空值给出（不得用于报表）。 */
+            public Hit(UmIr.Mod ir) {
+                this(ir, List.of(), "CACHE", Path.of("."), "0".repeat(64));
             }
         }
 
@@ -195,8 +226,14 @@ public final class ConversionCache {
         } catch (IOException | IllegalArgumentException broken) {
             return refuseCorruptEntry("umir.json 不可解析: " + broken.getMessage());
         }
+        List<dev.unimute.failure.CapabilityGap> gaps;
+        try {
+            gaps = gapsFrom(meta);
+        } catch (RuntimeException broken) {
+            return refuseCorruptEntry("meta.json 的 gaps 不可还原: " + broken.getMessage());
+        }
         touch(entry);
-        return new Decision.Hit(ir);
+        return new Decision.Hit(ir, gaps, "CACHE", artifact, digest);
     }
 
     /**
@@ -225,7 +262,14 @@ public final class ConversionCache {
      * <p>抢不到该 sha256 的锁就不写——另一个进程正在转换同一件制品，它写的是同一个结果，
      * 两方各写半份的窗口不存在。
      */
+    /** 不带缺口台账的写入：缺口为空，用于确实没有任何缺口的调用点。 */
     public void store(Path artifact, UmIr.Mod ir) throws IOException {
+        store(artifact, ir, List.of());
+    }
+
+    /** 写入中间表示与它对应的能力缺口台账；两者必须一起写，读回时才不会丢债。 */
+    public void store(Path artifact, UmIr.Mod ir, List<dev.unimute.failure.CapabilityGap> gaps)
+            throws IOException {
         String digest = sha256Of(artifact);
         Path entry = root.resolve(digest.substring(0, SHA_PREFIX));
         Path temp = root.resolve(TEMP_PREFIX + digest.substring(0, SHA_PREFIX) + "-"
@@ -248,15 +292,22 @@ public final class ConversionCache {
             try (lock) {
                 byte[] umir = MAPPER.writerWithDefaultPrettyPrinter().writeValueAsBytes(ir);
                 Files.write(temp.resolve(UMIR_FILE), umir);
-                Files.write(temp.resolve(META_FILE), metaBytes(digest, Files.size(artifact), umir));
+                Files.write(temp.resolve(META_FILE), metaBytes(digest, Files.size(artifact), umir, gaps));
                 replaceDirectory(temp, entry);
             }
         }
         evictIfNeeded(entry);
     }
 
-    private byte[] metaBytes(String artifactDigest, long artifactBytes, byte[] umir) throws IOException {
+    private byte[] metaBytes(
+            String artifactDigest,
+            long artifactBytes,
+            byte[] umir,
+            List<dev.unimute.failure.CapabilityGap> gaps)
+            throws IOException {
         ObjectNode meta = MAPPER.createObjectNode();
+        meta.put("formatVersion", FORMAT_VERSION);
+        meta.set("gaps", MAPPER.valueToTree(gaps));
         meta.put("artifactSha256", artifactDigest);
         meta.put("artifactBytes", artifactBytes);
         meta.put("umirSha256", sha256Of(umir));
@@ -326,6 +377,11 @@ public final class ConversionCache {
 
     /** 三个版本号逐个比对；相等返回 {@code null}，不等返回带具体原因的未命中。 */
     private Decision versionMismatch(JsonNode meta) {
+        // 格式版本不参与兜底：缺失即旧格式，直接失效重转，绝不按默认值当命中。
+        int format = meta.path("formatVersion").asInt(-1);
+        if (format != FORMAT_VERSION) {
+            return new Decision.Miss("cache format " + format + " != " + FORMAT_VERSION);
+        }
         String converter = meta.path("converterVersion").asText();
         if (!versions.converter().equals(converter)) {
             return new Decision.Miss("converter version");
@@ -339,6 +395,19 @@ public final class ConversionCache {
             return new Decision.Miss("mapping version");
         }
         return null;
+    }
+
+    /** 从 meta.json 还原能力缺口台账：形态不对就抛，由调用方转成「坏缓存丢弃」而不是静默当空表。 */
+    private static List<dev.unimute.failure.CapabilityGap> gapsFrom(JsonNode meta) throws IOException {
+        JsonNode node = meta.path("gaps");
+        if (!node.isArray()) {
+            throw new IllegalStateException("gaps 必须是数组，实际是 " + node.getNodeType());
+        }
+        java.util.List<dev.unimute.failure.CapabilityGap> gaps = new java.util.ArrayList<>();
+        for (JsonNode item : node) {
+            gaps.add(MAPPER.treeToValue(item, dev.unimute.failure.CapabilityGap.class));
+        }
+        return List.copyOf(gaps);
     }
 
     /** 记一次使用时间：LRU 只按它排序，读失败不影响命中，因此把改写失败暴露成未检查异常给调用方。 */

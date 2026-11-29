@@ -100,6 +100,10 @@ public final class DependencyGraph {
             "minecraft", "fabric",
             "fabricloader", "fabric",
             "fabric-api", "fabric",
+            // 四件真实制品把 java / fabric 声明成必需依赖（审查员 45 件整组跑报出来的 8 条里占 8 条）：
+            // JVM 是我们提供的，`fabric` 这个 id 也由我们按来源格式作答，两者都不参与依赖判定。
+            "java", "platform",
+            "fabric", "fabric",
             "forge", "forge",
             "neoforge", "neoforge",
             "quilt_loader", "quilt",

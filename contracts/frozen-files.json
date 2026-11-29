@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.158",
+  "frozenVersion" : "1.2.159",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 0 项、变更 0 项、移除 0 项——MIXIN_REFMAP_ABSENT 登记在 src/main/java/dev/unimute/failure/CapabilityGapCodes.java（不属于冻结区），冻结测试文件内容回到已登记哈希，故本次重算零变更；依据 CLS-011",
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 的缺口清单与插槽族加入 REFMAP_DECLARED_BUT_ABSENT、MIXIN_TARGET_NAME_NOT_PROJECTED、UNIQUE_CLASS_LEVEL_UNSUPPORTED、NESTED_LIBRARY_SKIPPED；依据 CLS-011、CLS-004",
     "added" : [ ],
-    "changed" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（20ceb1d4b861262c37e846c22def761ca96dfc1b20a56ab99d5453a230b5337d → b3fa7396e3a200c5f569e9177030c22b38ee01585f244e3ae0b26c3f04ab8e76）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -702,6 +702,11 @@
     "reason" : "新增 0 项、变更 0 项、移除 0 项——MIXIN_REFMAP_ABSENT 登记在 src/main/java/dev/unimute/failure/CapabilityGapCodes.java（不属于冻结区），冻结测试文件内容回到已登记哈希，故本次重算零变更；依据 CLS-011",
     "added" : [ ],
     "changed" : [ ],
+    "removed" : [ ]
+  }, {
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 的缺口清单与插槽族加入 REFMAP_DECLARED_BUT_ABSENT、MIXIN_TARGET_NAME_NOT_PROJECTED、UNIQUE_CLASS_LEVEL_UNSUPPORTED、NESTED_LIBRARY_SKIPPED；依据 CLS-011、CLS-004",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（20ceb1d4b861262c37e846c22def761ca96dfc1b20a56ab99d5453a230b5337d → b3fa7396e3a200c5f569e9177030c22b38ee01585f244e3ae0b26c3f04ab8e76）" ],
     "removed" : [ ]
   } ],
   "testMethods" : {
@@ -1493,7 +1498,7 @@
     "sha256" : "070ffde547ee14da24c1c095baa891d7f458171623df3f718f6bbf5f9f058f95"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java",
-    "sha256" : "20ceb1d4b861262c37e846c22def761ca96dfc1b20a56ab99d5453a230b5337d"
+    "sha256" : "b3fa7396e3a200c5f569e9177030c22b38ee01585f244e3ae0b26c3f04ab8e76"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapTest.java",
     "sha256" : "858268e62461b5474e1603628bb41c4ac02024b7f5f0555e6932f252d4461661"

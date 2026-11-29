@@ -1322,5 +1322,15 @@
     "parentCommit" : "5168bd803baed7658b535a4245c279506efe3cb3",
     "changed" : [ ],
     "reason" : "新增 0 项、变更 0 项、移除 0 项——MIXIN_REFMAP_ABSENT 登记在 src/main/java/dev/unimute/failure/CapabilityGapCodes.java（不属于冻结区），冻结测试文件内容回到已登记哈希，故本次重算零变更；依据 CLS-011"
+  }, {
+    "seq" : 132,
+    "version" : "1.2.159",
+    "manifestSha256" : "495f8d46b8274f7e700cf8e620cf8e9e29a880ed6b42cb9b15d869ec3d9f7e86",
+    "anchorSha256" : "a6769c2b342f98e021d682a7ce1a92f8b824ef69de3ff2b56418e83bf1829ff0",
+    "previousEntrySha256" : "6ea043f7a4ad67e43861cce69116b55ae01b1e2c8a3da704920c3777dff4393c",
+    "commit" : "14009a591004fa55315bc69ea853a17e4f7c8479",
+    "parentCommit" : "9c14aa385480691cb350d37f22e5b81b045a4da4",
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 的缺口清单与插槽族加入 REFMAP_DECLARED_BUT_ABSENT、MIXIN_TARGET_NAME_NOT_PROJECTED、UNIQUE_CLASS_LEVEL_UNSUPPORTED、NESTED_LIBRARY_SKIPPED；依据 CLS-011、CLS-004"
   } ]
 }

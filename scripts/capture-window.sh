@@ -32,10 +32,35 @@ if [ "$reached" -eq 0 ]; then
     echo "没等到主菜单标记（$MARKER），日志: $LOG" >&2
     tail -5 /tmp/pcl2-capture.out >&2
 else
-    sleep 3
-    GV_OUT="$(cygpath -w "$OUT")" powershell -NoProfile -ExecutionPolicy Bypass         -File "$(cygpath -w "$(dirname "$0")/grab-window.ps1")" 2>&1 | tail -2
-    status=$?
+    # 抓帧规矩（主导者 2026-11-29 定）：轮询重试最多 6 次，抓完校验 sd>0 且 uniqueColors>50；
+    # 校验不过不落文件，也不在报告里说有图。
+    LOCAL=${LOCAL_SHOT:-$HOME/.capy/work/mc-sandbox/out/title-screen.png}
+    mkdir -p "$(dirname "$LOCAL")"
+    grabbed=0
+    for attempt in 1 2 3 4 5 6; do
+        rm -f "$LOCAL"
+        GV_OUT="$(cygpath -w "$LOCAL")" powershell -NoProfile -ExecutionPolicy Bypass \
+            -File "$(cygpath -w "$(dirname "$0")/grab-window.ps1")" > /tmp/grab-attempt.txt 2>&1
+        line=$(grep -a "window=" /tmp/grab-attempt.txt | tail -1)
+        echo "attempt $attempt: $line"
+        colors=$(echo "$line" | sed -n 's/.*uniqueColors=\([0-9]*\).*/\1/p')
+        if [ -n "${colors:-}" ] && [ "$colors" -gt 50 ] && [ -f "$LOCAL" ]; then
+            grabbed=1
+            break
+        fi
+        rm -f "$LOCAL"
+        sleep 0.5
+    done
+    if [ "$grabbed" -eq 1 ] && [ -f "$LOCAL" ]; then
+        mkdir -p "$(dirname "$OUT")"
+        cp "$LOCAL" "$OUT" && echo "截图已落: $OUT"
+        status=0
+    else
+        echo "抓帧 6 次都没拿到有效内容——本次没有截图，不落空文件" >&2
+        status=6
+    fi
     grep -a "splash_closed" "$LOG" | tail -1
+
     echo "injection: $(grep -a -c 'injection applied' "$LOG")  applied, class_442#method_25426: $(grep -a -c 'class_442#method_25426' "$LOG"), Exception in thread main: $(grep -a -c 'Exception in thread "main"' "$LOG")"
 fi
 

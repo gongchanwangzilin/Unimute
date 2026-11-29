@@ -480,5 +480,15 @@
     "parentCommit" : "596a62da62a107f2c0bc1d5adfbc951ac36d5015",
     "changed" : [ "schema/umir-v1.schema.json" ],
     "reason" : "契约冻结重算：新增 0 项、变更 1 项、移除 0 项——schema/umir-v1.schema.json 的 identity 新增 provides（别名供货声明，生效字段），理由在字段描述里写清；docs/ir-spec-v1.md 同步字段表，涉及 CLS-006"
+  }, {
+    "seq" : 49,
+    "version" : "1.2.76",
+    "manifestSha256" : "7a82ca470d8b0479117020b24c684d423518ffc0695c3895f22ec5dec6d171e1",
+    "anchorSha256" : "9c43bec5172ea277eb33d70214dfe316fce13b2686f878f3ce5783801cce4acd",
+    "previousEntrySha256" : "cc1e87a433d1e3547ed3a5e1a09a672490fb97ee9ec87747dfe66cd90f48e4d1",
+    "commit" : "86de1efc2b71b5542959f9f063a1919eeb561a93",
+    "parentCommit" : "e5ab397432585b9b7a3578f5014dd1516eed1d32",
+    "changed" : [ "src/test/java/dev/unimute/failure/LoadReportTest.java" ],
+    "reason" : "契约冻结重算：新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/failure/LoadReportTest.java（LoadReport 的确定性排序、UNKNOWN 不许当生效、负例必带码三条判据），涉及 CLS-006"
   } ]
 }

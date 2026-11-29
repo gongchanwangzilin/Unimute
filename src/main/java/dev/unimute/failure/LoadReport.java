@@ -1,0 +1,405 @@
+package dev.unimute.failure;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeMap;
+
+/**
+ * 一次加载的**单一数据源**：加载了什么、哪一步没生效、为什么。
+ *
+ * <h2>为什么需要它</h2>
+ *
+ * <p>注入的明细在注入层、注册与订阅的明细在宿主台账、能力缺口在转换层——三处各算一份。
+ * 于是「这个模组少了个功能」这件事，只有把三份报表对起来才看得见，而玩家不会去对。
+ * 本类把它们收成一件制品一行，并统一从三个地方出口：启动摘要里的一节、游戏目录里的
+ * {@code unimute-report.json}、Mods 屏（读同一份数据，不许自己再数一遍）。
+ *
+ * <h2>三条写死的判据</h2>
+ *
+ * <ol>
+ *   <li><b>不聚合</b>：摘要逐条列，一条注入/一个注册项/一条缺口各占一行。合并成「3 条注入失败」
+ *       读者就没法知道少了哪个功能。</li>
+ *   <li><b>算不出来就写 UNKNOWN</b>：某个字段在某条路径上拿不到时，显式记 {@link StepStatus#UNKNOWN}
+ *       并在 {@code detail} 里写为什么算不出来。**省略等于隐藏**，玩家会以为一切正常。</li>
+ *   <li><b>没有观察到不等于生效</b>：一条记录都没有时结论是 {@link Verdict#UNKNOWN}，不是「完全生效」。
+ *       这一点是真实的坑：计划模式不产出注入台账，若把「零条记录」判成生效，报表会替我们撒谎。</li>
+ * </ol>
+ *
+ * <p>本类刻意不 import 注入层、宿主层、转换层的类型：数据形状归 L1 定义，谁的明细由谁装配成
+ * {@link Detail}。这样三个出口读的是同一个对象，而依赖方向不倒挂。
+ */
+public record LoadReport(List<Artifact> artifacts) {
+
+    /** 制品级结论：模组到底生效了多少。 */
+    public enum Verdict {
+        /** 声明的注入、注册、订阅全部生效，且没有缺口。 */
+        FULLY_EFFECTIVE,
+        /** 一部分生效、一部分没生效（带码拒绝或缺口）。**必须逐条列出差在哪**。 */
+        PARTIALLY_EFFECTIVE,
+        /** 一件都没生效：制品被拒绝加载，或声明的每一项都被拒绝。 */
+        REFUSED,
+        /** 没观察到任何记录，或记录不足以判定。不许当成生效。 */
+        UNKNOWN
+    }
+
+    /**
+     * 制品的来源加载器。**按来源格式作答**，不按运行时主导——Fabric 料答 Fabric，Forge 料答 Forge。
+     */
+    public enum Loader {
+        FABRIC,
+        FORGE,
+        NEOFORGE,
+        UNKNOWN
+    }
+
+    /** 明细的四种来源。 */
+    public enum Kind {
+        INJECTION,
+        REGISTRATION,
+        SUBSCRIPTION,
+        GAP,
+        /** 制品级的一条结论（如整体被拒绝的原因）。 */
+        ARTIFACT
+    }
+
+    /**
+     * 单条明细的状态。
+     *
+     * <p>{@code APPLIED}/{@code REGISTERED}/{@code DISPATCHED} 是正例；{@code LOCATED} 表示解析到了目标
+     * 却没落在字节码上（这正是玩家会少功能的状态）；{@code REFUSED}/{@code NOT_REGISTERED}/
+     * {@code NOT_DISPATCHED}/{@code GAP} 是负例；{@code SKIPPED} 是有意跳过（目标由平台提供等），
+     * 也必须留痕；{@code UNKNOWN} 是算不出来，理由写进 {@code detail}。
+     */
+    public enum StepStatus {
+        APPLIED,
+        LOCATED,
+        REFUSED,
+        SKIPPED,
+        REGISTERED,
+        NOT_REGISTERED,
+        DISPATCHED,
+        NOT_DISPATCHED,
+        GAP,
+        UNKNOWN;
+
+        public boolean positive() {
+            return this == APPLIED || this == REGISTERED || this == DISPATCHED;
+        }
+
+        public boolean negative() {
+            return this == REFUSED || this == NOT_REGISTERED || this == NOT_DISPATCHED || this == GAP;
+        }
+    }
+
+    /**
+     * 一条明细。
+     *
+     * @param kind    明细来源
+     * @param subject 具体是哪个注入/哪个注册项/哪条缺口（人读得懂的写法）
+     * @param status  状态；{@code UNKNOWN} 时必须由 {@code detail} 说明为什么算不出来
+     * @param code    拒绝码或缺口码；正例与 {@code UNKNOWN} 时为 null
+     * @param detail  人话理由；正例可以为 null，负例与 {@code UNKNOWN} 不许为 null
+     */
+    public record Detail(Kind kind, String subject, StepStatus status, String code, String detail) {
+
+        public Detail {
+            Objects.requireNonNull(kind, "detail.kind");
+            requireText(subject, "detail.subject");
+            Objects.requireNonNull(status, "detail.status");
+            if (status.negative() || status == StepStatus.LOCATED || status == StepStatus.UNKNOWN) {
+                requireText(detail, "detail.detail（" + status + " 必须写出理由，否则这一条无法解释给玩家）");
+            }
+            if (status.negative() && kind != Kind.GAP) {
+                requireText(code, "detail.code（负例必须带码，否则报表按码聚合时它会落进「其它」）");
+            }
+        }
+    }
+
+    /**
+     * 一件制品的一行。
+     *
+     * @param name    制品文件名（报表里唯一稳定的标识）
+     * @param loader  来源格式；判不出来时是 {@link Loader#UNKNOWN}，不许猜
+     * @param verdict 制品级结论
+     * @param details 逐条明细，按 {@code kind → subject → status → code} 固定排序
+     */
+    public record Artifact(String name, Loader loader, Verdict verdict, List<Detail> details) {
+
+        private static final Comparator<Detail> ORDER = Comparator.comparing((Detail item) -> item.kind().name())
+                .thenComparing(Detail::subject)
+                .thenComparing(item -> item.status().name())
+                .thenComparing(item -> item.code() == null ? "" : item.code());
+
+        public Artifact {
+            requireText(name, "artifact.name");
+            Objects.requireNonNull(loader, "artifact.loader");
+            Objects.requireNonNull(verdict, "artifact.verdict");
+            List<Detail> sorted = new ArrayList<>(List.copyOf(Objects.requireNonNull(details, "artifact.details")));
+            sorted.sort(ORDER);
+            details = List.copyOf(sorted);
+            if (verdict == Verdict.UNKNOWN && details.stream().noneMatch(item -> item.status() == StepStatus.UNKNOWN)) {
+                throw new IllegalArgumentException(
+                        "artifact.verdict=UNKNOWN 必须在明细里写出为什么判定不了（" + name + "）：结论是算出来的，不是填的");
+            }
+            if (verdict == Verdict.PARTIALLY_EFFECTIVE
+                    && details.stream().noneMatch(item -> item.status().negative())
+                    && details.stream().noneMatch(item -> item.status() == StepStatus.LOCATED)) {
+                throw new IllegalArgumentException(
+                        "artifact.verdict=PARTIALLY_EFFECTIVE 但没有一条没生效的明细（" + name + "）：部分生效必须能指出差在哪");
+            }
+        }
+
+        /** 由明细推出结论：没有正例 → 拒绝；正负都有 → 部分；全正 → 完全生效；一条都没有 → 不知道。 */
+        public static Verdict deriveVerdict(List<Detail> details) {
+            if (details.isEmpty()) {
+                return Verdict.UNKNOWN;
+            }
+            long positive = details.stream().filter(item -> item.status().positive()).count();
+            long negative = details.stream()
+                    .filter(item -> item.status().negative() || item.status() == StepStatus.LOCATED)
+                    .count();
+            long unknown = details.stream().filter(item -> item.status() == StepStatus.UNKNOWN).count();
+            if (unknown > 0 && positive == 0 && negative == 0) {
+                return Verdict.UNKNOWN;
+            }
+            if (positive == 0) {
+                return Verdict.REFUSED;
+            }
+            if (negative > 0 || unknown > 0) {
+                return Verdict.PARTIALLY_EFFECTIVE;
+            }
+            return Verdict.FULLY_EFFECTIVE;
+        }
+
+        /** 用一条 UNKNOWN 明细交代「为什么这一件没有结论」。 */
+        public static Artifact unknown(String name, Loader loader, String why) {
+            return new Artifact(
+                    name,
+                    loader,
+                    Verdict.UNKNOWN,
+                    List.of(new Detail(Kind.ARTIFACT, name, StepStatus.UNKNOWN, null, why)));
+        }
+    }
+
+    public LoadReport {
+        List<Artifact> sorted = new ArrayList<>(List.copyOf(Objects.requireNonNull(artifacts, "report.artifacts")));
+        sorted.sort(Comparator.comparing(Artifact::name));
+        Set<String> names = new LinkedHashSet<>();
+        for (Artifact artifact : sorted) {
+            if (!names.add(artifact.name())) {
+                throw new IllegalArgumentException("同一件制品在一份报表里只能出现一次: " + artifact.name());
+            }
+        }
+        artifacts = List.copyOf(sorted);
+    }
+
+    public static LoadReport empty() {
+        return new LoadReport(List.of());
+    }
+
+    public boolean isEmpty() {
+        return artifacts.isEmpty();
+    }
+
+    /**
+     * 出口一：启动摘要里「本次加载我们放弃了什么」那一节。
+     *
+     * <p>逐行不聚合，且**只列没生效的**——把生效的也列出来会把真正要看的东西埋掉。
+     * 一件制品哪怕全部生效，也仍然占一行结论行：玩家要知道它被算了进去，而不是被静默跳过。
+     */
+    public List<String> abandonedLines() {
+        List<String> lines = new ArrayList<>();
+        for (Artifact artifact : artifacts) {
+            List<Detail> losses = artifact.details().stream()
+                    .filter(item -> item.status().negative()
+                            || item.status() == StepStatus.LOCATED
+                            || item.status() == StepStatus.SKIPPED
+                            || item.status() == StepStatus.UNKNOWN)
+                    .toList();
+            if (losses.isEmpty()) {
+                lines.add(artifact.name() + "（" + artifact.loader() + "）：全部生效，没有放弃任何东西");
+                continue;
+            }
+            for (Detail loss : losses) {
+                StringBuilder line = new StringBuilder();
+                line.append(artifact.name())
+                        .append("（")
+                        .append(artifact.loader())
+                        .append("）：")
+                        .append(kindLabel(loss.kind()))
+                        .append(' ')
+                        .append(loss.subject())
+                        .append(" → ")
+                        .append(statusLabel(loss.status()));
+                if (loss.code() != null) {
+                    line.append(" [").append(loss.code()).append(']');
+                }
+                if (loss.detail() != null) {
+                    line.append("：").append(loss.detail());
+                }
+                lines.add(line.toString());
+            }
+        }
+        return List.copyOf(lines);
+    }
+
+    private static String kindLabel(Kind kind) {
+        return switch (kind) {
+            case INJECTION -> "注入";
+            case REGISTRATION -> "注册";
+            case SUBSCRIPTION -> "订阅";
+            case GAP -> "能力缺口";
+            case ARTIFACT -> "制品";
+        };
+    }
+
+    private static String statusLabel(StepStatus status) {
+        return switch (status) {
+            case APPLIED -> "已生效";
+            case LOCATED -> "定位到但没落到字节码";
+            case REFUSED -> "被拒绝";
+            case SKIPPED -> "有意跳过";
+            case REGISTERED -> "已进注册表";
+            case NOT_REGISTERED -> "没进注册表";
+            case DISPATCHED -> "已派发";
+            case NOT_DISPATCHED -> "没派发";
+            case GAP -> "缺口";
+            case UNKNOWN -> "算不出来";
+        };
+    }
+
+    /** 各结论的件数，供摘要表头与 Mods 屏顶部使用；键按枚举顺序固定。 */
+    public Map<Verdict, Integer> verdictCounts() {
+        Map<Verdict, Integer> counts = new LinkedHashMap<>();
+        for (Verdict verdict : Verdict.values()) {
+            counts.put(verdict, 0);
+        }
+        for (Artifact artifact : artifacts) {
+            counts.merge(artifact.verdict(), 1, Integer::sum);
+        }
+        return counts;
+    }
+
+    /** 逐码计数，供「缺口是债」那一栏：键按字典序固定。 */
+    public Map<String, Integer> codeCounts() {
+        Map<String, Integer> counts = new TreeMap<>();
+        for (Artifact artifact : artifacts) {
+            for (Detail detail : artifact.details()) {
+                if (detail.code() != null) {
+                    counts.merge(detail.code(), 1, Integer::sum);
+                }
+            }
+        }
+        return counts;
+    }
+
+    /** 出口二的数据形状：{@code unimute-report.json} 的内容。 */
+    public ObjectNode toJson() {
+        ObjectMapper mapper = new ObjectMapper();
+        ObjectNode root = mapper.createObjectNode();
+        root.put("reportVersion", 1);
+        ObjectNode counts = root.putObject("verdictCounts");
+        verdictCounts().forEach((verdict, count) -> counts.put(verdict.name(), count));
+        ObjectNode codes = root.putObject("codeCounts");
+        codeCounts().forEach(codes::put);
+        ArrayNode array = root.putArray("artifacts");
+        for (Artifact artifact : artifacts) {
+            ObjectNode node = array.addObject();
+            node.put("name", artifact.name());
+            node.put("loader", artifact.loader().name());
+            node.put("verdict", artifact.verdict().name());
+            ArrayNode details = node.putArray("details");
+            for (Detail detail : artifact.details()) {
+                ObjectNode item = details.addObject();
+                item.put("kind", detail.kind().name());
+                item.put("subject", detail.subject());
+                item.put("status", detail.status().name());
+                putOptional(item, "code", detail.code());
+                putOptional(item, "detail", detail.detail());
+            }
+        }
+        return root;
+    }
+
+    private static void putOptional(ObjectNode node, String field, String value) {
+        if (value == null) {
+            node.putNull(field);
+        } else {
+            node.put(field, value);
+        }
+    }
+
+    /**
+     * 出口二：写进游戏目录，供玩家反馈时直接附上。
+     *
+     * <p>写文件失败必须抛出去：一份「以为写了其实没写」的报表比没有更糟，而它正是
+     * 「不用去玩模组就知道少了什么」这条要求的兜底。
+     */
+    public Path writeJson(Path target) throws IOException {
+        Objects.requireNonNull(target, "report.target");
+        Path parent = target.getParent();
+        if (parent != null) {
+            Files.createDirectories(parent);
+        }
+        Files.writeString(target, toJson().toPrettyString(), StandardCharsets.UTF_8);
+        return target;
+    }
+
+    /** 把一份 JSON 解析回模型，供 Mods 屏与验收脚本共用同一套读法。 */
+    public static LoadReport fromJson(String json) throws IOException {
+        ObjectMapper mapper = new ObjectMapper();
+        var root = mapper.readTree(json);
+        List<Artifact> artifacts = new ArrayList<>();
+        for (var node : root.path("artifacts")) {
+            List<Detail> details = new ArrayList<>();
+            for (var item : node.path("details")) {
+                details.add(new Detail(
+                        Kind.valueOf(item.path("kind").asText()),
+                        item.path("subject").asText(),
+                        StepStatus.valueOf(item.path("status").asText()),
+                        item.path("code").isNull() ? null : item.path("code").asText(),
+                        item.path("detail").isNull() ? null : item.path("detail").asText()));
+            }
+            artifacts.add(new Artifact(
+                    node.path("name").asText(),
+                    Loader.valueOf(node.path("loader").asText()),
+                    Verdict.valueOf(node.path("verdict").asText()),
+                    details));
+        }
+        return new LoadReport(artifacts);
+    }
+
+    /** 一件制品的结论理由，用于 Mods 屏的悬停文本；不猜，只复述明细。 */
+    public Optional<String> explain(String artifactName) {
+        for (Artifact artifact : artifacts) {
+            if (artifact.name().equals(artifactName)) {
+                List<String> losses = artifact.details().stream()
+                        .filter(item -> item.detail() != null)
+                        .map(item -> item.subject() + " → " + statusLabel(item.status()) + "：" + item.detail())
+                        .toList();
+                return Optional.of(losses.isEmpty() ? "没有需要解释的失败项" : String.join("；", losses));
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static void requireText(String value, String field) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException(field + " 不能为空：报表里省掉的字段等于隐藏");
+        }
+    }
+}

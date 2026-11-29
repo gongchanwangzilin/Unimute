@@ -121,7 +121,9 @@ public final class OverwriteTransform {
         }
         TransformSite site = new TransformSite(
                 InjectionKind.OVERWRITE, AtKind.HEAD, plan.targetClass(), plan.targetSelector(), Optional.empty(),
-                0, "整类方法体替换，原体转存为 " + ORIGINAL_SUFFIX);
+                0, target.hasBody()
+                        ? "整类方法体替换，原体转存为 " + ORIGINAL_SUFFIX
+                        : "整类方法体替换（目标原本是抽象/原生方法，没有方法体可转存）");
         return new TransformResult.Transformed(writer.toByteArray(), List.of(site));
     }
 
@@ -228,6 +230,19 @@ public final class OverwriteTransform {
         boolean isStatic() {
             return (access & Opcodes.ACC_STATIC) != 0;
         }
+
+        /**
+         * 目标方法有没有方法体可转存。
+         *
+         * <p>抽象与 native 方法在字节码里本来就没有方法体（{@code Code} 属性缺席）。把它们「转存」成
+         * {@code <name>$unimute$original} 会写出一条只有 {@code visitCode}/{@code visitEnd}、没有任何返回的
+         * 合成方法——那是坏字节码，校验器报 {@code Execution can fall off the end of the code}，
+         * 而这条错在运行期表现为 {@code VerifyError}，首帧还落在我们合成的名字上。
+         * 上游对抽象方法的 {@code @Overwrite} 就是把抽象声明换成实现，没有原体可存。
+         */
+        boolean hasBody() {
+            return (access & (Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE)) == 0;
+        }
     }
 
     /** Mixin 类里跟 {@code @Overwrite} 有关的事实：类名与处理器（同名同描述符）。 */
@@ -319,6 +334,10 @@ public final class OverwriteTransform {
 
         @Override
         public void visitEnd() {
+            if (!target.hasBody()) {
+                super.visitEnd();
+                return;
+            }
             int backupAccess = (target.access() & ~(Opcodes.ACC_PUBLIC | Opcodes.ACC_PROTECTED
                     | Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE))
                     | Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC;

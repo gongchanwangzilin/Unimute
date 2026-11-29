@@ -66,6 +66,15 @@ public enum TransformRejectionCode {
     /** {@code ordinal} 超出实际命中数。 */
     ORDINAL_OUT_OF_RANGE,
 
+    /**
+     * 改写后的字节码没过 ASM 的分析式校验器：栈形状、局部变量槽或帧与改写后的指令不符。
+     *
+     * <p>这是<b>能力缺口</b>而不是模组的问题：模组的注解读懂了、注入点也找到了，是我们写出的字节码不对。
+     * 这类错误若交给 JVM，报的是 {@code VerifyError}，而首帧指向模组的处理器或我们合成的成员，看日志的人
+     * 分不清是谁的错；带码拒绝之后玩家知道自己少了一个功能、也知道是谁的债。
+     */
+    INJECT_OUTPUT_BYTECODE_INVALID,
+
     /** 处理器的形参捕获与目标方法形参对不上：Mixin 要求捕获时形参逐位相等。 */
     INJECT_HANDLER_PARAMETERS_MISMATCH,
 

@@ -13,7 +13,9 @@ import dev.unimute.inject.injectAt.HandlerTable;
 import dev.unimute.inject.injectAt.InjectTransform;
 import dev.unimute.inject.injectAt.MergedHandlerLookup;
 import dev.unimute.inject.injectAt.MixinMerge;
+import dev.unimute.inject.injectAt.OutputBytecodeVerifier;
 import dev.unimute.inject.injectAt.TransformRejection;
+import dev.unimute.inject.injectAt.TransformRejectionCode;
 import dev.unimute.inject.injectAt.TransformResult;
 import dev.unimute.inject.arg.ArgTransform;
 import dev.unimute.inject.overwrite.OverwriteTransform;
@@ -473,9 +475,22 @@ public final class InjectionEngine {
             }
         }
 
+        Map<String, OutputBytecodeVerifier.Failure> broken = new TreeMap<>();
+        Map<String, byte[]> verified = new TreeMap<>();
+        OutputBytecodeVerifier verifier = OutputBytecodeVerifier.of(hosts);
+        for (Map.Entry<String, byte[]> entry : transformed.entrySet()) {
+            Optional<OutputBytecodeVerifier.Failure> failure = verifier.verify(entry.getValue());
+            if (failure.isPresent()) {
+                broken.put(entry.getKey(), failure.get());
+                broken.put(entry.getKey().replace('/', '.'), failure.get());
+                continue;
+            }
+            verified.put(entry.getKey(), entry.getValue());
+        }
+
         List<LedgerEntry> reclassified = new ArrayList<>();
         for (LedgerEntry entry : ledger) {
-            reclassified.add(reclassifyAbsentClass(entry, optionalMixins));
+            reclassified.add(refuseBrokenOutput(reclassifyAbsentClass(entry, optionalMixins), broken));
         }
         List<LedgerEntry> stamped = new ArrayList<>();
         for (LedgerEntry entry : reclassified) {
@@ -487,7 +502,30 @@ public final class InjectionEngine {
                 .thenComparing(LedgerEntry::targetMember)
                 .thenComparing(LedgerEntry::annotation)
                 .thenComparing(LedgerEntry::code));
-        return new Outcome(transformed, sorted);
+        return new Outcome(verified, sorted);
+    }
+
+    /**
+     * 改写后的字节码没过校验器时，把这一条注入从 {@code APPLIED} 改成带码拒绝。
+     *
+     * <p>不做的选择：让这份字节码照样交付、由 JVM 在 define 时抛 {@code VerifyError}——那个错在日志里长得像
+     * 模组崩溃，而真相是我们的改写；也不做的选择：改写后的类静默退回原字节而台账仍写 {@code APPLIED}，
+     * 那是"台账说做了、字节码没变"，正是这一层一开始修掉的那个毛病。
+     *
+     * <p>detail 必须带类名 + 方法 + 第几条指令 + 校验器原文，否则这个码等于没说。
+     */
+    private static LedgerEntry refuseBrokenOutput(
+            LedgerEntry entry, Map<String, OutputBytecodeVerifier.Failure> broken) {
+        if (entry.status() != Status.APPLIED) {
+            return entry;
+        }
+        OutputBytecodeVerifier.Failure failure = broken.get(entry.targetClass());
+        if (failure == null) {
+            return entry;
+        }
+        return entry.withStatus(Status.REFUSED,
+                TransformRejectionCode.INJECT_OUTPUT_BYTECODE_INVALID.name(),
+                "改写后的字节码没过 ASM 校验器，不交给 JVM 让它抛 VerifyError：" + failure.describe());
     }
 
     private void parseMixin(

@@ -149,6 +149,18 @@ public final class LoaderIdentity {
                 return parse(path);
             }
         }
+        // 运行期的工作目录是沙箱（--gameDir），与仓库没有关系；而这张契约表跟着仓库/入口 jar 走。
+        // 所以先认 ClauseRegistry 用的同一个开关 -Dunimute.repoRoot，再按工作目录、最后类路径。
+        // 少了这一档，真实启动里每一帧都会「找不到版本声明表」——文件在仓库里，只是我们没去那儿找。
+        String repoRoot = System.getProperty("unimute.repoRoot", "");
+        if (!repoRoot.isBlank()) {
+            Path fromRepo = Path.of(repoRoot).resolve(CONTRACT);
+            searched.add("unimute.repoRoot=" + repoRoot + " → " + fromRepo);
+            if (Files.isRegularFile(fromRepo)) {
+                source = fromRepo.toAbsolutePath().normalize().toString();
+                return parse(fromRepo);
+            }
+        }
         Path relative = Path.of(CONTRACT);
         searched.add(relative.toAbsolutePath().toString());
         if (Files.isRegularFile(relative)) {

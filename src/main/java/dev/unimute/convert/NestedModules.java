@@ -201,6 +201,19 @@ public final class NestedModules {
         return collect(jarPath, profile, instance, cache, notes);
     }
 
+    /**
+     * 装配层传映射表的入口：与属性来源（{@link TargetProjection#shared()}）共用同一份判据。
+     *
+     * <p>两种来源只决定「表从哪来」，判断只有 {@link TargetProjection} 一份。
+     */
+    public static Result collect(Path jarPath, MappingProfile profile, TargetProjection targetProjection)
+            throws IOException {
+        List<String> notes = new ArrayList<>();
+        InstanceEvidence instance = evidenceOrDefault(notes, jarPath);
+        ClassificationCache cache = cacheOrDefault(notes);
+        return collect(jarPath, profile, targetProjection, instance, cache, notes);
+    }
+
     private static Result collect(
             Path jarPath,
             MappingProfile profile,
@@ -208,10 +221,21 @@ public final class NestedModules {
             ClassificationCache cache,
             List<String> notes)
             throws IOException {
+        return collect(jarPath, profile, TargetProjection.shared(), instance, cache, notes);
+    }
+
+    private static Result collect(
+            Path jarPath,
+            MappingProfile profile,
+            TargetProjection targetProjection,
+            InstanceEvidence instance,
+            ClassificationCache cache,
+            List<String> notes)
+            throws IOException {
         SourceJar jar = SourceJar.open(jarPath);
         List<Entry> entries = new ArrayList<>();
         if (descriptorOf(jar).isPresent()) {
-            Step outer = convertOne(jar, jar.fileName(), "", notes, profile, instance, cache);
+            Step outer = convertOne(jar, jar.fileName(), "", notes, profile, targetProjection, instance, cache);
             if (outer instanceof Step.Stop stop) {
                 return new Result.Refused(stop.refusal());
             }
@@ -229,7 +253,7 @@ public final class NestedModules {
             if (tooDeep.isPresent()) {
                 return new Result.Refused(tooDeep.get());
             }
-            Step nested = convertOne(view, jar.fileName(), nestedPath, notes, profile, instance, cache);
+            Step nested = convertOne(view, jar.fileName(), nestedPath, notes, profile, targetProjection, instance, cache);
             if (nested instanceof Step.Stop stop) {
                 // 内层载荷转不过，绝不连坐外层制品：载荷是外层模组随包带来的依赖库，
                 // 它的元数据坏（或我们对它的判断还没做到）是这一层的事，不是外层模组的缺陷——
@@ -295,6 +319,7 @@ public final class NestedModules {
             String innerPath,
             List<String> notes,
             MappingProfile profile,
+            TargetProjection targetProjection,
             InstanceEvidence instance,
             ClassificationCache cache)
             throws IOException {
@@ -307,9 +332,9 @@ public final class NestedModules {
         notes.addAll(chosen.notes());
         LayerOutcome outcome =
                 switch (chosen.format()) {
-                    case FABRIC -> converted(new FabricConverter(profile).convert(jar));
-                    case NEOFORGE -> converted(new NeoForgeConverter(profile).convert(jar));
-                    case FORGE -> converted(new ForgeConverter(profile).convert(jar));
+                    case FABRIC -> converted(new FabricConverter(profile, targetProjection).convert(jar));
+                    case NEOFORGE -> converted(new NeoForgeConverter(profile, targetProjection).convert(jar));
+                    case FORGE -> converted(new ForgeConverter(profile, targetProjection).convert(jar));
                 };
         if (outcome instanceof LayerOutcome.Rejected rejected) {
             return new Step.Stop(rejected.refusal());

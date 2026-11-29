@@ -47,6 +47,27 @@ public final class FrameHierarchy {
     }
 
     /**
+     * {@code sub} 能不能直接当成 {@code superType} 用——上游 {@code Injector.canCoerce} 的对象分支就是这个判断
+     * （{@code to.hasSuperClass(from, Traversal.ALL, true)}，见 {@code Injector.java:738}）。
+     *
+     * <p>父链与接口链都读不出来时返回 false 而不是抛：这条判据的用途是决定要不要拒绝一个 {@code @Coerce}
+     * 形参，「读不出层级」不构成「可以当超类型用」。拒绝是带码的，模组作者看到的是这条理由，而不是一次崩溃。
+     */
+    public boolean isAssignableTo(String sub, String superType) {
+        if (sub.equals(superType) || "java/lang/Object".equals(superType)) {
+            return true;
+        }
+        if (sub.startsWith("[")) {
+            return "java/lang/Cloneable".equals(superType) || "java/io/Serializable".equals(superType);
+        }
+        try {
+            return superChain(sub).contains(superType) || interfaceClosure(sub).contains(superType);
+        } catch (Unresolved unresolved) {
+            return false;
+        }
+    }
+
+    /**
      * 两类的公共父类型：<b>先父类链，后接口</b>，与 {@code ClassWriter#getCommonSuperClass} 的顺序一致。
      *
      * <p>父类链求得的公共类（最差是 {@code java/lang/Object}）已经足够校验；接口只在父类链上没有交汇时兜底

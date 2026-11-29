@@ -177,7 +177,7 @@ public final class InjectTransform {
                             + "改静态处理器或把注入点换成 RETURN（构造器里 this 已就绪）"));
             return;
         }
-        Shape shape = shapeOf(plan, handler, at);
+        Shape shape = shapeOf(plan, handler, at, classTable);
         if (shape.rejection().isPresent()) {
             sink.add(shape.rejection().get());
             return;
@@ -268,7 +268,8 @@ public final class InjectTransform {
      * 其余形参与目标方法逐位相等。**不做描述符字符串拼接比较**——那种判据会在垫片换名、
      * 或同一类型被不同方式引用时悄悄失效，而失效的表现是"处理器形状不支持"，看起来像模组的错。
      */
-    private static Shape shapeOf(InjectionPlan plan, HandlerMethod handler, InjectionPoint at) {
+    private static Shape shapeOf(
+            InjectionPlan plan, HandlerMethod handler, InjectionPoint at, Map<String, byte[]> classTable) {
         Type returnType = Type.getReturnType(handler.descriptor());
         if (!returnType.equals(Type.VOID_TYPE)) {
             return reject(plan, "处理器 " + plan.handler() + " 的返回值是 " + returnType.getClassName()
@@ -321,16 +322,60 @@ public final class InjectTransform {
         }
         if (captured.length != targetArgs.length) {
             return mismatch(plan, "处理器 " + plan.handler() + " 捕获 " + captured.length + " 个目标形参，"
-                    + "目标方法 " + plan.targetSelector() + " 有 " + targetArgs.length + " 个");
+                    + "目标方法 " + plan.targetSelector() + " 有 " + targetArgs.length + " 个；"
+                    + "上游 CallbackInjector 在形参个数不等时直接判签名不合法（形参只能是全列或只收 CallbackInfo）");
         }
         for (int i = 0; i < targetArgs.length; i++) {
-            if (!captured[i].equals(targetArgs[i])) {
-                return mismatch(plan, "处理器 " + plan.handler() + " 捕获的第 " + (i + 1) + " 个形参是 "
-                        + captured[i].getClassName() + "，目标方法 " + plan.targetSelector()
-                        + " 的对应形参是 " + targetArgs[i].getClassName() + "；Mixin 语义要求逐位相等");
+            if (captured[i].equals(targetArgs[i])) {
+                continue;
             }
+            int handlerIndex = (explicitReceiver ? 1 : 0) + i;
+            if (handler.isCoerced(handlerIndex) && coercible(captured[i], targetArgs[i], classTable)) {
+                continue;
+            }
+            return mismatch(plan, "处理器 " + plan.handler() + " 捕获的第 " + (i + 1) + " 个形参是 "
+                    + captured[i].getClassName() + "，目标方法 " + plan.targetSelector()
+                    + " 的对应形参是 " + targetArgs[i].getClassName()
+                    + "；上游只允许两种放宽：这个形参标 @Coerce 且目标类型是它的子类型（数组逐维同维），"
+                    + "或目标形参是 int 而处理器写的是 byte/short/char/boolean");
         }
         return new Shape(true, true, returnable, explicitReceiver, receiverCast, Optional.empty());
+    }
+
+    /**
+     * 上游 {@code Injector.canCoerce} 的三种宽容，一一对应（{@code Injector.java:688-740}）：
+     *
+     * <ol>
+     *   <li>数组：维数相同，元素类型逐个按下面的规则判；</li>
+     *   <li>引用类型：{@code to.hasSuperClass(from, Traversal.ALL, true)}——<b>目标类型是处理器声明类型的子类型</b>，
+     *       也就是处理器把形参写宽（收 {@code Object} 收 {@code String}）合法，写窄不合法；</li>
+     *   <li>基本类型：{@code to == 'I' && "IBSCZ".indexOf(from) > -1}——目标形参是 {@code int}，
+     *       而处理器写的是 {@code byte/short/char/boolean}。</li>
+     * </ol>
+     *
+     * <p>三种都要求形参上有 {@code @Coerce}（上游 {@code checkCoerce} 里 {@code coerce == null} 直接抛），
+     * 所以这条判据只在 {@code @Coerce} 存在时才被问到。**形参个数必须先相等**：个数不等时上游直接判不合法，
+     * 按子集放宽会让我们生成少压参数的调用点，坏字节码落在我们手上。
+     */
+    private static boolean coercible(Type handlerType, Type targetType, Map<String, byte[]> classTable) {
+        if (handlerType.equals(targetType)) {
+            return true;
+        }
+        int handlerSort = handlerType.getSort();
+        int targetSort = targetType.getSort();
+        if (handlerSort >= Type.ARRAY && targetSort >= Type.ARRAY && handlerSort == targetSort) {
+            if (handlerSort == Type.ARRAY && handlerType.getDimensions() != targetType.getDimensions()) {
+                return false;
+            }
+            return coercible(handlerType.getElementType(), targetType.getElementType(), classTable);
+        }
+        if (handlerSort == Type.OBJECT && targetSort == Type.OBJECT) {
+            return new FrameHierarchy(classTable)
+                    .isAssignableTo(targetType.getInternalName(), handlerType.getInternalName());
+        }
+        String declared = handlerType.getDescriptor();
+        return "I".equals(targetType.getDescriptor()) && declared.length() == 1
+                && "IBSCZ".indexOf(declared.charAt(0)) > -1;
     }
 
     /**

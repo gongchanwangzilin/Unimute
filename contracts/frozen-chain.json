@@ -706,5 +706,15 @@
     "parentCommit" : "d53af1ac56911c479b1ee3ec745fb0128df8168e",
     "changed" : [ "src/test/java/dev/unimute/ir/CarriedDeclarationsRoundTripTest.java" ],
     "reason" : "契约冻结重算：合入 L3 的 fromMappings 收口，新增用例文件 src/test/java/dev/unimute/ir/CarriedDeclarationsRoundTripTest.java，新增 1 变更 0 移除 0，涉及 CLS-016"
+  }, {
+    "seq" : 71,
+    "version" : "1.2.98",
+    "manifestSha256" : "6392992843b2a209e1686e26fcaf87abd7e5f402ce36afde3592e7df874f5d95",
+    "anchorSha256" : "a54d7d9018da89129962be197577a6b59e0e607566e729f404fffa5cc55df564",
+    "previousEntrySha256" : "1fadf4817b4bffd77ba908a85d0eea7c126db8f3c9a738c229c13083c69c8396",
+    "commit" : "a3191248fde92c458f74e18ebb5cc753dd0e66e5",
+    "parentCommit" : "5a115d619bb6da1c81b44ac79e9d4790a4ab13aa",
+    "changed" : [ "build.gradle", "src/test/java/dev/unimute/inject/OverridingDeclarerAccessTest.java", "src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java", "src/test/java/dev/unimute/preflight/MixinRequiredTargetAttributionTest.java" ],
+    "reason" : "契约冻结重算：新增 2 变更 2 移除 0——src/test/java/dev/unimute/inject/OverridingDeclarerAccessTest.java、src/test/java/dev/unimute/preflight/MixinRequiredTargetAttributionTest.java、src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java，涉及 CLS-005"
   } ]
 }

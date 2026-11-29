@@ -629,8 +629,8 @@ public final class InjectionEngine {
                 }
                 continue;
             }
-            MixinMerge.Result merged =
-                    MixinMerge.merge(current, hostInternal, mixin, mergeable, mixinBytes, keptOut);
+            MixinMerge.Result merged = MixinMerge.merge(
+                    current, hostInternal, mixin, mergeable, mixinBytes, keptOut, classTable);
             if (merged instanceof MixinMerge.Applied applied) {
                 current = applied.hostBytes();
                 mergedHandlers.putAll(applied.handlers());

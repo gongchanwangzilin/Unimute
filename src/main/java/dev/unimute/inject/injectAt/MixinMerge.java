@@ -91,7 +91,17 @@ public final class MixinMerge {
             byte[] mixinBytes,
             List<InjectionPlan> plans,
             Map<String, byte[]> relatives) {
-        return merge(hostBytes, hostInternal, mixinBytes, plans, relatives, Set.of());
+        return merge(hostBytes, hostInternal, mixinBytes, plans, relatives, Set.of(), Map.of());
+    }
+
+    public static Result merge(
+            byte[] hostBytes,
+            String hostInternal,
+            byte[] mixinBytes,
+            List<InjectionPlan> plans,
+            Map<String, byte[]> relatives,
+            Set<String> keptOut) {
+        return merge(hostBytes, hostInternal, mixinBytes, plans, relatives, keptOut, Map.of());
     }
 
     /**
@@ -102,6 +112,8 @@ public final class MixinMerge {
      * 否则换完体以后这些引用指向空气。所以"处理器自己不合入"与"它依赖的成员要合入"必须分开说。
      *
      * @param keptOut 处理器键（{@code name+descriptor}）：只合依赖，不写自己
+     * @param classTable 宿主类表（内部名 → 字节）：{@code @Shadow} 声明的成员可能声明在父类上，
+     *                   只看宿主自己声明的成员会把真实存在的继承成员判成"不存在"
      */
     public static Result merge(
             byte[] hostBytes,
@@ -109,7 +121,8 @@ public final class MixinMerge {
             byte[] mixinBytes,
             List<InjectionPlan> plans,
             Map<String, byte[]> relatives,
-            Set<String> keptOut) {
+            Set<String> keptOut,
+            Map<String, byte[]> classTable) {
         MemberScan host;
         MemberScan mixin;
         try {
@@ -175,9 +188,14 @@ public final class MixinMerge {
         }
         for (String key : closure.shadows()) {
             if (!host.members().containsKey(key)) {
+                Optional<String> declarer = inheritanceDeclarer(hostInternal, key, classTable);
+                if (declarer.isPresent()) {
+                    // 继承来的成员对宿主直接用（字段/方法解析都会沿父类链走），不需要复制一份。
+                    continue;
+                }
                 return new Refused(TransformRejectionCode.MERGE_SHADOW_MEMBER_ABSENT,
                         "@Shadow 声明的 " + key + "（" + tree.declarerOf(key) + "）在宿主 " + hostInternal
-                                + " 里不存在；合入后这条引用会指向空气");
+                                + " 及其继承链里都不存在；合入后这条引用会指向空气");
             }
         }
 
@@ -217,6 +235,51 @@ public final class MixinMerge {
                     hostInternal, methodNames.get(key), member.descriptor(), member.access(), false));
         }
         return new Applied(writer.toByteArray(), handlers);
+    }
+
+    /**
+     * 成员是不是声明在宿主的某位祖先上：是的话返回那个祖先的内部名。
+     *
+     * <p>为什么不能"宿主自己没有就判不存在"：{@code @Shadow} 常用来引用父类声明的字段（例如
+     * {@code ServerPlayerEntity} 上的 {@code field_3699} 被声明在更上层的 {@code Player} 里），
+     * 而字段/方法解析本来就会沿父类链走，宿主直接用是合法的。
+     *
+     * <p>为什么只认<b>同签名</b>的祖先成员：同名不同类型的成员在 JVM 里是两个不同的成员，
+     * "找到了同名的就认"会让引用静默指向另一格——那比拒绝难查得多。链上有环或类表缺条目时一律返回空。
+     */
+    private static Optional<String> inheritanceDeclarer(
+            String hostInternal, String key, Map<String, byte[]> classTable) {
+        Set<String> seen = new LinkedHashSet<>();
+        String current = superNameOf(hostInternal, classTable);
+        while (current != null && !"java/lang/Object".equals(current) && seen.add(current)) {
+            byte[] bytes = classTable.get(current);
+            if (bytes == null) {
+                return Optional.empty();
+            }
+            MemberScan ancestor;
+            try {
+                ancestor = MemberScan.of(bytes);
+            } catch (RuntimeException malformed) {
+                return Optional.empty();
+            }
+            if (ancestor.members().containsKey(key)) {
+                return Optional.of(current);
+            }
+            current = superNameOf(current, classTable);
+        }
+        return Optional.empty();
+    }
+
+    private static String superNameOf(String internalName, Map<String, byte[]> classTable) {
+        byte[] bytes = classTable.get(internalName);
+        if (bytes == null) {
+            return null;
+        }
+        try {
+            return MemberScan.of(bytes).superName();
+        } catch (RuntimeException malformed) {
+            return null;
+        }
     }
 
     private static Set<String> subset(Set<String> keys, Map<String, Member> declared) {

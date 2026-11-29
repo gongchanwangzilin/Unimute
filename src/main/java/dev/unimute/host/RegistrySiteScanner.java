@@ -150,8 +150,8 @@ final class RegistrySiteScanner {
      */
     private static final Map<String, Kind> RULES = rules();
 
-    /** 没扫过时 {@code scanned=} 的取值：这是「没量过」，不是数字 0。 */
-    static final String UNKNOWN = "UNKNOWN";
+    /** 没扫过时 {@code scanned=} 的取值：同一个词只许有一处定义，摘要与台账印的是同一个字符串。 */
+    private static final String UNKNOWN = RegistryBridge.UNKNOWN;
 
     private static Map<String, Kind> rules() {
         Map<String, Kind> table = new TreeMap<>();

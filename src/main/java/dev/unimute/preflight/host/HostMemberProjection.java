@@ -650,10 +650,19 @@ public final class HostMemberProjection {
                 candidates.add(new Candidate(
                         memberOf(mapped.name(), mapped.descriptor(), text.kind()), Projection.MAPPED));
             }
-            String descriptorInMojmap = remapDescriptorTo(mojmapNamespace, text.descriptor());
-            if (!descriptorInMojmap.equals(text.descriptor())) {
-                candidates.add(new Candidate(
-                        memberOf(text.name(), descriptorInMojmap, text.kind()), Projection.DESCRIPTOR_ONLY));
+        }
+        // 名字已经是最终名、只有描述符里的类型还在另一套命名空间 —— **两个方向都要试**。
+        // 真实制品里大量如此（Botania 的构造器目标就是：类名已经是 intermediary，描述符还是
+        // Lnet/minecraft/tags/TagKey; 这一套）。只试一个方向时，这种行永远落不到任何候选上，
+        // 于是被说成「同名不同描述符」——而事实是同一条签名，只是我们没换过去。
+        for (String target : List.of(mojmapNamespace, intermediaryNamespace)) {
+            String descriptorInTarget = remapDescriptorTo(target, text.descriptor());
+            if (descriptorInTarget.equals(text.descriptor())) {
+                continue;
+            }
+            String member = memberOf(text.name(), descriptorInTarget, text.kind());
+            if (candidates.stream().noneMatch(candidate -> candidate.member().equals(member))) {
+                candidates.add(new Candidate(member, Projection.DESCRIPTOR_ONLY));
             }
         }
         String identity = memberOf(text.name(), text.descriptor(), text.kind());

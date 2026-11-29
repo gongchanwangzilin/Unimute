@@ -245,7 +245,9 @@ public final class MixinPreflight {
                                     "MIXIN_REQUIRED_TARGET_UNRESOLVED",
                                     mod.mod().id(),
                                     unresolved.refusal().clause(),
-                                    detail + "；选择器文本本身不成立，与我们索引的完整度无关"
+                                    detail + "；" + evidence.describe()
+                                            + "；覆盖度只作为依据印出来，不参与这一档的归因——"
+                                            + "选择器文本本身不构成 name+descriptor，与索引完整度无关"
                                             + "（→ MIXIN_REQUIRED_TARGET_UNRESOLVED，Attribution.SingleModArtifact）",
                                     new Attribution.SingleModArtifact(
                                             mod.artifact().fileName(),

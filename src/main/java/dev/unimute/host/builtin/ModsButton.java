@@ -1,16 +1,21 @@
 package dev.unimute.host.builtin;
 
 import dev.unimute.host.HostLoaderHandle;
+import dev.unimute.host.LoadReportHandle;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 
 /**
- * 标题界面上的「Mods」按钮：宿主自有注入源落地的第一件可见产物。
+ * 标题界面上的两个入口：「Mods」按钮，以及「本次加载放弃了什么」按钮。
  *
  * <p>为什么全是反射：编译类路径上没有 Minecraft，{@code extends Screen} 这类源码写不出来。
  * 这里只按<b>中间名</b>取类与成员，名字来自 1.20.1 的 intermediary 映射表。
+ *
+ * <p>第二个按钮的文案与清单屏上的数字来自同一处：{@link LoadOutcomeModel} ← {@link LoadReportHandle}
+ * ← 写给 {@code unimute-report.json} 的那个对象。算不出来时按钮上写 {@code UNKNOWN}，不写「0 项」——
+ * 「0 项，一切正常」会让玩家以为自己什么都没少。
  *
  * <p>失败一律带码抛出（{@link #BUILD_FAILED} / {@link #DIMENSIONS_UNRESOLVED} /
  * {@link HostLoaderHandle#NOT_READY}），不静默返回——「按钮没加上但什么都没说」是这类界面最坏的形态。
@@ -36,28 +41,36 @@ public final class ModsButton {
     private ModsButton() {}
 
     /**
-     * 在标题屏上加一个「Mods」按钮，并打出它落在哪一格。
+     * 在标题屏上加「Mods」与「加载报告」两个按钮，并打出它们落在哪一格。
      *
-     * <p>位置取屏幕左下角的固定带：原版四个按钮在中列，这里与它们不重叠；按钮宽 120、高 20，
-     * 行里把 x/y/w/h 全打出来，截图可以直接对。
+     * <p>位置取屏幕左下角的固定带：原版四个按钮在中列，这里与它们不重叠；按钮宽高与 x/y 全打出来，
+     * 截图可以直接对。
      */
     public static void install() {
         ClassLoader host = HostLoaderHandle.get();
         Object client = invoke(staticMethod(load(host, CLIENT), "method_1551"), null);
         Object screen = fieldValue(client, "field_1755");
-        Object label = invoke(staticMethod(load(host, TEXT), "method_43470", String.class), null, "Mods");
         Class<?> pressActionType = load(host, PRESS_ACTION);
-        Object pressAction = pressAction(pressActionType);
-        Object builder = invoke(
-                staticMethod(load(host, BUTTON), FACTORY, new Class<?>[] {load(host, TEXT), pressActionType}),
-                null,
-                label,
-                pressAction);
-        int x = 8;
         int y = screenHeight(screen) - 28;
-        Object button = sized(builder, x, y, 120, 20);
-        invoke(addChild(screen), screen, button);
-        System.out.println("unimute ui button x=" + x + " y=" + y + " w=120 h=20");
+
+        Object mods = sized(builder(host, pressActionType, "Mods", () -> System.out.println("unimute ui button pressed")), 8, y, 120, 20);
+        invoke(addChild(screen), screen, mods);
+        System.out.println("unimute ui button x=8 y=" + y + " w=120 h=20");
+
+        LoadOutcomeModel model = LoadOutcomeModel.from(LoadReportHandle.current());
+        Object report = sized(builder(host, pressActionType, model.buttonLabel(), LoadReportScreen::open), 134, y, 220, 20);
+        invoke(addChild(screen), screen, report);
+        System.out.println("unimute ui report button x=134 y=" + y + " w=220 h=20 label=" + model.buttonLabel());
+    }
+
+    /** 造一个按钮构造器：标签 + 按下后的动作。标签与动作都由调用方给，本方法不猜任何东西。 */
+    private static Object builder(ClassLoader host, Class<?> pressActionType, String label, Runnable action) {
+        Object text = invoke(staticMethod(load(host, TEXT), "method_43470", String.class), null, label);
+        return invoke(
+                staticMethod(load(host, BUTTON), FACTORY, load(host, TEXT), pressActionType),
+                null,
+                text,
+                pressAction(pressActionType, action));
     }
 
     /**
@@ -65,16 +78,25 @@ public final class ModsButton {
      * 于是把一个 {@code Class} 当按钮交给 {@code method_37063}，运行期直接 IllegalArgumentException。
      */
     private static Object sized(Object builder, int x, int y, int width, int height) {
-        invoke(staticMethod(builder.getClass(), DIMENSIONS, int.class, int.class, int.class, int.class),
+        Object sized = invoke(staticMethod(builder.getClass(), DIMENSIONS, int.class, int.class, int.class, int.class),
                 builder, x, y, width, height);
-        return invoke(staticMethod(builder.getClass(), BUILD), builder);
+        return invoke(staticMethod(sized.getClass(), BUILD), sized);
     }
 
-    /** 按下按钮的动作：当前只打一行可核对的记录，列表屏在下一批接上。 */
-    private static Object pressAction(Class<?> pressActionInterface) {
+    /**
+     * 按下按钮的动作：失败时打一行码再抛出去。
+     *
+     * <p>「按了没反应、日志里也没有」是这类界面最坏的形态：玩家会以为加载器把功能吞了。
+     */
+    private static Object pressAction(Class<?> pressActionInterface, Runnable action) {
         InvocationHandler handler = (proxy, method, arguments) -> {
             if (method.getDeclaringClass() != Object.class) {
-                System.out.println("unimute ui button pressed");
+                try {
+                    action.run();
+                } catch (RuntimeException failed) {
+                    System.out.println(BUILD_FAILED + ": 按钮动作失败 " + failed);
+                    throw failed;
+                }
                 return method.getReturnType() == void.class ? null : Boolean.TRUE;
             }
             if (method.getReturnType() == void.class) {

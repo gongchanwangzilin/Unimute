@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.ToIntFunction;
 
 /**
  * 「本次加载放弃了什么」这一屏的唯一数据来源：从同一个 {@link LoadReport} 对象算出入口文案与逐条清单。
@@ -17,7 +18,8 @@ import java.util.Optional;
  * <p><b>拿不到就写 UNKNOWN。</b>报告对象还没发布时（{@link #from} 收到空），本类给出一行 UNKNOWN 与一个码，
  * 不猜 0 也不省略——「0 项，一切正常」是最坏的假话，玩家会以为自己什么都没少。
  *
- * <p>本类不 import 任何 {@code net.minecraft.*}，也不碰反射：它测得了、也说得清。
+ * <p>本类不 import 任何 {@code net.minecraft.*}，也不碰反射：它测得了、也说得清。折行与分页都是纯函数，
+ * 只有一个外部输入——「这一段文字有多宽」由调用方给（游戏里是字体宽度，测试里是字符数）。
  *
  * @param gaps        放弃的能力条数（报告里状态为缺口的那批明细）
  * @param refused     被拒的制品件数（报告里结论为 {@code REFUSED} 的那批）
@@ -28,6 +30,9 @@ public record LoadOutcomeModel(String headline, List<Row> rows, int gaps, int re
 
     /** 报告取不到时的码：屏幕与按钮上都要出现它，而不是留白。 */
     public static final String REPORT_UNAVAILABLE = "UI_LOAD_REPORT_UNAVAILABLE";
+
+    /** 续行缩进：折行后的第二行起，让人看得出它属于上一行。 */
+    private static final String CONTINUATION_INDENT = "    ";
 
     /** 一件制品一行；{@code missing} 为空串表示这一件没有放弃任何东西。 */
     public record Row(String artifact, String loader, String status, String missing) {
@@ -50,7 +55,8 @@ public record LoadOutcomeModel(String headline, List<Row> rows, int gaps, int re
         requireText(headline, "model.headline");
         rows = List.copyOf(Objects.requireNonNull(rows, "model.rows"));
         if (gaps < 0 || refused < 0 || unknown < 0) {
-            throw new IllegalArgumentException("计数不可能为负：gaps=" + gaps + " refused=" + refused + " unknown=" + unknown);
+            throw new IllegalArgumentException(
+                    "计数不可能为负：gaps=" + gaps + " refused=" + refused + " unknown=" + unknown);
         }
     }
 
@@ -101,7 +107,7 @@ public record LoadOutcomeModel(String headline, List<Row> rows, int gaps, int re
         return "加载报告：放弃 " + gaps + " 项能力 / 拒绝 " + refused + " 个模组";
     }
 
-    /** 清单屏逐行文本：一行一件制品，被拒的也在里面。 */
+    /** 逐行文本：一行一件制品，被拒的也在里面。 */
     public List<String> lines() {
         if (rows.isEmpty()) {
             return List.of(unknownCode == null ? "本次加载没有记录任何制品" : unknownCode);
@@ -114,11 +120,76 @@ public record LoadOutcomeModel(String headline, List<Row> rows, int gaps, int re
     }
 
     /**
-     * 一屏能画几行：按可用高度与行高算，至少一行。
+     * 屏幕上真正要画的行：先按宽度折行。
      *
-     * <p>不在本类里假设任何窗口尺寸：行高与可用高度由调用方给，本类只做除法，好让「一屏放几行」
-     * 这件事测得了。
+     * <p>不截断：屏幕窄的时候一行会变成几行，而不是变成「前 40 个字加省略号」——被截掉的正好是
+     * 「缺了什么」那一段人话，而那一段才是玩家要看的。折行只插入换行与缩进，不丢字符。
+     *
+     * @param measure  一段文字有多宽（游戏里是字体宽度，测试里可以直接用字符数）
+     * @param maxWidth 一行最多多宽
      */
+    public List<String> displayLines(ToIntFunction<String> measure, int maxWidth) {
+        Objects.requireNonNull(measure, "measure");
+        if (maxWidth <= 0) {
+            throw new IllegalArgumentException("可用宽度必须为正：maxWidth=" + maxWidth);
+        }
+        List<String> wrapped = new ArrayList<>();
+        for (String line : lines()) {
+            wrapped.addAll(wrap(line, measure, maxWidth));
+        }
+        return List.copyOf(wrapped);
+    }
+
+    /**
+     * 把一整行按宽度折开，续行加缩进。折行只可能发生在字符之间，原文的字符一个不丢。
+     *
+     * <p>单字符就超过宽度时仍然单独占一行：那种情况下再折也没有意义，丢字符才是真问题。
+     */
+    static List<String> wrap(String line, ToIntFunction<String> measure, int maxWidth) {
+        Objects.requireNonNull(line, "line");
+        List<String> out = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        for (int index = 0; index < line.length(); index++) {
+            current.append(line.charAt(index));
+            if (measure.applyAsInt(current.toString()) <= maxWidth) {
+                continue;
+            }
+            // 这一行刚超宽：把最后一个字符挪到下一行，本行收尾（本行至少留一个字符，避免空行死循环）。
+            if (current.length() == 1) {
+                out.add(current.toString());
+                current.setLength(0);
+                continue;
+            }
+            current.setLength(current.length() - 1);
+            out.add(current.toString());
+            current.setLength(0);
+            current.append(CONTINUATION_INDENT).append(line.charAt(index));
+        }
+        if (current.length() > 0) {
+            out.add(current.toString());
+        }
+        if (out.isEmpty()) {
+            out.add("");
+        }
+        return out;
+    }
+
+    /** 第 {@code page} 页（从 0 起）里要画的行：只切分，不改写、不丢行。 */
+    public static List<String> page(List<String> display, int page, int rowsPerPage) {
+        Objects.requireNonNull(display, "display");
+        if (rowsPerPage <= 0) {
+            throw new IllegalArgumentException("每页行数必须为正：rowsPerPage=" + rowsPerPage);
+        }
+        int pages = pageCount(display.size(), rowsPerPage);
+        if (page < 0 || page >= pages) {
+            throw new IllegalArgumentException(
+                    "页码越界：page=" + page + " pages=" + pages + "（共 " + display.size() + " 行）");
+        }
+        int from = page * rowsPerPage;
+        return List.copyOf(display.subList(from, Math.min(display.size(), from + rowsPerPage)));
+    }
+
+    /** 一屏能画几行：按可用高度与行高算，至少一行（算成零行等于这一屏什么都不显示）。 */
     public static int rowsPerPage(int availableHeight, int lineHeight) {
         if (lineHeight <= 0) {
             throw new IllegalArgumentException("行高必须为正：lineHeight=" + lineHeight);
@@ -126,34 +197,15 @@ public record LoadOutcomeModel(String headline, List<Row> rows, int gaps, int re
         return Math.max(1, availableHeight / lineHeight);
     }
 
-    /**
-     * 第 {@code page} 页（从 0 起）的行。
-     *
-     * <p>页码越界时抛：屏幕上出现空白页而没有任何交代，与静默丢掉那些缺口是一回事。
-     */
-    public List<String> page(int page, int rowsPerPage) {
-        List<String> all = lines();
+    /** 总页数：零行也算一页（那一页写的是「算不出来」，不是空白）。 */
+    public static int pageCount(int lines, int rowsPerPage) {
         if (rowsPerPage <= 0) {
             throw new IllegalArgumentException("每页行数必须为正：rowsPerPage=" + rowsPerPage);
         }
-        int pages = pageCount(all.size(), rowsPerPage);
-        if (page < 0 || page >= pages) {
-            throw new IllegalArgumentException("页码越界：page=" + page + " pages=" + pages + "（共 " + all.size() + " 行）");
-        }
-        int from = page * rowsPerPage;
-        return List.copyOf(all.subList(from, Math.min(all.size(), from + rowsPerPage)));
-    }
-
-    /** 总页数：零行也算一页（那一页写的是「结果是算出来的，不是没有」）。 */
-    public static int pageCount(int lines, int rowsPerPage) {
         if (lines <= 0) {
             return 1;
         }
         return (lines + rowsPerPage - 1) / rowsPerPage;
-    }
-
-    public int pages(int rowsPerPage) {
-        return pageCount(lines().size(), rowsPerPage);
     }
 
     /** 这一条明细算不算「我们放弃了」：负例、定位到却没落下、有意跳过、算不出来，四种都算。 */

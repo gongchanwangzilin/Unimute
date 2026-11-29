@@ -130,17 +130,31 @@ class LoadOutcomeModelTest {
     @Test
     void pagesCoverEveryRowAndRefuseToRenderAnEmptyPageInsteadOfDroppingRows() {
         LoadOutcomeModel model = LoadOutcomeModel.from(Optional.of(sample()));
+        List<String> display = model.displayLines(String::length, 1000);
+        assertEquals(model.lines(), display, "宽度够时一行一件制品，一行都不许合并");
         assertEquals(9, LoadOutcomeModel.rowsPerPage(90, 10));
-        assertEquals(2, model.pages(2), "三行两行一页就是两页，不许因为除法把最后一行挤掉");
-        assertEquals(3, model.pages(1));
+        assertEquals(2, LoadOutcomeModel.pageCount(3, 2), "三行两行一页就是两页，不许因为除法把最后一行挤掉");
+        assertEquals(3, LoadOutcomeModel.pageCount(3, 1));
         assertEquals(
-                model.lines(),
+                display,
                 List.of(
-                        model.page(0, 2).get(0),
-                        model.page(0, 2).get(1),
-                        model.page(1, 2).get(0)),
+                        LoadOutcomeModel.page(display, 0, 2).get(0),
+                        LoadOutcomeModel.page(display, 0, 2).get(1),
+                        LoadOutcomeModel.page(display, 1, 2).get(0)),
                 "分页只是切分，不许改写或丢掉任何一行");
-        assertThrows(IllegalArgumentException.class, () -> model.page(2, 2));
-        assertThrows(IllegalArgumentException.class, () -> model.page(0, 0));
+        assertThrows(IllegalArgumentException.class, () -> LoadOutcomeModel.page(display, 2, 2));
+        assertThrows(IllegalArgumentException.class, () -> LoadOutcomeModel.page(display, 0, 0));
+    }
+
+    @Test
+    void narrowScreenWrapsInsteadOfTruncatingTheReason() {
+        LoadOutcomeModel model = LoadOutcomeModel.from(Optional.of(sample()));
+        List<String> narrow = model.displayLines(String::length, 30);
+        assertTrue(narrow.size() > model.lines().size(), "窄屏必须折行，而不是截断：截掉的正好是「缺了什么」");
+        StringBuilder rejoined = new StringBuilder();
+        for (String line : narrow) {
+            rejoined.append(line.startsWith("    ") ? line.substring(4) : line);
+        }
+        assertEquals(String.join("", model.lines()), rejoined.toString(), "折行只插入换行与缩进，不许吃掉任何字符");
     }
 }

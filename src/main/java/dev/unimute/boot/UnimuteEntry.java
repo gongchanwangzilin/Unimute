@@ -91,6 +91,9 @@ public final class UnimuteEntry {
     /** 入口 jar 里冻结的依赖版本，见 {@link #packagedVersion}。 */
     private static final String PACKAGED_LIBS_RESOURCE = "/unimute-boot-libs.properties";
 
+    /** 打包时就没有这个构件：写「缺失」而不是省略。 */
+    private static final String COMPONENT_MISSING = "缺失";
+
     /**
      * 启动侧 classpath 上的 ASM 到底是哪一版。
      *
@@ -99,9 +102,15 @@ public final class UnimuteEntry {
      * 而真正的原因是启动侧拿了旧 ASM。有这一行，下一次谁都不用猜。
      */
     static String asmVersion() {
-        String packaged = packagedVersion("org.objectweb.asm");
-        if (!packaged.isEmpty()) {
-            return packaged;
+        java.util.Optional<java.util.Properties> packaged = packagedVersions();
+        if (packaged.isPresent()) {
+            java.util.Properties properties = packaged.orElseThrow();
+            String core = properties.getProperty("asm.core", "");
+            if (!core.isEmpty()) {
+                return core
+                        + component("tree", properties.getProperty("asm.tree", ""))
+                        + component("analysis", properties.getProperty("asm.analysis", ""));
+            }
         }
         String declared = org.objectweb.asm.ClassReader.class.getPackage().getImplementationVersion();
         if (declared != null) {
@@ -113,6 +122,15 @@ public final class UnimuteEntry {
     }
 
     /**
+     * 子构件（tree / analysis）的版本。打包时就缺的写 {@code 缺失}，不省略——
+     * 省略之后这行看起来只是「没列出来」，而真实后果是注入那一步 {@code NoClassDefFoundError}，
+     * 那个错看起来像「注入坏了」，不是「少一个 jar」。
+     */
+    private static String component(String name, String version) {
+        return " " + name + "=" + (version.isEmpty() ? COMPONENT_MISSING : version);
+    }
+
+    /**
      * 入口 jar 打包时写下的依赖版本。
      *
      * <p>启动器只给一个 jar 的形态下，asm 的字节合进了我们的 jar，它的 manifest 随之消失，
@@ -120,17 +138,16 @@ public final class UnimuteEntry {
      * 落成 {@value #PACKAGED_LIBS_RESOURCE}。没有这份资源说明这次不是入口 jar（Gradle 直跑），
      * 那种形态下 manifest 还在，走上一条路。
      */
-    private static String packagedVersion(String key) {
+    private static java.util.Optional<java.util.Properties> packagedVersions() {
         return java.util.Optional.ofNullable(UnimuteEntry.class.getResourceAsStream(PACKAGED_LIBS_RESOURCE))
-                .map(in -> readProperty(in, key))
-                .orElse("");
+                .map(UnimuteEntry::readProperties);
     }
 
-    private static String readProperty(java.io.InputStream in, String key) {
+    private static java.util.Properties readProperties(java.io.InputStream in) {
         try (java.io.InputStream closing = in) {
             java.util.Properties properties = new java.util.Properties();
             properties.load(closing);
-            return properties.getProperty(key, "");
+            return properties;
         } catch (java.io.IOException unreadable) {
             throw new java.io.UncheckedIOException("入口 jar 的依赖清单读不出来: " + PACKAGED_LIBS_RESOURCE, unreadable);
         }

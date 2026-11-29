@@ -78,7 +78,8 @@ public final class BootProgress implements AutoCloseable {
     private final Optional<StepTap> tap;
 
     private volatile SplashStep step = SplashStep.ARGUMENTS;
-    private volatile int observed;
+    /** 真正见过证据的格子。计数用它，**不用序号**——否则跳过一格也会被算成「已确认」。 */
+    private final java.util.Set<SplashStep> seen = java.util.EnumSet.noneOf(SplashStep.class);
     private volatile String modSummary = "";
     private volatile SplashMods.Snapshot mods = SplashMods.unavailable("");
     private volatile boolean closed;
@@ -268,21 +269,32 @@ public final class BootProgress implements AutoCloseable {
         }
     }
 
-    /** 推进到某一格：只前进、不后退，重复证据只记一次。 */
+    /**
+     * 记下「这一格见过证据」。
+     *
+     * <p>行首那一格只用来显示「正在做什么」，取见过的最大序号；**计数取见过的格子数**。
+     * 用序号当计数会把跳过的格子算成已确认——界面上就成了又一份编出来的完成度。
+     */
     private void observe(SplashStep reached) {
-        if (closed || reached.ordinal() < step.ordinal()) {
+        if (closed || !seen.add(reached)) {
             return;
         }
-        step = reached;
-        observed = Math.max(observed, reached.ordinal() + 1);
+        if (reached.ordinal() > step.ordinal()) {
+            step = reached;
+        }
         out.println("UNIMUTE_PROGRESS step=" + reached.name() + " label=" + stepLabel(reached)
-                + " confirmed=" + observed + " total=" + SplashStep.count());
+                + " confirmed=" + seen.size() + " total=" + SplashStep.count());
         render();
+    }
+
+    /** 已确认的格子数。 */
+    private int observed() {
+        return seen.size();
     }
 
     private void render() {
         SplashStep current = step;
-        int done = observed;
+        int done = observed();
         String mods = modSummary;
         view.ifPresent(present -> SwingUtilities.invokeLater(() -> {
             present.stepLabel().setText(text.get("phase") + " " + Math.max(1, Math.min(done, SplashStep.count()))

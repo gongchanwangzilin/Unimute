@@ -186,6 +186,12 @@ public final class RefMap {
      * @param targetClass 目标类名（点分）
      */
     public String renameClass(String mixinClass, String targetClass) {
+        // 已经是运行命名空间（intermediary）的形态不再改写：制品这样写就是对的，翻译一次反而会把它挪走。
+        // 实测 45 件里有 10 件（krypton 18/18、trinkets 15/15、continuity-forge 13/13、appleskin 7/8 …）
+        // 的 targets 本来就是 class_ 名——refmap 只补制品没写的那一半，不改写它已经写对的形态。
+        if (MemberNamespace.classify(targetClass, List.of()) == MemberNamespace.INTERMEDIARY) {
+            return targetClass;
+        }
         String mapped = classRenames.getOrDefault(dotted(mixinClass), Map.of()).get(dotted(targetClass));
         return mapped == null ? targetClass : mapped;
     }

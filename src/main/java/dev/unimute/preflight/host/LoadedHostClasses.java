@@ -62,7 +62,12 @@ public final class LoadedHostClasses implements HostClassView {
 
     @Override
     public Lookup resolve(String anyName) {
-        String dotted = Objects.requireNonNull(anyName, "类名不得为空").replace('/', '.').trim();
+        String dotted = Objects.requireNonNull(anyName, "类名不得为空").trim();
+        if (dotted.startsWith("L") && dotted.endsWith(";")) {
+            // 归属限定写法里的类路径（Lfully/qualified/Owner;）：它不是成员名，拆掉 L 与 ; 再查。
+            dotted = dotted.substring(1, dotted.length() - 1);
+        }
+        dotted = dotted.replace('/', '.');
         if (dotted.isEmpty()) {
             return new Lookup.Uncovered(anyName, "类名是空串，没有可查的东西");
         }
@@ -82,7 +87,30 @@ public final class LoadedHostClasses implements HostClassView {
     public MemberLookup resolveMember(String ownerAnyName, String name, String descriptor) {
         Objects.requireNonNull(name, "成员名不得为空");
         Objects.requireNonNull(descriptor, "描述符不得为空");
-        Lookup owner = resolve(ownerAnyName);
+        // 归属限定语法（Lowner;name(desc)ret）是 Mixin 的合法写法：把「成员声明在哪个类」写进选择器本身。
+        // 拿整串当成员名查会永远 0 处——真实语料 iris 就是这么撞上的。这里在入口处拆开，
+        // owner 比成员名更强（查找范围收窄到那个类型），所以拆出来的 owner 优先。
+        String qualifiedOwner = "";
+        String tail = "";
+        if (ownerAnyName != null && ownerAnyName.startsWith("L") && ownerAnyName.indexOf(';') > 1) {
+            int semicolon = ownerAnyName.indexOf(';');
+            qualifiedOwner = ownerAnyName.substring(1, semicolon).replace('/', '.');
+            tail = ownerAnyName.substring(semicolon + 1).trim();
+        }
+        if (!tail.isEmpty()) {
+            int paren = tail.indexOf('(');
+            int colon = tail.indexOf(':');
+            if (paren > 0) {
+                name = tail.substring(0, paren);
+                descriptor = tail.substring(paren);
+            } else if (colon > 0) {
+                name = tail.substring(0, colon);
+                descriptor = tail.substring(colon + 1);
+            } else {
+                name = tail;
+            }
+        }
+        Lookup owner = resolve(qualifiedOwner.isEmpty() ? ownerAnyName : qualifiedOwner);
         if (!(owner instanceof Lookup.Hit hit)) {
             return new MemberLookup.Uncovered(ownerAnyName, name, descriptor,
                     "目标类先就没有解析出来：" + describe(owner));

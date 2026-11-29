@@ -175,7 +175,7 @@ public final class LoadReportScreen {
     private static void returnToTitle() {
         ClassLoader host = HostLoaderHandle.get();
         Object client = invoke(method(load(host, CLIENT), "method_1551"), null);
-        Object title = construct(constructor(load(host, TITLE_SCREEN)), null);
+        Object title = construct(constructor(load(host, TITLE_SCREEN)));
         invoke(method(client.getClass(), "method_1507", load(host, SCREEN)), client, title);
     }
 
@@ -431,7 +431,7 @@ public final class LoadReportScreen {
         }
     }
 
-    private static Object construct(Constructor<?> constructor, Object arguments) {
+    private static Object construct(Constructor<?> constructor, Object... arguments) {
         try {
             return constructor.newInstance(arguments);
         } catch (InstantiationException | IllegalAccessException | InvocationTargetException broken) {

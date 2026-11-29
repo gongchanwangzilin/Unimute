@@ -766,5 +766,15 @@
     "parentCommit" : "d2f33e5414c958111141e9d365ff2cb247748ad0",
     "changed" : [ "src/test/java/dev/unimute/preflight/HostInjectionTargetTest.java", "src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java" ],
     "reason" : "契约冻结重算：按 JarInjectionTargetBareNameTest 冻结口径改判裸名语义，新增 0 变更 2 移除 0——src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java, src/test/java/dev/unimute/preflight/HostInjectionTargetTest.java，涉及 CLS-005"
+  }, {
+    "seq" : 77,
+    "version" : "1.2.104",
+    "manifestSha256" : "7d0f0d97a3e25ce750ee3586e2b4d2355cf21098a199f8de240d0b85e2c1443e",
+    "anchorSha256" : "d50d498bef20b35ae792826d7e114b69ec8c1cc56821d4d62c00b0ade3bd9725",
+    "previousEntrySha256" : "002d051161ba11c825223084f5d8a44be58e2b2acf724d6516b9b2e7d438ebb4",
+    "commit" : "37ad1cf82dece30de27ce93c3f287539475c5783",
+    "parentCommit" : "25e52d4daf2fccd4de96c34ae38ea16827c4a72f",
+    "changed" : [ "src/test/java/dev/unimute/check/SealedQualifiedLabelTest.java" ],
+    "reason" : "契约冻结重算：新增 SC007 限定标签用例，新增 1 变更 0 移除 0——src/test/java/dev/unimute/check/SealedQualifiedLabelTest.java，涉及 CLS-003"
   } ]
 }

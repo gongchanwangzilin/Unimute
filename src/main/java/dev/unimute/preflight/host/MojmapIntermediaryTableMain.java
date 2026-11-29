@@ -1,0 +1,412 @@
+package dev.unimute.preflight.host;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.TreeMap;
+import java.util.TreeSet;
+
+/**
+ * 产出 {@code mojmap → intermediary} 的 tiny v2 表：类级 + 成员级，按内容寻址，带 provenance。
+ *
+ * <p>为什么必须有这张表：Forge 制品字节里用的是 <b>mojmap 类名</b>（{@code net.minecraft.client.gui.screens.Screen}），
+ * 而我们宿主只定义 {@code net/minecraft/class_*}。没有这一步投影，按 mojmap 编的 Forge 模组一个都加载不起来，
+ * 入口点执行前就 {@code MOD_CLASS_UNRESOLVED}。
+ *
+ * <p>两条源都是「官方混淆名 → 目标名」：{@code client-mappings-1.20.1.txt}（proguard，→ mojmap）与
+ * {@code mappings.tiny}（tiny v2，→ intermediary）。所以 join 只在<b>官方混淆名</b>上做一次，
+ * 描述符要在两种写法之间翻译——这正是 {@link HostNameMappings} 已有的能力，不在这里重写一份。
+ *
+ * <p>产物规矩（与索引 jar 同一套）：文件名带内容 sha8；旁边的 {@code .properties} 写清
+ * 「从哪两个源、各多少类多少成员、生成者类指纹」，消费方读到指纹不符要拒，不许拿过期表当基准。
+ */
+public final class MojmapIntermediaryTableMain {
+
+    private static final String TINY_HEADER = "tiny\t2\t0\tmojmap\tintermediary";
+
+    private MojmapIntermediaryTableMain() {}
+
+    public static void main(String[] args) throws IOException {
+        if (args.length == 0) {
+            throw new IllegalArgumentException(
+                    "用法: build --mojmap <client-mappings.txt> --intermediary <mappings.tiny> --out <dir>\n"
+                            + "      check --table <mojmap-intermediary-*.tiny> --jar <制品.jar> [--jar …]");
+        }
+        switch (args[0]) {
+            case "build" -> build(options(args));
+            case "check" -> check(options(args));
+            default -> throw new IllegalArgumentException("不认识的子命令: " + args[0]);
+        }
+    }
+
+    private static void build(Map<String, List<String>> options) throws IOException {
+        Path proguard = single(options, "mojmap");
+        Path tiny = single(options, "intermediary");
+        Path out = single(options, "out");
+        HostNameMappings toMojmap = HostNameMappings.fromProguardText("mojmap", proguard);
+        HostNameMappings toIntermediary = HostNameMappings.fromTinyV2("intermediary", tiny);
+
+        TreeMap<String, String> classes = new TreeMap<>();
+        for (String official : toIntermediary.sourceClassNames()) {
+            String mojmapName = toMojmap.classNameOrSame(official);
+            String intermediaryName = toIntermediary.classNameOrSame(official);
+            // 未混淆的类（proguard 里 `X -> X:`）照样要进表：它的 mojmap 名等于官方名，但 intermediary 名不同，
+            // 少了这一行，制品对它的每一次类引用都会落在「表里查不到」。真实例：net.minecraft.server.MinecraftServer。
+            if (mojmapName.equals(intermediaryName)) {
+                continue;
+            }
+            classes.put(mojmapName, intermediaryName);
+        }
+        TreeMap<String, TreeSet<String>> members = new TreeMap<>();
+        int mappedMembers = 0;
+        int unmappedMembers = 0;
+        for (HostNameMappings.MemberEntry entry : toIntermediary.memberEntries()) {
+            if (!classes.containsKey(toMojmap.classNameOrSame(entry.owner()))) {
+                continue;
+            }
+            Optional<String> mojmapName =
+                    toMojmap.mappedMember(entry.owner(), entry.name(), entry.descriptor(), entry.kind());
+            if (mojmapName.isEmpty()) {
+                unmappedMembers++;
+                continue;
+            }
+            mappedMembers++;
+            String owner = toMojmap.classNameOrSame(entry.owner());
+            String marker = entry.kind() == HostNameMappings.MemberKind.METHOD ? "m" : "f";
+            members.computeIfAbsent(owner, ignored -> new TreeSet<>())
+                    .add(marker + "\t" + toMojmap.remapDescriptor(entry.descriptor()) + "\t" + mojmapName.get()
+                            + "\t" + entry.mappedName());
+        }
+
+        StringBuilder text = new StringBuilder(TINY_HEADER).append('\n');
+        for (Map.Entry<String, String> entry : classes.entrySet()) {
+            text.append("c\t").append(entry.getKey()).append('\t').append(entry.getValue()).append('\n');
+            for (String member : members.getOrDefault(entry.getKey(), new TreeSet<>())) {
+                text.append('\t').append(member).append('\n');
+            }
+        }
+        byte[] bytes = text.toString().getBytes(StandardCharsets.UTF_8);
+        String sha = sha256(bytes);
+        Files.createDirectories(out);
+        Path table = out.resolve("mojmap-intermediary-" + sha.substring(0, 8) + ".tiny");
+        Files.write(table, bytes);
+        int memberLines = members.values().stream().mapToInt(TreeSet::size).sum();
+        String provenance = String.join(
+                "\n",
+                "table=" + table.getFileName(),
+                "table.sha256=" + sha,
+                "format=" + "tiny-v2",
+                "source.mojmap.path=" + proguard.toAbsolutePath(),
+                "source.mojmap.sha256=" + sha256(Files.readAllBytes(proguard)),
+                "source.mojmap.classes=" + toMojmap.classCount(),
+                "source.intermediary.path=" + tiny.toAbsolutePath(),
+                "source.intermediary.sha256=" + sha256(Files.readAllBytes(tiny)),
+                "source.intermediary.classes=" + toIntermediary.classCount(),
+                "generator=" + MojmapIntermediaryTableMain.class.getName(),
+                "generator.class.sha256=" + generatorSha(),
+                "table.classes=" + classes.size(),
+                "table.members=" + memberLines,
+                "members.without.mojmap.name=" + unmappedMembers,
+                "members.joined=" + mappedMembers,
+                "");
+        Path properties = out.resolve(table.getFileName().toString().replace(".tiny", ".properties"));
+        Files.write(properties, provenance.getBytes(StandardCharsets.UTF_8));
+        System.out.println("table " + table);
+        System.out.println("properties " + properties);
+        for (String line : provenance.split("\n")) {
+            if (!line.isBlank()) {
+                System.out.println("  " + line);
+            }
+        }
+    }
+
+    private static void check(Map<String, List<String>> options) throws IOException {
+        Path table = single(options, "table");
+        Map<String, String> classes = new TreeMap<>();
+        Map<String, TreeSet<String>> memberNames = new TreeMap<>();
+        String currentOwner = null;
+        for (String line : Files.readAllLines(table, StandardCharsets.UTF_8)) {
+            if (line.startsWith("c\t")) {
+                String[] cells = line.split("\t", -1);
+                currentOwner = cells[1];
+                classes.put(cells[1], cells[2]);
+                continue;
+            }
+            if (currentOwner == null || !line.startsWith("\t")) {
+                continue;
+            }
+            String[] cells = line.split("\t", -1);
+            if (cells.length >= 5 && (cells[1].equals("m") || cells[1].equals("f"))) {
+                memberNames.computeIfAbsent(currentOwner, ignored -> new TreeSet<>()).add(cells[3]);
+            }
+        }
+        java.util.Set<String> hostNames = new java.util.HashSet<>();
+        for (String host : options.getOrDefault("host", List.of())) {
+            try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(Path.of(host).toFile())) {
+                zip.stream().map(java.util.zip.ZipEntry::getName)
+                        .filter(name -> name.endsWith(".class"))
+                        .forEach(name -> hostNames.add(name.substring(0, name.length() - ".class".length())));
+            }
+        }
+        TreeSet<String> identityClasses = new TreeSet<>();
+        TreeSet<String> unresolvedClasses = new TreeSet<>();
+        TreeSet<String> unresolvedMembers = new TreeSet<>();
+        TreeSet<String> srgShaped = new TreeSet<>();
+        int referencedClasses = 0;
+        int referencedMembers = 0;
+        for (String jar : options.getOrDefault("jar", List.of())) {
+            Scan scan = scanJar(Path.of(jar));
+            for (String name : scan.classes()) {
+                if (!name.startsWith("net/minecraft/")) {
+                    continue;
+                }
+                referencedClasses++;
+                if (classes.containsKey(name)) {
+                    continue;
+                }
+                if (hostNames.contains(name)) {
+                    identityClasses.add(name);
+                    continue;
+                }
+                unresolvedClasses.add(name);
+            }
+            for (String member : scan.members()) {
+                String owner = member.substring(0, member.indexOf('#'));
+                String name = member.substring(member.indexOf('#') + 1);
+                if (!owner.startsWith("net/minecraft/")) {
+                    continue;
+                }
+                if (name.equals("<init>") || name.equals("<clinit>")) {
+                    referencedMembers++;
+                    continue;
+                }
+                referencedMembers++;
+                boolean srg = name.startsWith("m_") || name.startsWith("f_") || name.startsWith("method_") || name.startsWith("field_");
+                if (srg) {
+                    srgShaped.add(owner + "#" + name);
+                    continue;
+                }
+                if (!memberNames.getOrDefault(owner, new TreeSet<>()).contains(name)) {
+                    unresolvedMembers.add(owner + "#" + name);
+                }
+            }
+        }
+        System.out.println("表: " + table.getFileName() + "，宿主 jar 类索引 " + hostNames.size());
+        System.out.println("表里类 " + classes.size() + "，带成员名的类 " + memberNames.size());
+        System.out.println("CLASS-REFS=" + referencedClasses
+                + " mapped=" + (referencedClasses - unresolvedClasses.size() - identityClasses.size())
+                + " identity=" + identityClasses.size()
+                + " unresolved=" + unresolvedClasses.size());
+        for (String name : unresolvedClasses) {
+            System.out.println("  MISS-CLASS " + name);
+        }
+        System.out.println("MEMBER-REFS=" + referencedMembers
+                + " srg-shaped=" + srgShaped.size()
+                + " unresolved=" + unresolvedMembers.size());
+        int shown = 0;
+        for (String member : unresolvedMembers) {
+            if (shown++ >= 40) {
+                System.out.println("  …（其余 " + (unresolvedMembers.size() - 40) + " 个略）");
+                break;
+            }
+            System.out.println("  MISS-MEMBER " + member);
+        }
+        shown = 0;
+        for (String member : srgShaped) {
+            if (shown++ >= 10) {
+                System.out.println("  …（SRG 形其余 " + (srgShaped.size() - 10) + " 个略）");
+                break;
+            }
+            System.out.println("  SRG-SHAPED " + member);
+        }
+    }
+
+    record Scan(TreeSet<String> classes, TreeSet<String> members) {}
+
+    static Scan scanJar(Path jar) throws IOException {
+        TreeSet<String> classes = new TreeSet<>();
+        TreeSet<String> members = new TreeSet<>();
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(jar.toFile())) {
+            java.util.Enumeration<? extends java.util.zip.ZipEntry> entries = zip.entries();
+            while (entries.hasMoreElements()) {
+                java.util.zip.ZipEntry entry = entries.nextElement();
+                if (!entry.getName().endsWith(".class")) {
+                    continue;
+                }
+                byte[] bytes = zip.getInputStream(entry).readAllBytes();
+                new org.objectweb.asm.ClassReader(bytes).accept(new ReferenceCollector(classes, members, entry.getName()),
+                        org.objectweb.asm.ClassReader.SKIP_DEBUG | org.objectweb.asm.ClassReader.SKIP_FRAMES);
+            }
+        }
+        return new Scan(classes, members);
+    }
+
+    private static final class ReferenceCollector extends org.objectweb.asm.ClassVisitor {
+
+        private final TreeSet<String> classes;
+        private final TreeSet<String> members;
+
+        ReferenceCollector(TreeSet<String> classes, TreeSet<String> members, String entry) {
+            super(org.objectweb.asm.Opcodes.ASM9);
+            this.classes = classes;
+            this.members = members;
+        }
+
+        @Override
+        public void visit(
+                int version, int access, String name, String signature, String superName, String[] interfaces) {
+            addType(org.objectweb.asm.Type.getObjectType(superName));
+            if (interfaces != null) {
+                for (String anInterface : interfaces) {
+                    addType(org.objectweb.asm.Type.getObjectType(anInterface));
+                }
+            }
+        }
+
+        @Override
+        public org.objectweb.asm.FieldVisitor visitField(
+                int access, String name, String descriptor, String signature, Object value) {
+            addDescriptor(descriptor);
+            return null;
+        }
+
+        @Override
+        public org.objectweb.asm.MethodVisitor visitMethod(
+                int access, String name, String descriptor, String signature, String[] exceptions) {
+            addDescriptor(descriptor);
+            return new org.objectweb.asm.MethodVisitor(org.objectweb.asm.Opcodes.ASM9) {
+                @Override
+                public void visitMethodInsn(int opcode, String owner, String name, String descriptor, boolean itf) {
+                    addInsn(owner, name);
+                    addDescriptor(descriptor);
+                }
+
+                @Override
+                public void visitFieldInsn(int opcode, String owner, String name, String descriptor) {
+                    addInsn(owner, name);
+                    addDescriptor(descriptor);
+                }
+
+                @Override
+                public void visitTypeInsn(int opcode, String type) {
+                    addType(org.objectweb.asm.Type.getObjectType(type));
+                }
+
+                @Override
+                public void visitLdcInsn(Object value) {
+                    if (value instanceof org.objectweb.asm.Type type) {
+                        addType(type);
+                    }
+                    if (value instanceof org.objectweb.asm.Handle handle) {
+                        addInsn(handle.getOwner(), handle.getName());
+                        addDescriptor(handle.getDesc());
+                    }
+                }
+            };
+        }
+
+        private void addInsn(String owner, String name) {
+            if (owner != null && owner.startsWith("net/minecraft/")) {
+                members.add(owner + "#" + name);
+            }
+            addType(org.objectweb.asm.Type.getObjectType(owner));
+        }
+
+        private void addDescriptor(String descriptor) {
+            if (descriptor == null) {
+                return;
+            }
+            if (descriptor.startsWith("(")) {
+                org.objectweb.asm.Type method = org.objectweb.asm.Type.getMethodType(descriptor);
+                for (org.objectweb.asm.Type argument : method.getArgumentTypes()) {
+                    addType(argument);
+                }
+                addType(method.getReturnType());
+                return;
+            }
+            addType(org.objectweb.asm.Type.getType(descriptor));
+        }
+
+        private void addType(org.objectweb.asm.Type type) {
+            if (type == null) {
+                return;
+            }
+            while (type.getSort() == org.objectweb.asm.Type.ARRAY) {
+                type = type.getElementType();
+            }
+            if (type.getSort() == org.objectweb.asm.Type.OBJECT) {
+                classes.add(type.getInternalName());
+            }
+        }
+    }
+
+    private static Map<String, List<String>> options(String[] args) {
+        Map<String, List<String>> parsed = new LinkedHashMap<>();
+        String key = null;
+        for (int index = 1; index < args.length; index++) {
+            String argument = args[index];
+            if (argument.startsWith("--")) {
+                key = argument.substring(2).toLowerCase(Locale.ROOT);
+                parsed.computeIfAbsent(key, ignored -> new ArrayList<>());
+                continue;
+            }
+            if (key == null) {
+                throw new IllegalArgumentException("参数 " + argument + " 前面没有 --键");
+            }
+            parsed.get(key).add(argument);
+        }
+        return parsed;
+    }
+
+    private static Path single(Map<String, List<String>> options, String key) {
+        List<String> values = options.getOrDefault(key, List.of());
+        if (values.size() != 1) {
+            throw new IllegalArgumentException("--" + key + " 必须给且只能给一次，实际 " + values.size() + " 次");
+        }
+        return Path.of(values.get(0));
+    }
+
+    private static String sha256(byte[] bytes) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (NoSuchAlgorithmException missing) {
+            throw new IllegalStateException("JVM 没有 SHA-256，产物无法按内容寻址", missing);
+        }
+    }
+
+    /** 生成者本体的指纹：消费方据此分辨「这张表是这一版生成器产的吗」。 */
+    private static String generatorSha() {
+        try {
+            return sha256(Files.readAllBytes(generatorBytes()));
+        } catch (IOException failed) {
+            throw new UncheckedIOException("读不到生成器自身的类文件指纹", failed);
+        }
+    }
+
+    private static Path generatorBytes() {
+        String resource = MojmapIntermediaryTableMain.class.getSimpleName() + ".class";
+        java.net.URL location = MojmapIntermediaryTableMain.class.getResource(resource);
+        if (location == null) {
+            throw new IllegalStateException("拿不到 " + resource + " 的位置，生成者指纹无从算起");
+        }
+        try {
+            return Path.of(location.toURI());
+        } catch (java.net.URISyntaxException broken) {
+            throw new IllegalStateException("生成器类文件位置不是合法 URI: " + location, broken);
+        }
+    }
+
+    private static final Comparator<String> BY_NAME = Comparator.naturalOrder();
+}

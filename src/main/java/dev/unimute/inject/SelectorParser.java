@@ -58,7 +58,9 @@ abstract class SelectorParser implements InjectionAnnotationParser {
             rejections.add(refuse(context, InjectionRejectionCode.SELECTOR_MISSING,
                     "@" + annotationName() + " 缺少 method 选择器，无法确定注入目标"));
         }
-        Optional<InjectionPoint> at = AtReader.read(context, annotationName(), annotation, atKinds, rejections);
+        Optional<InjectionPoint> at = annotation.nested("at").isEmpty() && defaultAt().isPresent()
+                ? defaultAt()
+                : AtReader.read(context, annotationName(), annotation, atKinds, rejections);
         List<InjectionPlan> plans = new ArrayList<>();
         for (String selector : selectors) {
             Optional<Member> member = Member.parse(selector);
@@ -71,6 +73,17 @@ abstract class SelectorParser implements InjectionAnnotationParser {
             }
         }
         return new AnnotationParse(plans, rejections);
+    }
+
+    /**
+     * 注解缺省 {@code at} 时的注入点，空表示本注解没有可推断的默认值。
+     *
+     * <p>只有 Mixin 自己定义了默认值的注解才覆盖它：{@code @Inject} 缺省 {@code @At("HEAD")}。
+     * 其余注解缺 {@code at} 仍然是 {@link InjectionRejectionCode#AT_MISSING}——"大多数模组这么写"
+     * 不是推断依据，注解语义才是。
+     */
+    Optional<InjectionPoint> defaultAt() {
+        return Optional.empty();
     }
 
     /** 对每个 {@code @Mixin} 目标类核对目标成员，成立则产出一条计划。 */

@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -49,20 +50,49 @@ public final class HostClassIndex {
 
     private static final String CLASS_SUFFIX = ".class";
     private static final String JAR_METADATA_PREFIX = "META-INF/";
+    private static final String ROOT_CLASS_NAME = "java.lang.Object";
     private static final int FLAGS = ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES;
 
-    /** 一个宿主类在字节码里的事实：直接父类（点分；{@code java.lang.Object} 或无父类时为空）与声明的方法。 */
-    public record ClassFacts(Optional<String> superClassName, Set<String> methods) {
+    /**
+     * 一个宿主类在字节码里的事实：直接父类（点分；{@code java.lang.Object} 或无父类时为空）、声明的方法、
+     * 声明的字段。
+     *
+     * <p>方法集与字段集都是 {@code name+descriptor} 字面量，来自字节码声明表本身；两者分开放是因为
+     * 同一个名字可以同时是方法和字段（{@code foo()V} 与 {@code foo:I}），合并会丢掉「这是哪一种成员」。
+     */
+    public record ClassFacts(Optional<String> superClassName, Set<String> methods, Set<String> fields) {
         public ClassFacts {
             Objects.requireNonNull(superClassName, "superClassName 槽位不得为空，无父类用 Optional.empty()");
             methods = Collections.unmodifiableSet(new TreeSet<>(Objects.requireNonNull(methods, "methods")));
+            fields = Collections.unmodifiableSet(new TreeSet<>(Objects.requireNonNull(fields, "fields")));
+        }
+
+        /** 只关心方法事实时的构造：字段集为空集。 */
+        public ClassFacts(Optional<String> superClassName, Set<String> methods) {
+            this(superClassName, methods, Set.of());
         }
     }
 
     private final Map<String, ClassFacts> classes;
+    private final Map<String, String> origins;
+    private final Map<String, Set<String>> interfaces;
 
-    private HostClassIndex(Map<String, ClassFacts> classes) {
+    private HostClassIndex(
+            Map<String, ClassFacts> classes, Map<String, String> origins, Map<String, Set<String>> interfaces) {
         this.classes = Collections.unmodifiableMap(classes);
+        this.origins = Collections.unmodifiableMap(origins);
+        this.interfaces = Collections.unmodifiableMap(interfaces);
+    }
+
+    /** 两份宿主 jar 里同名 class 的字节码事实不一致：合并只能靠取舍，所以拒绝。 */
+    public static final class ConflictingClassException extends IllegalStateException {
+
+        private static final long serialVersionUID = 1L;
+
+        ConflictingClassException(String className, String firstOrigin, String secondOrigin) {
+            super("宿主类 " + className + " 同时出现在两份宿主源里且字节码事实不一致（" + firstOrigin + " / "
+                    + secondOrigin + "）；拒绝合并而不是静默选中一份");
+        }
     }
 
     /** 宿主的 class 字节码无法解析：建索引中止，而不是跳过该 class。 */
@@ -85,21 +115,43 @@ public final class HostClassIndex {
 
     /** 从宿主 jar 建索引；条目顺序不影响结果。 */
     public static HostClassIndex ofJar(Path jarPath) throws IOException {
-        Path jar = requirePath(jarPath, "jarPath");
+        return ofJars(List.of(jarPath));
+    }
+
+    /**
+     * 从一组宿主 jar 建一份合并索引（客户端索引 jar + {@code libraries} 下真正被宿主加载的 jar）。
+     *
+     * <p>合并判据是「同名类必须字节码事实完全一致」：同名但事实不同意味着两份 jar 不是同一代宿主字节码，
+     * 或者其中一份没按命名空间投影；那种情况下合并只能靠取舍，取舍会把错误埋进索引，所以直接抛
+     * {@link ConflictingClassException} 并写出两个来源。
+     *
+     * <p>每个类的来源记在 {@link #originOf} 里：诊断「这个类是从哪儿来的」不能靠猜。
+     */
+    public static HostClassIndex ofJars(List<Path> jarPaths) throws IOException {
+        Objects.requireNonNull(jarPaths, "宿主 jar 列表不得为空");
+        if (jarPaths.isEmpty()) {
+            throw new IllegalArgumentException("宿主 jar 列表不得为空");
+        }
         Map<String, ClassFacts> index = new TreeMap<>();
-        try (InputStream raw = Files.newInputStream(jar);
-                ZipInputStream zip = new ZipInputStream(raw)) {
-            ZipEntry entry = zip.getNextEntry();
-            while (entry != null) {
-                String name = entry.getName();
-                if (!entry.isDirectory() && name.endsWith(CLASS_SUFFIX) && !name.startsWith(JAR_METADATA_PREFIX)) {
-                    indexClass(readEntry(zip), name, index);
+        Map<String, String> origins = new TreeMap<>();
+        Map<String, Set<String>> interfaces = new TreeMap<>();
+        for (Path candidate : jarPaths) {
+            Path jar = requirePath(candidate, "jarPath");
+            String origin = jar.getFileName().toString();
+            try (InputStream raw = Files.newInputStream(jar);
+                    ZipInputStream zip = new ZipInputStream(raw)) {
+                ZipEntry entry = zip.getNextEntry();
+                while (entry != null) {
+                    String name = entry.getName();
+                    if (!entry.isDirectory() && name.endsWith(CLASS_SUFFIX) && !name.startsWith(JAR_METADATA_PREFIX)) {
+                        indexClass(readEntry(zip), name, origin, index, origins, interfaces);
+                    }
+                    zip.closeEntry();
+                    entry = zip.getNextEntry();
                 }
-                zip.closeEntry();
-                entry = zip.getNextEntry();
             }
         }
-        return new HostClassIndex(index);
+        return new HostClassIndex(index, origins, interfaces);
     }
 
     /** 从宿主 classes 目录（例如 {@code build/classes/java/test}）建索引；遍历顺序不影响结果。 */
@@ -109,15 +161,18 @@ public final class HostClassIndex {
             throw new IllegalArgumentException("宿主 classes 目录不存在或不是目录: " + root.getFileName());
         }
         Map<String, ClassFacts> index = new TreeMap<>();
+        Map<String, String> origins = new TreeMap<>();
+        Map<String, Set<String>> interfaces = new TreeMap<>();
+        String origin = root.getFileName().toString();
         try (Stream<Path> files = Files.walk(root)) {
             for (Path file : files.filter(Files::isRegularFile)
                     .filter(path -> path.getFileName().toString().endsWith(CLASS_SUFFIX))
                     .sorted()
                     .toList()) {
-                indexClass(Files.readAllBytes(file), relativeEntry(root, file), index);
+                indexClass(Files.readAllBytes(file), relativeEntry(root, file), origin, index, origins, interfaces);
             }
         }
-        return new HostClassIndex(index);
+        return new HostClassIndex(index, origins, interfaces);
     }
 
     /** 已索引的宿主类名（点分二进制名），升序。 */
@@ -151,30 +206,94 @@ public final class HostClassIndex {
         return facts(className).map(ClassFacts::methods);
     }
 
+    /**
+     * 该类字节码里声明的字段（{@code name+descriptor}）。
+     *
+     * @return 空 Optional 表示宿主里没有这个类；有类但没有字段时返回空集合
+     */
+    public Optional<Set<String>> declaredFields(String className) {
+        return facts(className).map(ClassFacts::fields);
+    }
+
+    /**
+     * 这个类的事实来自哪份宿主源（jar 文件名或 classes 目录名）。
+     *
+     * @return 空 Optional 表示宿主里没有这个类
+     */
+    public Optional<String> originOf(String className) {
+        return Optional.ofNullable(origins.get(normalizeClassName(className)));
+    }
+
+    /**
+     * 该类字节码里声明的直接接口（点分）。
+     *
+     * <p>接口是独立的一栏而不是塞进 {@link ClassFacts}：父类只有一条，接口有多条，而且注入目标经接口继承
+     * 解析是常态（{@code Level#method_8314} 这类成员声明在 {@code LevelAccessor} 一层的接口上）。
+     * 不索引接口，这类目标会被误判成「成员确实不存在」。
+     *
+     * @return 空 Optional 表示宿主里没有这个类；有类但没有直接接口时返回空集合
+     */
+    public Optional<Set<String>> declaredInterfaces(String className) {
+        return Optional.ofNullable(interfaces.get(normalizeClassName(className)));
+    }
+
+    /**
+     * 该类的全部直接父类型：直接父类（非 {@code java.lang.Object}）+ 全部直接接口。
+     *
+     * @return 空 Optional 表示宿主里没有这个类
+     */
+    public Optional<Set<String>> superTypes(String className) {
+        String name = normalizeClassName(className);
+        if (!classes.containsKey(name)) {
+            return Optional.empty();
+        }
+        Set<String> types = new TreeSet<>();
+        classes.get(name).superClassName().filter(superName -> !ROOT_CLASS_NAME.equals(superName)).ifPresent(types::add);
+        types.addAll(interfaces.getOrDefault(name, Set.of()));
+        return Optional.of(types);
+    }
+
     /** 确定性快照：类名升序，每个类的方法升序，均为不可变结构。 */
     public Map<String, ClassFacts> snapshot() {
         Map<String, ClassFacts> copy = new LinkedHashMap<>();
         for (Map.Entry<String, ClassFacts> entry : classes.entrySet()) {
             ClassFacts facts = entry.getValue();
-            copy.put(entry.getKey(), new ClassFacts(facts.superClassName(), new TreeSet<>(facts.methods())));
+            copy.put(
+                    entry.getKey(),
+                    new ClassFacts(
+                            facts.superClassName(), new TreeSet<>(facts.methods()), new TreeSet<>(facts.fields())));
         }
         return Collections.unmodifiableMap(copy);
     }
 
-    private static void indexClass(byte[] bytes, String origin, Map<String, ClassFacts> sink) {
+    private static void indexClass(
+            byte[] bytes,
+            String entryName,
+            String origin,
+            Map<String, ClassFacts> sink,
+            Map<String, String> origins,
+            Map<String, Set<String>> interfaces) {
         ClassReader reader;
         try {
             reader = new ClassReader(bytes);
         } catch (RuntimeException malformed) {
-            throw new CorruptClassException(origin, malformed);
+            throw new CorruptClassException(entryName, malformed);
         }
         ClassFactsCollector collector = new ClassFactsCollector();
         try {
             reader.accept(collector, FLAGS);
         } catch (RuntimeException malformed) {
-            throw new CorruptClassException(origin, malformed);
+            throw new CorruptClassException(entryName, malformed);
         }
-        sink.put(reader.getClassName().replace('/', '.'), collector.facts());
+        String className = reader.getClassName().replace('/', '.');
+        ClassFacts facts = collector.facts();
+        ClassFacts previous = sink.putIfAbsent(className, facts);
+        if (previous != null && !previous.equals(facts)) {
+            throw new ConflictingClassException(className, origins.get(className), origin);
+        }
+        origins.putIfAbsent(className, origin);
+        Set<String> declared = interfaces.computeIfAbsent(className, key -> new TreeSet<>());
+        declared.addAll(collector.interfaces());
     }
 
     private static byte[] readEntry(ZipInputStream zip) throws IOException {
@@ -204,6 +323,8 @@ public final class HostClassIndex {
     private static final class ClassFactsCollector extends ClassVisitor {
 
         private final Set<String> methods = new TreeSet<>();
+        private final Set<String> fields = new TreeSet<>();
+        private final Set<String> interfaces = new TreeSet<>();
         private String superClassName;
 
         ClassFactsCollector() {
@@ -212,8 +333,17 @@ public final class HostClassIndex {
 
         @Override
         public void visit(
-                int version, int access, String name, String signature, String superName, String[] interfaces) {
+                int version, int access, String name, String signature, String superName, String[] declaredInterfaces) {
             superClassName = superName == null ? null : superName.replace('/', '.');
+            if (declaredInterfaces != null) {
+                for (String declaredInterface : declaredInterfaces) {
+                    interfaces.add(declaredInterface.replace('/', '.'));
+                }
+            }
+        }
+
+        Set<String> interfaces() {
+            return interfaces;
         }
 
         @Override
@@ -223,8 +353,15 @@ public final class HostClassIndex {
             return null;
         }
 
+        @Override
+        public org.objectweb.asm.FieldVisitor visitField(
+                int access, String name, String descriptor, String signature, Object value) {
+            fields.add(name + ":" + descriptor);
+            return null;
+        }
+
         ClassFacts facts() {
-            return new ClassFacts(Optional.ofNullable(superClassName), methods);
+            return new ClassFacts(Optional.ofNullable(superClassName), methods, fields);
         }
     }
 }

@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * 注入计划解析入口：读一个 Mixin 类的字节码，把它的注入注解翻成 {@link InjectionPlan}。
@@ -21,13 +22,45 @@ import java.util.Objects;
  *       调用方不需要用 try/catch 才能处理失败。</li>
  *   <li><b>结果确定</b>。计划按 {@code targetClass → targetMethod → targetDescriptor → kind → handler → at}
  *       排序，拒绝按 {@code code → declaration → reason} 排序，与字节码里的声明顺序无关。</li>
+ *   <li><b>只管注入声明</b>。{@code @Shadow}/{@code @Unique}/{@code @Final} 这类声明注解与外部注解
+ *       （{@code @Nullable} 等）不是注入，跳过；injection 包里本层不支持的注解（{@code @ModifyConstant}、
+ *       {@code @WrapOperation} 等）仍然按未映射显式拒绝。判据见
+ *       {@link #isInjectionDeclaration(String)}。</li>
  * </ol>
  *
  * <p>能力边界（每条注解支持到哪一步）见同包 {@code package-info.java}。
  */
 public final class InjectionPlanParser {
 
+    /** 注入注解所在的命名空间：{@code @Inject}/{@code @Redirect}/{@code @ModifyArg} 等。 */
+    private static final String INJECTION_NAMESPACE = "Lorg/spongepowered/asm/mixin/injection/";
+
+    /** 生成式注解（{@code @Accessor}/{@code @Invoker}）的命名空间。 */
+    private static final String GEN_NAMESPACE = "Lorg/spongepowered/asm/mixin/gen/";
+
+    /** {@code @Overwrite} 不在 injection 包里，但它同样是一条注入声明。 */
+    private static final String OVERWRITE_DESCRIPTOR = "Lorg/spongepowered/asm/mixin/Overwrite;";
+
+    /**
+     * injection 包里不是注入注解、只能作为别的注解元素的类型：{@code @At} 与 {@code @Slice} 描述注入点，
+     * {@code @Desc}、{@code @Coerce}、{@code @Local}、{@code @Constant} 是选择器/局部变量说明。
+     * 它们出现在方法上不是注入声明，本层不该判成"未映射的注入注解"。
+     */
+    private static final Set<String> INJECTION_HELPERS = Set.of(
+            INJECTION_NAMESPACE + "At;",
+            INJECTION_NAMESPACE + "At$Shift;",
+            INJECTION_NAMESPACE + "At$Specifier;",
+            INJECTION_NAMESPACE + "Slice;",
+            INJECTION_NAMESPACE + "Desc;",
+            INJECTION_NAMESPACE + "Coerce;",
+            INJECTION_NAMESPACE + "Local;",
+            INJECTION_NAMESPACE + "Constant;",
+            INJECTION_NAMESPACE + "Unresolved;");
+
     private final Map<String, InjectionAnnotationParser> parsers;
+
+    /** 由别的通道承担的注入注解：不解析也不拒绝。 */
+    private final Set<String> delegated;
 
     /** 骨架自带的六个解析器：{@code @Inject}、{@code @Redirect}、{@code @Overwrite}、
      * {@code @ModifyArg}、{@code @ModifyVariable}、{@code @Accessor}。 */
@@ -38,7 +71,8 @@ public final class InjectionPlanParser {
                 new OverwriteParser(),
                 new ModifyArgParser(),
                 new ModifyVariableParser(),
-                new AccessorParser()));
+                new AccessorParser()),
+                Set.of());
     }
 
     /**
@@ -47,6 +81,18 @@ public final class InjectionPlanParser {
      * @throws IllegalArgumentException 同一个注解描述符注册了多个解析器
      */
     public InjectionPlanParser(List<InjectionAnnotationParser> registered) {
+        this(registered, Set.of());
+    }
+
+    /**
+     * 自定义解析器集合 + 交给别的通道承担的注解描述符。
+     *
+     * <p>{@code delegated} 里的注解在这一趟里既不解析也不拒绝：装配方（{@link InjectionEngine}）把
+     * 实参族 {@code @ModifyArg}/{@code @ModifyArgs}/{@code @ModifyVariable} 交给
+     * {@link dev.unimute.inject.arg.ArgInjectionParser}，本通道再报一次"未映射"就是重复记账。
+     * 委托关系由调用方显式给出，解析器自己不猜。
+     */
+    public InjectionPlanParser(List<InjectionAnnotationParser> registered, Set<String> delegated) {
         Map<String, InjectionAnnotationParser> byDescriptor = new LinkedHashMap<>();
         for (InjectionAnnotationParser parser : registered) {
             InjectionAnnotationParser previous = byDescriptor.put(parser.descriptor(), parser);
@@ -55,6 +101,7 @@ public final class InjectionPlanParser {
             }
         }
         this.parsers = Map.copyOf(byDescriptor);
+        this.delegated = Set.copyOf(delegated);
     }
 
     /**
@@ -89,10 +136,14 @@ public final class InjectionPlanParser {
                     "@Mixin 没有声明 value/targets，骨架不推断目标类"));
         }
         for (MixinScanner.Annotated annotation : scan.classLevel()) {
-            rejections.add(refuseUnmapped(scan.className(), annotation, "类级"));
+            if (isInjectionDeclaration(annotation.descriptor())) {
+                rejections.add(refuseUnmapped(scan.className(), annotation, "类级"));
+            }
         }
         for (MixinScanner.Annotated annotation : scan.fieldLevel()) {
-            rejections.add(refuseUnmapped(scan.className(), annotation, "字段级"));
+            if (isInjectionDeclaration(annotation.descriptor())) {
+                rejections.add(refuseUnmapped(scan.className(), annotation, "字段级"));
+            }
         }
 
         List<InjectionPlan> plans = new ArrayList<>();
@@ -105,6 +156,10 @@ public final class InjectionPlanParser {
                         scan.targetClasses(),
                         inventory);
                 for (MixinScanner.Annotated annotation : handler.annotations()) {
+                    if (!isInjectionDeclaration(annotation.descriptor())
+                            || delegated.contains(annotation.descriptor())) {
+                        continue;
+                    }
                     InjectionAnnotationParser parser = parsers.get(annotation.descriptor());
                     if (parser == null) {
                         rejections.add(refuseUnmapped(scan.className(), annotation, "方法级"));
@@ -123,13 +178,34 @@ public final class InjectionPlanParser {
         return new InjectionPlanResult.Accepted(sortedPlans(plans));
     }
 
+    /**
+     * 这个注解是不是一条注入声明。
+     *
+     * <p>注入层只对注入声明负责：{@code @Shadow}、{@code @Unique}、{@code @Final}、{@code @Mutable}
+     * 与外部注解（例如 {@code @Nullable}）都是声明或元数据，不是"往宿主里插入/替换什么"，
+     * 把它们判成未映射的注入注解会让每个真实 Mixin 类都被整类拒绝。
+     *
+     * <p>判据取自命名空间而不是注解名单：injection 包里、去掉 {@link #INJECTION_HELPERS} 之后剩下的
+     * 一律是注入声明（包括本层还不支持的 {@code @ModifyConstant}、{@code @WrapOperation} 等），
+     * 它们必须被显式拒绝，不能被当成"不认识就跳过"。{@code @Overwrite} 与 {@code gen} 包同类。
+     */
+    static boolean isInjectionDeclaration(String descriptor) {
+        if (OVERWRITE_DESCRIPTOR.equals(descriptor)) {
+            return true;
+        }
+        if (descriptor.startsWith(GEN_NAMESPACE)) {
+            return true;
+        }
+        return descriptor.startsWith(INJECTION_NAMESPACE) && !INJECTION_HELPERS.contains(descriptor);
+    }
+
     private static InjectionRejection refuseUnmapped(
             String mixinClass, MixinScanner.Annotated annotation, String level) {
         return new InjectionRejection(
                 InjectionRejectionCode.UNMAPPED_ANNOTATION,
                 mixinClass,
                 annotation.location(),
-                "v1 未映射的" + level + "注解 " + simpleName(annotation.descriptor()));
+                "v1 未映射的" + level + "注入注解 " + simpleName(annotation.descriptor()));
     }
 
     private static InjectionPlanResult refuseUnreadableClass(RuntimeException malformed) {

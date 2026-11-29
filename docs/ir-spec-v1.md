@@ -41,6 +41,8 @@ Java 侧的类型化模型是 `dev.unimute.ir.UmIr`，构造即校验必填字�
 | `/identity/id` | string | 必填 | 模组标识，沿用来源加载器命名空间规则（`[a-z0-9_-]{2,64}`） |
 | `/identity/version` | string | 必填 | 模组版本字符串，原样保留，不做语义解释 |
 | `/identity/name` | string?（可空） | 可选 | 展示名，无行为语义 |
+| `/identity/accessWideners` | array\<object\> | 可选 | 访问扩宽声明（AW），**生效字段**：每条 `declarations` 带 `modifier`（ACCESSIBLE/EXTENDABLE/MUTABLE）、`kind`（CLASS/METHOD/FIELD）与 `target`，宿主类加载器据此放宽访问 |
+| `/identity/ignoredKeys` | array\<string\> | 可选 | 模组级元数据里已识别但无语义的键（展示字段、ApiStatus 标注这类），按字典序留痕；与 `/mixinConfig/ignoredKeys` 分工不同 |
 
 ### origin —— 溯源
 
@@ -66,6 +68,9 @@ Java 侧的类型化模型是 `dev.unimute.ir.UmIr`，构造即校验必填字�
 | `/entrypoint/descriptor` | string | 必填 | JVM 方法描述符，例如 `()V` |
 | `/entrypoint/sourceInterface` | string?（可空） | 可选 | 来源加载器要求实现的接口，仅用于溯源 |
 | `/entrypoint/classEntry` | string | 必填 | 入口点类在制品内的条目路径 |
+| `/entrypoint/methodReference` | object | 可选 | `Class::method` 写法的入口点：`kind`（STATIC/INSTANCE）+ `descriptor`。缺失表示按 `sourceInterface` 契约解析 |
+| `/entrypoint/methodReference/kind` | enum(STATIC, INSTANCE) | 必填 | 调用形态：静态方法直接调用，实例方法先取单例再调用 |
+| `/entrypoint/methodReference/descriptor` | string | 必填 | 方法描述符，例如 `(Lnet/minecraft/client/MinecraftClient;)V` |
 | `/entrypoint/origin` | origin | 必填 | 溯源 |
 
 ### injectionTarget —— 注入目标
@@ -85,6 +90,8 @@ Java 侧的类型化模型是 `dev.unimute.ir.UmIr`，构造即校验必填字�
 | `/mixinClass/classEntry` | string | 必填 | Mixin 类在制品内的条目路径 |
 | `/mixinClass/side` | enum(CLIENT, SERVER, BOTH) | 必填 | 该类生效的侧别：`client` 清单 → CLIENT、`server` 清单 → SERVER、`mixins` 清单 → BOTH，再与 `fabric.mod.json#/mixins` 对象形式的 `environment` 求交；没有单侧声明时为 BOTH。只约束这一类，不改变模组级 `/side` |
 | `/mixinClass/injectionTargets` | array\<injectionTarget\> | 必填 | 按 targetClass、member、strategy 排序 |
+| `/mixinClass/optional` | boolean | 可选 | `@Pseudo` 声明的可选目标：目标类缺失时允许跳过 |
+| `/mixinClass/shadowMembers` | array\<string\> | 可选 | `@Shadow` 声明的成员（name+descriptor），只承载声明；运行期语义属注入层 |
 | `/mixinClass/origin` | origin | 必填 | 溯源，指向该 Mixin 在配置文件中的声明 |
 
 ### mixinConfig —— Mixin 配置文件

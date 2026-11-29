@@ -4,6 +4,7 @@ import dev.unimute.failure.Attribution;
 import dev.unimute.failure.FailureClassifier;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.failure.Refusals;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -26,6 +27,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
+import java.util.zip.ZipInputStream;
 import java.util.zip.ZipFile;
 
 /**
@@ -43,35 +46,71 @@ import java.util.zip.ZipFile;
  * </ol>
  *
  * <p>整包不经过 {@code Files.readAllBytes}：摘要按流计算，条目按条目读。
+ *
+ * <p>配额（条目数 / 单条目 / 整包 / 压缩比）是本加载器的策略上限，不是 JAR 规范要求，因此配额拒绝
+ * 一律归 {@code LOADER_DEFECT} 并在 detail 里写明“本加载器限额”；只有路径逃逸这类制品自身的规范违规
+ * 才归 {@code MOD_DEFECT}。
  */
 public final class SourceJar {
 
-    /** 单条目解压上限 16 MiB。 */
-    public static final int MAX_ENTRY_UNCOMPRESSED_BYTES = 16 * 1024 * 1024;
+    /**
+     * 单条目解压上限 32 MiB。真实语料里最大的单条目 3.88 MiB（create-fabric），素材包留足余量。
+     */
+    public static final int MAX_ENTRY_UNCOMPRESSED_BYTES = 32 * 1024 * 1024;
 
-    /** 整包解压总量上限 64 MiB。 */
-    public static final long MAX_ARCHIVE_UNCOMPRESSED_BYTES = 64L * 1024 * 1024;
+    /** 整包解压总量上限 256 MiB。真实语料里最大的整包 52.4 MiB（女仆），一个数量级的余量。 */
+    public static final long MAX_ARCHIVE_UNCOMPRESSED_BYTES = 256L * 1024 * 1024;
 
-    /** 中央目录条目数上限。 */
-    public static final int MAX_ENTRY_COUNT = 5000;
+    /** 中央目录条目数上限 40000。真实语料里最大的 24524 条（Steam n Rails）。 */
+    public static final int MAX_ENTRY_COUNT = 40000;
 
     /** 单条目压缩比上限：解压后字节数 / 压缩后字节数。 */
     public static final long MAX_COMPRESSION_RATIO = 200;
 
     /**
-     * 压缩比判定的绝对尺寸地板：解压后不超过 8 MiB 的条目不参与压缩比判定。
-     *
-     * <p>压缩比在地板之上才有区分度：合规的 1 MiB 描述文本（空白、重复字符、表格）压缩比轻松超过 200，
-     * 而它的绝对体积不到单条目上限的零头，按比例拒绝就是误杀。炸弹不会因此漏过——地板之上的
-     * {@link #MAX_ENTRY_UNCOMPRESSED_BYTES}（16 MiB）与 {@link #MAX_ARCHIVE_UNCOMPRESSED_BYTES}（64 MiB）
-     * 仍然按绝对字节数兜底，且展开时按实际读到的字节数复算。
+     * 压缩比只对解压后达到这个体量的条目生效。小条目（图标、单行配置）的压缩比天然可以远超 200，
+     * 对它们判压缩比属于误杀；压缩炸弹的杀伤力全部来自“小输入换大输出”的大条目。
      */
     public static final int COMPRESSION_RATIO_FLOOR_BYTES = 8 * 1024 * 1024;
 
+    public static final String CODE_ENTRY_COUNT_EXCEEDED = "ARTIFACT_ENTRY_COUNT_EXCEEDED";
     public static final String CODE_ENTRY_TOO_LARGE = "ARTIFACT_ENTRY_TOO_LARGE";
     public static final String CODE_ARCHIVE_LIMIT_EXCEEDED = "ARTIFACT_ARCHIVE_LIMIT_EXCEEDED";
     public static final String CODE_COMPRESSION_RATIO_EXCEEDED = "ARTIFACT_COMPRESSION_RATIO_EXCEEDED";
     public static final String CODE_ENTRY_PATH_ESCAPES = "ARTIFACT_ENTRY_PATH_ESCAPES";
+
+    /**
+     * 制品读不出来：不是 ZIP 容器，或 ZIP 结构本身损坏（半截包、中央目录不可解析）。
+     *
+     * <p>这两种情形都不能按「零条目」呈现——零条目会让下游报 {@code MOD_METADATA_MISSING}
+     * （「这个模组没写 fabric.mod.json」），那是把「我们没读到」说成「模组没写」的假阳性。
+     * 与配额不同：配额超限是我们不收，这里是制品自身不是合法容器，因此归 {@code MOD_DEFECT}。
+     */
+    public static final String CODE_ARTIFACT_UNREADABLE = "ARTIFACT_UNREADABLE";
+
+    /** 嵌套 jar 展开深度超限：同样是本加载器的策略上限，归 LOADER_DEFECT。 */
+    public static final String CODE_NESTED_TOO_DEEP = "ARTIFACT_NESTED_TOO_DEEP";
+
+    /**
+     * 嵌套 jar 的展开深度上限（外层制品本身的条目算第 0 层，直接子 jar 算第 1 层）。
+     * 真实语料实测最深 3 层（{@code create-fabric-6.0.8.1} 的 jar-in-jar 再套一层），上限放到 5 层留余量；
+     * 真正的兜底是共享的整包字节配额，深度上限只用来挡住「自相似的无限嵌套」这种病态输入，
+     * 因此它必须明显高于真实制品，否则就是拿策略上限误杀正常模组。
+     */
+    public static final int MAX_NESTED_DEPTH = 5;
+
+    private static final String[] NESTED_JAR_ROOTS = {"META-INF/jars/", "META-INF/jarjar/"};
+    private static final String NESTED_SEPARATOR = "!/";
+
+    /**
+     * 四条配额的上限值是我们自己的策略，不是 JAR 规范要求：超过它们的是“本加载器不收”，
+     * 不是“这个制品坏了”。因此配额拒绝一律归 LOADER_DEFECT（CLS-004），与路径穿越那种制品自身问题区分开。
+     */
+    private static final String QUOTA_COMPONENT = "artifact-quota-policy";
+    private static final String QUOTA_INVARIANT = "制品展开配额（条目数 " + MAX_ENTRY_COUNT + " / 单条目 "
+            + MAX_ENTRY_UNCOMPRESSED_BYTES + " 字节 / 整包 " + MAX_ARCHIVE_UNCOMPRESSED_BYTES + " 字节 / 压缩比 "
+            + MAX_COMPRESSION_RATIO + " 且仅对解压后 ≥ " + COMPRESSION_RATIO_FLOOR_BYTES
+            + " 字节的条目）是本加载器的策略上限；JAR 规范不设这些上限，超限只说明本加载器限额不允许它";
 
     private static final byte[] ZIP_LOCAL_FILE_HEADER = {0x50, 0x4B, 0x03, 0x04};
     private static final byte[] ZIP_EMPTY_ARCHIVE_HEADER = {0x50, 0x4B, 0x05, 0x06};
@@ -85,11 +124,25 @@ public final class SourceJar {
     private final String sha256;
     private final Map<String, byte[]> entries;
 
-    private SourceJar(String fileName, long sizeBytes, String sha256, Map<String, byte[]> entries) {
+    /** 视图的条目名前缀：根视图为空串，嵌套视图为 {@code 外层!/内层!/}。 */
+    private final String base;
+
+    /** 所有嵌套容器的身份（按制品内完整路径），各视图共享。 */
+    private final Map<String, ContainerIdentity> containers;
+
+    private SourceJar(
+            String fileName,
+            long sizeBytes,
+            String sha256,
+            Map<String, byte[]> entries,
+            String base,
+            Map<String, ContainerIdentity> containers) {
         this.fileName = fileName;
         this.sizeBytes = sizeBytes;
         this.sha256 = sha256;
         this.entries = entries;
+        this.base = base;
+        this.containers = containers;
     }
 
     /** 读取结果：要么是制品视图，要么是一条结构化拒绝记录。 */
@@ -119,14 +172,33 @@ public final class SourceJar {
     /**
      * 按配额与路径卫生读取制品：拒绝时不抛异常，返回携带拒绝码的记录。
      *
-     * @throws IOException 制品不存在、不可读或不是合法 ZIP 容器
+     * <p>两种「读不出来」都走结构化拒绝而不是异常或空条目：
+     * <ul>
+     *   <li>头部不是 ZIP 容器 → {@link #CODE_ARTIFACT_UNREADABLE}；
+     *   <li>ZIP 结构损坏（半截包、中央目录或条目不可解析）→ 同样 {@link #CODE_ARTIFACT_UNREADABLE}。
+     * </ul>
+     * 制品不存在、无权限这类环境问题仍然抛 {@link IOException}：那是环境故障，不该记成制品缺陷。
+     *
+     * @throws IOException 制品不存在或无法读取（环境故障）
      */
     public static Outcome read(Path jarPath) throws IOException {
         String fileName = jarPath.getFileName().toString();
         long sizeBytes = Files.size(jarPath);
         if (!isZipContainer(jarPath)) {
-            return new Outcome.Opened(new SourceJar(fileName, sizeBytes, sha256OfFile(jarPath), Map.of()));
+            return new Outcome.Refused(refuseUnreadable(
+                    fileName,
+                    "制品头部不是 ZIP 容器（本地文件头 50 4B 03 04 与空包头 50 4B 05 06 均不匹配），没有任何条目可展开"));
         }
+        try {
+            return readZip(jarPath, fileName, sizeBytes);
+        } catch (ZipException e) {
+            return new Outcome.Refused(refuseUnreadable(
+                    fileName,
+                    "ZIP 结构损坏，中央目录或条目不可解析（" + e.getMessage() + "）：半截 / 截断的制品不按零条目处理"));
+        }
+    }
+
+    private static Outcome readZip(Path jarPath, String fileName, long sizeBytes) throws IOException {
         try (ZipFile zip = new ZipFile(jarPath.toFile(), StandardCharsets.UTF_8)) {
             List<ZipEntry> stored = new ArrayList<>();
             Enumeration<? extends ZipEntry> enumeration = zip.entries();
@@ -139,43 +211,217 @@ public final class SourceJar {
             }
             String sha256 = sha256OfFile(jarPath);
             Map<String, byte[]> contents = new LinkedHashMap<>();
-            long readTotal = 0;
-            for (ZipEntry entry : stored) {
+            OpenBudget open = new OpenBudget();
+            Optional<LoadRefusal> refusal = unpackEntries(fileName, zip, "", stored, contents, open);
+            if (refusal.isPresent()) {
+                return new Outcome.Refused(refusal.get());
+            }
+            return new Outcome.Opened(new SourceJar(fileName, sizeBytes, sha256, contents, "", open.containers));
+        }
+    }
+
+    /** 展开过程中的共享预算：嵌套层与外层用同一份，嵌套 jar 的内容一样计进条目数与总字节数。 */
+    private static final class OpenBudget {
+        private long readTotal;
+        private int entryCount;
+
+        /**
+         * 嵌套容器的身份（解压后字节数 + 摘要）。容器本身不留在 contents 里：它的内容已经被展开成
+         * 独立条目，再留一份既把同一批字节记两次配额，也白占一倍内存。
+         */
+        private final Map<String, ContainerIdentity> containers = new LinkedHashMap<>();
+    }
+
+    /** 嵌套容器的身份：视图要用它报 sizeBytes / sha256。 */
+    private record ContainerIdentity(long sizeBytes, String sha256) {}
+
+    /** 展开一层容器的条目；遇到嵌套 jar 时递归展开，预算与路径前缀一起带下去。 */
+    private static Optional<LoadRefusal> unpackEntries(
+            String fileName,
+            ZipFile zip,
+            String prefix,
+            List<ZipEntry> stored,
+            Map<String, byte[]> contents,
+            OpenBudget open)
+            throws IOException {
+        for (ZipEntry entry : stored) {
+            if (entry.isDirectory()) {
+                continue;
+            }
+            ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+            long entryBytes = 0;
+            try (InputStream in = zip.getInputStream(entry)) {
+                byte[] chunk = new byte[READ_CHUNK];
+                int count = in.read(chunk);
+                while (count != -1) {
+                    entryBytes += count;
+                    if (entryBytes > MAX_ENTRY_UNCOMPRESSED_BYTES) {
+                        return Optional.of(refuseQuota(
+                                fileName,
+                                CODE_ENTRY_TOO_LARGE,
+                                prefix + entry.getName(),
+                                "条目 " + prefix + entry.getName() + " 实际解压已超过 " + entryBytes
+                                        + " 字节，超过本加载器限额 " + MAX_ENTRY_UNCOMPRESSED_BYTES
+                                        + " 字节，中央目录声明值不可信"));
+                    }
+                    if (open.readTotal + entryBytes > MAX_ARCHIVE_UNCOMPRESSED_BYTES) {
+                        return Optional.of(refuseQuota(
+                                fileName,
+                                CODE_ARCHIVE_LIMIT_EXCEEDED,
+                                prefix + entry.getName(),
+                                "解压到这里已累计 " + (open.readTotal + entryBytes) + " 字节，超过本加载器限额 "
+                                        + MAX_ARCHIVE_UNCOMPRESSED_BYTES + " 字节，拒绝继续展开"));
+                    }
+                    buffer.write(chunk, 0, count);
+                    count = in.read(chunk);
+                }
+            }
+            byte[] content = buffer.toByteArray();
+            open.entryCount++;
+            if (open.entryCount > MAX_ENTRY_COUNT) {
+                return Optional.of(refuseQuota(
+                        fileName,
+                        CODE_ENTRY_COUNT_EXCEEDED,
+                        prefix + entry.getName(),
+                        "展开到 " + prefix + entry.getName() + " 时中央目录条目数已超过本加载器限额 " + MAX_ENTRY_COUNT
+                                + "，拒绝继续展开"));
+            }
+            contents.put(prefix + entry.getName(), content);
+            if (isNestedJar(entry.getName())) {
+                open.containers.put(prefix + entry.getName(), new ContainerIdentity(content.length, sha256Of(content)));
+                Optional<LoadRefusal> nested =
+                        unpackNestedJar(fileName, prefix + entry.getName(), content, contents, open, 1);
+                if (nested.isPresent()) {
+                    return nested;
+                }
+            } else {
+                open.readTotal += entryBytes;
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * 展开一个嵌套 jar。与外层同一套配额：条目数、单条目字节、总字节都记在同一条预算上，
+     * 因此「外层小、内层大」的压缩炸弹同样在超限处被拦下。
+     */
+    private static Optional<LoadRefusal> unpackNestedJar(
+            String fileName,
+            String nestedPath,
+            byte[] bytes,
+            Map<String, byte[]> contents,
+            OpenBudget open,
+            int depth) {
+        String prefix = nestedPath + NESTED_SEPARATOR;
+        int entriesSeen = 0;
+        if (!looksLikeZip(bytes)) {
+            return Optional.of(refuseUnreadable(
+                    fileName,
+                    "嵌套 jar " + nestedPath + " 的头部不是 ZIP 容器（本地文件头 50 4B 03 04 与空包头 50 4B 05 06 均不匹配），"
+                            + "没有任何条目可展开"));
+        }
+        try (ZipInputStream nested = new ZipInputStream(new ByteArrayInputStream(bytes), StandardCharsets.UTF_8)) {
+            ZipEntry entry;
+            while ((entry = nested.getNextEntry()) != null) {
                 if (entry.isDirectory()) {
                     continue;
                 }
+                String name = entry.getName();
+                if (escapesArtifactRoot(name)) {
+                    return Optional.of(refuse(
+                            fileName,
+                            CODE_ENTRY_PATH_ESCAPES,
+                            prefix + name,
+                            "嵌套 jar 的条目 " + prefix + name
+                                    + " 可以逃出制品根目录（../、绝对路径、盘符或反斜杠），拒绝展开"));
+                }
                 ByteArrayOutputStream buffer = new ByteArrayOutputStream();
                 long entryBytes = 0;
-                try (InputStream in = zip.getInputStream(entry)) {
-                    byte[] chunk = new byte[READ_CHUNK];
-                    int count = in.read(chunk);
-                    while (count != -1) {
-                        entryBytes += count;
-                        if (entryBytes > MAX_ENTRY_UNCOMPRESSED_BYTES) {
-                            return new Outcome.Refused(refuse(
-                                    fileName,
-                                    CODE_ENTRY_TOO_LARGE,
-                                    entry.getName(),
-                                    "条目 " + entry.getName() + " 实际解压已超过 " + entryBytes + " 字节，超过单条目上限 "
-                                            + MAX_ENTRY_UNCOMPRESSED_BYTES + " 字节，中央目录声明值不可信"));
-                        }
-                        if (readTotal + entryBytes > MAX_ARCHIVE_UNCOMPRESSED_BYTES) {
-                            return new Outcome.Refused(refuse(
-                                    fileName,
-                                    CODE_ARCHIVE_LIMIT_EXCEEDED,
-                                    entry.getName(),
-                                    "解压到这里已累计 " + (readTotal + entryBytes) + " 字节，超过整包上限 "
-                                            + MAX_ARCHIVE_UNCOMPRESSED_BYTES + " 字节，拒绝继续展开"));
-                        }
-                        buffer.write(chunk, 0, count);
-                        count = in.read(chunk);
+                byte[] chunk = new byte[READ_CHUNK];
+                int count = nested.read(chunk);
+                while (count != -1) {
+                    entryBytes += count;
+                    if (entryBytes > MAX_ENTRY_UNCOMPRESSED_BYTES) {
+                        return Optional.of(refuseQuota(
+                                fileName,
+                                CODE_ENTRY_TOO_LARGE,
+                                prefix + name,
+                                "嵌套条目 " + prefix + name + " 实际解压已超过 " + entryBytes
+                                        + " 字节，超过本加载器限额 " + MAX_ENTRY_UNCOMPRESSED_BYTES + " 字节"));
                     }
+                    if (open.readTotal + entryBytes > MAX_ARCHIVE_UNCOMPRESSED_BYTES) {
+                        return Optional.of(refuseQuota(
+                                fileName,
+                                CODE_ARCHIVE_LIMIT_EXCEEDED,
+                                prefix + name,
+                                "含嵌套 jar 在内已累计解压 " + (open.readTotal + entryBytes)
+                                        + " 字节，超过本加载器限额 " + MAX_ARCHIVE_UNCOMPRESSED_BYTES
+                                        + " 字节，拒绝继续展开"));
+                    }
+                    buffer.write(chunk, 0, count);
+                    count = nested.read(chunk);
                 }
-                contents.put(entry.getName(), buffer.toByteArray());
-                readTotal += entryBytes;
+                byte[] content = buffer.toByteArray();
+                entriesSeen++;
+                if (entriesSeen > MAX_ENTRY_COUNT) {
+                    return Optional.of(refuseQuota(
+                            fileName,
+                            CODE_ENTRY_COUNT_EXCEEDED,
+                            prefix + name,
+                            "嵌套容器 " + nestedPath + " 的中央目录条目数已超过本加载器限额 " + MAX_ENTRY_COUNT
+                                    + "，拒绝继续展开"));
+                }
+                contents.put(prefix + name, content);
+                if (isNestedJar(name)) {
+                    if (depth + 1 > MAX_NESTED_DEPTH) {
+                        return Optional.of(refuseQuota(
+                                fileName,
+                                CODE_NESTED_TOO_DEEP,
+                                prefix + name,
+                                "嵌套 jar 已展开到第 " + (depth + 1) + " 层，超过本加载器限额 " + MAX_NESTED_DEPTH + " 层"));
+                    }
+                    open.containers.put(prefix + name, new ContainerIdentity(content.length, sha256Of(content)));
+                    Optional<LoadRefusal> deeper =
+                            unpackNestedJar(fileName, prefix + name, content, contents, open, depth + 1);
+                    if (deeper.isPresent()) {
+                        return deeper;
+                    }
+                } else {
+                    open.readTotal += entryBytes;
+                }
             }
-            return new Outcome.Opened(new SourceJar(fileName, sizeBytes, sha256, contents));
+        } catch (ZipException e) {
+            return Optional.of(refuseUnreadable(
+                    fileName, "嵌套 jar " + nestedPath + " 结构损坏，不是可解析的 ZIP（" + e.getMessage() + "）"));
+        } catch (IOException e) {
+            return Optional.of(refuseUnreadable(fileName, "嵌套 jar " + nestedPath + " 无法读取（" + e.getMessage() + "）"));
         }
+        return Optional.empty();
+    }
+
+    /** ZIP 魔数判定：与 {@link #isZipContainer(Path)} 同一套头，作用于内存里的字节。 */
+    private static boolean looksLikeZip(byte[] bytes) {
+        if (bytes.length < ZIP_LOCAL_FILE_HEADER.length) {
+            return false;
+        }
+        byte[] head = Arrays.copyOf(bytes, ZIP_LOCAL_FILE_HEADER.length);
+        if (Arrays.equals(head, ZIP_LOCAL_FILE_HEADER)) {
+            return true;
+        }
+        return bytes.length >= ZIP_EMPTY_ARCHIVE_HEADER.length
+                && Arrays.equals(Arrays.copyOf(bytes, ZIP_EMPTY_ARCHIVE_HEADER.length), ZIP_EMPTY_ARCHIVE_HEADER);
+    }
+
+    private static boolean isNestedJar(String name) {
+        if (!name.endsWith(".jar")) {
+            return false;
+        }
+        for (String root : NESTED_JAR_ROOTS) {
+            if (name.startsWith(root)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -195,11 +441,11 @@ public final class SourceJar {
     /** 只看中央目录的判定：条目数、路径卫生、声明尺寸、声明压缩比、声明解压总量。 */
     private static Optional<LoadRefusal> metadataRefusal(String fileName, List<ZipEntry> stored) {
         if (stored.size() > MAX_ENTRY_COUNT) {
-            return Optional.of(refuse(
+            return Optional.of(refuseQuota(
                     fileName,
-                    CODE_ARCHIVE_LIMIT_EXCEEDED,
+                    CODE_ENTRY_COUNT_EXCEEDED,
                     "中央目录条目数 " + stored.size(),
-                    "中央目录条目数 " + stored.size() + " 超过上限 " + MAX_ENTRY_COUNT + "，拒绝按整包展开"));
+                    "中央目录条目数 " + stored.size() + " 超过本加载器限额 " + MAX_ENTRY_COUNT + "，拒绝按整包展开"));
         }
         long declaredTotal = 0;
         for (ZipEntry entry : stored) {
@@ -215,30 +461,31 @@ public final class SourceJar {
             }
             long declared = entry.getSize();
             if (declared > MAX_ENTRY_UNCOMPRESSED_BYTES) {
-                return Optional.of(refuse(
+                return Optional.of(refuseQuota(
                         fileName,
                         CODE_ENTRY_TOO_LARGE,
                         entry.getName(),
-                        "条目 " + entry.getName() + " 声明解压后 " + declared + " 字节，超过单条目上限 "
+                        "条目 " + entry.getName() + " 声明解压后 " + declared + " 字节，超过本加载器限额 "
                                 + MAX_ENTRY_UNCOMPRESSED_BYTES + " 字节"));
             }
             if (compressionRatioExceeded(declared, entry.getCompressedSize())) {
-                return Optional.of(refuse(
+                return Optional.of(refuseQuota(
                         fileName,
                         CODE_COMPRESSION_RATIO_EXCEEDED,
                         entry.getName(),
                         "条目 " + entry.getName() + " 解压 " + declared + " 字节只占压缩后 " + entry.getCompressedSize()
-                                + " 字节，超过压缩比上限 " + MAX_COMPRESSION_RATIO));
+                                + " 字节，超过本加载器限额（压缩比 " + MAX_COMPRESSION_RATIO + "，对解压后 ≥ "
+                                + COMPRESSION_RATIO_FLOOR_BYTES + " 字节的条目生效）"));
             }
             if (declared > 0) {
                 declaredTotal += declared;
             }
             if (declaredTotal > MAX_ARCHIVE_UNCOMPRESSED_BYTES) {
-                return Optional.of(refuse(
+                return Optional.of(refuseQuota(
                         fileName,
                         CODE_ARCHIVE_LIMIT_EXCEEDED,
                         "中央目录声明解压总量",
-                        "中央目录声明解压总量已累计 " + declaredTotal + " 字节，超过整包上限 "
+                        "中央目录声明解压总量已累计 " + declaredTotal + " 字节，超过本加载器限额 "
                                 + MAX_ARCHIVE_UNCOMPRESSED_BYTES + " 字节"));
             }
         }
@@ -246,9 +493,9 @@ public final class SourceJar {
     }
 
     /**
-     * 内容是否 ZIP 容器。不是 ZIP 的制品按零条目呈现，这是 {@code dev.unimute.host.LoaderMain} 已声明的判决形态：
-     * 非 zip 属于「制品有问题」而不是 IO 故障，由 {@code LoaderPipeline} 以缺少元数据的码拒绝；这里若抛
-     * IO 异常就把一次拒绝变成了环境错误。
+     * 内容是否 ZIP 容器。只读四个字节的本地文件头：{@link #ZIP_LOCAL_FILE_HEADER} 与
+     * {@link #ZIP_EMPTY_ARCHIVE_HEADER} 之外的一律判「不是容器」，由 {@link #read(Path)} 以
+     * {@link #CODE_ARTIFACT_UNREADABLE} 结构化拒绝，不再按零条目呈现。
      */
     private static boolean isZipContainer(Path jarPath) throws IOException {
         byte[] header = new byte[ZIP_LOCAL_FILE_HEADER.length];
@@ -280,7 +527,7 @@ public final class SourceJar {
     }
 
     private static boolean compressionRatioExceeded(long uncompressed, long compressed) {
-        if (uncompressed <= COMPRESSION_RATIO_FLOOR_BYTES) {
+        if (uncompressed < COMPRESSION_RATIO_FLOOR_BYTES) {
             return false;
         }
         if (compressed <= 0) {
@@ -289,6 +536,15 @@ public final class SourceJar {
         return uncompressed > MAX_COMPRESSION_RATIO * compressed;
     }
 
+    /**
+     * 制品自身不是可解析的容器：证据指向制品，归 MOD_DEFECT，归因严格性同路径逃逸。
+     * detail 里不出现「本加载器限额」，因为这不是我们的策略上限问题。
+     */
+    private static LoadRefusal refuseUnreadable(String fileName, String detail) {
+        return refuse(fileName, CODE_ARTIFACT_UNREADABLE, fileName, detail);
+    }
+
+    /** 制品自身的问题（路径逃逸）：定位到制品内部，归 MOD_DEFECT。 */
     private static LoadRefusal refuse(String fileName, String code, String location, String detail) {
         return Refusals.refuse(new FailureClassifier.Draft(
                 code,
@@ -296,6 +552,30 @@ public final class SourceJar {
                 REFUSAL_CLAUSE,
                 detail,
                 new Attribution.SingleModArtifact(fileName, ARTIFACT_SPEC, List.of(location))));
+    }
+
+    /**
+     * 配额超限：上限值是我们定的，制品本身没有违反 JAR 规范，因此归 LOADER_DEFECT，
+     * 与“这个制品坏了”分开记；detail 里明写“本加载器限额”，审计者不必回读常量。
+     */
+    private static LoadRefusal refuseQuota(String fileName, String code, String location, String detail) {
+        return Refusals.refuse(new FailureClassifier.Draft(
+                code,
+                fileName,
+                REFUSAL_CLAUSE,
+                detail + "（本加载器限额，不是 JAR 规范要求）",
+                new Attribution.LoaderInternal(QUOTA_COMPONENT, QUOTA_INVARIANT, true)));
+    }
+
+    /** 嵌套容器的摘要：它的字节已经在内存里（外层展开时读入过），直接算。 */
+    private static String sha256Of(byte[] bytes) {
+        MessageDigest digest;
+        try {
+            digest = MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("运行环境缺少 SHA-256 实现", e);
+        }
+        return HexFormat.of().formatHex(digest.digest(bytes));
     }
 
     /** 摘要按流计算，不把整包读进内存。 */
@@ -325,19 +605,85 @@ public final class SourceJar {
     }
 
     public boolean has(String entry) {
-        return entries.containsKey(entry);
+        return entries.containsKey(base + entry);
     }
 
     /** 缺失即抛出：调用方必须把它转成拒绝记录，不能当成“空内容”。 */
     public byte[] requireEntry(String entry) {
-        byte[] bytes = entries.get(entry);
+        byte[] bytes = entries.get(base + entry);
         if (bytes == null) {
             throw new NoSuchElementException("制品 " + fileName + " 缺少条目: " + entry);
         }
         return bytes;
     }
 
+    /**
+     * 当前视图自己的条目名（不含目录，也不含嵌套容器的内部条目）。嵌套内容的入口是
+     * {@link #nestedJars()} 加 {@link #sub(String)}：两层混在一张表里会让「这个制品有多少条目」
+     * 随嵌套层数变化，那既不是制品的中央目录事实，也不是本视图的事实。
+     */
     public Set<String> entryNames() {
-        return new TreeSet<>(entries.keySet());
+        Set<String> names = new TreeSet<>();
+        for (String name : entries.keySet()) {
+            if (!name.startsWith(base)) {
+                continue;
+            }
+            String relative = name.substring(base.length());
+            if (relative.contains(NESTED_SEPARATOR)) {
+                continue;
+            }
+            names.add(relative);
+        }
+        return names;
+    }
+
+    /**
+     * 制品里出现的嵌套 jar 全名（相对当前视图，按字典序）。只报容器本身，不报它内部的条目。
+     * 调用方据此逐个 {@link #sub(String)} 出视图，再判断它到底是不是一个模组。
+     */
+    public List<String> nestedJars() {
+        List<String> found = new ArrayList<>();
+        for (String name : entries.keySet()) {
+            if (!name.startsWith(base)) {
+                continue;
+            }
+            String relative = name.substring(base.length());
+            if (relative.contains(NESTED_SEPARATOR)) {
+                continue;
+            }
+            if (isNestedJar(relative)) {
+                found.add(relative);
+            }
+        }
+        found.sort(java.util.Comparator.naturalOrder());
+        return List.copyOf(found);
+    }
+
+    /**
+     * 以某个嵌套 jar 为根的视图：条目名去掉容器前缀，既有转换器逻辑原样可用；
+     * {@code fileName} 保留容器路径（{@code outer.jar!/nested.jar}），拒绝记录与证据才指得准。
+     */
+    public Optional<SourceJar> sub(String nestedJarPath) {
+        String container = base + nestedJarPath + NESTED_SEPARATOR;
+        boolean present = false;
+        for (String name : entries.keySet()) {
+            if (name.startsWith(container)) {
+                present = true;
+                break;
+            }
+        }
+        if (!present) {
+            return Optional.empty();
+        }
+        ContainerIdentity identity = containers.get(base + nestedJarPath);
+        long nestedSize = identity == null ? sizeBytes : identity.sizeBytes();
+        String nestedSha = identity == null ? sha256 : identity.sha256();
+        return Optional.of(new SourceJar(
+                fileName + NESTED_SEPARATOR + nestedJarPath, nestedSize, nestedSha, entries, container, containers));
+    }
+
+    /** 视图内条目名 → 制品内完整路径（嵌套层用 {@code !/} 连接）。 */
+    public String qualify(String entry) {
+        return base + entry;
     }
 }

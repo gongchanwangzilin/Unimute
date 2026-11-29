@@ -222,6 +222,25 @@ public final class GapLedger {
         return new Reconciliation(carried + gaps.size(), carried, gaps.size());
     }
 
+    /**
+     * 逐个列出被忽略的 Mixin 配置键：{@code <配置>#<键>}。
+     *
+     * <p>{@code MixinConfig.ignoredKeys} 的 javadoc 写的是「必须逐条留痕」，但留痕得有读者——
+     * 这个方法是它的唯一读者入口：报表/PASS 行把它原样列出来，读者才知道哪些键我们认了但没搬运。
+     * 忽略键不是缺口（它们确实不改变注入集合），但它属于「我们没做」的清单，不许只写不读。
+     */
+    public static List<String> ignoredConfigKeys(UmIr.Mod ir) {
+        Objects.requireNonNull(ir, "ir");
+        List<String> lines = new ArrayList<>();
+        for (UmIr.MixinConfig config : ir.mixins()) {
+            for (String key : config.ignoredKeys()) {
+                lines.add(config.configEntry() + "#" + key);
+            }
+        }
+        lines.sort(Comparator.naturalOrder());
+        return List.copyOf(lines);
+    }
+
     /** 按码聚合的计数，供报告与日志打印；空集合给空表。 */
     public static Map<String, Integer> countByCode(List<CapabilityGap> gaps) {
         Map<String, Integer> counts = new LinkedHashMap<>(CapabilityGap.countByCode(gaps));

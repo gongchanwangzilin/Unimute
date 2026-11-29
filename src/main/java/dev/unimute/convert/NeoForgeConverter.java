@@ -169,6 +169,11 @@ public final class NeoForgeConverter {
             public GapLedger.Reconciliation reconciliation() {
                 return GapLedger.reconcile(ir, gaps);
             }
+
+            /** 被忽略的 Mixin 配置键（{@code <配置>#<键>}），供 PASS 行逐条列出。 */
+            public List<String> ignoredConfigKeys() {
+                return GapLedger.ignoredConfigKeys(ir);
+            }
         }
 
         record Refused(LoadRefusal refusal, Optional<UmIr.Mod> auditIr) implements Outcome {}

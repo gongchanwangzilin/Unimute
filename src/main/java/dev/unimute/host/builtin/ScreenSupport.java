@@ -144,7 +144,7 @@ final class ScreenSupport {
      * 打死客户端（玩家看到的是「点一下就保存世界然后退出」）。
      */
     static Method declaredMethod(Class<?> owner, String name, Class<?>... parameters) {
-        for (Class<?> type = owner; type != null; type = type.getSuperclass()) {
+        for (Class<?> type : MemberResolver.chain(owner)) {
             for (Method candidate : type.getDeclaredMethods()) {
                 if (!name.equals(candidate.getName())
                         || !java.util.Arrays.equals(candidate.getParameterTypes(), parameters)) {

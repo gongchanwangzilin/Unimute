@@ -331,6 +331,14 @@ public final class LoaderMain {
         for (String debt : pipeline.unmappedDebts()) {
             out.println("DEBT " + debt);
         }
+        // 逐件一行：缺口必须能分到件上，否则「缺口件不进分子」这条口径在整组的 stdout 上执行不了
+        // （此前只有 tally 里的总数 11，谁带着那 11 条要再猜一次）。
+        for (LoaderPipeline.ArtifactOutcome outcome : pipeline.artifactOutcomes()) {
+            out.println("artifact mod=" + (outcome.modIds().isEmpty() ? "-" : String.join(",", outcome.modIds()))
+                    + " gaps=" + outcome.debts().size()
+                    + " refused=" + outcome.refusals().size()
+                    + " file=" + outcome.artifact());
+        }
         if (strict && !pipeline.unmappedDebts().isEmpty()) {
             // 严格模式是我们自己验收时「有债就停」的开关，不是默认行为：默认带着缺口继续加载、逐条打印，
             // 玩家自己决定要不要冒险，但知情权不能省。

@@ -32,6 +32,21 @@ public record HostFailure(String code, String subject, String clause, String det
     /** 模组类的静态初始化器抛了异常。 */
     public static final String MOD_CLASS_INIT_FAILED = "MOD_CLASS_INIT_FAILED";
     /**
+     * 类集合里有这个名字，却顺着登记它的那个容器读不出字节（读取口缺失或容器拒绝该条目）。
+     *
+     * <p>归 {@code LOADER_DEFECT}：条目与读取口都是我们自己装配出来的两份视图，它们对不上是我们的事，
+     * 与模组写什么无关。此前这条走的是裸 {@code IllegalStateException}，一路冒到进程边界被记成
+     * {@code GAME_MAIN_THREW}——一个模组的类读不出来把整场启动杀了。
+     */
+    public static final String MOD_CLASS_BYTES_UNREADABLE = "MOD_CLASS_BYTES_UNREADABLE";
+    /**
+     * 入口点执行器里逃出了一条没有被分类的异常：既不是我们已知的失败形态（{@link HostFailure}），
+     * 也不是模组自己抛的（那会被包成 {@code ENTRYPOINT_INVOCATION_FAILED}）。
+     *
+     * <p>归 {@code LOADER_DEFECT}，并且**只停这个模组**：模组级的失败不许升级成整场启动失败。
+     */
+    public static final String ENTRYPOINT_UNEXPECTED_FAILURE = "ENTRYPOINT_UNEXPECTED_FAILURE";
+    /**
      * 模组要调用的成员在我们提供的垫片类型上不存在（{@code NoSuchMethodError} / {@code NoSuchFieldError} /
      * {@code AbstractMethodError}，且被点名的 owner 是 {@code net.minecraftforge.*} / {@code net.fabricmc.*} /
      * {@code org.spongepowered.*} 这些我们作答的类型）。

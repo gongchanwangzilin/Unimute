@@ -54,14 +54,16 @@ public final class ModList {
 
         private ForgeContainers() {}
 
+        /**
+         * 投影成 Forge 侧的容器。
+         *
+         * <p>取 {@code ForgeModContainers.forMod(...)} 而不是在这里匿名实现一个 {@link ModContainer}：
+         * 容器句柄必须<b>一个模组一个实例</b>，模组之间比较容器身份（{@code ==} 或 {@code equals}）时
+         * 必须拿到同一个对象；两处各造一个，比较结果就取决于谁先调用。同理也解释了为什么这里不再写
+         * {@code new ModContainer() { ... }}：抽象类一旦有状态与抽象方法，匿名子类就会长出第二份实现。
+         */
         static ModContainer wrap(net.fabricmc.loader.api.ModContainer container) {
-            String modId = container.getMetadata().getId();
-            return new ModContainer() {
-                @Override
-                public String getModId() {
-                    return modId;
-                }
-            };
+            return dev.unimute.host.shims.ForgeModContainers.forMod(container.getMetadata().getId());
         }
     }
 }

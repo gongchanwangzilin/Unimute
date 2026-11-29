@@ -4,7 +4,8 @@ import java.util.function.Consumer;
 
 /**
  * 事件总线接口（对标 Forge 1.20.1 / 47.4.x 的 {@code net.minecraftforge.eventbus.api.IEventBus}，
- * 逐条按 {@code eventbus-6.0.5.jar} 的 {@code javap -p} 原文对齐）。
+ * 逐条按 {@code eventbus-6.2.33.jar} 的 {@code javap -p} 原文对齐；6.2.33 是 Forge 47.4.28 版本清单里
+ * 实际随包的那一版，比 6.0.5 多 {@code fire} 两个默认方法）。
  *
  * <p>上游的公开面（原样抄下来，不按我们的语料裁剪）：
  * <pre>
@@ -20,6 +21,8 @@ import java.util.function.Consumer;
  * public abstract void unregister(java.lang.Object);
  * public abstract boolean post(Event);
  * public abstract boolean post(Event, IEventBusInvokeDispatcher);
+ * public default &lt;T extends Event&gt; T fire(T);
+ * public default &lt;T extends Event&gt; T fire(T, IEventBusInvokeDispatcher);
  * public abstract void shutdown();
  * public abstract void start();
  * </pre>
@@ -85,9 +88,19 @@ public interface IEventBus {
     /** 启动总线。同上。 */
     void start();
 
-    /** 兼容旧写的对象形态（我们保留它，因为部分模组按 {@code Object} 描述符调用）。 */
-    default void addListener(EventPriority priority, Object listener) {
-        throw new UnsupportedOperationException(
-                "本加载器不支持「按对象直接挂监听器」，只支持 Consumer 形态与 @SubscribeEvent 登记: " + listener);
+    /**
+     * 投递并返回同一事件（上游 6.2.33 的默认方法：{@code post(event); return event;}）。
+     *
+     * <p>它本身没有额外逻辑，所以照着实现；真正未实现的是 {@link #post(Event)}。
+     */
+    default <T extends Event> T fire(T event) {
+        post(event);
+        return event;
+    }
+
+    /** 带调度器的投递，同样原样返回事件（上游字节码：{@code post(event, dispatcher)} 然后 {@code areturn}）。 */
+    default <T extends Event> T fire(T event, IEventBusInvokeDispatcher dispatcher) {
+        post(event, dispatcher);
+        return event;
     }
 }

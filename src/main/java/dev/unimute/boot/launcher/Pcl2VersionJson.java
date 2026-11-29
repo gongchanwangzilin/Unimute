@@ -53,6 +53,24 @@ public final class Pcl2VersionJson {
     /** 入口 jar 相对 {@code libraries/} 的路径，与 {@link #ENTRY_LIBRARY} 的 maven 约定一致。 */
     public static final String ENTRY_LIBRARY_PATH = "dev/unimute/unimute-boot/0.1.0/unimute-boot-0.1.0.jar";
 
+    /**
+     * 加载器内部件的坐标前缀：这些 jar 只当参考数据（读描述符、读 API 签名），
+     * <b>不进运行期 classpath</b>——那类类型由我们自己的垫片作答（唯一主导原则）。
+     * 带进别名就等于「让 PCL2 用 Forge 的启动器起游戏」，那是缺陷不是兼容。
+     */
+    private static final List<String> LOADER_INTERNAL_PREFIXES = List.of(
+            "cpw.mods:", "net.minecraftforge:", "org.spongepowered:", "de.oceanlabs.mcp:", "com.axolotl.");
+
+    /** JVM 参数里一旦出现这些串，就是在指 loader 的模块路径或 loader 自己的属性。 */
+    private static final List<String> LOADER_ARGUMENT_MARKERS = List.of(
+            "bootstraplauncher", "securejarhandler", "fmlloader", "fmlcore",
+            "cpw.mods", "net.minecraftforge", "org.spongepowered",
+            "-DignoreList=", "-DmergeModules=");
+
+    /** 带值的模块路径开关：连值一起去掉，否则 JVM 在解析模块路径时就失败。 */
+    private static final List<String> MODULE_SWITCHES = List.of(
+            "-p", "--module-path", "--add-modules", "--limit-modules");
+
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     /** 缩进用两个空格、换行固定 {@code \n}：同一份输入在 Windows 与 Linux 上落出同一串字节。 */
@@ -123,6 +141,7 @@ public final class Pcl2VersionJson {
         arguments.set("game", deltaArguments(source.path("arguments").path("game"), base.path("arguments").path("game"),
                 "arguments.game"));
         ArrayNode jvm = (ArrayNode) arguments.get("jvm");
+        stripLoaderModulePath(jvm);
         for (String argument : extraJvmArguments) {
             jvm.add(argument);
         }
@@ -147,10 +166,22 @@ public final class Pcl2VersionJson {
     }
 
     /**
-     * 差集库：保留源 json 里父版本没有（按完整坐标比较，含版本号）且<b>有制品</b>的库，末尾追加我们的入口库。
+     * 差集库：保留源 json 里父版本没有（按完整坐标比较，含版本号）的库，末尾追加我们的入口库。
      *
-     * <p>带 {@code @lzma} 这类非 jar 扩展名且没有 {@code downloads.artifact} 的条目是安装器数据，
-     * 不是运行期库：写进去只会让启动器去下载一个不存在的文件。
+     * <p><b>三条过滤（2026-11-29 主导者裁定）</b>：
+     * <ol>
+     *   <li>源 json 自己标了 {@code include_in_classpath=false} 的条目不写——那是 Forge 自己也不放上
+     *       classpath 的安装器/工具链（{@code fmlcore}、{@code forge:universal}、asm 9.2/9.6、jsr305、guava…）；</li>
+     *   <li>{@link #LOADER_INTERNAL_PREFIXES} 开头的坐标不写——加载器内部件按唯一主导原则不进运行期 classpath，
+     *       那类类型由我们自己的垫片作答（{@code cpw.mods.*}、{@code net.minecraftforge.*}、{@code org.spongepowered.*}）；</li>
+     *   <li>非 jar 扩展名（{@code @lzma}、{@code @zip}）不写——安装器数据，写进去只会让启动器去下载一个不存在的文件。</li>
+     * </ol>
+     *
+     * <p>按这三条，真实 {@code 1.20.1-47.4.28.json} 的 168 条声明会落成 31 条库（30 条差集 + 我们入口）：
+     * 第三方普通库（{@code antlr4-runtime}、{@code night-config}、{@code typetools}、{@code asm 9.9.1}、
+     * {@code jline}、{@code nashorn}、别的平台的 lwjgl natives）留下，loader 内部件与安装器件被丢掉。
+     * 冻结用例 {@code Pcl2VersionJsonTest} 里「{@code securejarhandler}/{@code bootstraplauncher} 必须在别名里」
+     * 两条断言是旧口径，随这次改动由 {@code 主} 更新。
      */
     private static ArrayNode libraries(JsonNode source, JsonNode base) {
         Set<String> inherited = new LinkedHashSet<>();
@@ -166,7 +197,13 @@ public final class Pcl2VersionJson {
             if (inherited.contains(name)) {
                 continue;
             }
-            if (!library.path("downloads").path("artifact").isObject() && !"jar".equals(extension(name))) {
+            if (!inClasspath(library)) {
+                continue;
+            }
+            if (loaderInternal(name)) {
+                continue;
+            }
+            if (!"jar".equals(extension(name))) {
                 continue;
             }
             libraries.add(library.deepCopy());
@@ -175,6 +212,81 @@ public final class Pcl2VersionJson {
         entry.put("name", ENTRY_LIBRARY);
         entry.putObject("downloads").putObject("artifact").put("path", ENTRY_LIBRARY_PATH);
         return libraries;
+    }
+
+    /**
+     * 源 json 有没有把这条库放进 classpath。
+     *
+     * <p>读的是原始 json 布尔，不是布尔转出来的字符串：Jackson 的 {@code asText()} 给出 {@code "false"}，
+     * 而 {@code String.valueOf(Boolean.FALSE)} 给出 {@code "False"}——两种写法比一次就会把
+     * 「Forge 自己也不放上 classpath」的 35 条当成运行期库（实测过：同一份 json 因此多报 2 条「缺库」）。
+     */
+    private static boolean inClasspath(JsonNode library) {
+        JsonNode declared = library.path("include_in_classpath");
+        return !declared.isBoolean() || declared.booleanValue();
+    }
+
+    /** 加载器内部件：坐标前缀在名单里就不进运行期 classpath。 */
+    private static boolean loaderInternal(String coordinate) {
+        for (String prefix : LOADER_INTERNAL_PREFIXES) {
+            if (coordinate.startsWith(prefix)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 去掉指向 loader 模块路径的 JVM 参数。
+     *
+     * <p>库那边已按裁定把 {@code cpw.mods} / {@code net.minecraftforge} / {@code org.spongepowered} 拿掉了，
+     * 但源 json 的 jvm 参数里还留着 {@code -p ${library_directory}/cpw/mods/bootstraplauncher/…}、
+     * {@code --add-modules ALL-MODULE-PATH}、{@code -DignoreList=…}、{@code -DmergeModules=…}、
+     * {@code --add-opens java.base/java.util.jar=cpw.mods.securejarhandler}。留着它们，JVM 在解析模块路径时
+     * 直接失败：表现是「游戏没起来」，而报错里提的是一个跟我们无关的 jar。**库与参数必须一起走。**
+     */
+    private static void stripLoaderModulePath(ArrayNode jvm) {
+        ArrayNode kept = MAPPER.createArrayNode();
+        boolean skipValue = false;
+        for (JsonNode argument : jvm) {
+            String text = argumentText(argument);
+            if (skipValue && !text.startsWith("-")) {
+                skipValue = false;
+                continue;
+            }
+            skipValue = false;
+            if (MODULE_SWITCHES.contains(text)) {
+                skipValue = true;
+                continue;
+            }
+            if (namesLoader(text)) {
+                continue;
+            }
+            kept.add(argument);
+        }
+        jvm.removeAll();
+        for (JsonNode argument : kept) {
+            jvm.add(argument);
+        }
+    }
+
+    /** 这条参数是不是在点名某个 loader 的 jar 或 loader 自己的属性。 */
+    private static boolean namesLoader(String text) {
+        for (String marker : LOADER_ARGUMENT_MARKERS) {
+            if (text.contains(marker)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 参数条目贡献的文本：字符串条目就是它自己，带 rules 的条目取它的 value。 */
+    private static String argumentText(JsonNode argument) {
+        if (argument.isTextual()) {
+            return argument.asText();
+        }
+        JsonNode value = argument.path("value");
+        return value.isTextual() ? value.asText() : value.toString();
     }
 
     /** 差集参数：父版本已有的条目不再写；顺序保持源 json 的顺序（classpath 与模块路径都依赖它）。 */

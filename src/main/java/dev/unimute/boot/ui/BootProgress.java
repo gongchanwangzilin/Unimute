@@ -105,6 +105,28 @@ public final class BootProgress implements AutoCloseable {
             out.println("UNIMUTE_PROGRESS headless=1 version=" + version);
             return headless(out);
         }
+        try {
+            return openWindow(version, gameDirectory, out);
+        } catch (RuntimeException | java.awt.AWTError undrawable) {
+            BootProgress fallback = headless(out);
+            fallback.reportDefect("启动窗口画不出来，本次只在日志里报阶段", undrawable);
+            return fallback;
+        }
+    }
+
+    /**
+     * 画不出启动窗口时的唯一出口。
+     *
+     * <p>这一路此前是空的：窗口构造在 {@code try}-with-resources 的<b>资源获取</b>位置上，
+     * 它抛出去就没有任何 catch 接住，进程直接死在 main 里，桌面上既没有启动窗口也没有失败页——
+     * 那正是「点了启动，什么都没发生」。现在退回逐阶段日志，后面的失败页照常能画。
+     */
+    private void reportDefect(String reason, Throwable cause) {
+        out.println("UNIMUTE_PROGRESS splash=unavailable reason=" + reason + " · " + cause);
+        out.flush();
+    }
+
+    private static BootProgress openWindow(String version, Path gameDirectory, PrintStream out) {
         Font font = pickFont();
         SplashText text = SplashText.forGlyphs(font.canDisplayUpTo(CJK_PROBE) == -1);
 
@@ -238,8 +260,8 @@ public final class BootProgress implements AutoCloseable {
 
     /** 成功：交棒给游戏，立刻关窗。 */
     public void succeeded() {
-        observe(SplashStep.WINDOW);
-        out.println("UNIMUTE_PROGRESS outcome=success step=" + step.name());
+        out.println("UNIMUTE_PROGRESS outcome=success step=" + step.name()
+                + " confirmed=" + seen.size() + " total=" + SplashStep.count());
         terminal.success();
     }
 

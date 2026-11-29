@@ -225,6 +225,23 @@ public final class CapabilityGapCodes {
         /** 一个制品里出现多个 [[mods]]（一份 jar 装了多个模组）：v1 不做多模组拆分。 */
         MULTI_MOD_ARTIFACT_UNSUPPORTED,
         /**
+         * 依赖声明的版本区间我们解析不了（Maven 区间语法：{@code [1,)}、{@code [1.20.1,1.21)} 这类）。
+         *
+         * <p><b>归我方债。</b>区间是合法语法，判不了是「我们没写求值器」，不是模组写错——把这条记成模组缺陷，
+         * 玩家会去删一个本来正确的模组。它与「语法就是坏的」分成两个码：那种才归模组。
+         */
+        DEPENDENCY_RANGE_UNPARSEABLE,
+        /**
+         * Forge / NeoForge 制品里找不到 {@code @Mod} 类。**归模组侧**（前提是格式判定没错）。
+         */
+        FORGE_ENTRYPOINT_ABSENT,
+        /** NeoForge 版本的同一件事。 */
+        NEOFORGE_ENTRYPOINT_ABSENT,
+        /**
+         * 依赖元数据读不懂（TOML 坏、必填键缺失）。**归模组侧**，与「区间我们不实现」那一栏分开。
+         */
+        DEPENDENCY_METADATA_INVALID,
+        /**
          * Mixin 配置声明了 {@code parent}（跨制品父配置）：v1 不解析它。
          *
          * <p>为什么是缺口而不是 CLS-006 的「未映射声明」：{@code parent} 是<b>配置键</b>，不是制品对我们的声明。
@@ -333,6 +350,10 @@ public final class CapabilityGapCodes {
             Code.METADATA_KEY_UNSUPPORTED.code(),
             Code.MC_VERSION_UNDECLARED.code(),
             Code.MULTI_MOD_ARTIFACT_UNSUPPORTED.code(),
+            Code.DEPENDENCY_RANGE_UNPARSEABLE.code(),
+            Code.FORGE_ENTRYPOINT_ABSENT.code(),
+            Code.NEOFORGE_ENTRYPOINT_ABSENT.code(),
+            Code.DEPENDENCY_METADATA_INVALID.code(),
             Code.MIXIN_CONFIG_PARENT_UNSUPPORTED.code(),
             Code.MIXIN_TARGET_COVERAGE_UNPROVEN.code(),
             Code.MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN.code(),
@@ -374,7 +395,23 @@ public final class CapabilityGapCodes {
                     Code.MIXIN_TARGET_MEMBER_MALFORMED.code(),
                     Code.MIXIN_REQUIRED_TARGET_UNRESOLVED.code(),
                     // 描述符已翻译成功之后才对不上：模组写错了签名，不是我们没做到。
-                    Code.MIXIN_TARGET_SIGNATURE_MISMATCH.code());
+                    Code.MIXIN_TARGET_SIGNATURE_MISMATCH.code(),
+                    /**
+                     * Forge / NeoForge 制品里找不到 {@code @Mod} 类。
+                     *
+                     * <p><b>归模组侧，但先要确认「它真是 Forge 制品」。</b>实测踩过一次：一件 Fabric 制品
+                     * 带了一份 {@code neoforge.mods.toml} 桩，被按描述符选成 FORGE，于是「没有 @Mod 类」
+                     * 成了它的罪名——那是我们的格式判定错，不是模组错。所以这条码只在**格式已确定**时成立。
+                     */
+                    Code.FORGE_ENTRYPOINT_ABSENT.code(),
+                    Code.NEOFORGE_ENTRYPOINT_ABSENT.code(),
+                    /**
+                     * 依赖元数据读不懂：TOML 坏、必填键缺失这类。
+                     *
+                     * <p>与 {@link Code#DEPENDENCY_RANGE_UNPARSEABLE} 分开：那种是合法语法我们不实现（我方债），
+                     * 这种是声明本身不成形（模组侧）。**两栏不许合成一个数。**
+                     */
+                    Code.DEPENDENCY_METADATA_INVALID.code());
 
     private static final Set<String> ALL;
 

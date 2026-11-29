@@ -69,6 +69,7 @@ class CapabilityGapCodesTest {
             "METADATA_KEY_UNSUPPORTED",
             "MC_VERSION_UNDECLARED",
             "MULTI_MOD_ARTIFACT_UNSUPPORTED",
+            "DEPENDENCY_RANGE_UNPARSEABLE",
             "MIXIN_CONFIG_PARENT_UNSUPPORTED",
             "MIXIN_TARGET_COVERAGE_UNPROVEN",
             "MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN",
@@ -84,6 +85,8 @@ class CapabilityGapCodesTest {
             "METADATA_KEY_UNSUPPORTED",
             "MC_VERSION_UNDECLARED",
             "MULTI_MOD_ARTIFACT_UNSUPPORTED",
+            // 版本区间是合法 Maven 语法，判不了是「我们没写求值器」——我方债，与「语法坏」分两码。
+            "DEPENDENCY_RANGE_UNPARSEABLE",
             "MIXIN_CONFIG_PARENT_UNSUPPORTED");
 
     /** 宿主侧缺口码族：适配层认不出订阅点/注册形态时用，与插槽解析缺口分开登记。 */

@@ -209,6 +209,43 @@ attribution.PROVIDED_BY_PLATFORM=3
 attribution.UNATTRIBUTED=0
 ```
 
-剩下 4 条：3 条是 JDK 类（`CompletableFuture`、`Iterable`、`Map`，索引里没有运行时镜像，归类为平台提供是诚实的），
-1 条 `MultiBufferSource$BufferSource#getBuffer` 在两侧映射的联结表里没有对照（`MEMBER_NOT_MAPPED`，属于联结表缺口，
-不是索引缺口——该成员在真 jar 里确实存在）。
+剩下 4 条：3 条是 JDK 类（`CompletableFuture`、`Iterable`、`Map`），报表判成 `TARGET_ON_PLATFORM_TYPE`——
+模组想改的是调用点而不是 JDK 类本身，**不是我们的解析失败**，L4 记 `TARGET_NOT_INJECTABLE_PLATFORM` 即可。
+1 条 `MultiBufferSource$BufferSource#getBuffer` 是两侧映射的联结表缺口（`MEMBER_NOT_MAPPED`），
+该成员在真 jar 里确实存在，不是索引缺口。
+
+## 八、联结表缺口有多大（先量再修）
+
+`projection.unjoined` 是两侧映射对不上的成员数（1.20.1 上是 27946）。这个数字本身不是决策依据：
+没人引用的缺口修它纯属浪费。所以有 `HostUnjoinedExposureMain` 专门量曝光量：
+
+```bash
+java -cp "<classes;asm;jackson>" dev.unimute.preflight.host.HostUnjoinedExposureMain \
+  --skeleton-jar <mojmap 索引 jar> --mojmap <client.txt> --intermediary <tiny jar> \
+  --corpus-dir <语料目录>（可重复） --report <tsv>
+```
+
+口径与两个必须一起看的坑：
+
+1. **按命名空间分栏**。Fabric 制品引用 intermediary 名（`method_1234`），Forge / NeoForge 制品引用
+   **SRG 名**（`m_126645_`）。本联结表只覆盖 mojmap ↔ intermediary，SRG 引用不在适用范围里——
+   把两者混起来算缺口，数字会虚高几千条（实测 SRG 引用 14362 条），据此改联结键就是照假缺口动刀。
+2. **版本要对齐**。intermediary 名跨版本稳定，但 1.21.1 制品引用的成员在 1.20.1 映射里可能压根没有，
+   那会落在 `MEMBER_NOT_MAPPED` 而其实是版本差。
+
+实测（1.20.1 语料 37 件 / 36124 个 class / 14296 条 intermediary 引用）：
+
+| 项 | 条数 |
+| --- | --- |
+| 引用被正常解析 `RESOLVED` | 8090 |
+| 所属类不是可映射的 MC 类 `CLASS_NOT_MAPPED_AND_NOT_INDEXED` | 6201 |
+| **落进 unjoined 的 `MEMBER_NOT_MAPPED`** | **0** |
+| `MEMBER_MALFORMED` | 5 |
+
+掺进 1.21.1 的 45 件之后 `MEMBER_NOT_MAPPED` 变成 126——那是版本差，不是联结缺陷。
+
+**结论：27946 条在 1.20.1 语料上一条都没被引到，联结键不需要重做。** 只按实际撞上的那几条修
+（目前已知一条：`MultiBufferSource$BufferSource#getBuffer`）。
+
+已知测量盲区，写清楚免得下次误读：只统计 `method_*` / `field_*` 形态的引用。Mixin 注解里
+直接写 mojmap 名（`getBuffer(...)`）的目标不进分母——正好那条失败的行就是这种形态。

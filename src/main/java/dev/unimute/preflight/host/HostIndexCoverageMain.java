@@ -30,16 +30,19 @@ import java.util.TreeMap;
  *
  * <ul>
  *   <li>{@link Attribution#RESOLVED_BY_HOST}：宿主索引（客户端 jar + libraries）里就有——这一栏才是 KPI。</li>
- *   <li>{@link Attribution#PROVIDED_BY_ARTIFACT}：不在宿主索引，但确实在参评制品自己的 jar 里（跨模组目标里
- *       最常见的是模组自己的类）。解析责任在制品加载侧，不在宿主索引。</li>
+ *   <li>{@link Attribution#RESOLVED_BY_OWN_ARTIFACT}：目标类是模组<b>自己</b>的类。</li>
+ *   <li>{@link Attribution#RESOLVED_BY_OTHER_ARTIFACT}：目标类由同一加载集里<b>别的制品</b>提供
+ *       （iris 注 sodium、indium 注 sodium 这类跨模组注入）。这是加载集范围内可解的目标。</li>
  *   <li>{@link Attribution#PROVIDED_BY_PLATFORM}：{@code java.*} / {@code javax.*} / {@code jdk.*} /
- *       {@code sun.*}，由运行时镜像提供，不来自 MC 也不来自 libraries。</li>
+ *       {@code sun.*}，由运行时镜像提供，不来自 MC 也不来自 libraries。这类目标多半是「模组想改的是调用点、
+ *       而不是 JDK 类本身」，报表里判成 {@code TARGET_ON_PLATFORM_TYPE}——**不是我们的解析失败**，
+ *       L4 按 {@code TARGET_NOT_INJECTABLE_PLATFORM} 记能力缺口即可。</li>
  *   <li>{@link Attribution#UNATTRIBUTED}：谁也不认领——这才是真的缺口，必须单独冲出来。</li>
  * </ul>
  *
- * <p>{@link Attribution#PROVIDED_BY_ARTIFACT} 不是「不像宿主类所以算制品的」：入口会打开每个 {@code --artifact}
- * 指定的 jar，用条目名核对。没有给 {@code --artifact} 时这一栏恒为 0，未解析项全部落
- * {@link Attribution#UNATTRIBUTED}——那是诚实的空缺，不是被藏起来。
+ * <p>制品那一栏不是「不像宿主类所以算制品的」：每个 {@code --artifact-<modId>} 指定的 jar 都真的并进了索引
+ * （{@link HostClassIndex#ofSources}），类是否存在、成员是否存在都是对着字节码查的。没有给制品时这两栏恒为 0，
+ * 未解析项全部落 {@link Attribution#UNATTRIBUTED}——那是诚实的空缺，不是被藏起来。
  *
  * <h2>宿主源</h2>
  *
@@ -202,9 +205,12 @@ public final class HostIndexCoverageMain {
                         (HostMemberProjection.Resolution.Unresolved) resolution;
                 report.byReason.merge(unresolved.reason().name(), 1, Integer::sum);
                 report.byClass.merge(row.targetClass(), 1, Integer::sum);
-                verdict = String.join(
-                        "\t",
-                        List.of("UNRESOLVED", attribution.name(), unresolved.reason().name(), unresolved.detail(), ""));
+                // 目标写在平台类型上（CompletableFuture / Iterable / Map 这类）：模组想改的是调用点，
+                // 不是 JDK 类本身。这不是我们的解析失败，单独成一种判定，别让它看起来像索引漏了。
+                String reason = attribution == Attribution.PROVIDED_BY_PLATFORM
+                        ? "TARGET_ON_PLATFORM_TYPE"
+                        : unresolved.reason().name();
+                verdict = String.join("\t", List.of("UNRESOLVED", attribution.name(), reason, unresolved.detail(), ""));
             }
             report.lines.add(String.join(
                     "\t",

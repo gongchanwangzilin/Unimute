@@ -906,5 +906,15 @@
     "parentCommit" : "d191b19143aee3f05830e84d8e5f1b91d185fe30",
     "changed" : [ "src/test/java/dev/unimute/failure/AttributionTableTest.java" ],
     "reason" : "契约冻结重算：新增归因表 AttributionTable 及其不变式用例；新增 1 变更 0 移除 0——src/test/java/dev/unimute/failure/AttributionTableTest.java，涉及 CLS-005"
+  }, {
+    "seq" : 91,
+    "version" : "1.2.118",
+    "manifestSha256" : "bf377378de0f34eeeb5ec61c3d1cd41071450ebb8d2df66156aa6b79fba32093",
+    "anchorSha256" : "6df7414407ff10b7803dcde661477476a74b6fd7940552b65b801b6ed0a490c0",
+    "previousEntrySha256" : "c03a4ab315260f80f5d45d81f1a38cb80b7c9da8fdc40626854759f32e857413",
+    "commit" : "de864121f23368156ab477d0e4cf69f6de599fca",
+    "parentCommit" : "d1362fe855ce8d529254cbdf22761ad2c0cc0932",
+    "changed" : [ "src/test/java/dev/unimute/failure/AttributionTableTest.java", "src/test/java/dev/unimute/failure/LoadReportSkippedVerdictTest.java", "src/test/java/dev/unimute/failure/RefusalTallyMatchesVerdictTest.java", "src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java" ],
+    "reason" : "契约冻结重算：归因表接线、SKIPPED 判非满效、两条不变式断言改写；新增 1 变更 3 移除 0——src/test/java/dev/unimute/failure/LoadReportSkippedVerdictTest.java, src/test/java/dev/unimute/failure/AttributionTableTest.java, src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java，涉及 CLS-005"
   } ]
 }

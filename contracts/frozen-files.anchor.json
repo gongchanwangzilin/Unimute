@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "ff4d28454e1b2e5c98910a5255a55390cf8133eae001ee6c125f2b6d6b6b5f19",
+  "sha256" : "bf377378de0f34eeeb5ec61c3d1cd41071450ebb8d2df66156aa6b79fba32093",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "契约冻结重算：新增归因表 AttributionTable 及其不变式用例；新增 1 变更 0 移除 0——src/test/java/dev/unimute/failure/AttributionTableTest.java，涉及 CLS-005",
-  "chainVersion" : "1.2.117"
+  "lastChangeReason" : "契约冻结重算：归因表接线、SKIPPED 判非满效、两条不变式断言改写；新增 1 变更 3 移除 0——src/test/java/dev/unimute/failure/LoadReportSkippedVerdictTest.java, src/test/java/dev/unimute/failure/AttributionTableTest.java, src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java，涉及 CLS-005",
+  "chainVersion" : "1.2.118"
 }

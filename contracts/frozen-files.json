@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.117",
+  "frozenVersion" : "1.2.118",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "契约冻结重算：新增归因表 AttributionTable 及其不变式用例；新增 1 变更 0 移除 0——src/test/java/dev/unimute/failure/AttributionTableTest.java，涉及 CLS-005",
-    "added" : [ "src/test/java/dev/unimute/failure/AttributionTableTest.java" ],
-    "changed" : [ ],
+    "reason" : "契约冻结重算：归因表接线、SKIPPED 判非满效、两条不变式断言改写；新增 1 变更 3 移除 0——src/test/java/dev/unimute/failure/LoadReportSkippedVerdictTest.java, src/test/java/dev/unimute/failure/AttributionTableTest.java, src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java，涉及 CLS-005",
+    "added" : [ "src/test/java/dev/unimute/failure/LoadReportSkippedVerdictTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/failure/AttributionTableTest.java（cffd611a504980a249e0442c5f9e36e0f2b0ecf3643044eb9b9c2976509b1187 → 23bf53c043ee989ecef5744560eee5cb77a51ee3f3d29bc2aab7f2b99e3669f1）", "src/test/java/dev/unimute/failure/RefusalTallyMatchesVerdictTest.java（735a585b3eb3dcb7d34857fa6a3b1836e7d5d474c3f7cfaf394b3eb4a36f68db → d3c65e76256b3c1c70f97bd3c3f6adcab7fdd345f705d3f02ba1288902a5d16a）", "src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java（1305807a637ee854d786fcc222aad31860721d082bc974da6d89d50dc0122ce2 → 289e8d983aa0653ecb8229c34907bd407fc126a75385c963e4be4ee451035f55）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -498,6 +498,11 @@
     "added" : [ "src/test/java/dev/unimute/failure/AttributionTableTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
+  }, {
+    "reason" : "契约冻结重算：归因表接线、SKIPPED 判非满效、两条不变式断言改写；新增 1 变更 3 移除 0——src/test/java/dev/unimute/failure/LoadReportSkippedVerdictTest.java, src/test/java/dev/unimute/failure/AttributionTableTest.java, src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java，涉及 CLS-005",
+    "added" : [ "src/test/java/dev/unimute/failure/LoadReportSkippedVerdictTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/failure/AttributionTableTest.java（cffd611a504980a249e0442c5f9e36e0f2b0ecf3643044eb9b9c2976509b1187 → 23bf53c043ee989ecef5744560eee5cb77a51ee3f3d29bc2aab7f2b99e3669f1）", "src/test/java/dev/unimute/failure/RefusalTallyMatchesVerdictTest.java（735a585b3eb3dcb7d34857fa6a3b1836e7d5d474c3f7cfaf394b3eb4a36f68db → d3c65e76256b3c1c70f97bd3c3f6adcab7fdd345f705d3f02ba1288902a5d16a）", "src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java（1305807a637ee854d786fcc222aad31860721d082bc974da6d89d50dc0122ce2 → 289e8d983aa0653ecb8229c34907bd407fc126a75385c963e4be4ee451035f55）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -595,11 +600,12 @@
     "src/test/java/dev/unimute/failure/EventCodesTest.java" : [ "eventCodesAreNotCapabilityGaps", "eventCodesAreNotRefusalCodes", "eventCodesAreStableAndListedOnce" ],
     "src/test/java/dev/unimute/failure/FailureTrichotomyTest.java" : [ "conflictClaimWithoutWitnessDegradesToLoaderDefect", "kindIsBoundToOneEvidenceForm", "loaderDefectWhenInjectionTargetIsMissing", "modConflictWhenTwoIndividuallyValidModsClaimSameExclusiveSlot", "modDefectWhenSingleArtifactViolatesPlatformSpec", "refusalRejectsBlankReasonAndUnknownClause", "singleModConflictSetIsNotAConflict", "unprovenAttributionDefaultsToLoaderDefect" ],
     "src/test/java/dev/unimute/failure/HostCodesTest.java" : [ "everyRegisteredCodeHasAProducingSite", "noHostSideCodeIsProducedWithoutBeingRegistered", "unknownCodesAreNotGuessed" ],
+    "src/test/java/dev/unimute/failure/LoadReportSkippedVerdictTest.java" : [ "appliedAloneIsFullyEffective", "appliedPlusSkippedIsPartiallyEffectiveAndSaysWhatItGaveUp" ],
     "src/test/java/dev/unimute/failure/LoadReportTest.java" : [ "abandonedLinesAreNotAggregated", "artifactsAndDetailsAreSortedRegardlessOfInputOrder", "jsonRoundTripKeepsUnknownAndCodes", "negativeDetailMustCarryCode", "noObservationIsUnknownNeverEffective", "partiallyEffectiveMustPointAtWhatIsMissing" ],
     "src/test/java/dev/unimute/failure/RefusalCycleAndImpersonationBucketTest.java" : [ "bothCodesAreDistinctFromTheUnmappedCode", "cycleCodeIsRegisteredAndBucketsAsModDefect", "impersonationCodeIsRegisteredAndBucketsAsModConflict" ],
     "src/test/java/dev/unimute/failure/RefusalDetailsTest.java" : [ "aggregatesByCodeAndNamesEveryItem", "emptyItemsIsRefused", "oversizedListsSayHowManyWereLeftOutInsteadOfHidingThem" ],
     "src/test/java/dev/unimute/failure/RefusalHeaderConsistencyTest.java" : [ "assertHeaderMatchesTally", "capabilityGapCodesAreNamedCapabilityGapInBothPlaces", "modDefectIsNamedModDefectInBothPlaces", "unregisteredCodeFallsBackToKindInBothPlaces" ],
-    "src/test/java/dev/unimute/failure/RefusalTallyMatchesVerdictTest.java" : [ "singleRefusalProducesExactlyOneNonEmptyBucket", "tallyBucketAgreesWithTheRefusalsOwnKind", "traceInvalidIsNotRegisteredAsACapabilityGapCode" ],
+    "src/test/java/dev/unimute/failure/RefusalTallyMatchesVerdictTest.java" : [ "bucketNeverContradictsTheAttributionTable", "singleRefusalProducesExactlyOneNonEmptyBucket", "tallyBucketReadsAttributionNotKind", "traceInvalidIsNotRegisteredAsACapabilityGapCode" ],
     "src/test/java/dev/unimute/failure/RefusalTallyTest.java" : [ "bucketAndCodeOrderingIsFixed", "capabilityGapCodeWinsEvenWhenAnotherBucketConditionAlsoHolds", "capabilityGapsAreNeverFoldedIntoLoaderDefects", "countsDoNotDependOnInputOrder", "emptyInputCountsZeroWithoutThrowing", "everyRefusalLandsInExactlyOneBucketOfAMixedCorpus", "nonCapabilityCodesFallToTheirFailureKindBucket", "sameCodeCountsAccumulate", "skippedOptionalMixinsAreCountedOutsideEveryBucket", "skippedSubjectCannotBeNegative", "unregisteredCodeFallsToItsKindBucket" ],
     "src/test/java/dev/unimute/failure/ResidualReasonTest.java" : [ "artifactIdentityIncompleteWhenModIdOrPlatformSpecIsBlank", "assertResidual", "classificationRejectsContradictoryResidualAnnotation", "classifyAgreesWithClassifyDetailed", "conflictSetTooSmallWhenFewerThanTwoMembersOrDuplicated", "conflictSingletonNotPassingWhenVerdictFailsOrIsMissing", "decisiveEvidenceYieldsNoResidualReason", "duplicateMemberIsNotAConflictEvenWithTwoDistinctMods", "everyResidualReasonIsReachable", "invariantIncompleteWhenLoaderComponentOrInvariantIsBlank", "missingArtifactLocationWhenSingleModEvidenceHasNoLocation", "notReproducibleWhenInvariantCannotBeShownWithoutAnyMod" ],
     "src/test/java/dev/unimute/host/AdaptGapNotRefusalTest.java" : [ "clientHookWithAKnownAnchorProducesNoGap", "recognizedEventSubscriptionProducesNoGap", "recognizedRegistryCallProducesNoGap", "unrecognizedClientDeclarationIsAGapNotARefusal", "unrecognizedEventSubscriptionIsAGapNotARefusal", "unrecognizedRegistryCallIsAGapAndTheModStillBinds" ],
@@ -1135,7 +1141,7 @@
     "sha256" : "139541c7f417c0a471ffd929c02f1207a82fa60b9648adb77af379cf8089bb11"
   }, {
     "path" : "src/test/java/dev/unimute/failure/AttributionTableTest.java",
-    "sha256" : "cffd611a504980a249e0442c5f9e36e0f2b0ecf3643044eb9b9c2976509b1187"
+    "sha256" : "23bf53c043ee989ecef5744560eee5cb77a51ee3f3d29bc2aab7f2b99e3669f1"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapCarryTest.java",
     "sha256" : "070ffde547ee14da24c1c095baa891d7f458171623df3f718f6bbf5f9f058f95"
@@ -1155,6 +1161,9 @@
     "path" : "src/test/java/dev/unimute/failure/HostCodesTest.java",
     "sha256" : "5016748d8adcedda09d112c5572af4c10722a1e6ffc7ea48c3e3cb8d989ce38f"
   }, {
+    "path" : "src/test/java/dev/unimute/failure/LoadReportSkippedVerdictTest.java",
+    "sha256" : "de0a13a25e6307e81f1ac098a20425fcebc8bfdc95fa2a603622e18473831e81"
+  }, {
     "path" : "src/test/java/dev/unimute/failure/LoadReportTest.java",
     "sha256" : "35e3c167d610d55cc4e8df185fc5990c110299f14a81371b8706f89dc61a5fc8"
   }, {
@@ -1168,7 +1177,7 @@
     "sha256" : "0d8c69e9c7e2ad07159c0aa25454ad5b58384be6ad6cdd7095a8bde0d811156f"
   }, {
     "path" : "src/test/java/dev/unimute/failure/RefusalTallyMatchesVerdictTest.java",
-    "sha256" : "735a585b3eb3dcb7d34857fa6a3b1836e7d5d474c3f7cfaf394b3eb4a36f68db"
+    "sha256" : "d3c65e76256b3c1c70f97bd3c3f6adcab7fdd345f705d3f02ba1288902a5d16a"
   }, {
     "path" : "src/test/java/dev/unimute/failure/RefusalTallyTest.java",
     "sha256" : "89bba000834f58b636e7278f4a41c1602a97d2fa276981c09f5bf35ee554174a"
@@ -1423,7 +1432,7 @@
     "sha256" : "a035151e386791268d19ec329baa7252da16a7732049f4fe920cb40aae31f74b"
   }, {
     "path" : "src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java",
-    "sha256" : "1305807a637ee854d786fcc222aad31860721d082bc974da6d89d50dc0122ce2"
+    "sha256" : "289e8d983aa0653ecb8229c34907bd407fc126a75385c963e4be4ee451035f55"
   }, {
     "path" : "src/test/java/dev/unimute/preflight/MixinRequiredTargetAttributionTest.java",
     "sha256" : "8ee9602a8e116e506fa6ad586a0bb76df0291853972571e068ee5eb08d38b4d4"

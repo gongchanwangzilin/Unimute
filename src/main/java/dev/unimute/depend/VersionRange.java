@@ -1,7 +1,6 @@
 package dev.unimute.depend;
 
 import java.util.ArrayList;
-import dev.unimute.check.ExplicitAbstain;
 import java.util.List;
 import java.util.Objects;
 
@@ -40,6 +39,19 @@ public sealed interface VersionRange {
             return new Parsed.Unparseable("版本范围为空");
         }
         String trimmed = text.trim();
+        List<String> clauses = disjuncts(trimmed);
+        if (clauses.size() > 1) {
+            List<VersionRange> parsed = new ArrayList<>();
+            for (String clause : clauses) {
+                if (parse(clause) instanceof Parsed.Accepted accepted) {
+                    parsed.add(accepted.range());
+                }
+            }
+            if (parsed.isEmpty()) {
+                return new Parsed.Unparseable("析取的每个子句都无法解析: " + trimmed);
+            }
+            return new Parsed.Accepted(new Disjunction(parsed));
+        }
         char first = trimmed.charAt(0);
         if (first == '[' || first == '(') {
             return MavenRange.parse(trimmed);
@@ -55,35 +67,21 @@ public sealed interface VersionRange {
      * 全部解析成功且都不成立才判不成立；否则判「不可解析」。
      */
     static Boolean matchesOrNull(String range, String version) {
-        List<String> clauses = disjuncts(range);
-        Boolean unmatched = null;
-        for (String clause : clauses) {
-            Boolean result = singleMatches(clause, version);
-            if (result == null) {
-                unmatched = null;
-                continue;
-            }
-            if (result) {
-                return Boolean.TRUE;
-            }
-            unmatched = Boolean.FALSE;
+        Parsed parsed = parse(range);
+        if (parsed instanceof Parsed.Unparseable) {
+            return null;
         }
-        return clauses.size() > 1 && unmatched == null ? null : unmatched;
+        return ((Parsed.Accepted) parsed).range().matches(version);
     }
 
     /**
      * 按顶层 {@code ||} 切子句；{@code [}、{@code (} 里的内容不切。
      *
-     * <p>{@code null} 范围给空表：调用方（{@link #matchesOrNull}）拿到空表后没有任何子句成立，
-     * 结论是「不可解析」而不是「满足」——这里不是静默放行的出口。
+     * <p>只在 {@link #parse} 已经确认文本非空之后调用：「没写范围」由 parse 的
+     * {@code Unparseable} 表达，不由 {@code null} 承担——让 null 同时表示「没写」和「解析不了」
+     * 正是这条判据要消除的含糊。
      */
-    @ExplicitAbstain(clause = "CLS-005",
-            reason = "null 范围返回空子句表，matchesOrNull 因而得到「无子句成立」并返回 null，"
-                    + "调用方一律把 null 当拒绝；不存在按满足放行的路径")
     static List<String> disjuncts(String range) {
-        if (range == null) {
-            return List.of();
-        }
         List<String> clauses = new java.util.ArrayList<>();
         int depth = 0;
         int start = 0;
@@ -106,16 +104,33 @@ public sealed interface VersionRange {
         return List.copyOf(clauses);
     }
 
-    private static Boolean singleMatches(String range, String version) {
-        Parsed parsed = parse(range);
-        if (parsed instanceof Parsed.Unparseable) {
-            return null;
+    /**
+     * {@code ||} 析取：任一子句成立即成立。
+     *
+     * <p>fabric.mod.json 把 {@code depends.<id>} 写成子句数组时的语义就是这个；解析在
+     * {@link #parse} 里完成，因此「有一句解析不了」只会缩小析取，不会把整条范围判成满足。
+     */
+    record Disjunction(List<VersionRange> clauses) implements VersionRange {
+
+        public Disjunction {
+            clauses = List.copyOf(clauses);
+            if (clauses.isEmpty()) {
+                throw new IllegalArgumentException("析取至少需要一个子句");
+            }
         }
-        return ((Parsed.Accepted) parsed).range().matches(version);
+
+        @Override
+        public boolean matches(String version) {
+            for (VersionRange clause : clauses) {
+                if (clause.matches(version)) {
+                    return true;
+                }
+            }
+            return false;
+        }
     }
 
-    /**
-     * Fabric semver：空格分隔的比较符取合取。
+    /** semver：空格分隔的比较符取合取。
      *
      * @param comparators 每一项是 {@code >=}/{@code >}/{@code <=}/{@code <}/{@code =} 加版本，
      *                    或裸版本（{@code 1.2.x} 这类通配按前缀，{@code 1.2.3} 按相等）

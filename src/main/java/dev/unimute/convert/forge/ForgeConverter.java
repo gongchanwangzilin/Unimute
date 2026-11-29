@@ -943,6 +943,13 @@ public final class ForgeConverter {
             }
             try {
                 activeRefMap = RefMap.parse(jar.requireEntry(entry));
+                if (activeRefMap.mapsToSrgOnly()) {
+                    unmapped.add(new UmIr.UnmappedDeclaration(
+                            "mixinConfig.refmap-srg (" + configEntry + ")",
+                            configEntry + "#/refmap",
+                            "refmap \"" + entry + "\" 把成员映射到 SRG 命名空间（m_…/f_…），"
+                                    + "本加载器暂无 SRG↔intermediary 投影：这些选择器原样保留，不猜也不拒"));
+                }
             } catch (java.io.IOException | RuntimeException unreadable) {
                 refuseModDefect(
                         "MIXIN_CONFIG_INVALID",

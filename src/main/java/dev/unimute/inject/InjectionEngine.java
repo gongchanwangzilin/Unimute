@@ -45,8 +45,10 @@ import org.objectweb.asm.Opcodes;
  *   <li>{@link Status#REFUSED}：带码与理由的拒绝。解析期、定位期、改写期的拒绝都落这里。</li>
  * </ol>
  *
- * <p>整类纪律不变：同一个宿主类上只要有一条计划落不下去，这个类的字节码一个也不会返回，
- * 其余计划在台账里记 {@code CLASS_TRANSFORM_ABORTED}——不会出现"改了一半的类"。
+ * <p>落地粒度是<b>逐条计划</b>：同一个宿主类上能落的注入照常写进字节码，落不了的单独记 {@code REFUSED}，
+ * 由 {@link Outcome#partiallyInjected()} 把"改了但没改全"的类显式列出来。整类中止只保留给"同类内注入
+ * 互相依赖、顺序不明会写出错字节码"的场景；当前每条注入都是在自己指令位置插入独立调用，不构成依赖，
+ * 所以一条不支持的注解不再废掉整个 Mixin 类。
  */
 public final class InjectionEngine {
 
@@ -191,6 +193,27 @@ public final class InjectionEngine {
         /** 台账里某种状态的条目。 */
         public List<LedgerEntry> of(Status status) {
             return ledger.stream().filter(entry -> entry.status() == status).toList();
+        }
+
+        /**
+         * 部分落地的类：同一个宿主类既写进了注入（{@code APPLIED}）、又有落不下去的条目（{@code REFUSED}）。
+         *
+         * <p>装配方据此把"这个类改了但没改全"显式呈现出来——不是静默通过，也不是整类丢弃。
+         */
+        public Map<String, List<LedgerEntry>> partiallyInjected() {
+            Map<String, List<LedgerEntry>> byClass = new TreeMap<>();
+            for (LedgerEntry entry : ledger) {
+                byClass.computeIfAbsent(entry.targetClass(), unused -> new ArrayList<>()).add(entry);
+            }
+            Map<String, List<LedgerEntry>> partial = new TreeMap<>();
+            for (Map.Entry<String, List<LedgerEntry>> entry : byClass.entrySet()) {
+                boolean applied = entry.getValue().stream().anyMatch(item -> item.status() == Status.APPLIED);
+                boolean refused = entry.getValue().stream().anyMatch(item -> item.status() == Status.REFUSED);
+                if (applied && refused) {
+                    partial.put(entry.getKey(), List.copyOf(entry.getValue()));
+                }
+            }
+            return Map.copyOf(partial);
         }
 
         /** 台账里既没有 {@link Status#LOCATED} 也没有 {@link Status#REFUSED}，才算把话说完。 */
@@ -352,6 +375,14 @@ public final class InjectionEngine {
                 plan.handler(), plan.at(), plan.slice(), plan.sourceRef());
     }
 
+    /**
+     * 逐条应用同一个宿主类上的计划：能落的写进字节码，落不了的单独记拒绝。
+     *
+     * <p>整类中止只保留给"同类内注入互相依赖"这一种场景；当前没有这类依赖——每条注入都是在自己的
+     * 指令位置插入一条调用，彼此不共享栈上形状，所以按确定顺序逐条应用即可。一条计划失败不再连累同类
+     * 其它计划：这是"能局部退化就不整件丢"的口径，也是真实模组里一条不支持的注解不该废掉整个 Mixin 类的原因。
+     * 一条都没落成的类不返回字节码（没有注入的类是原类，写出去只会假装改过）。
+     */
     private ClassTransform transformClass(
             String hostInternal, List<InjectionPlan> plans, byte[] host, HandlerTable handlers) {
         List<LedgerEntry> ledger = new ArrayList<>();
@@ -361,52 +392,31 @@ public final class InjectionEngine {
             }
             return new ClassTransform(null, ledger);
         }
+        List<InjectionPlan> ordered = new ArrayList<>(plans);
+        ordered.sort(Comparator.comparing((InjectionPlan plan) -> plan.kind().name())
+                .thenComparing(InjectionPlan::targetSelector)
+                .thenComparing(InjectionPlan::handler)
+                .thenComparing(plan -> plan.at().map(InjectionPoint::describe).orElse("")));
 
-        List<InjectionPlan> injects = plans.stream().filter(plan -> plan.kind() == InjectionKind.INJECT).toList();
-        List<InjectionPlan> redirects = plans.stream().filter(plan -> plan.kind() == InjectionKind.REDIRECT).toList();
-        for (InjectionPlan plan : plans) {
+        byte[] current = host;
+        boolean changed = false;
+        for (InjectionPlan plan : ordered) {
             if (plan.kind() == InjectionKind.OVERWRITE) {
                 ledger.add(refused(plan, "OVERWRITE_TRANSFORM_UNIMPLEMENTED",
                         "@Overwrite 要整体替换方法体并把原方法留成可调用形态，本层还没实现；不假装已应用"));
+                continue;
             }
-        }
-
-        byte[] current = host;
-        boolean failed = !ledger.isEmpty();
-        if (!injects.isEmpty()) {
-            TransformResult result = InjectTransform.apply(current, injects, handlers);
-            ledger.addAll(ledgerFor(injects, result, "InjectTransform"));
+            TransformResult result = plan.kind() == InjectionKind.REDIRECT
+                    ? RedirectTransform.apply(current, List.of(plan), handlers)
+                    : InjectTransform.apply(current, List.of(plan), handlers);
+            ledger.addAll(ledgerFor(List.of(plan), result,
+                    plan.kind() == InjectionKind.REDIRECT ? "RedirectTransform" : "InjectTransform"));
             if (result instanceof TransformResult.Transformed transformed) {
                 current = transformed.bytes();
-            } else {
-                failed = true;
+                changed = true;
             }
         }
-        if (!redirects.isEmpty()) {
-            TransformResult result = RedirectTransform.apply(current, redirects, handlers);
-            ledger.addAll(ledgerFor(redirects, result, "RedirectTransform"));
-            if (result instanceof TransformResult.Transformed transformed) {
-                current = transformed.bytes();
-            } else {
-                failed = true;
-            }
-        }
-
-        if (!failed) {
-            return new ClassTransform(current, ledger);
-        }
-        List<LedgerEntry> aborted = new ArrayList<>();
-        for (LedgerEntry entry : ledger) {
-            if (entry.status() == Status.APPLIED) {
-                aborted.add(new LedgerEntry(entry.mixinClass(), entry.annotation(), entry.kind(), entry.targetClass(),
-                        entry.targetMember(), entry.at(), entry.slice(), Status.REFUSED,
-                        "CLASS_TRANSFORM_ABORTED",
-                        "", "同类的另一条计划被拒绝，整类字节码不写出（与 CLS-006 同一口径）"));
-            } else {
-                aborted.add(entry);
-            }
-        }
-        return new ClassTransform(null, aborted);
+        return new ClassTransform(changed ? current : null, ledger);
     }
 
     private List<LedgerEntry> ledgerFor(List<InjectionPlan> plans, TransformResult result, String phase) {
@@ -434,8 +444,8 @@ public final class InjectionEngine {
                     .findFirst()
                     .orElse(null);
             if (match == null) {
-                out.add(refused(plan, "CLASS_TRANSFORM_ABORTED",
-                        "同类里另一条计划在改写期被拒绝，这条计划没有写进字节码"));
+                out.add(refused(plan, "TRANSFORM_REFUSAL_UNATTRIBUTED",
+                        "改写期给出了拒绝，但没点名这条计划（member+handler 配对不上），按未落地记账"));
             } else {
                 out.add(new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
                         plan.kind().name(), plan.targetClass(), plan.targetSelector(),

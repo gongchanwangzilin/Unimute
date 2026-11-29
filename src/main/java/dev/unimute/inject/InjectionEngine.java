@@ -603,12 +603,15 @@ public final class InjectionEngine {
         }
         for (Map.Entry<String, List<InjectionPlan>> entry : byMixin.entrySet()) {
             List<InjectionPlan> mergeable = new ArrayList<>();
+            Set<String> keptOut = new TreeSet<>();
             for (InjectionPlan plan : entry.getValue()) {
-                if (plan.kind() == InjectionKind.OVERWRITE) {
-                    continue;
-                }
+                boolean overwrite = plan.kind() == InjectionKind.OVERWRITE;
                 if (handlers.find(entry.getKey(), plan.handler()).isPresent()) {
                     mergeable.add(plan);
+                    if (overwrite) {
+                        // @Overwrite 的处理器与方法体同名同描述符，写进宿主会和目标撞车；但它的依赖要合入。
+                        keptOut.add(plan.handler());
+                    }
                 }
             }
             if (mergeable.isEmpty()) {
@@ -622,7 +625,8 @@ public final class InjectionEngine {
                 }
                 continue;
             }
-            MixinMerge.Result merged = MixinMerge.merge(current, hostInternal, mixin, mergeable, mixinBytes);
+            MixinMerge.Result merged =
+                    MixinMerge.merge(current, hostInternal, mixin, mergeable, mixinBytes, keptOut);
             if (merged instanceof MixinMerge.Applied applied) {
                 current = applied.hostBytes();
                 mergedHandlers.putAll(applied.handlers());

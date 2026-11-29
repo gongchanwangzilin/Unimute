@@ -1026,5 +1026,15 @@
     "parentCommit" : "50356dd432c4b236da1a2829d4dfddad0399300c",
     "changed" : [ "build.gradle", "src/test/java/dev/unimute/inject/upstream/UpstreamMixinPresenceTest.java", "src/test/java/dev/unimute/preflight/host/HostMemberNamesTest.java" ],
     "reason" : "round19：登记 src/test/java/dev/unimute/inject/upstream/UpstreamMixinPresenceTest.java（上游注入引擎依赖的在场判据），并把 src/test/java/dev/unimute/preflight/host/HostMemberNamesTest.java 与 build.gradle 的变更记入，新增 1 变更 2 移除 0，涉及 CLS-012"
+  }, {
+    "seq" : 103,
+    "version" : "1.2.130",
+    "manifestSha256" : "26b8bfe5ab5478524b9e65f6e6fb3ce3b985cd9b19a2c47c2904ca4da3852cbe",
+    "anchorSha256" : "2bf746064aaafbeebdfc88feddc91660c6383ca0235fb8a1b355df4df8969250",
+    "previousEntrySha256" : "f74263192b8fd1365c9943261ab650d54c67a89d0aa1b9b73192498490c52c84",
+    "commit" : "9f77d739e0bc6f708f5a23864194581b1691d3cf",
+    "parentCommit" : "922fcf59c0a62fdb58ddcabd2120b35fef2a91ad",
+    "changed" : [ "src/test/java/dev/unimute/failure/LoadReportIdentityTest.java" ],
+    "reason" : "round19：登记 src/test/java/dev/unimute/failure/LoadReportIdentityTest.java（制品身份三样的模型与序列化），新增 1 变更 0 移除 0，涉及 CLS-012"
   } ]
 }

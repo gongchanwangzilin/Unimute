@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.74",
+  "frozenVersion" : "1.2.75",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "契约冻结重算：新增 1 项、变更 1 项、移除 0 项——新增 src/test/java/dev/unimute/host/HostProvidedDependenciesTest.java，以及 MixinRefusalCodesTest 两处措辞断言改成断在（继承推断改走完整条链后 detail 是可复查的断点描述，码断言不变），涉及 CLS-016",
-    "added" : [ "src/test/java/dev/unimute/host/HostProvidedDependenciesTest.java" ],
-    "changed" : [ "src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java（3d2f8b125a6c81c41158c9bc1ef60f40e6d3d663e92dd8830ca80747d0fee6b7 → 1dfd36c620314bc385c6cf908ef09e9d2d3d5d15cde6723261847ac0bf8954da）" ],
+    "reason" : "契约冻结重算：新增 0 项、变更 1 项、移除 0 项——schema/umir-v1.schema.json 的 identity 新增 provides（别名供货声明，生效字段），理由在字段描述里写清；docs/ir-spec-v1.md 同步字段表，涉及 CLS-006",
+    "added" : [ ],
+    "changed" : [ "schema/umir-v1.schema.json（acf6334bdd2c3b1a683a081dfb12a6fec2ed48a51f74a5e05b8f76f38c9411e4 → c7ed188e9b285bf5132d823d44f5da1ee0171423d13873e819d47c1bfd65a63e）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -283,6 +283,11 @@
     "added" : [ "src/test/java/dev/unimute/host/HostProvidedDependenciesTest.java" ],
     "changed" : [ "src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java（3d2f8b125a6c81c41158c9bc1ef60f40e6d3d663e92dd8830ca80747d0fee6b7 → 1dfd36c620314bc385c6cf908ef09e9d2d3d5d15cde6723261847ac0bf8954da）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "契约冻结重算：新增 0 项、变更 1 项、移除 0 项——schema/umir-v1.schema.json 的 identity 新增 provides（别名供货声明，生效字段），理由在字段描述里写清；docs/ir-spec-v1.md 同步字段表，涉及 CLS-006",
+    "added" : [ ],
+    "changed" : [ "schema/umir-v1.schema.json（acf6334bdd2c3b1a683a081dfb12a6fec2ed48a51f74a5e05b8f76f38c9411e4 → c7ed188e9b285bf5132d823d44f5da1ee0171423d13873e819d47c1bfd65a63e）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -547,7 +552,7 @@
     "sha256" : "139a6cc211010306fc9fe207adfab2a32232af6d90e71e3ecc7cdddc3dcb44b6"
   }, {
     "path" : "schema/umir-v1.schema.json",
-    "sha256" : "acf6334bdd2c3b1a683a081dfb12a6fec2ed48a51f74a5e05b8f76f38c9411e4"
+    "sha256" : "c7ed188e9b285bf5132d823d44f5da1ee0171423d13873e819d47c1bfd65a63e"
   }, {
     "path" : "src/main/java/dev/unimute/contract/Clause.java",
     "sha256" : "50ebe2e6c9b5be209386928a3f1c9cf44fbebe40f7eadf05ed4c385e38fdf1dd"

@@ -130,6 +130,28 @@
             "null"
           ]
         },
+        "provides": {
+          "description": "别名供货声明（fabric.mod.json 的 provides）。这是生效字段：依赖解析按它判「某个 REQUIRED 是否被满足」，不是台账。唯一提供者时按供货者声明的名字作答；同一标识被两个不同制品以真名声明时由装配层判冲突并拒绝。没有 provides 的制品此处为空数组。",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "modId"
+            ],
+            "properties": {
+              "modId": {
+                "description": "本制品声明自己提供的模组标识。",
+                "type": "string",
+                "pattern": "^[a-z0-9_-]{2,64}$"
+              },
+              "origin": {
+                "$ref": "#/$defs/origin"
+              }
+            }
+          }
+        },
         "accessWideners": {
           "description": "访问扩宽声明（Access Widener）。这是生效字段：宿主类加载器据此放宽访问，不是台账。v1 只对 MC 类与可解析成员生效；指向非 MC 类或索引查不到的成员时按能力缺口拒绝并写明具体理由。",
           "type": "array",

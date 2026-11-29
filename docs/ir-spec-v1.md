@@ -41,6 +41,7 @@ Java 侧的类型化模型是 `dev.unimute.ir.UmIr`，构造即校验必填字�
 | `/identity/id` | string | 必填 | 模组标识，沿用来源加载器命名空间规则（`[a-z0-9_-]{2,64}`） |
 | `/identity/version` | string | 必填 | 模组版本字符串，原样保留，不做语义解释 |
 | `/identity/name` | string?（可空） | 可选 | 展示名，无行为语义 |
+| `/identity/provides` | array\<object\> | 可选 | 别名供货声明（fabric.mod.json 的 `provides`），**生效字段**：每项带 `modId`（本制品提供的模组标识，另有可选 `origin`）。依赖解析按它判 REQUIRED 是否被满足，不是台账；同一标识被两个不同制品以真名声明时由装配层判冲突并拒绝。没有 provides 的制品写空数组 |
 | `/identity/accessWideners` | array\<object\> | 可选 | 访问扩宽声明（AW），**生效字段**：每条 `declarations` 带 `modifier`（ACCESSIBLE/EXTENDABLE/MUTABLE）、`kind`（CLASS/METHOD/FIELD）与 `target`，宿主类加载器据此放宽访问 |
 | `/identity/ignoredKeys` | array\<string\> | 可选 | 模组级元数据里已识别但无语义的键（展示字段、ApiStatus 标注这类），按字典序留痕；与 `/mixinConfig/ignoredKeys` 分工不同 |
 

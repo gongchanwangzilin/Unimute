@@ -470,5 +470,15 @@
     "parentCommit" : "e50232550106fc16d2b3814f3d119dd64be2b120",
     "changed" : [ "src/test/java/dev/unimute/host/HostProvidedDependenciesTest.java", "src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java" ],
     "reason" : "契约冻结重算：新增 1 项、变更 1 项、移除 0 项——新增 src/test/java/dev/unimute/host/HostProvidedDependenciesTest.java，以及 MixinRefusalCodesTest 两处措辞断言改成断在（继承推断改走完整条链后 detail 是可复查的断点描述，码断言不变），涉及 CLS-016"
+  }, {
+    "seq" : 48,
+    "version" : "1.2.75",
+    "manifestSha256" : "4916bec9a8d627bd477e495b38b1bbf0b368fc25547a642936b1e0aad4c52666",
+    "anchorSha256" : "ea8fb0dc08fdbf0b9933ba02ee497bca876be20461d87af7b3c1a98d616e35ac",
+    "previousEntrySha256" : "7e5264f7132e8b11e416dd23b297a90411ad65ad3507f218ec5cb61487c7a090",
+    "commit" : "e5ab397432585b9b7a3578f5014dd1516eed1d32",
+    "parentCommit" : "596a62da62a107f2c0bc1d5adfbc951ac36d5015",
+    "changed" : [ "schema/umir-v1.schema.json" ],
+    "reason" : "契约冻结重算：新增 0 项、变更 1 项、移除 0 项——schema/umir-v1.schema.json 的 identity 新增 provides（别名供货声明，生效字段），理由在字段描述里写清；docs/ir-spec-v1.md 同步字段表，涉及 CLS-006"
   } ]
 }

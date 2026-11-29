@@ -210,10 +210,9 @@ public final class InjectTransform {
                     "at.target=\"" + at.target().orElse("") + "\" 不是 L<owner>;<name><descriptor> 形态"));
             return;
         }
-        if (at.kind() == AtKind.FIELD || at.kind() == AtKind.NEW
-                || at.kind() == AtKind.STORE || at.kind() == AtKind.LOAD) {
+        if (at.kind() == AtKind.STORE || at.kind() == AtKind.LOAD) {
             sink.add(refuse(plan, TransformRejectionCode.AT_KIND_UNSUPPORTED,
-                    "@Inject 的注入点种类 " + at.kind() + " 本变换器还不解释（当前落地 HEAD/TAIL/RETURN/INVOKE）；"
+                    "@Inject 的注入点种类 " + at.kind() + " 本变换器还不解释（当前落地 HEAD/TAIL/RETURN/INVOKE/FIELD/NEW）；"
                             + "缺的是我们的能力，不是目标不存在，所以不记成 AT_TARGET_ABSENT_IN_METHOD"));
             return;
         }
@@ -366,6 +365,16 @@ public final class InjectTransform {
             });
             return matched;
         }
+        Optional<String> memberKey = at.target().flatMap(literal -> memberKeyOf(at.kind(), literal));
+        if (memberKey.isPresent()) {
+            List<HostScan.Instruction> matched = new ArrayList<>();
+            for (HostScan.Instruction instruction : inWindow) {
+                if (instruction.key().equals(memberKey.get()) && matchesOpcode(at, instruction)) {
+                    matched.add(instruction);
+                }
+            }
+            return matched;
+        }
         return List.of();
     }
 
@@ -399,6 +408,35 @@ public final class InjectTransform {
                                 + " 条之后：那一格此刻不是形参，读完是错值"));
             }
             slot += arg.getSize();
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * {@code @At(FIELD)} 与 {@code @At(NEW)} 的匹配键：字段是 {@code Lowner;name:desc}，构造点是 {@code Lowner;}。
+     *
+     * <p>两种字面量都允许点分或内部名写法的 owner（制品里两种都见过）；形态不对给空，由调用方记"匹配不到"，
+     * 不猜一个最接近的键——猜出来的键在别的制品上会静默命中别的成员。
+     */
+    private static Optional<String> memberKeyOf(AtKind kind, String literal) {
+        String text = literal.trim();
+        if (kind == AtKind.FIELD) {
+            // 字段字面量是 Lowner;name:desc —— 以描述符结尾，不以 ';' 结尾。
+            int colon = text.indexOf(':');
+            int semicolon = text.indexOf(';');
+            if (!text.startsWith("L") || colon < 0 || semicolon < 0 || semicolon > colon) {
+                return Optional.empty();
+            }
+            return Optional.of(text.replace('.', '/'));
+        }
+        if (kind == AtKind.NEW) {
+            if (text.startsWith("L") && text.endsWith(";")) {
+                return Optional.of(text.replace('.', '/'));
+            }
+            if (text.startsWith("L")) {
+                return Optional.of(text.replace('.', '/') + ";");
+            }
+            return Optional.of("L" + text.replace('.', '/') + ";");
         }
         return Optional.empty();
     }
@@ -457,6 +495,10 @@ public final class InjectTransform {
             Optional<InjectionPoint> at = plan.at();
             if (at.isPresent() && at.get().kind() == AtKind.INVOKE) {
                 at.get().target().flatMap(AtTarget::parse).ifPresent(target -> targets.add(target.describe()));
+            }
+            if (at.isPresent() && (at.get().kind() == AtKind.FIELD || at.get().kind() == AtKind.NEW)) {
+                at.get().target().flatMap(literal -> memberKeyOf(at.get().kind(), literal))
+                        .ifPresent(targets::add);
             }
             plan.slice().ifPresent(slice -> {
                 collectWindowTargets(slice.from(), targets);

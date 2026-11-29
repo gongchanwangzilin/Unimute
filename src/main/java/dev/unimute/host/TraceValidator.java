@@ -141,15 +141,19 @@ public final class TraceValidator {
 
     private static void checkRegistry(LoadTrace trace, List<String> problems) {
         String previous = null;
+        LoadTrace.RegistryEntry previousEntry = null;
         for (LoadTrace.RegistryEntry entry : trace.registry()) {
-            String key = entry.slot() + "|" + entry.modId();
+            String key = entry.key();
             if (previous != null && previous.compareTo(key) > 0) {
-                problems.add("registry 必须按 (slot, modId) 升序: " + previous + " > " + key);
+                problems.add("registry 必须按 (slot, modId, declaredBy, member) 升序: " + previous + " > " + key);
             }
-            if (previous != null && previous.equals(key)) {
-                problems.add("registry 里出现重复条目: " + key);
+            if (previousEntry != null && previousEntry.key().equals(key)) {
+                // 同一个声明者对同一成员声明了两遍才是「展开重复」；两个不同声明者撞同一成员是常规用法。
+                problems.add("registry 里出现重复条目: " + entry.slot() + " 被 " + entry.declaredBy()
+                        + " 与 " + previousEntry.declaredBy() + " 各声明了一次（modId " + entry.modId() + "）");
             }
             previous = key;
+            previousEntry = entry;
         }
     }
 

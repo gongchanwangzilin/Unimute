@@ -47,6 +47,22 @@ public final class RuntimeKernel {
     private List<LoadTrace.TraceInputs> inputs = List.of();
     private List<LoadTrace.RegistryEntry> registry = List.of();
 
+    /**
+     * 用<b>调用方已经建好的</b>宿主索引跑一次运行。
+     *
+     * <p>内核不许自己再建一份索引：一次运行里出现两份索引，就是「同一件事两个判据」，
+     * 而它们分叉的方向是把正常模组判死（本方法曾经自己用 {@code fromHostJar} 重建混淆名索引，
+     * 于是 pipeline 判 Planned 的制品在命令行下被 9 条 MIXIN_TARGET_CLASS_UNRESOLVED 拒绝）。
+     */
+    public static Outcome run(List<Path> modJars, InjectionTargetRegistry host, int ticks) throws IOException {
+        return new RuntimeKernel().runOn(modJars, host, ticks);
+    }
+
+    /**
+     * 只给「手上没有现成索引」的调用方（测试夹具）用：生产路径一律走后一个重载，把已经建好的索引传进来。
+     *
+     * <p>生产走这条会重建一份混淆名索引，与 pipeline 的那份分叉——分叉过的方向是把正常模组判死。
+     */
     public static Outcome run(List<Path> modJars, Path hostJar, int ticks) throws IOException {
         return new RuntimeKernel().runOn(modJars, JarInjectionTargetRegistry.fromHostJar(hostJar), ticks);
     }
@@ -166,10 +182,13 @@ public final class RuntimeKernel {
         Map<String, List<MixinPreflight.SlotClaim>> bySlot = new TreeMap<>(plan.bySlot());
         for (Map.Entry<String, List<MixinPreflight.SlotClaim>> slot : bySlot.entrySet()) {
             List<MixinPreflight.SlotClaim> claims = new ArrayList<>(slot.getValue());
-            claims.sort((left, right) -> left.modId().compareTo(right.modId()));
+            // 排序键必须与 registry 的身份键同序：只改一半会把「重复误报」换成「排序报错」。
+            claims.sort((left, right) -> (left.modId() + "|" + left.declaredBy())
+                    .compareTo(right.modId() + "|" + right.declaredBy()));
             for (MixinPreflight.SlotClaim claim : claims) {
                 entries.add(new LoadTrace.RegistryEntry(
-                        slot.getKey(), claim.modId(), claim.member(), claim.strategy().name()));
+                        slot.getKey(), claim.modId(), claim.declaredBy(), claim.member(),
+                        claim.strategy().name()));
             }
         }
         return List.copyOf(entries);

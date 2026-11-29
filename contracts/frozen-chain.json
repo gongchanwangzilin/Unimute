@@ -986,5 +986,15 @@
     "parentCommit" : "fc75f2ed800dfa3dcb8f3fa42f3b1f527e61b58b",
     "changed" : [ "src/test/java/dev/unimute/host/MappingsAbsentRefusalTest.java", "src/test/java/dev/unimute/host/RegistryReadbackReconciliationTest.java", "src/test/java/dev/unimute/host/RegistryScanAbsenceTest.java", "src/test/java/dev/unimute/host/UnmeasuredCountsTest.java", "src/test/java/dev/unimute/host/ViewTargetCoverageUnprovenTest.java" ],
     "reason" : "round19 集成：登记 L5 e245ae8f 带入的 src/test 用例（src/test/java/dev/unimute/host/MappingsAbsentRefusalTest.java、RegistryReadbackReconciliationTest.java、RegistryScanAbsenceTest.java、UnmeasuredCountsTest.java、ViewTargetCoverageUnprovenTest.java），新增 5 变更 0 移除 0，涉及 CLS-012"
+  }, {
+    "seq" : 99,
+    "version" : "1.2.126",
+    "manifestSha256" : "ea9ffbde909679bd7ce455a7848ceb6848635f38f24c01e16dbe391a9031befc",
+    "anchorSha256" : "f78ef46fe0e875d8d63ad9ae74e523926fe9af3655ba6d9fbb4147b759fbc319",
+    "previousEntrySha256" : "6d6e3716af21fb84141b8e836ffddea94ac1d774dc525e30f798040153ad1617",
+    "commit" : "7bf691fe887fd5fdc916b32c47628ebfa3908b4d",
+    "parentCommit" : "dae7221ce1e9b076cff819bce2232da65ed7ca86",
+    "changed" : [ "src/main/java/dev/unimute/contract/ClauseRegistry.java", "src/test/java/dev/unimute/contract/ClauseRegistryAvailabilityTest.java" ],
+    "reason" : "round19 集成：登记 src/test/java/dev/unimute/contract/ClauseRegistryAvailabilityTest.java（条款表取不到时的容忍路径），新增 1 变更 1 移除 0，涉及 CLS-012"
   } ]
 }

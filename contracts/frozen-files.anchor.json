@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "3f9b6cf902b0cf5946297e7d23d223644fc85d67711d00a03b99e07967463bcd",
+  "sha256" : "ea9ffbde909679bd7ce455a7848ceb6848635f38f24c01e16dbe391a9031befc",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "round19 集成：登记 L5 e245ae8f 带入的 src/test 用例（src/test/java/dev/unimute/host/MappingsAbsentRefusalTest.java、RegistryReadbackReconciliationTest.java、RegistryScanAbsenceTest.java、UnmeasuredCountsTest.java、ViewTargetCoverageUnprovenTest.java），新增 5 变更 0 移除 0，涉及 CLS-012",
-  "chainVersion" : "1.2.125"
+  "lastChangeReason" : "round19 集成：登记 src/test/java/dev/unimute/contract/ClauseRegistryAvailabilityTest.java（条款表取不到时的容忍路径），新增 1 变更 1 移除 0，涉及 CLS-012",
+  "chainVersion" : "1.2.126"
 }

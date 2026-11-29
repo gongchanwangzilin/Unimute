@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.125",
+  "frozenVersion" : "1.2.126",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "round19 集成：登记 L5 e245ae8f 带入的 src/test 用例（src/test/java/dev/unimute/host/MappingsAbsentRefusalTest.java、RegistryReadbackReconciliationTest.java、RegistryScanAbsenceTest.java、UnmeasuredCountsTest.java、ViewTargetCoverageUnprovenTest.java），新增 5 变更 0 移除 0，涉及 CLS-012",
-    "added" : [ "src/test/java/dev/unimute/host/MappingsAbsentRefusalTest.java", "src/test/java/dev/unimute/host/RegistryReadbackReconciliationTest.java", "src/test/java/dev/unimute/host/RegistryScanAbsenceTest.java", "src/test/java/dev/unimute/host/UnmeasuredCountsTest.java", "src/test/java/dev/unimute/host/ViewTargetCoverageUnprovenTest.java" ],
-    "changed" : [ ],
+    "reason" : "round19 集成：登记 src/test/java/dev/unimute/contract/ClauseRegistryAvailabilityTest.java（条款表取不到时的容忍路径），新增 1 变更 1 移除 0，涉及 CLS-012",
+    "added" : [ "src/test/java/dev/unimute/contract/ClauseRegistryAvailabilityTest.java" ],
+    "changed" : [ "src/main/java/dev/unimute/contract/ClauseRegistry.java（1106906f5f361df33739faf90912feee262a9a84af38fa3bca679d0c26004737 → a85deafbaf284303e989745cfd9e5c99544a04425b19966e292223403756e673）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -538,6 +538,11 @@
     "added" : [ "src/test/java/dev/unimute/host/MappingsAbsentRefusalTest.java", "src/test/java/dev/unimute/host/RegistryReadbackReconciliationTest.java", "src/test/java/dev/unimute/host/RegistryScanAbsenceTest.java", "src/test/java/dev/unimute/host/UnmeasuredCountsTest.java", "src/test/java/dev/unimute/host/ViewTargetCoverageUnprovenTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
+  }, {
+    "reason" : "round19 集成：登记 src/test/java/dev/unimute/contract/ClauseRegistryAvailabilityTest.java（条款表取不到时的容忍路径），新增 1 变更 1 移除 0，涉及 CLS-012",
+    "added" : [ "src/test/java/dev/unimute/contract/ClauseRegistryAvailabilityTest.java" ],
+    "changed" : [ "src/main/java/dev/unimute/contract/ClauseRegistry.java（1106906f5f361df33739faf90912feee262a9a84af38fa3bca679d0c26004737 → a85deafbaf284303e989745cfd9e5c99544a04425b19966e292223403756e673）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -571,6 +576,7 @@
     "src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java" : [ "boundaryOnlyExemptsTheEntriesBeforeItAndExplainsWhy", "realChainHasNoProblemsLeftAfterTheBoundary" ],
     "src/test/java/dev/unimute/contract/Clause006CompletenessTest.java" : [ "aStepThatDidNotTakeEffectNeverDerivesAFullyEffectiveVerdict", "schemaAcceptsAnIrThatOnlyCarriesKnownUncarriedDeclarations", "schemaRefusesAnIrThatStillCarriesAnUnmappedDeclaration" ],
     "src/test/java/dev/unimute/contract/ClauseCoverageTest.java" : [ "clauseIdsAreUniqueAndCoverAllRules", "countRuleEnforcers", "editDistance", "everyClauseResolvesToExistingEnforcer", "isTestMethod", "nearestTestMethodHint", "registryIsLoadableFromDisk", "resolve", "resolveRule", "resolveSchema", "resolveTest" ],
+    "src/test/java/dev/unimute/contract/ClauseRegistryAvailabilityTest.java" : [ "registryIsAvailableHereSoTheStrictPathStaysStrict", "repositoryRootResolvesFromSomewhereInTheTree" ],
     "src/test/java/dev/unimute/contract/ContractIntegrityTest.java" : [ "anchorChainReportsABrokenLinkWhenBothFilesAreHandEdited", "anchorProtectsTheRecomputationReason", "chainIsAnchoredToGitHistory", "changedFileReportsOldAndNewHash", "checklistV2ExtendsV1WithoutRewriting", "checklistV3ExtendsV2WithoutRewriting", "checklistV4ExtendsV3WithoutRewriting", "checklistV5ExtendsV4WithTheFrozenFileCheck", "checklistV6ExtendsV5WithTheRecordTamperingCheck", "deletedTestMethodsAreNamedInTheFailure", "deletingATestMethodIsReportedByName", "droppingAManifestEntryIsCaughtByTheAnchor", "existingDecisionRecordsCannotBeRewrittenInPlace", "frozenContractFilesAreUnmodified", "manifestCoversEveryProtectedFile", "manifestIsWellFormedAndCoversBothContractRoots", "manifestItselfIsAnchored", "manifestRecordsWhyItWasRecomputed", "reasonCountsMustMatchTheActualDiff", "reasonValidationRejectsVagueOrUninformativeText", "recordRewritesAreRejectedUnlessAmended", "repositoryRecomputeChainIsLinked", "survivingCase" ],
     "src/test/java/dev/unimute/contract/DeliveryDocLabelTest.java" : [ "everyDeliveryDocStatsTableDeclaresItsCorpus", "isStatsTableHeader", "labelledStatsTablePasses", "realCorpusDeclarationPasses", "unlabelledStatsTableIsRejected" ],
     "src/test/java/dev/unimute/contract/GateSelfProofTest.java" : [ "amendment", "amendmentCannotExemptEvidenceParsing", "chainEntryMayNotSmuggleUndeclaredChanges", "commit", "deletingAProtectedFileNeedsARemovalRecord", "forgedChainEntryIsRejectedBecauseItsCommitIsNotInHistory", "gateImplementationItselfIsFrozen", "hashOfManifestEntry", "reason", "sampleCase", "traceVersionDifferenceIsReportedFirst", "write" ],
@@ -926,7 +932,7 @@
     "sha256" : "50ebe2e6c9b5be209386928a3f1c9cf44fbebe40f7eadf05ed4c385e38fdf1dd"
   }, {
     "path" : "src/main/java/dev/unimute/contract/ClauseRegistry.java",
-    "sha256" : "1106906f5f361df33739faf90912feee262a9a84af38fa3bca679d0c26004737"
+    "sha256" : "a85deafbaf284303e989745cfd9e5c99544a04425b19966e292223403756e673"
   }, {
     "path" : "src/main/java/dev/unimute/contract/ContractFreezer.java",
     "sha256" : "910dee0579c4726e786809a48cfa4b0c3454fdbdfd76ae68896eaf8c6ff2e739"
@@ -1032,6 +1038,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/contract/ClauseCoverageTest.java",
     "sha256" : "3608ef13963ec3d76eca148bb444b94f5fa76ae35dc93221b115aa7786368d04"
+  }, {
+    "path" : "src/test/java/dev/unimute/contract/ClauseRegistryAvailabilityTest.java",
+    "sha256" : "9d720050498aaa7518496de6c8abb20fd371fb932afc3ea8e9f05f54590d5b9d"
   }, {
     "path" : "src/test/java/dev/unimute/contract/ContractIntegrityTest.java",
     "sha256" : "5190286301986e0ab246723af27fb5db788fd3fe71da7eeca7f42007c8e7837e"

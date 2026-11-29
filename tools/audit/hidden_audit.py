@@ -1533,6 +1533,9 @@ def shape8(units: list[Unit]):
                 skipped['读文本 + 跳过，但同方法里有 throw/拒绝路径（不报）'] += 1
                 del stats_note
                 continue
+            guard = "\n".join(unit.lines[max(0, skip_line - 4):skip_line])
+            benign = any(marker in guard for marker in
+                         ("isBlank", "isEmpty", "startsWith(\"#", "contains(\"=\"", ".trim()", "length() == 0"))
             pattern = _narrow_token_pattern(toks, m.body_start, m.body_end)
             if pattern is None:
                 pattern = _field_narrow_pattern(toks, body)
@@ -1544,14 +1547,15 @@ def shape8(units: list[Unit]):
                 why += f"；接受集是写死的字面量集合 `{pattern}`"
             findings.append(Finding(
                 hid='', shape=8, category='silent-skip',
-                severity='MED' if unit.is_test else 'HIGH',
-                confidence='HIGH' if pattern else 'MED',
+                severity='MED' if (unit.is_test or benign) else 'HIGH',
+                confidence='LOW' if benign else ('HIGH' if pattern else 'MED'),
                 file=unit.rel, line=skip_line,
                 member=m.owner + '#' + m.name, kind='method',
                 evidence=(f"接受集 `{pattern}`" if pattern else '无字面量集合（按「读文本 + continue + 无失败路径」报）'),
                 owner=m.owner,
                 why_hidden=why,
-                uncertainty=('' if pattern else '没有写死的接受集，也可能是「跳过注释/空行」这类正当跳过，需人工确认'),
+                uncertainty=("跳过条件里出现了空行/注释/无关键判断，多半是正当跳过" if benign
+                             else ('' if pattern else '没有写死的接受集，也可能是「跳过注释/空行」这类正当跳过，需人工确认')),
                 snippet=unit.lines[max(0, min(m.line - 1, skip_line - 6)):skip_line + 1],
             ))
     return findings, skipped

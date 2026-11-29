@@ -43,13 +43,13 @@ public record LoadRefusal(
      * 细节留在诊断输出里（stderr），不进拒绝记录。
      */
     private static final Pattern JVM_MESSAGE_SHAPE = Pattern.compile(
-            "(?i)(?:index\s+-?\d+\s+out\s+of\s+bounds\s+for\s+length\s+\d+"
-                    + "|string\s+index\s+out\s+of\s+range\s*:?\s*-?\d+"
-                    + "|(?:source|destination)\s+array\s+of\s+type\s+.*"
-                    + "|arraycopy:.*|negative\s+array\s+size"
-                    + "|(?:invalid|unknown)\s+(?:entry|distance|code|codes|compression|stored)\s+.*"
-                    + "|unexpected\s+end\s+of\s+(?:ZIP|ZLIB|stream|file).*"
-                    + "|invalid\s+or\s+corrupt\s+jarfile.*)");
+            "(?i)(?:index\\s+-?\\d+\\s+out\\s+of\\s+bounds\\s+for\\s+length\\s+\\d+"
+                    + "|string\\s+index\\s+out\\s+of\\s+range\\s*:?\\s*-?\\d+"
+                    + "|(?:source|destination)\\s+array\\s+of\\s+type\\s+.*"
+                    + "|arraycopy:.*|negative\\s+array\\s+size"
+                    + "|(?:invalid|unknown)\\s+(?:entry|distance|code|codes|compression|stored)\\s+.*"
+                    + "|unexpected\\s+end\\s+of\\s+(?:ZIP|ZLIB|stream|file).*"
+                    + "|invalid\\s+or\\s+corrupt\\s+jarfile.*)");
 
     private static final String JVM_MESSAGE_PLACEHOLDER = "字节码或压缩流形态非法（细节见诊断输出）";
 

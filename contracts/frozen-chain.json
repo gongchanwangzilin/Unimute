@@ -180,5 +180,15 @@
     "parentCommit" : "ae2831132f0dbfe7d1237c0a8902cc1cb93c294f",
     "changed" : [ "src/test/java/dev/unimute/convert/SourceJarLimitsTest.java", "src/test/java/dev/unimute/convert/member/MemberAnnotationsTest.java", "src/test/java/dev/unimute/host/T1TailsProductionTest.java", "src/test/java/dev/unimute/preflight/selector/SelectorResolverTest.java" ],
     "reason" : "CLS-006 归档：新增 3 项、变更 1 项、移除 0 项——合并 T1（round15/t1-tails）：新增 src/test/java/dev/unimute/convert/member/MemberAnnotationsTest.java、src/test/java/dev/unimute/host/T1TailsProductionTest.java、src/test/java/dev/unimute/preflight/selector/SelectorResolverTest.java；变更 src/test/java/dev/unimute/convert/SourceJarLimitsTest.java（压缩比地板常量改名 COMPRESSION_RATIO_FLOOR_BYTES，压缩炸弹样本按字节写实），产品代码不在冻结清单管辖。"
+  }, {
+    "seq" : 19,
+    "version" : "1.2.46",
+    "manifestSha256" : "5d1d9f673abd9fc21eb3038125383ed484675dd8fe204b2b94ddb9b3ea01775f",
+    "anchorSha256" : "0d69cd23b333e236ab12dc314cd40423e16fa0bb150cef02356f28a46d9edc05",
+    "previousEntrySha256" : "42ef618be0ebfb94c1656a3fc90242388a14137d7b0c6101b44296f43601de9e",
+    "commit" : "2ba0731875198f4a9a14a9e1237b586c34b88d40",
+    "parentCommit" : "c4020375e52f576f12527ebb3937f1e83bd8dd6c",
+    "changed" : [ "schema/umir-v1.schema.json", "src/test/java/dev/unimute/convert/ManifestMixinConfigsTest.java", "src/test/java/dev/unimute/convert/NestedJarTest.java", "src/test/java/dev/unimute/convert/RealArtifactTest.java", "src/test/java/dev/unimute/convert/SourceJarLimitsTest.java", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/host/T1TailsProductionTest.java" ],
+    "reason" : "CLS-006 归档：新增 2 项、变更 5 项、移除 0 项——合并 L2（layer/L2-convert @ 9cc8c24）与 L1 判据批次。新增 src/test/java/dev/unimute/convert/ManifestMixinConfigsTest.java（manifest MixinConfigs 与 [[mixins]] 合并去重）、src/test/java/dev/unimute/convert/NestedJarTest.java（嵌套 jar 展开共用外层配额）；变更 src/test/java/dev/unimute/convert/SourceJarLimitsTest.java（非 zip 从「零条目」改为 ARTIFACT_UNREADABLE，属行为变更导致的断言更新）、src/test/java/dev/unimute/convert/RealArtifactTest.java、src/test/java/dev/unimute/host/T1TailsProductionTest.java（配额常量改回主线画像、归因改 LOADER_DEFECT）、schema/umir-v1.schema.json（新增 MixinClass.optional/shadowMembers、Mod.accessWideners/ignoredKeys、Entrypoint.methodReference 五个槽位）、src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（能力缺口码扩到 15 个，独立清单同步）。"
   } ]
 }

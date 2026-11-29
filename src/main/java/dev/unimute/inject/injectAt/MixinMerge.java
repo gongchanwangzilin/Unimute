@@ -123,6 +123,26 @@ public final class MixinMerge {
             Map<String, byte[]> relatives,
             Set<String> keptOut,
             Map<String, byte[]> classTable) {
+        return merge(hostBytes, hostInternal, mixinBytes, plans, relatives, keptOut, classTable,
+                unused -> { });
+    }
+
+    /**
+     * 同上，并把每一处改名交给 {@code renameSink}。
+     *
+     * <p>改名的理由是上游语义：两个不同 Mixin 往同一个宿主类各合一个同名处理器不是冲突，是两个私有
+     * 实现恰好同名，Mixin 自己也是靠给合并成员加前缀来消除歧义。但**改名是我们做的选择**，按项目口径
+     * 必须落在台账上，所以每一处都报出来，不许静默。
+     */
+    public static Result merge(
+            byte[] hostBytes,
+            String hostInternal,
+            byte[] mixinBytes,
+            List<InjectionPlan> plans,
+            Map<String, byte[]> relatives,
+            Set<String> keptOut,
+            Map<String, byte[]> classTable,
+            java.util.function.Consumer<String> renameSink) {
         MemberScan host;
         MemberScan mixin;
         try {
@@ -169,22 +189,20 @@ public final class MixinMerge {
         Map<String, String> methodNames = new TreeMap<>();
         Map<String, String> fieldNames = new TreeMap<>();
         for (String key : emittedMethods) {
-            Optional<String> emitted = emittedName(host, tree, key);
-            if (emitted.isEmpty()) {
-                return new Refused(TransformRejectionCode.MERGE_MEMBER_CONFLICT,
-                        "Mixin 成员 " + tree.declarerOf(key) + "#" + key + " 与宿主 " + hostInternal
-                                + " 的同名同描述符成员冲突，且没有 @Unique 允许改名");
+            String emitted = emittedName(host, tree, key);
+            if (!emitted.equals(tree.member(key).name())) {
+                renameSink.accept("merged member renamed " + key + " -> " + emitted + " (declaredBy="
+                        + tree.declarerOf(key) + ")");
             }
-            methodNames.put(key, emitted.get());
+            methodNames.put(key, emitted);
         }
         for (String key : closure.fields()) {
-            Optional<String> emitted = emittedName(host, tree, key);
-            if (emitted.isEmpty()) {
-                return new Refused(TransformRejectionCode.MERGE_MEMBER_CONFLICT,
-                        "Mixin 字段 " + tree.declarerOf(key) + "#" + key + " 与宿主 " + hostInternal
-                                + " 的同名同描述符字段冲突，且没有 @Unique 允许改名");
+            String emitted = emittedName(host, tree, key);
+            if (!emitted.equals(tree.member(key).name())) {
+                renameSink.accept("merged member renamed " + key + " -> " + emitted + " (declaredBy="
+                        + tree.declarerOf(key) + ")");
             }
-            fieldNames.put(key, emitted.get());
+            fieldNames.put(key, emitted);
         }
         for (String key : closure.shadows()) {
             if (host.members().containsKey(key)) {
@@ -333,14 +351,38 @@ public final class MixinMerge {
         return false;
     }
 
-    private static Optional<String> emittedName(MemberScan host, Tree tree, String key) {
+    /**
+     * 合入宿主时这个成员叫什么。
+     *
+     * <p>宿主没有同名成员：原样搬。宿主已经有同名同描述符成员：<b>加前缀</b>，不再判冲突——
+     * 那通常是另一个 Mixin 刚合进来的同名私有助手（sodium 的 {@code onReload} 就是两个 Mixin 各有一份），
+     * 上游 Mixin 用给合并成员加前缀的方式消除这种歧义，我们跟着上游走。真正该拒的是同一份制品里
+     * 同一个 Mixin 自己声明两遍同名成员，那条在收集阶段就拦下了，与这里不是同一条路。
+     *
+     * <p>前缀完全由 Mixin 类名推出（简单名 + 全名哈希前 8 位），没有任何随机量或递增序号：
+     * 同一份输入两次必须得到同一套字节码，否则「同树可比」这件事就没了。
+     */
+    private static String emittedName(MemberScan host, Tree tree, String key) {
         if (!host.members().containsKey(key)) {
-            return Optional.of(tree.member(key).name());
+            return tree.member(key).name();
         }
-        if (!tree.member(key).unique()) {
-            return Optional.empty();
+        String declarer = tree.declarerOf(key);
+        return MERGED_PREFIX + simpleName(declarer) + "$" + nameHash(declarer) + "$" + tree.member(key).name();
+    }
+
+    /** Mixin 类全名的稳定短哈希：只用来区分「不同包里同简单名」的 Mixin。 */
+    private static String nameHash(String internalName) {
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(internalName.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder text = new StringBuilder();
+            for (int index = 0; index < 4; index++) {
+                text.append(String.format("%02x", digest[index]));
+            }
+            return text.toString();
+        } catch (java.security.NoSuchAlgorithmException missing) {
+            throw new IllegalStateException("JVM 必须提供 SHA-256；没有它就无法给合入成员算稳定前缀", missing);
         }
-        return Optional.of(MERGED_PREFIX + simpleName(tree.declarerOf(key)) + "$" + tree.member(key).name());
     }
 
     private static String simpleName(String internalName) {

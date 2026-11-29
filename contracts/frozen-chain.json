@@ -1116,5 +1116,25 @@
     "parentCommit" : "1b9900dc9106fbc392e6168e0031ec9108ce0b56",
     "changed" : [ "src/test/java/dev/unimute/inject/CancellableElementReadTest.java", "src/test/java/dev/unimute/inject/injectAt/InjectTransformTest.java", "src/test/java/dev/unimute/inject/redirect/RedirectTransformTest.java" ],
     "reason" : "新增 0 项、变更 3 项、移除 0 项——变更 src/test/java/dev/unimute/inject/injectAt/InjectTransformTest.java 与同批两条（RedirectTransformTest、CancellableElementReadTest）：显式 ordinal=-1 已折成全部匹配、cancellable 已成真能力，改的是钉住新行为，涉及 CLS-005"
+  }, {
+    "seq" : 112,
+    "version" : "1.2.139",
+    "manifestSha256" : "b6bbacf24e60a34f33318f31706fac0ea9a592b6d06a8061d34ab668f58c17bd",
+    "anchorSha256" : "e096bc3bae81875f17fccf9c916651b33c87aa6148deca02a2d1f4c70f8601f7",
+    "previousEntrySha256" : "bd17cfb0ba554eccea538343babd39c00d05e03269cdf34d0d8662985b90be83",
+    "commit" : "0f1d2c5c9ca38aa62a54784f3a9e4c8bb9c5b894",
+    "parentCommit" : "1b9900dc9106fbc392e6168e0031ec9108ce0b56",
+    "changed" : [ "src/test/java/dev/unimute/inject/CancellableElementReadTest.java", "src/test/java/dev/unimute/inject/injectAt/InjectTransformTest.java", "src/test/java/dev/unimute/inject/redirect/RedirectTransformTest.java" ],
+    "reason" : "新增 0 项、变更 0 项、移除 0 项——占位测数，涉及 CLS-005 与 src/test/java/dev/unimute/inject/injectAt/InjectTransformTest.java"
+  }, {
+    "seq" : 113,
+    "version" : "1.2.140",
+    "manifestSha256" : "9038c3a56aa89ee4ba6c221634d8f619965755052e286f9e8723f1b3adfee0fd",
+    "anchorSha256" : "a0fd26b88796dcc108bc4b8d3f34b2b3384042b15148f0f18d0c8054b7f02881",
+    "previousEntrySha256" : "2b0c4c8be3813272d225135972f510c4e5c287e6cffcc2c3ba208f71b1002726",
+    "commit" : "e44092459d9b93dadd5cb2f3ea788e2112c6df1e",
+    "parentCommit" : "0f1d2c5c9ca38aa62a54784f3a9e4c8bb9c5b894",
+    "changed" : [ "build.gradle" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——变更 build.gradle：加两条 compileOnly（org.apache.commons:commons-lang3:3.12.0 与 org.apache.maven:maven-artifact:3.8.5），版本照 1.20.1 官方 version json 的 libraries 原文；运行期已有真包，故不给它们写垫片，涉及 CLS-005"
   } ]
 }

@@ -29,6 +29,8 @@ entry_jar_required_anchor() {
         com.fasterxml.jackson.core:jackson-databind:*) printf 'com/fasterxml/jackson/databind/ObjectMapper.class' ;;
         com.fasterxml.jackson.core:jackson-core:*) printf 'com/fasterxml/jackson/core/JsonParser.class' ;;
         com.fasterxml.jackson.core:jackson-annotations:*) printf 'com/fasterxml/jackson/annotation/JsonIgnore.class' ;;
+        com.electronwill.night-config:core:*) printf 'com/electronwill/nightconfig/core/Config.class' ;;
+        com.electronwill.night-config:toml:*) printf 'com/electronwill/nightconfig/toml/Toml.class' ;;
         *) return 1 ;;
     esac
 }

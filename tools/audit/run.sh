@@ -23,6 +23,7 @@ scanner="$(native "$here/hidden_audit.py")"
 PY="${PYTHON:-python}"
 
 export PYTHONIOENCODING=utf-8
+export PYTHONDONTWRITEBYTECODE=1
 
 if [ "${SKIP_SELFCHECK:-0}" != "1" ]; then
   echo "== 反证：已知隐藏错误必须抓到，正确写法必须不报 =="

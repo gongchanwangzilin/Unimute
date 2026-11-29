@@ -18,6 +18,7 @@ import shutil
 import sys
 import tempfile
 
+sys.dont_write_bytecode = True  # 不在仓库里留 __pycache__
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hidden_audit as ha  # noqa: E402
 

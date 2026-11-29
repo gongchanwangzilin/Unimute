@@ -34,8 +34,8 @@ public final class HostRemapTableMain {
         Path out = Path.of(require(options, "out"));
 
         HostClassIndex index = HostClassIndex.ofJars(List.of(officialIndex));
-        HostRemapTable table = HostRemapTable.capture(HostNameMappings.fromTinyV2("intermediary", intermediary))
-                .completedWith(index);
+        HostNameMappings naming = HostNameMappings.fromTinyV2("intermediary", intermediary);
+        HostRemapTable table = HostRemapTable.capture(naming).completedWith(index);
         table.write(out);
         List<String> violations = table.unmappedImplementations(index);
         Map<String, List<String>> knownTruths = new LinkedHashMap<>();
@@ -52,9 +52,21 @@ public final class HostRemapTableMain {
         report.append("members=").append(table.memberCount()).append('\n');
         report.append("official.classes.indexed=").append(index.classCount()).append('\n');
         report.append("identity.classes.in.table=").append(table.identityClassCount()).append('\n');
-        report.append("unaccounted.classes=")
-                .append(index.classCount() - table.classCount())
-                .append('\n');
+        // 要报的是「索引里有、映射表里没有」的类。此前算的是 index − table，而表是 index ∪ tiny 的并集，
+        // 这个差值恒 ≤ 0，于是这一行永远是 0——一道从来没拦过东西的闸。方向反过来才看得见漏了谁。
+        List<String> unaccounted = index.classNames().stream()
+                .filter(className -> naming.sourceClassName(className.replace('.', '/')).isEmpty())
+                .sorted()
+                .toList();
+        report.append("unaccounted.classes=").append(unaccounted.size()).append('\n');
+        int unaccountedListed = 0;
+        for (String className : unaccounted) {
+            if (unaccountedListed++ >= 40) {
+                report.append("  ... 余下 ").append(unaccounted.size() - 40).append(" 条省略\n");
+                break;
+            }
+            report.append("  unaccounted ").append(className).append('\n');
+        }
         report.append("lookup.cost=").append(table.lookupCost(12)).append('\n');
         report.append("selfcheck.clean=").append(check.clean()).append('\n');
         report.append("selfcheck.bidirectional.mismatches=")

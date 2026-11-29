@@ -115,13 +115,23 @@ public final class HostIndexJarBuilder {
         }
     }
 
+    /**
+     * 一个成员在建索引时要的两件事：索引键（方法 {@code name(desc)}、字段 {@code name:desc}）与
+     * <b>真实访问位</b>。
+     *
+     * <p>访问位必须从源字节码读出来、写进产物：产物里所有成员一律 {@code ACC_PUBLIC} 时，
+     * 下游的访问裁决（{@code HostMemberAccess}）拿到的永远是 public，于是那道闸恒
+     * {@code ACCESSIBLE} ——它从来没拦过任何东西，而报表看起来一切正常。
+     */
+    private record SourceMember(String text, int access) {}
+
     /** 一个客户端类在建索引时要的事实；{@code superName} 为 null 表示没有父类（模块描述符）。 */
     private record SourceClass(
             String name,
             String superName,
             boolean declaredInterface,
-            List<String> methods,
-            List<String> fields,
+            List<SourceMember> methods,
+            List<SourceMember> fields,
             List<String> interfaces) {}
 
     public static Projection project(Path clientJar, Path outputJar, HostNameMappings naming) throws IOException {
@@ -146,8 +156,15 @@ public final class HostIndexJarBuilder {
         entries.put(PROVENANCE_ENTRY, provenance(source, sources, naming, members));
 
         writeJar(target, entries);
-        return new Projection(
-                target, sha256(target), naming.namespace(), sources.size(), sources.size(), members);
+        // 「投影出的类数」只能是「类名真的换过的类数」：取 sources.size() 会让这一栏与源类数完全相同，
+        // 而下游拿它当覆盖率的分母时会算出一个漂亮的假数。
+        int mappedClasses = 0;
+        for (SourceClass sourceClass : sources.values()) {
+            if (!naming.classNameOrSame(sourceClass.name()).equals(sourceClass.name())) {
+                mappedClasses++;
+            }
+        }
+        return new Projection(target, sha256(target), naming.namespace(), sources.size(), mappedClasses, members);
     }
 
     /**
@@ -394,21 +411,22 @@ public final class HostIndexJarBuilder {
                 .sorted()
                 .toArray(String[]::new);
         writer.visit(Opcodes.V21, classAccess, mappedName, null, superName, mappedInterfaces);
-        for (String method : sourceClass.methods()) {
-            int paren = method.indexOf('(');
-            String name = naming.methodName(sourceClass.name(), method.substring(0, paren), method.substring(paren));
-            String descriptor = naming.remapDescriptor(method.substring(paren));
-            int methodAccess = sourceClass.declaredInterface()
-                    ? Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT
-                    : Opcodes.ACC_PUBLIC;
-            MethodVisitor visitor = writer.visitMethod(methodAccess, name, descriptor, null, null);
+        for (SourceMember method : sourceClass.methods()) {
+            String text = method.text();
+            int paren = text.indexOf('(');
+            String name = naming.methodName(sourceClass.name(), text.substring(0, paren), text.substring(paren));
+            String descriptor = naming.remapDescriptor(text.substring(paren));
+            // 访问位按源字节码原样带过去：产物里一律 ACC_PUBLIC 时，下游访问裁决恒 ACCESSIBLE，
+            // 那道闸就成了摆设（它从没拦过任何东西，而报表上一点异常都看不出来）。
+            MethodVisitor visitor = writer.visitMethod(method.access(), name, descriptor, null, null);
             visitor.visitEnd();
         }
-        for (String field : sourceClass.fields()) {
-            int colon = field.indexOf(':');
-            String name = naming.fieldName(sourceClass.name(), field.substring(0, colon), field.substring(colon + 1));
-            String descriptor = naming.remapDescriptor(field.substring(colon + 1));
-            writer.visitField(Opcodes.ACC_PUBLIC, name, descriptor, null, null).visitEnd();
+        for (SourceMember field : sourceClass.fields()) {
+            String text = field.text();
+            int colon = text.indexOf(':');
+            String name = naming.fieldName(sourceClass.name(), text.substring(0, colon), text.substring(colon + 1));
+            String descriptor = naming.remapDescriptor(text.substring(colon + 1));
+            writer.visitField(field.access(), name, descriptor, null, null).visitEnd();
         }
         writer.visitEnd();
         return writer.toByteArray();
@@ -432,19 +450,21 @@ public final class HostIndexJarBuilder {
             }
             boolean ownerMapped = !naming.classNameOrSame(sourceClass.name()).equals(sourceClass.name());
             int classMapped = 0;
-            for (String method : sourceClass.methods()) {
-                int paren = method.indexOf('(');
-                String source = method.substring(0, paren);
-                String name = naming.methodName(sourceClass.name(), source, method.substring(paren));
+            for (SourceMember method : sourceClass.methods()) {
+                String text = method.text();
+                int paren = text.indexOf('(');
+                String source = text.substring(0, paren);
+                String name = naming.methodName(sourceClass.name(), source, text.substring(paren));
                 total++;
                 if (!name.equals(source)) {
                     classMapped++;
                 }
             }
-            for (String field : sourceClass.fields()) {
-                int colon = field.indexOf(':');
-                String source = field.substring(0, colon);
-                String name = naming.fieldName(sourceClass.name(), source, field.substring(colon + 1));
+            for (SourceMember field : sourceClass.fields()) {
+                String text = field.text();
+                int colon = text.indexOf(':');
+                String source = text.substring(0, colon);
+                String name = naming.fieldName(sourceClass.name(), source, text.substring(colon + 1));
                 total++;
                 if (!name.equals(source)) {
                     classMapped++;
@@ -582,8 +602,8 @@ public final class HostIndexJarBuilder {
 
     private static final class ClassFactsReader extends ClassVisitor {
 
-        private final List<String> methods = new ArrayList<>();
-        private final List<String> fields = new ArrayList<>();
+        private final List<SourceMember> methods = new ArrayList<>();
+        private final List<SourceMember> fields = new ArrayList<>();
         private final List<String> interfaces = new ArrayList<>();
         private String className;
         private String superName;
@@ -607,7 +627,7 @@ public final class HostIndexJarBuilder {
         @Override
         public MethodVisitor visitMethod(
                 int access, String name, String descriptor, String signature, String[] exceptions) {
-            methods.add(name + descriptor);
+            methods.add(new SourceMember(name + descriptor, access));
             return null;
         }
 
@@ -626,15 +646,15 @@ public final class HostIndexJarBuilder {
         @Override
         public org.objectweb.asm.FieldVisitor visitField(
                 int access, String name, String descriptor, String signature, Object value) {
-            fields.add(name + ":" + descriptor);
+            fields.add(new SourceMember(name + ":" + descriptor, access));
             return null;
         }
 
-        List<String> methods() {
+        List<SourceMember> methods() {
             return methods;
         }
 
-        List<String> fields() {
+        List<SourceMember> fields() {
             return fields;
         }
 

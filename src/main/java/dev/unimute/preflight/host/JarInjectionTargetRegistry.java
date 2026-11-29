@@ -502,12 +502,9 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         if (!walk.broken().isEmpty()) {
             return unresolved(refuseHierarchyIncomplete(className, memberText, walk));
         }
-        // 裸名唯一命中才定；一处都没命中时**不能**说「这个成员不存在」——没有描述符就没有可否定的签名。
-        // 「声明不完整」归模组缺陷，「整条链探过仍不存在」归我方；两者诊断信息量差一个量级，不许合。
-        return unresolved(refuseMemberShape(
-                className,
-                memberText,
-                "缺少描述符，且继承链上（" + describe(walk.explored()) + "）没有同名成员"));
+        // 裸名（成员选择器只写名字，Mixin 上游允许）：唯一命中即定，多义列候选，一处都没命中才谈得上不存在。
+        // 零命中不判 MALFORMED——那是语法真坏的串（"tick(" / "tick()Vx"）才用的码。
+        return unresolved(refuseMemberUnresolved(className, memberText, walk.explored(), factsAt(className)));
     }
 
     private static final java.util.regex.Pattern BARE_NAME =

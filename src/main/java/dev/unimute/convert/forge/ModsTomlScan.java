@@ -379,11 +379,12 @@ final class ModsTomlScan {
         private void classifyTopLevelKey(String key, String value, int lineNumber, boolean literal) {
             String pointer = PATH + "#line " + lineNumber;
             // 顶层键的原文一律留档：目标版本闸门要读 loaderVersion / modLoader，展示层要读 description / logoFile。
-            if (literal) {
-                scalars.put(key, value);
-            }
+            // 条件是「键值有没有原文」，不是「值是不是裸 token」：曾经写成 if (literal) 才收，
+            // 而 quoted 字符串（loaderVersion = "[47.1,48)" 这种唯一合法写法）走的正是另一条分支，
+            // 于是 Forge 侧的目标版本闸门从上线起就没读到过顶层 loaderVersion，只靠依赖行猜版本线。
+            scalars.put(key, value);
             if ("modLoader".equals(key)) {
-                if (!literal && !DEFAULT_LOADER.equals(value)) {
+                if (!DEFAULT_LOADER.equals(value)) {
                     unmapped.add(new UmIr.UnmappedDeclaration(
                             "modLoader=" + value,
                             pointer,

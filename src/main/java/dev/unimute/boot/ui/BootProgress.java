@@ -126,11 +126,26 @@ public final class BootProgress implements AutoCloseable {
         out.flush();
     }
 
+    /**
+     * 窗口标题：**只由这一处产出**，输入就是完整的品牌串。
+     *
+     * <p>不加任何前缀——`version` 本身已经是 `Unimute <launcherVersion> (<mcVersion>)`
+     * （{@code UnimuteEntry.versionString} 与 {@code ClientBrand} 同一个形态）。这里再拼一次
+     * {@code SplashText} 的 "title" 就会得到「Unimute Unimute 0.1.0-… (1.20.1)」，
+     * 而那正是 2026-11-29 用户截图里的那串。
+     */
+    static String windowTitle(String version) {
+        return version;
+    }
+
     private static BootProgress openWindow(String version, Path gameDirectory, PrintStream out) {
         Font font = pickFont();
         SplashText text = SplashText.forGlyphs(font.canDisplayUpTo(CJK_PROBE) == -1);
 
-        JFrame frame = new JFrame(text.get("title") + " " + version);
+        // 标题只由一处产出：`version` 本身就是完整的品牌串（UnimuteEntry.versionString /
+        // ClientBrand 同一个形态）。这里再拼一次 SplashText 的 "title" 就会得到
+        // 「Unimute Unimute 0.1.0-… (1.20.1)」——一个事实两个产出方，今天已经栽过一次。
+        JFrame frame = new JFrame(windowTitle(version));
         frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
         frame.setResizable(false);
         PaintPanel panel = new PaintPanel();

@@ -117,15 +117,6 @@ public final class CapabilityGapCodes {
          * 是个可数的值，而不是一句只能靠人记得的解释。
          */
         MOD_IDENTITY_UNKNOWN,
-        /** 窗口标题换不了：拿不到 GLFW 或调用抛了（我们的债，玩家看到的是原版标题）。 */
-        UI_BRAND_TITLE_FAILED,
-        /**
-         * 换标题时拿不到游戏主线程队列，只能在当前线程直调 GLFW。
-         *
-         * <p>这不是「换不了」，是「换的方式在别的平台上可能不成立」——GLFW 的窗口 API 只在主线程安全。
-         * 它必须是一条可数的记录：没有它，今天在 Windows 上能跑、明天在别的平台崩，日志里什么都没有。
-         */
-        UI_BRAND_TITLE_THREAD_UNPROVEN,
         /** 制品属于没有转换器的来源加载器（当前是 Forge）：我们没实现，不是模组缺陷。 */
         SOURCE_LOADER_UNSUPPORTED,
         /** 入口点描述符里的某个参数类型不在宿主可提供清单内：宿主没实现该类型的实参来源，不是模组缺陷。 */
@@ -319,9 +310,7 @@ public final class CapabilityGapCodes {
             Code.MIXIN_TARGET_MEMBER_MALFORMED.code(),
             Code.MIXIN_REQUIRED_TARGET_UNRESOLVED.code(),
             Code.CLAUSE_REGISTRY_UNAVAILABLE.code(),
-            Code.MOD_IDENTITY_UNKNOWN.code(),
-            Code.UI_BRAND_TITLE_FAILED.code(),
-            Code.UI_BRAND_TITLE_THREAD_UNPROVEN.code());
+            Code.MOD_IDENTITY_UNKNOWN.code());
 
     /**
      * 枚举里有、但<b>不算我方债</b>的码：判据上它们讲的是模组自己的事。

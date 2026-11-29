@@ -370,5 +370,15 @@
     "parentCommit" : "ce089961b8c611807662170e18b814eb5a2f1c55",
     "changed" : [ "src/test/java/dev/unimute/boot/launcher/VersionMergeTest.java", "src/test/java/dev/unimute/boot/ui/BootProgressTest.java", "src/test/java/dev/unimute/convert/ConverterContractTest.java", "src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/failure/RefusalDetailsTest.java", "src/test/java/dev/unimute/inject/InjectionEngineTest.java", "src/test/java/dev/unimute/inject/OptionalTargetSkipTest.java", "src/test/java/dev/unimute/inject/SliceEndpointRefusalTest.java", "src/test/java/dev/unimute/inject/injectAt/SliceEndpointUniquenessTest.java", "src/test/java/dev/unimute/preflight/host/HostMemberAccessTest.java", "src/test/java/dev/unimute/preflight/host/HostMemberOverloadProjectionTest.java", "src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java" ],
     "reason" : "CLS-006 归档：新增 6 项、变更 7 项、移除 0 项——新增的是五层带来的 src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java 等新用例；变更是 src/test/java/dev/unimute/boot/ui/BootProgressTest.java、src/test/java/dev/unimute/inject/InjectionEngineTest.java、src/test/java/dev/unimute/preflight/host/HostMemberOverloadProjectionTest.java、src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java（层改到），以及 src/test/java/dev/unimute/convert/ConverterContractTest.java、src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java、src/test/java/dev/unimute/failure/RefusalDetailsTest.java（L1 随降级口径与新码调整）；契约本体与 schema 本轮未改。"
+  }, {
+    "seq" : 38,
+    "version" : "1.2.65",
+    "manifestSha256" : "2127fda4e5fbfb291837b52d05f5fbe435dfa92181ccd23ddd0d31b2dde4e368",
+    "anchorSha256" : "7309195f9cc02c6f7a65c01d22ef35d6138275d94ee9270189e114226aab27f7",
+    "previousEntrySha256" : "056546c8c5b236c0e1d3a173637f6146fc863cc5fd2c5fd6e85eea3f16f1c997",
+    "commit" : "3445653097c8e00d0dfaecee2dded5699cc680e0",
+    "parentCommit" : "8cc21e9b33a23623f6b3a2dbf5c31ac50c4cff58",
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
+    "reason" : "CLS-006 归档：新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（独立清单加 MIXIN_TARGET_WILDCARD_UNSUPPORTED：前缀通配命中多落点而入口只接受单值，通配是合法 Mixin 语法、多命中是正常语义，属我们缺多值入口；产品侧登记在同一批的 src/main/java/dev/unimute/failure/CapabilityGapCodes.java）。"
   } ]
 }

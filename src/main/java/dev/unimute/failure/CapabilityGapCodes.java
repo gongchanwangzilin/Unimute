@@ -45,6 +45,14 @@ public final class CapabilityGapCodes {
          * 「NOT_ACCESSIBLE」清单里哪些是假阳性）、{@code NOT_ACCESSIBLE}（确实不可访问且没有放宽）。
          */
         MIXIN_TARGET_NOT_ACCESSIBLE,
+        /**
+         * Mixin 的前缀通配选择器（{@code setupAnim*}）命中多个落点，而当前入口只接受单值。
+         *
+         * <p>通配是 Mixin 的合法语法，命中多个是正常语义；我们没有多值入口，所以这是我们没做到，
+         * 不是模组写错。它必须有自己的码：混进 MIXIN_TARGET_MEMBER_AMBIGUOUS 会把「裸名多候选」
+         * 与「通配多命中」记成一个数，而两者的修法完全不同。
+         */
+        MIXIN_TARGET_WILDCARD_UNSUPPORTED,
         /** 方法不存在，且继承链已完整探查后仍不存在。 */
         MIXIN_TARGET_MEMBER_UNRESOLVED,
         /** 无法推断：父类不在索引内，或更上层仍存在未探查的层级（继承推断只做一层）。 */
@@ -130,6 +138,7 @@ public final class CapabilityGapCodes {
             Code.MIXIN_TARGET_SIGNATURE_MISMATCH.code(),
             Code.MIXIN_TARGET_MEMBER_AMBIGUOUS.code(),
             Code.MIXIN_TARGET_NOT_ACCESSIBLE.code(),
+            Code.MIXIN_TARGET_WILDCARD_UNSUPPORTED.code(),
             Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code(),
             Code.MIXIN_TARGET_INHERITED_UNSUPPORTED.code(),
             Code.SOURCE_LOADER_UNSUPPORTED.code(),

@@ -1,12 +1,12 @@
 {
-  "frozenVersion" : "1.2.155",
+  "frozenVersion" : "1.2.156",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 的独立清单与缺口家族加入 INJECT_TARGET_AMBIGUOUS（按裁定从台账码改为缺口码，判决 PARTIALLY_EFFECTIVE）；依据 CLS-011、CLS-004",
-    "added" : [ ],
-    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（0ad56a93ec2832aaf54b1db15f9a7149e29ae846f8312f471997e37bb22fc331 → cf35bbc6b994f6147c431ef75a6dfc8310f95fda28dd1af821dc52f86189f83d）" ],
-    "removed" : [ ]
+    "reason" : "新增 2 项、变更 2 项、移除 1 项——新增 records/round19/removal-1904.json（声明删除过时的 ModsButtonFailureTest）与 src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java（承接同一覆盖：父类交出的同一个 List、addDrawableChild 真往里塞、三种锚点形态）、变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（加入 MOD_ARTIFACT_UNRESOLVED 与 INJECTION_NO_PLAN）与 src/test/java/dev/unimute/host/ReportWriteInvariantTest.java（入口点实参改为逐条 EntrypointOutcome）、移除 src/test/java/dev/unimute/host/ModsButtonFailureTest.java；依据 CLS-011、CLS-004",
+    "added" : [ "records/round19/removal-1904.json", "src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（cf35bbc6b994f6147c431ef75a6dfc8310f95fda28dd1af821dc52f86189f83d → 20ceb1d4b861262c37e846c22def761ca96dfc1b20a56ab99d5453a230b5337d）", "src/test/java/dev/unimute/host/ReportWriteInvariantTest.java（df9cfdfa100b05e2b9ed4db2304296accfe23205ece1930db9b5e40a185b6948 → d8a807b78a2420ec1565664e0becdc23ac540bc3526083dd9c7ebf239adc8059）" ],
+    "removed" : [ "src/test/java/dev/unimute/host/ModsButtonFailureTest.java" ]
   },
   "changes" : [ {
     "reason" : "CLS-016 归档：新增 9 项、变更 9 项、移除 0 项——新增 records/round6/monitoring-6001.json（第六轮监测记录）与 5 个静态检查样本、3 个测试类（LoaderMainTest / CommandCatalogTest 等），变更 ContractIntegrityTest.java（重算链校验、理由-vs-diff、方法级删除检测）、SealedFailureBranchTest.java、NeoForgeConverterTest.java、EntrypointArgumentPreflightTest.java、RealArtifactTest.java、StaticCheckRulesTest.java、ProductionPathCodesTest.java 与对应样本，全部是本轮门禁硬化与静态规则修复的实测。",
@@ -688,6 +688,11 @@
     "added" : [ ],
     "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（0ad56a93ec2832aaf54b1db15f9a7149e29ae846f8312f471997e37bb22fc331 → cf35bbc6b994f6147c431ef75a6dfc8310f95fda28dd1af821dc52f86189f83d）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "新增 2 项、变更 2 项、移除 1 项——新增 records/round19/removal-1904.json（声明删除过时的 ModsButtonFailureTest）与 src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java（承接同一覆盖：父类交出的同一个 List、addDrawableChild 真往里塞、三种锚点形态）、变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（加入 MOD_ARTIFACT_UNRESOLVED 与 INJECTION_NO_PLAN）与 src/test/java/dev/unimute/host/ReportWriteInvariantTest.java（入口点实参改为逐条 EntrypointOutcome）、移除 src/test/java/dev/unimute/host/ModsButtonFailureTest.java；依据 CLS-011、CLS-004",
+    "added" : [ "records/round19/removal-1904.json", "src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（cf35bbc6b994f6147c431ef75a6dfc8310f95fda28dd1af821dc52f86189f83d → 20ceb1d4b861262c37e846c22def761ca96dfc1b20a56ab99d5453a230b5337d）", "src/test/java/dev/unimute/host/ReportWriteInvariantTest.java（df9cfdfa100b05e2b9ed4db2304296accfe23205ece1930db9b5e40a185b6948 → d8a807b78a2420ec1565664e0becdc23ac540bc3526083dd9c7ebf239adc8059）" ],
+    "removed" : [ "src/test/java/dev/unimute/host/ModsButtonFailureTest.java" ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -856,7 +861,7 @@
     "src/test/java/dev/unimute/host/LoaderPipelineTest.java" : [ "gapRefusalsAreCountedSeparatelyFromLoaderDefects", "modSideRefusalsDoNotEnterTheGapBucket", "planningIsDeterministic", "plansAModAgainstARealHostJar", "plansARealNeoForgeModThroughTheNeoForgePath", "plansNeoForgeModDeterministically", "refusesBeforePreflightWhenConversionIsIncomplete", "refusesThroughTheNeoForgeDependencyMappingWhenDeclarationsAreUnmapped", "refusesWhenArtifactCarriesNoLoaderMetadata", "refusesWhenTwoModsFightOverTheSameExclusiveSlot", "refusesWholeLoadWhenHostLacksTheInjectionTarget", "stubMetadataIsIgnoredAndTheSubstantiatedLoaderIsChosen" ],
     "src/test/java/dev/unimute/host/MappingsAbsentRefusalTest.java" : [ "launchRefusesWithoutMappingsInsteadOfThrowingNullPointer", "loaderItselfGuardsAgainstNullPaths", "refusedAssemblyStillHasAReportSource" ],
     "src/test/java/dev/unimute/host/ModClassLoaderExposureTest.java" : [ "loadedClassNamesIsTheWholeSetAndBytesComeFromTheSameJar", "unreadableArtifactFailsLoudlyInsteadOfReturningAnEmptySet" ],
-    "src/test/java/dev/unimute/host/ModsButtonFailureTest.java" : [ "addChildIsResolvedOnTheScreenSuperclass", "clearState", "failedButtonBuildIsRecordedAndDoesNotEscape", "install", "workbenchFields", "write" ],
+    "src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java" : [ "clearState", "emptyWidgetTableFailsWithTheCause", "install", "realmsTextDecidesTheAnchor", "thirdRowIsTheAnchorWhenNoTextMatches", "write" ],
     "src/test/java/dev/unimute/host/NestedModuleDependencyTest.java" : [ "genuinelyMissingDependencyIsStillRefusedAndNamed", "getCommonSuperClass", "nestedModuleSatisfiesTheOuterModsDependency" ],
     "src/test/java/dev/unimute/host/RealArtifactTraceTest.java" : [ "contractRelevantChangeMovesTheDivergenceIntoEvents", "forgeArtifactIsRefusedInsideTheTraceAtConvert", "goldenTracesMatchAFreshRun", "harmlessMetadataChangeKeepsTheTraceIdentical", "matchesAt", "sameArtifactTwiceIsByteIdentical", "sha256" ],
     "src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java" : [ "brokenMetadataCountsAsModDefectNotGap", "exclusiveSlotFightCountsAsConflictNotGap", "forgeArtifactWithAnUnmappedDeclarationCountsAsLoaderDefect", "forgeArtifactWithoutAModClassCountsAsModDefect", "healthyModIsPlannedAndProducesNoRefusal", "hostMissingTheTargetForARequiredMixinCountsAsModDefect", "incompleteMappingCountsAsLoaderDefectNotGap" ],
@@ -1002,6 +1007,9 @@
   }, {
     "path" : "records/round19/removal-1903.json",
     "sha256" : "234d59d22a03b7ae14b79a713dffee53d4816999d8f9b68d1b78b885516159fd"
+  }, {
+    "path" : "records/round19/removal-1904.json",
+    "sha256" : "e37552e598f012ef4d2febe7c3c6f48131e505de0518e771792f6c48128d3e01"
   }, {
     "path" : "records/round2/monitoring-2001.json",
     "sha256" : "4dbcf1f017c0cac3aecb4ab7631a7d8fd67ec8d2dedf300cc57f523b00c27819"
@@ -1475,7 +1483,7 @@
     "sha256" : "070ffde547ee14da24c1c095baa891d7f458171623df3f718f6bbf5f9f058f95"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java",
-    "sha256" : "cf35bbc6b994f6147c431ef75a6dfc8310f95fda28dd1af821dc52f86189f83d"
+    "sha256" : "20ceb1d4b861262c37e846c22def761ca96dfc1b20a56ab99d5453a230b5337d"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapTest.java",
     "sha256" : "858268e62461b5474e1603628bb41c4ac02024b7f5f0555e6932f252d4461661"
@@ -1627,8 +1635,8 @@
     "path" : "src/test/java/dev/unimute/host/ModClassLoaderExposureTest.java",
     "sha256" : "a8201fccbc03e8a54f730f7b7ecf11811142937b4e04befad407c0b566eafc9a"
   }, {
-    "path" : "src/test/java/dev/unimute/host/ModsButtonFailureTest.java",
-    "sha256" : "9c7ff938f611011f87f5bd60cde7d7a2ddd77f42164937e9c386be1346b13702"
+    "path" : "src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java",
+    "sha256" : "e47422161be67cdecbf14181f03399a73c6a5351865d491757747a48c5047d48"
   }, {
     "path" : "src/test/java/dev/unimute/host/NestedModuleDependencyTest.java",
     "sha256" : "22be3cd23b5639d414ec4277b8eee724f9e37ae157c9779819b843033abf6cb8"
@@ -1673,7 +1681,7 @@
     "sha256" : "30ee54e5dd81db5b1b9d1b96e7105e9aa31779321bf18e58cd0be1bfcc156ee9"
   }, {
     "path" : "src/test/java/dev/unimute/host/ReportWriteInvariantTest.java",
-    "sha256" : "df9cfdfa100b05e2b9ed4db2304296accfe23205ece1930db9b5e40a185b6948"
+    "sha256" : "d8a807b78a2420ec1565664e0becdc23ac540bc3526083dd9c7ebf239adc8059"
   }, {
     "path" : "src/test/java/dev/unimute/host/RuntimeKernelTest.java",
     "sha256" : "59009e6b5690b786675aa7f96a9be23018047c90679bd98eef52660ec4f02453"

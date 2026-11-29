@@ -18,6 +18,7 @@ import java.util.OptionalInt;
  * @param shift      {@code @At.shift}，未声明时为空
  * @param shiftAmount {@code @At.by}，未声明时为空（{@code BEFORE}/{@code AFTER} 缺省 1）
  * @param opcode     {@code @At.opcode}，未声明时为空：只匹配这个操作码的指令
+ * @param constant   {@code @At("CONSTANT")} 的 {@code args} 判别式，未声明时为空
  */
 public record InjectionPoint(
         AtKind kind,
@@ -25,7 +26,8 @@ public record InjectionPoint(
         OptionalInt ordinal,
         Optional<AtShift> shift,
         OptionalInt shiftAmount,
-        OptionalInt opcode) {
+        OptionalInt opcode,
+        Optional<ConstantArgs> constant) {
 
     public InjectionPoint {
         Objects.requireNonNull(kind, "injectionPoint.kind");
@@ -34,6 +36,10 @@ public record InjectionPoint(
         Objects.requireNonNull(shift, "injectionPoint.shift");
         Objects.requireNonNull(shiftAmount, "injectionPoint.shiftAmount");
         Objects.requireNonNull(opcode, "injectionPoint.opcode");
+        Objects.requireNonNull(constant, "injectionPoint.constant");
+        if (constant.isPresent() && kind != AtKind.CONSTANT) {
+            throw new IllegalArgumentException("注入点 " + kind + " 不接受常量判别式 " + constant.get().describe());
+        }
         if (AtKind.TARGET_BEARING.contains(kind) && target.isEmpty()) {
             throw new IllegalArgumentException("注入点 " + kind + " 必须给出 target");
         }
@@ -45,9 +51,9 @@ public record InjectionPoint(
         }
     }
 
-    /** 旧调用点的便捷构造：没有 shift/opcode。 */
+    /** 旧调用点的便捷构造：没有 shift/opcode/常量判别式。 */
     public InjectionPoint(AtKind kind, Optional<String> target, OptionalInt ordinal) {
-        this(kind, target, ordinal, Optional.empty(), OptionalInt.empty(), OptionalInt.empty());
+        this(kind, target, ordinal, Optional.empty(), OptionalInt.empty(), OptionalInt.empty(), Optional.empty());
     }
 
     /** 位移条数：正值向后、负值向前；没写 shift 时为 0。 */
@@ -67,6 +73,7 @@ public record InjectionPoint(
         if (opcode.isPresent()) {
             text.append(" opcode=").append(OpcodeNames.of(opcode.getAsInt()));
         }
+        constant.ifPresent(value -> text.append(" constant=").append(value.describe()));
         return text.toString();
     }
 }

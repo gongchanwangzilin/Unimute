@@ -38,7 +38,7 @@ import java.util.OptionalInt;
 public record InjectionPlan(
         String targetClass,
         String targetMethod,
-        String targetDescriptor,
+        Optional<String> declaredDescriptor,
         InjectionKind kind,
         String handler,
         Optional<InjectionPoint> at,
@@ -56,7 +56,8 @@ public record InjectionPlan(
     public InjectionPlan {
         targetClass = Texts.require(targetClass, "injectionPlan.targetClass");
         targetMethod = Texts.require(targetMethod, "injectionPlan.targetMethod");
-        targetDescriptor = Texts.require(targetDescriptor, "injectionPlan.targetDescriptor");
+        Objects.requireNonNull(declaredDescriptor, "injectionPlan.declaredDescriptor");
+        declaredDescriptor.ifPresent(d -> Texts.require(d, "injectionPlan.declaredDescriptor"));
         Objects.requireNonNull(kind, "injectionPlan.kind");
         handler = Texts.require(handler, "injectionPlan.handler");
         Objects.requireNonNull(at, "injectionPlan.at");
@@ -93,7 +94,7 @@ public record InjectionPlan(
             Optional<InjectionPoint> at,
             Optional<dev.unimute.inject.arg.Slice> slice,
             SourceRef sourceRef) {
-        this(targetClass, targetMethod, targetDescriptor, kind, handler, at, slice, sourceRef, false,
+        this(targetClass, targetMethod, Optional.of(targetDescriptor), kind, handler, at, slice, sourceRef, false,
                 targetMethod + targetDescriptor, Optional.empty(), OptionalInt.empty(), OptionalInt.empty(),
                 Optional.empty(), OptionalInt.empty(), Optional.empty());
     }
@@ -109,7 +110,7 @@ public record InjectionPlan(
             Optional<dev.unimute.inject.arg.Slice> slice,
             SourceRef sourceRef,
             boolean cancellable) {
-        this(targetClass, targetMethod, targetDescriptor, kind, handler, at, slice, sourceRef, cancellable,
+        this(targetClass, targetMethod, Optional.of(targetDescriptor), kind, handler, at, slice, sourceRef, cancellable,
                 targetMethod + targetDescriptor, Optional.empty(), OptionalInt.empty(), OptionalInt.empty(),
                 Optional.empty(), OptionalInt.empty(), Optional.empty());
     }
@@ -121,7 +122,7 @@ public record InjectionPlan(
      * 而计划的其余字段在解析时才确定：解析器产出计划之后由 {@link InjectionPlanParser} 补上这一维。
      */
     public InjectionPlan withGroup(Optional<InjectionGroup> group) {
-        return new InjectionPlan(targetClass, targetMethod, targetDescriptor, kind, handler, at, slice, sourceRef,
+        return new InjectionPlan(targetClass, targetMethod, declaredDescriptor, kind, handler, at, slice, sourceRef,
                 cancellable, selector, declaredBy, require, expect, constant, allow, group);
     }
 
@@ -131,8 +132,41 @@ public record InjectionPlan(
      * <p>{@code @Accessor} 的目标是<b>字段</b>，按 {@code HostMembers} 的字段键写成 {@code name:descriptor}：
      * 字段没有括号，把它也拼成 {@code nameD} 会让「名字 + 描述符」在台账上退化成不可分辨的一串。
      */
+    /**
+     * 已解析描述符的全参构造重载：供「描述符必然存在」的既有调用点（生成式成员、覆写、既有用例）使用。
+     *
+     * <p>参数顺序与 record 的规范构造一致，只把第三个参数写成 {@code String}。存在这个重载，是因为
+     * 「制品声明了什么」与「已解析成什么」分开之后，绝大多数调用点拿到的本来就是已解析值——
+     * 让它们各写一次 {@code Optional.of} 只会把「已解析」这个事实冲淡成包装噪音。
+     */
+    public InjectionPlan(
+            String targetClass,
+            String targetMethod,
+            String targetDescriptor,
+            InjectionKind kind,
+            String handler,
+            Optional<InjectionPoint> at,
+            Optional<dev.unimute.inject.arg.Slice> slice,
+            SourceRef sourceRef,
+            boolean cancellable,
+            String selector,
+            Optional<String> declaredBy,
+            OptionalInt require,
+            OptionalInt expect,
+            Optional<ConstantMatch> constant,
+            OptionalInt allow,
+            Optional<InjectionGroup> group) {
+        this(targetClass, targetMethod, Optional.of(targetDescriptor), kind, handler, at, slice, sourceRef,
+                cancellable, selector, declaredBy, require, expect, constant, allow, group);
+    }
+
+    public String targetDescriptor() {
+        return declaredDescriptor.orElseThrow(() -> new UnresolvedDescriptorException(
+                targetClass, targetMethod, handler, at));
+    }
+
     public String targetSelector() {
-        return kind == InjectionKind.ACCESSOR ? targetMethod + ":" + targetDescriptor : targetMethod + targetDescriptor;
+        return kind == InjectionKind.ACCESSOR ? targetMethod + ":" + targetDescriptor() : targetMethod + targetDescriptor();
     }
 
     /** 插槽键，{@code targetClass#member}。 */

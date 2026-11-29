@@ -1484,6 +1484,179 @@ def shape4(units: list[Unit]):
     return findings, skipped, dict(stats)
 
 # ---------------------------------------------------------------------------
+# 形态 5：承诺与实现的缺口（拒绝码台账 / 弃权密度）
+# ---------------------------------------------------------------------------
+
+CODE_ENUM_HINTS = ("Code", "Refusal", "Gap", "Exit", "Status", "Reason")
+
+# 全大写 + 至少一个下划线：拒绝码的形态（"MOD_METADATA_AMBIGUOUS" / "CLS-006" 不算）
+CODE_NAME_RE = re.compile(r"^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$")
+
+# 只有出现在这些调用/构造里的全大写字面量才算「码」，否则只是日志键一类的常量
+CODE_SITE_HINTS = ("refus", "reject", "gap", "degrad", "code", "failur", "fatal", "exit")
+
+
+def code_site_callee(unit: Unit, tok_index: int) -> str:
+    toks = unit.toks
+    opener = enclosing_opener(toks, tok_index)
+    if opener < 0 or toks[opener].text != "(":
+        return ""
+    if opener >= 1 and toks[opener - 1].kind == "id":
+        return toks[opener - 1].text
+    return ""
+
+
+def abstain_sites(unit: Unit):
+    """文件里所有 `@ExplicitAbstain(...)` 出现点：[(行, 条款, 理由长度)]。
+
+    直接按 token 找，不依赖它挂在成员还是类上——这样类级、方法级、参数级都不会漏。
+    """
+    toks = unit.toks
+    out = []
+    for i in range(len(toks) - 1):
+        if toks[i].text != "@" or toks[i + 1].text != "ExplicitAbstain":
+            continue
+        clause, reason_len = "", 0
+        j = i + 2
+        if j < len(toks) and toks[j].text == "(":
+            close = match_pair(toks, j)
+            for k in range(j, close):
+                if toks[k].kind == "str":
+                    body = toks[k].text.strip('"')
+                    if CODE_NAME_RE.match(body) or re.match(r"^[A-Z]{2,}-\d+$", body):
+                        clause = clause or body
+                    else:
+                        reason_len = max(reason_len, len(body))
+        out.append((toks[i].line, clause, reason_len))
+    return out
+
+
+def code_ledger(units: list[Unit], indexes: dict, strings) -> dict:
+    """按码聚合：谁声明、谁产出、谁只登记。返回 {code: {...}}。"""
+    ledger = collections.defaultdict(lambda: {"decl": None, "sites": [], "enum_used": 0,
+                                              "enum_registered": 0})
+
+    for unit in units:
+        if unit.is_test:
+            continue
+        for t in unit.types:
+            if t.kind != "enum" or not any(h in t.name for h in CODE_ENUM_HINTS):
+                continue
+            for m in unit.members:
+                if m.kind != "enum_const" or m.owner != t.fqn:
+                    continue
+                entry = ledger[m.name]
+                entry["decl"] = (unit.rel, m.line, t.name)
+
+    unit_by_rel = {u.rel: u for u in units}
+    main_rels = [u.rel for u in units if not u.is_test]
+    for code, entry in ledger.items():
+        if entry["decl"] is None:
+            continue
+        used, registered = enum_usage(code, entry["decl"][0], main_rels, indexes, unit_by_rel)
+        entry["enum_used"], entry["enum_registered"] = used, registered
+
+    for unit in units:
+        for i, t in enumerate(unit.toks):
+            if t.kind != "str":
+                continue
+            body = t.text.strip('"')
+            if not CODE_NAME_RE.match(body):
+                continue
+            if unit.is_test and not any(h in code_site_callee(unit, i) for h in CODE_SITE_HINTS):
+                continue
+            callee = code_site_callee(unit, i).lower()
+            if not any(h in callee for h in CODE_SITE_HINTS):
+                continue
+            ledger[body]["sites"].append((unit.rel, t.line, unit.is_test))
+    return ledger
+
+
+def shape5(units: list[Unit], indexes: dict, strings):
+    findings: list[Finding] = []
+    skipped = collections.Counter()
+    counter = 0
+
+    # ---- 5a 拒绝码台账：未登记的码（只在字符串里出现，没有码表条目） ----
+    ledger = code_ledger(units, indexes, strings)
+    ledger_report = []
+    for code, entry in sorted(ledger.items()):
+        product_sites = [s for s in entry["sites"] if not s[2]]
+        test_sites = [s for s in entry["sites"] if s[2]]
+        if entry["decl"] is None and not product_sites:
+            continue
+        ledger_report.append({
+            "code": code,
+            "declared_at": (f'{entry["decl"][0]}:{entry["decl"][1]}' if entry["decl"] else None),
+            "declaring_type": entry["decl"][2] if entry["decl"] else None,
+            "produced_at": [f"{f}:{ln}" for (f, ln, _t) in product_sites][:3],
+            "produced_in_tests": len(test_sites),
+            "verdict": ("unregistered" if entry["decl"] is None
+                        else ("declared-only" if entry["enum_used"] == 0 and not product_sites
+                              else ("two-sources" if entry["enum_used"] == 0 else "ok"))),
+        })
+        if entry["decl"] is None:
+            counter += 1
+            first = product_sites[0]
+            unit = next(u for u in units if u.rel == first[0])
+            findings.append(Finding(
+                hid=f"HE5-{counter:04d}", shape=5, category="unregistered-code", severity="MED",
+                confidence="HIGH", file=first[0], line=first[1], member=code, kind="code",
+                owner=unit.package, evidence=f'"{code}" 出现在这里，但没有任何码表声明它',
+                why_hidden=("这个拒绝码只在字符串里存在，没有码表条目：按码聚合的报表会把它算成"
+                            "「未登记码」，改名、统计、文档都不会跟着它走。"),
+                uncertainty="若码表是动态构造（按前缀扫描）或登记在资源文件里，本工具看不到。",
+                snippet=snippet(unit, first[1], 3)))
+
+    # ---- 5b 弃权密度 ----
+    per_file = []
+    for unit in units:
+        if unit.is_test:
+            continue
+        sites = abstain_sites(unit)
+        if not sites:
+            continue
+        clauses = sorted({c for (_l, c, _r) in sites if c})
+        per_file.append({"file": unit.rel, "count": len(sites),
+                         "clauses": clauses,
+                         "lines": [s[0] for s in sites]})
+        for (line, clause, reason_len) in sites:
+            if reason_len < 8:
+                counter += 1
+                findings.append(Finding(
+                    hid=f"HE5-{counter:04d}", shape=5, category="abstain-without-reason",
+                    severity="HIGH", confidence="HIGH", file=unit.rel, line=line,
+                    member=f"@ExplicitAbstain({clause or '无条款'})", kind="abstain",
+                    owner=unit.package,
+                    evidence=f"理由长度 {reason_len} 字符",
+                    why_hidden=("弃权没有可读理由，等于给闸门开了一个无记名的口子："
+                                "后来者看不出这是「改不掉」还是「懒得改」。"),
+                    uncertainty="",
+                    snippet=snippet(unit, line, 3)))
+        if len(sites) >= 3:
+            counter += 1
+            findings.append(Finding(
+                hid=f"HE5-{counter:04d}", shape=5, category="abstain-density", severity="MED",
+                confidence="HIGH", file=unit.rel, line=sites[0][0],
+                member=f"{unit.rel.split('/')[-1]}（{len(sites)} 处弃权）", kind="abstain",
+                owner=unit.package,
+                evidence=f"条款 {', '.join(clauses[:5]) or '未标注'}",
+                why_hidden=("这个文件的静默形态主要靠弃权压住，而不是靠改代码消除："
+                            "弃权密度高的文件，闸门对它是「信任」而不是「检查」。"),
+                uncertainty="若这些形态确属外部约定（ASM 回调、ClassLoader 父类为 null），属正常。",
+                snippet=snippet(unit, sites[0][0], 3)))
+
+    per_file.sort(key=lambda x: -x["count"])
+    stats = {
+        "ledger": ledger_report,
+        "abstain_files": per_file,
+        "abstain_total": sum(x["count"] for x in per_file),
+    }
+    skipped["测试文件里的码字符串（只作产出证据，不单独报）"] += sum(
+        1 for u in units if u.is_test for t in u.toks if t.kind == "str" and CODE_NAME_RE.match(t.text.strip('"')))
+    return findings, skipped, stats
+
+# ---------------------------------------------------------------------------
 # 主流程
 # ---------------------------------------------------------------------------
 
@@ -1491,6 +1664,7 @@ SHAPES = {
     1: "已定义但无人消费（方法/字段/枚举常量 0 外部引用）",
     2: "桩与占位（无条件返回默认值、返回空集合、占位异常、空集合承载字段、注解元素不读却返回常量）",
     4: "测试假绿（@Disabled、无断言、恒真断言、只断言非空、assume 跳过、空参数源）",
+    5: "承诺与实现的缺口（拒绝码按码聚合台账、@ExplicitAbstain 密度与无理由弃权）",
 }
 
 
@@ -1525,6 +1699,11 @@ def verify_locations(units: list[Unit], findings: list[Finding]) -> list[dict]:
             bad.append({"hid": f.hid, "file": f.file, "line": f.line, "reason": "文件或行不存在"})
             continue
         raw = unit.lines[f.line - 1]
+        if f.kind == "abstain":
+            if "ExplicitAbstain" not in raw:
+                bad.append({"hid": f.hid, "file": f.file, "line": f.line,
+                            "reason": f"该行不含 @ExplicitAbstain：{raw.strip()[:60]}"})
+            continue
         evidence = f.evidence.replace("…", "").strip()
         # 形态 2 指在 return / throw 那一行，证据可能被截断，所以按前缀比对
         hit = simple in raw or (len(evidence) >= 6 and evidence[:25] in raw.strip())
@@ -1597,7 +1776,29 @@ def render_baseline_section(diff: dict) -> list:
     out.append(f"- 基线来自 `{diff['baseline_sha'][:8]}`，共 {diff['baseline_total']} 条 HIGH；"
                f"本次 {diff['current_total']} 条。")
     if diff["regressions"]:
-        out.append(f"- **新增 HIGH {len(diff['regressions'])} 条 = 回归**：")
+        out.append(f"- **新增 HIGH {len(diff['regressions'])} 条 = 回归**（按类别）：")
+        out.append("")
+        counts = collections.Counter(x["category"] for x in diff["regressions"])
+        out.append("| 类别 | 条数 | 含义 |")
+        out.append("| --- | --- | --- |")
+        explain = {
+            "unconsumed": "声明了但全仓没人用",
+            "test-only": "产品路径没接线、只有测试调",
+            "write-only-field": "字段只写不读",
+            "registered-only": "码只登记、从不产出",
+            "class-unused": "整类在 src/main 里无人调用",
+            "class-test-only": "整类只在测试里出现",
+            "stub-return": "方法体恒值",
+            "stub-empty-collection": "方法体恒返回空集合",
+            "annotation-constant": "收了注解元素却不读",
+            "placeholder-throw": "占位异常",
+            "abstain-without-reason": "弃权无理由",
+            "no-assertion": "测试无断言",
+            "assert-true-literal": "恒真断言",
+            "empty-parameter-source": "参数源为空",
+        }
+        for cat, n in counts.most_common():
+            out.append(f"| {cat} | {n} | {explain.get(cat, '')} |")
         out.append("")
         out.append("| 位置 | 成员 | 类别 |")
         out.append("| --- | --- | --- |")
@@ -1690,6 +1891,48 @@ def render_markdown(report) -> str:
     if report.get("baseline_diff"):
         out.extend(render_baseline_section(report["baseline_diff"]))
 
+    s5 = report.get("shape5_stats") or {}
+    if s5.get("ledger"):
+        ledger = s5["ledger"]
+        buckets = collections.Counter(x["verdict"] for x in ledger)
+        out.append("## 8. 拒绝码台账（按码聚合，形态 5）")
+        out.append("")
+        out.append(f"共 {len(ledger)} 个码：码表声明且有枚举使用的 {buckets['ok']} 个；"
+                   f"声明了从不产出 {buckets['declared-only']} 个；"
+                   f"枚举登记了但码以字符串产出 {buckets['two-sources']} 个；"
+                   f"**未登记（只有字符串）{buckets['unregistered']} 个**。")
+        out.append("")
+        unreg = [x for x in ledger if x["verdict"] == "unregistered"]
+        if unreg:
+            out.append("### 未登记的码（产品会抛，码表里没有）")
+            out.append("")
+            out.append("| 码 | 首次产出位置 |")
+            out.append("| --- | --- |")
+            for x in unreg:
+                where = x["produced_at"][0] if x["produced_at"] else "?"
+                out.append(f"| `{x['code']}` | `{where}` |")
+            out.append("")
+        declared_only = [x for x in ledger if x["verdict"] == "declared-only"]
+        if declared_only:
+            out.append("### 声明了却从不产出的码（与形态 1 的 registered-only 同一批）")
+            out.append("")
+            out.append("| 码 | 声明位置 |")
+            out.append("| --- | --- |")
+            for x in declared_only:
+                out.append(f"| `{x['code']}` | `{x['declared_at']}` |")
+            out.append("")
+
+    if s5.get("abstain_files"):
+        out.append("## 9. @ExplicitAbstain 密度（哪些文件靠弃权通过）")
+        out.append("")
+        out.append(f"全仓 {s5['abstain_total']} 处弃权，分布在 {len(s5['abstain_files'])} 个文件；"
+                   "≥3 处的文件另报 `abstain-density`。")
+        out.append("")
+        out.append("| 文件 | 处数 | 条款 |")
+        out.append("| --- | --- | --- |")
+        for x in s5["abstain_files"]:
+            out.append(f"| `{x['file']}` | {x['count']} | {', '.join(x['clauses'][:6]) or '未标注'} |")
+        out.append("")
     out.append("## 5. 扫描器自身的盲区记账\n")
     out.append("| 跳过的构造 | 条数 |")
     out.append("| --- | --- |")
@@ -1713,7 +1956,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="隐藏错误审计器")
     ap.add_argument("--root", default=".", help="仓库根目录")
     ap.add_argument("--out", default=None, help="输出目录（写 hidden-audit.json / .md）")
-    ap.add_argument("--shape", default="1,2,4", help="要跑的形态，逗号分隔；当前支持 1,2")
+    ap.add_argument("--shape", default="1,2,4,5", help="要跑的形态，逗号分隔；当前支持 1,2")
     ap.add_argument("--json-only", action="store_true")
     ap.add_argument("--print-md", action="store_true")
     ap.add_argument("--write-baseline", default=None, help="把本次 HIGH 桶写成基线文件")
@@ -1752,6 +1995,11 @@ def main(argv=None) -> int:
         f4, s4, test_stats = shape4(units)
         findings += f4
         skipped += s4
+    shape5_stats = {}
+    if 5 in shapes:
+        f5, s5, shape5_stats = shape5(units, indexes, string_literal_index(units))
+        findings += f5
+        skipped += s5
 
     sev_rank = {"HIGH": 0, "MED": 1, "LOW": 2}
     cat_rank = {"unconsumed": 0, "write-only-field": 1, "test-only": 2, "internal-only": 3,
@@ -1760,7 +2008,8 @@ def main(argv=None) -> int:
                 "annotation-constant": 0, "assert-true-literal": 5, "no-assertion": 6,
                 "empty-parameter-source": 7, "disabled-test": 8, "null-only-assert": 9,
                 "assume-skip": 10, "template-default": 11, "shim-api": 12,
-                "registered-only": 0, "class-unused": 0, "class-test-only": 1}
+                "registered-only": 0, "class-unused": 0, "class-test-only": 1,
+                "abstain-without-reason": 0, "unregistered-code": 5, "abstain-density": 6}
     findings.sort(key=lambda x: (sev_rank[x.severity], cat_rank.get(x.category, 9), x.file, x.line))
 
     locate_failures = verify_locations(units, findings)
@@ -1782,6 +2031,7 @@ def main(argv=None) -> int:
         "findings": [dataclasses.asdict(x) for x in findings],
         "skipped": dict(skipped),
         "test_stats": test_stats,
+        "shape5_stats": shape5_stats,
         "skipped_files": skipped_files,
         "locate_failures": locate_failures,
         "limitations": [

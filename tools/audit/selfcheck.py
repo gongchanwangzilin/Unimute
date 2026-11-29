@@ -442,6 +442,75 @@ class HelperTest {
     }
 }
 ''',
+    # ============ 形态 5：拒绝码台账 / 弃权密度 ============
+    "src/main/java/fx6/ExplicitAbstain.java": '''package fx6;
+
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
+
+@Retention(RetentionPolicy.SOURCE)
+@Target({ElementType.METHOD, ElementType.TYPE})
+public @interface ExplicitAbstain {
+    String clause();
+
+    String reason();
+}
+''',
+    "src/main/java/fx6/Refuse.java": '''package fx6;
+
+/** 反证样本：产品会抛一个码，但码表里没有它。 */
+public final class Refuse {
+
+    static void refuseModDefect(String code, String why) {
+    }
+
+    public void check(String name) {
+        if (name.isEmpty()) {
+            refuseModDefect("FX_UNREGISTERED_CODE", "名字为空"); // EXPECT: unregistered-code/MED
+        }
+    }
+}
+''',
+    "src/main/java/fx6/Abstained.java": '''package fx6;
+
+/** 反证样本：一处弃权没写理由。 */
+public final class Abstained {
+
+    @ExplicitAbstain(clause = "CLS-003", reason = "") // EXPECT: abstain-without-reason/HIGH
+    private String missingReason() {
+        return "";
+    }
+
+    @ExplicitAbstain(clause = "CLS-003", reason = "ASM 回调约定：返回 null 表示调用方不需要回调")
+    private String hasReason() {
+        return null;
+    }
+}
+''',
+    "src/main/java/fx6/Dense.java": '''package fx6;
+
+/** 反证样本：同一个文件里弃权过多，闸门对它是信任而不是检查。 */
+public final class Dense {
+
+    @ExplicitAbstain(clause = "CLS-005", reason = "ClassLoader 的 parent 为 null 是 bootstrap 的合法表示") // EXPECT: abstain-density/MED
+    private String first() {
+        return null;
+    }
+
+    @ExplicitAbstain(clause = "CLS-005", reason = "上游 visitFrame 的 entries 约定")
+    private String second() {
+        return null;
+    }
+
+    @ExplicitAbstain(clause = "CLS-003", reason = "ASM visitField 返回 null 表示调用方不需要回调")
+    private String third() {
+        return null;
+    }
+}
+''',
+
 }
 
 
@@ -463,10 +532,12 @@ def scan(root: str):
     f1, s1, _ = ha.shape1(units, indexes)
     f2, s2, _ = ha.shape2(units, children, by_fqn)
     f4, s4, _stats = ha.shape4(units)
-    findings += f1 + f2 + f4
+    f5, s5, _stats5 = ha.shape5(units, indexes, ha.string_literal_index(units))
+    findings += f1 + f2 + f4 + f5
     skipped.update(s1)
     skipped.update(s2)
     skipped.update(s4)
+    skipped.update(s5)
     return units, findings, skipped, skipped_files
 
 
@@ -486,7 +557,7 @@ def gate_selfproof(root: str) -> int:
     """基线闸门自证：0 回归要认，新增 HIGH 要报回归，消失的 HIGH 要报修复。"""
     _u, f0, _s, _sf = scan(root)
     baseline = ha.build_baseline(f0, {"sha": "selfproof", "branch": "selfproof",
-                                      "scanned_at": "selfproof", "shapes": [1, 2, 4]})
+                                      "scanned_at": "selfproof", "shapes": [1, 2, 4, 5]})
     diff_same = ha.compare_baseline(f0, baseline)
 
     extra = os.path.join(root, "src", "main", "java", "fx3")

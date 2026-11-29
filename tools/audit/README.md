@@ -32,6 +32,10 @@ python tools/audit/hidden_audit.py --root . --out build/audit     --write-baseli
 比对结果写在报告第 7 节，并在终端逐条列出 `REGRESSION` / `FIXED`。新增 HIGH 时退出码为 6，
 可以当闸门用；消失的 HIGH 会被列成「修复或改名，需人工确认是哪一种」。
 
+**基线覆盖所有 HIGH 类别**，包括后来的三个新桶：`registered-only`（码只登记不产出）、
+`class-unused` / `class-test-only`（整类未接）。第 7 节按类别给出回归条数与含义，
+所以「新增 HIGH = 回归」对这三类同样成立，不需要额外口径。
+
 ## 输出
 
 `hidden-audit.json`（机器可读）+ `hidden-audit.md`（人类可读，按「现有 staticCheck 能否抓到」分组）。
@@ -60,6 +64,12 @@ python tools/audit/hidden_audit.py --root . --out build/audit     --write-baseli
 | `null-only-assert` | 4 | 只断言非空 | MED |
 | `empty-parameter-source` | 4 | 参数化用例的参数源是空集合 | HIGH |
 | `assume-skip` | 4 | `assumeTrue` / `assumeFalse` 跳过（无原因 MED，带原因 LOW） | MED/LOW |
+| `registered-only` | 1 | 码只登记进注册数组/容器，从不产出（同名字符串在 src/main 出现则降 MED） | HIGH/MED |
+| `class-unused` | 1 | 顶层类在 src/main 里除自身文件外 0 引用 | HIGH |
+| `class-test-only` | 1 | 顶层类只在测试里出现，产品链路没接 | HIGH |
+| `unregistered-code` | 5 | 产品会抛的码不在任何码表里（按码聚合见报告第 8 节） | MED |
+| `abstain-without-reason` | 5 | `@ExplicitAbstain` 没有可读理由 | HIGH |
+| `abstain-density` | 5 | 同一文件 ≥3 处弃权（靠弃权通过而不是靠改代码） | MED |
 
 HIGH 桶是可对外引用的结论；LOW 桶是「值低但仍列出」，逐条写了不确定度。
 
@@ -113,7 +123,7 @@ HIGH 桶是可对外引用的结论；LOW 桶是「值低但仍列出」，逐�
 | 2 | 桩与占位（`Map.of()` / `return null` / `UnsupportedOperationException`） | **已实现** |
 | 3 | 吞异常与静默降级（与 SC001–SC007 去重） | 待做 |
 | 4 | 测试假绿（`@Disabled`、无断言用例、恒真断言、空参数源） | **已实现** |
-| 5 | 承诺与实现的缺口（TODO 密度、`@ExplicitAbstain` 密度、定义了却无人抛的拒绝码） | 待做 |
+| 5 | 承诺与实现的缺口（拒绝码按码聚合台账、`@ExplicitAbstain` 密度） | **已实现（两块）** |
 | 6 | 声称与代码不一致（注释说「已实现」，方法体是空返回） | 待做 |
 
 新增形态的接法：在 `hidden_audit.py` 里加一个 `shapeN(units, indexes)` 返回同样的 `Finding` 列表，

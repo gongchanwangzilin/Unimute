@@ -150,10 +150,9 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      */
     public static JarInjectionTargetRegistry fromHostJarWithProjection(
             Path hostJar, Path mojmapMappings, Path intermediaryMappings) throws IOException {
-        HostNameMappings mojmapSide = HostNameMappings.fromProguardText("mojmap", mojmapMappings);
-        HostNameMappings intermediarySide = HostNameMappings.fromTinyV2("intermediary", intermediaryMappings);
         return new JarInjectionTargetRegistry(
-                HostClassIndex.ofJar(hostJar), HostMemberProjection.join(mojmapSide, intermediarySide));
+                HostClassIndex.ofJar(hostJar),
+                HostMemberProjection.fromMappings(mojmapMappings, intermediaryMappings));
     }
 
     /**
@@ -164,11 +163,10 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     public static JarInjectionTargetRegistry fromHostJarWithProjections(
             Path hostJar, Path mojmapMappings, Path intermediaryMappings, Path srgMappings)
             throws IOException {
-        HostNameMappings mojmapSide = HostNameMappings.fromProguardText("mojmap", mojmapMappings);
-        HostMemberProjection intermixed = HostMemberProjection.join(
-                mojmapSide, HostNameMappings.fromTinyV2("intermediary", intermediaryMappings));
         return new JarInjectionTargetRegistry(
-                HostClassIndex.ofJar(hostJar), intermixed, HostSrgMappings.fromTsrg(srgMappings),
+                HostClassIndex.ofJar(hostJar),
+                HostMemberProjection.fromMappings(mojmapMappings, intermediaryMappings),
+                HostSrgMappings.fromTsrg(srgMappings),
                 AccessWidenerView.empty());
     }
 
@@ -213,11 +211,9 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      */
     public static JarInjectionTargetRegistry fromClientJar(
             Path clientJar, Path mojmapMappings, Path intermediaryMappings) throws IOException {
-        HostNameMappings mojmapSide = HostNameMappings.fromProguardText("mojmap", mojmapMappings);
-        HostMemberProjection projection = HostMemberProjection.join(
-                mojmapSide, HostNameMappings.fromTinyV2("intermediary", intermediaryMappings));
+        HostMemberProjection projection = HostMemberProjection.fromMappings(mojmapMappings, intermediaryMappings);
         return new JarInjectionTargetRegistry(
-                HostClassIndex.ofJar(clientJar).inNamespace(mojmapSide), projection);
+                HostClassIndex.ofJar(clientJar).inNamespace(projection.mojmapMappings()), projection);
     }
 
     /**
@@ -234,14 +230,12 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     public static JarInjectionTargetRegistry fromClientJarWithLibraries(
             Path clientJar, Path mojmapMappings, Path intermediaryMappings, Path srgMappings, Path libraryList)
             throws IOException {
-        HostNameMappings mojmapSide = HostNameMappings.fromProguardText("mojmap", mojmapMappings);
         List<HostClassIndex.IndexSource> sources = new java.util.ArrayList<>();
         sources.add(HostClassIndex.IndexSource.host(clientJar));
         sources.addAll(HostClassIndex.readLibraryList(libraryList));
-        HostMemberProjection projection = HostMemberProjection.join(
-                mojmapSide, HostNameMappings.fromTinyV2("intermediary", intermediaryMappings));
+        HostMemberProjection projection = HostMemberProjection.fromMappings(mojmapMappings, intermediaryMappings);
         return new JarInjectionTargetRegistry(
-                HostClassIndex.ofSources(sources).inNamespace(mojmapSide), projection,
+                HostClassIndex.ofSources(sources).inNamespace(projection.mojmapMappings()), projection,
                 HostSrgMappings.fromTsrg(srgMappings), AccessWidenerView.empty());
     }
 

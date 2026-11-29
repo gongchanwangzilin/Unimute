@@ -232,6 +232,16 @@ public final class HostMemberProjection {
         sink.computeIfAbsent(key, ignored -> new TreeSet<>()).add(name);
     }
 
+    /** mojmap 侧映射本体：装配方要让索引换到宿主命名空间时用它，不必自己再解析一遍文档。 */
+    public HostNameMappings mojmapMappings() {
+        return toMojmapSide;
+    }
+
+    /** intermediary 侧映射本体。 */
+    public HostNameMappings intermediaryMappings() {
+        return toIntermediarySide;
+    }
+
     public String mojmapNamespace() {
         return mojmapNamespace;
     }

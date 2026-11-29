@@ -666,5 +666,15 @@
     "parentCommit" : "b60a1505fdb399fe6f544608fdbe91d847484e63",
     "changed" : [ "contracts/clauses.json", "schema/umir-v1.schema.json", "src/test/java/dev/unimute/contract/Clause006CompletenessTest.java" ],
     "reason" : "契约冻结重算：新增 1 项、变更 2 项、移除 0 项——新增 src/test/java/dev/unimute/contract/Clause006CompletenessTest.java，变更 contracts/clauses.json 的 CLS-006 执行器与 schema/umir-v1.schema.json 的 requiredCount 语义，涉及 CLS-006"
+  }, {
+    "seq" : 67,
+    "version" : "1.2.94",
+    "manifestSha256" : "b38b684a01a8a2a595944956b442c78834a94c25c7c565d4e1284ba7df0d9518",
+    "anchorSha256" : "af9008e1be5b427a9582c6e529514d7c65e0e3412e2a4f088030f22ddd76ddec",
+    "previousEntrySha256" : "4ee3604098811ede8bab819fb02fe3d93295dfb01b7ed4974dd12f53be58b601",
+    "commit" : "759edb94d3e8b2e1fbe83ad3a0ae0e23018f24e9",
+    "parentCommit" : "01f1dd1332fe1ccb00d2a60547eebc91f950cf3f",
+    "changed" : [ "src/test/java/dev/unimute/contract/VersionIdentityTableTest.java", "src/test/java/dev/unimute/host/HostLoaderSignatureIsolationTest.java", "src/test/java/dev/unimute/host/SeamEntrypointRegistrationTest.java" ],
+    "reason" : "契约冻结重算：新增 3 项、变更 0 项、移除 0 项——新增 contracts/version-identity.json 版本声明表、src/test/java/dev/unimute/contract/VersionIdentityTableTest.java 护栏用例、src/test/java/dev/unimute/contract/Clause006CompletenessTest.java，涉及 CLS-022"
   } ]
 }

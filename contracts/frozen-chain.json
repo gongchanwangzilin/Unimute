@@ -360,5 +360,15 @@
     "parentCommit" : "7d99f2cd264c26c3eff1b6d23a008045f1d8a396",
     "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
     "reason" : "CLS-006 归档：新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（独立清单加 7 个注入层能力缺口码 AT_KIND_UNKNOWN / AT_SHIFT_BY_UNSUPPORTED / AT_ELEMENT_UNSUPPORTED / SLICE_ELEMENT_UNSUPPORTED / SLICE_SPECIFIER_UNSUPPORTED / ELEMENT_UNSUPPORTED / SELECTOR_TARGET_ARRAY_UNSUPPORTED；产品侧登记在同一批的 src/main/java/dev/unimute/failure/CapabilityGapCodes.java）。"
+  }, {
+    "seq" : 37,
+    "version" : "1.2.64",
+    "manifestSha256" : "75c948be3b573d3879fed89595cc29df1d6c2bd66462f1cbc6cd29c664b8bcb0",
+    "anchorSha256" : "0fdc3de18b582a778f096821be3feb6d08b3e2a8104de51df260859d57ad791f",
+    "previousEntrySha256" : "40f23e7488984e2d5d05f9c5404522ecf8dd5b05768c7d2e7d3299345c6297b7",
+    "commit" : "29c5b66dee3b91603675e96523fa55f0fae75af2",
+    "parentCommit" : "ce089961b8c611807662170e18b814eb5a2f1c55",
+    "changed" : [ "src/test/java/dev/unimute/boot/launcher/VersionMergeTest.java", "src/test/java/dev/unimute/boot/ui/BootProgressTest.java", "src/test/java/dev/unimute/convert/ConverterContractTest.java", "src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/failure/RefusalDetailsTest.java", "src/test/java/dev/unimute/inject/InjectionEngineTest.java", "src/test/java/dev/unimute/inject/OptionalTargetSkipTest.java", "src/test/java/dev/unimute/inject/SliceEndpointRefusalTest.java", "src/test/java/dev/unimute/inject/injectAt/SliceEndpointUniquenessTest.java", "src/test/java/dev/unimute/preflight/host/HostMemberAccessTest.java", "src/test/java/dev/unimute/preflight/host/HostMemberOverloadProjectionTest.java", "src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java" ],
+    "reason" : "CLS-006 归档：新增 6 项、变更 7 项、移除 0 项——新增的是五层带来的 src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java 等新用例；变更是 src/test/java/dev/unimute/boot/ui/BootProgressTest.java、src/test/java/dev/unimute/inject/InjectionEngineTest.java、src/test/java/dev/unimute/preflight/host/HostMemberOverloadProjectionTest.java、src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java（层改到），以及 src/test/java/dev/unimute/convert/ConverterContractTest.java、src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java、src/test/java/dev/unimute/failure/RefusalDetailsTest.java（L1 随降级口径与新码调整）；契约本体与 schema 本轮未改。"
   } ]
 }

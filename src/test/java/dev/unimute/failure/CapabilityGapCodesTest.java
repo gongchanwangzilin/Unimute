@@ -17,6 +17,16 @@ import org.junit.jupiter.api.Test;
  */
 class CapabilityGapCodesTest {
 
+    /** 注入层（{@code inject/arg/ArgRefusalCode}）里语义为「合法 Mixin 语义、我们不承载」的七个码。 */
+    private static final Set<String> INJECT_LAYER_GAPS = Set.of(
+            "AT_KIND_UNKNOWN",
+            "AT_SHIFT_BY_UNSUPPORTED",
+            "AT_ELEMENT_UNSUPPORTED",
+            "SLICE_ELEMENT_UNSUPPORTED",
+            "SLICE_SPECIFIER_UNSUPPORTED",
+            "ELEMENT_UNSUPPORTED",
+            "SELECTOR_TARGET_ARRAY_UNSUPPORTED");
+
     private static final Set<String> EXPECTED = Set.of(
             "MIXIN_TARGET_MEMBER_MALFORMED",
             "MIXIN_TARGET_SCOPE_UNSUPPORTED",
@@ -105,13 +115,14 @@ class CapabilityGapCodesTest {
                             || code.equals("NESTED_JAR_UNSUPPORTED")
                             || code.equals("LANGUAGE_ADAPTER_UNSUPPORTED")
                             || code.equals("ACCESS_TRANSFORMER_UNSUPPORTED")
-                            || code.equals("MIXIN_DECLARATION_MISSING"),
+                            || code.equals("MIXIN_DECLARATION_MISSING")
+                            || INJECT_LAYER_GAPS.contains(code),
                     "缺口码必须属于已声明的缺口家族: " + code);
         }
         assertEquals(
-                6,
+                8,
                 CapabilityGapCodes.all().stream().filter(code -> code.startsWith("MIXIN_TARGET_")).count(),
-                "插槽解析缺口码仍是六个");
+                "插槽解析缺口码八个：原六个 + 裸名多候选 + 目标成员不可访问");
         assertTrue(CapabilityGapCodes.isCapabilityGap("SOURCE_LOADER_UNSUPPORTED"), "Forge 制品属加载器能力缺口");
         assertTrue(
                 CapabilityGapCodes.isCapabilityGap("ENTRYPOINT_ARGUMENT_UNSUPPORTED"),

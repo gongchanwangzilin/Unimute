@@ -2,21 +2,21 @@ package dev.unimute.host.builtin;
 
 import dev.unimute.host.HostBridge;
 import dev.unimute.host.HostLoaderHandle;
-import dev.unimute.host.LoadReportHandle;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 
 /**
- * 标题界面上的两个入口：「Mods」按钮，以及「本次加载放弃了什么」按钮。
+ * 标题界面上的一个入口：「Mods」按钮（{@code x=8}，宽 120）。
+ *
+ * <p><b>为什么只有一个。</b>早先这里还挂过第二个按钮「本次加载放弃了什么」，点开是一个独立的报告屏，
+ * 并且在标题屏初始化完成时还会自动弹一次。三条出口对报告来说已经够了（启动摘要一行、游戏目录
+ * {@code unimute-report.json}、Mods 屏里的报告分区），再在游戏本体上加一个浮层，等于我们自己造一个
+ * 玩家没要求的东西把人拦下来。用户口径：游戏本体上的改动能不加就不加，要加就加在玩家本来就会去的地方。
  *
  * <p>为什么全是反射：编译类路径上没有 Minecraft，{@code extends Screen} 这类源码写不出来。
  * 这里只按<b>中间名</b>取类与成员，名字来自 1.20.1 的 intermediary 映射表。
- *
- * <p>第二个按钮的文案与清单屏上的数字来自同一处：{@link LoadOutcomeModel} ← {@link LoadReportHandle}
- * ← 写给 {@code unimute-report.json} 的那个对象。算不出来时按钮上写 {@code UNKNOWN}，不写「0 项」——
- * 「0 项，一切正常」会让玩家以为自己什么都没少。
  *
  * <p>失败一律带码抛出（{@link #BUILD_FAILED} / {@link #DIMENSIONS_UNRESOLVED} /
  * {@link HostLoaderHandle#NOT_READY}），不静默返回——「按钮没加上但什么都没说」是这类界面最坏的形态。
@@ -110,11 +110,6 @@ public final class ModsButton {
         invoke(addChild(screen, mods), screen, mods);
         report(screen, MODS_LABEL, mods);
 
-        LoadOutcomeModel model = LoadOutcomeModel.from(LoadReportHandle.current());
-        Object reportButton = sized(builder(host, pressActionType, model.buttonLabel(), LoadReportScreen::open),
-                134, y, 220, 20);
-        invoke(addChild(screen, reportButton), screen, reportButton);
-        report(screen, "LoadReport", reportButton);
     }
 
     /**

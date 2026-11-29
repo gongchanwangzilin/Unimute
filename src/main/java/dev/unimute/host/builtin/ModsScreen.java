@@ -11,13 +11,13 @@ import java.util.List;
  * 我们**只多一栏**——状态与缺口。用户说过这一屏可以照抄布局，所以这里不发明新交互。
  *
  * <p>数据只有一个来源：{@link LoadReportHandle} 发布的 {@code LoadReport}，与
- * {@link LoadReportScreen}、启动摘要、{@code unimute-report.json} 读的是同一份对象。三处各算一遍就会
+ * {@link ScreenSupport}、启动摘要、{@code unimute-report.json} 读的是同一份对象。三处各算一遍就会
  * 出现「屏幕说 3 条、文件里 5 条」而谁都没错的情形。
  *
  * <p>报告里没有的字段（作者、模组 id、模组版本）**不编**：屏幕照实写「报告未携带」并打一行码
  * {@link #FIELD_UNKNOWN}。这些字段要进屏幕，先得进 {@code LoadReport} 的模型，那是 L1 的路径。
  *
- * <p>屏幕类运行时生成（编译期没有可继承的原版类型时这也是本仓既有做法，见 {@link LoadReportScreen}）：
+ * <p>屏幕类运行时生成（编译期没有可继承的原版类型时这也是本仓既有做法，见 {@link ScreenSupport}）：
  * 生成的类只有四个直线方法，全部转发回本类，排版与文案都在普通 Java 里。
  */
 public final class ModsScreen {
@@ -59,11 +59,11 @@ public final class ModsScreen {
             searchReported = true;
             System.out.println(SEARCH_UNSUPPORTED + ": 模组屏这一版没有搜索框，条目按报告顺序全列出来");
         }
-        Object screen = LoadReportScreen.instantiate(host, VIEW, "模组");
-        Object client = LoadReportScreen.invoke(
-                LoadReportScreen.methodOf(LoadReportScreen.loadType(host, CLIENT), "method_1551"), null);
-        LoadReportScreen.invoke(LoadReportScreen.methodOf(client.getClass(), "method_1507",
-                LoadReportScreen.loadType(host, SCREEN)), client, screen);
+        Object screen = ScreenSupport.instantiate(host, VIEW, "模组");
+        Object client = ScreenSupport.invoke(
+                ScreenSupport.method(ScreenSupport.load(host, CLIENT), "method_1551"), null);
+        ScreenSupport.invoke(ScreenSupport.method(client.getClass(), "method_1507",
+                ScreenSupport.load(host, SCREEN)), client, screen);
         System.out.println("unimute ui mods screen opened rows=" + rows().size());
     }
 
@@ -72,26 +72,26 @@ public final class ModsScreen {
     /** 生成类的 {@code init}：左列每件制品一个按钮，底部「完成」。 */
     static void initScreen(Object screen) {
         List<LoadOutcomeModel.Row> rows = rows();
-        int height = LoadReportScreen.intFieldOf(screen, "field_22790");
+        int height = ScreenSupport.intField(screen, "field_22790");
         int room = Math.max(0, (height - HEADER_HEIGHT - FOOTER_HEIGHT) / ROW_HEIGHT);
         int count = Math.min(rows.size(), room);
         for (int index = 0; index < count; index++) {
             final int row = index;
             LoadOutcomeModel.Row entry = rows.get(index);
-            LoadReportScreen.addScreenButton(screen, label(entry), 4, HEADER_HEIGHT + index * ROW_HEIGHT,
+            ScreenSupport.addButton(screen, label(entry), 4, HEADER_HEIGHT + index * ROW_HEIGHT,
                     LIST_WIDTH, ROW_HEIGHT - 2, () -> select(row));
         }
-        LoadReportScreen.addScreenButton(screen, "完成", 4, height - 26, 120, 20, ModsScreen::closeScreen);
+        ScreenSupport.addButton(screen, "完成", 4, height - 26, 120, 20, ModsScreen::closeScreen);
         System.out.println("unimute ui mods screen init rows=" + rows.size() + " shown=" + count
                 + " selected=" + selected);
     }
 
     /** 生成类的 {@code renderWithTooltip}：先让原版画背景与按钮，再铺左列标题与右侧详情。 */
     static void render(Object screen, Object graphics) {
-        int width = LoadReportScreen.intFieldOf(screen, "field_22789");
-        int height = LoadReportScreen.intFieldOf(screen, "field_22790");
-        Object font = LoadReportScreen.fieldOf(screen, "field_22793");
-        LoadReportScreen.Api api = LoadReportScreen.api();
+        int width = ScreenSupport.intField(screen, "field_22789");
+        int height = ScreenSupport.intField(screen, "field_22790");
+        Object font = ScreenSupport.field(screen, "field_22793");
+        ScreenSupport.Api api = ScreenSupport.api();
 
         List<LoadOutcomeModel.Row> rows = rows();
         api.fill(graphics, 0, 0, LIST_WIDTH + 2, height - FOOTER_HEIGHT, PANEL_COLOR);
@@ -123,7 +123,7 @@ public final class ModsScreen {
     }
 
     private static void closeScreen() {
-        LoadReportScreen.returnToTitle();
+        ScreenSupport.returnToTitle();
     }
 
     private static List<LoadOutcomeModel.Row> rows() {
@@ -150,7 +150,7 @@ public final class ModsScreen {
      * 不拿制品文件名冒充模组名，也不留空让玩家以为「没有」。
      */
     private static List<String> detailLines(
-            List<LoadOutcomeModel.Row> rows, LoadReportScreen.Api api, Object font, int maxWidth) {
+            List<LoadOutcomeModel.Row> rows, ScreenSupport.Api api, Object font, int maxWidth) {
         if (rows.isEmpty()) {
             return List.of("没有可显示的制品。", "详见界面下方的加载报告入口。");
         }
@@ -170,7 +170,7 @@ public final class ModsScreen {
     }
 
     /** 按宽度折行：一行装不下就断在放得下的最后一个位置，绝不把字画出屏幕外。 */
-    private static List<String> wrap(String text, LoadReportScreen.Api api, Object font, int maxWidth) {
+    private static List<String> wrap(String text, ScreenSupport.Api api, Object font, int maxWidth) {
         List<String> lines = new java.util.ArrayList<>();
         StringBuilder current = new StringBuilder();
         for (String word : text.split(" ")) {

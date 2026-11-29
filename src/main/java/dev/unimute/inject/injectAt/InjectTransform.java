@@ -582,15 +582,21 @@ public final class InjectTransform {
             return candidates;
         }
         int wanted = ordinal.getAsInt();
-        if (wanted < 0) {
-            sink.add(refuse(plan, TransformRejectionCode.ORDINAL_NEGATIVE_UNSUPPORTED,
-                    at.kind() + " 注入点的 ordinal=" + wanted + " 需要从尾部倒数，本变换器不实现这种语义"));
+        if (wanted == -1) {
+            // 上游 At.java:174-185：-1 不改变行为、返回全部匹配。显式写 -1 与不写必须等价（矩阵 B02）。
+            return candidates;
+        }
+        if (wanted < -1) {
+            sink.add(refuse(plan, TransformRejectionCode.ORDINAL_OUT_OF_RANGE,
+                    at.kind() + " 注入点的 ordinal=" + wanted + " 既不是 -1（全部匹配），也不是 0.."
+                            + (candidates.size() - 1) + " 里的序号"));
             return List.of();
         }
         if (wanted >= candidates.size()) {
-            sink.add(refuse(plan, TransformRejectionCode.ORDINAL_OUT_OF_RANGE,
+            // 「这一轮没找到这个目标」，交给 require/expect 的计数规则；绝不挪到相邻指令上。
+            sink.add(refuse(plan, TransformRejectionCode.AT_TARGET_ABSENT_IN_METHOD,
                     at.kind() + " 注入点在区间内只有 " + candidates.size() + " 处命中，ordinal=" + wanted
-                            + " 超出范围"));
+                            + " 这一轮没有目标"));
             return List.of();
         }
         return List.of(candidates.get(wanted));

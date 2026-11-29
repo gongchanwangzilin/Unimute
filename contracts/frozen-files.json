@@ -1,10 +1,10 @@
 {
-  "frozenVersion" : "1.2.80",
+  "frozenVersion" : "1.2.81",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "契约冻结重算：新增 2 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/failure/CapabilityGapCarryTest.java 与 RefusalCycleAndImpersonationBucketTest.java（部分承载与两个新码的归类），涉及 CLS-006",
-    "added" : [ "src/test/java/dev/unimute/failure/CapabilityGapCarryTest.java", "src/test/java/dev/unimute/failure/RefusalCycleAndImpersonationBucketTest.java" ],
+    "reason" : "契约冻结重算：新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/failure/RefusalTallyMatchesVerdictTest.java，钉住「判决行类别与 tally 桶同源」以及 trace 校验失败不属于能力缺口，涉及 CLS-025",
+    "added" : [ "src/test/java/dev/unimute/failure/RefusalTallyMatchesVerdictTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
   },
@@ -313,6 +313,11 @@
     "added" : [ "src/test/java/dev/unimute/failure/CapabilityGapCarryTest.java", "src/test/java/dev/unimute/failure/RefusalCycleAndImpersonationBucketTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
+  }, {
+    "reason" : "契约冻结重算：新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/failure/RefusalTallyMatchesVerdictTest.java，钉住「判决行类别与 tally 桶同源」以及 trace 校验失败不属于能力缺口，涉及 CLS-025",
+    "added" : [ "src/test/java/dev/unimute/failure/RefusalTallyMatchesVerdictTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -390,6 +395,7 @@
     "src/test/java/dev/unimute/failure/RefusalCycleAndImpersonationBucketTest.java" : [ "bothCodesAreDistinctFromTheUnmappedCode", "cycleCodeIsRegisteredAndBucketsAsModDefect", "impersonationCodeIsRegisteredAndBucketsAsModConflict" ],
     "src/test/java/dev/unimute/failure/RefusalDetailsTest.java" : [ "aggregatesByCodeAndNamesEveryItem", "emptyItemsIsRefused", "oversizedListsSayHowManyWereLeftOutInsteadOfHidingThem" ],
     "src/test/java/dev/unimute/failure/RefusalHeaderConsistencyTest.java" : [ "assertHeaderMatchesTally", "capabilityGapCodesAreNamedCapabilityGapInBothPlaces", "modDefectIsNamedModDefectInBothPlaces", "unregisteredCodeFallsBackToKindInBothPlaces" ],
+    "src/test/java/dev/unimute/failure/RefusalTallyMatchesVerdictTest.java" : [ "singleRefusalProducesExactlyOneNonEmptyBucket", "tallyBucketAgreesWithTheRefusalsOwnKind", "traceInvalidIsNotRegisteredAsACapabilityGapCode" ],
     "src/test/java/dev/unimute/failure/RefusalTallyTest.java" : [ "bucketAndCodeOrderingIsFixed", "capabilityGapCodeWinsEvenWhenAnotherBucketConditionAlsoHolds", "capabilityGapsAreNeverFoldedIntoLoaderDefects", "countsDoNotDependOnInputOrder", "emptyInputCountsZeroWithoutThrowing", "everyRefusalLandsInExactlyOneBucketOfAMixedCorpus", "nonCapabilityCodesFallToTheirFailureKindBucket", "sameCodeCountsAccumulate", "skippedOptionalMixinsAreCountedOutsideEveryBucket", "skippedSubjectCannotBeNegative", "unregisteredCodeFallsToItsKindBucket" ],
     "src/test/java/dev/unimute/failure/ResidualReasonTest.java" : [ "artifactIdentityIncompleteWhenModIdOrPlatformSpecIsBlank", "assertResidual", "classificationRejectsContradictoryResidualAnnotation", "classifyAgreesWithClassifyDetailed", "conflictSetTooSmallWhenFewerThanTwoMembersOrDuplicated", "conflictSingletonNotPassingWhenVerdictFailsOrIsMissing", "decisiveEvidenceYieldsNoResidualReason", "duplicateMemberIsNotAConflictEvenWithTwoDistinctMods", "everyResidualReasonIsReachable", "invariantIncompleteWhenLoaderComponentOrInvariantIsBlank", "missingArtifactLocationWhenSingleModEvidenceHasNoLocation", "notReproducibleWhenInvariantCannotBeShownWithoutAnyMod" ],
     "src/test/java/dev/unimute/host/CallbackInfoBehaviourTest.java" : [ "cancelStopsTheTargetMethodBeforeItsRemainingBody", "cancelWithoutCancellableThrowsTheUpstreamExceptionType", "println", "readingAnUnsetReturnValueYieldsTheZeroValue" ],
@@ -829,6 +835,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/failure/RefusalHeaderConsistencyTest.java",
     "sha256" : "0d8c69e9c7e2ad07159c0aa25454ad5b58384be6ad6cdd7095a8bde0d811156f"
+  }, {
+    "path" : "src/test/java/dev/unimute/failure/RefusalTallyMatchesVerdictTest.java",
+    "sha256" : "735a585b3eb3dcb7d34857fa6a3b1836e7d5d474c3f7cfaf394b3eb4a36f68db"
   }, {
     "path" : "src/test/java/dev/unimute/failure/RefusalTallyTest.java",
     "sha256" : "89bba000834f58b636e7278f4a41c1602a97d2fa276981c09f5bf35ee554174a"

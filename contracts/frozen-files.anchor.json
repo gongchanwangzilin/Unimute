@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "a89c2b5c10720c3a5fad135d6e84e169c973f9b7b834246d091d53864f60cc00",
+  "sha256" : "9181cf931807375eaff5898ee5bde02b66a36003b0518a7a852335c6de1804be",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "契约冻结重算：新增 2 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/failure/CapabilityGapCarryTest.java 与 RefusalCycleAndImpersonationBucketTest.java（部分承载与两个新码的归类），涉及 CLS-006",
-  "chainVersion" : "1.2.80"
+  "lastChangeReason" : "契约冻结重算：新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/failure/RefusalTallyMatchesVerdictTest.java，钉住「判决行类别与 tally 桶同源」以及 trace 校验失败不属于能力缺口，涉及 CLS-025",
+  "chainVersion" : "1.2.81"
 }

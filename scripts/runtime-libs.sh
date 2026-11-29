@@ -1,53 +1,52 @@
 #!/usr/bin/env bash
-# 打印运行时真正会用到的几个库 jar 的绝对路径（jackson ×3 + **全部** org.ow2.asm 构件），
-# 来源是 Gradle 自己解析出的版本，不在脚本里写死版本号、也不从缓存目录里随手挑一个——
-# 那两件事都出过事（启动侧拿到 9.7.1 而构建是 9.11.1，于是加载器在一个与模组毫无关系的位置崩在「读不了 class 文件」）。
+# 打印运行时真正会用到的**全部**库 jar（坐标 + 绝对路径），来源是 Gradle 自己解析出的 runtimeClasspath。
 #
-# asm 的构件**不写清单**：注入路径上加了 Analyzer/SimpleVerifier 之后，runtimeClasspath 上会多出
-# asm-tree / asm-analysis，将来还可能多别的。写死一份清单就会漏，而漏了的表现是启动时
-# NoClassDefFoundError——看起来像「注入坏了」，不是「少一个 jar」。所以这里问 Gradle 要全量。
+# 为什么是「全部」而不是一份白名单：这里是**入口 jar 的打包集合**。以前这份清单只要 jackson 与 asm，
+# 于是 `net/fabricmc/tiny-remapper` 与 `net/fabricmc/mapping-io` 从来没被打进去——发行件在
+# `GameClassRemap.apply` 上 `NoClassDefFoundError: net/fabricmc/tinyremapper/TinyRemapper`。
+# 白名单的形态决定了「新加一个依赖」必然漏，而漏了要到玩家机器上才暴露；所以集合由 Gradle 的解析结果决定，
+# 不在这里手写坐标、也不从缓存目录里随手挑一个（那两件事都出过事：启动侧拿到 9.7.1 而构建是 9.11.1）。
 #
 # 用法：bash scripts/runtime-libs.sh [worktree 目录]
-# 输出：每行 `module:version<TAB>jar 绝对路径`
+# 输出：每行 `group:artifact:version<TAB>jar 绝对路径`
 set -uo pipefail
 
 TREE=${1:-$(cd "$(dirname "$0")/.." && pwd)}
-CACHE=${GRADLE_CACHE:-$HOME/.gradle/caches/modules-2/files-2.1}
 JAVA_HOME=${JAVA_HOME:-/d/Minecraft/meta/java_versions/mojang-java-runtime-epsilon-windows-x64-b374544c680d}
+INIT="$TREE/scripts/runtime-classpath.gradle"
+
+[ -f "$INIT" ] || { echo "缺少解析用的初始化脚本：$INIT" >&2; exit 1; }
 
 resolved=$(cd "$TREE" && JAVA_HOME="$JAVA_HOME" GRADLE_OPTS="-Xmx1200m" \
-    ./gradlew -q dependencies --configuration runtimeClasspath 2>/dev/null)
-
-emit() {
-    local module=$1 version=$2 group name jar
-    group=${module%%:*}
-    name=${module##*:}
-    # Gradle 缓存里 group 目录保留点号（com.fasterxml.jackson.core/…），不转成斜杠
-    jar=$(find "$CACHE/$group/$name/$version" -name "$name-$version.jar" 2>/dev/null | head -1)
-    if [ -z "$jar" ]; then
-        echo "$module:$version 已解析，但缓存里找不到 jar" >&2
-        exit 1
-    fi
-    printf '%s:%s\t%s\n' "$module" "$version" "$jar"
-}
-
-for module in "com.fasterxml.jackson.core:jackson-databind" \
-              "com.fasterxml.jackson.core:jackson-core" \
-              "com.fasterxml.jackson.core:jackson-annotations"; do
-    version=$(echo "$resolved" | grep -o "$module:[0-9][0-9.]*" | head -1 | cut -d: -f3)
-    if [ -z "$version" ]; then
-        echo "解析不到 $module 的版本（Gradle 输出里没有这一行）" >&2
-        exit 1
-    fi
-    emit "$module" "$version"
-done
-
-asm=$(echo "$resolved" | grep -o 'org\.ow2\.asm:[a-z-]*:[0-9][0-9.]*' | sort -u)
-if [ -z "$asm" ]; then
-    echo "解析不到任何 org.ow2.asm 构件（Gradle 输出里没有 asm 行）" >&2
+    ./gradlew -q -I "$INIT" printRuntimeClasspath 2>/dev/null)
+status=$?
+if [ "$status" -ne 0 ] || [ -z "${resolved// /}" ]; then
+    echo "解析运行时 classpath 失败（gradlew 退出 $status，没有输出）。入口 jar 的打包集合不能靠猜。" >&2
     exit 1
 fi
-while IFS= read -r line; do
-    [ -n "$line" ] || continue
-    emit "${line%:*}" "${line##*:}"
-done <<< "$asm"
+
+# 每行的 jar 必须真的在盘上：坐标解析出来而文件不存在，打包那一步会「解开一个空文件」。
+count=0
+while IFS=$'\t' read -r coordinate jar; do
+    [ -n "${coordinate:-}" ] || continue
+    if [ ! -f "${jar:-}" ]; then
+        echo "解析到 $coordinate，但文件不存在：${jar:-<空>}" >&2
+        exit 1
+    fi
+    count=$((count + 1))
+done <<< "$resolved"
+
+if [ "$count" -eq 0 ]; then
+    echo "运行时 classpath 解析出 0 个 jar：这不是「没有依赖」，是我们没解析到（不许据此打一个空壳）" >&2
+    exit 1
+fi
+
+# 这三件是发行件的硬要求，缺一件就在游戏里变成 NoClassDefFoundError。缺了明说，别等到玩家那里。
+for required in net.fabricmc:tiny-remapper net.fabricmc:mapping-io org.ow2.asm:asm; do
+    if ! printf '%s\n' "$resolved" | cut -f1 | grep -q "^${required}:"; then
+        echo "运行时 classpath 里没有 $required（发行件会在启动时 NoClassDefFoundError）" >&2
+        exit 1
+    fi
+done
+
+printf '%s\n' "$resolved"

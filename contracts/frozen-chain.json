@@ -696,5 +696,15 @@
     "parentCommit" : "5d2747aa7c5e2d6a28d4dfceb5968683e308a703",
     "changed" : [ "contracts/version-identity.json", "src/main/java/dev/unimute/contract/ContractFreezer.java" ],
     "reason" : "契约冻结重算：新增 1 变更 1 移除 0——contracts/version-identity.json、src/main/java/dev/unimute/contract/ContractFreezer.java，涉及 CLS-028"
+  }, {
+    "seq" : 70,
+    "version" : "1.2.97",
+    "manifestSha256" : "096a072580427e8e093f3a7e9a24ab514de24651b6f19a4f7fc136583240cbda",
+    "anchorSha256" : "0d92e183c9bf8f858563fce6c9a6826f9aa1e944abfc92c9c2203de1831b4535",
+    "previousEntrySha256" : "2a3ec298d454e649aea53dc56dd42c0ac66ae47be7984077c4d6df1f63c26a3f",
+    "commit" : "3fb3d48765c8e1c62f7fe43a6f1b283982a9c219",
+    "parentCommit" : "d53af1ac56911c479b1ee3ec745fb0128df8168e",
+    "changed" : [ "src/test/java/dev/unimute/ir/CarriedDeclarationsRoundTripTest.java" ],
+    "reason" : "契约冻结重算：合入 L3 的 fromMappings 收口，新增用例文件 src/test/java/dev/unimute/ir/CarriedDeclarationsRoundTripTest.java，新增 1 变更 0 移除 0，涉及 CLS-016"
   } ]
 }

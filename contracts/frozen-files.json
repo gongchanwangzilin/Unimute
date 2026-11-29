@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.96",
+  "frozenVersion" : "1.2.97",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "契约冻结重算：新增 1 变更 1 移除 0——contracts/version-identity.json、src/main/java/dev/unimute/contract/ContractFreezer.java，涉及 CLS-028",
-    "added" : [ "contracts/version-identity.json" ],
-    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java（94aa8e75d40a53a51fb69098614ea25b105c03af9364824b56ec27566af1ed07 → f865776469ebde3ca14824978761694efbec06b62406c79418a1559884c94eb7）" ],
+    "reason" : "契约冻结重算：合入 L3 的 fromMappings 收口，新增用例文件 src/test/java/dev/unimute/ir/CarriedDeclarationsRoundTripTest.java，新增 1 变更 0 移除 0，涉及 CLS-016",
+    "added" : [ "src/test/java/dev/unimute/ir/CarriedDeclarationsRoundTripTest.java" ],
+    "changed" : [ ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -393,6 +393,11 @@
     "added" : [ "contracts/version-identity.json" ],
     "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java（94aa8e75d40a53a51fb69098614ea25b105c03af9364824b56ec27566af1ed07 → f865776469ebde3ca14824978761694efbec06b62406c79418a1559884c94eb7）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "契约冻结重算：合入 L3 的 fromMappings 收口，新增用例文件 src/test/java/dev/unimute/ir/CarriedDeclarationsRoundTripTest.java，新增 1 变更 0 移除 0，涉及 CLS-016",
+    "added" : [ "src/test/java/dev/unimute/ir/CarriedDeclarationsRoundTripTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -523,6 +528,7 @@
     "src/test/java/dev/unimute/inject/injectAt/TransformFixtures.java" : [ "calls", "visitInsn", "visitMethodInsn", "write" ],
     "src/test/java/dev/unimute/inject/injectAt/TransformRuntimeTest.java" : [ "transformedClassRunsInjectedAndRedirectedHandlersInOrder" ],
     "src/test/java/dev/unimute/inject/redirect/RedirectTransformTest.java" : [ "absentCallIsRefusedWithCode", "absentHandlerIsRefusedWithCode", "constructorRedirectIsRefusedWithCode", "fieldInjectionPointIsRefusedWithCode", "handlerDescriptorMismatchIsRefusedWithCode", "injectPlanIsRefusedByRedirectTransform", "negativeOrdinalIsRefusedWithCode", "ordinalSelectsOnlyThatCall", "renderSystemGateIsRedirectedAtAllTenSites", "staticTargetKeepsItsDescriptor" ],
+    "src/test/java/dev/unimute/ir/CarriedDeclarationsRoundTripTest.java" : [ "legacyConstructorsKeepTheDefaultsTheSchemaPromises", "negativeCountIsRefusedBecauseUpstreamUsesItToMeanUseTheDefault", "requiredCountAndCarriedDeclarationsSurviveAWriteAndRead", "zeroMeansNoCountRequirementAndSurvivesRoundTrip" ],
     "src/test/java/dev/unimute/ir/ProvidedFieldsTest.java" : [ "blankProvidedModIdIsRejected", "identityJsonShapeMatchesSchemaPropertiesExactly", "identityWithoutProvidesCarriesEmptyArrayNotMissingField", "providesAreSortedByModIdAndSerializeAsObjects" ],
     "src/test/java/dev/unimute/ir/UmIrFieldSlotsTest.java" : [ "accessWidenerDeclarationRequiresAllThreeParts", "accessWidenersAreOrderedByEntryAndDeclarationsAreDeduplicated", "blankShadowMemberIsRejectedRatherThanSilentlyDropped", "entrypointWithoutMethodReferenceCarriesNullAndWithItCarriesBothParts", "methodReferenceDescriptorMustCarryAReturnType", "mixinClassWithoutOptionalOrShadowsSaysNothingRatherThanDeclaringEmpty", "shadowMembersAreSortedAndDeduplicated" ],
     "src/test/java/dev/unimute/preflight/EntrypointArgumentPreflightTest.java" : [ "assertUnlistedParameterIsRefused", "constructorDescriptorReturningSomethingElseIsRefusedAsMalformed", "descriptorThatIsNotAMethodDescriptorIsRefusedAsMalformed", "entrypointAskingForAnUnlistedTypeIsRefusedNamingTheMissingType", "entrypointTakingAJavaLangStringIsRefusedNamingTheType", "entrypointTakingAnUnknownThirdPartyTypeIsRefusedNamingTheType", "entrypointTakingBusAndContainerIsExplicitlyAdmittedThroughThePipeline", "preflightJudgmentFollowsTheProvidersDeclarationInsteadOfAnInternalList", "realArtifactWithoutParametersIsExplicitlyAdmitted", "singleSideModClassIsNotAnEntrypointAmbiguity", "twoBothSideModClassesStayAnExplicitAmbiguityRefusal" ],
@@ -1092,6 +1098,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/inject/redirect/RedirectTransformTest.java",
     "sha256" : "42f0c7da44a5eb745398e8c1fc69da15e6d4fc4d6b69d3924006e3ba62c585ec"
+  }, {
+    "path" : "src/test/java/dev/unimute/ir/CarriedDeclarationsRoundTripTest.java",
+    "sha256" : "3dd844b9de295b4ce254105745c3c4c7b1b4d3554a6b7aae1cb271d25e23410d"
   }, {
     "path" : "src/test/java/dev/unimute/ir/ProvidedFieldsTest.java",
     "sha256" : "dccdaabf33032dab346447cf74e706998831c40eefb7d5d3c9405cccaa26532d"

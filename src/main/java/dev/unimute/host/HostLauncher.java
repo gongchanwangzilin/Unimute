@@ -170,6 +170,14 @@ public final class HostLauncher {
         }
         IntermediaryNames names = IntermediaryNames.load(mappings, hostJar);
         Map<String, byte[]> hostClasses = RemappedGameClasses.prepare(HostClassLoader.readClasses(hostJar), names).allBytes();
+        // 改写全部落地之后才数歧义：早一行数到的必然是 0，而 0 在报表里与「没有歧义」长得一样。
+        // 歧义不是缺口也不是拒绝——它是一条**我们既没猜也没瞒**的观测：那个成员沿覆盖链有多个名字，
+        // 我们原样保留，所以它若在运行期炸，第一份证据就在这一行里。
+        List<String> ambiguities = names.ambiguities();
+        out.accept("intermediary ambiguities=" + ambiguities.size());
+        for (String ambiguity : ambiguities) {
+            out.accept("intermediary ambiguous " + ambiguity);
+        }
         // 注入的类表 = 宿主字节 + 库字节：帧计算要解析父链，而 netty、brigadier、datafixerupper
         // 这些父类只在库里。少了它们，注入会以 FRAME_HIERARCHY_UNRESOLVED 收场——那是我们的类表不全。
         Map<String, byte[]> classTable = new LinkedHashMap<>(hostClasses);

@@ -24,8 +24,13 @@ public final class ModsButton {
 
     private static final String CLIENT = "net.minecraft.class_310";
     private static final String TEXT = "net.minecraft.class_2561";
+    /** 屏幕高度是<b>字段</b>不是方法：1.20.1 的 class_437 里是 field_22790。 */
+    private static final String SCREEN_HEIGHT = "field_22790";
+    private static final String FACTORY = "method_46430";
+    private static final String BUILD = "method_46431";
+    private static final String DIMENSIONS = "method_46434";
     private static final String BUTTON = "net.minecraft.class_4185";
-    private static final String PRESS_ACTION = "net.minecraft.class_4185$class_4187";
+    private static final String PRESS_ACTION = "net.minecraft.class_4185$class_4241";
 
     private ModsButton() {}
 
@@ -43,7 +48,7 @@ public final class ModsButton {
         Class<?> pressActionType = load(host, PRESS_ACTION);
         Object pressAction = pressAction(pressActionType);
         Object builder = invoke(
-                staticMethod(load(host, BUTTON), "method_48205", new Class<?>[] {load(host, TEXT), pressActionType}),
+                staticMethod(load(host, BUTTON), FACTORY, new Class<?>[] {load(host, TEXT), pressActionType}),
                 null,
                 label,
                 pressAction);
@@ -54,38 +59,22 @@ public final class ModsButton {
         System.out.println("unimute ui button x=" + x + " y=" + y + " w=120 h=20");
     }
 
-    /** 设尺寸后构建：按形态找（同一 builder 的重载在不同映射里名字会变），找不到就带码抛。 */
+    /**
+     * 设尺寸后构建，两步都<b>按名字</b>取：按形态扫（无参且返回值非 void）会先命中 {@code Object.getClass()}，
+     * 于是把一个 {@code Class} 当按钮交给 {@code method_37063}，运行期直接 IllegalArgumentException。
+     */
     private static Object sized(Object builder, int x, int y, int width, int height) {
-        Class<?> builderClass = builder.getClass();
-        for (Method candidate : builderClass.getMethods()) {
-            Class<?>[] parameters = candidate.getParameterTypes();
-            if (parameters.length == 4
-                    && parameters[0] == int.class && parameters[1] == int.class
-                    && parameters[2] == int.class && parameters[3] == int.class) {
-                invoke(candidate, builder, x, y, width, height);
-                return build(builder);
-            }
-        }
-        throw new IllegalStateException(DIMENSIONS_UNRESOLVED + ": " + builderClass.getName()
-                + " 上没有四参（int,int,int,int）设尺寸的成员，按钮无法定位");
-    }
-
-    private static Object build(Object builder) {
-        for (Method candidate : builder.getClass().getMethods()) {
-            if (candidate.getParameterCount() == 0 && candidate.getReturnType() != void.class) {
-                return invoke(candidate, builder);
-            }
-        }
-        throw new IllegalStateException(BUILD_FAILED + ": " + builder.getClass().getName()
-                + " 上没有无参构建成员，按钮无法成形");
+        invoke(staticMethod(builder.getClass(), DIMENSIONS, int.class, int.class, int.class, int.class),
+                builder, x, y, width, height);
+        return invoke(staticMethod(builder.getClass(), BUILD), builder);
     }
 
     /** 按下按钮的动作：当前只打一行可核对的记录，列表屏在下一批接上。 */
     private static Object pressAction(Class<?> pressActionInterface) {
         InvocationHandler handler = (proxy, method, arguments) -> {
-            if ("method_25351".equals(method.getName())) {
+            if (method.getDeclaringClass() != Object.class) {
                 System.out.println("unimute ui button pressed");
-                return Boolean.TRUE;
+                return method.getReturnType() == void.class ? null : Boolean.TRUE;
             }
             if (method.getReturnType() == void.class) {
                 return null;
@@ -113,14 +102,12 @@ public final class ModsButton {
     }
 
     private static int screenHeight(Object screen) {
-        for (Method candidate : screen.getClass().getMethods()) {
-            if ("method_1756".equals(candidate.getName()) && candidate.getParameterCount() == 0
-                    && candidate.getReturnType() == int.class) {
-                return (Integer) invoke(candidate, screen);
-            }
+        Object height = fieldValue(screen, SCREEN_HEIGHT);
+        if (height instanceof Integer value) {
+            return value;
         }
-        throw new IllegalStateException(BUILD_FAILED + ": " + screen.getClass().getName()
-                + " 上找不到屏幕高度（method_1756），无法为按钮定位");
+        throw new IllegalStateException(BUILD_FAILED + ": 屏幕高度字段 " + SCREEN_HEIGHT + " 不是 int，实际 "
+                + (height == null ? "null" : height.getClass().getName()));
     }
 
     private static Class<?> load(ClassLoader host, String binaryName) {

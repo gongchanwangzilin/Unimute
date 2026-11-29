@@ -106,13 +106,28 @@ public final class UnimuteEntry {
         if (declared != null) {
             return declared;
         }
-        try {
-            var location = org.objectweb.asm.ClassReader.class.getProtectionDomain()
-                    .getCodeSource().getLocation();
-            return "unknown(来源 " + java.nio.file.Path.of(location.toURI()).getFileName() + ")";
-        } catch (java.net.URISyntaxException | NullPointerException unknown) {
-            return "unknown(没有 manifest 版本，也拿不到来源)";
-        }
+        return jarNameOf(org.objectweb.asm.ClassReader.class)
+                .map(jar -> "unknown(来源 " + jar + "，manifest 里没有版本)")
+                .orElse("unknown(拿不到 CodeSource，连来源 jar 名都没有)");
+    }
+
+    /**
+     * 这个类是从哪个 jar 加载的，只要文件名。
+     *
+     * <p>走 URL 的 path 字符串取最后一段，不经 {@code toURI()}/{@code Path.of}：Windows 上
+     * {@code file:/C:/...} 转成路径要处理盘符与非法字符，那两处都是受检异常或运行期异常，
+     * 而这里要的东西（jar 文件名）在字符串上就够，不引入失败形态。
+     */
+    private static java.util.Optional<String> jarNameOf(Class<?> type) {
+        return java.util.Optional.ofNullable(type.getProtectionDomain())
+                .map(java.security.ProtectionDomain::getCodeSource)
+                .map(java.security.CodeSource::getLocation)
+                .map(java.net.URL::getPath)
+                .map(path -> {
+                    int lastSeparator = path.lastIndexOf('/');
+                    return lastSeparator >= 0 ? path.substring(lastSeparator + 1) : path;
+                })
+                .filter(name -> !name.isEmpty());
     }
 
     /** 接缝的唯一调用点：把三个码原样打到 stdout，交给进程退出码。 */

@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "cc36af1ea0294a9123715100d4507bc2614fd774762b468378c025d613dbe189",
+  "sha256" : "fb416eb619f506b57081ac67f09c23a897ab6a6107ee46477f7a236a927508bb",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "CLS-006 归档：新增 1 项、变更 6 项、移除 0 项——合并 L4（layer/L4-inject @ 76c2d64）：新增 src/test/java/dev/unimute/inject/injectAt/SliceTransformTest.java；变更 src/test/java/dev/unimute/inject/InjectionPlanParserTest.java、src/test/java/dev/unimute/inject/MixinFixture.java、src/test/java/dev/unimute/inject/injectAt/InjectTransformTest.java、src/test/java/dev/unimute/inject/injectAt/TransformFixtures.java、src/test/java/dev/unimute/inject/arg/ArgFixture.java（TAIL 由不支持转支持、Shadow 理由串改 ModifyConstant、新增 slice 载体断言，均为行为推进导致的期望更新），以及 src/test/java/dev/unimute/contract/ClauseCoverageTest.java（执行器解析失败时附最接近的现存测试方法）。",
-  "chainVersion" : "1.2.54"
+  "lastChangeReason" : "CLS-006 归档：新增 5 项、变更 8 项、移除 0 项——合并 L2（layer/L2-convert @ f63d183）：新增 src/test/java/dev/unimute/convert/ConversionCacheTest.java、src/test/java/dev/unimute/convert/ReaderAnnotationFamilyTest.java、src/test/java/dev/unimute/convert/forge/ForgeManifestMixinTest.java、src/test/java/dev/unimute/depend/DependencyGraphTest.java、src/test/java/dev/unimute/depend/NeoForgeArrayLiteralTest.java；变更 src/test/java/dev/unimute/convert/RealArtifactTest.java、SourceJarLimitsTest.java、forge/ForgeConverterTest.java、forge/ForgeRealArtifactTest.java、forge/ForgeTomlFixtures.java、member/MemberAnnotationsTest.java、depend/DependencyMappingTest.java、depend/ForgeModsTomlTest.java（gap 台账与对账、声明面读取推进导致的期望更新）。",
+  "chainVersion" : "1.2.55"
 }

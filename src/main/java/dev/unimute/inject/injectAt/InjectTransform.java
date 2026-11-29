@@ -645,13 +645,22 @@ public final class InjectTransform {
                 "class 字节码无法解析: " + malformed.getMessage())));
     }
 
+    /** 值通道（`frameFailure()`）与异常通道共用一处拒绝构造：两条路给出的码必须相同。 */
+    private static TransformResult refuseUnresolvedHierarchy(List<PlannedSite> planned, String failure) {
+        return refuseWithDetail(planned, failure);
+    }
+
     private static TransformResult refuseUnresolvedHierarchy(
             List<PlannedSite> planned, RuntimeException unresolved) {
+        return refuseWithDetail(planned, unresolved.getMessage());
+    }
+
+    private static TransformResult refuseWithDetail(List<PlannedSite> planned, String failure) {
         List<TransformRejection> rejections = new ArrayList<>();
         for (PlannedSite site : planned) {
             rejections.add(new TransformRejection(TransformRejectionCode.FRAME_HIERARCHY_UNRESOLVED,
                     site.site().targetClass(), site.site().member(), "<handler>",
-                    "这条注入要重算栈帧（要传 CallbackInfo 或按取消状态短路），但类型解析失败：" + unresolved.getMessage()
+                    "这条注入要重算栈帧（要传 CallbackInfo 或按取消状态短路），但类型解析失败：" + failure
                             + "；不猜父类，宁可拒绝"));
         }
         return new TransformResult.Rejected(rejections);

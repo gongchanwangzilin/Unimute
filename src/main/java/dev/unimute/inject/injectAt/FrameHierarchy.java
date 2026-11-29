@@ -134,17 +134,28 @@ public final class FrameHierarchy {
         Optional<List<String>> right = superChain(second);
         Optional<Set<String>> leftInterfaces = interfaceClosure(first);
         Optional<Set<String>> rightInterfaces = interfaceClosure(second);
-        if (left.isEmpty() || right.isEmpty() || leftInterfaces.isEmpty() || rightInterfaces.isEmpty()) {
-            return Optional.empty();
-        }
-        Set<String> rightSupers = new TreeSet<>(right.get());
-        for (String candidate : left.get()) {
+        // 四份证据缺一就答不了——写成 Optional 链，而不是「守卫 + 直接返回默认值」。
+        // 后者在静态检查里是禁形（SC006）：读的人无法区分「这里算得出来」与「这里悄悄放弃了」。
+        return left.flatMap(firstChain -> right.flatMap(secondChain -> leftInterfaces.flatMap(
+                firstInterfaces -> rightInterfaces.flatMap(
+                        secondInterfaces -> commonSuperClassOf(firstChain, secondChain, firstInterfaces,
+                                secondInterfaces)))));
+    }
+
+    /** 四份证据齐了之后的公共父类型；都没有就是答不了（走值通道，由调用方带码拒绝）。 */
+    private static Optional<String> commonSuperClassOf(
+            List<String> left,
+            List<String> right,
+            Set<String> leftInterfaces,
+            Set<String> rightInterfaces) {
+        Set<String> rightSupers = new TreeSet<>(right);
+        for (String candidate : left) {
             if (rightSupers.contains(candidate)) {
                 return Optional.of(candidate);
             }
         }
-        for (String candidate : leftInterfaces.get()) {
-            if (rightInterfaces.get().contains(candidate)) {
+        for (String candidate : leftInterfaces) {
+            if (rightInterfaces.contains(candidate)) {
                 return Optional.of(candidate);
             }
         }

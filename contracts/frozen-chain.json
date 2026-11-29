@@ -856,5 +856,15 @@
     "parentCommit" : "37fbf1339682a3fe381e0ebe5f7f736ae310eb26",
     "changed" : [ "src/test/java/dev/unimute/boot/ui/BootFailureTest.java", "src/test/java/dev/unimute/convert/MixinParentInheritanceTest.java", "src/test/java/dev/unimute/convert/RefMapFieldEntryTest.java", "src/test/java/dev/unimute/convert/UnknownMetadataKeyGapTest.java", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/host/AdaptGapNotRefusalTest.java", "src/test/java/dev/unimute/host/FabricLoaderShimTest.java", "src/test/java/dev/unimute/host/GameLandingTest.java", "src/test/java/dev/unimute/host/LoadClassSetTest.java", "src/test/java/dev/unimute/host/ModClassLoaderExposureTest.java", "src/test/java/dev/unimute/host/NestedModuleDependencyTest.java", "src/test/java/dev/unimute/host/RealArtifactTraceTest.java", "src/test/java/dev/unimute/host/RuntimeKernelTest.java", "src/test/java/dev/unimute/host/StrictModeGapTest.java", "src/test/java/dev/unimute/host/TraceValidatorTest.java", "src/test/java/dev/unimute/preflight/ProductionPathCodesTest.java", "src/test/java/dev/unimute/preflight/host/LoadedClassSetTest.java", "src/test/java/dev/unimute/testsupport/HostViews.java" ],
     "reason" : "契约冻结重算：新增 12 变更 6 移除 0——src/test/java/dev/unimute/testsupport/HostViews.java, src/test/java/dev/unimute/preflight/ProductionPathCodesTest.java, src/test/java/dev/unimute/host/RuntimeKernelTest.java，涉及 CLS-005"
+  }, {
+    "seq" : 86,
+    "version" : "1.2.113",
+    "manifestSha256" : "afde18cfec6d59efddd9b4837ee14b0f72e03bd89a0be9d7589b6cd7706e8088",
+    "anchorSha256" : "d4b7c20449f1d0b1ffb1922626eb9c535390e2e851be531974b42a2bb91c86bc",
+    "previousEntrySha256" : "7eacf82dae68d4a85596e4c82ce8ea3b9eeed48fb6f4fad10981c091790f26d4",
+    "commit" : "8ea0a351889fdeeca74493bbd4429aa0ac24b682",
+    "parentCommit" : "a918696fba531c4441787c073092846510236f9f",
+    "changed" : [ "src/test/java/com/example/mixin/IntermediarySelectorShapeMixin.java", "src/test/java/com/example/mixin/NamedSelectorShapeMixin.java", "src/test/java/com/example/mixin/OwnClassSelectorShapeMixin.java", "src/test/java/dev/unimute/boot/launcher/Pcl2VersionJsonTest.java", "src/test/java/dev/unimute/convert/SelectorShapeJudgementTest.java", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/inject/injectAt/MergedReceiverTypeTest.java", "src/test/java/dev/unimute/preflight/ProductionPathCodesTest.java" ],
+    "reason" : "契约冻结重算：合入 L2/L3/L4/L6 四层提交后收口；别名断言反向、MALFORMED 暂留缺口表、L2 新用例 IR 路径修正；新增 5 变更 3 移除 0——src/test/java/dev/unimute/convert/SelectorShapeJudgementTest.java, src/test/java/dev/unimute/inject/injectAt/MergedReceiverTypeTest.java, src/test/java/dev/unimute/boot/launcher/Pcl2VersionJsonTest.java，涉及 CLS-005"
   } ]
 }

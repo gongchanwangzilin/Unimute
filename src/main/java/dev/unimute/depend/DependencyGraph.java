@@ -45,6 +45,10 @@ public final class DependencyGraph {
     public static final String CODE_DEPENDENCY_MISSING = "DEPENDENCY_MISSING";
     public static final String CODE_DEPENDENCY_RANGE_UNPARSEABLE = "DEPENDENCY_RANGE_UNPARSEABLE";
     public static final String CODE_DEPENDENCY_CONFLICT = "DEPENDENCY_CONFLICT";
+    /** 自依赖与环依赖共用一个码：自依赖是长度为 1 的环，判据与证据形态相同。 */
+    public static final String CODE_DEPENDENCY_CYCLE = "DEPENDENCY_CYCLE";
+    /** {@code provides} 声明的 id 同时是组里另一件制品的真实 modId：那是冒充，不是兼容。 */
+    public static final String CODE_PROVIDES_IMPERSONATES = "PROVIDES_IMPERSONATES";
 
     /** 一条求值后的边：谁声明、指向谁、什么类型、写了什么范围。 */
     public record Edge(String fromModId, String toModId, UmIr.DependencyKind kind, String versionRange, UmIr.Origin origin) {}
@@ -52,9 +56,14 @@ public final class DependencyGraph {
     /** 一次求值的结果：要么全部满足（带回规范化后的边表），要么带一组拒绝记录。 */
     public sealed interface Verdict {
 
-        record Accepted(List<Edge> edges) implements Verdict {
+        record Accepted(List<Edge> edges, Map<String, String> providedBy) implements Verdict {
             public Accepted {
                 edges = List.copyOf(edges);
+                providedBy = Map.copyOf(providedBy);
+            }
+
+            public Accepted(List<Edge> edges) {
+                this(edges, Map.of());
             }
         }
 
@@ -125,6 +134,26 @@ public final class DependencyGraph {
      * @param providedIds 本加载器替你作响的身份（平台身份 + 宿主提供的 API 模组），不参与依赖判定
      */
     public static Verdict evaluate(List<UmIr.Mod> mods, java.util.Set<String> providedIds) {
+        return evaluate(mods, providedIds, Map.of());
+    }
+
+    /**
+     * 带上 {@code provides} 声明的求值。
+     *
+     * <p>{@code provides} 是一条「我也算这个 id」的声明，两种结局必须分开：
+     *
+     * <ul>
+     *   <li>被提供的 id 只有提供者 → 依赖由它满足，台账写「由制品 X 声明提供」，
+     *       解析结果在 {@link Verdict.Accepted#providedBy()} 里，报表据此能说清是谁顶的；</li>
+     *   <li>被提供的 id 同时是组里另一件制品的真实 modId → 拒绝
+     *       {@link #CODE_PROVIDES_IMPERSONATES}，两个制品名与 id 都写进 detail：
+     *       冒充不是兼容，放行会让两套同名内容同时注册。</li>
+     * </ul>
+     *
+     * @param provides 被提供的 id → 声明提供它的制品 modId（或制品文件名）
+     */
+    public static Verdict evaluate(
+            List<UmIr.Mod> mods, java.util.Set<String> providedIds, Map<String, String> provides) {
         Map<String, LoadedMod> byModId = new LinkedHashMap<>();
         for (UmIr.Mod mod : mods) {
             String modId = mod.mod().id();
@@ -138,11 +167,130 @@ public final class DependencyGraph {
         for (LoadedMod mod : byModId.values()) {
             graph.evaluateMod(mod, refusals);
         }
+        graph.rejectImpersonatingProvides(provides, refusals);
+        graph.rejectCycles(refusals);
         List<Edge> sorted = graph.sortedEdges();
+        Map<String, String> providedBy = new TreeMap<>();
+        for (Map.Entry<String, String> entry : provides.entrySet()) {
+            if (!byModId.containsKey(entry.getKey())) {
+                providedBy.put(entry.getKey(), entry.getValue());
+            }
+        }
         if (refusals.isEmpty()) {
-            return new Verdict.Accepted(sorted);
+            return new Verdict.Accepted(sorted, providedBy);
         }
         return new Verdict.Refused(refusals, sorted);
+    }
+
+    /**
+     * {@code provides} 的 id 同时是组里另一件制品的真名：冒充，拒绝。
+     *
+     * <p>判据写成「找一个别人的真名被我 provides 占了」的正向选择，而不是「我自己不存在就跳过」
+     * 的守卫：前者漏掉只会少报一条冒充，后者会把空集合说成「没有冒充」。
+     */
+    private void rejectImpersonatingProvides(Map<String, String> provides, List<LoadRefusal> refusals) {
+        Map<String, String> collisions = new TreeMap<>();
+        for (Map.Entry<String, String> entry : new TreeMap<>(provides).entrySet()) {
+            byModId.entrySet().stream()
+                    .filter(loaded -> loaded.getKey().equals(entry.getKey()))
+                    .filter(loaded -> !loaded.getValue().modId().equals(entry.getValue()))
+                    .forEach(loaded -> collisions.put(entry.getKey(), entry.getValue()));
+        }
+        for (Map.Entry<String, String> collision : collisions.entrySet()) {
+            LoadedMod owner = byModId.get(collision.getKey());
+            refusals.add(Refusals.refuse(new FailureClassifier.Draft(
+                    CODE_PROVIDES_IMPERSONATES,
+                    collision.getValue() + " -> " + collision.getKey(),
+                    "CLS-006",
+                    "制品 " + collision.getValue() + " 声明 provides \"" + collision.getKey() + "\"，"
+                            + "而本次加载里另有一件制品 " + owner.modId() + " 的真实 modId 就是 \""
+                            + collision.getKey() + "\"（版本 " + owner.version() + "）："
+                            + "provides 是兼容声明，不是身份声明，两者同时成立时不许猜谁生效",
+                    new Attribution.SingleModArtifact(
+                            collision.getValue(),
+                            "provides 声明 " + collision.getKey(),
+                            List.of("provides#" + collision.getKey())))));
+        }
+    }
+
+    /** 自依赖与环依赖：REQUIRED 边构成的环，detail 写出环上的 id 序列。 */
+    private void rejectCycles(List<LoadRefusal> refusals) {
+        for (LoadedMod mod : byModId.values()) {
+            if (requires(mod, mod.modId())) {
+                refusals.add(cycleRefusal(mod.modId(), List.of(mod.modId(), mod.modId())));
+            }
+        }
+        List<String> cycle = firstCycle();
+        if (!cycle.isEmpty()) {
+            refusals.add(cycleRefusal(cycle.get(0), cycle));
+        }
+    }
+
+    private boolean requires(LoadedMod mod, String target) {
+        for (UmIr.Dependency declaration : mod.declarations()) {
+            if (declaration.kind() == UmIr.DependencyKind.REQUIRED && declaration.modId().equals(target)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 找一条 REQUIRED 环：按 modId 排序深度优先，回到栈内的那条边就是环，环上序列从回到点开始。
+     *
+     * <p>只在组内的 REQUIRED 边上找：平台身份与其他加载器的 id 不参与（那类由我们作答，不构成环）。
+     */
+    private List<String> firstCycle() {
+        java.util.Set<String> done = new java.util.TreeSet<>();
+        for (String start : new java.util.TreeSet<>(byModId.keySet())) {
+            List<String> found = walk(start, new ArrayList<>(), done);
+            if (!found.isEmpty()) {
+                return found;
+            }
+        }
+        return List.of();
+    }
+
+    private List<String> walk(String current, List<String> path, java.util.Set<String> done) {
+        int seenAt = path.indexOf(current);
+        if (seenAt >= 0) {
+            List<String> cycle = new ArrayList<>(path.subList(seenAt, path.size()));
+            cycle.add(current);
+            if (cycle.size() > 2) {
+                return cycle;
+            }
+            return List.of();
+        }
+        if (!done.add(current)) {
+            return List.of();
+        }
+        path.add(current);
+        LoadedMod from = byModId.get(current);
+        if (from != null) {
+            for (String next : new java.util.TreeSet<>(byModId.keySet())) {
+                if (!requires(from, next)) {
+                    continue;
+                }
+                List<String> found = walk(next, path, done);
+                if (!found.isEmpty()) {
+                    return found;
+                }
+            }
+        }
+        path.remove(path.size() - 1);
+        return List.of();
+    }
+
+    private LoadRefusal cycleRefusal(String subject, List<String> sequence) {
+        String detail = sequence.size() == 2 && sequence.get(0).equals(sequence.get(1))
+                ? "模组 " + subject + " 声明必需依赖自己：自依赖无法启动，环上的 id 序列是 " + sequence
+                : "必需依赖构成环：" + String.join(" → ", sequence) + "，没有任何一个模组能先加载";
+        return Refusals.refuse(new FailureClassifier.Draft(
+                CODE_DEPENDENCY_CYCLE,
+                subject,
+                "CLS-006",
+                detail,
+                new Attribution.SingleModArtifact(subject, "REQUIRED 依赖环", List.of("dependencies#" + subject))));
     }
 
     private void evaluateMod(LoadedMod mod, List<LoadRefusal> refusals) {

@@ -284,9 +284,15 @@ public final class LoaderClaims {
         // 它不注册任何游戏内容。journeymap 的桩正是这个形态（class 存在，net/fabricmc 引用 1 个）。
         Set<String> live = new TreeSet<>(present);
         live.removeAll(preLaunchOnly);
+        // 打包型制品（Fabric API 这种）把自己的模块放在嵌套 jar 里，外层描述符一条入口点都不声明，
+        // 但它对整个 fabric API 的引用是成百上千的——按「外层没有入口点类」判会把一件正常的制品打死。
+        // 判据是：外层一个入口点都没声明，而嵌套 jar 里有自己的描述符。
+        boolean bundle = keys.isEmpty() && hasNestedDescriptor(jar);
         int references = countFabricApiReferences(jar);
         List<String> evidence = new ArrayList<>();
-        if (live.isEmpty()) {
+        if (bundle) {
+            evidence.add("外层不声明入口点，入口点在 " + jar.nestedJars().size() + " 个嵌套 jar 自己的描述符里（打包型制品）");
+        } else if (live.isEmpty()) {
             if (present.isEmpty()) {
                 evidence.add(classes.isEmpty() ? "没有声明任何入口点类" : "声明的 " + classes.size() + " 个入口点类都不在制品里");
             } else {
@@ -301,7 +307,7 @@ public final class LoaderClaims {
         } else {
             evidence.add("jar 内 " + references + " 个类引用 " + FABRIC_API_PACKAGE);
         }
-        boolean substantiated = !live.isEmpty() && references > 0;
+        boolean substantiated = (!live.isEmpty() || bundle) && references > 0;
         return new Claim(
                 Format.FABRIC,
                 FABRIC_DESCRIPTOR,
@@ -309,6 +315,17 @@ public final class LoaderClaims {
                 substantiated,
                 String.join("，", evidence),
                 List.copyOf(live));
+    }
+
+    /** 嵌套 jar 里有没有自己的 {@code fabric.mod.json}：打包型制品（Fabric API 这一类）的判据。 */
+    private static boolean hasNestedDescriptor(SourceJar jar) throws IOException {
+        for (String nestedPath : jar.nestedJars()) {
+            Optional<SourceJar> nested = jar.sub(nestedPath);
+            if (nested.isPresent() && nested.get().has(FABRIC_DESCRIPTOR)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 一个 entrypoint 槽位的值：字符串或字符串数组，取里面的类名。 */
@@ -326,8 +343,24 @@ public final class LoaderClaims {
         return names;
     }
 
-    /** 数一遍有几个类文件引用了 {@code net/fabricmc}（常量池里的内部名就是纯 ASCII）。 */
+    /**
+     * 数一遍有几个类文件引用了 {@code net/fabricmc}（常量池里的内部名就是纯 ASCII）。
+     *
+     * <p>打包型制品（Fabric API）的模块全在嵌套 jar 里，外层一个引用都没有——外层数不到就把嵌套 jar
+     * 也算上，否则一件货真价实的 Fabric API 会因为「外层零引用」被判成桩。
+     */
     private static int countFabricApiReferences(SourceJar jar) throws IOException {
+        int count = countReferencesIn(jar);
+        for (String nestedPath : jar.nestedJars()) {
+            Optional<SourceJar> nested = jar.sub(nestedPath);
+            if (nested.isPresent()) {
+                count += countReferencesIn(nested.get());
+            }
+        }
+        return count;
+    }
+
+    private static int countReferencesIn(SourceJar jar) throws IOException {
         byte[] marker = FABRIC_API_PACKAGE.getBytes(StandardCharsets.US_ASCII);
         int count = 0;
         for (String entry : new TreeSet<>(jar.entryNames())) {

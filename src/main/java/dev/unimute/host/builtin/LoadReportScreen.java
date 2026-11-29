@@ -14,11 +14,16 @@ import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 
 /**
- * 游戏内「本次加载放弃了什么」的那一屏：逐条列出每件制品的结论、缺什么、为什么。
+ * 游戏内「本次加载放弃了什么」的那一屏：**启动完成后自动弹一次**的通知页，逐条列出每件制品的结论、
+ * 缺什么、为什么；点「确定」就关掉，本次启动不再出现。
  *
  * <p>为什么这一屏必须存在：缺口与拒绝的账我们早就在算（启动摘要、{@code unimute-report.json}），
  * 但那两处玩家都看不见。「我们能看见，不代表用户能看见。」所以这里把同一份 {@link LoadOutcomeModel}
- * ——也就是同一个 {@code LoadReport}——摆到标题屏能点开的一页上。
+ * ——也就是同一个 {@code LoadReport}——摆到玩家眼前。
+ *
+ * <p>为什么是<b>一次性通知</b>而不是标题屏上的常驻按钮：常驻按钮等于这一屏永远在等你去点，
+ * 而玩家真正需要它的时刻只有一个——刚启动完、还没开始玩的时候。弹过就收起来；之后还想看，
+ * 模组屏（{@link ModsScreen}）读的是同一份报告，那里能逐件翻。
  *
  * <p><b>为什么屏幕类是运行时生成的。</b>编译类路径上没有 Minecraft，{@code extends Screen} 写不出来。
  * 生成的那个类只有四个直线方法（构造、{@code init}、{@code renderWithTooltip}、{@code close}），
@@ -81,7 +86,7 @@ public final class LoadReportScreen {
      */
     public static void open(int page) {
         ClassLoader host = HostLoaderHandle.get();
-        Object title = text(host, "本次加载放弃了什么");
+        Object title = text(host, model().buttonLabel());
         Class<?> type = pageType(host, page);
         Object screen = construct(constructor(type, load(host, TEXT)), title);
         Object client = invoke(method(load(host, CLIENT), "method_1551"), null);
@@ -91,14 +96,14 @@ public final class LoadReportScreen {
 
     // ---- 生成类调用的四个入口（每一个都只是一行转发） ----
 
-    /** 生成类的 {@code init}：摆按钮（返回标题、上一页、下一页）。 */
+    /** 生成类的 {@code init}：摆「确定」（通知页唯一的主按钮）与翻页。 */
     static void initScreen(Object screen, int page) {
         int width = intField(screen, "field_22789");
         int height = intField(screen, "field_22790");
         int current = clampPage(screen, page);
         int pages = pages(screen);
         int y = Math.max(2, height - 26);
-        addButton(screen, "返回标题", width / 2 - 100, y, 200, 20, LoadReportScreen::returnToTitle);
+        addButton(screen, "确定", width / 2 - 60, y, 120, 20, LoadReportScreen::acknowledge);
         if (current > 0) {
             addButton(screen, "上一页", 8, y, 60, 20, () -> open(current - 1));
         }
@@ -127,12 +132,23 @@ public final class LoadReportScreen {
             y += LINE_HEIGHT;
         }
         String footer = "第 " + (pageNow + 1) + "/" + pages + " 页 · 共 " + display.size()
-                + " 行 · 逐条明细见游戏目录 unimute-report.json";
+                + " 行 · 点「确定」关闭本次通知，逐条明细见游戏目录 unimute-report.json";
         resolved.draw(graphics, font, footer, 8, height - FOOTER_HEIGHT + 8, FOOTER_COLOR);
     }
 
-    /** 生成类的 {@code close}：退回标题屏（原版默认会退到「没有任何屏幕」，玩家只看到黑屏）。 */
+    /** 生成类的 {@code close}（ESC）：和「确定」同一个结局——关掉并记账，本次启动不再弹。 */
     static void close(Object screen) {
+        acknowledge();
+    }
+
+    /**
+     * 「确定」：通知页的唯一出口。
+     *
+     * <p>先记账再退回标题屏：{@link FrontNotice} 靠这一行知道玩家已经看过，本次启动不再弹第二次。
+     * 顺序写死——先退屏再记账，中间那一小段里若又有标题屏初始化，就会再弹一次。
+     */
+    static void acknowledge() {
+        FrontNotice.acknowledge(model());
         returnToTitle();
     }
 

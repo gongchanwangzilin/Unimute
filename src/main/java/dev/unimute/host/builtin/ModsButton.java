@@ -3,20 +3,23 @@ package dev.unimute.host.builtin;
 import dev.unimute.failure.HostCodes;
 import dev.unimute.host.HostBridge;
 import dev.unimute.host.HostLoaderHandle;
-import dev.unimute.host.LoadReportHandle;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 
 /**
- * 标题界面上的两个入口：「Mods」按钮，以及「本次加载放弃了什么」按钮。
+ * 标题界面上的「Mods」入口：进入模组屏（{@link ModsScreen}）。
+ *
+ * <p>「加载报告」不再占一个常驻按钮——它改成了启动完成后自动弹一次的通知页（{@link FrontNotice} ←
+ * {@link LoadReportScreen}），点「确定」就收起来。之后还想看逐件明细，走这个「Mods」屏，
+ * 两处读的是同一份报告对象。
  *
  * <p>为什么全是反射：编译类路径上没有 Minecraft，{@code extends Screen} 这类源码写不出来。
  * 这里只按<b>中间名</b>取类与成员，名字来自 1.20.1 的 intermediary 映射表。
  *
- * <p>第二个按钮的文案与清单屏上的数字来自同一处：{@link LoadOutcomeModel} ← {@link LoadReportHandle}
- * ← 写给 {@code unimute-report.json} 的那个对象。算不出来时按钮上写 {@code UNKNOWN}，不写「0 项」——
+ * <p>这一屏的数字与通知页、与 {@code unimute-report.json} 来自同一处：{@link LoadOutcomeModel} ←
+ * {@code LoadReportHandle} ← 写给报告文件的那个对象。算不出来时屏幕写 {@code UNKNOWN}，不写「0 项」——
  * 「0 项，一切正常」会让玩家以为自己什么都没少。
  *
  * <p>失败一律带码抛出（{@link #BUILD_FAILED} / {@link #DIMENSIONS_UNRESOLVED} /
@@ -46,10 +49,14 @@ public final class ModsButton {
     private ModsButton() {}
 
     /**
-     * 在标题屏上加「Mods」与「加载报告」两个按钮，并打出它们落在哪一格。
+     * 在标题屏上加「Mods」按钮，并把落地之后**读回来**的事实打出来。
      *
      * <p>位置取屏幕左下角的固定带：原版四个按钮在中列，这里与它们不重叠；按钮宽高与 x/y 全打出来，
      * 截图可以直接对。
+     *
+     * <p>装没装成不由「我调了 addDrawableChild」推断，而是由 {@link Readback} 读回来：屏幕的 children 数
+     * 有没有变、控件身上的 {@code PressAction} 是不是我们那个代理。上一版这一行只印我们要装的坐标，
+     * 于是「按钮装没装进这块屏幕」在日志里看不出来——那是最像证据的一句假话。
      */
     public static void install() {
         try {
@@ -90,37 +97,67 @@ public final class ModsButton {
         Object screen = fieldValue(client, "field_1755");
         Class<?> pressActionType = load(host, PRESS_ACTION);
         int y = screenHeight(screen) - 28;
-        // 装之前先把目标屏幕与它已有的子控件数记下来：上一版这一行只印我们要装的坐标，
-        // 于是「按钮装没装进这块屏幕」在日志里看不出来——那是最像证据的一句假话。
+        int before = childrenCount(screen);
         System.out.println("unimute ui install screen=" + screen.getClass().getName()
-                + " children_before=" + childrenCount(screen));
+                + " children_before=" + before);
 
         Object mods = sized(builder(host, pressActionType, MODS_LABEL, ModsButton::openMods), 8, y, 120, 20);
         invoke(addChild(screen), screen, mods);
-        report(screen, MODS_LABEL, mods);
-
-        LoadOutcomeModel model = LoadOutcomeModel.from(LoadReportHandle.current());
-        Object reportButton = sized(builder(host, pressActionType, model.buttonLabel(), LoadReportScreen::open),
-                134, y, 220, 20);
-        invoke(addChild(screen), screen, reportButton);
-        report(screen, "LoadReport", reportButton);
+        Readback readback = readback(screen, MODS_LABEL, mods, before);
+        System.out.println(readback.line());
+        if (!readback.landed()) {
+            refuseInstall(readback);
+        }
     }
 
     /**
-     * 一个按钮装好之后的实测证据：屏幕里的子控件数、控件自己的坐标与高度、以及它身上挂的
-     * {@code PressAction} 到底是不是我们那个代理。
+     * 一个按钮装好之后**从屏幕上读回来**的事实：子控件数前后是多少、控件自己的坐标与高度、
+     * 以及它身上挂的 {@code PressAction} 到底是不是我们那个代理。
+     *
+     * @param childrenBefore 装之前屏幕上已有的可绘制子控件数
+     * @param childrenAfter  装之后读回来的子控件数
+     * @param bound          {@code PressAction} 是不是我们挂的那个代理
+     */
+    record Readback(String label, int childrenBefore, int childrenAfter, Object x, Object y, Object height,
+                    String action, boolean bound) {
+
+        /** 装进去了没有：children 数增加 **且** 动作绑到我们身上。少任何一条都是没装上。 */
+        boolean landed() {
+            return childrenAfter > childrenBefore && bound;
+        }
+
+        /** 那一行回读：安装与点击两条日志用同一个标签，日志里能对得上。 */
+        String line() {
+            return "unimute ui button label=" + label + " children_after=" + childrenAfter
+                    + " x=" + x + " y=" + y + " h=" + height + " action=" + action + " bound=" + bound;
+        }
+    }
+
+    /**
+     * 回读一个按钮的落地事实。
      *
      * <p>为什么必须回读而不是印我们要的值：印自己的入参证明不了任何事——按钮可能根本没进 children，
-     * 也可能进了但 PressAction 是原版默认的空实现。回读把这三件事都变成可核对的事实。
+     * 也可能进了但 PressAction 是原版默认的空实现。
      */
-    private static void report(Object screen, String label, Object button) {
-        System.out.println("unimute ui button label=" + label
-                + " children_after=" + childrenCount(screen)
-                + " x=" + fieldValue(button, "field_22758")
-                + " y=" + fieldValue(button, "field_22759")
-                + " h=" + invoke(methodByName(button.getClass(), "h", 0), button)
-                + " action=" + pressActionOf(button)
-                + " bound=" + boundToUs(button));
+    private static Readback readback(Object screen, String label, Object button, int childrenBefore) {
+        return new Readback(
+                label,
+                childrenBefore,
+                childrenCount(screen),
+                fieldValue(button, "field_22758"),
+                fieldValue(button, "field_22759"),
+                invoke(methodByName(button.getClass(), "h", 0), button),
+                pressActionOf(button),
+                boundToUs(button));
+    }
+
+    /** 回读说不算装上：带码报出去，不让「按钮没出现而日志里什么都没有」发生。 */
+    private static void refuseInstall(Readback readback) {
+        String detail = "「" + readback.label() + "」没有真正挂进标题屏（children " + readback.childrenBefore()
+                + " → " + readback.childrenAfter() + "，bound=" + readback.bound()
+                + "，action=" + readback.action() + "）；玩家看到的是标题屏上没有我们的入口";
+        HostBridge.recordGap(BUILD_FAILED, detail);
+        System.out.println(BUILD_FAILED + ": " + detail);
     }
 
     /** 控件身上的 {@code PressAction}（{@code field_22767}）：绑没绑、绑的是谁，一次看清。 */

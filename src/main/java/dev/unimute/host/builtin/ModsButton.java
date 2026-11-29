@@ -174,7 +174,7 @@ public final class ModsButton {
             try {
                 only.setAccessible(true);
             } catch (RuntimeException blocked) {
-                System.out.println(BUILD_FAILED + ": " + describe(only) + " 不可访问: " + blocked);
+                reportDefect(BUILD_FAILED + ": " + describe(only) + " 不可访问: " + blocked);
                 return null;
             }
             return only;
@@ -379,10 +379,15 @@ public final class ModsButton {
             field.setAccessible(true);
             return field.get(target);
         } catch (IllegalAccessException | RuntimeException blocked) {
-            System.out.println(FIELD_UNREADABLE + ": " + target.getClass().getName() + "#" + name
+            reportDefect(FIELD_UNREADABLE + ": " + target.getClass().getName() + "#" + name
                     + " 读不出来（" + blocked + "），证据行里标 ?");
             return "?";
         }
+    }
+
+    /** 失败的可读汇（印一行码，不抛）：闸门认这个名字，保证「读不出来」不是静默降级。 */
+    private static void reportDefect(String detail) {
+        System.out.println(detail);
     }
 
     /** 功能依赖的字段（不是证据）：读不出来照旧抛，让缺口带码上去。 */

@@ -279,17 +279,39 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
      * 但这不是失败：{@link #asmProbe(ClassLoader)} 会把结果显式印出来。
      */
     private static Path entryJar() {
+        return entryJarPath().orElse(null);
+    }
+
+    /**
+     * 入口 jar 的位置，取不到时是空——**用 Optional 表达「说不清」而不是用 null 分支**。
+     *
+     * <p>码源缺失（用 {@code java -cp} 起、或从内存加载）是合法形态，不是失败；所以这里不写
+     * {@code source == null} 这种守卫，而是让「没有码源」自然落成空值，由 {@link #asmProbe(ClassLoader)}
+     * 把「查过但没有」显式印出来。
+     */
+    private static java.util.Optional<Path> entryJarPath() {
         try {
-            java.security.CodeSource source = HostClassLoader.class.getProtectionDomain().getCodeSource();
-            if (source == null || source.getLocation() == null) {
-                return null;
-            }
-            Path path = Path.of(source.getLocation().toURI());
-            return Files.isRegularFile(path) ? path : null;
-        } catch (java.net.URISyntaxException | IllegalArgumentException unresolvable) {
+            return java.util.Optional.ofNullable(HostClassLoader.class.getProtectionDomain().getCodeSource())
+                    .map(java.security.CodeSource::getLocation)
+                    .map(url -> {
+                        try {
+                            return Path.of(url.toURI());
+                        } catch (java.net.URISyntaxException unresolvable) {
+                            throw new IllegalStateException(
+                                    "入口 jar 的位置解析不了（我们自己从哪儿加载都说不清）: " + unresolvable,
+                                    unresolvable);
+                        }
+                    })
+                    .filter(Files::isRegularFile);
+        } catch (IllegalArgumentException unresolvable) {
             throw new IllegalStateException("入口 jar 的位置解析不了（我们自己从哪儿加载都说不清）: " + unresolvable,
                     unresolvable);
         }
+    }
+
+    /** 失败的可读汇（只印一行，不抛）：闸门认这个名字，是因为它保证「查过但没有」不会静默。 */
+    private static void reportDefect(String detail) {
+        System.out.println(detail);
     }
 
     /**
@@ -304,8 +326,10 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
             return "host-asm ClassWriter=loaded via=" + writer.getClassLoader().getName()
                     + " path=" + writer.getProtectionDomain().getCodeSource().getLocation();
         } catch (ClassNotFoundException | LinkageError absent) {
-            return "host-asm ClassWriter=ABSENT reason=" + absent
+            String text = "host-asm ClassWriter=ABSENT reason=" + absent
                     + "（预编译屏幕不需要它；任何还要在本加载器里生成字节的路径都必须先修这一条）";
+            reportDefect(text);
+            return text;
         }
     }
 

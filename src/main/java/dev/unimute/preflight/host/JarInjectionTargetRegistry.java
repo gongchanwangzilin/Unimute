@@ -1,6 +1,5 @@
 package dev.unimute.preflight.host;
 
-import dev.unimute.check.ExplicitAbstain;
 import dev.unimute.failure.CapabilityGapCodes;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.failure.Refusals;
@@ -67,7 +66,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     private static final String ROOT_CLASS = "java.lang.Object";
 
     private final HostClassIndex index;
-    private final HostMemberProjection projection;
+    private final Optional<HostMemberProjection> projection;
     private final AccessWidenerView accessWideners;
 
     public JarInjectionTargetRegistry(HostClassIndex index) {
@@ -87,7 +86,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     public JarInjectionTargetRegistry(
             HostClassIndex index, HostMemberProjection projection, AccessWidenerView accessWideners) {
         this.index = Objects.requireNonNull(index, "宿主索引不得为空");
-        this.projection = projection;
+        this.projection = Optional.ofNullable(projection);
         this.accessWideners = Objects.requireNonNull(accessWideners, "访问放宽视图不得为空");
     }
 
@@ -154,7 +153,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
 
     /** 这份注册表带不带投影；不带时 {@link #resolve} 的行为与投影出现之前逐字相同。 */
     public boolean hasProjection() {
-        return projection != null;
+        return projection.isPresent();
     }
 
     @Override
@@ -440,9 +439,6 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      * （{@code INHERITED_UNSUPPORTED} / {@code MEMBER_UNRESOLVED}）正是基于这份「已探过的类型集合」
      * 给出的，跳过第二次出现不减少任何信息。
      */
-    @ExplicitAbstain(
-            clause = "CLS-005",
-            reason = "返回 true 表示该类型已探过，是环检测与去重语义而不是跳过：链上每个类型都会访问一次，结论基于已探类型集合")
     private static boolean visited(Set<String> explored, String current) {
         return !explored.add(current);
     }
@@ -492,22 +488,19 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      * <p>两种写法都要试：类名与成员名可以同时是 intermediary，也可以只有成员是（类名已被还原）。
      * 都不命中时返回空，交回原来的判据——投影绝不把「确实不存在」变成「通过」。
      */
-    @ExplicitAbstain(
-            clause = "CLS-005",
-            reason = "未配置投影时返回空并回落到既有判据；投影是可选增强，最终拒绝仍带具体码，不存在静默放行")
     private Optional<Resolution> projectedResolution(String className, String memberText) {
-        if (projection == null) {
-            return Optional.empty();
-        }
-        for (String memberNamespace : List.of(projection.intermediaryNamespace(), projection.mojmapNamespace())) {
-            HostMemberProjection.Resolution candidate = projection.resolve(
-                    index, projection.mojmapNamespace(), memberNamespace, className, memberText);
-            if (candidate instanceof HostMemberProjection.Resolution.Resolved resolved) {
-                return Optional.of(new Resolution.Resolved(
-                        resolved.className(), resolved.member(), resolved.declaredBy()));
+        return projection.flatMap(translator -> {
+            for (String memberNamespace :
+                    List.of(translator.intermediaryNamespace(), translator.mojmapNamespace())) {
+                HostMemberProjection.Resolution candidate = translator.resolve(
+                        index, translator.mojmapNamespace(), memberNamespace, className, memberText);
+                if (candidate instanceof HostMemberProjection.Resolution.Resolved resolved) {
+                    return Optional.of(new Resolution.Resolved(
+                            resolved.className(), resolved.member(), resolved.declaredBy()));
+                }
             }
-        }
-        return Optional.empty();
+            return Optional.empty();
+        });
     }
 
     private static Resolution unresolved(LoadRefusal refusal) {

@@ -1,8 +1,10 @@
 package dev.unimute.inject.injectAt;
 
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
@@ -17,6 +19,8 @@ import org.objectweb.asm.Opcodes;
  * "类里没这个处理器"，调用方看到错误的修复方向。
  */
 public final class HandlerTable implements HandlerLookup {
+
+    private static final String COERCE = "Lorg/spongepowered/asm/mixin/injection/Coerce;";
 
     private record ClassEntry(Map<String, HandlerMethod> methods, Optional<String> problem) {}
 
@@ -107,10 +111,25 @@ public final class HandlerTable implements HandlerLookup {
         public MethodVisitor visitMethod(
                 int access, String name, String descriptor, String signature, String[] exceptions) {
             String member = name + descriptor;
-            if (methods.put(member, new HandlerMethod(owner, name, descriptor, access, ownerIsInterface)) != null) {
-                duplicateMember = member;
-            }
-            return null;
+            // 形参注解要读完 visitEnd 才知道，所以登记推迟到 visitEnd：先写进去会丢掉 @Coerce。
+            return new MethodVisitor(Opcodes.ASM9) {
+                private final Set<Integer> coerced = new LinkedHashSet<>();
+
+                @Override
+                public void visitParameterAnnotation(int parameter, String annotationDescriptor, boolean visible) {
+                    if (COERCE.equals(annotationDescriptor)) {
+                        coerced.add(parameter);
+                    }
+                }
+
+                @Override
+                public void visitEnd() {
+                    if (methods.put(member, new HandlerMethod(
+                            owner, name, descriptor, access, ownerIsInterface, coerced)) != null) {
+                        duplicateMember = member;
+                    }
+                }
+            };
         }
 
         private ClassEntry toEntry(String className) {

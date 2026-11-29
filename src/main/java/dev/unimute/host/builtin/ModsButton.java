@@ -184,10 +184,59 @@ public final class ModsButton {
         return null;
     }
 
-    /** 成员的原文（声明类 + 名字 + 描述符），用于证据行。 */
+    /**
+     * 成员的原文（声明类 + 名字 + 描述符），用于证据行。
+     *
+     * <p>描述符自己拼，不借 {@code org.objectweb.asm.Type}：本类由宿主加载器独占定义，
+     * 它的常量池里出现 asm 就意味着「诊断行一旦打印就 NoClassDefFoundError」——
+     * 诊断路径不许比它诊断的东西更脆。
+     */
     private static String describe(Method method) {
-        return method.getDeclaringClass().getSimpleName() + "#" + method.getName()
-                + org.objectweb.asm.Type.getMethodDescriptor(method);
+        StringBuilder text = new StringBuilder(method.getDeclaringClass().getSimpleName())
+                .append('#').append(method.getName()).append('(');
+        Class<?>[] parameters = method.getParameterTypes();
+        for (int index = 0; index < parameters.length; index++) {
+            if (index > 0) {
+                text.append(',');
+            }
+            text.append(descriptorOf(parameters[index]));
+        }
+        return text.append(')').append(descriptorOf(method.getReturnType())).toString();
+    }
+
+    /** JVM 描述符里单个类型的写法：基本类型是单字母，其余是 {@code L内部名;}。 */
+    private static String descriptorOf(Class<?> type) {
+        if (type.isArray()) {
+            return type.getName().replace('.', '/');
+        }
+        if (!type.isPrimitive()) {
+            return "L" + type.getName().replace('.', '/') + ";";
+        }
+        if (type == void.class) {
+            return "V";
+        }
+        if (type == boolean.class) {
+            return "Z";
+        }
+        if (type == byte.class) {
+            return "B";
+        }
+        if (type == char.class) {
+            return "C";
+        }
+        if (type == short.class) {
+            return "S";
+        }
+        if (type == int.class) {
+            return "I";
+        }
+        if (type == long.class) {
+            return "J";
+        }
+        if (type == float.class) {
+            return "F";
+        }
+        return "D";
     }
 
     private static String describe(java.util.List<Method> methods) {

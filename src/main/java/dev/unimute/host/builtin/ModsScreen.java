@@ -258,6 +258,8 @@ public final class ModsScreen {
         int detailBottom = bottom - PADDING;
         visibleRows = Math.max(1, (detailBottom - detailTop) / pitch);
         clampScroll(detail.size());
+        // 自测动作在这里跑：跳节要 sectionStarts，翻页要 visibleRows 与总行数，三者此刻都已是本帧的值。
+        runSelfTestActions();
         api.scissorOn(graphics, detailTextLeft, detailTop, detailRight - PADDING, detailBottom);
         int y = detailTop;
         for (int index = scroll; index < detail.size() && index < scroll + visibleRows; index++) {
@@ -473,7 +475,6 @@ public final class ModsScreen {
         List<String> lines = detailLines(rows, api, font, maxWidth);
         clampScroll(lines.size());
         layoutRow = row;
-        runSelfTestActions();
         layoutWidth = maxWidth;
         layoutRows = rows.size();
         layoutContent = content;
@@ -606,13 +607,7 @@ public final class ModsScreen {
 
     /** 滚动位置必须夹在 [0, 总行数-1]：内容变短（换选中项、换宽度）时不许停在半空。 */
     private static void clampScroll(int total) {
-        int max = Math.max(0, total - 1);
-        if (scroll > max) {
-            scroll = max;
-        }
-        if (scroll < 0) {
-            scroll = 0;
-        }
+        scroll = Math.max(0, Math.min(scroll, lastPage(total, visibleRows)));
     }
 
     /** 自测动作队列：`-Dunimute.ui.selftest=mods,jump:2,page:down,end` 里 `mods` 之后的部分。 */
@@ -698,25 +693,54 @@ public final class ModsScreen {
         if (keyCode >= 49 && keyCode <= 57) {
             int index = keyCode - 49;
             if (index < sectionStarts.length) {
-                scroll = sectionStarts[index];
-                System.out.println("unimute ui mods jump section=" + sectionNames[index] + " line=" + scroll);
+                scroll = Math.max(0, Math.min(sectionStarts[index], lastPage(layoutLines.size(), visibleRows)));
+                System.out.println("unimute ui mods jump section=" + sectionNames[index]
+                        + " line=" + scroll + " total=" + layoutLines.size());
                 return true;
             }
             return false;
         }
         int total = layoutLines.size();
-        int page = Math.max(1, visibleRows - 1);
-        switch (keyCode) {
-            case 266 -> scroll = Math.max(0, scroll - page);
-            case 267 -> scroll = Math.min(Math.max(0, total - 1), scroll + page);
-            case 268 -> scroll = 0;
-            case 269 -> scroll = Math.max(0, total - 1);
-            default -> {
-                return false;
-            }
+        int next = scrollFor(keyCode, scroll, visibleRows, total);
+        if (next < 0) {
+            return false;
         }
-        System.out.println("unimute ui mods scroll line=" + scroll + "/" + total);
+        scroll = next;
+        System.out.println("unimute ui mods scroll first=" + scroll + " total=" + total
+                + " visible=" + visibleRows + " lastPage=" + lastPage(total, visibleRows)
+                + " key=" + keyCode);
         return true;
+    }
+
+    /** 最后一页的首行：{@code total - visible}（不足一屏就是 0）。 */
+    static int lastPage(int total, int visible) {
+        return Math.max(0, total - Math.max(1, visible));
+    }
+
+    /**
+     * 翻页算术（纯函数，用例直接钉）：返回新的**首行下标**，认不出的键返回 {@code -1}。
+     *
+     * <p>首行永远夹在 {@code [0, lastPage]} 里——翻到「最后一页」而不是「最后一行」，
+     * 否则末页只剩一行字，屏幕看着像坏了。
+     *
+     * @param keyCode 266=PageUp、267=PageDown、268=Home、269=End
+     * @param current 当前首行
+     * @param visible 一屏能放几行
+     * @param total   总行数
+     */
+    static int scrollFor(int keyCode, int current, int visible, int total) {
+        int last = lastPage(total, visible);
+        int page = Math.max(1, visible - 1);
+        // 「不认识的键」与「算出来是负的首行」是两件事：前者交回原版，后者夹到 0。
+        // 共用一个负数当哨兵，PageUp 到头那次就会被当成「这个键我们不处理」。
+        int next = switch (keyCode) {
+            case 266 -> current - page;
+            case 267 -> current + page;
+            case 268 -> 0;
+            case 269 -> last;
+            default -> Integer.MIN_VALUE;
+        };
+        return next == Integer.MIN_VALUE ? -1 : Math.max(0, Math.min(next, last));
     }
 
     /** 预编译屏幕类的全名：在宿主 jar 里，点击时只 findClass + new。 */

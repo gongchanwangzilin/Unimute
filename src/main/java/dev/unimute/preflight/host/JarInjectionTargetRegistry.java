@@ -733,7 +733,10 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 brokenReasons.put(current, breakReason(current));
                 continue;
             }
-            for (String member : facts.get().methods()) {
+            // 方法与字段都要过一遍：选择器的命名空间只决定「哪些成员算数」，
+            // 而「同一格里有字段也有方法」正是歧义判据要看见的东西。只看方法会让
+            // FIELD 命名空间永远查不到，也会让「方法与字段同名」静默选出方法。
+            for (String member : allMembers(facts.get())) {
                 if (hit.test(member)) {
                     declarers.putIfAbsent(member, current);
                 } else if (sameName.test(member)) {
@@ -818,6 +821,13 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     private static boolean isPlatformType(String type) {
         return type.startsWith("java.") || type.startsWith("javax.") || type.startsWith("jdk.")
                 || type.startsWith("sun.") || type.startsWith("com.sun.");
+    }
+
+    /** 一个类型声明的全部成员文本：方法 {@code name(desc)} 与字段 {@code name:desc}。 */
+    private static Set<String> allMembers(HostClassIndex.ClassFacts facts) {
+        Set<String> members = new TreeSet<>(facts.methods());
+        members.addAll(facts.fields());
+        return members;
     }
 
     /** 成员文本是否与「只有名字」的目标同名（方法按 {@code name(} 前缀，字段按 {@code name:} 前缀）。 */

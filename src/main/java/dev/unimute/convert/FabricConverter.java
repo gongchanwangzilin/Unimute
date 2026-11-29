@@ -237,7 +237,6 @@ public final class FabricConverter {
 
             GapLedger.Split split = GapLedger.split(unmapped);
             if (!split.blocked().isEmpty()) {
-                UmIr.UnmappedDeclaration first = split.blocked().get(0);
                 UmIr.Mod audit = assemble(unmapped);
                 LoadRefusal refusal = Refusals.capabilityGap(
                         "fabric-converter",

@@ -280,7 +280,6 @@ public final class NeoForgeConverter {
                     .thenComparing(UmIr.UnmappedDeclaration::pointer));
             GapLedger.Split split = GapLedger.split(unmapped);
             if (!split.blocked().isEmpty()) {
-                UmIr.UnmappedDeclaration first = split.blocked().get(0);
                 UmIr.Mod audit = assemble(identity, entrypoint.entrypoint(), entrypoint.side(), unmapped);
                 LoadRefusal refusal = Refusals.capabilityGap(
                         "neoforge-converter",

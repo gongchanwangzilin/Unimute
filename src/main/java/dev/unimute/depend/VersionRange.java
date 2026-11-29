@@ -1,6 +1,7 @@
 package dev.unimute.depend;
 
 import java.util.ArrayList;
+import dev.unimute.check.ExplicitAbstain;
 import java.util.List;
 import java.util.Objects;
 
@@ -70,7 +71,15 @@ public sealed interface VersionRange {
         return clauses.size() > 1 && unmatched == null ? null : unmatched;
     }
 
-    /** 按顶层 {@code ||} 切子句；{@code [}、{@code (} 里的内容不切。 */
+    /**
+     * 按顶层 {@code ||} 切子句；{@code [}、{@code (} 里的内容不切。
+     *
+     * <p>{@code null} 范围给空表：调用方（{@link #matchesOrNull}）拿到空表后没有任何子句成立，
+     * 结论是「不可解析」而不是「满足」——这里不是静默放行的出口。
+     */
+    @ExplicitAbstain(clause = "CLS-005",
+            reason = "null 范围返回空子句表，matchesOrNull 因而得到「无子句成立」并返回 null，"
+                    + "调用方一律把 null 当拒绝；不存在按满足放行的路径")
     static List<String> disjuncts(String range) {
         if (range == null) {
             return List.of();

@@ -271,7 +271,6 @@ public final class ForgeConverter {
                     .thenComparing(IgnoredDeclaration::pointer));
             GapLedger.Split split = GapLedger.split(unmapped);
             if (!split.blocked().isEmpty()) {
-                UmIr.UnmappedDeclaration first = split.blocked().get(0);
                 UmIr.Mod audit = assemble(identity, entrypoint, resolveSide(identity.id()), unmapped);
                 LoadRefusal refusal = Refusals.capabilityGap(
                         "forge-converter",

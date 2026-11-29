@@ -1047,21 +1047,21 @@ public final class ForgeConverter {
         /** 装载一份 refmap；写明了却不带要留痕，约定找到的不带就跳过。 */
         private void loadRefMapFile(String entry, String configEntry) {
             if (!jar.has(entry)) {
-                unmapped.add(new UmIr.UnmappedDeclaration(
-                        "mixinConfig.refmap (" + configEntry + ")",
-                        configEntry + "#/refmap",
-                        "声明的 refmap \"" + entry + "\" 不在制品里：命名成员没有映射表可用，"
-                                + "能解析的照旧解析，解析不了的由预检以能力缺口出码"));
+                refuseModDefect(
+                        Refusals.MOD_METADATA_MISSING,
+                        "Mixin 配置 " + configEntry + " 声明的 refmap 文件 \"" + entry + "\" 不在制品里："
+                        + "写明了映射表却不带，选择器会落到没有映射的名字上，这里拒绝而不是带着错目标继续",
+                        List.of(configEntry + "#/refmap", entry));
                 return;
             }
             try {
                 activeRefMap = RefMap.parse(jar.requireEntry(entry));
                 if (activeRefMap.mapsToSrgOnly()) {
-                    unmapped.add(new UmIr.UnmappedDeclaration(
+                    unsupportedMetadataKey(
                             "mixinConfig.refmap-srg (" + configEntry + ")",
                             configEntry + "#/refmap",
                             "refmap \"" + entry + "\" 把成员映射到 SRG 命名空间（m_…/f_…），"
-                                    + "本加载器暂无 SRG↔intermediary 投影：这些选择器原样保留，不猜也不拒"));
+                            + "本加载器暂无 SRG↔intermediary 投影：这些选择器原样保留，不猜也不拒");
                 }
             } catch (java.io.IOException | RuntimeException unreadable) {
                 refuseModDefect(
@@ -1258,6 +1258,12 @@ public final class ForgeConverter {
                     List.copyOf(sortedMixins),
                     List.copyOf(sortedDependencies),
                     List.copyOf(sortedUnmapped));
+        }
+
+        /** 未承载的元数据键：进缺口台账（我方债），不挤压 {@code unmappedDeclarations}。 */
+        private void unsupportedMetadataKey(String declaration, String pointer, String detail) {
+            metadataKeys.add(declaration);
+            unmapped.add(new UmIr.UnmappedDeclaration(declaration, pointer, detail));
         }
 
         private void refuseModDefect(String code, String detail, List<String> locations) {

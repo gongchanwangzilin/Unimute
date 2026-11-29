@@ -1265,21 +1265,21 @@ public final class FabricConverter {
          */
         private void loadRefMapFile(String entry, String configEntry) {
             if (!jar.has(entry)) {
-                unmapped.add(new UmIr.UnmappedDeclaration(
-                        "mixinConfig.refmap (" + configEntry + ")",
-                        configEntry + "#/refmap",
-                        "声明的 refmap \"" + entry + "\" 不在制品里：命名成员没有映射表可用，"
-                                + "能解析的照旧解析，解析不了的由预检以能力缺口出码"));
+                refuseModDefect(
+                        "Mixin 配置 " + configEntry + " 声明的 refmap 文件 \"" + entry + "\" 不在制品里："
+                        + "写明了映射表却不带，选择器会落到没有映射的名字上，这里拒绝而不是带着错目标继续",
+                        List.of(configEntry + "#/refmap", entry),
+                        Refusals.MOD_METADATA_MISSING);
                 return;
             }
             try {
                 activeRefMap = RefMap.parse(jar.requireEntry(entry));
                 if (activeRefMap.mapsToSrgOnly()) {
-                    unmapped.add(new UmIr.UnmappedDeclaration(
+                    unsupportedMetadataKey(
                             "mixinConfig.refmap-srg (" + configEntry + ")",
                             configEntry + "#/refmap",
                             "refmap \"" + entry + "\" 把成员映射到 SRG 命名空间（m_…/f_…），"
-                                    + "本加载器暂无 SRG↔intermediary 投影：这些选择器原样保留，不猜也不拒"));
+                            + "本加载器暂无 SRG↔intermediary 投影：这些选择器原样保留，不猜也不拒");
                 }
             } catch (java.io.IOException | RuntimeException unreadable) {
                 refuseModDefect(

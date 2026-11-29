@@ -28,7 +28,7 @@ import java.util.zip.ZipFile;
  * <p>读取宿主 jar 时跳过 {@code META-INF/}（签名、multi-release 变体），并对整包字节数设上限，
  * 与 {@code HostClassIndex} 的边界一致：制品的体积限制不因为这里换了读者而放宽。
  */
-public final class HostClassLoader extends URLClassLoader {
+public final class HostClassLoader extends URLClassLoader implements ClassDefiner {
 
     /** 读入宿主 jar 的字节总量上限：宿主 jar 是可信输入，但没有理由不设上限。 */
     static final long MAX_HOST_BYTES = 256L * 1024 * 1024;

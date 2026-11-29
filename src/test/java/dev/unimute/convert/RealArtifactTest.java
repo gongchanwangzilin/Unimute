@@ -518,8 +518,9 @@ class RealArtifactTest {
         assertEquals("UNMAPPED_DECLARATIONS", fabricRefused.refusals().get(0).code(),
                 "真实 Fabric 制品仍停在未映射声明（@Final/@Mutable/@Shadow 等），但拒绝理由已推进到真正的语义缺口: "
                         + describe(FERRITE_CORE, fabric));
-        assertTrue(fabricRefused.refusals().get(0).detail().contains("Mutable"),
-                "新行为的首条理由必须是注解级语义缺口，而不是 environment/minVersion 这类无行为语义的元数据: "
+        assertTrue(fabricRefused.refusals().get(0).detail().contains("plugin"),
+                "新行为的首条理由必须是会改变注入集合的语义缺口（ferritecore 的 mixinConfig.plugin），"
+                        + "而不是 environment/minVersion 这类无行为语义的元数据: "
                         + fabricRefused.refusals().get(0).detail());
         assertFalse(fabricRefused.refusals().get(0).detail().contains("environment"),
                 "environment=\"*\" 已被识别为默认值，不得再成为拒绝理由");

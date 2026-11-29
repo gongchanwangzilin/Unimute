@@ -97,7 +97,7 @@ class SourceJarLimitsTest {
         SourceJar.Outcome.Refused refused = assertInstanceOf(SourceJar.Outcome.Refused.class, SourceJar.read(jar));
 
         assertEquals(SourceJar.CODE_ENTRY_TOO_LARGE, refused.refusal().code());
-        assertEquals(FailureKind.MOD_DEFECT, refused.refusal().kind());
+        assertEquals(FailureKind.LOADER_DEFECT, refused.refusal().kind(), "配额是本加载器的策略上限，不是制品缺陷");
         assertTrue(refused.refusal().detail().contains("assets/huge.bin"), refused.refusal().detail());
     }
 
@@ -167,7 +167,7 @@ class SourceJarLimitsTest {
 
         SourceJar.Outcome.Refused refused = assertInstanceOf(SourceJar.Outcome.Refused.class, SourceJar.read(jar));
 
-        assertEquals(SourceJar.CODE_ARCHIVE_LIMIT_EXCEEDED, refused.refusal().code());
+        assertEquals(SourceJar.CODE_ENTRY_COUNT_EXCEEDED, refused.refusal().code());
         assertTrue(
                 refused.refusal().detail().contains(String.valueOf(SourceJar.MAX_ENTRY_COUNT + 1)),
                 refused.refusal().detail());
@@ -193,16 +193,39 @@ class SourceJarLimitsTest {
 
     /** 非 ZIP 内容不是 IO 故障：按零条目呈现，由调用方以缺少元数据的码拒绝（LoaderMain 的既有判决）。 */
     @Test
-    void treatsNonZipContentAsAnArtifactWithNoEntries(@TempDir Path directory) throws IOException {
+    void treatsNonZipContentAsAnUnreadableArtifact(@TempDir Path directory) throws IOException {
         Path notAZip = directory.resolve("broken.jar");
         Files.writeString(notAZip, "这不是 zip", StandardCharsets.UTF_8);
 
-        SourceJar.Outcome.Opened opened =
-                assertInstanceOf(SourceJar.Outcome.Opened.class, SourceJar.read(notAZip));
+        SourceJar.Outcome.Refused refused = assertInstanceOf(SourceJar.Outcome.Refused.class, SourceJar.read(notAZip));
 
-        assertTrue(opened.jar().entryNames().isEmpty(), "非 zip 制品没有条目可展开");
-        assertEquals(Files.size(notAZip), opened.jar().sizeBytes());
-        assertEquals(sha256(Files.readAllBytes(notAZip)), opened.jar().sha256());
+        assertEquals(SourceJar.CODE_ARTIFACT_UNREADABLE, refused.refusal().code());
+        assertEquals(FailureKind.MOD_DEFECT, refused.refusal().kind());
+        assertTrue(
+                refused.refusal().detail().contains("不是 ZIP 容器"),
+                "理由必须说明头部不是容器，而不是让下游报「模组没写元数据」: " + refused.refusal().detail());
+    }
+
+    @Test
+    void refusesTruncatedZipAsUnreadableInsteadOfZeroEntries(@TempDir Path directory) throws IOException {
+        Path jar = writeJar(directory, "truncated.jar", zip -> {
+            zip.putNextEntry(new ZipEntry("fabric.mod.json"));
+            zip.write("{\"schemaVersion\":1}".getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+        });
+        byte[] whole = Files.readAllBytes(jar);
+        Path half = directory.resolve("half.jar");
+        Files.write(half, java.util.Arrays.copyOf(whole, whole.length / 2));
+
+        SourceJar.Outcome outcome = SourceJar.read(half);
+
+        SourceJar.Outcome.Refused refused = assertInstanceOf(
+                SourceJar.Outcome.Refused.class, outcome, "半截 zip 必须以结构化拒绝收尾，不能抛未捕获异常");
+        assertEquals(SourceJar.CODE_ARTIFACT_UNREADABLE, refused.refusal().code());
+        assertEquals(FailureKind.MOD_DEFECT, refused.refusal().kind());
+        assertTrue(
+                refused.refusal().detail().contains("ZIP 结构损坏"),
+                "理由必须点名结构损坏: " + refused.refusal().detail());
     }
 
     /** 现场写 jar：样本按块写入，测试自身不会因为「超限样本」而占用同等内存。 */

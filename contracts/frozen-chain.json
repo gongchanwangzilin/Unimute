@@ -1086,5 +1086,15 @@
     "parentCommit" : "b693d8d283a010c08eb06df2f47800437af7e0bc",
     "changed" : [ "src/test/java/dev/unimute/host/LoadReportScreenBytesTest.java" ],
     "reason" : "新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/host/LoadReportScreenBytesTest.java：验的对象从「运行期现生成的字节」换成「预编译进宿主 jar 的字节」（同一组事实、来源变了），因为屏幕类实现已改为预编译，涉及 CLS-005"
+  }, {
+    "seq" : 109,
+    "version" : "1.2.136",
+    "manifestSha256" : "057b0d0cfacff2b0e7106b643cd4f977a247f4e0a1fe0dda5028a4bea98801c3",
+    "anchorSha256" : "d9bb6ae1344e77a6fff1d92021b9f26925dbd3f81fcb555646a6994bf29b17cc",
+    "previousEntrySha256" : "46735c8f60ed194999b8be6ce79176da384e922326d93f425178861b58de04b3",
+    "commit" : "8f41faac7698ac6f963ea23ac24edf3b536ebbdf",
+    "parentCommit" : "a8abfd09d625a24135e23e98c17ae751ba8a2d11",
+    "changed" : [ "src/test/java/dev/unimute/failure/RefusalTallyTest.java", "src/test/java/dev/unimute/preflight/HostInjectionTargetTest.java", "src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java", "src/test/java/dev/unimute/preflight/host/BareDescriptorIsNotConstructorTest.java" ],
+    "reason" : "新增 0 项、变更 4 项、移除 0 项——变更 src/test/java/dev/unimute/preflight/HostInjectionTargetTest.java 与同批三个既有用例（BareDescriptorIsNotConstructorTest / MixinRefusalCodesTest / RefusalTallyTest）：旧断言记的是「构造器一律 SCOPE_UNSUPPORTED」，该口径已被 L3 的构造器承载实现取代，改的是钉住新行为，涉及 CLS-005"
   } ]
 }

@@ -440,5 +440,15 @@
     "parentCommit" : "d62a30bf488b8853554cb1722a95edabded9f5b5",
     "changed" : [ "src/test/java/dev/unimute/host/HostEntrypointTest.java", "src/test/java/dev/unimute/host/HostPipelineTest.java" ],
     "reason" : "CLS-006 归档：新增 0 项、变更 2 项、移除 0 项——变更 src/test/java/dev/unimute/host/HostEntrypointTest.java 与 src/test/java/dev/unimute/host/HostPipelineTest.java：只修夹具造出的畸形字节码（this_class 用了带点的二进制名，实测 ClassFormatException: Illegal class name，任何加载器都装不了），并给 tick 触发证据加断言；断言一个字都没有削弱。"
+  }, {
+    "seq" : 45,
+    "version" : "1.2.72",
+    "manifestSha256" : "37bf28424602ed1bac73e83e9a3dd2de9386a70b22141d70a85437a92bda9408",
+    "anchorSha256" : "2c555b767fffb0692559c4363a28f0c4729d078db90e6ddcecf2e8e73053aab5",
+    "previousEntrySha256" : "bf5d6df369c7edcec8221f211191df8188f6fcdc79c17868400391101e743c32",
+    "commit" : "62645b4f5e7cd7cafee6a513dc22be8b8855ba20",
+    "parentCommit" : "b47ad413021f3daa6429cc2bc32d6957eb3f8a1c",
+    "changed" : [ "src/test/java/dev/unimute/host/CallbackInfoBehaviourTest.java", "src/test/java/dev/unimute/host/DuplicateModIdTest.java", "src/test/java/dev/unimute/host/EntrypointAttributionOrderTest.java", "src/test/java/dev/unimute/inject/CancellableElementReadTest.java", "src/test/java/dev/unimute/inject/SliceEndpointRefusalTest.java", "src/test/java/dev/unimute/preflight/host/HostMemberOverloadProjectionTest.java", "src/test/java/dev/unimute/preflight/host/RealHostIndexTest.java" ],
+    "reason" : "契约冻结重算：新增 4 项、变更 3 项、移除 0 项——合入 L5/L3/L4 分支带进的新测试 src/test/java/dev/unimute/host/DuplicateModIdTest.java，以及三处既有测试锚点改动（SliceEndpointRefusalTest 的码名按裁决收成 MIXIN_SLICE_UNSUPPORTED），涉及 CLS-016 与 CLS-024"
   } ]
 }

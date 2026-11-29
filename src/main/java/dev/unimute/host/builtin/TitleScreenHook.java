@@ -27,7 +27,8 @@ public final class TitleScreenHook {
      */
     @Inject(method = "method_25426()V", at = @At("HEAD"))
     public void inject(CallbackInfo ci) {
-        System.out.println("unimute ui: title screen init hooked (owner=HOST source=BUILTIN)");
+        // 真实动作交给 ModsButton：本方法只证明注入到达了这个点。失败一律带码抛出，不静默。
+        ModsButton.install();
     }
 
     /** 注入处理器由引擎实例化，因此必须是公开无参构造：私有可能被引擎判成「处理器形态不支持」。 */

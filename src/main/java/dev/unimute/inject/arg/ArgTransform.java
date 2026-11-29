@@ -116,15 +116,17 @@ public final class ArgTransform {
         if (!rejections.isEmpty()) {
             return new TransformResult.Rejected(rejections);
         }
-        ClassWriter writer = new FrameHierarchy(classTable).writer();
-        try {
-            new ClassReader(hostBytes).accept(
-                    new RewritingClassVisitor(writer, plan, facts.method().get().descriptor(),
-                            facts.method().get().isStatic(), facts.method().get().maxLocals(), rewrites),
-                    ClassReader.EXPAND_FRAMES);
-        } catch (FrameHierarchy.Unresolved unresolved) {
-            return rejected(plan, TransformRejectionCode.FRAME_HIERARCHY_UNRESOLVED,
-                    "改写后要重算栈帧，但有一支类型的层级在我们能读到的范围内解析不到：" + unresolved.getMessage());
+        FrameHierarchy hierarchy = new FrameHierarchy(classTable);
+        ClassWriter writer = hierarchy.writer();
+        new ClassReader(hostBytes).accept(
+                new RewritingClassVisitor(writer, plan, facts.method().get().descriptor(),
+                        facts.method().get().isStatic(), facts.method().get().maxLocals(), rewrites),
+                ClassReader.EXPAND_FRAMES);
+        // 算不出层级是返回值不是异常：那种情况下这一份字节码必须丢掉，
+        // 绝不能带着内部退回的 Object 交出去（那等于替我们编了一个父类）。
+        String frameFailure = hierarchy.frameFailure().orElse("");
+        if (!frameFailure.isEmpty()) {
+            return rejected(plan, TransformRejectionCode.FRAME_HIERARCHY_UNRESOLVED, frameFailure);
         }
         TransformSite site = new TransformSite(
                 kindOf(plan.kind()), plan.at().kind(), plan.targetClass(), plan.targetSelector(),

@@ -116,15 +116,15 @@ public final class RedirectTransform {
         for (PlannedSite site : planned) {
             byMember.computeIfAbsent(site.site().member(), unused -> new ArrayList<>()).add(site);
         }
-        ClassWriter writer = new FrameHierarchy(classTable).writer();
-        try {
-            reader.accept(new RedirectingClassVisitor(writer, byMember), ClassReader.EXPAND_FRAMES);
-        } catch (FrameHierarchy.Unresolved unresolved) {
+        FrameHierarchy hierarchy = new FrameHierarchy(classTable);
+        ClassWriter writer = hierarchy.writer();
+        reader.accept(new RedirectingClassVisitor(writer, byMember), ClassReader.EXPAND_FRAMES);
+        // 算不出层级是返回值不是异常：那种情况下这一份字节码必须丢掉。
+        String frameFailure = hierarchy.frameFailure().orElse("");
+        if (!frameFailure.isEmpty()) {
             return new TransformResult.Rejected(List.of(new TransformRejection(
                     TransformRejectionCode.FRAME_HIERARCHY_UNRESOLVED, plans.get(0).targetClass(),
-                    plans.get(0).targetSelector(), plans.get(0).handler(),
-                    "重定向后要重算栈帧，但有一支类型的层级在我们能读到的范围内解析不到："
-                            + unresolved.getMessage())));
+                    plans.get(0).targetSelector(), plans.get(0).handler(), frameFailure)));
         }
         List<TransformSite> sites = new ArrayList<>();
         for (PlannedSite site : planned) {

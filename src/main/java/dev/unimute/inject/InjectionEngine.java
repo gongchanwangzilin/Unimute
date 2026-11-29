@@ -465,7 +465,7 @@ public final class InjectionEngine {
                     PlannedArg retargeted =
                             new PlannedArg(retargetArg(plan, found.declaredBy()), planned.mixinClass());
                     byte[] host = carried.getOrDefault(found.declaredBy(), hosts.get(found.declaredBy()));
-                    ClassTransform applied = applyArgPlan(retargeted, host, handlers, classTable);
+                    ClassTransform applied = applyArgPlan(retargeted, host, handlers, hosts);
                     ledger.addAll(applied.ledger());
                     if (applied.bytes() != null) {
                         carried.put(found.declaredBy(), applied.bytes());

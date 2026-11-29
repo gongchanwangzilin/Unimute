@@ -47,6 +47,20 @@ public final class FrameHierarchy {
     }
 
     /**
+     * 重算帧过程中「算不出来」的那一次失败，以值的形式交出去。
+     *
+     * <p>为什么不是一个异常：{@code ClassWriter} 在 accept 的回调里问公共父类，那时没有返回值可用；
+     * 让 {@link Writer} 把失败记在这里、仍然返回 {@code java/lang/Object} 把这一遍走完，调用方**丢掉
+     * 这一份字节码**并带码拒绝。这样「算不出层级」是返回值而不是控制流，也不需要任何 catch。
+     * 关键是不许把返回的 {@code Object} 当成结论交出去——那等于替我们编了一个父类。
+     */
+    public Optional<String> frameFailure() {
+        return Optional.ofNullable(frameFailure);
+    }
+
+    private String frameFailure;
+
+    /**
      * {@code sub} 能不能直接当成 {@code superType} 用——上游 {@code Injector.canCoerce} 的对象分支就是这个判断
      * （{@code to.hasSuperClass(from, Traversal.ALL, true)}，见 {@code Injector.java:738}）。
      *
@@ -96,33 +110,45 @@ public final class FrameHierarchy {
      * 下游读帧的优化器与反射会看到错的东西。
      */
     public String commonSuperClass(String first, String second) {
+        return commonSuperClassIfResolved(first, second)
+                .orElseThrow(() -> new Unresolved(first, second, "父类链与接口链都没有公共类型"));
+    }
+
+    /**
+     * 与 {@link #commonSuperClass} 同一份判据，算不出来时返回空而不是抛。
+     *
+     * <p>同一个事实两个出口：抛的那一个给「必须算出帧」的调用方，返回空的那一个给「算不出就拒绝」
+     * 的调用方。两层判据不许各写一份。
+     */
+    public Optional<String> commonSuperClassIfResolved(String first, String second) {
         if (first.equals(second)) {
-            return first;
+            return Optional.of(first);
         }
         if (first.startsWith("[") || second.startsWith("[")) {
-            return "java/lang/Object";
+            return Optional.of("java/lang/Object");
         }
         if ("java/lang/Object".equals(first) || "java/lang/Object".equals(second)) {
-            return "java/lang/Object";
+            return Optional.of("java/lang/Object");
         }
-        List<String> leftSupers = superChain(first)
-                .orElseThrow(() -> new Unresolved(first, second, "第一支的父链在我们能读到的范围内解析不到"));
-        Set<String> rightSupers = new TreeSet<>(superChain(second)
-                .orElseThrow(() -> new Unresolved(first, second, "第二支的父链在我们能读到的范围内解析不到")));
-        for (String candidate : leftSupers) {
+        Optional<List<String>> left = superChain(first);
+        Optional<List<String>> right = superChain(second);
+        Optional<Set<String>> leftInterfaces = interfaceClosure(first);
+        Optional<Set<String>> rightInterfaces = interfaceClosure(second);
+        if (left.isEmpty() || right.isEmpty() || leftInterfaces.isEmpty() || rightInterfaces.isEmpty()) {
+            return Optional.empty();
+        }
+        Set<String> rightSupers = new TreeSet<>(right.get());
+        for (String candidate : left.get()) {
             if (rightSupers.contains(candidate)) {
-                return candidate;
+                return Optional.of(candidate);
             }
         }
-        Set<String> rightInterfaces = interfaceClosure(second)
-                .orElseThrow(() -> new Unresolved(first, second, "第二支的接口链在我们能读到的范围内解析不到"));
-        for (String candidate : interfaceClosure(first)
-                .orElseThrow(() -> new Unresolved(first, second, "第一支的接口链在我们能读到的范围内解析不到"))) {
-            if (rightInterfaces.contains(candidate)) {
-                return candidate;
+        for (String candidate : leftInterfaces.get()) {
+            if (rightInterfaces.get().contains(candidate)) {
+                return Optional.of(candidate);
             }
         }
-        throw new Unresolved(first, second, "父类链与接口链都没有公共类型");
+        return Optional.empty();
     }
 
     /**
@@ -259,7 +285,16 @@ public final class FrameHierarchy {
 
         @Override
         protected String getCommonSuperClass(String first, String second) {
-            return hierarchy.commonSuperClass(first, second);
+            Optional<String> resolved = hierarchy.commonSuperClassIfResolved(first, second);
+            if (resolved.isEmpty()) {
+                if (hierarchy.frameFailure == null) {
+                    hierarchy.frameFailure = "重算栈帧要 " + first + " 与 " + second + " 的公共父类，"
+                            + "而这条层级在我们能读到的范围内解析不到";
+                }
+                // 这一份字节码会被调用方丢掉；返回 Object 只是让这一遍能走完，不是结论。
+                return "java/lang/Object";
+            }
+            return resolved.get();
         }
     }
 }

@@ -39,13 +39,13 @@ class LoadedClassSetTest {
 
         LoadedHostClasses view = view(directory, classes);
 
-        HostClassView.Lookup hit =
-                assertInstanceOf(HostClassView.Lookup.Hit.class, view.resolve("com.example.nested.ChunkDataSerializer"));
+        HostClassView.Lookup.Hit hit = assertInstanceOf(
+                HostClassView.Lookup.Hit.class, view.resolve("com.example.nested.ChunkDataSerializer"));
         assertEquals(NESTED, hit.internalName(), "同制品另一模块的类必须命中，且答的是内部名");
 
-        HostClassView.MemberLookup member =
-                assertInstanceOf(HostClassView.MemberLookup.Hit.class, view.resolveMember(
-                        "com.example.nested.ChunkDataSerializer", "save", "(I)V"));
+        HostClassView.MemberLookup.Hit member = assertInstanceOf(
+                HostClassView.MemberLookup.Hit.class,
+                view.resolveMember("com.example.nested.ChunkDataSerializer", "save", "(I)V"));
         assertEquals(NESTED, member.ref().owner());
         assertEquals("save", member.ref().name());
     }
@@ -56,16 +56,16 @@ class LoadedClassSetTest {
         classes.put(HOST, classWith(HOST, "tick", "()V"));
 
         LoadedHostClasses view = view(directory, classes);
-        HostClassView.Lookup absent =
-                assertInstanceOf(HostClassView.Lookup.Absent.class, view.resolve("com.example.absent.Thing"));
+        HostClassView.Lookup.Absent absent = assertInstanceOf(
+                HostClassView.Lookup.Absent.class, view.resolve("com.example.absent.Thing"));
         assertEquals("com.example.absent.Thing", absent.anyName(), "报不存在时必须点名");
 
         HostClassIndex blindIndex =
                 HostClassIndex.ofLoadedClasses("blind", directory.resolve("blind.jar"), Set.of(), name -> null);
         LoadedHostClasses blind = LoadedHostClasses.of(Map.of(), blindIndex, Optional.empty());
 
-        HostClassView.Lookup uncovered =
-                assertInstanceOf(HostClassView.Lookup.Uncovered.class, blind.resolve("com.example.absent.Thing"));
+        HostClassView.Lookup.Uncovered uncovered = assertInstanceOf(
+                HostClassView.Lookup.Uncovered.class, blind.resolve("com.example.absent.Thing"));
         assertEquals("com.example.absent.Thing", uncovered.anyName());
         assertEquals(false, uncovered.reason().isBlank(), "答不了的时候必须说清为什么答不了");
     }

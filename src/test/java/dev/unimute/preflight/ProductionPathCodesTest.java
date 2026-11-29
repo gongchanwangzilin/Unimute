@@ -45,12 +45,19 @@ class ProductionPathCodesTest {
     private static final String MIXIN_SIMPLE = "ProductionMixin";
     private static final String MIXIN_CONFIG = "productionmod.mixins.json";
 
-    /** 构造器选择器：转换阶段接受（含括号即视为完整选择器），预检给出范围限制码。 */
+    /**
+     * 构造器选择器：转换阶段接受（含括号即视为完整选择器），预检给出范围限制码，且**落在能力缺口桶**。
+     *
+     * <p>归桶不是「现在代码这么写」，而是上游事实的推论：{@code @Inject(method = "<init>")} 是构造器注入的
+     * 主流写法（{@code @At("TAIL")} 打在构造器尾部是最常见的一处），所以我们不做它属于<b>我方债务</b>。
+     * 一条我方债落进 {@code MOD_DEFECT}，读报表的人会以为模组写错了——那是本仓库记过多次的最坏误判方向。
+     */
     @Test
     void constructorSelectorReachesScopeUnsupportedThroughThePipeline(@TempDir Path directory) throws IOException {
         LoadRefusal refusal = singleRefusal(directory, "<init>()V");
 
-        assertRequired(refusal, "MIXIN_TARGET_SCOPE_UNSUPPORTED");
+        assertEquals("MIXIN_TARGET_SCOPE_UNSUPPORTED", refusal.code(), "缺口码本身必须原样出来，不许折成聚合码");
+        assertEquals(FailureKind.LOADER_DEFECT, refusal.kind(), "我方的债记加载器缺陷");
         assertTrue(refusal.detail().contains("构造函数"), "detail 必须写明成员角色");
         assertTrue(refusal.detail().contains("<init>()V"), "detail 必须写出被拒绝的选择器");
         assertTrue(refusal.detail().contains(MIXIN_CLASS), "detail 必须写出声明位置");
@@ -61,25 +68,36 @@ class ProductionPathCodesTest {
             throws IOException {
         LoadRefusal refusal = singleRefusal(directory, "<clinit>()V");
 
-        assertRequired(refusal, "MIXIN_TARGET_SCOPE_UNSUPPORTED");
+        assertEquals("MIXIN_TARGET_SCOPE_UNSUPPORTED", refusal.code());
+        assertEquals(FailureKind.LOADER_DEFECT, refusal.kind());
         assertTrue(refusal.detail().contains("静态初始化器"), "detail 必须写明成员角色");
     }
 
     /**
-     * 派生统计口径：生产路径上 required=true 的目标缺失落进 {@link RefusalTally.Bucket#MOD_DEFECT}，
-     * 不混进能力缺口桶——具体解析码保留在 detail 里，用于审计解析失败形态。
+     * 派生统计口径按<b>归因</b>分桶，而不是按「required=true」一个条件折成一桶：
+     *
+     * <ul>
+     *   <li>初始化器目标：上游支持而我们不做 → {@link RefusalTally.Bucket#CAPABILITY_GAP}（我方债）；</li>
+     *   <li>选择器文本不成形（{@code (I)V} 没有方法名）：模组写坏了 → {@link RefusalTally.Bucket#MOD_DEFECT}。</li>
+     * </ul>
+     *
+     * <p>这条用例原先对两者都断言 {@code MOD_DEFECT}，即把我方的债算成模组的错。它成立于
+     * 「所有 required 失败都是同一个聚合码」的那一版；内层码分桶（{@code 10add6da}）之后，
+     * {{@code MIXIN_TARGET_MEMBER_MALFORMED}} 也被移出缺口表，两类就分开了。
      */
     @Test
-    void productionRefusalsOfRequiredTargetsLandInTheModDefectBucket(@TempDir Path directory) throws IOException {
-        for (String selector : List.of("<init>()V", "(I)V")) {
+    void productionRefusalsAreBucketedByAttributionNotByRequirement(@TempDir Path directory) throws IOException {
+        for (String selector : List.of("<init>()V", "<clinit>()V")) {
             RefusalTally tally = refused(directory, selector).tally();
 
-            assertEquals(0, tally.count(RefusalTally.Bucket.CAPABILITY_GAP), selector);
-            assertEquals(0, tally.count(RefusalTally.Bucket.LOADER_DEFECT), selector);
-            assertEquals(1, tally.count(RefusalTally.Bucket.MOD_DEFECT), selector);
-            assertEquals(0, tally.count(RefusalTally.Bucket.MOD_CONFLICT), selector);
+            assertEquals(1, tally.count(RefusalTally.Bucket.CAPABILITY_GAP), selector);
+            assertEquals(0, tally.count(RefusalTally.Bucket.MOD_DEFECT), selector);
             assertEquals(1, tally.total(), selector);
         }
+        RefusalTally malformed = refused(directory, "(I)V").tally();
+        assertEquals(0, malformed.count(RefusalTally.Bucket.CAPABILITY_GAP), "(I)V 是模组写坏的选择器");
+        assertEquals(1, malformed.count(RefusalTally.Bucket.MOD_DEFECT), "(I)V 是模组写坏的选择器");
+        assertEquals(1, malformed.total());
     }
 
     /**

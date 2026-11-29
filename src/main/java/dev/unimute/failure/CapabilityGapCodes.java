@@ -18,9 +18,16 @@ import java.util.Set;
  */
 public final class CapabilityGapCodes {
 
-    /** 能力缺口码：六个插槽解析码（CLS-005）+ 来源加载器缺口码（CLS-006）+ 入口点参数缺口码（CLS-004）。 */
+    /**
+     * 能力缺口码：插槽解析码（CLS-005）+ 来源加载器缺口码（CLS-006）+ 入口点参数缺口码（CLS-004）。
+     *
+     * <p><b>{@link Code#MIXIN_TARGET_MEMBER_MALFORMED} 不在这张表里</b>，虽然它仍在 {@link Code} 中：
+     * 选择器文本本身不成形是模组写坏了，不是我们没做到。此前它被登记成缺口，后果是
+     * 「模组把选择器写错」被判成我方债——两边都失真：读报表的人替我们认了错，模组作者也不会去改。
+     * 三桶的分工写在 {@link #MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN} 的注释里。
+     */
     public enum Code {
-        /** 成员声明不是合法的 name+descriptor。 */
+        /** 成员声明不是合法的 name+descriptor。<b>不是缺口</b>（模组的事），见类注释。 */
         MIXIN_TARGET_MEMBER_MALFORMED,
         /** 构造器 / 静态初始化器：v1 不做语义推断。 */
         MIXIN_TARGET_SCOPE_UNSUPPORTED,
@@ -180,7 +187,22 @@ public final class CapabilityGapCodes {
          * <p>detail 必须写清三样：索引覆盖了多少类、被查的名字、以及<b>为什么无法区分「不存在」与「没索引」</b>
          * （例如「索引来自客户端 jar + 库清单，该名字不在覆盖范围内」）。少了这句，这条码与「目标缺失」无法区分。
          */
-        MIXIN_TARGET_COVERAGE_UNPROVEN;
+        MIXIN_TARGET_COVERAGE_UNPROVEN,
+        /**
+         * 名字认得出来、类也覆盖到了，但<b>这个拼写属于哪一套命名空间我们认不出</b>。
+         *
+         * <p>三种形态必须在数据里是三个值，否则读报表的人得靠文字猜自己看到的是哪一种：
+         * <ul>
+         *   <li>{@link #MIXIN_TARGET_COVERAGE_UNPROVEN}：我们视野没覆盖到这个名字；</li>
+         *   <li>本来这里：覆盖到了，但名字属于哪套拼写（intermediary / mojmap / 运行名）认不出；</li>
+         *   <li>{@link #MIXIN_TARGET_MEMBER_MALFORMED}：文本本身不成形，模组写坏了。</li>
+         * </ul>
+         * 前两个是我方债，第三个才是模组的事——把前两个折成第三个，等于让读日志的人去查一个不存在的错。
+         *
+         * <p>detail 必须写清：目标类、成员名原文、<b>我们试过哪几套拼写</b>（intermediary、mojmap、运行名）、
+         * 以及为什么都认不出。少写「试过哪几套」，这条码与「我们根本没试」无法区分。
+         */
+        MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN;
 
         /** 稳定的失败码文本，与枚举名一致。 */
         public String code() {
@@ -189,7 +211,6 @@ public final class CapabilityGapCodes {
     }
 
     private static final List<String> REGISTERED = List.of(
-            Code.MIXIN_TARGET_MEMBER_MALFORMED.code(),
             Code.MIXIN_TARGET_SCOPE_UNSUPPORTED.code(),
             Code.MIXIN_TARGET_CLASS_UNRESOLVED.code(),
             Code.MIXIN_TARGET_SIGNATURE_MISMATCH.code(),
@@ -231,7 +252,8 @@ public final class CapabilityGapCodes {
             Code.MC_VERSION_UNDECLARED.code(),
             Code.MULTI_MOD_ARTIFACT_UNSUPPORTED.code(),
             Code.MIXIN_CONFIG_PARENT_UNSUPPORTED.code(),
-            Code.MIXIN_TARGET_COVERAGE_UNPROVEN.code());
+            Code.MIXIN_TARGET_COVERAGE_UNPROVEN.code(),
+            Code.MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN.code());
 
     private static final Set<String> ALL;
 

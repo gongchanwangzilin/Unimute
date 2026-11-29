@@ -28,7 +28,6 @@ class CapabilityGapCodesTest {
             "SELECTOR_TARGET_ARRAY_UNSUPPORTED");
 
     private static final Set<String> EXPECTED = Set.of(
-            "MIXIN_TARGET_MEMBER_MALFORMED",
             "MIXIN_TARGET_SCOPE_UNSUPPORTED",
             "MIXIN_TARGET_CLASS_UNRESOLVED",
             "MIXIN_TARGET_SIGNATURE_MISMATCH",
@@ -70,7 +69,8 @@ class CapabilityGapCodesTest {
             "MC_VERSION_UNDECLARED",
             "MULTI_MOD_ARTIFACT_UNSUPPORTED",
             "MIXIN_CONFIG_PARENT_UNSUPPORTED",
-            "MIXIN_TARGET_COVERAGE_UNPROVEN");
+            "MIXIN_TARGET_COVERAGE_UNPROVEN",
+            "MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN");
 
     /** 转换侧缺口码族：元数据与制品形态我们还没做到的，与宿主侧缺口分开登记。 */
     private static final Set<String> SOURCE_SIDE_GAPS = Set.of(

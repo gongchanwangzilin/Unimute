@@ -285,14 +285,20 @@ public record LoadReport(List<Artifact> artifacts) {
          * cloth_config 那种「入口点因缺垫片失败、游戏继续」被报表说成「算不清」——**它算得清，是我们记错轴了**。
          */
         public static Verdict deriveDelivered(List<Detail> details) {
-            if (details.isEmpty()) {
+            // **ARTIFACT 那类明细不进判决**：它是「这一件整体」的结论行，不是「某条声明有没有落地」。
+            // 把它算进分母会出现一种没人解释得清的数：界面与日志上 `gaps=0`（那格子历来只数非 ARTIFACT
+            // 的损失），判决却是 `PARTIALLY_EFFECTIVE`。零缺口就该是 FULLY_EFFECTIVE —— 否则通过率永远
+            // 上不去，而且没人知道为什么。实测暴露：Create 那次启动里 `mixinextras gaps=0` 判了
+            // PARTIALLY_EFFECTIVE。
+            List<Detail> evidence = details.stream().filter(item -> item.kind() != Kind.ARTIFACT).toList();
+            if (evidence.isEmpty()) {
                 return Verdict.UNKNOWN;
             }
-            long positive = details.stream().filter(item -> item.status().positive()).count();
-            long negative = details.stream()
+            long positive = evidence.stream().filter(item -> item.status().positive()).count();
+            long negative = evidence.stream()
                     .filter(item -> item.status().notEffective() || item.status() == StepStatus.LOCATED)
                     .count();
-            long unknown = details.stream().filter(item -> item.status() == StepStatus.UNKNOWN).count();
+            long unknown = evidence.stream().filter(item -> item.status() == StepStatus.UNKNOWN).count();
             if (unknown > 0 && positive == 0 && negative == 0) {
                 return Verdict.UNKNOWN;
             }

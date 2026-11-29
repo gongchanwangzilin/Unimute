@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.165",
+  "frozenVersion" : "1.2.166",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/boot/ui/SplashModReportFreshnessTest.java（判「报告是不是本轮」由文件修改时间改为报告里的 run 身份；陈旧报告当本轮是静默降级）；依据 CLS-003",
-    "added" : [ ],
-    "changed" : [ "src/test/java/dev/unimute/boot/ui/SplashModReportFreshnessTest.java（22cfc831654f25189cc6f1d53b2b2f6c4365a18347501819b0961fe88273161a → 3c197bba4bedb79c64377538f596e3f159ca8b002df4bce9ccf7a592c0960c8c）" ],
+    "reason" : "新增 4 项、变更 5 项、移除 0 项——新增 src/test/java/dev/unimute/boot/LaunchRequestHostJarPropertyTest.java、src/test/java/dev/unimute/boot/ui/SplashReportStateTest.java、src/test/java/dev/unimute/boot/ui/WindowTitleMainLoopGateTest.java、src/test/java/dev/unimute/host/HostClassLoaderModVisibilityTest.java；变更 src/test/java/dev/unimute/inject/CommandPlannerTest.java、src/test/java/dev/unimute/boot/ui/WindowTitleLoaderTest.java、src/test/java/dev/unimute/preflight/host/ClassLinkSweepTest.java、src/test/java/dev/unimute/host/GameClassRewritingTest.java、src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java；依据 CLS-024",
+    "added" : [ "src/test/java/dev/unimute/boot/LaunchRequestHostJarPropertyTest.java", "src/test/java/dev/unimute/boot/ui/SplashReportStateTest.java", "src/test/java/dev/unimute/boot/ui/WindowTitleMainLoopGateTest.java", "src/test/java/dev/unimute/host/HostClassLoaderModVisibilityTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/boot/CommandPlannerTest.java（2f0a596c21cdb5d79c84a8aaea8d1156b47278e7f62462f3814efa14a6130558 → 9e5ef708c6db6c443735438d129a488c1efc0e7d26f059f3c6370e9e24f65c96）", "src/test/java/dev/unimute/boot/ui/WindowTitleLoaderTest.java（aabee9e60627ff5c998833e2102b565d29ebc46bda5076aeed0bbd4f26c5f6b1 → 5f340c4f95217861fdd6b4db1a307fead1fca9e6ddf556b4d3a4f23b32aae105）", "src/test/java/dev/unimute/host/ClassLinkSweepTest.java（b43f036bb21f85353c416dd5a550d285e78a79ddb9d23d838a572469bec83764 → 334abf47bf2668c11d303d2c2abd647f00ef4e5d952b291f44e0c75ea3570b98）", "src/test/java/dev/unimute/host/GameClassRewritingTest.java（975e3f17d853c2089ccbf937e48bc22fdd06081e6049600ab09e3771c2f8e4cd → 27c2794bbb4fb073f87474cb3e5d687d0ea3b92aacc1a97956fe1f81d9f44cbd）", "src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java（f5c74034c1c89b8a50c1c4935581280779a24086c672d8eb843549a1eef8840d → 1fd7b7365474573829c6308e1af320957681c4568603c596de402a8c7f32aa2f）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -738,6 +738,11 @@
     "added" : [ ],
     "changed" : [ "src/test/java/dev/unimute/boot/ui/SplashModReportFreshnessTest.java（22cfc831654f25189cc6f1d53b2b2f6c4365a18347501819b0961fe88273161a → 3c197bba4bedb79c64377538f596e3f159ca8b002df4bce9ccf7a592c0960c8c）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "新增 4 项、变更 5 项、移除 0 项——新增 src/test/java/dev/unimute/boot/LaunchRequestHostJarPropertyTest.java、src/test/java/dev/unimute/boot/ui/SplashReportStateTest.java、src/test/java/dev/unimute/boot/ui/WindowTitleMainLoopGateTest.java、src/test/java/dev/unimute/host/HostClassLoaderModVisibilityTest.java；变更 src/test/java/dev/unimute/inject/CommandPlannerTest.java、src/test/java/dev/unimute/boot/ui/WindowTitleLoaderTest.java、src/test/java/dev/unimute/preflight/host/ClassLinkSweepTest.java、src/test/java/dev/unimute/host/GameClassRewritingTest.java、src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java；依据 CLS-024",
+    "added" : [ "src/test/java/dev/unimute/boot/LaunchRequestHostJarPropertyTest.java", "src/test/java/dev/unimute/boot/ui/SplashReportStateTest.java", "src/test/java/dev/unimute/boot/ui/WindowTitleMainLoopGateTest.java", "src/test/java/dev/unimute/host/HostClassLoaderModVisibilityTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/boot/CommandPlannerTest.java（2f0a596c21cdb5d79c84a8aaea8d1156b47278e7f62462f3814efa14a6130558 → 9e5ef708c6db6c443735438d129a488c1efc0e7d26f059f3c6370e9e24f65c96）", "src/test/java/dev/unimute/boot/ui/WindowTitleLoaderTest.java（aabee9e60627ff5c998833e2102b565d29ebc46bda5076aeed0bbd4f26c5f6b1 → 5f340c4f95217861fdd6b4db1a307fead1fca9e6ddf556b4d3a4f23b32aae105）", "src/test/java/dev/unimute/host/ClassLinkSweepTest.java（b43f036bb21f85353c416dd5a550d285e78a79ddb9d23d838a572469bec83764 → 334abf47bf2668c11d303d2c2abd647f00ef4e5d952b291f44e0c75ea3570b98）", "src/test/java/dev/unimute/host/GameClassRewritingTest.java（975e3f17d853c2089ccbf937e48bc22fdd06081e6049600ab09e3771c2f8e4cd → 27c2794bbb4fb073f87474cb3e5d687d0ea3b92aacc1a97956fe1f81d9f44cbd）", "src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java（f5c74034c1c89b8a50c1c4935581280779a24086c672d8eb843549a1eef8840d → 1fd7b7365474573829c6308e1af320957681c4568603c596de402a8c7f32aa2f）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -756,6 +761,7 @@
     "src/test/java/dev/unimute/boot/BootVersionStringTest.java" : [ "versionStringIsOursAndCarriesTheVanillaVersionInParentheses" ],
     "src/test/java/dev/unimute/boot/CommandPlannerTest.java" : [ "versionJsonIsRenderedIntoTheExactCommandLine" ],
     "src/test/java/dev/unimute/boot/JvmMemoryTest.java" : [ "defaultsAreFixedAndInjectedIntoTheChildJvm", "explicitSizesArePassedThroughVerbatim", "malformedSizesAreRefusedWithTheOptionName" ],
+    "src/test/java/dev/unimute/boot/LaunchRequestHostJarPropertyTest.java" : [ "bothRoutesMissingNamesTheProperty", "hostJarComesFromThePropertyWhenItIsNotOnTheClasspath", "propertyJarIsNeverTreatedAsALibraryEvenWhenItIsOnTheClasspath", "propertyPointingAtAMissingFileIsRefusedWithACode", "propertyPointingAtANonGameJarIsRefusedWithACode" ],
     "src/test/java/dev/unimute/boot/LaunchRequestTest.java" : [ "configuredMappingsMustExist", "hostJarIsRecognisedByContentNotByFileName", "missingClientJarIsRefusedWithACodeInsteadOfGuessing", "modJarsAreSortedForDeterminism" ],
     "src/test/java/dev/unimute/boot/PlayerVisibleVersionTest.java" : [ "launcherVersionIsAPlayerReadableVersionNumber", "versionMergeUsesTheSameConstant", "versionStringShowsOnlyTheLauncherVersionAndTheVanillaVersion" ],
     "src/test/java/dev/unimute/boot/launcher/Pcl2VersionJsonTest.java" : [ "generatedAliasIsReadBackByOurOwnParser", "generatedAliasTakesAssetIndexAndJavaVersionFromSourceOrBase", "inheritedLibrariesAndArgumentsAreNotRepeated", "libraryPath", "missingAssetIndexOnBothSidesIsRefused", "missingBaseIdIsRefused", "versionIdMustBeASinglePathSegment" ],
@@ -768,10 +774,12 @@
     "src/test/java/dev/unimute/boot/ui/SplashLayoutTest.java" : [ "progressBarSitsBelowEveryRow", "rowsNeverOverlapAndStayInsideTheContentWidth" ],
     "src/test/java/dev/unimute/boot/ui/SplashModReportFreshnessTest.java" : [ "freshFileFromAnotherRunIsStillStale", "jvmStartedAtMillis", "reportWrittenByThisRunIsUsedForTheState", "run", "staleReportDoesNotRenameThisRunsArtifact", "twoConsecutiveRunsReportDifferentArtifacts" ],
     "src/test/java/dev/unimute/boot/ui/SplashModsTest.java" : [ "brokenJsonIsUnavailableNotEmptyList", "emptyArtifactArrayIsUnavailableBecauseNoModBeingLoadedIsAnotherLie", "everyModTakesOneRowIncludingTheRefusedOne", "missingReportIsUnavailableNotEmptyList", "missingVerdictIsUnknownNotLoaded", "partialEffectivenessIsNotShownAsFullyLoaded", "report", "stateLabelsAreChineseAndDistinct", "unknownVerdictNameIsUnknownToo", "write" ],
+    "src/test/java/dev/unimute/boot/ui/SplashReportStateTest.java" : [ "lastRunsReportIsStaleAndNotShownAsThisRunsTally", "noReportAtAllIsNoneNotStale", "reportWrittenByThisRunIsCountedAsThisRun", "run", "thisRunReportJson" ],
     "src/test/java/dev/unimute/boot/ui/SplashTerminalTest.java" : [ "crashUsesTheSameShape", "everyTerminalPathDisposesOnlyOnce", "failureLineIsOneLineWithCodeAndTruncatedDetail", "refusalShowsTheLineHoldsAndThenDisposes", "shutdownAloneDisposesTheFrame", "successHandsOverImmediately", "waitFor" ],
     "src/test/java/dev/unimute/boot/ui/WindowTitleBrandOnceTest.java" : [ "aVersionOnlyInputStillYieldsOneBrand", "brandAppearsExactlyOnceInTheWindowTitle", "occurrences" ],
-    "src/test/java/dev/unimute/boot/ui/WindowTitleLoaderTest.java" : [ "failureNamesEveryLoaderItTried", "gameThreadContextLoaderIsTriedFirst", "missingWindowIsNotReportedAsSuccess" ],
+    "src/test/java/dev/unimute/boot/ui/WindowTitleLoaderTest.java" : [ "bothNamespacesAreCandidates", "execute", "failureNamesEveryLoaderItTried", "gameThreadContextLoaderIsTriedFirst", "hostProvidedNameComesFirst", "intermediaryMemberNamesAreCalledWhenMojmapNamesAreAbsent", "method_4490", "missingWindowIsNotReportedAsSuccess", "nothingIsTouchedBeforeTheHostLoaderIsReady" ],
     "src/test/java/dev/unimute/boot/ui/WindowTitleLogPolicyTest.java" : [ "aChangedReasonIsPrintedAgain", "identicalFailuresArePrintedOnceAndCounted", "successKeepsTheSetLineWheneverItHappens" ],
+    "src/test/java/dev/unimute/boot/ui/WindowTitleMainLoopGateTest.java" : [ "awaitContains", "nothingIsTouchedUntilTheMainLoopStarts", "resetClosesTheGateAgain", "theGateOpensOnlyOnce" ],
     "src/test/java/dev/unimute/check/GapRulesTest.java" : [ "compliantGuardsProduceNoFindings", "count", "existingViolationFixtureGainsNoNewFindings", "gapFindingsAreOrderedByFileLineAndColumn", "gapFindingsPointAtTheGuardCondition", "gapViolationsHitExactlyTheMarkedLines", "newRulesAreBoundToTheSilentDegradationClause", "nonOptionalReceiversAreOutOfScope", "sourceLine" ],
     "src/test/java/dev/unimute/check/SealedFailureBranchTest.java" : [ "compliantSealedSwitchesProduceNoFindings", "constantFallbackIsReportedOnTheCaseLine", "count", "existingViolationFixtureGainsNoNewFindings", "missingCoverageIsReportedAsLeavesNotIntermediateNodes", "mixedFallbackOfFieldAccessAndBareCallIsReported", "nestedSealedLeafCoverageIsExhaustive", "outOfScopeSelectorsAreNotJudged", "parentTypeFallbackCountsAsCoveringEveryPermittedSubtype", "ruleIsBoundToTheSealedConsumptionClause", "scanningTheWholeGapDirectoryYieldsTheSameFindingsAsEachFileAlone", "sealedFindingsAreOrderedByLine", "sealedFindingsPointAtSwitchOrCaseLine", "sealedViolationsHitExactlyTheMarkedLines", "sourceLine", "wholeTableConstantsAreNotPlaceholderFallbacks" ],
     "src/test/java/dev/unimute/check/SealedQualifiedLabelTest.java" : [ "count", "droppingOneQualifiedBranchStillTripsAndNamesTheDroppedType", "first", "judge", "qualifiedNestedLabelsCoveringEveryBranchAreClean", "second" ],
@@ -891,6 +899,7 @@
     "src/test/java/dev/unimute/host/GameLandingTest.java" : [ "close", "countIds", "getCommonSuperClass", "idsListsTheFirstThreeLandedIdentifiersInLandedOrder", "inGameBindingReportsTheGameRouteWithLandingPending", "landingOnlyMovesTheLedgerAxisAndNamesEveryItemItCouldNotPlace", "landingPrintsItsOwnLineEvenWhenNothingWasRegistered" ],
     "src/test/java/dev/unimute/host/GroupModePerArtifactJudgementTest.java" : [ "oneRefusedArtifactDoesNotStopTheOtherTwo" ],
     "src/test/java/dev/unimute/host/HostAdapterBindingTest.java" : [ "clientHooksAllowAnEmptyImplementationAndBindTickHooks", "duplicateAcrossTwoModsIsAConflictWithARealWitness", "duplicateInsideOneModIsAModDefect", "eventSubscriptionIsWiredAndDispatchedToTheListener", "illegalIdentifierAndReservedNamespaceAreModDefects", "listenerThatThrowsIsAModDefectWhileUnresolvedListenerIsAGap", "registrationReallyLandsInTheHostTable", "unknownClientHookPointIsACapabilityGap", "unmappedRegistryCallRefusesInsteadOfBeingSkipped", "valueClassOutsideTheWhitelistIsACapabilityGap" ],
+    "src/test/java/dev/unimute/host/HostClassLoaderModVisibilityTest.java" : [ "aNameNoModOwnsIsStillAMiss", "hostLoaderResolvesAModClassToTheModLoadersOwnInstance", "twoModsOwningTheSameClassNameIsAConflict" ],
     "src/test/java/dev/unimute/host/HostEntrypointTest.java" : [ "classAbsentEverywhereIsRefusedWithACodeAndALoaderAttribution", "entrypointArgumentsWithoutASourceAreACapabilityGap", "everySlotExecutesInTheFixedOrder", "executesTheEntrypointAndTheProbeTokenReachesStdout", "failingStaticInitializerHasItsOwnCode", "instanceEntrypointWithoutANoArgConstructorIsRefused", "missingEntrypointMethodIsAModDefect", "noArgConstructor", "println", "staticInitializer", "throwingEntrypointIsAttributedToTheMod" ],
     "src/test/java/dev/unimute/host/HostIndexSourceTest.java" : [ "emptyLibraryListStillReportsItsOwnSource", "libraryClassesJoinTheHostIndex", "libraryDuplicatesAreDroppedPerClassAndLogged" ],
     "src/test/java/dev/unimute/host/HostInjectionWiringTest.java" : [ "marker", "transformedHostBytesAreWhatTheLoaderActuallyDefines", "unsupportedInjectionAnnotationLandsInTheLedgerAsRefused" ],
@@ -1236,10 +1245,13 @@
     "sha256" : "8e3fad2fdfdc7843a6256ce14e5837b845e86cbfc4ae23f782849003191f6eb8"
   }, {
     "path" : "src/test/java/dev/unimute/boot/CommandPlannerTest.java",
-    "sha256" : "2f0a596c21cdb5d79c84a8aaea8d1156b47278e7f62462f3814efa14a6130558"
+    "sha256" : "9e5ef708c6db6c443735438d129a488c1efc0e7d26f059f3c6370e9e24f65c96"
   }, {
     "path" : "src/test/java/dev/unimute/boot/JvmMemoryTest.java",
     "sha256" : "6b75eaeb32aec3e2a643fac27173cd87c2b109696374557a285d0a8295a03e5a"
+  }, {
+    "path" : "src/test/java/dev/unimute/boot/LaunchRequestHostJarPropertyTest.java",
+    "sha256" : "acfe005e65c988ebbbd5891d0b9ac6d91f708f809d6e16fb0dbea5f6575a6018"
   }, {
     "path" : "src/test/java/dev/unimute/boot/LaunchRequestTest.java",
     "sha256" : "145a34dd522aa3726fac6f825416fee3190d377757a9a96fc17ad22ebd1a265c"
@@ -1277,6 +1289,9 @@
     "path" : "src/test/java/dev/unimute/boot/ui/SplashModsTest.java",
     "sha256" : "05c1672d596f35cf1ddd377670e30846e37e5e5a0cd326a6fe605363b5158ca3"
   }, {
+    "path" : "src/test/java/dev/unimute/boot/ui/SplashReportStateTest.java",
+    "sha256" : "630b564a948345120726302442cd53676252a1b7dc77c2ee9cc3725925e453cd"
+  }, {
     "path" : "src/test/java/dev/unimute/boot/ui/SplashTerminalTest.java",
     "sha256" : "c742c1da8e33b836fd4eecb8e0cd8f75ae9d81e0516d973cca185e54c7b9f3f9"
   }, {
@@ -1284,10 +1299,13 @@
     "sha256" : "471bf8eb92bcd7728957496563568aa21995990c6940abc0c332b0e7d4318a1d"
   }, {
     "path" : "src/test/java/dev/unimute/boot/ui/WindowTitleLoaderTest.java",
-    "sha256" : "aabee9e60627ff5c998833e2102b565d29ebc46bda5076aeed0bbd4f26c5f6b1"
+    "sha256" : "5f340c4f95217861fdd6b4db1a307fead1fca9e6ddf556b4d3a4f23b32aae105"
   }, {
     "path" : "src/test/java/dev/unimute/boot/ui/WindowTitleLogPolicyTest.java",
     "sha256" : "9dac25f0d3c0a771bb3ade2f45bee73431ed32dedc1fd003d06aecbc714d5fca"
+  }, {
+    "path" : "src/test/java/dev/unimute/boot/ui/WindowTitleMainLoopGateTest.java",
+    "sha256" : "0fe6c2dbba805569d7215fc7cd27e2119c57151ea62f4e78a621d0981110b86f"
   }, {
     "path" : "src/test/java/dev/unimute/check/GapRulesTest.java",
     "sha256" : "c35f8c044ed3c3f6063d14a67227990b59a79a3b501600ee70f267ed2dec7ddd"
@@ -1593,7 +1611,7 @@
     "sha256" : "fd028f5a5725f63153f2b8594090af8a03fc5f9e3a1ccb43e68691cf0de96465"
   }, {
     "path" : "src/test/java/dev/unimute/host/ClassLinkSweepTest.java",
-    "sha256" : "b43f036bb21f85353c416dd5a550d285e78a79ddb9d23d838a572469bec83764"
+    "sha256" : "334abf47bf2668c11d303d2c2abd647f00ef4e5d952b291f44e0c75ea3570b98"
   }, {
     "path" : "src/test/java/dev/unimute/host/ConstructorAbsenceAttributionTest.java",
     "sha256" : "360d5b731fd41b5866a781a45bff0e09db5f1a1436a62a8b17c26a2530cf3b46"
@@ -1632,7 +1650,7 @@
     "sha256" : "e1ccdce2b55c717d92686d9715330c4b8f4cc5246e6e976617625ed7a9b3caa2"
   }, {
     "path" : "src/test/java/dev/unimute/host/GameClassRewritingTest.java",
-    "sha256" : "975e3f17d853c2089ccbf937e48bc22fdd06081e6049600ab09e3771c2f8e4cd"
+    "sha256" : "27c2794bbb4fb073f87474cb3e5d687d0ea3b92aacc1a97956fe1f81d9f44cbd"
   }, {
     "path" : "src/test/java/dev/unimute/host/GameCrashReportTest.java",
     "sha256" : "320760d346b26cea30fbfd91f303db44005d5207f321fbc03f93e9aad733e9d9"
@@ -1645,6 +1663,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/host/HostAdapterBindingTest.java",
     "sha256" : "6a4f08eeb32901a8970b82cb81f5c831da53219d3734a9baa5eac2929cd0a84b"
+  }, {
+    "path" : "src/test/java/dev/unimute/host/HostClassLoaderModVisibilityTest.java",
+    "sha256" : "4c3f973c2b947bf2c4192f4c71a9a090beb9ced38cf1a59adfaded9d78c9b66a"
   }, {
     "path" : "src/test/java/dev/unimute/host/HostEntrypointTest.java",
     "sha256" : "1ebf3db0037b513cb2f6593e90e451f5d750987abeb14e9a588f903572f8b209"
@@ -1779,7 +1800,7 @@
     "sha256" : "6a972ea49a68aa9e2396dad2ce1ef36623d1440706d06dfd327c27767b69aa69"
   }, {
     "path" : "src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java",
-    "sha256" : "f5c74034c1c89b8a50c1c4935581280779a24086c672d8eb843549a1eef8840d"
+    "sha256" : "1fd7b7365474573829c6308e1af320957681c4568603c596de402a8c7f32aa2f"
   }, {
     "path" : "src/test/java/dev/unimute/host/builtin/LoadOutcomeModelTest.java",
     "sha256" : "5fd8be863a972fef1023ffdb26c95f9d12ac187b15da42ad582df9bb9895f8a4"

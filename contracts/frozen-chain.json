@@ -1392,5 +1392,15 @@
     "parentCommit" : "519ccb50dade960f3f1b489cdc8e1d06037acf03",
     "changed" : [ "src/test/java/dev/unimute/boot/ui/SplashModReportFreshnessTest.java" ],
     "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/boot/ui/SplashModReportFreshnessTest.java（判「报告是不是本轮」由文件修改时间改为报告里的 run 身份；陈旧报告当本轮是静默降级）；依据 CLS-003"
+  }, {
+    "seq" : 139,
+    "version" : "1.2.166",
+    "manifestSha256" : "2be1269721930432b4befe5d66506d83bc5fef2cff8948e7c6260b877d03257d",
+    "anchorSha256" : "9735633d34711d25f9741c3302dc2f36eeaef80c7b073b8f766a19461993c3b5",
+    "previousEntrySha256" : "6edcca3b607a7ac1c1854bbfa7143d9fcaedefc1c43b1c2e09dda84461fd241e",
+    "commit" : "3a86383ff6f9cc60d3f9b3c25385549f876139fe",
+    "parentCommit" : "21a56aae72314a7b43c4f665261f6b79d4d8cbb7",
+    "changed" : [ "src/test/java/dev/unimute/boot/CommandPlannerTest.java", "src/test/java/dev/unimute/boot/LaunchRequestHostJarPropertyTest.java", "src/test/java/dev/unimute/boot/ui/SplashReportStateTest.java", "src/test/java/dev/unimute/boot/ui/WindowTitleLoaderTest.java", "src/test/java/dev/unimute/boot/ui/WindowTitleMainLoopGateTest.java", "src/test/java/dev/unimute/host/ClassLinkSweepTest.java", "src/test/java/dev/unimute/host/GameClassRewritingTest.java", "src/test/java/dev/unimute/host/HostClassLoaderModVisibilityTest.java", "src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java" ],
+    "reason" : "新增 4 项、变更 5 项、移除 0 项——新增 src/test/java/dev/unimute/boot/LaunchRequestHostJarPropertyTest.java、src/test/java/dev/unimute/boot/ui/SplashReportStateTest.java、src/test/java/dev/unimute/boot/ui/WindowTitleMainLoopGateTest.java、src/test/java/dev/unimute/host/HostClassLoaderModVisibilityTest.java；变更 src/test/java/dev/unimute/inject/CommandPlannerTest.java、src/test/java/dev/unimute/boot/ui/WindowTitleLoaderTest.java、src/test/java/dev/unimute/preflight/host/ClassLinkSweepTest.java、src/test/java/dev/unimute/host/GameClassRewritingTest.java、src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java；依据 CLS-024"
   } ]
 }

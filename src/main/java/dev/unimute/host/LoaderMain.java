@@ -20,6 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.Consumer;
 
 /**
  * 生产入口的可运行入口：把 {@link LoaderPipeline#loadAgainstHostJar} 的结论变成进程退出码与文本。
@@ -309,7 +310,8 @@ public final class LoaderMain {
         } else if (mappings == null) {
             index = JarInjectionTargetRegistry.fromHostJar(hostJar);
         } else {
-            index = JarInjectionTargetRegistry.fromClassesDirectory(rewrittenHostClasses(hostJar, mappings));
+            index = intermediaryIndex(hostJar, mappings,
+                    resolveLibraries(versionJson, libraryPaths, out, false), out::println);
         }
         LoaderPipeline pipeline = new LoaderPipeline();
         LoaderPipeline.Verdict verdict = pipeline.load(modJars, index);
@@ -502,13 +504,6 @@ public final class LoaderMain {
     }
 
     /**
-     * 输入 jar 的字节读不动：带码拒绝，不是崩溃。
-     *
-     * <p>分桶判据与 {@link HostClassLoader#readClasses} 同一句：只有我们自己的不变量被破坏才记
-     * {@code INTERNAL_DEFECT}，来自输入的坏形态一律带码拒绝并点名那一项。归因为
-     * {@link Attribution.LoaderInternal}（不带任何模组语义也能复述），落 {@code LOADER_DEFECT}。
-     */
-    /**
      * 写回校验拒绝：{@code WRITTEN_BYTECODE_INVALID} + 类#方法 + 第一处失败的行，走拒绝档（{@value #EXIT_REFUSED}）。
      *
      * <p>不折成 {@value #EXIT_ERROR}：字节坏了是判定结论（我们写坏了），不是环境故障；折成崩溃会让脚本把它
@@ -646,26 +641,6 @@ public final class LoaderMain {
      * 后者返回 0 但打出 {@code degraded} 摘要与每条 {@code GAP} 行——放开整件拒绝之后，
      * 可见性就是唯一的兜底。
      */
-    /**
-     * 把原版字节按 {@code --mappings} 改写成 intermediary，落到临时目录，供索引建在**改写后**的名字上。
-     *
-     * <p>为什么要落盘而不是在内存里建索引：索引的现成入口只有「jar / 目录」两种，树里没有接受
-     * {@code Map<String, byte[]>} 的工厂。落盘用的是私有临时目录，进程结束即删，不写用户目录。
-     */
-    static Path rewrittenHostClasses(Path hostJar, Path mappings) throws IOException {
-        IntermediaryNames names = IntermediaryNames.load(mappings, hostJar);
-        RemappedGameClasses rewritten = RemappedGameClasses.prepare(HostClassLoader.readClasses(hostJar), names);
-        Path directory = Files.createTempDirectory("unimute-host-index");
-        directory.toFile().deleteOnExit();
-        for (Map.Entry<String, byte[]> entry : rewritten.allBytes().entrySet()) {
-            Path target = directory.resolve(entry.getKey() + ".class");
-            Files.createDirectories(target.getParent());
-            Files.write(target, entry.getValue());
-            target.toFile().deleteOnExit();
-        }
-        return directory;
-    }
-
     private static int runHost(
             List<UmIr.Mod> mods,
             List<Path> modJars,
@@ -959,39 +934,7 @@ public final class LoaderMain {
      */
     private static JarInjectionTargetRegistry mojmapIndex(
             Path hostJar, Path mappings, Path mojmap, List<Path> libraries, PrintStream out) throws IOException {
-        java.util.Set<String> claimed = new java.util.TreeSet<>(classNamesOf(hostJar));
-        String hostName = hostJar.getFileName().toString();
-        List<Path> kept = new ArrayList<>();
-        int shadowedClasses = 0;
-        for (Path library : libraries) {
-            List<String> duplicates = new ArrayList<>();
-            for (String name : classNamesOf(library)) {
-                if (claimed.contains(name)) {
-                    duplicates.add(name);
-                }
-            }
-            if (!duplicates.isEmpty()) {
-                // 只丢**那几条重复的类**，不丢整个 jar：同一个类的两个版本（gson 2.10 / 2.10.1）
-                // 在真实 meta 目录里并存，而后一个版本往往还带着前一个版本没有的类。整 jar 丢弃
-                // 会让那些独占类从索引里消失，下一次假缺口就长这样。
-                for (String name : duplicates) {
-                    out.println("shadowed " + name + " from " + library.getFileName());
-                }
-                shadowedClasses += duplicates.size();
-                java.util.Set<String> drop = new java.util.HashSet<>(duplicates);
-                kept.add(filteredJar(library, drop));
-                // 剔完之后**剩下的类也要记进 claimed**：否则后面第三个 jar 与这份 jar 的冲突
-                // 没人遮，会一路走到 ofSources 抛 ConflictingClassException。
-                java.util.Set<String> remaining = new java.util.TreeSet<>(classNamesOf(library));
-                remaining.removeAll(drop);
-                claimed.addAll(remaining);
-                continue;
-            }
-            claimed.addAll(classNamesOf(library));
-            kept.add(library);
-        }
-        out.println("host-index-library-dedup kept=" + kept.size() + " shadowed=" + shadowedClasses
-                + " host=" + hostName);
+        List<Path> kept = deduplicatedLibraries(hostJar, libraries, out::println);
         List<dev.unimute.preflight.host.HostClassIndex.IndexSource> sources = new ArrayList<>();
         sources.add(dev.unimute.preflight.host.HostClassIndex.IndexSource.host(hostJar));
         for (Path library : kept) {
@@ -1004,7 +947,91 @@ public final class LoaderMain {
         dev.unimute.preflight.host.HostMemberProjection projection = dev.unimute.preflight.host.HostMemberProjection.join(
                 mojmapSide, dev.unimute.preflight.host.HostNameMappings.fromTinyV2("intermediary", mappings));
         out.println("host-index mojmap classes=" + index.classCount() + " sources=" + sources.size());
+        reportIndexProvenance(kept, index.classCount(), out::println);
         return JarInjectionTargetRegistry.withIndex(index, projection);
+    }
+
+    /**
+     * 库 jar 去重：**按类取舍，不整 jar 丢弃**。
+     *
+     * <p>同一个类的两个版本（gson 2.10 / 2.10.1）在真实 meta 目录里就是并存的，后一个版本往往还带着前一个
+     * 版本没有的类；整 jar 丢弃会让那些独占类从索引里消失，下一次假缺口就长这样。被剔过类的库必须先落成
+     * 文件（索引只认 jar），临时文件随进程退出删除。
+     *
+     * <p>宿主↔库同类冲突不在这里吞：那种情况仍由 {@code HostClassIndex.ofSources} 抛
+     * {@code ConflictingClassException}——「宿主提供了它」与「库提供了它」不是可以就近取舍的两份副本。
+     */
+    private static List<Path> deduplicatedLibraries(Path hostJar, List<Path> libraries, Consumer<String> log)
+            throws IOException {
+        java.util.Set<String> claimed = new java.util.TreeSet<>(classNamesOf(hostJar));
+        List<Path> kept = new ArrayList<>();
+        int shadowedClasses = 0;
+        for (Path library : libraries) {
+            java.util.Set<String> names = classNamesOf(library);
+            List<String> duplicates = new ArrayList<>();
+            for (String name : names) {
+                if (claimed.contains(name)) {
+                    duplicates.add(name);
+                }
+            }
+            if (duplicates.isEmpty()) {
+                claimed.addAll(names);
+                kept.add(library);
+                continue;
+            }
+            for (String name : duplicates) {
+                log.accept("shadowed " + name + " from " + library.getFileName());
+            }
+            shadowedClasses += duplicates.size();
+            java.util.Set<String> drop = new java.util.HashSet<>(duplicates);
+            kept.add(filteredJar(library, drop));
+            // 剔完之后**剩下的类也要记进 claimed**：否则后面第三个 jar 与这份 jar 的冲突没人遮，
+            // 会一路走到 ofSources 抛 ConflictingClassException。
+            names.removeAll(drop);
+            claimed.addAll(names);
+        }
+        log.accept("host-index-library-dedup kept=" + kept.size() + " shadowed=" + shadowedClasses
+                + " host=" + hostJar.getFileName());
+        return kept;
+    }
+
+    /**
+     * 索引建源：客户端 jar + 版本 json 声明的全部库，命名空间按映射表换成 {@code intermediary}。
+     *
+     * <p>接缝与命令行共用这一个建源。此前两边各建一份：接缝走「把宿主类改写到临时目录再索引」，
+     * 那条路**库不进索引**，而继承链会经过 netty、brigadier 这类库类型，于是目标被判成「继承推断不支持」
+     * ——我们自己类表不全，报出来的却是模组的问题。分叉的方向就是把正常模组判死。
+     *
+     * <p>为什么不沿用「先改写到临时目录再索引」：索引只需要类事实，那条路为此把整份客户端 jar
+     * 重映射一遍并逐个类写盘。现在只读一遍 jar，启动少一次全量重写盘。
+     */
+    static JarInjectionTargetRegistry intermediaryIndex(
+            Path hostJar, Path mappings, List<Path> libraries, Consumer<String> log) throws IOException {
+        List<Path> kept = deduplicatedLibraries(hostJar, libraries, log);
+        List<dev.unimute.preflight.host.HostClassIndex.IndexSource> sources = new ArrayList<>();
+        sources.add(dev.unimute.preflight.host.HostClassIndex.IndexSource.host(hostJar));
+        for (Path library : kept) {
+            sources.add(dev.unimute.preflight.host.HostClassIndex.IndexSource.host(library));
+        }
+        dev.unimute.preflight.host.HostNameMappings naming =
+                dev.unimute.preflight.host.HostNameMappings.fromTinyV2("intermediary", mappings);
+        dev.unimute.preflight.host.HostClassIndex index =
+                dev.unimute.preflight.host.HostClassIndex.ofSources(sources).inNamespace(naming);
+        reportIndexProvenance(kept, index.classCount(), log);
+        return new JarInjectionTargetRegistry(index);
+    }
+
+    /**
+     * 视野自述：这一行只在一处有用——当我们把「目标找不到」判给模组时，同时说明我们的视野是从哪儿来的。
+     *
+     * <p>{@code coverage=HOST_COMPLETE} 的含义严格限定为「客户端 jar 与版本 json 声明的全部库都在索引里」。
+     * 它**不含制品自己的类**：制品源由转换与预检那一路补，索引这一层不替它答，所以本行不许被读成
+     * 「整个加载集都看全了」。
+     */
+    private static void reportIndexProvenance(List<Path> libraries, int indexed, Consumer<String> log) {
+        log.accept("host-index coverage=HOST_COMPLETE libs=" + libraries.size()
+                + " source=" + (libraries.isEmpty() ? "client-jar" : "client-jar+libraries")
+                + " provenance=none indexed=" + indexed);
     }
 
     /**

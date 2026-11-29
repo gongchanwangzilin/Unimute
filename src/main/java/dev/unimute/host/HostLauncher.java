@@ -155,8 +155,10 @@ public final class HostLauncher {
                 classTable.putIfAbsent(entry.getKey(), entry.getValue());
             }
         }
-        JarInjectionTargetRegistry index =
-                JarInjectionTargetRegistry.fromClassesDirectory(LoaderMain.rewrittenHostClasses(hostJar, mappings));
+        // 索引与注入用同一份视野：客户端 jar + 版本 json 声明的全部库。库不进索引时，继承链会在
+        // netty / brigadier 这类父类型上断掉，注入目标被判成「继承推断不支持」——我们自己类表不全，
+        // 报出来却像模组的问题。这一行同时打出 coverage / libs / source / provenance，供归因时读。
+        JarInjectionTargetRegistry index = LoaderMain.intermediaryIndex(hostJar, mappings, libraries, out);
         LoaderPipeline.Verdict verdict = new LoaderPipeline().load(modJars, index);
         if (verdict instanceof LoaderPipeline.Verdict.Refused refused) {
             // 拒绝也要落一份报表：被拒的制品不出现在 artifacts[] 里，就等于把拒绝藏起来——

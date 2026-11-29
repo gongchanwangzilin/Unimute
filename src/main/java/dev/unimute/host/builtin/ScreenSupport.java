@@ -115,30 +115,14 @@ final class ScreenSupport {
         }
 
         /**
-         * 按宽度折行：**空格优先断，切不开就按字符硬断**。这是全仓唯一一份折行实现——
-         * 只按空格断的时候，`@com/simibubi/create/AllCreativeModeTabs`、`reason=…` 这类没有空格的
-         * token 永远切不开，于是整行冲出面板与窗口右缘（用户截图里那一类）。
+         * 折行用的「一段文字有多宽」。
+         *
+         * <p>折行本身**不在这里实现**：折行只有 {@code LoadOutcomeModel#wrap} 那一份（按字符下刀、
+         * 一个字符都不丢）。这里只提供量尺，所以「屏幕上的折行」与「报告里的折行」是同一套算法。
          */
-        List<String> wrap(Object font, String text, int maxWidth) {
+        java.util.function.ToIntFunction<String> measurer(Object font) {
             requireFont(font);
-            List<String> lines = new java.util.ArrayList<>();
-            String rest = text == null ? "" : text.strip();
-            while (!rest.isEmpty()) {
-                int fit = fitLength(font, rest, maxWidth);
-                if (fit >= rest.length()) {
-                    lines.add(rest);
-                    break;
-                }
-                if (fit == 0) {
-                    // 一个字符都放不下也要往前走一步：否则这里永远切不动，渲染线程会死循环。
-                    fit = rest.offsetByCodePoints(0, 1);
-                }
-                int space = rest.lastIndexOf(' ', fit);
-                int cut = space > 0 ? space : fit;
-                lines.add(rest.substring(0, cut).strip());
-                rest = rest.substring(cut).strip();
-            }
-            return lines;
+            return candidate -> fontWidth(font, candidate);
         }
 
         /**

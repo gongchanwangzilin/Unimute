@@ -276,9 +276,10 @@ public final class EntrypointInvoker {
         } catch (NoSuchMethodException absent) {
             throw new ModClassLoader.HostFailureException(HostFailure.refuseModDefect(
                     modId,
-                    HostFailure.ENTRYPOINT_METHOD_ABSENT,
+                    HostFailure.ENTRYPOINT_CONSTRUCTOR_ABSENT,
                     "CLS-022",
-                    "构造器入口点 " + type.getName() + " 缺少 " + entrypoint.descriptor() + " 的构造器",
+                    "构造器入口点 " + type.getName() + " 缺少 " + entrypoint.descriptor() + " 的构造器"
+                            + "（构造器不继承，这一档只可能是不一致或无参形态对不上）",
                     List.of(entrypoint.classEntry(), entrypoint.origin().pointer())));
         }
         if (!constructor.trySetAccessible()) {

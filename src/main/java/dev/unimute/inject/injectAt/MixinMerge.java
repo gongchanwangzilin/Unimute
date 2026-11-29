@@ -269,8 +269,12 @@ public final class MixinMerge {
             if (member == null) {
                 return refuseMissingHandler(key, tree.root());
             }
+            // 描述符必须跟 Copier 写出去的那份一致：合入后成员签名里凡是「混响类自身」的类型都会被换成宿主类，
+            // 而发调用处压进第一个形参位的是宿主的 this。登记原样描述符会让两句话对不上——宿主类地址被塞进
+            // 一个仍写着混响类的形参，校验器判 Argument 1: expected Lmixin; but found Lhost;。
             handlers.put(plan.sourceRef().mixinClass() + "#" + key, new HandlerMethod(
-                    hostInternal, methodNames.get(key), member.descriptor(), member.access(), false));
+                    hostInternal, methodNames.get(key), remap.descriptor(member.descriptor()),
+                    member.access(), false));
         }
         return new Applied(writer.toByteArray(), handlers);
     }

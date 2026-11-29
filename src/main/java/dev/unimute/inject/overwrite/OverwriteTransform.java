@@ -147,8 +147,10 @@ public final class OverwriteTransform {
                 continue;
             }
             boolean present = switch (reference.kind()) {
-                case FIELD -> host.fields().contains(reference.name() + ":" + reference.descriptor());
-                case METHOD -> host.methods().contains(reference.name() + reference.descriptor());
+                case FIELD -> host.fields().contains(
+                        reference.name() + ":" + mergedDescriptor(reference.descriptor(), mixinClassName, host));
+                case METHOD -> host.methods().contains(
+                        reference.name() + mergedDescriptor(reference.descriptor(), mixinClassName, host));
                 case TYPE, HANDLE -> false;
             };
             if (!present) {
@@ -169,6 +171,20 @@ public final class OverwriteTransform {
         return reference.kind() == MethodRecipe.Reference.Kind.FIELD
                 ? ":" + reference.descriptor()
                 : reference.descriptor();
+    }
+
+    /**
+     * 核对「宿主里有没有这个成员」用的描述符：指向 Mixin 自己的类型换成宿主类。
+     *
+     * <p>合入后的成员签名里混响类类型已经换成宿主类（上游 {@code transformMethod} 先
+     * {@code transformDescriptor} 再改 owner），而处理器体里记下的还是原来那份。拿原来那份去宿主成员表里找，
+     * 会把「已经合入、只是形参类型换成了宿主」判成「宿主没有这个成员」——那是误杀，代价比缺口贵。
+     */
+    private static String mergedDescriptor(String descriptor, String mixinClassName, HostFacts host) {
+        if (descriptor == null || mixinClassName == null || descriptor.indexOf('L') < 0) {
+            return descriptor;
+        }
+        return descriptor.replace("L" + mixinClassName + ";", "L" + host.className() + ";");
     }
 
     private static TransformResult rejected(InjectionPlan plan, TransformRejectionCode code, String reason) {

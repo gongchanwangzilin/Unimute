@@ -12,9 +12,13 @@ import java.util.Optional;
  * 三条规则必须与上游逐字一致，否则同一个模组在 Fabric 上能跑、在我们这里会去读一个不存在的字段：
  *
  * <ol>
- *   <li>前缀表按注解种类区分：{@code @Accessor} 是 {@code get|is|set}，{@code @Invoker} 是
- *       {@code call|invoke}（对象工厂另加 {@code new|create}），见上游 {@code AccessorType} 的三组
- *       {@code expectedPrefixes}。</li>
+ *   <li>前缀表是<b>四组并集</b>（{@code get|is|set|call|invoke|new|create}），不按注解种类收窄：上游
+ *       {@code AccessorInfo.java:149} 的 {@code PATTERN} 由 {@code getPrefixList()} 拼出四个
+ *       {@code AccessorType} 的并集，所有注解共用；前缀与注解类型不匹配时
+ *       {@code AccessorInfo.java:402} 只在 verbose 下警告，照样返回推出的名字。收窄成「@Accessor 只认 get/is/set」
+ *       会把 {@code @Accessor callFoo()} 判成推不出目标名——上游能跑、我们判死，是误杀。
+ *       {@code new|create} 的<b>原样保留</b>只用于对象工厂的类名比对（{@link #inflectVerbatim}），
+ *       出处 {@code InvokerInfo.java:57} 的 {@code AccessorName.of(this.method.name, false)}。</li>
  *   <li>前缀之后必须紧跟一个大写字母（上游正则 {@code ^(prefix)(([A-Z])(.*?))(_\$md.*)?$}）；
  *       小写开头不推——那是模组自己起的名字，猜了就会去读写一个我们编出来的字段。</li>
  *   <li>首字母转小写，<b>但整段全大写时不转</b>（{@code getITEM_ID} → {@code ITEM_ID}）。上游的

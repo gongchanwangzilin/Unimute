@@ -258,7 +258,7 @@ abstract class SelectorParser implements InjectionAnnotationParser {
                 plans.add(new InjectionPlan(
                         targetClass,
                         resolved.get().name(),
-                        resolved.get().descriptor(),
+                        Optional.of(resolved.get().descriptor()),
                         kind,
                         context.handlerMember(),
                         Optional.of(at),
@@ -272,7 +272,7 @@ abstract class SelectorParser implements InjectionAnnotationParser {
                 plans.add(new InjectionPlan(
                         targetClass,
                         resolved.get().name(),
-                        resolved.get().descriptor(),
+                        Optional.of(resolved.get().descriptor()),
                         kind,
                         context.handlerMember(),
                         Optional.of(at),
@@ -296,13 +296,21 @@ abstract class SelectorParser implements InjectionAnnotationParser {
     }
 
 
+    /**
+     * 白名单之外的元素里，有些拒绝时要给**专码**（码与理由都不一样）。默认没有，交给通用拒绝。
+     */
+    protected Optional<InjectionRejection> specialElementRefusal(ParseContext context, String name) {
+        return Optional.empty();
+    }
+
     /** 白名单之外的元素一律拒绝：宁可要求模组侧删掉，也不假装解释了一个会改变语义的元素。 */
     private void rejectUnsupportedElements(
             ParseContext context, AnnotationElements annotation, List<InjectionRejection> sink) {
         for (String name : annotation.names()) {
             if (!elements.contains(name)) {
-                sink.add(refuse(context, InjectionRejectionCode.ELEMENT_UNSUPPORTED,
-                        "@" + annotationName() + " 的元素 " + name + " 在本骨架里未被解释，忽略会改变注入语义"));
+                sink.add(specialElementRefusal(context, name).orElseGet(() -> refuse(context,
+                        InjectionRejectionCode.ELEMENT_UNSUPPORTED,
+                        "@" + annotationName() + " 的元素 " + name + " 在本骨架里未被解释，忽略会改变注入语义")));
             }
         }
     }

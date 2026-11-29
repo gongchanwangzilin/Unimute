@@ -27,8 +27,12 @@ import java.util.TreeMap;
  * </ol>
  *
  * <p>求值只读 {@link HostScan.MethodFacts#instructions()}，不读指令以外的任何东西；结果与读取顺序无关。
+ *
+ * <p>可见性说明：本类是 {@code inject} 包里<b>唯一</b>的 slice 端点求值实现，{@link dev.unimute.inject.injectAt.InjectTransform}（{@code @Inject} 族）与
+ * {@link dev.unimute.inject.redirect.RedirectTransform}（{@code @Redirect}，支持 slice 后从中取搜索窗口）共同消费它。
+ * 放开到 {@code public} 是为了让两边共用同一份端点判据——不是为某个注解族另开的入口；新增消费方时请沿用 {#resolve}，不要自写端点匹配。
  */
-final class InstructionRange {
+public final class InstructionRange {
 
 
 
@@ -39,9 +43,9 @@ final class InstructionRange {
      *                  区间边界只能是一条指令，所以这里必然要选；选了就必须说出来——静默选一条与静默少注入
      *                  是同一种毛病：玩家看不到、日志里也没有。
      */
-    record Range(int from, int to, String selection) {
+    public record Range(int from, int to, String selection) {
 
-        Range {
+        public Range {
             if (from > to) {
                 throw new IllegalArgumentException("区间下界大于上界: " + from + " > " + to);
             }
@@ -58,7 +62,7 @@ final class InstructionRange {
     }
 
     /** 区间求值失败的原因。 */
-    enum Problem {
+    public enum Problem {
 
         /** 端点种类我们还没解释（{@code STORE}/{@code LOAD} 等）：不是匹配不到，是能力缺口。 */
         ENDPOINT_UNSUPPORTED,
@@ -69,7 +73,7 @@ final class InstructionRange {
     }
 
     /** 求值结果：要么是区间，要么是失败原因与证据。 */
-    sealed interface Result {
+    public sealed interface Result {
 
         record Resolved(Range range) implements Result {}
 
@@ -84,7 +88,7 @@ final class InstructionRange {
      * @param facts 目标方法的事实
      * @param slice 计划的 slice；空表示整个方法
      */
-    static Result resolve(HostScan.MethodFacts facts, Optional<Slice> slice) {
+    public static Result resolve(HostScan.MethodFacts facts, Optional<Slice> slice) {
         if (slice.isPresent() && slice.get().hasUnrecognized()) {
             return new Result.Failed(Problem.ENDPOINT_UNSUPPORTED, slice.get().describeUnrecognized());
         }
@@ -258,7 +262,10 @@ final class InstructionRange {
                             || instruction.opcode() == org.objectweb.asm.Opcodes.NEW
                                     && target.descriptor().equals(instruction.key()))
                     .orElse(false);
-            case STORE, LOAD, CONSTANT -> false;
+            case CONSTANT -> at.constant()
+                    .flatMap(probe -> instruction.constant().filter(probe::matches))
+                    .isPresent();
+            case STORE, LOAD -> false;
         };
     }
 

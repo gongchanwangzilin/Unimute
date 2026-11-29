@@ -257,6 +257,9 @@ public sealed interface TargetVersion {
             case Mismatch mismatch -> "目标版本不匹配：" + mismatch.detail();
             case Undeclared undeclared -> "目标版本未声明：" + undeclared.detail();
             case Unparseable unparseable -> "MC 版本范围语法不合法：" + unparseable.raw();
+            // 不许补 default：穷尽性由编译器守，sealed 加子类型时这里必须编译失败。
+            // SC007 目前把接口里的 LoaderVersion/Inferred（非子类型的嵌套 record）当成叶子，
+            // 是本判据的假阳性，由主在检查器侧按真实子类型枚举修；这里不为过闸拆掉保护。
         };
     }
 

@@ -67,12 +67,14 @@ public final class FabricConverter {
             Set.of("depends", "recommends", "suggests", "breaks", "conflicts");
 
     /**
-     * Mixin 配置里被映射或被承载的键。{@code required} 与 {@code injectors.defaultRequire} 决定该配置的
-     * required 声明；{@code client}/{@code server} 与 {@code mixins} 同形，都是包内类简单名数组，
-     * 前两者的单侧可见性落到 {@link UmIr.MixinClass#side()}。
+     * Mixin 配置里被映射或被承载的键。{@code required} 落到 {@link UmIr.MixinConfig#required()}
+     * （上游缺省 false），{@code injectors.defaultRequire} 落到
+     * {@link UmIr.MixinConfig#requiredCount()}（上游缺省 0），两者互不折算；{@code client}/{@code server}
+     * 与 {@code mixins} 同形，都是包内类简单名数组，前两者的单侧可见性落到 {@link UmIr.MixinClass#side()}。
      */
     private static final Set<String> MIXIN_CONFIG_SUPPORTED_KEYS =
-            Set.of("package", "mixins", "client", "server", "required", "injectors", "refmap", "parent");
+            Set.of("package", "mixins", "client", "server", "required", "injectors", "refmap", "parent",
+                    "priority", "mixinPriority", "setSourceFile", "minVersion", "compatibilityLevel", "plugin");
 
     /** Mixin 类清单键：三者都是“包内类简单名”的数组，差别只在单侧可见性，后者落到 {@link UmIr.MixinClass#side()}。 */
     private static final List<String> MIXIN_CLASS_LISTS = List.of("mixins", "client", "server");
@@ -91,7 +93,18 @@ public final class FabricConverter {
      * 不允许静默丢弃。
      */
     private static final Set<String> MIXIN_CONFIG_IGNORED_KEYS =
-            Set.of("compatibilityLevel", "minVersion", "verbose");
+            Set.of("verbose", "setSourceFile");
+    /**
+     * 有语义但我们没有槽位的 Mixin 配置排序键：{@code priority}（配置级权重）与 {@code mixinPriority}
+     * （同一目标类上多个 mixin 的应用顺序），上游缺省都是 1000。
+     *
+     * <p>口径：**读它并校验取值**（不是整数就是配置写坏，拒绝），但**不写进 {@code ignoredKeys}**——
+     * 那栏的语义是「我们没认、丢了」，把读了的键写进去等于在台账里留一句假话。
+     * 排序真正生效要等 IR 加槽位（L3 在做：`MixinConfig.priority` / `mixinPriority`，缺省 1000），
+     * 槽位落地后这里把值填进去，读取点已经在。
+     */
+    private static final Set<String> MIXIN_CONFIG_ORDERING_KEYS = Set.of("priority", "mixinPriority");
+
 
     private record SlotContract(UmIr.Slot slot, String methodName, String descriptor, String sourceInterface) {}
 
@@ -682,11 +695,35 @@ public final class FabricConverter {
             }
             for (int index = 0; index < values.size(); index++) {
                 com.fasterxml.jackson.databind.JsonNode value = values.get(index);
+                if (value.isObject()) {
+                    // Fabric Loader 0.15+ 的对象形式：{@code {"value": "类名", "adapter": "default"}}。
+                    // {@code adapter} 缺省与 "default" 都等价于字符串形式（同一个默认适配器），
+                    // 把它们记成缺口是**我们比上游更严**：正常制品的钩子会因此背上一条债。
+                    // 只有真的换了适配器（Kotlin 等）才是我们没实现的那一类。
+                    String adapter = value.path("adapter").asText("default");
+                    String className = value.path("value").asText("");
+                    if (!"default".equals(adapter)) {
+                        unsupportedMetadataKey(
+                                "entrypoints." + key + "[" + index + "]",
+                                MOD_JSON_ENTRY + "#/entrypoints/" + key + "/" + index,
+                                "入口点声明用了 adapter=\"" + adapter + "\"：v1 只有默认适配器，"
+                                        + "这条钩子不会按该适配器被调用（我方债）");
+                        continue;
+                    }
+                    if (className.isBlank()) {
+                        refuseModDefect(
+                                "fabric.mod.json 的 entrypoints." + key + "[" + index + "] 对象形式缺少 value",
+                                List.of(MOD_JSON_ENTRY + "#/entrypoints/" + key + "/" + index),
+                                "MOD_METADATA_INVALID");
+                    }
+                    addEntrypoint(key, index, contract, className);
+                    continue;
+                }
                 if (!value.isTextual()) {
                     unsupportedMetadataKey(
                             "entrypoints." + key + "[" + index + "]",
                             MOD_JSON_ENTRY + "#/entrypoints/" + key + "/" + index,
-                            "v1 不支持带 adapter/对象形式的入口点声明");
+                            "v1 只支持字符串与 {value, adapter} 两种入口点声明形态");
                     continue;
                 }
                 addEntrypoint(key, index, contract, value.asText());
@@ -843,6 +880,7 @@ public final class FabricConverter {
             }
             config = inheritParent(config, configEntry);
             rejectUnsupportedMixinKeys(config, configEntry);
+            readMixinVersionGates(config, configEntry);
 
             com.fasterxml.jackson.databind.JsonNode packageNode = config.get("package");
             if (packageNode == null || !packageNode.isTextual() || packageNode.asText().isBlank()) {
@@ -863,30 +901,32 @@ public final class FabricConverter {
             }
             mixinClasses.sort(Comparator.comparing(UmIr.MixinClass::className)
                     .thenComparing(UmIr.MixinClass::classEntry));
+            int requiredCount = resolveRequiredCount(config, configEntry);
             mixins.add(new UmIr.MixinConfig(
                     configEntry,
                     configEntry,
                     packageName,
                     required,
+                    requiredCount,
                     ignoredKeys(config),
                     List.copyOf(mixinClasses),
                     new UmIr.Origin(SOURCE_LOADER, jar.qualify(configEntry), originPointer)));
         }
 
         /**
-         * required 的取值优先级：配置自身的 {@code required} &gt; {@code injectors.defaultRequire} &gt; true。
-         * 没有显式声明时等价于 Mixin 的默认值（required=true、defaultRequire=1），不能因为键缺失就当作 false。
+         * required 只有配置自己写的那一个来源：上游 {@code MixinConfig#requiredValue} 是装箱的
+         * {@code Boolean}（{@code MixinConfig.java:271}），解析时
+         * {@code this.required = this.requiredValue != null && this.requiredValue.booleanValue() && …}
+         * （{@code MixinConfig.java:467}）——**键不存在就是 false**。写反的代价是配置级误杀：
+         * 把「没写」读成 true，等于让每个没写这个键的配置都变成「必须生效」，其中任何一处 target
+         * 解析不到都会硬拒整件制品。
          *
-         * <p>{@code injectors} 无论 {@code required} 是否在场都要读：真实语料里
-         * {@code "required": true} 与 {@code "injectors": {"defaultRequire": 1}} 几乎总是同时出现，
-         * 一旦「有 required 就早退」，{@code defaultRequire} 与 {@code injectors} 里的其它键都会被静默丢弃——
-         * 那不是承载，只是把两个独立声明读成了一个。
-         *
-         * <p>UMIR v1 只有一个布尔槽位，因此只承载 {@code defaultRequire} 的两种可表达取值：0（允许跳过）、
-         * 1（要求生效）。其它取值（≥2 的计数要求）记入未映射并按 CLS-006 拒绝，不悄悄折成 true。
+         * <p>{@code injectors.defaultRequire} 是**另一个字段**（每条注入至少匹配几处，见
+         * {@link #resolveRequiredCount}），不折进这里：前者讲「目标类缺席时跳过整个配置」，
+         * 后者讲「目标类在、注入点零匹配要不要报错」。
          */
         private boolean resolveRequired(com.fasterxml.jackson.databind.JsonNode config, String configEntry) {
-            boolean required = true;
+            boolean required = false;
             com.fasterxml.jackson.databind.JsonNode declared = config.get("required");
             if (declared != null) {
                 if (!declared.isBoolean()) {
@@ -898,50 +938,124 @@ public final class FabricConverter {
                 required = declared.asBoolean();
             }
             com.fasterxml.jackson.databind.JsonNode injectors = config.get("injectors");
-            if (injectors == null) {
-                return required;
+            if (injectors != null) {
+                if (!injectors.isObject()) {
+                    refuseModDefect(
+                            "Mixin 配置 " + configEntry + " 的 injectors 必须是对象",
+                            List.of(configEntry + "#/injectors"),
+                            "MIXIN_CONFIG_INVALID");
+                }
+                for (String key : asMap(injectors).keySet()) {
+                    if (!"defaultRequire".equals(key)) {
+                        unsupportedMetadataKey(
+                                "mixinConfig.injectors." + key + " (" + configEntry + ")",
+                                configEntry + "#/injectors/" + key,
+                                "injectors 的逐注解覆盖（按注解改写 defaultRequire）没有 v1 等价表达");
+                    }
+                }
             }
-            if (!injectors.isObject()) {
-                refuseModDefect(
-                        "Mixin 配置 " + configEntry + " 的 injectors 必须是对象",
-                        List.of(configEntry + "#/injectors"),
-                        "MIXIN_CONFIG_INVALID");
-            }
-            com.fasterxml.jackson.databind.JsonNode defaultRequire = injectors.get("defaultRequire");
-            if (defaultRequire != null) {
-                if (!defaultRequire.isIntegralNumber()) {
+            return required;
+        }
+
+        /**
+         * {@code injectors.defaultRequire}：**每条注入至少匹配几处**，上游缺省 0（没有计数要求，
+         * 见 {@code MixinConfig.java} 的 {@code defaultRequireValue}）。落在
+         * {@link UmIr.MixinConfig#requiredCount()}，与 {@code required} 互不折算。
+         *
+         * <p>任何非负值都**原样承载**（上游语义就是「至少匹配 N 处」）：{@code >1} 曾由
+         * {@code MIXIN_REQUIRE_COUNT_UNSUPPORTED} 拒绝，那是 IR 还没有 {@code requiredCount} 槽位时的过渡码；
+         * 槽位与 {@code InjectionEngine.apply(..., requiredCount)} 都已就位，按主导者 2026-11-29 的决定退役。
+         */
+        private int resolveRequiredCount(com.fasterxml.jackson.databind.JsonNode config, String configEntry) {
+            return java.util.Optional.ofNullable(config.get("injectors"))
+                    .filter(com.fasterxml.jackson.databind.JsonNode::isObject)
+                    .map(injectors -> injectors.get("defaultRequire"))
+                    .map(declared -> requireCountOf(declared, configEntry))
+                    .orElse(0);
+        }
+
+        /** 读出来的计数要求：非整数是配置写坏（拒绝并点名键），负数按上游「用默认值」折成 0。 */
+        private int requireCountOf(com.fasterxml.jackson.databind.JsonNode declared, String configEntry) {
+            if (!declared.isIntegralNumber()) {
                     refuseModDefect(
                             "Mixin 配置 " + configEntry + " 的 injectors.defaultRequire 必须是整数",
                             List.of(configEntry + "#/injectors/defaultRequire"),
                             "MIXIN_CONFIG_INVALID");
-                }
-                int carried = defaultRequire.asInt();
-                if (carried < 0) {
-                    // 负数在上游是「用默认值」，不是计数：折成默认值 1，别把负数带进 IR。
-                    if (declared == null) {
-                        required = true;
-                    }
-                } else if (carried == 0 || carried == 1) {
-                    // 0（允许跳过）与 1（要求生效）目前折进布尔槽：requiredCount 落到 IR 之前，
-                    // 这是唯一能表达它们的位置。注意 0 与 required=false 不是一回事——前者是
-                    // 「目标在、一处都没匹配也别报错」，后者是「目标类不在就跳过整个配置」。
-                    if (declared == null) {
-                        required = carried != 0;
-                    }
-                } else {
-                    // 「UMIR v1 的 required 布尔槽装不下，强制点未上线前拒绝以免静默少做」——这个码存在的理由。
-                    refuseRequireCount(configEntry, carried);
-                }
             }
-            for (String key : new TreeMap<>(asMap(injectors)).keySet()) {
-                if (!"defaultRequire".equals(key)) {
+            return Math.max(declared.asInt(), 0);
+        }
+
+        /**
+         * 三条「上游会因此跳过或改写、我们照旧应用」的声明：{@code minVersion}、{@code compatibilityLevel}、
+         * {@code plugin}。
+         *
+         * <p>上游自身 Mixin 版本低于 {@code minVersion} 时**跳过整个配置**；{@code plugin} 的
+         * {@code shouldApplyMixin}/{@code shouldApplyEnvironment} 决定哪些 mixin 真正应用；
+         * {@code compatibilityLevel} 约束注入后字节码的目标级别。我们三条都不判定，照配置全文应用——
+         * 那不是「已经支持」，所以逐条记缺口键（我方债），也不写进 {@code ignoredKeys}
+         * （那一栏的语义是「没认出来、丢了」，而这三个我们认了、只是照旧应用）。
+         */
+        private void readMixinVersionGates(com.fasterxml.jackson.databind.JsonNode config, String configEntry) {
+            com.fasterxml.jackson.databind.JsonNode minVersion = config.get("minVersion");
+            if (minVersion != null) {
+                if (!minVersion.isTextual()) {
+                    refuseModDefect(
+                            "Mixin 配置 " + configEntry + " 的 minVersion 必须是版本字符串",
+                            List.of(configEntry + "#/minVersion"),
+                            "MIXIN_CONFIG_INVALID");
+                }
+                String declared = minVersion.asText();
+                java.util.Optional<Boolean> exceeds = MixinVersion.exceedsImplemented(declared);
+                if (exceeds.isEmpty()) {
+                    refuseModDefect(
+                            "Mixin 配置 " + configEntry + " 的 minVersion \"" + declared + "\" 不是可比较的版本串（形如 0.8.5）",
+                            List.of(configEntry + "#/minVersion"),
+                            "MIXIN_CONFIG_INVALID");
+                } else if (exceeds.get()) {
                     unsupportedMetadataKey(
-                            "mixinConfig.injectors." + key + " (" + configEntry + ")",
-                            configEntry + "#/injectors/" + key,
-                            "injectors 的逐注解覆盖没有 v1 等价表达；只有 defaultRequire 被承载为配置级 required");
+                            "mixinConfig.minVersion (=" + declared + ") (" + configEntry + ")",
+                            configEntry + "#/minVersion",
+                            "制品要求 Mixin 至少 " + declared + "，我们自报 " + MixinVersion.IMPLEMENTED
+                                    + "：上游会跳过整个配置，我们照旧应用（能力缺口）");
                 }
             }
-            return required;
+            com.fasterxml.jackson.databind.JsonNode compatibility = config.get("compatibilityLevel");
+            if (compatibility != null) {
+                if (!compatibility.isTextual()) {
+                    refuseModDefect(
+                            "Mixin 配置 " + configEntry + " 的 compatibilityLevel 必须是 JAVA_<n> 形态的字符串",
+                            List.of(configEntry + "#/compatibilityLevel"),
+                            "MIXIN_CONFIG_INVALID");
+                }
+                java.util.OptionalInt level = MixinVersion.compatibilityLevel(compatibility.asText());
+                if (level.isEmpty()) {
+                    refuseModDefect(
+                            "Mixin 配置 " + configEntry + " 的 compatibilityLevel \"" + compatibility.asText() + "\" 不是 JAVA_<n> 形态",
+                            List.of(configEntry + "#/compatibilityLevel"),
+                            "MIXIN_CONFIG_INVALID");
+                } else if (MixinVersion.aboveTargetLevel(level.getAsInt())) {
+                    unsupportedMetadataKey(
+                            "mixinConfig.compatibilityLevel (=" + compatibility.asText() + ") ("
+                                    + configEntry + ")",
+                            configEntry + "#/compatibilityLevel",
+                            "上游按该级别约束注入字节码的目标版本，我们不施加（目标 MC 1.20.1 = Java 17）");
+                }
+            }
+            com.fasterxml.jackson.databind.JsonNode plugin = config.get("plugin");
+            if (plugin != null) {
+                if (!plugin.isTextual()) {
+                    refuseModDefect(
+                            "Mixin 配置 " + configEntry + " 的 plugin 必须是插件类名的字符串",
+                            List.of(configEntry + "#/plugin"),
+                            "MIXIN_CONFIG_INVALID");
+                }
+                unsupportedMetadataKey(
+                        "mixinConfig.plugin (=" + plugin.asText() + ") (" + configEntry + ")",
+                        configEntry + "#/plugin",
+                        "配置声明了 Mixin 插件 " + plugin.asText()
+                                + "：它的 shouldApplyMixin/shouldApplyEnvironment 会决定哪些 mixin 应用，"
+                                + "本加载器不调用插件，按配置全文应用");
+            }
         }
 
         private List<String> ignoredKeys(com.fasterxml.jackson.databind.JsonNode config) {
@@ -1185,6 +1299,28 @@ public final class FabricConverter {
         }
 
         private void rejectUnsupportedMixinKeys(com.fasterxml.jackson.databind.JsonNode config, String configEntry) {
+            for (String orderingKey : MIXIN_CONFIG_ORDERING_KEYS) {
+                if (config.has(orderingKey) && !config.get(orderingKey).isIntegralNumber()) {
+                    refuseModDefect("Mixin 配置 " + configEntry + " 的 " + orderingKey + " 必须是整数（上游缺省 1000），实际 \""
+                                    + config.get(orderingKey).asText() + "\"：读不出来就没法按上游顺序应用",
+                            List.of(configEntry + "#/" + orderingKey),
+                            "MIXIN_CONFIG_INVALID");
+                }
+            }
+
+            // 排序键：值读出来校验过，但 IR 还没有槽位 → 记缺口（我方债）。槽位落地后这里换成读值，
+            // 同时删掉这条产出点；在那之前不许把它塞进 ignoredKeys（那一栏是「没认出来、丢了」）。
+            for (String orderingKey : MIXIN_CONFIG_ORDERING_KEYS) {
+                if (config.has(orderingKey) && config.get(orderingKey).isIntegralNumber()) {
+                    unsupportedMetadataKey(
+                            "mixinConfig." + orderingKey + " (=" + config.get(orderingKey).asInt() + ") ("
+                                    + configEntry + ")",
+                            configEntry + "#/" + orderingKey,
+                            "配置排序权重：UMIR v1 的 MixinConfig 还没有该槽位，本次按上游缺省 1000 处理（能力缺口）");
+                }
+            }
+
+
             for (String key : new TreeMap<>(asMap(config)).keySet()) {
                 if (MIXIN_CONFIG_SUPPORTED_KEYS.contains(key) || MIXIN_CONFIG_IGNORED_KEYS.contains(key)) {
                     continue;
@@ -1244,21 +1380,21 @@ public final class FabricConverter {
          */
         private void loadRefMapFile(String entry, String configEntry) {
             if (!jar.has(entry)) {
-                unmapped.add(new UmIr.UnmappedDeclaration(
-                        "mixinConfig.refmap (" + configEntry + ")",
-                        configEntry + "#/refmap",
-                        "声明的 refmap \"" + entry + "\" 不在制品里：命名成员没有映射表可用，"
-                                + "能解析的照旧解析，解析不了的由预检以能力缺口出码"));
+                refuseModDefect(
+                        "Mixin 配置 " + configEntry + " 声明的 refmap 文件 \"" + entry + "\" 不在制品里："
+                        + "写明了映射表却不带，选择器会落到没有映射的名字上，这里拒绝而不是带着错目标继续",
+                        List.of(configEntry + "#/refmap", entry),
+                        Refusals.MOD_METADATA_MISSING);
                 return;
             }
             try {
                 activeRefMap = RefMap.parse(jar.requireEntry(entry));
                 if (activeRefMap.mapsToSrgOnly()) {
-                    unmapped.add(new UmIr.UnmappedDeclaration(
+                    unsupportedMetadataKey(
                             "mixinConfig.refmap-srg (" + configEntry + ")",
                             configEntry + "#/refmap",
                             "refmap \"" + entry + "\" 把成员映射到 SRG 命名空间（m_…/f_…），"
-                                    + "本加载器暂无 SRG↔intermediary 投影：这些选择器原样保留，不猜也不拒"));
+                            + "本加载器暂无 SRG↔intermediary 投影：这些选择器原样保留，不猜也不拒");
                 }
             } catch (java.io.IOException | RuntimeException unreadable) {
                 refuseModDefect(
@@ -1452,27 +1588,6 @@ public final class FabricConverter {
             return Comparator.comparing(UmIr.Origin::loader)
                     .thenComparing(UmIr.Origin::path)
                     .thenComparing(UmIr.Origin::pointer);
-        }
-
-        /**
-         * {@code injectors.defaultRequire > 1}：Mixin 要求每条注入至少匹配 N 处，而 UMIR v1 的 required
-         * 布尔槽装不下计数要求。在强制点（按匹配数核对）上线前拒绝，以免「模组要两处、我们只注了一处」
-         * 这种静默少做——把它当 required=true 放过去，运行期没有任何码会报。
-         *
-         * <p>这是**过渡码**：L4 的 {@code INJECTION_REQUIRE_COUNT_UNMET} 落地、IR 的 requiredCount 承载
-         * 计数之后，{@code MIXIN_REQUIRE_COUNT_UNSUPPORTED} 必须不再产出（退役或留作兜底由主导者定）。
-         */
-        private void refuseRequireCount(String configEntry, int carried) {
-            LoadRefusal refusal = Refusals.capabilityGap(
-                    "fabric-converter",
-                    "UMIR v1 的 required 布尔槽装不下计数要求，强制点上线前拒绝而不是静默少做",
-                    "CLS-006",
-                    dev.unimute.failure.CapabilityGapCodes.Code.MIXIN_REQUIRE_COUNT_UNSUPPORTED.code(),
-                    jar.fileName(),
-                    "Mixin 配置 " + configEntry + " 的 injectors.defaultRequire=" + carried + " 要求每条注入至少匹配 "
-                            + carried + " 处，而 UMIR v1 的 required 布尔槽装不下计数要求：强制点（按匹配数核对）"
-                            + "上线前按能力缺口拒绝，以免「模组要 " + carried + " 处、我们只注了一处」这种静默少做");
-            throw new ModDefectSignal(refusal);
         }
 
         private void refuseModDefect(String detail, List<String> locations, String code) {

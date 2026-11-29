@@ -7,6 +7,7 @@ import dev.unimute.convert.DescriptorVersion;
 import dev.unimute.convert.GapLedger;
 import dev.unimute.convert.MemberNamespace;
 import dev.unimute.convert.MixinClassReader;
+import dev.unimute.convert.MixinVersion;
 import dev.unimute.convert.RefMap;
 import dev.unimute.convert.member.MemberAnnotations;
 import dev.unimute.convert.SourceJar;
@@ -142,12 +143,25 @@ public final class ForgeConverter {
 
     /** {@code [[mixins]]} 之外可映射的 Mixin 配置键；{@code client} / {@code server} 是额外的 Mixin 类清单。 */
     private static final Set<String> MIXIN_CONFIG_SUPPORTED_KEYS =
-            Set.of("package", "mixins", "client", "server", "required", "injectors", "refmap");
+            Set.of("package", "mixins", "client", "server", "required", "injectors", "refmap",
+                    "priority", "mixinPriority", "setSourceFile", "minVersion", "compatibilityLevel", "plugin");
 
     private static final List<String> MIXIN_CLASS_LISTS = List.of("mixins", "client", "server");
 
     /** 对 UMIR v1 语义无影响的 Mixin 配置元数据键：不改变注入目标集合。 */
-    private static final Set<String> MIXIN_CONFIG_IGNORED_KEYS = Set.of("compatibilityLevel", "minVersion");
+    private static final Set<String> MIXIN_CONFIG_IGNORED_KEYS =
+            Set.of("verbose", "setSourceFile");
+    /**
+     * 有语义但我们没有槽位的 Mixin 配置排序键：{@code priority}（配置级权重）与 {@code mixinPriority}
+     * （同一目标类上多个 mixin 的应用顺序），上游缺省都是 1000。
+     *
+     * <p>口径：**读它并校验取值**（不是整数就是配置写坏，拒绝），但**不写进 {@code ignoredKeys}**——
+     * 那栏的语义是「我们没认、丢了」，把读了的键写进去等于在台账里留一句假话。
+     * 排序真正生效要等 IR 加槽位（L3 在做：`MixinConfig.priority` / `mixinPriority`，缺省 1000），
+     * 槽位落地后这里把值填进去，读取点已经在。
+     */
+    private static final Set<String> MIXIN_CONFIG_ORDERING_KEYS = Set.of("priority", "mixinPriority");
+
 
     private static final String DEPENDENCIES_PREFIX = "dependencies.";
 
@@ -826,6 +840,7 @@ public final class ForgeConverter {
             }
             JsonNode config = readMixinConfig(configEntry);
             rejectUnsupportedMixinKeys(config, configEntry);
+            readMixinVersionGates(config, configEntry);
 
             JsonNode packageNode = config.get("package");
             if (packageNode == null || !packageNode.isTextual() || packageNode.asText().isBlank()) {
@@ -844,11 +859,13 @@ public final class ForgeConverter {
             }
             mixinClasses.sort(Comparator.comparing(UmIr.MixinClass::className)
                     .thenComparing(UmIr.MixinClass::classEntry));
+            int requiredCount = resolveRequiredCount(config, configEntry);
             mixins.add(new UmIr.MixinConfig(
                     configEntry,
                     configEntry,
                     packageName,
                     required,
+                    requiredCount,
                     ignoredKeys(config),
                     List.copyOf(mixinClasses),
                     new UmIr.Origin(SOURCE_LOADER, configEntry, declaredPointer)));
@@ -867,10 +884,19 @@ public final class ForgeConverter {
         }
 
         /**
-         * required 的取值优先级：配置自身的 {@code required} &gt; {@code injectors.defaultRequire} &gt; true。
-         * 没有显式声明时等价于 Mixin 的默认值（required=true、defaultRequire=1）。
+         * required 只有配置自己写的那一个来源：上游 {@code MixinConfig#requiredValue} 是装箱的
+         * {@code Boolean}（{@code MixinConfig.java:271}），解析时
+         * {@code this.required = this.requiredValue != null && this.requiredValue.booleanValue() && …}
+         * （{@code MixinConfig.java:467}）——**键不存在就是 false**。写反的代价是配置级误杀：
+         * 把「没写」读成 true，等于让每个没写这个键的配置都变成「必须生效」，其中任何一处 target
+         * 解析不到都会硬拒整件制品。
+         *
+         * <p>{@code injectors.defaultRequire} 是**另一个字段**（每条注入至少匹配几处，见
+         * {@link #resolveRequiredCount}），不折进这里：前者讲「目标类缺席时跳过整个配置」，
+         * 后者讲「目标类在、注入点零匹配要不要报错」。
          */
         private boolean resolveRequired(JsonNode config, String configEntry) {
+            boolean required = false;
             JsonNode declared = config.get("required");
             if (declared != null) {
                 if (!declared.isBoolean()) {
@@ -879,9 +905,8 @@ public final class ForgeConverter {
                             "Mixin 配置 " + configEntry + " 的 required 必须是布尔值",
                             List.of(configEntry + "#/required"));
                 }
-                return declared.asBoolean();
+                required = declared.asBoolean();
             }
-            boolean required = true;
             JsonNode injectors = config.get("injectors");
             if (injectors != null) {
                 if (!injectors.isObject()) {
@@ -890,26 +915,117 @@ public final class ForgeConverter {
                             "Mixin 配置 " + configEntry + " 的 injectors 必须是对象",
                             List.of(configEntry + "#/injectors"));
                 }
-                JsonNode defaultRequire = injectors.get("defaultRequire");
-                if (defaultRequire != null) {
-                    if (!defaultRequire.isIntegralNumber()) {
-                        refuseModDefect(
-                                "MIXIN_CONFIG_INVALID",
-                                "Mixin 配置 " + configEntry + " 的 injectors.defaultRequire 必须是整数",
-                                List.of(configEntry + "#/injectors/defaultRequire"));
-                    }
-                    required = defaultRequire.asInt() != 0;
-                }
                 for (String key : asMap(injectors).keySet()) {
                     if (!"defaultRequire".equals(key)) {
-                        unmapped.add(new UmIr.UnmappedDeclaration(
+                        unsupportedMetadataKey(
                                 "mixinConfig.injectors." + key + " (" + configEntry + ")",
                                 configEntry + "#/injectors/" + key,
-                                "injectors 的逐注解覆盖没有 v1 等价表达；只有 defaultRequire 被承载为配置级 required"));
+                                "injectors 的逐注解覆盖（按注解改写 defaultRequire）没有 v1 等价表达");
                     }
                 }
             }
             return required;
+        }
+
+        /**
+         * {@code injectors.defaultRequire}：**每条注入至少匹配几处**，上游缺省 0（没有计数要求，
+         * 见 {@code MixinConfig.java} 的 {@code defaultRequireValue}）。落在
+         * {@link UmIr.MixinConfig#requiredCount()}，与 {@code required} 互不折算。
+         *
+         * <p>任何非负值都**原样承载**（上游语义就是「至少匹配 N 处」）：{@code >1} 曾由
+         * {@code MIXIN_REQUIRE_COUNT_UNSUPPORTED} 拒绝，那是 IR 还没有 {@code requiredCount} 槽位时的过渡码；
+         * 槽位与 {@code InjectionEngine.apply(..., requiredCount)} 都已就位，按主导者 2026-11-29 的决定退役。
+         */
+        private int resolveRequiredCount(JsonNode config, String configEntry) {
+            return java.util.Optional.ofNullable(config.get("injectors"))
+                    .filter(JsonNode::isObject)
+                    .map(injectors -> injectors.get("defaultRequire"))
+                    .map(declared -> requireCountOf(declared, configEntry))
+                    .orElse(0);
+        }
+
+        /** 读出来的计数要求：非整数是配置写坏（拒绝并点名键），负数按上游「用默认值」折成 0。 */
+        private int requireCountOf(JsonNode declared, String configEntry) {
+            if (!declared.isIntegralNumber()) {
+                    refuseModDefect(
+                            "MIXIN_CONFIG_INVALID",
+                            "Mixin 配置 " + configEntry + " 的 injectors.defaultRequire 必须是整数",
+                            List.of(configEntry + "#/injectors/defaultRequire"));
+            }
+            return Math.max(declared.asInt(), 0);
+        }
+
+        /**
+         * 三条「上游会因此跳过或改写、我们照旧应用」的声明：{@code minVersion}、{@code compatibilityLevel}、
+         * {@code plugin}。
+         *
+         * <p>上游自身 Mixin 版本低于 {@code minVersion} 时**跳过整个配置**；{@code plugin} 的
+         * {@code shouldApplyMixin}/{@code shouldApplyEnvironment} 决定哪些 mixin 真正应用；
+         * {@code compatibilityLevel} 约束注入后字节码的目标级别。我们三条都不判定，照配置全文应用——
+         * 那不是「已经支持」，所以逐条记缺口键（我方债），也不写进 {@code ignoredKeys}
+         * （那一栏的语义是「没认出来、丢了」，而这三个我们认了、只是照旧应用）。
+         */
+        private void readMixinVersionGates(JsonNode config, String configEntry) {
+            JsonNode minVersion = config.get("minVersion");
+            if (minVersion != null) {
+                if (!minVersion.isTextual()) {
+                    refuseModDefect(
+                            "MIXIN_CONFIG_INVALID",
+                            "Mixin 配置 " + configEntry + " 的 minVersion 必须是版本字符串",
+                            List.of(configEntry + "#/minVersion"));
+                }
+                String declared = minVersion.asText();
+                java.util.Optional<Boolean> exceeds = MixinVersion.exceedsImplemented(declared);
+                if (exceeds.isEmpty()) {
+                    refuseModDefect(
+                            "MIXIN_CONFIG_INVALID",
+                            "Mixin 配置 " + configEntry + " 的 minVersion \"" + declared + "\" 不是可比较的版本串（形如 0.8.5）",
+                            List.of(configEntry + "#/minVersion"));
+                } else if (exceeds.get()) {
+                    unsupportedMetadataKey(
+                            "mixinConfig.minVersion (=" + declared + ") (" + configEntry + ")",
+                            configEntry + "#/minVersion",
+                            "制品要求 Mixin 至少 " + declared + "，我们自报 " + MixinVersion.IMPLEMENTED
+                                    + "：上游会跳过整个配置，我们照旧应用（能力缺口）");
+                }
+            }
+            JsonNode compatibility = config.get("compatibilityLevel");
+            if (compatibility != null) {
+                if (!compatibility.isTextual()) {
+                    refuseModDefect(
+                            "MIXIN_CONFIG_INVALID",
+                            "Mixin 配置 " + configEntry + " 的 compatibilityLevel 必须是 JAVA_<n> 形态的字符串",
+                            List.of(configEntry + "#/compatibilityLevel"));
+                }
+                java.util.OptionalInt level = MixinVersion.compatibilityLevel(compatibility.asText());
+                if (level.isEmpty()) {
+                    refuseModDefect(
+                            "MIXIN_CONFIG_INVALID",
+                            "Mixin 配置 " + configEntry + " 的 compatibilityLevel \"" + compatibility.asText() + "\" 不是 JAVA_<n> 形态",
+                            List.of(configEntry + "#/compatibilityLevel"));
+                } else if (MixinVersion.aboveTargetLevel(level.getAsInt())) {
+                    unsupportedMetadataKey(
+                            "mixinConfig.compatibilityLevel (=" + compatibility.asText() + ") ("
+                                    + configEntry + ")",
+                            configEntry + "#/compatibilityLevel",
+                            "上游按该级别约束注入字节码的目标版本，我们不施加（目标 MC 1.20.1 = Java 17）");
+                }
+            }
+            JsonNode plugin = config.get("plugin");
+            if (plugin != null) {
+                if (!plugin.isTextual()) {
+                    refuseModDefect(
+                            "MIXIN_CONFIG_INVALID",
+                            "Mixin 配置 " + configEntry + " 的 plugin 必须是插件类名的字符串",
+                            List.of(configEntry + "#/plugin"));
+                }
+                unsupportedMetadataKey(
+                        "mixinConfig.plugin (=" + plugin.asText() + ") (" + configEntry + ")",
+                        configEntry + "#/plugin",
+                        "配置声明了 Mixin 插件 " + plugin.asText()
+                                + "：它的 shouldApplyMixin/shouldApplyEnvironment 会决定哪些 mixin 应用，"
+                                + "本加载器不调用插件，按配置全文应用");
+            }
         }
 
         private List<String> ignoredKeys(JsonNode config) {
@@ -969,15 +1085,37 @@ public final class ForgeConverter {
         }
 
         private void rejectUnsupportedMixinKeys(JsonNode config, String configEntry) {
+            for (String orderingKey : MIXIN_CONFIG_ORDERING_KEYS) {
+                if (config.has(orderingKey) && !config.get(orderingKey).isIntegralNumber()) {
+                    refuseModDefect("MIXIN_CONFIG_INVALID",
+                            "Mixin 配置 " + configEntry + " 的 " + orderingKey + " 必须是整数（上游缺省 1000），实际 \""
+                                    + config.get(orderingKey).asText() + "\"：读不出来就没法按上游顺序应用",
+                            List.of(configEntry + "#/" + orderingKey));
+                }
+            }
+
+            // 排序键：值读出来校验过，但 IR 还没有槽位 → 记缺口（我方债）。槽位落地后这里换成读值，
+            // 同时删掉这条产出点；在那之前不许把它塞进 ignoredKeys（那一栏是「没认出来、丢了」）。
+            for (String orderingKey : MIXIN_CONFIG_ORDERING_KEYS) {
+                if (config.has(orderingKey) && config.get(orderingKey).isIntegralNumber()) {
+                    unsupportedMetadataKey(
+                            "mixinConfig." + orderingKey + " (=" + config.get(orderingKey).asInt() + ") ("
+                                    + configEntry + ")",
+                            configEntry + "#/" + orderingKey,
+                            "配置排序权重：UMIR v1 的 MixinConfig 还没有该槽位，本次按上游缺省 1000 处理（能力缺口）");
+                }
+            }
+
+
             for (Map.Entry<String, JsonNode> field : asMap(config).entrySet()) {
                 if (MIXIN_CONFIG_SUPPORTED_KEYS.contains(field.getKey())
                         || MIXIN_CONFIG_IGNORED_KEYS.contains(field.getKey())) {
                     continue;
                 }
-                unmapped.add(new UmIr.UnmappedDeclaration(
+                unsupportedMetadataKey(
                         "mixinConfig." + field.getKey() + " (" + configEntry + ")",
                         configEntry + "#/" + field.getKey(),
-                        "v1 未映射的 Mixin 配置键：该键不在白名单内，无法判定它对注入目标集合没有影响"));
+                        "v1 未映射的 Mixin 配置键：该键不在白名单内，无法判定它对注入目标集合没有影响");
             }
         }
 
@@ -1025,21 +1163,21 @@ public final class ForgeConverter {
         /** 装载一份 refmap；写明了却不带要留痕，约定找到的不带就跳过。 */
         private void loadRefMapFile(String entry, String configEntry) {
             if (!jar.has(entry)) {
-                unmapped.add(new UmIr.UnmappedDeclaration(
-                        "mixinConfig.refmap (" + configEntry + ")",
-                        configEntry + "#/refmap",
-                        "声明的 refmap \"" + entry + "\" 不在制品里：命名成员没有映射表可用，"
-                                + "能解析的照旧解析，解析不了的由预检以能力缺口出码"));
+                refuseModDefect(
+                        Refusals.MOD_METADATA_MISSING,
+                        "Mixin 配置 " + configEntry + " 声明的 refmap 文件 \"" + entry + "\" 不在制品里："
+                        + "写明了映射表却不带，选择器会落到没有映射的名字上，这里拒绝而不是带着错目标继续",
+                        List.of(configEntry + "#/refmap", entry));
                 return;
             }
             try {
                 activeRefMap = RefMap.parse(jar.requireEntry(entry));
                 if (activeRefMap.mapsToSrgOnly()) {
-                    unmapped.add(new UmIr.UnmappedDeclaration(
+                    unsupportedMetadataKey(
                             "mixinConfig.refmap-srg (" + configEntry + ")",
                             configEntry + "#/refmap",
                             "refmap \"" + entry + "\" 把成员映射到 SRG 命名空间（m_…/f_…），"
-                                    + "本加载器暂无 SRG↔intermediary 投影：这些选择器原样保留，不猜也不拒"));
+                            + "本加载器暂无 SRG↔intermediary 投影：这些选择器原样保留，不猜也不拒");
                 }
             } catch (java.io.IOException | RuntimeException unreadable) {
                 refuseModDefect(
@@ -1236,6 +1374,12 @@ public final class ForgeConverter {
                     List.copyOf(sortedMixins),
                     List.copyOf(sortedDependencies),
                     List.copyOf(sortedUnmapped));
+        }
+
+        /** 未承载的元数据键：进缺口台账（我方债），不挤压 {@code unmappedDeclarations}。 */
+        private void unsupportedMetadataKey(String declaration, String pointer, String detail) {
+            metadataKeys.add(declaration);
+            unmapped.add(new UmIr.UnmappedDeclaration(declaration, pointer, detail));
         }
 
         private void refuseModDefect(String code, String detail, List<String> locations) {

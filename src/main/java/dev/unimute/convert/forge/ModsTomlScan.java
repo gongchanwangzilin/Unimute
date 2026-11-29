@@ -219,6 +219,8 @@ final class ModsTomlScan {
         private final Map<String, Integer> owners = new TreeMap<>();
 
         private Kind kind = Kind.TOP_LEVEL;
+        /** 表头本身写坏了（不是「我们不支持这块」）：归因不同，到这里只为把两种形态分开。 */
+        private boolean headerBroken;
         private String name = "";
         private boolean arrayOfTables;
         private int startLine = 1;
@@ -338,8 +340,15 @@ final class ModsTomlScan {
             } else if (kind == Kind.ACCESS_TRANSFORMERS) {
                 unmapped.add(new UmIr.UnmappedDeclaration(header(), pointer(), ACCESS_TRANSFORMERS_REASON));
             } else if (kind == Kind.UNSUPPORTED) {
-                unmapped.add(new UmIr.UnmappedDeclaration(header(), pointer(), unsupportedReason()));
+                // 整块未承载的表是「上游有这个语义、我们没实现」= 缺口（我方债），继续加载。
+                // 坏表头不是这一族：它已经记了 *_METADATA_INVALID，那块按制品缺陷走。
+                if (headerBroken) {
+                    unmapped.add(new UmIr.UnmappedDeclaration(header(), pointer(), unsupportedReason()));
+                } else {
+                    unsupportedMetadataKey(header(), pointer(), unsupportedReason());
+                }
             }
+            headerBroken = false;
             kind = Kind.TOP_LEVEL;
             fields = new TreeMap<>();
         }

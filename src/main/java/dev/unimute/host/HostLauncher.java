@@ -246,7 +246,17 @@ public final class HostLauncher {
         // 落地挂在这里而不是 launch 末尾：入口点刚跑完、引导已过，正是延迟项能落进原版注册表的那一格。
         java.util.concurrent.atomic.AtomicReference<RegistryBridge.Summary> registry =
                 new java.util.concurrent.atomic.AtomicReference<>(binding.survey());
-        RegistryBridge.armAfterEntrypoints(() -> registry.set(HostRunner.landNow(binding, loader, out)));
+        // 报告对象先取出来（此时已求值并缓存）：落地那一步要再落一份，而它发生在注入钩子内部，
+        // 那里抛受检异常等于把玩家的初始化打断。
+        LoadReport armedReport = resolvedReport();
+        Set<String> armedModIds = Set.copyOf(planned.modIds());
+        RegistryBridge.armAfterEntrypoints(() -> {
+            RegistryBridge.Summary landed = HostRunner.landNow(binding, loader, out);
+            registry.set(landed);
+            // 落地之后再落一份 phase=loaded：落地之前的快照必然 registered=0，
+            // 没有这一份，「落地到底发生没发生」在文件里与日志里都没有证据。
+            writeReport(gameArgs, armedReport, armedModIds, out, LoadReportWriter.Phase.LOADED, landed);
+        });
         RegistryBridge.Summary survey = announceRegistrySurvey(binding, out);
         GameCrashReport.Context crashContext = new GameCrashReport.Context(
                 String.join(",", planned.modIds()),

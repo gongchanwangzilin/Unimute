@@ -128,6 +128,46 @@ class GameLandingTest {
     }
 
     /**
+     * 没有任何可落地项时，落地那一行照样要打：{@code registered=0 landing=done} 是「跑过落地、没有条目」。
+     *
+     * <p>它与「没跑落地」（{@code landing=pending}）是两件不同的事，日志里必须能分开——否则第七次启动
+     * 只看得见 {@code registered=0}，读的人分不清是我们没落地还是探针没注册。
+     */
+    @Test
+    void landingPrintsItsOwnLineEvenWhenNothingWasRegistered(@TempDir Path directory) throws IOException {
+        Path jar = jar(directory, Map.of(PROBE_ENTRY, plainProbeClass()));
+        List<UmIr.Mod> mods = List.of(mod());
+        Map<String, Path> jars = Map.of("probemod.jar", jar);
+        Map<String, ModClassLoader> loaders = loader(jar);
+        try {
+            HostRunner.GameBinding binding = bind(mods, jars, loaders);
+            assertTrue(binding.survey().line().contains("landing=pending"),
+                    "落地之前那一行必须是 landing=pending: " + binding.survey().line());
+
+            ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+            List<RegistryBridge.Summary> after = new ArrayList<>();
+            try (PrintStream out = new PrintStream(buffer, true, StandardCharsets.UTF_8)) {
+                RegistryBridge.armAfterEntrypoints(() -> after.add(HostRunner.landNow(
+                        binding, GameLandingTest.class.getClassLoader(), out::println)));
+                HostRunner.deferEntrypoints(
+                        mods, loaders, new EntrypointInvoker(NeoForgeEntrypointArguments.declared()), out::println);
+                assertTrue(PendingEntrypoints.triggerFromBootstrap(), "夹具的入口点必须真的跑起来");
+                PendingEntrypoints.reset();
+            }
+
+            assertEquals(1, after.size(), "落地只该跑一次");
+            String line = after.get(0).line();
+            assertTrue(line.contains("landing=done"), "落地之后那一行必须是 landing=done: " + line);
+            assertTrue(line.contains("registered=0"), "没有延迟项时条数就是 0，这一行照样要打: " + line);
+            assertTrue(line.contains("path=game"), "游戏内路径的落地行不能标成命令行: " + line);
+            assertTrue(buffer.toString(StandardCharsets.UTF_8).contains(line),
+                    "这一行必须原样出现在输出里（界面与报告读同一行）");
+        } finally {
+            close(loaders);
+        }
+    }
+
+    /**
      * {@code ids=} 能独立复核：它列的是真的落地条目，不是条数换一种写法。
      *
      * <p>为什么要有这一条：只给条数的话，读日志的人无法区分「三条真的进了注册表」与「我们数了三下」。
@@ -272,6 +312,26 @@ class GameLandingTest {
         }
         Label done = new Label();
         body.visitLabel(done);
+        body.visitInsn(Opcodes.RETURN);
+        body.visitMaxs(0, 0);
+        body.visitEnd();
+        writer.visitEnd();
+        return writer.toByteArray();
+    }
+
+    /** 不碰注册桥的入口点：用来验「跑过落地、没有条目」这一格。 */
+    private static byte[] plainProbeClass() {
+        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+        writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER, PROBE, null, "java/lang/Object", null);
+        MethodVisitor init = writer.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
+        init.visitCode();
+        init.visitVarInsn(Opcodes.ALOAD, 0);
+        init.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false);
+        init.visitInsn(Opcodes.RETURN);
+        init.visitMaxs(0, 0);
+        init.visitEnd();
+        MethodVisitor body = writer.visitMethod(Opcodes.ACC_PUBLIC, "onInitialize", "()V", null, null);
+        body.visitCode();
         body.visitInsn(Opcodes.RETURN);
         body.visitMaxs(0, 0);
         body.visitEnd();

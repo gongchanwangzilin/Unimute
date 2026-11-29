@@ -169,6 +169,66 @@ public final class ModsButton {
         System.out.println("unimute ui mods button row=realms split=" + half + "+" + (width - half)
                 + " anchor=" + anchor.how() + " x=" + x + " y=" + y + " h=" + height
                 + " anchor_x=" + (x + half));
+        if (selftestRequested()) {
+            selfTestMods(mods);
+        }
+    }
+
+    /**
+     * 自证开关：{@code -Dunimute.ui.selftest=mods}。
+     *
+     * <p>dev-only：只影响这一次启动的日志与一次屏幕切换，不开时行为一字不变。
+     */
+    public static final String SELFTEST_PROPERTY = "unimute.ui.selftest";
+
+    private static boolean selftestRequested() {
+        return "mods".equals(System.getProperty(SELFTEST_PROPERTY, ""));
+    }
+
+    /**
+     * 自证：**不靠鼠标**把按钮自己的动作走一遍，然后打一行结局。
+     *
+     * <p>为什么需要它：Windows 的前台锁会让 {@code SetForegroundWindow} 静默失败，GLFW 收不到鼠标事件，
+     * 于是「按钮在、{@code bound=true}、屏也对，但点击永远进不来」——2026-11-30 实测两次。
+     * 用坐标猜像素验不了这个入口，而「点得开」是产品判断，不能只靠夹具。
+     *
+     * <p>它**不新开一条打开逻辑**：直接调控件身上那一个 {@code PressAction}，与玩家点它时走的是同一条
+     * （按钮 → 接口方法 → 我们的代理 → {@code openMods} → {@code ModsScreen.open}）。
+     * 没开开关时行为一字不变。
+     */
+    private static void selfTestMods(Object widget) {
+        try {
+            Object action = requiredField(widget, "field_22767");
+            Method press = pressMethod(action.getClass());
+            press.invoke(action, press.getParameterCount() == 0 ? new Object[0] : new Object[] {widget});
+        } catch (ReflectiveOperationException | RuntimeException failed) {
+            // 失败也走同一个出口（reportDefect），只是行首是自证那一句：闸门认这个名字，
+            // 自证失败就不会退化成一行没人管的 println。
+            reportDefect("unimute ui selftest=mods action=openMods code=" + BUILD_FAILED
+                    + " detail=自证调用失败（" + failed + "）");
+            return;
+        }
+        int rows = ModsScreen.lastOpenedRows();
+        String code = ModsScreen.lastUnavailableCode();
+        if (rows >= 0) {
+            System.out.println("unimute ui selftest=mods action=openMods rows=" + rows);
+            return;
+        }
+        System.out.println("unimute ui selftest=mods action=openMods code="
+                + (code == null ? BUILD_FAILED : code) + " detail=模组屏没有打开成，原因见上一行");
+    }
+
+    /** {@code PressAction} 上那个唯一的抽象方法（零参或一参，形参能收这个控件）。 */
+    private static Method pressMethod(Class<?> proxyType) {
+        for (Class<?> face : proxyType.getInterfaces()) {
+            for (Method method : face.getMethods()) {
+                if (method.isDefault() || java.lang.reflect.Modifier.isStatic(method.getModifiers())) {
+                    continue;
+                }
+                return method;
+            }
+        }
+        throw new IllegalStateException(BUILD_FAILED + ": " + proxyType.getName() + " 上没有 PressAction 的抽象方法");
     }
 
     /**

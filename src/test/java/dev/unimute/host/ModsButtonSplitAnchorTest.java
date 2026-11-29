@@ -141,6 +141,38 @@ class ModsButtonSplitAnchorTest {
                 "文本读不出来时仍要按行找锚点，不许因此不装按钮: " + stdout);
     }
 
+    /**
+     * 自证开关：{@code -Dunimute.ui.selftest=mods} 打开时，装完按钮直接走一遍按钮自己的动作，
+     * 打一行结局——不靠鼠标，也不新开一条打开逻辑。
+     *
+     * <p>夹具里没有模组屏那套类，所以这一档必然打 {@code code=…}；判据是「开关真的接上了、
+     * 且失败也留在我们自己的码里」，而不是「它打开成功了」。
+     */
+    @Test
+    void selftestSwitchWalksTheSameAction(@TempDir Path directory) throws Exception {
+        String previous = System.getProperty(ModsButton.SELFTEST_PROPERTY);
+        System.setProperty(ModsButton.SELFTEST_PROPERTY, "mods");
+        String stdout;
+        try {
+            stdout = install(directory, List.of(
+                    new Spec("单人游戏", 100, 80, 200, 20),
+                    new Spec("Minecraft Realms", 100, 180, 200, 20)));
+        } finally {
+            if (previous == null) {
+                System.clearProperty(ModsButton.SELFTEST_PROPERTY);
+            } else {
+                System.setProperty(ModsButton.SELFTEST_PROPERTY, previous);
+            }
+        }
+
+        assertTrue(stdout.contains("unimute ui click label=Mods action=openMods screen="),
+                "自证必须走玩家点击那一条（先有点击行，才有打开）: " + stdout);
+        assertTrue(stdout.contains("unimute ui selftest=mods action=openMods"),
+                "开了开关必须打一行自证结局: " + stdout);
+        assertTrue(stdout.contains("code=") || stdout.contains("rows="),
+                "自证行必须给出结局（行数或码），不许只说跑过: " + stdout);
+    }
+
     /** 把夹具装进宿主加载器后调 {@link ModsButton#install()}，返回它打到 stdout 的内容。 */
     private static String install(Path directory, List<Spec> buttons) throws Exception {
         return install(directory, buttons, true);

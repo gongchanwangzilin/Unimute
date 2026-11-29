@@ -6,10 +6,10 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Iterator;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -27,43 +27,61 @@ import java.util.TreeSet;
  * <p>为什么要有这个类型：命名空间与版本现在是散在代码里的字面量（{@code MOJMAP}／{@code INTERMEDIARY} 常量、
  * {@code "intermediary"} 字符串、{@code mappings/mappings.tiny} 路径、版本表里的 {@code 1.20.1}／{@code 47.x}）。
  * 每加一个版本就要改一处 {@code if}，这正是「加版本要不要改转换层的形状」这条判据要否掉的东西。
- * 档案把这些写死的值收进数据，消费方只认档案。
  *
- * <p>九个槽位，每个对应一处现存写死：
+ * <p>十个键：
  *
  * <ul>
  *   <li>{@code id} —— 档案自己的身份，进索引产物指纹（消费方读到的档案与产物携带的档案不一致要拒）。</li>
  *   <li>{@code minecraftVersion} —— 这个档案服务哪个 Minecraft 版本。</li>
- *   <li>{@code artifactNamespace} —— 制品侧：模组 jar 里字节码用的那套写法。</li>
+ *   <li>{@code artifactNamespaces} —— <b>格式 → 制品侧命名空间</b>。制品字节码用哪套写法取决于它是哪种格式的制品，
+ *       不是版本的一个属性：1.20.1 上 Forge／NeoForge 制品是 mojmap，Fabric 制品是 intermediary。
+ *       一个字符串装不下这三条，做成映射就不需要消费方各写一个 if 去挑。</li>
  *   <li>{@code runtimeNamespace} —— 我们侧：宿主索引与注入落点用的那套写法。</li>
- *   <li>{@code runtimeRemap} —— 「制品名 → 运行期名」这一步要不要跑。{@code REQUIRED}／{@code DISABLED}，
- *       没有第三种：含糊的中间态会让「没换」看起来像「换完了」。</li>
+ *   <li>{@code runtimeRemap} —— 「制品名 → 运行期名」这一步要不要跑。{@code REQUIRED}／{@code DISABLED}，没有第三种。</li>
  *   <li>{@code sources} —— 映射表来源，按「从哪侧到哪侧」命名（{@code official->intermediary}），不按文件名。</li>
  *   <li>{@code identityAliases} —— 可以当同一个空间对待的命名空间（靠 {@code sources} 里的表互相归位）。</li>
- *   <li>{@code loaderVersionLines} —— 本档案对应的加载器版本线（{@code forge} → {@code 47}）。它回答的是
- *       「这个 Minecraft 版本落在上游哪条线上」，用来把制品声明的版本区间落到本档案上；
- *       具体答哪一号仍由契约的版本表决定，这里不存第二份号。</li>
- *   <li>{@code formats} —— 本档案能遇到的制品格式：每种格式的描述符条目名与加载器 API 包前缀。
- *       没有这一槽，转换层只能按版本写 {@code if} 决定读哪份描述符。</li>
+ *   <li>{@code namespaceTiers} —— 定位目标命名空间的优先级：先问制品自带的 refmap（{@link #TIER_ARTIFACT_REFMAP}），
+ *       没有再按格式取（{@link #TIER_FORMAT}）。这一档是声明「存在」，不是在这类里实现 refmap 解析。</li>
+ *   <li>{@code loaderVersionLines} —— <b>加载器 → 契约版本表的键</b>（{@code forge} → {@code identityKey "forge"}）。
+ *       这一格**不存号**：号在 {@code contracts/version-identity.json} 里，档案只说「取哪一条」。
+ *       两处各存一份号必然出现「身份答 47.4.28、区间按别的号比」。</li>
+ *   <li>{@code formats} —— 本档案能遇到的制品格式：认哪份描述符、它的 API 类型在哪些包前缀下。</li>
  * </ul>
  *
- * <p>诚实性约定：{@code REQUIRED} 的档案必须给齐 {@code sources}、{@code loaderVersionLines}、{@code formats}，
- * 缺一即构造失败——空表和「这个版本没有这条线」在类型上分不开，所以不许静默空着跑。
- * {@code DISABLED} 的占位档案反过来：不许带映射表，且必须与制品侧同名；
- * 它空着的槽位由 {@link #emptySlots()} 点名，报表可以直接印「本档案未填：…」，而不是把空当「没有」。
+ * <p>构造期执行的约定（每一条都是「消费方读不到就会猜」的那一格）：
  *
- * <p>范围：本类只描述数据，不解析映射表、不读字节码。谁在什么时候建投影仍由装配点决定。
+ * <ul>
+ *   <li>{@code artifactNamespaces} 与 {@code formats} 的键集必须完全相同——有格式没命名空间，消费方无法回答这格式用什么名字；</li>
+ *   <li>{@code REQUIRED} 的档案：{@code sources}／{@code loaderVersionLines}／{@code formats}／{@code identityAliases} 不许为空，
+ *       且每个目标命名空间（制品侧的值 + 运行期）都要有一张以它为目标的表，否则投影走不到；</li>
+ *   <li>{@code DISABLED} 的档案：不许带映射表，制品侧（凡是声明了的）必须与运行期同名；</li>
+ *   <li>同一个加载器只能有一条版本线，两条就是消费方得替你选。</li>
+ * </ul>
+ *
+ * <p>范围：本类只描述数据，不解析映射表、不读字节码、不读契约文件。谁在什么时候建投影由装配点决定。
  */
 public record MappingProfile(
         String id,
         String minecraftVersion,
-        String artifactNamespace,
+        Map<String, String> artifactNamespaces,
         String runtimeNamespace,
         RuntimeRemap runtimeRemap,
         Map<String, MappingSource> sources,
         Set<String> identityAliases,
+        List<String> namespaceTiers,
         List<LoaderVersionLine> loaderVersionLines,
         Map<String, ArtifactFormat> formats) {
+
+    /** 目标命名空间取自制品的 refmap（最高优先；档案只声明有这一档）。 */
+    public static final String TIER_ARTIFACT_REFMAP = "artifact-refmap";
+
+    /** 目标命名空间取自制品格式（{@link #artifactNamespaces}）。 */
+    public static final String TIER_FORMAT = "format";
+
+    private static final Set<String> KNOWN_TIERS = Set.of(TIER_ARTIFACT_REFMAP, TIER_FORMAT);
+
+    /** 契约版本表里「本次运行是哪个 Minecraft」的那一条，{@code REQUIRED} 的档案必须能回答它。 */
+    private static final String MINECRAFT_IDENTITY = "minecraft";
 
     /** 真值与占位的唯一区别：这一步跑不跑。 */
     public enum RuntimeRemap {
@@ -91,11 +109,11 @@ public record MappingProfile(
         }
     }
 
-    /** 本档案落在上游加载器的哪条版本线上。 */
-    public record LoaderVersionLine(String loader, String versionLine) {
+    /** 本档案里某个加载器取哪一条契约版本：{@code loader} 是加载器/格式 id，{@code identityKey} 是契约表里的 id。 */
+    public record LoaderVersionLine(String loader, String identityKey) {
         public LoaderVersionLine {
             loader = requireText(loader, "loaderVersionLines.loader");
-            versionLine = requireText(versionLine, "loaderVersionLines.versionLine");
+            identityKey = requireText(identityKey, "loaderVersionLines.identityKey");
         }
     }
 
@@ -113,90 +131,206 @@ public record MappingProfile(
     }
 
     private static final Comparator<LoaderVersionLine> LINE_ORDER =
-            Comparator.comparing(LoaderVersionLine::loader).thenComparing(LoaderVersionLine::versionLine);
+            Comparator.comparing(LoaderVersionLine::loader).thenComparing(LoaderVersionLine::identityKey);
 
     public MappingProfile {
         id = requireText(id, "id");
         minecraftVersion = requireText(minecraftVersion, "minecraftVersion");
-        artifactNamespace = requireText(artifactNamespace, "artifactNamespace");
         runtimeNamespace = requireText(runtimeNamespace, "runtimeNamespace");
         Objects.requireNonNull(runtimeRemap, "runtimeRemap");
-        Objects.requireNonNull(sources, "sources");
-        Objects.requireNonNull(identityAliases, "identityAliases");
-        Objects.requireNonNull(loaderVersionLines, "loaderVersionLines");
-        Objects.requireNonNull(formats, "formats");
-        Map<String, MappingSource> orderedSources = new TreeMap<>();
-        for (Map.Entry<String, MappingSource> entry : sources.entrySet()) {
+        artifactNamespaces = textMap(artifactNamespaces, "artifactNamespaces");
+        sources = sourceMap(sources);
+        identityAliases = sortedSet(identityAliases, "identityAliases");
+        namespaceTiers = tiers(namespaceTiers);
+        loaderVersionLines = lines(loaderVersionLines);
+        formats = formatMap(formats);
+        if (!artifactNamespaces.keySet().equals(formats.keySet())) {
+            Set<String> onlyNamespace = new TreeSet<>(artifactNamespaces.keySet());
+            onlyNamespace.removeAll(formats.keySet());
+            Set<String> onlyFormat = new TreeSet<>(formats.keySet());
+            onlyFormat.removeAll(artifactNamespaces.keySet());
+            throw new IllegalArgumentException(
+                    "artifactNamespaces 与 formats 的键集必须一致：只有命名空间没有格式 " + onlyNamespace
+                            + "，只有格式没有命名空间 " + onlyFormat + "——两种都让消费方无法回答「这格式用什么名字」");
+        }
+        if (runtimeRemap == RuntimeRemap.REQUIRED) {
+            requireFilledForRealProfile(
+                    artifactNamespaces,
+                    runtimeNamespace,
+                    sources,
+                    identityAliases,
+                    loaderVersionLines,
+                    formats);
+        } else {
+            requireConsistentForDisabled(artifactNamespaces, runtimeNamespace, sources);
+        }
+    }
+
+    /** compact 构造器体里记录的字段还没赋值，校验一律吃参数，不许读 {@code this}。 */
+    private static void requireFilledForRealProfile(
+            Map<String, String> artifactNamespaces,
+            String runtimeNamespace,
+            Map<String, MappingSource> sources,
+            Set<String> identityAliases,
+            List<LoaderVersionLine> loaderVersionLines,
+            Map<String, ArtifactFormat> formats) {
+        if (sources.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "runtimeRemap=required 却没有任何映射表来源：要求重映射就必须说出用哪张表");
+        }
+        if (formats.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "runtimeRemap=required 却没有任何制品格式：转换层只能按版本写 if 决定读哪份描述符");
+        }
+        if (loaderVersionLines.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "runtimeRemap=required 却没有加载器版本线：制品声明的版本区间会落不到这个档案上");
+        }
+        if (identityAliases.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "runtimeRemap=required 却没有命名空间别名：消费方拿到的非运行期写法无处归位");
+        }
+        Set<String> targets = new TreeSet<>(artifactNamespaces.values());
+        targets.add(runtimeNamespace);
+        Set<String> reachable = new TreeSet<>();
+        for (String direction : sources.keySet()) {
+            reachable.add(direction.substring(direction.indexOf("->") + 2));
+        }
+        targets.removeAll(reachable);
+        if (!targets.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "这些命名空间没有对应的映射表可走到：" + targets + "（sources 的目标侧只有 " + reachable
+                            + "）——投影会走到空");
+        }
+        Set<String> keys = new TreeSet<>();
+        for (LoaderVersionLine line : loaderVersionLines) {
+            keys.add(line.identityKey());
+        }
+        if (!keys.contains(MINECRAFT_IDENTITY)) {
+            throw new IllegalArgumentException(
+                    "runtimeRemap=required 却没有声明 " + MINECRAFT_IDENTITY
+                            + " 这条契约版本：档案答不出「本次运行是哪个 Minecraft」");
+        }
+    }
+
+    private static void requireConsistentForDisabled(
+            Map<String, String> artifactNamespaces,
+            String runtimeNamespace,
+            Map<String, MappingSource> sources) {
+        if (!sources.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "runtimeRemap=disabled 却带了 " + sources.size() + " 张映射表：占位档案不许夹带没人会用的数据");
+        }
+        for (Map.Entry<String, String> entry : artifactNamespaces.entrySet()) {
+            if (!entry.getValue().equals(runtimeNamespace)) {
+                throw new IllegalArgumentException(
+                        "runtimeRemap=disabled 却把格式 " + entry.getKey() + " 的制品侧写成 " + entry.getValue()
+                                + "、运行期写成 " + runtimeNamespace + "：关掉重映射就必须两侧同名");
+            }
+        }
+    }
+
+    private static Map<String, String> textMap(Map<String, String> values, String what) {
+        Objects.requireNonNull(values, what);
+        Map<String, String> ordered = new TreeMap<>();
+        for (Map.Entry<String, String> entry : values.entrySet()) {
+            ordered.put(requireText(entry.getKey(), what + " 的键"), requireText(entry.getValue(), what + " 的值"));
+        }
+        return Collections.unmodifiableMap(ordered);
+    }
+
+    private static Map<String, MappingSource> sourceMap(Map<String, MappingSource> values) {
+        Objects.requireNonNull(values, "sources");
+        Map<String, MappingSource> ordered = new TreeMap<>();
+        for (Map.Entry<String, MappingSource> entry : values.entrySet()) {
             String direction = requireText(entry.getKey(), "sources 的键");
             if (!direction.contains("->")) {
                 throw new IllegalArgumentException(
                         "sources 的键必须是「从哪侧->到哪侧」（例：official->intermediary），读到的是「"
                                 + direction + "」");
             }
-            orderedSources.put(direction, Objects.requireNonNull(entry.getValue(), "sources." + direction));
+            if (direction.indexOf("->") == 0 || direction.endsWith("->")) {
+                throw new IllegalArgumentException("sources 的方向「" + direction + "」有一侧是空的");
+            }
+            ordered.put(direction, Objects.requireNonNull(entry.getValue(), "sources." + direction));
         }
-        sources = Collections.unmodifiableMap(orderedSources);
-        identityAliases = sortedSet(identityAliases, "identityAliases");
-        List<LoaderVersionLine> orderedLines = new ArrayList<>(loaderVersionLines);
-        orderedLines.sort(LINE_ORDER);
-        loaderVersionLines = List.copyOf(orderedLines);
-        Map<String, ArtifactFormat> orderedFormats = new TreeMap<>();
-        for (Map.Entry<String, ArtifactFormat> entry : formats.entrySet()) {
+        return Collections.unmodifiableMap(ordered);
+    }
+
+    private static List<String> tiers(List<String> values) {
+        Objects.requireNonNull(values, "namespaceTiers");
+        List<String> ordered = new ArrayList<>();
+        for (String tier : values) {
+            String name = requireText(tier, "namespaceTiers 的元素");
+            if (!KNOWN_TIERS.contains(name)) {
+                throw new IllegalArgumentException(
+                        "namespaceTiers 只认 " + new TreeSet<>(KNOWN_TIERS) + "，读到的是「" + name + "」");
+            }
+            if (ordered.contains(name)) {
+                throw new IllegalArgumentException("namespaceTiers 重复声明了「" + name + "」");
+            }
+            ordered.add(name);
+        }
+        if (!ordered.contains(TIER_FORMAT)) {
+            throw new IllegalArgumentException(
+                    "namespaceTiers 必须含 " + TIER_FORMAT + "：制品没有 refmap 时总得有个来源，读到的是 " + ordered);
+        }
+        return List.copyOf(ordered);
+    }
+
+    private static List<LoaderVersionLine> lines(List<LoaderVersionLine> values) {
+        Objects.requireNonNull(values, "loaderVersionLines");
+        List<LoaderVersionLine> ordered = new ArrayList<>(values);
+        ordered.sort(LINE_ORDER);
+        String seen = null;
+        for (LoaderVersionLine line : ordered) {
+            if (line.loader().equals(seen)) {
+                throw new IllegalArgumentException(
+                        "loaderVersionLines 里加载器「" + seen + "」出现两次：消费方得替你选哪条契约版本");
+            }
+            seen = line.loader();
+        }
+        return List.copyOf(ordered);
+    }
+
+    private static Map<String, ArtifactFormat> formatMap(Map<String, ArtifactFormat> values) {
+        Objects.requireNonNull(values, "formats");
+        Map<String, ArtifactFormat> ordered = new TreeMap<>();
+        for (Map.Entry<String, ArtifactFormat> entry : values.entrySet()) {
             String key = requireText(entry.getKey(), "formats 的键");
             ArtifactFormat format = Objects.requireNonNull(entry.getValue(), "formats." + key);
             if (!key.equals(format.name())) {
                 throw new IllegalArgumentException(
                         "formats 的键「" + key + "」与条目自报的名字「" + format.name() + "」不一致");
             }
-            orderedFormats.put(key, format);
+            ordered.put(key, format);
         }
-        formats = Collections.unmodifiableMap(orderedFormats);
-        if (runtimeRemap == RuntimeRemap.REQUIRED) {
-            requireFilledForRealProfile(artifactNamespace, runtimeNamespace, sources, loaderVersionLines, formats);
-        } else {
-            requireConsistentForDisabled(artifactNamespace, runtimeNamespace, sources);
-        }
+        return Collections.unmodifiableMap(ordered);
     }
 
-    private static void requireFilledForRealProfile(
-            String artifactNamespace,
-            String runtimeNamespace,
-            Map<String, MappingSource> sources,
-            List<LoaderVersionLine> loaderVersionLines,
-            Map<String, ArtifactFormat> formats) {
-        if (artifactNamespace.equals(runtimeNamespace)) {
-            throw new IllegalArgumentException(
-                    "runtimeRemap=required 但两侧命名空间同名（" + artifactNamespace + "）：没有可换的，声明错了");
+    private static Set<String> sortedSet(Set<String> values, String where) {
+        Objects.requireNonNull(values, where);
+        Set<String> ordered = new TreeSet<>();
+        for (String value : values) {
+            ordered.add(requireText(value, where + " 的元素"));
         }
-        if (sources.isEmpty()) {
-            throw new IllegalArgumentException(
-                    "runtimeRemap=required 却没有任何映射表来源：要求重映射就必须说出用哪张表");
-        }
-        if (loaderVersionLines.isEmpty()) {
-            throw new IllegalArgumentException(
-                    "runtimeRemap=required 却没有加载器版本线：制品声明的版本区间会落不到这个档案上");
-        }
-        if (formats.isEmpty()) {
-            throw new IllegalArgumentException(
-                    "runtimeRemap=required 却没有任何制品格式：转换层只能按版本写 if 决定读哪份描述符");
-        }
+        return Collections.unmodifiableSet(ordered);
     }
 
-    private static void requireConsistentForDisabled(
-            String artifactNamespace, String runtimeNamespace, Map<String, MappingSource> sources) {
-        if (!artifactNamespace.equals(runtimeNamespace)) {
-            throw new IllegalArgumentException(
-                    "runtimeRemap=disabled 却把制品侧写成 " + artifactNamespace + "、我们侧写成 " + runtimeNamespace
-                            + "：关掉重映射就必须两侧同名");
+    private static String requireText(String value, String what) {
+        Objects.requireNonNull(value, what);
+        if (value.isBlank()) {
+            throw new IllegalArgumentException(what + " 不许为空");
         }
-        if (!sources.isEmpty()) {
-            throw new IllegalArgumentException(
-                    "runtimeRemap=disabled 却带了 " + sources.size() + " 张映射表：占位档案不许夹带没人会用的数据");
-        }
+        return value;
     }
 
-    /** 1.20.1 的真实档案：制品侧 mojmap、我们侧 intermediary、两张方向明确的表。 */
+    /** 1.20.1 的真实档案：制品侧按格式分（Forge／NeoForge 是 mojmap，Fabric 是 intermediary），我们侧 intermediary。 */
     public static MappingProfile minecraft1201() {
+        Map<String, String> artifactNamespaces = new LinkedHashMap<>();
+        artifactNamespaces.put("fabric", HostMemberProjection.INTERMEDIARY);
+        artifactNamespaces.put("forge", HostMemberProjection.MOJMAP);
+        artifactNamespaces.put("neoforge", HostMemberProjection.MOJMAP);
         Map<String, MappingSource> sources = new LinkedHashMap<>();
         sources.put(
                 "official->intermediary",
@@ -220,15 +354,18 @@ public record MappingProfile(
         return new MappingProfile(
                 "1.20.1",
                 "1.20.1",
-                HostMemberProjection.MOJMAP,
+                artifactNamespaces,
                 HostMemberProjection.INTERMEDIARY,
                 RuntimeRemap.REQUIRED,
                 sources,
                 Set.of("mojmap"),
+                List.of(TIER_ARTIFACT_REFMAP, TIER_FORMAT),
                 List.of(
-                        new LoaderVersionLine("forge", "47"),
-                        new LoaderVersionLine("neoforge", "47"),
-                        new LoaderVersionLine("fabricloader", "0.15")),
+                        new LoaderVersionLine("fabric", "fabric"),
+                        new LoaderVersionLine("fabricloader", "fabricloader"),
+                        new LoaderVersionLine("forge", "forge"),
+                        new LoaderVersionLine("minecraft", MINECRAFT_IDENTITY),
+                        new LoaderVersionLine("neoforge", "neoforge")),
                 formats);
     }
 
@@ -236,16 +373,18 @@ public record MappingProfile(
      * 去混淆期的占位档案：制品名就是运行期名，重映射整条关掉。
      *
      * <p>版本线与制品格式留空是**已知未填**，不是「这个版本没有这些形态」——{@link #emptySlots()} 会点名它们。
+     * 关掉重映射的档案里制品侧只有一个答案：{@link #runtimeNamespace}。
      */
     public static MappingProfile deobfuscatedPlaceholder(String id, String minecraftVersion) {
         return new MappingProfile(
                 id,
                 minecraftVersion,
-                HostMemberProjection.MOJMAP,
+                Map.of(),
                 HostMemberProjection.MOJMAP,
                 RuntimeRemap.DISABLED,
                 Map.of(),
                 Set.of("mojmap"),
+                List.of(TIER_ARTIFACT_REFMAP, TIER_FORMAT),
                 List.of(),
                 Map.of());
     }
@@ -253,6 +392,9 @@ public record MappingProfile(
     /** 本档案里空着的槽位，按名字排序；占位档案用它自证「还缺什么」，真实档案恒为空。 */
     public List<String> emptySlots() {
         Set<String> empty = new TreeSet<>();
+        if (artifactNamespaces.isEmpty()) {
+            empty.add("artifactNamespaces");
+        }
         if (sources.isEmpty()) {
             empty.add("sources");
         }
@@ -278,17 +420,28 @@ public record MappingProfile(
         return Optional.ofNullable(sources.get(direction(from, to)));
     }
 
-    /** 本档案声明的加载器版本线，按加载器取。 */
-    public Optional<String> versionLine(String loader) {
+    /** 这个格式的制品字节码用哪套命名空间；格式不在本档案里就抛，不返回空让调用方猜。 */
+    public String artifactNamespace(String format) {
+        String namespace = artifactNamespaces.get(requireText(format, "format"));
+        if (namespace == null) {
+            throw new IllegalArgumentException(
+                    "档案 " + id + " 不认识制品格式「" + format + "」，它只声明了 " + formats.keySet()
+                            + "；空着的槽位见 emptySlots()=" + emptySlots());
+        }
+        return namespace;
+    }
+
+    /** 这个加载器的版本取契约版本表的哪一条；没声明就是空。 */
+    public Optional<String> contractKey(String loader) {
         for (LoaderVersionLine line : loaderVersionLines) {
             if (line.loader().equals(loader)) {
-                return Optional.of(line.versionLine());
+                return Optional.of(line.identityKey());
             }
         }
         return Optional.empty();
     }
 
-    /** 本档案里这个版本线上的加载器，排序后的名字。 */
+    /** 本档案声明过的加载器，排序后的名字。 */
     public List<String> loaders() {
         Set<String> names = new TreeSet<>();
         for (LoaderVersionLine line : loaderVersionLines) {
@@ -297,17 +450,30 @@ public record MappingProfile(
         return List.copyOf(names);
     }
 
+    /** 本档案要用到契约版本表里的哪几条，排序后的名字。 */
+    public Set<String> contractKeys() {
+        Set<String> keys = new TreeSet<>();
+        for (LoaderVersionLine line : loaderVersionLines) {
+            keys.add(line.identityKey());
+        }
+        return Collections.unmodifiableSet(keys);
+    }
+
     /**
      * 建投影之前的闸：{@code DISABLED} 的档案不允许建投影。
      *
      * <p>退化成恒等看起来「能用」，实际把「没换」当成「换完了」——所以这里抛，不给静默分支。
+     *
+     * <p><b>到期点</b>：本方法与 {@link #load(Path)} 现在只有用例在调，产品侧还没接。
+     * **接线点在「{@code HostMemberProjection} 的构造改成收命名空间入参」那一步**（设计稿 §4 第 2 步）：
+     * 到了那一步两者都必须在产品路径上被调用到；到期未接就不是债，是藏账。
      *
      * @throws IllegalArgumentException 档案声明 {@code disabled}
      */
     public void assertProjectionAllowed() {
         if (runtimeRemap == RuntimeRemap.DISABLED) {
             throw new IllegalArgumentException(
-                    "档案 " + id + " 声明 runtimeRemap=disabled（制品侧与运行期同为 " + runtimeNamespace
+                    "档案 " + id + " 声明 runtimeRemap=disabled（运行期 " + runtimeNamespace
                             + "），却要建投影：这个版本不需要重映射，建出来的恒等投影会把「没换」当成「换完了」");
         }
     }
@@ -315,11 +481,12 @@ public record MappingProfile(
     private static final Set<String> ROOT_KEYS = Set.of(
             "profile",
             "minecraftVersion",
-            "artifactNamespace",
+            "artifactNamespaces",
             "runtimeNamespace",
             "runtimeRemap",
             "sources",
             "identityAliases",
+            "namespaceTiers",
             "loaderVersionLines",
             "formats");
 
@@ -330,6 +497,8 @@ public record MappingProfile(
      *
      * <p>未知键一律中止并点名：档案是判据的输入，多出来一个键意味着写档案的人以为它会生效，
      * 静默忽略等于让那条意图消失。
+     *
+     * <p>到期点见 {@link #assertProjectionAllowed()}。
      */
     public static MappingProfile load(Path file) throws IOException {
         JsonNode root = MAPPER.readTree(Files.readString(file, StandardCharsets.UTF_8));
@@ -342,6 +511,11 @@ public record MappingProfile(
         if (!unknown.isEmpty()) {
             throw new IllegalArgumentException(where + ": 档案里有不认识的头键 " + unknown);
         }
+        Map<String, String> artifactNamespaces = new LinkedHashMap<>();
+        for (Map.Entry<String, JsonNode> entry
+                : required(root, "artifactNamespaces", where).properties()) {
+            artifactNamespaces.put(entry.getKey(), textValue(entry.getValue(), where));
+        }
         Map<String, MappingSource> sources = new LinkedHashMap<>();
         for (Map.Entry<String, JsonNode> entry : required(root, "sources", where).properties()) {
             sources.put(
@@ -351,7 +525,8 @@ public record MappingProfile(
         }
         List<LoaderVersionLine> lines = new ArrayList<>();
         for (JsonNode line : values(required(root, "loaderVersionLines", where).values())) {
-            lines.add(new LoaderVersionLine(text(line, "loader", where), text(line, "versionLine", where)));
+            lines.add(new LoaderVersionLine(
+                    text(line, "loader", where), text(line, "identityKey", where)));
         }
         Map<String, ArtifactFormat> formats = new LinkedHashMap<>();
         for (Map.Entry<String, JsonNode> entry : required(root, "formats", where).properties()) {
@@ -363,15 +538,19 @@ public record MappingProfile(
                             stringSet(required(format, "descriptorEntries", where), where),
                             stringSet(required(format, "apiPackages", where), where)));
         }
-        Set<String> aliases = stringSet(required(root, "identityAliases", where), where);
+        List<String> tiers = new ArrayList<>();
+        for (JsonNode tier : values(required(root, "namespaceTiers", where).values())) {
+            tiers.add(textValue(tier, where));
+        }
         return new MappingProfile(
                 text(root, "profile", where),
                 text(root, "minecraftVersion", where),
-                text(root, "artifactNamespace", where),
+                artifactNamespaces,
                 text(root, "runtimeNamespace", where),
                 RuntimeRemap.parse(text(root, "runtimeRemap", where), where),
                 sources,
-                aliases,
+                stringSet(required(root, "identityAliases", where), where),
+                tiers,
                 lines,
                 formats);
     }
@@ -393,17 +572,20 @@ public record MappingProfile(
         return value.asText();
     }
 
+    private static String textValue(JsonNode node, String where) {
+        if (!node.isTextual()) {
+            throw new IllegalArgumentException(where + ": 期望字符串，读到的是 " + node.getNodeType());
+        }
+        return node.asText();
+    }
+
     private static Set<String> stringSet(JsonNode node, String where) {
         if (!node.isArray()) {
             throw new IllegalArgumentException(where + ": 期望字符串数组，读到的是 " + node.getNodeType());
         }
         Set<String> collected = new LinkedHashSet<>();
         for (JsonNode element : values(node.values())) {
-            if (!element.isTextual()) {
-                throw new IllegalArgumentException(
-                        where + ": 数组元素必须是字符串，读到的是 " + element.getNodeType());
-            }
-            collected.add(element.asText());
+            collected.add(textValue(element, where));
         }
         return collected;
     }
@@ -418,22 +600,5 @@ public record MappingProfile(
         List<T> collected = new ArrayList<>();
         iterator.forEachRemaining(collected::add);
         return collected;
-    }
-
-    private static Set<String> sortedSet(Set<String> values, String where) {
-        Objects.requireNonNull(values, where);
-        Set<String> ordered = new TreeSet<>();
-        for (String value : values) {
-            ordered.add(requireText(value, where + " 的元素"));
-        }
-        return Collections.unmodifiableSet(ordered);
-    }
-
-    private static String requireText(String value, String what) {
-        Objects.requireNonNull(value, what);
-        if (value.isBlank()) {
-            throw new IllegalArgumentException(what + " 不许为空");
-        }
-        return value;
     }
 }

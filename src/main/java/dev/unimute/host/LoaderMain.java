@@ -508,7 +508,18 @@ public final class LoaderMain {
         // 每次启动都存在。曾经这里在没有模组 mixin 时直接给空表——那会让自建注入源永远 TARGET_CLASS_ABSENT，
         // 表现为「注入链没接上」，实际是我们自己把宿主类集合清空了。
         Map<String, byte[]> hostClasses = game == null ? HostClassLoader.readClasses(hostJar) : game.allBytes();
-        InjectionWiring.Applied injection = InjectionWiring.apply(mods, jarsByFileName, hostClasses);
+        // 注入用的类表 = 宿主字节 + libraries 的字节：帧计算要解析父链，而 netty、brigadier、
+        // com.mojang.serialization 这些父类只在 libraries 里，不在客户端 jar 里。少了它们，
+        // 注入会以 FRAME_HIERARCHY_UNRESOLVED 收场——那是我们的类表不全，不是模组的错。
+        Map<String, byte[]> classTable = new LinkedHashMap<>(hostClasses);
+        for (Path library : libraries) {
+            for (Map.Entry<String, byte[]> entry : HostClassLoader.readClasses(library).entrySet()) {
+                classTable.putIfAbsent(entry.getKey(), entry.getValue());
+            }
+        }
+        out.println("injection-class-table " + classTable.size() + " (host=" + hostClasses.size()
+                + " libraries=" + libraries.size() + ")");
+        InjectionWiring.Applied injection = InjectionWiring.apply(mods, jarsByFileName, classTable);
         out.println(injection.summary());
         for (String line : injection.ledgerLines()) {
             out.println(line);

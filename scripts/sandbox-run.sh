@@ -11,7 +11,10 @@
 # 最后一行 `SANDBOX_VERDICT …` 是机器可读的那份：
 #   RAN          退出码 0/4，日志里有 `UNIMUTE_PROGRESS step=` 行，零未捕获崩溃
 #   REFUSED      日志里有 `UNIMUTE_LAUNCH_REFUSED code=<码>`
-#   CRASHED      日志里有 `Exception in thread "main"`（无论退出码几）
+#   CRASHED      日志里有 `Exception in thread "main"`，**或**原版自己写了崩溃报告
+#                （`#@!@# Game crashed!` / `crash-reports/crash-<日期>-…-client.txt`）。
+#                后者是崩在渲染/服务端线程的形态：没有 main 异常，只看那条会把游戏内崩溃记成 UNKNOWN_STOP。
+#                `crash_source=main|game` 标明是哪一种
 #   USAGE        退出码 2（本脚本自己的用法与安全检查错误）
 #   DID_NOT_RUN  一条判决行都没有 —— **没跑起来，不是被拒绝**（classpath 写错就是这个形态）
 #   UNKNOWN_STOP 有进度行但没有结局行，退出码也不是 0/4
@@ -173,10 +176,18 @@ failure_code=$(grep -a -o -m1 -E 'UNIMUTE_PROGRESS outcome=failure-page code=[A-
 progress_steps=$(grep -a -c -E 'UNIMUTE_PROGRESS step=[A-Z_]+' "$LOG")
 # 「跑起来过」的正数自证：进度行、atlas、出生区，任一项非零就说明 JVM 真的进到过我们的引导链里。
 run_evidence=$((progress_steps + atlas + spawn_lines))
-child_exit=$(grep -a -o -m1 -E 'CHILD_EXIT [0-9]+' "$LOG" | cut -d' ' -f2)
+child_exit=$(grep -a -o -m1 -E 'CHILD_EXIT -?[0-9]+' "$LOG" | cut -d' ' -f2)
+# 游戏自己崩的证据：原版崩在渲染/服务端线程时**没有** `Exception in thread "main"`，
+# 只留下 `#@!@# Game crashed!` 与 `crash-reports/crash-<日期>-…-client.txt`。
+# 我们自己的失败页写的是 `crash-reports/unimute-boot-…`，所以这里只认原版那一组，不重叠。
+game_crash=$(grep -a -c -E '#@!@# Game crashed!|crash-reports/crash-[0-9]{4}-[0-9]{2}-' "$LOG")
 if [ "$crashes" -gt 0 ]; then
     # 未捕获崩溃优先：有它就是崩了，无论退出码几。
     VERDICT=CRASHED
+    crash_source=main
+elif [ "$game_crash" -gt 0 ]; then
+    VERDICT=CRASHED
+    crash_source=game
 elif [ -n "${refusal_code:-}" ]; then
     VERDICT=REFUSED
 elif [ "${CODE:-1}" = "2" ]; then
@@ -202,7 +213,7 @@ echo "tick lines:   $tick_lines   first=${tick_first:-none} last=${tick_last:-no
 echo "main loop:    $lag_lines line(s) matching \"Can't keep up | 后运行了\"（主循环判据）"
 echo "brand leaks:  $brand   (Forge/FML/earlydisplay/KnotClient, 必须为 0)"
 echo 'main exceptions: '"$crashes"
-echo "SANDBOX_VERDICT verdict=$VERDICT exit=$CODE child_exit=${child_exit:-none} progress_steps=$progress_steps main_exceptions=$crashes refusal=${refusal_code:-none} atlas=$atlas spawn=$spawn_lines tick_lines=$tick_lines brand_leaks=$brand"
+echo "SANDBOX_VERDICT verdict=$VERDICT crash_source=${crash_source:-none} exit=$CODE child_exit=${child_exit:-none} progress_steps=$progress_steps main_exceptions=$crashes refusal=${refusal_code:-none} atlas=$atlas spawn=$spawn_lines tick_lines=$tick_lines brand_leaks=$brand"
 
 # `last-success.sh` 这个名字只配给 RAN：退出码 0/4 但一条进度行都没有的启动不是成功，照着它复现只会复现一次没跑起来。
 if [ "$VERDICT" = "RAN" ]; then

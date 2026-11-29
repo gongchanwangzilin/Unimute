@@ -30,8 +30,12 @@ cp -r "$CLASSES"/. "$STAGE"/
 
 ASM_CORE=
 LIBS_FILE=$(mktemp)
-trap 'rm -rf "$STAGE" "$LIBS_FILE"' EXIT
-bash "$HERE/runtime-libs.sh" "$REPO" > "$LIBS_FILE"
+ANCHORS_FILE=$(mktemp)
+trap 'rm -rf "$STAGE" "$LIBS_FILE" "$ANCHORS_FILE"' EXIT
+bash "$HERE/runtime-libs.sh" "$REPO" > "$LIBS_FILE" || {
+    echo "运行时 classpath 解析失败：入口 jar 的打包集合不能靠猜（见上面的报错行）" >&2
+    exit 1
+}
 
 while IFS=$'\t' read -r coordinate jar; do
     [ -n "${jar:-}" ] || continue
@@ -39,6 +43,14 @@ while IFS=$'\t' read -r coordinate jar; do
     case "$coordinate" in
         org.ow2.asm:asm:*) ASM_CORE=${coordinate##*:} ;;
     esac
+    # 每个坐标都在它自己的 jar 里挑一个**只可能由它提供**的锚点条目。核对器只认这条精确路径：
+    # 按 group 前缀判会撞上同前缀的别的坐标（实测 net.fabricmc 撞上我们自己的垫片）。
+    anchor=$(entry_jar_anchor_of "$jar")
+    if [ -z "$anchor" ]; then
+        echo "依赖 $coordinate 里挑不出锚点类（纯资源 jar？）：无法证明它被打进产物，不能写进 bundled" >&2
+        exit 1
+    fi
+    printf 'anchor.%s=%s\n' "$coordinate" "$anchor" >> "$ANCHORS_FILE"
     # 整个解包再删 META-INF：Git Bash 的 unzip 对星号模式匹配不到 org/ 下的条目
     # （实测 `unzip ... 'org/*'` 退出码 0 却一个文件都不出），那就不要依赖模式。
     # 但**失败不许吞**：吞掉之后清单照旧写坐标，产物就会「宣称带 jackson、实际一个类都没有」，
@@ -71,6 +83,8 @@ rm -rf "$STAGE/META-INF"
     # 这一行是别名 json 的排除依据：入口 jar 已经带着的库，别名里一律不再列同坐标。
     # 少了它，`Pcl2VersionJson` 只能按 asm 三个键还原，别的库就会在 classpath 上出现两份。
     printf 'bundled=%s\n' "$(cut -f1 "$LIBS_FILE" | paste -sd, -)"
+    # 每个坐标的锚点类：核对器按它判「这个坐标真的在」，不按 group 前缀。
+    cat "$ANCHORS_FILE"
 } > "$STAGE/unimute-boot-libs.properties"
 
 echo "入口 jar 依赖清单：$(tr '\n' ' ' < "$STAGE/unimute-boot-libs.properties")"

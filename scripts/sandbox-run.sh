@@ -27,7 +27,10 @@
 #   --log <file>      日志文件（默认 <sandbox>/out/run-<时间戳>.log）
 #   --no-run          只把命令行打印出来，不启动
 #
-# 环境变量：UNIMUTE_VERSION（默认 1.20.1）、UNIMUTE_MAX_HEAP（默认 2G）、UNIMUTE_METASPACE（默认 512m）
+# 环境变量：UNIMUTE_VERSION（默认 1.20.1）、UNIMUTE_MAX_HEAP（默认 2G）、UNIMUTE_METASPACE（默认 512m）、
+#           UNIMUTE_MAPPINGS（intermediary mappings.tiny 路径；不给则接缝按 MAPPINGS_ABSENT 拒绝，这是设计不是缺陷）、
+#           UNIMUTE_ENTRY_JAR（外部入口 jar，等价于 --entry-jar）、
+#           UNIMUTE_REPO_ROOT（产物所在源码树；驱动脚本与产物分处两棵树时必须给，默认本脚本所在的树）
 #
 # 退出码：0 正常结束 / 1 引导链拒绝 / 3 子 JVM 非零退出 / 4 超时仍在跑；2 是本脚本自己的用法与安全检查错误。
 set -uo pipefail
@@ -37,6 +40,8 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 WORKTREE=$(cd "$HERE/.." && pwd)
 
 SANDBOX=${HOME}/.capy/work/mc-sandbox
+# 外部指定的入口 jar（也可以走同名环境变量）：指定了就不再自打。
+ENTRY_JAR_OVERRIDE=${UNIMUTE_ENTRY_JAR:-}
 TIMEOUT=240
 PROBE=0
 LOG=""
@@ -53,6 +58,7 @@ while [ $# -gt 0 ]; do
         --quickplay) QUICKPLAY=$2; shift 2 ;;
         --probe) PROBE=1; shift ;;
         --log) LOG=$2; shift 2 ;;
+        --entry-jar) ENTRY_JAR_OVERRIDE=$2; shift 2 ;;
         --no-run) RUN=0; shift ;;
         -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit $USAGE_EXIT ;;
@@ -85,14 +91,34 @@ for jar in "$SANDBOX"/tools/*.jar; do
 done
 [ -n "$TOOL_JARS" ] || fail "沙箱 tools/ 下缺 tool jar（jackson）：$SANDBOX/tools"
 
-# 入口 jar 与产品代码同源：每次用 build/classes 现场打包（check 任务不产 jar）。
-# 文件名带 pid：上一轮被强杀的子进程可能还占着旧 jar，换名会被 Windows 拒绝，换个名字最省事。
-ENTRY_JAR="$SANDBOX/unimute-boot-$$.jar"
-rm -f "$SANDBOX"/unimute-boot-*.jar 2>/dev/null
-(
-    cd "$WORKTREE/build/classes/java/main" || exit 9
-    "$JAVA_HOME/bin/jar" --create --file "$(cygpath -w "$ENTRY_JAR")" --date=2026-01-01T00:00:00Z . >/dev/null
-) || fail "无法从 build/classes/java/main 打出入口 jar: $ENTRY_JAR"
+# 入口 jar 的来源有两种，**外部指定优先**：
+#   1. UNIMUTE_ENTRY_JAR / --entry-jar 指定一份打过并核对过的产物 —— 直接用，绝不自打。
+#      自打会把调用方刚核对过的那份覆盖掉（实测：连吃四次 NoClassDefFoundError: ObjectMapper，
+#      因为现场打的 classes-only jar 没有 jackson，而它顶掉了核对通过的产物）。
+#   2. 没指定时现场打：classes + $SANDBOX/tools/*.jar 一起塞进去（classes-only 的 jar 缺 jackson，
+#      真启动会在 SplashMods 里 NoClassDefFoundError）。
+if [ -n "${ENTRY_JAR_OVERRIDE:-}" ]; then
+    ENTRY_JAR=$ENTRY_JAR_OVERRIDE
+    [ -f "$ENTRY_JAR" ] || fail "指定的入口 jar 不存在: $ENTRY_JAR"
+    ENTRY_SOURCE=external
+else
+    ENTRY_JAR="$SANDBOX/unimute-boot-$$.jar"
+    ENTRY_SOURCE=self-built
+    STAGE=$(mktemp -d)
+    trap 'rm -rf "$STAGE" "$RUN_LOCK"' EXIT INT TERM
+    cp -r "$WORKTREE/build/classes/java/main"/. "$STAGE"/ || fail "拷贝 build/classes 失败"
+    for tool in "$SANDBOX"/tools/*.jar; do
+        [ -f "$tool" ] || continue
+        unzip -o -q "$tool" -d "$STAGE" || fail "解包 tool jar 失败: $tool"
+    done
+    rm -rf "$STAGE/META-INF"
+    (
+        cd "$STAGE" || exit 9
+        "$JAVA_HOME/bin/jar" --create --file "$(cygpath -w "$ENTRY_JAR")" --date=2026-01-01T00:00:00Z . >/dev/null
+    ) || fail "无法从 build/classes + tools 打出入口 jar: $ENTRY_JAR"
+    rm -rf "$STAGE"
+fi
+echo "ENTRY_JAR source=$ENTRY_SOURCE path=$ENTRY_JAR bytes=$(stat -c %s "$ENTRY_JAR") sha256=$(sha256sum "$ENTRY_JAR" | cut -d' ' -f1)"
 
 if [ "$PROBE" = "1" ]; then
     bash "$HERE/tickprobe/build.sh" "$SANDBOX/tickprobe" >/dev/null || fail "tick 探针构建失败"
@@ -109,6 +135,13 @@ BOOT_CMD=("$JAVA" -cp "$TOOLCP" dev.unimute.boot.BootMain run
     --meta "$(cygpath -w "$META")" --game-dir "$(cygpath -w "$RUN_DIR")"
     --entry dev.unimute.boot.UnimuteEntry --entry-jar "$(cygpath -w "$ENTRY_JAR")"
     --timeout "$TIMEOUT" --max-heap "$MAX_HEAP" --metaspace "$METASPACE" --version "$VERSION")
+
+# 映射表与仓库根走 JVM 属性：接缝没有映射表就只剩官方名一条路，按 MAPPINGS_ABSENT 拒绝。
+if [ -n "${UNIMUTE_MAPPINGS:-}" ]; then
+    [ -f "$UNIMUTE_MAPPINGS" ] || fail "mappings 文件不存在: $UNIMUTE_MAPPINGS"
+    BOOT_CMD+=(--jvm-arg "-Dunimute.mappings=$(cygpath -w "$UNIMUTE_MAPPINGS")")
+fi
+BOOT_CMD+=(--jvm-arg "-Dunimute.repoRoot=$(cygpath -w "${UNIMUTE_REPO_ROOT:-$WORKTREE}")")
 
 if [ -n "${UNIMUTE_SPLASH_DUMP:-}" ]; then
     mkdir -p "$UNIMUTE_SPLASH_DUMP"

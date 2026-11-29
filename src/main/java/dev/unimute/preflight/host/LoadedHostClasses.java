@@ -50,6 +50,18 @@ public final class LoadedHostClasses implements HostClassView {
         return new LoadedHostClasses(classes, index, projection);
     }
 
+    /**
+     * 只有索引与投影的视图：给「手里没有字节表、只需要三答解析」的调用方（注入目标注册表）。
+     *
+     * <p>判据与 {@link #of} 是同一份代码，差别只在字节：本视图不带字节表，{@link #bytesOf} 恒返回
+     * {@code null}、{@link #internalNames} 为空集，{@link #resolve} 与 {@link #resolveMember} 完全按索引回答。
+     * 要字节的调用方（类加载）必须用 {@link #of}——「这份视图不提供字节」与「这个类不在本次加载里」
+     * 在 {@code bytesOf} 上长得一样，所以这条边界写在工厂名里，而不是靠调用方记住。
+     */
+    public static LoadedHostClasses indexOnly(HostClassIndex index, Optional<HostMemberProjection> projection) {
+        return of(Map.of(), index, projection);
+    }
+
     @Override
     public Set<String> internalNames() {
         return Collections.unmodifiableSet(new TreeSet<>(classes.keySet()));
@@ -116,7 +128,10 @@ public final class LoadedHostClasses implements HostClassView {
                     "目标类先就没有解析出来：" + describe(owner));
         }
         String dotted = hit.internalName().replace('/', '.');
-        String wanted = name + descriptor;
+        // 索引里的成员键有两种形态：方法 {@code name(desc)}、字段 {@code name:desc}。描述符按本义传入
+        // （不带冒号），拼键时按种类补分隔符——少一个冒号会让<b>每一个字段目标</b>都答「不存在」，
+        // 而那正是这个类要消灭的那类假缺口。
+        String wanted = descriptor.startsWith("(") ? name + descriptor : name + ":" + descriptor;
         Optional<String> declared = declaringClassOf(dotted, wanted);
         if (declared.isPresent()) {
             return new MemberLookup.Hit(

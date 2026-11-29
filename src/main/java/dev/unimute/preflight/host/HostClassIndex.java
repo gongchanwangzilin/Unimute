@@ -84,6 +84,17 @@ public final class HostClassIndex {
             fieldAccess = Collections.unmodifiableMap(new TreeMap<>(Objects.requireNonNull(fieldAccess, "fieldAccess")));
         }
 
+        /**
+         * 这个类在 class 文件里标记为接口吗（{@code ACC_INTERFACE}）。
+         *
+         * <p>判成员表缺没缺必须能分开这件事：接口的字段表天然为空、抽象方法在方法表里仍然占位，
+         * 所以「字段为空」在接口上是常态、在具体类上才是可疑。把两者并成一个判据，
+         * 要么把接口读成残废类，要么把丢表的具体类读成健康。
+         */
+        public boolean isInterface() {
+            return (classAccess & Opcodes.ACC_INTERFACE) != 0;
+        }
+
         /** 不带访问位的老构造：只有名字事实时用，访问裁决会因缺访问位而无法判定。 */
         public ClassFacts(Optional<String> superClassName, Set<String> methods, Set<String> fields) {
             this(superClassName, methods, fields, 0, Map.of(), Map.of());
@@ -585,6 +596,23 @@ public final class HostClassIndex {
      */
     public Optional<Set<String>> declaredFields(String className) {
         return facts(className).map(ClassFacts::fields);
+    }
+
+    /**
+     * 这份索引里是否有<b>任何一个</b>类声明了字段。
+     *
+     * <p>它是「字段表有没有被采到」的全局自证：一份真实的客户端 jar 上「所有类零字段」不可能成立，
+     * 所以这个值为假时，任何「这个字段不存在」的结论都没有依据——那是我们的视野缺了一整列，
+     * 不是模组写错了。调用方只在成员查不到时才问它，所以不做缓存：一次全表遍历，
+     * 比多存一份可能与索引不同步的布尔安全。
+     */
+    public boolean declaresFieldsAnywhere() {
+        for (ClassFacts facts : classes.values()) {
+            if (!facts.fields().isEmpty()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

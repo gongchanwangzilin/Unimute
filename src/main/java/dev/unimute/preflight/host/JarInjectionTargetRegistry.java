@@ -142,6 +142,14 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     private final OptionalInt libraryJarCount;
     private final ClassCoverage coverage;
     private final IndexProvenance indexProvenance;
+    /**
+     * 类与成员「在不在」的唯一视图（三结局 {@code Hit} / {@code Absent} / {@code Uncovered}）。
+     *
+     * <p>成员零命中之后由它再答一次：只有它能说出「我们没索引到这个名字」，
+     * 而这句话必须与「这个名字确实不存在」在数据里是两个值——把前一句写成后一句，
+     * 就是把这套系统里最贵的一类错（把我们的视野缺口记成模组的缺陷）写进拒绝理由。
+     */
+    private final HostClassView memberView;
 
     public JarInjectionTargetRegistry(HostClassIndex index) {
         this(index, null, null, AccessWidenerView.empty());
@@ -199,6 +207,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         this.libraryJarCount = Objects.requireNonNull(libraryJarCount, "库 jar 数量不得为空");
         this.coverage = Objects.requireNonNull(coverage, "覆盖度不得为空");
         this.indexProvenance = Objects.requireNonNull(indexProvenance, "建源自述不得为空");
+        this.memberView = LoadedHostClasses.indexOnly(this.index, this.projection);
         if (libraryJarCount.isPresent() && libraryJarCount.getAsInt() < 0) {
             throw new IllegalArgumentException("库 jar 数量不得为负: " + libraryJarCount.getAsInt());
         }
@@ -611,8 +620,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             if (projectedRefusal.isPresent()) {
                 return unresolved(refuseProjectedMember(className, memberText, projectedRefusal.get()));
             }
-            return unresolved(refuseMemberUnresolved(
-                    className, memberText, Set.of(className), factsAt(className)));
+            return concludeMemberAbsent(className, memberText, Set.of(className), factsAt(className));
         }
         if (parsed instanceof SelectorResolver.Parsed.Regex regex) {
             return unresolved(refuseRegexUnsupported(className, memberText, regex.pattern()));
@@ -685,7 +693,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         if (!walk.sameName().isEmpty()) {
             return unresolved(refuseSignatureMismatch(className, memberText, walk.sameName()));
         }
-        return unresolved(refuseMemberUnresolved(className, memberText, walk.explored(), factsAt(className)));
+        return concludeMemberAbsent(className, memberText, walk.explored(), factsAt(className));
     }
 
     /**
@@ -736,8 +744,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             if (!expansion.walk().broken().isEmpty()) {
                 return unresolved(refuseHierarchyIncomplete(className, memberText, expansion.walk()));
             }
-            return unresolved(refuseMemberUnresolved(
-                    className, memberText, expansion.walk().explored(), factsAt(className)));
+            return concludeMemberAbsent(className, memberText, expansion.walk().explored(), factsAt(className));
         }
         Set<String> names = new TreeSet<>();
         for (Resolution.Resolved match : matches) {
@@ -805,7 +812,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         }
         // 裸名（成员选择器只写名字，Mixin 上游允许）：唯一命中即定，多义列候选，一处都没命中才谈得上不存在。
         // 零命中不判 MALFORMED——那是语法真坏的串（"tick(" / "tick()Vx"）才用的码。
-        return unresolved(refuseMemberUnresolved(className, memberText, walk.explored(), factsAt(className)));
+        return concludeMemberAbsent(className, memberText, walk.explored(), factsAt(className));
     }
 
     private static final java.util.regex.Pattern BARE_NAME =
@@ -1136,6 +1143,127 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             return true;
         }
         return namespace != Namespace.METHOD && member.startsWith(name + ":");
+    }
+
+    /**
+     * 成员零命中之后的唯一出路，判据只有一份（{@link #memberView}）：
+     *
+     * <ol>
+     *   <li><b>视图命中</b>：我们的链走查漏了（成员名写在另一套命名空间里），用视图给出的落点；</li>
+     *   <li><b>视图答「覆盖不到」，或索引自证这个类的成员表没被读到</b>：{@code COVERAGE_UNPROVEN}，
+     *       归我方债——我们证明不了它不存在；</li>
+     *   <li><b>视图答「确实不存在」且成员表可核对</b>：{@code MEMBER_UNRESOLVED}，这是有证据的否定。</li>
+     * </ol>
+     *
+     * <p>为什么两种结局不能合成一个码：前提不同。「继承链上我们推不出」讲的是走链时撞到了没索引的类型；
+     * 「这个名字没被索引覆盖」讲的是我们根本没看到这个名字。合成一个码，报表会把视野不足读成形态不支持——
+     * 归因不变（都是我方债）但分类失真，读的人查不到真正的缺口在哪。
+     */
+    private Resolution concludeMemberAbsent(
+            String className, String memberText, Set<String> explored, Set<String> declared) {
+        String name = memberNameOf(memberText);
+        String descriptor = memberDescriptorOf(memberText);
+        if (!descriptor.isEmpty() && projection.isPresent()) {
+            // 裸名目标没有描述符，视图按「名字+描述符」定位，这一档答不了；它由下面的成员表自证兜着。
+            // 没有成员名投影时也不问：那种形态下视图对每一个未命中都答 Uncovered（它无法把名字换到索引的
+            // 拼写里），把每一条都升成 COVERAGE_UNPROVEN 等于拒绝所有目标——投影缺席本来就是另一件事，
+            // 由建源那一栏（provenance/none）说话。
+            HostClassView.MemberLookup lookup = memberView.resolveMember(className, name, descriptor);
+            if (lookup instanceof HostClassView.MemberLookup.Hit hit) {
+                return new Resolution.Resolved(className, memberTextOf(hit.ref()), hit.declaredBy());
+            }
+            if (lookup instanceof HostClassView.MemberLookup.Uncovered uncovered) {
+                return unresolved(refuseCoverageUnproven(className, memberText, explored, uncovered.reason()));
+            }
+        }
+        Optional<String> unread = memberTableUnread(className, memberText);
+        if (unread.isPresent()) {
+            return unresolved(refuseCoverageUnproven(className, memberText, explored, unread.get()));
+        }
+        return unresolved(refuseMemberUnresolved(className, memberText, explored, declared));
+    }
+
+    /**
+     * 成员表自证：索引里这个类的成员表<b>没被读到</b>时，「这个成员不存在」这句话没有依据。
+     *
+     * <p>两条判据都用我们自己的数据可判，且只在成员查不到时才问：
+     *
+     * <ol>
+     *   <li>具体类在索引里一个方法都没有——class 文件里每个具体类至少有 {@code <init>}，
+     *       零方法只可能是这份索引没读到它的成员表（接口不算：接口的字段表天然为空，
+     *       把两者并成一个判据会把接口读成残废类）；</li>
+     *   <li>字段目标 + 整份索引没有任何类声明字段——{@code source.classes.with.fields} 为零的那种形态，
+     *       字段表整批没采到，此时任何「这个字段不存在」的结论都不成立。</li>
+     * </ol>
+     *
+     * @return 空表示成员表可核对、可以下否定结论；有值是一句「为什么无法区分」的原话，写进拒绝理由
+     */
+    private Optional<String> memberTableUnread(String className, String memberText) {
+        Optional<HostClassIndex.ClassFacts> facts = factsOf(className);
+        if (facts.isEmpty()) {
+            // 类自己不在索引里另有判决路径（CLASS_UNRESOLVED），不由这里承担。
+            return Optional.empty();
+        }
+        HostClassIndex.ClassFacts declared = facts.get();
+        if (!declared.isInterface() && declared.methods().isEmpty()) {
+            return Optional.of("索引里 " + className + " 的方法表是空的——具体类的 class 文件至少有 <init>，"
+                    + "零方法说明这份索引没读到它的成员表");
+        }
+        if (isFieldMember(memberText) && !index.declaresFieldsAnywhere()) {
+            return Optional.of("索引里没有任何类声明过字段（" + index.classCount() + " 个类全零字段），"
+                    + "字段表整批没采到");
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * 我们答不了这个成员在不在：detail 三样缺一不可——索引覆盖了多少类、被查的名字、
+     * 以及<b>为什么无法区分「不存在」与「没索引」</b>。少最后一句，这条码与「目标缺失」在日志里无法区分。
+     */
+    private LoadRefusal refuseCoverageUnproven(
+            String className, String memberText, Set<String> explored, String why) {
+        return Refusals.capabilityGap(
+                COMPONENT,
+                INVARIANT,
+                CLAUSE,
+                CapabilityGapCodes.Code.MIXIN_TARGET_COVERAGE_UNPROVEN.code(),
+                className + "#" + memberText,
+                "类视图覆盖 " + index.classCount() + " 个类，被查的名字是 " + className + "#" + memberText
+                        + "（继承链探过 " + explored.size() + " 个类型: " + describe(explored) + "）；"
+                        + "无法区分「这个成员确实不存在」与「我们没索引到它」——" + why
+                        + "；这是我们的债（视野不足），不是模组缺陷");
+    }
+
+    /** 成员文本 → 名字：方法在 {@code (} 处断开，字段在 {@code :} 处断开。 */
+    private static String memberNameOf(String memberText) {
+        int paren = memberText.indexOf('(');
+        if (paren > 0) {
+            return memberText.substring(0, paren);
+        }
+        int colon = memberText.indexOf(':');
+        return colon > 0 ? memberText.substring(0, colon) : memberText.trim();
+    }
+
+    /** 成员文本 → 描述符（不含 {@code :} 分隔符）：方法拼法与字段拼法都拆得出。 */
+    private static String memberDescriptorOf(String memberText) {
+        int paren = memberText.indexOf('(');
+        if (paren > 0) {
+            return memberText.substring(paren);
+        }
+        int colon = memberText.indexOf(':');
+        return colon > 0 ? memberText.substring(colon + 1) : "";
+    }
+
+    /** 选择器指向字段吗：{@code name:desc} 是字段，{@code name(desc)} 是方法。 */
+    private static boolean isFieldMember(String memberText) {
+        int paren = memberText.indexOf('(');
+        int colon = memberText.indexOf(':');
+        return colon > 0 && (paren < 0 || colon < paren);
+    }
+
+    /** 视图给出的成员坐标 → 索引里的成员文本（方法 {@code name(desc)}、字段 {@code name:desc}）。 */
+    private static String memberTextOf(HostClassView.MemberRef ref) {
+        return ref.descriptor().startsWith("(") ? ref.name() + ref.descriptor() : ref.name() + ":" + ref.descriptor();
     }
 
     /**

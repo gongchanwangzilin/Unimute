@@ -139,7 +139,7 @@ public final class NeoForgeConverter {
     /** {@code [[...]]} 之外可映射的 Mixin 配置键；其中 {@code client} / {@code server} 是额外的 Mixin 类清单。 */
     private static final Set<String> MIXIN_CONFIG_SUPPORTED_KEYS =
             Set.of("package", "mixins", "client", "server", "required", "injectors", "refmap",
-                    "priority", "mixinPriority", "setSourceFile");
+                    "priority", "mixinPriority", "setSourceFile", "minVersion", "compatibilityLevel", "plugin");
 
     /** Mixin 类清单键：三者都是“包内类简单名”的数组，单侧可见性落到 {@link UmIr.MixinClass#side()}。 */
     private static final List<String> MIXIN_CLASS_LISTS = List.of("mixins", "client", "server");
@@ -151,7 +151,7 @@ public final class NeoForgeConverter {
      * {@code verbose}（只控制 Mixin 自己的调试输出）都不改变注入目标集合。
      */
     private static final Set<String> MIXIN_CONFIG_IGNORED_KEYS =
-            Set.of("compatibilityLevel", "minVersion", "verbose", "setSourceFile");
+            Set.of("verbose", "setSourceFile");
     /**
      * 有语义但我们没有槽位的 Mixin 配置排序键：{@code priority}（配置级权重）与 {@code mixinPriority}
      * （同一目标类上多个 mixin 的应用顺序），上游缺省都是 1000。
@@ -705,6 +705,7 @@ public final class NeoForgeConverter {
                         MIXIN_SPEC);
             }
             rejectUnsupportedMixinKeys(config, configEntry);
+            readMixinVersionGates(config, configEntry);
 
             JsonNode packageNode = config.get("package");
             if (packageNode == null || !packageNode.isTextual() || packageNode.asText().isBlank()) {
@@ -811,6 +812,84 @@ public final class NeoForgeConverter {
                 refuseRequireCount(configEntry, carried);
             }
             return Math.max(carried, 0);
+        }
+
+        /**
+         * 三条「上游会因此跳过或改写、我们照旧应用」的声明：{@code minVersion}、{@code compatibilityLevel}、
+         * {@code plugin}。
+         *
+         * <p>上游自身 Mixin 版本低于 {@code minVersion} 时**跳过整个配置**；{@code plugin} 的
+         * {@code shouldApplyMixin}/{@code shouldApplyEnvironment} 决定哪些 mixin 真正应用；
+         * {@code compatibilityLevel} 约束注入后字节码的目标级别。我们三条都不判定，照配置全文应用——
+         * 那不是「已经支持」，所以逐条记缺口键（我方债），也不写进 {@code ignoredKeys}
+         * （那一栏的语义是「没认出来、丢了」，而这三个我们认了、只是照旧应用）。
+         */
+        private void readMixinVersionGates(JsonNode config, String configEntry) {
+            JsonNode minVersion = config.get("minVersion");
+            if (minVersion != null) {
+                if (!minVersion.isTextual()) {
+                    refuseModDefect(
+                            "MIXIN_CONFIG_INVALID",
+                            "Mixin 配置 " + configEntry + " 的 minVersion 必须是版本字符串",
+                            List.of(configEntry + "#/minVersion"),
+                            MIXIN_SPEC);
+                }
+                String declared = minVersion.asText();
+                java.util.Optional<Boolean> exceeds = MixinVersion.exceedsImplemented(declared);
+                if (exceeds.isEmpty()) {
+                    refuseModDefect(
+                            "MIXIN_CONFIG_INVALID",
+                            "Mixin 配置 " + configEntry + " 的 minVersion \"" + declared + "\" 不是可比较的版本串（形如 0.8.5）",
+                            List.of(configEntry + "#/minVersion"),
+                            MIXIN_SPEC);
+                } else if (exceeds.get()) {
+                    unsupportedMetadataKey(
+                            "mixinConfig.minVersion (=" + declared + ") (" + configEntry + ")",
+                            configEntry + "#/minVersion",
+                            "制品要求 Mixin 至少 " + declared + "，我们自报 " + MixinVersion.IMPLEMENTED
+                                    + "：上游会跳过整个配置，我们照旧应用（能力缺口）");
+                }
+            }
+            JsonNode compatibility = config.get("compatibilityLevel");
+            if (compatibility != null) {
+                if (!compatibility.isTextual()) {
+                    refuseModDefect(
+                            "MIXIN_CONFIG_INVALID",
+                            "Mixin 配置 " + configEntry + " 的 compatibilityLevel 必须是 JAVA_<n> 形态的字符串",
+                            List.of(configEntry + "#/compatibilityLevel"),
+                            MIXIN_SPEC);
+                }
+                java.util.OptionalInt level = MixinVersion.compatibilityLevel(compatibility.asText());
+                if (level.isEmpty()) {
+                    refuseModDefect(
+                            "MIXIN_CONFIG_INVALID",
+                            "Mixin 配置 " + configEntry + " 的 compatibilityLevel \"" + compatibility.asText() + "\" 不是 JAVA_<n> 形态",
+                            List.of(configEntry + "#/compatibilityLevel"),
+                            MIXIN_SPEC);
+                } else if (MixinVersion.aboveTargetLevel(level.getAsInt())) {
+                    unsupportedMetadataKey(
+                            "mixinConfig.compatibilityLevel (=" + compatibility.asText() + ") ("
+                                    + configEntry + ")",
+                            configEntry + "#/compatibilityLevel",
+                            "上游按该级别约束注入字节码的目标版本，我们不施加（目标 MC 1.20.1 = Java 17）");
+                }
+            }
+            JsonNode plugin = config.get("plugin");
+            if (plugin != null) {
+                if (!plugin.isTextual()) {
+                    refuseModDefect(
+                            "MIXIN_CONFIG_INVALID",
+                            "Mixin 配置 " + configEntry + " 的 plugin 必须是插件类名的字符串",
+                            List.of(configEntry + "#/plugin"),
+                            MIXIN_SPEC);
+                }
+                unsupportedMetadataKey(
+                        "mixinConfig.plugin (=" + plugin.asText() + ") (" + configEntry + ")",
+                        configEntry + "#/plugin",
+                        "配置声明了 Mixin 插件 " + plugin.asText()
+                                + "：它的 shouldApplyMixin/shouldApplyEnvironment 会决定哪些 mixin 应用，"
+                                + "本加载器不调用插件，按配置全文应用");
+            }
         }
 
         private List<String> ignoredKeys(JsonNode config) {

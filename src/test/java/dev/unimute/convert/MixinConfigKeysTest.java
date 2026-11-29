@@ -1,5 +1,6 @@
 package dev.unimute.convert;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -22,14 +23,16 @@ class MixinConfigKeysTest {
     private static final String CONFIG = "keys.mixins.json";
 
     /**
-     * 排序键被读、但不写进 {@code ignoredKeys}。
+     * 排序键被校验、且不写进 {@code ignoredKeys}。
      *
-     * <p>`ignoredKeys` 的语义是「这个键我们没认、丢了」。`priority`/`mixinPriority` 我们读了，
+     * <p>`ignoredKeys` 的语义是「这个键我们没认、丢了」。`priority`/`mixinPriority` 我们校验了取值，
      * 把值写进去等于在台账里留一句假话——报表读那一栏是为了知道「放弃了什么」，写进去会让读者以为它被处理过。
-     * 排序真正生效要等 IR 加槽位，读取点先就位。
+     *
+     * <p>排序生效要等 {@code UmIr.MixinConfig} 加 {@code priority}/{@code mixinPriority} 槽位（L3）。
+     * 在那之前它们的正确归宿是**缺口**（我方债，写清「没承载」），既不是静默放行也不是忽略键。
      */
     @Test
-    void orderingKeysAreReadButNotReportedAsAbandoned(@TempDir Path directory) throws IOException {
+    void orderingKeysAreValidatedAndRecordedAsGapsUntilIrHasTheSlot(@TempDir Path directory) throws IOException {
         Path jar = jar(directory, """
                 {
                   "package": "com.example.mixin",
@@ -48,9 +51,9 @@ class MixinConfigKeysTest {
                 ignored.stream().noneMatch(key -> key.startsWith("priority") || key.startsWith("mixinPriority")),
                 "读了的键不许出现在「我们放弃了什么」里：" + ignored);
         assertTrue(
-                converted.gaps().stream().noneMatch(gap -> gap.declaration().startsWith("mixinConfig.priority")
-                        || gap.declaration().startsWith("mixinConfig.mixinPriority")),
-                "有读取点的键不该记缺口：" + converted.gaps());
+                converted.gaps().stream().anyMatch(gap -> gap.declaration().startsWith("mixinConfig.priority")
+                        && gap.code().equals(CapabilityGapCodes.Code.METADATA_KEY_UNSUPPORTED.code())),
+                "槽位没到之前，排序键必须是缺口（我方债），不许静默放行：" + converted.gaps());
     }
 
     /** 取值读不出来（不是整数）就是配置写坏：拒绝，并指出是哪个键。 */
@@ -89,7 +92,10 @@ class MixinConfigKeysTest {
                 "没有读取点的键必须是缺口（我方债），不许静默放行：" + converted.gaps());
     }
 
-    /** `setSourceFile` 只影响 Mixin 自己的栈信息，识别并留痕即可。 */
+    /**
+     * `setSourceFile` 只影响 Mixin 自己的栈信息，识别并留痕即可；`compatibilityLevel` 我们已经读值校验
+     * （见 {@code MixinVersion}），所以它既不进忽略键、也不记缺口。
+     */
     @Test
     void presentationalKeysAreTracedNotRejected(@TempDir Path directory) throws IOException {
         Path jar = jar(directory, """
@@ -106,7 +112,13 @@ class MixinConfigKeysTest {
 
         List<String> ignored = converted.ir().mixins().get(0).ignoredKeys();
         assertTrue(ignored.contains("setSourceFile"), ignored.toString());
-        assertTrue(ignored.contains("compatibilityLevel"), ignored.toString());
+        assertFalse(
+                ignored.contains("compatibilityLevel"),
+                "读过并校验的键不许出现在「我们放弃了什么」里：" + ignored.toString());
+        assertTrue(
+                converted.gaps().stream().noneMatch(gap -> gap.declaration().startsWith("mixinConfig.compatibilityLevel")
+                        && gap.declaration().contains("JAVA_17")),
+                "JAVA_17 是我们目标级别，不该记缺口：" + converted.gaps());
     }
 
     private static Path jar(Path directory, String config) throws IOException {

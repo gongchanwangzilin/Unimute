@@ -210,5 +210,15 @@
     "parentCommit" : "784df0b67e477d9877a5c2898bcfae8894193eea",
     "changed" : [ "src/test/java/dev/unimute/preflight/host/HostIndexJarBuilderTest.java", "src/test/java/dev/unimute/preflight/host/HostMemberProjectionTest.java", "src/test/java/dev/unimute/preflight/host/HostStructureIndexTest.java", "src/test/java/dev/unimute/preflight/host/JarInjectionTargetProjectionTest.java", "src/test/java/dev/unimute/preflight/host/RealHostIndexTest.java" ],
     "reason" : "CLS-006 归档：新增 5 项、变更 0 项、移除 0 项——合并 L3（layer/L3-host-index @ 18bd9037）：新增 src/test/java/dev/unimute/preflight/host/HostIndexJarBuilderTest.java、src/test/java/dev/unimute/preflight/host/HostMemberProjectionTest.java、src/test/java/dev/unimute/preflight/host/HostStructureIndexTest.java、src/test/java/dev/unimute/preflight/host/JarInjectionTargetProjectionTest.java、src/test/java/dev/unimute/preflight/host/RealHostIndexTest.java；宿主索引与 mojmap?intermediary 投影的产品代码不在冻结清单管辖，docs/host-index.md 亦不在。"
+  }, {
+    "seq" : 22,
+    "version" : "1.2.49",
+    "manifestSha256" : "4be4505aa3b6d362399aca612fbc5dbd186535e6fff6bf6bbb55065ae7db608d",
+    "anchorSha256" : "4b628d6a434ed8f5b6704828b7ff1522d3c70c12ffaef3831712c023cda94312",
+    "previousEntrySha256" : "5ee08f5cc19692e3bc35c02e7eaaea050756cc5c8558d917512b307b563f44c0",
+    "commit" : "de3b25b906e6e58a6209c9d310a8be37e5164dca",
+    "parentCommit" : "0304870e365ee67224a58828e1ed19636527c831",
+    "changed" : [ "src/test/java/dev/unimute/inject/InjectionEngineTest.java", "src/test/java/dev/unimute/inject/InjectionPlanParserTest.java", "src/test/java/dev/unimute/inject/MixinFixture.java", "src/test/java/dev/unimute/inject/arg/ArgFixture.java" ],
+    "reason" : "CLS-006 归档：新增 1 项、变更 3 项、移除 0 项——合并 L4（layer/L4-inject @ eecf1ac）：新增 src/test/java/dev/unimute/inject/InjectionEngineTest.java（五类注解变换与 declaredBy 父类链落点）；变更 src/test/java/dev/unimute/inject/InjectionPlanParserTest.java（承载字段跟进）、src/test/java/dev/unimute/inject/MixinFixture.java、src/test/java/dev/unimute/inject/arg/ArgFixture.java（夹具随承载形状调整）；注入层产品代码不在冻结清单管辖。"
   } ]
 }

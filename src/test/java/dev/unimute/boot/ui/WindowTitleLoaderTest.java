@@ -1,6 +1,7 @@
 package dev.unimute.boot.ui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -42,7 +43,9 @@ class WindowTitleLoaderTest {
 
         List<ClassLoader> candidates = WindowTitle.loaderCandidates();
         assertSame(gameLoader, candidates.get(0), "游戏线程的上下文加载器必须排第一，否则永远看不见游戏类");
-        assertTrue(candidates.size() >= 2, "除游戏线程外还应至少有一个候选加载器，实际 " + candidates.size());
+        assertFalse(candidates.contains(WindowTitle.class.getClassLoader()),
+                "启动侧自己的加载器不许进网格：通过它会二次初始化 MC 的静态块"
+                        + "（LogUtils 的 SLF4J 服务发现就是这么炸的），实际 " + candidates);
     }
 
     @Test
@@ -99,6 +102,30 @@ class WindowTitleLoaderTest {
 
         var handle = WindowTitle.invokeAny(window.get(), List.of("getHandle", "method_4490"));
         assertEquals(42L, handle.get(), "句柄应当由 method_4490 取到");
+    }
+
+    /**
+     * 宿主加载器还没就绪时，**一次都不许碰游戏类**。
+     *
+     * <p>这一条是拿一场真实事故换来的：线程在就绪前解析到 MC 的类，触发 {@code LogUtils} 的静态初始化，
+     * SLF4J 服务发现看到两份 provider 抛 {@code ServiceConfigurationError}，粘住的
+     * {@code ExceptionInInitializerError} 让宿主加载器整条建不起来（{@code HOST_LOADER_UNRESOLVED}，
+     * {@code atlas=0}）。所以这里的判据是「没摸」，不是「摸失败了」。
+     */
+    @Test
+    void nothingIsTouchedBeforeTheHostLoaderIsReady() throws Exception {
+        Thread gameThread = new Thread(() -> { }, "fake-game-thread");
+        gameThread.setContextClassLoader(WindowTitle.class.getClassLoader());
+
+        ByteArrayOutputStream captured = new ByteArrayOutputStream();
+        PrintStream sink = new PrintStream(captured, true, StandardCharsets.UTF_8);
+        int renamed = WindowTitle.apply("Unimute 0.1.0-dev (1.20.1)", sink, false, gameThread);
+        String log = captured.toString(StandardCharsets.UTF_8);
+
+        assertEquals(0, renamed, "没有宿主加载器时不可能改名成功");
+        assertTrue(log.contains("宿主加载器尚未就绪"), "要说清是「还没就绪」，不是「类不存在」：" + log);
+        assertFalse(log.contains("class_310"), "不许去碰游戏类（碰了就会二次初始化 MC 的静态块）：" + log);
+        assertFalse(log.contains("getInstance"), "连成员名都不该出现在这一步：" + log);
     }
 
     @Test

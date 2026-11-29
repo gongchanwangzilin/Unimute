@@ -149,9 +149,32 @@ public final class WindowTitle {
      */
     public static void watch(String brand, PrintStream out) {
         Thread gameThread = Thread.currentThread();
-        Thread thread = new Thread(() -> apply(brand, out, true, gameThread), "unimute-window-title");
+        Thread thread = new Thread(() -> run(brand, out, gameThread), "unimute-window-title");
         thread.setDaemon(true);
+        // 兜底：线程里逃出来的任何东西都必须在这里落地成一行证据，不许变成 `Exception in thread`。
+        thread.setUncaughtExceptionHandler((failed, thrown) -> reportDefect(out,
+                CapabilityGapCodes.Code.UI_BRAND_TITLE_FAILED.code(), "windowHandle=-",
+                "标题线程异常退出（已记缺席，不影响游戏）: " + thrown));
         thread.start();
+    }
+
+    /**
+     * 线程体：**不许任何东西逃出去**。
+     *
+     * <p>实测代价：这条线程在宿主加载器就绪前摸到了 MC 的类，触发 {@code com.mojang.logging.LogUtils}
+     * 的静态初始化，SLF4J 服务发现看到两份 provider 抛 {@code ServiceConfigurationError}，
+     * 于是 {@code ExceptionInInitializerError} 粘住那个类——之后宿主加载器自己也建不起来，
+     * 整场 {@code HOST_LOADER_UNRESOLVED}。**改窗口标题失败只该记缺席，不该有能力带走加载器。**
+     */
+    static void run(String brand, PrintStream out, Thread ownerThread) {
+        try {
+            apply(brand, out, true, ownerThread);
+        } catch (Throwable thrown) {
+            // 连 Error 一起接：ExceptionInInitializerError / ServiceConfigurationError 都是 Error，
+            // 它们从守护线程里逃出去会以「谁碰谁倒霉」的方式扩散（上面那段就是账）。
+            reportDefect(out, CapabilityGapCodes.Code.UI_BRAND_TITLE_FAILED.code(), "windowHandle=-",
+                    "标题线程自己失败（已记缺席，游戏继续）: " + thrown);
+        }
     }
 
     /** 兼容既有调用点：不指定游戏线程时，就用调用者自己的线程上下文。 */
@@ -389,6 +412,16 @@ public final class WindowTitle {
             return loadClientMain();
         }
         List<ClassLoader> candidates = loaderCandidates();
+        // 游戏类只许经宿主的加载器解析；其它类（本仓自己的类型）可以用启动侧那份。
+        // 界线画在「会不会二次初始化 MC 的静态块」上，不是「谁更近」。
+        if (!isGameClass(className)) {
+            addForeign(candidates, WindowTitle.class.getClassLoader(), null);
+        }
+        if (candidates.isEmpty()) {
+            reportDefect(SINK_OUT, CapabilityGapCodes.Code.UI_BRAND_TITLE_FAILED.code(), "windowHandle=-",
+                    "宿主加载器尚未就绪，先不去碰 " + className);
+            return Optional.empty();
+        }
         List<String> missed = new java.util.ArrayList<>(candidates.size());
         for (ClassLoader candidate : candidates) {
             try {
@@ -452,6 +485,13 @@ public final class WindowTitle {
         }
         List<String> names = clientMainCandidates();
         List<ClassLoader> loaders = loaderCandidates();
+        if (loaders.isEmpty()) {
+            // 宿主还没把游戏加载器设成 TCCL。**这时候碰 MC 类就是错的**：启动侧加载器也能看见它们，
+            // 但通过它会二次初始化 MC 的静态块（LogUtils 的 SLF4J 服务发现），而那个失败是粘的。
+            reportDefect(SINK_OUT, CapabilityGapCodes.Code.UI_BRAND_TITLE_FAILED.code(), "windowHandle=-",
+                    "宿主加载器尚未就绪（没有可用的游戏类加载器），等 TCCL 换成游戏加载器再试");
+            return Optional.empty();
+        }
         StringBuilder trail = new StringBuilder();
         for (String name : names) {
             for (ClassLoader loader : loaders) {
@@ -484,17 +524,40 @@ public final class WindowTitle {
         return Optional.empty();
     }
 
+    /**
+     * 拿来看游戏类的加载器：**只含宿主给的那一份**，绝不含我们自己的启动侧加载器。
+     *
+     * <p>为什么把自己那颗排除掉：它也能「看见」MC 的类（客户端 jar 就在启动 classpath 上），
+     * 但通过它解析会**在启动侧再初始化一遍 MC 的静态块**——{@code LogUtils} 的 SLF4J 服务发现就是这么炸的，
+     * 而 {@code ExceptionInInitializerError} 是粘的，炸掉的类在宿主加载器里也永久不可用
+     * （实测：整场 {@code HOST_LOADER_UNRESOLVED}）。所以「看得见」不等于「可以碰」。
+     *
+     * <p>宿主在 {@code launch(...)} 里把游戏加载器设成游戏线程的 TCCL；在它设好之前这里返回空，
+     * 调用方就只是重试，不碰任何 MC 类——这就是「门控在宿主加载器就绪之后」的实现方式。
+     */
     static List<ClassLoader> loaderCandidates() {
-        List<ClassLoader> candidates = new java.util.ArrayList<>(3);
+        List<ClassLoader> candidates = new java.util.ArrayList<>(2);
+        ClassLoader bootLoader = WindowTitle.class.getClassLoader();
         Thread owner = gameThread;
-        addIfAbsent(candidates, owner == null ? null : owner.getContextClassLoader());
-        addIfAbsent(candidates, Thread.currentThread().getContextClassLoader());
-        addIfAbsent(candidates, WindowTitle.class.getClassLoader());
+        addForeign(candidates, owner == null ? null : owner.getContextClassLoader(), bootLoader);
+        addForeign(candidates, Thread.currentThread().getContextClassLoader(), bootLoader);
         return candidates;
     }
 
-    private static void addIfAbsent(List<ClassLoader> candidates, ClassLoader loader) {
-        if (loader != null && !candidates.contains(loader)) {
+    /**
+     * 游戏类（以及它们依赖的 LWJGL）：这类类**只能**经宿主的加载器解析。
+     *
+     * <p>启动侧加载器也看得见它们（客户端 jar 在启动 classpath 上），但通过它会二次初始化 MC 的静态块——
+     * 实测正是这样炸的：{@code LogUtils} 的 SLF4J 服务发现、粘住的 {@code ExceptionInInitializerError}、
+     * 整场 {@code HOST_LOADER_UNRESOLVED}。
+     */
+    private static boolean isGameClass(String className) {
+        return className.startsWith("net.minecraft.") || className.startsWith("org.lwjgl.");
+    }
+
+    /** 只收「不是启动侧那份」的加载器；同一个对象收一次。 */
+    private static void addForeign(List<ClassLoader> candidates, ClassLoader loader, ClassLoader bootLoader) {
+        if (loader != null && loader != bootLoader && !candidates.contains(loader)) {
             candidates.add(loader);
         }
     }

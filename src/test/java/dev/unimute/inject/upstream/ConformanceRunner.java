@@ -109,6 +109,29 @@ public final class ConformanceRunner {
         String bucketLabel() {
             return policy.selfDefinedOrder() ? policy.bucket().label() + "（次序自定）" : policy.bucket().label();
         }
+
+        /**
+         * 「账实是否相符」：台账说已生效，字节码里到底写了几处。
+         *
+         * <p>这是**独立于四栏的一根轴**，不是某一族的备注：上游会落 N 处、我们账记 {@code APPLIED} 却一处没写，
+         * 症状是不炸、日志干净、玩家少功能——最难查的一类，而且它在四栏里可能被记成「对齐」（F01 修复前就是）。
+         * 所以每一行都要单独回答这一格，谁都不许拿「台账绿」代替「字节码改了」。
+         *
+         * @return 少写的处数；0 表示相符或这一行本来就不该有回调
+         */
+        int silentShortfall() {
+            if (observed.kind() != Observed.Kind.APPLIED || testCase.upstream().kind() != UpstreamKind.APPLIED) {
+                return 0;
+            }
+            return Math.max(0, testCase.upstream().count() - observed.count());
+        }
+
+        String fillText() {
+            if (silentShortfall() > 0) {
+                return "少做 " + silentShortfall() + " 处（账记已生效）";
+            }
+            return observed.kind() == Observed.Kind.APPLIED ? "相符" : "—";
+        }
     }
 
     public static List<Row> run() {
@@ -383,7 +406,7 @@ public final class ConformanceRunner {
 
     public static String render(List<Row> rows) {
         StringBuilder text = new StringBuilder();
-        text.append("| # | id | 形态 | 上游期望（依据版本） | 我们结局 | 类别 | --strict |\n");
+        text.append("| # | id | 形态 | 上游期望（依据版本） | 我们结局 | 账实 | 类别 | --strict |\n");
         text.append("| --- | --- | --- | --- | --- | --- | --- |\n");
         int index = 0;
         for (Row row : rows) {
@@ -463,7 +486,7 @@ public final class ConformanceRunner {
         int index = 0;
         for (Map.Entry<String, List<Row>> family : byFamily.entrySet()) {
             text.append("\n## ").append(family.getKey()).append("\n\n");
-            text.append("| # | id | 形态 | 注解原文 | 上游期望（依据版本） | 我们结局 | 类别 | --strict | 修完算对齐的上游判据 | 我们出处 | 上游出处（版本·commit） |\n");
+            text.append("| # | id | 形态 | 注解原文 | 上游期望（依据版本） | 我们结局 | 账实 | 类别 | --strict | 修完算对齐的上游判据 | 我们出处 | 上游出处（版本·commit） |\n");
             text.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n");
             for (Row row : family.getValue()) {
                 index++;
@@ -474,6 +497,7 @@ public final class ConformanceRunner {
                         .append(" | `").append(escape(testCase.annotation())).append('`')
                         .append(" | ").append(escape(upstreamText(testCase.upstream())))
                         .append(" | ").append(escape(row.observed().describe()))
+                        .append(" | ").append(row.fillText())
                         .append(" | ").append(row.bucketLabel())
                         .append(" | ").append(row.policy().strict().label())
                         .append(" | ").append(escape(row.policy().alignedWhen()))

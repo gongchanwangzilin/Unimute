@@ -497,6 +497,10 @@ public final class InjectionEngine {
             }
             return;
         }
+        for (InjectionRejection rejection : ((InjectionPlanResult.Accepted) parsed).rejections()) {
+            ledger.add(parseRefusal(mixinClass, rejection.targetClass(), rejection.declaration(),
+                    rejection.code().name(), rejection.reason()));
+        }
         for (InjectionPlan plan : ((InjectionPlanResult.Accepted) parsed).plans()) {
             injectPlansByClass
                     .computeIfAbsent(plan.targetClass().replace('.', '/'), unused -> new ArrayList<>())

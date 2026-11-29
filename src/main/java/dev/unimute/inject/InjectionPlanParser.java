@@ -172,10 +172,10 @@ public final class InjectionPlanParser {
             }
         }
 
-        if (!rejections.isEmpty()) {
+        if (plans.isEmpty() && !rejections.isEmpty()) {
             return new InjectionPlanResult.Rejected(sortedRejections(rejections));
         }
-        return new InjectionPlanResult.Accepted(sortedPlans(plans));
+        return new InjectionPlanResult.Accepted(sortedPlans(plans), sortedRejections(rejections));
     }
 
     /**

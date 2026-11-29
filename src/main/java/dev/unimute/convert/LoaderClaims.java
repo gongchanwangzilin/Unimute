@@ -284,40 +284,63 @@ public final class LoaderClaims {
         // 它不注册任何游戏内容。journeymap 的桩正是这个形态（class 存在，net/fabricmc 引用 1 个）。
         Set<String> live = new TreeSet<>(present);
         live.removeAll(preLaunchOnly);
-        // 打包型制品（Fabric API 这种）把自己的模块放在嵌套 jar 里，外层描述符一条入口点都不声明，
-        // 但它对整个 fabric API 的引用是成百上千的——按「外层没有入口点类」判会把一件正常的制品打死。
-        // 判据是：外层一个入口点都没声明，而嵌套 jar 里有自己的描述符。
-        boolean bundle = keys.isEmpty() && hasNestedDescriptor(jar);
-        // 库型模块（fabric-api-base 这类）：描述符一条入口点都不声明，但代码里成片引用 net/fabricmc。
-        // 没有入口点不等于没被实质化——它本来就不注册游戏内容，只是给别的模块提供 API。
-        boolean libraryModule = keys.isEmpty();
-        int references = countFabricApiReferences(jar);
-        List<String> evidence = new ArrayList<>();
-        if (bundle) {
-            evidence.add("外层不声明入口点，入口点在 " + jar.nestedJars().size() + " 个嵌套 jar 自己的描述符里（打包型制品）");
-        } else if (libraryModule) {
-            evidence.add("描述符没有声明入口点（库型模块），jar 内 " + references + " 个类引用 "
-                    + FABRIC_API_PACKAGE);
-        } else if (live.isEmpty()) {
-            if (present.isEmpty()) {
-                evidence.add(classes.isEmpty() ? "没有声明任何入口点类" : "声明的 " + classes.size() + " 个入口点类都不在制品里");
-            } else {
-                evidence.add("能落地到游戏的入口点类 0 个（" + present.size() + " 个在制品里的入口点类全是 preLaunch 桩）");
+        // 实质化对象是「描述符里任何一类声明所指的实体」，不只是入口点：语言适配器库、纯 mixin 库、
+        // 只提供 API 的库都可能一条 entrypoint 都不声明，它们的实体在 mixins / languageAdapters /
+        // accessWidener 里。只有全部落空才判「没被实质化」。
+        Set<String> mixinClasses = new TreeSet<>();
+        int mixinConfigs = 0;
+        for (String configEntry : mixinConfigEntries(root, jar)) {
+            mixinConfigs++;
+            mixinClasses.addAll(mixinClassesOf(jar, configEntry));
+        }
+        Set<String> mixinPresent = new TreeSet<>();
+        for (String entry : mixinClasses) {
+            if (jar.has(entry)) {
+                mixinPresent.add(entry);
             }
-        } else {
-            evidence.add(live.size() + " 个入口点类在制品里");
         }
-        if (references == 0) {
-            evidence.add("jar 内零 " + FABRIC_API_PACKAGE + " 引用"
-                    + (keys.equals(Set.of("preLaunch")) ? "，仅 preLaunch 桩" : ""));
-        } else {
-            evidence.add("jar 内 " + references + " 个类引用 " + FABRIC_API_PACKAGE);
+        List<String> adapters = new ArrayList<>();
+        JsonNode declaredAdapters = root.path("languageAdapters");
+        if (declaredAdapters.isObject()) {
+            declaredAdapters
+                    .fieldNames()
+                    .forEachRemaining(key -> adapters.add(declaredAdapters.path(key).asText()));
         }
-        // 判据收在一句话上：**真的引用了 Fabric API，且入口点不是「只有 preLaunch」**。
-        // 不把「声明的入口点类必须在制品里」当必要条件——Fabric API 的模块有跨模块入口点
-        // （fabric-containers-v0 声明的类就在别的模块里），按「类必须在」会误杀整片模块；
-        // 而 journeymap 那种桩的判别力来自「唯一入口是 preLaunch」，不依赖类存在与否。
-        boolean substantiated = references > 0 && !(keys.size() == 1 && keys.contains("preLaunch"));
+        Set<String> adaptersPresent = new TreeSet<>();
+        for (String adapter : adapters) {
+            String entry = adapter.replace('.', '/') + ".class";
+            if (jar.has(entry)) {
+                adaptersPresent.add(entry);
+            }
+        }
+        String accessWidener = root.path("accessWidener").asText("");
+        boolean accessWidenerPresent = !accessWidener.isEmpty() && jar.has(accessWidener);
+        // 打包型制品（Fabric API 这种）把模块放在嵌套 jar 里，外层描述符一条入口点都不声明。
+        boolean bundle = keys.isEmpty() && hasNestedDescriptor(jar);
+        int references = countFabricApiReferences(jar);
+
+        List<String> evidence = new ArrayList<>();
+        evidence.add("entrypoints " + (classes.isEmpty()
+                ? "未声明"
+                : present.size() + "/" + classes.size() + " 个类在制品里（其中能落地到游戏的 " + live.size() + " 个）"));
+        evidence.add("mixins " + (mixinConfigs == 0
+                ? "未声明"
+                : mixinConfigs + " 份配置列出的 " + mixinPresent.size() + "/" + mixinClasses.size() + " 个类在制品里"));
+        evidence.add("languageAdapters " + (adapters.isEmpty()
+                ? "未声明"
+                : adaptersPresent.size() + "/" + adapters.size() + " 个适配器类在制品里"));
+        evidence.add("accessWidener "
+                + (accessWidener.isEmpty() ? "未声明" : (accessWidenerPresent ? "文件在制品里" : "声明的文件不在制品里")));
+        evidence.add(references == 0
+                ? "jar 内零 " + FABRIC_API_PACKAGE + " 引用"
+                : "jar 内 " + references + " 个类引用 " + FABRIC_API_PACKAGE);
+
+        // 「只有 preLaunch」是桩的形态：preLaunch 是作者用来先打一行报错的钩子，不注册任何游戏内容。
+        boolean onlyPreLaunch = keys.size() == 1 && keys.contains("preLaunch");
+        boolean landed = !live.isEmpty() || !mixinPresent.isEmpty() || !adaptersPresent.isEmpty()
+                || accessWidenerPresent || bundle;
+        // 引用 net/fabricmc 仍是必要条件：一个连 Fabric API 都不引用的 jar 没有跑在我们的宿主上的理由。
+        boolean substantiated = references > 0 && landed && !onlyPreLaunch;
         return new Claim(
                 Format.FABRIC,
                 FABRIC_DESCRIPTOR,
@@ -325,6 +348,54 @@ public final class LoaderClaims {
                 substantiated,
                 String.join("，", evidence),
                 List.copyOf(live));
+    }
+
+    /**
+     * 描述符声明的 mixin 配置文件条目：{@code mixins} 既可以是字符串也可以是字符串数组。
+     *
+     * <p>只取制品里真实存在的配置文件——声明了却不带是制品缺陷，由转换器自己的缺口记，
+     * 这里不重复判定。
+     */
+    private static List<String> mixinConfigEntries(JsonNode root, SourceJar jar) {
+        List<String> entries = new ArrayList<>();
+        JsonNode declared = root.path("mixins");
+        List<String> names = new ArrayList<>();
+        if (declared.isTextual()) {
+            names.add(declared.asText());
+        } else if (declared.isArray()) {
+            for (JsonNode item : declared) {
+                if (item.isTextual()) {
+                    names.add(item.asText());
+                } else if (item.isObject() && item.path("config").isTextual()) {
+                    names.add(item.path("config").asText());
+                }
+            }
+        }
+        for (String name : names) {
+            if (jar.has(name)) {
+                entries.add(name);
+            }
+        }
+        return entries;
+    }
+
+    /** 一份 mixin 配置里列出的混合类（内部名 + .class），{@code mixins}/{@code client}/{@code server} 三个键。 */
+    private static Set<String> mixinClassesOf(SourceJar jar, String configEntry) throws IOException {
+        Set<String> classes = new TreeSet<>();
+        JsonNode config = JSON.readTree(jar.requireEntry(configEntry));
+        String packageName = config.path("package").asText("");
+        for (String key : List.of("mixins", "client", "server")) {
+            JsonNode list = config.path(key);
+            if (!list.isArray()) {
+                continue;
+            }
+            for (JsonNode item : list) {
+                if (item.isTextual()) {
+                    classes.add((packageName.isEmpty() ? "" : packageName + ".") + item.asText().replace('.', '/') + ".class");
+                }
+            }
+        }
+        return classes;
     }
 
     /** 嵌套 jar 里有没有自己的 {@code fabric.mod.json}：打包型制品（Fabric API 这一类）的判据。 */

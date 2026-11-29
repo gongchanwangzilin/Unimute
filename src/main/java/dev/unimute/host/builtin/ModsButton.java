@@ -36,6 +36,9 @@ public final class ModsButton {
     private static final String TEXT = "net.minecraft.class_2561";
     /** 屏幕高度是<b>字段</b>不是方法：1.20.1 的 class_437 里是 field_22790。 */
     private static final String SCREEN_HEIGHT = "field_22790";
+
+    /** 证据要读的一个字段读不出来：那一格标 {@code ?}，装配继续——证据读不出来不该让按钮装不上。 */
+    public static final String FIELD_UNREADABLE = "UI_MODS_FIELD_UNREADABLE";
     private static final String FACTORY = "method_46430";
     private static final String BUILD = "method_46431";
     private static final String DIMENSIONS = "method_46434";
@@ -282,7 +285,7 @@ public final class ModsButton {
     }
 
     private static int screenHeight(Object screen) {
-        Object height = fieldValue(screen, SCREEN_HEIGHT);
+        Object height = requiredField(screen, SCREEN_HEIGHT);
         if (height instanceof Integer value) {
             return value;
         }
@@ -314,16 +317,41 @@ public final class ModsButton {
         }
     }
 
+    /**
+     * 读一个原版字段，用于证据行。
+     *
+     * <p>前一版直接 {@code field.get}，{@code field_22758}/{@code field_22759}（控件的 x/y）抛
+     * {@code IllegalAccessException: 字段 field_22758 不可访问}，把整条装配连坐掉——**证据读不出来
+     * 不该让按钮装不上**。所以先 {@code setAccessible(true)}，仍读不出来就标 {@code ?} 并留一行码，不抛。
+     */
     private static Object fieldValue(Object target, String name) {
+        java.lang.reflect.Field field = declaredField(target, name);
+        try {
+            field.setAccessible(true);
+            return field.get(target);
+        } catch (IllegalAccessException | RuntimeException blocked) {
+            System.out.println(FIELD_UNREADABLE + ": " + target.getClass().getName() + "#" + name
+                    + " 读不出来（" + blocked + "），证据行里标 ?");
+            return "?";
+        }
+    }
+
+    /** 功能依赖的字段（不是证据）：读不出来照旧抛，让缺口带码上去。 */
+    private static Object requiredField(Object target, String name) {
+        java.lang.reflect.Field field = declaredField(target, name);
+        try {
+            field.setAccessible(true);
+            return field.get(target);
+        } catch (IllegalAccessException | RuntimeException blocked) {
+            throw new IllegalStateException(BUILD_FAILED + ": 字段 " + name + " 不可访问", blocked);
+        }
+    }
+
+    private static java.lang.reflect.Field declaredField(Object target, String name) {
         for (Class<?> owner = target.getClass(); owner != null; owner = owner.getSuperclass()) {
             for (java.lang.reflect.Field field : owner.getDeclaredFields()) {
-                if (!name.equals(field.getName())) {
-                    continue;
-                }
-                try {
-                    return field.get(target);
-                } catch (IllegalAccessException blocked) {
-                    throw new IllegalStateException(BUILD_FAILED + ": 字段 " + name + " 不可访问", blocked);
+                if (name.equals(field.getName())) {
+                    return field;
                 }
             }
         }

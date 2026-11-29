@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -73,10 +74,58 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     private static final String STATIC_INITIALIZER = "<clinit>";
     private static final String ROOT_CLASS = "java.lang.Object";
 
+    /**
+     * 索引的建源：决定这份索引能回答什么，也决定「为什么算完整」这句话写得出哪一半。
+     *
+     * <p>取值是**建源类型**而不是「我们以为的完整度」——{@code CLIENT_JAR_WITH_LIBRARIES} 才可能配
+     * {@link ClassCoverage#COMPLETE}，其余建源都答不出「库全在索引里」。
+     */
+    public enum BuildSource {
+        CLIENT_JAR_WITH_LIBRARIES("client-jar+libraries"),
+        CLIENT_JAR("client-jar"),
+        HOST_JAR("host-jar"),
+        CLASSES_DIRECTORY("classes-dir"),
+        CALLER_INDEX("caller-index");
+
+        private final String label;
+
+        BuildSource(String label) {
+            this.label = label;
+        }
+
+        /** 印进归因那一行的形态。 */
+        public String label() {
+            return label;
+        }
+    }
+
+    /**
+     * 一份索引的来源自述：**当我们把责任推给模组时，同时说明我们的视野是从哪儿来的**。
+     *
+     * <p>与 {@link #libraryJarCount()}、{@link #classCoverage} 一起，由 {@link #attributionEvidence}
+     * 一次组成一行；分开取会出现「coverage=COMPLETE」配着另一份索引的来源。
+     */
+    public record IndexProvenance(BuildSource source, HostIndexJarBuilder.ProvenanceState provenance) {
+
+        public IndexProvenance {
+            Objects.requireNonNull(source, "建源类型不得为空");
+            Objects.requireNonNull(provenance, "provenance 状态不得为空");
+        }
+
+        /** 写进归因那一行的文本，形如 {@code source=client-jar+libraries provenance=none}。 */
+        public String line() {
+            return "source=" + source.label() + " provenance=" + provenance.label();
+        }
+    }
+
     private final HostClassIndex index;
     private final Optional<HostMemberProjection> projection;
     private final Optional<HostSrgMappings> srgNames;
     private final AccessWidenerView accessWideners;
+    /** 并入索引的库 jar 数量；空表示**我们没取到**这个数，与「取到了、是 0」是两件事。 */
+    private final OptionalInt libraryJarCount;
+    private final ClassCoverage coverage;
+    private final IndexProvenance indexProvenance;
 
     public JarInjectionTargetRegistry(HostClassIndex index) {
         this(index, null, null, AccessWidenerView.empty());
@@ -109,10 +158,99 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             HostMemberProjection projection,
             HostSrgMappings srgNames,
             AccessWidenerView accessWideners) {
+        this(
+                index,
+                projection,
+                srgNames,
+                accessWideners,
+                OptionalInt.empty(),
+                ClassCoverage.UNKNOWN,
+                new IndexProvenance(BuildSource.CALLER_INDEX, HostIndexJarBuilder.ProvenanceState.ABSENT));
+    }
+
+    private JarInjectionTargetRegistry(
+            HostClassIndex index,
+            HostMemberProjection projection,
+            HostSrgMappings srgNames,
+            AccessWidenerView accessWideners,
+            OptionalInt libraryJarCount,
+            ClassCoverage coverage,
+            IndexProvenance indexProvenance) {
         this.index = Objects.requireNonNull(index, "宿主索引不得为空");
         this.projection = Optional.ofNullable(projection);
         this.srgNames = Optional.ofNullable(srgNames);
         this.accessWideners = Objects.requireNonNull(accessWideners, "访问放宽视图不得为空");
+        this.libraryJarCount = Objects.requireNonNull(libraryJarCount, "库 jar 数量不得为空");
+        this.coverage = Objects.requireNonNull(coverage, "覆盖度不得为空");
+        this.indexProvenance = Objects.requireNonNull(indexProvenance, "建源自述不得为空");
+        if (libraryJarCount.isPresent() && libraryJarCount.getAsInt() < 0) {
+            throw new IllegalArgumentException("库 jar 数量不得为负: " + libraryJarCount.getAsInt());
+        }
+        if (coverage == ClassCoverage.COMPLETE && !(libraryJarCount.isPresent() && libraryJarCount.getAsInt() > 0)) {
+            throw new IllegalArgumentException(
+                    "COMPLETE 必须有正面证据：建源里至少有一个库 jar；否则「本版本没有这个类」这句话没有依据");
+        }
+        if (coverage == ClassCoverage.COMPLETE
+                && indexProvenance.source() != BuildSource.CLIENT_JAR_WITH_LIBRARIES) {
+            throw new IllegalArgumentException(
+                    "COMPLETE 只允许来自「客户端 jar + 已解析库清单」这一种建源，实际是 "
+                            + indexProvenance.source() + "：别的建源证明不了库全在索引里");
+        }
+    }
+
+    /**
+     * 这份注册表的索引覆盖度，供预检区分「模组缺陷」与「我们没看清」。
+     *
+     * <p>三档的产出条件都是可指着说清的：
+     * <ul>
+     *   <li>{@link ClassCoverage#COMPLETE}：由 {@link #fromClientJarWithLibraries} 建成——客户端 jar 已索引、
+     *       库清单已读、清单里<b>每一个</b> jar 都成功打开并进了索引（{@code readLibraryList} 对缺文件与空清单直接抛，
+     *       {@code ofSources} 对坏 class 直接抛）。{@code COMPLETE} 的准确含义是「库 jar 里每个 <b>ASM 能解析的</b>
+     *       class 都在索引里」，<b>不是</b>「每个 class 语义上都对」：{@code super_class} 被写成 0 这类能解析但事实错的
+     *       形态 ASM 不抛，那一格由索引 jar 的 provenance 负责拦；原始客户端 jar + 库清单这条路没有索引 jar、
+     *       也就没有指纹，属于本类的已知边界，不在 {@code classCoverage} 的举证范围内。</li>
+     *   <li>{@link ClassCoverage#INCOMPLETE}：我们<b>知道</b>少了一类源——只镜像了客户端 jar（或宿主 jar）而没并库。</li>
+     *   <li>{@link ClassCoverage#UNKNOWN}：建源根本不是宿主类来源——调用方自建的索引（可能含参评集制品）、
+     *       类目录、以及直接 {@code new} 出来的注册表。</li>
+     * </ul>
+     *
+     * <p>覆盖度按注册表回答而不是按目标类回答：索引的完整性与「问的是哪个类」无关。
+     *
+     * @param targetClass 目标类名；本实现不据此变化，保留参数是因为接口按类提问
+     */
+    @Override
+    public ClassCoverage classCoverage(String targetClass) {
+        Objects.requireNonNull(targetClass, "目标类名不得为空");
+        return coverage;
+    }
+
+    /**
+     * 建源里并入索引的库 jar 数量。
+     *
+     * <p>空表示**我们没取到**这个数（调用方自建的索引、类目录），{@code 0} 表示取到了、就是零个
+     * （只镜像了客户端 jar）。这两件事在报表上是两个值，不许共用一个 0。
+     *
+     * <p>这是 {@link #classCoverage} 判决的<b>随行证据</b>，由 {@link #attributionEvidence} 与判决印在同一行。
+     */
+    public OptionalInt libraryJarCount() {
+        return libraryJarCount;
+    }
+
+    /** 这份索引的建源自述（建源类型 + provenance 三态），见 {@link IndexProvenance}。 */
+    public IndexProvenance indexSource() {
+        return indexProvenance;
+    }
+
+    /**
+     * 判归因那一行的随行证据，一次取出、一次成行：
+     * {@code coverage=COMPLETE libs=3 source=client-jar+libraries provenance=none}。
+     *
+     * <p>为什么是**一个**方法而不是三个访问器拼出来的：分开取就会出现「coverage=COMPLETE」配着另一份索引的来源，
+     * 那种行看起来像证据，比没有更糟。所以归因判定与它的依据必须从这里一起出去。
+     */
+    public String attributionEvidence(String targetClass) {
+        String libs = libraryJarCount.isPresent() ? Integer.toString(libraryJarCount.getAsInt()) : "-";
+        return "coverage=" + classCoverage(targetClass) + " libs=" + libs + " " + indexProvenance.line();
     }
 
     /**
@@ -139,8 +277,21 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     }
 
 
+    /**
+     * 只镜像一个宿主 jar 的注册表：库来源缺席，所以覆盖度是 {@link ClassCoverage#INCOMPLETE}。
+     *
+     * <p>「我们确实少了一类源」可以指着说：这个入口没有任何收库的步骤，索引里不可能有
+     * {@code io.netty.*} 这类库类型，查不到它们不构成「目标不存在」。
+     */
     public static JarInjectionTargetRegistry fromHostJar(Path jarPath) throws IOException {
-        return new JarInjectionTargetRegistry(HostClassIndex.ofJar(jarPath));
+        return new JarInjectionTargetRegistry(
+                HostClassIndex.ofJar(jarPath),
+                null,
+                null,
+                AccessWidenerView.empty(),
+                OptionalInt.of(0),
+                ClassCoverage.INCOMPLETE,
+                new IndexProvenance(BuildSource.HOST_JAR, HostIndexJarBuilder.provenanceState(jarPath)));
     }
 
     /**
@@ -153,7 +304,12 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             Path hostJar, Path mojmapMappings, Path intermediaryMappings) throws IOException {
         return new JarInjectionTargetRegistry(
                 HostClassIndex.ofJar(hostJar),
-                HostMemberProjection.fromMappings(mojmapMappings, intermediaryMappings));
+                HostMemberProjection.fromMappings(mojmapMappings, intermediaryMappings),
+                null,
+                AccessWidenerView.empty(),
+                OptionalInt.of(0),
+                ClassCoverage.INCOMPLETE,
+                new IndexProvenance(BuildSource.HOST_JAR, HostIndexJarBuilder.provenanceState(hostJar)));
     }
 
     /**
@@ -168,7 +324,10 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 HostClassIndex.ofJar(hostJar),
                 HostMemberProjection.fromMappings(mojmapMappings, intermediaryMappings),
                 HostSrgMappings.fromTsrg(srgMappings),
-                AccessWidenerView.empty());
+                AccessWidenerView.empty(),
+                OptionalInt.of(0),
+                ClassCoverage.INCOMPLETE,
+                new IndexProvenance(BuildSource.HOST_JAR, HostIndexJarBuilder.provenanceState(hostJar)));
     }
 
     /**
@@ -200,7 +359,14 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                         || mappings.getFileName().toString().endsWith(".jar")
                 ? HostNameMappings.fromTinyV2(namespace, mappings)
                 : HostNameMappings.fromProguardText(namespace, mappings);
-        return new JarInjectionTargetRegistry(HostClassIndex.ofJar(clientJar).inNamespace(naming));
+        return new JarInjectionTargetRegistry(
+                HostClassIndex.ofJar(clientJar).inNamespace(naming),
+                null,
+                null,
+                AccessWidenerView.empty(),
+                OptionalInt.of(0),
+                ClassCoverage.INCOMPLETE,
+                new IndexProvenance(BuildSource.CLIENT_JAR, HostIndexJarBuilder.ProvenanceState.ABSENT));
     }
 
     /**
@@ -214,7 +380,13 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             Path clientJar, Path mojmapMappings, Path intermediaryMappings) throws IOException {
         HostMemberProjection projection = HostMemberProjection.fromMappings(mojmapMappings, intermediaryMappings);
         return new JarInjectionTargetRegistry(
-                HostClassIndex.ofJar(clientJar).inNamespace(projection.mojmapMappings()), projection);
+                HostClassIndex.ofJar(clientJar).inNamespace(projection.mojmapMappings()),
+                projection,
+                null,
+                AccessWidenerView.empty(),
+                OptionalInt.of(0),
+                ClassCoverage.INCOMPLETE,
+                new IndexProvenance(BuildSource.CLIENT_JAR, HostIndexJarBuilder.ProvenanceState.ABSENT));
     }
 
     /**
@@ -233,15 +405,30 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             throws IOException {
         List<HostClassIndex.IndexSource> sources = new java.util.ArrayList<>();
         sources.add(HostClassIndex.IndexSource.host(clientJar));
-        sources.addAll(HostClassIndex.readLibraryList(libraryList));
+        List<HostClassIndex.IndexSource> libraries = HostClassIndex.readLibraryList(libraryList);
+        sources.addAll(libraries);
         HostMemberProjection projection = HostMemberProjection.fromMappings(mojmapMappings, intermediaryMappings);
         return new JarInjectionTargetRegistry(
-                HostClassIndex.ofSources(sources).inNamespace(projection.mojmapMappings()), projection,
-                HostSrgMappings.fromTsrg(srgMappings), AccessWidenerView.empty());
+                HostClassIndex.ofSources(sources).inNamespace(projection.mojmapMappings()),
+                projection,
+                HostSrgMappings.fromTsrg(srgMappings),
+                AccessWidenerView.empty(),
+                OptionalInt.of(libraries.size()),
+                ClassCoverage.COMPLETE,
+                new IndexProvenance(
+                        BuildSource.CLIENT_JAR_WITH_LIBRARIES, HostIndexJarBuilder.ProvenanceState.ABSENT));
     }
 
     public static JarInjectionTargetRegistry fromClassesDirectory(Path classesRoot) throws IOException {
-        return new JarInjectionTargetRegistry(HostClassIndex.ofClassesDirectory(classesRoot));
+        return new JarInjectionTargetRegistry(
+                HostClassIndex.ofClassesDirectory(classesRoot),
+                null,
+                null,
+                AccessWidenerView.empty(),
+                OptionalInt.empty(),
+                ClassCoverage.UNKNOWN,
+                new IndexProvenance(
+                        BuildSource.CLASSES_DIRECTORY, HostIndexJarBuilder.ProvenanceState.ABSENT));
     }
 
     /**

@@ -58,6 +58,15 @@ public final class HostIndexJarBuilder {
     private static final String JAR_SUFFIX = ".jar";
     private static final String JAR_METADATA_PREFIX = "META-INF/";
     private static final String PROVENANCE_ENTRY = "META-INF/unimute-host-index.properties";
+    /** provenance 必须齐全的项。少了一项，消费方分辨不出「接口本来没字段」与「我们写漏了」。 */
+    private static final List<String> PROVENANCE_KEYS = List.of(
+            "source.classes",
+            "source.interfaces",
+            "source.classes.with.fields",
+            "mapped.member.ratio",
+            "classes.with.zero.mapped.members",
+            "generator",
+            "generator.class.sha256");
     private static final String MODULE_INFO = "module-info";
     private static final int FLAGS = ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES;
     private static final LocalDateTime FIXED_ENTRY_TIME = LocalDateTime.of(1980, 1, 1, 0, 0);
@@ -234,14 +243,7 @@ public final class HostIndexJarBuilder {
                 }
             }
         }
-        for (String key : List.of(
-                "source.classes",
-                "source.interfaces",
-                "source.classes.with.fields",
-                "mapped.member.ratio",
-                "classes.with.zero.mapped.members",
-                "generator",
-                "generator.class.sha256")) {
+        for (String key : PROVENANCE_KEYS) {
             if (!properties.containsKey(key)) {
                 throw new IllegalStateException(
                         "索引 jar 的 provenance 缺 " + key + "，无法分辨「接口本来没字段」与「我们写漏了」: " + file);
@@ -254,6 +256,59 @@ public final class HostIndexJarBuilder {
                     + "）：拿过期索引当基准会得出「模组声明不存在」的假缺口，拒绝消费 " + file);
         }
         return Map.copyOf(properties);
+    }
+
+    /** provenance 的三态结论：齐全且由当前生成器产出 / 根本没有或七项不全 / 由别的生成器产出。 */
+    public enum ProvenanceState {
+        PRESENT("present"),
+        ABSENT("none"),
+        FOREIGN("mismatch");
+
+        private final String label;
+
+        ProvenanceState(String label) {
+            this.label = label;
+        }
+
+        /** 印进归因那一行的形态：{@code present} / {@code none} / {@code mismatch}。 */
+        public String label() {
+            return label;
+        }
+    }
+
+    /**
+     * 这份 jar 的 provenance 处于哪一态：只有 {@link ProvenanceState#PRESENT} 才允许自称「来源齐全」。
+     *
+     * <p>与 {@link #verifyProvenance} 共用同一份必填项清单（{@link #PROVENANCE_KEYS}）：后者缺席即抛、供消费方拦截，
+     * 前者答「有没有」，供归因那一行印 {@code provenance=…}。第三态单独存在，是因为
+     * <b>「由别的生成器产出」与「没有 provenance」不能混成一句</b>——前者说明手里这份是过期索引，
+     * 拿它当基准会得出「模组声明不存在」的假缺口。
+     */
+    public static ProvenanceState provenanceState(Path jar) throws IOException {
+        Path file = requireFile(jar, "jar");
+        Map<String, String> properties = new LinkedHashMap<>();
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(file.toFile())) {
+            ZipEntry entry = zip.getEntry(PROVENANCE_ENTRY);
+            if (entry == null) {
+                return ProvenanceState.ABSENT;
+            }
+            try (InputStream raw = zip.getInputStream(entry)) {
+                for (String line : new String(raw.readAllBytes(), StandardCharsets.UTF_8).split("\n")) {
+                    String text = line.trim();
+                    if (text.isEmpty() || text.startsWith("#") || !text.contains("=")) {
+                        continue;
+                    }
+                    int eq = text.indexOf('=');
+                    properties.put(text.substring(0, eq), text.substring(eq + 1));
+                }
+            }
+        }
+        if (!properties.keySet().containsAll(PROVENANCE_KEYS)) {
+            return ProvenanceState.ABSENT;
+        }
+        return generatorFingerprint().equals(properties.get("generator.class.sha256"))
+                ? ProvenanceState.PRESENT
+                : ProvenanceState.FOREIGN;
     }
 
     /** 产物的 sha256（小写十六进制），用于把「验过哪一份索引」写进文档而不是写路径。 */

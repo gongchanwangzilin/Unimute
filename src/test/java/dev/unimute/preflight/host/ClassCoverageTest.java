@@ -44,7 +44,10 @@ class ClassCoverageTest {
         JarInjectionTargetRegistry registry = JarInjectionTargetRegistry.fromClientJarWithLibraries(
                 clientJar, mojmap(directory), tiny(directory), tsrg(directory), libraryList);
 
-        assertEquals(ClassCoverage.COMPLETE, registry.classCoverage("net/minecraft/world/entity/Entity"));
+        // 判定翻转（主 AI 2026-11-30，主导者批）：classCoverage 曾经是常量、现在是结论——
+        // 宿主索引完整但没接制品表时只能答 INCOMPLETE：那时我们没问过「这个类会不会出现在本次某个模组里」，
+        // 就证明不了「本版本没有它」。正方向没丢：同一条断言的正例写进了 CoverageRequiresArtifactTableTest。
+        assertEquals(ClassCoverage.INCOMPLETE, registry.classCoverage("net/minecraft/world/entity/Entity"));
         assertEquals(
                 2,
                 registry.libraryJarCount().getAsInt(),
@@ -161,7 +164,10 @@ class ClassCoverageTest {
         JarInjectionTargetRegistry withLibraries = JarInjectionTargetRegistry.fromClientJarWithLibraries(
                 clientJar, mojmap(directory), tiny(directory), tsrg(directory), libraryList);
         assertEquals(
-                "source=client-jar+libraries provenance=none",
+                // 判定翻转（主 AI 2026-11-30，主导者同批说明过）：客户端 jar + 库清单这条建源现在
+                // 算真指纹（逐文件 sha256 按名排序再哈一次），所以它自证 provenance=present；
+                // 从前这里答 none，是因为那时还没有指纹可算。
+                "source=client-jar+libraries provenance=present",
                 withLibraries.indexSource().describe(),
                 "原始客户端 jar + 库清单这条路没有索引 jar，也就没有指纹；不许自称 provenance=present");
 

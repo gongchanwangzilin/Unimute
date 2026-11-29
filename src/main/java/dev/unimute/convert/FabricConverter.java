@@ -440,9 +440,6 @@ public final class FabricConverter {
                         + "声明了但制品里没有该条目时，由后续分支以 ACCESS_WIDENER_INVALID 记录")
         private void convertAccessWidener() {
             String entry = textual("accessWidener").orElse(null);
-            if (entry == null) {
-                return;
-            }
             if (!jar.has(entry)) {
                 refuseModDefect(
                         "fabric.mod.json 声明了 accessWidener \"" + entry + "\"，但制品里没有该条目：访问放宽无法生效",
@@ -880,7 +877,9 @@ public final class FabricConverter {
                 // 没写 refmap 键：按约定找（create.mixins.json → create.refmap.json）。
                 // 约定文件也不在时静默返回——没有任何映射表可用，解析不了的成员会在预检里以能力缺口出码。
                 String conventional = firstExistingRefMap(configEntry);
-                loadRefMapFile(conventional, configEntry, false);
+                if (conventional != null) {
+                    loadRefMapFile(conventional, configEntry);
+                }
                 return;
             }
             if (!declared.isTextual() || declared.asText().isBlank()) {
@@ -890,7 +889,7 @@ public final class FabricConverter {
                         "MIXIN_CONFIG_INVALID");
                 return;
             }
-            loadRefMapFile(declared.asText(), configEntry, true);
+            loadRefMapFile(declared.asText(), configEntry);
         }
 
         /** 约定文件名里第一个真实存在的 refmap；都没有返回 {@code null}。 */
@@ -904,13 +903,10 @@ public final class FabricConverter {
         }
 
         /**
-         * 装载一份 refmap：{@code declared} 表示它是配置里写明的（写明了却不带是制品缺陷，要留痕），
-         * 约定找到的则不带就正常跳过。
+         * 装载一份 refmap。两个调用点的语义不同：配置里写明的（写明了却不带要留痕）与约定文件名找到的
+         * （不带就跳过）——「是否留痕」由调用点决定，所以这里不再有第二个形态参数，也没有空值早退分支。
          */
-        private void loadRefMapFile(String entry, String configEntry, boolean declared) {
-            if (entry == null) {
-                return;
-            }
+        private void loadRefMapFile(String entry, String configEntry) {
             if (!jar.has(entry)) {
                 unmapped.add(new UmIr.UnmappedDeclaration(
                         "mixinConfig.refmap (" + configEntry + ")",

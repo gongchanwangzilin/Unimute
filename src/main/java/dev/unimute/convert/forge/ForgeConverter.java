@@ -933,9 +933,6 @@ public final class ForgeConverter {
 
         /** 装载一份 refmap；写明了却不带要留痕，约定找到的不带就跳过。 */
         private void loadRefMapFile(String entry, String configEntry) {
-            if (entry == null) {
-                return;
-            }
             if (!jar.has(entry)) {
                 unmapped.add(new UmIr.UnmappedDeclaration(
                         "mixinConfig.refmap (" + configEntry + ")",

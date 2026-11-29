@@ -113,10 +113,8 @@ public final class RefMap {
      * 多条候选一律视为查不到——猜错了会把注入挪到另一个方法。
      */
     public Resolved resolve(String mixinClassInternalName, String selector) {
-        Map<String, Entry> entries = byMixinClass.get(mixinClassInternalName);
-        if (entries == null) {
-            return null;
-        }
+        // 没有这张表时取空表：查不到就是查不到，结论从下面的候选判定里自然得出，不做空分支早退。
+        Map<String, Entry> entries = byMixinClass.getOrDefault(mixinClassInternalName, Map.of());
         Entry exact = entries.get(selector);
         if (exact != null) {
             return new Resolved(exact.member(), exact.targetClass());

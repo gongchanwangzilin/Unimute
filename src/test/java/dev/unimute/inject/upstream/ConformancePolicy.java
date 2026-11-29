@@ -103,6 +103,14 @@ final class ConformancePolicy {
             return new Entry(Bucket.HOLE, Strict.REFUSE_BY_DEFAULT, alignedWhen, false, false);
         }
 
+        /**
+         * 漏洞，但上游也**放行**：差的是我们落下去的那一份（少写、写错处理器、同格选错赢家），
+         * 不是阈值。这种行回答「默认就该拒」是错的——上游根本不拒，要修的是选择。
+         */
+        static Entry holeOfChoice(String alignedWhen) {
+            return new Entry(Bucket.HOLE, Strict.NOT_APPLICABLE, alignedWhen, false, false);
+        }
+
         static Entry gap(String alignedWhen) {
             return new Entry(Bucket.GAP, Strict.REFUSE_IN_STRICT, alignedWhen, false, false);
         }
@@ -158,6 +166,12 @@ final class ConformancePolicy {
         map.put("C04", Entry.aligned("`struct/InjectionInfo.java:397,524`：expect 只进断言计数，默认不据此拒绝"));
         map.put("C05", Entry.gap("`transformer/MixinConfig.java:417`：required=false 的配置层接进 optionalMixins"));
         map.put("C06", Entry.aligned("Pseudo 目标缺席按可选跳过"));
+        map.put("C09", Entry.falseKill("`struct/InjectionInfo.java:387-390` + `:466`：require 只有 > -1 才覆盖配置值，"
+                + "-1 保留 defaultRequire=0；只在 injected < required 时硬失败"));
+        map.put("C10", Entry.aligned("`struct/InjectionInfo.java:461-464`：expect 只在 DEBUG_INJECTORS 打开时才核对，"
+                + "默认不失败——我们连判据都没有，方向一致"));
+        map.put("C11", Entry.falseKill("`struct/InjectionInfo.java:393-395`：allow 是「最多接受几处」的上限，"
+                + "命中 1 处照样落地；我们的白名单里没有 allow → ELEMENT_UNSUPPORTED"));
 
         // ---- D @Slice 端点
         map.put("D01", Entry.aligned("MethodSlice 两端闭区间"));
@@ -179,13 +193,22 @@ final class ConformancePolicy {
         map.put("E07", Entry.aligned("simple callback descriptor：只收 CallbackInfo"));
 
         // ---- F @Redirect
-        map.put("F01", Entry.hole("实例调用的接收者成为首位形参；当前 `RedirectTransform` 的写入器按绝对指令序号找站点、而站点记的是匹配序号（`4779d3f1`），于是账记 APPLIED、字节码原样——两处度量必须统一成一件事"));
+        map.put("F01", Entry.holeOfChoice("实例调用的接收者成为首位形参；当前 `RedirectTransform` 的写入器按绝对指令序号找站点、而站点记的是匹配序号（`4779d3f1`），于是账记 APPLIED、字节码原样——两处度量必须统一成一件事"));
         map.put("F02", Entry.aligned("静态调用就地替换"));
         map.put("F03", Entry.aligned("字段读改写"));
-        map.put("F04", Entry.hole("字段写改写；同 F01 的度量错配：站点按匹配序号登记、写入器按绝对指令序号找，落点非 #0 时静默不写"));
+        map.put("F04", Entry.holeOfChoice("字段写改写；同 F01 的度量错配：站点按匹配序号登记、写入器按绝对指令序号找，落点非 #0 时静默不写"));
         map.put("F05", Entry.gap("`injection/invoke/RedirectInjector.java:295,337` 的 NEW 分支（工厂式改写）"));
         map.put("F06", Entry.aligned("描述符不等价 → 拒绝"));
-        map.put("F07", Entry.hole("两条都要落地：`@Inject` 已落、`@Redirect` 那条被 F01 同源的度量错配吞掉（账记 APPLIED）；"
+                // F08/F09 的产出一词不差地等于上游那一份，但**到达方式不是优先级**：同格两条 @Redirect 的赢家由
+        // 处理器名字母序决定（探针实测：交换优先级、交换声明序，赢家恒为名字更靠前的那条）。名字恰好与
+        // 优先级同向时结论一致，所以这两行记「对齐」，而把「依据不是优先级」这件事押在 F10 上。
+        map.put("F08", Entry.aligned("`invoke/RedirectInjector.java:270`：字节码只留 priority 更高的那条"
+                + "（本行为 redirectHigh）——产出与上游同一份，但我们是靠处理器名字母序碰上的，见 F10"));
+        map.put("F09", Entry.aligned("`invoke/RedirectInjector.java:270-277`：同优先级只允许一条落地并 warn"
+                + "（本行为先到的 redirectFinal）——产出同上游，@Final 本身我们仍不读"));
+        map.put("F10", Entry.holeOfChoice("`invoke/RedirectInjector.java:270`：上游保 priority=1500 的 redirectZebra，"
+                + "我们保 priority=500 的 redirectAlpha——赢家由处理器名字母序定，优先级一条判据都没有"));
+map.put("F07", Entry.holeOfChoice("两条都要落地：`@Inject` 已落、`@Redirect` 那条被 F01 同源的度量错配吞掉（账记 APPLIED）；"
                 + "修好后**先后次序仍是我们自定的**——0.8.5 无分相（`MixinTargetContext.java:1346,1353` 按 injectors 列表顺序），"
                 + "跨类型先后不由上游规定，只保证同一输入上永远一样"));
 
@@ -207,7 +230,10 @@ final class ConformancePolicy {
         map.put("H04", Entry.aligned("被引用的 @Shadow 成员不存在 → 拒绝"));
         map.put("H05", Entry.gapProbe("`injection/Mixin.java:86-96`：priority 参与 Mixin 应用次序"));
         map.put("H06", Entry.gapProbe("`injection/Mixin.java:86-96`：priority 参与 Mixin 应用次序"));
-        map.put("H07", Entry.aligned("0.8.5 `transformer/MixinApplicatorStandard.java:384`（MAIN 轮 applyMethods 完成合并）先于 "
+                map.put("H09", Entry.hole("`injection/code/Injector.java:301-306` + `injection/InjectionPoint.java:341-343`"
+                + "（checkPriority: targetPriority < mixinPriority）：往别人合并过的方法里注入要求优先级**严格大于**，"
+                + "否则抛；我们零 priority 判据，谁来注入都放行"));
+map.put("H07", Entry.aligned("0.8.5 `transformer/MixinApplicatorStandard.java:384`（MAIN 轮 applyMethods 完成合并）先于 "
                 + "`:396-400`（INJECT 轮才 applyInjections），与 passRank 的两段排序同向"));
         map.put("H08", Entry.aligned("`transformer/MixinPreProcessorStandard.java:442`：@Shadow 方法声明必须在宿主里找得到，"
                 + "与处理器有没有引用它无关"));

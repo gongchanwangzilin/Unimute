@@ -323,10 +323,12 @@ public final class ConformanceRunner {
             // ①「上游拒绝、我们放」——坏模组进来后在运行期炸在别处；
             // ②「账记 APPLIED、字节码没写」——上游落了 N 处，我们一条回调都没写而台账全绿，
             //    玩家少了功能却查不到（F01/F04 就是这一种，见 ConformancePolicy）。
+            // 漏洞的判据是「我们的字节码不是上游会产出的那一份」：
+            // ① 上游拒绝、我们放；② 上游落地而我们落地的条数/次序与它不同（含少写一条、写错一条处理器）。
             case HOLE -> !((upstreamRejects && ours.applied())
                     || (upstream.kind() == UpstreamKind.APPLIED
                             && ours.kind() == Observed.Kind.APPLIED
-                            && ours.count() < upstream.count()));
+                            && !matches(upstream, ours)));
             case GAP -> !(upstreamAccepts && ours.refused());
         };
     }

@@ -38,6 +38,7 @@ final class MixinBytes {
     static final String SLICE = "Lorg/spongepowered/asm/mixin/injection/Slice;";
     static final String AT_SHIFT = "Lorg/spongepowered/asm/mixin/injection/At$Shift;";
     static final String COERCE = "Lorg/spongepowered/asm/mixin/injection/Coerce;";
+    static final String FINAL = "Lorg/spongepowered/asm/mixin/Final;";
 
     private MixinBytes() {}
 
@@ -171,6 +172,11 @@ final class MixinBytes {
 
         Ann expect(int value) {
             return intValue("expect", value);
+        }
+
+        /** {@code @Inject(allow = N)}：上游把它折成「最多接受几处命中」的上限（0.8.5 `InjectionInfo.java:393-395`）。 */
+        Ann allow(int value) {
+            return intValue("allow", value);
         }
 
         Ann index(int value) {

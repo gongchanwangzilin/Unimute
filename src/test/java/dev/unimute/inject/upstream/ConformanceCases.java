@@ -285,6 +285,44 @@ final class ConformanceCases {
                         "InjectionEngine.java:1059-1069 + 1018-1023（SKIPPED_OPTIONAL_TARGET）",
                         UpstreamFacts.api("Pseudo.java", 39)),
 
+                injectCase("C09", "C require/expect", "require=-1 显式写：上游当作「用配置缺省」，零匹配不报错",
+                        "@Inject(method = \"tick()V\", at = @At(value = \"INVOKE\", target = \"Lbench/Sink;absent()V\"), require = -1)",
+                        Upstream.passes("InjectionInfo.java:387-390：require 只有 > -1 才覆盖配置值，-1 保留 defaultRequire=0；"
+                                + ":466 只在 injected < required 时硬失败"),
+                        Hosts.target("tick()V", TransformFixtures.EMPTY_VOID),
+                        staticMixin("bench.mixins.RequireNegativeMixin", Hosts.TARGET, "onTick", "()V",
+                                MixinBytes.Ann.inject().methods("tick()V")
+                                        .at(MixinBytes.AtSpec.to("Lbench/Sink;absent()V")).require(-1)),
+                        "tick()V", "onTick", "()V",
+                        "本树 SelectorParser.java:77-80：require < 0 记 ELEMENT_UNSUPPORTED 并丢掉整条注解"
+                                + "（return new AnnotationParse(List.of(), rejections)）；上游 InjectionInfo.java:387-390 把 -1 折成 defaultRequire",
+                        UpstreamFacts.struct("InjectionInfo.java", 389)),
+
+                injectCase("C10", "C require/expect", "expect=3 而实际 1 处：上游默认不核对、不失败",
+                        "@Inject(method = \"call()V\", at = @At(value = \"INVOKE\", target = \"Lbench/Sink;step()V\"), expect = 3)",
+                        Upstream.passes("InjectionInfo.java:381-383 读 expect；:461-464 只在 DEBUG_INJECTORS 打开且 injected < expected 时才报"),
+                        Hosts.target("call()V", Hosts.ONE_CALL),
+                        staticMixin("bench.mixins.ExpectTooManyMixin", Hosts.TARGET, "onCall", "()V",
+                                MixinBytes.Ann.inject().methods("call()V")
+                                        .at(MixinBytes.AtSpec.to("Lbench/Sink;step()V")).expect(3)),
+                        "call()V", "onCall", "()V",
+                        "整合树 InjectParser.java:31（白名单无 expect）；分支与本树 InjectParser.java:36 收 expect + InjectionEngine.java:721/758 只透传进计划，"
+                                + "全仓没有按 expect 失败的判据（默认不核对，与上游同向）",
+                        UpstreamFacts.struct("InjectionInfo.java", 462)),
+
+                injectCase("C11", "C require/expect", "allow=2：上游只把它当「最多接受几处」的上限",
+                        "@Inject(method = \"call()V\", at = @At(value = \"INVOKE\", target = \"Lbench/Sink;step()V\"), allow = 2)",
+                        Upstream.applied(1, "InjectionInfo.java:393-395：maxCallbackCount = max(max(required,1), allow)，"
+                                + "是上限不是要求 → 命中 1 处照样落地"),
+                        Hosts.target("call()V", Hosts.ONE_CALL),
+                        staticMixin("bench.mixins.AllowMixin", Hosts.TARGET, "onCall", "()V",
+                                MixinBytes.Ann.inject().methods("call()V")
+                                        .at(MixinBytes.AtSpec.to("Lbench/Sink;step()V")).allow(2)),
+                        "call()V", "onCall", "()V",
+                        "本树 InjectParser.java:36 的 element 白名单没有 allow → SelectorParser 记 ELEMENT_UNSUPPORTED，"
+                                + "其余元素照常落地（台账同时有 APPLIED 与 REFUSED）；--strict 下整条拒",
+                        UpstreamFacts.struct("InjectionInfo.java", 394)),
+
                 // ---------- D：@Slice 端点边界 ----------
                 injectCase("D01", "D @Slice 端点", "from=INVOKE#0 to=INVOKE#1：闭区间的上界指令也在区间内",
                         "@Inject(method = \"calls()V\", at = @At(value = \"INVOKE\", target = \"Lbench/Sink;step()V\"), slice = @Slice(from = @At(value = \"INVOKE\", target = \"Lbench/Sink;step()V\", ordinal = 0), to = @At(value = \"INVOKE\", target = \"Lbench/Sink;step()V\", ordinal = 1)))",
@@ -554,6 +592,87 @@ final class ConformanceCases {
                                 + "这是**本项目自定的稳定次序**，不是照上游来的：0.8.5 按声明顺序，我们按注解类型名",
                         UpstreamFacts.v085("MixinTargetContext.java", 1353)),
 
+                new ConformanceCase("F08", "F @Redirect",
+                        "两条 @Redirect 打同一格：上游按 priority 仲裁，低优先级那条 warn+跳过",
+                        "@Mixin(priority = 1500) 的 @Redirect 与 @Mixin(priority = 500) 的 @Redirect，at 完全相同（INVOKE Lbench/Sink;step()V）",
+                        Upstream.appliedInOrder(1, "redirectHigh",
+                                "invoke/RedirectInjector.java:270：后到者 other.priority >= this.priority → warn 并跳过，"
+                                        + "所以字节码里只留高优先级那条（:355-362 落替换前再核一次同一判据）"),
+                        () -> Fixture.of(Hosts.with(Hosts.target("call()V", Hosts.ONE_CALL)),
+                                Watch.of("call()V", List.of(
+                                        new Watch.Handler("redirectHigh", "()V"),
+                                        new Watch.Handler("redirectLow", "()V"))),
+                                MixinBytes.Mixin.of("bench.mixins.AaaLowMixin").targets(Hosts.TARGET)
+                                        .priority(500)
+                                        .method("redirectLow", "()V", STATIC, null,
+                                                MixinBytes.Ann.redirect().methods("call()V")
+                                                        .at(MixinBytes.AtSpec.to("Lbench/Sink;step()V")))
+                                        .source(),
+                                MixinBytes.Mixin.of("bench.mixins.ZzzHighMixin").targets(Hosts.TARGET)
+                                        .priority(1500)
+                                        .method("redirectHigh", "()V", STATIC, null,
+                                                MixinBytes.Ann.redirect().methods("call()V")
+                                                        .at(MixinBytes.AtSpec.to("Lbench/Sink;step()V")))
+                                        .source()),
+                        "inject 全包 grep priority 只有 InjectionEngine.java:865 的一句注释「不做按 priority 挑一个继续的软化」——"
+                                + "**仲裁本身零实现**；Mixin 的应用次序是 byMixin 的 TreeMap（类名字母序）",
+                        UpstreamFacts.invoke("RedirectInjector.java", 270)),
+
+                new ConformanceCase("F09", "F @Redirect",
+                        "同格两条 @Redirect、其中一条带 @Final：上游读 @Final，我们完全不读",
+                        "@Final 打在 priority = 1000 的 @Redirect 上，另一条 priority = 1000 的 @Redirect 打同一格",
+                        Upstream.applied(1,
+                                "invoke/RedirectInjector.java:270-277：同优先级后到者 warn+跳过；"
+                                        + "若先到的那条带 @Final 且后到者优先级严格更高则抛。两条分支都不允许两个 @Redirect 同时写进同一格；"
+                                        + "这里同优先级走 warn 分支，只留一条（留哪条取决于应用顺序，本行不判）"),
+                        () -> Fixture.of(Hosts.with(Hosts.target("call()V", Hosts.ONE_CALL)),
+                                Watch.of("call()V", List.of(
+                                        new Watch.Handler("redirectFinal", "()V"),
+                                        new Watch.Handler("redirectPlain", "()V"))),
+                                MixinBytes.Mixin.of("bench.mixins.FinalRedirectMixin").targets(Hosts.TARGET)
+                                        .priority(1000)
+                                        .method("redirectFinal", "()V", STATIC, null,
+                                                MixinBytes.Ann.redirect().methods("call()V")
+                                                        .at(MixinBytes.AtSpec.to("Lbench/Sink;step()V")),
+                                                MixinBytes.Ann.of(MixinBytes.FINAL))
+                                        .source(),
+                                MixinBytes.Mixin.of("bench.mixins.PlainRedirectMixin").targets(Hosts.TARGET)
+                                        .priority(1000)
+                                        .method("redirectPlain", "()V", STATIC, null,
+                                                MixinBytes.Ann.redirect().methods("call()V")
+                                                        .at(MixinBytes.AtSpec.to("Lbench/Sink;step()V")))
+                                        .source()),
+                        "inject 全包对 @Final 零处理（AnnotationElements 不读它）；同格仲裁同样为零——"
+                                + "InjectionEngine.java:865 只有一句「不做按 priority 挑一个继续」的注释，没有判据",
+                        UpstreamFacts.invoke("RedirectInjector.java", 274)),
+
+                new ConformanceCase("F10", "F @Redirect",
+                        "同格两条 @Redirect、优先级低的那条处理器名字母序在前：上游保高优先级，我们保名字在前的",
+                        "@Mixin(priority = 1500) 的处理器 redirectZebra + @Mixin(priority = 500) 的处理器 redirectAlpha，"
+                                + "at 完全相同（INVOKE Lbench/Sink;step()V）",
+                        Upstream.appliedInOrder(1, "redirectZebra",
+                                "invoke/RedirectInjector.java:270：后到者（500）不高于已有者（1500）→ warn+跳过，"
+                                        + "字节码只剩 redirectZebra；与 F08/F09 只差处理器名字，优先级一模一样"),
+                        () -> Fixture.of(Hosts.with(Hosts.target("call()V", Hosts.ONE_CALL)),
+                                Watch.of("call()V", List.of(
+                                        new Watch.Handler("redirectZebra", "()V"),
+                                        new Watch.Handler("redirectAlpha", "()V"))),
+                                MixinBytes.Mixin.of("bench.mixins.HighPriorityMixin").targets(Hosts.TARGET)
+                                        .priority(1500)
+                                        .method("redirectZebra", "()V", STATIC, null,
+                                                MixinBytes.Ann.redirect().methods("call()V")
+                                                        .at(MixinBytes.AtSpec.to("Lbench/Sink;step()V")))
+                                        .source(),
+                                MixinBytes.Mixin.of("bench.mixins.LowPriorityMixin").targets(Hosts.TARGET)
+                                        .priority(500)
+                                        .method("redirectAlpha", "()V", STATIC, null,
+                                                MixinBytes.Ann.redirect().methods("call()V")
+                                                        .at(MixinBytes.AtSpec.to("Lbench/Sink;step()V")))
+                                        .source()),
+                        "inject 全仓零 priority 判据（InjectionEngine.java:865 只有一句注释）；同格两条 @Redirect "
+                                + "谁落地由处理器名字母序决定——本行与 F08/F09 只改名字，赢家就跟着名字换",
+                        UpstreamFacts.invoke("RedirectInjector.java", 270)),
+
                 // ---------- G：@ModifyArg / @ModifyArgs / @ModifyVariable ----------
                 modifyArgCase("G01", "G 实参族", "@ModifyArg index=0：改第一个实参",
                         "@ModifyArg(method = \"mixCall()V\", at = @At(value = \"INVOKE\", target = \"Lbench/Sink;mix(II)V\"), index = 0) 处理器 (I)I",
@@ -761,6 +880,28 @@ final class ConformanceCases {
                                         .source()),
                         "injectAt/MixinMerge.java:211-221（declaredShadows 取整条继承链上声明的全部 @Shadow，方法族与字段族同一判据）",
                         UpstreamFacts.transform("MixinPreProcessorStandard.java", 442)),
+
+                new ConformanceCase("H09", "H Overwrite/Shadow",
+                        "往别的 mixin 合并过的方法里注入：上游要求优先级严格大于合并者，否则抛",
+                        "@Mixin(priority = 1000) 的 @Overwrite tick()V + @Mixin(priority = 500) 的 @Inject(at = HEAD) 打同一个 tick()V",
+                        Upstream.fails("code/Injector.java:301-306 + InjectionPoint.java:341-343（checkPriority: targetPriority < mixinPriority）："
+                                + "500 不大于 1000 → InvalidInjectionException「cannot inject into … merged by … with priority …」"),
+                        () -> Fixture.of(Hosts.with(Hosts.target("tick()V", Hosts.ONE_CALL)),
+                                Watch.of("tick()V", List.of(
+                                        new Watch.Handler("onHead", "()V"),
+                                        new Watch.Handler("num", "()I"))),
+                                MixinBytes.Mixin.of("bench.mixins.MergeOwnerMixin").targets(Hosts.TARGET)
+                                        .priority(1000)
+                                        .method("tick", "()V", STATIC, Hosts.NUM_CALL, MixinBytes.Ann.overwrite())
+                                        .source(),
+                                MixinBytes.Mixin.of("bench.mixins.LowPriorityInjectorMixin").targets(Hosts.TARGET)
+                                        .priority(500)
+                                        .method("onHead", "()V", STATIC, null,
+                                                MixinBytes.Ann.inject().methods("tick()V")
+                                                        .at(MixinBytes.AtSpec.of("HEAD")))
+                                        .source()),
+                        "inject 全包零 priority 判据（唯一命中是 InjectionEngine.java:865 的注释）；合并与注入之间没有门槛检查",
+                        UpstreamFacts.v085("injection/code/Injector.java", 306)),
 
                 // ---------- I：LocalCapture ----------
                 localCaptureCase("I01", "I LocalCapture", "LOCAL_CAPTURE 成功：处理器捕获到的就是形参",

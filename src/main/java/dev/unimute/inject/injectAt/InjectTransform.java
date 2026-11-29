@@ -512,10 +512,8 @@ public final class InjectTransform {
                 if ("java/lang/Object".equals(current)) {
                     continue;
                 }
-                Clazz clazz = resolve(current);
-                if (clazz == null) {
-                    throw new Unresolved(internalName, current, "父链上的类型 " + current + " 在宿主类表与 classpath 里都没有");
-                }
+                Clazz clazz = resolve(current).orElseThrow(() -> new Unresolved(internalName, current,
+                        "父链上的类型 " + current + " 在宿主类表与 classpath 里都没有"));
                 if (clazz.superName() != null) {
                     queue.add(clazz.superName());
                 }
@@ -524,21 +522,30 @@ public final class InjectTransform {
             return seen;
         }
 
-        private Clazz resolve(String internalName) {
-            byte[] bytes = table.get(internalName);
-            if (bytes == null) {
-                try (java.io.InputStream stream = Thread.currentThread().getContextClassLoader()
-                        .getResourceAsStream(internalName + ".class")) {
-                    if (stream != null) {
-                        bytes = stream.readAllBytes();
-                    }
-                } catch (java.io.IOException unreadable) {
-                    throw new Unresolved(internalName, internalName, "classpath 上的这段字节读不了: " + unreadable);
-                }
+        private Optional<Clazz> resolve(String internalName) {
+            return Optional.ofNullable(table.get(internalName))
+                    .or(() -> readFromClasspath(internalName))
+                    .map(Hierarchy::parse);
+        }
+
+        private static Optional<byte[]> readFromClasspath(String internalName) {
+            try (java.io.InputStream stream = Thread.currentThread().getContextClassLoader()
+                    .getResourceAsStream(internalName + ".class")) {
+                return Optional.ofNullable(stream).map(Hierarchy::readAll);
+            } catch (java.io.IOException unreadable) {
+                throw new Unresolved(internalName, internalName, "classpath 上的这段字节读不了: " + unreadable);
             }
-            if (bytes == null) {
-                return null;
+        }
+
+        private static byte[] readAll(java.io.InputStream stream) {
+            try {
+                return stream.readAllBytes();
+            } catch (java.io.IOException unreadable) {
+                throw new Unresolved("<classpath>", "<classpath>", "读 classpath 字节失败: " + unreadable);
             }
+        }
+
+        private static Clazz parse(byte[] bytes) {
             Clazz[] clazz = {null};
             new ClassReader(bytes).accept(new ClassVisitor(Opcodes.ASM9) {
                 @Override

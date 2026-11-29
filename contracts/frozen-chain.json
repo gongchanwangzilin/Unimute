@@ -896,5 +896,15 @@
     "parentCommit" : "d089b964db63156ae7f0648ebff8d9ac0cd06145",
     "changed" : [ "src/test/java/dev/unimute/contract/GateSelfProofTest.java", "src/test/java/dev/unimute/convert/NeoForgeConverterTest.java", "src/test/java/dev/unimute/convert/NeoForgeVersionLineGateTest.java", "src/test/java/dev/unimute/testsupport/ModJarBuilder.java" ],
     "reason" : "契约冻结重算：修 GateSelfProofTest 取样正则、修正 NeoForge 共享夹具版本线、新增版本线守卫用例、同步字面量断言；新增 1 变更 3 移除 0——src/test/java/dev/unimute/convert/NeoForgeVersionLineGateTest.java, src/test/java/dev/unimute/testsupport/ModJarBuilder.java, src/test/java/dev/unimute/contract/GateSelfProofTest.java，涉及 CLS-005"
+  }, {
+    "seq" : 90,
+    "version" : "1.2.117",
+    "manifestSha256" : "ff4d28454e1b2e5c98910a5255a55390cf8133eae001ee6c125f2b6d6b6b5f19",
+    "anchorSha256" : "c04975f1ce94355c9391f4e6f73a2b0209c45ebbb1551df60fdda62aa8797766",
+    "previousEntrySha256" : "d184923c1d074211f6aecc8e14f9e9f9d323d452c43198361e14f66eaf1317a0",
+    "commit" : "e8a935902b6fc614d344c996e93d6c7d37e1d36f",
+    "parentCommit" : "d191b19143aee3f05830e84d8e5f1b91d185fe30",
+    "changed" : [ "src/test/java/dev/unimute/failure/AttributionTableTest.java" ],
+    "reason" : "契约冻结重算：新增归因表 AttributionTable 及其不变式用例；新增 1 变更 0 移除 0——src/test/java/dev/unimute/failure/AttributionTableTest.java，涉及 CLS-005"
   } ]
 }

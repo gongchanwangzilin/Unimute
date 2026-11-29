@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.116",
+  "frozenVersion" : "1.2.117",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "契约冻结重算：修 GateSelfProofTest 取样正则、修正 NeoForge 共享夹具版本线、新增版本线守卫用例、同步字面量断言；新增 1 变更 3 移除 0——src/test/java/dev/unimute/convert/NeoForgeVersionLineGateTest.java, src/test/java/dev/unimute/testsupport/ModJarBuilder.java, src/test/java/dev/unimute/contract/GateSelfProofTest.java，涉及 CLS-005",
-    "added" : [ "src/test/java/dev/unimute/convert/NeoForgeVersionLineGateTest.java" ],
-    "changed" : [ "src/test/java/dev/unimute/contract/GateSelfProofTest.java（693246f57b3e8084dc0119bf3180712bed15ed702c6c8693b6221f522301db2f → e18d44ddbdbe2478340f3b9e51d0af1a7197b812e033abdccb2cf4761bb35f2a）", "src/test/java/dev/unimute/convert/NeoForgeConverterTest.java（70f1a5920ffa1b7279562ad3b91c17512293c165ff8e0e7a92dbd00afe565f8c → 76851c51bb3c548045aab6379ad941f8726994fb907535a1507c60baf96b3f02）", "src/test/java/dev/unimute/testsupport/ModJarBuilder.java（167a952790330e2ec64b8a7b15285bf38442c71591ebfd04f1672de7d91ac107 → dda8eccb5f359093a42840b19bfbc8cf42c5a0558bd862068058151f029d318c）" ],
+    "reason" : "契约冻结重算：新增归因表 AttributionTable 及其不变式用例；新增 1 变更 0 移除 0——src/test/java/dev/unimute/failure/AttributionTableTest.java，涉及 CLS-005",
+    "added" : [ "src/test/java/dev/unimute/failure/AttributionTableTest.java" ],
+    "changed" : [ ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -493,6 +493,11 @@
     "added" : [ "src/test/java/dev/unimute/convert/NeoForgeVersionLineGateTest.java" ],
     "changed" : [ "src/test/java/dev/unimute/contract/GateSelfProofTest.java（693246f57b3e8084dc0119bf3180712bed15ed702c6c8693b6221f522301db2f → e18d44ddbdbe2478340f3b9e51d0af1a7197b812e033abdccb2cf4761bb35f2a）", "src/test/java/dev/unimute/convert/NeoForgeConverterTest.java（70f1a5920ffa1b7279562ad3b91c17512293c165ff8e0e7a92dbd00afe565f8c → 76851c51bb3c548045aab6379ad941f8726994fb907535a1507c60baf96b3f02）", "src/test/java/dev/unimute/testsupport/ModJarBuilder.java（167a952790330e2ec64b8a7b15285bf38442c71591ebfd04f1672de7d91ac107 → dda8eccb5f359093a42840b19bfbc8cf42c5a0558bd862068058151f029d318c）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "契约冻结重算：新增归因表 AttributionTable 及其不变式用例；新增 1 变更 0 移除 0——src/test/java/dev/unimute/failure/AttributionTableTest.java，涉及 CLS-005",
+    "added" : [ "src/test/java/dev/unimute/failure/AttributionTableTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -583,6 +588,7 @@
     "src/test/java/dev/unimute/depend/NeoForgeArrayLiteralTest.java" : [ "contentAfterTheArrayIsAMalformedValue", "emptyArrayIsRead", "emptyElementIsAMalformedValue", "missingClosingBracketIsAMalformedValue", "missingCommaBetweenElementsIsAMalformedValue", "multilineArrayConsumesEveryPhysicalLine", "multilineArrayWithTrailingCommaAndCommentsIsRead", "nestedArrayAndInlineTableElementsAreRead", "singleLineArrayIsReadAsAnArrayLiteral" ],
     "src/test/java/dev/unimute/depend/PlatformIdentityDependencyTest.java" : [ "callerCanDeclareExtraProvidedIdsWithoutChangingThePlatformTable", "genuinelyMissingRequiredDependencyIsStillRefusedWithNames", "ordinaryFabricArtifactDeclaringMinecraftAndLoaderPasses" ],
     "src/test/java/dev/unimute/depend/VersionRangePredicateSyntaxTest.java" : [ "brokenSyntaxIsReportedAsUnparseableNotAsMismatch", "emptyPrereleaseMarkerKeepsTheBoundExclusive", "endpointKeepsPrereleaseRank", "newMinorLineDoesNotAcceptOurTarget", "openLowerBoundMavenRangeMatchesAnythingAbove", "prereleaseEndpointComparesByRank", "wildcardsAreEvaluable" ],
+    "src/test/java/dev/unimute/failure/AttributionTableTest.java" : [ "duplicateRegistrationSplitsByWhetherTheSourceIsTheSameArtifact", "everyRegisteredGapCodeHasAnAnswer", "malformedSelectorIsTheModsFaultEvenThoughItStaysInTheEnum", "memberUnresolvedDependsOnCoverageAndNothingElse", "tableKeysAreAllBackedByDeclaredCodes", "unknownCodeThrowsInsteadOfDefaulting" ],
     "src/test/java/dev/unimute/failure/CapabilityGapCarryTest.java" : [ "carryDoesNotChangePerCodeCounting", "countsMustBeConsistent", "fullyCarriedIsNotAGapAtAll", "partiallyCarriedGapSaysHowMuchItCarried", "unchangedGapMeansNothingWasCarried" ],
     "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" : [ "enumAndRegisteredStringsAgree", "everyCodeComesFromADeclaredGapFamily", "registeredSetMatchesDeclaredCodesExactly", "unknownCodesAreNotTreatedAsCapabilityGaps" ],
     "src/test/java/dev/unimute/failure/CapabilityGapTest.java" : [ "blankFieldsAreRefused", "countsAreGroupedByCodeWithoutDroppingEntries", "registeredCodeIsAcceptedAndCarriesItsEvidence", "unregisteredCodeIsRefusedAtConstruction", "vagueReasonsAreRefused" ],
@@ -1127,6 +1133,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/depend/VersionRangePredicateSyntaxTest.java",
     "sha256" : "139541c7f417c0a471ffd929c02f1207a82fa60b9648adb77af379cf8089bb11"
+  }, {
+    "path" : "src/test/java/dev/unimute/failure/AttributionTableTest.java",
+    "sha256" : "cffd611a504980a249e0442c5f9e36e0f2b0ecf3643044eb9b9c2976509b1187"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapCarryTest.java",
     "sha256" : "070ffde547ee14da24c1c095baa891d7f458171623df3f718f6bbf5f9f058f95"

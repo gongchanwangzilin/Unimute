@@ -391,7 +391,13 @@ public final class LoaderClaims {
         boolean onlyPreLaunch = keys.size() == 1 && keys.contains("preLaunch");
         boolean landed = !live.isEmpty() || !mixinPresent.isEmpty() || !adaptersPresent.isEmpty()
                 || accessWidenerPresent || bundle;
-        boolean substantiated = landed || !onlyPreLaunch;
+        // 「指了东西却一个都不在制品里」就是桩：冒充件（forge 制品里塞一份 fabric.mod.json）正是这个形态，
+        // 它的入口点类根本不存在。只看「有没有非 preLaunch 的键」会把这种桩判成实质化，于是两份描述符
+        // 同时成立、正常的 Forge 制品被拒成 MOD_METADATA_AMBIGUOUS。
+        boolean declaresCode = !classes.isEmpty() || !mixinClasses.isEmpty() || !adapters.isEmpty()
+                || !accessWidener.isEmpty();
+        // 一个都没指（纯资源/纯数据模组）：无从否定，算实质化；指了就必须有落地的实体。
+        boolean substantiated = declaresCode ? landed : !onlyPreLaunch;
         return new Claim(
                 Format.FABRIC,
                 FABRIC_DESCRIPTOR,
@@ -434,7 +440,9 @@ public final class LoaderClaims {
     private static Set<String> mixinClassesOf(SourceJar jar, String configEntry) throws IOException {
         Set<String> classes = new TreeSet<>();
         JsonNode config = JSON.readTree(jar.requireEntry(configEntry));
-        String packageName = config.path("package").asText("");
+        // 包的两种书写（点分与内部名）在真实制品里都出现过；制品条目一律是内部名，
+        // 所以这里统一成斜杠——否则「mixin 类在不在制品里」永远查不到，判据静默失效。
+        String packageName = config.path("package").asText("").replace('.', '/');
         for (String key : List.of("mixins", "client", "server")) {
             JsonNode list = config.path(key);
             if (!list.isArray()) {
@@ -442,7 +450,7 @@ public final class LoaderClaims {
             }
             for (JsonNode item : list) {
                 if (item.isTextual()) {
-                    classes.add((packageName.isEmpty() ? "" : packageName + ".") + item.asText().replace('.', '/') + ".class");
+                    classes.add((packageName.isEmpty() ? "" : packageName + "/") + item.asText().replace('.', '/') + ".class");
                 }
             }
         }

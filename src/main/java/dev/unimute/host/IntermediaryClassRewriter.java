@@ -27,6 +27,9 @@ import org.objectweb.asm.TypePath;
  */
 public final class IntermediaryClassRewriter {
 
+    /** lambda 的引导方法 owner：只有它这里的调用点名字是 SAM 方法名。 */
+    private static final String LAMBDA_METAFACTORY = "java/lang/invoke/LambdaMetafactory";
+
     private final IntermediaryNames names;
 
     public IntermediaryClassRewriter(IntermediaryNames names) {
@@ -258,7 +261,36 @@ public final class IntermediaryClassRewriter {
             for (int index = 0; index < arguments.length; index++) {
                 mapped[index] = remapValue(arguments[index]);
             }
-            super.visitInvokeDynamicInsn(name, names.mapDesc(descriptor), remapHandle(bootstrap), mapped);
+            String mappedDescriptor = names.mapDesc(descriptor);
+            super.visitInvokeDynamicInsn(
+                    samName(name, descriptor, bootstrap, arguments),
+                    mappedDescriptor,
+                    remapHandle(bootstrap),
+                    mapped);
+        }
+
+        /**
+         * lambda 的调用点里，{@code name} 就是**SAM 方法名**，必须按「它实现的那个接口」查映射。
+         *
+         * <p>按宿主类查是错的：同一个混淆名 {@code a} 与同一个描述符，在 {@code ajo} 名下是
+         * {@code method_45188}，在 {@code ala} 名下是 {@code method_14486}——那是两个方法，
+         * 拿错一个就等于让 lambda 类实现一个不存在的方法，调用方按改名后的方法名去调，
+         * 得到 {@code AbstractMethodError}。接口从哪儿来：{@code descriptor} 的返回类型。
+         *
+         * <p><b>只对 {@code LambdaMetafactory} 这样做。</b>其它引导方法（自定义 indy、
+         * {@code StringConcatFactory}）里的 {@code name} 不是成员名，改了就是造假；
+         * 这条「不动」是判据，不是漏改。
+         */
+        private String samName(String name, String descriptor, Handle bootstrap, Object... arguments) {
+            if (!LAMBDA_METAFACTORY.equals(bootstrap.getOwner())) {
+                return name;
+            }
+            String rawInterface = Type.getReturnType(descriptor).getInternalName();
+            // args[0] 是 SAM 的方法类型（擦除后），用它查表——indy 自己的描述符描述的是调用点，不是 SAM。
+            String samDescriptor = arguments.length > 0 && arguments[0] instanceof Type type && type.getSort() == Type.METHOD
+                    ? type.getDescriptor()
+                    : descriptor;
+            return names.mapMethod(rawInterface, name, samDescriptor);
         }
 
         @Override

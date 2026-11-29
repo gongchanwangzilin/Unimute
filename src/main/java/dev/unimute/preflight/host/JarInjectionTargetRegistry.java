@@ -255,6 +255,10 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         if (parsed instanceof SelectorResolver.Parsed.Wildcard wildcard) {
             return resolveWildcard(className, wildcard.prefix() + "*");
         }
+        if (parsed instanceof SelectorResolver.Parsed.Qualified qualified) {
+            // 前缀是更强的主张：成员声明在 owner 上。查找范围随之收窄到那个类型，而不是丢掉前缀。
+            return resolveIn(qualified.owner(), qualified.member(), namespace);
+        }
         if (parsed instanceof SelectorResolver.Parsed.Descriptorless descriptorless) {
             return resolveBareName(className, descriptorless.name(), namespace);
         }

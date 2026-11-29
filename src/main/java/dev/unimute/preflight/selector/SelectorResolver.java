@@ -76,6 +76,15 @@ public final class SelectorResolver {
          */
         record Wildcard(String prefix) implements Parsed {}
 
+        /**
+         * 带声明者前缀的成员选择器：{@code Lowner;name(descriptor)ret}。
+         *
+         * <p>Mixin 允许这么写（{@code @At} 与部分 refmap 产出都是这个形态），它的语义是
+         * 「这个成员声明在 owner 上」，比裸名更强而不是更弱——前缀不是要丢掉的噪声，
+         * 它把查找范围从「目标类的整条继承链」收窄到一个具体类型。
+         */
+        record Qualified(String owner, String member) implements Parsed {}
+
         /** 语法不成立（空串、含空白、括号不闭合等）。 */
         record Malformed(String text) implements Parsed {}
     }
@@ -161,6 +170,10 @@ public final class SelectorResolver {
         if (text.isEmpty()) {
             return new Parsed.Malformed(text);
         }
+        if (text.length() > 3 && text.startsWith("L") && text.indexOf(';') > 1) {
+            int semicolon = text.indexOf(';');
+            return new Parsed.Qualified(text.substring(1, semicolon), text.substring(semicolon + 1));
+        }
         if (text.length() > 1 && text.startsWith("/") && text.endsWith("/")) {
             return new Parsed.Regex(text.substring(1, text.length() - 1));
         }
@@ -207,6 +220,9 @@ public final class SelectorResolver {
         }
         if (parsed instanceof Parsed.Malformed malformed) {
             return new Resolution.Unresolved(malformed.text(), "选择器语法不成立，既不是 name(descriptor) 也不是裸方法名");
+        }
+        if (parsed instanceof Parsed.Qualified qualified) {
+            return resolve(index, qualified.owner().replace('/', '.'), qualified.member());
         }
         Parsed.Descriptorless descriptorless = (Parsed.Descriptorless) parsed;
         return resolveName(index, targetClass.replace('/', '.'), descriptorless.name());

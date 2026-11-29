@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "afde18cfec6d59efddd9b4837ee14b0f72e03bd89a0be9d7589b6cd7706e8088",
+  "sha256" : "1098e58b0ea8e7c58d3f3350941a182066ef11df225cca4a9513cba9a74c222f",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "契约冻结重算：合入 L2/L3/L4/L6 四层提交后收口；别名断言反向、MALFORMED 暂留缺口表、L2 新用例 IR 路径修正；新增 5 变更 3 移除 0——src/test/java/dev/unimute/convert/SelectorShapeJudgementTest.java, src/test/java/dev/unimute/inject/injectAt/MergedReceiverTypeTest.java, src/test/java/dev/unimute/boot/launcher/Pcl2VersionJsonTest.java，涉及 CLS-005",
-  "chainVersion" : "1.2.113"
+  "lastChangeReason" : "契约冻结重算：合入 L2 74a0826f、L4 9bf328f5、L5 2947efe9/91e4a969/d48d668d；MALFORMED 移出缺口表、注册项两条新码、注入两条断言按场景事实改码；新增 3 变更 4 移除 0——src/test/java/dev/unimute/host/ConstructorAbsenceAttributionTest.java, src/test/java/dev/unimute/inject/injectAt/CoerceReceiverTest.java, src/test/java/dev/unimute/inject/InjectionEngineTest.java，涉及 CLS-005",
+  "chainVersion" : "1.2.114"
 }

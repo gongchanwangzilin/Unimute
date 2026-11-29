@@ -73,6 +73,9 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     private static final String STATIC_INITIALIZER = "<clinit>";
     private static final String ROOT_CLASS = "java.lang.Object";
 
+    /** 建源里库 jar 的数量：{@code 0} 表示这份索引没有并入任何一个库。 */
+    private final int libraryJarCount;
+    private final ClassCoverage coverage;
     private final HostClassIndex index;
     private final Optional<HostMemberProjection> projection;
     private final Optional<HostSrgMappings> srgNames;
@@ -109,10 +112,58 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             HostMemberProjection projection,
             HostSrgMappings srgNames,
             AccessWidenerView accessWideners) {
+        this(index, projection, srgNames, accessWideners, 0, ClassCoverage.UNKNOWN);
+    }
+
+    private JarInjectionTargetRegistry(
+            HostClassIndex index,
+            HostMemberProjection projection,
+            HostSrgMappings srgNames,
+            AccessWidenerView accessWideners,
+            int libraryJarCount,
+            ClassCoverage coverage) {
         this.index = Objects.requireNonNull(index, "宿主索引不得为空");
         this.projection = Optional.ofNullable(projection);
         this.srgNames = Optional.ofNullable(srgNames);
         this.accessWideners = Objects.requireNonNull(accessWideners, "访问放宽视图不得为空");
+        if (libraryJarCount < 0) {
+            throw new IllegalArgumentException("库 jar 数量不得为负: " + libraryJarCount);
+        }
+        this.libraryJarCount = libraryJarCount;
+        this.coverage = Objects.requireNonNull(coverage, "覆盖度不得为空");
+        if (coverage == ClassCoverage.COMPLETE && libraryJarCount == 0) {
+            throw new IllegalArgumentException(
+                    "COMPLETE 必须有正面证据：建源里至少有一个库 jar；否则「本版本没有这个类」这句话没有依据");
+        }
+    }
+
+    /**
+     * 这份注册表的索引覆盖度，供预检区分「模组缺陷」与「我们没看清」。
+     *
+     * <p>三档的产出条件都是可指着说清的：
+     * <ul>
+     *   <li>{@link ClassCoverage#COMPLETE}：由 {@link #fromClientJarWithLibraries} 建成——客户端 jar 已索引、
+     *       库清单已读、清单里<b>每一个</b> jar 都成功打开并进了索引（{@code readLibraryList} 对缺文件直接抛，
+     *       {@code ofSources} 对坏 class 直接抛，所以走到这里意味着「一个都没少、一个都没坏」）；</li>
+     *   <li>{@link ClassCoverage#INCOMPLETE}：我们<b>知道</b>少了一类源——只镜像了客户端 jar（或宿主 jar）而没并库；
+     *       或库清单读到了但是空的（空清单等于宣称「没有库」，与真实启动不符）；</li>
+     *   <li>{@link ClassCoverage#UNKNOWN}：建源根本不是宿主类来源——调用方自建的索引（可能含参评集制品）、
+     *       类目录、以及直接 {@code new} 出来的注册表。</li>
+     * </ul>
+     *
+     * <p>覆盖度按注册表回答而不是按目标类回答：索引的完整性与「问的是哪个类」无关。
+     *
+     * @param targetClass 目标类名；本实现不据此变化，保留参数是因为接口按类提问
+     */
+    @Override
+    public ClassCoverage classCoverage(String targetClass) {
+        Objects.requireNonNull(targetClass, "目标类名不得为空");
+        return coverage;
+    }
+
+    /** 建源里并入索引的库 jar 数量；{@code 0} 表示这份索引没有库来源。 */
+    public int libraryJarCount() {
+        return libraryJarCount;
     }
 
     /**
@@ -139,8 +190,16 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     }
 
 
+    /**
+     * 只镜像一个宿主 jar 的注册表：库来源缺席，所以覆盖度是 {@link ClassCoverage#INCOMPLETE}。
+     *
+     * <p>「我们确实少了一类源」是可以指着说的：这个入口没有任何收库的步骤，
+     * 因此索引里不可能有 {@code io.netty.*} 这类库类型，查不到它们不构成「目标不存在」。
+     */
     public static JarInjectionTargetRegistry fromHostJar(Path jarPath) throws IOException {
-        return new JarInjectionTargetRegistry(HostClassIndex.ofJar(jarPath));
+        return new JarInjectionTargetRegistry(
+                HostClassIndex.ofJar(jarPath), null, null, AccessWidenerView.empty(), 0,
+                ClassCoverage.INCOMPLETE);
     }
 
     /**
@@ -154,7 +213,8 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         HostNameMappings mojmapSide = HostNameMappings.fromProguardText("mojmap", mojmapMappings);
         HostNameMappings intermediarySide = HostNameMappings.fromTinyV2("intermediary", intermediaryMappings);
         return new JarInjectionTargetRegistry(
-                HostClassIndex.ofJar(hostJar), HostMemberProjection.join(mojmapSide, intermediarySide));
+                HostClassIndex.ofJar(hostJar), HostMemberProjection.join(mojmapSide, intermediarySide),
+                null, AccessWidenerView.empty(), 0, ClassCoverage.INCOMPLETE);
     }
 
     /**
@@ -170,7 +230,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 mojmapSide, HostNameMappings.fromTinyV2("intermediary", intermediaryMappings));
         return new JarInjectionTargetRegistry(
                 HostClassIndex.ofJar(hostJar), intermixed, HostSrgMappings.fromTsrg(srgMappings),
-                AccessWidenerView.empty());
+                AccessWidenerView.empty(), 0, ClassCoverage.INCOMPLETE);
     }
 
     /**
@@ -202,7 +262,9 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                         || mappings.getFileName().toString().endsWith(".jar")
                 ? HostNameMappings.fromTinyV2(namespace, mappings)
                 : HostNameMappings.fromProguardText(namespace, mappings);
-        return new JarInjectionTargetRegistry(HostClassIndex.ofJar(clientJar).inNamespace(naming));
+        return new JarInjectionTargetRegistry(
+                HostClassIndex.ofJar(clientJar).inNamespace(naming), null, null,
+                AccessWidenerView.empty(), 0, ClassCoverage.INCOMPLETE);
     }
 
     /**
@@ -218,7 +280,8 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         HostMemberProjection projection = HostMemberProjection.join(
                 mojmapSide, HostNameMappings.fromTinyV2("intermediary", intermediaryMappings));
         return new JarInjectionTargetRegistry(
-                HostClassIndex.ofJar(clientJar).inNamespace(mojmapSide), projection);
+                HostClassIndex.ofJar(clientJar).inNamespace(mojmapSide), projection,
+                null, AccessWidenerView.empty(), 0, ClassCoverage.INCOMPLETE);
     }
 
     /**
@@ -238,12 +301,18 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         HostNameMappings mojmapSide = HostNameMappings.fromProguardText("mojmap", mojmapMappings);
         List<HostClassIndex.IndexSource> sources = new java.util.ArrayList<>();
         sources.add(HostClassIndex.IndexSource.host(clientJar));
-        sources.addAll(HostClassIndex.readLibraryList(libraryList));
+        List<HostClassIndex.IndexSource> libraries = HostClassIndex.readLibraryList(libraryList);
+        sources.addAll(libraries);
         HostMemberProjection projection = HostMemberProjection.join(
                 mojmapSide, HostNameMappings.fromTinyV2("intermediary", intermediaryMappings));
+        int libraryJarCount = libraries.size();
+        ClassCoverage coverage = libraryJarCount == 0
+                ? ClassCoverage.INCOMPLETE
+                : ClassCoverage.COMPLETE;
         return new JarInjectionTargetRegistry(
                 HostClassIndex.ofSources(sources).inNamespace(mojmapSide), projection,
-                HostSrgMappings.fromTsrg(srgMappings), AccessWidenerView.empty());
+                HostSrgMappings.fromTsrg(srgMappings), AccessWidenerView.empty(),
+                libraryJarCount, coverage);
     }
 
     public static JarInjectionTargetRegistry fromClassesDirectory(Path classesRoot) throws IOException {

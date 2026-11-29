@@ -563,7 +563,7 @@ public final class InjectionEngine {
             ArgParseResult parsed = argParser.parse(bytes);
             if (parsed instanceof ArgParseResult.Rejected rejected) {
                 for (ArgRefusal refusal : rejected.refusals()) {
-                    ledger.add(parseRefusal(mixinClass, "", refusal.declaration(), refusal.code().name(),
+                    ledger.add(parseRefusal(mixinClass, "（配置级）" + mixinClass, refusal.declaration(), refusal.code().name(),
                             refusal.reason()));
                 }
             } else if (parsed instanceof ArgParseResult.Accepted accepted) {

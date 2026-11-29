@@ -365,15 +365,15 @@ public final class LoadReportWriter {
     /**
      * 报告里的身份三栏：id 与版本取转换结果（UMIR），**不回头再解析 jar**——那是第二个产出方。
      *
-     * <p>作者暂时没有格子可放（IR 的 {@code Identity} 里还没有 authors，L2 正在加），所以带
-     * {@code MOD_IDENTITY_UNKNOWN}：屏幕上显示「报告未携带」而不是空，数据里也能数出「有多少件缺这一栏」。
+     * <p>作者与 id、版本同一个产地：IR 的 {@code Identity}（L2 把 Forge 的 authors 从「展示性留痕」
+     * 移进了承载面）。三栏都从转换结果来，所以这里不带缺口码——只有真的缺字段时才该带。
      */
     private static LoadReport.Identity identityOf(UmIr.Mod mod) {
         return new LoadReport.Identity(
                 mod.mod().id(),
                 mod.mod().version(),
-                List.of(),
-                CapabilityGapCodes.Code.MOD_IDENTITY_UNKNOWN.code());
+                mod.mod().authors(),
+                null);
     }
 
     private static LoadReport.Artifact artifactOf(

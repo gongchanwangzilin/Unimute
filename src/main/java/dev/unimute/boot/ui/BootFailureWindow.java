@@ -238,8 +238,9 @@ public final class BootFailureWindow {
                     .setContents(new StringSelection(clipboardText(page, text)), null);
             System.out.println("UNIMUTE_FAILURE clipboard=ok code=" + page.code());
         } catch (RuntimeException unavailable) {
-            // 剪贴板拿不到不是失败页的终局：用户仍能读、仍能关窗。但要说出来，不许静默。
-            System.out.println("UNIMUTE_FAILURE clipboard=unavailable reason=" + unavailable);
+            // 剪贴板拿不到不是失败页的终局：用户仍能读、仍能关窗。但要说出来，不许静默——
+            // 走 refuseCopy 这个汇，闸门才看得见这是一处「提出路」而不是被吞掉的异常。
+            refuseCopy(page, unavailable);
         }
     }
 
@@ -432,5 +433,16 @@ public final class BootFailureWindow {
     private static void reportDefect(String reason, Throwable cause) {
         System.out.println("UNIMUTE_FAILURE window=unavailable reason=" + reason + " · " + cause);
         System.out.flush();
+    }
+
+    /**
+     * 复制到剪贴板失败：一行带码的记录，然后让失败页照常可用。
+     *
+     * <p>名字取 {@code refuse*} 不是风格偏好：静态检查只认「抛出」或「交给以 refuse/reportDefect
+     * 命名的汇」这两种提出路，而这里确实是后者——用户仍然能读、能关窗，但「复制没成功」必须可数。
+     */
+    private static void refuseCopy(BootFailure.Page page, Throwable unavailable) {
+        System.out.println("UNIMUTE_FAILURE clipboard=unavailable code=" + page.code()
+                + " reason=" + unavailable);
     }
 }

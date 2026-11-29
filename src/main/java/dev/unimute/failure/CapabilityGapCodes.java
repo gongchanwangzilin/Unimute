@@ -35,6 +35,14 @@ public final class CapabilityGapCodes {
         MIXIN_TARGET_MEMBER_MALFORMED,
         /** 构造器 / 静态初始化器：v1 不做语义推断。 */
         MIXIN_TARGET_SCOPE_UNSUPPORTED,
+        /**
+         * refmap 里的**整条类型引用**解析不出来（不是成员名，是它指向的类型）。
+         *
+         * <p>与 {@link #MIXIN_TARGET_SCOPE_UNSUPPORTED} 必须分开：那个码马上要表示「构造器级目标被承载」，
+         * 同一个码讲两件事会让报表把「我们不支持构造器注入」与「refmap 类型引用解析不出」混成一桶。
+         * 我方债：进 gaps、判决 PARTIALLY_EFFECTIVE、`--strict` 才中止。
+         */
+        MIXIN_TARGET_TYPE_REFERENCE_UNSUPPORTED,
         /** 宿主索引里没有这个类。 */
         MIXIN_TARGET_CLASS_UNRESOLVED,
         /** 目标类声明了同名方法但描述符不同（真实签名的否定证据）。 */
@@ -270,6 +278,7 @@ public final class CapabilityGapCodes {
 
     private static final List<String> REGISTERED = List.of(
             Code.MIXIN_TARGET_SCOPE_UNSUPPORTED.code(),
+            Code.MIXIN_TARGET_TYPE_REFERENCE_UNSUPPORTED.code(),
             Code.MIXIN_TARGET_CLASS_UNRESOLVED.code(),
             Code.MIXIN_TARGET_SIGNATURE_MISMATCH.code(),
             Code.MIXIN_TARGET_MEMBER_AMBIGUOUS.code(),
@@ -333,6 +342,15 @@ public final class CapabilityGapCodes {
      * 删了就变成裸字符串。为什么不从 {@link #REGISTERED} 删掉：那样登记表与枚举不再一一对应，
      * 这条自检就失去意义了。所以「登记」照旧、「算不算债」另说，两件事分开核对。
      */
+    /*
+     * 两条口径（2026-11-29 L3 用真实数据定，别反过来改）：
+     *
+     * 1. MIXIN_TARGET_MEMBER_MALFORMED：语料 0 命中、归 MOD_DEFECT。它**不是我们的债**，
+     *    所以不要「清零」——清零的动机只对「我们的债」成立。
+     * 2. MIXIN_TARGET_SIGNATURE_MISMATCH 要拆两档：描述符没翻译成功（我方债）与翻译成功但对不上
+     *    （模组缺陷）。合成一个码，报表会分不清该派给谁。
+     */
+
     private static final Set<String> NOT_A_CAPABILITY_GAP =
             Set.of(Code.MIXIN_TARGET_MEMBER_MALFORMED.code(), Code.MIXIN_REQUIRED_TARGET_UNRESOLVED.code());
 

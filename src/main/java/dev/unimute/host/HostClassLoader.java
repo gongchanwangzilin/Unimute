@@ -484,9 +484,41 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         ClassLoader definer = resolved.getClassLoader();
         boolean appCopy = OUR_CLASSES.getResource(internal + ".class") != null;
         System.out.println("bridge-api name=" + internal
-                + " answered-by=" + (definer == null ? "bootstrap" : definer.getName())
-                + " app-copy=" + (appCopy && definer != OUR_CLASSES ? "yes（入口 jar 另有一份，未采用）" : "no")
+                + " answered-by=" + label(definer)
+                + " creator-copy=" + (appCopy ? "yes" : "no")
                 + " rule=libraries-only");
+        // 同一个名字只要被两只加载器各答一次，ServiceLoader 的 isAssignableFrom 就会失败，
+        // 而报错写的是「实现不是子类型」——那行不指向真正的因。所以这里把**每一只候选加载器**
+        // 各自答出的 Class 身份并排打出来：一眼能看出是漏了某个前缀还是有人绕过了 findClass。
+        // bootstrap 加载器（parent == null）的合法表示，直接写进候选表，不在循环里对 null 分叉。
+        java.util.List<ClassLoader> candidates = java.util.Arrays.asList(getParent(), OUR_CLASSES, this);
+        for (ClassLoader candidate : candidates) {
+            java.util.Optional<Class<?>> other = requirePresentClass(candidate, binaryName);
+            System.out.println("bridge-split iface=" + internal + " iface-loader=" + label(definer)
+                    + " candidate=" + label(candidate) + " candidate-loader="
+                    + other.map(defined -> label(defined.getClassLoader())).orElse("（答不上）")
+                    + " same=" + other.map(defined -> Boolean.toString(defined == resolved)).orElse("n/a"));
+        }
+    }
+
+    /** 加载器名@身份哈希：两只同名加载器只能靠身份哈希区分，名字本身会完全一样。 */
+    private static String label(ClassLoader loader) {
+        return loader == null ? "bootstrap" : loader.getName() + "@" + Integer.toHexString(System.identityHashCode(loader));
+    }
+
+    /**
+     * 某只候选加载器能不能答这个类：判据是「那边有没有这份资源」，没有就是空（不装、不猜）；
+     * 资源在却装不上是真失败，抛出去。
+     */
+    private static java.util.Optional<Class<?>> requirePresentClass(ClassLoader loader, String binaryName) {
+        return java.util.Optional.ofNullable(loader == null ? null : loader.getResource(binaryName.replace('.', '/') + ".class"))
+                .map(resource -> {
+                    try {
+                        return Class.forName(binaryName, false, loader);
+                    } catch (ClassNotFoundException absent) {
+                        throw new IllegalStateException("资源在却装不上：" + binaryName + " by " + label(loader), absent);
+                    }
+                });
     }
 
     /** 目前暴露给本加载器的模组 id，按并入顺序：摘要行与诊断行都读这一处。 */

@@ -283,7 +283,7 @@ public final class HostLauncher {
         // 「缺口是债」这条要求只认一个地方能查到全部债，分两个来源就没人能数清。
         List<HostRunner.Gap> adapterGaps = binding.gaps();
         reportSource.facts(
-                planned.mods(), injection.ledger(), PendingEntrypoints.executedByModSnapshot(),
+                planned.mods(), injection.ledger(), PendingEntrypoints.outcomesSnapshot(),
                 combine(injection.gaps(), adapterGaps));
         // 落地挂在这里而不是 launch 末尾：入口点刚跑完、引导已过，正是延迟项能落进原版注册表的那一格。
         java.util.concurrent.atomic.AtomicReference<RegistryBridge.Summary> registry =
@@ -409,7 +409,7 @@ public final class HostLauncher {
         private volatile boolean filled;
         private volatile List<UmIr.Mod> mods = List.of();
         private volatile List<InjectionEngine.LedgerEntry> ledger = List.of();
-        private volatile Map<String, List<String>> executed = Map.of();
+        private volatile List<PendingEntrypoints.EntrypointOutcome> entrypoints = List.of();
         private volatile List<HostRunner.Gap> gaps = List.of();
 
         ReportSource(List<Path> modJars) {
@@ -425,11 +425,11 @@ public final class HostLauncher {
         void facts(
                 List<UmIr.Mod> mods,
                 List<InjectionEngine.LedgerEntry> ledger,
-                Map<String, List<String>> executed,
+                List<PendingEntrypoints.EntrypointOutcome> entrypoints,
                 List<HostRunner.Gap> gaps) {
             this.mods = List.copyOf(mods);
             this.ledger = List.copyOf(ledger);
-            this.executed = Map.copyOf(executed);
+            this.entrypoints = List.copyOf(entrypoints);
             this.gaps = List.copyOf(gaps);
             this.filled = true;
         }
@@ -444,7 +444,7 @@ public final class HostLauncher {
                 // 还没走到装配完成：零制品是事实，不是缺省值——报告里一件制品都没有，正是因为一件都没装配出来。
                 return LoadReportWriter.refused(List.of(), List.of(), modJars);
             }
-            return LoadReportWriter.delivered(mods, ledger, executed, gaps);
+            return LoadReportWriter.delivered(mods, ledger, entrypoints, gaps);
         }
     }
 

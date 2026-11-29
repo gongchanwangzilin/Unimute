@@ -48,14 +48,19 @@ class BootProgressTest {
                 progress.advance(phase, "example.jar", 3, 7);
             }
         }
-        String[] lines = buffer.toString(StandardCharsets.UTF_8).strip().split("\n");
-        assertEquals(BootPhase.values().length, lines.length);
-        for (int index = 0; index < lines.length; index++) {
-            assertTrue(lines[index].startsWith("UNIMUTE_PROGRESS phase="), lines[index]);
-            assertTrue(lines[index].contains("handled=3"), lines[index]);
-            assertTrue(lines[index].contains("total=7"), lines[index]);
+        List<String> all = List.of(buffer.toString(StandardCharsets.UTF_8).strip().split("\n"));
+        List<String> phaseLines = all.stream()
+                .filter(line -> line.startsWith("UNIMUTE_PROGRESS phase="))
+                .toList();
+        assertEquals(BootPhase.values().length, phaseLines.size(), String.join("\n", all));
+        BootPhase[] phases = BootPhase.values();
+        for (int index = 0; index < phaseLines.size(); index++) {
+            assertTrue(phaseLines.get(index).contains("phase=" + phases[index].name()), phaseLines.get(index));
+            assertTrue(phaseLines.get(index).contains("label=" + phases[index].enLabel()), phaseLines.get(index));
+            assertTrue(phaseLines.get(index).contains("handled=3"), phaseLines.get(index));
+            assertTrue(phaseLines.get(index).contains("total=7"), phaseLines.get(index));
         }
-        assertTrue(lines[0].contains("读取制品"), lines[0]);
-        assertTrue(lines[lines.length - 1].contains("完成"), lines[lines.length - 1]);
+        assertTrue(all.contains("UNIMUTE_PROGRESS splash_closed reason=closed"),
+                "收窗也要留证据（无头模式同样适用）: " + String.join("\n", all));
     }
 }

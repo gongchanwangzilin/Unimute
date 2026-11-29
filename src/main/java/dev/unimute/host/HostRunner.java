@@ -18,6 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Consumer;
 
 /**
@@ -318,8 +319,7 @@ public final class HostRunner implements AutoCloseable {
         // 认出来却没有执行路径的入口、以及我们认不出的形如注册的调用，在这里逐条变成带码缺口。
         RegistryScan scan = scanRegistrations(mods, declarations);
         gaps.addAll(scan.gaps());
-        RegistryBridge.Summary summary =
-                new RegistryBridge.Summary(scan.scanned(), scan.matched(), scan.unmatched(), List.of());
+        RegistryBridge.Summary summary = scan.summary(List.of());
         if (!failures.isEmpty()) {
             return refused(failures, registered, subscribed, clientHookLines, gaps, summary);
         }
@@ -339,8 +339,7 @@ public final class HostRunner implements AutoCloseable {
         // 落地时刻：模组在入口点里登记的延迟项到这里才进原版注册表；真的调用成功一条才记一条台账。
         RegistryBridge.Result landing = RegistryBridge.land(parent);
         gaps.addAll(landing.gaps());
-        summary = new RegistryBridge.Summary(
-                scan.scanned(), scan.matched(), scan.unmatched(), landing.landed());
+        summary = scan.summary(landing.landed());
         if (!pending.failures().isEmpty()) {
             return new Outcome.Refused(
                     pending.failures(),
@@ -378,12 +377,20 @@ public final class HostRunner implements AutoCloseable {
      * <p>分开取会印出「matched=3 且 unmatched=0，却有两条 unmatched 缺口」这种自相矛盾的行——那比没有更糟，
      * 它看起来像个证据。
      */
-    private record RegistryScan(int scanned, int matched, int unmatched, List<Gap> gaps) {}
+    private record RegistryScan(
+            int scanned, int matched, int executable, int blocked, int unmatched, List<Gap> gaps) {
+
+        RegistryBridge.Summary summary(List<RegistryBridge.Landed> landed) {
+            return new RegistryBridge.Summary(scanned, matched, executable, blocked, unmatched, landed);
+        }
+    }
 
     private static RegistryScan scanRegistrations(
             List<UmIr.Mod> mods, Map<String, ModDeclarations> declarations) {
         int scanned = 0;
         int matched = 0;
+        int executable = 0;
+        int blocked = 0;
         int unmatched = 0;
         List<Gap> gaps = new ArrayList<>();
         for (UmIr.Mod mod : mods) {
@@ -393,9 +400,16 @@ public final class HostRunner implements AutoCloseable {
             scanned += sites.scannedClasses();
             matched += sites.matched().size();
             unmatched += sites.unmatched().size();
-            gaps.addAll(siteGaps(mod.mod().id(), sites));
+            for (RegistrySiteScanner.Site site : sites.matched()) {
+                if (site.kind().executable()) {
+                    executable++;
+                }
+            }
+            SiteGaps named = siteGaps(mod.mod().id(), sites);
+            blocked += named.blocked();
+            gaps.addAll(named.gaps());
         }
-        return new RegistryScan(scanned, matched, unmatched, List.copyOf(gaps));
+        return new RegistryScan(scanned, matched, executable, blocked, unmatched, List.copyOf(gaps));
     }
 
     /**
@@ -405,15 +419,22 @@ public final class HostRunner implements AutoCloseable {
      *   <li>形如注册、规则表没覆盖的调用——那是我们的判据不够，不是模组没有注册。</li>
      * </ul>
      */
-    private static List<Gap> siteGaps(String modId, RegistrySiteScanner.Scan sites) {
+    private record SiteGaps(List<Gap> gaps, int blocked) {}
+
+    private static SiteGaps siteGaps(String modId, RegistrySiteScanner.Scan sites) {
         List<Gap> gaps = new ArrayList<>();
+        int blocked = 0;
         for (RegistrySiteScanner.Site site : sites.matched()) {
-            site.kind().gapReason().ifPresent(reason -> gaps.add(RegistryBridge.gap(
-                    RegistryBridge.UNMAPPED_GAP_CODE,
-                    modId,
-                    site.shape() + " @" + site.sourceRef(),
-                    site.sourceRef(),
-                    reason)));
+            Optional<String> reason = site.kind().gapReason();
+            if (reason.isPresent()) {
+                gaps.add(RegistryBridge.gap(
+                        RegistryBridge.UNMAPPED_GAP_CODE,
+                        modId,
+                        site.shape() + " @" + site.sourceRef(),
+                        site.sourceRef(),
+                        reason.get()));
+                blocked++;
+            }
         }
         for (String unmatched : sites.unmatched()) {
             gaps.add(RegistryBridge.gap(
@@ -423,7 +444,7 @@ public final class HostRunner implements AutoCloseable {
                     "registry-scan",
                     "这个调用形如注册，但我们的规则表没有覆盖它——是我们的判据不够，不是模组没有注册"));
         }
-        return gaps;
+        return new SiteGaps(List.copyOf(gaps), blocked);
     }
 
     /** 注册、事件订阅、客户端钩子三个绑定阶段：任一条失败即整体拒绝，失败逐条带上具体码。 */

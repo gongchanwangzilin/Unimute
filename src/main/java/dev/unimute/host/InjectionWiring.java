@@ -98,6 +98,7 @@ public final class InjectionWiring {
     /** 宿主自有的注入源（{@code source=BUILTIN}）：每次启动都跑，不依赖任何模组声明。 */
     private static final List<String> BUILTIN_HOOK_CLASSES = List.of(
             "dev.unimute.host.builtin.TitleScreenHook",
+            "dev.unimute.host.builtin.WindowTitleHook",
             "dev.unimute.host.builtin.BootstrapHook");
 
     /** 入口点触发点的注入源：它的落地状态决定走 ② 钩子还是 ① 兜底。 */

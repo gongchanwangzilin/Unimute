@@ -36,7 +36,7 @@ done
 [ -n "$MAP" ] || { echo "SKIP  找不到一份可用的 mappings.tiny（本用例需要一个真实存在的文件）"; exit 0; }
 
 # 1) 不给：不传属性，但要看得见「没给」
-OUT=$(bash "$RUN" --no-run 2>&1); CODE=$?
+OUT=$(bash "$RUN" --self-build-entry-jar --no-run 2>&1); CODE=$?
 if [ "$CODE" -ne 0 ]; then
     fail "absent：--no-run 退出码 $CODE（应为 0）"
 elif ! printf '%s' "$OUT" | grep -q '^MOD_MAPPINGS absent'; then
@@ -48,7 +48,7 @@ else
 fi
 
 # 2) 给对了：属性进命令行 + 自证路径与 sha
-OUT=$(bash "$RUN" --no-run --mod-mappings "$MAP" 2>&1); CODE=$?
+OUT=$(bash "$RUN" --self-build-entry-jar --no-run --mod-mappings "$MAP" 2>&1); CODE=$?
 if [ "$CODE" -ne 0 ]; then
     fail "present：--no-run 退出码 $CODE（应为 0）"
 elif ! printf '%s' "$OUT" | grep -q 'Dunimute\.modMappings='; then
@@ -62,7 +62,7 @@ else
 fi
 
 # 3) 路径不存在：启动前失败并点名
-OUT=$(bash "$RUN" --no-run --mod-mappings "$REPO/definitely-not-here.tiny" 2>&1); CODE=$?
+OUT=$(bash "$RUN" --self-build-entry-jar --no-run --mod-mappings "$REPO/definitely-not-here.tiny" 2>&1); CODE=$?
 if [ "$CODE" -ne 2 ]; then
     fail "missing：退出码 $CODE（应为 2，启动前就该停）"
 elif ! printf '%s' "$OUT" | grep -q '第 1 张表不存在'; then
@@ -74,7 +74,7 @@ else
 fi
 
 # 4) 给的是目录：同样启动前失败，且说的是「不是普通文件」
-OUT=$(bash "$RUN" --no-run --mod-mappings "$HERE" 2>&1); CODE=$?
+OUT=$(bash "$RUN" --self-build-entry-jar --no-run --mod-mappings "$HERE" 2>&1); CODE=$?
 if [ "$CODE" -ne 2 ]; then
     fail "directory：退出码 $CODE（应为 2）"
 elif ! printf '%s' "$OUT" | grep -q '第 1 张表不是普通文件'; then
@@ -92,8 +92,8 @@ done
 if [ -z "$SRG" ]; then
     echo "SKIP  多表判据：找不到一张 srg→intermediary 的表（需要一个不同的第二张表）"
 else
-    OUT_FLAGS=$(bash "$RUN" --no-run --mod-mappings "$MOJMAP" --mod-mappings "$SRG" 2>&1); CODE_FLAGS=$?
-    OUT_ENV=$(UNIMUTE_MOD_MAPPINGS="$MOJMAP;$SRG" bash "$RUN" --no-run 2>&1); CODE_ENV=$?
+    OUT_FLAGS=$(bash "$RUN" --self-build-entry-jar --no-run --mod-mappings "$MOJMAP" --mod-mappings "$SRG" 2>&1); CODE_FLAGS=$?
+    OUT_ENV=$(UNIMUTE_MOD_MAPPINGS="$MOJMAP;$SRG" bash "$RUN" --self-build-entry-jar --no-run 2>&1); CODE_ENV=$?
     JOINED_FLAGS=$(printf '%s' "$OUT_FLAGS" | grep -o 'Dunimute.modMappings=[^ ]*' | head -1)
     JOINED_ENV=$(printf '%s' "$OUT_ENV" | grep -o 'Dunimute.modMappings=[^ ]*' | head -1)
     TABLES=$(printf '%s' "$OUT_FLAGS" | awk '/^MOD_MAPPINGS tables=/ { split($0, f, "tables="); split(f[2], g, " "); print g[1]; exit }')
@@ -108,7 +108,7 @@ else
     fi
 
     # 6) 两张表里缺一张：启动前拒，点名缺的那张
-    OUT_MISS=$(bash "$RUN" --no-run --mod-mappings "$MOJMAP" --mod-mappings "$REPO/gone-second.tiny" 2>&1); CODE_MISS=$?
+    OUT_MISS=$(bash "$RUN" --self-build-entry-jar --no-run --mod-mappings "$MOJMAP" --mod-mappings "$REPO/gone-second.tiny" 2>&1); CODE_MISS=$?
     if [ "$CODE_MISS" -ne 2 ]; then
         fail "one-missing：退出码 $CODE_MISS（应为 2）—— 缺一张表不许照常启动"
     elif ! printf '%s' "$OUT_MISS" | grep -q '第 2 张表不存在'; then

@@ -28,7 +28,7 @@ if [ ! -d "$REPO/build/classes/java/main" ]; then
 fi
 
 # 1) 默认：不追加、不打行
-OUT=$(bash "$RUN" --no-run 2>&1); CODE=$?
+OUT=$(bash "$RUN" --self-build-entry-jar --no-run 2>&1); CODE=$?
 if [ "$CODE" -ne 0 ]; then
     fail "default：--no-run 退出码 $CODE（应为 0）"
 elif printf '%s' "$OUT" | grep -q '^EXTRA_JVM_ARGS'; then
@@ -38,7 +38,7 @@ else
 fi
 
 # 2) 环境变量两个参数
-OUT=$(UNIMUTE_EXTRA_JVM_ARGS="-Dunimute.ui.selftest=mods -Dfoo=bar" bash "$RUN" --no-run 2>&1); CODE=$?
+OUT=$(UNIMUTE_EXTRA_JVM_ARGS="-Dunimute.ui.selftest=mods -Dfoo=bar" bash "$RUN" --self-build-entry-jar --no-run 2>&1); CODE=$?
 if [ "$CODE" -ne 0 ]; then
     fail "env：退出码 $CODE（应为 0）"
 elif ! printf '%s' "$OUT" | grep -q '^EXTRA_JVM_ARGS count=2 args=-Dunimute.ui.selftest=mods -Dfoo=bar$'; then
@@ -52,7 +52,7 @@ else
 fi
 
 # 3) --extra-jvm-arg 可重复
-OUT=$(bash "$RUN" --no-run --extra-jvm-arg -Da=1 --extra-jvm-arg -Db=2 2>&1); CODE=$?
+OUT=$(bash "$RUN" --self-build-entry-jar --no-run --extra-jvm-arg -Da=1 --extra-jvm-arg -Db=2 2>&1); CODE=$?
 if [ "$CODE" -ne 0 ]; then
     fail "flag：退出码 $CODE（应为 0）"
 elif ! printf '%s' "$OUT" | grep -q '^EXTRA_JVM_ARGS count=2 args=-Da=1 -Db=2$'; then
@@ -62,7 +62,7 @@ else
 fi
 
 # 4) 带引号 → 拒
-OUT=$(UNIMUTE_EXTRA_JVM_ARGS='-Dfoo="bar baz"' bash "$RUN" --no-run 2>&1); CODE=$?
+OUT=$(UNIMUTE_EXTRA_JVM_ARGS='-Dfoo="bar baz"' bash "$RUN" --self-build-entry-jar --no-run 2>&1); CODE=$?
 if [ "$CODE" -ne 2 ]; then
     fail "quotes：退出码 $CODE（应为 2）"
 elif ! printf '%s' "$OUT" | grep -q 'EXTRA_JVM_ARGS_INVALID'; then
@@ -72,7 +72,7 @@ else
 fi
 
 # 5) 空项 → 拒
-OUT=$(UNIMUTE_EXTRA_JVM_ARGS='-Da=1  -Db=2' bash "$RUN" --no-run 2>&1); CODE=$?
+OUT=$(UNIMUTE_EXTRA_JVM_ARGS='-Da=1  -Db=2' bash "$RUN" --self-build-entry-jar --no-run 2>&1); CODE=$?
 if [ "$CODE" -ne 2 ]; then
     fail "gap：退出码 $CODE（应为 2）"
 elif ! printf '%s' "$OUT" | grep -q '空项'; then
@@ -82,7 +82,7 @@ else
 fi
 
 # 6) 不以 - 开头 → 拒
-OUT=$(UNIMUTE_EXTRA_JVM_ARGS='-Da=1 oops' bash "$RUN" --no-run 2>&1); CODE=$?
+OUT=$(UNIMUTE_EXTRA_JVM_ARGS='-Da=1 oops' bash "$RUN" --self-build-entry-jar --no-run 2>&1); CODE=$?
 if [ "$CODE" -ne 2 ]; then
     fail "bare：退出码 $CODE（应为 2）"
 elif ! printf '%s' "$OUT" | grep -q 'oops'; then

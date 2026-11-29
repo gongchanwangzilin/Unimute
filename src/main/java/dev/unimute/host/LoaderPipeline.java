@@ -99,7 +99,8 @@ public final class LoaderPipeline {
                 List<String> modIds,
                 MixinPreflight.Plan plan,
                 List<UmIr.Mod> mods,
-                Map<String, GapLedger.Reconciliation> reconciliations)
+                Map<String, GapLedger.Reconciliation> reconciliations,
+                LoadClassSet classSet)
                 implements Verdict {
 
             public Planned {
@@ -141,12 +142,16 @@ public final class LoaderPipeline {
     /** CONVERT / PREFLIGHT 两个阶段的输出：要么给出该阶段的产物，要么给出该阶段的拒绝记录。 */
     public sealed interface Stage {
         /** CONVERT 成功：UMIR 模组列表，按模组标识排序由调用方决定是否再排。 */
-        record Converted(List<UmIr.Mod> mods, Map<String, GapLedger.Reconciliation> reconciliations)
+        record Converted(
+                List<UmIr.Mod> mods,
+                Map<String, GapLedger.Reconciliation> reconciliations,
+                LoadClassSet classSet)
                 implements Stage {
 
             public Converted {
                 mods = List.copyOf(mods);
                 reconciliations = Map.copyOf(reconciliations);
+                java.util.Objects.requireNonNull(classSet, "converted.classSet");
             }
         }
 
@@ -259,6 +264,8 @@ public final class LoaderPipeline {
     public Stage convert(List<Path> ordered) throws IOException {
         List<UmIr.Mod> mods = new ArrayList<>();
         Map<String, GapLedger.Reconciliation> reconciliations = new java.util.LinkedHashMap<>();
+        Map<String, Map<String, LoadClassSet.Entry>> containers = new java.util.LinkedHashMap<>();
+        List<String> uncovered = new ArrayList<>();
         for (Path path : ordered) {
             Stage outcome = convertOne(path);
             if (outcome instanceof Stage.Refused refused) {
@@ -267,6 +274,8 @@ public final class LoaderPipeline {
             if (outcome instanceof Stage.Converted converted) {
                 mods.addAll(converted.mods());
                 reconciliations.putAll(converted.reconciliations());
+                containers.putAll(converted.classSet().byContainer());
+                converted.classSet().uncoveredReason().ifPresent(uncovered::add);
                 continue;
             }
             throw new IllegalStateException("单制品转换只能返回 Converted 或 Refused，实际 " + outcome);
@@ -282,7 +291,10 @@ public final class LoaderPipeline {
                 return new Stage.Refused(List.of(refuseIncompleteConversion(mod)));
             }
         }
-        return new Stage.Converted(List.copyOf(mods), Map.copyOf(reconciliations));
+        return new Stage.Converted(List.copyOf(mods), Map.copyOf(reconciliations),
+                LoadClassSet.of(containers, uncovered.isEmpty()
+                        ? java.util.Optional.empty()
+                        : java.util.Optional.of(uncovered.get(0))));
     }
 
     private Stage convertOne(Path path) throws IOException {
@@ -369,9 +381,34 @@ public final class LoaderPipeline {
         private final List<UmIr.Mod> mods = new ArrayList<>();
         private final Map<String, GapLedger.Reconciliation> reconciliations = new LinkedHashMap<>();
         private final List<LoadRefusal> refusals = new ArrayList<>();
+        private final Map<String, Map<String, LoadClassSet.Entry>> containers = new LinkedHashMap<>();
+        private java.util.Optional<String> uncovered = java.util.Optional.empty();
 
         Collector(SourceJar jar) {
             this.jar = jar;
+            // 类集合与转换同源：条目来自**这一次**读到的容器，不重新打开制品再扫。
+            recordContainer(jar);
+            for (String nested : jar.nestedJars()) {
+                java.util.Optional<SourceJar> view = jar.sub(nested);
+                if (view.isEmpty()) {
+                    // 读不开就不能声称「这批制品里没有这个类」——那是把视野缺口说成事实。
+                    uncovered = java.util.Optional.of("嵌套容器读不开: " + nested);
+                    continue;
+                }
+                recordContainer(view.get());
+            }
+        }
+
+        private void recordContainer(SourceJar container) {
+            Map<String, LoadClassSet.Entry> entries = new LinkedHashMap<>();
+            for (String name : container.entryNames()) {
+                if (!name.endsWith(".class")) {
+                    continue;
+                }
+                String internal = name.substring(0, name.length() - ".class".length());
+                entries.put(internal, new LoadClassSet.Entry(internal, jar.fileName(), container.fileName()));
+            }
+            containers.put(container.fileName(), entries);
         }
 
         void converted(UmIr.Mod ir, GapLedger.Reconciliation reconciliation) {
@@ -391,7 +428,8 @@ public final class LoaderPipeline {
             if (!refusals.isEmpty()) {
                 return new Stage.Refused(List.copyOf(refusals));
             }
-            return new Stage.Converted(List.copyOf(mods), Map.copyOf(reconciliations));
+            return new Stage.Converted(List.copyOf(mods), Map.copyOf(reconciliations),
+                    LoadClassSet.of(containers, uncovered));
         }
     }
 
@@ -437,7 +475,8 @@ public final class LoaderPipeline {
         List<String> modIds =
                 convertedMods.mods().stream().map(mod -> mod.mod().id()).toList();
         return new Verdict.Planned(
-                modIds, accepted.plan(), convertedMods.mods(), convertedMods.reconciliations());
+                modIds, accepted.plan(), convertedMods.mods(), convertedMods.reconciliations(),
+                convertedMods.classSet());
     }
 
     /**

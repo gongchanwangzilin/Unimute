@@ -432,11 +432,13 @@ public final class HostLauncher {
         for (Map.Entry<String, List<String>> entry : notesByArtifact.entrySet()) {
             String modId = modIdOfArtifact.getOrDefault(entry.getKey(), LoadReportWriter.undeclaredId(entry.getKey()));
             for (String note : entry.getValue()) {
+                // 这里**不抛**：报表这一步抛出去就是又一处「描述加载失败 → 加载不发生」。
+                // 没有分隔符（L2 的格式破了）时整行当码、整行当证据——行在报表里会出现两遍，
+                // 一眼看得出格式不对，而这比崩掉或静默丢掉都便宜。
                 int split = note.indexOf(' ');
-                if (split <= 0) {
-                    throw new IllegalStateException("嵌套观测行没有以码开头（NestedModules 的格式约定）: " + note);
-                }
-                gaps.add(new HostRunner.Gap(note.substring(0, split), modId, note.substring(split + 1)));
+                String code = split <= 0 ? note : note.substring(0, split);
+                String body = split <= 0 ? note : note.substring(split + 1);
+                gaps.add(new HostRunner.Gap(code, modId, body));
             }
         }
         return List.copyOf(gaps);

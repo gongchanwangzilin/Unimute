@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.94",
+  "frozenVersion" : "1.2.95",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "契约冻结重算：新增 3 项、变更 0 项、移除 0 项——新增 contracts/version-identity.json 版本声明表、src/test/java/dev/unimute/contract/VersionIdentityTableTest.java 护栏用例、src/test/java/dev/unimute/contract/Clause006CompletenessTest.java，涉及 CLS-022",
-    "added" : [ "src/test/java/dev/unimute/contract/VersionIdentityTableTest.java", "src/test/java/dev/unimute/host/HostLoaderSignatureIsolationTest.java", "src/test/java/dev/unimute/host/SeamEntrypointRegistrationTest.java" ],
-    "changed" : [ ],
+    "reason" : "契约冻结重算：新增 0 变更 2 移除 0——contracts/version-identity.json、contracts/clauses.json，涉及 CLS-028",
+    "added" : [ ],
+    "changed" : [ "contracts/clauses.json（a448f54c49a856ed17750d98ab3ed2c30c9dc1efd97bb627bb0590e4d986d0b2 → c54dddea6782ec0ac84d2a66120aa6f0162341f2bc8520cb1bd5a1fca9b2a43a）", "src/test/java/dev/unimute/contract/VersionIdentityTableTest.java（db4ac97552676889a56cd2179be6e3a04bca6fa4027e67e01fd4f1267ff4cb5b → b6005ded720d3f5fec89d5bc9dde9052917437f8b4e91a5ee067f4ec56173f98）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -383,6 +383,11 @@
     "added" : [ "src/test/java/dev/unimute/contract/VersionIdentityTableTest.java", "src/test/java/dev/unimute/host/HostLoaderSignatureIsolationTest.java", "src/test/java/dev/unimute/host/SeamEntrypointRegistrationTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
+  }, {
+    "reason" : "契约冻结重算：新增 0 变更 2 移除 0——contracts/version-identity.json、contracts/clauses.json，涉及 CLS-028",
+    "added" : [ ],
+    "changed" : [ "contracts/clauses.json（a448f54c49a856ed17750d98ab3ed2c30c9dc1efd97bb627bb0590e4d986d0b2 → c54dddea6782ec0ac84d2a66120aa6f0162341f2bc8520cb1bd5a1fca9b2a43a）", "src/test/java/dev/unimute/contract/VersionIdentityTableTest.java（db4ac97552676889a56cd2179be6e3a04bca6fa4027e67e01fd4f1267ff4cb5b → b6005ded720d3f5fec89d5bc9dde9052917437f8b4e91a5ee067f4ec56173f98）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -415,7 +420,7 @@
     "src/test/java/dev/unimute/contract/DeliveryDocLabelTest.java" : [ "everyDeliveryDocStatsTableDeclaresItsCorpus", "isStatsTableHeader", "labelledStatsTablePasses", "realCorpusDeclarationPasses", "unlabelledStatsTableIsRejected" ],
     "src/test/java/dev/unimute/contract/GateSelfProofTest.java" : [ "amendment", "amendmentCannotExemptEvidenceParsing", "chainEntryMayNotSmuggleUndeclaredChanges", "commit", "deletingAProtectedFileNeedsARemovalRecord", "forgedChainEntryIsRejectedBecauseItsCommitIsNotInHistory", "gateImplementationItselfIsFrozen", "hashOfManifestEntry", "reason", "sampleCase", "traceVersionDifferenceIsReportedFirst", "write" ],
     "src/test/java/dev/unimute/contract/RecordImmutabilityTest.java" : [ "appendingANewRecordIsStillAllowed", "assertArrayEqualsBytes", "buildRepository", "reason", "rewritingAHistoryRecordAndAppendingAnAmendmentInstructionIsRejected", "rewritingWithoutAnyInstructionIsRejectedToo", "sampleCase" ],
-    "src/test/java/dev/unimute/contract/VersionIdentityTableTest.java" : [ "everyIdentityWeAnswerForIsDeclaredExactlyOnce", "everyNumberCarriesABasisAndBothFailureDirections", "unverifiedNumbersAreMarkedAsSuch" ],
+    "src/test/java/dev/unimute/contract/VersionIdentityTableTest.java" : [ "descriptorIsChosenByFormatNotByPresence", "everyAnswerIsAConcreteComparableVersion", "everyIdentityWeAnswerForIsDeclaredExactlyOnce", "everyInputFormatHasANumberingSignalThatReachesOurMinecraftVersion", "everyNumberCarriesABasisAndBothFailureDirections", "neoforgeAnswersTheForgeLineNotTheTwentyOneLine", "neoforgeModidSignalKeepsItsScopeAndCounterexample", "theObservedRangeFormsCoverAllThreeOutcomes", "unverifiedNumbersAreMarkedAsSuch" ],
     "src/test/java/dev/unimute/convert/ConversionCacheGapsTest.java" : [ "cacheHitCarriesExactlyTheSameGapsAsAFreshConversion" ],
     "src/test/java/dev/unimute/convert/ConversionCacheTest.java" : [ "artifactIsNeverModifiedByCaching", "assertArrayEqualsBytes", "changedByteInTheArtifactMissesWithDigestReason", "changedConverterVersionMissesWithConverterReason", "changedSchemaOrMappingVersionMisses", "corruptedCacheIsDiscardedAndReconvertedWithoutFailingTheLoad", "evictionKeepsTheCacheUnderItsEntryBudget", "metaThatFailsToMatchTheIrIsDiscardedInsteadOfTrusted", "secondLoadComesFromTheCache", "storeQuietly", "twoWritersOnTheSameArtifactNeverLeaveHalfAnEntry" ],
     "src/test/java/dev/unimute/convert/ConverterContractTest.java" : [ "artifactsAreReproducibleFixtureBytes", "convertsMinimalFabricModToSchemaCompliantIr", "descriptorlessSelectorIsCarriedVerbatimForPreflightToJudge", "everyDerivedElementCarriesProvenance", "modDefectForMissingRequiredMetadata", "modDefectForMixinClassAbsentFromArtifact", "outputIsByteIdenticalAcrossRuns", "registeredGapYieldsADegradedPassInsteadOfWholeArtifactRefusal", "sha256" ],
@@ -556,7 +561,7 @@
     "sha256" : "0ae3208fcf18685828f08bd1ee3350de20b774b13f13b687986e05b3a21dfa31"
   }, {
     "path" : "contracts/clauses.json",
-    "sha256" : "a448f54c49a856ed17750d98ab3ed2c30c9dc1efd97bb627bb0590e4d986d0b2"
+    "sha256" : "c54dddea6782ec0ac84d2a66120aa6f0162341f2bc8520cb1bd5a1fca9b2a43a"
   }, {
     "path" : "contracts/verification-commands.json",
     "sha256" : "1685ed20bb9dc06c4133f3edce9dfd54bfc99a295b53ecb06991b11fd6f1394c"
@@ -787,7 +792,7 @@
     "sha256" : "0b36dcc18e1647ca47cbe56539d11429b5764512a7a6d0de9edde4d8511b4e67"
   }, {
     "path" : "src/test/java/dev/unimute/contract/VersionIdentityTableTest.java",
-    "sha256" : "db4ac97552676889a56cd2179be6e3a04bca6fa4027e67e01fd4f1267ff4cb5b"
+    "sha256" : "b6005ded720d3f5fec89d5bc9dde9052917437f8b4e91a5ee067f4ec56173f98"
   }, {
     "path" : "src/test/java/dev/unimute/convert/ConversionCacheGapsTest.java",
     "sha256" : "00c1439b5ec90e4d7fc906d7863f74a1ca43d38380f542022701a1f76f063144"

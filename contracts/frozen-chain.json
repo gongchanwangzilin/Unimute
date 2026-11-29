@@ -676,5 +676,15 @@
     "parentCommit" : "01f1dd1332fe1ccb00d2a60547eebc91f950cf3f",
     "changed" : [ "src/test/java/dev/unimute/contract/VersionIdentityTableTest.java", "src/test/java/dev/unimute/host/HostLoaderSignatureIsolationTest.java", "src/test/java/dev/unimute/host/SeamEntrypointRegistrationTest.java" ],
     "reason" : "契约冻结重算：新增 3 项、变更 0 项、移除 0 项——新增 contracts/version-identity.json 版本声明表、src/test/java/dev/unimute/contract/VersionIdentityTableTest.java 护栏用例、src/test/java/dev/unimute/contract/Clause006CompletenessTest.java，涉及 CLS-022"
+  }, {
+    "seq" : 68,
+    "version" : "1.2.95",
+    "manifestSha256" : "8c1099eed15c52500bac50b66020b2b847c92b6584b0b71d2eb3f47f440060ae",
+    "anchorSha256" : "01d5ee980e09fca3c10d7ae571026d76d7e061650bedb14dcb8623b27d7225bd",
+    "previousEntrySha256" : "5ba4398d1499118f9fdbdcc13f4fd99adb0b8c53bc0879c9fbb0af127450bdf7",
+    "commit" : "a7764cf96a3d622efaf49a3f7d71483295269c35",
+    "parentCommit" : "960bf9d989870b930261867b1c76274455e34963",
+    "changed" : [ "contracts/clauses.json", "src/test/java/dev/unimute/contract/VersionIdentityTableTest.java" ],
+    "reason" : "契约冻结重算：新增 0 变更 2 移除 0——contracts/version-identity.json、contracts/clauses.json，涉及 CLS-028"
   } ]
 }

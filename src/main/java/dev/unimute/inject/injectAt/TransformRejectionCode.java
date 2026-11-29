@@ -97,6 +97,9 @@ public enum TransformRejectionCode {
     /** 重算栈帧时需要公共父类，但这批类型里有解析不到的（不在本 JVM 的类路径上）：宁可拒绝也不编一个父类。 */
     FRAME_HIERARCHY_UNRESOLVED,
 
+    /** {@code @At.shift} 把注入点移出了方法体：匹配到了，但移动后的位置没有指令。 */
+    AT_SHIFT_OUT_OF_RANGE,
+
     /** {@code cancellable} 用在了有返回值的方法上：短路要返回 {@code CallbackInfoReturnable} 的默认值，本变换器还没做。 */
     CANCELLABLE_RETURN_VALUE_UNSUPPORTED,
 

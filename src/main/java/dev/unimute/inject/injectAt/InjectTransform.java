@@ -223,10 +223,18 @@ public final class InjectTransform {
         for (int position = 0; position < selected.size(); position++) {
             HostScan.Instruction instruction = selected.get(position);
             int ordinal = candidates.indexOf(instruction);
+            int landing = instruction.index() + at.shiftDelta();
+            if (landing < 0 || landing >= facts.instructionCount()) {
+                sink.add(refuse(plan, TransformRejectionCode.AT_SHIFT_OUT_OF_RANGE,
+                        "匹配到的指令在第 " + instruction.index() + " 条，按 " + at.describe() + " 移动后是第 "
+                                + landing + " 条，而方法 " + plan.targetSelector() + " 只有 "
+                                + facts.instructionCount() + " 条指令"));
+                continue;
+            }
             planned.add(new PlannedSite(
                     new TransformSite(InjectionKind.INJECT, at.kind(), plan.targetClass(), plan.targetSelector(),
                             at.target(), ordinal, window.selection()),
-                    handler, instruction.index(), callbackInfo, capture, targetArgs, facts.isStatic(),
+                    handler, landing, callbackInfo, capture, targetArgs, facts.isStatic(),
                             plan.cancellable()));
         }
     }
@@ -336,7 +344,7 @@ public final class InjectTransform {
             at.target().flatMap(AtTarget::parse).ifPresent(target -> {
                 String key = target.describe();
                 for (HostScan.Instruction instruction : inWindow) {
-                    if (instruction.key().equals(key)) {
+                    if (instruction.key().equals(key) && matchesOpcode(at, instruction)) {
                         matched.add(instruction);
                     }
                 }
@@ -344,6 +352,11 @@ public final class InjectTransform {
             return matched;
         }
         return List.of();
+    }
+
+    /** {@code @At.opcode} 收窄：没写就是全收，写了只收那个操作码的指令。 */
+    private static boolean matchesOpcode(InjectionPoint at, HostScan.Instruction instruction) {
+        return at.opcode().isEmpty() || at.opcode().getAsInt() == instruction.opcode();
     }
 
     private static boolean isReturn(HostScan.Instruction instruction) {

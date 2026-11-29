@@ -1,0 +1,64 @@
+package dev.unimute.inject.upstream;
+
+/**
+ * 上游证据的坐标：仓库 + commit + {@code 文件:行}。
+ *
+ * <p>clone 方式（不要更深的克隆，也不要放仓库里）：
+ *
+ * <pre>
+ * git clone --depth 1 https://github.com/SpongePowered/Mixin.git ~/.capy/work/upstream/Mixin
+ * git -C ~/.capy/work/upstream/Mixin rev-parse HEAD   # = {@link #COMMIT}
+ * </pre>
+ *
+ * <p>本文件不复制上游代码，只记坐标：报告里的每条上游结论都能照坐标回去读原文。上游仓库自身没有
+ * {@code src/test/**} 语料（测试套件在独立仓），所以夹具用的是上游 {@code At} 词表与注解元素原文 +
+ * 仓内既有夹具的宿主形状，而不是「照抄某个 test 文件」。
+ */
+final class UpstreamFacts {
+
+    /** {@code git rev-parse HEAD}（clone --depth 1，2026-11-29 取）。 */
+    static final String COMMIT = "4053421aa10aaac6127d969028a29c94fe3054f6";
+
+    private static final String ROOT = "SpongePowered/Mixin@4053421 ";
+    private static final String INJ = "src/main/java/org/spongepowered/asm/mixin/injection/";
+    private static final String PTS = INJ + "points/";
+    private static final String MOD = INJ + "modify/";
+    private static final String INV = INJ + "invoke/";
+    private static final String CB = INJ + "callback/";
+    private static final String STRUCT = INJ + "struct/";
+    private static final String TR = "src/main/java/org/spongepowered/asm/mixin/transformer/";
+
+    private UpstreamFacts() {}
+
+    static String inj(String file, int line) {
+        return ROOT + INJ + file + ":" + line;
+    }
+
+    static String points(String file, int line) {
+        return ROOT + PTS + file + ":" + line;
+    }
+
+    static String modify(String file, int line) {
+        return ROOT + MOD + file + ":" + line;
+    }
+
+    static String invoke(String file, int line) {
+        return ROOT + INV + file + ":" + line;
+    }
+
+    static String callback(String file, int line) {
+        return ROOT + CB + file + ":" + line;
+    }
+
+    static String struct(String file, int line) {
+        return ROOT + STRUCT + file + ":" + line;
+    }
+
+    static String transform(String file, int line) {
+        return ROOT + TR + file + ":" + line;
+    }
+
+    static String api(String file, int line) {
+        return ROOT + "src/main/java/org/spongepowered/asm/mixin/" + file + ":" + line;
+    }
+}

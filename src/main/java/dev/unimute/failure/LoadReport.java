@@ -102,6 +102,14 @@ public record LoadReport(List<Artifact> artifacts) {
          * 并进 {@code APPLIED} 就是替那份被覆盖的注入撒谎，并进拒绝又不是真的拒绝了。
          */
         SUPERSEDED,
+        /**
+         * 这件制品压根没有这一维：没有声明任何 mixin 配置的制品，注入那一栏就是「不适用」。
+         *
+         * <p>存在的理由是实测踩出来的：cloth_config 没有声明 mixin，台账自然是空的，而空台账原来只会落
+         * {@link #UNKNOWN}——于是报表说「算不清」，真相是「这一维不存在」。**「没有」是正面事实，
+         * 「算不清」是我们的视野问题**，两者混一个值，读报表的人就该去查一个根本不存在的缺口。
+         */
+        NOT_APPLICABLE,
         UNKNOWN;
 
         public boolean positive() {
@@ -259,6 +267,34 @@ public record LoadReport(List<Artifact> artifacts) {
             return Verdict.FULLY_EFFECTIVE;
         }
 
+        /**
+         * <b>已经进运行期</b>的制品的结论：这里不可能出现 {@link Verdict#REFUSED}。
+         *
+         * <p>与 {@link #deriveVerdict} 的分工是「这一件有没有交给加载器」这个事实：没交出去的才可能
+         * 是 {@code REFUSED}；交给了加载器的，一条都没生效只能说明「带着缺口在里面跑」——
+         * 按两条轴的口径那是 {@link Verdict#PARTIALLY_EFFECTIVE}（进了运行期、有缺口），不是
+         * {@code UNKNOWN}。原先这里由调用方把 {@code REFUSED} 折成 {@code UNKNOWN}，代价是实测里
+         * cloth_config 那种「入口点因缺垫片失败、游戏继续」被报表说成「算不清」——**它算得清，是我们记错轴了**。
+         */
+        public static Verdict deriveDelivered(List<Detail> details) {
+            if (details.isEmpty()) {
+                return Verdict.UNKNOWN;
+            }
+            long positive = details.stream().filter(item -> item.status().positive()).count();
+            long negative = details.stream()
+                    .filter(item -> item.status().notEffective() || item.status() == StepStatus.LOCATED)
+                    .count();
+            long unknown = details.stream().filter(item -> item.status() == StepStatus.UNKNOWN).count();
+            if (unknown > 0 && positive == 0 && negative == 0) {
+                return Verdict.UNKNOWN;
+            }
+            if (positive == 0 && negative == 0) {
+                // 明细只有「不适用」与「有意跳过」：进来了，但没有任何一条能证明它生效。
+                return Verdict.UNKNOWN;
+            }
+            return negative > 0 || unknown > 0 ? Verdict.PARTIALLY_EFFECTIVE : Verdict.FULLY_EFFECTIVE;
+        }
+
         /** 用一条 UNKNOWN 明细交代「为什么这一件没有结论」。 */
         public static Artifact unknown(String name, Loader loader, String why) {
             return new Artifact(
@@ -354,6 +390,7 @@ public record LoadReport(List<Artifact> artifacts) {
             case NOT_DISPATCHED -> "没派发";
             case GAP -> "缺口";
             case SUPERSEDED -> "被后续步骤覆盖（本来做了，没留下效果）";
+            case NOT_APPLICABLE -> "不适用（这件制品没有这一维）";
             case UNKNOWN -> "算不出来";
         };
     }

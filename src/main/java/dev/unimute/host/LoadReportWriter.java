@@ -129,8 +129,13 @@ public final class LoadReportWriter {
         for (UmIr.Mod mod : mods) {
             String name = artifactNameOf(mod);
             List<LoadReport.Detail> details = new ArrayList<>();
+            int declaredMixinClasses = 0;
+            for (UmIr.MixinConfig config : mod.mixins()) {
+                declaredMixinClasses += config.mixins().size();
+            }
             details.addAll(InjectionDetails.of(
-                    new InjectionEngine.Outcome(Map.of(), injectionByArtifact.getOrDefault(name, List.of()))));
+                    new InjectionEngine.Outcome(Map.of(), injectionByArtifact.getOrDefault(name, List.of())),
+                    declaredMixinClasses));
             for (String executed : entrypointsByMod.getOrDefault(mod.mod().id(), List.of())) {
                 details.add(new LoadReport.Detail(
                         LoadReport.Kind.ARTIFACT,
@@ -352,13 +357,13 @@ public final class LoadReportWriter {
     /**
      * 已经进运行期的制品的结论：<b>这里不可能出现 {@code REFUSED}</b>。
      *
-     * <p>用 L1 的推导（{@link LoadReport.Artifact#deriveVerdict}）拿到结论；推导出 {@code REFUSED}
-     * 只可能是「明细里全是「有意跳过」」——已交给加载器的制品不能写 {@code REFUSED}，
-     * 于是按「算不出来」处理，并补上 L1 要求的那行理由（{@code UNKNOWN} 必须在明细里交代为什么判定不了）。
+     * <p>用 L1 的「已交付」推导（{@link LoadReport.Artifact#deriveDelivered}）拿到结论。
+     * 这里曾经是「推导出 REFUSED 就折成 UNKNOWN」：那个折法的代价是实测里 cloth_config 那种
+     * 「入口点因缺垫片失败、游戏继续」被报表说成「算不清」——**它算得清，是把轴记错了**：
+     * 进了运行期又有缺口是 {@code PARTIALLY_EFFECTIVE}，不是 {@code UNKNOWN}。
      */
     static LoadReport.Verdict verdictFor(List<LoadReport.Detail> details) {
-        LoadReport.Verdict derived = LoadReport.Artifact.deriveVerdict(details);
-        return derived == LoadReport.Verdict.REFUSED ? LoadReport.Verdict.UNKNOWN : derived;
+        return LoadReport.Artifact.deriveDelivered(details);
     }
 
     /** 按已进运行期的语义建一行：{@code REFUSED} 永远不出现在这里，出现就补一行理由判成未知。 */

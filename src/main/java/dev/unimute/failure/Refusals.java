@@ -143,6 +143,35 @@ public final class Refusals {
      */
     public static final String MIXIN_WILDCARD_NOT_EXPANDED = "MIXIN_WILDCARD_NOT_EXPANDED";
 
+    /**
+     * 本类里声明的全部拒绝码。
+     *
+     * <p>存在的理由是一处重复了两次的漂移：归因表的键必须「有声明处」，而那条判据原先由用例<b>手抄</b>一份
+     * 常量清单来比对——每加一个码就要人记得去改那份清单，忘了就红（`AT_SLICE_ID_UNKNOWN` 与
+     * `MIXIN_WILDCARD_NOT_EXPANDED` 各撞过一次）。现在清单由常量本身生成，用例只认这一个来源：
+     * **同一个事实只许有一份声明**。
+     */
+    public static java.util.Set<String> declaredCodes() {
+        return DECLARED_CODES;
+    }
+
+    private static final java.util.Set<String> DECLARED_CODES = java.util.Set.of(
+            MOD_ID_DUPLICATE,
+            REGISTRY_IDENTIFIER_DUPLICATE,
+            REGISTRY_IDENTIFIER_REDECLARED,
+            UNMAPPED_DECLARATIONS,
+            TRACE_INVALID,
+            REGISTRY_DUPLICATE_ENTRY,
+            MOD_METADATA_AMBIGUOUS,
+            MOD_METADATA_MISSING,
+            ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED,
+            MOD_ARCHIVE_UNREADABLE,
+            MIXIN_SLICE_UNSUPPORTED,
+            AT_SLICE_ID_UNKNOWN,
+            DEPENDENCY_CYCLE,
+            PROVIDES_IMPERSONATES,
+            MIXIN_WILDCARD_NOT_EXPANDED);
+
     private Refusals() {}
 
     public static LoadRefusal refuse(FailureClassifier.Draft draft) {

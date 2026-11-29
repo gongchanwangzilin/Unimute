@@ -6,6 +6,7 @@ import dev.unimute.failure.LoadRefusal;
 import dev.unimute.failure.RefusalTally;
 import dev.unimute.failure.Refusals;
 import dev.unimute.ir.UmIr;
+import dev.unimute.preflight.host.JarInjectionTargetRegistry;
 import dev.unimute.preflight.MixinPreflight;
 import java.io.IOException;
 import java.io.PrintStream;
@@ -245,7 +246,8 @@ public final class LoaderMain {
             modJars.add(modJar);
         }
 
-        LoaderPipeline.Verdict verdict = LoaderPipeline.loadAgainstHostJar(modJars, hostJar);
+        LoaderPipeline pipeline = new LoaderPipeline();
+        LoaderPipeline.Verdict verdict = pipeline.load(modJars, JarInjectionTargetRegistry.fromHostJar(hostJar));
         int dumpResult = dumpUnmapped(verdict, dumpUnmapped, out, err);
         if (dumpResult != EXIT_PLANNED) {
             return dumpResult;
@@ -268,6 +270,9 @@ public final class LoaderMain {
                     yield EXIT_REFUSED;
                 }
                 printPlanned(planned, out);
+                for (String note : pipeline.formatNotes()) {
+                    out.println("format " + note);
+                }
                 RefusalTally tally = RefusalTally.of(List.of(), planned.plan().skipped());
                 out.println("skipped=" + tally.skipped());
                 out.println("traceFingerprint: " + trace.fingerprint());

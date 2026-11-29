@@ -93,6 +93,16 @@ public final class CapabilityGapCodes {
          * 写成模组的缺陷。归我方债，继续加载，启动摘要里记「放弃了哪条注入」。
          */
         MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT,
+        /**
+         * Mixin 配置 {@code required=true} 的注入目标缺失，而类索引在该命名空间上**已证完整**。
+         *
+         * <p>与 {@link #MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT} 是一对，不许合并：那一档是
+         * 「我们说不了它在不在」（我方债），这一档是「目标确实不在」（模组声明与宿主不匹配）。
+         * 归模组的前提是正面证据——{@code classCoverage == COMPLETE}；没有那条证据就走那一档。
+         *
+         * <p>为此它在 {@link #NOT_A_CAPABILITY_GAP} 里：登记照旧、「算不算债」另说。
+         */
+        MIXIN_REQUIRED_TARGET_UNRESOLVED,
         /** 制品属于没有转换器的来源加载器（当前是 Forge）：我们没实现，不是模组缺陷。 */
         SOURCE_LOADER_UNSUPPORTED,
         /** 入口点描述符里的某个参数类型不在宿主可提供清单内：宿主没实现该类型的实参来源，不是模组缺陷。 */
@@ -283,7 +293,8 @@ public final class CapabilityGapCodes {
             Code.HOST_INDEX_PROVENANCE_MISMATCH.code(),
             // 枚举里有、按判据不算我方债的码也登记在这里：登记表要与枚举一一对应（稳定性检查不变），
             // 是不是缺口由 NOT_A_CAPABILITY_GAP 排除。这样「存在」与「算不算债」是两个可分别核对的事实。
-            Code.MIXIN_TARGET_MEMBER_MALFORMED.code());
+            Code.MIXIN_TARGET_MEMBER_MALFORMED.code(),
+            Code.MIXIN_REQUIRED_TARGET_UNRESOLVED.code());
 
     /**
      * 枚举里有、但<b>不算我方债</b>的码：判据上它们讲的是模组自己的事。
@@ -295,7 +306,8 @@ public final class CapabilityGapCodes {
      * 删了就变成裸字符串。为什么不从 {@link #REGISTERED} 删掉：那样登记表与枚举不再一一对应，
      * 这条自检就失去意义了。所以「登记」照旧、「算不算债」另说，两件事分开核对。
      */
-    private static final Set<String> NOT_A_CAPABILITY_GAP = Set.of(Code.MIXIN_TARGET_MEMBER_MALFORMED.code());
+    private static final Set<String> NOT_A_CAPABILITY_GAP =
+            Set.of(Code.MIXIN_TARGET_MEMBER_MALFORMED.code(), Code.MIXIN_REQUIRED_TARGET_UNRESOLVED.code());
 
     private static final Set<String> ALL;
 

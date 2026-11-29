@@ -242,7 +242,7 @@ public final class MixinPreflight {
                                 InjectionTargetRegistry.ClassCoverage.COMPLETE;
                         if (modAuthoredSelector) {
                             refusals.add(Refusals.refuse(new FailureClassifier.Draft(
-                                    "MIXIN_REQUIRED_TARGET_UNRESOLVED",
+                                    CapabilityGapCodes.Code.MIXIN_REQUIRED_TARGET_UNRESOLVED.code(),
                                     mod.mod().id(),
                                     unresolved.refusal().clause(),
                                     detail + "；" + evidence.describe()
@@ -256,7 +256,7 @@ public final class MixinPreflight {
                                                     target.targetClass() + "#" + target.member())))));
                         } else if (absentClass && coverage != complete) {
                             refusals.add(Refusals.refuse(new FailureClassifier.Draft(
-                                    "MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT",
+                                    CapabilityGapCodes.Code.MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT.code(),
                                     mod.mod().id(),
                                     unresolved.refusal().clause(),
                                     detail + "；" + evidence.describe()
@@ -273,7 +273,7 @@ public final class MixinPreflight {
                                             true))));
                         } else if (absentClass && coverage == complete) {
                             refusals.add(Refusals.refuse(new FailureClassifier.Draft(
-                                    "MIXIN_REQUIRED_TARGET_UNRESOLVED",
+                                    CapabilityGapCodes.Code.MIXIN_REQUIRED_TARGET_UNRESOLVED.code(),
                                     mod.mod().id(),
                                     unresolved.refusal().clause(),
                                     detail + "；" + evidence.describe()
@@ -295,7 +295,7 @@ public final class MixinPreflight {
                                             + "，与本码的归因无关（其余解析码一律记我方债）"));
                         } else if (coverage == complete) {
                             refusals.add(Refusals.refuse(new FailureClassifier.Draft(
-                                    "MIXIN_REQUIRED_TARGET_UNRESOLVED",
+                                    CapabilityGapCodes.Code.MIXIN_REQUIRED_TARGET_UNRESOLVED.code(),
                                     mod.mod().id(),
                                     unresolved.refusal().clause(),
                                     detail + "；" + evidence.describe()
@@ -308,7 +308,7 @@ public final class MixinPreflight {
                                                     target.targetClass() + "#" + target.member())))));
                         } else {
                             refusals.add(Refusals.refuse(new FailureClassifier.Draft(
-                                    "MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT",
+                                    CapabilityGapCodes.Code.MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT.code(),
                                     mod.mod().id(),
                                     unresolved.refusal().clause(),
                                     detail + "；" + evidence.describe()

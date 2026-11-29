@@ -34,8 +34,14 @@ public final class ModsButton {
 
     private static final String CLIENT = "net.minecraft.class_310";
     private static final String TEXT = "net.minecraft.class_2561";
-    /** 屏幕高度是<b>字段</b>不是方法：1.20.1 的 class_437 里是 field_22790。 */
-    private static final String SCREEN_HEIGHT = "field_22790";
+    /** 控件的几何字段（1.20.1 {@code class_339}）：x、y、宽、高。 */
+    private static final String X_FIELD = "field_22758";
+
+    private static final String Y_FIELD = "field_22759";
+
+    private static final String WIDTH_FIELD = "field_22760";
+
+    private static final String HEIGHT_FIELD = "field_22761";
     /** 可绘制元素接口：{@code addDrawableChild} 擦除后的参数与返回类型都是它。 */
     private static final String ELEMENT = "net.minecraft.class_364";
     /** 上游 {@code addDrawableChild} 在 intermediary 里的成员名。 */
@@ -94,22 +100,130 @@ public final class ModsButton {
         return text.toString();
     }
 
-    /** 真正的装配。失败就往上抛，由 {@link #install()} 折成带码的缺口。 */
+    /** 锚点：原版的那一行，以及它的日志名字（{@code realms} / {@code options}）。 */
+    private record Anchor(Object widget, String row) {}
+
+    /**
+     * 真正的装配：**把原版第三行劈成两半**——左半是我们的 {@value #MODS_LABEL}，右半留给「Minecraft Realms」。
+     *
+     * <p>为什么不再自己找一块空地放：玩家原话是「这个选项不应该放得这么突兀，而是在第三行中与原本微软的
+     * 按键平分，拆一半给它」。所以这里只做原地改写：锚点按钮的 x 右移半宽、宽减半，
+     * 空出来的左半放我们的。两个按钮因此天然等高、同基线，不需要另算布局。
+     *
+     * <p>锚点优先取原版自己的 Realms 按钮（{@code class_442#field_2590}，原版就是这么存它的）；
+     * 某些构建会把它藏起来（离线/未登录），那时退到 Options 那一行，并**必须**留一行
+     * {@code unimute ui mods button=fallback row=options reason=realms-absent}——
+     * 「位置换了但没人说」和「按钮没了」在玩家眼里一样。
+     *
+     * <p>几何一律**读回来再改**：坐标与宽高是从控件身上读的实测值，不是我们算出来的期望值。
+     */
     private static void attach() {
         ClassLoader host = HostLoaderHandle.get();
         Object client = invoke(staticMethod(load(host, CLIENT), "method_1551"), null);
         Object screen = fieldValue(client, "field_1755");
         Class<?> pressActionType = load(host, PRESS_ACTION);
-        int y = screenHeight(screen) - 28;
         // 装之前先把目标屏幕与它已有的子控件数记下来：上一版这一行只印我们要装的坐标，
         // 于是「按钮装没装进这块屏幕」在日志里看不出来——那是最像证据的一句假话。
         System.out.println("unimute ui install screen=" + screen.getClass().getName()
                 + " children_before=" + childrenCount(screen));
 
-        Object mods = sized(builder(host, pressActionType, MODS_LABEL, ModsButton::openMods), 8, y, 120, 20);
+        Anchor anchor = anchorRow(screen);
+        int x = intField(anchor.widget(), X_FIELD);
+        int y = intField(anchor.widget(), Y_FIELD);
+        int width = intField(anchor.widget(), WIDTH_FIELD);
+        int height = intField(anchor.widget(), HEIGHT_FIELD);
+        int half = width / 2;
+        setInt(anchor.widget(), X_FIELD, x + half);
+        setInt(anchor.widget(), WIDTH_FIELD, width - half);
+
+        Object mods = sized(builder(host, pressActionType, MODS_LABEL, ModsButton::openMods), x, y, half, height);
         invoke(addChild(screen, mods), screen, mods);
         report(screen, MODS_LABEL, mods);
+        System.out.println("unimute ui mods button=split row=" + anchor.row() + " x=" + x + " y=" + y
+                + " w=" + half + " h=" + height + " anchor_x=" + (x + half) + " anchor_w=" + (width - half));
+    }
 
+    /**
+     * 找那一行来平分：Realms 优先，缺席退 Options。
+     *
+     * @throws IllegalStateException 两个都不在——那时没有可平分的行，按缺口报，绝不自己找块空地浮一个
+     */
+    private static Anchor anchorRow(Object screen) {
+        Object realms = fieldValue(screen, "field_2590");
+        if (realms != null && BUTTON.equals(realms.getClass().getName())) {
+            return new Anchor(realms, "realms");
+        }
+        Object options = buttonWithText(screen, "options", "选项");
+        if (options != null) {
+            System.out.println("unimute ui mods button=fallback row=options reason=realms-absent");
+            return new Anchor(options, "options");
+        }
+        throw new IllegalStateException(BUILD_FAILED + ": 标题屏上既没有 Realms 按钮（field_2590），"
+                + "也没有标题里带 options/选项 的按钮，没有哪一行可以平分");
+    }
+
+    /**
+     * 屏幕子控件里标题匹配的那个按钮。
+     *
+     * <p>标题读的是控件自己的 {@code method_25369()}（{@code Component}）再 {@code getString()}：
+     * 翻译过的文本在 {@code getString()} 里，按 key 比对会在中文客户端上永远匹配不到。
+     */
+    private static Object buttonWithText(Object screen, String... needles) {
+        Method children = childrenListMethod(screen.getClass());
+        Object list = invoke(children, screen);
+        if (!(list instanceof java.util.List<?> widgets)) {
+            return null;
+        }
+        for (Object widget : widgets) {
+            String typeName = java.util.Optional.ofNullable(widget)
+                    .map(candidate -> candidate.getClass().getName())
+                    .orElse("");
+            if (!BUTTON.equals(typeName)) {
+                continue;
+            }
+            String text = widgetText(widget);
+            for (String needle : needles) {
+                if (text.toLowerCase(java.util.Locale.ROOT).contains(needle)) {
+                    return widget;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** 控件标题的纯文本；读不出来答空串（匹配不上就走下一档，不在这里抛）。 */
+    private static String widgetText(Object widget) {
+        try {
+            Object message = invoke(method(widget.getClass(), "method_25369"), widget);
+            Object text = invoke(method(message.getClass(), "getString"), message);
+            return String.valueOf(text);
+        } catch (RuntimeException unreadable) {
+            reportDefect(FIELD_UNREADABLE + ": 控件 " + widget.getClass().getName()
+                    + " 的标题读不出来（" + unreadable + "），按不匹配处理");
+            return "";
+        }
+    }
+
+    /** 控件上的一个 int 字段（几何），读不出来就带码抛：位置错了比没有按钮更糟。 */
+    private static int intField(Object widget, String name) {
+        Object value = requiredField(widget, name);
+        if (value instanceof Integer number) {
+            return number;
+        }
+        throw new IllegalStateException(BUILD_FAILED + ": 控件字段 " + name + " 不是 int，实际 "
+                + (value == null ? "null" : value.getClass().getName()));
+    }
+
+    /** 原地改控件的一个 int 字段（x / 宽），先放开访问再写。 */
+    private static void setInt(Object widget, String name, int value) {
+        java.lang.reflect.Field field = declaredField(widget, name);
+        try {
+            field.setAccessible(true);
+            field.set(widget, value);
+        } catch (IllegalAccessException | RuntimeException blocked) {
+            throw new IllegalStateException(BUILD_FAILED + ": 控件字段 " + name + " 写不进去（"
+                    + blocked + "），无法与 Realms 平分那一行", blocked);
+        }
     }
 
     /**
@@ -307,9 +421,10 @@ public final class ModsButton {
                 System.out.println("unimute ui click label=" + label + " handler=" + method.getName());
                 try {
                     action.run();
-                } catch (RuntimeException failed) {
-                    System.out.println(BUILD_FAILED + ": 按钮动作失败 " + failed);
-                    throw failed;
+                } catch (RuntimeException | LinkageError failed) {
+                    // 同理：不往 render/input 线程抛。玩家点一下按钮不该把进程打死，
+                    // 但「没反应」也不该只有玩家知道：码 + 台账。
+                    reportDefect(BUILD_FAILED + ": 按钮动作失败（已记缺口，不往上抛）" + failed);
                 }
                 return method.getReturnType() == void.class ? null : Boolean.TRUE;
             }
@@ -413,15 +528,6 @@ public final class ModsButton {
         return null;
     }
 
-    private static int screenHeight(Object screen) {
-        Object height = requiredField(screen, SCREEN_HEIGHT);
-        if (height instanceof Integer value) {
-            return value;
-        }
-        throw new IllegalStateException(BUILD_FAILED + ": 屏幕高度字段 " + SCREEN_HEIGHT + " 不是 int，实际 "
-                + (height == null ? "null" : height.getClass().getName()));
-    }
-
     private static Class<?> load(ClassLoader host, String binaryName) {
         try {
             return Class.forName(binaryName, false, host);
@@ -429,6 +535,28 @@ public final class ModsButton {
             throw new IllegalStateException(
                     BUILD_FAILED + ": 宿主加载器里没有 " + binaryName + "（映射名对不上）", absent);
         }
+    }
+
+    /**
+     * 沿类链按「名字 + 形参」取一个成员（含 protected/private），找到就放开访问。
+     *
+     * <p>为什么不先 {@code getMethod}：原版把 {@code addDrawableChild}、{@code getMessage} 这类成员的可见性
+     * 放在 {@code protected}/{@code private} 上，{@code getMethod} 只认 public——那是上一版
+     * {@code method_37063 不存在（形参 1 个）} 的直接来处。
+     */
+    private static Method method(Class<?> owner, String name, Class<?>... parameters) {
+        for (Class<?> type = owner; type != null; type = type.getSuperclass()) {
+            for (Method candidate : type.getDeclaredMethods()) {
+                if (!name.equals(candidate.getName())
+                        || !java.util.Arrays.equals(candidate.getParameterTypes(), parameters)) {
+                    continue;
+                }
+                candidate.setAccessible(true);
+                return candidate;
+            }
+        }
+        throw new IllegalStateException(BUILD_FAILED + ": " + owner.getName() + "." + name
+                + " 找不到（形参 " + parameters.length + " 个）");
     }
 
     private static Method staticMethod(Class<?> owner, String name, Class<?>... parameters) {

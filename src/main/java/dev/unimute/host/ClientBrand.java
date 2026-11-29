@@ -9,13 +9,15 @@ package dev.unimute.host;
  *
  * <p>两条输入：
  * <ol>
- *   <li>{@code unimute.brand}：引导链在子 JVM 上挂的系统属性，形如
- *       {@code Unimute 0.1.0-round13 (1.20.1)}（由 {@code dev.unimute.boot.UnimuteEntry.versionString} 生成，
- *       只有那一处生成）；</li>
- *   <li>没有这条属性时（例如被别的启动器直接拉起）本地兜底：
- *       {@code Unimute <启动器版本> (<游戏版本>)}，启动器版本取 {@code minecraft.launcher.version}，
- *       游戏版本取调用方给的实参——两个都拿不到时才有明确标注的 {@code dev} / {@code unknown}。</li>
+ *   <li>{@code unimute.brand}：引导链在子 JVM 上挂的系统属性（由 {@code dev.unimute.boot.UnimuteEntry.versionString}
+ *       生成，只有那一处生成）；有它就用它，本类不改写别人的串；</li>
+ *   <li>没有这条属性时（例如被别的启动器直接拉起）本地兜底：{@code Unimute (<游戏版本>)}。</li>
  * </ol>
+ *
+ * <p><b>兜底为什么不写版本号</b>：玩家看得见的标识必须有依据。这个进程里没有任何权威来源能回答「我们是哪个
+ * 版本」——{@code contracts/version-identity.json} 答的是目标游戏/加载器版本，不是我们自己的构建版本。
+ * 早先这里填过 {@code dev} 与启动器属性，前者是占位符、后者只在从启动器拉起时才存在，两个都不是依据，
+ * 而且 {@code dev} 还会让玩家以为这是个测试版。缺字段就不写，不编。
  */
 public final class ClientBrand {
 
@@ -38,11 +40,7 @@ public final class ClientBrand {
         if (declared != null && !declared.isBlank()) {
             return declared;
         }
-        String launcherVersion = System.getProperty(LAUNCHER_VERSION_PROPERTY, "dev");
-        if (launcherVersion == null || launcherVersion.isBlank()) {
-            launcherVersion = "dev";
-        }
         String version = gameVersion == null || gameVersion.isBlank() ? "unknown" : gameVersion;
-        return "Unimute " + launcherVersion + " (" + version + ")";
+        return "Unimute (" + version + ")";
     }
 }

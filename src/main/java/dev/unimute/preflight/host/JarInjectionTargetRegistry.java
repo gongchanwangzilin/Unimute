@@ -342,7 +342,52 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     }
 
 
+    /**
+     * 读一份宿主索引 jar 之前先让它自证：**自称是我们的索引、指纹却对不上当前生成器，就带码拒绝**。
+     *
+     * <p>两种「没有指纹」必须分开，这里只拒掉危险的那一种：
+     *
+     * <ul>
+     *   <li><b>根本没有 provenance 清单</b>：这是原始客户端 jar，是我们合法的建源（{@code LoaderMain} 传进来的
+     *       就是它）。它没有可核对的指纹，不是「自称过又对不上」——拒绝它等于拒绝每一条真实启动。
+     *       这一种由 {@code provenance=none} 在归因行里如实说出来。</li>
+     *   <li><b>有清单，指纹缺失或不同</b>：它自称是我们的产物却又证明不了是哪一版生成的。拿它当基准，
+     *       每一条解析不到的结论都会指向模组，而模组是对的。这一种带 {@code HOST_INDEX_PROVENANCE_MISMATCH} 拒绝。</li>
+     * </ul>
+     *
+     * <p>核对的判据只有 {@link HostIndexJarBuilder#verifyProvenance} 一处，本方法不另写一份比较。
+     */
+    private static void requireVerifiedIndex(Path jar) throws IOException {
+        Optional<Map<String, String>> claimed = HostIndexJarBuilder.provenanceIfPresent(jar);
+        if (claimed.isEmpty()) {
+            return;
+        }
+        try {
+            HostIndexJarBuilder.verifyProvenance(jar);
+        } catch (IllegalStateException mismatch) {
+            throw new HostIndexProvenanceMismatch(indexMismatchRefusal(jar, claimed.get()), mismatch);
+        }
+    }
+
+    /** 指纹对不上时的拒绝记录：码 + 期望/实际指纹 + 索引路径 + 类数，四样缺一不可（少了期望值，读日志的人分不清是索引旧还是生成器变了）。 */
+    private static LoadRefusal indexMismatchRefusal(Path jar, Map<String, String> claimed) throws IOException {
+        String expected = HostIndexJarBuilder.generatorFingerprint();
+        String recorded = claimed.getOrDefault("generator.class.sha256", "none");
+        String classes = claimed.getOrDefault("source.classes", "?");
+        String detail = "generator.class.sha256 期望 " + expected + "，索引里记的是 " + recorded
+                + "；索引文件 " + jar.toAbsolutePath() + "；类数 " + classes
+                + "。指纹对不上说明这份索引由别的生成器版本产出，拿它当基准会把我们的索引缺口读成「模组声明不存在」";
+        return Refusals.capabilityGap(
+                "host-index",
+                "索引 jar 的自证指纹必须与当前生成器一致",
+                "CLS-004",
+                CapabilityGapCodes.Code.HOST_INDEX_PROVENANCE_MISMATCH.code(),
+                jar.getFileName().toString(),
+                detail);
+    }
+
     public static JarInjectionTargetRegistry fromHostJar(Path jarPath) throws IOException {
+        requireVerifiedIndex(jarPath);
         return new JarInjectionTargetRegistry(
                 HostClassIndex.ofJar(jarPath),
                 null,
@@ -361,6 +406,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      */
     public static JarInjectionTargetRegistry fromHostJarWithProjection(
             Path hostJar, Path mojmapMappings, Path intermediaryMappings) throws IOException {
+        requireVerifiedIndex(hostJar);
         return new JarInjectionTargetRegistry(
                 HostClassIndex.ofJar(hostJar),
                 HostMemberProjection.fromMappings(mojmapMappings, intermediaryMappings),
@@ -379,6 +425,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     public static JarInjectionTargetRegistry fromHostJarWithProjections(
             Path hostJar, Path mojmapMappings, Path intermediaryMappings, Path srgMappings)
             throws IOException {
+        requireVerifiedIndex(hostJar);
         // 三侧联结：SRG 既进注册表（类级 SRG 选择器），也进投影（成员级的第三种拼写）。
         // 只给注册表不给投影时，Forge 制品的成员选择器仍会被记成缺口——那是半接线。
         return new JarInjectionTargetRegistry(

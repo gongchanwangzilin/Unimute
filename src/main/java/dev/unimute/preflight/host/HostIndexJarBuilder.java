@@ -210,18 +210,19 @@ public final class HostIndexJarBuilder {
     }
 
     /**
-     * 读产物的 provenance，核对「这份产物能不能被消费」：五项必须齐全，且生成器指纹必须与当前生成器一致。
+     * 读一份 jar 自称的 provenance：**没有清单就是空**，不抛。
      *
-     * <p>按内容寻址命名时文件名已经钉住内容，这一步是给**没有按内容命名**的旧产物兜底：
-     * 指纹不匹配说明它是别的生成器版本产出的，拿它当基准得出的结论会集体指向模组。
+     * <p>与 {@link #verifyProvenance} 的分工：这个方法只回答「它有没有自称是我们的索引、自称的内容是什么」，
+     * 判定留给调用方。两种「没有」必须分开——「这个 jar 根本没清单」（原始客户端 jar，合法建源）与
+     * 「有清单但对不上」（拿过期索引当基准）是两件完全不同的事，混在一个空值里就再也分不出来了。
      */
-    public static Map<String, String> verifyProvenance(Path jar) throws IOException {
+    public static java.util.Optional<Map<String, String>> provenanceIfPresent(Path jar) throws IOException {
         Path file = requireFile(jar, "jar");
         Map<String, String> properties = new LinkedHashMap<>();
         try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(file.toFile())) {
             ZipEntry entry = zip.getEntry(PROVENANCE_ENTRY);
             if (entry == null) {
-                throw new IllegalStateException("索引 jar 里没有 " + PROVENANCE_ENTRY + "，无法自证来源: " + file);
+                return java.util.Optional.empty();
             }
             try (InputStream raw = zip.getInputStream(entry)) {
                 for (String line : new String(raw.readAllBytes(), StandardCharsets.UTF_8).split("\n")) {
@@ -234,6 +235,20 @@ public final class HostIndexJarBuilder {
                 }
             }
         }
+        return java.util.Optional.of(Map.copyOf(properties));
+    }
+
+    /**
+     * 读产物的 provenance，核对「这份产物能不能被消费」：五项必须齐全，且生成器指纹必须与当前生成器一致。
+     *
+     * <p>按内容寻址命名时文件名已经钉住内容，这一步是给**没有按内容命名**的旧产物兜底：
+     * 指纹不匹配说明它是别的生成器版本产出的，拿它当基准得出的结论会集体指向模组。
+     */
+    public static Map<String, String> verifyProvenance(Path jar) throws IOException {
+        Path file = requireFile(jar, "jar");
+        Map<String, String> properties = provenanceIfPresent(file)
+                .orElseThrow(() -> new IllegalStateException(
+                        "索引 jar 里没有 " + PROVENANCE_ENTRY + "，无法自证来源: " + file));
         for (String key : List.of(
                 "source.classes",
                 "source.interfaces",

@@ -846,5 +846,15 @@
     "parentCommit" : "63dcfd5e6fe767f60753481e366c6de8cab5cf40",
     "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/host/GameLandingTest.java", "src/test/java/dev/unimute/host/ReportTimelineTest.java", "src/test/java/dev/unimute/host/SummaryRouteLandingTest.java" ],
     "reason" : "契约冻结重算：合入 L5 0c02627f（落地摘要 + 报告再落一份）并登记 MIXIN_CONFIG_PARENT_UNSUPPORTED，新增 3 变更 1 移除 0——src/test/java/dev/unimute/host/GameLandingTest.java, src/test/java/dev/unimute/host/ReportTimelineTest.java, src/test/java/dev/unimute/host/SummaryRouteLandingTest.java, src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java，涉及 CLS-006"
+  }, {
+    "seq" : 85,
+    "version" : "1.2.112",
+    "manifestSha256" : "775226a5f2643543dfa38ad1deb25af8ca0f3980f30df207163dcc59fdb14597",
+    "anchorSha256" : "243aacced9fb17196fb9877822f6543dfebb1ac2572898ff81eda621b63bc77f",
+    "previousEntrySha256" : "45f9d7517a488436528ce0d6ef0fd84ea036fa4927093da018d61d3bdf50ddde",
+    "commit" : "49efe8570c24e63ef0c33d69e638ab9652224b4d",
+    "parentCommit" : "37fbf1339682a3fe381e0ebe5f7f736ae310eb26",
+    "changed" : [ "src/test/java/dev/unimute/boot/ui/BootFailureTest.java", "src/test/java/dev/unimute/convert/MixinParentInheritanceTest.java", "src/test/java/dev/unimute/convert/RefMapFieldEntryTest.java", "src/test/java/dev/unimute/convert/UnknownMetadataKeyGapTest.java", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/host/AdaptGapNotRefusalTest.java", "src/test/java/dev/unimute/host/FabricLoaderShimTest.java", "src/test/java/dev/unimute/host/GameLandingTest.java", "src/test/java/dev/unimute/host/LoadClassSetTest.java", "src/test/java/dev/unimute/host/ModClassLoaderExposureTest.java", "src/test/java/dev/unimute/host/NestedModuleDependencyTest.java", "src/test/java/dev/unimute/host/RealArtifactTraceTest.java", "src/test/java/dev/unimute/host/RuntimeKernelTest.java", "src/test/java/dev/unimute/host/StrictModeGapTest.java", "src/test/java/dev/unimute/host/TraceValidatorTest.java", "src/test/java/dev/unimute/preflight/ProductionPathCodesTest.java", "src/test/java/dev/unimute/preflight/host/LoadedClassSetTest.java", "src/test/java/dev/unimute/testsupport/HostViews.java" ],
+    "reason" : "契约冻结重算：新增 12 变更 6 移除 0——src/test/java/dev/unimute/testsupport/HostViews.java, src/test/java/dev/unimute/preflight/ProductionPathCodesTest.java, src/test/java/dev/unimute/host/RuntimeKernelTest.java，涉及 CLS-005"
   } ]
 }

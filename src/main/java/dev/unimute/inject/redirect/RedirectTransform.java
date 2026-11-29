@@ -200,6 +200,16 @@ public final class RedirectTransform {
             HostScan.Instruction instruction = sites.get(index);
             int opcode = instruction.opcode();
             String expected = expectedDescriptor(opcode, callTarget);
+            List<Type> captures = captureTail(expected, handler.descriptor());
+            if (!captures.isEmpty()) {
+                sink.add(refuse(plan, TransformRejectionCode.REDIRECT_HANDLER_CAPTURE_UNSUPPORTED,
+                        "替换 " + callTarget.describe() + "（" + opcodeName(opcode) + "）要求处理器描述符 "
+                                + expected + "，处理器 " + plan.handler() + " 多出 " + captures.size()
+                                + " 位捕获形参 " + captures + "（上游 @Local / @Local(argsOnly) 的捕获位）："
+                                + "本变换器还没实现按捕获位读局部变量槽，按位截断会把错的实参递给处理器，"
+                                + "所以整条计为「我们还没做到」，不是模组描述符写错"));
+                continue;
+            }
             if (!expected.equals(handler.descriptor())) {
                 sink.add(refuse(plan, TransformRejectionCode.REDIRECT_HANDLER_DESCRIPTOR_MISMATCH,
                         "替换 " + callTarget.describe() + "（" + opcodeName(opcode) + "）要求处理器描述符 "
@@ -253,6 +263,15 @@ public final class RedirectTransform {
         for (int index : selected) {
             HostScan.Instruction instruction = sites.get(index);
             String expected = expectedFieldDescriptor(instruction.opcode(), field);
+            List<Type> captures = captureTail(expected, handler.descriptor());
+            if (!captures.isEmpty()) {
+                sink.add(refuse(plan, TransformRejectionCode.REDIRECT_HANDLER_CAPTURE_UNSUPPORTED,
+                        "替换 " + key + "（" + opcodeName(instruction.opcode()) + "）要求处理器描述符 "
+                                + expected + "，处理器 " + plan.handler() + " 多出 " + captures.size()
+                                + " 位捕获形参 " + captures + "（上游 @Local / @Local(argsOnly) 的捕获位）："
+                                + "本变换器还没实现按捕获位读局部变量槽，所以整条计为「我们还没做到」"));
+                continue;
+            }
             if (!expected.equals(handler.descriptor())) {
                 sink.add(refuse(plan, TransformRejectionCode.REDIRECT_HANDLER_DESCRIPTOR_MISMATCH,
                         "替换 " + key + "（" + opcodeName(instruction.opcode()) + "）要求处理器描述符 "
@@ -297,6 +316,22 @@ public final class RedirectTransform {
             default -> throw new IllegalStateException("不是字段读写指令的 opcode=" + opcode
                     + " 被送到字段替换签名推导：说明前面的字段匹配漏了操作码收窄");
         };
+    }
+
+    /**
+     * 处理器比要求多出来的尾部形参，是不是上游的 {@code @Local} 捕获位。
+     *
+     * <p>判据是结构化的：被替换指令要求的形参是处理器形参的前缀，且后面还有。Mixin 的捕获形参一律写在
+     * 目标形参之后，所以「前缀相同 + 有后缀」就只能是捕获位，不可能是描述符写错。返回空表示不是这种形态，
+     * 由调用方按 {@code REDIRECT_HANDLER_DESCRIPTOR_MISMATCH} 拒。
+     */
+    private static List<Type> captureTail(String expected, String actual) {
+        List<Type> wanted = List.of(Type.getArgumentTypes(expected));
+        List<Type> given = List.of(Type.getArgumentTypes(actual));
+        if (given.size() <= wanted.size() || !given.subList(0, wanted.size()).equals(wanted)) {
+            return List.of();
+        }
+        return given.subList(wanted.size(), given.size());
     }
 
     /** {@code @At.opcode} 收窄：没写就是全收，写了只收那个操作码的指令。 */

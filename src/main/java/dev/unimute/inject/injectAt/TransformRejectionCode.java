@@ -118,6 +118,16 @@ public enum TransformRejectionCode {
     /** 处理器描述符与被替换的调用不等价，替换后会改变栈上形状。 */
     REDIRECT_HANDLER_DESCRIPTOR_MISMATCH,
 
+    /**
+     * {@code @Redirect} 处理器的形参比被替换指令要求的<b>多出尾部若干位</b>：那是上游 Mixin 的
+     * {@code @Local} / {@code @Local(argsOnly = true)} 捕获位，不是模组把描述符写错了。
+     *
+     * <p>与 {@link #REDIRECT_HANDLER_DESCRIPTOR_MISMATCH} 分开的理由是「下一步该改谁」不同：描述符不符是
+     * 模组侧的事，捕获位是我们还没实现的变换能力（读局部变量槽并按声明位次压栈）。同一句话两种成因，
+     * 下一个人就得把模组和加载器各查一遍。
+     */
+    REDIRECT_HANDLER_CAPTURE_UNSUPPORTED,
+
     /** {@code @ModifyArg}/{@code @ModifyVariable} 已定位到的注入点里，有指令在写入时对不上（序号越界或种类不符）。 */
     ARG_POINT_UNMATCHED,
 

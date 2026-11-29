@@ -14,9 +14,9 @@ import org.objectweb.asm.Opcodes;
 /**
  * 注册点的类文件扫描：模组 jar 里「打算注册什么」的静态预计。
  *
- * <p>为什么不能复用 {@code adapt/registry/RegistryCallParser}：那三个解析器吃的是 **Java 源码**
- * （{@code com.sun.source.*} + javac），运行期我们手上只有类文件。硬接上去三列恒 0，
- * 那不是「没接线」，是「没有数据源」。
+ * <p>为什么这里另起一张规则表、不再养一套「吃 Java 源码的解析器」：模组给我们的是**类文件**，
+ * 运行期没有任何源码可读，那类解析器没有未来的输入源，留着只会在报表上造出「注册识别已覆盖」的错觉。
+ * 静态预期的唯一规则表就是本类的 {@link #RULES}。
  *
  * <p>为什么扫描结果不是 {@code RegistryCall}：类文件里注册的标识符多数是**运行期算出来的**
  * （{@code DeferredRegister(namespace).register(path, supplier)} 的 path 常是常量，但 namespace 来自构造，

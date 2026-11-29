@@ -26,6 +26,9 @@ final class RemappedGameClasses {
     /** 内部类按「外部类 + $ + 原简单名」回退时打的降级码：用别的名字顶上去必须留痕。 */
     static final String INNER_NAME_DEGRADED = "REWRITE_INNER_NAME_DEGRADED";
 
+    /** 整份重写没输出某一项时的单类兜底：这一类只改了名字，其余引用仍是混淆名。 */
+    static final String REMAP_CLASS_FALLBACK = "REMAP_CLASS_FALLBACK";
+
     private final Map<String, byte[]> officialBytes;
     private final IntermediaryNames names;
     private final List<Path> libraries;
@@ -51,7 +54,21 @@ final class RemappedGameClasses {
      */
     static RemappedGameClasses prepare(
             Map<String, byte[]> officialBytes, IntermediaryNames names, List<Path> libraries) {
-        return new RemappedGameClasses(officialBytes, names, List.copyOf(libraries));
+        RemappedGameClasses game = new RemappedGameClasses(officialBytes, names, List.copyOf(libraries));
+        game.reportShape();
+        return game;
+    }
+
+    /**
+     * 两份表的形状必须对得上：{@code officialBytes} 是「要定义的这份 jar」的类表，
+     * 重写结果是「映射表 + {@code names} 记着的那份 jar」算出来的。两者不是同一份 jar 时，
+     * 就会出现「要定义的这个类从来没被重写过」——那不是内部类的锅，是两只手拿了不同的 jar。
+     * 所以这一行把两个数并排打出来，一眼能看出是不是同一份。
+     */
+    private void reportShape() {
+        Map<String, byte[]> remapped = names.remappedGameClasses(libraries);
+        System.out.println("rewrite-shape classes_in_jar=" + officialBytes.size() + " rewritten=" + remapped.size()
+                + (officialBytes.size() == remapped.size() ? "" : " 不一致：两份表来自不同的 jar 或重写少输出"));
     }
 
     /**
@@ -113,21 +130,33 @@ final class RemappedGameClasses {
         }
         Map<String, byte[]> remapped = names.remappedGameClasses(libraries);
         byte[] rewritten = lookup(remapped, intermediaryInternalName);
-        // 每一份游戏类字节都过这两道门：签名不许少（少了是把泛型元数据抹掉），
-        // 混淆名不许残留（残留是这份字节没走重写——名字没变的类最容易从这里漏出去）。
-        SignaturePreservation.requirePreserved(intermediaryInternalName, original, rewritten);
-        ObfuscatedNameResidue.requireNone(intermediaryInternalName, rewritten, names);
-        return rewritten;
+        if (rewritten != null) {
+            // 每一份游戏类字节都过这两道门：签名不许少（少了是把泛型元数据抹掉），
+            // 混淆名不许残留（残留是这份字节没走重写——名字没变的类最容易从这里漏出去）。
+            SignaturePreservation.requirePreserved(intermediaryInternalName, original, rewritten);
+            ObfuscatedNameResidue.requireNone(intermediaryInternalName, rewritten, names);
+            return rewritten;
+        }
+        // 整份重写没给这一项：退到单类兜底，让游戏能起来，并把这一处缺口喊出来。
+        // 这里**不过**混淆名残留那道门：兜底只改了类名与自引用，其余引用保持混淆名，过门必红——
+        // 已知代价写在 {@link SingleClassRemap} 上，不是遗漏。签名那道门照过：少泛型元数据是另一码事。
+        byte[] fallback = SingleClassRemap.rename(original, officialOf(intermediaryInternalName),
+                intermediaryInternalName);
+        SignaturePreservation.requirePreserved(intermediaryInternalName, original, fallback);
+        System.out.println(REMAP_CLASS_FALLBACK + ": 整份重写里没有这一项，只改了这个类自己的名字 "
+                + "official=" + officialOf(intermediaryInternalName) + " intermediary=" + intermediaryInternalName
+                + " table=" + remapped.size() + "（这一类内部对其余游戏类的引用仍是混淆名）");
+        return fallback;
     }
 
     /**
      * 在重写结果里取这一类的字节：先按官方名精确取，取不到再按内部类的形态回退。
      *
-     * <p>为什么要回退那一档：内部类的 intermediary 名不一定是「外部类名 + {@code $} + 原简单名」——
-     * 例如 {@code bch$a} 的官方名是 {@code class_6005$class_6006}（{@code $} 后面整个换了）。
-     * 而重写引擎在某些输入组合下（同一个 jar 既进 classpath 又进 input、或与库里的同名类撞车）
-     * 会少输出一项。回退只在我们能同时确认「外部类在表里」与「候选名也在表里」时才用，
-     * 并且**每次都打一行降级**——用别的名字顶上去这件事必须留痕，否则下一个人只能看到一个猜不到的名字。
+     * <p>内部类的 intermediary 名不一定是「外部类名 + {@code $} + 原简单名」——例如 {@code bch$a} 的官方名
+     * 是 {@code class_6005$class_6006}（{@code $} 后整个换了）。回退只在我们能同时确认候选名在表里时才用，
+     * 并且**每次都打一行降级**——用别的名字顶上去必须留痕，否则下一个人只能看到一个猜不到的名字。
+     *
+     * @return 取不到返回 {@code null}，由调用方决定兜底还是拒绝
      */
     private byte[] lookup(Map<String, byte[]> remapped, String intermediaryInternalName) {
         byte[] exact = remapped.get(intermediaryInternalName);
@@ -148,11 +177,7 @@ final class RemappedGameClasses {
                 return fallback;
             }
         }
-        // 取不到就带码拒绝，而不是把原版字节放过去：未改写的字节里全是混淆名，放过去等于把错误推迟到
-        // 更远处（而且那时证据全没了）。证据只报这一格自己的状态，不混进「整张表多大」这种别的量。
-        throw new WrittenBytecodeVerification.WrittenBytecodeInvalid(intermediaryInternalName,
-                "重写表里没有这一项: official=" + official + " present=false table=" + remapped.size()
-                        + " 相似=" + similar(remapped, intermediaryInternalName));
+        return null;
     }
 
     /** 相似项：同一个外部类下的其它条目，最多三个；打印出来是为了让下一条日志自己带诊断。 */

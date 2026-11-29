@@ -32,6 +32,17 @@ final class GameClassRemap {
 
     private GameClassRemap() {}
 
+    /** 输入 jar 里的类条目数：与输出项数一起打，才知道有没有少输出。 */
+    private static int classEntries(Path jar) {
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(jar.toFile())) {
+            return (int) zip.stream()
+                    .filter(entry -> entry.getName().endsWith(".class") && !entry.getName().startsWith("META-INF/"))
+                    .count();
+        } catch (java.io.IOException failed) {
+            throw new IllegalStateException("数不出输入 jar 的类条目数: " + jar + " → " + failed, failed);
+        }
+    }
+
     /**
      * 重写整份原版 jar。
      *
@@ -51,6 +62,7 @@ final class GameClassRemap {
                 // AbstractMethodError，而那时证据已经没了。
                 .ignoreConflicts(false)
                 .build();
+        int inputs = classEntries(vanillaJar);
         Map<String, byte[]> remapped = new HashMap<>();
         try {
             remapper.readClassPath(vanillaJar);
@@ -59,6 +71,8 @@ final class GameClassRemap {
             }
             remapper.readInputs(vanillaJar);
             remapper.apply((name, bytes) -> remapped.put(name, bytes));
+            System.out.println("remap classes in=" + inputs + " out=" + remapped.size()
+                    + (inputs == remapped.size() ? "" : " 少的那些走单类兜底（见 REMAP_CLASS_FALLBACK）"));
         } catch (RuntimeException failed) {
             throw new IllegalStateException("原版 jar 重写失败（映射表 " + mappings.getFileName() + "）: " + failed, failed);
         } finally {

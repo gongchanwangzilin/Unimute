@@ -51,12 +51,17 @@ public final class HostScan {
      * @param invocations  被盯住的调用 → 各次命中的 opcode（按指令顺序）
      * @param instructions 全部指令的绝对序号与成员键，slice 区间就在这上面求值
      */
-    public record MethodFacts(int returnCount, Map<String, List<Integer>> invocations,
+    public record MethodFacts(int access, int returnCount, Map<String, List<Integer>> invocations,
             List<Instruction> instructions) {
 
         public MethodFacts {
             invocations = Map.copyOf(invocations);
             instructions = List.copyOf(instructions);
+        }
+
+        /** 这个方法能不能被 {@code ALOAD 0} 拿到接收者。 */
+        public boolean isStatic() {
+            return (access & Opcodes.ACC_STATIC) != 0;
         }
 
         /** 方法的指令条数。 */
@@ -140,7 +145,7 @@ public final class HostScan {
         @Override
         public MethodVisitor visitMethod(
                 int access, String name, String descriptor, String signature, String[] exceptions) {
-            return new MethodScanner(invokeTargets, sink, name + descriptor);
+            return new MethodScanner(invokeTargets, sink, access, name + descriptor);
         }
     }
 
@@ -148,15 +153,18 @@ public final class HostScan {
 
         private final Set<String> invokeTargets;
         private final Map<String, MethodFacts> sink;
+        private final int access;
         private final String member;
         private final Map<String, List<Integer>> invocations = new TreeMap<>();
         private final List<Instruction> instructions = new ArrayList<>();
         private int returnCount;
 
-        private MethodScanner(Set<String> invokeTargets, Map<String, MethodFacts> sink, String member) {
+        private MethodScanner(
+                Set<String> invokeTargets, Map<String, MethodFacts> sink, int access, String member) {
             super(Opcodes.ASM9);
             this.invokeTargets = invokeTargets;
             this.sink = sink;
+            this.access = access;
             this.member = member;
         }
 
@@ -242,7 +250,7 @@ public final class HostScan {
             for (Map.Entry<String, List<Integer>> entry : invocations.entrySet()) {
                 copied.put(entry.getKey(), List.copyOf(entry.getValue()));
             }
-            sink.put(member, new MethodFacts(returnCount, copied, instructions));
+            sink.put(member, new MethodFacts(access, returnCount, copied, instructions));
         }
     }
 }

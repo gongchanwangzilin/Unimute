@@ -33,8 +33,10 @@ import org.objectweb.asm.Opcodes;
  *   <li>{@code INVOKE} —— 在区间内匹配 {@code at.target} 的调用指令前插入；owner 不按包名过滤。</li>
  * </ul>
  *
- * <p>插入的都是无参 {@code INVOKESTATIC}：不消耗也不产出栈上值，所以原有 {@code max_stack} 与栈帧表都继续
- * 成立，输出用 {@code ClassWriter(0)} 原样搬运，不重算。
+ * <p>插入的都是无参调用：静态处理器是 {@code INVOKESTATIC}，实例处理器是 {@code ALOAD 0} +
+ * {@code INVOKESPECIAL}（处理器已由 {@link MixinMerge} 合入宿主）。两种形态都不消耗参数、不产出返回值，
+ * 所以原有栈帧表继续成立，输出用 {@code ClassWriter(0)} 原样搬运；实例形态多压一次 {@code this}，
+ * 只把这条方法的 {@code max_stack} 抬一。
  *
  * <p>{@code @Slice} 在这里真求值：区间由 {@link InstructionRange} 在绝对指令序号上算出，查询与 {@code ordinal}
  * 都在区间内计数，落点也按绝对序号写入。区间端点匹配不到、或下界大于上界时带码拒绝——不会退化成全方法，
@@ -113,7 +115,7 @@ public final class InjectTransform {
                     "@Inject 计划没有注入点；变换层同样不推断 HEAD 默认值"));
             return;
         }
-        Optional<HandlerMethod> handler = HandlerLookup.resolve(handlers, plan, scan.className(), sink);
+        Optional<HandlerMethod> handler = HandlerLookup.resolve(handlers, plan, scan.className(), true, sink);
         if (handler.isPresent()) {
             insert(plan, at.get(), facts.get(), handler.get(), planned, sink);
         }
@@ -126,6 +128,12 @@ public final class InjectTransform {
             HandlerMethod handler,
             List<PlannedSite> planned,
             List<TransformRejection> sink) {
+        if (handler.needsReceiver() && facts.isStatic()) {
+            sink.add(refuse(plan, TransformRejectionCode.MERGE_INSTANCE_HANDLER_IN_STATIC_METHOD,
+                    "目标方法 " + plan.targetSelector() + " 是 static，没有 this 可以传给实例处理器 "
+                            + plan.handler()));
+            return;
+        }
         if (!"()V".equals(handler.descriptor())) {
             sink.add(refuse(plan, TransformRejectionCode.INJECT_HANDLER_SHAPE_UNSUPPORTED,
                     "v1 只把无参 void 处理器写进注入点，处理器 " + plan.handler()
@@ -319,13 +327,22 @@ public final class InjectTransform {
     private static final class InjectingMethodVisitor extends MethodVisitor {
 
         private final Map<Integer, List<HandlerMethod>> byIndex = new TreeMap<>();
+        private final boolean receiverSlot;
         private int index;
 
         private InjectingMethodVisitor(MethodVisitor delegate, List<PlannedSite> planned) {
             super(Opcodes.ASM9, delegate);
+            boolean needsReceiver = false;
             for (PlannedSite site : planned) {
                 byIndex.computeIfAbsent(site.instructionIndex(), unused -> new ArrayList<>()).add(site.handler());
+                needsReceiver |= site.handler().needsReceiver();
             }
+            this.receiverSlot = needsReceiver;
+        }
+
+        @Override
+        public void visitMaxs(int maxStack, int maxLocals) {
+            super.visitMaxs(receiverSlot ? maxStack + 1 : maxStack, maxLocals);
         }
 
         private void before() {

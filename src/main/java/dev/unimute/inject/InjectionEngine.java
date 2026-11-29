@@ -7,8 +7,12 @@ import dev.unimute.inject.arg.ArgPoint;
 import dev.unimute.inject.arg.ArgPointResolver;
 import dev.unimute.inject.arg.ArgRefusal;
 import dev.unimute.inject.arg.ArgResolveResult;
+import dev.unimute.inject.injectAt.HandlerLookup;
+import dev.unimute.inject.injectAt.HandlerMethod;
 import dev.unimute.inject.injectAt.HandlerTable;
 import dev.unimute.inject.injectAt.InjectTransform;
+import dev.unimute.inject.injectAt.MergedHandlerLookup;
+import dev.unimute.inject.injectAt.MixinMerge;
 import dev.unimute.inject.injectAt.TransformRejection;
 import dev.unimute.inject.injectAt.TransformResult;
 import dev.unimute.inject.redirect.RedirectTransform;
@@ -19,6 +23,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -234,7 +239,8 @@ public final class InjectionEngine {
 
     private Outcome run(List<MixinSource> mixins, Map<String, byte[]> hostClasses) {
         Map<String, byte[]> hosts = normalizeHosts(hostClasses);
-        HandlerTable handlers = HandlerTable.of(mixinMap(mixins));
+        Map<String, byte[]> mixinBytes = mixinMap(mixins);
+        HandlerTable handlers = HandlerTable.of(mixinBytes);
         HostMembers members = HostMembers.of(hosts);
         TargetMethodInventory inventory = inventoryOf(hosts, members);
 
@@ -271,7 +277,8 @@ public final class InjectionEngine {
 
         Map<String, byte[]> transformed = new TreeMap<>();
         for (Map.Entry<String, List<InjectionPlan>> entry : injectPlansByClass.entrySet()) {
-            ClassTransform outcome = transformClass(entry.getKey(), entry.getValue(), hosts.get(entry.getKey()), handlers);
+            ClassTransform outcome =
+                    transformClass(entry.getKey(), entry.getValue(), hosts.get(entry.getKey()), handlers, mixinBytes);
             ledger.addAll(outcome.ledger());
             if (outcome.bytes() != null) {
                 transformed.put(entry.getKey(), outcome.bytes());
@@ -384,7 +391,11 @@ public final class InjectionEngine {
      * 一条都没落成的类不返回字节码（没有注入的类是原类，写出去只会假装改过）。
      */
     private ClassTransform transformClass(
-            String hostInternal, List<InjectionPlan> plans, byte[] host, HandlerTable handlers) {
+            String hostInternal,
+            List<InjectionPlan> plans,
+            byte[] host,
+            HandlerTable handlers,
+            Map<String, byte[]> mixinBytes) {
         List<LedgerEntry> ledger = new ArrayList<>();
         if (host == null) {
             for (InjectionPlan plan : plans) {
@@ -400,15 +411,63 @@ public final class InjectionEngine {
 
         byte[] current = host;
         boolean changed = false;
+        Map<String, HandlerMethod> mergedHandlers = new TreeMap<>();
+        Map<InjectionPlan, String[]> mergeFailures = new LinkedHashMap<>();
+        Map<String, List<InjectionPlan>> byMixin = new TreeMap<>();
         for (InjectionPlan plan : ordered) {
+            byMixin.computeIfAbsent(plan.sourceRef().mixinClass(), unused -> new ArrayList<>()).add(plan);
+        }
+        for (Map.Entry<String, List<InjectionPlan>> entry : byMixin.entrySet()) {
+            List<InjectionPlan> instancePlans = new ArrayList<>();
+            for (InjectionPlan plan : entry.getValue()) {
+                if (plan.kind() != InjectionKind.INJECT) {
+                    continue;
+                }
+                Optional<HandlerMethod> handler = handlers.find(entry.getKey(), plan.handler());
+                if (handler.isPresent() && !handler.get().isStatic()) {
+                    instancePlans.add(plan);
+                }
+            }
+            if (instancePlans.isEmpty()) {
+                continue;
+            }
+            byte[] mixin = mixinBytes.get(entry.getKey());
+            if (mixin == null) {
+                for (InjectionPlan plan : instancePlans) {
+                    mergeFailures.put(plan, new String[] {"HANDLER_OWNER_UNAVAILABLE",
+                            "处理器表里没有 Mixin 类 " + entry.getKey() + " 的字节码，实例处理器无法合入宿主"});
+                }
+                continue;
+            }
+            MixinMerge.Result merged = MixinMerge.merge(current, hostInternal, mixin, instancePlans);
+            if (merged instanceof MixinMerge.Applied applied) {
+                current = applied.hostBytes();
+                changed = true;
+                mergedHandlers.putAll(applied.handlers());
+            } else {
+                MixinMerge.Refused refused = (MixinMerge.Refused) merged;
+                for (InjectionPlan plan : instancePlans) {
+                    mergeFailures.put(plan, new String[] {refused.code().name(), refused.reason()});
+                }
+            }
+        }
+        HandlerLookup lookup = mergedHandlers.isEmpty()
+                ? handlers
+                : new MergedHandlerLookup(handlers, mergedHandlers);
+        for (InjectionPlan plan : ordered) {
+            String[] mergeFailure = mergeFailures.get(plan);
+            if (mergeFailure != null) {
+                ledger.add(refused(plan, mergeFailure[0], mergeFailure[1]));
+                continue;
+            }
             if (plan.kind() == InjectionKind.OVERWRITE) {
                 ledger.add(refused(plan, "OVERWRITE_TRANSFORM_UNIMPLEMENTED",
                         "@Overwrite 要整体替换方法体并把原方法留成可调用形态，本层还没实现；不假装已应用"));
                 continue;
             }
             TransformResult result = plan.kind() == InjectionKind.REDIRECT
-                    ? RedirectTransform.apply(current, List.of(plan), handlers)
-                    : InjectTransform.apply(current, List.of(plan), handlers);
+                    ? RedirectTransform.apply(current, List.of(plan), lookup)
+                    : InjectTransform.apply(current, List.of(plan), lookup);
             ledger.addAll(ledgerFor(List.of(plan), result,
                     plan.kind() == InjectionKind.REDIRECT ? "RedirectTransform" : "InjectTransform"));
             if (result instanceof TransformResult.Transformed transformed) {

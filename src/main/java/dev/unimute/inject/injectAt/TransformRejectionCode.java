@@ -7,8 +7,8 @@ package dev.unimute.inject.injectAt;
  * 这一层回答"计划能不能落到字节码"。两层的修复动作不同——前者改模组侧注解，后者改宿主方法形状、
  * 处理器形状或补变换能力——所以拒绝码不合并。
  *
- * <p>断言口径：变换要么把一条计划完整写进类，要么给出这里的某个码。没有"跳过这一条继续写别的"，
- * 也没有"计划认得、字节码不认却照样返回成功"的路径。
+ * <p>断言口径：<b>每条</b>计划要么完整写进类，要么给出这里的某个码。粒度是逐条计划而不是逐类：
+ * 同类里一条计划被拒，不影响其它计划照常落地，也不会出现"计划认得、字节码不认却照样返回成功"的路径。
  */
 public enum TransformRejectionCode {
 
@@ -73,5 +73,23 @@ public enum TransformRejectionCode {
     REDIRECT_INIT_UNSUPPORTED,
 
     /** 处理器描述符与被替换的调用不等价，替换后会改变栈上形状。 */
-    REDIRECT_HANDLER_DESCRIPTOR_MISMATCH
+    REDIRECT_HANDLER_DESCRIPTOR_MISMATCH,
+
+    /** Mixin 类字节码读不了，合入无从谈起。 */
+    MERGE_MIXIN_UNREADABLE,
+
+    /** 要合入的成员与宿主已有成员同名同描述符，且没有 {@code @Unique} 允许改名。 */
+    MERGE_MEMBER_CONFLICT,
+
+    /** {@code @Shadow} 声明的成员在宿主里不存在：合入后这条引用会指向不存在的成员。 */
+    MERGE_SHADOW_MEMBER_ABSENT,
+
+    /** 处理器引用了一个 Mixin 类自己都没声明的本类成员，合入时无从搬起。 */
+    MERGE_MEMBER_ABSENT,
+
+    /** 处理器把 Mixin 类自己当类型用（NEW / checkcast / 类常量），合入后没有对应物。 */
+    MERGE_SELF_TYPE_REFERENCE,
+
+    /** 实例处理器要注入的目标方法是 {@code static}，没有 {@code this} 可传给处理器。 */
+    MERGE_INSTANCE_HANDLER_IN_STATIC_METHOD
 }

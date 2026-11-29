@@ -25,8 +25,20 @@ import net.minecraft.class_2960;
 public class ModelBuilder<T extends ModelBuilder<T>> extends ModelFile {
 
     private final ModelFile modelFile;
-    private final Map<String, class_2960> textures = new LinkedHashMap<>();
-    private String parentPath;
+
+    /**
+     * 纹理槽位 → 纹理位置。**类型与上游一致是 {@code Map<String, String>}**（javap:
+     * {@code protected final java.util.Map<java.lang.String, java.lang.String> textures}）：
+     * 字段描述符擦除后一样，但模组 {@code getfield} 之后按 {@code String} 用——
+     * 我们存 {@code ResourceLocation} 就会在模组那一侧 {@code ClassCastException}。
+     */
+    protected final Map<String, String> textures = new LinkedHashMap<>();
+
+    /**
+     * 父模型。上游就是这个字段（javap: {@code protected ModelFile parent}），**必须声明**：
+     * 模组直接 {@code getfield} 它时，缺字段是 {@code NoSuchFieldError}，与缺方法是同一族。
+     */
+    protected ModelFile parent;
 
     protected ModelBuilder(ModelFile modelFile) {
         // 上游 `ModelBuilder<T> extends ModelFile`（javap forge-1.20.1-47.4.28-universal:
@@ -44,30 +56,35 @@ public class ModelBuilder<T extends ModelBuilder<T>> extends ModelFile {
     }
 
     /** 给一个纹理槽位指定纹理位置（{@code "all"}、{@code "particle"} 这类键由模组自己决定）。 */
-    public T texture(String key, class_2960 texture) {
+    public T texture(String key, String texture) {
         textures.put(Objects.requireNonNull(key, "key"), Objects.requireNonNull(texture, "texture"));
         return (T) this;
     }
 
+    /** 同一个槽位，位置按 {@link class_2960} 给（上游两个重载都在，不合并）。 */
+    public T texture(String key, class_2960 texture) {
+        return texture(key, Objects.requireNonNull(texture, "texture").toString());
+    }
+
     /** 指定父模型（按位置）。 */
     public T parent(class_2960 parent) {
-        this.parentPath = Objects.requireNonNull(parent, "parent").toString();
+        this.parent = new ModelFile.UncheckedModelFile(Objects.requireNonNull(parent, "parent"));
         return (T) this;
     }
 
     /** 指定父模型（按 {@link ModelFile}）。 */
     public T parent(ModelFile parent) {
-        Objects.requireNonNull(parent, "parent");
-        return parent(parent.getLocation());
+        this.parent = Objects.requireNonNull(parent, "parent");
+        return (T) this;
     }
 
     /** 已经声明的纹理槽位（不可变视图；宿主/工具要读时用这一份）。 */
-    public Map<String, class_2960> declaredTextures() {
+    public Map<String, String> declaredTextures() {
         return java.util.Collections.unmodifiableMap(textures);
     }
 
     /** 父模型位置；没指定时为空串（与「指定了但内容为空」不同，后者由 {@link #parent(class_2960)} 拒掉）。 */
     public String declaredParent() {
-        return parentPath == null ? "" : parentPath;
+        return parent == null ? "" : parent.getLocation().toString();
     }
 }

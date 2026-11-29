@@ -216,7 +216,7 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
             throw new IOException("原版 jar 不存在或不是普通文件: " + vanillaJar.getFileName());
         }
         List<Path> jars = libraryJars == null ? List.of() : libraryJars;
-        RemappedGameClasses game = RemappedGameClasses.prepare(readClasses(vanillaJar), names);
+        RemappedGameClasses game = RemappedGameClasses.prepare(readClasses(vanillaJar), names, jars);
         URLClassLoader libraryLoader = libraryLoader(jars);
         ClassLoader parent = libraryLoader == null ? ClassLoader.getPlatformClassLoader() : libraryLoader;
         return new HostClassLoader(

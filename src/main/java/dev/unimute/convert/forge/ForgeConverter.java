@@ -22,6 +22,7 @@ import dev.unimute.failure.FailureClassifier;
 import dev.unimute.failure.FailureKind;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.failure.Refusals;
+import dev.unimute.preflight.host.MappingProfile;
 import dev.unimute.ir.UmIr;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -251,6 +252,17 @@ public final class ForgeConverter {
         return outcome;
     }
 
+    private final MappingProfile profile;
+
+    /** 用 1.20.1 的真实档案：命名空间与 refmap 表名都由它给，转换器不自己决定「哪个版本」。 */
+    public ForgeConverter() {
+        this(MappingProfile.minecraft1201());
+    }
+
+    public ForgeConverter(MappingProfile profile) {
+        this.profile = java.util.Objects.requireNonNull(profile, "profile");
+    }
+
     public Outcome convert(Path jarPath) throws IOException {
         return convert(SourceJar.open(jarPath));
     }
@@ -266,7 +278,7 @@ public final class ForgeConverter {
             return new Outcome.Refused(refusal, Optional.empty(), List.of());
         }
         try {
-            return new Session(jar).run();
+            return new Session(jar, profile).run();
         } catch (ForgeRefusalSignal signal) {
             return refuseOutcome(signal);
         }
@@ -293,7 +305,7 @@ public final class ForgeConverter {
 
         private final String toml;
 
-        Session(SourceJar jar) {
+        Session(SourceJar jar, MappingProfile profile) {
             this.jar = jar;
             this.toml = new String(jar.requireEntry(MODS_TOML), StandardCharsets.UTF_8);
             this.scan = ModsTomlScan.Scanned.of(toml);
@@ -1167,7 +1179,7 @@ public final class ForgeConverter {
             // catch 接走——我们的映射表坏了，不是这个模组写错了任何一行。
             java.util.Optional<SrgMapping> srgMapping = SrgMapping.shared();
             try {
-                activeRefMap = RefMap.parse(jar.requireEntry(entry), srgMapping);
+                activeRefMap = RefMap.parse(jar.requireEntry(entry), srgMapping, profile);
                 // SRG 条目现在逐条走投影（{@link SrgMapping}）：投出来的变成官方名、由索引侧的投影接手，
                 // 投不出来的才留在这里，而且逐条点名——「整张表我们都不认」与「这 3 条在表里查不到」是两种债。
                 java.util.List<String> unprojected = activeRefMap.unprojectedSrg();
@@ -1324,7 +1336,9 @@ public final class ForgeConverter {
                     List.copyOf(targets),
                     new UmIr.Origin(SOURCE_LOADER, classEntry, pointer),
                     enrichment.declared().optional(),
-                    enrichment.shadowMembers()));
+                    enrichment.shadowMembers(),
+                    enrichment.finalMembers(),
+                    enrichment.declared().priority()));
         }
 
         /**

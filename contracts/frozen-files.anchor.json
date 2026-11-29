@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "b0d30ae0460539438b42e4433ead11d2b03ba25bd606855e2542e44c6b676463",
+  "sha256" : "e38d568941d4e411608e7f9dc0dee4490be9fd8176d04156d974ae88188060a1",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "新增 0 项、变更 0 项、移除 0 项——清单已在上一笔重算里算过（十三项新增用例、七项变更），本次只是合入 L5 09f86d99 之后把重算链锚到新的整合头，涉及 CLS-005 的码表口径不变",
-  "chainVersion" : "1.2.132"
+  "lastChangeReason" : "新增 0 项、变更 1 项、移除 0 项——登记四个分类链路事件码（CLASSIFY_CHOICE / CLASSIFY_TIE / CLASSIFY_UNKNOWN / LAUNCHER_CONTRADICTS_ARTIFACT），变更的是 src/test/java/dev/unimute/failure/EventCodesTest.java 的清单断言，只动事件码表、不动 CLS-005 的契约内容",
+  "chainVersion" : "1.2.133"
 }

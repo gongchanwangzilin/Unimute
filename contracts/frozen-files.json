@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.132",
+  "frozenVersion" : "1.2.133",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 0 项、变更 0 项、移除 0 项——清单已在上一笔重算里算过（十三项新增用例、七项变更），本次只是合入 L5 09f86d99 之后把重算链锚到新的整合头，涉及 CLS-005 的码表口径不变",
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——登记四个分类链路事件码（CLASSIFY_CHOICE / CLASSIFY_TIE / CLASSIFY_UNKNOWN / LAUNCHER_CONTRADICTS_ARTIFACT），变更的是 src/test/java/dev/unimute/failure/EventCodesTest.java 的清单断言，只动事件码表、不动 CLS-005 的契约内容",
     "added" : [ ],
-    "changed" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/failure/EventCodesTest.java（8faaef586f64ad23fca09997820bd43c8de6e0e03df3c0906561ce2b08be2a6b → 7c994279f56fefd217b49f40c60851df2da8fcb31e9a4e6caf001219b71b03e2）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -572,6 +572,11 @@
     "reason" : "新增 0 项、变更 0 项、移除 0 项——清单已在上一笔重算里算过（十三项新增用例、七项变更），本次只是合入 L5 09f86d99 之后把重算链锚到新的整合头，涉及 CLS-005 的码表口径不变",
     "added" : [ ],
     "changed" : [ ],
+    "removed" : [ ]
+  }, {
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——登记四个分类链路事件码（CLASSIFY_CHOICE / CLASSIFY_TIE / CLASSIFY_UNKNOWN / LAUNCHER_CONTRADICTS_ARTIFACT），变更的是 src/test/java/dev/unimute/failure/EventCodesTest.java 的清单断言，只动事件码表、不动 CLS-005 的契约内容",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/failure/EventCodesTest.java（8faaef586f64ad23fca09997820bd43c8de6e0e03df3c0906561ce2b08be2a6b → 7c994279f56fefd217b49f40c60851df2da8fcb31e9a4e6caf001219b71b03e2）" ],
     "removed" : [ ]
   } ],
   "testMethods" : {
@@ -1338,7 +1343,7 @@
     "sha256" : "858268e62461b5474e1603628bb41c4ac02024b7f5f0555e6932f252d4461661"
   }, {
     "path" : "src/test/java/dev/unimute/failure/EventCodesTest.java",
-    "sha256" : "8faaef586f64ad23fca09997820bd43c8de6e0e03df3c0906561ce2b08be2a6b"
+    "sha256" : "7c994279f56fefd217b49f40c60851df2da8fcb31e9a4e6caf001219b71b03e2"
   }, {
     "path" : "src/test/java/dev/unimute/failure/FailureTrichotomyTest.java",
     "sha256" : "2d75b4b3b97f6c027674a3561acc39fbbd3b9fe7addb3cee10e605c116588ec6"

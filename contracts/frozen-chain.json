@@ -1056,5 +1056,15 @@
     "parentCommit" : "0a8bdd9e33ae244611b64a039b408f67606a34f1",
     "changed" : [ ],
     "reason" : "新增 0 项、变更 0 项、移除 0 项——清单已在上一笔重算里算过（十三项新增用例、七项变更），本次只是合入 L5 09f86d99 之后把重算链锚到新的整合头，涉及 CLS-005 的码表口径不变"
+  }, {
+    "seq" : 106,
+    "version" : "1.2.133",
+    "manifestSha256" : "e38d568941d4e411608e7f9dc0dee4490be9fd8176d04156d974ae88188060a1",
+    "anchorSha256" : "d71c870233a0eccc368f51e0f135a0a44f66793ce172250046e13c9cfc5d3305",
+    "previousEntrySha256" : "6bcf978eaca6bd5781b088b8b4e450d60d430423c0de7dea0b7f873f456592f5",
+    "commit" : "d796c4e9e586e29f29d21f55335eb2316aeff4d8",
+    "parentCommit" : "3bd98890f33d7b7a047e2d9d988a3408514a7dab",
+    "changed" : [ "src/test/java/dev/unimute/failure/EventCodesTest.java" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——登记四个分类链路事件码（CLASSIFY_CHOICE / CLASSIFY_TIE / CLASSIFY_UNKNOWN / LAUNCHER_CONTRADICTS_ARTIFACT），变更的是 src/test/java/dev/unimute/failure/EventCodesTest.java 的清单断言，只动事件码表、不动 CLS-005 的契约内容"
   } ]
 }

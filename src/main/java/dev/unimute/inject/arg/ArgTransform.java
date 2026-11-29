@@ -1,5 +1,6 @@
 package dev.unimute.inject.arg;
 
+import dev.unimute.inject.injectAt.FrameHierarchy;
 import dev.unimute.inject.injectAt.HandlerMethod;
 import dev.unimute.inject.injectAt.StackSpill;
 import dev.unimute.inject.injectAt.TransformRejection;
@@ -52,6 +53,20 @@ public final class ArgTransform {
      */
     public static TransformResult apply(
             byte[] hostBytes, ArgPlan plan, List<ArgPoint> points, HandlerMethod handler) {
+        return apply(hostBytes, plan, points, handler, Map.of());
+    }
+
+    /**
+     * 带宿主类表的写法：插入一条调用会让原栈帧表失效，重算帧需要类型层级。
+     *
+     * <p>此前这里用 {@code COMPUTE_MAXS}：它只算 maxStack/maxLocals，**不重算 StackMapTable**，
+     * 于是插进去的指令让原帧与实际栈形对不上，校验器直接判坏字节码——上报的
+     * {@code INJECT_OUTPUT_BYTECODE_INVALID} 就是这个，而真因是我们自己的 writer 选错了模式。
+     * 现在与 {@code InjectTransform} 同源：{@link FrameHierarchy} 出 writer，读的时候展开帧。
+     */
+    public static TransformResult apply(
+            byte[] hostBytes, ArgPlan plan, List<ArgPoint> points, HandlerMethod handler,
+            Map<String, byte[]> classTable) {
         Objects.requireNonNull(hostBytes, "hostBytes");
         Objects.requireNonNull(plan, "plan");
         Objects.requireNonNull(points, "points");
@@ -101,10 +116,16 @@ public final class ArgTransform {
         if (!rejections.isEmpty()) {
             return new TransformResult.Rejected(rejections);
         }
-        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
-        new ClassReader(hostBytes).accept(
-                new RewritingClassVisitor(writer, plan, facts.method().get().descriptor(),
-                        facts.method().get().isStatic(), facts.method().get().maxLocals(), rewrites), 0);
+        ClassWriter writer = new FrameHierarchy(classTable).writer();
+        try {
+            new ClassReader(hostBytes).accept(
+                    new RewritingClassVisitor(writer, plan, facts.method().get().descriptor(),
+                            facts.method().get().isStatic(), facts.method().get().maxLocals(), rewrites),
+                    ClassReader.EXPAND_FRAMES);
+        } catch (FrameHierarchy.Unresolved unresolved) {
+            return rejected(plan, TransformRejectionCode.FRAME_HIERARCHY_UNRESOLVED,
+                    "改写后要重算栈帧，但有一支类型的层级在我们能读到的范围内解析不到：" + unresolved.getMessage());
+        }
         TransformSite site = new TransformSite(
                 kindOf(plan.kind()), plan.at().kind(), plan.targetClass(), plan.targetSelector(),
                 Optional.empty(), points.get(0).instructionIndex(),

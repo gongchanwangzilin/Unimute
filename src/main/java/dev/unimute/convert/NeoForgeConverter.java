@@ -788,8 +788,9 @@ public final class NeoForgeConverter {
          * 见 {@code MixinConfig.java} 的 {@code defaultRequireValue}）。落在
          * {@link UmIr.MixinConfig#requiredCount()}，与 {@code required} 互不折算。
          *
-         * <p>{@code > 1} 仍按能力缺口拒绝（{@code MIXIN_REQUIRE_COUNT_UNSUPPORTED} 的产出点）：
-         * 强制点按匹配数核对的上线顺序由主导者定，退役这条码要同时改冻结用例。
+         * <p>任何非负值都**原样承载**（上游语义就是「至少匹配 N 处」）：{@code >1} 曾由
+         * {@code MIXIN_REQUIRE_COUNT_UNSUPPORTED} 拒绝，那是 IR 还没有 {@code requiredCount} 槽位时的过渡码；
+         * 槽位与 {@code InjectionEngine.apply(..., requiredCount)} 都已就位，按主导者 2026-11-29 的决定退役。
          */
         private int resolveRequiredCount(JsonNode config, String configEntry) {
             JsonNode injectors = config.get("injectors");
@@ -807,11 +808,7 @@ public final class NeoForgeConverter {
                             List.of(configEntry + "#/injectors/defaultRequire"),
                             MIXIN_SPEC);
             }
-            int carried = declared.asInt();
-            if (carried > 1) {
-                refuseRequireCount(configEntry, carried);
-            }
-            return Math.max(carried, 0);
+            return Math.max(declared.asInt(), 0);
         }
 
         /**
@@ -1245,23 +1242,6 @@ public final class NeoForgeConverter {
                     List.copyOf(sortedMixins),
                     List.copyOf(sortedDependencies),
                     List.copyOf(sortedUnmapped));
-        }
-
-        /**
-         * {@code injectors.defaultRequire > 1}：同 Fabric 侧同一条判据——计数要求装不进布尔槽，
-         * 强制点上线前按能力缺口拒绝，不许静默少做。
-         */
-        private void refuseRequireCount(String configEntry, int carried) {
-            LoadRefusal refusal = Refusals.capabilityGap(
-                    "neoforge-converter",
-                    "UMIR v1 的 required 布尔槽装不下计数要求，强制点上线前拒绝而不是静默少做",
-                    "CLS-006",
-                    dev.unimute.failure.CapabilityGapCodes.Code.MIXIN_REQUIRE_COUNT_UNSUPPORTED.code(),
-                    jar.fileName(),
-                    "Mixin 配置 " + configEntry + " 的 injectors.defaultRequire=" + carried + " 要求每条注入至少匹配 "
-                            + carried + " 处，而 UMIR v1 的 required 布尔槽装不下计数要求：强制点按匹配数核对"
-                            + "上线前按能力缺口拒绝，以免静默少做");
-            throw new ModDefectSignal(refusal);
         }
 
         private void refuseModDefect(String code, String detail, List<String> locations, String platformSpec) {

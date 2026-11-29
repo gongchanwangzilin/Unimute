@@ -65,6 +65,20 @@ class MixinRequiredDefaultTest {
     }
 
     @Test
+    void countAboveOneIsCarriedInsteadOfRefused(@TempDir Path directory) throws IOException {
+        UmIr.MixinConfig config = convert(directory, "default-require-two.jar", """
+                {
+                  "package": "com.example.mixin",
+                  "mixins": ["ExampleMixin"],
+                  "injectors": {"defaultRequire": 2}
+                }
+                """);
+
+        assertEquals(2, config.requiredCount(), "上游的「至少匹配 N 处」由 requiredCount 承载，不再按能力缺口拒绝");
+        assertFalse(config.required(), "计数要求仍不许把配置级 required 翻成 true");
+    }
+
+    @Test
     void absentDefaultRequireMeansNoCountRequirement(@TempDir Path directory) throws IOException {
         UmIr.MixinConfig config = convert(directory, "default-require-absent.jar", """
                 {

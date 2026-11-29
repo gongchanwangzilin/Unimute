@@ -932,8 +932,9 @@ public final class ForgeConverter {
          * 见 {@code MixinConfig.java} 的 {@code defaultRequireValue}）。落在
          * {@link UmIr.MixinConfig#requiredCount()}，与 {@code required} 互不折算。
          *
-         * <p>{@code > 1} 仍按能力缺口拒绝（{@code MIXIN_REQUIRE_COUNT_UNSUPPORTED} 的产出点）：
-         * 强制点按匹配数核对的上线顺序由主导者定，退役这条码要同时改冻结用例。
+         * <p>任何非负值都**原样承载**（上游语义就是「至少匹配 N 处」）：{@code >1} 曾由
+         * {@code MIXIN_REQUIRE_COUNT_UNSUPPORTED} 拒绝，那是 IR 还没有 {@code requiredCount} 槽位时的过渡码；
+         * 槽位与 {@code InjectionEngine.apply(..., requiredCount)} 都已就位，按主导者 2026-11-29 的决定退役。
          */
         private int resolveRequiredCount(JsonNode config, String configEntry) {
             JsonNode injectors = config.get("injectors");
@@ -950,11 +951,7 @@ public final class ForgeConverter {
                             "Mixin 配置 " + configEntry + " 的 injectors.defaultRequire 必须是整数",
                             List.of(configEntry + "#/injectors/defaultRequire"));
             }
-            int carried = declared.asInt();
-            if (carried > 1) {
-                refuseRequireCount(configEntry, carried);
-            }
-            return Math.max(carried, 0);
+            return Math.max(declared.asInt(), 0);
         }
 
         /**
@@ -1376,24 +1373,6 @@ public final class ForgeConverter {
                     List.copyOf(sortedMixins),
                     List.copyOf(sortedDependencies),
                     List.copyOf(sortedUnmapped));
-        }
-
-        /**
-         * {@code injectors.defaultRequire > 1}：Mixin 要求每条注入至少匹配 N 处，而 UMIR v1 的 required
-         * 布尔槽装不下计数要求。在强制点（按匹配数核对）上线前拒绝，以免「模组要两处、我们只注了一处」
-         * 这种静默少做——把它当 required=true 放过去，运行期没有任何码会报。
-         */
-        private void refuseRequireCount(String configEntry, int carried) {
-            LoadRefusal refusal = Refusals.capabilityGap(
-                    "forge-converter",
-                    "UMIR v1 的 required 布尔槽装不下计数要求，强制点上线前拒绝而不是静默少做",
-                    "CLS-006",
-                    dev.unimute.failure.CapabilityGapCodes.Code.MIXIN_REQUIRE_COUNT_UNSUPPORTED.code(),
-                    jar.fileName(),
-                    "Mixin 配置 " + configEntry + " 的 injectors.defaultRequire=" + carried + " 要求每条注入至少匹配 "
-                            + carried + " 处，而 UMIR v1 的 required 布尔槽装不下计数要求：强制点按匹配数核对"
-                            + "上线前按能力缺口拒绝，以免静默少做");
-            throw new ForgeRefusalSignal(refusal, Optional.empty());
         }
 
         /** 未承载的元数据键：进缺口台账（我方债），不挤压 {@code unmappedDeclarations}。 */

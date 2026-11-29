@@ -240,6 +240,9 @@ public final class HostLauncher {
         // 都看不见，与「AT 根本没被装配」长得一模一样。
         HostClassLoader.installAccessTransformers(
                 AccessTransformers.parse(List.copyOf(jarsByFileName.values())));
+        // 身份来源自证：我们答的版本读的是哪一份契约。`absent` 也要打——那时模组问版本会在它自己那一步抛，
+        // 而日志里先有一行说明「我们连自己的身份声明都没找到」，比事后从栈里猜便宜得多。
+        out.accept("loader-identity source=" + dev.unimute.host.shims.LoaderIdentity.where());
         InjectionWiring.Applied injection = InjectionWiring.apply(planned.mods(), jarsByFileName, classTable);
         HostClassLoader.reportNamespaceOwnership(out);
         reportInjection(injection, classTable.size(), hostClasses.size(), libraries.size(), out);

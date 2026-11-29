@@ -173,13 +173,22 @@ public final class FabricConverter {
 
     private final MappingProfile profile;
 
+    /** 目标类名的命名空间归位（refmap 之后的第二条来源）；判据只在 TargetProjection 一处。 */
+    private final TargetProjection targetProjection;
+
     /** 用 1.20.1 的真实档案：命名空间与 refmap 表名都由它给，转换器不自己决定「哪个版本」。 */
     public FabricConverter() {
         this(MappingProfile.minecraft1201());
     }
 
     public FabricConverter(MappingProfile profile) {
+        this(profile, TargetProjection.shared());
+    }
+
+    /** 装配层传表的入口：与属性来源共用同一份判据，本层只把表往下传。 */
+    public FabricConverter(MappingProfile profile, TargetProjection targetProjection) {
         this.profile = java.util.Objects.requireNonNull(profile, "profile");
+        this.targetProjection = java.util.Objects.requireNonNull(targetProjection, "targetProjection");
     }
 
     public Outcome convert(Path jarPath) throws IOException {
@@ -1491,6 +1500,13 @@ public final class FabricConverter {
                 // 宿主索引只有 intermediary 名，不贴就会报成「vanilla 类解析不到」——那是我们的转换没做，
                 // 不是索引缺类。没命中映射时原样保留，由预检按缺口报。
                 String targetClass = activeRefMap.renameClass(className, rawTarget);
+                // refmap 贴不上时还有一条来源：@Mixin 的 targets 常写 mojmap 名（Forge 制品没有 refmap），
+                // 而宿主索引是运行期命名空间。判据只有 TargetProjection 一处；表从哪来（属性或装配层）
+                // 不改变判断。换不出来保持原样，由预检按缺口报——绝不在这里自造债行。
+                targetClass = targetProjection
+                        .toRuntime(targetClass)
+                        .map(projected -> projected.replace('/', '.'))
+                        .orElse(targetClass);
                 for (MixinClassReader.Injection injection : declared.injections()) {
                     if (injection.slice() != null && injection.slice().hasUnrecognized()) {
                         refuseModSlice(className, classEntry, injection, configEntry);

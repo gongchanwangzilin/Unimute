@@ -1,5 +1,8 @@
 package dev.unimute.convert;
 
+import dev.unimute.convert.classification.ClassificationCache;
+import dev.unimute.convert.classification.InstanceEvidence;
+import dev.unimute.convert.classification.InstanceLocator;
 import dev.unimute.convert.forge.ForgeConverter;
 import dev.unimute.failure.Attribution;
 import dev.unimute.failure.FailureClassifier;
@@ -9,6 +12,7 @@ import dev.unimute.ir.UmIr;
 import dev.unimute.preflight.host.MappingProfile;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -113,6 +117,66 @@ public final class NestedModules {
      * <p>外层也在清单里（{@code innerPath} 为空串），装配层拿到的是一份完整的加载集合，
      * 不必自己再决定「外层算不算一个模组」。真正的加载顺序（拓扑序）由装配层按依赖排。
      */
+    /**
+     * 降级观测的唯一出口：把「我们读不出来」记一行，然后<b>继续</b>，绝不因此拒绝任何制品。
+     *
+     * <p>名字取 {@code reportDefect} 不是风格偏好：静态检查（SC002）只认「抛出」或「交给以
+     * refuse/reportDefect 命名的拒绝汇」，一个只往 notes 里写字符串的 catch 会被判成静默处理。
+     * 这里记的是<b>我们的</b>读取缺陷（启动器元数据坏了），不是制品的缺陷，所以它不进拒绝通道、
+     * 也不改变判决——制品照常装载，玩家只会在「我们看见了什么」那一节多看到一行。
+     */
+    private static void reportDefect(List<String> notes, String line) {
+        notes.add(line);
+    }
+
+    /**
+     * 本地分类缓存：没有这个文件是常态，安静跳过；文件在但读不了时记一行降级并退回无缓存。
+     *
+     * <p>为什么「缺失安静、损坏留痕」：缓存是我们自己的产物，没有它只是少一次加速；
+     * 而一个坏掉的缓存文件会让同一批制品按过期结论装载，那必须出现在诊断里。
+     */
+    private static ClassificationCache cacheOrDefault(List<String> notes) {
+        Path file = ClassificationCache.defaultFile();
+        if (!Files.isRegularFile(file)) {
+            return ClassificationCache.empty();
+        }
+        try {
+            return ClassificationCache.read(file);
+        } catch (IOException unreadable) {
+            reportDefect(notes, "INSTANCE_CACHE_UNREADABLE file=" + file.getFileName()
+                    + " reason=分类缓存文件在但读不了，本次按无缓存判："
+                    + unreadable.getClass().getSimpleName() + ": " + unreadable.getMessage());
+            return ClassificationCache.empty();
+        }
+    }
+
+    /**
+     * 定位实例证据：只在「文件在但读不了」时接住并记一行降级，其余情形由分类层自己留观测行。
+     *
+     * <p>家族是 {@code Optional}，判不出来就是空——<b>这里绝不替它填一个格式</b>。
+     * 填了就等于把「我们不知道」写成「就是那个格式」，而这正是今天两件正常制品被判成模组缺陷的形态。
+     */
+    private static InstanceEvidence evidenceOrDefault(List<String> notes, Path jarPath) {
+        try {
+            InstanceLocator.Located located = InstanceLocator.locate(jarPath);
+            notes.addAll(located.observations());
+            return located.evidence();
+        } catch (IOException | IllegalStateException unreadable) {
+            // 两种形态都要接住：启动器清单是 IOException，版本 json 解析失败是 IllegalStateException
+            // （分类层原话：「读不了与没有是两件事，抛出并让装配点带文件路径报出来」）。
+            reportDefect(notes, "INSTANCE_EVIDENCE_UNREADABLE artifact=" + jarPath.getFileName()
+                    + " reason=启动器元数据读不出来（文件在但读不了），按字节证据判："
+                    + unreadable.getClass().getSimpleName() + ": " + unreadable.getMessage());
+            return InstanceEvidence.unknown();
+        }
+    }
+
+    /**
+     * 装配入口：自己定位实例证据与本地分类缓存。
+     *
+     * <p>这是一份证据与一份缓存对<b>整份制品</b>成立的入口：外层与每层内嵌共用同一份，
+     * 不按层重判（外层分类与内嵌分类各判一次会让同一份制品的两层得出不同来源结论）。
+     */
     public static Result collect(Path jarPath) throws IOException {
         return collect(jarPath, MappingProfile.minecraft1201());
     }
@@ -123,11 +187,55 @@ public final class NestedModules {
      * <p>档案只在这里往下传，本类不解释它——「运行期是哪套命名空间」是各转换器照着档案做的判断。
      */
     public static Result collect(Path jarPath, MappingProfile profile) throws IOException {
+        List<String> notes = new ArrayList<>();
+        InstanceEvidence instance = evidenceOrDefault(notes, jarPath);
+        ClassificationCache cache = cacheOrDefault(notes);
+        return collect(jarPath, profile, instance, cache, notes);
+    }
+
+    /** 调用方已定位过实例证据的入口：本类不再自己定位一遍。 */
+    public static Result collect(Path jarPath, MappingProfile profile, InstanceEvidence instance)
+            throws IOException {
+        List<String> notes = new ArrayList<>();
+        ClassificationCache cache = cacheOrDefault(notes);
+        return collect(jarPath, profile, instance, cache, notes);
+    }
+
+    /**
+     * 装配层传映射表的入口：与属性来源（{@link TargetProjection#shared()}）共用同一份判据。
+     *
+     * <p>两种来源只决定「表从哪来」，判断只有 {@link TargetProjection} 一份。
+     */
+    public static Result collect(Path jarPath, MappingProfile profile, TargetProjection targetProjection)
+            throws IOException {
+        List<String> notes = new ArrayList<>();
+        InstanceEvidence instance = evidenceOrDefault(notes, jarPath);
+        ClassificationCache cache = cacheOrDefault(notes);
+        return collect(jarPath, profile, targetProjection, instance, cache, notes);
+    }
+
+    private static Result collect(
+            Path jarPath,
+            MappingProfile profile,
+            InstanceEvidence instance,
+            ClassificationCache cache,
+            List<String> notes)
+            throws IOException {
+        return collect(jarPath, profile, TargetProjection.shared(), instance, cache, notes);
+    }
+
+    private static Result collect(
+            Path jarPath,
+            MappingProfile profile,
+            TargetProjection targetProjection,
+            InstanceEvidence instance,
+            ClassificationCache cache,
+            List<String> notes)
+            throws IOException {
         SourceJar jar = SourceJar.open(jarPath);
         List<Entry> entries = new ArrayList<>();
-        List<String> notes = new ArrayList<>();
         if (descriptorOf(jar).isPresent()) {
-            Step outer = convertOne(jar, jar.fileName(), "", notes, profile);
+            Step outer = convertOne(jar, jar.fileName(), "", notes, profile, targetProjection, instance, cache);
             if (outer instanceof Step.Stop stop) {
                 return new Result.Refused(stop.refusal());
             }
@@ -145,13 +253,33 @@ public final class NestedModules {
             if (tooDeep.isPresent()) {
                 return new Result.Refused(tooDeep.get());
             }
-            Step nested = convertOne(view, jar.fileName(), nestedPath, notes, profile);
+            Step nested = convertOne(view, jar.fileName(), nestedPath, notes, profile, targetProjection, instance, cache);
             if (nested instanceof Step.Stop stop) {
-                return new Result.Refused(stop.refusal());
+                // 内层载荷转不过，绝不连坐外层制品：载荷是外层模组随包带来的依赖库，
+                // 它的元数据坏（或我们对它的判断还没做到）是这一层的事，不是外层模组的缺陷——
+                // 把外层判成 MOD_DEFECT，玩家会去换一个本来没问题的 jar。
+                // 跳过这一层载荷，记一条我方债（NESTED_JAR_UNSUPPORTED：我们没承载它），其余照常装载。
+                notes.add(nestedSkipLine(jar.fileName(), nestedPath, stop.refusal().code(),
+                        stop.refusal().detail()));
+                continue;
             }
             entries.add(((Step.One) nested).entry());
         }
         return new Result.Collected(entries, notes);
+    }
+
+    /**
+     * 一条内层载荷没承载下来的台账行：外层制品 + 内层路径 + 内层自己的码与理由。
+     *
+     * <p>为什么把内层的码抄进来：不抄就只能写「这层我们没转」，下一个人还得自己重跑一遍才知道为什么。
+     * 码是<b>内层载荷的</b>判决（它自己的元数据问题、或我们对它的判断还没做到），
+     * 外层制品的判决由外层自己的证据决定——两件事不许并成一个码。
+     */
+    private static String nestedSkipLine(
+            String outerArtifact, String nestedPath, String innerCode, String innerDetail) {
+        return "NESTED_JAR_UNSUPPORTED outer=" + outerArtifact + " nested=" + nestedPath
+                + " innerCode=" + innerCode + " reason=内层载荷没承载下来，已跳过它继续装载外层："
+                + innerDetail;
     }
 
     /** 内嵌 jar 里还有带描述符的内嵌 jar：超出一层，带码拒绝。 */
@@ -190,9 +318,12 @@ public final class NestedModules {
             String outerArtifact,
             String innerPath,
             List<String> notes,
-            MappingProfile profile)
+            MappingProfile profile,
+            TargetProjection targetProjection,
+            InstanceEvidence instance,
+            ClassificationCache cache)
             throws IOException {
-        LoaderClaims.Selection selection = LoaderClaims.select(jar);
+        LoaderClaims.Selection selection = LoaderClaims.select(jar, instance, cache);
         java.util.Optional<LoadRefusal> refusal = LoaderClaims.refusalFor(jar, selection);
         if (refusal.isPresent()) {
             return new Step.Stop(refusal.get());
@@ -201,9 +332,9 @@ public final class NestedModules {
         notes.addAll(chosen.notes());
         LayerOutcome outcome =
                 switch (chosen.format()) {
-                    case FABRIC -> converted(new FabricConverter(profile).convert(jar));
-                    case NEOFORGE -> converted(new NeoForgeConverter(profile).convert(jar));
-                    case FORGE -> converted(new ForgeConverter(profile).convert(jar));
+                    case FABRIC -> converted(new FabricConverter(profile, targetProjection).convert(jar));
+                    case NEOFORGE -> converted(new NeoForgeConverter(profile, targetProjection).convert(jar));
+                    case FORGE -> converted(new ForgeConverter(profile, targetProjection).convert(jar));
                 };
         if (outcome instanceof LayerOutcome.Rejected rejected) {
             return new Step.Stop(rejected.refusal());

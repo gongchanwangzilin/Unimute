@@ -1076,11 +1076,12 @@ SHIM_PREFIXES = (
     "src/main/java/org/spongepowered/",
     "src/main/java/org/apache/",
     "src/main/java/com/mojang/",
+    "src/main/java/cpw/mods/",
 )
 
 # 前缀表版本：口径变了这个数就加一，报告里写出来。
 # 不写它，同一个「工具缺口」会一轮一轮被当成新回归——每轮都要人肉扣一遍。
-SHIM_PREFIX_VERSION = 2
+SHIM_PREFIX_VERSION = 3
 
 EMPTYISH_NAME = re.compile(r"(?i)(empty|none|nil|blank|noop|zero)")
 
@@ -1390,6 +1391,170 @@ def call_sites(unit: Unit, m: Member):
 def args_text(toks, open_idx: int) -> str:
     close = stmt_end(toks, open_idx, len(toks))
     return "".join(t.text for t in toks[open_idx:close])
+
+
+def _tok_text(toks, start, end):
+    return "".join(x.text for x in toks[start:end])
+
+
+TEXT_SOURCE_MARKERS = (
+    "Files.readAllLines", "Files.readString", "Files.lines", "readLine(",
+    "getResourceAsStream", "readAllBytes", ".lines(",
+)
+
+
+def _field_narrow_pattern(toks, body_text):
+    """正则通常提成字段（`private static final Pattern ROW = Pattern.compile("...")`），
+    方法体里只剩 `ROW.matcher(...)`。只搜方法体会漏掉这种写法——IrSpecDocTest 正是这样。"""
+    for i in range(2, len(toks) - 1):
+        if toks[i].text != 'compile' or toks[i + 1].text != '(' or toks[i + 2].kind != 'str':
+            continue
+        found = _literal_alternation(toks[i + 2].text)
+        if not found:
+            continue
+        name = ''
+        for j in range(i - 1, max(0, i - 9), -1):
+            if toks[j].text == '=':
+                if toks[j - 1].kind == 'id':
+                    name = toks[j - 1].text
+                break
+        if name and name in body_text:
+            return found
+    return None
+
+
+def _matches_without_else(toks, start, end):
+    """`if (m.matches())` 只在命中时做事、没有 else —— 认不出的行同样被静默丢掉。
+
+    返回该 if 的行号；没有这种形态时返回 0。这是 IrSpecDocTest 的真身：它没有 `continue`，
+    只是把「匹配上的行」放进 map，匹配不上的既不进结果也不报错。
+    """
+    depth = 0
+    saw_else = False
+    for i in range(start, end):
+        if toks[i].text == 'if' and i + 1 < end and toks[i + 1].text == '(':
+            j = i + 2
+            hit = False
+            parens = 1
+            while j < end:
+                if toks[j].text == '(':
+                    parens += 1
+                elif toks[j].text == ')':
+                    parens -= 1
+                    if parens == 0:
+                        break
+                elif toks[j].text in ('matches', 'find'):
+                    hit = True
+                j += 1
+            if not hit:
+                continue
+            k = j + 1
+            if k < end and toks[k].text == '{':
+                depth = 1
+                k += 1
+                while k < end and depth > 0:
+                    if toks[k].text == '{':
+                        depth += 1
+                    elif toks[k].text == '}':
+                        depth -= 1
+                    k += 1
+            saw_else = k < end and toks[k].text == 'else'
+            if not saw_else:
+                return toks[i].line
+    return 0
+
+
+def _literal_alternation(raw):
+    """从正则原文里取出「字面量候选组」：`(必填|可选)` → `必填|可选`。
+
+    这是「判据从没生效」的真身：正则只认「必填|可选」，文档里写的是「选填」，于是那一行
+    从来没被读过。整条正则不必是纯候选集合——IrSpecDocTest 那条前面还有一堆 `\|\s*`，
+    但决定「接受哪些词」的仍是这个括号组。
+    """
+    if '|' not in raw:
+        return None
+    for m in re.finditer(r'\(([^()|]+(?:\|[^()|]+)+)\)', raw):
+        alternatives = m.group(1).split('|')
+        if not (2 <= len(alternatives) <= 12):
+            continue
+        if all(a and all(ch.isalnum() or ch in '_ -' or ord(ch) > 127 for ch in a) for a in alternatives):
+            return m.group(1)
+    return None
+
+
+def _narrow_token_pattern(toks, start, end):
+    """方法体里 `Pattern.compile("...")` 内出现的字面量候选组。"""
+    for i in range(start, end):
+        if toks[i].kind != 'str':
+            continue
+        found = _literal_alternation(toks[i].text)
+        if found:
+            return found
+    return None
+
+
+def shape8(units: list[Unit]):
+    """读文本/读表格然后比对的地方，判据的输入形态对不上就静默跳过（IrSpecDocTest 就是这个）。"""
+    findings: list[Finding] = []
+    skipped = collections.Counter()
+    counter = 0
+
+    for unit in units:
+        toks = unit.toks
+        for m in unit.members:
+            if m.kind != 'method' or m.body_start < 0 or m.body_end <= m.body_start:
+                continue
+            body = _tok_text(toks, m.body_start, m.body_end)
+            if not any(marker in body for marker in TEXT_SOURCE_MARKERS):
+                continue
+            has_skip = False
+            skip_line = 0
+            for i in range(m.body_start, m.body_end):
+                if toks[i].kind == 'kw' and toks[i].text == 'continue':
+                    has_skip = True
+                    skip_line = toks[i].line
+                    break
+            if not has_skip:
+                else_line = _matches_without_else(toks, m.body_start, m.body_end)
+                if else_line:
+                    has_skip = True
+                    skip_line = else_line
+            if not has_skip:
+                for i in range(m.body_start, m.body_end - 3):
+                    if (toks[i].text == 'return' and toks[i + 1].text == 'Optional'
+                            and toks[i + 2].text == '.' and toks[i + 3].text == 'empty'):
+                        has_skip = True
+                        skip_line = toks[i].line
+                        break
+            if not has_skip:
+                continue
+            if any(word in body for word in ('throw', 'refuse', 'HostFailure', 'Refusals.', 'requireNonNull')):
+                stats_note = '有失败路径'
+                skipped['读文本 + 跳过，但同方法里有 throw/拒绝路径（不报）'] += 1
+                del stats_note
+                continue
+            pattern = _narrow_token_pattern(toks, m.body_start, m.body_end)
+            if pattern is None:
+                pattern = _field_narrow_pattern(toks, body)
+            counter += 1
+            why = (f"方法 {m.owner}#{m.name} 从文本源读入后，对**认不出的行**直接 `continue` 跳过，"
+                   "而同方法里没有任何 throw/拒绝路径：输入形态与判据对不上时，那一行既不进结果也不报错。"
+                   "这类地方最贵的后果是「判据从没生效过」——两边永远相等，因为对不上的那部分从没参与比较")
+            if pattern:
+                why += f"；接受集是写死的字面量集合 `{pattern}`"
+            findings.append(Finding(
+                hid='', shape=8, category='silent-skip',
+                severity='MED' if unit.is_test else 'HIGH',
+                confidence='HIGH' if pattern else 'MED',
+                file=unit.rel, line=skip_line,
+                member=m.owner + '#' + m.name, kind='method',
+                evidence=(f"接受集 `{pattern}`" if pattern else '无字面量集合（按「读文本 + continue + 无失败路径」报）'),
+                owner=m.owner,
+                why_hidden=why,
+                uncertainty=('' if pattern else '没有写死的接受集，也可能是「跳过注释/空行」这类正当跳过，需人工确认'),
+                snippet=unit.lines[max(0, min(m.line - 1, skip_line - 6)):skip_line + 1],
+            ))
+    return findings, skipped
 
 
 def shape4(units: list[Unit]):
@@ -1801,6 +1966,7 @@ SHAPES = {
     2: "桩与占位（无条件返回默认值、返回空集合、占位异常、空集合承载字段、注解元素不读却返回常量）",
     4: "测试假绿（@Disabled、无断言、恒真断言、只断言非空、assume 跳过、空参数源）",
     5: "承诺与实现的缺口（拒绝码按码聚合台账、@ExplicitAbstain 密度与无理由弃权）",
+    8: "输入形态与判据不匹配时静默跳过（读文本/读表格后对认不出的行 continue，且无失败路径）",
 }
 
 
@@ -1843,6 +2009,11 @@ def verify_locations(units: list[Unit], findings: list[Finding]) -> list[dict]:
         evidence = f.evidence.replace("…", "").strip()
         # 形态 2 指在 return / throw 那一行，证据可能被截断，所以按前缀比对
         hit = simple in raw or (len(evidence) >= 6 and evidence[:25] in raw.strip())
+        # 形态 8 指在 `continue` / `if (m.matches())` 那一行，成员名按设计不在那一行上：
+        # 改成「同一段片段里出现过成员名」——仍然排掉指错位置，但不逼着判据挤进同一行。
+        if not hit and f.category == "silent-skip":
+            snippet = "\n".join(f.snippet or [])
+            hit = simple in snippet or simple in raw
         if not hit:
             bad.append({"hid": f.hid, "file": f.file, "line": f.line,
                         "reason": f"该行既不含 {simple} 也不含证据 {evidence[:40]}：{raw.strip()[:60]}"})
@@ -1966,6 +2137,30 @@ def git_info(root: str):
 
 
 SHIM_API_ORIGINS = ("unconsumed", "placeholder-throw", "weak-ref-only")
+
+
+SHIM_ROUTED_CATEGORIES = (
+    "unconsumed", "test-only", "placeholder-throw", "stub-return", "stub-empty-collection",
+    "unsupported-throw", "empty-collection-field", "class-unused", "class-test-only",
+    "annotation-constant", "template-default",
+)
+
+
+def apply_shim_prefix(findings):
+    """垫片前缀下的条目统一并入 shim-api：进 3b，不进 HIGH，但一条都不删。
+
+    为什么要在收口处统一做，而不是每个形态各写一遍：漏写一处，那个形态就会在下一次扫描里
+    以「新增 HIGH」的样子出现，人肉再扣一遍——今天的 `EventFactory#isProfilingEnabled`
+    就是这么冒出来的（它是垫片里明写「没实现」的假值返回，按口径属于「本次放弃的能力」）。
+    """
+    for f in findings:
+        if f.category == "shim-api" or not any(f.file.startswith(p) for p in SHIM_PREFIXES):
+            continue
+        if f.category in SHIM_ROUTED_CATEGORIES:
+            f.origin_category = f.category
+            f.category = "shim-api"
+            f.severity = "LOW"
+            f.confidence = "HIGH"
 
 
 def shim_api_counts(findings, units):
@@ -2206,12 +2401,17 @@ def main(argv=None) -> int:
         f4, s4, test_stats = shape4(units)
         findings += f4
         skipped += s4
+    if 8 in shapes:
+        f8, s8 = shape8(units)
+        findings += f8
+        skipped += s8
     shape5_stats = {}
     if 5 in shapes:
         f5, s5, shape5_stats = shape5(units, indexes, string_literal_index(units))
         findings += f5
         skipped += s5
 
+    apply_shim_prefix(findings)
     sev_rank = {"HIGH": 0, "MED": 1, "LOW": 2}
     cat_rank = {"unconsumed": 0, "write-only-field": 1, "test-only": 2, "internal-only": 3,
                 "placeholder-throw": 4, "stub-empty-collection": 5, "stub-return": 6,
@@ -2219,6 +2419,7 @@ def main(argv=None) -> int:
                 "annotation-constant": 0, "assert-true-literal": 5, "no-assertion": 6,
                 "empty-parameter-source": 7, "disabled-test": 8, "null-only-assert": 9,
                 "assume-skip": 10, "template-default": 11, "shim-api": 12,
+                "silent-skip": 0,
                 "registered-only": 0, "class-unused": 0, "class-test-only": 1,
                 "abstain-without-reason": 0, "unregistered-code": 5, "abstain-density": 6}
     findings.sort(key=lambda x: (sev_rank[x.severity], cat_rank.get(x.category, 9), x.file, x.line))

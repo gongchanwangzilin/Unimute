@@ -23,6 +23,71 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hidden_audit as ha  # noqa: E402
 
 FIXTURES = {
+    # ================= 形态 8：输入形态对不上就静默跳过 =================
+    # 正面样本照抄 IrSpecDocTest 的形状：正则只认「必填|可选」，文档里写的「选填」永远匹配不上，
+    # 而匹配不上的行直接 continue —— 两边永远相等，因为对不上的那部分从没参与比较。
+    # 字段上的正则 + 没有 else 的 if：IrSpecDocTest 的真身（没有 continue，只是把命中的行放进 map）。
+    "src/test/java/fx8/FieldPatternDoc.java": """package fx8;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+final class FieldPatternDoc {
+
+    private static final Pattern ROW = Pattern.compile("^\|\s*(必填|可选)\s*\|$");
+
+    static Map<String, String> read(Path doc) throws Exception {
+        Map<String, String> rows = new LinkedHashMap<>();
+        for (String line : Files.readAllLines(doc)) {
+            Matcher matcher = ROW.matcher(line);
+            if (matcher.matches()) { // EXPECT: silent-skip/MED
+                rows.put(matcher.group(1), matcher.group(1));
+            }
+        }
+        return rows;
+    }
+}
+""",
+    "src/test/java/fx8/NarrowDocTable.java": """package fx8;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+final class NarrowDocTable {
+
+    private static final Pattern ROW = Pattern.compile("^(必填|可选)$");
+
+    static int countRecognised(Path doc) throws Exception {
+        int seen = 0;
+        for (String line : Files.readAllLines(doc)) {
+            Matcher matcher = ROW.matcher(line);
+            if (!matcher.matches()) {
+                continue; // EXPECT: silent-skip/MED
+            }
+            seen++;
+        }
+        return seen;
+    }
+
+    /** 反证：认不出的行必须报错，不许跳过。 */
+    static int countStrict(Path doc) throws Exception {
+        int seen = 0;
+        for (String line : Files.readAllLines(doc)) {
+            if (!line.isBlank()) {
+                seen++;
+            }
+        }
+        return seen; // EXPECT: none
+    }
+}
+""",
+
     # ================= 形态 1：已定义但无人消费 =================
     # ---- 正方向 ----
     "src/main/java/fx/Positives.java": '''package fx;
@@ -584,11 +649,13 @@ def scan(root: str):
     f2, s2, _ = ha.shape2(units, children, by_fqn)
     f4, s4, _stats = ha.shape4(units)
     f5, s5, _stats5 = ha.shape5(units, indexes, ha.string_literal_index(units))
-    findings += f1 + f2 + f4 + f5
+    f8, s8 = ha.shape8(units)
+    findings += f1 + f2 + f4 + f5 + f8
     skipped.update(s1)
     skipped.update(s2)
     skipped.update(s4)
     skipped.update(s5)
+    skipped.update(s8)
     return units, findings, skipped, skipped_files
 
 

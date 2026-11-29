@@ -38,7 +38,7 @@ if [ "${SKIP_SELFCHECK:-0}" != "1" ]; then
 fi
 
 echo "== 扫描：$root =="
-args=(--root "$root" --out "$out" --shape 1,2,4,5)
+args=(--root "$root" --out "$out" --shape 1,2,4,5,8)
 if [ -f "$baseline_file" ] && [ "${NO_BASELINE:-0}" != "1" ]; then
   args+=(--baseline "$(native "$baseline_file")")
   echo "（与 tools/audit/baseline/hidden-audit-baseline.json 比对：新增 HIGH = 回归）"

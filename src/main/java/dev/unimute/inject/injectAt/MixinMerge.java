@@ -91,7 +91,17 @@ public final class MixinMerge {
             byte[] mixinBytes,
             List<InjectionPlan> plans,
             Map<String, byte[]> relatives) {
-        return merge(hostBytes, hostInternal, mixinBytes, plans, relatives, Set.of());
+        return merge(hostBytes, hostInternal, mixinBytes, plans, relatives, Set.of(), Map.of());
+    }
+
+    public static Result merge(
+            byte[] hostBytes,
+            String hostInternal,
+            byte[] mixinBytes,
+            List<InjectionPlan> plans,
+            Map<String, byte[]> relatives,
+            Set<String> keptOut) {
+        return merge(hostBytes, hostInternal, mixinBytes, plans, relatives, keptOut, Map.of());
     }
 
     /**
@@ -102,6 +112,8 @@ public final class MixinMerge {
      * 否则换完体以后这些引用指向空气。所以"处理器自己不合入"与"它依赖的成员要合入"必须分开说。
      *
      * @param keptOut 处理器键（{@code name+descriptor}）：只合依赖，不写自己
+     * @param classTable 宿主类表（内部名 → 字节）：{@code @Shadow} 声明的成员可能声明在父类上，
+     *                   只看宿主自己声明的成员会把真实存在的继承成员判成"不存在"
      */
     public static Result merge(
             byte[] hostBytes,
@@ -109,7 +121,8 @@ public final class MixinMerge {
             byte[] mixinBytes,
             List<InjectionPlan> plans,
             Map<String, byte[]> relatives,
-            Set<String> keptOut) {
+            Set<String> keptOut,
+            Map<String, byte[]> classTable) {
         MemberScan host;
         MemberScan mixin;
         try {
@@ -174,11 +187,22 @@ public final class MixinMerge {
             fieldNames.put(key, emitted.get());
         }
         for (String key : closure.shadows()) {
-            if (!host.members().containsKey(key)) {
-                return new Refused(TransformRejectionCode.MERGE_SHADOW_MEMBER_ABSENT,
-                        "@Shadow 声明的 " + key + "（" + tree.declarerOf(key) + "）在宿主 " + hostInternal
-                                + " 里不存在；合入后这条引用会指向空气");
+            if (host.members().containsKey(key)) {
+                continue;
             }
+            ChainLookup lookup = inheritanceDeclarer(hostInternal, key, classTable);
+            if (lookup instanceof ChainLookup.Found) {
+                // 继承来的成员对宿主直接用（字段/方法解析都会沿父类链走），不需要复制一份。
+                continue;
+            }
+            if (lookup instanceof ChainLookup.Unreadable unreadable) {
+                return new Refused(TransformRejectionCode.MERGE_CLASS_TABLE_UNREADABLE,
+                        "@Shadow 声明的 " + key + " 要沿宿主 " + hostInternal + " 的父链核对，但查不下去："
+                                + unreadable.reason() + "；不当作「祖先没有这个成员」");
+            }
+            return new Refused(TransformRejectionCode.MERGE_SHADOW_MEMBER_ABSENT,
+                    "@Shadow 声明的 " + key + "（" + tree.declarerOf(key) + "）在宿主 " + hostInternal
+                            + " 及其继承链里都不存在；合入后这条引用会指向空气");
         }
 
         ClassWriter writer = new ClassWriter(0);
@@ -217,6 +241,67 @@ public final class MixinMerge {
                     hostInternal, methodNames.get(key), member.descriptor(), member.access(), false));
         }
         return new Applied(writer.toByteArray(), handlers);
+    }
+
+    /**
+     * 成员是不是声明在宿主的某位祖先上：是的话返回那个祖先的内部名。
+     *
+     * <p>为什么不能"宿主自己没有就判不存在"：{@code @Shadow} 常用来引用父类声明的字段（例如
+     * {@code ServerPlayerEntity} 上的 {@code field_3699} 被声明在更上层的 {@code Player} 里），
+     * 而字段/方法解析本来就会沿父类链走，宿主直接用是合法的。
+     *
+     * <p>为什么只认<b>同签名</b>的祖先成员：同名不同类型的成员在 JVM 里是两个不同的成员，
+     * "找到了同名的就认"会让引用静默指向另一格——那比拒绝难查得多。链上有环或类表缺条目时一律返回空。
+     */
+    private static ChainLookup inheritanceDeclarer(
+            String hostInternal, String key, Map<String, byte[]> classTable) {
+        Set<String> seen = new LinkedHashSet<>();
+        String current = hostInternal;
+        while (current != null && !"java/lang/Object".equals(current) && seen.add(current)) {
+            ChainLookup step = chainStep(current, key, classTable);
+            if (step instanceof ChainLookup.Found found) {
+                return new ChainLookup.Found(found.declarer());
+            }
+            if (step instanceof ChainLookup.Unreadable unreadable) {
+                return unreadable;
+            }
+            current = ((ChainLookup.Next) step).next();
+        }
+        return new ChainLookup.Absent();
+    }
+
+    /** 沿链走一步：这个类自己声明了就是 Found，否则给下一环，读不出来就是 Unreadable。 */
+    private static ChainLookup chainStep(String internalName, String key, Map<String, byte[]> classTable) {
+        byte[] bytes = classTable.get(internalName);
+        if (bytes == null) {
+            return refuseChainEntry("类表里没有 " + internalName + "，父链查不下去");
+        }
+        MemberScan scan;
+        try {
+            scan = MemberScan.of(bytes);
+        } catch (RuntimeException malformed) {
+            return refuseChainEntry("类表里的 " + internalName + " 读不出结构: " + malformed.getMessage());
+        }
+        if (scan.members().containsKey(key)) {
+            return new ChainLookup.Found(internalName);
+        }
+        return new ChainLookup.Next(scan.superName());
+    }
+
+    /** 拒绝汇总口：查不下去要带原因回去，不能当作"祖先没有这个成员"。 */
+    private static ChainLookup refuseChainEntry(String reason) {
+        return new ChainLookup.Unreadable(reason);
+    }
+
+    /** 继承链查询的三种结局：找到了声明者 / 链上都没有 / 查不下去。三种不能并成两种。 */
+    private sealed interface ChainLookup {
+        record Found(String declarer) implements ChainLookup {}
+
+        record Next(String next) implements ChainLookup {}
+
+        record Absent() implements ChainLookup {}
+
+        record Unreadable(String reason) implements ChainLookup {}
     }
 
     private static Set<String> subset(Set<String> keys, Map<String, Member> declared) {

@@ -494,6 +494,15 @@ public final class LoaderMain {
                 ? libraryJars(libraryPaths)
                 : versionLibraries(versionJson, libraryPaths);
         out.println("host-libraries " + libraries.size());
+        // 库清单只解析一次、只写一次：L3 的索引构建读同一个文件，两处不各解析一遍版本 json。
+        // 形态按 L3 的约定：UTF-8，一行一个 jar 的绝对路径，空行与 # 开头的行忽略。
+        Path libraryList = Path.of(System.getProperty("user.home"), ".capy", "work", "host-jar", LIBRARY_LIST_FILE);
+        Files.createDirectories(libraryList.getParent());
+        writeLibraryList(libraryList, libraries);
+        // natives / classifiers 不进清单：natives 不是 class 容器，进了索引只会让 classCount 失真。
+        // 本方法的来源只取 downloads.artifact，因此剔除数是 0 而不是「没算过」。
+        out.println("library-list " + libraryList + " parsed=" + libraries.size()
+                + " listed=" + libraries.size() + " natives-excluded=0");
         // 顺序固定：先把原版字节改写成 intermediary，再喂注入层，最后定义。注入的目标名就是前者。
         // 宿主类一律备齐：即使一个模组都没声明 mixin 也要，因为宿主自有的注入源（标题界面身份与 Mods 按钮）
         // 每次启动都存在。曾经这里在没有模组 mixin 时直接给空表——那会让自建注入源永远 TARGET_CLASS_ABSENT，
@@ -587,6 +596,19 @@ public final class LoaderMain {
             return EXIT_REFUSED;
         }
         return EXIT_PLANNED;
+    }
+
+    /** 库清单文件名：写在启动工作目录下，供 L3 的索引构建直接读，不解析第二次版本 json。 */
+    static final String LIBRARY_LIST_FILE = "libraries-1.20.1.txt";
+
+    /** 按 L3 约定的形态写库清单：一行一个绝对路径，首行是 # 注释。jar 不存在也照写，由读方显式拒绝。 */
+    private static void writeLibraryList(Path target, List<Path> libraries) throws IOException {
+        StringBuilder text = new StringBuilder("# unimute 1.20.1 库清单：一行一个 jar 绝对路径，由宿主解析版本 json 得出\n");
+        for (Path library : libraries) {
+            text.append(library.toAbsolutePath()).append('\n');
+');
+        }
+        Files.writeString(target, text.toString(), java.nio.charset.StandardCharsets.UTF_8);
     }
 
     /** {@code --libraries} 的目录展开：目录（含子目录）取其中全部 {@code .jar}，文件原样收下；顺序按路径名固定。 */

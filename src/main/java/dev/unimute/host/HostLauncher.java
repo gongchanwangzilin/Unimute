@@ -239,7 +239,8 @@ public final class HostLauncher {
         HostRunner.GameBinding binding;
         try {
             declarations = HostRunner.declarationsOf(planned.mods(), jarsByFileName);
-            binding = HostRunner.bindInGame(planned.mods(), declarations, modLoaders, arguments);
+            binding = HostRunner.bindInGame(planned.mods(), declarations, modLoaders, jarsByFileName,
+                    LoadReportWriter.gameDirOf(gameArgs).orElse(null), arguments);
         } catch (IOException | RuntimeException | LinkageError unusable) {
             throw new LaunchRefused(HOST_LOADER_UNRESOLVED, "游戏内加载期绑定建不起来: " + unusable, unusable);
         }

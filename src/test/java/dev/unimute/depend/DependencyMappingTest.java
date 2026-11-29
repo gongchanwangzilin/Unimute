@@ -286,8 +286,12 @@ class DependencyMappingTest {
         assertEquals("DEPENDENCY_METADATA_INVALID", mixedArray.refusal("m.jar").orElseThrow().code());
     }
 
+    /**
+     * {@code mandatory} 写成字符串是格式违规；写成布尔则是多加载器同源 toml 的旧写法，
+     * NeoForge 侧读不到 {@code type} 时按它解释（{@code true} → REQUIRED）。
+     */
     @Test
-    void neoForgeMandatoryMustBeBooleanAndIsUnmappedEitherWay() {
+    void neoForgeMandatoryAsStringIsADefectAndBooleanIsTheLegacySpelling() {
         String asString = """
                 [[dependencies.examplemod]]
                 modId="neoforge"
@@ -307,8 +311,41 @@ class DependencyMappingTest {
                 mandatory=true
                 """;
         DependencyMappingResult booleanResult = new NeoForgeModsToml().parse(asBoolean);
-        assertEquals(FailureKind.LOADER_DEFECT, booleanResult.unmapped().get(0).kind());
-        assertEquals("UNMAPPED_DECLARATIONS", booleanResult.refusal("m.jar").orElseThrow().code());
+        assertTrue(booleanResult.complete(), () -> "type 与 mandatory 一致时不该有未映射: " + booleanResult.unmapped());
+        assertEquals(UmIr.DependencyKind.REQUIRED, booleanResult.dependencies().get(0).kind());
+    }
+
+    /** 只在 {@code mandatory} 里写强弱（NeoForge 侧没有 type）也必须能转换。 */
+    @Test
+    void neoForgeMandatoryWithoutTypeSuppliesTheKind() {
+        String toml = """
+                [[dependencies.examplemod]]
+                modId="neoforge"
+                mandatory=false
+                versionRange="[21.1,22)"
+                """;
+
+        DependencyMappingResult result = new NeoForgeModsToml().parse(toml);
+
+        assertTrue(result.complete(), () -> "缺 type 但有 mandatory 时不该判缺陷: " + result.unmapped());
+        assertEquals(UmIr.DependencyKind.RECOMMENDS, result.dependencies().get(0).kind());
+    }
+
+    /** 两个字段都在且结论相反：同一份元数据自相矛盾，按格式缺陷拒绝。 */
+    @Test
+    void neoForgeMandatoryContradictingTypeIsAMetadataDefect() {
+        String toml = """
+                [[dependencies.examplemod]]
+                modId="neoforge"
+                type="required"
+                mandatory=false
+                """;
+
+        DependencyMappingResult result = new NeoForgeModsToml().parse(toml);
+
+        assertEquals(1, result.unmapped().size());
+        assertEquals(FailureKind.MOD_DEFECT, result.unmapped().get(0).kind());
+        assertTrue(result.unmapped().get(0).reason().contains("互相矛盾"), result.unmapped().get(0).reason());
     }
 
     @Test

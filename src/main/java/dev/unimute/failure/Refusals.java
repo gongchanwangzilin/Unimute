@@ -6,6 +6,43 @@ package dev.unimute.failure;
  */
 public final class Refusals {
 
+    /**
+     * 两个制品声明了同一个模组标识：**拒绝并停止**，不做「先到者胜」也不做降级。
+     *
+     * <p>理由：主流加载器在同一个加载器里遇到重名同样会死，替用户挑一个等于把可预见的崩溃
+     * 推迟到运行期。detail 必须给出两个制品文件名、各自的来源格式与各自的版本，让人一眼能看出
+     * 是谁和谁撞了。同一个 jar 被放两次（标识与 sha 都相同）不是冲突，那是同一件东西，跳过即可。
+     */
+    public static final String MOD_ID_DUPLICATE = "MOD_ID_DUPLICATE";
+
+    /**
+     * 两份加载器元数据同时存在（{@code fabric.mod.json} 与 {@code mods.toml}/{@code neoforge.mods.toml}）：
+     * 两条转换路径都会把对方的声明当成不存在，按哪一条都会丢掉另一半声明，所以不猜。
+     *
+     * <p>登记在这里的理由不是好看：按码聚合的报表只认码表里的名字，裸字符串会被算成「未登记码」，
+     * 于是这条真实拒绝在统计里既不在 {@code MOD_DEFECT} 也不算缺口，凭空消失一栏。
+     */
+    public static final String MOD_METADATA_AMBIGUOUS = "MOD_METADATA_AMBIGUOUS";
+
+    /**
+     * 一份可判定的加载器元数据都没有（三份描述符都找过、都没有）：没有任何可判定的来源加载器。
+     *
+     * <p>零描述符的 Forge 胖包（{@code kotlinforforge-4.3.0-all.jar}）走的就是这条。
+     * detail 必须写明找过哪三份、扫了多少条目——「没找到元数据」本身不是证据，找过才是。
+     */
+    public static final String MOD_METADATA_MISSING = "MOD_METADATA_MISSING";
+
+    /**
+     * 入口点写了方法引用（{@code Class::method}）形态，而 v1 只有无参入口点这一种调用形态。
+     *
+     * <p>这不是模组写错：Fabric 的 {@code entrypoints} 允许方法引用，是我们没实现它的调用形态，
+     * 所以 detail 要说清「本加载器接受的形态」，别只报一个码。
+     */
+    public static final String ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED = "ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED";
+
+    /** 注入点 / slice 端点用了我们不解释的 {@code @At} 形态（{@code @At("STORE")} 这类）。 */
+    public static final String MIXIN_SLICE_UNSUPPORTED = "MIXIN_SLICE_UNSUPPORTED";
+
     private Refusals() {}
 
     public static LoadRefusal refuse(FailureClassifier.Draft draft) {

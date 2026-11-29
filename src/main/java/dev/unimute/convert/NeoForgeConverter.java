@@ -138,7 +138,7 @@ public final class NeoForgeConverter {
 
     /** {@code [[...]]} 之外可映射的 Mixin 配置键；其中 {@code client} / {@code server} 是额外的 Mixin 类清单。 */
     private static final Set<String> MIXIN_CONFIG_SUPPORTED_KEYS =
-            Set.of("package", "mixins", "client", "server", "required", "injectors");
+            Set.of("package", "mixins", "client", "server", "required", "injectors", "refmap");
 
     /** Mixin 类清单键：三者都是“包内类简单名”的数组，单侧可见性落到 {@link UmIr.MixinClass#side()}。 */
     private static final List<String> MIXIN_CLASS_LISTS = List.of("mixins", "client", "server");
@@ -146,11 +146,11 @@ public final class NeoForgeConverter {
     /**
      * 对 UMIR v1 语义无影响的 Mixin 配置元数据键（白名单，逐条理由见 {@code docs/neo-forge-capabilities.md}）：
      * {@code compatibilityLevel}（Mixin 字节码目标级别）、{@code minVersion}（Mixin 运行时版本下限）、
-     * {@code refmap}（运行期重映射表，UMIR 已把解析后的名称写死，对不上就在预检失败）、
+     * {@code verbose}（只控制 Mixin 自己的调试输出）、
      * {@code verbose}（只控制 Mixin 自己的调试输出）都不改变注入目标集合。
      */
     private static final Set<String> MIXIN_CONFIG_IGNORED_KEYS =
-            Set.of("compatibilityLevel", "minVersion", "refmap", "verbose");
+            Set.of("compatibilityLevel", "minVersion", "verbose");
 
     private static final Map<String, Set<String>> REQUIRED_KEYS =
             Map.of("mods", Set.of("modId", "version"), "mixins", Set.of("config"));
@@ -164,9 +164,55 @@ public final class NeoForgeConverter {
 
     /** 转换结果。拒绝时若已产出部分 IR，会随结果返回以便审计（与 {@link FabricConverter} 同形）。 */
     public sealed interface Outcome {
-        record Converted(UmIr.Mod ir) implements Outcome {}
+        /**
+         * 转换成功。
+         *
+         * @param ir     中间表示
+         * @param gaps   能力缺口台账（债，不是通过）
+         * @param source {@code FRESH} 表示这次真的转换了，{@code CACHE} 表示复用缓存；
+         *               报表据此区分「这次真转了」和「这次捡了旧的」
+         */
+        record Converted(UmIr.Mod ir, List<dev.unimute.failure.CapabilityGap> gaps, String source)
+                implements Outcome {
+
+            public Converted {
+                source = source == null || source.isBlank() ? "FRESH" : source;
+            }
+
+            public Converted(UmIr.Mod ir, List<dev.unimute.failure.CapabilityGap> gaps) {
+                this(ir, gaps, "FRESH");
+            }
+
+            /** 声明面对账：声明 N 条 / 承载 M 个 / gaps K 条，供 PASS 行自证。 */
+            public GapLedger.Reconciliation reconciliation() {
+                return GapLedger.reconcile(ir, gaps);
+            }
+
+            /** 被忽略的 Mixin 配置键（{@code <配置>#<键>}），供 PASS 行逐条列出。 */
+            public List<String> ignoredConfigKeys() {
+                return GapLedger.ignoredConfigKeys(ir);
+            }
+        }
 
         record Refused(LoadRefusal refusal, Optional<UmIr.Mod> auditIr) implements Outcome {}
+    }
+
+    /**
+     * 带缓存的转换入口：命中就复用，未命中就转换一次并写回。
+     *
+     * <p>命中时连 {@code gaps} 一起带回来——只带中间表示会让一个走缓存的制品在报表里变成「干净件」，
+     * 那是把已经算出来的债洗掉。命中的 {@code source} 标 {@code CACHE}，报表可区分来源。
+     */
+    public Outcome convertCached(Path jarPath, ConversionCache cache) throws IOException {
+        ConversionCache.Decision decision = cache.lookup(jarPath);
+        if (decision instanceof ConversionCache.Decision.Hit hit) {
+            return new Outcome.Converted(hit.ir(), hit.gaps(), "CACHE");
+        }
+        Outcome outcome = convert(jarPath);
+        if (outcome instanceof Outcome.Converted converted) {
+            cache.store(jarPath, converted.ir(), converted.gaps());
+        }
+        return outcome;
     }
 
     public Outcome convert(Path jarPath) throws IOException {
@@ -190,6 +236,39 @@ public final class NeoForgeConverter {
         }
     }
 
+    /**
+     * 一个制品可以装多个模组：{@code META-INF/jarjar/}（NeoForge / Forge 的 jar-in-jar）里的嵌套 jar 也可能各带
+     * 一份 {@code neoforge.mods.toml}。只读外层会把它们读成「没有元数据」，与 Fabric 侧的
+     * {@link FabricConverter#convertAll(SourceJar)} 同形。
+     *
+     * <p>没有元数据的嵌套 jar 是随包依赖（普通库），不是模组；外层与全部嵌套都没有元数据时才以
+     * {@code NOT_A_NEOFORGE_MOD_ARTIFACT} 拒绝，理由里写明检查过几个容器。
+     */
+    public List<Outcome> convertAll(SourceJar jar) {
+        List<Outcome> outcomes = new ArrayList<>();
+        if (jar.has(MODS_TOML)) {
+            outcomes.add(convert(jar));
+        }
+        List<String> nested = jar.nestedJars();
+        for (String nestedPath : nested) {
+            SourceJar view = jar.sub(nestedPath).orElseThrow(() -> new IllegalStateException(
+                    "嵌套 jar " + nestedPath + " 已被枚举却取不到视图：" + jar.fileName()));
+            if (view.has(MODS_TOML)) {
+                outcomes.add(convert(view));
+            }
+        }
+        if (!outcomes.isEmpty()) {
+            return List.copyOf(outcomes);
+        }
+        LoadRefusal refusal = Refusals.refuse(new FailureClassifier.Draft(
+                "NOT_A_NEOFORGE_MOD_ARTIFACT",
+                jar.fileName(),
+                "CLS-006",
+                "外层与 " + nested.size() + " 个嵌套 jar 都没有 " + MODS_TOML + "：没有可判定的 NeoForge 模组元数据",
+                new Attribution.SingleModArtifact(jar.fileName(), METADATA_SPEC, List.of(MODS_TOML))));
+        return List.of(new Outcome.Refused(refusal, Optional.empty()));
+    }
+
     private Outcome.Refused refuseOutcome(LoadRefusal refusal) {
         return new Outcome.Refused(refusal, Optional.empty());
     }
@@ -205,9 +284,12 @@ public final class NeoForgeConverter {
         private final List<UmIr.Dependency> dependencies = new ArrayList<>();
         private final List<UmIr.UnmappedDeclaration> unmapped = new ArrayList<>();
 
+        private final String toml;
+
         Session(SourceJar jar) {
             this.jar = jar;
-            this.scan = Scan.of(new String(jar.requireEntry(MODS_TOML), StandardCharsets.UTF_8));
+            this.toml = new String(jar.requireEntry(MODS_TOML), StandardCharsets.UTF_8);
+            this.scan = Scan.of(toml);
         }
 
         Outcome run() {
@@ -233,26 +315,61 @@ public final class NeoForgeConverter {
             refuseOnIssues();
             UmIr.Identity identity = identityOf(scan.modTables().get(0));
             EntrypointRead entrypoint = readEntrypoint(identity);
+            // 版本闸门必须早于任何内容转换，见 DescriptorVersion 的类注释。
+            enforceTargetVersion();
             convertMixins();
             convertDependencies();
 
             unmapped.addAll(scan.unmapped());
             unmapped.sort(Comparator.comparing(UmIr.UnmappedDeclaration::declaration)
                     .thenComparing(UmIr.UnmappedDeclaration::pointer));
-            UmIr.Mod ir = assemble(identity, entrypoint.entrypoint(), entrypoint.side());
-            if (!unmapped.isEmpty()) {
-                UmIr.UnmappedDeclaration first = unmapped.get(0);
+            GapLedger.Split split = GapLedger.split(unmapped);
+            if (!split.blocked().isEmpty()) {
+                UmIr.Mod audit = assemble(identity, entrypoint.entrypoint(), entrypoint.side(), unmapped);
                 LoadRefusal refusal = Refusals.capabilityGap(
                         "neoforge-converter",
-                        "v1 能力集之外的任何声明都必须显式拒绝，不得静默跳过",
+                        "还有未登记能力缺口码的声明：不许编码，也不许静默跳过，只能拒绝",
                         "CLS-006",
                         "UNMAPPED_DECLARATIONS",
                         jar.fileName(),
-                        "存在 " + unmapped.size() + " 条 v1 无法转换的声明，按 CLS-006 拒绝加载: "
-                                + first.declaration() + " @ " + first.pointer() + "——" + first.reason());
-                return new Outcome.Refused(refusal, Optional.of(ir));
+                        dev.unimute.failure.RefusalDetails.summarise(
+                                "存在 " + split.blocked().size() + " 条既没有已登记的缺口码、也无法承载的声明，按 CLS-006 拒绝加载",
+                                split.blocked().stream()
+                                        .map(item -> new dev.unimute.failure.RefusalDetails.Item(
+                                                "UNMAPPED_DECLARATIONS", item.declaration(), item.pointer(), item.reason()))
+                                        .toList()));
+                return new Outcome.Refused(refusal, Optional.of(audit));
             }
-            return new Outcome.Converted(ir);
+            return new Outcome.Converted(assemble(identity, entrypoint.entrypoint(), entrypoint.side(), List.of()), split.gaps());
+        }
+
+
+        /**
+         * 制品对 Minecraft 的版本要求：描述符里 {@code modId=minecraft} 那条依赖的范围。
+         *
+         * <p>直接读描述符文本，不读转换出来的依赖表——闸门要跑在内容转换之前。
+         */
+        private String minecraftRange() {
+            return DescriptorVersion.minecraftRange(toml).orElse(null);
+        }
+
+        /** 目标版本闸门：对不上就拒绝并给出是哪条证据判的。 */
+        private void enforceTargetVersion() {
+            TargetVersion verdict = TargetVersion.decide(
+                    minecraftRange(), "neoforge", scan.topLevelScalars().get("loaderVersion"), MODS_TOML);
+            if (verdict instanceof TargetVersion.Mismatch mismatch) {
+                refuseModDefect(
+                        "TARGET_VERSION_MISMATCH",
+                        "目标版本闸门拒绝： " + mismatch.detail(),
+                        List.of(MODS_TOML + "#loaderVersion"),
+                        METADATA_SPEC);
+            }
+            if (verdict instanceof TargetVersion.Undeclared undeclared) {
+                unmapped.add(new UmIr.UnmappedDeclaration(
+                        "mc-version-undeclared",
+                        MODS_TOML + "#minecraftVersion",
+                        undeclared.detail()));
+            }
         }
 
         private void refuseOnIssues() {
@@ -438,7 +555,7 @@ public final class NeoForgeConverter {
                     only.publicConstructors().get(0).descriptor(),
                     MOD_ANNOTATION_NAME,
                     only.entry(),
-                    new UmIr.Origin(SOURCE_LOADER, only.entry(), "#@Mod"));
+                    new UmIr.Origin(SOURCE_LOADER, jar.qualify(only.entry()), "#@Mod"));
             return new EntrypointRead(entrypoint, sideOf(only));
         }
 
@@ -462,11 +579,20 @@ public final class NeoForgeConverter {
             return UmIr.Side.BOTH;
         }
 
+        /**
+         * 收集 Mixin 配置声明：{@code mods.toml} 的 {@code [[mixins]]} 表与 {@code META-INF/MANIFEST.MF} 的
+         * {@code MixinConfigs:} 头**合并去重**。
+         *
+         * <p>两条路径在生态里同时存在，且 manifest 才是 Forge / NeoForge 的主流写法；只读 toml 会让 manifest
+         * 声明的整批注入静默消失、制品却报「干净」。同一条配置在两处都出现只算一条（两处声明同一份配置不是矛盾），
+         * 但同一条 toml 表里重复声明同 config 仍是矛盾，照旧拒绝。
+         */
         private void convertMixins() {
-            Set<String> seen = new java.util.TreeSet<>();
+            Map<String, String> declared = new java.util.LinkedHashMap<>();
             for (ParsedTable table : scan.mixinTables()) {
                 Field config = table.require("config");
-                if (!seen.add(config.value())) {
+                String pointer = MODS_TOML + "#line " + config.lineNumber();
+                if (declared.putIfAbsent(config.value(), pointer) != null) {
                     refuseModDefect(
                             "NEOFORGE_MOD_METADATA_INVALID",
                             "[[mixins]] 重复声明 config=\"" + config.value() + "\"（第 " + config.lineNumber()
@@ -474,16 +600,28 @@ public final class NeoForgeConverter {
                             List.of(MODS_TOML + "#line " + config.lineNumber()),
                             METADATA_SPEC);
                 }
-                convertMixinConfig(config.value(), config.lineNumber());
+            }
+            try {
+                for (String configEntry : ManifestMixinConfigs.read(jar).configs()) {
+                    declared.putIfAbsent(configEntry, ManifestMixinConfigs.POINTER);
+                }
+            } catch (ManifestMixinConfigs.Malformed malformed) {
+                refuseModDefect(
+                        "NEOFORGE_MANIFEST_INVALID",
+                        malformed.getMessage(),
+                        malformed.evidence(),
+                        ManifestMixinConfigs.MANIFEST_ENTRY);
+            }
+            for (Map.Entry<String, String> entry : declared.entrySet()) {
+                convertMixinConfig(entry.getKey(), entry.getValue());
             }
         }
 
-        private void convertMixinConfig(String configEntry, int declaredAtLine) {
-            String declaredPointer = MODS_TOML + "#line " + declaredAtLine;
+        private void convertMixinConfig(String configEntry, String declaredPointer) {
             if (!jar.has(configEntry)) {
                 refuseModDefect(
                         "MIXIN_CONFIG_ABSENT",
-                        "[[mixins]] 指向的 Mixin 配置 " + configEntry + " 在制品中不存在",
+                        "声明的 Mixin 配置 " + configEntry + " 在制品中不存在（来源见证据指针）",
                         List.of(declaredPointer, configEntry),
                         MIXIN_SPEC);
             }
@@ -517,6 +655,7 @@ public final class NeoForgeConverter {
                         MIXIN_SPEC);
             }
             String packageName = packageNode.asText();
+            loadRefMap(config, configEntry);
             boolean required = resolveRequired(config, configEntry);
             List<UmIr.MixinClass> mixinClasses = new ArrayList<>();
             Map<String, String> declaredIn = new TreeMap<>();
@@ -532,7 +671,7 @@ public final class NeoForgeConverter {
                     required,
                     ignoredKeys(config),
                     List.copyOf(mixinClasses),
-                    new UmIr.Origin(SOURCE_LOADER, configEntry, declaredPointer)));
+                    new UmIr.Origin(SOURCE_LOADER, jar.qualify(configEntry), declaredPointer)));
         }
 
         /**
@@ -681,6 +820,100 @@ public final class NeoForgeConverter {
             }
         }
 
+        /** 当前这份 mixin 配置的 refmap；没有声明、声明成 null、或声明了但解析不了时是空表。 */
+        private RefMap activeRefMap = RefMap.empty();
+
+        /**
+         * 读 {@code refmap} 并装载：它是混合类里命名成员 → intermediary 成员的唯一映射来源。
+         *
+         * <p>{@code "refmap": null} 是合法的「没有重映射表」声明，不拒绝；声明了文件名但制品里没有该条目时
+         * 记一条元数据缺口（开发期 jar 常这样），不整件拒绝——真正依赖它的命名成员会在预检里以能力缺口出码，
+         * 不会静默通过。JSON 本身读不出来才拒绝：那是制品缺陷。
+         */
+        private void loadRefMap(JsonNode config, String configEntry) {
+            activeRefMap = RefMap.empty();
+            JsonNode declared = config.get("refmap");
+            if (declared == null || declared.isNull()) {
+                String conventional = firstExistingRefMap(configEntry);
+                if (conventional != null) {
+                    loadRefMapFile(conventional, configEntry);
+                }
+                return;
+            }
+            if (!declared.isTextual() || declared.asText().isBlank()) {
+                refuseModDefect(
+                        "MIXIN_CONFIG_INVALID",
+                        "Mixin 配置 " + configEntry + " 的 refmap 必须是字符串或 null，实际是 "
+                                + declared.getNodeType(),
+                        List.of(configEntry + "#/refmap"),
+                        MIXIN_SPEC);
+                return;
+            }
+            loadRefMapFile(declared.asText(), configEntry);
+        }
+
+        /** 约定文件名里第一个真实存在的 refmap；都没有返回 {@code null}。 */
+        private String firstExistingRefMap(String configEntry) {
+            for (String candidate : RefMap.conventionalCandidates(configEntry)) {
+                if (jar.has(candidate)) {
+                    return candidate;
+                }
+            }
+            return null;
+        }
+
+        /** 装载一份 refmap；写明了却不带要留痕，约定找到的不带就跳过。 */
+        private void loadRefMapFile(String entry, String configEntry) {
+            if (!jar.has(entry)) {
+                unmapped.add(new UmIr.UnmappedDeclaration(
+                        "mixinConfig.refmap (" + configEntry + ")",
+                        configEntry + "#/refmap",
+                        "声明的 refmap \"" + entry + "\" 不在制品里：命名成员没有映射表可用，"
+                                + "能解析的照旧解析，解析不了的由预检以能力缺口出码"));
+                return;
+            }
+            try {
+                activeRefMap = RefMap.parse(jar.requireEntry(entry));
+                if (activeRefMap.mapsToSrgOnly()) {
+                    unmapped.add(new UmIr.UnmappedDeclaration(
+                            "mixinConfig.refmap-srg (" + configEntry + ")",
+                            configEntry + "#/refmap",
+                            "refmap \"" + entry + "\" 把成员映射到 SRG 命名空间（m_…/f_…），"
+                                    + "本加载器暂无 SRG↔intermediary 投影：这些选择器原样保留，不猜也不拒"));
+                }
+            } catch (java.io.IOException | RuntimeException unreadable) {
+                refuseModDefect(
+                        "MIXIN_CONFIG_INVALID",
+                        "Mixin 配置 " + configEntry + " 的 refmap \"" + entry + "\" 无法解析（"
+                                + unreadable.getClass().getSimpleName() + ": " + unreadable.getMessage() + "）",
+                        List.of(configEntry + "#/refmap", entry),
+                        MIXIN_SPEC);
+            }
+        }
+
+        /**
+         * 不认识的 {@code @Slice} 的 {@code @At} 种类：转换期直接拒绝。
+         *
+         * <p>把不认的 slice 当成「没写 slice」等于把注入范围从一段放大到整个方法。
+         */
+        private void refuseModSlice(
+                String className,
+                String classEntry,
+                MixinClassReader.Injection injection,
+                String configEntry) {
+            boolean fromBad = injection.slice().from() != null
+                    && injection.slice().from().kind() == UmIr.SliceAtKind.UNRECOGNIZED;
+            String where = fromBad ? "slice.from" : "slice.to";
+            String raw = fromBad ? injection.slice().from().target() : injection.slice().to().target();
+            refuseModDefect(
+                    dev.unimute.failure.Refusals.MIXIN_SLICE_UNSUPPORTED,
+                    "混合类 " + className + " 的 @" + injection.strategy().name() + "（" + injection.targetMember()
+                            + "）声明了 " + where + " 的 @At(\"" + raw + "\")，本加载器不支持该注入点种类："
+                            + "拒绝而不是按全方法注入，因为那会把注入范围放大到整个方法",
+                    List.of(configEntry, classEntry),
+                        MIXIN_SPEC);
+        }
+
         private Optional<UmIr.MixinClass> readMixinClass(
                 String configEntry,
                 String packageName,
@@ -697,9 +930,9 @@ public final class NeoForgeConverter {
                         MIXIN_SPEC);
                 return Optional.empty();
             }
-            MixinClassReader.Declared declared = MemberAnnotations.enrich(
-                            SOURCE_LOADER, className, classEntry, jar.requireEntry(classEntry))
-                    .declared();
+            MemberAnnotations.Enrichment enrichment =
+                    MemberAnnotations.enrich(SOURCE_LOADER, className, classEntry, jar.requireEntry(classEntry));
+            MixinClassReader.Declared declared = enrichment.declared();
             if (!declared.declaresMixinTargets()) {
                 unmapped.add(new UmIr.UnmappedDeclaration(
                         "mixin-class-without-target", classEntry, "@Mixin 未声明任何目标类，注入点不可判定"));
@@ -711,11 +944,43 @@ public final class NeoForgeConverter {
             List<UmIr.InjectionTarget> targets = new ArrayList<>();
             for (String targetClass : declared.targetClasses()) {
                 for (MixinClassReader.Injection injection : declared.injections()) {
+                    if (injection.slice() != null && injection.slice().hasUnrecognized()) {
+                        refuseModSlice(className, classEntry, injection, configEntry);
+                        return Optional.empty();
+                    }
+                    String member = injection.targetMember();
+                    RefMap.Resolved mapped =
+                            activeRefMap.resolve(classEntry.substring(0, classEntry.length() - 6), member);
+                    if (mapped != null) {
+                        member = mapped.member();
+                        if (mapped.wildcard()) {
+                            // 前缀通配是 Mixin 的正常语义（"setupAnim*" 命中多个），我们没有多值入口：
+                            // 记缺口、不猜具体成员，也不让下游把它说成"成员不存在"。
+                            unmapped.add(new UmIr.UnmappedDeclaration(
+                                    "mixinSelector.wildcard (" + configEntry + ")",
+                                    classEntry,
+                                    "选择器 \"" + injection.targetMember() + "\" 是 Mixin 的前缀通配（合法语法，键以 * 结尾），"
+                                            + "前缀 \"" + mapped.prefix() + "\" 下每个同名方法都是落点，命中多个是正常语义；"
+                                            + "我们缺的是「一条注入对应多个落点」的多值入口，不是目标不存在。"
+                                            + "refmap 给出的代表落点: " + mapped.member()));
+                            continue;
+                        }
+                    }
+                    if (MemberNamespace.classify(member, List.of(packageName)) == MemberNamespace.SRG) {
+                        // SRG 名对 intermediary/mojmap 索引：这是成员级投影缺口，不是"成员确实不存在"。
+                        unmapped.add(new UmIr.UnmappedDeclaration(
+                                "mixinSelector.srg (" + configEntry + ")",
+                                classEntry,
+                                "选择器 \"" + member + "\" 属于 SRG 命名空间，本加载器尚未接入 SRG↔官方名的"
+                                        + "成员级投影，无法判定它是否存在于目标类"));
+                        continue;
+                    }
                     targets.add(new UmIr.InjectionTarget(
                             targetClass,
-                            injection.targetMember(),
+                            member,
                             injection.strategy(),
-                            new UmIr.Origin(SOURCE_LOADER, classEntry, injection.location())));
+                            new UmIr.Origin(SOURCE_LOADER, jar.qualify(classEntry), injection.location()),
+                            injection.slice()));
                 }
             }
             targets.sort(Comparator.comparing(UmIr.InjectionTarget::targetClass)
@@ -724,9 +989,11 @@ public final class NeoForgeConverter {
             return Optional.of(new UmIr.MixinClass(
                     className,
                     classEntry,
-                    classSide,
+                    declared.side() == UmIr.Side.BOTH ? classSide : declared.side(),
                     List.copyOf(targets),
-                    new UmIr.Origin(SOURCE_LOADER, classEntry, pointer)));
+                    new UmIr.Origin(SOURCE_LOADER, jar.qualify(classEntry), pointer),
+                    declared.optional(),
+                    enrichment.shadowMembers()));
         }
 
         /**
@@ -761,13 +1028,14 @@ public final class NeoForgeConverter {
             }
         }
 
-        private UmIr.Mod assemble(UmIr.Identity identity, UmIr.Entrypoint entrypoint, UmIr.Side side) {
+        private UmIr.Mod assemble(
+                UmIr.Identity identity, UmIr.Entrypoint entrypoint, UmIr.Side side, List<UmIr.UnmappedDeclaration> leftover) {
             List<UmIr.MixinConfig> sortedMixins = new ArrayList<>(mixins);
             sortedMixins.sort(Comparator.comparing(UmIr.MixinConfig::configId));
             List<UmIr.Dependency> sortedDependencies = new ArrayList<>(dependencies);
             sortedDependencies.sort(Comparator.comparing(UmIr.Dependency::modId)
                     .thenComparing(dependency -> dependency.kind().name()));
-            List<UmIr.UnmappedDeclaration> sortedUnmapped = new ArrayList<>(unmapped);
+            List<UmIr.UnmappedDeclaration> sortedUnmapped = new ArrayList<>(leftover);
             sortedUnmapped.sort(Comparator.comparing(UmIr.UnmappedDeclaration::declaration)
                     .thenComparing(UmIr.UnmappedDeclaration::pointer));
             return new UmIr.Mod(
@@ -806,7 +1074,8 @@ public final class NeoForgeConverter {
             List<Issue> issues,
             List<UmIr.UnmappedDeclaration> unmapped,
             Map<String, Integer> dependencyOwners,
-            String dependencyView) {
+            String dependencyView,
+            Map<String, String> topLevelScalars) {
 
         static Scan of(String toml) {
             return new ScanBuilder(toml).build();
@@ -838,6 +1107,8 @@ public final class NeoForgeConverter {
         private final List<Issue> issues = new ArrayList<>();
         private final List<UmIr.UnmappedDeclaration> unmapped = new ArrayList<>();
         private final Map<String, Integer> owners = new TreeMap<>();
+        /** 顶层 {@code key = "value"} 原文：目标版本闸门要读 loaderVersion。 */
+        private final Map<String, String> scalars = new TreeMap<>();
 
         private Kind kind = Kind.TOP_LEVEL;
         private String name = "";
@@ -874,7 +1145,8 @@ public final class NeoForgeConverter {
                     List.copyOf(issues),
                     List.copyOf(unmapped),
                     Map.copyOf(owners),
-                    String.join("\n", view));
+                    String.join("\n", view),
+                    Map.copyOf(scalars));
         }
 
         private void openTable(NeoForgeModsToml.Statement.Table table) {
@@ -1000,6 +1272,7 @@ public final class NeoForgeConverter {
                         acceptInlineModTables(values.value(), field.firstLine());
                         return;
                     }
+                    scalars.put(values.key(), values.value());
                     classifyTopLevelKey(values, field.firstLine());
                 }
                 case NeoForgeModsToml.Assignment.NonText nonText -> {

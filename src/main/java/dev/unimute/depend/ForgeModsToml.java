@@ -1,5 +1,7 @@
 package dev.unimute.depend;
 
+import dev.unimute.depend.DependencyMappingResult.Ignored;
+import dev.unimute.depend.DependencyMappingResult.SideDeclaration;
 import dev.unimute.depend.DependencyMappingResult.Unmapped;
 import dev.unimute.failure.FailureKind;
 import dev.unimute.ir.UmIr;
@@ -19,27 +21,59 @@ import java.util.Set;
  * [[dependencies.examplemod]]
  * modId = "forge"
  * mandatory = true          # 布尔：true 缺了即失败，false 缺了照常加载
+ * type = "required"         # 多加载器共用 toml 时出现的 NeoForge 枚举，与 mandatory 同义
  * versionRange = "[47,)"    # Maven 版本范围，逐字符保留
+ * ordering = "AFTER"        # 加载顺序约束，见下文
+ * side = "CLIENT"           # 这条依赖在哪一侧检查，见下文
  * </pre>
  *
- * <p>{@code mandatory} 的映射依据（Forge 1.20.1 {@code ModInfo$ModVersion} 的实测语义，
- * 该字段以布尔读入，{@code mandatory=false} 的依赖在版本不满足时只记日志、不阻断加载）：
- * <ul>
- *   <li>{@code mandatory=true} —— 缺了就加载失败 → {@link UmIr.DependencyKind#REQUIRED}</li>
- *   <li>{@code mandatory=false} —— 缺了不影响，装了会扩展 → {@link UmIr.DependencyKind#RECOMMENDS}</li>
- * </ul>
+ * <h2>依赖强弱：mandatory 与 type 的映射表</h2>
  *
- * <p>NeoForge 的 {@code type="required|optional|incompatible|discouraged"} 枚举**不是** Forge 1.20.1 的字段：
- * 在 Forge 的依赖块里出现 {@code type} 是加载器之间的串味，v1 不做形式推断，按未映射拒绝。
+ * <p>{@code mandatory} 的映射依据是 Forge 1.20.1 {@code ModInfo$ModVersion} 的实测语义（该字段以布尔读入，
+ * {@code mandatory=false} 的依赖在版本不满足时只记日志、不阻断加载）。{@code type} 是 NeoForge 的枚举字段，
+ * 但多加载器同源模组会把同一份 {@code mods.toml} 同时交给两家用（ForgeConfigAPIPort、ImmediatelyFast 等
+ * 真实制品都这么写），Forge 侧读到未知键并不报错，因此这里按同一张语义表承接：
  *
- * <p>{@code ordering}、{@code side} 携带行为语义（加载顺序、单侧限定），UMIR v1 的 dependency 没有等价字段。
- * 值特定的白名单仍然成立：{@code ordering="NONE"} 在 Forge 里就是「没有加载顺序约束」，{@code side="BOTH"}
- * 就是「两侧都要」，两者与没有该字段完全同义，因此不产生未映射；其余取值（BEFORE / AFTER /
- * BY_DEPENDENCY_ORDERING、CLIENT / SERVER）记 {@link FailureKind#LOADER_DEFECT} 并拒绝。
- * {@code referralUrl} 只是缺依赖时的提示链接，不进入任何加载判定，按展示性忽略。
+ * <table border="1">
+ *   <caption>依赖强弱映射</caption>
+ *   <tr><th>来源字段与取值</th><th>UMIR {@link UmIr.DependencyKind}</th></tr>
+ *   <tr><td>{@code mandatory=true}</td><td>{@code REQUIRED}</td></tr>
+ *   <tr><td>{@code mandatory=false}</td><td>{@code RECOMMENDS}</td></tr>
+ *   <tr><td>{@code type="required"}</td><td>{@code REQUIRED}</td></tr>
+ *   <tr><td>{@code type="optional"}</td><td>{@code RECOMMENDS}</td></tr>
+ *   <tr><td>{@code type="incompatible"}</td><td>{@code BREAKS}</td></tr>
+ *   <tr><td>{@code type="discouraged"}</td><td>{@code SUGGESTS}</td></tr>
+ * </table>
  *
- * <p>块结构本身违反平台格式（缺 modId、缺 mandatory、mandatory 写成字符串、版本范围不是字符串、
- * 行内缺 {@code =}、非法转义）记 {@link FailureKind#MOD_DEFECT}。
+ * <p>两个字段都在时必须互相一致（{@code mandatory=true} 配 {@code required}/{@code incompatible}，
+ * {@code mandatory=false} 配 {@code optional}/{@code discouraged}）；互相矛盾说明同一份元数据给出了两个
+ * 相反的结论，按 {@link FailureKind#MOD_DEFECT} 拒绝。两个都缺同样拒绝——那时没有任何依据判定依赖强弱。
+ * 两个都在且一致时以 {@code mandatory} 为准（Forge 1.20.1 的加载器只读它）。
+ *
+ * <h2>不承载但留痕的两个字段</h2>
+ *
+ * <p>{@code ordering}：Forge 1.20.1 的 {@code ModSorter.addDependency} 只用它给<b>模组文件图</b>加边
+ * （{@code BEFORE} 加一条边、{@code AFTER} 加反向边），决定的是 mod 文件被装上类路径的先后。
+ * 我们的宿主没有这个插槽：{@code RuntimeKernel} 的顺序由「依赖先于依赖方」的装配事实与 modId 字典序决定，
+ * 与声明里的 {@code ordering} 无关，因此它不改变本宿主上「加载哪些类、注入哪里」的判定。
+ * 搬运即丢失语义，所以记 {@link DependencyMappingResult.Ignored} 留痕（见 {@link #ORDERING_REASON}）。
+ *
+ * <p>{@code side}：Forge 1.20.1 的 {@code ModSorter.verifyDependencyVersions} 用
+ * {@code IModInfo$DependencySide.isCorrectSide()} 过滤依赖检查，即「这条依赖在该侧才检查」。
+ * UMIR v1 的 dependency 没有 side 字段，但模组级 {@link UmIr.Mod#side()} 有：当本制品自己的依赖块里
+ * 每一侧的声明都指向同一侧时，转换器把它落成模组侧别；混有 {@code BOTH} 或互相矛盾时不推定，
+ * 全部记留痕。逐条声明以 {@link DependencyMappingResult.SideDeclaration} 交给转换器，转换器负责结论。
+ * {@code side="BOTH"} 与没有该字段完全同义，不产生留痕。
+ *
+ * <p>{@code referralUrl} 只是缺依赖时的提示链接，不进入任何加载判定，按展示性忽略。
+ *
+ * <p>块结构本身违反平台格式（缺 modId、缺依赖强弱、{@code mandatory} 写成字符串、{@code type} 取值非法、
+ * {@code ordering} 取值非法、版本范围不是字符串、行内缺 {@code =}、非法转义）记
+ * {@link FailureKind#MOD_DEFECT}。
+ *
+ * <p>表头 {@code [[dependencies.<modid>]]} 里的 modid 是<b>声明方</b>：它可能不是本制品的模组标识
+ * （真实制品 xaerominimap 就有一块 {@code [[dependencies.xaerobetterpvp]]}）。这类块按声明原样承载为依赖条目，
+ * 不对「那个 modId 是否存在」做任何假设，归属由转换器留痕。
  *
  * <h2>为什么语法读取复用 {@link NeoForgeModsToml#scan(String)}</h2>
  *
@@ -63,25 +97,35 @@ public final class ForgeModsToml {
     /** 转换器的领域：这两类数组表的键值不由本类解释。 */
     private static final Set<String> CONVERTER_TABLES = Set.of("mods", "mixins");
 
-    private static final Set<String> MAPPED_KEYS = Set.of("modId", "mandatory", "versionRange");
+    private static final Set<String> MAPPED_KEYS = Set.of("modId", "mandatory", "type", "versionRange");
 
     /** 只影响提示信息的字段：不参与任何加载判定。 */
     private static final Set<String> PRESENTATIONAL_KEYS = Set.of("referralUrl");
 
-    private static final Map<String, String> UNMAPPED_FIELD_SEMANTICS = Map.of(
+    /** type 的四个取值 → 依赖种类（NeoForge 枚举语义，与 {@link NeoForgeModsToml} 同一张表）。 */
+    private static final Map<String, UmIr.DependencyKind> TYPES = Map.of(
+            "required", UmIr.DependencyKind.REQUIRED,
+            "optional", UmIr.DependencyKind.RECOMMENDS,
+            "incompatible", UmIr.DependencyKind.BREAKS,
+            "discouraged", UmIr.DependencyKind.SUGGESTS);
+
+    /** Forge 1.20.1 {@code IModInfo$Ordering} 的全部取值；表外取值是格式违规。 */
+    private static final Set<String> ORDERINGS = Set.of("NONE", "BEFORE", "AFTER", "BY_DEPENDENCY_ORDERING");
+
+    /** Forge 1.20.1 {@code IModInfo$DependencySide} 的全部取值；表外取值是格式违规。 */
+    private static final Set<String> SIDES = Set.of("BOTH", "CLIENT", "SERVER");
+
+    /** 已识别、不承载、也不拒绝的字段：留痕理由。 */
+    private static final Map<String, String> IGNORED_FIELD_SEMANTICS = Map.of(
             "ordering",
-            "它决定依赖的加载顺序（NONE/BEFORE/AFTER/BY_DEPENDENCY_ORDERING），UMIR v1 没有顺序插槽",
-            "side",
-            "它把依赖限定到客户端或服务端单侧（BOTH/CLIENT/SERVER），UMIR v1 的 dependency 没有 side 字段",
-            "type",
-            "type 是 NeoForge 的枚举字段，Forge 1.20.1 用 mandatory 布尔表达依赖强弱；"
-                    + "两种方言的取值不能互相翻译，v1 不做形式推断");
+            "它只决定 mod 文件被装上类路径的先后（Forge 的 ModSorter 用它给模组文件图加边），"
+                    + "不改变「加载哪些类、注入哪里、依赖谁」；本宿主的装配顺序与声明顺序无关，"
+                    + "因此这条约束在本宿主上不产生行为差别，UMIR v1 也没有顺序插槽可承载");
+
+    private static final Map<String, String> UNMAPPED_FIELD_SEMANTICS =
+            Map.of("type", "type 的取值不在 required/optional/incompatible/discouraged 之内");
 
     private static final String GENERIC_FIELD_SEMANTICS = "v1 没有该字段的映射，其行为语义会随搬运丢失";
-
-    /** 值特定的白名单：这些取值与「没有该字段」逐字同义，搬运与否不产生行为差别。 */
-    private static final Map<String, Set<String>> INERT_FIELD_VALUES =
-            Map.of("ordering", Set.of("NONE"), "side", Set.of("BOTH"));
 
     /**
      * 依赖块表头的归属方：裸 modid 与带引号的等价写法都接受。
@@ -110,13 +154,15 @@ public final class ForgeModsToml {
     public DependencyMappingResult parse(String toml) {
         List<DependencyDeclaration> mapped = new ArrayList<>();
         List<Unmapped> unmapped = new ArrayList<>();
+        List<Ignored> ignored = new ArrayList<>();
+        List<SideDeclaration> sideDeclarations = new ArrayList<>();
         Zone zone = Zone.OTHER;
         Block block = null;
         int nextIndex = 0;
         for (NeoForgeModsToml.Statement statement : NeoForgeModsToml.scan(toml)) {
             switch (statement) {
                 case NeoForgeModsToml.Statement.BrokenHeader broken -> {
-                    block = flushBlock(block, mapped, unmapped);
+                    block = flushBlock(block, mapped, unmapped, ignored, sideDeclarations);
                     zone = Zone.UNSUPPORTED;
                     unmapped.add(new Unmapped(
                             broken.raw(),
@@ -125,7 +171,7 @@ public final class ForgeModsToml {
                             FailureKind.MOD_DEFECT));
                 }
                 case NeoForgeModsToml.Statement.Table table -> {
-                    block = flushBlock(block, mapped, unmapped);
+                    block = flushBlock(block, mapped, unmapped, ignored, sideDeclarations);
                     if (table.arrayOfTables()) {
                         nextIndex++;
                         block = openBlock(table, nextIndex, unmapped);
@@ -151,9 +197,9 @@ public final class ForgeModsToml {
             }
         }
         if (block != null) {
-            flushBlock(block, mapped, unmapped);
+            flushBlock(block, mapped, unmapped, ignored, sideDeclarations);
         }
-        return new DependencyMappingResult(COMPONENT, PLATFORM_SPEC, mapped, unmapped);
+        return new DependencyMappingResult(COMPONENT, PLATFORM_SPEC, mapped, unmapped, ignored, sideDeclarations);
     }
 
     /** 当前所处的文档区域。 */
@@ -191,9 +237,14 @@ public final class ForgeModsToml {
         return new Block(owner.get(), index, table.lineNumber());
     }
 
-    private Block flushBlock(Block block, List<DependencyDeclaration> mapped, List<Unmapped> unmapped) {
+    private Block flushBlock(
+            Block block,
+            List<DependencyDeclaration> mapped,
+            List<Unmapped> unmapped,
+            List<Ignored> ignored,
+            List<SideDeclaration> sideDeclarations) {
         if (block != null) {
-            flush(block, mapped, unmapped);
+            flush(block, mapped, unmapped, ignored, sideDeclarations);
         }
         return null;
     }
@@ -311,6 +362,45 @@ public final class ForgeModsToml {
             String key,
             String value,
             List<Unmapped> unmapped) {
+        if ("side".equals(key)) {
+            if (!SIDES.contains(value)) {
+                String problem = "字段 side 的取值 \"" + value + "\" 不在 Forge 的 BOTH/CLIENT/SERVER 之内，"
+                        + "块结构违反平台格式";
+                unmapped.add(new Unmapped(declaration, pointer, problem, FailureKind.MOD_DEFECT));
+                block.fieldDefects.add(problem);
+                return;
+            }
+            block.sideDeclarations.add(new SideDeclaration(block.header, value, pointer));
+            return;
+        }
+        if ("ordering".equals(key)) {
+            if (!ORDERINGS.contains(value)) {
+                String problem = "字段 ordering 的取值 \"" + value + "\" 不在 Forge 的 "
+                        + "NONE/BEFORE/AFTER/BY_DEPENDENCY_ORDERING 之内，块结构违反平台格式";
+                unmapped.add(new Unmapped(declaration, pointer, problem, FailureKind.MOD_DEFECT));
+                block.fieldDefects.add(problem);
+                return;
+            }
+            if ("NONE".equals(value)) {
+                return;
+            }
+            block.ignored.add(new Ignored(
+                    declaration,
+                    pointer,
+                    "ordering=\"" + value + "\"：" + IGNORED_FIELD_SEMANTICS.get("ordering")));
+            return;
+        }
+        if ("type".equals(key)) {
+            if (!TYPES.containsKey(value)) {
+                String problem = "字段 type 的取值 \"" + value
+                        + "\" 不在 required/optional/incompatible/discouraged 之内，块结构违反平台格式";
+                unmapped.add(new Unmapped(declaration, pointer, problem, FailureKind.MOD_DEFECT));
+                block.fieldDefects.add(problem);
+                return;
+            }
+            block.type = value;
+            return;
+        }
         if (MAPPED_KEYS.contains(key)) {
             if ("modId".equals(key)) {
                 block.modId = value;
@@ -322,9 +412,6 @@ public final class ForgeModsToml {
         if (PRESENTATIONAL_KEYS.contains(key)) {
             return;
         }
-        if (INERT_FIELD_VALUES.getOrDefault(key, Set.of()).contains(value)) {
-            return;
-        }
         unmapped.add(new Unmapped(
                 declaration,
                 pointer,
@@ -334,27 +421,57 @@ public final class ForgeModsToml {
                 FailureKind.LOADER_DEFECT));
     }
 
-    private void flush(Block block, List<DependencyDeclaration> mapped, List<Unmapped> unmapped) {
+    private void flush(
+            Block block,
+            List<DependencyDeclaration> mapped,
+            List<Unmapped> unmapped,
+            List<Ignored> ignored,
+            List<SideDeclaration> sideDeclarations) {
+        ignored.addAll(block.ignored);
+        sideDeclarations.addAll(block.sideDeclarations);
         String decl = "[[" + DEPENDENCIES_PREFIX + block.header + "]] #" + block.index;
         String pointer = PATH + "#lines " + block.startLine + "-" + block.lastContentLine;
         List<String> defects = new ArrayList<>(block.fieldDefects);
         if (block.modId == null || block.modId.isBlank()) {
             defects.add("块内缺少 modId（Forge 要求每个 [[dependencies.<modid>]] 块声明 modId），无法确定被依赖方");
         }
-        if (block.mandatory == null) {
-            defects.add("块内缺少 mandatory（Forge 1.20.1 要求每个依赖块声明 mandatory=true/false），"
-                    + "没有它就无法判定这条依赖是硬依赖还是软依赖");
+        UmIr.DependencyKind fromType = block.type == null ? null : TYPES.get(block.type);
+        if (block.mandatory == null && block.type == null) {
+            defects.add("块内缺少依赖强弱（Forge 1.20.1 的 mandatory=true/false；多加载器共用的 toml 也可以写 "
+                    + "NeoForge 的 type=required/optional/incompatible/discouraged）：两者都没有就无法判定"
+                    + "这条依赖是硬依赖还是软依赖");
+        }
+        if (block.mandatory != null && fromType != null && !agrees(block.mandatory, fromType)) {
+            defects.add("mandatory=" + block.mandatory + " 与 type=\"" + block.type + "\" 互相矛盾："
+                    + "同一份元数据给出了两个相反的依赖强弱结论，无法判定该按哪一个");
         }
         if (defects.isEmpty()) {
+            UmIr.DependencyKind kind = block.mandatory != null
+                    ? (block.mandatory ? UmIr.DependencyKind.REQUIRED : UmIr.DependencyKind.RECOMMENDS)
+                    : fromType;
             mapped.add(new DependencyDeclaration(
                     block.modId,
-                    block.mandatory ? UmIr.DependencyKind.REQUIRED : UmIr.DependencyKind.RECOMMENDS,
+                    kind,
                     block.versionRange,
                     new UmIr.Origin(
                             SOURCE_LOADER, PATH, "#[[dependencies." + block.header + "]] line " + block.startLine)));
         } else {
             unmapped.add(new Unmapped(decl, pointer, String.join("；", defects), FailureKind.MOD_DEFECT));
         }
+    }
+
+    /**
+     * {@code mandatory} 与 {@code type} 是否指向同一个结论。
+     *
+     * <p>{@code mandatory=true}（缺了就失败）与 {@code required}/{@code incompatible}（都要求在约定范围内）/…
+     * 的分组依据是「这条依赖要求对方存在」还是「这条依赖只是可选扩展」：{@code REQUIRED} 与 {@code BREAKS}
+     * 都在对方存在/不存在时才成立，对应 {@code mandatory=true}；{@code RECOMMENDS} 与 {@code SUGGESTS}
+     * 都允许对方缺席，对应 {@code mandatory=false}。
+     */
+    private static boolean agrees(boolean mandatory, UmIr.DependencyKind kind) {
+        boolean requiresPresence =
+                kind == UmIr.DependencyKind.REQUIRED || kind == UmIr.DependencyKind.BREAKS;
+        return mandatory == requiresPresence;
     }
 
     /** 一个 {@code [[dependencies.<modid>]]} 块的累积状态。 */
@@ -365,9 +482,12 @@ public final class ForgeModsToml {
         private final int startLine;
         private final Set<String> seen = new HashSet<>();
         private final List<String> fieldDefects = new ArrayList<>();
+        private final List<Ignored> ignored = new ArrayList<>();
+        private final List<SideDeclaration> sideDeclarations = new ArrayList<>();
         private int lastContentLine;
         private String modId;
         private Boolean mandatory;
+        private String type;
         private String versionRange;
 
         Block(String header, int index, int startLine) {

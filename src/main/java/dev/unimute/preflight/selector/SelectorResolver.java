@@ -43,7 +43,9 @@ public final class SelectorResolver {
         /** 方法名在宿主里对应多个参数形态：不猜，列出候选让模组侧补描述符。 */
         SELECTOR_AMBIGUOUS,
         /** 方法名在已探查的宿主层级里一个候选都没有。 */
-        SELECTOR_UNRESOLVED;
+        SELECTOR_UNRESOLVED,
+        /** 前缀通配形态（{@code name*}）：合法但不做前缀匹配，需要模组侧给出精确成员。 */
+        SELECTOR_WILDCARD_UNSUPPORTED;
 
         public String text() {
             return name();
@@ -64,6 +66,24 @@ public final class SelectorResolver {
 
         /** {@code /pattern/} 形态的正则选择器：v1 不解释。 */
         record Regex(String pattern) implements Parsed {}
+
+        /**
+         * {@code name*} 形态的前缀通配选择器：Mixin 自己支持，v1 不做前缀匹配。
+         *
+         * <p>它与「畸形」是两件事：通配是<b>合法形态但我们不解释</b>，畸形是<b>形态本身不成立</b>。
+         * 压在一起会让模组侧收到「你写错了」的错误归因——真实制品里 {@code method_18099*}、
+         * {@code <init>*} 都是这个形态。
+         */
+        record Wildcard(String prefix) implements Parsed {}
+
+        /**
+         * 带声明者前缀的成员选择器：{@code Lowner;name(descriptor)ret}。
+         *
+         * <p>Mixin 允许这么写（{@code @At} 与部分 refmap 产出都是这个形态），它的语义是
+         * 「这个成员声明在 owner 上」，比裸名更强而不是更弱——前缀不是要丢掉的噪声，
+         * 它把查找范围从「目标类的整条继承链」收窄到一个具体类型。
+         */
+        record Qualified(String owner, String member) implements Parsed {}
 
         /** 语法不成立（空串、含空白、括号不闭合等）。 */
         record Malformed(String text) implements Parsed {}
@@ -101,6 +121,22 @@ public final class SelectorResolver {
         }
 
         /**
+         * 前缀通配形态：合法形态、但我们不做前缀匹配。
+         *
+         * <p>单独一种记录而不是复用 {@link Unresolved}，因为它带着自己的码——把「我们不解释这种形态」
+         * 混进 {@code SELECTOR_UNRESOLVED}（家在宿主里没有这个成员），模组侧会收到错误的修复动作。
+         */
+        record WildcardUnsupported(String selector, String reason) implements Resolution {
+            public Code code() {
+                return Code.SELECTOR_WILDCARD_UNSUPPORTED;
+            }
+
+            public String detail() {
+                return "选择器 \"" + selector + "\" 是前缀通配形态: " + reason;
+            }
+        }
+
+        /**
          * 已探查范围内没有候选。
          *
          * @param name      选择器里的方法名
@@ -121,6 +157,9 @@ public final class SelectorResolver {
     private static final Pattern EXPLICIT = Pattern.compile(
             "([A-Za-z0-9_$<>]+)(\\((?:\\[*(?:[BCDFIJSZ]|L[^;\\s]+;))*\\)(?:" + VALUE_TYPE + "|V))");
     private static final Pattern NAME = Pattern.compile("[A-Za-z0-9_$<>]+");
+
+    /** 声明者前缀里的类路径：内部名，可带前导 L。不是类路径的前缀（例如构造器描述符）不算。 */
+    private static final Pattern CLASS_PATH = Pattern.compile("L?[A-Za-z0-9_$/]+");
     private static final String ROOT_CLASS = "java.lang.Object";
 
     private SelectorResolver() {}
@@ -134,8 +173,17 @@ public final class SelectorResolver {
         if (text.isEmpty()) {
             return new Parsed.Malformed(text);
         }
+        int qualifier = text.indexOf(';');
+        if (qualifier > 1 && CLASS_PATH.matcher(text.substring(0, qualifier)).matches()) {
+            // 两种写法：Lowner;member（描述符形态）与 owner/member（斜杠形态，refmap 产出里很常见）。
+            int start = text.startsWith("L") ? 1 : 0;
+            return new Parsed.Qualified(text.substring(start, qualifier), text.substring(qualifier + 1));
+        }
         if (text.length() > 1 && text.startsWith("/") && text.endsWith("/")) {
             return new Parsed.Regex(text.substring(1, text.length() - 1));
+        }
+        if (text.endsWith("*") && NAME.matcher(text.substring(0, text.length() - 1)).matches()) {
+            return new Parsed.Wildcard(text.substring(0, text.length() - 1));
         }
         if (NAME.matcher(text).matches()) {
             return new Parsed.Descriptorless(text);
@@ -169,8 +217,17 @@ public final class SelectorResolver {
                     "/" + regex.pattern() + "/",
                     "正则选择器需要宿主方法表之外的匹配语义，v1 不做正则匹配推断");
         }
+        if (parsed instanceof Parsed.Wildcard wildcard) {
+            return new Resolution.WildcardUnsupported(
+                    wildcard.prefix() + "*",
+                    "前缀匹配要在宿主方法表上做多重命中，v1 不做；这是「我们不解释这种形态」，不是「宿主里没有这个成员」，"
+                            + "修复动作在模组侧补精确成员名或描述符");
+        }
         if (parsed instanceof Parsed.Malformed malformed) {
             return new Resolution.Unresolved(malformed.text(), "选择器语法不成立，既不是 name(descriptor) 也不是裸方法名");
+        }
+        if (parsed instanceof Parsed.Qualified qualified) {
+            return resolve(index, qualified.owner().replace('/', '.'), qualified.member());
         }
         Parsed.Descriptorless descriptorless = (Parsed.Descriptorless) parsed;
         return resolveName(index, targetClass.replace('/', '.'), descriptorless.name());

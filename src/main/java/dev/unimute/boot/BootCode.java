@@ -38,6 +38,24 @@ public enum BootCode {
     /** 资源目录不存在：{@code --assetsDir} 必须指向一份真实资源，不能由我们代建。 */
     ASSETS_DIRECTORY_MISSING,
 
+    /**
+     * 选中的版本 profile 是第三方加载器的 bootstrap（Forge 的 {@code BootstrapLauncher}、
+     * Fabric 的 {@code KnotClient}）：它会把「加载」这一步交给别人，我们的入口也不会被调用。
+     */
+    BOOT_LOADER_PROFILE_REFUSED,
+
+    /**
+     * 运行期 classpath 里出现了第三方加载器的库（fmlloader / forge-*.jar / fabric-loader / modlauncher /
+     * securejarhandler 等）：它们只能当清单与签名的数据源，进了命令行就等于把加载这一步交给别人。
+     */
+    BOOT_LOADER_LIBRARY_REFUSED,
+
+    /**
+     * 交付的启动器别名 json 不完整：继承链没写、入口不是我们的、缺库、占位符代不进去。
+     * 判据在 {@link dev.unimute.boot.launcher.AliasAudit}，不启动游戏就能回答。
+     */
+    LAUNCHER_ALIAS_INCOMPLETE,
+
     /** 命令行用法错误：缺选项、不认识的选项、不认识的子命令。 */
     USAGE;
 

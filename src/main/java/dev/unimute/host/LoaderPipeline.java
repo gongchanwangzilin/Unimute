@@ -1,6 +1,9 @@
 package dev.unimute.host;
 
 import dev.unimute.convert.FabricConverter;
+import dev.unimute.convert.GapLedger;
+import dev.unimute.convert.LoaderClaims;
+import dev.unimute.depend.DependencyGraph;
 import dev.unimute.convert.NeoForgeConverter;
 import dev.unimute.convert.SourceJar;
 import dev.unimute.convert.forge.ForgeConverter;
@@ -20,6 +23,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 /**
  * 启动阶段的最小装配：制品 → UMIR → 对照宿主插槽预检 → 静态计划，或拒绝。
@@ -43,8 +48,39 @@ public final class LoaderPipeline {
     static final String NEOFORGE_METADATA = NeoForgeModsToml.PATH;
     /** 旧 Forge（mods.toml）的元数据入口：走 {@link ForgeConverter}，与另外两种元数据并列。 */
     static final String FORGE_METADATA = "META-INF/mods.toml";
+    /**
+     * 宿主按来源格式作答、因此不在「本次加载集合」里的身份：依赖它们等于依赖我们或依赖平台，恒满足。
+     *
+     * <p>这张表是「哪些依赖不该判缺失」的唯一判据，逐条写明身份而不是靠记忆维护：
+     * <ul>
+     *   <li>{@code java} —— <b>虚拟依赖</b>：Fabric/Forge 都当它恒满足（Java 版本要求另行判定），
+     *       漏了它会把生态里最基础的件直接判死；</li>
+     *   <li>{@code minecraft} —— 平台身份：游戏本体由宿主提供；</li>
+     *   <li>{@code fabric} / {@code fabricloader} —— 平台身份：Fabric 的元数据 id 与加载器 id，
+     *       由我们按来源格式作答（{@code fabric} 出现在 4 件真实制品的依赖里）；</li>
+     *   <li>{@code forge} / {@code neoforge} —— 平台身份：两种 Forge 系的加载器 id；</li>
+     *   <li>{@code quilt_loader} —— 平台身份：Quilt 的加载器 id；</li>
+     *   <li>{@code unimute} —— 我们自己的身份：模组可以声明依赖本加载器。</li>
+     * </ul>
+     *
+     * <p>防回归用例：{@code HostProvidedDependenciesTest} 断言「只声明 java 与 minecraft 的制品必须通过」。
+     * 这张表的长期归属是 L2 的 {@code depend/**}，重载落地后从这里切过去，不留两份判据。
+     */
+    private static final java.util.Set<String> HOST_PROVIDED = java.util.Set.of(
+            "java",
+            "minecraft",
+            "fabric",
+            "fabricloader",
+            "forge",
+            "neoforge",
+            "quilt_loader",
+            "unimute");
+
     private static final String METADATA_SPEC =
             "fabric.mod.json、META-INF/neoforge.mods.toml 与 META-INF/mods.toml（按内容三选一）";
+
+    /** 来源格式判定留下的观测量（选了哪一侧、忽略了哪份描述符桩），由入口写进启动摘要。 */
+    private final List<String> formatNotes = new ArrayList<>();
 
     private final FabricConverter fabricConverter = new FabricConverter();
     private final NeoForgeConverter neoForgeConverter = new NeoForgeConverter();
@@ -54,8 +90,28 @@ public final class LoaderPipeline {
     private final MixinPreflight preflight = new MixinPreflight();
 
     public sealed interface Verdict {
-        /** 全部转换通过且预检通过；计划是确定性的静态计划。 */
-        record Planned(List<String> modIds, MixinPreflight.Plan plan) implements Verdict {}
+        /**
+         * 全部转换通过且预检通过。计划是确定性的静态计划；{@code mods} 是这次放行的 UMIR 本体，
+         * 供执行层（{@link HostRunner}）在同一个判决上继续做事——执行不需要重新转换一遍。
+         */
+        record Planned(
+                List<String> modIds,
+                MixinPreflight.Plan plan,
+                List<UmIr.Mod> mods,
+                Map<String, GapLedger.Reconciliation> reconciliations)
+                implements Verdict {
+
+            public Planned {
+                modIds = List.copyOf(modIds);
+                mods = List.copyOf(mods);
+                reconciliations = Map.copyOf(reconciliations);
+            }
+
+            /** 某个制品的声明面对账；没登记时返回 {@code null}，不编一个 0 出来。 */
+            public GapLedger.Reconciliation reconciliationOf(String modId) {
+                return reconciliations.get(modId);
+            }
+        }
 
         /** 拒绝时给出全部拒绝记录（定序），不返回任何部分计划。 */
         record Refused(List<LoadRefusal> refusals) implements Verdict {
@@ -77,7 +133,14 @@ public final class LoaderPipeline {
     /** CONVERT / PREFLIGHT 两个阶段的输出：要么给出该阶段的产物，要么给出该阶段的拒绝记录。 */
     public sealed interface Stage {
         /** CONVERT 成功：UMIR 模组列表，按模组标识排序由调用方决定是否再排。 */
-        record Converted(List<UmIr.Mod> mods) implements Stage {}
+        record Converted(List<UmIr.Mod> mods, Map<String, GapLedger.Reconciliation> reconciliations)
+                implements Stage {
+
+            public Converted {
+                mods = List.copyOf(mods);
+                reconciliations = Map.copyOf(reconciliations);
+            }
+        }
 
         /** PREFLIGHT 成功：确定性的静态计划。 */
         record Planned(MixinPreflight.Plan plan) implements Stage {}
@@ -86,8 +149,89 @@ public final class LoaderPipeline {
         record Refused(List<LoadRefusal> refusals) implements Stage {}
     }
 
+    /**
+     * 来源格式判定留下的观测量：选了哪一侧、忽略了哪份描述符桩、为什么判它是桩。
+     *
+     * <p>启动摘要里必须有这一节（用户口径：本次加载我们放弃了什么，一行一条）。
+     */
+    public List<String> formatNotes() {
+        return List.copyOf(formatNotes);
+    }
+
     public static Verdict loadAgainstHostJar(List<Path> modJars, Path hostJar) throws IOException {
         return new LoaderPipeline().load(modJars, JarInjectionTargetRegistry.fromHostJar(hostJar));
+    }
+
+    /** 对账表只放真有值的条目：转换器没给出对账时不下结论，也不编一个 0。 */
+    private static Map<String, GapLedger.Reconciliation> reconciliationOf(
+            UmIr.Mod ir, GapLedger.Reconciliation reconciliation) {
+        return java.util.Optional.ofNullable(reconciliation)
+                .map(found -> Map.of(ir.mod().id(), found))
+                .orElseGet(Map::of);
+    }
+
+    /**
+     * 扣掉「宿主自带的身份」：{@code minecraft} 与我们按来源格式作答的三个加载器身份。
+     *
+     * <p>每个真实 Fabric 制品都把 {@code minecraft} / {@code fabricloader} 声明成必需依赖，而它们不是
+     * 「本次加载的模组集合」里的成员——直接送进依赖图会把每一件正常模组判成 {@code DEPENDENCY_MISSING}，
+     * 那是假缺口，比真缺口更贵。扣掉的是**身份**，不是校验：其余依赖照常判定。
+     */
+    static List<UmIr.Mod> withoutHostProvided(List<UmIr.Mod> mods) {
+        List<UmIr.Mod> kept = new ArrayList<>();
+        for (UmIr.Mod mod : mods) {
+            List<UmIr.Dependency> dependencies = new ArrayList<>();
+            for (UmIr.Dependency dependency : mod.dependencies()) {
+                if (HOST_PROVIDED.contains(dependency.modId())) {
+                    continue;
+                }
+                dependencies.add(dependency);
+            }
+            if (dependencies.size() == mod.dependencies().size()) {
+                kept.add(mod);
+                continue;
+            }
+            kept.add(new UmIr.Mod(
+                    mod.umirVersion(),
+                    mod.sourceLoader(),
+                    mod.side(),
+                    mod.artifact(),
+                    mod.mod(),
+                    mod.entrypoints(),
+                    mod.mixins(),
+                    List.copyOf(dependencies),
+                    mod.unmappedDeclarations()));
+        }
+        return List.copyOf(kept);
+    }
+
+    /**
+     * 跨制品重名：两个制品声明同一个模组 id 时显式拒绝并停止。
+     *
+     * <p>这条属于用户写死的冲突类：主流加载器在同一加载器里遇到重名也一样会崩，所以不做
+     * 「先到者胜 / 跳过后者 / 记降级台账继续跑」，直接停，并让人从一行里看出是哪个制品和谁撞了。
+     * 判定点只能在这里——只有这一层同时看得到全部制品。
+     */
+    private Optional<Stage> duplicateModId(List<UmIr.Mod> mods) {
+        Map<String, List<UmIr.Mod>> byId = mods.stream()
+                .collect(java.util.stream.Collectors.groupingBy(
+                        mod -> mod.mod().id(), java.util.LinkedHashMap::new, java.util.stream.Collectors.toList()));
+        for (Map.Entry<String, List<UmIr.Mod>> sharing : byId.entrySet()) {
+            List<UmIr.Mod> claimants = sharing.getValue();
+            if (claimants.size() > 1) {
+                UmIr.Mod earlier = claimants.get(0);
+                UmIr.Mod later = claimants.get(1);
+                return Optional.of(new Stage.Refused(List.of(HostFailure.refuseConflict(
+                        Refusals.MOD_ID_DUPLICATE,
+                        "CLS-022",
+                        "模组 id " + sharing.getKey() + " 被 " + claimants.size() + " 个制品同时声明："
+                                + earlier.artifact().fileName() + " 与 " + later.artifact().fileName()
+                                + "；同场加载无法决定谁生效，按冲突类停止加载（不做先到者胜）",
+                        List.of(earlier.artifact().fileName(), later.artifact().fileName()))
+                        .asRefusal())));
+            }
+        }
+        return Optional.empty();
     }
 
     /** 制品处理顺序：按文件名排序，空集合直接拒绝——顺序本身是确定性的一部分。 */
@@ -103,6 +247,7 @@ public final class LoaderPipeline {
     /** CONVERT 阶段：制品 → UMIR。任一份制品被拒绝即整体拒绝（CLS-006）。 */
     public Stage convert(List<Path> ordered) throws IOException {
         List<UmIr.Mod> mods = new ArrayList<>();
+        Map<String, GapLedger.Reconciliation> reconciliations = new java.util.LinkedHashMap<>();
         for (Path path : ordered) {
             Stage outcome = convertOne(path);
             if (outcome instanceof Stage.Refused refused) {
@@ -110,11 +255,16 @@ public final class LoaderPipeline {
             }
             if (outcome instanceof Stage.Converted converted) {
                 mods.addAll(converted.mods());
+                reconciliations.putAll(converted.reconciliations());
                 continue;
             }
             throw new IllegalStateException("单制品转换只能返回 Converted 或 Refused，实际 " + outcome);
         }
-        return new Stage.Converted(List.copyOf(mods));
+        java.util.Optional<Stage> duplicateId = duplicateModId(mods);
+        if (duplicateId.isPresent()) {
+            return duplicateId.get();
+        }
+        return new Stage.Converted(List.copyOf(mods), Map.copyOf(reconciliations));
     }
 
     private Stage convertOne(Path path) throws IOException {
@@ -125,43 +275,55 @@ public final class LoaderPipeline {
                 return new Stage.Refused(List.of(refused.refusal()));
             }
         }
-        boolean fabric = jar.has(FABRIC_METADATA);
-        boolean neoForge = jar.has(NEOFORGE_METADATA);
-        boolean forge = jar.has(FORGE_METADATA);
-        if (forge && !fabric && !neoForge) {
+        // 来源格式按「描述符有没有被 jar 里的代码实质化」判，不按描述符份数判：
+        // 数份数会把作者故意放的桩（journeymap 的 fabric.mod.json 只有一个 preLaunch）判成冲突。
+        switch (LoaderClaims.select(jar)) {
+            case LoaderClaims.Ambiguous ambiguous -> {
+                return new Stage.Refused(List.of(refuseAmbiguousMetadata(jar, ambiguous)));
+            }
+            case LoaderClaims.Unsubstantiated unsubstantiated -> {
+                return new Stage.Refused(List.of(refuseMissingMetadata(jar, unsubstantiated.detail())));
+            }
+            case LoaderClaims.Chosen chosen -> {
+                formatNotes.addAll(chosen.notes());
+                return convertAs(jar, chosen.format());
+            }
+        }
+    }
+
+    /** 按判定出的来源格式走对应转换器。 */
+    private Stage convertAs(SourceJar jar, LoaderClaims.Format format) {
+        if (format == LoaderClaims.Format.FORGE) {
             ForgeConverter.Outcome outcome = forgeConverter.convert(jar);
             if (outcome instanceof ForgeConverter.Outcome.Refused refused) {
                 return new Stage.Refused(List.of(refused.refusal()));
             }
             if (outcome instanceof ForgeConverter.Outcome.Converted converted) {
-                return new Stage.Converted(List.of(converted.ir()));
+                return new Stage.Converted(List.of(converted.ir()), reconciliationOf(converted.ir(), converted.reconciliation()));
             }
             return new Stage.Refused(List.of(refuseUnknownOutcome(jar, outcome)));
         }
-        if (fabric && neoForge) {
-            return new Stage.Refused(List.of(refuseAmbiguousMetadata(jar)));
+        if (format == LoaderClaims.Format.NEOFORGE) {
+            NeoForgeConverter.Outcome outcome = neoForgeConverter.convert(jar);
+            if (outcome instanceof NeoForgeConverter.Outcome.Refused refused) {
+                return new Stage.Refused(List.of(refused.refusal()));
+            }
+            if (outcome instanceof NeoForgeConverter.Outcome.Converted converted) {
+                return new Stage.Converted(List.of(converted.ir()), reconciliationOf(converted.ir(), converted.reconciliation()));
+            }
+            return new Stage.Refused(List.of(refuseUnknownOutcome(jar, outcome)));
         }
-        if (!fabric && !neoForge) {
-            return new Stage.Refused(List.of(refuseMissingMetadata(jar)));
-        }
-        if (fabric) {
+        if (format == LoaderClaims.Format.FABRIC) {
             FabricConverter.Outcome outcome = fabricConverter.convert(jar);
             if (outcome instanceof FabricConverter.Outcome.Refused refused) {
                 return new Stage.Refused(List.of(refused.refusal()));
             }
             if (outcome instanceof FabricConverter.Outcome.Converted converted) {
-                return new Stage.Converted(List.of(converted.ir()));
+                return new Stage.Converted(List.of(converted.ir()), reconciliationOf(converted.ir(), converted.reconciliation()));
             }
             return new Stage.Refused(List.of(refuseUnknownOutcome(jar, outcome)));
         }
-        NeoForgeConverter.Outcome outcome = neoForgeConverter.convert(jar);
-        if (outcome instanceof NeoForgeConverter.Outcome.Refused refused) {
-            return new Stage.Refused(List.of(refused.refusal()));
-        }
-        if (outcome instanceof NeoForgeConverter.Outcome.Converted converted) {
-            return new Stage.Converted(List.of(converted.ir()));
-        }
-        return new Stage.Refused(List.of(refuseUnknownOutcome(jar, outcome)));
+        throw new IllegalStateException("来源格式只有 FABRIC / NEOFORGE / FORGE 三种，实际 " + format);
     }
 
     /** PREFLIGHT 阶段：入口点参数 → 注入目标 → 冲突。顺序固定，任一步拒绝即整体拒绝。 */
@@ -188,6 +350,14 @@ public final class LoaderPipeline {
         if (!(converted instanceof Stage.Converted convertedMods)) {
             return new Verdict.Refused(List.of(refuseUnknownOutcome("load", converted)));
         }
+        // 依赖校验在预检之前，但必须先扣掉「宿主自带的身份」：每个真实 Fabric 制品都声明
+        // minecraft / fabricloader 为必需依赖，而它们是宿主按来源格式作答的（唯一主导原则第 3 条），
+        // 不在「本次加载的模组集合」里。不扣掉就会把每一件正常的模组判成 DEPENDENCY_MISSING ——
+        // 那是假缺口，比真缺口更贵。
+        DependencyGraph.Verdict dependencies = DependencyGraph.evaluate(withoutHostProvided(convertedMods.mods()));
+        if (dependencies instanceof DependencyGraph.Verdict.Refused refusedDependencies) {
+            return new Verdict.Refused(refusedDependencies.refusals());
+        }
         Stage planned = preflight(convertedMods.mods(), host);
         if (planned instanceof Stage.Refused refused) {
             return new Verdict.Refused(refused.refusals());
@@ -197,7 +367,8 @@ public final class LoaderPipeline {
         }
         List<String> modIds =
                 convertedMods.mods().stream().map(mod -> mod.mod().id()).toList();
-        return new Verdict.Planned(modIds, accepted.plan());
+        return new Verdict.Planned(
+                modIds, accepted.plan(), convertedMods.mods(), convertedMods.reconciliations());
     }
 
     /**
@@ -216,28 +387,34 @@ public final class LoaderPipeline {
                         "loader-pipeline", "阶段返回值必须属于契约声明的结果类型集合", true)));
     }
 
-    /** 两份加载器元数据同时存在：按哪个转换都会丢掉另一份声明，不猜。 */
-    private LoadRefusal refuseAmbiguousMetadata(SourceJar jar) {
+    /** 两份以上加载器声明都被代码实质化、且 modId 不同：按哪一份转换都会丢掉另一份声明，不猜。 */
+    private LoadRefusal refuseAmbiguousMetadata(SourceJar jar, LoaderClaims.Ambiguous ambiguous) {
+        List<String> locations = ambiguous.claims().stream()
+                .filter(LoaderClaims.Claim::substantiated)
+                .map(claim -> claim.descriptor() + "(id=" + claim.declaredId() + ")")
+                .toList();
         return Refusals.refuse(new FailureClassifier.Draft(
-                "MOD_METADATA_AMBIGUOUS",
+                Refusals.MOD_METADATA_AMBIGUOUS,
                 jar.fileName(),
                 "CLS-006",
-                "制品同时包含 " + FABRIC_METADATA + " 与 " + NEOFORGE_METADATA
-                        + "：两条转换路径都会把对方的声明当成不存在，无法在不猜测的前提下决定来源加载器",
-                new Attribution.SingleModArtifact(
-                        jar.fileName(), METADATA_SPEC, List.of(FABRIC_METADATA, NEOFORGE_METADATA))));
+                ambiguous.detail(),
+                new Attribution.SingleModArtifact(jar.fileName(), METADATA_SPEC, locations)));
     }
 
-    /** 一份加载器元数据都没有：没有任何可判定的来源加载器，拒绝在“看起来像模组”的制品上放行。 */
-    private LoadRefusal refuseMissingMetadata(SourceJar jar) {
+    /**
+     * 没有任何可判定的来源加载器：描述符一份都没有，或者有描述符但没有一份被 jar 里的代码实质化。
+     *
+     * <p>两种情况共用同一个码（码表在契约侧，新增码要走 `主`），但 {@code detail} 必须把
+     * 「一份描述符都没有」与「描述符在、但没有代码证据」写清楚——那是两个不同的结论，混成一句
+     * 「没有版本声明」会让外部脚本把「我们没读到」当成「制品没写」。
+     */
+    private LoadRefusal refuseMissingMetadata(SourceJar jar, String detail) {
         return Refusals.refuse(new FailureClassifier.Draft(
-                "MOD_METADATA_MISSING",
+                Refusals.MOD_METADATA_MISSING,
                 jar.fileName(),
                 "CLS-006",
-                "制品既没有 " + FABRIC_METADATA + "、没有 " + NEOFORGE_METADATA + " 也没有 " + FORGE_METADATA
-                        + "：在 " + jar.entryNames().size()
-                        + " 个条目里没有找到任何可判定的来源加载器元数据（已找过的条目：" + FABRIC_METADATA
-                        + "、" + NEOFORGE_METADATA + "、" + FORGE_METADATA + "）",
+                detail + "（在 " + jar.entryNames().size() + " 个条目里核过 " + FABRIC_METADATA + "、"
+                        + NEOFORGE_METADATA + "、" + FORGE_METADATA + "）",
                 new Attribution.SingleModArtifact(
                         jar.fileName(),
                         METADATA_SPEC,

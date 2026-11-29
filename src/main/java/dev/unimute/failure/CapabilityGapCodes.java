@@ -28,6 +28,48 @@ public final class CapabilityGapCodes {
         MIXIN_TARGET_CLASS_UNRESOLVED,
         /** 目标类声明了同名方法但描述符不同（真实签名的否定证据）。 */
         MIXIN_TARGET_SIGNATURE_MISMATCH,
+        /**
+         * 裸名选择器在继承链上对应多个同名成员，且模组没写描述符来消歧。
+         *
+         * <p>与 {@link #MIXIN_TARGET_SIGNATURE_MISMATCH} 是两件事：那个码说的是「模组写了描述符，
+         * 但宿主里没有这个签名」，归因是模组写错了；这个码说的是「模组没写描述符，我们看见多个候选
+         * 却无法替他挑」，归因是我们不做语义推断。混用一个码会让审计把「我们没做到」算成模组缺陷。
+         */
+        MIXIN_TARGET_MEMBER_AMBIGUOUS,
+        /**
+         * 目标成员存在，但对外不可访问：既不是 public / protected，也没有被 access widener 放宽。
+         *
+         * <p>判定是三态，理由文本里必须写清是哪一态，因为「不可访问」这个结论只对第三态成立：
+         * {@code ACCESSIBLE}（本来就是 public/protected，可见性不是失败原因）、
+         * {@code WIDENED}（被 AW 放宽过，所以「不可访问」不成立——这一态专门用来证明
+         * 「NOT_ACCESSIBLE」清单里哪些是假阳性）、{@code NOT_ACCESSIBLE}（确实不可访问且没有放宽）。
+         */
+        MIXIN_TARGET_NOT_ACCESSIBLE,
+        /**
+         * Mixin 的前缀通配选择器（{@code setupAnim*}）命中多个落点，而当前入口只接受单值。
+         *
+         * <p>通配是 Mixin 的合法语法，命中多个是正常语义；我们没有多值入口，所以这是我们没做到，
+         * 不是模组写错。它必须有自己的码：混进 MIXIN_TARGET_MEMBER_AMBIGUOUS 会把「裸名多候选」
+         * 与「通配多命中」记成一个数，而两者的修法完全不同。
+         */
+        MIXIN_TARGET_WILDCARD_UNSUPPORTED,
+        /**
+         * 选择器是正则（Mixin 允许 {@code /regex/} 形式），本加载器还不解释正则。
+         *
+         * <p>与 {@link #MIXIN_TARGET_WILDCARD_UNSUPPORTED} 分开记：正则需要改写语义（要能理解正则、
+         * 或至少要能证明它命中了哪些目标），通配可以补成精确名——两者的修法不同，合成一个数会让
+         * 下一轮不知道该先做哪个。
+         */
+        MIXIN_TARGET_SELECTOR_REGEX_UNSUPPORTED,
+        /**
+         * 注入点 / slice 端点用了我们不解释的 {@code @At} 形态（{@code @At("STORE")} 这类）。
+         *
+         * <p><b>这是唯一的名字</b>（主导者 2026-11-29 裁决）：转换期与注入期说的是同一件事
+         * 「我们不解释这个端点形态」，此前转换器写 {@code MIXIN_SLICE_UNSUPPORTED}、注入器写
+         * {@code SLICE_ENDPOINT_UNSUPPORTED}。保留本名、端点形态写进 detail，后者退役——
+         * 同一个失败两种记法会被审计读成两类问题。
+         */
+        MIXIN_SLICE_UNSUPPORTED,
         /** 方法不存在，且继承链已完整探查后仍不存在。 */
         MIXIN_TARGET_MEMBER_UNRESOLVED,
         /** 无法推断：父类不在索引内，或更上层仍存在未探查的层级（继承推断只做一层）。 */
@@ -35,7 +77,70 @@ public final class CapabilityGapCodes {
         /** 制品属于没有转换器的来源加载器（当前是 Forge）：我们没实现，不是模组缺陷。 */
         SOURCE_LOADER_UNSUPPORTED,
         /** 入口点描述符里的某个参数类型不在宿主可提供清单内：宿主没实现该类型的实参来源，不是模组缺陷。 */
-        ENTRYPOINT_ARGUMENT_UNSUPPORTED;
+        ENTRYPOINT_ARGUMENT_UNSUPPORTED,
+        /** MixinExtras 注入族（WrapOperation / ModifyExpressionValue / ModifyReturnValue / WrapMethod 等）：v1 只做五类原版注解。 */
+        MIXIN_INJECTOR_UNSUPPORTED,
+        /**
+         * 注入点种类是合法 Mixin 语义，但不在我们的词表里（{@code CONSTANT}/{@code JUMP}/{@code STORE} 等）。
+         *
+         * <p>以下七个码来自 {@code inject/arg/ArgRefusalCode}，语义都是「模组写的是合法 Mixin 语义，
+         * 我们不承载」。它们必须进能力缺口桶：记成模组缺陷等于把我们的债转嫁给用户。
+         */
+        AT_KIND_UNKNOWN,
+        /** {@code at.shift=BY}：按 N 条指令平移会让注入点越过一条以上指令，骨架只承载 BEFORE/AFTER。 */
+        AT_SHIFT_BY_UNSUPPORTED,
+        /** {@code at} 上的 {@code by}/{@code args}/{@code opcode} 元素：合法语义，骨架未承载。 */
+        AT_ELEMENT_UNSUPPORTED,
+        /** {@code @Slice} 上的 {@code id} 等元素：合法语义，骨架未承载。 */
+        SLICE_ELEMENT_UNSUPPORTED,
+        /** {@code @Slice} 端点的 {@code :ALL} 说明符：端点必须收敛到一条指令，我们不做区间注入。 */
+        SLICE_SPECIFIER_UNSUPPORTED,
+        /** 注解上的 {@code require}/{@code expect}/{@code allow} 元素：合法语义，骨架未承载。 */
+        ELEMENT_UNSUPPORTED,
+        /** 注解的 {@code target} 元素（{@code @Desc} 数组选择器）：骨架未承载。 */
+        SELECTOR_TARGET_ARRAY_UNSUPPORTED,
+        /** Access Widener 声明：v1 不消费 {@code .accesswidener}，无法保证访问面与模组预期一致。 */
+        ACCESS_WIDENER_UNSUPPORTED,
+        /** Mixin 配置的 {@code plugin} 键：第三方 Mixin 插件会在我们的变换流程之外改写注入目标。 */
+        MIXIN_PLUGIN_UNSUPPORTED,
+        /** 制品内嵌 jar（{@code jars}）：v1 不展开嵌套制品，内层声明无法进入转换。 */
+        NESTED_JAR_UNSUPPORTED,
+        /** {@code languageAdapters} 声明：v1 没有对应的语言适配层。 */
+        LANGUAGE_ADAPTER_UNSUPPORTED,
+        /** {@code [[accessTransformers]]} 声明：v1 不消费访问转换器，访问面无法与模组预期对齐。 */
+        ACCESS_TRANSFORMER_UNSUPPORTED,
+        /**
+         * 制品声明了 Mixin 配置，我们却一个 mixin 类都没承载到：声明面与承载面对账不上。
+         *
+         * <p>这类缺口是「没读到」，不是「读到了不支持」。它必须出码，否则制品会以零声明的样子
+         * 混进 {@code PASS(clean)}——Forge 把 mixin 声明写在 {@code META-INF/MANIFEST.MF} 的
+         * {@code MixinConfigs} 就是这样被整批丢掉的。
+         */
+        MIXIN_DECLARATION_MISSING,
+        /** 事件监听器解析不到：我们认不出该订阅点，事件不会被派发。 */
+        EVENT_LISTENER_UNRESOLVED,
+        /** 客户端钩子解析不到：渲染/输入钩子没有落点。 */
+        CLIENT_HOOK_UNRESOLVED,
+        /** Mixin 类在制品里没有字节码：类声明在配置里，但 jar 内不存在该 .class。 */
+        MIXIN_CLASS_BYTES_ABSENT,
+        /** 注册值的类型我们还不支持（非 item/block/entity 等已知族）。 */
+        REGISTRY_VALUE_CLASS_UNSUPPORTED,
+        /** 注册插槽我们还不支持（不是我们认识的注册表）。 */
+        REGISTRY_SLOT_UNSUPPORTED,
+        /** 注册调用可识别但参数形态无法映射到 UMIR。 */
+        REGISTRY_UNMAPPED,
+        /** 事件 API 可识别但形态无法映射。 */
+        EVENT_UNMAPPED,
+        /** 客户端 API 可识别但形态无法映射。 */
+        CLIENT_UNMAPPED,
+        /** 模组主类解析不到：元数据指向的类不在制品里。 */
+        MOD_CLASS_UNRESOLVED,
+        /** 元数据里可识别但 v1 无语义的键（custom / showAsResourcePack / modproperties / ordering 等）。 */
+        METADATA_KEY_UNSUPPORTED,
+        /** 制品没有声明它面向的 MC 版本：不拒，但必须留痕，否则「为哪个版本写的」无从追溯。 */
+        MC_VERSION_UNDECLARED,
+        /** 一个制品里出现多个 [[mods]]（一份 jar 装了多个模组）：v1 不做多模组拆分。 */
+        MULTI_MOD_ARTIFACT_UNSUPPORTED;
 
         /** 稳定的失败码文本，与枚举名一致。 */
         public String code() {
@@ -48,10 +153,41 @@ public final class CapabilityGapCodes {
             Code.MIXIN_TARGET_SCOPE_UNSUPPORTED.code(),
             Code.MIXIN_TARGET_CLASS_UNRESOLVED.code(),
             Code.MIXIN_TARGET_SIGNATURE_MISMATCH.code(),
+            Code.MIXIN_TARGET_MEMBER_AMBIGUOUS.code(),
+            Code.MIXIN_TARGET_NOT_ACCESSIBLE.code(),
+            Code.MIXIN_TARGET_WILDCARD_UNSUPPORTED.code(),
+            Code.MIXIN_TARGET_SELECTOR_REGEX_UNSUPPORTED.code(),
+            Code.MIXIN_SLICE_UNSUPPORTED.code(),
             Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code(),
             Code.MIXIN_TARGET_INHERITED_UNSUPPORTED.code(),
             Code.SOURCE_LOADER_UNSUPPORTED.code(),
-            Code.ENTRYPOINT_ARGUMENT_UNSUPPORTED.code());
+            Code.ENTRYPOINT_ARGUMENT_UNSUPPORTED.code(),
+            Code.MIXIN_INJECTOR_UNSUPPORTED.code(),
+            Code.AT_KIND_UNKNOWN.code(),
+            Code.AT_SHIFT_BY_UNSUPPORTED.code(),
+            Code.AT_ELEMENT_UNSUPPORTED.code(),
+            Code.SLICE_ELEMENT_UNSUPPORTED.code(),
+            Code.SLICE_SPECIFIER_UNSUPPORTED.code(),
+            Code.ELEMENT_UNSUPPORTED.code(),
+            Code.SELECTOR_TARGET_ARRAY_UNSUPPORTED.code(),
+            Code.ACCESS_WIDENER_UNSUPPORTED.code(),
+            Code.MIXIN_PLUGIN_UNSUPPORTED.code(),
+            Code.NESTED_JAR_UNSUPPORTED.code(),
+            Code.LANGUAGE_ADAPTER_UNSUPPORTED.code(),
+            Code.ACCESS_TRANSFORMER_UNSUPPORTED.code(),
+            Code.MIXIN_DECLARATION_MISSING.code(),
+            Code.EVENT_LISTENER_UNRESOLVED.code(),
+            Code.CLIENT_HOOK_UNRESOLVED.code(),
+            Code.MIXIN_CLASS_BYTES_ABSENT.code(),
+            Code.REGISTRY_VALUE_CLASS_UNSUPPORTED.code(),
+            Code.REGISTRY_SLOT_UNSUPPORTED.code(),
+            Code.REGISTRY_UNMAPPED.code(),
+            Code.EVENT_UNMAPPED.code(),
+            Code.CLIENT_UNMAPPED.code(),
+            Code.MOD_CLASS_UNRESOLVED.code(),
+            Code.METADATA_KEY_UNSUPPORTED.code(),
+            Code.MC_VERSION_UNDECLARED.code(),
+            Code.MULTI_MOD_ARTIFACT_UNSUPPORTED.code());
 
     private static final Set<String> ALL;
 

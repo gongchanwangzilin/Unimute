@@ -22,11 +22,19 @@
     },
     "sourceLoader": {
       "description": "来源加载器。转换后不再参与运行，仅用于溯源与审计。",
-      "enum": ["FABRIC", "FORGE", "NEOFORGE"]
+      "enum": [
+        "FABRIC",
+        "FORGE",
+        "NEOFORGE"
+      ]
     },
     "side": {
       "description": "模组声明的侧别。字段缺失等价于 BOTH，对应 Fabric 的 environment=\"*\" 与 NeoForge @Mod 不带 dist；CLIENT / SERVER 是来源声明的单侧可见。侧别只是声明，是否生效由预检按宿主侧别判定。",
-      "enum": ["CLIENT", "SERVER", "BOTH"]
+      "enum": [
+        "CLIENT",
+        "SERVER",
+        "BOTH"
+      ]
     },
     "artifact": {
       "$ref": "#/$defs/artifact"
@@ -37,25 +45,33 @@
     "entrypoints": {
       "description": "入口点。按 slot 序号、类名、方法名排序后写入。",
       "type": "array",
-      "items": { "$ref": "#/$defs/entrypoint" },
+      "items": {
+        "$ref": "#/$defs/entrypoint"
+      },
       "uniqueItems": true
     },
     "mixins": {
       "description": "Mixin 配置。按 configId 排序后写入。",
       "type": "array",
-      "items": { "$ref": "#/$defs/mixinConfig" },
+      "items": {
+        "$ref": "#/$defs/mixinConfig"
+      },
       "uniqueItems": true
     },
     "dependencies": {
       "description": "依赖声明。按 modId、kind 排序后写入。",
       "type": "array",
-      "items": { "$ref": "#/$defs/dependency" },
+      "items": {
+        "$ref": "#/$defs/dependency"
+      },
       "uniqueItems": true
     },
     "unmappedDeclarations": {
       "description": "已识别但 v1 无法转换的声明。非空即拒绝加载（CLS-006），因此可加载的中间表示必须为空数组。",
       "type": "array",
-      "items": { "$ref": "#/$defs/unmapped" },
+      "items": {
+        "$ref": "#/$defs/unmapped"
+      },
       "uniqueItems": true,
       "maxItems": 0
     }
@@ -65,7 +81,11 @@
       "description": "来源制品标识。用内容哈希代替路径与时间戳，保证确定性。",
       "type": "object",
       "additionalProperties": false,
-      "required": ["fileName", "sha256", "sizeBytes"],
+      "required": [
+        "fileName",
+        "sha256",
+        "sizeBytes"
+      ],
       "properties": {
         "fileName": {
           "description": "制品文件名（不含目录，杜绝绝对路径）。",
@@ -88,7 +108,10 @@
       "description": "模组身份。",
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "version"],
+      "required": [
+        "id",
+        "version"
+      ],
       "properties": {
         "id": {
           "description": "模组标识（沿用来源加载器的命名空间规则）。",
@@ -102,7 +125,100 @@
         },
         "name": {
           "description": "展示名（可选，无行为语义）。",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provides": {
+          "description": "别名供货声明（fabric.mod.json 的 provides）。这是生效字段：依赖解析按它判「某个 REQUIRED 是否被满足」，不是台账。唯一提供者时按供货者声明的名字作答；同一标识被两个不同制品以真名声明时由装配层判冲突并拒绝。没有 provides 的制品此处为空数组。",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "modId"
+            ],
+            "properties": {
+              "modId": {
+                "description": "本制品声明自己提供的模组标识。",
+                "type": "string",
+                "pattern": "^[a-z0-9_-]{2,64}$"
+              },
+              "origin": {
+                "$ref": "#/$defs/origin"
+              }
+            }
+          }
+        },
+        "accessWideners": {
+          "description": "访问扩宽声明（Access Widener）。这是生效字段：宿主类加载器据此放宽访问，不是台账。v1 只对 MC 类与可解析成员生效；指向非 MC 类或索引查不到的成员时按能力缺口拒绝并写明具体理由。",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "entry",
+              "declarations"
+            ],
+            "properties": {
+              "entry": {
+                "description": "访问扩宽文件在制品内的条目路径",
+                "type": "string",
+                "minLength": 1
+              },
+              "origin": {
+                "$ref": "#/$defs/origin"
+              },
+              "declarations": {
+                "description": "逐条扩宽声明，按 kind、target、modifier 排序；一行 AW 对应一条。",
+                "type": "array",
+                "uniqueItems": true,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "modifier",
+                    "kind",
+                    "target"
+                  ],
+                  "properties": {
+                    "modifier": {
+                      "description": "扩宽方式：accessible 放宽可见性、extendable 允许继承、mutable 允许改写 final。",
+                      "enum": [
+                        "ACCESSIBLE",
+                        "EXTENDABLE",
+                        "MUTABLE"
+                      ]
+                    },
+                    "kind": {
+                      "description": "被扩宽的对象类别。",
+                      "enum": [
+                        "CLASS",
+                        "METHOD",
+                        "FIELD"
+                      ]
+                    },
+                    "target": {
+                      "description": "目标：类全限定名，或 类#成员（方法带描述符）。",
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "ignoredKeys": {
+          "description": "模组级元数据里已识别、但对 UMIR v1 语义无影响的键（展示字段、ApiStatus 标注这类），按字典序留痕。与 /mixinConfig/ignoredKeys 分工不同：那条记 Mixin 配置键，这条记模组元数据键。",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
         }
       }
     },
@@ -110,11 +226,19 @@
       "description": "溯源。每个派生元素必须能指回制品内的原始声明。",
       "type": "object",
       "additionalProperties": false,
-      "required": ["loader", "path", "pointer"],
+      "required": [
+        "loader",
+        "path",
+        "pointer"
+      ],
       "properties": {
         "loader": {
           "description": "来源加载器类型。",
-          "enum": ["FABRIC", "FORGE", "NEOFORGE"]
+          "enum": [
+            "FABRIC",
+            "FORGE",
+            "NEOFORGE"
+          ]
         },
         "path": {
           "description": "制品内文件路径，例如 fabric.mod.json。",
@@ -132,11 +256,23 @@
       "description": "归一化后的入口点：来源接口被展开成显式的 类 + 方法 + 描述符。",
       "type": "object",
       "additionalProperties": false,
-      "required": ["slot", "className", "methodName", "descriptor", "classEntry", "origin"],
+      "required": [
+        "slot",
+        "className",
+        "methodName",
+        "descriptor",
+        "classEntry",
+        "origin"
+      ],
       "properties": {
         "slot": {
           "description": "我们定义的入口点插槽，与来源加载器的键无关。",
-          "enum": ["PRE_LAUNCH", "INIT", "CLIENT_INIT", "SERVER_INIT"]
+          "enum": [
+            "PRE_LAUNCH",
+            "INIT",
+            "CLIENT_INIT",
+            "SERVER_INIT"
+          ]
         },
         "className": {
           "description": "入口点类全限定名。",
@@ -155,7 +291,10 @@
         },
         "sourceInterface": {
           "description": "来源加载器要求实现的接口，仅溯源用。",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "classEntry": {
           "description": "入口点类在制品内的条目路径。",
@@ -164,6 +303,32 @@
         },
         "origin": {
           "$ref": "#/$defs/origin"
+        },
+        "methodReference": {
+          "description": "入口点写成 Class::method 时的方法引用描述：静态还是实例调用，以及 JVM 描述符。缺失表示入口点按 sourceInterface 契约解析。",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "descriptor"
+          ],
+          "properties": {
+            "kind": {
+              "description": "调用形态：静态方法直接调用，实例方法先取单例再调用。",
+              "enum": [
+                "STATIC",
+                "INSTANCE"
+              ]
+            },
+            "descriptor": {
+              "description": "JVM 方法描述符，例如 (Lnet/minecraft/client/MinecraftClient;)V",
+              "type": "string",
+              "pattern": "^\\(.*\\).+$"
+            }
+          }
         }
       }
     },
@@ -171,7 +336,12 @@
       "description": "一个注入目标：宿主侧类 + 成员 + 策略。",
       "type": "object",
       "additionalProperties": false,
-      "required": ["targetClass", "member", "strategy", "origin"],
+      "required": [
+        "targetClass",
+        "member",
+        "strategy",
+        "origin"
+      ],
       "properties": {
         "targetClass": {
           "description": "被注入类的全限定名。",
@@ -185,10 +355,36 @@
         },
         "strategy": {
           "description": "注入策略；OVERWRITE 为排他策略，参与冲突判定。",
-          "enum": ["OVERWRITE", "INJECT", "REDIRECT", "MODIFY_ARG", "MODIFY_VARIABLE", "ACCESSOR", "INVOKER"]
+          "enum": [
+            "OVERWRITE",
+            "INJECT",
+            "REDIRECT",
+            "MODIFY_ARG",
+            "MODIFY_VARIABLE",
+            "ACCESSOR",
+            "INVOKER"
+          ]
         },
         "origin": {
           "$ref": "#/$defs/origin"
+        },
+        "slice": {
+          "$ref": "#/$defs/slice"
+        },
+        "memberNamespace": {
+          "description": "选择器里那个成员名的命名空间。UNKNOWN 是合法值（写了但判不出来——保留原文，下游据此拒绝或降级）；null 只表示『没写』。两者不能合并：前者是可复核的证据，后者是缺席。当前实现里 InjectionTarget.memberNamespace 是非空字段，因此实际输出总是五个枚举值之一——schema 这里留 null 是为了让『缺席』在将来可表达，不表示现在会产出 null。",
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "INTERMEDIARY",
+            "SRG",
+            "MOJMAP",
+            "MOD_OWN",
+            "UNKNOWN",
+            null
+          ]
         }
       }
     },
@@ -196,7 +392,13 @@
       "description": "一个 Mixin 类及其全部注入目标。",
       "type": "object",
       "additionalProperties": false,
-      "required": ["className", "classEntry", "side", "injectionTargets", "origin"],
+      "required": [
+        "className",
+        "classEntry",
+        "side",
+        "injectionTargets",
+        "origin"
+      ],
       "properties": {
         "className": {
           "description": "Mixin 类全限定名。",
@@ -210,16 +412,35 @@
         },
         "side": {
           "description": "该类生效的侧别：Mixin 配置里 client/server 清单带来的单侧可见性，与 fabric.mod.json#/mixins 对象形式 environment 的交集；没有单侧声明时为 BOTH。它只约束这一类，不改变模组级 /side。",
-          "enum": ["CLIENT", "SERVER", "BOTH"]
+          "enum": [
+            "CLIENT",
+            "SERVER",
+            "BOTH"
+          ]
         },
         "injectionTargets": {
           "description": "按 targetClass、member、strategy 排序。",
           "type": "array",
-          "items": { "$ref": "#/$defs/injectionTarget" },
+          "items": {
+            "$ref": "#/$defs/injectionTarget"
+          },
           "uniqueItems": true
         },
         "origin": {
           "$ref": "#/$defs/origin"
+        },
+        "optional": {
+          "description": "Mixin 类是否以 @Pseudo 声明为可选目标：目标类缺失时允许跳过，而不是判成加载失败。",
+          "type": "boolean"
+        },
+        "shadowMembers": {
+          "description": "@Shadow 声明的被目标类成员（name+descriptor），只承载声明，不实现运行期语义（运行期语义属注入层）。按成员名字典序写入。",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
         }
       }
     },
@@ -227,7 +448,14 @@
       "description": "一个 Mixin 配置文件。",
       "type": "object",
       "additionalProperties": false,
-      "required": ["configId", "configEntry", "packageName", "required", "mixins", "origin"],
+      "required": [
+        "configId",
+        "configEntry",
+        "packageName",
+        "required",
+        "mixins",
+        "origin"
+      ],
       "properties": {
         "configId": {
           "description": "配置标识（v1 内等于制品内路径）。",
@@ -251,13 +479,18 @@
         "ignoredKeys": {
           "description": "已识别但对 UMIR v1 语义无影响的 Mixin 配置键（按字典序，用于留痕而不是静默丢弃）。",
           "type": "array",
-          "items": { "type": "string", "minLength": 1 },
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
           "uniqueItems": true
         },
         "mixins": {
           "description": "该配置下的 Mixin 类，按类名排序。",
           "type": "array",
-          "items": { "$ref": "#/$defs/mixinClass" },
+          "items": {
+            "$ref": "#/$defs/mixinClass"
+          },
           "uniqueItems": true
         },
         "origin": {
@@ -269,7 +502,11 @@
       "description": "一条依赖声明。v1 原样保留版本范围，不做语义解释。",
       "type": "object",
       "additionalProperties": false,
-      "required": ["modId", "kind", "origin"],
+      "required": [
+        "modId",
+        "kind",
+        "origin"
+      ],
       "properties": {
         "modId": {
           "description": "被依赖的模组/模块标识。",
@@ -278,11 +515,20 @@
         },
         "kind": {
           "description": "依赖性质。",
-          "enum": ["REQUIRED", "RECOMMENDS", "SUGGESTS", "BREAKS", "CONFLICTS"]
+          "enum": [
+            "REQUIRED",
+            "RECOMMENDS",
+            "SUGGESTS",
+            "BREAKS",
+            "CONFLICTS"
+          ]
         },
         "versionRange": {
           "description": "版本范围原串；来源未给定时为 null。",
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "origin": {
           "$ref": "#/$defs/origin"
@@ -293,7 +539,11 @@
       "description": "一条无法转换的声明。存在即意味着转换不完整。",
       "type": "object",
       "additionalProperties": false,
-      "required": ["declaration", "pointer", "reason"],
+      "required": [
+        "declaration",
+        "pointer",
+        "reason"
+      ],
       "properties": {
         "declaration": {
           "description": "被识别但未映射的声明名。",
@@ -309,6 +559,73 @@
           "description": "为什么无法映射（必须具体，不得为“不支持”这类空泛表述）。",
           "type": "string",
           "minLength": 8
+        }
+      }
+    },
+    "sliceAt": {
+      "description": "@At 的一个形态：kind 决定怎么找落点，target 是该落点的成员（INVOKE/FIELD 时使用），ordinal 是在同名候选里取第几个（没写时为 -1），args 承载 CONSTANT 这类需要额外参数才看得清的形态。",
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "target",
+        "ordinal",
+        "args"
+      ],
+      "properties": {
+        "kind": {
+          "description": "落点类型；UNRECOGNIZED 表示我们不解释这个 @At 形态，调用方必须拒绝而不是当成没写。",
+          "enum": [
+            "INVOKE",
+            "FIELD",
+            "NEW",
+            "INSTANTIATE",
+            "CONSTANT",
+            "JUMP",
+            "UNRECOGNIZED"
+          ]
+        },
+        "target": {
+          "description": "落点成员；非 INVOKE/FIELD 形态可为 null，UNRECOGNIZED 时必须非空（保留原始写法供拒绝理由引用）。",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ordinal": {
+          "description": "同名候选里取第几个；-1 表示注解没写、按缺省。",
+          "type": "integer",
+          "minimum": -1
+        },
+        "args": {
+          "description": "额外参数（CONSTANT 的常量文本等），按声明顺序。",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "slice": {
+      "description": "@Slice 窗口：由起止两个 @At 界定。null 表示模组没写 slice（按注解缺省取全方法范围）；非 null 但 from/to 里含 UNRECOGNIZED 表示写了我们不解释的形态，调用方必须拒绝——把它当成没写会注到错误位置。两者都没有的 Slice 不合法，用 null 表示没写。",
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to"
+      ],
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/sliceAt"
+        },
+        "to": {
+          "$ref": "#/$defs/sliceAt"
         }
       }
     }

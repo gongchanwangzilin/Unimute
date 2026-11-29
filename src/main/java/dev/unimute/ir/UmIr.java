@@ -44,6 +44,24 @@ public final class UmIr {
 
     public enum InjectionStrategy { OVERWRITE, INJECT, REDIRECT, MODIFY_ARG, MODIFY_VARIABLE, ACCESSOR, INVOKER }
 
+    /** 入口点写成 {@code Class::method} 时的调用形态。 */
+    public enum MethodReferenceKind { STATIC, INSTANCE }
+
+    /**
+     * {@code @Slice} 里一个 {@code @At} 的形态。
+     *
+     * <p>{@link #UNRECOGNIZED} 是**必须存在的**：注解里写了我们还不解释的 {@code @At}（新版本新加的
+     * value、第三方注入点的自定义形态），这类不能和「没写 slice」塌成同一种空值——前者要显式拒绝，
+     * 后者才是正常情形。
+     */
+    public enum SliceAtKind { INVOKE, FIELD, NEW, INSTANTIATE, CONSTANT, JUMP, UNRECOGNIZED }
+
+    /** 访问放宽的方式：{@code accessible} 放宽可见性、{@code extendable} 允许继承、{@code mutable} 允许改写 final。 */
+    public enum AccessModifier { ACCESSIBLE, EXTENDABLE, MUTABLE }
+
+    /** 访问放宽作用的目标种类。 */
+    public enum AccessTargetKind { CLASS, METHOD, FIELD }
+
     /** 溯源：来源加载器、制品内路径、定位指针（JSON 指针或字节码位置）。 */
     public record Origin(String loader, String path, String pointer) {
         public Origin {
@@ -66,13 +84,79 @@ public final class UmIr {
         }
     }
 
-    public record Identity(String id, String version, String name) {
-        public Identity {
-            requireText(id, "mod.id");
-            requireText(version, "mod.version");
+    /**
+     * 入口点的 {@code Class::method} 引用形态。
+     *
+     * @param kind       {@code STATIC} 直接调用静态方法；{@code INSTANCE} 需要接收者
+     * @param descriptor 被引用方法的 JVM 描述符，缺了就无法定位到唯一方法
+     */
+    public record MethodReference(MethodReferenceKind kind, String descriptor) {
+        public MethodReference {
+            Objects.requireNonNull(kind, "entrypoint.methodReference.kind");
+            requireDescriptor(descriptor, "entrypoint.methodReference.descriptor");
         }
     }
 
+    /** 一条访问放宽声明：把 {@code target}（全限定类名，或 {@code 类#成员名}）的 {@code modifier} 放宽。 */
+    public record AccessWidenerDeclaration(AccessModifier modifier, AccessTargetKind kind, String target) {
+        public AccessWidenerDeclaration {
+            Objects.requireNonNull(modifier, "accessWidener.declaration.modifier");
+            Objects.requireNonNull(kind, "accessWidener.declaration.kind");
+            requireText(target, "accessWidener.declaration.target");
+        }
+    }
+
+    /**
+     * 一个 access widener 文件里**生效**的声明。这条是给宿主用的，不是文件级记账：
+     * 类加载器要据此逐条放宽访问，所以每条都带 {@code kind} 与 {@code target}。
+     *
+     * @param entry        该文件在制品内的条目路径
+     * @param origin       溯源；来源没写来源信息时为 null
+     * @param declarations 逐条声明，去重后按 {@code kind → target → modifier} 固定排序
+     */
+    public record AccessWidener(String entry, Origin origin, List<AccessWidenerDeclaration> declarations) {
+        public AccessWidener {
+            requireText(entry, "accessWidener.entry");
+            declarations = sortedDeclarations(
+                    List.copyOf(Objects.requireNonNull(declarations, "accessWidener.declarations")));
+        }
+
+        public AccessWidener(String entry, List<AccessWidenerDeclaration> declarations) {
+            this(entry, null, declarations);
+        }
+    }
+
+    /**
+     * 模组标识与模组级声明。
+     *
+     * @param accessWideners 生效的访问放宽声明，按 {@code entry} 排序
+     * @param ignoredKeys    模组元数据里已识别但对 v1 语义无影响的键，按字典序留痕，避免静默丢弃
+     */
+    public record Identity(
+            String id,
+            String version,
+            String name,
+            List<AccessWidener> accessWideners,
+            List<String> ignoredKeys) {
+        public Identity {
+            requireText(id, "mod.id");
+            requireText(version, "mod.version");
+            accessWideners = sortedWideners(Objects.requireNonNull(accessWideners, "mod.accessWideners"));
+            ignoredKeys = sortedKeys(Objects.requireNonNull(ignoredKeys, "mod.ignoredKeys"), "mod.ignoredKeys");
+        }
+
+        /** 不带模组级放宽与留痕键的便捷构造。 */
+        public Identity(String id, String version, String name) {
+            this(id, version, name, List.of(), List.of());
+        }
+    }
+
+    /**
+     * 一个入口点。
+     *
+     * @param methodReference 写成 {@code Class::method} 时的引用形态；为 null 表示入口点按
+     *                        {@code sourceInterface} 的约定寻找，两者都没有才算证据不足
+     */
     public record Entrypoint(
             Slot slot,
             String className,
@@ -80,7 +164,8 @@ public final class UmIr {
             String descriptor,
             String sourceInterface,
             String classEntry,
-            Origin origin) {
+            Origin origin,
+            MethodReference methodReference) {
         public Entrypoint {
             Objects.requireNonNull(slot, "entrypoint.slot");
             requireText(className, "entrypoint.className");
@@ -89,14 +174,112 @@ public final class UmIr {
             requireText(classEntry, "entrypoint.classEntry");
             Objects.requireNonNull(origin, "entrypoint.origin");
         }
+
+        /** 不带 {@code Class::method} 引用形态的便捷构造。 */
+        public Entrypoint(
+                Slot slot,
+                String className,
+                String methodName,
+                String descriptor,
+                String sourceInterface,
+                String classEntry,
+                Origin origin) {
+            this(slot, className, methodName, descriptor, sourceInterface, classEntry, origin, null);
+        }
     }
 
-    public record InjectionTarget(String targetClass, String member, InjectionStrategy strategy, Origin origin) {
+    /**
+     * 一个 {@code @At}：{@code kind} 决定怎么找落点，{@code target} 是那个落点的成员（{@code INVOKE}/{@code FIELD}
+     * 时用），{@code ordinal} 是在同名候选里取第几个（没写时为 {@code -1}，表示按注解缺省），{@code args}
+     * 承载 {@code CONSTANT} 这类需要额外参数看形态。
+     */
+    public record SliceAt(SliceAtKind kind, String target, int ordinal, List<String> args) {
+        public SliceAt {
+            Objects.requireNonNull(kind, "slice.at.kind");
+            args = List.copyOf(Objects.requireNonNull(args, "slice.at.args"));
+            if (kind == SliceAtKind.UNRECOGNIZED) {
+                requireText(target, "slice.at.target");
+            }
+            if (ordinal < -1) {
+                throw new IllegalArgumentException("slice.at.ordinal 不得小于 -1（-1 表示没写）: " + ordinal);
+            }
+        }
+
+        /** 只要形态、不关心 arg 的便捷构造。 */
+        public SliceAt(SliceAtKind kind, String target, int ordinal) {
+            this(kind, target, ordinal, List.of());
+        }
+    }
+
+    /**
+     * {@code @Slice}：注入落点的窗口，由起止两个 {@code @At} 界定。
+     *
+     * <p><b>「没写 slice」与「写了但不认」是两件事</b>：前者是 {@code InjectionTarget.slice() == null}，
+     * 正常情形；后者是这里的某个 {@link SliceAt#kind()} 为 {@link SliceAtKind#UNRECOGNIZED}，
+     * 调用方必须据此显式拒绝（能力缺口），不许当成没写而按全方法注入——那会注到错误的位置。
+     */
+    public record Slice(SliceAt from, SliceAt to) {
+        public Slice {
+            if (from == null && to == null) {
+                throw new IllegalArgumentException("slice 至少要有 from 或 to；两者都没有就是没写 slice，用 null 表示");
+            }
+        }
+
+        /** 是否含我们不解释的 {@code @At} 形态：调用方据此拒绝，不许当没写。 */
+        public boolean hasUnrecognized() {
+            return (from != null && from.kind() == SliceAtKind.UNRECOGNIZED)
+                    || (to != null && to.kind() == SliceAtKind.UNRECOGNIZED);
+        }
+    }
+
+    /**
+     * 一个注入目标。
+     *
+     * @param slice {@code @Slice} 窗口；为 null 表示没写 slice（按注解缺省全方法范围）。
+     *              写了但含不解释的 {@code @At} 形态时非空且 {@link Slice#hasUnrecognized()} 为真，调用方必须拒绝
+     */
+    /**
+     * 成员名所属的命名空间。
+     *
+     * <p>为什么必须有这一列：Fabric 侧 refmap 产出 intermediary，Forge 侧产出 SRG（{@code m_267606_}），
+     * 宿主索引是 mojmap。**投影要先知道名字属于谁**，靠形态猜会把 {@code create$foo} 这种模组自有前缀
+     * 误当成宿主成员去查。
+     *
+     * <p>{@link #UNKNOWN} 是合法值：写了名字、但我们判不出它的命名空间。它与「没写」不是一回事——
+     * 后者在我们这里根本不存在这个槽位，前者是明确记录了「判不出来」这个事实。
+     */
+    public enum MemberNamespace {
+        INTERMEDIARY,
+        SRG,
+        MOJMAP,
+        MOD_OWN,
+        UNKNOWN
+    }
+
+    public record InjectionTarget(
+            String targetClass,
+            String member,
+            InjectionStrategy strategy,
+            Origin origin,
+            Slice slice,
+            MemberNamespace memberNamespace) {
         public InjectionTarget {
             requireText(targetClass, "injectionTarget.targetClass");
             requireText(member, "injectionTarget.member");
             Objects.requireNonNull(strategy, "injectionTarget.strategy");
             Objects.requireNonNull(origin, "injectionTarget.origin");
+            Objects.requireNonNull(memberNamespace, "injectionTarget.memberNamespace");
+        }
+
+        /** 不带 {@code @Slice} 的便捷构造；命名空间未判时落 {@link MemberNamespace#UNKNOWN}，不是「没有这个信息」。 */
+        public InjectionTarget(String targetClass, String member, InjectionStrategy strategy, Origin origin) {
+            this(targetClass, member, strategy, origin, null, MemberNamespace.UNKNOWN);
+        }
+
+        /** 带 {@code @Slice}、未判命名空间的便捷构造。 */
+        public InjectionTarget(
+                String targetClass, String member, InjectionStrategy strategy, Origin origin, Slice slice) {
+            this(targetClass, member, strategy, origin, slice, MemberNamespace.UNKNOWN);
         }
     }
 
@@ -113,18 +296,32 @@ public final class UmIr {
             String classEntry,
             Side side,
             List<InjectionTarget> injectionTargets,
-            Origin origin) {
+            Origin origin,
+            boolean optional,
+            List<String> shadowMembers) {
         public MixinClass {
             requireText(className, "mixinClass.className");
             requireText(classEntry, "mixinClass.classEntry");
             side = side == null ? Side.BOTH : side;
             injectionTargets = List.copyOf(Objects.requireNonNull(injectionTargets, "mixinClass.injectionTargets"));
             Objects.requireNonNull(origin, "mixinClass.origin");
+            shadowMembers =
+                    sortedKeys(Objects.requireNonNull(shadowMembers, "mixinClass.shadowMembers"), "mixinClass.shadowMembers");
+        }
+
+        /** 不带 {@code @Pseudo} 标记与 {@code @Shadow} 声明的便捷构造。 */
+        public MixinClass(
+                String className,
+                String classEntry,
+                Side side,
+                List<InjectionTarget> injectionTargets,
+                Origin origin) {
+            this(className, classEntry, side, injectionTargets, origin, false, List.of());
         }
 
         /** 不带类级侧别声明的便捷构造：等价于 {@code side=BOTH}。 */
         public MixinClass(String className, String classEntry, List<InjectionTarget> injectionTargets, Origin origin) {
-            this(className, classEntry, Side.BOTH, injectionTargets, origin);
+            this(className, classEntry, Side.BOTH, injectionTargets, origin, false, List.of());
         }
     }
 
@@ -222,6 +419,40 @@ public final class UmIr {
             unmappedDeclarations =
                     List.copyOf(Objects.requireNonNull(unmappedDeclarations, "unmappedDeclarations"));
         }
+    }
+
+    /** JVM 方法描述符：{@code (...)} 之后必须还有返回类型，否则定位不到唯一方法。 */
+    private static void requireDescriptor(String value, String field) {
+        requireText(value, field);
+        if (!value.matches("\\(.*\\).+")) {
+            throw new IllegalArgumentException("UMIR 描述符必须形如 (参数)返回类型: " + field + " = " + value);
+        }
+    }
+
+    /** 去重并按字典序固定排序；空串一律拒绝（schema 里这些数组的元素都有 minLength 1）。 */
+    private static List<String> sortedKeys(List<String> keys, String field) {
+        java.util.TreeSet<String> sorted = new java.util.TreeSet<>();
+        for (String key : keys) {
+            requireText(key, field);
+            sorted.add(key);
+        }
+        return List.copyOf(sorted);
+    }
+
+    /** 逐条放宽声明去重后按 {@code kind → target → modifier} 固定排序，保证输出与调度无关。 */
+    private static List<AccessWidenerDeclaration> sortedDeclarations(List<AccessWidenerDeclaration> declarations) {
+        java.util.TreeSet<AccessWidenerDeclaration> sorted = new java.util.TreeSet<>(
+                java.util.Comparator.comparing(AccessWidenerDeclaration::kind)
+                        .thenComparing(AccessWidenerDeclaration::target)
+                        .thenComparing(AccessWidenerDeclaration::modifier));
+        sorted.addAll(declarations);
+        return List.copyOf(sorted);
+    }
+
+    private static List<AccessWidener> sortedWideners(List<AccessWidener> wideners) {
+        List<AccessWidener> sorted = new java.util.ArrayList<>(wideners);
+        sorted.sort(java.util.Comparator.comparing(AccessWidener::entry));
+        return List.copyOf(sorted);
     }
 
     private static void requireText(String value, String field) {

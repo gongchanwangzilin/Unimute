@@ -32,9 +32,14 @@ import java.util.regex.Pattern;
  *   <li>{@code discouraged} —— 同时存在会退化但通常不崩，属于“软性不推荐共存” → {@link UmIr.DependencyKind#SUGGESTS}</li>
  * </ul>
  *
+ * <p>{@code type} 缺失时按旧的 Forge 布尔 {@code mandatory} 解释（{@code true} → {@code REQUIRED}，
+ * {@code false} → {@code RECOMMENDS}）：多加载器同源模组把同一份 {@code mods.toml} 同时交给两家用，
+ * 只在 {@code mandatory} 里表达强弱（Entity Model/Texture Features、ImmediatelyFast 的 NeoForge 制品都是这样）。
+ * 两个字段都在时必须一致，互相矛盾按元数据缺陷拒绝；两个都缺才是缺陷——那时没有任何依据判定依赖强弱。
+ *
  * <p>{@code ordering}、{@code side} 等字段携带行为语义（加载顺序、单侧限定），UMIR v1 没有等价表达，
  * 因此记 {@link FailureKind#LOADER_DEFECT} 并拒绝，而不是丢弃。块结构本身违反平台格式
- * （缺 modId 或 type、type 取值非法、版本范围不是字符串、行内缺 {@code =}、非法转义）记
+ * （缺 modId、缺依赖强弱、type 取值非法、版本范围不是字符串、行内缺 {@code =}、非法转义）记
  * {@link FailureKind#MOD_DEFECT}。非依赖块（{@code [[mixins]]}、{@code [[accessTransformers]]} 等）
  * 同样拒绝：本子集没有它们的语义，忽略等于静默丢弃声明。
  *
@@ -52,12 +57,13 @@ import java.util.regex.Pattern;
  * <p>支持的字面量形态：单行 basic（{@code "..."}，转义 {@code \" \\ \n \t \r}）、单行 literal（{@code '...'}）、
  * 多行 basic（{@code """..."""}）与多行 literal（{@code '''...'''}，多行 literal 内没有转义）。多行字符串按 TOML
  * 规范吞掉紧跟起始分隔符的那一个换行；收尾分隔符之后只允许空白与行尾注释。值之后的 {@code #} 注释被去掉，
- * 引号内的 {@code #} 保留。合法但不是字符串的标量（布尔/整数/浮点）单独成一种读取结果
+ * 引号内的 {@code #} 保留。合法但不是字符串的标量（布尔/整数/浮点/数组）单独成一种读取结果
  * （{@link Assignment.NonText}）：它们是合法 TOML，不能报成“格式错误”，但 UMIR v1 只承接字符串。
  *
  * <p>读取取值不做“要么值要么空”：{@link Assignment} 的每个失败分支都把原因带出来，拒绝记录因此能写清
- * 哪一个字符、第几行出了问题，而不是笼统的“无法解码”。内联数组/内联表/日期时间不在 v1 子集内，
- * 报成明确的未支持形态而不是猜一个结构。
+ * 哪一个字符、第几行出了问题，而不是笼统的“无法解码”。内联数组按结构读成非字符串字面量
+ * （{@link Assignment.ScalarType#ARRAY}，保留原始文本——{@code provides}、{@code accessTransformers}
+ * 就是这样写的）；内联表与日期时间不在 v1 子集内，报成明确的未支持形态而不是猜一个结构。
  */
 public final class NeoForgeModsToml {
 
@@ -105,10 +111,11 @@ public final class NeoForgeModsToml {
     /** 一条赋值的读取结果：字符串值、合法但非字符串的标量、键值对本身不成立、或键成立而取值读不出来。 */
     public sealed interface Assignment {
 
-        /** TOML 中标量字面量的种类（v1 只承接字符串，因此这两种一律不映射）。 */
+        /** TOML 里合法但不是字符串的字面量种类（v1 只承接字符串，因此这些一律不映射）。 */
         enum ScalarType {
             BOOLEAN("布尔"),
-            NUMBER("数字");
+            NUMBER("数字"),
+            ARRAY("数组");
 
             private final String label;
 
@@ -329,7 +336,7 @@ public final class NeoForgeModsToml {
                     return;
                 }
                 if ("mandatory".equals(nonText.key()) && nonText.type() == Assignment.ScalarType.BOOLEAN) {
-                    assignMandatoryBoolean(declaration(block, nonText.key()), nonText.literal(), pointer, unmapped);
+                    assignMandatoryBoolean(block, nonText.literal(), pointer);
                     return;
                 }
                 String problem = "字段 " + nonText.key() + " 的取值 " + nonText.literal() + " 是 TOML "
@@ -395,12 +402,25 @@ public final class NeoForgeModsToml {
                 FailureKind.LOADER_DEFECT));
     }
 
-    private void assignMandatoryBoolean(String declaration, String value, String pointer, List<Unmapped> unmapped) {
-        unmapped.add(new Unmapped(
-                declaration,
-                pointer,
-                "Forge 布尔形式 mandatory=" + value + " 与 NeoForge type 枚举语义不同（false 没有任何 UMIR 对应），v1 不做推断",
-                FailureKind.LOADER_DEFECT));
+    /**
+     * 旧的 Forge 布尔写法 {@code mandatory=true/false}。
+     *
+     * <p>NeoForge 1.21 的元数据规范里 {@code type} 是必填，但多加载器同源模组把同一份 {@code mods.toml}
+     * 同时交给两家用（Entity Model/Texture Features、ImmediatelyFast 的真实 NeoForge 制品都只写
+     * {@code mandatory}），NeoForge 侧的读取器对缺失的 {@code type} 退回旧的布尔语义。我们做同一件事：
+     * {@code mandatory=true} → {@link UmIr.DependencyKind#REQUIRED}，{@code false} →
+     * {@link UmIr.DependencyKind#RECOMMENDS}。两个字段都在时必须一致，互相矛盾按元数据缺陷拒绝。
+     */
+    private void assignMandatoryBoolean(Block block, String value, String pointer) {
+        block.mandatory = Boolean.valueOf(value);
+    }
+
+    /**
+     * 依赖种类是否要求被依赖方存在：{@code REQUIRED} 与 {@code BREAKS} 只在对方存在时成立，
+     * 对应旧的 {@code mandatory=true}；{@code RECOMMENDS} 与 {@code SUGGESTS} 允许对方缺席。
+     */
+    private static boolean requiresPresence(UmIr.DependencyKind kind) {
+        return kind == UmIr.DependencyKind.REQUIRED || kind == UmIr.DependencyKind.BREAKS;
     }
 
     private void flush(Block block, List<DependencyDeclaration> mapped, List<Unmapped> unmapped) {
@@ -410,11 +430,23 @@ public final class NeoForgeModsToml {
         if (block.modId == null || block.modId.isBlank()) {
             defects.add("块内缺少 modId（NeoForge 要求每个 [[dependencies.<modid>]] 块声明 modId），无法确定被依赖方");
         }
-        UmIr.DependencyKind kind = block.type == null ? null : TYPES.get(block.type);
-        if (block.type == null) {
-            defects.add("块内缺少 type（NeoForge 要求 required/optional/incompatible/discouraged 之一）");
-        } else if (kind == null) {
-            defects.add("type=\"" + block.type + "\" 不在 NeoForge 允许的 required/optional/incompatible/discouraged 之内");
+        UmIr.DependencyKind fromType = block.type == null ? null : TYPES.get(block.type);
+        if (block.type != null && fromType == null) {
+            defects.add("type=\"" + block.type + "\" 不在允许的 required/optional/incompatible/discouraged 之内");
+        }
+        if (block.type == null && block.mandatory == null) {
+            defects.add("块内缺少依赖强弱：NeoForge 1.21 要求 type=required/optional/incompatible/discouraged，"
+                    + "多加载器共用的 toml 可以写旧的 Forge 布尔 mandatory=true/false；两者都没有就无法判定"
+                    + "这条依赖是硬依赖还是软依赖");
+        }
+        UmIr.DependencyKind kind = block.type != null
+                ? fromType
+                : (block.mandatory == null
+                        ? null
+                        : (block.mandatory ? UmIr.DependencyKind.REQUIRED : UmIr.DependencyKind.RECOMMENDS));
+        if (block.mandatory != null && fromType != null && block.mandatory != requiresPresence(fromType)) {
+            defects.add("mandatory=" + block.mandatory + " 与 type=\"" + block.type + "\" 互相矛盾："
+                    + "同一份元数据给出了两个相反的依赖强弱结论，无法判定该按哪一个");
         }
         if (defects.isEmpty()) {
             mapped.add(new DependencyDeclaration(
@@ -500,6 +532,9 @@ public final class NeoForgeModsToml {
         if (rest.startsWith("'")) {
             return readSingleLineLiteral(rest, key, startIndex);
         }
+        if (rest.startsWith("[")) {
+            return readArrayLiteral(lines, startIndex, rest, key);
+        }
         return readBareScalar(rest, key, startIndex);
     }
 
@@ -582,6 +617,214 @@ public final class NeoForgeModsToml {
 
     private static String trimLeadingNewline(String body) {
         return body.startsWith("\n") ? body.substring(1) : body;
+    }
+
+    /**
+     * TOML 内联数组字面量：{@code ["a", "b"]}，允许跨行、行内注释、元素间空白与尾逗号。
+     *
+     * <p>为什么要读它而不是报「取值无法读取」：{@code provides = ["indium"]}、
+     * {@code accessTransformers = ["META-INF/accesstransformer.cfg"]} 都是<b>合法</b>声明，
+     * 把合法声明说成「读不出来」等于把我们的能力缺口记到制品头上。这里只判定数组结构，产出
+     * {@link Assignment.NonText}（{@link Assignment.ScalarType#ARRAY}，保留原始字面量），
+     * 由转换器按自己的白名单决定承载还是留痕。
+     *
+     * <p>结构违规仍然报 {@link Assignment.MalformedValue}：缺少收尾 {@code ']'}、字符串没有收尾引号、
+     * 空元素、元素之间缺逗号、元素后还有多余内容。
+     */
+    private static Read readArrayLiteral(List<String> lines, int startIndex, String rest, String key) {
+        StringBuilder text = new StringBuilder();
+        for (int index = startIndex; index < lines.size(); index++) {
+            if (index > startIndex) {
+                text.append('\n');
+            }
+            text.append(lines.get(index));
+        }
+        int offset = lines.get(startIndex).length() - rest.length();
+        char quote = 0;
+        int depth = 0;
+        int position = offset;
+        int end = -1;
+        while (position < text.length()) {
+            char current = text.charAt(position);
+            if (quote != 0) {
+                if (current == '\\' && quote == '"') {
+                    position += 2;
+                    continue;
+                }
+                if (current == quote) {
+                    quote = 0;
+                }
+                position++;
+                continue;
+            }
+            if (current == '#') {
+                int newline = text.indexOf("\n", position);
+                position = newline < 0 ? text.length() : newline;
+                continue;
+            }
+            if (current == '"' || current == '\'') {
+                quote = current;
+                position++;
+                continue;
+            }
+            if (current == '[' || current == '{') {
+                depth++;
+                position++;
+                continue;
+            }
+            if (current == ']' || current == '}') {
+                depth--;
+                if (depth == 0) {
+                    end = position;
+                    position++;
+                    break;
+                }
+                if (depth < 0) {
+                    return new Read(
+                            new Assignment.MalformedValue(key, "数组字面量 " + rest.strip() + " 的括号不配对"), startIndex);
+                }
+                position++;
+                continue;
+            }
+            position++;
+        }
+        if (end < 0) {
+            return new Read(
+                    new Assignment.MalformedValue(
+                            key,
+                            (quote == 0
+                                            ? "数组字面量 " + rest.strip() + " 缺少收尾 ']'"
+                                            : "数组元素里的字符串没有收尾引号")
+                                    + "（从第 " + (startIndex + 1) + " 行开始读到文件末尾仍未闭合）"),
+                    startIndex);
+        }
+        int lastIndex = startIndex;
+        for (int index = offset; index <= end; index++) {
+            if (text.charAt(index) == '\n') {
+                lastIndex++;
+            }
+        }
+        String literal = text.substring(offset, end + 1);
+        String tail = text.substring(end + 1);
+        int newline = tail.indexOf('\n');
+        String afterArray = newline < 0 ? tail : tail.substring(0, newline);
+        if (!isBlankOrComment(afterArray)) {
+            return new Read(
+                    new Assignment.MalformedValue(
+                            key, "数组字面量之后还有内容 " + afterArray.strip() + "，不是合法的 TOML 取值"),
+                    lastIndex);
+        }
+        String problem = arrayStructureProblem(literal);
+        if (problem != null) {
+            return new Read(new Assignment.MalformedValue(key, problem), lastIndex);
+        }
+        return new Read(new Assignment.NonText(key, literal, Assignment.ScalarType.ARRAY), lastIndex);
+    }
+
+    /**
+     * 数组元素结构检查：返回问题描述，{@code null} 表示结构成立。
+     *
+     * <p>只检查「元素的边界」——每个元素必须是一个可判定的单值（字符串、数字/布尔这类裸标量，
+     * 或嵌套的数组/内联表）。元素内部的语义不由语法层解释。
+     */
+    private static String arrayStructureProblem(String literal) {
+        String body = literal.substring(1, literal.length() - 1);
+        StringBuilder current = new StringBuilder();
+        char quote = 0;
+        int depth = 0;
+        java.util.List<String> pieces = new java.util.ArrayList<>();
+        for (int index = 0; index < body.length(); index++) {
+            char character = body.charAt(index);
+            if (quote != 0) {
+                current.append(character);
+                if (character == '\\' && quote == '"' && index + 1 < body.length()) {
+                    current.append(body.charAt(++index));
+                    continue;
+                }
+                if (character == quote) {
+                    quote = 0;
+                }
+                continue;
+            }
+            if (character == '#') {
+                int newline = body.indexOf('\n', index);
+                index = newline < 0 ? body.length() : newline;
+                continue;
+            }
+            if (character == '"' || character == '\'') {
+                quote = character;
+                current.append(character);
+                continue;
+            }
+            if (character == '[' || character == '{') {
+                depth++;
+                current.append(character);
+                continue;
+            }
+            if (character == ']' || character == '}') {
+                depth--;
+                current.append(character);
+                continue;
+            }
+            if (character == ',' && depth == 0) {
+                pieces.add(current.toString());
+                current.setLength(0);
+                continue;
+            }
+            current.append(character);
+        }
+        pieces.add(current.toString());
+        for (int index = 0; index < pieces.size(); index++) {
+            String piece = pieces.get(index).strip();
+            boolean last = index == pieces.size() - 1;
+            if (piece.isEmpty()) {
+                if (last) {
+                    continue;
+                }
+                return "数组里有空元素（第 " + (index + 1) + " 个',' 之前没有取值）";
+            }
+            if (!isSingleElement(piece)) {
+                return "数组元素 " + piece + " 不是可判定的单个取值（元素之间缺逗号，或元素后还有多余内容）";
+            }
+        }
+        return null;
+    }
+
+    private static boolean isSingleElement(String piece) {
+        char first = piece.charAt(0);
+        if (first == '"' || first == '\'') {
+            int close = first == '"' ? closingQuote(piece, '"') : piece.indexOf('\'', 1);
+            return close >= 0 && piece.substring(close + 1).isBlank();
+        }
+        if (first == '[' || first == '{') {
+            int depth = 0;
+            char quote = 0;
+            for (int index = 0; index < piece.length(); index++) {
+                char character = piece.charAt(index);
+                if (quote != 0) {
+                    if (character == '\\' && quote == '"') {
+                        index++;
+                        continue;
+                    }
+                    if (character == quote) {
+                        quote = 0;
+                    }
+                    continue;
+                }
+                if (character == '"' || character == '\'') {
+                    quote = character;
+                } else if (character == '[' || character == '{') {
+                    depth++;
+                } else if (character == ']' || character == '}') {
+                    depth--;
+                    if (depth == 0) {
+                        return piece.substring(index + 1).isBlank();
+                    }
+                }
+            }
+            return false;
+        }
+        return piece.chars().noneMatch(Character::isWhitespace);
     }
 
     private static Read readBareScalar(String rest, String key, int startIndex) {
@@ -728,6 +971,7 @@ public final class NeoForgeModsToml {
         private int lastContentLine;
         private String modId;
         private String type;
+        private Boolean mandatory;
         private String versionRange;
 
         Block(String header, int index, int startLine) {

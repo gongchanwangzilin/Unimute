@@ -1,0 +1,206 @@
+package dev.unimute.convert;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Mixin 的 {@code refmap}：把混合类里写的<em>命名成员</em>换成宿主索引里的 intermediary 成员。
+ *
+ * <h2>为什么必须消费它</h2>
+ *
+ * <p>refmap 格式是 {@code {"mappings": {"<mixin 类内部名>": {"<原名+描述符>": "L<class_xxx>;method_yyy(...)"}}}}。
+ * 以前这里把 {@code refmap} 放进「已识别但对 v1 无影响」的白名单，理由写的是「v1 已把解析后的名称写死」——
+ * 审查员在四件真实制品上核过，那句话不成立：sodium 36 条、lithium 209 条、iris 66 条、create 57 条注入目标
+ * 以命名成员下发，而宿主索引里只有 intermediary 名，于是解析率被压到 2–11%。
+ *
+ * <p>白名单的理由必须能被验证：这条理由验不过，就改成真的消费 refmap。
+ */
+public final class RefMap {
+
+    private static final String DEFAULT_TABLE = "named:intermediary";
+
+    /** 一个混合类自己的映射表：原名选择器 → {@code L<class>;member}。 */
+    private record Entry(String targetClass, String member) {}
+
+    private final Map<String, Map<String, Entry>> byMixinClass = new LinkedHashMap<>();
+    private final Map<MemberNamespace, Integer> namespaceCounts = new LinkedHashMap<>();
+
+    private RefMap() {}
+
+    /**
+     * 没有 {@code refmap} 键时按约定找文件名。
+     *
+     * <p>Forge / MixinGradle 的约定是「配置名去掉 {@code .mixins} 再加 {@code .refmap.json}」，
+     * create 就是这样：{@code create.mixins.json} 旁边放着 {@code create.refmap.json}，配置里一个字都不提。
+     * 只认声明不看约定，等于让这类制品的命名成员永远解析不到。
+     */
+    public static List<String> conventionalCandidates(String configEntry) {
+        String base = configEntry.endsWith(".json")
+                ? configEntry.substring(0, configEntry.length() - ".json".length())
+                : configEntry;
+        int slash = base.lastIndexOf('/');
+        String directory = slash < 0 ? "" : base.substring(0, slash + 1);
+        String name = slash < 0 ? base : base.substring(slash + 1);
+        List<String> candidates = new ArrayList<>();
+        if (name.endsWith(".mixins")) {
+            candidates.add(directory + name.substring(0, name.length() - ".mixins".length()) + ".refmap.json");
+        }
+        candidates.add(base + ".refmap.json");
+        if (name.startsWith("mixins.")) {
+            candidates.add(directory + "mixin." + name.substring("mixins.".length()) + ".json");
+        }
+        return List.copyOf(candidates);
+    }
+
+    /** 空表：制品没声明 refmap，或声明的文件不在制品里。 */
+    public static RefMap empty() {
+        return new RefMap();
+    }
+
+    /** 解析一份 refmap 文本；形态不对时返回空表（形态问题在别处报，这里不重复拒绝）。 */
+    public static RefMap parse(byte[] json) throws IOException {
+        JsonNode root = new ObjectMapper().readTree(json);
+        RefMap refMap = new RefMap();
+        JsonNode mappings = root.path("mappings");
+        if (!mappings.isObject()) {
+            return refMap;
+        }
+        JsonNode table = root.path("data").path(DEFAULT_TABLE);
+        boolean hasNamedTable = table.isObject();
+        for (Map.Entry<String, JsonNode> mixin : sorted(mappings)) {
+            Map<String, Entry> entries = new LinkedHashMap<>();
+            JsonNode named = hasNamedTable ? table.path(mixin.getKey()) : null;
+            for (Map.Entry<String, JsonNode> item : sorted(mixin.getValue())) {
+                JsonNode value = named != null && named.has(item.getKey()) ? named.get(item.getKey()) : item.getValue();
+                if (!value.isTextual()) {
+                    continue;
+                }
+                Entry entry = split(value.asText());
+                if (entry != null) {
+                    entries.put(item.getKey(), entry);
+                }
+            }
+            for (Entry entry : entries.values()) {
+                MemberNamespace space = MemberNamespace.classify(entry.member(), List.of());
+                refMap.namespaceCounts.merge(space, 1, Integer::sum);
+            }
+            if (!entries.isEmpty()) {
+                refMap.byMixinClass.put(mixin.getKey(), entries);
+            }
+        }
+        return refMap;
+    }
+
+    /**
+     * 表里有没有一条映射落在 {@link MemberNamespace#SRG}：Forge 制品的 refmap 就是这种。
+     *
+     * <p>我们没有 SRG↔intermediary 投影，所以这类表对我们暂时没有解析价值——转换层据此记一条
+     * 能力缺口，而不是把「命名空间对不上」说成「成员不存在」。
+     */
+    public boolean mapsToSrgOnly() {
+        int srg = namespaceCounts.getOrDefault(MemberNamespace.SRG, 0);
+        return srg > 0 && srg == namespaceCounts.values().stream().mapToInt(Integer::intValue).sum();
+    }
+
+    /** 是否有任何映射条目：制品声明了 refmap 却是空表时，下游要知道它没提供任何信息。 */
+    public boolean isEmpty() {
+        return byMixinClass.isEmpty();
+    }
+
+    /**
+     * 一次成员解析结果。
+     *
+     * @param member      intermediary 成员（{@code name(descriptor)} 或 {@code name:descriptor}）
+     * @param ownerClass  映射表声明的真实声明类（可能不是 {@code @Mixin} 写的那一层）；没给就是 {@code null}
+     */
+    public record Resolved(String member, String ownerClass, boolean wildcard, String prefix) {
+
+        /**
+         * {@code prefix} 是通配前缀（键去掉 {@code *}）；非通配时是空串。
+         *
+         * <p>用空串而不是 {@code null} 表示「没有前缀」：{@code null} 在这个类型里只留给
+         * 「没写」这一种含义（{@link #resolve} 返回 {@code null} 表示查不到），
+         * 两种含义混成一个值会让下游分不清「没有」和「不知道」。
+         */
+        public Resolved {
+            prefix = prefix == null ? "" : prefix;
+        }
+
+        /** 精确命中的便捷构造：没有通配。 */
+        public Resolved(String member, String ownerClass) {
+            this(member, ownerClass, false, "");
+        }
+    }
+
+    /**
+     * 在某个混合类的表里查一个选择器。
+     *
+     * <p>先按原样匹配（refmap 的键就是源码里写的形态）；原样没有时按「方法名 + 描述符同名」兜底：
+     * 一份 refmap 里同名方法重载到不同目标的概率远低于「我们引用时省略了参数名」。兜底只在<b>唯一</b>时成立，
+     * 多条候选一律视为查不到——猜错了会把注入挪到另一个方法。
+     */
+    public Resolved resolve(String mixinClassInternalName, String selector) {
+        // 没有这张表时取空表：查不到就是查不到，结论从下面的候选判定里自然得出，不做空分支早退。
+        Map<String, Entry> entries = byMixinClass.getOrDefault(mixinClassInternalName, Map.of());
+        Entry exact = entries.get(selector);
+        if (exact != null) {
+            // 键以 * 结尾是 Mixin 的前缀通配（"setupAnim*" 命中所有同前缀方法），
+            // 这个事实必须在返回里活下来：下游要据此记「多值入口缺口」，而不是当成成员不存在。
+            return new Resolved(
+                    exact.member(),
+                    exact.targetClass(),
+                    selector.endsWith("*"),
+                    selector.endsWith("*") ? selector.substring(0, selector.length() - 1) : "");
+        }
+        for (Map.Entry<String, Entry> item : entries.entrySet()) {
+            String key = item.getKey();
+            if (key.endsWith("*") && selector.startsWith(key.substring(0, key.length() - 1))) {
+                return new Resolved(
+                        item.getValue().member(),
+                        item.getValue().targetClass(),
+                        true,
+                        key.substring(0, key.length() - 1));
+            }
+        }
+        String wanted = methodName(selector);
+        List<Entry> candidates = new ArrayList<>();
+        for (Map.Entry<String, Entry> item : entries.entrySet()) {
+            if (methodName(item.getKey()).equals(wanted)) {
+                candidates.add(item.getValue());
+            }
+        }
+        if (candidates.size() == 1) {
+            return new Resolved(candidates.get(0).member(), candidates.get(0).targetClass());
+        }
+        return null;
+    }
+
+    /** {@code L<class_5572;method_31764(Lnet/minecraft/class_5568;)V} 拆成类名与成员。 */
+    private static Entry split(String mapped) {
+        int semicolon = mapped.indexOf(';');
+        if (!mapped.startsWith("L") || semicolon < 0 || semicolon + 1 >= mapped.length()) {
+            return null;
+        }
+        String owner = mapped.substring(1, semicolon).replace('/', '.');
+        return new Entry(owner, mapped.substring(semicolon + 1));
+    }
+
+    /** 取选择器里的方法名：{@code add(Ljava/lang/Object;)V} → {@code add}。 */
+    private static String methodName(String selector) {
+        int paren = selector.indexOf('(');
+        return paren < 0 ? selector : selector.substring(0, paren);
+    }
+
+    private static List<Map.Entry<String, JsonNode>> sorted(JsonNode node) {
+        List<Map.Entry<String, JsonNode>> items = new ArrayList<>();
+        node.fields().forEachRemaining(items::add);
+        items.sort(Comparator.comparing(Map.Entry::getKey));
+        return items;
+    }
+}

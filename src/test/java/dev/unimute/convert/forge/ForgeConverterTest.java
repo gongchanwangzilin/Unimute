@@ -22,6 +22,11 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.objectweb.asm.AnnotationVisitor;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.FieldVisitor;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
 
 /**
  * Forge 转换器的输入输出契约：{@code META-INF/mods.toml} 的身份、{@code @Mod} 入口点、{@code [[mixins]]}
@@ -211,6 +216,58 @@ class ForgeConverterTest {
         assertTrue(refusal.detail().contains("public <init>(Ljava/lang/String;)V"), "detail 必须写出实测构造器");
     }
 
+    /**
+     * Forge 的常规写法：无参构造器 + 收 {@code FMLJavaModLoadingContext} 的构造器并存。
+     *
+     * <p>Forge 1.20.1 的 {@code FMLModContainer.constructMod()} 先取
+     * {@code getDeclaredConstructor(FMLJavaModLoadingContext.class)}，取不到才退回无参构造器，
+     * 因此入口点记录带上下文的那个，无参构造器不会被调用——这是制品语义，不是我们的偏好。
+     */
+    @Test
+    void loadingContextConstructorWinsOverTheNoArgOne(@TempDir Path directory) throws IOException {
+        Path jar = ForgeTomlFixtures.withToml("exampleforge-1.0.0.jar", """
+                        modLoader="javafml"
+                        [[mods]]
+                        modId="exampleforge"
+                        version="1.0.0"
+                        """)
+                .modClass(ForgeTomlFixtures.MOD_CLASS, "exampleforge", List.of(
+                        new ForgeTomlFixtures.ConstructorSpec(true, "()V"),
+                        new ForgeTomlFixtures.ConstructorSpec(
+                                true, "(Lnet/minecraftforge/fml/javafmlmod/FMLJavaModLoadingContext;)V")))
+                .write(directory);
+
+        ForgeConverter.Outcome.Converted outcome =
+                assertInstanceOf(ForgeConverter.Outcome.Converted.class, converter.convert(jar));
+
+        assertEquals(
+                "(Lnet/minecraftforge/fml/javafmlmod/FMLJavaModLoadingContext;)V",
+                outcome.ir().entrypoints().get(0).descriptor(),
+                "Forge 优先调用收 FMLJavaModLoadingContext 的构造器");
+        assertTrue(
+                outcome.ignoredDeclarations().stream()
+                        .anyMatch(item -> item.declaration().endsWith("#()V")),
+                () -> "被 Forge 跳过的无参构造器必须留痕: " + outcome.ignoredDeclarations());
+    }
+
+    /** 两个 public 构造器但都不是 Forge 的那一组合：Forge 自己也没有确定优先级，我们不猜。 */
+    @Test
+    void constructorPairOutsideForgesRuleIsStillRefused(@TempDir Path directory) throws IOException {
+        Path jar = ForgeTomlFixtures.withToml("exampleforge-1.0.0.jar", """
+                        modLoader="javafml"
+                        [[mods]]
+                        modId="exampleforge"
+                        version="1.0.0"
+                        """)
+                .modClass(ForgeTomlFixtures.MOD_CLASS, "exampleforge", List.of(
+                        new ForgeTomlFixtures.ConstructorSpec(
+                                true, "(Lnet/minecraftforge/fml/javafmlmod/FMLJavaModLoadingContext;)V"),
+                        new ForgeTomlFixtures.ConstructorSpec(true, "(Ljava/lang/String;)V")))
+                .write(directory);
+
+        assertEquals("FORGE_ENTRYPOINT_CONSTRUCTOR_NOT_UNIQUE", refused(jar).refusal().code());
+    }
+
     @Test
     void refusesModIdMismatchBetweenAnnotationAndMetadata(@TempDir Path directory) throws IOException {
         Path jar = ForgeTomlFixtures.withToml("exampleforge-1.0.0.jar", """
@@ -337,8 +394,12 @@ class ForgeConverterTest {
         assertEquals("[15,)", ir.dependencies().get(0).versionRange());
     }
 
+    /**
+     * {@code ordering="AFTER"} 只给 mod 文件图加边，不改变「加载哪些类、注入哪里、依赖谁」；
+     * 本宿主的装配顺序与声明顺序无关，因此它既不承载也不拒绝——但必须留痕（CLS-006 不允许静默丢弃）。
+     */
     @Test
-    void dependencyOrderingIsUnmapped(@TempDir Path directory) throws IOException {
+    void dependencyOrderingAfterIsKeptAsAnIgnoredDeclaration(@TempDir Path directory) throws IOException {
         Path jar = ForgeTomlFixtures.withToml("exampleforge-1.0.0.jar", """
                         modLoader="javafml"
                         [[mods]]
@@ -354,18 +415,43 @@ class ForgeConverterTest {
                 .modClass(ForgeTomlFixtures.MOD_CLASS, "exampleforge", List.of(new ForgeTomlFixtures.ConstructorSpec(true, "()V")))
                 .write(directory);
 
-        ForgeConverter.Outcome.Refused refused = refused(jar);
+        UmIr.Mod ir = converted(jar);
 
-        assertEquals("UNMAPPED_DECLARATIONS", refused.refusal().code());
-        UmIr.Mod audit = assertInstanceOf(UmIr.Mod.class, refused.auditIr().orElseThrow());
-        assertEquals(1, audit.unmappedDeclarations().size());
+        assertEquals(1, ir.dependencies().size(), "留痕不等于丢依赖");
+        ForgeConverter.Outcome.Converted outcome =
+                assertInstanceOf(ForgeConverter.Outcome.Converted.class, converter.convert(jar));
         assertTrue(
-                audit.unmappedDeclarations().get(0).reason().contains("加载顺序"),
-                audit.unmappedDeclarations().get(0).reason());
+                outcome.ignoredDeclarations().stream()
+                        .anyMatch(item -> item.declaration().equals("[[dependencies.exampleforge]].ordering")
+                                && item.reason().contains("类路径")),
+                () -> "ordering=AFTER 必须留痕: " + outcome.ignoredDeclarations());
     }
 
+    /** 比 {@code AFTER} 更可疑的形态（取值不在 Forge 的枚举内）仍然是制品格式违规。 */
     @Test
-    void dependencyOnASingleSideIsUnmapped(@TempDir Path directory) throws IOException {
+    void dependencyOrderingOutsideTheEnumIsAMetadataDefect(@TempDir Path directory) throws IOException {
+        Path jar = ForgeTomlFixtures.withToml("exampleforge-1.0.0.jar", """
+                        modLoader="javafml"
+                        [[mods]]
+                        modId="exampleforge"
+                        version="1.0.0"
+                        [[dependencies.exampleforge]]
+                        modId="flywheel"
+                        mandatory=true
+                        ordering="LATER"
+                        """)
+                .modClass(ForgeTomlFixtures.MOD_CLASS, "exampleforge", List.of(new ForgeTomlFixtures.ConstructorSpec(true, "()V")))
+                .write(directory);
+
+        assertEquals("DEPENDENCY_METADATA_INVALID", refused(jar).refusal().code());
+    }
+
+    /**
+     * 依赖块 {@code side="CLIENT"} 全表一致时，作为「这个模组只在客户端需要」的旁证落到模组侧别；
+     * 逐条声明仍然留痕（UMIR 的 dependency 没有 side 字段）。
+     */
+    @Test
+    void singleSidedDependenciesDriveModSideAndAreRecorded(@TempDir Path directory) throws IOException {
         Path jar = ForgeTomlFixtures.withToml("exampleforge-1.0.0.jar", """
                         modLoader="javafml"
                         [[mods]]
@@ -381,12 +467,71 @@ class ForgeConverterTest {
                 .modClass(ForgeTomlFixtures.MOD_CLASS, "exampleforge", List.of(new ForgeTomlFixtures.ConstructorSpec(true, "()V")))
                 .write(directory);
 
-        ForgeConverter.Outcome.Refused refused = refused(jar);
+        ForgeConverter.Outcome.Converted outcome =
+                assertInstanceOf(ForgeConverter.Outcome.Converted.class, converter.convert(jar));
 
-        assertEquals("UNMAPPED_DECLARATIONS", refused.refusal().code());
-        UmIr.Mod audit = assertInstanceOf(UmIr.Mod.class, refused.auditIr().orElseThrow());
-        assertEquals(1, audit.unmappedDeclarations().size());
-        assertTrue(audit.unmappedDeclarations().get(0).declaration().contains("side"));
+        assertEquals(UmIr.Side.CLIENT, outcome.ir().side(), "单侧依赖一致时模组侧别落到该侧");
+        assertTrue(
+                outcome.ignoredDeclarations().stream()
+                        .anyMatch(item -> item.declaration().equals("[[dependencies.exampleforge]].side")),
+                () -> "逐条 side 声明必须留痕: " + outcome.ignoredDeclarations());
+    }
+
+    /** 侧别声明混排时不推定模组侧别：jei 就有 BOTH 与 CLIENT 混在一起。 */
+    @Test
+    void mixedDependencySidesDoNotFabricateAModSide(@TempDir Path directory) throws IOException {
+        Path jar = ForgeTomlFixtures.withToml("exampleforge-1.0.0.jar", """
+                        modLoader="javafml"
+                        [[mods]]
+                        modId="exampleforge"
+                        version="1.0.0"
+                        [[dependencies.exampleforge]]
+                        modId="jei"
+                        mandatory=true
+                        side="BOTH"
+                        [[dependencies.exampleforge]]
+                        modId="configlib"
+                        mandatory=false
+                        side="CLIENT"
+                        """)
+                .modClass(ForgeTomlFixtures.MOD_CLASS, "exampleforge", List.of(new ForgeTomlFixtures.ConstructorSpec(true, "()V")))
+                .write(directory);
+
+        assertEquals(UmIr.Side.BOTH, converted(jar).side(), "混排的单侧声明不能把模组判成单侧");
+    }
+
+    /** 依赖块表头声明的是别的模组时，条目按声明原样承载，归属差异留痕，不做存在性假设。 */
+    @Test
+    void dependencyBlockOwnedByAnotherModIsCarriedAndRecorded(@TempDir Path directory) throws IOException {
+        Path jar = ForgeTomlFixtures.withToml("exampleforge-1.0.0.jar", """
+                        modLoader="javafml"
+                        [[mods]]
+                        modId="exampleforge"
+                        version="1.0.0"
+                        [[dependencies.exampleforge]]
+                        modId="forge"
+                        mandatory=true
+                        versionRange="[47,)"
+                        [[dependencies.virtualmod]]
+                        modId="xaerolib"
+                        mandatory=true
+                        versionRange="[1.0,)"
+                        """)
+                .modClass(ForgeTomlFixtures.MOD_CLASS, "exampleforge", List.of(new ForgeTomlFixtures.ConstructorSpec(true, "()V")))
+                .write(directory);
+
+        ForgeConverter.Outcome.Converted outcome =
+                assertInstanceOf(ForgeConverter.Outcome.Converted.class, converter.convert(jar));
+
+        assertEquals(
+                List.of("forge", "xaerolib"),
+                outcome.ir().dependencies().stream().map(UmIr.Dependency::modId).toList(),
+                "虚拟 mod id 下的依赖按声明原样承载");
+        assertTrue(
+                outcome.ignoredDeclarations().stream()
+                        .anyMatch(item -> item.declaration().equals("[[dependencies.virtualmod]]")
+                                && item.reason().contains("virtualmod")),
+                () -> "归属差异必须留痕: " + outcome.ignoredDeclarations());
     }
 
     @Test
@@ -534,8 +679,9 @@ class ForgeConverterTest {
         assertEquals("[[accessTransformers]]", audit.unmappedDeclarations().get(0).declaration());
     }
 
+    /** {@code [modproperties.<modid>]} 是模组私有数据，加载器不按它判定：逐键留痕、不拒绝。 */
     @Test
-    void modPropertiesTableIsUnmapped(@TempDir Path directory) throws IOException {
+    void modPropertiesTableIsRecordedKeyByKeyInsteadOfRefused(@TempDir Path directory) throws IOException {
         Path jar = ForgeTomlFixtures.withToml("exampleforge-1.0.0.jar", """
                         modLoader="javafml"
                         [[mods]]
@@ -547,11 +693,77 @@ class ForgeConverterTest {
                 .modClass(ForgeTomlFixtures.MOD_CLASS, "exampleforge", List.of(new ForgeTomlFixtures.ConstructorSpec(true, "()V")))
                 .write(directory);
 
+        ForgeConverter.Outcome.Converted outcome =
+                assertInstanceOf(ForgeConverter.Outcome.Converted.class, converter.convert(jar));
+
+        assertTrue(outcome.ir().unmappedDeclarations().isEmpty());
+        assertTrue(
+                outcome.ignoredDeclarations().stream()
+                        .anyMatch(item -> item.declaration().equals("[modproperties.exampleforge].catalogueImageIcon")
+                                && item.pointer().startsWith(MODS_TOML + "#line ")),
+                () -> "modproperties 的每个键都要留痕并带行号: " + outcome.ignoredDeclarations());
+    }
+
+    /** 展示性键（含 modUrl / namespace / bannerFile / iconFile / showAsResourcePack）只留痕，不拒绝。 */
+    @Test
+    void presentationOnlyKeysAreRecordedButNeverRefused(@TempDir Path directory) throws IOException {
+        Path jar = ForgeTomlFixtures.withToml("exampleforge-1.0.0.jar", """
+                        modLoader="javafml"
+                        showAsResourcePack=false
+                        [[mods]]
+                        modId="exampleforge"
+                        version="1.0.0"
+                        modUrl="https://example.invalid/mods"
+                        namespace="net.example"
+                        bannerFile="banner.png"
+                        iconFile="icon.png"
+                        provides=["examplealias"]
+                        """)
+                .modClass(ForgeTomlFixtures.MOD_CLASS, "exampleforge", List.of(new ForgeTomlFixtures.ConstructorSpec(true, "()V")))
+                .write(directory);
+
+        ForgeConverter.Outcome.Converted outcome =
+                assertInstanceOf(ForgeConverter.Outcome.Converted.class, converter.convert(jar));
+
+        assertTrue(outcome.ir().unmappedDeclarations().isEmpty());
+        List<String> traced = outcome.ignoredDeclarations().stream()
+                .map(ForgeConverter.IgnoredDeclaration::declaration)
+                .toList();
+        assertEquals(
+                List.of(
+                        "[[mods]].bannerFile",
+                        "[[mods]].iconFile",
+                        "[[mods]].modUrl",
+                        "[[mods]].namespace",
+                        "[[mods]].provides",
+                        "showAsResourcePack"),
+                traced,
+                "每个展示性键/别名都必须留痕，且顺序固定");
+    }
+
+    /**
+     * Access Transformer 两种写法都保持拒绝，但声明名稳定、理由写清「我们没实现」。
+     */
+    @Test
+    void accessTransformersInModsTableIsACapabilityGapNotAMalformedValue(@TempDir Path directory) throws IOException {
+        Path jar = ForgeTomlFixtures.withToml("exampleforge-1.0.0.jar", """
+                        modLoader="javafml"
+                        [[mods]]
+                        modId="exampleforge"
+                        version="1.0.0"
+                        accessTransformers=["META-INF/accesstransformer.cfg"]
+                        """)
+                .modClass(ForgeTomlFixtures.MOD_CLASS, "exampleforge", List.of(new ForgeTomlFixtures.ConstructorSpec(true, "()V")))
+                .write(directory);
+
         ForgeConverter.Outcome.Refused refused = refused(jar);
 
         assertEquals("UNMAPPED_DECLARATIONS", refused.refusal().code());
         UmIr.Mod audit = assertInstanceOf(UmIr.Mod.class, refused.auditIr().orElseThrow());
-        assertEquals("[modproperties.exampleforge]", audit.unmappedDeclarations().get(0).declaration());
+        assertEquals("[[mods]].accessTransformers", audit.unmappedDeclarations().get(0).declaration());
+        assertTrue(
+                audit.unmappedDeclarations().get(0).reason().contains("我们的能力缺口"),
+                audit.unmappedDeclarations().get(0).reason());
     }
 
     @Test
@@ -581,6 +793,87 @@ class ForgeConverterTest {
 
         assertTrue(ir.unmappedDeclarations().isEmpty(), "展示性键不改变加载判定，不得造成拒绝");
         assertEquals("Forge Example Mod", ir.mod().name());
+    }
+
+    @Test
+    void mixinMemberAnnotationsAreCarriedAndDescriptorlessSelectorsAreStillRefused(@TempDir Path directory)
+            throws IOException {
+        Path jar = new ForgeTomlFixtures.Spec("memberforge-1.0.0.jar", ForgeTomlFixtures.MINIMAL_TOML)
+                .entry(ForgeTomlFixtures.MIXIN_CONFIG_PATH, ForgeTomlFixtures.MIXIN_CONFIG)
+                .classBytes("com.example.mixin.ExampleMixin", memberAnnotatedMixin())
+                .modClass(
+                        ForgeTomlFixtures.MOD_CLASS,
+                        "exampleforge",
+                        List.of(new ForgeTomlFixtures.ConstructorSpec(true, "()V")))
+                .write(directory);
+
+        ForgeConverter.Outcome.Refused refused = refused(jar);
+
+        assertEquals("UNMAPPED_DECLARATIONS", refused.refusal().code());
+        UmIr.Mod audit = assertInstanceOf(UmIr.Mod.class, refused.auditIr().orElseThrow());
+        List<String> declarations = audit.unmappedDeclarations().stream()
+                .map(UmIr.UnmappedDeclaration::declaration)
+                .toList();
+        assertTrue(
+                declarations.contains("injection-selector-without-descriptor"),
+                () -> "裸名选择器必须仍记成未映射并拒绝: " + audit.unmappedDeclarations());
+        assertTrue(
+                declarations.contains("Shadow") && declarations.contains("Final"),
+                () -> "Forge 路径必须与 Fabric / NeoForge 同口径记载成员注解并原样拒绝: "
+                        + audit.unmappedDeclarations());
+        String selectorReason = audit.unmappedDeclarations().stream()
+                .filter(item -> item.declaration().equals("injection-selector-without-descriptor"))
+                .map(UmIr.UnmappedDeclaration::reason)
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("缺少裸名选择器的拒绝条目: " + audit.unmappedDeclarations()));
+        assertTrue(
+                selectorReason.contains("\"tick\""),
+                () -> "拒绝理由必须原样引用被拒的选择器: " + selectorReason);
+    }
+
+    /** 成员级注解 + 一条裸名选择器：Forge 路径必须与 Fabric / NeoForge 走同一套承载。 */
+    private static byte[] memberAnnotatedMixin() {
+        ClassWriter writer = new ClassWriter(0);
+        writer.visit(
+                Opcodes.V17,
+                Opcodes.ACC_PUBLIC,
+                "com/example/mixin/ExampleMixin",
+                null,
+                "java/lang/Object",
+                null);
+        AnnotationVisitor mixin = writer.visitAnnotation("Lorg/spongepowered/asm/mixin/Mixin;", true);
+        AnnotationVisitor targets = mixin.visitArray("targets");
+        targets.visit(null, "net.minecraft.client.MinecraftClient");
+        targets.visitEnd();
+        mixin.visitEnd();
+        FieldVisitor name = writer.visitField(Opcodes.ACC_PRIVATE, "name", "Ljava/lang/String;", null, null);
+        name.visitAnnotation("Lorg/spongepowered/asm/mixin/Shadow;", true).visitEnd();
+        name.visitEnd();
+        FieldVisitor count = writer.visitField(Opcodes.ACC_PRIVATE, "count", "I", null, null);
+        count.visitAnnotation("Lorg/spongepowered/asm/mixin/Shadow;", true).visitEnd();
+        count.visitAnnotation("Lorg/spongepowered/asm/mixin/Final;", true).visitEnd();
+        count.visitEnd();
+        MethodVisitor accessor = writer.visitMethod(Opcodes.ACC_PUBLIC, "getName", "()Ljava/lang/String;", null, null);
+        AnnotationVisitor accessorAnnotation =
+                accessor.visitAnnotation("Lorg/spongepowered/asm/mixin/gen/Accessor;", true);
+        accessorAnnotation.visit("value", "name");
+        accessorAnnotation.visitEnd();
+        accessor.visitCode();
+        accessor.visitInsn(Opcodes.ACONST_NULL);
+        accessor.visitInsn(Opcodes.ARETURN);
+        accessor.visitMaxs(1, 1);
+        accessor.visitEnd();
+        MethodVisitor inject = writer.visitMethod(Opcodes.ACC_PUBLIC, "onUpdate", "()V", null, null);
+        AnnotationVisitor injectAnnotation =
+                inject.visitAnnotation("Lorg/spongepowered/asm/mixin/injection/Inject;", true);
+        injectAnnotation.visit("method", "tick");
+        injectAnnotation.visitEnd();
+        inject.visitCode();
+        inject.visitInsn(Opcodes.RETURN);
+        inject.visitMaxs(0, 1);
+        inject.visitEnd();
+        writer.visitEnd();
+        return writer.toByteArray();
     }
 
     private UmIr.Mod converted(Path jar) throws IOException {

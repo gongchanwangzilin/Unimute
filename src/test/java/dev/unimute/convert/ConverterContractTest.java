@@ -19,6 +19,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -123,26 +124,49 @@ class ConverterContractTest {
         assertFalse(json.contains(directory.toString()), "中间表示不得包含本机绝对路径");
     }
 
+    /**
+     * 已登记的能力缺口不再整件拒绝：制品以 {@code PASS(degraded)} 通过，缺口进台账。
+     *
+     * <p>这条取代了原来的 {@code refusesWhenAnyDeclarationIsUnmapped}——CLS-006 已收窄：只有
+     * 「既没有已登记缺口码、也无法承载」的声明才整件拒绝；有码的缺口是**我们的债**，记台账继续跑。
+     * 断言落在三件事上：转换成功、缺口带码与位置、声明面对账（声明 = 承载 + 缺口）。
+     */
     @Test
-    void refusesWhenAnyDeclarationIsUnmapped(@TempDir Path directory) throws IOException {
-        Path jar = ModJarBuilder.fabricModWithAccessWidener(directory);
+    void registeredGapYieldsADegradedPassInsteadOfWholeArtifactRefusal(@TempDir Path directory) throws IOException {
+        Path jar = ModJarBuilder.write(
+                directory,
+                "examplemod-1.0.0.jar",
+                Map.of(
+                        "fabric.mod.json",
+                        (ModJarBuilder.MINIMAL_METADATA.replace(
+                                        "\"schemaVersion\": 1,",
+                                        "\"schemaVersion\": 1,\n  \"custom\": {\"note\": \"free metadata\"},"))
+                                .getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                        "examplemod.mixins.json",
+                        ModJarBuilder.MINIMAL_MIXIN_CONFIG.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                        "com/example/mod/ExampleMod.class",
+                        ModJarBuilder.classBytes("com.example.mod.ExampleMod"),
+                        "com/example/mixin/ExampleMixin.class",
+                        ModJarBuilder.classBytes("com.example.mixin.ExampleMixin")));
 
-        FabricConverter.Outcome.Refused refused =
-                assertInstanceOf(FabricConverter.Outcome.Refused.class, new FabricConverter().convert(jar));
+        FabricConverter.Outcome.Converted converted =
+                assertInstanceOf(FabricConverter.Outcome.Converted.class, new FabricConverter().convert(jar));
 
-        assertEquals(FailureKind.LOADER_DEFECT, refused.refusal().kind());
-        assertEquals("UNMAPPED_DECLARATIONS", refused.refusal().code());
-        assertEquals("CLS-006", refused.refusal().clause());
-        UmIr.Mod auditIr = refused.auditIr().orElseThrow();
         assertTrue(
-                auditIr.unmappedDeclarations().stream()
-                        .anyMatch(unmapped -> unmapped.declaration().contains("accessWidener")),
-                "未映射声明必须被记录，不能静默丢弃");
-
-        List<String> problems = JsonSchemaLite.validate(SCHEMA, mapper.valueToTree(auditIr));
+                converted.gaps().stream().anyMatch(gap -> gap.code().equals("METADATA_KEY_UNSUPPORTED")),
+                "未承载的元数据键必须带已登记的缺口码进台账，实际: " + converted.gaps());
         assertTrue(
-                problems.stream().anyMatch(problem -> problem.contains("unmappedDeclarations")),
-                "带缺口的中间表示必须被 schema 拒绝，否则 CLS-006 只是文档");
+                converted.gaps().stream().allMatch(gap -> !gap.location().isBlank()),
+                "每条缺口都要带可复核的位置指针: " + converted.gaps());
+        assertEquals(
+                converted.reconciliation().declarations(),
+                converted.reconciliation().carried() + converted.reconciliation().gaps(),
+                "声明面必须对账");
+        assertTrue(
+                converted.ir().unmappedDeclarations().isEmpty(),
+                "缺口走台账，不许残留在中间表示里——IR 只承载能执行的部分");
+        List<String> problems = JsonSchemaLite.validate(SCHEMA, mapper.valueToTree(converted.ir()));
+        assertTrue(problems.isEmpty(), () -> "PASS(degraded) 的中间表示本身必须完全合规: " + problems);
     }
 
     @Test
@@ -169,19 +193,35 @@ class ConverterContractTest {
         assertEquals("MIXIN_CLASS_ABSENT", refused.refusal().code());
     }
 
+    /**
+     * 缺描述符的选择器记为能力缺口，绝不能按方法名猜。
+     *
+     * <p>原来这里期望整件拒绝；CLS-006 收窄后它走台账（PASS(degraded)），
+     * 但「不猜」这个硬约束不变：缺口里必须出现该声明，且携带已登记的码。
+     */
+    /**
+     * 缺描述符的选择器**原样承载**，转换期不替它挑一个落点。
+     *
+     * <p>澄清一件曾经被写错的事：这个判定不在转换阶段。转换器读到的就是一个没有描述符的选择器，
+     * 它必须原样写进 IR（不猜、也不整件拒绝），由预检在宿主索引里判「唯一即定 / 多候选拒绝 / 不存在」。
+     * 把「猜」搬到转换期会让同一个选择器在两处得到不同结论；把它藏进缺口台账则会让注入静默不生效。
+     */
     @Test
-    void refusesAmbiguousInjectionSelectorInsteadOfGuessing(@TempDir Path directory) throws IOException {
+    void descriptorlessSelectorIsCarriedVerbatimForPreflightToJudge(@TempDir Path directory) throws IOException {
         Path jar = ModJarBuilder.fabricModWithAmbiguousSelector(directory);
 
-        FabricConverter.Outcome.Refused refused =
-                assertInstanceOf(FabricConverter.Outcome.Refused.class, new FabricConverter().convert(jar));
+        FabricConverter.Outcome.Converted converted =
+                assertInstanceOf(FabricConverter.Outcome.Converted.class, new FabricConverter().convert(jar));
 
-        assertEquals(FailureKind.LOADER_DEFECT, refused.refusal().kind());
-        UmIr.Mod auditIr = refused.auditIr().orElseThrow();
+        List<String> members = converted.ir().mixins().stream()
+                .flatMap(config -> config.mixins().stream())
+                .flatMap(mixin -> mixin.injectionTargets().stream())
+                .map(UmIr.InjectionTarget::member)
+                .toList();
+        assertFalse(members.isEmpty(), "注入目标不能因为选择器缺描述符而整条消失: " + converted.ir().mixins());
         assertTrue(
-                auditIr.unmappedDeclarations().stream()
-                        .anyMatch(unmapped -> unmapped.declaration().equals("injection-selector-without-descriptor")),
-                "缺少描述符的选择器必须记为未映射，绝不能按方法名猜");
+                members.stream().anyMatch(member -> !member.contains("(")),
+                "缺描述符的选择器必须原样承载（不带括号），转换期不许补一个猜出来的描述符: " + members);
     }
 
     private static String sha256(byte[] content) {

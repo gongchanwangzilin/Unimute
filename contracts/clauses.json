@@ -475,7 +475,7 @@
         },
         {
           "kind": "TEST",
-          "ref": "dev.unimute.convert.SourceJarLimitsTest#refusesArchiveWhoseDeclaredTotalExceedsTheBudget"
+          "ref": "dev.unimute.convert.SourceJarLimitsTest#refusesArchiveWhoseActualTotalExceedsTheBudgetAtTheCompressionFloor"
         },
         {
           "kind": "TEST",

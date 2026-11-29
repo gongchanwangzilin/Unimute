@@ -2,8 +2,15 @@ package dev.unimute.convert.forge;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.unimute.convert.ConversionCache;
+import dev.unimute.convert.DescriptorVersion;
+import dev.unimute.convert.GapLedger;
+import dev.unimute.convert.MemberNamespace;
 import dev.unimute.convert.MixinClassReader;
+import dev.unimute.convert.RefMap;
+import dev.unimute.convert.member.MemberAnnotations;
 import dev.unimute.convert.SourceJar;
+import dev.unimute.convert.TargetVersion;
 import dev.unimute.depend.DependencyMappingResult;
 import dev.unimute.depend.ForgeModsToml;
 import dev.unimute.failure.Attribution;
@@ -22,7 +29,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -47,24 +53,27 @@ import java.util.regex.Pattern;
  * <ul>
  *   <li>{@code [[mods]]}：{@code modId} → 身份标识，{@code version} → 身份版本（支持 {@code ${file.jarVersion}}），
  *       {@code displayName} → 展示名；</li>
- *   <li>{@code [[mixins]].config} → {@link UmIr.MixinConfig}（配置文件本身按 Mixin 规范白名单解析）；</li>
+ *   <li>{@code [[mixins]].config} 与 MANIFEST 的 {@code MixinConfigs} → {@link UmIr.MixinConfig}
+ *       （配置文件本身按 Mixin 规范白名单解析；两条来源按配置路径合并去重）；</li>
  *   <li>{@code [[dependencies.<modid>]]}：{@code modId}、{@code mandatory}（true→REQUIRED，false→RECOMMENDS）、
- *       {@code versionRange}（逐字符保留）；{@code ordering="NONE"} 与 {@code side="BOTH"} 与缺省同义，不计未映射；</li>
- *   <li>顶层 {@code clientSideOnly} → {@link UmIr.Side}（true→CLIENT，false→BOTH）；</li>
+ *       {@code type}（required/optional/incompatible/discouraged → REQUIRED/RECOMMENDS/BREAKS/SUGGESTS）、
+ *       {@code versionRange}（逐字符保留）；{@code ordering="NONE"} 与 {@code side="BOTH"} 与缺省同义；</li>
+ *   <li>顶层 {@code clientSideOnly} → {@link UmIr.Side}（true→CLIENT，false→BOTH）；本制品依赖块里一致的
+ *       单侧 {@code side} 声明作为模组侧别的旁证（见 {@code resolveSide}）；</li>
  *   <li>顶层 {@code modLoader} 必须是 {@code javafml}（其它语言加载器的入口不是 {@code @Mod} 类）。</li>
  * </ul>
  *
- * <p><b>被认定为平台级/展示性、既不映射也不计未映射的键</b>：顶层 {@code loaderVersion}、{@code license}、
- * {@code issueTrackerURL}、{@code displayURL}、{@code logoFile}、{@code logoBlur}、{@code bannerFile}、
- * {@code authors}、{@code credits}、{@code displayTest}；{@code [[mods]]} 里的 {@code description}、
- * {@code authors}、{@code credits}、{@code logoFile}、{@code logoBlur}、{@code displayURL}、{@code issueTrackerURL}、
- * {@code license}、{@code displayTest}、{@code updateJSONURL}、{@code itemIcon}、{@code configBackground}。
- * 这些键的取值只进入展示界面或 Forge 自身的版本匹配，UMIR v1 没有对应字段，本宿主也不按它们准入——
- * 判定依据是它们不改变「加载哪些类、注入哪里、依赖谁」这三件事。
+ * <p><b>识别但不承载、只留痕的声明</b>（{@link Outcome#ignoredDeclarations()}）：顶层与 {@code [[mods]]} 里的
+ * 展示性键（{@code logoFile}、{@code authors}、{@code modUrl}、{@code namespace}、{@code bannerFile}、
+ * {@code iconFile}、{@code showAsResourcePack} 等）、{@code [modproperties.<modid>]} 的每条私有数据、
+ * {@code [[mods]].provides} 的身份别名、依赖块的 {@code ordering}（{@code NONE} 以外）与逐条 {@code side}
+ * 声明、以及表头声明方不是本制品的依赖块。判定依据统一是：它们不改变本宿主上「加载哪些类、注入哪里、
+ * 依赖谁」。留痕不是可选项——这些字段静默消失后，审计时没人能回答它们去哪了。
  *
- * <p><b>不在白名单的一切</b>（{@code [[accessTransformers]]}、{@code [modproperties.<modid>]}、
- * {@code [[mods]]} 的未知键、依赖块的 {@code ordering="AFTER"}、{@code side="CLIENT"} 等）都记入
- * {@code unmappedDeclarations}，非空即拒绝加载。
+ * <p><b>能力缺口：显式拒绝</b>（记 {@code unmappedDeclarations}，非空即拒绝加载）：{@code [[accessTransformers]]}
+ * 与 {@code [[mods]].accessTransformers}（AT 是字节码级访问拓宽，我们没有执行器）、{@code modLoader} 不是
+ * {@code javafml}（例如 Kotlin 的 {@code klf}）、{@code [[mods]]} 的未知键、以及依赖映射器判定的格式违规。
+ * 这些拒绝的声明名固定、理由写明「我们没实现，不是制品缺陷」。
  *
  * <h2>入口点：{@code @Mod} 类的构造器即 INIT 插槽</h2>
  *
@@ -75,15 +84,21 @@ import java.util.regex.Pattern;
  * （{@link dev.unimute.preflight.EntrypointArgumentPreflight} 会在 PREFLIGHT 阶段按
  * {@code ENTRYPOINT_ARGUMENT_UNSUPPORTED} 明确拒绝）。
  *
+ * <p>构造器的选择规则来自 Forge 自己的 {@code FMLModContainer.constructMod}：先取收
+ * {@code FMLJavaModLoadingContext} 的构造器，取不到才退回无参构造器。因此「无参 + 一个收上下文」这两个
+ * public 构造器并存时，入口点记录的是带上下文的那个（见 {@code chooseConstructor}）。
+ *
  * <p>下列情形一律拒绝而不是当作可加载：没有 {@code @Mod} 类、多于一个双侧 {@code @Mod} 类、
- * {@code @Mod} 取值与本制品 modId 不一致、public 构造器不是恰好一个、类文件不可读。
+ * {@code @Mod} 取值与本制品 modId 不一致、public 构造器既不是唯一一个也不是「无参 + 上下文」这一组合、
+ * 类文件不可读。
  *
  * <h2>多模组制品</h2>
  *
- * <p>Forge 允许一个 jar 用多个 {@code [[mods]]} 声明多个模组（例如 Embeddium 附带一个兼容用的 stub 模组）。
- * UMIR v1 的一次转换表达一个身份，无法在不猜测的前提下把它们拆开或合并，因此这类制品按<b>能力缺口</b>
- * 拒绝（{@link Refusals#capabilityGap}，码 {@code MULTI_MOD_ARTIFACT_UNSUPPORTED}）：这是我们的表达能力不足，
- * 不是模组的缺陷。该码尚未登记进 {@code CapabilityGapCodes} 的能力缺口表（登记表在别处维护），因此在
+ * <p>Forge 允许一个 jar 用多个 {@code [[mods]]} 声明多个模组（例如 Voice Chat 里带一个兼容 stub 模组）。
+ * 我们的转换与宿主都是「一个制品一个模组」：UMIR v1 的一次转换表达一个身份，拆开或合并都会改变这些模组
+ * 被识别的方式，宿主也没有多身份制品的装配路径。因此这类制品按<b>能力缺口</b>拒绝
+ * （{@link Refusals#capabilityGap}，码 {@code MULTI_MOD_ARTIFACT_UNSUPPORTED}），拒绝理由里逐个列出
+ * 制品的全部 modId：这是我们的支持范围限制，不是制品缺陷。该码尚未登记进 {@code CapabilityGapCodes} 的能力缺口表（登记表在别处维护），因此在
  * {@code RefusalTally} 里按 {@link FailureKind#LOADER_DEFECT} 落进加载器缺陷桶，而不是单独的能力缺口桶——
  * 归因方向是对的（不记到模组头上），分桶粒度留待登记表扩充时一起收敛。
  */
@@ -93,6 +108,12 @@ public final class ForgeConverter {
     public static final String METADATA_SPEC = ForgeModsToml.PLATFORM_SPEC + " + [[mods]] + [[mixins]]";
 
     private static final String MODS_TOML = ForgeModsToml.PATH;
+
+    /** Forge 1.20.1 {@code FMLModContainer.constructMod} 优先取用的构造器参数类型。 */
+    private static final String LOADING_CONTEXT_DESCRIPTOR =
+            "(Lnet/minecraftforge/fml/javafmlmod/FMLJavaModLoadingContext;)V";
+
+    private static final String NO_ARG_DESCRIPTOR = "()V";
     private static final String MIXIN_SPEC = "Mixin 配置规范 (v1 支持子集)";
     private static final String INIT_METHOD = "<init>";
 
@@ -106,22 +127,107 @@ public final class ForgeConverter {
     private static final String MANIFEST_ENTRY = "META-INF/MANIFEST.MF";
     private static final String IMPLEMENTATION_VERSION = "Implementation-Version";
 
+    /**
+     * MANIFEST 里声明 Mixin 配置的属性名（FML 的 {@code MixinConfigs}）。
+     *
+     * <p>Forge 主流写法把 Mixin 配置写在这条属性里，而不是 {@code mods.toml} 的 {@code [[mixins]]}：
+     * 语料里的 ForgeConfigAPIPort、ImmediatelyFast、dynamic-fps、Entity Model/Texture Features、Xaero 系、
+     * geckolib 都是只有这条属性。FML 在模组构造前按它加载配置，因此它与 {@code [[mixins]]} 是同一件事的
+     * 两种写法，两边一并读、按配置路径去重。
+     */
+    private static final String MIXIN_CONFIGS_ATTRIBUTE = "MixinConfigs";
+
+    /** 一条 MANIFEST 主节属性：名字、拼接续行后的值、起始行号（1 基）。 */
+    private record ManifestAttribute(String name, String value, int lineNumber) {}
+
     /** {@code [[mixins]]} 之外可映射的 Mixin 配置键；{@code client} / {@code server} 是额外的 Mixin 类清单。 */
     private static final Set<String> MIXIN_CONFIG_SUPPORTED_KEYS =
-            Set.of("package", "mixins", "client", "server", "required", "injectors");
+            Set.of("package", "mixins", "client", "server", "required", "injectors", "refmap");
 
     private static final List<String> MIXIN_CLASS_LISTS = List.of("mixins", "client", "server");
 
     /** 对 UMIR v1 语义无影响的 Mixin 配置元数据键：不改变注入目标集合。 */
-    private static final Set<String> MIXIN_CONFIG_IGNORED_KEYS = Set.of("compatibilityLevel", "minVersion", "refmap");
+    private static final Set<String> MIXIN_CONFIG_IGNORED_KEYS = Set.of("compatibilityLevel", "minVersion");
 
     private static final String DEPENDENCIES_PREFIX = "dependencies.";
 
+    /**
+     * 一条「已识别、对本宿主上加载判定没有影响、因此既不承载也不拒绝」的声明。
+     *
+     * <p>它与 {@link UmIr.UnmappedDeclaration} 的区别是结论：那条意味着我们无法忠实表达，按 CLS-006 拒绝；
+     * 这条意味着我们已经读懂并判定它对「加载哪些类、注入哪里、依赖谁」没有影响，于是放行——但必须留痕。
+     * UMIR v1 的 {@code Mod} 没有专门的留痕字段（schema 冻结，只有 {@code unmappedDeclarations} 且必须为空），
+     * 所以留痕挂在转换结论上；把这一栏持久化进中间表示需要契约改动，见交付报告。
+     */
+    public record IgnoredDeclaration(String declaration, String pointer, String reason) {
+        public IgnoredDeclaration {
+            for (String value : new String[] {declaration, pointer, reason}) {
+                if (value == null || value.isBlank()) {
+                    throw new IllegalArgumentException("留痕声明字段不得为空: " + declaration);
+                }
+            }
+        }
+    }
+
     /** 转换结果。拒绝时若已产出部分 IR，会随结果返回以便审计（与 Fabric / NeoForge 同形）。 */
     public sealed interface Outcome {
-        record Converted(UmIr.Mod ir) implements Outcome {}
 
-        record Refused(LoadRefusal refusal, Optional<UmIr.Mod> auditIr) implements Outcome {}
+        /** 已识别但不承载的声明，按 declaration → pointer 排序；两种结论都带着它，禁止静默丢弃。 */
+        List<IgnoredDeclaration> ignoredDeclarations();
+
+        /**
+         * 转换成功。
+         *
+         * @param source {@code FRESH} 表示这次真的转换了，{@code CACHE} 表示复用缓存（报表据此区分来源）
+         */
+        record Converted(
+                UmIr.Mod ir,
+                List<dev.unimute.failure.CapabilityGap> gaps,
+                List<IgnoredDeclaration> ignoredDeclarations,
+                String source) implements Outcome {
+
+            public Converted {
+                source = source == null || source.isBlank() ? "FRESH" : source;
+            }
+
+            public Converted(
+                    UmIr.Mod ir,
+                    List<dev.unimute.failure.CapabilityGap> gaps,
+                    List<IgnoredDeclaration> ignoredDeclarations) {
+                this(ir, gaps, ignoredDeclarations, "FRESH");
+            }
+
+            /** 声明面对账：声明 N 条 / 承载 M 个 / gaps K 条，供 PASS 行自证。 */
+            public GapLedger.Reconciliation reconciliation() {
+                return GapLedger.reconcile(ir, gaps);
+            }
+
+            /** 被忽略的 Mixin 配置键（{@code <配置>#<键>}），供 PASS 行逐条列出。 */
+            public List<String> ignoredConfigKeys() {
+                return GapLedger.ignoredConfigKeys(ir);
+            }
+        }
+
+        record Refused(
+                LoadRefusal refusal, Optional<UmIr.Mod> auditIr, List<IgnoredDeclaration> ignoredDeclarations)
+                implements Outcome {}
+    }
+
+    /**
+     * 带缓存的转换入口：命中就复用，未命中就转换一次并写回。
+     *
+     * <p>命中时连 {@code gaps} 与 {@code ignoredDeclarations} 一起带回来，否则走缓存的制品会丢掉台账。
+     */
+    public Outcome convertCached(Path jarPath, ConversionCache cache) throws IOException {
+        ConversionCache.Decision decision = cache.lookup(jarPath);
+        if (decision instanceof ConversionCache.Decision.Hit hit) {
+            return new Outcome.Converted(hit.ir(), hit.gaps(), List.of(), "CACHE");
+        }
+        Outcome outcome = convert(jarPath);
+        if (outcome instanceof Outcome.Converted converted) {
+            cache.store(jarPath, converted.ir(), converted.gaps());
+        }
+        return outcome;
     }
 
     public Outcome convert(Path jarPath) throws IOException {
@@ -136,7 +242,7 @@ public final class ForgeConverter {
                     "CLS-006",
                     "制品缺少 " + MODS_TOML + "：没有可判定的 Forge 模组元数据",
                     new Attribution.SingleModArtifact(jar.fileName(), METADATA_SPEC, List.of(MODS_TOML))));
-            return new Outcome.Refused(refusal, Optional.empty());
+            return new Outcome.Refused(refusal, Optional.empty(), List.of());
         }
         try {
             return new Session(jar).run();
@@ -146,7 +252,7 @@ public final class ForgeConverter {
     }
 
     private Outcome.Refused refuseOutcome(ForgeRefusalSignal signal) {
-        return new Outcome.Refused(signal.refusal(), signal.auditIr());
+        return new Outcome.Refused(signal.refusal(), signal.auditIr(), List.of());
     }
 
     /** 一次转换的累积状态。所有列表最后统一按 UMIR 排序键排序，输出与遍历顺序无关（CLS-008）。 */
@@ -157,10 +263,17 @@ public final class ForgeConverter {
         private final List<UmIr.MixinConfig> mixins = new ArrayList<>();
         private final List<UmIr.Dependency> dependencies = new ArrayList<>();
         private final List<UmIr.UnmappedDeclaration> unmapped = new ArrayList<>();
+        private final List<IgnoredDeclaration> ignored = new ArrayList<>();
+        /** 依赖块里每一条 side 声明：键是 {@code owner|pointer}，值是取值。 */
+        private final Map<String, String> dependencySides = new TreeMap<>();
+        private List<ManifestAttribute> manifest;
+
+        private final String toml;
 
         Session(SourceJar jar) {
             this.jar = jar;
-            this.scan = ModsTomlScan.Scanned.of(new String(jar.requireEntry(MODS_TOML), StandardCharsets.UTF_8));
+            this.toml = new String(jar.requireEntry(MODS_TOML), StandardCharsets.UTF_8);
+            this.scan = ModsTomlScan.Scanned.of(toml);
         }
 
         Outcome run() {
@@ -177,35 +290,85 @@ public final class ForgeConverter {
                         .toList();
                 refuseCapabilityGap(
                         "MULTI_MOD_ARTIFACT_UNSUPPORTED",
-                        "存在 " + scan.modTables().size() + " 个 [[mods]] 表（起始行 "
-                                + scan.modTables().stream().map(ModsTomlScan.ParsedTable::startLine).toList()
-                                + "）：Forge 允许一个 jar 声明多个模组，UMIR v1 的转换一次只表达一个身份，"
-                                + "拆开或合并都会改变这些模组被识别的方式——这是我们的表达能力缺口，不是制品缺陷",
+                        "制品声明了 " + scan.modTables().size() + " 个模组（"
+                                + scan.modTables().stream()
+                                        .map(table -> table.fields().containsKey("modId")
+                                                ? table.fields().get("modId").value()
+                                                : "(modId 缺失)")
+                                        .toList()
+                                + "，起始行 " + scan.modTables().stream()
+                                        .map(ModsTomlScan.ParsedTable::startLine).toList()
+                                + "）：我们的转换与宿主都是「一个制品一个模组」——UMIR v1 的一次转换表达一个身份，"
+                                + "拆开或合并都会改变这些模组被识别的方式，宿主也没有多身份制品的装配路径。"
+                                + "这是我们的支持范围限制，不是制品缺陷",
                         locations);
             }
             refuseOnIssues();
             UmIr.Identity identity = identityOf(scan.modTables().get(0));
             UmIr.Entrypoint entrypoint = readEntrypoint(identity);
+            // 版本闸门必须早于任何内容转换，见 DescriptorVersion 的类注释。
+            enforceTargetVersion();
             convertMixins();
             convertDependencies();
 
             unmapped.addAll(scan.unmapped());
             unmapped.sort(Comparator.comparing(UmIr.UnmappedDeclaration::declaration)
                     .thenComparing(UmIr.UnmappedDeclaration::pointer));
-            UmIr.Mod ir = assemble(identity, entrypoint, sideOf(scan.clientSideOnly()));
-            if (!unmapped.isEmpty()) {
-                UmIr.UnmappedDeclaration first = unmapped.get(0);
+            for (ModsTomlScan.Ignored item : scan.ignored()) {
+                ignored.add(new IgnoredDeclaration(item.declaration(), item.pointer(), item.reason()));
+            }
+            ignored.sort(Comparator.comparing(IgnoredDeclaration::declaration)
+                    .thenComparing(IgnoredDeclaration::pointer));
+            GapLedger.Split split = GapLedger.split(unmapped);
+            if (!split.blocked().isEmpty()) {
+                UmIr.Mod audit = assemble(identity, entrypoint, resolveSide(identity.id()), unmapped);
                 LoadRefusal refusal = Refusals.capabilityGap(
                         "forge-converter",
-                        "v1 能力集之外的任何声明都必须显式拒绝，不得静默跳过",
+                        "还有未登记能力缺口码的声明：不许编码，也不许静默跳过，只能拒绝",
                         "CLS-006",
                         "UNMAPPED_DECLARATIONS",
                         jar.fileName(),
-                        "存在 " + unmapped.size() + " 条 v1 无法转换的声明，按 CLS-006 拒绝加载: "
-                                + first.declaration() + " @ " + first.pointer() + "——" + first.reason());
-                return new Outcome.Refused(refusal, Optional.of(ir));
+                        dev.unimute.failure.RefusalDetails.summarise(
+                                "存在 " + split.blocked().size() + " 条既没有已登记的缺口码、也无法承载的声明，按 CLS-006 拒绝加载",
+                                split.blocked().stream()
+                                        .map(item -> new dev.unimute.failure.RefusalDetails.Item(
+                                                "UNMAPPED_DECLARATIONS", item.declaration(), item.pointer(), item.reason()))
+                                        .toList()));
+                return new Outcome.Refused(refusal, Optional.of(audit), List.copyOf(ignored));
             }
-            return new Outcome.Converted(ir);
+            return new Outcome.Converted(assemble(identity, entrypoint, resolveSide(identity.id()), List.of()),
+                    split.gaps(), List.copyOf(ignored));
+        }
+
+
+        /**
+         * 制品对 Minecraft 的版本要求：描述符里 {@code modId=minecraft} 那条依赖的范围。
+         *
+         * <p>直接读描述符文本，不读转换出来的依赖表——闸门要跑在内容转换之前。
+         */
+        private String minecraftRange() {
+            return DescriptorVersion.minecraftRange(toml).orElse(null);
+        }
+
+        /** 目标版本闸门：对不上就拒绝并给出是哪条证据判的。 */
+        private void enforceTargetVersion() {
+            TargetVersion verdict = TargetVersion.decide(
+                    minecraftRange(),
+                    "forge",
+                    scan.topLevelScalars().get("loaderVersion"),
+                    MODS_TOML);
+            if (verdict instanceof TargetVersion.Mismatch mismatch) {
+                refuseModDefect(
+                        "TARGET_VERSION_MISMATCH",
+                        "目标版本闸门拒绝： " + mismatch.detail(),
+                        List.of(MODS_TOML + "#loaderVersion"));
+            }
+            if (verdict instanceof TargetVersion.Undeclared undeclared) {
+                unmapped.add(new UmIr.UnmappedDeclaration(
+                        "mc-version-undeclared",
+                        MODS_TOML + "#minecraftVersion",
+                        undeclared.detail()));
+            }
         }
 
         private void refuseOnIssues() {
@@ -274,46 +437,153 @@ public final class ForgeConverter {
                                 + MANIFEST_ENTRY + "：没有 " + IMPLEMENTATION_VERSION + " 可代入，拒绝把占位符当版本号",
                         List.of(MODS_TOML + "#line " + lineNumber, MANIFEST_ENTRY + " (缺失)"));
             }
-            List<String> attributes = manifestMainSection();
-            for (String attribute : attributes) {
-                int colon = attribute.indexOf(':');
-                if (colon > 0 && IMPLEMENTATION_VERSION.equalsIgnoreCase(attribute.substring(0, colon).strip())) {
-                    String value = attribute.substring(colon + 1).strip();
-                    if (!value.isEmpty()) {
-                        return value;
-                    }
+            List<ManifestAttribute> attributes = manifestAttributes();
+            for (ManifestAttribute attribute : attributes) {
+                if (IMPLEMENTATION_VERSION.equalsIgnoreCase(attribute.name()) && !attribute.value().strip().isEmpty()) {
+                    return attribute.value().strip();
                 }
             }
             refuseModDefect(
                     "FORGE_MOD_VERSION_PLACEHOLDER_UNRESOLVED",
                     "[[mods]] 的 version=\"" + declared + "\" 依赖 " + JAR_VERSION_PLACEHOLDER + "，" + MANIFEST_ENTRY
                             + " 存在但主节没有可用的 " + IMPLEMENTATION_VERSION + "（实测主节属性："
-                            + (attributes.isEmpty() ? "无" : attributes) + "），拒绝把占位符当版本号",
+                            + (attributes.isEmpty() ? "无" : attributes.stream().map(ManifestAttribute::name).toList())
+                            + "），拒绝把占位符当版本号",
                     List.of(MANIFEST_ENTRY, MODS_TOML + "#line " + lineNumber));
             throw new IllegalStateException("拒绝记录必须终止流程");
         }
 
+        /** MANIFEST 主节属性，按需读一次；没有 MANIFEST 时为空表（缺失由各自的调用点分别定性）。 */
+        private List<ManifestAttribute> manifestAttributes() {
+            if (manifest == null) {
+                manifest = jar.has(MANIFEST_ENTRY) ? manifestMainSection() : List.of();
+            }
+            return manifest;
+        }
+
         /**
-         * 读取 MANIFEST 主节属性行（JAR 规范：主节以空行结束，续行以单个空格开头；编码 ISO-8859-1）。
-         * 只做“名字: 值”的形式读取，不改写任何取值。
+         * 读取 MANIFEST 主节属性（JAR 规范：主节以空行结束，续行以单个空格开头；编码 ISO-8859-1）。
+         *
+         * <p>不做「读不出来就当没有」：续行出现在任何属性之前、或主节里有一行既不是续行也没有
+         * {@code 名字:} 分隔符，都按 {@code FORGE_MANIFEST_MALFORMED} 显式拒绝——这类字节下，
+         * 任何一条属性的归属都不可判定，包括 {@code MixinConfigs} 与 {@code Implementation-Version}。
+         *
+         * <p>名字与值之间的单个空格按 JAR 规范是可选的：值前恰好一个空格被去掉，其余原样保留。
          */
-        private List<String> manifestMainSection() {
+        private List<ManifestAttribute> manifestMainSection() {
             String text = new String(jar.requireEntry(MANIFEST_ENTRY), StandardCharsets.ISO_8859_1);
-            List<String> attributes = new ArrayList<>();
-            for (String line : text.split("\\r\\n|\\n|\\r", -1)) {
-                if (line.isEmpty() && !attributes.isEmpty()) {
-                    break;
-                }
-                if (line.startsWith(" ") && !attributes.isEmpty()) {
-                    int last = attributes.size() - 1;
-                    attributes.set(last, attributes.get(last) + line.substring(1));
+            List<ManifestAttribute> attributes = new ArrayList<>();
+            String[] lines = text.split("\\r\\n|\\n|\\r", -1);
+            for (int index = 0; index < lines.length; index++) {
+                String line = lines[index];
+                int lineNumber = index + 1;
+                if (line.isEmpty()) {
+                    if (!attributes.isEmpty()) {
+                        break;
+                    }
                     continue;
                 }
-                if (!line.isEmpty()) {
-                    attributes.add(line);
+                if (line.startsWith(" ")) {
+                    if (attributes.isEmpty()) {
+                        refuseModDefect(
+                                "FORGE_MANIFEST_MALFORMED",
+                                MANIFEST_ENTRY + " 第 " + lineNumber + " 行以空格开头，是续行形态，但它前面没有任何属性行；"
+                                        + "JAR 规范里续行只能接续上一条属性，这段字节属于哪条属性不可判定",
+                                List.of(MANIFEST_ENTRY + "#line " + lineNumber));
+                    }
+                    int last = attributes.size() - 1;
+                    ManifestAttribute previous = attributes.get(last);
+                    attributes.set(last, new ManifestAttribute(
+                            previous.name(), previous.value() + line.substring(1), previous.lineNumber()));
+                    continue;
                 }
+                int colon = line.indexOf(':');
+                if (colon <= 0) {
+                    refuseModDefect(
+                            "FORGE_MANIFEST_MALFORMED",
+                            MANIFEST_ENTRY + " 第 " + lineNumber + " 行既不是续行也没有 \"名字:\" 分隔符："
+                                    + "主节属性无法读取，无法判定 Mixin 配置与版本占位符的取值来源",
+                            List.of(MANIFEST_ENTRY + "#line " + lineNumber));
+                }
+                String value = line.substring(colon + 1);
+                if (value.startsWith(" ")) {
+                    value = value.substring(1);
+                }
+                attributes.add(new ManifestAttribute(line.substring(0, colon).strip(), value, lineNumber));
             }
             return attributes;
+        }
+
+        /**
+         * MANIFEST 的 {@code MixinConfigs}：逗号分隔的配置路径，允许引号与前后空白。
+         *
+         * <p>每条取值都要是可判定的制品内路径：空条目、带空白的条目、绝对路径、含 {@code ..} 的路径、
+         * 反斜杠或盘符、不以 {@code .json} 结尾的条目都按 {@code FORGE_MANIFEST_MIXIN_CONFIGS_INVALID} 拒绝。
+         * 理由是这些形态下「FML 会去加载哪份配置」不可判定，猜一个等于替制品编造注入清单。
+         */
+        private List<String> manifestMixinConfigs() {
+            for (ManifestAttribute attribute : manifestAttributes()) {
+                if (MIXIN_CONFIGS_ATTRIBUTE.equalsIgnoreCase(attribute.name())) {
+                    return parseMixinConfigs(attribute);
+                }
+            }
+            return List.of();
+        }
+
+        private List<String> parseMixinConfigs(ManifestAttribute attribute) {
+            String pointer = MANIFEST_ENTRY + "#" + attribute.name() + " line " + attribute.lineNumber();
+            List<String> entries = new ArrayList<>();
+            for (String raw : attribute.value().split(",", -1)) {
+                String entry = stripQuotes(raw.strip(), pointer, raw);
+                validateMixinConfigEntry(entry, pointer, raw);
+                entries.add(entry);
+            }
+            return entries;
+        }
+
+        private String stripQuotes(String candidate, String pointer, String raw) {
+            boolean quoted = candidate.startsWith("\"") || candidate.startsWith("'");
+            boolean closed = candidate.endsWith("\"") || candidate.endsWith("'");
+            if (!quoted && !closed) {
+                return candidate;
+            }
+            if (!quoted || !closed || candidate.length() < 2 || candidate.charAt(0) != candidate.charAt(candidate.length() - 1)) {
+                refuseMixinConfigsInvalid(
+                        pointer,
+                        "条目 \"" + raw.strip() + "\" 的引号不成对：FML 会把引号当路径的一部分去查找配置，"
+                                + "这段取值下配置路径不可判定");
+            }
+            return candidate.substring(1, candidate.length() - 1).strip();
+        }
+
+        private void validateMixinConfigEntry(String entry, String pointer, String raw) {
+            if (entry.isEmpty()) {
+                refuseMixinConfigsInvalid(pointer, "逗号分隔的条目里有空项（原始取值 \"" + raw.strip() + "\"）：无法判定它指向哪份配置");
+            }
+            if (!entry.equals(entry.strip()) || entry.chars().anyMatch(Character::isWhitespace)) {
+                refuseMixinConfigsInvalid(pointer, "条目 \"" + entry + "\" 含空白：Mixin 配置路径不含空白，这段取值不可判定");
+            }
+            if (entry.startsWith("/") || entry.contains("\\") || entry.indexOf(':') >= 0) {
+                refuseMixinConfigsInvalid(
+                        pointer,
+                        "条目 \"" + entry + "\" 是绝对路径或含盘符/反斜杠：配置路径必须是制品内的相对路径");
+            }
+            for (String segment : entry.split("/", -1)) {
+                if (segment.isEmpty() || ".".equals(segment) || "..".equals(segment)) {
+                    refuseMixinConfigsInvalid(
+                            pointer, "条目 \"" + entry + "\" 含空的或 \".\"/\"..\" 路径段：制品内路径必须逐段可判定，不允许跳出制品");
+                }
+            }
+            if (!entry.endsWith(".json")) {
+                refuseMixinConfigsInvalid(pointer, "条目 \"" + entry + "\" 不以 .json 结尾：Mixin 配置是 JSON 文件，无法判定该条目的类型");
+            }
+        }
+
+        private void refuseMixinConfigsInvalid(String pointer, String detail) {
+            refuseModDefect(
+                    "FORGE_MANIFEST_MIXIN_CONFIGS_INVALID",
+                    MANIFEST_ENTRY + " 的 " + MIXIN_CONFIGS_ATTRIBUTE + " 属性无法读取：" + detail,
+                    List.of(pointer));
         }
 
         /**
@@ -367,59 +637,142 @@ public final class ForgeConverter {
                                 + "\" 不一致：两份身份声明互相矛盾，无法判定哪一个是该模组的真实标识",
                         List.of(only.entry() + "#@Mod", MODS_TOML + "#[[mods]]"));
             }
-            if (only.publicConstructors().size() != 1) {
-                refuseModDefect(
-                        "FORGE_ENTRYPOINT_CONSTRUCTOR_NOT_UNIQUE",
-                        "@Mod 类 " + only.className() + " 有 " + only.publicConstructors().size()
-                                + " 个 public 构造器（实测全部构造器："
-                                + (only.constructors().isEmpty()
-                                        ? "无"
-                                        : only.constructors().stream()
-                                                .map(ForgeModClass.ConstructorFact::render)
-                                                .toList())
-                                + "）；宿主 INIT 阶段要实例化该类，入口点必须唯一可判定，"
-                                + "零个或多个 public 构造器都无法在不猜测的前提下确定该调用哪一个",
-                        List.of(only.entry()));
-            }
+            ForgeModClass.ConstructorFact chosen = chooseConstructor(only);
             return new UmIr.Entrypoint(
                     UmIr.Slot.INIT,
                     only.className(),
                     INIT_METHOD,
-                    only.publicConstructors().get(0).descriptor(),
+                    chosen.descriptor(),
                     ForgeModClass.MOD_ANNOTATION_NAME,
                     only.entry(),
                     new UmIr.Origin(SOURCE_LOADER, only.entry(), "#@Mod"));
         }
 
         /**
-         * 侧别：Forge 1.20.1 只有顶层 {@code clientSideOnly} 一个声明来源（FML 读到它就把模组文件标记为
-         * 仅客户端）。{@code true} → {@link UmIr.Side#CLIENT}；{@code false} 或缺省 → {@link UmIr.Side#BOTH}。
+         * 在一个 {@code @Mod} 类的 public 构造器里选出宿主 INIT 阶段要调用的那个。
          *
-         * <p>Forge 没有「仅服务端」的元数据声明，因此这里不产生 {@link UmIr.Side#SERVER}。
+         * <p>规则来自 Forge 1.20.1 的实际行为，不是我们的偏好：{@code FMLModContainer.constructMod()}
+         * 先取 {@code modClass.getDeclaredConstructor(FMLJavaModLoadingContext.class)}，取不到才退回
+         * {@code getDeclaredConstructor()}（无参），随后按参数个数决定是用 {@code newInstance()} 还是
+         * {@code newInstance(context)}。因此：
+         *
+         * <ul>
+         *   <li>只有一个 public 构造器 → 就是它；</li>
+         *   <li>恰好两个 public 构造器，且一个无参、另一个只收 {@code FMLJavaModLoadingContext}
+         *       → 取带上下文的那一个（Forge 的优先级）；无参构造器不会被调用，留痕记录；</li>
+         *   <li>其它形态（零个、三个以上、或两个都不是这个组合）→ 拒绝：Forge 自己的取值优先级也判不出唯一解，
+         *       我们不猜。</li>
+         * </ul>
+         *
+         * <p>真实制品 entityculling / notenoughanimations / skinlayers3d 都是第二种形态：无参构造器 +
+         * 一个收 {@code FMLJavaModLoadingContext} 的构造器。宿主能不能提供该实参由
+         * {@code EntrypointArgumentPreflight} 在 PREFLIGHT 阶段按宿主能力声明回答，与这里的选择无关。
          */
-        private UmIr.Side sideOf(Optional<Boolean> clientSideOnly) {
-            return clientSideOnly.filter(Boolean::booleanValue)
-                    .map(ignored -> UmIr.Side.CLIENT)
-                    .orElse(UmIr.Side.BOTH);
+        private ForgeModClass.ConstructorFact chooseConstructor(ForgeModClass only) {
+            List<ForgeModClass.ConstructorFact> publicConstructors = only.publicConstructors();
+            if (publicConstructors.size() == 1) {
+                return publicConstructors.get(0);
+            }
+            if (publicConstructors.size() == 2) {
+                Optional<ForgeModClass.ConstructorFact> loadingContext = publicConstructors.stream()
+                        .filter(constructor -> LOADING_CONTEXT_DESCRIPTOR.equals(constructor.descriptor()))
+                        .findFirst();
+                Optional<ForgeModClass.ConstructorFact> noArg = publicConstructors.stream()
+                        .filter(constructor -> NO_ARG_DESCRIPTOR.equals(constructor.descriptor()))
+                        .findFirst();
+                if (loadingContext.isPresent() && noArg.isPresent()) {
+                    ignored.add(new IgnoredDeclaration(
+                            only.className() + "#" + NO_ARG_DESCRIPTOR,
+                            only.entry() + "#<init>",
+                            "该类同时有无参构造器与 " + LOADING_CONTEXT_DESCRIPTOR + " 构造器：Forge 1.20.1 的 "
+                                    + "FMLModContainer.constructMod 先取带 FMLJavaModLoadingContext 的那个，"
+                                    + "取不到才退回无参，因此无参构造器不会被调用，入口点按 Forge 的选择记录"));
+                    return loadingContext.get();
+                }
+            }
+            refuseModDefect(
+                    "FORGE_ENTRYPOINT_CONSTRUCTOR_NOT_UNIQUE",
+                    "@Mod 类 " + only.className() + " 有 " + publicConstructors.size()
+                            + " 个 public 构造器（实测全部构造器："
+                            + (only.constructors().isEmpty()
+                                    ? "无"
+                                    : only.constructors().stream()
+                                            .map(ForgeModClass.ConstructorFact::render)
+                                            .toList())
+                            + "）；Forge 只在「唯一构造器」与「无参 + " + LOADING_CONTEXT_DESCRIPTOR
+                            + " 两个」两种形态下有确定的取值优先级，这一形态判不出唯一解",
+                    List.of(only.entry()));
+            throw new IllegalStateException("拒绝记录必须终止流程");
         }
 
+        /**
+         * 模组侧别：两个来源，优先级分明。
+         *
+         * <ol>
+         *   <li>顶层 {@code clientSideOnly}：FML 读到它就<b>把模组文件本身</b>标记为仅客户端，是真正的模组级声明。
+         *       {@code true} → {@link UmIr.Side#CLIENT}；{@code false} → {@link UmIr.Side#BOTH}。</li>
+         *   <li>本制品自己那些依赖块里的 {@code side}：Forge 的 {@code verifyDependencyVersions} 用它过滤
+         *       <b>依赖检查</b>，语义上是「这条依赖在哪一侧才检查」，不是模组侧别。只有当本制品所有依赖块里的
+         *       单侧声明都指向同一侧、且没有一条写着 {@code BOTH} 时，才把它当作该模组整体只在那一侧需要的
+         *       旁证；声明混在一起（jei 就有 {@code BOTH} 与 {@code CLIENT} 混排）时不推定，模组侧别留在
+         *       {@link UmIr.Side#BOTH}。</li>
+         * </ol>
+         *
+         * <p>两个来源同时在且结论不同时，以 {@code clientSideOnly} 为准（它是模组级字段），并留痕记录这次分歧。
+         */
+        private UmIr.Side resolveSide(String ownModId) {
+            Map<String, String> sides = dependencySides;
+            List<String> ownSides = sides.entrySet().stream()
+                    .filter(entry -> entry.getKey().startsWith(ownModId + "|"))
+                    .map(Map.Entry::getValue)
+                    .distinct()
+                    .sorted()
+                    .toList();
+            // 混排（含 BOTH）不推定：只有全部声明指向同一侧时才算模组侧别的旁证。
+            Optional<UmIr.Side> fromDependencies = ownSides.size() == 1 && !"BOTH".equals(ownSides.get(0))
+                    ? Optional.of(UmIr.Side.valueOf(ownSides.get(0)))
+                    : Optional.empty();
+            Optional<UmIr.Side> declared = scan.clientSideOnly()
+                    .map(both -> both ? UmIr.Side.CLIENT : UmIr.Side.BOTH);
+            if (declared.isPresent() && fromDependencies.isPresent() && declared.get() != fromDependencies.get()) {
+                ignored.add(new IgnoredDeclaration(
+                        "clientSideOnly",
+                        MODS_TOML + "#clientSideOnly",
+                        "clientSideOnly 声明 " + declared.get() + "，而依赖块的 side 声明一致指向 "
+                                + fromDependencies.get() + "：两处声明不一致，以模组级字段 clientSideOnly 为准，"
+                                + "这条分歧留痕以便复核"));
+            }
+            return declared.orElseGet(() -> fromDependencies.orElse(UmIr.Side.BOTH));
+        }
+
+        /**
+         * Mixin 配置的两条来源合并：{@code mods.toml} 的 {@code [[mixins]]} 与 MANIFEST 的 {@code MixinConfigs}。
+         *
+         * <p>同一条声明（同一配置路径）在两边都出现只算一条：FML 就是按路径去重加载的，两边各读一次也只会
+         * 加载一份。{@code mods.toml} 内部重复声明同一路径仍然是元数据缺陷（TOML 表内重复），合并去重不覆盖它。
+         */
         private void convertMixins() {
-            Set<String> seen = new TreeSet<>();
+            Map<String, String> declared = new TreeMap<>();
             for (ModsTomlScan.ParsedTable table : scan.mixinTables()) {
                 ModsTomlScan.Field config = table.require("config");
-                if (!seen.add(config.value())) {
+                String pointer = MODS_TOML + "#line " + config.lineNumber();
+                if (declared.putIfAbsent(config.value(), pointer) != null) {
                     refuseModDefect(
                             "FORGE_MOD_METADATA_INVALID",
                             "[[mixins]] 重复声明 config=\"" + config.value() + "\"（第 " + config.lineNumber()
                                     + " 行）：同一份 Mixin 配置被声明两次，无法判定哪一次生效",
-                            List.of(MODS_TOML + "#line " + config.lineNumber()));
+                            List.of(pointer));
                 }
-                convertMixinConfig(config.value(), config.lineNumber());
+            }
+            for (String configEntry : manifestMixinConfigs()) {
+                declared.putIfAbsent(configEntry, MANIFEST_ENTRY + "#" + MIXIN_CONFIGS_ATTRIBUTE);
+            }
+            for (Map.Entry<String, String> entry : declared.entrySet()) {
+                convertMixinConfig(entry.getKey(), entry.getValue());
             }
         }
 
-        private void convertMixinConfig(String configEntry, int declaredAtLine) {
-            String declaredPointer = MODS_TOML + "#line " + declaredAtLine;
+        private void convertMixinConfig(String configEntry, String declaredPointer) {
             if (!jar.has(configEntry)) {
                 refuseModDefect(
                         "MIXIN_CONFIG_ABSENT",
@@ -437,6 +790,7 @@ public final class ForgeConverter {
                         List.of(configEntry + "#/package"));
             }
             String packageName = packageNode.asText();
+            loadRefMap(config, configEntry);
             boolean required = resolveRequired(config, configEntry);
             List<UmIr.MixinClass> mixinClasses = new ArrayList<>();
             Map<String, String> declaredIn = new TreeMap<>();
@@ -582,6 +936,97 @@ public final class ForgeConverter {
             }
         }
 
+        /** 当前这份 mixin 配置的 refmap；没有声明、声明成 null、或声明了但解析不了时是空表。 */
+        private RefMap activeRefMap = RefMap.empty();
+
+        /**
+         * 读 {@code refmap} 并装载：它是混合类里命名成员 → intermediary 成员的唯一映射来源。
+         *
+         * <p>{@code "refmap": null} 是合法的「没有重映射表」声明，不拒绝；声明了文件名但制品里没有该条目时
+         * 记一条元数据缺口（开发期 jar 常这样），不整件拒绝——真正依赖它的命名成员会在预检里以能力缺口出码，
+         * 不会静默通过。JSON 本身读不出来才拒绝：那是制品缺陷。
+         */
+        private void loadRefMap(JsonNode config, String configEntry) {
+            activeRefMap = RefMap.empty();
+            JsonNode declared = config.get("refmap");
+            if (declared == null || declared.isNull()) {
+                String conventional = firstExistingRefMap(configEntry);
+                if (conventional != null) {
+                    loadRefMapFile(conventional, configEntry);
+                }
+                return;
+            }
+            if (!declared.isTextual() || declared.asText().isBlank()) {
+                refuseModDefect(
+                        "MIXIN_CONFIG_INVALID",
+                        "Mixin 配置 " + configEntry + " 的 refmap 必须是字符串或 null，实际是 "
+                                + declared.getNodeType(),
+                        List.of(configEntry + "#/refmap"));
+                return;
+            }
+            loadRefMapFile(declared.asText(), configEntry);
+        }
+
+        /** 约定文件名里第一个真实存在的 refmap；都没有返回 {@code null}。 */
+        private String firstExistingRefMap(String configEntry) {
+            for (String candidate : RefMap.conventionalCandidates(configEntry)) {
+                if (jar.has(candidate)) {
+                    return candidate;
+                }
+            }
+            return null;
+        }
+
+        /** 装载一份 refmap；写明了却不带要留痕，约定找到的不带就跳过。 */
+        private void loadRefMapFile(String entry, String configEntry) {
+            if (!jar.has(entry)) {
+                unmapped.add(new UmIr.UnmappedDeclaration(
+                        "mixinConfig.refmap (" + configEntry + ")",
+                        configEntry + "#/refmap",
+                        "声明的 refmap \"" + entry + "\" 不在制品里：命名成员没有映射表可用，"
+                                + "能解析的照旧解析，解析不了的由预检以能力缺口出码"));
+                return;
+            }
+            try {
+                activeRefMap = RefMap.parse(jar.requireEntry(entry));
+                if (activeRefMap.mapsToSrgOnly()) {
+                    unmapped.add(new UmIr.UnmappedDeclaration(
+                            "mixinConfig.refmap-srg (" + configEntry + ")",
+                            configEntry + "#/refmap",
+                            "refmap \"" + entry + "\" 把成员映射到 SRG 命名空间（m_…/f_…），"
+                                    + "本加载器暂无 SRG↔intermediary 投影：这些选择器原样保留，不猜也不拒"));
+                }
+            } catch (java.io.IOException | RuntimeException unreadable) {
+                refuseModDefect(
+                        "MIXIN_CONFIG_INVALID",
+                        "Mixin 配置 " + configEntry + " 的 refmap \"" + entry + "\" 无法解析（"
+                                + unreadable.getClass().getSimpleName() + ": " + unreadable.getMessage() + "）",
+                        List.of(configEntry + "#/refmap", entry));
+            }
+        }
+
+        /**
+         * 不认识的 {@code @Slice} 的 {@code @At} 种类：转换期直接拒绝。
+         *
+         * <p>把不认的 slice 当成「没写 slice」等于把注入范围从一段放大到整个方法。
+         */
+        private void refuseModSlice(
+                String className,
+                String classEntry,
+                MixinClassReader.Injection injection,
+                String configEntry) {
+            boolean fromBad = injection.slice().from() != null
+                    && injection.slice().from().kind() == UmIr.SliceAtKind.UNRECOGNIZED;
+            String where = fromBad ? "slice.from" : "slice.to";
+            String raw = fromBad ? injection.slice().from().target() : injection.slice().to().target();
+            refuseModDefect(
+                    dev.unimute.failure.Refusals.MIXIN_SLICE_UNSUPPORTED,
+                    "混合类 " + className + " 的 @" + injection.strategy().name() + "（" + injection.targetMember()
+                            + "）声明了 " + where + " 的 @At(\"" + raw + "\")，本加载器不支持该注入点种类："
+                            + "拒绝而不是按全方法注入，因为那会把注入范围放大到整个方法",
+                    List.of(configEntry, classEntry));
+        }
+
         private Optional<UmIr.MixinClass> readMixinClass(
                 String configEntry, String packageName, String simpleName, String pointer) {
             String className = packageName + "." + simpleName;
@@ -593,7 +1038,9 @@ public final class ForgeConverter {
                         List.of(configEntry + "#" + pointer, classEntry));
                 return Optional.empty();
             }
-            MixinClassReader.Declared declared = MixinClassReader.read(className, jar.requireEntry(classEntry));
+            MemberAnnotations.Enrichment enrichment =
+                    MemberAnnotations.enrich(SOURCE_LOADER, className, classEntry, jar.requireEntry(classEntry));
+            MixinClassReader.Declared declared = enrichment.declared();
             if (!declared.declaresMixinTargets()) {
                 unmapped.add(new UmIr.UnmappedDeclaration(
                         "mixin-class-without-target", classEntry, "@Mixin 未声明任何目标类，注入点不可判定"));
@@ -605,18 +1052,56 @@ public final class ForgeConverter {
             List<UmIr.InjectionTarget> targets = new ArrayList<>();
             for (String targetClass : declared.targetClasses()) {
                 for (MixinClassReader.Injection injection : declared.injections()) {
+                    if (injection.slice() != null && injection.slice().hasUnrecognized()) {
+                        refuseModSlice(className, classEntry, injection, configEntry);
+                        return Optional.empty();
+                    }
+                    String member = injection.targetMember();
+                    RefMap.Resolved mapped =
+                            activeRefMap.resolve(classEntry.substring(0, classEntry.length() - 6), member);
+                    if (mapped != null) {
+                        member = mapped.member();
+                        if (mapped.wildcard()) {
+                            // 前缀通配是 Mixin 的正常语义（"setupAnim*" 命中多个），我们没有多值入口：
+                            // 记缺口、不猜具体成员，也不让下游把它说成"成员不存在"。
+                            unmapped.add(new UmIr.UnmappedDeclaration(
+                                    "mixinSelector.wildcard (" + configEntry + ")",
+                                    classEntry,
+                                    "选择器 \"" + injection.targetMember() + "\" 是 Mixin 的前缀通配（合法语法，键以 * 结尾），"
+                                            + "前缀 \"" + mapped.prefix() + "\" 下每个同名方法都是落点，命中多个是正常语义；"
+                                            + "我们缺的是「一条注入对应多个落点」的多值入口，不是目标不存在。"
+                                            + "refmap 给出的代表落点: " + mapped.member()));
+                            continue;
+                        }
+                    }
+                    if (MemberNamespace.classify(member, List.of(packageName)) == MemberNamespace.SRG) {
+                        // SRG 名对 intermediary/mojmap 索引：这是成员级投影缺口，不是"成员确实不存在"。
+                        unmapped.add(new UmIr.UnmappedDeclaration(
+                                "mixinSelector.srg (" + configEntry + ")",
+                                classEntry,
+                                "选择器 \"" + member + "\" 属于 SRG 命名空间，本加载器尚未接入 SRG↔官方名的"
+                                        + "成员级投影，无法判定它是否存在于目标类"));
+                        continue;
+                    }
                     targets.add(new UmIr.InjectionTarget(
                             targetClass,
-                            injection.targetMember(),
+                            member,
                             injection.strategy(),
-                            new UmIr.Origin(SOURCE_LOADER, classEntry, injection.location())));
+                            new UmIr.Origin(SOURCE_LOADER, classEntry, injection.location()),
+                            injection.slice()));
                 }
             }
             targets.sort(Comparator.comparing(UmIr.InjectionTarget::targetClass)
                     .thenComparing(UmIr.InjectionTarget::member)
                     .thenComparing(target -> target.strategy().name()));
             return Optional.of(new UmIr.MixinClass(
-                    className, classEntry, List.copyOf(targets), new UmIr.Origin(SOURCE_LOADER, classEntry, pointer)));
+                    className,
+                    classEntry,
+                    declared.side() == UmIr.Side.BOTH ? UmIr.Side.BOTH : declared.side(),
+                    List.copyOf(targets),
+                    new UmIr.Origin(SOURCE_LOADER, classEntry, pointer),
+                    enrichment.declared().optional(),
+                    enrichment.shadowMembers()));
         }
 
         /**
@@ -634,26 +1119,44 @@ public final class ForgeConverter {
                 }
                 unmapped.add(item.toIrUnmapped());
             }
+            for (DependencyMappingResult.Ignored item : mapped.ignored()) {
+                ignored.add(new IgnoredDeclaration(item.declaration(), item.pointer(), item.reason()));
+            }
+            for (DependencyMappingResult.SideDeclaration side : mapped.sideDeclarations()) {
+                dependencySides.put(side.owner() + "|" + side.pointer(), side.side());
+                if ("BOTH".equals(side.side())) {
+                    continue;
+                }
+                ignored.add(new IgnoredDeclaration(
+                        "[[" + DEPENDENCIES_PREFIX + side.owner() + "]].side",
+                        side.pointer(),
+                        "side=\"" + side.side() + "\" 说的是「这条依赖在该侧才检查」（Forge 的 "
+                                + "verifyDependencyVersions 按 IModInfo$DependencySide 过滤依赖检查），"
+                                + "UMIR v1 的 dependency 没有 side 字段；本宿主是客户端与服务端同进程的整合宿主，"
+                                + "两侧都装同一批模组，因此这条限定不改变加载判定，只作为模组侧别的旁证参与判定"));
+            }
             dependencies.addAll(mapped.dependencies());
             String ownId = scan.modTables().get(0).require("modId").value();
             for (Map.Entry<String, Integer> owner : scan.dependencyOwners().entrySet()) {
                 if (!owner.getKey().equals(ownId)) {
-                    unmapped.add(new UmIr.UnmappedDeclaration(
+                    ignored.add(new IgnoredDeclaration(
                             "[[" + DEPENDENCIES_PREFIX + owner.getKey() + "]]",
                             MODS_TOML + "#line " + owner.getValue(),
-                            "该依赖块声明的是 " + owner.getKey() + " 的依赖，而本制品 [[mods]] 只声明了 " + ownId
-                                    + "；并进本模组等于篡改依赖归属，v1 不做推断"));
+                            "该依赖块的表头声明方是 " + owner.getKey() + "，而本制品 [[mods]] 只声明了 " + ownId
+                                    + "（真实制品 xaerominimap 就这么写）；块内条目按声明原样承载为依赖条目，"
+                                    + "不对 " + owner.getKey() + " 是否存在做任何假设，归属差异在此留痕"));
                 }
             }
         }
 
-        private UmIr.Mod assemble(UmIr.Identity identity, UmIr.Entrypoint entrypoint, UmIr.Side side) {
+        private UmIr.Mod assemble(
+                UmIr.Identity identity, UmIr.Entrypoint entrypoint, UmIr.Side side, List<UmIr.UnmappedDeclaration> leftover) {
             List<UmIr.MixinConfig> sortedMixins = new ArrayList<>(mixins);
             sortedMixins.sort(Comparator.comparing(UmIr.MixinConfig::configId));
             List<UmIr.Dependency> sortedDependencies = new ArrayList<>(dependencies);
             sortedDependencies.sort(Comparator.comparing(UmIr.Dependency::modId)
                     .thenComparing(dependency -> dependency.kind().name()));
-            List<UmIr.UnmappedDeclaration> sortedUnmapped = new ArrayList<>(unmapped);
+            List<UmIr.UnmappedDeclaration> sortedUnmapped = new ArrayList<>(leftover);
             sortedUnmapped.sort(Comparator.comparing(UmIr.UnmappedDeclaration::declaration)
                     .thenComparing(UmIr.UnmappedDeclaration::pointer));
             return new UmIr.Mod(

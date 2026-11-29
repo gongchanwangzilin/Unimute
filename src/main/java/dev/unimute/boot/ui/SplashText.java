@@ -1,0 +1,60 @@
+package dev.unimute.boot.ui;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * 界面文案表：{@code zh_CN} 为主、{@code en_US} 兜底。
+ *
+ * <p>文案集中在这里，是为了「中文缺字形就自动换英文」这条能被一个函数做到——
+ * 散在界面代码里的中文字面量没法在运行期整体回退，结果是用户看到一排方块字（tofu）。
+ */
+public final class SplashText {
+
+    private static final Map<String, String> ZH = new LinkedHashMap<>();
+    private static final Map<String, String> EN = new LinkedHashMap<>();
+
+    static {
+        ZH.put("title", "Unimute");
+        ZH.put("subtitle", "统一模组宿主");
+        ZH.put("phase", "阶段");
+        ZH.put("handled", "已处理");
+        ZH.put("total", "共");
+        ZH.put("mod", "模组");
+        ZH.put("waiting", "等待主循环");
+
+        EN.put("title", "Unimute");
+        EN.put("subtitle", "unified mod host");
+        EN.put("phase", "phase");
+        EN.put("handled", "handled");
+        EN.put("total", "of");
+        EN.put("mod", "mod");
+        EN.put("waiting", "waiting for the client");
+    }
+
+    private final boolean chinese;
+
+    private SplashText(boolean chinese) {
+        this.chinese = chinese;
+    }
+
+    /** 有中文字形就用中文，否则整份表换成英文——绝不中英混排。 */
+    public static SplashText forGlyphs(boolean chineseGlyphsAvailable) {
+        return new SplashText(chineseGlyphsAvailable);
+    }
+
+    /** 取一条文案；未知键直接暴露成 {@code <key>}，不做「悄悄用默认值」的降级。 */
+    public String get(String key) {
+        Map<String, String> table = chinese ? ZH : EN;
+        String value = table.get(key);
+        if (value == null) {
+            throw new IllegalArgumentException("未知的界面文案键: " + key);
+        }
+        return value;
+    }
+
+    /** 当前用的是不是中文表。 */
+    public boolean chinese() {
+        return chinese;
+    }
+}

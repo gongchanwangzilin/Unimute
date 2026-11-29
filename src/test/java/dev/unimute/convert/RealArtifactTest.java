@@ -518,9 +518,11 @@ class RealArtifactTest {
         assertEquals("UNMAPPED_DECLARATIONS", fabricRefused.refusals().get(0).code(),
                 "真实 Fabric 制品仍停在未映射声明（@Final/@Mutable/@Shadow 等），但拒绝理由已推进到真正的语义缺口: "
                         + describe(FERRITE_CORE, fabric));
-        assertTrue(fabricRefused.refusals().get(0).detail().contains("Mutable"),
-                "新行为的首条理由必须是注解级语义缺口，而不是 environment/minVersion 这类无行为语义的元数据: "
-                        + fabricRefused.refusals().get(0).detail());
+        String fabricDetail = fabricRefused.refusals().get(0).detail();
+        assertTrue(
+                fabricDetail.contains("Mutable") || fabricDetail.contains("Shadow") || fabricDetail.contains("Final"),
+                "首条理由必须是一条真语义缺口：@Mutable/@Shadow/@Final 会改目标成员的形状，"
+                        + "记而不放行之前它们被措辞成「承载」，现在必须原样出现在理由里: " + fabricDetail);
         assertFalse(fabricRefused.refusals().get(0).detail().contains("environment"),
                 "environment=\"*\" 已被识别为默认值，不得再成为拒绝理由");
 

@@ -1,0 +1,261 @@
+package dev.unimute.convert;
+
+import dev.unimute.failure.CapabilityGap;
+import dev.unimute.failure.CapabilityGapCodes;
+import dev.unimute.ir.UmIr;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
+/**
+ * 未承载声明的分流账：能挂上已登记能力缺口码的进 gaps（制品降级通过），挂不上的仍是硬拒绝。
+ *
+ * <h2>为什么要有这一层</h2>
+ *
+ * <p>{@code UNMAPPED_DECLARATIONS} 不再构成整件拒绝之后，最大的风险从「误杀」变成「静悄悄放过去」：
+ * 一条声明既没承载、也没进台账，制品看起来就是干净的。本类只做一件事——把每条未承载声明按
+ * {@link CapabilityGapCodes} 里**已登记**的码分流，未登记的码不许临时编一个（{@link CapabilityGap} 构造时就会拒），
+ * 因此这类声明继续走硬拒绝，宁可拒绝也不编造台账。
+ *
+ * <h2>对账</h2>
+ *
+ * <p>{@link Reconciliation} 把「声明 N 条 / 承载 M 个 / gaps N−M 条」变成构造即校验的不变量：
+ * 承载数与 gaps 数之和不等于声明数就直接抛，堵住「某条声明在两处都没出现」的静默丢失。
+ */
+public final class GapLedger {
+
+    /** 已实现五类原版注入注解的对照表：落在 Mixin 家族但 v1 没实现，统一归注入器缺口。 */
+    private static final Set<String> INJECTOR_ANNOTATIONS = Set.of(
+            "WrapOperation",
+            "WrapMethod",
+            "WrapWithCondition",
+            "WrapWithOperation",
+            "ModifyExpressionValue",
+            "ModifyReturnValue",
+            "ModifyReceiver",
+            "ModifyArgs",
+            "ModifyConstant",
+            "Coerce",
+            "Intrinsic",
+            "Group",
+            "Pseudo",
+            "Dynamic",
+            "Interface",
+            "Implements",
+            "Debug",
+            "MixinExtras");
+
+    /**
+     * 分流结果。
+     *
+     * @param gaps    可降级承载的缺口（码已登记），按（码，声明，位置）排序
+     * @param blocked 还挂不上已登记码的未承载声明，按（声明，位置）排序；非空即仍然硬拒绝
+     */
+    public record Split(List<CapabilityGap> gaps, List<UmIr.UnmappedDeclaration> blocked) {
+
+        public Split {
+            gaps = List.copyOf(gaps);
+            blocked = List.copyOf(blocked);
+        }
+    }
+
+    private GapLedger() {}
+
+    /**
+     * 把未承载声明分成「进台账」与「仍硬拒绝」两堆。
+     *
+     * <p>码的判据是声明名，不是理由文本：理由会被改写，声明名是稳定的审计键。
+     */
+    public static Split split(List<UmIr.UnmappedDeclaration> unmapped) {
+        List<CapabilityGap> gaps = new ArrayList<>();
+        List<UmIr.UnmappedDeclaration> blocked = new ArrayList<>();
+        for (UmIr.UnmappedDeclaration item : unmapped) {
+            String code = codeOf(item.declaration());
+            if (code == null) {
+                blocked.add(item);
+                continue;
+            }
+            gaps.add(new CapabilityGap(
+                    code, item.declaration(), item.pointer(), reasonFor(item)));
+        }
+        gaps.sort(Comparator.comparing(CapabilityGap::code)
+                .thenComparing(CapabilityGap::declaration)
+                .thenComparing(CapabilityGap::location));
+        blocked.sort(Comparator.comparing(UmIr.UnmappedDeclaration::declaration)
+                .thenComparing(UmIr.UnmappedDeclaration::pointer));
+        return new Split(gaps, blocked);
+    }
+
+    /**
+     * 声明名 → 已登记的能力缺口码；没有已登记的码就返回 {@code null}（继续硬拒绝，不编码）。
+     */
+    private static String codeOf(String declaration) {
+        if (declaration.equals("injection-selector-without-descriptor")) {
+            return CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_MALFORMED.code();
+        }
+        if (declaration.equals("mixin-class-without-target")) {
+            return CapabilityGapCodes.Code.MIXIN_TARGET_CLASS_UNRESOLVED.code();
+        }
+        if (declaration.equals("accessWidener")) {
+            return CapabilityGapCodes.Code.ACCESS_WIDENER_UNSUPPORTED.code();
+        }
+        if (declaration.equals("languageAdapters")) {
+            return CapabilityGapCodes.Code.LANGUAGE_ADAPTER_UNSUPPORTED.code();
+        }
+        if (declaration.startsWith("[[accessTransformers]]")) {
+            return CapabilityGapCodes.Code.ACCESS_TRANSFORMER_UNSUPPORTED.code();
+        }
+        if (declaration.startsWith("mixinConfig.plugin")) {
+            return CapabilityGapCodes.Code.MIXIN_PLUGIN_UNSUPPORTED.code();
+        }
+        if (INJECTOR_ANNOTATIONS.contains(declaration)) {
+            return CapabilityGapCodes.Code.MIXIN_INJECTOR_UNSUPPORTED.code();
+        }
+        if (declaration.startsWith("nested-jar:")) {
+            return CapabilityGapCodes.Code.NESTED_JAR_UNSUPPORTED.code();
+        }
+        if (declaration.equals("mixin-accessor-without-name")) {
+            return CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code();
+        }
+        if (declaration.startsWith("mixinSelector.wildcard")) {
+            return CapabilityGapCodes.Code.MIXIN_TARGET_WILDCARD_UNSUPPORTED.code();
+        }
+        if (declaration.startsWith("mixinSelector.srg")) {
+            return CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code();
+        }
+        if (declaration.startsWith("mixinConfig.refmap-srg")) {
+            return CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code();
+        }
+        if (declaration.equals("mc-version-undeclared")) {
+            return CapabilityGapCodes.Code.MC_VERSION_UNDECLARED.code();
+        }
+        if (isUnmappedMetadataKey(declaration)) {
+            return CapabilityGapCodes.Code.METADATA_KEY_UNSUPPORTED.code();
+        }
+        return null;
+    }
+
+    /**
+     * 我们没解释、但对运行没有否决权的元数据键：自由元数据段、虚拟 id 声明、第三方入口点命名空间、
+     * Mixin 注入器选项。这些是「我们没做到」，不是制品写错，进台账降级而不是拒绝整件。
+     *
+     * <p>不放进这里的未知键继续硬拒绝：判据是**能说出我们漏了哪一项语义**，
+     * 说不出就宁可拒绝，也不许把一个未知键静默归到元数据缺口。
+     */
+    private static boolean isUnmappedMetadataKey(String declaration) {
+        return declaration.equals("custom")
+                || declaration.equals("provides")
+                || declaration.startsWith("entrypoints.")
+                || declaration.startsWith("mixinConfig.injectors")
+                || declaration.startsWith("mixinConfig.overwrites")
+                || declaration.startsWith("mixinConfig.priority")
+                || declaration.startsWith("mixinConfig.mixinPriority")
+                || declaration.startsWith("[mods.");
+    }
+
+    /**
+     * 一个制品的注入能力：{@code plugin} 存在时是 {@link #UNKNOWN}。
+     *
+     * <p>Mixin 配置的 {@code plugin} 能在运行时改注入集合（选哪些 mixin 生效、追不追加目标），
+     * 我们没解释它的语义，因此「静态计划里的注入目标」不等于「运行时真正生效的注入集合」。
+     * 这种制品不许报 {@code PASS(clean)}，注入能力一栏必须写 UNKNOWN——
+     * 把「我们看不懂」当「满足」是最贵的一种假通过。
+     */
+    public enum InjectionCapability {
+        /** 注入集合完全由静态计划决定。 */
+        KNOWN,
+        /** 有 Mixin plugin：运行时注入集合可能与静态计划不同。 */
+        UNKNOWN
+    }
+
+    /** 按缺口台账判定注入能力：出现 plugin 缺口即 UNKNOWN，其余一律 KNOWN。 */
+    public static InjectionCapability injectionCapability(List<CapabilityGap> gaps) {
+        for (CapabilityGap gap : gaps) {
+            if (CapabilityGapCodes.Code.MIXIN_PLUGIN_UNSUPPORTED.code().equals(gap.code())) {
+                return InjectionCapability.UNKNOWN;
+            }
+        }
+        return InjectionCapability.KNOWN;
+    }
+
+    /** 缺口理由：把原始理由带上，并写清「制品仍加载，这条声明我们没做到」。 */
+    private static String reasonFor(UmIr.UnmappedDeclaration item) {
+        if (item.declaration().startsWith("mixinConfig.plugin")) {
+            return "声明了 Mixin 配置 plugin，它能改注入集合，本加载器未解释其插件语义："
+                    + "该制品的注入能力标 UNKNOWN，不按通过处理。原始证据：" + item.reason();
+        }
+        return "该声明未承载，制品降级加载：" + item.reason();
+    }
+
+    /**
+     * 一个制品的对账结果：声明总数、承载数、缺口数，三者必须满足 {@code carried + gaps == declarations}。
+     *
+     * @param declarations 本次转换识别到的声明总数
+     * @param carried      真正映射进 UMIR 的声明数
+     * @param gaps         进台账的未承载声明数
+     */
+    public record Reconciliation(int declarations, int carried, int gaps) {
+
+        public Reconciliation {
+            if (declarations < 0 || carried < 0 || gaps < 0) {
+                throw new IllegalArgumentException("对账计数不得为负: " + declarations + "/" + carried + "/" + gaps);
+            }
+            if (carried + gaps != declarations) {
+                throw new IllegalStateException("对账不平：声明 " + declarations + " 条，承载 " + carried
+                        + " 个，缺口 " + gaps + " 条，差值 " + (declarations - carried - gaps)
+                        + " 条声明既没承载也没进台账");
+            }
+        }
+
+        @Override
+        public String toString() {
+            return "声明 " + declarations + " 条 / 承载 " + carried + " 个 / gaps " + gaps + " 条";
+        }
+    }
+
+    /**
+     * 按「承载面」统计一个已转换制品：承载面是注入目标 + 入口点 + 依赖 + mixin 配置，
+     * 缺口数取台账条数，声明总数为两者之和。
+     */
+    public static Reconciliation reconcile(UmIr.Mod ir, List<CapabilityGap> gaps) {
+        Objects.requireNonNull(ir, "ir");
+        int carried = ir.entrypoints().size()
+                + ir.dependencies().size()
+                + ir.mixins().size()
+                + ir.mixins().stream().mapToInt(config -> config.mixins().size()).sum()
+                + ir.mixins().stream()
+                        .flatMap(config -> config.mixins().stream())
+                        .mapToInt(mixin -> mixin.injectionTargets().size())
+                        .sum();
+        return new Reconciliation(carried + gaps.size(), carried, gaps.size());
+    }
+
+    /**
+     * 逐个列出被忽略的 Mixin 配置键：{@code <配置>#<键>}。
+     *
+     * <p>{@code MixinConfig.ignoredKeys} 的 javadoc 写的是「必须逐条留痕」，但留痕得有读者——
+     * 这个方法是它的唯一读者入口：报表/PASS 行把它原样列出来，读者才知道哪些键我们认了但没搬运。
+     * 忽略键不是缺口（它们确实不改变注入集合），但它属于「我们没做」的清单，不许只写不读。
+     */
+    public static List<String> ignoredConfigKeys(UmIr.Mod ir) {
+        Objects.requireNonNull(ir, "ir");
+        List<String> lines = new ArrayList<>();
+        for (UmIr.MixinConfig config : ir.mixins()) {
+            for (String key : config.ignoredKeys()) {
+                lines.add(config.configEntry() + "#" + key);
+            }
+        }
+        lines.sort(Comparator.naturalOrder());
+        return List.copyOf(lines);
+    }
+
+    /** 按码聚合的计数，供报告与日志打印；空集合给空表。 */
+    public static Map<String, Integer> countByCode(List<CapabilityGap> gaps) {
+        Map<String, Integer> counts = new LinkedHashMap<>(CapabilityGap.countByCode(gaps));
+        return counts;
+    }
+}

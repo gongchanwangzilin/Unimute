@@ -89,13 +89,10 @@ abstract class SelectorParser implements InjectionAnnotationParser {
                     }
                     continue;
                 }
-                if (isBareName(selector)) {
-                    if (at.isPresent()) {
-                        collectByName(context, selector.trim(), at.get(), slice, cancellable(annotation), require, expect,
-                                plans, rejections);
-                    }
-                    continue;
-                }
+                // 裸名（只写方法名、不带描述符）在上游是合法写法，但那是**目标解析层**的事：
+                // 我们这一层产出的是消歧之后的 InjectionPlan，带着一个没有描述符的选择器，
+                // 只可能意味着上一跳没做成（宿主清单里那个名字有几个重载、唯一命中是谁）。
+                // 在这里替它挑一个重载，就是替模组猜了一个它没写的东西。
                 rejections.add(refuseSelector(context, selector));
                 continue;
             }
@@ -168,53 +165,6 @@ abstract class SelectorParser implements InjectionAnnotationParser {
             return Optional.of(text);
         }
         return Optional.empty();
-    }
-
-    /**
-     * 裸名成员选择器：{@code method = "innerTexture"}。Mixin 允许不带描述符，语义是"这个名字的所有重载"。
-     *
-     * <p>真实语料里这是一大栏（四组语料 180 条）。此前一律按"缺描述符"拒绝，等于把"我们看得懂的名字"
-     * 当成"我们看不懂的选择器"。现在按名字在宿主清单里展开成每一个重载；一个都没有才是
-     * {@code TARGET_METHOD_ABSENT}，并且理由说明"这个名字在清单里没有任何重载"。
-     */
-    private static boolean isBareName(String selector) {
-        String text = selector.trim();
-        return !text.isEmpty() && text.indexOf('(') < 0 && !text.startsWith("<");
-    }
-
-    private void collectByName(
-            ParseContext context,
-            String name,
-            InjectionPoint at,
-            Optional<dev.unimute.inject.arg.Slice> slice,
-            boolean cancellable,
-            OptionalInt require,
-            OptionalInt expect,
-            List<InjectionPlan> plans,
-            List<InjectionRejection> rejections) {
-        for (String targetClass : context.targetClasses()) {
-            Optional<Set<String>> declared = context.inventory().declaredMethods(targetClass);
-            if (declared.isEmpty()) {
-                rejections.add(refuse(context, InjectionRejectionCode.TARGET_CLASS_ABSENT,
-                        "宿主清单里没有目标类 " + targetClass + "，无法核对方法名 " + name));
-                continue;
-            }
-            List<String> matched = declared.get().stream()
-                    .filter(member -> member.startsWith(name + "("))
-                    .sorted()
-                    .toList();
-            if (matched.isEmpty()) {
-                rejections.add(refuse(context, InjectionRejectionCode.TARGET_METHOD_ABSENT,
-                        "宿主类 " + targetClass + " 的清单里没有名为 " + name + " 的任何重载；"
-                                + "名字按字面量解析，不猜测重映射后的成员"));
-                continue;
-            }
-            for (String selector : matched) {
-                Member.parse(selector).ifPresent(member ->
-                        collect(context, selector, member, at, slice, cancellable, require, expect, plans,
-                                rejections));
-            }
-        }
     }
 
     /** 把 {@code "<init>"}/{@code "<clinit>"} 展开成清单里真实存在的每一个描述符。 */
@@ -303,15 +253,28 @@ abstract class SelectorParser implements InjectionAnnotationParser {
         }
     }
 
+    /**
+     * 选择器形态不成立时的拒绝：三种形态的修复动作不同，所以不许并成一条。
+     *
+     * <ul>
+     *   <li>连括号都没有：缺描述符（上游合法写法的裸名也走这里——消歧该在目标解析层做完）；</li>
+     *   <li>括号在第 0 位：缺方法名（{@code "(I)V"} 不构成 name+descriptor，更不是构造器）；</li>
+     *   <li>其余：描述符语法不合法（{@code "tick("}、{@code "tick()Vgarbage"} 这类截断/夹带）。</li>
+     * </ul>
+     */
     private InjectionRejection refuseSelector(ParseContext context, String selector) {
-        boolean hasDescriptor = selector.indexOf('(') > 0;
-        InjectionRejectionCode code = hasDescriptor
-                ? InjectionRejectionCode.SELECTOR_MALFORMED
-                : InjectionRejectionCode.SELECTOR_WITHOUT_DESCRIPTOR;
-        String reason = hasDescriptor
-                ? "选择器 \"" + selector + "\" 的方法描述符语法不合法，无法在不猜测的前提下确定目标成员"
-                : "选择器 \"" + selector + "\" 缺少方法描述符，无法在不猜测的前提下确定目标成员";
-        return refuse(context, code, reason);
+        String text = selector.trim();
+        if (text.indexOf('(') == 0) {
+            return refuse(context, InjectionRejectionCode.SELECTOR_MALFORMED,
+                    "选择器 \"" + selector + "\" 缺少方法名：括号前没有名字，不构成 name+descriptor；"
+                            + "只有描述符并不等于构造器——构造器要写 \"<init>\"");
+        }
+        if (text.indexOf('(') < 0) {
+            return refuse(context, InjectionRejectionCode.SELECTOR_WITHOUT_DESCRIPTOR,
+                    "选择器 \"" + selector + "\" 缺少方法描述符，无法在不猜测的前提下确定目标成员");
+        }
+        return refuse(context, InjectionRejectionCode.SELECTOR_MALFORMED,
+                "选择器 \"" + selector + "\" 的方法描述符语法不合法，无法在不猜测的前提下确定目标成员");
     }
 
     private static InjectionRejection refuse(

@@ -516,35 +516,59 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         if (startsWith(internal, PLATFORM_PREFIXES)) {
             return getParent().loadClass(name);
         }
-        // 宿主类里的注入代码引用模组自己的类（Sodium 就死在这一步）：交给模组加载器，拿回它定义的那个实例。
-        // 这里不 resolveClass——那个类由它的定义者负责链接，我们只回答「它是什么」。
-        Class<?> fromMod = modClass(name);
-        if (fromMod != null) {
-            return fromMod;
+        // 查找链用一次表达式写出来，不写成「守卫后 return」：
+        //   ① 宿主类里的注入代码引用模组自己的类（Sodium 死在这一步）→ 交给模组加载器，拿回它定义的那个实例；
+        //   ② 入口 jar 里 bundled 的真库（nightconfig、jackson、asm、mixin、tiny-remapper、mapping-io）——
+        //      它们的名字出现在模组的描述符里（Forge 的 registerConfig 就带 com.electronwill.nightconfig.*），
+        //      可见集合里没有真库就是链接期 NoClassDefFoundError（真机：ponder 的入口点）；
+        //   ③ 都没有 → 父加载器 / 宿主 jar 那条原路（super.loadClass），「没有」自然往下流。
+        // ①② 都没有不是答案，只是这一级没找到。
+        Optional<Class<?>> fromMod = Optional.ofNullable(modClass(name));
+        if (fromMod.isPresent()) {
+            return fromMod.get();
         }
-        // 入口 jar 里 bundled 的真库（nightconfig、jackson、asm、mixin、tiny-remapper、mapping-io）：
-        // 模组的描述符里带着它们（Forge 的 registerConfig 就带 com.electronwill.nightconfig.*），
-        // 可见集合里没有真库就是链接期 NoClassDefFoundError（真机：ponder 的入口点）。
-        // 给真库，不为这些名字另写「只声明类型」的垫片——同一个名字两份语义是更贵的错。
-        Class<?> bundled = bundledClass(name, internal);
-        if (bundled != null) {
-            return bundled;
+        // 顺序是有讲究的：**父加载器（libraries）先答，应用加载器（入口 jar 的 bundled 库）只作最后一级**。
+        // 反过来会让入口 jar 里那份与 libraries 里那份同名不同版本的库抢先（真机代价：内建注入产物校验不过、
+        // 重映射走 fallback）——同一 classpath 上两个版本的同类库，谁先赢决定了产物，而报错会指向别处。
+        try {
+            return super.loadClass(name, resolve);
+        } catch (ClassNotFoundException absent) {
+            // 父加载器没有，才去问入口 jar 里的 bundled 库；两边都没有就把**原来那条**未找到异常抛回去，
+            // 不换一个「看起来更像我们」的错——那会掩盖「父加载器本来应该有」这种情形。
+            return requirePresent(name, internal, absent);
         }
-        return super.loadClass(name, resolve);
+    }
+
+    /** 最后一级来源：入口 jar 的 bundled 库；它也没有时把父加载器那条未找到异常原样抛回。 */
+    private Class<?> requirePresent(String binaryName, String internal, ClassNotFoundException absent)
+            throws ClassNotFoundException {
+        Optional<Class<?>> bundled = bundledClass(binaryName, internal);
+        if (bundled.isPresent()) {
+            return bundled.get();
+        }
+        throw absent;
     }
 
     /**
      * 这个类是不是入口 jar 里 bundled 的真库提供的：是就交给创建本加载器的那个加载器解析（那里有真库）。
      *
-     * <p>判据是「那边有这份资源」，而不是维护一张 bundled 清单：清单会与 `scripts/runtime-libs.sh`
-     * 的真实打包集合漂移，而资源探测问的就是同一份东西。资源在却装不上是真失败，抛出去；
-     * 资源不在才回答「不归 bundled 管」。
+     * <p>判据是「那边有这份资源」，而不是维护一张 bundled 清单：清单会与 {@code scripts/runtime-libs.sh}
+     * 的真实打包集合漂移，而资源探测问的就是同一份东西。资源在却装不上是真失败——那不是「那边没有」，
+     * 是那份字节坏了，所以抛并点名资源位置；资源不在才回答「不归 bundled 管」。
      */
-    private Class<?> bundledClass(String binaryName, String internal) throws ClassNotFoundException {
-        if (OUR_CLASSES.getResource(internal + ".class") == null) {
-            return null;
+    private Optional<Class<?>> bundledClass(String binaryName, String internal) {
+        return Optional.ofNullable(OUR_CLASSES.getResource(internal + ".class"))
+                .map(resource -> loadFromApplication(binaryName, resource));
+    }
+
+    /** 从创建本加载器的那个加载器装上这个类；资源在却装不上是那份字节坏了，抛并点名资源位置。 */
+    private static Class<?> loadFromApplication(String binaryName, java.net.URL resource) {
+        try {
+            return OUR_CLASSES.loadClass(binaryName);
+        } catch (ClassNotFoundException absent) {
+            throw new IllegalStateException("入口 jar 里有 " + resource + " 这份字节，却装不上 " + binaryName
+                    + "：这不是「那边没有这个类」，是那份字节坏了（" + absent + "）", absent);
         }
-        return OUR_CLASSES.loadClass(binaryName);
     }
 
     /**

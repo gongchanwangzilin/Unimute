@@ -109,11 +109,13 @@ public abstract class ModContainer {
         if (declaredDisplayName != null || declaredVersion != null) {
             throw new IllegalStateException("模组 " + getModId() + " 的元数据已经声明过了，不覆盖");
         }
-        if (displayName == null || displayName.isBlank() || version == null || version.isBlank()) {
-            throw new IllegalArgumentException("模组 " + getModId() + " 的元数据不全：displayName="
-                    + displayName + " version=" + version + "（无名或无版本的容器会让模组读到假身份）");
+        if (version == null || version.isBlank()) {
+            throw new IllegalArgumentException("模组 " + getModId()
+                    + " 没有版本：无版本的容器会让模组读到假身份（getVersion 必须答得出真值）");
         }
-        this.declaredDisplayName = displayName;
+        // displayName 缺省回落成 id：这不是编一个名字，是上游 mods.toml 的语义
+        // （不写 displayName 时上游就用 modId 作为显示名），照抄而不是另立一套。
+        this.declaredDisplayName = displayName == null || displayName.isBlank() ? getModId() : displayName;
         this.declaredVersion = version;
     }
 

@@ -107,10 +107,12 @@ public class DefaultArtifactVersion implements ArtifactVersion {
         List<Object> mine = tokenize(version);
         List<Object> theirs = tokenize(other == null ? "" : other.toString());
         int length = Math.max(mine.size(), theirs.size());
+        // 先把两侧补到同样长，再逐位比：补位值取决于「对面这一位是什么」（数字段补 0、字母段补空限定词），
+        // 所以短的必须在比之前补，而不是在循环里对着 null 分叉。
+        List<Object> left = padded(mine, theirs, length);
+        List<Object> right = padded(theirs, mine, length);
         for (int index = 0; index < length; index++) {
-            Object left = index < mine.size() ? mine.get(index) : null;
-            Object right = index < theirs.size() ? theirs.get(index) : null;
-            int compared = compareToken(left, right);
+            int compared = compareToken(left.get(index), right.get(index));
             if (compared != 0) {
                 return compared;
             }
@@ -118,17 +120,18 @@ public class DefaultArtifactVersion implements ArtifactVersion {
         return 0;
     }
 
-    /** 缺位补 {@code 0}（对着数字段）或空限定词（对着字母段），规则见类 javadoc。 */
+    /** 把 {@code self} 补到 {@code length} 位：对面这一位是数字段就补 {@code 0}，否则补空限定词（正式版）。 */
+    private static List<Object> padded(List<Object> self, List<Object> other, int length) {
+        List<Object> padded = new ArrayList<>(self);
+        for (int index = self.size(); index < length; index++) {
+            boolean numeric = index < other.size() && other.get(index) instanceof Long;
+            padded.add(numeric ? 0L : "");
+        }
+        return padded;
+    }
+
+    /** 两位都已补齐（不再是 null），只比形态：数字段比数值、字母段比限定词、数字段恒大于字母段。 */
     private static int compareToken(Object left, Object right) {
-        if (left == null && right == null) {
-            return 0;
-        }
-        if (left == null) {
-            return right instanceof Long number ? compareLong(0L, number) : compareQualifier("", (String) right);
-        }
-        if (right == null) {
-            return left instanceof Long number ? compareLong(number, 0L) : compareQualifier((String) left, "");
-        }
         if (left instanceof Long mine && right instanceof Long theirs) {
             return compareLong(mine, theirs);
         }

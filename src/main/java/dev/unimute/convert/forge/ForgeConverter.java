@@ -180,21 +180,37 @@ public final class ForgeConverter {
          *
          * @param source {@code FRESH} 表示这次真的转换了，{@code CACHE} 表示复用缓存（报表据此区分来源）
          */
+        /**
+         * 转换成功：IR + 缺口台账 + 观察项 + 被忽略的声明。
+         *
+         * <p>缺口与观察不进 {@code ir.unmappedDeclarations()}（schema 里该字段 {@code maxItems: 0}，
+         * 装配层见到非空就整件拒绝）：缺口是债，判决 REFUSED 但默认继续加载；观察是制品没声明。
+         */
         record Converted(
                 UmIr.Mod ir,
                 List<dev.unimute.failure.CapabilityGap> gaps,
+                List<UmIr.UnmappedDeclaration> observations,
                 List<IgnoredDeclaration> ignoredDeclarations,
                 String source) implements Outcome {
 
             public Converted {
                 source = source == null || source.isBlank() ? "FRESH" : source;
+                observations = List.copyOf(observations == null ? List.of() : observations);
             }
 
             public Converted(
                     UmIr.Mod ir,
                     List<dev.unimute.failure.CapabilityGap> gaps,
                     List<IgnoredDeclaration> ignoredDeclarations) {
-                this(ir, gaps, ignoredDeclarations, "FRESH");
+                this(ir, gaps, List.of(), ignoredDeclarations, "FRESH");
+            }
+
+            public Converted(
+                    UmIr.Mod ir,
+                    List<dev.unimute.failure.CapabilityGap> gaps,
+                    List<UmIr.UnmappedDeclaration> observations,
+                    List<IgnoredDeclaration> ignoredDeclarations) {
+                this(ir, gaps, observations, ignoredDeclarations, "FRESH");
             }
 
             /** 声明面对账：声明 N 条 / 承载 M 个 / gaps K 条，供 PASS 行自证。 */
@@ -221,7 +237,7 @@ public final class ForgeConverter {
     public Outcome convertCached(Path jarPath, ConversionCache cache) throws IOException {
         ConversionCache.Decision decision = cache.lookup(jarPath);
         if (decision instanceof ConversionCache.Decision.Hit hit) {
-            return new Outcome.Converted(hit.ir(), hit.gaps(), List.of(), "CACHE");
+            return new Outcome.Converted(hit.ir(), hit.gaps(), List.of(), List.of(), "CACHE");
         }
         Outcome outcome = convert(jarPath);
         if (outcome instanceof Outcome.Converted converted) {
@@ -338,8 +354,11 @@ public final class ForgeConverter {
                                         .toList()));
                 return new Outcome.Refused(refusal, Optional.of(audit), List.copyOf(ignored));
             }
-            return new Outcome.Converted(assemble(identity, entrypoint, resolveSide(identity.id()), unmapped),
-                    split.gaps(), List.copyOf(ignored));
+            return new Outcome.Converted(
+                    assemble(identity, entrypoint, resolveSide(identity.id()), List.of()),
+                    split.gaps(),
+                    split.notes(),
+                    List.copyOf(ignored));
         }
 
 

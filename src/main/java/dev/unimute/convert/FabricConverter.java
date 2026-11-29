@@ -105,15 +105,35 @@ public final class FabricConverter {
          * @param source {@code FRESH} 表示这次真的转换了，{@code CACHE} 表示复用缓存；
          *               报表据此区分「这次真转了」和「这次捡了旧的」
          */
-        record Converted(UmIr.Mod ir, List<dev.unimute.failure.CapabilityGap> gaps, String source)
+        /**
+         * 转换成功：IR + 缺口台账 + 观察项。
+         *
+         * <p>为什么缺口与观察不进 {@code ir.unmappedDeclarations()}：那个字段在 schema 里是
+         * {@code maxItems: 0}，含义是「不许带着它加载」，装配层见到非空就整件拒绝。缺口是债
+         * （判决 REFUSED，默认仍继续加载），观察是「制品没声明」——两者都不该拦加载，
+         * 所以它们随结果出行，由报表/启动摘要逐条列出。
+         *
+         * @param gaps         已登记能力缺口（我方债）
+         * @param observations 制品没声明、我们只是记下来的观察，不计入判决
+         */
+        record Converted(
+                UmIr.Mod ir,
+                List<dev.unimute.failure.CapabilityGap> gaps,
+                List<UmIr.UnmappedDeclaration> observations,
+                String source)
                 implements Outcome {
 
             public Converted {
                 source = source == null || source.isBlank() ? "FRESH" : source;
+                observations = List.copyOf(observations == null ? List.of() : observations);
             }
 
             public Converted(UmIr.Mod ir, List<dev.unimute.failure.CapabilityGap> gaps) {
-                this(ir, gaps, "FRESH");
+                this(ir, gaps, List.of(), "FRESH");
+            }
+
+            public Converted(UmIr.Mod ir, List<dev.unimute.failure.CapabilityGap> gaps, String source) {
+                this(ir, gaps, List.of(), source);
             }
 
             /** 声明面对账：声明 N 条 / 承载 M 个 / gaps K 条，供 PASS 行自证。 */
@@ -301,7 +321,7 @@ public final class FabricConverter {
                                         .toList()));
                 return new Outcome.Refused(refusal, Optional.of(audit));
             }
-            return new Outcome.Converted(assemble(unmapped), split.gaps());
+            return new Outcome.Converted(assemble(List.of()), split.gaps(), split.notes(), "FRESH");
         }
 
         /**

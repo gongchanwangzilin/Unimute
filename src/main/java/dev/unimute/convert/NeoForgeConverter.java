@@ -172,15 +172,29 @@ public final class NeoForgeConverter {
          * @param source {@code FRESH} 表示这次真的转换了，{@code CACHE} 表示复用缓存；
          *               报表据此区分「这次真转了」和「这次捡了旧的」
          */
-        record Converted(UmIr.Mod ir, List<dev.unimute.failure.CapabilityGap> gaps, String source)
-                implements Outcome {
+        /**
+         * 转换成功：IR + 缺口台账 + 观察项。
+         *
+         * <p>缺口与观察不进 {@code ir.unmappedDeclarations()}（schema 里该字段 {@code maxItems: 0}，
+         * 装配层见到非空就整件拒绝）：缺口是债，判决 REFUSED 但默认继续加载；观察是制品没声明。
+         */
+        record Converted(
+                UmIr.Mod ir,
+                List<dev.unimute.failure.CapabilityGap> gaps,
+                List<UmIr.UnmappedDeclaration> observations,
+                String source) implements Outcome {
 
             public Converted {
                 source = source == null || source.isBlank() ? "FRESH" : source;
+                observations = List.copyOf(observations == null ? List.of() : observations);
             }
 
             public Converted(UmIr.Mod ir, List<dev.unimute.failure.CapabilityGap> gaps) {
-                this(ir, gaps, "FRESH");
+                this(ir, gaps, List.of(), "FRESH");
+            }
+
+            public Converted(UmIr.Mod ir, List<dev.unimute.failure.CapabilityGap> gaps, String source) {
+                this(ir, gaps, List.of(), source);
             }
 
             /** 声明面对账：声明 N 条 / 承载 M 个 / gaps K 条，供 PASS 行自证。 */
@@ -343,7 +357,10 @@ public final class NeoForgeConverter {
                 return new Outcome.Refused(refusal, Optional.of(audit));
             }
             return new Outcome.Converted(
-                    assemble(identity, entrypoint.entrypoint(), entrypoint.side(), unmapped), split.gaps());
+                    assemble(identity, entrypoint.entrypoint(), entrypoint.side(), List.of()),
+                    split.gaps(),
+                    split.notes(),
+                    "FRESH");
         }
 
 

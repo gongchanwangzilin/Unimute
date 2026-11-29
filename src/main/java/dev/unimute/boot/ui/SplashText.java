@@ -22,6 +22,10 @@ public final class SplashText {
         ZH.put("total", "共");
         ZH.put("mod", "模组");
         ZH.put("waiting", "等待主循环");
+        ZH.put("observed", "已确认");
+        ZH.put("noMods", "无模组（仅原版）");
+        ZH.put("refused", "启动被拒绝");
+        ZH.put("crashed", "加载器崩溃");
 
         EN.put("title", "Unimute");
         EN.put("subtitle", "unified mod host");
@@ -30,6 +34,10 @@ public final class SplashText {
         EN.put("total", "of");
         EN.put("mod", "mod");
         EN.put("waiting", "waiting for the client");
+        EN.put("observed", "confirmed");
+        EN.put("noMods", "no mods (vanilla only)");
+        EN.put("refused", "launch refused");
+        EN.put("crashed", "loader crashed");
     }
 
     private final boolean chinese;

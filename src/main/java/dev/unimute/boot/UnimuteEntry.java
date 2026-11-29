@@ -1,14 +1,11 @@
 package dev.unimute.boot;
 
-import dev.unimute.boot.ui.BootPhase;
 import dev.unimute.boot.ui.BootProgress;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import dev.unimute.host.HostLauncher;
 import java.util.Arrays;
 import java.util.List;
-import java.util.stream.Stream;
 
 /**
  * 「把原加载器入口换成我们入口」的骨架：命令行里的 {@code mainClass} 由版本 json 的
@@ -79,17 +76,14 @@ public final class UnimuteEntry {
             return;
         }
         Path gameDirectory = Path.of(valueAfter(args, "--gameDir"));
-        int modCount = countMods(gameDirectory);
         LaunchRequest request = LaunchRequest.resolve(gameDirectory);
         assertVanillaTargetDeclared();
         int exit;
         try (BootProgress progress = BootProgress.open(versionString(args), gameDirectory)) {
-            progress.advance(BootPhase.ARTIFACTS, gameDirectory.getFileName().toString(), 0, modCount);
-            progress.advance(BootPhase.METADATA, valueAfter(args, "--version"), 0, modCount);
+            progress.begin(request.modJars());
             System.out.println(request.describe());
             System.out.println("UNIMUTE_LAUNCH asm version=" + asmVersion());
-            progress.advance(BootPhase.ENTRYPOINT, HostLauncher.class.getName(), modCount, modCount);
-            exit = launch(request, args);
+            exit = launch(request, args, progress);
         }
         System.exit(exit);
     }
@@ -161,22 +155,38 @@ public final class UnimuteEntry {
                 .filter(name -> !name.isEmpty());
     }
 
-    /** 接缝的唯一调用点：把三个码原样打到 stdout，交给进程退出码。 */
-    private static int launch(LaunchRequest request, String[] args) {
+    /**
+     * 接缝的唯一调用点：把三个码原样打到 stdout，交给进程退出码。
+     *
+     * <p>每条终局都同时告诉界面怎么收场（成功交棒 / 带码拒绝 / 崩溃）——窗口留在桌面上不消失是缺陷，
+     * 报一个不存在的成功状态更是缺陷。
+     */
+    private static int launch(LaunchRequest request, String[] args, BootProgress progress) {
         try {
             HostLauncher.launch(LaunchRequest.passThrough(args), request.hostJar(), request.mappings(),
                     request.libraries(), request.modJars());
+            progress.succeeded();
             return 0;
         } catch (HostLauncher.LaunchRefused refused) {
-            return refuse(refused.code(), String.valueOf(refused.getMessage()));
+            return refuse(progress, refused.code(), String.valueOf(refused.getMessage()));
         } catch (IOException unreadable) {
-            return refuse("LIBRARY_JAR_UNUSABLE", String.valueOf(unreadable));
+            return refuse(progress, "LIBRARY_JAR_UNUSABLE", String.valueOf(unreadable));
         } catch (RuntimeException | LinkageError broken) {
-            return refuse("HOST_LOADER_UNRESOLVED", "接缝之外的失败: " + broken);
+            return refuse(progress, "HOST_LOADER_UNRESOLVED", "接缝之外的失败: " + broken);
         }
     }
 
-    private static int refuse(String code, String detail) {
+    /** 这两个码的形态是「已经崩了」，其余是「按条款拒绝」——界面上的措辞不同。 */
+    private static boolean isCrash(String code) {
+        return code.equals("GAME_MAIN_THREW") || code.equals("HOST_LOADER_UNRESOLVED");
+    }
+
+    private static int refuse(BootProgress progress, String code, String detail) {
+        if (isCrash(code)) {
+            progress.crashed(code, detail);
+        } else {
+            progress.refused(code, detail);
+        }
         System.out.println("UNIMUTE_LAUNCH_REFUSED code=" + code + " detail=" + detail);
         System.out.flush();
         return EXIT_REFUSED;
@@ -206,21 +216,6 @@ public final class UnimuteEntry {
     static String versionString(String mcVersion) {
         String launcherVersion = System.getProperty("minecraft.launcher.version", "dev");
         return "Unimute " + launcherVersion + " (" + mcVersion + ")";
-    }
-
-    /** 待处理制品数：{@code <gameDir>/mods} 下的 jar。真实计数，不写死。 */
-    private static int countMods(Path gameDirectory) {
-        Path mods = gameDirectory.resolve("mods");
-        if (!Files.isDirectory(mods)) {
-            return 0;
-        }
-        try (Stream<Path> entries = Files.list(mods)) {
-            return (int) entries.filter(Files::isRegularFile)
-                    .filter(path -> path.getFileName().toString().endsWith(".jar"))
-                    .count();
-        } catch (IOException unreadable) {
-            throw new java.io.UncheckedIOException("无法列出 mods 目录: " + mods, unreadable);
-        }
     }
 
     /**

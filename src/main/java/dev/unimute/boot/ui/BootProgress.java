@@ -1,5 +1,6 @@
 package dev.unimute.boot.ui;
 
+import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.Graphics;
@@ -9,7 +10,6 @@ import java.awt.RenderingHints;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.awt.geom.Arc2D;
-import java.awt.BasicStroke;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
@@ -28,36 +28,32 @@ import javax.swing.SwingUtilities;
 /**
  * 我们自己的启动界面：MC 起来之前那一段由我们画，MC 窗口一出现就退场。
  *
- * <p>这个窗口是<b>过渡形态</b>。最终形态是嵌进主界面的加载动画（由 L4 的注入接管 MC 的加载覆盖层），
+ * <p>这个窗口是<b>过渡形态</b>。最终形态是嵌进主界面的加载动画（由注入接管 MC 的加载覆盖层），
  * 所以过渡期的规矩是：<b>小、可关、自动关、不置顶、不挡输入</b>。
  *
- * <p>四条关窗路径缺一不可，因为「关不掉」是缺陷而不是观感问题：
+ * <p>三条硬规矩，每一条都有对应的用例：
  * <ol>
- *   <li><b>用户关</b>：有标题栏、关闭按钮可用、{@code Alt+F4} 生效（{@code DISPOSE_ON_CLOSE} + 监听器）；</li>
- *   <li><b>硬超时</b>：默认 30 秒（{@value #TIMEOUT_PROPERTY} 可配），到点必关；</li>
- *   <li><b>MC 窗口出现</b>：日志出现 {@code Backend library} 立刻退场，把后面的阶段交给主界面；</li>
- *   <li><b>主循环就绪</b>：日志出现 {@code Sound engine started}（兜底，正常情况下 3 已经先触发）。</li>
+ *   <li><b>阶段只推进到拿得出证据的那一格</b>（{@link SplashStep} 自带证据串）。没有证据的格子停在待办，
+ *       分母是真实阶段数——不出现「已处理 1 / 共 1」这种自己造出来的完成度；</li>
+ *   <li><b>任何终局都关窗</b>：成功立刻交棒；带码拒绝与崩溃先显示一行「码 + 理由」再关
+ *       （{@link SplashTerminal}）；用户关窗、JVM 退出、硬超时另有三条兜底；</li>
+ *   <li><b>界面上不出现内部类名</b>：模组一栏只列真实模组文件名，零模组就明说零模组。</li>
  * </ol>
  *
- * <p>日志只看<b>本次启动之后新增</b>的内容。这里有个坑：客户端启动时会重建 {@code logs/latest.log}，
- * 新文件比记录的偏移短——短了就说明换了文件，必须从头读，否则整轮都被过滤掉、窗口永远不收。
+ * <p>日志只看<b>本次启动之后新增</b>的内容：偏移按字节记、按字节比——按字符比会把中文日志判成「文件被重建」，
+ * 于是把上一轮的 {@code Backend library} 当成本轮的窗口证据（实测踩过）。
  */
 public final class BootProgress implements AutoCloseable {
+
+    /** 行分隔符：控制台按它切行，旁听 stdout 时也按它切。 */
+    private static final String NEWLINE = Character.toString(10);
 
     /** 字体回退顺序：先中文优先的系统字体，最后用 AWT 的逻辑字体。 */
     private static final List<String> FONT_PREFERENCE = List.of("Microsoft YaHei", "SimSun", "Dialog");
 
     /** 用来验证字体有没有中文字形的探针串：覆盖了阶段文案里出现的全部字。 */
-    private static final String CJK_PROBE = "读取制品解析元数据转换映与预检字节注入注册事件入口点完成";
-
-    /** 主循环就绪的标志：原版在资源重载完成后由 SoundEngine 打出这一行。 */
-    private static final String MAIN_LOOP_MARKER = "Sound engine started";
-
-    /** 原版窗口出现的标志：客户端建完 GL 后端才有这一行。 */
-    private static final String CLIENT_WINDOW_MARKER = "Backend library";
-
-    /** 默认硬超时秒数：过渡窗口不该比这更久地占着屏幕。 */
-    private static final long DEFAULT_TIMEOUT_SECONDS = 30L;
+    private static final String CJK_PROBE =
+            "读取启动参数库与类表字节码注入入口点延迟主执行引导点火进入窗口已确认共模组无原版仅被拒绝加载器崩溃";
 
     /** 硬超时的配置属性（秒）。 */
     public static final String TIMEOUT_PROPERTY = "unimute.splash.timeout";
@@ -65,33 +61,33 @@ public final class BootProgress implements AutoCloseable {
     /** 证据开关：设了就按真实界面代码离屏渲染一帧到该目录。 */
     public static final String DUMP_PROPERTY = "unimute.splash.dump";
 
+    /** 默认硬超时秒数：过渡窗口不该比这更久地占着屏幕。 */
+    private static final long DEFAULT_TIMEOUT_SECONDS = 30L;
+
     private final SplashText text;
     private final PrintStream out;
-    private final JFrame frame;
-    private final PaintPanel panel;
-    private final JLabel phaseLabel;
-    private final JLabel modLabel;
-    private final JLabel countLabel;
+    /** 有图形环境的那些部件；无头模式为空——空不是「缺了本该有的东西」，是这个模式不需要显示器。 */
+    private final Optional<View> view;
     /** 证据开关在构造时就解析成路径：没设就是"这次不要证据图"，不是"缺了本该有的东西"。 */
     private final Optional<Path> dumpDirectory;
-    private volatile BootPhase phase = BootPhase.ARTIFACTS;
-    private volatile String modName = "-";
-    private volatile int processed;
-    private volatile int total;
+    private final SplashTerminal terminal;
+    /** 装到 {@code System.out} 上的旁听流；无头模式与用例里没有。 */
+    private final Optional<StepTap> tap;
+
+    private volatile SplashStep step = SplashStep.ARGUMENTS;
+    private volatile int observed;
+    private volatile String modSummary = "";
     private volatile boolean closed;
 
-    private BootProgress(SplashText text, PrintStream out, JFrame frame, PaintPanel panel,
-                         JLabel phaseLabel, JLabel modLabel, JLabel countLabel) {
+    private BootProgress(SplashText text, PrintStream out, Optional<View> view, Optional<PrintStream> stdoutToTap) {
         this.text = text;
         this.out = out;
-        this.frame = frame;
-        this.panel = panel;
-        this.phaseLabel = phaseLabel;
-        this.modLabel = modLabel;
-        this.countLabel = countLabel;
+        this.view = view;
         this.dumpDirectory = Optional.ofNullable(System.getProperty(DUMP_PROPERTY))
                 .filter(value -> !value.isBlank())
                 .map(Path::of);
+        this.terminal = SplashTerminal.of(this::showStatus, this::disposeFrame);
+        this.tap = stdoutToTap.map(original -> new StepTap(original, this::onStdoutLine));
     }
 
     /** 打开启动界面；无图形环境时返回只打日志的实现。 */
@@ -113,30 +109,35 @@ public final class BootProgress implements AutoCloseable {
         PaintPanel panel = new PaintPanel();
         panel.setLayout(null);
         frame.setContentPane(panel);
-        frame.setSize(560, 240);
+        frame.setSize(560, 252);
         frame.setLocationRelativeTo(null);
 
         JLabel title = new JLabel(version);
         title.setFont(font.deriveFont(Font.BOLD, 22f));
         title.setForeground(new Color(0xE6E6E6));
         title.setBounds(32, 26, 500, 32);
-        JLabel phaseLabel = new JLabel();
-        phaseLabel.setFont(font.deriveFont(Font.PLAIN, 16f));
-        phaseLabel.setForeground(new Color(0x9AD1FF));
-        phaseLabel.setBounds(32, 120, 500, 22);
+        JLabel stepLabel = new JLabel();
+        stepLabel.setFont(font.deriveFont(Font.PLAIN, 16f));
+        stepLabel.setForeground(new Color(0x9AD1FF));
+        stepLabel.setBounds(32, 118, 500, 22);
         JLabel modLabel = new JLabel();
         modLabel.setFont(font.deriveFont(Font.PLAIN, 13f));
         modLabel.setForeground(new Color(0xB0B0B0));
-        modLabel.setBounds(32, 146, 500, 20);
+        modLabel.setBounds(32, 142, 500, 20);
         JLabel countLabel = new JLabel();
         countLabel.setFont(font.deriveFont(Font.PLAIN, 13f));
         countLabel.setForeground(new Color(0xB0B0B0));
-        countLabel.setBounds(32, 168, 500, 20);
-        for (JLabel label : List.of(title, phaseLabel, modLabel, countLabel)) {
+        countLabel.setBounds(32, 162, 500, 20);
+        JLabel statusLabel = new JLabel();
+        statusLabel.setFont(font.deriveFont(Font.PLAIN, 13f));
+        statusLabel.setForeground(new Color(0xFF9A9A));
+        statusLabel.setBounds(32, 182, 500, 20);
+        for (JLabel label : List.of(title, stepLabel, modLabel, countLabel, statusLabel)) {
             panel.add(label);
         }
 
-        BootProgress progress = new BootProgress(text, out, frame, panel, phaseLabel, modLabel, countLabel);
+        View view = new View(frame, panel, stepLabel, modLabel, countLabel, statusLabel);
+        BootProgress progress = new BootProgress(text, out, Optional.of(view), Optional.of(System.out));
         frame.addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosing(WindowEvent event) {
@@ -144,35 +145,43 @@ public final class BootProgress implements AutoCloseable {
             }
         });
         Runtime.getRuntime().addShutdownHook(new Thread(() -> progress.shutdown("jvm-exit", null)));
-        progress.render();
+        progress.observe(SplashStep.ARGUMENTS);
         SwingUtilities.invokeLater(() -> {
             frame.setAlwaysOnTop(false);
             frame.setVisible(true);
         });
+        // 接缝的台账打在同一个进程的 stdout 上：旁听它，阶段就不必靠猜。
+        progress.tap.ifPresent(System::setOut);
         progress.watch(gameDirectory);
         return progress;
     }
 
     /** 无图形环境的实现：逐阶段一行日志。用例也走这里，不依赖显示器。 */
     static BootProgress headless(PrintStream out) {
-        return new BootProgress(SplashText.forGlyphs(false), out, null, null, null, null, null);
+        return new BootProgress(SplashText.forGlyphs(false), out, Optional.empty(), Optional.empty());
     }
 
-    /** 推进阶段；{@code total=0} 表示没有待处理制品，界面显示 0 而不是占位符。 */
+    /** 本轮的模组一栏：只列真实文件名，零模组就明说零模组。 */
+    public void begin(List<Path> modJars) {
+        modSummary = modJars.isEmpty()
+                ? text.get("noMods")
+                : String.join(", ", modJars.stream().map(jar -> jar.getFileName().toString()).toList());
+        out.println("UNIMUTE_PROGRESS mods=" + modJars.size());
+        render();
+    }
+
+    /**
+     * 宿主内部分阶段的一行日志（与宿主的阶段机对齐）。
+     *
+     * <p>窗口的进度不看它——窗口只看 {@link SplashStep} 的证据；这条留作日志里的粗粒度轨迹。
+     */
     public void advance(BootPhase next, String mod, int handled, int totalCount) {
         if (closed) {
             return;
         }
-        phase = next;
-        modName = mod == null || mod.isBlank() ? "-" : mod;
-        processed = handled;
-        total = totalCount;
-        if (frame == null) {
-            out.println("UNIMUTE_PROGRESS phase=" + next.name() + " label=" + labelFor(next)
-                    + " handled=" + handled + " total=" + totalCount + " mod=" + modName);
-            return;
-        }
-        render();
+        out.println("UNIMUTE_PROGRESS phase=" + next.name() + " label=" + labelFor(next)
+                + " handled=" + handled + " total=" + totalCount
+                + " mod=" + (mod == null || mod.isBlank() ? "-" : mod));
     }
 
     /** 阶段文案：中文表可用就用中文，否则英文。 */
@@ -180,24 +189,86 @@ public final class BootProgress implements AutoCloseable {
         return text.chinese() ? value.zhLabel() : value.enLabel();
     }
 
+    /** 窗口上的阶段文案（人话），供证据行与用例共用。 */
+    public String stepLabel(SplashStep value) {
+        return text.chinese() ? value.zhLabel() : value.enLabel();
+    }
+
+    /** 成功：交棒给游戏，立刻关窗。 */
+    public void succeeded() {
+        observe(SplashStep.WINDOW);
+        out.println("UNIMUTE_PROGRESS outcome=success step=" + step.name());
+        terminal.success();
+    }
+
+    /** 带码拒绝：显示一行「码 + 理由」，留够时间再关。 */
+    public void refused(String code, String detail) {
+        out.println("UNIMUTE_PROGRESS outcome=refused code=" + code);
+        terminal.failure(SplashTerminal.failureLine(text.get("refused"), code, detail));
+    }
+
+    /** 崩溃：与拒绝同形，措辞不同。 */
+    public void crashed(String code, String detail) {
+        out.println("UNIMUTE_PROGRESS outcome=crashed code=" + code);
+        terminal.failure(SplashTerminal.failureLine(text.get("crashed"), code, detail));
+    }
+
+    /** 这条终局是不是已经关过窗了（用例与脚本判「到底关没关」）。 */
+    public boolean disposed() {
+        return terminal.isDisposed();
+    }
+
+    /** 主机 stdout 的一行：只有能当证据的那几格才推进。 */
+    private void onStdoutLine(String line) {
+        for (SplashStep candidate : SplashStep.values()) {
+            if (candidate.stdoutMarker().filter(line::contains).isPresent()) {
+                observe(candidate);
+            }
+        }
+    }
+
+    /** 推进到某一格：只前进、不后退，重复证据只记一次。 */
+    private void observe(SplashStep reached) {
+        if (closed || reached.ordinal() < step.ordinal()) {
+            return;
+        }
+        step = reached;
+        observed = Math.max(observed, reached.ordinal() + 1);
+        out.println("UNIMUTE_PROGRESS step=" + reached.name() + " label=" + stepLabel(reached)
+                + " confirmed=" + observed + " total=" + SplashStep.count());
+        render();
+    }
+
     private void render() {
-        BootPhase current = phase;
-        int handled = processed;
-        int totalCount = total;
-        String mod = modName;
-        SwingUtilities.invokeLater(() -> {
-            phaseLabel.setText(text.get("phase") + ": " + labelFor(current));
-            modLabel.setText(text.get("mod") + ": " + mod);
-            countLabel.setText(text.get("handled") + " " + handled + " / " + text.get("total") + " " + totalCount);
-            panel.setProgress((current.ordinal() + 1) / (float) BootPhase.values().length);
-            panel.repaint();
-            dumpFrame(panel);
-        });
+        SplashStep current = step;
+        int done = observed;
+        String mods = modSummary;
+        view.ifPresent(present -> SwingUtilities.invokeLater(() -> {
+            present.stepLabel().setText(text.get("phase") + " " + Math.max(1, Math.min(done, SplashStep.count()))
+                    + "/" + SplashStep.count() + " · " + stepLabel(current));
+            present.modLabel().setText(text.get("mod") + ": " + mods);
+            present.countLabel().setText(text.get("observed") + " " + done + " / " + text.get("total") + " "
+                    + SplashStep.count());
+            present.panel().setProgress(done / (float) SplashStep.count());
+            present.panel().repaint();
+            dumpFrame(present.panel());
+        }));
+    }
+
+    private void showStatus(String line) {
+        out.println("UNIMUTE_PROGRESS status=" + line);
+        view.ifPresent(present -> SwingUtilities.invokeLater(() -> {
+            present.statusLabel().setText(line);
+            present.panel().repaint();
+            dumpFrame(present.panel());
+        }));
     }
 
     /**
-     * 观察四条关窗条件。日志只看本次启动之后新增的内容，并且能识别「文件被重建」——
-     * 客户端启动时会新建 {@code latest.log}，比旧偏移短，那时候必须从头读。
+     * 观察关窗条件：客户端日志里每出现一格新证据就推进一格，窗口一出现就交棒。
+     *
+     * <p>日志只看本次启动之后新增的内容，并且能识别「文件被重建」——客户端启动时会新建
+     * {@code latest.log}，比旧偏移短，那时候必须从头读。
      */
     private void watch(Path gameDirectory) {
         Path log = gameDirectory.resolve("logs").resolve("latest.log");
@@ -206,12 +277,16 @@ public final class BootProgress implements AutoCloseable {
         Thread watcher = new Thread(() -> {
             long started = System.currentTimeMillis();
             while (!closed) {
-                if (logContainsSince(log, startOffset, CLIENT_WINDOW_MARKER)) {
-                    shutdown("client-window", "MC 窗口已出现，把加载交给主界面");
-                    return;
+                for (SplashStep candidate : SplashStep.values()) {
+                    boolean seen = candidate.logMarker()
+                            .filter(marker -> logContainsSince(log, startOffset, marker))
+                            .isPresent();
+                    if (seen) {
+                        observe(candidate);
+                    }
                 }
-                if (logContainsSince(log, startOffset, MAIN_LOOP_MARKER)) {
-                    shutdown("main-loop", "主循环就绪");
+                if (step == SplashStep.WINDOW) {
+                    succeeded();
                     return;
                 }
                 if (System.currentTimeMillis() - started > timeoutSeconds * 1000L) {
@@ -226,19 +301,24 @@ public final class BootProgress implements AutoCloseable {
         watcher.start();
     }
 
-    /** 四条关窗路径的唯一出口：打一行证据，然后销毁窗口。 */
+    /** 兜底路径的唯一出口：打一行证据，然后销毁窗口，并把 stdout 交还原主。 */
     private void shutdown(String reason, String detail) {
         if (closed) {
             return;
         }
         closed = true;
         out.println("UNIMUTE_PROGRESS splash_closed reason=" + reason + (detail == null ? "" : " detail=" + detail));
-        if (frame != null) {
-            SwingUtilities.invokeLater(() -> {
-                frame.setVisible(false);
-                frame.dispose();
-            });
-        }
+        terminal.shutdown();
+    }
+
+    /** 真正销毁窗口；被多条终局路径重复调用也只销毁一次。 */
+    private void disposeFrame() {
+        tap.filter(installed -> System.out == installed)
+                .ifPresent(installed -> System.setOut(installed.delegate()));
+        view.ifPresent(present -> SwingUtilities.invokeLater(() -> {
+            present.frame().setVisible(false);
+            present.frame().dispose();
+        }));
     }
 
     @Override
@@ -258,7 +338,7 @@ public final class BootProgress implements AutoCloseable {
         Graphics2D graphics = image.createGraphics();
         panel.paint(graphics);
         graphics.dispose();
-        Path file = directory.resolve("splash-" + phase.name() + ".png");
+        Path file = directory.resolve("splash-" + step.name() + ".png");
         try {
             Files.createDirectories(file.getParent());
             javax.imageio.ImageIO.write(image, "png", file.toFile());
@@ -277,10 +357,11 @@ public final class BootProgress implements AutoCloseable {
     }
 
     /**
-     * 只看本次启动新增的内容。
+     * 只看本次启动新增的内容，字节对字节。
      *
      * <p>文件比记录的偏移短，说明它被重建过（客户端启动时会新建 latest.log）——这时从头读：
-     * 整份新文件都属于本次启动。不这样判，就会把整个启动过程过滤掉，窗口永远等不到收窗条件。
+     * 整份新文件都属于本次启动。偏移是字节数，比较也必须用字节数；用字符数比会把中文日志一律判成重建，
+     * 于是上一轮的窗口标记成了这一轮的证据。
      */
     static boolean logContainsSince(Path log, long offset, String marker) {
         if (!Files.isRegularFile(log)) {
@@ -314,6 +395,62 @@ public final class BootProgress implements AutoCloseable {
         return new Font(Font.DIALOG, Font.PLAIN, 14);
     }
 
+    /** 图形环境的那几个部件：只有它们需要显示器，所以整组装进一个 Optional。 */
+    private record View(JFrame frame, PaintPanel panel, JLabel stepLabel, JLabel modLabel,
+                        JLabel countLabel, JLabel statusLabel) {
+    }
+
+    /**
+     * 旁听 {@code System.out}：原样透传，同时把完整的行交给阶段判定。
+     *
+     * <p>接缝的台账（类表、注入、入口点）是打在同一个进程的 stdout 上的，那是我们<b>唯一</b>
+     * 能在启动过程中看到的真实进度；界面不看它，就只能靠猜或者停在假状态。
+     */
+    private static final class StepTap extends PrintStream {
+
+        private final PrintStream delegate;
+        private final java.util.function.Consumer<String> onLine;
+        private final StringBuilder pending = new StringBuilder();
+
+        private StepTap(PrintStream delegate, java.util.function.Consumer<String> onLine) {
+            super(delegate, true);
+            this.delegate = delegate;
+            this.onLine = onLine;
+        }
+
+        private PrintStream delegate() {
+            return delegate;
+        }
+
+        @Override
+        public void println(String line) {
+            delegate.println(line);
+            onLine.accept(line);
+        }
+
+        @Override
+        public void println(Object value) {
+            println(String.valueOf(value));
+        }
+
+        @Override
+        public void write(byte[] buffer, int offset, int length) {
+            delegate.write(buffer, offset, length);
+            pending.append(new String(buffer, offset, length, StandardCharsets.UTF_8));
+            int newline = pending.indexOf(NEWLINE);
+            while (newline >= 0) {
+                onLine.accept(pending.substring(0, newline));
+                pending.delete(0, newline + 1);
+                newline = pending.indexOf(NEWLINE);
+            }
+        }
+
+        @Override
+        public void flush() {
+            delegate.flush();
+        }
+    }
+
     /** 纯代码绘制的背景、旋转弧与进度条。 */
     private static final class PaintPanel extends JPanel {
 
@@ -343,9 +480,9 @@ public final class BootProgress implements AutoCloseable {
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 
             g.setColor(new Color(0x1E252D));
-            g.fillRoundRect(28, 196, getWidth() - 56, 10, 8, 8);
+            g.fillRoundRect(28, 212, getWidth() - 56, 10, 8, 8);
             g.setColor(new Color(0x5FB2F5));
-            g.fillRoundRect(28, 196, (int) ((getWidth() - 56) * progress), 10, 8, 8);
+            g.fillRoundRect(28, 212, (int) ((getWidth() - 56) * progress), 10, 8, 8);
 
             g.setStroke(new BasicStroke(3f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             g.setColor(new Color(0x5FB2F5));

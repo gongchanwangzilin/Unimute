@@ -33,15 +33,17 @@ public final class HostRemapTableMain {
         Path officialIndex = Path.of(require(options, "official-index"));
         Path out = Path.of(require(options, "out"));
 
-        HostRemapTable table = HostRemapTable.capture(HostNameMappings.fromTinyV2("intermediary", intermediary));
-        table.write(out);
-
         HostClassIndex index = HostClassIndex.ofJars(List.of(officialIndex));
+        HostRemapTable table = HostRemapTable.capture(HostNameMappings.fromTinyV2("intermediary", intermediary))
+                .completedWith(index);
+        table.write(out);
         List<String> violations = table.unmappedImplementations(index);
         Map<String, List<String>> knownTruths = new LinkedHashMap<>();
         knownTruths.put("net/minecraft/class_310", List.of("method_1551"));
-        knownTruths.put("net/minecraft/class_442", List.of("method_25426"));
         knownTruths.put("net/minecraft/class_437", List.of("method_25426"));
+        // 不把 class_442（TitleScreen）#method_25426 放进来：tiny 里该类只有 32 条成员条目、没有这一条，
+        // init()V 的映射挂在声明者 class_437（Screen）上。拿它当闸门会永远红，把真实的回归盖住。
+        knownTruths.put("net/minecraft/class_442", List.of("method_44692"));
         HostRemapTable.SelfCheck check = table.selfCheck(200, knownTruths);
 
         StringBuilder report = new StringBuilder();
@@ -49,6 +51,10 @@ public final class HostRemapTableMain {
         report.append("classes=").append(table.classCount()).append('\n');
         report.append("members=").append(table.memberCount()).append('\n');
         report.append("official.classes.indexed=").append(index.classCount()).append('\n');
+        report.append("identity.classes.in.table=").append(table.identityClassCount()).append('\n');
+        report.append("unaccounted.classes=")
+                .append(index.classCount() - table.classCount())
+                .append('\n');
         report.append("lookup.cost=").append(table.lookupCost(12)).append('\n');
         report.append("selfcheck.clean=").append(check.clean()).append('\n');
         report.append("selfcheck.bidirectional.mismatches=")

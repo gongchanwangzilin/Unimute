@@ -85,7 +85,43 @@ public final class HostRemapTable {
             classes.put(obfOwner, intermediaryOwner);
             members.put(memberKey(obfOwner, entry.name(), entry.descriptor()), entry.mappedName());
         }
+        // 有类级映射但没有成员条目的类也要写：只靠成员反推会漏掉 1025 个（抽象类、空壳接口这类），
+        // 消费方遇到「表里没有」就分不清「不需要改」还是「我们漏了」。
+        for (String obfClass : officialToIntermediary.sourceClassNames()) {
+            classes.putIfAbsent(obfClass, officialToIntermediary.classNameOrSame(obfClass));
+        }
         return new HostRemapTable(classes, members);
+    }
+
+    /**
+     * 补全表里缺的类：索引里每个类都必须在表里有一条（自己映射到自己也算）。
+     *
+     * <p>为什么必须补：不补的话「表里没有这个类」有三种含义——不需要改名、我们漏了、这个类压根不在
+     * 本版本客户端里——消费方分不清就会把缺口当成恒等。<b>「表里没有」和「不需要改」混起来，就是假缺口。</b>
+     * 补全之后只剩一种含义：这个类不在本版本的客户端 jar 里。
+     *
+     * @param officialIndex 原版（混淆名）jar 的索引
+     * @return 补全后的表（原表不变）
+     */
+    public HostRemapTable completedWith(HostClassIndex officialIndex) {
+        Objects.requireNonNull(officialIndex, "原版索引不得为空");
+        Map<String, String> merged = new TreeMap<>(classes);
+        for (String dotted : officialIndex.classNames()) {
+            String internal = dotted.replace('.', '/');
+            merged.putIfAbsent(internal, internal);
+        }
+        return new HostRemapTable(merged, members);
+    }
+
+    /** 表里「自己映射到自己」的类条数：这些类不需要改名，但**在表里**。 */
+    public int identityClassCount() {
+        int identity = 0;
+        for (Map.Entry<String, String> entry : classes.entrySet()) {
+            if (entry.getKey().equals(entry.getValue())) {
+                identity++;
+            }
+        }
+        return identity;
     }
 
     /** 类名：混淆内部名 → intermediary 内部名；未混淆的类（JDK、libraries）恒等返回。 */

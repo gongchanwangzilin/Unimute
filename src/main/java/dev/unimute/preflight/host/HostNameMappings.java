@@ -209,6 +209,17 @@ public final class HostNameMappings {
         return targetBySource.getOrDefault(sourceInternalName, sourceInternalName);
     }
 
+    /**
+     * 映射表里登记过的全部混淆类名（升序）。
+     *
+     * <p>为什么需要它：只靠成员条目反推「有哪些类」会漏掉<b>有类级映射但没有成员条目</b>的类
+     * （1.20.1 上是 1025 个：抽象的、标量的、只有一个接口空壳的类），导出重映射表时它们会被静默丢掉，
+     * 消费方遇到「表里没有这个类」就分不清是「不需要改」还是「我们漏了」。
+     */
+    public java.util.Set<String> sourceClassNames() {
+        return java.util.Collections.unmodifiableSet(new java.util.TreeSet<>(targetBySource.keySet()));
+    }
+
     /** 目标命名空间类名 → 混淆类名；没有对照时原样返回，与 {@link #classNameOrSame} 互为逆。 */
     public String sourceClassNameOrSame(String targetInternalName) {
         return sourceByTarget.getOrDefault(targetInternalName, targetInternalName);

@@ -1,7 +1,13 @@
 package dev.unimute.boot;
 
+import dev.unimute.boot.ui.BootPhase;
+import dev.unimute.boot.ui.BootProgress;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Stream;
 
 /**
  * 「把原加载器入口换成我们入口」的骨架：命令行里的 {@code mainClass} 由版本 json 的
@@ -31,8 +37,25 @@ public final class UnimuteEntry {
     /** 自检开关：只报告接管事实与收到的参数，然后正常退出。 */
     public static final String SELF_CHECK = "--unimute-selfcheck";
 
-    /** 版本 json 当前的 {@code mainClass}。 */
+    /** 版本 json 当前的 {@code mainClass}（原版 profile 是 {@code net.minecraft.client.main.Main}）。 */
     public static final String BOOTSTRAP_LAUNCHER = "cpw.mods.bootstraplauncher.BootstrapLauncher";
+
+    /**
+     * 引导链把「原版 profile 的 mainClass 是谁」用这个系统属性传进来。
+     *
+     * <p>我们的入口替换掉了命令行上的 {@code mainClass}，被替换掉的那个名字就只能这样传——原版 profile 的类
+     * 在 classpath 上，Forge 的 bootstrap 在 {@code -p} 模块层里，两条路都要能走。
+     */
+    public static final String BOOTSTRAP_MAIN_PROPERTY = "unimute.bootstrap.main";
+
+    /**
+     * 品牌串的系统属性名：{@code Unimute <launcherVersion> (<mcVersion>)}。
+     *
+     * <p>主菜单左下角、窗口标题、崩溃报告都该是这一串。宿主的
+     * {@code ClientBrandRetriever} 直接读这个属性即可，不必自己解析命令行——
+     * 两处各算一遍就会在两处各错一次。
+     */
+    public static final String BRAND_PROPERTY = "unimute.brand";
 
     private UnimuteEntry() {}
 
@@ -47,11 +70,60 @@ public final class UnimuteEntry {
             report(args);
             return;
         }
-        Class<?> launcher = BootLayerClasses.load(BOOTSTRAP_LAUNCHER);
-        System.out.println("UNIMUTE_ENTRY delegating to " + launcher.getName()
-                + " module=" + launcher.getModule().getName()
-                + " passThroughArguments=" + args.length);
-        launcher.getMethod("main", String[].class).invoke(null, (Object) args);
+        Path gameDirectory = Path.of(valueAfter(args, "--gameDir"));
+        int modCount = countMods(gameDirectory);
+        try (BootProgress progress = BootProgress.open(versionString(args), gameDirectory)) {
+            progress.advance(BootPhase.ARTIFACTS, gameDirectory.getFileName().toString(), 0, modCount);
+            progress.advance(BootPhase.METADATA, valueAfter(args, "--version"), 0, modCount);
+
+            String target = System.getProperty(BOOTSTRAP_MAIN_PROPERTY, BOOTSTRAP_LAUNCHER);
+            Class<?> launcher = resolve(target);
+            System.out.println("UNIMUTE_ENTRY delegating to " + launcher.getName()
+                    + " module=" + (launcher.getModule().isNamed() ? launcher.getModule().getName() : "app")
+                    + " orchestrator=unimute"
+                    + " passThroughArguments=" + args.length
+                    + " mods=" + modCount);
+            progress.advance(BootPhase.ENTRYPOINT, launcher.getName(), modCount, modCount);
+            launcher.getMethod("main", String[].class).invoke(null, (Object) args);
+        }
+    }
+
+    /** 主菜单左下角要显示的版本串：前缀是我们自己的名字，括注原版版本。 */
+    static String versionString(String[] args) {
+        return versionString(valueAfter(args, "--version"));
+    }
+
+    /** 只要原版版本号的形态：{@code Unimute <launcherVersion> (<mcVersion>)}。 */
+    static String versionString(String mcVersion) {
+        String launcherVersion = System.getProperty("minecraft.launcher.version", "dev");
+        return "Unimute " + launcherVersion + " (" + mcVersion + ")";
+    }
+
+    /** 待处理制品数：{@code <gameDir>/mods} 下的 jar。真实计数，不写死。 */
+    private static int countMods(Path gameDirectory) {
+        Path mods = gameDirectory.resolve("mods");
+        if (!Files.isDirectory(mods)) {
+            return 0;
+        }
+        try (Stream<Path> entries = Files.list(mods)) {
+            return (int) entries.filter(Files::isRegularFile)
+                    .filter(path -> path.getFileName().toString().endsWith(".jar"))
+                    .count();
+        } catch (IOException unreadable) {
+            throw new java.io.UncheckedIOException("无法列出 mods 目录: " + mods, unreadable);
+        }
+    }
+
+    /**
+     * 目标类在 classpath 上还是启动层里，事先问资源，不用「先 try 再 catch」——两条路都是显式的：
+     * 原版 profile 的类在 classpath 上（系统类加载器能找到它的 .class），
+     * Forge 的 bootstrap 只存在于 {@code -p} 解析出来的命名模块里。
+     */
+    private static Class<?> resolve(String className) throws ClassNotFoundException {
+        if (ClassLoader.getSystemResource(className.replace('.', '/') + ".class") != null) {
+            return Class.forName(className, false, ClassLoader.getSystemClassLoader());
+        }
+        return BootLayerClasses.load(className);
     }
 
     private static void report(String[] args) {
@@ -68,6 +140,11 @@ public final class UnimuteEntry {
                 + " version=" + valueAfter(passThrough, "--version")
                 + " gameDir=" + valueAfter(passThrough, "--gameDir")
                 + " username=" + valueAfter(passThrough, "--username"));
+    }
+
+    /** 实参数组版本：入口拿到的是 {@code String[]}，这一层只是把它转成列表视图。 */
+    static String valueAfter(String[] arguments, String flag) {
+        return valueAfter(Arrays.asList(arguments), flag);
     }
 
     private static String valueAfter(List<String> arguments, String flag) {

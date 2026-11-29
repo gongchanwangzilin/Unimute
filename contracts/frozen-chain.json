@@ -1096,5 +1096,15 @@
     "parentCommit" : "a8abfd09d625a24135e23e98c17ae751ba8a2d11",
     "changed" : [ "src/test/java/dev/unimute/failure/RefusalTallyTest.java", "src/test/java/dev/unimute/preflight/HostInjectionTargetTest.java", "src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java", "src/test/java/dev/unimute/preflight/host/BareDescriptorIsNotConstructorTest.java" ],
     "reason" : "新增 0 项、变更 4 项、移除 0 项——变更 src/test/java/dev/unimute/preflight/HostInjectionTargetTest.java 与同批三个既有用例（BareDescriptorIsNotConstructorTest / MixinRefusalCodesTest / RefusalTallyTest）：旧断言记的是「构造器一律 SCOPE_UNSUPPORTED」，该口径已被 L3 的构造器承载实现取代，改的是钉住新行为，涉及 CLS-005"
+  }, {
+    "seq" : 110,
+    "version" : "1.2.137",
+    "manifestSha256" : "7a6be9159228a36fa57002000979a6f7526c6bb204730a73114d2b23aaf5821e",
+    "anchorSha256" : "b5f7b029e60f7acc41079496d0431d2cea9e056b3367ef7a69a4448e252986df",
+    "previousEntrySha256" : "b3771df3d7c22296819f933f685dca92054830367099a519f8f36651c10aed37",
+    "commit" : "5e555d36261408fe884bb5e564ae63bd9665bc0f",
+    "parentCommit" : "73e80027cd1e17b438b5178b8be80eb4e52eae82",
+    "changed" : [ "src/test/java/dev/unimute/failure/HostCodesTest.java", "src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java" ],
+    "reason" : "新增 0 项、变更 2 项、移除 0 项——变更 src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java 与 src/test/java/dev/unimute/failure/HostCodesTest.java：前者把「具体码必在缺口表」改成「必在码表两栏之一」（SIGNATURE_MISMATCH 已移出缺口集合），后者跟随界面诊断码整族登记把计数从 6 改到 14，涉及 CLS-005"
   } ]
 }

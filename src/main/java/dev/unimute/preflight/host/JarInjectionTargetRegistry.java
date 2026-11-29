@@ -6,6 +6,8 @@ import dev.unimute.failure.Refusals;
 import dev.unimute.preflight.InjectionTargetRegistry;
 import dev.unimute.preflight.selector.SelectorResolver;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -126,16 +128,35 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      * <p>与覆盖度、库 jar 数一起由 {@link #attributionEvidence} 一次成行；分开取会出现
      * 「coverage=COMPLETE」配着另一份索引的来源——那种行看起来像证据，比没有更糟。
      */
-    public record IndexProvenance(BuildSource source, ProvenanceState provenance) {
+    public record IndexProvenance(BuildSource source, ProvenanceState provenance, Optional<String> sourceDigest) {
 
         public IndexProvenance {
             Objects.requireNonNull(source, "建源类型不得为空");
             Objects.requireNonNull(provenance, "provenance 状态不得为空");
+            Objects.requireNonNull(sourceDigest, "sourceDigest不得为空（没有就给 Optional.empty）");
+            if (provenance == ProvenanceState.PRESENT
+                    && source == BuildSource.CLIENT_JAR_WITH_LIBRARIES
+                    && sourceDigest.isEmpty()) {
+                // 这条取值的 present 是我们自己算的：没有 digest 就不可核对。
+                // 宿主索引 jar 那一条的 present 由它自带的清单作证，不需要这个 digest。
+                throw new IllegalArgumentException(
+                        "从客户端 jar + 库清单建的索引声明 provenance=present 却没有 digest：这一句话将无法核对");
+            }
+            if (sourceDigest.isPresent() && provenance != ProvenanceState.PRESENT) {
+                throw new IllegalArgumentException(
+                        "有 digest 却声明 provenance=" + provenance + "：指纹在手上就不能再说「没有可核对的东西」");
+            }
         }
 
-        /** 形如 {@code source=client-jar+libraries provenance=none}。 */
+        /** 两参数版本：与「没有指纹」同义。 */
+        public IndexProvenance(BuildSource source, ProvenanceState provenance) {
+            this(source, provenance, Optional.empty());
+        }
+
+        /** 形如 {@code source=client-jar+libraries provenance=present digest=sha256:...}。 */
         public String line() {
-            return "source=" + source.label() + " provenance=" + provenance.label();
+            return "source=" + source.label() + " provenance=" + provenance.label()
+                    + sourceDigest.map(digest -> " digest=sha256:" + digest).orElse("");
         }
     }
 
@@ -259,13 +280,31 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      *
      * <p>{@link ClassCoverage#COMPLETE} 只由 {@link #fromClientJarWithLibraries} 产出——客户端 jar 已索引、
      * 库清单已读、清单里每一个 jar 都成功打开并进了索引（缺文件或空清单直接抛）。
-     * {@link ClassCoverage#INCOMPLETE} 是「我们确实少了一类源」；{@link ClassCoverage#UNKNOWN} 是
-     * 「建源不是宿主类来源」（调用方自建索引、类目录、直接 new）。
+     * <p><b>三档分界按「缺的东西能不能点名」划</b>：
+     * <ul>
+     *   <li>{@code COMPLETE}：宿主索引完整 + 制品表问过 + 建源有指纹；</li>
+     *   <li>{@code INCOMPLETE}：缺的东西<b>能点名</b>——只有客户端 jar 没库清单、没接制品表、建源没有指纹；</li>
+     *   <li>{@code UNKNOWN}：连缺什么都说不出（调用方自建索引、类目录、直接 new）。</li>
+     * </ul>
+     *
+     * <p>这一格的后果很重：只有 {@code COMPLETE} 能拄「本版本确实没有这个类」；拿 {@code UNKNOWN} 去当那句话的凭据，
+     * 就是把「我们没能力判」混进「模组写错了」。
      */
     @Override
     public ClassCoverage classCoverage(String targetClass) {
         Objects.requireNonNull(targetClass, "目标类名不得为空");
-        return coverage;
+        if (coverage != ClassCoverage.COMPLETE) {
+            return coverage;
+        }
+        if (artifactIndex.isEmpty()) {
+            // 宿主那份再完整，也证不了「这批里没有这个类」——我们没看过制品表：缺的是哪一件点得出来，所以是 INCOMPLETE。
+            return ClassCoverage.INCOMPLETE;
+        }
+        if (indexProvenance.provenance() != ProvenanceState.PRESENT) {
+            // 缺指纹：同样点得出名字，也就不该声称「本版本确实没有」。
+            return ClassCoverage.INCOMPLETE;
+        }
+        return ClassCoverage.COMPLETE;
     }
 
     /**
@@ -293,6 +332,48 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      * <p>不接的时候行为逐字不变——没给类表就不许假装「这批里没有这个类」，
      * {@link #targetOrigin} 会答 {@code UNKNOWN}，那与 {@code ABSENT} 是两个值。
      */
+    /**
+     * 建源的指纹：逐个文件的 sha256 按名排序串起来再哈一次。
+     *
+     * <p>为什么要它：「这个版本没有这个类」是我们敢把责任推给模组的那句话，而它的依据是
+     * 「索引从哪几份字节建的」。没有指纹时这句话只能是推测；一个从没被证实的推测不该变成
+     * 拒绝玩家的理由。
+     */
+    private static String sourceDigest(List<HostClassIndex.IndexSource> sources) throws IOException {
+        List<String> lines = new java.util.ArrayList<>();
+        for (HostClassIndex.IndexSource source : sources) {
+            lines.add(source.label() + "\t" + sha256Of(source.path()));
+        }
+        lines.sort(String::compareTo);
+        return sha256Of((String.join("\n", lines) + "\n").getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String sha256Of(Path file) throws IOException {
+        try (java.io.InputStream input = Files.newInputStream(file)) {
+            java.security.MessageDigest digest;
+            try {
+                digest = java.security.MessageDigest.getInstance("SHA-256");
+            } catch (java.security.NoSuchAlgorithmException missing) {
+                throw new IllegalStateException("JVM 没有 SHA-256", missing);
+            }
+            byte[] buffer = new byte[8192];
+            int read;
+            while ((read = input.read(buffer)) > 0) {
+                digest.update(buffer, 0, read);
+            }
+            return java.util.HexFormat.of().formatHex(digest.digest());
+        }
+    }
+
+    private static String sha256Of(byte[] bytes) {
+        try {
+            return java.util.HexFormat.of()
+                    .formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (java.security.NoSuchAlgorithmException missing) {
+            throw new IllegalStateException("JVM 没有 SHA-256", missing);
+        }
+    }
+
     public JarInjectionTargetRegistry withArtifactClasses(HostClassIndex artifacts) {
         Objects.requireNonNull(artifacts, "制品索引不得为空（没有就别调这个方法）");
         return new JarInjectionTargetRegistry(
@@ -557,7 +638,14 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             Path clientJar, Path mojmapMappings, Path intermediaryMappings) throws IOException {
         HostMemberProjection projection = HostMemberProjection.fromMappings(mojmapMappings, intermediaryMappings);
         return new JarInjectionTargetRegistry(
-                HostClassIndex.ofJar(clientJar).inNamespace(projection.mojmapMappings()), projection);
+                HostClassIndex.ofJar(clientJar).inNamespace(projection.mojmapMappings()),
+                Optional.empty(),
+                projection,
+                null,
+                AccessWidenerView.empty(),
+                OptionalInt.of(0),
+                ClassCoverage.INCOMPLETE,
+                new IndexProvenance(BuildSource.CLIENT_JAR, ProvenanceState.ABSENT));
     }
 
     /**
@@ -587,7 +675,10 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 AccessWidenerView.empty(),
                 OptionalInt.of(libraries.size()),
                 ClassCoverage.COMPLETE,
-                new IndexProvenance(BuildSource.CLIENT_JAR_WITH_LIBRARIES, ProvenanceState.ABSENT));
+                new IndexProvenance(
+                        BuildSource.CLIENT_JAR_WITH_LIBRARIES,
+                        ProvenanceState.PRESENT,
+                        Optional.of(sourceDigest(sources))));
     }
 
     public static JarInjectionTargetRegistry fromClassesDirectory(Path classesRoot) throws IOException {

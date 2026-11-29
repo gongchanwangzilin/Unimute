@@ -146,7 +146,7 @@ public final class RedirectTransform {
                             + "：未初始化对象要工厂式改写，不是一条 INVOKESTATIC 能替代的"));
             return;
         }
-        Optional<HandlerMethod> handler = HandlerLookup.resolve(handlers, plan, scan.className(), sink);
+        Optional<HandlerMethod> handler = HandlerLookup.resolve(handlers, plan, scan.className(), false, sink);
         if (handler.isPresent()) {
             replace(plan, at.get(), facts.get(), callTarget, handler.get(), planned, sink);
         }

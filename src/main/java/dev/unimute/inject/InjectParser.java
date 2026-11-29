@@ -14,8 +14,7 @@ import java.util.Set;
  * 出现即拒绝；计划里也没有对应字段可以承载。
  *
  * <p>缺省 {@code at} 按 Mixin 的语义取 {@code @At("HEAD")}：这不是猜测，而是注解自己声明的默认值。
- * {@code slice} 仍然拒绝——它把搜索范围收窄到一段指令，本通道的计划与变换还没有承载区间，
- * 静默按全方法求值会落到别的指令上。
+ * {@code slice} 由 {@link SliceReader} 读成闭区间并在变换阶段真求值；读不懂就带码拒绝。
  *
  * <p>{@code remap} 允许出现但不解释：宿主名按字面量解析，refmap 重映射对计划无意义
  * （与 {@code at.remap} 同一口径）。
@@ -28,7 +27,7 @@ final class InjectParser extends SelectorParser {
         super(
                 DESCRIPTOR,
                 InjectionKind.INJECT,
-                Set.of("method", "at", "remap"),
+                Set.of("method", "at", "slice", "remap"),
                 Set.of(AtKind.HEAD, AtKind.RETURN, AtKind.TAIL, AtKind.INVOKE));
     }
 

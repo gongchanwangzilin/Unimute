@@ -61,6 +61,8 @@ abstract class SelectorParser implements InjectionAnnotationParser {
         Optional<InjectionPoint> at = annotation.nested("at").isEmpty() && defaultAt().isPresent()
                 ? defaultAt()
                 : AtReader.read(context, annotationName(), annotation, atKinds, rejections);
+        Optional<dev.unimute.inject.arg.Slice> slice =
+                SliceReader.read(context, annotationName(), annotation, rejections);
         List<InjectionPlan> plans = new ArrayList<>();
         for (String selector : selectors) {
             Optional<Member> member = Member.parse(selector);
@@ -69,7 +71,7 @@ abstract class SelectorParser implements InjectionAnnotationParser {
                 continue;
             }
             if (at.isPresent()) {
-                collect(context, member.get(), at.get(), plans, rejections);
+                collect(context, member.get(), at.get(), slice, plans, rejections);
             }
         }
         return new AnnotationParse(plans, rejections);
@@ -91,6 +93,7 @@ abstract class SelectorParser implements InjectionAnnotationParser {
             ParseContext context,
             Member member,
             InjectionPoint at,
+            Optional<dev.unimute.inject.arg.Slice> slice,
             List<InjectionPlan> plans,
             List<InjectionRejection> rejections) {
         for (String targetClass : context.targetClasses()) {
@@ -104,6 +107,7 @@ abstract class SelectorParser implements InjectionAnnotationParser {
                     kind,
                     context.handlerMember(),
                     Optional.of(at),
+                    slice,
                     new SourceRef(context.mixinClass(), "@" + annotationName(), context.handlerMember())));
         }
     }

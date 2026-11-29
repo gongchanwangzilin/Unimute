@@ -159,8 +159,27 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
 
     @Override
     public Resolution resolve(String targetClass, String member) {
+        return resolveIn(targetClass, member, Namespace.ANY);
+    }
+
+    /**
+     * 选择器自己的成员命名空间决定「同名」的范围。
+     *
+     * <p>{@code @Inject(method = "innerTexture")} 只可能落在方法上，但同名成员里还有一个字段——
+     * 按 {@code ANY} 判就是歧义，按 {@code METHOD} 判就是唯一命中。Mixin 自己也是这么分开的；
+     * 这里不是放宽唯一性，是把选择器本来就说了的信息用上。
+     */
+    public enum Namespace {
+        ANY,
+        METHOD,
+        FIELD
+    }
+
+    /** 带命名空间限定的解析；不带限定时等价于 {@link #resolve(String, String)}。 */
+    public Resolution resolveIn(String targetClass, String member, Namespace namespace) {
         String className = requireText(targetClass, "targetClass").replace('/', '.');
         String memberText = requireText(member, "member");
+        Objects.requireNonNull(namespace, "成员命名空间不得为空");
 
         Optional<Resolution> projected = projectedResolution(className, memberText);
         if (projected.isPresent()) {
@@ -175,7 +194,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         // 丢了描述符留下的空壳——按形态判会变成 MALFORMED，等于把「我们没拿到描述符」说成「模组写坏了」。
         Optional<String> bareName = bareNameOf(memberText);
         if (bareName.isPresent()) {
-            return resolveBareName(className, bareName.get());
+            return resolveBareName(className, bareName.get(), namespace);
         }
 
         if (memberText.indexOf('*') >= 0) {
@@ -343,7 +362,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         return pattern.substring(0, star).trim();
     }
 
-    private Resolution resolveBareName(String className, String memberText) {
+    private Resolution resolveBareName(String className, String memberText, Namespace namespace) {
         if (CONSTRUCTOR.equals(memberText) || STATIC_INITIALIZER.equals(memberText)) {
             return unresolved(refuseOutOfScopeMember(className, memberText, memberText));
         }
@@ -362,7 +381,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 unindexed.add(current);
                 continue;
             }
-            for (String member : namedMembers(facts.get(), memberText)) {
+            for (String member : namedMembers(facts.get(), memberText, namespace)) {
                 declarers.computeIfAbsent(member, ignored -> new TreeSet<>()).add(current);
             }
             index.superTypes(current).ifPresent(pending::addAll);
@@ -429,12 +448,18 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     }
 
     /** 继承链上一个类型里名字相同的全部成员（方法按 {@code name(} 前缀，字段按 {@code name:} 前缀）。 */
-    private static Set<String> namedMembers(HostClassIndex.ClassFacts facts, String memberName) {
-        Set<String> members = new TreeSet<>(sameNameCandidates(facts.methods(), memberName));
+    private static Set<String> namedMembers(
+            HostClassIndex.ClassFacts facts, String memberName, Namespace namespace) {
+        Set<String> members = new TreeSet<>();
+        if (namespace != Namespace.FIELD) {
+            members.addAll(sameNameCandidates(facts.methods(), memberName));
+        }
         String fieldPrefix = memberName + ":";
-        for (String field : facts.fields()) {
-            if (field.startsWith(fieldPrefix)) {
-                members.add(field);
+        if (namespace != Namespace.METHOD) {
+            for (String field : facts.fields()) {
+                if (field.startsWith(fieldPrefix)) {
+                    members.add(field);
+                }
             }
         }
         return members;

@@ -319,7 +319,7 @@ public final class LoaderPipeline {
     /** 两份加载器元数据同时存在：按哪个转换都会丢掉另一份声明，不猜。 */
     private LoadRefusal refuseAmbiguousMetadata(SourceJar jar, List<String> descriptors) {
         return Refusals.refuse(new FailureClassifier.Draft(
-                "MOD_METADATA_AMBIGUOUS",
+                Refusals.MOD_METADATA_AMBIGUOUS,
                 jar.fileName(),
                 "CLS-006",
                 "制品同时包含 " + String.join(" 与 ", descriptors)
@@ -331,7 +331,7 @@ public final class LoaderPipeline {
     /** 一份加载器元数据都没有：没有任何可判定的来源加载器，拒绝在“看起来像模组”的制品上放行。 */
     private LoadRefusal refuseMissingMetadata(SourceJar jar) {
         return Refusals.refuse(new FailureClassifier.Draft(
-                "MOD_METADATA_MISSING",
+                Refusals.MOD_METADATA_MISSING,
                 jar.fileName(),
                 "CLS-006",
                 "制品既没有 " + FABRIC_METADATA + "、没有 " + NEOFORGE_METADATA + " 也没有 " + FORGE_METADATA

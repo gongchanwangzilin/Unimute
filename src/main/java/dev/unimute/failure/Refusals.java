@@ -24,6 +24,25 @@ public final class Refusals {
      */
     public static final String MOD_METADATA_AMBIGUOUS = "MOD_METADATA_AMBIGUOUS";
 
+    /**
+     * 一份可判定的加载器元数据都没有（三份描述符都找过、都没有）：没有任何可判定的来源加载器。
+     *
+     * <p>零描述符的 Forge 胖包（{@code kotlinforforge-4.3.0-all.jar}）走的就是这条。
+     * detail 必须写明找过哪三份、扫了多少条目——「没找到元数据」本身不是证据，找过才是。
+     */
+    public static final String MOD_METADATA_MISSING = "MOD_METADATA_MISSING";
+
+    /**
+     * 入口点写了方法引用（{@code Class::method}）形态，而 v1 只有无参入口点这一种调用形态。
+     *
+     * <p>这不是模组写错：Fabric 的 {@code entrypoints} 允许方法引用，是我们没实现它的调用形态，
+     * 所以 detail 要说清「本加载器接受的形态」，别只报一个码。
+     */
+    public static final String ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED = "ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED";
+
+    /** 注入点 / slice 端点用了我们不解释的 {@code @At} 形态（{@code @At("STORE")} 这类）。 */
+    public static final String MIXIN_SLICE_UNSUPPORTED = "MIXIN_SLICE_UNSUPPORTED";
+
     private Refusals() {}
 
     public static LoadRefusal refuse(FailureClassifier.Draft draft) {

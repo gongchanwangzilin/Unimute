@@ -11,6 +11,7 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * 启动画面上我们的那几行字：**画在原版加载层的语言里**，不铺底、不画框、不用自己的字体。
@@ -38,6 +39,15 @@ public final class SplashStatus {
     private static final String TEXT = "net.minecraft.class_2561";
     private static final String FONT = "net.minecraft.class_327";
 
+    /** 原版加载屏的中间名：我们的绘制只跟着它走（它不渲染，我们就不存在）。 */
+    static final String LOADING_OVERLAY = "net.minecraft.class_425";
+
+    /** 原版清空 overlay 时打的台账行；判据是这一整行前缀，别改措辞（验收按它数）。 */
+    static final String DETACHED_LEDGER = "unimute ui loading-overlay detached";
+
+    /** 当前屏字段：{@code private Screen currentScreen}，台账里 {@code screen=} 说的就是它。 */
+    private static final String SCREEN_FIELD = "field_1755";
+
     private static final int BRAND_COLOR = 0xFFFF80;
     private static final int FACT_COLOR = 0xD0D0D0;
     private static final int CURRENT_COLOR = 0xFFFFFF;
@@ -55,26 +65,35 @@ public final class SplashStatus {
 
     private static Api api;
 
+    /** 本阶段我们真的画过帧。只用于「停」这件事的台账，<b>不参与要不要画的判断</b>。 */
+    private static final java.util.concurrent.atomic.AtomicBoolean DRAWN =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
+    /** 「已经停了」这句台账只打一次，避免原版每换一次 overlay 就重复一行。 */
+    private static final java.util.concurrent.atomic.AtomicBoolean DETACHED_REPORTED =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
     private SplashStatus() {}
 
     /**
-     * 画几行状态（由原版加载屏的 {@code render} 末尾调用）。
+     * 画几行状态。**唯一的调用点是原版加载屏 {@code class_425#method_25394} 的 RETURN**：
+     * 原版那一屏在画，我们就画；原版收工、不再渲染，我们就一个字都不会再写。
+     *
+     * <p>这条判据用的是原版自己的状态，不是我们自己的布尔——那个布尔只用来证明「我们停过」。
      *
      * @param graphics 原版 {@code class_332}（每次调用都是新的，不能缓存）
      */
     public static void draw(Object graphics) {
         try {
             Api resolved = api();
-            // 启动早期还没有客户端实例是正常形态（这一帧什么都不画，也不是失败），
-            // 所以这里不写「拿到 null 就 return」那条分支——用 Optional 让「没有实例」这条分支根本不存在。
-            resolved.instanceOptional().ifPresent(client -> drawFor(resolved, client, graphics));
+            resolved.instance().ifPresent(client -> drawFor(resolved, graphics, client));
         } catch (RuntimeException | LinkageError failed) {
             reportDefect(failed);
         }
     }
 
-    /** 真的画那几行：只在拿到客户端实例时调用。 */
-    private static void drawFor(Api resolved, Object client, Object graphics) {
+    /** 真正落笔：只写字，不铺底、不画框、不动 z 序、不设 currentScreen。 */
+    private static void drawFor(Api resolved, Object graphics, Object client) {
         int width = (Integer) resolved.invoke(resolved.width, graphics);
         int height = (Integer) resolved.invoke(resolved.height, graphics);
         Object font = resolved.fontOf(client);
@@ -89,6 +108,39 @@ public final class SplashStatus {
             }
             y += LINE_HEIGHT;
             index++;
+        }
+        DRAWN.set(true);
+    }
+
+    /**
+     * 原版换了 overlay（{@code class_310#method_18502} 的 RETURN）。
+     *
+     * <p>原版加载屏自己在收工时把 overlay 换成 {@code null}，所以这一步是「原版收工」的原始信号：
+     * 换成别的（含 {@code null}）就是**我们从此不再绘制**，此刻打一行台账，
+     * 让日志能证明时序——截图只能看到一瞬间，日志能证明「音乐响的时候我们没在写正在加载」。
+     *
+     * @param overlay 新的 overlay；{@code null} 表示原版清空了它
+     */
+    static void overlayReplaced(Object overlay) {
+        boolean loading = overlay != null && LOADING_OVERLAY.equals(overlay.getClass().getName());
+        if (loading) {
+            // 新的加载阶段（例如资源重载又挂了一次加载屏）：重新开始记「画过没有」。
+            DRAWN.set(false);
+            DETACHED_REPORTED.set(false);
+            return;
+        }
+        if (DRAWN.get() && DETACHED_REPORTED.compareAndSet(false, true)) {
+            System.out.println(DETACHED_LEDGER + " screen=" + currentScreen());
+        }
+    }
+
+    /** 当前原版屏的名字（{@code class_310.field_1755}）；没有屏时答 {@code none}。 */
+    private static String currentScreen() {
+        try {
+            return api().screen().map(screen -> screen.getClass().getName()).orElse("none");
+        } catch (RuntimeException | LinkageError failed) {
+            reportDefect(failed);
+            return "unknown";
         }
     }
 
@@ -195,15 +247,17 @@ public final class SplashStatus {
         private final Method textOf;
         private final java.lang.reflect.Field font;
         private final Method instance;
+        private final java.lang.reflect.Field screen;
 
         private Api(Method width, Method height, Method drawText, Method textOf,
-                java.lang.reflect.Field font, Method instance) {
+                java.lang.reflect.Field font, Method instance, java.lang.reflect.Field screen) {
             this.width = width;
             this.height = height;
             this.drawText = drawText;
             this.textOf = textOf;
             this.font = font;
             this.instance = instance;
+            this.screen = screen;
         }
 
         static Api of(ClassLoader host) {
@@ -214,21 +268,37 @@ public final class SplashStatus {
             try {
                 java.lang.reflect.Field fontField = client.getField("field_1772");
                 fontField.setAccessible(true);
+                java.lang.reflect.Field screenField = client.getField(SCREEN_FIELD);
+                screenField.setAccessible(true);
                 return new Api(
                         graphics.getMethod("method_51421"),
                         graphics.getMethod("method_51443"),
                         graphics.getMethod("method_27535", fontType, text, int.class, int.class, int.class),
                         text.getMethod("method_43470", String.class),
                         fontField,
-                        client.getMethod("method_1551"));
+                        client.getMethod("method_1551"),
+                        screenField);
             } catch (NoSuchMethodException | NoSuchFieldException absent) {
                 throw new IllegalStateException(DRAW_FAILED + ": 宿主加载器里缺成员: " + absent, absent);
             }
         }
 
-        /** 客户端实例：启动早期还没有就是空（那是正常形态），不返回 null 让调用方去判。 */
-        java.util.Optional<Object> instanceOptional() {
-            return java.util.Optional.ofNullable(invoke(instance, null));
+        /** 客户端实例；启动早期还没有它时为空（这一帧不画，也不是失败）。 */
+        Optional<Object> instance() {
+            return Optional.ofNullable(invoke(instance, null));
+        }
+
+        /** 当前屏；没有屏（还在加载）时为空。 */
+        Optional<Object> screen() {
+            return instance().flatMap(this::readScreen);
+        }
+
+        private Optional<Object> readScreen(Object client) {
+            try {
+                return Optional.ofNullable(screen.get(client));
+            } catch (IllegalAccessException blocked) {
+                throw new IllegalStateException(DRAW_FAILED + ": 当前屏字段 " + SCREEN_FIELD + " 不可访问", blocked);
+            }
         }
 
         Object fontOf(Object client) {

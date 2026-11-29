@@ -1,11 +1,14 @@
 package dev.unimute.boot;
 
+import dev.unimute.boot.ui.BootFailure;
+import dev.unimute.boot.ui.BootFailureWindow;
 import dev.unimute.boot.ui.BootProgress;
 import java.io.IOException;
 import java.nio.file.Path;
 import dev.unimute.host.HostLauncher;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * 「把原加载器入口换成我们入口」的骨架：命令行里的 {@code mainClass} 由版本 json 的
@@ -76,14 +79,30 @@ public final class UnimuteEntry {
             return;
         }
         Path gameDirectory = Path.of(valueAfter(args, "--gameDir"));
-        LaunchRequest request = LaunchRequest.resolve(gameDirectory);
-        assertVanillaTargetDeclared();
+        LaunchRequest request;
+        try {
+            assertVanillaTargetDeclared();
+            request = LaunchRequest.resolve(gameDirectory);
+        } catch (BootRefusal refusal) {
+            System.exit(refuse(gameDirectory, kindOf(refusal.code().text()), refusal.code().text(),
+                    refusal.detail(), refusal, Optional.empty()));
+            return;
+        } catch (IOException unreadable) {
+            System.exit(refuse(gameDirectory, BootFailure.Kind.REFUSED,
+                    BootCode.MODS_DIRECTORY_UNREADABLE.text(), String.valueOf(unreadable), unreadable,
+                    Optional.empty()));
+            return;
+        } catch (RuntimeException | LinkageError broken) {
+            System.exit(refuse(gameDirectory, BootFailure.Kind.CRASHED,
+                    BootCode.BOOT_ENTRY_DEFECT.text(), String.valueOf(broken), broken, Optional.empty()));
+            return;
+        }
         int exit;
         try (BootProgress progress = BootProgress.open(versionString(args), gameDirectory)) {
             progress.begin(gameDirectory, request.modJars());
             System.out.println(request.describe());
             System.out.println("UNIMUTE_LAUNCH asm version=" + asmVersion());
-            exit = launch(request, args, progress);
+            exit = launch(request, args, progress, gameDirectory);
         }
         System.exit(exit);
     }
@@ -178,35 +197,69 @@ public final class UnimuteEntry {
      * <p>每条终局都同时告诉界面怎么收场（成功交棒 / 带码拒绝 / 崩溃）——窗口留在桌面上不消失是缺陷，
      * 报一个不存在的成功状态更是缺陷。
      */
-    private static int launch(LaunchRequest request, String[] args, BootProgress progress) {
+    private static int launch(LaunchRequest request, String[] args, BootProgress progress, Path gameDirectory) {
         try {
             HostLauncher.launch(LaunchRequest.passThrough(args), request.hostJar(), request.mappings(),
                     request.libraries(), request.modJars());
             progress.succeeded();
             return 0;
         } catch (HostLauncher.LaunchRefused refused) {
-            return refuse(progress, refused.code(), String.valueOf(refused.getMessage()));
+            return refuse(gameDirectory, kindOf(refused.code()), refused.code(), String.valueOf(refused.getMessage()),
+                    Optional.ofNullable(refused.getCause()).orElse(refused), Optional.of(progress));
         } catch (IOException unreadable) {
-            return refuse(progress, "LIBRARY_JAR_UNUSABLE", String.valueOf(unreadable));
+            return refuse(gameDirectory, BootFailure.Kind.REFUSED, BootCode.LIBRARY_JAR_UNUSABLE.text(),
+                    String.valueOf(unreadable), unreadable, Optional.of(progress));
         } catch (RuntimeException | LinkageError broken) {
-            return refuse(progress, "HOST_LOADER_UNRESOLVED", "接缝之外的失败: " + broken);
+            return refuse(gameDirectory, BootFailure.Kind.CRASHED, HostLauncher.HOST_LOADER_UNRESOLVED,
+                    "接缝之外的失败: " + broken, broken, Optional.of(progress));
         }
     }
 
     /** 这两个码的形态是「已经崩了」，其余是「按条款拒绝」——界面上的措辞不同。 */
     private static boolean isCrash(String code) {
-        return code.equals("GAME_MAIN_THREW") || code.equals("HOST_LOADER_UNRESOLVED");
+        return code.equals(HostLauncher.GAME_MAIN_THREW) || code.equals(HostLauncher.HOST_LOADER_UNRESOLVED);
     }
 
-    private static int refuse(BootProgress progress, String code, String detail) {
-        if (isCrash(code)) {
-            progress.crashed(code, detail);
-        } else {
-            progress.refused(code, detail);
-        }
+    private static BootFailure.Kind kindOf(String code) {
+        return isCrash(code) ? BootFailure.Kind.CRASHED : BootFailure.Kind.REFUSED;
+    }
+
+    /**
+     * 启动前失败的唯一收尾（XKX-18）：<b>先落盘，再把结论摆到用户面前，最后交回原来的退出码</b>。
+     *
+     * <p>顺序就是这条的全部内容。实测那一轮 {@code GAME_MAIN_THREW}：退出码 1、{@code latest.log} 0 字节、
+     * 界面上什么都没有——用户只知道点了启动没用。所以这里先写崩溃记录与最小报告，再开窗；
+     * 窗口上给一行结论、首帧、两个路径和一个关闭按钮。无头模式没有屏幕可看，退回启动窗口那一行提示。
+     *
+     * <p>退出码与 stdout 上的 {@code UNIMUTE_LAUNCH_REFUSED} 一行<b>一个字都不改</b>：界面是给人看的，
+     * 脚本读的那两条是给机器看的，两件事不许互相迁就。
+     */
+    private static int refuse(Path gameDirectory, BootFailure.Kind kind, String code, String detail,
+                            Throwable original, Optional<BootProgress> progress) {
         System.out.println("UNIMUTE_LAUNCH_REFUSED code=" + code + " detail=" + detail);
+        if (kind == BootFailure.Kind.CRASHED) {
+            original.printStackTrace(System.out);
+        }
         System.out.flush();
+        BootFailure.Page page = BootFailure.page(kind, code, detail, original, gameDirectory);
+        System.out.println(page.statusLine());
+        System.out.flush();
+        if (BootFailureWindow.showable()) {
+            progress.ifPresent(screen -> screen.handOver(code));
+            BootFailureWindow.show(page);
+        } else {
+            progress.ifPresent(screen -> holdOnSplash(screen, kind, code, detail));
+        }
         return EXIT_REFUSED;
+    }
+
+    /** 无头模式下的等价动作：启动窗口上停一行「码 + 理由」，与失败页说的是同一句话。 */
+    private static void holdOnSplash(BootProgress screen, BootFailure.Kind kind, String code, String detail) {
+        if (kind == BootFailure.Kind.CRASHED) {
+            screen.crashed(code, detail);
+        } else {
+            screen.refused(code, detail);
+        }
     }
 
     /**
@@ -218,9 +271,8 @@ public final class UnimuteEntry {
     private static void assertVanillaTargetDeclared() {
         String declared = System.getProperty(BOOTSTRAP_MAIN_PROPERTY, "net.minecraft.client.main.Main");
         if (declared.equals(BOOTSTRAP_LAUNCHER) || declared.startsWith("net.fabricmc.")) {
-            System.out.println("UNIMUTE_LAUNCH_REFUSED code=" + BootCode.BOOT_LOADER_PROFILE_REFUSED.text()
-                    + " detail=被换掉的 mainClass 是第三方加载器启动器: " + declared);
-            System.exit(EXIT_REFUSED);
+            throw BootRefusal.refuse(BootCode.BOOT_LOADER_PROFILE_REFUSED,
+                    "被换掉的 mainClass 是第三方加载器启动器: " + declared);
         }
     }
 

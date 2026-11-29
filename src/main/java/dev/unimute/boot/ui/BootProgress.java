@@ -255,6 +255,17 @@ public final class BootProgress implements AutoCloseable {
         terminal.failure(SplashTerminal.failureLine(text.get("crashed"), code, detail));
     }
 
+    /**
+     * 终局交给启动前失败页（{@link BootFailureWindow}）：记一行日志，立刻关窗让位。
+     *
+     * <p>不在启动窗口上停那三秒：失败页显示的是同一句话，而且它不会自己消失。两个窗口一前一后
+     * 各停三秒，用户看到的是「转圈 → 闪一下 → 又一个窗口」，比只留一个更吓人。
+     */
+    public void handOver(String code) {
+        out.println("UNIMUTE_PROGRESS outcome=failure-page code=" + code);
+        terminal.shutdown();
+    }
+
     /** 这条终局是不是已经关过窗了（用例与脚本判「到底关没关」）。 */
     public boolean disposed() {
         return terminal.isDisposed();
@@ -466,8 +477,12 @@ public final class BootProgress implements AutoCloseable {
         }
     }
 
-    /** 字体探测：按顺序挑第一个「系统里装了且真的能画中文」的字体。 */
-    private static Font pickFont() {
+    /**
+     * 字体探测：按顺序挑第一个「系统里装了且真的能画中文」的字体。
+     *
+     * <p>失败页（{@link BootFailureWindow}）用同一份判据——两处各挑一份，就会在两处各挑错一次。
+     */
+    static Font pickFont() {
         Set<String> available = new TreeSet<>();
         for (String family : GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames()) {
             available.add(family);

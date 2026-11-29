@@ -1,6 +1,11 @@
-# 只取游戏窗口自己的合成内容：PrintWindow(PW_RENDERFULLCONTENT)。
-# 输出路径走环境变量 GV_OUT（避开 PowerShell 参数名带来的意外绑定），
-# 不抓整屏 = 不会把用户桌面上别的窗口带进交付物。
+# Capture only the target window's own composited pixels: PrintWindow(PW_RENDERFULLCONTENT).
+# Output path comes from the GV_OUT environment variable (avoids PowerShell parameter binding surprises).
+# Window pixels only = no other window on the user's desktop ends up in a deliverable.
+#
+# ASCII-only on purpose: this file is read by Windows PowerShell 5.1, which decodes a BOM-less
+# script with the ANSI code page. The previous revision carried Chinese comments and lost
+# `Add-Type -AssemblyName System.Drawing` on that path, so every capture reported
+# `window=... printwindow= mean=0.0 sd=0.0 uniqueColors=0` and saved nothing usable.
 Add-Type -AssemblyName System.Drawing
 Add-Type -Namespace W -Name U -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr p);

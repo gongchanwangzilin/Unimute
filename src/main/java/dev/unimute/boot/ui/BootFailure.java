@@ -1,0 +1,242 @@
+package dev.unimute.boot.ui;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.awt.Font;
+import java.awt.GraphicsEnvironment;
+import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.util.Optional;
+
+/**
+ * 启动前失败的证据（XKX-18）：<b>先落到盘上，再让人看见</b>。
+ *
+ * <p>为什么这件事必须由启动侧做：{@code GAME_MAIN_THREW} 发生在客户端主类的第一帧里，
+ * 那一刻游戏的窗口、日志、注册表全都还没建起来——实测那一轮 {@code run-pcl2/logs/latest.log} 是
+ * <b>0 字节</b>，退出码 1，界面上什么也没有。用户看到的只是「点了启动，什么都没发生」。
+ *
+ * <p>所以终局的证据按这个顺序产生，顺序本身就是规矩：
+ * <ol>
+ *   <li>崩溃记录（{@code crash-reports/unimute-boot-<时间>.txt}）——带码、明细、环境与<b>完整栈</b>；</li>
+ *   <li>装载报告（{@code unimute-report.json}）——宿主没走到写它那一步时补一份最小的，
+ *       已经存在就<b>一个字节都不动</b>（一份报告只有一个产出方）；</li>
+ *   <li>失败页（{@link BootFailureWindow}）——结论一行、首帧、两个路径、一个关闭按钮。</li>
+ * </ol>
+ *
+ * <p>这一层不依赖 LWJGL：它只用 JDK 自带的文件 API 与 AWT，原因是上面那个理由——
+ * 它专门出现在 GL 还没初始化的时候。
+ */
+public final class BootFailure {
+
+    /** 自动化跑的时候自动关页的毫秒数；不设就是等用户点「关闭」。 */
+    public static final String HOLD_PROPERTY = "unimute.failure.hold";
+
+    /** 装载报告的固定文件名：宿主写、启动侧补、界面读的同一份。 */
+    public static final String REPORT_FILE = "unimute-report.json";
+
+    /** 崩溃记录目录名：与原版 {@code crash-reports} 并列，我们的记录用文件名前缀区分。 */
+    static final String CRASH_DIRECTORY = "crash-reports";
+
+    /** 结论里理由部分的最大长度：一行装得下，栈不进界面。 */
+    private static final int DETAIL_LIMIT = 160;
+
+    /** 首帧最多显示几帧：用户要的是「炸在哪」，不是栈。 */
+    private static final int FRAME_ROWS = 3;
+
+    /** 首帧里一行最多留多少字符：明细只有一行时，栈的位置在行尾，截太短等于把证据删掉。 */
+    private static final int FRAME_LENGTH = 400;
+
+    /** 判定界面上能不能画中文的探针串：覆盖本页与启动窗口用到的字。 */
+    private static final String CJK_PROBE = "启动失败加载器崩溃关闭崩溃文件报告首帧未写出模组宿主";
+
+    private static final String NEWLINE = Character.toString(10);
+
+    /** 崩溃记录文件名里的时间戳：同一秒两页也不互相覆盖。 */
+    private static final DateTimeFormatter STAMP =
+            DateTimeFormatter.ofPattern("uuuuMMdd-HHmmss-SSS").withZone(ZoneOffset.UTC);
+
+    private BootFailure() {}
+
+    /**
+     * 两种终局的措辞：拒绝是「按条款没让进」，崩溃是「我们自己炸了」。
+     *
+     * <p>文案取自 {@link SplashText} 的同一张表——启动窗口与失败页说同一句话，两处各写一份就会在两处各错一次。
+     */
+    public enum Kind {
+
+        /** 带码拒绝：证据告诉我们不该放行。 */
+        REFUSED("refused"),
+
+        /** 加载器崩溃：我们自己没预料到的失败。 */
+        CRASHED("crashed");
+
+        private final String key;
+
+        Kind(String key) {
+            this.key = key;
+        }
+
+        /** 界面文案表里的键。 */
+        String textKey() {
+            return key;
+        }
+    }
+
+    /** 一个文件写没写成。写失败的原因必须带着——不许变成「路径留着但文件不在」。 */
+    public record Written(Optional<Path> file, String note) {}
+
+    /** 落盘结果：两个文件各自的状态。 */
+    public record Evidence(Written crash, Written report) {}
+
+    /** 失败页上的全部内容。 */
+    public record Page(String conclusion, String firstFrame, Evidence evidence) {
+
+        /** stdout 上的一行：证据落在哪、结论是什么，脚本按它判有没有落盘。 */
+        public String statusLine() {
+            return "UNIMUTE_FAILURE crash=" + pathOf(evidence.crash())
+                    + " report=" + pathOf(evidence.report())
+                    + " conclusion=" + conclusion;
+        }
+
+        private static String pathOf(Written written) {
+            return written.file().map(Path::toString).orElse("未写出(" + written.note() + ")");
+        }
+    }
+
+    /** 备好一页：先把证据写掉，再按证据给出结论与首帧。 */
+    public static Page page(Kind kind, String code, String detail, Throwable original, Path gameDirectory) {
+        SplashText text = screenText();
+        return new Page(
+                SplashTerminal.failureLine(text.get(kind.textKey()), code, detail),
+                firstFrame(original, detail),
+                write(gameDirectory, code, detail, original));
+    }
+
+    /** 这一屏该用哪张文案表：字形探测与启动窗口同一条判据，无头模式用英文表（控制台可能是 GBK）。 */
+    static SplashText screenText() {
+        if (GraphicsEnvironment.isHeadless()) {
+            return SplashText.forGlyphs(false);
+        }
+        Font font = BootProgress.pickFont();
+        return SplashText.forGlyphs(font.canDisplayUpTo(CJK_PROBE) == -1);
+    }
+
+    /** 两个文件各自去写；任何一个写不成，原因进 {@link Written#note()} 并打到 stdout。 */
+    static Evidence write(Path gameDirectory, String code, String detail, Throwable original) {
+        return new Evidence(
+                writeCrash(gameDirectory, code, detail, original),
+                writeReport(gameDirectory, code, detail));
+    }
+
+    private static Written writeCrash(Path gameDirectory, String code, String detail, Throwable original) {
+        Path crash = gameDirectory.resolve(CRASH_DIRECTORY)
+                .resolve("unimute-boot-" + STAMP.format(Instant.now()) + ".txt");
+        try {
+            Files.createDirectories(crash.getParent());
+            Files.writeString(crash, crashBody(gameDirectory, code, detail, original), StandardCharsets.UTF_8);
+            return new Written(Optional.of(crash), "");
+        } catch (IOException unwritable) {
+            return reportDefect("崩溃记录写不出来: " + crash + " · " + unwritable);
+        }
+    }
+
+    /**
+     * 装载报告：宿主已经写过就一个字节都不动，没写过才补一份最小的。
+     *
+     * <p>「只有产出方写」这条在报告上尤其重要：我们是启动侧，报告的正主是宿主。补的那份带
+     * {@code producer=boot} 与 {@code verdict=REFUSED}，读的人不用猜它是哪一步产出的。
+     */
+    private static Written writeReport(Path gameDirectory, String code, String detail) {
+        Path report = gameDirectory.resolve(REPORT_FILE);
+        if (Files.isRegularFile(report)) {
+            return new Written(Optional.of(report), "宿主已写出报告，未覆盖");
+        }
+        try {
+            Files.createDirectories(gameDirectory);
+            new ObjectMapper().writeValue(report.toFile(), minimalReport(code, detail));
+            return new Written(Optional.of(report), "本次装载没走到写报告，已写最小报告");
+        } catch (IOException unwritable) {
+            return reportDefect("装载报告写不出来: " + report + " · " + unwritable);
+        }
+    }
+
+    /** 最小报告：只写我们已经知道的事实，模组条目为空数组——没有模组被处理过，就不假装处理过。 */
+    private static ObjectNode minimalReport(String code, String detail) {
+        ObjectMapper mapper = new ObjectMapper();
+        ObjectNode root = mapper.createObjectNode();
+        root.put("reportVersion", 1);
+        root.put("producer", "boot");
+        root.put("verdict", "REFUSED");
+        root.put("code", code);
+        root.put("detail", detail);
+        ObjectNode failure = root.putObject("bootFailure");
+        failure.put("code", code);
+        failure.put("detail", detail);
+        root.putArray("artifacts");
+        return root;
+    }
+
+    /** 崩溃记录正文：给人看，也给下一次排查用——所以带环境，且栈一个字都不截。 */
+    private static String crashBody(Path gameDirectory, String code, String detail, Throwable original) {
+        return "unimute 启动失败记录" + NEWLINE
+                + "码: " + code + NEWLINE
+                + "明细: " + detail + NEWLINE
+                + "游戏目录: " + gameDirectory.toAbsolutePath() + NEWLINE
+                + "java: " + System.getProperty("java.version") + " " + System.getProperty("java.vm.name") + NEWLINE
+                + "系统: " + System.getProperty("os.name") + " " + System.getProperty("os.version")
+                + " " + System.getProperty("os.arch") + NEWLINE
+                + "时间: " + Instant.now() + NEWLINE
+                + "首帧:" + NEWLINE + firstFrame(original, detail) + NEWLINE
+                + "堆栈:" + NEWLINE + stackOf(original);
+    }
+
+    /** 原始异常一个都不许吞：有栈就整段抄进记录。 */
+    private static String stackOf(Throwable original) {
+        if (original == null) {
+            return "(没有原始异常；上面的明细就是全部证据)" + NEWLINE;
+        }
+        StringWriter text = new StringWriter();
+        original.printStackTrace(new PrintWriter(text));
+        return text.toString();
+    }
+
+    /**
+     * 首帧：有原始异常就取它的前三帧；只有文字明细时取前几行的开头。
+     *
+     * <p>整段栈不进界面——界面上放三段以内，整段在崩溃记录里。这不是丢证据，是把证据放到该在的地方。
+     */
+    static String firstFrame(Throwable original, String detail) {
+        if (original != null) {
+            StringBuilder frame = new StringBuilder(original.toString());
+            StackTraceElement[] trace = original.getStackTrace();
+            for (int index = 0; index < Math.min(FRAME_ROWS, trace.length); index++) {
+                frame.append(NEWLINE).append("    at ").append(trace[index]);
+            }
+            return frame.toString();
+        }
+        String[] rows = detail == null ? new String[0] : detail.split("\\R");
+        StringBuilder frame = new StringBuilder();
+        for (int index = 0; index < Math.min(FRAME_ROWS, rows.length); index++) {
+            String row = rows[index].strip();
+            if (index > 0) {
+                frame.append(NEWLINE);
+            }
+            frame.append(row.length() > FRAME_LENGTH ? row.substring(0, FRAME_LENGTH) + "…" : row);
+        }
+        return frame.length() == 0 ? "(明细为空：这一条没有携带证据，需要复查产出点)" : frame.toString();
+    }
+
+    /** 「这一格没写成」的唯一出口：原因原样打到 stdout 并带回页面，不做静默兜底。 */
+    private static Written reportDefect(String reason) {
+        System.out.println("UNIMUTE_FAILURE evidence=unwritten reason=" + reason);
+        System.out.flush();
+        return new Written(Optional.empty(), reason);
+    }
+}

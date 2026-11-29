@@ -32,6 +32,12 @@ public final class SplashText {
         ZH.put("unknown", "未知");
         ZH.put("moreMods", "还有");
         ZH.put("reportUnavailable", "报告不可用");
+        ZH.put("failureTitle", "启动失败");
+        ZH.put("crashFile", "崩溃文件");
+        ZH.put("reportFile", "报告");
+        ZH.put("firstFrame", "首帧");
+        ZH.put("close", "关闭");
+        ZH.put("unwritten", "未写出");
 
         EN.put("title", "Unimute");
         EN.put("subtitle", "unified mod host");
@@ -50,6 +56,12 @@ public final class SplashText {
         EN.put("unknown", "unknown");
         EN.put("moreMods", "and");
         EN.put("reportUnavailable", "report unavailable");
+        EN.put("failureTitle", "launch failed");
+        EN.put("crashFile", "crash file");
+        EN.put("reportFile", "report");
+        EN.put("firstFrame", "first frame");
+        EN.put("close", "close");
+        EN.put("unwritten", "not written");
     }
 
     private final boolean chinese;

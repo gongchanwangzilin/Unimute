@@ -262,10 +262,10 @@ public final class UnimuteEntry {
             original.printStackTrace(System.out);
             // 崩溃也要有一条机器可读的行。验收脚本 grep 的是 `Exception in thread "main"`，
             // 而走我们自己的失败页时异常打在 stdout、没有那一行——Sodium 那次就会被读成「没崩」。
-            // 这条行与失败页无关，验「崩没崩」的人有它就不用去解析界面文案；
-            // 首帧取自失败页同一个字段，不另算一份。
+            // 这条行与失败页无关，验「崩没崩」的人有它就不用去解析界面文案。
+            // first-frame 取**最内层**那一层：外层的「某某初始化失败」两种失败共用，拿它归因等于没归因。
             System.out.println("UNIMUTE_CRASH source=" + crashSource(code) + " code=" + code
-                    + " first-frame=" + page.firstFrame());
+                    + " first-frame=" + BootFailure.deepestLine(original, detail));
         }
         System.out.flush();
         System.out.println(page.statusLine());

@@ -35,6 +35,9 @@ public final class BrandLoadingOverlay {
     private static final String TEXT = "net.minecraft.class_2561";
     private static final String CLIENT = "net.minecraft.class_310";
 
+    /** 预编译加载层的全名：必须由宿主加载器定义（它要看得见原版类型）。 */
+    private static final String VIEW = "dev.unimute.host.builtin.BrandOverlayView";
+
     private static final int BACKGROUND = 0xF0101820;
     private static final int BRAND_COLOR = 0xFFFF80;
     private static final int HINT_COLOR = 0xA0A0A0;
@@ -49,12 +52,33 @@ public final class BrandLoadingOverlay {
 
     /** 我们那份加载层的类名（只用于「当前那个是不是我们的」这条判据）。 */
     public static String generatedClassName() {
-        return BrandOverlayView.class.getName();
+        return VIEW;
     }
 
-    /** 造一个实例：预编译类，直接 {@code new}，运行期零 ASM 依赖。 */
+    /**
+     * 造一个实例：预编译类，{@code findClass + new}，运行期零 ASM 依赖。
+     *
+     * <p>为什么按名字经宿主加载器取、而不是写 {@code new BrandOverlayView()}：这个类实现的是原版
+     * {@code class_4071}，它的描述符里带着原版类型，**必须由看得见原版的加载器定义**。本类自身不引用
+     * 原版类型的名字（常量池里全是字符串），所以由谁加载本类都行；而加载层那个类不能这么自由。
+     */
     public static Object create() {
-        return new BrandOverlayView();
+        ClassLoader host = HostLoaderHandle.get();
+        Class<?> view;
+        try {
+            view = Class.forName(VIEW, true, host);
+        } catch (ClassNotFoundException absent) {
+            throw new IllegalStateException(OVERLAY_UNRESOLVED + ": 宿主加载器里没有 " + VIEW
+                    + "（预编译加载层缺失）", absent);
+        }
+        try {
+            return view.getConstructor().newInstance();
+        } catch (NoSuchMethodException | InstantiationException | IllegalAccessException failed) {
+            throw new IllegalStateException(OVERLAY_UNRESOLVED + ": 加载层实例建不起来: " + failed, failed);
+        } catch (InvocationTargetException threw) {
+            throw new IllegalStateException(OVERLAY_UNRESOLVED + ": 加载层构造函数抛出: "
+                    + threw.getCause(), threw.getCause());
+        }
     }
 
     /** 生成类的 {@code render} 转发到这里。 */

@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.164",
+  "frozenVersion" : "1.2.165",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/convert/NestedModulesTest.java（secondLevelNesting 断言方向翻转：二级嵌套由整件拒绝改为记 NESTED_JAR_UNSUPPORTED 缺口并跳过，外层照常装载；主导者批，依据 CLS-006）",
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/boot/ui/SplashModReportFreshnessTest.java（判「报告是不是本轮」由文件修改时间改为报告里的 run 身份；陈旧报告当本轮是静默降级）；依据 CLS-003",
     "added" : [ ],
-    "changed" : [ "src/test/java/dev/unimute/convert/NestedModulesTest.java（57a6d9fb5783c5ba7cec02ff701c6ad557758e27f04f9422fffabea91b657700 → 5653ba8528dcb491b0b8fd62dc3051a26c6ddbe2ee11d90f401f1f4a57c085ce）" ],
+    "changed" : [ "src/test/java/dev/unimute/boot/ui/SplashModReportFreshnessTest.java（22cfc831654f25189cc6f1d53b2b2f6c4365a18347501819b0961fe88273161a → 3c197bba4bedb79c64377538f596e3f159ca8b002df4bce9ccf7a592c0960c8c）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -733,6 +733,11 @@
     "added" : [ ],
     "changed" : [ "src/test/java/dev/unimute/convert/NestedModulesTest.java（57a6d9fb5783c5ba7cec02ff701c6ad557758e27f04f9422fffabea91b657700 → 5653ba8528dcb491b0b8fd62dc3051a26c6ddbe2ee11d90f401f1f4a57c085ce）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/boot/ui/SplashModReportFreshnessTest.java（判「报告是不是本轮」由文件修改时间改为报告里的 run 身份；陈旧报告当本轮是静默降级）；依据 CLS-003",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/boot/ui/SplashModReportFreshnessTest.java（22cfc831654f25189cc6f1d53b2b2f6c4365a18347501819b0961fe88273161a → 3c197bba4bedb79c64377538f596e3f159ca8b002df4bce9ccf7a592c0960c8c）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -761,7 +766,7 @@
     "src/test/java/dev/unimute/boot/ui/BootProgressTest.java" : [ "headlessModePrintsOneLinePerPhase", "phasesKeepTheOrderAndTheChineseLabelsTheUserSees", "unknownTextKeyIsRejectedInsteadOfFallingBack" ],
     "src/test/java/dev/unimute/boot/ui/BrandPackTest.java" : [ "enablingTwiceKeepsOneEntryAndOtherKeysUntouched", "writesAReadableTextureAndEnablesThePack" ],
     "src/test/java/dev/unimute/boot/ui/SplashLayoutTest.java" : [ "progressBarSitsBelowEveryRow", "rowsNeverOverlapAndStayInsideTheContentWidth" ],
-    "src/test/java/dev/unimute/boot/ui/SplashModReportFreshnessTest.java" : [ "reportWrittenByThisRunIsUsedForTheState", "run", "staleReportDoesNotRenameThisRunsArtifact", "twoConsecutiveRunsReportDifferentArtifacts" ],
+    "src/test/java/dev/unimute/boot/ui/SplashModReportFreshnessTest.java" : [ "freshFileFromAnotherRunIsStillStale", "jvmStartedAtMillis", "reportWrittenByThisRunIsUsedForTheState", "run", "staleReportDoesNotRenameThisRunsArtifact", "twoConsecutiveRunsReportDifferentArtifacts" ],
     "src/test/java/dev/unimute/boot/ui/SplashModsTest.java" : [ "brokenJsonIsUnavailableNotEmptyList", "emptyArtifactArrayIsUnavailableBecauseNoModBeingLoadedIsAnotherLie", "everyModTakesOneRowIncludingTheRefusedOne", "missingReportIsUnavailableNotEmptyList", "missingVerdictIsUnknownNotLoaded", "partialEffectivenessIsNotShownAsFullyLoaded", "report", "stateLabelsAreChineseAndDistinct", "unknownVerdictNameIsUnknownToo", "write" ],
     "src/test/java/dev/unimute/boot/ui/SplashTerminalTest.java" : [ "crashUsesTheSameShape", "everyTerminalPathDisposesOnlyOnce", "failureLineIsOneLineWithCodeAndTruncatedDetail", "refusalShowsTheLineHoldsAndThenDisposes", "shutdownAloneDisposesTheFrame", "successHandsOverImmediately", "waitFor" ],
     "src/test/java/dev/unimute/boot/ui/WindowTitleBrandOnceTest.java" : [ "aVersionOnlyInputStillYieldsOneBrand", "brandAppearsExactlyOnceInTheWindowTitle", "occurrences" ],
@@ -1267,7 +1272,7 @@
     "sha256" : "e69ed1ca1911d8c9f46d90fbf60b4a0fa51635893c227b5d945b8eef893b7d42"
   }, {
     "path" : "src/test/java/dev/unimute/boot/ui/SplashModReportFreshnessTest.java",
-    "sha256" : "22cfc831654f25189cc6f1d53b2b2f6c4365a18347501819b0961fe88273161a"
+    "sha256" : "3c197bba4bedb79c64377538f596e3f159ca8b002df4bce9ccf7a592c0960c8c"
   }, {
     "path" : "src/test/java/dev/unimute/boot/ui/SplashModsTest.java",
     "sha256" : "05c1672d596f35cf1ddd377670e30846e37e5e5a0cd326a6fe605363b5158ca3"

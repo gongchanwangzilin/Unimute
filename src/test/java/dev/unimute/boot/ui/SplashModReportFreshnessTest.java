@@ -32,6 +32,12 @@ class SplashModReportFreshnessTest {
         return buffer.toString(StandardCharsets.UTF_8);
     }
 
+    /** 与写方 {@code LoadReport#putRunIdentity} 同一个取法：测试自己算，避免把产品里的常量抄一遍。 */
+    private static long jvmStartedAtMillis() {
+        return ProcessHandle.current().info().startInstant()
+                .map(java.time.Instant::toEpochMilli).orElse(-1L);
+    }
+
     private static Path jarFor(Path directory, String name) throws Exception {
         Path jar = directory.resolve(name);
         Files.writeString(jar, "stub", StandardCharsets.UTF_8);
@@ -79,9 +85,12 @@ class SplashModReportFreshnessTest {
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
         try (BootProgress progress = BootProgress.headless(
                 new PrintStream(buffer, true, StandardCharsets.UTF_8))) {
-            // 先构造（记下本次启动时刻），再写报告：这份才算“本次产出的”。
+            // 本次产出的报告带 run 身份（pid + JVM 启动时刻），与写方同一套写法：
+            // 判「是不是本轮」只看这个身份，不看文件修改时间。
             Files.writeString(gameDirectory.resolve(SplashMods.REPORT_FILE),
-                    "{\"artifacts\":[{\"name\":\"jade-fabric-1.0.jar\",\"loader\":\"FABRIC\","
+                    "{\"run\":{\"pid\":" + ProcessHandle.current().pid()
+                            + ",\"jvmStartedAtMillis\":" + jvmStartedAtMillis() + "},"
+                            + "\"artifacts\":[{\"name\":\"jade-fabric-1.0.jar\",\"loader\":\"FABRIC\","
                             + "\"verdict\":\"PARTIALLY_EFFECTIVE\",\"details\":[]}]}",
                     StandardCharsets.UTF_8);
             progress.begin(gameDirectory, List.of(jade));
@@ -91,5 +100,34 @@ class SplashModReportFreshnessTest {
         assertTrue(out.contains("state=PARTIAL"), "本次报告里的结论要真的用上: " + out);
         assertEquals(1, out.lines().filter(line -> line.contains("UNIMUTE_PROGRESS mod=")).count(),
                 "一件制品一行，不许按报告里的条数重复: " + out);
+    }
+
+    /**
+     * 文件很新、但不是本进程写的 —— 必须判 stale。
+     *
+     * <p>实测缺陷的真身：四次启动里三次读到上一轮的逐件状态。按「修改时间 ≥ 启动时刻」判时，
+     * 只要中间有一步碰过那个文件（复制夹具、打包、同步盘），旧账就被当成新账。
+     * 判据改成报告里的 run 身份之后，这个用例把那条错路钉住：**新时间不等于本轮**。
+     */
+    @Test
+    void freshFileFromAnotherRunIsStillStale(@TempDir Path gameDirectory) throws Exception {
+        Path report = gameDirectory.resolve(SplashMods.REPORT_FILE);
+        Files.writeString(report,
+                "{\"run\":{\"pid\":" + (ProcessHandle.current().pid() + 1)
+                        + ",\"jvmStartedAtMillis\":" + jvmStartedAtMillis() + "},"
+                        + "\"artifacts\":[{\"name\":\"jade-fabric-1.0.jar\",\"loader\":\"FABRIC\","
+                        + "\"verdict\":\"FULLY_EFFECTIVE\",\"details\":[]}]}",
+                StandardCharsets.UTF_8);
+        // 文件时间是「现在」——按旧的判据这份会被当成本轮写的。
+        Files.setLastModifiedTime(report, FileTime.fromMillis(System.currentTimeMillis()));
+
+        Path solmaid = jarFor(gameDirectory, "solmaid-fabric-1.0.jar");
+        String out = run(gameDirectory, List.of(solmaid));
+
+        assertTrue(out.contains("report=stale"), "别的进程写的报告，文件再新也是旧账: " + out);
+        assertTrue(out.contains("code=REPORT_STALE"), out);
+        assertTrue(!out.contains("mod=jade"), "旧账里的制品名不许贴到这一次: " + out);
+
+        assertTrue(ProcessHandle.current().pid() + 1 > 0, "pid 偏移只是为了让身份不同");
     }
 }

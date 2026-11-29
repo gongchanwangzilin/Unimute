@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.Optional;
+import dev.unimute.failure.LoadReport;
 
 /**
  * 启动前失败的证据（XKX-18）：<b>先落到盘上，再让人看见</b>。
@@ -233,6 +234,8 @@ public final class BootFailure {
         ObjectMapper mapper = new ObjectMapper();
         ObjectNode root = mapper.createObjectNode();
         root.put("reportVersion", 1);
+        // 最小报告也要带 run 身份：读方按「哪个进程写的」判本轮，缺这个字段的报告会被读成上一轮的。
+        LoadReport.putRunIdentity(root);
         root.put("producer", "boot");
         root.put("verdict", "REFUSED");
         root.put("code", code);

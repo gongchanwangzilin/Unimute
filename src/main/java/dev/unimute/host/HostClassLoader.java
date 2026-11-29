@@ -545,7 +545,9 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
                     + owners.stream().map(ModClassLoader::modId).toList()
                     + " 的制品里；冲突不降级——先到者胜会让另一个模组的 instanceof 静默失效");
         }
-        return owners.get(0).load(binaryName);
+        // 用 loadOwn 而不是 load：load 会先委托父加载器（就是本加载器），本加载器又回头问模组，
+        // 同一个名字来回委托直到栈耗尽。这里直接由那只加载器定义自己的字节，单向。
+        return owners.get(0).loadOwn(binaryName);
     }
 
     /**

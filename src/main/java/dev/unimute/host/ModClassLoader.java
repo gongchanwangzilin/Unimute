@@ -154,6 +154,40 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
     }
 
     /**
+     * 从**本加载器自己的类集合**定义这个类，不委托父加载器（不初始化）。
+     *
+     * <p>为什么不能在这里用 {@link #load(String)}：宿主加载器解析「游戏类引用了模组类」时要问到这里
+     * （{@code HostClassLoader#loadClass} 的兜底 → 模组那一级），而 {@code load} 走
+     * {@code Class.forName(…, this)}，它会<b>先委托父加载器</b>（宿主加载器），宿主加载器又回头问模组——
+     * 同一个名字在同一线程上你来我往，结局是栈耗尽而不是装载成功。真机形态：
+     * Sodium 的 {@code VertexSorters} 被注入进 {@code class_8251.method_49906}，
+     * 而 {@code class_8251} 由宿主加载器定义，于是这个环就在启动路径上。
+     *
+     * <p>这里直接定义自己的字节：单向、无回环，且与 {@link #findClass(String)} 是同一条写字节的路
+     * （注册调用包装式拦截、写回校验都在那里，不另开一份）。
+     */
+    public Class<?> loadOwn(String binaryName) {
+        Objects.requireNonNull(binaryName, "binaryName");
+        synchronized (getClassLoadingLock(binaryName)) {
+            Class<?> already = findLoadedClass(binaryName);
+            if (already != null) {
+                return already;
+            }
+            try {
+                return findClass(binaryName);
+            } catch (ClassNotFoundException missing) {
+                throw new HostFailureException(HostFailure.refuseLoaderGap(
+                        COMPONENT,
+                        HostFailure.MOD_CLASS_UNRESOLVED,
+                        CLAUSE,
+                        modId,
+                        "模组 " + modId + " 的类 " + binaryName + " 在类集合里查不到字节（"
+                                + missing.getMessage() + "）：名字与字节两份视图不一致，不静默当成「不在制品里」"));
+            }
+        }
+    }
+
+    /**
      * 把一次链接失败定责：缺的是宿主没提供的类型 → 加载器缺口，缺的是制品自己的问题 → 模组缺陷。
      *
      * <p>JVM 抛 {@code NoClassDefFoundError} 时消息就是内部名（斜杠分隔），这是唯一能区分

@@ -429,6 +429,44 @@ public final class RegistryBridge {
     }
 
     /**
+     * 立刻落一条（由垫片 {@code net.minecraftforge.registries.RegisterEvent} 调用）：走 {@link #landOne}
+     * 同一条落地路，不另写一份注册逻辑。
+     *
+     * <p>为什么需要它：{@code RegisterEvent#register} 的语义就是「现在写进这张表」，而延迟项那条路是「先记账、
+     * 等落地时刻」。两者共用同一个落地实现与同一条缺口出口，只是触发时点不同。
+     * 落不成时缺口进 {@code recordedGaps}，随报告逐条打印——不吞、不 no-op。
+     */
+    public static void registerNow(Object registry, String namespace, String path, Supplier<?> factory) {
+        Objects.requireNonNull(registry, "registry");
+        Objects.requireNonNull(namespace, "namespace");
+        Objects.requireNonNull(path, "path");
+        Objects.requireNonNull(factory, "factory");
+        ClassLoader loader = Thread.currentThread().getContextClassLoader();
+        if (loader == null) {
+            throw new IllegalStateException("registerNow 时 TCCL 为空：原版类型只能在宿主加载器里解析，"
+                    + "拿应用加载器去解析会把游戏类装成第二份");
+        }
+        String declaration = "RegisterEvent#" + namespace + ":" + path;
+        Pending pending = new Pending(0L, modIdOf(namespace), namespace, path, registry, factory, declaration);
+        List<Landed> landed = new ArrayList<>();
+        List<HostRunner.Gap> gaps = new ArrayList<>();
+        try {
+            landOne(loader, registerMethod(loader), vanillaRegistries(loader), pending, landed, gaps);
+        } catch (Absent absent) {
+            refuseLanding(gaps, pending, absent.code, absent.detail);
+        }
+        if (landed.isEmpty() && gaps.isEmpty()) {
+            throw new IllegalStateException("registerNow 既没落地也没记缺口：" + declaration
+                    + " —— 这条注册会凭空消失");
+        }
+        if (!gaps.isEmpty()) {
+            synchronized (LOCK) {
+                recordedGaps.addAll(gaps);
+            }
+        }
+    }
+
+    /**
      * 延迟项落地时刻（由 {@code DeferredRegister.register(IEventBus)} 调用）：我们的事件总线还没接进启动路径，
      * 这一路产出带码的缺口并点名 {@code DeferredRegister@<modId>}，绝不 no-op 静默通过。
      */

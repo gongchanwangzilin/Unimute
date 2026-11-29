@@ -234,11 +234,14 @@ public final class LoaderPipeline {
         return Optional.empty();
     }
 
-    /** 制品处理顺序：按文件名排序，空集合直接拒绝——顺序本身是确定性的一部分。 */
+    /**
+     * 制品处理顺序：按文件名排序，顺序本身是确定性的一部分。
+     *
+     * <p>空集合是合法输入（只给宿主 jar 的启动）：内置注入源与模组无关，零个模组的启动正是
+     * 「我们自己的加载器拉起原版」的最小形态。这里不做「空集合等于通过」的判决，判决由
+     * {@code planned.modIds()} 是否为空、以及注入台账里有没有 APPLIED 行来给出。
+     */
     public static List<Path> ordered(List<Path> modJars) {
-        if (modJars.isEmpty()) {
-            throw new IllegalArgumentException("没有待加载的模组制品，拒绝在空集合上给出“通过”");
-        }
         List<Path> copy = new ArrayList<>(modJars);
         copy.sort(Comparator.comparing(path -> path.getFileName().toString()));
         return List.copyOf(copy);

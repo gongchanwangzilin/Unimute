@@ -1,6 +1,7 @@
 package dev.unimute.host;
 
 import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URLClassLoader;
@@ -12,6 +13,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
 
 /**
@@ -192,6 +194,11 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
      * 读一个 jar 里全部类的字节：内部名 → 字节。跳过 {@code META-INF/}，累计字节超上限即失败。
      *
      * <p>给注入层当宿主类输入用；顺序无关（返回排序后的映射），同一 jar 两次读取结果相等。
+     *
+     * <p>读不动（不是 zip 容器、条目被截断）时抛 {@link UnusableJarException}，由入口折算成带码拒绝
+     * {@link UnusableJarException#CODE}。分桶判据写死在这里：**只有我们自己代码里的不变量被破坏才配记
+     * {@code INTERNAL_DEFECT}；输入字节坏（jar、清单、映射、版本 json）永远是带码拒绝并点名那一项**——
+     * 把「输入坏」记成「加载器内部缺陷」等于把玩家的环境问题伪装成我们的崩溃，两边都查不到真因。
      */
     public static Map<String, byte[]> readClasses(Path jar) throws IOException {
         Objects.requireNonNull(jar, "jar");
@@ -212,8 +219,70 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
                 }
                 classes.put(name.substring(0, name.length() - ".class".length()), bytes);
             }
+        } catch (ZipException | EOFException unusable) {
+            throw new UnusableJarException(jar, reasonOf(unusable), unusable);
         }
         return new LinkedHashMap<>(classes);
+    }
+
+    /**
+     * 只验输入 jar 可读：打开 zip、完整读出一条类字节，其余不保留。
+     *
+     * <p>为什么单独一个入口：不给 {@code --run} 时我们只建索引、不读字节，坏 jar 会让索引为空而判决仍然是
+     * {@code PASS}——那是一条把「我们读不动」伪装成「一切正常」的假通过。判据与 {@link #readClasses}
+     * 同一句：输入坏是带码拒绝，不是内部缺陷。
+     */
+    public static void verifyReadable(Path jar) throws IOException {
+        Objects.requireNonNull(jar, "jar");
+        try (ZipFile zip = new ZipFile(jar.toFile())) {
+            var entries = zip.entries();
+            while (entries.hasMoreElements()) {
+                ZipEntry entry = entries.nextElement();
+                if (entry.getName().endsWith(".class")) {
+                    readAll(zip.getInputStream(entry));
+                    return;
+                }
+            }
+        } catch (ZipException | EOFException unusable) {
+            throw new UnusableJarException(jar, reasonOf(unusable), unusable);
+        }
+    }
+
+    private static String reasonOf(Exception unusable) {
+        String message = unusable.getMessage();
+        return message == null || message.isBlank()
+                ? unusable.getClass().getSimpleName()
+                : unusable.getClass().getSimpleName() + ": " + message;
+    }
+
+    /**
+     * 输入 jar 的字节不可用：不是 zip 容器、中央目录损坏、条目被截断。
+     *
+     * <p>它不是内部缺陷，因此不落 {@code INTERNAL_DEFECT}，而是带着 {@link #CODE} 与出事文件名走带码拒绝：
+     * 玩家要看到的是「哪个文件坏了、为什么」，不是我们的首三帧。
+     */
+    public static final class UnusableJarException extends IOException {
+
+        /** 拒绝码：库/宿主 jar 的字节本身不可用。 */
+        public static final String CODE = "LIBRARY_JAR_UNUSABLE";
+
+        private final transient Path jar;
+        private final String reason;
+        private static final long serialVersionUID = 1L;
+
+        UnusableJarException(Path jar, String reason, Throwable cause) {
+            super(CODE + " jar=" + jar + " reason=" + reason, cause);
+            this.jar = jar;
+            this.reason = reason;
+        }
+
+        public Path jar() {
+            return jar;
+        }
+
+        public String reason() {
+            return reason;
+        }
     }
 
     private static byte[] readAll(InputStream stream) throws IOException {

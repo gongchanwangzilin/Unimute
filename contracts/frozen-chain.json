@@ -1036,5 +1036,25 @@
     "parentCommit" : "922fcf59c0a62fdb58ddcabd2120b35fef2a91ad",
     "changed" : [ "src/test/java/dev/unimute/failure/LoadReportIdentityTest.java" ],
     "reason" : "round19：登记 src/test/java/dev/unimute/failure/LoadReportIdentityTest.java（制品身份三样的模型与序列化），新增 1 变更 0 移除 0，涉及 CLS-012"
+  }, {
+    "seq" : 104,
+    "version" : "1.2.131",
+    "manifestSha256" : "b4d2915738ab45372fd48e5cb925cd3d2568fb2cb4b989fa0279503c0bebc9f1",
+    "anchorSha256" : "c1d78cb6dde97cc7f8766eace278f6c8de5756c1364ddedd4c265cb5e77ef72e",
+    "previousEntrySha256" : "7de29aef2e5e9dba90f6d1c7cf910dc90e457e95e82deb4d611cfc0017736dfe",
+    "commit" : "0a8bdd9e33ae244611b64a039b408f67606a34f1",
+    "parentCommit" : "dd44b0d199788a31e6ca87263040db8641fcb5a6",
+    "changed" : [ "schema/umir-v1.schema.json", "src/test/java/dev/unimute/boot/ui/BootFailureWindowTest.java", "src/test/java/dev/unimute/boot/ui/BrandPackTest.java", "src/test/java/dev/unimute/boot/ui/SplashLayoutTest.java", "src/test/java/dev/unimute/boot/ui/SplashModReportFreshnessTest.java", "src/test/java/dev/unimute/boot/ui/WindowTitleBrandOnceTest.java", "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java", "src/test/java/dev/unimute/convert/MixinConfigKeysTest.java", "src/test/java/dev/unimute/convert/MixinPriorityCarriedTest.java", "src/test/java/dev/unimute/convert/ModAuthorsTest.java", "src/test/java/dev/unimute/convert/RefMapSrgProjectionTest.java", "src/test/java/dev/unimute/convert/SrgMappingTest.java", "src/test/java/dev/unimute/convert/forge/ForgeMixinPriorityTest.java", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/ir/CarriedDeclarationsRoundTripTest.java", "src/test/java/dev/unimute/ir/ProvidedFieldsTest.java", "src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java", "src/test/java/dev/unimute/preflight/host/DescriptorUntranslatedCodeTest.java", "src/test/java/dev/unimute/preflight/host/HostIndexNamespaceAliasTest.java", "src/test/java/dev/unimute/preflight/host/HostInitializerTargetTest.java" ],
+    "reason" : "新增 13 项、变更 7 项、移除 0 项——本批合入 L5 677873e3 / L6 83ea3378 / L3 012e1a2e 与描述符归因拆档（新增用例为主，改的两件是 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 的码表清单与 MixinRefusalCodesTest 的归因断言），涉及 CLS-005 的插槽解析码表"
+  }, {
+    "seq" : 105,
+    "version" : "1.2.132",
+    "manifestSha256" : "b0d30ae0460539438b42e4433ead11d2b03ba25bd606855e2542e44c6b676463",
+    "anchorSha256" : "644e1a6f77491bbccf9789bf99c1d7d4975e044b5042a03cad79ad1e05c4003d",
+    "previousEntrySha256" : "383ed57ca8dbd5931963bc2a548a6e6bae88405f8c84b3147596a7b4a9cf9360",
+    "commit" : "3bd98890f33d7b7a047e2d9d988a3408514a7dab",
+    "parentCommit" : "0a8bdd9e33ae244611b64a039b408f67606a34f1",
+    "changed" : [ ],
+    "reason" : "新增 0 项、变更 0 项、移除 0 项——清单已在上一笔重算里算过（十三项新增用例、七项变更），本次只是合入 L5 09f86d99 之后把重算链锚到新的整合头，涉及 CLS-005 的码表口径不变"
   } ]
 }

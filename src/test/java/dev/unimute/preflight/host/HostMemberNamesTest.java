@@ -130,6 +130,70 @@ class HostMemberNamesTest {
                 HostMemberNames.Resolution.Unmapped.class, resolution, "链上没有名字就是没有，不许编一个: " + resolution);
     }
 
+    @Test
+    void privateMemberOfTheSubclassItselfIsNotANameableOverride(@TempDir Path directory) throws IOException {
+        HostMemberNames names = fixture(
+                directory,
+                REAL_SHAPE_TINY,
+                spec(Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT, "fug", "java/lang/Object", null),
+                spec(Opcodes.ACC_PUBLIC | Opcodes.ACC_INTERFACE | Opcodes.ACC_ABSTRACT, "fux", "java/lang/Object", null,
+                        member(Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT, "e()V")),
+                spec(Opcodes.ACC_PUBLIC, "fuu", "fug", new String[] {"fux"},
+                        member(Opcodes.ACC_PRIVATE, "e()V")));
+
+        HostMemberNames.Resolution resolution = names.resolve("fuu", "e", "()V", HostNameMappings.MemberKind.METHOD);
+
+        assertInstanceOf(
+                HostMemberNames.Resolution.Unmapped.class,
+                resolution,
+                "自己的 private 方法不是任何人的覆盖，给它安接口的名字会把两个成员合成一个: " + resolution);
+    }
+
+    @Test
+    void staticMemberIsNameableThroughASubclassBecauseCallSitesNameTheReceiver(@TempDir Path directory) throws IOException {
+        String descriptor = "(Ljava/lang/Object;Ljava/util/function/Function;)Ljava/lang/Object;";
+        HostMemberNames names = fixture(
+                directory,
+                "tiny\t2\t0\tofficial\tintermediary\n"
+                        + "c\tfua\tclass_2680\n"
+                        + "\tm\t" + descriptor + "\ta\tmethod_11655\n"
+                        + "c\tfub\tclass_2681\n",
+                spec(Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT, "fua", "java/lang/Object", null,
+                        member(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "a" + descriptor)),
+                spec(Opcodes.ACC_PUBLIC, "fub", "fua", null));
+
+        HostMemberNames.Resolution resolution = names.resolve("fub", "a", descriptor, HostNameMappings.MemberKind.METHOD);
+
+        HostMemberNames.Resolution.Mapped mapped = assertInstanceOf(
+                HostMemberNames.Resolution.Mapped.class,
+                resolution,
+                "静态方法经子类引用时必须拿到声明者那一行的名字，否则调用点与声明各用一套名字: " + resolution);
+        assertEquals("method_11655", mapped.name());
+        assertEquals("fua", mapped.declaredBy());
+    }
+
+    @Test
+    void staticTargetNeverTakesAnInstanceDeclarationName(@TempDir Path directory) throws IOException {
+        String descriptor = "(I)V";
+        HostMemberNames names = fixture(
+                directory,
+                "tiny\t2\t0\tofficial\tintermediary\n"
+                        + "c\tfua\tclass_2680\n"
+                        + "\tm\t" + descriptor + "\ta\tmethod_11655\n"
+                        + "c\tfub\tclass_2681\n",
+                spec(Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT, "fua", "java/lang/Object", null,
+                        member(Opcodes.ACC_PUBLIC, "a" + descriptor)),
+                spec(Opcodes.ACC_PUBLIC, "fub", "fua", null,
+                        member(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "a" + descriptor)));
+
+        HostMemberNames.Resolution resolution = names.resolve("fub", "a", descriptor, HostNameMappings.MemberKind.METHOD);
+
+        assertInstanceOf(
+                HostMemberNames.Resolution.Unmapped.class,
+                resolution,
+                "父类那条是实例方法，不是这个静态成员的声明: " + resolution);
+    }
+
     private static HostMemberNames fixture(Path directory, String tinyText, ClassSpec... classes) throws IOException {
         Path tiny = directory.resolve("mappings.tiny");
         Files.writeString(tiny, tinyText, StandardCharsets.UTF_8);

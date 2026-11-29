@@ -82,6 +82,27 @@ class InjectionEngineTest {
     }
 
     @Test
+    void targetDeclaredByTheParentIsInjectedIntoTheDeclaringClass() {
+        byte[] base = TransformFixtures.classFile("bench.Base", "java/lang/Object", List.of(),
+                List.of(new TransformFixtures.MethodSpec("tick", "()V",
+                        Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, TransformFixtures.EMPTY_VOID)));
+        byte[] child = TransformFixtures.classFile("bench.Child", "bench/Base", List.of(), List.of());
+
+        InjectionEngine.Outcome outcome = InjectionEngine.apply(
+                List.of(new InjectionEngine.MixinSource(MIXIN_CLASS,
+                        MixinFixture.of(MIXIN_CLASS).targets("bench.Child")
+                                .handler("onTick", "()V", Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC,
+                                        MixinFixture.INJECT, elements -> elements.selectors("tick()V").at("HEAD"))
+                                .build())),
+                Map.of("bench/Base", base, "bench/Child", child));
+
+        assertEquals(1, outcome.of(InjectionEngine.Status.APPLIED).size(), outcome.ledger().toString());
+        assertTrue(outcome.transformedClasses().containsKey("bench/Base"),
+                "成员声明在父类上时，落点必须落在声明者 bench/Base 上，而不是请求里的 bench/Child");
+        assertFalse(outcome.transformedClasses().containsKey("bench/Child"));
+    }
+
+    @Test
     void modifyArgPlanIsLocatedAndNeverReportedAsApplied() {
         InjectionEngine.Outcome outcome = InjectionEngine.apply(
                 List.of(mixin(tickMixin().handler("onArg", "(I)I", Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC,

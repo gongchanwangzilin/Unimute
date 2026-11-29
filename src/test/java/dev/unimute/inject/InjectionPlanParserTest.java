@@ -274,7 +274,7 @@ class InjectionPlanParserTest {
     }
 
     @Test
-    void unsupportedInjectionAnnotationIsStillRejected() {
+    void unmappedMethodAnnotationIsRejected() {
         InjectionPlanResult result = parse(tickMixin()
                 .handler("onConstant", "(I)I",
                         "Lorg/spongepowered/asm/mixin/injection/ModifyConstant;",

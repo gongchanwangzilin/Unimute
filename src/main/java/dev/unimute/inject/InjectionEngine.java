@@ -212,7 +212,8 @@ public final class InjectionEngine {
     private Outcome run(List<MixinSource> mixins, Map<String, byte[]> hostClasses) {
         Map<String, byte[]> hosts = normalizeHosts(hostClasses);
         HandlerTable handlers = HandlerTable.of(mixinMap(mixins));
-        TargetMethodInventory inventory = inventoryOf(hosts);
+        HostMembers members = HostMembers.of(hosts);
+        TargetMethodInventory inventory = inventoryOf(hosts, members);
 
         List<LedgerEntry> ledger = new ArrayList<>();
         Map<String, List<InjectionPlan>> injectPlansByClass = new TreeMap<>();
@@ -221,10 +222,27 @@ public final class InjectionEngine {
         for (MixinSource mixin : mixins) {
             parseMixin(mixin, inventory, ledger, injectPlansByClass, argPlansByClass);
         }
+        relocate(injectPlansByClass, hosts, members, ledger);
 
         for (Map.Entry<String, List<PlannedArg>> entry : argPlansByClass.entrySet()) {
             for (PlannedArg planned : entry.getValue()) {
-                ledger.add(resolveArgPlan(planned, hosts.get(entry.getKey())));
+                ArgPlan plan = planned.plan();
+                HostMembers.Lookup lookup = members.declaringClass(entry.getKey(), plan.targetSelector());
+                if (lookup instanceof HostMembers.Lookup.Found found) {
+                    ledger.add(resolveArgPlan(
+                            new PlannedArg(retargetArg(plan, found.declaredBy()), planned.mixinClass()),
+                            hosts.get(found.declaredBy())));
+                } else if (lookup instanceof HostMembers.Lookup.Ambiguous ambiguous) {
+                    ledger.add(new LedgerEntry(planned.mixinClass(), plan.annotation(), plan.kind().name(),
+                            plan.targetClass(), plan.targetSelector(), plan.at().describe(), plan.slice().describe(),
+                            Status.REFUSED, "TARGET_MEMBER_AMBIGUOUS", "",
+                            "成员 " + plan.targetSelector() + " 在不同父类型里有多份声明：" + ambiguous.declaredBy()));
+                } else {
+                    ledger.add(new LedgerEntry(planned.mixinClass(), plan.annotation(), plan.kind().name(),
+                            plan.targetClass(), plan.targetSelector(), plan.at().describe(), plan.slice().describe(),
+                            Status.REFUSED, "TARGET_MEMBER_UNRESOLVED", "",
+                            ((HostMembers.Lookup.Missing) lookup).detail()));
+                }
             }
         }
 
@@ -284,6 +302,54 @@ public final class InjectionEngine {
                     .computeIfAbsent(plan.targetClass().replace('.', '/'), unused -> new ArrayList<>())
                     .add(plan);
         }
+    }
+
+    /**
+     * 把每条计划按"成员的真实声明者"重新归位。
+     *
+     * <p>渲染组 156 条里有 7 条目标声明在父类或接口上（例如 {@code method_8314} 在
+     * {@code BlockAndTintGetter}）；拿请求里的类名去定位字节码必然找不到声明，
+     * 会把合法注入误判成"目标不存在"。归位失败（缺链条目 / 多候选）都给带码的拒绝，不挑一个用。
+     */
+    private void relocate(
+            Map<String, List<InjectionPlan>> injectPlansByClass,
+            Map<String, byte[]> hosts,
+            HostMembers members,
+            List<LedgerEntry> ledger) {
+        Map<String, List<InjectionPlan>> relocated = new TreeMap<>();
+        for (Map.Entry<String, List<InjectionPlan>> entry : injectPlansByClass.entrySet()) {
+            for (InjectionPlan plan : entry.getValue()) {
+                HostMembers.Lookup lookup = members.declaringClass(entry.getKey(), plan.targetSelector());
+                if (lookup instanceof HostMembers.Lookup.Found found) {
+                    relocated.computeIfAbsent(found.declaredBy(), unused -> new ArrayList<>())
+                            .add(retarget(plan, found.declaredBy()));
+                } else if (lookup instanceof HostMembers.Lookup.Ambiguous ambiguous) {
+                    ledger.add(refused(plan, "TARGET_MEMBER_AMBIGUOUS",
+                            "成员 " + plan.targetSelector() + " 在不同父类型里有多份声明：" + ambiguous.declaredBy()
+                                    + "；多候选必须由上游给出唯一声明者，本层不挑一个用"));
+                } else {
+                    ledger.add(refused(plan, "TARGET_MEMBER_UNRESOLVED",
+                            ((HostMembers.Lookup.Missing) lookup).detail()));
+                }
+            }
+        }
+        injectPlansByClass.clear();
+        injectPlansByClass.putAll(relocated);
+    }
+
+    /** 实参族计划换到声明者身上：只换目标类，实参序号 / 槽位 / slice 原样保留。 */
+    private static ArgPlan retargetArg(ArgPlan plan, String declaringInternal) {
+        return new ArgPlan(plan.kind(), declaringInternal.replace('/', '.'), plan.targetMethod(),
+                plan.targetDescriptor(), plan.at(), plan.slice(), plan.argumentIndex(), plan.variableIndex(),
+                plan.variableOrdinal(), plan.variableNames(), plan.argsOnly(), plan.handler(), plan.mixinClass(),
+                plan.annotation());
+    }
+
+    /** 同一份计划换到声明者身上：目标类改成声明者，成员与注入点原样保留。 */
+    private static InjectionPlan retarget(InjectionPlan plan, String declaringInternal) {
+        return new InjectionPlan(plan.targetClass().equals(declaringInternal.replace('/', '.')) ? plan.targetClass()
+                : declaringInternal.replace('/', '.'), plan.targetMethod(), plan.targetDescriptor(), plan.kind(),
+                plan.handler(), plan.at(), plan.sourceRef());
     }
 
     private ClassTransform transformClass(
@@ -363,6 +429,7 @@ public final class InjectionEngine {
         for (InjectionPlan plan : plans) {
             TransformRejection match = rejected.rejections().stream()
                     .filter(rejection -> rejection.member().equals(plan.targetSelector()))
+                    .filter(rejection -> rejection.handler().equals(plan.handler()))
                     .findFirst()
                     .orElse(null);
             if (match == null) {
@@ -431,22 +498,13 @@ public final class InjectionEngine {
         return byClass;
     }
 
-    private static TargetMethodInventory inventoryOf(Map<String, byte[]> hosts) {
+    private static TargetMethodInventory inventoryOf(Map<String, byte[]> hosts, HostMembers members) {
         Map<String, Set<String>> declarations = new TreeMap<>();
         for (Map.Entry<String, byte[]> entry : hosts.entrySet()) {
             if (!isClassFile(entry.getValue())) {
                 continue;
             }
-            Set<String> methods = new TreeSet<>();
-            new ClassReader(entry.getValue()).accept(new ClassVisitor(Opcodes.ASM9) {
-                @Override
-                public MethodVisitor visitMethod(
-                        int access, String name, String descriptor, String signature, String[] exceptions) {
-                    methods.add(name + descriptor);
-                    return null;
-                }
-            }, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
-            declarations.put(entry.getKey(), methods);
+            declarations.put(entry.getKey(), members.visibleMembers(entry.getKey()));
         }
         return TargetMethodInventory.of(declarations);
     }
@@ -479,9 +537,6 @@ public final class InjectionEngine {
 
     /** 拒绝理由以 "@Inject ..." 开头时取出注解名；取不到就留空，不猜。 */
     private static String annotationOf(String reason) {
-        if (reason == null) {
-            return "";
-        }
         int at = reason.indexOf('@');
         if (at < 0) {
             return "";

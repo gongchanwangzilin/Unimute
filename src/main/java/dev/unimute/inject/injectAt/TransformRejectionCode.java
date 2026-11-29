@@ -78,8 +78,8 @@ public enum TransformRejectionCode {
     /** Mixin 类里没有计划声明的处理器方法（{@code name+descriptor}）。 */
     HANDLER_ABSENT,
 
-    /** 处理器不是 {@code static}：v1 只以 {@code INVOKESTATIC} 调用处理器。 */
-    HANDLER_NOT_STATIC,
+    /** 实例处理器没有合入宿主：宿主里没有这个成员，也就没有 {@code this} 可以当接收者。 */
+    HANDLER_NOT_MERGED,
 
     /** 处理器对宿主类不可见（private，或包可见但不同包）。 */
     HANDLER_NOT_ACCESSIBLE,

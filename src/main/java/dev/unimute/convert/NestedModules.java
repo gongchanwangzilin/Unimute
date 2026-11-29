@@ -231,11 +231,31 @@ public final class NestedModules {
             }
             Step nested = convertOne(view, jar.fileName(), nestedPath, notes, profile, instance, cache);
             if (nested instanceof Step.Stop stop) {
-                return new Result.Refused(stop.refusal());
+                // 内层载荷转不过，绝不连坐外层制品：载荷是外层模组随包带来的依赖库，
+                // 它的元数据坏（或我们对它的判断还没做到）是这一层的事，不是外层模组的缺陷——
+                // 把外层判成 MOD_DEFECT，玩家会去换一个本来没问题的 jar。
+                // 跳过这一层载荷，记一条我方债（NESTED_JAR_UNSUPPORTED：我们没承载它），其余照常装载。
+                notes.add(nestedSkipLine(jar.fileName(), nestedPath, stop.refusal().code(),
+                        stop.refusal().detail()));
+                continue;
             }
             entries.add(((Step.One) nested).entry());
         }
         return new Result.Collected(entries, notes);
+    }
+
+    /**
+     * 一条内层载荷没承载下来的台账行：外层制品 + 内层路径 + 内层自己的码与理由。
+     *
+     * <p>为什么把内层的码抄进来：不抄就只能写「这层我们没转」，下一个人还得自己重跑一遍才知道为什么。
+     * 码是<b>内层载荷的</b>判决（它自己的元数据问题、或我们对它的判断还没做到），
+     * 外层制品的判决由外层自己的证据决定——两件事不许并成一个码。
+     */
+    private static String nestedSkipLine(
+            String outerArtifact, String nestedPath, String innerCode, String innerDetail) {
+        return "NESTED_JAR_UNSUPPORTED outer=" + outerArtifact + " nested=" + nestedPath
+                + " innerCode=" + innerCode + " reason=内层载荷没承载下来，已跳过它继续装载外层："
+                + innerDetail;
     }
 
     /** 内嵌 jar 里还有带描述符的内嵌 jar：超出一层，带码拒绝。 */

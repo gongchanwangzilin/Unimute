@@ -230,8 +230,8 @@ public final class HostLauncher {
         Thread.currentThread().setContextClassLoader(loader);
         HostLoaderHandle.set(loader);
         try {
-            ForgeCompat.install(loader);
-            FabricCompat.install(loader);
+            ForgeCompat.install();
+            FabricCompat.install();
         } catch (RuntimeException | LinkageError unusable) {
             throw new LaunchRefused(HOST_LOADER_UNRESOLVED, "兼容垫片装不进宿主加载器: " + unusable, unusable);
         }

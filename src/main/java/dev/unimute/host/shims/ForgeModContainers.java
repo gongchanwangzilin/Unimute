@@ -1,0 +1,80 @@
+package dev.unimute.host.shims;
+
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
+import net.minecraftforge.fml.ModContainer;
+
+/**
+ * Forge 容器句柄的来源：{@code ModLoadingContext.get().getActiveContainer()} 答的就是这里的实例。
+ *
+ * <p><b>为什么不写死一个 id</b>：容器答的是「此刻正在初始化的那个模组」。真实用法是模组在自己的
+ * {@code @Mod} 构造器里问 {@code getModId()}/{@code getActiveNamespace()}，答案写死成 {@code unimute}
+ * 会让每个模组都读到同一个 id（配置文件名、资源命名空间全撞在一起）。
+ * 当前模组来自 {@code HostBridge.currentMod()}：入口点调用前后成对 {@code enter/leave}。
+ *
+ * <p><b>无归属时</b>（原版自己、或入口点之外的调用）答 {@code minecraft}：那是这具进程里真正在跑的东西的名字，
+ * 不是「猜一个模组」。这个值可以被说出理由（{@code HostBridge.currentMod() == null} ⇒ 当前没有模组在初始化）。
+ */
+public final class ForgeModContainers {
+
+    /** 没有模组上下文时容器答的 id：进程里真正在跑的那个东西。 */
+    static final String UNOWNED = "minecraft";
+
+    private static final Map<String, ModContainer> BY_MOD_ID = new ConcurrentHashMap<>();
+
+    private ForgeModContainers() {}
+
+    /** 当前活动容器：模组上下文有就用它，没有就答 {@link #UNOWNED}。 */
+    public static ModContainer current() {
+        String modId = dev.unimute.host.HostBridge.currentMod();
+        return forMod(modId == null ? UNOWNED : modId);
+    }
+
+    /**
+     * 某个模组的容器（同一个 id 只有一个实例：模组之间比较容器身份时必须是同一个对象）。
+     *
+     * @throws IllegalArgumentException id 为空
+     */
+    public static ModContainer forMod(String modId) {
+        if (modId == null || modId.isBlank()) {
+            throw new IllegalArgumentException("模组 id 为空：容器身份不允许无名，无名容器会让两个模组读到同一个句柄");
+        }
+        return BY_MOD_ID.computeIfAbsent(modId, id -> new Container(id, namespaceOf(id)));
+    }
+
+    /** 上游的命名空间是模组 id 的规范化形态（Forge 用下划线）；这里只做这一条确定性替换。 */
+    private static String namespaceOf(String modId) {
+        return modId.replace('-', '_');
+    }
+
+    /** 本次加载的容器数（启动台账用）。 */
+    public static int size() {
+        return BY_MOD_ID.size();
+    }
+
+    /** 具体容器：上游这一族由 FML 的容器实现；我们只填它答得出的两问，答不出的抛。 */
+    private static final class Container extends ModContainer {
+
+        private Container(String modId, String namespace) {
+            super(Objects.requireNonNull(modId, "modId"), Objects.requireNonNull(namespace, "namespace"));
+        }
+
+        /**
+         * 上游用它判断「这个容器是否持有某个模组实例」。我们还没有持有模组实例的容器，
+         * 因此抛而不是返回 {@code false}——{@code false} 会被读成「查过了，不是它」。
+         */
+        @Override
+        public boolean matches(Object mod) {
+            throw new UnsupportedOperationException(
+                    "本加载器还没有持有模组实例的容器（matches），不接受该调用: " + getModId());
+        }
+
+        /** 同上：没有实例可给，抛而不是返回 {@code null}（{@code null} 会被读成「这个模组没有实例」）。 */
+        @Override
+        public Object getMod() {
+            throw new UnsupportedOperationException(
+                    "本加载器还没有持有模组实例的容器（getMod），不接受该调用: " + getModId());
+        }
+    }
+}

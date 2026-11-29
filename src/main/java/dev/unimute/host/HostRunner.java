@@ -314,7 +314,7 @@ public final class HostRunner implements AutoCloseable {
         HostBridge.install(registry, events, clientHooks, registered, subscribed, clientHookLines);
         // 注册桥的账换成这一次运行的新一套：上一次的延迟项与缺口不带过来。
         RegistryBridge.install();
-        failures.addAll(bind(mods, declarations, registered, subscribed, clientHookLines));
+        failures.addAll(bind(mods, declarations, registered, subscribed, clientHookLines, gaps));
         // 扫描面在绑定之后取：它读的是适配层交上来的字节扫描结果，与注册表绑定不共享状态。
         // 认出来却没有执行路径的入口、以及我们认不出的形如注册的调用，在这里逐条变成带码缺口。
         // 加载器身份查询的唯一数据源：与上面同一批模组、同一张 jar 表，不另算一份。
@@ -409,11 +409,12 @@ public final class HostRunner implements AutoCloseable {
         List<String> clientHookLines = new ArrayList<>();
         HostBridge.install(runner.registry, runner.events, runner.clientHooks, registered, subscribed, clientHookLines);
         RegistryBridge.install();
-        List<LoadRefusal> failures = runner.bind(mods, declarations, registered, subscribed, clientHookLines);
+        List<Gap> gaps = new ArrayList<>();
+        List<LoadRefusal> failures = runner.bind(mods, declarations, registered, subscribed, clientHookLines, gaps);
         RegistryScan scan = scanRegistrations(
                 mods, declarations, RegistryBridge.Route.GAME, RegistryBridge.Landing.PENDING);
         FabricModIndex.install(mods, jarsByFileName, gameDir);
-        return new GameBinding(runner, scan, failures, registered, subscribed, scan.summary(List.of()));
+        return new GameBinding(runner, scan, failures, registered, subscribed, scan.summary(List.of()), gaps);
     }
 
     /** 游戏内绑定之后的一次性句柄：落地要等引导跑过，所以执行体必须交回调用方。 */
@@ -423,7 +424,8 @@ public final class HostRunner implements AutoCloseable {
             List<LoadRefusal> failures,
             List<String> registered,
             List<String> subscribed,
-            RegistryBridge.Summary survey) {}
+            RegistryBridge.Summary survey,
+            List<Gap> gaps) {}
 
     /**
      * 引导之后的落地：把入口点里登记的延迟项真的塞进原版注册表，并把摘要换成 {@code landing=done}。
@@ -558,7 +560,8 @@ public final class HostRunner implements AutoCloseable {
             Map<String, ModDeclarations> declarations,
             List<String> registered,
             List<String> subscribed,
-            List<String> clientHookLines) {
+            List<String> clientHookLines,
+            List<Gap> gaps) {
         Map<String, List<RegistryScanResult>> registryScans = new LinkedHashMap<>();
         Map<String, List<EventScanResult>> eventScans = new LinkedHashMap<>();
         Map<String, List<ClientScanResult<ClientRegistration>>> clientScans = new LinkedHashMap<>();
@@ -572,6 +575,7 @@ public final class HostRunner implements AutoCloseable {
         List<LoadRefusal> failures = new ArrayList<>();
         RegistryBinder.Applied bound = RegistryBinder.bind(registry, registryScans);
         failures.addAll(asRefusals(bound.failures()));
+        gaps.addAll(bound.gaps());
         for (HostRegistry.Registration registration : bound.registered()) {
             registered.add(registration.kind().key() + "|" + registration.identifier() + " <- "
                     + registration.valueClass() + " @" + registration.modId());
@@ -579,6 +583,7 @@ public final class HostRunner implements AutoCloseable {
 
         EventBinder.Applied wired = EventBinder.bind(events, eventScans);
         failures.addAll(asRefusals(wired.failures()));
+        gaps.addAll(wired.gaps());
         for (HostEvents.Subscription subscription : wired.subscribed()) {
             subscribed.add(subscription.kind().key() + " <- " + subscription.callbackClass() + "#"
                     + subscription.callbackMethod() + " @" + subscription.modId());
@@ -586,6 +591,7 @@ public final class HostRunner implements AutoCloseable {
 
         ClientBinder.Applied attached = ClientBinder.bind(clientHooks, clientScans);
         failures.addAll(asRefusals(attached.failures()));
+        gaps.addAll(attached.gaps());
         for (ClientHooks.Binding binding : attached.bound()) {
             clientHookLines.add(binding.point() + " <- " + binding.listener() + " @" + binding.modId());
         }

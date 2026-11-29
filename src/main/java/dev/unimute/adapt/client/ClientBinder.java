@@ -2,6 +2,7 @@ package dev.unimute.adapt.client;
 
 import dev.unimute.host.ClientHooks;
 import dev.unimute.host.HostFailure;
+import dev.unimute.host.HostRunner;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -18,11 +19,21 @@ public final class ClientBinder {
 
     private ClientBinder() {}
 
-    public record Applied(List<ClientHooks.Binding> bound, List<HostFailure> failures) {
+    /** 一次绑定结果：钩子、真的拒绝、以及能力缺口（宿主没有这个锚点 / 认不出的声明形态）。 */
+    public record Applied(
+            List<ClientHooks.Binding> bound,
+            List<HostFailure> failures,
+            List<HostRunner.Gap> gaps) {
 
         public Applied {
             bound = List.copyOf(bound);
             failures = List.copyOf(failures);
+            gaps = List.copyOf(gaps);
+        }
+
+        /** 只关心钩子与拒绝的老调用点：缺口按空处理。 */
+        public Applied(List<ClientHooks.Binding> bound, List<HostFailure> failures) {
+            this(bound, failures, List.of());
         }
 
         public boolean clean() {
@@ -42,21 +53,21 @@ public final class ClientBinder {
         mods.sort(Comparator.naturalOrder());
         List<ClientHooks.Binding> bound = new ArrayList<>();
         List<HostFailure> failures = new ArrayList<>();
+        List<HostRunner.Gap> gaps = new ArrayList<>();
         for (String modId : mods) {
             for (ClientScanResult<ClientRegistration> scan : scansByMod.get(modId)) {
                 for (UnmappedClientDeclaration unmapped : scan.unmapped()) {
-                    failures.add(HostFailure.refuseLoaderGap(
-                            "client-adapter",
+                    // 认不出的客户端声明是适配面不全（我方债）：记缺口继续加载，--strict 下才中止。
+                    gaps.add(new HostRunner.Gap(
                             "CLIENT_UNMAPPED",
-                            "CLS-006",
                             modId,
-                            "模组 " + modId + " 的客户端声明无法规范化，拒绝部分加载: " + unmapped.message()));
+                            "客户端声明形态认不出（适配面缺口）: " + unmapped.message()));
                 }
                 for (ClientRegistration registration : scan.mapped()) {
                     ClientHook hook = registration.hook();
-                    HostFailure unsupported = unsupportedPoint(modId, hook, registration);
+                    HostRunner.Gap unsupported = unsupportedPoint(modId, hook, registration);
                     if (unsupported != null) {
-                        failures.add(unsupported);
+                        gaps.add(unsupported);
                         continue;
                     }
                     ClientHooks.Result result =
@@ -85,18 +96,21 @@ public final class ClientBinder {
                 .thenComparing(ClientHooks.Binding::point)
                 .thenComparing(ClientHooks.Binding::modId)
                 .thenComparing(ClientHooks.Binding::listener));
-        return new Applied(bound, failures);
+        return new Applied(bound, failures, gaps);
     }
 
-    /** 注册点/锚点不在白名单：扫描器已经保证映射出来的都合法，因此这里只覆盖绑定期的防御分支。 */
-    private static HostFailure unsupportedPoint(String modId, ClientHook hook, ClientRegistration registration) {
+    /**
+     * 宿主在这个钩子类型上没有该锚点：**缺口**，不是拒绝。
+     *
+     * <p>模组声明的锚点我们不认识，那是我们没接上（{@code CLIENT_HOOK_UNSUPPORTED}），
+     * 整件拒绝会让一个只用到一处新锚点的模组整体消失，而其余功能本来是可用的。
+     */
+    private static HostRunner.Gap unsupportedPoint(String modId, ClientHook hook, ClientRegistration registration) {
         if (hook.supportsPoint(registration.point())) {
             return null;
         }
-        return HostFailure.refuseLoaderGap(
-                "client-adapter",
+        return new HostRunner.Gap(
                 "CLIENT_HOOK_UNSUPPORTED",
-                "CLS-004",
                 modId,
                 "注册点 " + hook.key() + " 上宿主没有锚点 " + registration.point()
                         + "（" + registration.sourceRef() + "）");

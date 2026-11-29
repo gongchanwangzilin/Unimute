@@ -157,6 +157,9 @@ public final class SelectorResolver {
     private static final Pattern EXPLICIT = Pattern.compile(
             "([A-Za-z0-9_$<>]+)(\\((?:\\[*(?:[BCDFIJSZ]|L[^;\\s]+;))*\\)(?:" + VALUE_TYPE + "|V))");
     private static final Pattern NAME = Pattern.compile("[A-Za-z0-9_$<>]+");
+
+    /** 声明者前缀里的类路径：内部名，可带前导 L。不是类路径的前缀（例如构造器描述符）不算。 */
+    private static final Pattern CLASS_PATH = Pattern.compile("L?[A-Za-z0-9_$/]+");
     private static final String ROOT_CLASS = "java.lang.Object";
 
     private SelectorResolver() {}
@@ -170,9 +173,11 @@ public final class SelectorResolver {
         if (text.isEmpty()) {
             return new Parsed.Malformed(text);
         }
-        if (text.length() > 3 && text.startsWith("L") && text.indexOf(';') > 1) {
-            int semicolon = text.indexOf(';');
-            return new Parsed.Qualified(text.substring(1, semicolon), text.substring(semicolon + 1));
+        int qualifier = text.indexOf(';');
+        if (qualifier > 1 && CLASS_PATH.matcher(text.substring(0, qualifier)).matches()) {
+            // 两种写法：Lowner;member（描述符形态）与 owner/member（斜杠形态，refmap 产出里很常见）。
+            int start = text.startsWith("L") ? 1 : 0;
+            return new Parsed.Qualified(text.substring(start, qualifier), text.substring(qualifier + 1));
         }
         if (text.length() > 1 && text.startsWith("/") && text.endsWith("/")) {
             return new Parsed.Regex(text.substring(1, text.length() - 1));

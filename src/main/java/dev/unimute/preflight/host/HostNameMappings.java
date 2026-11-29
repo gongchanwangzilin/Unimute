@@ -372,6 +372,44 @@ public final class HostNameMappings {
         return mapped;
     }
 
+    /**
+     * 全表按成员名查对照（不看 owner）。
+     *
+     * <p>用途只有一个：继承来的成员在 SRG 表里挂在**声明者**名下，而选择器给的是子类。
+     * 全表同名对应多个对照时不猜，全部返回让调用方按歧义处理。
+     */
+    public List<String> mappedMembersGlobally(String sourceName, MemberKind kind) {
+        Set<String> mapped = new TreeSet<>();
+        Map<String, String> table = kind == MemberKind.METHOD ? methods : fields;
+        table.forEach((key, value) -> {
+            String[] parts = key.split("\\|", -1);
+            if (parts.length == 3 && parts[1].equals(sourceName)) {
+                mapped.add(value);
+            }
+        });
+        if (mapped.isEmpty() && kind == MemberKind.FIELD) {
+            fieldsByNameOnly.forEach((key, value) -> {
+                int bar = key.indexOf('|');
+                if (bar > 0 && key.substring(bar + 1).equals(sourceName)) {
+                    mapped.add(value);
+                }
+            });
+        }
+        return List.copyOf(mapped);
+    }
+
+    /** 全表按「成员名 + 描述符」查对照；继承成员挂在声明者名下时用它。 */
+    public Optional<String> mappedMemberGlobally(String sourceName, String descriptor, MemberKind kind) {
+        Map<String, String> table = kind == MemberKind.METHOD ? methods : fields;
+        String suffix = "|" + sourceName + "|" + descriptor;
+        for (Map.Entry<String, String> entry : table.entrySet()) {
+            if (entry.getKey().endsWith(suffix)) {
+                return Optional.of(entry.getValue());
+            }
+        }
+        return Optional.empty();
+    }
+
     /** 同一个 SRG 名在某个类里的全部对照（升序）；空表示这张表里没有它。 */
     public List<String> mappedMembersByName(String sourceOwner, String sourceName, MemberKind kind) {
         Set<String> mapped = new TreeSet<>();

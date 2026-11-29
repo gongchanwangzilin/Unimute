@@ -245,6 +245,13 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             // 是「我们没拿到描述符」，按裸名重判一次形态而不是直接判畸形。
             Optional<String> shell = descriptorlessShell(memberText);
             if (shell.isEmpty()) {
+                if (isTypeReference(memberText)) {
+                    return unresolved(refuseTypeReference(className, memberText));
+                }
+                if (memberText.startsWith("(")) {
+                    // 只有描述符、没有名字的选择器就是构造器：refmap 这么记录 <init>。
+                    return unresolved(refuseOutOfScopeMember(className, memberText, CONSTRUCTOR));
+                }
                 return unresolved(refuseMemberShape(className, memberText, "选择器语法不成立，既不是 name(descriptor) 也不是裸名"));
             }
             parsed = new SelectorResolver.Parsed.Descriptorless(shell.get());
@@ -256,6 +263,9 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             return resolveWildcard(className, wildcard.prefix() + "*");
         }
         if (parsed instanceof SelectorResolver.Parsed.Qualified qualified) {
+            if (qualified.member().isBlank()) {
+                return unresolved(refuseMemberShape(className, memberText, "只有声明者前缀、没有成员名"));
+            }
             // 前缀是更强的主张：成员声明在 owner 上。查找范围随之收窄到那个类型，而不是丢掉前缀。
             return resolveIn(qualified.owner(), qualified.member(), namespace);
         }
@@ -662,6 +672,22 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 "SRG 名 \"" + member + "\" 在 " + className + " 里对应 " + candidates.size() + " 个成员: "
                         + String.join("、", candidates)
                         + "；SRG 表里同一个名字带不同描述符，需要选择器带上描述符才能定落点");
+    }
+
+    /** refmap 里会记录类型引用（整条 class 路径，没有分号与括号）：它不是成员选择器。 */
+    private static boolean isTypeReference(String memberText) {
+        return memberText.indexOf('/') > 0 && memberText.indexOf('(') < 0 && memberText.indexOf(';') < 0;
+    }
+
+    private LoadRefusal refuseTypeReference(String className, String member) {
+        return Refusals.capabilityGap(
+                COMPONENT,
+                INVARIANT,
+                CLAUSE,
+                CapabilityGapCodes.Code.MIXIN_TARGET_SCOPE_UNSUPPORTED.code(),
+                className + "#" + member,
+                "这一条是类型引用（" + member + "），不是成员选择器：refmap 会为目标类自身的类型记录条目，"
+                        + "它没有成员名也没有描述符。属我们这一版不处理的形态，不是选择器写错");
     }
 
     private LoadRefusal refuseRegexUnsupported(String className, String member, String pattern) {

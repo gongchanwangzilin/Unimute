@@ -60,21 +60,37 @@ public final class HostSrgMappings {
         int paren = memberText.indexOf('(');
         if (paren > 0) {
             String descriptor = memberText.substring(paren);
-            return srg.mappedMember(owner, name, descriptor, HostNameMappings.MemberKind.METHOD)
-                    .map(official -> List.of(official + descriptor))
-                    .orElse(List.of());
+            Optional<String> local =
+                    srg.mappedMember(owner, name, descriptor, HostNameMappings.MemberKind.METHOD);
+            Optional<String> official = local.isPresent()
+                    ? local
+                    : srg.mappedMemberGlobally(name, descriptor, HostNameMappings.MemberKind.METHOD);
+            return official.map(text -> List.of(text + descriptor)).orElse(List.of());
         }
         int colon = memberText.indexOf(':');
         if (colon > 0) {
             String descriptor = memberText.substring(colon + 1);
-            return srg.mappedMember(owner, name, descriptor, HostNameMappings.MemberKind.FIELD)
-                    .map(official -> List.of(official + ":" + descriptor))
-                    .orElse(List.of());
+            Optional<String> local =
+                    srg.mappedMember(owner, name, descriptor, HostNameMappings.MemberKind.FIELD);
+            Optional<String> official = local.isPresent()
+                    ? local
+                    : srg.mappedMemberGlobally(name, descriptor, HostNameMappings.MemberKind.FIELD);
+            return official.map(text -> List.of(text + ":" + descriptor)).orElse(List.of());
         }
         List<String> methods = srg.mappedMembersByName(owner, name, HostNameMappings.MemberKind.METHOD);
-        return methods.isEmpty()
+        List<String> local = methods.isEmpty()
                 ? srg.mappedMembersByName(owner, name, HostNameMappings.MemberKind.FIELD)
                 : methods;
+        if (!local.isEmpty()) {
+            return local;
+        }
+        // 继承来的成员在 SRG 表里挂在**声明者**名下，选择器给的是子类：按名字全表再查一次。
+        // 全表同名对应多个官方名时不猜，交由调用方按歧义拒绝。
+        List<String> globalMethods = srg.mappedMembersGlobally(name, HostNameMappings.MemberKind.METHOD);
+        if (!globalMethods.isEmpty()) {
+            return globalMethods;
+        }
+        return srg.mappedMembersGlobally(name, HostNameMappings.MemberKind.FIELD);
     }
 
     public Optional<String> officialMember(String className, String memberText) {

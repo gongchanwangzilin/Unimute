@@ -87,6 +87,10 @@ public final class ClientBinder {
                                 List.of(registration.sourceRef())));
                         continue;
                     }
+                    if (result instanceof ClientHooks.Result.Gap gap) {
+                        gaps.add(gap.gap());
+                        continue;
+                    }
                     ClientHooks.Result.Rejected rejected = (ClientHooks.Result.Rejected) result;
                     failures.add(rejected.failure());
                 }

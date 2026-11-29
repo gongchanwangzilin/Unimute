@@ -65,6 +65,62 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
         return jar;
     }
 
+    /** 该模组能提供的全部类（内部名，斜杠）；首次调用时枚举一次并缓存，之后只读。 */
+    private java.util.Set<String> classNames;
+
+    /**
+     * 这个加载器能服务的**全部**类（内部名，如 {@code net/minecraft/client/Minecraft}）。
+     *
+     * <p>为什么要有整集而不是只给「按名字能查到的」：索引与注入视野要回答「这批制品里到底有哪些类」，
+     * 靠逐个猜名字去问，漏掉的类会被读成「不存在」，而那正是把正常模组判成缺陷的那条路。
+     *
+     * <p>枚举发生在打开的那个制品上（就是它真正服务的那个 jar），第一次调用时读一次并缓存——
+     * 不在这里另拼第二张与制品无关的表。
+     */
+    public synchronized java.util.Set<String> loadedClassNames() {
+        if (classNames == null) {
+            java.util.TreeSet<String> names = new java.util.TreeSet<>();
+            try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(jar.toFile())) {
+                java.util.Enumeration<? extends java.util.zip.ZipEntry> entries = zip.entries();
+                while (entries.hasMoreElements()) {
+                    String name = entries.nextElement().getName();
+                    if (name.endsWith(".class") && !name.endsWith("module-info.class")) {
+                        names.add(name.substring(0, name.length() - ".class".length()));
+                    }
+                }
+            } catch (java.io.IOException unreadable) {
+                throw new IllegalStateException(
+                        "模组制品在打开之后读不开，无法给出它服务的类集合: " + modId + " " + jar.getFileName(),
+                        unreadable);
+            }
+            classNames = java.util.Collections.unmodifiableSortedSet(names);
+        }
+        return classNames;
+    }
+
+    /**
+     * 这个加载器服务的某个类的字节码。
+     *
+     * <p>约定：**查不到返回 {@code null}**（与 {@code ClassLoader#getResourceAsStream} 一族同一风格），
+     * 不抛——调用方要先能问「有没有」，把「没有」写成异常会逼着每个调用点去 catch。
+     * 想区分「制品里没有」与「我们的视野不全」，读 {@link #loadedClassNames()} 的整集判断。
+     */
+    public byte[] classBytesOf(String internalName) {
+        java.util.Objects.requireNonNull(internalName, "internalName");
+        if (!loadedClassNames().contains(internalName)) {
+            return null;
+        }
+        try (java.io.InputStream in = getResourceAsStream(internalName + ".class")) {
+            if (in == null) {
+                return null;
+            }
+            return in.readAllBytes();
+        } catch (java.io.IOException unreadable) {
+            throw new IllegalStateException(
+                    "类字节读不出来: " + modId + " " + internalName, unreadable);
+        }
+    }
+
     /** 制品内部是否有这个类的字节码条目；回答「类该在制品里却没在」与「宿主没有这个类」的区别。 */
     public boolean contains(String binaryName) {
         return findResource(binaryName.replace('.', '/') + ".class") != null;

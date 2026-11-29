@@ -638,16 +638,7 @@ public final class FabricConverter {
         private void addEntrypoint(String key, int index, SlotContract contract, String className) {
             String pointer = "/entrypoints/" + key + "/" + index;
             if (className.contains("::")) {
-                String[] parts = className.split("::", -1);
-                String declaringClass = parts[0];
-                String methodName = parts.length > 1 ? parts[1] : "";
-                refuseModDefect(
-                        "入口点 " + className + " 是 Fabric 的「类::方法」引用形式：引用点 " + declaringClass
-                                + (methodName.isEmpty() ? "" : " 的 " + methodName)
-                                + " 需要单独的方法引用插槽（静态/实例、描述符），UMIR v1 的入口点只有"
-                                + "「实现某个初始化接口」这一种形态，没有等价表达",
-                        List.of(MOD_JSON_ENTRY + "#" + pointer),
-                        dev.unimute.failure.Refusals.ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED);
+                addMethodReferenceEntrypoint(key, index, contract, className, pointer);
                 return;
             }
             String classEntry = className.replace('.', '/') + ".class";
@@ -962,6 +953,98 @@ public final class FabricConverter {
                         configEntry, packageName, simpleName, "/" + listKey + "/" + index, classSide);
                 declared.ifPresent(sink::add);
             }
+        }
+
+        /**
+         * Fabric 的「类::静态方法」入口点（规范里的合法形态，architectury 与 fabric-api 的
+         * {@code fabric-containers-v0} 都在用）。
+         *
+         * <p>IR 早就有这个位置（{@code Entrypoint.methodReference(MethodReferenceKind, descriptor)}），
+         * 缺的一直是<b>描述符</b>：{@code Class::method} 只给类名与方法名，{@code ()V} 这类描述符必须
+         * 打开目标类的字节码读一次方法签名。所以这里的判据是「读得到才算，读不到就说为什么」：
+         *
+         * <ul>
+         *   <li>目标类必须在制品里（入口点指向模组自己的类，指向别处没有意义）；</li>
+         *   <li>必须存在<b>同名静态方法</b>；同名非静态方法不算——宿主只能静态直调；</li>
+         *   <li>同名静态方法多于一个时按插槽契约的描述符挑；挑不出来就拒绝并列出所有候选描述符，
+         *       不许猜一个（猜错了就是注入到别的方法上）。</li>
+         * </ul>
+         */
+        private void addMethodReferenceEntrypoint(
+                String key, int index, SlotContract contract, String reference, String pointer) {
+            int separator = reference.indexOf("::");
+            String declaringClass = reference.substring(0, separator).trim();
+            String methodName = reference.substring(separator + 2).trim();
+            if (declaringClass.isEmpty() || methodName.isEmpty()) {
+                refuseModDefect(
+                        "入口点 " + reference + " 的「类::方法」引用有一侧是空的：左边是类、右边是静态方法名，"
+                                + "缺任何一侧都无法定位入口点",
+                        List.of(MOD_JSON_ENTRY + "#" + pointer),
+                        dev.unimute.failure.Refusals.ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED);
+                return;
+            }
+            String classEntry = declaringClass.replace('.', '/') + ".class";
+            if (!jar.has(classEntry)) {
+                refuseModDefect(
+                        "入口点 " + reference + " 引用的类 " + declaringClass + " 不在制品里（" + classEntry + "）："
+                                + "方法引用只能指向本制品自己的类",
+                        List.of(MOD_JSON_ENTRY + "#" + pointer, classEntry),
+                        dev.unimute.failure.Refusals.ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED);
+                return;
+            }
+            List<String> staticDescriptors = staticMethodDescriptors(classEntry, methodName);
+            if (staticDescriptors.isEmpty()) {
+                refuseModDefect(
+                        "入口点 " + reference + " 在 " + declaringClass + " 里找不到名为 " + methodName
+                                + " 的静态方法：宿主按静态方法直调，同名但非静态的方法不算",
+                        List.of(MOD_JSON_ENTRY + "#" + pointer, classEntry + "#" + methodName),
+                        dev.unimute.failure.Refusals.ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED);
+                return;
+            }
+            String descriptor = staticDescriptors.contains(contract.descriptor())
+                    ? contract.descriptor()
+                    : staticDescriptors.get(0);
+            if (staticDescriptors.size() > 1 && !staticDescriptors.contains(contract.descriptor())) {
+                refuseModDefect(
+                        "入口点 " + reference + " 的同名静态方法有 " + staticDescriptors.size() + " 个（"
+                                + staticDescriptors + "），没有一个匹配插槽 " + key + " 要求的 "
+                                + contract.descriptor() + "：多个候选时不许猜",
+                        List.of(MOD_JSON_ENTRY + "#" + pointer, classEntry + "#" + methodName),
+                        dev.unimute.failure.Refusals.ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED);
+                return;
+            }
+            entrypoints.add(new UmIr.Entrypoint(
+                    contract.slot(),
+                    declaringClass,
+                    methodName,
+                    descriptor,
+                    null,
+                    classEntry,
+                    new UmIr.Origin(SOURCE_LOADER, jar.qualify(MOD_JSON_ENTRY), pointer),
+                    new UmIr.MethodReference(UmIr.MethodReferenceKind.STATIC, descriptor)));
+        }
+
+        /** 一个类里某个名字的全部静态方法描述符（按描述符排序，结果与字节码顺序无关）。 */
+        private List<String> staticMethodDescriptors(String classEntry, String methodName) {
+            java.util.Set<String> found = new java.util.TreeSet<>();
+            new org.objectweb.asm.ClassReader(jar.requireEntry(classEntry))
+                    .accept(
+                            new org.objectweb.asm.ClassVisitor(org.objectweb.asm.Opcodes.ASM9) {
+                                @Override
+                                public org.objectweb.asm.MethodVisitor visitMethod(
+                                        int access, String name, String descriptor, String signature,
+                                        String[] exceptions) {
+                                    if ((access & org.objectweb.asm.Opcodes.ACC_STATIC) != 0
+                                            && name.equals(methodName)) {
+                                        found.add(descriptor);
+                                    }
+                                    return null;
+                                }
+                            },
+                            org.objectweb.asm.ClassReader.SKIP_CODE
+                                    | org.objectweb.asm.ClassReader.SKIP_DEBUG
+                                    | org.objectweb.asm.ClassReader.SKIP_FRAMES);
+            return List.copyOf(found);
         }
 
         private void rejectUnsupportedMixinKeys(com.fasterxml.jackson.databind.JsonNode config, String configEntry) {

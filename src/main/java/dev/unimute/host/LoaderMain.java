@@ -495,14 +495,10 @@ public final class LoaderMain {
                 : versionLibraries(versionJson, libraryPaths);
         out.println("host-libraries " + libraries.size());
         // 顺序固定：先把原版字节改写成 intermediary，再喂注入层，最后定义。注入的目标名就是前者。
-        Map<String, byte[]> hostClasses;
-        if (game == null) {
-            hostClasses = HostClassLoader.readClasses(hostJar);
-        } else if (mods.stream().anyMatch(mod -> !mod.mixins().isEmpty())) {
-            hostClasses = game.allBytes();
-        } else {
-            hostClasses = Map.of();
-        }
+        // 宿主类一律备齐：即使一个模组都没声明 mixin 也要，因为宿主自有的注入源（标题界面身份与 Mods 按钮）
+        // 每次启动都存在。曾经这里在没有模组 mixin 时直接给空表——那会让自建注入源永远 TARGET_CLASS_ABSENT，
+        // 表现为「注入链没接上」，实际是我们自己把宿主类集合清空了。
+        Map<String, byte[]> hostClasses = game == null ? HostClassLoader.readClasses(hostJar) : game.allBytes();
         InjectionWiring.Applied injection = InjectionWiring.apply(mods, jarsByFileName, hostClasses);
         out.println(injection.summary());
         for (String line : injection.ledgerLines()) {

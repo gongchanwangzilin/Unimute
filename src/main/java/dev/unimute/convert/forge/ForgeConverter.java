@@ -1105,7 +1105,11 @@ public final class ForgeConverter {
                         refuseModSlice(className, classEntry, injection, configEntry);
                         return Optional.empty();
                     }
-                    String member = injection.targetMember();
+                    // 归属限定形态 Lowner;member：成员声明在那个 owner 上，落点也应该是它。
+                    java.util.Optional<MemberNamespace.QualifiedSelector> qualified =
+                            MemberNamespace.parseQualified(injection.targetMember());
+                    String memberTarget = qualified.map(MemberNamespace.QualifiedSelector::owner).orElse(targetClass);
+                    String member = qualified.map(MemberNamespace.QualifiedSelector::member).orElse(injection.targetMember());
                     RefMap.Resolved mapped =
                             activeRefMap.resolve(classEntry.substring(0, classEntry.length() - 6), member);
                     if (mapped != null) {
@@ -1144,7 +1148,7 @@ public final class ForgeConverter {
                                         + "这个形态我们认不出（我方债），不能据此断言 " + targetClass + " 上没有该成员"));
                     }
                     targets.add(new UmIr.InjectionTarget(
-                            targetClass,
+                            memberTarget,
                             member,
                             injection.strategy(),
                             new UmIr.Origin(SOURCE_LOADER, classEntry, injection.location()),

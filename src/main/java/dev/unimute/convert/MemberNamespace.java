@@ -31,6 +31,31 @@ public enum MemberNamespace {
      * @param selector      {@code name} 或 {@code name(descriptor)} 或 {@code Lclass;name(...)}
      * @param modPackages   制品自己的包前缀（mixin 配置的 {@code package}），用于认出模组自有成员
      */
+    /** Mixin 的「归属限定」选择器：{@code Lowner;name(desc)ret}，成员声明在那个 owner 上。 */
+    public record QualifiedSelector(String owner, String member) {}
+
+    /**
+     * 解析归属限定形态（iris 全件都用它：{@code Lnet/minecraft/class_761;method_22710(...)V}）。
+     *
+     * <p>这是 Mixin 的**合法语法**，不是畸形选择器：它把「成员声明在哪个类上」写进了选择器里。
+     * 不解析就会把整串当成成员名去查，于是查不到——那是我们没实现这种形态，不是成员不存在。
+     * 只认 {@code L…;} 前缀且后面还有成员名的情况，其余原样交回调用方。
+     */
+    public static java.util.Optional<QualifiedSelector> parseQualified(String selector) {
+        if (selector.isEmpty() || selector.charAt(0) != 'L') {
+            return java.util.Optional.empty();
+        }
+        int semicolon = selector.indexOf(';');
+        if (semicolon <= 1 || semicolon == selector.length() - 1) {
+            return java.util.Optional.empty();
+        }
+        String owner = selector.substring(1, semicolon).replace('/', '.');
+        String member = selector.substring(semicolon + 1);
+        return member.isBlank()
+                ? java.util.Optional.empty()
+                : java.util.Optional.of(new QualifiedSelector(owner, member));
+    }
+
     /**
      * 第三桶：**形态我们认不出**的选择器。
      *

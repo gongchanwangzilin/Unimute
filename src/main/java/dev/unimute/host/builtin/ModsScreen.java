@@ -81,12 +81,30 @@ public final class ModsScreen {
     private static String[] rowLabels = new String[0];
     private static boolean[] rowLabelsElided = new boolean[0];
 
-    /** 详情行的排版缓存：选中项、可用宽度或报告换了才重算，不每帧重折一遍。 */
+    /**
+     * 详情行的排版缓存：选中项、可用宽度或**内容**变了才重算。
+     *
+     * <p>缓存键不许带「报告对象身份」——{@code LoadReportHandle.current()} 每帧可能给出不同的包装对象，
+     * 那样缓存永远失效，于是每帧重折一次、每帧打一条日志（实测 90 秒 103 条同因）。键取内容。
+     */
     private static int layoutRow = Integer.MIN_VALUE;
     private static int layoutWidth = -1;
     private static int layoutRows = -1;
-    private static Object layoutReport;
+    private static String layoutContent = "-";
     private static List<String> layoutLines = List.of();
+
+    /** 同因日志的聚合状态：同一份排版整局只打一条，行尾 {@code repeat=N} 自证被压掉了多少条。 */
+    private static String detailLoggedKey = "-";
+    private static int detailRepeats;
+
+    /** 版面几何那一行同样去重：几何没变就不再打。 */
+    private static String geometryLoggedKey = "-";
+    private static int geometryRepeats;
+
+    /** 去重是否真在跑的自证计数：被压掉的条数只在关闭时汇总一行，不逐条刷。 */
+    private static int detailSuppressed;
+    private static int geometrySuppressed;
+    private static int geometryPrinted;
 
     /** 上一次打开的行数；{@code -1} 表示这一次没打开成。 */
     static int lastOpenedRows() {
@@ -168,8 +186,15 @@ public final class ModsScreen {
                     rowLabelWidth(), ROW_HEIGHT - 2, () -> select(row));
         }
         ScreenSupport.addButton(screen, "完成", listPanelLeft(), height - 30, 120, 20, ModsScreen::closeScreen);
+        int widest = 0;
+        for (String full : rowLabels) {
+            if (full != null) {
+                widest = Math.max(widest, api.fontWidth(font, full));
+            }
+        }
         System.out.println("unimute ui mods screen init rows=" + rows.size() + " shown=" + count
-                + " selected=" + selected + " elided=" + countElided());
+                + " selected=" + selected + " elided=" + countElided()
+                + " rowWidth=" + rowLabelWidth() + " maxRowLabelWidth=" + widest);
     }
 
     /**
@@ -204,25 +229,81 @@ public final class ModsScreen {
 
         // 详情区：有下界。底栏那行「自己叠字」的真因就是这里没有下界——缺口多了以后，
         // 详情行一路画到窗口底部，正好落在底栏那句上。
+        List<String> detail = detailLayout(api, font, rows, detailTextWidth);
         api.scissorOn(graphics, detailTextLeft, rowsTop(api, font), detailRight - PADDING, bottom - PADDING);
         int y = rowsTop(api, font);
-        for (String line : detailLayout(api, font, rows, detailTextWidth)) {
+        for (String line : detail) {
             api.draw(graphics, font, line, detailTextLeft, y, TEXT_COLOR);
             y += pitch;
         }
         api.scissorOff(graphics);
+        reportGeometry(api, font, width, height, rows.size(), pitch, detailTextLeft, detailTextWidth, detail);
 
         int footerTop = height - FOOTER_HEIGHT;
         api.fill(graphics, listPanelLeft(), footerTop, detailRight, height - PADDING, PANEL_COLOR);
         api.scissorOn(graphics, listPanelLeft() + PADDING, footerTop + 2, detailRight - PADDING, height - PADDING);
         int footerY = footerTop + 6;
-        for (String line : api.wrap(font, FOOTER_TEXT, detailRight - listPanelLeft() - PADDING * 2)) {
+        for (String line : LoadOutcomeModel.wrap(FOOTER_TEXT, api.measurer(font), detailRight - listPanelLeft() - PADDING * 2)) {
             api.draw(graphics, font, line, listPanelLeft() + PADDING, footerY, FOOTER_COLOR);
             footerY += pitch;
         }
         api.scissorOff(graphics);
 
         tooltip(api, font, graphics, width, height, mouseX, mouseY, pitch);
+    }
+
+    /**
+     * 版面几何的机器可读一行：**把「只能看图」的那部分换成能算的数**。
+     *
+     * <p>为什么要有它：验收人和实现者所在的模型路由都读不了图片，而版面缺陷恰恰只能看出来。
+     * 这一行给出每块矩形、行距、以及详情每行的像素宽，于是三条判据都能算：
+     * ①列表行宽上限（{@code rowWidth} 与 {@code maxRowLabelWidth}）；②详情每行宽都 ≤ {@code detailTextWidth}；
+     * ③两个裁剪盒存在且不重叠（{@code scissorDetail} 在 {@code scissorFooter} 之上）。
+     *
+     * <p>几何没变就不再打；行尾 {@code repeat=N} 是「同一份几何被排过 N 次、只打了这一条」的自证。
+     */
+    private static void reportGeometry(ScreenSupport.Api api, Object font, int width, int height, int rows,
+                                       int pitch, int detailTextLeft, int detailTextWidth, List<String> detail) {
+        // 先去重再量宽度：量宽度是逐行反射调用，没变化时一帧都不该做。
+        String key = width + "x" + height + "|rows=" + rows + "|pitch=" + pitch + "|detail=" + detail.size()
+                + "|" + layoutContent;
+        if (key.equals(geometryLoggedKey)) {
+            geometryRepeats++;
+            geometrySuppressed++;
+            return;
+        }
+        int detailMax = 0;
+        for (String line : detail) {
+            detailMax = Math.max(detailMax, api.fontWidth(font, line));
+        }
+        int bottom = contentBottom(height);
+        int footerTop = height - FOOTER_HEIGHT;
+        int rowMax = 0;
+        for (String label : rowLabels) {
+            if (label != null) {
+                rowMax = Math.max(rowMax, api.fontWidth(font, label));
+            }
+        }
+        geometryPrinted++;
+        System.out.println("unimute ui mods layout"
+                + " list=[" + listPanelLeft() + "," + PADDING + "," + listPanelRight() + "," + bottom + "]"
+                + " detail=[" + detailPanelLeft() + "," + PADDING + "," + (width - PADDING) + "," + bottom + "]"
+                + " detailText=[" + detailTextLeft + "," + rowsTop(api, font) + "," + detailTextWidth + "]"
+                + " rowsTop=" + rowsTop(api, font)
+                + " rowWidth=" + rowLabelWidth()
+                + " maxRowLabelWidth=" + rowMax
+                + " lineHeight=" + pitch
+                + " footer=[" + listPanelLeft() + "," + footerTop + "," + (width - PADDING) + ","
+                + (height - PADDING) + "]"
+                + " scissor=detail[" + detailTextLeft + "," + rowsTop(api, font) + ","
+                + (width - PADDING * 2) + "," + (bottom - PADDING) + "]"
+                + ",footer[" + (listPanelLeft() + PADDING) + "," + (footerTop + 2) + ","
+                + (width - PADDING * 2) + "," + (height - PADDING) + "]"
+                + " detailLines=" + detail.size()
+                + " detailMaxLineWidth=" + detailMax
+                + " repeat=" + (geometryRepeats + 1));
+        geometryLoggedKey = key;
+        geometryRepeats = 0;
     }
 
     /** 列表面板的左边界（唯一来源：建按钮、画面板、悬停判定都用它）。 */
@@ -284,7 +365,7 @@ public final class ModsScreen {
                 || !rowLabelsElided[index]) {
             return;
         }
-        List<String> lines = api.wrap(font, rowLabels[index], Math.max(40, width - PADDING * 4));
+        List<String> lines = LoadOutcomeModel.wrap(rowLabels[index], api.measurer(font), Math.max(40, width - PADDING * 4));
         int boxWidth = 0;
         for (String line : lines) {
             boxWidth = Math.max(boxWidth, api.fontWidth(font, line));
@@ -314,6 +395,9 @@ public final class ModsScreen {
     }
 
     private static void closeScreen() {
+        // 同因聚合的自证：整局被打过几条、被压掉几条。没有这一行，「去重在跑」就只是自述。
+        System.out.println("unimute ui mods log aggregate detailRepeats=" + detailSuppressed
+                + " geometryRepeats=" + geometrySuppressed + " geometryPrinted=" + geometryPrinted);
         ScreenSupport.returnToTitle();
     }
 
@@ -343,22 +427,39 @@ public final class ModsScreen {
     private static List<String> detailLayout(
             ScreenSupport.Api api, Object font, List<LoadOutcomeModel.Row> rows, int maxWidth) {
         int row = rows.isEmpty() ? -1 : Math.min(selected, rows.size() - 1);
-        Object report = LoadReportHandle.current();
-        if (row == layoutRow && maxWidth == layoutWidth && rows.size() == layoutRows && report == layoutReport) {
+        String content = contentKey(rows, row, maxWidth);
+        if (row == layoutRow && maxWidth == layoutWidth && rows.size() == layoutRows
+                && content.equals(layoutContent)) {
+            detailRepeats++;
+            detailSuppressed++;
             return layoutLines;
         }
         List<String> lines = detailLines(rows, api, font, maxWidth);
         layoutRow = row;
         layoutWidth = maxWidth;
         layoutRows = rows.size();
-        layoutReport = report;
+        layoutContent = content;
         layoutLines = lines;
-        if (row >= 0) {
-            LoadOutcomeModel.Row entry = rows.get(row);
-            System.out.println("unimute ui mods detail artifact=" + entry.artifact()
-                    + " status=" + entry.status() + " missing=" + entry.missing() + " lines=" + lines.size());
+        if (!content.equals(detailLoggedKey)) {
+            LoadOutcomeModel.Row entry = row < 0 ? null : rows.get(row);
+            System.out.println("unimute ui mods detail artifact=" + (entry == null ? "-" : entry.artifact())
+                    + " status=" + (entry == null ? "-" : entry.status())
+                    + " missing=" + (entry == null ? "-" : entry.missing())
+                    + " lines=" + lines.size() + " repeat=" + (detailRepeats + 1));
+            detailLoggedKey = content;
+            detailRepeats = 0;
         }
         return lines;
+    }
+
+    /** 排版内容键：内容一样就不再重算、不再重打日志。 */
+    private static String contentKey(List<LoadOutcomeModel.Row> rows, int row, int maxWidth) {
+        if (row < 0) {
+            return "empty|" + maxWidth + "|" + rows.size();
+        }
+        LoadOutcomeModel.Row entry = rows.get(row);
+        return entry.artifact() + "|" + entry.loader() + "|" + entry.status() + "|" + entry.missing()
+                + "|" + maxWidth + "|" + rows.size();
     }
 
     /**
@@ -370,17 +471,18 @@ public final class ModsScreen {
     private static List<String> detailLines(
             List<LoadOutcomeModel.Row> rows, ScreenSupport.Api api, Object font, int maxWidth) {
         if (rows.isEmpty()) {
-            return api.wrap(font, "没有可显示的制品。详见界面下方的加载报告入口。", maxWidth);
+            return LoadOutcomeModel.wrap("没有可显示的制品。详见界面下方的加载报告入口。", api.measurer(font), maxWidth);
         }
         LoadOutcomeModel.Row row = rows.get(Math.min(selected, rows.size() - 1));
         List<String> lines = new java.util.ArrayList<>();
-        lines.addAll(api.wrap(font, "制品: " + row.artifact(), maxWidth));
-        lines.addAll(api.wrap(font, "加载器: " + row.loader(), maxWidth));
-        lines.addAll(api.wrap(font, "状态: " + row.status(), maxWidth));
-        lines.addAll(api.wrap(font, "作者/模组id/版本: 报告未携带（" + FIELD_UNKNOWN + "）", maxWidth));
+        lines.addAll(LoadOutcomeModel.wrap("制品: " + row.artifact(), api.measurer(font), maxWidth));
+        lines.addAll(LoadOutcomeModel.wrap("加载器: " + row.loader(), api.measurer(font), maxWidth));
+        lines.addAll(LoadOutcomeModel.wrap("状态: " + row.status(), api.measurer(font), maxWidth));
+        lines.addAll(LoadOutcomeModel.wrap("作者/模组id/版本: 报告未携带（" + FIELD_UNKNOWN + "）",
+                api.measurer(font), maxWidth));
         if (!row.missing().isBlank()) {
-            lines.addAll(api.wrap(font, "缺口:", maxWidth));
-            lines.addAll(api.wrap(font, "  " + row.missing(), maxWidth));
+            lines.addAll(LoadOutcomeModel.wrap("缺口:", api.measurer(font), maxWidth));
+            lines.addAll(LoadOutcomeModel.wrap("  " + row.missing(), api.measurer(font), maxWidth));
         }
         return lines;
     }

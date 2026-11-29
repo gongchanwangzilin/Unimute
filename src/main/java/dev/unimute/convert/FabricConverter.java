@@ -295,11 +295,13 @@ public final class FabricConverter {
                                 "存在 " + blockedEvidence + " 既没有已登记的缺口码、也无法承载的声明，按 CLS-006 拒绝加载",
                                 split.blocked().stream()
                                         .map(item -> new dev.unimute.failure.RefusalDetails.Item(
-                                                "UNMAPPED_DECLARATIONS", item.declaration(), item.pointer(), item.reason()))
+                                                "UNMAPPED_DECLARATIONS", item.declaration(),
+                                                item.declaration() + " @ " + item.pointer(),
+                                                item.reason()))
                                         .toList()));
                 return new Outcome.Refused(refusal, Optional.of(audit));
             }
-            return new Outcome.Converted(assemble(List.of()), split.gaps());
+            return new Outcome.Converted(assemble(unmapped), split.gaps());
         }
 
         /**
@@ -577,6 +579,15 @@ public final class FabricConverter {
                     entry,
                     new UmIr.Origin(SOURCE_LOADER, jar.qualify(entry), entry + "#declarations"),
                     ok.declarations()));
+            if (!ok.namespace().isEmpty() && !ok.namespace().equals("intermediary")) {
+                // 命名空间不是 intermediary：宿主索引按 intermediary 建，这份 AW 的目标名在索引里不存在。
+                // 记成未承载声明（同一条也进缺口台账），而不是当成已经承载——那是把「应用不上」说成「应用了」。
+                unmapped.add(new UmIr.UnmappedDeclaration(
+                        "accessWidener.namespace=" + ok.namespace(),
+                        entry + "#namespace",
+                        "访问放宽的命名空间是 \"" + ok.namespace() + "\"，而宿主索引是 intermediary："
+                                + "该文件里的目标名在本加载器的索引里不存在，访问放宽无法应用"));
+            }
             for (String unsupported : ok.unsupportedLines()) {
                 unmapped.add(new UmIr.UnmappedDeclaration(
                         "accessWidener",

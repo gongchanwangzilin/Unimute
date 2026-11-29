@@ -2,6 +2,10 @@ package dev.unimute.convert;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.unimute.failure.Refusals;
+import dev.unimute.failure.LoadRefusal;
+import dev.unimute.failure.FailureClassifier;
+import dev.unimute.failure.Attribution;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -76,6 +80,10 @@ public final class LoaderClaims {
             "Lnet/minecraftforge/fml/common/Mod;", "Lnet/neoforged/fml/common/Mod;");
 
     private static final ObjectMapper JSON = new ObjectMapper();
+
+    /** 判定所依据的元数据规范：拒绝理由里写清我们核过哪三份描述符。 */
+    private static final String METADATA_SPEC =
+            "fabric.mod.json、META-INF/neoforge.mods.toml 与 META-INF/mods.toml（按实质化判定）";
 
     /** 来源格式。枚举顺序就是「两侧都实质化」时的优先级顺序：Forge &gt; NeoForge &gt; Fabric。 */
     public enum Format {
@@ -234,6 +242,43 @@ public final class LoaderClaims {
                 List.of());
     }
 
+    /**
+     * 判不了或判成冲突时的拒绝记录：<b>判定只有一份实现，拒绝理由也只有一份实现</b>。
+     *
+     * <p>来由：这套判据一度有两处产出（{@code NestedModules} 与装配层各建一条），detail 写法随之分叉，
+     * 一条误杀因此在报表里长成两种样子。现在两个调用点都从这里取。
+     *
+     * @param jar       被判定的制品（外层或某一层内嵌）
+     * @param selection 判定结果；{@link Chosen} 没有拒绝
+     */
+    public static Optional<LoadRefusal> refusalFor(SourceJar jar, Selection selection) {
+        if (selection instanceof Ambiguous ambiguous) {
+            List<String> locations = ambiguous.claims().stream()
+                    .filter(Claim::substantiated)
+                    .map(claim -> claim.descriptor() + "(id=" + claim.declaredId() + ")")
+                    .toList();
+            return Optional.of(Refusals.refuse(new FailureClassifier.Draft(
+                    "MOD_METADATA_AMBIGUOUS",
+                    jar.fileName(),
+                    "CLS-006",
+                    ambiguous.detail(),
+                    new Attribution.SingleModArtifact(jar.fileName(), METADATA_SPEC, locations))));
+        }
+        if (selection instanceof Unsubstantiated unsubstantiated) {
+            return Optional.of(Refusals.refuse(new FailureClassifier.Draft(
+                    "MOD_METADATA_MISSING",
+                    jar.fileName(),
+                    "CLS-006",
+                    unsubstantiated.detail() + "（在 " + jar.entryNames().size() + " 个条目里核过 "
+                            + FABRIC_DESCRIPTOR + "、" + NEOFORGE_DESCRIPTOR + "、" + FORGE_DESCRIPTOR + "）",
+                    new Attribution.SingleModArtifact(
+                            jar.fileName(),
+                            METADATA_SPEC,
+                            List.of(FABRIC_DESCRIPTOR, NEOFORGE_DESCRIPTOR, FORGE_DESCRIPTOR)))));
+        }
+        return Optional.empty();
+    }
+
     /** 逐条结论的一行人话，供启动摘要与拒绝理由复用。 */
     public static List<String> describe(Selection selection) {
         List<String> lines = new ArrayList<>();
@@ -335,12 +380,18 @@ public final class LoaderClaims {
                 ? "jar 内零 " + FABRIC_API_PACKAGE + " 引用"
                 : "jar 内 " + references + " 个类引用 " + FABRIC_API_PACKAGE);
 
-        // 「只有 preLaunch」是桩的形态：preLaunch 是作者用来先打一行报错的钩子，不注册任何游戏内容。
+        // 判据只抓「桩」这一种形态，不要求「必须落地某一类」：
+        // 一个合法模组可以一条 entrypoint、一份 mixin、一个适配器都不声明（纯资源/纯数据模组），
+        // 也可能整包不引用 net/fabricmc（只靠 mixin 改原版行为、没有任何 Fabric API 调用）。
+        // 把这些都判成「没被实质化」是误杀——真实教训：单 jar 的普通 fabric 制品被判
+        // MOD_DEFECT/MOD_METADATA_MISSING，一条根因连带 11 个用例挂掉，连 preflight 的用例都上不了场。
+        //
+        // 桩的判别力来自「唯一声明的入口点只有 preLaunch」：preLaunch 是作者用来先打一行报错的钩子，
+        // 它不注册任何游戏内容，而 journeymap 那种冒充件正是这个形态。除此之外一律算实质化。
         boolean onlyPreLaunch = keys.size() == 1 && keys.contains("preLaunch");
         boolean landed = !live.isEmpty() || !mixinPresent.isEmpty() || !adaptersPresent.isEmpty()
                 || accessWidenerPresent || bundle;
-        // 引用 net/fabricmc 仍是必要条件：一个连 Fabric API 都不引用的 jar 没有跑在我们的宿主上的理由。
-        boolean substantiated = references > 0 && landed && !onlyPreLaunch;
+        boolean substantiated = landed || !onlyPreLaunch;
         return new Claim(
                 Format.FABRIC,
                 FABRIC_DESCRIPTOR,
@@ -479,8 +530,12 @@ public final class LoaderClaims {
         List<String> evidence = new ArrayList<>();
         evidence.add(id.map(value -> "[[mods]] 声明 modId=" + value).orElse("没有可读的 [[mods]] modId"));
         evidence.add(annotated.isEmpty() ? "制品里没有 @Mod 类" : "制品里有 " + annotated.size() + " 个 @Mod 类");
+        // Forge 侧的实质化对象不止 @Mod：主类可以由 mods.toml 声明、实现放在别的类里，
+        // 也可以在 META-INF/services 里声明服务实现。把「没有 @Mod 类」判成「没被实质化」会把
+        // 这类正常形态拒成 MOD_METADATA_MISSING，正确的结论是转换器自己的 FORGE_ENTRYPOINT_ABSENT。
+        // 所以这里的判据是「描述符真的声明了 modId」，@Mod 只在证据里出现。
         return new Claim(
-                format, descriptor, id.orElse(""), id.isPresent() && !annotated.isEmpty(),
+                format, descriptor, id.orElse(""), id.isPresent(),
                 String.join("，", evidence), List.of());
     }
 

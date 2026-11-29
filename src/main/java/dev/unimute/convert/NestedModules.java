@@ -178,31 +178,9 @@ public final class NestedModules {
     private static Step convertOne(
             SourceJar jar, String outerArtifact, String innerPath, List<String> notes) throws IOException {
         LoaderClaims.Selection selection = LoaderClaims.select(jar);
-        if (selection instanceof LoaderClaims.Unsubstantiated unsubstantiated) {
-            notes.add("MODULE_UNSUBSTANTIATED " + origin(outerArtifact, innerPath) + " reason="
-                    + unsubstantiated.detail());
-            return new Step.Stop(Refusals.refuse(new FailureClassifier.Draft(
-                    "MOD_METADATA_MISSING",
-                    jar.fileName(),
-                    "CLS-006",
-                    unsubstantiated.detail(),
-                    new Attribution.SingleModArtifact(
-                            jar.fileName(),
-                            METADATA_SPEC,
-                            List.of(LoaderClaims.FABRIC_DESCRIPTOR, LoaderClaims.NEOFORGE_DESCRIPTOR,
-                                    LoaderClaims.FORGE_DESCRIPTOR)))));
-        }
-        if (selection instanceof LoaderClaims.Ambiguous ambiguous) {
-            List<String> locations = ambiguous.claims().stream()
-                    .filter(LoaderClaims.Claim::substantiated)
-                    .map(claim -> claim.descriptor() + "(id=" + claim.declaredId() + ")")
-                    .toList();
-            return new Step.Stop(Refusals.refuse(new FailureClassifier.Draft(
-                    "MOD_METADATA_AMBIGUOUS",
-                    jar.fileName(),
-                    "CLS-006",
-                    ambiguous.detail(),
-                    new Attribution.SingleModArtifact(jar.fileName(), METADATA_SPEC, locations))));
+        java.util.Optional<LoadRefusal> refusal = LoaderClaims.refusalFor(jar, selection);
+        if (refusal.isPresent()) {
+            return new Step.Stop(refusal.get());
         }
         LoaderClaims.Chosen chosen = (LoaderClaims.Chosen) selection;
         notes.addAll(chosen.notes());

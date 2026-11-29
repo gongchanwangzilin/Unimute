@@ -55,12 +55,17 @@ public final class GapLedger {
      *
      * @param gaps    可降级承载的缺口（码已登记），按（码，声明，位置）排序
      * @param blocked 还挂不上已登记码的未承载声明，按（声明，位置）排序；非空即仍然硬拒绝
+     * @param notes   制品<b>没有声明</b>、由我们记下的观察（如未声明 minecraft 版本）：既不是承载，
+     *                也不是我们丢掉的声明，因此不进对账分母、不计入 gaps。它仍然留在
+     *                {@code unmappedDeclarations} 里，{@code --dump-unmapped} 读得到
      */
-    public record Split(List<CapabilityGap> gaps, List<UmIr.UnmappedDeclaration> blocked) {
+    public record Split(
+            List<CapabilityGap> gaps, List<UmIr.UnmappedDeclaration> blocked, List<UmIr.UnmappedDeclaration> notes) {
 
         public Split {
             gaps = List.copyOf(gaps);
             blocked = List.copyOf(blocked);
+            notes = List.copyOf(notes);
         }
     }
 
@@ -74,7 +79,14 @@ public final class GapLedger {
     public static Split split(List<UmIr.UnmappedDeclaration> unmapped) {
         List<CapabilityGap> gaps = new ArrayList<>();
         List<UmIr.UnmappedDeclaration> blocked = new ArrayList<>();
+        List<UmIr.UnmappedDeclaration> notes = new ArrayList<>();
         for (UmIr.UnmappedDeclaration item : unmapped) {
+            if (isObservation(item.declaration())) {
+                // 「制品没声明」不是「我们丢了声明」：记成缺口会让每一件正常模组都变成有债，
+                // 而那是假缺口。它留在 unmappedDeclarations 里供 --dump-unmapped 与启动摘要读。
+                notes.add(item);
+                continue;
+            }
             String code = codeOf(item.declaration());
             if (code == null) {
                 blocked.add(item);
@@ -88,13 +100,25 @@ public final class GapLedger {
                 .thenComparing(CapabilityGap::location));
         blocked.sort(Comparator.comparing(UmIr.UnmappedDeclaration::declaration)
                 .thenComparing(UmIr.UnmappedDeclaration::pointer));
-        return new Split(gaps, blocked);
+        notes.sort(Comparator.comparing(UmIr.UnmappedDeclaration::declaration)
+                .thenComparing(UmIr.UnmappedDeclaration::pointer));
+        return new Split(gaps, blocked, notes);
     }
 
     /**
      * 声明名 → 已登记的能力缺口码；没有已登记的码就返回 {@code null}（继续硬拒绝，不编码）。
      */
     private static String codeOf(String declaration) {
+        // 计数要求：UMIR v1 的 required 只有布尔槽位，defaultRequire≥2 的「至少注入 N 次」无等价表达。
+        // 这不是「我们忽略了一个元数据键」，是把一条有行为语义的注入约束丢掉，所以硬拒绝而不是进台账。
+        if (declaration.startsWith("mixinConfig.injectors.defaultRequire=")) {
+            return null;
+        }
+        // 访问放宽的命名空间不是 intermediary：宿主索引按 intermediary 建，这份文件里的目标名
+        // 在索引里一条都不存在，整份放宽都应用不上——拒绝而不是降级，降级等于让模组静默少功能。
+        if (declaration.startsWith("accessWidener.namespace=")) {
+            return null;
+        }
         if (declaration.equals("injection-selector-without-descriptor")) {
             return CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_MALFORMED.code();
         }
@@ -138,6 +162,17 @@ public final class GapLedger {
             return CapabilityGapCodes.Code.METADATA_KEY_UNSUPPORTED.code();
         }
         return null;
+    }
+
+    /**
+     * 「制品没有声明」这一类观察：不是承载，也不是我们丢掉的声明。
+     *
+     * <p>{@code mc-version-undeclared} 是唯一的成员：制品没写 {@code depends.minecraft}，
+     * 我们无从核对目标版本，但没有任何一条声明因为我们的能力不足被丢下。把它记成缺口会让
+     * 「一切正常的模组」在通过率里变成有债，那正是"假缺口比真缺口更贵"说的那种账。
+     */
+    private static boolean isObservation(String declaration) {
+        return declaration.equals("mc-version-undeclared");
     }
 
     /**

@@ -135,8 +135,15 @@ public final class ModsButton {
         Class<?> pressActionType = load(host, PRESS_ACTION);
         // 装之前先把目标屏幕与它已有的子控件数记下来：上一版这一行只印我们要装的坐标，
         // 于是「按钮装没装进这块屏幕」在日志里看不出来——那是最像证据的一句假话。
+        Object before = childrenCount(screen);
         System.out.println("unimute ui install screen=" + screen.getClass().getName()
-                + " children_before=" + childrenCount(screen));
+                + " children_before=" + before);
+        // 控件表还是空的 = 我们看早了（原版 init 还没建按钮），不是「这屏没有按钮」。
+        // 这两种形态必须一眼分得开：装早了不许报 BUILD_FAILED，否则下次又会对着「一个按钮都没有」去查控件表。
+        if (Integer.valueOf(0).equals(before)) {
+            System.out.println("unimute ui mods button=skipped reason=children-empty");
+            return;
+        }
 
         Anchor anchor = anchorRow(screen);
         int x = intField(anchor.widget(), X_FIELD);

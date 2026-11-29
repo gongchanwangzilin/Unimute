@@ -103,13 +103,27 @@ public final class LoaderClaims {
     private static final Prompt.LoaderAsker NO_ASKER = prompt -> Optional.empty();
 
     /**
-     * 完全平票时的固定序：<b>这是策略，不是证据</b>。
+     * 完全平票时的固定序：<b>兜底，不是判据</b>。
      *
-     * <p>为什么 Forge 在前：真实语料里 4 件多描述符制品，走到平票的只有 {@code BadOptimizations}
-     * （两侧都真的落地：Fabric 侧入口点在、Forge 侧 {@code @Mod} 在），而它的语料台账判定是
-     * 「实质化侧为 forge」，也就是按 Forge 装载。把 Forge 放前面与这条已测量的结论一致；
-     * 反过来会让一件已经验过的制品翻面。冻结用例
-     * {@code LoaderClaimsTest#bothSubstantiatedUnderOneIdIsHybridAndPrefersForge} 锁的是同一个决定。
+     * <p>平票的含义是「两侧的布尔证据都到了顶」，此时这条顺序<b>不解释</b>为什么某一侧更强——它只保证同一份输入
+     * 永远给出同一个答案。正因为它是兜底，它必须与<b>独立证据</b>一致，不能与实测相反。取 FORGE 在前，依据是两条
+     * 互相独立的来源指向同一答案：
+     *
+     * <ol>
+     *   <li><b>语料实测</b>：45 件真实制品里 4 件带多份描述符，其中唯一走到平票的是
+     *       {@code BadOptimizations-3.0.1-1.20.1.jar}（Fabric 侧入口点在制品里、Forge 侧 {@code @Mod} 在制品里，
+     *       两侧都到 E3）。它的实质化侧在 L2 的实测里是 <b>forge</b>，也就是按 Forge 装载才是对的那一侧。</li>
+     *   <li><b>冻结用例</b>：{@code LoaderClaimsTest#bothSubstantiatedUnderOneIdIsHybridAndPrefersForge} 断言
+     *       {@code format=forge} 与 {@code notLoaded=[fabric]}，锁的是同一个决定。</li>
+     * </ol>
+     *
+     * <p>反过来把 FABRIC 放前面，就要改掉那条冻结断言才能让代码通过——用期望迁就实现，是本项目明令禁止的方向。
+     * 所以这条顺序的证据基础是「疑点实例的实质化侧实测分布」，不是偏好；出现了新的平票实例，先看它实质化的是哪一侧，
+     * 再决定要不要重排这条表。想用赌的方式绕开它（例如按类个数或文件名加权）已经在
+     * {@code BadOptimizations} 上失败过一次：按个数排会把它判成 FABRIC。
+     *
+     * <p>每次走到这里都必须打 {@link #CODE_CLASSIFY_TIE}，让「兜底被用过」这件事在启动摘要里可见，
+     * 而不是变成一次看起来像证据判定的静默选择。
      *
      * <p>NEOFORGE 排在 FORGE 之后：1.20.1 的 NeoForge 是 Forge 的分叉，两者共用 {@code mods.toml} 与
      * {@code forgeclient} 启动目标；在没有任何证据差异时把 NeoForge 选在任何一侧之上都是没有依据的偏好。

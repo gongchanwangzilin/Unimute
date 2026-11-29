@@ -1,7 +1,13 @@
 package dev.unimute.boot;
 
+import dev.unimute.boot.ui.BootPhase;
+import dev.unimute.boot.ui.BootProgress;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Stream;
 
 /**
  * 「把原加载器入口换成我们入口」的骨架：命令行里的 {@code mainClass} 由版本 json 的
@@ -55,13 +61,43 @@ public final class UnimuteEntry {
             report(args);
             return;
         }
-        String target = System.getProperty(BOOTSTRAP_MAIN_PROPERTY, BOOTSTRAP_LAUNCHER);
-        Class<?> launcher = resolve(target);
-        System.out.println("UNIMUTE_ENTRY delegating to " + launcher.getName()
-                + " module=" + (launcher.getModule().isNamed() ? launcher.getModule().getName() : "app")
-                + " orchestrator=unimute"
-                + " passThroughArguments=" + args.length);
-        launcher.getMethod("main", String[].class).invoke(null, (Object) args);
+        Path gameDirectory = Path.of(valueAfter(args, "--gameDir"));
+        int modCount = countMods(gameDirectory);
+        try (BootProgress progress = BootProgress.open(versionString(args), gameDirectory)) {
+            progress.advance(BootPhase.ARTIFACTS, gameDirectory.getFileName().toString(), 0, modCount);
+            progress.advance(BootPhase.METADATA, valueAfter(args, "--version"), 0, modCount);
+
+            String target = System.getProperty(BOOTSTRAP_MAIN_PROPERTY, BOOTSTRAP_LAUNCHER);
+            Class<?> launcher = resolve(target);
+            System.out.println("UNIMUTE_ENTRY delegating to " + launcher.getName()
+                    + " module=" + (launcher.getModule().isNamed() ? launcher.getModule().getName() : "app")
+                    + " orchestrator=unimute"
+                    + " passThroughArguments=" + args.length
+                    + " mods=" + modCount);
+            progress.advance(BootPhase.ENTRYPOINT, launcher.getName(), modCount, modCount);
+            launcher.getMethod("main", String[].class).invoke(null, (Object) args);
+        }
+    }
+
+    /** 主菜单左下角要显示的版本串：前缀是我们自己的名字，括注原版版本。 */
+    static String versionString(String[] args) {
+        String launcherVersion = System.getProperty("minecraft.launcher.version", "dev");
+        return "Unimute " + launcherVersion + " (" + valueAfter(args, "--version") + ")";
+    }
+
+    /** 待处理制品数：{@code <gameDir>/mods} 下的 jar。真实计数，不写死。 */
+    private static int countMods(Path gameDirectory) {
+        Path mods = gameDirectory.resolve("mods");
+        if (!Files.isDirectory(mods)) {
+            return 0;
+        }
+        try (Stream<Path> entries = Files.list(mods)) {
+            return (int) entries.filter(Files::isRegularFile)
+                    .filter(path -> path.getFileName().toString().endsWith(".jar"))
+                    .count();
+        } catch (IOException unreadable) {
+            throw new java.io.UncheckedIOException("无法列出 mods 目录: " + mods, unreadable);
+        }
     }
 
     /**
@@ -90,6 +126,11 @@ public final class UnimuteEntry {
                 + " version=" + valueAfter(passThrough, "--version")
                 + " gameDir=" + valueAfter(passThrough, "--gameDir")
                 + " username=" + valueAfter(passThrough, "--username"));
+    }
+
+    /** 实参数组版本：入口拿到的是 {@code String[]}，这一层只是把它转成列表视图。 */
+    static String valueAfter(String[] arguments, String flag) {
+        return valueAfter(Arrays.asList(arguments), flag);
     }
 
     private static String valueAfter(List<String> arguments, String flag) {

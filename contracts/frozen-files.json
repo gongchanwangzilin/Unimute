@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.166",
+  "frozenVersion" : "1.2.167",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 4 项、变更 5 项、移除 0 项——新增 src/test/java/dev/unimute/boot/LaunchRequestHostJarPropertyTest.java、src/test/java/dev/unimute/boot/ui/SplashReportStateTest.java、src/test/java/dev/unimute/boot/ui/WindowTitleMainLoopGateTest.java、src/test/java/dev/unimute/host/HostClassLoaderModVisibilityTest.java；变更 src/test/java/dev/unimute/inject/CommandPlannerTest.java、src/test/java/dev/unimute/boot/ui/WindowTitleLoaderTest.java、src/test/java/dev/unimute/preflight/host/ClassLinkSweepTest.java、src/test/java/dev/unimute/host/GameClassRewritingTest.java、src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java；依据 CLS-024",
-    "added" : [ "src/test/java/dev/unimute/boot/LaunchRequestHostJarPropertyTest.java", "src/test/java/dev/unimute/boot/ui/SplashReportStateTest.java", "src/test/java/dev/unimute/boot/ui/WindowTitleMainLoopGateTest.java", "src/test/java/dev/unimute/host/HostClassLoaderModVisibilityTest.java" ],
-    "changed" : [ "src/test/java/dev/unimute/boot/CommandPlannerTest.java（2f0a596c21cdb5d79c84a8aaea8d1156b47278e7f62462f3814efa14a6130558 → 9e5ef708c6db6c443735438d129a488c1efc0e7d26f059f3c6370e9e24f65c96）", "src/test/java/dev/unimute/boot/ui/WindowTitleLoaderTest.java（aabee9e60627ff5c998833e2102b565d29ebc46bda5076aeed0bbd4f26c5f6b1 → 5f340c4f95217861fdd6b4db1a307fead1fca9e6ddf556b4d3a4f23b32aae105）", "src/test/java/dev/unimute/host/ClassLinkSweepTest.java（b43f036bb21f85353c416dd5a550d285e78a79ddb9d23d838a572469bec83764 → 334abf47bf2668c11d303d2c2abd647f00ef4e5d952b291f44e0c75ea3570b98）", "src/test/java/dev/unimute/host/GameClassRewritingTest.java（975e3f17d853c2089ccbf937e48bc22fdd06081e6049600ab09e3771c2f8e4cd → 27c2794bbb4fb073f87474cb3e5d687d0ea3b92aacc1a97956fe1f81d9f44cbd）", "src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java（f5c74034c1c89b8a50c1c4935581280779a24086c672d8eb843549a1eef8840d → 1fd7b7365474573829c6308e1af320957681c4568603c596de402a8c7f32aa2f）" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——build.gradle（加 compileOnly com.mojang:brigadier:1.1.8，L5 声明 RegisterClientCommandsEvent 需要 CommandDispatcher 的编译期可见性；版本照 1.20.1 version json 原文取）；依据 CLS-024",
+    "added" : [ ],
+    "changed" : [ "build.gradle（4eacbf389fd82811ee23a3ad9ff9954b4464b5f973b16fffc006400467b793cc → 9180a2354d47f81549faa41207285749ff73534e8c12ed008a79d32fac0884ef）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -743,6 +743,11 @@
     "added" : [ "src/test/java/dev/unimute/boot/LaunchRequestHostJarPropertyTest.java", "src/test/java/dev/unimute/boot/ui/SplashReportStateTest.java", "src/test/java/dev/unimute/boot/ui/WindowTitleMainLoopGateTest.java", "src/test/java/dev/unimute/host/HostClassLoaderModVisibilityTest.java" ],
     "changed" : [ "src/test/java/dev/unimute/boot/CommandPlannerTest.java（2f0a596c21cdb5d79c84a8aaea8d1156b47278e7f62462f3814efa14a6130558 → 9e5ef708c6db6c443735438d129a488c1efc0e7d26f059f3c6370e9e24f65c96）", "src/test/java/dev/unimute/boot/ui/WindowTitleLoaderTest.java（aabee9e60627ff5c998833e2102b565d29ebc46bda5076aeed0bbd4f26c5f6b1 → 5f340c4f95217861fdd6b4db1a307fead1fca9e6ddf556b4d3a4f23b32aae105）", "src/test/java/dev/unimute/host/ClassLinkSweepTest.java（b43f036bb21f85353c416dd5a550d285e78a79ddb9d23d838a572469bec83764 → 334abf47bf2668c11d303d2c2abd647f00ef4e5d952b291f44e0c75ea3570b98）", "src/test/java/dev/unimute/host/GameClassRewritingTest.java（975e3f17d853c2089ccbf937e48bc22fdd06081e6049600ab09e3771c2f8e4cd → 27c2794bbb4fb073f87474cb3e5d687d0ea3b92aacc1a97956fe1f81d9f44cbd）", "src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java（f5c74034c1c89b8a50c1c4935581280779a24086c672d8eb843549a1eef8840d → 1fd7b7365474573829c6308e1af320957681c4568603c596de402a8c7f32aa2f）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——build.gradle（加 compileOnly com.mojang:brigadier:1.1.8，L5 声明 RegisterClientCommandsEvent 需要 CommandDispatcher 的编译期可见性；版本照 1.20.1 version json 原文取）；依据 CLS-024",
+    "added" : [ ],
+    "changed" : [ "build.gradle（4eacbf389fd82811ee23a3ad9ff9954b4464b5f973b16fffc006400467b793cc → 9180a2354d47f81549faa41207285749ff73534e8c12ed008a79d32fac0884ef）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -1050,7 +1055,7 @@
   },
   "files" : [ {
     "path" : "build.gradle",
-    "sha256" : "4eacbf389fd82811ee23a3ad9ff9954b4464b5f973b16fffc006400467b793cc"
+    "sha256" : "9180a2354d47f81549faa41207285749ff73534e8c12ed008a79d32fac0884ef"
   }, {
     "path" : "contracts/clauses.json",
     "sha256" : "d2e4d5489db57290fae201ab3f705800a3a6161e59f7c1a1b2d7703625ec8dd0"

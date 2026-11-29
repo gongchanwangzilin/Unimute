@@ -1402,5 +1402,15 @@
     "parentCommit" : "21a56aae72314a7b43c4f665261f6b79d4d8cbb7",
     "changed" : [ "src/test/java/dev/unimute/boot/CommandPlannerTest.java", "src/test/java/dev/unimute/boot/LaunchRequestHostJarPropertyTest.java", "src/test/java/dev/unimute/boot/ui/SplashReportStateTest.java", "src/test/java/dev/unimute/boot/ui/WindowTitleLoaderTest.java", "src/test/java/dev/unimute/boot/ui/WindowTitleMainLoopGateTest.java", "src/test/java/dev/unimute/host/ClassLinkSweepTest.java", "src/test/java/dev/unimute/host/GameClassRewritingTest.java", "src/test/java/dev/unimute/host/HostClassLoaderModVisibilityTest.java", "src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java" ],
     "reason" : "新增 4 项、变更 5 项、移除 0 项——新增 src/test/java/dev/unimute/boot/LaunchRequestHostJarPropertyTest.java、src/test/java/dev/unimute/boot/ui/SplashReportStateTest.java、src/test/java/dev/unimute/boot/ui/WindowTitleMainLoopGateTest.java、src/test/java/dev/unimute/host/HostClassLoaderModVisibilityTest.java；变更 src/test/java/dev/unimute/inject/CommandPlannerTest.java、src/test/java/dev/unimute/boot/ui/WindowTitleLoaderTest.java、src/test/java/dev/unimute/preflight/host/ClassLinkSweepTest.java、src/test/java/dev/unimute/host/GameClassRewritingTest.java、src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java；依据 CLS-024"
+  }, {
+    "seq" : 140,
+    "version" : "1.2.167",
+    "manifestSha256" : "0c674ab562e557e15f927df903214c377e337c8bf6dc5e8f5a306d90c243f6fb",
+    "anchorSha256" : "4f5112ec15c14151b798a2a461d8bdcfc570ce6e146e216b63dc3ab5104364c7",
+    "previousEntrySha256" : "8fea3d1ab46df8dd35a29941573cbcae3d21a35970e91db7df5daaa1de5630c0",
+    "commit" : "4481607ce58f3aada2b999246c3b65bf8ba93c30",
+    "parentCommit" : "3a86383ff6f9cc60d3f9b3c25385549f876139fe",
+    "changed" : [ "build.gradle" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——build.gradle（加 compileOnly com.mojang:brigadier:1.1.8，L5 声明 RegisterClientCommandsEvent 需要 CommandDispatcher 的编译期可见性；版本照 1.20.1 version json 原文取）；依据 CLS-024"
   } ]
 }

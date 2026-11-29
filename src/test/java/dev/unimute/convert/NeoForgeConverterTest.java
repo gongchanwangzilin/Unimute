@@ -99,7 +99,7 @@ class NeoForgeConverterTest {
                 "依赖声明必须来自 M3 的映射结果");
         UmIr.Dependency dependency = ir.dependencies().get(0);
         assertEquals(UmIr.DependencyKind.REQUIRED, dependency.kind());
-        assertEquals("[21.1,22)", dependency.versionRange(), "版本范围逐字符保留，不做区间求解");
+        assertEquals("[47.1,48)", dependency.versionRange(), "版本范围逐字符保留，不做区间求解");
         assertEquals("NEOFORGE", dependency.origin().loader());
         assertEquals(MODS_TOML, dependency.origin().path());
         assertTrue(dependency.origin().pointer().contains("[[dependencies.neomod]]"));

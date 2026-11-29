@@ -146,6 +146,13 @@ public final class InjectTransform {
                             + plan.handler()));
             return;
         }
+        if ("<init>".equals(plan.targetMethod()) && at.kind() == AtKind.HEAD && handler.needsReceiver()) {
+            sink.add(refuse(plan, TransformRejectionCode.INJECT_HEAD_IN_CONSTRUCTOR_UNSUPPORTED,
+                    "构造器 " + plan.targetSelector() + " 的 HEAD 在 super()/this() 之前，this 还没有初始化，"
+                            + "实例处理器 " + plan.handler() + " 拿不到合法接收者；"
+                            + "改静态处理器或把注入点换成 RETURN（构造器里 this 已就绪）"));
+            return;
+        }
         if (plan.cancellable()) {
             if (!CANCELLABLE_HANDLER.equals(handler.descriptor())) {
                 sink.add(refuse(plan, TransformRejectionCode.INJECT_HANDLER_SHAPE_UNSUPPORTED,

@@ -621,6 +621,11 @@ REGISTRY_CALLEES = {
     "valueOf", "entry", "copyOf", "singleton", "singletonList", "ofNullable",
 }
 
+# `Optional.of(x)` / `Optional.ofNullable(x)` 是把值装进返回值，不是把值登记进容器。
+# 按调用名判会把它算成「只登记」：于是真正在用的枚举常量、拒绝码被判成「从不产出」，
+# 台账里凭空多出一批假缺口。容器类型才配叫登记，Optional 不配。
+NON_REGISTRY_QUALIFIERS = {"Optional", "Objects", "Stream"}
+
 
 def enclosing_opener(toks, i: int) -> int:
     """从 i 往前找包住它的那个开括号，返回下标；找不到返回 -1。"""
@@ -654,6 +659,11 @@ def is_registration(unit: Unit, tok_index: int) -> bool:
         return False
     callee = toks[opener - 1].text if opener >= 1 and toks[opener - 1].kind == "id" else ""
     if callee in REGISTRY_CALLEES:
+        qualifier = ""
+        if opener >= 3 and toks[opener - 2].text == "." and toks[opener - 3].kind == "id":
+            qualifier = toks[opener - 3].text
+        if qualifier in NON_REGISTRY_QUALIFIERS:
+            return False
         return True
     # X.of(...) 这种：再看一层限定者
     if callee:
@@ -1506,6 +1516,85 @@ def code_site_callee(unit: Unit, tok_index: int) -> str:
     return ""
 
 
+# 拒绝必须指条款（仓规 1），所以条款号是「这条字面量是拒绝码」的独立证据，与调用名无关。
+CLAUSE_LITERAL_RE = re.compile(r"^CLS-\d+$")
+
+# 这几个工厂的第一个实参就是拒绝码，调用点不带条款字面量也不带拒绝语义词
+# （`new Draft("CODE", …)` 的条款在第三个实参、`new Issue("CODE", …)` 根本没有）。
+CODE_FACTORY_NAMES = ("Draft", "Issue", "modDefect")
+
+CODE_SITE_REASONS = ("callee-hint", "factory", "clause-citation")
+
+
+def code_site(unit: Unit, tok_index: int) -> str:
+    """该字面量是不是拒绝码的产出点：返回识别依据，不是则返回空串。
+
+    只看调用实参里的**第一个**字符串字面量，同一调用里的正文、条款号不会顶替码位。
+    依据有三种：调用名带拒绝语义；字面量是码工厂的第一个实参；该调用同时带着条款号。
+    只按调用名判会把 `new Draft("CODE", …)` 这类构造点整片漏掉——漏掉的码在台账里
+    直接消失，看起来像「没有这个码」，而不是「我们没认出这个位置」。
+    """
+    callee = code_site_callee(unit, tok_index)
+    if any(h in callee.lower() for h in CODE_SITE_HINTS):
+        return "callee-hint"
+    toks = unit.toks
+    opener = enclosing_opener(toks, tok_index)
+    if opener < 0 or toks[opener].text != "(":
+        return ""
+    close = match_pair(toks, opener)
+    first_str = next((k for k in range(opener + 1, close) if toks[k].kind == "str"), -1)
+    if first_str != tok_index:
+        return ""
+    if callee in CODE_FACTORY_NAMES:
+        return "factory"
+    if any(toks[k].kind == "str" and CLAUSE_LITERAL_RE.match(toks[k].text.strip('"'))
+           for k in range(opener, close)):
+        return "clause-citation"
+    return ""
+
+
+def const_refs(name: str, decl, units: list[Unit]) -> int:
+    """常量码在声明之外被引用的次数。
+
+    正确的形态是「产出点写常量名」，那样码位里没有字面量，台账只看字面量就会把
+    「登记且在用」的码误判成「声明了从不产出」。所以常量的引用数要单独数。
+    """
+    if decl is None:
+        return 0
+    rel, line, _t = decl
+    n = 0
+    for unit in units:
+        if unit.is_test:
+            continue
+        for t in unit.toks:
+            if t.kind == "id" and t.text == name and not (unit.rel == rel and t.line == line):
+                n += 1
+    return n
+
+
+def code_site_coverage(units: list[Unit]) -> dict:
+    """码位识别覆盖：全大写字面量里认出了多少码位、按哪种依据、还剩多少没认出来。"""
+    reasons = collections.Counter()
+    unrecognized = collections.Counter()
+    for unit in units:
+        if unit.is_test:
+            continue
+        for i, t in enumerate(unit.toks):
+            if t.kind != "str":
+                continue
+            body = t.text.strip('"')
+            if not CODE_NAME_RE.match(body):
+                continue
+            reason = code_site(unit, i)
+            if reason:
+                reasons[reason] += 1
+            else:
+                unrecognized[body] += 1
+    return {"recognized": sum(reasons.values()), "by_reason": dict(reasons),
+            "unrecognized_sites": sum(unrecognized.values()),
+            "unrecognized_names": len(unrecognized)}
+
+
 def abstain_sites(unit: Unit):
     """文件里所有 `@ExplicitAbstain(...)` 出现点：[(行, 条款, 理由长度)]。
 
@@ -1533,8 +1622,8 @@ def abstain_sites(unit: Unit):
 
 def code_ledger(units: list[Unit], indexes: dict, strings) -> dict:
     """按码聚合：谁声明、谁产出、谁只登记。返回 {code: {...}}。"""
-    ledger = collections.defaultdict(lambda: {"decl": None, "sites": [], "enum_used": 0,
-                                              "enum_registered": 0})
+    ledger = collections.defaultdict(lambda: {"decl": None, "const": None, "sites": [],
+                                              "enum_used": 0, "enum_registered": 0})
 
     for unit in units:
         if unit.is_test:
@@ -1547,6 +1636,23 @@ def code_ledger(units: list[Unit], indexes: dict, strings) -> dict:
                     continue
                 entry = ledger[m.name]
                 entry["decl"] = (unit.rel, m.line, t.name)
+
+    # String 常量形式的码表：`public static final String X = "X";` —— 名字与取值一致才算码常量。
+    # 只看枚举会把这类码表整片当成「没有声明」，于是「常量已登记、产出点却写裸串」这个形态看不见。
+    for unit in units:
+        if unit.is_test:
+            continue
+        for m in unit.members:
+            if m.kind != "field" or not m.static_final or not CODE_NAME_RE.match(m.name):
+                continue
+            if m.init_start < 0 or m.init_end <= m.init_start:
+                continue
+            init = unit.toks[m.init_start:m.init_end]
+            if len(init) != 1 or init[0].kind != "str" or init[0].text.strip('"') != m.name:
+                continue
+            entry = ledger[m.name]
+            if entry["const"] is None:
+                entry["const"] = (unit.rel, m.line, m.owner.split(".")[-1])
 
     unit_by_rel = {u.rel: u for u in units}
     main_rels = [u.rel for u in units if not u.is_test]
@@ -1563,10 +1669,11 @@ def code_ledger(units: list[Unit], indexes: dict, strings) -> dict:
             body = t.text.strip('"')
             if not CODE_NAME_RE.match(body):
                 continue
-            if unit.is_test and not any(h in code_site_callee(unit, i) for h in CODE_SITE_HINTS):
+            reason = code_site(unit, i)
+            if not reason:
                 continue
-            callee = code_site_callee(unit, i).lower()
-            if not any(h in callee for h in CODE_SITE_HINTS):
+            # 测试里的构造点只作产出证据，不足以支撑「产品会产出」的判断
+            if unit.is_test and reason != "callee-hint":
                 continue
             ledger[body]["sites"].append((unit.rel, t.line, unit.is_test))
     return ledger
@@ -1583,19 +1690,33 @@ def shape5(units: list[Unit], indexes: dict, strings):
     for code, entry in sorted(ledger.items()):
         product_sites = [s for s in entry["sites"] if not s[2]]
         test_sites = [s for s in entry["sites"] if s[2]]
-        if entry["decl"] is None and not product_sites:
+        decl = entry["decl"] or entry["const"]
+        if decl is None and not product_sites:
             continue
+        if entry["decl"] is not None:
+            verdict = ("declared-only" if entry["enum_used"] == 0 and not product_sites
+                       else ("two-sources" if entry["enum_used"] == 0 else "ok"))
+        elif entry["const"] is not None:
+            # 常量形态的码表：产出点写裸串，常量与产出点就各说各话（改名只改一处会漂移）
+            if product_sites:
+                verdict = "const-drift"
+            elif const_refs(code, entry["const"], units):
+                verdict = "ok"
+            else:
+                verdict = "const-only"
+        else:
+            verdict = "unregistered"
         ledger_report.append({
             "code": code,
-            "declared_at": (f'{entry["decl"][0]}:{entry["decl"][1]}' if entry["decl"] else None),
-            "declaring_type": entry["decl"][2] if entry["decl"] else None,
+            "declared_at": (f'{decl[0]}:{decl[1]}' if decl else None),
+            "declaring_type": decl[2] if decl else None,
+            "declaration_kind": ("enum" if entry["decl"] is not None
+                                 else ("const" if entry["const"] is not None else None)),
             "produced_at": [f"{f}:{ln}" for (f, ln, _t) in product_sites][:3],
             "produced_in_tests": len(test_sites),
-            "verdict": ("unregistered" if entry["decl"] is None
-                        else ("declared-only" if entry["enum_used"] == 0 and not product_sites
-                              else ("two-sources" if entry["enum_used"] == 0 else "ok"))),
+            "verdict": verdict,
         })
-        if entry["decl"] is None:
+        if verdict == "unregistered":
             counter += 1
             first = product_sites[0]
             unit = next(u for u in units if u.rel == first[0])
@@ -1649,6 +1770,7 @@ def shape5(units: list[Unit], indexes: dict, strings):
     per_file.sort(key=lambda x: -x["count"])
     stats = {
         "ledger": ledger_report,
+        "coverage": code_site_coverage(units),
         "abstain_files": per_file,
         "abstain_total": sum(x["count"] for x in per_file),
     }
@@ -1898,9 +2020,22 @@ def render_markdown(report) -> str:
         out.append("## 8. 拒绝码台账（按码聚合，形态 5）")
         out.append("")
         out.append(f"共 {len(ledger)} 个码：码表声明且有枚举使用的 {buckets['ok']} 个；"
-                   f"声明了从不产出 {buckets['declared-only']} 个；"
+                   f"声明了从不产出 {buckets['declared-only'] + buckets['const-only']} 个；"
                    f"枚举登记了但码以字符串产出 {buckets['two-sources']} 个；"
+                   f"常量登记了但产出点写裸串 {buckets['const-drift']} 个；"
                    f"**未登记（只有字符串）{buckets['unregistered']} 个**。")
+        cov = s5.get("coverage") or {}
+        if cov:
+            reasons = cov.get("by_reason") or {}
+            out.append("")
+            out.append(f"码位识别覆盖 {cov['recognized']} 处"
+                       f"（调用名带拒绝语义 {reasons.get('callee-hint', 0)}、"
+                       f"码工厂首参 {reasons.get('factory', 0)}、"
+                       f"调用带条款号 {reasons.get('clause-citation', 0)}）；"
+                       f"另有 {cov['unrecognized_sites']} 处全大写字面量"
+                       f"（{cov['unrecognized_names']} 个不同名字）没被认作码位，"
+                       "多半是 ASM 操作码名、阶段名字一类的常量。"
+                       "这个数不下去就说明台账仍会漏码，别把「未登记」当成全量。")
         out.append("")
         unreg = [x for x in ledger if x["verdict"] == "unregistered"]
         if unreg:
@@ -1912,7 +2047,7 @@ def render_markdown(report) -> str:
                 where = x["produced_at"][0] if x["produced_at"] else "?"
                 out.append(f"| `{x['code']}` | `{where}` |")
             out.append("")
-        declared_only = [x for x in ledger if x["verdict"] == "declared-only"]
+        declared_only = [x for x in ledger if x["verdict"] in ("declared-only", "const-only")]
         if declared_only:
             out.append("### 声明了却从不产出的码（与形态 1 的 registered-only 同一批）")
             out.append("")
@@ -1920,6 +2055,16 @@ def render_markdown(report) -> str:
             out.append("| --- | --- |")
             for x in declared_only:
                 out.append(f"| `{x['code']}` | `{x['declared_at']}` |")
+            out.append("")
+        drift = [x for x in ledger if x["verdict"] == "const-drift"]
+        if drift:
+            out.append("### 常量登记了，产出点却写裸串（同一码两个来源）")
+            out.append("")
+            out.append("| 码 | 常量声明 | 裸串产出 |")
+            out.append("| --- | --- | --- |")
+            for x in drift:
+                where = x["produced_at"][0] if x["produced_at"] else "?"
+                out.append(f"| `{x['code']}` | `{x['declared_at']}` | `{where}` |")
             out.append("")
 
     if s5.get("abstain_files"):

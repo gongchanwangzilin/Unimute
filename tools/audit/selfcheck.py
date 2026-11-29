@@ -473,6 +473,47 @@ public final class Refuse {
     }
 }
 ''',
+    "src/main/java/fx6/OptionalReason.java": '''package fx6;
+
+/** 反证样本：被 `Optional.of(...)` 装进返回值的枚举常量是**在用**，不是「只登记」。 */
+public enum OptionalReason {
+    USED_IN_OPTIONAL, // EXPECT: none
+}
+''',
+    "src/main/java/fx6/OptionalSite.java": '''package fx6;
+
+import java.util.Optional;
+
+public final class OptionalSite {
+
+    public Optional<OptionalReason> pick(boolean flag) {
+        if (flag) {
+            return Optional.of(OptionalReason.USED_IN_OPTIONAL);
+        }
+        return Optional.empty();
+    }
+}
+''',
+    "src/main/java/fx6/DraftSite.java": '''package fx6;
+
+import java.util.List;
+
+/** 反证样本：码是构造器的第一个实参，调用名里没有拒绝语义（`new Draft(\"CODE\", …)`）。 */
+public final class DraftSite {
+
+    record Draft(String code, String subject, String clause, String detail) {
+    }
+
+    record Issue(String code, String detail, List<String> locations) {
+    }
+
+    public void check(String name) {
+        new Draft("FX_DRAFT_SITE_CODE", name, "CLS-006", "两条转换路径都会把对方的声明当成不存在"); // EXPECT: unregistered-code/MED
+        new Issue("FX_ISSUE_SITE_CODE", "描述符不可解析", List.of()); // EXPECT: unregistered-code/MED
+        List.of("FX_OPCODE_A", "FX_OPCODE_B"); // EXPECT: none
+    }
+}
+''',
     "src/main/java/fx6/Abstained.java": '''package fx6;
 
 /** 反证样本：一处弃权没写理由。 */

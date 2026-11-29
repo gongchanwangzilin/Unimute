@@ -52,7 +52,7 @@ class RegistrySiteScannerTest {
     void unrecognizedRegistrationShapeIsReportedAsUnmatchedNotAsSilence() {
         Map<String, byte[]> classes = Map.of("org/embeddedt/modernfix/forge/init/ModernFixForge", classCalling(
                 "net/minecraftforge/registries/RegisterEvent", "register",
-                "(Lnet/minecraft/resources/ResourceKey;Ljava/util/function/Consumer;)V"));
+                "(Lnet/minecraft/resources/ResourceKey;Ljava/lang/Object;)V"));
         RegistrySiteScanner.Scan scan = RegistrySiteScanner.scan(classes);
         assertEquals("registry scanned=1 matched=0 unmatched=1", scan.summary(),
                 "看起来像注册却没被规则覆盖的调用必须报出来——否则「没注册」与「我们没认出来」混成一个数");

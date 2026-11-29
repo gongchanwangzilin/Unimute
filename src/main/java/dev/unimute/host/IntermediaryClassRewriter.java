@@ -71,7 +71,7 @@ public final class IntermediaryClassRewriter {
                     version,
                     access,
                     names.mapClass(name),
-                    null,
+                    Signatures.mapClassOrMethodSignature(signature, names),
                     superName == null ? null : names.mapClass(superName),
                     mappedInterfaces);
         }
@@ -123,7 +123,7 @@ public final class IntermediaryClassRewriter {
                     access,
                     names.mapField(className, name, descriptor),
                     names.mapDesc(descriptor),
-                    null,
+                    Signatures.mapTypeSignature(signature, names),
                     remapValue(value));
             if (visitor == null) {
                 return null;
@@ -155,7 +155,11 @@ public final class IntermediaryClassRewriter {
                 }
             }
             MethodVisitor visitor = super.visitMethod(
-                    access, names.mapMethod(className, name, descriptor), names.mapDesc(descriptor), null, mappedExceptions);
+                    access,
+                    names.mapMethod(className, name, descriptor),
+                    names.mapDesc(descriptor),
+                    Signatures.mapClassOrMethodSignature(signature, names),
+                    mappedExceptions);
             if (visitor == null) {
                 return null;
             }

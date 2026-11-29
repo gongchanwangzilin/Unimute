@@ -675,12 +675,17 @@ public final class LoaderMain {
         for (String modId : planned.modIds()) {
             GapLedger.Reconciliation reconciliation = planned.reconciliationOf(modId);
             if (reconciliation == null) {
-                out.println("PASS " + modId + " declaredMixins=unaccounted carriedMixins=unaccounted gaps=unaccounted");
+                // 对账不出来就不许写 PASS：不确定同样是我们的债。
+                out.println("REFUSED " + modId + " declaredMixins=unaccounted carriedMixins=unaccounted gaps=unaccounted"
+                        + " (对账缺失，按 REFUSED 计入分母)");
                 continue;
             }
-            out.println("PASS " + modId + " declaredMixins=" + reconciliation.declarations()
+            // 缺口是债不是通过：gaps>0 的制品在这一行就是 REFUSED（我方），判决词不许出现 PASS。
+            boolean clean = reconciliation.gaps() == 0;
+            out.println((clean ? "PASS " : "REFUSED ") + modId
+                    + " declaredMixins=" + reconciliation.declarations()
                     + " carriedMixins=" + reconciliation.carried() + " gaps=" + reconciliation.gaps()
-                    + (reconciliation.gaps() > 0 ? " (我方债：缺口未承载，不计 PASS(clean))" : ""));
+                    + (clean ? "" : " (我方债：缺口未承载，按 REFUSED 计入通过率分母，不进分子)"));
         }
         out.println("modIds: " + String.join(", ", planned.modIds()));
         for (Map.Entry<String, List<MixinPreflight.SlotClaim>> slot :

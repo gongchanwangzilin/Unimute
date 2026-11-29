@@ -65,6 +65,9 @@ public final class InjectionWiring {
         }
     }
 
+    /** 宿主自有的注入源（{@code source=BUILTIN}）：每次启动都跑，不依赖任何模组声明。 */
+    private static final String BUILTIN_HOOK_CLASS = "dev.unimute.host.builtin.TitleScreenHook";
+
     private InjectionWiring() {}
 
     /**
@@ -80,6 +83,8 @@ public final class InjectionWiring {
         Objects.requireNonNull(jarsByFileName, "jarsByFileName");
         Objects.requireNonNull(hostClasses, "hostClasses");
         List<InjectionEngine.MixinSource> mixins = new ArrayList<>();
+        // 宿主自有的注入源排在最前：它是我们的门面（标题界面的 Mods 按钮），不依赖任何模组声明。
+        mixins.add(new InjectionEngine.MixinSource(BUILTIN_HOOK_CLASS, builtinHookBytes()));
         List<HostRunner.Gap> gaps = new ArrayList<>();
         for (UmIr.Mod mod : mods) {
             Path jar = jarsByFileName.get(mod.artifact().fileName());
@@ -106,7 +111,10 @@ public final class InjectionWiring {
         InjectionEngine.Outcome outcome = InjectionEngine.apply(mixins, hostClasses);
         List<String> lines = new ArrayList<>();
         for (InjectionEngine.LedgerEntry entry : outcome.ledger()) {
-            lines.add("injection " + entry.describe());
+            String described = entry.describe();
+            // 归属由引擎按目标类算（owner=HOST|MOD），来源只有我们知道：宿主的自建注入标 BUILTIN。
+            lines.add("injection " + described
+                    + (described.contains(BUILTIN_HOOK_CLASS) ? " source=BUILTIN" : ""));
         }
         return new Applied(
                 new TreeMap<>(outcome.transformedClasses()),
@@ -115,6 +123,18 @@ public final class InjectionWiring {
                 outcome.of(InjectionEngine.Status.LOCATED).size(),
                 outcome.of(InjectionEngine.Status.REFUSED).size(),
                 gaps);
+    }
+
+    /** 读宿主自有注入源的字节：它必须在我们自己的类路径上，缺了是构建问题而不是模组问题。 */
+    private static byte[] builtinHookBytes() throws IOException {
+        String resource = BUILTIN_HOOK_CLASS.replace('.', '/') + ".class";
+        try (java.io.InputStream in = InjectionWiring.class.getClassLoader().getResourceAsStream(resource)) {
+            if (in == null) {
+                throw new IllegalStateException(
+                        "宿主自有注入源不在类路径上: " + resource + "（构建缺文件，不是模组的问题）");
+            }
+            return in.readAllBytes();
+        }
     }
 
     /** 从制品里读一个类条目的字节；条目不存在时返回 {@code null}（由调用方记缺口，不抛裸异常）。 */

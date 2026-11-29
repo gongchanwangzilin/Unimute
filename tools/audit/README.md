@@ -212,3 +212,20 @@ stderr 只在崩溃与用法错误时有内容。按退出码+stderr 判「拒�
 实例：`host/builtin/TitleScreenHook` 由 `InjectionWiring.BUILTIN_HOOK_CLASSES` 里的字符串装载，
 报 `class-unused/HIGH` 是**假缺陷**。看到「整类 0 引用」时，先搜一遍字符串类名与资源文件再当真缺陷。
 这条固定声明写在每份报告头部，不再每次口头解释。
+
+## `adapt/**` 不按垫片豁免（2026-11-29 主导者裁定）
+
+有人按「上游包名前缀」把 `adapt/**` 当成同类垫片要求整体豁免。**不成立**，判据是「谁构造它」，不是「它在哪个目录」：
+
+- `host/HostRunner.java:701-705` 的 `declarationsOf` 给 `ModDeclarations` 传的是三个空列表 + `Source.NOT_WIRED`，
+  真实的 `RegistrySiteScanner.scan(...)` 走另一个字段 `sites`；于是 `RegistryBinder.bind` 拿到空表；
+- `UnmappedRegistryCall` / `UnmappedEventSubscription` / `UnmappedClientDeclaration` 全仓**只在**
+  `src/test/java/dev/unimute/host/AdaptGapNotRefusalTest.java:54,90` 被构造，产品侧 0 处；
+- `RegistryRule.X` / `ClientRule.X` / `EventRule.X` 在 `src/main/java` 以内零引用。
+
+所以 `adapt/**` 的规则码在产品里**从不产出**，这些条目继续按真实缺陷记 HIGH。归属 L5，
+消解条件：`declarationsOf` 真的把 `RegistrySiteScanner.scan(...)` 的结果喂进 `ModDeclarations`，
+且三条 `Unmapped*` 各有产品产出点。
+
+真正的垫片豁免只有一类：**只由模组字节码经反射/注入消费**的上游包前缀（见 `SHIM_PREFIXES`）。
+按目录前缀豁免，等于把「我们没接线」记成「按定义不该调用」——那是这道闸门唯一不能犯的错。

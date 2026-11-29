@@ -107,6 +107,11 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
         return classes.bytesOf(internalName);
     }
 
+    /** 这个加载器用的类集合（自证行要报条数；生产路径与它同一份）。 */
+    LoadClassSet classSet() {
+        return classes;
+    }
+
     /** 制品内部是否有这个类的字节码条目；回答「类该在制品里却没在」与「宿主没有这个类」的区别。 */
     public boolean contains(String binaryName) {
         return findResource(binaryName.replace('.', '/') + ".class") != null;

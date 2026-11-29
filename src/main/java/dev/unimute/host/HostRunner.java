@@ -397,9 +397,33 @@ public final class HostRunner implements AutoCloseable {
             // 于是「执行模组」这件事从任何入口进来都先有同一套 API，而不是只有 CLI 那条路径装得上。
             FabricCompat.install();
             ForgeCompat.install();
+            reportModClass(mod, jar, classes, loader);
             opened.put(mod.mod().id(), loader);
         }
         return opened;
+    }
+
+    /**
+     * 一件制品的类集合归属自证：**它自己的入口点主类到底在不在我们交给加载器的集合里**。
+     *
+     * <p>真实事故（2026-11-30，Create 组）：入口点以 {@code MOD_CLASS_UNRESOLVED} 失败，而
+     * {@code com.simibubi.create.Create} 明明就在那件外层 jar 里——日志上分不出「类集合里没有」
+     * 与「有名字却读不出字节」与「加载器挑错了件」。这一行三样都写出来，一句话就能定案。
+     *
+     * <p>{@code present} 三档：{@code true} / {@code false}（集合里确实没有）/ {@code none}（这件没声明入口点）。
+     */
+    private static void reportModClass(UmIr.Mod mod, Path jar, LoadClassSet classes, ModClassLoader loader) {
+        LoadClassSet set = classes == null ? loader.classSet() : classes;
+        String entrypoint = mod.entrypoints().isEmpty() ? "" : mod.entrypoints().get(0).className();
+        String present = entrypoint.isEmpty()
+                ? "none"
+                : Boolean.toString(loader.contains(entrypoint));
+        System.out.println("modclass mod=" + mod.mod().id()
+                + " jar=" + jar.getFileName()
+                + " set=" + (classes == null ? "own" : "pipeline")
+                + " classes=" + set.size()
+                + " entrypoint=" + (entrypoint.isEmpty() ? "-" : entrypoint)
+                + " present=" + present);
     }
 
     /**

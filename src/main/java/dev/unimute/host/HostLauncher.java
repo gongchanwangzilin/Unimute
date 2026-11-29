@@ -1,5 +1,6 @@
 package dev.unimute.host;
 
+import dev.unimute.host.builtin.BootstrapHook;
 import dev.unimute.host.builtin.HostLoaderHandle;
 import dev.unimute.preflight.host.JarInjectionTargetRegistry;
 import java.io.IOException;
@@ -29,6 +30,11 @@ import java.util.Map;
  *       {@value #GAME_MAIN_ABSENT}（宿主加载器里解析不到主类）/
  *       {@value #GAME_MAIN_THREW}（主类 {@code main} 抛出，带首帧）。</li>
  * </ol>
+ *
+ * <p>入口点的触发点也在这一层定：② 的钩子（{@code BootstrapHook}）装上了，就由
+ * {@code Bootstrap.bootStrap()} 的 RETURN 触发；没装上则在调 {@code Main} 之前由我们反射引导一次，
+ * 然后走同一个触发器（① 兜底）。引导状态是我们自己记的布尔，不从原版私有字段猜——猜错一次就是引导两遍。
+ * 兜底失败各有一个码：{@value #BOOTSTRAP_FALLBACK_UNRESOLVED} / {@value #BOOTSTRAP_FALLBACK_THREW}。
  */
 public final class HostLauncher {
 
@@ -38,6 +44,10 @@ public final class HostLauncher {
     public static final String GAME_MAIN_ABSENT = "GAME_MAIN_ABSENT";
     /** 游戏主类 {@code main} 抛了异常，证据带首帧。 */
     public static final String GAME_MAIN_THREW = "GAME_MAIN_THREW";
+    /** ② 的钩子没装上，兜底也找不到原版引导类或它的 {@code bootStrap()V}：入口点没有可用的触发点。 */
+    public static final String BOOTSTRAP_FALLBACK_UNRESOLVED = "BOOTSTRAP_FALLBACK_UNRESOLVED";
+    /** 兜底引导时原版 {@code bootStrap()} 自己抛了，证据带首帧。 */
+    public static final String BOOTSTRAP_FALLBACK_THREW = "BOOTSTRAP_FALLBACK_THREW";
 
     /** 游戏主类的官方（混淆/mojmap）内部名：接缝唯一的入口。 */
     static final String GAME_MAIN = "net/minecraft/client/main/Main";
@@ -139,6 +149,11 @@ public final class HostLauncher {
             throw new LaunchRefused(GAME_MAIN_ABSENT,
                     mainClass.getName() + " 没有 public static void main(String[]): " + absent, absent);
         }
+        // 入口点必须在原版引导之后才跑，而 Main 自己会调 Bootstrap.bootStrap()——所以触发点只有两个：
+        // ② 的 RETURN 注入（装上了就什么都不做，等它来触发），或这里在调 Main 之前自己引导一次（① 兜底）。
+        if (!injection.bootstrapHook().applied()) {
+            ensureBootstrappedBeforeMain(loader, injection.bootstrapHook());
+        }
         try {
             main.invoke(null, (Object) gameArgs.toArray(new String[0]));
         } catch (InvocationTargetException thrown) {
@@ -154,6 +169,49 @@ public final class HostLauncher {
         StackTraceElement[] frames = failure.getStackTrace();
         String frame = frames.length == 0 ? "无帧" : frames[0].toString();
         return failure.getClass().getName() + ": " + failure.getMessage() + " @ " + frame;
+    }
+
+    /**
+     * ① 兜底：在调 {@code Main} 之前由我们反射调用原版引导，再触发待执行入口点。
+     *
+     * <p>只有 ② 没装上时才走到这里。引导类或方法解析不到不是「跳过」，而是拒绝：入口点没有触发点，
+     * 继续往下就等于静默不跑入口点，而玩家只会看到模组没生效。
+     */
+    private static void ensureBootstrappedBeforeMain(HostClassLoader loader, InjectionWiring.HookStatus hook)
+            throws LaunchRefused {
+        Class<?> bootstrap;
+        try {
+            bootstrap = Class.forName(BootstrapHook.TARGET_CLASS, false, loader);
+        } catch (ClassNotFoundException | LinkageError absent) {
+            throw new LaunchRefused(BOOTSTRAP_FALLBACK_UNRESOLVED,
+                    BootstrapHook.TARGET_CLASS + " 在宿主加载器里不存在，入口点没有可用的触发点: " + absent, absent);
+        }
+        Method bootStrap;
+        try {
+            bootStrap = bootstrap.getMethod(BootstrapHook.BOOT_STRAP);
+        } catch (NoSuchMethodException absent) {
+            throw new LaunchRefused(BOOTSTRAP_FALLBACK_UNRESOLVED,
+                    BootstrapHook.TARGET_CLASS + " 没有 public " + BootstrapHook.BOOT_STRAP
+                            + BootstrapHook.BOOT_STRAP_DESCRIPTOR + ": " + absent, absent);
+        }
+        try {
+            PendingEntrypoints.bootstrapBeforeMain(() -> invokeBootStrap(bootStrap), hook, System.out::println);
+        } catch (IllegalStateException failed) {
+            // 受检异常穿不过 Runnable，invokeBootStrap 已按码包成 IllegalStateException；这里折成接缝拒绝记录。
+            throw new LaunchRefused(BOOTSTRAP_FALLBACK_THREW, failed.getMessage(), failed.getCause());
+        }
+    }
+
+    /** 反射调用原版引导；异常按码包成 IllegalStateException（码在消息首行，接缝据此拒绝）。 */
+    private static void invokeBootStrap(Method bootStrap) {
+        try {
+            bootStrap.invoke(null);
+        } catch (InvocationTargetException thrown) {
+            Throwable cause = thrown.getCause() == null ? thrown : thrown.getCause();
+            throw new IllegalStateException(BOOTSTRAP_FALLBACK_THREW + ": 原版引导抛出 " + firstFrame(cause), cause);
+        } catch (IllegalAccessException unusable) {
+            throw new IllegalStateException(BOOTSTRAP_FALLBACK_THREW + ": 引导方法不可调用: " + unusable, unusable);
+        }
     }
 
 }

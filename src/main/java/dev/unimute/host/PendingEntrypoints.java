@@ -1,0 +1,179 @@
+package dev.unimute.host;
+
+import dev.unimute.failure.LoadRefusal;
+import dev.unimute.ir.UmIr;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
+
+/**
+ * 待执行入口点：<b>登记</b>与<b>触发</b>分成两步，且只触发一次。
+ *
+ * <p>为什么必须分开：原版 {@code net.minecraft.server.Bootstrap.bootStrap()}（mojmap）在
+ * {@code net.minecraft.client.main.Main} 里才被调用，而我们在它之前就拿到了模组入口点。
+ * 在那之前执行入口点，任何碰原版注册表的模组都会撞 {@code IllegalStateException: Not bootstrapped}，
+ * 却会被报成模组缺陷（见 {@link HostFailure#REGISTRY_NOT_BOOTSTRAPPED}）。所以入口点先登记在这里，
+ * 由「引导真的发生过」的那一刻触发：
+ *
+ * <ol>
+ *   <li>② 主路：{@code BootstrapHook} 注入到 {@code bootStrap()} 的 RETURN，处理器调 {@link #triggerFromBootstrap()}；</li>
+ *   <li>① 兜底：② 装不上时，{@link HostLauncher} 在调 {@code Main} 之前用反射自己引导，
+ *       再走同一个触发器（{@link #bootstrapBeforeMain}）。</li>
+ * </ol>
+ *
+ * <p>「只点火一次」由 {@link AtomicBoolean} 保证：RETURN 注入在有多条返回指令的方法上会插入多处，
+ * 而引导状态是进程级事实，重复执行入口点等于让模组初始化两遍。守卫让第二、第三次触发返回
+ * {@code false}，且一行台账都不多写。
+ *
+ * <p>登记的有界性：一个 {@code PendingEntrypoints} 实例归属一次加载。{@link #open} 建立当前实例，
+ * {@link HostRunner#close()} 结束时 {@link #reset()} 把它作废，因此下一次加载不会读到上一次的登记项。
+ */
+public final class PendingEntrypoints {
+
+    /** 兜底行的码面：读日志的人据此知道「这次没有钩子，引导是我们自己补的」。 */
+    static final String HOOK_UNAVAILABLE = "BOOTSTRAP_HOOK_UNAVAILABLE";
+
+    /** 当前这次加载的登记簿；没有加载在跑时为 {@code null}（触发器于是无对象可点）。 */
+    private static PendingEntrypoints current;
+    /** 原版引导是否已经发生过（{@code Bootstrap.bootStrap()} 返回过）：兜底的唯一判据。 */
+    private static boolean bootstrapped;
+
+    private final EntrypointInvoker invoker;
+    private final Consumer<String> ledger;
+    private final List<Deferred> deferred = new ArrayList<>();
+    private final List<String> executed = new ArrayList<>();
+    private final List<LoadRefusal> failures = new ArrayList<>();
+    /** 触发守卫：第一次 {@link #runPending()} 拿到它，之后所有触发都返回 {@code false}。 */
+    private final AtomicBoolean fired = new AtomicBoolean();
+
+    /** 一条登记项：谁（模组）在哪个加载器里要执行哪个入口点。 */
+    private record Deferred(String modId, ModClassLoader loader, UmIr.Entrypoint entrypoint) {
+        private Deferred {
+            Objects.requireNonNull(modId, "deferred.modId");
+            Objects.requireNonNull(loader, "deferred.loader");
+            Objects.requireNonNull(entrypoint, "deferred.entrypoint");
+        }
+    }
+
+    private PendingEntrypoints(EntrypointInvoker invoker, Consumer<String> ledger) {
+        this.invoker = Objects.requireNonNull(invoker, "invoker");
+        this.ledger = Objects.requireNonNull(ledger, "ledger");
+    }
+
+    /**
+     * 建立本次加载的登记簿，并把它设为当前实例——触发器（{@link #triggerFromBootstrap()}）找的就是它。
+     *
+     * @param ledger 台账行的落点（一行一条，不打散到多个流里，否则两处日志对不上）
+     */
+    static synchronized PendingEntrypoints open(EntrypointInvoker invoker, Consumer<String> ledger) {
+        PendingEntrypoints session = new PendingEntrypoints(invoker, ledger);
+        current = session;
+        return session;
+    }
+
+    /** 本次加载结束：登记簿与引导事实一起作废，下一次加载从干净状态开始。 */
+    static synchronized void reset() {
+        current = null;
+        bootstrapped = false;
+    }
+
+    /** 登记一个模组的全部入口点（不执行、不打印：一行 total 台账由 {@link #announceDeferred()} 打）。 */
+    void register(String modId, ModClassLoader loader, List<UmIr.Entrypoint> entrypoints) {
+        for (UmIr.Entrypoint entrypoint : Objects.requireNonNull(entrypoints, "entrypoints")) {
+            deferred.add(new Deferred(modId, loader, entrypoint));
+        }
+    }
+
+    /** 登记台账：{@code entrypoints deferred pending=N}。 */
+    void announceDeferred() {
+        ledger.accept("entrypoints deferred pending=" + deferred.size());
+    }
+
+    /**
+     * 触发器：真的执行登记项。
+     *
+     * @return 这一次真的执行了返回 {@code true}；已经触发过（或登记簿已作废）返回 {@code false}
+     */
+    boolean runPending() {
+        if (!fired.compareAndSet(false, true)) {
+            return false;
+        }
+        Set<String> stopped = new LinkedHashSet<>();
+        for (Deferred item : deferred) {
+            // 失败模组不再执行后续入口点（半个模组跑起来比停在这里更糟），其余模组继续收集证据。
+            if (stopped.contains(item.modId())) {
+                continue;
+            }
+            try {
+                executed.add(invoker.invoke(item.loader(), item.modId(), item.entrypoint()).describe());
+            } catch (ModClassLoader.HostFailureException failure) {
+                failures.add(refuseFailure(failure.failure()));
+                stopped.add(item.modId());
+            }
+        }
+        ledger.accept("entrypoints ran=" + executed.size());
+        return true;
+    }
+
+    /** 真的执行过的入口点（执行记录，顺序即登记顺序）；未触发时为空。 */
+    List<String> executed() {
+        return List.copyOf(executed);
+    }
+
+    /** 执行期失败（模组缺陷与宿主缺口都已按三分法折好）；未触发时为空。 */
+    List<LoadRefusal> failures() {
+        return List.copyOf(failures);
+    }
+
+    /**
+     * ② 的触发器：{@code Bootstrap.bootStrap()} 的 RETURN 上被调用的就是这一行。
+     *
+     * <p>先置「已引导」再点火：即使处理器在别的线程上重入，兜底也不会看到「没引导过」而去引导第二次。
+     *
+     * @return 这一次真的执行了返回 {@code true}；重复触发返回 {@code false}
+     */
+    public static boolean triggerFromBootstrap() {
+        bootstrapped = true;
+        PendingEntrypoints session = current;
+        return session != null && session.runPending();
+    }
+
+    /**
+     * ① 的兜底：② 没装上时，在调 {@code Main} 之前用反射把原版引导补上，然后走同一个触发器。
+     *
+     * <p>判据是<b>我们自己记录的</b>「已引导」事实（{@link #triggerFromBootstrap()} 置位），不去猜
+     * {@code Bootstrap} 的私有状态：猜错一次就会引导两次，而原版的守卫只保护它自己那一层。
+     *
+     * @param bootstrap 反射调用 {@code Bootstrap.bootStrap()} 的动作；只会在需要兜底时被调用
+     * @param hook      ② 的落地状态；{@code applied=true} 时调用方应直接跳过本方法
+     * @param ledger    台账行的落点
+     * @return 真的兜底了返回 {@code true}；已经引导过、什么都没做返回 {@code false}
+     */
+    static boolean bootstrapBeforeMain(Runnable bootstrap, InjectionWiring.HookStatus hook, Consumer<String> ledger) {
+        Objects.requireNonNull(bootstrap, "bootstrap");
+        Objects.requireNonNull(hook, "hook");
+        Objects.requireNonNull(ledger, "ledger");
+        synchronized (PendingEntrypoints.class) {
+            if (bootstrapped) {
+                return false;
+            }
+            bootstrapped = true;
+            ledger.accept("entrypoints fallback=" + HOOK_UNAVAILABLE + " reason=" + hook.reason());
+            bootstrap.run();
+            PendingEntrypoints session = current;
+            if (session != null) {
+                session.runPending();
+            }
+            return true;
+        }
+    }
+
+    /** 一条执行期失败折算成拒绝记录；catch 块里的合法出路（静态检查认可的 refuse* 汇）。 */
+    private static LoadRefusal refuseFailure(HostFailure failure) {
+        return failure.asRefusal();
+    }
+}

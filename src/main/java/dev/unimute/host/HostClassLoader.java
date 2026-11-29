@@ -35,6 +35,13 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
     /** 读入宿主 jar 的字节总量上限：宿主 jar 是可信输入，但没有理由不设上限。 */
     static final long MAX_HOST_BYTES = 256L * 1024 * 1024;
 
+    /** 我们自己的类所在的包前缀：这些类只由应用加载器定义，本加载器只做转发。 */
+    private static final String OUR_PACKAGE = "dev.unimute.";
+
+    /** 创建本加载器的那个加载器：注入处理器在运行期引用的 {@code dev.unimute.**} 由它提供。 */
+    private static final ClassLoader OUR_CLASSES = Objects.requireNonNull(
+            HostClassLoader.class.getClassLoader(), "HostClassLoader 必须由应用加载器定义，否则没有可转发的目标");
+
     private final Map<String, byte[]> transformed;
     /** 原版 jar 的运行期途径：{@code null} 表示这次加载的宿主 jar 本身就是 intermediary 命名的。 */
     private final RemappedGameClasses game;
@@ -165,6 +172,21 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
     /** 本次用上了多少条变换后的字节。 */
     public int transformedCount() {
         return transformed.size();
+    }
+
+    /**
+     * 我们自己的类（{@code dev.unimute.**}）一律交给创建本加载器的那个加载器解析。
+     *
+     * <p>为什么必须这样：注入处理器由 {@code MixinMerge} 合进宿主类，运行期就在本加载器里解析它的引用。
+     * 如果这里自己再 define 一份 {@code dev.unimute.host.*}，静态状态会分裂成两份——宿主钩子看到的登记表
+     * 与加载器写进去的那份不是同一个对象，「入口点已登记 / 引导已发生」这些进程级事实当场失效。
+     */
+    @Override
+    protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+        if (name.startsWith(OUR_PACKAGE)) {
+            return OUR_CLASSES.loadClass(name);
+        }
+        return super.loadClass(name, resolve);
     }
 
     @Override

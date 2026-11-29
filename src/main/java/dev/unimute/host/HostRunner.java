@@ -27,9 +27,13 @@ import java.util.Objects;
  *
  * <pre>
  *   打开类加载器 → 注册（物品/方块/实体）→ 事件订阅 → 客户端钩子 → 服务端启动事件
- *   → 入口点（PRE_LAUNCH/INIT/CLIENT_INIT/SERVER_INIT）→ 服务端已启动事件
+ *   → 入口点登记（PRE_LAUNCH/INIT/CLIENT_INIT/SERVER_INIT，由引导结束触发）→ 服务端已启动事件
  *   → tick × N（客户端 START/END tick 钩子）→ 停止事件 → 关闭
  * </pre>
+ *
+ * <p>入口点不再由本类直接调用：登记交给 {@link PendingEntrypoints}，触发点是原版引导
+ * （{@code Bootstrap.bootStrap()}）的 RETURN。原因写在 {@link HostFailure#REGISTRY_NOT_BOOTSTRAPPED}——
+ * 引导之前的入口点撞原版注册表守卫，会被误读成模组缺陷。
  *
  * <p>执行结果不进入 trace，因此四份真实制品的 golden trace 一个字节都不变。
  *
@@ -260,24 +264,20 @@ public final class HostRunner implements AutoCloseable {
             return refused(failures, registered, subscribed, clientHookLines, gaps);
         }
 
-        List<String> executed = new ArrayList<>();
+        // 入口点分两步：先登记，再触发。「引导必须已经发生」是它们的前提，而引导发生在原版 Bootstrap 里，
+        // 不在本类的相位序列里，所以触发器只有两个合法来源：② 的 RETURN 注入（BootstrapHook），
+        // 或无游戏路径（--run / 夹具）里没人会来触发时的本次加载自己（下面这一行）。
+        // 一次性守卫决定只执行一次：游戏路径里钩子先到，这一行就返回 false，入口点不会跑第二遍。
+        PendingEntrypoints pending = PendingEntrypoints.open(invoker, System.out::println);
         for (UmIr.Mod mod : mods) {
-            ModClassLoader loader = loaders.get(mod.mod().id());
-            for (UmIr.Entrypoint entrypoint : orderedEntrypoints(mod)) {
-                try {
-                    EntrypointInvoker.Execution execution = invoker.invoke(loader, mod.mod().id(), entrypoint);
-                    executed.add(execution.describe());
-                } catch (ModClassLoader.HostFailureException failure) {
-                    // 失败模组不再执行后续入口点（半个模组跑起来比停在这里更糟），其余模组继续收集证据。
-                    failures.add(refuseFailure(failure.failure()));
-                    break;
-                }
-            }
+            pending.register(mod.mod().id(), loaders.get(mod.mod().id()), orderedEntrypoints(mod));
         }
-        if (!failures.isEmpty()) {
+        pending.announceDeferred();
+        pending.runPending();
+        List<String> executed = pending.executed();
+        if (!pending.failures().isEmpty()) {
             return new Outcome.Refused(
-                    List.copyOf(failures),
-                    new Report(executed, registered, subscribed, clientHookLines, gaps, 0));
+                    pending.failures(), new Report(executed, registered, subscribed, clientHookLines, gaps, 0));
         }
 
         collect(dispatch(EventKind.SERVER_STARTED, "started"), gaps, failures);
@@ -382,11 +382,6 @@ public final class HostRunner implements AutoCloseable {
         }
     }
 
-    /** 一条执行期失败折算成拒绝记录；catch 块里的合法出路（静态检查认可 refuse* 汇）。 */
-    private static LoadRefusal refuseFailure(HostFailure failure) {
-        return failure.asRefusal();
-    }
-
     /** 关闭失败只保留第一条：后续的关闭失败不改变已经做出的执行结论，也不吞掉第一条。 */
     private static IOException refuseClose(IOException first, IOException failure) {
         return first == null ? failure : first;
@@ -423,6 +418,8 @@ public final class HostRunner implements AutoCloseable {
 
     @Override
     public void close() throws IOException {
+        // 登记簿只属于这一次加载：入口点已在本次相位触发过，下一次加载不能读到上一次的登记项。
+        PendingEntrypoints.reset();
         HostBridge.reset();
         IOException first = null;
         for (ModClassLoader loader : loaders.values()) {

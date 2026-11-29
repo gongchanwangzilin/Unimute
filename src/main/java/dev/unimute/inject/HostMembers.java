@@ -18,8 +18,9 @@ import org.objectweb.asm.Opcodes;
  * 走继承，例如 {@code method_8314} 声明在 {@code BlockAndTintGetter} 上）。拿子类字节码去找到不存在的声明，
  * 只会把一个合法注入误判成"目标不存在"。
  *
- * <p>查找顺序按 JVM 的成员解析直觉：本类 → 父类链（最近的先）→ 接口（宽度优先，接口名升序）。
- * 找到多处声明不叫"随便挑一个"：{@link Lookup#ambiguous} 带出全部候选，由调用方拒绝。
+ * <p>查找按<b>层级</b>推进：本类 → 直接父类型 → 再上一层（宽度优先）。同一成员在子类覆写了父类实现时，
+ * 是<b>子类那一层先命中</b>，取最具体的那个声明——覆写不是歧义。只有同一层里出现多个候选才算歧义
+ * （例如两个接口各自声明了同名同描述符的成员），那时由调用方拒绝并列全候选。
  *
  * <p>只读本层已经拿到的 class 字节；链上缺类时返回 {@link Lookup#missing}，不猜也不联网补。
  */
@@ -40,7 +41,7 @@ final class HostMembers {
 
     /** 一条类的结构事实。 */
     private record ClassInfo(String internalName, String superName, java.util.List<String> interfaces,
-            Set<String> methods) {}
+            Set<String> methods, boolean isInterface) {}
 
     private final Map<String, ClassInfo> classes;
 
@@ -53,6 +54,7 @@ final class HostMembers {
         for (Map.Entry<String, byte[]> entry : hostClasses.entrySet()) {
             Set<String> methods = new TreeSet<>();
             String[] names = new String[2];
+            boolean[] isInterface = new boolean[1];
             java.util.List<String> interfaces = new java.util.ArrayList<>();
             new ClassReader(entry.getValue()).accept(new ClassVisitor(Opcodes.ASM9) {
                 @Override
@@ -60,6 +62,7 @@ final class HostMembers {
                         String[] implemented) {
                     names[0] = name;
                     names[1] = superName;
+                    isInterface[0] = (access & Opcodes.ACC_INTERFACE) != 0;
                     if (implemented != null) {
                         interfaces.addAll(java.util.List.of(implemented));
                     }
@@ -73,7 +76,8 @@ final class HostMembers {
                 }
             }, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
             interfaces.sort(String::compareTo);
-            read.put(names[0], new ClassInfo(names[0], names[1], java.util.List.copyOf(interfaces), methods));
+            read.put(names[0],
+                    new ClassInfo(names[0], names[1], java.util.List.copyOf(interfaces), methods, isInterface[0]));
         }
         return new HostMembers(read);
     }
@@ -85,34 +89,42 @@ final class HostMembers {
      * @param member       {@code name+descriptor}
      */
     Lookup declaringClass(String internalName, String member) {
-        Deque<String> queue = new ArrayDeque<>();
-        Set<String> seen = new TreeSet<>();
-        java.util.List<String> found = new java.util.ArrayList<>();
         Set<String> unreadable = new TreeSet<>();
-        queue.add(internalName);
-        while (!queue.isEmpty()) {
-            String current = queue.poll();
-            if (!seen.add(current)) {
-                continue;
+        java.util.List<String> level = new java.util.ArrayList<>();
+        java.util.List<String> next = new java.util.ArrayList<>();
+        Set<String> seen = new TreeSet<>();
+        level.add(internalName);
+        while (!level.isEmpty()) {
+            java.util.List<String> declaredByClass = new java.util.ArrayList<>();
+            java.util.List<String> declaredByInterface = new java.util.ArrayList<>();
+            for (String current : level) {
+                if (!seen.add(current)) {
+                    continue;
+                }
+                ClassInfo info = classes.get(current);
+                if (info == null) {
+                    unreadable.add(current);
+                    continue;
+                }
+                if (info.methods().contains(member)) {
+                    (info.isInterface() ? declaredByInterface : declaredByClass).add(current);
+                }
+                if (info.superName() != null) {
+                    next.add(info.superName());
+                }
+                next.addAll(info.interfaces());
             }
-            ClassInfo info = classes.get(current);
-            if (info == null) {
-                unreadable.add(current);
-                continue;
+            if (!declaredByClass.isEmpty() || !declaredByInterface.isEmpty()) {
+                java.util.List<String> candidates = declaredByClass.isEmpty() ? declaredByInterface : declaredByClass;
+                if (candidates.size() == 1) {
+                    return new Lookup.Found(candidates.get(0), member);
+                }
+                java.util.List<String> sorted = new java.util.ArrayList<>(candidates);
+                sorted.sort(String::compareTo);
+                return new Lookup.Ambiguous(java.util.List.copyOf(sorted));
             }
-            if (info.methods().contains(member)) {
-                found.add(current);
-            }
-            if (info.superName() != null) {
-                queue.add(info.superName());
-            }
-            queue.addAll(info.interfaces());
-        }
-        if (found.size() == 1) {
-            return new Lookup.Found(found.get(0), member);
-        }
-        if (found.size() > 1) {
-            return new Lookup.Ambiguous(java.util.List.copyOf(found));
+            level = next;
+            next = new java.util.ArrayList<>();
         }
         if (!unreadable.isEmpty()) {
             return new Lookup.Missing("继承链上这些类的字节码不在本次输入里：" + unreadable

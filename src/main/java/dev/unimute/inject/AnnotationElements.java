@@ -51,6 +51,13 @@ record AnnotationElements(Map<String, AnnotationValue> elements) {
         return List.copyOf(collected);
     }
 
+    /** 布尔元素（{@code cancellable}/{@code remap} 这类开关）。 */
+    Optional<Boolean> flag(String name) {
+        return raw(name).flatMap(value -> value instanceof AnnotationValue.Flag flag
+                ? Optional.of(flag.value())
+                : Optional.empty());
+    }
+
     /** 整数元素。 */
     OptionalLong number(String name) {
         return raw(name).map(AnnotationElements::numberOf).orElseGet(OptionalLong::empty);

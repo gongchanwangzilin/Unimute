@@ -358,9 +358,18 @@ public final class UmIr {
      *
      * @param required      配置自身的 required 声明；false 表示目标缺失时允许跳过该配置的注入
      *                      （取值优先级：config.required &gt; injectors.defaultRequire &gt; true）
-     * @param requiredCount 每条注入至少匹配多少处（{@code injectors.defaultRequire} 的计数形态，缺省 1）。
-     *                      <b>与 {@code required} 不是一回事</b>：布尔只说「缺了要不要跳过」，计数说「匹配数够不够」。
-     *                      0 与 1 同义（都表示没有计数约束），构造时归一成 1——否则同一语义会写出两种字节。
+     * @param requiredCount 每条注入至少匹配多少处（上游 {@code @Inject(require = N)} / {@code injectors.defaultRequire}
+     *                      的计数形态，缺省 1）。<b>与 {@code required} 不是一回事</b>：布尔只说「目标不在了要不要跳过该配置」，
+     *                      计数说「目标在、注入点匹配得够不够」。折起来会把「找不到就别管」判成注入失败。
+     *                      <table>
+     *                        <caption>取值语义</caption>
+     *                        <tr><th>值</th><th>含义</th><th>能否因匹配数失败</th></tr>
+     *                        <tr><td>0</td><td>不做计数要求</td><td><b>永不</b></td></tr>
+     *                        <tr><td>1</td><td>至少匹配一处</td><td>零匹配即失败</td></tr>
+     *                        <tr><td>&gt;1</td><td>至少匹配 N 处</td><td>不足 N 失败（强制点上线前以
+     *                            {@code MIXIN_REQUIRE_COUNT_UNSUPPORTED} 拒绝，不静默少做）</td></tr>
+     *                      </table>
+     *                      负数一律拒绝：上游用它表示「用默认值」，那是转换器在解析注解时该折掉的，到了 IR 说明填错了。
      *                      这里只承载与序列化，<b>不做判定</b>：判「够不够」的是强制点，填它的是转换器。
      * @param ignoredKeys   已识别但对 v1 语义无影响的配置键，按字典序留痕，避免静默丢弃
      */
@@ -382,12 +391,12 @@ public final class UmIr {
             mixins = List.copyOf(Objects.requireNonNull(mixins, "mixin.mixins"));
             Objects.requireNonNull(origin, "mixin.origin");
             if (requiredCount < 0) {
-                throw new IllegalArgumentException("mixin.requiredCount 不得为负: " + requiredCount);
+                throw new IllegalArgumentException(
+                        "mixin.requiredCount 不得为负（上游用它表示「用默认值」，应由转换器解析注解时折掉）: " + requiredCount);
             }
-            requiredCount = Math.max(requiredCount, 1);
         }
 
-        /** 不带 {@code requiredCount} 声明的便捷构造：等价于缺省 1（也即 0 与 1 同义）。 */
+        /** 不带 {@code requiredCount} 声明的便捷构造：等价于缺省 1（「至少匹配一处」）。 */
         public MixinConfig(
                 String configId,
                 String configEntry,

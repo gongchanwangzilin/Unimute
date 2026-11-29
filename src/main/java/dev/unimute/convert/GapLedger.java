@@ -189,8 +189,9 @@ public final class GapLedger {
             return CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code();
         }
         if (declaration.startsWith("mixinSelector.named-without-refmap")) {
-            // 「形态我们不认」：制品写的是命名空间成员名、refmap 里没有它的条目。不是「成员不存在」。
-            return CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_MALFORMED.code();
+            // 「形态我们不认」：制品写的是命名空间成员名、refmap 里没有它的条目。不是「成员不存在」，
+            // 也不是「选择器文本不成形」——所以用专用码，不借 MEMBER_MALFORMED。
+            return CapabilityGapCodes.Code.MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN.code();
         }
         if (declaration.startsWith("mixinConfig.refmap-srg")) {
             return CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code();

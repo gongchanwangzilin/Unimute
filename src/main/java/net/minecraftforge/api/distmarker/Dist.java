@@ -14,5 +14,15 @@ public enum Dist {
     /** 客户端。 */
     CLIENT,
     /** 专用服务端。 */
-    DEDICATED_SERVER
+    DEDICATED_SERVER;
+
+    /** 上游的实例方法：这个常量是不是客户端侧。 */
+    public boolean isClient() {
+        return this == CLIENT;
+    }
+
+    /** 上游的实例方法：这个常量是不是专用服务端侧。 */
+    public boolean isDedicatedServer() {
+        return this == DEDICATED_SERVER;
+    }
 }

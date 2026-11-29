@@ -4,7 +4,9 @@ import dev.unimute.host.ForgeBusBridge;
 import java.util.function.Consumer;
 import net.minecraftforge.eventbus.api.Event;
 import net.minecraftforge.eventbus.api.EventPriority;
+import net.minecraftforge.eventbus.api.GenericEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.eventbus.api.IEventBusInvokeDispatcher;
 
 /**
  * Forge 事件总线的实现：{@code FMLJavaModLoadingContext.get().getModEventBus()} 与
@@ -12,16 +14,17 @@ import net.minecraftforge.eventbus.api.IEventBus;
  *
  * <p><b>为什么它是源码类而不是运行期生成的字节</b>：它实现的 {@link IEventBus} 由宿主加载器独占定义，
  * 而这个类必须由<b>同一个</b>加载器定义，否则「它实现的接口」与「模组看到的接口」是两个不同的
- * {@code Class}，跨模组登记监听器时直接 {@code IllegalAccessError}。所以它和
- * {@code net/minecraftforge/**} 一起放在宿主加载器的独占表里（见 {@code HostClassLoader#EXCLUSIVE_PREFIXES}）。
+ * {@code Class}，跨模组登记监听器时直接 {@code IllegalAccessError}。
  *
  * <p><b>上游语义与我们的边界</b>：
  * <ul>
- *   <li>{@code register}/{@code unregister}/{@code addListener} 是真的：登记进 {@link ForgeBusBridge}，
- *       逐条进入加载报告（谁登记了、为什么派发不到）。</li>
- *   <li>{@code post} <b>未实现</b>：我们没有 Forge 事件的派发时机与事件族。抛
- *       {@link UnsupportedOperationException} 并说清原因，而不是返回一个假事件——返回假事件会让模组
- *       以为结果生效了。</li>
+ *   <li>{@code register}/{@code unregister}/{@code addListener} 的全部重载都是真的：登记进
+ *       {@link ForgeBusBridge}，逐条进入加载报告（谁登记了、什么形态、为什么派发不到）。</li>
+ *   <li>{@code post} 两个重载<b>未实现</b>：我们没有 Forge 事件的派发时机与事件族。抛
+ *       {@link UnsupportedOperationException} 并说清原因，而不是返回 {@code false}——
+ *       {@code false} 会被模组读成「投递成功、没人取消」。</li>
+ *   <li>{@code start}/{@code shutdown} 是空实现且不抛：我们没有队列与派发线程，它们没有可做的事；
+ *       这一点写在方法注释里，不是静默跳过。</li>
  * </ul>
  */
 public final class ForgeEventBus implements IEventBus {
@@ -53,18 +56,76 @@ public final class ForgeEventBus implements IEventBus {
     }
 
     @Override
-    public Event post(Event event) {
+    public <T extends Event> void addListener(Consumer<T> listener) {
+        ForgeBusBridge.addListener(listener);
+    }
+
+    @Override
+    public <T extends Event> void addListener(EventPriority priority, Consumer<T> listener) {
+        ForgeBusBridge.addListener(priority.name(), listener);
+    }
+
+    @Override
+    public <T extends Event> void addListener(EventPriority priority, boolean receiveCancelled, Consumer<T> listener) {
+        ForgeBusBridge.addListener("consumer@" + priority + cancelPolicy(receiveCancelled), listener);
+    }
+
+    @Override
+    public <T extends Event> void addListener(
+            EventPriority priority, boolean receiveCancelled, Class<T> eventType, Consumer<T> listener) {
+        ForgeBusBridge.addListener("consumer@" + priority + cancelPolicy(receiveCancelled)
+                + " type=" + eventType.getName(), listener);
+    }
+
+    @Override
+    public <T extends GenericEvent<? extends F>, F> void addGenericListener(
+            Class<F> genericClassFilter, Consumer<T> listener) {
+        addGenericListener(genericClassFilter, EventPriority.NORMAL, false, null, listener);
+    }
+
+    @Override
+    public <T extends GenericEvent<? extends F>, F> void addGenericListener(
+            Class<F> genericClassFilter, EventPriority priority, Consumer<T> listener) {
+        addGenericListener(genericClassFilter, priority, false, null, listener);
+    }
+
+    @Override
+    public <T extends GenericEvent<? extends F>, F> void addGenericListener(
+            Class<F> genericClassFilter, EventPriority priority, boolean receiveCancelled, Consumer<T> listener) {
+        addGenericListener(genericClassFilter, priority, receiveCancelled, null, listener);
+    }
+
+    @Override
+    public <T extends GenericEvent<? extends F>, F> void addGenericListener(
+            Class<F> genericClassFilter, EventPriority priority, boolean receiveCancelled, Class<T> eventType,
+            Consumer<T> listener) {
+        String form = "generic@" + priority + cancelPolicy(receiveCancelled)
+                + " filter=" + genericClassFilter.getName()
+                + (eventType == null ? "" : " type=" + eventType.getName());
+        ForgeBusBridge.addListener(form, listener);
+    }
+
+    @Override
+    public boolean post(Event event) {
         throw new UnsupportedOperationException(
                 "本加载器尚未实现 Forge 事件派发（没有对应的事件族与派发时机）：post(" + event + ") 无法执行");
     }
 
     @Override
-    public void addListener(Consumer<?> listener) {
-        ForgeBusBridge.addListener(listener);
+    public boolean post(Event event, IEventBusInvokeDispatcher dispatcher) {
+        throw new UnsupportedOperationException(
+                "本加载器尚未实现 Forge 事件派发，带调度器的 post(" + event + ", " + dispatcher + ") 无法执行");
     }
 
+    /** 空实现：我们没有派发线程与事件队列，没有可启的东西。 */
     @Override
-    public void addListener(EventPriority priority, Consumer<?> listener) {
-        ForgeBusBridge.addListener(priority.name(), listener);
+    public void start() {}
+
+    /** 空实现：同上，没有可停的东西。 */
+    @Override
+    public void shutdown() {}
+
+    private static String cancelPolicy(boolean receiveCancelled) {
+        return receiveCancelled ? "+cancelled" : "";
     }
 }

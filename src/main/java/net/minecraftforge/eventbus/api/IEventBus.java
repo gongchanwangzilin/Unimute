@@ -3,41 +3,89 @@ package net.minecraftforge.eventbus.api;
 import java.util.function.Consumer;
 
 /**
- * 事件总线接口（对标 Forge 1.20.1 / 47.4.x 的 {@code net.minecraftforge.eventbus.api.IEventBus}）。
+ * 事件总线接口（对标 Forge 1.20.1 / 47.4.x 的 {@code net.minecraftforge.eventbus.api.IEventBus}，
+ * 逐条按 {@code eventbus-6.0.5.jar} 的 {@code javap -p} 原文对齐）。
  *
- * <p><b>上游依据</b>：47.4.x 的 {@code IEventBus} 同时提供「登记对象上的 {@code @SubscribeEvent} 方法」
- * 与「直接挂 {@code Consumer} 监听器」两条路。模组两种都会用，字节码里的描述符也不同
- * （{@code addListener(Ljava/lang/Object;)V} 与 {@code addListener(Ljava/util/function/Consumer;)V}
- * 是两个方法），所以两条都必须真的存在——把 {@code Object} 版加宽去「接住」{@code Consumer} 版，
- * 结果是一半模组在链接期拿 {@code NoSuchMethodError}。
+ * <p>上游的公开面（原样抄下来，不按我们的语料裁剪）：
+ * <pre>
+ * public abstract void register(java.lang.Object);
+ * public abstract &lt;T extends Event&gt; void addListener(Consumer&lt;T&gt;);
+ * public abstract &lt;T extends Event&gt; void addListener(EventPriority, Consumer&lt;T&gt;);
+ * public abstract &lt;T extends Event&gt; void addListener(EventPriority, boolean, Consumer&lt;T&gt;);
+ * public abstract &lt;T extends Event&gt; void addListener(EventPriority, boolean, Class&lt;T&gt;, Consumer&lt;T&gt;);
+ * public abstract &lt;T extends GenericEvent&lt;? extends F&gt;, F&gt; void addGenericListener(Class&lt;F&gt;, Consumer&lt;T&gt;);
+ * public abstract &lt;T extends GenericEvent&lt;? extends F&gt;, F&gt; void addGenericListener(Class&lt;F&gt;, EventPriority, Consumer&lt;T&gt;);
+ * public abstract &lt;T extends GenericEvent&lt;? extends F&gt;, F&gt; void addGenericListener(Class&lt;F&gt;, EventPriority, boolean, Consumer&lt;T&gt;);
+ * public abstract &lt;T extends GenericEvent&lt;? extends F&gt;, F&gt; void addGenericListener(Class&lt;F&gt;, EventPriority, boolean, Class&lt;T&gt;, Consumer&lt;T&gt;);
+ * public abstract void unregister(java.lang.Object);
+ * public abstract boolean post(Event);
+ * public abstract boolean post(Event, IEventBusInvokeDispatcher);
+ * public abstract void shutdown();
+ * public abstract void start();
+ * </pre>
  *
- * <p><b>本仓这一份是唯一定义</b>：{@code net/minecraftforge/**} 由宿主加载器独占定义，
- * 所有模组解析到同一个 {@code Class} 对象；同名类型在模组加载器里再生成一份会让
- * 「同一个名字两个类」，跨模组的监听器互不相认（真实事故形态：{@code IllegalAccessError}）。
+ * <p><b>{@code post} 返回 {@code boolean}</b>——不是 void。上一版我们写成 {@code Event post(Event)}，
+ * 于是模组字节码里的 {@code post(Lnet/minecraftforge/eventbus/api/Event;)Z} 在链接期找不到方法：
+ * 语料里 17 次引用全部落空，而我们的 javadoc 还写着「返回值与上游一致」。返回值类型不同在 JVM 就是两个方法，
+ * 这类错只能靠抄上游原文发现。
  *
- * <p><b>实现范围与边界</b>：登记与注销是真的（落到 {@code ForgeBusBridge}，并在加载报告里逐条列出）；
- * 派发<b>没有</b>——Forge 的事件类型（{@code net.minecraftforge.event.*}）与它们的派发时机尚未实现，
- * 所以 {@link #post(Event)} 抛 {@link UnsupportedOperationException} 而不是返回一个假事件：
- * 让模组拿到假事件，比让它在明确的一条缺口上失败贵得多。
+ * <p><b>实现范围</b>：{@code register}/{@code unregister}/全部 {@code addListener} 与 {@code addGenericListener}
+ * 是真的登记（落到 {@code ForgeBusBridge}，逐条进加载报告）；{@code post}、{@code start}、{@code shutdown}
+ * 我们没有派发机与队列，{@code post} 抛 {@link UnsupportedOperationException} 并说清原因，绝不返回假事件。
  */
 public interface IEventBus {
 
     /** 登记一个对象上的全部 {@link SubscribeEvent} 方法。 */
     void register(Object target);
 
+    /** 直接挂一个监听器（上游最常见的写法：{@code bus.addListener(this::onSetup)}）。 */
+    <T extends Event> void addListener(java.util.function.Consumer<T> listener);
+
+    /** 带优先级的直接监听器。 */
+    <T extends Event> void addListener(EventPriority priority, java.util.function.Consumer<T> listener);
+
+    /** {@code receiveCancelled} 形态：上游用它决定取消后的事件还发不发。 */
+    <T extends Event> void addListener(EventPriority priority, boolean receiveCancelled,
+            java.util.function.Consumer<T> listener);
+
+    /** 指定事件类型的监听器。 */
+    <T extends Event> void addListener(EventPriority priority, boolean receiveCancelled, Class<T> eventType,
+            java.util.function.Consumer<T> listener);
+
+    /** 泛型事件监听器（1.20.1 起上游把这一族单独列出来）。 */
+    <T extends GenericEvent<? extends F>, F> void addGenericListener(Class<F> genericClassFilter,
+            java.util.function.Consumer<T> listener);
+
+    <T extends GenericEvent<? extends F>, F> void addGenericListener(Class<F> genericClassFilter, EventPriority priority,
+            java.util.function.Consumer<T> listener);
+
+    <T extends GenericEvent<? extends F>, F> void addGenericListener(Class<F> genericClassFilter, EventPriority priority,
+            boolean receiveCancelled, java.util.function.Consumer<T> listener);
+
+    <T extends GenericEvent<? extends F>, F> void addGenericListener(Class<F> genericClassFilter, EventPriority priority,
+            boolean receiveCancelled, Class<T> eventType, java.util.function.Consumer<T> listener);
+
     /** 注销一个已登记对象。 */
     void unregister(Object target);
 
-    /** 投递一个事件。未实现：我们没有 Forge 事件的派发时机，抛而不是返回假值。 */
-    Event post(Event event);
+    /**
+     * 投递一个事件；上游返回「是否有监听器取消了它」。
+     *
+     * <p>未实现：我们没有 Forge 事件的派发时机与事件族，所以抛而不是返回 {@code false}——
+     * 返回 {@code false} 会被模组读成「投递成功、没人取消」。
+     */
+    boolean post(Event event);
 
-    /** 直接挂一个监听器（上游最常见的写法：{@code bus.addListener(this::onSetup)}）。 */
-    void addListener(Consumer<?> listener);
+    /** 带调用调度器的投递；同样未实现。 */
+    boolean post(Event event, IEventBusInvokeDispatcher dispatcher);
 
-    /** 带优先级的直接监听器。 */
-    void addListener(EventPriority priority, Consumer<?> listener);
+    /** 关闭总线。我们没有队列与线程，本身就是空的，不抛。 */
+    void shutdown();
 
-    /** 直接挂监听器（对象形态，上游用于 {@code EventBusSubscriber} 一类场景）。 */
+    /** 启动总线。同上。 */
+    void start();
+
+    /** 兼容旧写的对象形态（我们保留它，因为部分模组按 {@code Object} 描述符调用）。 */
     default void addListener(EventPriority priority, Object listener) {
         throw new UnsupportedOperationException(
                 "本加载器不支持「按对象直接挂监听器」，只支持 Consumer 形态与 @SubscribeEvent 登记: " + listener);

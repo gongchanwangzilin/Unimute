@@ -155,6 +155,21 @@ public enum ArgRefusalCode {
     /** 选中的变量在某个注入点不在作用域内（槽位在该处是另一个变量）。 */
     VARIABLE_OUT_OF_SCOPE,
 
+    /**
+     * {@code at=CONSTANT} 没有给出常量判别式（{@code args} 一个都没写）。
+     *
+     * <p>与 {@code @Constant} 宽容的那一侧相反：{@code @At("CONSTANT")} 路径上游传的返回类型是 {@code "V"}，
+     * 判别式缺席时直接抛 {@code No constant discriminator could be parsed in @At("CONSTANT") args}
+     * （{@code BeforeConstant.java:190-194}）。
+     */
+    AT_CONSTANT_DISCRIMINATOR_MISSING,
+
+    /** {@code at=CONSTANT} 的 {@code args} 同时写了多个判别式：上游 {@code validateDiscriminator} 是硬失败。 */
+    AT_CONSTANT_DISCRIMINATOR_CONFLICT,
+
+    /** {@code args} 里的 {@code expandZeroConditions} 要求把隐式零比较当常量，本层只认显式常量指令。 */
+    AT_CONSTANT_ZERO_CONDITION_UNSUPPORTED,
+
     /** 注入点查询在方法里一条指令都没匹配到。 */
     POINT_UNMATCHED,
 

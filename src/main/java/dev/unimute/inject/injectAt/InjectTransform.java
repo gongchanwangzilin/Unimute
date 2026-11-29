@@ -459,6 +459,18 @@ public final class InjectTransform {
             }
             return inWindow.isEmpty() ? List.of() : List.of(inWindow.get(inWindow.size() - 1));
         }
+        if (at.kind() == AtKind.CONSTANT) {
+            // 落在常量指令上：判别式来自 @At("CONSTANT") 的 args（AtReader 已保证它存在）。
+            List<HostScan.Instruction> matched = new ArrayList<>();
+            at.constant().ifPresent(probe -> {
+                for (HostScan.Instruction instruction : inWindow) {
+                    if (instruction.constant().filter(probe::matches).isPresent()) {
+                        matched.add(instruction);
+                    }
+                }
+            });
+            return matched;
+        }
         if (at.kind() == AtKind.RETURN) {
             List<HostScan.Instruction> matched = new ArrayList<>();
             for (HostScan.Instruction instruction : inWindow) {

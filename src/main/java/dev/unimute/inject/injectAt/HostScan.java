@@ -42,14 +42,22 @@ public final class HostScan {
      * @param key      成员键（调用与字段才有）
      * @param varIndex 局部变量槽号（只有存/取类指令有，其余是 -1）；形参捕获要靠它核对槽有没有被覆盖
      */
-    public record Instruction(int index, int opcode, String key, int varIndex) {
+    public record Instruction(int index, int opcode, String key, int varIndex,
+            java.util.Optional<dev.unimute.inject.ConstantValue> constant) {
 
         public Instruction {
             if (index < 0) {
                 throw new IllegalArgumentException("instruction.index 不能为负");
             }
             Objects.requireNonNull(key, "instruction.key");
+            Objects.requireNonNull(constant, "instruction.constant");
         }
+
+        /** 便捷构造：不是常量指令。 */
+        Instruction(int index, int opcode, String key, int varIndex) {
+            this(index, opcode, key, varIndex, java.util.Optional.empty());
+        }
+
 
         /** 这条指令是不是把值写进了槽 {@code slot}。 */
         public boolean writesSlot(int slot) {
@@ -212,12 +220,12 @@ public final class HostScan {
             if (opcode >= Opcodes.IRETURN && opcode <= Opcodes.RETURN) {
                 returnCount++;
             }
-            add(opcode, "");
+            add(opcode, "", dev.unimute.inject.ConstantValue.of(opcode, null, 0).orElse(null));
         }
 
         @Override
         public void visitIntInsn(int opcode, int operand) {
-            add(opcode, "");
+            add(opcode, "", dev.unimute.inject.ConstantValue.of(opcode, null, operand).orElse(null));
         }
 
         @Override
@@ -257,7 +265,7 @@ public final class HostScan {
 
         @Override
         public void visitLdcInsn(Object value) {
-            add(Opcodes.LDC, "");
+            add(Opcodes.LDC, "", dev.unimute.inject.ConstantValue.of(Opcodes.LDC, value, 0).orElse(null));
         }
 
         @Override
@@ -281,7 +289,12 @@ public final class HostScan {
         }
 
         private void add(int opcode, String key) {
-            instructions.add(new Instruction(instructions.size(), opcode, key, -1));
+            add(opcode, key, null);
+        }
+
+        private void add(int opcode, String key, dev.unimute.inject.ConstantValue constant) {
+            instructions.add(new Instruction(instructions.size(), opcode, key, -1,
+                    java.util.Optional.ofNullable(constant)));
         }
 
         private void addVar(int opcode, int varIndex) {

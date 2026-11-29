@@ -34,7 +34,8 @@ final class InjectParser extends SelectorParser {
                 DESCRIPTOR,
                 InjectionKind.INJECT,
                 Set.of("method", "at", "slice", "remap", "cancellable", "require", "expect", "locals", "id"),
-                Set.of(AtKind.HEAD, AtKind.RETURN, AtKind.TAIL, AtKind.INVOKE, AtKind.FIELD, AtKind.NEW));
+                Set.of(AtKind.HEAD, AtKind.RETURN, AtKind.TAIL, AtKind.INVOKE, AtKind.FIELD, AtKind.NEW,
+                        AtKind.CONSTANT));
     }
 
     @Override

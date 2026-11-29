@@ -43,15 +43,17 @@ public final class ArgInjectionParser {
     private static final Set<String> MODIFY_VARIABLE_ELEMENTS =
             union(COMMON_ELEMENTS, Set.of("print", "ordinal", "index", "name", "argsOnly"));
 
-    private static final Set<String> AT_ELEMENTS = Set.of("value", "target", "ordinal", "shift", "remap");
+    private static final Set<String> AT_ELEMENTS =
+            Set.of("value", "target", "ordinal", "shift", "remap", "args");
     private static final Set<String> SLICE_ELEMENTS = Set.of("id", "from", "to");
 
     private static final Set<AtKind> INVOKE_ONLY = Set.of(AtKind.INVOKE);
     private static final Set<AtKind> VARIABLE_POINTS = Set.of(
             AtKind.HEAD, AtKind.RETURN, AtKind.TAIL, AtKind.INVOKE, AtKind.FIELD, AtKind.NEW,
-            AtKind.STORE, AtKind.LOAD);
+            AtKind.STORE, AtKind.LOAD, AtKind.CONSTANT);
     private static final Set<AtKind> SLICE_ENDPOINT_POINTS = Set.of(
-            AtKind.HEAD, AtKind.RETURN, AtKind.TAIL, AtKind.INVOKE, AtKind.FIELD, AtKind.NEW);
+            AtKind.HEAD, AtKind.RETURN, AtKind.TAIL, AtKind.INVOKE, AtKind.FIELD, AtKind.NEW,
+            AtKind.CONSTANT);
 
     /**
      * 解析一个 Mixin 类的字节码。
@@ -355,6 +357,29 @@ public final class ArgInjectionParser {
         if (shiftValue.isPresent()) {
             shift = parseShift(origin, shiftValue.get().constant(), subject, declaration, refusals);
         }
+        Optional<dev.unimute.inject.ConstantArgs> constant = Optional.empty();
+        List<String> rawArgs = at.texts("args");
+        if (kind.get() != AtKind.CONSTANT && !rawArgs.isEmpty()) {
+            refusals.add(refuse(subject, declaration, ArgRefusalCode.AT_ELEMENT_UNSUPPORTED,
+                    origin + " 写了 args=" + rawArgs + "，但只有 CONSTANT 注入点解释 args（常量判别式）；"
+                            + kind.get() + " 上没有它要筛的东西"));
+            return Optional.empty();
+        }
+        if (kind.get() == AtKind.CONSTANT) {
+            if (rawArgs.isEmpty()) {
+                refusals.add(refuse(subject, declaration, ArgRefusalCode.AT_CONSTANT_DISCRIMINATOR_MISSING,
+                        origin + "=CONSTANT 没有 args 判别式：必须指明落在哪一种常量上"
+                                + "（上游抛 No constant discriminator could be parsed in @At(\"CONSTANT\") args）"));
+                return Optional.empty();
+            }
+            dev.unimute.inject.ConstantArgs.Parse parsed = dev.unimute.inject.ConstantArgs.parse(rawArgs);
+            if (parsed.failed()) {
+                refusals.add(refuse(subject, declaration, constantCodeOf(parsed.reason().orElseThrow()),
+                        origin + "=CONSTANT 的 args 无法成为判别式：" + parsed.detail()));
+                return Optional.empty();
+            }
+            constant = parsed.args();
+        }
         if (refusals.size() != before) {
             return Optional.empty();
         }
@@ -363,7 +388,18 @@ public final class ArgInjectionParser {
                 target,
                 ordinal >= 0 ? OptionalInt.of(ordinal) : OptionalInt.empty(),
                 shift.orElse(ArgAt.Shift.NONE),
-                specifier));
+                specifier,
+                constant));
+    }
+
+    /** 常量判别式读不出来的原因对应哪个码；四种修复动作不同，不许并成一条。 */
+    private static ArgRefusalCode constantCodeOf(dev.unimute.inject.ConstantArgs.Reason reason) {
+        return switch (reason) {
+            case DISCRIMINATOR_MISSING -> ArgRefusalCode.AT_CONSTANT_DISCRIMINATOR_MISSING;
+            case DISCRIMINATOR_CONFLICT -> ArgRefusalCode.AT_CONSTANT_DISCRIMINATOR_CONFLICT;
+            case VALUE_UNREADABLE, ELEMENT_UNKNOWN -> ArgRefusalCode.AT_ELEMENT_UNSUPPORTED;
+            case ZERO_CONDITION_UNSUPPORTED -> ArgRefusalCode.AT_CONSTANT_ZERO_CONDITION_UNSUPPORTED;
+        };
     }
 
     private Optional<MemberRef> parseTarget(

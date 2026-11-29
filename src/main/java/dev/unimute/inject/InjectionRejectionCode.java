@@ -59,6 +59,16 @@ public enum InjectionRejectionCode {
     /** {@code @Accessor} 的方法形状既不是 getter 也不是 setter。 */
     ACCESSOR_SHAPE_UNSUPPORTED,
 
+    /**
+     * {@code @At("CONSTANT")} 没有给出常量判别式（{@code args} 里一个都没写）。
+     *
+     * <p>与 {@code @Constant} 宽容的那一侧相反：{@code @Constant} 缺席时按处理器返回类型匹配，
+     * 而 {@code @At("CONSTANT")} 路径上游 {@code validateDiscriminator(..., "V", ...)} 传的是
+     * {@code "V"}，{@code count == 0} 时保留 {@code "V"} 并直接抛
+     * {@code No constant discriminator could be parsed in @At("CONSTANT") args}（{@code BeforeConstant.java:190-194}）。
+     */
+    AT_CONSTANT_DISCRIMINATOR_MISSING,
+
     /** {@code @Constant} 同时写了多个判别式：上游 {@code validateDiscriminator} 对此是硬失败。 */
     CONSTANT_DISCRIMINATOR_CONFLICT,
 

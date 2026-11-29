@@ -257,7 +257,9 @@ public final class ArgPointResolver {
                             instruction.descriptor())).orElse(false);
             case NEW -> instruction.isNew()
                     && at.target().map(target -> target.descriptor().equals(instruction.descriptor())).orElse(false);
-            case CONSTANT -> false;
+            case CONSTANT -> at.constant()
+                    .flatMap(probe -> instruction.constant().filter(probe::matches))
+                    .isPresent();
             case STORE -> instruction.isStore() && variableSlot.isPresent()
                     && instruction.varIndex() == variableSlot.getAsInt();
             case LOAD -> instruction.isLoad() && variableSlot.isPresent()

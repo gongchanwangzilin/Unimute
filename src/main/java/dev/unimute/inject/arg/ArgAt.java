@@ -23,8 +23,10 @@ import java.util.OptionalInt;
  * @param ordinal   同种匹配的序号，未声明时为空（查询=全部匹配，端点=说明符决定）
  * @param shift     平移方式
  * @param specifier {@code @At.value} 的说明符后缀，未声明时为 {@link Specifier#DEFAULT}
+ * @param constant  {@code @At("CONSTANT")} 的 {@code args} 判别式，只有这一种注入点有
  */
-public record ArgAt(AtKind kind, Optional<MemberRef> target, OptionalInt ordinal, Shift shift, Specifier specifier) {
+public record ArgAt(AtKind kind, Optional<MemberRef> target, OptionalInt ordinal, Shift shift, Specifier specifier,
+        Optional<dev.unimute.inject.ConstantArgs> constant) {
 
     public ArgAt {
         Objects.requireNonNull(kind, "argAt.kind");
@@ -32,6 +34,15 @@ public record ArgAt(AtKind kind, Optional<MemberRef> target, OptionalInt ordinal
         Objects.requireNonNull(ordinal, "argAt.ordinal");
         Objects.requireNonNull(shift, "argAt.shift");
         Objects.requireNonNull(specifier, "argAt.specifier");
+        Objects.requireNonNull(constant, "argAt.constant");
+        if (constant.isPresent() && kind != AtKind.CONSTANT) {
+            throw new IllegalArgumentException("注入点 " + kind + " 不接受常量判别式");
+        }
+    }
+
+    /** 便捷构造：没有常量判别式。 */
+    public ArgAt(AtKind kind, Optional<MemberRef> target, OptionalInt ordinal, Shift shift, Specifier specifier) {
+        this(kind, target, ordinal, shift, specifier, Optional.empty());
     }
 
     /** 确定性文本，用于计划描述与测试断言。 */
@@ -47,6 +58,7 @@ public record ArgAt(AtKind kind, Optional<MemberRef> target, OptionalInt ordinal
         if (specifier != Specifier.DEFAULT) {
             text.append(" specifier=").append(specifier.name());
         }
+        constant.ifPresent(value -> text.append(" constant=").append(value.describe()));
         return text.toString();
     }
 

@@ -695,11 +695,35 @@ public final class FabricConverter {
             }
             for (int index = 0; index < values.size(); index++) {
                 com.fasterxml.jackson.databind.JsonNode value = values.get(index);
+                if (value.isObject()) {
+                    // Fabric Loader 0.15+ 的对象形式：{@code {"value": "类名", "adapter": "default"}}。
+                    // {@code adapter} 缺省与 "default" 都等价于字符串形式（同一个默认适配器），
+                    // 把它们记成缺口是**我们比上游更严**：正常制品的钩子会因此背上一条债。
+                    // 只有真的换了适配器（Kotlin 等）才是我们没实现的那一类。
+                    String adapter = value.path("adapter").asText("default");
+                    String className = value.path("value").asText("");
+                    if (!"default".equals(adapter)) {
+                        unsupportedMetadataKey(
+                                "entrypoints." + key + "[" + index + "]",
+                                MOD_JSON_ENTRY + "#/entrypoints/" + key + "/" + index,
+                                "入口点声明用了 adapter=\"" + adapter + "\"：v1 只有默认适配器，"
+                                        + "这条钩子不会按该适配器被调用（我方债）");
+                        continue;
+                    }
+                    if (className.isBlank()) {
+                        refuseModDefect(
+                                "fabric.mod.json 的 entrypoints." + key + "[" + index + "] 对象形式缺少 value",
+                                List.of(MOD_JSON_ENTRY + "#/entrypoints/" + key + "/" + index),
+                                "MOD_METADATA_INVALID");
+                    }
+                    addEntrypoint(key, index, contract, className);
+                    continue;
+                }
                 if (!value.isTextual()) {
                     unsupportedMetadataKey(
                             "entrypoints." + key + "[" + index + "]",
                             MOD_JSON_ENTRY + "#/entrypoints/" + key + "/" + index,
-                            "v1 不支持带 adapter/对象形式的入口点声明");
+                            "v1 只支持字符串与 {value, adapter} 两种入口点声明形态");
                     continue;
                 }
                 addEntrypoint(key, index, contract, value.asText());

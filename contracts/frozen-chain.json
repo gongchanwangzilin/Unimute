@@ -450,5 +450,15 @@
     "parentCommit" : "b47ad413021f3daa6429cc2bc32d6957eb3f8a1c",
     "changed" : [ "src/test/java/dev/unimute/host/CallbackInfoBehaviourTest.java", "src/test/java/dev/unimute/host/DuplicateModIdTest.java", "src/test/java/dev/unimute/host/EntrypointAttributionOrderTest.java", "src/test/java/dev/unimute/inject/CancellableElementReadTest.java", "src/test/java/dev/unimute/inject/SliceEndpointRefusalTest.java", "src/test/java/dev/unimute/preflight/host/HostMemberOverloadProjectionTest.java", "src/test/java/dev/unimute/preflight/host/RealHostIndexTest.java" ],
     "reason" : "契约冻结重算：新增 4 项、变更 3 项、移除 0 项——合入 L5/L3/L4 分支带进的新测试 src/test/java/dev/unimute/host/DuplicateModIdTest.java，以及三处既有测试锚点改动（SliceEndpointRefusalTest 的码名按裁决收成 MIXIN_SLICE_UNSUPPORTED），涉及 CLS-016 与 CLS-024"
+  }, {
+    "seq" : 46,
+    "version" : "1.2.73",
+    "manifestSha256" : "d1fe3eb0ee81fc0d36c83ae979b4d1d387b9b614fc59e46ed478c6e388827767",
+    "anchorSha256" : "90387a7e3c2d964a62d62107a66ece0250d22dd0c52d31623f20f4400b6cff63",
+    "previousEntrySha256" : "605bf5f04ed1b373f0985657f19210c5b43204516f83554e8f6d6b0372dce13e",
+    "commit" : "7e2700f03a36b6ef7dc57e2b1917545a8e423ca2",
+    "parentCommit" : "3012938fa8278ee86882bb3893cff113d0192f02",
+    "changed" : [ "src/test/java/dev/unimute/convert/ConversionCacheGapsTest.java", "src/test/java/dev/unimute/convert/DescriptorVersionTest.java", "src/test/java/dev/unimute/convert/FixtureJar.java", "src/test/java/dev/unimute/convert/LoaderClaimsTest.java", "src/test/java/dev/unimute/depend/PlatformIdentityDependencyTest.java", "src/test/java/dev/unimute/preflight/host/RealHostIndexTest.java" ],
+    "reason" : "契约冻结重算：新增 5 项、变更 1 项、移除 0 项——合入 L2 带进的 src/test/java/dev/unimute/convert/LoaderClaimsTest.java 等五条新用例，以及 RealHostIndexTest 改成 1.20.1 语料且缺料时红着报未验（不再 assumeTrue 跳过），涉及 CLS-016 与 CLS-024"
   } ]
 }

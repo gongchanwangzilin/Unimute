@@ -38,27 +38,34 @@ public final class LoadingModList {
     /**
      * 某个模组所在的文件信息；没有这个模组时返回 {@code null}（上游语义，模组正靠它分支）。
      *
+     * <p><b>没有 null 守卫是有意的</b>：上游这一句就是一次 {@code HashMap.get(modId)}——传 null 得到 null，
+     * 那是「这个模组不存在」这个答案本身，不是需要拦下的异常输入。守卫会让这条答案变成一个「我们拒绝回答」
+     * 的分支，而模组读到的两者一模一样；真正的修法是让表**容忍 null 键**（{@link java.util.LinkedHashMap}），
+     * 于是「查不到就 null」是结构性的，不靠 if 兜。
+     *
      * @param modId 模组 id（与 {@code fabric.mod.json} / {@code mods.toml} 里那个一致）
      */
     public ModFileInfo getModFileById(String modId) {
-        if (modId == null || modId.isBlank()) {
-            return null;
-        }
-        for (String loaded : dev.unimute.host.shims.ForgeModContainers.loadedModIds()) {
-            if (loaded.equals(modId)) {
-                return new ModFileInfo(List.of(infoOf(loaded)));
-            }
-        }
-        return null;
+        return modFilesById().get(modId);
     }
 
     /** 本次加载的全部文件信息（顺序按 modId 排序，确定性）。 */
     public List<ModFileInfo> getModFiles() {
-        List<ModFileInfo> files = new ArrayList<>();
+        return List.copyOf(modFilesById().values());
+    }
+
+    /**
+     * 台账快照：modId → 文件信息。每次取用时重算，不缓存——台账是唯一答案来源，缓存一份就会与它漂移。
+     *
+     * <p>用 {@link java.util.LinkedHashMap}（而不是 {@code Map.copyOf}/{@code Map.of}）：后两者拒绝 null 键，
+     * 一旦拒绝，{@link #getModFileById(String)} 就得加 null 守卫去替它们擦屁股——那正是被闸门拦下的那种形状。
+     */
+    private static java.util.Map<String, ModFileInfo> modFilesById() {
+        java.util.Map<String, ModFileInfo> byId = new java.util.LinkedHashMap<>();
         for (String loaded : dev.unimute.host.shims.ForgeModContainers.loadedModIds()) {
-            files.add(new ModFileInfo(List.of(infoOf(loaded))));
+            byId.put(loaded, new ModFileInfo(List.of(infoOf(loaded))));
         }
-        return List.copyOf(files);
+        return byId;
     }
 
     /** 本次加载的全部模组元数据（顺序同上）。 */

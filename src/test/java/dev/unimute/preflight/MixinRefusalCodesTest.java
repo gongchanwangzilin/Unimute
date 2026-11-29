@@ -191,9 +191,13 @@ class MixinRefusalCodesTest {
         assertEquals(specificCode, refusal.code());
         assertEquals(expectedKind, refusal.kind());
         assertTrue(refusal.detail().contains(specificCode), "detail 必须保留具体解析码: " + specificCode);
+        // 旧断言写的是「具体解析码一定在缺口表里」——那时解析失败只有一种性质。现在两栏都有：
+        // 描述符换算成功后签名确实不存在（SIGNATURE_MISMATCH）、选择器文本不成立（MEMBER_MALFORMED）
+        // 都是模组缺陷，登记在排除表里。要求变成「必须登记在码表里，两栏之一」，而不是「必须是缺口」。
         assertTrue(
-                CapabilityGapCodes.isCapabilityGap(specificCode),
-                "具体解析码仍登记在能力缺口码表里，便于审计解析失败形态: " + specificCode);
+                CapabilityGapCodes.isCapabilityGap(specificCode)
+                        || CapabilityGapCodes.notCapabilityGaps().contains(specificCode),
+                "具体解析码必须登记在码表里（缺口或模组缺陷两栏之一）: " + specificCode);
         // 归因形态必须与类别一致：归我方即 LoaderInternal，归模组即单制品。
         Class<?> expectedAttribution = expectedKind == FailureKind.LOADER_DEFECT
                 ? Attribution.LoaderInternal.class

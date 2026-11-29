@@ -52,7 +52,10 @@ class HostCodesTest {
         assertTrue(HostCodes.describe("SOMETHING_ELSE").isEmpty(), "未登记的码不许猜人话");
         assertTrue(HostCodes.attribution("SOMETHING_ELSE").isEmpty());
         assertFalse(HostCodes.isRegistered(null));
-        assertEquals(6, HostCodes.all().size(), "六个宿主诊断码，删一个就要同时改产出点");
+        // 计数从 6 涨到 14：界面诊断码（UI_BUTTON_* / UI_MODS_* / UI_NOTICE_*）整族登记进来了，
+        // 它们由 Mods 屏与启动通知的产出点引用。计数的作用没变：删一个码必须同时改产出点，
+        // 加一个码必须同时有产出点——所以这条数只该跟着「表与产出点同改」一起动。
+        assertEquals(14, HostCodes.all().size(), "宿主诊断码表与产出点必须一一对应，加一个就要同时加产出点");
     }
 
     /** 在源码里找「宿主侧」的常量产出点：{@code "..._UNSUPPORTED"} 这类大写串，取本表家族。 */

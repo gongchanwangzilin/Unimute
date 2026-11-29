@@ -138,6 +138,11 @@ class Pcl2VersionJsonTest {
                         || name.startsWith("de.oceanlabs.mcp:")
                         || name.startsWith("com.axolotl:")),
                 "加载器内部件与安装器件不许进别名：" + libraries);
+        // 入口 jar 自带的库不许再列一遍：同一个 classpath 上两个版本的 asm，父版本在前会先赢，
+        // 报错会指向某个模组（Unsupported class file major version 之类），看起来不是我们的问题。
+        assertTrue(
+                libraries.stream().noneMatch(name -> name.startsWith("org.ow2.asm:")),
+                "入口 jar 已自带的 asm 不许在别名里再列一次：" + libraries);
 
         // 库拿掉之后模块路径参数还在，JVM 解析模块路径就会失败，报错里提的是一个与我们无关的 jar。
         List<String> jvm = values(manifest.jvmArguments());

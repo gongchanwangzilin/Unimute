@@ -22,6 +22,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -308,39 +309,90 @@ public final class LoaderPipeline {
         }
     }
 
-    /** 按判定出的来源格式走对应转换器。 */
+    /**
+     * 按判定出的来源格式走对应转换器——**取该制品的全部模块**，不只外层。
+     *
+     * <p>为什么必须走 {@code convertAll}：一个制品可以装多个模组（Fabric 的地基 {@code fabric-api}、
+     * 以及 c2me 这类把 26 个模块放进 {@code META-INF/jars/} 的制品）。只转外层会得到「0 个混入、
+     * 0 个入口点」，于是依赖校验看见的是「同包的模块不存在」，把一次**我们没转**记成模组的
+     * {@code DEPENDENCY_MISSING}——性质错，玩家还会去装一个不需要装的 jar。
+     */
     private Stage convertAs(SourceJar jar, LoaderClaims.Format format) {
-        if (format == LoaderClaims.Format.FORGE) {
-            ForgeConverter.Outcome outcome = forgeConverter.convert(jar);
-            if (outcome instanceof ForgeConverter.Outcome.Refused refused) {
-                return new Stage.Refused(List.of(refused.refusal()));
+        Collector collector = new Collector(jar);
+        switch (format) {
+            case FORGE -> {
+                // Forge 制品没有「一个 jar 装多个模组」的约定（它的嵌套走 jar-in-jar 依赖，元数据仍在
+                // 外层 mods.toml），所以这一格就是一个结果，套用 convertAll 只会多一层壳。
+                ForgeConverter.Outcome outcome = forgeConverter.convert(jar);
+                if (outcome instanceof ForgeConverter.Outcome.Converted converted) {
+                    collector.converted(converted.ir(), converted.reconciliation());
+                } else if (outcome instanceof ForgeConverter.Outcome.Refused refused) {
+                    collector.refused(refused.refusal());
+                } else {
+                    collector.unknown(outcome);
+                }
             }
-            if (outcome instanceof ForgeConverter.Outcome.Converted converted) {
-                return new Stage.Converted(List.of(converted.ir()), reconciliationOf(converted.ir(), converted.reconciliation()));
+            case NEOFORGE -> {
+                for (NeoForgeConverter.Outcome outcome : neoForgeConverter.convertAll(jar)) {
+                    if (outcome instanceof NeoForgeConverter.Outcome.Converted converted) {
+                        collector.converted(converted.ir(), converted.reconciliation());
+                    } else if (outcome instanceof NeoForgeConverter.Outcome.Refused refused) {
+                        collector.refused(refused.refusal());
+                    } else {
+                        collector.unknown(outcome);
+                    }
+                }
             }
-            return new Stage.Refused(List.of(refuseUnknownOutcome(jar, outcome)));
+            case FABRIC -> {
+                for (FabricConverter.Outcome outcome : fabricConverter.convertAll(jar)) {
+                    if (outcome instanceof FabricConverter.Outcome.Converted converted) {
+                        collector.converted(converted.ir(), converted.reconciliation());
+                    } else if (outcome instanceof FabricConverter.Outcome.Refused refused) {
+                        collector.refused(refused.refusal());
+                    } else {
+                        collector.unknown(outcome);
+                    }
+                }
+            }
         }
-        if (format == LoaderClaims.Format.NEOFORGE) {
-            NeoForgeConverter.Outcome outcome = neoForgeConverter.convert(jar);
-            if (outcome instanceof NeoForgeConverter.Outcome.Refused refused) {
-                return new Stage.Refused(List.of(refused.refusal()));
-            }
-            if (outcome instanceof NeoForgeConverter.Outcome.Converted converted) {
-                return new Stage.Converted(List.of(converted.ir()), reconciliationOf(converted.ir(), converted.reconciliation()));
-            }
-            return new Stage.Refused(List.of(refuseUnknownOutcome(jar, outcome)));
+        return collector.stage();
+    }
+
+    /**
+     * 一个制品的全部模块结果：任何一个模块被拒，整个制品被拒（要么完整要么拒绝）。
+     *
+     * <p>顺序按转换器给的固定顺序（外层在前、嵌套按路径字典序），不依赖调用顺序。
+     */
+    private final class Collector {
+
+        private final SourceJar jar;
+        private final List<UmIr.Mod> mods = new ArrayList<>();
+        private final Map<String, GapLedger.Reconciliation> reconciliations = new LinkedHashMap<>();
+        private final List<LoadRefusal> refusals = new ArrayList<>();
+
+        Collector(SourceJar jar) {
+            this.jar = jar;
         }
-        if (format == LoaderClaims.Format.FABRIC) {
-            FabricConverter.Outcome outcome = fabricConverter.convert(jar);
-            if (outcome instanceof FabricConverter.Outcome.Refused refused) {
-                return new Stage.Refused(List.of(refused.refusal()));
-            }
-            if (outcome instanceof FabricConverter.Outcome.Converted converted) {
-                return new Stage.Converted(List.of(converted.ir()), reconciliationOf(converted.ir(), converted.reconciliation()));
-            }
-            return new Stage.Refused(List.of(refuseUnknownOutcome(jar, outcome)));
+
+        void converted(UmIr.Mod ir, GapLedger.Reconciliation reconciliation) {
+            mods.add(ir);
+            reconciliations.putAll(reconciliationOf(ir, reconciliation));
         }
-        throw new IllegalStateException("来源格式只有 FABRIC / NEOFORGE / FORGE 三种，实际 " + format);
+
+        void refused(LoadRefusal refusal) {
+            refusals.add(refusal);
+        }
+
+        void unknown(Object outcome) {
+            refusals.add(refuseUnknownOutcome(jar, outcome));
+        }
+
+        Stage stage() {
+            if (!refusals.isEmpty()) {
+                return new Stage.Refused(List.copyOf(refusals));
+            }
+            return new Stage.Converted(List.copyOf(mods), Map.copyOf(reconciliations));
+        }
     }
 
     /** PREFLIGHT 阶段：入口点参数 → 注入目标 → 冲突。顺序固定，任一步拒绝即整体拒绝。 */

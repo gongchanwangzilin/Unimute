@@ -309,10 +309,14 @@ public final class BootProgress implements AutoCloseable {
         // 我们要的是「谁写的」（实测四次启动三次读到上一轮，就因为中间有一步把旧文件碰新了）。
         SplashMods.Origin origin = SplashMods.originOf(gameDirectory);
         boolean reportOfThisRun = origin == SplashMods.Origin.THIS_RUN;
+        // 这句话说的是「本次统计还没写完」，不是「这份报告不是我们的」。启动早期盘上那份必然是
+        // 上一次的，把它说成「不是我写的」会让玩家读成我们的 bug——两件事的后果完全不同：
+        // 前者等一会就好，后者说明这一轮的结论没写下来。
         mods = reportOfThisRun
                 ? SplashMods.read(gameDirectory)
-                : SplashMods.unavailable("报告不是本次启动写的（" + SplashMods.REPORT_FILE
-                        + " 里的 run 身份不是本进程），本次尚未产出");
+                : SplashMods.unavailable(origin == SplashMods.Origin.OTHER_RUN
+                        ? "本次统计还没写完（" + SplashMods.REPORT_FILE + " 上还留着上一次启动的报告，已忽略）"
+                        : "本次统计还没开始写（本次启动还没产出报告）");
         modSummary = summaryLine(mods);
         for (Path jar : modJars) {
             String name = jar.getFileName().toString();

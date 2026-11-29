@@ -71,6 +71,17 @@ else
     fail=1
 fi
 
+# 崩在渲染/服务端线程时**没有** main 异常，原版只留下自己的崩溃报告；不认这一条就会把
+# 「游戏里崩了」判成 PASS（实测：第五次真启动 12 条 atlas 齐、世界进得去，随后 AbstractMethodError）。
+game_crash=$(grep -a -c -E '#@!@# Game crashed!|crash-reports/crash-[0-9]{4}-[0-9]{2}-' "$LOG")
+if [ "$game_crash" -eq 0 ]; then
+    printf 'GAMECRASH PASS  没有原版崩溃报告（Game crashed / crash-reports/crash-…）\n'
+else
+    printf 'GAMECRASH FAIL  出现原版崩溃报告 %s 处（崩在渲染/服务端线程，没有 main 异常）: %s\n' \
+        "$game_crash" "$(grep -a -o -m1 -E 'crash-reports[/\\]crash-[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9.]+-client\.txt' "$LOG")"
+    fail=1
+fi
+
 brand=$(grep -a -c -E "cpw\.mods|net\.fabricmc\.loader|fmlloader|KnotClient|earlydisplay" "$LOG")
 printf 'BRAND     %s  第三方加载器字样 %s 条（必须 0）\n' "$([ "$brand" -eq 0 ] && echo PASS || echo FAIL)" "$brand"
 [ "$brand" -eq 0 ] || fail=1
@@ -79,9 +90,21 @@ applied=$(grep -a -c "injection applied" "$LOG")
 button=$(grep -a -c "class_442#method_25426" "$LOG")
 printf 'INJECT    INFO  injection applied %s 条；class_442#method_25426 %s 条\n' "$applied" "$button"
 
+# 「一条判决行都没有」不是失败，是没跑起来：它必须自成一栏（主导者 2026-11-29 定），
+# 否则「全被拒」与「全没跑起来」在报表上是同一个数——真实教训是 classpath 写成相对路径那一次。
+ran_lines=$(grep -a -c -E 'UNIMUTE_|minecraft:textures/atlas/' "$LOG")
+if [ "$ran_lines" -eq 0 ]; then
+    echo "BOOT_VERDICT_LINE verdict=DID_NOT_RUN exit=3 atlas=0 spawn=0 crashes=$exceptions brand=$brand applied=$applied log=$LOG"
+    printf 'BOOT_VERDICT DID_NOT_RUN  %s\n' "$LOG"
+    printf '  （日志里没有任何 UNIMUTE_ / atlas 行：没跑起来，不是被拒绝；退出码 3 与 FAIL 的 1 分开）\n'
+    exit 3
+fi
+
 if [ "$fail" -eq 0 ]; then
     echo "BOOT_VERDICT PASS  $LOG"
+    echo "BOOT_VERDICT_LINE verdict=PASS exit=0 atlas_cycle_max=$atlas_cycle_max spawn_last=${last:-none} crashes=$exceptions brand=$brand applied=$applied log=$LOG"
 else
     echo "BOOT_VERDICT FAIL  $LOG"
+    echo "BOOT_VERDICT_LINE verdict=FAIL exit=1 atlas_cycle_max=$atlas_cycle_max spawn_last=${last:-none} crashes=$exceptions brand=$brand applied=$applied log=$LOG"
 fi
 exit "$fail"

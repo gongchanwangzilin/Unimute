@@ -6,6 +6,19 @@
 #   ticks     tick 探针打出的 `TICKPROBE-<token> ... ticks=N`（仅 --probe）
 #   exception 日志里 `Exception in thread "main"` 的条数（必须为 0）
 #
+# 判决三项同看（2026-11-29 主导者定）：**退出码 + stdout 判决行 + 有没有未捕获崩溃**。
+# 单看退出码会把「带码拒绝」和「我们崩了」记成同一个数——`EXIT_REFUSED` 与 JVM 未捕获崩溃的默认码都是 1。
+# 最后一行 `SANDBOX_VERDICT …` 是机器可读的那份：
+#   RAN          退出码 0/4，日志里有 `UNIMUTE_PROGRESS step=` 行，零未捕获崩溃
+#   REFUSED      日志里有 `UNIMUTE_LAUNCH_REFUSED code=<码>`
+#   CRASHED      日志里有 `Exception in thread "main"`，**或**原版自己写了崩溃报告
+#                （`#@!@# Game crashed!` / `crash-reports/crash-<日期>-…-client.txt`）。
+#                后者是崩在渲染/服务端线程的形态：没有 main 异常，只看那条会把游戏内崩溃记成 UNKNOWN_STOP。
+#                `crash_source=main|game` 标明是哪一种
+#   USAGE        退出码 2（本脚本自己的用法与安全检查错误）
+#   DID_NOT_RUN  一条判决行都没有 —— **没跑起来，不是被拒绝**（classpath 写错就是这个形态）
+#   UNKNOWN_STOP 有进度行但没有结局行，退出码也不是 0/4
+#
 # 用法： bash scripts/sandbox-run.sh [选项]
 #   --sandbox <dir>   沙箱根目录（默认 ~/.capy/work/mc-sandbox）
 #   --timeout <秒>    子进程上限（默认 240）
@@ -157,25 +170,53 @@ crashes=$(grep -a -c 'Exception in thread "main"' "$LOG")
 # 只查游戏进程自己输出的行：脚本回显的 RUN_COMMAND 里本来就有 unimute 字样，不能算泄漏。
 brand=$(grep -a -v -E "^(RUN_COMMAND|SANDBOX_|UNIMUTE_|CHILD_EXIT|spawn area:|tick lines:|brand leaks:)" "$LOG"     | grep -a -c -iE "forge|fml|earlydisplay|knotclient")
 
-case "$CODE" in
-    0) OUTCOME=exited ;;
-    1) OUTCOME=refused ;;
-    3) OUTCOME=child_failed ;;
-    4) OUTCOME=still_running ;;
-    *) OUTCOME=unknown ;;
-esac
+# 三项同看，缺一项就把「崩了」和「拒绝了」混成一个数。
+refusal_code=$(grep -a -o -m1 -E 'UNIMUTE_LAUNCH_REFUSED code=[A-Z_]+' "$LOG" | cut -d= -f2)
+failure_code=$(grep -a -o -m1 -E 'UNIMUTE_PROGRESS outcome=failure-page code=[A-Z_]+' "$LOG" | cut -d= -f2)
+progress_steps=$(grep -a -c -E 'UNIMUTE_PROGRESS step=[A-Z_]+' "$LOG")
+# 「跑起来过」的正数自证：进度行、atlas、出生区，任一项非零就说明 JVM 真的进到过我们的引导链里。
+run_evidence=$((progress_steps + atlas + spawn_lines))
+child_exit=$(grep -a -o -m1 -E 'CHILD_EXIT -?[0-9]+' "$LOG" | cut -d' ' -f2)
+# 游戏自己崩的证据：原版崩在渲染/服务端线程时**没有** `Exception in thread "main"`，
+# 只留下 `#@!@# Game crashed!` 与 `crash-reports/crash-<日期>-…-client.txt`。
+# 我们自己的失败页写的是 `crash-reports/unimute-boot-…`，所以这里只认原版那一组，不重叠。
+game_crash=$(grep -a -c -E '#@!@# Game crashed!|crash-reports/crash-[0-9]{4}-[0-9]{2}-' "$LOG")
+if [ "$crashes" -gt 0 ]; then
+    # 未捕获崩溃优先：有它就是崩了，无论退出码几。
+    VERDICT=CRASHED
+    crash_source=main
+elif [ "$game_crash" -gt 0 ]; then
+    VERDICT=CRASHED
+    crash_source=game
+elif [ -n "${refusal_code:-}" ]; then
+    VERDICT=REFUSED
+elif [ "${CODE:-1}" = "2" ]; then
+    VERDICT=USAGE
+elif [ "$run_evidence" -gt 0 ]; then
+    case "${CODE:-1}" in
+        0 | 4) VERDICT=RAN ;;
+        *) VERDICT=UNKNOWN_STOP ;;
+    esac
+else
+    # 一条进度行、一条 atlas、一条出生区都没有：不是被拒绝，是我们根本没把它跑起来。
+    VERDICT=DID_NOT_RUN
+fi
 
 echo "=== evidence ==="
 echo "log:          $LOG"
-echo "exit:         $CODE ($OUTCOME)"
+echo "verdict:      $VERDICT   (退出码 + 判决行 + 未捕获崩溃 三项同看；DID_NOT_RUN = 没跑起来，不是被拒绝)"
+echo "exit:         $CODE   child_exit=${child_exit:-none}   progress_steps=$progress_steps"
+echo "refusal:      ${refusal_code:-none}   failure_page: ${failure_code:-none}"
 echo "atlas:        $atlas"
 echo "spawn area:   $spawn_lines lines  first=${spawn_first:-none} last=${spawn_last:-none}"
 echo "tick lines:   $tick_lines   first=${tick_first:-none} last=${tick_last:-none}"
 echo "main loop:    $lag_lines line(s) matching \"Can't keep up | 后运行了\"（主循环判据）"
 echo "brand leaks:  $brand   (Forge/FML/earlydisplay/KnotClient, 必须为 0)"
 echo 'main exceptions: '"$crashes"
+echo "SANDBOX_VERDICT verdict=$VERDICT crash_source=${crash_source:-none} exit=$CODE child_exit=${child_exit:-none} progress_steps=$progress_steps main_exceptions=$crashes refusal=${refusal_code:-none} atlas=$atlas spawn=$spawn_lines tick_lines=$tick_lines brand_leaks=$brand"
 
-if [ "$CODE" = "0" ] || [ "$CODE" = "4" ]; then
+# `last-success.sh` 这个名字只配给 RAN：退出码 0/4 但一条进度行都没有的启动不是成功，照着它复现只会复现一次没跑起来。
+if [ "$VERDICT" = "RAN" ]; then
     {
         echo "#!/usr/bin/env bash"
         echo "# 最后一次拉起来的完整命令（$(date -Is)）。重跑它得到同一条启动路径。"

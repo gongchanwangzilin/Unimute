@@ -287,18 +287,6 @@ public final class UnimuteEntry {
         return "Unimute " + launcherVersion + " (" + mcVersion + ")";
     }
 
-    /**
-     * 目标类在 classpath 上还是启动层里，事先问资源，不用「先 try 再 catch」——两条路都是显式的：
-     * 原版 profile 的类在 classpath 上（系统类加载器能找到它的 .class），
-     * Forge 的 bootstrap 只存在于 {@code -p} 解析出来的命名模块里。
-     */
-    private static Class<?> resolve(String className) throws ClassNotFoundException {
-        if (ClassLoader.getSystemResource(className.replace('.', '/') + ".class") != null) {
-            return Class.forName(className, false, ClassLoader.getSystemClassLoader());
-        }
-        return BootLayerClasses.load(className);
-    }
-
     private static void report(String[] args) {
         List<String> passThrough = Arrays.asList(args);
         System.out.println("UNIMUTE_ENTRY class=" + UnimuteEntry.class.getName());

@@ -61,6 +61,9 @@ rm -rf "$STAGE/META-INF"
         fi
         printf 'asm.%s=%s\n' "${artifact#asm-}" "$version"
     done < "$LIBS_FILE"
+    # 这一行是别名 json 的排除依据：入口 jar 已经带着的库，别名里一律不再列同坐标。
+    # 少了它，`Pcl2VersionJson` 只能按 asm 三个键还原，别的库就会在 classpath 上出现两份。
+    printf 'bundled=%s\n' "$(cut -f1 "$LIBS_FILE" | paste -sd, -)"
 } > "$STAGE/unimute-boot-libs.properties"
 
 echo "入口 jar 依赖清单：$(tr '\n' ' ' < "$STAGE/unimute-boot-libs.properties")"

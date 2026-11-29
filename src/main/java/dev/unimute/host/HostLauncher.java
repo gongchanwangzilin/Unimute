@@ -123,6 +123,24 @@ public final class HostLauncher {
             List<Path> libraries,
             List<Path> modJars)
             throws LaunchRefused, IOException {
+        launch(gameArgs, hostJar, mappings, libraries, modJars, System.out::println);
+    }
+
+    /**
+     * 接缝本体，报告落点由调用方给：生产是 {@code System.out}，夹具收进列表。
+     *
+     * <p>为什么把落点做成参数而不是写死 {@code System.out}：{@code launch} 在夹具里没法跑到起游戏那一步
+     * （那需要一份真实的客户端 jar），但「摘要里有没有那几行」必须能在不起游戏的情况下验。这与
+     * {@link #seamedRun} 的包内可见同一个理由：验的是事实，不是推断。
+     */
+    static void launch(
+            List<String> gameArgs,
+            Path hostJar,
+            Path mappings,
+            List<Path> libraries,
+            List<Path> modJars,
+            Consumer<String> out)
+            throws LaunchRefused, IOException {
         IntermediaryNames names = IntermediaryNames.load(mappings, hostJar);
         Map<String, byte[]> hostClasses = RemappedGameClasses.prepare(HostClassLoader.readClasses(hostJar), names).allBytes();
         // 注入的类表 = 宿主字节 + 库字节：帧计算要解析父链，而 netty、brigadier、datafixerupper
@@ -150,7 +168,8 @@ public final class HostLauncher {
             jarsByFileName.put(modJar.getFileName().toString(), modJar);
         }
         InjectionWiring.Applied injection = InjectionWiring.apply(planned.mods(), jarsByFileName, classTable);
-        reportInjection(injection, classTable.size(), hostClasses.size(), libraries.size(), System.out::println);
+        HostClassLoader.reportNamespaceOwnership(out);
+        reportInjection(injection, classTable.size(), hostClasses.size(), libraries.size(), out);
 
         HostClassLoader loader;
         try {
@@ -200,9 +219,9 @@ public final class HostLauncher {
                 modLoaders,
                 invoker,
                 injection.bootstrapHook(),
-                () -> ensureBootstrappedBeforeMain(loader, injection.bootstrapHook()),
+                () -> ensureBootstrappedBeforeMain(loader, injection.bootstrapHook(), out),
                 () -> invokeMain(main, gameArgs),
-                System.out::println);
+                out);
     }
 
     /**
@@ -330,8 +349,8 @@ public final class HostLauncher {
      * <p>只有 ② 没装上时才走到这里。引导类或方法解析不到不是「跳过」，而是拒绝：入口点没有触发点，
      * 继续往下就等于静默不跑入口点，而玩家只会看到模组没生效。
      */
-    private static void ensureBootstrappedBeforeMain(HostClassLoader loader, InjectionWiring.HookStatus hook)
-            throws LaunchRefused {
+    private static void ensureBootstrappedBeforeMain(
+            HostClassLoader loader, InjectionWiring.HookStatus hook, Consumer<String> out) throws LaunchRefused {
         Class<?> bootstrap;
         try {
             bootstrap = Class.forName(BootstrapHook.TARGET_CLASS, false, loader);
@@ -348,7 +367,7 @@ public final class HostLauncher {
                             + BootstrapHook.BOOT_STRAP_DESCRIPTOR + ": " + absent, absent);
         }
         try {
-            PendingEntrypoints.bootstrapBeforeMain(() -> invokeBootStrap(bootStrap), hook, System.out::println);
+            PendingEntrypoints.bootstrapBeforeMain(() -> invokeBootStrap(bootStrap), hook, out);
         } catch (IllegalStateException failed) {
             // 受检异常穿不过 Runnable，invokeBootStrap 已按码包成 IllegalStateException；这里折成接缝拒绝记录。
             throw new LaunchRefused(BOOTSTRAP_FALLBACK_THREW, failed.getMessage(), failed.getCause());

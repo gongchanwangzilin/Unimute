@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
+import java.util.function.Consumer;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
@@ -82,6 +83,26 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
     static final List<String> EXCLUSIVE_PREFIXES = List.of(
             "net/minecraft/", "com/mojang/", "net/fabricmc/", "net/minecraftforge/", "org/spongepowered/",
             BUILTIN_PACKAGE);
+
+    /**
+     * 只存在于库 jar 的 {@code com.mojang} 前缀（内部名形态）：启动摘要里逐条报出「归宿主命名空间」的那四个。
+     *
+     * <p>为什么单独列出来而不是只留 {@code com/mojang/}：客户端 jar 自带 {@code com.mojang.blaze3d}、
+     * {@code com.mojang.realmsclient}，而 brigadier、datafixerupper（serialization + datafixers）、authlib
+     * 只在 {@code libraries/} 里。同一个 package 前缀下两种来源正是「同包混源」的形状，因此它们同样由本加载器
+     * 读字节、自己 define。这份清单是摘要行的唯一来源，人手抄一份到日志格式里就是第二份真值。
+     */
+    static final List<String> HOST_NAMESPACE_LIBRARY_PREFIXES = List.of(
+            "com/mojang/brigadier/",
+            "com/mojang/serialization/",
+            "com/mojang/datafixers/",
+            "com/mojang/authlib/");
+
+    /** 归属行的 {@code owner=} 取值：这些前缀的定义权在宿主加载器，不在父层。 */
+    static final String HOST_NAMESPACE_OWNER = "HOST";
+
+    /** 归属行的 {@code reason=} 取值：一句话说清为什么必须独占。 */
+    static final String HOST_NAMESPACE_REASON = "单一定义避免同包混源";
 
     /** 平台包：JDK 自己的类，必须委派父加载器，不参与「须由我们定义」那一栏。 */
     static final List<String> PLATFORM_PREFIXES = List.of("java/", "javax/", "jdk/", "sun/", "com/sun/");
@@ -226,6 +247,32 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
             return true;
         }
         return findResource(internal + ".class") != null;
+    }
+
+    /**
+     * 命名空间归属行：{@code prefixes=… owner=HOST reason=…}，前缀与理由都取自上面那几个常量。
+     *
+     * <p>为什么这条事实要进启动摘要：{@code com.mojang.brigadier} 这类类在真实启动里曾经由库加载器定义，
+     * 而 {@code com.mojang.blaze3d} 由我们定义——同一个 package 两种来源的后果是 JVM 的
+     * {@code signer information does not match}。把「这些前缀归谁」打成一行，后面看到同一个类有第二份定义时，
+     * 日志里已经有对照面，不必回放加载过程。两个入口（{@code LoaderMain.runHost} 与 {@code HostLauncher.launch}）
+     * 打同一行：两条启动路径的摘要要能被同一个解析器读。
+     */
+    static String namespaceOwnedLine() {
+        StringBuilder prefixes = new StringBuilder();
+        for (String prefix : HOST_NAMESPACE_LIBRARY_PREFIXES) {
+            if (prefixes.length() > 0) {
+                prefixes.append(',');
+            }
+            prefixes.append(prefix.substring(0, prefix.length() - 1).replace('/', '.'));
+        }
+        return "host-namespace-owned prefixes=" + prefixes + " owner=" + HOST_NAMESPACE_OWNER
+                + " reason=" + HOST_NAMESPACE_REASON;
+    }
+
+    /** 把归属行写到报告落点：生产是 {@code System.out}，夹具收进列表。 */
+    static void reportNamespaceOwnership(Consumer<String> out) {
+        out.accept(namespaceOwnedLine());
     }
 
     /**

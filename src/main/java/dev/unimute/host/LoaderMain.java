@@ -704,6 +704,7 @@ public final class LoaderMain {
                 classTable.putIfAbsent(entry.getKey(), entry.getValue());
             }
         }
+        HostClassLoader.reportNamespaceOwnership(out::println);
         out.println("injection-class-table " + classTable.size() + " (host=" + hostClasses.size()
                 + " libraries=" + libraries.size() + ")");
         InjectionWiring.Applied injection = InjectionWiring.apply(mods, jarsByFileName, classTable);

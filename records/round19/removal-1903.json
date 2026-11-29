@@ -1,0 +1,17 @@
+{
+  "recordType": "REMOVAL",
+  "recordId": "REM-1903",
+  "round": 19,
+  "removed": [
+    {
+      "path": "records/round19/removal-1901.json",
+      "sha256": "31b035a877b18aa3122b0dba3eb62a14ba1fd6ddf73f74c4dd128af03f8e6d75",
+      "reason": "这条删除记录自己不合规：缺 recordType 与 recordId，且逐条缺 schema 要求的 reason，RealRecordsTest#everyRealDecisionRecordValidates 直接拒绝它。它原本记的事实完整承接在这里：L5 da965adb 删掉五个源码解析器，连带删除三条解析器测试——src/test/java/dev/unimute/adapt/client/ClientAdapterTest.java（sha256 7499d9e1624b6e892bcb2bc6a896d9eec4a6c322c3e8b32f0e880593913b5e27）、src/test/java/dev/unimute/adapt/event/EventSubscriptionParserTest.java（sha256 9ee76f5b997c72974aece1eda3bc32eb1e831810417e22af813e7e4e4e0f40e8）、src/test/java/dev/unimute/adapt/registry/RegistryCallParserTest.java（sha256 ffbb4f56374c191365758a6bee30b74ee949289f96120eb98883abc349608942）——产品路径已改走类文件扫描，AST 解析器成死码。那三个测试文件早已不在冻结清单里，不需要重新声明删除。"
+    },
+    {
+      "path": "records/round19/removal-1902.json",
+      "sha256": "564fd64dff8065b9aebf3030f93dabc20e2e36e0ebfd0ea288223afa13e40384",
+      "reason": "这条删除记录在根上带了 schema 未声明的键 reason（removal.schema.json 顶层只允许 recordType/recordId/round/removed，additionalProperties=false），RealRecordsTest 拒绝它。按 records/** 只增不改（零例外），历史文件不能就地改，所以由本条重新陈述同一事实：L5 0f603f85 收缩宿主自造的加载报告浮层，LoadReportScreen → ScreenSupport（只剩屏幕装配公共件），对应冻结用例 LoadReportScreenBytesTest 改名为 ScreenViewBytesTest（判据从「报告屏字节」改为「屏幕正文渲染字节」，改名不减覆盖）；被删文件 src/test/java/dev/unimute/host/LoadReportScreenBytesTest.java，sha256 f9d60e0529f522c7d831016ae5fee2e66ac92773004c7569460c2c82c3ec56c2，随被测类改名，新文件承接同一覆盖。用户口径是「UI 在游戏本体上改得有些过」，报告改由启动摘要与 unimute-report.json 出口，宿主不再弹自己的屏。"
+    }
+  ]
+}

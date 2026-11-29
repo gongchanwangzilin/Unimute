@@ -51,6 +51,15 @@ public final class LedgerCodes {
     /** 可选目标缺席（{@code required=false}）：按上游语义继续，留一条痕供玩家知情。 */
     public static final String SKIPPED_OPTIONAL_TARGET = "SKIPPED_OPTIONAL_TARGET";
 
+    /**
+     * 注入点/参数选择器解析出来了，但那个写法的处理我们还没实现：声明没生效。
+     *
+     * <p>来源是 {@code ArgParseResult.Accepted.gaps()}——它现在**零消费方**，于是那批「模组加载了、
+     * 但声明的参数没有生效」在启动摘要里一个字都不出现，正是我们禁止的「静默少做」。
+     * 它是台账码：一条注入点没按原样执行，制品照常加载，不参与判决。
+     */
+    public static final String ARG_SELECTOR_UNIMPLEMENTED = "ARG_SELECTOR_UNIMPLEMENTED";
+
     /** 处理器方法在混入类里不存在，注入无从落地。 */
     public static final String HANDLER_ABSENT = "HANDLER_ABSENT";
 
@@ -82,6 +91,7 @@ public final class LedgerCodes {
         map.put(TARGET_CLASS_ABSENT, "目标类不在宿主里");
         map.put(TARGET_PROVIDED_BY_PLATFORM, "目标由平台提供，我们不注入");
         map.put(SKIPPED_OPTIONAL_TARGET, "可选目标缺席，按上游语义跳过");
+        map.put(ARG_SELECTOR_UNIMPLEMENTED, "参数选择器写法未实现，这条声明没生效");
         map.put(HANDLER_ABSENT, "处理器方法不存在");
         map.put(HANDLER_OWNER_UNAVAILABLE, "处理器 owner 类拿不到");
         map.put(OVERWRITE_TARGET_ALREADY_REPLACED, "同一落点已被另一条计划写过");

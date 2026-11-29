@@ -59,16 +59,31 @@ final class ArtifactSources {
      * @param artifactName UMIR \u58f0\u660e\u7684\u5236\u54c1\u540d\uff08\u53ef\u80fd\u662f\u590d\u5408\u540d\uff09
      * @return \u53ef\u8bfb\u6e90\uff1b\u9876\u5c42 jar \u4e0d\u5728\u3001\u6216\u5d4c\u5957\u5c42\u8bfb\u4e0d\u51fa\u6765\u65f6\u4e3a\u7a7a
      */
+    /**
+     * 读不出来时的唯一出口：**打一行带码的缺口再返回空**，绝不静默。
+     *
+     * <p>为什么不能只 {@code return Optional.empty()}：那条守卫会让
+     * 「我们拿不到这件的字节」在日志里一个字都不出现，
+     * 而那个形态与「这件制品里本来就没有声明」长得一模一样。
+     *
+     * @param artifactName UMIR 声明的制品名（可能是 {@code a.jar!/b.jar} 复合名）
+     * @param detail 具体是哪一层、为什么读不出来
+     */
+    private static Optional<Source> requirePresent(String artifactName, String detail) {
+        System.out.println(InjectionWiring.ARTIFACT_UNRESOLVED + " artifact=" + artifactName + "：" + detail);
+        return Optional.empty();
+    }
+
     static Optional<Source> resolve(Map<String, Path> jarsByFileName, String artifactName) {
         Optional<Path> outer = outerPath(jarsByFileName, artifactName);
         if (outer.isEmpty()) {
-            return Optional.empty();
+            return requirePresent(artifactName, "顶层 jar 不在路径表里");
         }
         byte[] jar;
         try {
             jar = Files.readAllBytes(outer.get());
         } catch (IOException unreadable) {
-            return Optional.empty();
+            return requirePresent(artifactName, "顶层 jar 读不出来: " + unreadable.getMessage());
         }
         List<byte[]> layers = new ArrayList<>();
         layers.add(jar);
@@ -80,7 +95,8 @@ final class ArtifactSources {
             rest = cut < 0 ? "" : rest.substring(cut);
             Optional<byte[]> nested = readEntry(layers.get(layers.size() - 1), entry);
             if (nested.isEmpty() || layers.size() > MAX_DEPTH) {
-                return Optional.empty();
+                return requirePresent(artifactName, "嵌套层读不出来: "
+                        + entry + " depth=" + layers.size() + " maxDepth=" + MAX_DEPTH);
             }
             layers.add(nested.get());
         }

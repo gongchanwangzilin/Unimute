@@ -6,6 +6,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import org.objectweb.asm.AnnotationVisitor;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.MethodVisitor;
@@ -115,11 +116,19 @@ public final class HandlerTable implements HandlerLookup {
             return new MethodVisitor(Opcodes.ASM9) {
                 private final Set<Integer> coerced = new LinkedHashSet<>();
 
+                /**
+                 * 只登记「第几个形参上有 {@code @Coerce}」，不往下读注解内容：那条内容本层用不到。
+                 *
+                 * <p>返回 {@code null} 是 ASM 的约定——{@code null} 表示调用方不需要回调，
+                 * 不是丢数据（弃权白名单第一类）。这个形参注解本身没有成员需要读。
+                 */
                 @Override
-                public void visitParameterAnnotation(int parameter, String annotationDescriptor, boolean visible) {
+                public AnnotationVisitor visitParameterAnnotation(
+                        int parameter, String annotationDescriptor, boolean visible) {
                     if (COERCE.equals(annotationDescriptor)) {
                         coerced.add(parameter);
                     }
+                    return null;
                 }
 
                 @Override

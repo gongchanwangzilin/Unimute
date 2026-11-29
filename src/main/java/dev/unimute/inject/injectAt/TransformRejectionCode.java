@@ -63,9 +63,6 @@ public enum TransformRejectionCode {
     /** {@code @Slice} 的区间下界落在上界之后（区间大小为负）。 */
     SLICE_REVERSED,
 
-    /** {@code ordinal} 超出实际命中数。 */
-    ORDINAL_OUT_OF_RANGE,
-
     /**
      * 改写后的字节码没过 ASM 的分析式校验器：栈形状、局部变量槽或帧与改写后的指令不符。
      *
@@ -105,9 +102,6 @@ public enum TransformRejectionCode {
 
     /** 重算栈帧时需要公共父类，但这批类型里有解析不到的（不在本 JVM 的类路径上）：宁可拒绝也不编一个父类。 */
     FRAME_HIERARCHY_UNRESOLVED,
-
-    /** {@code @At.shift} 把注入点移出了方法体：匹配到了，但移动后的位置没有指令。 */
-    AT_SHIFT_OUT_OF_RANGE,
 
     /** {@code cancellable} 用在了有返回值的方法上：短路要返回 {@code CallbackInfoReturnable} 的默认值，本变换器还没做。 */
     CANCELLABLE_RETURN_VALUE_UNSUPPORTED,

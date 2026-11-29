@@ -318,10 +318,11 @@ public final class LoaderMain {
                 .thenComparing(row -> row[2])
                 .thenComparing(row -> row[1]));
         StringBuilder body = new StringBuilder();
+        char tab = (char) 9;
+        char newline = (char) 10;
         for (String[] row : rows) {
-            body.append(row[0]).append('\t').append(row[1]).append('\t').append(row[2]).append('\t')
-                    .append(row[3]).append('
-');
+            body.append(row[0]).append(tab).append(row[1]).append(tab).append(row[2]).append(tab);
+            body.append(row[3]).append(newline);
         }
         String header = "dump-unmapped entries=" + rows.size() + " artifact=" + artifact
                 + (clauses.isEmpty() ? "" : " clauses=" + String.join(",", clauses));

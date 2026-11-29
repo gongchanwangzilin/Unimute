@@ -346,13 +346,15 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      */
     private static void requireVerifiedIndex(Path jar) throws IOException {
         Optional<Map<String, String>> claimed = HostIndexJarBuilder.provenanceIfPresent(jar);
-        if (claimed.isEmpty()) {
-            return;
-        }
-        try {
-            HostIndexJarBuilder.verifyProvenance(jar);
-        } catch (IllegalStateException mismatch) {
-            throw new HostIndexProvenanceMismatch(indexMismatchRefusal(jar, claimed.get()), mismatch);
+        // 「没有清单」不是放弃，而是这类建源本来就没有指纹可核对（原始客户端 jar），
+        // 它由归因行里的 provenance=none 如实说出来。核对整段放进「有清单」那一支，
+        // 「守卫 + return」在静态检查里与静默降级长得一样，读的人分不出两者。
+        if (claimed.isPresent()) {
+            try {
+                HostIndexJarBuilder.verifyProvenance(jar);
+            } catch (IllegalStateException mismatch) {
+                throw new HostIndexProvenanceMismatch(indexMismatchRefusal(jar, claimed.get()), mismatch);
+            }
         }
     }
 
@@ -1288,12 +1290,14 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      * @return 空表示成员表可核对、可以下否定结论；有值是一句「为什么无法区分」的原话，写进拒绝理由
      */
     private Optional<String> memberTableUnread(String className, String memberText) {
-        Optional<HostClassIndex.ClassFacts> facts = factsOf(className);
-        if (facts.isEmpty()) {
-            // 类自己不在索引里另有判决路径（CLASS_UNRESOLVED），不由这里承担。
-            return Optional.empty();
-        }
-        HostClassIndex.ClassFacts declared = facts.get();
+        // 类自己不在索引里另有判决路径（CLASS_UNRESOLVED），不由这里承担——所以「没取到类事实」
+        // 就是这一层没有话说，走 flatMap 而不是「守卫 + 返回空」，让这条事实只在一个位置露面。
+        return factsOf(className).flatMap(declared -> unreadMemberTable(declared, className, memberText));
+    }
+
+    /** {@link #memberTableUnread} 的后半段：拿到类事实之后才判得了的两条。 */
+    private Optional<String> unreadMemberTable(
+            HostClassIndex.ClassFacts declared, String className, String memberText) {
         if (!declared.isInterface() && declared.methods().isEmpty()) {
             return Optional.of("索引里 " + className + " 的方法表是空的——具体类的 class 文件至少有 <init>，"
                     + "零方法说明这份索引没读到它的成员表");

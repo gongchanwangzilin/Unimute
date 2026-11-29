@@ -164,9 +164,11 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     public static JarInjectionTargetRegistry fromHostJarWithProjections(
             Path hostJar, Path mojmapMappings, Path intermediaryMappings, Path srgMappings)
             throws IOException {
+        // 三侧联结：SRG 既进注册表（类级 SRG 选择器），也进投影（成员级的第三种拼写）。
+        // 只给注册表不给投影时，Forge 制品的成员选择器仍会被记成缺口——那是半接线。
         return new JarInjectionTargetRegistry(
                 HostClassIndex.ofJar(hostJar),
-                HostMemberProjection.fromMappings(mojmapMappings, intermediaryMappings),
+                HostMemberProjection.fromMappings(mojmapMappings, intermediaryMappings, srgMappings),
                 HostSrgMappings.fromTsrg(srgMappings),
                 AccessWidenerView.empty());
     }

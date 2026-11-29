@@ -123,6 +123,14 @@ public final class HostMemberProjection {
 
     private final HostNameMappings toMojmapSide;
     private final HostNameMappings toIntermediarySide;
+    /**
+     * SRG 这一侧（{@code m_117118_} / {@code f_12345_}）：同一个条目的第三种拼写，不是第四张表。
+     *
+     * <p>Forge 侧 refmap 的值就是 SRG 形（键是 mojmap 全称）。不接这一侧，20 件 Forge 制品的注入目标
+     * 一条都进不了计划——那是我们的债，不是模组写错。
+     */
+    private final Optional<HostSrgMappings> srgNames;
+
     private final String mojmapNamespace;
     private final String intermediaryNamespace;
     private final Map<Key, Key> mojmapToIntermediary;
@@ -140,7 +148,8 @@ public final class HostMemberProjection {
             Map<NameKey, Set<String>> nameOnlyToIntermediary,
             Map<NameKey, Set<String>> nameOnlyToMojmap,
             int unjoinedCount,
-            Set<String> unjoinedEntries) {
+            Set<String> unjoinedEntries,
+            Optional<HostSrgMappings> srgNames) {
         this.toMojmapSide = mojmapSide;
         this.toIntermediarySide = intermediarySide;
         this.mojmapNamespace = mojmapSide.namespace();
@@ -151,6 +160,7 @@ public final class HostMemberProjection {
         this.nameOnlyToMojmap = Map.copyOf(nameOnlyToMojmap);
         this.unjoinedCount = unjoinedCount;
         this.unjoinedEntries = Collections.unmodifiableSet(new TreeSet<>(unjoinedEntries));
+        this.srgNames = srgNames;
     }
 
     /**
@@ -174,12 +184,36 @@ public final class HostMemberProjection {
     }
 
     /**
+     * 带 SRG 一侧的入口：Forge 制品的 refmap 值是 SRG 形，这一侧缺席时那些目标只能记成缺口。
+     *
+     * <p>数据来源（本机已验）：{@code ~/.gradle/caches/forge_gradle/minecraft_user_repo/de/oceanlabs/mcp/
+     * mcp_config/<版本>/srg_to_official_<mc>.tsrg}——tsrg2，7436 类 / 80654 个成员（49651 方法 + 31003 字段）。
+     */
+    public static HostMemberProjection fromMappings(
+            Path mojmapMappings, Path intermediaryMappings, Path srgMappings) throws IOException {
+        Objects.requireNonNull(srgMappings, "SRG 映射文档不得为空");
+        return join(
+                HostNameMappings.fromProguardText(MOJMAP, mojmapMappings),
+                HostNameMappings.fromTinyV2(INTERMEDIARY, intermediaryMappings),
+                Optional.of(HostSrgMappings.fromTsrg(srgMappings)));
+    }
+
+    /**
      * 把两份映射表联结成双向成员投影。
      *
      * @param mojmapSide       混淆 → mojmap 的映射（Mojang {@code client.txt}）
      * @param intermediarySide 混淆 → intermediary 的映射（Fabric Tiny v2）
      */
     public static HostMemberProjection join(HostNameMappings mojmapSide, HostNameMappings intermediarySide) {
+        return join(mojmapSide, intermediarySide, Optional.empty());
+    }
+
+    /** 三侧联结：mojmap / intermediary / SRG（SRG 一侧可以缺席，缺席时行为与两侧联结一致）。 */
+    public static HostMemberProjection join(
+            HostNameMappings mojmapSide,
+            HostNameMappings intermediarySide,
+            Optional<HostSrgMappings> srgNames) {
+        Objects.requireNonNull(srgNames, "SRG 槽位不得为空，没有 SRG 表用 Optional.empty()");
         Objects.requireNonNull(mojmapSide, "mojmap 侧映射不得为空");
         Objects.requireNonNull(intermediarySide, "intermediary 侧映射不得为空");
         if (mojmapSide.namespace().equals(intermediarySide.namespace())) {
@@ -225,7 +259,8 @@ public final class HostMemberProjection {
                 forwardNames,
                 backwardNames,
                 unjoined,
-                unjoinedEntries);
+                unjoinedEntries,
+                srgNames);
     }
 
     private static void collect(Map<NameKey, Set<String>> sink, NameKey key, String name) {
@@ -371,6 +406,23 @@ public final class HostMemberProjection {
                 targetNamespace.equals(mojmapNamespace) ? intermediaryNamespace : mojmapNamespace, className);
     }
 
+    /**
+     * SRG 形成员名（{@code m_117118_} / {@code f_12345_}）换成官方名：同一个成员的第三种拼写。
+     *
+     * <p>只在唯一命中时换。一条都对不上、或同一个 SRG 名对应多个官方名时原样返回——
+     * 那种情况由下游既有的码回答（不是「不存在」，是「这张表没覆盖/不唯一」）。
+     */
+    private String srgSpelling(String className, String member) {
+        if (!HostSrgMappings.looksSrg(member)) {
+            return member;
+        }
+        return srgNames
+                .map(names -> names.officialCandidates(className.replace('/', '.'), member))
+                .filter(candidates -> candidates.size() == 1)
+                .map(candidates -> candidates.get(0))
+                .orElse(member);
+    }
+
     /** 类名与成员名在同一命名空间的解析。 */
     public Resolution resolve(HostClassIndex index, String fromNamespace, String className, String member) {
         return resolve(index, fromNamespace, fromNamespace, className, member);
@@ -405,6 +457,7 @@ public final class HostMemberProjection {
         }
         requireNamespace(classNamespace);
         requireNamespace(memberNamespace);
+        member = srgSpelling(className, member.trim());
         String mojmapClass = projectClassTo(mojmapNamespace, className);
         String dotted = mojmapClass.replace('/', '.');
 

@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.46",
+  "frozenVersion" : "1.2.47",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "CLS-006 归档：新增 2 项、变更 5 项、移除 0 项——合并 L2（layer/L2-convert @ 9cc8c24）与 L1 判据批次。新增 src/test/java/dev/unimute/convert/ManifestMixinConfigsTest.java（manifest MixinConfigs 与 [[mixins]] 合并去重）、src/test/java/dev/unimute/convert/NestedJarTest.java（嵌套 jar 展开共用外层配额）；变更 src/test/java/dev/unimute/convert/SourceJarLimitsTest.java（非 zip 从「零条目」改为 ARTIFACT_UNREADABLE，属行为变更导致的断言更新）、src/test/java/dev/unimute/convert/RealArtifactTest.java、src/test/java/dev/unimute/host/T1TailsProductionTest.java（配额常量改回主线画像、归因改 LOADER_DEFECT）、schema/umir-v1.schema.json（新增 MixinClass.optional/shadowMembers、Mod.accessWideners/ignoredKeys、Entrypoint.methodReference 五个槽位）、src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（能力缺口码扩到 15 个，独立清单同步）。",
-    "added" : [ "src/test/java/dev/unimute/convert/ManifestMixinConfigsTest.java", "src/test/java/dev/unimute/convert/NestedJarTest.java" ],
-    "changed" : [ "schema/umir-v1.schema.json（3591ec38fd576ab998388ffd3b3723a7aa5969c2d972222571c4fe24ca5add4a → 39dcdbd9c6f23dde8bb090d215cfaa8df366e1ee22149b9e82ec71a0054533d2）", "src/test/java/dev/unimute/convert/RealArtifactTest.java（f7981231d82076bf227b3e84887dd6b304809360ad758303cc80acaad7eca108 → f33aa58adcc812fc358be5917d7b68e6237899ff43415b1e00725905fe3e0579）", "src/test/java/dev/unimute/convert/SourceJarLimitsTest.java（7e15992a06df4e28ca1e6c4d209c29455874ec31212965482b13e94430e10479 → 15f02bf07af1de929cbf463ae1239484497e4e6b59dca3620dc91a6359ed99c9）", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（d4831a7439cce3458afdaf58d0a8cfc95be9e41fd45be4b4a4c802267fef9178 → cdf8703ea55c4706d7f01e5b581abda5b2b324594837dbd071ac14233586a043）", "src/test/java/dev/unimute/host/T1TailsProductionTest.java（aceda45c139c3bb4d54c3fcfa9fd90e3a599328f3c2750f6046104d0879bdf1e → 27f703623b225d655bab30d38dd831c8ba8adcdccc2a917000f46994caeeb4aa）" ],
+    "reason" : "CLS-006 归档：新增 0 项、变更 1 项、移除 0 项——变更 schema/umir-v1.schema.json：把 Mod.accessWideners 从「只记账的 entry 列表」改成生效字段（逐条 declarations 带 modifier ACCESSIBLE/EXTENDABLE/MUTABLE、kind CLASS/METHOD/FIELD、target），理由是按 L3 实测 1.20.1 语料 12 个 AW 文件 258 行全部可消化，AW 属映射问题而非能力缺口；其余四个槽位（MixinClass.optional、MixinClass.shadowMembers、Mod.ignoredKeys、Entrypoint.methodReference）是承载字段，带下去给 L4/L5 使用，不自行生效。docs/ir-spec-v1.md 字段表同步。",
+    "added" : [ ],
+    "changed" : [ "schema/umir-v1.schema.json（39dcdbd9c6f23dde8bb090d215cfaa8df366e1ee22149b9e82ec71a0054533d2 → ca4e1f38154d0b4e58a8312b39d458ee1beb0336628d36eb1dbefb64a40b119a）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -142,6 +142,11 @@
     "reason" : "CLS-006 归档：新增 2 项、变更 5 项、移除 0 项——合并 L2（layer/L2-convert @ 9cc8c24）与 L1 判据批次。新增 src/test/java/dev/unimute/convert/ManifestMixinConfigsTest.java（manifest MixinConfigs 与 [[mixins]] 合并去重）、src/test/java/dev/unimute/convert/NestedJarTest.java（嵌套 jar 展开共用外层配额）；变更 src/test/java/dev/unimute/convert/SourceJarLimitsTest.java（非 zip 从「零条目」改为 ARTIFACT_UNREADABLE，属行为变更导致的断言更新）、src/test/java/dev/unimute/convert/RealArtifactTest.java、src/test/java/dev/unimute/host/T1TailsProductionTest.java（配额常量改回主线画像、归因改 LOADER_DEFECT）、schema/umir-v1.schema.json（新增 MixinClass.optional/shadowMembers、Mod.accessWideners/ignoredKeys、Entrypoint.methodReference 五个槽位）、src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（能力缺口码扩到 15 个，独立清单同步）。",
     "added" : [ "src/test/java/dev/unimute/convert/ManifestMixinConfigsTest.java", "src/test/java/dev/unimute/convert/NestedJarTest.java" ],
     "changed" : [ "schema/umir-v1.schema.json（3591ec38fd576ab998388ffd3b3723a7aa5969c2d972222571c4fe24ca5add4a → 39dcdbd9c6f23dde8bb090d215cfaa8df366e1ee22149b9e82ec71a0054533d2）", "src/test/java/dev/unimute/convert/RealArtifactTest.java（f7981231d82076bf227b3e84887dd6b304809360ad758303cc80acaad7eca108 → f33aa58adcc812fc358be5917d7b68e6237899ff43415b1e00725905fe3e0579）", "src/test/java/dev/unimute/convert/SourceJarLimitsTest.java（7e15992a06df4e28ca1e6c4d209c29455874ec31212965482b13e94430e10479 → 15f02bf07af1de929cbf463ae1239484497e4e6b59dca3620dc91a6359ed99c9）", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（d4831a7439cce3458afdaf58d0a8cfc95be9e41fd45be4b4a4c802267fef9178 → cdf8703ea55c4706d7f01e5b581abda5b2b324594837dbd071ac14233586a043）", "src/test/java/dev/unimute/host/T1TailsProductionTest.java（aceda45c139c3bb4d54c3fcfa9fd90e3a599328f3c2750f6046104d0879bdf1e → 27f703623b225d655bab30d38dd831c8ba8adcdccc2a917000f46994caeeb4aa）" ],
+    "removed" : [ ]
+  }, {
+    "reason" : "CLS-006 归档：新增 0 项、变更 1 项、移除 0 项——变更 schema/umir-v1.schema.json：把 Mod.accessWideners 从「只记账的 entry 列表」改成生效字段（逐条 declarations 带 modifier ACCESSIBLE/EXTENDABLE/MUTABLE、kind CLASS/METHOD/FIELD、target），理由是按 L3 实测 1.20.1 语料 12 个 AW 文件 258 行全部可消化，AW 属映射问题而非能力缺口；其余四个槽位（MixinClass.optional、MixinClass.shadowMembers、Mod.ignoredKeys、Entrypoint.methodReference）是承载字段，带下去给 L4/L5 使用，不自行生效。docs/ir-spec-v1.md 字段表同步。",
+    "added" : [ ],
+    "changed" : [ "schema/umir-v1.schema.json（39dcdbd9c6f23dde8bb090d215cfaa8df366e1ee22149b9e82ec71a0054533d2 → ca4e1f38154d0b4e58a8312b39d458ee1beb0336628d36eb1dbefb64a40b119a）" ],
     "removed" : [ ]
   } ],
   "testMethods" : {
@@ -356,7 +361,7 @@
     "sha256" : "139a6cc211010306fc9fe207adfab2a32232af6d90e71e3ecc7cdddc3dcb44b6"
   }, {
     "path" : "schema/umir-v1.schema.json",
-    "sha256" : "39dcdbd9c6f23dde8bb090d215cfaa8df366e1ee22149b9e82ec71a0054533d2"
+    "sha256" : "ca4e1f38154d0b4e58a8312b39d458ee1beb0336628d36eb1dbefb64a40b119a"
   }, {
     "path" : "src/main/java/dev/unimute/contract/Clause.java",
     "sha256" : "50ebe2e6c9b5be209386928a3f1c9cf44fbebe40f7eadf05ed4c385e38fdf1dd"

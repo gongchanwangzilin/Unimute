@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "5d1d9f673abd9fc21eb3038125383ed484675dd8fe204b2b94ddb9b3ea01775f",
+  "sha256" : "810b53b9c80e99e4fb8a6ce7a81fbb2ddfb3f2a3620e9d3115c0ea2f00fee77f",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "CLS-006 归档：新增 2 项、变更 5 项、移除 0 项——合并 L2（layer/L2-convert @ 9cc8c24）与 L1 判据批次。新增 src/test/java/dev/unimute/convert/ManifestMixinConfigsTest.java（manifest MixinConfigs 与 [[mixins]] 合并去重）、src/test/java/dev/unimute/convert/NestedJarTest.java（嵌套 jar 展开共用外层配额）；变更 src/test/java/dev/unimute/convert/SourceJarLimitsTest.java（非 zip 从「零条目」改为 ARTIFACT_UNREADABLE，属行为变更导致的断言更新）、src/test/java/dev/unimute/convert/RealArtifactTest.java、src/test/java/dev/unimute/host/T1TailsProductionTest.java（配额常量改回主线画像、归因改 LOADER_DEFECT）、schema/umir-v1.schema.json（新增 MixinClass.optional/shadowMembers、Mod.accessWideners/ignoredKeys、Entrypoint.methodReference 五个槽位）、src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（能力缺口码扩到 15 个，独立清单同步）。",
-  "chainVersion" : "1.2.46"
+  "lastChangeReason" : "CLS-006 归档：新增 0 项、变更 1 项、移除 0 项——变更 schema/umir-v1.schema.json：把 Mod.accessWideners 从「只记账的 entry 列表」改成生效字段（逐条 declarations 带 modifier ACCESSIBLE/EXTENDABLE/MUTABLE、kind CLASS/METHOD/FIELD、target），理由是按 L3 实测 1.20.1 语料 12 个 AW 文件 258 行全部可消化，AW 属映射问题而非能力缺口；其余四个槽位（MixinClass.optional、MixinClass.shadowMembers、Mod.ignoredKeys、Entrypoint.methodReference）是承载字段，带下去给 L4/L5 使用，不自行生效。docs/ir-spec-v1.md 字段表同步。",
+  "chainVersion" : "1.2.47"
 }

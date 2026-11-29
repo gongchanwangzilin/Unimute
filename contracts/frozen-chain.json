@@ -190,5 +190,15 @@
     "parentCommit" : "c4020375e52f576f12527ebb3937f1e83bd8dd6c",
     "changed" : [ "schema/umir-v1.schema.json", "src/test/java/dev/unimute/convert/ManifestMixinConfigsTest.java", "src/test/java/dev/unimute/convert/NestedJarTest.java", "src/test/java/dev/unimute/convert/RealArtifactTest.java", "src/test/java/dev/unimute/convert/SourceJarLimitsTest.java", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/host/T1TailsProductionTest.java" ],
     "reason" : "CLS-006 归档：新增 2 项、变更 5 项、移除 0 项——合并 L2（layer/L2-convert @ 9cc8c24）与 L1 判据批次。新增 src/test/java/dev/unimute/convert/ManifestMixinConfigsTest.java（manifest MixinConfigs 与 [[mixins]] 合并去重）、src/test/java/dev/unimute/convert/NestedJarTest.java（嵌套 jar 展开共用外层配额）；变更 src/test/java/dev/unimute/convert/SourceJarLimitsTest.java（非 zip 从「零条目」改为 ARTIFACT_UNREADABLE，属行为变更导致的断言更新）、src/test/java/dev/unimute/convert/RealArtifactTest.java、src/test/java/dev/unimute/host/T1TailsProductionTest.java（配额常量改回主线画像、归因改 LOADER_DEFECT）、schema/umir-v1.schema.json（新增 MixinClass.optional/shadowMembers、Mod.accessWideners/ignoredKeys、Entrypoint.methodReference 五个槽位）、src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（能力缺口码扩到 15 个，独立清单同步）。"
+  }, {
+    "seq" : 20,
+    "version" : "1.2.47",
+    "manifestSha256" : "810b53b9c80e99e4fb8a6ce7a81fbb2ddfb3f2a3620e9d3115c0ea2f00fee77f",
+    "anchorSha256" : "50bf9c956925a526f0e5b1657406621397590b6943d6ecd71db7b0eb5940f7a1",
+    "previousEntrySha256" : "a282aa76cb2bc5fc5380af170e188fcbf7d261ca8f31daf0edc5c0aca15a18ca",
+    "commit" : "8e2d8c4955cc88e9274c85511d35a845d4e7ac79",
+    "parentCommit" : "2ba0731875198f4a9a14a9e1237b586c34b88d40",
+    "changed" : [ "schema/umir-v1.schema.json" ],
+    "reason" : "CLS-006 归档：新增 0 项、变更 1 项、移除 0 项——变更 schema/umir-v1.schema.json：把 Mod.accessWideners 从「只记账的 entry 列表」改成生效字段（逐条 declarations 带 modifier ACCESSIBLE/EXTENDABLE/MUTABLE、kind CLASS/METHOD/FIELD、target），理由是按 L3 实测 1.20.1 语料 12 个 AW 文件 258 行全部可消化，AW 属映射问题而非能力缺口；其余四个槽位（MixinClass.optional、MixinClass.shadowMembers、Mod.ignoredKeys、Entrypoint.methodReference）是承载字段，带下去给 L4/L5 使用，不自行生效。docs/ir-spec-v1.md 字段表同步。"
   } ]
 }

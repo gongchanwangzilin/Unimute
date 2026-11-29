@@ -34,11 +34,14 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
 
     private final String modId;
     private final Path jar;
+    /** 这个加载器服务哪些类、每类字节是什么：**唯一一份**，由 {@link LoadClassSet} 持有。 */
+    private final LoadClassSet classes;
 
-    private ModClassLoader(String modId, Path jar, ClassLoader parent) throws IOException {
+    private ModClassLoader(String modId, Path jar, ClassLoader parent, LoadClassSet classes) throws IOException {
         super("mod:" + modId, new URL[] {jar.toUri().toURL()}, parent);
         this.modId = modId;
         this.jar = jar;
+        this.classes = classes;
     }
 
     /**
@@ -53,7 +56,23 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
         if (!jar.toFile().isFile()) {
             throw new IOException("模组制品不存在或不是普通文件: " + jar.getFileName());
         }
-        return new ModClassLoader(modId, jar, parent);
+        return new ModClassLoader(modId, jar, parent, LoadClassSet.ofJar(jar));
+    }
+
+    /**
+     * 用调用方已经建好的类集合打开加载器：生产路径要把 {@link LoaderPipeline} 建的那一份交进来，
+     * 这样「注入看得见的类」与「加载器能定义的类」是同一个集合，而不是各取一次。
+     */
+    public static ModClassLoader open(String modId, Path jar, ClassLoader parent, LoadClassSet classes)
+            throws IOException {
+        Objects.requireNonNull(modId, "modId");
+        Objects.requireNonNull(jar, "jar");
+        Objects.requireNonNull(parent, "parent");
+        Objects.requireNonNull(classes, "classes");
+        if (!jar.toFile().isFile()) {
+            throw new IOException("模组制品不存在或不是普通文件: " + jar.getFileName());
+        }
+        return new ModClassLoader(modId, jar, parent, classes);
     }
 
     public String modId() {
@@ -63,6 +82,29 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
     /** 该模组被装载的制品（只用于诊断，不进入任何可比输出）。 */
     public Path jar() {
         return jar;
+    }
+
+    /**
+     * 这个加载器能服务的**全部**类（内部名，如 {@code net/minecraft/client/Minecraft}）。
+     *
+     * <p>委托给 {@link LoadClassSet#internalNames()}：整集只有一份，就是 pipeline 建的那一份。
+     * 这里不枚举文件——注入与预检必须在任何类被 define 之前就看到整集，从加载器自己拼出来的集合
+     * 会把首轮注入变成「看不见」。
+     */
+    public java.util.Set<String> loadedClassNames() {
+        return classes.internalNames();
+    }
+
+    /**
+     * 这个加载器服务的某个类的字节。
+     *
+     * <p>约定：**查不到返回 {@code null}**（与 {@code ClassLoader#getResourceAsStream} 一族同一风格），
+     * 不抛——调用方要先能问「有没有」。整集里有、却取不到字节是两份视图不一致，{@link LoadClassSet#bytesOf}
+     * 会显式失败；想分辨三种结局用 {@link LoadClassSet#lookup(String)}。
+     */
+    public byte[] classBytesOf(String internalName) {
+        java.util.Objects.requireNonNull(internalName, "internalName");
+        return classes.bytesOf(internalName);
     }
 
     /** 制品内部是否有这个类的字节码条目；回答「类该在制品里却没在」与「宿主没有这个类」的区别。 */

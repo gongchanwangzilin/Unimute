@@ -2,6 +2,7 @@ package dev.unimute.adapt.event;
 
 import dev.unimute.host.HostEvents;
 import dev.unimute.host.HostFailure;
+import dev.unimute.host.HostRunner;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -19,11 +20,21 @@ public final class EventBinder {
 
     private EventBinder() {}
 
-    public record Applied(List<HostEvents.Subscription> subscribed, List<HostFailure> failures) {
+    /** 一次绑定结果：订阅、真的拒绝、以及能力缺口（认不出的订阅形态）。三者含义不同，不许互相折。 */
+    public record Applied(
+            List<HostEvents.Subscription> subscribed,
+            List<HostFailure> failures,
+            List<HostRunner.Gap> gaps) {
 
         public Applied {
             subscribed = List.copyOf(subscribed);
             failures = List.copyOf(failures);
+            gaps = List.copyOf(gaps);
+        }
+
+        /** 只关心订阅与拒绝的老调用点：缺口按空处理。 */
+        public Applied(List<HostEvents.Subscription> subscribed, List<HostFailure> failures) {
+            this(subscribed, failures, List.of());
         }
 
         public boolean clean() {
@@ -42,15 +53,15 @@ public final class EventBinder {
         mods.sort(Comparator.naturalOrder());
         List<HostEvents.Subscription> subscribed = new ArrayList<>();
         List<HostFailure> failures = new ArrayList<>();
+        List<HostRunner.Gap> gaps = new ArrayList<>();
         for (String modId : mods) {
             for (EventScanResult scan : scansByMod.get(modId)) {
                 for (UnmappedEventSubscription unmapped : scan.unmapped()) {
-                    failures.add(HostFailure.refuseLoaderGap(
-                            "event-adapter",
+                    // 认不出的订阅形态是适配面不全（我方债），记缺口继续加载；--strict 下才中止。
+                    gaps.add(new HostRunner.Gap(
                             "EVENT_UNMAPPED",
-                            "CLS-006",
                             modId,
-                            "模组 " + modId + " 的事件订阅无法规范化，拒绝部分加载: " + unmapped.message()));
+                            "事件订阅形态认不出（适配面缺口）: " + unmapped.message()));
                 }
                 for (EventSubscription subscription : scan.subscriptions()) {
                     EventKind kind = EventKind.byKey().get(subscription.eventType());
@@ -80,6 +91,6 @@ public final class EventBinder {
                 .thenComparing(HostEvents.Subscription::modId)
                 .thenComparing(HostEvents.Subscription::callbackClass)
                 .thenComparing(HostEvents.Subscription::callbackMethod));
-        return new Applied(subscribed, failures);
+        return new Applied(subscribed, failures, gaps);
     }
 }

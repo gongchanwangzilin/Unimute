@@ -240,7 +240,8 @@ public final class HostLauncher {
         HostRunner.GameBinding binding;
         try {
             declarations = HostRunner.declarationsOf(planned.mods(), jarsByFileName);
-            binding = HostRunner.bindInGame(planned.mods(), declarations, modLoaders, arguments);
+            binding = HostRunner.bindInGame(planned.mods(), declarations, modLoaders, jarsByFileName,
+                    LoadReportWriter.gameDirOf(gameArgs).orElse(null), arguments);
         } catch (IOException | RuntimeException | LinkageError unusable) {
             throw new LaunchRefused(HOST_LOADER_UNRESOLVED, "游戏内加载期绑定建不起来: " + unusable, unusable);
         }
@@ -267,8 +268,12 @@ public final class HostLauncher {
         // 报告来源在这里登记：标题屏要读的数字与落盘写的是**同一个对象**，两边各算一遍就是
         // 「界面说 0 项、文件里 3 条」的土壤。登记的是来源而不是对象——「入口点执行了几条」
         // 只有跑过引导才成立，所以第一次有人要（画按钮，或落盘）时求值一次并留住那一个实例。
+        // 适配面的缺口（认不出的注册/订阅/钩子形态）与注入面的缺口进同一份报告：
+        // 「缺口是债」这条要求只认一个地方能查到全部债，分两个来源就没人能数清。
+        List<HostRunner.Gap> adapterGaps = binding.gaps();
         LoadReportHandle.publish(() -> LoadReportWriter.delivered(
-                planned.mods(), injection.ledger(), PendingEntrypoints.executedByModSnapshot(), injection.gaps()));
+                planned.mods(), injection.ledger(), PendingEntrypoints.executedByModSnapshot(),
+                combine(injection.gaps(), adapterGaps)));
         // 加载阶段到此结束（注入、扫描、入口点都已登记），主循环还没开始：**就在这里落第一份报告**。
         // 放在 seamedRun 之后等于把报告挂在「玩家正常退出」上——关窗口、强杀、崩在中途都会让它永远不存在，
         // 而报告正是「缺口是债、必须看得见」那条要求的载体。此刻落地数可能还是 0，那是实情，不是缺省值。
@@ -346,6 +351,16 @@ public final class HostLauncher {
             out.accept(landed.line());
         }
         return survey;
+    }
+
+    /** 两份缺口合成一份，按模组与码排序：报告里同一件事只出现一次。 */
+    private static List<HostRunner.Gap> combine(List<HostRunner.Gap> injected, List<HostRunner.Gap> adapter) {
+        List<HostRunner.Gap> all = new ArrayList<>(injected);
+        all.addAll(adapter);
+        all.sort(java.util.Comparator.comparing(HostRunner.Gap::modId)
+                .thenComparing(HostRunner.Gap::code)
+                .thenComparing(HostRunner.Gap::declaration));
+        return List.copyOf(all);
     }
 
     /** 落盘要的那份对象：来源没登记就带码拒绝，绝不在这里另算一份。 */

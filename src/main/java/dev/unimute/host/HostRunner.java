@@ -315,9 +315,13 @@ public final class HostRunner implements AutoCloseable {
         HostBridge.install(registry, events, clientHooks, registered, subscribed, clientHookLines);
         // 注册桥的账换成这一次运行的新一套：上一次的延迟项与缺口不带过来。
         RegistryBridge.install();
-        failures.addAll(bind(mods, declarations, registered, subscribed, clientHookLines));
+        failures.addAll(bind(mods, declarations, registered, subscribed, clientHookLines, gaps));
         // 扫描面在绑定之后取：它读的是适配层交上来的字节扫描结果，与注册表绑定不共享状态。
         // 认出来却没有执行路径的入口、以及我们认不出的形如注册的调用，在这里逐条变成带码缺口。
+        // 加载器身份查询的唯一数据源：与上面同一批模组、同一张 jar 表，不另算一份。
+        // 命令行路径没有启动目录可记（它不是一次游戏进程），所以目录留空——
+        // FabricLoader.getGameDir() 在这种情形下抛，而不是编一个默认目录。
+        FabricModIndex.install(mods, jarsByFileName, null);
         RegistryScan scan = scanRegistrations(
                 mods, declarations, RegistryBridge.Route.CLI, RegistryBridge.Landing.DONE);
         gaps.addAll(scan.gaps());
@@ -385,12 +389,16 @@ public final class HostRunner implements AutoCloseable {
      * 在游戏里重跑一遍会把主循环跑两次。共享的是判断与接线，不是那段相位序列。
      *
      * @param modLoaders 已经建好的模组类加载器（游戏内路径由接缝先建）
+     * @param jarsByFileName 制品文件名 → 制品路径；加载器身份查询要说出模组从哪个 jar 来
+     * @param gameDir 启动目录；{@code null} 表示这条路径不是一次游戏进程（{@code FabricLoader.getGameDir()} 于是抛）
      * @return 绑定后的执行体与本次摘要；调用方负责在引导之后调 {@link #landNow}
      */
     static GameBinding bindInGame(
             List<UmIr.Mod> mods,
             Map<String, ModDeclarations> declarations,
             Map<String, ModClassLoader> modLoaders,
+            Map<String, Path> jarsByFileName,
+            Path gameDir,
             EntrypointArgumentProvider arguments)
             throws IOException {
         HostRunner runner = new HostRunner(arguments);
@@ -402,10 +410,12 @@ public final class HostRunner implements AutoCloseable {
         List<String> clientHookLines = new ArrayList<>();
         HostBridge.install(runner.registry, runner.events, runner.clientHooks, registered, subscribed, clientHookLines);
         RegistryBridge.install();
-        List<LoadRefusal> failures = runner.bind(mods, declarations, registered, subscribed, clientHookLines);
+        List<Gap> gaps = new ArrayList<>();
+        List<LoadRefusal> failures = runner.bind(mods, declarations, registered, subscribed, clientHookLines, gaps);
         RegistryScan scan = scanRegistrations(
                 mods, declarations, RegistryBridge.Route.GAME, RegistryBridge.Landing.PENDING);
-        return new GameBinding(runner, scan, failures, registered, subscribed, scan.summary(List.of()));
+        FabricModIndex.install(mods, jarsByFileName, gameDir);
+        return new GameBinding(runner, scan, failures, registered, subscribed, scan.summary(List.of()), gaps);
     }
 
     /** 游戏内绑定之后的一次性句柄：落地要等引导跑过，所以执行体必须交回调用方。 */
@@ -415,7 +425,8 @@ public final class HostRunner implements AutoCloseable {
             List<LoadRefusal> failures,
             List<String> registered,
             List<String> subscribed,
-            RegistryBridge.Summary survey) {}
+            RegistryBridge.Summary survey,
+            List<Gap> gaps) {}
 
     /**
      * 引导之后的落地：把入口点里登记的延迟项真的塞进原版注册表，并把摘要换成 {@code landing=done}。
@@ -550,7 +561,8 @@ public final class HostRunner implements AutoCloseable {
             Map<String, ModDeclarations> declarations,
             List<String> registered,
             List<String> subscribed,
-            List<String> clientHookLines) {
+            List<String> clientHookLines,
+            List<Gap> gaps) {
         Map<String, List<RegistryScanResult>> registryScans = new LinkedHashMap<>();
         Map<String, List<EventScanResult>> eventScans = new LinkedHashMap<>();
         Map<String, List<ClientScanResult<ClientRegistration>>> clientScans = new LinkedHashMap<>();
@@ -564,6 +576,7 @@ public final class HostRunner implements AutoCloseable {
         List<LoadRefusal> failures = new ArrayList<>();
         RegistryBinder.Applied bound = RegistryBinder.bind(registry, registryScans);
         failures.addAll(asRefusals(bound.failures()));
+        gaps.addAll(bound.gaps());
         for (HostRegistry.Registration registration : bound.registered()) {
             registered.add(registration.kind().key() + "|" + registration.identifier() + " <- "
                     + registration.valueClass() + " @" + registration.modId());
@@ -571,6 +584,7 @@ public final class HostRunner implements AutoCloseable {
 
         EventBinder.Applied wired = EventBinder.bind(events, eventScans);
         failures.addAll(asRefusals(wired.failures()));
+        gaps.addAll(wired.gaps());
         for (HostEvents.Subscription subscription : wired.subscribed()) {
             subscribed.add(subscription.kind().key() + " <- " + subscription.callbackClass() + "#"
                     + subscription.callbackMethod() + " @" + subscription.modId());
@@ -578,6 +592,7 @@ public final class HostRunner implements AutoCloseable {
 
         ClientBinder.Applied attached = ClientBinder.bind(clientHooks, clientScans);
         failures.addAll(asRefusals(attached.failures()));
+        gaps.addAll(attached.gaps());
         for (ClientHooks.Binding binding : attached.bound()) {
             clientHookLines.add(binding.point() + " <- " + binding.listener() + " @" + binding.modId());
         }
@@ -663,6 +678,7 @@ public final class HostRunner implements AutoCloseable {
         PendingEntrypoints.reset();
         HostBridge.reset();
         RegistryBridge.reset();
+        FabricModIndex.reset();
         IOException first = null;
         for (ModClassLoader loader : loaders.values()) {
             try {

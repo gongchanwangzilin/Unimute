@@ -22,6 +22,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -98,7 +99,8 @@ public final class LoaderPipeline {
                 List<String> modIds,
                 MixinPreflight.Plan plan,
                 List<UmIr.Mod> mods,
-                Map<String, GapLedger.Reconciliation> reconciliations)
+                Map<String, GapLedger.Reconciliation> reconciliations,
+                LoadClassSet classSet)
                 implements Verdict {
 
             public Planned {
@@ -140,12 +142,16 @@ public final class LoaderPipeline {
     /** CONVERT / PREFLIGHT 两个阶段的输出：要么给出该阶段的产物，要么给出该阶段的拒绝记录。 */
     public sealed interface Stage {
         /** CONVERT 成功：UMIR 模组列表，按模组标识排序由调用方决定是否再排。 */
-        record Converted(List<UmIr.Mod> mods, Map<String, GapLedger.Reconciliation> reconciliations)
+        record Converted(
+                List<UmIr.Mod> mods,
+                Map<String, GapLedger.Reconciliation> reconciliations,
+                LoadClassSet classSet)
                 implements Stage {
 
             public Converted {
                 mods = List.copyOf(mods);
                 reconciliations = Map.copyOf(reconciliations);
+                java.util.Objects.requireNonNull(classSet, "converted.classSet");
             }
         }
 
@@ -258,6 +264,8 @@ public final class LoaderPipeline {
     public Stage convert(List<Path> ordered) throws IOException {
         List<UmIr.Mod> mods = new ArrayList<>();
         Map<String, GapLedger.Reconciliation> reconciliations = new java.util.LinkedHashMap<>();
+        Map<String, Map<String, LoadClassSet.Entry>> containers = new java.util.LinkedHashMap<>();
+        List<String> uncovered = new ArrayList<>();
         for (Path path : ordered) {
             Stage outcome = convertOne(path);
             if (outcome instanceof Stage.Refused refused) {
@@ -266,6 +274,8 @@ public final class LoaderPipeline {
             if (outcome instanceof Stage.Converted converted) {
                 mods.addAll(converted.mods());
                 reconciliations.putAll(converted.reconciliations());
+                containers.putAll(converted.classSet().byContainer());
+                converted.classSet().uncoveredReason().ifPresent(uncovered::add);
                 continue;
             }
             throw new IllegalStateException("单制品转换只能返回 Converted 或 Refused，实际 " + outcome);
@@ -281,7 +291,10 @@ public final class LoaderPipeline {
                 return new Stage.Refused(List.of(refuseIncompleteConversion(mod)));
             }
         }
-        return new Stage.Converted(List.copyOf(mods), Map.copyOf(reconciliations));
+        return new Stage.Converted(List.copyOf(mods), Map.copyOf(reconciliations),
+                LoadClassSet.of(containers, uncovered.isEmpty()
+                        ? java.util.Optional.empty()
+                        : java.util.Optional.of(uncovered.get(0))));
     }
 
     private Stage convertOne(Path path) throws IOException {
@@ -308,39 +321,120 @@ public final class LoaderPipeline {
         }
     }
 
-    /** 按判定出的来源格式走对应转换器。 */
+    /**
+     * 按判定出的来源格式走对应转换器——**取该制品的全部模块**，不只外层。
+     *
+     * <p>为什么必须走 {@code convertAll}：一个制品可以装多个模组（Fabric 的地基 {@code fabric-api}、
+     * 以及 c2me 这类把 26 个模块放进 {@code META-INF/jars/} 的制品）。只转外层会得到「0 个混入、
+     * 0 个入口点」，于是依赖校验看见的是「同包的模块不存在」，把一次**我们没转**记成模组的
+     * {@code DEPENDENCY_MISSING}——性质错，玩家还会去装一个不需要装的 jar。
+     */
     private Stage convertAs(SourceJar jar, LoaderClaims.Format format) {
-        if (format == LoaderClaims.Format.FORGE) {
-            ForgeConverter.Outcome outcome = forgeConverter.convert(jar);
-            if (outcome instanceof ForgeConverter.Outcome.Refused refused) {
-                return new Stage.Refused(List.of(refused.refusal()));
+        Collector collector = new Collector(jar);
+        switch (format) {
+            case FORGE -> {
+                // Forge 制品没有「一个 jar 装多个模组」的约定（它的嵌套走 jar-in-jar 依赖，元数据仍在
+                // 外层 mods.toml），所以这一格就是一个结果，套用 convertAll 只会多一层壳。
+                ForgeConverter.Outcome outcome = forgeConverter.convert(jar);
+                if (outcome instanceof ForgeConverter.Outcome.Converted converted) {
+                    collector.converted(converted.ir(), converted.reconciliation());
+                } else if (outcome instanceof ForgeConverter.Outcome.Refused refused) {
+                    collector.refused(refused.refusal());
+                } else {
+                    collector.unknown(outcome);
+                }
             }
-            if (outcome instanceof ForgeConverter.Outcome.Converted converted) {
-                return new Stage.Converted(List.of(converted.ir()), reconciliationOf(converted.ir(), converted.reconciliation()));
+            case NEOFORGE -> {
+                for (NeoForgeConverter.Outcome outcome : neoForgeConverter.convertAll(jar)) {
+                    if (outcome instanceof NeoForgeConverter.Outcome.Converted converted) {
+                        collector.converted(converted.ir(), converted.reconciliation());
+                    } else if (outcome instanceof NeoForgeConverter.Outcome.Refused refused) {
+                        collector.refused(refused.refusal());
+                    } else {
+                        collector.unknown(outcome);
+                    }
+                }
             }
-            return new Stage.Refused(List.of(refuseUnknownOutcome(jar, outcome)));
+            case FABRIC -> {
+                for (FabricConverter.Outcome outcome : fabricConverter.convertAll(jar)) {
+                    if (outcome instanceof FabricConverter.Outcome.Converted converted) {
+                        collector.converted(converted.ir(), converted.reconciliation());
+                    } else if (outcome instanceof FabricConverter.Outcome.Refused refused) {
+                        collector.refused(refused.refusal());
+                    } else {
+                        collector.unknown(outcome);
+                    }
+                }
+            }
         }
-        if (format == LoaderClaims.Format.NEOFORGE) {
-            NeoForgeConverter.Outcome outcome = neoForgeConverter.convert(jar);
-            if (outcome instanceof NeoForgeConverter.Outcome.Refused refused) {
-                return new Stage.Refused(List.of(refused.refusal()));
+        return collector.stage();
+    }
+
+    /**
+     * 一个制品的全部模块结果：任何一个模块被拒，整个制品被拒（要么完整要么拒绝）。
+     *
+     * <p>顺序按转换器给的固定顺序（外层在前、嵌套按路径字典序），不依赖调用顺序。
+     */
+    private final class Collector {
+
+        private final SourceJar jar;
+        private final List<UmIr.Mod> mods = new ArrayList<>();
+        private final Map<String, GapLedger.Reconciliation> reconciliations = new LinkedHashMap<>();
+        private final List<LoadRefusal> refusals = new ArrayList<>();
+        private final Map<String, Map<String, LoadClassSet.Entry>> containers = new LinkedHashMap<>();
+        private final Map<String, java.util.function.Function<String, byte[]>> readers = new LinkedHashMap<>();
+        private java.util.Optional<String> uncovered = java.util.Optional.empty();
+
+        Collector(SourceJar jar) {
+            this.jar = jar;
+            // 类集合与转换同源：条目来自**这一次**读到的容器，不重新打开制品再扫。
+            recordContainer(jar);
+            for (String nested : jar.nestedJars()) {
+                java.util.Optional<SourceJar> view = jar.sub(nested);
+                if (view.isEmpty()) {
+                    // 读不开就不能声称「这批制品里没有这个类」——那是把视野缺口说成事实。
+                    uncovered = java.util.Optional.of("嵌套容器读不开: " + nested);
+                    continue;
+                }
+                recordContainer(view.get());
             }
-            if (outcome instanceof NeoForgeConverter.Outcome.Converted converted) {
-                return new Stage.Converted(List.of(converted.ir()), reconciliationOf(converted.ir(), converted.reconciliation()));
-            }
-            return new Stage.Refused(List.of(refuseUnknownOutcome(jar, outcome)));
         }
-        if (format == LoaderClaims.Format.FABRIC) {
-            FabricConverter.Outcome outcome = fabricConverter.convert(jar);
-            if (outcome instanceof FabricConverter.Outcome.Refused refused) {
-                return new Stage.Refused(List.of(refused.refusal()));
+
+        private void recordContainer(SourceJar container) {
+            Map<String, LoadClassSet.Entry> entries = new LinkedHashMap<>();
+            for (String name : container.entryNames()) {
+                if (!name.endsWith(".class")) {
+                    continue;
+                }
+                String internal = name.substring(0, name.length() - ".class".length());
+                entries.put(internal, new LoadClassSet.Entry(
+                        internal, jar.fileName(), container.fileName(), name));
             }
-            if (outcome instanceof FabricConverter.Outcome.Converted converted) {
-                return new Stage.Converted(List.of(converted.ir()), reconciliationOf(converted.ir(), converted.reconciliation()));
-            }
-            return new Stage.Refused(List.of(refuseUnknownOutcome(jar, outcome)));
+            containers.put(container.fileName(), entries);
+            // 字节读取口就是这一次读取用的那份容器视图：不重新打开制品，也不另存一份字节。
+            readers.put(container.fileName(), container::requireEntry);
         }
-        throw new IllegalStateException("来源格式只有 FABRIC / NEOFORGE / FORGE 三种，实际 " + format);
+
+        void converted(UmIr.Mod ir, GapLedger.Reconciliation reconciliation) {
+            mods.add(ir);
+            reconciliations.putAll(reconciliationOf(ir, reconciliation));
+        }
+
+        void refused(LoadRefusal refusal) {
+            refusals.add(refusal);
+        }
+
+        void unknown(Object outcome) {
+            refusals.add(refuseUnknownOutcome(jar, outcome));
+        }
+
+        Stage stage() {
+            if (!refusals.isEmpty()) {
+                return new Stage.Refused(List.copyOf(refusals));
+            }
+            return new Stage.Converted(List.copyOf(mods), Map.copyOf(reconciliations),
+                    LoadClassSet.of(containers, readers, uncovered));
+        }
     }
 
     /** PREFLIGHT 阶段：入口点参数 → 注入目标 → 冲突。顺序固定，任一步拒绝即整体拒绝。 */
@@ -385,7 +479,8 @@ public final class LoaderPipeline {
         List<String> modIds =
                 convertedMods.mods().stream().map(mod -> mod.mod().id()).toList();
         return new Verdict.Planned(
-                modIds, accepted.plan(), convertedMods.mods(), convertedMods.reconciliations());
+                modIds, accepted.plan(), convertedMods.mods(), convertedMods.reconciliations(),
+                convertedMods.classSet());
     }
 
     /**

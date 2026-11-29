@@ -618,7 +618,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             return unresolved(refuseRegexUnsupported(className, memberText, regex.pattern()));
         }
         if (parsed instanceof SelectorResolver.Parsed.Wildcard wildcard) {
-            return resolveWildcard(className, wildcard.prefix() + "*");
+            return resolveWildcard(className, wildcard.selector(), wildcard.quantifier());
         }
         if (parsed instanceof SelectorResolver.Parsed.Qualified qualified) {
             if (qualified.member().isBlank()) {
@@ -703,9 +703,10 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     private PrefixExpansion expandPrefix(String targetClass, String pattern) {
         String className = intoIndexNamespace(requireText(targetClass, "targetClass").replace('/', '.'));
         String prefix = wildcardPrefix(requireText(pattern, "pattern"));
+        // 前缀为空是裸量词（* / +）的合法取值：上游语义是「全部方法」，不是「没有方法」。
         ChainWalk walk = walkChain(
                 className,
-                member -> member.startsWith(prefix + "("),
+                member -> prefix.isEmpty() || member.startsWith(prefix + "("),
                 member -> false);
         List<Resolution.Resolved> matches = new java.util.ArrayList<>();
         for (Map.Entry<String, String> entry : walk.declarers().entrySet()) {
@@ -724,7 +725,8 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      * 也不能伪装成「畸形」，模组没写错。这是一条我们的未承载，所以给专门的码，并把全部落点列在理由里，
      * 让调用方立刻能改用 {@link #resolvePrefix} 拿到集合。
      */
-    private Resolution resolveWildcard(String className, String memberText) {
+    private Resolution resolveWildcard(
+            String className, String memberText, SelectorResolver.Quantifier quantifier) {
         PrefixExpansion expansion = expandPrefix(className, memberText);
         List<Resolution.Resolved> matches = expansion.matches();
         if (matches.size() == 1) {
@@ -747,15 +749,21 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 CLAUSE,
                 WILDCARD_UNSUPPORTED,
                 className + "#" + memberText,
-                "通配选择器 \"" + memberText + "\" 在 " + className + " 上命中 " + matches.size()
+                "通配选择器 \"" + memberText + "\"（量词 " + quantifier.marker() + "，"
+                        + (quantifier == SelectorResolver.Quantifier.PLUS ? "至少一个匹配" : "全部匹配")
+                        + "）在 " + className + " 上命中 " + matches.size()
                         + " 个方法: " + describe(names)
                         + "；Mixin 语义要求全部应用，单值解析入口表达不了多个落点——"
                         + "这是我们没实现（不是模组写错，也不是歧义），调用方改用 resolvePrefix 取集合"));
     }
 
+    /** 通配前缀：末尾的量词字符去掉，遇到不认识的形态就按整串当前缀（不猜）。 */
     private static String wildcardPrefix(String pattern) {
-        int star = pattern.indexOf('*');
-        return pattern.substring(0, star).trim();
+        String text = pattern.trim();
+        if (text.endsWith("*") || text.endsWith("+")) {
+            return text.substring(0, text.length() - 1).trim();
+        }
+        return text;
     }
 
     /**
@@ -1342,6 +1350,21 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 unresolved.detail());
     }
 
+    /**
+     * 形态真的不成立时的拒绝：**只有「语法不成立」才走这里**。
+     *
+     * <p>两类合法形态在到达这里之前已经分走了，别再往这条兜底里塞回来：
+     *
+     * <ul>
+     *   <li><b>没有描述符</b>（{@code thenApply}）：合法形态，由宿主方法表解析，解析不到才算宿主的事；</li>
+     *   <li><b>通配量词</b>（{@code *} / {@code name*} / {@code name+}）：也是合法形态，走 {@link #resolveWildcard}
+     *       落能力缺口，继续加载。</li>
+     * </ul>
+     *
+     * <p>把它们折回这里，就是「解析器说合法、消费方说畸形」那次漂移——同一个写法两处两种命运，
+     * 而模组侧收到的修复动作完全相反。形态的唯一判据是
+     * {@code dev.unimute.preflight.selector.SelectorShapes}。
+     */
     private LoadRefusal refuseMemberShape(String className, String member, String reason) {
         return Refusals.capabilityGap(
                 COMPONENT,

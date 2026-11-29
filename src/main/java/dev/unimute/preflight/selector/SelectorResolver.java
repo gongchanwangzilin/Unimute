@@ -52,8 +52,30 @@ public final class SelectorResolver {
         }
     }
 
-    /** 第一步的形态分类：只描述选择器长什么样，不碰宿主。 */
-    public sealed interface Parsed {
+    /**
+     * 通配量词。上游 {@code org.spongepowered.asm.mixin.refmap.MemberInfo} 用<b>选择器末尾的一个字符</b>表达：
+     * {@code *} = 全部（零个或多个），{@code +} = 至少一个。两者在「零匹配算不算失败」上相反，所以分成两档——
+     * 合成一类，下游就必须回头去猜原文。
+     */
+    public enum Quantifier {
+        /** {@code name*}：全部匹配。裸 {@code *} 的前缀为空。 */
+        ANY("*"),
+        /** {@code name+}：至少一个匹配。裸 {@code +} 的前缀为空。 */
+        PLUS("+");
+
+        private final String marker;
+
+        Quantifier(String marker) {
+            this.marker = marker;
+        }
+
+        /** 写在选择器末尾的那个字符。 */
+        public String marker() {
+            return marker;
+        }
+    }
+
+    /** 第一步的形态分类：只描述选择器长什么样，不碰宿主。 */    public sealed interface Parsed {
         /** 显式 {@code name(descriptor)}：不需要宿主解析，原样通过。 */
         record Explicit(String name, String descriptor) implements Parsed {
             public String member() {
@@ -68,13 +90,27 @@ public final class SelectorResolver {
         record Regex(String pattern) implements Parsed {}
 
         /**
-         * {@code name*} 形态的前缀通配选择器：Mixin 自己支持，v1 不做前缀匹配。
+         * 通配选择器：{@code name*} / {@code name+} / 裸 {@code *} / 裸 {@code +}。Mixin 自己支持，v1 不做匹配。
          *
          * <p>它与「畸形」是两件事：通配是<b>合法形态但我们不解释</b>，畸形是<b>形态本身不成立</b>。
          * 压在一起会让模组侧收到「你写错了」的错误归因——真实制品里 {@code method_18099*}、
-         * {@code <init>*} 都是这个形态。
+         * {@code <init>*}，以及 modernfix 的裸 {@code *} 都是这个形态。
+         *
+         * <p>{@code prefix} 为空表示「裸量词」：上游 {@code MemberInfo#quantifier} 里 {@code *} 就是「全部方法」，
+         * 前缀为空是它的合法取值，不是缺名字。
          */
-        record Wildcard(String prefix) implements Parsed {}
+        record Wildcard(String prefix, Quantifier quantifier) implements Parsed {
+
+            /** 只有 {@code *} 的便捷构造（既有的调用点与用例都用这一种）。 */
+            public Wildcard(String prefix) {
+                this(prefix, Quantifier.ANY);
+            }
+
+            /** 选择器原文：前缀 + 量词标记。 */
+            public String selector() {
+                return prefix + quantifier.marker();
+            }
+        }
 
         /**
          * 带声明者前缀的成员选择器：{@code Lowner;name(descriptor)ret}。
@@ -180,6 +216,17 @@ public final class SelectorResolver {
 
     private SelectorResolver() {}
 
+    /** 选择器末尾的量词字符：{@code *} = 全部，{@code +} = 至少一个；都不是就空。 */
+    private static Optional<Quantifier> quantifierOf(String text) {
+        if (text.endsWith(Quantifier.ANY.marker())) {
+            return Optional.of(Quantifier.ANY);
+        }
+        if (text.endsWith(Quantifier.PLUS.marker())) {
+            return Optional.of(Quantifier.PLUS);
+        }
+        return Optional.empty();
+    }
+
     /** 第一步：分类选择器形态。绝不补描述符、绝不按名字猜成员。 */
     public static Parsed parse(String selector) {
         if (selector == null) {
@@ -198,8 +245,14 @@ public final class SelectorResolver {
         if (text.length() > 1 && text.startsWith("/") && text.endsWith("/")) {
             return new Parsed.Regex(text.substring(1, text.length() - 1));
         }
-        if (text.endsWith("*") && NAME.matcher(text.substring(0, text.length() - 1)).matches()) {
-            return new Parsed.Wildcard(text.substring(0, text.length() - 1));
+        Optional<Quantifier> quantifier = quantifierOf(text);
+        if (quantifier.isPresent()) {
+            String head = text.substring(0, text.length() - 1);
+            if (head.isEmpty() || NAME.matcher(head).matches()) {
+                // 裸量词（前缀为空）也是合法形态：上游 * 就是「全部方法」，不是缺了名字。
+                return new Parsed.Wildcard(head, quantifier.get());
+            }
+            return new Parsed.Malformed(text);
         }
         if (NAME.matcher(text).matches()) {
             return new Parsed.Descriptorless(text);
@@ -242,8 +295,10 @@ public final class SelectorResolver {
         }
         if (parsed instanceof Parsed.Wildcard wildcard) {
             return new Resolution.WildcardUnsupported(
-                    wildcard.prefix() + "*",
-                    "前缀匹配要在宿主方法表上做多重命中，v1 不做；这是「我们不解释这种形态」，不是「宿主里没有这个成员」，"
+                    wildcard.selector(),
+                    "通配量词 " + wildcard.quantifier().marker() + "（"
+                            + (wildcard.quantifier() == Quantifier.PLUS ? "至少一个匹配" : "全部匹配")
+                            + "）要在宿主方法表上做多重命中，v1 不做；这是「我们不解释这种形态」，不是「宿主里没有这个成员」，"
                             + "修复动作在模组侧补精确成员名或描述符");
         }
         if (parsed instanceof Parsed.Malformed malformed) {

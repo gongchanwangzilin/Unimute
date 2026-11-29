@@ -596,8 +596,13 @@ public final class RegistryBridge {
         }
     }
 
-    /** 原版注册入口 {@code method_10230(Registry, Identifier, Object)}：按签名找，不按名字猜。 */
-    private static Method registerMethod(ClassLoader loader) {
+    /**
+     * 原版注册入口 {@code method_10230(Registry, Identifier, Object)}：按签名找，不按名字猜。
+     *
+     * <p>为什么包内可见：包装式拦截（{@code HostBridge#method_10230}）要在记账之后原样调用同一个方法，
+     * 两处各找一遍就会出现「记账记的是 A、转调的是 B」。
+     */
+    static Method registerMethod(ClassLoader loader) {
         Class<?> registryType = load(loader, VANILLA_REGISTRY);
         Class<?> identifierType = load(loader, VANILLA_IDENTIFIER);
         for (Method method : registryType.getMethods()) {

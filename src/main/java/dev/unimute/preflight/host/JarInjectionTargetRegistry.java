@@ -32,8 +32,9 @@ import org.objectweb.asm.Type;
  *
  * <ul>
  *   <li>{@code MIXIN_TARGET_MEMBER_MALFORMED}：成员声明不是合法的 name+descriptor。</li>
- *   <li>{@code MIXIN_TARGET_SCOPE_UNSUPPORTED}：构造器 {@code <init>} / 静态初始化器 {@code <clinit>}，
- *       v1 不做语义推断。</li>
+ *   <li>{@code MIXIN_TARGET_SCOPE_UNSUPPORTED}：refmap 里的**类型引用**条目（整条类型路径，没有成员名与描述符），
+ *       不是成员选择器。构造器 {@code <init>} 与静态初始化器 {@code <clinit>} <b>不在</b>这一档：
+ *       它们是合法落点，按目标类真实成员表解析（见 {@link #resolveInitializer}）。</li>
  *   <li>{@code MIXIN_TARGET_CLASS_UNRESOLVED}：宿主索引里没有这个类。</li>
  *   <li>{@code MIXIN_TARGET_SIGNATURE_MISMATCH}：目标类里存在同名方法但描述符不同；
  *   <li>{@code MIXIN_TARGET_MEMBER_AMBIGUOUS}：模组只写了成员名，继承链上却有多个同名候选，我们不替它挑；
@@ -455,7 +456,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     public static JarInjectionTargetRegistry answeringEveryName(
             HostClassIndex index, HostMemberProjection projection) {
         Objects.requireNonNull(projection, "投影不得为空");
-        return withIndex(index.answering(projection.mojmapSide(), projection.intermediarySide()), projection);
+        return withIndex(index.answering(projection), projection);
     }
 
     /**
@@ -833,7 +834,9 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      */
     private Resolution resolveBareName(String className, String memberText, Namespace namespace) {
         if (CONSTRUCTOR.equals(memberText) || STATIC_INITIALIZER.equals(memberText)) {
-            return unresolved(refuseOutOfScopeMember(className, memberText, memberText));
+            // 走到这里的是裸名路径上的初始化器：与选择器的 Descriptorless 分支同一套解析，不许退回「范围不支持」。
+            return resolveInitializer(
+                    className, memberText, CONSTRUCTOR.equals(memberText) ? null : "()V");
         }
         if (factsOf(className).isEmpty()) {
             // 目标类自己不在索引里，是「我们没这个类」，不是「继承链探不到」。
@@ -1484,61 +1487,58 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                         + " 描述符不一致：名+描述符必须逐字符匹配，同名不代表同一注入目标");
     }
 
-    /**
-     * 构造器目标：真实生态在用（{@code method = "<init>"} 是构造器注入的主流写法），所以不再是「不做」，
-     * 而是按目标类里真实存在的 {@code <init>} 解析。不带描述符时唯一才定，多个按歧义列全——
-     * 与裸名的三态一致，不取第一个。
-     *
-     * @param descriptor 空表示选择器没写描述符
-     */
-    /**
-     * 构造器目标：v1 的注入目标只覆盖方法级，构造器是**范围限制**，不是「找不到这个成员」。
-     *
-     * <p>这个区分是诊断信息量的差别：{@code <init>} 一眼可辨，没有任何理由把它推到「成员不存在」——
-     * 后者会让读日志的人去查索引与继承链，而真相是这一版不做构造器注入。
-     * 类自己不在索引里时仍然先报「类没解析到」：那是更前置的事实，也说得出可复查的证据。
-     */
     private Resolution resolveConstructor(String className, String descriptor) {
-        Optional<HostClassIndex.ClassFacts> facts = factsOf(className);
-        if (facts.isEmpty()) {
-            return unresolved(refuseClassUnresolved(className, CONSTRUCTOR));
-        }
-        return unresolved(refuseOutOfScopeMember(
-                className, CONSTRUCTOR + (descriptor == null ? "" : descriptor), CONSTRUCTOR));
+        return resolveInitializer(className, CONSTRUCTOR, descriptor);
     }
 
     /**
-     * 静态初始化器：目标类里有且只有一个 {@code <clinit>()V} 就能定。
+     * 构造器与静态初始化器：**与裸名同一套三态**，按目标类里真实的成员表解析。
      *
-     * <p>它没有重载，也就没有「多个候选」这一档；类里没有静态初始化器才是真没有。
-     * 能不能注入（静态上下文里不能用 this、实例处理器要拒绝）是 L4 的判断，不是解析层替它做的判断——
-     * 「我们不做」可以带码说，但不能说成「它没有意义」。
+     * <p>为什么必须承载而不是记债：13 件真实语料里 453 条 {@code method} 选择器有 **53 条（11.7%）**
+     * 打的是 {@code <init>}/{@code <clinit>}（{@code <init>} 无描述符 41、带描述符 5、{@code <clinit>} 7），
+     * 而这些制品在原版 Fabric/Forge 上都能跑——上游把 {@code <init>} 当普通方法解析。把它们报成
+     * 「这一版只覆盖方法级」等于把 53 个合法落点判成能力缺口。
+     *
+     * <p>三态：带描述符且逐字符命中就是它；不带描述符时唯一才定；多个候选**列全不取第一个**
+     * （注错重载比注入失败更糟）；一个都没有才落到「确实不存在」，由 {@link #concludeMemberAbsent}
+     * 再分「成员表没读到」「投影缺席」「真没有」——这三件事不许合成一句话。
      */
+    private Resolution resolveInitializer(String className, String memberName, String descriptor) {
+        String requested = memberName + (descriptor == null ? "" : descriptor);
+        Optional<HostClassIndex.ClassFacts> facts = factsOf(className);
+        if (facts.isEmpty()) {
+            return unresolved(refuseClassUnresolved(className, requested));
+        }
+        Set<String> declared = facts.get().methods();
+        Set<String> sameName = new TreeSet<>();
+        for (String member : declared) {
+            if (member.startsWith(memberName + "(")) {
+                sameName.add(member);
+            }
+        }
+        if (descriptor != null) {
+            if (sameName.contains(requested)) {
+                return new Resolution.Resolved(className, requested, className);
+            }
+            if (!sameName.isEmpty()) {
+                return unresolved(refuseSignatureMismatch(className, requested, sameName));
+            }
+        } else if (sameName.size() == 1) {
+            return new Resolution.Resolved(className, sameName.iterator().next(), className);
+        } else if (sameName.size() > 1) {
+            return unresolved(refuseBareNameAmbiguous(className, memberName, sameName));
+        }
+        return concludeMemberAbsent(className, requested, Set.of(className), declared);
+    }
+
     /**
-     * 静态初始化器目标：与构造器同一档——**范围限制**，不是「找不到这个成员」。
+     * 静态初始化器：与构造器同一套解析（{@code <clinit>} 不带参数，没有重载这一档）。
      *
-     * <p>本类文档里写的判据就是这一条（{@code <init>}/{@code <clinit>} → SCOPE_UNSUPPORTED）。
-     * 类里有没有 {@code <clinit>} 不改变结论：我们这一版不做初始化器注入，把「我们不做」写成
-     * 「它不存在」会让读日志的人去查索引与继承链，方向从一开始就错。
+     * <p>类里有没有 {@code <clinit>} 是能被证伪的事实，所以按成员表答：有就是它，没有才说没有。
+     * 能不能注入（静态上下文里没有 this）是 L4 的判断，不是解析层替它做的判断。
      */
     private Resolution resolveStaticInitializer(String className) {
-        Optional<HostClassIndex.ClassFacts> facts = factsOf(className);
-        if (facts.isEmpty()) {
-            return unresolved(refuseClassUnresolved(className, STATIC_INITIALIZER));
-        }
-        return unresolved(refuseOutOfScopeMember(className, STATIC_INITIALIZER, STATIC_INITIALIZER));
-    }
-
-    private LoadRefusal refuseOutOfScopeMember(String className, String member, String methodName) {
-        String kind = CONSTRUCTOR.equals(methodName) ? "构造函数" : "静态初始化器";
-        return Refusals.capabilityGap(
-                COMPONENT,
-                INVARIANT,
-                CLAUSE,
-                CapabilityGapCodes.Code.MIXIN_TARGET_SCOPE_UNSUPPORTED.code(),
-                className + "#" + member,
-                "成员 " + member + " 在宿主类 " + className + " 上是" + kind
-                        + "，v1 注入目标只覆盖方法级目标，不做构造器/初始化器语义推断");
+        return resolveInitializer(className, STATIC_INITIALIZER, "()V");
     }
 
     private LoadRefusal refuseSrgNotMapped(String className, String member) {

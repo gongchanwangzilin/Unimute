@@ -1,5 +1,6 @@
 package dev.unimute.host;
 
+import dev.unimute.failure.Attribution;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.failure.RefusalTally;
 import dev.unimute.failure.Refusals;
@@ -255,11 +256,17 @@ public final class LoaderMain {
     }
 
     /**
-     * 未承载声明的完整清单：这是拒绝行里「完整清单见 --dump-unmapped 输出」那句话的落点。
+     * 未承载声明的完整清单：拒绝行里「完整清单见 --dump-unmapped 输出」那句话的落点。
      *
-     * <p>字段口径与仓库既有记录一致，不另造格式：{@code code} 取拒绝码，{@code declaration} 取主体
-     * （模组标识或制品名），{@code location} 取条款编号（证据可复算的那一层），{@code reason} 取理由全文。
-     * 降级通道（能力缺口）接入后，同样的四列直接由 {@code CapabilityGap} 填，行格式不变。
+     * <p>四列口径（与拒绝行同一坐标系，逐字符一致才有审计价值）：
+     * <ul>
+     *   <li>{@code code}：拒绝码（条款已在 contracts 里唯一映射到码，因此不再重复写条款号）；</li>
+     *   <li>{@code declaration}：声明原文（未映射声明取 {@code declaration()}，拒绝记录取主体）；</li>
+     *   <li>{@code location}：<b>声明位置指针</b>（{@code a.json#/x}、制品内条目名那种），
+     *       没有指针时留空串——空=没有，占位符=假装有；</li>
+     *   <li>{@code reason}：理由全文。</li>
+     * </ul>
+     * 排序键固定为 (code, location)，与制品输入顺序无关。不改变判决与退出码。
      *
      * @return 写出成功返回 {@value #EXIT_PLANNED}；写不出来返回 {@value #EXIT_ERROR}（IO 故障不是判决）
      */
@@ -268,35 +275,70 @@ public final class LoaderMain {
         if (target == null) {
             return EXIT_PLANNED;
         }
-        java.util.TreeSet<String> lines = new java.util.TreeSet<>();
+        List<String[]> rows = new ArrayList<>();
+        String artifact = "-";
+        java.util.TreeSet<String> clauses = new java.util.TreeSet<>();
         if (verdict instanceof LoaderPipeline.Verdict.Refused refused) {
             for (LoadRefusal refusal : refused.refusals()) {
-                lines.add(refusal.code() + "\t" + refusal.subject() + "\t" + refusal.clause() + "\t"
-                        + refusal.detail().replace('\n', ' '));
+                clauses.add(refusal.clause());
+                if (artifact.equals("-")) {
+                    artifact = refusal.subject();
+                }
+                List<String> locations = refusal.attribution() instanceof Attribution.SingleModArtifact single
+                        ? single.locationsInModArtifact()
+                        : List.of();
+                String reason = refusal.detail().replace('\n', ' ');
+                if (locations.isEmpty()) {
+                    rows.add(new String[] {refusal.code(), refusal.subject(), "", reason});
+                    continue;
+                }
+                for (String location : locations) {
+                    // 与主体同名的不算「制品内位置」：它是制品名，不是指针。指针缺失就是空串。
+                    String pointer = location.equals(refusal.subject()) ? "" : location;
+                    rows.add(new String[] {refusal.code(), refusal.subject(), pointer, reason});
+                }
             }
         }
         if (verdict instanceof LoaderPipeline.Verdict.Planned planned) {
             for (UmIr.Mod mod : planned.mods()) {
+                if (artifact.equals("-")) {
+                    artifact = mod.artifact().fileName();
+                }
                 for (UmIr.UnmappedDeclaration declaration : mod.unmappedDeclarations()) {
-                    lines.add("UNMAPPED_DECLARATION" + "\t" + mod.mod().id() + "\t" + declaration.pointer()
-                            + "\t" + declaration.reason().replace('\n', ' '));
+                    rows.add(new String[] {
+                        "UNMAPPED_DECLARATIONS",
+                        declaration.declaration(),
+                        declaration.pointer(),
+                        declaration.reason().replace('\n', ' ')
+                    });
                 }
             }
         }
-        String body = lines.isEmpty() ? "" : String.join(System.lineSeparator(), lines) + System.lineSeparator();
+        rows.sort(java.util.Comparator.comparing((String[] row) -> row[0])
+                .thenComparing(row -> row[2])
+                .thenComparing(row -> row[1]));
+        StringBuilder body = new StringBuilder();
+        char tab = (char) 9;
+        char newline = (char) 10;
+        for (String[] row : rows) {
+            body.append(row[0]).append(tab).append(row[1]).append(tab).append(row[2]).append(tab);
+            body.append(row[3]).append(newline);
+        }
+        String header = "dump-unmapped entries=" + rows.size() + " artifact=" + artifact
+                + (clauses.isEmpty() ? "" : " clauses=" + String.join(",", clauses));
         if ("-".equals(target.toString())) {
             out.print(body);
-            out.println("dump-unmapped entries=" + lines.size() + " (stdout)");
+            out.println(header + " (stdout)");
             return EXIT_PLANNED;
         }
         try {
-            Files.writeString(target, body);
+            Files.writeString(target, body.toString());
         } catch (IOException broken) {
             err.println("ERROR 未承载声明清单写不出来（退出码 " + EXIT_ERROR + "，不是三档判决之一）: "
                     + target + ": " + broken.getMessage());
             return EXIT_ERROR;
         }
-        out.println("dump-unmapped entries=" + lines.size() + " path=" + target);
+        out.println(header + " path=" + target);
         return EXIT_PLANNED;
     }
 

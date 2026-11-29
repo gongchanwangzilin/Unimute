@@ -30,8 +30,11 @@ import java.util.Set;
  *   <li>{@code Hit} → {@link Resolution.Resolved}，{@code declaredBy} 取视图给出的真实声明者；</li>
  *   <li>{@code Absent} / {@code MemberAbsent} → {@link CapabilityGapCodes.Code#MIXIN_TARGET_CLASS_UNRESOLVED}
  *       / {@link CapabilityGapCodes.Code#MIXIN_TARGET_MEMBER_UNRESOLVED}：视野完整时的正面否定；</li>
- *   <li>{@code Uncovered} → {@link CapabilityGapCodes.Code#MIXIN_TARGET_INHERITED_UNSUPPORTED}：我们答不了，
- *       这一档<b>不许</b>写成「不存在」。</li>
+ *   <li>{@code Uncovered} → 我们答不了，这一档<b>不许</b>写成「不存在」。
+ *       <p><b>临时借用码 {@link CapabilityGapCodes.Code#MIXIN_TARGET_INHERITED_UNSUPPORTED}，待换码。</b>
+ *       该码的本意是「继承来的形态我们不支持」，与「我们没覆盖到」不是一件事；共用会让报表按码聚合时
+ *       把「视野没到」数成「继承不支持」。专用码 {@code MIXIN_TARGET_COVERAGE_UNPROVEN} 归 L1 码表，
+ *       落地后此处三档换成它，别留着过夜。</li>
  * </ul>
  */
 final class ViewTargetRegistry implements InjectionTargetRegistry {

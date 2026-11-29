@@ -409,6 +409,11 @@ public final class LoaderMain {
             notApplicable.add("模组 " + gap.modId() + " 的注入目标 " + gap.declaration()
                     + " 不在宿主里，跳过（" + gap.code() + "）");
         }
+        if (!report.subscribed().isEmpty()) {
+            debt.add("本次加载的 " + report.subscribed().size() + " 条事件订阅一条也收不到回调："
+                    + "宿主还没有事件派发点，订阅只是被记下来了（"
+                    + dev.unimute.failure.CapabilityGapCodes.Code.EVENT_UNMAPPED.code() + "）");
+        }
         out.println("=== 本次加载我们放弃了什么（共 " + (debt.size() + notApplicable.size()) + " 条）===");
         for (String line : debt) {
             out.println("DEBT " + line);

@@ -5,7 +5,6 @@ import dev.unimute.ir.UmIr;
 import dev.unimute.preflight.InjectionTargetRegistry;
 import dev.unimute.preflight.MixinPreflight;
 import dev.unimute.preflight.host.HostClassView;
-import dev.unimute.preflight.host.JarInjectionTargetRegistry;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -67,17 +66,6 @@ public final class RuntimeKernel {
      */
     public static Outcome run(List<Path> modJars, HostClassView host, int ticks) throws IOException {
         return new RuntimeKernel().runOn(modJars, ViewTargetRegistry.over(host), ticks);
-    }
-
-    /**
-     * 只给「手上只有一个宿主 jar 路径」的调用方（测试夹具）用：它自己用 {@code fromHostJar} 建一份索引。
-     *
-     * <p><b>这条路要删。</b>自建索引与 pipeline 那份是两个对象，同一个目标能得出两个答案，而分叉的方向是
-     * 把正常模组判死。改用 {@link #run(List, HostClassView, int)}，把已经建好的视图传进来。
-     */
-    @Deprecated
-    public static Outcome run(List<Path> modJars, Path hostJar, int ticks) throws IOException {
-        return new RuntimeKernel().runOn(modJars, JarInjectionTargetRegistry.fromHostJar(hostJar), ticks);
     }
 
     /**

@@ -59,6 +59,25 @@ class JarInjectionTargetBareNameTest {
     }
 
     @Test
+    void interfaceDefaultAndImplementorOverrideCountAsOneMemberNotTwo(@TempDir Path directory) throws IOException {
+        Path classes = directory.resolve("classes");
+        writeClass(classes, "net/minecraft/Tickable", "java/lang/Object", new String[] {"tick:()V"}, new String[0]);
+        // 实现类自己也声明了同签名方法（覆写）：这在字节码里是真的两条声明，但**逻辑上是一个成员**。
+        writeClass(
+                classes, "net/minecraft/Entity", "java/lang/Object", new String[] {"tick:()V"}, new String[0], "net/minecraft/Tickable");
+        JarInjectionTargetRegistry registry = new JarInjectionTargetRegistry(HostClassIndex.ofClassesDirectory(classes));
+
+        JarInjectionTargetRegistry.Resolution.Resolved resolved =
+                resolved(registry.resolve("net/minecraft/Entity", "tick"));
+
+        assertEquals("tick()V", resolved.member());
+        assertEquals(
+                "net.minecraft.Entity",
+                resolved.declaredBy(),
+                "两边都声明时落在目标类自己的声明上；把接口与覆写算成两个候选会让这条合法目标被误拒");
+    }
+
+    @Test
     void bareNameWithTwoOverloadsIsRefusedListingEveryCandidate(@TempDir Path directory) throws IOException {
         JarInjectionTargetRegistry registry = registry(directory, classWith(
                 directory, "net/minecraft/Dup", "java/lang/Object", new String[] {"tick:()V", "tick:(I)V"}, new String[0]));

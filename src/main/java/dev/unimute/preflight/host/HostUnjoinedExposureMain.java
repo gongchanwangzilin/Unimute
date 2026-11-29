@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Stream;
@@ -294,16 +295,14 @@ public final class HostUnjoinedExposureMain {
                     if (!(value instanceof String text)) {
                         return;
                     }
-                    String member = normalizeMember(text);
-                    if (member == null) {
-                        return;
-                    }
-                    if (mixinTargets.isEmpty()) {
-                        references.unattributed.add(member);
-                        return;
-                    }
-                    for (String target : mixinTargets) {
-                        record(target.replace('.', '/'), member);
+                    for (String member : normalizeMember(text).stream().toList()) {
+                        if (mixinTargets.isEmpty()) {
+                            references.unattributed.add(member);
+                            continue;
+                        }
+                        for (String target : mixinTargets) {
+                            record(target.replace('.', '/'), member);
+                        }
                     }
                 }
             };
@@ -318,8 +317,10 @@ public final class HostUnjoinedExposureMain {
          * 数字会虚高好几千条，据此去改联结键就是照着一个假缺口动刀。
          */
         private void record(String owner, String member) {
-            if (owner == null || owner.isBlank()) {
-                return;
+            if (owner.isBlank()) {
+                // ASM 的 owner 不会是 null；空串只可能是我们自己的归属逻辑算错了，
+                // 这种「该读到却没读到」必须炸出来，静默跳过会让统计悄悄少算一批引用。
+                throw new IllegalStateException("语料引用里出现空的 owner，成员为 " + member);
             }
             if (isSrgMember(member)) {
                 references.srgNames.add(owner.replace('/', '.') + "#" + member);
@@ -336,20 +337,23 @@ public final class HostUnjoinedExposureMain {
         }
     }
 
-    /** 注解里的目标可能是 {@code Lnet/minecraft/class_1;method_2(...)V} 或直接 {@code method_2(...)V}。 */
-    private static String normalizeMember(String raw) {
+    /**
+     * 注解里的目标可能是 {@code Lnet/minecraft/class_1;method_2(...)V} 或直接 {@code method_2(...)V}。
+     *
+     * <p>返回 {@code Optional} 而不是 null：这里的「不是 MC 成员」是<b>分类结果</b>，不是缺失。
+     * 用 null 表达分类结果，读代码的人分不清它是「没有」还是「不要」。空集合语义更准：
+     * 零个候选就零次记录，调用方也不必写守卫。
+     */
+    private static Optional<String> normalizeMember(String raw) {
         String text = raw.trim();
         int semicolon = text.lastIndexOf(';');
         if (semicolon >= 0) {
             text = text.substring(semicolon + 1);
         }
         if (text.startsWith("L") && text.endsWith(";")) {
-            return null;
+            return Optional.empty();
         }
-        if (isMinecraftMember(text)) {
-            return text;
-        }
-        return null;
+        return isMinecraftMember(text) ? Optional.of(text) : Optional.empty();
     }
 
     private static boolean isMinecraftMember(String member) {

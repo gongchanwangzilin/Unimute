@@ -163,7 +163,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         pending.add(className);
         while (!pending.isEmpty()) {
             String current = pending.poll();
-            if (current == null || !explored.add(current)) {
+            if (visited(explored, current)) {
                 continue;
             }
             Optional<HostClassIndex.ClassFacts> currentFacts = index.facts(current);
@@ -205,7 +205,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         pending.add(className);
         while (!pending.isEmpty()) {
             String current = pending.poll();
-            if (current == null || !explored.add(current)) {
+            if (visited(explored, current)) {
                 continue;
             }
             Optional<HostClassIndex.ClassFacts> facts = index.facts(current);
@@ -238,6 +238,20 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             return unresolved(refuseHierarchyIncomplete(className, memberText, explored, unindexed));
         }
         return unresolved(refuseMemberUnresolved(className, memberText, explored, factsAt(className)));
+    }
+
+    /**
+     * 继承链去重，同时充当环检测：同一个类型第二次出现就不再展开。
+     *
+     * <p>这是**去重与环检测**，不是静默丢弃：链上每个类型都会被访问一次，缺成员时的结论
+     * （{@code INHERITED_UNSUPPORTED} / {@code MEMBER_UNRESOLVED}）正是基于这份「已探过的类型集合」
+     * 给出的，跳过第二次出现不减少任何信息。
+     */
+    @ExplicitAbstain(
+            clause = "CLS-005",
+            reason = "返回 true 表示该类型已探过，是环检测与去重语义而不是跳过：链上每个类型都会访问一次，结论基于已探类型集合")
+    private static boolean visited(Set<String> explored, String current) {
+        return !explored.add(current);
     }
 
     /** 继承链上一个类型里名字相同的全部成员（方法按 {@code name(} 前缀，字段按 {@code name:} 前缀）。 */

@@ -330,6 +330,8 @@ public final class InjectionPlanParser {
 
     /** 把 {@code @Group} 挂到这条处理器产出的注入器计划上；生成式成员没有这一维，上游也不给它们建组。 */
     private static void attachGroup(List<InjectionPlan> plans, int from, Optional<InjectionGroup> group) {
+        // 没声明 @Group 时不做任何事——用 ifPresent 让「无组」这条分支不存在，
+        // 而不是「检查为空就提前 return」（SC006：守卫分支直接退出等于把缺席当正常）。
         group.ifPresent(present -> {
             for (int index = from; index < plans.size(); index++) {
                 InjectionPlan plan = plans.get(index);

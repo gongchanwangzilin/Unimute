@@ -871,6 +871,7 @@ public final class InjectionEngine {
                 ? handlers
                 : new MergedHandlerLookup(handlers, mergedHandlers);
         Set<String> replacedMembers = new TreeSet<>();
+        Set<String> redirectLandings = new TreeSet<>();
         Map<String, String> generatedMembers = new TreeMap<>();
         for (InjectionPlan plan : ordered) {
             String[] mergeFailure = mergeFailures.get(plan);
@@ -922,6 +923,17 @@ public final class InjectionEngine {
                         Status.APPLIED, "", generated.site(),
                         "GeneratedMemberTransform 写入 " + generated.detail()));
                 continue;
+            }
+            if (plan.kind() == InjectionKind.REDIRECT) {
+                String landing = redirectLandingKey(plan);
+                if (!redirectLandings.add(landing)) {
+                    ledger.add(refused(plan, LedgerCodes.INJECT_LANDING_CONFLICT,
+                            "落点 " + landing + " 已经被另一个 @Redirect 占过。上游按 @Mixin 优先级处理"
+                                    + "（优先级不高于对方就跳过并打日志、对方落点标了 final 才抛），"
+                                    + "我们暂未承载优先级，所以显式拒绝后来者："
+                                    + "两条都记 APPLIED 而字节码里只剩一份，属「静默少做」"));
+                    continue;
+                }
             }
             TransformResult result = switch (plan.kind()) {
                 case REDIRECT -> RedirectTransform.apply(current, List.of(plan), lookup, classTable);
@@ -1022,20 +1034,28 @@ public final class InjectionEngine {
                     .orElse(group.requiredMin());
             int maximum = members.stream().mapToInt(member -> member.group().orElseThrow().allowedMax()).min()
                     .orElse(group.allowedMax());
-            int appliedTotal = total;
+            // 计数在区间内就没有失败——用 Optional 让「没有失败」这条分支不存在，
+            // 而不是「检查为空就 continue」（SC006：守卫分支直接退出会把缺席当正常）。
             Optional<String> failure = total < minimum
                     ? Optional.of(LedgerCodes.GROUP_MIN_UNMET)
                     : total > maximum ? Optional.of(LedgerCodes.GROUP_MAX_EXCEEDED) : Optional.empty();
-            failure.ifPresent(code -> members.forEach(member ->
-                failures.add(new LedgerEntry(member.sourceRef().mixinClass(), member.sourceRef().annotation(),
+            // total 在上面的循环里累加过，进 lambda 前先取成 final：捕获可变局部变量编译不过，
+            // 也不能为了编过把 ifPresent 换回 isEmpty()+continue（那等于把刚消掉的空分支请回来）。
+            final int landed = total;
+            final int least = minimum;
+            final int most = maximum;
+            for (InjectionPlan member : members) {
+                failure.ifPresent(code -> failures.add(new LedgerEntry(member.sourceRef().mixinClass(),
+                        member.sourceRef().annotation(),
                         member.kind().name(), member.targetClass(), member.targetSelector(),
                         member.at().map(InjectionPoint::describe).orElse(""),
                         member.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
                         Status.REFUSED, code, Integer.toString(appliedSites.getOrDefault(member, 0)),
-                        "组 " + group.describe() + " 在 " + member.targetClass() + " 上共落成 " + appliedTotal
+                        "组 " + group.describe() + " 在 " + member.targetClass() + " 上共落成 " + landed
                                 + " 处（本成员 " + appliedSites.getOrDefault(member, 0) + " 处），要求至少 "
-                                + minimum + " 处、至多 " + (maximum == Integer.MAX_VALUE ? "不限" : maximum)
-                                + " 处；上游对组计数不足是硬失败，本类这次一条都没有写入"))));
+                                + least + " 处、至多 " + (most == Integer.MAX_VALUE ? "不限" : most)
+                                + " 处；上游对组计数不足是硬失败，本类这次一条都没有写入")));
+            }
         }
         return failures;
     }
@@ -1066,6 +1086,32 @@ public final class InjectionEngine {
      * <p>只认这一个码。处理器不存在、描述符不对、形状不支持这些都不是「匹配数不够」，
      * 把它们一起放行等于用一个宽容名额盖住真实缺陷。
      */
+    /**
+     * {@code @Redirect} 的落点身份。**全同才算冲突**——只要有一项不同，就是两条合法的不同注入。
+     *
+     * <p>为什么键里必须带 {@code slice}、{@code ordinal}、{@code shift}/{@code by}、{@code opcode}：
+     * 两条 redirect 各自限定在不同 slice 里、或用不同 ordinal 打不同落点，都是合法写法；
+     * 少带一项就会把合法注入判成冲突，那是误杀。
+     *
+     * <p>为什么不用指令序号：注入是逐条计划顺序改字节的，第二条计划拿到的是第一条改过的指令表，
+     * 绝对序号跨计划不可比——用序号比会得出「不同落点」的假结论，比不判更糟。
+     */
+    private static String redirectLandingKey(InjectionPlan plan) {
+        String body = plan.targetClass() + "#" + plan.targetSelector();
+        InjectionPoint at = plan.at().orElse(null);
+        if (at == null) {
+            return body + "|无注入点";
+        }
+        return body
+                + "|" + at.kind()
+                + "|" + at.target().orElse("")
+                + "|" + plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse("整方法")
+                + "|ordinal=" + (at.ordinal().isPresent() ? String.valueOf(at.ordinal().getAsInt()) : "any")
+                + "|shift=" + at.shift().map(Enum::name).orElse("NONE")
+                + "|by=" + (at.shiftAmount().isPresent() ? String.valueOf(at.shiftAmount().getAsInt()) : "0")
+                + "|opcode=" + (at.opcode().isPresent() ? String.valueOf(at.opcode().getAsInt()) : "any");
+    }
+
     private static boolean zeroMatchTolerated(InjectionPlan plan, int defaultRequire, TransformResult result) {
         if (requirementOf(plan, defaultRequire) != 0 || !(result instanceof TransformResult.Rejected rejected)) {
             return false;

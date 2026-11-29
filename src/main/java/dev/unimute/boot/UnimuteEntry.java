@@ -5,6 +5,7 @@ import dev.unimute.boot.ui.BootProgress;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import dev.unimute.host.HostLauncher;
 import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Stream;
@@ -34,6 +35,9 @@ import java.util.stream.Stream;
  */
 public final class UnimuteEntry {
 
+    /** 拒绝时的退出码：与 {@code BootMain} 的 {@code EXIT_REFUSED} 同一个数。 */
+    private static final int EXIT_REFUSED = 1;
+
     /** 自检开关：只报告接管事实与收到的参数，然后正常退出。 */
     public static final String SELF_CHECK = "--unimute-selfcheck";
 
@@ -60,31 +64,90 @@ public final class UnimuteEntry {
     private UnimuteEntry() {}
 
     /**
-     * 进程入口。
+     * 进程入口：解析参数 → 交给接缝 {@code HostLauncher.launch(...)} → 返回它的退出码。
      *
-     * @throws ReflectiveOperationException BootstrapLauncher 不可调用（模块不可读、方法签名不符）
-     * @throws ClassNotFoundException       启动层里找不到 BootstrapLauncher 类
+     * <p><b>这里不再委派原版 {@code Main}</b>。以前那样做的后果是实测过的：游戏起来了，但注入管线
+     * 一次都没执行（{@code injection applied} 0 条、零个 {@code UI_BUTTON_*} 码），起游戏的其实是原版类加载器。
+     * 接缝把客户端主类放进<b>我们自己的类加载器</b>里解析与定义，TCCL 覆盖整条游戏生命周期。
+     *
+     * <p>三条边界：参数原样透传（不筛不改不补）；不给接缝套 try-with-resources（加载器要活到游戏结束）；
+     * 接缝的三个码原样打到 stdout 并给非零退出码，不裹成「加载器自身崩溃」。
      */
-    public static void main(String[] args) throws ReflectiveOperationException, ClassNotFoundException {
+    public static void main(String[] args) throws IOException {
         if (Arrays.asList(args).contains(SELF_CHECK)) {
             report(args);
             return;
         }
         Path gameDirectory = Path.of(valueAfter(args, "--gameDir"));
         int modCount = countMods(gameDirectory);
+        LaunchRequest request = LaunchRequest.resolve(gameDirectory);
+        assertVanillaTargetDeclared();
+        int exit;
         try (BootProgress progress = BootProgress.open(versionString(args), gameDirectory)) {
             progress.advance(BootPhase.ARTIFACTS, gameDirectory.getFileName().toString(), 0, modCount);
             progress.advance(BootPhase.METADATA, valueAfter(args, "--version"), 0, modCount);
+            System.out.println(request.describe());
+            System.out.println("UNIMUTE_LAUNCH asm version=" + asmVersion());
+            progress.advance(BootPhase.ENTRYPOINT, HostLauncher.class.getName(), modCount, modCount);
+            exit = launch(request, args);
+        }
+        System.exit(exit);
+    }
 
-            String target = System.getProperty(BOOTSTRAP_MAIN_PROPERTY, BOOTSTRAP_LAUNCHER);
-            Class<?> launcher = resolve(target);
-            System.out.println("UNIMUTE_ENTRY delegating to " + launcher.getName()
-                    + " module=" + (launcher.getModule().isNamed() ? launcher.getModule().getName() : "app")
-                    + " orchestrator=unimute"
-                    + " passThroughArguments=" + args.length
-                    + " mods=" + modCount);
-            progress.advance(BootPhase.ENTRYPOINT, launcher.getName(), modCount, modCount);
-            launcher.getMethod("main", String[].class).invoke(null, (Object) args);
+    /**
+     * 启动侧 classpath 上的 ASM 到底是哪一版。
+     *
+     * <p>这条必须打出来：注入引擎用它读宿主字节，读不了时的崩溃位置会落在与模组毫无关系的地方
+     * （实测在 {@code FrameHierarchy.parse} 报 {@code Unsupported class file major version 69}），
+     * 而真正的原因是启动侧拿了旧 ASM。有这一行，下一次谁都不用猜。
+     */
+    static String asmVersion() {
+        String declared = org.objectweb.asm.ClassReader.class.getPackage().getImplementationVersion();
+        if (declared != null) {
+            return declared;
+        }
+        try {
+            var location = org.objectweb.asm.ClassReader.class.getProtectionDomain()
+                    .getCodeSource().getLocation();
+            return "unknown(来源 " + java.nio.file.Path.of(location.toURI()).getFileName() + ")";
+        } catch (java.net.URISyntaxException | NullPointerException unknown) {
+            return "unknown(没有 manifest 版本，也拿不到来源)";
+        }
+    }
+
+    /** 接缝的唯一调用点：把三个码原样打到 stdout，交给进程退出码。 */
+    private static int launch(LaunchRequest request, String[] args) {
+        try {
+            HostLauncher.launch(LaunchRequest.passThrough(args), request.hostJar(), request.mappings(),
+                    request.libraries(), request.modJars());
+            return 0;
+        } catch (HostLauncher.LaunchRefused refused) {
+            return refuse(refused.code(), String.valueOf(refused.getMessage()));
+        } catch (IOException unreadable) {
+            return refuse("LIBRARY_JAR_UNUSABLE", String.valueOf(unreadable));
+        } catch (RuntimeException | LinkageError broken) {
+            return refuse("HOST_LOADER_UNRESOLVED", "接缝之外的失败: " + broken);
+        }
+    }
+
+    private static int refuse(String code, String detail) {
+        System.out.println("UNIMUTE_LAUNCH_REFUSED code=" + code + " detail=" + detail);
+        System.out.flush();
+        return EXIT_REFUSED;
+    }
+
+    /**
+     * 命令行的 {@code mainClass} 换成我们之后，被换掉的那个名字由系统属性带进来。
+     *
+     * <p>它现在只当<b>闸门</b>用：名字是第三方加载器的 bootstrap 就拒绝——那种 profile 会把加载这一步交给别人，
+     * 我们的接缝也就没有意义。
+     */
+    private static void assertVanillaTargetDeclared() {
+        String declared = System.getProperty(BOOTSTRAP_MAIN_PROPERTY, "net.minecraft.client.main.Main");
+        if (declared.equals(BOOTSTRAP_LAUNCHER) || declared.startsWith("net.fabricmc.")) {
+            System.out.println("UNIMUTE_LAUNCH_REFUSED code=" + BootCode.BOOT_LOADER_PROFILE_REFUSED.text()
+                    + " detail=被换掉的 mainClass 是第三方加载器启动器: " + declared);
+            System.exit(EXIT_REFUSED);
         }
     }
 

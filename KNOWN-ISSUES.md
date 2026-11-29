@@ -93,3 +93,11 @@ Exception in thread "main" java.lang.NoClassDefFoundError: com/fasterxml/jackson
 | 其它零星 | `IrSpecDocTest`、`UnsupportedShimBoundaryTest`、`LoadReportHandleTest`、`ModsButtonFailureTest`、`UpstreamMixinPresenceTest` 等各 1 | 待判定 | 逐条判 | 未到「能说清是哪层改动导致」的程度，按规矩记「未验证」，不写进能力缺口 |
 
 规矩（沿用）：**「编译红」不许进本表**；能力红不许借本表长期豁免；每条要么在下一批被改断言钉住新行为，要么由归属层修产品，要么退回主导者重新派。
+
+### 五之二、本轮新增的三笔在途账（2026-11-29，head `a492343d`）
+
+| 项 | 形态 | 归谁 | 消解条件 |
+| --- | --- | --- | --- |
+| `MIXIN_WILDCARD_NOT_EXPANDED` **已登记、暂无产出点** | 审计器会记 `registered-only` | 登记在 `主`，产出点归 L3 | L3 把通配方向翻成「全部命中都注入」那一批，把 `JarInjectionTargetRegistry:812` 现在记的能力缺口换成这个码（那条现在是「我们没做多值入口」，翻方向后是「调用方走错入口」）。过期未落即按能力红处理 |
+| `InstanceEvidence` 两套契约在抢（**阻塞 `classification/sources` 合并**） | L2 版四级出处 + 判不出用 `UNKNOWN`；`6c621b1b` 版 `family` 可空 + 「只筛不造」 | UNIM-59 rebase，L2 对齐消费点 | 裁决已下：`family` 用 `Optional<LoaderClaims.Format>`（`null` 与「忘了填」在字节上分不开），保留四级 `Source`，「只筛不造」照旧；任何消费点不许 `orElse(FABRIC)`／`orElse(FORGE)`，缺席必须走「证据不足」明确路径 |
+| 裸名选择器两条冻结断言待翻 | `InjectionPlanParserTest#injectSelectorWithoutDescriptorIsRejected` 与 `JarInjectionTargetBareNameTest#bareNameWithTwoOverloadsIsRefusedListingEveryCandidate` | L4 改解析层，`主` 冻结 | 上游 `findRootTargets` 命中数到 `maxCount` 就 `break`、`Quantifier` 把 `max<0` 夹成 `1`、`MemberInfo` javadoc「无修饰选择器可匹配 {0,1}」——**无描述符多候选 = 取第一条、不报错**，我们的「一律拒」是误杀面。两条并进同一次冻结，决策记录一起写 |

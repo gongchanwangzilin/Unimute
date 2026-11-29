@@ -120,6 +120,39 @@ public final class HostBridge {
      * @return 原样返回 {@code value}：模组拿到的是它自己造的对象，与 Fabric 的返回语义一致
      */
     public static Object register(Object identifier, Object value) {
+        String unrecorded = recordOrReason(identifier, value);
+        if (unrecorded != null) {
+            throw new IllegalStateException(unrecorded);
+        }
+        return value;
+    }
+
+    /**
+     * 原版 {@code Registry.register(Registry, ResourceLocation, T)} 的**包装**：先记账，再原样调用原版方法。
+     *
+     * <p>为什么是包装而不是替代：包装在任何情况下都不改变游戏行为——我们最多记错账，不会让模组注册失败；
+     * 自己实现注册语义一旦有偏差，崩点会落在游戏里、落在模组看不到的地方。
+     *
+     * <p>为什么记账失败只留一行而不抛：记账是我们的事，注册是模组的事，两件事不许互相污染。
+     * 反向的错（把「记不上」变成「注册失败」）代价大得多。
+     *
+     * @return 原版方法的返回值，原样返回
+     */
+    public static Object method_10230(Object registry, Object identifier, Object value) {
+        String unrecorded = recordOrReason(identifier, value);
+        if (unrecorded != null) {
+            registeredLines.add("registry unrecorded " + String.valueOf(identifier) + " —— " + unrecorded);
+        }
+        return invokeOriginalRegister(registry, identifier, value);
+    }
+
+    /**
+     * 记一条注册；记不上时返回理由（{@code null} 表示记上了）。
+     *
+     * <p>返回理由而不是抛，是因为两个调用方的要求相反：垫片调用方（{@link #register}）应当抛，
+     * 包装调用方（{@link #method_10230}）必须继续把注册做完。判断逻辑只写这一份。
+     */
+    private static String recordOrReason(Object identifier, Object value) {
         Objects.requireNonNull(value, "value");
         String mod = CURRENT_MOD.get();
         String origin = mod == null ? VANILLA : MOD_ENV;
@@ -128,19 +161,49 @@ public final class HostBridge {
         String entryType = valueTypeOf(value.getClass());
         RegistryKind kind = kindOf(entryType);
         if (kind == null) {
-            throw new IllegalStateException("宿主不认识的注册值类型 " + value.getClass().getName()
-                    + "（注册 " + idText + "）：白名单只有 " + RegistryKind.ITEM.valueClasses() + " / "
-                    + RegistryKind.BLOCK.valueClasses() + " / " + RegistryKind.ENTITY_TYPE.valueClasses());
+            return "宿主不认识的注册值类型 " + value.getClass().getName() + "（注册 " + idText + "）：白名单只有 "
+                    + RegistryKind.ITEM.valueClasses() + " / " + RegistryKind.BLOCK.valueClasses() + " / "
+                    + RegistryKind.ENTITY_TYPE.valueClasses();
         }
-        HostRegistry target = requireRegistry();
+        HostRegistry target = registry;
+        if (target == null) {
+            return "宿主注册表没有安装：记账无处可写（注册本身照旧走原版方法）";
+        }
         HostRegistry.Result result = target.register(sourceMod, kind, idText, entryType);
         Registered registered = new Registered(kind.key(), idText, entryType, sourceMod, origin);
         if (result instanceof HostRegistry.Result.Registered) {
             if (mod != null) {
                 registeredLines.add(registered.line());
             }
+            return null;
         }
-        return value;
+        return "这条注册没有进宿主台账: " + kind.key() + "|" + idText + " 的结果是 " + result;
+    }
+
+    /** 原版注册方法的缓存：按注册表实例的类取一次，之后直接用。 */
+    private static final java.util.Map<Class<?>, java.lang.reflect.Method> ORIGINAL_REGISTER =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** 转调原版 {@code method_10230}：异常原样抛出，模组看到的行为与未经拦截时一致。 */
+    private static Object invokeOriginalRegister(Object registry, Object identifier, Object value) {
+        Objects.requireNonNull(registry, "registry");
+        Objects.requireNonNull(identifier, "identifier");
+        java.lang.reflect.Method method = ORIGINAL_REGISTER.computeIfAbsent(
+                registry.getClass(), type -> RegistryBridge.registerMethod(type.getClassLoader()));
+        try {
+            return method.invoke(null, registry, identifier, value);
+        } catch (java.lang.reflect.InvocationTargetException threw) {
+            Throwable cause = threw.getCause();
+            if (cause instanceof RuntimeException runtime) {
+                throw runtime;
+            }
+            if (cause instanceof Error error) {
+                throw error;
+            }
+            throw new IllegalStateException("原版注册调用抛了受检异常: " + cause, cause);
+        } catch (IllegalAccessException denied) {
+            throw new IllegalStateException("原版注册方法不可访问: " + method, denied);
+        }
     }
 
     /**

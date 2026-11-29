@@ -222,6 +222,34 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
     }
 
     /**
+     * 定义模组自己的类：这里是**注册调用包装式拦截**的唯一入口（只改三者全匹配的那一条，栈形不变）。
+     *
+     * <p>为什么在这里而不是在注入管线里：模组类字节本来由 {@link URLClassLoader} 直接定义，
+     * 注入管线只变换宿主类；把这个 pass 挂在定义点，改写与「真正被加载的字节」必然是同一份。
+     *
+     * <p>为什么用 {@code findResource} 而不是 {@code getResourceAsStream}：后者会先问父加载器，
+     * 于是可能把我们自己的类定义成父加载器里同名类的字节——那是身份错乱，不是小事。
+     */
+    @Override
+    protected Class<?> findClass(String name) throws ClassNotFoundException {
+        String resource = name.replace('.', '/') + ".class";
+        java.net.URL location = findResource(resource);
+        if (location == null) {
+            throw new ClassNotFoundException(name);
+        }
+        byte[] original;
+        try (java.io.InputStream stream = location.openStream()) {
+            original = stream.readAllBytes();
+        } catch (java.io.IOException unreadable) {
+            throw new ClassNotFoundException("模组 " + modId + " 的类 " + name + " 字节读不出来", unreadable);
+        }
+        byte[] bytecode = RegistryCallRedirect.mentionsVanillaRegister(original)
+                ? RegistryCallRedirect.rewrite(original)
+                : original;
+        return defineClass(name, bytecode, 0, bytecode.length);
+    }
+
+    /**
      * 在宿主执行期内定义一个由我们生成的类（例如宿主补齐的 API 垫片）。
      *
      * <p>与 {@link #load} 同一个 loader，因此生成类与制品里的类共享包级可见性；

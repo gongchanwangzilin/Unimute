@@ -145,10 +145,18 @@ public final class PendingEntrypoints {
                 executed.add(invoker.invoke(item.loader(), item.modId(), item.entrypoint()).describe());
                 executedIndexes.add(index);
             } catch (ModClassLoader.HostFailureException failure) {
-                failures.add(refuseFailure(failure.failure()));
+                LoadRefusal refusal = refuseFailure(failure.failure());
+                failures.add(refusal);
                 stopped.add(item.modId());
+                // 当场把失败打出来：只在退出时由 requireEntrypointsRan 报的话，游戏跑到一半就看不到原因，
+                // 而「ran=0 且没有任何一行解释」与「模组根本没有入口点」在日志里长得一模一样。
+                ledger.accept("entrypoints failed mod=" + item.modId() + " slot=" + item.entrypoint().slot()
+                        + " code=" + refusal.code() + " subject=" + refusal.subject()
+                        + " detail=" + refusal.detail());
             }
         }
+        // 这一行的格式被既有用例逐字断言，不许改；deferred 的条数由上面那行 `entrypoints deferred pending=N` 给出，
+        // 失败原因由紧跟的 `entrypoints failed …` 行给出——三者合起来才分得清「没登记」与「登记了没跑成」。
         ledger.accept("entrypoints ran=" + executed.size());
         // 入口点跑完了，延迟项都登记了，引导也过了：该落地了。它只属于这一次加载，跑完即清。
         RegistryBridge.runAfterEntrypoints();

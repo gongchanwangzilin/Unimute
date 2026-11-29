@@ -785,9 +785,10 @@ public final class LoaderMain {
             out.println("fabric-shims defined=" + FabricCompat.install(hostLoader));
             EntrypointArgumentProvider arguments = ForgeEntrypointArguments.combined(
                     NeoForgeEntrypointArguments.declared(), ForgeEntrypointArguments.on(hostLoader));
+            // 出口传进去：入口点台账与落地台账走同一条流，不在这里写死 System.out。
             outcome = HostRunner.run(
                     mods, jarsByFileName, hostLoader, arguments, declarations(mods, jarsByFileName), TRACE_TICKS,
-                    classes);
+                    classes, out::println);
         }
         for (ForgeBusBridge.Listener listener : ForgeBusBridge.listeners()) {
             out.println(listener.line());
@@ -1167,14 +1168,16 @@ public final class LoaderMain {
             GapLedger.Reconciliation reconciliation = planned.reconciliationOf(modId);
             if (reconciliation == null) {
                 // 明细行不再以 PASS/REFUSED 开头：判决已在首行给出，明细只报事实，避免被误读成判决。
-                out.println("mod " + modId + " declaredMixins=unaccounted carriedMixins=unaccounted gaps=unaccounted"
-                        + " (对账缺失，按我方债计入分母)");
+                out.println("mod " + modId + " registeredMixins=unaccounted carriedMixins=unaccounted"
+                        + " gaps=unaccounted (对账缺失，按我方债计入分母)");
                 continue;
             }
             // 缺口是债不是通过：gaps>0 的制品在我们的明细里明确标成我方债，首行判决也随之变 REFUSED。
+            // registeredMixins 说的是「进了对账面的条数」（carried + gaps 恰好等于它），不是「制品声明了多少」——
+            // 一个字段答两个问题的那种错，读的人会把这一栏当分母。
             boolean clean = reconciliation.gaps() == 0;
             out.println("mod " + modId + (clean ? "" : " [我方债]")
-                    + " declaredMixins=" + reconciliation.declarations()
+                    + " registeredMixins=" + reconciliation.declarations()
                     + " carriedMixins=" + reconciliation.carried() + " gaps=" + reconciliation.gaps()
                     + (clean ? "" : " (我方债：缺口未承载，按 REFUSED 计入通过率分母，不进分子)"));
         }

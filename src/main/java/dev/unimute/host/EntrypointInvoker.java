@@ -1,0 +1,419 @@
+package dev.unimute.host;
+
+import dev.unimute.ir.UmIr;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import org.objectweb.asm.Type;
+
+/**
+ * 入口点执行：把 UMIR 里声明的入口点变成一次真实的调用。
+ *
+ * <p>UMIR 只描述「谁、在哪个插槽、哪个类的哪个方法」；这里负责剩下的部分：
+ * 用 {@link ModClassLoader} 装载声明类、按描述符找方法（{@code name+descriptor} 精确匹配，
+ * 沿父类与接口链查找）、实例入口点先用无参构造器实例化、带参入口点向
+ * {@link EntrypointArgumentProvider} 取实参（与预检读同一份能力声明）。
+ *
+ * <p>失败一律带码（CLS-022），且「谁的责任」按证据形态分开：
+ * 模组自己抛异常 / 类里没有这个方法 / 没有无参构造器 → {@code MOD_DEFECT}；
+ * 宿主没有这个类、没有这个参数类型的实参来源 → {@code LOADER_DEFECT}（能力缺口）。
+ *
+ * <p>本类不打印探针、不写 stdout：入口点执行后模组自己打印的东西由宿主进程的 stdout 承接，
+ * 这里只回答「这次调用真的发生了」这一事实（{@link Execution}）。
+ */
+public final class EntrypointInvoker {
+
+    static final String COMPONENT = "entrypoint-executor";
+    private static final String CONSTRUCTOR = "<init>";
+    private static final String STATIC_INITIALIZER = "<clinit>";
+
+    private final EntrypointArgumentProvider arguments;
+
+    /**
+     * @param arguments 入口点实参来源；预检与执行必须用同一份能力声明，因此这里不接受 null
+     */
+    public EntrypointInvoker(EntrypointArgumentProvider arguments) {
+        this.arguments = Objects.requireNonNull(arguments, "arguments");
+    }
+
+    /** 一次成功的调用：插槽、声明类、方法名与描述符，都是 UMIR 里的原值，不加工。 */
+    public record Execution(UmIr.Slot slot, String modId, String className, String methodName, String descriptor) {
+
+        /** 一行可审计的执行记录：{@code modId@SLOT 类#方法描述符}。 */
+        public String describe() {
+            return modId + "@" + slot.name() + " " + className + "#" + methodName + descriptor;
+        }
+    }
+
+    /**
+     * 执行一个入口点。
+     *
+     * @throws ModClassLoader.HostFailureException 任何失败形态，携带具体码与归因
+     */
+    public Execution invoke(ModClassLoader loader, String modId, UmIr.Entrypoint entrypoint) {
+        Objects.requireNonNull(loader, "loader");
+        Objects.requireNonNull(modId, "modId");
+        Objects.requireNonNull(entrypoint, "entrypoint");
+        if (STATIC_INITIALIZER.equals(entrypoint.methodName())) {
+            throw malformed(
+                    modId, entrypoint, "入口点方法名是 <clinit>：静态初始化器不能被当作入口点调用，它由类装载自动触发");
+        }
+        Type[] parameterTypes;
+        try {
+            parameterTypes = Type.getArgumentTypes(entrypoint.descriptor());
+        } catch (IllegalArgumentException malformedDescriptor) {
+            throw malformed(
+                    modId,
+                    entrypoint,
+                    "描述符不是合法方法描述符: " + entrypoint.descriptor() + "（" + malformedDescriptor.getMessage() + "）");
+        }
+
+        Class<?> declared = loader.load(entrypoint.className());
+        Class<?>[] parameters = parameterClasses(loader, modId, entrypoint, parameterTypes);
+        Method found = lookup(loader, modId, entrypoint, declared);
+        if (found == null) {
+            throw new ModClassLoader.HostFailureException(HostFailure.refuseModDefect(
+                    modId,
+                    HostFailure.ENTRYPOINT_METHOD_ABSENT,
+                    "CLS-022",
+                    "入口点 " + entrypoint.slot() + " 声明的 " + entrypoint.className() + "#"
+                            + entrypoint.methodName() + entrypoint.descriptor()
+                            + " 在类及其父类/接口链里不存在；声明与制品字节码不一致",
+                    List.of(entrypoint.classEntry(), entrypoint.origin().pointer())));
+        }
+        Method method = found;
+
+        Object[] supplied = CONSTRUCTOR.equals(entrypoint.methodName())
+                ? new Object[0]
+                : arguments(loader, modId, entrypoint, parameterTypes);
+        Object instance = Modifier.isStatic(method.getModifiers())
+                ? null
+                : instantiate(declared, loader, modId, entrypoint);
+        if (CONSTRUCTOR.equals(entrypoint.methodName())) {
+            return construct(declared, loader, modId, entrypoint, parameters, supplied);
+        }
+        call(method, instance, loader, modId, entrypoint, supplied);
+        return new Execution(
+                entrypoint.slot(), modId, entrypoint.className(), entrypoint.methodName(), entrypoint.descriptor());
+    }
+
+    /**
+     * 找入口点方法。反射读方法签名会把参数类型解析成 {@code Class}，宿主缺某个类型时 JVM 在这里抛
+     * {@code NoClassDefFoundError}——那是我们的 API 缺口，不能让它裸逃到进程边界被读成「加载器崩了」。
+     *
+     * @return 找到的方法；没有同名同描述符的方法时返回 {@code null}
+     */
+    private static Method lookup(
+            ModClassLoader loader, String modId, UmIr.Entrypoint entrypoint, Class<?> declared) {
+        try {
+            return findMethod(declared, entrypoint.methodName(), entrypoint.descriptor()).orElse(null);
+        } catch (LinkageError broken) {
+            throw new ModClassLoader.HostFailureException(ModClassLoader.classifyLinkage(
+                    modId,
+                    loader.jar(),
+                    loader.getParent(),
+                    broken,
+                    "入口点 " + entrypoint.className() + "#" + entrypoint.methodName() + entrypoint.descriptor()
+                            + " 的方法签名无法解析",
+                    List.of(entrypoint.classEntry(), entrypoint.origin().pointer())));
+        }
+    }
+
+    /** 描述符里的参数类型 → Class：类型解析不出来说明宿主缺这个类，按能力缺口拒绝。 */
+    private static Class<?>[] parameterClasses(
+            ModClassLoader loader, String modId, UmIr.Entrypoint entrypoint, Type[] parameterTypes) {
+        Class<?>[] classes = new Class<?>[parameterTypes.length];
+        for (int index = 0; index < parameterTypes.length; index++) {
+            classes[index] = switch (parameterTypes[index].getSort()) {
+                case Type.OBJECT -> loader.load(parameterTypes[index].getClassName());
+                case Type.ARRAY -> arrayClass(loader, parameterTypes[index]);
+                case Type.BOOLEAN -> boolean.class;
+                case Type.BYTE -> byte.class;
+                case Type.CHAR -> char.class;
+                case Type.SHORT -> short.class;
+                case Type.INT -> int.class;
+                case Type.FLOAT -> float.class;
+                case Type.LONG -> long.class;
+                case Type.DOUBLE -> double.class;
+                case Type.VOID -> throw malformed(modId, entrypoint, "描述符的参数列表中出现了 void");
+                default -> throw malformed(
+                        modId, entrypoint, "描述符参数类型无法解析: " + parameterTypes[index].getDescriptor());
+            };
+        }
+        return classes;
+    }
+
+    private static Class<?> arrayClass(ModClassLoader loader, Type arrayType) {
+        Class<?> component = arrayType.getElementType().getSort() == Type.OBJECT
+                ? loader.load(arrayType.getElementType().getClassName())
+                : primitive(arrayType.getElementType());
+        return java.lang.reflect.Array.newInstance(component, 0).getClass();
+    }
+
+    private static Class<?> primitive(Type type) {
+        return switch (type.getSort()) {
+            case Type.BOOLEAN -> boolean.class;
+            case Type.BYTE -> byte.class;
+            case Type.CHAR -> char.class;
+            case Type.SHORT -> short.class;
+            case Type.INT -> int.class;
+            case Type.FLOAT -> float.class;
+            case Type.LONG -> long.class;
+            case Type.DOUBLE -> double.class;
+            default -> throw new IllegalArgumentException("不是基本类型: " + type);
+        };
+    }
+
+    /** 取实参：先问能力声明，再向来源要对象；两侧任一缺失都带码，绝不传 null 顶替。 */
+    private Object[] arguments(
+            ModClassLoader loader, String modId, UmIr.Entrypoint entrypoint, Type[] parameterTypes) {
+        if (parameterTypes.length == 0) {
+            return new Object[0];
+        }
+        List<String> missing = new ArrayList<>();
+        for (Type parameterType : parameterTypes) {
+            String typeName = EntrypointArgumentProvider.typeName(parameterType);
+            if (!arguments.supplies(typeName)) {
+                missing.add(typeName);
+            }
+        }
+        if (!missing.isEmpty()) {
+            throw new ModClassLoader.HostFailureException(HostFailure.refuseLoaderGap(
+                    COMPONENT,
+                    "ENTRYPOINT_ARGUMENT_UNSUPPORTED",
+                    "CLS-004",
+                    modId,
+                    "入口点 " + entrypoint.className() + "#" + entrypoint.methodName() + entrypoint.descriptor()
+                            + " 需要的参数类型 " + missing + " 不在宿主可提供清单内（宿主能提供: "
+                            + new java.util.TreeSet<>(arguments.suppliedTypes()) + "），拒绝用占位对象顶替"));
+        }
+        try {
+            Object[] supplied = arguments.argumentsFor(entrypoint.className(), entrypoint.descriptor());
+            if (supplied.length != parameterTypes.length) {
+                throw new ModClassLoader.HostFailureException(HostFailure.refuseLoaderGap(
+                        COMPONENT,
+                        HostFailure.ENTRYPOINT_ARGUMENT_SOURCE_MISSING,
+                        "CLS-004",
+                        modId,
+                        "实参来源为 " + entrypoint.className() + entrypoint.descriptor() + " 返回了 "
+                                + supplied.length + " 个对象，描述符要求 " + parameterTypes.length
+                                + " 个：运行时与能力声明不一致"));
+            }
+            return supplied;
+        } catch (IllegalArgumentException refused) {
+            throw new ModClassLoader.HostFailureException(HostFailure.refuseLoaderGap(
+                    COMPONENT,
+                    "ENTRYPOINT_ARGUMENT_UNSUPPORTED",
+                    "CLS-004",
+                    modId,
+                    "实参来源拒绝为 " + entrypoint.className() + entrypoint.descriptor() + " 提供对象: "
+                            + refused.getMessage()));
+        } catch (IllegalStateException missingSource) {
+            throw new ModClassLoader.HostFailureException(HostFailure.refuseLoaderGap(
+                    COMPONENT,
+                    HostFailure.ENTRYPOINT_ARGUMENT_SOURCE_MISSING,
+                    "CLS-004",
+                    modId,
+                    "宿主执行器没有安装实参来源: " + missingSource.getMessage()));
+        }
+    }
+
+    /** 实例入口点：无参构造器实例化；构造器自己抛异常按模组缺陷定责。 */
+    private static Object instantiate(
+            Class<?> type, ModClassLoader loader, String modId, UmIr.Entrypoint entrypoint) {
+        Constructor<?> constructor;
+        try {
+            constructor = type.getDeclaredConstructor();
+        } catch (NoSuchMethodException absent) {
+            throw new ModClassLoader.HostFailureException(HostFailure.refuseModDefect(
+                    modId,
+                    HostFailure.ENTRYPOINT_CONSTRUCTOR_ABSENT,
+                    "CLS-022",
+                    "实例入口点 " + type.getName() + " 没有无参构造器，宿主无法实例化后调用 "
+                            + entrypoint.methodName() + entrypoint.descriptor(),
+                    List.of(entrypoint.classEntry(), entrypoint.origin().pointer())));
+        }
+        if (!constructor.trySetAccessible()) {
+            throw new ModClassLoader.HostFailureException(HostFailure.refuseModDefect(
+                    modId,
+                    HostFailure.ENTRYPOINT_INACCESSIBLE,
+                    "CLS-022",
+                    "入口点类 " + type.getName() + " 的无参构造器不可访问（模块或可见性限制）",
+                    List.of(entrypoint.classEntry())));
+        }
+        try {
+            return constructor.newInstance();
+        } catch (InvocationTargetException thrown) {
+            throw aware(loader, modId, entrypoint, "入口点类的构造器抛出异常", thrown.getCause());
+        } catch (ReflectiveOperationException | LinkageError broken) {
+            throw aware(loader, modId, entrypoint, "入口点类无法实例化", broken);
+        }
+    }
+
+    private static Execution construct(
+            Class<?> type,
+            ModClassLoader loader,
+            String modId,
+            UmIr.Entrypoint entrypoint,
+            Class<?>[] parameters,
+            Object[] supplied) {
+        Constructor<?> constructor;
+        try {
+            constructor = type.getDeclaredConstructor(parameters);
+        } catch (NoSuchMethodException absent) {
+            throw new ModClassLoader.HostFailureException(HostFailure.refuseModDefect(
+                    modId,
+                    HostFailure.ENTRYPOINT_METHOD_ABSENT,
+                    "CLS-022",
+                    "构造器入口点 " + type.getName() + " 缺少 " + entrypoint.descriptor() + " 的构造器",
+                    List.of(entrypoint.classEntry(), entrypoint.origin().pointer())));
+        }
+        if (!constructor.trySetAccessible()) {
+            throw new ModClassLoader.HostFailureException(HostFailure.refuseModDefect(
+                    modId,
+                    HostFailure.ENTRYPOINT_INACCESSIBLE,
+                    "CLS-022",
+                    "构造器入口点 " + type.getName() + entrypoint.descriptor() + " 不可访问",
+                    List.of(entrypoint.classEntry())));
+        }
+        try {
+            constructor.newInstance(supplied);
+        } catch (InvocationTargetException thrown) {
+            throw aware(loader, modId, entrypoint, "构造器入口点抛出异常", thrown.getCause());
+        } catch (ReflectiveOperationException | LinkageError broken) {
+            throw aware(loader, modId, entrypoint, "构造器入口点无法调用", broken);
+        }
+        return new Execution(
+                entrypoint.slot(), modId, entrypoint.className(), entrypoint.methodName(), entrypoint.descriptor());
+    }
+
+    private static void call(
+            Method method,
+            Object instance,
+            ModClassLoader loader,
+            String modId,
+            UmIr.Entrypoint entrypoint,
+            Object[] supplied) {
+        if (!method.trySetAccessible()) {
+            throw new ModClassLoader.HostFailureException(HostFailure.refuseModDefect(
+                    modId,
+                    HostFailure.ENTRYPOINT_INACCESSIBLE,
+                    "CLS-022",
+                    "入口点方法 " + method.getDeclaringClass().getName() + "#" + entrypoint.methodName()
+                            + entrypoint.descriptor() + " 不可访问（不是 public 且无法开放反射访问）",
+                    List.of(entrypoint.classEntry())));
+        }
+        try {
+            // 返回值（例如 Forge 的 main）不参与任何分配：调用发生过就是全部事实。
+            method.invoke(instance, supplied);
+        } catch (InvocationTargetException thrown) {
+            throw aware(loader, modId, entrypoint, "入口点方法抛出异常", thrown.getCause());
+        } catch (IllegalArgumentException mismatch) {
+            throw new ModClassLoader.HostFailureException(HostFailure.refuseModDefect(
+                    modId,
+                    HostFailure.ENTRYPOINT_DESCRIPTOR_MALFORMED,
+                    "CLS-022",
+                    "入口点 " + entrypoint.className() + "#" + entrypoint.methodName() + entrypoint.descriptor()
+                            + " 的实参与声明描述符不一致: " + mismatch.getMessage(),
+                    List.of(entrypoint.classEntry(), entrypoint.origin().pointer())));
+        } catch (IllegalAccessException refused) {
+            throw new ModClassLoader.HostFailureException(HostFailure.refuseModDefect(
+                    modId,
+                    HostFailure.ENTRYPOINT_INACCESSIBLE,
+                    "CLS-022",
+                    "入口点方法 " + entrypoint.methodName() + entrypoint.descriptor() + " 拒绝反射调用: "
+                            + refused.getMessage(),
+                    List.of(entrypoint.classEntry())));
+        } catch (LinkageError broken) {
+            throw aware(loader, modId, entrypoint, "入口点调用触发链接错误", broken);
+        }
+    }
+
+    /**
+     * 把调用中逃出来的东西折成具体码：静态初始化失败 → {@code MOD_CLASS_INIT_FAILED}，
+     * 链接错误 → {@code MOD_CLASS_LINK_FAILED}，其余（模组自己抛的）→ {@code ENTRYPOINT_INVOCATION_FAILED}。
+     */
+    private static ModClassLoader.HostFailureException aware(
+            ModClassLoader loader, String modId, UmIr.Entrypoint entrypoint, String what, Throwable thrown) {
+        String reference = "入口点 " + entrypoint.className() + "#" + entrypoint.methodName()
+                + entrypoint.descriptor();
+        if (thrown instanceof LinkageError broken) {
+            return new ModClassLoader.HostFailureException(ModClassLoader.classifyLinkage(
+                    modId,
+                    loader.jar(),
+                    loader.getParent(),
+                    broken,
+                    what + "（" + reference + "）",
+                    List.of(entrypoint.classEntry(), entrypoint.origin().pointer())));
+        }
+        String description = what + "："
+                + (thrown == null ? "（没有异常对象）" : thrown.getClass().getName() + ": " + thrown.getMessage());
+        String code = thrown instanceof ExceptionInInitializerError
+                ? HostFailure.MOD_CLASS_INIT_FAILED
+                : HostFailure.ENTRYPOINT_INVOCATION_FAILED;
+        return new ModClassLoader.HostFailureException(HostFailure.refuseModDefect(
+                modId,
+                code,
+                "CLS-022",
+                reference + " 执行失败，" + description,
+                List.of(entrypoint.classEntry(), entrypoint.origin().pointer())));
+    }
+
+    private static ModClassLoader.HostFailureException malformed(
+            String modId, UmIr.Entrypoint entrypoint, String detail) {
+        return new ModClassLoader.HostFailureException(HostFailure.refuseLoaderGap(
+                COMPONENT,
+                HostFailure.ENTRYPOINT_DESCRIPTOR_MALFORMED,
+                "CLS-006",
+                modId,
+                "入口点 " + entrypoint.className() + "#" + entrypoint.methodName() + entrypoint.descriptor()
+                        + " 的声明不合法：" + detail));
+    }
+
+    /** {@code name+descriptor} 精确匹配，沿父类链与已实现的接口（含父接口）查找。 */
+    static Optional<Method> findMethod(Class<?> type, String name, String descriptor) {
+        for (Class<?> current = type; current != null; current = current.getSuperclass()) {
+            for (Method method : current.getDeclaredMethods()) {
+                if (method.getName().equals(name) && Type.getMethodDescriptor(method).equals(descriptor)) {
+                    return Optional.of(method);
+                }
+            }
+        }
+        for (Class<?> iface : allInterfaces(type)) {
+            for (Method method : iface.getDeclaredMethods()) {
+                if (method.getName().equals(name) && Type.getMethodDescriptor(method).equals(descriptor)) {
+                    return Optional.of(method);
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static Set<Class<?>> allInterfaces(Class<?> type) {
+        Set<Class<?>> collected = new LinkedHashSet<>();
+        Deque<Class<?>> pending = new ArrayDeque<>();
+        for (Class<?> current = type; current != null; current = current.getSuperclass()) {
+            for (Class<?> iface : current.getInterfaces()) {
+                pending.add(iface);
+            }
+        }
+        while (!pending.isEmpty()) {
+            Class<?> iface = pending.removeFirst();
+            if (collected.add(iface)) {
+                for (Class<?> parent : iface.getInterfaces()) {
+                    pending.addLast(parent);
+                }
+            }
+        }
+        return collected;
+    }
+}

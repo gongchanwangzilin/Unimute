@@ -1,0 +1,425 @@
+package dev.unimute.host;
+
+import dev.unimute.adapt.client.ClientBinder;
+import dev.unimute.adapt.client.ClientRegistration;
+import dev.unimute.adapt.client.ClientScanResult;
+import dev.unimute.adapt.event.EventBinder;
+import dev.unimute.adapt.event.EventKind;
+import dev.unimute.adapt.event.EventScanResult;
+import dev.unimute.adapt.registry.RegistryBinder;
+import dev.unimute.adapt.registry.RegistryScanResult;
+import dev.unimute.failure.LoadRefusal;
+import dev.unimute.ir.UmIr;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+/**
+ * 宿主执行驱动：把 UMIR 里声明的东西真的跑起来，与 {@link RuntimeKernel} 的 trace 内核分工明确。
+ *
+ * <p>{@link RuntimeKernel} 只产出可比的 trace（确定性判据），它的 REGISTER/INIT 阶段写的是事件字符串；
+ * 本类做的是相反的事——<b>真的执行</b>，顺序固定：
+ *
+ * <pre>
+ *   打开类加载器 → 注册（物品/方块/实体）→ 事件订阅 → 客户端钩子 → 服务端启动事件
+ *   → 入口点（PRE_LAUNCH/INIT/CLIENT_INIT/SERVER_INIT）→ 服务端已启动事件
+ *   → tick × N（客户端 START/END tick 钩子）→ 停止事件 → 关闭
+ * </pre>
+ *
+ * <p>执行结果不进入 trace，因此四份真实制品的 golden trace 一个字节都不变。
+ *
+ * <p>失败口径：<b>模组自己的缺陷</b>（入口点抛异常、非法标识符、同模组重复注册）与
+ * <b>宿主能力缺口</b>（没有这个类、接不上的监听器）分开记。前者导致整包拒绝（不返回部分成功）；
+ * 后者进 {@link Report#gaps()}，让缺口在报告里看得见，但不把一个合法模组判成坏的——
+ * 那是误杀，优先级高于「报告好看」。
+ */
+public final class HostRunner implements AutoCloseable {
+
+    /** 入口点执行顺序的插槽序：与 {@link UmIr.Slot} 的声明序一致（PRE_LAUNCH 最先）。 */
+    private static final List<UmIr.Slot> EXECUTION_SLOTS =
+            List.of(UmIr.Slot.PRE_LAUNCH, UmIr.Slot.INIT, UmIr.Slot.CLIENT_INIT, UmIr.Slot.SERVER_INIT);
+
+    private static final String CLIENT_TICK_START = "START_CLIENT_TICK";
+    private static final String CLIENT_TICK_END = "END_CLIENT_TICK";
+
+    private final Map<String, ModClassLoader> loaders = new LinkedHashMap<>();
+    private final EntrypointInvoker invoker;
+    private final HostRegistry registry = new HostRegistry();
+    private HostEvents events;
+    private ClientHooks clientHooks;
+
+    private HostRunner(EntrypointArgumentProvider arguments) {
+        this.invoker = new EntrypointInvoker(arguments);
+    }
+
+    /**
+     * 一个模组在适配层的声明：注册调用、事件订阅、客户端注册。缺少扫描结果就是空列表——
+     * 「没有声明」与「扫描失败」是两件事，后者在扫描结果里以未映射项出现。
+     */
+    public record ModDeclarations(
+            List<RegistryScanResult> registry,
+            List<EventScanResult> events,
+            List<ClientScanResult<ClientRegistration>> client) {
+
+        public ModDeclarations {
+            registry = List.copyOf(Objects.requireNonNull(registry, "registry"));
+            events = List.copyOf(Objects.requireNonNull(events, "events"));
+            client = List.copyOf(Objects.requireNonNull(client, "client"));
+        }
+
+        public static ModDeclarations none() {
+            return new ModDeclarations(List.of(), List.of(), List.of());
+        }
+    }
+
+    /**
+     * 一条未承载的声明：宿主收下了模组，但这条声明没有真的生效。码 + 模组 + 声明原文，三件齐全才可查。
+     *
+     * <p>降级可见性是新口径的兜底：放开整件拒绝之后，这些条目就是唯一能说明「哪里没跑起来」的证据，
+     * 因此它们不是日志噪音——每一条都必须在启动输出里出现。
+     */
+    public record Gap(String code, String modId, String declaration) {
+
+        public Gap {
+            requireText(code, "gap.code");
+            requireText(modId, "gap.modId");
+            requireText(declaration, "gap.declaration");
+        }
+
+        /** 一行可审计记录：{@code GAP <code> mod=<id> decl=<声明>}。 */
+        public String line() {
+            return "GAP " + code + " mod=" + modId + " decl=" + declaration;
+        }
+    }
+
+    /** 执行记录：全部是确定性字符串，顺序固定。{@code gaps} 是宿主能力缺口，不是拒绝。 */
+    public record Report(
+            List<String> executed,
+            List<String> registered,
+            List<String> subscribed,
+            List<String> clientHooks,
+            List<Gap> gaps,
+            int ticks) {
+
+        public Report {
+            executed = List.copyOf(executed);
+            registered = List.copyOf(registered);
+            subscribed = List.copyOf(subscribed);
+            clientHooks = List.copyOf(clientHooks);
+            gaps = List.copyOf(gaps);
+            if (ticks < 0) {
+                throw new IllegalArgumentException("ticks 不得为负: " + ticks);
+            }
+        }
+
+        /**
+         * 某个模组真的落表的注册项数。
+         *
+         * <p>计数直接从本报告自己的登记行派生（每行以 {@code @modId} 结尾，格式由 {@link #report} 这一处写死），
+         * 因此界面与日志不会各算一遍；没有记录时就是 0，不是默认值兜底。
+         */
+        public int registrationsOf(String modId) {
+            return countTagged(registered, modId);
+        }
+
+        public int subscriptionsOf(String modId) {
+            return countTagged(subscribed, modId);
+        }
+
+        public int clientHooksOf(String modId) {
+            return countTagged(clientHooks, modId);
+        }
+
+        private static int countTagged(List<String> lines, String modId) {
+            String suffix = "@" + modId;
+            int count = 0;
+            for (String line : lines) {
+                if (line.endsWith(suffix)) {
+                    count++;
+                }
+            }
+            return count;
+        }
+
+        /** 有未承载声明的模组标识（去重、升序）。 */
+        public List<String> degradedMods() {
+            java.util.TreeSet<String> mods = new java.util.TreeSet<>();
+            for (Gap gap : gaps) {
+                mods.add(gap.modId());
+            }
+            return List.copyOf(mods);
+        }
+
+        /** 降级摘要一行：几个模组降级、几条声明未承载。没有缺口时也是明确的一句 0。 */
+        public String degradedSummary() {
+            return "degraded mods=" + degradedMods().size() + " declarations=" + gaps.size();
+        }
+
+        /** 按缺口码聚合的计数（升序）：报告与界面共用这一份，不各算一遍。 */
+        public Map<String, Integer> gapCountByCode() {
+            Map<String, Integer> counts = new java.util.TreeMap<>();
+            for (Gap gap : gaps) {
+                counts.merge(gap.code(), 1, Integer::sum);
+            }
+            return java.util.Collections.unmodifiableMap(counts);
+        }
+    }
+
+    /** 一次执行的结果：要么全部跑完（含执行记录），要么给出全部失败记录。 */
+    public sealed interface Outcome {
+        record Ran(Report report) implements Outcome {}
+
+        /** 有失败：不返回部分成功；{@code report} 保留失败之前真的跑完的部分用于审计。 */
+        record Refused(List<LoadRefusal> failures, Report report) implements Outcome {}
+    }
+
+    /** 只跑入口点：没有注册/事件/客户端声明，也不跑主循环。 */
+    public static Outcome run(
+            List<UmIr.Mod> mods,
+            Map<String, Path> jarsByFileName,
+            ClassLoader parent,
+            EntrypointArgumentProvider arguments)
+            throws IOException {
+        return run(mods, jarsByFileName, parent, arguments, Map.of(), 0);
+    }
+
+    /**
+     * 执行一次完整的加载。
+     *
+     * @param mods           已通过预检的 UMIR
+     * @param jarsByFileName 制品文件名 → 制品路径；文件名取自 {@link UmIr.Artifact#fileName()}
+     * @param parent         宿主 API 的可见来源（模组类引用宿主 API 时解析到这里）
+     * @param arguments      入口点实参来源；预检用的同一份能力声明
+     * @param declarations   模组标识 → 适配层扫描结果
+     * @param ticks          tick 次数；0 表示不跑主循环
+     */
+    public static Outcome run(
+            List<UmIr.Mod> mods,
+            Map<String, Path> jarsByFileName,
+            ClassLoader parent,
+            EntrypointArgumentProvider arguments,
+            Map<String, ModDeclarations> declarations,
+            int ticks)
+            throws IOException {
+        Objects.requireNonNull(mods, "mods");
+        Objects.requireNonNull(jarsByFileName, "jarsByFileName");
+        Objects.requireNonNull(declarations, "declarations");
+        if (ticks < 0) {
+            throw new IllegalArgumentException("tick 次数不得为负: " + ticks);
+        }
+        List<UmIr.Mod> ordered = new ArrayList<>(mods);
+        ordered.sort(Comparator.comparing(mod -> mod.mod().id()));
+        try (HostRunner runner = new HostRunner(arguments)) {
+            return runner.execute(ordered, jarsByFileName, parent, declarations, ticks);
+        }
+    }
+
+    private Outcome execute(
+            List<UmIr.Mod> mods,
+            Map<String, Path> jarsByFileName,
+            ClassLoader parent,
+            Map<String, ModDeclarations> declarations,
+            int ticks)
+            throws IOException {
+        List<String> registered = new ArrayList<>();
+        List<String> subscribed = new ArrayList<>();
+        List<String> clientHookLines = new ArrayList<>();
+        List<Gap> gaps = new ArrayList<>();
+        List<LoadRefusal> failures = new ArrayList<>();
+
+        for (UmIr.Mod mod : mods) {
+            Path jar = jarsByFileName.get(mod.artifact().fileName());
+            if (jar == null) {
+                throw new IllegalStateException("UMIR 声明的制品没有对应的 jar 路径: " + mod.artifact().fileName());
+            }
+            loaders.put(mod.mod().id(), ModClassLoader.open(mod.mod().id(), jar, parent));
+        }
+        ModListenerResolver listeners = new ModListenerResolver(loaders);
+        events = new HostEvents(listeners);
+        clientHooks = ClientHooks.headless(listeners);
+
+        failures.addAll(bind(mods, declarations, registered, subscribed, clientHookLines));
+        if (!failures.isEmpty()) {
+            return refused(failures, registered, subscribed, clientHookLines, gaps);
+        }
+
+        collect(dispatch(EventKind.SERVER_STARTING, "starting"), gaps, failures);
+        if (!failures.isEmpty()) {
+            return refused(failures, registered, subscribed, clientHookLines, gaps);
+        }
+
+        List<String> executed = new ArrayList<>();
+        for (UmIr.Mod mod : mods) {
+            ModClassLoader loader = loaders.get(mod.mod().id());
+            for (UmIr.Entrypoint entrypoint : orderedEntrypoints(mod)) {
+                try {
+                    EntrypointInvoker.Execution execution = invoker.invoke(loader, mod.mod().id(), entrypoint);
+                    executed.add(execution.describe());
+                } catch (ModClassLoader.HostFailureException failure) {
+                    // 失败模组不再执行后续入口点（半个模组跑起来比停在这里更糟），其余模组继续收集证据。
+                    failures.add(refuseFailure(failure.failure()));
+                    break;
+                }
+            }
+        }
+        if (!failures.isEmpty()) {
+            return new Outcome.Refused(
+                    List.copyOf(failures),
+                    new Report(executed, registered, subscribed, clientHookLines, gaps, 0));
+        }
+
+        collect(dispatch(EventKind.SERVER_STARTED, "started"), gaps, failures);
+        for (int tick = 0; tick < ticks && failures.isEmpty(); tick++) {
+            ClientHooks.TickDispatch start = clientHooks.fireTick(CLIENT_TICK_START, tick);
+            ClientHooks.TickDispatch end = clientHooks.fireTick(CLIENT_TICK_END, tick);
+            collect(start.unresolved(), end.unresolved(), gaps);
+            failures.addAll(asRefusals(start.failures()));
+            failures.addAll(asRefusals(end.failures()));
+        }
+        collect(dispatch(EventKind.SERVER_STOPPING, "stopping"), gaps, failures);
+        collect(dispatch(EventKind.SERVER_STOPPED, "stopped"), gaps, failures);
+
+        Report report = new Report(executed, registered, subscribed, clientHookLines, gaps, ticks);
+        if (!failures.isEmpty()) {
+            return new Outcome.Refused(List.copyOf(failures), report);
+        }
+        return new Outcome.Ran(report);
+    }
+
+    /** 注册、事件订阅、客户端钩子三个绑定阶段：任一条失败即整体拒绝，失败逐条带上具体码。 */
+    private List<LoadRefusal> bind(
+            List<UmIr.Mod> mods,
+            Map<String, ModDeclarations> declarations,
+            List<String> registered,
+            List<String> subscribed,
+            List<String> clientHookLines) {
+        Map<String, List<RegistryScanResult>> registryScans = new LinkedHashMap<>();
+        Map<String, List<EventScanResult>> eventScans = new LinkedHashMap<>();
+        Map<String, List<ClientScanResult<ClientRegistration>>> clientScans = new LinkedHashMap<>();
+        for (UmIr.Mod mod : mods) {
+            ModDeclarations declared = declarations.getOrDefault(mod.mod().id(), ModDeclarations.none());
+            registryScans.put(mod.mod().id(), declared.registry());
+            eventScans.put(mod.mod().id(), declared.events());
+            clientScans.put(mod.mod().id(), declared.client());
+        }
+
+        List<LoadRefusal> failures = new ArrayList<>();
+        RegistryBinder.Applied bound = RegistryBinder.bind(registry, registryScans);
+        failures.addAll(asRefusals(bound.failures()));
+        for (HostRegistry.Registration registration : bound.registered()) {
+            registered.add(registration.kind().key() + "|" + registration.identifier() + " <- "
+                    + registration.valueClass() + " @" + registration.modId());
+        }
+
+        EventBinder.Applied wired = EventBinder.bind(events, eventScans);
+        failures.addAll(asRefusals(wired.failures()));
+        for (HostEvents.Subscription subscription : wired.subscribed()) {
+            subscribed.add(subscription.kind().key() + " <- " + subscription.callbackClass() + "#"
+                    + subscription.callbackMethod() + " @" + subscription.modId());
+        }
+
+        ClientBinder.Applied attached = ClientBinder.bind(clientHooks, clientScans);
+        failures.addAll(asRefusals(attached.failures()));
+        for (ClientHooks.Binding binding : attached.bound()) {
+            clientHookLines.add(binding.point() + " <- " + binding.listener() + " @" + binding.modId());
+        }
+        return failures;
+    }
+
+    private HostEvents.Dispatch dispatch(EventKind kind, String payload) {
+        return events.fire(kind, payload);
+    }
+
+    /** 一次派发：失败进拒绝列表，接不到监听器的订阅进缺口列表（同一条只记一次）。 */
+    private static void collect(HostEvents.Dispatch dispatch, List<Gap> gaps, List<LoadRefusal> failures) {
+        failures.addAll(asRefusals(dispatch.failures()));
+        for (HostEvents.Subscription subscription : dispatch.unresolved()) {
+            Gap gap = new Gap(
+                    "EVENT_LISTENER_UNRESOLVED",
+                    subscription.modId(),
+                    subscription.kind().key() + " <- " + subscription.callbackClass() + "#"
+                            + subscription.callbackMethod());
+            if (!gaps.contains(gap)) {
+                gaps.add(gap);
+            }
+        }
+    }
+
+    private static void collect(List<ClientHooks.Binding> start, List<ClientHooks.Binding> end, List<Gap> gaps) {
+        for (List<ClientHooks.Binding> unresolved : List.of(start, end)) {
+            for (ClientHooks.Binding binding : unresolved) {
+                Gap gap = new Gap(
+                        "CLIENT_HOOK_UNRESOLVED", binding.modId(), binding.point() + " <- " + binding.listener());
+                if (!gaps.contains(gap)) {
+                    gaps.add(gap);
+                }
+            }
+        }
+    }
+
+    private static void requireText(String value, String field) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException("HostRunner 字段不得为空: " + field);
+        }
+    }
+
+    /** 一条执行期失败折算成拒绝记录；catch 块里的合法出路（静态检查认可 refuse* 汇）。 */
+    private static LoadRefusal refuseFailure(HostFailure failure) {
+        return failure.asRefusal();
+    }
+
+    /** 关闭失败只保留第一条：后续的关闭失败不改变已经做出的执行结论，也不吞掉第一条。 */
+    private static IOException refuseClose(IOException first, IOException failure) {
+        return first == null ? failure : first;
+    }
+
+    private static List<LoadRefusal> asRefusals(List<HostFailure> failures) {
+        List<LoadRefusal> refusals = new ArrayList<>();
+        for (HostFailure failure : failures) {
+            refusals.add(failure.asRefusal());
+        }
+        return refusals;
+    }
+
+    private static Outcome refused(
+            List<LoadRefusal> failures,
+            List<String> registered,
+            List<String> subscribed,
+            List<String> clientHookLines,
+            List<Gap> gaps) {
+        return new Outcome.Refused(
+                List.copyOf(failures), new Report(List.of(), registered, subscribed, clientHookLines, gaps, 0));
+    }
+
+    /** 入口点执行顺序：插槽序 → 类名 → 方法名，与 umir 转换器排序一致。 */
+    static List<UmIr.Entrypoint> orderedEntrypoints(UmIr.Mod mod) {
+        List<UmIr.Entrypoint> entrypoints = new ArrayList<>(mod.entrypoints());
+        entrypoints.sort(Comparator.comparingInt(
+                        (UmIr.Entrypoint entrypoint) -> EXECUTION_SLOTS.indexOf(entrypoint.slot()))
+                .thenComparing(UmIr.Entrypoint::className)
+                .thenComparing(UmIr.Entrypoint::methodName)
+                .thenComparing(UmIr.Entrypoint::descriptor));
+        return entrypoints;
+    }
+
+    @Override
+    public void close() throws IOException {
+        IOException first = null;
+        for (ModClassLoader loader : loaders.values()) {
+            try {
+                loader.close();
+            } catch (IOException failure) {
+                first = refuseClose(first, failure);
+            }
+        }
+        loaders.clear();
+        if (first != null) {
+            throw first;
+        }
+    }
+}

@@ -1,0 +1,279 @@
+package dev.unimute.host;
+
+import dev.unimute.adapt.event.EventKind;
+import dev.unimute.adapt.registry.RegistryKind;
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * 运行期注册/事件 API 的落点：模组调用注册与订阅时，答案来自这里，而不是某个上游加载器。
+ *
+ * <p>为什么需要桥：真实制品里没有源码，也就没有「回调类 + 回调方法」这种可静态读出的描述。
+ * 注册与订阅唯一可靠的证据形态是**调用真的发生了**——所以写在 {@code Registry.register} 与
+ * {@code Event.register} 走进来的那一刻记录，派发时直接调用模组交进来的监听器对象。
+ *
+ * <p>模组归属由 {@link #enter}/{@link #leave} 标在调用线程上：
+ * <ul>
+ *   <li>有归属 → 记模组账，{@code Report.registered} 里出现 {@code @modId} 后缀；</li>
+ *   <li>没有归属（原版类自己的静态初始化也会走这条路）→ 记 {@code origin=VANILLA}，
+ *       <b>不计入模组账</b>——否则 {@code registrations} 这个数会把原版自带内容算成模组的成果。</li>
+ * </ul>
+ *
+ * <p>本类是「宿主 API 由我们作答」的唯一入口：拦下之后<b>不执行原方法体</b>（我们这里没有初始化过的
+ * {@code SimpleRegistry} 内部状态，穿透只会 NPE），语义是「记录 + 返回注册值」。
+ */
+public final class HostBridge {
+
+    /** 一条落表的注册事实：五个字段一个不少，验收时能回答「这个物品是谁注册的」。 */
+    public record Registered(
+            String registryId, String identifier, String entryType, String sourceModId, String originEnv) {
+
+        public Registered {
+            requireText(registryId, "registered.registryId");
+            requireText(identifier, "registered.identifier");
+            requireText(entryType, "registered.entryType");
+            requireText(sourceModId, "registered.sourceModId");
+            requireText(originEnv, "registered.originEnv");
+        }
+
+        /** 报告行：与 {@code RegistryBinder} 写进 {@code Report.registered} 的格式一致，计数口径不变。 */
+        public String line() {
+            return registryId + "|" + identifier + " <- " + entryType + " @" + sourceModId
+                    + " origin=" + originEnv;
+        }
+    }
+
+    private static final String VANILLA = "VANILLA";
+    private static final String MOD_ENV = "MOD";
+
+    private static final ThreadLocal<String> CURRENT_MOD = new ThreadLocal<>();
+    private static HostRegistry registry;
+    private static HostEvents events;
+    private static ClientHooks clientHooks;
+    private static List<String> registeredLines = List.of();
+    private static List<String> subscribedLines = List.of();
+    private static List<String> tickLines = List.of();
+
+    private HostBridge() {}
+
+    /**
+     * 安装本次运行的可观测面。
+     *
+     * @param registry        注册表（写侧与读侧同一个权威）
+     * @param events          事件派发器（订阅在这里落表）
+     * @param hooks           客户端钩子骨架（tick 订阅在这里落表）
+     * @param registeredLines 已注册行列表（由执行器持有，本类往里追加，口径与 {@code RegistryBinder} 一致）
+     * @param subscribedLines 已订阅行列表
+     * @param tickLines       tick 派发证据行
+     */
+    public static void install(
+            HostRegistry registry,
+            HostEvents events,
+            ClientHooks hooks,
+            List<String> registeredLines,
+            List<String> subscribedLines,
+            List<String> tickLines) {
+        HostBridge.registry = Objects.requireNonNull(registry, "registry");
+        HostBridge.events = Objects.requireNonNull(events, "events");
+        HostBridge.clientHooks = Objects.requireNonNull(hooks, "hooks");
+        HostBridge.registeredLines = Objects.requireNonNull(registeredLines, "registeredLines");
+        HostBridge.subscribedLines = Objects.requireNonNull(subscribedLines, "subscribedLines");
+        HostBridge.tickLines = Objects.requireNonNull(tickLines, "tickLines");
+    }
+
+    /** 本次运行结束：清掉静态面，避免下一次运行读到上一次的表。 */
+    public static void reset() {
+        registry = null;
+        events = null;
+        clientHooks = null;
+        registeredLines = List.of();
+        subscribedLines = List.of();
+        tickLines = List.of();
+        CURRENT_MOD.remove();
+    }
+
+    /** 进入某个模组的执行上下文（入口点调用前后由执行器成对调用）。 */
+    public static void enter(String modId) {
+        CURRENT_MOD.set(Objects.requireNonNull(modId, "modId"));
+    }
+
+    /** 离开模组上下文；没有上下文时保持「无归属」而不是猜一个模组。 */
+    public static void leave() {
+        CURRENT_MOD.remove();
+    }
+
+    /** 当前归属模组；无归属时返回 {@code null}（原版自己的注册走这条路）。 */
+    public static String currentMod() {
+        return CURRENT_MOD.get();
+    }
+
+    /**
+     * {@code Registry.register(registry, id, value)} 的落点：记录并返回注册值，不执行原方法体。
+     *
+     * <p>注册表种类按注册值类推断（{@link RegistryKind} 白名单），不依赖 {@code Registries} 字段的身份——
+     * 那些字段名在 intermediary 里同样是混淆的，拿名字去比会把判据绑死在一张表上。
+     *
+     * @return 原样返回 {@code value}：模组拿到的是它自己造的对象，与 Fabric 的返回语义一致
+     */
+    public static Object register(Object identifier, Object value) {
+        Objects.requireNonNull(value, "value");
+        String mod = CURRENT_MOD.get();
+        String origin = mod == null ? VANILLA : MOD_ENV;
+        String sourceMod = mod == null ? VANILLA : mod;
+        String idText = String.valueOf(identifier);
+        String entryType = valueTypeOf(value.getClass());
+        RegistryKind kind = kindOf(entryType);
+        if (kind == null) {
+            throw new IllegalStateException("宿主不认识的注册值类型 " + value.getClass().getName()
+                    + "（注册 " + idText + "）：白名单只有 " + RegistryKind.ITEM.valueClasses() + " / "
+                    + RegistryKind.BLOCK.valueClasses() + " / " + RegistryKind.ENTITY_TYPE.valueClasses());
+        }
+        HostRegistry target = requireRegistry();
+        HostRegistry.Result result = target.register(sourceMod, kind, idText, entryType);
+        Registered registered = new Registered(kind.key(), idText, entryType, sourceMod, origin);
+        if (result instanceof HostRegistry.Result.Registered) {
+            if (mod != null) {
+                registeredLines.add(registered.line());
+            }
+        }
+        return value;
+    }
+
+    /**
+     * 按标识符查回一条注册：读侧与写侧同一张表，缺了它模组注册完再 {@code get(id)} 就是 null。
+     *
+     * @return 注册值类型与归属模组；没有这条注册时返回 {@code null}
+     */
+    public static String describe(String identifier) {
+        HostRegistry target = requireRegistry();
+        for (RegistryKind kind : RegistryKind.values()) {
+            var found = target.find(kind, String.valueOf(identifier));
+            if (found.isPresent()) {
+                HostRegistry.Registration registration = found.get();
+                return registration.kind().key() + "|" + registration.identifier() + " <- "
+                        + registration.valueClass() + " @" + registration.modId();
+            }
+        }
+        return null;
+    }
+
+    /** 事件订阅的落点：模组交进来的监听器对象直接进 live 通道。 */
+    public static void subscribe(String point, Object listener) {
+        Objects.requireNonNull(listener, "listener");
+        EventKind kind = eventKindOf(point);
+        if (kind != null) {
+            HostEvents.Result result = requireEvents().subscribeLive(kind, modIdOrVanilla(), listener);
+            if (result instanceof HostEvents.Result.Subscribed subscribed) {
+                subscribedLines.add(subscribed.subscription().kind().key() + " <- "
+                        + subscribed.subscription().callbackClass() + "#"
+                        + subscribed.subscription().callbackMethod() + " @"
+                        + subscribed.subscription().modId());
+            }
+            return;
+        }
+        String tickPoint = tickPointOf(point);
+        if (tickPoint != null) {
+            ClientHooks.Result result = requireHooks().bindLive(modIdOrVanilla(), tickPoint, listener);
+            if (result instanceof ClientHooks.Result.Bound bound) {
+                tickLines.add("hook bound point=" + bound.binding().point() + " listener="
+                        + bound.binding().listener() + " mod=" + bound.binding().modId());
+            }
+            return;
+        }
+        throw new IllegalStateException("宿主没有这个事件/钩子注册点：" + point
+                + "（允许 " + EventKind.whitelist().keySet() + " 与 START_CLIENT_TICK/END_CLIENT_TICK）");
+    }
+
+    /** tick 派发证据行：由执行器在真的调用到监听器之后写入。 */
+    public static void recordTick(String point, String listenerHandle, String modId) {
+        tickLines.add("tick fired point=" + point + " listener=" + listenerHandle + " mod=" + modId);
+    }
+
+    private static String modIdOrVanilla() {
+        String mod = CURRENT_MOD.get();
+        return mod == null ? VANILLA : mod;
+    }
+
+    /**
+     * 注册值类 → 白名单简单名：沿父类链按<b>名字</b>比对，不装载额外的类。
+     *
+     * <p>按名字而不是 {@code instanceof}：装载 {@code Item} 会触发它的静态初始化，而我们的宿主还没有
+     * 完整的注册表底座——判类型这件事不该有副作用。
+     */
+    private static String valueTypeOf(Class<?> type) {
+        for (Class<?> current = type; current != null; current = current.getSuperclass()) {
+            String name = current.getName();
+            switch (name) {
+                case "net.minecraft.class_1792", "net.minecraft.item.Item" -> {
+                    return "Item";
+                }
+                case "net.minecraft.class_1747", "net.minecraft.item.BlockItem" -> {
+                    return "BlockItem";
+                }
+                case "net.minecraft.class_2248", "net.minecraft.world.level.block.Block" -> {
+                    return "Block";
+                }
+                case "net.minecraft.class_1299", "net.minecraft.world.entity.EntityType" -> {
+                    return "EntityType";
+                }
+                default -> {
+                    // 继续往上找：模组自己的子类先落到这里，父类才是白名单里的基类。
+                }
+            }
+        }
+        return type.getSimpleName();
+    }
+
+    private static RegistryKind kindOf(String entryType) {
+        for (RegistryKind kind : RegistryKind.values()) {
+            if (kind.supportsValueClass(entryType)) {
+                return kind;
+            }
+        }
+        return null;
+    }
+
+    private static EventKind eventKindOf(String point) {
+        for (EventKind kind : EventKind.values()) {
+            if (kind.fabricConstant().endsWith("." + point)) {
+                return kind;
+            }
+        }
+        return null;
+    }
+
+    private static String tickPointOf(String point) {
+        return switch (point) {
+            case "START_CLIENT_TICK", "END_CLIENT_TICK" -> point;
+            default -> null;
+        };
+    }
+
+    private static HostRegistry requireRegistry() {
+        if (registry == null) {
+            throw new IllegalStateException("宿主注册表没有安装：HostBridge.install 未调用就发生了注册调用");
+        }
+        return registry;
+    }
+
+    private static HostEvents requireEvents() {
+        if (events == null) {
+            throw new IllegalStateException("宿主派发器没有安装：HostBridge.install 未调用就发生了事件订阅");
+        }
+        return events;
+    }
+
+    private static ClientHooks requireHooks() {
+        if (clientHooks == null) {
+            throw new IllegalStateException("宿主钩子骨架没有安装：HostBridge.install 未调用就发生了客户端钩子订阅");
+        }
+        return clientHooks;
+    }
+
+    private static void requireText(String value, String field) {
+        Objects.requireNonNull(value, field);
+        if (value.isBlank()) {
+            throw new IllegalArgumentException(field + " 不得为空白");
+        }
+    }
+}

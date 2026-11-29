@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
@@ -75,6 +76,26 @@ class HostIndexJarFidelityTest {
         assertTrue(
                 provenance.matches("(?s).*generator\\.class\\.sha256=[0-9a-f]{64}.*"),
                 "产物要自证由哪一版生成器产出，否则旧产物无从识别: " + provenance);
+    }
+
+    @Test
+    void contentAddressedNameEmbedsTheShaAndRepeatedProjectsReuseTheSameFile(@TempDir Path dir) throws IOException {
+        Path source = sourceJar(dir);
+        Path output = Files.createDirectories(dir.resolve("index"));
+        HostNameMappings naming = naming(dir);
+
+        HostIndexJarBuilder.Projection first = HostIndexJarBuilder.projectAddressed(source, output, naming);
+        HostIndexJarBuilder.Projection second = HostIndexJarBuilder.projectAddressed(source, output, naming);
+
+        String fileName = first.jar().getFileName().toString();
+        assertTrue(fileName.endsWith("-" + first.sha256().substring(0, 8) + ".jar"), "文件名要钉住内容: " + fileName);
+        assertTrue(fileName.contains("-intermediary-"), "文件名要带命名空间，两份索引不许同名: " + fileName);
+        assertEquals(first.jar(), second.jar(), "内容相同就该是同一条路径，重跑不产生第二份");
+        assertEquals(first.sha256(), second.sha256(), "内容寻址下重跑的 sha 不许变");
+        assertEquals(
+                "1",
+                HostIndexJarBuilder.verifyProvenance(second.jar()).get("source.interfaces"),
+                "自证信息要能被消费方读回并核对");
     }
 
     @Test

@@ -1,5 +1,6 @@
 package dev.unimute.host;
 
+import dev.unimute.convert.GapLedger;
 import dev.unimute.failure.Attribution;
 import dev.unimute.failure.CrashDiagnostic;
 import dev.unimute.failure.LoadRefusal;
@@ -153,6 +154,7 @@ public final class LoaderMain {
         Path versionJson = null;
         Path dumpUnmapped = null;
         boolean dumpPending = false;
+        boolean strict = false;
         boolean mappingsPending = false;
         boolean librariesPending = false;
         boolean versionPending = false;
@@ -175,6 +177,10 @@ public final class LoaderMain {
             if (dumpPending) {
                 dumpUnmapped = Path.of(argument);
                 dumpPending = false;
+                continue;
+            }
+            if (STRICT_FLAG.equals(argument)) {
+                strict = true;
                 continue;
             }
             if (DUMP_UNMAPPED_FLAG.equals(argument)) {
@@ -272,7 +278,7 @@ public final class LoaderMain {
                 out.println("skipped=" + tally.skipped());
                 out.println("traceFingerprint: " + trace.fingerprint());
                 if (execute) {
-                    yield runHost(planned.mods(), modJars, hostJar, mappings, libraryPaths, versionJson, out);
+                    yield runHost(planned.mods(), modJars, hostJar, mappings, libraryPaths, versionJson, strict, out);
                 }
                 yield EXIT_PLANNED;
             }
@@ -281,6 +287,41 @@ public final class LoaderMain {
                 yield EXIT_REFUSED;
             }
         };
+    }
+
+    /**
+     * 「本次加载我们放弃了什么」：逐行、不聚合、不省略，哪怕几十行。
+     *
+     * <p>玩家看的是「我少了什么功能」，不是「我们统计到了什么」，所以每条都写成「哪个模组的什么没生效 + 为什么」，
+     * 码放括号里。三类分开写：我们没做到（我方债）、别的制品或运行时提供（不适用）、不是缺口（无需处理）。
+     *
+     * <p>这一节的存在本身就是口径：**「静默少做」不合法**。做了、带码拒绝、做了一部分并说明，只有这三种结局。
+     */
+    private static void printGaveUp(
+            HostRunner.Report report,
+            InjectionWiring.Applied injection,
+            List<UmIr.Mod> mods,
+            PrintStream out) {
+        List<String> debt = new ArrayList<>();
+        List<String> notApplicable = new ArrayList<>();
+        for (HostRunner.Gap gap : report.gaps()) {
+            debt.add("模组 " + gap.modId() + " 的 " + gap.declaration() + " 没有生效（" + gap.code() + "）");
+        }
+        for (HostRunner.Gap gap : injection.gaps()) {
+            notApplicable.add("模组 " + gap.modId() + " 的注入目标 " + gap.declaration()
+                    + " 不在宿主里，跳过（" + gap.code() + "）");
+        }
+        out.println("=== 本次加载我们放弃了什么（共 " + (debt.size() + notApplicable.size()) + " 条）===");
+        for (String line : debt) {
+            out.println("DEBT " + line);
+        }
+        for (String line : notApplicable) {
+            out.println("N/A " + line);
+        }
+        if (debt.isEmpty() && notApplicable.isEmpty()) {
+            out.println("没有放弃任何东西：所有声明的注入、注册与订阅都落到了实处");
+        }
+        out.println("=== 摘要结束 ===");
     }
 
     /**
@@ -393,6 +434,13 @@ public final class LoaderMain {
     static final String DUMP_UNMAPPED_FLAG = "--dump-unmapped";
 
     /**
+     * 严格模式：默认宽松+响亮（能做多少做多少，每条都说出来），{@code --strict} 下任何「我方债」直接拒绝并停止。
+     *
+     * <p>玩家自己决定要不要冒险，但知情权不能省——所以默认永不静默，严格模式只是把「说出来」升级成「停下来」。
+     */
+    static final String STRICT_FLAG = "--strict";
+
+    /**
      * 版本 json：按它列出的 maven 坐标挑库，而不是把 {@code libraries/} 整棵树扫进来。
      *
      * <p>整棵树里同一个库有多个版本（实测 authlib 有 4 个），随便挑一个就是
@@ -406,6 +454,9 @@ public final class LoaderMain {
 
     /** 加载器自身的版本：模组列表第一行显示它，与 {@link ModList#LOADER_ID} 一起构成「加载器也是一个模组」。 */
     static final String LOADER_VERSION = "0.1.0";
+
+    /** 目标游戏版本：品牌串与模组列表都用它，不在两处各写一遍。 */
+    static final String GAME_VERSION = "1.20.1";
 
     /**
      * 放行之后真的跑一遍：装载模组类 → 入口点 → 注册/事件/钩子，并把没承载的声明逐条打出来。
@@ -421,6 +472,7 @@ public final class LoaderMain {
             Path mappings,
             List<Path> libraryPaths,
             Path versionJson,
+            boolean strict,
             PrintStream out)
             throws IOException {
         Map<String, Path> jarsByFileName = new LinkedHashMap<>();
@@ -432,6 +484,8 @@ public final class LoaderMain {
         RemappedGameClasses game = names == null
                 ? null
                 : RemappedGameClasses.prepare(HostClassLoader.readClasses(hostJar), names);
+        // 门面第一行：窗口标题与左下角身份都读这一行，绝不回落到 forge/fabric 字样。
+        out.println("brand " + ClientBrand.brand(GAME_VERSION));
         out.println(names == null
                 ? "host-namespace jar-native"
                 : "host-namespace official->intermediary mapped=" + names.classCount());
@@ -498,6 +552,7 @@ public final class LoaderMain {
             }
         }
         out.println(report.degradedSummary());
+        printGaveUp(report, injection, mods, out);
         List<LoadRefusal> refusalList = outcome instanceof HostRunner.Outcome.Refused refused
                 ? refused.failures()
                 : List.of();
@@ -510,6 +565,16 @@ public final class LoaderMain {
             out.println(entry.ledgerLine());
         }
         out.println(ModList.summary(entries));
+        if (strict && !report.gaps().isEmpty()) {
+            // 严格模式下「我方债」不是可接受的风险：拒绝并停止，不带着缺口继续跑。
+            out.println("STRICT-REFUSED gaps=" + report.gaps().size());
+            for (HostRunner.Gap gap : report.gaps()) {
+                out.println("refusal STRICT/" + gap.code() + " subject=" + gap.modId() + " detail=" + gap.declaration());
+            }
+            out.println("tally CAPABILITY_GAP=" + report.gaps().size() + " LOADER_DEFECT=0 MOD_DEFECT=0 MOD_CONFLICT=0 total="
+                    + report.gaps().size());
+            return EXIT_REFUSED;
+        }
         if (outcome instanceof HostRunner.Outcome.Refused refused) {
             out.println("RUN-REFUSED");
             for (LoadRefusal refusal : refused.failures()) {
@@ -600,6 +665,18 @@ public final class LoaderMain {
 
     private static void printPlanned(LoaderPipeline.Verdict.Planned planned, PrintStream out) {
         out.println("PASS");
+        // 声明面对账：这一行是「PASS 到底读过什么」的证据，不是日志装饰。
+        // gaps>0 的制品在这一行就看得出来它是债，不许读成 clean。
+        for (String modId : planned.modIds()) {
+            GapLedger.Reconciliation reconciliation = planned.reconciliationOf(modId);
+            if (reconciliation == null) {
+                out.println("PASS " + modId + " declaredMixins=unaccounted carriedMixins=unaccounted gaps=unaccounted");
+                continue;
+            }
+            out.println("PASS " + modId + " declaredMixins=" + reconciliation.declarations()
+                    + " carriedMixins=" + reconciliation.carried() + " gaps=" + reconciliation.gaps()
+                    + (reconciliation.gaps() > 0 ? " (我方债：缺口未承载，不计 PASS(clean))" : ""));
+        }
         out.println("modIds: " + String.join(", ", planned.modIds()));
         for (Map.Entry<String, List<MixinPreflight.SlotClaim>> slot :
                 new TreeMap<>(planned.plan().bySlot()).entrySet()) {

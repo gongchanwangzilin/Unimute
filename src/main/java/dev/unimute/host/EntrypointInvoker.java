@@ -79,6 +79,11 @@ public final class EntrypointInvoker {
 
         Class<?> declared = loader.load(entrypoint.className());
         Class<?>[] parameters = parameterClasses(loader, modId, entrypoint, parameterTypes);
+        // 实参能不能凑出来先判：那是我们的能力缺口（LOADER_DEFECT），比「模组方法不在」更该先说。
+        // 顺序反过来会把「宿主喂不了参数」一路掩盖成「模组方法不存在」，玩家看到的是指责模组。
+        Object[] supplied = CONSTRUCTOR.equals(entrypoint.methodName())
+                ? new Object[0]
+                : arguments(loader, modId, entrypoint, parameterTypes);
         Method found = lookup(loader, modId, entrypoint, declared);
         if (found == null) {
             throw new ModClassLoader.HostFailureException(HostFailure.refuseModDefect(
@@ -91,10 +96,6 @@ public final class EntrypointInvoker {
                     List.of(entrypoint.classEntry(), entrypoint.origin().pointer())));
         }
         Method method = found;
-
-        Object[] supplied = CONSTRUCTOR.equals(entrypoint.methodName())
-                ? new Object[0]
-                : arguments(loader, modId, entrypoint, parameterTypes);
         Object instance = Modifier.isStatic(method.getModifiers())
                 ? null
                 : instantiate(declared, loader, modId, entrypoint);
@@ -346,6 +347,17 @@ public final class EntrypointInvoker {
             ModClassLoader loader, String modId, UmIr.Entrypoint entrypoint, String what, Throwable thrown) {
         String reference = "入口点 " + entrypoint.className() + "#" + entrypoint.methodName()
                 + entrypoint.descriptor();
+        // ExceptionInInitializerError 是 LinkageError 的子类：先判它，否则「静态初始化失败」永远被
+        // 折成 MOD_CLASS_LINK_FAILED，下面那句 MOD_CLASS_INIT_FAILED 就成了永不产出的死分支。
+        if (thrown instanceof ExceptionInInitializerError initializerFailed) {
+            Throwable cause = initializerFailed.getCause() == null ? initializerFailed : initializerFailed.getCause();
+            return new ModClassLoader.HostFailureException(HostFailure.refuseModDefect(
+                    modId,
+                    HostFailure.MOD_CLASS_INIT_FAILED,
+                    "CLS-022",
+                    reference + " 的静态初始化器抛出异常：" + cause.getClass().getName() + ": " + cause.getMessage(),
+                    List.of(entrypoint.classEntry(), entrypoint.origin().pointer())));
+        }
         if (thrown instanceof LinkageError broken) {
             return new ModClassLoader.HostFailureException(ModClassLoader.classifyLinkage(
                     modId,
@@ -357,12 +369,9 @@ public final class EntrypointInvoker {
         }
         String description = what + "："
                 + (thrown == null ? "（没有异常对象）" : thrown.getClass().getName() + ": " + thrown.getMessage());
-        String code = thrown instanceof ExceptionInInitializerError
-                ? HostFailure.MOD_CLASS_INIT_FAILED
-                : HostFailure.ENTRYPOINT_INVOCATION_FAILED;
         return new ModClassLoader.HostFailureException(HostFailure.refuseModDefect(
                 modId,
-                code,
+                HostFailure.ENTRYPOINT_INVOCATION_FAILED,
                 "CLS-022",
                 reference + " 执行失败，" + description,
                 List.of(entrypoint.classEntry(), entrypoint.origin().pointer())));

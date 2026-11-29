@@ -17,10 +17,6 @@ import org.objectweb.asm.Opcodes;
  * <p>给出的是<b>接口与注解的形状</b>，不是 Fabric 的实现：{@code onInitialize()} 由
  * {@link EntrypointInvoker} 反射调用，实现权在我们这边。
  */
-@dev.unimute.check.ExplicitAbstain(
-        clause = "CLS-004",
-        reason = "本类的 install 以 ClassNotFoundException 作为探测手段：类缺席是我们要定义它的理由，"
-                + "不是要上报的失败；定义失败会抛 LinkageError 由调用方按装配故障处理，因此这里不产生拒绝记录")
 public final class FabricCompat {
 
     private static final String MOD_INITIALIZER = "net/fabricmc/api/ModInitializer";

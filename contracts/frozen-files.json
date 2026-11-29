@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.160",
+  "frozenVersion" : "1.2.161",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 10 项、变更 3 项、移除 0 项——src/test/java/dev/unimute/preflight/host/ClassCoverageTest.java 四处判定翻转（COMPLETE→INCOMPLETE、provenance none→present、libs -→?）、src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java 与 src/test/java/dev/unimute/preflight/host/MappingProfileTest.java 随层分支更新；新增 InjectConstantPointEngineTest、ArgSelectorGapTest、ModifyArgsIndexTest、ModifyVariableConstantTest、CoverageRequiresArtifactTableTest、CrossArtifactTargetTest、HostClassBoundaryTest、MappingProfileClientMappingsTest、MappingProfileUnmappedTest、SelectorDescriptorOriginTest；依据 CLS-004",
-    "added" : [ "src/test/java/dev/unimute/inject/InjectConstantPointEngineTest.java", "src/test/java/dev/unimute/inject/arg/ArgSelectorGapTest.java", "src/test/java/dev/unimute/inject/arg/ModifyArgsIndexTest.java", "src/test/java/dev/unimute/inject/arg/ModifyVariableConstantTest.java", "src/test/java/dev/unimute/preflight/host/CoverageRequiresArtifactTableTest.java", "src/test/java/dev/unimute/preflight/host/CrossArtifactTargetTest.java", "src/test/java/dev/unimute/preflight/host/HostClassBoundaryTest.java", "src/test/java/dev/unimute/preflight/host/MappingProfileClientMappingsTest.java", "src/test/java/dev/unimute/preflight/host/MappingProfileUnmappedTest.java", "src/test/java/dev/unimute/preflight/selector/SelectorDescriptorOriginTest.java" ],
-    "changed" : [ "src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java（e47422161be67cdecbf14181f03399a73c6a5351865d491757747a48c5047d48 → 203435a17fdc21e2bb3acaa18e40435cbad78c4345ba3d8c115f1c54b3c96889）", "src/test/java/dev/unimute/preflight/host/ClassCoverageTest.java（7d8d76e4ab1ba0bc563a6318f52f0c085a9f9219bf5282f15e51960f5cdd6651 → ba547d47d61b8d0b0b0c24ddba5194ec0439161341fbd94598079ae8405ea7f3）", "src/test/java/dev/unimute/preflight/host/MappingProfileTest.java（19b555143818f18a61888e1e32ebc11cd7414b75420e15dfcef18436bcffcbe5 → ed3500c82fd25911a418ea5c94a6ac00349508aba9d3bf5689e8c49fcc3aca6f）" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——contracts/clauses.json 新增 CLS-029「同一个失败汇只许有一个名字」，挂 SC008 规则与 StaticCheckSecondSinkNameTest#secondSinkImplementationUnderAnotherNameIsReported；依据 CLS-002 与 CLS-003（此前 SC008 规则游离于契约之外，ClauseCoverageTest 报 expected 8 but was 7）",
+    "added" : [ ],
+    "changed" : [ "contracts/clauses.json（c54dddea6782ec0ac84d2a66120aa6f0162341f2bc8520cb1bd5a1fca9b2a43a → d2e4d5489db57290fae201ab3f705800a3a6161e59f7c1a1b2d7703625ec8dd0）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -713,6 +713,11 @@
     "added" : [ "src/test/java/dev/unimute/inject/InjectConstantPointEngineTest.java", "src/test/java/dev/unimute/inject/arg/ArgSelectorGapTest.java", "src/test/java/dev/unimute/inject/arg/ModifyArgsIndexTest.java", "src/test/java/dev/unimute/inject/arg/ModifyVariableConstantTest.java", "src/test/java/dev/unimute/preflight/host/CoverageRequiresArtifactTableTest.java", "src/test/java/dev/unimute/preflight/host/CrossArtifactTargetTest.java", "src/test/java/dev/unimute/preflight/host/HostClassBoundaryTest.java", "src/test/java/dev/unimute/preflight/host/MappingProfileClientMappingsTest.java", "src/test/java/dev/unimute/preflight/host/MappingProfileUnmappedTest.java", "src/test/java/dev/unimute/preflight/selector/SelectorDescriptorOriginTest.java" ],
     "changed" : [ "src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java（e47422161be67cdecbf14181f03399a73c6a5351865d491757747a48c5047d48 → 203435a17fdc21e2bb3acaa18e40435cbad78c4345ba3d8c115f1c54b3c96889）", "src/test/java/dev/unimute/preflight/host/ClassCoverageTest.java（7d8d76e4ab1ba0bc563a6318f52f0c085a9f9219bf5282f15e51960f5cdd6651 → ba547d47d61b8d0b0b0c24ddba5194ec0439161341fbd94598079ae8405ea7f3）", "src/test/java/dev/unimute/preflight/host/MappingProfileTest.java（19b555143818f18a61888e1e32ebc11cd7414b75420e15dfcef18436bcffcbe5 → ed3500c82fd25911a418ea5c94a6ac00349508aba9d3bf5689e8c49fcc3aca6f）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——contracts/clauses.json 新增 CLS-029「同一个失败汇只许有一个名字」，挂 SC008 规则与 StaticCheckSecondSinkNameTest#secondSinkImplementationUnderAnotherNameIsReported；依据 CLS-002 与 CLS-003（此前 SC008 规则游离于契约之外，ClauseCoverageTest 报 expected 8 but was 7）",
+    "added" : [ ],
+    "changed" : [ "contracts/clauses.json（c54dddea6782ec0ac84d2a66120aa6f0162341f2bc8520cb1bd5a1fca9b2a43a → d2e4d5489db57290fae201ab3f705800a3a6161e59f7c1a1b2d7703625ec8dd0）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -1018,7 +1023,7 @@
     "sha256" : "4079b38e89547ee64d822d37a12e2c3ded38e5c4759d85b7d1414c1022bd0501"
   }, {
     "path" : "contracts/clauses.json",
-    "sha256" : "c54dddea6782ec0ac84d2a66120aa6f0162341f2bc8520cb1bd5a1fca9b2a43a"
+    "sha256" : "d2e4d5489db57290fae201ab3f705800a3a6161e59f7c1a1b2d7703625ec8dd0"
   }, {
     "path" : "contracts/verification-commands.json",
     "sha256" : "1685ed20bb9dc06c4133f3edce9dfd54bfc99a295b53ecb06991b11fd6f1394c"

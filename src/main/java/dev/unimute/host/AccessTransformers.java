@@ -64,6 +64,15 @@ final class AccessTransformers {
     /** AT 目标解析不到：写明哪件制品、哪一行原文、断在哪一跳。 */
     static final String UNRESOLVED = "ACCESS_TRANSFORMER_UNRESOLVED";
 
+    /**
+     * 随加载器发布的那份 widening 集没读到（资源不在 classpath 上、或它点名的文件不在）。
+     *
+     * <p>这一条必须响亮：症状是「AT 机制全对、规则也应用了，但只有模组自己那几十条」，
+     * 在日志里与「我们没实现 AT」长得一样。真机实测过一次：入口 jar 只打 {@code build/classes}、
+     * 没打 {@code build/resources}，于是 457 条 Forge widening 一条都没进来。
+     */
+    static final String SOURCE_MISSING = "ACCESS_TRANSFORMER_SOURCE_MISSING";
+
     /** 配置文件在制品里的位置（JiJ 嵌套 jar 各自同名的一份也算）。 */
     private static final String CONFIG = "META-INF/accesstransformer.cfg";
 
@@ -90,13 +99,28 @@ final class AccessTransformers {
 
     private final List<String> sources;
 
-    private AccessTransformers(Map<String, List<Rule>> byClass, List<String> sources) {
+    /** 随加载器发布的那份资产读到了几个文件、几条规则；模组那侧同理。分开报才看得出「少了哪一类」。 */
+    private final int bundledFiles;
+
+    private final int bundledRules;
+
+    private final int modFiles;
+
+    private final int modRules;
+
+    private AccessTransformers(Map<String, List<Rule>> byClass, List<String> sources, int bundledFiles,
+            int bundledRules, int modFiles, int modRules) {
         this.byClass = byClass;
         this.sources = List.copyOf(sources);
+        this.bundledFiles = bundledFiles;
+        this.bundledRules = bundledRules;
+        this.modFiles = modFiles;
+        this.modRules = modRules;
     }
 
     /**
-     * 收集这些制品（含 JiJ 嵌套 jar）里的 AT 声明并翻译到 intermediary。
+     * 收集这些制品（含 JiJ 嵌套 jar）里的 AT 声明，加上我们随加载器发布的那份 widening 集，
+     * 一起翻译到 intermediary。
      *
      * @param jars 制品路径
      * @return 声明表；一件都没有时是一张空表（{@link #summary()} 会把「0 条」与「读过几处」一起报出来）
@@ -104,26 +128,35 @@ final class AccessTransformers {
     static AccessTransformers parse(List<Path> jars) {
         Map<String, List<Rule>> byClass = new LinkedHashMap<>();
         List<String> sources = new ArrayList<>();
+        int[] modRules = {0};
         for (Path jar : jars) {
-            readConfig(jar, byClass, sources);
+            readConfig(jar, byClass, sources, modRules);
         }
-        readBundled(byClass, sources);
-        return new AccessTransformers(byClass, sources);
+        int modFiles = sources.size();
+        int[] bundledRules = {0};
+        readBundled(byClass, sources, bundledRules, modRules[0]);
+        return new AccessTransformers(byClass, sources, sources.size() - modFiles, bundledRules[0], modFiles,
+                modRules[0]);
     }
 
     /**
      * 读我们自己的那份 widening 集（classpath 资源，不碰玩家磁盘上的上游 jar）。
      *
      * <p>缺清单是**能力缺口**而不是正常形态：那批 widening 是 API 面的一部分，缺了它模组会在运行期
-     * {@code IllegalAccessError}，而报错指向模组。所以这里记 {@link #UNRESOLVED} 而不是静默返回。
+     * {@code IllegalAccessError}，而报错指向模组。所以这里记 {@link #SOURCE_MISSING} 而不是静默返回。
+     *
+     * <p>清单（{@code index.txt}）同时是**读取入口**与**校验清单**：它是唯一知道「这一版带哪几份 cfg」的地方，
+     * 所以不枚举目录（jar 里的目录枚举在两只加载器之间不通），也不把文件名写死在代码里（写死就成第二份真值）。
      */
-    private static void readBundled(Map<String, List<Rule>> byClass, List<String> sources) {
+    private static void readBundled(Map<String, List<Rule>> byClass, List<String> sources, int[] bundledRules,
+            int modRules) {
         ClassLoader loader = AccessTransformers.class.getClassLoader();
         byte[] index;
         try (InputStream input = loader.getResourceAsStream(BUNDLED_INDEX)) {
             if (input == null) {
-                HostBridge.recordGap(UNRESOLVED, "随加载器发布的 AT 清单缺失：" + BUNDLED_INDEX
-                        + "（那批 widening 是 API 面的一部分，缺了模组会 IllegalAccessError）");
+                HostBridge.recordGap(SOURCE_MISSING, "随加载器发布的 Forge AT 数据资产没读到（" + BUNDLED_INDEX
+                        + "，加载器 " + loader + "）：本次 AT 只剩模组自己声明的 " + modRules
+                        + " 条，Forge 面 widening（457 条）不会生效——那批模组会 IllegalAccessError，而报错指向模组");
                 return;
             }
             index = input.readAllBytes();
@@ -131,7 +164,7 @@ final class AccessTransformers {
             throw new IllegalStateException("AT 清单读不出来（classpath 资源）：" + BUNDLED_INDEX + " → " + unreadable,
                     unreadable);
         }
-        for (String line : new String(index, StandardCharsets.UTF_8).split("\\n")) {
+        for (String line : new String(index, StandardCharsets.UTF_8).lines().toList()) {
             String name = strip(line);
             if (name.isEmpty()) {
                 continue;
@@ -140,7 +173,8 @@ final class AccessTransformers {
             byte[] content;
             try (InputStream input = loader.getResourceAsStream(resource)) {
                 if (input == null) {
-                    HostBridge.recordGap(UNRESOLVED, "AT 清单点名的文件不在 classpath 上：" + resource);
+                    HostBridge.recordGap(SOURCE_MISSING, "AT 清单点名的文件不在 classpath 上：" + resource
+                            + "（清单在，文件缺——入口 jar 只打了 classes、漏了 resources 就是这个形状）");
                     continue;
                 }
                 content = input.readAllBytes();
@@ -148,18 +182,18 @@ final class AccessTransformers {
                 throw new IllegalStateException("AT 文件读不出来（classpath 资源）：" + resource + " → " + unreadable,
                         unreadable);
             }
-            parseLines(content, "classpath!" + resource, byClass, sources);
+            parseLines(content, "classpath!" + resource, byClass, sources, bundledRules);
         }
     }
 
-    private static void readConfig(Path jar, Map<String, List<Rule>> byClass, List<String> sources) {
+    private static void readConfig(Path jar, Map<String, List<Rule>> byClass, List<String> sources, int[] modRules) {
         try (ZipFile zip = new ZipFile(jar.toFile())) {
             if (zip.getEntry(CONFIG) != null) {
-                parseLines(readAll(zip, CONFIG), jar.getFileName() + "!" + CONFIG, byClass, sources);
+                parseLines(readAll(zip, CONFIG), jar.getFileName() + "!" + CONFIG, byClass, sources, modRules);
             }
             for (String name : zipNames(zip)) {
                 if (name.startsWith(NESTED_PREFIX) && name.endsWith(JAR_SUFFIX)) {
-                    readNested(jar, zip, name, byClass, sources);
+                    readNested(jar, zip, name, byClass, sources, modRules);
                 }
             }
         } catch (IOException unreadable) {
@@ -169,7 +203,7 @@ final class AccessTransformers {
 
     /** JiJ 嵌套 jar 里自己的 AT：嵌套要按 ZipFile 打开，先落临时文件（ZipInputStream 不支持整包枚举）。 */
     private static void readNested(Path jar, ZipFile zip, String entry, Map<String, List<Rule>> byClass,
-            List<String> sources) {
+            List<String> sources, int[] modRules) {
         Path temp;
         try {
             temp = Files.createTempFile("unimute-at-", ".jar");
@@ -180,7 +214,8 @@ final class AccessTransformers {
         }
         try (ZipFile inner = new ZipFile(temp.toFile())) {
             if (inner.getEntry(CONFIG) != null) {
-                parseLines(readAll(inner, CONFIG), jar.getFileName() + "!" + entry + "!" + CONFIG, byClass, sources);
+                parseLines(readAll(inner, CONFIG), jar.getFileName() + "!" + entry + "!" + CONFIG, byClass, sources,
+                        modRules);
             }
         } catch (IOException unreadable) {
             throw new IllegalStateException("嵌套制品解析失败（AT）：" + jar + "!" + entry, unreadable);
@@ -204,7 +239,7 @@ final class AccessTransformers {
     }
 
     private static void parseLines(byte[] content, String source, Map<String, List<Rule>> byClass,
-            List<String> sources) {
+            List<String> sources, int[] rules) {
         sources.add(source);
         Optional<ModByteProjection.SrgBridge> bridge = ModByteProjection.srgBridge();
         for (String line : new String(content, StandardCharsets.UTF_8).split("\n")) {
@@ -227,8 +262,11 @@ final class AccessTransformers {
                 continue;
             }
             String target = intermediaryClass.get();
-            ruleOf(parts.length >= 3 ? parts[2] : "", access, stripped, bridge.get())
-                    .ifPresent(rule -> byClass.computeIfAbsent(target, unused -> new ArrayList<>()).add(rule));
+            Optional<Rule> ruled = ruleOf(parts.length >= 3 ? parts[2] : "", access, stripped, bridge.get());
+            ruled.ifPresent(rule -> {
+                byClass.computeIfAbsent(target, unused -> new ArrayList<>()).add(rule);
+                rules[0]++;
+            });
         }
     }
 
@@ -307,7 +345,11 @@ final class AccessTransformers {
 
     /** 一句话说明读过多少处、多少条、多少类（0 也要带自证：`files=` 就是「真的读了」）。 */
     String summary() {
-        return "access-transformers files=" + sources.size() + " classes=" + byClass.size()
+        // bundled= 与 mod= 分开报：合成一个 rules= 时，下次少了那 457 条也只体现成「数字变小」，
+        // 而今天这一发正是「机制全对、随加载器发布的那份没进来」——它在合并计数里最不容易被看见。
+        return "access-transformers files=" + sources.size() + " bundled=" + bundledFiles + "(rules=" + bundledRules
+                + ") mod=" + modFiles + "(rules=" + modRules + ")"
+                + " classes=" + byClass.size()
                 + " rules=" + byClass.values().stream().mapToInt(List::size).sum()
                 + " sources=" + String.join(",", sources);
     }

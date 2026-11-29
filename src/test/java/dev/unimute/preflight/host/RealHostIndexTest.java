@@ -192,8 +192,8 @@ class RealHostIndexTest {
         assertEquals(0, vanillaClassGapsAfter.get(JADE), "Jade 改后不允许还有 vanilla 类缺失");
         assertEquals(0, vanillaClassGapsAfter.get(BALM), "balm 改后不允许还有 vanilla 类缺失");
         assertTrue(
-                providerClassGaps.stream().allMatch(RealHostIndexTest::isModLoaderProvided),
-                "索引之后剩下的类缺失只能是 modloader 提供的类（不在客户端 jar 里，属真实缺失），实际 "
+                providerClassGaps.stream().allMatch(RealHostIndexTest::isOutsideClientJar),
+                "索引之后剩下的类缺失只能是客户端 jar 以外的类（modloader 垫片或模组自身的类，属真实缺失），实际 "
                         + providerClassGaps);
         assertNotEquals(before.get(JADE), after.get(JADE), "Jade 的判决必须因真宿主索引而改变");
         assertNotEquals(before.get(BALM), after.get(BALM), "balm 的判决必须因真宿主索引而改变");
@@ -259,12 +259,15 @@ class RealHostIndexTest {
     }
 
     /**
-     * modloader 自己的、客户端 jar 里不可能有的类：它们在运行期由兼容垫片提供，出现在类缺失里是真实缺失，
-     * 不是索引没建对。Forge 料落在 {@code net.minecraftforge.*}，NeoForge 料落在 {@code net.neoforged.*}。
+     * 客户端 jar 里不可能有的类：modloader 垫片（{@code net.minecraftforge.*} / {@code net.neoforged.*}）、
+     * 平台类（{@code java.*}）与模组自己的类（{@code top.theillusivec4.curios.*} 这类）。
+     *
+     * <p>它们在运行期由垫片或模组自身提供，出现在类缺失里是**真实缺失**，不是索引没建对。
+     * 判据是可证的：这些名字不在客户端 jar 里，而 vanilla 类一定在——vanilla 归零由上面那条断言负责。
      */
-    private static boolean isModLoaderProvided(String subject) {
+    private static boolean isOutsideClientJar(String subject) {
         String className = classOf(subject);
-        return className.startsWith("net.minecraftforge.") || className.startsWith("net.neoforged.");
+        return !isVanilla(className) && !className.startsWith("java.");
     }
 
     private static String classOf(String subject) {

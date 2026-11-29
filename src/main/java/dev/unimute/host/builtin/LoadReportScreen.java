@@ -172,7 +172,7 @@ public final class LoadReportScreen {
         return pages - 1;
     }
 
-    private static void returnToTitle() {
+    static void returnToTitle() {
         ClassLoader host = HostLoaderHandle.get();
         Object client = invoke(method(load(host, CLIENT), "method_1551"), null);
         Object title = construct(constructor(load(host, TITLE_SCREEN)));
@@ -276,7 +276,7 @@ public final class LoadReportScreen {
     // ---- 原版成员：一律反射，常量池里不出现原版类型的引用 ----
 
     /** 一次解析好的绘制手段：每帧都要用，所以不在每一行、每一帧里重新找方法。 */
-    private static final class Api {
+    static final class Api {
 
         private final Class<?> fontType;
         private final Method fill;
@@ -325,7 +325,34 @@ public final class LoadReportScreen {
         }
     }
 
-    private static Api api() {
+    // ---- 同族的另一屏（ModsScreen）复用这一组入口：反射只写一份，命名对齐调用方 ----
+
+    static Class<?> loadType(ClassLoader host, String binaryName) {
+        return load(host, binaryName);
+    }
+
+    static Method methodOf(Class<?> owner, String name, Class<?>... parameters) {
+        return method(owner, name, parameters);
+    }
+
+    static Object fieldOf(Object target, String name) {
+        return field(target, name);
+    }
+
+    static int intFieldOf(Object target, String name) {
+        return intField(target, name);
+    }
+
+    static Object textOf(ClassLoader host, String value) {
+        return text(host, value);
+    }
+
+    static void addScreenButton(
+            Object screen, String label, int x, int y, int width, int height, Runnable action) {
+        addButton(screen, label, x, y, width, height, action);
+    }
+
+    static Api api() {
         Api resolved = api;
         if (resolved == null) {
             resolved = Api.of(HostLoaderHandle.get());
@@ -334,7 +361,7 @@ public final class LoadReportScreen {
         return resolved;
     }
 
-    private static void addButton(Object screen, String label, int x, int y, int width, int height, Runnable action) {
+    static void addButton(Object screen, String label, int x, int y, int width, int height, Runnable action) {
         ClassLoader host = HostLoaderHandle.get();
         Class<?> pressActionType = load(host, PRESS_ACTION);
         Object press = pressAction(pressActionType, action);
@@ -351,7 +378,7 @@ public final class LoadReportScreen {
     /**
      * 按钮动作：调 {@code action}；失败时打一行码再抛出去——按下按钮什么都没发生是最坏的形态。
      */
-    private static Object pressAction(Class<?> pressActionType, Runnable action) {
+    static Object pressAction(Class<?> pressActionType, Runnable action) {
         InvocationHandler handler = (proxy, method, arguments) -> {
             if (method.getDeclaringClass() != Object.class) {
                 try {
@@ -377,11 +404,11 @@ public final class LoadReportScreen {
         return Proxy.newProxyInstance(HostLoaderHandle.get(), new Class<?>[] {pressActionType}, handler);
     }
 
-    private static Object text(ClassLoader host, String value) {
+    static Object text(ClassLoader host, String value) {
         return invoke(method(load(host, TEXT), "method_43470", String.class), null, value);
     }
 
-    private static int intField(Object target, String name) {
+    static int intField(Object target, String name) {
         Object value = field(target, name);
         if (value instanceof Integer number) {
             return number;
@@ -390,7 +417,7 @@ public final class LoadReportScreen {
                 + (value == null ? "null" : value.getClass().getName()));
     }
 
-    private static Object field(Object target, String name) {
+    static Object field(Object target, String name) {
         for (Class<?> owner = target.getClass(); owner != null; owner = owner.getSuperclass()) {
             for (java.lang.reflect.Field candidate : owner.getDeclaredFields()) {
                 if (!name.equals(candidate.getName())) {
@@ -406,7 +433,7 @@ public final class LoadReportScreen {
         throw new IllegalStateException(SCREEN_UNRESOLVED + ": " + target.getClass().getName() + " 上没有字段 " + name);
     }
 
-    private static Class<?> load(ClassLoader host, String binaryName) {
+    static Class<?> load(ClassLoader host, String binaryName) {
         try {
             return Class.forName(binaryName, false, host);
         } catch (ClassNotFoundException absent) {
@@ -415,7 +442,7 @@ public final class LoadReportScreen {
         }
     }
 
-    private static Method method(Class<?> owner, String name, Class<?>... parameters) {
+    static Method method(Class<?> owner, String name, Class<?>... parameters) {
         try {
             return owner.getMethod(name, parameters);
         } catch (NoSuchMethodException missing) {
@@ -424,7 +451,7 @@ public final class LoadReportScreen {
         }
     }
 
-    private static Constructor<?> constructor(Class<?> owner, Class<?>... parameters) {
+    static Constructor<?> constructor(Class<?> owner, Class<?>... parameters) {
         try {
             return owner.getConstructor(parameters);
         } catch (NoSuchMethodException missing) {
@@ -432,7 +459,7 @@ public final class LoadReportScreen {
         }
     }
 
-    private static Object construct(Constructor<?> constructor, Object... arguments) {
+    static Object construct(Constructor<?> constructor, Object... arguments) {
         try {
             return constructor.newInstance(arguments);
         } catch (InstantiationException | IllegalAccessException | InvocationTargetException broken) {
@@ -441,7 +468,7 @@ public final class LoadReportScreen {
         }
     }
 
-    private static Object invoke(Method method, Object target, Object... arguments) {
+    static Object invoke(Method method, Object target, Object... arguments) {
         try {
             return method.invoke(target, arguments);
         } catch (IllegalAccessException blocked) {

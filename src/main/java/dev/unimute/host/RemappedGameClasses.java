@@ -23,6 +23,9 @@ import java.util.Map;
  */
 final class RemappedGameClasses {
 
+    /** 内部类按「外部类 + $ + 原简单名」回退时打的降级码：用别的名字顶上去必须留痕。 */
+    static final String INNER_NAME_DEGRADED = "REWRITE_INNER_NAME_DEGRADED";
+
     private final Map<String, byte[]> officialBytes;
     private final IntermediaryNames names;
     private final List<Path> libraries;
@@ -109,18 +112,60 @@ final class RemappedGameClasses {
             throw new IllegalStateException("原版 jar 里没有这个类的字节: " + intermediaryInternalName);
         }
         Map<String, byte[]> remapped = names.remappedGameClasses(libraries);
-        byte[] rewritten = remapped.get(intermediaryInternalName);
-        if (rewritten == null) {
-            // 有自己的名字、却不在重写表里：只可能是「重写输入不是这份 jar」或「类名映射与重写表不同源」。
-            // 两种情况都不是模组的问题，直接带证据拒，不许回退到未改写的字节。
-            throw new IllegalStateException("重写表里没有这个类: official=" + officialOf(intermediaryInternalName)
-                    + " intermediary=" + intermediaryInternalName + "（重写表大小=" + remapped.size() + "）");
-        }
+        byte[] rewritten = lookup(remapped, intermediaryInternalName);
         // 每一份游戏类字节都过这两道门：签名不许少（少了是把泛型元数据抹掉），
         // 混淆名不许残留（残留是这份字节没走重写——名字没变的类最容易从这里漏出去）。
         SignaturePreservation.requirePreserved(intermediaryInternalName, original, rewritten);
         ObfuscatedNameResidue.requireNone(intermediaryInternalName, rewritten, names);
         return rewritten;
+    }
+
+    /**
+     * 在重写结果里取这一类的字节：先按官方名精确取，取不到再按内部类的形态回退。
+     *
+     * <p>为什么要回退那一档：内部类的 intermediary 名不一定是「外部类名 + {@code $} + 原简单名」——
+     * 例如 {@code bch$a} 的官方名是 {@code class_6005$class_6006}（{@code $} 后面整个换了）。
+     * 而重写引擎在某些输入组合下（同一个 jar 既进 classpath 又进 input、或与库里的同名类撞车）
+     * 会少输出一项。回退只在我们能同时确认「外部类在表里」与「候选名也在表里」时才用，
+     * 并且**每次都打一行降级**——用别的名字顶上去这件事必须留痕，否则下一个人只能看到一个猜不到的名字。
+     */
+    private byte[] lookup(Map<String, byte[]> remapped, String intermediaryInternalName) {
+        byte[] exact = remapped.get(intermediaryInternalName);
+        if (exact != null) {
+            return exact;
+        }
+        String official = officialOf(intermediaryInternalName);
+        int dollar = official == null ? -1 : official.lastIndexOf('$');
+        int intermediaryDollar = intermediaryInternalName.lastIndexOf('$');
+        if (dollar > 0 && intermediaryDollar > 0) {
+            String outerIntermediary = intermediaryInternalName.substring(0, intermediaryDollar);
+            String candidate = outerIntermediary + "$" + official.substring(dollar + 1);
+            byte[] fallback = remapped.get(candidate);
+            if (fallback != null) {
+                System.out.println(INNER_NAME_DEGRADED + ": 重写表里没有 " + intermediaryInternalName
+                        + "（official=" + official + "），按内部类形态回退到 " + candidate
+                        + "：两者都指向同一份外部类，但名字不是映射表给的那个，运行期按回退名链接");
+                return fallback;
+            }
+        }
+        // 取不到就带码拒绝，而不是把原版字节放过去：未改写的字节里全是混淆名，放过去等于把错误推迟到
+        // 更远处（而且那时证据全没了）。证据只报这一格自己的状态，不混进「整张表多大」这种别的量。
+        throw new WrittenBytecodeVerification.WrittenBytecodeInvalid(intermediaryInternalName,
+                "重写表里没有这一项: official=" + official + " present=false table=" + remapped.size()
+                        + " 相似=" + similar(remapped, intermediaryInternalName));
+    }
+
+    /** 相似项：同一个外部类下的其它条目，最多三个；打印出来是为了让下一条日志自己带诊断。 */
+    private static String similar(Map<String, byte[]> remapped, String intermediaryInternalName) {
+        int dollar = intermediaryInternalName.lastIndexOf('$');
+        String prefix = dollar > 0 ? intermediaryInternalName.substring(0, dollar + 1) : intermediaryInternalName;
+        java.util.List<String> hits = new java.util.ArrayList<>();
+        for (String key : new java.util.TreeSet<>(remapped.keySet())) {
+            if (key.startsWith(prefix) && hits.size() < 3) {
+                hits.add(key);
+            }
+        }
+        return hits.isEmpty() ? "无" : String.join(",", hits);
     }
 
     /** 计数口径：改写过的类数（报告用，不进可比输出）。 */

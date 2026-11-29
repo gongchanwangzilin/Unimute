@@ -62,6 +62,15 @@ final class ModByteProjection {
     /** 模组字节需要命名投影、而本次启动没有可用的映射表。加载器缺口：我们没给，不是模组写错。 */
     static final String MOD_MAPPINGS_ABSENT = "MOD_MAPPINGS_ABSENT";
 
+    /**
+     * 投影之后字节里**还剩官方名**：表里没有那一类，名字只能原样留着。
+     *
+     * <p>这是我们的债（表是我们产出的），不是模组写错；默认继续加载，但必须留痕——
+     * 没有这一行，它会在运行期表现成 {@code NoClassDefFoundError: net/minecraft/…}，
+     * 报错指向模组，而手机上（玩家眼里）就是「这个模组坏了」。
+     */
+    static final String MOD_CLASS_NOT_PROJECTED = "MOD_CLASS_NOT_PROJECTED";
+
     /** 映射表位置：系统属性优先，其次环境变量（L6 两条都通）。两个都没给就当作「本次启动不带表」。 */
     static final String SETTING_PROPERTY = "unimute.modMappings";
 
@@ -127,7 +136,7 @@ final class ModByteProjection {
             return classBytes;
         }
         ModByteProjection projection = ready.get();
-        return projection.projectCached(classBytes, binaryName);
+        return projection.projectCached(classBytes, binaryName, modId);
     }
 
     /** 已加载的表是否可用（台账与自检用；不触发文件读取）。 */
@@ -145,16 +154,33 @@ final class ModByteProjection {
         return "tables=" + tables.size() + " classes=" + classes + " members=" + members;
     }
 
-    private byte[] projectCached(byte[] classBytes, String binaryName) {
-        return projected.computeIfAbsent(binaryName, name -> project(classBytes));
+    private byte[] projectCached(byte[] classBytes, String binaryName, String modId) {
+        return projected.computeIfAbsent(binaryName, name -> projectBytes(classBytes, binaryName, modId));
     }
 
-    private byte[] project(byte[] classBytes) {
+    private byte[] projectBytes(byte[] classBytes, String binaryName, String modId) {
         ClassReader reader = new ClassReader(classBytes);
         ClassWriter writer = new ClassWriter(0);
         reader.accept(new ClassRemapper(writer, new OfficialNames(tables, srgMethods, srgFields)), 0);
-        return writer.toByteArray();
+        byte[] projectedBytes = writer.toByteArray();
+        // 投影之后再问一次「还有没有**本该被换掉**的名字」——判据是查表，不是包名前缀：
+        // 表里没有类级行的名字（例如 net/minecraft/server/MinecraftServer）本来就该保留原名，
+        // 把它算成「未投影」会凭空造出几百条假债；而 com/mojang/blaze3d/** 这类
+        // 「被 intermediary 搬进 net/minecraft/」的名字按前缀筛又会漏。两头都靠查表才分得清。
+        Optional<String> leftover = firstUnprojected(projectedBytes, tables);
+        if (leftover.isPresent()) {
+            String key = modId + "|" + leftover.get();
+            if (reportedLeftovers.add(key)) {
+                HostBridge.recordGap(MOD_CLASS_NOT_PROJECTED,
+                        "模组 " + modId + " 的类 " + binaryName + " 里 " + leftover.get()
+                                + " 仍在源命名空间（表里有它的类级行，却没被换掉）；本条按「制品+类」聚合，只报一次");
+            }
+        }
+        return projectedBytes;
     }
+
+    /** 已经报过的「制品 + 官方名」：同一件事只占用一行，不按类刷屏。 */
+    private final java.util.Set<String> reportedLeftovers = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     // ---- 加载 ----
 
@@ -314,24 +340,55 @@ final class ModByteProjection {
      * （父类、接口、字段/方法描述符、签名、指令里的 owner 与描述符、{@code LDC} 的类常量、句柄），
      * 注解里的字符串不动，所以这条判据只认类型。
      */
-    private static Optional<String> firstOfficialName(byte[] classBytes) {
-        NameRecorder recorder = new NameRecorder();
+    /** 投影产物里仍留在源命名空间的类型（表里有它的类级行）：真缺陷，与「表里本来没有」分开。 */
+    private static Optional<String> firstUnprojected(byte[] classBytes, List<HostNameMappings> tables) {
+        NameRecorder recorder = NameRecorder.sourceOf(tables);
         ClassReader reader = new ClassReader(classBytes);
         reader.accept(new ClassRemapper(new ClassWriter(0), recorder), ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
         return recorder.first();
     }
 
-    /** 只记录、不改名：判据用它看这份字节引用了哪些官方名类型。 */
+    private static Optional<String> firstOfficialName(byte[] classBytes) {
+        NameRecorder recorder = NameRecorder.officialPrefix();
+        ClassReader reader = new ClassReader(classBytes);
+        reader.accept(new ClassRemapper(new ClassWriter(0), recorder), ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        return recorder.first();
+    }
+
+    /**
+     * 只记录、不改名：判据用它看这份字节引用了哪些类型。
+     *
+     * <p>判据由调用方给，而且**必须是查表，不是按包名前缀筛**：
+     * intermediary 把 {@code com/mojang/blaze3d/**} 搬进了 {@code net/minecraft/}（{@code class_4587}），
+     * 按前缀筛既会漏掉它（症状与「缺类」一模一样，渲染组必撞），
+     * 又会把「表里本来没有、就该保留原名」的（{@code net/minecraft/server/MinecraftServer}）
+     * 误报成未投影——那会凭空多出两三百条假债。
+     */
     private static final class NameRecorder extends Remapper {
+
+        private final java.util.function.Predicate<String> interesting;
 
         private final java.util.concurrent.atomic.AtomicReference<String> seen =
                 new java.util.concurrent.atomic.AtomicReference<>();
 
+        private NameRecorder(java.util.function.Predicate<String> interesting) {
+            this.interesting = interesting;
+        }
+
+        /** 前缀判据：只给「这次完全没有表、只想给一句人话」的那条路用。 */
+        static NameRecorder officialPrefix() {
+            return new NameRecorder(name -> name.startsWith(OFFICIAL_PREFIX)
+                    && !name.startsWith(INTERMEDIARY_PREFIX));
+        }
+
+        /** 查表判据：名字是某张表的**源侧**（本应被换掉）。 */
+        static NameRecorder sourceOf(List<HostNameMappings> tables) {
+            return new NameRecorder(name -> isSourceName(tables, name));
+        }
+
         @Override
         public String map(String internalName) {
-            boolean official = internalName.startsWith(OFFICIAL_PREFIX)
-                    && !internalName.startsWith(INTERMEDIARY_PREFIX);
-            if (official) {
+            if (interesting.test(internalName)) {
                 seen.compareAndSet(null, internalName);
             }
             return internalName;
@@ -340,6 +397,16 @@ final class ModByteProjection {
         Optional<String> first() {
             return Optional.ofNullable(seen.get());
         }
+    }
+
+    /** 这个名字是不是某张表的源侧名字（表里有它的类级行）。 */
+    private static boolean isSourceName(List<HostNameMappings> tables, String internalName) {
+        for (HostNameMappings table : tables) {
+            if (!table.classNameOrSame(internalName).equals(internalName)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 官方名 → intermediary 的重命名规则：类按表、成员先按（owner, 名, 描述符）、再按 SRG 名。 */

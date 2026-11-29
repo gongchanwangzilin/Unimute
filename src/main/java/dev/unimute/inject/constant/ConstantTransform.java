@@ -129,9 +129,12 @@ public final class ConstantTransform {
         }
         List<Integer> selected = select(matched.size(), match.ordinal());
         if (selected.isEmpty()) {
-            return reject(plan, TransformRejectionCode.ORDINAL_OUT_OF_RANGE,
+            // 上游 InjectionPointData.java:122 把 ordinal 夹成 >= -1，且越界只是「这一轮零命中」，
+            // 由 require/expect 决定后果（require 缺省 0 = 放行）。记 AT_TARGET_ABSENT_IN_METHOD
+            // 才能走 zeroMatchTolerated 那条宽容路径，记 ORDINAL_OUT_OF_RANGE 会硬拒。
+            return reject(plan, TransformRejectionCode.AT_TARGET_ABSENT_IN_METHOD,
                     "判别式 " + match.describe() + " 命中 " + matched.size() + " 处，ordinal="
-                            + match.ordinal() + " 越界");
+                            + match.ordinal() + " 这一轮没有目标");
         }
         Type[] targetArgs = Type.getArgumentTypes(method.desc);
         List<TransformSite> sites = new ArrayList<>();

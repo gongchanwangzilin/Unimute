@@ -50,6 +50,17 @@ public enum InjectionRejectionCode {
     /** {@code at} 上出现未解释的元素（例如 {@code shift}、{@code by}、{@code args}、{@code slice}）。 */
     AT_ELEMENT_UNSUPPORTED,
 
+    /**
+     * {@code @At(id = "...")} 指名的 slice 不存在。
+     *
+     * <p><b>有意与上游不一致</b>：上游遇到未知 id 是静默退化——{@code MethodSlices.java:81-83} 查不到返回
+     * {@code null} 而不抛，{@code InjectorTarget.java:147-160} 在 {@code sliceInfo == null} 处的原注释是
+     * {@code // No slice exists so just wrap the method insns}，即**包住整个方法**。
+     * 那条路在我们这里是「静默错做」：落点还在、注入还在、日志全绿，只是范围被放大到整个方法。
+     * 所以上游退化、我们拒绝——**范围放大比失败更贵**。
+     */
+    AT_SLICE_ID_UNKNOWN,
+
     /** 注解上出现未解释的元素（例如 {@code @Inject.require}、{@code @ModifyVariable.index}）。 */
     ELEMENT_UNSUPPORTED,
 

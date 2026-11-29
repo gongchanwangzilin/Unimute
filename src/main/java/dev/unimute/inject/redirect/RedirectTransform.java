@@ -547,7 +547,7 @@ public final class RedirectTransform {
             return all;
         }
         int wanted = ordinal.getAsInt();
-        if (wanted == -1) {
+        if (wanted <= -1) {
             // 上游 At.java:174-185：ordinal 属于该注入点自己匹配出来的列表，-1 不改变行为、返回全部匹配。
             // 显式写 ordinal=-1 必须与不写等价（矩阵 B02），不是「从尾部倒数」。
             List<Integer> all = new ArrayList<>(matches);
@@ -555,12 +555,6 @@ public final class RedirectTransform {
                 all.add(index);
             }
             return all;
-        }
-        if (wanted < -1) {
-            sink.add(refuse(plan, TransformRejectionCode.ORDINAL_OUT_OF_RANGE,
-                    subject + " 的 ordinal=" + wanted + " 既不是 -1（全部匹配），也不是 0.." + (matches - 1)
-                            + " 里的序号"));
-            return List.of();
         }
         if (wanted >= matches) {
             // 「这一轮没找到这个目标」，不是「选错落点」：交给 require/expect 的计数规则（require=0 安静跳过）。

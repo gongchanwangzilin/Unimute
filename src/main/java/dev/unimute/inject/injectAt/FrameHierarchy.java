@@ -1,12 +1,14 @@
 package dev.unimute.inject.injectAt;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
@@ -21,8 +23,17 @@ import org.objectweb.asm.Opcodes;
  *
  * <p>{@code @Inject} 插入 {@code CallbackInfo}、{@code @Overwrite} 整块换方法体，都会让原栈帧表失效，
  * 所以两者共用这一份层级与 writer：口径一处，拒绝码自然也只有一种。
+ *
+ * <p><b>平台类型是叶子。</b>父链走到 {@code java/}、{@code javax/}、{@code jdk/}、{@code sun/}、
+ * {@code com/sun/} 就停：那里按规范就是继承链的终点，帧计算不需要平台类的父链。继续往里读会
+ * 读到运行 JDK 自己的 {@code class} 字节——那是当前 JVM 的 class file 版本（本机 Java 25 = major 69），
+ * 与我们的 ASM 版本无关，一旦 ASM 不认识就抛 {@code IllegalArgumentException}，把「我们边界判错」
+ * 伪装成「模组字节读不了」。所以这里的判断不是「读不到就算了」，而是「规范上到此为止」。
  */
 public final class FrameHierarchy {
+
+    private static final List<String> PLATFORM_PREFIXES =
+            List.of("java/", "javax/", "jdk/", "sun/", "com/sun/");
 
     private final Map<String, byte[]> table;
 
@@ -35,6 +46,14 @@ public final class FrameHierarchy {
         return new Writer(this);
     }
 
+    /**
+     * 两类的公共父类型：<b>先父类链，后接口</b>，与 {@code ClassWriter#getCommonSuperClass} 的顺序一致。
+     *
+     * <p>父类链求得的公共类（最差是 {@code java/lang/Object}）已经足够校验；接口只在父类链上没有交汇时兜底
+     * （例如两侧的父类都在宿主表之外）。顺序反过来的后果是拿一个更粗的类型去顶替父类链上真实的公共祖先，
+     * 帧里就会出现「本该是 {@code class_124} 的槽写成 {@code Object}」——校验通过但类型信息丢失，
+     * 下游读帧的优化器与反射会看到错的东西。
+     */
     public String commonSuperClass(String first, String second) {
         if (first.equals(second)) {
             return first;
@@ -45,39 +64,83 @@ public final class FrameHierarchy {
         if ("java/lang/Object".equals(first) || "java/lang/Object".equals(second)) {
             return "java/lang/Object";
         }
-        Set<String> leftChain = chain(first);
-        if (leftChain.contains(second)) {
-            return second;
-        }
-        for (String candidate : chain(second)) {
-            if (leftChain.contains(candidate)) {
+        List<String> leftSupers = superChain(first);
+        Set<String> rightSupers = new TreeSet<>(superChain(second));
+        for (String candidate : leftSupers) {
+            if (rightSupers.contains(candidate)) {
                 return candidate;
             }
         }
-        throw new Unresolved(first, second, "两条父链只有 java/lang/Object 相交");
+        Set<String> rightInterfaces = interfaceClosure(second);
+        for (String candidate : interfaceClosure(first)) {
+            if (rightInterfaces.contains(candidate)) {
+                return candidate;
+            }
+        }
+        throw new Unresolved(first, second, "父类链与接口链都没有公共类型");
     }
 
-    /** 自身 + 父类链 + 所有接口（广度优先，去重）。链上任何一环解析不到就抛。 */
-    private Set<String> chain(String internalName) {
+    /** 自身 + 父类链（不含接口），从自身往上；遇到平台类型就停，它按规范是叶子。 */
+    private List<String> superChain(String internalName) {
+        List<String> chain = new ArrayList<>();
+        String current = internalName;
+        while (current != null) {
+            chain.add(current);
+            if ("java/lang/Object".equals(current) || (isPlatformType(current) && !table.containsKey(current))) {
+                return chain;
+            }
+            String link = current;
+            Clazz clazz = resolve(link).orElseThrow(() -> new Unresolved(internalName, link,
+                    "父链上的类型 " + link + " 在宿主类表与 classpath 里都没有"));
+            current = clazz.superName();
+        }
+        return chain;
+    }
+
+    /** 整条父类链上出现过的接口及其父接口（广度优先，去重）；平台接口是叶子，只记名不读字节。 */
+    private Set<String> interfaceClosure(String internalName) {
         Set<String> seen = new LinkedHashSet<>();
         Deque<String> queue = new ArrayDeque<>();
-        queue.add(internalName);
+        for (String member : superChain(internalName)) {
+            queue.addAll(interfacesOf(member));
+        }
         while (!queue.isEmpty()) {
             String current = queue.removeFirst();
             if (!seen.add(current)) {
                 continue;
             }
-            if ("java/lang/Object".equals(current)) {
-                continue;
+            queue.addAll(interfacesOf(current));
+            String parent = superNameOf(current);
+            while (parent != null && !"java/lang/Object".equals(parent) && seen.add(parent)) {
+                queue.addAll(interfacesOf(parent));
+                parent = superNameOf(parent);
             }
-            Clazz clazz = resolve(current).orElseThrow(() -> new Unresolved(internalName, current,
-                    "父链上的类型 " + current + " 在宿主类表与 classpath 里都没有"));
-            if (clazz.superName() != null) {
-                queue.add(clazz.superName());
-            }
-            queue.addAll(clazz.interfaces());
         }
         return seen;
+    }
+
+    private List<String> interfacesOf(String internalName) {
+        if (isPlatformType(internalName) && !table.containsKey(internalName)) {
+            return List.of();
+        }
+        return resolve(internalName).map(Clazz::interfaces).orElse(List.of());
+    }
+
+    private String superNameOf(String internalName) {
+        if (isPlatformType(internalName) && !table.containsKey(internalName)) {
+            return null;
+        }
+        return resolve(internalName).map(Clazz::superName).orElse(null);
+    }
+
+    /** 平台类型：继承链在规范上就终止于此，本机 classpath 上的同名字节是当前 JDK 的，不是模组要的。 */
+    private static boolean isPlatformType(String internalName) {
+        for (String prefix : PLATFORM_PREFIXES) {
+            if (internalName.startsWith(prefix)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private Optional<Clazz> resolve(String internalName) {

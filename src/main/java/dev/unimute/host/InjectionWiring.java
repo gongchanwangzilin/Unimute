@@ -103,6 +103,7 @@ public final class InjectionWiring {
             "dev.unimute.host.builtin.TitleScreenHook",
             "dev.unimute.host.builtin.WindowTitleHook",
             "dev.unimute.host.builtin.LoadingOverlayHook",
+            "dev.unimute.host.builtin.LoadingPhaseHook",
             "dev.unimute.host.builtin.BootstrapHook");
 
     /** 入口点触发点的注入源：它的落地状态决定走 ② 钩子还是 ① 兜底。 */

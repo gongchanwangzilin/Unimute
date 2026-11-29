@@ -30,6 +30,16 @@ public record HostFailure(String code, String subject, String clause, String det
     public static final String MOD_CLASS_LINK_FAILED = "MOD_CLASS_LINK_FAILED";
     /** 模组类的静态初始化器抛了异常。 */
     public static final String MOD_CLASS_INIT_FAILED = "MOD_CLASS_INIT_FAILED";
+    /**
+     * 我们自己写出来的字节（重映射产物 / 注入产物）在 {@code defineClass} 之前没过数据流校验：
+     * 缺陷在加载器写回这一侧，与模组无关。
+     *
+     * <p><b>这个常量只在这里定义一次，不许在别处再写一份字面量。</b>L5 的写回路径（
+     * {@link WrittenBytecodeVerification}）引用它；L4 的 {@code inject/**} 侧要报同一个码时
+     * **引用同一个常量**，不许各写各的字符串——两处字面量在报表里会被算成两个码，一条真实拒绝就此消失在
+     * 「其它」桶里。
+     */
+    public static final String WRITTEN_BYTECODE_INVALID = "WRITTEN_BYTECODE_INVALID";
     /** 入口点方法在声明类及其父类里都不存在（name+descriptor 精确匹配）。 */
     public static final String ENTRYPOINT_METHOD_ABSENT = "ENTRYPOINT_METHOD_ABSENT";
     /** 实例入口点没有可用的无参构造器，无法实例化。 */

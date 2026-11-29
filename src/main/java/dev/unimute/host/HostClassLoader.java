@@ -288,6 +288,8 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
             if (already != null) {
                 return already;
             }
+            // 这条入口同样是我们写字节、我们定义：与 findClass 那条一样先过写回校验。
+            WrittenBytecodeVerification.requireValid(binaryName, bytecode);
             return defineClass(binaryName, bytecode, 0, bytecode.length);
         }
     }
@@ -363,6 +365,11 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         Optional<byte[]> own = ownBytes(internal);
         if (own.isPresent()) {
             byte[] bytes = own.get();
+            // 写回校验：变换字节与重映射字节都是我们自己写出来的，坏了必须在这里带码拒绝，
+            // 而不是等 JVM 在链接期抛一个指不回「谁写坏了」的 VerifyError。
+            if (transformed.containsKey(internal) || (game != null && game.covers(internal))) {
+                WrittenBytecodeVerification.requireValid(name, bytes);
+            }
             return defineClass(name, bytes, 0, bytes.length);
         }
         throw new ClassNotFoundException(CLASS_ABSENT + ": " + name + " 的字节在"

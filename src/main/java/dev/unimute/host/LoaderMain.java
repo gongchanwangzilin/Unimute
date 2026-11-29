@@ -105,6 +105,9 @@ public final class LoaderMain {
         } catch (dev.unimute.preflight.host.HostClassIndex.ConflictingClassException conflict) {
             // 宿主↔库、或两份不同代字节的库撞同一个类：不许就近取舍，带码拒绝并写出两个来源。
             return refuseClassConflict(conflict, out);
+        } catch (WrittenBytecodeVerification.WrittenBytecodeInvalid invalid) {
+            // 写回校验拒绝：坏字节是我们自己写出来的，这是判定，不是崩溃——走拒绝档并带码。
+            return refuseWrittenBytecode(invalid, out);
         } catch (IOException | RuntimeException failure) {
             return refuseUncaught(failure, artifactNamesOf(args), err);
         } catch (LinkageError failure) {
@@ -505,6 +508,33 @@ public final class LoaderMain {
      * {@code INTERNAL_DEFECT}，来自输入的坏形态一律带码拒绝并点名那一项。归因为
      * {@link Attribution.LoaderInternal}（不带任何模组语义也能复述），落 {@code LOADER_DEFECT}。
      */
+    /**
+     * 写回校验拒绝：{@code WRITTEN_BYTECODE_INVALID} + 类#方法 + 第一处失败的行，走拒绝档（{@value #EXIT_REFUSED}）。
+     *
+     * <p>不折成 {@value #EXIT_ERROR}：字节坏了是判定结论（我们写坏了），不是环境故障；折成崩溃会让脚本把它
+     * 读成「加载器出了问题但不知道哪一类」，而这条码本来就该出现在拒绝报表里。
+     */
+    private static int refuseWrittenBytecode(
+            WrittenBytecodeVerification.WrittenBytecodeInvalid invalid, PrintStream out) {
+        LoadRefusal refusal = Refusals.refuse(new dev.unimute.failure.FailureClassifier.Draft(
+                invalid.code(),
+                invalid.subject(),
+                "CLS-022",
+                invalid.detail(),
+                new Attribution.LoaderInternal(
+                        "host-class-loader", "写回宿主类之前，字节必须通过数据流校验", true)));
+        out.println("REFUSED");
+        out.println("refusal " + refusal);
+        RefusalTally tally = RefusalTally.of(List.of(refusal));
+        Map<RefusalTally.Bucket, Integer> byBucket = tally.byBucket();
+        out.println("tally CAPABILITY_GAP=" + byBucket.get(RefusalTally.Bucket.CAPABILITY_GAP)
+                + " LOADER_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_DEFECT)
+                + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
+                + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
+                + " total=" + tally.total());
+        return EXIT_REFUSED;
+    }
+
     private static int refuseUnusableJar(HostClassLoader.UnusableJarException unusable, PrintStream out) {
         Path jar = unusable.jar();
         LoadRefusal refusal = Refusals.refuse(new dev.unimute.failure.FailureClassifier.Draft(

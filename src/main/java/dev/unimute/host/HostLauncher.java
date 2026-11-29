@@ -193,6 +193,8 @@ public final class HostLauncher {
         String intermediaryName = names.mapClass(GAME_MAIN);
         try {
             mainClass = Class.forName(intermediaryName.replace('/', '.'), false, loader);
+        } catch (WrittenBytecodeVerification.WrittenBytecodeInvalid invalid) {
+            throw new LaunchRefused(invalid.code(), invalid.detail(), invalid);
         } catch (ClassNotFoundException | LinkageError absent) {
             throw new LaunchRefused(GAME_MAIN_ABSENT,
                     GAME_MAIN + " → " + intermediaryName + " 在宿主加载器里不存在: " + absent, absent);
@@ -214,14 +216,19 @@ public final class HostLauncher {
         }
         EntrypointInvoker invoker = new EntrypointInvoker(ForgeEntrypointArguments.combined(
                 NeoForgeEntrypointArguments.declared(), ForgeEntrypointArguments.on(loader)));
-        seamedRun(
-                planned.mods(),
-                modLoaders,
-                invoker,
-                injection.bootstrapHook(),
-                () -> ensureBootstrappedBeforeMain(loader, injection.bootstrapHook(), out),
-                () -> invokeMain(main, gameArgs),
-                out);
+        try {
+            seamedRun(
+                    planned.mods(),
+                    modLoaders,
+                    invoker,
+                    injection.bootstrapHook(),
+                    () -> ensureBootstrappedBeforeMain(loader, injection.bootstrapHook(), out),
+                    () -> invokeMain(main, gameArgs),
+                    out);
+        } catch (WrittenBytecodeVerification.WrittenBytecodeInvalid invalid) {
+            // 兜底引导那一段会懒加载游戏类：撞上我们写坏的字节一样按写回失败拒绝。
+            throw new LaunchRefused(invalid.code(), invalid.detail(), invalid);
+        }
     }
 
     /**
@@ -330,11 +337,36 @@ public final class HostLauncher {
             main.invoke(null, (Object) gameArgs.toArray(new String[0]));
         } catch (InvocationTargetException thrown) {
             Throwable cause = thrown.getCause() == null ? thrown : thrown.getCause();
+            WrittenBytecodeVerification.WrittenBytecodeInvalid invalid = writtenBytecodeFailure(cause);
+            if (invalid != null) {
+                // 游戏跑到某个类才撞上我们写坏的字节：这是写回校验的拒绝，不折成 GAME_MAIN_THREW——
+                // 后者会让人去查主类，而坏字节在别的类里。
+                throw new LaunchRefused(invalid.code(), invalid.detail(), invalid);
+            }
             throw new LaunchRefused(GAME_MAIN_THREW, firstFrame(cause), cause);
         } catch (IllegalAccessException | IllegalArgumentException unusable) {
             throw new LaunchRefused(HOST_LOADER_UNRESOLVED, "主类 main 不可调用: " + unusable, unusable);
         }
     }
+
+    /**
+     * 是写回校验抛的吗（可能被 JVM 再包一层 {@code ExceptionInInitializerError} 之类）。
+     *
+     * @return 写回失败本身，或 {@code null} 表示这次失败与写回校验无关
+     */
+    private static WrittenBytecodeVerification.WrittenBytecodeInvalid writtenBytecodeFailure(Throwable failure) {
+        Throwable current = failure;
+        for (int depth = 0; current != null && depth < WRITTEN_FAILURE_CHAIN_DEPTH; depth++) {
+            if (current instanceof WrittenBytecodeVerification.WrittenBytecodeInvalid invalid) {
+                return invalid;
+            }
+            current = current.getCause();
+        }
+        return null;
+    }
+
+    /** 沿 {@code cause} 链找写回校验失败的最大层数：够穿 JVM 的几层包装，又不会在环上打转。 */
+    private static final int WRITTEN_FAILURE_CHAIN_DEPTH = 8;
 
     /** 首帧证据：异常类名 + 最内层我们或游戏的帧，够人一眼看出崩在哪。 */
     private static String firstFrame(Throwable failure) {

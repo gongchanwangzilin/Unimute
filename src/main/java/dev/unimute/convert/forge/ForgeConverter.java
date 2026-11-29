@@ -3,6 +3,7 @@ package dev.unimute.convert.forge;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.unimute.convert.ConversionCache;
+import dev.unimute.convert.DescriptorVersion;
 import dev.unimute.convert.GapLedger;
 import dev.unimute.convert.MemberNamespace;
 import dev.unimute.convert.MixinClassReader;
@@ -267,9 +268,12 @@ public final class ForgeConverter {
         private final Map<String, String> dependencySides = new TreeMap<>();
         private List<ManifestAttribute> manifest;
 
+        private final String toml;
+
         Session(SourceJar jar) {
             this.jar = jar;
-            this.scan = ModsTomlScan.Scanned.of(new String(jar.requireEntry(MODS_TOML), StandardCharsets.UTF_8));
+            this.toml = new String(jar.requireEntry(MODS_TOML), StandardCharsets.UTF_8);
+            this.scan = ModsTomlScan.Scanned.of(toml);
         }
 
         Outcome run() {
@@ -302,9 +306,10 @@ public final class ForgeConverter {
             refuseOnIssues();
             UmIr.Identity identity = identityOf(scan.modTables().get(0));
             UmIr.Entrypoint entrypoint = readEntrypoint(identity);
+            // 版本闸门必须早于任何内容转换，见 DescriptorVersion 的类注释。
+            enforceTargetVersion();
             convertMixins();
             convertDependencies();
-            enforceTargetVersion();
 
             unmapped.addAll(scan.unmapped());
             unmapped.sort(Comparator.comparing(UmIr.UnmappedDeclaration::declaration)
@@ -336,20 +341,22 @@ public final class ForgeConverter {
         }
 
 
-        /** 制品对 Minecraft 的版本要求：依赖里 {@code modId=minecraft} 的那条范围，没有就 {@code null}。 */
+        /**
+         * 制品对 Minecraft 的版本要求：描述符里 {@code modId=minecraft} 那条依赖的范围。
+         *
+         * <p>直接读描述符文本，不读转换出来的依赖表——闸门要跑在内容转换之前。
+         */
         private String minecraftRange() {
-            for (UmIr.Dependency dependency : dependencies) {
-                if (dependency.modId().equals("minecraft")) {
-                    return dependency.versionRange();
-                }
-            }
-            return null;
+            return DescriptorVersion.minecraftRange(toml).orElse(null);
         }
 
         /** 目标版本闸门：对不上就拒绝并给出是哪条证据判的。 */
         private void enforceTargetVersion() {
             TargetVersion verdict = TargetVersion.decide(
-                    minecraftRange(), "forge", scan.topLevelScalars().get("loaderVersion"));
+                    minecraftRange(),
+                    "forge",
+                    scan.topLevelScalars().get("loaderVersion"),
+                    MODS_TOML);
             if (verdict instanceof TargetVersion.Mismatch mismatch) {
                 refuseModDefect(
                         "TARGET_VERSION_MISMATCH",

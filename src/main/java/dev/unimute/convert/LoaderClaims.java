@@ -1,0 +1,438 @@
+package dev.unimute.convert;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.Opcodes;
+
+/**
+ * 多加载器描述符的归属判定：<b>数描述符是错的，测「实质化」才对</b>。
+ *
+ * <h2>为什么不能按「有几份描述符」判</h2>
+ *
+ * <p>真实制品里存在作者故意放的<b>桩描述符</b>：journeymap 的 jar 同时带一份
+ * {@code fabric.mod.json}（{@code id=journeymap-wrongloader}、{@code version="not a fabric mod"}、
+ * 只有一个 {@code preLaunch} 入口），而整个 jar 对 {@code net/fabricmc} 的引用是 0。作者要的是
+ * 「Fabric 玩家装错了，给他看一行报错」，不是「这个模组是 Fabric 模组」。按描述符份数判，这种正常
+ * 制品会被我们以 {@code MOD_METADATA_AMBIGUOUS} 误杀。
+ *
+ * <p>所以本类的判据是<b>描述符有没有被 jar 里的代码实质化</b>：
+ *
+ * <ul>
+ *   <li>Fabric：至少一个 entrypoint 类真的在制品里，<b>且</b> jar 引用了 {@code net/fabricmc} 的 API；</li>
+ *   <li>Forge / NeoForge：{@code mods.toml} 声明了 {@code modId}，<b>且</b>制品里存在 {@code @Mod} 类。</li>
+ * </ul>
+ *
+ * <h2>三种组合，三种结局</h2>
+ *
+ * <table>
+ *   <caption>归属判定</caption>
+ *   <tr><th>情形</th><th>结局</th></tr>
+ *   <tr><td>id 不同 + 一侧未实质化</td><td>{@link Chosen}，桩被忽略并留一行 {@code METADATA_STUB_IGNORED}</td></tr>
+ *   <tr><td>id 相同 + 两侧都实质化</td><td>{@link Chosen}（hybrid），只按一种格式加载，留一行 {@code HYBRID_FORMAT_CHOSEN}</td></tr>
+ *   <tr><td>id 不同 + 两侧都实质化</td><td>{@link Ambiguous}，由调用方以 {@code MOD_METADATA_AMBIGUOUS} 拒绝</td></tr>
+ * </table>
+ *
+ * <p>hybrid 只选一种格式是有意的：两种格式各自只读自己那份描述符，同时跑两套入口点会<b>双注册</b>，
+ * 那正好撞「注册项重名一律显式拒绝」。选一种并宣告，比双跑安全，也比拒掉一个能用的模组合理。
+ *
+ * <p>固定优先级只在<b>两侧都实质化</b>时才启用，顺序 Forge &gt; NeoForge &gt; Fabric：Forge 侧实质化
+ * 意味着有 {@code @Mod} 类且有 forge API 引用，那是更强的证据；1.20.1 语料里「两边都真」是 0 件，
+ * 所以这条只在病态制品上生效。反过来的坑是实证过的：审查员四件双描述符里有<b>两件实质化的是 Forge 侧</b>
+ * （journeymap-forge、BadOptimizations），早期「固定优先 Fabric」会把桩那侧选中，按
+ * {@code id=journeymap-wrongloader} 加载、模组什么都不做还记 PASS(clean)——漏报比误拒更贵。
+ *
+ * <p>另一个坑：<b>文件名不是判据</b>。{@code continuity-3.0.0+1.20.1.forge.jar} 名字里写着 forge，
+ * forge 引用是 0、fabric 引用是 46，实质化的是 fabric 侧。
+ *
+ * <p>确定性：描述符按固定顺序扫描，类清单按名字排序，输出与枚举顺序、线程调度无关。
+ */
+public final class LoaderClaims {
+
+    /** Fabric 的加载器元数据条目。 */
+    public static final String FABRIC_DESCRIPTOR = "fabric.mod.json";
+
+    /** NeoForge（1.20.2 起）的加载器元数据条目；1.20.1 的 NeoForge 仍沿用 {@link #FORGE_DESCRIPTOR}。 */
+    public static final String NEOFORGE_DESCRIPTOR = "META-INF/neoforge.mods.toml";
+
+    /** Forge（以及 1.20.1 的 NeoForge）的加载器元数据条目。 */
+    public static final String FORGE_DESCRIPTOR = "META-INF/mods.toml";
+
+    /** Fabric API 的内部包名：出现在类文件的常量池里，就说明这个 jar 真的调用了 Fabric 的 API。 */
+    private static final String FABRIC_API_PACKAGE = "net/fabricmc";
+
+    /** {@code @Mod} 的注解描述符：Forge 与 NeoForge 各有自己的包名，两种都认。 */
+    private static final List<String> MOD_ANNOTATIONS = List.of(
+            "Lnet/minecraftforge/fml/common/Mod;", "Lnet/neoforged/fml/common/Mod;");
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    /** 来源格式。枚举顺序就是「两侧都实质化」时的优先级顺序：Forge &gt; NeoForge &gt; Fabric。 */
+    public enum Format {
+        FORGE,
+        NEOFORGE,
+        FABRIC;
+
+        /** 写进日志与台账的小写标签。 */
+        public String label() {
+            return name().toLowerCase(java.util.Locale.ROOT);
+        }
+    }
+
+    /**
+     * 一份描述符的声明与它的实质化结论。
+     *
+     * @param format        这份描述符对应的来源格式
+     * @param descriptor    描述符在制品里的条目名
+     * @param declaredId    描述符声明的 modId（没声明就是空串）
+     * @param substantiated 是否被 jar 里的代码实质化
+     * @param evidence      判据本身：实质化时写「凭什么算实质化」，否则写「缺哪一条」
+     * @param entrypoints   这份描述符声明的入口点类（内部名，已排序；Forge 侧为空表）
+     */
+    public record Claim(
+            Format format,
+            String descriptor,
+            String declaredId,
+            boolean substantiated,
+            String evidence,
+            List<String> entrypoints) {
+
+        public Claim {
+            entrypoints = List.copyOf(entrypoints);
+        }
+    }
+
+    /** 归属结论。{@code notes} 是必须出现在启动摘要里的那一行行话（「这次放弃了什么」）。 */
+    public sealed interface Selection {
+        List<Claim> claims();
+
+        List<String> notes();
+    }
+
+    /**
+     * 判定完成：按 {@code format} 这一种格式加载。
+     *
+     * @param hybrid 两侧都实质化且 modId 相同，我们只选了优先级最高的那一种
+     */
+    public record Chosen(Format format, List<Claim> claims, boolean hybrid, List<String> notes)
+            implements Selection {
+
+        public Chosen {
+            claims = List.copyOf(claims);
+            notes = List.copyOf(notes);
+        }
+    }
+
+    /**
+     * 两侧都实质化且 modId 不同：调用方必须以 {@code MOD_METADATA_AMBIGUOUS} 拒绝。
+     *
+     * @param detail 人话：两个 id、两份描述符路径都写进去
+     */
+    public record Ambiguous(List<Claim> claims, String detail, List<String> notes) implements Selection {
+
+        public Ambiguous {
+            claims = List.copyOf(claims);
+            notes = List.copyOf(notes);
+        }
+    }
+
+    /**
+     * 有描述符、但没有任何一份被代码实质化：既无法按某一种格式加载，也不该当成「读不到描述符」。
+     *
+     * @param detail 人话：哪几份描述符在、各自缺哪一条实质化判据
+     */
+    public record Unsubstantiated(List<Claim> claims, String detail, List<String> notes)
+            implements Selection {
+
+        public Unsubstantiated {
+            claims = List.copyOf(claims);
+            notes = List.copyOf(notes);
+        }
+    }
+
+    private LoaderClaims() {}
+
+    /**
+     * 判定一个制品的来源格式。
+     *
+     * <p>只读制品自身：描述符内容、条目清单、类文件里的常量池与类级注解。不调用任何上游加载器。
+     */
+    public static Selection select(SourceJar jar) throws IOException {
+        List<Claim> claims = new ArrayList<>();
+        if (jar.has(FABRIC_DESCRIPTOR)) {
+            claims.add(fabric(jar));
+        }
+        if (jar.has(NEOFORGE_DESCRIPTOR)) {
+            claims.add(toml(jar, Format.NEOFORGE, NEOFORGE_DESCRIPTOR));
+        }
+        if (jar.has(FORGE_DESCRIPTOR)) {
+            claims.add(toml(jar, Format.FORGE, FORGE_DESCRIPTOR));
+        }
+        if (claims.isEmpty()) {
+            return new Unsubstantiated(
+                    List.of(),
+                    "制品里没有 " + FABRIC_DESCRIPTOR + "、" + NEOFORGE_DESCRIPTOR + "、" + FORGE_DESCRIPTOR
+                            + " 任何一份：没有任何可判定的来源加载器声明",
+                    List.of());
+        }
+        List<Claim> substantive = claims.stream()
+                .filter(Claim::substantiated)
+                .sorted(Comparator.comparing(Claim::format))
+                .toList();
+        if (substantive.isEmpty()) {
+            return new Unsubstantiated(
+                    claims,
+                    "有描述符，但没有任何一份被 jar 里的代码实质化：" + describeAll(claims),
+                    List.of());
+        }
+        if (substantive.size() == 1) {
+            Claim chosen = substantive.get(0);
+            List<String> notes = new ArrayList<>();
+            for (Claim other : claims) {
+                if (!other.equals(chosen)) {
+                    notes.add("METADATA_STUB_IGNORED stub=" + other.format().label() + " id=" + other.declaredId()
+                            + " descriptor=" + other.descriptor() + " reason=" + other.evidence());
+                }
+            }
+            return new Chosen(chosen.format(), claims, false, notes);
+        }
+        Set<String> ids = new TreeSet<>();
+        for (Claim claim : substantive) {
+            ids.add(claim.declaredId());
+        }
+        Claim chosen = substantive.get(0);
+        if (ids.size() == 1) {
+            List<String> notLoaded = substantive.stream()
+                    .skip(1)
+                    .map(claim -> claim.format().label())
+                    .toList();
+            return new Chosen(
+                    chosen.format(),
+                    claims,
+                    true,
+                    List.of("HYBRID_FORMAT_CHOSEN format=" + chosen.format().label() + " id=" + chosen.declaredId()
+                            + " notLoaded=" + notLoaded + " entrypoints=" + chosen.entrypoints()));
+        }
+        List<String> parts = new ArrayList<>();
+        for (Claim claim : substantive) {
+            parts.add(claim.format().label() + "(id=" + claim.declaredId() + ", " + claim.descriptor() + ")");
+        }
+        return new Ambiguous(
+                claims,
+                "同一个制品里有两份以上被代码实质化的加载器声明，且 modId 不同：" + String.join(" 与 ", parts)
+                        + "：按哪一份转换都会把另一份的声明当成不存在，不许猜",
+                List.of());
+    }
+
+    /** 逐条结论的一行人话，供启动摘要与拒绝理由复用。 */
+    public static List<String> describe(Selection selection) {
+        List<String> lines = new ArrayList<>();
+        for (Claim claim : selection.claims()) {
+            lines.add((claim.substantiated() ? "SUBSTANTIATED " : "NOT_SUBSTANTIATED ")
+                    + claim.format().label() + " descriptor=" + claim.descriptor() + " id=" + claim.declaredId()
+                    + " evidence=" + claim.evidence());
+        }
+        lines.addAll(selection.notes());
+        return List.copyOf(lines);
+    }
+
+    private static String describeAll(List<Claim> claims) {
+        List<String> parts = new ArrayList<>();
+        for (Claim claim : claims) {
+            parts.add(claim.format().label() + "(" + claim.descriptor() + "：" + claim.evidence() + ")");
+        }
+        return String.join("；", parts);
+    }
+
+    /** Fabric 侧：entrypoint 类在制品里，且 jar 引用了 {@code net/fabricmc}。 */
+    private static Claim fabric(SourceJar jar) throws IOException {
+        JsonNode root = JSON.readTree(jar.requireEntry(FABRIC_DESCRIPTOR));
+        String id = root.path("id").asText("");
+        JsonNode entrypoints = root.path("entrypoints");
+        Set<String> classes = new TreeSet<>();
+        Set<String> keys = new TreeSet<>();
+        Set<String> preLaunchOnly = new TreeSet<>();
+        if (entrypoints.isObject()) {
+            entrypoints.fieldNames().forEachRemaining(key -> {
+                keys.add(key);
+                for (String name : entrypointClassNames(entrypoints.path(key))) {
+                    String entry = name.replace('.', '/') + ".class";
+                    classes.add(entry);
+                    if (key.equals("preLaunch")) {
+                        preLaunchOnly.add(entry);
+                    }
+                }
+            });
+        }
+        Set<String> present = new TreeSet<>();
+        for (String entry : classes) {
+            if (jar.has(entry)) {
+                present.add(entry);
+            }
+        }
+        // 只有一个 preLaunch 入口的制品不算实质化：preLaunch 是作者用来「先打一行报错」的钩子，
+        // 它不注册任何游戏内容。journeymap 的桩正是这个形态（class 存在，net/fabricmc 引用 1 个）。
+        Set<String> live = new TreeSet<>(present);
+        live.removeAll(preLaunchOnly);
+        int references = countFabricApiReferences(jar);
+        List<String> evidence = new ArrayList<>();
+        if (live.isEmpty()) {
+            if (present.isEmpty()) {
+                evidence.add(classes.isEmpty() ? "没有声明任何入口点类" : "声明的 " + classes.size() + " 个入口点类都不在制品里");
+            } else {
+                evidence.add("能落地到游戏的入口点类 0 个（" + present.size() + " 个在制品里的入口点类全是 preLaunch 桩）");
+            }
+        } else {
+            evidence.add(live.size() + " 个入口点类在制品里");
+        }
+        if (references == 0) {
+            evidence.add("jar 内零 " + FABRIC_API_PACKAGE + " 引用"
+                    + (keys.equals(Set.of("preLaunch")) ? "，仅 preLaunch 桩" : ""));
+        } else {
+            evidence.add("jar 内 " + references + " 个类引用 " + FABRIC_API_PACKAGE);
+        }
+        boolean substantiated = !live.isEmpty() && references > 0;
+        return new Claim(
+                Format.FABRIC,
+                FABRIC_DESCRIPTOR,
+                id,
+                substantiated,
+                String.join("，", evidence),
+                List.copyOf(live));
+    }
+
+    /** 一个 entrypoint 槽位的值：字符串或字符串数组，取里面的类名。 */
+    private static List<String> entrypointClassNames(JsonNode slot) {
+        List<String> names = new ArrayList<>();
+        if (slot.isTextual()) {
+            names.add(slot.asText());
+        } else if (slot.isArray()) {
+            for (JsonNode item : slot) {
+                if (item.isTextual()) {
+                    names.add(item.asText());
+                }
+            }
+        }
+        return names;
+    }
+
+    /** 数一遍有几个类文件引用了 {@code net/fabricmc}（常量池里的内部名就是纯 ASCII）。 */
+    private static int countFabricApiReferences(SourceJar jar) throws IOException {
+        byte[] marker = FABRIC_API_PACKAGE.getBytes(StandardCharsets.US_ASCII);
+        int count = 0;
+        for (String entry : new TreeSet<>(jar.entryNames())) {
+            if (!entry.endsWith(".class")) {
+                continue;
+            }
+            if (contains(jar.requireEntry(entry), marker)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static boolean contains(byte[] haystack, byte[] needle) {
+        for (int start = 0; start + needle.length <= haystack.length; start++) {
+            boolean same = true;
+            for (int offset = 0; offset < needle.length; offset++) {
+                if (haystack[start + offset] != needle[offset]) {
+                    same = false;
+                    break;
+                }
+            }
+            if (same) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Forge / NeoForge 侧：{@code [[mods]]} 声明了 modId，且制品里有 {@code @Mod} 类。 */
+    private static Claim toml(SourceJar jar, Format format, String descriptor) throws IOException {
+        String text = new String(jar.requireEntry(descriptor), StandardCharsets.UTF_8);
+        Optional<String> id = firstModsTableId(text);
+        Set<String> annotated = modAnnotatedClasses(jar);
+        List<String> evidence = new ArrayList<>();
+        evidence.add(id.map(value -> "[[mods]] 声明 modId=" + value).orElse("没有可读的 [[mods]] modId"));
+        evidence.add(annotated.isEmpty() ? "制品里没有 @Mod 类" : "制品里有 " + annotated.size() + " 个 @Mod 类");
+        return new Claim(
+                format, descriptor, id.orElse(""), id.isPresent() && !annotated.isEmpty(),
+                String.join("，", evidence), List.of());
+    }
+
+    /** {@code [[mods]]} 表里的第一个 {@code modId}；没有就空。 */
+    private static Optional<String> firstModsTableId(String text) {
+        boolean inMods = false;
+        for (String rawLine : text.split("\n", -1)) {
+            String line = stripComment(rawLine).trim();
+            if (line.isEmpty()) {
+                continue;
+            }
+            if (line.startsWith("[")) {
+                inMods = line.equals("[[mods]]");
+                continue;
+            }
+            if (!inMods) {
+                continue;
+            }
+            int equals = line.indexOf('=');
+            if (equals < 0) {
+                continue;
+            }
+            if (!line.substring(0, equals).trim().equals("modId")) {
+                continue;
+            }
+            String value = line.substring(equals + 1).trim();
+            if (value.length() >= 2 && (value.charAt(0) == '"' || value.charAt(0) == '\'')) {
+                value = value.substring(1, value.length() - 1);
+            }
+            if (!value.isEmpty()) {
+                return Optional.of(value);
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static String stripComment(String line) {
+        int hash = line.indexOf('#');
+        return hash < 0 ? line : line.substring(0, hash);
+    }
+
+    /** 制品里带 {@code @Mod} 类级注解的类（内部名，已排序）。 */
+    private static Set<String> modAnnotatedClasses(SourceJar jar) throws IOException {
+        Set<String> annotated = new LinkedHashSet<>();
+        for (String entry : new TreeSet<>(jar.entryNames())) {
+            if (!entry.endsWith(".class")) {
+                continue;
+            }
+            boolean[] found = {false};
+            new ClassReader(jar.requireEntry(entry))
+                    .accept(
+                            new ClassVisitor(Opcodes.ASM9) {
+                                @Override
+                                public org.objectweb.asm.AnnotationVisitor visitAnnotation(
+                                        String descriptor, boolean visible) {
+                                    if (MOD_ANNOTATIONS.contains(descriptor)) {
+                                        found[0] = true;
+                                    }
+                                    return null;
+                                }
+                            },
+                            ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+            if (found[0]) {
+                annotated.add(entry);
+            }
+        }
+        return annotated;
+    }
+}

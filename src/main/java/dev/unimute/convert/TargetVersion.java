@@ -7,6 +7,12 @@ import java.util.Locale;
 /**
  * 目标版本闸门：一个制品到底是不是给 1.20.1 的。
  *
+ * <p><b>拒绝对不上与「读不到描述符」是两种结论</b>：本类只在<b>已经读到描述符</b>之后才被调用，
+ * 详情里一律带上读的是哪一个描述符条目（{@code META-INF/mods.toml} /
+ * {@code META-INF/neoforge.mods.toml} / {@code fabric.mod.json}）。描述符本身缺失由各转换器
+ * 用 {@code NOT_A_*_MOD_ARTIFACT} 判，两者的码不同、归责不同：前者是「你装了别的版本」，
+ * 后者是「我们没读到你的声明」。
+ *
  * <p>判据只看制品自己写了什么，不靠猜：
  *
  * <ol>
@@ -42,11 +48,13 @@ public sealed interface TargetVersion {
      * @param loaderName     来源加载器（{@code fabric} / {@code forge} / {@code neoforge}），用于选映射
      * @param loaderRange    对加载器本身的版本要求，没有就 {@code null}
      */
-    static TargetVersion decide(String minecraftRange, String loaderName, String loaderRange) {
+    static TargetVersion decide(
+            String minecraftRange, String loaderName, String loaderRange, String descriptor) {
         return decide(
                 minecraftRange == null || minecraftRange.isBlank() ? List.of() : List.of(minecraftRange),
                 loaderName,
-                loaderRange);
+                loaderRange,
+                descriptor);
     }
 
     /**
@@ -57,8 +65,12 @@ public sealed interface TargetVersion {
      * 于是 1.21.1 的制品以「没声明版本」的样子通过闸门——这是最坏的一种误放。
      *
      * @param minecraftRanges 制品声明的 MC 版本子句，空表示没声明
+     * @param descriptor      读到这些声明的描述符条目（如 {@code META-INF/neoforge.mods.toml}）；
+     *                        写进详情，验收据此区分「制品写了别的版本」与「我们没读到描述符」
      */
-    static TargetVersion decide(List<String> minecraftRanges, String loaderName, String loaderRange) {
+    static TargetVersion decide(
+            List<String> minecraftRanges, String loaderName, String loaderRange, String descriptor) {
+        String from = descriptor == null || descriptor.isBlank() ? "描述符（未指明条目）" : descriptor;
         if (!minecraftRanges.isEmpty()) {
             boolean anyUnparseable = false;
             for (String clause : minecraftRanges) {
@@ -70,15 +82,17 @@ public sealed interface TargetVersion {
                 }
             }
             if (!anyUnparseable) {
-                return new Mismatch("制品声明 minecraft " + minecraftRanges + "，目标版本 " + TARGET_MINECRAFT
-                        + " 不在该范围内");
+                return new Mismatch(from + " 声明 minecraft " + minecraftRanges + "（modId=minecraft 的依赖行），目标版本 "
+                        + TARGET_MINECRAFT + " 不在该范围内");
             }
-            return new Undeclared("MC 版本范围 " + minecraftRanges + " 里有本加载器无法解析的子句，无法判定目标版本");
+            return new Undeclared(from + " 的 MC 版本范围 " + minecraftRanges
+                    + " 里有本加载器无法解析的子句，无法判定目标版本（描述符读到了，是范围写法不认）");
         }
         if (loaderRange == null || loaderRange.isBlank()) {
-            return new Undeclared("制品既没有声明 minecraft 版本，也没有声明加载器版本");
+            return new Undeclared(from + " 读到了，但既没有 minecraft 版本声明，也没有加载器版本声明："
+                    + "这是「制品没写版本」，不是「我们没读到描述符」");
         }
-        return fromLoader(loaderName, loaderRange);
+        return fromLoader(loaderName, loaderRange, from);
     }
 
     /**
@@ -95,17 +109,18 @@ public sealed interface TargetVersion {
      *   <tr><td>neoforge</td><td>20.4 / 20.6</td><td>1.20.x</td></tr>
      * </table>
      */
-    private static TargetVersion fromLoader(String loaderName, String loaderRange) {
+    private static TargetVersion fromLoader(String loaderName, String loaderRange, String descriptor) {
         String loader = loaderName == null ? "" : loaderName.toLowerCase(Locale.ROOT);
         Integer major = firstMajor(loaderRange);
         if (major == null) {
-            return new Undeclared("加载器版本 \"" + loaderRange + "\" 里没有可读的主版本号，无法判定目标版本");
+            return new Undeclared(descriptor + " 的加载器版本 \"" + loaderRange
+                    + "\" 里没有可读的主版本号，无法判定目标版本");
         }
         if (loader.equals("forge")) {
             if (major >= 47 && major < 48) {
                 return new Accept();
             }
-            return new Undeclared("Forge 加载器版本 \"" + loaderRange + "\"（主版本 " + major
+            return new Undeclared(descriptor + " 的 Forge 加载器版本 \"" + loaderRange + "\"（主版本 " + major
                     + "）不在已知映射表里，无法判定目标版本");
         }
         if (loader.equals("neoforge")) {
@@ -113,9 +128,10 @@ public sealed interface TargetVersion {
             if (major == 20 && minor != null && (minor == 4 || minor == 6)) {
                 return new Accept();
             }
-            return new Undeclared("NeoForge 加载器版本 \"" + loaderRange + "\" 不在已知映射表里，无法判定目标版本");
+            return new Undeclared(descriptor + " 的 NeoForge 加载器版本 \"" + loaderRange
+                    + "\" 不在已知映射表里，无法判定目标版本");
         }
-        return new Undeclared("来源加载器 " + loader + " 没有已知的版本映射，无法判定目标版本");
+        return new Undeclared(descriptor + " 的来源加载器 " + loader + " 没有已知的版本映射，无法判定目标版本");
     }
 
     /** 取第二段数字（{@code 20.4.80} → 4）；没有第二段返回 {@code null}。 */

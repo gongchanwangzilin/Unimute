@@ -247,6 +247,13 @@ public final class FabricConverter {
             if (earlyFailure != null) {
                 return earlyFailure;
             }
+            // 版本闸门必须早于任何内容转换：1.21 的制品不该先崩在 access widener 上再谈版本。
+            // 实测代价——ferritecore-7.0.3-fabric 曾在 convertAccessWidener 里抛 NPE，而版本判定排在它后面，
+            // 于是外部脚本读到的结论是「加载器崩了」而不是「这个制品是 1.21 的」。
+            Outcome versionFailure = enforceTargetVersion();
+            if (versionFailure != null) {
+                return versionFailure;
+            }
             Set<String> known = new java.util.LinkedHashSet<>(PRESENTATIONAL_KEYS);
             known.addAll(DEPENDENCY_SECTION_KEYS);
             known.addAll(Set.of("schemaVersion", "id", "version", "entrypoints", "mixins", "environment"));
@@ -259,14 +266,6 @@ public final class FabricConverter {
             known.add("accessWidener");
             side = readEnvironment();
             rejectUnknownTopLevelKeys(known);
-            TargetVersion verdict = TargetVersion.decide(
-                    dependencyClauses("depends", "minecraft"), "fabric", dependencyRange("depends", "fabricloader"));
-            if (verdict instanceof TargetVersion.Undeclared undeclared) {
-                unmapped.add(new UmIr.UnmappedDeclaration(
-                        "mc-version-undeclared",
-                        MOD_JSON_ENTRY + "#/depends/minecraft",
-                        undeclared.detail()));
-            }
             convertAccessWidener();
             convertEntrypoints();
             convertMixins();
@@ -291,17 +290,31 @@ public final class FabricConverter {
                                         .toList()));
                 return new Outcome.Refused(refusal, Optional.of(audit));
             }
-            // 目标版本闸门放在所有结构判定之后：粗判不许盖住更具体的判定
-            // （缺类、未承载声明、必需注入目标解析不到）。顺序反了会把「哪里坏了」说成「版本不对」，
-            // 而版本是最粗的一条判据——它只能兜最后一道。
+            return new Outcome.Converted(assemble(List.of()), split.gaps());
+        }
+
+        /** 目标版本闸门：对不上立刻拒绝，判不了记一条缺口（缺口是债，不是通过）。 */
+        private Outcome enforceTargetVersion() {
+            TargetVersion verdict = TargetVersion.decide(
+                    dependencyClauses("depends", "minecraft"),
+                    "fabric",
+                    dependencyRange("depends", "fabricloader"),
+                    MOD_JSON_ENTRY);
             if (verdict instanceof TargetVersion.Mismatch mismatch) {
-                refuseModDefect(
+                return modDefect(
+                        jar,
+                        Optional.empty(),
                         "目标版本闸门拒绝： " + mismatch.detail(),
                         List.of(MOD_JSON_ENTRY + "#/depends/minecraft"),
                         "TARGET_VERSION_MISMATCH");
-                return null;
             }
-            return new Outcome.Converted(assemble(List.of()), split.gaps());
+            if (verdict instanceof TargetVersion.Undeclared undeclared) {
+                unmapped.add(new UmIr.UnmappedDeclaration(
+                        "mc-version-undeclared",
+                        MOD_JSON_ENTRY + "#/depends/minecraft",
+                        undeclared.detail()));
+            }
+            return null;
         }
 
         /**

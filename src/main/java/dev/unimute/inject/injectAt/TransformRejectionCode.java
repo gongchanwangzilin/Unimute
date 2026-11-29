@@ -69,7 +69,10 @@ public enum TransformRejectionCode {
     /** 处理器的形参捕获与目标方法形参对不上：Mixin 要求捕获时形参逐位相等。 */
     INJECT_HANDLER_PARAMETERS_MISMATCH,
 
-    /** 形参捕获落在 INVOKE 等非入口注入点上：目标形参此刻还在操作数栈里，不在局部变量槽。 */
+    /** 形参捕获的槽在注入点之前被别的指令覆盖过：那一刻槽里已经不是形参了，读出来是错值。 */
+    INJECT_CAPTURE_SLOT_REWRITTEN,
+
+    /** 形参捕获落在 INVOKE 等非入口注入点上，且该槽在此之前被覆盖过（历史码，保留给旧记录引用）。 */
     INJECT_CAPTURE_AT_NON_ENTRY_UNSUPPORTED,
 
     /** 处理器表里没有这个 Mixin 类，或它的字节码读不了。 */
@@ -114,6 +117,24 @@ public enum TransformRejectionCode {
 
     /** 处理器描述符与被替换的调用不等价，替换后会改变栈上形状。 */
     REDIRECT_HANDLER_DESCRIPTOR_MISMATCH,
+
+    /** {@code @ModifyArg}/{@code @ModifyVariable} 已定位到的注入点里，有指令在写入时对不上（序号越界或种类不符）。 */
+    ARG_POINT_UNMATCHED,
+
+    /** 实参族处理器不是 {@code static}：被改的那一格在栈上，没有位置放接收者。 */
+    ARG_HANDLER_NOT_STATIC,
+
+    /** 实参族处理器的形状与被改写的那一格类型不符（要求 {@code (T)T}）。 */
+    ARG_HANDLER_DESCRIPTOR_MISMATCH,
+
+    /** {@code @Overwrite} 的处理器与目标方法的描述符或 static 性不一致。 */
+    OVERWRITE_HANDLER_SIGNATURE_MISMATCH,
+
+    /** {@code @Overwrite} 的处理器体引用了 Mixin 自己的成员，而宿主里没有它（{@code @Shadow} 未合入）。 */
+    OVERWRITE_SHADOW_MEMBER_ABSENT,
+
+    /** {@code @Overwrite} 的处理器体里有 {@code super.foo()}：换类后要指向宿主父类成员，本层没有成员级映射。 */
+    OVERWRITE_SUPER_CALL_UNSUPPORTED,
 
     /** Mixin 类字节码读不了，合入无从谈起。 */
     MERGE_MIXIN_UNREADABLE,

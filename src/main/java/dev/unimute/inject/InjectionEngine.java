@@ -15,6 +15,8 @@ import dev.unimute.inject.injectAt.MergedHandlerLookup;
 import dev.unimute.inject.injectAt.MixinMerge;
 import dev.unimute.inject.injectAt.TransformRejection;
 import dev.unimute.inject.injectAt.TransformResult;
+import dev.unimute.inject.arg.ArgTransform;
+import dev.unimute.inject.overwrite.OverwriteTransform;
 import dev.unimute.inject.redirect.RedirectTransform;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -405,14 +407,20 @@ public final class InjectionEngine {
         }
         relocate(injectPlansByClass, hosts, members, ledger);
 
+        Map<String, byte[]> carried = new TreeMap<>();
         for (Map.Entry<String, List<PlannedArg>> entry : argPlansByClass.entrySet()) {
             for (PlannedArg planned : entry.getValue()) {
                 ArgPlan plan = planned.plan();
                 HostMembers.Lookup lookup = members.declaringClass(entry.getKey(), plan.targetSelector());
                 if (lookup instanceof HostMembers.Lookup.Found found) {
-                    ledger.add(resolveArgPlan(
-                            new PlannedArg(retargetArg(plan, found.declaredBy()), planned.mixinClass()),
-                            hosts.get(found.declaredBy())));
+                    PlannedArg retargeted =
+                            new PlannedArg(retargetArg(plan, found.declaredBy()), planned.mixinClass());
+                    byte[] host = carried.getOrDefault(found.declaredBy(), hosts.get(found.declaredBy()));
+                    ClassTransform applied = applyArgPlan(retargeted, host, handlers);
+                    ledger.addAll(applied.ledger());
+                    if (applied.bytes() != null) {
+                        carried.put(found.declaredBy(), applied.bytes());
+                    }
                 } else if (lookup instanceof HostMembers.Lookup.Ambiguous ambiguous) {
                     ledger.add(new LedgerEntry(planned.mixinClass(), plan.annotation(), plan.kind().name(),
                             plan.targetClass(), plan.targetSelector(), plan.at().describe(), sliceOf(plan),
@@ -427,11 +435,12 @@ public final class InjectionEngine {
             }
         }
 
-        Map<String, byte[]> transformed = new TreeMap<>();
+        Map<String, byte[]> transformed = new TreeMap<>(carried);
         for (Map.Entry<String, List<InjectionPlan>> entry : injectPlansByClass.entrySet()) {
             ClassTransform outcome = transformClass(
-                    entry.getKey(), entry.getValue(), hosts.get(entry.getKey()), handlers, mixinBytes, optionalMixins,
-                    hosts);
+                    entry.getKey(), entry.getValue(),
+                    carried.getOrDefault(entry.getKey(), hosts.get(entry.getKey())),
+                    handlers, mixinBytes, optionalMixins, hosts);
             ledger.addAll(outcome.ledger());
             if (outcome.bytes() != null) {
                 transformed.put(entry.getKey(), outcome.bytes());
@@ -594,12 +603,15 @@ public final class InjectionEngine {
         }
         for (Map.Entry<String, List<InjectionPlan>> entry : byMixin.entrySet()) {
             List<InjectionPlan> mergeable = new ArrayList<>();
+            Set<String> keptOut = new TreeSet<>();
             for (InjectionPlan plan : entry.getValue()) {
-                if (plan.kind() == InjectionKind.OVERWRITE) {
-                    continue;
-                }
+                boolean overwrite = plan.kind() == InjectionKind.OVERWRITE;
                 if (handlers.find(entry.getKey(), plan.handler()).isPresent()) {
                     mergeable.add(plan);
+                    if (overwrite) {
+                        // @Overwrite 的处理器与方法体同名同描述符，写进宿主会和目标撞车；但它的依赖要合入。
+                        keptOut.add(plan.handler());
+                    }
                 }
             }
             if (mergeable.isEmpty()) {
@@ -613,7 +625,8 @@ public final class InjectionEngine {
                 }
                 continue;
             }
-            MixinMerge.Result merged = MixinMerge.merge(current, hostInternal, mixin, mergeable, mixinBytes);
+            MixinMerge.Result merged =
+                    MixinMerge.merge(current, hostInternal, mixin, mergeable, mixinBytes, keptOut);
             if (merged instanceof MixinMerge.Applied applied) {
                 current = applied.hostBytes();
                 mergedHandlers.putAll(applied.handlers());
@@ -634,8 +647,20 @@ public final class InjectionEngine {
                 continue;
             }
             if (plan.kind() == InjectionKind.OVERWRITE) {
-                ledger.add(refused(plan, "OVERWRITE_TRANSFORM_UNIMPLEMENTED",
-                        "@Overwrite 要整体替换方法体并把原方法留成可调用形态，本层还没实现；不假装已应用"));
+                byte[] mixin = mixinBytes.get(plan.sourceRef().mixinClass());
+                if (mixin == null) {
+                    ledger.add(refused(plan, "HANDLER_OWNER_UNAVAILABLE",
+                            "处理器表里没有 Mixin 类 " + plan.sourceRef().mixinClass() + " 的字节码，"
+                                    + "@Overwrite 的方法体无从取得"));
+                    continue;
+                }
+                TransformResult overwritten =
+                        OverwriteTransform.apply(current, plan, mixin, classTable);
+                ledger.addAll(ledgerFor(List.of(plan), overwritten, "OverwriteTransform"));
+                if (overwritten instanceof TransformResult.Transformed transformed) {
+                    current = transformed.bytes();
+                    appliedPlans++;
+                }
                 continue;
             }
             TransformResult result = plan.kind() == InjectionKind.REDIRECT
@@ -691,6 +716,41 @@ public final class InjectionEngine {
             }
         }
         return out;
+    }
+
+    /**
+     * 一条实参族计划的完整落地：定位 → 找处理器 → 改写字节码。
+     *
+     * <p>定位与改写分成两步是为了让拒绝码指向真正的那一环：注入点找不到是 {@code ARG_POINT_UNMATCHED}
+     * 一类，处理器形状不对是 {@code ARG_HANDLER_DESCRIPTOR_MISMATCH} 一类，两者混成一个码就查不出方向。
+     */
+    private ClassTransform applyArgPlan(PlannedArg planned, byte[] host, HandlerTable handlers) {
+        ArgPlan plan = planned.plan();
+        LedgerEntry located = resolveArgPlan(planned, host);
+        if (located.status() != Status.LOCATED) {
+            return new ClassTransform(null, List.of(located));
+        }
+        Optional<HandlerMethod> handler = handlers.find(planned.mixinClass(), plan.handler().member());
+        if (handler.isEmpty()) {
+            return new ClassTransform(null, List.of(new LedgerEntry(planned.mixinClass(), plan.annotation(),
+                    plan.kind().name(), plan.targetClass(), plan.targetSelector(), plan.at().describe(),
+                    sliceOf(plan), Status.REFUSED, "HANDLER_ABSENT", "",
+                    "Mixin 类 " + planned.mixinClass() + " 里没有处理器 " + plan.handler().member())));
+        }
+        ArgResolveResult resolved = argResolver.resolve(plan, host);
+        List<ArgPoint> points = ((ArgResolveResult.Resolved) resolved).points();
+        TransformResult result = ArgTransform.apply(host, plan, points, handler.get());
+        if (result instanceof TransformResult.Transformed transformed) {
+            return new ClassTransform(transformed.bytes(), List.of(new LedgerEntry(
+                    planned.mixinClass(), plan.annotation(), plan.kind().name(), plan.targetClass(),
+                    plan.targetSelector(), plan.at().describe(), sliceOf(plan), Status.APPLIED, "",
+                    points.get(0).describe(),
+                    "@" + plan.annotation() + " 改写了 " + points.size() + " 处（" + plan.handler().member() + "）")));
+        }
+        TransformRejection first = ((TransformResult.Rejected) result).rejections().get(0);
+        return new ClassTransform(null, List.of(new LedgerEntry(planned.mixinClass(), plan.annotation(),
+                plan.kind().name(), plan.targetClass(), plan.targetSelector(), plan.at().describe(),
+                sliceOf(plan), Status.REFUSED, first.code().name(), "", first.reason())));
     }
 
     private LedgerEntry resolveArgPlan(PlannedArg planned, byte[] host) {

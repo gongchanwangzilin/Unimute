@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 
@@ -51,8 +52,10 @@ import java.util.TreeSet;
  */
 public final class HostRemapTable {
 
-    private static final byte[] MAGIC = "UMIRMAP1".getBytes(StandardCharsets.US_ASCII);
-    private static final int FORMAT_VERSION = 1;
+    private static final byte[] MAGIC = "UMIRMAP2".getBytes(StandardCharsets.US_ASCII);
+    private static final int FORMAT_VERSION = 2;
+    /** 头部方向标记：1 = 键是混淆名（official），值是 intermediary 名。写死在文件里，消费方读不错方向。 */
+    private static final byte KEY_IS_OFFICIAL = 1;
     private static final byte KIND_METHOD = 0;
     private static final byte KIND_FIELD = 1;
 
@@ -76,12 +79,11 @@ public final class HostRemapTable {
         for (HostNameMappings.MemberEntry entry : officialToIntermediary.memberEntries()) {
             String obfOwner = entry.owner().replace('.', '/');
             String intermediaryOwner = officialToIntermediary.classNameOrSame(entry.owner()).replace('.', '/');
-            if (!obfOwner.equals(intermediaryOwner)) {
-                classes.put(obfOwner, intermediaryOwner);
-            }
-            members.put(
-                    memberKey(obfOwner, entry.name(), entry.descriptor()),
-                    entry.mappedName());
+            // 恒等映射的类也写进去：成员段的 owner 必须**每一条**都能在类段里找到。
+            // 少写恒等项会留下「成员挂在类段没有的类上」这种看不出真假的缺口（实测 10 个：Main$1、
+            // ClientBrandRetriever 这类混淆名与 intermediary 名相同的类）。
+            classes.put(obfOwner, intermediaryOwner);
+            members.put(memberKey(obfOwner, entry.name(), entry.descriptor()), entry.mappedName());
         }
         return new HostRemapTable(classes, members);
     }
@@ -122,6 +124,7 @@ public final class HostRemapTable {
                 new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(target)))) {
             out.write(MAGIC);
             out.writeInt(FORMAT_VERSION);
+            out.writeByte(KEY_IS_OFFICIAL);
             out.writeInt(classes.size());
             for (Map.Entry<String, String> entry : new TreeMap<>(classes).entrySet()) {
                 out.writeUTF(entry.getKey());
@@ -150,6 +153,11 @@ public final class HostRemapTable {
             if (version != FORMAT_VERSION) {
                 throw new IllegalArgumentException(
                         "重映射表格式版本不支持: " + version + "，本实现只读 " + FORMAT_VERSION);
+            }
+            byte keyDirection = in.readByte();
+            if (keyDirection != KEY_IS_OFFICIAL) {
+                throw new IllegalArgumentException("重映射表方向标记不认识: " + keyDirection
+                        + "（只认 1 = 键是混淆名）；读错方向会让每个类都查成空");
             }
             Map<String, String> classes = new TreeMap<>();
             int classCount = in.readInt();
@@ -218,6 +226,75 @@ public final class HostRemapTable {
             }
         }
         return List.copyOf(violations);
+    }
+
+    /**
+     * 三项自检的结果。消费方拿到表之后先跑一遍，三项都为 0/空才算可消费——
+     * 这份表是二进制的，方向错一位，症状是「每个类都查成空」，很难从现象倒推回原因。
+     *
+     * @param bidirectionalMismatches 抽样反查与原查不一致的条数（方向或覆盖不对就会出现）
+     * @param orphanMemberOwners      成员段 owner 在类段找不到的条数（两段不同源就会出现）
+     * @param missingKnownTruths      已知真值（intermediary 类 → 必须存在的 intermediary 成员）里缺的项
+     */
+    public record SelfCheck(
+            int bidirectionalMismatches, int orphanMemberOwners, List<String> missingKnownTruths) {
+
+        public SelfCheck {
+            missingKnownTruths = List.copyOf(missingKnownTruths);
+        }
+
+        public boolean clean() {
+            return bidirectionalMismatches == 0 && orphanMemberOwners == 0 && missingKnownTruths.isEmpty();
+        }
+    }
+
+    /**
+     * 跑三项自检。
+     *
+     * @param sampleSize  双向抽样条数（从类段按固定步长取，结果与遍历顺序无关）
+     * @param knownTruths intermediary 类名 → 该类上必须存在的 intermediary 成员名
+     */
+    public SelfCheck selfCheck(int sampleSize, Map<String, List<String>> knownTruths) {
+        Map<String, String> inverse = new TreeMap<>();
+        for (Map.Entry<String, String> entry : new TreeMap<>(classes).entrySet()) {
+            inverse.putIfAbsent(entry.getValue(), entry.getKey());
+        }
+        int mismatches = 0;
+        int step = Math.max(1, classes.size() / Math.max(1, sampleSize));
+        int visited = 0;
+        for (Map.Entry<String, String> entry : new TreeMap<>(classes).entrySet()) {
+            if (visited++ % step != 0) {
+                continue;
+            }
+            String back = inverse.get(entry.getValue());
+            if (back == null || !back.equals(entry.getKey())) {
+                mismatches++;
+            }
+        }
+        int orphans = 0;
+        for (String key : members.keySet()) {
+            String owner = key.substring(0, key.indexOf('|'));
+            if (!classes.containsKey(owner)) {
+                orphans++;
+            }
+        }
+        Map<String, Set<String>> reached = new TreeMap<>();
+        for (Map.Entry<String, String> entry : members.entrySet()) {
+            String key = entry.getKey();
+            String owner = key.substring(0, key.indexOf('|'));
+            String intermediaryOwner = classes.getOrDefault(owner, owner);
+            reached.computeIfAbsent(intermediaryOwner, ignored -> new TreeSet<>()).add(entry.getValue());
+        }
+        List<String> missing = new ArrayList<>();
+        for (Map.Entry<String, List<String>> truth : new TreeMap<>(knownTruths).entrySet()) {
+            Set<String> present = reached.getOrDefault(truth.getKey(), new TreeSet<>());
+            for (String member : truth.getValue()) {
+                if (!present.contains(member)) {
+                    missing.add(truth.getKey() + "#" + member);
+                }
+            }
+        }
+        return new SelfCheck(mismatches, orphans, missing);
     }
 
     /** 违规清单的形状说明，给宿主贴日志用。 */

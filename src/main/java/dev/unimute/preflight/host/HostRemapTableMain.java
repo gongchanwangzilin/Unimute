@@ -38,6 +38,11 @@ public final class HostRemapTableMain {
 
         HostClassIndex index = HostClassIndex.ofJars(List.of(officialIndex));
         List<String> violations = table.unmappedImplementations(index);
+        Map<String, List<String>> knownTruths = new LinkedHashMap<>();
+        knownTruths.put("net/minecraft/class_310", List.of("method_1551"));
+        knownTruths.put("net/minecraft/class_442", List.of("method_25426"));
+        knownTruths.put("net/minecraft/class_437", List.of("method_25426"));
+        HostRemapTable.SelfCheck check = table.selfCheck(200, knownTruths);
 
         StringBuilder report = new StringBuilder();
         report.append("table=").append(out).append('\n');
@@ -45,6 +50,16 @@ public final class HostRemapTableMain {
         report.append("members=").append(table.memberCount()).append('\n');
         report.append("official.classes.indexed=").append(index.classCount()).append('\n');
         report.append("lookup.cost=").append(table.lookupCost(12)).append('\n');
+        report.append("selfcheck.clean=").append(check.clean()).append('\n');
+        report.append("selfcheck.bidirectional.mismatches=")
+                .append(check.bidirectionalMismatches())
+                .append('\n');
+        report.append("selfcheck.orphan.member.owners=")
+                .append(check.orphanMemberOwners())
+                .append('\n');
+        report.append("selfcheck.known.truths.missing=")
+                .append(check.missingKnownTruths())
+                .append('\n');
         report.append("violations=").append(violations.size()).append('\n');
         int listed = 0;
         for (String violation : violations) {

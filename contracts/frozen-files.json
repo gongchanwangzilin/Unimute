@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.150",
+  "frozenVersion" : "1.2.151",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/boot/PlayerVisibleVersionTest.java（玩家可见版本串必须来自唯一来源 CommandPlanner.LAUNCHER_VERSION）；依据 CLS-005",
-    "added" : [ "src/test/java/dev/unimute/boot/PlayerVisibleVersionTest.java" ],
-    "changed" : [ ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java：登记表新增 DEPENDENCY_RANGE_UNPARSEABLE（我方债：合法 Maven 区间我们不实现）与三个原本是裸串的模组侧码，两份手抄清单同步；依据 CLS-004",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（9e40dc83cef19faf93b013416fb3981b2eda3d36c6993fb2dd930240add24f86 → 57b118579a36e85a7bd5db163fa8a616ec5b1892d6bc5d165a061de60b3ad074）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -662,6 +662,11 @@
     "reason" : "新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/boot/PlayerVisibleVersionTest.java（玩家可见版本串必须来自唯一来源 CommandPlanner.LAUNCHER_VERSION）；依据 CLS-005",
     "added" : [ "src/test/java/dev/unimute/boot/PlayerVisibleVersionTest.java" ],
     "changed" : [ ],
+    "removed" : [ ]
+  }, {
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java：登记表新增 DEPENDENCY_RANGE_UNPARSEABLE（我方债：合法 Maven 区间我们不实现）与三个原本是裸串的模组侧码，两份手抄清单同步；依据 CLS-004",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（9e40dc83cef19faf93b013416fb3981b2eda3d36c6993fb2dd930240add24f86 → 57b118579a36e85a7bd5db163fa8a616ec5b1892d6bc5d165a061de60b3ad074）" ],
     "removed" : [ ]
   } ],
   "testMethods" : {
@@ -1449,7 +1454,7 @@
     "sha256" : "070ffde547ee14da24c1c095baa891d7f458171623df3f718f6bbf5f9f058f95"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java",
-    "sha256" : "9e40dc83cef19faf93b013416fb3981b2eda3d36c6993fb2dd930240add24f86"
+    "sha256" : "57b118579a36e85a7bd5db163fa8a616ec5b1892d6bc5d165a061de60b3ad074"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapTest.java",
     "sha256" : "858268e62461b5474e1603628bb41c4ac02024b7f5f0555e6932f252d4461661"

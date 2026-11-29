@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "fcdb2f91b12f88d124618fc0645cae5d3722b6a1076d44a33177be197dd0d800",
+  "sha256" : "75c80b1b9a1603edc8c0cafc4ce744a95c90bc89a6c80d38aa92b8a2a6a6582f",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/boot/PlayerVisibleVersionTest.java（玩家可见版本串必须来自唯一来源 CommandPlanner.LAUNCHER_VERSION）；依据 CLS-005",
-  "chainVersion" : "1.2.150"
+  "lastChangeReason" : "新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java：登记表新增 DEPENDENCY_RANGE_UNPARSEABLE（我方债：合法 Maven 区间我们不实现）与三个原本是裸串的模组侧码，两份手抄清单同步；依据 CLS-004",
+  "chainVersion" : "1.2.151"
 }

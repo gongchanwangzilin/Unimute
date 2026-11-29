@@ -1242,5 +1242,15 @@
     "parentCommit" : "696174adfb580349ca5b23f0efdfe153760d1df3",
     "changed" : [ "src/test/java/dev/unimute/boot/PlayerVisibleVersionTest.java" ],
     "reason" : "新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/boot/PlayerVisibleVersionTest.java（玩家可见版本串必须来自唯一来源 CommandPlanner.LAUNCHER_VERSION）；依据 CLS-005"
+  }, {
+    "seq" : 124,
+    "version" : "1.2.151",
+    "manifestSha256" : "75c80b1b9a1603edc8c0cafc4ce744a95c90bc89a6c80d38aa92b8a2a6a6582f",
+    "anchorSha256" : "989e76bcd943497012b01de91212aaadc83a656d13ba4a337f3baa88a730613a",
+    "previousEntrySha256" : "5702ae843eb750564ce5fa68bf2ecc0f2bac923db63d7058ec5da591523239a7",
+    "commit" : "9b5346be0b6950a50b9e18e80d7b3e80ac1cf7f2",
+    "parentCommit" : "96f3407c0d27a5c7f0d4fe97e3848da8c56a5e07",
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java：登记表新增 DEPENDENCY_RANGE_UNPARSEABLE（我方债：合法 Maven 区间我们不实现）与三个原本是裸串的模组侧码，两份手抄清单同步；依据 CLS-004"
   } ]
 }

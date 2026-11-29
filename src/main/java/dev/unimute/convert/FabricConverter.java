@@ -1518,28 +1518,29 @@ public final class FabricConverter {
                         }
                         member = projected.get();
                     }
-                    // refmap 给出过映射的成员不算「认不出的形态」：那张表本身就是「这个成员存在于目标类」的证据，
-                    // 投影之后它已经是官方名，交给索引侧的官方名↔intermediary 投影，不再记我方债。
-                    if (mapped == null && MemberNamespace.unrecognizedShape(targetClass, member, packageName)) {
-                        // 第三桶：MC 类 + 命名空间成员名 + refmap 无条目。我们认不出这个形态（我方债），
-                        // 但它不是「成员不存在」——预检若拿它去查索引，查不到也证明不了不存在（索引缺接口/父类成员视图）。
-                        // 反过来，intermediary 形（method_/field_）即使索引里查不到也**不在这里记账**：
-                        // 那是「我们没索引到」，出处是索引，不该由转换期判定。
+                    // 官方名（mojmap）与语义自明之外的那些形态：refmap 没给映射、名字也不是 intermediary/SRG 形。
+                    // 官方名**不再记债**——预检的注册表实测能把 MC 类上的官方名解析到真实声明
+                    // （探针：AbstractArrow#tick()V / Entity#getBoundingBox()… 27 条全部 Resolved），
+                    // 所以那里抄的「索引只有 intermediary 一侧」不成立，照它记账会把一件正常模组的落点判成我们的债。
+                    // 剩下的 UNKNOWN / MOD_OWN 形（自合成名、写坏的串）依旧记账：那个形态我们确实认不出。
+                    MemberNamespace space = MemberNamespace.classify(member, List.of(packageName));
+                    if (mapped == null
+                            && space != MemberNamespace.MOJMAP
+                            && MemberNamespace.unrecognizedShape(targetClass, member, packageName)) {
                         unmapped.add(new UmIr.UnmappedDeclaration(
-                                "mixinSelector.named-without-refmap (" + configEntry + ")",
+                                "mixinSelector.named-without-refmap (" + member + ") (" + configEntry + ")",
                                 classEntry,
-                                "选择器 \"" + member + "\" 是命名空间成员名，而制品自带的 refmap 里没有它的条目："
-                                        + "这个形态我们认不出（我方债），不能据此断言 " + targetClass + " 上没有该成员。"
-                                        + "试过三套拼写都没成：intermediary（method_/field_ 形，本条不是）、"
-                                        + "mojmap（MC 类上的命名名，但索引只有 intermediary 一侧，查不到不等于没有）、"
-                                        + "SRG（m_/f_ 形，本条也不是）"));
+                                "选择器 \"" + member + "\" 既不是 intermediary（method_/field_）也不是 SRG（m_/f_），"
+                                        + "制品自带的 refmap 里也没有它的条目，形态判不出来（我方债）："
+                                        + "不能据此断言 " + targetClass + " 上没有该成员"));
                     }
                     targets.add(new UmIr.InjectionTarget(
                             memberTarget,
                             member,
                             injection.strategy(),
                             new UmIr.Origin(SOURCE_LOADER, jar.qualify(classEntry), injection.location()),
-                            injection.slice()));
+                            injection.slice(),
+                            space.ir()));
                 }
             }
             targets.sort(Comparator.comparing(UmIr.InjectionTarget::targetClass)

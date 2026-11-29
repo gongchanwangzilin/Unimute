@@ -636,6 +636,14 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
     @Override
     protected Class<?> findClass(String name) throws ClassNotFoundException {
         String internal = name.replace('.', '/');
+        if (startsWith(internal, UNSUPPORTED_SHIM_PREFIXES)) {
+            // 这一子树引用的类型在 1.20.1 根本不存在（1.12 的 launchwrapper），端上来必然在链接期炸。
+            // 判据必须写在**字节的唯一入口**上：上一版只写进 readExclusiveLibraryClasses，于是另一条来源
+            // 照旧供字节，模组得到的不是「点名类名的拒绝」，而是 resolveClass 时一句
+            // NoClassDefFoundError——读的人只看到「链接失败」，看不出这是我们有意不支持。
+            throw new ClassNotFoundException(CLASS_ABSENT + ": " + name
+                    + " 属于我们明确不支持的垫片子树（它引用 1.12 时代已不存在的类型），本加载器不提供它的字节");
+        }
         Optional<byte[]> own = ownBytes(internal);
         if (own.isPresent()) {
             byte[] bytes = own.get();

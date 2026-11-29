@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.146",
+  "frozenVersion" : "1.2.147",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 1 项、变更 0 项、移除 0 项——src/test/java/dev/unimute/convert/ClassificationSourcesTest.java 随 classification/sources c1b40967 带入；依据 CLS-005",
-    "added" : [ "src/test/java/dev/unimute/convert/ClassificationSourcesTest.java" ],
-    "changed" : [ ],
+    "reason" : "新增 0 项、变更 2 项、移除 0 项——src/test/java/dev/unimute/failure/HostCodesTest.java 的宿主码计数随 UI_NOTICE_* 四个码删除由 14 改 10；src/test/java/dev/unimute/failure/AttributionTableTest.java 的「码必须有声明处」判据改读单一来源 Refusals.declaredCodes()（原先手抄清单漏了 AT_SLICE_ID_UNKNOWN 与 MIXIN_WILDCARD_NOT_EXPANDED）；依据 CLS-005",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/failure/AttributionTableTest.java（65c98298effa98a578a81465b0990bd477aaa12526db7a309032414777c3af64 → 2f2e595e6f87d5a1f316ec27f8857b8f2b6aaa174171e36d4f17ff51a1a50b55）", "src/test/java/dev/unimute/failure/HostCodesTest.java（859dc888b4c76fec44bfbfe8b3a566344b81734ea9dd6903d8b9bde1cff613ef → 761527efd94e9393ffde292b4246c066c6870b3f7dd50f6ef54c33aece5df569）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -642,6 +642,11 @@
     "reason" : "新增 1 项、变更 0 项、移除 0 项——src/test/java/dev/unimute/convert/ClassificationSourcesTest.java 随 classification/sources c1b40967 带入；依据 CLS-005",
     "added" : [ "src/test/java/dev/unimute/convert/ClassificationSourcesTest.java" ],
     "changed" : [ ],
+    "removed" : [ ]
+  }, {
+    "reason" : "新增 0 项、变更 2 项、移除 0 项——src/test/java/dev/unimute/failure/HostCodesTest.java 的宿主码计数随 UI_NOTICE_* 四个码删除由 14 改 10；src/test/java/dev/unimute/failure/AttributionTableTest.java 的「码必须有声明处」判据改读单一来源 Refusals.declaredCodes()（原先手抄清单漏了 AT_SLICE_ID_UNKNOWN 与 MIXIN_WILDCARD_NOT_EXPANDED）；依据 CLS-005",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/failure/AttributionTableTest.java（65c98298effa98a578a81465b0990bd477aaa12526db7a309032414777c3af64 → 2f2e595e6f87d5a1f316ec27f8857b8f2b6aaa174171e36d4f17ff51a1a50b55）", "src/test/java/dev/unimute/failure/HostCodesTest.java（859dc888b4c76fec44bfbfe8b3a566344b81734ea9dd6903d8b9bde1cff613ef → 761527efd94e9393ffde292b4246c066c6870b3f7dd50f6ef54c33aece5df569）" ],
     "removed" : [ ]
   } ],
   "testMethods" : {
@@ -1411,7 +1416,7 @@
     "sha256" : "139541c7f417c0a471ffd929c02f1207a82fa60b9648adb77af379cf8089bb11"
   }, {
     "path" : "src/test/java/dev/unimute/failure/AttributionTableTest.java",
-    "sha256" : "65c98298effa98a578a81465b0990bd477aaa12526db7a309032414777c3af64"
+    "sha256" : "2f2e595e6f87d5a1f316ec27f8857b8f2b6aaa174171e36d4f17ff51a1a50b55"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapCarryTest.java",
     "sha256" : "070ffde547ee14da24c1c095baa891d7f458171623df3f718f6bbf5f9f058f95"
@@ -1429,7 +1434,7 @@
     "sha256" : "2d75b4b3b97f6c027674a3561acc39fbbd3b9fe7addb3cee10e605c116588ec6"
   }, {
     "path" : "src/test/java/dev/unimute/failure/HostCodesTest.java",
-    "sha256" : "859dc888b4c76fec44bfbfe8b3a566344b81734ea9dd6903d8b9bde1cff613ef"
+    "sha256" : "761527efd94e9393ffde292b4246c066c6870b3f7dd50f6ef54c33aece5df569"
   }, {
     "path" : "src/test/java/dev/unimute/failure/LoadReportIdentityTest.java",
     "sha256" : "f8874aa72a9e549d169c0f70d53c3e9adea08d970dc87a0a4cc4282a12e919a4"

@@ -1202,5 +1202,15 @@
     "parentCommit" : "05c672f964029dd7b3cd05ff5575f183c8cf33d9",
     "changed" : [ "src/test/java/dev/unimute/convert/ClassificationSourcesTest.java" ],
     "reason" : "新增 1 项、变更 0 项、移除 0 项——src/test/java/dev/unimute/convert/ClassificationSourcesTest.java 随 classification/sources c1b40967 带入；依据 CLS-005"
+  }, {
+    "seq" : 120,
+    "version" : "1.2.147",
+    "manifestSha256" : "a2b78892cb220beaf84e57cbc9444b71adcd17d3b48d27b3554f0ece79fe4f29",
+    "anchorSha256" : "5769f025c5dc7a36158362e81fa0d0213f1d816f779bc93abf2f076ecce7f383",
+    "previousEntrySha256" : "31f852b1b26bdfb2d7f2204f45091bf0904507e4f2aa68c9b659dd47aa1f71cb",
+    "commit" : "4d2a81745fa4f954fad1a4cc3eafe30e44c66fab",
+    "parentCommit" : "ea47caa5747e7b9af2cf4de60e7ee7cda86f0c6c",
+    "changed" : [ "src/test/java/dev/unimute/failure/AttributionTableTest.java", "src/test/java/dev/unimute/failure/HostCodesTest.java" ],
+    "reason" : "新增 0 项、变更 2 项、移除 0 项——src/test/java/dev/unimute/failure/HostCodesTest.java 的宿主码计数随 UI_NOTICE_* 四个码删除由 14 改 10；src/test/java/dev/unimute/failure/AttributionTableTest.java 的「码必须有声明处」判据改读单一来源 Refusals.declaredCodes()（原先手抄清单漏了 AT_SLICE_ID_UNKNOWN 与 MIXIN_WILDCARD_NOT_EXPANDED）；依据 CLS-005"
   } ]
 }

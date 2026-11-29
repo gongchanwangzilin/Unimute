@@ -147,10 +147,22 @@ public final class LoaderPipeline {
             }
             return new Stage.Refused(List.of(refuseUnknownOutcome(jar, outcome)));
         }
-        if (fabric && neoForge) {
-            return new Stage.Refused(List.of(refuseAmbiguousMetadata(jar)));
+        // 一条判据覆盖全部组合：三个描述符里出现两个及以上就是 hybrid，不枚举组合——
+        // 枚举的写法每加一个描述符就要改一次，而漏掉的组合会把正常制品送进错误的转换器。
+        List<String> metadata = new ArrayList<>();
+        if (fabric) {
+            metadata.add(FABRIC_METADATA);
         }
-        if (!fabric && !neoForge) {
+        if (neoForge) {
+            metadata.add(NEOFORGE_METADATA);
+        }
+        if (forge) {
+            metadata.add(FORGE_METADATA);
+        }
+        if (metadata.size() > 1) {
+            return new Stage.Refused(List.of(refuseAmbiguousMetadata(jar, metadata)));
+        }
+        if (metadata.isEmpty()) {
             return new Stage.Refused(List.of(refuseMissingMetadata(jar)));
         }
         if (fabric) {
@@ -226,13 +238,13 @@ public final class LoaderPipeline {
     }
 
     /** 两份加载器元数据同时存在：按哪个转换都会丢掉另一份声明，不猜。 */
-    private LoadRefusal refuseAmbiguousMetadata(SourceJar jar) {
+    private LoadRefusal refuseAmbiguousMetadata(SourceJar jar, List<String> descriptors) {
         return Refusals.refuse(new FailureClassifier.Draft(
                 "MOD_METADATA_AMBIGUOUS",
                 jar.fileName(),
                 "CLS-006",
-                "制品同时包含 " + FABRIC_METADATA + " 与 " + NEOFORGE_METADATA
-                        + "：两条转换路径都会把对方的声明当成不存在，无法在不猜测的前提下决定来源加载器",
+                "制品同时包含 " + String.join(" 与 ", descriptors)
+                        + "：多条转换路径都会把对方的声明当成不存在，无法在不猜测的前提下决定来源加载器",
                 new Attribution.SingleModArtifact(
                         jar.fileName(), METADATA_SPEC, List.of(FABRIC_METADATA, NEOFORGE_METADATA))));
     }

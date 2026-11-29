@@ -944,6 +944,13 @@ def shape1(units: list[Unit], indexes: dict):
                 why = (f"声明文件之外只有 {w_out} 处弱形态出现（裸标识符，不是 x.name / name() / "
                        "case name），可能是同名局部变量，不足以证明被消费。")
                 uncertainty = "需人工打开这些位置确认是否真是该成员。"
+            elif m.kind == "enum_const" and _enumerates_own_values(unit):
+                category, severity, confidence = "enum-table", "LOW", "HIGH"
+                why = ("枚举常量本身 0 次按名引用，但声明它的枚举在文件内用 values() 建了查找表："
+                       "常量由表按 key/实例寻址，按名引用数不是它的消费方式。"
+                       "白名单/规则表属此形态，与「定义了没有任何消费方」不是一回事。")
+                uncertainty = ("若这张表本身也没人查，问题在查表那一侧（已由该表的消费方单独判），"
+                               "不在这些常量上。")
             else:
                 category = "unconsumed"
                 severity = "HIGH" if (m.kind == "enum_const" or is_guard(m)) else "MED"
@@ -1111,6 +1118,11 @@ DEFAULT_LITERALS = {
 
 def looks_like_data(name: str) -> bool:
     return name.lower().startswith(DATA_NAME_PREFIXES)
+
+
+def _enumerates_own_values(unit) -> bool:
+    """声明文件自己用 values() 建过表（枚举即查找表）：常量按 key/实例消费，不该按名引用判死。"""
+    return any("values()" in line for line in unit.lines)
 
 
 def is_shim(rel: str) -> bool:

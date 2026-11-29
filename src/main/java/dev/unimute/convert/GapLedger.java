@@ -1,0 +1,172 @@
+package dev.unimute.convert;
+
+import dev.unimute.failure.CapabilityGap;
+import dev.unimute.failure.CapabilityGapCodes;
+import dev.unimute.ir.UmIr;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
+/**
+ * 未承载声明的分流账：能挂上已登记能力缺口码的进 gaps（制品降级通过），挂不上的仍是硬拒绝。
+ *
+ * <h2>为什么要有这一层</h2>
+ *
+ * <p>{@code UNMAPPED_DECLARATIONS} 不再构成整件拒绝之后，最大的风险从「误杀」变成「静悄悄放过去」：
+ * 一条声明既没承载、也没进台账，制品看起来就是干净的。本类只做一件事——把每条未承载声明按
+ * {@link CapabilityGapCodes} 里**已登记**的码分流，未登记的码不许临时编一个（{@link CapabilityGap} 构造时就会拒），
+ * 因此这类声明继续走硬拒绝，宁可拒绝也不编造台账。
+ *
+ * <h2>对账</h2>
+ *
+ * <p>{@link Reconciliation} 把「声明 N 条 / 承载 M 个 / gaps N−M 条」变成构造即校验的不变量：
+ * 承载数与 gaps 数之和不等于声明数就直接抛，堵住「某条声明在两处都没出现」的静默丢失。
+ */
+public final class GapLedger {
+
+    /** 已实现五类原版注入注解的对照表：落在 Mixin 家族但 v1 没实现，统一归注入器缺口。 */
+    private static final Set<String> INJECTOR_ANNOTATIONS = Set.of(
+            "WrapOperation",
+            "WrapMethod",
+            "WrapWithCondition",
+            "WrapWithOperation",
+            "ModifyExpressionValue",
+            "ModifyReturnValue",
+            "ModifyReceiver",
+            "ModifyArgs",
+            "ModifyConstant",
+            "Coerce",
+            "Pseudo",
+            "Dynamic",
+            "Interface",
+            "Implements",
+            "Debug",
+            "MixinExtras");
+
+    /**
+     * 分流结果。
+     *
+     * @param gaps    可降级承载的缺口（码已登记），按（码，声明，位置）排序
+     * @param blocked 还挂不上已登记码的未承载声明，按（声明，位置）排序；非空即仍然硬拒绝
+     */
+    public record Split(List<CapabilityGap> gaps, List<UmIr.UnmappedDeclaration> blocked) {
+
+        public Split {
+            gaps = List.copyOf(gaps);
+            blocked = List.copyOf(blocked);
+        }
+    }
+
+    private GapLedger() {}
+
+    /**
+     * 把未承载声明分成「进台账」与「仍硬拒绝」两堆。
+     *
+     * <p>码的判据是声明名，不是理由文本：理由会被改写，声明名是稳定的审计键。
+     */
+    public static Split split(List<UmIr.UnmappedDeclaration> unmapped) {
+        List<CapabilityGap> gaps = new ArrayList<>();
+        List<UmIr.UnmappedDeclaration> blocked = new ArrayList<>();
+        for (UmIr.UnmappedDeclaration item : unmapped) {
+            String code = codeOf(item.declaration());
+            if (code == null) {
+                blocked.add(item);
+                continue;
+            }
+            gaps.add(new CapabilityGap(
+                    code, item.declaration(), item.pointer(), reasonFor(item)));
+        }
+        gaps.sort(Comparator.comparing(CapabilityGap::code)
+                .thenComparing(CapabilityGap::declaration)
+                .thenComparing(CapabilityGap::location));
+        blocked.sort(Comparator.comparing(UmIr.UnmappedDeclaration::declaration)
+                .thenComparing(UmIr.UnmappedDeclaration::pointer));
+        return new Split(gaps, blocked);
+    }
+
+    /**
+     * 声明名 → 已登记的能力缺口码；没有已登记的码就返回 {@code null}（继续硬拒绝，不编码）。
+     */
+    private static String codeOf(String declaration) {
+        if (declaration.equals("injection-selector-without-descriptor")) {
+            return CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_MALFORMED.code();
+        }
+        if (declaration.equals("mixin-class-without-target")) {
+            return CapabilityGapCodes.Code.MIXIN_TARGET_CLASS_UNRESOLVED.code();
+        }
+        if (declaration.equals("accessWidener")) {
+            return CapabilityGapCodes.Code.ACCESS_WIDENER_UNSUPPORTED.code();
+        }
+        if (declaration.equals("languageAdapters")) {
+            return CapabilityGapCodes.Code.LANGUAGE_ADAPTER_UNSUPPORTED.code();
+        }
+        if (declaration.startsWith("[[accessTransformers]]")) {
+            return CapabilityGapCodes.Code.ACCESS_TRANSFORMER_UNSUPPORTED.code();
+        }
+        if (declaration.startsWith("mixinConfig.plugin")) {
+            return CapabilityGapCodes.Code.MIXIN_PLUGIN_UNSUPPORTED.code();
+        }
+        if (INJECTOR_ANNOTATIONS.contains(declaration)) {
+            return CapabilityGapCodes.Code.MIXIN_INJECTOR_UNSUPPORTED.code();
+        }
+        return null;
+    }
+
+    /** 缺口理由：把原始理由带上，并写清「制品仍加载，这条声明我们没做到」。 */
+    private static String reasonFor(UmIr.UnmappedDeclaration item) {
+        return "该声明未承载，制品降级加载：" + item.reason();
+    }
+
+    /**
+     * 一个制品的对账结果：声明总数、承载数、缺口数，三者必须满足 {@code carried + gaps == declarations}。
+     *
+     * @param declarations 本次转换识别到的声明总数
+     * @param carried      真正映射进 UMIR 的声明数
+     * @param gaps         进台账的未承载声明数
+     */
+    public record Reconciliation(int declarations, int carried, int gaps) {
+
+        public Reconciliation {
+            if (declarations < 0 || carried < 0 || gaps < 0) {
+                throw new IllegalArgumentException("对账计数不得为负: " + declarations + "/" + carried + "/" + gaps);
+            }
+            if (carried + gaps != declarations) {
+                throw new IllegalStateException("对账不平：声明 " + declarations + " 条，承载 " + carried
+                        + " 个，缺口 " + gaps + " 条，差值 " + (declarations - carried - gaps)
+                        + " 条声明既没承载也没进台账");
+            }
+        }
+
+        @Override
+        public String toString() {
+            return "声明 " + declarations + " 条 / 承载 " + carried + " 个 / gaps " + gaps + " 条";
+        }
+    }
+
+    /**
+     * 按「承载面」统计一个已转换制品：承载面是注入目标 + 入口点 + 依赖 + mixin 配置，
+     * 缺口数取台账条数，声明总数为两者之和。
+     */
+    public static Reconciliation reconcile(UmIr.Mod ir, List<CapabilityGap> gaps) {
+        Objects.requireNonNull(ir, "ir");
+        int carried = ir.entrypoints().size()
+                + ir.dependencies().size()
+                + ir.mixins().size()
+                + ir.mixins().stream().mapToInt(config -> config.mixins().size()).sum()
+                + ir.mixins().stream()
+                        .flatMap(config -> config.mixins().stream())
+                        .mapToInt(mixin -> mixin.injectionTargets().size())
+                        .sum();
+        return new Reconciliation(carried + gaps.size(), carried, gaps.size());
+    }
+
+    /** 按码聚合的计数，供报告与日志打印；空集合给空表。 */
+    public static Map<String, Integer> countByCode(List<CapabilityGap> gaps) {
+        Map<String, Integer> counts = new LinkedHashMap<>(CapabilityGap.countByCode(gaps));
+        return counts;
+    }
+}

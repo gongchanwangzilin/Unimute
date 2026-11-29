@@ -1,0 +1,321 @@
+package dev.unimute.preflight.host;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.TreeMap;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+import java.util.zip.ZipOutputStream;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
+
+/**
+ * 把真实客户端 jar 投影成「宿主类结构索引 jar」：每个宿主类只保留
+ * <b>类名、父类、字节码里声明的方法 name+descriptor</b>，并按给定的命名空间对照表改名。
+ *
+ * <h2>为什么是投影而不是可运行的重映射 jar</h2>
+ *
+ * <p>{@link HostClassIndex} 只读上面这三类事实（它按 {@code SKIP_CODE|SKIP_DEBUG|SKIP_FRAMES} 解析，
+ * 代码与注解本来就不进索引）。因此产物与「用 ASM 完整重映射客户端 jar」对索引的输入完全等价，却不需要把
+ * 一份 23 MB 混淆字节码的代码段、注解、调试信息重写一遍——那部分重写一旦有偏差，索引里看不出来，
+ * 却会让后来想直接用这份 jar 的人踩坑。产物因此<b>明确不是可运行宿主</b>，只作索引输入；这一点写在
+ * jar 的 {@code META-INF/unimute-host-index.properties} 里，也写在这里。
+ *
+ * <h2>一次只投影一个命名空间</h2>
+ *
+ * <p>一份索引对应一个命名空间（本仓库用 {@code mojmap} 给 NeoForge 制品、{@code intermediary} 给 Fabric 制品），
+ * 因为同一个类在两个命名空间里的事实并不总是相同：客户端 jar 里有 13 个类 intermediary 不给对照
+ * （例如 {@code com/mojang/blaze3d/systems/RenderSystem}），它们的类名在两个命名空间里相同，而方法名一边是
+ * 混淆名、一边是 mojmap 名。把两套硬合进一个 jar 只能靠「谁先写谁算」或者求方法集并集——
+ * 前者静默偏袒一边，后者凭空多出一批谁也不声明的方法。所以这里只投影一份，命名空间由调用方选定，
+ * 宿主进程本来就只活在一个命名空间里。
+ *
+ * <h2>确定性</h2>
+ *
+ * <p>条目按名字排序，时间戳固定，同一个客户端 jar + 同一份映射两次投影得到逐字节相同的产物（sha256 相等）。
+ */
+public final class HostIndexJarBuilder {
+
+    private static final String CLASS_SUFFIX = ".class";
+    private static final String JAR_METADATA_PREFIX = "META-INF/";
+    private static final String PROVENANCE_ENTRY = "META-INF/unimute-host-index.properties";
+    private static final String MODULE_INFO = "module-info";
+    private static final int FLAGS = ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES;
+    private static final LocalDateTime FIXED_ENTRY_TIME = LocalDateTime.of(1980, 1, 1, 0, 0);
+
+    private HostIndexJarBuilder() {}
+
+    /** 投影结果：产物路径、内容 sha256、命名空间、源 jar 里的类数、该命名空间投影出的类数。 */
+    public record Projection(Path jar, String sha256, String namespace, int sourceClasses, int mappedClasses) {
+
+        public Projection {
+            Objects.requireNonNull(jar, "产物路径不得为空");
+            Objects.requireNonNull(sha256, "产物 sha256 不得为空");
+            Objects.requireNonNull(namespace, "命名空间不得为空");
+        }
+    }
+
+    /** 一个客户端类在建索引时要的事实；{@code superName} 为 null 表示没有父类（模块描述符）。 */
+    private record SourceClass(
+            String name,
+            String superName,
+            boolean declaredInterface,
+            List<String> methods,
+            List<String> fields,
+            List<String> interfaces) {}
+
+    public static Projection project(Path clientJar, Path outputJar, HostNameMappings naming) throws IOException {
+        Path source = requireFile(clientJar, "clientJar");
+        Path target = requireTarget(outputJar, "outputJar");
+        Objects.requireNonNull(naming, "命名空间对照不得为空");
+
+        Map<String, SourceClass> sources = readClasses(source);
+        Map<String, byte[]> entries = new TreeMap<>();
+        Map<String, String> ownerByEntry = new LinkedHashMap<>();
+        for (SourceClass sourceClass : sources.values()) {
+            String mappedName = naming.classNameOrSame(sourceClass.name());
+            String entryName = mappedName + CLASS_SUFFIX;
+            String previous = ownerByEntry.putIfAbsent(entryName, sourceClass.name());
+            if (previous != null) {
+                throw new IllegalStateException("两个宿主类投影成同一个条目 " + entryName + ": " + previous + " 与 "
+                        + sourceClass.name() + "，映射口径自相矛盾");
+            }
+            entries.put(entryName, emit(naming, sourceClass, mappedName));
+        }
+        entries.put(PROVENANCE_ENTRY, provenance(source, sources.size(), naming));
+
+        writeJar(target, entries);
+        return new Projection(target, sha256(target), naming.namespace(), sources.size(), sources.size());
+    }
+
+    /** 产物的 sha256（小写十六进制），用于把「验过哪一份索引」写进文档而不是写路径。 */
+    public static String sha256(Path file) throws IOException {
+        MessageDigest digest;
+        try {
+            digest = MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException unsupported) {
+            throw new IllegalStateException("JVM 必须提供 SHA-256", unsupported);
+        }
+        try (InputStream in = Files.newInputStream(requireFile(file, "file"))) {
+            byte[] buffer = new byte[1 << 16];
+            int read = in.read(buffer);
+            while (read > 0) {
+                digest.update(buffer, 0, read);
+                read = in.read(buffer);
+            }
+        }
+        return HexFormat.of().formatHex(digest.digest());
+    }
+
+    private static Map<String, SourceClass> readClasses(Path clientJar) throws IOException {
+        Map<String, SourceClass> sources = new TreeMap<>();
+        try (InputStream raw = Files.newInputStream(clientJar);
+                ZipInputStream zip = new ZipInputStream(raw)) {
+            ZipEntry entry = zip.getNextEntry();
+            while (entry != null) {
+                String name = entry.getName();
+                if (!entry.isDirectory() && name.endsWith(CLASS_SUFFIX) && !name.startsWith(JAR_METADATA_PREFIX)) {
+                    ClassFactsReader reader = read(zip, name);
+                    if (!MODULE_INFO.equals(reader.className())) {
+                        sources.put(
+                                reader.className(),
+                                new SourceClass(
+                                        reader.className(),
+                                        reader.superName(),
+                                        reader.isInterface(),
+                                        reader.methods(),
+                                        reader.fields(),
+                                        reader.interfaces()));
+                    }
+                }
+                zip.closeEntry();
+                entry = zip.getNextEntry();
+            }
+        }
+        if (sources.isEmpty()) {
+            throw new IllegalArgumentException("客户端 jar 里没有任何 class 条目，无法投影: " + clientJar.getFileName());
+        }
+        return sources;
+    }
+
+    private static ClassFactsReader read(ZipInputStream zip, String origin) throws IOException {
+        byte[] bytes = zip.readAllBytes();
+        ClassReader reader;
+        try {
+            reader = new ClassReader(bytes);
+        } catch (RuntimeException malformed) {
+            throw new HostClassIndex.CorruptClassException(origin, malformed);
+        }
+        ClassFactsReader facts = new ClassFactsReader();
+        try {
+            reader.accept(facts, FLAGS);
+        } catch (RuntimeException malformed) {
+            throw new HostClassIndex.CorruptClassException(origin, malformed);
+        }
+        return facts;
+    }
+
+    private static byte[] emit(HostNameMappings naming, SourceClass sourceClass, String mappedName) {
+        ClassWriter writer = new ClassWriter(0);
+        int classAccess = sourceClass.declaredInterface()
+                ? Opcodes.ACC_PUBLIC | Opcodes.ACC_INTERFACE | Opcodes.ACC_ABSTRACT
+                : Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER;
+        String superName = sourceClass.superName() == null ? null : naming.classNameOrSame(sourceClass.superName());
+        String[] mappedInterfaces = sourceClass.interfaces().stream()
+                .map(naming::classNameOrSame)
+                .sorted()
+                .toArray(String[]::new);
+        writer.visit(Opcodes.V21, classAccess, mappedName, null, superName, mappedInterfaces);
+        for (String method : sourceClass.methods()) {
+            int paren = method.indexOf('(');
+            String name = naming.methodName(sourceClass.name(), method.substring(0, paren), method.substring(paren));
+            String descriptor = naming.remapDescriptor(method.substring(paren));
+            int methodAccess = sourceClass.declaredInterface()
+                    ? Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT
+                    : Opcodes.ACC_PUBLIC;
+            MethodVisitor visitor = writer.visitMethod(methodAccess, name, descriptor, null, null);
+            visitor.visitEnd();
+        }
+        for (String field : sourceClass.fields()) {
+            int colon = field.indexOf(':');
+            String name = naming.fieldName(sourceClass.name(), field.substring(0, colon), field.substring(colon + 1));
+            String descriptor = naming.remapDescriptor(field.substring(colon + 1));
+            writer.visitField(Opcodes.ACC_PUBLIC, name, descriptor, null, null).visitEnd();
+        }
+        writer.visitEnd();
+        return writer.toByteArray();
+    }
+
+    private static byte[] provenance(Path clientJar, int sourceClasses, HostNameMappings naming) throws IOException {
+        StringBuilder text = new StringBuilder();
+        text.append("# 宿主类结构索引投影：只含类名、父类、声明方法/字段 name+descriptor，不是可运行宿主 jar\n");
+        text.append("format=unimute-host-index/1\n");
+        text.append("source.jar=").append(clientJar.getFileName()).append('\n');
+        text.append("source.jar.sha256=").append(sha256(clientJar)).append('\n');
+        text.append("source.classes=").append(sourceClasses).append('\n');
+        text.append("namespace=").append(naming.namespace()).append('\n');
+        text.append("namespace.mapped.classes=").append(naming.classCount()).append('\n');
+        text.append("namespace.mapped.methods=").append(naming.methodCount()).append('\n');
+        text.append("namespace.mapped.fields=").append(naming.fieldCount()).append('\n');
+        return text.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static void writeJar(Path target, Map<String, byte[]> entries) throws IOException {
+        Path temporary = target.resolveSibling(target.getFileName() + ".tmp");
+        try (OutputStream raw = Files.newOutputStream(temporary);
+                ZipOutputStream zip = new ZipOutputStream(raw)) {
+            for (Map.Entry<String, byte[]> entry : entries.entrySet()) {
+                ZipEntry zipEntry = new ZipEntry(entry.getKey());
+                zipEntry.setTimeLocal(FIXED_ENTRY_TIME);
+                zip.putNextEntry(zipEntry);
+                zip.write(entry.getValue());
+                zip.closeEntry();
+            }
+        }
+        Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    private static Path requireFile(Path path, String field) {
+        Objects.requireNonNull(path, "路径不得为空: " + field);
+        Path absolute = path.toAbsolutePath().normalize();
+        if (!Files.isRegularFile(absolute)) {
+            throw new IllegalArgumentException("文件不存在或不是普通文件: " + field + " = " + absolute);
+        }
+        return absolute;
+    }
+
+    private static Path requireTarget(Path path, String field) {
+        Objects.requireNonNull(path, "路径不得为空: " + field);
+        Path absolute = path.toAbsolutePath().normalize();
+        Path parent = absolute.getParent();
+        if (parent == null) {
+            throw new IllegalArgumentException("产物路径缺少父目录: " + field + " = " + absolute);
+        }
+        try {
+            Files.createDirectories(parent);
+        } catch (IOException failure) {
+            throw new IllegalStateException("无法创建产物目录 " + parent, failure);
+        }
+        return absolute;
+    }
+
+    private static final class ClassFactsReader extends ClassVisitor {
+
+        private final List<String> methods = new ArrayList<>();
+        private final List<String> fields = new ArrayList<>();
+        private final List<String> interfaces = new ArrayList<>();
+        private String className;
+        private String superName;
+        private boolean declaredInterface;
+
+        ClassFactsReader() {
+            super(Opcodes.ASM9);
+        }
+
+        @Override
+        public void visit(
+                int version, int access, String name, String signature, String superName, String[] interfaces) {
+            this.className = name;
+            this.superName = superName;
+            this.declaredInterface = (access & Opcodes.ACC_INTERFACE) != 0;
+            if (interfaces != null) {
+                this.interfaces.addAll(List.of(interfaces));
+            }
+        }
+
+        @Override
+        public MethodVisitor visitMethod(
+                int access, String name, String descriptor, String signature, String[] exceptions) {
+            methods.add(name + descriptor);
+            return null;
+        }
+
+        String className() {
+            return className;
+        }
+
+        String superName() {
+            return superName;
+        }
+
+        boolean isInterface() {
+            return declaredInterface;
+        }
+
+        @Override
+        public org.objectweb.asm.FieldVisitor visitField(
+                int access, String name, String descriptor, String signature, Object value) {
+            fields.add(name + ":" + descriptor);
+            return null;
+        }
+
+        List<String> methods() {
+            return methods;
+        }
+
+        List<String> fields() {
+            return fields;
+        }
+
+        List<String> interfaces() {
+            return interfaces;
+        }
+    }
+}

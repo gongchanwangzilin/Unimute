@@ -1,0 +1,710 @@
+package dev.unimute.preflight.host;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
+import dev.unimute.check.ExplicitAbstain;
+import org.objectweb.asm.Type;
+
+/**
+ * 成员级命名空间投影：intermediary ↔ mojmap 双向，并把「投影不到」落成有码的原因。
+ *
+ * <h2>为什么必须有成员级</h2>
+ *
+ * <p>Fabric 制品里对原版成员的引用写的是 <b>intermediary</b> 名（{@code method_3257}、{@code field_3649}），
+ * 而宿主索引（{@link HostClassIndex}）是按 mojmap 字节码建的。只换真 jar 而不做成员级命名空间转换，
+ * 类级解析率会涨，成员级一条也不会动——类名对上了，成员名还是两个世界。
+ *
+ * <h2>联结口径</h2>
+ *
+ * <p>两个命名空间的映射文档都来自同一套混淆坐标（Mojang {@code client.txt} 的 obf 名，Fabric Tiny 的
+ * official 列），所以这里按 {@code 混淆owner|混淆名|混淆描述符} 做一次联结，得到两条反向的表：
+ * {@code mojmap → intermediary} 与 {@code intermediary → mojmap}。一侧有、另一侧没有的成员不编造：
+ * 跳过并如实记录数量（{@link #unjoinedCount()}）。
+ *
+ * <h2>类名与成员名可以来自不同命名空间</h2>
+ *
+ * <p>真实数据里两者经常混着写：清单给的类名已经是官方名（{@code com/mojang/blaze3d/vertex/PoseStack}），
+ * 成员名还是制品字节码里的 {@code method_22903}。只按「整行一个命名空间」解析，这类行会被整体误判成
+ * 「成员不在映射表」——这正是旧口径下渲染组成员级只解析到 40/156 的主因。所以 {@link #resolve} 分开收
+ * 类名命名空间与成员名命名空间。
+ *
+ * <h2>只有名字、没有描述符的引用</h2>
+ *
+ * <p>制品里真实存在 {@code Lnet/minecraft/class_761;method_22714} 这种写法：类与成员都只有名字。
+ * 这种引用不是畸形，它是<b>引用形态不完整</b>；补描述符的依据只能是宿主字节码本身。所以：
+ *
+ * <ul>
+ *   <li>按名字在宿主父类型链上取候选，<b>唯一</b>命中即补全描述符，并标
+ *       {@link Projection#REFERENCE_SHAPE_INCOMPLETE}——这是我们自己的写法要补，不是模组缺陷；</li>
+ *   <li>同名多候选给出 {@link Reason#MEMBER_NAME_AMBIGUOUS} 并列出全部候选，<b>绝不猜</b>；</li>
+ *   <li>一个都没有就是 {@link Reason#MEMBER_NOT_MAPPED}。</li>
+ * </ul>
+ *
+ * <h2>查不到时的原因</h2>
+ *
+ * <p>每种原因的修法不同，不能压成一枚笼统码：
+ *
+ * <ol>
+ *   <li>{@link Reason#MEMBER_MALFORMED}：成员既不是 {@code name(descriptor)} / {@code name:descriptor}，
+ *       也不是一个合法的裸名字。</li>
+ *   <li>{@link Reason#CLASS_MAPPED_BUT_NOT_INDEXED}：类在映射表里，宿主索引却没有——索引覆盖面缺口。</li>
+ *   <li>{@link Reason#CLASS_NOT_MAPPED_AND_NOT_INDEXED}：类既不在映射表也不在索引——不是宿主提供的类。</li>
+ *   <li>{@link Reason#MEMBER_NOT_MAPPED}：类在索引里，但这个成员在映射表里没有对照，按原名查字节码也没有。</li>
+ *   <li>{@link Reason#MEMBER_NOT_IN_CLASS}：成员映射到了，但目标类（含整条父类型链）没声明它。</li>
+ *   <li>{@link Reason#MEMBER_NAME_AMBIGUOUS}：只有名字的引用在宿主里对应多个成员，缺描述符无法定夺。</li>
+ * </ol>
+ */
+public final class HostMemberProjection {
+
+    /** 投影不到的精确原因。 */
+    public enum Reason {
+        MEMBER_MALFORMED,
+        CLASS_MAPPED_BUT_NOT_INDEXED,
+        CLASS_NOT_MAPPED_AND_NOT_INDEXED,
+        MEMBER_NOT_MAPPED,
+        MEMBER_NOT_IN_CLASS,
+        MEMBER_NAME_AMBIGUOUS
+    }
+
+    /** 命中的是哪一种写法。 */
+    public enum Projection {
+        /** 整条对照命中：名字与描述符都换过。 */
+        MAPPED,
+        /** 名字已经是最终名，只把描述符里的类型换掉。 */
+        DESCRIPTOR_ONLY,
+        /** 两个命名空间同名，原样命中。 */
+        IDENTITY,
+        /** 引用里没有描述符，描述符是按宿主字节码唯一补出来的。 */
+        REFERENCE_SHAPE_INCOMPLETE
+    }
+
+    /** 一条成员坐标：类（内部名）+ 成员名 + 成员描述符。 */
+    private record Key(String owner, String name, String descriptor) {}
+
+    /** 只有名字时的坐标：类（内部名）+ 成员名。 */
+    private record NameKey(String owner, String name) {}
+
+    /** 投影结果的两态：解析成功，或带码的未解析。 */
+    public sealed interface Resolution {
+
+        /** 在宿主字节码里真实存在：给出目标命名空间坐标与真实声明者。 */
+        record Resolved(
+                String fromNamespace,
+                String toNamespace,
+                String className,
+                String member,
+                HostNameMappings.MemberKind kind,
+                Projection projection,
+                String declaredBy,
+                String origin)
+                implements Resolution {}
+
+        /** 解析不到：码 + 证据。 */
+        record Unresolved(Reason reason, String className, String member, String detail)
+                implements Resolution {}
+    }
+
+    private static final String ROOT_CLASS = "java.lang.Object";
+    private static final int MAX_LISTED_CANDIDATES = 8;
+    private static final java.util.regex.Pattern BARE_NAME = java.util.regex.Pattern.compile("[A-Za-z0-9_$<>]+");
+
+    private final HostNameMappings toMojmapSide;
+    private final HostNameMappings toIntermediarySide;
+    private final String mojmapNamespace;
+    private final String intermediaryNamespace;
+    private final Map<Key, Key> mojmapToIntermediary;
+    private final Map<Key, Key> intermediaryToMojmap;
+    private final Map<NameKey, Set<String>> nameOnlyToIntermediary;
+    private final Map<NameKey, Set<String>> nameOnlyToMojmap;
+    private final int unjoinedCount;
+
+    private HostMemberProjection(
+            HostNameMappings mojmapSide,
+            HostNameMappings intermediarySide,
+            Map<Key, Key> mojmapToIntermediary,
+            Map<Key, Key> intermediaryToMojmap,
+            Map<NameKey, Set<String>> nameOnlyToIntermediary,
+            Map<NameKey, Set<String>> nameOnlyToMojmap,
+            int unjoinedCount) {
+        this.toMojmapSide = mojmapSide;
+        this.toIntermediarySide = intermediarySide;
+        this.mojmapNamespace = mojmapSide.namespace();
+        this.intermediaryNamespace = intermediarySide.namespace();
+        this.mojmapToIntermediary = Map.copyOf(mojmapToIntermediary);
+        this.intermediaryToMojmap = Map.copyOf(intermediaryToMojmap);
+        this.nameOnlyToIntermediary = Map.copyOf(nameOnlyToIntermediary);
+        this.nameOnlyToMojmap = Map.copyOf(nameOnlyToMojmap);
+        this.unjoinedCount = unjoinedCount;
+    }
+
+    /**
+     * 把两份映射表联结成双向成员投影。
+     *
+     * @param mojmapSide       混淆 → mojmap 的映射（Mojang {@code client.txt}）
+     * @param intermediarySide 混淆 → intermediary 的映射（Fabric Tiny v2）
+     */
+    public static HostMemberProjection join(HostNameMappings mojmapSide, HostNameMappings intermediarySide) {
+        Objects.requireNonNull(mojmapSide, "mojmap 侧映射不得为空");
+        Objects.requireNonNull(intermediarySide, "intermediary 侧映射不得为空");
+        if (mojmapSide.namespace().equals(intermediarySide.namespace())) {
+            throw new IllegalArgumentException(
+                    "两侧映射的命名空间相同（" + mojmapSide.namespace() + "），联结没有意义");
+        }
+        Map<Key, Key> forward = new HashMap<>();
+        Map<Key, Key> backward = new HashMap<>();
+        Map<NameKey, Set<String>> forwardNames = new HashMap<>();
+        Map<NameKey, Set<String>> backwardNames = new HashMap<>();
+        int unjoined = 0;
+        for (HostNameMappings.MemberEntry entry : mojmapSide.memberEntries()) {
+            Optional<String> intermediaryName = intermediarySide.mappedMember(
+                    entry.owner(), entry.name(), entry.descriptor(), entry.kind());
+            if (intermediaryName.isEmpty()) {
+                unjoined++;
+                continue;
+            }
+            Key mojmapKey = new Key(
+                    mojmapSide.classNameOrSame(entry.owner()),
+                    entry.mappedName(),
+                    mojmapSide.remapDescriptor(entry.descriptor()));
+            Key intermediaryKey = new Key(
+                    intermediarySide.classNameOrSame(entry.owner()),
+                    intermediaryName.get(),
+                    intermediarySide.remapDescriptor(entry.descriptor()));
+            forward.put(mojmapKey, intermediaryKey);
+            backward.put(intermediaryKey, mojmapKey);
+            collect(forwardNames, new NameKey(mojmapKey.owner(), mojmapKey.name()), intermediaryKey.name());
+            collect(backwardNames, new NameKey(intermediaryKey.owner(), intermediaryKey.name()), mojmapKey.name());
+        }
+        return new HostMemberProjection(
+                mojmapSide, intermediarySide, forward, backward, forwardNames, backwardNames, unjoined);
+    }
+
+    private static void collect(Map<NameKey, Set<String>> sink, NameKey key, String name) {
+        sink.computeIfAbsent(key, ignored -> new TreeSet<>()).add(name);
+    }
+
+    public String mojmapNamespace() {
+        return mojmapNamespace;
+    }
+
+    public String intermediaryNamespace() {
+        return intermediaryNamespace;
+    }
+
+    /** {@code mojmap → intermediary} 方向的成员坐标条数。 */
+    public int mojmapToIntermediaryCount() {
+        return mojmapToIntermediary.size();
+    }
+
+    /** {@code intermediary → mojmap} 方向的成员坐标条数。 */
+    public int intermediaryToMojmapCount() {
+        return intermediaryToMojmap.size();
+    }
+
+    /** 一侧映射有、另一侧没有、因此没有编造进来的成员条数。 */
+    public int unjoinedCount() {
+        return unjoinedCount;
+    }
+
+    /** 确定性快照：两向条目数与未联结数，用于把报告口径写死而不是口头描述。 */
+    public Map<String, Integer> snapshotCounts() {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        counts.put(mojmapNamespace + "->" + intermediaryNamespace, mojmapToIntermediary.size());
+        counts.put(intermediaryNamespace + "->" + mojmapNamespace, intermediaryToMojmap.size());
+        counts.put("unjoined", unjoinedCount);
+        return Map.copyOf(counts);
+    }
+
+    /**
+     * 类级投影：把 {@code fromNamespace} 里的类名换到另一命名空间。
+     *
+     * <p>查不到对照时原样返回——未混淆的类（JDK、libraries、模组自身）两个命名空间同名，这是恒等而不是猜测。
+     */
+    public String projectClass(String fromNamespace, String className) {
+        Objects.requireNonNull(className, "类名不得为空");
+        requireNamespace(fromNamespace);
+        String internal = className.trim().replace('.', '/');
+        if (fromNamespace.equals(mojmapNamespace)) {
+            Optional<String> obf = toMojmapSide.sourceClassName(internal);
+            return obf.isPresent() ? toIntermediarySide.classNameOrSame(obf.get()) : internal;
+        }
+        Optional<String> obf = toIntermediarySide.sourceClassName(internal);
+        return obf.isPresent() ? toMojmapSide.classNameOrSame(obf.get()) : internal;
+    }
+
+    /** 类名投影到某一指定命名空间。 */
+    public String projectClassTo(String targetNamespace, String className) {
+        requireNamespace(targetNamespace);
+        return projectClass(
+                targetNamespace.equals(mojmapNamespace) ? intermediaryNamespace : mojmapNamespace, className);
+    }
+
+    /** 类名与成员名在同一命名空间的解析。 */
+    public Resolution resolve(HostClassIndex index, String fromNamespace, String className, String member) {
+        return resolve(index, fromNamespace, fromNamespace, className, member);
+    }
+
+    /**
+     * 同一个解析，但允许<b>类名与成员名分别落在不同命名空间</b>——真实制品与真实清单都长这样。
+     *
+     * <h2>为什么按「候选形态」判定而不是先断言命名空间</h2>
+     *
+     * <p>一行目标可能同时混着两种写法：类名是官方名、成员名是 intermediary；也可能只混了一半——
+     * 名字已经是 {@code getBuffer} 而描述符里的类型还是 {@code Lnet/minecraft/class_1921;}。
+     * 先给整行指派一个命名空间，第二种行必然判错。所以这里把「整条对照命中」「名字已是最终名、只把
+     * 描述符里的类型换掉」「两个命名空间同名」都算成<b>候选</b>，逐个拿宿主字节码核对——命中是字节码事实，
+     * 不是猜出来的名字。
+     *
+     * @param classNamespace  目标类名所在命名空间
+     * @param memberNamespace 成员声明所在命名空间
+     */
+    public Resolution resolve(
+            HostClassIndex index,
+            String classNamespace,
+            String memberNamespace,
+            String className,
+            String member) {
+        Objects.requireNonNull(index, "宿主索引不得为空");
+        if (className == null || className.isBlank()) {
+            throw new IllegalArgumentException("目标类名不得为空");
+        }
+        if (member == null || member.isBlank()) {
+            throw new IllegalArgumentException("成员声明不得为空");
+        }
+        requireNamespace(classNamespace);
+        requireNamespace(memberNamespace);
+        String mojmapClass = projectClassTo(mojmapNamespace, className);
+        String dotted = mojmapClass.replace('/', '.');
+
+        MemberText text;
+        try {
+            text = parseMember(member.trim());
+        } catch (IllegalArgumentException malformed) {
+            return refuse(
+                    Reason.MEMBER_MALFORMED,
+                    dotted,
+                    member,
+                    "成员 \"" + member + "\" 既不是 name(descriptor)、name:descriptor，也不是一个合法的裸名字（"
+                            + malformed.getMessage() + "）");
+        }
+
+        Set<String> visited = new LinkedHashSet<>();
+        if (text.descriptor() == null) {
+            return resolveByName(index, classNamespace, memberNamespace, dotted, member, text, visited);
+        }
+
+        String toNamespace = memberNamespace.equals(mojmapNamespace) ? intermediaryNamespace : mojmapNamespace;
+        List<Candidate> candidates = candidates(index, mojmapClass, memberNamespace, text);
+        for (Candidate candidate : candidates) {
+            Optional<String> declaring = declaringClass(index, dotted, candidate.member(), visited);
+            if (declaring.isPresent()) {
+                return new Resolution.Resolved(
+                        memberNamespace,
+                        toNamespace,
+                        dotted,
+                        candidate.member(),
+                        text.kind(),
+                        candidate.projection(),
+                        declaring.get(),
+                        index.originOf(declaring.get()).orElse("?"));
+            }
+        }
+
+        if (index.facts(dotted).isEmpty()) {
+            boolean mappedClass = isMappedClass(classNamespace, dotted);
+            Reason reason = mappedClass ? Reason.CLASS_MAPPED_BUT_NOT_INDEXED : Reason.CLASS_NOT_MAPPED_AND_NOT_INDEXED;
+            return refuse(
+                    reason,
+                    dotted,
+                    candidates.get(0).member(),
+                    describeAbsentClass(index, classNamespace, dotted, mappedClass));
+        }
+        Reason reason = candidates.stream().anyMatch(candidate -> candidate.projection() != Projection.IDENTITY)
+                ? Reason.MEMBER_NOT_IN_CLASS
+                : Reason.MEMBER_NOT_MAPPED;
+        return refuse(reason, dotted, candidates.get(0).member(), describeAbsentMember(
+                index, memberNamespace, dotted, member, candidates, text, visited));
+    }
+
+    /**
+     * 只有名字的引用的解析：按名字在父类型链上取候选，唯一才补描述符。
+     *
+     * <p>补出来的描述符来自宿主字节码本身，不是猜的；多候选时不猜，直接把候选列出来。
+     */
+    private Resolution resolveByName(
+            HostClassIndex index,
+            String classNamespace,
+            String memberNamespace,
+            String dotted,
+            String member,
+            MemberText text,
+            Set<String> visited) {
+        String toNamespace = memberNamespace.equals(mojmapNamespace) ? intermediaryNamespace : mojmapNamespace;
+        if (index.facts(dotted).isEmpty()) {
+            boolean mappedClass = isMappedClass(classNamespace, dotted);
+            Reason reason = mappedClass ? Reason.CLASS_MAPPED_BUT_NOT_INDEXED : Reason.CLASS_NOT_MAPPED_AND_NOT_INDEXED;
+            return refuse(
+                    reason, dotted, text.name(), describeAbsentClass(index, classNamespace, dotted, mappedClass));
+        }
+        Set<String> mojmapNames = mojmapNamesOf(index, dotted, memberNamespace.equals(mojmapNamespace), text.name());
+        Set<String> matches = new TreeSet<>();
+        for (String name : mojmapNames) {
+            matches.addAll(membersNamed(index, dotted, name, visited));
+        }
+        if (matches.size() == 1) {
+            String member2 = matches.iterator().next();
+            Optional<String> declaring = declaringClass(index, dotted, member2, new LinkedHashSet<>());
+            if (declaring.isPresent()) {
+                return new Resolution.Resolved(
+                        memberNamespace,
+                        toNamespace,
+                        dotted,
+                        member2,
+                        member2.contains("(") ? HostNameMappings.MemberKind.METHOD : HostNameMappings.MemberKind.FIELD,
+                        Projection.REFERENCE_SHAPE_INCOMPLETE,
+                        declaring.get(),
+                        index.originOf(declaring.get()).orElse("?"));
+            }
+        }
+        if (matches.size() > 1) {
+            return refuse(
+                    Reason.MEMBER_NAME_AMBIGUOUS,
+                    dotted,
+                    text.name(),
+                    "只有名字的引用 \"" + text.name() + "\" 在宿主 " + dotted + " 的父类型链上对应 "
+                            + matches.size() + " 个成员: " + describe(matches)
+                            + "；缺描述符无法唯一确定，拒绝而不是按名字猜参数形态");
+        }
+        return refuse(
+                Reason.MEMBER_NOT_MAPPED,
+                dotted,
+                text.name(),
+                "只有名字的引用 \"" + text.name() + "\" 在映射表里没有对照（候选名 " + describe(mojmapNames)
+                        + "），宿主 " + dotted + " 的父类型链上也没有同名成员");
+    }
+
+    /**
+     * 只有名字的引用可能对应的 mojmap 名字：同一命名空间就是它自己，跨命名空间查名字表。
+     *
+     * <p>原名字始终是候选之一：名字表里没有对照的成员（构造器 {@code <init>}/{@code <clinit>}、未映射成员）
+     * 在两个命名空间里同名——这是恒等，不是猜测。
+     */
+    @ExplicitAbstain(
+            clause = "CLS-005",
+            reason = "名字表与父类型链一样按已索引的类走；缺失的环不影响最终判定的带码拒绝，只影响候选名的数量")
+    private Set<String> mojmapNamesOf(HostClassIndex index, String dotted, boolean sameNamespace, String name) {
+        if (sameNamespace) {
+            return Set.of(name);
+        }
+        Map<NameKey, Set<String>> table = nameOnlyToMojmap;
+        Set<String> names = new TreeSet<>();
+        names.add(name);
+        Set<String> pending = new LinkedHashSet<>(List.of(dotted));
+        Set<String> visited = new LinkedHashSet<>();
+        while (!pending.isEmpty()) {
+            String current = pending.iterator().next();
+            pending.remove(current);
+            if (!visited.add(current)) {
+                continue;
+            }
+            String inIntermediary = projectClassTo(intermediaryNamespace, current);
+            names.addAll(table.getOrDefault(new NameKey(inIntermediary, name), Set.of()));
+            index.superTypes(current).ifPresent(pending::addAll);
+        }
+        return names;
+    }
+
+    /**
+     * 宿主父类型链上所有叫这个名字的成员（方法与字段都算，写法带描述符）。
+     *
+     * <p>链上某一环不在索引内时不再向上——这不是静默降级：调用方已经核过目标类存在，且最终「一个都没命中」
+     * 由 {@link #resolveByName} 带码拒绝，探查过的类也全部写进 detail。
+     */
+    @ExplicitAbstain(
+            clause = "CLS-005",
+            reason = "父类型链上一环不在宿主索引时停止向上查找；未命中的结论由调用方带 MEMBER_NOT_MAPPED 拒绝并列出已探查的链")
+    private static List<String> membersNamed(
+            HostClassIndex index, String dotted, String name, Set<String> visited) {
+        List<String> matches = new ArrayList<>();
+        Set<String> pending = new LinkedHashSet<>(List.of(dotted));
+        Set<String> seen = new LinkedHashSet<>();
+        while (!pending.isEmpty()) {
+            String current = pending.iterator().next();
+            pending.remove(current);
+            if (!seen.add(current)) {
+                continue;
+            }
+            visited.add(current);
+            Optional<HostClassIndex.ClassFacts> facts = index.facts(current);
+            if (facts.isEmpty()) {
+                continue;
+            }
+            for (String method : facts.get().methods()) {
+                if (method.startsWith(name + "(")) {
+                    matches.add(method);
+                }
+            }
+            for (String field : facts.get().fields()) {
+                int separator = field.indexOf(':');
+                if (separator > 0 && field.substring(0, separator).equals(name)) {
+                    matches.add(field);
+                }
+            }
+            index.superTypes(current).ifPresent(pending::addAll);
+        }
+        return matches;
+    }
+
+    /** 一种成员写法：目标命名空间里的 {@code name+descriptor} 加上它由哪种投影得来。 */
+    private record Candidate(String member, Projection projection) {}
+
+    private List<Candidate> candidates(
+            HostClassIndex index, String mojmapClass, String memberNamespace, MemberText text) {
+        List<Candidate> candidates = new ArrayList<>();
+        if (memberNamespace.equals(intermediaryNamespace)) {
+            Key mapped = lookupWithAncestors(index, mojmapClass, text);
+            if (mapped != null) {
+                candidates.add(new Candidate(
+                        memberOf(mapped.name(), mapped.descriptor(), text.kind()), Projection.MAPPED));
+            }
+            String descriptorInMojmap = remapDescriptorTo(mojmapNamespace, text.descriptor());
+            if (!descriptorInMojmap.equals(text.descriptor())) {
+                candidates.add(new Candidate(
+                        memberOf(text.name(), descriptorInMojmap, text.kind()), Projection.DESCRIPTOR_ONLY));
+            }
+        }
+        String identity = memberOf(text.name(), text.descriptor(), text.kind());
+        if (candidates.stream().noneMatch(candidate -> candidate.member().equals(identity))) {
+            candidates.add(new Candidate(identity, Projection.IDENTITY));
+        }
+        return candidates;
+    }
+
+    /**
+     * 沿宿主父类型链（父类 + 接口）把成员对照查一遍。
+     *
+     * <p>投影表按「声明类」记账，而制品常常写子类：{@code LocalPlayer#method_24515} 的对照在
+     * {@code Entity} 上，{@code Level#method_8314} 的在 {@code LevelAccessor} 接口上。
+     */
+    private Key lookupWithAncestors(HostClassIndex index, String mojmapClass, MemberText text) {
+        Set<String> pending = new LinkedHashSet<>(List.of(mojmapClass.replace('/', '.')));
+        Set<String> visited = new LinkedHashSet<>();
+        while (!pending.isEmpty()) {
+            String current = pending.iterator().next();
+            pending.remove(current);
+            if (!visited.add(current)) {
+                continue;
+            }
+            String inIntermediary = projectClassTo(intermediaryNamespace, current);
+            Key hit = intermediaryToMojmap.get(new Key(inIntermediary, text.name(), text.descriptor()));
+            if (hit != null) {
+                return hit;
+            }
+            index.superTypes(current).ifPresent(pending::addAll);
+        }
+        return null;
+    }
+
+    /**
+     * 沿宿主父类型链（父类 + 接口）找声明该成员的类。
+     *
+     * <p>链上某一环不在索引内时不再向上；探查过的类都写进 {@code visited}，最终「没找到」与「没查完」
+     * 都由调用方的带码拒绝区分，不在这里静默返回成功。
+     */
+    @ExplicitAbstain(
+            clause = "CLS-005",
+            reason = "父类型链上一环不在宿主索引时停止向上；未命中由调用方带码拒绝，不再向上这一事实写进 detail 的已探查链")
+    private static Optional<String> declaringClass(
+            HostClassIndex index, String dotted, String member, Set<String> visited) {
+        Set<String> pending = new LinkedHashSet<>(List.of(dotted));
+        while (!pending.isEmpty()) {
+            String current = pending.iterator().next();
+            pending.remove(current);
+            if (!visited.add(current)) {
+                continue;
+            }
+            Optional<HostClassIndex.ClassFacts> facts = index.facts(current);
+            if (facts.isEmpty()) {
+                continue;
+            }
+            if (facts.get().methods().contains(member) || facts.get().fields().contains(member)) {
+                return Optional.of(current);
+            }
+            index.superTypes(current).ifPresent(pending::addAll);
+        }
+        return Optional.empty();
+    }
+
+    /** 带码的未解析：所有否定分支都经这里，静态检查据此认定「生成了拒绝记录」而不是静默兜底。 */
+    private static Resolution.Unresolved refuse(Reason reason, String className, String member, String detail) {
+        return new Resolution.Unresolved(reason, className, member, detail);
+    }
+
+    private static String memberOf(String name, String descriptor, HostNameMappings.MemberKind kind) {
+        return kind == HostNameMappings.MemberKind.METHOD ? name + descriptor : name + ":" + descriptor;
+    }
+
+    /** 把描述符里的每个对象类型投影到目标命名空间；未混淆的类型原样保留。 */
+    public String remapDescriptorTo(String targetNamespace, String descriptor) {
+        Objects.requireNonNull(descriptor, "描述符不得为空");
+        requireNamespace(targetNamespace);
+        if (descriptor.startsWith("(")) {
+            Type method;
+            try {
+                method = Type.getMethodType(descriptor);
+            } catch (RuntimeException malformed) {
+                throw new IllegalArgumentException("方法描述符不合法: " + descriptor, malformed);
+            }
+            StringBuilder text = new StringBuilder("(");
+            for (Type argument : method.getArgumentTypes()) {
+                text.append(remapTypeTo(targetNamespace, argument));
+            }
+            return text.append(')').append(remapTypeTo(targetNamespace, method.getReturnType())).toString();
+        }
+        Type type;
+        try {
+            type = Type.getType(descriptor);
+        } catch (RuntimeException malformed) {
+            throw new IllegalArgumentException("字段描述符不合法: " + descriptor, malformed);
+        }
+        return remapTypeTo(targetNamespace, type);
+    }
+
+    private String remapTypeTo(String targetNamespace, Type type) {
+        if (type.getSort() == Type.OBJECT) {
+            return "L" + projectClassTo(targetNamespace, type.getInternalName()) + ";";
+        }
+        if (type.getSort() == Type.ARRAY) {
+            String prefix = "[".repeat(type.getDimensions());
+            Type element = type.getElementType();
+            if (element.getSort() == Type.OBJECT) {
+                return prefix + "L" + projectClassTo(targetNamespace, element.getInternalName()) + ";";
+            }
+            return prefix + element.getDescriptor();
+        }
+        return type.getDescriptor();
+    }
+
+    private void requireNamespace(String namespace) {
+        if (!namespace.equals(mojmapNamespace) && !namespace.equals(intermediaryNamespace)) {
+            throw new IllegalArgumentException("未知命名空间 \"" + namespace + "\"：只有 " + mojmapNamespace
+                    + " 与 " + intermediaryNamespace + " 两向");
+        }
+    }
+
+    private boolean isMappedClass(String classNamespace, String dotted) {
+        HostNameMappings side = classNamespace.equals(mojmapNamespace) ? toMojmapSide : toIntermediarySide;
+        return side.sourceClassName(dotted.replace('.', '/')).isPresent();
+    }
+
+    private String describeAbsentClass(HostClassIndex index, String classNamespace, String dotted, boolean mappedClass) {
+        String origin = index.originOf(dotted).orElse("");
+        if (mappedClass) {
+            return "类 " + dotted + " 在 " + classNamespace + " 映射表里有对照，但宿主索引（" + index.classCount()
+                    + " 个类）没有它" + (origin.isEmpty() ? "" : "（来源 " + origin + "）")
+                    + "：索引覆盖面缺口，不是模组写错";
+        }
+        return "类 " + dotted + " 既不在 " + classNamespace + " 映射表里、也不在宿主索引（" + index.classCount()
+                + " 个类）里：它不是宿主提供的类（模组自身、未收录的 libraries 或 JDK），补索引之前解析不到";
+    }
+
+    private String describeAbsentMember(
+            HostClassIndex index,
+            String memberNamespace,
+            String dotted,
+            String inputMember,
+            List<Candidate> candidates,
+            MemberText text,
+            Set<String> visited) {
+        StringBuilder detail = new StringBuilder();
+        detail.append("输入 ").append(memberNamespace).append(" 成员 ").append(inputMember);
+        detail.append("；尝试过的写法: ");
+        List<String> forms = new ArrayList<>();
+        for (Candidate candidate : candidates) {
+            forms.add(candidate.member() + "(" + candidate.projection() + ")");
+        }
+        detail.append(String.join("、", forms));
+        detail.append("；已探查的父类型链: ").append(String.join(" → ", visited));
+        Optional<HostClassIndex.ClassFacts> target = index.facts(dotted);
+        if (target.isPresent()) {
+            Set<String> sameName = new TreeSet<>();
+            for (String method : target.get().methods()) {
+                if (method.startsWith(text.name() + "(")) {
+                    sameName.add(method);
+                }
+            }
+            for (String field : target.get().fields()) {
+                int separator = field.indexOf(':');
+                if (separator > 0 && field.substring(0, separator).equals(text.name())) {
+                    sameName.add(field);
+                }
+            }
+            detail.append("；").append(dotted).append(" 的同类同名候选: ").append(describe(sameName));
+        }
+        return detail.toString();
+    }
+
+    private static String describe(Set<String> candidates) {
+        if (candidates.isEmpty()) {
+            return "（无）";
+        }
+        List<String> listed = new ArrayList<>();
+        for (String candidate : candidates) {
+            if (listed.size() == MAX_LISTED_CANDIDATES) {
+                return String.join("、", listed) + "…（共 " + candidates.size() + " 个）";
+            }
+            listed.add(candidate);
+        }
+        return String.join("、", listed);
+    }
+
+    /** 成员字面量；只有名字时描述符与种类都是 {@code null}（未知，不是任意值）。 */
+    private record MemberText(String name, String descriptor, HostNameMappings.MemberKind kind) {}
+
+    private static MemberText parseMember(String text) {
+        int paren = text.indexOf('(');
+        if (paren > 0) {
+            String descriptor = text.substring(paren);
+            Type method;
+            try {
+                method = Type.getMethodType(descriptor);
+            } catch (RuntimeException malformed) {
+                throw new IllegalArgumentException("方法描述符不合法: " + descriptor, malformed);
+            }
+            String canonical = Type.getMethodDescriptor(method.getReturnType(), method.getArgumentTypes());
+            if (!canonical.equals(descriptor)) {
+                throw new IllegalArgumentException("方法描述符夹带了多余内容: " + descriptor);
+            }
+            return new MemberText(text.substring(0, paren), descriptor, HostNameMappings.MemberKind.METHOD);
+        }
+        int colon = text.indexOf(':');
+        if (colon > 0) {
+            String descriptor = text.substring(colon + 1);
+            Type field;
+            try {
+                field = Type.getType(descriptor);
+            } catch (RuntimeException malformed) {
+                throw new IllegalArgumentException("字段描述符不合法: " + descriptor, malformed);
+            }
+            if (!field.getDescriptor().equals(descriptor)) {
+                throw new IllegalArgumentException("字段描述符夹带了多余内容: " + descriptor);
+            }
+            return new MemberText(text.substring(0, colon), descriptor, HostNameMappings.MemberKind.FIELD);
+        }
+        if (paren == 0) {
+            throw new IllegalArgumentException("括号出现在成员名之前");
+        }
+        if (BARE_NAME.matcher(text).matches()) {
+            return new MemberText(text, null, null);
+        }
+        throw new IllegalArgumentException("既没有 '(' 也没有 ':'，且不是合法的成员名");
+    }
+}

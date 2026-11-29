@@ -164,7 +164,7 @@ public final class NeoForgeConverter {
 
     /** 转换结果。拒绝时若已产出部分 IR，会随结果返回以便审计（与 {@link FabricConverter} 同形）。 */
     public sealed interface Outcome {
-        record Converted(UmIr.Mod ir) implements Outcome {}
+        record Converted(UmIr.Mod ir, List<dev.unimute.failure.CapabilityGap> gaps) implements Outcome {}
 
         record Refused(LoadRefusal refusal, Optional<UmIr.Mod> auditIr) implements Outcome {}
     }
@@ -272,20 +272,21 @@ public final class NeoForgeConverter {
             unmapped.addAll(scan.unmapped());
             unmapped.sort(Comparator.comparing(UmIr.UnmappedDeclaration::declaration)
                     .thenComparing(UmIr.UnmappedDeclaration::pointer));
-            UmIr.Mod ir = assemble(identity, entrypoint.entrypoint(), entrypoint.side());
-            if (!unmapped.isEmpty()) {
-                UmIr.UnmappedDeclaration first = unmapped.get(0);
+            GapLedger.Split split = GapLedger.split(unmapped);
+            if (!split.blocked().isEmpty()) {
+                UmIr.UnmappedDeclaration first = split.blocked().get(0);
+                UmIr.Mod audit = assemble(identity, entrypoint.entrypoint(), entrypoint.side(), unmapped);
                 LoadRefusal refusal = Refusals.capabilityGap(
                         "neoforge-converter",
-                        "v1 能力集之外的任何声明都必须显式拒绝，不得静默跳过",
+                        "还有未登记能力缺口码的声明：不许编码，也不许静默跳过，只能拒绝",
                         "CLS-006",
                         "UNMAPPED_DECLARATIONS",
                         jar.fileName(),
-                        "存在 " + unmapped.size() + " 条 v1 无法转换的声明，按 CLS-006 拒绝加载: "
+                        "存在 " + split.blocked().size() + " 条既没有已登记的缺口码、也无法承载的声明，按 CLS-006 拒绝加载: "
                                 + first.declaration() + " @ " + first.pointer() + "——" + first.reason());
-                return new Outcome.Refused(refusal, Optional.of(ir));
+                return new Outcome.Refused(refusal, Optional.of(audit));
             }
-            return new Outcome.Converted(ir);
+            return new Outcome.Converted(assemble(identity, entrypoint.entrypoint(), entrypoint.side(), List.of()), split.gaps());
         }
 
         private void refuseOnIssues() {
@@ -815,13 +816,14 @@ public final class NeoForgeConverter {
             }
         }
 
-        private UmIr.Mod assemble(UmIr.Identity identity, UmIr.Entrypoint entrypoint, UmIr.Side side) {
+        private UmIr.Mod assemble(
+                UmIr.Identity identity, UmIr.Entrypoint entrypoint, UmIr.Side side, List<UmIr.UnmappedDeclaration> leftover) {
             List<UmIr.MixinConfig> sortedMixins = new ArrayList<>(mixins);
             sortedMixins.sort(Comparator.comparing(UmIr.MixinConfig::configId));
             List<UmIr.Dependency> sortedDependencies = new ArrayList<>(dependencies);
             sortedDependencies.sort(Comparator.comparing(UmIr.Dependency::modId)
                     .thenComparing(dependency -> dependency.kind().name()));
-            List<UmIr.UnmappedDeclaration> sortedUnmapped = new ArrayList<>(unmapped);
+            List<UmIr.UnmappedDeclaration> sortedUnmapped = new ArrayList<>(leftover);
             sortedUnmapped.sort(Comparator.comparing(UmIr.UnmappedDeclaration::declaration)
                     .thenComparing(UmIr.UnmappedDeclaration::pointer));
             return new UmIr.Mod(

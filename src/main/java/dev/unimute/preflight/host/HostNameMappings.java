@@ -1,0 +1,493 @@
+package dev.unimute.preflight.host;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+import org.objectweb.asm.Type;
+
+/**
+ * 一套「客户端 jar 命名 → 目标命名空间」的对照表（类名 + 成员名）。
+ *
+ * <p>两种真实映射文档各自解析成同一个结构，命名空间名由调用方给定（本仓库用 {@code mojmap} 与
+ * {@code intermediary}）：
+ *
+ * <ul>
+ *   <li>Mojang 官方映射（{@code client.txt}，ProGuard 格式）：类头 {@code a.b.C -> obf:}，
+ *       成员行 {@code 12:13:void method(a.b.D,int) -> x}。它是 {@code obf → mojmap} 方向，描述符里的类型是
+ *       mojmap 写法，需要按类表反查成混淆描述符才能与客户端字节码对齐。</li>
+ *   <li>Fabric {@code intermediary}（Tiny v2）：类行 {@code c <official> <intermediary>}，
+ *       成员行 {@code m <officialDesc> <officialName> <intermediaryName>}。描述符已经是混淆写法，直接用。</li>
+ * </ul>
+ *
+ * <p>两条诚实性约定：
+ *
+ * <ol>
+ *   <li><b>只做逐字查表，不做任何名字猜测</b>。查不到就原样返回源名（{@link #classNameOrSame}），
+ *       而不是拿近似名顶上；未映射的类在两个命名空间里本来就叫原名（客户端 jar 里 {@code net.minecraft.client.main.Main}
+ *       这类未混淆入口就是这种情形）。</li>
+ *   <li><b>文档格式不成立就中止</b>。非空、非注释、既不是类头也不是成员行的行一律抛异常并带行号，
+ *       不静默跳过：跳过一行等于静默丢掉一个对照，索引会缺类而没人知道。</li>
+ * </ol>
+ *
+ * <p>范围：本类只回答名字，不读字节码、不判断哪个成员该映射到哪一层继承；那是
+ * {@link HostIndexJarBuilder} 与 {@link JarInjectionTargetRegistry} 的事。
+ */
+public final class HostNameMappings {
+
+    private static final String PROGUARD_SUFFIX = " -> ";
+    private static final String TINY_HEADER = "tiny";
+    private static final String TINY_VERSION_2 = "2";
+
+    private final String namespace;
+    private final Map<String, String> targetBySource;
+    private final Map<String, String> sourceByTarget;
+    private final Map<String, String> methods;
+    private final Map<String, String> fields;
+
+    private HostNameMappings(
+            String namespace,
+            Map<String, String> targetBySource,
+            Map<String, String> methods,
+            Map<String, String> fields) {
+        this.namespace = namespace;
+        this.targetBySource = Map.copyOf(targetBySource);
+        this.sourceByTarget = invert(targetBySource);
+        this.methods = Map.copyOf(methods);
+        this.fields = Map.copyOf(fields);
+    }
+
+    /** 反向类表：目标命名空间名 → 混淆名；同名两向是查表而不是猜，缺失即缺。 */
+    private static Map<String, String> invert(Map<String, String> forward) {
+        Map<String, String> inverse = new java.util.LinkedHashMap<>();
+        forward.forEach((source, target) -> inverse.put(target, source));
+        return inverse;
+    }
+
+    /** Mojang 官方映射（ProGuard 格式文本，{@code client.txt}）。 */
+    public static HostNameMappings fromProguardText(String namespace, Path clientMappings) throws IOException {
+        requireNamespace(namespace);
+        List<String> lines = Files.readAllLines(requireFile(clientMappings), StandardCharsets.UTF_8);
+
+        Map<String, String> mojmapToObf = new LinkedHashMap<>();
+        for (int index = 0; index < lines.size(); index++) {
+            String line = lines.get(index);
+            if (ignorable(line) || isMemberLine(line)) {
+                continue;
+            }
+            String[] header = parseProguardClassHeader(line, index);
+            mojmapToObf.put(internal(header[0]), internal(stripColon(header[1])));
+        }
+        if (mojmapToObf.isEmpty()) {
+            throw new IllegalArgumentException("Mojang 映射文档里没有任何类头，格式不成立: " + clientMappings.getFileName());
+        }
+        Map<String, String> mojmapToObfInternal = mojmapToObf;
+
+        Map<String, String> obfToMojmap = new LinkedHashMap<>();
+        mojmapToObfInternal.forEach((target, source) -> obfToMojmap.put(source, target));
+
+        Map<String, String> methods = new HashMap<>();
+        Map<String, String> fields = new HashMap<>();
+        String owner = null;
+        for (int index = 0; index < lines.size(); index++) {
+            String line = lines.get(index);
+            if (ignorable(line)) {
+                continue;
+            }
+            if (!isMemberLine(line)) {
+                owner = internal(stripColon(parseProguardClassHeader(line, index)[1]));
+                continue;
+            }
+            ProguardMember member = parseProguardMember(line, index);
+            if (owner == null) {
+                throw new IllegalArgumentException("第 " + (index + 1) + " 行的成员不属于任何类: " + line);
+            }
+            String key = memberKey(owner, member.obfName(), member.descriptor(mojmapToObfInternal));
+            if (member.isMethod()) {
+                methods.put(key, member.name());
+            } else {
+                fields.put(key, member.name());
+            }
+        }
+        return new HostNameMappings(namespace, obfToMojmap, methods, fields);
+    }
+
+    /** Fabric intermediary（Tiny v2，可以是 {@code .tiny} 文件或含 {@code mappings/mappings.tiny} 的 jar）。 */
+    public static HostNameMappings fromTinyV2(String namespace, Path mappings) throws IOException {
+        requireNamespace(namespace);
+        String text = readTiny(requireFile(mappings));
+        List<String> lines = text.lines().toList();
+        if (lines.isEmpty()) {
+            throw new IllegalArgumentException("Tiny v2 映射为空: " + mappings.getFileName());
+        }
+        String[] header = lines.get(0).split("\t");
+        if (header.length < 4 || !TINY_HEADER.equals(header[0]) || !TINY_VERSION_2.equals(header[1])) {
+            throw new IllegalArgumentException("不是 Tiny v2 映射头（需为 tiny\\t2\\t0\\t<命名空间>…）: " + lines.get(0));
+        }
+        int namespaceIndex = indexOf(header, namespace);
+        if (namespaceIndex < 3) {
+            throw new IllegalArgumentException("Tiny v2 映射里没有命名空间 " + namespace + ": " + lines.get(0));
+        }
+        // 头是 tiny	2	<小版本>	<命名空间0>	<命名空间1>…；数据行前缀是 c（类）或 m/f + 描述符（成员），
+        // 所以命名空间 k 落在类行的 1+k 列、成员行的 2+k 列。
+        int namespaceOffset = namespaceIndex - 3;
+
+        Map<String, String> targetBySource = new LinkedHashMap<>();
+        Map<String, String> methods = new HashMap<>();
+        Map<String, String> fields = new HashMap<>();
+        String owner = null;
+        for (int index = 1; index < lines.size(); index++) {
+            String line = lines.get(index);
+            if (line.isBlank()) {
+                continue;
+            }
+            // Tiny v2 的成员行以一个制表符缩进（类行不缩进），缩进本身不是字段，先剥掉再分类。
+            String unindented = line.startsWith("\t") ? line.substring(1) : line;
+            String[] parts = unindented.split("\t");
+            switch (parts[0]) {
+                case "c" -> {
+                    owner = parts[1];
+                    targetBySource.put(parts[1], textAt(parts, 1 + namespaceOffset, index, line));
+                }
+                case "m" -> {
+                    requireOwner(owner, index, line);
+                    methods.put(memberKey(owner, parts[2], parts[1]), textAt(parts, 2 + namespaceOffset, index, line));
+                }
+                case "f" -> {
+                    requireOwner(owner, index, line);
+                    fields.put(memberKey(owner, parts[2], parts[1]), textAt(parts, 2 + namespaceOffset, index, line));
+                }
+                case "p" -> {
+                    // 参数名不属于宿主的类结构事实（HostClassIndex 只记录类名、父类与方法 name+descriptor），
+                    // 读入后无处可用；这里显式登记边界而不是假装映射过。
+                }
+                default -> throw new IllegalArgumentException(
+                        "Tiny v2 第 " + (index + 1) + " 行的行类型 \"" + parts[0] + "\" 不在 v2 规范内: " + line);
+            }
+        }
+        if (targetBySource.isEmpty()) {
+            throw new IllegalArgumentException("Tiny v2 映射里没有任何类行: " + mappings.getFileName());
+        }
+        return new HostNameMappings(namespace, targetBySource, methods, fields);
+    }
+
+    public String namespace() {
+        return namespace;
+    }
+
+    public int classCount() {
+        return targetBySource.size();
+    }
+
+    public int methodCount() {
+        return methods.size();
+    }
+
+    public int fieldCount() {
+        return fields.size();
+    }
+
+    /** 该混淆类是否有对照；没有对照时它在两个命名空间里都叫原名。 */
+    public boolean covers(String sourceInternalName) {
+        return targetBySource.containsKey(sourceInternalName);
+    }
+
+    /** 混淆类名 → 目标命名空间类名；没有对照时原样返回（未混淆的类本来就该同名）。 */
+    public String classNameOrSame(String sourceInternalName) {
+        return targetBySource.getOrDefault(sourceInternalName, sourceInternalName);
+    }
+
+    /** 目标命名空间类名 → 混淆类名；没有对照时原样返回，与 {@link #classNameOrSame} 互为逆。 */
+    public String sourceClassNameOrSame(String targetInternalName) {
+        return sourceByTarget.getOrDefault(targetInternalName, targetInternalName);
+    }
+
+    /** 成员种类：方法与字段的表分开，同名的 {@code foo()V} 与 {@code foo:I} 不得混成一条。 */
+    public enum MemberKind {
+        METHOD,
+        FIELD
+    }
+
+    /** 一条已映射成员：混淆坐标（owner/name/descriptor）+ 本命名空间名字。 */
+    public record MemberEntry(
+            String owner, String name, String descriptor, MemberKind kind, String mappedName) {
+
+        public MemberEntry {
+            Objects.requireNonNull(owner, "owner");
+            Objects.requireNonNull(name, "name");
+            Objects.requireNonNull(descriptor, "descriptor");
+            Objects.requireNonNull(kind, "kind");
+            Objects.requireNonNull(mappedName, "mappedName");
+        }
+    }
+
+    /**
+     * 这张表是否把这个混淆成员映射到了本命名空间。
+     *
+     * <p>与 {@link #methodName} / {@link #fieldName} 的区别是<b>没有原样返回兜底</b>：调用方需要区分
+     * 「映射到了某个名字」和「这张表里没有这个成员」。合成成员、lambda 体不被映射是正常事实，不是错误。
+     */
+    public Optional<String> mappedMember(
+            String sourceOwner, String sourceName, String sourceDescriptor, MemberKind kind) {
+        Objects.requireNonNull(kind, "成员种类不得为空");
+        Map<String, String> table = kind == MemberKind.METHOD ? methods : fields;
+        return Optional.ofNullable(table.get(memberKey(sourceOwner, sourceName, sourceDescriptor)));
+    }
+
+    /** 全部已映射成员，按混淆坐标升序；用于与另一命名空间的表做联结。 */
+    public List<MemberEntry> memberEntries() {
+        List<MemberEntry> entries = new ArrayList<>(methods.size() + fields.size());
+        methods.forEach((key, mapped) -> entries.add(entry(key, mapped, MemberKind.METHOD)));
+        fields.forEach((key, mapped) -> entries.add(entry(key, mapped, MemberKind.FIELD)));
+        entries.sort(Comparator.comparing((MemberEntry entry) -> entry.owner())
+                .thenComparing(MemberEntry::name)
+                .thenComparing(MemberEntry::descriptor)
+                .thenComparing(entry -> entry.kind().name()));
+        return List.copyOf(entries);
+    }
+
+    private static MemberEntry entry(String key, String mappedName, MemberKind kind) {
+        String[] parts = key.split("\\|", -1);
+        if (parts.length != 3) {
+            throw new IllegalStateException("成员键格式不成立（应为 owner|name|descriptor）: " + key);
+        }
+        return new MemberEntry(parts[0], parts[1], parts[2], kind, mappedName);
+    }
+
+    /** 混淆方法名 → 目标命名空间方法名；没有对照时原样返回（合成方法、lambda 体本来就不被映射）。 */
+    public String methodName(String sourceOwner, String sourceName, String sourceDescriptor) {
+        return methods.getOrDefault(memberKey(sourceOwner, sourceName, sourceDescriptor), sourceName);
+    }
+
+    /** 混淆字段名 → 目标命名空间字段名；没有对照时原样返回。 */
+    public String fieldName(String sourceOwner, String sourceName, String sourceDescriptor) {
+        return fields.getOrDefault(memberKey(sourceOwner, sourceName, sourceDescriptor), sourceName);
+    }
+
+    /**
+     * 目标命名空间的类名（内部形式）→ 混淆类名。
+     *
+     * @return 空 Optional 表示这张表里没有反向对照：该类要么本来就不经混淆（JDK、libraries、模组自身
+     *         的类），要么根本不在这次映射的口径里。两种情形都不推断。
+     */
+    public Optional<String> sourceClassName(String targetInternalName) {
+        return Optional.ofNullable(sourceByTarget.get(targetInternalName));
+    }
+
+    /** 混淆描述符 → 目标命名空间描述符：方法描述符逐个参数与返回类型翻译，数组保留维度。 */
+    public String remapDescriptor(String sourceDescriptor) {
+        if (sourceDescriptor.startsWith("(")) {
+            Type method = Type.getMethodType(sourceDescriptor);
+            StringBuilder text = new StringBuilder("(");
+            for (Type argument : method.getArgumentTypes()) {
+                text.append(remapType(argument));
+            }
+            return text.append(')').append(remapType(method.getReturnType())).toString();
+        }
+        return remapType(Type.getType(sourceDescriptor));
+    }
+
+    private String remapType(Type type) {
+        if (type.getSort() == Type.OBJECT) {
+            return "L" + classNameOrSame(type.getInternalName()) + ";";
+        }
+        if (type.getSort() == Type.ARRAY) {
+            String prefix = "[".repeat(type.getDimensions());
+            Type element = type.getElementType();
+            if (element.getSort() == Type.OBJECT) {
+                return prefix + "L" + classNameOrSame(element.getInternalName()) + ";";
+            }
+            return prefix + element.getDescriptor();
+        }
+        return type.getDescriptor();
+    }
+
+    private static String memberKey(String owner, String name, String descriptor) {
+        return owner + "|" + name + "|" + descriptor;
+    }
+
+    private static String readTiny(Path mappings) throws IOException {
+        if (!mappings.getFileName().toString().endsWith(".jar")) {
+            return Files.readString(mappings, StandardCharsets.UTF_8);
+        }
+        try (InputStream raw = Files.newInputStream(mappings);
+                ZipInputStream zip = new ZipInputStream(raw)) {
+            ZipEntry entry = zip.getNextEntry();
+            while (entry != null) {
+                if ("mappings/mappings.tiny".equals(entry.getName())) {
+                    ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+                    zip.transferTo(buffer);
+                    return buffer.toString(StandardCharsets.UTF_8);
+                }
+                zip.closeEntry();
+                entry = zip.getNextEntry();
+            }
+        }
+        throw new IllegalArgumentException("映射 jar 里没有 mappings/mappings.tiny: " + mappings.getFileName());
+    }
+
+    private static boolean ignorable(String line) {
+        return line.isBlank() || line.startsWith("#");
+    }
+
+    private static boolean isMemberLine(String line) {
+        return line.startsWith(" ") || line.startsWith("\t");
+    }
+
+    private static String[] parseProguardClassHeader(String line, int index) {
+        String trimmed = line.trim();
+        int arrow = trimmed.lastIndexOf(PROGUARD_SUFFIX);
+        if (arrow <= 0 || !trimmed.endsWith(":")) {
+            throw new IllegalArgumentException(
+                    "Mojang 映射第 " + (index + 1) + " 行既不是类头（a.b.C -> obf:）也不是成员行: " + line);
+        }
+        return new String[] {trimmed.substring(0, arrow), trimmed.substring(arrow + PROGUARD_SUFFIX.length())};
+    }
+
+    /** 成员行：去掉可选的 {@code 12:13:} 行号前缀后，左边是「[修饰符] 类型 名字[(参数)]」，右边是混淆名。 */
+    private static ProguardMember parseProguardMember(String line, int index) {
+        String body = line.trim();
+        while (true) {
+            int colon = body.indexOf(':');
+            if (colon <= 0) {
+                break;
+            }
+            String head = body.substring(0, colon);
+            boolean lineNumber = !head.isEmpty() && head.chars().allMatch(Character::isDigit);
+            if (!lineNumber) {
+                break;
+            }
+            body = body.substring(colon + 1);
+        }
+        int arrow = body.lastIndexOf(PROGUARD_SUFFIX);
+        if (arrow <= 0) {
+            throw new IllegalArgumentException("Mojang 映射第 " + (index + 1) + " 行的成员行缺少 \" -> \": " + line);
+        }
+        String left = body.substring(0, arrow).trim();
+        String obfName = body.substring(arrow + PROGUARD_SUFFIX.length()).trim();
+        int paren = left.indexOf('(');
+        if (paren >= 0) {
+            int closing = left.lastIndexOf(')');
+            if (closing < paren) {
+                throw new IllegalArgumentException("Mojang 映射第 " + (index + 1) + " 行的参数表不闭合: " + line);
+            }
+            int space = left.lastIndexOf(' ', paren);
+            if (space <= 0) {
+                throw new IllegalArgumentException("Mojang 映射第 " + (index + 1) + " 行的成员行缺少返回类型: " + line);
+            }
+            String name = left.substring(space + 1, paren);
+            String returnType = lastToken(left.substring(0, space));
+            String parameters = left.substring(paren + 1, closing);
+            return new ProguardMember(true, name, obfName, returnType, parameters);
+        }
+        int space = left.lastIndexOf(' ');
+        if (space <= 0) {
+            throw new IllegalArgumentException("Mojang 映射第 " + (index + 1) + " 行的字段行缺少类型: " + line);
+        }
+        return new ProguardMember(false, left.substring(space + 1), obfName, lastToken(left.substring(0, space)), "");
+    }
+
+    private static String lastToken(String text) {
+        String[] tokens = text.trim().split("\\s+");
+        return tokens[tokens.length - 1];
+    }
+
+    private static String stripColon(String text) {
+        return text.endsWith(":") ? text.substring(0, text.length() - 1) : text;
+    }
+
+    private static String internal(String dotted) {
+        return dotted.trim().replace('.', '/');
+    }
+
+    private static int indexOf(String[] header, String namespace) {
+        for (int index = 0; index < header.length; index++) {
+            if (namespace.equals(header[index])) {
+                return index;
+            }
+        }
+        return -1;
+    }
+
+    private static String textAt(String[] parts, int column, int lineIndex, String line) {
+        if (column >= parts.length) {
+            throw new IllegalArgumentException("Tiny v2 第 " + (lineIndex + 1) + " 行缺少目标命名空间列: " + line);
+        }
+        return parts[column];
+    }
+
+    private static void requireOwner(String owner, int lineIndex, String line) {
+        if (owner == null) {
+            throw new IllegalArgumentException("Tiny v2 第 " + (lineIndex + 1) + " 行的成员出现在类行之前: " + line);
+        }
+    }
+
+    private static void requireNamespace(String namespace) {
+        if (namespace == null || namespace.isBlank()) {
+            throw new IllegalArgumentException("映射命名空间不得为空");
+        }
+    }
+
+    private static Path requireFile(Path path) {
+        Objects.requireNonNull(path, "映射文件路径不得为空");
+        if (!Files.isRegularFile(path)) {
+            throw new IllegalArgumentException("映射文件不存在或不是普通文件: " + path);
+        }
+        return path;
+    }
+
+    /** 一行 ProGuard 成员：类型与参数用 mojmap 写法，需要按类表反查成混淆描述符。 */
+    private record ProguardMember(boolean isMethod, String name, String obfName, String type, String parameters) {
+
+        /** 混淆描述符：类表内的类型换成混淆名，表外的（JDK 等）原样保留。 */
+        String descriptor(Map<String, String> mojmapToObf) {
+            if (!isMethod) {
+                return descriptorOf(type, mojmapToObf);
+            }
+            StringBuilder text = new StringBuilder("(");
+            if (!parameters.isBlank()) {
+                for (String parameter : parameters.split(",")) {
+                    text.append(descriptorOf(parameter.trim(), mojmapToObf));
+                }
+            }
+            return text.append(')').append(descriptorOf(type, mojmapToObf)).toString();
+        }
+
+        private static String descriptorOf(String typeText, Map<String, String> mojmapToObf) {
+            String type = typeText.trim();
+            int dimensions = 0;
+            while (type.endsWith("[]")) {
+                dimensions++;
+                type = type.substring(0, type.length() - 2);
+            }
+            String element = switch (type) {
+                case "void" -> "V";
+                case "boolean" -> "Z";
+                case "byte" -> "B";
+                case "char" -> "C";
+                case "short" -> "S";
+                case "int" -> "I";
+                case "long" -> "J";
+                case "float" -> "F";
+                case "double" -> "D";
+                default -> {
+                    String internal = internal(type);
+                    yield "L" + mojmapToObf.getOrDefault(internal, internal) + ";";
+                }
+            };
+            return "[".repeat(dimensions) + element;
+        }
+    }
+}

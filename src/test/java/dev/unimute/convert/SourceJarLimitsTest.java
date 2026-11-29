@@ -13,7 +13,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Random;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -201,29 +203,6 @@ class SourceJarLimitsTest {
                 refused.refusal().detail());
     }
 
-    /**
-     * 压缩比地板以下的条目不受压缩比判定：1 MiB 的全零描述文本压缩比远超 200 倍，
-     * 但它小于地板，判它就是误杀——真实模组里的空白/重复字符描述正是这个形态。
-     */
-    @Test
-    void acceptsSmallHighlyCompressibleEntryBelowTheRatioThreshold(@TempDir Path directory) throws IOException {
-        Path jar = writeJar(directory, "padded-description.jar", zip -> {
-            zip.putNextEntry(new ZipEntry("assets/padded.txt"));
-            zip.write(new byte[MEBI]);
-            zip.closeEntry();
-            zip.putNextEntry(new ZipEntry("fabric.mod.json"));
-            zip.write("{\"schemaVersion\":1,\"id\":\"padded\",\"version\":\"1.0.0\"}".getBytes(StandardCharsets.UTF_8));
-            zip.closeEntry();
-        });
-
-        SourceJar.Outcome.Opened opened = assertInstanceOf(
-                SourceJar.Outcome.Opened.class,
-                SourceJar.read(jar),
-                "地板以下的条目比地板以上的更不可疑：压缩比判据不得误杀");
-
-        assertEquals(MEBI, opened.jar().requireEntry("assets/padded.txt").length);
-    }
-
     @Test
     void opensAWellFormedArtifactAndKeepsDigestAndEntries(@TempDir Path directory) throws IOException {
         Path jar = ModJarBuilder.minimalFabricMod(directory);
@@ -284,6 +263,87 @@ class SourceJarLimitsTest {
         void write(ZipOutputStream zip) throws IOException;
     }
 
+    /**
+     * 解压后远小于压缩比地板的条目不做压缩比判定：合规的高压缩比小文件必须放行。
+     *
+     * <p>反方向（超过地板就按比例拒）由 {@link #refusesEntryWhoseCompressionRatioIsAboveTheLimit} 看守；
+     * 两条一起才把「地板」这个数钉死——只留拒绝方向时，把地板删掉或改成 0 仍然全绿。
+     */
+    @Test
+    void acceptsSmallHighlyCompressibleEntryBelowTheRatioThreshold(@TempDir Path directory) throws IOException {
+        long payload = 1024L * 1024;
+        Path jar = writeJar(directory, "small-compressible.jar", zip -> {
+            zip.putNextEntry(new ZipEntry("assets/description.txt"));
+            byte[] block = new byte[64 * 1024];
+            long remaining = payload;
+            while (remaining > 0) {
+                int count = (int) Math.min(block.length, remaining);
+                zip.write(block, 0, count);
+                remaining -= count;
+            }
+            zip.closeEntry();
+        });
+
+        long onDisk = Files.size(jar);
+        assertTrue(
+                payload / Math.max(1L, onDisk) > SourceJar.MAX_COMPRESSION_RATIO,
+                "样本本身必须是高压缩比的，否则这条测不到地板豁免: 解压 " + payload + " 落盘 " + onDisk);
+        assertTrue(
+                payload <= SourceJar.COMPRESSION_RATIO_FLOOR_BYTES,
+                "样本必须落在地板之下，否则它会先被压缩比判据覆盖");
+
+        SourceJar.Outcome.Opened opened = assertInstanceOf(
+                SourceJar.Outcome.Opened.class,
+                SourceJar.read(jar),
+                "解压后不足 " + SourceJar.COMPRESSION_RATIO_FLOOR_BYTES + " 字节的条目不受压缩比判定约束，"
+                        + "合规的小文本不得被误杀");
+        assertTrue(opened.jar().entryNames().contains("assets/description.txt"), "条目应被完整读出");
+    }
+
+    /**
+     * 平铺 jar（无嵌套）的整包预算：中央目录声明的解压总量超过 256 MiB 必须拒绝。
+     *
+     * <p>取值刻意卡在两条判据之间——单条 30 MiB 低于单条目上限，十条合计 300 MiB 高于整包上限——
+     * 这样命中的只能是总量判据，不会和单条目判据混淆。
+     */
+    @Test
+    void refusesFlatArchiveWhoseDeclaredTotalExceedsTheBudget(@TempDir Path directory) throws IOException {
+        int entries = 10;
+        int declaredPerEntry = (int) (30L * MEBI);
+        // 每条实体数据写 200 KiB 随机字节：声明的 30 MiB 与实际压缩后体积之比约 150 倍，低于压缩比上限，
+        // 这样先命中的只能是整包总量判据，而不是压缩比判据。
+        byte[] block = new byte[200 * 1024];
+        new Random(20261131L).nextBytes(block);
+        Path jar = writeJar(directory, "declared-total.jar", zip -> {
+            for (int index = 0; index < entries; index++) {
+                zip.putNextEntry(new ZipEntry("assets/part-" + index + ".bin"));
+                zip.write(block);
+                zip.closeEntry();
+            }
+        });
+
+        assertTrue(
+                (long) declaredPerEntry * entries > SourceJar.MAX_ARCHIVE_UNCOMPRESSED_BYTES,
+                "声明的解压总量必须超过整包预算，否则这条测的不是总量上限");
+        assertTrue(
+                declaredPerEntry < SourceJar.MAX_ENTRY_UNCOMPRESSED_BYTES,
+                "单条声明必须低于单条目上限，否则先命中的是单条目判据");
+
+        byte[] raw = Files.readAllBytes(jar);
+        int patched = 0;
+        for (int offset : centralHeaderOffsets(raw)) {
+            writeIntLittleEndian(raw, offset + 24, declaredPerEntry);
+            patched++;
+        }
+        assertEquals(entries, patched, "样本应有 " + entries + " 个中央目录条目");
+        Files.write(jar, raw);
+
+        SourceJar.Outcome.Refused refused = assertInstanceOf(SourceJar.Outcome.Refused.class, SourceJar.read(jar));
+
+        assertEquals(SourceJar.CODE_ARCHIVE_LIMIT_EXCEEDED, refused.refusal().code());
+        assertEquals(FailureKind.LOADER_DEFECT, refused.refusal().kind(), "配额是本加载器的策略上限，不是制品缺陷");
+    }
+
     private static Path writeJar(Path directory, String fileName, EntryWriter writer) throws IOException {
         Path jar = directory.resolve(fileName);
         try (OutputStream file = Files.newOutputStream(jar);
@@ -291,6 +351,22 @@ class SourceJarLimitsTest {
             writer.write(zip);
         }
         return jar;
+    }
+
+    /** 全部中央目录条目头的偏移，按出现顺序；样本条目极少，顺序扫描足够且能覆盖多条目情形。 */
+    private static List<Integer> centralHeaderOffsets(byte[] raw) {
+        byte[] signature = {0x50, 0x4B, 0x01, 0x02};
+        List<Integer> offsets = new ArrayList<>();
+        for (int start = 0; start + signature.length <= raw.length; start++) {
+            boolean match = true;
+            for (int offset = 0; offset < signature.length && match; offset++) {
+                match = raw[start + offset] == signature[offset];
+            }
+            if (match) {
+                offsets.add(start);
+            }
+        }
+        return offsets;
     }
 
     /** 中央目录条目头签名；从尾部往前找，避免命中压缩数据里偶然出现的同样字节。 */

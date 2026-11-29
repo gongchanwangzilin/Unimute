@@ -2,6 +2,7 @@ package dev.unimute.convert.forge;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.unimute.convert.GapLedger;
 import dev.unimute.convert.MixinClassReader;
 import dev.unimute.convert.member.MemberAnnotations;
 import dev.unimute.convert.SourceJar;
@@ -169,7 +170,8 @@ public final class ForgeConverter {
         /** 已识别但不承载的声明，按 declaration → pointer 排序；两种结论都带着它，禁止静默丢弃。 */
         List<IgnoredDeclaration> ignoredDeclarations();
 
-        record Converted(UmIr.Mod ir, List<IgnoredDeclaration> ignoredDeclarations) implements Outcome {}
+        record Converted(UmIr.Mod ir, List<dev.unimute.failure.CapabilityGap> gaps, List<IgnoredDeclaration> ignoredDeclarations)
+                implements Outcome {}
 
         record Refused(
                 LoadRefusal refusal, Optional<UmIr.Mod> auditIr, List<IgnoredDeclaration> ignoredDeclarations)
@@ -260,20 +262,22 @@ public final class ForgeConverter {
             }
             ignored.sort(Comparator.comparing(IgnoredDeclaration::declaration)
                     .thenComparing(IgnoredDeclaration::pointer));
-            UmIr.Mod ir = assemble(identity, entrypoint, resolveSide(identity.id()));
-            if (!unmapped.isEmpty()) {
-                UmIr.UnmappedDeclaration first = unmapped.get(0);
+            GapLedger.Split split = GapLedger.split(unmapped);
+            if (!split.blocked().isEmpty()) {
+                UmIr.UnmappedDeclaration first = split.blocked().get(0);
+                UmIr.Mod audit = assemble(identity, entrypoint, resolveSide(identity.id()), unmapped);
                 LoadRefusal refusal = Refusals.capabilityGap(
                         "forge-converter",
-                        "v1 能力集之外的任何声明都必须显式拒绝，不得静默跳过",
+                        "还有未登记能力缺口码的声明：不许编码，也不许静默跳过，只能拒绝",
                         "CLS-006",
                         "UNMAPPED_DECLARATIONS",
                         jar.fileName(),
-                        "存在 " + unmapped.size() + " 条 v1 无法转换的声明，按 CLS-006 拒绝加载: "
+                        "存在 " + split.blocked().size() + " 条既没有已登记的缺口码、也无法承载的声明，按 CLS-006 拒绝加载: "
                                 + first.declaration() + " @ " + first.pointer() + "——" + first.reason());
-                return new Outcome.Refused(refusal, Optional.of(ir), List.copyOf(ignored));
+                return new Outcome.Refused(refusal, Optional.of(audit), List.copyOf(ignored));
             }
-            return new Outcome.Converted(ir, List.copyOf(ignored));
+            return new Outcome.Converted(assemble(identity, entrypoint, resolveSide(identity.id()), List.of()),
+                    split.gaps(), List.copyOf(ignored));
         }
 
         private void refuseOnIssues() {
@@ -924,13 +928,14 @@ public final class ForgeConverter {
             }
         }
 
-        private UmIr.Mod assemble(UmIr.Identity identity, UmIr.Entrypoint entrypoint, UmIr.Side side) {
+        private UmIr.Mod assemble(
+                UmIr.Identity identity, UmIr.Entrypoint entrypoint, UmIr.Side side, List<UmIr.UnmappedDeclaration> leftover) {
             List<UmIr.MixinConfig> sortedMixins = new ArrayList<>(mixins);
             sortedMixins.sort(Comparator.comparing(UmIr.MixinConfig::configId));
             List<UmIr.Dependency> sortedDependencies = new ArrayList<>(dependencies);
             sortedDependencies.sort(Comparator.comparing(UmIr.Dependency::modId)
                     .thenComparing(dependency -> dependency.kind().name()));
-            List<UmIr.UnmappedDeclaration> sortedUnmapped = new ArrayList<>(unmapped);
+            List<UmIr.UnmappedDeclaration> sortedUnmapped = new ArrayList<>(leftover);
             sortedUnmapped.sort(Comparator.comparing(UmIr.UnmappedDeclaration::declaration)
                     .thenComparing(UmIr.UnmappedDeclaration::pointer));
             return new UmIr.Mod(

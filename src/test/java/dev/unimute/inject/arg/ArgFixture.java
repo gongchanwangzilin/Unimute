@@ -25,7 +25,7 @@ final class ArgFixture {
     static final String MODIFY_VARIABLE = "Lorg/spongepowered/asm/mixin/injection/ModifyVariable;";
     static final String AT = "Lorg/spongepowered/asm/mixin/injection/At;";
     static final String SLICE = "Lorg/spongepowered/asm/mixin/injection/Slice;";
-    static final String ARGS = "Lorg/spongepowered/asm/mixin/injection/callback/Args;";
+    static final String ARGS = "Lorg/spongepowered/asm/mixin/injection/invoke/arg/Args;";
 
     private ArgFixture() {}
 

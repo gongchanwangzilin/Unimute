@@ -35,7 +35,27 @@ public final class CapabilityGapCodes {
         /** 制品属于没有转换器的来源加载器（当前是 Forge）：我们没实现，不是模组缺陷。 */
         SOURCE_LOADER_UNSUPPORTED,
         /** 入口点描述符里的某个参数类型不在宿主可提供清单内：宿主没实现该类型的实参来源，不是模组缺陷。 */
-        ENTRYPOINT_ARGUMENT_UNSUPPORTED;
+        ENTRYPOINT_ARGUMENT_UNSUPPORTED,
+        /** MixinExtras 注入族（WrapOperation / ModifyExpressionValue / ModifyReturnValue / WrapMethod 等）：v1 只做五类原版注解。 */
+        MIXIN_INJECTOR_UNSUPPORTED,
+        /** Access Widener 声明：v1 不消费 {@code .accesswidener}，无法保证访问面与模组预期一致。 */
+        ACCESS_WIDENER_UNSUPPORTED,
+        /** Mixin 配置的 {@code plugin} 键：第三方 Mixin 插件会在我们的变换流程之外改写注入目标。 */
+        MIXIN_PLUGIN_UNSUPPORTED,
+        /** 制品内嵌 jar（{@code jars}）：v1 不展开嵌套制品，内层声明无法进入转换。 */
+        NESTED_JAR_UNSUPPORTED,
+        /** {@code languageAdapters} 声明：v1 没有对应的语言适配层。 */
+        LANGUAGE_ADAPTER_UNSUPPORTED,
+        /** {@code [[accessTransformers]]} 声明：v1 不消费访问转换器，访问面无法与模组预期对齐。 */
+        ACCESS_TRANSFORMER_UNSUPPORTED,
+        /**
+         * 制品声明了 Mixin 配置，我们却一个 mixin 类都没承载到：声明面与承载面对账不上。
+         *
+         * <p>这类缺口是「没读到」，不是「读到了不支持」。它必须出码，否则制品会以零声明的样子
+         * 混进 {@code PASS(clean)}——Forge 把 mixin 声明写在 {@code META-INF/MANIFEST.MF} 的
+         * {@code MixinConfigs} 就是这样被整批丢掉的。
+         */
+        MIXIN_DECLARATION_MISSING;
 
         /** 稳定的失败码文本，与枚举名一致。 */
         public String code() {
@@ -51,7 +71,14 @@ public final class CapabilityGapCodes {
             Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code(),
             Code.MIXIN_TARGET_INHERITED_UNSUPPORTED.code(),
             Code.SOURCE_LOADER_UNSUPPORTED.code(),
-            Code.ENTRYPOINT_ARGUMENT_UNSUPPORTED.code());
+            Code.ENTRYPOINT_ARGUMENT_UNSUPPORTED.code(),
+            Code.MIXIN_INJECTOR_UNSUPPORTED.code(),
+            Code.ACCESS_WIDENER_UNSUPPORTED.code(),
+            Code.MIXIN_PLUGIN_UNSUPPORTED.code(),
+            Code.NESTED_JAR_UNSUPPORTED.code(),
+            Code.LANGUAGE_ADAPTER_UNSUPPORTED.code(),
+            Code.ACCESS_TRANSFORMER_UNSUPPORTED.code(),
+            Code.MIXIN_DECLARATION_MISSING.code());
 
     private static final Set<String> ALL;
 

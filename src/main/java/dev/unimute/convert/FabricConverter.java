@@ -89,7 +89,7 @@ public final class FabricConverter {
 
     /** 转换结果。拒绝时若已产出部分 IR，会随结果返回以便审计。 */
     public sealed interface Outcome {
-        record Converted(UmIr.Mod ir) implements Outcome {}
+        record Converted(UmIr.Mod ir, List<dev.unimute.failure.CapabilityGap> gaps) implements Outcome {}
 
         record Refused(LoadRefusal refusal, Optional<UmIr.Mod> auditIr) implements Outcome {}
     }
@@ -208,20 +208,21 @@ public final class FabricConverter {
             convertMixins();
             convertDependencies();
 
-            UmIr.Mod ir = assemble();
-            if (!unmapped.isEmpty()) {
+            GapLedger.Split split = GapLedger.split(unmapped);
+            if (!split.blocked().isEmpty()) {
+                UmIr.UnmappedDeclaration first = split.blocked().get(0);
+                UmIr.Mod audit = assemble(unmapped);
                 LoadRefusal refusal = Refusals.capabilityGap(
                         "fabric-converter",
-                        "v1 能力集之外的任何声明都必须显式拒绝，不得静默跳过",
+                        "还有未登记能力缺口码的声明：不许编码，也不许静默跳过，只能拒绝",
                         "CLS-006",
                         "UNMAPPED_DECLARATIONS",
                         jar.fileName(),
-                        "存在 " + unmapped.size() + " 条 v1 无法转换的声明，按 CLS-006 拒绝加载: "
-                                + unmapped.get(0).declaration() + " @ " + unmapped.get(0).pointer()
-                                + " —— 原因: " + unmapped.get(0).reason());
-                return new Outcome.Refused(refusal, Optional.of(ir));
+                        "存在 " + split.blocked().size() + " 条既没有已登记的缺口码、也无法承载的声明，按 CLS-006 拒绝加载: "
+                                + first.declaration() + " @ " + first.pointer() + " —— 原因: " + first.reason());
+                return new Outcome.Refused(refusal, Optional.of(audit));
             }
-            return new Outcome.Converted(ir);
+            return new Outcome.Converted(assemble(List.of()), split.gaps());
         }
 
         /**
@@ -765,7 +766,7 @@ public final class FabricConverter {
             dependencies.addAll(mapped.dependencies());
         }
 
-        private UmIr.Mod assemble() {
+        private UmIr.Mod assemble(List<UmIr.UnmappedDeclaration> leftover) {
             List<UmIr.Entrypoint> sortedEntrypoints = new ArrayList<>(entrypoints);
             sortedEntrypoints.sort(
                     Comparator.comparing((UmIr.Entrypoint entrypoint) -> entrypoint.slot().ordinal())
@@ -776,7 +777,7 @@ public final class FabricConverter {
             sortedMixins.sort(Comparator.comparing(UmIr.MixinConfig::configId));
             List<UmIr.Dependency> sortedDependencies = new ArrayList<>(dependencies);
             sortedDependencies.sort(Comparator.comparing(UmIr.Dependency::modId).thenComparing(dep -> dep.kind().name()));
-            List<UmIr.UnmappedDeclaration> sortedUnmapped = new ArrayList<>(unmapped);
+            List<UmIr.UnmappedDeclaration> sortedUnmapped = new ArrayList<>(leftover);
             sortedUnmapped.sort(Comparator.comparing(UmIr.UnmappedDeclaration::declaration)
                     .thenComparing(UmIr.UnmappedDeclaration::pointer));
 

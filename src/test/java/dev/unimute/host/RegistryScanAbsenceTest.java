@@ -67,6 +67,35 @@ class RegistryScanAbsenceTest {
                 "没扫过的结果被当成「扫了、没有」是最贵的一种假绿，绑定处必须拒");
     }
 
+    @Test
+    void eventAndClientScanResultsCarryTheSameFact() {
+        assertFalse(dev.unimute.adapt.event.EventScanResult.notScanned().complete(),
+                "没扫过的事件结果不许自称完整");
+        assertTrue(new dev.unimute.adapt.event.EventScanResult(List.of(), List.of()).complete(),
+                "扫过且没有订阅就是完整");
+        assertFalse(dev.unimute.adapt.client.ClientScanResult
+                .<dev.unimute.adapt.client.ClientRegistration>notScanned().complete(),
+                "没扫过的客户端结果不许自称完整");
+        assertTrue(new dev.unimute.adapt.client.ClientScanResult<>(
+                List.<dev.unimute.adapt.client.ClientRegistration>of(), List.of()).complete());
+    }
+
+    @Test
+    void eventAndClientBindersRefuseUnscannedResults() {
+        ModListenerResolver listeners = new ModListenerResolver(Map.of());
+        assertThrows(IllegalStateException.class,
+                () -> dev.unimute.adapt.event.EventBinder.bind(
+                        new HostEvents(listeners),
+                        Map.of("fixturemod", List.of(dev.unimute.adapt.event.EventScanResult.notScanned()))),
+                "没扫过的事件结果被当成「扫了、没有」是最贵的一种假绿");
+        assertThrows(IllegalStateException.class,
+                () -> dev.unimute.adapt.client.ClientBinder.bind(
+                        ClientHooks.headless(listeners),
+                        Map.of("fixturemod", List.of(dev.unimute.adapt.client.ClientScanResult
+                                .<dev.unimute.adapt.client.ClientRegistration>notScanned()))),
+                "没扫过的客户端结果同理");
+    }
+
     /** 一个只有类头、没有成员的类：用来把「扫过」与「没扫过」区分开。 */
     private static byte[] emptyClass(String internalName) {
         org.objectweb.asm.ClassWriter writer = new org.objectweb.asm.ClassWriter(0);

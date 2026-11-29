@@ -56,6 +56,10 @@ public final class ClientBinder {
         List<HostRunner.Gap> gaps = new ArrayList<>();
         for (String modId : mods) {
             for (ClientScanResult<ClientRegistration> scan : scansByMod.get(modId)) {
+                // 没扫过的结果不许当成「扫了、里面没有声明」。
+                if (!scan.scanned()) {
+                    throw new IllegalStateException("把没扫过的客户端扫描结果交给了绑定: modId=" + modId);
+                }
                 for (UnmappedClientDeclaration unmapped : scan.unmapped()) {
                     // 认不出的客户端声明是适配面不全（我方债）：记缺口继续加载，--strict 下才中止。
                     gaps.add(new HostRunner.Gap(

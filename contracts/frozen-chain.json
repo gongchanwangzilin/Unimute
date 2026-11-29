@@ -1182,5 +1182,15 @@
     "parentCommit" : "23f03b15436fa7b470084457d1e14876d925895e",
     "changed" : [ "schema/umir-v1.schema.json", "src/test/java/dev/unimute/ir/MixinClassPriorityTest.java", "src/test/java/dev/unimute/preflight/host/HostInitializerTargetTest.java", "src/test/java/dev/unimute/preflight/host/HostMemberProjectionDescriptorTest.java", "src/test/java/dev/unimute/preflight/host/HostMemberReferenceTest.java", "src/test/java/dev/unimute/preflight/host/MappingProfileTest.java" ],
     "reason" : "新增 4 项、变更 2 项、移除 0 项——新增 src/test/java/dev/unimute/ir/MixinClassPriorityTest.java、src/test/java/dev/unimute/preflight/host/HostMemberProjectionDescriptorTest.java、src/test/java/dev/unimute/preflight/host/HostMemberReferenceTest.java、src/test/java/dev/unimute/preflight/host/MappingProfileTest.java（L3 b3f4d058 带入）；变更 schema/umir-v1.schema.json（mixinClass 增可选 priority 与 finalMembers，均不带默认值）与 src/test/java/dev/unimute/preflight/host/HostInitializerTargetTest.java；依据 CLS-005。判据翻转的决策记录（主写，主导者批 A）：旧断言 constructorWithoutDescriptorIsAmbiguousWhenTheClassHasOverloads 钉「同一个类里两个构造器时不许取第一个」，理由是「注错重载比注入失败更糟」。这条顾虑仍然成立——打错重载是静默错，所以新行为必须留痕才允许翻转。但上游的选择不是拒绝：mixin 0.8.5 的 Quantifier.DEFAULT 由字节码 isDefault() 判「min == 0 且 max < 0」（下界 0、上界不设），InjectionInfo.findRootTargets 先取 ITargetSelector.getMaxMatchCount()，循环体内每命中一个候选就 iload 4 / iconst_1 / if_icmpge 跳出——即「取到第一条即停、其余不再尝试」，min=0 不抛。照这条口径，我们原来拒绝就是在误杀正常模组。所以新断言钉 Resolved + 每次选过留一行 MIXIN_TARGET_FIRST_CANDIDATE_CHOSEN（候选几个、选了哪条、其余几条没注），台账由 JarInjectionTargetRegistry#choices 与 #choiceLines 提供。留给严格模式：--strict 下这条按能力风险升级为拒绝，本轮不实现，登记为待办。"
+  }, {
+    "seq" : 118,
+    "version" : "1.2.145",
+    "manifestSha256" : "810b02eff0336a8c77ca5fe7a1b23f630c36a16b7d6106a1767e2c1601885330",
+    "anchorSha256" : "60605d85b9edc473062a66d0ff38ae33f72597a29487647263ca01f20defd2dd",
+    "previousEntrySha256" : "9e4bc208cf0e6dfcf29d0d6379520628d14e4a5273da05d41b007b01fa299b6c",
+    "commit" : "d5c0eabd8b62628b537971ee1c341503de2ca825",
+    "parentCommit" : "583fe70e061765b8119c6c17d0b201d2078f9350",
+    "changed" : [ "records/round19/removal-1902.json", "src/test/java/dev/unimute/host/LoadReportScreenBytesTest.java", "src/test/java/dev/unimute/host/ScreenViewBytesTest.java" ],
+    "reason" : "新增 2 项、变更 0 项、移除 1 项——新增 src/test/java/dev/unimute/host/ScreenViewBytesTest.java（承接原 LoadReportScreenBytesTest 的覆盖，被测对象由 LoadReportScreen 改名为 ScreenSupport）与 records/round19/removal-1902.json；移除 src/test/java/dev/unimute/host/LoadReportScreenBytesTest.java，原文与哈希在该移除记录里；依据 CLS-005"
   } ]
 }

@@ -50,6 +50,12 @@ public enum BootCode {
      */
     BOOT_LOADER_LIBRARY_REFUSED,
 
+    /**
+     * 交付的启动器别名 json 不完整：继承链没写、入口不是我们的、缺库、占位符代不进去。
+     * 判据在 {@link dev.unimute.boot.launcher.AliasAudit}，不启动游戏就能回答。
+     */
+    LAUNCHER_ALIAS_INCOMPLETE,
+
     /** 命令行用法错误：缺选项、不认识的选项、不认识的子命令。 */
     USAGE;
 

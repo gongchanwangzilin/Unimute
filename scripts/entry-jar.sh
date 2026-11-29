@@ -79,20 +79,23 @@ mkdir -p "$(dirname "$OUT")"
 # 核对要读的两样都在转成 Windows 路径之前留住：unzip 与 properties 都按 Git Bash 路径用。
 PROPS="$STAGE/unimute-boot-libs.properties"
 OUT_UNIX="$OUT"
-STAGE="$(cygpath -w "$STAGE")" OUT="$(cygpath -w "$OUT")" python - <<'PY'
-import os, zipfile
+# 打包交给 entry-jar-pack.py：它会让落盘失败抛出去，并打印落盘产物的 sha256。
+PACK_LOG=$(python "$(cygpath -w "$HERE/entry-jar-pack.py")" --stage "$(cygpath -w "$STAGE")" --out "$(cygpath -w "$OUT")" 2>&1) || {
+    printf '%s\n' "$PACK_LOG" >&2
+    echo "入口 jar 打包失败：$OUT_UNIX 没有更新（盘上可能还是上一次的旧产物）" >&2
+    exit 3
+}
+printf '%s\n' "$PACK_LOG"
+PACKED_SHA=$(printf '%s\n' "$PACK_LOG" | sed -n 's/^ENTRY_JAR_SHA256=//p' | head -1)
+[ -n "${PACKED_SHA:-}" ] || { echo "打包器没有打印产物 sha256：核对的输入无法与刚打出来的字节对齐" >&2; exit 3; }
 
-stage, out = os.environ["STAGE"], os.environ["OUT"]
-manifest = "Manifest-Version: 1.0\r\nMain-Class: dev.unimute.boot.UnimuteEntry\r\n\r\n"
-entries = sorted(os.path.relpath(os.path.join(root, name), stage).replace(os.sep, "/")
-                 for root, _, names in os.walk(stage) for name in names)
-with zipfile.ZipFile(out + ".tmp", "w", zipfile.ZIP_DEFLATED) as jar:
-    jar.writestr("META-INF/MANIFEST.MF", manifest)
-    for entry in entries:
-        jar.write(os.path.join(stage, entry), entry)
-os.replace(out + ".tmp", out)
-print("entry jar: %s (%d 字节, %d 个条目)" % (out, os.path.getsize(out), len(entries) + 1))
-PY
+# 核对的对象只能是**落盘后的最终路径**：先证明盘上这份就是刚打出来的那一份。
+ON_DISK_SHA=$(sha256sum "$OUT_UNIX" | cut -d' ' -f1)
+if [ "$ON_DISK_SHA" != "$PACKED_SHA" ]; then
+    echo "落盘产物与打包器写出的字节不一致：盘上 $ON_DISK_SHA ≠ 打包器 $PACKED_SHA" >&2
+    echo "（目标 jar 被占用时 os.replace 可能整段没生效——这时盘上是旧产物，核对它会给出假的通过）" >&2
+    exit 4
+fi
 
 # 「宣称打包了」必须由产物自己回答：bundled= 里每个坐标都要在 jar 里找得到类。
 # 这一步是发行件的闸门——缺一个就失败退出，绝不产出一个看着正常、跑起来 NoClassDefFoundError 的 jar。

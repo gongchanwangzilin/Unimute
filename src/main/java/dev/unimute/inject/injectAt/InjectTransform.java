@@ -177,6 +177,13 @@ public final class InjectTransform {
                     "at.target=\"" + at.target().orElse("") + "\" 不是 L<owner>;<name><descriptor> 形态"));
             return;
         }
+        if (at.kind() == AtKind.FIELD || at.kind() == AtKind.NEW
+                || at.kind() == AtKind.STORE || at.kind() == AtKind.LOAD) {
+            sink.add(refuse(plan, TransformRejectionCode.AT_KIND_UNSUPPORTED,
+                    "@Inject 的注入点种类 " + at.kind() + " 本变换器还不解释（当前落地 HEAD/TAIL/RETURN/INVOKE）；"
+                            + "缺的是我们的能力，不是目标不存在，所以不记成 AT_TARGET_ABSENT_IN_METHOD"));
+            return;
+        }
         List<HostScan.Instruction> candidates = candidates(at, facts, window);
         if (candidates.isEmpty()) {
             sink.add(refuse(plan, TransformRejectionCode.AT_TARGET_ABSENT_IN_METHOD,

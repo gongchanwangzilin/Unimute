@@ -30,7 +30,7 @@ final class AtReader {
         Optional<AnnotationElements> nested = annotation.nested("at");
         if (nested.isEmpty()) {
             sink.add(refuse(context, InjectionRejectionCode.AT_MISSING,
-                    origin + " 缺失，骨架不推断 Mixin 的默认注入点（@Inject 的 HEAD 默认留给下一轮）"));
+                    origin + " 缺失，且该注解没有声明默认注入点；只有 @Inject 的 HEAD 缺省可以推断"));
             return Optional.empty();
         }
         AnnotationElements at = nested.get();

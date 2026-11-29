@@ -32,7 +32,7 @@ final class MixinFixture {
         void write(Elements elements);
     }
 
-    private record Method(String name, String descriptor, String annotation, Body body) {}
+    private record Method(String name, String descriptor, String annotation, Body body, int access) {}
 
     private final String className;
     private boolean declaresMixin = true;
@@ -59,7 +59,11 @@ final class MixinFixture {
     }
 
     MixinFixture handler(String name, String descriptor, String annotation, Body body) {
-        methods.add(new Method(name, descriptor, annotation, body));
+        return handler(name, descriptor, Opcodes.ACC_PUBLIC, annotation, body);
+    }
+
+    MixinFixture handler(String name, String descriptor, int access, String annotation, Body body) {
+        methods.add(new Method(name, descriptor, annotation, body, access));
         return this;
     }
 
@@ -91,7 +95,7 @@ final class MixinFixture {
 
     private static void writeMethod(ClassWriter writer, Method method) {
         MethodVisitor visitor =
-                writer.visitMethod(Opcodes.ACC_PUBLIC, method.name(), method.descriptor(), null, null);
+                writer.visitMethod(method.access(), method.name(), method.descriptor(), null, null);
         visitor.visitCode();
         visitor.visitInsn(Type.getReturnType(method.descriptor()).getOpcode(Opcodes.IRETURN));
         visitor.visitMaxs(2, 2);

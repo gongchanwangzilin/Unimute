@@ -1,10 +1,10 @@
 {
-  "frozenVersion" : "1.2.81",
+  "frozenVersion" : "1.2.82",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "契约冻结重算：新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/failure/RefusalTallyMatchesVerdictTest.java，钉住「判决行类别与 tally 桶同源」以及 trace 校验失败不属于能力缺口，涉及 CLS-025",
-    "added" : [ "src/test/java/dev/unimute/failure/RefusalTallyMatchesVerdictTest.java" ],
+    "reason" : "契约冻结重算：新增 2 项、变更 0 项、移除 0 项——L5 带进 src/test/java/dev/unimute/inject/HostLoaderDeliveryTest.java 与 InjectionDetailsTest.java（tally 同源、内核拒绝不再被 trace 闸门掩盖），涉及 CLS-025",
+    "added" : [ "src/test/java/dev/unimute/inject/HostLoaderDeliveryTest.java", "src/test/java/dev/unimute/inject/InjectionDetailsTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
   },
@@ -318,6 +318,11 @@
     "added" : [ "src/test/java/dev/unimute/failure/RefusalTallyMatchesVerdictTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
+  }, {
+    "reason" : "契约冻结重算：新增 2 项、变更 0 项、移除 0 项——L5 带进 src/test/java/dev/unimute/inject/HostLoaderDeliveryTest.java 与 InjectionDetailsTest.java（tally 同源、内核拒绝不再被 trace 闸门掩盖），涉及 CLS-025",
+    "added" : [ "src/test/java/dev/unimute/inject/HostLoaderDeliveryTest.java", "src/test/java/dev/unimute/inject/InjectionDetailsTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -417,6 +422,8 @@
     "src/test/java/dev/unimute/host/T1TailsProductionTest.java" : [ "archiveWithTooManyEntriesIsRefusedThroughTheProductionEntry", "assertRefusal", "compressionBombIsRefusedThroughTheProductionEntry", "defaultRequireCountAboveOneIsRefusedAsUnmapped", "defaultRequireZeroAloneLetsAMissingTargetBeSkipped", "detailOf", "escapingEntryPathIsRefusedThroughTheProductionEntry", "fabricDefaultRequireIsCarriedBesideAnExplicitRequired", "malformedSelectorRefusalCarriesNoExceptionClassName", "metadataRootThatIsAnArrayIsRefusedWithTheShapeCode", "minimalMixinConfig", "neoForgeDefaultRequireIsCarriedBesideAnExplicitRequired", "overlongRefusalDetailIsTruncatedWithTheByteCount", "oversizedEntryIsRefusedThroughTheProductionEntry", "paddedOneMebibyteDescriptionPasses", "refusalLine", "unreadableZipContainerIsRefusedWithTheUnreadableCode", "verboseMixinConfigKeyIsIgnoredInsteadOfRefused", "write", "writeFabricMetadata" ],
     "src/test/java/dev/unimute/host/TraceValidatorTest.java" : [ "cleanTraceHasNoProblems", "clearedTicksAreRejected", "duplicateTickNumberIsRejected", "refusalTraceMustStopWhereTheDecisionWasMade", "reversedRegistryIsRejected", "skippedTickNumberIsRejected", "swappedEventsAreRejected", "tamperedDispatchSubjectBreaksTheTickDigest", "truncatedPhaseSequenceIsRejected" ],
     "src/test/java/dev/unimute/inject/CancellableElementReadTest.java" : [ "cancellableDefaultsToFalse", "cancellableTrueIsReadIntoThePlan", "missingAtDefaultsToHead" ],
+    "src/test/java/dev/unimute/inject/HostLoaderDeliveryTest.java" : [ "absentLoaderIsDeliveredAsNullAndNotReplacedByTheContextLoader", "sinkReceivesTheExactSameLoaderInstance", "targetsWithoutLoaderSaySoInsteadOfPretending" ],
+    "src/test/java/dev/unimute/inject/InjectionDetailsTest.java" : [ "emptyLedgerIsUnknownNotEverythingApplied", "everyLedgerRowBecomesItsOwnReportRow", "locatedRowKeepsItsCodeAndSaysWhyItDidNotLand", "refusalWithoutCodeIsAnErrorInsteadOfAPass", "skippedOptionalTargetIsReportedAsSkipped" ],
     "src/test/java/dev/unimute/inject/InjectionEngineTest.java" : [ "injectHeadIsAppliedAndReportsTheLandingSite", "modifyArgPlanIsRefusedWithItsOwnCodeInsteadOfHangingInLocated", "nonStaticHandlerIsRefusedAndNoBytesAreReturned", "oneRefusedPlanDoesNotDiscardTheOthersOnTheSameClass", "targetDeclaredByTheParentIsInjectedIntoTheDeclaringClass" ],
     "src/test/java/dev/unimute/inject/InjectionPlanParserTest.java" : [ "accessorGetterProducesFieldPlan", "accessorHandlerShapeThatIsNeitherGetterNorSetterIsRejected", "accessorWithoutExplicitFieldNameIsRejected", "classWithoutMixinAnnotationIsRejected", "declarationAnnotationIsNotTreatedAsInjection", "injectAtShiftIsRejectedInsteadOfIgnored", "injectHeadProducesPlanWithTargetMethodDescriptorAndAt", "injectKnownButUnsupportedAtKindIsRejected", "injectRemapElementIsInert", "injectSelectorWithoutDescriptorIsRejected", "injectSliceIsCarriedIntoThePlan", "injectTargetClassAbsentIsRejected", "injectTargetMethodAbsentIsRejected", "injectUnknownAtLiteralIsRejected", "injectWithoutAtDefaultsToHead", "injectWithoutSliceCarriesNoWindow", "mixinWithoutTargetsIsRejected", "modifyArgIndexElementIsRejected", "modifyArgInvokeKeepsAtOrdinal", "modifyVariableIndexSelectorIsRejected", "modifyVariableStoreProducesPlan", "oneRejectedHandlerDiscardsEveryPlanOfTheClass", "overwriteTargetMethodAbsentIsRejected", "overwriteUsesHandlerMethodAsTarget", "plansAreSortedByTargetClassRegardlessOfDeclarationOrder", "redirectInvokeProducesPlanWithAtTarget", "redirectInvokeWithoutTargetIsRejected", "sliceEndpointWithUnknownKindIsRejected", "unmappedMethodAnnotationIsRejected" ],
     "src/test/java/dev/unimute/inject/MixinFixture.java" : [ "write", "writeEndpoint", "writeMethod", "writeMixin" ],
@@ -901,6 +908,12 @@
   }, {
     "path" : "src/test/java/dev/unimute/inject/CancellableElementReadTest.java",
     "sha256" : "3470eea95abcde3185cf1a3720f633b87e3aaa0298db77de8643dd3f1032d246"
+  }, {
+    "path" : "src/test/java/dev/unimute/inject/HostLoaderDeliveryTest.java",
+    "sha256" : "1e098d849515a359a400113bea373583a16d801bfd677ed48e1bf9d3feae6e9d"
+  }, {
+    "path" : "src/test/java/dev/unimute/inject/InjectionDetailsTest.java",
+    "sha256" : "a74c2a1def52d6efd25ed89a6a59da772a3f757f8eb4ff22845532cd57e20d07"
   }, {
     "path" : "src/test/java/dev/unimute/inject/InjectionEngineTest.java",
     "sha256" : "8388e850aa0f20c18a1e2493ba3f8c2b0b01a560ca733c486200abe711bced3a"

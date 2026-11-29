@@ -540,5 +540,15 @@
     "parentCommit" : "2df904c88493a76bf35315a946c2e68f09f5de65",
     "changed" : [ "src/test/java/dev/unimute/failure/RefusalTallyMatchesVerdictTest.java" ],
     "reason" : "契约冻结重算：新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/failure/RefusalTallyMatchesVerdictTest.java，钉住「判决行类别与 tally 桶同源」以及 trace 校验失败不属于能力缺口，涉及 CLS-025"
+  }, {
+    "seq" : 55,
+    "version" : "1.2.82",
+    "manifestSha256" : "919e3b76622688ee367495c5a78751f18d45b393a1a6a9e8e61ae5fdafb5b093",
+    "anchorSha256" : "7ed651e14c9fd10fdb745efdc506a82f8bb6e5de350be4614ac2bc0324075520",
+    "previousEntrySha256" : "af98dbdfaf86aa76701e9594bcc576a584630bab4ca942252ef3ca9966efa0c6",
+    "commit" : "090055f53f8200ebbe2203affac79b7abb06b72e",
+    "parentCommit" : "2208851c33ba5b299bab8795dd58d7874373a413",
+    "changed" : [ "src/test/java/dev/unimute/inject/HostLoaderDeliveryTest.java", "src/test/java/dev/unimute/inject/InjectionDetailsTest.java" ],
+    "reason" : "契约冻结重算：新增 2 项、变更 0 项、移除 0 项——L5 带进 src/test/java/dev/unimute/inject/HostLoaderDeliveryTest.java 与 InjectionDetailsTest.java（tally 同源、内核拒绝不再被 trace 闸门掩盖），涉及 CLS-025"
   } ]
 }

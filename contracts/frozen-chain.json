@@ -1106,5 +1106,15 @@
     "parentCommit" : "73e80027cd1e17b438b5178b8be80eb4e52eae82",
     "changed" : [ "src/test/java/dev/unimute/failure/HostCodesTest.java", "src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java" ],
     "reason" : "新增 0 项、变更 2 项、移除 0 项——变更 src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java 与 src/test/java/dev/unimute/failure/HostCodesTest.java：前者把「具体码必在缺口表」改成「必在码表两栏之一」（SIGNATURE_MISMATCH 已移出缺口集合），后者跟随界面诊断码整族登记把计数从 6 改到 14，涉及 CLS-005"
+  }, {
+    "seq" : 111,
+    "version" : "1.2.138",
+    "manifestSha256" : "b6bbacf24e60a34f33318f31706fac0ea9a592b6d06a8061d34ab668f58c17bd",
+    "anchorSha256" : "e096bc3bae81875f17fccf9c916651b33c87aa6148deca02a2d1f4c70f8601f7",
+    "previousEntrySha256" : "0dba257d13bc844f8284b3ee912793681188e363ce091db884b1162958bf6d4d",
+    "commit" : "0f1d2c5c9ca38aa62a54784f3a9e4c8bb9c5b894",
+    "parentCommit" : "1b9900dc9106fbc392e6168e0031ec9108ce0b56",
+    "changed" : [ "src/test/java/dev/unimute/inject/CancellableElementReadTest.java", "src/test/java/dev/unimute/inject/injectAt/InjectTransformTest.java", "src/test/java/dev/unimute/inject/redirect/RedirectTransformTest.java" ],
+    "reason" : "新增 0 项、变更 3 项、移除 0 项——变更 src/test/java/dev/unimute/inject/injectAt/InjectTransformTest.java 与同批两条（RedirectTransformTest、CancellableElementReadTest）：显式 ordinal=-1 已折成全部匹配、cancellable 已成真能力，改的是钉住新行为，涉及 CLS-005"
   } ]
 }

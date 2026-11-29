@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "7a6be9159228a36fa57002000979a6f7526c6bb204730a73114d2b23aaf5821e",
+  "sha256" : "b6bbacf24e60a34f33318f31706fac0ea9a592b6d06a8061d34ab668f58c17bd",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "新增 0 项、变更 2 项、移除 0 项——变更 src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java 与 src/test/java/dev/unimute/failure/HostCodesTest.java：前者把「具体码必在缺口表」改成「必在码表两栏之一」（SIGNATURE_MISMATCH 已移出缺口集合），后者跟随界面诊断码整族登记把计数从 6 改到 14，涉及 CLS-005",
-  "chainVersion" : "1.2.137"
+  "lastChangeReason" : "新增 0 项、变更 0 项、移除 0 项——占位测数，涉及 CLS-005 与 src/test/java/dev/unimute/inject/injectAt/InjectTransformTest.java",
+  "chainVersion" : "1.2.139"
 }

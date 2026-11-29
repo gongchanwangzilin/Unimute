@@ -1136,5 +1136,15 @@
     "parentCommit" : "0f1d2c5c9ca38aa62a54784f3a9e4c8bb9c5b894",
     "changed" : [ "build.gradle" ],
     "reason" : "新增 0 项、变更 1 项、移除 0 项——变更 build.gradle：加两条 compileOnly（org.apache.commons:commons-lang3:3.12.0 与 org.apache.maven:maven-artifact:3.8.5），版本照 1.20.1 官方 version json 的 libraries 原文；运行期已有真包，故不给它们写垫片，涉及 CLS-005"
+  }, {
+    "seq" : 114,
+    "version" : "1.2.141",
+    "manifestSha256" : "5cd1d19a0c57670aaaa7dded80f06567566cc089951e509ff912467e1b05bf91",
+    "anchorSha256" : "30652f26cc4763113c05c8d098a469ea0ff2d38e5b6c324ffa4e9ae6aea9ddf3",
+    "previousEntrySha256" : "5a5c474fc71cc36c357dcdc5343e81619135687118f6d5d56b82760e9d4bb6ae",
+    "commit" : "0f91be0f687ce5209477aafebbbca875896aa67f",
+    "parentCommit" : "70319095657c1bd2b119a3af33befb9aed50395f",
+    "changed" : [ "src/test/java/dev/unimute/preflight/EntrypointArgumentPreflightTest.java" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/preflight/EntrypointArgumentPreflightTest.java：样本从 1.21 的 cloth-config 换成同形态 1.20.1 构造制品（判据未动），涉及 CLS-005"
   } ]
 }

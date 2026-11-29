@@ -91,6 +91,25 @@ public final class MixinMerge {
             byte[] mixinBytes,
             List<InjectionPlan> plans,
             Map<String, byte[]> relatives) {
+        return merge(hostBytes, hostInternal, mixinBytes, plans, relatives, Set.of());
+    }
+
+    /**
+     * 合入时<b>不</b>写出某些处理器，但仍然合入它们引用的成员。
+     *
+     * <p>{@code @Overwrite} 要的就是这个：它的处理器体与方法体同名同描述符，写进宿主会和目标方法撞车
+     * （那不是冲突，是它本来的语义），可是处理器体引用的 {@code @Shadow} 字段、私有助手方法必须先存在于宿主，
+     * 否则换完体以后这些引用指向空气。所以"处理器自己不合入"与"它依赖的成员要合入"必须分开说。
+     *
+     * @param keptOut 处理器键（{@code name+descriptor}）：只合依赖，不写自己
+     */
+    public static Result merge(
+            byte[] hostBytes,
+            String hostInternal,
+            byte[] mixinBytes,
+            List<InjectionPlan> plans,
+            Map<String, byte[]> relatives,
+            Set<String> keptOut) {
         MemberScan host;
         MemberScan mixin;
         try {
@@ -129,9 +148,14 @@ public final class MixinMerge {
                     "Mixin 类 " + mixin.name() + " 及其父类型里没有计划用到的处理器 " + needed);
         }
 
+        Set<String> emittedMethods = new TreeSet<>(closure.methods());
+        emittedMethods.removeAll(keptOut);
+        if (emittedMethods.isEmpty() && closure.fields().isEmpty()) {
+            return new Applied(hostBytes, Map.of());
+        }
         Map<String, String> methodNames = new TreeMap<>();
         Map<String, String> fieldNames = new TreeMap<>();
-        for (String key : closure.methods()) {
+        for (String key : emittedMethods) {
             Optional<String> emitted = emittedName(host, tree, key);
             if (emitted.isEmpty()) {
                 return new Refused(TransformRejectionCode.MERGE_MEMBER_CONFLICT,
@@ -164,7 +188,7 @@ public final class MixinMerge {
                 @Override
                 public void visitEnd() {
                     for (MemberScan source : tree.scans()) {
-                        Set<String> localMethods = subset(closure.methods(), source.members());
+                        Set<String> localMethods = subset(emittedMethods, source.members());
                         Set<String> localFields = subset(closure.fields(), source.members());
                         if (localMethods.isEmpty() && localFields.isEmpty()) {
                             continue;
@@ -182,6 +206,9 @@ public final class MixinMerge {
         Map<String, HandlerMethod> handlers = new TreeMap<>();
         for (InjectionPlan plan : plans) {
             String key = plan.handler();
+            if (keptOut.contains(key)) {
+                continue;
+            }
             Member member = tree.member(key);
             if (member == null) {
                 return refuseMissingHandler(key, tree.root());

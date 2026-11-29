@@ -1140,9 +1140,10 @@ public final class FabricConverter {
                     unmapped.add(new UmIr.UnmappedDeclaration(
                             "mixinConfig.parent (" + configEntry + ")",
                             configEntry + "#/parent",
-                            "父配置 \"" + current + "\" 不在本制品里（Mixin 的配置 id 是整场加载全局的，"
-                                    + "它可能在同场加载的其它模块里）：跨制品继承我们看不到父配置的设置，"
-                                    + "本配置按自己写的那几项判定"));
+                            "配置 " + jar.fileName() + " 的 " + configEntry + " 声明 parent=\"" + current + "\"，"
+                                    + "父配置不属于本模块（" + jar.fileName() + " 的条目里没有 " + current + "）："
+                                    + "Mixin 的配置 id 是整场加载全局的，它属于同场加载的其它制品或其它模块（含同一制品内"
+                                    + "的其它嵌套模块），我们按单个模块转换看不到它的设置。本配置按自己写的那几项判定"));
                     return merged;
                 }
                 com.fasterxml.jackson.databind.JsonNode parent;

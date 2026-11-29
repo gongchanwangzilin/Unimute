@@ -81,9 +81,10 @@ class MixinParentInheritanceTest {
                 .toList();
         assertEquals(1, parentGaps.size(), "必须留一条缺口痕迹，不许静默忽略");
         assertEquals(CapabilityGapCodes.Code.METADATA_KEY_UNSUPPORTED.code(), parentGaps.get(0).code());
-        assertTrue(
-                parentGaps.get(0).reason().contains("c2me.mixins.json"),
-                "理由要点名缺的是哪份父配置: " + parentGaps.get(0).reason());
+        String reason = parentGaps.get(0).reason();
+        assertTrue(reason.contains("c2me.mixins.json"), "理由要点名引用的父配置 id: " + reason);
+        assertTrue(reason.contains("child.mixins.json"), "理由要点名是哪个配置引用的: " + reason);
+        assertTrue(reason.contains("parent-external.jar"), "理由要点名父配置属于哪个制品（哪个文件里的哪个模块）: " + reason);
         assertEquals("com.example.mixin", converted.ir().mixins().get(0).packageName(),
                 "父配置看不到时按子配置自己写的设置判定");
     }

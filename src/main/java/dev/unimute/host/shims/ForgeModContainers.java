@@ -48,6 +48,19 @@ public final class ForgeModContainers {
         return modId.replace('-', '_');
     }
 
+    /**
+     * 某个容器的 {@code IModInfo} 视图：只答 id、显示名、命名空间、版本四项真数据，其余成员逐条抛。
+     *
+     * <p>放在这里而不是让 {@code ModContainer} 直接 new：{@code IModInfo} 的实现细节属于垫片那一侧，
+     * 容器只回答「我的元数据是什么」。版本串在这里折成 {@code ArtifactVersion}（maven 语义），
+     * 与模组拿它做比较时的期望一致。
+     */
+    public static net.minecraftforge.forgespi.language.IModInfo info(
+            String modId, String displayName, String namespace, String version) {
+        return new ModInfoView(modId, displayName,
+                new org.apache.maven.artifact.versioning.DefaultArtifactVersion(version));
+    }
+
     /** 本次加载的容器数（启动台账用）。 */
     public static int size() {
         return BY_MOD_ID.size();

@@ -40,4 +40,19 @@ public interface IModInfo {
 
     /** 模组 id：上游小写、允许 {@code -} 与 {@code _}，是我们的容器身份也是配置文件名的一半。 */
     String getModId();
+
+    /**
+     * 显示名（量化于 mods.toml 的 {@code displayName}）：闭包里 create 读它。
+     *
+     * <p>我们的容器在打开模组加载器时从 UMIR 元数据里声明这一项，所以它答的是制品的真实名字，
+     * 不是把 id 抄一遍。
+     */
+    String getDisplayName();
+
+    /**
+     * 模组版本（maven 语义的 {@code ArtifactVersion}）：flywheel 用它比版本，mixinextras 用它算 displayTest。
+     *
+     * <p>版本串来自 UMIR 元数据，折成 {@code DefaultArtifactVersion} 后给出；比较语义见那个类的 javadoc。
+     */
+    org.apache.maven.artifact.versioning.ArtifactVersion getVersion();
 }

@@ -35,6 +35,9 @@ public abstract class ModContainer {
     private final String modId;
     private final String namespace;
     private final List<net.minecraftforge.fml.config.ModConfig> configs = new ArrayList<>();
+    /** 由 {@link #declareMetadata} 写入的显示名与版本；{@code null} 表示还没声明（不是「空元数据」）。 */
+    private String declaredDisplayName;
+    private String declaredVersion;
 
     /**
      * 我们自己的构造器。
@@ -78,6 +81,40 @@ public abstract class ModContainer {
     /** 本容器登记过的配置文件，按登记顺序。 */
     public java.util.List<net.minecraftforge.fml.config.ModConfig> getConfigs() {
         return List.copyOf(configs);
+    }
+
+    /**
+     * 上游 {@code public IModInfo getModInfo()}：模组的元数据视图。
+     *
+     * <p>只答我们真有的四问（id、显示名、命名空间、版本），其余成员在 {@code ModInfoView} 里逐条抛并说明缺哪类元数据。
+     * 元数据由打开模组加载器时按 UMIR 的 {@code mod.id / name / version} 声明一次（{@link #declareMetadata}）；
+     * 没声明就来要，是「没有元数据」，不是「元数据为空」，所以这里抛而不是给一个默认版本。
+     */
+    public net.minecraftforge.forgespi.language.IModInfo getModInfo() {
+        if (declaredVersion == null || declaredDisplayName == null) {
+            throw new IllegalStateException("模组 " + getModId()
+                    + " 的元数据还没有声明（declareMetadata 未调用），不返回一个编出来的版本");
+        }
+        return dev.unimute.host.shims.ForgeModContainers.info(
+                getModId(), declaredDisplayName, getNamespace(), declaredVersion);
+    }
+
+    /**
+     * 声明这个模组的显示名与版本：由打开模组加载器的那一处按 UMIR 元数据调用，只声明一次。
+     *
+     * <p>为什么在这里声明而不是从制品里随取随读：{@code IModInfo} 会被模组反复问（flywheel 用
+     * {@code getVersion()} 比版本），读一次、存一次，答案在整次加载里稳定。
+     */
+    public void declareMetadata(String displayName, String version) {
+        if (declaredDisplayName != null || declaredVersion != null) {
+            throw new IllegalStateException("模组 " + getModId() + " 的元数据已经声明过了，不覆盖");
+        }
+        if (displayName == null || displayName.isBlank() || version == null || version.isBlank()) {
+            throw new IllegalArgumentException("模组 " + getModId() + " 的元数据不全：displayName="
+                    + displayName + " version=" + version + "（无名或无版本的容器会让模组读到假身份）");
+        }
+        this.declaredDisplayName = displayName;
+        this.declaredVersion = version;
     }
 
     /** 上游抽象方法：这个容器是否持有某个模组实例。 */

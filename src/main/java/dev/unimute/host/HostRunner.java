@@ -398,6 +398,9 @@ public final class HostRunner implements AutoCloseable {
             FabricCompat.install();
             ForgeCompat.install();
             reportModClass(mod, jar, classes, loader);
+            // 容器回答 IModInfo 的四项真数据从这里来（flywheel 用 getVersion() 比版本）。
+            dev.unimute.host.shims.ForgeModContainers.forMod(mod.mod().id())
+                    .declareMetadata(mod.mod().name(), mod.mod().version());
             opened.put(mod.mod().id(), loader);
         }
         // 双向可见：宿主类里的注入代码引用模组类时必须解析得到（Sodium 的真崩溃）。

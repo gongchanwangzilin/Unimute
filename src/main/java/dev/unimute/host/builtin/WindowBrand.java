@@ -31,8 +31,12 @@ public final class WindowBrand {
 
     private static final String SET_TITLE = "method_4474";
 
-    /** 品牌串里的游戏版本：与启动摘要那一行同一个数，不另编。 */
-    private static final String GAME_VERSION = "1.20.1";
+    /** 窗口标题的第一条通路：GLFW 自己。窗口刚建好时客户端对象还可能拿不到，它一直在。 */
+    private static final String GLFW_CLASS = "org.lwjgl.glfw.GLFW";
+
+    private static final String GLFW_CURRENT_CONTEXT = "glfwGetCurrentContext";
+
+    private static final String GLFW_SET_TITLE = "glfwSetWindowTitle";
 
     /** 只有「第一次拿到窗口」才值得报失败：窗口建好之前的几次调用是正常的。 */
     private static final int PATIENCE = 8;
@@ -42,6 +46,8 @@ public final class WindowBrand {
     private static volatile String enforced;
 
     private static volatile boolean reportedFailure;
+
+    private static volatile GlfwApi glfwApi;
 
     private static int attempts;
 
@@ -57,12 +63,14 @@ public final class WindowBrand {
         if (ENFORCING.get()) {
             return;
         }
-        String brand = ClientBrand.brand(GAME_VERSION);
+        String brand = ClientBrand.brand(SplashStatus.targetVersion());
         if (brand.equals(enforced)) {
             return;
         }
         ENFORCING.set(Boolean.TRUE);
         try {
+            // 第一条通路：GLFW 自己的标题。第一帧就要是我们的，不能等 class_310 这条链建好。
+            applyGlfwTitle(brand);
             Object client = invokeStatic(CLIENT_CLASS, CLIENT_INSTANCE);
             Object window = client == null ? null : invoke(CLIENT_CLASS, client, CLIENT_WINDOW);
             if (window == null) {
@@ -85,6 +93,76 @@ public final class WindowBrand {
             reportDefect(String.valueOf(broke));
         } finally {
             ENFORCING.set(Boolean.FALSE);
+        }
+    }
+
+    /**
+     * 第一条通路：直接用 GLFW 改标题。
+     *
+     * <p>为什么要有这一条：窗口是 {@code glfwCreateWindow} 建出来的，标题在那一刻就定下了，而
+     * {@code class_1041#method_4474} 那条通路要等客户端对象与 Window 对象都能反射拿到。第一帧就要是我们的标题，
+     * 就不能只押后一条。
+     *
+     * <p>拿不到当前上下文（窗口还没建）是**正常形态**，直接返回，不算失败。
+     */
+    private static void applyGlfwTitle(String brand) {
+        try {
+            GlfwApi glfw = glfwApi;
+            if (glfw == null) {
+                glfw = GlfwApi.of(hostLoader());
+                glfwApi = glfw;
+            }
+            long handle = glfw.currentContext();
+            if (handle == 0L) {
+                return;
+            }
+            glfw.setTitle(handle, brand);
+        } catch (RuntimeException | LinkageError broke) {
+            reportDefect(String.valueOf(broke));
+        }
+    }
+
+    /** 一次解析好的 GLFW 手段：每帧都要用，不在每一帧里重新找方法。 */
+    private static final class GlfwApi {
+
+        private final Method currentContext;
+
+        private final Method setTitle;
+
+        private GlfwApi(Method currentContext, Method setTitle) {
+            this.currentContext = currentContext;
+            this.setTitle = setTitle;
+        }
+
+        static GlfwApi of(ClassLoader host) {
+            try {
+                Class<?> glfw = Class.forName(GLFW_CLASS, false, host);
+                return new GlfwApi(
+                        glfw.getMethod(GLFW_CURRENT_CONTEXT),
+                        glfw.getMethod(GLFW_SET_TITLE, long.class, CharSequence.class));
+            } catch (ClassNotFoundException | NoSuchMethodException absent) {
+                throw new IllegalStateException(
+                        ENFORCE_FAILED + ": 运行期拿不到 lwjgl 的 GLFW 标题通路: " + absent, absent);
+            }
+        }
+
+        long currentContext() {
+            return ((Number) call(currentContext)).longValue();
+        }
+
+        void setTitle(long handle, String brand) {
+            call(setTitle, handle, brand);
+        }
+
+        private Object call(Method method, Object... arguments) {
+            try {
+                return method.invoke(null, arguments);
+            } catch (IllegalAccessException blocked) {
+                throw new IllegalStateException(ENFORCE_FAILED + ": " + method.getName() + " 不可访问", blocked);
+            } catch (InvocationTargetException threw) {
+                throw new IllegalStateException(ENFORCE_FAILED + ": " + method.getName() + " 抛出 "
+                        + threw.getCause(), threw.getCause());
+            }
         }
     }
 

@@ -155,6 +155,18 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
     /** 归属行的 {@code reason=} 取值：一句话说清为什么必须独占。 */
     static final String HOST_NAMESPACE_REASON = "单一定义避免同包混源";
 
+    /**
+     * 桥接包：接口与它的实现必须由**同一只加载器**回答，否则 {@code ServiceLoader} 的
+     * {@code isAssignableFrom} 失败，报 {@code ServiceConfigurationError: … not a subtype}
+     * （真机：{@code org.slf4j.spi.SLF4JServiceProvider} 由两只加载器各答一份，{@code LogUtils} 的
+     * {@code <clinit>} 因此 {@code ExceptionInInitializerError}，之后所有线程 {@code NoClassDefFoundError}）。
+     *
+     * <p>所以这一族**只走父加载器（libraries）那一级**：不进 bundled（入口 jar），也不进模组。
+     * 这是「一个名字一只加载器」的判据，不是版本偏好。
+     */
+    static final List<String> BRIDGE_PREFIXES = List.of(
+            "org/slf4j/", "org/apache/logging/", "org/apache/log4j/");
+
     /** 平台包：JDK 自己的类，必须委派父加载器，不参与「须由我们定义」那一栏。 */
     static final List<String> PLATFORM_PREFIXES = List.of("java/", "javax/", "jdk/", "sun/", "com/sun/");
 
@@ -180,6 +192,8 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
      * 拿回来的是模组加载器定义的那个实例，因此类型身份只有一个。
      */
     private final Map<String, ModClassLoader> modLoaders = new java.util.LinkedHashMap<>();
+    /** 桥接包已经打过「谁定义它」的类（内部名）：一行一次，不刷屏。 */
+    private final java.util.Set<String> bridgeReported = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     private HostClassLoader(
             Path hostJar,
@@ -457,6 +471,24 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         }
     }
 
+    /**
+     * 桥接包第一次解析就把「谁定义它」打出来，并且**同一次打印里**说明入口 jar 上是否还有另一份。
+     *
+     * <p>为什么要提前打：等到 {@code not a subtype} 再查时，日志里只剩「实现自己的 {@code <clinit>} 失败」，
+     * 真正的因（两份同名类）已经被淹没。
+     */
+    private void reportBridgeOnce(String binaryName, String internal, Class<?> resolved) {
+        if (!bridgeReported.add(internal)) {
+            return;
+        }
+        ClassLoader definer = resolved.getClassLoader();
+        boolean appCopy = OUR_CLASSES.getResource(internal + ".class") != null;
+        System.out.println("bridge-api name=" + internal
+                + " answered-by=" + (definer == null ? "bootstrap" : definer.getName())
+                + " app-copy=" + (appCopy && definer != OUR_CLASSES ? "yes（入口 jar 另有一份，未采用）" : "no")
+                + " rule=libraries-only");
+    }
+
     /** 目前暴露给本加载器的模组 id，按并入顺序：摘要行与诊断行都读这一处。 */
     public List<String> exposedModIds() {
         synchronized (modLoaders) {
@@ -515,6 +547,13 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         }
         if (startsWith(internal, PLATFORM_PREFIXES)) {
             return getParent().loadClass(name);
+        }
+        if (startsWith(internal, BRIDGE_PREFIXES)) {
+            // 桥接包只有一条路：父加载器（libraries）。不走 bundled、不走模组——否则同一个接口会被两只加载器
+            // 各答一份，ServiceLoader 的 instanceof 当场失败，而报错指向的是「实现不是子类型」。
+            Class<?> resolved = super.loadClass(name, resolve);
+            reportBridgeOnce(name, internal, resolved);
+            return resolved;
         }
         // 宿主/游戏类加载器的查找链，次序写死在这里：**自己的 jar → libraries → bundled 库 → 模组装载器最后**。
         //   · 自己那一级由上面三个分支（独占包 / 我们自己的类 / 平台包）负责，`net/minecraft/**` 永远由本加载器答，

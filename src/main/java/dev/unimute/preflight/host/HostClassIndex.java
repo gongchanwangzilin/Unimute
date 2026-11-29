@@ -1,10 +1,12 @@
 package dev.unimute.preflight.host;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -50,6 +52,8 @@ public final class HostClassIndex {
 
     private static final String CLASS_SUFFIX = ".class";
     private static final String JAR_METADATA_PREFIX = "META-INF/";
+    private static final String NESTED_JAR_SUFFIX = ".jar";
+    private static final int MAX_NESTED_DEPTH = 4;
     private static final String ROOT_CLASS_NAME = "java.lang.Object";
     private static final int FLAGS = ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES;
 
@@ -73,14 +77,51 @@ public final class HostClassIndex {
         }
     }
 
+    /**
+     * 一个类由谁提供：宿主（客户端 jar 与 libraries），还是参评集里的某个制品。
+     *
+     * <p>这两者的失败含义完全不同：宿主里查不到是<b>我们索引漏了</b>；制品里查不到是<b>模组自己缺类</b>。
+     * 混成一栏，缺口就永远说不清归谁。
+     */
+    public enum SourceKind { HOST, ARTIFACT }
+
+    /**
+     * 一个索引源：标签（诊断用）、种类、路径。标签必须由调用方给，不从文件名猜——
+     * 「sodium-fabric-0.5.13+mc1.20.1.jar 属于模组 sodium」是调用方的知识，不是文件名的知识。
+     */
+    public record IndexSource(String label, SourceKind kind, Path path) {
+        public IndexSource {
+            if (label == null || label.isBlank()) {
+                throw new IllegalArgumentException("索引源标签不得为空");
+            }
+            Objects.requireNonNull(kind, "索引源种类不得为空");
+            Objects.requireNonNull(path, "索引源路径不得为空");
+        }
+
+        /** 宿主源：客户端索引 jar 或 libraries 里的 jar。 */
+        public static IndexSource host(Path jar) {
+            return new IndexSource(jar.toAbsolutePath().normalize().getFileName().toString(), SourceKind.HOST, jar);
+        }
+
+        /** 参评集里的制品源：标签是模组 id，用于把「别的制品提供」与我们自己区分开。 */
+        public static IndexSource artifact(String modId, Path jar) {
+            return new IndexSource(modId, SourceKind.ARTIFACT, jar);
+        }
+    }
+
     private final Map<String, ClassFacts> classes;
     private final Map<String, String> origins;
+    private final Map<String, SourceKind> kinds;
     private final Map<String, Set<String>> interfaces;
 
     private HostClassIndex(
-            Map<String, ClassFacts> classes, Map<String, String> origins, Map<String, Set<String>> interfaces) {
+            Map<String, ClassFacts> classes,
+            Map<String, String> origins,
+            Map<String, SourceKind> kinds,
+            Map<String, Set<String>> interfaces) {
         this.classes = Collections.unmodifiableMap(classes);
         this.origins = Collections.unmodifiableMap(origins);
+        this.kinds = Collections.unmodifiableMap(kinds);
         this.interfaces = Collections.unmodifiableMap(interfaces);
     }
 
@@ -132,26 +173,49 @@ public final class HostClassIndex {
         if (jarPaths.isEmpty()) {
             throw new IllegalArgumentException("宿主 jar 列表不得为空");
         }
+        List<IndexSource> sources = new ArrayList<>();
+        for (Path candidate : jarPaths) {
+            sources.add(IndexSource.host(candidate));
+        }
+        return ofSources(sources);
+    }
+
+    /**
+     * 从一组**带标签的**索引源建一份合并索引：宿主源与参评集里的制品源可以混在一起。
+     *
+     * <p>为什么要把别的制品并进来：iris 注 sodium、indium 注 sodium 是渲染组最常见的跨模组注入，
+     * 这些目标类<b>永远不在宿主 jar 里</b>，靠宿主索引一辈子解不到。并进来之后仍然能分清是谁提供的
+     * （{@link #kindOf}），所以「宿主漏了」与「模组缺类」不会混成一栏。
+     *
+     * <p>合并判据沿用同名类必须字节码事实完全一致：不一致就是两份不是同一代字节码，只能靠取舍合并，
+     * 而取舍会把错误埋进索引，所以抛 {@link ConflictingClassException} 并写出两个来源。
+     *
+     * <p>宿主优先：一个类同时出现在宿主源与制品源里且事实一致时，归类记 {@link SourceKind#HOST}——
+     * 「宿生提供了它」是更强的事实，不该因为制品里也有一份就降级成制品提供。
+     *
+     * <p>内嵌 jar：Fabric 的 bundle 制品（例如 {@code fabric-api}）把子模块放在
+     * {@code META-INF/jars/*.jar} 里，类不在外层 jar 的条目上。所以扫 jar 时对 {@code META-INF/jars/}
+     * 下的 {@code .jar} 条目递归进去，最多 {@value #MAX_NESTED_DEPTH} 层；超过就抛异常而不是猜一层。
+     */
+    public static HostClassIndex ofSources(List<IndexSource> sources) throws IOException {
+        Objects.requireNonNull(sources, "索引源列表不得为空");
+        if (sources.isEmpty()) {
+            throw new IllegalArgumentException("索引源列表不得为空");
+        }
         Map<String, ClassFacts> index = new TreeMap<>();
         Map<String, String> origins = new TreeMap<>();
+        Map<String, SourceKind> kinds = new TreeMap<>();
         Map<String, Set<String>> interfaces = new TreeMap<>();
-        for (Path candidate : jarPaths) {
-            Path jar = requirePath(candidate, "jarPath");
-            String origin = jar.getFileName().toString();
-            try (InputStream raw = Files.newInputStream(jar);
-                    ZipInputStream zip = new ZipInputStream(raw)) {
-                ZipEntry entry = zip.getNextEntry();
-                while (entry != null) {
-                    String name = entry.getName();
-                    if (!entry.isDirectory() && name.endsWith(CLASS_SUFFIX) && !name.startsWith(JAR_METADATA_PREFIX)) {
-                        indexClass(readEntry(zip), name, origin, index, origins, interfaces);
-                    }
-                    zip.closeEntry();
-                    entry = zip.getNextEntry();
-                }
+        for (IndexSource source : sources) {
+            Path jar = requirePath(source.path(), "source.path");
+            if (!Files.isRegularFile(jar)) {
+                throw new IllegalArgumentException("索引源不是文件: " + source.label());
+            }
+            try (InputStream raw = Files.newInputStream(jar)) {
+                indexJarStream(raw, 0, source, index, origins, kinds, interfaces);
             }
         }
-        return new HostClassIndex(index, origins, interfaces);
+        return new HostClassIndex(index, origins, kinds, interfaces);
     }
 
     /** 从宿主 classes 目录（例如 {@code build/classes/java/test}）建索引；遍历顺序不影响结果。 */
@@ -162,17 +226,18 @@ public final class HostClassIndex {
         }
         Map<String, ClassFacts> index = new TreeMap<>();
         Map<String, String> origins = new TreeMap<>();
+        Map<String, SourceKind> kinds = new TreeMap<>();
         Map<String, Set<String>> interfaces = new TreeMap<>();
-        String origin = root.getFileName().toString();
+        IndexSource source = new IndexSource(root.getFileName().toString(), SourceKind.HOST, root);
         try (Stream<Path> files = Files.walk(root)) {
             for (Path file : files.filter(Files::isRegularFile)
                     .filter(path -> path.getFileName().toString().endsWith(CLASS_SUFFIX))
                     .sorted()
                     .toList()) {
-                indexClass(Files.readAllBytes(file), relativeEntry(root, file), origin, index, origins, interfaces);
+                indexClass(Files.readAllBytes(file), relativeEntry(root, file), source, index, origins, kinds, interfaces);
             }
         }
-        return new HostClassIndex(index, origins, interfaces);
+        return new HostClassIndex(index, origins, kinds, interfaces);
     }
 
     /** 已索引的宿主类名（点分二进制名），升序。 */
@@ -225,6 +290,15 @@ public final class HostClassIndex {
     }
 
     /**
+     * 这个类是宿主提供的，还是参评集里某个制品提供的。
+     *
+     * @return 空 Optional 表示这个类不在索引里（哪个源都没有）
+     */
+    public Optional<SourceKind> kindOf(String className) {
+        return Optional.ofNullable(kinds.get(normalizeClassName(className)));
+    }
+
+    /**
      * 该类字节码里声明的直接接口（点分）。
      *
      * <p>接口是独立的一栏而不是塞进 {@link ClassFacts}：父类只有一条，接口有多条，而且注入目标经接口继承
@@ -266,12 +340,50 @@ public final class HostClassIndex {
         return Collections.unmodifiableMap(copy);
     }
 
+    /**
+     * 扫一个 jar 流：普通 class 条目建事实，{@code META-INF/jars/} 下的内嵌 jar 递归进去。
+     *
+     * <p>{@code META-INF/} 下的**类**条目依旧跳过（multi-release 变体、签名等），只有内嵌 jar 例外：
+     * 那是 Fabric bundle 的排布，子模块的类只在那儿。层数超过 {@value #MAX_NESTED_DEPTH} 直接抛，
+     * 不猜「大概就在第一层」。
+     */
+    private static void indexJarStream(
+            InputStream raw,
+            int depth,
+            IndexSource source,
+            Map<String, ClassFacts> sink,
+            Map<String, String> origins,
+            Map<String, SourceKind> kinds,
+            Map<String, Set<String>> interfaces)
+            throws IOException {
+        if (depth > MAX_NESTED_DEPTH) {
+            throw new IllegalStateException("jar 内嵌层数超过 " + MAX_NESTED_DEPTH + " 层，无法确定该走哪一层: "
+                    + source.label());
+        }
+        try (ZipInputStream zip = new ZipInputStream(raw)) {
+            ZipEntry entry = zip.getNextEntry();
+            while (entry != null) {
+                String name = entry.getName();
+                if (!entry.isDirectory() && name.startsWith(JAR_METADATA_PREFIX) && name.endsWith(NESTED_JAR_SUFFIX)) {
+                    byte[] nested = readEntry(zip);
+                    indexJarStream(
+                            new ByteArrayInputStream(nested), depth + 1, source, sink, origins, kinds, interfaces);
+                } else if (!entry.isDirectory() && name.endsWith(CLASS_SUFFIX) && !name.startsWith(JAR_METADATA_PREFIX)) {
+                    indexClass(readEntry(zip), name, source, sink, origins, kinds, interfaces);
+                }
+                zip.closeEntry();
+                entry = zip.getNextEntry();
+            }
+        }
+    }
+
     private static void indexClass(
             byte[] bytes,
             String entryName,
-            String origin,
+            IndexSource source,
             Map<String, ClassFacts> sink,
             Map<String, String> origins,
+            Map<String, SourceKind> kinds,
             Map<String, Set<String>> interfaces) {
         ClassReader reader;
         try {
@@ -289,9 +401,10 @@ public final class HostClassIndex {
         ClassFacts facts = collector.facts();
         ClassFacts previous = sink.putIfAbsent(className, facts);
         if (previous != null && !previous.equals(facts)) {
-            throw new ConflictingClassException(className, origins.get(className), origin);
+            throw new ConflictingClassException(className, origins.get(className), source.label());
         }
-        origins.putIfAbsent(className, origin);
+        origins.putIfAbsent(className, source.label());
+        kinds.merge(className, source.kind(), (existing, incoming) -> existing == SourceKind.HOST ? existing : incoming);
         Set<String> declared = interfaces.computeIfAbsent(className, key -> new TreeSet<>());
         declared.addAll(collector.interfaces());
     }

@@ -47,6 +47,15 @@ public final class UmIr {
     /** 入口点写成 {@code Class::method} 时的调用形态。 */
     public enum MethodReferenceKind { STATIC, INSTANCE }
 
+    /**
+     * {@code @Slice} 里一个 {@code @At} 的形态。
+     *
+     * <p>{@link #UNRECOGNIZED} 是**必须存在的**：注解里写了我们还不解释的 {@code @At}（新版本新加的
+     * value、第三方注入点的自定义形态），这类不能和「没写 slice」塌成同一种空值——前者要显式拒绝，
+     * 后者才是正常情形。
+     */
+    public enum SliceAtKind { INVOKE, FIELD, NEW, INSTANTIATE, CONSTANT, JUMP, UNRECOGNIZED }
+
     /** 访问放宽的方式：{@code accessible} 放宽可见性、{@code extendable} 允许继承、{@code mutable} 允许改写 final。 */
     public enum AccessModifier { ACCESSIBLE, EXTENDABLE, MUTABLE }
 
@@ -179,12 +188,68 @@ public final class UmIr {
         }
     }
 
-    public record InjectionTarget(String targetClass, String member, InjectionStrategy strategy, Origin origin) {
+    /**
+     * 一个 {@code @At}：{@code kind} 决定怎么找落点，{@code target} 是那个落点的成员（{@code INVOKE}/{@code FIELD}
+     * 时用），{@code ordinal} 是在同名候选里取第几个（没写时为 {@code -1}，表示按注解缺省），{@code args}
+     * 承载 {@code CONSTANT} 这类需要额外参数看形态。
+     */
+    public record SliceAt(SliceAtKind kind, String target, int ordinal, List<String> args) {
+        public SliceAt {
+            Objects.requireNonNull(kind, "slice.at.kind");
+            args = List.copyOf(Objects.requireNonNull(args, "slice.at.args"));
+            if (kind == SliceAtKind.UNRECOGNIZED) {
+                requireText(target, "slice.at.target");
+            }
+            if (ordinal < -1) {
+                throw new IllegalArgumentException("slice.at.ordinal 不得小于 -1（-1 表示没写）: " + ordinal);
+            }
+        }
+
+        /** 只要形态、不关心 arg 的便捷构造。 */
+        public SliceAt(SliceAtKind kind, String target, int ordinal) {
+            this(kind, target, ordinal, List.of());
+        }
+    }
+
+    /**
+     * {@code @Slice}：注入落点的窗口，由起止两个 {@code @At} 界定。
+     *
+     * <p><b>「没写 slice」与「写了但不认」是两件事</b>：前者是 {@code InjectionTarget.slice() == null}，
+     * 正常情形；后者是这里的某个 {@link SliceAt#kind()} 为 {@link SliceAtKind#UNRECOGNIZED}，
+     * 调用方必须据此显式拒绝（能力缺口），不许当成没写而按全方法注入——那会注到错误的位置。
+     */
+    public record Slice(SliceAt from, SliceAt to) {
+        public Slice {
+            if (from == null && to == null) {
+                throw new IllegalArgumentException("slice 至少要有 from 或 to；两者都没有就是没写 slice，用 null 表示");
+            }
+        }
+
+        /** 是否含我们不解释的 {@code @At} 形态：调用方据此拒绝，不许当没写。 */
+        public boolean hasUnrecognized() {
+            return (from != null && from.kind() == SliceAtKind.UNRECOGNIZED)
+                    || (to != null && to.kind() == SliceAtKind.UNRECOGNIZED);
+        }
+    }
+
+    /**
+     * 一个注入目标。
+     *
+     * @param slice {@code @Slice} 窗口；为 null 表示没写 slice（按注解缺省全方法范围）。
+     *              写了但含不解释的 {@code @At} 形态时非空且 {@link Slice#hasUnrecognized()} 为真，调用方必须拒绝
+     */
+    public record InjectionTarget(
+            String targetClass, String member, InjectionStrategy strategy, Origin origin, Slice slice) {
         public InjectionTarget {
             requireText(targetClass, "injectionTarget.targetClass");
             requireText(member, "injectionTarget.member");
             Objects.requireNonNull(strategy, "injectionTarget.strategy");
             Objects.requireNonNull(origin, "injectionTarget.origin");
+        }
+
+        /** 不带 {@code @Slice} 的便捷构造。 */
+        public InjectionTarget(String targetClass, String member, InjectionStrategy strategy, Origin origin) {
+            this(targetClass, member, strategy, origin, null);
         }
     }
 

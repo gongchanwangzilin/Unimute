@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.95",
+  "frozenVersion" : "1.2.96",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
-  "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
+  "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "契约冻结重算：新增 0 变更 2 移除 0——contracts/version-identity.json、contracts/clauses.json，涉及 CLS-028",
-    "added" : [ ],
-    "changed" : [ "contracts/clauses.json（a448f54c49a856ed17750d98ab3ed2c30c9dc1efd97bb627bb0590e4d986d0b2 → c54dddea6782ec0ac84d2a66120aa6f0162341f2bc8520cb1bd5a1fca9b2a43a）", "src/test/java/dev/unimute/contract/VersionIdentityTableTest.java（db4ac97552676889a56cd2179be6e3a04bca6fa4027e67e01fd4f1267ff4cb5b → b6005ded720d3f5fec89d5bc9dde9052917437f8b4e91a5ee067f4ec56173f98）" ],
+    "reason" : "契约冻结重算：新增 1 变更 1 移除 0——contracts/version-identity.json、src/main/java/dev/unimute/contract/ContractFreezer.java，涉及 CLS-028",
+    "added" : [ "contracts/version-identity.json" ],
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java（94aa8e75d40a53a51fb69098614ea25b105c03af9364824b56ec27566af1ed07 → f865776469ebde3ca14824978761694efbec06b62406c79418a1559884c94eb7）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -388,6 +388,11 @@
     "added" : [ ],
     "changed" : [ "contracts/clauses.json（a448f54c49a856ed17750d98ab3ed2c30c9dc1efd97bb627bb0590e4d986d0b2 → c54dddea6782ec0ac84d2a66120aa6f0162341f2bc8520cb1bd5a1fca9b2a43a）", "src/test/java/dev/unimute/contract/VersionIdentityTableTest.java（db4ac97552676889a56cd2179be6e3a04bca6fa4027e67e01fd4f1267ff4cb5b → b6005ded720d3f5fec89d5bc9dde9052917437f8b4e91a5ee067f4ec56173f98）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "契约冻结重算：新增 1 变更 1 移除 0——contracts/version-identity.json、src/main/java/dev/unimute/contract/ContractFreezer.java，涉及 CLS-028",
+    "added" : [ "contracts/version-identity.json" ],
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java（94aa8e75d40a53a51fb69098614ea25b105c03af9364824b56ec27566af1ed07 → f865776469ebde3ca14824978761694efbec06b62406c79418a1559884c94eb7）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -566,6 +571,9 @@
     "path" : "contracts/verification-commands.json",
     "sha256" : "1685ed20bb9dc06c4133f3edce9dfd54bfc99a295b53ecb06991b11fd6f1394c"
   }, {
+    "path" : "contracts/version-identity.json",
+    "sha256" : "184103243706e859b66753cd006f9742c59ba83bc82b90182863d841b05e4740"
+  }, {
     "path" : "records/round1/monitoring-1001.json",
     "sha256" : "a123e33e2fd9a0a381d2071572a269c6818f751640ec22bd8d3e258004f3b6c1"
   }, {
@@ -690,7 +698,7 @@
     "sha256" : "1106906f5f361df33739faf90912feee262a9a84af38fa3bca679d0c26004737"
   }, {
     "path" : "src/main/java/dev/unimute/contract/ContractFreezer.java",
-    "sha256" : "94aa8e75d40a53a51fb69098614ea25b105c03af9364824b56ec27566af1ed07"
+    "sha256" : "f865776469ebde3ca14824978761694efbec06b62406c79418a1559884c94eb7"
   }, {
     "path" : "src/main/java/dev/unimute/contract/ContractFreezerMain.java",
     "sha256" : "c201a22dd3aca490b7ebdad8a15d29d608083740d3a92648b654b49c640e7cec"

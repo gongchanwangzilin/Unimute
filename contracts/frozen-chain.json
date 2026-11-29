@@ -686,5 +686,15 @@
     "parentCommit" : "960bf9d989870b930261867b1c76274455e34963",
     "changed" : [ "contracts/clauses.json", "src/test/java/dev/unimute/contract/VersionIdentityTableTest.java" ],
     "reason" : "契约冻结重算：新增 0 变更 2 移除 0——contracts/version-identity.json、contracts/clauses.json，涉及 CLS-028"
+  }, {
+    "seq" : 69,
+    "version" : "1.2.96",
+    "manifestSha256" : "e24b81c941aa54d2fc3108bbce57119533b77d60281c969dc66ce518996d824e",
+    "anchorSha256" : "564907cec27ab1bdb3cf1ed9f393eb306cf1f4b2ac6387048b769614b1d5c16b",
+    "previousEntrySha256" : "534129d0fd46caae2104d521d6198f4942641991747f0a868de8a76b7de572df",
+    "commit" : "96ebce24c2f4cba05b7da97e95bb5e80c8e2543a",
+    "parentCommit" : "5d2747aa7c5e2d6a28d4dfceb5968683e308a703",
+    "changed" : [ "contracts/version-identity.json", "src/main/java/dev/unimute/contract/ContractFreezer.java" ],
+    "reason" : "契约冻结重算：新增 1 变更 1 移除 0——contracts/version-identity.json、src/main/java/dev/unimute/contract/ContractFreezer.java，涉及 CLS-028"
   } ]
 }

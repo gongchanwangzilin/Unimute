@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "8c1099eed15c52500bac50b66020b2b847c92b6584b0b71d2eb3f47f440060ae",
+  "sha256" : "e24b81c941aa54d2fc3108bbce57119533b77d60281c969dc66ce518996d824e",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "契约冻结重算：新增 0 变更 2 移除 0——contracts/version-identity.json、contracts/clauses.json，涉及 CLS-028",
-  "chainVersion" : "1.2.95"
+  "lastChangeReason" : "契约冻结重算：新增 1 变更 1 移除 0——contracts/version-identity.json、src/main/java/dev/unimute/contract/ContractFreezer.java，涉及 CLS-028",
+  "chainVersion" : "1.2.96"
 }

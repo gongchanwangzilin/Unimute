@@ -1332,5 +1332,15 @@
     "parentCommit" : "9c14aa385480691cb350d37f22e5b81b045a4da4",
     "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
     "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 的缺口清单与插槽族加入 REFMAP_DECLARED_BUT_ABSENT、MIXIN_TARGET_NAME_NOT_PROJECTED、UNIQUE_CLASS_LEVEL_UNSUPPORTED、NESTED_LIBRARY_SKIPPED；依据 CLS-011、CLS-004"
+  }, {
+    "seq" : 133,
+    "version" : "1.2.160",
+    "manifestSha256" : "30acc1c7f59d0674293489e2ea9473eae2bf7c57b383f8bba5d9a95c3101e1cf",
+    "anchorSha256" : "c18d699f7eb9fb1dd734fc921b465b02ac132f7e398228f519ac4e12c2ae0a50",
+    "previousEntrySha256" : "236e57c04e9328cbda166e49b940760205fe31c53160c3c575ce1933a87f9207",
+    "commit" : "923be7c452de4bb2452c0eb15854eb318de5bbed",
+    "parentCommit" : "e5fa02150008c6a31afc367ec7be9205d79563a0",
+    "changed" : [ "src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java", "src/test/java/dev/unimute/inject/InjectConstantPointEngineTest.java", "src/test/java/dev/unimute/inject/arg/ArgSelectorGapTest.java", "src/test/java/dev/unimute/inject/arg/ModifyArgsIndexTest.java", "src/test/java/dev/unimute/inject/arg/ModifyVariableConstantTest.java", "src/test/java/dev/unimute/preflight/host/ClassCoverageTest.java", "src/test/java/dev/unimute/preflight/host/CoverageRequiresArtifactTableTest.java", "src/test/java/dev/unimute/preflight/host/CrossArtifactTargetTest.java", "src/test/java/dev/unimute/preflight/host/HostClassBoundaryTest.java", "src/test/java/dev/unimute/preflight/host/MappingProfileClientMappingsTest.java", "src/test/java/dev/unimute/preflight/host/MappingProfileTest.java", "src/test/java/dev/unimute/preflight/host/MappingProfileUnmappedTest.java", "src/test/java/dev/unimute/preflight/selector/SelectorDescriptorOriginTest.java" ],
+    "reason" : "新增 10 项、变更 3 项、移除 0 项——src/test/java/dev/unimute/preflight/host/ClassCoverageTest.java 四处判定翻转（COMPLETE→INCOMPLETE、provenance none→present、libs -→?）、src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java 与 src/test/java/dev/unimute/preflight/host/MappingProfileTest.java 随层分支更新；新增 InjectConstantPointEngineTest、ArgSelectorGapTest、ModifyArgsIndexTest、ModifyVariableConstantTest、CoverageRequiresArtifactTableTest、CrossArtifactTargetTest、HostClassBoundaryTest、MappingProfileClientMappingsTest、MappingProfileUnmappedTest、SelectorDescriptorOriginTest；依据 CLS-004"
   } ]
 }

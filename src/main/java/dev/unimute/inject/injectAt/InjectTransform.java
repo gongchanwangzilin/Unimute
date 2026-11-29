@@ -7,6 +7,7 @@ import dev.unimute.inject.InjectionPoint;
 import dev.unimute.inject.arg.ArgAt;
 import dev.unimute.inject.arg.Slice;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -48,7 +49,7 @@ import org.objectweb.asm.Opcodes;
 public final class InjectTransform {
     private static final String CALLBACK_INFO =
             "org/spongepowered/asm/mixin/injection/callback/CallbackInfo";
-    private static final String CANCELLABLE_HANDLER = "(L" + CALLBACK_INFO + ";)V";
+    private static final Type CALLBACK_INFO_TYPE = Type.getObjectType(CALLBACK_INFO);
 
 
     private InjectTransform() {}
@@ -83,7 +84,8 @@ public final class InjectTransform {
         for (PlannedSite site : planned) {
             byMember.computeIfAbsent(site.site().member(), unused -> new ArrayList<>()).add(site);
         }
-        boolean needsFrames = planned.stream().anyMatch(PlannedSite::cancellable);
+        boolean needsFrames = planned.stream()
+                .anyMatch(site -> site.callbackInfo() || site.capture() || site.cancellable());
         Map<String, Integer> locals = needsFrames ? maxLocalsOf(reader) : Map.of();
         ClassWriter writer = needsFrames ? new FrameComputingWriter() : new ClassWriter(0);
         try {
@@ -153,26 +155,21 @@ public final class InjectTransform {
                             + "改静态处理器或把注入点换成 RETURN（构造器里 this 已就绪）"));
             return;
         }
-        if (plan.cancellable()) {
-            if (!CANCELLABLE_HANDLER.equals(handler.descriptor())) {
-                sink.add(refuse(plan, TransformRejectionCode.INJECT_HANDLER_SHAPE_UNSUPPORTED,
-                        "cancellable 的处理器 " + plan.handler() + " 形状必须是 void(" + CALLBACK_INFO
-                                + ")；实际是 " + handler.descriptor()
-                                + "。短路要靠 CallbackInfo 实例，别的形状拿不到它"));
-                return;
-            }
-            if (!Type.getReturnType(plan.targetDescriptor()).equals(Type.VOID_TYPE)) {
-                sink.add(refuse(plan, TransformRejectionCode.CANCELLABLE_RETURN_VALUE_UNSUPPORTED,
-                        "cancellable 落在有返回值的方法 " + plan.targetSelector()
-                                + " 上：短路必须返回 CallbackInfoReturnable 的值，那条路径本变换器还没实现"));
-                return;
-            }
-        } else if (!"()V".equals(handler.descriptor())) {
-            sink.add(refuse(plan, TransformRejectionCode.INJECT_HANDLER_SHAPE_UNSUPPORTED,
-                    "v1 只把无参 void 处理器写进注入点，处理器 " + plan.handler()
-                            + " 的描述符是 " + handler.descriptor() + "；搬运参数或返回值不在本变换器能力内"));
+        Shape shape = shapeOf(plan, handler, at);
+        if (shape.rejection().isPresent()) {
+            sink.add(shape.rejection().get());
             return;
         }
+        boolean callbackInfo = shape.callbackInfo();
+        boolean capture = shape.capture();
+        Type[] targetArgs = Type.getArgumentTypes(plan.targetDescriptor());
+        if (plan.cancellable() && !Type.getReturnType(plan.targetDescriptor()).equals(Type.VOID_TYPE)) {
+            sink.add(refuse(plan, TransformRejectionCode.CANCELLABLE_RETURN_VALUE_UNSUPPORTED,
+                    "cancellable 落在有返回值的方法 " + plan.targetSelector()
+                            + " 上：短路必须返回 CallbackInfoReturnable 的值，那条路径本变换器还没实现"));
+            return;
+        }
+
         InstructionRange.Result range = InstructionRange.resolve(facts, plan.slice());
         if (range instanceof InstructionRange.Result.Failed failed) {
             sink.add(refuse(plan, codeOf(failed.problem()), failed.detail()));
@@ -205,8 +202,72 @@ public final class InjectTransform {
             planned.add(new PlannedSite(
                     new TransformSite(InjectionKind.INJECT, at.kind(), plan.targetClass(), plan.targetSelector(),
                             at.target(), ordinal, window.selection()),
-                    handler, instruction.index(), plan.cancellable()));
+                    handler, instruction.index(), callbackInfo, capture, targetArgs, facts.isStatic(),
+                            plan.cancellable()));
         }
+    }
+
+    /** 处理器形状的判定结果：要不要 ci、要不要捕获目标形参、或者为什么拒。 */
+    private record Shape(boolean callbackInfo, boolean capture, Optional<TransformRejection> rejection) {}
+
+    /**
+     * 结构化判定处理器形状：返回值必须是 void、最后一个形参是 {@code CallbackInfo}（要的话）、
+     * 其余形参与目标方法逐位相等。**不做描述符字符串拼接比较**——那种判据会在垫片换名、
+     * 或同一类型被不同方式引用时悄悄失效，而失效的表现是"处理器形状不支持"，看起来像模组的错。
+     */
+    private static Shape shapeOf(InjectionPlan plan, HandlerMethod handler, InjectionPoint at) {
+        Type returnType = Type.getReturnType(handler.descriptor());
+        if (!returnType.equals(Type.VOID_TYPE)) {
+            return reject(plan, "处理器 " + plan.handler() + " 的返回值是 " + returnType.getClassName()
+                    + "；@Inject 处理器必须是 void");
+        }
+        Type[] declared = Type.getArgumentTypes(handler.descriptor());
+        boolean callbackInfo = declared.length > 0
+                && CALLBACK_INFO_TYPE.equals(declared[declared.length - 1]);
+        if (!callbackInfo && declared.length > 0) {
+            return reject(plan, "处理器 " + plan.handler() + " 的最后一个形参是 "
+                    + declared[declared.length - 1].getClassName()
+                    + "，不是 CallbackInfo；支持 ()V、(CallbackInfo)V、(目标形参…, CallbackInfo)V 三种");
+        }
+        if (plan.cancellable() && !callbackInfo) {
+            return reject(plan, "cancellable 的处理器 " + plan.handler()
+                    + " 必须接收 CallbackInfo：短路要靠那个实例读状态");
+        }
+        Type[] captured = callbackInfo && declared.length > 1
+                ? Arrays.copyOf(declared, declared.length - 1)
+                : new Type[0];
+        if (captured.length == 0) {
+            return new Shape(callbackInfo, false, Optional.empty());
+        }
+        Type[] targetArgs = Type.getArgumentTypes(plan.targetDescriptor());
+        if (captured.length != targetArgs.length) {
+            return mismatch(plan, "处理器 " + plan.handler() + " 捕获 " + captured.length + " 个目标形参，"
+                    + "目标方法 " + plan.targetSelector() + " 有 " + targetArgs.length + " 个");
+        }
+        for (int i = 0; i < targetArgs.length; i++) {
+            if (!captured[i].equals(targetArgs[i])) {
+                return mismatch(plan, "处理器 " + plan.handler() + " 捕获的第 " + (i + 1) + " 个形参是 "
+                        + captured[i].getClassName() + "，目标方法 " + plan.targetSelector()
+                        + " 的对应形参是 " + targetArgs[i].getClassName() + "；Mixin 语义要求逐位相等");
+            }
+        }
+        if (at.kind() != AtKind.HEAD && at.kind() != AtKind.RETURN && at.kind() != AtKind.TAIL) {
+            return new Shape(true, true, Optional.of(refuse(plan,
+                    TransformRejectionCode.INJECT_CAPTURE_AT_NON_ENTRY_UNSUPPORTED,
+                    "形参捕获落在 " + at.kind() + " 注入点上：那一刻目标形参还在操作数栈里、不在局部变量槽，"
+                            + "本变换器只支持 HEAD/RETURN/TAIL 的形参捕获")));
+        }
+        return new Shape(true, true, Optional.empty());
+    }
+
+    private static Shape reject(InjectionPlan plan, String reason) {
+        return new Shape(false, false, Optional.of(
+                refuse(plan, TransformRejectionCode.INJECT_HANDLER_SHAPE_UNSUPPORTED, reason)));
+    }
+
+    private static Shape mismatch(InjectionPlan plan, String reason) {
+        return new Shape(false, false, Optional.of(
+                refuse(plan, TransformRejectionCode.INJECT_HANDLER_PARAMETERS_MISMATCH, reason)));
     }
 
     /** slice 求值失败的原因对应的拒绝码：三种原因不许并成一条，否则"不知道是哪一段"会被记成"匹配不到"。 */
@@ -425,9 +486,22 @@ public final class InjectTransform {
                 code, plan.targetClass(), plan.targetSelector(), plan.handler(), reason);
     }
 
-    /** 一处已判定可写的插入：写入点记录 + 处理器 + 目标指令的绝对序号 + 是否需要 CallbackInfo 短路。 */
+    /**
+     * 一处已判定可写的插入：写入点记录 + 处理器 + 目标指令的绝对序号 + 是否要把 {@code CallbackInfo}
+     * 传进去 + 是否按 {@code isCancelled()} 短路。
+     *
+     * <p>两件事分开：真实模组的处理器绝大多数要 ci（哪怕不取消，也要读 {@code getReturnValue()} 之类），
+     * 而只有 {@code cancellable=true} 才需要短路。把"要 ci"当成"要短路"会让一大批注入被误拒。
+     */
     private record PlannedSite(
-            TransformSite site, HandlerMethod handler, int instructionIndex, boolean cancellable) {}
+            TransformSite site,
+            HandlerMethod handler,
+            int instructionIndex,
+            boolean callbackInfo,
+            boolean capture,
+            Type[] targetArgs,
+            boolean targetIsStatic,
+            boolean cancellable) {}
 
     /** 只给已判定要改的方法挂上插入器，其余方法原样透传。 */
     private static final class InjectingClassVisitor extends ClassVisitor {
@@ -487,8 +561,8 @@ public final class InjectTransform {
             List<PlannedSite> sites = byIndex.get(index);
             if (sites != null) {
                 for (PlannedSite site : sites) {
-                    if (site.cancellable()) {
-                        emitCancellable(site);
+                    if (site.callbackInfo() || site.cancellable()) {
+                        emitWithCallbackInfo(site);
                     } else {
                         site.handler().emitInvocation(mv);
                     }
@@ -498,29 +572,45 @@ public final class InjectTransform {
         }
 
         /**
-         * 写一段能真短路的注入：造 {@code CallbackInfo(method, true)} → 调处理器 → 按
+         * 造 {@code CallbackInfo(method, cancellable)} → 调处理器；{@code cancellable} 为真时再按
          * {@code isCancelled()} 决定要不要立刻 {@code RETURN}。
          *
          * <p>这段代码新增了局部变量槽与跳转目标，原有 {@code StackMapTable} 不再成立，所以整类改由
          * {@link FrameComputingWriter} 重算栈帧；{@code ci} 放在原 {@code max_locals} 之后，不与任何原局部变量争槽。
          */
-        private void emitCancellable(PlannedSite site) {
+        /** 把目标方法的形参按局部变量槽顺序压回栈：HEAD/RETURN/TAIL 时它们就在槽里（实例方法从 1 开始）。 */
+        private void loadTargetArguments(Type[] args, boolean targetIsStatic) {
+            int slot = targetIsStatic ? 0 : 1;
+            for (Type arg : args) {
+                mv.visitVarInsn(arg.getOpcode(Opcodes.ILOAD), slot);
+                slot += arg.getSize();
+            }
+        }
+
+        private void emitWithCallbackInfo(PlannedSite site) {
             HandlerMethod handler = site.handler();
             mv.visitTypeInsn(Opcodes.NEW, CALLBACK_INFO);
             mv.visitInsn(Opcodes.DUP);
             mv.visitLdcInsn(site.site().member());
-            mv.visitInsn(Opcodes.ICONST_1);
+            mv.visitInsn(site.cancellable() ? Opcodes.ICONST_1 : Opcodes.ICONST_0);
             mv.visitMethodInsn(Opcodes.INVOKESPECIAL, CALLBACK_INFO, "<init>", "(Ljava/lang/String;Z)V", false);
             mv.visitVarInsn(Opcodes.ASTORE, ciSlot);
+            if (!handler.isStatic()) {
+                mv.visitVarInsn(Opcodes.ALOAD, 0);
+            }
+            if (site.capture()) {
+                loadTargetArguments(site.targetArgs(), site.targetIsStatic());
+            }
+            mv.visitVarInsn(Opcodes.ALOAD, ciSlot);
             if (handler.isStatic()) {
-                mv.visitVarInsn(Opcodes.ALOAD, ciSlot);
                 mv.visitMethodInsn(Opcodes.INVOKESTATIC, handler.owner(), handler.name(),
                         handler.descriptor(), handler.ownerIsInterface());
             } else {
-                mv.visitVarInsn(Opcodes.ALOAD, 0);
-                mv.visitVarInsn(Opcodes.ALOAD, ciSlot);
                 mv.visitMethodInsn(Opcodes.INVOKESPECIAL, handler.owner(), handler.name(),
                         handler.descriptor(), false);
+            }
+            if (!site.cancellable()) {
+                return;
             }
             Label continueLabel = new Label();
             mv.visitVarInsn(Opcodes.ALOAD, ciSlot);

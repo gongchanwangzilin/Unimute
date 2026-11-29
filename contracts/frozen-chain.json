@@ -936,5 +936,15 @@
     "parentCommit" : "6438e10b1b35e5acfdbd907134852c6ba0aaa817",
     "changed" : [ "src/test/java/dev/unimute/failure/LoadReportSupersededTest.java" ],
     "reason" : "契约冻结重算：LoadReport 新增 SUPERSEDED 状态与两条用例；新增 1 变更 0 移除 0——src/test/java/dev/unimute/failure/LoadReportSupersededTest.java，涉及 CLS-005"
+  }, {
+    "seq" : 94,
+    "version" : "1.2.121",
+    "manifestSha256" : "f4466333359e682f9da56c71deb3af37b99b4ddbe284a17de5558fb4961c62d5",
+    "anchorSha256" : "5ac007b2f2cdd88e64140af9f544639de77bdce1d5b75e7488a09aa7da1480c0",
+    "previousEntrySha256" : "d6e37889faf3e7293960ef7c4928398cf378457a12ba1e3055c43654ca3db940",
+    "commit" : "f01a2fc0af5436f8825922be0abe28d92a895d70",
+    "parentCommit" : "7e8283d11fedd94ff891e6104da7b80a48818151",
+    "changed" : [ "src/test/java/dev/unimute/failure/AttributionTableTest.java" ],
+    "reason" : "契约冻结重算：登记 UNMAPPED_DECLARATIONS 归因并加键集合自检；新增 0 变更 1 移除 0——src/test/java/dev/unimute/failure/AttributionTableTest.java，涉及 CLS-006"
   } ]
 }

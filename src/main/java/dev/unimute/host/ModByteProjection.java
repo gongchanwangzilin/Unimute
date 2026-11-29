@@ -62,6 +62,15 @@ final class ModByteProjection {
     /** 模组字节需要命名投影、而本次启动没有可用的映射表。加载器缺口：我们没给，不是模组写错。 */
     static final String MOD_MAPPINGS_ABSENT = "MOD_MAPPINGS_ABSENT";
 
+    /**
+     * 投影之后字节里**还剩官方名**：表里没有那一类，名字只能原样留着。
+     *
+     * <p>这是我们的债（表是我们产出的），不是模组写错；默认继续加载，但必须留痕——
+     * 没有这一行，它会在运行期表现成 {@code NoClassDefFoundError: net/minecraft/…}，
+     * 报错指向模组，而手机上（玩家眼里）就是「这个模组坏了」。
+     */
+    static final String MOD_CLASS_NOT_PROJECTED = "MOD_CLASS_NOT_PROJECTED";
+
     /** 映射表位置：系统属性优先，其次环境变量（L6 两条都通）。两个都没给就当作「本次启动不带表」。 */
     static final String SETTING_PROPERTY = "unimute.modMappings";
 
@@ -127,7 +136,7 @@ final class ModByteProjection {
             return classBytes;
         }
         ModByteProjection projection = ready.get();
-        return projection.projectCached(classBytes, binaryName);
+        return projection.projectCached(classBytes, binaryName, modId);
     }
 
     /** 已加载的表是否可用（台账与自检用；不触发文件读取）。 */
@@ -145,16 +154,31 @@ final class ModByteProjection {
         return "tables=" + tables.size() + " classes=" + classes + " members=" + members;
     }
 
-    private byte[] projectCached(byte[] classBytes, String binaryName) {
-        return projected.computeIfAbsent(binaryName, name -> project(classBytes));
+    private byte[] projectCached(byte[] classBytes, String binaryName, String modId) {
+        return projected.computeIfAbsent(binaryName, name -> projectBytes(classBytes, binaryName, modId));
     }
 
-    private byte[] project(byte[] classBytes) {
+    private byte[] projectBytes(byte[] classBytes, String binaryName, String modId) {
         ClassReader reader = new ClassReader(classBytes);
         ClassWriter writer = new ClassWriter(0);
         reader.accept(new ClassRemapper(writer, new OfficialNames(tables, srgMethods, srgFields)), 0);
-        return writer.toByteArray();
+        byte[] projectedBytes = writer.toByteArray();
+        // 投影之后再问一次「还有没有官方名」：表里没有那一类时，名字只能原样留着。
+        // 不许静默：那一步留痕，否则运行期它是 NoClassDefFoundError，而报错指着模组。
+        Optional<String> leftover = firstOfficialName(projectedBytes);
+        if (leftover.isPresent()) {
+            String key = modId + "|" + leftover.get();
+            if (reportedLeftovers.add(key)) {
+                HostBridge.recordGap(MOD_CLASS_NOT_PROJECTED,
+                        "模组 " + modId + " 的类 " + binaryName + " 引用的 " + leftover.get()
+                                + " 在本次映射表里没有对照，字节里保持官方名；本条按「制品+类」聚合，只报一次");
+            }
+        }
+        return projectedBytes;
     }
+
+    /** 已经报过的「制品 + 官方名」：同一件事只占用一行，不按类刷屏。 */
+    private final java.util.Set<String> reportedLeftovers = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     // ---- 加载 ----
 

@@ -328,6 +328,8 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
         byte[] bytecode = RegistryCallRedirect.mentionsVanillaRegister(projected)
                 ? RegistryCallRedirect.rewrite(projected)
                 : projected;
+        // 重映射之后、写出去之前过一遍校验：这是我们自己改写的字节，坏了是我们的账。
+        WrittenBytecodeVerification.requireValid(name, bytecode);
         return defineClass(name, bytecode, 0, bytecode.length);
     }
 

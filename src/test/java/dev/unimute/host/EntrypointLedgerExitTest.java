@@ -19,7 +19,7 @@ class EntrypointLedgerExitTest {
     @Test
     void deferredLedgerGoesToTheSuppliedConsumer() {
         List<String> lines = new ArrayList<>();
-        HostRunner.PendingEntrypoints pending = HostRunner.deferEntrypoints(
+        PendingEntrypoints pending = HostRunner.deferEntrypoints(
                 List.of(), Map.of(), new EntrypointInvoker(new NoArguments()), lines::add);
 
         assertTrue(pending.executed().isEmpty(), "没有模组就没有执行记录");

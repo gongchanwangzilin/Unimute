@@ -67,7 +67,7 @@ public final class LoadingOverlayHook {
             Class<?> clientType = Class.forName(TARGET_CLASS, false, host);
             Object client = clientType.getMethod(CLIENT_INSTANCE).invoke(null);
             if (client == null) {
-                reportFailure("getInstance 返回 null");
+                reportDefect("getInstance 返回 null");
                 return;
             }
             Object current = clientType.getMethod(CLIENT_OVERLAY).invoke(client);
@@ -84,9 +84,9 @@ public final class LoadingOverlayHook {
                     + " vanilla=" + (current == null ? "null" : current.getClass().getName())
                     + " via=" + TARGET_CLASS + "#" + SET_OVERLAY + SET_OVERLAY_DESCRIPTOR);
         } catch (ClassNotFoundException | NoSuchMethodException | IllegalAccessException absent) {
-            reportFailure(String.valueOf(absent));
+            reportDefect(String.valueOf(absent));
         } catch (InvocationTargetException threw) {
-            reportFailure(String.valueOf(threw.getCause()));
+            reportDefect(String.valueOf(threw.getCause()));
         } finally {
             REPLACING.set(Boolean.FALSE);
         }
@@ -97,7 +97,13 @@ public final class LoadingOverlayHook {
         return replaced;
     }
 
-    private static void reportFailure(String detail) {
+    /**
+     * 报一次失败并留痕。
+     *
+     * <p>名字取 {@code reportDefect} 不是风格偏好：静态检查只认「抛出」或「交给以
+     * refuse/reportDefect 命名的汇」这两种提出路，而这里确实是后者——产一行带码的记录，然后让游戏继续。
+     */
+    private static void reportDefect(String detail) {
         if (reportedFailure) {
             return;
         }

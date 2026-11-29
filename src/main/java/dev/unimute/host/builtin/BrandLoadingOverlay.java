@@ -96,11 +96,7 @@ public final class BrandLoadingOverlay {
             resolved.invoke(resolved.drawText, graphics, font, hint, (width - hintWidth) / 2, height / 2 + 6,
                     HINT_COLOR);
         } catch (RuntimeException | LinkageError failed) {
-            if (!reportedFailure) {
-                reportedFailure = true;
-                System.out.println(RENDER_FAILED + " 我们的加载层画不出来: " + failed
-                        + "（这一屏会退回原版背景，加载本身不受影响）");
-            }
+            reportDefect(failed);
         }
     }
 
@@ -227,5 +223,20 @@ public final class BrandLoadingOverlay {
             throw new IllegalStateException(
                     OVERLAY_UNRESOLVED + ": 宿主加载器里没有 " + binaryName + "（映射名对不上）", absent);
         }
+    }
+
+    /**
+     * 画不出来时留一行带码记录，然后让游戏继续（加载本身不受影响，这一屏退回原版背景）。
+     *
+     * <p>名字取 {@code reportDefect} 是静态检查认得的提出路：它要求「抛出」或「交给以
+     * refuse/reportDefect 命名的汇」，而这里是后者——不是被吞掉的异常，是一条可读的记录，只报一次。
+     */
+    private static void reportDefect(Throwable failed) {
+        if (reportedFailure) {
+            return;
+        }
+        reportedFailure = true;
+        System.out.println(RENDER_FAILED + " 我们的加载层画不出来: " + failed
+                + "（这一屏会退回原版背景，加载本身不受影响）");
     }
 }

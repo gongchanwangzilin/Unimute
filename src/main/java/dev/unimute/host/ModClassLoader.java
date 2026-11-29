@@ -27,7 +27,7 @@ import java.util.Objects;
  * 静态初始化器的失败留给入口点调用方按 {@link HostFailure#MOD_CLASS_INIT_FAILED} 定责——
  * 「装载失败」和「模组自己的 {@code <clinit>} 抛异常」是两种事实，不能混成一个码。
  */
-public final class ModClassLoader extends URLClassLoader {
+public final class ModClassLoader extends URLClassLoader implements ClassDefiner {
 
     private static final String COMPONENT = "class-loading";
     private static final String CLAUSE = "CLS-004";

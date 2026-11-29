@@ -23,9 +23,6 @@ import org.objectweb.asm.Opcodes;
                 + "不是要上报的失败；定义失败会抛 LinkageError 由调用方按装配故障处理，因此这里不产生拒绝记录")
 public final class FabricCompat {
 
-    /** 已经定义过的垫片类型（内部名）：同名类在同一加载器里只能定义一次。 */
-    private static final java.util.Set<String> DEFINED = new java.util.HashSet<>();
-
     private static final String MOD_INITIALIZER = "net/fabricmc/api/ModInitializer";
     private static final String CLIENT_MOD_INITIALIZER = "net/fabricmc/api/ClientModInitializer";
     private static final String PRE_LAUNCH_ENTRYPOINT = "net/fabricmc/loader/api/entrypoint/PreLaunchEntrypoint";
@@ -43,7 +40,7 @@ public final class FabricCompat {
      *
      * @return 实际定义的类数
      */
-    public static int install(HostClassLoader loader) {
+    public static int install(ClassDefiner loader) {
         int defined = 0;
         defined += install(loader, MOD_INITIALIZER, entrypointInterface(MOD_INITIALIZER, "onInitialize"));
         defined += install(
@@ -55,12 +52,8 @@ public final class FabricCompat {
         return defined;
     }
 
-    private static int install(HostClassLoader loader, String internalName, byte[] bytecode) {
-        // 同一个加载器里同名类只能定义一次；用本类的记账判断，而不是「试着装载再吞掉 ClassNotFoundException」——
-        // 探测缺席写成 catch 会把「该有却没有」和「本来就没有」混成一条静默路径。
-        if (!DEFINED.add(internalName)) {
-            return 0;
-        }
+    private static int install(ClassDefiner loader, String internalName, byte[] bytecode) {
+        // 同名类已定义时 define 返回已加载的那个，因此重复安装是幂等的，不需要「试装载再看是否缺席」。
         loader.define(internalName.replace('/', '.'), bytecode);
         return 1;
     }

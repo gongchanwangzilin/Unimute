@@ -70,6 +70,17 @@ public final class ModsButton {
     /** 屏幕高度字段（{@code class_437#field_22790}），固定带要靠它算底边。 */
     private static final String SCREEN_HEIGHT_FIELD = "field_22790";
 
+    /**
+     * 读不到屏高时固定带用的兜底高（GUI 坐标）。
+     *
+     * <p>它是一个**常量**，不是任何窗口尺寸的换算：只有「锚点分不平」且「屏高成员读不到」两件事同时发生时才会用到，
+     * 真机两样都在，一律走实测。日志里 {@code height=default} 就是这一档的自证，读的人不必猜这次用的是哪个。
+     *
+     * <p>为什么不抛：这个带本来就是退路，而**退路会抛就不叫退路**——走过去的原因是锚点没分到，
+     * 若这条路自己再因为另一个成员缺失把整条入口判死，玩家最后什么也没有。
+     */
+    private static final int DEFAULT_PANEL_HEIGHT = 320;
+
     /** 固定带的尺寸：只用于分不平那一行时的退路，主路径一律读锚点控件的实测值。 */
     private static final int FIXED_WIDTH = 120;
 
@@ -211,16 +222,28 @@ public final class ModsButton {
      *
      * <p>几何与主路径一样「读回来再改」：高度取屏幕自己的 {@code field_22790}，不按屏幕尺寸
      * 另算一份平行实现——两份几何迟早会分叉，而分叉的那一天没人看得出按钮为什么跑到屏幕外面。
+     *
+     * <p>唯一的例外是**这个成员本身读不到**：那时按 {@link #DEFAULT_PANEL_HEIGHT} 算底边，
+     * 并且先打一行 {@link #DIMENSIONS_UNRESOLVED}、几何行里写 {@code height=default}。
+     * 退路不因为第二个成员缺失而抛——抛出去等于把整条入口判死，而玩家要的只是一个能点开的入口。
      */
     private static void installAtFixedBand(Object screen, ClassLoader host, Class<?> pressActionType) {
         int x = 8;
-        int y = intField(screen, SCREEN_HEIGHT_FIELD) - 28;
+        java.util.OptionalInt measured = intFieldOrAbsent(screen, SCREEN_HEIGHT_FIELD);
+        if (measured.isEmpty()) {
+            System.out.println(DIMENSIONS_UNRESOLVED + ": " + screen.getClass().getName() + " 上没有字段 "
+                    + SCREEN_HEIGHT_FIELD + "，固定带按默认屏高 " + DEFAULT_PANEL_HEIGHT
+                    + " 算底边（兜底常量，不是实测；按钮照装）");
+        }
+        int panelHeight = measured.orElse(DEFAULT_PANEL_HEIGHT);
+        int y = panelHeight - 28;
         Object mods = sized(builder(host, pressActionType, MODS_LABEL, ModsButton::openMods),
                 x, y, FIXED_WIDTH, FIXED_HEIGHT);
         invoke(addChild(screen, mods), screen, mods);
         report(screen, MODS_LABEL, mods);
         System.out.println("unimute ui mods button row=fixed x=" + x + " y=" + y
-                + " w=" + FIXED_WIDTH + " h=" + FIXED_HEIGHT);
+                + " w=" + FIXED_WIDTH + " h=" + FIXED_HEIGHT
+                + " panel_height=" + panelHeight + " height=" + (measured.isPresent() ? "measured" : "default"));
     }
 
     /**
@@ -841,14 +864,38 @@ public final class ModsButton {
         }
     }
 
+    /**
+     * 读一个整数字段；**成员不在时给空**，由调用方决定是兜底还是拒绝。
+     *
+     * <p>固定带用它：屏高读不到不该把整条入口判死，但也不能悄悄用个数字——调用方拿到空之后
+     * 会打一行码，几何行里也会写明这一档是默认值。
+     */
+    private static java.util.OptionalInt intFieldOrAbsent(Object target, String name) {
+        java.util.Optional<java.lang.reflect.Field> field = declaredFieldOrAbsent(target, name);
+        if (field.isEmpty()) {
+            return java.util.OptionalInt.empty();
+        }
+        try {
+            return java.util.OptionalInt.of(field.get().getInt(target));
+        } catch (ReflectiveOperationException unreachable) {
+            throw new IllegalStateException(BUILD_FAILED + ": 字段 " + name + " 读不出来 + " + unreachable, unreachable);
+        }
+    }
+
     private static java.lang.reflect.Field declaredField(Object target, String name) {
+        return declaredFieldOrAbsent(target, name).orElseThrow(() -> new IllegalStateException(
+                BUILD_FAILED + ": " + target.getClass().getName() + " 上没有字段 " + name));
+    }
+
+    /** 沿父类链找声明；找不到给空（判断在调用方，不在这个循环里）。 */
+    private static java.util.Optional<java.lang.reflect.Field> declaredFieldOrAbsent(Object target, String name) {
         for (Class<?> owner = target.getClass(); owner != null; owner = owner.getSuperclass()) {
             for (java.lang.reflect.Field field : owner.getDeclaredFields()) {
                 if (name.equals(field.getName())) {
-                    return field;
+                    return java.util.Optional.of(field);
                 }
             }
         }
-        throw new IllegalStateException(BUILD_FAILED + ": " + target.getClass().getName() + " 上没有字段 " + name);
+        return java.util.Optional.empty();
     }
 }

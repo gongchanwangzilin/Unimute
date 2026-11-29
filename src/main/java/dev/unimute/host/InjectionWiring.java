@@ -95,26 +95,6 @@ public final class InjectionWiring {
         }
     }
 
-    /**
-     * 以类视图为入参的注入接线：{@code HostClassView} 一份条目答三个名字，注入目标因此能解析
-     * mojmap / intermediary / 混淆名任一写法。
-     *
-     * <p>为什么不再收裸 {@code Map<String, byte[]>}：裸字节表里只有内部名，任何用另一个命名空间写的
-     * 注入目标在结构上就查不到——那不是模组写错，是接口给错了形态（BadOptimizations 那批
-     * {@code TARGET_CLASS_ABSENT} 就是它放大出来的）。
-     *
-     * <p>消费侧（{@code InjectionEngine}）按同一裁定改为收视图；本重载在那里落地之前不接线。
-     */
-    static Applied applyWithView(
-            List<dev.unimute.ir.UmIr.Mod> mods,
-            Map<String, Path> jarsByFileName,
-            dev.unimute.preflight.host.HostClassView view,
-            List<UmIr.Mod> builtinSources) {
-        throw new UnsupportedOperationException(
-                "注入引擎收 HostClassView 的重载还没落地（L4 栏）："
-                        + "落地后这里只做转发，不再收裸字节表");
-    }
-
     /** 宿主自有的注入源（{@code source=BUILTIN}）：每次启动都跑，不依赖任何模组声明。 */
     private static final List<String> BUILTIN_HOOK_CLASSES = List.of(
             "dev.unimute.host.builtin.TitleScreenHook",

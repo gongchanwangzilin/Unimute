@@ -13,7 +13,7 @@ import java.util.function.Supplier;
  *
  * <p><b>已实现</b>（与上游同名同描述符）：{@link #getModId()}、{@link #getNamespace()}（上游都是
  * {@code public final}）、{@code registerExtensionPoint(Class, Supplier)}（登记进
- * {@code dev.unimute.host.shims.ExtensionPoints}，同一个类型重复登记即抛），以及上游声明为抽象的
+ * {@code dev.unimute.host.shims.ExtensionPoints}，同一个容器的同一类型重复登记即抛），以及上游声明为抽象的
  * {@code matches(Object)}、{@code getMod()}——这两条由我们的具体容器实现，实现里是<b>抛</b>而不是编一个对象。
  *
  * <p><b>未实现</b>（上游有、我们没有，调用即 {@code NoSuchMethodError}，不返回假值）：
@@ -54,10 +54,10 @@ public abstract class ModContainer {
         return namespace;
     }
 
-    /** 登记一个扩展点；上游登记进当前容器，我们登记进进程级表，同一个类型重复登记即抛。 */
+    /** 登记一个扩展点；上游登记进当前容器，我们按（模组 id, 类型）登记，同一个容器的同一类型重复登记即抛。 */
     public <T extends Record & IExtensionPoint<T>> void registerExtensionPoint(
             Class<? extends IExtensionPoint<T>> point, Supplier<T> extension) {
-        dev.unimute.host.shims.ExtensionPoints.register(point, extension);
+        dev.unimute.host.shims.ExtensionPoints.register(getModId(), point, extension);
     }
 
     /** 上游抽象方法：这个容器是否持有某个模组实例。 */

@@ -176,21 +176,23 @@ public final class LoaderPipeline {
      * 判定点只能在这里——只有这一层同时看得到全部制品。
      */
     private Optional<Stage> duplicateModId(List<UmIr.Mod> mods) {
-        Map<String, UmIr.Mod> firstById = new java.util.LinkedHashMap<>();
-        for (UmIr.Mod mod : mods) {
-            String id = mod.mod().id();
-            UmIr.Mod earlier = firstById.putIfAbsent(id, mod);
-            if (earlier == null) {
-                continue;
+        Map<String, List<UmIr.Mod>> byId = mods.stream()
+                .collect(java.util.stream.Collectors.groupingBy(
+                        mod -> mod.mod().id(), java.util.LinkedHashMap::new, java.util.stream.Collectors.toList()));
+        for (Map.Entry<String, List<UmIr.Mod>> sharing : byId.entrySet()) {
+            List<UmIr.Mod> claimants = sharing.getValue();
+            if (claimants.size() > 1) {
+                UmIr.Mod earlier = claimants.get(0);
+                UmIr.Mod later = claimants.get(1);
+                return Optional.of(new Stage.Refused(List.of(HostFailure.refuseConflict(
+                        Refusals.MOD_ID_DUPLICATE,
+                        "CLS-022",
+                        "模组 id " + sharing.getKey() + " 被 " + claimants.size() + " 个制品同时声明："
+                                + earlier.artifact().fileName() + " 与 " + later.artifact().fileName()
+                                + "；同场加载无法决定谁生效，按冲突类停止加载（不做先到者胜）",
+                        List.of(earlier.artifact().fileName(), later.artifact().fileName()))
+                        .asRefusal())));
             }
-            return Optional.of(new Stage.Refused(List.of(HostFailure.refuseConflict(
-                    Refusals.MOD_ID_DUPLICATE,
-                    "CLS-022",
-                    "模组 id " + id + " 被两个制品同时声明：" + earlier.artifact().fileName() + " 与 "
-                            + mod.artifact().fileName()
-                            + "；同场加载无法决定谁生效，按冲突类停止加载（不做先到者胜）",
-                    List.of(earlier.artifact().fileName(), mod.artifact().fileName()))
-                    .asRefusal())));
         }
         return Optional.empty();
     }

@@ -141,7 +141,7 @@ class InjectTransformTest {
     }
 
     @Test
-    void tailInjectionPointIsRefusedWithCode() {
+    void tailInjectionPointLandsBeforeTheLastReturn() {
         byte[] host = TransformFixtures.host("run", "()V", TransformFixtures.EMPTY_VOID);
 
         TransformResult result = InjectTransform.apply(
@@ -149,8 +149,10 @@ class InjectTransformTest {
                 List.of(TransformFixtures.injectPlan("run", "()V", "onTail()V", AtKind.TAIL, null, null)),
                 handler("onTail()V"));
 
-        assertEquals(List.of(TransformRejectionCode.AT_KIND_UNSUPPORTED), codes(result));
-        assertTrue(rejections(result).get(0).reason().contains("TAIL"), rejections(result).get(0).reason());
+        TransformResult.Transformed transformed =
+                assertInstanceOf(TransformResult.Transformed.class, result);
+        assertEquals(1, transformed.sites().size());
+        assertEquals(AtKind.TAIL, transformed.sites().get(0).atKind());
     }
 
     @Test
@@ -306,6 +308,7 @@ class InjectTransformTest {
                 "onHead()V",
                 java.util.Optional.of(new dev.unimute.inject.InjectionPoint(
                         AtKind.HEAD, java.util.Optional.empty(), java.util.OptionalInt.empty())),
+                java.util.Optional.empty(),
                 new dev.unimute.inject.SourceRef(TransformFixtures.HANDLER, "@Inject", "onHead()V"));
 
         TransformResult result = InjectTransform.apply(host, List.of(plan), handler("onHead()V"));

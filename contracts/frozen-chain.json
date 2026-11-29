@@ -240,5 +240,35 @@
     "parentCommit" : "1e39d68798e7a788df4ec1c825c3135e022141ac",
     "changed" : [ "src/test/java/dev/unimute/ir/UmIrFieldSlotsTest.java", "src/test/java/dev/unimute/preflight/selector/SelectorWildcardTest.java" ],
     "reason" : "CLS-006 归档：新增 2 项、变更 0 项、移除 0 项——合并 L3（layer/L3-host-index @ 56de0a1）：新增 src/test/java/dev/unimute/ir/UmIrFieldSlotsTest.java（五个 UMIR 字段槽位落地与排序去重自检）与 src/test/java/dev/unimute/preflight/selector/SelectorWildcardTest.java（通配选择器解析）；ir 与 preflight 产品代码不在冻结清单管辖。"
+  }, {
+    "seq" : 25,
+    "version" : "1.2.52",
+    "manifestSha256" : "b60b688c9ae840015bfa4dc79c28b5fb7628b7d4c5904442aae1c759d0808d54",
+    "anchorSha256" : "6c23aa80b9083977f7743c650c2a34ef6d575f8f81581a6d6245017a094349cc",
+    "previousEntrySha256" : "812b2c5de4aff8d66252c38275dcefcbed640e9fa647d9b8227c1d6b685497f9",
+    "commit" : "ff22a93d29af94ca397fc24e8cbf778080713777",
+    "parentCommit" : "d57861b0edf32baf40a8d2fad3bf11f934f4faea",
+    "changed" : [ "build.gradle", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
+    "reason" : "CLS-006 归档：新增 0 项、变更 2 项、移除 0 项——变更 build.gradle（加 compileOnly files(libs/minecraft-1.20.1-intermediary.jar)，只给编译期，绝不进运行时 classpath）与 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（能力缺口码登记表从 15 个扩到 27 个，转换侧 METADATA_KEY_UNSUPPORTED、MC_VERSION_UNDECLARED、MULTI_MOD_ARTIFACT_UNSUPPORTED，宿主侧 EVENT_LISTENER_UNRESOLVED 等九个，独立清单与族别校验同步）。"
+  }, {
+    "seq" : 26,
+    "version" : "1.2.53",
+    "manifestSha256" : "5087e8569196f4172369bb13f8987de1fb814d3a64c8cc332683f4b204037b2c",
+    "anchorSha256" : "0d5f567697ebbfc0bddf421d9bb22e9dfc21cf83661b09cc9f939ea9132a2dc4",
+    "previousEntrySha256" : "7d317872b50f1d4bae36ca16e2f485b879979e8593b2af944247849c60acdd89",
+    "commit" : "ef92593833d93535eaba8668a1c5a9d19b287763",
+    "parentCommit" : "ff22a93d29af94ca397fc24e8cbf778080713777",
+    "changed" : [ "schema/umir-v1.schema.json", "src/test/java/dev/unimute/convert/SourceJarLimitsTest.java" ],
+    "reason" : "CLS-006 归档：新增 0 项、变更 2 项、移除 0 项——变更 schema/umir-v1.schema.json（entrypoints[].methodReference 由 object 改为 object-or-null：只有 Class::method 形态才该有它，绝大多数入口点只有类名，转换器不产出该字段）与 src/test/java/dev/unimute/convert/SourceJarLimitsTest.java（把补回的整包总量预算用例改名回 CLS-027 引用的 refusesArchiveWhoseDeclaredTotalExceedsTheBudget，此前名字多了 Flat 前缀导致条款引用落空）。"
+  }, {
+    "seq" : 27,
+    "version" : "1.2.54",
+    "manifestSha256" : "cc36af1ea0294a9123715100d4507bc2614fd774762b468378c025d613dbe189",
+    "anchorSha256" : "00af3da95d68b18ed0924bee09898d2cf2eaf7bf72fac75c1b123ee2cb185963",
+    "previousEntrySha256" : "33207cfec8a6754d4d1ad1d56e6feb03914d744b408f97cc8a6d2dd78e404d7a",
+    "commit" : "ec0d06c0aabaf62e6189cf28ac0a0f978828fdc7",
+    "parentCommit" : "c8b2cbc5199731ac8f132ee734f3c2360808d7a0",
+    "changed" : [ "src/test/java/dev/unimute/contract/ClauseCoverageTest.java", "src/test/java/dev/unimute/inject/InjectionEngineTest.java", "src/test/java/dev/unimute/inject/InjectionPlanParserTest.java", "src/test/java/dev/unimute/inject/MixinFixture.java", "src/test/java/dev/unimute/inject/injectAt/InjectTransformTest.java", "src/test/java/dev/unimute/inject/injectAt/SliceTransformTest.java", "src/test/java/dev/unimute/inject/injectAt/TransformFixtures.java" ],
+    "reason" : "CLS-006 归档：新增 1 项、变更 6 项、移除 0 项——合并 L4（layer/L4-inject @ 76c2d64）：新增 src/test/java/dev/unimute/inject/injectAt/SliceTransformTest.java；变更 src/test/java/dev/unimute/inject/InjectionPlanParserTest.java、src/test/java/dev/unimute/inject/MixinFixture.java、src/test/java/dev/unimute/inject/injectAt/InjectTransformTest.java、src/test/java/dev/unimute/inject/injectAt/TransformFixtures.java、src/test/java/dev/unimute/inject/arg/ArgFixture.java（TAIL 由不支持转支持、Shadow 理由串改 ModifyConstant、新增 slice 载体断言，均为行为推进导致的期望更新），以及 src/test/java/dev/unimute/contract/ClauseCoverageTest.java（执行器解析失败时附最接近的现存测试方法）。"
   } ]
 }

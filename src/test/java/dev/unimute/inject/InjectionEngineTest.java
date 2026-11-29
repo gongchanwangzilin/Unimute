@@ -63,7 +63,7 @@ class InjectionEngineTest {
     }
 
     @Test
-    void oneRefusedPlanAbortsEveryOtherPlanOnTheSameClass() {
+    void oneRefusedPlanDoesNotDiscardTheOthersOnTheSameClass() {
         InjectionEngine.Outcome outcome = InjectionEngine.apply(
                 List.of(new InjectionEngine.MixinSource(MIXIN_CLASS, tickMixin()
                         .handler("onTick", "()V", Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, MixinFixture.INJECT,
@@ -77,8 +77,12 @@ class InjectionEngineTest {
                 .map(InjectionEngine.LedgerEntry::code)
                 .sorted()
                 .toList();
-        assertEquals(List.of("CLASS_TRANSFORM_ABORTED", "HANDLER_NOT_STATIC"), codes);
-        assertTrue(outcome.transformedClasses().isEmpty());
+        assertEquals(List.of("HANDLER_NOT_STATIC"), codes, "只有坏处理器那条被拒，好的那条不受连累");
+        assertEquals(1, outcome.of(InjectionEngine.Status.APPLIED).size());
+        assertTrue(outcome.transformedClasses().containsKey(HOST_CLASS.replace('.', '/')),
+                "能落的注入必须真的写进字节码");
+        assertTrue(outcome.partiallyInjected().containsKey(HOST_CLASS),
+                "改了但没改全的类必须被显式标出来，不能静默通过");
     }
 
     @Test

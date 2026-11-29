@@ -55,7 +55,31 @@ public final class CapabilityGapCodes {
          * 混进 {@code PASS(clean)}——Forge 把 mixin 声明写在 {@code META-INF/MANIFEST.MF} 的
          * {@code MixinConfigs} 就是这样被整批丢掉的。
          */
-        MIXIN_DECLARATION_MISSING;
+        MIXIN_DECLARATION_MISSING,
+        /** 事件监听器解析不到：我们认不出该订阅点，事件不会被派发。 */
+        EVENT_LISTENER_UNRESOLVED,
+        /** 客户端钩子解析不到：渲染/输入钩子没有落点。 */
+        CLIENT_HOOK_UNRESOLVED,
+        /** Mixin 类在制品里没有字节码：类声明在配置里，但 jar 内不存在该 .class。 */
+        MIXIN_CLASS_BYTES_ABSENT,
+        /** 注册值的类型我们还不支持（非 item/block/entity 等已知族）。 */
+        REGISTRY_VALUE_CLASS_UNSUPPORTED,
+        /** 注册插槽我们还不支持（不是我们认识的注册表）。 */
+        REGISTRY_SLOT_UNSUPPORTED,
+        /** 注册调用可识别但参数形态无法映射到 UMIR。 */
+        REGISTRY_UNMAPPED,
+        /** 事件 API 可识别但形态无法映射。 */
+        EVENT_UNMAPPED,
+        /** 客户端 API 可识别但形态无法映射。 */
+        CLIENT_UNMAPPED,
+        /** 模组主类解析不到：元数据指向的类不在制品里。 */
+        MOD_CLASS_UNRESOLVED,
+        /** 元数据里可识别但 v1 无语义的键（custom / showAsResourcePack / modproperties / ordering 等）。 */
+        METADATA_KEY_UNSUPPORTED,
+        /** 制品没有声明它面向的 MC 版本：不拒，但必须留痕，否则「为哪个版本写的」无从追溯。 */
+        MC_VERSION_UNDECLARED,
+        /** 一个制品里出现多个 [[mods]]（一份 jar 装了多个模组）：v1 不做多模组拆分。 */
+        MULTI_MOD_ARTIFACT_UNSUPPORTED;
 
         /** 稳定的失败码文本，与枚举名一致。 */
         public String code() {
@@ -78,7 +102,19 @@ public final class CapabilityGapCodes {
             Code.NESTED_JAR_UNSUPPORTED.code(),
             Code.LANGUAGE_ADAPTER_UNSUPPORTED.code(),
             Code.ACCESS_TRANSFORMER_UNSUPPORTED.code(),
-            Code.MIXIN_DECLARATION_MISSING.code());
+            Code.MIXIN_DECLARATION_MISSING.code(),
+            Code.EVENT_LISTENER_UNRESOLVED.code(),
+            Code.CLIENT_HOOK_UNRESOLVED.code(),
+            Code.MIXIN_CLASS_BYTES_ABSENT.code(),
+            Code.REGISTRY_VALUE_CLASS_UNSUPPORTED.code(),
+            Code.REGISTRY_SLOT_UNSUPPORTED.code(),
+            Code.REGISTRY_UNMAPPED.code(),
+            Code.EVENT_UNMAPPED.code(),
+            Code.CLIENT_UNMAPPED.code(),
+            Code.MOD_CLASS_UNRESOLVED.code(),
+            Code.METADATA_KEY_UNSUPPORTED.code(),
+            Code.MC_VERSION_UNDECLARED.code(),
+            Code.MULTI_MOD_ARTIFACT_UNSUPPORTED.code());
 
     private static final Set<String> ALL;
 

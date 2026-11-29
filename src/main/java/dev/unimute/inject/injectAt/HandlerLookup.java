@@ -26,10 +26,16 @@ public interface HandlerLookup {
     /**
      * 核对一条计划声明的处理器能不能用；不能用时向 {@code sink} 落一条拒绝并返回空。
      *
-     * @param hostClass 正在变换的宿主类（点分二进制名），用于判断处理器的可见性
+     * @param hostClass       正在变换的宿主类（点分二进制名），用于判断处理器的可见性
+     * @param instanceAllowed 实例处理器能不能用（{@code @Inject} 能，因为它已经被合入宿主；
+     *                        {@code @Redirect} 不能，就地替换没有放 {@code this} 的位置）
      */
     static Optional<HandlerMethod> resolve(
-            HandlerLookup lookup, InjectionPlan plan, String hostClass, List<TransformRejection> sink) {
+            HandlerLookup lookup,
+            InjectionPlan plan,
+            String hostClass,
+            boolean instanceAllowed,
+            List<TransformRejection> sink) {
         String mixinClass = plan.sourceRef().mixinClass();
         Optional<String> problem = lookup.ownerProblem(mixinClass);
         if (problem.isPresent()) {
@@ -44,13 +50,14 @@ public interface HandlerLookup {
             return Optional.empty();
         }
         HandlerMethod found = handler.get();
-        if (!found.isStatic()) {
+        boolean mergedIntoHost = found.owner().equals(hostClass.replace('.', '/'));
+        if (!found.isStatic() && !(instanceAllowed && mergedIntoHost)) {
             sink.add(refuse(plan, TransformRejectionCode.HANDLER_NOT_STATIC,
-                    "处理器 " + mixinClass + "#" + plan.handler()
-                            + " 不是 static；v1 只以 INVOKESTATIC 调用处理器，实例处理器需要宿主分配接收者槽位"));
+                    "处理器 " + mixinClass + "#" + plan.handler() + " 不是 static，也没有被合入宿主 "
+                            + hostClass + "；实例处理器必须先过 MixinMerge，否则没有接收者可传"));
             return Optional.empty();
         }
-        if (!found.isAccessibleFrom(hostClass)) {
+        if (!mergedIntoHost && !found.isAccessibleFrom(hostClass)) {
             sink.add(refuse(plan, TransformRejectionCode.HANDLER_NOT_ACCESSIBLE,
                     "处理器 " + mixinClass + "#" + plan.handler() + " 对宿主类 " + hostClass
                             + " 不可见（private，或包可见且不在同一个包）"));

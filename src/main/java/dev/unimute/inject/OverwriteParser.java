@@ -48,6 +48,7 @@ final class OverwriteParser implements InjectionAnnotationParser {
                     kind(),
                     context.handlerMember(),
                     Optional.empty(),
+                    Optional.empty(),
                     new SourceRef(context.mixinClass(), "@" + annotationName(), context.handlerMember())));
         }
         return new AnnotationParse(plans, rejections);

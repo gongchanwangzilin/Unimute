@@ -41,6 +41,9 @@ public enum InjectionRejectionCode {
     /** {@code at} 的种类需要 {@code target}，但没给。 */
     AT_TARGET_MISSING,
 
+    /** {@code at.target} 不是该注入点种类接受的字面量形态。 */
+    AT_TARGET_MALFORMED,
+
     /** {@code at} 的种类不需要 {@code target}，却给了。 */
     AT_TARGET_UNEXPECTED,
 
@@ -55,6 +58,12 @@ public enum InjectionRejectionCode {
 
     /** {@code @Accessor} 的方法形状既不是 getter 也不是 setter。 */
     ACCESSOR_SHAPE_UNSUPPORTED,
+
+    /** 注解上的 {@code slice} 出现未解释的元素。 */
+    SLICE_ELEMENT_UNSUPPORTED,
+
+    /** {@code slice} 的端点用了不能作为区间的注入点种类（例如 {@code STORE}）。 */
+    SLICE_ENDPOINT_UNSUPPORTED,
 
     /** 目标清单里没有这个宿主类。 */
     TARGET_CLASS_ABSENT,

@@ -307,7 +307,7 @@ class SourceJarLimitsTest {
      * 这样命中的只能是总量判据，不会和单条目判据混淆。
      */
     @Test
-    void refusesFlatArchiveWhoseDeclaredTotalExceedsTheBudget(@TempDir Path directory) throws IOException {
+    void refusesArchiveWhoseDeclaredTotalExceedsTheBudget(@TempDir Path directory) throws IOException {
         int entries = 10;
         int declaredPerEntry = (int) (30L * MEBI);
         // 每条实体数据写 200 KiB 随机字节：声明的 30 MiB 与实际压缩后体积之比约 150 倍，低于压缩比上限，

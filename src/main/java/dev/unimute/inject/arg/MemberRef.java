@@ -34,7 +34,7 @@ public record MemberRef(Optional<String> owner, Optional<String> name, String de
     }
 
     /** 方法目标：{@code [owner.]name(Desc)Ret}。语法不合法时返回空。 */
-    static Optional<MemberRef> parseMethod(String text) {
+    public static Optional<MemberRef> parseMethod(String text) {
         String trimmed = text.trim();
         int paren = trimmed.indexOf('(');
         if (paren <= 0) {
@@ -49,7 +49,7 @@ public record MemberRef(Optional<String> owner, Optional<String> name, String de
     }
 
     /** 字段目标：{@code [owner.]name:Type}。语法不合法时返回空。 */
-    static Optional<MemberRef> parseField(String text) {
+    public static Optional<MemberRef> parseField(String text) {
         String trimmed = text.trim();
         int colon = trimmed.lastIndexOf(':');
         if (colon <= 0) {
@@ -64,7 +64,7 @@ public record MemberRef(Optional<String> owner, Optional<String> name, String de
     }
 
     /** {@code NEW} 目标：{@code Lowner/Name;} 或裸内部名。语法不合法时返回空。 */
-    static Optional<MemberRef> parseType(String text) {
+    public static Optional<MemberRef> parseType(String text) {
         String trimmed = text.trim();
         if (trimmed.startsWith("L") && trimmed.endsWith(";") && trimmed.length() > 2) {
             String internal = trimmed.substring(1, trimmed.length() - 1);

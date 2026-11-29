@@ -1,0 +1,182 @@
+package dev.unimute.inject;
+
+import dev.unimute.inject.arg.ArgAt;
+import dev.unimute.inject.arg.MemberRef;
+import dev.unimute.inject.arg.Slice;
+import java.util.List;
+import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.Set;
+
+/**
+ * {@code @Slice} 的读取器：把注解里的 {@code from}/{@code to} 两个端点原样读成 {@link ArgAt}，
+ * 打包成 {@link Slice}。
+ *
+ * <p>纪律：
+ *
+ * <ol>
+ *   <li><b>要么整段承载，要么拒绝</b>：任何一端解释不了都落成带码的拒绝，不存在"读到 slice 但按全方法做"
+ *       的路径——那会把注入点悄悄放大到整个方法，落到别的指令上。</li>
+ *   <li><b>端点必须收敛到一条指令</b>：{@code :ALL} 说明符与 {@code shift} 在这里就拒绝，
+ *       不留给区间求值阶段去解释一个含义不明的端点。</li>
+ *   <li><b>缺省按 Mixin 语义</b>：没写 {@code from} 取 {@code HEAD}，没写 {@code to} 取 {@code TAIL}。</li>
+ * </ol>
+ */
+final class SliceReader {
+
+    private static final Set<String> SLICE_ELEMENTS = Set.of("id", "from", "to");
+    private static final Set<String> AT_ELEMENTS = Set.of("value", "target", "ordinal", "shift", "remap");
+    private static final Set<AtKind> ENDPOINT_KINDS =
+            Set.of(AtKind.HEAD, AtKind.RETURN, AtKind.TAIL, AtKind.INVOKE, AtKind.FIELD, AtKind.NEW);
+
+    private SliceReader() {}
+
+    /**
+     * 读一个注解上的 {@code slice} 元素。
+     *
+     * @return 空表示注解没写 slice；否则是承载好的区间，或一条拒绝（拒绝时也返回空）
+     */
+    static Optional<Slice> read(
+            ParseContext context,
+            String annotationName,
+            AnnotationElements annotation,
+            List<InjectionRejection> sink) {
+        return annotation.nested("slice").flatMap(elements -> parse(context, annotationName, elements, sink));
+    }
+
+    private static Optional<Slice> parse(
+            ParseContext context,
+            String annotationName,
+            AnnotationElements elements,
+            List<InjectionRejection> sink) {
+        int before = sink.size();
+        for (String element : elements.names()) {
+            if (!SLICE_ELEMENTS.contains(element)) {
+                sink.add(refuse(context, InjectionRejectionCode.SLICE_ELEMENT_UNSUPPORTED,
+                        "@" + annotationName + " 的 slice." + element + " 未被解释；slice 只承载 id/from/to，"
+                                + "忽略会改变搜索区间"));
+            }
+        }
+        String id = elements.text("id").orElse("");
+        Optional<ArgAt> from = endpoint(context, annotationName, "from", elements,
+                new ArgAt(AtKind.HEAD, Optional.empty(), OptionalInt.empty(), ArgAt.Shift.NONE,
+                        ArgAt.Specifier.DEFAULT), sink);
+        Optional<ArgAt> to = endpoint(context, annotationName, "to", elements,
+                new ArgAt(AtKind.TAIL, Optional.empty(), OptionalInt.empty(), ArgAt.Shift.NONE,
+                        ArgAt.Specifier.DEFAULT), sink);
+        if (sink.size() != before) {
+            return Optional.empty();
+        }
+        return Optional.of(new Slice(id, from.orElseThrow(), to.orElseThrow()));
+    }
+
+    private static Optional<ArgAt> endpoint(
+            ParseContext context,
+            String annotationName,
+            String element,
+            AnnotationElements slice,
+            ArgAt fallback,
+            List<InjectionRejection> sink) {
+        Optional<AnnotationElements> nested = slice.nested(element);
+        if (nested.isEmpty()) {
+            return Optional.of(fallback);
+        }
+        AnnotationElements at = nested.get();
+        String origin = "@" + annotationName + " 的 slice." + element;
+        int before = sink.size();
+        for (String name : at.names()) {
+            if (!AT_ELEMENTS.contains(name)) {
+                sink.add(refuse(context, InjectionRejectionCode.AT_ELEMENT_UNSUPPORTED,
+                        origin + " 的元素 " + name + " 未被解释；忽略会改变区间端点"));
+            }
+        }
+        Optional<String> literal = at.atom("value");
+        if (literal.isEmpty()) {
+            sink.add(refuse(context, InjectionRejectionCode.AT_MISSING,
+                    origin + " 缺少 value，无法确定端点种类"));
+            return Optional.empty();
+        }
+        String value = literal.get();
+        int colon = value.indexOf(':');
+        String kindText = colon < 0 ? value : value.substring(0, colon);
+        Optional<AtKind> kind = AtKind.byName(kindText);
+        if (kind.isEmpty()) {
+            sink.add(refuse(context, InjectionRejectionCode.AT_KIND_UNKNOWN,
+                    origin + " 的 value=\"" + value + "\" 不在注入点词表内；端点的种类不能猜"));
+            return Optional.empty();
+        }
+        if (!ENDPOINT_KINDS.contains(kind.get())) {
+            sink.add(refuse(context, InjectionRejectionCode.SLICE_ENDPOINT_UNSUPPORTED,
+                    origin + "=" + kind.get() + " 不能作为区间端点；可用种类为 " + ENDPOINT_KINDS));
+            return Optional.empty();
+        }
+        ArgAt.Specifier specifier = ArgAt.Specifier.DEFAULT;
+        if (colon >= 0) {
+            Optional<ArgAt.Specifier> parsed = specifierOf(value.substring(colon + 1));
+            if (parsed.isEmpty()) {
+                sink.add(refuse(context, InjectionRejectionCode.AT_KIND_UNKNOWN,
+                        origin + " 的说明符 \"" + value + "\" 不在 FIRST/LAST/ONE 词表内"));
+                return Optional.empty();
+            }
+            specifier = parsed.get();
+        }
+        if (at.raw("shift").filter(raw -> raw instanceof AnnotationValue.Enumeration).isPresent()) {
+            sink.add(refuse(context, InjectionRejectionCode.SLICE_ENDPOINT_UNSUPPORTED,
+                    origin + " 带 shift：端点平移会让区间边界落在一条不属于该端点的指令上，"
+                            + "本层不解释这种语义"));
+            return Optional.empty();
+        }
+        OptionalInt ordinal = at.number("ordinal").stream().mapToInt(Math::toIntExact).findFirst();
+        Optional<MemberRef> target = Optional.empty();
+        Optional<String> targetText = at.text("target");
+        if (AtKind.TARGET_BEARING.contains(kind.get())) {
+            if (targetText.isEmpty()) {
+                sink.add(refuse(context, InjectionRejectionCode.AT_TARGET_MISSING,
+                        origin + "=" + kind.get() + " 必须给出 target，否则端点无从匹配"));
+                return Optional.empty();
+            }
+            target = parseTarget(origin, kind.get(), targetText.get(), context, sink);
+        } else if (targetText.isPresent()) {
+            sink.add(refuse(context, InjectionRejectionCode.AT_TARGET_UNEXPECTED,
+                    origin + "=" + kind.get() + " 不接受 target=\"" + targetText.get() + "\""));
+            return Optional.empty();
+        }
+        if (sink.size() != before) {
+            return Optional.empty();
+        }
+        return Optional.of(new ArgAt(kind.get(), target, ordinal, ArgAt.Shift.NONE, specifier));
+    }
+
+    private static Optional<MemberRef> parseTarget(
+            String origin,
+            AtKind kind,
+            String text,
+            ParseContext context,
+            List<InjectionRejection> sink) {
+        Optional<MemberRef> parsed = switch (kind) {
+            case INVOKE -> MemberRef.parseMethod(text);
+            case FIELD -> MemberRef.parseField(text);
+            case NEW -> MemberRef.parseType(text);
+            default -> Optional.empty();
+        };
+        if (parsed.isEmpty()) {
+            sink.add(refuse(context, InjectionRejectionCode.AT_TARGET_MALFORMED,
+                    origin + " 的 target=\"" + text + "\" 不是 " + kind + " 端点接受的字面量形态"));
+        }
+        return parsed;
+    }
+
+    /** 端点只接受能收敛到一条指令的说明符：{@code FIRST}/{@code LAST}/{@code ONE}。 */
+    private static Optional<ArgAt.Specifier> specifierOf(String text) {
+        return switch (text.toUpperCase(java.util.Locale.ROOT)) {
+            case "FIRST" -> Optional.of(ArgAt.Specifier.FIRST);
+            case "LAST" -> Optional.of(ArgAt.Specifier.LAST);
+            case "ONE" -> Optional.of(ArgAt.Specifier.ONE);
+            default -> Optional.empty();
+        };
+    }
+
+    private static InjectionRejection refuse(ParseContext context, InjectionRejectionCode code, String reason) {
+        return new InjectionRejection(code, context.mixinClass(), context.handlerMember(), reason);
+    }
+}

@@ -335,7 +335,7 @@ public final class LoaderMain {
             // 严格模式是我们自己验收时「有债就停」的开关，不是默认行为：默认带着缺口继续加载、逐条打印，
             // 玩家自己决定要不要冒险，但知情权不能省。
             out.println("REFUSED strict: " + pipeline.unmappedDebts().size() + " 条能力缺口（--strict）");
-            yield EXIT_REFUSED;
+            return EXIT_REFUSED;
         }
         int dumpResult = dumpUnmapped(verdict, dumpUnmapped, out, err);
         if (dumpResult != EXIT_PLANNED) {

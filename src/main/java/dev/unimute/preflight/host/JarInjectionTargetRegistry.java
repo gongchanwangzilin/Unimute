@@ -502,6 +502,8 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         if (!walk.broken().isEmpty()) {
             return unresolved(refuseHierarchyIncomplete(className, memberText, walk));
         }
+        // 裸名（成员选择器只写名字，Mixin 上游允许）：唯一命中即定，多义列候选，一处都没命中才谈得上不存在。
+        // 零命中不判 MALFORMED——那是语法真坏的串（"tick(" / "tick()Vx"）才用的码。
         return unresolved(refuseMemberUnresolved(className, memberText, walk.explored(), factsAt(className)));
     }
 
@@ -900,31 +902,20 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      *
      * @param descriptor 空表示选择器没写描述符
      */
+    /**
+     * 构造器目标：v1 的注入目标只覆盖方法级，构造器是**范围限制**，不是「找不到这个成员」。
+     *
+     * <p>这个区分是诊断信息量的差别：{@code <init>} 一眼可辨，没有任何理由把它推到「成员不存在」——
+     * 后者会让读日志的人去查索引与继承链，而真相是这一版不做构造器注入。
+     * 类自己不在索引里时仍然先报「类没解析到」：那是更前置的事实，也说得出可复查的证据。
+     */
     private Resolution resolveConstructor(String className, String descriptor) {
         Optional<HostClassIndex.ClassFacts> facts = factsOf(className);
         if (facts.isEmpty()) {
             return unresolved(refuseClassUnresolved(className, CONSTRUCTOR));
         }
-        Set<String> constructors = sameNameCandidates(facts.get().methods(), CONSTRUCTOR);
-        if (constructors.isEmpty()) {
-            return unresolved(refuseMemberUnresolved(className, CONSTRUCTOR, Set.of(className), factsAt(className)));
-        }
-        if (descriptor == null) {
-            if (constructors.size() == 1) {
-                return new Resolution.Resolved(className, constructors.iterator().next(), className);
-            }
-            return unresolved(refuseSrgAmbiguous(className, CONSTRUCTOR, List.copyOf(constructors)));
-        }
-        // 构造器选择器把返回类型写成被构造的类（(args)L类;），而字节码里 <init> 的描述符是 (args)V。
-        // 这不是模组写错：Mixin 的构造器选择器本来就这么写（refmap 也照抄）。不换成本就不能比。
-        int close = descriptor.indexOf(')');
-        String text = CONSTRUCTOR + (close > 0 ? descriptor.substring(0, close + 1) + "V" : descriptor);
-        for (String variant : memberTextVariants(text)) {
-            if (constructors.contains(variant)) {
-                return new Resolution.Resolved(className, variant, className);
-            }
-        }
-        return unresolved(refuseSignatureMismatch(className, text, constructors));
+        return unresolved(refuseOutOfScopeMember(
+                className, CONSTRUCTOR + (descriptor == null ? "" : descriptor), CONSTRUCTOR));
     }
 
     /**
@@ -934,18 +925,19 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      * 能不能注入（静态上下文里不能用 this、实例处理器要拒绝）是 L4 的判断，不是解析层替它做的判断——
      * 「我们不做」可以带码说，但不能说成「它没有意义」。
      */
+    /**
+     * 静态初始化器目标：与构造器同一档——**范围限制**，不是「找不到这个成员」。
+     *
+     * <p>本类文档里写的判据就是这一条（{@code <init>}/{@code <clinit>} → SCOPE_UNSUPPORTED）。
+     * 类里有没有 {@code <clinit>} 不改变结论：我们这一版不做初始化器注入，把「我们不做」写成
+     * 「它不存在」会让读日志的人去查索引与继承链，方向从一开始就错。
+     */
     private Resolution resolveStaticInitializer(String className) {
         Optional<HostClassIndex.ClassFacts> facts = factsOf(className);
         if (facts.isEmpty()) {
             return unresolved(refuseClassUnresolved(className, STATIC_INITIALIZER));
         }
-        for (String member : facts.get().methods()) {
-            if (member.startsWith(STATIC_INITIALIZER + "(")) {
-                return new Resolution.Resolved(className, member, className);
-            }
-        }
-        return unresolved(refuseMemberUnresolved(
-                className, STATIC_INITIALIZER, Set.of(className), factsAt(className)));
+        return unresolved(refuseOutOfScopeMember(className, STATIC_INITIALIZER, STATIC_INITIALIZER));
     }
 
     private LoadRefusal refuseOutOfScopeMember(String className, String member, String methodName) {

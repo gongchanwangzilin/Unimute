@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.76",
+  "frozenVersion" : "1.2.77",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "契约冻结重算：新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/failure/LoadReportTest.java（LoadReport 的确定性排序、UNKNOWN 不许当生效、负例必带码三条判据），涉及 CLS-006",
-    "added" : [ "src/test/java/dev/unimute/failure/LoadReportTest.java" ],
-    "changed" : [ ],
+    "reason" : "契约冻结重算：新增 1 项、变更 2 项、移除 0 项——新增 src/test/java/dev/unimute/ir/ProvidedFieldsTest.java（provides 的排序/空数组/schema 字段集），变更 DuplicateModIdTest 与 HostProvidedDependenciesTest 的夹具（补实质化入口点类，否则被 MOD_METADATA_MISSING 遮住），涉及 CLS-016",
+    "added" : [ "src/test/java/dev/unimute/ir/ProvidedFieldsTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/host/DuplicateModIdTest.java（2f0700819dbb2d0631bc47f00a189c88f12d00cc79888b885a2f0f45c1746a1a → 850fb87bbc4713fec0283b0e26c8cea6eb714827a6d0431e7b2e6f7f076e0309）", "src/test/java/dev/unimute/host/HostProvidedDependenciesTest.java（868266795b9d169c60b7c6e6b06ac9b6d0d351edd32d9453407a4e335d44a4e4 → 38c93166059f697ab6911853d160b92a11590e60a6e48b3af88335196d1ede3f）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -293,6 +293,11 @@
     "added" : [ "src/test/java/dev/unimute/failure/LoadReportTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
+  }, {
+    "reason" : "契约冻结重算：新增 1 项、变更 2 项、移除 0 项——新增 src/test/java/dev/unimute/ir/ProvidedFieldsTest.java（provides 的排序/空数组/schema 字段集），变更 DuplicateModIdTest 与 HostProvidedDependenciesTest 的夹具（补实质化入口点类，否则被 MOD_METADATA_MISSING 遮住），涉及 CLS-016",
+    "added" : [ "src/test/java/dev/unimute/ir/ProvidedFieldsTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/host/DuplicateModIdTest.java（2f0700819dbb2d0631bc47f00a189c88f12d00cc79888b885a2f0f45c1746a1a → 850fb87bbc4713fec0283b0e26c8cea6eb714827a6d0431e7b2e6f7f076e0309）", "src/test/java/dev/unimute/host/HostProvidedDependenciesTest.java（868266795b9d169c60b7c6e6b06ac9b6d0d351edd32d9453407a4e335d44a4e4 → 38c93166059f697ab6911853d160b92a11590e60a6e48b3af88335196d1ede3f）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -401,6 +406,7 @@
     "src/test/java/dev/unimute/inject/injectAt/TransformFixtures.java" : [ "calls", "visitInsn", "visitMethodInsn", "write" ],
     "src/test/java/dev/unimute/inject/injectAt/TransformRuntimeTest.java" : [ "transformedClassRunsInjectedAndRedirectedHandlersInOrder" ],
     "src/test/java/dev/unimute/inject/redirect/RedirectTransformTest.java" : [ "absentCallIsRefusedWithCode", "absentHandlerIsRefusedWithCode", "constructorRedirectIsRefusedWithCode", "fieldInjectionPointIsRefusedWithCode", "handlerDescriptorMismatchIsRefusedWithCode", "injectPlanIsRefusedByRedirectTransform", "negativeOrdinalIsRefusedWithCode", "ordinalSelectsOnlyThatCall", "renderSystemGateIsRedirectedAtAllTenSites", "staticTargetKeepsItsDescriptor" ],
+    "src/test/java/dev/unimute/ir/ProvidedFieldsTest.java" : [ "blankProvidedModIdIsRejected", "identityJsonShapeMatchesSchemaPropertiesExactly", "identityWithoutProvidesCarriesEmptyArrayNotMissingField", "providesAreSortedByModIdAndSerializeAsObjects" ],
     "src/test/java/dev/unimute/ir/UmIrFieldSlotsTest.java" : [ "accessWidenerDeclarationRequiresAllThreeParts", "accessWidenersAreOrderedByEntryAndDeclarationsAreDeduplicated", "blankShadowMemberIsRejectedRatherThanSilentlyDropped", "entrypointWithoutMethodReferenceCarriesNullAndWithItCarriesBothParts", "methodReferenceDescriptorMustCarryAReturnType", "mixinClassWithoutOptionalOrShadowsSaysNothingRatherThanDeclaringEmpty", "shadowMembersAreSortedAndDeduplicated" ],
     "src/test/java/dev/unimute/preflight/EntrypointArgumentPreflightTest.java" : [ "assertUnlistedParameterIsRefused", "constructorDescriptorReturningSomethingElseIsRefusedAsMalformed", "descriptorThatIsNotAMethodDescriptorIsRefusedAsMalformed", "entrypointAskingForAnUnlistedTypeIsRefusedNamingTheMissingType", "entrypointTakingAJavaLangStringIsRefusedNamingTheType", "entrypointTakingAnUnknownThirdPartyTypeIsRefusedNamingTheType", "entrypointTakingBusAndContainerIsExplicitlyAdmittedThroughThePipeline", "preflightJudgmentFollowsTheProvidersDeclarationInsteadOfAnInternalList", "realArtifactWithoutParametersIsExplicitlyAdmitted", "singleSideModClassIsNotAnEntrypointAmbiguity", "twoBothSideModClassesStayAnExplicitAmbiguityRefusal" ],
     "src/test/java/dev/unimute/preflight/HostInjectionTargetTest.java" : [ "classPresenceAloneDoesNotResolveMember", "constructorsAndStaticInitializersAreOutOfScope", "corruptClassAbortsIndexingInsteadOfBeingSkipped", "emptyHostResolvesNothingAndStillConstructs", "indexIsDeterministicRegardlessOfEntryOrder", "indexesClassesDirectoryAsHost", "memberWithoutDescriptorIsRefusedNotGuessed", "preflightAcceptsWhenHostDeclaresTarget", "preflightRefusesWhenHostLacksTarget", "resolved", "resolvesDeclaredMethodInHostJar", "writeClassFiles" ],
@@ -795,7 +801,7 @@
     "sha256" : "fd028f5a5725f63153f2b8594090af8a03fc5f9e3a1ccb43e68691cf0de96465"
   }, {
     "path" : "src/test/java/dev/unimute/host/DuplicateModIdTest.java",
-    "sha256" : "2f0700819dbb2d0631bc47f00a189c88f12d00cc79888b885a2f0f45c1746a1a"
+    "sha256" : "850fb87bbc4713fec0283b0e26c8cea6eb714827a6d0431e7b2e6f7f076e0309"
   }, {
     "path" : "src/test/java/dev/unimute/host/EntrypointArgumentProviderTest.java",
     "sha256" : "7d16837d57da71a1c983171f383ddb178df7920268ea46e02cde6c95b449fad0"
@@ -822,7 +828,7 @@
     "sha256" : "cc00c6e76a152e7448ee4cfea87e565cf6fbc2ee501390305fb7405d93eb7f9b"
   }, {
     "path" : "src/test/java/dev/unimute/host/HostProvidedDependenciesTest.java",
-    "sha256" : "868266795b9d169c60b7c6e6b06ac9b6d0d351edd32d9453407a4e335d44a4e4"
+    "sha256" : "38c93166059f697ab6911853d160b92a11590e60a6e48b3af88335196d1ede3f"
   }, {
     "path" : "src/test/java/dev/unimute/host/LoaderMainTest.java",
     "sha256" : "3473f99adcb73da1762aec805b9494e82851a5d890aa2f86b3ba7725963a663a"
@@ -895,6 +901,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/inject/redirect/RedirectTransformTest.java",
     "sha256" : "42f0c7da44a5eb745398e8c1fc69da15e6d4fc4d6b69d3924006e3ba62c585ec"
+  }, {
+    "path" : "src/test/java/dev/unimute/ir/ProvidedFieldsTest.java",
+    "sha256" : "dccdaabf33032dab346447cf74e706998831c40eefb7d5d3c9405cccaa26532d"
   }, {
     "path" : "src/test/java/dev/unimute/ir/UmIrFieldSlotsTest.java",
     "sha256" : "d968b7cb0636b19daf75810e1433a73789d3e459055e01c0330cc52ac5462e8e"

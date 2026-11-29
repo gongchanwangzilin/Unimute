@@ -2,6 +2,7 @@ package dev.unimute.host;
 
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
+import dev.unimute.testsupport.ModJarBuilder;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -25,6 +26,7 @@ class HostProvidedDependenciesTest {
     void aModDependingOnlyOnJavaAndMinecraftPasses(@TempDir Path directory) throws IOException {
         Path jar = jar(directory, """
                 {"schemaVersion":1,"id":"probe","version":"1.0.0",
+                 "entrypoints":{"main":["com.example.mod.ExampleMod"]},
                  "depends":{"java":">=17","minecraft":"1.20.1"}}
                 """);
 
@@ -38,6 +40,7 @@ class HostProvidedDependenciesTest {
     void aModDependingOnTheFabricLoaderIdentityPasses(@TempDir Path directory) throws IOException {
         Path jar = jar(directory, """
                 {"schemaVersion":1,"id":"probe","version":"1.0.0",
+                 "entrypoints":{"main":["com.example.mod.ExampleMod"]},
                  "depends":{"fabric":"*","fabricloader":">=0.15.0"}}
                 """);
 
@@ -47,11 +50,21 @@ class HostProvidedDependenciesTest {
                 "fabric / fabricloader 是平台身份，由我们按来源格式作答: " + stage);
     }
 
+    /**
+     * 造一件带真实入口点类的 Fabric 制品。
+     *
+     * <p>只有描述符没有类的 jar 会被来源格式判定为桩（{@code MOD_METADATA_MISSING}），
+     * 这条用例要证明的是依赖判定，被那个码遮掉就证明不了。
+     */
     private static Path jar(Path directory, String metadata) throws IOException {
         Path jar = directory.resolve("probe.jar");
+        String entrypoint = "com.example.mod.ExampleMod";
         try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(jar))) {
             out.putNextEntry(new ZipEntry("fabric.mod.json"));
             out.write(metadata.getBytes(StandardCharsets.UTF_8));
+            out.closeEntry();
+            out.putNextEntry(new ZipEntry(entrypoint.replace('.', '/') + ".class"));
+            out.write(ModJarBuilder.classBytes(entrypoint));
             out.closeEntry();
         }
         return jar;

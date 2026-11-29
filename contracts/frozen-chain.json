@@ -490,5 +490,15 @@
     "parentCommit" : "e5ab397432585b9b7a3578f5014dd1516eed1d32",
     "changed" : [ "src/test/java/dev/unimute/failure/LoadReportTest.java" ],
     "reason" : "契约冻结重算：新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/failure/LoadReportTest.java（LoadReport 的确定性排序、UNKNOWN 不许当生效、负例必带码三条判据），涉及 CLS-006"
+  }, {
+    "seq" : 50,
+    "version" : "1.2.77",
+    "manifestSha256" : "ac687030f38573ad8f76159fc6617b153e97abfd46cde8db71d4a2928302f145",
+    "anchorSha256" : "845a9fe825c00c8d74d770e45c3526a4c21c1380999a1821b1e2850a9d79def8",
+    "previousEntrySha256" : "c59ec2e9600faac8c9600959bcb7ec3d655cf4f94e83897481c46c55349cd95a",
+    "commit" : "9dd8baeb3439a44b808ce6910b03777db62858ac",
+    "parentCommit" : "59092ca8e87d325593c94c0c39aad67fa0176db4",
+    "changed" : [ "src/test/java/dev/unimute/host/DuplicateModIdTest.java", "src/test/java/dev/unimute/host/HostProvidedDependenciesTest.java", "src/test/java/dev/unimute/ir/ProvidedFieldsTest.java" ],
+    "reason" : "契约冻结重算：新增 1 项、变更 2 项、移除 0 项——新增 src/test/java/dev/unimute/ir/ProvidedFieldsTest.java（provides 的排序/空数组/schema 字段集），变更 DuplicateModIdTest 与 HostProvidedDependenciesTest 的夹具（补实质化入口点类，否则被 MOD_METADATA_MISSING 遮住），涉及 CLS-016"
   } ]
 }

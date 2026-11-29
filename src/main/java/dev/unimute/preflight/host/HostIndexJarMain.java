@@ -51,6 +51,10 @@ public final class HostIndexJarMain {
         out.println("mapped.classes=" + naming.classCount());
         out.println("mapped.methods=" + naming.methodCount());
         out.println("index.classes=" + projection.mappedClasses());
+        out.println("mapped.members=" + projection.members().mapped());
+        out.println("total.members=" + projection.members().total());
+        out.println("mapped.member.ratio=" + String.format(java.util.Locale.ROOT, "%.4f", projection.members().ratio()));
+        out.println("classes.with.zero.mapped.members=" + projection.members().zeroMappedClasses().size());
         out.println("jar=" + projection.jar());
         out.println("sha256=" + projection.sha256());
     }

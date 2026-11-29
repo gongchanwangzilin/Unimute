@@ -11,6 +11,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -64,13 +65,43 @@ public final class HostIndexJarBuilder {
 
     private HostIndexJarBuilder() {}
 
-    /** 投影结果：产物路径、内容 sha256、命名空间、源 jar 里的类数、该命名空间投影出的类数。 */
-    public record Projection(Path jar, String sha256, String namespace, int sourceClasses, int mappedClasses) {
+    /**
+     * 成员名覆盖：多少个成员换了名、多少个没换、哪些类一个成员名都没换上。
+     *
+     * <p>为什么必须有这个数：provenance 只报 {@code namespace.mapped.methods} 时，看不出「有多少类的成员名整批没映射」——
+     * 那种类在字节码里看着完好，成员名却还是混淆字母，下游拿它按名字找成员就会落空，
+     * 而落空的结论会被读成「模组声明不存在」。
+     *
+     * @param mapped            换上映射名的成员数（方法名含 {@code method_}、字段名含 {@code field_}）
+     * @param total             源 jar 里声明的成员总数
+     * @param zeroMappedClasses 一个成员名都没换上的类（类本身有映射、且有成员），按名字排序
+     */
+    public record MemberCoverage(int mapped, int total, List<String> zeroMappedClasses) {
+
+        public MemberCoverage {
+            zeroMappedClasses = List.copyOf(zeroMappedClasses);
+        }
+
+        /** 已映射成员占比；没有成员时为 1.0（没有成员就没有成员名可缺）。 */
+        public double ratio() {
+            return total == 0 ? 1.0D : (double) mapped / (double) total;
+        }
+    }
+
+    /** 投影结果：产物路径、内容 sha256、命名空间、源 jar 里的类数、该命名空间投影出的类数、成员名覆盖。 */
+    public record Projection(
+            Path jar,
+            String sha256,
+            String namespace,
+            int sourceClasses,
+            int mappedClasses,
+            MemberCoverage members) {
 
         public Projection {
             Objects.requireNonNull(jar, "产物路径不得为空");
             Objects.requireNonNull(sha256, "产物 sha256 不得为空");
             Objects.requireNonNull(namespace, "命名空间不得为空");
+            Objects.requireNonNull(members, "成员名覆盖不得为空");
         }
     }
 
@@ -101,10 +132,12 @@ public final class HostIndexJarBuilder {
             }
             entries.put(entryName, emit(naming, sourceClass, mappedName));
         }
-        entries.put(PROVENANCE_ENTRY, provenance(source, sources, naming));
+        MemberCoverage members = memberCoverage(sources, naming);
+        entries.put(PROVENANCE_ENTRY, provenance(source, sources, naming, members));
 
         writeJar(target, entries);
-        return new Projection(target, sha256(target), naming.namespace(), sources.size(), sources.size());
+        return new Projection(
+                target, sha256(target), naming.namespace(), sources.size(), sources.size(), members);
     }
 
     /**
@@ -127,11 +160,39 @@ public final class HostIndexJarBuilder {
             } else {
                 Files.move(temporary, addressed, StandardCopyOption.REPLACE_EXISTING);
             }
-            return new Projection(addressed, written.sha256(), written.namespace(), written.sourceClasses(),
-                    written.mappedClasses());
+            writeZeroMappedMembers(addressed, written.members());
+            return new Projection(
+                    addressed,
+                    written.sha256(),
+                    written.namespace(),
+                    written.sourceClasses(),
+                    written.mappedClasses(),
+                    written.members());
         } finally {
             Files.deleteIfExists(temporary);
         }
+    }
+
+    /**
+     * 旁挂文件：<b>一个成员名都没换上的类</b>清单，紧邻产物（{@code <产物名>.unmapped-members.txt}）。
+     *
+     * <p>这些类的成员名仍是混淆字母——官方 intermediary 映射本来就没给它们名字（实测 {@code class_1095}
+     * 在 Fabric 官方 intermediary jar 里也是 {@code a()/b()/c()}）。写出来是为了让下游一眼分清
+     * 「映射表没给名字」与「我们没映射」，而不是等到某个 {@code @Shadow} 落空时才去猜。
+     */
+    private static void writeZeroMappedMembers(Path jar, MemberCoverage members) throws IOException {
+        StringBuilder text = new StringBuilder();
+        text.append("# 成员名一个都没换上的类：官方映射表没有给这些类任何成员名（类本身有映射）\n");
+        text.append("# mapped.members=").append(members.mapped()).append('\n');
+        text.append("# total.members=").append(members.total()).append('\n');
+        text.append(String.format(java.util.Locale.ROOT, "# mapped.member.ratio=%.4f%n", members.ratio()));
+        for (String className : members.zeroMappedClasses()) {
+            text.append(className).append('\n');
+        }
+        Files.writeString(
+                jar.resolveSibling(jar.getFileName() + ".unmapped-members.txt"),
+                text.toString(),
+                StandardCharsets.UTF_8);
     }
 
     /** 内容寻址文件名：{@code <源 jar 名去掉 .jar>-<命名空间>-<sha256 前 8 位>.jar}。 */
@@ -177,6 +238,8 @@ public final class HostIndexJarBuilder {
                 "source.classes",
                 "source.interfaces",
                 "source.classes.with.fields",
+                "mapped.member.ratio",
+                "classes.with.zero.mapped.members",
                 "generator",
                 "generator.class.sha256")) {
             if (!properties.containsKey(key)) {
@@ -291,7 +354,56 @@ public final class HostIndexJarBuilder {
         return writer.toByteArray();
     }
 
-    private static byte[] provenance(Path clientJar, Map<String, SourceClass> sources, HostNameMappings naming)
+    /**
+     * 按「换上的是不是映射名」判定成员覆盖：方法名含 {@code method_}、字段名含 {@code field_} 才算换上。
+     *
+     * <p>判定是「名字有没有被换掉」，不是「名字长什么样」：{@code method_} 这种前缀只在 intermediary 里成立，
+     * 拿它判 mojmap 会得出「0% 映射」的假数（mojmap 名是 {@code render} 这类普通词）。名字没变即映射表没给名字——
+     * 这个词在官方 intermediary jar 里同样是单字母，所以「没换」本身不是缺陷，只是必须可见。
+     */
+    private static MemberCoverage memberCoverage(Map<String, SourceClass> sources, HostNameMappings naming) {
+        int mapped = 0;
+        int total = 0;
+        List<String> zero = new ArrayList<>();
+        for (SourceClass sourceClass : sources.values()) {
+            if (sourceClass.declaredInterface() && sourceClass.methods().isEmpty()
+                    && sourceClass.fields().isEmpty()) {
+                continue;
+            }
+            boolean ownerMapped = !naming.classNameOrSame(sourceClass.name()).equals(sourceClass.name());
+            int classMapped = 0;
+            for (String method : sourceClass.methods()) {
+                int paren = method.indexOf('(');
+                String source = method.substring(0, paren);
+                String name = naming.methodName(sourceClass.name(), source, method.substring(paren));
+                total++;
+                if (!name.equals(source)) {
+                    classMapped++;
+                }
+            }
+            for (String field : sourceClass.fields()) {
+                int colon = field.indexOf(':');
+                String source = field.substring(0, colon);
+                String name = naming.fieldName(sourceClass.name(), source, field.substring(colon + 1));
+                total++;
+                if (!name.equals(source)) {
+                    classMapped++;
+                }
+            }
+            mapped += classMapped;
+            if (classMapped == 0 && ownerMapped) {
+                zero.add(naming.classNameOrSame(sourceClass.name()).replace('/', '.'));
+            }
+        }
+        Collections.sort(zero);
+        return new MemberCoverage(mapped, total, zero);
+    }
+
+    private static byte[] provenance(
+            Path clientJar,
+            Map<String, SourceClass> sources,
+            HostNameMappings naming,
+            MemberCoverage members)
             throws IOException {
         StringBuilder text = new StringBuilder();
         text.append("# 宿主类结构索引投影：只含类名、父类、声明方法/字段 name+descriptor，不是可运行宿主 jar\n");
@@ -313,6 +425,13 @@ public final class HostIndexJarBuilder {
         text.append("generator.class.sha256=").append(generatorFingerprint()).append('\n');
         text.append("namespace=").append(naming.namespace()).append('\n');
         text.append("namespace.mapped.classes=").append(naming.classCount()).append('\n');
+        text.append("mapped.member.ratio=").append(String.format(java.util.Locale.ROOT, "%.4f", members.ratio()))
+                .append('\n');
+        text.append("mapped.members=").append(members.mapped()).append('\n');
+        text.append("total.members=").append(members.total()).append('\n');
+        text.append("classes.with.zero.mapped.members=")
+                .append(members.zeroMappedClasses().size())
+                .append('\n');
         text.append("namespace.mapped.methods=").append(naming.methodCount()).append('\n');
         text.append("namespace.mapped.fields=").append(naming.fieldCount()).append('\n');
         return text.toString().getBytes(StandardCharsets.UTF_8);

@@ -187,16 +187,22 @@ public final class MixinMerge {
             fieldNames.put(key, emitted.get());
         }
         for (String key : closure.shadows()) {
-            if (!host.members().containsKey(key)) {
-                Optional<String> declarer = inheritanceDeclarer(hostInternal, key, classTable);
-                if (declarer.isPresent()) {
-                    // 继承来的成员对宿主直接用（字段/方法解析都会沿父类链走），不需要复制一份。
-                    continue;
-                }
-                return new Refused(TransformRejectionCode.MERGE_SHADOW_MEMBER_ABSENT,
-                        "@Shadow 声明的 " + key + "（" + tree.declarerOf(key) + "）在宿主 " + hostInternal
-                                + " 及其继承链里都不存在；合入后这条引用会指向空气");
+            if (host.members().containsKey(key)) {
+                continue;
             }
+            ChainLookup lookup = inheritanceDeclarer(hostInternal, key, classTable);
+            if (lookup instanceof ChainLookup.Found) {
+                // 继承来的成员对宿主直接用（字段/方法解析都会沿父类链走），不需要复制一份。
+                continue;
+            }
+            if (lookup instanceof ChainLookup.Unreadable unreadable) {
+                return new Refused(TransformRejectionCode.MERGE_CLASS_TABLE_UNREADABLE,
+                        "@Shadow 声明的 " + key + " 要沿宿主 " + hostInternal + " 的父链核对，但查不下去："
+                                + unreadable.reason() + "；不当作「祖先没有这个成员」");
+            }
+            return new Refused(TransformRejectionCode.MERGE_SHADOW_MEMBER_ABSENT,
+                    "@Shadow 声明的 " + key + "（" + tree.declarerOf(key) + "）在宿主 " + hostInternal
+                            + " 及其继承链里都不存在；合入后这条引用会指向空气");
         }
 
         ClassWriter writer = new ClassWriter(0);
@@ -247,39 +253,55 @@ public final class MixinMerge {
      * <p>为什么只认<b>同签名</b>的祖先成员：同名不同类型的成员在 JVM 里是两个不同的成员，
      * "找到了同名的就认"会让引用静默指向另一格——那比拒绝难查得多。链上有环或类表缺条目时一律返回空。
      */
-    private static Optional<String> inheritanceDeclarer(
+    private static ChainLookup inheritanceDeclarer(
             String hostInternal, String key, Map<String, byte[]> classTable) {
         Set<String> seen = new LinkedHashSet<>();
-        String current = superNameOf(hostInternal, classTable);
+        String current = hostInternal;
         while (current != null && !"java/lang/Object".equals(current) && seen.add(current)) {
-            byte[] bytes = classTable.get(current);
-            if (bytes == null) {
-                return Optional.empty();
+            ChainLookup step = chainStep(current, key, classTable);
+            if (step instanceof ChainLookup.Found found) {
+                return new ChainLookup.Found(found.declarer());
             }
-            MemberScan ancestor;
-            try {
-                ancestor = MemberScan.of(bytes);
-            } catch (RuntimeException malformed) {
-                return Optional.empty();
+            if (step instanceof ChainLookup.Unreadable unreadable) {
+                return unreadable;
             }
-            if (ancestor.members().containsKey(key)) {
-                return Optional.of(current);
-            }
-            current = superNameOf(current, classTable);
+            current = ((ChainLookup.Next) step).next();
         }
-        return Optional.empty();
+        return new ChainLookup.Absent();
     }
 
-    private static String superNameOf(String internalName, Map<String, byte[]> classTable) {
+    /** 沿链走一步：这个类自己声明了就是 Found，否则给下一环，读不出来就是 Unreadable。 */
+    private static ChainLookup chainStep(String internalName, String key, Map<String, byte[]> classTable) {
         byte[] bytes = classTable.get(internalName);
         if (bytes == null) {
-            return null;
+            return refuseChainEntry("类表里没有 " + internalName + "，父链查不下去");
         }
+        MemberScan scan;
         try {
-            return MemberScan.of(bytes).superName();
+            scan = MemberScan.of(bytes);
         } catch (RuntimeException malformed) {
-            return null;
+            return refuseChainEntry("类表里的 " + internalName + " 读不出结构: " + malformed.getMessage());
         }
+        if (scan.members().containsKey(key)) {
+            return new ChainLookup.Found(internalName);
+        }
+        return new ChainLookup.Next(scan.superName());
+    }
+
+    /** 拒绝汇总口：查不下去要带原因回去，不能当作"祖先没有这个成员"。 */
+    private static ChainLookup refuseChainEntry(String reason) {
+        return new ChainLookup.Unreadable(reason);
+    }
+
+    /** 继承链查询的三种结局：找到了声明者 / 链上都没有 / 查不下去。三种不能并成两种。 */
+    private sealed interface ChainLookup {
+        record Found(String declarer) implements ChainLookup {}
+
+        record Next(String next) implements ChainLookup {}
+
+        record Absent() implements ChainLookup {}
+
+        record Unreadable(String reason) implements ChainLookup {}
     }
 
     private static Set<String> subset(Set<String> keys, Map<String, Member> declared) {

@@ -127,6 +127,9 @@ public enum TransformRejectionCode {
     /** 实参族处理器的形状与被改写的那一格类型不符（要求 {@code (T)T}）。 */
     ARG_HANDLER_DESCRIPTOR_MISMATCH,
 
+    /** 合入前查继承链时，类表里读不到某个祖先（缺条目或字节码坏了）：查不下去就拒绝，不当作「没有」。 */
+    MERGE_CLASS_TABLE_UNREADABLE,
+
     /** {@code @Overwrite} 的处理器与目标方法的描述符或 static 性不一致。 */
     OVERWRITE_HANDLER_SIGNATURE_MISMATCH,
 

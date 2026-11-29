@@ -33,9 +33,12 @@ import org.objectweb.asm.Type;
  * 沿着父类与接口把它们一并纳入成员索引，再从处理器出发把用到的成员一起搬走。{@code @Shadow} 成员不搬——
  * 它们本来就属于宿主，只核对宿主里真有。
  *
- * <p>不猜的地方：成员与宿主已有成员同名同描述符且没有 {@code @Unique} 时拒绝（{@code MERGE_MEMBER_CONFLICT}）；
- * {@code @Shadow} 成员宿主里没有、或引用到的成员在整条 Mixin 继承链上都没有声明时拒绝；方法体里出现把
- * Mixin 类自己当类型用（NEW/checkcast/类常量）时拒绝。
+ * <p>撞名不拒而改名：要合入的成员与宿主已有成员同名同描述符时，按上游那套「一律加前缀」改名——前缀由
+ * Mixin 类名推出（{@code unimute$<简单名>$<哈希>$<原名>}），只改我们合进去的成员，每次改名留一行
+ * {@code merged member renamed …} 台账。所以「同名同描述符」在这里不是失败形态，没有对应的拒绝码。
+ *
+ * <p>不猜的地方：{@code @Shadow} 成员宿主里没有、或引用到的成员在整条 Mixin 继承链上都没有声明时拒绝；
+ * 方法体里出现把 Mixin 类自己当类型用（NEW/checkcast/类常量）时拒绝。
  */
 public final class MixinMerge {
 

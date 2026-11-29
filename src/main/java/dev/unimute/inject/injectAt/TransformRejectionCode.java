@@ -72,9 +72,6 @@ public enum TransformRejectionCode {
     /** 形参捕获的槽在注入点之前被别的指令覆盖过：那一刻槽里已经不是形参了，读出来是错值。 */
     INJECT_CAPTURE_SLOT_REWRITTEN,
 
-    /** 形参捕获落在 INVOKE 等非入口注入点上，且该槽在此之前被覆盖过（历史码，保留给旧记录引用）。 */
-    INJECT_CAPTURE_AT_NON_ENTRY_UNSUPPORTED,
-
     /** 处理器表里没有这个 Mixin 类，或它的字节码读不了。 */
     HANDLER_OWNER_UNAVAILABLE,
 
@@ -156,9 +153,6 @@ public enum TransformRejectionCode {
 
     /** Mixin 类字节码读不了，合入无从谈起。 */
     MERGE_MIXIN_UNREADABLE,
-
-    /** 要合入的成员与宿主已有成员同名同描述符，且没有 {@code @Unique} 允许改名。 */
-    MERGE_MEMBER_CONFLICT,
 
     /** {@code @Shadow} 声明的成员在宿主里不存在：合入后这条引用会指向不存在的成员。 */
     MERGE_SHADOW_MEMBER_ABSENT,

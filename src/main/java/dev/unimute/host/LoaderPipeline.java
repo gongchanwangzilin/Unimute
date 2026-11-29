@@ -127,10 +127,9 @@ public final class LoaderPipeline {
     /** 对账表只放真有值的条目：转换器没给出对账时不下结论，也不编一个 0。 */
     private static Map<String, GapLedger.Reconciliation> reconciliationOf(
             UmIr.Mod ir, GapLedger.Reconciliation reconciliation) {
-        if (reconciliation == null) {
-            return Map.of();
-        }
-        return Map.of(ir.mod().id(), reconciliation);
+        return java.util.Optional.ofNullable(reconciliation)
+                .map(found -> Map.of(ir.mod().id(), found))
+                .orElseGet(Map::of);
     }
 
     /**

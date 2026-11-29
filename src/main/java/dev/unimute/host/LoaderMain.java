@@ -555,7 +555,7 @@ public final class LoaderMain {
      * <p>为什么要落盘而不是在内存里建索引：索引的现成入口只有「jar / 目录」两种，树里没有接受
      * {@code Map<String, byte[]>} 的工厂。落盘用的是私有临时目录，进程结束即删，不写用户目录。
      */
-    private static Path rewrittenHostClasses(Path hostJar, Path mappings) throws IOException {
+    static Path rewrittenHostClasses(Path hostJar, Path mappings) throws IOException {
         IntermediaryNames names = IntermediaryNames.load(mappings, hostJar);
         RemappedGameClasses rewritten = RemappedGameClasses.prepare(HostClassLoader.readClasses(hostJar), names);
         Path directory = Files.createTempDirectory("unimute-host-index");

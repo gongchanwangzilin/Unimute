@@ -75,6 +75,9 @@ class CapabilityGapCodesTest {
             "MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN",
             "LAUNCH_PLUGIN_UNSUPPORTED",
             "HOST_INDEX_PROVENANCE_MISMATCH",
+            "SELECTOR_DESCRIPTOR_UNDECLARED_AT_ARG",
+            "SELECTOR_DESCRIPTOR_UNDECLARED_AT_KIND",
+            "INJECT_PLAN_UNRESOLVED_AT_ARBITRATION",
             "CLAUSE_REGISTRY_UNAVAILABLE",
             "MOD_IDENTITY_UNKNOWN",
             "UI_BRAND_TITLE_FAILED",
@@ -103,6 +106,17 @@ class CapabilityGapCodesTest {
 
     /** 启动阶段缺口码族：模组声明了某个生命周期阶段，而我们整段都没有。 */
     private static final Set<String> LAUNCH_SIDE_GAPS = Set.of("LAUNCH_PLUGIN_UNSUPPORTED");
+    /**
+     * 选择器描述符缺失（L3 解析器）与多候选仲裁判不了（L4）的三个码。
+     *
+     * <p>单独成一家族而不是塞进 {@code INJECT_LAYER_GAPS}：那一栏的语义是「合法 Mixin 语义、我们不承载」，
+     * 这三条说的是「我们判不了这一个是哪个」，归因同属我方债，但修的地方与判据都不同。
+     */
+    private static final Set<String> SELECTOR_ARBITRATION_GAPS = Set.of(
+            "SELECTOR_DESCRIPTOR_UNDECLARED_AT_ARG",
+            "SELECTOR_DESCRIPTOR_UNDECLARED_AT_KIND",
+            "INJECT_PLAN_UNRESOLVED_AT_ARBITRATION");
+
 
     /** 中间产物自证缺口：我们读到的索引与被消费的语义不合（过期索引/指纹不符）。 */
     private static final Set<String> INDEX_SIDE_GAPS = Set.of("HOST_INDEX_PROVENANCE_MISMATCH");
@@ -174,6 +188,7 @@ class CapabilityGapCodesTest {
                             || code.equals("ACCESS_TRANSFORMER_UNSUPPORTED")
                             || code.equals("MIXIN_DECLARATION_MISSING")
                             || INJECT_LAYER_GAPS.contains(code)
+                            || SELECTOR_ARBITRATION_GAPS.contains(code)
                             || code.equals("MIXIN_SLICE_UNSUPPORTED")
                             // 我方缺口：类不在索引里、没有完整覆盖作正面证据时不许断言「类不存在」。
                             // 前缀不是 MIXIN_TARGET_*（它是 L4 归因链上产出的码），所以在这里显式登记家族。

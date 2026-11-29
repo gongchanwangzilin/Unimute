@@ -299,7 +299,30 @@ public final class CapabilityGapCodes {
          * <p>detail 必须写清三样：{@code generator.class.sha256} 的期望值与实际值、索引文件路径、以及类数。
          * 少了期望值，读日志的人无法判断到底是索引旧还是生成器变了。
          */
-        HOST_INDEX_PROVENANCE_MISMATCH;
+        HOST_INDEX_PROVENANCE_MISMATCH,
+        /**
+         * 选择器写在 {@code @At} 的 {@code args} / {@code kind} 上、却<b>没有描述符</b>：我们认得出这是哪条参数，
+         * 但同一个位置可能有多个同类型重载，选哪一条是我们判不了。
+         *
+         * <p>归我方债：模组写的是合法 Mixin 语义（Mixin 自身按 {@code kind} 的运行时类型取值，不需要描述符），
+         * 我们缺少的是「按 kind 反推唯一参数」这一步。记成模组缺陷会让作者去改一段本来合法的代码。
+         */
+        SELECTOR_DESCRIPTOR_UNDECLARED_AT_ARG,
+        /**
+         * 同上，但落点是 {@code @At} 的 {@code kind} 元素（{@code kind} 指定了取值的类型，没有描述符）。
+         *
+         * <p>与 {@link #SELECTOR_DESCRIPTOR_UNDECLARED_AT_ARG} 分开的理由：两者的产出点在解析器的不同分支上，
+         * 合成一个码会让「args 上少写描述符」和「kind 上少写描述符」在报表里无法区分，而修它们要改的地方不同。
+         */
+        SELECTOR_DESCRIPTOR_UNDECLARED_AT_KIND,
+        /**
+         * 注入计划在多候选仲裁那一步定不下来：候选集合非空，但没有任何一条能被判为唯一。
+         *
+         * <p>这是「我们做了选择」与「我们没做选择」之间的第三种结局，必须自己出码：静默取第一个候选
+         * （上游 {@code MixinInfo} 的宽松路径）会让玩家少功能而我们日志里什么都没有；静默拒绝则把
+         * 模组的合法声明当成缺陷。归我方债，默认带着缺口继续加载，{@code --strict} 才中止。
+         */
+        INJECT_PLAN_UNRESOLVED_AT_ARBITRATION;
 
         /** 稳定的失败码文本，与枚举名一致。 */
         public String code() {
@@ -359,6 +382,9 @@ public final class CapabilityGapCodes {
             Code.MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN.code(),
             Code.LAUNCH_PLUGIN_UNSUPPORTED.code(),
             Code.HOST_INDEX_PROVENANCE_MISMATCH.code(),
+            Code.SELECTOR_DESCRIPTOR_UNDECLARED_AT_ARG.code(),
+            Code.SELECTOR_DESCRIPTOR_UNDECLARED_AT_KIND.code(),
+            Code.INJECT_PLAN_UNRESOLVED_AT_ARBITRATION.code(),
             // 枚举里有、按判据不算我方债的码也登记在这里：登记表要与枚举一一对应（稳定性检查不变），
             // 是不是缺口由 NOT_A_CAPABILITY_GAP 排除。这样「存在」与「算不算债」是两个可分别核对的事实。
             Code.MIXIN_TARGET_MEMBER_MALFORMED.code(),

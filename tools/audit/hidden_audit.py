@@ -1016,6 +1016,22 @@ def shape1(units: list[Unit], indexes: dict):
             inside_members = sum(1 for m in unit.members if m.owner == t.fqn and not m.component)
             if outside_name > 0:
                 continue
+            by_name = [site for site in strings.get(t.name, []) + strings.get(t.fqn, [])
+                       if site[0] != unit.rel and not site[0].startswith("src/test/")]
+            if by_name:
+                counter += 1
+                first = by_name[0]
+                findings.append(Finding(
+                    hid=f"HE1-{counter:04d}", shape=1, category="class-by-name",
+                    severity="LOW", confidence="HIGH", file=unit.rel, line=t.line,
+                    member=t.fqn.split(".")[-1], kind="class", owner=t.fqn,
+                    evidence=(f"类名文件外类型引用 0，但类名以字符串字面量出现在 "
+                              f"{first[0]}:{first[1]}（共 {len(by_name)} 处）"),
+                    why_hidden=("按字符串类名装载（Class.forName / ServiceLoader / 资源清单）的类，"
+                                "调用点在图里不存在，按引用数判死是假缺陷。"),
+                    uncertainty="字符串可能与真正的装载无关（日志文案、映射键），需看那一行的上下文。",
+                    snippet=snippet(unit, t.line, 3)))
+                continue
             if inside_members == 0:
                 skipped["没有成员的类（纯标记/空类）"] += 1
                 continue
@@ -2151,6 +2167,7 @@ def render_baseline_section(diff: dict) -> list:
             "registered-only": "码只登记、从不产出",
             "class-unused": "整类在 src/main 里无人调用",
             "class-test-only": "整类只在测试里出现",
+            "class-by-name": "整类只按字符串类名装载（假缺陷，留痕不判死）",
             "stub-return": "方法体恒值",
             "stub-empty-collection": "方法体恒返回空集合",
             "annotation-constant": "收了注解元素却不读",

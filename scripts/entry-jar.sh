@@ -31,10 +31,13 @@ HERE=$(dirname "$0")
 require_successful_build "$REPO" || exit 5
 
 . "$HERE/entry-jar-libs-check.sh"
+. "$HERE/entry-jar-resources.sh"
 
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
 cp -r "$CLASSES"/. "$STAGE"/
+# 资源目录（src/main/resources 的构建产物）的搬运放在解库之后：中间的 `rm -rf "$STAGE/META-INF"`
+# 只该删库自带的 manifest，资源里的 META-INF/services 是我们要发的东西。
 
 ASM_CORE=
 LIBS_FILE=$(mktemp)
@@ -69,6 +72,9 @@ while IFS=$'\t' read -r coordinate jar; do
     fi
 done < "$LIBS_FILE"
 rm -rf "$STAGE/META-INF"
+# 资源目录必须一起进 jar（三态判定见 entry-jar-resources.sh）：源码树有、构建输出为空时直接拒绝打包，
+# 那种 jar 一定缺 AT 配置这类数据。放在删 META-INF 之后，资源自带的 services 才不会被一起删掉。
+entry_jar_stage_resources "$STAGE" "$REPO" || exit $?
 
 [ -n "${ASM_CORE:-}" ] || { echo "解析不到 asm 核心（org.ow2.asm:asm），入口 jar 的 asm 版本会写成 unknown" >&2; ASM_CORE=unknown; }
 
@@ -101,6 +107,11 @@ mkdir -p "$(dirname "$OUT")"
 # 核对要读的两样都在转成 Windows 路径之前留住：unzip 与 properties 都按 Git Bash 路径用。
 PROPS="$STAGE/unimute-boot-libs.properties"
 OUT_UNIX="$OUT"
+# 调用方偶尔会给一个 Windows 路径（`C:\…`）：sha256sum 认不出它，回读 sha 就空，
+# 于是产物明明打好了却按「落盘与打包字节不一致」退出 4。这里统一折成 Git Bash 路径。
+case "$OUT" in
+    [A-Za-z]:*) OUT_UNIX=$(cygpath -u "$OUT") ;;
+esac
 # 打包交给 entry-jar-pack.py：它会让落盘失败抛出去，并打印落盘产物的 sha256。
 PACK_LOG=$(python "$(cygpath -w "$HERE/entry-jar-pack.py")" --stage "$(cygpath -w "$STAGE")" --out "$(cygpath -w "$OUT")" 2>&1) || {
     printf '%s\n' "$PACK_LOG" >&2
@@ -122,3 +133,8 @@ fi
 # 「宣称打包了」必须由产物自己回答：bundled= 里每个坐标都要在 jar 里找得到类。
 # 这一步是发行件的闸门——缺一个就失败退出，绝不产出一个看着正常、跑起来 NoClassDefFoundError 的 jar。
 entry_jar_verify_bundled "$OUT_UNIX" "$PROPS"
+
+# 资源同理：staging 里带着的每一个资源条目都要在产物里读回来。
+# 少了 AT 配置这类数据，jar 照样能启动，症状是「access-transformers 一条都没生效」——
+# 那看起来像功能没做，实际是没发出去。
+entry_jar_verify_resources "$OUT_UNIX" "$REPO/build/resources/main" || exit $?

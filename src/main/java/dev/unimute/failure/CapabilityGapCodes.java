@@ -36,6 +36,15 @@ public final class CapabilityGapCodes {
          * 却无法替他挑」，归因是我们不做语义推断。混用一个码会让审计把「我们没做到」算成模组缺陷。
          */
         MIXIN_TARGET_MEMBER_AMBIGUOUS,
+        /**
+         * 目标成员存在，但对外不可访问：既不是 public / protected，也没有被 access widener 放宽。
+         *
+         * <p>判定是三态，理由文本里必须写清是哪一态，因为「不可访问」这个结论只对第三态成立：
+         * {@code ACCESSIBLE}（本来就是 public/protected，可见性不是失败原因）、
+         * {@code WIDENED}（被 AW 放宽过，所以「不可访问」不成立——这一态专门用来证明
+         * 「NOT_ACCESSIBLE」清单里哪些是假阳性）、{@code NOT_ACCESSIBLE}（确实不可访问且没有放宽）。
+         */
+        MIXIN_TARGET_NOT_ACCESSIBLE,
         /** 方法不存在，且继承链已完整探查后仍不存在。 */
         MIXIN_TARGET_MEMBER_UNRESOLVED,
         /** 无法推断：父类不在索引内，或更上层仍存在未探查的层级（继承推断只做一层）。 */
@@ -101,6 +110,7 @@ public final class CapabilityGapCodes {
             Code.MIXIN_TARGET_CLASS_UNRESOLVED.code(),
             Code.MIXIN_TARGET_SIGNATURE_MISMATCH.code(),
             Code.MIXIN_TARGET_MEMBER_AMBIGUOUS.code(),
+            Code.MIXIN_TARGET_NOT_ACCESSIBLE.code(),
             Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code(),
             Code.MIXIN_TARGET_INHERITED_UNSUPPORTED.code(),
             Code.SOURCE_LOADER_UNSUPPORTED.code(),

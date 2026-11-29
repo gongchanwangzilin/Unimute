@@ -340,5 +340,15 @@
     "parentCommit" : "70db0a3025ac6d757fc4d03dba46ee9e6b55f0fd",
     "changed" : [ "schema/umir-v1.schema.json", "src/test/java/dev/unimute/convert/FabricDeclarationParsingTest.java", "src/test/java/dev/unimute/convert/TargetVersionGateTest.java", "src/test/java/dev/unimute/testsupport/ModJarBuilder.java" ],
     "reason" : "CLS-006 归档：新增 1 项、变更 3 项、移除 0 项——新增 src/test/java/dev/unimute/convert/TargetVersionGateTest.java（闸门三态各一条）；变更 schema/umir-v1.schema.json（新增 injectionTargets[].slice 与 $defs.slice/$defs.sliceAt：kind 含 UNRECOGNIZED、ordinal 下限 -1、args 为字符串数组）、src/test/java/dev/unimute/testsupport/ModJarBuilder.java（共享夹具目标版本改为 >=1.20 <1.21）、src/test/java/dev/unimute/convert/FabricDeclarationParsingTest.java（三处转换流程用例同期改口径）。"
+  }, {
+    "seq" : 35,
+    "version" : "1.2.62",
+    "manifestSha256" : "00f64289c259e0dc6295730d20010b449133eca69e6e15ad18c4ba9504fd99d6",
+    "anchorSha256" : "cf067a3325b0d6fe2aec504a0363dccbdf428ad491be09a6669195c5b790ae67",
+    "previousEntrySha256" : "339e76530a505d5e6e6fb89fd4b7f09e4bedf4728be4ed5eb42455b9a85e006e",
+    "commit" : "7d99f2cd264c26c3eff1b6d23a008045f1d8a396",
+    "parentCommit" : "0ebd3236eaf88f9cf99830109313bd9d623591f5",
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
+    "reason" : "CLS-006 归档：新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（独立清单加 MIXIN_TARGET_NOT_ACCESSIBLE：目标成员存在但既非 public/protected 且未被 access widener 放宽，理由须写清 ACCESSIBLE/WIDENED/NOT_ACCESSIBLE 三态；产品侧登记在同一批的 src/main/java/dev/unimute/failure/CapabilityGapCodes.java）。"
   } ]
 }

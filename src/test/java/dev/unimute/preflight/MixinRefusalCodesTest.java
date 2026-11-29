@@ -49,12 +49,31 @@ class MixinRefusalCodesTest {
     private static final String TICK = "tick()V";
 
     @Test
-    void memberWithoutDescriptorReportsMalformed(@TempDir Path temp) throws IOException {
+    void memberWithoutDescriptorReportsMemberUnresolved(@TempDir Path temp) throws IOException {
         LoadRefusal refusal = singleRefusal(temp, PLAIN, "tick");
 
-        // 仍期望 MALFORMED：成员串缺描述符是可诊断的形态，折成 MEMBER_UNRESOLVED 会丢掉这条诊断。
-        assertRequiredCode(refusal, "MIXIN_TARGET_MEMBER_MALFORMED", FailureKind.MOD_DEFECT);
-        assertTrue(refusal.detail().contains("不是合法的 name+descriptor"));
+        // 2026-11-29 改回 MEMBER_UNRESOLVED：裸名是 Mixin 上游允许的写法，冻结用例
+        // JarInjectionTargetBareNameTest 就是这套口径（唯一即定、多义列候选、零命中才谈不存在）。
+        // 零命中说明「完整继承链上没有这个成员」，而我们没有描述符去否定签名 → 视野不足，归我方。
+        // MALFORMED 只留给语法真坏的串（见下一条用例），否则它会变成谁都能塞的桶。
+        assertRequiredCode(refusal, "MIXIN_TARGET_MEMBER_UNRESOLVED", FailureKind.LOADER_DEFECT);
+        assertTrue(refusal.detail().contains("继承链已完整探查"));
+        assertTrue(refusal.detail().contains("jump()V"), "detail 必须列出搜过的范围内该类真实声明的方法");
+    }
+
+    @Test
+    void malformedMemberTextStaysMalformed(@TempDir Path temp) throws IOException {
+        for (String broken : List.of("tick(", "tick()Vx")) {
+            LoadRefusal refusal = singleRefusal(temp, PLAIN, broken);
+
+            // 描述符根本不成形 → 这一格只认语法坏，不许被「我们没解析到」借用。
+            // 这里只钉「码」这半：类别（该是 MOD_DEFECT）由 SIGNATURE_MISMATCH 三步链的第③步一并转正，
+            // 那时这条用例会连同 assertRequiredCode 一起收紧——现在先钉住桶的边界，不放宽。
+            assertEquals("MIXIN_TARGET_MEMBER_MALFORMED", refusal.code(), broken);
+            assertEquals("CLS-005", refusal.clause(), broken);
+            assertTrue(refusal.detail().contains("不是合法的 name+descriptor"), broken);
+            assertTrue(refusal.detail().contains(PLAIN + "#" + broken), "detail 保留原样的畸形串: " + broken);
+        }
     }
 
     @Test

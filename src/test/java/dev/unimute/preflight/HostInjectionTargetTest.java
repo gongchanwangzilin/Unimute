@@ -201,19 +201,24 @@ class HostInjectionTargetTest {
     }
 
     @Test
-    void memberWithoutDescriptorIsRefusedNotGuessed(@TempDir Path temp) throws IOException {
+    void bareMemberNameResolvesWhenUniqueAndMalformedTextIsStillRefused(@TempDir Path temp) throws IOException {
         JarInjectionTargetRegistry registry = JarInjectionTargetRegistry.fromHostJar(hostJar(temp, MINECRAFT));
 
-        assertFalse(resolved(registry, MINECRAFT, "tick"));
-        assertFalse(resolved(registry, MINECRAFT, "tick()V vs"));
+        // 2026-11-29 改：裸名是 Mixin 上游允许的写法，唯一命中即定（冻结口径见 JarInjectionTargetBareNameTest）。
+        // 本桩类只有一个 tick → 必须解析成真实的 name+descriptor，不许拒、更不许猜。
+        Resolution.Resolved bare =
+                assertInstanceOf(Resolution.Resolved.class, registry.resolve(MINECRAFT, "tick"));
+        assertEquals(TICK, bare.member(), "唯一命中必须带出真实 name+descriptor");
+        assertEquals(MINECRAFT, bare.declaredBy());
 
-        Resolution.Unresolved bare = assertInstanceOf(Resolution.Unresolved.class, registry.resolve(MINECRAFT, "tick"));
-        assertEquals("MIXIN_TARGET_MEMBER_MALFORMED", bare.refusal().code());
-        assertEquals(
-                "MIXIN_TARGET_MEMBER_MALFORMED",
-                assertInstanceOf(Resolution.Unresolved.class, registry.resolve(MINECRAFT, "tick()V vs"))
-                        .refusal()
-                        .code());
+        for (String broken : List.of("tick(", "tick()Vx")) {
+            assertEquals(
+                    "MIXIN_TARGET_MEMBER_MALFORMED",
+                    assertInstanceOf(Resolution.Unresolved.class, registry.resolve(MINECRAFT, broken))
+                            .refusal()
+                            .code(),
+                    "只有语法真坏的串才判畸形: " + broken);
+        }
     }
 
     private static boolean resolved(JarInjectionTargetRegistry registry, String targetClass, String member) {

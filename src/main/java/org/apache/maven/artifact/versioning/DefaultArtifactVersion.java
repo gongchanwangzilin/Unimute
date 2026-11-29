@@ -2,6 +2,7 @@ package org.apache.maven.artifact.versioning;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * 上游 {@code maven-artifact 3.8.5} 的 {@code org.apache.maven.artifact.versioning.DefaultArtifactVersion}
@@ -108,9 +109,9 @@ public class DefaultArtifactVersion implements ArtifactVersion {
         List<Object> theirs = tokenize(other == null ? "" : other.toString());
         int length = Math.max(mine.size(), theirs.size());
         for (int index = 0; index < length; index++) {
-            Object left = index < mine.size() ? mine.get(index) : null;
-            Object right = index < theirs.size() ? theirs.get(index) : null;
-            int compared = compareToken(left, right);
+            int compared = compareToken(
+                    index < mine.size() ? Optional.of(mine.get(index)) : Optional.empty(),
+                    index < theirs.size() ? Optional.of(theirs.get(index)) : Optional.empty());
             if (compared != 0) {
                 return compared;
             }
@@ -118,27 +119,31 @@ public class DefaultArtifactVersion implements ArtifactVersion {
         return 0;
     }
 
-    /** 缺位补 {@code 0}（对着数字段）或空限定词（对着字母段），规则见类 javadoc。 */
-    private static int compareToken(Object left, Object right) {
-        if (left == null && right == null) {
-            return 0;
+    /**
+     * 缺位补 {@code 0}（对着数字段）或空限定词（对着字母段），规则见类 javadoc。
+     *
+     * <p>缺位用 {@link Optional} 表达，不用 {@code null}：两边都缺等于相等这个结论由「补位后走同一个比较函数」
+     * 得出（空限定词对空限定词），不需要一条「两边都没值就 0」的旁路——旁路会让「缺位」在比较里有两个出口，
+     * 而两个出口里总有一个将来会跟另一个不一致。
+     */
+    private static int compareToken(Optional<Object> left, Optional<Object> right) {
+        Object mine = left.orElseGet(() -> paddingFor(right));
+        Object theirs = right.orElseGet(() -> paddingFor(left));
+        if (mine instanceof Long mineNumber && theirs instanceof Long theirNumber) {
+            return compareLong(mineNumber, theirNumber);
         }
-        if (left == null) {
-            return right instanceof Long number ? compareLong(0L, number) : compareQualifier("", (String) right);
-        }
-        if (right == null) {
-            return left instanceof Long number ? compareLong(number, 0L) : compareQualifier((String) left, "");
-        }
-        if (left instanceof Long mine && right instanceof Long theirs) {
-            return compareLong(mine, theirs);
-        }
-        if (left instanceof Long) {
+        if (mine instanceof Long) {
             return 1;
         }
-        if (right instanceof Long) {
+        if (theirs instanceof Long) {
             return -1;
         }
-        return compareQualifier((String) left, (String) right);
+        return compareQualifier((String) mine, (String) theirs);
+    }
+
+    /** 对照方是数字段时补 {@code 0}，其余补空限定词；两边都缺时按空限定词比，结果为相等。 */
+    private static Object paddingFor(Optional<Object> counterpart) {
+        return counterpart.filter(Long.class::isInstance).map(ignored -> (Object) Long.valueOf(0L)).orElse("");
     }
 
     private static int compareLong(long left, long right) {

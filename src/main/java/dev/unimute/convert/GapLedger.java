@@ -156,7 +156,16 @@ public final class GapLedger {
             return null;
         }
         if (declaration.equals("injection-selector-without-descriptor")) {
-            return CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_MALFORMED.code();
+            // 「没写描述符、又不能用不猜的方式确定成员」是模组写法问题：保持硬拒。
+            // 它与下一条是两件事，不许共用一个码——共用会让该拒的被通配稀释、该放行的被它判死。
+            return null;
+        }
+        if (declaration.equals("injection-selector-wildcard")
+                || declaration.startsWith("injection-selector-wildcard ")) {
+            // 注解级通配量词（{@code method = "*"} / {@code "name*"} / {@code "name+"}）：上游合法写法，
+            // 我们缺的是「一条注入对应多个落点」的多值入口，与配置级通配（mixinSelector.wildcard）同命运：
+            // 记缺口、继续加载、逐条点名，不判死整件制品。
+            return CapabilityGapCodes.Code.MIXIN_TARGET_WILDCARD_UNSUPPORTED.code();
         }
         if (declaration.equals("mixin-class-without-target")) {
             return CapabilityGapCodes.Code.MIXIN_TARGET_CLASS_UNRESOLVED.code();

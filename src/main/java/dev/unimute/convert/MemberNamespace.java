@@ -70,11 +70,24 @@ public enum MemberNamespace {
         if (!targetClass.startsWith("net.minecraft.")) {
             return false;
         }
-        if (selector.endsWith("*") || selector.startsWith("<init>") || selector.startsWith("<clinit>")) {
+        if (isWildcardQuantifier(selector)
+                || selector.startsWith("<init>")
+                || selector.startsWith("<clinit>")) {
             return false;
         }
         MemberNamespace space = classify(selector, java.util.List.of(modPackage));
         return space != INTERMEDIARY && space != SRG;
+    }
+
+    /**
+     * 通配量词形态：{@code "*"}（全部）、{@code "name*"}（前缀）、{@code "name+"}（含子类/全部重载）。
+     *
+     * <p>它们是 Mixin 的合法写法，缺的是我们这边「一条注入对应多个落点」的多值入口。所以既不进
+     * 「形态我们认不出」那一桶（那会变成假缺口指向模组），也不判死制品：由缺口键
+     * {@code mixinSelector.wildcard} 逐条点名。
+     */
+    public static boolean isWildcardQuantifier(String selector) {
+        return selector != null && (selector.endsWith("*") || selector.endsWith("+"));
     }
 
     public static MemberNamespace classify(String selector, java.util.Collection<String> modPackages) {

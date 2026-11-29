@@ -42,7 +42,7 @@ class SelectorShapeJudgementTest {
                 .filter(gap -> gap.declaration().startsWith("mixinSelector.named-without-refmap"))
                 .toList();
         assertEquals(1, shapeGaps.size(), "必须留一条形态缺口：" + converted.gaps());
-        assertEquals(CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_MALFORMED.code(), shapeGaps.get(0).code());
+        assertEquals(CapabilityGapCodes.Code.MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN.code(), shapeGaps.get(0).code());
         assertTrue(
                 shapeGaps.get(0).reason().contains("认不出"),
                 "理由要说清是「我们不认这个形态」，不是「成员不存在」: " + shapeGaps.get(0).reason());

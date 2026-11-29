@@ -1045,7 +1045,10 @@ public final class NeoForgeConverter {
                                 "mixinSelector.named-without-refmap (" + configEntry + ")",
                                 classEntry,
                                 "选择器 \"" + member + "\" 是命名空间成员名，而制品自带的 refmap 里没有它的条目："
-                                        + "这个形态我们认不出（我方债），不能据此断言 " + targetClass + " 上没有该成员"));
+                                        + "这个形态我们认不出（我方债），不能据此断言 " + targetClass + " 上没有该成员。"
+                                        + "试过三套拼写都没成：intermediary（method_/field_ 形，本条不是）、"
+                                        + "mojmap（MC 类上的命名名，但索引只有 intermediary 一侧，查不到不等于没有）、"
+                                        + "SRG（m_/f_ 形，本条也不是）"));
                     }
                     targets.add(new UmIr.InjectionTarget(
                             memberTarget,

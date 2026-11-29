@@ -1068,10 +1068,15 @@ DATA_NAME_PREFIXES = (
 SHIM_PREFIXES = (
     "src/main/java/net/fabricmc/",
     "src/main/java/net/minecraftforge/",
+    "src/main/java/net/neoforged/",
     "src/main/java/org/spongepowered/",
     "src/main/java/org/apache/",
     "src/main/java/com/mojang/",
 )
+
+# 前缀表版本：口径变了这个数就加一，报告里写出来。
+# 不写它，同一个「工具缺口」会一轮一轮被当成新回归——每轮都要人肉扣一遍。
+SHIM_PREFIX_VERSION = 2
 
 EMPTYISH_NAME = re.compile(r"(?i)(empty|none|nil|blank|noop|zero)")
 
@@ -1896,7 +1901,9 @@ def compare_baseline(findings, baseline) -> dict:
 def render_baseline_section(diff: dict) -> list:
     out = ["## 7. 与基线的差（HIGH 桶闸门）", ""]
     out.append(f"- 基线来自 `{diff['baseline_sha'][:8]}`，共 {diff['baseline_total']} 条 HIGH；"
-               f"本次 {diff['current_total']} 条。")
+               f"本次 {diff['current_total']} 条。口径：垫片前缀表 **v{SHIM_PREFIX_VERSION}**"
+               f"（{len(SHIM_PREFIXES)} 条前缀）——换了前缀表，HIGH 数会整体平移，"
+               "比数之前先比这个版本号。")
     if diff["regressions"]:
         out.append(f"- **新增 HIGH {len(diff['regressions'])} 条 = 回归**（按类别）：")
         out.append("")
@@ -1959,7 +1966,13 @@ def render_markdown(report) -> str:
     out.append(f"- 扫描时间：{meta['scanned_at']}")
     out.append(f"- 规模：`src/main/java` {meta['files_main']} 个文件、`src/test/java` "
                f"{meta['files_test']} 个文件，共 {meta['loc']} 行、{meta['tokens']} 个 token")
-    out.append(f"- 形态：{meta['shapes_desc']}\n")
+    out.append(f"- 形态：{meta['shapes_desc']}")
+    out.append(f"- 垫片前缀表 **v{meta.get('shim_prefix_version', 0)}**"
+               f"（{len(meta.get('shim_prefixes') or [])} 条）："
+               + "、".join(f"`{p.split('src/main/java/')[-1]}`"
+                          for p in (meta.get('shim_prefixes') or []))
+               + "；该前缀下的 public 成员只由模组字节码消费，列「垫片 API」一节，不进 HIGH")
+    out.append("")
 
     def bucket(sev):
         return [x for x in f if x["severity"] == sev]
@@ -2172,6 +2185,8 @@ def main(argv=None) -> int:
             "tokens": sum(len(u.toks) for u in units),
             "shapes": shapes,
             "shapes_desc": "、".join(f"形态{k}：{SHAPES[k]}" for k in shapes),
+            "shim_prefix_version": SHIM_PREFIX_VERSION,
+            "shim_prefixes": list(SHIM_PREFIXES),
         },
         "findings": [dataclasses.asdict(x) for x in findings],
         "skipped": dict(skipped),

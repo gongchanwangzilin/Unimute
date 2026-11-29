@@ -310,6 +310,16 @@ final class TemplateChild extends TemplateBase {
     }
 }
 ''',
+    "src/main/java/net/neoforged/bus/api/NeoEvent.java": '''package net.neoforged.bus.api;
+
+/** 反证：NeoForge 把 bus 搬到 net.neoforged，前缀表漏了它这 9 条就会被算成回归。 */
+public final class NeoEvent {
+
+    public boolean isCancelable() { // EXPECT: shim-api/LOW
+        return false;
+    }
+}
+''',
     "src/main/java/net/fabricmc/api/FakeSupport.java": '''package net.fabricmc.api;
 
 /** 反证：垫片的公开成员由模组字节码调用，我们自己不调用属正常，单列不剔除。 */

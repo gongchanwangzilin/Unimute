@@ -204,7 +204,28 @@ tick_last=$(grep -a -o -E "ticks=[0-9]+" "$LOG" | tail -1 | cut -d= -f2)
 tick_lines=$(grep -a -c "TICKPROBE" "$LOG")
 crashes=$(grep -a -c 'Exception in thread "main"' "$LOG")
 # 只查游戏进程自己输出的行：脚本回显的 RUN_COMMAND 里本来就有 unimute 字样，不能算泄漏。
-brand=$(grep -a -v -E "^(RUN_COMMAND|SANDBOX_|UNIMUTE_|CHILD_EXIT|spawn area:|tick lines:|brand leaks:)" "$LOG"     | grep -a -c -iE "forge|fml|earlydisplay|knotclient")
+# 品牌泄漏只看**品牌文本**：客户端日志行里（`[hh:mm:ss] [线程/级别]:` 起头），去掉文件与路径之后，
+# 还剩 Forge / FML / earlydisplay / KnotClient 这几个词，才算门面不是我们的。
+# 实测假阳性：这条判据曾把 `mod=cloth-config-…-forge.jar` 里的 `forge` 数成泄漏，于是这个数永远是 1，
+# 谁也没法用它判断「门面是不是我们的」。所以排除规则写死成两层：① 只认客户端日志行；② 先剥掉
+# 制品文件名、URL、绝对路径，再在剩下的文字里数品牌词——文件名与路径不是品牌。
+brand_scan=$(awk '
+  {
+    if ($0 !~ /^\[[0-9][0-9]:[0-9][0-9]:[0-9][0-9]\]/) next          # 只认客户端日志行
+    line = $0
+    gsub(/[A-Za-z0-9_.@+~\/-]*\.jar/, "", line)                    # 制品文件名
+    gsub(/[a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^ ]+/, "", line)             # URL
+    gsub(/[A-Za-z]:[\\\/][^ ]+/, "", line)                          # Windows 绝对路径
+    gsub(/\/[A-Za-z0-9_.@+~\/-]{2,}/, "", line)                      # 仓内/沙箱路径
+    if (tolower(line) ~ /(forge|fml|earlydisplay|knotclient)/) {
+      hits++
+      print "brand_leaks_line=" substr($0, 1, 200)
+    }
+  }
+  END { printf "count=%d\n", hits + 0 }
+' "$LOG")
+brand=$(printf '%s\n' "$brand_scan" | sed -n 's/^count=//p')
+printf '%s\n' "$brand_scan" | grep -v '^count=' >&2
 
 # 三项同看，缺一项就把「崩了」和「拒绝了」混成一个数。
 refusal_code=$(grep -a -o -m1 -E 'UNIMUTE_LAUNCH_REFUSED code=[A-Z_]+' "$LOG" | cut -d= -f2)

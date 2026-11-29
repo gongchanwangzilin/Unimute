@@ -97,7 +97,7 @@ final class InvokerParser implements InjectionAnnotationParser {
         return new InjectionPlan(
                 targetClass,
                 member,
-                descriptor,
+                Optional.of(descriptor),
                 kind(),
                 context.handlerMember(),
                 Optional.empty(),

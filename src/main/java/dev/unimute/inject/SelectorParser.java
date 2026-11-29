@@ -258,7 +258,7 @@ abstract class SelectorParser implements InjectionAnnotationParser {
                 plans.add(new InjectionPlan(
                         targetClass,
                         resolved.get().name(),
-                        resolved.get().descriptor(),
+                        Optional.of(resolved.get().descriptor()),
                         kind,
                         context.handlerMember(),
                         Optional.of(at),
@@ -272,7 +272,7 @@ abstract class SelectorParser implements InjectionAnnotationParser {
                 plans.add(new InjectionPlan(
                         targetClass,
                         resolved.get().name(),
-                        resolved.get().descriptor(),
+                        Optional.of(resolved.get().descriptor()),
                         kind,
                         context.handlerMember(),
                         Optional.of(at),

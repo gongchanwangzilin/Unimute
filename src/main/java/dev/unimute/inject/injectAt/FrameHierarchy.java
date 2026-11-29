@@ -62,16 +62,14 @@ public final class FrameHierarchy {
                     ? Assignability.YES
                     : Assignability.NO;
         }
-        // 「读不出」是返回值，不是异常：查不到层级是我们视野的属性，不是异常情形。
-        // 用 catch 接它等于拿异常当分支，而且会让「该抛的 bug」与「查不到」走同一条路。
-        Optional<List<String>> chain = superChain(sub);
-        Optional<Set<String>> interfaces = interfaceClosure(sub);
-        if (chain.isEmpty() || interfaces.isEmpty()) {
-            return Assignability.UNKNOWN;
-        }
-        return chain.get().contains(superType) || interfaces.get().contains(superType)
-                ? Assignability.YES
-                : Assignability.NO;
+        // 「读不出」是返回值，不是异常，也不是一条 if 守卫：两条链都用 Optional 组合成值，
+        // 任一侧读不到就整体落到 UNKNOWN。用 catch 或 isEmpty 守卫接它，都是拿「缺席」当控制流。
+        return superChain(sub)
+                .flatMap(supers -> interfaceClosure(sub).map(names ->
+                        supers.contains(superType) || names.contains(superType)
+                                ? Assignability.YES
+                                : Assignability.NO))
+                .orElse(Assignability.UNKNOWN);
     }
 
     /**
@@ -137,8 +135,9 @@ public final class FrameHierarchy {
      */
     private Optional<List<String>> superChain(String internalName) {
         List<String> chain = new ArrayList<>();
-        String current = internalName;
-        while (current != null) {
+        Optional<String> cursor = Optional.of(internalName);
+        while (cursor.isPresent()) {
+            String current = cursor.get();
             chain.add(current);
             if ("java/lang/Object".equals(current)) {
                 return Optional.of(chain);
@@ -147,24 +146,22 @@ public final class FrameHierarchy {
                 chain.add("java/lang/Object");
                 return Optional.of(chain);
             }
-            Optional<Clazz> clazz = resolve(current);
-            if (clazz.isEmpty()) {
-                return Optional.empty();
-            }
-            current = clazz.get().superName();
+            // 下一步：解析不到父类时游标变空、循环结束，走到末尾的 Optional.empty()——
+            // 「链在中途断了」与「链正常走到 Object」由出口不同来分，不靠中途的守卫返回。
+            cursor = resolve(current).map(Clazz::superName);
         }
-        return Optional.of(chain);
+        return Optional.empty();
     }
 
     /** 整条父类链上出现过的接口及其父接口（广度优先，去重）；平台接口是叶子，只记名不读字节。 */
     private Optional<Set<String>> interfaceClosure(String internalName) {
-        Optional<List<String>> chain = superChain(internalName);
-        if (chain.isEmpty()) {
-            return Optional.empty();
-        }
+        return superChain(internalName).map(this::interfaceClosureOf);
+    }
+
+    private Set<String> interfaceClosureOf(List<String> chain) {
         Set<String> seen = new LinkedHashSet<>();
         Deque<String> queue = new ArrayDeque<>();
-        for (String member : chain.get()) {
+        for (String member : chain) {
             queue.addAll(interfacesOf(member));
         }
         while (!queue.isEmpty()) {
@@ -179,7 +176,7 @@ public final class FrameHierarchy {
                 parent = superNameOf(parent);
             }
         }
-        return Optional.of(seen);
+        return seen;
     }
 
     private List<String> interfacesOf(String internalName) {

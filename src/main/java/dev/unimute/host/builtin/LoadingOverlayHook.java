@@ -64,8 +64,14 @@ public final class LoadingOverlayHook {
         }
         REPLACING.set(Boolean.TRUE);
         try {
-            // 同上：X.class 是一条 SELF_TYPE 引用，合入后没有对应物；宿主加载器从登记处取。
-            ClassLoader host = HostLoaderHandle.get();
+            // 同上：X.class 是一条 SELF_TYPE 引用，合入后没有对应物；宿主加载器先问 TCCL，再问登记处。
+            ClassLoader host = hostLoader();
+            if (host == null) {
+                reportFailure("按 TCCL 与登记处都解析不到 " + TARGET_CLASS
+                        + "（TCCL=" + describe(Thread.currentThread().getContextClassLoader())
+                        + " registered=" + describe(HostLoaderHandle.get()) + "）");
+                return;
+            }
             Class<?> clientType = Class.forName(TARGET_CLASS, false, host);
             Object client = clientType.getMethod(CLIENT_INSTANCE).invoke(null);
             if (client == null) {
@@ -97,6 +103,42 @@ public final class LoadingOverlayHook {
     /** 当前加载层是不是我们的（报告用；换过就是 true）。 */
     public static boolean replaced() {
         return replaced;
+    }
+
+
+    /**
+     * 宿主类只能由宿主加载器解析：接缝契约里 TCCL 在整条游戏生命周期都指向它，
+     * 所以先问 TCCL，再问登记的那个；两个都不行才放弃，并把两个都写进拒绝行。
+     *
+     * <p>走默认类加载器（{@code Class.forName(name)}）会是「类不在运行期 classpath 上」——
+     * app loader 里只有我们自己的类，游戏类一个都不在。
+     */
+    private static ClassLoader hostLoader() {
+        ClassLoader context = Thread.currentThread().getContextClassLoader();
+        if (loads(context)) {
+            return context;
+        }
+        ClassLoader registered = HostLoaderHandle.get();
+        if (loads(registered)) {
+            return registered;
+        }
+        return null;
+    }
+
+    private static boolean loads(ClassLoader loader) {
+        if (loader == null) {
+            return false;
+        }
+        try {
+            Class.forName(TARGET_CLASS, false, loader);
+            return true;
+        } catch (ClassNotFoundException absent) {
+            return false;
+        }
+    }
+
+    private static String describe(ClassLoader loader) {
+        return loader == null ? "null" : loader.getClass().getName();
     }
 
     private static void reportFailure(String detail) {

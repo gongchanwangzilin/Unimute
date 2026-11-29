@@ -95,6 +95,9 @@ public final class InjectionWiring {
         }
     }
 
+    /** 注入源一条计划都没生成：它既没 APPLIED 也没 REFUSED，最容易从日志里消失。 */
+    static final String NO_PLAN = "INJECTION_NO_PLAN";
+
     /** 宿主自有的注入源（{@code source=BUILTIN}）：每次启动都跑，不依赖任何模组声明。 */
     private static final List<String> BUILTIN_HOOK_CLASSES = List.of(
             "dev.unimute.host.builtin.TitleScreenHook",
@@ -150,6 +153,15 @@ public final class InjectionWiring {
             String described = entry.describe();
             // 归属由引擎按目标类算（owner=HOST|MOD），来源只有我们知道：宿主的自建注入标 BUILTIN。
             lines.add("injection " + described + (builtinSource(entry) ? " source=BUILTIN" : ""));
+        }
+        // 台账里一行都没有的注入源，比「被拒」更隐蔽：它连计划都没生成，日志里干干净净。
+        // 正因为干净，必须显式点名——「某个钩子没生效」与「某个钩子不存在」在日志里必须长得不一样。
+        for (String builtin : BUILTIN_HOOK_CLASSES) {
+            if (outcome.ledger().stream().noneMatch(entry -> builtin.equals(entry.mixinClass()))) {
+                lines.add("injection UNPLANNED mixin=" + builtin
+                        + " code=" + NO_PLAN + "（这个注入源一条计划都没生成）");
+                gaps.add(new HostRunner.Gap(NO_PLAN, "host", builtin));
+            }
         }
         return new Applied(
                 new TreeMap<>(outcome.transformedClasses()),

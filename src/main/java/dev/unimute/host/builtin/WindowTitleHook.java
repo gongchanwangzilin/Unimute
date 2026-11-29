@@ -82,8 +82,13 @@ public final class WindowTitleHook {
         try {
             // 处理器链里不许出现「本类当类型用」（X.class 就是一条 SELF_TYPE 引用）：
             // 合入目标之后那份引用没有对应物，注入器会按 MERGE_SELF_TYPE_REFERENCE 拒掉整条钩子。
-            // 宿主加载器本来就有一个登记处，取它就够了。
-            ClassLoader loader = HostLoaderHandle.get();
+            ClassLoader loader = hostLoader();
+            if (loader == null) {
+                reportFailure("按 TCCL 与登记处都解析不到 " + TARGET_CLASS
+                        + "（TCCL=" + describe(Thread.currentThread().getContextClassLoader())
+                        + " registered=" + describe(HostLoaderHandle.get()) + "）");
+                return;
+            }
             Class<?> client = Class.forName(CLIENT_CLASS, false, loader);
             Object instance = client.getMethod(CLIENT_INSTANCE).invoke(null);
             if (instance == null) {
@@ -116,6 +121,42 @@ public final class WindowTitleHook {
      * 不抛：此时玩家窗口已经在屏幕上，为一个标题把游戏打死是本末倒置；代价是名字没换成——
      * 所以必须有这一行，且带码。
      */
+
+    /**
+     * 宿主类只能由宿主加载器解析：接缝契约里 TCCL 在整条游戏生命周期都指向它，
+     * 所以先问 TCCL，再问登记的那个；两个都不行才放弃，并把两个都写进拒绝行。
+     *
+     * <p>走默认类加载器（{@code Class.forName(name)}）会是「类不在运行期 classpath 上」——
+     * app loader 里只有我们自己的类，游戏类一个都不在。
+     */
+    private static ClassLoader hostLoader() {
+        ClassLoader context = Thread.currentThread().getContextClassLoader();
+        if (loads(context)) {
+            return context;
+        }
+        ClassLoader registered = HostLoaderHandle.get();
+        if (loads(registered)) {
+            return registered;
+        }
+        return null;
+    }
+
+    private static boolean loads(ClassLoader loader) {
+        if (loader == null) {
+            return false;
+        }
+        try {
+            Class.forName(TARGET_CLASS, false, loader);
+            return true;
+        } catch (ClassNotFoundException absent) {
+            return false;
+        }
+    }
+
+    private static String describe(ClassLoader loader) {
+        return loader == null ? "null" : loader.getClass().getName();
+    }
+
     private static void reportFailure(String detail) {
         if (reportedFailure) {
             return;

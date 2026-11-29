@@ -7,6 +7,7 @@ import dev.unimute.inject.InjectionPoint;
 import dev.unimute.inject.arg.ArgAt;
 import dev.unimute.inject.arg.Slice;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -48,7 +49,7 @@ import org.objectweb.asm.Opcodes;
 public final class InjectTransform {
     private static final String CALLBACK_INFO =
             "org/spongepowered/asm/mixin/injection/callback/CallbackInfo";
-    private static final String CANCELLABLE_HANDLER = "(L" + CALLBACK_INFO + ";)V";
+    private static final Type CALLBACK_INFO_TYPE = Type.getObjectType(CALLBACK_INFO);
 
 
     private InjectTransform() {}
@@ -154,56 +155,21 @@ public final class InjectTransform {
                             + "改静态处理器或把注入点换成 RETURN（构造器里 this 已就绪）"));
             return;
         }
-        if (plan.cancellable()) {
-            if (!CANCELLABLE_HANDLER.equals(handler.descriptor())) {
-                sink.add(refuse(plan, TransformRejectionCode.INJECT_HANDLER_SHAPE_UNSUPPORTED,
-                        "cancellable 的处理器 " + plan.handler() + " 形状必须是 void(" + CALLBACK_INFO
-                                + ")；实际是 " + handler.descriptor()
-                                + "。短路要靠 CallbackInfo 实例，别的形状拿不到它"));
-                return;
-            }
-            if (!Type.getReturnType(plan.targetDescriptor()).equals(Type.VOID_TYPE)) {
-                sink.add(refuse(plan, TransformRejectionCode.CANCELLABLE_RETURN_VALUE_UNSUPPORTED,
-                        "cancellable 落在有返回值的方法 " + plan.targetSelector()
-                                + " 上：短路必须返回 CallbackInfoReturnable 的值，那条路径本变换器还没实现"));
-                return;
-            }
-        }
-        Type[] handlerArgs = Type.getArgumentTypes(handler.descriptor());
-        Type[] targetArgs = Type.getArgumentTypes(plan.targetDescriptor());
-        boolean callbackInfo = handlerArgs.length > 0
-                && CANCELLABLE_HANDLER.equals("(" + handlerArgs[handlerArgs.length - 1].getDescriptor() + ")V");
-        boolean capture = callbackInfo && handlerArgs.length > 1;
-        if (!callbackInfo && handlerArgs.length > 0) {
-            sink.add(refuse(plan, TransformRejectionCode.INJECT_HANDLER_SHAPE_UNSUPPORTED,
-                    "处理器 " + plan.handler() + " 的描述符是 " + handler.descriptor()
-                            + "；v1 支持 ()V、(CallbackInfo)V 与 (目标形参…, CallbackInfo)V 三种"));
+        Shape shape = shapeOf(plan, handler, at);
+        if (shape.rejection().isPresent()) {
+            sink.add(shape.rejection().get());
             return;
         }
-        if (capture) {
-            if (handlerArgs.length - 1 != targetArgs.length) {
-                sink.add(refuse(plan, TransformRejectionCode.INJECT_HANDLER_PARAMETERS_MISMATCH,
-                        "处理器 " + plan.handler() + " 捕获 " + (handlerArgs.length - 1) + " 个目标形参，"
-                                + "目标方法 " + plan.targetSelector() + " 有 " + targetArgs.length + " 个"));
-                return;
-            }
-            for (int i = 0; i < targetArgs.length; i++) {
-                if (!handlerArgs[i].equals(targetArgs[i])) {
-                    sink.add(refuse(plan, TransformRejectionCode.INJECT_HANDLER_PARAMETERS_MISMATCH,
-                            "处理器 " + plan.handler() + " 捕获的第 " + (i + 1) + " 个形参是 "
-                                    + handlerArgs[i].getClassName() + "，目标方法 " + plan.targetSelector()
-                                    + " 的对应形参是 " + targetArgs[i].getClassName()
-                                    + "；Mixin 语义要求逐位相等"));
-                    return;
-                }
-            }
-            if (at.kind() != AtKind.HEAD && at.kind() != AtKind.RETURN && at.kind() != AtKind.TAIL) {
-                sink.add(refuse(plan, TransformRejectionCode.INJECT_CAPTURE_AT_NON_ENTRY_UNSUPPORTED,
-                        "形参捕获落在 " + at.kind() + " 注入点上：那一刻目标形参还在操作数栈里、不在局部变量槽，"
-                                + "本变换器只支持 HEAD/RETURN/TAIL 的形参捕获"));
-                return;
-            }
+        boolean callbackInfo = shape.callbackInfo();
+        boolean capture = shape.capture();
+        Type[] targetArgs = Type.getArgumentTypes(plan.targetDescriptor());
+        if (plan.cancellable() && !Type.getReturnType(plan.targetDescriptor()).equals(Type.VOID_TYPE)) {
+            sink.add(refuse(plan, TransformRejectionCode.CANCELLABLE_RETURN_VALUE_UNSUPPORTED,
+                    "cancellable 落在有返回值的方法 " + plan.targetSelector()
+                            + " 上：短路必须返回 CallbackInfoReturnable 的值，那条路径本变换器还没实现"));
+            return;
         }
+
         InstructionRange.Result range = InstructionRange.resolve(facts, plan.slice());
         if (range instanceof InstructionRange.Result.Failed failed) {
             sink.add(refuse(plan, codeOf(failed.problem()), failed.detail()));
@@ -239,6 +205,69 @@ public final class InjectTransform {
                     handler, instruction.index(), callbackInfo, capture, targetArgs, facts.isStatic(),
                             plan.cancellable()));
         }
+    }
+
+    /** 处理器形状的判定结果：要不要 ci、要不要捕获目标形参、或者为什么拒。 */
+    private record Shape(boolean callbackInfo, boolean capture, Optional<TransformRejection> rejection) {}
+
+    /**
+     * 结构化判定处理器形状：返回值必须是 void、最后一个形参是 {@code CallbackInfo}（要的话）、
+     * 其余形参与目标方法逐位相等。**不做描述符字符串拼接比较**——那种判据会在垫片换名、
+     * 或同一类型被不同方式引用时悄悄失效，而失效的表现是"处理器形状不支持"，看起来像模组的错。
+     */
+    private static Shape shapeOf(InjectionPlan plan, HandlerMethod handler, InjectionPoint at) {
+        Type returnType = Type.getReturnType(handler.descriptor());
+        if (!returnType.equals(Type.VOID_TYPE)) {
+            return reject(plan, "处理器 " + plan.handler() + " 的返回值是 " + returnType.getClassName()
+                    + "；@Inject 处理器必须是 void");
+        }
+        Type[] declared = Type.getArgumentTypes(handler.descriptor());
+        boolean callbackInfo = declared.length > 0
+                && CALLBACK_INFO_TYPE.equals(declared[declared.length - 1]);
+        if (!callbackInfo && declared.length > 0) {
+            return reject(plan, "处理器 " + plan.handler() + " 的最后一个形参是 "
+                    + declared[declared.length - 1].getClassName()
+                    + "，不是 CallbackInfo；支持 ()V、(CallbackInfo)V、(目标形参…, CallbackInfo)V 三种");
+        }
+        if (plan.cancellable() && !callbackInfo) {
+            return reject(plan, "cancellable 的处理器 " + plan.handler()
+                    + " 必须接收 CallbackInfo：短路要靠那个实例读状态");
+        }
+        Type[] captured = callbackInfo && declared.length > 1
+                ? Arrays.copyOf(declared, declared.length - 1)
+                : new Type[0];
+        if (captured.length == 0) {
+            return new Shape(callbackInfo, false, Optional.empty());
+        }
+        Type[] targetArgs = Type.getArgumentTypes(plan.targetDescriptor());
+        if (captured.length != targetArgs.length) {
+            return mismatch(plan, "处理器 " + plan.handler() + " 捕获 " + captured.length + " 个目标形参，"
+                    + "目标方法 " + plan.targetSelector() + " 有 " + targetArgs.length + " 个");
+        }
+        for (int i = 0; i < targetArgs.length; i++) {
+            if (!captured[i].equals(targetArgs[i])) {
+                return mismatch(plan, "处理器 " + plan.handler() + " 捕获的第 " + (i + 1) + " 个形参是 "
+                        + captured[i].getClassName() + "，目标方法 " + plan.targetSelector()
+                        + " 的对应形参是 " + targetArgs[i].getClassName() + "；Mixin 语义要求逐位相等");
+            }
+        }
+        if (at.kind() != AtKind.HEAD && at.kind() != AtKind.RETURN && at.kind() != AtKind.TAIL) {
+            return new Shape(true, true, Optional.of(refuse(plan,
+                    TransformRejectionCode.INJECT_CAPTURE_AT_NON_ENTRY_UNSUPPORTED,
+                    "形参捕获落在 " + at.kind() + " 注入点上：那一刻目标形参还在操作数栈里、不在局部变量槽，"
+                            + "本变换器只支持 HEAD/RETURN/TAIL 的形参捕获")));
+        }
+        return new Shape(true, true, Optional.empty());
+    }
+
+    private static Shape reject(InjectionPlan plan, String reason) {
+        return new Shape(false, false, Optional.of(
+                refuse(plan, TransformRejectionCode.INJECT_HANDLER_SHAPE_UNSUPPORTED, reason)));
+    }
+
+    private static Shape mismatch(InjectionPlan plan, String reason) {
+        return new Shape(false, false, Optional.of(
+                refuse(plan, TransformRejectionCode.INJECT_HANDLER_PARAMETERS_MISMATCH, reason)));
     }
 
     /** slice 求值失败的原因对应的拒绝码：三种原因不许并成一条，否则"不知道是哪一段"会被记成"匹配不到"。 */

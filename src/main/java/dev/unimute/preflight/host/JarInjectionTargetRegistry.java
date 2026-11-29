@@ -140,6 +140,14 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     }
 
     private final HostClassIndex index;
+    /**
+     * 本批加载的**制品**（模组 jar）的类索引：空表示调用方没给，与「这批里没有这个类」是两件事。
+     *
+     * <p>为什么要这一层：真实制品会往<b>另一个制品</b>的内部类里注入（oculus 打 fabric-api 的
+     * {@code indigo} 渲染类）。那些字节就在我们手上，只查宿主索引会把它们记成「我们视野不完整」——
+     * 一条指向我们自己的假债。
+     */
+    private final Optional<HostClassIndex> artifactIndex;
     private final Optional<HostMemberProjection> projection;
     private final Optional<HostSrgMappings> srgNames;
     private final AccessWidenerView accessWideners;
@@ -204,6 +212,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             AccessWidenerView accessWideners) {
         this(
                 index,
+                Optional.empty(),
                 projection,
                 srgNames,
                 accessWideners,
@@ -214,6 +223,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
 
     private JarInjectionTargetRegistry(
             HostClassIndex index,
+            Optional<HostClassIndex> artifactIndex,
             HostMemberProjection projection,
             HostSrgMappings srgNames,
             AccessWidenerView accessWideners,
@@ -221,6 +231,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             ClassCoverage coverage,
             IndexProvenance indexProvenance) {
         this.index = Objects.requireNonNull(index, "宿主索引不得为空");
+        this.artifactIndex = Objects.requireNonNull(artifactIndex, "制品索引不得为空（没有就给 Optional.empty）");
         this.projection = Optional.ofNullable(projection);
         this.srgNames = Optional.ofNullable(srgNames);
         this.accessWideners = Objects.requireNonNull(accessWideners, "访问放宽视图不得为空");
@@ -274,6 +285,36 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     @Override
     public OptionalInt libraryJarCount() {
         return knownLibraryJarCount;
+    }
+
+    /**
+     * 接上本批制品的类索引：**制品之间的注入目标**（模组往另一个模组的类里注入）才算在我们手上。
+     *
+     * <p>不接的时候行为逐字不变——没给类表就不许假装「这批里没有这个类」，
+     * {@link #targetOrigin} 会答 {@code UNKNOWN}，那与 {@code ABSENT} 是两个值。
+     */
+    public JarInjectionTargetRegistry withArtifactClasses(HostClassIndex artifacts) {
+        Objects.requireNonNull(artifacts, "制品索引不得为空（没有就别调这个方法）");
+        return new JarInjectionTargetRegistry(
+                index,
+                Optional.of(artifacts),
+                projection.orElse(null),
+                srgNames.orElse(null),
+                accessWideners,
+                knownLibraryJarCount,
+                coverage,
+                indexProvenance);
+    }
+
+    /**
+     * 这个目标类的字节在我们手上的哪一层：宿主 / 本批某个制品 / 平台 / 确实没有 / 不知道。
+     *
+     * <p>归因要的是这一格，不是 {@link #classCoverage}：后者答的是「宿主那份索引完不完整」，
+     * 而「目标是另一个制品的内部类」既不是宿主缺，也不是模组写错——两句话压成一句，就会出一条指向我们自己的假债。
+     */
+    public HostClassBoundary.Origin targetOrigin(String className) {
+        Objects.requireNonNull(className, "目标类名不得为空");
+        return HostClassBoundary.originOf(index, artifactIndex, className);
     }
 
     /** 建源自述（建源类型 + provenance 三态）。 */
@@ -398,6 +439,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         requireVerifiedIndex(jarPath);
         return new JarInjectionTargetRegistry(
                 HostClassIndex.ofJar(jarPath),
+                Optional.empty(),
                 null,
                 null,
                 AccessWidenerView.empty(),
@@ -417,6 +459,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         requireVerifiedIndex(hostJar);
         return new JarInjectionTargetRegistry(
                 HostClassIndex.ofJar(hostJar),
+                Optional.empty(),
                 HostMemberProjection.fromMappings(mojmapMappings, intermediaryMappings),
                 null,
                 AccessWidenerView.empty(),
@@ -438,6 +481,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         // 只给注册表不给投影时，Forge 制品的成员选择器仍会被记成缺口——那是半接线。
         return new JarInjectionTargetRegistry(
                 HostClassIndex.ofJar(hostJar),
+                Optional.empty(),
                 HostMemberProjection.fromMappings(mojmapMappings, intermediaryMappings, srgMappings),
                 HostSrgMappings.fromTsrg(srgMappings),
                 AccessWidenerView.empty(),
@@ -493,6 +537,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 : HostNameMappings.fromProguardText(namespace, mappings);
         return new JarInjectionTargetRegistry(
                 HostClassIndex.ofJar(clientJar).inNamespace(naming),
+                Optional.empty(),
                 null,
                 null,
                 AccessWidenerView.empty(),
@@ -536,6 +581,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         HostMemberProjection projection = HostMemberProjection.fromMappings(mojmapMappings, intermediaryMappings);
         return new JarInjectionTargetRegistry(
                 HostClassIndex.ofSources(sources).inNamespace(projection.mojmapMappings()),
+                Optional.empty(),
                 projection,
                 HostSrgMappings.fromTsrg(srgMappings),
                 AccessWidenerView.empty(),
@@ -547,6 +593,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     public static JarInjectionTargetRegistry fromClassesDirectory(Path classesRoot) throws IOException {
         return new JarInjectionTargetRegistry(
                 HostClassIndex.ofClassesDirectory(classesRoot),
+                Optional.empty(),
                 null,
                 null,
                 AccessWidenerView.empty(),
@@ -1220,6 +1267,11 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         if (indexed.isPresent()) {
             return indexed;
         }
+        Optional<HostClassIndex.ClassFacts> fromArtifact =
+                artifactIndex.flatMap(artifacts -> artifacts.facts(type));
+        if (fromArtifact.isPresent()) {
+            return fromArtifact;
+        }
         return PlatformFacts.type(type).map(PlatformFacts.Type::facts);
     }
 
@@ -1228,6 +1280,10 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         Optional<Set<String>> indexed = index.superTypes(type);
         if (indexed.isPresent()) {
             return indexed.get();
+        }
+        Optional<Set<String>> fromArtifact = artifactIndex.flatMap(artifacts -> artifacts.superTypes(type));
+        if (fromArtifact.isPresent()) {
+            return fromArtifact.get();
         }
         return PlatformFacts.type(type).map(PlatformFacts.Type::superTypes).orElse(Set.of());
     }

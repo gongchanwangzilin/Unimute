@@ -1,6 +1,7 @@
 package dev.unimute.preflight.host;
 
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * 继承链上一个节点对我们意味着什么：<b>三档，不是两档</b>。
@@ -35,6 +36,51 @@ public final class HostClassBoundary {
         PLATFORM_BOUNDARY,
         /** 该读到却没读到：链在这里断掉是真实缺口。 */
         UNRESOLVED
+    }
+
+    /**
+     * 一个类型的字节在**我们手上的哪一层**。
+     *
+     * <p>与 {@link Kind} 是两件事：{@code Kind} 回答「链该不该停」，{@link Origin} 回答「这个类型归谁」。
+     * 归因要用后者：真实制品会往<b>另一个制品</b>的内部类里注入（oculus 打 fabric-api 的 {@code indigo} 渲染类），
+     * 那些字节就在本批加载的 jar 里。只查宿主索引会把它们记成「我们视野不完整」——一条指向我们自己的假债。
+     */
+    public enum Origin {
+        /** 宿主 jar 或已解析的库清单里的类。 */
+        HOST,
+        /** 本批加载的某个制品（模组 jar）里的类：字节在手上，不是我们的盲区。 */
+        ARTIFACT,
+        /** 运行我们自己的 JVM 提供的平台类。 */
+        PLATFORM,
+        /** 确实不存在：宿主没有、制品表里有且没有、也不是平台类。 */
+        ABSENT,
+        /** 没拿到这批制品的类表，所以答不出「它是不是别的制品的」——**不许折成 ABSENT**。 */
+        UNKNOWN
+    }
+
+    /**
+     * 判一个类型归哪一层。
+     *
+     * @param artifacts 本批制品的类索引；空表示调用方没给，此时答案只能是 {@link Origin#UNKNOWN}（平台类除外）
+     */
+    public static Origin originOf(HostClassIndex host, Optional<HostClassIndex> artifacts, String typeName) {
+        Objects.requireNonNull(host, "host");
+        Objects.requireNonNull(artifacts, "artifacts");
+        Objects.requireNonNull(typeName, "typeName");
+        String dotted = typeName.replace('/', '.');
+        if (dotted.isBlank()) {
+            throw new IllegalArgumentException("类型名为空：空串不是「没有这个类」，是我们算错了归属");
+        }
+        if (host.facts(dotted).isPresent()) {
+            return Origin.HOST;
+        }
+        if (artifacts.isPresent() && artifacts.get().facts(dotted).isPresent()) {
+            return Origin.ARTIFACT;
+        }
+        if (PlatformFacts.isPlatformName(dotted)) {
+            return PlatformFacts.type(dotted).isPresent() ? Origin.PLATFORM : Origin.ABSENT;
+        }
+        return artifacts.isPresent() ? Origin.ABSENT : Origin.UNKNOWN;
     }
 
     private HostClassBoundary() {}

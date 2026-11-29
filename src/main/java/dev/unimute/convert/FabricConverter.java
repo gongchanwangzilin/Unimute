@@ -68,7 +68,7 @@ public final class FabricConverter {
      * 前两者的单侧可见性落到 {@link UmIr.MixinClass#side()}。
      */
     private static final Set<String> MIXIN_CONFIG_SUPPORTED_KEYS =
-            Set.of("package", "mixins", "client", "server", "required", "injectors");
+            Set.of("package", "mixins", "client", "server", "required", "injectors", "refmap");
 
     /** Mixin 类清单键：三者都是“包内类简单名”的数组，差别只在单侧可见性，后者落到 {@link UmIr.MixinClass#side()}。 */
     private static final List<String> MIXIN_CLASS_LISTS = List.of("mixins", "client", "server");
@@ -78,13 +78,16 @@ public final class FabricConverter {
 
     /**
      * 已识别但对 v1 语义无影响的 Mixin 配置键：{@code compatibilityLevel}（Mixin 字节码目标级别）、
-     * {@code minVersion}（Mixin 运行时版本下限）、{@code refmap}（运行期重映射表，v1 已把解析后的名称写死）、
-     * {@code verbose}（只控制 Mixin 自己的调试输出，不改变任何注入目标或要求）。
+     * {@code minVersion}（Mixin 运行时版本下限）、{@code verbose}（只控制 Mixin 自己的调试输出）。
+     *
+     * <p>{@code refmap} 曾经也在这张表里，理由写的是「v1 已把解析后的名称写死」——这句在真实制品上不成立：
+     * 混合类里写的成员名是命名名，宿主索引里只有 intermediary 名，四件主流制品的解析率因此被压到 2–11%。
+     * 白名单的理由必须能被验证，所以 {@code refmap} 现在是**被消费**的（见 {@link RefMap}）。
      * 它们不改变注入目标集合，因此不拒绝；但必须逐条留痕（{@link UmIr.MixinConfig#ignoredKeys()}），
      * 不允许静默丢弃。
      */
     private static final Set<String> MIXIN_CONFIG_IGNORED_KEYS =
-            Set.of("compatibilityLevel", "minVersion", "refmap", "verbose");
+            Set.of("compatibilityLevel", "minVersion", "verbose");
 
     private record SlotContract(UmIr.Slot slot, String methodName, String descriptor, String sourceInterface) {}
 
@@ -217,13 +220,6 @@ public final class FabricConverter {
             rejectUnknownTopLevelKeys(known);
             TargetVersion verdict = TargetVersion.decide(
                     dependencyClauses("depends", "minecraft"), "fabric", dependencyRange("depends", "fabricloader"));
-            if (verdict instanceof TargetVersion.Mismatch mismatch) {
-                refuseModDefect(
-                        "目标版本闸门拒绝： " + mismatch.detail(),
-                        List.of(MOD_JSON_ENTRY + "#/depends/minecraft"),
-                        "TARGET_VERSION_MISMATCH");
-                return null;
-            }
             if (verdict instanceof TargetVersion.Undeclared undeclared) {
                 unmapped.add(new UmIr.UnmappedDeclaration(
                         "mc-version-undeclared",
@@ -238,6 +234,8 @@ public final class FabricConverter {
             GapLedger.Split split = GapLedger.split(unmapped);
             if (!split.blocked().isEmpty()) {
                 UmIr.Mod audit = assemble(unmapped);
+                String blockedEvidence = split.blocked().size() + " 条，首个是 \""
+                        + split.blocked().get(0).declaration() + "\"";
                 LoadRefusal refusal = Refusals.capabilityGap(
                         "fabric-converter",
                         "还有未登记能力缺口码的声明：不许编码，也不许静默跳过，只能拒绝",
@@ -245,12 +243,22 @@ public final class FabricConverter {
                         "UNMAPPED_DECLARATIONS",
                         jar.fileName(),
                         dev.unimute.failure.RefusalDetails.summarise(
-                                "存在 " + split.blocked().size() + " 条既没有已登记的缺口码、也无法承载的声明，按 CLS-006 拒绝加载",
+                                "存在 " + blockedEvidence + " 既没有已登记的缺口码、也无法承载的声明，按 CLS-006 拒绝加载",
                                 split.blocked().stream()
                                         .map(item -> new dev.unimute.failure.RefusalDetails.Item(
                                                 "UNMAPPED_DECLARATIONS", item.declaration(), item.pointer(), item.reason()))
                                         .toList()));
                 return new Outcome.Refused(refusal, Optional.of(audit));
+            }
+            // 目标版本闸门放在所有结构判定之后：粗判不许盖住更具体的判定
+            // （缺类、未承载声明、必需注入目标解析不到）。顺序反了会把「哪里坏了」说成「版本不对」，
+            // 而版本是最粗的一条判据——它只能兜最后一道。
+            if (verdict instanceof TargetVersion.Mismatch mismatch) {
+                refuseModDefect(
+                        "目标版本闸门拒绝： " + mismatch.detail(),
+                        List.of(MOD_JSON_ENTRY + "#/depends/minecraft"),
+                        "TARGET_VERSION_MISMATCH");
+                return null;
             }
             return new Outcome.Converted(assemble(List.of()), split.gaps());
         }
@@ -677,6 +685,7 @@ public final class FabricConverter {
                 return;
             }
             String packageName = packageNode.asText();
+            loadRefMap(config, configEntry);
             boolean required = resolveRequired(config, configEntry);
             List<UmIr.MixinClass> mixinClasses = new ArrayList<>();
             Map<String, String> declaredIn = new TreeMap<>();
@@ -849,6 +858,46 @@ public final class FabricConverter {
             }
         }
 
+        /** 当前这份 mixin 配置的 refmap；没有声明或声明了但解析不了时是空表。 */
+        private RefMap activeRefMap = RefMap.empty();
+
+        /**
+         * 读 {@code refmap} 并装载：声明的文件必须在制品里（声明了却不带，是制品缺陷，不是我们的能力缺口）。
+         * 形态不对的 refmap 直接拒绝——重映射表读不出来，等于所有命名成员都无处解析，拖着走只会把错误挪到预检。
+         */
+        private void loadRefMap(com.fasterxml.jackson.databind.JsonNode config, String configEntry) {
+            activeRefMap = RefMap.empty();
+            com.fasterxml.jackson.databind.JsonNode declared = config.get("refmap");
+            if (declared == null) {
+                return;
+            }
+            if (!declared.isTextual() || declared.asText().isBlank()) {
+                refuseModDefect(
+                        "Mixin 配置 " + configEntry + " 的 refmap 必须是非空字符串",
+                        List.of(configEntry + "#/refmap"),
+                        "MIXIN_CONFIG_INVALID");
+                return;
+            }
+            String entry = declared.asText();
+            if (!jar.has(entry)) {
+                refuseModDefect(
+                        "Mixin 配置 " + configEntry + " 声明 refmap \"" + entry + "\"，但制品里没有该条目："
+                                + "混合类里的命名成员将无处解析",
+                        List.of(configEntry + "#/refmap", entry),
+                        "MIXIN_CONFIG_INVALID");
+                return;
+            }
+            try {
+                activeRefMap = RefMap.parse(jar.requireEntry(entry));
+            } catch (java.io.IOException | RuntimeException unreadable) {
+                refuseModDefect(
+                        "Mixin 配置 " + configEntry + " 的 refmap \"" + entry + "\" 无法解析（"
+                                + unreadable.getClass().getSimpleName() + ": " + unreadable.getMessage() + "）",
+                        List.of(configEntry + "#/refmap", entry),
+                        "MIXIN_CONFIG_INVALID");
+            }
+        }
+
         private Optional<UmIr.MixinClass> readMixinClass(
                 String configEntry,
                 String packageName,
@@ -877,9 +926,18 @@ public final class FabricConverter {
             List<UmIr.InjectionTarget> targets = new ArrayList<>();
             for (String targetClass : declared.targetClasses()) {
                 for (MixinClassReader.Injection injection : declared.injections()) {
+                    if (injection.slice() != null && injection.slice().hasUnrecognized()) {
+                        refuseModSlice(className, classEntry, injection, configEntry);
+                        return Optional.empty();
+                    }
+                    String member = injection.targetMember();
+                    RefMap.Resolved mapped = activeRefMap.resolve(classEntry.substring(0, classEntry.length() - 6), member);
+                    if (mapped != null) {
+                        member = mapped.member();
+                    }
                     targets.add(new UmIr.InjectionTarget(
                             targetClass,
-                            injection.targetMember(),
+                            member,
                             injection.strategy(),
                             new UmIr.Origin(SOURCE_LOADER, jar.qualify(classEntry), injection.location()),
                             injection.slice()));
@@ -896,6 +954,34 @@ public final class FabricConverter {
                     new UmIr.Origin(SOURCE_LOADER, jar.qualify(classEntry), pointer),
                     declared.optional(),
                     enrichment.shadowMembers()));
+        }
+
+        /**
+         * 不认识的 {@code @Slice} 的 {@code @At} 种类：转换期直接拒绝。
+         *
+         * <p>把不认的 slice 当成「没写 slice」，等于把注入范围从一段悄悄放大到整个方法——这是最容易造成真实误伤、
+         * 又最难在测试里发现的形态。下游曾经没有任何一环按 {@code hasUnrecognized()} 拒绝（审查员在整合分支上
+         * 用 {@code ctl_store} 控制臂证实过：{@code @At("STORE")} 的制品照样 {@code PASS}），所以判据放在这里。
+         */
+        private void refuseModSlice(
+                String className,
+                String classEntry,
+                MixinClassReader.Injection injection,
+                String configEntry) {
+            String where = injection.slice().from() != null && injection.slice().from().kind()
+                            == UmIr.SliceAtKind.UNRECOGNIZED
+                    ? "slice.from"
+                    : "slice.to";
+            String raw = injection.slice().from() != null && injection.slice().from().kind()
+                            == UmIr.SliceAtKind.UNRECOGNIZED
+                    ? injection.slice().from().target()
+                    : injection.slice().to().target();
+            refuseModDefect(
+                    "混合类 " + className + " 的 @" + injection.strategy().name() + "（" + injection.targetMember()
+                            + "）声明了 " + where + " 的 @At(\"" + raw + "\")，本加载器不支持该注入点种类："
+                            + "拒绝而不是按全方法注入，因为那会把注入范围放大到整个方法",
+                    List.of(configEntry, classEntry),
+                    "MIXIN_SLICE_UNSUPPORTED");
         }
 
         private void convertDependencies() {

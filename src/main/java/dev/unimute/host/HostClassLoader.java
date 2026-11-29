@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.TreeMap;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipException;
@@ -24,10 +25,34 @@ import java.util.zip.ZipFile;
  * （{@code java.*} 仍在平台之上），模组类由各自的 {@link ModClassLoader} 定义，它们的父是本加载器，
  * 于是模组看得见宿主类、反之不然。
  *
+ * <p><b>三个解析域，判据写死在这里</b>（真启动实测：{@code class "net.minecraft.client.main.Main$2"'s
+ * signer information does not match}——同一 package 里一半的类来自签名 jar、一半来自我们的定义，
+ * JVM 的 {@code checkCerts} 直接拒绝）：
+ *
+ * <ol>
+ *   <li><b>宿主独占包</b>（{@link #EXCLUSIVE_PREFIXES}）：{@code net.minecraft.**}、{@code com.mojang.**}
+ *       与我们的垫片包，字节只由本加载器给出，<b>永不委派父加载器</b>。找不到字节就带码失败
+ *       （{@link #CLASS_ABSENT}），不回落——回落正是混源的来源：同一包里一部分类带 signer、一部分不带。</li>
+ *   <li><b>平台包</b>（{@link #PLATFORM_PREFIXES}）：{@code java.**}、{@code javax.**}、{@code jdk.**}、
+ *       {@code sun.**}、{@code com.sun.**} 一律委派父加载器。<b>这是正确路径，不是回落</b>：那是 JDK，
+ *       我们既没有也不该有它们的字节；把 {@code java.*} 也做成 child-first，第一个 {@code String} 就会
+ *       因为「本该由我们提供却找不到」被拒，等于从混源问题变成什么都加载不了。带码失败只用于
+ *       「本该由我们提供字节却找不到」的类。</li>
+ *   <li><b>其余第三方库</b>（netty、gson、log4j…）：父加载器优先（{@code -cp}/{@code libraries} 上的库路径），
+ *       都不给才失败。</li>
+ * </ol>
+ *
+ * <p>另有一条不变量让 signer 问题在源头消失：本加载器<b>只定义自己读出来的字节</b>
+ * （{@code defineClass(name, bytes)} 不带 {@code CodeSource}），因此本加载器定义的任何类都不归属任何
+ * jar 位置、证书数为 0、{@code getSigners()} 恒为 {@code null}；它一次都不让 {@code URLClassLoader}
+ * 从 jar URL 自己 define——那条路会把类挂到 jar 位置上，签名 jar 上那份 {@code CodeSource} 就是证书。
+ * 证书集为空时 {@code ClassLoader.checkCerts} 没有可比对的东西，那个 {@code SecurityException} 无从产生。
+ *
  * <p>能力边界（写出来而不是藏着）：变换后的宿主字节码里若有对**模组侧 handler 类**的引用，
  * 本加载器看不见那些类——那是下一层的联合加载问题，不在本轮的字节使用路径上。
  *
- * <p>读取宿主 jar 时跳过 {@code META-INF/}（签名、multi-release 变体），并对整包字节数设上限，
+ * <p>读取宿主 jar 时跳过 {@code META-INF/}（签名 {@code *.SF/*.RSA/*.DSA/*.EC}、multi-release 变体），
+ * 我们不做签名校验，也不把签名条目当类字节；同时跳过 {@code META-INF/versions/} 下的类条目，
  * 与 {@code HostClassIndex} 的边界一致：制品的体积限制不因为这里换了读者而放宽。
  */
 public final class HostClassLoader extends URLClassLoader implements ClassDefiner {
@@ -35,8 +60,34 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
     /** 读入宿主 jar 的字节总量上限：宿主 jar 是可信输入，但没有理由不设上限。 */
     static final long MAX_HOST_BYTES = 256L * 1024 * 1024;
 
+    /**
+     * 宿主独占包里的类拿不到字节：带码失败，不回落父加载器。
+     *
+     * <p>归 {@code LOADER_DEFECT}：这类包的字节由我们的装配提供（宿主 jar、映射、库路径），
+     * 缺一条就是我们少给了一份，不是模组的问题。
+     */
+    public static final String CLASS_ABSENT = "HOST_CLASS_ABSENT";
+
     /** 我们自己的类所在的包前缀：这些类只由应用加载器定义，本加载器只做转发。 */
-    private static final String OUR_PACKAGE = "dev.unimute.";
+    private static final String OUR_PACKAGE = "dev/unimute/";
+
+    /** 垫片包前缀：这些类要解析 MC 类型，因此必须由本加载器定义（应用加载器会把它们接到签名 jar 上）。 */
+    private static final String BUILTIN_PACKAGE = "dev/unimute/host/builtin/";
+
+    /**
+     * 由本加载器独占定义的包前缀（内部名形态）。判据是「这个包里的类一定由我们提供字节」：
+     * 游戏本体、Mojang 侧的运行时库、以及全部兼容垫片。交集为空才谈得上「同一 package 两种来源」，
+     * 这里把交集直接排成空集。
+     */
+    static final List<String> EXCLUSIVE_PREFIXES = List.of(
+            "net/minecraft/", "com/mojang/", "net/fabricmc/", "net/minecraftforge/", "org/spongepowered/",
+            BUILTIN_PACKAGE);
+
+    /** 平台包：JDK 自己的类，必须委派父加载器，不参与「须由我们定义」那一栏。 */
+    static final List<String> PLATFORM_PREFIXES = List.of("java/", "javax/", "jdk/", "sun/", "com/sun/");
+
+    /** 读类字节时一律跳过的目录：签名条目、multi-release 变体、清单都不算类。 */
+    private static final String META_INF = "META-INF/";
 
     /** 创建本加载器的那个加载器：注入处理器在运行期引用的 {@code dev.unimute.**} 由它提供。 */
     private static final ClassLoader OUR_CLASSES = Objects.requireNonNull(
@@ -47,14 +98,21 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
     private final RemappedGameClasses game;
     /** 第三方库的加载器：游戏类引用 brigadier、datafixerupper 这类非 MC 依赖时必须看得见。 */
     private final URLClassLoader libraries;
+    /** 独占包里那些只存在于库 jar 的类的字节（{@code com.mojang.brigadier} 这类），由我们自己读、自己定义。 */
+    private final Map<String, byte[]> libraryClasses;
+    private final Path jarPath;
+    /** 宿主 jar 的全部类字节：懒读一次，之后从内存取——绝不让 {@code URLClassLoader} 自己去 jar 里 define。 */
+    private Map<String, byte[]> hostJarClasses;
 
     private HostClassLoader(
-            Path hostJar, Map<String, byte[]> transformed, RemappedGameClasses game, URLClassLoader libraries)
+            Path hostJar,
+            Map<String, byte[]> transformed,
+            RemappedGameClasses game,
+            URLClassLoader libraries,
+            Map<String, byte[]> libraryClasses,
+            ClassLoader parent)
             throws IOException {
-        super(
-                "host:" + hostJar.getFileName(),
-                new java.net.URL[] {hostJar.toUri().toURL()},
-                libraries == null ? ClassLoader.getPlatformClassLoader() : libraries);
+        super("host:" + hostJar.getFileName(), new java.net.URL[] {hostJar.toUri().toURL()}, parent);
         this.game = game;
         this.libraries = libraries;
         Map<String, byte[]> copy = new TreeMap<>();
@@ -62,6 +120,8 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
             copy.put(entry.getKey().replace('.', '/'), entry.getValue().clone());
         }
         this.transformed = copy;
+        this.libraryClasses = new TreeMap<>(libraryClasses);
+        this.jarPath = hostJar;
     }
 
     /**
@@ -75,7 +135,8 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         if (!Files.isRegularFile(hostJar)) {
             throw new IOException("宿主 jar 不存在或不是普通文件: " + hostJar.getFileName());
         }
-        return new HostClassLoader(hostJar, transformed, null, null);
+        ClassLoader platform = ClassLoader.getPlatformClassLoader();
+        return new HostClassLoader(hostJar, transformed, null, null, Map.of(), platform);
     }
 
     /**
@@ -97,8 +158,32 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         if (!Files.isRegularFile(vanillaJar)) {
             throw new IOException("原版 jar 不存在或不是普通文件: " + vanillaJar.getFileName());
         }
+        List<Path> jars = libraryJars == null ? List.of() : libraryJars;
         RemappedGameClasses game = RemappedGameClasses.prepare(readClasses(vanillaJar), names);
-        return new HostClassLoader(vanillaJar, transformed, game, libraryLoader(libraryJars));
+        URLClassLoader libraryLoader = libraryLoader(jars);
+        ClassLoader parent = libraryLoader == null ? ClassLoader.getPlatformClassLoader() : libraryLoader;
+        return new HostClassLoader(
+                vanillaJar, transformed, game, libraryLoader, readExclusiveLibraryClasses(jars), parent);
+    }
+
+    /**
+     * 夹具入口：把父加载器换成记账代理，验「宿主独占包一次都没问父加载器」。
+     *
+     * <p>生产路径只走 {@link #open}/{@link #openRemapped}；父加载器在生产里只有两种形态（平台加载器、
+     * 库加载器），没有第三种可选，因此不把这个参数暴露给公开 API。包内可见与
+     * {@code HostLauncher.seamedRun} 同一个理由：夹具要能不起游戏就验事实。
+     */
+    static HostClassLoader openWithParent(
+            Path hostJar, Map<String, byte[]> transformed, Map<String, byte[]> libraryClasses, ClassLoader parent)
+            throws IOException {
+        Objects.requireNonNull(hostJar, "hostJar");
+        Objects.requireNonNull(transformed, "transformed");
+        Objects.requireNonNull(parent, "parent");
+        if (!Files.isRegularFile(hostJar)) {
+            throw new IOException("宿主 jar 不存在或不是普通文件: " + hostJar.getFileName());
+        }
+        return new HostClassLoader(
+                hostJar, transformed, null, null, libraryClasses == null ? Map.of() : libraryClasses, parent);
     }
 
     /**
@@ -109,7 +194,7 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
      */
     @dev.unimute.check.ExplicitAbstain(clause = "CLS-004", reason = "没有第三方库时父层就是平台加载器，这是完整形态而不是缺失：库清单在 LoaderMain 的 host-libraries 行可见，\n     * 因此这里返回 null 不丢任何信息")
     private static URLClassLoader libraryLoader(List<Path> libraryJars) throws IOException {
-        if (libraryJars == null || libraryJars.isEmpty()) {
+        if (libraryJars.isEmpty()) {
             return null;
         }
         java.net.URL[] urls = new java.net.URL[libraryJars.size()];
@@ -131,10 +216,13 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
      */
     public boolean supplies(String binaryName) {
         String internal = binaryName.replace('.', '/');
-        if (transformed.containsKey(internal)) {
+        if (transformed.containsKey(internal) || libraryClasses.containsKey(internal)) {
             return true;
         }
         if (game != null && game.covers(internal)) {
+            return true;
+        }
+        if (internal.startsWith(BUILTIN_PACKAGE) && OUR_CLASSES.getResource(internal + ".class") != null) {
             return true;
         }
         return findResource(internal + ".class") != null;
@@ -175,47 +263,137 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
     }
 
     /**
-     * 我们自己的类（{@code dev.unimute.**}）一律交给创建本加载器的那个加载器解析。
+     * 三个解析域的分流点（判据见类注释，改这里等于改「谁定义了这个类」）。
      *
-     * <p>为什么必须这样：注入处理器由 {@code MixinMerge} 合进宿主类，运行期就在本加载器里解析它的引用。
-     * 如果这里自己再 define 一份 {@code dev.unimute.host.*}，静态状态会分裂成两份——宿主钩子看到的登记表
-     * 与加载器写进去的那份不是同一个对象，「入口点已登记 / 引导已发生」这些进程级事实当场失效。
+     * <ol>
+     *   <li>垫片包（{@code dev.unimute.host.builtin.**}）先于 {@code dev.unimute.**} 判定：它们要解析 MC 类型，
+     *       必须由本加载器定义；剩下的 {@code dev.unimute.**} 一律转发给创建本加载器的那个加载器。</li>
+     *   <li>宿主独占包 child-first：<b>先问自己，且不问父层</b>。</li>
+     *   <li>平台包与其余第三方库父层优先。</li>
+     * </ol>
      */
     @Override
     protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
-        if (name.startsWith(OUR_PACKAGE)) {
+        String internal = name.replace('.', '/');
+        if (startsWith(internal, EXCLUSIVE_PREFIXES)) {
+            return defineExclusive(name, resolve);
+        }
+        if (internal.startsWith(OUR_PACKAGE)) {
+            // 我们自己的类（登记簿、台账、转换器…）一律交给创建本加载器的那个加载器解析。
+            // 为什么必须这样：注入处理器由 MixinMerge 合进宿主类，运行期就在本加载器里解析它的引用。
+            // 如果这里自己再 define 一份 dev.unimute.host.*，静态状态会分裂成两份——宿主钩子看到的登记表
+            // 与加载器写进去的那份不是同一个对象，「入口点已登记 / 引导已发生」这些进程级事实当场失效。
             return OUR_CLASSES.loadClass(name);
         }
+        if (startsWith(internal, PLATFORM_PREFIXES)) {
+            return getParent().loadClass(name);
+        }
         return super.loadClass(name, resolve);
+    }
+
+    /**
+     * 宿主独占包的 child-first 解析：锁内先看已定义、再由自己定义；字节缺失即带码失败。
+     *
+     * <p>这里没有「父加载器兜底」那一步：兜底会把同一 package 的一半类换成父层（签名 jar）给的，
+     * JVM 随即以 {@code signer information does not match} 拒掉整个加载。
+     */
+    private Class<?> defineExclusive(String name, boolean resolve) throws ClassNotFoundException {
+        synchronized (getClassLoadingLock(name)) {
+            Class<?> loaded = findLoadedClass(name);
+            if (loaded == null) {
+                loaded = findClass(name);
+            }
+            if (resolve) {
+                resolveClass(loaded);
+            }
+            return loaded;
+        }
     }
 
     @Override
     protected Class<?> findClass(String name) throws ClassNotFoundException {
         String internal = name.replace('.', '/');
-        Class<?> already = findLoadedClass(name);
-        if (already != null) {
-            return already;
+        Optional<byte[]> own = ownBytes(internal);
+        if (own.isPresent()) {
+            byte[] bytes = own.get();
+            return defineClass(name, bytes, 0, bytes.length);
         }
-        byte[] replacement = transformed.get(internal);
-        if (replacement == null && game != null) {
-            replacement = game.bytes(internal);
+        throw new ClassNotFoundException(CLASS_ABSENT + ": " + name + " 的字节在"
+                + "（变换字节 / 原版 jar / 宿主 jar / 独占包的库字节）里都没有"
+                + (startsWith(internal, EXCLUSIVE_PREFIXES)
+                        ? "；该包由本加载器独占定义，不回落父加载器——同一 package 两种来源会让 JVM 以"
+                                + " signer information does not match 拒绝整个加载"
+                        : "；父加载器也没有提供"));
+    }
+
+    /**
+     * 一个类的字节，按固定优先序取：变换字节 → 原版 jar 改写 → 宿主 jar 自身的条目 → 垫片包资源 →
+     * 独占包的库字节。
+     *
+     * <p>前两条是本加载器存在的理由（注入后的字节必须上场）；后三条都<b>由我们读、交给
+     * {@code defineClass} 定义</b>，因此永远不带 {@code CodeSource}（证书数为 0、signer 为 null），
+     * 也就永远不参与 {@code checkCerts} 的比对。
+     */
+    private Optional<byte[]> ownBytes(String internal) {
+        return Optional.ofNullable(transformed.get(internal))
+                .or(() -> Optional.ofNullable(game == null ? null : game.bytes(internal)))
+                .or(() -> jarBytes(internal))
+                .or(() -> builtinBytes(internal))
+                .or(() -> Optional.ofNullable(libraryClasses.get(internal)));
+    }
+
+    /**
+     * 宿主 jar 里某个条目的字节：我们自己把 jar 读进内存（{@link #readClasses}，跳过 {@code META-INF/}），
+     * 再 {@code defineClass} 原始字节。
+     *
+     * <p>为什么不直接把 jar 的 URL 交给 {@code URLClassLoader} 的 define 路径：那条路会给类挂上
+     * {@code CodeSource}，而签名 jar 上的 {@code CodeSource} 就是那份证书——同一 package 里一半带证书一半不带，
+     * JVM 随即以 {@code signer information does not match} 拒绝。自己读字节则永远不带。
+     */
+    private Optional<byte[]> jarBytes(String internal) {
+        return Optional.ofNullable(hostJarClasses().get(internal));
+    }
+
+    /** 懒读宿主 jar 的类字节：一次读齐，之后从内存取，不留任何打开的 jar 句柄（句柄会让 tempDir 删不掉）。 */
+    private synchronized Map<String, byte[]> hostJarClasses() {
+        if (hostJarClasses == null) {
+            try {
+                hostJarClasses = readClasses(jarPath);
+            } catch (IOException unreadable) {
+                throw new IllegalStateException(
+                        "宿主 jar 的类条目读不出来: " + jarPath.getFileName() + "（" + unreadable + "）——"
+                                + "这不是缺字节，是字节坏了",
+                        unreadable);
+            }
         }
-        if (replacement != null) {
-            return defineClass(name, replacement, 0, replacement.length);
+        return hostJarClasses;
+    }
+
+    /** 垫片包的字节：它们在我们自己的编译产物里，缺了是构建问题。 */
+    private Optional<byte[]> builtinBytes(String internal) {
+        if (!internal.startsWith(BUILTIN_PACKAGE)) {
+            return Optional.empty();
         }
-        // 原版 jar 里没有、但版本 json 的 libraries 里有的类（netty、com.mojang.serialization 等）：
-        // 不查这一层，模组类解析父接口链时会以 NoClassDefFoundError 收场，而报出来的却是「模组引用了
-        // 宿主没有的类」——把我们的父加载范围缺口说成了模组的问题。
-        if (libraries != null && libraries.getResource(internal + ".class") != null) {
-            return libraries.loadClass(name);
+        java.net.URL entry = OUR_CLASSES.getResource(internal + ".class");
+        if (entry == null) {
+            throw new IllegalStateException(
+                    "垫片类不在我们的编译产物里: " + internal + "（构建缺文件，不是模组的问题）");
         }
-        return super.findClass(name);
+        try (InputStream input = entry.openStream()) {
+            return Optional.of(readAll(input));
+        } catch (IOException unreadable) {
+            throw new IllegalStateException("垫片类字节读不出来: " + internal + "（" + unreadable + "）", unreadable);
+        }
     }
 
     /**
      * 读一个 jar 里全部类的字节：内部名 → 字节。跳过 {@code META-INF/}，累计字节超上限即失败。
      *
      * <p>给注入层当宿主类输入用；顺序无关（返回排序后的映射），同一 jar 两次读取结果相等。
+     *
+     * <p>跳过整个 {@code META-INF/} 同时覆盖签名条目（{@code *.SF}、{@code *.RSA}、{@code *.DSA}、
+     * {@code *.EC}）与 multi-release 变体：我们不做签名校验，签名条目也不是类字节。把它们读进来当类，
+     * 只会让「哪些字节来自我们」这件事变得说不清。
      *
      * <p>读不动（不是 zip 容器、条目被截断）时抛 {@link UnusableJarException}，由入口折算成带码拒绝
      * {@link UnusableJarException#CODE}。分桶判据写死在这里：**只有我们自己代码里的不变量被破坏才配记
@@ -231,7 +409,7 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
             while (entries.hasMoreElements()) {
                 ZipEntry entry = entries.nextElement();
                 String name = entry.getName();
-                if (!name.endsWith(".class") || name.startsWith("META-INF/")) {
+                if (!name.endsWith(".class") || name.startsWith(META_INF)) {
                     continue;
                 }
                 byte[] bytes = readAll(zip.getInputStream(entry));
@@ -252,7 +430,8 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
      *
      * <p>为什么单独一个入口：不给 {@code --run} 时我们只建索引、不读字节，坏 jar 会让索引为空而判决仍然是
      * {@code PASS}——那是一条把「我们读不动」伪装成「一切正常」的假通过。判据与 {@link #readClasses}
-     * 同一句：输入坏是带码拒绝，不是内部缺陷。
+     * 同一句：输入坏是带码拒绝，不是内部缺陷；跳过哪些条目的判据也同一句（{@code META-INF/} 下的签名条目与
+     * multi-release 变体都不算可验的类字节，只有它们时这个 jar 就是「没有类」而不是「读不动」）。
      */
     public static void verifyReadable(Path jar) throws IOException {
         Objects.requireNonNull(jar, "jar");
@@ -260,7 +439,8 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
             var entries = zip.entries();
             while (entries.hasMoreElements()) {
                 ZipEntry entry = entries.nextElement();
-                if (entry.getName().endsWith(".class")) {
+                String name = entry.getName();
+                if (name.endsWith(".class") && !name.startsWith(META_INF)) {
                     readAll(zip.getInputStream(entry));
                     return;
                 }
@@ -268,6 +448,54 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         } catch (ZipException | EOFException unusable) {
             throw new UnusableJarException(jar, reasonOf(unusable), unusable);
         }
+    }
+
+    /**
+     * 独占包里只存在于库 jar 的类（{@code com.mojang.brigadier}、{@code com.mojang.serialization}…）：
+     * 由我们自己读、自己定义，因此它们与 {@code com.mojang.blaze3d} 这类客户端 jar 里的类落在同一个
+     * 加载器和同一个 package 上，signer 集合恒为空。
+     *
+     * <p>只取独占包前缀的条目：其余库类（netty、gson…）照旧由库加载器定义，不在这里复制一份，
+     * 否则同一个类会存在两份静态状态。
+     */
+    static Map<String, byte[]> readExclusiveLibraryClasses(List<Path> libraryJars) throws IOException {
+        Map<String, byte[]> classes = new TreeMap<>();
+        long total = 0;
+        for (Path jar : libraryJars) {
+            try (ZipFile zip = new ZipFile(jar.toFile())) {
+                var entries = zip.entries();
+                while (entries.hasMoreElements()) {
+                    ZipEntry entry = entries.nextElement();
+                    String name = entry.getName();
+                    if (!name.endsWith(".class") || name.startsWith(META_INF)) {
+                        continue;
+                    }
+                    String internal = name.substring(0, name.length() - ".class".length());
+                    if (!startsWith(internal, EXCLUSIVE_PREFIXES)) {
+                        continue;
+                    }
+                    byte[] bytes = readAll(zip.getInputStream(entry));
+                    total += bytes.length;
+                    if (total > MAX_HOST_BYTES) {
+                        throw new IOException("独占包的库类字节总量超过上限 " + MAX_HOST_BYTES + " 字节: "
+                                + jar.getFileName());
+                    }
+                    classes.putIfAbsent(internal, bytes);
+                }
+            } catch (ZipException | EOFException unusable) {
+                throw new UnusableJarException(jar, reasonOf(unusable), unusable);
+            }
+        }
+        return classes;
+    }
+
+    private static boolean startsWith(String internal, List<String> prefixes) {
+        for (String prefix : prefixes) {
+            if (internal.startsWith(prefix)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String reasonOf(Exception unusable) {

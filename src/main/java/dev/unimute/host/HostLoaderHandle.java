@@ -1,4 +1,4 @@
-package dev.unimute.host.builtin;
+package dev.unimute.host;
 
 /**
  * 宿主类加载器的一次性句柄：加载器建好后 {@link #set}，注入处理器在游戏运行时 {@link #get}。
@@ -7,6 +7,12 @@ package dev.unimute.host.builtin;
  * 句柄解开了这个先后顺序，同时不引入「回退到上下文加载器」那种模糊兜底——
  * <b>未设置时 {@link #get()} 带码抛，重复设置直接抛</b>，因此设过的加载器不会被悄悄换掉，
  * 没设过也不会静默拿到错的那个。
+ *
+ * <p>为什么它<b>不在</b> {@code dev.unimute.host.builtin} 里：那个包是 child-first 的垫片包
+ * （见 {@link HostClassLoader} 的三域判据），那里每个类都会被宿主加载器自己定义一份。而这个句柄的两端
+ * 一边是宿主的注入处理器（在宿主加载器里解析）、一边是 {@code HostLauncher}/{@code LoaderMain}
+ * （在应用加载器上），必须只有<b>一份</b>静态状态——定义两份的结果是「写进去的那份」与「读出来的那份」
+ * 不是同一个对象，界面注入会拿到 {@link #NOT_READY}。
  */
 public final class HostLoaderHandle {
 

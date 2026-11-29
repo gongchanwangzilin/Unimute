@@ -3,7 +3,6 @@ package dev.unimute.host;
 import dev.unimute.failure.FailureKind;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.host.builtin.BootstrapHook;
-import dev.unimute.host.builtin.HostLoaderHandle;
 import dev.unimute.ir.UmIr;
 import dev.unimute.preflight.host.JarInjectionTargetRegistry;
 import java.io.IOException;
@@ -151,6 +150,7 @@ public final class HostLauncher {
             jarsByFileName.put(modJar.getFileName().toString(), modJar);
         }
         InjectionWiring.Applied injection = InjectionWiring.apply(planned.mods(), jarsByFileName, classTable);
+        reportInjection(injection, classTable.size(), hostClasses.size(), libraries.size(), System.out::println);
 
         HostClassLoader loader;
         try {
@@ -203,6 +203,36 @@ public final class HostLauncher {
                 () -> ensureBootstrappedBeforeMain(loader, injection.bootstrapHook()),
                 () -> invokeMain(main, gameArgs),
                 System.out::println);
+    }
+
+    /**
+     * 注入摘要：与 {@code LoaderMain.runHost} 逐字一致的三段（类表行、计数行、逐条台账），外加缺口行。
+     *
+     * <p>为什么接缝必须自己打这几行：{@code aa52b71a} 那次启动只看到
+     * {@code UNIMUTE_ENTRY delegating to … passThroughArguments=24}、一条 {@code injection applied} 都没有，
+     * 而真相是注入管线一次都没执行。摘要落在这里，接缝有没有真的跑过注入就成了日志里可读的事实，
+     * 不再靠「代码里看起来调过」推断。
+     *
+     * <p>格式按 {@code LoaderMain} 抄写而不是另写一套：两条启动路径（{@code --run} 与接缝）的报告
+     * 要能被同一个解析器读，多一个字就等于多一套口径。
+     *
+     * @param classTableSize 注入用的类表条数（宿主字节 + 库字节）
+     * @param hostClassSize  宿主字节条数
+     * @param libraryCount   库 jar 个数
+     * @param out            报告落点（生产是 {@code System.out}，夹具收进列表）
+     */
+    static void reportInjection(
+            InjectionWiring.Applied injection, int classTableSize, int hostClassSize, int libraryCount,
+            Consumer<String> out) {
+        out.accept("injection-class-table " + classTableSize + " (host=" + hostClassSize
+                + " libraries=" + libraryCount + ")");
+        out.accept(injection.summary());
+        for (String line : injection.ledgerLines()) {
+            out.accept(line);
+        }
+        for (HostRunner.Gap gap : injection.gaps()) {
+            out.accept(gap.line());
+        }
     }
 
     /** 接缝里的一步：可能是兜底引导，也可能是调 {@code Main}；两种都能以接缝拒绝收场。 */

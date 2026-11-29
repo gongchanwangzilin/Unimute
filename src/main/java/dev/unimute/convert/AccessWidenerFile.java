@@ -49,7 +49,8 @@ public final class AccessWidenerFile {
     public static Outcome parse(String entry, String text) {
         List<UmIr.AccessWidenerDeclaration> declarations = new ArrayList<>();
         List<String> unsupported = new ArrayList<>();
-        String[] lines = new String(text.getBytes(StandardCharsets.UTF_8), StandardCharsets.UTF_8).split("\n", -1);
+        String normalized = text.startsWith("﻿") ? text.substring(1) : text;
+        String[] lines = normalized.split("\r?\n", -1);
         boolean headerSeen = false;
         for (int index = 0; index < lines.length; index++) {
             String raw = lines[index];
@@ -59,7 +60,7 @@ public final class AccessWidenerFile {
                 continue;
             }
             if (!headerSeen) {
-                if (!trimmed.startsWith("accesswidener ")) {
+                if (!isHeader(trimmed)) {
                     return new Outcome.Refused(
                             entry + " 第 " + (index + 1) + " 行不是 accesswidener 头部: " + trimmed, index + 1);
                 }
@@ -84,20 +85,20 @@ public final class AccessWidenerFile {
             int lineNumber,
             List<UmIr.AccessWidenerDeclaration> declarations,
             List<String> unsupported) {
-        String[] parts = line.split("\\s+");
-        if (parts.length < 3) {
+        List<String> parts = tokens(line);
+        if (parts.size() < 3) {
             return new Outcome.Refused(entry + " 第 " + lineNumber + " 行少于三段: " + line, lineNumber);
         }
-        UmIr.AccessModifier modifier = modifierOf(parts[0]);
+        UmIr.AccessModifier modifier = modifierOf(parts.get(0));
         if (modifier == null) {
             // v2 的 transitive-* 与未来扩展：不猜语义，原样交给调用方记缺口。
             unsupported.add(line);
             return null;
         }
-        UmIr.AccessTargetKind kind = kindOf(parts[1]);
+        UmIr.AccessTargetKind kind = kindOf(parts.get(1));
         if (kind == null) {
             return new Outcome.Refused(
-                    entry + " 第 " + lineNumber + " 行的目标种类不是 class/method/field: " + parts[1], lineNumber);
+                    entry + " 第 " + lineNumber + " 行的目标种类不是 class/method/field: " + parts.get(1), lineNumber);
         }
         String target = targetOf(kind, parts, line, lineNumber, entry);
         if (target == null) {
@@ -108,14 +109,50 @@ public final class AccessWidenerFile {
     }
 
     private static String targetOf(
-            UmIr.AccessTargetKind kind, String[] parts, String line, int lineNumber, String entry) {
+            UmIr.AccessTargetKind kind, List<String> parts, String line, int lineNumber, String entry) {
         if (kind == UmIr.AccessTargetKind.CLASS) {
-            return parts.length >= 3 ? parts[2] : null;
+            return parts.size() >= 3 ? parts.get(2) : null;
         }
-        if (parts.length < 5) {
+        if (parts.size() < 5) {
             return null;
         }
-        return parts[2] + "#" + parts[3] + parts[4];
+        return parts.get(2) + "#" + parts.get(3) + parts.get(4);
+    }
+
+    /**
+     * 头部判定：真实制品里写的是 {@code accessWidener	v1	intermediary}——大写的 W、制表符分隔、
+     * 带 UTF-8 BOM 都出现过，所以按「切词后首词忽略大小写」判，不按字面前缀。
+     */
+    private static boolean isHeader(String line) {
+        String normalized = line.startsWith("﻿") ? line.substring(1) : line;
+        List<String> parts = tokens(normalized);
+        return parts.size() >= 2 && parts.get(0).equalsIgnoreCase("accesswidener");
+    }
+
+
+    /**
+     * 按任意空白切词。不用正则：Java 字符串里的 {@code \s} 是被转义的空格而不是空白类，
+     * 写成 {@code split("\s+")} 会变成「只按空格切」，制表符分隔的真实 AW 文件整行读不出来——
+     * 这正是上一版把 6 件真实制品的 AW 误判成不可解析的原因。
+     */
+    private static List<String> tokens(String line) {
+        List<String> parts = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        for (int index = 0; index < line.length(); index++) {
+            char character = line.charAt(index);
+            if (Character.isWhitespace(character)) {
+                if (current.length() > 0) {
+                    parts.add(current.toString());
+                    current.setLength(0);
+                }
+                continue;
+            }
+            current.append(character);
+        }
+        if (current.length() > 0) {
+            parts.add(current.toString());
+        }
+        return parts;
     }
 
     private static UmIr.AccessModifier modifierOf(String text) {

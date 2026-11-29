@@ -63,6 +63,14 @@ dependencies {
     compileOnly 'org.apache.commons:commons-lang3:3.12.0'
     compileOnly 'org.apache.maven:maven-artifact:3.8.5'
 
+    // night-config 与上面两个同理，但多一条理由：它**在入口 jar 的 bundled 坐标里**（scripts/runtime-libs.sh:104、
+    // entry-jar-libs-check.sh:32-33 都有锚点），模组引用它时我们要暴露那份真库，不在 src/main/java 下另写最小面。
+    // 所以这里只给编译期可见性：IConfigSpec 继承真库的 UnmodifiableConfig，没有它连签名都声明不出来。
+    // **必须 compileOnly，不许 implementation**——我们不打 nightconfig 进产物，打进去就是同一个 FQN 两份定义，
+    // 与 IEventBus 那次父子加载器各一份是同一种错。版本照 1.20.1 的 version json 取，不另挑。
+    compileOnly 'com.electronwill.night-config:core:3.6.4'
+    compileOnly 'com.electronwill.night-config:toml:3.6.4'
+
     testImplementation platform('org.junit:junit-bom:6.1.3')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'

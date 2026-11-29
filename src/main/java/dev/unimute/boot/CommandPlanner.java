@@ -24,8 +24,17 @@ public final class CommandPlanner {
     /** 写进 {@code -Dminecraft.launcher.brand} 的名字。 */
     public static final String LAUNCHER_NAME = "unimute";
 
-    /** 写进 {@code -Dminecraft.launcher.version} 的版本。 */
-    public static final String LAUNCHER_VERSION = "0.1.0-round13";
+    /**
+     * 写进 {@code -Dminecraft.launcher.version} 的版本，也是主菜单左下角与窗口标题里玩家唯一能看见的版本串。
+     *
+     * <p><b>玩家能看见的标识必须能解释自己</b>：{@code 0.1.0} 是我们的构建版本，{@code -dev} 说明这是未发布构建。
+     * 这里原来写的是 {@code 0.1.0-round13}——{@code round13} 是我们自己的迭代轮次，玩家既读不懂它、
+     * 也无法据此判断拿到的是哪一版，只会以为我们在发测试版。内部轮次留在记录里（{@code records/roundN/}），
+     * 不进玩家可见的字符串。
+     *
+     * <p>这是版本串的<b>唯一来源</b>：{@code VersionMerge} 的占位值也取它，两处写两个字面量迟早会对不上。
+     */
+    public static final String LAUNCHER_VERSION = "0.1.0-dev";
 
     /**
      * 第三方加载器的库文件名标记：这些 jar 只当数据源（读 libraries 清单、读 API 签名），绝不进运行时 classpath。

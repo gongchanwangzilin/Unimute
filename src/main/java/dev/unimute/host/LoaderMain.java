@@ -191,10 +191,18 @@ public final class LoaderMain {
         for (Path modJar : modJars) {
             jarsByFileName.put(modJar.getFileName().toString(), modJar);
         }
-        // 宿主类只由我们的加载器定义（父加载器是平台加载器）：这样注入层返回的变换后字节才有机会上场。
-        // 变换后的字节由装配层通过 HostClassLoader.open 的第二个参数交给它——注入层代码接进来的位置就在这里。
+        // 宿主类只由我们的加载器定义（父加载器是平台加载器）：注入层返回的变换后字节由此上场。
+        Map<String, byte[]> hostClasses = HostClassLoader.readClasses(hostJar);
+        InjectionWiring.Applied injection = InjectionWiring.apply(mods, jarsByFileName, hostClasses);
+        out.println(injection.summary());
+        for (String line : injection.ledgerLines()) {
+            out.println(line);
+        }
+        for (HostRunner.Gap gap : injection.gaps()) {
+            out.println(gap.line());
+        }
         HostRunner.Outcome outcome;
-        try (HostClassLoader hostLoader = HostClassLoader.open(hostJar, Map.of())) {
+        try (HostClassLoader hostLoader = HostClassLoader.open(hostJar, injection.transformedClasses())) {
             outcome = HostRunner.run(
                     mods,
                     jarsByFileName,

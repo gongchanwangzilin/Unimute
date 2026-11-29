@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.115",
+  "frozenVersion" : "1.2.116",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "契约冻结重算：修复 CapabilityGapCodes 登记一致性、新增 LAUNCH_PLUGIN_UNSUPPORTED、缺口家族断言改为点名清单；新增 0 变更 1 移除 0——src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java，涉及 CLS-005",
-    "added" : [ ],
-    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（bda5a877e8b72b2e9cb0df40ddc5f7e4c0f8c357d9cdcf8a3eb3c4de3664aeff → db3dbbd676bc4f9cd81d942b604485e14d2ca9fea0da43268a29111c8f7a3690）" ],
+    "reason" : "契约冻结重算：修 GateSelfProofTest 取样正则、修正 NeoForge 共享夹具版本线、新增版本线守卫用例、同步字面量断言；新增 1 变更 3 移除 0——src/test/java/dev/unimute/convert/NeoForgeVersionLineGateTest.java, src/test/java/dev/unimute/testsupport/ModJarBuilder.java, src/test/java/dev/unimute/contract/GateSelfProofTest.java，涉及 CLS-005",
+    "added" : [ "src/test/java/dev/unimute/convert/NeoForgeVersionLineGateTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/contract/GateSelfProofTest.java（693246f57b3e8084dc0119bf3180712bed15ed702c6c8693b6221f522301db2f → e18d44ddbdbe2478340f3b9e51d0af1a7197b812e033abdccb2cf4761bb35f2a）", "src/test/java/dev/unimute/convert/NeoForgeConverterTest.java（70f1a5920ffa1b7279562ad3b91c17512293c165ff8e0e7a92dbd00afe565f8c → 76851c51bb3c548045aab6379ad941f8726994fb907535a1507c60baf96b3f02）", "src/test/java/dev/unimute/testsupport/ModJarBuilder.java（167a952790330e2ec64b8a7b15285bf38442c71591ebfd04f1672de7d91ac107 → dda8eccb5f359093a42840b19bfbc8cf42c5a0558bd862068058151f029d318c）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -488,6 +488,11 @@
     "added" : [ ],
     "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（bda5a877e8b72b2e9cb0df40ddc5f7e4c0f8c357d9cdcf8a3eb3c4de3664aeff → db3dbbd676bc4f9cd81d942b604485e14d2ca9fea0da43268a29111c8f7a3690）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "契约冻结重算：修 GateSelfProofTest 取样正则、修正 NeoForge 共享夹具版本线、新增版本线守卫用例、同步字面量断言；新增 1 变更 3 移除 0——src/test/java/dev/unimute/convert/NeoForgeVersionLineGateTest.java, src/test/java/dev/unimute/testsupport/ModJarBuilder.java, src/test/java/dev/unimute/contract/GateSelfProofTest.java，涉及 CLS-005",
+    "added" : [ "src/test/java/dev/unimute/convert/NeoForgeVersionLineGateTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/contract/GateSelfProofTest.java（693246f57b3e8084dc0119bf3180712bed15ed702c6c8693b6221f522301db2f → e18d44ddbdbe2478340f3b9e51d0af1a7197b812e033abdccb2cf4761bb35f2a）", "src/test/java/dev/unimute/convert/NeoForgeConverterTest.java（70f1a5920ffa1b7279562ad3b91c17512293c165ff8e0e7a92dbd00afe565f8c → 76851c51bb3c548045aab6379ad941f8726994fb907535a1507c60baf96b3f02）", "src/test/java/dev/unimute/testsupport/ModJarBuilder.java（167a952790330e2ec64b8a7b15285bf38442c71591ebfd04f1672de7d91ac107 → dda8eccb5f359093a42840b19bfbc8cf42c5a0558bd862068058151f029d318c）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -542,6 +547,7 @@
     "src/test/java/dev/unimute/convert/MixinSideDeclarationTest.java" : [ "classSideIsSerializedAndValidatesAgainstTheSchema", "clientAndServerClassListsCarryTheirOwnSide", "environmentThatContradictsTheClassListIsACapabilityGap", "neoForgeClientAndServerListsCarryTheirOwnSide", "objectFormAsteriskAndAbsentEnvironmentBothMeanBothSides", "objectFormWithClientEnvironmentNarrowsEveryClassOfThatConfig", "objectFormWithoutConfigIsAModDefectPinnedToTheMissingField", "repeatedDeclarationsOfOneConfigMergeTheirEnvironments", "stringFormStillMeansBothSides", "unknownEnvironmentValueIsALoaderGapNotAModDefect", "unknownObjectKeyIsALoaderGapNotAModDefect" ],
     "src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java" : [ "legalSliceIsCarriedForEverySelectorDrivenAnnotation", "unimplementedInjectorFamilyIsRecordedAsACodedGap", "unsupportedSliceAtIsRefusedForEverySelectorDrivenAnnotation" ],
     "src/test/java/dev/unimute/convert/NeoForgeConverterTest.java" : [ "carriesExplicitRequiredAndLeavesATraceForIgnoredKeys", "carriesInjectorsDefaultRequireAsTheConfigRequiredFlag", "carriesTheDependencyMapperUnmappedDeclarationsVerbatim", "convertsNeoForgeModIntoCompleteIr", "inlineModsTableIsParsedAsAModsTable", "keepsNullDisplayNameWhenTheModsTableHasNoDisplayName", "mapsClientAndServerMixinListsLikeTheMainList", "mapsTheMeasuredConstructorDescriptorInsteadOfAssumingNoArgsConstructor", "multilineLiteralKeepsHashCharactersAndTrimsOnlyTheLeadingNewline", "outputIsIdenticalAcrossRuns", "refusesAMixinClassListedInTwoLists", "refusesAnUndefinedVersionPlaceholder", "refusesArtifactWithoutModsToml", "refusesFileJarVersionWhenTheManifestLacksImplementationVersion", "refusesFileJarVersionWithoutAManifest", "refusesWhenADependencyBlockBelongsToAnotherModId", "refusesWhenAModsKeyHasNoUmIrMapping", "refusesWhenATomlTableBlockHasNoUmIrMapping", "refusesWhenEveryConstructorIsPrivateAndListsEachMeasuredOne", "refusesWhenModIdViolatesThePlatformPattern", "refusesWhenModsTableIsAbsent", "refusesWhenModsTableLacksVersion", "refusesWhenMoreThanOneModsTable", "refusesWhenNoClassCarriesTheModAnnotation", "refusesWhenTheLoaderIsNotJavaFml", "refusesWhenTheMixinConfigIsAbsentFromTheArtifact", "refusesWhenTheMixinConfigIsNotJson", "refusesWhenTheMixinConfigLacksAPackage", "refusesWhenTheModAnnotationDisagreesWithTheTomlIdentity", "refusesWhenTheModClassHasMoreThanOnePublicConstructor", "refusesWhenTheModClassHasNoPublicConstructor", "refusesWhenTwoClassesCarryTheModAnnotation", "resolvesFileJarVersionFromTheManifest", "singleSideModClassIsNotTreatedAsAMissingOrAmbiguousEntrypoint", "stripsInlineCommentsAndAcceptsMultilineLiteralDescriptions" ],
+    "src/test/java/dev/unimute/convert/NeoForgeVersionLineGateTest.java" : [ "neoforgeTwentyOneLineIsRefusedAsAModDefect" ],
     "src/test/java/dev/unimute/convert/NestedJarTest.java" : [ "allowsTwoLevelsOfNesting", "countsNestedContentAgainstTheSharedQuota", "exposesNestedJarAsAViewWhoseEntriesLookLikeTheOuterOnes", "leavesPlainArtifactsUntouched", "refusesANestedJarThatIsNotAResolvableZip", "refusesNestingDeeperThanTheLimit", "refusesPathEscapeInsideANestedJar" ],
     "src/test/java/dev/unimute/convert/NestedModulesTest.java" : [ "embeddedLibraryWithoutDescriptorIsRecordedAsSkipped", "embeddedModuleAppearsAsItsOwnEntryWithOriginMarkers", "secondLevelNestingIsRefusedWithTheDepthCode" ],
     "src/test/java/dev/unimute/convert/ProvidesDeclarationTest.java" : [ "descriptorWithoutProvidesHasAnEmptyList", "fabricJson", "illegalProvidedIdIsRefusedWithTheOriginalString", "providesLandsInIdentityWithItsOrigin", "providingYourOwnIdIsRefusedNotSwallowed" ],
@@ -958,7 +964,7 @@
     "sha256" : "fff7abdb64dfe5752f98bc4328f8d0ea78fa1cb2bea70fac566467ef9bd18f32"
   }, {
     "path" : "src/test/java/dev/unimute/contract/GateSelfProofTest.java",
-    "sha256" : "693246f57b3e8084dc0119bf3180712bed15ed702c6c8693b6221f522301db2f"
+    "sha256" : "e18d44ddbdbe2478340f3b9e51d0af1a7197b812e033abdccb2cf4761bb35f2a"
   }, {
     "path" : "src/test/java/dev/unimute/contract/RecordImmutabilityTest.java",
     "sha256" : "0b36dcc18e1647ca47cbe56539d11429b5764512a7a6d0de9edde4d8511b4e67"
@@ -1012,7 +1018,10 @@
     "sha256" : "2c6266f00bd39d28e20a86559e3d7d4ecb54e0307a493604d3cb12ab172fb8af"
   }, {
     "path" : "src/test/java/dev/unimute/convert/NeoForgeConverterTest.java",
-    "sha256" : "70f1a5920ffa1b7279562ad3b91c17512293c165ff8e0e7a92dbd00afe565f8c"
+    "sha256" : "76851c51bb3c548045aab6379ad941f8726994fb907535a1507c60baf96b3f02"
+  }, {
+    "path" : "src/test/java/dev/unimute/convert/NeoForgeVersionLineGateTest.java",
+    "sha256" : "a1898e7d4eef9c36c7b740016cb494091e3b70208250a1c858450c0b8b6edb78"
   }, {
     "path" : "src/test/java/dev/unimute/convert/NestedJarTest.java",
     "sha256" : "f41f102ebaa70ae9fd990c14a648405d20af57b09960d1a21aca86a496789b54"
@@ -1483,7 +1492,7 @@
     "sha256" : "56f2bb0bb801c5158a6eb47395bf03984b75337cd8f3a990a0a864fd92d2a389"
   }, {
     "path" : "src/test/java/dev/unimute/testsupport/ModJarBuilder.java",
-    "sha256" : "167a952790330e2ec64b8a7b15285bf38442c71591ebfd04f1672de7d91ac107"
+    "sha256" : "dda8eccb5f359093a42840b19bfbc8cf42c5a0558bd862068058151f029d318c"
   }, {
     "path" : "src/test/java/dev/unimute/testsupport/Pipeline.java",
     "sha256" : "d1c059da29459161e245e58a05e98c4861093c3c34ecf46fe42d8ac81a5f4d5b"

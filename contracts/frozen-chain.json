@@ -886,5 +886,15 @@
     "parentCommit" : "11cf87e37162d8626eb3bafbb7a59f03cccb1ebd",
     "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
     "reason" : "契约冻结重算：修复 CapabilityGapCodes 登记一致性、新增 LAUNCH_PLUGIN_UNSUPPORTED、缺口家族断言改为点名清单；新增 0 变更 1 移除 0——src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java，涉及 CLS-005"
+  }, {
+    "seq" : 89,
+    "version" : "1.2.116",
+    "manifestSha256" : "43b16e6ca260a1f6284d9eebe99d03a0a23982b9fa50ca65f23e7007ea793fed",
+    "anchorSha256" : "4fbbeb9b07874d76b361a54519830c87c830aa113316535ea6bec165953e0100",
+    "previousEntrySha256" : "57719cc25fc9257eae4696a8c4709fbe0fef826b4c952067f8b6fc47e1234cff",
+    "commit" : "3f4e73b8034f49b10286adcf936d8f545e59b608",
+    "parentCommit" : "d089b964db63156ae7f0648ebff8d9ac0cd06145",
+    "changed" : [ "src/test/java/dev/unimute/contract/GateSelfProofTest.java", "src/test/java/dev/unimute/convert/NeoForgeConverterTest.java", "src/test/java/dev/unimute/convert/NeoForgeVersionLineGateTest.java", "src/test/java/dev/unimute/testsupport/ModJarBuilder.java" ],
+    "reason" : "契约冻结重算：修 GateSelfProofTest 取样正则、修正 NeoForge 共享夹具版本线、新增版本线守卫用例、同步字面量断言；新增 1 变更 3 移除 0——src/test/java/dev/unimute/convert/NeoForgeVersionLineGateTest.java, src/test/java/dev/unimute/testsupport/ModJarBuilder.java, src/test/java/dev/unimute/contract/GateSelfProofTest.java，涉及 CLS-005"
   } ]
 }

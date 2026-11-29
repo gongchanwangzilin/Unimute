@@ -43,6 +43,9 @@ public final class LoadReportHandle {
     /** 求值一次之后的那一个对象；界面与落盘都读它，所以两边不可能各算一份。 */
     private static LoadReport resolved;
 
+    /** 逐件判决行只打一遍：它们是只读事实，重复打只会把真正那一条淹掉。 */
+    private static boolean verdictsReported;
+
     private LoadReportHandle() {}
 
     /**
@@ -76,12 +79,57 @@ public final class LoadReportHandle {
     public static synchronized void reset() {
         source = null;
         resolved = null;
+        verdictsReported = false;
     }
 
     public static synchronized Optional<LoadReport> current() {
         if (resolved == null && source != null) {
             resolved = Objects.requireNonNull(source.get(), "reportSource 返回了 null，报表不许缺席");
+            reportVerdicts(resolved);
         }
         return Optional.ofNullable(resolved);
+    }
+
+    /**
+     * 逐件判决行：{@code unimute report verdict artifact=<jar> verdict=<...> gaps=<n>}。
+     *
+     * <p>为什么要打到日志里：审查员跑语料时只看得到件级 {@code PASS}/{@code REFUSED}，
+     * 而「被接受」不等于「进了运行期」；没有这一行，逐件落地程度就只能靠推。
+     * 这也是玩家问「这个模组到底生效没有」时我们唯一答得上来的东西。
+     *
+     * <p>{@code gaps} 与界面上同一个数：判据在 {@link #lost} 一处，不在本方法里另算一遍。
+     */
+    private static void reportVerdicts(LoadReport report) {
+        if (verdictsReported) {
+            return;
+        }
+        verdictsReported = true;
+        for (LoadReport.Artifact artifact : report.artifacts()) {
+            int gaps = 0;
+            for (LoadReport.Detail detail : artifact.details()) {
+                if (lost(detail) && detail.kind() != LoadReport.Kind.ARTIFACT) {
+                    gaps++;
+                }
+            }
+            System.out.println("unimute report verdict artifact=" + artifact.name()
+                    + " verdict=" + artifact.verdict() + " gaps=" + gaps);
+        }
+    }
+
+    /**
+     * 这一条明细是不是一笔损失（声明了但没真正生效）。
+     *
+     * <p>唯一判据：界面上的「放弃 N 项」、报表里的 {@code gaps} 、以及
+     * {@code LoadOutcomeModel} 的逐行缺口全部走这一处。两处各写一份就会出现「界面说 0 项、
+     * 文件里 3 条」而谁都没错的情形。
+     *
+     * @param detail 一条明细；{@code LOCATED}/{@code SKIPPED}/{@code UNKNOWN} 与负例同属「没落地」
+     */
+    public static boolean lost(LoadReport.Detail detail) {
+        Objects.requireNonNull(detail, "detail");
+        return detail.status().negative()
+                || detail.status() == LoadReport.StepStatus.LOCATED
+                || detail.status() == LoadReport.StepStatus.SKIPPED
+                || detail.status() == LoadReport.StepStatus.UNKNOWN;
     }
 }

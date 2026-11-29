@@ -956,5 +956,15 @@
     "parentCommit" : "423a794ba24f9b0556514cd8987d241300edcda3",
     "changed" : [ "src/test/java/dev/unimute/boot/launcher/Pcl2VersionJsonTest.java", "src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java" ],
     "reason" : "契约冻结重算：slice 缺口断言收窄、别名断言去掉具体坐标；新增 0 变更 2 移除 0——src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java, src/test/java/dev/unimute/boot/launcher/Pcl2VersionJsonTest.java，涉及 CLS-005"
+  }, {
+    "seq" : 96,
+    "version" : "1.2.123",
+    "manifestSha256" : "96dcc12b899ce73bf445279e2c1d807992c3c1c992bfeea3e73fe588b08b1132",
+    "anchorSha256" : "a1ffdc0ccda64566d474238039ffabaebcaae55e611b1c8135c488d1f19059a8",
+    "previousEntrySha256" : "6b36f5286128302dba630ccc9c7c4f989c06cbaf152762d56fc8d7fae780cbd1",
+    "commit" : "65c6e185fec7606d2d192b37b790bdec2cb65b06",
+    "parentCommit" : "6bb7d81d43d9b272e1c7a1d9774d051dbed21409",
+    "changed" : [ "src/test/java/dev/unimute/boot/launcher/Pcl2VersionJsonTest.java" ],
+    "reason" : "契约冻结重算：别名断言补「入口 jar 自带库不许重复列出」；新增 0 变更 1 移除 0——src/test/java/dev/unimute/boot/launcher/Pcl2VersionJsonTest.java，涉及 CLS-005"
   } ]
 }

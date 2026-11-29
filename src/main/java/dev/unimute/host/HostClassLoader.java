@@ -109,6 +109,18 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
     static final List<String> GAME_NAMESPACE_PREFIXES = List.of("net/minecraft/", "com/mojang/");
 
     /**
+     * 明确不支持的垫片子树：{@code org/spongepowered/asm/launch/**}（{@code MixinTweaker}、
+     * {@code MixinPlatformAgentFMLLegacy} 等）来自第三方 mixin 包，它们引用
+     * {@code net/minecraft/launchwrapper/**}——那是 1.12 时代的入口，1.20.1 根本没有这些类。
+     *
+     * <p>这类类**永远不可能链接成功**，把它们端上桌只是把一个必然失败的入口伪装成「支持」。
+     * 所以从独占包字节里剔掉：真有模组来要，得到的是 {@code HOST_CLASS_ABSENT} 并点名类名——
+     * 那是**正确的失败形态**（不是我们崩，也不是模组错了，是这个入口在 1.20.1 不存在），
+     * 而不是一个注定在链接期炸掉的定义。
+     */
+    static final List<String> UNSUPPORTED_SHIM_PREFIXES = List.of("org/spongepowered/asm/launch/");
+
+    /**
      * 只存在于库 jar 的 {@code com.mojang} 前缀（内部名形态）：启动摘要里逐条报出「归宿主命名空间」的那四个。
      *
      * <p>为什么单独列出来而不是只留 {@code com/mojang/}：客户端 jar 自带 {@code com.mojang.blaze3d}、
@@ -560,6 +572,9 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
      *
      * <p>只取独占包前缀的条目：其余库类（netty、gson…）照旧由库加载器定义，不在这里复制一份，
      * 否则同一个类会存在两份静态状态。
+     *
+     * <p>{@link #UNSUPPORTED_SHIM_PREFIXES} 那一族被剔掉：它们引用的类型在 1.20.1 不存在，
+     * 端上去必然链接失败。剔掉之后，模组要它们会得到点名类名的 {@code HOST_CLASS_ABSENT}。
      */
     static Map<String, byte[]> readExclusiveLibraryClasses(List<Path> libraryJars) throws IOException {
         Map<String, byte[]> classes = new TreeMap<>();
@@ -574,7 +589,7 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
                         continue;
                     }
                     String internal = name.substring(0, name.length() - ".class".length());
-                    if (!startsWith(internal, EXCLUSIVE_PREFIXES)) {
+                    if (!startsWith(internal, EXCLUSIVE_PREFIXES) || startsWith(internal, UNSUPPORTED_SHIM_PREFIXES)) {
                         continue;
                     }
                     byte[] bytes = readAll(zip.getInputStream(entry));

@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "c1cde7e1268b472024524ed521eafda5341ea1312e2303a0721e784c427d799c",
+  "sha256" : "287c0cece17220e4cef6b52e8a3488e6ca68adcd25bceb231678fecfe745e1a0",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "新增 4 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/boot/ui/BootFailureCauseChainTest.java、src/test/java/dev/unimute/host/builtin/ModsScreenPagingTest.java、src/test/java/dev/unimute/host/builtin/ModsScreenSectionTest.java、src/test/java/dev/unimute/host/builtin/ModsButtonSelftestTriggerTest.java、src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java；依据 CLS-006（断言完整性）：4 个新用例随 L6 的 Mods 屏分节/翻页与首帧递归落地，SplitAnchor 的空表形态随 L5 的固定带退路改判据（不再判缺口，改判「入口仍装上且留痕」）",
-  "chainVersion" : "1.2.170"
+  "lastChangeReason" : "新增 1 项、变更 2 项、移除 0 项——src/test/java/dev/unimute/contract/ContractShippingTest.java、build.gradle、src/main/java/dev/unimute/contract/ClauseRegistry.java；依据 CLS-004（运行期读的契约文件必须随产物发布）：processResources 把 contracts/clauses.json 与 contracts/version-identity.json 复制进资源根同名子目录，ClauseRegistry 改成类路径优先并在 source() 里自证读的是哪一份，ContractShippingTest 断言两份文件在类路径上取得到、两个读者在仓库根指不到东西时仍从类路径读到",
+  "chainVersion" : "1.2.171"
 }

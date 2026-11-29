@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.170",
+  "frozenVersion" : "1.2.171",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 4 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/boot/ui/BootFailureCauseChainTest.java、src/test/java/dev/unimute/host/builtin/ModsScreenPagingTest.java、src/test/java/dev/unimute/host/builtin/ModsScreenSectionTest.java、src/test/java/dev/unimute/host/builtin/ModsButtonSelftestTriggerTest.java、src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java；依据 CLS-006（断言完整性）：4 个新用例随 L6 的 Mods 屏分节/翻页与首帧递归落地，SplitAnchor 的空表形态随 L5 的固定带退路改判据（不再判缺口，改判「入口仍装上且留痕」）",
-    "added" : [ "src/test/java/dev/unimute/boot/ui/BootFailureCauseChainTest.java", "src/test/java/dev/unimute/host/builtin/ModsButtonSelftestTriggerTest.java", "src/test/java/dev/unimute/host/builtin/ModsScreenPagingTest.java", "src/test/java/dev/unimute/host/builtin/ModsScreenSectionTest.java" ],
-    "changed" : [ "src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java（b5708f0b91bd3ffa7ac2497d88f4ac3fea340da1653880abaacbb22c9e4645d5 → 92c8d0f38f6b7c4fed03da8e92bc4e0d391a308ce9697f7604a0406126f99480）" ],
+    "reason" : "新增 1 项、变更 2 项、移除 0 项——src/test/java/dev/unimute/contract/ContractShippingTest.java、build.gradle、src/main/java/dev/unimute/contract/ClauseRegistry.java；依据 CLS-004（运行期读的契约文件必须随产物发布）：processResources 把 contracts/clauses.json 与 contracts/version-identity.json 复制进资源根同名子目录，ClauseRegistry 改成类路径优先并在 source() 里自证读的是哪一份，ContractShippingTest 断言两份文件在类路径上取得到、两个读者在仓库根指不到东西时仍从类路径读到",
+    "added" : [ "src/test/java/dev/unimute/contract/ContractShippingTest.java" ],
+    "changed" : [ "build.gradle（e77aad44c4995fc3ce21a4b95154e955905643463147627f3243b5127736eab9 → 435e4b501776d39fcfdd83c32ff60594cc4b1cf461cc5d2a8cc6760c54671270）", "src/main/java/dev/unimute/contract/ClauseRegistry.java（a85deafbaf284303e989745cfd9e5c99544a04425b19966e292223403756e673 → 18ca015f955bdda137ea6d49499c0ea56ec6aa0eef92c2ebbcb95e37a1e59470）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -763,6 +763,11 @@
     "added" : [ "src/test/java/dev/unimute/boot/ui/BootFailureCauseChainTest.java", "src/test/java/dev/unimute/host/builtin/ModsButtonSelftestTriggerTest.java", "src/test/java/dev/unimute/host/builtin/ModsScreenPagingTest.java", "src/test/java/dev/unimute/host/builtin/ModsScreenSectionTest.java" ],
     "changed" : [ "src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java（b5708f0b91bd3ffa7ac2497d88f4ac3fea340da1653880abaacbb22c9e4645d5 → 92c8d0f38f6b7c4fed03da8e92bc4e0d391a308ce9697f7604a0406126f99480）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "新增 1 项、变更 2 项、移除 0 项——src/test/java/dev/unimute/contract/ContractShippingTest.java、build.gradle、src/main/java/dev/unimute/contract/ClauseRegistry.java；依据 CLS-004（运行期读的契约文件必须随产物发布）：processResources 把 contracts/clauses.json 与 contracts/version-identity.json 复制进资源根同名子目录，ClauseRegistry 改成类路径优先并在 source() 里自证读的是哪一份，ContractShippingTest 断言两份文件在类路径上取得到、两个读者在仓库根指不到东西时仍从类路径读到",
+    "added" : [ "src/test/java/dev/unimute/contract/ContractShippingTest.java" ],
+    "changed" : [ "build.gradle（e77aad44c4995fc3ce21a4b95154e955905643463147627f3243b5127736eab9 → 435e4b501776d39fcfdd83c32ff60594cc4b1cf461cc5d2a8cc6760c54671270）", "src/main/java/dev/unimute/contract/ClauseRegistry.java（a85deafbaf284303e989745cfd9e5c99544a04425b19966e292223403756e673 → 18ca015f955bdda137ea6d49499c0ea56ec6aa0eef92c2ebbcb95e37a1e59470）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -811,6 +816,7 @@
     "src/test/java/dev/unimute/contract/ClauseCoverageTest.java" : [ "clauseIdsAreUniqueAndCoverAllRules", "countRuleEnforcers", "editDistance", "everyClauseResolvesToExistingEnforcer", "isTestMethod", "nearestTestMethodHint", "registryIsLoadableFromDisk", "resolve", "resolveRule", "resolveSchema", "resolveTest" ],
     "src/test/java/dev/unimute/contract/ClauseRegistryAvailabilityTest.java" : [ "registryIsAvailableHereSoTheStrictPathStaysStrict", "repositoryRootResolvesFromSomewhereInTheTree" ],
     "src/test/java/dev/unimute/contract/ContractIntegrityTest.java" : [ "anchorChainReportsABrokenLinkWhenBothFilesAreHandEdited", "anchorProtectsTheRecomputationReason", "chainIsAnchoredToGitHistory", "changedFileReportsOldAndNewHash", "checklistV2ExtendsV1WithoutRewriting", "checklistV3ExtendsV2WithoutRewriting", "checklistV4ExtendsV3WithoutRewriting", "checklistV5ExtendsV4WithTheFrozenFileCheck", "checklistV6ExtendsV5WithTheRecordTamperingCheck", "deletedTestMethodsAreNamedInTheFailure", "deletingATestMethodIsReportedByName", "droppingAManifestEntryIsCaughtByTheAnchor", "existingDecisionRecordsCannotBeRewrittenInPlace", "frozenContractFilesAreUnmodified", "manifestCoversEveryProtectedFile", "manifestIsWellFormedAndCoversBothContractRoots", "manifestItselfIsAnchored", "manifestRecordsWhyItWasRecomputed", "reasonCountsMustMatchTheActualDiff", "reasonValidationRejectsVagueOrUninformativeText", "recordRewritesAreRejectedUnlessAmended", "repositoryRecomputeChainIsLinked", "survivingCase" ],
+    "src/test/java/dev/unimute/contract/ContractShippingTest.java" : [ "bothRuntimeContractsAreOnTheClasspath", "clauseRegistryPrefersTheClasspathCopy", "versionIdentityIsReadFromTheClasspathFirst" ],
     "src/test/java/dev/unimute/contract/DeliveryDocLabelTest.java" : [ "everyDeliveryDocStatsTableDeclaresItsCorpus", "isStatsTableHeader", "labelledStatsTablePasses", "realCorpusDeclarationPasses", "unlabelledStatsTableIsRejected" ],
     "src/test/java/dev/unimute/contract/GateSelfProofTest.java" : [ "amendment", "amendmentCannotExemptEvidenceParsing", "chainEntryMayNotSmuggleUndeclaredChanges", "commit", "deletingAProtectedFileNeedsARemovalRecord", "forgedChainEntryIsRejectedBecauseItsCommitIsNotInHistory", "gateImplementationItselfIsFrozen", "hashOfManifestEntry", "reason", "sampleCase", "traceVersionDifferenceIsReportedFirst", "write" ],
     "src/test/java/dev/unimute/contract/MinecraftVersionTableTest.java" : [ "everyRowCarriesAllNineKeysAndSaysWhichVersionItDescribes", "knownVersionsPointAtExactlyTheseRows", "minecraftVersionsOf", "remapAndClientMappingsUseOnlyTheirDeclaredValues", "theBlockSaysItDoesNotTakePartInRangeEvaluation", "theTargetVersionIsMeasuredAndEveryOtherRowSaysUnverified", "theUnobfuscatedVersionDeclaresAbsentMappingsAndIdentityRemap" ],
@@ -1074,7 +1080,7 @@
   },
   "files" : [ {
     "path" : "build.gradle",
-    "sha256" : "e77aad44c4995fc3ce21a4b95154e955905643463147627f3243b5127736eab9"
+    "sha256" : "435e4b501776d39fcfdd83c32ff60594cc4b1cf461cc5d2a8cc6760c54671270"
   }, {
     "path" : "contracts/clauses.json",
     "sha256" : "d2e4d5489db57290fae201ab3f705800a3a6161e59f7c1a1b2d7703625ec8dd0"
@@ -1212,7 +1218,7 @@
     "sha256" : "50ebe2e6c9b5be209386928a3f1c9cf44fbebe40f7eadf05ed4c385e38fdf1dd"
   }, {
     "path" : "src/main/java/dev/unimute/contract/ClauseRegistry.java",
-    "sha256" : "a85deafbaf284303e989745cfd9e5c99544a04425b19966e292223403756e673"
+    "sha256" : "18ca015f955bdda137ea6d49499c0ea56ec6aa0eef92c2ebbcb95e37a1e59470"
   }, {
     "path" : "src/main/java/dev/unimute/contract/ContractFreezer.java",
     "sha256" : "910dee0579c4726e786809a48cfa4b0c3454fdbdfd76ae68896eaf8c6ff2e739"
@@ -1363,6 +1369,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/contract/ContractIntegrityTest.java",
     "sha256" : "5190286301986e0ab246723af27fb5db788fd3fe71da7eeca7f42007c8e7837e"
+  }, {
+    "path" : "src/test/java/dev/unimute/contract/ContractShippingTest.java",
+    "sha256" : "f8f79cbe34af6941e9d049442324daa7f7328e64623fa0c992c78050f45966a2"
   }, {
     "path" : "src/test/java/dev/unimute/contract/DeliveryDocLabelTest.java",
     "sha256" : "fff7abdb64dfe5752f98bc4328f8d0ea78fa1cb2bea70fac566467ef9bd18f32"

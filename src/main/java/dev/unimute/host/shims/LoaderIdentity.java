@@ -25,10 +25,15 @@ import java.util.Map;
  *
  * <p><b>查找顺序</b>（第一处命中即用）：
  * <ol>
+ *   <li><b>类路径上的</b> {@code contracts/version-identity.json}——发布形态就是这一档；</li>
  *   <li>系统属性 {@code unimute.versionIdentity} 指定的路径（启动器可显式指定）；</li>
- *   <li>当前工作目录下的 {@code contracts/version-identity.json}；</li>
- *   <li>类路径上的 {@code contracts/version-identity.json}（有人把它打进产物时）。</li>
+ *   <li>{@code -Dunimute.repoRoot} 指向的目录，以及当前工作目录下的 {@code contracts/version-identity.json}
+ *       （开发形态：在仓库树里直接跑）；</li>
  * </ol>
+ *
+ * <p><b>为什么类路径必须先问</b>：反过来的顺序在开发机上永远绿、在玩家机上永远红——今天的真实形态。
+ * 我们十几发启动都带着 {@code -Dunimute.repoRoot}，于是「身份表读得到」只在我们的机器上成立。
+ * 一份随产物发布的表被仓库路径盖住，等于发布形态从来没有被验过。
  */
 public final class LoaderIdentity {
 
@@ -140,6 +145,18 @@ public final class LoaderIdentity {
 
     private static JsonNode readContract() {
         List<String> searched = new ArrayList<>();
+        // 第一档：类路径。发布形态只有这一档；开发机上它读到的是 processResources 复制进去的那份，
+        // 与仓库里的冻结文件同源，所以「先问类路径」不会让开发机验到一份陌生的表。
+        searched.add("classpath:" + CONTRACT);
+        try (InputStream stream = LoaderIdentity.class.getClassLoader().getResourceAsStream(CONTRACT)) {
+            if (stream != null) {
+                source = "classpath:" + CONTRACT;
+                return parse(stream.readAllBytes());
+            }
+        } catch (IOException unreadable) {
+            throw new IllegalStateException("VERSION_IDENTITY_UNREADABLE: 类路径上的 " + CONTRACT
+                    + " 读不出来（" + unreadable + "）", unreadable);
+        }
         String explicit = System.getProperty(PROPERTY);
         if (explicit != null && !explicit.isBlank()) {
             searched.add(PROPERTY + "=" + explicit);
@@ -149,9 +166,8 @@ public final class LoaderIdentity {
                 return parse(path);
             }
         }
-        // 运行期的工作目录是沙箱（--gameDir），与仓库没有关系；而这张契约表跟着仓库/入口 jar 走。
-        // 所以先认 ClauseRegistry 用的同一个开关 -Dunimute.repoRoot，再按工作目录、最后类路径。
-        // 少了这一档，真实启动里每一帧都会「找不到版本声明表」——文件在仓库里，只是我们没去那儿找。
+        // 剩下的都是开发形态：运行期的工作目录是沙箱（--gameDir），与仓库没有关系，
+        // 所以这两档只在「在仓库树里直接跑」时有意义。发布形态走的是上面的类路径第一档。
         String repoRoot = System.getProperty("unimute.repoRoot", "");
         if (!repoRoot.isBlank()) {
             Path fromRepo = Path.of(repoRoot).resolve(CONTRACT);
@@ -166,16 +182,6 @@ public final class LoaderIdentity {
         if (Files.isRegularFile(relative)) {
             source = relative.toAbsolutePath().toString();
             return parse(relative);
-        }
-        searched.add("classpath:" + CONTRACT);
-        try (InputStream stream = LoaderIdentity.class.getClassLoader().getResourceAsStream(CONTRACT)) {
-            if (stream != null) {
-                source = "classpath:" + CONTRACT;
-                return parse(stream.readAllBytes());
-            }
-        } catch (IOException unreadable) {
-            throw new IllegalStateException("VERSION_IDENTITY_UNREADABLE: 类路径上的 " + CONTRACT
-                    + " 读不出来（" + unreadable + "）", unreadable);
         }
         throw new IllegalStateException("VERSION_IDENTITY_ABSENT: 找不到版本声明表 " + CONTRACT
                 + "；找过 " + searched + "。不返回默认版本号——编出来的版本会让模组按错误版本分支");

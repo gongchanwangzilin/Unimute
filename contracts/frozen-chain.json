@@ -1442,5 +1442,15 @@
     "parentCommit" : "c33a998f08ab58b6c5ba6e71c23ab3d0cbce09eb",
     "changed" : [ "src/test/java/dev/unimute/boot/ui/BootFailureCauseChainTest.java", "src/test/java/dev/unimute/host/ModsButtonFailureTest.java", "src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java", "src/test/java/dev/unimute/host/ReportWriteInvariantTest.java", "src/test/java/dev/unimute/host/builtin/ModsButtonSelftestTriggerTest.java", "src/test/java/dev/unimute/host/builtin/ModsScreenPagingTest.java", "src/test/java/dev/unimute/host/builtin/ModsScreenSectionTest.java" ],
     "reason" : "新增 4 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/boot/ui/BootFailureCauseChainTest.java、src/test/java/dev/unimute/host/builtin/ModsScreenPagingTest.java、src/test/java/dev/unimute/host/builtin/ModsScreenSectionTest.java、src/test/java/dev/unimute/host/builtin/ModsButtonSelftestTriggerTest.java、src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java；依据 CLS-006（断言完整性）：4 个新用例随 L6 的 Mods 屏分节/翻页与首帧递归落地，SplitAnchor 的空表形态随 L5 的固定带退路改判据（不再判缺口，改判「入口仍装上且留痕」）"
+  }, {
+    "seq" : 144,
+    "version" : "1.2.171",
+    "manifestSha256" : "287c0cece17220e4cef6b52e8a3488e6ca68adcd25bceb231678fecfe745e1a0",
+    "anchorSha256" : "d772a10691333d7fc2c31086583c90f31cf4f4c2691d09f30542e2f3bad3be8c",
+    "previousEntrySha256" : "a96fc662921103b32b406f5caa408917e2a1376ff7362fc157aa95ab71e877b5",
+    "commit" : "f8b70fb2553c55ed5cf17b537cfde7dc8b37dc05",
+    "parentCommit" : "064555b6e5624b0d160a135d5d0a9c0a4e6997ed",
+    "changed" : [ "build.gradle", "src/main/java/dev/unimute/contract/ClauseRegistry.java", "src/test/java/dev/unimute/contract/ContractShippingTest.java" ],
+    "reason" : "新增 1 项、变更 2 项、移除 0 项——src/test/java/dev/unimute/contract/ContractShippingTest.java、build.gradle、src/main/java/dev/unimute/contract/ClauseRegistry.java；依据 CLS-004（运行期读的契约文件必须随产物发布）：processResources 把 contracts/clauses.json 与 contracts/version-identity.json 复制进资源根同名子目录，ClauseRegistry 改成类路径优先并在 source() 里自证读的是哪一份，ContractShippingTest 断言两份文件在类路径上取得到、两个读者在仓库根指不到东西时仍从类路径读到"
   } ]
 }

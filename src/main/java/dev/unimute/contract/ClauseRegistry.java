@@ -3,6 +3,7 @@ package dev.unimute.contract;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.unimute.failure.CapabilityGapCodes;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
@@ -28,6 +29,9 @@ public final class ClauseRegistry {
     private final Map<String, Clause> byId;
     private final String registryVersion;
 
+    /** 这一份是从哪儿读到的（{@code classpath:} 或绝对路径）：取不到与取到了哪一份必须能分开说。 */
+    private String source = "（未读）";
+
     private ClauseRegistry(String registryVersion, List<Clause> clauses) {
         this.registryVersion = registryVersion;
         Map<String, Clause> map = new LinkedHashMap<>();
@@ -48,12 +52,56 @@ public final class ClauseRegistry {
             synchronized (ClauseRegistry.class) {
                 local = instance;
                 if (local == null) {
-                    local = load(resolveRepositoryRoot().resolve(REGISTRY_PATH));
+                    local = loadFromRuntime();
                     instance = local;
                 }
             }
         }
         return local;
+    }
+
+    /**
+     * 运行期取表：<b>先类路径</b>（发布形态），再仓库根（开发形态）。
+     *
+     * <p>为什么类路径必须先问：反过来的顺序在开发机上永远绿、在玩家机上永远红。入口 jar 里
+     * 没有 {@code contracts/**} 的那些版本，「查条款」在发布形态下是抛的，而我们十几发启动
+     * 都带着 {@code -Dunimute.repoRoot}，所以这件事从来没在发布形态下暴露过。
+     *
+     * <p>两档都落空才抛，并且把两处都点名——「找不到」不写清找过哪里，读的人只能猜。
+     */
+    static ClauseRegistry loadFromRuntime() {
+        Optional<ClauseRegistry> fromClasspath = loadFromClasspath();
+        if (fromClasspath.isPresent()) {
+            return fromClasspath.get();
+        }
+        return load(resolveRepositoryRoot().resolve(REGISTRY_PATH));
+    }
+
+    /** 类路径上的登记表；本类不在类路径资源里时返回空，由调用方决定下一步而不是吞掉。 */
+    static Optional<ClauseRegistry> loadFromClasspath() {
+        try (InputStream stream = ClauseRegistry.class.getClassLoader().getResourceAsStream(REGISTRY_PATH)) {
+            if (stream == null) {
+                return Optional.empty();
+            }
+            RegistryFile parsed = new ObjectMapper()
+                    .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+                    .readValue(stream.readAllBytes(), RegistryFile.class);
+            return Optional.of(newSource("classpath:" + REGISTRY_PATH, parsed));
+        } catch (IOException unreadable) {
+            throw new IllegalStateException("CLAUSE_REGISTRY_UNREADABLE: 类路径上的 " + REGISTRY_PATH
+                    + " 读不出来（" + unreadable + "）", unreadable);
+        }
+    }
+
+    /** 这一次是从哪个位置读到的；启动摘要与拒绝记录都要能说清「查的是哪一份」。 */
+    public String source() {
+        return source;
+    }
+
+    private static ClauseRegistry newSource(String where, RegistryFile parsed) {
+        ClauseRegistry registry = new ClauseRegistry(parsed.registryVersion(), parsed.clauses());
+        registry.source = where;
+        return registry;
     }
 
     /**
@@ -72,7 +120,7 @@ public final class ClauseRegistry {
             return Optional.of(local);
         }
         try {
-            ClauseRegistry loaded = load(resolveRepositoryRoot().resolve(REGISTRY_PATH));
+            ClauseRegistry loaded = loadFromRuntime();
             instance = loaded;
             return Optional.of(loaded);
         } catch (IllegalStateException | UncheckedIOException unavailable) {
@@ -109,7 +157,7 @@ public final class ClauseRegistry {
             RegistryFile parsed = new ObjectMapper()
                     .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
                     .readValue(Files.readString(clausesJson), RegistryFile.class);
-            return new ClauseRegistry(parsed.registryVersion(), parsed.clauses());
+            return newSource(clausesJson.toAbsolutePath().normalize().toString(), parsed);
         } catch (IOException e) {
             throw new UncheckedIOException("无法读取契约条款登记表: " + clausesJson, e);
         }

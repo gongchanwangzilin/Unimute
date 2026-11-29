@@ -100,13 +100,17 @@ final class ModByteProjection {
 
     private final Map<String, String> srgFields;
 
+    /** 产出 SRG 成员行的那张表（可能为 {@code null}：没有 srg 表时第二格自然不命中）。 */
+    private final HostNameMappings srgTable;
+
     private final Map<String, byte[]> projected = new ConcurrentHashMap<>();
 
     private ModByteProjection(List<HostNameMappings> tables, Map<String, String> srgMethods,
-            Map<String, String> srgFields) {
+            Map<String, String> srgFields, HostNameMappings srgTable) {
         this.tables = List.copyOf(tables);
         this.srgMethods = Map.copyOf(srgMethods);
         this.srgFields = Map.copyOf(srgFields);
+        this.srgTable = srgTable;
     }
 
     /**
@@ -161,7 +165,7 @@ final class ModByteProjection {
     private byte[] projectBytes(byte[] classBytes, String binaryName, String modId) {
         ClassReader reader = new ClassReader(classBytes);
         ClassWriter writer = new ClassWriter(0);
-        reader.accept(new ClassRemapper(writer, new OfficialNames(tables, srgMethods, srgFields)), 0);
+        reader.accept(new ClassRemapper(writer, new OfficialNames(tables, srgMethods, srgFields, srgTable)), 0);
         byte[] projectedBytes = writer.toByteArray();
         // 投影之后再问一次「还有没有**本该被换掉**的名字」——判据是查表，不是包名前缀：
         // 表里没有类级行的名字（例如 net/minecraft/server/MinecraftServer）本来就该保留原名，
@@ -220,9 +224,14 @@ final class ModByteProjection {
         }
         Map<String, String> srgMethods = new HashMap<>();
         Map<String, String> srgFields = new HashMap<>();
+        // 产出这些 SRG 成员行的那张表：查值的第二格（描述符按 srg 拼写）要问它取类名的逆映射。
+        HostNameMappings srgTable = null;
         for (HostNameMappings table : tables) {
             for (HostNameMappings.MemberEntry entry : table.memberEntries()) {
                 if (isSrgName(entry.name())) {
+                    if (srgTable == null) {
+                        srgTable = table;
+                    }
                     if (entry.kind() == HostNameMappings.MemberKind.METHOD) {
                         srgMethods.putIfAbsent(entry.name() + "|" + entry.descriptor(), entry.mappedName());
                     } else {
@@ -231,7 +240,7 @@ final class ModByteProjection {
                 }
             }
         }
-        ModByteProjection projection = new ModByteProjection(tables, srgMethods, srgFields);
+        ModByteProjection projection = new ModByteProjection(tables, srgMethods, srgFields, srgTable);
         System.out.println("mod-mappings loaded files=" + sources.size() + " " + projection.describe()
                 + " sources=" + String.join(",", sources));
         return new Loaded(Optional.of(projection), "");
@@ -424,11 +433,41 @@ final class ModByteProjection {
         /** 已经报过「查表命中」的 SRG 成员名：一行一个，写明按哪一侧描述符命中。 */
         private final java.util.Set<String> srgHitsReported = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
+        private final HostNameMappings srgTable;
+
+        /**
+         * 把描述符里的类名换成 srg 拼写的映射器：先按 mojmap→intermediary 表翻一格，再用 srg 表的逆映射翻到 srg。
+         * L3 把成员行描述符写回源（srg）命名空间之后，查值必须能到这个命名空间，否则新表上必然 0 命中。
+         */
+        private final Remapper srgDescriptorMapper = new Remapper() {
+            @Override
+            public String map(String internalName) {
+                return srgTypeOf(internalName);
+            }
+        };
+
         private OfficialNames(List<HostNameMappings> tables, Map<String, String> srgMethods,
-                Map<String, String> srgFields) {
+                Map<String, String> srgFields, HostNameMappings srgTable) {
             this.tables = tables;
             this.srgMethods = srgMethods;
             this.srgFields = srgFields;
+            this.srgTable = srgTable;
+        }
+
+        /** 一个内部名 → srg 拼写；翻不出来就原样返回（查不中会被 miss 那行如实记下）。 */
+        private String srgTypeOf(String internalName) {
+            if (srgTable == null) {
+                return internalName;
+            }
+            String intermediary = internalName;
+            for (HostNameMappings table : tables) {
+                String mapped = table.classNameOrSame(internalName);
+                if (!mapped.equals(internalName)) {
+                    intermediary = mapped;
+                    break;
+                }
+            }
+            return srgTable.sourceClassNameOrSame(intermediary);
         }
 
         @Override
@@ -462,6 +501,17 @@ final class ModByteProjection {
                 reportSrgMemberHit(name, owner, descriptor, "as-is");
                 return direct;
             }
+            // 第二格：描述符换成 **srg 拼写**。L3 把成员行描述符写回源（srg）命名空间之后，这一格才是正解；
+            // 只归一化到 intermediary 那一格时新表上必然 0 命中（真机：hit 从 26 掉到 2）。
+            String asSrg = srgDescriptorMapper.mapMethodDesc(descriptor);
+            if (!asSrg.equals(descriptor)) {
+                String bySrg = srgMethods.get(name + "|" + asSrg);
+                if (bySrg != null) {
+                    reportSrgMemberHit(name, owner, descriptor, "desc-srg");
+                    return bySrg;
+                }
+            }
+            // 第三格：旧表（成员行描述符是 intermediary 拼写）的兜底。新表上它必然 0 命中，留着不收费。
             String asIntermediary = mapMethodDesc(descriptor);
             if (!asIntermediary.equals(descriptor)) {
                 String byRemapped = srgMethods.get(name + "|" + asIntermediary);
@@ -470,7 +520,7 @@ final class ModByteProjection {
                     return byRemapped;
                 }
             }
-            reportSrgMemberMiss(name, owner, descriptor, asIntermediary);
+            reportSrgMemberMiss(name, owner, descriptor, asSrg, asIntermediary);
             return name;
         }
 
@@ -494,7 +544,8 @@ final class ModByteProjection {
          * 才有办法分辨「表里没有这条」与「我们查的键命名空间不对」——这两种在运行期长得一模一样
          * （都是 NoSuchMethodError）。每个名字只印一次，不刷屏。
          */
-        private void reportSrgMemberMiss(String name, String owner, String descriptor, String asIntermediary) {
+        private void reportSrgMemberMiss(
+                String name, String owner, String descriptor, String asSrg, String asIntermediary) {
             if (!name.startsWith("m_") || !name.endsWith("_")) {
                 return;
             }
@@ -505,8 +556,20 @@ final class ModByteProjection {
             System.out.println("srg-member miss name=" + name
                     + " owner=" + owner
                     + " desc=" + descriptor
+                    + " desc-srg=" + asSrg
                     + " desc-intermediary=" + asIntermediary
+                    + " stage=" + missStage(owner, asSrg)
                     + " table-rows-with-this-name=" + sameName);
+        }
+
+        /**
+         * 三跳链上断在哪一步：{@code mojmap->srg} 这一跳没翻动（srg 描述符里仍是原类名），
+         * 还是两跳都翻成了、srg 表里确实没有这条成员。缺这一步，miss 行只能说「没查到」，
+         * 而「表里没有」与「我们没归一化」是两件事，必须分得开。
+         */
+        private static String missStage(String owner, String asSrg) {
+            String spelled = owner.replace('.', '/');
+            return asSrg.contains(spelled) ? "mojmap->srg" : "srg-member-name";
         }
 
         @Override

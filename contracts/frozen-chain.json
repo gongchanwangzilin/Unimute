@@ -280,5 +280,15 @@
     "parentCommit" : "d3ab41b2f29dd8403c1f37b83194343926aba061",
     "changed" : [ "src/test/java/dev/unimute/convert/ConversionCacheTest.java", "src/test/java/dev/unimute/convert/ReaderAnnotationFamilyTest.java", "src/test/java/dev/unimute/convert/RealArtifactTest.java", "src/test/java/dev/unimute/convert/SourceJarLimitsTest.java", "src/test/java/dev/unimute/convert/forge/ForgeConverterTest.java", "src/test/java/dev/unimute/convert/forge/ForgeManifestMixinTest.java", "src/test/java/dev/unimute/convert/forge/ForgeRealArtifactTest.java", "src/test/java/dev/unimute/convert/forge/ForgeTomlFixtures.java", "src/test/java/dev/unimute/convert/member/MemberAnnotationsTest.java", "src/test/java/dev/unimute/depend/DependencyGraphTest.java", "src/test/java/dev/unimute/depend/DependencyMappingTest.java", "src/test/java/dev/unimute/depend/ForgeModsTomlTest.java", "src/test/java/dev/unimute/depend/NeoForgeArrayLiteralTest.java" ],
     "reason" : "CLS-006 归档：新增 5 项、变更 8 项、移除 0 项——合并 L2（layer/L2-convert @ f63d183）：新增 src/test/java/dev/unimute/convert/ConversionCacheTest.java、src/test/java/dev/unimute/convert/ReaderAnnotationFamilyTest.java、src/test/java/dev/unimute/convert/forge/ForgeManifestMixinTest.java、src/test/java/dev/unimute/depend/DependencyGraphTest.java、src/test/java/dev/unimute/depend/NeoForgeArrayLiteralTest.java；变更 src/test/java/dev/unimute/convert/RealArtifactTest.java、SourceJarLimitsTest.java、forge/ForgeConverterTest.java、forge/ForgeRealArtifactTest.java、forge/ForgeTomlFixtures.java、member/MemberAnnotationsTest.java、depend/DependencyMappingTest.java、depend/ForgeModsTomlTest.java（gap 台账与对账、声明面读取推进导致的期望更新）。"
+  }, {
+    "seq" : 29,
+    "version" : "1.2.56",
+    "manifestSha256" : "599a0fe33b4c08a6a56751b20d3a8455e7de66056c89b88fde0b5169a19a3ba2",
+    "anchorSha256" : "e9f77fccc8506ff62b39ec21b94a942163593dbbcafbaacc440dfc22ed52416b",
+    "previousEntrySha256" : "0153321c12523d0ef4b3e00243f6d371bbbcbbc2be15d162f9c1976e69d4bc82",
+    "commit" : "565c32604cbb32af712c0ad77038ef4a9c1bd6c7",
+    "parentCommit" : "1514d9c06000b11b85c98538d897cf9f384bd338",
+    "changed" : [ "src/test/java/dev/unimute/failure/RefusalDetailsTest.java" ],
+    "reason" : "CLS-006 归档：新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/failure/RefusalDetailsTest.java（多重拒绝理由排版的自检：按码聚合、逐条点名、超预算交代剩余条数）；RefusalDetails.java 与三个转换器不在冻结清单管辖。"
   } ]
 }

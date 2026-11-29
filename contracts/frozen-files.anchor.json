@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "fb416eb619f506b57081ac67f09c23a897ab6a6107ee46477f7a236a927508bb",
+  "sha256" : "599a0fe33b4c08a6a56751b20d3a8455e7de66056c89b88fde0b5169a19a3ba2",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "CLS-006 归档：新增 5 项、变更 8 项、移除 0 项——合并 L2（layer/L2-convert @ f63d183）：新增 src/test/java/dev/unimute/convert/ConversionCacheTest.java、src/test/java/dev/unimute/convert/ReaderAnnotationFamilyTest.java、src/test/java/dev/unimute/convert/forge/ForgeManifestMixinTest.java、src/test/java/dev/unimute/depend/DependencyGraphTest.java、src/test/java/dev/unimute/depend/NeoForgeArrayLiteralTest.java；变更 src/test/java/dev/unimute/convert/RealArtifactTest.java、SourceJarLimitsTest.java、forge/ForgeConverterTest.java、forge/ForgeRealArtifactTest.java、forge/ForgeTomlFixtures.java、member/MemberAnnotationsTest.java、depend/DependencyMappingTest.java、depend/ForgeModsTomlTest.java（gap 台账与对账、声明面读取推进导致的期望更新）。",
-  "chainVersion" : "1.2.55"
+  "lastChangeReason" : "CLS-006 归档：新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/failure/RefusalDetailsTest.java（多重拒绝理由排版的自检：按码聚合、逐条点名、超预算交代剩余条数）；RefusalDetails.java 与三个转换器不在冻结清单管辖。",
+  "chainVersion" : "1.2.56"
 }

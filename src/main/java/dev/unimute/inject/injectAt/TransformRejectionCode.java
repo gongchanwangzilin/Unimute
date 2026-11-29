@@ -66,6 +66,12 @@ public enum TransformRejectionCode {
     /** {@code ordinal} 超出实际命中数。 */
     ORDINAL_OUT_OF_RANGE,
 
+    /** 处理器的形参捕获与目标方法形参对不上：Mixin 要求捕获时形参逐位相等。 */
+    INJECT_HANDLER_PARAMETERS_MISMATCH,
+
+    /** 形参捕获落在 INVOKE 等非入口注入点上：目标形参此刻还在操作数栈里，不在局部变量槽。 */
+    INJECT_CAPTURE_AT_NON_ENTRY_UNSUPPORTED,
+
     /** 处理器表里没有这个 Mixin 类，或它的字节码读不了。 */
     HANDLER_OWNER_UNAVAILABLE,
 

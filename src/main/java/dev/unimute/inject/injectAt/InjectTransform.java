@@ -83,7 +83,8 @@ public final class InjectTransform {
         for (PlannedSite site : planned) {
             byMember.computeIfAbsent(site.site().member(), unused -> new ArrayList<>()).add(site);
         }
-        boolean needsFrames = planned.stream().anyMatch(site -> site.callbackInfo() || site.cancellable());
+        boolean needsFrames = planned.stream()
+                .anyMatch(site -> site.callbackInfo() || site.capture() || site.cancellable());
         Map<String, Integer> locals = needsFrames ? maxLocalsOf(reader) : Map.of();
         ClassWriter writer = needsFrames ? new FrameComputingWriter() : new ClassWriter(0);
         try {
@@ -167,13 +168,42 @@ public final class InjectTransform {
                                 + " 上：短路必须返回 CallbackInfoReturnable 的值，那条路径本变换器还没实现"));
                 return;
             }
-        } else if (!"()V".equals(handler.descriptor()) && !CANCELLABLE_HANDLER.equals(handler.descriptor())) {
+        }
+        Type[] handlerArgs = Type.getArgumentTypes(handler.descriptor());
+        Type[] targetArgs = Type.getArgumentTypes(plan.targetDescriptor());
+        boolean callbackInfo = handlerArgs.length > 0
+                && CANCELLABLE_HANDLER.equals("(" + handlerArgs[handlerArgs.length - 1].getDescriptor() + ")V");
+        boolean capture = callbackInfo && handlerArgs.length > 1;
+        if (!callbackInfo && handlerArgs.length > 0) {
             sink.add(refuse(plan, TransformRejectionCode.INJECT_HANDLER_SHAPE_UNSUPPORTED,
                     "处理器 " + plan.handler() + " 的描述符是 " + handler.descriptor()
-                            + "；v1 支持 ()V 与 (CallbackInfo)V 两种，搬运目标形参或返回值不在本变换器能力内"));
+                            + "；v1 支持 ()V、(CallbackInfo)V 与 (目标形参…, CallbackInfo)V 三种"));
             return;
         }
-        boolean callbackInfo = CANCELLABLE_HANDLER.equals(handler.descriptor());
+        if (capture) {
+            if (handlerArgs.length - 1 != targetArgs.length) {
+                sink.add(refuse(plan, TransformRejectionCode.INJECT_HANDLER_PARAMETERS_MISMATCH,
+                        "处理器 " + plan.handler() + " 捕获 " + (handlerArgs.length - 1) + " 个目标形参，"
+                                + "目标方法 " + plan.targetSelector() + " 有 " + targetArgs.length + " 个"));
+                return;
+            }
+            for (int i = 0; i < targetArgs.length; i++) {
+                if (!handlerArgs[i].equals(targetArgs[i])) {
+                    sink.add(refuse(plan, TransformRejectionCode.INJECT_HANDLER_PARAMETERS_MISMATCH,
+                            "处理器 " + plan.handler() + " 捕获的第 " + (i + 1) + " 个形参是 "
+                                    + handlerArgs[i].getClassName() + "，目标方法 " + plan.targetSelector()
+                                    + " 的对应形参是 " + targetArgs[i].getClassName()
+                                    + "；Mixin 语义要求逐位相等"));
+                    return;
+                }
+            }
+            if (at.kind() != AtKind.HEAD && at.kind() != AtKind.RETURN && at.kind() != AtKind.TAIL) {
+                sink.add(refuse(plan, TransformRejectionCode.INJECT_CAPTURE_AT_NON_ENTRY_UNSUPPORTED,
+                        "形参捕获落在 " + at.kind() + " 注入点上：那一刻目标形参还在操作数栈里、不在局部变量槽，"
+                                + "本变换器只支持 HEAD/RETURN/TAIL 的形参捕获"));
+                return;
+            }
+        }
         InstructionRange.Result range = InstructionRange.resolve(facts, plan.slice());
         if (range instanceof InstructionRange.Result.Failed failed) {
             sink.add(refuse(plan, codeOf(failed.problem()), failed.detail()));
@@ -206,7 +236,8 @@ public final class InjectTransform {
             planned.add(new PlannedSite(
                     new TransformSite(InjectionKind.INJECT, at.kind(), plan.targetClass(), plan.targetSelector(),
                             at.target(), ordinal, window.selection()),
-                    handler, instruction.index(), callbackInfo, plan.cancellable()));
+                    handler, instruction.index(), callbackInfo, capture, targetArgs, facts.isStatic(),
+                            plan.cancellable()));
         }
     }
 
@@ -438,6 +469,9 @@ public final class InjectTransform {
             HandlerMethod handler,
             int instructionIndex,
             boolean callbackInfo,
+            boolean capture,
+            Type[] targetArgs,
+            boolean targetIsStatic,
             boolean cancellable) {}
 
     /** 只给已判定要改的方法挂上插入器，其余方法原样透传。 */
@@ -515,6 +549,15 @@ public final class InjectTransform {
          * <p>这段代码新增了局部变量槽与跳转目标，原有 {@code StackMapTable} 不再成立，所以整类改由
          * {@link FrameComputingWriter} 重算栈帧；{@code ci} 放在原 {@code max_locals} 之后，不与任何原局部变量争槽。
          */
+        /** 把目标方法的形参按局部变量槽顺序压回栈：HEAD/RETURN/TAIL 时它们就在槽里（实例方法从 1 开始）。 */
+        private void loadTargetArguments(Type[] args, boolean targetIsStatic) {
+            int slot = targetIsStatic ? 0 : 1;
+            for (Type arg : args) {
+                mv.visitVarInsn(arg.getOpcode(Opcodes.ILOAD), slot);
+                slot += arg.getSize();
+            }
+        }
+
         private void emitWithCallbackInfo(PlannedSite site) {
             HandlerMethod handler = site.handler();
             mv.visitTypeInsn(Opcodes.NEW, CALLBACK_INFO);
@@ -523,13 +566,17 @@ public final class InjectTransform {
             mv.visitInsn(site.cancellable() ? Opcodes.ICONST_1 : Opcodes.ICONST_0);
             mv.visitMethodInsn(Opcodes.INVOKESPECIAL, CALLBACK_INFO, "<init>", "(Ljava/lang/String;Z)V", false);
             mv.visitVarInsn(Opcodes.ASTORE, ciSlot);
+            if (!handler.isStatic()) {
+                mv.visitVarInsn(Opcodes.ALOAD, 0);
+            }
+            if (site.capture()) {
+                loadTargetArguments(site.targetArgs(), site.targetIsStatic());
+            }
+            mv.visitVarInsn(Opcodes.ALOAD, ciSlot);
             if (handler.isStatic()) {
-                mv.visitVarInsn(Opcodes.ALOAD, ciSlot);
                 mv.visitMethodInsn(Opcodes.INVOKESTATIC, handler.owner(), handler.name(),
                         handler.descriptor(), handler.ownerIsInterface());
             } else {
-                mv.visitVarInsn(Opcodes.ALOAD, 0);
-                mv.visitVarInsn(Opcodes.ALOAD, ciSlot);
                 mv.visitMethodInsn(Opcodes.INVOKESPECIAL, handler.owner(), handler.name(),
                         handler.descriptor(), false);
             }

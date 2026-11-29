@@ -293,12 +293,18 @@ public final class BootProgress implements AutoCloseable {
         // 这一行必须说「本次跑的是谁」。盘上那份 unimute-report.json 是**上一次**启动写的，
         // 直接读它会把上一件的结论贴到这一件上（实测：跑 solmaid 报 mod=jade，跑 Jade 报 mod=krypton）。
         // 所以 `mod=` 逐件取自本次的 jar 列表，报告只在这份报告确实由本次启动写出来时才算数。
-        boolean reportOfThisRun = reportWrittenAfterLaunch(gameDirectory);
+        // 三态必须分开：「这次写的」「上一次留下的」「盘上根本没有」。
+        // 合成一个布尔时，三者都显示成同一句话，读者分不清「我们的报告还没写完」与「这台机器从来没写过报告」。
+        Report reportState = reportState(gameDirectory);
+        boolean reportOfThisRun = reportState == Report.THIS_RUN;
         mods = reportOfThisRun
                 ? SplashMods.read(gameDirectory)
-                : SplashMods.unavailable("报告是上一次启动留下的（" + SplashMods.REPORT_FILE
-                        + " 的修改时间早于本次启动），本次尚未产出");
-        modSummary = summaryLine(mods);
+                : SplashMods.unavailable(reportState == Report.STALE
+                        ? "报告是上一次启动留下的（" + SplashMods.REPORT_FILE + " 的修改时间早于本次启动），本次尚未产出"
+                        : "本次还没有写报告（" + SplashMods.REPORT_FILE + " 不在游戏目录里）");
+        // 不是本次写的就别摆一个像结论的汇总：玩家看到「本次统计还没写完」比看到上一次的数字或一句
+        // 「报告不可用」都更接近事实。
+        modSummary = reportOfThisRun ? summaryLine(mods) : text.get("modsPending");
         for (Path jar : modJars) {
             String name = jar.getFileName().toString();
             Optional<SplashMods.Mod> reported = reportOfThisRun
@@ -308,22 +314,46 @@ public final class BootProgress implements AutoCloseable {
                     + " jar=" + name
                     + " loader=" + reported.map(SplashMods.Mod::loader).orElse("")
                     + " state=" + reported.map(mod -> mod.state().name()).orElse(SplashMods.State.UNKNOWN.name())
-                    + " code=" + reported.map(SplashMods.Mod::code).orElse(reportOfThisRun ? "REPORT_ENTRY_MISSING" : "REPORT_STALE")
+                    + " code=" + reported.map(SplashMods.Mod::code).orElse(reportOfThisRun
+                            ? "REPORT_ENTRY_MISSING"
+                            : reportState == Report.STALE ? "REPORT_STALE" : "REPORT_ABSENT")
                     + " gaps=" + reported.map(mod -> String.join(",", mod.gaps())).orElse("")
-                    + " report=" + (reportOfThisRun ? "this-run" : "stale"));
+                    + " report=" + reportState.tag());
         }
         out.println("UNIMUTE_PROGRESS mods-summary=" + modSummary);
         render();
     }
 
-    /** 盘上那份报告是不是本次启动写的：修改时间不早于本次启动时刻才算。 */
-    private boolean reportWrittenAfterLaunch(Path gameDirectory) {
+    /**
+     * 盘上那份 {@code unimute-report.json} 属于谁：本次 / 上一次 / 根本没有。
+     *
+     * <p>三态分开的理由：合成了一个布尔之后，「本次还没写完」与「从来没写过」在日志里都是同一个字，
+     * 而这两件事的下一步完全不同（前者等一等，后者说明宿主没走到写报告那一步）。
+     */
+    enum Report {
+        THIS_RUN("this-run"),
+        STALE("stale"),
+        NONE("none");
+
+        private final String tag;
+
+        Report(String tag) {
+            this.tag = tag;
+        }
+
+        String tag() {
+            return tag;
+        }
+    }
+
+    /** 修改时间不早于本次启动时刻才算「本次写的」；不在盘上就是 {@link Report#NONE}。 */
+    private Report reportState(Path gameDirectory) {
         Path report = gameDirectory.resolve(SplashMods.REPORT_FILE);
         if (!Files.isRegularFile(report)) {
-            return false;
+            return Report.NONE;
         }
         try {
-            return Files.getLastModifiedTime(report).toMillis() >= launchedAt;
+            return Files.getLastModifiedTime(report).toMillis() >= launchedAt ? Report.THIS_RUN : Report.STALE;
         } catch (IOException unreadable) {
             throw new java.io.UncheckedIOException("读不出报告的修改时间: " + report, unreadable);
         }

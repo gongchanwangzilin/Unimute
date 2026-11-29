@@ -182,15 +182,17 @@ public final class RuntimeKernel {
         Map<String, List<MixinPreflight.SlotClaim>> bySlot = new TreeMap<>(plan.bySlot());
         for (Map.Entry<String, List<MixinPreflight.SlotClaim>> slot : bySlot.entrySet()) {
             List<MixinPreflight.SlotClaim> claims = new ArrayList<>(slot.getValue());
-            // 排序键必须与 registry 的身份键同序：只改一半会把「重复误报」换成「排序报错」。
-            claims.sort((left, right) -> (left.modId() + "|" + left.declaredBy())
-                    .compareTo(right.modId() + "|" + right.declaredBy()));
+            // 顺序由下面「按身份键排序」统一决定，这里不再另立一个比较器：
+            // 两处各写一个比较器，就是「同一件事两个判据」的经典形态。
+
             for (MixinPreflight.SlotClaim claim : claims) {
                 entries.add(new LoadTrace.RegistryEntry(
                         slot.getKey(), claim.modId(), claim.declaredBy(), claim.member(),
-                        claim.strategy().name()));
+                        claim.strategy().name(), claim.origin().pointer()));
             }
         }
+        // 排序键 = 身份键：校验器的升序判据用的是同一个字符串，两处不可能分叉。
+        entries.sort(java.util.Comparator.comparing(LoadTrace.RegistryEntry::key));
         return List.copyOf(entries);
     }
 

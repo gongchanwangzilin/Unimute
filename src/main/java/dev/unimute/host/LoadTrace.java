@@ -124,13 +124,15 @@ public record LoadTrace(
     }
 
     /** 注册表条目：静态计划里的一个插槽占用。 */
-    public record RegistryEntry(String slot, String modId, String declaredBy, String member, String strategy) {
+    public record RegistryEntry(
+            String slot, String modId, String declaredBy, String member, String strategy, String origin) {
         public RegistryEntry {
             Objects.requireNonNull(slot, "registry.slot");
             Objects.requireNonNull(modId, "registry.modId");
             Objects.requireNonNull(member, "registry.member");
             Objects.requireNonNull(strategy, "registry.strategy");
             Objects.requireNonNull(declaredBy, "registry.declaredBy");
+            Objects.requireNonNull(origin, "registry.origin");
         }
 
         /**
@@ -140,17 +142,24 @@ public record LoadTrace(
          * 会长成同一条记录，于是我们又回到「把正常模组判成重复」那一类误杀。
          */
         public RegistryEntry(String slot, String modId, String member, String strategy) {
-            this(slot, modId, "", member, strategy);
+            this(slot, modId, "", member, strategy, "");
+        }
+
+        /** 兼容「有声明者但不管来源」的调用点。 */
+        public RegistryEntry(String slot, String modId, String declaredBy, String member, String strategy) {
+            this(slot, modId, declaredBy, member, strategy, "");
         }
 
         /**
-         * 注册键：插槽 + 模组 + <b>声明者</b> + 成员。策略不属于注册键，它只出现在注册表快照里。
+         * 注册键：插槽 + 模组 + 声明者 + 成员 + 策略 + <b>注解来源</b>。
          *
-         * <p>声明者必须在键里：两个不同 Mixin 注入同一目标是 Mixin 的常规用法，
-         * 不含声明者的键会把它们认成「同一条被展开两遍」。
+         * <p>这道检查校验的是<b>我们自己的记账有没有记重</b>，不是判定模组冲突，所以「重复」的定义是
+         * 「同一条记录出现两次」。{@code origin} 必须进键：同一个 Mixin 类对同一目标方法挂两条
+         * {@code @Inject}（不同 {@code at}/{@code id}）是合规写法，它们的 {@code origin} 不同；
+         * 而同一份计划被处理两遍时 {@code origin} 必然相同。
          */
         public String key() {
-            return slot + "|" + modId + "|" + declaredBy + "|" + member;
+            return slot + "|" + modId + "|" + declaredBy + "|" + member + "|" + strategy + "|" + origin;
         }
 
         /** 完整条目文本：注册键 + 策略。 */
@@ -220,6 +229,7 @@ public record LoadTrace(
             node.put("modId", entry.modId());
             node.put("member", entry.member());
             node.put("declaredBy", entry.declaredBy());
+            node.put("origin", entry.origin());
             node.put("strategy", entry.strategy());
         }
         ArrayNode tickArray = root.putArray("ticks");
@@ -270,7 +280,8 @@ public record LoadTrace(
                 node.path("modId").asText(),
                 node.path("declaredBy").asText(),
                 node.path("member").asText(),
-                node.path("strategy").asText())));
+                node.path("strategy").asText(),
+                node.path("origin").asText())));
         List<TickDigest> ticks = new ArrayList<>();
         json.path("ticks").forEach(node -> ticks.add(new TickDigest(
                 node.path("tick").asInt(-1), node.path("digest").asText())));

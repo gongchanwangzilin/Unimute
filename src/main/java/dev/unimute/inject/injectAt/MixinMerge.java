@@ -29,8 +29,12 @@ import org.objectweb.asm.Type;
  * {@code this} 是宿主实例、{@code @Shadow} 成员就是宿主成员。跨类调用要求 Mixin 类自己可加载、要求把宿主实例
  * 硬塞成参数，一旦处理器的字段引用指着 Mixin 类而不是宿主类，跑起来读到的是另一份状态。
  *
- * <p>合入的范围是<b>闭合</b>的：从要用的处理器出发，把它调用的本类实例方法一并搬走，把它读写的本类字段一并搬走
- * （{@code @Shadow} 成员不搬，它们本来就属于宿主）。所以搬过去的方法体里不会残留指向 Mixin 类的成员引用。
+ * <p>合入的范围是<b>闭合</b>的：从要用的处理器出发，把它调用的本类方法（静态与否都算）、读写的本类字段一并搬走
+ * （{@code @Shadow} 成员不搬，它们本来就属于宿主，只核对宿主里真有）。所以搬过去的方法体里不会残留指向
+ * Mixin 类的成员引用，宿主也不必在运行期把 Mixin 类当工具类加载。
+ *
+ * <p>静态处理器同样合入：Mixin 里处理器一律是被搬进目标类的成员，所以 {@code private static} 处理器搬过去就是
+ * 宿主的私有静态方法，{@code INVOKESTATIC} 天然可见——这也是真实模组里最常见的那种写法。
  *
  * <p>不猜的地方：成员名与宿主已有成员冲突且没有 {@code @Unique} 时拒绝（{@code MERGE_MEMBER_CONFLICT}）；
  * {@code @Shadow} 声明的成员宿主里没有时拒绝；方法体里出现"把 Mixin 类自己当类型用"（NEW/checkcast/字段类型是
@@ -168,7 +172,7 @@ public final class MixinMerge {
         Map<String, HandlerMethod> handlers = new TreeMap<>();
         for (String key : closure.methods()) {
             Member member = mixin.method(key);
-            if (member.staticMember() || !isHandler(plans, key)) {
+            if (!isHandler(plans, key)) {
                 continue;
             }
             handlers.put(mixin.dotted() + "#" + key, new HandlerMethod(
@@ -244,9 +248,6 @@ public final class MixinMerge {
                 return refuseClosure(TransformRejectionCode.MERGE_MEMBER_ABSENT,
                         "处理器链上的 " + member + " 没有被 " + mixin.name + " 声明，合入时无从搬起");
             }
-            if (declared.staticMember()) {
-                continue;
-            }
             methods.add(member);
             for (Reference reference : mixin.references.getOrDefault(member, List.of())) {
                 if (reference.kind() == Reference.Kind.SELF_TYPE) {
@@ -263,7 +264,7 @@ public final class MixinMerge {
                     }
                     if (target.shadow()) {
                         shadows.add(reference.member());
-                    } else if (!target.staticMember()) {
+                    } else {
                         work.add(reference.member());
                     }
                 } else {

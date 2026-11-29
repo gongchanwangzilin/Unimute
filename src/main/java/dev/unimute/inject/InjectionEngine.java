@@ -418,35 +418,34 @@ public final class InjectionEngine {
             byMixin.computeIfAbsent(plan.sourceRef().mixinClass(), unused -> new ArrayList<>()).add(plan);
         }
         for (Map.Entry<String, List<InjectionPlan>> entry : byMixin.entrySet()) {
-            List<InjectionPlan> instancePlans = new ArrayList<>();
+            List<InjectionPlan> mergeable = new ArrayList<>();
             for (InjectionPlan plan : entry.getValue()) {
-                if (plan.kind() != InjectionKind.INJECT) {
+                if (plan.kind() == InjectionKind.OVERWRITE) {
                     continue;
                 }
-                Optional<HandlerMethod> handler = handlers.find(entry.getKey(), plan.handler());
-                if (handler.isPresent() && !handler.get().isStatic()) {
-                    instancePlans.add(plan);
+                if (handlers.find(entry.getKey(), plan.handler()).isPresent()) {
+                    mergeable.add(plan);
                 }
             }
-            if (instancePlans.isEmpty()) {
+            if (mergeable.isEmpty()) {
                 continue;
             }
             byte[] mixin = mixinBytes.get(entry.getKey());
             if (mixin == null) {
-                for (InjectionPlan plan : instancePlans) {
+                for (InjectionPlan plan : mergeable) {
                     mergeFailures.put(plan, new String[] {"HANDLER_OWNER_UNAVAILABLE",
                             "处理器表里没有 Mixin 类 " + entry.getKey() + " 的字节码，实例处理器无法合入宿主"});
                 }
                 continue;
             }
-            MixinMerge.Result merged = MixinMerge.merge(current, hostInternal, mixin, instancePlans);
+            MixinMerge.Result merged = MixinMerge.merge(current, hostInternal, mixin, mergeable);
             if (merged instanceof MixinMerge.Applied applied) {
                 current = applied.hostBytes();
                 changed = true;
                 mergedHandlers.putAll(applied.handlers());
             } else {
                 MixinMerge.Refused refused = (MixinMerge.Refused) merged;
-                for (InjectionPlan plan : instancePlans) {
+                for (InjectionPlan plan : mergeable) {
                     mergeFailures.put(plan, new String[] {refused.code().name(), refused.reason()});
                 }
             }

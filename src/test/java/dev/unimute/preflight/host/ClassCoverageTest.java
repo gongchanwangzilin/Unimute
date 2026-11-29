@@ -147,7 +147,7 @@ class ClassCoverageTest {
         String target = "net/minecraft/world/entity/Entity";
         assertEquals(
                 "coverage=" + registry.classCoverage(target) + " libs=" + registry.libraryJarCount().getAsInt() + " "
-                        + registry.indexSource().line(),
+                        + registry.indexSource().describe(),
                 registry.attributionEvidence(target),
                 "证据行与单独访问器必须在同一次快照上一致：谁哪天把建源自述缓存了，这一行就会开始自相矛盾");
     }

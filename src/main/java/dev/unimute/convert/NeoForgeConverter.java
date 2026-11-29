@@ -172,15 +172,29 @@ public final class NeoForgeConverter {
          * @param source {@code FRESH} 表示这次真的转换了，{@code CACHE} 表示复用缓存；
          *               报表据此区分「这次真转了」和「这次捡了旧的」
          */
-        record Converted(UmIr.Mod ir, List<dev.unimute.failure.CapabilityGap> gaps, String source)
-                implements Outcome {
+        /**
+         * 转换成功：IR + 缺口台账 + 观察项。
+         *
+         * <p>缺口与观察不进 {@code ir.unmappedDeclarations()}（schema 里该字段 {@code maxItems: 0}，
+         * 装配层见到非空就整件拒绝）：缺口是债，判决 REFUSED 但默认继续加载；观察是制品没声明。
+         */
+        record Converted(
+                UmIr.Mod ir,
+                List<dev.unimute.failure.CapabilityGap> gaps,
+                List<UmIr.UnmappedDeclaration> observations,
+                String source) implements Outcome {
 
             public Converted {
                 source = source == null || source.isBlank() ? "FRESH" : source;
+                observations = List.copyOf(observations == null ? List.of() : observations);
             }
 
             public Converted(UmIr.Mod ir, List<dev.unimute.failure.CapabilityGap> gaps) {
-                this(ir, gaps, "FRESH");
+                this(ir, gaps, List.of(), "FRESH");
+            }
+
+            public Converted(UmIr.Mod ir, List<dev.unimute.failure.CapabilityGap> gaps, String source) {
+                this(ir, gaps, List.of(), source);
             }
 
             /** 声明面对账：声明 N 条 / 承载 M 个 / gaps K 条，供 PASS 行自证。 */
@@ -343,28 +357,56 @@ public final class NeoForgeConverter {
                 return new Outcome.Refused(refusal, Optional.of(audit));
             }
             return new Outcome.Converted(
-                    assemble(identity, entrypoint.entrypoint(), entrypoint.side(), unmapped), split.gaps());
+                    assemble(identity, entrypoint.entrypoint(), entrypoint.side(), List.of()),
+                    split.gaps(),
+                    split.notes(),
+                    "FRESH");
         }
 
 
         /**
-         * 制品对 Minecraft 的版本要求：描述符里 {@code modId=minecraft} 那条依赖的范围。
+         * 制品对 Minecraft 的版本要求：顶层 {@code minecraftVersion} 或描述符里
+         * {@code modId = "minecraft"} 那条依赖的范围。
          *
          * <p>直接读描述符文本，不读转换出来的依赖表——闸门要跑在内容转换之前。
          */
-        private String minecraftRange() {
-            return DescriptorVersion.minecraftRange(toml).orElse(null);
+        private List<String> minecraftRange() {
+            return DescriptorVersion.minecraftRange(toml).map(List::of).orElse(List.of());
+        }
+
+        /**
+         * 加载器版本证据：顶层 {@code loaderVersion} 在前，加载器依赖行（{@code modId = "neoforge"}）在后。
+         *
+         * <p>顶层那个常写成 {@code "[1,)"}——恒真，反推不出 MC 版本线；编码了版本线的是依赖行，
+         * 例如 {@code versionRange = "[21.0.110-beta,)"} 就是 1.21 线。两条都读、按可信度取第一条能反推出的。
+         */
+        private List<TargetVersion.LoaderVersion> loaderVersionEvidence(String loaderModId) {
+            List<TargetVersion.LoaderVersion> evidence =
+                    new ArrayList<>(TargetVersion.loaderVersions(scan.topLevelScalars().get("loaderVersion"), MODS_TOML));
+            DescriptorVersion.loaderDependency(toml, loaderModId).ifPresent(dependency -> evidence.add(
+                    new TargetVersion.LoaderVersion(
+                            MODS_TOML + " 的依赖行 modId=\"" + dependency.modId() + "\" 的 versionRange",
+                            dependency.versionRange())));
+            return List.copyOf(evidence);
         }
 
         /** 目标版本闸门：对不上就拒绝并给出是哪条证据判的。 */
         private void enforceTargetVersion() {
             TargetVersion verdict = TargetVersion.decide(
-                    minecraftRange(), "neoforge", scan.topLevelScalars().get("loaderVersion"), MODS_TOML);
+                    minecraftRange(), "neoforge", loaderVersionEvidence("neoforge"), MODS_TOML);
             if (verdict instanceof TargetVersion.Mismatch mismatch) {
                 refuseModDefect(
                         "TARGET_VERSION_MISMATCH",
                         "目标版本闸门拒绝： " + mismatch.detail(),
                         List.of(MODS_TOML + "#loaderVersion"),
+                        METADATA_SPEC);
+            }
+            if (verdict instanceof TargetVersion.Unparseable unparseable) {
+                refuseModDefect(
+                        dev.unimute.depend.DependencyGraph.CODE_DEPENDENCY_RANGE_UNPARSEABLE,
+                        "目标版本闸门拒绝：制品声明的 minecraftVersion 语法不合法，原文 \""
+                                + unparseable.raw() + "\"（本加载器只解析点分数字端点与 [ ] ( ) 区间符号）",
+                        List.of(MODS_TOML + "#minecraftVersion"),
                         METADATA_SPEC);
             }
             if (verdict instanceof TargetVersion.Undeclared undeclared) {
@@ -723,16 +765,21 @@ public final class NeoForgeConverter {
                             MIXIN_SPEC);
                 }
                 int carried = defaultRequire.asInt();
-                if (carried == 0 || carried == 1) {
+                if (carried < 0) {
+                    // 负数在上游是「用默认值」，不是计数：折成默认值 1，别把负数带进 IR。
+                    if (declared == null) {
+                        required = true;
+                    }
+                } else if (carried == 0 || carried == 1) {
+                    // 0（允许跳过）与 1（要求生效）目前折进布尔槽：requiredCount 落到 IR 之前，
+                    // 这是唯一能表达它们的位置。注意 0 与 required=false 不是一回事——前者是
+                    // 「目标在、一处都没匹配也别报错」，后者是「目标类不在就跳过整个配置」。
                     if (declared == null) {
                         required = carried != 0;
                     }
                 } else {
-                    unmapped.add(new UmIr.UnmappedDeclaration(
-                            "mixinConfig.injectors.defaultRequire=" + carried + " (" + configEntry + ")",
-                            configEntry + "#/injectors/defaultRequire",
-                            "UMIR v1 的 required 只能承载 defaultRequire∈{0,1}（0=允许跳过、1=要求生效）；"
-                                    + carried + " 是计数要求，v1 无等价表达"));
+                    // 「UMIR v1 的 required 布尔槽装不下，强制点未上线前拒绝以免静默少做」——这个码存在的理由。
+                    refuseRequireCount(configEntry, carried);
                 }
             }
             for (String key : asMap(injectors).keySet()) {
@@ -1057,6 +1104,23 @@ public final class NeoForgeConverter {
                     List.copyOf(sortedMixins),
                     List.copyOf(sortedDependencies),
                     List.copyOf(sortedUnmapped));
+        }
+
+        /**
+         * {@code injectors.defaultRequire > 1}：同 Fabric 侧同一条判据——计数要求装不进布尔槽，
+         * 强制点上线前按能力缺口拒绝，不许静默少做。
+         */
+        private void refuseRequireCount(String configEntry, int carried) {
+            LoadRefusal refusal = Refusals.capabilityGap(
+                    "neoforge-converter",
+                    "UMIR v1 的 required 布尔槽装不下计数要求，强制点上线前拒绝而不是静默少做",
+                    "CLS-006",
+                    dev.unimute.failure.CapabilityGapCodes.Code.MIXIN_REQUIRE_COUNT_UNSUPPORTED.code(),
+                    jar.fileName(),
+                    "Mixin 配置 " + configEntry + " 的 injectors.defaultRequire=" + carried + " 要求每条注入至少匹配 "
+                            + carried + " 处，而 UMIR v1 的 required 布尔槽装不下计数要求：强制点按匹配数核对"
+                            + "上线前按能力缺口拒绝，以免静默少做");
+            throw new ModDefectSignal(refusal);
         }
 
         private void refuseModDefect(String code, String detail, List<String> locations, String platformSpec) {

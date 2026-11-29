@@ -319,9 +319,10 @@ public final class LoaderClaims {
                 }
             });
         }
+        Set<String> available = availableEntries(jar);
         Set<String> present = new TreeSet<>();
         for (String entry : classes) {
-            if (jar.has(entry)) {
+            if (available.contains(entry)) {
                 present.add(entry);
             }
         }
@@ -338,9 +339,10 @@ public final class LoaderClaims {
             mixinConfigs++;
             mixinClasses.addAll(mixinClassesOf(jar, configEntry));
         }
+        // 注意顺序：mixinClassesOf 只读顶层配置，判定存在性时同样走 availableEntries。
         Set<String> mixinPresent = new TreeSet<>();
         for (String entry : mixinClasses) {
-            if (jar.has(entry)) {
+            if (available.contains(entry)) {
                 mixinPresent.add(entry);
             }
         }
@@ -354,12 +356,12 @@ public final class LoaderClaims {
         Set<String> adaptersPresent = new TreeSet<>();
         for (String adapter : adapters) {
             String entry = adapter.replace('.', '/') + ".class";
-            if (jar.has(entry)) {
+            if (available.contains(entry)) {
                 adaptersPresent.add(entry);
             }
         }
         String accessWidener = root.path("accessWidener").asText("");
-        boolean accessWidenerPresent = !accessWidener.isEmpty() && jar.has(accessWidener);
+        boolean accessWidenerPresent = !accessWidener.isEmpty() && available.contains(accessWidener);
         // 打包型制品（Fabric API 这种）把模块放在嵌套 jar 里，外层描述符一条入口点都不声明。
         boolean bundle = keys.isEmpty() && hasNestedDescriptor(jar);
         int references = countFabricApiReferences(jar);
@@ -391,7 +393,13 @@ public final class LoaderClaims {
         boolean onlyPreLaunch = keys.size() == 1 && keys.contains("preLaunch");
         boolean landed = !live.isEmpty() || !mixinPresent.isEmpty() || !adaptersPresent.isEmpty()
                 || accessWidenerPresent || bundle;
-        boolean substantiated = landed || !onlyPreLaunch;
+        // 「指了东西却一个都不在制品里」就是桩：冒充件（forge 制品里塞一份 fabric.mod.json）正是这个形态，
+        // 它的入口点类根本不存在。只看「有没有非 preLaunch 的键」会把这种桩判成实质化，于是两份描述符
+        // 同时成立、正常的 Forge 制品被拒成 MOD_METADATA_AMBIGUOUS。
+        boolean declaresCode = !classes.isEmpty() || !mixinClasses.isEmpty() || !adapters.isEmpty()
+                || !accessWidener.isEmpty();
+        // 一个都没指（纯资源/纯数据模组）：无从否定，算实质化；指了就必须有落地的实体。
+        boolean substantiated = declaresCode ? landed : !onlyPreLaunch;
         return new Claim(
                 Format.FABRIC,
                 FABRIC_DESCRIPTOR,
@@ -431,10 +439,33 @@ public final class LoaderClaims {
     }
 
     /** 一份 mixin 配置里列出的混合类（内部名 + .class），{@code mixins}/{@code client}/{@code server} 三个键。 */
+    /**
+     * 制品里「能找到的条目」：顶层条目 + 每个直接嵌套 jar 自己的条目。
+     *
+     * <p>为什么必须搜嵌套：Fabric 的 JiJ（jar-in-jar）把模组代码放进 {@code META-INF/jars/*.jar}
+     * 是合法且常见的形态，只在顶层查会把这类正常制品判成「描述符里的实体一个都不在制品里」——
+     * 那是误杀，性质比缺口更贵。深度只下探一层，和 {@code NestedModules} 的既定限制一致。
+     *
+     * <p>{@code SourceJar.has} 自己只查当前视图（{@code base + entry}），嵌套条目在
+     * {@code <nested>!/} 前缀下，所以顶层查表命中不了嵌套内容——这一层必须显式摊平。
+     */
+    private static Set<String> availableEntries(SourceJar jar) throws IOException {
+        Set<String> available = new TreeSet<>(jar.entryNames());
+        for (String nested : jar.nestedJars()) {
+            Optional<SourceJar> view = jar.sub(nested);
+            if (view.isPresent()) {
+                available.addAll(view.get().entryNames());
+            }
+        }
+        return available;
+    }
+
     private static Set<String> mixinClassesOf(SourceJar jar, String configEntry) throws IOException {
         Set<String> classes = new TreeSet<>();
         JsonNode config = JSON.readTree(jar.requireEntry(configEntry));
-        String packageName = config.path("package").asText("");
+        // 包的两种书写（点分与内部名）在真实制品里都出现过；制品条目一律是内部名，
+        // 所以这里统一成斜杠——否则「mixin 类在不在制品里」永远查不到，判据静默失效。
+        String packageName = config.path("package").asText("").replace('.', '/');
         for (String key : List.of("mixins", "client", "server")) {
             JsonNode list = config.path(key);
             if (!list.isArray()) {
@@ -442,7 +473,7 @@ public final class LoaderClaims {
             }
             for (JsonNode item : list) {
                 if (item.isTextual()) {
-                    classes.add((packageName.isEmpty() ? "" : packageName + ".") + item.asText().replace('.', '/') + ".class");
+                    classes.add((packageName.isEmpty() ? "" : packageName + "/") + item.asText().replace('.', '/') + ".class");
                 }
             }
         }

@@ -180,21 +180,37 @@ public final class ForgeConverter {
          *
          * @param source {@code FRESH} 表示这次真的转换了，{@code CACHE} 表示复用缓存（报表据此区分来源）
          */
+        /**
+         * 转换成功：IR + 缺口台账 + 观察项 + 被忽略的声明。
+         *
+         * <p>缺口与观察不进 {@code ir.unmappedDeclarations()}（schema 里该字段 {@code maxItems: 0}，
+         * 装配层见到非空就整件拒绝）：缺口是债，判决 REFUSED 但默认继续加载；观察是制品没声明。
+         */
         record Converted(
                 UmIr.Mod ir,
                 List<dev.unimute.failure.CapabilityGap> gaps,
+                List<UmIr.UnmappedDeclaration> observations,
                 List<IgnoredDeclaration> ignoredDeclarations,
                 String source) implements Outcome {
 
             public Converted {
                 source = source == null || source.isBlank() ? "FRESH" : source;
+                observations = List.copyOf(observations == null ? List.of() : observations);
             }
 
             public Converted(
                     UmIr.Mod ir,
                     List<dev.unimute.failure.CapabilityGap> gaps,
                     List<IgnoredDeclaration> ignoredDeclarations) {
-                this(ir, gaps, ignoredDeclarations, "FRESH");
+                this(ir, gaps, List.of(), ignoredDeclarations, "FRESH");
+            }
+
+            public Converted(
+                    UmIr.Mod ir,
+                    List<dev.unimute.failure.CapabilityGap> gaps,
+                    List<UmIr.UnmappedDeclaration> observations,
+                    List<IgnoredDeclaration> ignoredDeclarations) {
+                this(ir, gaps, observations, ignoredDeclarations, "FRESH");
             }
 
             /** 声明面对账：声明 N 条 / 承载 M 个 / gaps K 条，供 PASS 行自证。 */
@@ -221,7 +237,7 @@ public final class ForgeConverter {
     public Outcome convertCached(Path jarPath, ConversionCache cache) throws IOException {
         ConversionCache.Decision decision = cache.lookup(jarPath);
         if (decision instanceof ConversionCache.Decision.Hit hit) {
-            return new Outcome.Converted(hit.ir(), hit.gaps(), List.of(), "CACHE");
+            return new Outcome.Converted(hit.ir(), hit.gaps(), List.of(), List.of(), "CACHE");
         }
         Outcome outcome = convert(jarPath);
         if (outcome instanceof Outcome.Converted converted) {
@@ -338,32 +354,56 @@ public final class ForgeConverter {
                                         .toList()));
                 return new Outcome.Refused(refusal, Optional.of(audit), List.copyOf(ignored));
             }
-            return new Outcome.Converted(assemble(identity, entrypoint, resolveSide(identity.id()), unmapped),
-                    split.gaps(), List.copyOf(ignored));
+            return new Outcome.Converted(
+                    assemble(identity, entrypoint, resolveSide(identity.id()), List.of()),
+                    split.gaps(),
+                    split.notes(),
+                    List.copyOf(ignored));
         }
 
 
         /**
-         * 制品对 Minecraft 的版本要求：描述符里 {@code modId=minecraft} 那条依赖的范围。
+         * 制品对 Minecraft 的版本要求：顶层 {@code minecraftVersion} 或描述符里
+         * {@code modId = "minecraft"} 那条依赖的范围。
          *
          * <p>直接读描述符文本，不读转换出来的依赖表——闸门要跑在内容转换之前。
          */
-        private String minecraftRange() {
-            return DescriptorVersion.minecraftRange(toml).orElse(null);
+        private List<String> minecraftRange() {
+            return DescriptorVersion.minecraftRange(toml).map(List::of).orElse(List.of());
+        }
+
+        /**
+         * 加载器版本证据：顶层 {@code loaderVersion} 在前，加载器依赖行（{@code modId = "forge"}）在后。
+         *
+         * <p>顶层那个常写成 {@code "[1,)"} 这类恒真下限，反推不出 MC 版本线；编码了版本线的是依赖行
+         * （例如 {@code versionRange = "[47,)"} 就是 1.20.1 线）。两条都读、按可信度取第一条能反推出的。
+         */
+        private List<TargetVersion.LoaderVersion> loaderVersionEvidence(String loaderModId) {
+            List<TargetVersion.LoaderVersion> evidence =
+                    new ArrayList<>(TargetVersion.loaderVersions(scan.topLevelScalars().get("loaderVersion"), MODS_TOML));
+            DescriptorVersion.loaderDependency(toml, loaderModId).ifPresent(dependency -> evidence.add(
+                    new TargetVersion.LoaderVersion(
+                            MODS_TOML + " 的依赖行 modId=\"" + dependency.modId() + "\" 的 versionRange",
+                            dependency.versionRange())));
+            return List.copyOf(evidence);
         }
 
         /** 目标版本闸门：对不上就拒绝并给出是哪条证据判的。 */
         private void enforceTargetVersion() {
             TargetVersion verdict = TargetVersion.decide(
-                    minecraftRange(),
-                    "forge",
-                    scan.topLevelScalars().get("loaderVersion"),
-                    MODS_TOML);
+                    minecraftRange(), "forge", loaderVersionEvidence("forge"), MODS_TOML);
             if (verdict instanceof TargetVersion.Mismatch mismatch) {
                 refuseModDefect(
                         "TARGET_VERSION_MISMATCH",
                         "目标版本闸门拒绝： " + mismatch.detail(),
                         List.of(MODS_TOML + "#loaderVersion"));
+            }
+            if (verdict instanceof TargetVersion.Unparseable unparseable) {
+                refuseModDefect(
+                        dev.unimute.depend.DependencyGraph.CODE_DEPENDENCY_RANGE_UNPARSEABLE,
+                        "目标版本闸门拒绝：制品声明的 minecraftVersion 语法不合法，原文 \""
+                                + unparseable.raw() + "\"（本加载器只解析点分数字端点与 [ ] ( ) 区间符号）",
+                        List.of(MODS_TOML + "#minecraftVersion"));
             }
             if (verdict instanceof TargetVersion.Undeclared undeclared) {
                 unmapped.add(new UmIr.UnmappedDeclaration(

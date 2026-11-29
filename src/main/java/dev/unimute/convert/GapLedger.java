@@ -51,6 +51,25 @@ public final class GapLedger {
             "MixinExtras");
 
     /**
+     * 一条未承载声明在判决里的三种身份。
+     *
+     * <p>靠字段名或声明名前缀去区分它们，迟早会混——混掉的后果是「把负债说成通过」。
+     *
+     * <ul>
+     *   <li>{@link #GAP}：我们没承载一条制品<b>声明过</b>的东西，码已登记。本件制品按 REFUSED（我方债）计，
+     *       不进通过率的分子；默认运行行为仍然继续加载，把「放弃了什么」打进启动摘要，{@code --strict} 才中止。</li>
+     *   <li>{@link #BLOCKED}：连已登记的码都挂不上，等于我们既没承载也说不清为什么——拒绝加载。</li>
+     *   <li>{@link #OBSERVATION}：制品<b>没有声明</b>，我们只是把观察记下来（如未声明 minecraft 版本）。
+     *       既不是承载也不是丢声明，不计入判决，也不进对账分母。</li>
+     * </ul>
+     */
+    public enum Kind {
+        GAP,
+        BLOCKED,
+        OBSERVATION
+    }
+
+    /**
      * 分流结果。
      *
      * @param gaps    可降级承载的缺口（码已登记），按（码，声明，位置）排序
@@ -81,17 +100,18 @@ public final class GapLedger {
         List<UmIr.UnmappedDeclaration> blocked = new ArrayList<>();
         List<UmIr.UnmappedDeclaration> notes = new ArrayList<>();
         for (UmIr.UnmappedDeclaration item : unmapped) {
-            if (isObservation(item.declaration())) {
+            Kind kind = kindOf(item.declaration());
+            if (kind == Kind.OBSERVATION) {
                 // 「制品没声明」不是「我们丢了声明」：记成缺口会让每一件正常模组都变成有债，
                 // 而那是假缺口。它留在 unmappedDeclarations 里供 --dump-unmapped 与启动摘要读。
                 notes.add(item);
                 continue;
             }
-            String code = codeOf(item.declaration());
-            if (code == null) {
+            if (kind == Kind.BLOCKED) {
                 blocked.add(item);
                 continue;
             }
+            String code = codeOf(item.declaration());
             gaps.add(new CapabilityGap(
                     code, item.declaration(), item.pointer(), reasonFor(item)));
         }
@@ -162,6 +182,17 @@ public final class GapLedger {
             return CapabilityGapCodes.Code.METADATA_KEY_UNSUPPORTED.code();
         }
         return null;
+    }
+
+    /**
+     * 一条未承载声明的身份：{@link Kind#OBSERVATION}（制品没声明）、{@link Kind#BLOCKED}
+     * （连码都挂不上）、其余是 {@link Kind#GAP}（已登记的能力缺口，我方债）。
+     */
+    public static Kind kindOf(String declaration) {
+        if (isObservation(declaration)) {
+            return Kind.OBSERVATION;
+        }
+        return codeOf(declaration) == null ? Kind.BLOCKED : Kind.GAP;
     }
 
     /**
@@ -254,7 +285,9 @@ public final class GapLedger {
             return "声明了 Mixin 配置 plugin，它能改注入集合，本加载器未解释其插件语义："
                     + "该制品的注入能力标 UNKNOWN，不按通过处理。原始证据：" + item.reason();
         }
-        return "该声明未承载，制品降级加载：" + item.reason();
+        // 「降级加载」这个说法不是判决：缺口是债，本件制品按 REFUSED（我方）计、不进通过率分子，
+        // 只是默认仍然继续加载、把放弃了什么打出来，{@code --strict} 才中止。
+        return "该声明未承载（我方债：本件按 REFUSED 计，不进通过率分子）：" + item.reason();
     }
 
     /**

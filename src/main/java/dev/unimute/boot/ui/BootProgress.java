@@ -554,8 +554,11 @@ public final class BootProgress implements AutoCloseable {
                         observe(candidate);
                     }
                 }
+                java.util.Optional<String> ready = titleReady(log, startOffset);
+                // 标题屏就绪 = 游戏主循环已经在跑，MC 的静态初始化已经成功。
+                // 这是给 WindowTitle 开门的唯一信号：那之前它一次都不许碰 MC 的类（代价见 WindowTitle#MAIN_LOOP）。
+                ready.ifPresent(marker -> WindowTitle.mainLoopStarted("latest.log:" + marker));
                 if (step == SplashStep.WINDOW) {
-                    java.util.Optional<String> ready = titleReady(log, startOffset);
                     if (ready.isPresent()) {
                         succeeded("title-screen");
                         return;

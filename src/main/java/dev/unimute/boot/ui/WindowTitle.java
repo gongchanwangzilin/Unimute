@@ -93,6 +93,31 @@ public final class WindowTitle {
      */
     private static volatile Thread gameThread;
 
+    /**
+     * 主循环门闩：**游戏主循环开始之前，这条线程一次都不许碰 MC 的类**。
+     *
+     * <p>实测代价（主导者 2026-11-29 裁定）：门控从前是「TCCL 是宿主加载器」，而那只说明加载器存在，
+     * 不说明可以初始化 MC 的日志系统。{@code com.mojang.logging.LogUtils} 的静态块一失败就粘死，
+     * 之后宿主加载器里任何用到它的路径全废——{@code NoClassDefFoundError: Could not initialize class
+     * com.mojang.logging.LogUtils} → {@code HOST_LOADER_UNRESOLVED}，整场起不来。兜住异常救不了一个
+     * 已经失败的类初始化，所以顺序必须是「先让加载器活下来，再谈窗口标题这个界面细节」。
+     *
+     * <p>信号来自 {@link BootProgress}：它在游戏日志里看到标题屏就绪那一行时叫
+     * {@link #mainLoopStarted(String)}。那之前这里只打印一行 {@link #MAIN_LOOP_WAIT_LINE}，别的什么都不做。
+     */
+    private static final java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CountDownLatch>
+            MAIN_LOOP = new java.util.concurrent.atomic.AtomicReference<>(
+                    new java.util.concurrent.CountDownLatch(1));
+
+    /** 等主循环的硬上限：到点就记缺席收尾，不再尝试（重试换不来一个已经失败了的静态初始化）。 */
+    static final long MAIN_LOOP_WAIT_SECONDS = 240L;
+
+    /** 门闩还关着时唯一允许输出的那一行（主导者点名要的措辞）。 */
+    static final String MAIN_LOOP_WAIT_LINE = "等游戏主循环开始后再设置窗口标题";
+
+    /** 第一个说「主循环开始了」的家伙凭什么这么说；没开就是 {@code "-"}。 */
+    private static volatile String mainLoopEvidence = "-";
+
     private WindowTitle() {}
 
     /**
@@ -140,6 +165,64 @@ public final class WindowTitle {
                     + (renamed ? " via-loader=" + lastLoader + " via-name=" + lastClientName : "")
                     + (why == null ? "" : " why=" + why));
         }
+    }
+
+    /**
+     * 游戏主循环开始了（{@code BootProgress} 在游戏日志里看到标题屏就绪那一行时叫）。
+     *
+     * <p>只开一次：后面再有同样的日志行就只是噪声，重复打印会把真正要命的信息埋掉。
+     *
+     * @param evidence 凭什么说它开始了（日志行原文），写进证据行里
+     */
+    public static void mainLoopStarted(String evidence) {
+        java.util.concurrent.CountDownLatch gate = MAIN_LOOP.get();
+        if (gate.getCount() == 0L) {
+            return;
+        }
+        mainLoopEvidence = evidence;
+        SINK_OUT.println("UNIMUTE_TITLE gate=open evidence=" + evidence);
+        gate.countDown();
+    }
+
+    /** 门闩开了没有（给用例断言用，生产路径不需要问）。 */
+    static boolean mainLoopGateOpen() {
+        return MAIN_LOOP.get().getCount() == 0L;
+    }
+
+    /** 用例专用：换一只新的门闩回去，好让「信号之前一次都不碰」在同一个 JVM 里各测一遍。 */
+    static void resetMainLoopGateForTest() {
+        mainLoopEvidence = "-";
+        MAIN_LOOP.set(new java.util.concurrent.CountDownLatch(1));
+    }
+
+    /** 开门那次用的凭据（给用例断言「只开一次」用）。 */
+    static String mainLoopEvidence() {
+        return mainLoopEvidence;
+    }
+
+    /**
+     * 等到主循环开始；等不到就记缺席并返回 {@code false}——**不降级去“先试一次”**，
+     * 那正是这一轮所有 {@code LogUtils} 中毒的来源。
+     */
+    private static boolean awaitMainLoop(PrintStream out) {
+        java.util.concurrent.CountDownLatch gate = MAIN_LOOP.get();
+        if (gate.getCount() == 0L) {
+            return true;
+        }
+        out.println("UNIMUTE_TITLE pending why=" + MAIN_LOOP_WAIT_LINE);
+        try {
+            if (gate.await(MAIN_LOOP_WAIT_SECONDS, java.util.concurrent.TimeUnit.SECONDS)) {
+                return true;
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            reportDefect(out, CapabilityGapCodes.Code.UI_BRAND_TITLE_FAILED.code(), "windowHandle=-",
+                    "等主循环时被打断（已记缺席，游戏继续）: " + interrupted);
+            return false;
+        }
+        reportDefect(out, CapabilityGapCodes.Code.UI_BRAND_TITLE_FAILED.code(), "windowHandle=-",
+                "等游戏主循环 " + MAIN_LOOP_WAIT_SECONDS + " 秒仍没等到标题屏就绪（已记缺席，游戏继续）");
+        return false;
     }
 
     /**
@@ -199,6 +282,10 @@ public final class WindowTitle {
         TitleReport report = new TitleReport(out);
         sink = report;
         try {
+            if (keepAsserting && !awaitMainLoop(out)) {
+                report.summary(brand, false, "游戏主循环始终没开始（已记缺席）");
+                return 0;
+            }
             int attempts = keepAsserting ? 120 : 1;
             for (int attempt = 0; attempt < attempts; attempt++) {
                 report.attempt();

@@ -268,13 +268,21 @@ abstract class SelectorParser implements InjectionAnnotationParser {
             List<InjectionPlan> plans,
             List<InjectionRejection> rejections) {
         for (String targetClass : context.targetClasses()) {
-            if (!TargetChecks.requireDeclared(context, targetClass, member.selector(), rejections)) {
+            String resolvedSelector = context.memberSelector(targetClass, member.selector());
+            Optional<Member> resolved = Member.parse(resolvedSelector);
+            if (resolved.isEmpty()) {
+                rejections.add(refuse(context, InjectionRejectionCode.SELECTOR_MALFORMED,
+                        "翻译器把 " + member.selector() + " 翻成了 " + resolvedSelector
+                                + "，那不是合法的成员选择器"));
+                continue;
+            }
+            if (!TargetChecks.requireDeclared(context, targetClass, resolved.get().selector(), rejections)) {
                 continue;
             }
             plans.add(new InjectionPlan(
                     targetClass,
-                    member.name(),
-                    member.descriptor(),
+                    resolved.get().name(),
+                    resolved.get().descriptor(),
                     kind,
                     context.handlerMember(),
                     Optional.of(at),

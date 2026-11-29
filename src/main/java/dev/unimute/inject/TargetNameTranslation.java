@@ -1,5 +1,7 @@
 package dev.unimute.inject;
 
+import java.util.Optional;
+
 /**
  * 「目标名 → 我方类表键」的翻译入口，由装配方注入。
  *
@@ -25,6 +27,19 @@ public interface TargetNameTranslation {
 
     /** 不接索引时的默认翻译：名字原样通过。行为与没有这个入口时逐字相同。 */
     TargetNameTranslation IDENTITY = requestedInternalName -> new Outcome.Translated(requestedInternalName);
+
+    /**
+     * 成员选择器的翻译：类名对上以后，选择器里写的成员名可能仍在另一套命名空间里。
+     *
+     * <p>默认不翻（空），此时成员名按字面量核对，行为与没有这个入口时逐字相同。返回空表示
+     * 「这一处我不翻」，不是失败——调用方必须继续用原文核对，也不许把它当成「成员不存在」。
+     *
+     * @param translatedClassInternal 已经翻译过的目标类（内部名），成员名要按这个类的坐标系翻
+     * @param requestedMember         制品里写的成员选择器，{@code name+descriptor}
+     */
+    default Optional<String> translateMember(String translatedClassInternal, String requestedMember) {
+        return Optional.empty();
+    }
 
     /** 一次翻译的结局。 */
     sealed interface Outcome {

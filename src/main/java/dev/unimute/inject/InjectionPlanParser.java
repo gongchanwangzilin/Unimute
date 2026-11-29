@@ -195,7 +195,8 @@ public final class InjectionPlanParser {
                         handler.name(),
                         handler.descriptor(),
                         resolvedTargets,
-                        inventory);
+                        inventory,
+                        translation);
                 for (MixinScanner.Annotated annotation : handler.annotations()) {
                     if (!isInjectionDeclaration(annotation.descriptor())
                             || delegated.contains(annotation.descriptor())) {

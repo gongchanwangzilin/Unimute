@@ -379,6 +379,8 @@ public final class HostRunner implements AutoCloseable {
     static Map<String, ModClassLoader> openModLoaders(
             List<UmIr.Mod> mods, Map<String, Path> jarsByFileName, ClassLoader parent, LoadClassSet classes)
             throws IOException {
+        // 一次装载的容器身份从这里开始：上表若不清，同一 JVM 里同 id 装载两次会撞「元数据已经声明过了」。
+        dev.unimute.host.shims.ForgeModContainers.reset();
         Map<String, ModClassLoader> opened = new LinkedHashMap<>();
         for (UmIr.Mod mod : mods) {
             Optional<Path> resolved = ArtifactSources.outerPath(jarsByFileName, mod.artifact().fileName());
@@ -1056,6 +1058,9 @@ public final class HostRunner implements AutoCloseable {
         HostBridge.reset();
         RegistryBridge.reset();
         FabricModIndex.reset();
+        // 容器身份与上面四个同属「一次加载」：装载开始时清一次（openModLoaders），结束时再清一次，
+        // 于是同一 JVM 里同 id 装载两次不会撞「元数据已经声明过了」；两处调的是同一个函数，不各写一份。
+        dev.unimute.host.shims.ForgeModContainers.reset();
         IOException first = null;
         for (ModClassLoader loader : loaders.values()) {
             try {

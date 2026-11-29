@@ -21,9 +21,25 @@ public final class ForgeModContainers {
     /** 没有模组上下文时容器答的 id：进程里真正在跑的那个东西。 */
     static final String UNOWNED = "minecraft";
 
+    /** 容器表：**按一次装载**，不是按进程——见 {@link #reset()}。 */
     private static final Map<String, ModContainer> BY_MOD_ID = new ConcurrentHashMap<>();
 
     private ForgeModContainers() {}
+
+    /**
+     * 一次装载开始：丢掉上一次的容器身份。
+     *
+     * <p>为什么必须清：{@code ModContainer#declareMetadata} 第二次调用直接抛「元数据已经声明过了」，所以表若是
+     * 进程级的，同一个 modId 在同一个 JVM 里装载两次就炸——测试里是同一个 id 跨用例复用（一次参数化 23 条全红），
+     * 产品里是整局的第二次装载（切回标题、重开存档、Mods 屏重读都可能撞上）。
+     *
+     * <p>为什么在 {@code openModLoaders} 里调：容器是那里建的（{@link #forMod} 与
+     * {@code declareMetadata} 都在那段里），「装载开始」这件事只有那一个入口，产物与测试走的是同一条。
+     * 不改成「第二次声明静默忽略」——那是先到者胜：两个同 id 制品会有一个读到另一个的身份而没人知道。
+     */
+    public static void reset() {
+        BY_MOD_ID.clear();
+    }
 
     /** 当前活动容器：模组上下文有就用它，没有就答 {@link #UNOWNED}。 */
     public static ModContainer current() {

@@ -282,14 +282,15 @@ public final class BootProgress implements AutoCloseable {
      * <p>文件比记录的偏移短，说明它被重建过（客户端启动时会新建 latest.log）——这时从头读：
      * 整份新文件都属于本次启动。不这样判，就会把整个启动过程过滤掉，窗口永远等不到收窗条件。
      */
-    private static boolean logContainsSince(Path log, long offset, String marker) {
+    static boolean logContainsSince(Path log, long offset, String marker) {
         if (!Files.isRegularFile(log)) {
             return false;
         }
         try {
-            String content = Files.readString(log, StandardCharsets.UTF_8);
-            int from = content.length() < offset ? 0 : (int) offset;
-            return content.substring(from).contains(marker);
+            byte[] content = Files.readAllBytes(log);
+            int from = content.length < offset ? 0 : (int) offset;
+            String fresh = new String(content, from, content.length - from, StandardCharsets.UTF_8);
+            return fresh.contains(marker);
         } catch (IOException unreadable) {
             throw new java.io.UncheckedIOException("无法读取客户端日志: " + log, unreadable);
         }

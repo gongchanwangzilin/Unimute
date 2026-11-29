@@ -94,6 +94,9 @@ public final class UnimuteEntry {
         System.exit(exit);
     }
 
+    /** 入口 jar 里冻结的依赖版本，见 {@link #packagedVersion}。 */
+    private static final String PACKAGED_LIBS_RESOURCE = "/unimute-boot-libs.properties";
+
     /**
      * 启动侧 classpath 上的 ASM 到底是哪一版。
      *
@@ -102,13 +105,41 @@ public final class UnimuteEntry {
      * 而真正的原因是启动侧拿了旧 ASM。有这一行，下一次谁都不用猜。
      */
     static String asmVersion() {
+        String packaged = packagedVersion("org.objectweb.asm");
+        if (!packaged.isEmpty()) {
+            return packaged;
+        }
         String declared = org.objectweb.asm.ClassReader.class.getPackage().getImplementationVersion();
         if (declared != null) {
             return declared;
         }
         return jarNameOf(org.objectweb.asm.ClassReader.class)
-                .map(jar -> "unknown(来源 " + jar + "，manifest 里没有版本)")
+                .map(jar -> "unknown(来源 " + jar + "，包内清单与 manifest 都没有版本)")
                 .orElse("unknown(拿不到 CodeSource，连来源 jar 名都没有)");
+    }
+
+    /**
+     * 入口 jar 打包时写下的依赖版本。
+     *
+     * <p>启动器只给一个 jar 的形态下，asm 的字节合进了我们的 jar，它的 manifest 随之消失，
+     * {@code getImplementationVersion()} 对它就永远是 null——日志里只剩 unknown。所以版本在打包时
+     * 落成 {@value #PACKAGED_LIBS_RESOURCE}。没有这份资源说明这次不是入口 jar（Gradle 直跑），
+     * 那种形态下 manifest 还在，走上一条路。
+     */
+    private static String packagedVersion(String key) {
+        return java.util.Optional.ofNullable(UnimuteEntry.class.getResourceAsStream(PACKAGED_LIBS_RESOURCE))
+                .map(in -> readProperty(in, key))
+                .orElse("");
+    }
+
+    private static String readProperty(java.io.InputStream in, String key) {
+        try (java.io.InputStream closing = in) {
+            java.util.Properties properties = new java.util.Properties();
+            properties.load(closing);
+            return properties.getProperty(key, "");
+        } catch (java.io.IOException unreadable) {
+            throw new java.io.UncheckedIOException("入口 jar 的依赖清单读不出来: " + PACKAGED_LIBS_RESOURCE, unreadable);
+        }
     }
 
     /**

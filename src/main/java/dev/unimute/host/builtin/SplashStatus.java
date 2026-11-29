@@ -121,7 +121,14 @@ public final class SplashStatus {
      *
      * @param overlay 新的 overlay；{@code null} 表示原版清空了它
      */
-    static void overlayReplaced(Object overlay) {
+    /**
+     * 原版换了 overlay（由 {@code LoadingPhaseHook} 的注入处理器调用）。
+     *
+     * <p><b>必须 public</b>：处理器被合进 {@code net.minecraft.class_310}，调用点就住在那个类里，
+     * 跨包访问非 public 成员得到的是 {@code IllegalAccessError}（真实事故：游戏死在
+     * {@code Initializing game}）。这条不是风格要求，是「被别人的字节码调用」的固有条件。
+     */
+    public static void overlayReplaced(Object overlay) {
         boolean loading = overlay != null && LOADING_OVERLAY.equals(overlay.getClass().getName());
         if (loading) {
             // 新的加载阶段（例如资源重载又挂了一次加载屏）：重新开始记「画过没有」。

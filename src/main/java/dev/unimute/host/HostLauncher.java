@@ -237,6 +237,11 @@ public final class HostLauncher {
                 indexLines.isEmpty() ? "host-index UNKNOWN（索引自述行没取到）" : String.join(" | ", indexLines),
                 "registry UNKNOWN（注册摘要在执行层产出，接缝此刻还没拿到）",
                 reportPathOf(gameArgs));
+        // 报告来源在这里登记：标题屏要读的数字与落盘写的是**同一个对象**，两边各算一遍就是
+        // 「界面说 0 项、文件里 3 条」的土壤。登记的是来源而不是对象——「入口点执行了几条」
+        // 只有跑过引导才成立，所以第一次有人要（画按钮，或落盘）时求值一次并留住那一个实例。
+        LoadReportHandle.publish(() -> LoadReportWriter.delivered(
+                planned.mods(), injection.ledger(), PendingEntrypoints.executedByModSnapshot(), injection.gaps()));
         PendingEntrypoints entrypoints;
         try {
             entrypoints = seamedRun(
@@ -253,12 +258,14 @@ public final class HostLauncher {
         }
         // 接缝跑完（pending==ran 已核对）才落报告：报告写的是「这次加载到底生效了什么」，
         // 提前写就等于把没核完的台账当成结论。
-        writeReport(
-                gameArgs,
-                LoadReportWriter.delivered(
-                        planned.mods(), injection.ledger(), entrypoints.executedByMod(), injection.gaps()),
-                Set.copyOf(planned.modIds()),
-                out);
+        writeReport(gameArgs, resolvedReport(), Set.copyOf(planned.modIds()), out);
+    }
+
+    /** 落盘要的那份对象：来源没登记就带码拒绝，绝不在这里另算一份。 */
+    private static LoadReport resolvedReport() throws LaunchRefused {
+        return LoadReportHandle.current()
+                .orElseThrow(() -> new LaunchRefused(
+                        HOST_LOADER_UNRESOLVED, "报告来源没有登记，界面与落盘不能各算一份", null));
     }
 
     /**

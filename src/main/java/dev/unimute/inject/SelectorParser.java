@@ -286,7 +286,8 @@ abstract class SelectorParser implements InjectionAnnotationParser {
 
     private static InjectionRejection refuse(
             ParseContext context, InjectionRejectionCode code, String reason) {
-        return new InjectionRejection(code, context.mixinClass(), context.handlerMember(), reason);
+        return new InjectionRejection(code, context.mixinClass(), context.handlerMember(), reason,
+                context.soleTargetOrEmpty());
     }
 
     /** 已拆分并校验过的目标成员。 */

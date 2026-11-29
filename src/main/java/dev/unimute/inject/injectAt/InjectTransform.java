@@ -829,9 +829,12 @@ public final class InjectTransform {
         private void emitReturnFromCallbackInfo(PlannedSite site, String ciClass) {
             String member = site.site().member();
             Type returnType = Type.getReturnType(member.substring(member.indexOf('(')));
+            if (returnType.getSort() == Type.VOID) {
+                mv.visitInsn(Opcodes.RETURN);
+                return;
+            }
             mv.visitVarInsn(Opcodes.ALOAD, ciSlot);
             switch (returnType.getSort()) {
-                case Type.VOID -> mv.visitInsn(Opcodes.RETURN);
                 case Type.BOOLEAN -> readPrimitive(ciClass, "getReturnValueZ", "()Z", Opcodes.IRETURN);
                 case Type.BYTE -> readPrimitive(ciClass, "getReturnValueB", "()B", Opcodes.IRETURN);
                 case Type.CHAR -> readPrimitive(ciClass, "getReturnValueC", "()C", Opcodes.IRETURN);

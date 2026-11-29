@@ -1000,7 +1000,9 @@ public final class NeoForgeConverter {
                     List.copyOf(targets),
                     new UmIr.Origin(SOURCE_LOADER, jar.qualify(classEntry), pointer),
                     declared.optional(),
-                    enrichment.shadowMembers()));
+                    activeRefMap.renameMembersExact(
+                            classEntry.substring(0, classEntry.length() - ".class".length()),
+                            enrichment.shadowMembers())));
         }
 
         /**

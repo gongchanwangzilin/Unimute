@@ -1224,7 +1224,11 @@ public final class FabricConverter {
                     List.copyOf(targets),
                     new UmIr.Origin(SOURCE_LOADER, jar.qualify(classEntry), pointer),
                     declared.optional(),
-                    enrichment.shadowMembers()));
+                    // @Shadow 声明的成员名同样写在源码命名空间里：不贴映射，合入阶段会拿原名去宿主索引里找，
+                    // 找不到就报 MERGE_SHADOW_MEMBER_ABSENT——看起来像「成员不存在」，其实是我们没换名。
+                    activeRefMap.renameMembersExact(
+                            classEntry.substring(0, classEntry.length() - ".class".length()),
+                            enrichment.shadowMembers())));
         }
 
         /**

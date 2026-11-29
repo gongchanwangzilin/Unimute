@@ -600,5 +600,15 @@
     "parentCommit" : "fca97b48c2c89f879b7aba6cb07dd97ac791c99e",
     "changed" : [ "build.gradle" ],
     "reason" : "契约冻结重算：新增 0 项、变更 1 项、移除 0 项——build.gradle 随 L6 入口 jar 的打包与启动参数改动而变化，锚文件需按新哈希重算，涉及 CLS-006"
+  }, {
+    "seq" : 61,
+    "version" : "1.2.88",
+    "manifestSha256" : "489ba1b01ac200e8eb454be4d9fed1d3ea711e35dd29ce7c7294558f9f5e62a3",
+    "anchorSha256" : "4df41f5024bc04718dd2c3b6464a43d06a7725c80dbafe3ba82f344c7ec1b74a",
+    "previousEntrySha256" : "a56e38929632e128a0ea347221931ead3be4a46a92cfd64d0b5dee0a263c847c",
+    "commit" : "9b18c1f8ed200483d40ccd1a72d35f4ad07b8728",
+    "parentCommit" : "72cd9c65da09a290f0f43b0fb1ab5eb9dd48acfc",
+    "changed" : [ "src/test/java/dev/unimute/convert/EntrypointMethodReferenceTest.java", "src/test/java/dev/unimute/convert/LoaderClaimsTest.java", "src/test/java/dev/unimute/convert/ProvidesDeclarationTest.java", "src/test/java/dev/unimute/convert/RefMapClassRenameTest.java", "src/test/java/dev/unimute/convert/RefMapMemberNameTest.java", "src/test/java/dev/unimute/convert/RefMapTargetApplicationTest.java", "src/test/java/dev/unimute/host/LoaderMainTest.java" ],
+    "reason" : "契约冻结重算：新增 4 项、变更 3 项、移除 0 项——新增 src/test/java/dev/unimute/convert/EntrypointMethodReferenceTest.java、src/test/java/dev/unimute/convert/ProvidesDeclarationTest.java、src/test/java/dev/unimute/convert/RefMapMemberNameTest.java、src/test/java/dev/unimute/convert/RefMapTargetApplicationTest.java；改动 src/test/java/dev/unimute/host/LoaderMainTest.java 的零模组断言、src/test/java/dev/unimute/convert/LoaderClaimsTest.java 与 src/test/java/dev/unimute/convert/RefMapClassRenameTest.java 随 L2 实质化判据对齐，涉及 CLS-006"
   } ]
 }

@@ -85,7 +85,7 @@ expect_fail "lookalike-package" "$WORK/lookalike.jar" "$WORK/props-both.txt" "ja
 cat > "$WORK/props-fabric.txt" <<'EOF'
 bundled=net.fabricmc:tiny-remapper:0.15.0,net.fabricmc:mapping-io:0.7.1
 anchor.net.fabricmc:tiny-remapper:0.15.0=net/fabricmc/tinyremapper/TinyRemapper.class
-anchor.net.fabricmc:mapping-io:0.7.1=net/fabricmc/mappingio/MappingReader.class
+anchor.net.fabricmc:mapping-io:0.7.1=net/fabricmc/mappingio/MappingUtil.class
 EOF
 
 make_jar shim-only "net/fabricmc/api/ModInitializer.class" "net/fabricmc/api/EnvType.class"
@@ -93,14 +93,24 @@ expect_fail "shim-prefix-is-not-tinyremapper" "$WORK/shim-only.jar" "$WORK/props
 
 # 真的带上了这两个坐标的类：这一份必须通过（否则「该放的没放」）。
 make_jar fabric-real "net/fabricmc/api/ModInitializer.class" \
-    "net/fabricmc/tinyremapper/TinyRemapper.class" "net/fabricmc/mappingio/MappingReader.class"
+    "net/fabricmc/tinyremapper/TinyRemapper.class" "net/fabricmc/mappingio/MappingUtil.class"
 expect_pass "tinyremapper-and-mappingio-present" "$WORK/fabric-real.jar" "$WORK/props-fabric.txt"
 
 # 没有锚点就是「无从核对」：不许退回 group 前缀去猜（猜出来的通过就是缺陷 2 本身）。
+# 这里用一个**不在登记表里**的坐标：登记表覆盖的坐标按登记路径核对，登记表之外的坐标只能靠
+# 打包时写下的 anchor. 行，两样都没有就必须失败。
 cat > "$WORK/props-no-anchor.txt" <<'EOF'
-bundled=net.fabricmc:tiny-remapper:0.15.0
+bundled=com.example:unlisted-lib:1.0
 EOF
 expect_fail "no-anchor-line" "$WORK/fabric-real.jar" "$WORK/props-no-anchor.txt" "锚点"
+
+# 登记表优先于清单自述：清单把「我们的垫片」写成 tiny-remapper 的锚点也没用，缺的是登记的那个类。
+cat > "$WORK/props-lying-anchor.txt" <<'EOF'
+bundled=net.fabricmc:tiny-remapper:0.15.0
+anchor.net.fabricmc:tiny-remapper:0.15.0=net/fabricmc/api/ModInitializer.class
+EOF
+make_jar shim-claims-anchor "net/fabricmc/api/ModInitializer.class"
+expect_fail "lying-anchor-line" "$WORK/shim-claims-anchor.jar" "$WORK/props-lying-anchor.txt" "TinyRemapper.class"
 
 # 没有 bundled= 就是「无从核对」，必须失败而不是默认通过。
 printf 'asm.core=9.11.1\n' > "$WORK/props-no-bundled.txt"

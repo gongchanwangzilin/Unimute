@@ -19,6 +19,25 @@
 #   . scripts/entry-jar-libs-check.sh
 #   entry_jar_verify_bundled <入口 jar> <unimute-boot-libs.properties>
 
+# 关键坐标的锚点类是**登记死的**，不接受「打包时自己挑一个」。
+#
+# 理由：锚点若完全由打包方挑，一个把垫片 jar 写成 tiny-remapper 的清单也能自证通过——那正是
+# 「声称与事实脱钩」的同一个形态，只是换了一处脱钩。所以这几件按坐标点名，缺了就失败并写出该有的路径。
+entry_jar_required_anchor() {
+    case "$1" in
+        net.fabricmc:tiny-remapper:*) printf 'net/fabricmc/tinyremapper/TinyRemapper.class' ;;
+        net.fabricmc:mapping-io:*) printf 'net/fabricmc/mappingio/MappingUtil.class' ;;
+        org.ow2.asm:asm-commons:*) printf 'org/objectweb/asm/commons/Remapper.class' ;;
+        org.ow2.asm:asm:*) printf 'org/objectweb/asm/ClassReader.class' ;;
+        org.ow2.asm:asm-tree:*) printf 'org/objectweb/asm/tree/ClassNode.class' ;;
+        org.ow2.asm:asm-analysis:*) printf 'org/objectweb/asm/tree/analysis/Analyzer.class' ;;
+        com.fasterxml.jackson.core:jackson-databind:*) printf 'com/fasterxml/jackson/databind/ObjectMapper.class' ;;
+        com.fasterxml.jackson.core:jackson-core:*) printf 'com/fasterxml/jackson/core/JsonParser.class' ;;
+        com.fasterxml.jackson.core:jackson-annotations:*) printf 'com/fasterxml/jackson/annotation/JsonIgnore.class' ;;
+        *) return 1 ;;
+    esac
+}
+
 # 从某个 jar 里挑「只可能由它提供」的锚点条目。
 #   规则：非 META-INF、非 module-info、非内部类（$）、非包信息，优先顶层 public 类，取路径最短者。
 #   挑不出来（比如纯资源 jar）就打印空串，由调用方决定怎么记——这里不编一个假的锚点。
@@ -61,7 +80,15 @@ entry_jar_verify_bundled() {
     for coordinate in $declared; do
         [ -n "${coordinate// /}" ] || continue
         total=$((total + 1))
-        anchor=$(grep -a "^anchor\.${coordinate}=" "$properties" | head -1 | cut -d= -f2-)
+        # 关键坐标以登记表为准：清单自己挑的锚点只作参考，作不了证据。
+        local required="" declared_anchor
+        required=$(entry_jar_required_anchor "$coordinate" || true)
+        declared_anchor=$(grep -a "^anchor\.${coordinate}=" "$properties" | head -1 | cut -d= -f2-)
+        if [ -n "${required// /}" ]; then
+            anchor=$required
+        else
+            anchor=$declared_anchor
+        fi
         if [ -z "${anchor// /}" ]; then
             echo "入口 jar 缺 $coordinate：没有登记它的锚点类（不许用 group 前缀猜——前缀会把别的坐标算成它）" >&2
             missing=$((missing + 1))

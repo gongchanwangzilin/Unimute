@@ -297,6 +297,8 @@ public final class NeoForgeConverter {
         private final List<UmIr.MixinConfig> mixins = new ArrayList<>();
         private final List<UmIr.Dependency> dependencies = new ArrayList<>();
         private final List<UmIr.UnmappedDeclaration> unmapped = new ArrayList<>();
+        /** 我们没映射的元数据键的声明名；键走缺口台账，不走 CLS-006 硬拒（见 {@link GapLedger#split(List, Set)}）。 */
+        private final Set<String> metadataKeys = new java.util.LinkedHashSet<>();
 
         private final String toml;
 
@@ -335,9 +337,10 @@ public final class NeoForgeConverter {
             convertDependencies();
 
             unmapped.addAll(scan.unmapped());
+            metadataKeys.addAll(scan.metadataKeys());
             unmapped.sort(Comparator.comparing(UmIr.UnmappedDeclaration::declaration)
                     .thenComparing(UmIr.UnmappedDeclaration::pointer));
-            GapLedger.Split split = GapLedger.split(unmapped);
+            GapLedger.Split split = GapLedger.split(unmapped, metadataKeys);
             if (!split.blocked().isEmpty()) {
                 UmIr.Mod audit = assemble(identity, entrypoint.entrypoint(), entrypoint.side(), unmapped);
                 LoadRefusal refusal = Refusals.capabilityGap(
@@ -1146,6 +1149,7 @@ public final class NeoForgeConverter {
             List<ParsedTable> mixinTables,
             List<Issue> issues,
             List<UmIr.UnmappedDeclaration> unmapped,
+            Set<String> metadataKeys,
             Map<String, Integer> dependencyOwners,
             String dependencyView,
             Map<String, String> topLevelScalars) {
@@ -1179,6 +1183,8 @@ public final class NeoForgeConverter {
         private final List<ParsedTable> mixinTables = new ArrayList<>();
         private final List<Issue> issues = new ArrayList<>();
         private final List<UmIr.UnmappedDeclaration> unmapped = new ArrayList<>();
+        /** 我们没映射的元数据键的声明名，向下传给 Session（{@link GapLedger#split(List, Set)}）。 */
+        private final Set<String> metadataKeys = new java.util.LinkedHashSet<>();
         private final Map<String, Integer> owners = new TreeMap<>();
         /** 顶层 {@code key = "value"} 原文：目标版本闸门要读 loaderVersion。 */
         private final Map<String, String> scalars = new TreeMap<>();
@@ -1217,6 +1223,7 @@ public final class NeoForgeConverter {
                     List.copyOf(mixinTables),
                     List.copyOf(issues),
                     List.copyOf(unmapped),
+                    Set.copyOf(metadataKeys),
                     Map.copyOf(owners),
                     String.join("\n", view),
                     Map.copyOf(scalars));
@@ -1354,11 +1361,11 @@ public final class NeoForgeConverter {
                         return;
                     }
                     if (!TOP_LEVEL_PLATFORM_KEYS.contains(nonText.key())) {
-                        unmapped.add(new UmIr.UnmappedDeclaration(
+                        unsupportedMetadataKey(
                                 nonText.key(),
                                 MODS_TOML + "#line " + field.firstLine(),
                                 "顶层键 " + nonText.key() + " = " + nonText.literal() + " 是 TOML "
-                                        + nonText.type().label() + " 字面量：v1 没有该顶层键的映射，其行为语义会随搬运丢失"));
+                                        + nonText.type().label() + " 字面量：v1 没有该顶层键的映射，其行为语义会随搬运丢失");
                     }
                 }
                 case NeoForgeModsToml.Assignment.MalformedLine malformed -> issues.add(new Issue(
@@ -1387,10 +1394,10 @@ public final class NeoForgeConverter {
                                 List.of(pointer)));
                     }
                     if (!mappedOrPresentational.contains(values.key())) {
-                        unmapped.add(new UmIr.UnmappedDeclaration(
+                        unsupportedMetadataKey(
                                 header() + "." + values.key(),
                                 pointer,
-                                "v1 没有 " + header() + " 的键 " + values.key() + " 的映射，其行为语义会随搬运丢失"));
+                                "v1 没有 " + header() + " 的键 " + values.key() + " 的映射，其行为语义会随搬运丢失");
                     }
                 }
                 case NeoForgeModsToml.Assignment.NonText nonText -> {
@@ -1401,11 +1408,11 @@ public final class NeoForgeConverter {
                                         + nonText.type().label() + " 字面量，而该字段要求字符串",
                                 List.of(pointer)));
                     } else {
-                        unmapped.add(new UmIr.UnmappedDeclaration(
+                        unsupportedMetadataKey(
                                 header() + "." + nonText.key(),
                                 pointer,
                                 "v1 没有 " + header() + " 的键 " + nonText.key() + " 的映射（实测为 TOML "
-                                        + nonText.type().label() + " 字面量），其行为语义会随搬运丢失"));
+                                        + nonText.type().label() + " 字面量），其行为语义会随搬运丢失");
                     }
                 }
                 case NeoForgeModsToml.Assignment.MalformedLine malformed -> issues.add(new Issue(
@@ -1444,8 +1451,14 @@ public final class NeoForgeConverter {
                                 + "[[dependencies.<modid>]] 数组表，不做形式转换"));
                 return;
             }
-            unmapped.add(new UmIr.UnmappedDeclaration(
-                    values.key(), pointer, "v1 没有顶层键 " + values.key() + " 的映射，其行为语义会随搬运丢失"));
+            unsupportedMetadataKey(
+                    values.key(), pointer, "v1 没有顶层键 " + values.key() + " 的映射，其行为语义会随搬运丢失");
+        }
+
+        /** 记一条「这个键我们没映射」：键是缺口，不是未映射声明；身份在此点名，{@link GapLedger} 不再猜。 */
+        private void unsupportedMetadataKey(String declaration, String pointer, String detail) {
+            metadataKeys.add(declaration);
+            unmapped.add(new UmIr.UnmappedDeclaration(declaration, pointer, detail));
         }
 
         private String header() {

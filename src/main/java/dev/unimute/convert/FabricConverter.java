@@ -72,7 +72,7 @@ public final class FabricConverter {
      * 前两者的单侧可见性落到 {@link UmIr.MixinClass#side()}。
      */
     private static final Set<String> MIXIN_CONFIG_SUPPORTED_KEYS =
-            Set.of("package", "mixins", "client", "server", "required", "injectors", "refmap");
+            Set.of("package", "mixins", "client", "server", "required", "injectors", "refmap", "parent");
 
     /** Mixin 类清单键：三者都是“包内类简单名”的数组，差别只在单侧可见性，后者落到 {@link UmIr.MixinClass#side()}。 */
     private static final List<String> MIXIN_CLASS_LISTS = List.of("mixins", "client", "server");
@@ -254,6 +254,13 @@ public final class FabricConverter {
         private final List<UmIr.MixinConfig> mixins = new ArrayList<>();
         private final List<UmIr.Dependency> dependencies = new ArrayList<>();
         private final List<UmIr.UnmappedDeclaration> unmapped = new ArrayList<>();
+
+        /**
+         * 我们没映射的<b>元数据键</b>的声明名。键不是「未映射声明」：制品照常跑，只是少一个字段，
+         * 它进能力缺口台账（我方债），不进 CLS-006 的硬拒通道。身份由产出点在此点名——
+         * 从声明名的长相去猜，猜不全的那一类会把正常制品判死（`mixinConfig.parent` 就这样判死过 20 个模块）。
+         */
+        private final Set<String> metadataKeys = new java.util.LinkedHashSet<>();
         private final List<UmIr.AccessWidener> accessWideners = new ArrayList<>();
         private final List<UmIr.Provided> provides = new ArrayList<>();
         private UmIr.Side side = UmIr.Side.BOTH;
@@ -300,7 +307,7 @@ public final class FabricConverter {
             convertMixins();
             convertDependencies();
 
-            GapLedger.Split split = GapLedger.split(unmapped);
+            GapLedger.Split split = GapLedger.split(unmapped, metadataKeys);
             if (!split.blocked().isEmpty()) {
                 UmIr.Mod audit = assemble(unmapped);
                 String blockedEvidence = split.blocked().size() + " 条，首个是 \""
@@ -497,11 +504,21 @@ public final class FabricConverter {
             return UmIr.Side.BOTH;
         }
 
+        /**
+         * 记一条「这个键我们没映射」：键不是未映射声明，走能力缺口台账而不是 CLS-006 的硬拒通道。
+         *
+         * <p>同时把声明名登记进 {@link #metadataKeys}——身份由产出点给出，{@link GapLedger} 不再按名字猜。
+         * 猜不全的代价是实测过的：形态不在前缀表里的键（`mixinConfig.parent`）会让整件制品被拒。
+         */
+        private void unsupportedMetadataKey(String declaration, String pointer, String detail) {
+            metadataKeys.add(declaration);
+            unmapped.add(new UmIr.UnmappedDeclaration(declaration, pointer, detail));
+        }
+
         private void rejectUnknownTopLevelKeys(Set<String> known) {
             for (String key : fieldNames()) {
                 if (!known.contains(key)) {
-                    unmapped.add(new UmIr.UnmappedDeclaration(
-                            key, MOD_JSON_ENTRY + "#/" + key, "v1 没有该元数据键的映射"));
+                    unsupportedMetadataKey(key, MOD_JSON_ENTRY + "#/" + key, "v1 没有该元数据键的映射");
                 }
             }
         }
@@ -639,10 +656,10 @@ public final class FabricConverter {
                         new TreeMap<>(asMap(node)).entrySet()) {
                     SlotContract contract = SLOTS.get(section.getKey());
                     if (contract == null) {
-                        unmapped.add(new UmIr.UnmappedDeclaration(
+                        unsupportedMetadataKey(
                                 "entrypoints." + section.getKey(),
                                 MOD_JSON_ENTRY + "#/entrypoints/" + section.getKey(),
-                                "v1 未定义的入口点键，插槽由我们定义，未知键一律拒绝"));
+                                "v1 未定义的入口点键，插槽由我们定义：这个钩子不会被调用（我方债），制品照常装载");
                         continue;
                     }
                     addEntrypointValues(section.getKey(), contract, section.getValue());
@@ -657,19 +674,19 @@ public final class FabricConverter {
                 return;
             }
             if (!values.isArray()) {
-                unmapped.add(new UmIr.UnmappedDeclaration(
+                unsupportedMetadataKey(
                         "entrypoints." + key,
                         MOD_JSON_ENTRY + "#/entrypoints/" + key,
-                        "v1 只支持字符串或字符串数组形式的入口点声明"));
+                        "v1 只支持字符串或字符串数组形式的入口点声明");
                 return;
             }
             for (int index = 0; index < values.size(); index++) {
                 com.fasterxml.jackson.databind.JsonNode value = values.get(index);
                 if (!value.isTextual()) {
-                    unmapped.add(new UmIr.UnmappedDeclaration(
+                    unsupportedMetadataKey(
                             "entrypoints." + key + "[" + index + "]",
                             MOD_JSON_ENTRY + "#/entrypoints/" + key + "/" + index,
-                            "v1 不支持带 adapter/对象形式的入口点声明"));
+                            "v1 不支持带 adapter/对象形式的入口点声明");
                     continue;
                 }
                 addEntrypoint(key, index, contract, value.asText());
@@ -751,10 +768,10 @@ public final class FabricConverter {
             }
             for (String key : new TreeMap<>(asMap(entry)).keySet()) {
                 if (!MIXIN_ENTRY_KEYS.contains(key)) {
-                    unmapped.add(new UmIr.UnmappedDeclaration(
+                    unsupportedMetadataKey(
                             "mixins[" + index + "]." + key,
                             pointer + "/" + key,
-                            "v1 没有 mixins 对象形式对该键的映射，无法判定它是否改变注入集合"));
+                            "v1 没有 mixins 对象形式对该键的映射，无法判定它是否改变注入集合");
                 }
             }
             com.fasterxml.jackson.databind.JsonNode config = entry.get("config");
@@ -824,6 +841,7 @@ public final class FabricConverter {
                         List.of(configEntry + "#"),
                         "MIXIN_CONFIG_ROOT_NOT_OBJECT");
             }
+            config = inheritParent(config, configEntry);
             rejectUnsupportedMixinKeys(config, configEntry);
 
             com.fasterxml.jackson.databind.JsonNode packageNode = config.get("package");
@@ -917,10 +935,10 @@ public final class FabricConverter {
             }
             for (String key : new TreeMap<>(asMap(injectors)).keySet()) {
                 if (!"defaultRequire".equals(key)) {
-                    unmapped.add(new UmIr.UnmappedDeclaration(
+                    unsupportedMetadataKey(
                             "mixinConfig.injectors." + key + " (" + configEntry + ")",
                             configEntry + "#/injectors/" + key,
-                            "injectors 的逐注解覆盖没有 v1 等价表达；只有 defaultRequire 被承载为配置级 required"));
+                            "injectors 的逐注解覆盖没有 v1 等价表达；只有 defaultRequire 被承载为配置级 required");
                 }
             }
             return required;
@@ -1093,15 +1111,88 @@ public final class FabricConverter {
             return List.copyOf(found);
         }
 
+        /** {@code parent} 继承的设置键：子配置没写的设置取父配置的（类清单不继承，见 {@link #inheritParent}）。 */
+        private static final List<String> MIXIN_CONFIG_INHERITED_KEYS = List.of(
+                "package", "refmap", "required", "injectors", "plugin", "compatibilityLevel", "minVersion", "verbose");
+
+        /**
+         * 套用 {@code parent}：子配置没写的设置从父配置链上取。
+         *
+         * <p><b>为什么不能只把它记进白名单</b>：{@code parent} 是一条生效声明——父配置的 {@code package}
+         * 与 {@code refmap} 就是子配置的选择器解析所用的表。忽略它，子配置自己没写 {@code refmap} 的制品
+         * 会退回「没有映射表可用」，把命名成员整批报成解析不到。c2me 的 14 个模块全都写
+         * {@code "parent": "c2me.mixins.json"}，正是这种形态。
+         *
+         * <p>只继承<b>设置键</b>，不继承类清单：{@code mixins}/{@code client}/{@code server} 是各自配置
+         * 自己的实例清单，合并会把父配置的类在子配置里再注册一遍。
+         *
+         * <p><b>跨制品的那一半做不到</b>：父配置名是整场加载全局的配置 id，可能落在另一个制品里
+         * （c2me 的 14 个模块都指向外层制品的 {@code c2me.mixins.json}）。按单个制品转换看不到它，
+         * 那种情况记一条缺口，按子配置自己的设置继续，不拒绝。
+         */
+        private com.fasterxml.jackson.databind.JsonNode inheritParent(
+                com.fasterxml.jackson.databind.JsonNode config, String configEntry) {
+            String parentEntry = config.path("parent").asText("");
+            if (parentEntry.isEmpty()) {
+                return config;
+            }
+            com.fasterxml.jackson.databind.node.ObjectNode merged =
+                    ((com.fasterxml.jackson.databind.node.ObjectNode) config).deepCopy();
+            java.util.Set<String> visited = new java.util.LinkedHashSet<>();
+            visited.add(configEntry);
+            String current = parentEntry;
+            while (!current.isEmpty()) {
+                if (!visited.add(current)) {
+                    refuseModDefect(
+                            "Mixin 配置 " + configEntry + " 的 parent 链成环（" + String.join(" → ", visited)
+                                    + "）：继承关系无法收敛",
+                            List.of(configEntry + "#/parent", current),
+                            "MIXIN_CONFIG_INVALID");
+                    return merged;
+                }
+                if (!jar.has(current)) {
+                    // 父配置不在本制品里：Mixin 的配置 id 是**整场加载全局**的，c2me 的 14 个模块就都是
+                    // "parent": "c2me.mixins.json" 指向外层制品的配置。按单个制品转换看不到那份父配置，
+                    // 于是继承参与不了——这是我们按制品转换的边界，记缺口而不是把正常制品判成缺陷。
+                    unmapped.add(new UmIr.UnmappedDeclaration(
+                            "mixinConfig.parent (" + configEntry + ")",
+                            configEntry + "#/parent",
+                            "配置 " + jar.fileName() + " 的 " + configEntry + " 声明 parent=\"" + current + "\"，"
+                                    + "父配置不属于本模块（" + jar.fileName() + " 的条目里没有 " + current + "）："
+                                    + "Mixin 的配置 id 是整场加载全局的，它属于同场加载的其它制品或其它模块（含同一制品内"
+                                    + "的其它嵌套模块），我们按单个模块转换看不到它的设置。本配置按自己写的那几项判定"));
+                    return merged;
+                }
+                com.fasterxml.jackson.databind.JsonNode parent;
+                try {
+                    parent = new com.fasterxml.jackson.databind.ObjectMapper().readTree(jar.requireEntry(current));
+                } catch (IOException unreadable) {
+                    refuseModDefect(
+                            "父 Mixin 配置 " + current + " 不是合法 JSON: " + unreadable.getMessage(),
+                            List.of(current),
+                            "MIXIN_CONFIG_UNREADABLE");
+                    return merged;
+                }
+                for (String key : MIXIN_CONFIG_INHERITED_KEYS) {
+                    if (!merged.has(key) && parent.has(key)) {
+                        merged.set(key, parent.get(key));
+                    }
+                }
+                current = parent.path("parent").asText("");
+            }
+            merged.remove("parent");
+            return merged;
+        }
+
         private void rejectUnsupportedMixinKeys(com.fasterxml.jackson.databind.JsonNode config, String configEntry) {
             for (String key : new TreeMap<>(asMap(config)).keySet()) {
                 if (MIXIN_CONFIG_SUPPORTED_KEYS.contains(key) || MIXIN_CONFIG_IGNORED_KEYS.contains(key)) {
                     continue;
                 }
-                unmapped.add(new UmIr.UnmappedDeclaration(
+                unsupportedMetadataKey(
                         "mixinConfig." + key + " (" + configEntry + ")",
                         configEntry + "#/" + key,
-                        "v1 未映射的 Mixin 配置键：该键不在白名单内，无法判定它对注入目标集合没有影响"));
+                        "v1 未映射的 Mixin 配置键：该键不在白名单内，无法判定它对注入目标集合没有影响");
             }
         }
 

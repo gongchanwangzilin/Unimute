@@ -279,6 +279,8 @@ public final class ForgeConverter {
         private final List<UmIr.MixinConfig> mixins = new ArrayList<>();
         private final List<UmIr.Dependency> dependencies = new ArrayList<>();
         private final List<UmIr.UnmappedDeclaration> unmapped = new ArrayList<>();
+        /** 我们没映射的元数据键的声明名；键走缺口台账，不走 CLS-006 硬拒（见 {@link GapLedger#split(List, Set)}）。 */
+        private final Set<String> metadataKeys = new java.util.LinkedHashSet<>();
         private final List<IgnoredDeclaration> ignored = new ArrayList<>();
         /** 依赖块里每一条 side 声明：键是 {@code owner|pointer}，值是取值。 */
         private final Map<String, String> dependencySides = new TreeMap<>();
@@ -328,6 +330,7 @@ public final class ForgeConverter {
             convertDependencies();
 
             unmapped.addAll(scan.unmapped());
+            metadataKeys.addAll(scan.metadataKeys());
             unmapped.sort(Comparator.comparing(UmIr.UnmappedDeclaration::declaration)
                     .thenComparing(UmIr.UnmappedDeclaration::pointer));
             for (ModsTomlScan.Ignored item : scan.ignored()) {
@@ -335,7 +338,7 @@ public final class ForgeConverter {
             }
             ignored.sort(Comparator.comparing(IgnoredDeclaration::declaration)
                     .thenComparing(IgnoredDeclaration::pointer));
-            GapLedger.Split split = GapLedger.split(unmapped);
+            GapLedger.Split split = GapLedger.split(unmapped, metadataKeys);
             if (!split.blocked().isEmpty()) {
                 UmIr.Mod audit = assemble(identity, entrypoint, resolveSide(identity.id()), unmapped);
                 LoadRefusal refusal = Refusals.capabilityGap(

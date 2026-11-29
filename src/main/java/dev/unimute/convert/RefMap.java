@@ -43,6 +43,14 @@ public final class RefMap {
     private final Map<String, Map<String, String>> classRenames = new LinkedHashMap<>();
     private final Map<MemberNamespace, Integer> namespaceCounts = new LinkedHashMap<>();
 
+    /**
+     * 值形态读不懂的条目（{@code <mixin 类> <键> -> <值>}，按字典序）。
+     *
+     * <p>留着是为了不静默丢：一份表里有 N 条我们读不懂，就必须出现在报表里，而不是让那些选择器
+     * 悄悄退回原始名、再由预检报成「目标不存在」。
+     */
+    private final java.util.TreeSet<String> unreadableValues = new java.util.TreeSet<>();
+
     private RefMap() {}
 
     /**
@@ -103,6 +111,8 @@ public final class RefMap {
                 Entry entry = split(value.asText());
                 if (entry != null) {
                     entries.put(item.getKey(), entry);
+                } else {
+                    refMap.unreadableValues.add(mixin.getKey() + " " + item.getKey() + " -> " + value.asText());
                 }
             }
             for (Entry entry : entries.values()) {
@@ -127,12 +137,39 @@ public final class RefMap {
      * @return 映射后的点分类名；不是类条目就是空
      */
     private static Optional<String> classTarget(String key, String value) {
-        boolean bareKey = !key.contains("(") && !key.contains(";") && !key.startsWith("L");
-        boolean bareValue = !value.contains("(") && !value.contains(";") && !value.startsWith("L");
-        if (!bareKey || !bareValue || key.isBlank() || value.isBlank()) {
+        // 冒号是「这是成员」的铁证：字段条目 {@code seed -> field_35125:J} 的键和值都不带括号、不带分号、
+        // 也不以 L 开头，只看前三个条件会把它们当成类级重命名——那样字段条目会从成员表里整批消失，
+        // 而类映射表里多出一堆 "field_35125:J" 这种不存在的类名（c2me 的 13 条 @Accessor 就这么丢的）。
+        boolean bareKey = !key.contains("(") && !key.contains(";") && !key.contains(":") && !key.startsWith("L");
+        boolean bareValue = !value.contains("(") && !value.contains(";") && !value.contains(":") && !value.startsWith("L");
+        if (!bareKey || !bareValue || !looksLikeClassName(key) || !looksLikeClassName(value)) {
             return Optional.empty();
         }
         return Optional.of(dotted(value));
+    }
+
+    /**
+     * 类名形态：点分或斜杠分段的标识符，不含空格、问号这类字符。
+     *
+     * <p>这一步是必要的：refmap 的普通文本值（形态坏掉的条目、或我们还不认识的写法）如果不看形态，
+     * 会被当成「类级重命名」收进类映射表，等于往表里塞一个不存在的类名——查得到但永远对不上号。
+     */
+    private static boolean looksLikeClassName(String text) {
+        if (text.isBlank()) {
+            return false;
+        }
+        for (int index = 0; index < text.length(); index++) {
+            char current = text.charAt(index);
+            boolean allowed = Character.isLetterOrDigit(current)
+                    || current == '_'
+                    || current == '$'
+                    || current == '.'
+                    || current == '/';
+            if (!allowed) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static String dotted(String name) {
@@ -149,6 +186,12 @@ public final class RefMap {
      * @param targetClass 目标类名（点分）
      */
     public String renameClass(String mixinClass, String targetClass) {
+        // 已经是运行命名空间（intermediary）的形态不再改写：制品这样写就是对的，翻译一次反而会把它挪走。
+        // 实测 45 件里有 10 件（krypton 18/18、trinkets 15/15、continuity-forge 13/13、appleskin 7/8 …）
+        // 的 targets 本来就是 class_ 名——refmap 只补制品没写的那一半，不改写它已经写对的形态。
+        if (MemberNamespace.classify(targetClass, List.of()) == MemberNamespace.INTERMEDIARY) {
+            return targetClass;
+        }
         String mapped = classRenames.getOrDefault(dotted(mixinClass), Map.of()).get(dotted(targetClass));
         return mapped == null ? targetClass : mapped;
     }
@@ -200,6 +243,16 @@ public final class RefMap {
     /** 是否有任何映射条目：制品声明了 refmap 却是空表时，下游要知道它没提供任何信息。 */
     public boolean isEmpty() {
         return byMixinClass.isEmpty() && classRenames.isEmpty();
+    }
+
+    /**
+     * 值形态读不懂的条目原文（排序、去重）。
+     *
+     * <p>调用方据此记一条能力缺口：这些条目不参与解析，等于那张表在这几行上是空的。
+     * 数量本身也是证据——一条读不懂说明我们少支持一种写法，一百条说明这个制品的表我们基本没读懂。
+     */
+    public List<String> unreadableValues() {
+        return List.copyOf(unreadableValues);
     }
 
     /**
@@ -270,14 +323,49 @@ public final class RefMap {
         return null;
     }
 
-    /** {@code L<class_5572;method_31764(Lnet/minecraft/class_5568;)V} 拆成类名与成员。 */
+    /**
+     * refmap 的值拆成「真实声明类 + 成员」。
+     *
+     * <p>两种形态都是真实的，必须都认：
+     *
+     * <ul>
+     *   <li><b>方法条目</b> {@code L<class_3215>;method_12121(IILnet/minecraft/class_2806;Z)L…;}
+     *       —— 值自带声明类，于是同时给出 owner；</li>
+     *   <li><b>字段条目</b> {@code field_34556:Lnet/minecraft/class_7522;} —— 值<b>不带</b> {@code L…;}
+     *       前缀，owner 由 {@code @Accessor}/{@code @Shadow} 所在混合类的目标类给出。</li>
+     * </ul>
+     *
+     * <p><b>曾经只认方法形态</b>，字段条目因此被判「值不是 L…;」而<b>静默丢弃</b>：c2me 的
+     * {@code @Accessor} 选择器（{@code biomeContainer} 这类字段名）全部查不到映射，预检把它们报成
+     * 「目标成员解析不到」——看起来像模组写错，其实是我们把映射表读丢了一半。字段条目现在照样进表，
+     * owner 留 {@code null} 表示「这张表没写它属于谁」。
+     *
+     * <p>形态还是不认识时返回 {@code null}，由调用方记一条「表里有条目我们读不懂」，
+     * 不许静默丢——那条正是「查不到 ≠ 不存在」这条判据要守住的地方。
+     */
     private static Entry split(String mapped) {
-        int semicolon = mapped.indexOf(';');
-        if (!mapped.startsWith("L") || semicolon < 0 || semicolon + 1 >= mapped.length()) {
+        if (mapped.startsWith("L")) {
+            int semicolon = mapped.indexOf(';');
+            if (semicolon > 0 && semicolon + 1 < mapped.length()) {
+                String owner = mapped.substring(1, semicolon).replace('/', '.');
+                return new Entry(owner, mapped.substring(semicolon + 1));
+            }
             return null;
         }
-        String owner = mapped.substring(1, semicolon).replace('/', '.');
-        return new Entry(owner, mapped.substring(semicolon + 1));
+        int colon = mapped.indexOf(':');
+        if (colon > 0 && colon + 1 < mapped.length() && isDescriptor(mapped.substring(colon + 1))) {
+            return new Entry(null, mapped);
+        }
+        return null;
+    }
+
+    /** 字段描述符形态：{@code L…;}、{@code […}，或单字符基本类型（{@code I}/{@code J}/{@code Z} 等）。 */
+    private static boolean isDescriptor(String descriptor) {
+        if (descriptor.isEmpty()) {
+            return false;
+        }
+        char first = descriptor.charAt(0);
+        return first == 'L' ? descriptor.endsWith(";") : first == '[' || "ZBCSIJFD".indexOf(first) >= 0;
     }
 
     /** 取选择器里的方法名：{@code add(Ljava/lang/Object;)V} → {@code add}。 */

@@ -4,6 +4,7 @@ import dev.unimute.depend.ForgeModsToml;
 import dev.unimute.depend.NeoForgeModsToml;
 import dev.unimute.ir.UmIr;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -179,6 +180,7 @@ final class ModsTomlScan {
             List<ParsedTable> mixinTables,
             List<Issue> issues,
             List<UmIr.UnmappedDeclaration> unmapped,
+            Set<String> metadataKeys,
             List<Ignored> ignored,
             Optional<Boolean> clientSideOnly,
             Map<String, Integer> dependencyOwners,
@@ -211,6 +213,8 @@ final class ModsTomlScan {
         private final List<ParsedTable> mixinTables = new ArrayList<>();
         private final List<Issue> issues = new ArrayList<>();
         private final List<UmIr.UnmappedDeclaration> unmapped = new ArrayList<>();
+        /** 我们没映射的元数据键的声明名：键进缺口台账，不进 CLS-006 的硬拒通道。 */
+        private final Set<String> metadataKeys = new LinkedHashSet<>();
         private final List<Ignored> ignored = new ArrayList<>();
         private final Map<String, Integer> owners = new TreeMap<>();
 
@@ -250,6 +254,7 @@ final class ModsTomlScan {
                     List.copyOf(mixinTables),
                     List.copyOf(issues),
                     List.copyOf(unmapped),
+                    Set.copyOf(metadataKeys),
                     List.copyOf(ignored),
                     Optional.ofNullable(clientSideOnly),
                     Map.copyOf(owners),
@@ -356,6 +361,12 @@ final class ModsTomlScan {
             }
         }
 
+        /** 记一条「这个键我们没映射」：键是缺口，不是未映射声明；身份在此点名，{@link GapLedger} 不再猜。 */
+        private void unsupportedMetadataKey(String declaration, String pointer, String detail) {
+            metadataKeys.add(declaration);
+            unmapped.add(new UmIr.UnmappedDeclaration(declaration, pointer, detail));
+        }
+
         private void classifyTopLevelKey(String key, String value, int lineNumber, boolean literal) {
             String pointer = PATH + "#line " + lineNumber;
             // 顶层键的原文一律留档：目标版本闸门要读 loaderVersion / modLoader，展示层要读 description / logoFile。
@@ -397,8 +408,7 @@ final class ModsTomlScan {
                                 + "不做形式转换"));
                 return;
             }
-            unmapped.add(new UmIr.UnmappedDeclaration(
-                    key, pointer, "v1 没有顶层键 " + key + " 的映射，其行为语义会随搬运丢失"));
+            unsupportedMetadataKey(key, pointer, "v1 没有顶层键 " + key + " 的映射，其行为语义会随搬运丢失");
         }
 
         private void acceptMappedField(NeoForgeModsToml.Statement.Field field) {
@@ -419,10 +429,10 @@ final class ModsTomlScan {
                             && !MODS_MAPPED_KEYS.contains(values.key())) {
                         ignored.add(new Ignored(header() + "." + values.key(), pointer, PRESENTATIONAL_REASON));
                     } else if (!mappedOrPresentational.contains(values.key())) {
-                        unmapped.add(new UmIr.UnmappedDeclaration(
+                        unsupportedMetadataKey(
                                 header() + "." + values.key(),
                                 pointer,
-                                "v1 没有 " + header() + " 的键 " + values.key() + " 的映射，其行为语义会随搬运丢失"));
+                                "v1 没有 " + header() + " 的键 " + values.key() + " 的映射，其行为语义会随搬运丢失");
                     }
                 }
                 case NeoForgeModsToml.Assignment.NonText nonText -> {
@@ -448,11 +458,11 @@ final class ModsTomlScan {
                                         + nonText.type().label() + " 字面量，而该字段要求字符串",
                                 List.of(pointer)));
                     } else {
-                        unmapped.add(new UmIr.UnmappedDeclaration(
+                        unsupportedMetadataKey(
                                 header() + "." + nonText.key(),
                                 pointer,
                                 "v1 没有 " + header() + " 的键 " + nonText.key() + " 的映射（实测为 TOML "
-                                        + nonText.type().label() + " 字面量），其行为语义会随搬运丢失"));
+                                        + nonText.type().label() + " 字面量），其行为语义会随搬运丢失");
                     }
                 }
                 case NeoForgeModsToml.Assignment.MalformedLine malformed -> issues.add(new Issue(

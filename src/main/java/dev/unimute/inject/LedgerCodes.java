@@ -37,6 +37,17 @@ public final class LedgerCodes {
     /** {@code @Overwrite} 的目标已经被另一条 {@code @Overwrite} 替换过。 */
     public static final String OVERWRITE_TARGET_ALREADY_REPLACED = "OVERWRITE_TARGET_ALREADY_REPLACED";
 
+    /**
+     * 两条 {@code @Redirect} 落在**同一个落点**上（身份键全同）。
+     *
+     * <p>上游 0.8.5 {@code RedirectInjector.java:267-280} 按 {@code @Mixin} 优先级三段式处理：
+     * 别人优先级不低 → warn 后跳过；我更高但对方 {@code isFinal} → 抛；否则我接管。
+     * 我们暂未承载优先级（{@code InjectionEngine} 入参没有优先级槽位），
+     * 所以**显式拒绝后来者**——两条都记 APPLIED 而字节码里只剩一份，是「静默少做」，比失败更贵。
+     * <b>有意不一致</b>：等优先级接进引擎后换成三段式。
+     */
+    public static final String INJECT_LANDING_CONFLICT = "INJECT_LANDING_CONFLICT";
+
     /** 处理器方法在 mixin 类里找不到（名字、描述符或 static 形状不符）。 */
     public static final String HANDLER_ABSENT = "HANDLER_ABSENT";
 

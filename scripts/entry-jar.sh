@@ -22,6 +22,8 @@ HERE=$(dirname "$0")
 
 [ -d "$CLASSES/dev/unimute" ] || { echo "先编译：./gradlew compileJava" >&2; exit 1; }
 
+. "$HERE/entry-jar-libs-check.sh"
+
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
 cp -r "$CLASSES"/. "$STAGE"/
@@ -39,7 +41,12 @@ while IFS=$'\t' read -r coordinate jar; do
     esac
     # 整个解包再删 META-INF：Git Bash 的 unzip 对星号模式匹配不到 org/ 下的条目
     # （实测 `unzip ... 'org/*'` 退出码 0 却一个文件都不出），那就不要依赖模式。
-    unzip -o -q "$jar" -d "$STAGE" 2>/dev/null || true
+    # 但**失败不许吞**：吞掉之后清单照旧写坐标，产物就会「宣称带 jackson、实际一个类都没有」，
+    # 玩家那边才 NoClassDefFoundError。打包后的核对在最后一步，这条是它的第一道闸。
+    if ! unzip -o -q "$jar" -d "$STAGE"; then
+        echo "解包失败：$jar（入口 jar 会缺它的类，而 bundled= 仍会写它——不静默跳过）" >&2
+        exit 1
+    fi
 done < "$LIBS_FILE"
 rm -rf "$STAGE/META-INF"
 
@@ -69,6 +76,9 @@ rm -rf "$STAGE/META-INF"
 echo "入口 jar 依赖清单：$(tr '\n' ' ' < "$STAGE/unimute-boot-libs.properties")"
 
 mkdir -p "$(dirname "$OUT")"
+# 核对要读的两样都在转成 Windows 路径之前留住：unzip 与 properties 都按 Git Bash 路径用。
+PROPS="$STAGE/unimute-boot-libs.properties"
+OUT_UNIX="$OUT"
 STAGE="$(cygpath -w "$STAGE")" OUT="$(cygpath -w "$OUT")" python - <<'PY'
 import os, zipfile
 
@@ -83,3 +93,7 @@ with zipfile.ZipFile(out + ".tmp", "w", zipfile.ZIP_DEFLATED) as jar:
 os.replace(out + ".tmp", out)
 print("entry jar: %s (%d 字节, %d 个条目)" % (out, os.path.getsize(out), len(entries) + 1))
 PY
+
+# 「宣称打包了」必须由产物自己回答：bundled= 里每个坐标都要在 jar 里找得到类。
+# 这一步是发行件的闸门——缺一个就失败退出，绝不产出一个看着正常、跑起来 NoClassDefFoundError 的 jar。
+entry_jar_verify_bundled "$OUT_UNIX" "$PROPS"

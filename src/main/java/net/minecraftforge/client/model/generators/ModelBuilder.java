@@ -13,19 +13,28 @@ import net.minecraft.class_2960;
  * {@link ModelBuilder}——模组字节码里的描述符是 {@code (...)Lnet/minecraftforge/client/model/generators/ModelBuilder;}，
  * 所以这里把返回值写成 {@code T}，擦除后与上游一致。
  *
+ * <p><b>类层级按上游</b>：它是 {@link ModelFile} 的子类（上游 javap 原文：{@code ModelBuilder<T …>
+ * extends ModelFile}）。写成并列会让模组字节里的 {@code checkcast ModelFile} 在验证期失败。
+ *
  * <p><b>实现范围</b>：{@link #texture(String, class_2960)} 与 {@link #parent(String)} /
  * {@link #parent(ModelFile)}——它们只是把声明收进这张构建器（模型的父子关系与纹理键值），**不写任何文件**：
  * 我们没有数据生成器的输出端。没实现的成员（{@code element()}、{@code loader()}、{@code renderType()} 等）
  * 不在此声明，调用会得到 {@code NoSuchMethodError}，而不是一个静默丢弃的调用。
  */
 @SuppressWarnings("unchecked")
-public class ModelBuilder<T extends ModelBuilder<T>> {
+public class ModelBuilder<T extends ModelBuilder<T>> extends ModelFile {
 
     private final ModelFile modelFile;
     private final Map<String, class_2960> textures = new LinkedHashMap<>();
     private String parentPath;
 
     protected ModelBuilder(ModelFile modelFile) {
+        // 上游 `ModelBuilder<T> extends ModelFile`（javap forge-1.20.1-47.4.28-universal:
+        // `public class ModelBuilder<T ...> extends ModelFile`）。我们不继承时，Create 的
+        // `paletteStoneBlock$7` 里那句 `checkcast ModelFile`（字节码 `c0 017e`）在运行期被验证器拒：
+        // `VerifyError: Type 'ModelBuilder' is not assignable to 'ModelFile'`。
+        // **类层级错了比缺成员更难查**：它能编、能加载，只在某个具体调用点炸。
+        super(Objects.requireNonNull(modelFile, "modelFile").getLocation());
         this.modelFile = Objects.requireNonNull(modelFile, "modelFile");
     }
 

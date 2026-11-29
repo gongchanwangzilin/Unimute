@@ -64,7 +64,8 @@ for _ in $(seq 1 "$WAIT_WORLD"); do
 done
 
 echo "== 4/5 抓主菜单那一帧（只取游戏窗口）"
-sleep 2
+# quickplay 会在几秒内把画面切进世界，所以主菜单那一帧要立刻抓，不能等。
+sleep 1
 GV_OUT="$(cygpath -w "$SHOT")" powershell -NoProfile -ExecutionPolicy Bypass \
     -File "$(cygpath -w "$HERE/grab-window.ps1")" 2>&1 | tail -2
 
@@ -73,7 +74,10 @@ for _ in $(seq 1 "$WAIT_WORLD"); do
     kill -0 "$launcher" 2>/dev/null || break
     sleep 1
 done
-sleep 5
+sleep 4
+WORLD_SHOT=${WORLD_SHOT:-$HOME/.capy/work/mc-sandbox/out/world.png}
+GV_OUT="$(cygpath -w "$WORLD_SHOT")" powershell -NoProfile -ExecutionPolicy Bypass     -File "$(cygpath -w "$HERE/grab-window.ps1")" 2>&1 | tail -1
+[ -f "$WORLD_SHOT" ] && echo "世界内截帧: $WORLD_SHOT"
 
 powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"name='java.exe'\" | Where-Object { \$_.CommandLine -like '*mc-sandbox*' } | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force }" >/dev/null 2>&1
 wait "$launcher" 2>/dev/null

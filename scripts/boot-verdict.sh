@@ -30,18 +30,28 @@ else
     fail=1
 fi
 
-spawn=$(grep -a -o "Preparing spawn area: [0-9]\+%" "$LOG" | grep -a -o "[0-9]\+" | tr '\n' ' ')
+spawn=$(grep -a -o "Preparing spawn area: [0-9]\+%" "$LOG" | grep -a -o "[0-9]\+" | tr '
+' ' ')
+# 既有世界不需要生成出生区，`Preparing spawn area` 只在新建世界时才有。
+# 所以"进没进世界"有两条证据路：刚生成完的出生区进度，或既有世界里的进档痕迹。
+world_enter=$(grep -a -c -E "Loaded [0-9]+ advancements|logged in with entity id|Saving worlds" "$LOG")
 if [ -n "${spawn// /}" ]; then
     mono=$(echo "$spawn" | awk '{ok=1; prev=$1+0; for(i=2;i<=NF;i++){ if($i+0<prev) ok=0; prev=$i+0 } print ok}')
     last=$(echo "$spawn" | awk '{print $NF}')
     if [ "$mono" = "1" ] && [ "${last:-0}" -ge 97 ]; then
-        printf 'TICK      PASS  Preparing spawn area 单调递增，末值 %s%%（序列: %s）\n' "$last" "$spawn"
+        printf 'TICK      PASS  Preparing spawn area 单调递增，末值 %s%%（新世界生成，序列: %s）
+' "$last" "$spawn"
     else
-        printf 'TICK      FAIL  Preparing spawn area 非单调或末值不足（序列: %s）\n' "$spawn"
+        printf 'TICK      FAIL  Preparing spawn area 非单调或末值不足（序列: %s）
+' "$spawn"
         fail=1
     fi
+elif [ "$world_enter" -gt 0 ]; then
+    printf 'TICK      PASS  既有世界进档证据 %s 条（世界已生成，不需要出生区进度）
+' "$world_enter"
 else
-    printf 'TICK      FAIL  没有 Preparing spawn area 记录（没进世界）\n'
+    printf 'TICK      FAIL  既没有出生区进度，也没有进档痕迹（没进世界）
+'
     fail=1
 fi
 

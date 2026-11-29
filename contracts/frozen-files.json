@@ -1,10 +1,10 @@
 {
-  "frozenVersion" : "1.2.83",
+  "frozenVersion" : "1.2.84",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "契约冻结重算：新增 1 项、变更 0 项、移除 0 项——L5 带进 src/test/java/dev/unimute/host/ConstructorEntrypointTest.java（构造器入口点按描述符取形参，缺构造器带码拒绝），涉及 CLS-022",
-    "added" : [ "src/test/java/dev/unimute/host/ConstructorEntrypointTest.java" ],
+    "reason" : "契约冻结重算：新增 1 项、变更 0 项、移除 0 项——L5 带进 src/test/java/dev/unimute/preflight/SlotClaimDeclaredByTest.java（注册表身份键含声明者，同一模组不同 Mixin 不再判重复），涉及 CLS-006",
+    "added" : [ "src/test/java/dev/unimute/preflight/SlotClaimDeclaredByTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
   },
@@ -328,6 +328,11 @@
     "added" : [ "src/test/java/dev/unimute/host/ConstructorEntrypointTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
+  }, {
+    "reason" : "契约冻结重算：新增 1 项、变更 0 项、移除 0 项——L5 带进 src/test/java/dev/unimute/preflight/SlotClaimDeclaredByTest.java（注册表身份键含声明者，同一模组不同 Mixin 不再判重复），涉及 CLS-006",
+    "added" : [ "src/test/java/dev/unimute/preflight/SlotClaimDeclaredByTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -455,6 +460,7 @@
     "src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java" : [ "absentClassReportsClassUnresolved", "assertRequiredCode", "constructorReportsScopeUnsupported", "entry", "memberDeclaredByDirectParentIsResolvedNotRefused", "memberWithoutDescriptorReportsMalformed", "missingMemberOnlyReportedAfterFullChainIsExplored", "parentIndexedButUpperLevelUnsampledReportsInheritedUnsupported", "parentOutsideIndexReportsInheritedUnsupported", "sameNameDifferentDescriptorReportsSignatureMismatch" ],
     "src/test/java/dev/unimute/preflight/ProductionPathCodesTest.java" : [ "assertRequired", "constructorSelectorReachesScopeUnsupportedThroughThePipeline", "malformedSelectorWithParenthesisReachesMalformedThroughThePipeline", "productionRefusalsOfRequiredTargetsLandInTheModDefectBucket", "selectorWithoutParenthesisIsInterceptedBeforePreflight", "staticInitializerSelectorReachesScopeUnsupportedThroughThePipeline", "truncatedDescriptorIsRefusedWithMalformedCode" ],
     "src/test/java/dev/unimute/preflight/SideCompatibilityTest.java" : [ "clientModLoadsOnTheIntegratedHostAndKeepsItsSideInThePlan", "compatibilityOnlyCaresAboutTheDeclaredSidesNotAboutWhichClassesExist", "serverOnlyModIsSkippedWithEvidenceInsteadOfRefusedOnAClientOnlyHost", "sideIncompatibleClaimsAreSkippedBeforeTargetResolution", "sideIncompatibleClaimsCannotCauseAConflict" ],
+    "src/test/java/dev/unimute/preflight/SlotClaimDeclaredByTest.java" : [ "blankDeclaredByIsRejectedInsteadOfSilentlyDegradingTheKey", "twoMixinsOfTheSameModDeclaringOneMemberCarryDifferentDeclaredBy" ],
     "src/test/java/dev/unimute/preflight/host/HostArtifactIndexTest.java" : [ "artifactClassesAreIndexedAndSayTheyComeFromTheArtifact", "classesInsideANestedBundleJarAreIndexed", "hostWinsWhenTheSameClassIsAlsoShippedByAnArtifact", "sameClassWithDifferentBytecodeIsRejectedNamingBothSides" ],
     "src/test/java/dev/unimute/preflight/host/HostIndexJarBuilderTest.java" : [ "jarWithoutAnyClassIsRejected", "malformedMappingDocumentIsRejectedWithItsLineNumber", "projectionIsByteForByteDeterministic", "projectsObfuscatedClassesIntoTheRequestedNamespace", "projectsTheSameClassesIntoIntermediaryNames", "run", "tinyDocumentWithoutTheRequestedNamespaceIsRejected", "unmappedMembersKeepTheirSourceNameInsteadOfBeingGuessed" ],
     "src/test/java/dev/unimute/preflight/host/HostMemberAccessTest.java" : [ "method", "privateMemberWidenedByAccessWidenerIsWidenedNotRefused", "privateMemberWithoutWideningIsNotAccessibleAndSaysWhy", "publicMemberNeedsNoWidening", "widenedMemberNameMatchesEveryOverloadOfThatName" ],
@@ -998,6 +1004,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/preflight/SideCompatibilityTest.java",
     "sha256" : "b99260440b681854a97694a6ea32e3591140ccf53d59e740edf8f82ea9d55620"
+  }, {
+    "path" : "src/test/java/dev/unimute/preflight/SlotClaimDeclaredByTest.java",
+    "sha256" : "4debabd9c7a491e60c2039311f185773b2c4b9d066985ccc60e6f05ee006ca2b"
   }, {
     "path" : "src/test/java/dev/unimute/preflight/host/HostArtifactIndexTest.java",
     "sha256" : "04b19ed1df1b7dcc10a3086f7153fe412447c57f3e882894a5900e3638cdf248"

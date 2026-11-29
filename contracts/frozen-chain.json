@@ -560,5 +560,15 @@
     "parentCommit" : "62c100e1f604c4a9e7d757b3e1de81cce7488a4a",
     "changed" : [ "src/test/java/dev/unimute/host/ConstructorEntrypointTest.java" ],
     "reason" : "契约冻结重算：新增 1 项、变更 0 项、移除 0 项——L5 带进 src/test/java/dev/unimute/host/ConstructorEntrypointTest.java（构造器入口点按描述符取形参，缺构造器带码拒绝），涉及 CLS-022"
+  }, {
+    "seq" : 57,
+    "version" : "1.2.84",
+    "manifestSha256" : "a78ea35fcb61054ba281ae1be4cf85ba4b85ed506de0807d13f2db3f7baf4122",
+    "anchorSha256" : "5150f33187b0e41006087eb7db76ba954574acbda664f006afdf2e089e9b223f",
+    "previousEntrySha256" : "b0709d15e4aedb48ee91dc861604e345c143792c7789adf65d6c958a9dfec7ce",
+    "commit" : "4c42f1a195fe96acc43f7576e2dab0151d5d31c7",
+    "parentCommit" : "5860e6fcaae507786c8ba425f4f0402936fe91bb",
+    "changed" : [ "src/test/java/dev/unimute/preflight/SlotClaimDeclaredByTest.java" ],
+    "reason" : "契约冻结重算：新增 1 项、变更 0 项、移除 0 项——L5 带进 src/test/java/dev/unimute/preflight/SlotClaimDeclaredByTest.java（注册表身份键含声明者，同一模组不同 Mixin 不再判重复），涉及 CLS-006"
   } ]
 }

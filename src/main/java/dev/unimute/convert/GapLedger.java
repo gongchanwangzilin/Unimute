@@ -40,6 +40,8 @@ public final class GapLedger {
             "ModifyArgs",
             "ModifyConstant",
             "Coerce",
+            "Intrinsic",
+            "Group",
             "Pseudo",
             "Dynamic",
             "Interface",
@@ -113,7 +115,31 @@ public final class GapLedger {
         if (INJECTOR_ANNOTATIONS.contains(declaration)) {
             return CapabilityGapCodes.Code.MIXIN_INJECTOR_UNSUPPORTED.code();
         }
+        if (declaration.equals("mc-version-undeclared")) {
+            return CapabilityGapCodes.Code.MC_VERSION_UNDECLARED.code();
+        }
+        if (isUnmappedMetadataKey(declaration)) {
+            return CapabilityGapCodes.Code.METADATA_KEY_UNSUPPORTED.code();
+        }
         return null;
+    }
+
+    /**
+     * 我们没解释、但对运行没有否决权的元数据键：自由元数据段、虚拟 id 声明、第三方入口点命名空间、
+     * Mixin 注入器选项。这些是「我们没做到」，不是制品写错，进台账降级而不是拒绝整件。
+     *
+     * <p>不放进这里的未知键继续硬拒绝：判据是**能说出我们漏了哪一项语义**，
+     * 说不出就宁可拒绝，也不许把一个未知键静默归到元数据缺口。
+     */
+    private static boolean isUnmappedMetadataKey(String declaration) {
+        return declaration.equals("custom")
+                || declaration.equals("provides")
+                || declaration.startsWith("entrypoints.")
+                || declaration.startsWith("mixinConfig.injectors")
+                || declaration.startsWith("mixinConfig.overwrites")
+                || declaration.startsWith("mixinConfig.priority")
+                || declaration.startsWith("mixinConfig.mixinPriority")
+                || declaration.startsWith("[mods.");
     }
 
     /** 缺口理由：把原始理由带上，并写清「制品仍加载，这条声明我们没做到」。 */

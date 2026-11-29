@@ -183,7 +183,8 @@ class SourceJarLimitsTest {
      * 这样被触发的判据只能是整包预算，而不是单条目大小或压缩比——一条用例只钉一条判据。
      */
     @Test
-    void refusesArchiveWhoseDeclaredTotalExceedsTheBudget(@TempDir Path directory) throws IOException {
+    void refusesArchiveWhoseActualTotalExceedsTheBudgetAtTheCompressionFloor(@TempDir Path directory)
+            throws IOException {
         int entryBytes = (int) (SourceJar.COMPRESSION_RATIO_FLOOR_BYTES / 2);
         int entries = (int) (SourceJar.MAX_ARCHIVE_UNCOMPRESSED_BYTES / entryBytes) + 1;
         Path jar = writeJar(directory, "total-budget.jar", zip -> {

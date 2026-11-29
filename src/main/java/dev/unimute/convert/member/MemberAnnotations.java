@@ -248,10 +248,25 @@ public final class MemberAnnotations {
             return List.copyOf(identities);
         }
 
+        /** 声明名是不是四类影子成员注解之一（它们有 IR 槽位，因此承载而不是记缺口）。 */
+        private static boolean isShadowingDeclaration(String declaration) {
+            for (Kind kind : Kind.values()) {
+                if (kind.isShadowing() && kind.annotationName().equals(declaration)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         private MixinClassReader.Declared withProvenance(MixinClassReader.Declared declared) {
             List<MixinClassReader.Unmapped> enriched = new ArrayList<>();
             for (MixinClassReader.Unmapped item : declared.unmappable()) {
                 String evidence = provenance.get(provenanceKey(item.declaration(), item.location()));
+                if (evidence != null && isShadowingDeclaration(item.declaration())) {
+                    // UMIR 的 MixinClass.shadowMembers 槽位已在 d57861b 提供：这四类成员注解**被承载**，
+                    // 不再留在未映射清单里，也不再需要把溯源写进理由。
+                    continue;
+                }
                 enriched.add(evidence == null
                         ? item
                         : new MixinClassReader.Unmapped(item.declaration(), item.location(), item.reason() + evidence));

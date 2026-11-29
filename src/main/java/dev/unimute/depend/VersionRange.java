@@ -46,8 +46,58 @@ public sealed interface VersionRange {
         return SemverRange.parse(trimmed);
     }
 
-    /** 求值入口：范围不可解析时返回 {@code null}，调用方必须把 {@code null} 当拒绝而不是放行。 */
+    /**
+     * 求值入口：范围不可解析时返回 {@code null}，调用方必须把 {@code null} 当拒绝而不是放行。
+     *
+     * <p>{@code ||} 分隔的子句按「任一子句成立」求值——这就是 fabric.mod.json 把
+     * {@code depends.<id>} 写成子句数组时的语义。有任一子句成立即成立（其余子句解析不了也不影响结论）；
+     * 全部解析成功且都不成立才判不成立；否则判「不可解析」。
+     */
     static Boolean matchesOrNull(String range, String version) {
+        List<String> clauses = disjuncts(range);
+        Boolean unmatched = null;
+        for (String clause : clauses) {
+            Boolean result = singleMatches(clause, version);
+            if (result == null) {
+                unmatched = null;
+                continue;
+            }
+            if (result) {
+                return Boolean.TRUE;
+            }
+            unmatched = Boolean.FALSE;
+        }
+        return clauses.size() > 1 && unmatched == null ? null : unmatched;
+    }
+
+    /** 按顶层 {@code ||} 切子句；{@code [}、{@code (} 里的内容不切。 */
+    static List<String> disjuncts(String range) {
+        if (range == null) {
+            return List.of();
+        }
+        List<String> clauses = new java.util.ArrayList<>();
+        int depth = 0;
+        int start = 0;
+        for (int index = 0; index < range.length(); index++) {
+            char current = range.charAt(index);
+            if (current == '[' || current == '(') {
+                depth++;
+            } else if (current == ']' || current == ')') {
+                depth--;
+            } else if (depth == 0
+                    && current == '|'
+                    && index + 1 < range.length()
+                    && range.charAt(index + 1) == '|') {
+                clauses.add(range.substring(start, index).trim());
+                index++;
+                start = index + 1;
+            }
+        }
+        clauses.add(range.substring(start).trim());
+        return List.copyOf(clauses);
+    }
+
+    private static Boolean singleMatches(String range, String version) {
         Parsed parsed = parse(range);
         if (parsed instanceof Parsed.Unparseable) {
             return null;
@@ -200,13 +250,23 @@ public sealed interface VersionRange {
 
         record Interval(List<Integer> lower, boolean lowerInclusive, List<Integer> upper, boolean upperInclusive) {
 
+            /**
+             * 开区间端点：{@code [1.20,)} / {@code (,1.21]} 这类写法里空的一侧是「无界」，
+             * 不是「等于空版本」。把空侧当 0 比会把 {@code [1.20,)} 判成不成立——
+             * 那是 1.20.1 的 Forge 制品最常见的写法（geckolib / Placebo / architectury 都用它）。
+             */
             boolean contains(List<Integer> version) {
-                int lowerOrder = VersionOrder.compare(version, lower);
-                if (lowerOrder < 0 || (lowerOrder == 0 && !lowerInclusive)) {
-                    return false;
+                if (!lower.isEmpty()) {
+                    int lowerOrder = VersionOrder.compare(version, lower);
+                    if (lowerOrder < 0 || (lowerOrder == 0 && !lowerInclusive)) {
+                        return false;
+                    }
                 }
-                int upperOrder = VersionOrder.compare(version, upper);
-                return upperOrder < 0 || (upperOrder == 0 && upperInclusive);
+                if (!upper.isEmpty()) {
+                    int upperOrder = VersionOrder.compare(version, upper);
+                    return upperOrder < 0 || (upperOrder == 0 && upperInclusive);
+                }
+                return true;
             }
         }
 

@@ -213,13 +213,19 @@ public final class FabricConverter {
             side = readEnvironment();
             rejectUnknownTopLevelKeys(known);
             TargetVersion verdict = TargetVersion.decide(
-                    dependencyRange("depends", "minecraft"), "fabric", dependencyRange("depends", "fabricloader"));
+                    dependencyClauses("depends", "minecraft"), "fabric", dependencyRange("depends", "fabricloader"));
             if (verdict instanceof TargetVersion.Mismatch mismatch) {
                 refuseModDefect(
                         "目标版本闸门拒绝： " + mismatch.detail(),
                         List.of(MOD_JSON_ENTRY + "#/depends/minecraft"),
                         "TARGET_VERSION_MISMATCH");
                 return null;
+            }
+            if (verdict instanceof TargetVersion.Undeclared undeclared) {
+                unmapped.add(new UmIr.UnmappedDeclaration(
+                        "mc-version-undeclared",
+                        MOD_JSON_ENTRY + "#/depends/minecraft",
+                        undeclared.detail()));
             }
             convertAccessWidener();
             convertEntrypoints();
@@ -338,6 +344,28 @@ public final class FabricConverter {
                             key, MOD_JSON_ENTRY + "#/" + key, "v1 没有该元数据键的映射"));
                 }
             }
+        }
+
+        /**
+         * 读 {@code depends.<modId>} 的全部子句：字符串就是一条，字符串数组按「任一条成立」逐条返回。
+         * 其它形态返回空表，交给依赖映射报缺口——判不了就不在这里猜。
+         */
+        private List<String> dependencyClauses(String section, String modId) {
+            com.fasterxml.jackson.databind.JsonNode value = root.path(section).path(modId);
+            if (value.isTextual()) {
+                return List.of(value.asText());
+            }
+            if (!value.isArray()) {
+                return List.of();
+            }
+            List<String> clauses = new ArrayList<>();
+            for (com.fasterxml.jackson.databind.JsonNode item : value) {
+                if (!item.isTextual()) {
+                    return List.of();
+                }
+                clauses.add(item.asText());
+            }
+            return List.copyOf(clauses);
         }
 
         /** 读 {@code depends.<modId>} 的范围文本；不是字符串（数组或对象）时给 {@code null}，交给依赖映射报缺口。 */

@@ -1146,5 +1146,15 @@
     "parentCommit" : "70319095657c1bd2b119a3af33befb9aed50395f",
     "changed" : [ "src/test/java/dev/unimute/preflight/EntrypointArgumentPreflightTest.java" ],
     "reason" : "新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/preflight/EntrypointArgumentPreflightTest.java：样本从 1.21 的 cloth-config 换成同形态 1.20.1 构造制品（判据未动），涉及 CLS-005"
+  }, {
+    "seq" : 115,
+    "version" : "1.2.142",
+    "manifestSha256" : "fcc74de684f5adc93cc7f0dbf22694f421e5fc158a41ae334238c5a6517e8a53",
+    "anchorSha256" : "069e95575d0ce2bbe7c82d37e1c6b667893c0e33480e8faadad357303afd3192",
+    "previousEntrySha256" : "309f33fbd2bf16dc107ed406e6d56e81e0fa4327e6d78dc7ee67b132ea4c8f48",
+    "commit" : "77c03248c806d511a956df7e932f53a3c1009214",
+    "parentCommit" : "5559024bb5af985acb31709ecc6ad1f5eed6d397",
+    "changed" : [ "src/test/java/dev/unimute/inject/injectAt/InjectTransformTest.java", "src/test/java/dev/unimute/preflight/ProductionPathCodesTest.java" ],
+    "reason" : "新增 0 项、变更 2 项、移除 0 项——变更 src/test/java/dev/unimute/preflight/ProductionPathCodesTest.java 与 src/test/java/dev/unimute/inject/injectAt/InjectTransformTest.java：构造器承载、裸名合法、具体码直出、ordinal 越界不构成拒绝，涉及 CLS-005"
   } ]
 }

@@ -81,14 +81,15 @@ record AnnotationElements(Map<String, AnnotationValue> elements) {
      * 判别式、少一处注入。
      */
     List<AnnotationElements> nestedAll(String name) {
-        Optional<AnnotationValue> value = raw(name);
-        if (value.isEmpty()) {
-            return List.of();
-        }
-        if (value.get() instanceof AnnotationValue.Nested nested) {
+        return raw(name).map(AnnotationElements::nestedInstances).orElseGet(List::of);
+    }
+
+    /** 一个注解值里携带的全部嵌套注解实例；非嵌套形态没有实例（元素本就可以不写，不是拒绝）。 */
+    private static List<AnnotationElements> nestedInstances(AnnotationValue value) {
+        if (value instanceof AnnotationValue.Nested nested) {
             return List.of(new AnnotationElements(nested.elements()));
         }
-        if (value.get() instanceof AnnotationValue.Sequence sequence) {
+        if (value instanceof AnnotationValue.Sequence sequence) {
             List<AnnotationElements> items = new ArrayList<>();
             for (AnnotationValue item : sequence.values()) {
                 if (item instanceof AnnotationValue.Nested nested) {

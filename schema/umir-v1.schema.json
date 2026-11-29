@@ -445,6 +445,11 @@
         "origin": {
           "$ref": "#/$defs/origin"
         },
+        "priority": {
+          "description": "@Mixin(priority) 的声明值，仅承载声明、不在 IR 里折算默认值：没读到就是空，默认 1000 属运行期语义（类级 > 配置 mixinPriority > 1000，由消费方一处实现）。写成带默认值的必填会让「模组声明 1000」与「我们没读到」在数据上分不开。负值属非法声明，转换期拒绝。",
+          "type": "integer",
+          "minimum": 0
+        },
         "optional": {
           "description": "Mixin 类是否以 @Pseudo 声明为可选目标：目标类缺失时允许跳过，而不是判成加载失败。",
           "type": "boolean"

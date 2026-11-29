@@ -330,15 +330,14 @@ public final class InjectionPlanParser {
 
     /** 把 {@code @Group} 挂到这条处理器产出的注入器计划上；生成式成员没有这一维，上游也不给它们建组。 */
     private static void attachGroup(List<InjectionPlan> plans, int from, Optional<InjectionGroup> group) {
-        if (group.isEmpty()) {
-            return;
-        }
-        for (int index = from; index < plans.size(); index++) {
-            InjectionPlan plan = plans.get(index);
-            if (plan.kind().isInjector()) {
-                plans.set(index, plan.withGroup(group));
+        group.ifPresent(present -> {
+            for (int index = from; index < plans.size(); index++) {
+                InjectionPlan plan = plans.get(index);
+                if (plan.kind().isInjector()) {
+                    plans.set(index, plan.withGroup(group));
+                }
             }
-        }
+        });
     }
 
     private static InjectionRejection refuseUnmapped(

@@ -78,6 +78,19 @@ class JarInjectionTargetBareNameTest {
     }
 
     @Test
+    void descriptorlessShapesFromRefmapAreNotMalformed(@TempDir Path directory) throws IOException {
+        JarInjectionTargetRegistry registry = registry(directory, classWith(
+                directory, "net/minecraft/Entity", "java/lang/Object", new String[] {"tick:()V"}, new String[] {"flag:Z"}));
+
+        assertEquals("tick()V", resolved(registry.resolve("net/minecraft/Entity", "tick()")).member(),
+                "name() 是空参数表，不是畸形");
+        assertEquals("tick()V", resolved(registry.resolve("net/minecraft/Entity", "tick:")).member(),
+                "name: 是空字段描述符，不是畸形");
+        assertEquals("flag:Z", resolved(registry.resolve("net/minecraft/Entity", "flag:")).member(),
+                "空描述符的字段名要按名字唯一解析");
+    }
+
+    @Test
     void bareNameWithTwoOverloadsIsRefusedListingEveryCandidate(@TempDir Path directory) throws IOException {
         JarInjectionTargetRegistry registry = registry(directory, classWith(
                 directory, "net/minecraft/Dup", "java/lang/Object", new String[] {"tick:()V", "tick:(I)V"}, new String[0]));

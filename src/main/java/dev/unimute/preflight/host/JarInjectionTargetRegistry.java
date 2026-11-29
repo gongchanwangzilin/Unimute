@@ -94,6 +94,21 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 HostClassIndex.ofJar(hostJar), HostMemberProjection.join(mojmapSide, intermediarySide));
     }
 
+    /**
+     * 用**已经建好的**索引与投影造注册表。
+     *
+     * <p>为什么要这个入口：模组把自己的 mixin 打在自己的类上是极常见写法（sodium 的 {@code FluidRenderer}、
+     * indium 的 {@code ColorHelper}），那些类永远不在宿主 jar 里。只索引宿主的话，这类目标在真实链路上
+     * 必然被拒——**不是我们解析不到，是我们没把加载集算进去**。
+     * 调用方用 {@link HostClassIndex#ofSources} 把宿主源与参评集里的制品源一起建索引，再从这里传进来；
+     * 归因靠 {@link HostClassIndex#kindOf} 分清「宿主提供」与「某个制品提供」。
+     */
+    public static JarInjectionTargetRegistry withIndex(
+            HostClassIndex index, HostMemberProjection projection) {
+        Objects.requireNonNull(index, "索引不得为空");
+        return new JarInjectionTargetRegistry(index, projection);
+    }
+
     public static JarInjectionTargetRegistry fromClassesDirectory(Path classesRoot) throws IOException {
         return new JarInjectionTargetRegistry(HostClassIndex.ofClassesDirectory(classesRoot));
     }
@@ -116,8 +131,12 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         // Mixin 本来就允许只写方法名，裸名不是「形态不完整所以不确定」。它的结局只有三种：
         // 唯一命中 → 解析；同名多载 → 候选全列（不许取第一个）；没有 → 未探到或确实不存在。
         // 「我没要求你写描述符」和「我无法确定」是两件事，不许混成同一条 MALFORMED。
-        if (memberText.indexOf('(') < 0 && memberText.indexOf(':') < 0) {
-            return resolveBareName(className, memberText);
+        //
+        // 三种「没写描述符」的写法都要落到同一条路径：name、name:、name()。后两种是 refmap 重映射后
+        // 丢了描述符留下的空壳——按形态判会变成 MALFORMED，等于把「我们没拿到描述符」说成「模组写坏了」。
+        Optional<String> bareName = bareNameOf(memberText);
+        if (bareName.isPresent()) {
+            return resolveBareName(className, bareName.get());
         }
 
         int paren = memberText.indexOf('(');
@@ -239,6 +258,31 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             return unresolved(refuseHierarchyIncomplete(className, memberText, explored, unindexed));
         }
         return unresolved(refuseMemberUnresolved(className, memberText, explored, factsAt(className)));
+    }
+
+    private static final java.util.regex.Pattern BARE_NAME =
+            java.util.regex.Pattern.compile("[A-Za-z0-9_$<>]+");
+
+    /**
+     * 把「没写描述符」的三种写法归一成裸名：{@code name}、{@code name:}（空字段描述符）、
+     * {@code name()}（空参数表）。
+     *
+     * <p>后两种是 refmap 重映射丢掉描述符后留下的空壳。按形态判会把它们打成 MALFORMED，
+     * 也就是把「我们没拿到描述符」写成「模组写坏了」——那是最典型的一类假阳性。
+     *
+     * @return 空表示这条成员文本不是「没写描述符」形态，走描述符路径
+     */
+    private static Optional<String> bareNameOf(String memberText) {
+        String candidate = memberText.trim();
+        if (candidate.endsWith("()")) {
+            candidate = candidate.substring(0, candidate.length() - 2);
+        } else if (candidate.endsWith(":")) {
+            candidate = candidate.substring(0, candidate.length() - 1);
+        }
+        if (candidate.indexOf('(') >= 0 || candidate.indexOf(':') >= 0 || candidate.isEmpty()) {
+            return Optional.empty();
+        }
+        return BARE_NAME.matcher(candidate).matches() ? Optional.of(candidate) : Optional.empty();
     }
 
     /**

@@ -54,8 +54,17 @@ public final class LoaderPipeline {
     private final MixinPreflight preflight = new MixinPreflight();
 
     public sealed interface Verdict {
-        /** 全部转换通过且预检通过；计划是确定性的静态计划。 */
-        record Planned(List<String> modIds, MixinPreflight.Plan plan) implements Verdict {}
+        /**
+         * 全部转换通过且预检通过。计划是确定性的静态计划；{@code mods} 是这次放行的 UMIR 本体，
+         * 供执行层（{@link HostRunner}）在同一个判决上继续做事——执行不需要重新转换一遍。
+         */
+        record Planned(List<String> modIds, MixinPreflight.Plan plan, List<UmIr.Mod> mods) implements Verdict {
+
+            public Planned {
+                modIds = List.copyOf(modIds);
+                mods = List.copyOf(mods);
+            }
+        }
 
         /** 拒绝时给出全部拒绝记录（定序），不返回任何部分计划。 */
         record Refused(List<LoadRefusal> refusals) implements Verdict {
@@ -197,7 +206,7 @@ public final class LoaderPipeline {
         }
         List<String> modIds =
                 convertedMods.mods().stream().map(mod -> mod.mod().id()).toList();
-        return new Verdict.Planned(modIds, accepted.plan());
+        return new Verdict.Planned(modIds, accepted.plan(), convertedMods.mods());
     }
 
     /**

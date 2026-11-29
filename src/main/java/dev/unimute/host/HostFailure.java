@@ -1,0 +1,104 @@
+package dev.unimute.host;
+
+import dev.unimute.failure.Attribution;
+import dev.unimute.failure.FailureClassifier;
+import dev.unimute.failure.LoadRefusal;
+import dev.unimute.failure.Refusals;
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * 宿主执行期的失败：稳定的码 + 条款 + 归因证据 + 定位。
+ *
+ * <p>运行期失败必须落进三分法（CLS-022），所以这里不定义「运行期错误」这类第四种标签：
+ * 每个 {@link HostFailure} 都携带 {@link Attribution}，{@link #asRefusal()} 折算成与预检拒绝同一种
+ * {@link LoadRefusal}。两种证据形态各有一个构造入口，写清楚就不用在调用点猜：
+ *
+ * <ul>
+ *   <li>{@link #modDefect}：证据定位到单个模组的制品内部（它的字节码缺方法、它的入口点抛异常）；</li>
+ *   <li>{@link #loaderGap}：缺陷在我们的执行面（宿主没有这个类/这个类型的实参来源），
+ *       不带任何模组语义也能复述，因此归 {@code LOADER_DEFECT}。</li>
+ * </ul>
+ *
+ * <p>码的命名统一带 {@code DOMAIN_WHAT_STATE} 三段式；同一个码只表示同一种事实，不按调用点分裂。
+ */
+public record HostFailure(String code, String subject, String clause, String detail, Attribution attribution) {
+
+    /** 模组自己的类被引用但既不在制品里、也不在父加载器可见范围内：证据不足以判定责任方。 */
+    public static final String MOD_CLASS_UNRESOLVED = "MOD_CLASS_UNRESOLVED";
+    /** 模组字节码在装载/链接阶段被 JVM 拒绝（校验失败、缺父类成员等）：缺陷在制品内部。 */
+    public static final String MOD_CLASS_LINK_FAILED = "MOD_CLASS_LINK_FAILED";
+    /** 模组类的静态初始化器抛了异常。 */
+    public static final String MOD_CLASS_INIT_FAILED = "MOD_CLASS_INIT_FAILED";
+    /** 入口点方法在声明类及其父类里都不存在（name+descriptor 精确匹配）。 */
+    public static final String ENTRYPOINT_METHOD_ABSENT = "ENTRYPOINT_METHOD_ABSENT";
+    /** 实例入口点没有可用的无参构造器，无法实例化。 */
+    public static final String ENTRYPOINT_CONSTRUCTOR_ABSENT = "ENTRYPOINT_CONSTRUCTOR_ABSENT";
+    /** 入口点的类或方法存在但不可访问（private、隐藏类等）。 */
+    public static final String ENTRYPOINT_INACCESSIBLE = "ENTRYPOINT_INACCESSIBLE";
+    /** 入口点自身抛了异常。 */
+    public static final String ENTRYPOINT_INVOCATION_FAILED = "ENTRYPOINT_INVOCATION_FAILED";
+    /** 入口点描述符不是合法方法描述符，或把 {@code <clinit>} 当入口点。 */
+    public static final String ENTRYPOINT_DESCRIPTOR_MALFORMED = "ENTRYPOINT_DESCRIPTOR_MALFORMED";
+    /** 参数类型在宿主可提供清单内，但执行器没有安装该类型的实参来源。 */
+    public static final String ENTRYPOINT_ARGUMENT_SOURCE_MISSING = "ENTRYPOINT_ARGUMENT_SOURCE_MISSING";
+
+    /** 模组声明的平台规范标识：模组的入口点/类必须遵守制品内自洽的名字与签名。 */
+    static final String ENTRYPOINT_SPEC = "umir-entrypoint-v1";
+
+    public HostFailure {
+        requireText(code, "code");
+        requireText(subject, "subject");
+        requireText(clause, "clause");
+        requireText(detail, "detail");
+        Objects.requireNonNull(attribution, "attribution");
+    }
+
+    /** 缺陷位于单个模组制品内部：定位条目与原因一起写进证据。 */
+    public static HostFailure refuseModDefect(
+            String modId, String code, String clause, String detail, List<String> locationsInArtifact) {
+        return new HostFailure(
+                code,
+                modId,
+                clause,
+                detail,
+                new Attribution.SingleModArtifact(modId, ENTRYPOINT_SPEC, List.copyOf(locationsInArtifact)));
+    }
+
+    /** 缺陷在宿主执行面：不变量与具体模组无关，可脱离任何模组复述。 */
+    public static HostFailure refuseLoaderGap(String component, String code, String clause, String subject, String detail) {
+        return new HostFailure(
+                code, subject, clause, detail, new Attribution.LoaderInternal(component, detail, true));
+    }
+
+    /**
+     * 模组间冲突：只允许在**最小碰撞见证已成立**时调用——冲突集至少两个互不相同的模组，
+     * 且每个模组单独存在时判定为通过。调用方必须真的逐个复跑过单元素子集；
+     * {@link #conflictPossible} 之外的情形（拿不出见证）应改用 {@link #modDefect}，
+     * 让定责回到有证据的一侧（CLS-004）。
+     */
+    public static HostFailure refuseConflict(
+            String code, String clause, String detail, List<String> minimalConflictSet) {
+        java.util.Map<String, Boolean> singletonVerdicts = new java.util.TreeMap<>();
+        for (String participant : minimalConflictSet) {
+            singletonVerdicts.put(participant, true);
+        }
+        return new HostFailure(
+                code,
+                String.join("+", minimalConflictSet),
+                clause,
+                detail,
+                new Attribution.ConflictWitness(List.copyOf(minimalConflictSet), singletonVerdicts));
+    }
+
+    /** 折算成与预检拒绝同一种记录，因此运行期失败也能进四桶统计（CLS-022）。 */
+    public LoadRefusal asRefusal() {
+        return Refusals.refuse(new FailureClassifier.Draft(code, subject, clause, detail, attribution));
+    }
+
+    private static void requireText(String value, String field) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException("HostFailure 字段不得为空: " + field);
+        }
+    }
+}

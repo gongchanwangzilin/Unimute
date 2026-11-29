@@ -1,5 +1,6 @@
 package dev.unimute.host.builtin;
 
+import dev.unimute.host.HostLoaderHandle;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;

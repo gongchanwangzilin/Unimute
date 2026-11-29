@@ -1,6 +1,5 @@
 package dev.unimute.host;
 
-import dev.unimute.host.builtin.HostLoaderHandle;
 import dev.unimute.preflight.host.JarInjectionTargetRegistry;
 import dev.unimute.convert.GapLedger;
 import dev.unimute.failure.Attribution;

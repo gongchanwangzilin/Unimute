@@ -46,6 +46,8 @@ public final class PendingEntrypoints {
     private final Consumer<String> ledger;
     private final List<Deferred> deferred = new ArrayList<>();
     private final List<String> executed = new ArrayList<>();
+    /** 真的执行过的登记项序号：{@link #unexecuted()} 据此指出「差的是哪几条」，不靠字符串反查。 */
+    private final Set<Integer> executedIndexes = new LinkedHashSet<>();
     private final List<LoadRefusal> failures = new ArrayList<>();
     /** 触发守卫：第一次 {@link #runPending()} 拿到它，之后所有触发都返回 {@code false}。 */
     private final AtomicBoolean fired = new AtomicBoolean();
@@ -103,13 +105,15 @@ public final class PendingEntrypoints {
             return false;
         }
         Set<String> stopped = new LinkedHashSet<>();
-        for (Deferred item : deferred) {
+        for (int index = 0; index < deferred.size(); index++) {
+            Deferred item = deferred.get(index);
             // 失败模组不再执行后续入口点（半个模组跑起来比停在这里更糟），其余模组继续收集证据。
             if (stopped.contains(item.modId())) {
                 continue;
             }
             try {
                 executed.add(invoker.invoke(item.loader(), item.modId(), item.entrypoint()).describe());
+                executedIndexes.add(index);
             } catch (ModClassLoader.HostFailureException failure) {
                 failures.add(refuseFailure(failure.failure()));
                 stopped.add(item.modId());
@@ -122,6 +126,33 @@ public final class PendingEntrypoints {
     /** 真的执行过的入口点（执行记录，顺序即登记顺序）；未触发时为空。 */
     List<String> executed() {
         return List.copyOf(executed);
+    }
+
+    /** 登记条数：与 {@link #announceDeferred()} 打出的 {@code pending=N} 同一个数。 */
+    int pendingCount() {
+        return deferred.size();
+    }
+
+    /** 真的执行过的条数：与 {@link #runPending()} 打出的 {@code ran=N} 同一个数。 */
+    int ranCount() {
+        return executed.size();
+    }
+
+    /**
+     * 登记了但没执行的入口点（{@code 模组:类#方法}，顺序即登记顺序）。
+     *
+     * <p>核对方拿它写「差在哪里」：只说 {@code pending=3 ran=1} 的拒绝记录等于让复查者自己猜是哪两条没跑。
+     */
+    List<String> unexecuted() {
+        List<String> missing = new ArrayList<>();
+        for (int index = 0; index < deferred.size(); index++) {
+            if (executedIndexes.contains(index)) {
+                continue;
+            }
+            Deferred item = deferred.get(index);
+            missing.add(item.modId() + ":" + item.entrypoint().className() + "#" + item.entrypoint().methodName());
+        }
+        return List.copyOf(missing);
     }
 
     /** 执行期失败（模组缺陷与宿主缺口都已按三分法折好）；未触发时为空。 */

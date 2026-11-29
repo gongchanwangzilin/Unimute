@@ -1,7 +1,9 @@
 package dev.unimute.host;
 
+import dev.unimute.failure.FailureKind;
+import dev.unimute.failure.LoadRefusal;
 import dev.unimute.host.builtin.BootstrapHook;
-import dev.unimute.host.builtin.HostLoaderHandle;
+import dev.unimute.ir.UmIr;
 import dev.unimute.preflight.host.JarInjectionTargetRegistry;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
@@ -10,6 +12,8 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.function.Consumer;
 
 /**
  * 启动接缝：把**我们自己的类加载器**架在游戏主类前面，整条游戏生命周期都在它的 TCCL 里跑。
@@ -35,11 +39,27 @@ import java.util.Map;
  * {@code Bootstrap.bootStrap()} 的 RETURN 触发；没装上则在调 {@code Main} 之前由我们反射引导一次，
  * 然后走同一个触发器（① 兜底）。引导状态是我们自己记的布尔，不从原版私有字段猜——猜错一次就是引导两遍。
  * 兜底失败各有一个码：{@value #BOOTSTRAP_FALLBACK_UNRESOLVED} / {@value #BOOTSTRAP_FALLBACK_THREW}。
+ *
+ * <p><b>接缝的顺序是固定的，且由本类自己走完</b>：
+ *
+ * <pre>
+ *   建加载器 → 登记本次加载的入口点（台账 entrypoints deferred pending=N）→ 调 Main
+ *   → 游戏自己走到 Bootstrap.bootStrap() 的 RETURN → 点火（台账 entrypoints ran=N）→ 核对 pending==ran
+ * </pre>
+ *
+ * <p>核对不是日志：两个数不相等就以 {@value #ENTRYPOINT_PENDING_MISMATCH} 拒绝，绝不带着「一半入口点没跑」
+ * 继续往下——那在玩家眼里是「模组装了却不生效」，而日志里两条数字挨着印出来，没人会去看。
  */
 public final class HostLauncher {
 
     /** 宿主类加载器建不起来：类表、注入变换或加载器构造本身失败。 */
     public static final String HOST_LOADER_UNRESOLVED = "HOST_LOADER_UNRESOLVED";
+    /**
+     * 登记了 N 个入口点、只执行了 M 个（N≠M）：接缝自己掉了执行，证据写清两个数与差在哪几条。
+     *
+     * <p>归 {@code LOADER_DEFECT}：登记项与加载器都是我们给的，模组没参与这一步。
+     */
+    public static final String ENTRYPOINT_PENDING_MISMATCH = "ENTRYPOINT_PENDING_MISMATCH";
     /** 宿主加载器里解析不到游戏主类（或其 {@code main([Ljava/lang/String;)V}）。 */
     public static final String GAME_MAIN_ABSENT = "GAME_MAIN_ABSENT";
     /** 游戏主类 {@code main} 抛了异常，证据带首帧。 */
@@ -60,14 +80,28 @@ public final class HostLauncher {
         private static final long serialVersionUID = 1L;
 
         private final String code;
+        private final FailureKind kind;
 
         LaunchRefused(String code, String evidence, Throwable cause) {
+            this(code, evidence, cause, FailureKind.LOADER_DEFECT);
+        }
+
+        LaunchRefused(String code, String evidence, Throwable cause, FailureKind kind) {
             super(code + ": " + evidence, cause);
             this.code = code;
+            this.kind = Objects.requireNonNull(kind, "kind");
         }
 
         public String code() {
             return code;
+        }
+
+        /**
+         * 三分法标签。接缝上的失败默认归加载器缺陷：薄启动之外的一切都是我们自己的装配（加载器、类表、注入、
+         * 登记台账），证据不足时归 {@code LOADER_DEFECT} 而不是推给模组（规则 3：不确定就默认拒绝）。
+         */
+        public FailureKind kind() {
+            return kind;
         }
     }
 
@@ -79,7 +113,7 @@ public final class HostLauncher {
      * @param mappings official→intermediary 的 Tiny v2 映射；不为 {@code null} 时宿主类会被改写成 intermediary
      * @param libraries 第三方库 jar：游戏类的父链、帧计算与 {@code ClassLoader} 的父范围都要它
      * @param modJars  待加载的模组 jar；零个是合法调用（只加载宿主类与内置注入源）
-     * @throws LaunchRefused 接缝上的三种失败之一，带码与证据
+     * @throws LaunchRefused 接缝上的失败之一（码见本类常量），带证据：加载器/主类/兜底/入口点台账不齐
      * @throws IOException   输入不可读（坏 jar、坏映射），由调用方按 {@code LIBRARY_JAR_UNUSABLE} 处理
      */
     public static void launch(
@@ -116,6 +150,7 @@ public final class HostLauncher {
             jarsByFileName.put(modJar.getFileName().toString(), modJar);
         }
         InjectionWiring.Applied injection = InjectionWiring.apply(planned.mods(), jarsByFileName, classTable);
+        reportInjection(injection, classTable.size(), hostClasses.size(), libraries.size(), System.out::println);
 
         HostClassLoader loader;
         try {
@@ -151,9 +186,127 @@ public final class HostLauncher {
         }
         // 入口点必须在原版引导之后才跑，而 Main 自己会调 Bootstrap.bootStrap()——所以触发点只有两个：
         // ② 的 RETURN 注入（装上了就什么都不做，等它来触发），或这里在调 Main 之前自己引导一次（① 兜底）。
-        if (!injection.bootstrapHook().applied()) {
-            ensureBootstrappedBeforeMain(loader, injection.bootstrapHook());
+        // 登记与点火之间的顺序由 seamedRun 一处写死，launch 不自己排第二遍。
+        Map<String, ModClassLoader> modLoaders;
+        try {
+            modLoaders = HostRunner.openModLoaders(planned.mods(), jarsByFileName, loader);
+        } catch (IOException | RuntimeException | LinkageError unusable) {
+            throw new LaunchRefused(HOST_LOADER_UNRESOLVED, "模组类加载器建不起来: " + unusable, unusable);
         }
+        EntrypointInvoker invoker = new EntrypointInvoker(ForgeEntrypointArguments.combined(
+                NeoForgeEntrypointArguments.declared(), ForgeEntrypointArguments.on(loader)));
+        seamedRun(
+                planned.mods(),
+                modLoaders,
+                invoker,
+                injection.bootstrapHook(),
+                () -> ensureBootstrappedBeforeMain(loader, injection.bootstrapHook()),
+                () -> invokeMain(main, gameArgs),
+                System.out::println);
+    }
+
+    /**
+     * 注入摘要：与 {@code LoaderMain.runHost} 逐字一致的三段（类表行、计数行、逐条台账），外加缺口行。
+     *
+     * <p>为什么接缝必须自己打这几行：{@code aa52b71a} 那次启动只看到
+     * {@code UNIMUTE_ENTRY delegating to … passThroughArguments=24}、一条 {@code injection applied} 都没有，
+     * 而真相是注入管线一次都没执行。摘要落在这里，接缝有没有真的跑过注入就成了日志里可读的事实，
+     * 不再靠「代码里看起来调过」推断。
+     *
+     * <p>格式按 {@code LoaderMain} 抄写而不是另写一套：两条启动路径（{@code --run} 与接缝）的报告
+     * 要能被同一个解析器读，多一个字就等于多一套口径。
+     *
+     * @param classTableSize 注入用的类表条数（宿主字节 + 库字节）
+     * @param hostClassSize  宿主字节条数
+     * @param libraryCount   库 jar 个数
+     * @param out            报告落点（生产是 {@code System.out}，夹具收进列表）
+     */
+    static void reportInjection(
+            InjectionWiring.Applied injection, int classTableSize, int hostClassSize, int libraryCount,
+            Consumer<String> out) {
+        out.accept("injection-class-table " + classTableSize + " (host=" + hostClassSize
+                + " libraries=" + libraryCount + ")");
+        out.accept(injection.summary());
+        for (String line : injection.ledgerLines()) {
+            out.accept(line);
+        }
+        for (HostRunner.Gap gap : injection.gaps()) {
+            out.accept(gap.line());
+        }
+    }
+
+    /** 接缝里的一步：可能是兜底引导，也可能是调 {@code Main}；两种都能以接缝拒绝收场。 */
+    @FunctionalInterface
+    interface Step {
+        void run() throws LaunchRefused;
+    }
+
+    /**
+     * 接缝的顺序本体——「解析参数之后、起游戏之前」的一切都在这里，按固定次序：
+     *
+     * <pre>
+     *   登记（台账 entrypoints deferred pending=N）→ ② 未装上时兜底点火并立刻核对
+     *   → 调 Main（② 在 Bootstrap.bootStrap() 的 RETURN 上点火，台账 entrypoints ran=N）→ 核对 pending==ran
+     * </pre>
+     *
+     * <p>包内可见是为了让夹具能不起游戏就验这个顺序：假 Main 是一段记录「轮到我时 ran 是几」的动作，
+     * 兜底那一步换成直接点火。顺序一旦被改写（例如先调 Main 再登记），探针与台账立刻对不上。
+     *
+     * @param hook            ② 的落地状态；{@code applied=true} 时点火发生在 Main 内部，这里不提前引导
+     * @param bootstrapIfAbsent ① 兜底：② 没装上时在 Main 之前补一次引导（本身就是点火，会打 ran=N）
+     * @param main            调用游戏主类的那一步
+     */
+    static void seamedRun(
+            List<UmIr.Mod> mods,
+            Map<String, ModClassLoader> modLoaders,
+            EntrypointInvoker invoker,
+            InjectionWiring.HookStatus hook,
+            Step bootstrapIfAbsent,
+            Step main,
+            Consumer<String> ledger)
+            throws LaunchRefused {
+        PendingEntrypoints pending = HostRunner.deferEntrypoints(mods, modLoaders, invoker, ledger);
+        try {
+            if (!hook.applied()) {
+                // Main 之前就点火：兜底引导本身就是那个触发点。点完立刻核对，别等 Main 跑完才发现没跑。
+                bootstrapIfAbsent.run();
+                requireEntrypointsRan(pending);
+            }
+            main.run();
+            // ② 的主路：Bootstrap.bootStrap() 的 RETURN 在 Main 内部触发。Main 返回时两个数必须相等。
+            requireEntrypointsRan(pending);
+        } finally {
+            // 登记簿只属于这一次加载：无论上面是跑完、拒绝还是 Main 抛出，都不留给下一次加载。
+            PendingEntrypoints.reset();
+        }
+    }
+
+    /**
+     * 核对台账：登记了几个入口点，就必须执行几个。
+     *
+     * <p>为什么是拒绝而不是日志：两行数字不相等时，玩家看到的是「模组装了却不生效」，而那两行挨着印在日志里、
+     * 谁也不看。证据必须写清 pending 与 ran 各是多少、差的是哪几条（登记项自己的类#方法），以及执行期失败
+     * 的首条码——让复查者不用回放就知道掉在哪。
+     */
+    private static void requireEntrypointsRan(PendingEntrypoints pending) throws LaunchRefused {
+        int deferred = pending.pendingCount();
+        int ran = pending.ranCount();
+        if (deferred == ran) {
+            return;
+        }
+        List<LoadRefusal> failures = pending.failures();
+        String evidence = "entrypoints pending=" + deferred + " ran=" + ran + " delta=" + (deferred - ran)
+                + " 未执行=" + String.join(",", pending.unexecuted())
+                + " 执行期失败=" + (failures.isEmpty()
+                        ? "无"
+                        : failures.size() + " 条，首条 " + failures.get(0).code()
+                                + " subject=" + failures.get(0).subject()
+                                + " detail=" + failures.get(0).detail());
+        throw new LaunchRefused(ENTRYPOINT_PENDING_MISMATCH, evidence, null);
+    }
+
+    /** 调游戏主类：抛出按 {@value #GAME_MAIN_THREW} 拒绝，带首帧；不可调用则是接缝自身的问题。 */
+    private static void invokeMain(Method main, List<String> gameArgs) throws LaunchRefused {
         try {
             main.invoke(null, (Object) gameArgs.toArray(new String[0]));
         } catch (InvocationTargetException thrown) {

@@ -1415,14 +1415,23 @@ public final class FabricConverter {
                         Refusals.MOD_METADATA_MISSING);
                 return;
             }
+            // 先取 SRG 投影表：它读不出来要归加载器缺陷，不能被下面这个「refmap 读不出来 = 制品缺陷」的
+            // catch 接走——我们的映射表坏了，不是这个模组写错了任何一行。
+            java.util.Optional<SrgMapping> srgMapping = SrgMapping.shared();
             try {
-                activeRefMap = RefMap.parse(jar.requireEntry(entry));
-                if (activeRefMap.mapsToSrgOnly()) {
+                activeRefMap = RefMap.parse(jar.requireEntry(entry), srgMapping);
+                // SRG 条目现在逐条走投影（{@link SrgMapping}）：投出来的变成官方名、由索引侧的投影接手，
+                // 投不出来的才留在这里，而且逐条点名——「整张表我们都不认」与「这 3 条在表里查不到」是两种债。
+                java.util.List<String> unprojected = activeRefMap.unprojectedSrg();
+                if (!unprojected.isEmpty()) {
                     unsupportedMetadataKey(
                             "mixinConfig.refmap-srg (" + configEntry + ")",
                             configEntry + "#/refmap",
-                            "refmap \"" + entry + "\" 把成员映射到 SRG 命名空间（m_…/f_…），"
-                            + "本加载器暂无 SRG↔intermediary 投影：这些选择器原样保留，不猜也不拒");
+                            "refmap \"" + entry + "\"（整表都是 SRG=" + activeRefMap.mapsToSrgOnly() + "）有 "
+                                    + unprojected.size()
+                                    + " 条成员映射落在 SRG、且 SRG→官方名映射表里查不到：" + unprojected
+                                    + "（映射表按 -Dunimute.srgMapping / UNIMUTE_SRG_MAPPING / libs/ / Forge 缓存取，"
+                                    + "拿不到时这几条就是全部条目）");
                 }
             } catch (java.io.IOException | RuntimeException unreadable) {
                 refuseModDefect(
@@ -1492,15 +1501,26 @@ public final class FabricConverter {
                         }
                     }
                     if (MemberNamespace.classify(member, List.of(packageName)) == MemberNamespace.SRG) {
-                        // SRG 名对 intermediary/mojmap 索引：这是成员级投影缺口，不是"成员确实不存在"。
-                        unmapped.add(new UmIr.UnmappedDeclaration(
-                                "mixinSelector.srg (" + configEntry + ")",
-                                classEntry,
-                                "选择器 \"" + member + "\" 属于 SRG 命名空间，本加载器尚未接入 SRG↔官方名的"
-                                        + "成员级投影，无法判定它是否存在于目标类"));
-                        continue;
+                        // 这里才到的 SRG 名是 refmap 那一步没投影出来的（最常见的是字段条目：refmap 里不带声明类，
+                        // 只能拿 @Mixin 的目标当 owner 再试一次）。投影成功就换成官方名继续承载，
+                        // 失败才记账并跳过——「我们投影不了」与「成员不存在」是两种结论，不许合并。
+                        String srgSelector = member;
+                        java.util.Optional<String> projected =
+                                SrgMapping.shared().flatMap(mapping -> mapping.projectMember(memberTarget, srgSelector));
+                        if (projected.isEmpty()) {
+                            unmapped.add(new UmIr.UnmappedDeclaration(
+                                    "mixinSelector.srg (" + member + ") (" + configEntry + ")",
+                                    classEntry,
+                                    "选择器 \"" + member + "\" 落在 SRG 命名空间，而 SRG→官方名映射表里查不到它"
+                                            + "（映射表按 -Dunimute.srgMapping / UNIMUTE_SRG_MAPPING / libs/ / "
+                                            + "Forge 的 gradle 缓存取）：这是我们的投影缺口，不是该成员不存在"));
+                            continue;
+                        }
+                        member = projected.get();
                     }
-                    if (MemberNamespace.unrecognizedShape(targetClass, member, packageName)) {
+                    // refmap 给出过映射的成员不算「认不出的形态」：那张表本身就是「这个成员存在于目标类」的证据，
+                    // 投影之后它已经是官方名，交给索引侧的官方名↔intermediary 投影，不再记我方债。
+                    if (mapped == null && MemberNamespace.unrecognizedShape(targetClass, member, packageName)) {
                         // 第三桶：MC 类 + 命名空间成员名 + refmap 无条目。我们认不出这个形态（我方债），
                         // 但它不是「成员不存在」——预检若拿它去查索引，查不到也证明不了不存在（索引缺接口/父类成员视图）。
                         // 反过来，intermediary 形（method_/field_）即使索引里查不到也**不在这里记账**：

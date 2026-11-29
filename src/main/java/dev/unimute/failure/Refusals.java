@@ -43,6 +43,22 @@ public final class Refusals {
     /** 注入点 / slice 端点用了我们不解释的 {@code @At} 形态（{@code @At("STORE")} 这类）。 */
     public static final String MIXIN_SLICE_UNSUPPORTED = "MIXIN_SLICE_UNSUPPORTED";
 
+    /**
+     * 必需依赖构成环（自依赖是长度为 1 的环）。
+     *
+     * <p>归 {@code MOD_DEFECT}：环是模组自己写出来的依赖形态，环上的 id 序列必须写进 detail，
+     * 否则玩家看到的是「加载卡住」，而不是「这两个模组互相依赖」。
+     */
+    public static final String DEPENDENCY_CYCLE = "DEPENDENCY_CYCLE";
+
+    /**
+     * 一件制品的 {@code provides} 声明了另一件制品的真实 modId。
+     *
+     * <p>归 {@code MOD_CONFLICT}：证据是两件制品（声明者与真名持有者），两边 id 与制品名都要进 detail。
+     * 这是「模组重名」那一类，不是我们的缺口——provides 是兼容声明，不是身份声明。
+     */
+    public static final String PROVIDES_IMPERSONATES = "PROVIDES_IMPERSONATES";
+
     private Refusals() {}
 
     public static LoadRefusal refuse(FailureClassifier.Draft draft) {

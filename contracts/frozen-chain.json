@@ -510,5 +510,25 @@
     "parentCommit" : "c06aa6ae1b241e51a2a0bf33bc0cf17a12b58786",
     "changed" : [ "src/test/java/dev/unimute/convert/NestedModulesTest.java", "src/test/java/dev/unimute/convert/RefMapClassRenameTest.java", "src/test/java/dev/unimute/depend/DependencyGraphTest.java", "src/test/java/dev/unimute/depend/DependencyGuardTest.java", "src/test/java/dev/unimute/depend/DependencyMappingTest.java", "src/test/java/dev/unimute/depend/ForgeVersionSemanticsTest.java" ],
     "reason" : "契约冻结重算：新增 4 项、变更 2 项、移除 0 项——L2 带进 src/test/java/dev/unimute/convert/RefMapClassRenameTest.java 等四条新用例；DependencyGraphTest 拆成「顺序无关」与「环依赖拒」两条判据，DependencyMappingTest 的数组范围断言改成可求值析取（不再是能力缺口），涉及 CLS-006"
+  }, {
+    "seq" : 52,
+    "version" : "1.2.79",
+    "manifestSha256" : "0090d6be23a3df77ad8fdaa0205eb48923786d7cc1e8e9bae744b2c0ada0b3c9",
+    "anchorSha256" : "c6ce161f3c04c8ccc271b9255a571118b1dd7eb493211e5318a5153ef8e9b9bc",
+    "previousEntrySha256" : "f51ec1d08d4a2d425321c38402fa90a418e37dd8fbb3084b6b010b7715678ba5",
+    "commit" : "2df904c88493a76bf35315a946c2e68f09f5de65",
+    "parentCommit" : "a1fa46639faab147e35b040fb806ead947ff1be3",
+    "changed" : [ "src/test/java/dev/unimute/preflight/host/RealHostIndexTest.java" ],
+    "reason" : "契约冻结重算：新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/preflight/host/RealHostIndexTest.java 的剩余缺失判据从 modloader 前缀放宽到客户端 jar 以外（curios 自己的类也是真实缺失），vanilla 归零那条断言不动，涉及 CLS-016"
+  }, {
+    "seq" : 53,
+    "version" : "1.2.80",
+    "manifestSha256" : "a89c2b5c10720c3a5fad135d6e84e169c973f9b7b834246d091d53864f60cc00",
+    "anchorSha256" : "a8e6007c2c4810bcb71c2bf42284e394b357a07db773321bef865be36e943451",
+    "previousEntrySha256" : "1a087cdd7eb1a5963e49aeedd7c4213b2712fc30065752b4efd974ebf6dc6a94",
+    "commit" : "2df904c88493a76bf35315a946c2e68f09f5de65",
+    "parentCommit" : "a1fa46639faab147e35b040fb806ead947ff1be3",
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCarryTest.java", "src/test/java/dev/unimute/failure/RefusalCycleAndImpersonationBucketTest.java" ],
+    "reason" : "契约冻结重算：新增 2 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/failure/CapabilityGapCarryTest.java 与 RefusalCycleAndImpersonationBucketTest.java（部分承载与两个新码的归类），涉及 CLS-006"
   } ]
 }

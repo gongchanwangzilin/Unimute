@@ -751,9 +751,19 @@ public final class NeoForgeConverter {
                         MIXIN_SPEC);
                 return Optional.empty();
             }
-            MixinClassReader.Declared declared = MemberAnnotations.enrich(
-                            SOURCE_LOADER, className, classEntry, jar.requireEntry(classEntry))
-                    .declared();
+            MemberAnnotations.Enrichment enrichment =
+                    MemberAnnotations.enrich(SOURCE_LOADER, className, classEntry, jar.requireEntry(classEntry));
+            MixinClassReader.Declared declared = enrichment.declared();
+            // 无描述符选择器的「名字 → 描述符」两步解析还没落地（rc14 的承载链路只在 ir 里排好了队，
+            // preflight/selector 的解析器尚未接上）。在那之前必须拒绝而不是猜：按方法名直接当目标成员，
+            // 等于把一个未验证的注入点放进去。这里把承载项重新写回未映射清单，恢复「要么完整要么拒绝」。
+            for (MemberAnnotations.CarriedSelector carried : enrichment.carried()) {
+                unmapped.add(new UmIr.UnmappedDeclaration(
+                        "injection-selector-without-descriptor",
+                        carried.origin().path() + "#" + carried.origin().pointer(),
+                        "选择器 \"" + carried.selector() + "\" 缺少方法描述符，两步解析（名字 → 描述符）尚未落地，"
+                                + "拒绝按方法名猜目标成员"));
+            }
             if (!declared.declaresMixinTargets()) {
                 unmapped.add(new UmIr.UnmappedDeclaration(
                         "mixin-class-without-target", classEntry, "@Mixin 未声明任何目标类，注入点不可判定"));

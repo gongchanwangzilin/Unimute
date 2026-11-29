@@ -2,6 +2,7 @@ package dev.unimute.ir;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.OptionalInt;
 
 /**
  * 中间表示 UMIR v1.0.0 的类型化模型。字段定义见 {@code schema/umir-v1.schema.json}，
@@ -318,6 +319,12 @@ public final class UmIr {
      *             {@code environment}」的交集——{@code mixins} 清单两侧、{@code client} 清单仅客户端、
      *             {@code server} 清单仅服务端；来源没有任何单侧声明时为 {@link Side#BOTH}。单侧类在别的
      *             宿主侧别上不生效，由预检逐类裁剪，与模组级 {@link Mod#side()} 是两层声明。
+     * @param priority {@code @Mixin(priority = N)} 的类级优先级；**没读到就是空，不填 1000**——
+     *             「没声明」与「声明了 1000」在上游是两个不同的事实，只是取值恰好相同，
+     *             用一个默认值把前者写成后者，现场就再也分不出「模组没写」与「我们没读」。
+     *             取生效值用 {@link #effectivePriority(UmIr.MixinConfig)}：类级 &gt; 配置 {@code mixinPriority}
+     *             &gt; {@link MixinConfig#DEFAULT_PRIORITY}。负数一律拒绝（上游用 -1 表示「用默认值」，
+     *             那是读注解的人该折掉的，到了 IR 说明填错了）。
      */
     public record MixinClass(
             String className,
@@ -326,7 +333,8 @@ public final class UmIr {
             List<InjectionTarget> injectionTargets,
             Origin origin,
             boolean optional,
-            List<String> shadowMembers) {
+            List<String> shadowMembers,
+            OptionalInt priority) {
         public MixinClass {
             requireText(className, "mixinClass.className");
             requireText(classEntry, "mixinClass.classEntry");
@@ -335,6 +343,41 @@ public final class UmIr {
             Objects.requireNonNull(origin, "mixinClass.origin");
             shadowMembers =
                     sortedKeys(Objects.requireNonNull(shadowMembers, "mixinClass.shadowMembers"), "mixinClass.shadowMembers");
+            Objects.requireNonNull(priority, "mixinClass.priority");
+            if (priority.isPresent() && priority.getAsInt() < 0) {
+                throw new IllegalArgumentException(
+                        "mixinClass.priority 不得为负（上游用 -1 表示「未声明」，读注解时该折成「空」而不是写进 IR）: "
+                                + priority.getAsInt());
+            }
+        }
+
+        /**
+         * 本类在某个配置下的生效优先级：类级注解 &gt; 配置 {@code mixinPriority} &gt; 上游缺省。
+         *
+         * <p>注入层与预检拿这个值判「谁先应用」与「同落点冲突谁赢」，不许各处自己写一遍三段式——
+         * 三段顺序写错的方向是静默的：错的顺序照样能跑，只是抢占结果与上游相反。
+         */
+        public int effectivePriority(MixinConfig config) {
+            Objects.requireNonNull(config, "config");
+            return priority.isPresent() ? priority.getAsInt() : config.mixinPriority();
+        }
+
+        /**
+         * 带 {@code @Pseudo}／{@code @Shadow} 声明、**不带类级优先级**的构造。
+         *
+         * <p>用它造出来的对象 {@code priority} 是空，交给 {@link #effectivePriority(UmIr.MixinConfig)} 回落；
+         * 读到了 {@code @Mixin(priority = N)} 的调用点必须改用带 {@code priority} 的那个构造，
+         * 否则「模组声明了 2000」会被当成「没声明」——这正是这条槽位要堵的静默丢失。
+         */
+        public MixinClass(
+                String className,
+                String classEntry,
+                Side side,
+                List<InjectionTarget> injectionTargets,
+                Origin origin,
+                boolean optional,
+                List<String> shadowMembers) {
+            this(className, classEntry, side, injectionTargets, origin, optional, shadowMembers, OptionalInt.empty());
         }
 
         /** 不带 {@code @Pseudo} 标记与 {@code @Shadow} 声明的便捷构造。 */
@@ -344,12 +387,12 @@ public final class UmIr {
                 Side side,
                 List<InjectionTarget> injectionTargets,
                 Origin origin) {
-            this(className, classEntry, side, injectionTargets, origin, false, List.of());
+            this(className, classEntry, side, injectionTargets, origin, false, List.of(), OptionalInt.empty());
         }
 
         /** 不带类级侧别声明的便捷构造：等价于 {@code side=BOTH}。 */
         public MixinClass(String className, String classEntry, List<InjectionTarget> injectionTargets, Origin origin) {
-            this(className, classEntry, Side.BOTH, injectionTargets, origin, false, List.of());
+            this(className, classEntry, Side.BOTH, injectionTargets, origin, false, List.of(), OptionalInt.empty());
         }
     }
 

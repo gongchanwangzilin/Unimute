@@ -106,8 +106,8 @@ final class SliceReader {
             return Optional.empty();
         }
         if (!ENDPOINT_KINDS.contains(kind.get())) {
-            sink.add(refuse(context, InjectionRejectionCode.SLICE_ENDPOINT_UNSUPPORTED,
-                    origin + "=" + kind.get() + " 不能作为区间端点；可用种类为 " + ENDPOINT_KINDS));
+            sink.add(refuse(context, InjectionRejectionCode.MIXIN_SLICE_UNSUPPORTED,
+                    origin + " 端点的种类是 " + kind.get() + "，不能作为区间边界；可用种类为 " + ENDPOINT_KINDS));
             return Optional.empty();
         }
         ArgAt.Specifier specifier = ArgAt.Specifier.DEFAULT;
@@ -121,8 +121,8 @@ final class SliceReader {
             specifier = parsed.get();
         }
         if (at.raw("shift").filter(raw -> raw instanceof AnnotationValue.Enumeration).isPresent()) {
-            sink.add(refuse(context, InjectionRejectionCode.SLICE_ENDPOINT_UNSUPPORTED,
-                    origin + " 带 shift：端点平移会让区间边界落在一条不属于该端点的指令上，"
+            sink.add(refuse(context, InjectionRejectionCode.MIXIN_SLICE_UNSUPPORTED,
+                    origin + " 端点带 shift：平移会让区间边界落在一条不属于该端点的指令上，"
                             + "本层不解释这种语义"));
             return Optional.empty();
         }

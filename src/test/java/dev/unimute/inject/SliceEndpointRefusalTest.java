@@ -42,7 +42,7 @@ class SliceEndpointRefusalTest {
                 "slice 端点不认时一条字节码都不许返回：" + outcome.transformedClasses().keySet());
         assertEquals(1, outcome.of(InjectionEngine.Status.REFUSED).size(), outcome.ledger().toString());
         InjectionEngine.LedgerEntry entry = outcome.of(InjectionEngine.Status.REFUSED).get(0);
-        assertEquals("SLICE_ENDPOINT_UNSUPPORTED", entry.code());
+        assertEquals("MIXIN_SLICE_UNSUPPORTED", entry.code());
         assertTrue(entry.detail().contains("STORE"), "拒绝理由必须点名是哪个端点、哪种 @At：" + entry.detail());
         assertFalse(outcome.complete(), "被拒绝的计划不许算完成");
         assertTrue(outcome.of(InjectionEngine.Status.APPLIED).isEmpty());

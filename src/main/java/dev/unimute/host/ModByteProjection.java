@@ -54,8 +54,10 @@ import org.objectweb.asm.commons.Remapper;
  * 这里的读法只有一条：<b>源命名空间必须是第一个</b>（{@code tiny 2 0 <源> intermediary}），目标命名空间必须是
  * {@code intermediary}。列序不对就带码拒——猜方向会把名字映射成另一套，而那种错不会在启动时表现出来。
  *
- * <p>多份表可用系统路径分隔符在一次给出（例如 {@code mojmap → intermediary} 与 {@code srg → intermediary}
- * 各一份）：成员名按给出的顺序依次查。
+ * <p>多份表可用系统路径分隔符在一次给出，并且**按角色分工**：投影表（目标 {@code intermediary}，
+ * 例如 {@code mojmap → intermediary} 与 {@code srg → intermediary}）参与模组类名/成员名投影，
+ * 顺序即查找顺序；拼写表（目标 {@code srg}，例如 {@code mojmap → srg}）**不参与投影**，
+ * 只在 {@code desc-srg} 那一格把描述符翻成 srg 拼写。角色由表头判定，认不出来就带码拒。
  */
 final class ModByteProjection {
 
@@ -82,6 +84,9 @@ final class ModByteProjection {
 
     private static final String INTERMEDIARY = "intermediary";
 
+    /** 拼写表的目标命名空间：只用来把描述符翻成 srg 拼写，不参与模组类名投影。 */
+    private static final String SRG = "srg";
+
     private static final String OFFICIAL_PREFIX = "net/minecraft/";
 
     private static final String INTERMEDIARY_PREFIX = "net/minecraft/class_";
@@ -103,14 +108,24 @@ final class ModByteProjection {
     /** 产出 SRG 成员行的那张表（可能为 {@code null}：没有 srg 表时第二格自然不命中）。 */
     private final HostNameMappings srgTable;
 
+    /**
+     * 拼写表（{@code 源 → srg}）：只用于把描述符翻成 srg 拼写。
+     *
+     * <p>它与 {@link #srgTable} 是两件事：{@code srgTable} 是投影表（{@code srg → intermediary}），
+     * 只覆盖「表里有类级行」的那些类；拼写表覆盖「官方名 → srg 名」这类翻译，
+     * 用在 srg 表缺类级行、而成员描述符仍需要 srg 拼写的时候。
+     */
+    private final HostNameMappings spellingTable;
+
     private final Map<String, byte[]> projected = new ConcurrentHashMap<>();
 
     private ModByteProjection(List<HostNameMappings> tables, Map<String, String> srgMethods,
-            Map<String, String> srgFields, HostNameMappings srgTable) {
+            Map<String, String> srgFields, HostNameMappings srgTable, HostNameMappings spellingTable) {
         this.tables = List.copyOf(tables);
         this.srgMethods = Map.copyOf(srgMethods);
         this.srgFields = Map.copyOf(srgFields);
         this.srgTable = srgTable;
+        this.spellingTable = spellingTable;
     }
 
     /**
@@ -155,7 +170,8 @@ final class ModByteProjection {
             classes += table.classCount();
             members += table.methodCount() + table.fieldCount();
         }
-        return "tables=" + tables.size() + " classes=" + classes + " members=" + members;
+        return "tables=" + tables.size() + " classes=" + classes + " members=" + members
+                + " spelling=" + (spellingTable == null ? "none" : "mojmap->srg");
     }
 
     private byte[] projectCached(byte[] classBytes, String binaryName, String modId) {
@@ -165,7 +181,9 @@ final class ModByteProjection {
     private byte[] projectBytes(byte[] classBytes, String binaryName, String modId) {
         ClassReader reader = new ClassReader(classBytes);
         ClassWriter writer = new ClassWriter(0);
-        reader.accept(new ClassRemapper(writer, new OfficialNames(tables, srgMethods, srgFields, srgTable)), 0);
+        reader.accept(
+                new ClassRemapper(writer, new OfficialNames(tables, srgMethods, srgFields, srgTable, spellingTable)),
+                0);
         byte[] projectedBytes = writer.toByteArray();
         // 投影之后再问一次「还有没有**本该被换掉**的名字」——判据是查表，不是包名前缀：
         // 表里没有类级行的名字（例如 net/minecraft/server/MinecraftServer）本来就该保留原名，
@@ -196,6 +214,31 @@ final class ModByteProjection {
     /** 一次加载的结果：表可用、或不可用且带上理由（两个状态在类型上分开，不用 null 兼表两意）。 */
     private record Loaded(Optional<ModByteProjection> projection, String detail) {}
 
+    /**
+     * 一份表在本次启动里的**角色**。两个角色的用法完全不同，混起来就是静默投到错的命名空间。
+     *
+     * <p>为什么必须分成两种而不是「只要能查就行」：投影表回答「模组类名该改成什么」，目标必须是
+     * {@code intermediary}；拼写表只回答「同一个描述符在 srg 里怎么写」，目标是 {@code srg}。
+     * 把一张 {@code mojmap -> srg} 的表当投影表用，模组的 {@code net.minecraft.client.Minecraft}
+     * 会被改成 srg 拼写，而运行期宿主里的类名是 intermediary——于是每一处引用都解析不到，
+     * 报错文本还指向模组。
+     */
+    private enum Role {
+        /** 投影表：源 -> intermediary，参与模组类名与成员名投影。 */
+        PROJECTION("投影"),
+        /** 拼写表：源 -> srg，只用于把描述符翻成 srg 拼写，不参与投影。 */
+        SPELLING("拼写");
+
+        private final String chinese;
+
+        Role(String chinese) {
+            this.chinese = chinese;
+        }
+    }
+
+    /** 一张表文件的读法结论：路径、角色、解析好的表。表头认不出角色时不会有这个对象（那时直接拒）。 */
+    private record TableFile(Path path, Role role, HostNameMappings table) {}
+
     private static Loaded load() {
         String setting = setting();
         if (setting.isBlank()) {
@@ -203,6 +246,7 @@ final class ModByteProjection {
                     + SETTING_ENVIRONMENT + " 都没有给");
         }
         List<HostNameMappings> tables = new ArrayList<>();
+        List<HostNameMappings> spelling = new ArrayList<>();
         List<String> sources = new ArrayList<>();
         for (String piece : setting.split(java.util.regex.Pattern.quote(java.io.File.pathSeparator))) {
             if (piece.isBlank()) {
@@ -210,8 +254,13 @@ final class ModByteProjection {
             }
             Path path = Path.of(piece);
             requireReadable(path);
-            sources.add(piece);
-            tables.add(parseTable(requireSourceFirst(path)));
+            TableFile file = requireHeader(path);
+            sources.add(piece + "(" + file.role().chinese + ")");
+            if (file.role() == Role.PROJECTION) {
+                tables.add(file.table());
+            } else {
+                spelling.add(file.table());
+            }
         }
         if (tables.isEmpty()) {
             throw new ModClassLoader.HostFailureException(HostFailure.refuseLoaderGap(
@@ -219,8 +268,12 @@ final class ModByteProjection {
                     MOD_MAPPINGS_ABSENT,
                     CLAUSE,
                     "host",
-                    "mod 映射表位置是 " + setting + "，但按 "
-                            + java.io.File.pathSeparator + " 切开后没有任何一项（两个分隔符之间是空的）"));
+                    spelling.isEmpty()
+                            ? "mod 映射表位置是 " + setting + "，但按 "
+                                    + java.io.File.pathSeparator + " 切开后没有任何一项（两个分隔符之间是空的）"
+                            : "mod 映射表位置是 " + setting + "，但里面一张投影表都没有（目标是 "
+                                    + INTERMEDIARY + " 的那种）；只有拼写表时无法把模组类名投到 "
+                                    + INTERMEDIARY + "，硬加载会让每一处引用都解析不到"));
         }
         Map<String, String> srgMethods = new HashMap<>();
         Map<String, String> srgFields = new HashMap<>();
@@ -240,7 +293,8 @@ final class ModByteProjection {
                 }
             }
         }
-        ModByteProjection projection = new ModByteProjection(tables, srgMethods, srgFields, srgTable);
+        ModByteProjection projection = new ModByteProjection(tables, srgMethods, srgFields, srgTable,
+                spelling.isEmpty() ? null : spelling.get(0));
         System.out.println("mod-mappings loaded files=" + sources.size() + " " + projection.describe()
                 + " sources=" + String.join(",", sources));
         return new Loaded(Optional.of(projection), "");
@@ -286,7 +340,7 @@ final class ModByteProjection {
      * <p>为什么只认列序而不自己反转方向：反转要重写整张表（成员描述符是官方写法，反向查会拿错描述符去匹配），
      * 那是第二个产出方，不是消费方该做的事。列序不对就带码拒，并在消息里写清我们期望的头。
      */
-    private static Path requireSourceFirst(Path path) {
+    private static TableFile requireHeader(Path path) {
         List<String> lines;
         try {
             lines = Files.readAllLines(path, StandardCharsets.UTF_8);
@@ -300,29 +354,32 @@ final class ModByteProjection {
         }
         String header = lines.isEmpty() ? "" : lines.get(0);
         String[] namespaces = header.split("\t");
-        boolean tinyV2 = namespaces.length >= 4 && TINY_HEADER.equals(namespaces[0]) && TINY_VERSION.equals(namespaces[1]);
-        boolean sourceFirst = tinyV2 && !INTERMEDIARY.equals(namespaces[3]);
-        boolean hasIntermediary = tinyV2 && indexOf(namespaces, INTERMEDIARY) >= 4;
-        if (!sourceFirst || !hasIntermediary) {
+        boolean tinyV2 = namespaces.length >= 5 && TINY_HEADER.equals(namespaces[0])
+                && TINY_VERSION.equals(namespaces[1]);
+        String source = tinyV2 ? namespaces[3] : "";
+        String target = tinyV2 ? namespaces[4] : "";
+        // 源在第 3 个字段、目标在第 4 个（tiny 2 的表头是 `tiny 2 0 <源> <目标>`）。方向读错了会把名字
+        // 映射成另一套，而那种错启动时不表现——所以只认这两种写法，别的一律拒。
+        Optional<Role> role = tinyV2 && !source.equals(target)
+                ? (INTERMEDIARY.equals(target) ? Optional.of(Role.PROJECTION)
+                        : SRG.equals(target) ? Optional.of(Role.SPELLING) : Optional.empty())
+                : Optional.empty();
+        if (role.isEmpty()) {
+            // 拒绝的措辞要回答三件读的人一定会问的事：这一张、被当成哪种角色、期望的表头是什么。
             throw new ModClassLoader.HostFailureException(HostFailure.refuseLoaderGap(
                     COMPONENT,
                     MOD_MAPPINGS_ABSENT,
                     CLAUSE,
                     "host",
-                    "mod 映射表的命名空间不对：" + path + " 的表头是 " + header.replace('\t', '|')
-                            + "，我们只认 tiny 2 且形如 " + TINY_HEADER + "\t" + TINY_VERSION
-                            + "\t0\t<官方或 SRG 命名空间>\t" + INTERMEDIARY + "（源必须在第一列）"));
+                    "mod 映射表的角色认不出来：" + path + " 的表头是 " + header.replace('\t', '|')
+                            + "，解析成 源=" + (source.isEmpty() ? "?" : source)
+                            + " 目标=" + (target.isEmpty() ? "?" : target)
+                            + "。我们认两种角色——投影表（目标必须是 " + INTERMEDIARY + "，形如 "
+                            + TINY_HEADER + "\t" + TINY_VERSION + "\t0\tmojmap\t" + INTERMEDIARY
+                            + " 或 …\t" + SRG + "\t" + INTERMEDIARY + "），拼写表（目标必须是 " + SRG
+                            + "，形如 …\tmojmap\t" + SRG + "，只用于 desc-srg 那一格）"));
         }
-        return path;
-    }
-
-    private static int indexOf(String[] values, String wanted) {
-        for (int index = 0; index < values.length; index++) {
-            if (wanted.equals(values[index])) {
-                return index;
-            }
-        }
-        return -1;
+        return new TableFile(path, role.get(), parseTable(path));
     }
 
     // ---- 名字判据 ----
@@ -435,6 +492,9 @@ final class ModByteProjection {
 
         private final HostNameMappings srgTable;
 
+        /** 拼写表（{@code 源 → srg}）：srg 投影表缺这条类级行时，用它补 srg 拼写。 */
+        private final HostNameMappings spellingTable;
+
         /**
          * 把描述符里的类名换成 srg 拼写的映射器：先按 mojmap→intermediary 表翻一格，再用 srg 表的逆映射翻到 srg。
          * L3 把成员行描述符写回源（srg）命名空间之后，查值必须能到这个命名空间，否则新表上必然 0 命中。
@@ -447,27 +507,44 @@ final class ModByteProjection {
         };
 
         private OfficialNames(List<HostNameMappings> tables, Map<String, String> srgMethods,
-                Map<String, String> srgFields, HostNameMappings srgTable) {
+                Map<String, String> srgFields, HostNameMappings srgTable, HostNameMappings spellingTable) {
             this.tables = tables;
             this.srgMethods = srgMethods;
             this.srgFields = srgFields;
             this.srgTable = srgTable;
+            this.spellingTable = spellingTable;
         }
 
-        /** 一个内部名 → srg 拼写；翻不出来就原样返回（查不中会被 miss 那行如实记下）。 */
+        /**
+         * 一个内部名 → srg 拼写；翻不出来就原样返回（查不中会被 miss 那行如实记下）。
+         *
+         * <p>两条路，按确定性排序：
+         * <ol>
+         *   <li>srg 投影表（{@code srg → intermediary}）的逆映射——表里有这条类级行时它最直接；</li>
+         *   <li>拼写表（{@code mojmap → srg}）：先把 intermediary 翻回官方名（投影表逆映射），
+         *       再按拼写表翻成 srg。只在第一条落空时用，因为它多一跳、多一个可能查不中的地方。</li>
+         * </ol>
+         */
         private String srgTypeOf(String internalName) {
-            if (srgTable == null) {
-                return internalName;
-            }
-            String intermediary = internalName;
-            for (HostNameMappings table : tables) {
-                String mapped = table.classNameOrSame(internalName);
-                if (!mapped.equals(internalName)) {
-                    intermediary = mapped;
-                    break;
+            if (srgTable != null) {
+                String direct = srgTable.sourceClassNameOrSame(internalName);
+                if (!direct.equals(internalName)) {
+                    return direct;
                 }
             }
-            return srgTable.sourceClassNameOrSame(intermediary);
+            if (spellingTable == null) {
+                return internalName;
+            }
+            for (HostNameMappings table : tables) {
+                String official = table.sourceClassNameOrSame(internalName);
+                if (!official.equals(internalName)) {
+                    String srg = spellingTable.classNameOrSame(official);
+                    if (!srg.equals(official)) {
+                        return srg;
+                    }
+                }
+            }
+            return internalName;
         }
 
         @Override

@@ -23,15 +23,18 @@ import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 
 /**
- * 标题屏按钮的两条判据，一条是能力、一条是**原则**。
+ * 标题屏按钮的**失败路径**：这是一条原则，不只是这个按钮的 bug。
  *
- * <p>能力：{@code addDrawableChild}（{@code method_37063}）声明在 {@code class_437}（Screen）上，
- * {@code class_442}（TitleScreen）自己不声明。按请求类精确匹配优先、再沿父类链找——先看父类会把
- * 子类的覆写漏掉，也会让成员的归属判断跟着反过来。
+ * <p>我们自己的注入处理器内部任何异常都要就地接住、落一条带码的缺口，然后返回，让
+ * {@code TitleScreen.init} 正常结束。玩家的窗口已经起来了，宁可少一个按钮，也要让游戏进得去；
+ * 但缺口必须响亮——码、缺的是哪个成员、首帧、以及「游戏继续」这句人话，一样都不许省。
  *
- * <p>原则：我们自己的注入处理器内部任何异常都要就地接住、落一条带码的缺口，然后返回，让
- * {@code TitleScreen.init} 正常结束。玩家宁可少一个按钮，也不能因为一个 UI 钩子建不起来就进不了游戏。
- * 两条一起断言：只有「能装上」那条，接住的判据就可能是「什么都不做也算对」。
+ * <p><b>这里不断言几何</b>：按钮落在哪一格是设计，设计由 {@code ModsButtonSplitAnchorTest} 覆盖
+ * （「第三行与原版那格平分」）。把几何写进失败路径用例，设计一改这条用例就红，红得像能力坏了。
+ *
+ * <p>夹具照真实形态搭：屏幕（{@code class_437}）上<b>没有</b> {@code method_37063}
+ * （{@code addDrawableChild}），子控件接口 {@code class_364} 在——于是失败点正好落在「成员缺失」，
+ * 而不是「连接口都加载不了」。
  */
 class ModsButtonFailureTest {
 
@@ -40,6 +43,7 @@ class ModsButtonFailureTest {
     private static final String TITLE = "net.minecraft.class_442";
     private static final String TEXT = "net.minecraft.class_2561";
     private static final String BUTTON = "net.minecraft.class_4185";
+    private static final String ELEMENT = "net.minecraft.class_364";
     private static final String BUILDER = "net.minecraft.class_4185$class_4242";
     private static final String PRESS_ACTION = "net.minecraft.class_4185$class_4241";
 
@@ -49,39 +53,27 @@ class ModsButtonFailureTest {
         HostLoaderHandle.reset();
     }
 
-    /** 正向：{@code method_37063} 只在父类（Screen）上有，按钮照样要装上，并打出落点那一行。 */
+    /** 反向：屏幕不声明 {@code method_37063}——按钮建不起来，处理器必须就地接住并留下可查的证据。 */
     @Test
-    void addChildIsResolvedOnTheScreenSuperclass(@TempDir Path directory) throws Exception {
-        String stdout = install(directory, true);
-
-        assertTrue(stdout.contains("unimute ui button x=8 y="),
-                "父类上的 addDrawableChild 必须被解析到，按钮要真的装上: " + stdout);
-        assertTrue(stdout.contains("unimute ui report button x=134 y="), "第二个入口也要装上: " + stdout);
-        assertEquals(List.of(), HostBridge.gaps(), "装上了就不该有缺口: " + HostBridge.gaps());
-    }
-
-    /**
-     * 反向（原则）：继承了 {@code Screen} 却没有 {@code method_37063}——按钮建不起来。
-     * 注入处理器必须就地接住：不抛、落一条码、打一行，游戏照常继续。
-     */
-    @Test
-    void failedButtonBuildIsRecordedAndDoesNotEscape(@TempDir Path directory) throws Exception {
-        String stdout = install(directory, false);
+    void addChildAbsentIsRecordedWithTheMemberNameAndDoesNotEscape(@TempDir Path directory) throws Exception {
+        String stdout = install(directory);
 
         assertTrue(stdout.contains(ModsButton.BUILD_FAILED),
                 "缺口必须有一行码打到 stdout，玩家/我们才知道界面上少了什么: " + stdout);
+        assertTrue(stdout.contains("method_37063"),
+                "缺口要点名缺的是哪个成员，否则读的人不知道差的是 addDrawableChild: " + stdout);
+        assertTrue(stdout.contains("首帧"),
+                "缺口要带首帧，否则排查只能从「按钮没出现」倒推: " + stdout);
         assertTrue(stdout.contains("游戏继续"),
                 "人话里要说明这次不致命，否则读的人会以为游戏坏了: " + stdout);
-        assertEquals(1, HostBridge.gaps().size(), "缺口要进台账: " + HostBridge.gaps());
+        assertEquals(1, HostBridge.gaps().size(), "缺口要进台账，且只有一条: " + HostBridge.gaps());
         assertTrue(HostBridge.gaps().get(0).startsWith(ModsButton.BUILD_FAILED),
                 "台账条目要以码开头: " + HostBridge.gaps());
-        assertTrue(HostBridge.gaps().get(0).contains("method_37063"),
-                "缺口要点名缺的是哪个成员: " + HostBridge.gaps());
     }
 
     /** 把夹具装进宿主加载器后调 {@link ModsButton#install()}，返回它打到 stdout 的内容。 */
-    private static String install(Path directory, boolean screenDeclaresAddChild) throws Exception {
-        Path jar = fixture(directory, screenDeclaresAddChild);
+    private static String install(Path directory) throws Exception {
+        Path jar = fixture(directory);
         try (URLClassLoader loader = new URLClassLoader(new URL[] {jar.toUri().toURL()},
                 ModsButtonFailureTest.class.getClassLoader())) {
             HostLoaderHandle.set(loader);
@@ -97,14 +89,15 @@ class ModsButtonFailureTest {
         }
     }
 
-    private static Path fixture(Path directory, boolean screenDeclaresAddChild) throws IOException {
+    private static Path fixture(Path directory) throws IOException {
         Path jar = directory.resolve("fake-client.jar");
         try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(jar))) {
             write(out, PRESS_ACTION, pressAction());
             write(out, TEXT, text());
             write(out, BUTTON, button());
             write(out, BUILDER, builder());
-            write(out, SCREEN, screen(screenDeclaresAddChild));
+            write(out, ELEMENT, element());
+            write(out, SCREEN, screen());
             write(out, TITLE, title());
             write(out, CLIENT, client());
         }
@@ -135,6 +128,15 @@ class ModsButtonFailureTest {
                 PRESS_ACTION.replace('.', '/'), null, "java/lang/Object", null);
         writer.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT, "onPress", "(Ljava/lang/Object;)V", null, null)
                 .visitEnd();
+        writer.visitEnd();
+        return writer.toByteArray();
+    }
+
+    /** 子控件接口（{@code class_364}）：空接口就够，它只用于参数/返回类型擦除后的名字。 */
+    private static byte[] element() {
+        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_INTERFACE | Opcodes.ACC_ABSTRACT,
+                ELEMENT.replace('.', '/'), null, "java/lang/Object", null);
         writer.visitEnd();
         return writer.toByteArray();
     }
@@ -220,8 +222,8 @@ class ModsButtonFailureTest {
         return emptyCtor(writer, BUILDER);
     }
 
-    /** 屏幕基类：高度字段 +（可选）{@code method_37063}。 */
-    private static byte[] screen(boolean declaresAddChild) {
+    /** 屏幕基类：高度字段（固定带要靠它算底边），**不声明** {@code method_37063}。 */
+    private static byte[] screen() {
         ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
         writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, SCREEN.replace('.', '/'), null, "java/lang/Object", null);
         writer.visitField(Opcodes.ACC_PUBLIC, "field_22790", "I", null, null).visitEnd();
@@ -235,20 +237,11 @@ class ModsButtonFailureTest {
         ctor.visitInsn(Opcodes.RETURN);
         ctor.visitMaxs(0, 0);
         ctor.visitEnd();
-        if (declaresAddChild) {
-            MethodVisitor add = writer.visitMethod(Opcodes.ACC_PUBLIC, "method_37063",
-                    "(Ljava/lang/Object;)Ljava/lang/Object;", null, null);
-            add.visitCode();
-            add.visitVarInsn(Opcodes.ALOAD, 1);
-            add.visitInsn(Opcodes.ARETURN);
-            add.visitMaxs(0, 0);
-            add.visitEnd();
-        }
         writer.visitEnd();
         return writer.toByteArray();
     }
 
-    /** 标题屏：继承屏幕基类，自己**不声明** addDrawableChild（与真实的 class_442 一致）。 */
+    /** 标题屏：继承屏幕基类，自己也不声明 {@code addDrawableChild}（与真实的 class_442 一致）。 */
     private static byte[] title() {
         ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
         writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, TITLE.replace('.', '/'), null, SCREEN.replace('.', '/'), null);

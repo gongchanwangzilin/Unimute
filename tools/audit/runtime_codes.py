@@ -41,7 +41,8 @@ DEFAULT_JAVA = ("D:/Minecraft/meta/java_versions/"
 def run_one(java, classpath, root, host, jar, timeout):
     """跑一件制品，返回退出码、判决行、拒绝码与 stderr 形态。"""
     proc = subprocess.run(
-        [java, "-Xmx3g", "-Dfile.encoding=UTF-8", f"-Dunimute.repoRoot={root}",
+        [java, "-Xmx3g", "-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8",
+         "-Dstderr.encoding=UTF-8", f"-Dunimute.repoRoot={root}",
          "-cp", classpath, "dev.unimute.host.LoaderMain", host, jar],
         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
     codes, kinds, clauses = [], [], set()

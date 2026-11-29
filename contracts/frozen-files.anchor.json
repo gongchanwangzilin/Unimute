@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "0f368ca76a2c1a0b3bbd6b5bbdbd0e6eff581ca87e1039c0e3273db604591b0c",
+  "sha256" : "17c40e1d1c91c5ce8a4895033fc6340088517cd870667d8caf3c60abe031c2e6",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "CLS-006 归档：新增 1 项、变更 1 项、移除 0 项——新增 src/test/java/dev/unimute/failure/CapabilityGapTest.java（缺口台账条目的自检）；变更 src/test/java/dev/unimute/convert/SourceJarLimitsTest.java（补回 CLS-027 缺的两个执行器：8 MiB 压缩比地板豁免与平铺 jar 的 256 MiB 总量预算）。",
-  "chainVersion" : "1.2.50"
+  "lastChangeReason" : "CLS-006 归档：新增 2 项、变更 0 项、移除 0 项——合并 L3（layer/L3-host-index @ 56de0a1）：新增 src/test/java/dev/unimute/ir/UmIrFieldSlotsTest.java（五个 UMIR 字段槽位落地与排序去重自检）与 src/test/java/dev/unimute/preflight/selector/SelectorWildcardTest.java（通配选择器解析）；ir 与 preflight 产品代码不在冻结清单管辖。",
+  "chainVersion" : "1.2.51"
 }

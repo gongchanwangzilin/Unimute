@@ -257,6 +257,9 @@ public sealed interface TargetVersion {
             case Mismatch mismatch -> "目标版本不匹配：" + mismatch.detail();
             case Undeclared undeclared -> "目标版本未声明：" + undeclared.detail();
             case Unparseable unparseable -> "MC 版本范围语法不合法：" + unparseable.raw();
+            // 接口里还有两个非子类型的成员（LoaderVersion / Inferred，只服务 fromLoader），
+            // 静态检查按嵌套类型把 sealed 的叶子数多了出来；这里的 default 只接住「不可能是结论的类型」。
+            default -> throw new IllegalStateException("不是 TargetVersion 的结论类型: " + verdict.getClass().getName());
         };
     }
 

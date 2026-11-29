@@ -943,14 +943,15 @@ public final class FabricConverter {
          * 槽位与 {@code InjectionEngine.apply(..., requiredCount)} 都已就位，按主导者 2026-11-29 的决定退役。
          */
         private int resolveRequiredCount(com.fasterxml.jackson.databind.JsonNode config, String configEntry) {
-            com.fasterxml.jackson.databind.JsonNode injectors = config.get("injectors");
-            if (injectors == null || !injectors.isObject()) {
-                return 0;
-            }
-            com.fasterxml.jackson.databind.JsonNode declared = injectors.get("defaultRequire");
-            if (declared == null) {
-                return 0;
-            }
+            return java.util.Optional.ofNullable(config.get("injectors"))
+                    .filter(com.fasterxml.jackson.databind.JsonNode::isObject)
+                    .map(injectors -> injectors.get("defaultRequire"))
+                    .map(declared -> requireCountOf(declared, configEntry))
+                    .orElse(0);
+        }
+
+        /** 读出来的计数要求：非整数是配置写坏（拒绝并点名键），负数按上游「用默认值」折成 0。 */
+        private int requireCountOf(com.fasterxml.jackson.databind.JsonNode declared, String configEntry) {
             if (!declared.isIntegralNumber()) {
                     refuseModDefect(
                             "Mixin 配置 " + configEntry + " 的 injectors.defaultRequire 必须是整数",

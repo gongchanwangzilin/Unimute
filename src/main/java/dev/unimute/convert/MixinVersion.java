@@ -30,12 +30,7 @@ public final class MixinVersion {
      * @return {@link Optional#empty()} 表示版本串解析不出来（缺段、非数字、空串之外的怪串）
      */
     public static Optional<Boolean> exceedsImplemented(String declared) {
-        Optional<int[]> left = parse(declared);
-        Optional<int[]> right = parse(IMPLEMENTED);
-        if (left.isEmpty() || right.isEmpty()) {
-            return Optional.empty();
-        }
-        return Optional.of(compare(left.get(), right.get()) > 0);
+        return parse(declared).flatMap(left -> parse(IMPLEMENTED).map(right -> compare(left, right) > 0));
     }
 
     /**
@@ -45,14 +40,9 @@ public final class MixinVersion {
      */
     public static OptionalInt compatibilityLevel(String declared) {
         String prefix = "JAVA_";
-        if (!declared.startsWith(prefix)) {
-            return OptionalInt.empty();
-        }
-        try {
-            return OptionalInt.of(Integer.parseInt(declared.substring(prefix.length())));
-        } catch (NumberFormatException notANumber) {
-            return OptionalInt.empty();
-        }
+        String digits = declared.startsWith(prefix) ? declared.substring(prefix.length()) : "";
+        boolean numeric = !digits.isEmpty() && digits.length() <= 9 && digits.chars().allMatch(Character::isDigit);
+        return numeric ? OptionalInt.of(Integer.parseInt(digits)) : OptionalInt.empty();
     }
 
     /** 该级别高于我们的目标级别：上游按它约束字节码，我们不施加。 */
@@ -63,14 +53,13 @@ public final class MixinVersion {
     private static Optional<int[]> parse(String version) {
         String[] parts = version.trim().split("\\.");
         int[] numbers = new int[parts.length];
-        for (int i = 0; i < parts.length; i++) {
+        boolean valid = parts.length > 0;
+        for (int i = 0; i < parts.length && valid; i++) {
             String digits = parts[i].replaceAll("[^0-9].*$", "");
-            if (digits.isEmpty()) {
-                return Optional.empty();
-            }
-            numbers[i] = Integer.parseInt(digits);
+            valid = !digits.isEmpty() && digits.length() <= 9;
+            numbers[i] = valid ? Integer.parseInt(digits) : 0;
         }
-        return Optional.of(numbers);
+        return valid ? Optional.of(numbers) : Optional.empty();
     }
 
     private static int compare(int[] left, int[] right) {

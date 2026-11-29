@@ -1222,5 +1222,15 @@
     "parentCommit" : "afebcec1c65f6bbea1bde8f007164711ae764536",
     "changed" : [ "src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java" ],
     "reason" : "新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java（SC008 两个方向：第二个失败汇命中、认得的汇与带分支的打印器不报）；依据 CLS-002"
+  }, {
+    "seq" : 122,
+    "version" : "1.2.149",
+    "manifestSha256" : "78b8f31f185f130607497747cdb819592a65fb91b2dd4b2c278f2161c1c09d30",
+    "anchorSha256" : "cfff184286d3b5f2059943b12307a0d2fdc5915ac3baa35b0b5203a63c8b27ab",
+    "previousEntrySha256" : "fa2d1c968359d697cc7d5c1145a861743f63f5bdde888a8623508f17cda852bd",
+    "commit" : "0bb905d5e92063d8841f3c167bd26d5f098a012f",
+    "parentCommit" : "f8d9f3fbdb88f2dd458ce69ff74a7b9383f669cd",
+    "changed" : [ "build.gradle", "src/test/java/dev/unimute/boot/ui/WindowTitleLogPolicyTest.java" ],
+    "reason" : "新增 1 项、变更 1 项、移除 0 项——新增 src/test/java/dev/unimute/boot/ui/WindowTitleLogPolicyTest.java（标题日志策略：首次带因、状态变化才打、收尾一行）；变更 build.gradle（version 0.1.0-round1 → 0.1.0，版本串唯一来源收在 CommandPlanner.LAUNCHER_VERSION）；依据 CLS-005"
   } ]
 }

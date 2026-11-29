@@ -238,6 +238,14 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         return libraryJarCount;
     }
 
+    /**
+     * 接口那一侧的库 jar 数。<b>{@code -1} 只表示「接口无法表达缺席」，不是事实值。</b>
+     *
+     * <p>任何消费方要判「0 个库」还是「不知道」，<b>必须</b>用 {@link #libraryJarCountExact()}：
+     * 拿这里的 {@code -1} 与 {@code 0} 去比大小、去算比例、去写进报表，都会把一个不存在的数当成事实——
+     * 那是「用一个魔法数表达缺席」，与「不许把未实现伪装成事实」只差一步。这条写在这里，
+     * 是为了让下一个想用 {@code -1} 的人先看到这句话。
+     */
     @Override
     public int libraryJarCount() {
         return libraryJarCount.orElse(-1);

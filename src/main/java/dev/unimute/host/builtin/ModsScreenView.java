@@ -30,7 +30,8 @@ public final class ModsScreenView extends class_437 {
     @Override
     public void method_25394(class_332 graphics, int mouseX, int mouseY, float delta) {
         super.method_25394(graphics, mouseX, mouseY, delta);
-        ModsScreen.render(this, graphics);
+        // 鼠标坐标要传下去：行内被省略的标签靠悬停把全文摊开，没有坐标就没有那条路。
+        ModsScreen.render(this, graphics, mouseX, mouseY);
     }
 
     @Override

@@ -230,5 +230,15 @@
     "parentCommit" : "ea404a4bcfe72a8d72df94c002ffd6eba4d11a17",
     "changed" : [ "src/test/java/dev/unimute/convert/SourceJarLimitsTest.java", "src/test/java/dev/unimute/failure/CapabilityGapTest.java" ],
     "reason" : "CLS-006 归档：新增 1 项、变更 1 项、移除 0 项——新增 src/test/java/dev/unimute/failure/CapabilityGapTest.java（缺口台账条目的自检）；变更 src/test/java/dev/unimute/convert/SourceJarLimitsTest.java（补回 CLS-027 缺的两个执行器：8 MiB 压缩比地板豁免与平铺 jar 的 256 MiB 总量预算）。"
+  }, {
+    "seq" : 24,
+    "version" : "1.2.51",
+    "manifestSha256" : "17c40e1d1c91c5ce8a4895033fc6340088517cd870667d8caf3c60abe031c2e6",
+    "anchorSha256" : "ccb4ee3b89952b9dd1860f45074adfef1ca9a90f12e6e5edeb4a62a293a20ed5",
+    "previousEntrySha256" : "b813421673a9978decdff81df8ce466f4d3d467fd5fa57a66b5714d55960c3bd",
+    "commit" : "a879f695ba1aa1c353555400c6380403b4c4be64",
+    "parentCommit" : "1e39d68798e7a788df4ec1c825c3135e022141ac",
+    "changed" : [ "src/test/java/dev/unimute/ir/UmIrFieldSlotsTest.java", "src/test/java/dev/unimute/preflight/selector/SelectorWildcardTest.java" ],
+    "reason" : "CLS-006 归档：新增 2 项、变更 0 项、移除 0 项——合并 L3（layer/L3-host-index @ 56de0a1）：新增 src/test/java/dev/unimute/ir/UmIrFieldSlotsTest.java（五个 UMIR 字段槽位落地与排序去重自检）与 src/test/java/dev/unimute/preflight/selector/SelectorWildcardTest.java（通配选择器解析）；ir 与 preflight 产品代码不在冻结清单管辖。"
   } ]
 }

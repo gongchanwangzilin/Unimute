@@ -43,7 +43,9 @@ public final class SelectorResolver {
         /** 方法名在宿主里对应多个参数形态：不猜，列出候选让模组侧补描述符。 */
         SELECTOR_AMBIGUOUS,
         /** 方法名在已探查的宿主层级里一个候选都没有。 */
-        SELECTOR_UNRESOLVED;
+        SELECTOR_UNRESOLVED,
+        /** 前缀通配形态（{@code name*}）：合法但不做前缀匹配，需要模组侧给出精确成员。 */
+        SELECTOR_WILDCARD_UNSUPPORTED;
 
         public String text() {
             return name();
@@ -64,6 +66,15 @@ public final class SelectorResolver {
 
         /** {@code /pattern/} 形态的正则选择器：v1 不解释。 */
         record Regex(String pattern) implements Parsed {}
+
+        /**
+         * {@code name*} 形态的前缀通配选择器：Mixin 自己支持，v1 不做前缀匹配。
+         *
+         * <p>它与「畸形」是两件事：通配是<b>合法形态但我们不解释</b>，畸形是<b>形态本身不成立</b>。
+         * 压在一起会让模组侧收到「你写错了」的错误归因——真实制品里 {@code method_18099*}、
+         * {@code <init>*} 都是这个形态。
+         */
+        record Wildcard(String prefix) implements Parsed {}
 
         /** 语法不成立（空串、含空白、括号不闭合等）。 */
         record Malformed(String text) implements Parsed {}
@@ -97,6 +108,22 @@ public final class SelectorResolver {
             public String detail() {
                 return "选择器 \"" + name + "\" 在宿主里有 " + candidates.size() + " 个同名候选取法（参数形态不同）: "
                         + String.join("、", candidates) + "；不按名字猜参数形态，需要模组侧补全方法描述符";
+            }
+        }
+
+        /**
+         * 前缀通配形态：合法形态、但我们不做前缀匹配。
+         *
+         * <p>单独一种记录而不是复用 {@link Unresolved}，因为它带着自己的码——把「我们不解释这种形态」
+         * 混进 {@code SELECTOR_UNRESOLVED}（家在宿主里没有这个成员），模组侧会收到错误的修复动作。
+         */
+        record WildcardUnsupported(String selector, String reason) implements Resolution {
+            public Code code() {
+                return Code.SELECTOR_WILDCARD_UNSUPPORTED;
+            }
+
+            public String detail() {
+                return "选择器 \"" + selector + "\" 是前缀通配形态: " + reason;
             }
         }
 
@@ -137,6 +164,9 @@ public final class SelectorResolver {
         if (text.length() > 1 && text.startsWith("/") && text.endsWith("/")) {
             return new Parsed.Regex(text.substring(1, text.length() - 1));
         }
+        if (text.endsWith("*") && NAME.matcher(text.substring(0, text.length() - 1)).matches()) {
+            return new Parsed.Wildcard(text.substring(0, text.length() - 1));
+        }
         if (NAME.matcher(text).matches()) {
             return new Parsed.Descriptorless(text);
         }
@@ -168,6 +198,12 @@ public final class SelectorResolver {
             return new Resolution.Unresolved(
                     "/" + regex.pattern() + "/",
                     "正则选择器需要宿主方法表之外的匹配语义，v1 不做正则匹配推断");
+        }
+        if (parsed instanceof Parsed.Wildcard wildcard) {
+            return new Resolution.WildcardUnsupported(
+                    wildcard.prefix() + "*",
+                    "前缀匹配要在宿主方法表上做多重命中，v1 不做；这是「我们不解释这种形态」，不是「宿主里没有这个成员」，"
+                            + "修复动作在模组侧补精确成员名或描述符");
         }
         if (parsed instanceof Parsed.Malformed malformed) {
             return new Resolution.Unresolved(malformed.text(), "选择器语法不成立，既不是 name(descriptor) 也不是裸方法名");

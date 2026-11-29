@@ -59,6 +59,8 @@ public final class MixinClassReader {
      * Mixin 家族的两个注解包前缀。落在包内的注解描述 Mixin 语义，v1 不认识的要显式拒绝；
      * 落在包外的一律按「不是模组的声明」留痕但不拒绝。
      */
+    private static final String PSEUDO = "Lorg/spongepowered/asm/mixin/Pseudo;";
+
     private static final List<String> MIXIN_FAMILY_PREFIXES =
             List.of("Lorg/spongepowered/asm/mixin/", "Lcom/llamalad7/mixinextras/");
 
@@ -84,7 +86,8 @@ public final class MixinClassReader {
             List<String> targetClasses,
             List<Injection> injections,
             List<Unmapped> unmappable,
-            List<IgnoredAnnotation> ignoredAnnotations) {
+            List<IgnoredAnnotation> ignoredAnnotations,
+            boolean optional) {
 
         /** 只关心四要素的调用方（成员注解承载层的重建）：被忽略的注解不参与它的运算。 */
         public Declared(
@@ -92,7 +95,17 @@ public final class MixinClassReader {
                 List<String> targetClasses,
                 List<Injection> injections,
                 List<Unmapped> unmappable) {
-            this(className, targetClasses, injections, unmappable, List.of());
+            this(className, targetClasses, injections, unmappable, List.of(), false);
+        }
+
+        /** 带留痕、无 @Pseudo 的便捷构造。 */
+        public Declared(
+                String className,
+                List<String> targetClasses,
+                List<Injection> injections,
+                List<Unmapped> unmappable,
+                List<IgnoredAnnotation> ignoredAnnotations) {
+            this(className, targetClasses, injections, unmappable, ignoredAnnotations, false);
         }
 
         public boolean declaresMixinTargets() {
@@ -116,6 +129,7 @@ public final class MixinClassReader {
         private final List<Unmapped> unmappable = new ArrayList<>();
         private final List<IgnoredAnnotation> ignored = new ArrayList<>();
         private boolean sawMixinAnnotation;
+        private boolean optional;
 
         Collector(String className) {
             super(Opcodes.ASM9);
@@ -133,6 +147,11 @@ public final class MixinClassReader {
                                 targetClasses.addAll(values.rawTargets);
                             }
                         });
+            }
+            if (PSEUDO.equals(descriptor)) {
+                // @Pseudo 是「目标类可以不存在」的显式声明，UMIR 有对应插槽，因此是承载而不是缺口。
+                optional = true;
+                return null;
             }
             classifyUnhandled(descriptor, className + ".class", "类级");
             return null;
@@ -211,7 +230,8 @@ public final class MixinClassReader {
                                 "mixin-class-without-@Mixin",
                                 className + ".class",
                                 "Mixin 类缺少 @Mixin 注解，无法确定注入目标")),
-                        List.copyOf(sortedIgnored));
+                        List.copyOf(sortedIgnored),
+                        optional);
             }
             List<Injection> sortedInjections = new ArrayList<>(injections);
             sortedInjections.sort((a, b) -> {

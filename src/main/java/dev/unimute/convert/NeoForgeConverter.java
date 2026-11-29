@@ -781,7 +781,9 @@ public final class NeoForgeConverter {
                     classEntry,
                     classSide,
                     List.copyOf(targets),
-                    new UmIr.Origin(SOURCE_LOADER, jar.qualify(classEntry), pointer)));
+                    new UmIr.Origin(SOURCE_LOADER, jar.qualify(classEntry), pointer),
+                    declared.optional(),
+                    enrichment.shadowMembers()));
         }
 
         /**

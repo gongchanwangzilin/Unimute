@@ -67,6 +67,11 @@ public final class MemberAnnotations {
             return descriptor;
         }
 
+        /** 是否是「影子成员」注解：描述成员相对宿主的身份，填 {@code MixinClass.shadowMembers}。 */
+        public boolean isShadowing() {
+            return this == SHADOW || this == UNIQUE || this == FINAL || this == MUTABLE;
+        }
+
         /** 注解简单名，与 {@link MixinClassReader.Unmapped#declaration()} 的取值同一口径。 */
         public String annotationName() {
             String simple = descriptor.substring(descriptor.lastIndexOf('/') + 1);
@@ -99,11 +104,16 @@ public final class MemberAnnotations {
         }
     }
 
-    /** 一次增强的结果：声明（未映射条目与注入目标与 {@link MixinClassReader} 逐条一致） + 成员记载（确定性排序）。 */
-    public record Enrichment(MixinClassReader.Declared declared, List<MemberAnnotation> members) {
+    /**
+     * 一次增强的结果：声明（未映射条目与注入目标与 {@link MixinClassReader} 逐条一致） + 成员记载（确定性排序）
+     * + 影子成员清单（{@code name+descriptor}，去重后字典序，填 {@code MixinClass.shadowMembers}）。
+     */
+    public record Enrichment(
+            MixinClassReader.Declared declared, List<MemberAnnotation> members, List<String> shadowMembers) {
         public Enrichment {
             Objects.requireNonNull(declared, "enrichment.declared");
             members = List.copyOf(Objects.requireNonNull(members, "enrichment.members"));
+            shadowMembers = List.copyOf(Objects.requireNonNull(shadowMembers, "enrichment.shadowMembers"));
         }
     }
 
@@ -220,13 +230,24 @@ public final class MemberAnnotations {
                     .thenComparing(MemberAnnotation::member)
                     .thenComparing(MemberAnnotation::descriptor)
                     .thenComparing(member -> member.origin().pointer()));
-            return new Enrichment(withProvenance(declared), sorted);
+            return new Enrichment(withProvenance(declared), sorted, shadowMembersOf(sorted));
         }
 
         /**
          * 未映射清单原样保留，只给已记载成员的条目补上四要素溯源；注入目标与留痕清单都原样带过——
          * 本层不增删条目，条目数在这里是恒等式。
          */
+        /** 影子成员 = 带 @Shadow/@Unique/@Final/@Mutable 的成员，身份写成 {@code name+descriptor}。 */
+        private List<String> shadowMembersOf(List<MemberAnnotation> sorted) {
+            java.util.TreeSet<String> identities = new java.util.TreeSet<>();
+            for (MemberAnnotation member : sorted) {
+                if (member.kind().isShadowing()) {
+                    identities.add(member.member() + member.descriptor());
+                }
+            }
+            return List.copyOf(identities);
+        }
+
         private MixinClassReader.Declared withProvenance(MixinClassReader.Declared declared) {
             List<MixinClassReader.Unmapped> enriched = new ArrayList<>();
             for (MixinClassReader.Unmapped item : declared.unmappable()) {
@@ -240,7 +261,8 @@ public final class MemberAnnotations {
                     declared.targetClasses(),
                     declared.injections(),
                     List.copyOf(enriched),
-                    declared.ignoredAnnotations());
+                    declared.ignoredAnnotations(),
+                    declared.optional());
         }
     }
 

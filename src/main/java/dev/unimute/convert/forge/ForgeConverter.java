@@ -880,7 +880,13 @@ public final class ForgeConverter {
                     .thenComparing(UmIr.InjectionTarget::member)
                     .thenComparing(target -> target.strategy().name()));
             return Optional.of(new UmIr.MixinClass(
-                    className, classEntry, List.copyOf(targets), new UmIr.Origin(SOURCE_LOADER, classEntry, pointer)));
+                    className,
+                    classEntry,
+                    UmIr.Side.BOTH,
+                    List.copyOf(targets),
+                    new UmIr.Origin(SOURCE_LOADER, classEntry, pointer),
+                    enrichment.declared().optional(),
+                    enrichment.shadowMembers()));
         }
 
         /**

@@ -81,6 +81,10 @@ public final class LoaderMain {
             return run(args, out, err);
         } catch (IOException | RuntimeException failure) {
             return refuseUncaught(failure, err);
+        } catch (LinkageError failure) {
+            // 定义类失败（缺 Code 属性、版本过高、名字重复）是装配层的崩溃，不是判决：
+            // 让它带着 JVM 默认的 1 退出会被脚本读成「模组被拒绝」，因此折成本档。
+            return refuseUncaught(failure, err);
         }
     }
 
@@ -88,7 +92,7 @@ public final class LoaderMain {
      * 未捕获异常的唯一出口：stderr 写诊断，返回 {@value #EXIT_ERROR}。类名在这里出现是对的——这是崩溃诊断，
      * 不是拒绝理由（拒绝理由不含异常类名，见 {@code dev.unimute.failure.LoadRefusal}）。
      */
-    private static int refuseUncaught(Exception failure, PrintStream err) {
+    private static int refuseUncaught(Throwable failure, PrintStream err) {
         err.println("ERROR 加载器因未捕获的异常终止（退出码 " + EXIT_ERROR + "，不是三档判决之一）: "
                 + failure.getClass().getName() + ": " + failure.getMessage());
         return EXIT_ERROR;
@@ -210,6 +214,8 @@ public final class LoaderMain {
             // Forge 侧兼容垫片：FMLJavaModLoadingContext.get().getModEventBus() 拿到的是我们自己的总线。
             int shims = ForgeCompat.install(hostLoader);
             out.println("forge-shims defined=" + shims);
+            // Fabric 侧同理：ModInitializer 这类类型是我们给的，fabric-loader 不进运行时。
+            out.println("fabric-shims defined=" + FabricCompat.install(hostLoader));
             EntrypointArgumentProvider arguments = ForgeEntrypointArguments.combined(
                     NeoForgeEntrypointArguments.declared(), ForgeEntrypointArguments.on(hostLoader));
             outcome = HostRunner.run(mods, jarsByFileName, hostLoader, arguments, Map.of(), TRACE_TICKS);

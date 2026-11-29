@@ -89,6 +89,16 @@ public final class ModClassLoader extends URLClassLoader {
                             + "宿主当前没有提供这个类（能力缺口），拒绝继续执行而不是让 JVM 抛裸的 "
                             + "NoClassDefFoundError"));
         } catch (LinkageError broken) {
+            String absent = absentType(broken);
+            if (absent != null && !contains(absent) && !visibleToParent(absent)) {
+                throw new HostFailureException(HostFailure.refuseLoaderGap(
+                        COMPONENT,
+                        HostFailure.MOD_CLASS_UNRESOLVED,
+                        CLAUSE,
+                        modId,
+                        "模组 " + modId + " 的类 " + binaryName + " 需要超类型 " + absent
+                                + "，它既不在制品内，也不在宿主可见范围内：这是宿主的 API 缺口，不是模组缺陷"));
+            }
             throw new HostFailureException(HostFailure.refuseModDefect(
                     modId,
                     HostFailure.MOD_CLASS_LINK_FAILED,
@@ -97,6 +107,32 @@ public final class ModClassLoader extends URLClassLoader {
                             + broken.getClass().getName() + ": " + broken.getMessage(),
                     java.util.List.of(binaryName.replace('.', '/') + ".class")));
         }
+    }
+
+    /**
+     * 链接错误里被点到名的超类型；不是「找不到类」形态时返回 {@code null}，不硬凑一个名字。
+     *
+     * <p>JVM 抛 {@code NoClassDefFoundError} 时消息就是内部名（斜杠分隔）。这条信息决定定责：
+     * 缺的是宿主没提供的 API 时归加载器缺口，写成模组缺陷就是把误杀伪装成证据。
+     */
+    private static String absentType(LinkageError broken) {
+        Throwable current = broken;
+        while (current != null) {
+            if (current instanceof NoClassDefFoundError notFound) {
+                String name = notFound.getMessage();
+                if (name != null && !name.isBlank()) {
+                    return name.replace('/', '.');
+                }
+            }
+            current = current.getCause();
+        }
+        return null;
+    }
+
+    /** 父加载器能否看见这个类：只查资源，不触发装载，因此不会把探测本身变成一次失败。 */
+    private boolean visibleToParent(String binaryName) {
+        ClassLoader parent = getParent();
+        return parent != null && parent.getResource(binaryName.replace('.', '/') + ".class") != null;
     }
 
     /**

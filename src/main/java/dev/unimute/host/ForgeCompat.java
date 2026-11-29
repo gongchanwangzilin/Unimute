@@ -111,7 +111,7 @@ public final class ForgeCompat {
                         null)
                 .visitEnd();
         staticSingleton(writer, BUS_SHIM);
-        writer.visitMethod(Opcodes.ACC_PRIVATE, "<init>", "()V", null, null).visitEnd();
+        privateConstructor(writer);
         MethodVisitor single = writer.visitMethod(
                 Opcodes.ACC_PUBLIC, "addListener", "(Ljava/lang/Object;)V", null, null);
         single.visitCode();
@@ -152,7 +152,7 @@ public final class ForgeCompat {
                         null)
                 .visitEnd();
         staticSingleton(writer, MOD_CONTAINER);
-        writer.visitMethod(Opcodes.ACC_PRIVATE, "<init>", "()V", null, null).visitEnd();
+        privateConstructor(writer);
         MethodVisitor modId =
                 writer.visitMethod(Opcodes.ACC_PUBLIC, "getModId", "()Ljava/lang/String;", null, null);
         modId.visitCode();
@@ -182,7 +182,7 @@ public final class ForgeCompat {
                         null)
                 .visitEnd();
         staticSingleton(writer, MOD_LOADING_CONTEXT);
-        writer.visitMethod(Opcodes.ACC_PRIVATE, "<init>", "()V", null, null).visitEnd();
+        privateConstructor(writer);
         for (String name : List.of("getContainer", "getActiveContainer")) {
             MethodVisitor container = writer.visitMethod(
                     Opcodes.ACC_PUBLIC, name, "()L" + MOD_CONTAINER + ";", null, null);
@@ -208,7 +208,7 @@ public final class ForgeCompat {
                         null)
                 .visitEnd();
         staticSingleton(writer, FML_CONTEXT);
-        writer.visitMethod(Opcodes.ACC_PRIVATE, "<init>", "()V", null, null).visitEnd();
+        privateConstructor(writer);
         MethodVisitor bus = writer.visitMethod(
                 Opcodes.ACC_PUBLIC, "getModEventBus", "()L" + IEVENT_BUS + ";", null, null);
         bus.visitCode();
@@ -244,6 +244,17 @@ public final class ForgeCompat {
         value.visitEnd();
         writer.visitEnd();
         return writer.toByteArray();
+    }
+
+    /** 私有构造器必须有真实的空实现体：缺 Code 属性的具体方法会让 JVM 直接抛 {@code ClassFormatError}。 */
+    private static void privateConstructor(ClassWriter writer) {
+        MethodVisitor constructor = writer.visitMethod(Opcodes.ACC_PRIVATE, "<init>", "()V", null, null);
+        constructor.visitCode();
+        constructor.visitVarInsn(Opcodes.ALOAD, 0);
+        constructor.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false);
+        constructor.visitInsn(Opcodes.RETURN);
+        constructor.visitMaxs(0, 0);
+        constructor.visitEnd();
     }
 
     /** 公共部分：{@code <clinit>} 造单例，{@code static get()} 取单例。 */

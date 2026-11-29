@@ -58,13 +58,6 @@ public final class HostClassIndex {
     private static final int FLAGS = ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES;
 
     /**
-     * 一个宿主类在字节码里的事实：直接父类（点分；{@code java.lang.Object} 或无父类时为空）、声明的方法、
-     * 声明的字段。
-     *
-     * <p>方法集与字段集都是 {@code name+descriptor} 字面量，来自字节码声明表本身；两者分开放是因为
-     * 同一个名字可以同时是方法和字段（{@code foo()V} 与 {@code foo:I}），合并会丢掉「这是哪一种成员」。
-     */
-    /**
      * 一个宿主类在字节码里的事实：直接父类、声明的方法、声明的字段，以及**成员与类的访问位**。
      *
      * <p>访问位是给访问裁决用的（{@code public} / {@code private} / {@code protected} / 包私有，以及
@@ -242,6 +235,37 @@ public final class HostClassIndex {
         return new HostClassIndex(index, origins, kinds, interfaces);
     }
 
+    /**
+     * 读「库清单」：一行一个 jar 的绝对路径，空行与 {@code #} 开头的注释行忽略。
+     *
+     * <p>为什么清单由外部给、我们不解析版本 json：版本 json 的库解析归宿主加载器，两处各解析一遍
+     * 就是两套判据，迟早对不上——对不上的表现是「某个库类型不在索引里」，看起来像索引的错。
+     * 这里只认路径列表这一种形态；清单里少一个 jar 就直接抛，不跳过，
+     * 因为「索引少了一个 jar」等于「一堆注入目标被判成声明在宿主之外」。
+     */
+    public static List<IndexSource> readLibraryList(Path listFile) throws IOException {
+        Path file = requirePath(listFile, "libraryList");
+        if (!Files.isRegularFile(file)) {
+            throw new IllegalArgumentException("库清单不是文件: " + file.getFileName());
+        }
+        List<IndexSource> sources = new ArrayList<>();
+        for (String raw : Files.readAllLines(file, java.nio.charset.StandardCharsets.UTF_8)) {
+            String line = raw.trim();
+            if (line.isEmpty() || line.startsWith("#")) {
+                continue;
+            }
+            Path jar = Path.of(line);
+            if (!Files.isRegularFile(jar)) {
+                throw new IllegalArgumentException("库清单里的 jar 不存在: " + line);
+            }
+            sources.add(IndexSource.host(jar));
+        }
+        if (sources.isEmpty()) {
+            throw new IllegalArgumentException("库清单是空的: " + file.getFileName());
+        }
+        return sources;
+    }
+
     /** 从宿主 classes 目录（例如 {@code build/classes/java/test}）建索引；遍历顺序不影响结果。 */
     public static HostClassIndex ofClassesDirectory(Path classesRoot) throws IOException {
         Path root = requirePath(classesRoot, "classesRoot");
@@ -264,7 +288,6 @@ public final class HostClassIndex {
         return new HostClassIndex(index, origins, kinds, interfaces);
     }
 
-    /** 已索引的宿主类名（点分二进制名），升序。 */
     /**
      * 把整份索引换到另一套命名空间（例如宿主 jar 是混淆名、选择器写的是 intermediary）。
      *

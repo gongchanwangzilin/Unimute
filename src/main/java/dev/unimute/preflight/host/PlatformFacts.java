@@ -37,6 +37,10 @@ final class PlatformFacts {
     }
 
     private static final Map<String, Optional<Type>> CACHE = new ConcurrentHashMap<>();
+    private static final java.util.concurrent.atomic.AtomicLong LOOKUPS = new java.util.concurrent.atomic.AtomicLong();
+    private static final java.util.concurrent.atomic.AtomicLong LOADED = new java.util.concurrent.atomic.AtomicLong();
+    private static final java.util.concurrent.atomic.AtomicLong MISSING = new java.util.concurrent.atomic.AtomicLong();
+    private static final java.util.concurrent.atomic.AtomicBoolean SUMMARY_HOOK = new java.util.concurrent.atomic.AtomicBoolean();
 
     private PlatformFacts() {}
 
@@ -51,13 +55,37 @@ final class PlatformFacts {
         if (!isPlatformName(dotted)) {
             return Optional.empty();
         }
+        LOOKUPS.incrementAndGet();
+        registerSummaryHook();
         return CACHE.computeIfAbsent(dotted, PlatformFacts::read);
+    }
+
+    /**
+     * 进程退出前打一行统计：查了多少次、真从 JVM 读到多少个、缺多少个、缓存了几项。
+     *
+     * <p>为什么挂关闭钩子而不是让调用方打：这一层的调用方在继承链深处，链探完没有一个统一的收尾点；
+     * 没有这行数字，谁也看不出「缓存生效了」还是「每条目标都重新反射一遍」。
+     * 只注册一次，进程里不常驻任何线程。
+     */
+    private static void registerSummaryHook() {
+        if (SUMMARY_HOOK.compareAndSet(false, true)) {
+            Runtime.getRuntime().addShutdownHook(new Thread(PlatformFacts::printSummary, "unimute-platform-facts"));
+        }
+    }
+
+    private static void printSummary() {
+        System.out.println("平台类事实（PlatformFacts）：查询 " + LOOKUPS.get() + " 次，从 JVM 读到 "
+                + LOADED.get() + " 个，JVM 里没有 " + MISSING.get() + " 个，缓存 " + CACHE.size() + " 项");
     }
 
     private static Optional<Type> read(String dotted) {
         String resource = dotted.replace('.', '/') + ".class";
-        return Optional.ofNullable(ClassLoader.getSystemResourceAsStream(resource))
+        Optional<Type> parsed = Optional.ofNullable(ClassLoader.getSystemResourceAsStream(resource))
                 .flatMap(PlatformFacts::parse);
+        if (parsed.isEmpty()) {
+            MISSING.incrementAndGet();
+        }
+        return parsed;
     }
 
     /**
@@ -69,6 +97,7 @@ final class PlatformFacts {
             Collector collector = new Collector();
             new ClassReader(in.readAllBytes()).accept(
                     collector, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+            LOADED.incrementAndGet();
             return Optional.of(new Type(collector.facts(), collector.superTypes()));
         } catch (IOException unreadable) {
             throw new java.io.UncheckedIOException(

@@ -220,6 +220,31 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 HostClassIndex.ofJar(clientJar).inNamespace(mojmapSide), projection);
     }
 
+    /**
+     * 生产入口（真客户端 jar + 库清单）：宿主索引 = 客户端 jar + 版本 json 解析出的 libraries。
+     *
+     * <p>为什么库要进索引：继承链会经过 {@code io.netty.channel.SimpleChannelInboundHandler} 这类库类型，
+     * 不进索引就断在那里，注入目标会被判成「继承推断不支持」——而那明明是一句我们自己的边界。
+     * 为什么只进 libraries、不进 JDK：平台类由 {@link PlatformFacts} 按需从运行期 JVM 读，
+     * 六千个 JDK 类混进索引会让 {@code classCount} 失去含义。
+     *
+     * <p>清单只认「一行一个 jar 绝对路径」，由宿主加载器给（它已经在解析版本 json）：
+     * 我们不再解析一遍，避免两套判据。
+     */
+    public static JarInjectionTargetRegistry fromClientJarWithLibraries(
+            Path clientJar, Path mojmapMappings, Path intermediaryMappings, Path srgMappings, Path libraryList)
+            throws IOException {
+        HostNameMappings mojmapSide = HostNameMappings.fromProguardText("mojmap", mojmapMappings);
+        List<HostClassIndex.IndexSource> sources = new java.util.ArrayList<>();
+        sources.add(HostClassIndex.IndexSource.host(clientJar));
+        sources.addAll(HostClassIndex.readLibraryList(libraryList));
+        HostMemberProjection projection = HostMemberProjection.join(
+                mojmapSide, HostNameMappings.fromTinyV2("intermediary", intermediaryMappings));
+        return new JarInjectionTargetRegistry(
+                HostClassIndex.ofSources(sources).inNamespace(mojmapSide), projection,
+                HostSrgMappings.fromTsrg(srgMappings), AccessWidenerView.empty());
+    }
+
     public static JarInjectionTargetRegistry fromClassesDirectory(Path classesRoot) throws IOException {
         return new JarInjectionTargetRegistry(HostClassIndex.ofClassesDirectory(classesRoot));
     }

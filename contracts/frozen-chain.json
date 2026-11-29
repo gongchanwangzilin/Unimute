@@ -746,5 +746,15 @@
     "parentCommit" : "4cfff3312204a080aa9c4fd589c46dc835de93c0",
     "changed" : [ "src/test/java/dev/unimute/boot/ui/BootProgressLogWatchTest.java", "src/test/java/dev/unimute/boot/ui/SplashModsTest.java", "src/test/java/dev/unimute/boot/ui/SplashTerminalTest.java" ],
     "reason" : "契约冻结重算：合入 L6-boot 131ea38e 后新增 3 变更 0 移除 0——src/test/java/dev/unimute/boot/ui/SplashModsTest.java, src/test/java/dev/unimute/boot/ui/SplashTerminalTest.java, src/test/java/dev/unimute/boot/ui/BootProgressLogWatchTest.java，涉及 CLS-005"
+  }, {
+    "seq" : 75,
+    "version" : "1.2.102",
+    "manifestSha256" : "3a4b1a740eaf4ad25606568f5a4e4543e0f3f3fb6c5ab9ab7a4f21abbe68b29a",
+    "anchorSha256" : "28cbef1d6063da86e3e34baf9018b87052ce3d1278cdee040c858912ac84927b",
+    "previousEntrySha256" : "bf9f53f5c02a1982f5be7fc9a0830e025905060c9d0165642f4d42ad237985a4",
+    "commit" : "b9e30dcfcb7899a3acc4bfd0727a46c2c1361c52",
+    "parentCommit" : "ec0b511b5ad76bd30cb48fa06f17a0cb31bd6cd0",
+    "changed" : [ "src/test/java/dev/unimute/host/HostIndexSourceTest.java", "src/test/java/dev/unimute/host/HostNamespaceOwnershipTest.java", "src/test/java/dev/unimute/host/ReportWriteFailureTest.java", "src/test/java/dev/unimute/host/ReportWriteInvariantTest.java", "src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java" ],
+    "reason" : "契约冻结重算：合入 L5-host 49b2e02d 后新增 5 变更 0 移除 0——src/test/java/dev/unimute/host/HostIndexSourceTest.java, src/test/java/dev/unimute/host/HostNamespaceOwnershipTest.java, src/test/java/dev/unimute/host/ReportWriteFailureTest.java, src/test/java/dev/unimute/host/ReportWriteInvariantTest.java, src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java，涉及 CLS-005"
   } ]
 }

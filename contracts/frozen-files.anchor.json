@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "d8c29c1cb940193eeace79ef524cd4c02b37d9842a8d984931e3888b24e26959",
+  "sha256" : "3a4b1a740eaf4ad25606568f5a4e4543e0f3f3fb6c5ab9ab7a4f21abbe68b29a",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "契约冻结重算：合入 L6-boot 131ea38e 后新增 3 变更 0 移除 0——src/test/java/dev/unimute/boot/ui/SplashModsTest.java, src/test/java/dev/unimute/boot/ui/SplashTerminalTest.java, src/test/java/dev/unimute/boot/ui/BootProgressLogWatchTest.java，涉及 CLS-005",
-  "chainVersion" : "1.2.101"
+  "lastChangeReason" : "契约冻结重算：合入 L5-host 49b2e02d 后新增 5 变更 0 移除 0——src/test/java/dev/unimute/host/HostIndexSourceTest.java, src/test/java/dev/unimute/host/HostNamespaceOwnershipTest.java, src/test/java/dev/unimute/host/ReportWriteFailureTest.java, src/test/java/dev/unimute/host/ReportWriteInvariantTest.java, src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java，涉及 CLS-005",
+  "chainVersion" : "1.2.102"
 }

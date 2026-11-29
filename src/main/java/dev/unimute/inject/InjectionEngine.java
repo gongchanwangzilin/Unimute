@@ -417,7 +417,7 @@ public final class InjectionEngine {
         for (MixinSource mixin : mixins) {
             parseMixin(mixin, inventory, targets.translation(), ledger, injectPlansByClass, argPlansByClass);
         }
-        relocate(injectPlansByClass, hosts, members, ledger);
+        relocate(injectPlansByClass, hosts, members, mixinBytes, ledger);
 
         Map<String, byte[]> carried = new TreeMap<>();
         for (Map.Entry<String, List<PlannedArg>> entry : argPlansByClass.entrySet()) {
@@ -532,16 +532,35 @@ public final class InjectionEngine {
             Map<String, List<InjectionPlan>> injectPlansByClass,
             Map<String, byte[]> hosts,
             HostMembers members,
+            Map<String, byte[]> mixinBytes,
             List<LedgerEntry> ledger) {
         Map<String, List<InjectionPlan>> relocated = new TreeMap<>();
         for (Map.Entry<String, List<InjectionPlan>> entry : injectPlansByClass.entrySet()) {
             for (InjectionPlan plan : entry.getValue()) {
                 HostMembers.Lookup lookup = members.declaringClass(entry.getKey(), plan.targetSelector());
                 if (lookup instanceof HostMembers.Lookup.Found found) {
-                    HostMembers.Lookup override = overrideRelocationUsable(plan, members, found)
+                    HostMembers.Lookup override = members.isInterface(found.declaredBy())
                             ? members.overridingDeclarer(entry.getKey(), plan.targetSelector(), true)
-                            : new HostMembers.Lookup.Missing("不适用覆写关系归位，按声明者落地");
-                    if (override instanceof HostMembers.Lookup.Override implemented) {
+                            : new HostMembers.Lookup.Missing("声明者不是接口，按声明者落地");
+                    Set<String> shadows = java.util.Optional.ofNullable(mixinBytes.get(plan.sourceRef().mixinClass()))
+                            .map(InjectionEngine::shadowFields)
+                            .orElse(Set.of());
+                    // 影子字段能不能挂在请求的类上：沿它的超类链找得到就算（字段在那里是可解析的）。
+                    boolean shadowsLiveOnRequestedClass = !shadows.isEmpty()
+                            && shadows.stream().noneMatch(key ->
+                                    members.declaringClass(entry.getKey(), key)
+                                            instanceof HostMembers.Lookup.Missing);
+                    if (shadowsLiveOnRequestedClass && plan.kind() == InjectionKind.OVERWRITE) {
+                        // @Overwrite 的处理器就是目标方法本身，不改名：合入必须留在影子字段所在的请求类上。
+                        relocated.computeIfAbsent(entry.getKey(), unused -> new ArrayList<>())
+                                .add(retarget(plan, entry.getKey()));
+                    } else if (override instanceof HostMembers.Lookup.Override implemented
+                            && shadowsLiveOnRequestedClass) {
+                        // 影子字段声明在请求的类上：合入必须留在那里。挪到接口上等于把字段挂到装不下它的地方，
+                        // 之后报出来的理由是「成员不存在」，读的人会去查模组而不是查我们这一步。
+                        relocated.computeIfAbsent(entry.getKey(), unused -> new ArrayList<>())
+                                .add(retargetMember(plan, entry.getKey(), implemented.member()));
+                    } else if (override instanceof HostMembers.Lookup.Override implemented) {
                         relocated.computeIfAbsent(implemented.declaredBy(), unused -> new ArrayList<>())
                                 .add(retargetMember(plan, implemented.declaredBy(), implemented.member()));
                     } else {
@@ -582,15 +601,30 @@ public final class InjectionEngine {
     }
 
     /**
-     * 什么时候可以按覆写关系归位：声明者接口、且这条计划不是 {@code @Overwrite}。
+     * Mixin 类里带 {@code @Shadow} 的字段键（{@code name:descriptor}）。
      *
-     * <p>{@code @Overwrite} 的处理器<b>就是目标方法本身</b>（名义与描述符都要一致），把目标换成覆写后的
-     * 名字只会让处理器对不上——sodium 的 {@code MultipartBakedModelMixin} 就是这么被换错过的：
-     * 处理器叫 {@code method_4707}、实现类里的覆写体叫 {@code a}，换过去只会得到 {@code HANDLER_ABSENT}。
+     * <p>这类字段只能挂在类上——接口不承载实例字段。归位时要把它们当作「合入必须留在哪个类」的约束。
      */
-    private static boolean overrideRelocationUsable(
-            InjectionPlan plan, HostMembers members, HostMembers.Lookup.Found found) {
-        return members.isInterface(found.declaredBy()) && plan.kind() != InjectionKind.OVERWRITE;
+    private static Set<String> shadowFields(byte[] mixinBytes) {
+        Set<String> shadows = new TreeSet<>();
+        new org.objectweb.asm.ClassReader(mixinBytes).accept(new org.objectweb.asm.ClassVisitor(Opcodes.ASM9) {
+            @Override
+            public org.objectweb.asm.FieldVisitor visitField(
+                    int access, String name, String descriptor, String signature, Object value) {
+                return new org.objectweb.asm.FieldVisitor(Opcodes.ASM9) {
+                    @Override
+                    public org.objectweb.asm.AnnotationVisitor visitAnnotation(String annotationDescriptor,
+                            boolean visible) {
+                        if ("Lorg/spongepowered/asm/mixin/Shadow;".equals(annotationDescriptor)) {
+                            shadows.add(name + ":" + descriptor);
+                        }
+                        return null;
+                    }
+                };
+            }
+        }, org.objectweb.asm.ClassReader.SKIP_CODE | org.objectweb.asm.ClassReader.SKIP_DEBUG
+                | org.objectweb.asm.ClassReader.SKIP_FRAMES);
+        return shadows;
     }
 
     /**

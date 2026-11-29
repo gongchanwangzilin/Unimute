@@ -21,6 +21,16 @@
 bash scripts/entry-jar.sh      # 发行用入口 jar：dist/unimute-boot-0.1.0.jar
 ```
 
+**打入口 jar 之前必须有一次真的成功的构建。** 理由不是洁癖：`scripts/unimute-build.sh` 即使 gradle 红了也返回 0（它只 tail 输出、不看 gradle 的退出码），所以命令行上的 `build && entry-jar` 的 `&&` **挡不住**——实测那一轮 `staticCheck` 因 SC003 失败，打包照旧跑了一遍，`dist/` 里那只 jar 的 sha 从 `02c58257…` 变成 `01ff844e…`，而那是一次「半编译字节被封进发行件」的产物，看起来完全正常。
+
+闸门（L6 分支上的 `scripts/build-gate.sh`，由 `entry-jar.sh` 在打包前调用）查三条，缺任何一条都以退出码 **5** 拒绝并打码：
+
+1. `build/.unimute-build-ok` 存在（成功构建后由 `scripts/build-mark-ok.sh` 写）；
+2. 标记里有可读的 `finished=<epoch 秒>`（`[BUILD_MARKER_INVALID]`）；
+3. `finished` 不早于 `build/classes` 里最新的 `.class`（`[BUILD_STALE]`，拒绝时两个时间戳原样打出来）。
+
+没有标记是 `[BUILD_NOT_VERIFIED]`。**这条闸门只管「不再产出新的坏件」，不负责清理已经存在的旧件**——`dist/` 里以前留下的 jar 需要自己重打或删掉。
+
 `entry-jar.sh` 会调 `scripts/runtime-libs.sh` 从 Gradle 缓存里取运行时库（jackson×3、全部 `org.ow2.asm` 构件，以及 Forge 随包的 `com.electronwill.night-config` 坐标）并打成一个自包含 jar，manifest 写死 `Main-Class: dev.unimute.boot.UnimuteEntry`。**它要求 Gradle 缓存存在**，缓存缺件时直接失败并点名，不降级。
 
 入口 jar 里**不含**客户端 jar、不含库清单、不含 Tiny v2 映射——这三样由启动器提供（见下）。

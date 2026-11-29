@@ -182,10 +182,13 @@ public final class RuntimeKernel {
         Map<String, List<MixinPreflight.SlotClaim>> bySlot = new TreeMap<>(plan.bySlot());
         for (Map.Entry<String, List<MixinPreflight.SlotClaim>> slot : bySlot.entrySet()) {
             List<MixinPreflight.SlotClaim> claims = new ArrayList<>(slot.getValue());
-            claims.sort((left, right) -> left.modId().compareTo(right.modId()));
+            // 排序键必须与 registry 的身份键同序：只改一半会把「重复误报」换成「排序报错」。
+            claims.sort((left, right) -> (left.modId() + "|" + left.declaredBy())
+                    .compareTo(right.modId() + "|" + right.declaredBy()));
             for (MixinPreflight.SlotClaim claim : claims) {
                 entries.add(new LoadTrace.RegistryEntry(
-                        slot.getKey(), claim.modId(), claim.member(), claim.strategy().name()));
+                        slot.getKey(), claim.modId(), claim.declaredBy(), claim.member(),
+                        claim.strategy().name()));
             }
         }
         return List.copyOf(entries);

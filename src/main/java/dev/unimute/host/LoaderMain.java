@@ -293,11 +293,15 @@ public final class LoaderMain {
                 LoadTrace trace = traceOf(kernel);
                 List<String> traceProblems = TraceValidator.problems(trace);
                 if (!traceProblems.isEmpty()) {
+                    // 码要与事实一致：注册表里出现重复条目是「同一个声明者对同一成员声明了两遍」，
+                    // 报成 TRACE_INVALID 会让人去查 trace 链路，而真正要看的是注册表。
+                    boolean duplicateEntry = traceProblems.stream()
+                            .anyMatch(problem -> problem.startsWith("registry 里出现重复条目"));
                     LoadRefusal refusal = Refusals.capabilityGap(
                             "loader-main",
                             "放行前必须给出自洽的 trace：trace 不自洽说明装配层已经出错",
                             "CLS-025",
-                            "TRACE_INVALID",
+                            duplicateEntry ? "REGISTRY_DUPLICATE_ENTRY" : "TRACE_INVALID",
                             planned.modIds().toString(),
                             "trace 校验未通过，拒绝放行: " + String.join(" | ", traceProblems));
                     out.println("REFUSED");

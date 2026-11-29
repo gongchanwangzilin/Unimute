@@ -1096,6 +1096,19 @@ public final class ForgeConverter {
                 }
             }
 
+            // 排序键：值读出来校验过，但 IR 还没有槽位 → 记缺口（我方债）。槽位落地后这里换成读值，
+            // 同时删掉这条产出点；在那之前不许把它塞进 ignoredKeys（那一栏是「没认出来、丢了」）。
+            for (String orderingKey : MIXIN_CONFIG_ORDERING_KEYS) {
+                if (config.has(orderingKey) && config.get(orderingKey).isIntegralNumber()) {
+                    unsupportedMetadataKey(
+                            "mixinConfig." + orderingKey + " (=" + config.get(orderingKey).asInt() + ") ("
+                                    + configEntry + ")",
+                            configEntry + "#/" + orderingKey,
+                            "配置排序权重：UMIR v1 的 MixinConfig 还没有该槽位，本次按上游缺省 1000 处理（能力缺口）");
+                }
+            }
+
+
             for (Map.Entry<String, JsonNode> field : asMap(config).entrySet()) {
                 if (MIXIN_CONFIG_SUPPORTED_KEYS.contains(field.getKey())
                         || MIXIN_CONFIG_IGNORED_KEYS.contains(field.getKey())) {

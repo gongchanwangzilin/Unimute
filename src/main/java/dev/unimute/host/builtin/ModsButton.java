@@ -36,6 +36,15 @@ public final class ModsButton {
     private static final String TEXT = "net.minecraft.class_2561";
     /** 屏幕高度是<b>字段</b>不是方法：1.20.1 的 class_437 里是 field_22790。 */
     private static final String SCREEN_HEIGHT = "field_22790";
+    /** 可绘制元素接口：{@code addDrawableChild} 擦除后的参数与返回类型都是它。 */
+    private static final String ELEMENT = "net.minecraft.class_364";
+    /** 上游 {@code addDrawableChild} 在 intermediary 里的成员名。 */
+    private static final String ADD_DRAWABLE_CHILD = "method_37063";
+    /** 上游 {@code Screen#children()} 在 intermediary 里的成员名。 */
+    private static final String CHILDREN = "method_25396";
+
+    /** 名字查不到、按形态兜底命中时留的码：兜底成功也要能查到「这次是猜的」。 */
+    public static final String MEMBER_BY_SHAPE = "UI_BUTTON_MEMBER_BY_SHAPE";
 
     /** 证据要读的一个字段读不出来：那一格标 {@code ?}，装配继续——证据读不出来不该让按钮装不上。 */
     public static final String FIELD_UNREADABLE = "UI_MODS_FIELD_UNREADABLE";
@@ -146,7 +155,7 @@ public final class ModsButton {
      * 得有人决定用哪一个。
      */
     private static Object childrenCount(Object screen) {
-        Method method = zeroArgListMethod(screen.getClass());
+        Method method = childrenListMethod(screen.getClass());
         if (method == null) {
             return "UNKNOWN";
         }
@@ -157,6 +166,29 @@ public final class ModsButton {
         System.out.println(BUILD_FAILED + ": " + method.getName() + " 返回的不是 List，实际 "
                 + (children == null ? "null" : children.getClass().getName()));
         return "UNKNOWN";
+    }
+
+    /**
+     * 屏幕的子元素表：<b>先按名字 + 描述符</b>（上游 {@code Screen#children()} 在 intermediary 里是
+     * {@code method_25396()Ljava/util/List;}），查不到再退回「零参返回 List」的形态扫描并留码。
+     *
+     * <p>真实事故：只按形态扫时命中 0 个——因为 {@code children()} 的返回类型是
+     * {@code List<? extends Element>}，而扫描用的是 {@code List.class.isAssignableFrom(返回类型)}，
+     * 这一条本该命中；零命中的真因是那份树上的类来自一个成员表不全的桩。无论哪种，
+     * 「名字 + 描述符」都比形态更早、更确定地命中。
+     */
+    private static Method childrenListMethod(Class<?> screen) {
+        ClassLoader host = HostLoaderHandle.get();
+        Method named = searchZeroArg(screen, CHILDREN, java.util.List.class);
+        if (named != null) {
+            return named;
+        }
+        Method byShape = zeroArgListMethod(screen);
+        if (byShape != null) {
+            System.out.println(MEMBER_BY_SHAPE + ": 屏幕 " + screen.getName() + " 上没有 " + CHILDREN
+                    + "()Ljava/util/List;；按形态命中 " + describe(byShape) + "，这是兜底路径");
+        }
+        return byShape;
     }
 
     /** 屏幕上「零参、返回 List」的那个成员；没有或有多个都把证据打出来。 */
@@ -171,17 +203,12 @@ public final class ModsButton {
         }
         if (hits.size() == 1) {
             Method only = hits.get(0);
-            try {
-                only.setAccessible(true);
-            } catch (RuntimeException blocked) {
-                reportDefect(BUILD_FAILED + ": " + describe(only) + " 不可访问: " + blocked);
-                return null;
-            }
+            only.setAccessible(true);
             return only;
         }
-        System.out.println(BUILD_FAILED + ": 屏幕 " + screen.getName() + " 上「零参返回 List」的成员有 "
-                + hits.size() + " 个" + (hits.isEmpty() ? "" : "：" + describe(hits)));
-        return null;
+        throw new IllegalStateException(BUILD_FAILED + ": 屏幕 " + screen.getName() + " 上「零参返回 List」的成员有 "
+                + hits.size() + " 个" + (hits.isEmpty() ? "" : "：" + describe(hits))
+                + "；这条证据读不出来时不许编一个子控件数");
     }
 
     /**
@@ -307,12 +334,71 @@ public final class ModsButton {
     }
 
     /**
-     * 把控件挂进屏幕的成员：按形态认——一个参数、参数类型接受这个控件、返回值不是 {@code void}。
+     * 把控件挂进屏幕的成员。
      *
-     * <p>上游三版的 {@code addDrawableChild} 在 intermediary 里换过名字，写死一个名字就是拿启动去赌映射表；
-     * 形态在这里是唯一的，认形态之后名字换了也不会断。命中多于一个时把候选全打出来，不猜。
+     * <p><b>先按名字 + 描述符查</b>：上游的 {@code addDrawableChild} 是泛型方法
+     * {@code (T extends Element & Drawable & Selectable) T addDrawableChild(T)}，擦除后**参数与返回值都是
+     * {@code class_364}**（第一个上界），在 intermediary 里叫 {@code method_37063}。按「形态」找（单参、
+     * 参数接受 {@code class_4185}）命中不了它——参数类型是父接口，不是控件类；真实事故是筛出
+     * {@code Object#equals} 然后判「2 个候选，不猜」。名字 + 描述符一次就中。
+     *
+     * <p><b>形态扫描只当最后一档兜底</b>：上游三版换过名字，名字查不到时再按形态扫，且<b>必须留码</b>
+     * （{@link #MEMBER_BY_SHAPE}）——兜底成功也要玩家能查到「这次是按形态猜的」。
      */
     private static Method addChild(Object screen, Object widget) {
+        ClassLoader host = HostLoaderHandle.get();
+        Class<?> element = load(host, ELEMENT);
+        Method named = searchByName(screen.getClass(), ADD_DRAWABLE_CHILD, element, element);
+        if (named != null) {
+            return named;
+        }
+        Method byShape = searchByShape(screen, widget);
+        if (byShape != null) {
+            System.out.println(MEMBER_BY_SHAPE + ": 屏幕 " + screen.getClass().getName()
+                    + " 上没有 " + ADD_DRAWABLE_CHILD + "(L" + ELEMENT.replace('.', '/') + ";)L"
+                    + ELEMENT.replace('.', '/') + "；按形态命中 " + describe(byShape)
+                    + "，这是兜底路径，映射换版时要重查");
+            return byShape;
+        }
+        throw new IllegalStateException(BUILD_FAILED + ": 屏幕 " + screen.getClass().getName()
+                + " 上既没有 " + ADD_DRAWABLE_CHILD + "(L" + ELEMENT.replace('.', '/') + ";)，"
+                + "也没有「单参、参数接受 " + widget.getClass().getSimpleName() + "、返回非 void」的唯一成员");
+    }
+
+    /** 沿类链按「名字 + 参数类型 + 返回类型」精确找一个成员；找不到返回 {@code null}。 */
+    private static Method searchByName(Class<?> start, String name, Class<?> parameter, Class<?> returns) {
+        for (Class<?> type = start; type != null; type = type.getSuperclass()) {
+            for (Method method : type.getDeclaredMethods()) {
+                if (!name.equals(method.getName())
+                        || method.getParameterCount() != 1
+                        || method.getParameterTypes()[0] != parameter
+                        || method.getReturnType() != returns) {
+                    continue;
+                }
+                method.setAccessible(true);
+                return method;
+            }
+        }
+        return null;
+    }
+
+    /** 沿类链找「零参 + 指定返回类型」的成员；找不到返回 {@code null}。 */
+    private static Method searchZeroArg(Class<?> start, String name, Class<?> returns) {
+        for (Class<?> type = start; type != null; type = type.getSuperclass()) {
+            for (Method method : type.getDeclaredMethods()) {
+                if (name.equals(method.getName())
+                        && method.getParameterCount() == 0
+                        && method.getReturnType() == returns) {
+                    method.setAccessible(true);
+                    return method;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** 形态兜底：单参、参数类型接受这个控件、返回非 void；恰好一个才算数。 */
+    private static Method searchByShape(Object screen, Object widget) {
         java.util.List<Method> hits = new java.util.ArrayList<>();
         for (Class<?> type = screen.getClass(); type != null; type = type.getSuperclass()) {
             for (Method method : type.getDeclaredMethods()) {
@@ -325,12 +411,11 @@ public final class ModsButton {
             }
         }
         if (hits.size() == 1) {
-            return hits.get(0);
+            Method only = hits.get(0);
+            only.setAccessible(true);
+            return only;
         }
-        throw new IllegalStateException(BUILD_FAILED + ": 屏幕 " + screen.getClass().getName()
-                + " 上「单参、参数接受 " + widget.getClass().getSimpleName() + "、返回非 void」的成员有 "
-                + hits.size() + " 个" + (hits.isEmpty() ? "" : "：" + describe(hits))
-                + "；不猜哪一个才是把控件挂进去的那一个");
+        return null;
     }
 
     private static int screenHeight(Object screen) {

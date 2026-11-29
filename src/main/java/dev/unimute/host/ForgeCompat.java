@@ -47,8 +47,9 @@ public final class ForgeCompat {
      */
     public static int install(ClassDefiner loader) {
         int defined = 0;
-        defined += install(loader, IEVENT_BUS, eventBusInterface());
-        defined += install(loader, BUS_SHIM, eventBusShim());
+        // IEventBus 与它的实现（dev.unimute.host.shims.ForgeEventBus）是**源码类**，
+        // 由宿主加载器独占定义（HostClassLoader#EXCLUSIVE_PREFIXES）——所有模组解析到同一个 Class 对象。
+        // 这里再在模组加载器里生成一份，就会出现「同一个名字两个类」，跨模组的监听器互不相认。
         defined += install(loader, MOD_CONTAINER, modContainer());
         defined += install(loader, MOD_LOADING_CONTEXT, modLoadingContext());
         defined += install(loader, FML_CONTEXT, fmlContext());
@@ -235,7 +236,7 @@ public final class ForgeCompat {
         MethodVisitor bus = writer.visitMethod(
                 Opcodes.ACC_PUBLIC, "getModEventBus", "()L" + IEVENT_BUS + ";", null, null);
         bus.visitCode();
-        bus.visitFieldInsn(Opcodes.GETSTATIC, BUS_SHIM, "INSTANCE", "L" + BUS_SHIM + ";");
+        bus.visitFieldInsn(Opcodes.GETSTATIC, BUS_SHIM, "INSTANCE", "L" + IEVENT_BUS + ";");
         bus.visitInsn(Opcodes.ARETURN);
         bus.visitMaxs(0, 0);
         bus.visitEnd();

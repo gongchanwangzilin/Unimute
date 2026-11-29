@@ -76,6 +76,13 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
     private static final String BUILTIN_PACKAGE = "dev/unimute/host/builtin/";
 
     /**
+     * 垫片实现包：这些类实现的是 {@code net/minecraftforge/**} 等上游类型，必须由**同一个**加载器定义，
+     * 否则「它实现的接口」与「模组看到的接口」是两个不同的 {@code Class}，跨模组登记就是一个
+     * {@code IllegalAccessError}。所以它和上游包前缀一起进独占表。
+     */
+    private static final String SHIM_IMPL_PACKAGE = "dev/unimute/host/shims/";
+
+    /**
      * **我们真的持有字节**的垫片前缀：字节取自我们自己的编译产物，并且只由本加载器 define。
      *
      * <p>为什么这张表必须独立于 {@link #EXCLUSIVE_PREFIXES}：那张表回答「谁定义」，这张回答「字节从哪儿来」。
@@ -87,7 +94,8 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
      * 且每一个前缀下真的有类文件。
      */
     static final List<String> SHIM_PREFIXES = List.of(
-            "net/fabricmc/", "net/minecraftforge/", "net/neoforged/", "org/spongepowered/", BUILTIN_PACKAGE);
+            "net/fabricmc/", "net/minecraftforge/", "net/neoforged/", "org/spongepowered/", BUILTIN_PACKAGE,
+            SHIM_IMPL_PACKAGE);
 
     /**
      * 由本加载器独占定义的包前缀（内部名形态）。判据是「这个包里的类一定由我们提供字节」：
@@ -96,7 +104,7 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
      */
     static final List<String> EXCLUSIVE_PREFIXES = List.of(
             "net/minecraft/", "com/mojang/", "net/fabricmc/", "net/minecraftforge/", "net/neoforged/",
-            "org/spongepowered/", BUILTIN_PACKAGE);
+            "org/spongepowered/", BUILTIN_PACKAGE, SHIM_IMPL_PACKAGE);
 
     /**
      * 由原版 jar 提供的命名空间：这里的类**必须**过改写器，字节从别处来就是绕过了它。

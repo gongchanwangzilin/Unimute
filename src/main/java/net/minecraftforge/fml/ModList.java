@@ -1,0 +1,67 @@
+package net.minecraftforge.fml;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * 已加载模组的列表（对标 Forge 1.20.1 / 47.4.x 的 {@code net.minecraftforge.fml.ModList}）。
+ *
+ * <p>模组加载期会拿它做「依赖在不在」的判断：{@code ModList.get().isLoaded("othermod")}。
+ * 这个回答必须来自**本次加载真实的模组表**，不能是常量或空表——答错了会让模组走错分支，
+ * 而错分支的表现通常是「功能莫名其妙少了」，日志里什么都没有。
+ *
+ * <p><b>唯一数据源</b>：{@code dev.unimute.host.FabricModIndex}（本次装配写进去的那张模组表）。
+ * 我们不为 Forge 侧再数一遍：两份判据必然会在某一次装配改动后分叉。
+ *
+ * <p><b>实现范围与边界</b>：{@link #get()}、{@link #isLoaded(String)}、
+ * {@link #getModContainerById(String)}、{@link #getMods()} 已实现；
+ * 上游还有 {@code getModFileById}、{@code getScanData}、{@code getModLoadingWarnings} 一类成员，
+ * 它们读的是 FML 的扫描数据——我们那份数据不存在，所以这些成员**不在本类里声明**：
+ * 调用会在链接期得到 {@code NoSuchMethodError}（明确），而不是拿到一个假值（隐蔽）。
+ */
+public final class ModList {
+
+    private static final ModList INSTANCE = new ModList();
+
+    private ModList() {}
+
+    /** 全局唯一实例（上游同样是单例）。 */
+    public static ModList get() {
+        return INSTANCE;
+    }
+
+    /** 这个 modId 本次是否被加载。回答来自本次装配的模组表。 */
+    public boolean isLoaded(String modId) {
+        return !dev.unimute.host.FabricModIndex.container(modId).isEmpty();
+    }
+
+    /** 按 modId 取容器；不在本次加载里就返回空（上游同样返回 {@code Optional}，不是 null）。 */
+    public Optional<ModContainer> getModContainerById(String modId) {
+        return dev.unimute.host.FabricModIndex.container(modId).map(ForgeContainers::wrap);
+    }
+
+    /** 本次加载的全部容器，顺序即装配顺序。 */
+    public List<ModContainer> getMods() {
+        List<ModContainer> containers = new ArrayList<>();
+        dev.unimute.host.FabricModIndex.containers()
+                .ifPresent(all -> all.forEach(each -> containers.add(ForgeContainers.wrap(each))));
+        return List.copyOf(containers);
+    }
+
+    /** 容器视图：把 Fabric 侧的容器（同一份数据）投影成 Forge 侧的形状，不复制出一份新表。 */
+    private static final class ForgeContainers {
+
+        private ForgeContainers() {}
+
+        static ModContainer wrap(net.fabricmc.loader.api.ModContainer container) {
+            String modId = container.getMetadata().getId();
+            return new ModContainer() {
+                @Override
+                public String getModId() {
+                    return modId;
+                }
+            };
+        }
+    }
+}

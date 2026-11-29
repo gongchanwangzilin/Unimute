@@ -145,12 +145,15 @@ public final class TraceValidator {
         for (LoadTrace.RegistryEntry entry : trace.registry()) {
             String key = entry.key();
             if (previous != null && previous.compareTo(key) > 0) {
-                problems.add("registry 必须按 (slot, modId, declaredBy, member) 升序: " + previous + " > " + key);
+                problems.add("registry 必须按身份键（slot|modId|declaredBy|member|strategy|origin）升序: "
+                        + previous + " > " + key);
             }
             if (previousEntry != null && previousEntry.key().equals(key)) {
-                // 同一个声明者对同一成员声明了两遍才是「展开重复」；两个不同声明者撞同一成员是常规用法。
-                problems.add("registry 里出现重复条目: " + entry.slot() + " 被 " + entry.declaredBy()
-                        + " 与 " + previousEntry.declaredBy() + " 各声明了一次（modId " + entry.modId() + "）");
+                // 这道检查校验的是我们自己的记账有没有记重，不是判定模组冲突：
+                // 同一条计划（同声明者、同成员、同策略、同注解来源）被记了两次才是重复。
+                problems.add("registry 里出现重复条目: 同一条注入计划被记录了两次：declaredBy="
+                        + entry.declaredBy() + " member=" + entry.member() + " strategy=" + entry.strategy()
+                        + " origin=" + entry.origin());
             }
             previous = key;
             previousEntry = entry;

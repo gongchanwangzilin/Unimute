@@ -1,0 +1,265 @@
+package dev.unimute.convert;
+
+import dev.unimute.convert.forge.ForgeConverter;
+import dev.unimute.failure.Attribution;
+import dev.unimute.failure.FailureClassifier;
+import dev.unimute.failure.LoadRefusal;
+import dev.unimute.failure.Refusals;
+import dev.unimute.ir.UmIr;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * 内嵌 jar 的数据面：把制品自带的嵌套模组枚举出来，连同它们的身份、依赖、来源标记一起交给装配层。
+ *
+ * <h2>为什么必须分开</h2>
+ *
+ * <p>47 件真实语料里有 33 件带内嵌 jar，而且它们经常是<b>依赖的提供者</b>：create 6.0.8 带
+ * {@code META-INF/jarjar/flywheel-forge-1.20.1-1.0.5.jar} 与 {@code Ponder-Forge-1.20.1-1.0.91.jar}，
+ * fabric-api 带 53 个模块。只读外层，这些模组在依赖判定里根本不存在，于是「同组里却报缺依赖」。
+ * AMFI 与 TubeJar 都把内嵌 jar 当独立模组加载，我们照做。
+ *
+ * <h2>边界</h2>
+ *
+ * <ul>
+ *   <li><b>只展开一层</b>：内嵌 jar 自己再嵌带描述符的 jar 时不继续展开，以
+ *       {@code NESTED_JAR_UNSUPPORTED} 拒绝并写清外层制品、内层路径与「我们只支持一层」。
+ *       理由是配额：体积上限与压缩比判据按层累乘，展开无界会让压缩炸弹防线失效。</li>
+ *   <li><b>没有描述符的内嵌 jar 不是模组</b>（随包库），跳过并留一行 {@code NESTED_LIBRARY_SKIPPED}，
+ *       不算静默丢弃。</li>
+ *   <li><b>本类不做装配</b>：并进加载集合、被依赖者先装、独立记账都在装配层（L5）。
+ *       这里只给数据，且给的是<b>已经转换好的 IR</b>——装配层不许再解析一遍 jar。</li>
+ * </ul>
+ *
+ * <p>确定性：外层在前，内嵌按路径字典序。
+ */
+public final class NestedModules {
+
+    private static final String METADATA_SPEC =
+            "fabric.mod.json、META-INF/neoforge.mods.toml 与 META-INF/mods.toml（按实质化判定）";
+
+    /**
+     * 一个模组层（外层或一层内嵌）。
+     *
+     * @param outerArtifact   外层制品文件名（台账里据此归属）
+     * @param innerPath       内嵌 jar 在制品里的条目路径；外层为空串
+     * @param descriptorEntry 这一层自己的描述符条目
+     * @param descriptorText  描述符原文（供报表与装配层引用，不必再读 jar）
+     * @param format          来源格式（由 {@link LoaderClaims} 判定）
+     * @param ir              已转换好的中间表示
+     */
+    public record Entry(
+            String outerArtifact,
+            String innerPath,
+            String descriptorEntry,
+            String descriptorText,
+            LoaderClaims.Format format,
+            UmIr.Mod ir) {
+
+        public String modId() {
+            return ir.mod().id();
+        }
+
+        public String version() {
+            return ir.mod().version();
+        }
+
+        public List<UmIr.Dependency> dependencies() {
+            return ir.dependencies();
+        }
+
+        public boolean nested() {
+            return !innerPath.isEmpty();
+        }
+
+        /** 台账/报表里的一行来源：{@code 外层制品!/内层路径}。 */
+        public String origin() {
+            return innerPath.isEmpty() ? outerArtifact : outerArtifact + "!/" + innerPath;
+        }
+    }
+
+    /** 枚举结果：要么给出一份有序的模组清单，要么给出一条拒绝。 */
+    public sealed interface Result {
+
+        record Collected(List<Entry> entries, List<String> notes) implements Result {
+
+            public Collected {
+                entries = List.copyOf(entries);
+                notes = List.copyOf(notes);
+            }
+        }
+
+        record Refused(LoadRefusal refusal) implements Result {}
+    }
+
+    /** 单层转换的一步：要么拿到一条清单项，要么拿到一条拒绝。 */
+    private sealed interface Step {
+
+        record One(Entry entry) implements Step {}
+
+        record Stop(LoadRefusal refusal) implements Step {}
+    }
+
+    private NestedModules() {}
+
+    /**
+     * 枚举一个制品的外层与一层内嵌模组，按「被依赖者在前」的可用顺序给出。
+     *
+     * <p>外层也在清单里（{@code innerPath} 为空串），装配层拿到的是一份完整的加载集合，
+     * 不必自己再决定「外层算不算一个模组」。真正的加载顺序（拓扑序）由装配层按依赖排。
+     */
+    public static Result collect(Path jarPath) throws IOException {
+        SourceJar jar = SourceJar.open(jarPath);
+        List<Entry> entries = new ArrayList<>();
+        List<String> notes = new ArrayList<>();
+        if (descriptorOf(jar).isPresent()) {
+            Step outer = convertOne(jar, jar.fileName(), "", notes);
+            if (outer instanceof Step.Stop stop) {
+                return new Result.Refused(stop.refusal());
+            }
+            entries.add(((Step.One) outer).entry());
+        }
+        for (String nestedPath : jar.nestedJars()) {
+            SourceJar view = jar.sub(nestedPath).orElseThrow(() -> new IllegalStateException(
+                    "嵌套 jar " + nestedPath + " 已被枚举却取不到视图：" + jar.fileName()));
+            if (descriptorOf(view).isEmpty()) {
+                notes.add("NESTED_LIBRARY_SKIPPED " + jar.fileName() + "!/" + nestedPath
+                        + " reason=内嵌 jar 没有自己的模组描述符，是随包依赖库，不是模组");
+                continue;
+            }
+            Optional<LoadRefusal> tooDeep = secondLevelRefusal(view, jar.fileName(), nestedPath);
+            if (tooDeep.isPresent()) {
+                return new Result.Refused(tooDeep.get());
+            }
+            Step nested = convertOne(view, jar.fileName(), nestedPath, notes);
+            if (nested instanceof Step.Stop stop) {
+                return new Result.Refused(stop.refusal());
+            }
+            entries.add(((Step.One) nested).entry());
+        }
+        return new Result.Collected(entries, notes);
+    }
+
+    /** 内嵌 jar 里还有带描述符的内嵌 jar：超出一层，带码拒绝。 */
+    private static Optional<LoadRefusal> secondLevelRefusal(
+            SourceJar nested, String outerArtifact, String nestedPath) {
+        for (String deeperPath : nested.nestedJars()) {
+            Optional<SourceJar> deeper = nested.sub(deeperPath);
+            if (deeper.isPresent() && descriptorOf(deeper.get()).isPresent()) {
+                return Optional.of(Refusals.capabilityGap(
+                        "nested-jar-depth",
+                        "内嵌 jar 只展开一层：两层以上的展开会让体积上限与压缩比判据按层累乘，压缩炸弹防线失效",
+                        "CLS-006",
+                        "NESTED_JAR_UNSUPPORTED",
+                        outerArtifact,
+                        "制品 " + outerArtifact + " 的内嵌 jar " + nestedPath + " 里还有带模组描述符的内嵌 jar "
+                                + deeperPath + "：本加载器只展开一层内嵌，拒绝加载而不是静默丢掉第三层"));
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** 该视图自己的模组描述符条目；不是模组就空。 */
+    private static Optional<String> descriptorOf(SourceJar jar) {
+        for (String candidate :
+                List.of(LoaderClaims.FABRIC_DESCRIPTOR, LoaderClaims.NEOFORGE_DESCRIPTOR, LoaderClaims.FORGE_DESCRIPTOR)) {
+            if (jar.has(candidate)) {
+                return Optional.of(candidate);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** 按实质化判定选转换器，把这一层转成 IR 并包成一条清单项。 */
+    private static Step convertOne(
+            SourceJar jar, String outerArtifact, String innerPath, List<String> notes) throws IOException {
+        LoaderClaims.Selection selection = LoaderClaims.select(jar);
+        if (selection instanceof LoaderClaims.Unsubstantiated unsubstantiated) {
+            notes.add("MODULE_UNSUBSTANTIATED " + origin(outerArtifact, innerPath) + " reason="
+                    + unsubstantiated.detail());
+            return new Step.Stop(Refusals.refuse(new FailureClassifier.Draft(
+                    "MOD_METADATA_MISSING",
+                    jar.fileName(),
+                    "CLS-006",
+                    unsubstantiated.detail(),
+                    new Attribution.SingleModArtifact(
+                            jar.fileName(),
+                            METADATA_SPEC,
+                            List.of(LoaderClaims.FABRIC_DESCRIPTOR, LoaderClaims.NEOFORGE_DESCRIPTOR,
+                                    LoaderClaims.FORGE_DESCRIPTOR)))));
+        }
+        if (selection instanceof LoaderClaims.Ambiguous ambiguous) {
+            List<String> locations = ambiguous.claims().stream()
+                    .filter(LoaderClaims.Claim::substantiated)
+                    .map(claim -> claim.descriptor() + "(id=" + claim.declaredId() + ")")
+                    .toList();
+            return new Step.Stop(Refusals.refuse(new FailureClassifier.Draft(
+                    "MOD_METADATA_AMBIGUOUS",
+                    jar.fileName(),
+                    "CLS-006",
+                    ambiguous.detail(),
+                    new Attribution.SingleModArtifact(jar.fileName(), METADATA_SPEC, locations))));
+        }
+        LoaderClaims.Chosen chosen = (LoaderClaims.Chosen) selection;
+        notes.addAll(chosen.notes());
+        LayerOutcome outcome =
+                switch (chosen.format()) {
+                    case FABRIC -> converted(new FabricConverter().convert(jar));
+                    case NEOFORGE -> converted(new NeoForgeConverter().convert(jar));
+                    case FORGE -> converted(new ForgeConverter().convert(jar));
+                };
+        if (outcome instanceof LayerOutcome.Rejected rejected) {
+            return new Step.Stop(rejected.refusal());
+        }
+        UmIr.Mod ir = ((LayerOutcome.Mod) outcome).ir();
+        String descriptorEntry = descriptorOf(jar).orElseThrow(() -> new IllegalStateException(
+                "已判定为实质化的制品必须有描述符条目：" + origin(outerArtifact, innerPath)));
+        String descriptorText = new String(jar.requireEntry(descriptorEntry), StandardCharsets.UTF_8);
+        return new Step.One(new Entry(
+                outerArtifact, innerPath, descriptorEntry, descriptorText, chosen.format(), ir));
+    }
+
+    private static String origin(String outerArtifact, String innerPath) {
+        return innerPath.isEmpty() ? outerArtifact : outerArtifact + "!/" + innerPath;
+    }
+
+    /** 单层转换的结局：要么给 IR，要么给拒绝记录——拒绝不许折成空值。 */
+    private sealed interface LayerOutcome {
+
+        record Mod(UmIr.Mod ir) implements LayerOutcome {}
+
+        record Rejected(LoadRefusal refusal) implements LayerOutcome {}
+    }
+
+    /**
+     * 三种转换结果的统一出口：成功给 IR，失败给拒绝记录。
+     *
+     * <p>拒绝记录不能折成空值：那是把「这一层被拒绝」静默成「这条不是模组」，装配层会以为
+     * 加载集合里少的是随包库。
+     */
+    private static LayerOutcome converted(Object outcome) {
+        if (outcome instanceof FabricConverter.Outcome.Converted converted) {
+            return new LayerOutcome.Mod(converted.ir());
+        }
+        if (outcome instanceof FabricConverter.Outcome.Refused refused) {
+            return new LayerOutcome.Rejected(refused.refusal());
+        }
+        if (outcome instanceof NeoForgeConverter.Outcome.Converted converted) {
+            return new LayerOutcome.Mod(converted.ir());
+        }
+        if (outcome instanceof NeoForgeConverter.Outcome.Refused refused) {
+            return new LayerOutcome.Rejected(refused.refusal());
+        }
+        if (outcome instanceof ForgeConverter.Outcome.Converted converted) {
+            return new LayerOutcome.Mod(converted.ir());
+        }
+        if (outcome instanceof ForgeConverter.Outcome.Refused refused) {
+            return new LayerOutcome.Rejected(refused.refusal());
+        }
+        throw new IllegalStateException("转换器返回了未登记的结果类型: " + outcome.getClass().getName());
+    }
+}

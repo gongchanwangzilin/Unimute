@@ -288,10 +288,16 @@ public final class LoaderClaims {
         // 但它对整个 fabric API 的引用是成百上千的——按「外层没有入口点类」判会把一件正常的制品打死。
         // 判据是：外层一个入口点都没声明，而嵌套 jar 里有自己的描述符。
         boolean bundle = keys.isEmpty() && hasNestedDescriptor(jar);
+        // 库型模块（fabric-api-base 这类）：描述符一条入口点都不声明，但代码里成片引用 net/fabricmc。
+        // 没有入口点不等于没被实质化——它本来就不注册游戏内容，只是给别的模块提供 API。
+        boolean libraryModule = keys.isEmpty();
         int references = countFabricApiReferences(jar);
         List<String> evidence = new ArrayList<>();
         if (bundle) {
             evidence.add("外层不声明入口点，入口点在 " + jar.nestedJars().size() + " 个嵌套 jar 自己的描述符里（打包型制品）");
+        } else if (libraryModule) {
+            evidence.add("描述符没有声明入口点（库型模块），jar 内 " + references + " 个类引用 "
+                    + FABRIC_API_PACKAGE);
         } else if (live.isEmpty()) {
             if (present.isEmpty()) {
                 evidence.add(classes.isEmpty() ? "没有声明任何入口点类" : "声明的 " + classes.size() + " 个入口点类都不在制品里");
@@ -307,7 +313,11 @@ public final class LoaderClaims {
         } else {
             evidence.add("jar 内 " + references + " 个类引用 " + FABRIC_API_PACKAGE);
         }
-        boolean substantiated = (!live.isEmpty() || bundle) && references > 0;
+        // 判据收在一句话上：**真的引用了 Fabric API，且入口点不是「只有 preLaunch」**。
+        // 不把「声明的入口点类必须在制品里」当必要条件——Fabric API 的模块有跨模块入口点
+        // （fabric-containers-v0 声明的类就在别的模块里），按「类必须在」会误杀整片模块；
+        // 而 journeymap 那种桩的判别力来自「唯一入口是 preLaunch」，不依赖类存在与否。
+        boolean substantiated = references > 0 && !(keys.size() == 1 && keys.contains("preLaunch"));
         return new Claim(
                 Format.FABRIC,
                 FABRIC_DESCRIPTOR,

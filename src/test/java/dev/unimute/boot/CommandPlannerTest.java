@@ -1,6 +1,7 @@
 package dev.unimute.boot;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -63,7 +64,12 @@ class CommandPlannerTest {
             }
             """;
 
-    /** 目标平台是 Windows：osx 专属参数与库消失，features 全关的 --demo 消失，classpath 按 json 顺序 + 版本 jar。 */
+    /**
+     * 目标平台是 Windows：osx 专属参数与库消失，features 全关的 --demo 消失，classpath 按 json 顺序。
+     *
+     * <p>版本 jar <b>不在 -cp 上</b>（接缝：游戏类只由宿主加载器从文件里打开），路径改由
+     * {@code -Dunimute.hostJar} 交给接缝。
+     */
     @Test
     void versionJsonIsRenderedIntoTheExactCommandLine(@TempDir Path directory) throws IOException {
         Path meta = directory.resolve("meta");
@@ -91,7 +97,8 @@ class CommandPlannerTest {
                 "-Xss1M",
                 "-Djava.library.path=" + natives,
                 "-cp",
-                String.join(";", plain.toString(), derived.toString(), versionJar.toString()),
+                String.join(";", plain.toString(), derived.toString()),
+                "-D" + LaunchRequest.HOST_JAR_PROPERTY + "=" + versionJar,
                 "cpw.mods.bootstraplauncher.BootstrapLauncher",
                 "--username", "Player",
                 "--version", "1.20.1-test",
@@ -102,6 +109,8 @@ class CommandPlannerTest {
                 "--launchTarget", "forgeclient"), plan.argv());
         assertEquals("cpw.mods.bootstraplauncher.BootstrapLauncher", plan.mainClass());
         assertEquals(natives, plan.nativesDirectory());
+        assertFalse(plan.classpath().contains(versionJar.toString()),
+                "客户端 jar 出现在启动 classpath 上，等于接缝有两半: " + plan.classpath());
     }
 
     private static Path jar(Path path) throws IOException {

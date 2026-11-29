@@ -266,20 +266,13 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      * 这一行仍然只有它一个产出方，本类不自己拼同义的字符串。
      */
     /**
-     * 契约要求的是一个整数：{@link InjectionTargetRegistry#libraryJarCount()} 的缺省值是 {@code 0}。
-     * 缺席在这里落 {@code 0}，三态仍由 {@link #knownLibraryJarCount()} 表达——两者不许互相冒充。
+     * 库 jar 条数：空表示**我们没取到**，与「取到了、是 0」不是一回事。
+     *
+     * <p>契约（{@code InjectionTargetRegistry#libraryJarCount()}）就要这个三态：归因行靠它区分两种结论，
+     * 落成 {@code 0} 会让同一行字支持相反的两句话。{@link CoverageEvidence#describe()} 印成 {@code libs=?}。
      */
     @Override
-    public int libraryJarCount() {
-        return knownLibraryJarCount.orElse(0);
-    }
-
-    /**
-     * 库 jar 条数的三态视图：空表示我们没取到，与「取到了、是 0」不是一回事。
-     *
-     * <p>归因行靠它区分两种结论；契约里的 {@link #libraryJarCount()} 是给不关心三态的消费方的。
-     */
-    public OptionalInt knownLibraryJarCount() {
+    public OptionalInt libraryJarCount() {
         return knownLibraryJarCount;
     }
 

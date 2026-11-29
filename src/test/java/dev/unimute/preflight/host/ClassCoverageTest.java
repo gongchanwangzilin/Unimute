@@ -47,7 +47,7 @@ class ClassCoverageTest {
         assertEquals(ClassCoverage.COMPLETE, registry.classCoverage("net/minecraft/world/entity/Entity"));
         assertEquals(
                 2,
-                registry.knownLibraryJarCount().getAsInt(),
+                registry.libraryJarCount().getAsInt(),
                 "COMPLETE 的前提是「清单里每个 jar 都进了索引」；这个数就是那句话的证据");
         assertEquals(
                 Set.of("net.minecraft.world.entity.Entity", "io.netty.channel.SimpleChannelInboundHandler",
@@ -105,7 +105,7 @@ class ClassCoverageTest {
                 ClassCoverage.INCOMPLETE,
                 registry.classCoverage("net/minecraft/world/entity/Entity"),
                 "这条入口没有收库的步骤，查不到库类型不构成「目标不存在」");
-        assertEquals(0, registry.knownLibraryJarCount().getAsInt(), "取到了、就是零个：与「没取到」是两个值");
+        assertEquals(0, registry.libraryJarCount().getAsInt(), "取到了、就是零个：与「没取到」是两个值");
     }
 
     @Test
@@ -146,7 +146,7 @@ class ClassCoverageTest {
 
         String target = "net/minecraft/world/entity/Entity";
         assertEquals(
-                "coverage=" + registry.classCoverage(target) + " libs=" + registry.knownLibraryJarCount().getAsInt() + " "
+                "coverage=" + registry.classCoverage(target) + " libs=" + registry.libraryJarCount().getAsInt() + " "
                         + registry.indexSource().line(),
                 registry.attributionEvidence(target),
                 "证据行与单独访问器必须在同一次快照上一致：谁哪天把建源自述缓存了，这一行就会开始自相矛盾");
@@ -186,7 +186,7 @@ class ClassCoverageTest {
                 JarInjectionTargetRegistry.fromClassesDirectory(classes).indexSource().describe());
         JarInjectionTargetRegistry caller =
                 JarInjectionTargetRegistry.withIndex(HostClassIndex.ofClassesDirectory(classes), null);
-        assertTrue(caller.knownLibraryJarCount().isEmpty(), "调用方自建的索引：库数量我们没取到，不许拿 0 冒充");
+        assertTrue(caller.libraryJarCount().isEmpty(), "调用方自建的索引：库数量我们没取到，不许拿 0 冒充");
         assertEquals(
                 "coverage=UNKNOWN libs=- source=caller-index provenance=none",
                 caller.attributionEvidence("net/minecraft/Entity"),

@@ -124,7 +124,66 @@ class ClauseCoverageTest {
                 return null;
             }
         }
-        return "测试方法不存在: " + reference;
+        return "测试方法不存在: " + reference + nearestTestMethodHint(testClass, methodName);
+    }
+
+    /**
+     * 方法名对不上时，把「最接近的现存测试方法」一起打出来。
+     *
+     * <p>条款引用是精确到方法名的字符串，改名会让条款静默退化成自然语言，而报错只显示「方法不存在」——
+     * 下一个看日志的人得自己去猜是名字写错了还是条款写错了。实测踩过：补执行器时给用例加了个前缀词，
+     * 条款引用就落空了，症状看起来却像合并事故。这里给出编辑距离最近的同名族方法，一眼能看出是改名。
+     */
+    private static String nearestTestMethodHint(Class<?> testClass, String methodName) {
+        String nearest = "";
+        int best = Integer.MAX_VALUE;
+        for (Method method : testClass.getDeclaredMethods()) {
+            if (!isTestMethod(method)) {
+                continue;
+            }
+            int distance = editDistance(method.getName(), methodName);
+            if (distance < best) {
+                best = distance;
+                nearest = method.getName();
+            }
+        }
+        if (nearest.isEmpty() || best > 12) {
+            return "";
+        }
+        return "；该类最接近的现存测试方法: " + nearest + "（编辑距离 " + best + "）";
+    }
+
+    /** 与 {@link #resolve} 同一判据：@Test 或 @ParameterizedTest 才算测试方法（按注解全名判断，不引额外依赖）。 */
+    private static boolean isTestMethod(Method method) {
+        for (java.lang.annotation.Annotation annotation : method.getAnnotations()) {
+            String name = annotation.annotationType().getName();
+            if (name.equals("org.junit.jupiter.api.Test")
+                    || name.equals("org.junit.jupiter.api.ParameterizedTest")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 两个方法名的 Levenshtein 距离：用来提示「是不是改了名字」。 */
+    private static int editDistance(String left, String right) {
+        int[] previous = new int[right.length() + 1];
+        int[] current = new int[right.length() + 1];
+        for (int column = 0; column <= right.length(); column++) {
+            previous[column] = column;
+        }
+        for (int row = 1; row <= left.length(); row++) {
+            current[0] = row;
+            for (int column = 1; column <= right.length(); column++) {
+                int cost = left.charAt(row - 1) == right.charAt(column - 1) ? 0 : 1;
+                current[column] = Math.min(
+                        Math.min(current[column - 1] + 1, previous[column] + 1), previous[column - 1] + cost);
+            }
+            int[] swap = previous;
+            previous = current;
+            current = swap;
+        }
+        return previous[right.length()];
     }
 
     private static String resolveRule(String ruleId) {

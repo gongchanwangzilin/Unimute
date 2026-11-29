@@ -74,6 +74,14 @@ public final class CapabilityGapCodes {
         MIXIN_TARGET_MEMBER_UNRESOLVED,
         /** 无法推断：父类不在索引内，或更上层仍存在未探查的层级（继承推断只做一层）。 */
         MIXIN_TARGET_INHERITED_UNSUPPORTED,
+        /**
+         * 目标类不在宿主索引里，我们**证明不了它不存在**。
+         *
+         * <p>与 {@code MIXIN_TARGET_CLASS_UNRESOLVED} 是两件事：后者断言「这个类确实不存在」，
+         * 需要覆盖完整的索引作正面证据；当索引本身不完整时，说「类不存在」等于把我们的视野缺口
+         * 写成模组的缺陷。归我方债，继续加载，启动摘要里记「放弃了哪条注入」。
+         */
+        MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT,
         /** 制品属于没有转换器的来源加载器（当前是 Forge）：我们没实现，不是模组缺陷。 */
         SOURCE_LOADER_UNSUPPORTED,
         /** 入口点描述符里的某个参数类型不在宿主可提供清单内：宿主没实现该类型的实参来源，不是模组缺陷。 */
@@ -169,6 +177,7 @@ public final class CapabilityGapCodes {
             Code.MIXIN_SLICE_UNSUPPORTED.code(),
             Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code(),
             Code.MIXIN_TARGET_INHERITED_UNSUPPORTED.code(),
+            Code.MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT.code(),
             Code.SOURCE_LOADER_UNSUPPORTED.code(),
             Code.ENTRYPOINT_ARGUMENT_UNSUPPORTED.code(),
             Code.MIXIN_INJECTOR_UNSUPPORTED.code(),

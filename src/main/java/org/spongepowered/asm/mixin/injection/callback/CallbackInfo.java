@@ -35,12 +35,12 @@ public class CallbackInfo {
     /**
      * 取消目标方法的后续执行。
      *
-     * @throws IllegalStateException 当注入没有声明 {@code cancellable = true} 时——上游语义如此，
-     *                               不允许静默降级成「什么也没发生」
+     * @throws CancellationException 当注入没有声明 {@code cancellable = true} 时。必须是这个具体类型：
+     *                               模组会 catch 它，也可能 catch 它的父类 {@code IllegalStateException}
      */
     public void cancel() {
         if (!cancellable) {
-            throw new IllegalStateException("注入目标 " + name + " 的回调不可取消（cancellable=false）："
+            throw new CancellationException("注入目标 " + name + " 的回调不可取消（cancellable=false）："
                     + "模组调用了 cancel() 却没有在注入点声明 cancellable = true");
         }
         cancelled = true;

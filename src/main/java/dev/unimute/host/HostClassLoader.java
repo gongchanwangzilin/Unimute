@@ -573,8 +573,13 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
      * <p>模组放在最后，是因为「类归属不许换手」：一个名字只要父层（app，即库与入口 jar 的真库）能答，
      * 就不该由模组的字节回答；反之宿主类里注入代码引用模组自己的类时，父层答不上，自然落到这里。
      */
-    private Class<?> requirePresent(String binaryName, ClassNotFoundException absent) {
-        return Optional.ofNullable(modClass(binaryName)).orElseThrow(() -> absent);
+    private Class<?> requirePresent(String binaryName, ClassNotFoundException absent)
+            throws ClassNotFoundException {
+        Class<?> fromMod = modClass(binaryName);
+        if (fromMod != null) {
+            return fromMod;
+        }
+        throw absent;
     }
 
     /**

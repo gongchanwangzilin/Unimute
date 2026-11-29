@@ -127,6 +127,22 @@ public final class UmIr {
     }
 
     /**
+     * 一条别名供货声明（{@code fabric.mod.json} 的 {@code provides}）。
+     *
+     * <p>这是**生效字段**，不是台账：依赖解析用它在装配阶段判「某个 {@code REQUIRED} 是否被满足」——
+     * fabric-api 就是靠 {@code provides: [fabric]} 给整个 Fabric 生态供货的。所以它必须进 IR、
+     * 必须被装配层读到；只记进缺口记录等于没实现。
+     *
+     * @param modId  本制品声明自己提供的模组标识，形状与 {@link Identity#id()} 相同
+     * @param origin 溯源；来源文件没写来源信息时为 null
+     */
+    public record Provided(String modId, Origin origin) {
+        public Provided {
+            requireText(modId, "mod.provides.modId");
+        }
+    }
+
+    /**
      * 模组标识与模组级声明。
      *
      * @param accessWideners 生效的访问放宽声明，按 {@code entry} 排序
@@ -136,18 +152,30 @@ public final class UmIr {
             String id,
             String version,
             String name,
+            List<Provided> provides,
             List<AccessWidener> accessWideners,
             List<String> ignoredKeys) {
         public Identity {
             requireText(id, "mod.id");
             requireText(version, "mod.version");
+            provides = sortedProvides(Objects.requireNonNull(provides, "mod.provides"));
             accessWideners = sortedWideners(Objects.requireNonNull(accessWideners, "mod.accessWideners"));
             ignoredKeys = sortedKeys(Objects.requireNonNull(ignoredKeys, "mod.ignoredKeys"), "mod.ignoredKeys");
         }
 
-        /** 不带模组级放宽与留痕键的便捷构造。 */
+        /** 不带别名供货声明的便捷构造：老调用点不用改，{@code provides} 记为空列表。 */
+        public Identity(
+                String id,
+                String version,
+                String name,
+                List<AccessWidener> accessWideners,
+                List<String> ignoredKeys) {
+            this(id, version, name, List.of(), accessWideners, ignoredKeys);
+        }
+
+        /** 不带模组级放宽、留痕键与供货声明的便捷构造。 */
         public Identity(String id, String version, String name) {
-            this(id, version, name, List.of(), List.of());
+            this(id, version, name, List.of(), List.of(), List.of());
         }
     }
 
@@ -446,6 +474,17 @@ public final class UmIr {
                         .thenComparing(AccessWidenerDeclaration::target)
                         .thenComparing(AccessWidenerDeclaration::modifier));
         sorted.addAll(declarations);
+        return List.copyOf(sorted);
+    }
+
+    /**
+     * 别名供货声明按 {@code modId} 字典序固定排序；同一个 {@code modId} 由两个来源声明时再按溯源排，
+     * 保证同样的声明换个输入顺序也产出同一份字节。
+     */
+    private static List<Provided> sortedProvides(List<Provided> provides) {
+        List<Provided> sorted = new java.util.ArrayList<>(provides);
+        sorted.sort(java.util.Comparator.comparing(Provided::modId)
+                .thenComparing(provided -> String.valueOf(provided.origin())));
         return List.copyOf(sorted);
     }
 

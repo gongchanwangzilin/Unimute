@@ -87,9 +87,14 @@ class DependencyGraphTest {
 
         assertEquals(DependencyGraph.CODE_DEPENDENCY_RANGE_UNPARSEABLE, refusal.code());
         assertEquals(FailureKind.LOADER_DEFECT, refusal.kind(), "我们解析不了就是我们的能力缺口");
+        // 断言落在「这是我们的判断，不是版本不满足」这件事上，而不钉死某一句措辞：
+        // detail 从「本加载器无法解析」改成了「本加载器不做猜测」，两句话说的是同一件事。
         assertTrue(
-                refusal.detail().contains("本加载器无法解析"),
-                () -> "理由必须明说是我们不支持，而不是版本不满足: " + refusal.detail());
+                refusal.detail().contains("不做猜测"),
+                () -> "理由必须明说是我们不猜，而不是版本不满足: " + refusal.detail());
+        assertFalse(
+                refusal.detail().contains("不满足范围"),
+                () -> "不许把我们看不懂写成版本不满足: " + refusal.detail());
     }
 
     @Test
@@ -144,8 +149,10 @@ class DependencyGraphTest {
 
     @Test
     void edgesAreDeterministicRegardlessOfInputOrder() {
+        // 单向依赖：aaa 依赖 zzz。两条判据（顺序无关 / 环依赖）不能共用一个夹具——
+        // 互依赖本身就是环，用它验顺序无关会让「环被拒」这条判据悄悄改变这一条的结论。
         UmIr.Mod first = mod("aaa", "1.0.0", "FABRIC", required("zzz", ">=1.0"));
-        UmIr.Mod second = mod("zzz", "1.0.0", "FABRIC", required("aaa", ">=1.0"));
+        UmIr.Mod second = mod("zzz", "1.0.0", "FABRIC");
 
         DependencyGraph.Verdict.Accepted one = assertInstanceOf(
                 DependencyGraph.Verdict.Accepted.class, DependencyGraph.evaluate(List.of(first, second)));
@@ -153,6 +160,21 @@ class DependencyGraphTest {
                 DependencyGraph.Verdict.Accepted.class, DependencyGraph.evaluate(List.of(second, first)));
 
         assertEquals(one.edges(), other.edges(), "边表必须与入参顺序无关");
+        assertEquals(1, one.edges().size(), "单向依赖只有一条边: " + one.edges());
+    }
+
+    @Test
+    void mutualRequiredDependenciesAreRefusedAsACycle() {
+        // 环依赖一律拒：互依赖必须在装配前停下，并在 detail 里写出环上的 id 序列，
+        // 否则玩家看到的是「加载卡住」而不是「这两个模组互相依赖」。
+        UmIr.Mod first = mod("aaa", "1.0.0", "FABRIC", required("zzz", ">=1.0"));
+        UmIr.Mod second = mod("zzz", "1.0.0", "FABRIC", required("aaa", ">=1.0"));
+
+        LoadRefusal refusal = singleRefusal(List.of(first, second));
+
+        assertEquals(DependencyGraph.CODE_DEPENDENCY_CYCLE, refusal.code());
+        assertTrue(refusal.detail().contains("aaa"), "环上的 id 必须逐条写出: " + refusal.detail());
+        assertTrue(refusal.detail().contains("zzz"), "环上的 id 必须逐条写出: " + refusal.detail());
     }
 
     // ------------------------------------------------------------------ 夹具

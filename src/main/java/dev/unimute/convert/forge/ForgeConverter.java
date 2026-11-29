@@ -1050,7 +1050,11 @@ public final class ForgeConverter {
                         item.declaration(), classEntry + "#" + item.location(), item.reason()));
             }
             List<UmIr.InjectionTarget> targets = new ArrayList<>();
-            for (String targetClass : declared.targetClasses()) {
+            for (String rawTarget : declared.targetClasses()) {
+                // refmap 的类级映射必须贴到目标类名上：@Mixin 与配置里的 targets 写的常常是 yarn 名，
+                // 宿主索引只有 intermediary 名，不贴就会报成「vanilla 类解析不到」——那是我们的转换没做，
+                // 不是索引缺类。没命中映射时原样保留，由预检按缺口报。
+                String targetClass = activeRefMap.renameClass(className, rawTarget);
                 for (MixinClassReader.Injection injection : declared.injections()) {
                     if (injection.slice() != null && injection.slice().hasUnrecognized()) {
                         refuseModSlice(className, classEntry, injection, configEntry);

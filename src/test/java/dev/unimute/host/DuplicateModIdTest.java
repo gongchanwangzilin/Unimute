@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.unimute.failure.FailureKind;
 import dev.unimute.failure.LoadRefusal;
+import dev.unimute.testsupport.ModJarBuilder;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -57,12 +58,26 @@ class DuplicateModIdTest {
         assertEquals(2, converted.mods().size());
     }
 
+    /**
+     * 造一件带真实入口点类的 Fabric 制品。
+     *
+     * <p>为什么必须带类字节：来源格式按「描述符有没有被 jar 里的代码实质化」判，只有一份
+     * {@code fabric.mod.json} 而没有对应类的 jar 会被判成桩，拒绝理由变成
+     * {@code MOD_METADATA_MISSING}——这条用例要证明的是 id 重名，那个码会把它遮掉。
+     */
     private static Path jar(Path directory, String fileName, String modId) throws IOException {
         Path jar = directory.resolve(fileName);
+        // 类字节只能取自真实存在的夹具类（classBytes 从测试类路径上读），所以入口点名固定，
+        // 模组 id 仍然各写各的——这条用例要的是 id 冲突，不是类名冲突。
+        String entrypoint = "com.example.mod.ExampleMod";
         try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(jar))) {
             out.putNextEntry(new ZipEntry("fabric.mod.json"));
-            out.write(("{\"schemaVersion\":1,\"id\":\"" + modId + "\",\"version\":\"1.0.0\"}")
+            out.write(("{\"schemaVersion\":1,\"id\":\"" + modId + "\",\"version\":\"1.0.0\","
+                            + "\"entrypoints\":{\"main\":[\"" + entrypoint + "\"]}}")
                     .getBytes(StandardCharsets.UTF_8));
+            out.closeEntry();
+            out.putNextEntry(new ZipEntry(entrypoint.replace('.', '/') + ".class"));
+            out.write(ModJarBuilder.classBytes(entrypoint));
             out.closeEntry();
         }
         return jar;

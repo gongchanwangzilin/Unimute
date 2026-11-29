@@ -1,13 +1,15 @@
 package dev.unimute.boot.ui;
 
-import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.GraphicsEnvironment;
 import java.awt.RenderingHints;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.awt.geom.Arc2D;
+import java.awt.BasicStroke;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
@@ -15,8 +17,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
-import java.util.Timer;
-import java.util.TimerTask;
 import java.util.TreeSet;
 import java.util.concurrent.locks.LockSupport;
 import javax.swing.JFrame;
@@ -25,17 +25,21 @@ import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 
 /**
- * 我们自己的启动界面：MC 起来之前的那一段窗口由我们画，阶段文案与计数都来自真实推进。
+ * 我们自己的启动界面：MC 起来之前那一段由我们画，MC 窗口一出现就退场。
  *
- * <p>两条硬要求决定了它的形状：
+ * <p>这个窗口是<b>过渡形态</b>。最终形态是嵌进主界面的加载动画（由 L4 的注入接管 MC 的加载覆盖层），
+ * 所以过渡期的规矩是：<b>小、可关、自动关、不置顶、不挡输入</b>。
+ *
+ * <p>四条关窗路径缺一不可，因为「关不掉」是缺陷而不是观感问题：
  * <ol>
- *   <li><b>不许出现方块字</b>：字体按 {@code Microsoft YaHei → SimSun → Dialog} 依次探测，
- *       并逐个验证能不能真的画出中文；一个都画不出就把整份文案换成英文表，而不是硬画中文；</li>
- *   <li><b>无图形环境不许崩</b>：{@link GraphicsEnvironment#isHeadless()} 为真时退化成逐阶段一行日志。</li>
+ *   <li><b>用户关</b>：有标题栏、关闭按钮可用、{@code Alt+F4} 生效（{@code DISPOSE_ON_CLOSE} + 监听器）；</li>
+ *   <li><b>硬超时</b>：默认 30 秒（{@value #TIMEOUT_PROPERTY} 可配），到点必关；</li>
+ *   <li><b>MC 窗口出现</b>：日志出现 {@code Backend library} 立刻退场，把后面的阶段交给主界面；</li>
+ *   <li><b>主循环就绪</b>：日志出现 {@code Sound engine started}（兜底，正常情况下 3 已经先触发）。</li>
  * </ol>
  *
- * <p>动画全部由 {@link PaintPanel} 用代码绘制（旋转弧 + 进度条），不引用任何图片资源，
- * 因此不存在「资源路径不对就白屏」这种形态。
+ * <p>日志只看<b>本次启动之后新增</b>的内容。这里有个坑：客户端启动时会重建 {@code logs/latest.log}，
+ * 新文件比记录的偏移短——短了就说明换了文件，必须从头读，否则整轮都被过滤掉、窗口永远不收。
  */
 public final class BootProgress implements AutoCloseable {
 
@@ -45,27 +49,20 @@ public final class BootProgress implements AutoCloseable {
     /** 用来验证字体有没有中文字形的探针串：覆盖了阶段文案里出现的全部字。 */
     private static final String CJK_PROBE = "读取制品解析元数据转换映与预检字节注入注册事件入口点完成";
 
-    /** 客户端主循环就绪的标志：原版在资源重载完成后由 SoundEngine 打出这一行。 */
+    /** 主循环就绪的标志：原版在资源重载完成后由 SoundEngine 打出这一行。 */
     private static final String MAIN_LOOP_MARKER = "Sound engine started";
 
-    /**
-     * 证据开关：设了就按真实界面代码离屏渲染一帧到该路径。
-     *
-     * <p>没有桌面会话的机器上截不到窗口，但这不等于界面没画出来——把面板 paint 到
-     * {@code BufferedImage} 走的是同一份字体、同一份文案、同一份绘制代码。
-     */
-    public static final String DUMP_PROPERTY = "unimute.splash.dump";
-
-    /**
-     * 原版窗口出现的标志：客户端创建完 GL 后端之后才有这一行。
-     *
-     * <p>这一刻起原版的加载覆盖层开始画进度条；我们的窗口必须把它们整个盖住，
-     * 否则用户会同时看到两条进度在动——那不是「两段式」，那是两套界面打架。
-     */
+    /** 原版窗口出现的标志：客户端建完 GL 后端才有这一行。 */
     private static final String CLIENT_WINDOW_MARKER = "Backend library";
 
-    /** 观察者最多等 240 秒：世界生成慢也不该让窗口永远挡在前面。 */
-    private static final long WATCH_TIMEOUT_MS = 240_000L;
+    /** 默认硬超时秒数：过渡窗口不该比这更久地占着屏幕。 */
+    private static final long DEFAULT_TIMEOUT_SECONDS = 30L;
+
+    /** 硬超时的配置属性（秒）。 */
+    public static final String TIMEOUT_PROPERTY = "unimute.splash.timeout";
+
+    /** 证据开关：设了就按真实界面代码离屏渲染一帧到该目录。 */
+    public static final String DUMP_PROPERTY = "unimute.splash.dump";
 
     private final SplashText text;
     private final PrintStream out;
@@ -91,12 +88,7 @@ public final class BootProgress implements AutoCloseable {
         this.countLabel = countLabel;
     }
 
-    /**
-     * 打开启动界面。无图形环境时返回只打日志的实现。
-     *
-     * @param version 我们的版本串（例如 {@code Unimute 0.1.0 (1.20.1)}）
-     * @param gameDirectory 客户端工作目录：用它下面的 {@code logs/latest.log} 判断主循环何时就绪
-     */
+    /** 打开启动界面；无图形环境时返回只打日志的实现。 */
     public static BootProgress open(String version, Path gameDirectory) {
         return open(version, gameDirectory, System.out);
     }
@@ -109,10 +101,9 @@ public final class BootProgress implements AutoCloseable {
         Font font = pickFont();
         SplashText text = SplashText.forGlyphs(font.canDisplayUpTo(CJK_PROBE) == -1);
 
-        JFrame frame = new JFrame(text.get("title"));
-        frame.setUndecorated(true);
-        frame.setAlwaysOnTop(true);
-        frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
+        JFrame frame = new JFrame(text.get("title") + " " + version);
+        frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+        frame.setResizable(false);
         PaintPanel panel = new PaintPanel();
         panel.setLayout(null);
         frame.setContentPane(panel);
@@ -140,9 +131,19 @@ public final class BootProgress implements AutoCloseable {
         }
 
         BootProgress progress = new BootProgress(text, out, frame, panel, phaseLabel, modLabel, countLabel);
+        frame.addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosing(WindowEvent event) {
+                progress.shutdown("user", null);
+            }
+        });
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> progress.shutdown("jvm-exit", null)));
         progress.render();
-        SwingUtilities.invokeLater(() -> frame.setVisible(true));
-        progress.watchMainLoop(gameDirectory);
+        SwingUtilities.invokeLater(() -> {
+            frame.setAlwaysOnTop(false);
+            frame.setVisible(true);
+        });
+        progress.watch(gameDirectory);
         return progress;
     }
 
@@ -151,7 +152,7 @@ public final class BootProgress implements AutoCloseable {
         return new BootProgress(SplashText.forGlyphs(false), out, null, null, null, null, null);
     }
 
-    /** 推进阶段；{@code total=0} 表示此刻还不知道总数，界面显示 {@code ?}。 */
+    /** 推进阶段；{@code total=0} 表示没有待处理制品，界面显示 0 而不是占位符。 */
     public void advance(BootPhase next, String mod, int handled, int totalCount) {
         if (closed) {
             return;
@@ -181,12 +182,62 @@ public final class BootProgress implements AutoCloseable {
         SwingUtilities.invokeLater(() -> {
             phaseLabel.setText(text.get("phase") + ": " + labelFor(current));
             modLabel.setText(text.get("mod") + ": " + mod);
-            countLabel.setText(text.get("handled") + " " + handled + " / " + text.get("total") + " "
-                    + totalCount);
-            panel.setProgress((current.ordinal() + 1) / (float) BootPhase.values().length, countLabel.getFont());
+            countLabel.setText(text.get("handled") + " " + handled + " / " + text.get("total") + " " + totalCount);
+            panel.setProgress((current.ordinal() + 1) / (float) BootPhase.values().length);
             panel.repaint();
             dumpFrame(panel);
         });
+    }
+
+    /**
+     * 观察四条关窗条件。日志只看本次启动之后新增的内容，并且能识别「文件被重建」——
+     * 客户端启动时会新建 {@code latest.log}，比旧偏移短，那时候必须从头读。
+     */
+    private void watch(Path gameDirectory) {
+        Path log = gameDirectory.resolve("logs").resolve("latest.log");
+        long startOffset = logLength(log);
+        long timeoutSeconds = Long.getLong(TIMEOUT_PROPERTY, DEFAULT_TIMEOUT_SECONDS);
+        Thread watcher = new Thread(() -> {
+            long started = System.currentTimeMillis();
+            while (!closed) {
+                if (logContainsSince(log, startOffset, CLIENT_WINDOW_MARKER)) {
+                    shutdown("client-window", "MC 窗口已出现，把加载交给主界面");
+                    return;
+                }
+                if (logContainsSince(log, startOffset, MAIN_LOOP_MARKER)) {
+                    shutdown("main-loop", "主循环就绪");
+                    return;
+                }
+                if (System.currentTimeMillis() - started > timeoutSeconds * 1000L) {
+                    shutdown("timeout", "超过 " + timeoutSeconds + " 秒硬上限");
+                    return;
+                }
+                LockSupport.parkNanos(300_000_000L);
+            }
+        }, "unimute-splash-watch");
+        watcher.setUncaughtExceptionHandler((thread, error) -> shutdown("watcher-failed", String.valueOf(error)));
+        watcher.setDaemon(true);
+        watcher.start();
+    }
+
+    /** 四条关窗路径的唯一出口：打一行证据，然后销毁窗口。 */
+    private void shutdown(String reason, String detail) {
+        if (closed) {
+            return;
+        }
+        closed = true;
+        out.println("UNIMUTE_PROGRESS splash_closed reason=" + reason + (detail == null ? "" : " detail=" + detail));
+        if (frame != null) {
+            SwingUtilities.invokeLater(() -> {
+                frame.setVisible(false);
+                frame.dispose();
+            });
+        }
+    }
+
+    @Override
+    public void close() {
+        shutdown("closed", null);
     }
 
     private void dumpFrame(JPanel panel) {
@@ -210,62 +261,6 @@ public final class BootProgress implements AutoCloseable {
         }
     }
 
-    /** 主循环就绪就把窗口收掉：读 {@code logs/latest.log}，不猜时间。 */
-    private void watchMainLoop(Path gameDirectory) {
-        Path log = gameDirectory.resolve("logs").resolve("latest.log");
-        // 只看本次启动之后写进去的内容：上一轮的 latest.log 里同样有这一行，
-        // 不记起点就会「刚开窗就收窗」，看起来像界面没出现过。
-        long startOffset = logLength(log);
-        Thread watcher = new Thread(() -> {
-            long started = System.currentTimeMillis();
-            boolean covered = false;
-            while (!closed) {
-                if (!covered && logContainsSince(log, startOffset, CLIENT_WINDOW_MARKER)) {
-                    coverClientWindow();
-                    covered = true;
-                }
-                if (logContainsSince(log, startOffset, MAIN_LOOP_MARKER)) {
-                    out.println("UNIMUTE_PROGRESS splash_closed ready=1 timeout=0");
-                    close();
-                    return;
-                }
-                if (System.currentTimeMillis() - started > WATCH_TIMEOUT_MS) {
-                    out.println("UNIMUTE_PROGRESS splash_closed ready=0 timeout=1");
-                    close();
-                    return;
-                }
-                LockSupport.parkNanos(500_000_000L);
-            }
-        }, "unimute-splash-watch");
-        // 读不到日志不是「继续等」而是「这个观察者废了」：报出来并收窗，不把它当成主循环没就绪的证据。
-        watcher.setUncaughtExceptionHandler((thread, error) -> {
-            out.println("UNIMUTE_PROGRESS watcher_failed=" + error);
-            close();
-        });
-        watcher.setDaemon(true);
-        watcher.start();
-    }
-
-    /**
-     * 铺满屏幕：原版覆盖层只在它自己的窗口里，我们的窗口盖住整屏就不会出现两条进度。
-     *
-     * <p>只在检测到原版窗口之后调用；在这之前我们的窗口保持居中的小面板，
-     * 因为那时候屏幕上只有它。
-     */
-    private void coverClientWindow() {
-        if (frame == null) {
-            return;
-        }
-        java.awt.Rectangle bounds = GraphicsEnvironment.getLocalGraphicsEnvironment()
-                .getDefaultScreenDevice().getDefaultConfiguration().getBounds();
-        SwingUtilities.invokeLater(() -> {
-            frame.setBounds(bounds);
-            frame.toFront();
-            render();
-            out.println("UNIMUTE_PROGRESS splash_covered=1 bounds=" + bounds.width + "x" + bounds.height);
-        });
-    }
-
     private static long logLength(Path log) {
         try {
             return Files.isRegularFile(log) ? Files.size(log) : 0L;
@@ -274,30 +269,22 @@ public final class BootProgress implements AutoCloseable {
         }
     }
 
+    /**
+     * 只看本次启动新增的内容。
+     *
+     * <p>文件比记录的偏移短，说明它被重建过（客户端启动时会新建 latest.log）——这时从头读：
+     * 整份新文件都属于本次启动。不这样判，就会把整个启动过程过滤掉，窗口永远等不到收窗条件。
+     */
     private static boolean logContainsSince(Path log, long offset, String marker) {
         if (!Files.isRegularFile(log)) {
             return false;
         }
         try {
             String content = Files.readString(log, StandardCharsets.UTF_8);
-            int from = (int) Math.min(offset, content.length());
+            int from = content.length() < offset ? 0 : (int) offset;
             return content.substring(from).contains(marker);
         } catch (IOException unreadable) {
             throw new java.io.UncheckedIOException("无法读取客户端日志: " + log, unreadable);
-        }
-    }
-
-    @Override
-    public void close() {
-        if (closed) {
-            return;
-        }
-        closed = true;
-        if (frame != null) {
-            SwingUtilities.invokeLater(() -> {
-                frame.setVisible(false);
-                frame.dispose();
-            });
         }
     }
 
@@ -325,22 +312,19 @@ public final class BootProgress implements AutoCloseable {
         private static final long serialVersionUID = 1L;
         private volatile float progress;
         private int angle;
-        private final Timer timer;
+        private final transient javax.swing.Timer timer;
 
         private PaintPanel() {
             setBackground(new Color(0x14181D));
             setOpaque(true);
-            timer = new Timer("unimute-splash-anim", true);
-            timer.schedule(new TimerTask() {
-                @Override
-                public void run() {
-                    angle = (angle + 12) % 360;
-                    repaint();
-                }
-            }, 0, 60);
+            timer = new javax.swing.Timer(60, event -> {
+                angle = (angle + 12) % 360;
+                repaint();
+            });
+            timer.start();
         }
 
-        private void setProgress(float value, Font ignored) {
+        private void setProgress(float value) {
             progress = Math.min(1f, Math.max(0f, value));
         }
 

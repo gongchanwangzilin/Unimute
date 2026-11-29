@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "b60b688c9ae840015bfa4dc79c28b5fb7628b7d4c5904442aae1c759d0808d54",
+  "sha256" : "5087e8569196f4172369bb13f8987de1fb814d3a64c8cc332683f4b204037b2c",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "CLS-006 归档：新增 0 项、变更 2 项、移除 0 项——变更 build.gradle（加 compileOnly files(libs/minecraft-1.20.1-intermediary.jar)，只给编译期，绝不进运行时 classpath）与 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（能力缺口码登记表从 15 个扩到 27 个，转换侧 METADATA_KEY_UNSUPPORTED、MC_VERSION_UNDECLARED、MULTI_MOD_ARTIFACT_UNSUPPORTED，宿主侧 EVENT_LISTENER_UNRESOLVED 等九个，独立清单与族别校验同步）。",
-  "chainVersion" : "1.2.52"
+  "lastChangeReason" : "CLS-006 归档：新增 0 项、变更 2 项、移除 0 项——变更 schema/umir-v1.schema.json（entrypoints[].methodReference 由 object 改为 object-or-null：只有 Class::method 形态才该有它，绝大多数入口点只有类名，转换器不产出该字段）与 src/test/java/dev/unimute/convert/SourceJarLimitsTest.java（把补回的整包总量预算用例改名回 CLS-027 引用的 refusesArchiveWhoseDeclaredTotalExceedsTheBudget，此前名字多了 Flat 前缀导致条款引用落空）。",
+  "chainVersion" : "1.2.53"
 }

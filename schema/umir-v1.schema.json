@@ -284,7 +284,10 @@
         },
         "methodReference": {
           "description": "入口点写成 Class::method 时的方法引用描述：静态还是实例调用，以及 JVM 描述符。缺失表示入口点按 sourceInterface 契约解析。",
-          "type": "object",
+          "type": [
+            "object",
+            "null"
+          ],
           "additionalProperties": false,
           "required": [
             "kind",

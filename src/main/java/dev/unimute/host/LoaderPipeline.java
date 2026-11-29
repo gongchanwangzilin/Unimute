@@ -167,6 +167,30 @@ public final class LoaderPipeline {
          *                  没有任何一件被放行；它存在只是因为拒绝记录的归因常常只写「模组 id 或制品标识」，
          *                  而报表要按制品分行，得有个把文件名对回模组 id 的对照。拿不到 id 时不许编。
          */
+        /**
+         * 一部分制品被拒、其余放行（组模式）。**这是装配形态，不是判决取值**：首行判决仍然只有
+         * {@code PASS} / {@code REFUSED} 两个值——多一个值等于让所有外部脚本在「读到没见过的词」时
+         * 自己决定怎么办，那就是「多一个值 = 少一个契约」。
+         *
+         * <p>真相由逐件明细行承担；通过率永远按**制品**算，不按组算。
+         */
+        record PartiallyRefused(
+                List<String> modIds,
+                MixinPreflight.Plan plan,
+                List<UmIr.Mod> mods,
+                Map<String, GapLedger.Reconciliation> reconciliations,
+                LoadClassSet classSet,
+                List<LoadRefusal> refusals)
+                implements Verdict {
+
+            public PartiallyRefused {
+                modIds = List.copyOf(modIds);
+                mods = List.copyOf(mods);
+                reconciliations = Map.copyOf(reconciliations);
+                refusals = List.copyOf(refusals);
+            }
+        }
+
         record Refused(List<LoadRefusal> refusals, List<UmIr.Mod> converted) implements Verdict {
 
             public Refused {
@@ -570,22 +594,62 @@ public final class LoaderPipeline {
         // minecraft / fabricloader 为必需依赖，而它们是宿主按来源格式作答的（唯一主导原则第 3 条），
         // 不在「本次加载的模组集合」里。不扣掉就会把每一件正常的模组判成 DEPENDENCY_MISSING ——
         // 那是假缺口，比真缺口更贵。
-        DependencyGraph.Verdict dependencies = DependencyGraph.evaluate(withoutHostProvided(convertedMods.mods()));
+        List<UmIr.Mod> survivors = new ArrayList<>(convertedMods.mods());
+        List<LoadRefusal> preflightRefusals = new ArrayList<>();
+        // 依赖判定本身是「先收全部 modIds 与依赖声明、再一次判」——跨集合依赖（A 依赖 B、B 只是排在后面）
+        // 因此成立；单件隔离才会产生「A 缺 B」那种假拒。收齐之后按 modId 归因，被拒的剔出去、其余继续。
+        DependencyGraph.Verdict dependencies = DependencyGraph.evaluate(withoutHostProvided(survivors));
         if (dependencies instanceof DependencyGraph.Verdict.Refused refusedDependencies) {
-            return new Verdict.Refused(refusedDependencies.refusals(), convertedMods.mods());
+            for (LoadRefusal refusal : refusedDependencies.refusals()) {
+                java.util.Optional<String> blamed = blamedModOf(refusal);
+                if (blamed.isEmpty()) {
+                    // 归不到具体模组的依赖拒绝不许就地吞掉：整组按拒绝处理，理由原样带出去。
+                    return new Verdict.Refused(refusedDependencies.refusals(), convertedMods.mods());
+                }
+                survivors.removeIf(mod -> mod.mod().id().equals(blamed.get()));
+                preflightRefusals.add(refusal);
+                blameArtifact(blamed.get(), refusal);
+            }
         }
-        Stage planned = preflight(convertedMods.mods(), host);
+        if (survivors.isEmpty()) {
+            return new Verdict.Refused(preflightRefusals, convertedMods.mods());
+        }
+        Stage planned = preflight(survivors, host);
         if (planned instanceof Stage.Refused refused) {
-            return new Verdict.Refused(refused.refusals(), convertedMods.mods());
+            List<LoadRefusal> unattributed = new ArrayList<>();
+            for (LoadRefusal refusal : refused.refusals()) {
+                java.util.Optional<String> blamed = blamedModOf(refusal);
+                if (blamed.isEmpty()) {
+                    unattributed.add(refusal);
+                    continue;
+                }
+                survivors.removeIf(mod -> mod.mod().id().equals(blamed.get()));
+                preflightRefusals.add(refusal);
+                blameArtifact(blamed.get(), refusal);
+            }
+            if (!unattributed.isEmpty()) {
+                return new Verdict.Refused(refused.refusals(), convertedMods.mods());
+            }
+            if (survivors.isEmpty()) {
+                return new Verdict.Refused(preflightRefusals, convertedMods.mods());
+            }
+            Stage recheck = preflight(survivors, host);
+            if (recheck instanceof Stage.Refused stillRefused) {
+                return new Verdict.Refused(stillRefused.refusals(), convertedMods.mods());
+            }
+            planned = recheck;
         }
         if (!(planned instanceof Stage.Planned accepted)) {
             return new Verdict.Refused(List.of(refuseUnknownOutcome("load", planned)), convertedMods.mods());
         }
-        List<String> modIds =
-                convertedMods.mods().stream().map(mod -> mod.mod().id()).toList();
-        return new Verdict.Planned(
-                modIds, accepted.plan(), convertedMods.mods(), convertedMods.reconciliations(),
-                convertedMods.classSet());
+        List<String> modIds = survivors.stream().map(mod -> mod.mod().id()).toList();
+        if (preflightRefusals.isEmpty()) {
+            return new Verdict.Planned(
+                    modIds, accepted.plan(), survivors, convertedMods.reconciliations(), convertedMods.classSet());
+        }
+        return new Verdict.PartiallyRefused(
+                modIds, accepted.plan(), survivors, convertedMods.reconciliations(),
+                convertedMods.classSet(), preflightRefusals);
     }
 
     /**
@@ -605,6 +669,32 @@ public final class LoaderPipeline {
     }
 
     /** 两份以上加载器声明都被代码实质化、且 modId 不同：按哪一份转换都会丢掉另一份声明，不猜。 */
+    /**
+     * 一条拒绝该归到哪个模组：{@code SingleModArtifact} 直接给 modId；{@code ConflictWitness} 给最小冲突集，
+     * 取第一方（冲突双方各自被拒，逐件明细因此每人一行）。归不出来就返回空——**不许就近归给第一个模组**。
+     */
+    private static java.util.Optional<String> blamedModOf(LoadRefusal refusal) {
+        if (refusal.attribution() instanceof Attribution.SingleModArtifact single) {
+            return java.util.Optional.of(single.modId());
+        }
+        if (refusal.attribution() instanceof Attribution.ConflictWitness witness) {
+            return witness.minimalConflictSet().stream().findFirst();
+        }
+        return java.util.Optional.empty();
+    }
+
+    /** 预检阶段的拒绝回填到逐件判决里：明细行必须与首行一致，否则审查员读到的是两套事实。 */
+    private void blameArtifact(String modId, LoadRefusal refusal) {
+        for (int index = 0; index < artifactOutcomes.size(); index++) {
+            ArtifactOutcome outcome = artifactOutcomes.get(index);
+            if (outcome.modIds().contains(modId) && !outcome.refused()) {
+                artifactOutcomes.set(index, new ArtifactOutcome(
+                        outcome.artifact(), outcome.modIds(), List.of(refusal), outcome.debts()));
+                return;
+            }
+        }
+    }
+
     /** 一件制品的能力缺口行：逐条写「哪个模组的哪个声明没承载」，进启动摘要。 */
     private List<String> debtLinesOf(UmIr.Mod mod, List<String> sink) {
         List<String> lines = new ArrayList<>();

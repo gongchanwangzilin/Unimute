@@ -388,6 +388,12 @@ public final class LoaderMain {
                 printRefused(refused, out);
                 yield EXIT_REFUSED;
             }
+            case LoaderPipeline.Verdict.PartiallyRefused partial -> {
+                // 首行判决仍只有两个值：有任意制品被拒 → REFUSED。逐件明细行已经在本方法前面逐条打过，
+                // 真相在那里；组级的「部分放行」不进通过率，通过率永远按制品算。
+                printRefused(partial.refusals(), partial.modIds(), out);
+                yield EXIT_REFUSED;
+            }
         };
     }
 
@@ -1184,6 +1190,25 @@ public final class LoaderMain {
                     + " declaredBy=" + skipped.declaredBy() + " origin=" + skipped.origin().path() + " "
                     + skipped.origin().pointer());
         }
+    }
+
+    /**
+     * 部分放行的拒绝段落：首行仍然是 {@code REFUSED}（有制品被拒就是这个值），下面逐条拒绝记录 + tally，
+     * 并明说还有哪些模组进了装材集——审查员读明细行，玩家读这一行能看出「谁被拒、谁还在」。
+     */
+    private static void printRefused(List<LoadRefusal> refusals, List<String> survivingModIds, PrintStream out) {
+        out.println("REFUSED");
+        for (LoadRefusal refusal : refusals) {
+            out.println("refusal " + refusal);
+        }
+        RefusalTally tally = RefusalTally.of(refusals);
+        Map<RefusalTally.Bucket, Integer> byBucket = tally.byBucket();
+        out.println("tally CAPABILITY_GAP=" + byBucket.get(RefusalTally.Bucket.CAPABILITY_GAP)
+                + " LOADER_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_DEFECT)
+                + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
+                + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
+                + " total=" + tally.total());
+        out.println("surviving mods=" + String.join(",", survivingModIds));
     }
 
     private static void printRefused(LoaderPipeline.Verdict.Refused refused, PrintStream out) {

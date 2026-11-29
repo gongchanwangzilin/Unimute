@@ -300,17 +300,30 @@ final class ModByteProjection {
         return new Loaded(Optional.of(projection), "");
     }
 
-    /** 解析一份表；表坏了就带码拒，不带着半张表继续加载。 */
-    private static HostNameMappings parseTable(Path path) {
+    /**
+     * 解析一份表，**命名空间跟着角色走**：投影表解析到 {@code intermediary}，拼写表解析到 {@code srg}。
+     *
+     * <p>为什么必须按角色取：{@code HostNameMappings.fromTinyV2(namespace, …)} 建的是「第 1 列 →
+     * namespace 所在列」的映射。对 {@code mojmap → srg} 那张表传 {@code intermediary}，表里根本没有那一列，
+     * 于是抛「没有命名空间 intermediary」——**角色判对了、解析没跟着走**，第三张表一进来就是整批 miss。
+     * 传 {@code srg} 得到的才是官方名 → srg 名，正是 {@code desc-srg} 那一格要的东西。
+     *
+     * <p>表坏了就带码拒，不带着半张表继续加载：半张表会让一部分类翻过去、一部分不翻，症状散在运行期。
+     */
+    private static HostNameMappings parseTable(Path path, Role role) {
+        String namespace = role == Role.PROJECTION ? INTERMEDIARY : SRG;
         try {
-            return HostNameMappings.fromTinyV2(INTERMEDIARY, path);
+            return HostNameMappings.fromTinyV2(namespace, path);
         } catch (IOException | RuntimeException unusable) {
+            // 拒绝措辞要能让读的人分清「哪一张坏了、按哪种角色解析的」与「这次启动根本没给表」——
+            // 两者都是 MOD_MAPPINGS_ABSENT，只靠码分不开。
             throw new ModClassLoader.HostFailureException(HostFailure.refuseLoaderGap(
                     COMPONENT,
                     MOD_MAPPINGS_ABSENT,
                     CLAUSE,
                     "host",
-                    "mod 映射表解析失败：" + path + " → " + unusable));
+                    "mod 映射表解析失败（角色=" + role.chinese + "，目标命名空间=" + namespace + "）："
+                            + path + " → " + unusable));
         }
     }
 
@@ -379,7 +392,7 @@ final class ModByteProjection {
                             + " 或 …\t" + SRG + "\t" + INTERMEDIARY + "），拼写表（目标必须是 " + SRG
                             + "，形如 …\tmojmap\t" + SRG + "，只用于 desc-srg 那一格）"));
         }
-        return new TableFile(path, role.get(), parseTable(path));
+        return new TableFile(path, role.get(), parseTable(path, role.get()));
     }
 
     // ---- 名字判据 ----

@@ -162,6 +162,10 @@ game_args = substitute(flatten(parent.get("arguments", {}).get("game"))
 main_class = alias.get("mainClass") or parent.get("mainClass")
 
 leftover = [t for t in jvm_args + game_args if "${" in str(t)]
+extra = os.environ.get("EXTRA_GAME_ARGS", "").split()
+if extra:
+    game_args = game_args + extra
+
 argv = [java] + jvm_args + [main_class] + game_args
 
 with open(log_path, "w", encoding="utf-8") as log:

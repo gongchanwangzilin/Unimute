@@ -93,7 +93,25 @@ public final class FabricConverter {
 
     /** 转换结果。拒绝时若已产出部分 IR，会随结果返回以便审计。 */
     public sealed interface Outcome {
-        record Converted(UmIr.Mod ir, List<dev.unimute.failure.CapabilityGap> gaps) implements Outcome {
+        /**
+         * 转换成功。
+         *
+         * @param ir     中间表示
+         * @param gaps   能力缺口台账（债，不是通过）
+         * @param source {@code FRESH} 表示这次真的转换了，{@code CACHE} 表示复用缓存；
+         *               报表据此区分「这次真转了」和「这次捡了旧的」
+         */
+        record Converted(UmIr.Mod ir, List<dev.unimute.failure.CapabilityGap> gaps, String source)
+                implements Outcome {
+
+            public Converted {
+                source = source == null || source.isBlank() ? "FRESH" : source;
+            }
+
+            public Converted(UmIr.Mod ir, List<dev.unimute.failure.CapabilityGap> gaps) {
+                this(ir, gaps, "FRESH");
+            }
+
             /** 声明面对账：声明 N 条 / 承载 M 个 / gaps K 条，供 PASS 行自证。 */
             public GapLedger.Reconciliation reconciliation() {
                 return GapLedger.reconcile(ir, gaps);
@@ -106,6 +124,24 @@ public final class FabricConverter {
         }
 
         record Refused(LoadRefusal refusal, Optional<UmIr.Mod> auditIr) implements Outcome {}
+    }
+
+    /**
+     * 带缓存的转换入口：命中就复用，未命中就转换一次并写回。
+     *
+     * <p>命中时连 {@code gaps} 一起带回来——只带中间表示会让一个走缓存的制品在报表里变成「干净件」，
+     * 那是把已经算出来的债洗掉。命中的 {@code source} 标 {@code CACHE}，报表可区分来源。
+     */
+    public Outcome convertCached(Path jarPath, ConversionCache cache) throws IOException {
+        ConversionCache.Decision decision = cache.lookup(jarPath);
+        if (decision instanceof ConversionCache.Decision.Hit hit) {
+            return new Outcome.Converted(hit.ir(), hit.gaps(), "CACHE");
+        }
+        Outcome outcome = convert(jarPath);
+        if (outcome instanceof Outcome.Converted converted) {
+            cache.store(jarPath, converted.ir(), converted.gaps());
+        }
+        return outcome;
     }
 
     public Outcome convert(Path jarPath) throws IOException {

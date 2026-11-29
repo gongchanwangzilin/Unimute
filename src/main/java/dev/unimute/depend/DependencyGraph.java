@@ -69,19 +69,58 @@ public final class DependencyGraph {
     private final Map<String, LoadedMod> byModId;
     private final List<Edge> edges = new ArrayList<>();
 
-    private DependencyGraph(Map<String, LoadedMod> byModId) {
+    private DependencyGraph(Map<String, LoadedMod> byModId, java.util.Set<String> providedIds) {
         this.byModId = byModId;
+        this.providedIds = java.util.Set.copyOf(providedIds);
     }
 
     /** 一个参与求值的模组：身份 + 版本 + 它声明的依赖。 */
     private record LoadedMod(String modId, String version, List<UmIr.Dependency> declarations) {}
+
+    /** 由加载器作答的 id：{@code REQUIRED} 指向它们时视为已满足（它们不在模组集合里是正常的）。 */
+    private final java.util.Set<String> providedIds;
 
     /**
      * 对一次加载的全部模组求值。返回 {@link Verdict.Accepted} 当且仅当没有一条拒绝。
      *
      * <p>边表按（来源，目标，类型，范围，溯源）排序，结果与入参顺序无关。
      */
+    /**
+     * 平台身份：加载器替上游作答的模组 id，<b>永远不参与依赖判定</b>。
+     *
+     * <p>每个真实 Fabric 制品都把 {@code minecraft} / {@code fabricloader} 声明成必需依赖——
+     * 按唯一主导原则第 3 条，这两个身份由我们作答（Forge 料答 Forge、Fabric 料答 Fabric），
+     * 它们从来不在「本次加载的模组集合」里。把这张表写在 `depend/` 里而不是各调用点各自扣，
+     * 是因为「同一判据两份实现」早晚会分叉：L5 曾在自己调用点手扣六个 id，于是第一个跑起来的
+     * 正常 Fabric 制品被拒成 {@code DEPENDENCY_MISSING}。
+     *
+     * <p>这张表只用于「不作依赖判定」，身份查询仍按来源格式回答。
+     */
+    public static final java.util.Map<String, String> PLATFORM_IDENTITIES = java.util.Map.of(
+            "minecraft", "fabric",
+            "fabricloader", "fabric",
+            "fabric-api", "fabric",
+            "forge", "forge",
+            "neoforge", "neoforge",
+            "quilt_loader", "quilt",
+            "unimute", "unimute");
+
+    /** 平台身份集合：{@link #evaluate(List)} 默认据此扣除。 */
+    public static java.util.Set<String> platformProvidedIds() {
+        return PLATFORM_IDENTITIES.keySet();
+    }
+
+    /** 默认口径：平台身份不计入依赖判定。 */
     public static Verdict evaluate(List<UmIr.Mod> mods) {
+        return evaluate(mods, platformProvidedIds());
+    }
+
+    /**
+     * 按调用方给定的「已提供 id」集合判定依赖。
+     *
+     * @param providedIds 本加载器替你作响的身份（平台身份 + 宿主提供的 API 模组），不参与依赖判定
+     */
+    public static Verdict evaluate(List<UmIr.Mod> mods, java.util.Set<String> providedIds) {
         Map<String, LoadedMod> byModId = new LinkedHashMap<>();
         for (UmIr.Mod mod : mods) {
             String modId = mod.mod().id();
@@ -90,7 +129,7 @@ public final class DependencyGraph {
             }
             byModId.put(modId, new LoadedMod(modId, mod.mod().version(), dependenciesOf(mod)));
         }
-        DependencyGraph graph = new DependencyGraph(byModId);
+        DependencyGraph graph = new DependencyGraph(byModId, providedIds);
         List<LoadRefusal> refusals = new ArrayList<>();
         for (LoadedMod mod : byModId.values()) {
             graph.evaluateMod(mod, refusals);
@@ -116,9 +155,17 @@ public final class DependencyGraph {
 
     private void requireSatisfied(LoadedMod mod, UmIr.Dependency declaration, List<LoadRefusal> refusals) {
         edges.add(edgeOf(mod, declaration));
+        if (providedIds.contains(declaration.modId())) {
+            // 平台身份 / 宿主提供的 id：由我们作答，不在模组集合里是正常形态，不是缺依赖。
+            return;
+        }
         LoadedMod target = byModId.get(declaration.modId());
         if (target == null) {
-            refusals.add(missing(mod, declaration, "本加载器没有加载该依赖（本次加载集合里没有 " + declaration.modId() + "）"));
+            refusals.add(missing(
+                    mod,
+                    declaration,
+                    "本次加载集合里没有 " + declaration.modId() + "；它要求的版本范围是 \""
+                            + declaration.versionRange() + "\"，该依赖未被提供，无法判定其版本"));
             return;
         }
         VersionRange.Parsed range = VersionRange.parse(declaration.versionRange());

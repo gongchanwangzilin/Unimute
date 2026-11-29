@@ -82,8 +82,18 @@ public sealed interface TargetVersion {
     }
 
     /**
-     * 加载器版本 → 目标 MC 的已知映射。只认有把握的段：{@code forge 4x}（1.20.x）、{@code neoforge 20.4/20.6}（1.20.x），
-     * 其余（尤其 {@code neoforge 21+}）按不匹配处理，因为那是 1.21 起的编号。
+     * 加载器版本 → 目标 MC 的映射，<b>只认一张有据可查的表</b>。
+     *
+     * <p>表里没有的写法一律 {@link Undeclared}：<b>不许按数字大小猜</b>。曾经这里把
+     * {@code neoforge [4,)} 读成「主版本 4 → 1.21 以后」——那是个编出来的对应关系，
+     * 模组完全合规却被判不匹配，正是「假缺口」的形状。判不了就说「判不了」，记缺口放行。
+     *
+     * <table>
+     *   <caption>已知对应（来源：各版本线的实际编号）</caption>
+     *   <tr><th>加载器</th><th>版本段</th><th>对应 MC</th></tr>
+     *   <tr><td>forge</td><td>47.x</td><td>1.20.1</td></tr>
+     *   <tr><td>neoforge</td><td>20.4 / 20.6</td><td>1.20.x</td></tr>
+     * </table>
      */
     private static TargetVersion fromLoader(String loaderName, String loaderRange) {
         String loader = loaderName == null ? "" : loaderName.toLowerCase(Locale.ROOT);
@@ -95,17 +105,36 @@ public sealed interface TargetVersion {
             if (major >= 47 && major < 48) {
                 return new Accept();
             }
-            return new Mismatch("Forge 加载器版本 \"" + loaderRange + "\"（主版本 " + major
-                    + "）对应的是非 1.20.1 的版本线");
+            return new Undeclared("Forge 加载器版本 \"" + loaderRange + "\"（主版本 " + major
+                    + "）不在已知映射表里，无法判定目标版本");
         }
         if (loader.equals("neoforge")) {
-            if (major == 20) {
+            Integer minor = secondSegment(loaderRange);
+            if (major == 20 && minor != null && (minor == 4 || minor == 6)) {
                 return new Accept();
             }
-            return new Mismatch("NeoForge 加载器版本 \"" + loaderRange + "\"（主版本 " + major
-                    + "）对应 1.21 及以后的版本线，与目标版本 " + TARGET_MINECRAFT + " 不符");
+            return new Undeclared("NeoForge 加载器版本 \"" + loaderRange + "\" 不在已知映射表里，无法判定目标版本");
         }
         return new Undeclared("来源加载器 " + loader + " 没有已知的版本映射，无法判定目标版本");
+    }
+
+    /** 取第二段数字（{@code 20.4.80} → 4）；没有第二段返回 {@code null}。 */
+    private static Integer secondSegment(String range) {
+        String trimmed = range.trim();
+        int dot = trimmed.indexOf('.');
+        if (dot < 0) {
+            return null;
+        }
+        StringBuilder digits = new StringBuilder();
+        for (int index = dot + 1; index < trimmed.length(); index++) {
+            char current = trimmed.charAt(index);
+            if (Character.isDigit(current)) {
+                digits.append(current);
+            } else {
+                break;
+            }
+        }
+        return digits.isEmpty() ? null : Integer.valueOf(digits.toString());
     }
 
     /** 从范围文本里取第一个数字段（{@code [21.0.110-beta,)} → 21）。 */

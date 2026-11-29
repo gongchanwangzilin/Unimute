@@ -2,6 +2,7 @@ package dev.unimute.convert.forge;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.unimute.convert.ConversionCache;
 import dev.unimute.convert.GapLedger;
 import dev.unimute.convert.MemberNamespace;
 import dev.unimute.convert.MixinClassReader;
@@ -173,8 +174,28 @@ public final class ForgeConverter {
         /** 已识别但不承载的声明，按 declaration → pointer 排序；两种结论都带着它，禁止静默丢弃。 */
         List<IgnoredDeclaration> ignoredDeclarations();
 
-        record Converted(UmIr.Mod ir, List<dev.unimute.failure.CapabilityGap> gaps, List<IgnoredDeclaration> ignoredDeclarations)
-                implements Outcome {
+        /**
+         * 转换成功。
+         *
+         * @param source {@code FRESH} 表示这次真的转换了，{@code CACHE} 表示复用缓存（报表据此区分来源）
+         */
+        record Converted(
+                UmIr.Mod ir,
+                List<dev.unimute.failure.CapabilityGap> gaps,
+                List<IgnoredDeclaration> ignoredDeclarations,
+                String source) implements Outcome {
+
+            public Converted {
+                source = source == null || source.isBlank() ? "FRESH" : source;
+            }
+
+            public Converted(
+                    UmIr.Mod ir,
+                    List<dev.unimute.failure.CapabilityGap> gaps,
+                    List<IgnoredDeclaration> ignoredDeclarations) {
+                this(ir, gaps, ignoredDeclarations, "FRESH");
+            }
+
             /** 声明面对账：声明 N 条 / 承载 M 个 / gaps K 条，供 PASS 行自证。 */
             public GapLedger.Reconciliation reconciliation() {
                 return GapLedger.reconcile(ir, gaps);
@@ -189,6 +210,23 @@ public final class ForgeConverter {
         record Refused(
                 LoadRefusal refusal, Optional<UmIr.Mod> auditIr, List<IgnoredDeclaration> ignoredDeclarations)
                 implements Outcome {}
+    }
+
+    /**
+     * 带缓存的转换入口：命中就复用，未命中就转换一次并写回。
+     *
+     * <p>命中时连 {@code gaps} 与 {@code ignoredDeclarations} 一起带回来，否则走缓存的制品会丢掉台账。
+     */
+    public Outcome convertCached(Path jarPath, ConversionCache cache) throws IOException {
+        ConversionCache.Decision decision = cache.lookup(jarPath);
+        if (decision instanceof ConversionCache.Decision.Hit hit) {
+            return new Outcome.Converted(hit.ir(), hit.gaps(), List.of(), "CACHE");
+        }
+        Outcome outcome = convert(jarPath);
+        if (outcome instanceof Outcome.Converted converted) {
+            cache.store(jarPath, converted.ir(), converted.gaps());
+        }
+        return outcome;
     }
 
     public Outcome convert(Path jarPath) throws IOException {

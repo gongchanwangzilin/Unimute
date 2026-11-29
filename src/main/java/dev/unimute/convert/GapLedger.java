@@ -218,6 +218,7 @@ public final class GapLedger {
 
                 || declaration.startsWith("entrypoints.")
                 || declaration.startsWith("mixinConfig.injectors")
+                || declaration.startsWith("mixinConfig.parent")
                 || declaration.startsWith("mixinConfig.overwrites")
                 || declaration.startsWith("mixinConfig.priority")
                 || declaration.startsWith("mixinConfig.mixinPriority")

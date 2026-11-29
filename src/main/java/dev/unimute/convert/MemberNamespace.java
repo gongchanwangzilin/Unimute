@@ -44,6 +44,11 @@ public enum MemberNamespace {
         if (paren > 0) {
             name = name.substring(0, paren);
         }
+        // 字段形态 {@code field_34556:Lnet/minecraft/class_7522;}：描述符挂在冒号后面。
+        int colon = name.indexOf(':');
+        if (colon > 0) {
+            name = name.substring(0, colon);
+        }
         if (name.contains("$") && !name.startsWith("method_") && !name.startsWith("field_")) {
             return MOD_OWN;
         }

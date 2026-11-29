@@ -72,7 +72,7 @@ public final class FabricConverter {
      * 前两者的单侧可见性落到 {@link UmIr.MixinClass#side()}。
      */
     private static final Set<String> MIXIN_CONFIG_SUPPORTED_KEYS =
-            Set.of("package", "mixins", "client", "server", "required", "injectors", "refmap");
+            Set.of("package", "mixins", "client", "server", "required", "injectors", "refmap", "parent");
 
     /** Mixin 类清单键：三者都是“包内类简单名”的数组，差别只在单侧可见性，后者落到 {@link UmIr.MixinClass#side()}。 */
     private static final List<String> MIXIN_CLASS_LISTS = List.of("mixins", "client", "server");
@@ -824,6 +824,7 @@ public final class FabricConverter {
                         List.of(configEntry + "#"),
                         "MIXIN_CONFIG_ROOT_NOT_OBJECT");
             }
+            config = inheritParent(config, configEntry);
             rejectUnsupportedMixinKeys(config, configEntry);
 
             com.fasterxml.jackson.databind.JsonNode packageNode = config.get("package");
@@ -1091,6 +1092,78 @@ public final class FabricConverter {
                                     | org.objectweb.asm.ClassReader.SKIP_DEBUG
                                     | org.objectweb.asm.ClassReader.SKIP_FRAMES);
             return List.copyOf(found);
+        }
+
+        /** {@code parent} 继承的设置键：子配置没写的设置取父配置的（类清单不继承，见 {@link #inheritParent}）。 */
+        private static final List<String> MIXIN_CONFIG_INHERITED_KEYS = List.of(
+                "package", "refmap", "required", "injectors", "plugin", "compatibilityLevel", "minVersion", "verbose");
+
+        /**
+         * 套用 {@code parent}：子配置没写的设置从父配置链上取。
+         *
+         * <p><b>为什么不能只把它记进白名单</b>：{@code parent} 是一条生效声明——父配置的 {@code package}
+         * 与 {@code refmap} 就是子配置的选择器解析所用的表。忽略它，子配置自己没写 {@code refmap} 的制品
+         * 会退回「没有映射表可用」，把命名成员整批报成解析不到。c2me 的 14 个模块全都写
+         * {@code "parent": "c2me.mixins.json"}，正是这种形态。
+         *
+         * <p>只继承<b>设置键</b>，不继承类清单：{@code mixins}/{@code client}/{@code server} 是各自配置
+         * 自己的实例清单，合并会把父配置的类在子配置里再注册一遍。
+         *
+         * <p><b>跨制品的那一半做不到</b>：父配置名是整场加载全局的配置 id，可能落在另一个制品里
+         * （c2me 的 14 个模块都指向外层制品的 {@code c2me.mixins.json}）。按单个制品转换看不到它，
+         * 那种情况记一条缺口，按子配置自己的设置继续，不拒绝。
+         */
+        private com.fasterxml.jackson.databind.JsonNode inheritParent(
+                com.fasterxml.jackson.databind.JsonNode config, String configEntry) {
+            String parentEntry = config.path("parent").asText("");
+            if (parentEntry.isEmpty()) {
+                return config;
+            }
+            com.fasterxml.jackson.databind.node.ObjectNode merged =
+                    ((com.fasterxml.jackson.databind.node.ObjectNode) config).deepCopy();
+            java.util.Set<String> visited = new java.util.LinkedHashSet<>();
+            visited.add(configEntry);
+            String current = parentEntry;
+            while (!current.isEmpty()) {
+                if (!visited.add(current)) {
+                    refuseModDefect(
+                            "Mixin 配置 " + configEntry + " 的 parent 链成环（" + String.join(" → ", visited)
+                                    + "）：继承关系无法收敛",
+                            List.of(configEntry + "#/parent", current),
+                            "MIXIN_CONFIG_INVALID");
+                    return merged;
+                }
+                if (!jar.has(current)) {
+                    // 父配置不在本制品里：Mixin 的配置 id 是**整场加载全局**的，c2me 的 14 个模块就都是
+                    // "parent": "c2me.mixins.json" 指向外层制品的配置。按单个制品转换看不到那份父配置，
+                    // 于是继承参与不了——这是我们按制品转换的边界，记缺口而不是把正常制品判成缺陷。
+                    unmapped.add(new UmIr.UnmappedDeclaration(
+                            "mixinConfig.parent (" + configEntry + ")",
+                            configEntry + "#/parent",
+                            "父配置 \"" + current + "\" 不在本制品里（Mixin 的配置 id 是整场加载全局的，"
+                                    + "它可能在同场加载的其它模块里）：跨制品继承我们看不到父配置的设置，"
+                                    + "本配置按自己写的那几项判定"));
+                    return merged;
+                }
+                com.fasterxml.jackson.databind.JsonNode parent;
+                try {
+                    parent = new com.fasterxml.jackson.databind.ObjectMapper().readTree(jar.requireEntry(current));
+                } catch (IOException unreadable) {
+                    refuseModDefect(
+                            "父 Mixin 配置 " + current + " 不是合法 JSON: " + unreadable.getMessage(),
+                            List.of(current),
+                            "MIXIN_CONFIG_UNREADABLE");
+                    return merged;
+                }
+                for (String key : MIXIN_CONFIG_INHERITED_KEYS) {
+                    if (!merged.has(key) && parent.has(key)) {
+                        merged.set(key, parent.get(key));
+                    }
+                }
+                current = parent.path("parent").asText("");
+            }
+            merged.remove("parent");
+            return merged;
         }
 
         private void rejectUnsupportedMixinKeys(com.fasterxml.jackson.databind.JsonNode config, String configEntry) {

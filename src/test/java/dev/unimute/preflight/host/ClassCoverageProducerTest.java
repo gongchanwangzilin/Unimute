@@ -17,45 +17,52 @@ import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
 
 /**
- * 覆盖度的产出点：三档各由建源决定，且「0 个库」与「没取到库数」是两个值。
+ * 覆盖度三档由建源决定；那一行证据只有一个产出方。
  *
- * <p>为什么这两条必须分开：COMPLETE 是我们愿意把「本版本确实没有这个类」说出口的唯一依据；
- * 它配不上正面证据时，那句归因就只是常量。而 libs=0 与 libs=- 共用一个 0 时，
- * 报表上再也看不出「我们根本没取到这个数」。
+ * <p>本条断言的是「谁拼这一行」：证据行必须与 CoverageEvidence#describe() 逐字相同，
+ * 本类不再自拼一份同义字符串——同一个事实两个产出方必定漂移，合并后谁的断言红都说不清。
  */
 class ClassCoverageProducerTest {
 
     private static final String HOST = "net.minecraft.client.MinecraftClient";
 
     @Test
-    void hostJarIndexSaysIncompleteWithZeroLibraries(@TempDir Path directory) throws IOException {
+    void hostJarIndexSaysIncompleteAndItsSourceIsTheHostJar(@TempDir Path directory) throws IOException {
         JarInjectionTargetRegistry registry = JarInjectionTargetRegistry.fromHostJar(hostJar(directory));
 
         assertEquals(
                 dev.unimute.preflight.InjectionTargetRegistry.ClassCoverage.INCOMPLETE,
                 registry.classCoverage(HOST));
-        assertEquals(0, registry.libraryJarCountExact().getAsInt(), "取到了、就是零个库");
         assertEquals(JarInjectionTargetRegistry.BuildSource.HOST_JAR, registry.indexProvenance().source());
         assertEquals(
                 JarInjectionTargetRegistry.ProvenanceState.ABSENT,
                 registry.indexProvenance().provenance(),
                 "没有 provenance 清单的 jar 是 none，不是 mismatch");
+
+        String evidence = registry.attributionEvidence(HOST);
+        assertEquals(registry.coverageEvidence(HOST).describe(), evidence, "证据行只能有一个产出方");
+        assertTrue(evidence.contains("coverage=INCOMPLETE"), evidence);
+        assertTrue(evidence.contains("source=host-jar"), evidence);
+        assertTrue(evidence.contains("provenance=none"), evidence);
     }
 
     @Test
-    void callerSuppliedIndexSaysUnknownAndLibraryCountIsNotZero(@TempDir Path directory) throws IOException {
+    void callerSuppliedIndexSaysUnknownAndStatesWhy(@TempDir Path directory) throws IOException {
         JarInjectionTargetRegistry registry =
                 JarInjectionTargetRegistry.withIndex(HostClassIndex.ofJar(hostJar(directory)), null);
 
         assertEquals(
                 dev.unimute.preflight.InjectionTargetRegistry.ClassCoverage.UNKNOWN,
                 registry.classCoverage(HOST));
-        assertFalse(registry.libraryJarCountExact().isPresent(), "没取到库数就是空，不是 0");
         assertEquals(JarInjectionTargetRegistry.BuildSource.CALLER_INDEX, registry.indexProvenance().source());
 
         String evidence = registry.attributionEvidence(HOST);
+        assertEquals(registry.coverageEvidence(HOST).describe(), evidence, "证据行只能有一个产出方");
         assertTrue(evidence.contains("coverage=UNKNOWN"), evidence);
-        assertTrue(evidence.contains("libs=-"), "未知不许印成 0: " + evidence);
+        assertTrue(
+                evidence.contains("source=caller-index"),
+                "「这个数不适用」靠建源说，不靠 libs 的哨兵说: " + evidence);
+        assertFalse(evidence.contains("libs=-"), "哨兵不许出现在证据行里: " + evidence);
     }
 
     private static Path hostJar(Path directory) throws IOException {

@@ -229,26 +229,19 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     }
 
     /**
-     * 并入索引的库 jar 数：**空表示没取到**，0 表示取到了、就是零个。
+     * 并入索引的库 jar 数。<b>接口是 {@code int}，表达不了缺席</b>，所以没取到时落在 {@code 0}。
      *
-     * <p>接口那一侧只有 {@code int}，所以 {@link #libraryJarCount()} 用 {@code -1} 表示「没取到」；
-     * 需要区分 0 与未知的调用方用这个方法，别用那个哨兵去猜。
-     */
-    public OptionalInt libraryJarCountExact() {
-        return libraryJarCount;
-    }
-
-    /**
-     * 接口那一侧的库 jar 数。<b>{@code -1} 只表示「接口无法表达缺席」，不是事实值。</b>
+     * <p>要区分「零个库」与「这个数不适用」，看 {@link #indexSource()} 的建源：
+     * {@code host-jar} / {@code client-jar} 是「确实零个库」，{@code caller-index} / {@code classes-dir}
+     * 是「这个数不适用」。这一行只有 {@link CoverageEvidence#describe()} 一个产出方，
+     * 所以由它拼，本类不再自己拼同义的字符串。
      *
-     * <p>任何消费方要判「0 个库」还是「不知道」，<b>必须</b>用 {@link #libraryJarCountExact()}：
-     * 拿这里的 {@code -1} 与 {@code 0} 去比大小、去算比例、去写进报表，都会把一个不存在的数当成事实——
-     * 那是「用一个魔法数表达缺席」，与「不许把未实现伪装成事实」只差一步。这条写在这里，
-     * 是为了让下一个想用 {@code -1} 的人先看到这句话。
+     * <p>根本修法在 L4：把 CoverageEvidence.libraryJarCount 改成可表达缺席（OptionalInt），
+     * 那时这一行会印 libs=?，两类值就不再靠 source= 去区分。已报主导者。
      */
     @Override
     public int libraryJarCount() {
-        return libraryJarCount.orElse(-1);
+        return libraryJarCount.orElse(0);
     }
 
     /** 建源自述（建源类型 + provenance 三态）。 */
@@ -263,12 +256,13 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     }
 
     /**
-     * 判归因那一行的随行证据，一次取出、一次成行：
-     * {@code coverage=COMPLETE libs=3 source=client-jar+libraries provenance=none}。
+     * 判归因那一行的随行证据：**委托**给 {@link CoverageEvidence#describe()}，本类不自己拼。
+     *
+     * <p>同一个事实两个产出方必定漂移：这边曾经自己拼 libs=- ，接口那边印 libs=? ——两个不同的字面量
+     * 表达同一句「我们不知道」，合并之后谁的断言红都说不清。所以这一行只有一个产出方。
      */
     public String attributionEvidence(String targetClass) {
-        String libs = libraryJarCount.isPresent() ? Integer.toString(libraryJarCount.getAsInt()) : "-";
-        return "coverage=" + classCoverage(targetClass) + " libs=" + libs + " " + indexProvenance.line();
+        return coverageEvidence(targetClass).describe();
     }
 
     @Override

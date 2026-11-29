@@ -45,6 +45,18 @@ public final class WindowTitle {
     /** helper 没有 {@code out} 参数时的默认汇；{@code apply} 期间被 {@link #sink} 接管，策略才生效。 */
     private static final PrintStream SINK_OUT = System.out;
 
+    /**
+     * 游戏主线程：{@code loadClass} 每次从它的上下文类加载器现取。
+     *
+     * <p><b>这是实测踩出来的</b>：{@code UnimuteEntry} 跑在启动侧类加载器里，而游戏类（{@code class_1041} 等）
+     * 由宿主的 {@code HostClassLoader} 打开；原来这里写死 {@code WindowTitle.class.getClassLoader()}，
+     * 于是永远看不到 {@code net.minecraft.client.Minecraft}——日志里是
+     * {@code UNIMUTE_TITLE failed … result=absent attempts=120}，而同一次启动的另一条路
+     * （宿主的 WindowBrand）已经打出 {@code window-title enforced brand=…}。**同一份日志里两句话互相否认**，
+     * 而且 120 次重试全用同一个错的加载器，重试本身毫无意义。
+     */
+    private static volatile Thread gameThread;
+
     private WindowTitle() {}
 
     /**
@@ -89,6 +101,7 @@ public final class WindowTitle {
             out.println("UNIMUTE_TITLE summary brand=" + brand + " attempts=" + attempts
                     + " result=" + (renamed ? "set" : "absent")
                     + " suppressedSameReason=" + suppressed
+                    + (renamed ? " via-loader=" + lastLoader : "")
                     + (why == null ? "" : " why=" + why));
         }
     }
@@ -99,9 +112,15 @@ public final class WindowTitle {
      * <p>重申是为了对付「原版在窗口创建之后又写了一次标题」这种时序：重设一次就够了，但重设的时机不由我们定。
      */
     public static void watch(String brand, PrintStream out) {
-        Thread thread = new Thread(() -> apply(brand, out, true), "unimute-window-title");
+        Thread gameThread = Thread.currentThread();
+        Thread thread = new Thread(() -> apply(brand, out, true, gameThread), "unimute-window-title");
         thread.setDaemon(true);
         thread.start();
+    }
+
+    /** 兼容既有调用点：不指定游戏线程时，就用调用者自己的线程上下文。 */
+    static int apply(String brand, PrintStream out, boolean keepAsserting) {
+        return apply(brand, out, keepAsserting, Thread.currentThread());
     }
 
     /**
@@ -109,7 +128,10 @@ public final class WindowTitle {
      *
      * @return 本次真正被排上改名/已改名的窗口数（0 表示还没找到，或有别的失败，证据行里写清了是哪一种）
      */
-    static int apply(String brand, PrintStream out, boolean keepAsserting) {
+    static int apply(String brand, PrintStream out, boolean keepAsserting, Thread ownerThread) {
+        // 宿主在 launch(...) 里才把游戏加载器设成 TCCL，而守护线程创建时继承的是旧的那一份；
+        // 所以要记住「游戏主线程」这个对象，每次尝试现取它的上下文加载器——而不是启动时抓一次。
+        gameThread = ownerThread;
         String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
         if (!os.startsWith("windows")) {
             out.println("UNIMUTE_TITLE skipped reason=not-windows os=" + os);
@@ -265,14 +287,80 @@ public final class WindowTitle {
         }
     }
 
+    /**
+     * 按「游戏线程的上下文加载器 → 本线程的上下文加载器 → 本类的加载器」依次取类。
+     *
+     * <p>顺序不是随意的：游戏类只存在于宿主的 {@code HostClassLoader} 里，它唯一的对外入口就是
+     * 游戏线程的 TCCL（接缝就这么定的）。自己那份加载器放最后，保证原来能看到的形态一个都不少。
+     *
+     * <p>三个都看不到时，把**试过哪三个**写进证据行——只写「类不在 classpath 上」时，
+     * 读的人分不清「游戏还没起来」和「我们拿错了加载器」，而这两种的修法完全不同。
+     */
     private static Optional<Class<?>> loadClass(String className) {
-        try {
-            return Optional.of(Class.forName(className, false, WindowTitle.class.getClassLoader()));
-        } catch (ClassNotFoundException absent) {
-            reportDefect(SINK_OUT, CapabilityGapCodes.Code.UI_BRAND_TITLE_FAILED.code(), "windowHandle=-",
-                    "类不在运行期 classpath 上: " + className);
-            return Optional.empty();
+        List<ClassLoader> candidates = loaderCandidates();
+        List<String> missed = new java.util.ArrayList<>(candidates.size());
+        for (ClassLoader candidate : candidates) {
+            try {
+                Class<?> found = Class.forName(className, false, candidate);
+                lastLoader = describe(candidate);
+                return Optional.of(found);
+            } catch (ClassNotFoundException absent) {
+                missed.add(describe(candidate));
+                // 一次尝试里只记**首个**看不见的加载器：这一次重试循环有 120 轮，
+                // 每轮把「谁看不见」重复一遍就是把真信号埋掉（这个文件上半段刚为此改过日志策略）。
+                // 缺席的最终断言仍由循环末尾那一处给，两者合起来才是完整证据。
+                if (!loaderMissReported) {
+                    loaderMissReported = true;
+                    reportDefect(SINK_OUT, CapabilityGapCodes.Code.UI_BRAND_TITLE_FAILED.code(), "windowHandle=-",
+                            "类 " + className + " 在 " + describe(candidate) + " 里看不到，继续试下一个（已试: "
+                                    + String.join(" → ", missed) + "）");
+                }
+            }
         }
+        // 走到这里说明每个候选都试过了：这才是「缺席」的断言处，也是唯一能被 count 到的那条。
+        reportDefect(SINK_OUT, CapabilityGapCodes.Code.UI_BRAND_TITLE_FAILED.code(), "windowHandle=-",
+                "所有候选加载器都看不到 " + className + "（依次试过: " + loaderTrail(candidates) + "）");
+        return Optional.empty();
+    }
+
+    /** 本次解析成功用的那个加载器，写进成功证据行——「从哪儿看见的」要能复核。 */
+    private static volatile String lastLoader = "-";
+
+    /** 「某个加载器里看不到这个类」只记一次：它是常态（游戏还没起来），不是每次都值得一行。 */
+    private static volatile boolean loaderMissReported;
+
+    static List<ClassLoader> loaderCandidates() {
+        List<ClassLoader> candidates = new java.util.ArrayList<>(3);
+        Thread owner = gameThread;
+        addIfAbsent(candidates, owner == null ? null : owner.getContextClassLoader());
+        addIfAbsent(candidates, Thread.currentThread().getContextClassLoader());
+        addIfAbsent(candidates, WindowTitle.class.getClassLoader());
+        return candidates;
+    }
+
+    private static void addIfAbsent(List<ClassLoader> candidates, ClassLoader loader) {
+        if (loader != null && !candidates.contains(loader)) {
+            candidates.add(loader);
+        }
+    }
+
+    private static String describe(ClassLoader loader) {
+        if (loader == null) {
+            return "bootstrap";
+        }
+        String name = loader.getClass().getSimpleName();
+        return name.isEmpty() ? loader.getClass().getName() : name;
+    }
+
+    private static String loaderTrail(List<ClassLoader> candidates) {
+        StringBuilder trail = new StringBuilder();
+        for (ClassLoader candidate : candidates) {
+            if (trail.length() > 0) {
+                trail.append(" → ");
+            }
+            trail.append(describe(candidate));
+        }
+        return trail.length() == 0 ? "无可用加载器" : trail.toString();
     }
 
     private static Optional<Long> asLong(Object value) {

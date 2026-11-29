@@ -5,9 +5,9 @@ import dev.unimute.convert.classification.InstanceEvidence;
 import dev.unimute.convert.classification.InstanceLocator;
 import dev.unimute.convert.forge.ForgeConverter;
 import dev.unimute.failure.Attribution;
+import dev.unimute.failure.CapabilityGapCodes;
 import dev.unimute.failure.FailureClassifier;
 import dev.unimute.failure.LoadRefusal;
-import dev.unimute.failure.Refusals;
 import dev.unimute.ir.UmIr;
 import dev.unimute.preflight.host.MappingProfile;
 import java.io.IOException;
@@ -31,8 +31,8 @@ import java.util.Optional;
  * <h2>边界</h2>
  *
  * <ul>
- *   <li><b>只展开一层</b>：内嵌 jar 自己再嵌带描述符的 jar 时不继续展开，以
- *       {@code NESTED_JAR_UNSUPPORTED} 拒绝并写清外层制品、内层路径与「我们只支持一层」。
+ *   <li><b>只展开一层</b>：内嵌 jar 自己再嵌带描述符的 jar 时不继续展开，留一行
+ *       {@code NESTED_JAR_UNSUPPORTED} 记我方债并跳过这一层，外层照常装载（缺口是债，不是拒绝）。
  *       理由是配额：体积上限与压缩比判据按层累乘，展开无界会让压缩炸弹防线失效。</li>
  *   <li><b>没有描述符的内嵌 jar 不是模组</b>（随包库），跳过并留一行 {@code NESTED_LIBRARY_SKIPPED}，
  *       不算静默丢弃。</li>
@@ -245,13 +245,17 @@ public final class NestedModules {
             SourceJar view = jar.sub(nestedPath).orElseThrow(() -> new IllegalStateException(
                     "嵌套 jar " + nestedPath + " 已被枚举却取不到视图：" + jar.fileName()));
             if (descriptorOf(view).isEmpty()) {
-                notes.add("NESTED_LIBRARY_SKIPPED " + jar.fileName() + "!/" + nestedPath
+                notes.add(CapabilityGapCodes.Code.NESTED_LIBRARY_SKIPPED.code() + " " + jar.fileName() + "!/" + nestedPath
                         + " reason=内嵌 jar 没有自己的模组描述符，是随包依赖库，不是模组");
                 continue;
             }
-            Optional<LoadRefusal> tooDeep = secondLevelRefusal(view, jar.fileName(), nestedPath);
+            Optional<String> tooDeep = deeperPayload(view);
             if (tooDeep.isPresent()) {
-                return new Result.Refused(tooDeep.get());
+                // 只展开一层是我们的能力边界，不是这个模组的缺陷：记一条我方债、跳过这一层，其余照常装载。
+                notes.add(nestedSkipLine(jar.fileName(), nestedPath,
+                        CapabilityGapCodes.Code.NESTED_JAR_UNSUPPORTED.code(),
+                        "这一层里还有带模组描述符的内嵌 jar（" + tooDeep.get() + "），本加载器只展开一层"));
+                continue;
             }
             Step nested = convertOne(view, jar.fileName(), nestedPath, notes, profile, targetProjection, instance, cache);
             if (nested instanceof Step.Stop stop) {
@@ -282,20 +286,18 @@ public final class NestedModules {
                 + innerDetail;
     }
 
-    /** 内嵌 jar 里还有带描述符的内嵌 jar：超出一层，带码拒绝。 */
-    private static Optional<LoadRefusal> secondLevelRefusal(
-            SourceJar nested, String outerArtifact, String nestedPath) {
+    /**
+     * 这一层里第一个「带描述符的内嵌 jar」的路径：有它就说明超出一层。
+     *
+     * <p>为什么只展开一层：两层以上的展开会让体积上限与压缩比判据按层累乘，压缩炸弹防线失效。
+     * 但这条是<b>我们的能力边界</b>，不是模组的缺陷，所以调用方记一条缺口后跳过这一层，
+     * 不拒绝整件制品——拒绝会让外层本来能跑的模组一起消失。
+     */
+    private static Optional<String> deeperPayload(SourceJar nested) {
         for (String deeperPath : nested.nestedJars()) {
             Optional<SourceJar> deeper = nested.sub(deeperPath);
             if (deeper.isPresent() && descriptorOf(deeper.get()).isPresent()) {
-                return Optional.of(Refusals.capabilityGap(
-                        "nested-jar-depth",
-                        "内嵌 jar 只展开一层：两层以上的展开会让体积上限与压缩比判据按层累乘，压缩炸弹防线失效",
-                        "CLS-006",
-                        "NESTED_JAR_UNSUPPORTED",
-                        outerArtifact,
-                        "制品 " + outerArtifact + " 的内嵌 jar " + nestedPath + " 里还有带模组描述符的内嵌 jar "
-                                + deeperPath + "：本加载器只展开一层内嵌，拒绝加载而不是静默丢掉第三层"));
+                return Optional.of(deeperPath);
             }
         }
         return Optional.empty();

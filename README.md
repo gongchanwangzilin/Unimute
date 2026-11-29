@@ -1,6 +1,6 @@
 # Unimute
 
-**当前状态**：发行基线树 **`e77400e1`**（本次 `dist/` 就由它构建；集成分支已到 `54acdc45`，含成员重映射的后续修复，属下一批次）；45 件真实 1.20.1 制品里 **44 件转换成功且缺口为零**（`e77400e1` 上跑的全量实测）；运行时仍在修一个成员重映射问题（`AbstractMethodError`），见 [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md)。
+**当前状态**：发行基线树 **`e77400e1`**（本次 `dist/` 由它构建；集成分支已到 `85709f6e`，含成员重映射的后续修复，属下一批次）；45 件真实 1.20.1 制品里 **44 件转换成功且缺口为零**（`e77400e1` 上跑的全量实测）；运行时仍在修一个成员重映射问题，见 [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md)。
 
 一个 **Minecraft 1.20.1 的模组加载器**。它把 Fabric / Forge / NeoForge 三种格式的模组制品翻译成统一的中间表示（UMIR），再由自建的宿主类加载器执行。三种上游加载器在本项目里只是**输入格式**，任何一个都不是运行时主导。
 
@@ -43,11 +43,7 @@ java -Dunimute.mappings=<官方→intermediary 的 Tiny v2 映射文件> \
 - **「没有判决行」= 没跑起来，不是被拒绝**；`exit=1` 同时是拒绝与 JVM 崩溃，必须三项同看（退出码 + 判决行 + 有没有 `Exception in thread "main"`）；
 - 每件制品的结论通过一个 `LoadReport` 同时喂三处：启动摘要、游戏目录下的 `unimute-report.json`、Mods 界面。
 
-## 已知缺口
-
-发行件视角的五条见 [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md)；完整缺口清单（带码与消解条件）见 [`docs/known-gaps.md`](docs/known-gaps.md)。
-
-### 完整清单入口（会记缺口或降级，不崩溃）
+## 已知缺口（会记缺口或降级，不崩溃）
 
 - **SRG 命名空间的成员选择器**：Forge 制品的 refmap 若把成员映射到 SRG（`m_8119_()V`），目前原样保留并记缺口——还没有 SRG↔官方名的成员级投影；
 - **Mixin 配置插件**（`plugin` 键）：插件能改注入集合，本加载器不调用插件，按配置全文应用并记 `MIXIN_PLUGIN_UNSUPPORTED`；

@@ -208,7 +208,8 @@ public record MappingProfile(
                     loaderVersionLines,
                     formats);
         } else {
-            requireConsistentForDisabled(artifactNamespaces, runtimeNamespace, sources);
+            requireConsistentForDisabled(minecraftVersion, artifactNamespaces, runtimeNamespace, sources,
+                    loaderVersionLines);
         }
     }
 
@@ -249,6 +250,16 @@ public record MappingProfile(
                     "这些命名空间没有对应的映射表可走到：" + targets + "（sources 的目标侧只有 " + reachable
                             + "）——投影会走到空");
         }
+        requireVersionLinesAnswer("runtimeRemap=required", minecraftVersion, loaderVersionLines);
+    }
+
+    /**
+     * 版本线的两条不变量，不管这个档案要不要重映射都成立：声明了版本线，就必须能回答「本次运行是哪个 Minecraft」，
+     * 且每张编号表里至少有一条落在本档案的 MC 版本上。去混淆版本也一样：编号表落到别的版本= 档案换错了，
+     * 少了身份行 = 版本区间求值拿不到目标版本。两个方向都该报，不许只报有映射的那一侧。
+     */
+    private static void requireVersionLinesAnswer(
+            String where, String minecraftVersion, List<LoaderVersionLine> loaderVersionLines) {
         for (LoaderVersionLine line : loaderVersionLines) {
             if (line.knownLines().isEmpty()) {
                 continue;
@@ -262,7 +273,7 @@ public record MappingProfile(
             }
             if (!mapsOurs) {
                 throw new IllegalArgumentException(
-                        "loaderVersionLines[" + line.loader() + "] 的编号表里没有一条落在本档案的 Minecraft "
+                        where + "＜loaderVersionLines[" + line.loader() + "] 的编号表里没有一条落在本档案的 Minecraft "
                                 + minecraftVersion + "：这张表要么换错了档案，要么漏了这一行");
             }
         }
@@ -272,15 +283,17 @@ public record MappingProfile(
         }
         if (!keys.contains(MINECRAFT_IDENTITY)) {
             throw new IllegalArgumentException(
-                    "runtimeRemap=required 却没有声明 " + MINECRAFT_IDENTITY
-                            + " 这条契约版本：档案答不出「本次运行是哪个 Minecraft」");
+                    where + "：声明了版本线却没有 " + MINECRAFT_IDENTITY
+                            + " 这条契约版本，档案答不出「本次运行是哪个 Minecraft」");
         }
     }
 
     private static void requireConsistentForDisabled(
+            String minecraftVersion,
             Map<String, String> artifactNamespaces,
             String runtimeNamespace,
-            Map<String, MappingSource> sources) {
+            Map<String, MappingSource> sources,
+            List<LoaderVersionLine> loaderVersionLines) {
         if (!sources.isEmpty()) {
             throw new IllegalArgumentException(
                     "runtimeRemap=disabled 却带了 " + sources.size() + " 张映射表：占位档案不许夹带没人会用的数据");
@@ -291,6 +304,9 @@ public record MappingProfile(
                         "runtimeRemap=disabled 却把格式 " + entry.getKey() + " 的制品侧写成 " + entry.getValue()
                                 + "、运行期写成 " + runtimeNamespace + "：关掉重映射就必须两侧同名");
             }
+        }
+        if (!loaderVersionLines.isEmpty()) {
+            requireVersionLinesAnswer("runtimeRemap=disabled", minecraftVersion, loaderVersionLines);
         }
     }
 

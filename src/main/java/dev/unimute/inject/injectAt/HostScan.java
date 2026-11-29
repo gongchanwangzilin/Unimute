@@ -202,7 +202,8 @@ public final class HostScan {
 
         @Override
         public void visitTypeInsn(int opcode, String type) {
-            add(opcode, "");
+            // NEW 要能被 @At(NEW) 按类型匹配上；CHECKCAST/INSTANCEOF 之类没有成员语义，键留空。
+            add(opcode, opcode == Opcodes.NEW ? "L" + type + ";" : "");
         }
 
         @Override

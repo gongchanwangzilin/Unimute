@@ -24,6 +24,14 @@ public final class ClientBrand {
     /** 引导链挂上的品牌属性名，与 {@code UnimuteEntry.BRAND_PROPERTY} 同一个字符串。 */
     public static final String BRAND_PROPERTY = "unimute.brand";
 
+    /**
+     * 品牌串里那个版本号的唯一来源：引导链自己用的那一个常量。
+     *
+     * <p>为什么直接引用而不在本类再写一份：实测同一进程里窗口标题与命令行版本不一致——
+     * 窗口写 {@code A}、我们排查读 {@code B}。两处各写一份，先改一处的症状就是这个。
+     */
+    private static final String LAUNCHER_VERSION = dev.unimute.boot.CommandPlanner.LAUNCHER_VERSION;
+
     /** 启动器版本属性名：版本 json 里那条，与 {@code UnimuteEntry.versionString} 读的是同一个。 */
     public static final String LAUNCHER_VERSION_PROPERTY = "minecraft.launcher.version";
 
@@ -41,6 +49,6 @@ public final class ClientBrand {
             return declared;
         }
         String version = gameVersion == null || gameVersion.isBlank() ? "unknown" : gameVersion;
-        return "Unimute (" + version + ")";
+        return "Unimute " + LAUNCHER_VERSION + " (" + version + ")";
     }
 }

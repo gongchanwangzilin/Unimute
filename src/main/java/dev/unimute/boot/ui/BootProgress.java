@@ -260,8 +260,8 @@ public final class BootProgress implements AutoCloseable {
 
     /** 成功：交棒给游戏，立刻关窗。 */
     public void succeeded() {
-        observe(SplashStep.WINDOW);
-        out.println("UNIMUTE_PROGRESS outcome=success step=" + step.name());
+        out.println("UNIMUTE_PROGRESS outcome=success step=" + step.name()
+                + " confirmed=" + seen.size() + " total=" + SplashStep.count());
         terminal.success();
     }
 

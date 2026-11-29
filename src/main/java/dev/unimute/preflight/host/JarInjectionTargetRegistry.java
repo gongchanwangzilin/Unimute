@@ -142,7 +142,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     private final Optional<HostSrgMappings> srgNames;
     private final AccessWidenerView accessWideners;
     /** 并入索引的库 jar 数；空表示**我们没取到**，与「取到了、是 0」是两件事。 */
-    private final OptionalInt libraryJarCount;
+    private final OptionalInt knownLibraryJarCount;
     private final ClassCoverage coverage;
     private final IndexProvenance indexProvenance;
     /**
@@ -222,7 +222,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         this.projection = Optional.ofNullable(projection);
         this.srgNames = Optional.ofNullable(srgNames);
         this.accessWideners = Objects.requireNonNull(accessWideners, "访问放宽视图不得为空");
-        this.libraryJarCount = Objects.requireNonNull(libraryJarCount, "库 jar 数量不得为空");
+        this.knownLibraryJarCount = Objects.requireNonNull(libraryJarCount, "库 jar 数量不得为空");
         this.coverage = Objects.requireNonNull(coverage, "覆盖度不得为空");
         this.indexProvenance = Objects.requireNonNull(indexProvenance, "建源自述不得为空");
         this.memberView = LoadedHostClasses.indexOnly(this.index, this.projection);
@@ -263,9 +263,22 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      * 所以用类型表达缺席，{@link CoverageEvidence#describe()} 印成 {@code libs=?}；
      * 这一行仍然只有它一个产出方，本类不自己拼同义的字符串。
      */
+    /**
+     * 契约要求的是一个整数：{@link InjectionTargetRegistry#libraryJarCount()} 的缺省值是 {@code 0}。
+     * 缺席在这里落 {@code 0}，三态仍由 {@link #knownLibraryJarCount()} 表达——两者不许互相冒充。
+     */
     @Override
-    public OptionalInt libraryJarCount() {
-        return libraryJarCount;
+    public int libraryJarCount() {
+        return knownLibraryJarCount.orElse(0);
+    }
+
+    /**
+     * 库 jar 条数的三态视图：空表示我们没取到，与「取到了、是 0」不是一回事。
+     *
+     * <p>归因行靠它区分两种结论；契约里的 {@link #libraryJarCount()} 是给不关心三态的消费方的。
+     */
+    public OptionalInt knownLibraryJarCount() {
+        return knownLibraryJarCount;
     }
 
     /** 建源自述（建源类型 + provenance 三态）。 */
@@ -291,7 +304,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
 
     @Override
     public CoverageEvidence coverageEvidence(String targetClass) {
-        return new CoverageEvidence(classCoverage(targetClass), libraryJarCount, indexSource());
+        return new CoverageEvidence(classCoverage(targetClass), libraryJarCount(), indexSource());
     }
 
     /**

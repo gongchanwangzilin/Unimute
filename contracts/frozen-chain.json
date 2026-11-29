@@ -580,5 +580,15 @@
     "parentCommit" : "db61d93b3cf1efcef91b37174bcb40690390de7f",
     "changed" : [ "schema/runtime-trace-v1.schema.json" ],
     "reason" : "契约冻结重算：新增 0 项、变更 1 项、移除 0 项——schema/runtime-trace-v1.schema.json 的 registry 项补 declaredBy 与 origin（判重身份键要能区分同一模组的不同 Mixin），涉及 CLS-025"
+  }, {
+    "seq" : 59,
+    "version" : "1.2.86",
+    "manifestSha256" : "86d5176b6aafd950ec050c141fc08f46c36871d4945f052df39f53dd6af96031",
+    "anchorSha256" : "48d643d7419e7144c948ed6a477dc53efc76c06ebc456f00fbb485d28062f19c",
+    "previousEntrySha256" : "21db9bc1e60b3cdda86dd3286a22a05abe3778546059663569de7d04eb5b1fe7",
+    "commit" : "7fd336c3840e8ca4afd758c7c2a90713cf1e3939",
+    "parentCommit" : "64813f8f5d7e72c417c70189fcdb06635461fcb2",
+    "changed" : [ "src/test/java/dev/unimute/boot/LaunchRequestTest.java", "src/test/java/dev/unimute/boot/launcher/VersionMergeTest.java", "src/test/java/dev/unimute/host/LoaderPipelineTest.java", "src/test/java/dev/unimute/preflight/host/ClassAbsenceNamespaceTest.java", "src/test/java/dev/unimute/preflight/host/HostIndexJarFidelityTest.java", "src/test/java/dev/unimute/preflight/host/IndexShadowingTest.java" ],
+    "reason" : "契约冻结重算：新增 4 项、变更 2 项、移除 0 项——新增 src/test/java/dev/unimute/preflight/host/ClassAbsenceNamespaceTest.java、src/test/java/dev/unimute/preflight/host/HostIndexJarFidelityTest.java、src/test/java/dev/unimute/preflight/host/IndexShadowingTest.java、src/test/java/dev/unimute/boot/LaunchRequestTest.java；改动 src/test/java/dev/unimute/host/LoaderPipelineTest.java 的桩元数据断言按 LoaderClaims 三分法改为放行并记 METADATA_STUB_IGNORED，以及 src/test/java/dev/unimute/boot/launcher/VersionMergeTest.java 随 L6 入口改造对齐，涉及 CLS-006"
   } ]
 }

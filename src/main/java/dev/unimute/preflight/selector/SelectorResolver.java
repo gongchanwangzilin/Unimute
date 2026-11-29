@@ -85,6 +85,19 @@ public final class SelectorResolver {
          */
         record Qualified(String owner, String member) implements Parsed {}
 
+        /**
+         * 带描述符的字段选择器：{@code name:Ldesc;} / {@code name:I}。
+         *
+         * <p>这是 Mixin 的字段选择器语法，也是真实 refmap 里字段条目的原文字节。它必须与
+         * {@link Malformed} 分开：摘掉方法那一支的判据会把制品原始数据判成「语法不成立」，
+         * 真实制品 c2me 的 63 条字段选择器正是这么被误判成 MALFORMED 的。
+         */
+        record ExplicitField(String name, String descriptor) implements Parsed {
+            public String member() {
+                return name + ":" + descriptor;
+            }
+        }
+
         /** 语法不成立（空串、含空白、括号不闭合等）。 */
         record Malformed(String text) implements Parsed {}
     }
@@ -157,6 +170,9 @@ public final class SelectorResolver {
     private static final Pattern EXPLICIT = Pattern.compile(
             "([A-Za-z0-9_$<>]+)(\\((?:\\[*(?:[BCDFIJSZ]|L[^;\\s]+;))*\\)(?:" + VALUE_TYPE + "|V))");
     private static final Pattern NAME = Pattern.compile("[A-Za-z0-9_$<>]+");
+    /** 字段选择器：{@code name:字段描述符}。方法那一支要求括号，字段这一支没有括号。 */
+    private static final Pattern EXPLICIT_FIELD =
+            Pattern.compile("([A-Za-z0-9_$<>]+):(" + VALUE_TYPE + ")");
 
     /** 声明者前缀里的类路径：内部名，可带前导 L。不是类路径的前缀（例如构造器描述符）不算。 */
     private static final Pattern CLASS_PATH = Pattern.compile("L?[A-Za-z0-9_$/]+");
@@ -192,6 +208,10 @@ public final class SelectorResolver {
         if (explicit.matches()) {
             return new Parsed.Explicit(explicit.group(1), explicit.group(2));
         }
+        Matcher field = EXPLICIT_FIELD.matcher(text);
+        if (field.matches()) {
+            return new Parsed.ExplicitField(field.group(1), field.group(2));
+        }
         return new Parsed.Malformed(text);
     }
 
@@ -211,6 +231,9 @@ public final class SelectorResolver {
         Parsed parsed = parse(selector);
         if (parsed instanceof Parsed.Explicit explicit) {
             return new Resolution.Unique(explicit.member(), targetClass.replace('/', '.'));
+        }
+        if (parsed instanceof Parsed.ExplicitField field) {
+            return new Resolution.Unique(field.member(), targetClass.replace('/', '.'));
         }
         if (parsed instanceof Parsed.Regex regex) {
             return new Resolution.Unresolved(

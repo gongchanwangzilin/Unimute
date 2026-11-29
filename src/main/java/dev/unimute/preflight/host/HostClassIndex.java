@@ -16,6 +16,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Function;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -146,17 +147,77 @@ public final class HostClassIndex {
     private final Map<String, Set<String>> interfaces;
     private final List<Shadowed> shadowed;
 
+    /**
+     * 别名 → 条目键：同一条目在别的命名空间里的写法。
+     *
+     * <p>宿主名字不由我们决定：一件制品可能整包写 intermediary、另一件整包写 mojmap，
+     * 还有一件两边都写（BadOptimizations 的 fabric 与 forge 两套 mixin）。一份条目答三个名字，
+     * 才不用把「制品用另一个命名空间」判成「模组写错」。
+     */
+    private final Map<String, String> aliases;
+
     private HostClassIndex(
             Map<String, ClassFacts> classes,
             Map<String, String> origins,
             Map<String, SourceKind> kinds,
             Map<String, Set<String>> interfaces,
             List<Shadowed> shadowed) {
+        this(classes, origins, kinds, interfaces, shadowed, Map.of());
+    }
+
+    private HostClassIndex(
+            Map<String, ClassFacts> classes,
+            Map<String, String> origins,
+            Map<String, SourceKind> kinds,
+            Map<String, Set<String>> interfaces,
+            List<Shadowed> shadowed,
+            Map<String, String> aliases) {
         this.classes = Collections.unmodifiableMap(classes);
         this.origins = Collections.unmodifiableMap(origins);
         this.kinds = Collections.unmodifiableMap(kinds);
         this.interfaces = Collections.unmodifiableMap(interfaces);
         this.shadowed = List.copyOf(shadowed);
+        this.aliases = Collections.unmodifiableMap(aliases);
+    }
+
+    /**
+     * 让这份索引「一份条目答三个名字」：运行期真实名、intermediary、mojmap 任一写法都能查到同一条。
+     *
+     * <p>为什么不是三张表：三张表就有三个「查不到」的可能，而每个「查不到」都会被写成
+     * 「模组的目标不存在」。合并成一张表加别名，同一事实只有一个落点，命中与不命中都只有一个答案。
+     *
+     * <p>别名的键不覆盖真实条目名：真条目优先，别名只在真名查不到时生效。
+     */
+    public HostClassIndex answering(HostNameMappings... namespaces) {
+        Objects.requireNonNull(namespaces, "命名空间列表不得为空");
+        Map<String, String> built = new TreeMap<>();
+        for (Map.Entry<String, ClassFacts> entry : classes.entrySet()) {
+            String canonical = entry.getKey();
+            String internal = canonical.replace('.', '/');
+            for (HostNameMappings naming : namespaces) {
+                Objects.requireNonNull(naming, "映射表不得为空");
+                String spelling = normalizeClassName(naming.classNameOrSame(internal));
+                if (!spelling.equals(canonical) && !classes.containsKey(spelling)) {
+                    built.put(spelling, canonical);
+                }
+            }
+        }
+        return new HostClassIndex(classes, origins, kinds, interfaces, shadowed, built);
+    }
+
+    /** 这条条目还被多少个别名答到（报表里看「一份条目答几个名字」用）。 */
+    public int aliasCount() {
+        return aliases.size();
+    }
+
+    /** 任一命名空间写法 → 条目键（点分）；不在索引里时原样返回。 */
+    public String canonicalName(String className) {
+        return canonicalOf(normalizeClassName(className));
+    }
+
+    /** 这个写法指向的条目键；本身就是条目键时返回自己。 */
+    private String canonicalOf(String className) {
+        return aliases.getOrDefault(className, className);
     }
 
     /**
@@ -308,6 +369,51 @@ public final class HostClassIndex {
         return sources;
     }
 
+    /**
+     * 用「本次加载真正会定义的全部制品类」建索引：外层制品 + 全部嵌套模块（JiJ）合成<b>一个</b>集合。
+     *
+     * <p>为什么必须在这一处合成：注入目标可能声明在同制品的另一模块里（c2me 的
+     * {@code c2me.…ChunkDataSerializer} 就是这样），运行期它由 {@code ModClassLoader} 定义出来，
+     * 静态模型却只看得见外层 jar。两个模块各拼一半表时，先拼到的那一半决定谁被报成「类不存在」——
+     * 而「类不存在」是唯一一个会把责任推给模组的结论。
+     *
+     * <p>入参刻意是「名字集合 + 取字节的函数」而不是某个加载器类型：调用方
+     * （{@code LoaderPipeline}，只有那一个地方）把 {@code ModClassLoader.loadedClassNames()} 与
+     * {@code classBytesOf(internalName)} 直接传进来，L3 这层不认识加载器，也不该认识。
+     *
+     * <p>名字集合里有、却取不到字节，说明调用方给的是一份自相矛盾的清单：直接抛，不跳过。
+     * 跳过会让「这个类不存在」与「我们没取到它」在报表上长得一模一样。
+     *
+     * @param modId     制品 id（作为索引里的来源标签，出码时能指出这个类是谁提供的）
+     * @param artifact  该制品在磁盘上的 jar（嵌套模块的字节物理上就在它里面，所以路径是真的）
+     * @param classNames 本次加载会定义的全部类（内部名，{@code a/b/C}）
+     * @param bytesOf   按内部名取字节；取不到返回 {@code null}
+     */
+    public static HostClassIndex ofLoadedClasses(
+            String modId, Path artifact, Set<String> classNames, Function<String, byte[]> bytesOf) {
+        if (modId == null || modId.isBlank()) {
+            throw new IllegalArgumentException("制品 id 不得为空");
+        }
+        String label = modId;
+        Path jar = requirePath(artifact, "artifact");
+        Objects.requireNonNull(classNames, "classNames 不得为空");
+        Objects.requireNonNull(bytesOf, "bytesOf 不得为空");
+        Map<String, ClassFacts> index = new TreeMap<>();
+        Map<String, String> origins = new TreeMap<>();
+        Map<String, SourceKind> kinds = new TreeMap<>();
+        Map<String, Set<String>> interfaces = new TreeMap<>();
+        IndexSource source = IndexSource.artifact(label, jar);
+        for (String internalName : new TreeSet<>(classNames)) {
+            byte[] bytes = bytesOf.apply(internalName);
+            if (bytes == null) {
+                throw new IllegalStateException("制品 " + label + " 的类清单包含 " + internalName
+                        + "，但取不到它的字节：清单与字节不是同一份快照，不能拿它当索引基准");
+            }
+            indexClass(bytes, internalName + CLASS_SUFFIX, source, index, origins, kinds, interfaces, List.of());
+        }
+        return new HostClassIndex(index, origins, kinds, interfaces, List.of());
+    }
+
     /** 从宿主 classes 目录（例如 {@code build/classes/java/test}）建索引；遍历顺序不影响结果。 */
     public static HostClassIndex ofClassesDirectory(Path classesRoot) throws IOException {
         Path root = requirePath(classesRoot, "classesRoot");
@@ -423,7 +529,7 @@ public final class HostClassIndex {
      * @return 空 Optional 表示宿主里没有这个类
      */
     public Optional<ClassFacts> facts(String className) {
-        return Optional.ofNullable(classes.get(normalizeClassName(className)));
+        return Optional.ofNullable(classes.get(canonicalOf(className)));
     }
 
     /**
@@ -450,7 +556,7 @@ public final class HostClassIndex {
      * @return 空 Optional 表示宿主里没有这个类
      */
     public Optional<String> originOf(String className) {
-        return Optional.ofNullable(origins.get(normalizeClassName(className)));
+        return Optional.ofNullable(origins.get(canonicalOf(normalizeClassName(className))));
     }
 
     /**
@@ -459,7 +565,7 @@ public final class HostClassIndex {
      * @return 空 Optional 表示这个类不在索引里（哪个源都没有）
      */
     public Optional<SourceKind> kindOf(String className) {
-        return Optional.ofNullable(kinds.get(normalizeClassName(className)));
+        return Optional.ofNullable(kinds.get(canonicalOf(normalizeClassName(className))));
     }
 
     /**
@@ -472,7 +578,7 @@ public final class HostClassIndex {
      * @return 空 Optional 表示宿主里没有这个类；有类但没有直接接口时返回空集合
      */
     public Optional<Set<String>> declaredInterfaces(String className) {
-        return Optional.ofNullable(interfaces.get(normalizeClassName(className)));
+        return Optional.ofNullable(interfaces.get(canonicalOf(normalizeClassName(className))));
     }
 
     /**

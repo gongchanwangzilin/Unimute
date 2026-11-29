@@ -250,6 +250,21 @@ public final class HostMemberProjection {
         return intermediaryNamespace;
     }
 
+    /**
+     * mojmap 那一侧的类名表（与 preview 用的是同一份，不另建）。
+     *
+     * <p>给 {@link HostClassIndex#answering} 用：索引的一份条目要同时答真实名、intermediary、mojmap，
+     * 而这三套拼写的唯一来源就是这两张表——两处各自持有映射，就会出现「投影认得、索引不认得」。
+     */
+    public HostNameMappings mojmapSide() {
+        return toMojmapSide;
+    }
+
+    /** intermediary 那一侧的类名表，同上。 */
+    public HostNameMappings intermediarySide() {
+        return toIntermediarySide;
+    }
+
     /** {@code mojmap → intermediary} 方向的成员坐标条数。 */
     public int mojmapToIntermediaryCount() {
         return mojmapToIntermediary.size();

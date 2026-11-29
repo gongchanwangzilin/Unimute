@@ -187,6 +187,22 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     }
 
     /**
+     * 生产入口：一份索引条目同时答三个名字（运行期真实名 / intermediary / mojmap），成员级再按投影走。
+     *
+     * <p>为什么必须三答：命名空间由<b>制品怎么编译</b>决定。45 件语料里 10 件的 mixin 目标一个 mojmap 名都没有，
+     * 一件（BadOptimizations）同包里双写 fabric 与 forge 两套目标。只答一套，等于把「制品用另一个命名空间」
+     * 判成「模组写错」——那是误杀，而且是最贵的一类。
+     *
+     * <p>三张表不行：三张表就有三个「查不到」，每一个都会被写成「目标不存在」。这里是一张表加别名，
+     * 命中与不命中都只有一个答案。
+     */
+    public static JarInjectionTargetRegistry answeringEveryName(
+            HostClassIndex index, HostMemberProjection projection) {
+        Objects.requireNonNull(projection, "投影不得为空");
+        return withIndex(index.answering(projection.mojmapSide(), projection.intermediarySide()), projection);
+    }
+
+    /**
      * 生产入口（宿主 jar 是混淆名、选择器是另一套命名）：按映射表把整份索引换到该命名空间。
      *
      * <p>这是「索引里没有 class_7947」那类假缺口的根治：那不是目标不存在，是索引的键与选择器的名字
@@ -301,6 +317,11 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         if (projected.isPresent()) {
             return projected.get();
         }
+        // 投影给过拒绝理由就留着：形态判定只能回答「这串写法成不成立」，
+        // 回答不了「宿主里有没有」。把投影的结论丢掉、改说「语法不成立」，
+        // 就是把「我们没索引到这个类/成员」说成「模组写坏了」——c2me 那 63 条字段选择器就是这么被误判的。
+        Optional<HostMemberProjection.Resolution.Unresolved> projectedRefusal =
+                projectedRefusal(className, memberText);
 
         // 形态判定只有一套实现：分类交给 SelectorResolver，本类只负责「对着宿主索引解出来」。
         // 两套并存时哪套生效取决于调用顺序，那是最难查的一类不一致。
@@ -317,9 +338,21 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                     // 只有描述符、没有名字的选择器就是构造器：refmap 这么记录 <init>。
                     return resolveConstructor(className, memberText);
                 }
+                if (projectedRefusal.isPresent()) {
+                    // 分类器说不认识这个形态，但投影已经在宿主字节码里查过了——那才是真结论。
+                    return unresolved(refuseProjectedMember(className, memberText, projectedRefusal.get()));
+                }
                 return unresolved(refuseMemberShape(className, memberText, "选择器语法不成立，既不是 name(descriptor) 也不是裸名"));
             }
             parsed = new SelectorResolver.Parsed.Descriptorless(shell.get());
+        }
+        if (parsed instanceof SelectorResolver.Parsed.ExplicitField field) {
+            // 字段选择器：名字与描述符都齐了，形态这一关成立，剩下的问题只可能是「索引里有没有」。
+            if (projectedRefusal.isPresent()) {
+                return unresolved(refuseProjectedMember(className, memberText, projectedRefusal.get()));
+            }
+            return unresolved(refuseMemberUnresolved(
+                    className, memberText, Set.of(className), factsAt(className)));
         }
         if (parsed instanceof SelectorResolver.Parsed.Regex regex) {
             return unresolved(refuseRegexUnsupported(className, memberText, regex.pattern()));
@@ -1001,6 +1034,52 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 className + "#" + member,
                 "正则选择器 /" + pattern + "/ 需要宿主方法表之外的匹配语义，我们不做正则匹配推断；"
                         + "这是「我们不解释这种形态」，不是「宿主里没有这个成员」");
+    }
+
+    /**
+     * 投影（mojmap ↔ intermediary）对这条成员的结论：解析不到时给出它自己的码与理由。
+     *
+     * <p>形状本身不成立（{@link HostMemberProjection.Reason#MEMBER_MALFORMED}）的那一档不取，
+     * 那种情况由调用方按形态码拒绝。
+     */
+    private Optional<HostMemberProjection.Resolution.Unresolved> projectedRefusal(
+            String className, String memberText) {
+        return projection.flatMap(translator -> {
+            for (String memberNamespace :
+                    List.of(translator.intermediaryNamespace(), translator.mojmapNamespace())) {
+                HostMemberProjection.Resolution candidate = translator.resolve(
+                        index, translator.mojmapNamespace(), memberNamespace, className, memberText);
+                if (candidate instanceof HostMemberProjection.Resolution.Unresolved unresolved
+                        && unresolved.reason() != HostMemberProjection.Reason.MEMBER_MALFORMED) {
+                    return Optional.of(unresolved);
+                }
+            }
+            return Optional.empty();
+        });
+    }
+
+    /**
+     * 把投影的拒绝理由原样抬成一条拒绝记录：码按投影的 <b>原因</b> 选，理由用投影给出的证据。
+     *
+     * <p>理由是投影自己算出来的（差哪一层、哪张表、多少个类），不是这里重写的一句概括——
+     * 重写会丢掉「我们为什么看不见」，而那正是这条记录唯一有价值的部分。
+     */
+    private LoadRefusal refuseProjectedMember(
+            String className, String memberText, HostMemberProjection.Resolution.Unresolved unresolved) {
+        CapabilityGapCodes.Code code = switch (unresolved.reason()) {
+            case CLASS_MAPPED_BUT_NOT_INDEXED, CLASS_NOT_MAPPED_AND_NOT_INDEXED ->
+                    CapabilityGapCodes.Code.MIXIN_TARGET_CLASS_UNRESOLVED;
+            case MEMBER_NAME_AMBIGUOUS -> CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_AMBIGUOUS;
+            case MEMBER_NOT_IN_CLASS, MEMBER_NOT_MAPPED -> CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_UNRESOLVED;
+            case MEMBER_MALFORMED -> CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_MALFORMED;
+        };
+        return Refusals.capabilityGap(
+                COMPONENT,
+                INVARIANT,
+                CLAUSE,
+                code.code(),
+                className + "#" + memberText,
+                unresolved.detail());
     }
 
     private LoadRefusal refuseMemberShape(String className, String member, String reason) {

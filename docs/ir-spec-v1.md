@@ -23,6 +23,7 @@ Java 侧的类型化模型是 `dev.unimute.ir.UmIr`，构造即校验必填字�
 | `/mixins` | array\<mixinConfig\> | 必填 | Mixin 配置；按 configId 排序后写入 |
 | `/dependencies` | array\<dependency\> | 必填 | 依赖声明；按 modId、kind 排序后写入 |
 | `/unmappedDeclarations` | array\<unmapped\> | 必填 | 已识别但无法转换的声明；非空即拒绝加载（CLS-006），因此可加载的中间表示必须是空数组 |
+| `/carriedDeclarations` | array\<unmapped\> | 选填 | 我们知道没承载、但在宽松模式下仍带着加载的那批声明。与 `/unmappedDeclarations` 判据方向相反：那个是「带着它就不许加载」，这个是「带着它加载了，判决词必须是 `REFUSED`（我方债）并在启动摘要逐条列出放弃了什么」。缺省空数组 |
 
 ## 2. 定义字段
 
@@ -123,6 +124,7 @@ Java 侧的类型化模型是 `dev.unimute.ir.UmIr`，构造即校验必填字�
 | `/mixinConfig/configEntry` | string | 必填 | 配置文件在制品内的条目路径 |
 | `/mixinConfig/packageName` | string | 必填 | Mixin 包名 |
 | `/mixinConfig/required` | boolean | 必填 | 配置自身的 required 声明（缺省 true；优先级：config.required > injectors.defaultRequire > true）。false 表示目标缺失时允许跳过 |
+| `/mixinConfig/requiredCount` | integer | 选填 | 每条注入至少匹配多少处（`injectors.defaultRequire` 的计数形态，缺省 1）。布尔只说「缺了要不要跳过」，计数说「匹配数够不够」；取 0/1 时折进 `required`，>1 时由强制点按匹配数核对，强制点上线前以 `MIXIN_REQUIRE_COUNT_UNSUPPORTED` 拒绝 |
 | `/mixinConfig/ignoredKeys` | array\<string\> | 可选 | 已识别但对 v1 语义无影响的配置键，按字典序留痕 |
 | `/mixinConfig/mixins` | array\<mixinClass\> | 必填 | 该配置下的 Mixin 类，按类名排序 |
 | `/mixinConfig/origin` | origin | 必填 | 溯源，指向 `fabric.mod.json#/mixins/<i>` |

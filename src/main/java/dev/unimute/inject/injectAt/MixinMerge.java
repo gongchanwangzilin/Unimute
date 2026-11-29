@@ -91,6 +91,58 @@ public final class MixinMerge {
             byte[] mixinBytes,
             List<InjectionPlan> plans,
             Map<String, byte[]> relatives) {
+        return merge(hostBytes, hostInternal, mixinBytes, plans, relatives, Set.of(), Map.of());
+    }
+
+    public static Result merge(
+            byte[] hostBytes,
+            String hostInternal,
+            byte[] mixinBytes,
+            List<InjectionPlan> plans,
+            Map<String, byte[]> relatives,
+            Set<String> keptOut) {
+        return merge(hostBytes, hostInternal, mixinBytes, plans, relatives, keptOut, Map.of());
+    }
+
+    /**
+     * 合入时<b>不</b>写出某些处理器，但仍然合入它们引用的成员。
+     *
+     * <p>{@code @Overwrite} 要的就是这个：它的处理器体与方法体同名同描述符，写进宿主会和目标方法撞车
+     * （那不是冲突，是它本来的语义），可是处理器体引用的 {@code @Shadow} 字段、私有助手方法必须先存在于宿主，
+     * 否则换完体以后这些引用指向空气。所以"处理器自己不合入"与"它依赖的成员要合入"必须分开说。
+     *
+     * @param keptOut 处理器键（{@code name+descriptor}）：只合依赖，不写自己
+     * @param classTable 宿主类表（内部名 → 字节）：{@code @Shadow} 声明的成员可能声明在父类上，
+     *                   只看宿主自己声明的成员会把真实存在的继承成员判成"不存在"
+     */
+    public static Result merge(
+            byte[] hostBytes,
+            String hostInternal,
+            byte[] mixinBytes,
+            List<InjectionPlan> plans,
+            Map<String, byte[]> relatives,
+            Set<String> keptOut,
+            Map<String, byte[]> classTable) {
+        return merge(hostBytes, hostInternal, mixinBytes, plans, relatives, keptOut, classTable,
+                unused -> { });
+    }
+
+    /**
+     * 同上，并把每一处改名交给 {@code renameSink}。
+     *
+     * <p>改名的理由是上游语义：两个不同 Mixin 往同一个宿主类各合一个同名处理器不是冲突，是两个私有
+     * 实现恰好同名，Mixin 自己也是靠给合并成员加前缀来消除歧义。但**改名是我们做的选择**，按项目口径
+     * 必须落在台账上，所以每一处都报出来，不许静默。
+     */
+    public static Result merge(
+            byte[] hostBytes,
+            String hostInternal,
+            byte[] mixinBytes,
+            List<InjectionPlan> plans,
+            Map<String, byte[]> relatives,
+            Set<String> keptOut,
+            Map<String, byte[]> classTable,
+            java.util.function.Consumer<String> renameSink) {
         MemberScan host;
         MemberScan mixin;
         try {
@@ -129,32 +181,56 @@ public final class MixinMerge {
                     "Mixin 类 " + mixin.name() + " 及其父类型里没有计划用到的处理器 " + needed);
         }
 
+        Set<String> emittedMethods = new TreeSet<>(closure.methods());
+        emittedMethods.removeAll(keptOut);
+        if (emittedMethods.isEmpty() && closure.fields().isEmpty()) {
+            return new Applied(hostBytes, Map.of());
+        }
         Map<String, String> methodNames = new TreeMap<>();
         Map<String, String> fieldNames = new TreeMap<>();
-        for (String key : closure.methods()) {
-            Optional<String> emitted = emittedName(host, tree, key);
-            if (emitted.isEmpty()) {
-                return new Refused(TransformRejectionCode.MERGE_MEMBER_CONFLICT,
-                        "Mixin 成员 " + tree.declarerOf(key) + "#" + key + " 与宿主 " + hostInternal
-                                + " 的同名同描述符成员冲突，且没有 @Unique 允许改名");
+        for (String key : emittedMethods) {
+            String emitted = emittedName(host, tree, key);
+            if (!emitted.equals(tree.member(key).name())) {
+                renameSink.accept("merged member renamed " + key + " -> " + emitted + " (declaredBy="
+                        + tree.declarerOf(key) + ")");
             }
-            methodNames.put(key, emitted.get());
+            methodNames.put(key, emitted);
         }
         for (String key : closure.fields()) {
-            Optional<String> emitted = emittedName(host, tree, key);
-            if (emitted.isEmpty()) {
-                return new Refused(TransformRejectionCode.MERGE_MEMBER_CONFLICT,
-                        "Mixin 字段 " + tree.declarerOf(key) + "#" + key + " 与宿主 " + hostInternal
-                                + " 的同名同描述符字段冲突，且没有 @Unique 允许改名");
+            String emitted = emittedName(host, tree, key);
+            if (!emitted.equals(tree.member(key).name())) {
+                renameSink.accept("merged member renamed " + key + " -> " + emitted + " (declaredBy="
+                        + tree.declarerOf(key) + ")");
             }
-            fieldNames.put(key, emitted.get());
+            fieldNames.put(key, emitted);
         }
         for (String key : closure.shadows()) {
-            if (!host.members().containsKey(key)) {
-                return new Refused(TransformRejectionCode.MERGE_SHADOW_MEMBER_ABSENT,
-                        "@Shadow 声明的 " + key + "（" + tree.declarerOf(key) + "）在宿主 " + hostInternal
-                                + " 里不存在；合入后这条引用会指向空气");
+            if (host.members().containsKey(key)) {
+                continue;
             }
+            ChainLookup lookup = inheritanceDeclarer(hostInternal, key, classTable);
+            if (lookup instanceof ChainLookup.Found) {
+                // 继承来的成员对宿主直接用（字段/方法解析都会沿父类链走），不需要复制一份。
+                continue;
+            }
+            if (lookup instanceof ChainLookup.Unreadable unreadable) {
+                return new Refused(TransformRejectionCode.MERGE_CLASS_TABLE_UNREADABLE,
+                        "@Shadow 声明的 " + key + " 要沿宿主 " + hostInternal + " 的父链核对，但查不下去："
+                                + unreadable.reason() + "；不当作「祖先没有这个成员」");
+            }
+            if (key.indexOf('(') < 0 && isInterface(hostBytes)) {
+                return new Refused(TransformRejectionCode.MERGE_SHADOW_MEMBER_ABSENT,
+                        "@Shadow 声明的 " + key + "（" + tree.declarerOf(key) + "）在目标 " + hostInternal
+                                + " 上无处可挂：这个目标是按成员声明者归位后的接口"
+                                + "（access=0x601 = PUBLIC|INTERFACE|ABSTRACT），接口只有 static final 常量字段，"
+                                + "实例影子字段没有落点。两种成因分开查：①成员确实只由接口声明——"
+                                + "要注入实现类就得把 @Mixin 的目标改成实现类；"
+                                + "②请求的类本该自己声明它，但我们在这份宿主字节里没看到——"
+                                + "那说明宿主索引缺成员名（本轮见过方法名仍是混淆字母 a/b/c 的类），归索引方");
+            }
+            return new Refused(TransformRejectionCode.MERGE_SHADOW_MEMBER_ABSENT,
+                    "@Shadow 声明的 " + key + "（" + tree.declarerOf(key) + "）在宿主 " + hostInternal
+                            + " 及其继承链里都不存在；合入后这条引用会指向空气");
         }
 
         ClassWriter writer = new ClassWriter(0);
@@ -164,7 +240,7 @@ public final class MixinMerge {
                 @Override
                 public void visitEnd() {
                     for (MemberScan source : tree.scans()) {
-                        Set<String> localMethods = subset(closure.methods(), source.members());
+                        Set<String> localMethods = subset(emittedMethods, source.members());
                         Set<String> localFields = subset(closure.fields(), source.members());
                         if (localMethods.isEmpty() && localFields.isEmpty()) {
                             continue;
@@ -182,6 +258,9 @@ public final class MixinMerge {
         Map<String, HandlerMethod> handlers = new TreeMap<>();
         for (InjectionPlan plan : plans) {
             String key = plan.handler();
+            if (keptOut.contains(key)) {
+                continue;
+            }
             Member member = tree.member(key);
             if (member == null) {
                 return refuseMissingHandler(key, tree.root());
@@ -190,6 +269,67 @@ public final class MixinMerge {
                     hostInternal, methodNames.get(key), member.descriptor(), member.access(), false));
         }
         return new Applied(writer.toByteArray(), handlers);
+    }
+
+    /**
+     * 成员是不是声明在宿主的某位祖先上：是的话返回那个祖先的内部名。
+     *
+     * <p>为什么不能"宿主自己没有就判不存在"：{@code @Shadow} 常用来引用父类声明的字段（例如
+     * {@code ServerPlayerEntity} 上的 {@code field_3699} 被声明在更上层的 {@code Player} 里），
+     * 而字段/方法解析本来就会沿父类链走，宿主直接用是合法的。
+     *
+     * <p>为什么只认<b>同签名</b>的祖先成员：同名不同类型的成员在 JVM 里是两个不同的成员，
+     * "找到了同名的就认"会让引用静默指向另一格——那比拒绝难查得多。链上有环或类表缺条目时一律返回空。
+     */
+    private static ChainLookup inheritanceDeclarer(
+            String hostInternal, String key, Map<String, byte[]> classTable) {
+        Set<String> seen = new LinkedHashSet<>();
+        String current = hostInternal;
+        while (current != null && !"java/lang/Object".equals(current) && seen.add(current)) {
+            ChainLookup step = chainStep(current, key, classTable);
+            if (step instanceof ChainLookup.Found found) {
+                return new ChainLookup.Found(found.declarer());
+            }
+            if (step instanceof ChainLookup.Unreadable unreadable) {
+                return unreadable;
+            }
+            current = ((ChainLookup.Next) step).next();
+        }
+        return new ChainLookup.Absent();
+    }
+
+    /** 沿链走一步：这个类自己声明了就是 Found，否则给下一环，读不出来就是 Unreadable。 */
+    private static ChainLookup chainStep(String internalName, String key, Map<String, byte[]> classTable) {
+        byte[] bytes = classTable.get(internalName);
+        if (bytes == null) {
+            return refuseChainEntry("类表里没有 " + internalName + "，父链查不下去");
+        }
+        MemberScan scan;
+        try {
+            scan = MemberScan.of(bytes);
+        } catch (RuntimeException malformed) {
+            return refuseChainEntry("类表里的 " + internalName + " 读不出结构: " + malformed.getMessage());
+        }
+        if (scan.members().containsKey(key)) {
+            return new ChainLookup.Found(internalName);
+        }
+        return new ChainLookup.Next(scan.superName());
+    }
+
+    /** 拒绝汇总口：查不下去要带原因回去，不能当作"祖先没有这个成员"。 */
+    private static ChainLookup refuseChainEntry(String reason) {
+        return new ChainLookup.Unreadable(reason);
+    }
+
+    /** 继承链查询的三种结局：找到了声明者 / 链上都没有 / 查不下去。三种不能并成两种。 */
+    private sealed interface ChainLookup {
+        record Found(String declarer) implements ChainLookup {}
+
+        record Next(String next) implements ChainLookup {}
+
+        record Absent() implements ChainLookup {}
+
+        record Unreadable(String reason) implements ChainLookup {}
     }
 
     private static Set<String> subset(Set<String> keys, Map<String, Member> declared) {
@@ -211,14 +351,38 @@ public final class MixinMerge {
         return false;
     }
 
-    private static Optional<String> emittedName(MemberScan host, Tree tree, String key) {
+    /**
+     * 合入宿主时这个成员叫什么。
+     *
+     * <p>宿主没有同名成员：原样搬。宿主已经有同名同描述符成员：<b>加前缀</b>，不再判冲突——
+     * 那通常是另一个 Mixin 刚合进来的同名私有助手（sodium 的 {@code onReload} 就是两个 Mixin 各有一份），
+     * 上游 Mixin 用给合并成员加前缀的方式消除这种歧义，我们跟着上游走。真正该拒的是同一份制品里
+     * 同一个 Mixin 自己声明两遍同名成员，那条在收集阶段就拦下了，与这里不是同一条路。
+     *
+     * <p>前缀完全由 Mixin 类名推出（简单名 + 全名哈希前 8 位），没有任何随机量或递增序号：
+     * 同一份输入两次必须得到同一套字节码，否则「同树可比」这件事就没了。
+     */
+    private static String emittedName(MemberScan host, Tree tree, String key) {
         if (!host.members().containsKey(key)) {
-            return Optional.of(tree.member(key).name());
+            return tree.member(key).name();
         }
-        if (!tree.member(key).unique()) {
-            return Optional.empty();
+        String declarer = tree.declarerOf(key);
+        return MERGED_PREFIX + simpleName(declarer) + "$" + nameHash(declarer) + "$" + tree.member(key).name();
+    }
+
+    /** Mixin 类全名的稳定短哈希：只用来区分「不同包里同简单名」的 Mixin。 */
+    private static String nameHash(String internalName) {
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(internalName.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder text = new StringBuilder();
+            for (int index = 0; index < 4; index++) {
+                text.append(String.format("%02x", digest[index]));
+            }
+            return text.toString();
+        } catch (java.security.NoSuchAlgorithmException missing) {
+            throw new IllegalStateException("JVM 必须提供 SHA-256；没有它就无法给合入成员算稳定前缀", missing);
         }
-        return Optional.of(MERGED_PREFIX + simpleName(tree.declarerOf(key)) + "$" + tree.member(key).name());
     }
 
     private static String simpleName(String internalName) {
@@ -520,6 +684,19 @@ public final class MixinMerge {
             new ClassReader(bytes).accept(scan, 0);
             return scan;
         }
+    }
+
+    /** 这个类的字节里带不带 ACC_INTERFACE。接口的 super_class 一律是 {@code java/lang/Object}、字段数为 0，只看那两项会把接口读成残废类。 */
+    private static boolean isInterface(byte[] bytes) {
+        boolean[] flag = {false};
+        new ClassReader(bytes).accept(new ClassVisitor(Opcodes.ASM9) {
+            @Override
+            public void visit(int version, int access, String name, String signature, String parent,
+                    String[] implemented) {
+                flag[0] = (access & Opcodes.ACC_INTERFACE) != 0;
+            }
+        }, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        return flag[0];
     }
 
     private static MemberScan scan(byte[] bytes) {

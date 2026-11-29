@@ -26,9 +26,11 @@ public final class TitleScreenHook {
      * 这一行不写假话——它只声明自己到达了注入点。
      */
     @Inject(method = "method_25426()V", at = @At("HEAD"))
-    public static void inject(CallbackInfo ci) {
-        System.out.println("unimute ui: title screen init hooked (owner=HOST source=BUILTIN)");
+    public void inject(CallbackInfo ci) {
+        // 真实动作交给 ModsButton：本方法只证明注入到达了这个点。失败一律带码抛出，不静默。
+        ModsButton.install();
     }
 
-    private TitleScreenHook() {}
+    /** 注入处理器由引擎实例化，因此必须是公开无参构造：私有可能被引擎判成「处理器形态不支持」。 */
+    public TitleScreenHook() {}
 }

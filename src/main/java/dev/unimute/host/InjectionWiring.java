@@ -30,14 +30,32 @@ import java.util.zip.ZipFile;
  */
 public final class InjectionWiring {
 
-    /** 变换后的宿主字节 + 台账 + 三态计数 + 缺口。 */
+    /**
+     * ② 的落地状态：{@code BootstrapHook} 对原版引导方法 RETURN 的那条注入到底装上没有。
+     *
+     * <p>两种事实分开：{@code applied=true} 时触发点由钩子承担，兜底一行都不许打；
+     * {@code applied=false} 时 {@code reason} 就是「为什么没装上」的码，兜底行原样引用它。
+     * 值全部取自注入台账那一行，不猜。
+     */
+    public record HookStatus(boolean applied, String reason) {
+
+        /** 台账里连一条 BootstrapHook 的计划都没有：注入源没进管线，不是「目标不存在」。 */
+        static final String NOT_LEDGERED = "BOOTSTRAP_HOOK_NOT_LEDGERED";
+
+        public HookStatus {
+            reason = reason == null ? "" : reason;
+        }
+    }
+
+    /** 变换后的宿主字节 + 台账 + 三态计数 + 缺口 + ② 的落地状态。 */
     public record Applied(
             Map<String, byte[]> transformedClasses,
             List<String> ledgerLines,
             int applied,
             int located,
             int refused,
-            List<HostRunner.Gap> gaps) {
+            List<HostRunner.Gap> gaps,
+            HookStatus bootstrapHook) {
 
         public Applied {
             Map<String, byte[]> copy = new LinkedHashMap<>();
@@ -47,6 +65,10 @@ public final class InjectionWiring {
             transformedClasses = Map.copyOf(copy);
             ledgerLines = List.copyOf(ledgerLines);
             gaps = List.copyOf(gaps);
+            if (bootstrapHook == null) {
+                throw new IllegalArgumentException(
+                        "Applied.bootstrapHook 不得为 null：钩子装没装上必须是显式事实，不能用缺席表达");
+            }
         }
 
         @Override
@@ -66,7 +88,12 @@ public final class InjectionWiring {
     }
 
     /** 宿主自有的注入源（{@code source=BUILTIN}）：每次启动都跑，不依赖任何模组声明。 */
-    private static final String BUILTIN_HOOK_CLASS = "dev.unimute.host.builtin.TitleScreenHook";
+    private static final List<String> BUILTIN_HOOK_CLASSES = List.of(
+            "dev.unimute.host.builtin.TitleScreenHook",
+            "dev.unimute.host.builtin.BootstrapHook");
+
+    /** 入口点触发点的注入源：它的落地状态决定走 ② 钩子还是 ① 兜底。 */
+    private static final String BOOTSTRAP_HOOK_CLASS = "dev.unimute.host.builtin.BootstrapHook";
 
     private InjectionWiring() {}
 
@@ -83,8 +110,10 @@ public final class InjectionWiring {
         Objects.requireNonNull(jarsByFileName, "jarsByFileName");
         Objects.requireNonNull(hostClasses, "hostClasses");
         List<InjectionEngine.MixinSource> mixins = new ArrayList<>();
-        // 宿主自有的注入源排在最前：它是我们的门面（标题界面的 Mods 按钮），不依赖任何模组声明。
-        mixins.add(new InjectionEngine.MixinSource(BUILTIN_HOOK_CLASS, builtinHookBytes()));
+        // 宿主自有的注入源排在最前：门面（标题界面的 Mods 按钮）与入口点触发点，都不依赖任何模组声明。
+        for (String builtin : BUILTIN_HOOK_CLASSES) {
+            mixins.add(new InjectionEngine.MixinSource(builtin, builtinHookBytes(builtin)));
+        }
         List<HostRunner.Gap> gaps = new ArrayList<>();
         for (UmIr.Mod mod : mods) {
             Path jar = jarsByFileName.get(mod.artifact().fileName());
@@ -105,16 +134,12 @@ public final class InjectionWiring {
                 }
             }
         }
-        if (mixins.isEmpty()) {
-            return new Applied(Map.of(), List.of(), 0, 0, 0, gaps);
-        }
         InjectionEngine.Outcome outcome = InjectionEngine.apply(mixins, hostClasses);
         List<String> lines = new ArrayList<>();
         for (InjectionEngine.LedgerEntry entry : outcome.ledger()) {
             String described = entry.describe();
             // 归属由引擎按目标类算（owner=HOST|MOD），来源只有我们知道：宿主的自建注入标 BUILTIN。
-            lines.add("injection " + described
-                    + (described.contains(BUILTIN_HOOK_CLASS) ? " source=BUILTIN" : ""));
+            lines.add("injection " + described + (builtinSource(entry) ? " source=BUILTIN" : ""));
         }
         return new Applied(
                 new TreeMap<>(outcome.transformedClasses()),
@@ -122,12 +147,40 @@ public final class InjectionWiring {
                 outcome.of(InjectionEngine.Status.APPLIED).size(),
                 outcome.of(InjectionEngine.Status.LOCATED).size(),
                 outcome.of(InjectionEngine.Status.REFUSED).size(),
-                gaps);
+                gaps,
+                hookStatusOf(outcome.ledger()));
+    }
+
+    /** 这条台账行是不是宿主自有注入源写的。 */
+    private static boolean builtinSource(InjectionEngine.LedgerEntry entry) {
+        return BUILTIN_HOOK_CLASSES.contains(entry.mixinClass());
+    }
+
+    /**
+     * ② 的落地状态，直接取自台账：{@code APPLIED} 才算装上；没装上时把那一行的码原样留下，
+     * 台账里一行都没有则记 {@link HookStatus#NOT_LEDGERED}——那是「注入源没进管线」，与「目标不存在」不是同一件事。
+     */
+    private static HookStatus hookStatusOf(List<InjectionEngine.LedgerEntry> ledger) {
+        String reason = HookStatus.NOT_LEDGERED;
+        boolean seen = false;
+        for (InjectionEngine.LedgerEntry entry : ledger) {
+            if (!BOOTSTRAP_HOOK_CLASS.equals(entry.mixinClass())) {
+                continue;
+            }
+            if (entry.status() == InjectionEngine.Status.APPLIED) {
+                return new HookStatus(true, entry.code());
+            }
+            if (!seen) {
+                seen = true;
+                reason = entry.code().isEmpty() ? "BOOTSTRAP_HOOK_" + entry.status().name() : entry.code();
+            }
+        }
+        return new HookStatus(false, reason);
     }
 
     /** 读宿主自有注入源的字节：它必须在我们自己的类路径上，缺了是构建问题而不是模组问题。 */
-    private static byte[] builtinHookBytes() throws IOException {
-        String resource = BUILTIN_HOOK_CLASS.replace('.', '/') + ".class";
+    private static byte[] builtinHookBytes(String className) throws IOException {
+        String resource = className.replace('.', '/') + ".class";
         try (java.io.InputStream in = InjectionWiring.class.getClassLoader().getResourceAsStream(resource)) {
             if (in == null) {
                 throw new IllegalStateException(

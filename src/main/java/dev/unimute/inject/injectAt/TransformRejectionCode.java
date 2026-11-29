@@ -69,7 +69,10 @@ public enum TransformRejectionCode {
     /** 处理器的形参捕获与目标方法形参对不上：Mixin 要求捕获时形参逐位相等。 */
     INJECT_HANDLER_PARAMETERS_MISMATCH,
 
-    /** 形参捕获落在 INVOKE 等非入口注入点上：目标形参此刻还在操作数栈里，不在局部变量槽。 */
+    /** 形参捕获的槽在注入点之前被别的指令覆盖过：那一刻槽里已经不是形参了，读出来是错值。 */
+    INJECT_CAPTURE_SLOT_REWRITTEN,
+
+    /** 形参捕获落在 INVOKE 等非入口注入点上，且该槽在此之前被覆盖过（历史码，保留给旧记录引用）。 */
     INJECT_CAPTURE_AT_NON_ENTRY_UNSUPPORTED,
 
     /** 处理器表里没有这个 Mixin 类，或它的字节码读不了。 */
@@ -78,7 +81,14 @@ public enum TransformRejectionCode {
     /** Mixin 类里没有计划声明的处理器方法（{@code name+descriptor}）。 */
     HANDLER_ABSENT,
 
-    /** 处理器不是 {@code static}：v1 只以 {@code INVOKESTATIC} 调用处理器。 */
+    /**
+     * 实例处理器没有合入宿主：宿主里没有这个成员，也就没有 {@code this} 可以当接收者。
+     *
+     * <p>码名里的 STATIC 说的是"处理器不是 static"，但它<b>只在没有合入时</b>才是问题：合入后的实例
+     * 处理器由 {@code ALOAD 0} 取接收者，照样能用。把码名改成 {@code HANDLER_NOT_MERGED} 直说这一件事，
+     * 得同时改两条冻结断言（{@code InjectTransformTest:233}、{@code InjectionEngineTest:59}），
+     * 那是 {@code 主} 的批量动作，本层不许动冻结测试。
+     */
     HANDLER_NOT_STATIC,
 
     /** 处理器对宿主类不可见（private，或包可见但不同包）。 */
@@ -90,17 +100,60 @@ public enum TransformRejectionCode {
     /** 重算栈帧时需要公共父类，但这批类型里有解析不到的（不在本 JVM 的类路径上）：宁可拒绝也不编一个父类。 */
     FRAME_HIERARCHY_UNRESOLVED,
 
+    /** {@code @At.shift} 把注入点移出了方法体：匹配到了，但移动后的位置没有指令。 */
+    AT_SHIFT_OUT_OF_RANGE,
+
     /** {@code cancellable} 用在了有返回值的方法上：短路要返回 {@code CallbackInfoReturnable} 的默认值，本变换器还没做。 */
     CANCELLABLE_RETURN_VALUE_UNSUPPORTED,
 
     /** {@code @Redirect} 的注入点不是 {@code INVOKE}；字段访问与对象构造的改写本变换器不实现。 */
     REDIRECT_AT_KIND_UNSUPPORTED,
 
+    /** 实例处理器落在静态目标方法上：槽 0 不是 {@code this}，没有接收者可以压进栈。 */
+    INSTANCE_HANDLER_IN_STATIC_TARGET,
+
     /** {@code @Redirect} 指向构造器（{@code <init>}/{@code <clinit>}）：改写需要工厂式语义，本变换器不实现。 */
     REDIRECT_INIT_UNSUPPORTED,
 
     /** 处理器描述符与被替换的调用不等价，替换后会改变栈上形状。 */
     REDIRECT_HANDLER_DESCRIPTOR_MISMATCH,
+
+    /** 注解写了 {@code require = N}，但目标方法里只匹配到更少的注入点：上游语义是硬失败，不降级。 */
+    REDIRECT_REQUIRE_UNMET,
+
+    /** 注解写了 {@code expect = N}（作者对「这里应该有几处」的断言），实测匹配数与之不符。 */
+    REDIRECT_EXPECT_MISMATCH,
+
+    /**
+     * {@code @Redirect} 处理器的形参比被替换指令要求的<b>多出尾部若干位</b>：那是上游 Mixin 的
+     * {@code @Local} / {@code @Local(argsOnly = true)} 捕获位，不是模组把描述符写错了。
+     *
+     * <p>与 {@link #REDIRECT_HANDLER_DESCRIPTOR_MISMATCH} 分开的理由是「下一步该改谁」不同：描述符不符是
+     * 模组侧的事，捕获位是我们还没实现的变换能力（读局部变量槽并按声明位次压栈）。同一句话两种成因，
+     * 下一个人就得把模组和加载器各查一遍。
+     */
+    REDIRECT_HANDLER_CAPTURE_UNSUPPORTED,
+
+    /** {@code @ModifyArg}/{@code @ModifyVariable} 已定位到的注入点里，有指令在写入时对不上（序号越界或种类不符）。 */
+    ARG_POINT_UNMATCHED,
+
+    /** 实参族处理器不是 {@code static}：被改的那一格在栈上，没有位置放接收者。 */
+    ARG_HANDLER_NOT_STATIC,
+
+    /** 实参族处理器的形状与被改写的那一格类型不符（要求 {@code (T)T}）。 */
+    ARG_HANDLER_DESCRIPTOR_MISMATCH,
+
+    /** 合入前查继承链时，类表里读不到某个祖先（缺条目或字节码坏了）：查不下去就拒绝，不当作「没有」。 */
+    MERGE_CLASS_TABLE_UNREADABLE,
+
+    /** {@code @Overwrite} 的处理器与目标方法的描述符或 static 性不一致。 */
+    OVERWRITE_HANDLER_SIGNATURE_MISMATCH,
+
+    /** {@code @Overwrite} 的处理器体引用了 Mixin 自己的成员，而宿主里没有它（{@code @Shadow} 未合入）。 */
+    OVERWRITE_SHADOW_MEMBER_ABSENT,
+
+    /** {@code @Overwrite} 的处理器体里有 {@code super.foo()}：换类后要指向宿主父类成员，本层没有成员级映射。 */
+    OVERWRITE_SUPER_CALL_UNSUPPORTED,
 
     /** Mixin 类字节码读不了，合入无从谈起。 */
     MERGE_MIXIN_UNREADABLE,

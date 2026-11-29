@@ -40,6 +40,16 @@ public record HostFailure(String code, String subject, String clause, String det
     public static final String ENTRYPOINT_INVOCATION_FAILED = "ENTRYPOINT_INVOCATION_FAILED";
     /** 入口点描述符不是合法方法描述符，或把 {@code <clinit>} 当入口点。 */
     public static final String ENTRYPOINT_DESCRIPTOR_MALFORMED = "ENTRYPOINT_DESCRIPTOR_MALFORMED";
+    /**
+     * 入口点执行的前提条件没满足：运行路径还没完成引导（例如原版注册表未 bootstrap）。
+     *
+     * <p>为什么归加载器缺陷而不归模组缺陷：**前提条件是我们自己的运行时状态**。原版
+     * {@code net.minecraft.client.main.Main} 在字节码 1170 处调 {@code Bootstrap.bootStrap()}（`acs.a()`），
+     * 而我们的入口点执行发生在那之前——任何碰原版注册表的入口点都必然撞上 {@code Not bootstrapped}。
+     * 把它记成 {@code MOD_CLASS_INIT_FAILED} 等于告诉玩家「这个模组坏了」，而它可能完全正常。
+     */
+    public static final String REGISTRY_NOT_BOOTSTRAPPED = "REGISTRY_NOT_BOOTSTRAPPED";
+
     /** 参数类型在宿主可提供清单内，但执行器没有安装该类型的实参来源。 */
     public static final String ENTRYPOINT_ARGUMENT_SOURCE_MISSING = "ENTRYPOINT_ARGUMENT_SOURCE_MISSING";
 

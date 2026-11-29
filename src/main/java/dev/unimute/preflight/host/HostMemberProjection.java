@@ -1,5 +1,7 @@
 package dev.unimute.preflight.host;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -113,6 +115,8 @@ public final class HostMemberProjection {
                 implements Resolution {}
     }
 
+    private static final String MOJMAP = "mojmap";
+    private static final String INTERMEDIARY = "intermediary";
     private static final String ROOT_CLASS = "java.lang.Object";
     private static final int MAX_LISTED_CANDIDATES = 8;
     private static final java.util.regex.Pattern BARE_NAME = java.util.regex.Pattern.compile("[A-Za-z0-9_$<>]+");
@@ -147,6 +151,26 @@ public final class HostMemberProjection {
         this.nameOnlyToMojmap = Map.copyOf(nameOnlyToMojmap);
         this.unjoinedCount = unjoinedCount;
         this.unjoinedEntries = Collections.unmodifiableSet(new TreeSet<>(unjoinedEntries));
+    }
+
+    /**
+     * 最小装配：两份映射文档 → 一个可用投影。宿主加载器装配时调这一处，不必自己拼解析器 + join。
+     *
+     * <p>调用之后，翻译任意成员坐标只有一种形状：
+     * {@code projection.resolve(index, 类名命名空间, 成员命名空间, 类名, 成员)}。
+     * 索引由调用方建（{@link HostClassIndex#ofSources}，宿主 jar + 库清单 + 参评集制品），
+     * 投影不认识索引，只认识映射表——两件事分开，装配方才不会把「谁说类在哪」搞混。
+     *
+     * @param mojmapMappings        Mojang 的 ProGuard 文本（{@code client.txt}）
+     * @param intermediaryMappings  Fabric 的 Tiny v2（{@code .tiny} 或 {@code intermediary-<version>-v2.jar}）
+     */
+    public static HostMemberProjection fromMappings(Path mojmapMappings, Path intermediaryMappings)
+            throws IOException {
+        Objects.requireNonNull(mojmapMappings, "mojmap 映射文档不得为空");
+        Objects.requireNonNull(intermediaryMappings, "intermediary 映射文档不得为空");
+        return join(
+                HostNameMappings.fromProguardText(MOJMAP, mojmapMappings),
+                HostNameMappings.fromTinyV2(INTERMEDIARY, intermediaryMappings));
     }
 
     /**
@@ -286,6 +310,33 @@ public final class HostMemberProjection {
         }
         Optional<String> obf = toIntermediarySide.sourceClassName(internal);
         return obf.isPresent() ? toMojmapSide.classNameOrSame(obf.get()) : internal;
+    }
+
+    /**
+     * 同一个类在三种命名空间里的写法：{@code official}（混淆名）、{@code intermediary}、{@code mojmap}。
+     *
+     * <p>为什么要有这一张：拒绝理由里那句「映射表里也没有这个类型」必须是真断言。索引键可能被建成
+     * official，而选择器写的是 intermediary —— 那时映射表明明认得它，只是三种写法里我们只试了两种，
+     * 于是把「接线错位」说成了「这个类不存在」，读的人就会把它记成模组的问题。
+     *
+     * <p>只做名字换算，不改任何判据：能换出几种写法就返回几种，换不出的不出现在结果里（空表示映射表不认）。
+     *
+     * @return 命名空间 → 点分类名；不含无法确定的项
+     */
+    public Map<String, String> namespaceSpellings(String className) {
+        Objects.requireNonNull(className, "类名不得为空");
+        String internal = className.trim().replace('.', '/');
+        Optional<String> obf = toMojmapSide.sourceClassName(internal);
+        if (obf.isEmpty()) {
+            obf = toIntermediarySide.sourceClassName(internal);
+        }
+        Map<String, String> spellings = new java.util.LinkedHashMap<>();
+        obf.ifPresent(official -> {
+            spellings.put("official", official.replace('/', '.'));
+            spellings.put(mojmapNamespace, toMojmapSide.classNameOrSame(official).replace('/', '.'));
+            spellings.put(intermediaryNamespace, toIntermediarySide.classNameOrSame(official).replace('/', '.'));
+        });
+        return Map.copyOf(spellings);
     }
 
     /** 类名投影到某一指定命名空间。 */

@@ -164,7 +164,7 @@ class VersionMergeTest {
     void quickplayArgumentsAreAppendedOnceAndRefusedWhenAlreadyPresent() {
         List<String> game = List.of("--username", "UnimuteDev");
         List<String> withQuickplay = VersionMerge.withQuickplaySingleplayer(game, "unimute-probe");
-        assertEquals(List.of("--username", "UnimuteDev", "--quickplay-singleplayer", "unimute-probe"),
+        assertEquals(List.of("--username", "UnimuteDev", "--quickPlaySingleplayer", "unimute-probe"),
                 withQuickplay);
 
         assertThrows(BootRefusal.class,

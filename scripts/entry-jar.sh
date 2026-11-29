@@ -9,16 +9,25 @@ set -euo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 OUT=${1:-$REPO/dist/unimute-boot-0.1.0.jar}
 CLASSES=$REPO/build/classes/java/main
-LIBS=${UNIMUTE_ENTRY_LIBS:-$HOME/.capy/work/mc-sandbox/tools}
+HERE=$(dirname "$0")
+# 运行时依赖从 Gradle 的 runtimeClasspath 解析结果里取（jackson ×3 + asm），不写死版本、不从缓存随便挑。
+LIBS=${UNIMUTE_ENTRY_LIBS:-}
 
 [ -d "$CLASSES/dev/unimute" ] || { echo "先编译：./gradlew compileJava" >&2; exit 1; }
 
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
 cp -r "$CLASSES"/. "$STAGE"/
-for jar in "$LIBS"/jackson-*.jar; do
-    [ -f "$jar" ] || { echo "缺少依赖 $jar（设 UNIMUTE_ENTRY_LIBS 指向 jar 目录）" >&2; exit 1; }
-    unzip -o -q "$jar" -d "$STAGE" 'com/*' 'META-INF/services/*' 2>/dev/null || true
+if [ -n "$LIBS" ]; then
+    deps=$(ls "$LIBS"/jackson-*.jar "$LIBS"/asm-*.jar 2>/dev/null)
+else
+    deps=$(bash "$HERE/runtime-libs.sh" "$REPO" | cut -f2)
+fi
+for jar in $deps; do
+    [ -f "$jar" ] || { echo "缺少依赖 $jar" >&2; exit 1; }
+    # 整个解包再删 META-INF：Git Bash 的 unzip 对星号模式匹配不到 org/ 下的条目
+    # （实测 `unzip ... 'org/*'` 退出码 0 却一个文件都不出），那就不要依赖模式。
+    unzip -o -q "$jar" -d "$STAGE" 2>/dev/null || true
 done
 rm -rf "$STAGE/META-INF"
 

@@ -1,6 +1,7 @@
 package dev.unimute.host;
 
 import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URLClassLoader;
@@ -12,6 +13,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
 
 /**
@@ -32,6 +34,13 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
 
     /** 读入宿主 jar 的字节总量上限：宿主 jar 是可信输入，但没有理由不设上限。 */
     static final long MAX_HOST_BYTES = 256L * 1024 * 1024;
+
+    /** 我们自己的类所在的包前缀：这些类只由应用加载器定义，本加载器只做转发。 */
+    private static final String OUR_PACKAGE = "dev.unimute.";
+
+    /** 创建本加载器的那个加载器：注入处理器在运行期引用的 {@code dev.unimute.**} 由它提供。 */
+    private static final ClassLoader OUR_CLASSES = Objects.requireNonNull(
+            HostClassLoader.class.getClassLoader(), "HostClassLoader 必须由应用加载器定义，否则没有可转发的目标");
 
     private final Map<String, byte[]> transformed;
     /** 原版 jar 的运行期途径：{@code null} 表示这次加载的宿主 jar 本身就是 intermediary 命名的。 */
@@ -165,6 +174,21 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         return transformed.size();
     }
 
+    /**
+     * 我们自己的类（{@code dev.unimute.**}）一律交给创建本加载器的那个加载器解析。
+     *
+     * <p>为什么必须这样：注入处理器由 {@code MixinMerge} 合进宿主类，运行期就在本加载器里解析它的引用。
+     * 如果这里自己再 define 一份 {@code dev.unimute.host.*}，静态状态会分裂成两份——宿主钩子看到的登记表
+     * 与加载器写进去的那份不是同一个对象，「入口点已登记 / 引导已发生」这些进程级事实当场失效。
+     */
+    @Override
+    protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+        if (name.startsWith(OUR_PACKAGE)) {
+            return OUR_CLASSES.loadClass(name);
+        }
+        return super.loadClass(name, resolve);
+    }
+
     @Override
     protected Class<?> findClass(String name) throws ClassNotFoundException {
         String internal = name.replace('.', '/');
@@ -179,6 +203,12 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         if (replacement != null) {
             return defineClass(name, replacement, 0, replacement.length);
         }
+        // 原版 jar 里没有、但版本 json 的 libraries 里有的类（netty、com.mojang.serialization 等）：
+        // 不查这一层，模组类解析父接口链时会以 NoClassDefFoundError 收场，而报出来的却是「模组引用了
+        // 宿主没有的类」——把我们的父加载范围缺口说成了模组的问题。
+        if (libraries != null && libraries.getResource(internal + ".class") != null) {
+            return libraries.loadClass(name);
+        }
         return super.findClass(name);
     }
 
@@ -186,6 +216,11 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
      * 读一个 jar 里全部类的字节：内部名 → 字节。跳过 {@code META-INF/}，累计字节超上限即失败。
      *
      * <p>给注入层当宿主类输入用；顺序无关（返回排序后的映射），同一 jar 两次读取结果相等。
+     *
+     * <p>读不动（不是 zip 容器、条目被截断）时抛 {@link UnusableJarException}，由入口折算成带码拒绝
+     * {@link UnusableJarException#CODE}。分桶判据写死在这里：**只有我们自己代码里的不变量被破坏才配记
+     * {@code INTERNAL_DEFECT}；输入字节坏（jar、清单、映射、版本 json）永远是带码拒绝并点名那一项**——
+     * 把「输入坏」记成「加载器内部缺陷」等于把玩家的环境问题伪装成我们的崩溃，两边都查不到真因。
      */
     public static Map<String, byte[]> readClasses(Path jar) throws IOException {
         Objects.requireNonNull(jar, "jar");
@@ -206,8 +241,70 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
                 }
                 classes.put(name.substring(0, name.length() - ".class".length()), bytes);
             }
+        } catch (ZipException | EOFException unusable) {
+            throw new UnusableJarException(jar, reasonOf(unusable), unusable);
         }
         return new LinkedHashMap<>(classes);
+    }
+
+    /**
+     * 只验输入 jar 可读：打开 zip、完整读出一条类字节，其余不保留。
+     *
+     * <p>为什么单独一个入口：不给 {@code --run} 时我们只建索引、不读字节，坏 jar 会让索引为空而判决仍然是
+     * {@code PASS}——那是一条把「我们读不动」伪装成「一切正常」的假通过。判据与 {@link #readClasses}
+     * 同一句：输入坏是带码拒绝，不是内部缺陷。
+     */
+    public static void verifyReadable(Path jar) throws IOException {
+        Objects.requireNonNull(jar, "jar");
+        try (ZipFile zip = new ZipFile(jar.toFile())) {
+            var entries = zip.entries();
+            while (entries.hasMoreElements()) {
+                ZipEntry entry = entries.nextElement();
+                if (entry.getName().endsWith(".class")) {
+                    readAll(zip.getInputStream(entry));
+                    return;
+                }
+            }
+        } catch (ZipException | EOFException unusable) {
+            throw new UnusableJarException(jar, reasonOf(unusable), unusable);
+        }
+    }
+
+    private static String reasonOf(Exception unusable) {
+        String message = unusable.getMessage();
+        return message == null || message.isBlank()
+                ? unusable.getClass().getSimpleName()
+                : unusable.getClass().getSimpleName() + ": " + message;
+    }
+
+    /**
+     * 输入 jar 的字节不可用：不是 zip 容器、中央目录损坏、条目被截断。
+     *
+     * <p>它不是内部缺陷，因此不落 {@code INTERNAL_DEFECT}，而是带着 {@link #CODE} 与出事文件名走带码拒绝：
+     * 玩家要看到的是「哪个文件坏了、为什么」，不是我们的首三帧。
+     */
+    public static final class UnusableJarException extends IOException {
+
+        /** 拒绝码：库/宿主 jar 的字节本身不可用。 */
+        public static final String CODE = "LIBRARY_JAR_UNUSABLE";
+
+        private final transient Path jar;
+        private final String reason;
+        private static final long serialVersionUID = 1L;
+
+        UnusableJarException(Path jar, String reason, Throwable cause) {
+            super(CODE + " jar=" + jar + " reason=" + reason, cause);
+            this.jar = jar;
+            this.reason = reason;
+        }
+
+        public Path jar() {
+            return jar;
+        }
+
+        public String reason() {
+            return reason;
+        }
     }
 
     private static byte[] readAll(InputStream stream) throws IOException {

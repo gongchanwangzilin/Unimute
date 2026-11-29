@@ -234,11 +234,14 @@ public final class LoaderPipeline {
         return Optional.empty();
     }
 
-    /** 制品处理顺序：按文件名排序，空集合直接拒绝——顺序本身是确定性的一部分。 */
+    /**
+     * 制品处理顺序：按文件名排序，顺序本身是确定性的一部分。
+     *
+     * <p>空集合是合法输入（只给宿主 jar 的启动）：内置注入源与模组无关，零个模组的启动正是
+     * 「我们自己的加载器拉起原版」的最小形态。这里不做「空集合等于通过」的判决，判决由
+     * {@code planned.modIds()} 是否为空、以及注入台账里有没有 APPLIED 行来给出。
+     */
     public static List<Path> ordered(List<Path> modJars) {
-        if (modJars.isEmpty()) {
-            throw new IllegalArgumentException("没有待加载的模组制品，拒绝在空集合上给出“通过”");
-        }
         List<Path> copy = new ArrayList<>(modJars);
         copy.sort(Comparator.comparing(path -> path.getFileName().toString()));
         return List.copyOf(copy);
@@ -263,6 +266,13 @@ public final class LoaderPipeline {
         java.util.Optional<Stage> duplicateId = duplicateModId(mods);
         if (duplicateId.isPresent()) {
             return duplicateId.get();
+        }
+        // CLS-006：转换要么完整要么拒绝。有未承载声明时进 preflight 就是在「转换没做完就当成功」，
+        // 那是最容易把缺口藏起来的一条路——缺口的可见性靠拒绝，不靠事后统计。
+        for (UmIr.Mod mod : mods) {
+            if (!mod.unmappedDeclarations().isEmpty()) {
+                return new Stage.Refused(List.of(refuseIncompleteConversion(mod)));
+            }
         }
         return new Stage.Converted(List.copyOf(mods), Map.copyOf(reconciliations));
     }
@@ -388,6 +398,23 @@ public final class LoaderPipeline {
     }
 
     /** 两份以上加载器声明都被代码实质化、且 modId 不同：按哪一份转换都会丢掉另一份声明，不猜。 */
+    /** 转换不完整：未承载声明非空即拒绝（CLS-006），`detail` 给出条数与第一条原文。 */
+    private LoadRefusal refuseIncompleteConversion(UmIr.Mod mod) {
+        List<UmIr.UnmappedDeclaration> unmapped = mod.unmappedDeclarations();
+        UmIr.UnmappedDeclaration first = unmapped.get(0);
+        return Refusals.refuse(new FailureClassifier.Draft(
+                UNMAPPED_DECLARATIONS,
+                mod.artifact().fileName(),
+                "CLS-006",
+                "转换未承载 " + unmapped.size() + " 条声明，因此整件拒绝（不部分加载）。第一条: "
+                        + first.declaration() + " @" + first.pointer() + " —— " + first.reason(),
+                new Attribution.LoaderInternal(
+                        "convert", "转换要么完整要么拒绝", true)));
+    }
+
+    /** 未承载声明导致整件拒绝的码（与转换器同一个码，报表按码聚合才对得上）。 */
+    static final String UNMAPPED_DECLARATIONS = "UNMAPPED_DECLARATIONS";
+
     private LoadRefusal refuseAmbiguousMetadata(SourceJar jar, LoaderClaims.Ambiguous ambiguous) {
         List<String> locations = ambiguous.claims().stream()
                 .filter(LoaderClaims.Claim::substantiated)

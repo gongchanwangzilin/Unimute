@@ -74,6 +74,14 @@
       },
       "uniqueItems": true,
       "maxItems": 0
+    },
+    "carriedDeclarations": {
+      "description": "我们知道没承载、但在宽松模式下仍然带着加载的那批声明。与 unmappedDeclarations 的区别是判据方向相反：那个是「带着它就不许加载」，这个是「带着它加载了，但判决词必须是 REFUSED（我方债），且启动摘要里必须逐条列出放弃了什么」。判决词与宽松行为分开表达，负债才不会被读成通过。缺省空数组。",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/unmapped"
+      },
+      "uniqueItems": true
     }
   },
   "$defs": {
@@ -475,6 +483,11 @@
         "required": {
           "description": "配置自身的 required 声明（缺省 true；取值 precedence：config.required > injectors.defaultRequire > true）。false 表示目标缺失时允许跳过该配置。",
           "type": "boolean"
+        },
+        "requiredCount": {
+          "description": "每条注入至少匹配多少处（injectors.defaultRequire 的计数形态，缺省 1）。required 布尔装不下 >1 的语义：布尔只说「缺了要不要跳过」，计数说「匹配数够不够」。仍为 0 或 1 时折进 required，>1 时由强制点按匹配数核对；强制点上线前，>1 的配置以 MIXIN_REQUIRE_COUNT_UNSUPPORTED 拒绝，不静默少做。",
+          "type": "integer",
+          "minimum": 0
         },
         "ignoredKeys": {
           "description": "已识别但对 UMIR v1 语义无影响的 Mixin 配置键（按字典序，用于留痕而不是静默丢弃）。",

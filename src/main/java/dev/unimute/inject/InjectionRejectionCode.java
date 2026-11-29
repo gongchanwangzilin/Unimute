@@ -72,6 +72,22 @@ public enum InjectionRejectionCode {
     /** 目标清单里没有这个宿主类。 */
     TARGET_CLASS_ABSENT,
 
+    /**
+     * 目标类名翻译之后确认：<b>该命名空间的索引完整，而这个类在本版本里确实不存在</b>。
+     *
+     * <p>与 {@link #TARGET_CLASS_ABSENT} 分开：后者只说明「我们这张表里没有」，可能是模组写错，
+     * 也可能是我们的索引没覆盖；这一条带的是「查过了，本版本没有」——归模组缺陷。
+     */
+    TARGET_CLASS_NOT_IN_VERSION,
+
+    /**
+     * 目标类名所在的命名空间<b>我方索引没覆盖</b>，无法判断它到底存不存在。
+     *
+     * <p>这一条必须单独存在：把「我们没看清」并进 {@code TARGET_CLASS_ABSENT} 或
+     * {@code TARGET_CLASS_NOT_IN_VERSION}，都会把我们的账记到模组头上。
+     */
+    TARGET_CLASS_NOT_INDEXED,
+
     /** 宿主类存在，但没有这个成员。 */
     TARGET_METHOD_ABSENT
 }

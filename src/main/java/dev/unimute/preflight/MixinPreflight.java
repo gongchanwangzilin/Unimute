@@ -43,13 +43,30 @@ public final class MixinPreflight {
      *
      * @param side 声明该注入的模组侧别：计划里留下它，才能在审计时区分“注入生效”与“因侧别不生效”
      */
+    /**
+     * 一条注入对某个插槽的主张。
+     *
+     * <p>{@code declaredBy} 是<b>声明这条注入的 Mixin 类名</b>，不是模组 id：同一个模组里两个不同的 Mixin 类
+     * 注入同一个成员是合法且常见的写法（appleskin 就有一个成员被两条 Mixin 各注入一次）。
+     * 判重键里少了它，这两条主张在 {@code slot|modId} 下四项全同，会被判成「重复条目」把整个制品拒掉——
+     * 那是误杀，不是冲突。所以这一列不能是空串：空串会让键退化回原样，误杀照旧，而报表上看不出差别。
+     */
     public record SlotClaim(
             String modId,
             String targetClass,
             String member,
             UmIr.InjectionStrategy strategy,
             UmIr.Side side,
-            UmIr.Origin origin) {}
+            UmIr.Origin origin,
+            String declaredBy) {
+
+        public SlotClaim {
+            if (declaredBy == null || declaredBy.isBlank()) {
+                throw new IllegalArgumentException(
+                        "slotClaim.declaredBy 不得为空：判重键要靠它区分「同一模组的不同 Mixin 注入同一成员」");
+            }
+        }
+    }
 
     /**
      * required=false 的配置在目标无法从宿主解析时不拒绝加载，而是记入静态计划，指明哪一份注入被跳过。
@@ -215,17 +232,31 @@ public final class MixinPreflight {
                                     innerCode,
                                     mod.mod().id(),
                                     detail));
-                        } else {
+                        } else if (registry.classCoverage(target.targetClass())
+                                == InjectionTargetRegistry.ClassCoverage.COMPLETE) {
                             refusals.add(Refusals.refuse(new FailureClassifier.Draft(
                                     "MIXIN_REQUIRED_TARGET_UNRESOLVED",
                                     mod.mod().id(),
                                     unresolved.refusal().clause(),
-                                    detail,
+                                    detail + "；该命名空间的类索引完整，本版本确实没有这个类",
                                     new Attribution.SingleModArtifact(
                                             mod.artifact().fileName(),
                                             "Mixin 配置 required=true 的注入目标必须可从宿主解析",
                                             List.of(target.origin().path() + " " + target.origin().pointer(),
                                                     target.targetClass() + "#" + target.member())))));
+                        } else {
+                            InjectionTargetRegistry.ClassCoverage coverage =
+                                    registry.classCoverage(target.targetClass());
+                            refusals.add(Refusals.refuse(new FailureClassifier.Draft(
+                                    "MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT",
+                                    mod.mod().id(),
+                                    unresolved.refusal().clause(),
+                                    detail + "；判不了「本版本没有这个类」：目标类所在命名空间的索引完整度是 "
+                                            + coverage + "，举证责任在我们这边，先记加载器缺陷",
+                                    new Attribution.LoaderInternal(
+                                            "mixin-preflight",
+                                            "required=true 的注入目标缺失时，必须能证明我方类表在该命名空间上完整",
+                                            false))));
                         }
                     } else {
                         optional.add(new OptionalMixinInapplicable(
@@ -336,7 +367,8 @@ public final class MixinPreflight {
                                         target.member(),
                                         target.strategy(),
                                         mod.side(),
-                                        target.origin()));
+                                        target.origin(),
+                                        mixinClass.className()));
                     }
                 }
             }

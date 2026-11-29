@@ -388,8 +388,11 @@ public final class HostRunner implements AutoCloseable {
         Map<String, java.util.Set<String>> modContainersByArtifact = new LinkedHashMap<>();
         for (UmIr.Mod mod : mods) {
             String artifact = mod.artifact().fileName();
+            // 键必须是**外层文件名**：内嵌模组的 artifact() 是复合名（a.jar!/inner.jar），
+            // 用复合名做键就把同一制品的模块分到不同组里，打包方会把它们全看成「库」并挂进自己的集合——
+            // 真机后果是 create 的集合里多了 ponder/flywheel/mixinextras，冲突判据报「同一个类出现在两个模组里」。
             modContainersByArtifact
-                    .computeIfAbsent(artifact, unused -> new java.util.LinkedHashSet<>())
+                    .computeIfAbsent(ArtifactSources.outerFileName(artifact), unused -> new java.util.LinkedHashSet<>())
                     .add(artifact.contains(ArtifactSources.NESTED_SEPARATOR)
                             ? artifact
                             : ArtifactSources.outerFileName(artifact));
@@ -420,10 +423,11 @@ public final class HostRunner implements AutoCloseable {
             java.util.List<String> containers = new java.util.ArrayList<>();
             containers.add(container);
             if (container.equals(ArtifactSources.outerFileName(artifactName))) {
-                java.util.Set<String> modules = modContainersByArtifact.getOrDefault(artifactName, java.util.Set.of());
+                java.util.Set<String> modules = modContainersByArtifact.getOrDefault(
+                        ArtifactSources.outerFileName(artifactName), java.util.Set.of());
                 for (String candidate : base.containers()) {
-                    if (candidate.startsWith(artifactName + ArtifactSources.NESTED_SEPARATOR)
-                            && !modules.contains(candidate)) {
+                    if (candidate.startsWith(ArtifactSources.outerFileName(artifactName)
+                            + ArtifactSources.NESTED_SEPARATOR) && !modules.contains(candidate)) {
                         containers.add(candidate);
                     }
                 }

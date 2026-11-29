@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "b6e063433b55404d2b55432f9f5cf073ecebd77949d6d461e7aa5409bd2794c3",
+  "sha256" : "3f9b6cf902b0cf5946297e7d23d223644fc85d67711d00a03b99e07967463bcd",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "round19 集成批次：登记 L2/L3 带入的 src/test 用例（含 src/test/java/dev/unimute/inject/redirect/RedirectNonZeroMatchIndexTest.java、src/test/java/dev/unimute/preflight/host/ClassCoverageTest.java）与 src/test/java/dev/unimute/preflight/MixinRequiredTargetAttributionTest.java 的期望修改；src/main/java/dev/unimute/contract/ContractFreezer.java 加 declaredPaths/undeclaredTouchedPaths，把改过又还原、链上无人认领的冻结路径由最新条目认领，新增 23 变更 2 移除 0，涉及 CLS-012",
-  "chainVersion" : "1.2.124"
+  "lastChangeReason" : "round19 集成：登记 L5 e245ae8f 带入的 src/test 用例（src/test/java/dev/unimute/host/MappingsAbsentRefusalTest.java、RegistryReadbackReconciliationTest.java、RegistryScanAbsenceTest.java、UnmeasuredCountsTest.java、ViewTargetCoverageUnprovenTest.java），新增 5 变更 0 移除 0，涉及 CLS-012",
+  "chainVersion" : "1.2.125"
 }

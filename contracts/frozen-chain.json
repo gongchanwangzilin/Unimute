@@ -1362,5 +1362,15 @@
     "parentCommit" : "d75bb09ed4cba92d7ff2ccfbdeb9e43e3774699f",
     "changed" : [ "src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java" ],
     "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java 随 L5 自证开关更新（断言自证开关走同一条点击路径）；本批另动 scripts/ 与 host/**，不在冻结区；依据 CLS-024"
+  }, {
+    "seq" : 136,
+    "version" : "1.2.163",
+    "manifestSha256" : "64003437c49ce0bc3e7b2396fb62d883d9afa731f25752c9d6478711248b6cc8",
+    "anchorSha256" : "dfe93706e183c411db1c39f060e042ffd0792006b38b5d6d696e34c1ed63c9ae",
+    "previousEntrySha256" : "7cf0bb60cf255d5fe94399e4cf42f810b568f0223d057c8e3715b40dcc654f23",
+    "commit" : "32d52b0b010f1953989746fd4a16ffed5463743a",
+    "parentCommit" : "babaf5963fb974e44311e5b208a230663be20eb1",
+    "changed" : [ "build.gradle", "src/test/java/dev/unimute/boot/ui/WindowTitleLoaderTest.java" ],
+    "reason" : "新增 1 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/boot/ui/WindowTitleLoaderTest.java（L6 引导链窗口标题用例，先前合进来未登记）、build.gradle（night-config core/toml 加 compileOnly，L5 的 IConfigSpec 继承真库 UnmodifiableConfig 需要父类型编译期可见）；依据 CLS-024"
   } ]
 }

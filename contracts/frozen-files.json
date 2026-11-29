@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.162",
+  "frozenVersion" : "1.2.163",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java 随 L5 自证开关更新（断言自证开关走同一条点击路径）；本批另动 scripts/ 与 host/**，不在冻结区；依据 CLS-024",
-    "added" : [ ],
-    "changed" : [ "src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java（203435a17fdc21e2bb3acaa18e40435cbad78c4345ba3d8c115f1c54b3c96889 → b5708f0b91bd3ffa7ac2497d88f4ac3fea340da1653880abaacbb22c9e4645d5）" ],
+    "reason" : "新增 1 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/boot/ui/WindowTitleLoaderTest.java（L6 引导链窗口标题用例，先前合进来未登记）、build.gradle（night-config core/toml 加 compileOnly，L5 的 IConfigSpec 继承真库 UnmodifiableConfig 需要父类型编译期可见）；依据 CLS-024",
+    "added" : [ "src/test/java/dev/unimute/boot/ui/WindowTitleLoaderTest.java" ],
+    "changed" : [ "build.gradle（4079b38e89547ee64d822d37a12e2c3ded38e5c4759d85b7d1414c1022bd0501 → 4eacbf389fd82811ee23a3ad9ff9954b4464b5f973b16fffc006400467b793cc）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -723,6 +723,11 @@
     "added" : [ ],
     "changed" : [ "src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java（203435a17fdc21e2bb3acaa18e40435cbad78c4345ba3d8c115f1c54b3c96889 → b5708f0b91bd3ffa7ac2497d88f4ac3fea340da1653880abaacbb22c9e4645d5）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "新增 1 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/boot/ui/WindowTitleLoaderTest.java（L6 引导链窗口标题用例，先前合进来未登记）、build.gradle（night-config core/toml 加 compileOnly，L5 的 IConfigSpec 继承真库 UnmodifiableConfig 需要父类型编译期可见）；依据 CLS-024",
+    "added" : [ "src/test/java/dev/unimute/boot/ui/WindowTitleLoaderTest.java" ],
+    "changed" : [ "build.gradle（4079b38e89547ee64d822d37a12e2c3ded38e5c4759d85b7d1414c1022bd0501 → 4eacbf389fd82811ee23a3ad9ff9954b4464b5f973b16fffc006400467b793cc）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -755,6 +760,7 @@
     "src/test/java/dev/unimute/boot/ui/SplashModsTest.java" : [ "brokenJsonIsUnavailableNotEmptyList", "emptyArtifactArrayIsUnavailableBecauseNoModBeingLoadedIsAnotherLie", "everyModTakesOneRowIncludingTheRefusedOne", "missingReportIsUnavailableNotEmptyList", "missingVerdictIsUnknownNotLoaded", "partialEffectivenessIsNotShownAsFullyLoaded", "report", "stateLabelsAreChineseAndDistinct", "unknownVerdictNameIsUnknownToo", "write" ],
     "src/test/java/dev/unimute/boot/ui/SplashTerminalTest.java" : [ "crashUsesTheSameShape", "everyTerminalPathDisposesOnlyOnce", "failureLineIsOneLineWithCodeAndTruncatedDetail", "refusalShowsTheLineHoldsAndThenDisposes", "shutdownAloneDisposesTheFrame", "successHandsOverImmediately", "waitFor" ],
     "src/test/java/dev/unimute/boot/ui/WindowTitleBrandOnceTest.java" : [ "aVersionOnlyInputStillYieldsOneBrand", "brandAppearsExactlyOnceInTheWindowTitle", "occurrences" ],
+    "src/test/java/dev/unimute/boot/ui/WindowTitleLoaderTest.java" : [ "failureNamesEveryLoaderItTried", "gameThreadContextLoaderIsTriedFirst", "missingWindowIsNotReportedAsSuccess" ],
     "src/test/java/dev/unimute/boot/ui/WindowTitleLogPolicyTest.java" : [ "aChangedReasonIsPrintedAgain", "identicalFailuresArePrintedOnceAndCounted", "successKeepsTheSetLineWheneverItHappens" ],
     "src/test/java/dev/unimute/check/GapRulesTest.java" : [ "compliantGuardsProduceNoFindings", "count", "existingViolationFixtureGainsNoNewFindings", "gapFindingsAreOrderedByFileLineAndColumn", "gapFindingsPointAtTheGuardCondition", "gapViolationsHitExactlyTheMarkedLines", "newRulesAreBoundToTheSilentDegradationClause", "nonOptionalReceiversAreOutOfScope", "sourceLine" ],
     "src/test/java/dev/unimute/check/SealedFailureBranchTest.java" : [ "compliantSealedSwitchesProduceNoFindings", "constantFallbackIsReportedOnTheCaseLine", "count", "existingViolationFixtureGainsNoNewFindings", "missingCoverageIsReportedAsLeavesNotIntermediateNodes", "mixedFallbackOfFieldAccessAndBareCallIsReported", "nestedSealedLeafCoverageIsExhaustive", "outOfScopeSelectorsAreNotJudged", "parentTypeFallbackCountsAsCoveringEveryPermittedSubtype", "ruleIsBoundToTheSealedConsumptionClause", "scanningTheWholeGapDirectoryYieldsTheSameFindingsAsEachFileAlone", "sealedFindingsAreOrderedByLine", "sealedFindingsPointAtSwitchOrCaseLine", "sealedViolationsHitExactlyTheMarkedLines", "sourceLine", "wholeTableConstantsAreNotPlaceholderFallbacks" ],
@@ -1025,7 +1031,7 @@
   },
   "files" : [ {
     "path" : "build.gradle",
-    "sha256" : "4079b38e89547ee64d822d37a12e2c3ded38e5c4759d85b7d1414c1022bd0501"
+    "sha256" : "4eacbf389fd82811ee23a3ad9ff9954b4464b5f973b16fffc006400467b793cc"
   }, {
     "path" : "contracts/clauses.json",
     "sha256" : "d2e4d5489db57290fae201ab3f705800a3a6161e59f7c1a1b2d7703625ec8dd0"
@@ -1266,6 +1272,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/boot/ui/WindowTitleBrandOnceTest.java",
     "sha256" : "471bf8eb92bcd7728957496563568aa21995990c6940abc0c332b0e7d4318a1d"
+  }, {
+    "path" : "src/test/java/dev/unimute/boot/ui/WindowTitleLoaderTest.java",
+    "sha256" : "aabee9e60627ff5c998833e2102b565d29ebc46bda5076aeed0bbd4f26c5f6b1"
   }, {
     "path" : "src/test/java/dev/unimute/boot/ui/WindowTitleLogPolicyTest.java",
     "sha256" : "9dac25f0d3c0a771bb3ade2f45bee73431ed32dedc1fd003d06aecbc714d5fca"

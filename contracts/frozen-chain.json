@@ -1252,5 +1252,15 @@
     "parentCommit" : "96f3407c0d27a5c7f0d4fe97e3848da8c56a5e07",
     "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
     "reason" : "新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java：登记表新增 DEPENDENCY_RANGE_UNPARSEABLE（我方债：合法 Maven 区间我们不实现）与三个原本是裸串的模组侧码，两份手抄清单同步；依据 CLS-004"
+  }, {
+    "seq" : 125,
+    "version" : "1.2.152",
+    "manifestSha256" : "b53d8546c048ce85a88b0e702d7eeaaa4bd0e2bd63f8d777b29eaf1cebfbe6e0",
+    "anchorSha256" : "7f7d89820784e027d02f2ecb5934bf74f76e0710eb2441d00688179e04756949",
+    "previousEntrySha256" : "d7327d19d29afef50a35f66cdc17449b8ed481764df7fac8f16665985019f575",
+    "commit" : "54ffd7806b9a9e87a6a257ca8574e0edc399f1b3",
+    "parentCommit" : "45d59acfe670edb439c378a6300c03fc4317dab4",
+    "changed" : [ "contracts/version-identity.json", "src/test/java/dev/unimute/contract/MinecraftVersionTableTest.java" ],
+    "reason" : "新增 1 项、变更 1 项、移除 0 项——contracts/version-identity.json 新增顶层键 minecraftVersions（2 行 × 9 个实质键 + basis/basisDetail）、identities[minecraft] 加 knownVersions；新增 src/test/java/dev/unimute/contract/MinecraftVersionTableTest.java 执行这 9 个键与两个枚举；依据 CLS-028"
   } ]
 }

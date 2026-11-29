@@ -7,7 +7,12 @@
       "version": "1.20.1",
       "basis": "目标版本。宿主索引、mojmap 投影、库清单与进入世界的那次启动都以这版为准。",
       "tooLowMeans": "正常模组被我们判成不兼容（误杀）",
-      "tooHighMeans": "本该拒的模组被放进来、在运行期崩（后置崩溃）"
+      "tooHighMeans": "本该拒的模组被放进来、在运行期崩（后置崩溃）",
+      "knownVersions": [
+        "1.20.1",
+        "26.1"
+      ],
+      "knownVersionsNote": "已知版本清单，指向 minecraftVersions 的行；这里只存号，不存形态"
     },
     {
       "id": "forge",
@@ -42,6 +47,37 @@
       "tooHighMeans": "模组认为 Fabric API 在、实际没有那个类，迟早在 NoClassDefFoundError 上崩"
     }
   ],
+  "minecraftVersions": {
+    "note": "多版本档案：这张表只回答「哪些 MC 版本我们知道长什么样」，不参与区间求值——求值仍只按 identities[id=minecraft] 那一个目标版本。knownVersions 与这里的行必须一一对应，版本号只许有一个来源。clientMappings 的 absent 是合法态（去混淆版本本该没有表），与「表丢了」（present 却没有内容）必须是两个值，不许折起来；remap 只许 required|identity 两个值，第三个值在 L3 那栏没有分支，加了就是「定义了没人消费」。",
+    "rows": [
+      {
+        "version": "1.20.1",
+        "versionSyntax": "1.<minor>.<patch> 三段式（2026 年前的编号）；同一串在 Bedrock 与 Java 上不是同一件事",
+        "clientNamespace": "intermediary 类名 class_NNNN；客户端 jar 以混淆名发布，我们的 mojmap↔intermediary 投影只在此层做类级对齐",
+        "memberNamespace": "intermediary 成员名 method_NNNNN/field_NNNNN，只覆盖上游正式登记的成员；同名同描述符的私有方法、合成 lambda 体保持混淆名 a/b，映射名挂在另一条上，所以定位成员必须「名字 + 描述符」",
+        "identitySource": "客户端 jar 内 version.json 的 id 字段，与 Mojang version_manifest 的 id 必须一致；不一致即带码拒绝，不许取其中一个当真",
+        "remap": "required",
+        "clientMappings": "present",
+        "entrypointContracts": "fabric.mod.json 的 entrypoints / META-INF/mods.toml 的 [[mods]] / META-INF/neoforge.mods.toml 的 [[mods]]；读哪份由装载格式决定，不由「哪份存在」决定",
+        "shimSurface": "forge 47.4.28（47.x 线）、neoforge 47.1.0（47.1.x 线）、fabric-loader 0.15.11（0.15.x 线）、fabric-api 0.92.2+1.20.1；具体数字只在 identities 里存一份",
+        "basis": "measured",
+        "basisDetail": "本机有真实 1.20.1 客户端 jar、库清单与 45 件真实制品，索引/投影/区间求值全部按这版跑过"
+      },
+      {
+        "version": "26.1",
+        "versionSyntax": "年.丢.修补 三段式（26.1 = 2026 年第 1 个 drop，2026-03-24 发布）；快照写作 26.1-snapshot-N",
+        "clientNamespace": "Mojang 官方名（无独立的中间命名空间）。自 26.1 起客户端 jar 不再混淆，也没有配套的混淆变体",
+        "memberNamespace": "Mojang 官方成员名；没有 intermediary 成员名可投影，因此「成员名映射不上」这种形态在这一版不存在",
+        "identitySource": "客户端 jar 内 version.json 的 id 字段",
+        "remap": "identity",
+        "clientMappings": "absent",
+        "entrypointContracts": "入口描述符契约不变（fabric.mod.json / mods.toml / neoforge.mods.toml），但 Fabric 已停止官方支持 Yarn：1.21.11 及以前的模组必须至少按 Mojang 映射重编译才能在这一版工作",
+        "shimSurface": "未实现：我们没有任何 26.1 的垫片或宿主索引。答 26.1 之前必须先有对应 API 面，否则就是「答了一个我们没实现的版本」",
+        "basis": "unverified",
+        "basisDetail": "本机没有任何 26.1 制品，这些字段一条都没实测过。依据只有三处公告：Mojang 2025-12-02 的新编号说明、Minecraft Java Edition 26.1 发布说明（2026-03-24，写明不再混淆、要求 Java 25）、Fabric 2026-03-14 的 26.1 说明（Yarn 不再官方支持）。所以 26.1 只登记为「已知版本」：不参与任何区间求值，--explain 也不许把它当实测。"
+      }
+    ]
+  },
   "signals": {
     "note": "判定「这个制品的目标 MC 版本是不是 1.20.1」的两条独立信号。作者手写的 minecraftVersion 不作判据——写错、写宽（[1,)）、写空的满地都是；modid 与版本编号是构建系统产出的，作者改不动。",
     "descriptorByFormat": {
@@ -94,26 +130,106 @@
       }
     ],
     "syntaxFormsObserved": [
-      { "format": "forge", "raw": "[46,)", "outcome": "SATISFIED" },
-      { "format": "forge", "raw": "[46.0.0,)", "outcome": "SATISFIED" },
-      { "format": "forge", "raw": "[47.4.0,)", "outcome": "SATISFIED" },
-      { "format": "forge", "raw": "[46, 48)", "outcome": "SATISFIED" },
-      { "format": "forge", "raw": "[1.20.1]", "outcome": "SATISFIED" },
-      { "format": "forge", "raw": "[1.20.1, 1.21)", "outcome": "SATISFIED" },
-      { "format": "forge", "raw": "[1.20,1.20.1]", "outcome": "SATISFIED" },
-      { "format": "forge", "raw": "1.20.1", "outcome": "SATISFIED" },
-      { "format": "forge", "raw": "[0.0.0-NOT-COMPATIBLE]", "outcome": "UNSATISFIED" },
-      { "format": "forge", "raw": "", "outcome": "SATISFIED" },
-      { "format": "forge", "raw": ",", "outcome": "MALFORMED" },
-      { "format": "neoforge", "raw": "[21.0.110-beta,)", "outcome": "UNSATISFIED" },
-      { "format": "fabric", "raw": ">=1.20 <1.20.2-", "outcome": "SATISFIED" },
-      { "format": "fabric", "raw": "~1.20.1", "outcome": "SATISFIED" },
-      { "format": "fabric", "raw": "1.20.x", "outcome": "SATISFIED" },
-      { "format": "fabric", "raw": "['1.20.1']", "outcome": "SATISFIED" },
-      { "format": "fabric", "raw": ">=1.20-rc.1", "outcome": "SATISFIED" },
-      { "format": "fabric", "raw": "~1.20-", "outcome": "SATISFIED" },
-      { "format": "fabric", "raw": ">=1.19.4-", "outcome": "SATISFIED" },
-      { "format": "fabric", "raw": "1.20.1", "outcome": "SATISFIED" }
+      {
+        "format": "forge",
+        "raw": "[46,)",
+        "outcome": "SATISFIED"
+      },
+      {
+        "format": "forge",
+        "raw": "[46.0.0,)",
+        "outcome": "SATISFIED"
+      },
+      {
+        "format": "forge",
+        "raw": "[47.4.0,)",
+        "outcome": "SATISFIED"
+      },
+      {
+        "format": "forge",
+        "raw": "[46, 48)",
+        "outcome": "SATISFIED"
+      },
+      {
+        "format": "forge",
+        "raw": "[1.20.1]",
+        "outcome": "SATISFIED"
+      },
+      {
+        "format": "forge",
+        "raw": "[1.20.1, 1.21)",
+        "outcome": "SATISFIED"
+      },
+      {
+        "format": "forge",
+        "raw": "[1.20,1.20.1]",
+        "outcome": "SATISFIED"
+      },
+      {
+        "format": "forge",
+        "raw": "1.20.1",
+        "outcome": "SATISFIED"
+      },
+      {
+        "format": "forge",
+        "raw": "[0.0.0-NOT-COMPATIBLE]",
+        "outcome": "UNSATISFIED"
+      },
+      {
+        "format": "forge",
+        "raw": "",
+        "outcome": "SATISFIED"
+      },
+      {
+        "format": "forge",
+        "raw": ",",
+        "outcome": "MALFORMED"
+      },
+      {
+        "format": "neoforge",
+        "raw": "[21.0.110-beta,)",
+        "outcome": "UNSATISFIED"
+      },
+      {
+        "format": "fabric",
+        "raw": ">=1.20 <1.20.2-",
+        "outcome": "SATISFIED"
+      },
+      {
+        "format": "fabric",
+        "raw": "~1.20.1",
+        "outcome": "SATISFIED"
+      },
+      {
+        "format": "fabric",
+        "raw": "1.20.x",
+        "outcome": "SATISFIED"
+      },
+      {
+        "format": "fabric",
+        "raw": "['1.20.1']",
+        "outcome": "SATISFIED"
+      },
+      {
+        "format": "fabric",
+        "raw": ">=1.20-rc.1",
+        "outcome": "SATISFIED"
+      },
+      {
+        "format": "fabric",
+        "raw": "~1.20-",
+        "outcome": "SATISFIED"
+      },
+      {
+        "format": "fabric",
+        "raw": ">=1.19.4-",
+        "outcome": "SATISFIED"
+      },
+      {
+        "format": "fabric",
+        "raw": "1.20.1",
+        "outcome": "SATISFIED"
+      }
     ]
   },
   "unimplemented": [

@@ -103,21 +103,18 @@ public final class HostMemberNames {
             }
             Map<String, String> nameToDeclarer = new LinkedHashMap<>();
             for (String type : nextLevel) {
-                Optional<HostClassIndex.ClassFacts> facts = index.facts(type);
-                if (facts.isEmpty()) {
-                    // 这一层看不清它的声明与访问位，就不在这一层下结论：往上继续找，别拿看不见的层猜。
-                    continue;
-                }
-                if (!declares(facts.get(), name, descriptor, kind)) {
-                    continue;
-                }
-                if (!inheritable(facts.get(), name, descriptor, kind)) {
-                    continue;
-                }
-                String mappedHere = mapped(type, name, descriptor, kind);
-                if (!mappedHere.equals(name)) {
-                    nameToDeclarer.putIfAbsent(mappedHere, type);
-                }
+                // 一层看不清它的声明与访问位，就不在这一层下结论：往上继续找，别拿看不见的层猜。
+                // 写成 filter 链而不是「守卫 + continue」，是因为后者的两个出口在静态检查里与静默跳过
+                // 长得一模一样，读的人分不清「这层没声明」和「这层我们没看到」。
+                index.facts(type)
+                        .filter(declared -> declares(declared, name, descriptor, kind))
+                        .filter(declared -> inheritable(declared, name, descriptor, kind))
+                        .ifPresent(declared -> {
+                            String mappedHere = mapped(type, name, descriptor, kind);
+                            if (!mappedHere.equals(name)) {
+                                nameToDeclarer.putIfAbsent(mappedHere, type);
+                            }
+                        });
             }
             if (nameToDeclarer.size() == 1) {
                 Map.Entry<String, String> only = nameToDeclarer.entrySet().iterator().next();
@@ -159,12 +156,11 @@ public final class HostMemberNames {
     private static boolean inheritable(
             HostClassIndex.ClassFacts facts, String name, String descriptor, HostNameMappings.MemberKind kind) {
         boolean method = kind == HostNameMappings.MemberKind.METHOD;
-        Integer access = method
+        Optional<Integer> access = Optional.ofNullable(method
                 ? facts.methodAccess().get(name + descriptor)
-                : facts.fieldAccess().get(name + ":" + descriptor);
-        if (access == null) {
-            return false;
-        }
-        return (access & (Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC)) == 0;
+                : facts.fieldAccess().get(name + ":" + descriptor));
+        // 「读不到访问位」= 不可继承，这是上面那段 javadoc 里写明的保守选择；用 filter 表达
+        // 「已知且不是 private/static」，比 null 守卫更直白，也不会被读成静默降级。
+        return access.filter(value -> (value & (Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC)) == 0).isPresent();
     }
 }

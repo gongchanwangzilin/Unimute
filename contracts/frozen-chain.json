@@ -1302,5 +1302,15 @@
     "parentCommit" : "f83d52e366d63411b97c09747d699d81ccf8cc75",
     "changed" : [ "records/round19/removal-1904.json", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/host/ModsButtonFailureTest.java", "src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java", "src/test/java/dev/unimute/host/ReportWriteInvariantTest.java" ],
     "reason" : "新增 2 项、变更 2 项、移除 1 项——新增 records/round19/removal-1904.json（声明删除过时的 ModsButtonFailureTest）与 src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java（承接同一覆盖：父类交出的同一个 List、addDrawableChild 真往里塞、三种锚点形态）、变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（加入 MOD_ARTIFACT_UNRESOLVED 与 INJECTION_NO_PLAN）与 src/test/java/dev/unimute/host/ReportWriteInvariantTest.java（入口点实参改为逐条 EntrypointOutcome）、移除 src/test/java/dev/unimute/host/ModsButtonFailureTest.java；依据 CLS-011、CLS-004"
+  }, {
+    "seq" : 130,
+    "version" : "1.2.157",
+    "manifestSha256" : "ce9782217388b0d203f7907e82eb7dc337fa1b4bf156f132c77abe5a51936a89",
+    "anchorSha256" : "7c355b7928e073267707de568df4b356315c17a675e589df32073632e31cc5ad",
+    "previousEntrySha256" : "97587394a3b149b12ebaa97044281e575b5a7755596bb987955aacd0b78a545a",
+    "commit" : "1e4b96a3c80672b8740046217cf5977bb72a8f8b",
+    "parentCommit" : "256147d2265e25818b5fb8fa4f6e7739c4658c4a",
+    "changed" : [ ],
+    "reason" : "新增 0 项、变更 0 项、移除 0 项——两条整合线合并到同一棵树，冻结清单由重算对齐（本轮实质变更已在 256147d2 里登记：removal-1904、ModsButtonSplitAnchorTest、CapabilityGapCodesTest、ReportWriteInvariantTest、移除 ModsButtonFailureTest）；依据 CLS-011"
   } ]
 }

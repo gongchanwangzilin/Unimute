@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "2963385e2483ed915f70149213fc36e7b4bfbdb6da36d869b078ca19f567ab7c",
+  "sha256" : "ce9782217388b0d203f7907e82eb7dc337fa1b4bf156f132c77abe5a51936a89",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "新增 2 项、变更 2 项、移除 1 项——新增 records/round19/removal-1904.json（声明删除过时的 ModsButtonFailureTest）与 src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java（承接同一覆盖：父类交出的同一个 List、addDrawableChild 真往里塞、三种锚点形态）、变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（加入 MOD_ARTIFACT_UNRESOLVED 与 INJECTION_NO_PLAN）与 src/test/java/dev/unimute/host/ReportWriteInvariantTest.java（入口点实参改为逐条 EntrypointOutcome）、移除 src/test/java/dev/unimute/host/ModsButtonFailureTest.java；依据 CLS-011、CLS-004",
-  "chainVersion" : "1.2.156"
+  "lastChangeReason" : "新增 0 项、变更 0 项、移除 0 项——两条整合线合并到同一棵树，冻结清单由重算对齐（本轮实质变更已在 256147d2 里登记：removal-1904、ModsButtonSplitAnchorTest、CapabilityGapCodesTest、ReportWriteInvariantTest、移除 ModsButtonFailureTest）；依据 CLS-011",
+  "chainVersion" : "1.2.157"
 }

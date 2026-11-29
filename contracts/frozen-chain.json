@@ -646,5 +646,15 @@
     "parentCommit" : "5733727abee5af3e335ef90acbd855541dad119c",
     "changed" : [ "schema/umir-v1.schema.json", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/host/T1TailsProductionTest.java" ],
     "reason" : "契约冻结重算：新增 0 项、变更 3 项、移除 0 项——schema/umir-v1.schema.json 加 requiredCount 与 carriedDeclarations、src/test/java/dev/unimute/host/T1TailsProductionTest.java 换期望码与用例名、src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 把新码加进家族清单，涉及 CLS-006"
+  }, {
+    "seq" : 65,
+    "version" : "1.2.92",
+    "manifestSha256" : "1ecc86595097557cb0270db8ea64bc4d5cb8e9996892523c8417d188661ff7f2",
+    "anchorSha256" : "25b933105861fce075e88b584909ba8bdf98382d00ace33353929bb4d038cbf8",
+    "previousEntrySha256" : "ff21330ef9fbde048d62e56b3468370727131887a421957de03493215fe5fdba",
+    "commit" : "2e4b9cc6d8353f8147ef2219b5498b846efd62fd",
+    "parentCommit" : "693b59d984b3d0c22b70fce5218fb338e9681743",
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java", "src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java" ],
+    "reason" : "契约冻结重算：新增 1 项、变更 1 项、移除 0 项——新增 src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java，src/main/java/dev/unimute/contract/ContractFreezer.java 的链校验改为按 historyRewrite 边界分段，涉及 CLS-006"
   } ]
 }

@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.91",
+  "frozenVersion" : "1.2.92",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "契约冻结重算：新增 0 项、变更 3 项、移除 0 项——schema/umir-v1.schema.json 加 requiredCount 与 carriedDeclarations、src/test/java/dev/unimute/host/T1TailsProductionTest.java 换期望码与用例名、src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 把新码加进家族清单，涉及 CLS-006",
-    "added" : [ ],
-    "changed" : [ "schema/umir-v1.schema.json（c7ed188e9b285bf5132d823d44f5da1ee0171423d13873e819d47c1bfd65a63e → 3a440716ca91ab9d26eb240efd8b214ba2a1919caa0965d118f923ecf81bc25f）", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（6480643e311ed53bd0d36365597318071ee5eb66cba56a8cbb510aa96120f744 → f9ea8424134dd1fbff34e64fa155c39509b98b1d245a898b90a41e1a04b1ebde）", "src/test/java/dev/unimute/host/T1TailsProductionTest.java（27f703623b225d655bab30d38dd831c8ba8adcdccc2a917000f46994caeeb4aa → 5318c41b29530856a2a56c4070fbce97594ffd72f117c0bc99523b62605398b5）" ],
+    "reason" : "契约冻结重算：新增 1 项、变更 1 项、移除 0 项——新增 src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java，src/main/java/dev/unimute/contract/ContractFreezer.java 的链校验改为按 historyRewrite 边界分段，涉及 CLS-006",
+    "added" : [ "src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java" ],
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java（367194b3c332deeefc833b291e8092a49d5f966a48ccd8c34097367062f88b59 → 94aa8e75d40a53a51fb69098614ea25b105c03af9364824b56ec27566af1ed07）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -368,6 +368,11 @@
     "added" : [ ],
     "changed" : [ "schema/umir-v1.schema.json（c7ed188e9b285bf5132d823d44f5da1ee0171423d13873e819d47c1bfd65a63e → 3a440716ca91ab9d26eb240efd8b214ba2a1919caa0965d118f923ecf81bc25f）", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（6480643e311ed53bd0d36365597318071ee5eb66cba56a8cbb510aa96120f744 → f9ea8424134dd1fbff34e64fa155c39509b98b1d245a898b90a41e1a04b1ebde）", "src/test/java/dev/unimute/host/T1TailsProductionTest.java（27f703623b225d655bab30d38dd831c8ba8adcdccc2a917000f46994caeeb4aa → 5318c41b29530856a2a56c4070fbce97594ffd72f117c0bc99523b62605398b5）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "契约冻结重算：新增 1 项、变更 1 项、移除 0 项——新增 src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java，src/main/java/dev/unimute/contract/ContractFreezer.java 的链校验改为按 historyRewrite 边界分段，涉及 CLS-006",
+    "added" : [ "src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java" ],
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java（367194b3c332deeefc833b291e8092a49d5f966a48ccd8c34097367062f88b59 → 94aa8e75d40a53a51fb69098614ea25b105c03af9364824b56ec27566af1ed07）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -393,6 +398,7 @@
     "src/test/java/dev/unimute/check/GapRulesTest.java" : [ "compliantGuardsProduceNoFindings", "count", "existingViolationFixtureGainsNoNewFindings", "gapFindingsAreOrderedByFileLineAndColumn", "gapFindingsPointAtTheGuardCondition", "gapViolationsHitExactlyTheMarkedLines", "newRulesAreBoundToTheSilentDegradationClause", "nonOptionalReceiversAreOutOfScope", "sourceLine" ],
     "src/test/java/dev/unimute/check/SealedFailureBranchTest.java" : [ "compliantSealedSwitchesProduceNoFindings", "constantFallbackIsReportedOnTheCaseLine", "count", "existingViolationFixtureGainsNoNewFindings", "missingCoverageIsReportedAsLeavesNotIntermediateNodes", "mixedFallbackOfFieldAccessAndBareCallIsReported", "nestedSealedLeafCoverageIsExhaustive", "outOfScopeSelectorsAreNotJudged", "parentTypeFallbackCountsAsCoveringEveryPermittedSubtype", "ruleIsBoundToTheSealedConsumptionClause", "scanningTheWholeGapDirectoryYieldsTheSameFindingsAsEachFileAlone", "sealedFindingsAreOrderedByLine", "sealedFindingsPointAtSwitchOrCaseLine", "sealedViolationsHitExactlyTheMarkedLines", "sourceLine", "wholeTableConstantsAreNotPlaceholderFallbacks" ],
     "src/test/java/dev/unimute/check/StaticCheckRulesTest.java" : [ "abstainAnnotationMustCiteExistingClause", "abstainAnnotationSilencesRules", "cleanFixtureProducesNoFindings", "emptyInputIsNotAPass", "emptyRefusalSinkDeclarationsDoNotCountAsReporting", "mainSourcesProduceZeroFindings", "ruleFixturesProduceExpectedFindings", "ruleIdsAreUniqueAndBoundToClauses", "rulesAreDocumented", "sourceLine", "unparsableSourceFailsInsteadOfBeingSkipped", "x" ],
+    "src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java" : [ "boundaryOnlyExemptsTheEntriesBeforeItAndExplainsWhy", "realChainHasNoProblemsLeftAfterTheBoundary" ],
     "src/test/java/dev/unimute/contract/ClauseCoverageTest.java" : [ "clauseIdsAreUniqueAndCoverAllRules", "countRuleEnforcers", "editDistance", "everyClauseResolvesToExistingEnforcer", "isTestMethod", "nearestTestMethodHint", "registryIsLoadableFromDisk", "resolve", "resolveRule", "resolveSchema", "resolveTest" ],
     "src/test/java/dev/unimute/contract/ContractIntegrityTest.java" : [ "anchorChainReportsABrokenLinkWhenBothFilesAreHandEdited", "anchorProtectsTheRecomputationReason", "chainIsAnchoredToGitHistory", "changedFileReportsOldAndNewHash", "checklistV2ExtendsV1WithoutRewriting", "checklistV3ExtendsV2WithoutRewriting", "checklistV4ExtendsV3WithoutRewriting", "checklistV5ExtendsV4WithTheFrozenFileCheck", "checklistV6ExtendsV5WithTheRecordTamperingCheck", "deletedTestMethodsAreNamedInTheFailure", "deletingATestMethodIsReportedByName", "droppingAManifestEntryIsCaughtByTheAnchor", "existingDecisionRecordsCannotBeRewrittenInPlace", "frozenContractFilesAreUnmodified", "manifestCoversEveryProtectedFile", "manifestIsWellFormedAndCoversBothContractRoots", "manifestItselfIsAnchored", "manifestRecordsWhyItWasRecomputed", "reasonCountsMustMatchTheActualDiff", "reasonValidationRejectsVagueOrUninformativeText", "recordRewritesAreRejectedUnlessAmended", "repositoryRecomputeChainIsLinked", "survivingCase" ],
     "src/test/java/dev/unimute/contract/DeliveryDocLabelTest.java" : [ "everyDeliveryDocStatsTableDeclaresItsCorpus", "isStatsTableHeader", "labelledStatsTablePasses", "realCorpusDeclarationPasses", "unlabelledStatsTableIsRejected" ],
@@ -665,7 +671,7 @@
     "sha256" : "1106906f5f361df33739faf90912feee262a9a84af38fa3bca679d0c26004737"
   }, {
     "path" : "src/main/java/dev/unimute/contract/ContractFreezer.java",
-    "sha256" : "367194b3c332deeefc833b291e8092a49d5f966a48ccd8c34097367062f88b59"
+    "sha256" : "94aa8e75d40a53a51fb69098614ea25b105c03af9364824b56ec27566af1ed07"
   }, {
     "path" : "src/main/java/dev/unimute/contract/ContractFreezerMain.java",
     "sha256" : "c201a22dd3aca490b7ebdad8a15d29d608083740d3a92648b654b49c640e7cec"
@@ -744,6 +750,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/check/StaticCheckRulesTest.java",
     "sha256" : "79ebbcde9341d1836072704a0dfa9b37b7968df235c075a77231b024041a4745"
+  }, {
+    "path" : "src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java",
+    "sha256" : "8ea70d973d4cd15a33d361f25180f205b217718e3325721c79c807bf5b02dd51"
   }, {
     "path" : "src/test/java/dev/unimute/contract/ClauseCoverageTest.java",
     "sha256" : "3608ef13963ec3d76eca148bb444b94f5fa76ae35dc93221b115aa7786368d04"

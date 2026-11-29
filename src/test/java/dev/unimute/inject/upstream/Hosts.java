@@ -232,4 +232,16 @@ final class Hosts {
 
     /** 一条静态调用 {@code Sink.step()}：Redirect 静态形态的靶子。 */
     static final TransformFixtures.Body STEP_CALL = ONE_CALL;
+
+    /**
+     * {@code Sink.num();} 丢弃返回值：{@code @Overwrite} 的替换体。
+     *
+     * <p>用它当替换体，是为了让「方法体到底换没换」在字节码里可数：原方法体调 {@code step()}，替换体调 {@code num()}，
+     * 两者互不相同，于是「先合并后注入」与「先注入后合并」给出的指令序列不可能撞成一样。
+     */
+    static final TransformFixtures.Body NUM_CALL = visitor -> {
+        visitor.visitMethodInsn(Opcodes.INVOKESTATIC, SINK_INTERNAL, "num", "()I", false);
+        visitor.visitInsn(Opcodes.POP);
+        visitor.visitInsn(Opcodes.RETURN);
+    };
 }

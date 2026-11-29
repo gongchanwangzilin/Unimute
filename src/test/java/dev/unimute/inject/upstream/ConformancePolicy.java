@@ -142,12 +142,12 @@ final class ConformancePolicy {
         map.put("B03", Entry.aligned("ordinal 越界 → 匹配 0 处 → 注入失败"));
 
         // ---- C require / expect / required=false
-        map.put("C01", Entry.falseKill("`struct/InjectionInfo.java:401-402`：require=0 时零匹配不失败"));
-        map.put("C07", Entry.falseKill("`struct/InjectionInfo.java:401`：require 进计划，按匹配数核对，不整条拒绝"));
+        map.put("C01", Entry.aligned("`struct/InjectionInfo.java:401-402`：require=0 时零匹配不失败；我们落 SKIPPED 台账行、摘要写清放弃了哪一条"));
+        map.put("C07", Entry.aligned("`struct/InjectionInfo.java:401`：require 进计划，命中数 ≥ 要求即落地，不整条拒绝"));
         map.put("C02", Entry.aligned("require=1 零匹配 → Critical injection failure"));
-        map.put("C08", Entry.falseKill("`transformer/MixinConfig.java:87` defaultRequire=0 + `struct/InjectionInfo.java:404`：不写 require 时零匹配不失败"));
+        map.put("C08", Entry.aligned("`transformer/MixinConfig.java:87` defaultRequire=0 + `struct/InjectionInfo.java:404`：不写 require 时零匹配不失败"));
         map.put("C03", Entry.hole("`struct/InjectionInfo.java:529`：不足 require 时一处都不写"));
-        map.put("C04", Entry.falseKill("`struct/InjectionInfo.java:397,524`：expect 只进断言计数，默认不据此拒绝"));
+        map.put("C04", Entry.aligned("`struct/InjectionInfo.java:397,524`：expect 只进断言计数，默认不据此拒绝"));
         map.put("C05", Entry.gap("`transformer/MixinConfig.java:417`：required=false 的配置层接进 optionalMixins"));
         map.put("C06", Entry.aligned("Pseudo 目标缺席按可选跳过"));
 
@@ -167,7 +167,7 @@ final class ConformancePolicy {
         map.put("E03", Entry.aligned("返回值必须 void"));
         map.put("E04", Entry.aligned("实例处理器打静态目标 → 上游同样硬失败"));
         map.put("E05", Entry.aligned("`callback/CallbackInjector.java:285`：形参个数必须相等，前缀子集同样不成立"));
-        map.put("E06", Entry.falseKill("`injection/code/Injector.java:714` canCoerce + `callback/CallbackInjector.java:298-311` 的 @Coerce 通道"));
+        map.put("E06", Entry.aligned("`injection/code/Injector.java:714` canCoerce + `callback/CallbackInjector.java:298-311` 的 @Coerce 通道"));
         map.put("E07", Entry.aligned("simple callback descriptor：只收 CallbackInfo"));
 
         // ---- F @Redirect
@@ -177,6 +177,8 @@ final class ConformancePolicy {
         map.put("F04", Entry.aligned("字段写改写"));
         map.put("F05", Entry.gap("`injection/invoke/RedirectInjector.java:295,337` 的 NEW 分支（工厂式改写）"));
         map.put("F06", Entry.aligned("描述符不等价 → 拒绝"));
+        map.put("F07", Entry.aligned("`struct/InjectionInfo.java:145,155`：@Inject 在 DEFAULT=1000、@Redirect 在 REDIRECT=10000，"
+                + "按相位升序应用 → 注入先落、重定向后落"));
 
         // ---- G 实参族
         map.put("G01", Entry.aligned("index 指定实参位"));
@@ -192,13 +194,17 @@ final class ConformancePolicy {
         // ---- H Overwrite / Shadow / priority
         map.put("H01", Entry.aligned("整方法替换"));
         map.put("H02", Entry.aligned("Overwrite 目标不存在 → 硬失败"));
-        map.put("H03", Entry.hole("`transformer/MixinPreProcessorStandard.java:629`：@Shadow 声明必须在宿主里找得到"));
+        map.put("H03", Entry.aligned("`transformer/MixinPreProcessorStandard.java:629`：@Shadow 声明必须在宿主里找得到，与处理器有没有引用它无关"));
         map.put("H04", Entry.aligned("被引用的 @Shadow 成员不存在 → 拒绝"));
         map.put("H05", Entry.gapProbe("`injection/Mixin.java:86-96`：priority 参与 Mixin 应用次序"));
         map.put("H06", Entry.gapProbe("`injection/Mixin.java:86-96`：priority 参与 Mixin 应用次序"));
+        map.put("H07", Entry.aligned("`transformer/MixinApplicatorStandard.java:226`：MAIN（含 @Overwrite 的方法体替换）先于 "
+                + "INJECT_APPLY，与 passRank 的两段排序一致"));
+        map.put("H08", Entry.aligned("`transformer/MixinPreProcessorStandard.java:442`：@Shadow 方法声明必须在宿主里找得到，"
+                + "与处理器有没有引用它无关"));
 
         // ---- I LocalCapture
-        map.put("I01", Entry.falseKill("`injection/Inject.java:209` + `struct/CallbackInjectionInfo.java:54`：locals 进计划并按捕获表比对"));
+        map.put("I01", Entry.aligned("`injection/Inject.java:209` + `struct/CallbackInjectionInfo.java:54`：locals 进计划并按捕获表比对"));
         map.put("I02", Entry.aligned("捕获表与 LVT 对不上 → Critical injection failure"));
 
         return Map.copyOf(map);

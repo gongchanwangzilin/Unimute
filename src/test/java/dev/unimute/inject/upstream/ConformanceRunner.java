@@ -142,9 +142,11 @@ public final class ConformanceRunner {
                 .distinct()
                 .sorted()
                 .toList();
-        List<String> skipped = outcome.of(InjectionEngine.Status.SKIPPED).stream()
-                .map(InjectionEngine.LedgerEntry::code)
-                .filter(code -> !code.isBlank())
+        List<InjectionEngine.LedgerEntry> skippedEntries = outcome.of(InjectionEngine.Status.SKIPPED);
+        List<String> skipped = skippedEntries.stream()
+                // 零匹配的跳过没有拒绝码（那不是拒绝），码是空串；用一句人话顶替，别让「有理由的跳过」
+                // 被当成「什么都没发生」——后者会让 C01/C08 这种行看起来像我们压根没跑。
+                .map(entry -> entry.code().isBlank() ? "零匹配放行" : entry.code())
                 .distinct()
                 .sorted()
                 .toList();
@@ -178,6 +180,10 @@ public final class ConformanceRunner {
         List<InjectionEngine.LedgerEntry> applied = outcome.of(InjectionEngine.Status.APPLIED);
         if (!applied.isEmpty()) {
             return oneLine(applied.get(0).site());
+        }
+        List<InjectionEngine.LedgerEntry> skipped = outcome.of(InjectionEngine.Status.SKIPPED);
+        if (!skipped.isEmpty()) {
+            return oneLine(skipped.get(0).detail());
         }
         return "";
     }
@@ -396,9 +402,13 @@ public final class ConformanceRunner {
 
     public static String markdown(List<Row> rows) {
         StringBuilder text = new StringBuilder();
-        text.append("# L4 注入 conformance 矩阵 v2（上游形态 × 我们结局 × 修法分栏）\n\n");
+        text.append("# L4 注入 conformance 矩阵 v3（上游形态 × 我们结局 × 修法分栏）\n\n");
         text.append("上游证据：`SpongePowered/Mixin`，clone `--depth 1`，`git rev-parse HEAD` = `")
                 .append(UpstreamFacts.COMMIT).append("`。\n\n");
+        text.append("跑的是哪棵树：`l4/conformance-corpus` 合入 `fix/L4-receiver-type`（HEAD `249d41e5`）之后的树。")
+                .append("v2 → v3 加了三条行：`H07`（同一方法既有 `@Overwrite` 又有 `@Inject`，次序决定回调整块还在不在）、")
+                .append("`H08`（`@Shadow` **方法**声明不存在且无人引用）、`F07`（同一 `INVOKE` 上 `@Inject` 与 `@Redirect` 的相位次序）；")
+                .append("并按修后的实跑结果翻栏 `C01 C04 C07 C08 E06 H03 I01`。\n\n");
         text.append("分栏按主导者 2026-11-29 的裁定：**上游宽松的地方我们跟着宽松，我们的严格只允许出现在 `--strict` 下**。\n")
                 .append("四栏的定义与逐行政策在 `ConformancePolicy.java`，分栏与实跑矛盾的行会被标出来并由测试判失败。\n\n");
         text.append("复跑（单 JVM，不跑 gradle test）：\n\n");

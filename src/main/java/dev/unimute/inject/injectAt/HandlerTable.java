@@ -6,6 +6,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import org.objectweb.asm.AnnotationVisitor;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.MethodVisitor;
@@ -116,10 +117,12 @@ public final class HandlerTable implements HandlerLookup {
                 private final Set<Integer> coerced = new LinkedHashSet<>();
 
                 @Override
-                public void visitParameterAnnotation(int parameter, String annotationDescriptor, boolean visible) {
+                public AnnotationVisitor visitParameterAnnotation(int parameter, String annotationDescriptor,
+                        boolean visible) {
                     if (COERCE.equals(annotationDescriptor)) {
                         coerced.add(parameter);
                     }
+                    return null;
                 }
 
                 @Override

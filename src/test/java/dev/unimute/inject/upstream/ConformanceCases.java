@@ -202,7 +202,7 @@ final class ConformanceCases {
                                 MixinBytes.Ann.inject().methods("tick()V")
                                         .at(MixinBytes.AtSpec.to("Lbench/Sink;absent()V")).require(0)),
                         "tick()V", "onTick", "()V",
-                        "injectAt/InjectTransform.java:217-222（零候选直接 AT_TARGET_ABSENT_IN_METHOD）",
+                        "injectAt/InjectTransform.java:158-163（注入点零候选）+ InjectionEngine.java:873-885（要求数为 0 时落 SKIPPED 台账行，不是拒绝）",
                         UpstreamFacts.struct("InjectionInfo.java", 401)),
 
                 injectCase("C07", "C require/expect", "require=1 且恰好命中一处：上游正常注入",
@@ -213,7 +213,7 @@ final class ConformanceCases {
                                 MixinBytes.Ann.inject().methods("call()V")
                                         .at(MixinBytes.AtSpec.to("Lbench/Sink;step()V")).require(1)),
                         "call()V", "onCall", "()V",
-                        "InjectParser.java:41-44（elements 白名单不含 require → ELEMENT_UNSUPPORTED，与匹配数无关）",
+                        "InjectParser.java:36（require 进元素白名单）+ InjectionEngine.java:921-935（要求数取 require，缺省 defaultRequire）",
                         UpstreamFacts.struct("InjectionInfo.java", 401)),
 
                 injectCase("C08", "C require/expect", "未声明 require 且零匹配：上游按 defaultRequire=0 放行",
@@ -224,7 +224,7 @@ final class ConformanceCases {
                                 MixinBytes.Ann.inject().methods("tick()V")
                                         .at(MixinBytes.AtSpec.to("Lbench/Sink;absent()V"))),
                         "tick()V", "onTick", "()V",
-                        "injectAt/InjectTransform.java:217-222（零候选即 AT_TARGET_ABSENT_IN_METHOD，没看 require 缺省值）",
+                        "InjectionEngine.java:76（DEFAULT_REQUIRE=0）+ 921-935（不写 require 时要求数为 0）+ 873-885（零匹配落 SKIPPED）",
                         UpstreamFacts.struct("InjectionInfo.java", 404)),
 
                 injectCase("C02", "C require/expect", "require=1 且零匹配：上游硬失败",
@@ -459,7 +459,7 @@ final class ConformanceCases {
                                                 MixinBytes.Ann.inject().methods("tick(I)V")
                                                         .at(MixinBytes.AtSpec.of("HEAD")))
                                         .source()),
-                        "injectAt/InjectTransform.java:302-307（逐位 equals 比对，没有 @Coerce 通道）",
+                        "injectAt/InjectTransform.java:333,360-385（@Coerce + canCoerce：supertype / int 三态 / 数组逐维）",
                         "SpongePowered/Mixin@4053421 src/main/java/org/spongepowered/asm/mixin/injection/code/Injector.java:714"),
 
                 injectCase("E07", "E 处理器签名", "只收 CallbackInfo（不捕获任何目标形参）",
@@ -528,6 +528,29 @@ final class ConformanceCases {
                         "Lbench/Sink;num()I",
                         "redirect/RedirectTransform.java:47-50（REDIRECT_HANDLER_DESCRIPTOR_MISMATCH）",
                         UpstreamFacts.invoke("RedirectInjector.java", 337)),
+
+                new ConformanceCase("F07", "F @Redirect",
+                        "同一个 INVOKE 上既有 @Inject 又有 @Redirect：上游相位决定注入先落、重定向后落",
+                        "@Inject(at = @At(value = \"INVOKE\", target = \"Lbench/Sink;step()V\")) 处理器 onBefore()V"
+                                + " + @Redirect(同一 at) 处理器 redirectStep()V",
+                        Upstream.appliedInOrder(2, "onBefore,redirectStep",
+                                "@Inject 落在 CallbackInjectionInfo（DEFAULT=1000），@Redirect 落在 RedirectInjectionInfo"
+                                        + "（REDIRECT=10000），MixinApplicatorStandard 按相位升序逐轮应用 → 注入先在原调用前插回调，"
+                                        + "重定向后把那条原调用换成自己的调用"),
+                        () -> Fixture.of(Hosts.with(Hosts.target("call()V", Hosts.ONE_CALL)),
+                                Watch.of("call()V", List.of(
+                                        new Watch.Handler("onBefore", "()V"),
+                                        new Watch.Handler("redirectStep", "()V"))),
+                                MixinBytes.Mixin.of("bench.mixins.InjectAndRedirectMixin").targets(Hosts.TARGET)
+                                        .method("onBefore", "()V", STATIC, null,
+                                                MixinBytes.Ann.inject().methods("call()V")
+                                                        .at(MixinBytes.AtSpec.to("Lbench/Sink;step()V")))
+                                        .method("redirectStep", "()V", STATIC, null,
+                                                MixinBytes.Ann.redirect().methods("call()V")
+                                                        .at(MixinBytes.AtSpec.to("Lbench/Sink;step()V")))
+                                        .source()),
+                        "InjectionEngine.java:724-731,777-782（段内按 kind().name() 字母序，INJECT 排在 REDIRECT 之前，与上游相位同向）",
+                        UpstreamFacts.struct("InjectionInfo.java", 145)),
 
                 // ---------- G：@ModifyArg / @ModifyArgs / @ModifyVariable ----------
                 modifyArgCase("G01", "G 实参族", "@ModifyArg index=0：改第一个实参",
@@ -639,7 +662,7 @@ final class ConformanceCases {
                                                 MixinBytes.Ann.inject().methods("tick()V")
                                                         .at(MixinBytes.AtSpec.of("HEAD")))
                                         .source()),
-                        "InjectionEngine.java:668-684（@Shadow 只用于落点约束，处理器没引用就没人核对）",
+                        "injectAt/MixinMerge.java:211-221（整条继承链上声明的全部 @Shadow 逐条核对，不再只看被引用的）",
                         UpstreamFacts.transform("MixinPreProcessorStandard.java", 629)),
 
                 new ConformanceCase("H04", "H Overwrite/Shadow", "@Shadow 字段不存在且处理器读了它",
@@ -700,6 +723,42 @@ final class ConformanceCases {
                         "InjectionEngine.java:741-751（排序键里没有 priority）+ 811-816（byMixin 是 TreeMap）",
                         UpstreamFacts.api("Mixin.java", 86)),
 
+                new ConformanceCase("H07", "H Overwrite/Shadow",
+                        "同一目标方法既有 @Overwrite 又有 @Inject(at = HEAD)：应用次序决定回调整块还在不在",
+                        "@Overwrite 方法体 tick()V（体里调 Sink.num） + @Inject(method = \"tick()V\", at = @At(\"HEAD\"))"
+                                + " 处理器 onHead()V；宿主原方法体调 Sink.step",
+                        Upstream.appliedInOrder(2, "onHead,num",
+                                "观测两条：注入的 1 处回调 onHead + 替换体里的 1 条调用 num。合并（MAIN）先换掉方法体、"
+                                        + "注入（INJECT_APPLY）后扫注入点，所以 onHead 在 num 之前；次序反过来则 onHead 会被"
+                                        + "替换体整个冲掉，只剩 num 一条"),
+                        () -> Fixture.of(Hosts.with(Hosts.target("tick()V", Hosts.ONE_CALL)),
+                                Watch.of("tick()V", List.of(
+                                        new Watch.Handler("onHead", "()V"),
+                                        new Watch.Handler("num", "()I"))),
+                                MixinBytes.Mixin.of("bench.mixins.OverwriteThenInjectMixin").targets(Hosts.TARGET)
+                                        .method("onHead", "()V", STATIC, null,
+                                                MixinBytes.Ann.inject().methods("tick()V")
+                                                        .at(MixinBytes.AtSpec.of("HEAD")))
+                                        .method("tick", "()V", STATIC, Hosts.NUM_CALL,
+                                                MixinBytes.Ann.overwrite())
+                                        .source()),
+                        "InjectionEngine.java:724-731（passRank：@Overwrite=0、其余=1）+ 777-782（两段排序）",
+                        UpstreamFacts.transform("MixinApplicatorStandard.java", 226)),
+
+                new ConformanceCase("H08", "H Overwrite/Shadow", "@Shadow 方法在宿主里不存在（处理器没引用它）",
+                        "@Shadow private void missing()V;",
+                        Upstream.fails("@Shadow method missing was not located in the target class"),
+                        () -> Fixture.of(Hosts.with(Hosts.target("tick()V", TransformFixtures.EMPTY_VOID)),
+                                Watch.of("tick()V", "onTick", "()V"),
+                                MixinBytes.Mixin.of("bench.mixins.ShadowMethodLooseMixin").targets(Hosts.TARGET)
+                                        .method("missing", "()V", Opcodes.ACC_PRIVATE, null, MixinBytes.Ann.shadow())
+                                        .method("onTick", "()V", STATIC, null,
+                                                MixinBytes.Ann.inject().methods("tick()V")
+                                                        .at(MixinBytes.AtSpec.of("HEAD")))
+                                        .source()),
+                        "injectAt/MixinMerge.java:211-221（declaredShadows 取整条继承链上声明的全部 @Shadow，方法族与字段族同一判据）",
+                        UpstreamFacts.transform("MixinPreProcessorStandard.java", 442)),
+
                 // ---------- I：LocalCapture ----------
                 localCaptureCase("I01", "I LocalCapture", "LOCAL_CAPTURE 成功：处理器捕获到的就是形参",
                         "@Inject(method = \"tick(I)V\", at = @At(\"HEAD\"), locals = CAPTURE_FAILHARD) 处理器 (I, CallbackInfo)V",
@@ -708,7 +767,7 @@ final class ConformanceCases {
                                 TransformFixtures.EMPTY_VOID),
                         "tick(I)V", "onTick",
                         "(ILorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;)V",
-                        "InjectParser.java:41-44（elements 白名单不含 locals → ELEMENT_UNSUPPORTED）+ injectAt/InjectTransform.java:288-307（形参逐位比对）",
+                        "InjectParser.java:36（locals 进元素白名单）+ InjectionEngine.java:721（locals 进计划）；捕获面照旧只认目标形参",
                         UpstreamFacts.inj("Inject.java", 209)),
 
                 localCaptureCase("I02", "I LocalCapture", "LOCAL_CAPTURE 失败：处理器多要一个不存在于形参的局部变量",

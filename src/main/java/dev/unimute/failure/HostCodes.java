@@ -51,6 +51,34 @@ public final class HostCodes {
     /** 游戏崩了，但我们没能把崩溃页接上。玩家看到的是：原版崩溃屏，不是我们的。 */
     public static final String CRASH_PAGE_UNAVAILABLE = "CRASH_PAGE_UNAVAILABLE";
 
+    /** 模组屏这一档屏幕解析不到（建屏时找不到可用的父类/构造）。玩家看到的是：没进模组屏。 */
+    public static final String UI_MODS_SCREEN_UNRESOLVED = "UI_MODS_SCREEN_UNRESOLVED";
+
+    /**
+     * 报告里没携带身份三栏（id / 版本 / 作者），屏幕照实写「报告未携带」。
+     *
+     * <p>它记的是「报表缺一栏」而不是「模组没有 id」——两者在屏幕上长得一样，在数据里必须分开。
+     */
+    public static final String UI_MODS_FIELD_UNKNOWN = "UI_MODS_FIELD_UNKNOWN";
+
+    /** 模组屏的搜索在我们这一版没实现。玩家看到的是：搜索框打了字没反应。 */
+    public static final String UI_MODS_SEARCH_UNSUPPORTED = "UI_MODS_SEARCH_UNSUPPORTED";
+
+    /** 详情文字超过可用行数，被截断。玩家看到的是：理由没写完。 */
+    public static final String UI_MODS_DETAIL_OVERFLOW = "UI_MODS_DETAIL_OVERFLOW";
+
+    /** 一次性通知页显示出来了（正面事件，登记是为了让报表能数「通知过几次」）。 */
+    public static final String UI_NOTICE_SHOWN = "UI_NOTICE_SHOWN";
+
+    /** 通知页该出没出（前置条件不满足或宿主拒绝）。 */
+    public static final String UI_NOTICE_SKIPPED = "UI_NOTICE_SKIPPED";
+
+    /** 递交通知页时失败（建屏抛了）。 */
+    public static final String UI_NOTICE_OFFER_FAILED = "UI_NOTICE_OFFER_FAILED";
+
+    /** 玩家确认了通知页（正面事件）。 */
+    public static final String UI_NOTICE_ACKNOWLEDGED = "UI_NOTICE_ACKNOWLEDGED";
+
     private static final Map<String, String[]> REGISTRY = registry();
 
     private HostCodes() {}
@@ -63,6 +91,14 @@ public final class HostCodes {
         table.put(UI_BUTTON_BUILD_FAILED, new String[] {"标题屏按钮建不出来", "能力缺口（我方债）"});
         table.put(UI_BUTTON_DIMENSIONS_UNRESOLVED, new String[] {"按钮尺寸解析不出", "能力缺口（我方债）"});
         table.put(CRASH_PAGE_UNAVAILABLE, new String[] {"崩溃页接不上", "能力缺口（我方债）"});
+        table.put(UI_MODS_SCREEN_UNRESOLVED, new String[] {"模组屏没建成", "能力缺口（我方债）"});
+        table.put(UI_MODS_FIELD_UNKNOWN, new String[] {"报告未携带身份三栏", "报表缺口（我方债）"});
+        table.put(UI_MODS_SEARCH_UNSUPPORTED, new String[] {"模组屏搜索未实现", "能力缺口（我方债）"});
+        table.put(UI_MODS_DETAIL_OVERFLOW, new String[] {"详情被截断", "显示限制（我方债）"});
+        table.put(UI_NOTICE_SHOWN, new String[] {"通知页已显示", "记账事件（正面）"});
+        table.put(UI_NOTICE_SKIPPED, new String[] {"通知页没出", "我方降级"});
+        table.put(UI_NOTICE_OFFER_FAILED, new String[] {"递交通知页失败", "我方缺陷"});
+        table.put(UI_NOTICE_ACKNOWLEDGED, new String[] {"玩家确认了通知页", "记账事件（正面）"});
         return Map.copyOf(table);
     }
 

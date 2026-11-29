@@ -1,6 +1,7 @@
 package dev.unimute.host;
 
 import dev.unimute.failure.Attribution;
+import dev.unimute.failure.CapabilityGapCodes;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.failure.LoadReport;
 import dev.unimute.inject.InjectionDetails;
@@ -148,7 +149,7 @@ public final class LoadReportWriter {
                             "宿主没有承载这条声明，它对这个模组的那部分功能没有生效"));
                 }
             }
-            artifacts.add(artifactOf(name, loaderOf(mod.sourceLoader()), details));
+            artifacts.add(artifactOf(name, loaderOf(mod.sourceLoader()), details, identityOf(mod)));
         }
         return new LoadReport(artifacts);
     }
@@ -361,8 +362,23 @@ public final class LoadReportWriter {
     }
 
     /** 按已进运行期的语义建一行：{@code REFUSED} 永远不出现在这里，出现就补一行理由判成未知。 */
+    /**
+     * 报告里的身份三栏：id 与版本取转换结果（UMIR），**不回头再解析 jar**——那是第二个产出方。
+     *
+     * <p>作者暂时没有格子可放（IR 的 {@code Identity} 里还没有 authors，L2 正在加），所以带
+     * {@code MOD_IDENTITY_UNKNOWN}：屏幕上显示「报告未携带」而不是空，数据里也能数出「有多少件缺这一栏」。
+     */
+    private static LoadReport.Identity identityOf(UmIr.Mod mod) {
+        return new LoadReport.Identity(
+                mod.mod().id(),
+                mod.mod().version(),
+                List.of(),
+                CapabilityGapCodes.Code.MOD_IDENTITY_UNKNOWN.code());
+    }
+
     private static LoadReport.Artifact artifactOf(
-            String name, LoadReport.Loader loader, List<LoadReport.Detail> details) {
+            String name, LoadReport.Loader loader, List<LoadReport.Detail> details,
+            LoadReport.Identity identity) {
         LoadReport.Verdict verdict = verdictFor(details);
         List<LoadReport.Detail> reported = new ArrayList<>(details);
         if (verdict == LoadReport.Verdict.UNKNOWN
@@ -375,7 +391,7 @@ public final class LoadReportWriter {
                     "已交给加载器，但没有任何一条注入或入口点落到生效状态（明细里全是「有意跳过」），"
                             + "所以不能判它生效"));
         }
-        return new LoadReport.Artifact(name, loader, verdict, reported);
+        return new LoadReport.Artifact(name, loader, verdict, reported, identity);
     }
 
     /** 制品行的名字：模组 id（schema 保证非空），不是 jar 文件名。 */

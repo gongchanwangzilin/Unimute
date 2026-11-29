@@ -68,6 +68,13 @@ public final class InjectionEngine {
     private static final byte[] VARIABLE_MARKER =
             "asm/mixin/injection/ModifyVariable;".getBytes(StandardCharsets.UTF_8);
 
+    /**
+     * 上游 {@code MixinConfig#defaultRequireValue} 的缺省值：0 = 没有计数要求。
+     *
+     * <p>便捷入口用它，语义是「调用方没有再从配置里读到别的」。{@code --strict} 由此传 1。
+     */
+    private static final int DEFAULT_REQUIRE = 0;
+
     private static final InjectionEngine SHARED = new InjectionEngine();
 
     private final ArgInjectionParser argParser = new ArgInjectionParser();
@@ -86,7 +93,8 @@ public final class InjectionEngine {
         LOCATED,
         REFUSED,
         /**
-         * 有意跳过，不是缺陷：目标由平台（JDK）提供，或 Mixin 用 {@code @Pseudo} 声明目标可以不存在。
+         * 有意跳过，不是缺陷：目标由平台（JDK）提供，或 Mixin 用 {@code @Pseudo} 声明目标可以不存在，
+         * 或上游宽容下的<b>零匹配</b>（{@code require} 未声明时上游缺省 0，见 {@link #apply(List, Targets, int)}）。
          * 跳过必须落在台账上，不许静默消失。
          */
         SKIPPED
@@ -304,7 +312,7 @@ public final class InjectionEngine {
      * @param hostClasses 宿主类字节码；键可以是内部名（{@code net/minecraft/client/Minecraft}）或点分名
      */
     public static Outcome apply(List<MixinSource> mixins, Map<String, byte[]> hostClasses) {
-        return SHARED.run(mixins, Targets.ofHosts(hostClasses), null, 1);
+        return SHARED.run(mixins, Targets.ofHosts(hostClasses), null, DEFAULT_REQUIRE);
     }
 
     /**
@@ -386,19 +394,29 @@ public final class InjectionEngine {
     }
 
     public static Outcome apply(List<MixinSource> mixins, Targets targets) {
-        return SHARED.run(mixins, targets, null, 1);
+        return SHARED.run(mixins, targets, null, DEFAULT_REQUIRE);
     }
 
     /**
-     * 带「每处注入至少匹配几处」的入口：{@code requiredCount} 来自 Mixin 配置的 {@code defaultRequire}
-     * 与注解的 {@code require}，缺省 1（缺省时行为与不带这个参数的入口逐字相同）。
+     * 带「每处注入至少匹配几处」的入口：{@code requiredCount} 是 Mixin 配置的 {@code defaultRequire}，
+     * 单条注解上写了自己的 {@code require} 时以注解为准。
+     *
+     * <p><b>缺省是 0，不是 1。</b>上游 {@code MixinConfig} 里
+     * {@code @SerializedName("defaultRequire") int defaultRequireValue = 0;}，javadoc 原话是
+     * 「Setting this value to 1 essentially makes all injectors in the config automatically required」；
+     * {@code @Inject} 的 javadoc 也写着注入器「intended to fail soft in that a failure to locate the
+     * injection point … is not considered an error condition」。所以 0 的含义是<b>没有计数要求</b>：
+     * 零匹配不算失败，只落一行台账（{@link Status#SKIPPED}），玩家少的功能仍然看得见。
+     *
+     * <p>严格模式不需要单独开关：调用方在 {@code --strict} 下传 1 即可，判据只有这一个数。
      *
      * <p>为什么必须在注入侧强制：模组要求两处、我们只落了一处、却没有任何码报出来，就是静默少做。
      * 数字传下来了不比对，等于没传。
      */
     public static Outcome apply(List<MixinSource> mixins, Targets targets, int requiredCount) {
-        if (requiredCount < 1) {
-            throw new IllegalArgumentException("requiredCount 必须 ≥ 1，实际 " + requiredCount);
+        if (requiredCount < 0) {
+            throw new IllegalArgumentException(
+                    "requiredCount 不能为负（负数表示「用默认值」，应在上游解析时就折成实际值）：" + requiredCount);
         }
         return SHARED.run(mixins, targets, null, requiredCount);
     }
@@ -406,7 +424,7 @@ public final class InjectionEngine {
     /** 带宿主 loader 交付的入口：{@code sink} 在解析任何计划之前先收到 {@link Targets#hostLoader()}。 */
     public static Outcome apply(List<MixinSource> mixins, Targets targets, HostLoaderSink sink) {
         Objects.requireNonNull(targets, "targets");
-        return SHARED.run(mixins, targets, sink, 1);
+        return SHARED.run(mixins, targets, sink, DEFAULT_REQUIRE);
     }
 
     private Outcome run(List<MixinSource> mixins, Targets targets, HostLoaderSink sink, int requiredCount) {
@@ -826,6 +844,17 @@ public final class InjectionEngine {
             TransformResult result = plan.kind() == InjectionKind.REDIRECT
                     ? RedirectTransform.apply(current, List.of(plan), lookup)
                     : InjectTransform.apply(current, List.of(plan), lookup, classTable);
+            if (zeroMatchTolerated(plan, requiredCount, result)) {
+                ledger.add(new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
+                        plan.kind().name(), plan.targetClass(), plan.targetSelector(),
+                        plan.at().map(InjectionPoint::describe).orElse(""),
+                        plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
+                        Status.SKIPPED, "", "",
+                        "零匹配，按上游宽容放行：这条注入没有声明 require（上游缺省 0 = 没有计数要求），"
+                                + "注入点在 " + plan.targetSelector() + " 里一处都没匹配；"
+                                + "功能缺席这件事记在这一行上，不静默"));
+                continue;
+            }
             List<LedgerEntry> written = ledgerFor(List.of(plan), result,
                     plan.kind() == InjectionKind.REDIRECT ? "RedirectTransform" : "InjectTransform", mergeRenames);
             ledger.addAll(written);
@@ -840,7 +869,7 @@ public final class InjectionEngine {
         }
         List<InjectionPlan> shortfall = new ArrayList<>();
         for (Map.Entry<InjectionPlan, Integer> entry : appliedSites.entrySet()) {
-            if (entry.getValue() < requiredCount) {
+            if (entry.getValue() < requirementOf(entry.getKey(), requiredCount)) {
                 shortfall.add(entry.getKey());
             }
         }
@@ -852,13 +881,33 @@ public final class InjectionEngine {
                         plan.at().map(InjectionPoint::describe).orElse(""),
                         plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
                         Status.REFUSED, "INJECTION_REQUIRE_COUNT_UNMET",
-                        landed + "/" + requiredCount,
-                        plan.sourceRef().annotation() + " 要求至少 " + requiredCount + " 处匹配，实际落到 " + landed
+                        landed + "/" + requirementOf(plan, requiredCount),
+                        plan.sourceRef().annotation() + " 要求至少 " + requirementOf(plan, requiredCount)
+                                + " 处匹配，实际落到 " + landed
                                 + " 处；不足不许部分落地，本类这次一条都没有写入"));
             }
             return new ClassTransform(null, ledger);
         }
         return new ClassTransform(current, ledger);
+    }
+
+    /** 这条计划实际要求匹配几处：注解上的 {@code require} 优先，没写就用配置里的 {@code defaultRequire}。 */
+    private static int requirementOf(InjectionPlan plan, int defaultRequire) {
+        return plan.require().isPresent() ? plan.require().getAsInt() : defaultRequire;
+    }
+
+    /**
+     * 零匹配是不是「上游允许的缺席」：要求是 0，而拒绝理由<b>只有</b>「注入点一处都没匹配」。
+     *
+     * <p>只认这一个码。处理器不存在、描述符不对、形状不支持这些都不是「匹配数不够」，
+     * 把它们一起放行等于用一个宽容名额盖住真实缺陷。
+     */
+    private static boolean zeroMatchTolerated(InjectionPlan plan, int defaultRequire, TransformResult result) {
+        if (requirementOf(plan, defaultRequire) != 0 || !(result instanceof TransformResult.Rejected rejected)) {
+            return false;
+        }
+        return rejected.rejections().stream()
+                .allMatch(rejection -> rejection.code() == TransformRejectionCode.AT_TARGET_ABSENT_IN_METHOD);
     }
 
     private List<LedgerEntry> ledgerFor(

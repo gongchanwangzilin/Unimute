@@ -63,8 +63,15 @@ abstract class SelectorParser implements InjectionAnnotationParser {
         Optional<InjectionPoint> at = annotation.nested("at").isEmpty() && defaultAt().isPresent()
                 ? defaultAt()
                 : AtReader.read(context, annotationName(), annotation, atKinds, rejections);
+        int rejectionsBeforeSlice = rejections.size();
         Optional<dev.unimute.inject.arg.Slice> slice =
                 SliceReader.read(context, annotationName(), annotation, rejections);
+        // 上游 MethodSlice 在端点失败时 return failValue：**整段 slice 失效**，不存在「读到 slice 却按整个方法做」。
+        // 少了这道短路，一条端点写坏的注入会照常落地，只是落点从「那一段开头」悄悄退化成「整个方法开头」——
+        // 台账上同时有 APPLIED 和拒绝，字节码却是错的那一份。改了错误的字节码还报成功，比拒绝贵得多。
+        if (slice.isEmpty() && annotation.nested("slice").isPresent()) {
+            return new AnnotationParse(List.of(), rejections);
+        }
         OptionalInt require = intElement(context, annotation, "require", rejections);
         OptionalInt expect = intElement(context, annotation, "expect", rejections);
         if (!require.isEmpty() && require.getAsInt() < 0) {

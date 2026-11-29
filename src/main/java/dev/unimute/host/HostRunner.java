@@ -381,6 +381,19 @@ public final class HostRunner implements AutoCloseable {
             throws IOException {
         // 一次装载的容器身份从这里开始：上表若不清，同一 JVM 里同 id 装载两次会撞「元数据已经声明过了」。
         dev.unimute.host.shims.ForgeModContainers.reset();
+        // 每个制品里**哪些容器是模组自己的**：先收齐再开加载器，因为「随包依赖库」正是补集——
+        // 同一个制品里没有自己模组身份的那几层嵌套 jar（真机是 create…jar!/META-INF/jarjar/
+        // Registrate-MC1.20-1.3.3.jar）不属于任何模组，但它们必须对**打包它的那个模组**可见，
+        // 否则 create 会以 MOD_CLASS_UNRESOLVED: com.tterrag.registrate.AbstractRegistrate 失败。
+        Map<String, java.util.Set<String>> modContainersByArtifact = new LinkedHashMap<>();
+        for (UmIr.Mod mod : mods) {
+            String artifact = mod.artifact().fileName();
+            modContainersByArtifact
+                    .computeIfAbsent(artifact, unused -> new java.util.LinkedHashSet<>())
+                    .add(artifact.contains(ArtifactSources.NESTED_SEPARATOR)
+                            ? artifact
+                            : ArtifactSources.outerFileName(artifact));
+        }
         Map<String, ModClassLoader> opened = new LinkedHashMap<>();
         for (UmIr.Mod mod : mods) {
             Optional<Path> resolved = ArtifactSources.outerPath(jarsByFileName, mod.artifact().fileName());
@@ -402,12 +415,27 @@ public final class HostRunner implements AutoCloseable {
                     ? artifactName
                     : ArtifactSources.outerFileName(artifactName);
             LoadClassSet base = classes == null ? LoadClassSet.ofJar(jar) : classes;
-            java.util.Optional<LoadClassSet> own = base.onlyContainer(container);
+            // 打包方（自己就是外层容器的那件）额外带上同一制品里没有模组身份的嵌套容器；
+            // 内嵌模组只拿自己那一层，不拿别人的，也不拿同一制品里其它模组的。
+            java.util.List<String> containers = new java.util.ArrayList<>();
+            containers.add(container);
+            if (container.equals(ArtifactSources.outerFileName(artifactName))) {
+                java.util.Set<String> modules = modContainersByArtifact.getOrDefault(artifactName, java.util.Set.of());
+                for (String candidate : base.containers()) {
+                    if (candidate.startsWith(artifactName + ArtifactSources.NESTED_SEPARATOR)
+                            && !modules.contains(candidate)) {
+                        containers.add(candidate);
+                    }
+                }
+            }
+            // 固定排序：同一次加载的输出不许随容器枚举顺序漂移。
+            java.util.Collections.sort(containers);
+            java.util.Optional<LoadClassSet> own = base.onlyContainers(containers);
             if (own.isEmpty()) {
                 // 名字在 UMIR 里、集合里却没有这个容器：这件的类我们一份都没拿进来。不回落整集
                 // （回落就是把别人的类当成自己的），也不静默跳过（跳过等于「这件没声明」）。
                 System.out.println(InjectionWiring.ARTIFACT_UNRESOLVED + " mod=" + mod.mod().id()
-                        + " artifact=" + artifactName + "：类集合里没有容器 " + container + "，本次不建加载器");
+                        + " artifact=" + artifactName + "：类集合里没有容器 " + containers + "，本次不建加载器");
                 continue;
             }
             ModClassLoader loader = ModClassLoader.open(mod.mod().id(), jar, parent, own.get());
@@ -415,7 +443,7 @@ public final class HostRunner implements AutoCloseable {
             // 于是「执行模组」这件事从任何入口进来都先有同一套 API，而不是只有 CLI 那条路径装得上。
             FabricCompat.install();
             ForgeCompat.install();
-            reportModClass(mod, artifactName, container, loader);
+            reportModClass(mod, artifactName, containers, loader);
             // 容器回答 IModInfo 的四项真数据从这里来（flywheel 用 getVersion() 比版本）。
             dev.unimute.host.shims.ForgeModContainers.forMod(mod.mod().id())
                     .declareMetadata(mod.mod().name(), mod.mod().version());
@@ -442,7 +470,7 @@ public final class HostRunner implements AutoCloseable {
      * <p>{@code present} 三档：{@code true} / {@code false}（集合里确实没有）/ {@code none}（这件没声明入口点）。
      */
     private static void reportModClass(
-            UmIr.Mod mod, String artifactName, String container, ModClassLoader loader) {
+            UmIr.Mod mod, String artifactName, java.util.List<String> containers, ModClassLoader loader) {
         // 报的是**这个加载器自己的容器**：共享并集曾经让四件的 classes 全等于外层 jar 的规模，
         // 报出来看不出「这件的集合里到底有没有它自己的类」；而 jar= 只打外层文件名时，
         // 内嵌模块看起来也像在装外层，日志自己就把事实抹掉了。所以两样都印全名。
@@ -453,7 +481,7 @@ public final class HostRunner implements AutoCloseable {
                 : Boolean.toString(loader.contains(entrypoint));
         System.out.println("modclass mod=" + mod.mod().id()
                 + " artifact=" + artifactName
-                + " container=" + container
+                + " container=" + String.join("+", containers)
                 + " set=own"
                 + " classes=" + set.size()
                 + " entrypoint=" + (entrypoint.isEmpty() ? "-" : entrypoint)

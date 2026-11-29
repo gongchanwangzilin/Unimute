@@ -110,6 +110,13 @@ public final class CapabilityGapCodes {
          * 换成一条「找不到仓库根目录」的错——那会把模组的失败永久吞掉，比崩溃更贵。
          */
         CLAUSE_REGISTRY_UNAVAILABLE,
+        /**
+         * 制品身份（模组 id / 版本 / 作者）还没接上转换结果，模组屏只能显示 {@code UNKNOWN}。
+         *
+         * <p>我们的债：它是「报表里缺一栏」而不是「制品有毛病」。有了它，「屏幕上显示 UNKNOWN」在数据里
+         * 是个可数的值，而不是一句只能靠人记得的解释。
+         */
+        MOD_IDENTITY_UNKNOWN,
         /** 制品属于没有转换器的来源加载器（当前是 Forge）：我们没实现，不是模组缺陷。 */
         SOURCE_LOADER_UNSUPPORTED,
         /** 入口点描述符里的某个参数类型不在宿主可提供清单内：宿主没实现该类型的实参来源，不是模组缺陷。 */
@@ -302,7 +309,8 @@ public final class CapabilityGapCodes {
             // 是不是缺口由 NOT_A_CAPABILITY_GAP 排除。这样「存在」与「算不算债」是两个可分别核对的事实。
             Code.MIXIN_TARGET_MEMBER_MALFORMED.code(),
             Code.MIXIN_REQUIRED_TARGET_UNRESOLVED.code(),
-            Code.CLAUSE_REGISTRY_UNAVAILABLE.code());
+            Code.CLAUSE_REGISTRY_UNAVAILABLE.code(),
+            Code.MOD_IDENTITY_UNKNOWN.code());
 
     /**
      * 枚举里有、但<b>不算我方债</b>的码：判据上它们讲的是模组自己的事。

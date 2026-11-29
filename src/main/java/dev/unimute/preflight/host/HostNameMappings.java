@@ -191,15 +191,18 @@ public final class HostNameMappings {
             String[] parts = unindented.split("\t");
             switch (parts[0]) {
                 case "c" -> {
+                    requireColumns(parts, 2, 1 + namespaceOffset, index, line, "类行");
                     owner = parts[1];
                     targetBySource.put(parts[1], textAt(parts, 1 + namespaceOffset, index, line));
                 }
                 case "m" -> {
                     requireOwner(owner, index, line);
+                    requireColumns(parts, 3, 2 + namespaceOffset, index, line, "方法行");
                     methods.put(memberKey(owner, parts[2], parts[1]), textAt(parts, 2 + namespaceOffset, index, line));
                 }
                 case "f" -> {
                     requireOwner(owner, index, line);
+                    requireColumns(parts, 3, 2 + namespaceOffset, index, line, "字段行");
                     fields.put(memberKey(owner, parts[2], parts[1]), textAt(parts, 2 + namespaceOffset, index, line));
                 }
                 case "p" -> {
@@ -645,6 +648,26 @@ public final class HostNameMappings {
                     + line);
         }
         return type;
+    }
+
+    /**
+     * tiny v2 的列数下限检查。
+     *
+     * <p>为什么要在读列之前检查：{@code parts[2]} 在短行上直接抛 AIOOBE，而那是**我们的**崩溃，
+     * 不是「这份映射表畸形」的带码拒绝。畸形输入必须给出「第几行、期望几列、实到几列」的说明，
+     * 不许让数组越界冒到上层——它在测试里是一条红，在生产里就是 EXIT=3。
+     */
+    private static void requireColumns(
+            String[] parts, int minimum, int targetColumn, int lineIndex, String line, String kind) {
+        if (parts.length < minimum) {
+            throw new IllegalArgumentException("Tiny v2 第 " + (lineIndex + 1) + " 行是" + kind
+                    + "，期望至少 " + minimum + " 列，实到 " + parts.length + " 列: " + line);
+        }
+        if (parts.length <= targetColumn) {
+            throw new IllegalArgumentException("Tiny v2 第 " + (lineIndex + 1) + " 行是" + kind
+                    + "，缺少目标命名空间列（需要第 " + (targetColumn + 1) + " 列，实到 "
+                    + parts.length + " 列）: " + line);
+        }
     }
 
     private static String textAt(String[] parts, int column, int lineIndex, String line) {

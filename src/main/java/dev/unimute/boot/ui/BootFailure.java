@@ -95,8 +95,8 @@ public final class BootFailure {
     /** 落盘结果：两个文件各自的状态。 */
     public record Evidence(Written crash, Written report) {}
 
-    /** 失败页上的全部内容。 */
-    public record Page(String conclusion, String firstFrame, Evidence evidence) {
+    /** 失败页上的全部内容。{@code code} 单独一格：码是结论里最该先被看到的部分，不许只藏在长文里。 */
+    public record Page(String code, String conclusion, String firstFrame, Evidence evidence) {
 
         /** stdout 上的一行：证据落在哪、结论是什么，脚本按它判有没有落盘。 */
         public String statusLine() {
@@ -116,6 +116,7 @@ public final class BootFailure {
     public static Page page(Kind kind, String code, String detail, Throwable original, Path gameDirectory) {
         SplashText text = screenText();
         return new Page(
+                code,
                 conclusion(text, kind, code, detail),
                 firstFrame(original, detail),
                 write(gameDirectory, code, detail, original));

@@ -38,6 +38,10 @@ public final class SplashText {
         ZH.put("crashFile", "崩溃文件");
         ZH.put("reportFile", "报告");
         ZH.put("firstFrame", "首帧");
+        ZH.put("code", "码");
+        ZH.put("reason", "理由（读不完可滚，完整内容见崩溃文件）");
+        ZH.put("copy", "复制");
+        ZH.put("copied", "已复制");
         ZH.put("close", "关闭");
         ZH.put("unwritten", "未写出");
         ZH.put("notYet", "（尚未生成，加载未到落盘阶段）");
@@ -65,6 +69,10 @@ public final class SplashText {
         EN.put("crashFile", "crash file");
         EN.put("reportFile", "report");
         EN.put("firstFrame", "first frame");
+        EN.put("code", "code");
+        EN.put("reason", "reason (scrolls; full text is in the crash file)");
+        EN.put("copy", "copy");
+        EN.put("copied", "copied");
         EN.put("close", "close");
         EN.put("unwritten", "not written");
         EN.put("notYet", " (not generated yet: loading never reached the point that writes it)");

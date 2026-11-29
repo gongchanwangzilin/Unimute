@@ -149,3 +149,45 @@ at dev.unimute.preflight.MixinPreflight.collectUnresolvedTargets(MixinPreflight.
 - **截断描述符的崩溃已在第六轮修复**（4.3）：捕获类型放宽到 `IllegalArgumentException | IndexOutOfBoundsException`，比这更宽的 `RuntimeException` 故意不捕获——非这两类的运行时异常仍是缺陷，应当响亮地暴露。
 - **`@Inject` 的 `at` 属性不被读取**（既有能力边界，非本轮引入）：真实 Mixin 的 `@Inject` 必带 `at`，
   转换器目前只读 `method`，因此本文的生产可达性结论对「选择器形态」成立，不覆盖 `at` 语义。
+
+## 7. 降级通过（DEGRADED）与声明面对账
+
+**判据先定、条款待挂**：本节由主导者在 2026-11-29 定，替换「`unmappedDeclarations` 非空即整件拒绝」的旧口径。
+对应的条款修订（CLS-006 的收窄 + 新增降级条款）由 `主` 在 L2 转换器与 L5 阶段机落地之后挂接真执行器——
+先改条款后写代码会造出引用不存在执行器的幽灵条款，`ClauseCoverageTest` 会直接挡下。
+
+### 7.1 计分只许三栏
+
+| 栏 | 含义 | 退出码 |
+| --- | --- | --- |
+| `PASS(clean)` | 声明面与承载面对账相等，零 gap | 0 |
+| `PASS(degraded, N gaps)` | 整件可用，但有 N 条未承载声明进台账 | 0（**必须**在 stdout 打出台账） |
+| `REFUSED(code)` | 命中下面四类整件拒绝之一 | `EXIT_REFUSED` |
+
+分母固定为语料件数，**不得合成一个「通过率」**：`PASS(clean)` 与 `PASS(degraded)` 是两种可信度不同的结论。
+
+### 7.2 整件拒绝只剩四类
+
+1. **元数据缺失或不可读**：`ARTIFACT_UNREADABLE` / `MOD_METADATA_MISSING`。
+2. **入口点类不存在**：`ENTRYPOINT_CLASS_ABSENT`。
+3. **零可承载面**：一个 mixin 类都解析不到、注册与事件全不可解析、入口点全废。
+4. **安全类**：路径穿越、压缩炸弹、配额超限、畸形描述符。
+
+`UNMAPPED_DECLARATIONS` 不在其中：它退化为 `gaps` 台账里的一条记录，不再单独构成拒绝理由。
+
+### 7.3 声明面与承载面必须对账
+
+一件制品的 mixin 声明可能来自四条路径：`fabric.mod.json` 的 `mixins`、`mods.toml` 的 `[[mixins]]`、
+`META-INF/MANIFEST.MF` 的 `MixinConfigs`、嵌套 jar 内的配置。判据是：
+
+> **声明了 N 条 mixin 配置、承载到 M 个 mixin 类，则 `N - M > 0` 必须逐条进 gaps；M 为 0 而 N 大于 0
+> 时不许判 `PASS(clean)`，必须出 `MIXIN_DECLARATION_MISSING` 并判 degraded 或 refused。**
+
+没有这条对账，「声明面根本没读到」会以零声明的样子冒充干净通过——Forge 把 mixin 声明写在 manifest 里
+就是这样整批丢掉的：9 件模组、≥112 个 mixin 类，制品却报 PASS、`skipped=0`、无一条 gap。
+
+### 7.4 降级不是静默
+
+放开的是整件拒绝，不是放开可见性：每条未承载声明都要有码（`CapabilityGapCodes` 登记）、声明原文、来源位置，
+按码聚合计数，并在 stdout 的加载报告里单列 `DEGRADED` 行写明「N 条未承载，运行时可能缺 X 功能」。
+只出现在 `verbose` 里视为未报告。

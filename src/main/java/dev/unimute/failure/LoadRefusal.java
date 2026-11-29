@@ -34,6 +34,25 @@ public record LoadRefusal(
 
     private static final String EXCEPTION_CLASS_PLACEHOLDER = "运行时异常（类名已省略）";
 
+    /**
+     * JVM 自带的异常消息形态：{@code Index 1 out of bounds for length 1}、
+     * {@code String index out of range: -1}、{@code invalid distance too far back} 之类。
+     *
+     * <p>类名去掉之后，消息文本仍然是从 JVM 里抄出来的堆栈残片：它只说明「在哪里炸的」，
+     * 说明不了我们的判据，而且把 JDK 的内部用词写进了交付物。这里一律换成形态描述，
+     * 细节留在诊断输出里（stderr），不进拒绝记录。
+     */
+    private static final Pattern JVM_MESSAGE_SHAPE = Pattern.compile(
+            "(?i)(?:index\s+-?\d+\s+out\s+of\s+bounds\s+for\s+length\s+\d+"
+                    + "|string\s+index\s+out\s+of\s+range\s*:?\s*-?\d+"
+                    + "|(?:source|destination)\s+array\s+of\s+type\s+.*"
+                    + "|arraycopy:.*|negative\s+array\s+size"
+                    + "|(?:invalid|unknown)\s+(?:entry|distance|code|codes|compression|stored)\s+.*"
+                    + "|unexpected\s+end\s+of\s+(?:ZIP|ZLIB|stream|file).*"
+                    + "|invalid\s+or\s+corrupt\s+jarfile.*)");
+
+    private static final String JVM_MESSAGE_PLACEHOLDER = "字节码或压缩流形态非法（细节见诊断输出）";
+
     public LoadRefusal {
         code = requireText(code, "code");
         subject = requireText(subject, "subject");
@@ -70,6 +89,7 @@ public record LoadRefusal(
      */
     private static String normalizeDetail(String detail) {
         String sanitized = EXCEPTION_CLASS_NAME.matcher(detail).replaceAll(EXCEPTION_CLASS_PLACEHOLDER);
+        sanitized = JVM_MESSAGE_SHAPE.matcher(sanitized).replaceAll(JVM_MESSAGE_PLACEHOLDER);
         if (sanitized.length() <= MAX_DETAIL_CHARS) {
             return sanitized;
         }

@@ -25,7 +25,14 @@ class CapabilityGapCodesTest {
             "MIXIN_TARGET_MEMBER_UNRESOLVED",
             "MIXIN_TARGET_INHERITED_UNSUPPORTED",
             "SOURCE_LOADER_UNSUPPORTED",
-            "ENTRYPOINT_ARGUMENT_UNSUPPORTED");
+            "ENTRYPOINT_ARGUMENT_UNSUPPORTED",
+            "MIXIN_INJECTOR_UNSUPPORTED",
+            "ACCESS_WIDENER_UNSUPPORTED",
+            "MIXIN_PLUGIN_UNSUPPORTED",
+            "NESTED_JAR_UNSUPPORTED",
+            "LANGUAGE_ADAPTER_UNSUPPORTED",
+            "ACCESS_TRANSFORMER_UNSUPPORTED",
+            "MIXIN_DECLARATION_MISSING");
 
     @Test
     void registeredSetMatchesDeclaredCodesExactly() {
@@ -50,7 +57,14 @@ class CapabilityGapCodesTest {
             assertTrue(
                     code.startsWith("MIXIN_TARGET_")
                             || code.equals("SOURCE_LOADER_UNSUPPORTED")
-                            || code.equals("ENTRYPOINT_ARGUMENT_UNSUPPORTED"),
+                            || code.equals("ENTRYPOINT_ARGUMENT_UNSUPPORTED")
+                            || code.equals("MIXIN_INJECTOR_UNSUPPORTED")
+                            || code.equals("ACCESS_WIDENER_UNSUPPORTED")
+                            || code.equals("MIXIN_PLUGIN_UNSUPPORTED")
+                            || code.equals("NESTED_JAR_UNSUPPORTED")
+                            || code.equals("LANGUAGE_ADAPTER_UNSUPPORTED")
+                            || code.equals("ACCESS_TRANSFORMER_UNSUPPORTED")
+                            || code.equals("MIXIN_DECLARATION_MISSING"),
                     "缺口码必须属于已声明的缺口家族: " + code);
         }
         assertEquals(

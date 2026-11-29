@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.97",
+  "frozenVersion" : "1.2.99",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "契约冻结重算：合入 L3 的 fromMappings 收口，新增用例文件 src/test/java/dev/unimute/ir/CarriedDeclarationsRoundTripTest.java，新增 1 变更 0 移除 0，涉及 CLS-016",
-    "added" : [ "src/test/java/dev/unimute/ir/CarriedDeclarationsRoundTripTest.java" ],
-    "changed" : [ ],
+    "reason" : "契约冻结重算：登记 MOD_ARCHIVE_UNREADABLE 并把新缺口码纳入家族断言，新增 0 变更 1 移除 0——src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java，涉及 CLS-005",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（f9ea8424134dd1fbff34e64fa155c39509b98b1d245a898b90a41e1a04b1ebde → 4dac39da2b20625e7665cb2ad90a52ad3ee0c5cc9e10b3a3a2f787b5d8e61aa2）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -398,6 +398,16 @@
     "added" : [ "src/test/java/dev/unimute/ir/CarriedDeclarationsRoundTripTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
+  }, {
+    "reason" : "契约冻结重算：新增 2 变更 2 移除 0——src/test/java/dev/unimute/inject/OverridingDeclarerAccessTest.java、src/test/java/dev/unimute/preflight/MixinRequiredTargetAttributionTest.java、src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java，涉及 CLS-005",
+    "added" : [ "src/test/java/dev/unimute/inject/OverridingDeclarerAccessTest.java", "src/test/java/dev/unimute/preflight/MixinRequiredTargetAttributionTest.java" ],
+    "changed" : [ "build.gradle（0ae3208fcf18685828f08bd1ee3350de20b774b13f13b687986e05b3a21dfa31 → 20109d4fb05b6388d546bb0a4d4a42aef39a846e5bc8f3a2e2ce9b16cf2371e6）", "src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java（1dfd36c620314bc385c6cf908ef09e9d2d3d5d15cde6723261847ac0bf8954da → 986394236a985f95b92515cfd2b4b405276db2ce774ab614161cd5691aeb3617）" ],
+    "removed" : [ ]
+  }, {
+    "reason" : "契约冻结重算：登记 MOD_ARCHIVE_UNREADABLE 并把新缺口码纳入家族断言，新增 0 变更 1 移除 0——src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java，涉及 CLS-005",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（f9ea8424134dd1fbff34e64fa155c39509b98b1d245a898b90a41e1a04b1ebde → 4dac39da2b20625e7665cb2ad90a52ad3ee0c5cc9e10b3a3a2f787b5d8e61aa2）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -516,6 +526,7 @@
     "src/test/java/dev/unimute/inject/InjectionPlanParserTest.java" : [ "accessorGetterProducesFieldPlan", "accessorHandlerShapeThatIsNeitherGetterNorSetterIsRejected", "accessorWithoutExplicitFieldNameIsRejected", "classWithoutMixinAnnotationIsRejected", "declarationAnnotationIsNotTreatedAsInjection", "injectAtShiftIsRejectedInsteadOfIgnored", "injectHeadProducesPlanWithTargetMethodDescriptorAndAt", "injectKnownButUnsupportedAtKindIsRejected", "injectRemapElementIsInert", "injectSelectorWithoutDescriptorIsRejected", "injectSliceIsCarriedIntoThePlan", "injectTargetClassAbsentIsRejected", "injectTargetMethodAbsentIsRejected", "injectUnknownAtLiteralIsRejected", "injectWithoutAtDefaultsToHead", "injectWithoutSliceCarriesNoWindow", "mixinWithoutTargetsIsRejected", "modifyArgIndexElementIsRejected", "modifyArgInvokeKeepsAtOrdinal", "modifyVariableIndexSelectorIsRejected", "modifyVariableStoreProducesPlan", "oneRejectedHandlerDiscardsEveryPlanOfTheClass", "overwriteTargetMethodAbsentIsRejected", "overwriteUsesHandlerMethodAsTarget", "plansAreSortedByTargetClassRegardlessOfDeclarationOrder", "redirectInvokeProducesPlanWithAtTarget", "redirectInvokeWithoutTargetIsRejected", "sliceEndpointWithUnknownKindIsRejected", "unmappedMethodAnnotationIsRejected" ],
     "src/test/java/dev/unimute/inject/MixinFixture.java" : [ "write", "writeEndpoint", "writeMethod", "writeMixin" ],
     "src/test/java/dev/unimute/inject/OptionalTargetSkipTest.java" : [ "modOwnClassIsInjectedAndTaggedMod", "nonPseudoMixinStillRefusesAnAbsentTarget", "platformTargetIsSkippedNotRefused", "pseudoMixinSkipsAnAbsentTargetInsteadOfRefusingIt", "visitEnd" ],
+    "src/test/java/dev/unimute/inject/OverridingDeclarerAccessTest.java" : [ "exactNameOnTheRequestedClassWinsEvenWhenThatMemberIsPrivateAndSynthetic", "overrideLookupOnTheFallbackPathPicksThePublicImplementation", "overrideLookupRefusesWhenTheDescriptorCarriesOnlyPrivateSyntheticHelpers" ],
     "src/test/java/dev/unimute/inject/SliceEndpointRefusalTest.java" : [ "recognizedEndpointStillLandsSoTheGuardIsNotOverRefusing", "storeEndpointIsRefusedWithItsOwnCodeInsteadOfWideningToTheWholeMethod" ],
     "src/test/java/dev/unimute/inject/arg/ArgFixture.java" : [ "finish", "writeAt" ],
     "src/test/java/dev/unimute/inject/arg/ModifyArgTest.java" : [ "automaticModeRefusesWhenTwoArgumentsShareTheHandlerType", "explicitIndexPinsTheArgumentAndTheInvocationInstruction", "indexBeyondTheInvocationArgumentsIsRefused", "indexWithTheWrongHandlerTypeIsRefused", "invocationWithoutArgumentsIsRefused", "missingIndexUsesMixinsAutomaticModeAndFindsTheUniqueSameTypedArgument", "nonInvokeInjectionPointIsRefusedBecauseThereIsNoArgumentToRewrite", "targetWithoutDescriptorIsRefusedInsteadOfMatchingByName" ],
@@ -536,6 +547,7 @@
     "src/test/java/dev/unimute/preflight/MixinClassSideTest.java" : [ "bothSidedClassesStayOnBothHosts", "clientOnlyClassCannotCauseAnExclusiveConflictOnAServerHost", "clientOnlyClassIsSkippedOnAServerHostBeforeTargetResolution", "onlyTheInapplicableClassIsSkippedWhenAConfigMixesSides", "serverOnlyClassIsSkippedOnAClientHost" ],
     "src/test/java/dev/unimute/preflight/MixinPreflightTest.java" : [ "acceptedPlanIsDeterministicAndComplete", "allRefusalsAreReportedNotJustTheFirst", "eachModAlonePassesButTogetherConflict", "missingInjectionTargetRefusesLoadAsLoaderDefect", "nonExclusiveStrategiesDoNotConflict", "oneModOverwritingAndInjectingTheSameTargetIsNotAConflict", "optionalMixinsMissingTargetPassAndAreRecordedInThePlan" ],
     "src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java" : [ "absentClassReportsClassUnresolved", "assertRequiredCode", "constructorReportsScopeUnsupported", "entry", "memberDeclaredByDirectParentIsResolvedNotRefused", "memberWithoutDescriptorReportsMalformed", "missingMemberOnlyReportedAfterFullChainIsExplored", "parentIndexedButUpperLevelUnsampledReportsInheritedUnsupported", "parentOutsideIndexReportsInheritedUnsupported", "sameNameDifferentDescriptorReportsSignatureMismatch" ],
+    "src/test/java/dev/unimute/preflight/MixinRequiredTargetAttributionTest.java" : [ "completeIndexBlamesTheMod", "entry", "incompleteIndexKeepsTheBlameOnUs", "libraryJarCount" ],
     "src/test/java/dev/unimute/preflight/ProductionPathCodesTest.java" : [ "assertRequired", "constructorSelectorReachesScopeUnsupportedThroughThePipeline", "malformedSelectorWithParenthesisReachesMalformedThroughThePipeline", "productionRefusalsOfRequiredTargetsLandInTheModDefectBucket", "selectorWithoutParenthesisIsInterceptedBeforePreflight", "staticInitializerSelectorReachesScopeUnsupportedThroughThePipeline", "truncatedDescriptorIsRefusedWithMalformedCode" ],
     "src/test/java/dev/unimute/preflight/SideCompatibilityTest.java" : [ "clientModLoadsOnTheIntegratedHostAndKeepsItsSideInThePlan", "compatibilityOnlyCaresAboutTheDeclaredSidesNotAboutWhichClassesExist", "serverOnlyModIsSkippedWithEvidenceInsteadOfRefusedOnAClientOnlyHost", "sideIncompatibleClaimsAreSkippedBeforeTargetResolution", "sideIncompatibleClaimsCannotCauseAConflict" ],
     "src/test/java/dev/unimute/preflight/SlotClaimDeclaredByTest.java" : [ "blankDeclaredByIsRejectedInsteadOfSilentlyDegradingTheKey", "twoMixinsOfTheSameModDeclaringOneMemberCarryDifferentDeclaredBy" ],
@@ -569,7 +581,7 @@
   },
   "files" : [ {
     "path" : "build.gradle",
-    "sha256" : "0ae3208fcf18685828f08bd1ee3350de20b774b13f13b687986e05b3a21dfa31"
+    "sha256" : "20109d4fb05b6388d546bb0a4d4a42aef39a846e5bc8f3a2e2ce9b16cf2371e6"
   }, {
     "path" : "contracts/clauses.json",
     "sha256" : "c54dddea6782ec0ac84d2a66120aa6f0162341f2bc8520cb1bd5a1fca9b2a43a"
@@ -941,7 +953,7 @@
     "sha256" : "070ffde547ee14da24c1c095baa891d7f458171623df3f718f6bbf5f9f058f95"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java",
-    "sha256" : "f9ea8424134dd1fbff34e64fa155c39509b98b1d245a898b90a41e1a04b1ebde"
+    "sha256" : "4dac39da2b20625e7665cb2ad90a52ad3ee0c5cc9e10b3a3a2f787b5d8e61aa2"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapTest.java",
     "sha256" : "858268e62461b5474e1603628bb41c4ac02024b7f5f0555e6932f252d4461661"
@@ -1063,6 +1075,9 @@
     "path" : "src/test/java/dev/unimute/inject/OptionalTargetSkipTest.java",
     "sha256" : "6bf1a255ceb3befe1cd2f29fd5d8601a2e6e6423dacf0ca270da739512e9e5c0"
   }, {
+    "path" : "src/test/java/dev/unimute/inject/OverridingDeclarerAccessTest.java",
+    "sha256" : "039a9e0d5a76257933b09f47214ebbe7e35f94785336f9df9b93b9504868a62c"
+  }, {
     "path" : "src/test/java/dev/unimute/inject/SliceEndpointRefusalTest.java",
     "sha256" : "2f4549238f5d3a6bfe76dd4705ad2d2302ee7019667d7a0ef5540e5dee2d0abd"
   }, {
@@ -1121,7 +1136,10 @@
     "sha256" : "a035151e386791268d19ec329baa7252da16a7732049f4fe920cb40aae31f74b"
   }, {
     "path" : "src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java",
-    "sha256" : "1dfd36c620314bc385c6cf908ef09e9d2d3d5d15cde6723261847ac0bf8954da"
+    "sha256" : "986394236a985f95b92515cfd2b4b405276db2ce774ab614161cd5691aeb3617"
+  }, {
+    "path" : "src/test/java/dev/unimute/preflight/MixinRequiredTargetAttributionTest.java",
+    "sha256" : "8ee9602a8e116e506fa6ad586a0bb76df0291853972571e068ee5eb08d38b4d4"
   }, {
     "path" : "src/test/java/dev/unimute/preflight/ProductionPathCodesTest.java",
     "sha256" : "f4fb49e6b8442e8850d91c930c8e02547af964c5f33cf282b5d99e0a44f96004"

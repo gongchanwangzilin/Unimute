@@ -66,14 +66,20 @@ public enum TransformRejectionCode {
     /** {@code ordinal} 超出实际命中数。 */
     ORDINAL_OUT_OF_RANGE,
 
+    /**
+     * 改写后的字节码没过 ASM 的分析式校验器：栈形状、局部变量槽或帧与改写后的指令不符。
+     *
+     * <p>这是<b>能力缺口</b>而不是模组的问题：模组的注解读懂了、注入点也找到了，是我们写出的字节码不对。
+     * 这类错误若交给 JVM，报的是 {@code VerifyError}，而首帧指向模组的处理器或我们合成的成员，看日志的人
+     * 分不清是谁的错；带码拒绝之后玩家知道自己少了一个功能、也知道是谁的债。
+     */
+    INJECT_OUTPUT_BYTECODE_INVALID,
+
     /** 处理器的形参捕获与目标方法形参对不上：Mixin 要求捕获时形参逐位相等。 */
     INJECT_HANDLER_PARAMETERS_MISMATCH,
 
     /** 形参捕获的槽在注入点之前被别的指令覆盖过：那一刻槽里已经不是形参了，读出来是错值。 */
     INJECT_CAPTURE_SLOT_REWRITTEN,
-
-    /** 形参捕获落在 INVOKE 等非入口注入点上，且该槽在此之前被覆盖过（历史码，保留给旧记录引用）。 */
-    INJECT_CAPTURE_AT_NON_ENTRY_UNSUPPORTED,
 
     /** 处理器表里没有这个 Mixin 类，或它的字节码读不了。 */
     HANDLER_OWNER_UNAVAILABLE,
@@ -125,14 +131,13 @@ public enum TransformRejectionCode {
     REDIRECT_EXPECT_MISMATCH,
 
     /**
-     * {@code @Redirect} 处理器的形参比被替换指令要求的<b>多出尾部若干位</b>：那是上游 Mixin 的
-     * {@code @Local} / {@code @Local(argsOnly = true)} 捕获位，不是模组把描述符写错了。
+     * {@code @Redirect} 处理器多出的形参与目标方法形参对不上：上游约定是「多出的形参按顺序逐个接收目标方法的
+     * 形参」，所以数量超出、类型不符、需要类型转换（{@code @Coerce}）都属于这一类。
      *
-     * <p>与 {@link #REDIRECT_HANDLER_DESCRIPTOR_MISMATCH} 分开的理由是「下一步该改谁」不同：描述符不符是
-     * 模组侧的事，捕获位是我们还没实现的变换能力（读局部变量槽并按声明位次压栈）。同一句话两种成因，
-     * 下一个人就得把模组和加载器各查一遍。
+     * <p>与 {@link #REDIRECT_HANDLER_DESCRIPTOR_MISMATCH} 分开的理由是「下一步该改谁」不同：描述符不符说的是
+     * 被替换调用那几位，捕获位不符说的是目标方法的形参全表，拒绝理由必须写清是第几位、期望什么、实际什么。
      */
-    REDIRECT_HANDLER_CAPTURE_UNSUPPORTED,
+    REDIRECT_HANDLER_CAPTURE_MISMATCH,
 
     /** {@code @ModifyArg}/{@code @ModifyVariable} 已定位到的注入点里，有指令在写入时对不上（序号越界或种类不符）。 */
     ARG_POINT_UNMATCHED,
@@ -157,9 +162,6 @@ public enum TransformRejectionCode {
 
     /** Mixin 类字节码读不了，合入无从谈起。 */
     MERGE_MIXIN_UNREADABLE,
-
-    /** 要合入的成员与宿主已有成员同名同描述符，且没有 {@code @Unique} 允许改名。 */
-    MERGE_MEMBER_CONFLICT,
 
     /** {@code @Shadow} 声明的成员在宿主里不存在：合入后这条引用会指向不存在的成员。 */
     MERGE_SHADOW_MEMBER_ABSENT,

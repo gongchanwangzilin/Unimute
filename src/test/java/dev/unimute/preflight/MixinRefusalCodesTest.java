@@ -52,7 +52,8 @@ class MixinRefusalCodesTest {
     void memberWithoutDescriptorReportsMalformed(@TempDir Path temp) throws IOException {
         LoadRefusal refusal = singleRefusal(temp, PLAIN, "tick");
 
-        assertRequiredCode(refusal, "MIXIN_TARGET_MEMBER_MALFORMED");
+        // 仍期望 MALFORMED：成员串缺描述符是可诊断的形态，折成 MEMBER_UNRESOLVED 会丢掉这条诊断。
+        assertRequiredCode(refusal, "MIXIN_TARGET_MEMBER_MALFORMED", FailureKind.MOD_DEFECT);
         assertTrue(refusal.detail().contains("不是合法的 name+descriptor"));
     }
 
@@ -60,7 +61,8 @@ class MixinRefusalCodesTest {
     void constructorReportsScopeUnsupported(@TempDir Path temp) throws IOException {
         LoadRefusal refusal = singleRefusal(temp, PLAIN, "<init>()V");
 
-        assertRequiredCode(refusal, "MIXIN_TARGET_SCOPE_UNSUPPORTED");
+        // 仍期望 SCOPE_UNSUPPORTED：构造器目标的范围限制是可诊断的形态，同上不该被折。
+        assertRequiredCode(refusal, "MIXIN_TARGET_SCOPE_UNSUPPORTED", FailureKind.MOD_DEFECT);
         assertTrue(refusal.detail().contains("构造函数"));
     }
 
@@ -68,7 +70,8 @@ class MixinRefusalCodesTest {
     void absentClassReportsClassUnresolved(@TempDir Path temp) throws IOException {
         LoadRefusal refusal = singleRefusal(temp, ABSENT, TICK);
 
-        assertRequiredCode(refusal, "MIXIN_TARGET_CLASS_UNRESOLVED");
+        // 索引里没有这个类，我们证明不了「它不存在」→ 归我方（NOT_PROVEN_ABSENT），不是模组缺陷。
+        assertRequiredCode(refusal, "MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT", FailureKind.LOADER_DEFECT);
         assertTrue(refusal.detail().contains(ABSENT));
     }
 
@@ -76,7 +79,8 @@ class MixinRefusalCodesTest {
     void sameNameDifferentDescriptorReportsSignatureMismatch(@TempDir Path temp) throws IOException {
         LoadRefusal refusal = singleRefusal(temp, SIG, "tick(I)V");
 
-        assertRequiredCode(refusal, "MIXIN_TARGET_SIGNATURE_MISMATCH");
+        // 我们看到了这个类、也看到了同名成员，只有描述符不一致 → 视野完整，归模组缺陷。
+        assertRequiredCode(refusal, "MIXIN_TARGET_SIGNATURE_MISMATCH", FailureKind.MOD_DEFECT);
         assertTrue(refusal.detail().contains("tick()V"), "detail 必须列出同名候选");
         assertTrue(refusal.detail().contains("tick(J)V"), "detail 必须列出同名候选");
         assertTrue(refusal.detail().contains("描述符不一致"));
@@ -86,7 +90,8 @@ class MixinRefusalCodesTest {
     void missingMemberOnlyReportedAfterFullChainIsExplored(@TempDir Path temp) throws IOException {
         LoadRefusal refusal = singleRefusal(temp, PLAIN, TICK);
 
-        assertRequiredCode(refusal, "MIXIN_TARGET_MEMBER_UNRESOLVED");
+        // 整条继承链都探过仍没有 → 我们的索引覆盖不足，归我方。
+        assertRequiredCode(refusal, "MIXIN_TARGET_MEMBER_UNRESOLVED", FailureKind.LOADER_DEFECT);
         assertTrue(refusal.detail().contains("继承链已完整探查"));
         assertTrue(refusal.detail().contains("jump()V"), "detail 保留该类真实声明的方法");
     }
@@ -95,7 +100,8 @@ class MixinRefusalCodesTest {
     void parentOutsideIndexReportsInheritedUnsupported(@TempDir Path temp) throws IOException {
         LoadRefusal refusal = singleRefusal(temp, ORPHAN, TICK);
 
-        assertRequiredCode(refusal, "MIXIN_TARGET_INHERITED_UNSUPPORTED");
+        // 父类在索引里、更高层没采样 → 继承链推断不了，归我方。
+        assertRequiredCode(refusal, "MIXIN_TARGET_INHERITED_UNSUPPORTED", FailureKind.LOADER_DEFECT);
         assertTrue(refusal.detail().contains(MISSING), "detail 必须写出不在索引内的父类名");
         // 断言从「写了一句能力边界」换成「写出了断在哪个类型上」：继承推断现在走完整条链，
         // 一句概括不再说明问题在哪，能复查的是断点。码与 MISSING 的断言一条不动。
@@ -106,7 +112,8 @@ class MixinRefusalCodesTest {
     void parentIndexedButUpperLevelUnsampledReportsInheritedUnsupported(@TempDir Path temp) throws IOException {
         LoadRefusal refusal = singleRefusal(temp, GRANDCHILD, TICK);
 
-        assertRequiredCode(refusal, "MIXIN_TARGET_INHERITED_UNSUPPORTED");
+        // 父类根本不在索引里 → 同上，归我方。
+        assertRequiredCode(refusal, "MIXIN_TARGET_INHERITED_UNSUPPORTED", FailureKind.LOADER_DEFECT);
         assertTrue(refusal.detail().contains(MID), "detail 必须写出已索引却未声明该成员的父类名");
         assertTrue(refusal.detail().contains("断在"), "detail 必须写出继承链断在哪个类型上");
     }
@@ -146,15 +153,26 @@ class MixinRefusalCodesTest {
         return refusal;
     }
 
-    /** required=true 时统一按模组缺陷拒绝，具体解析码必须保留在 detail 里，不得被压平。 */
-    private static void assertRequiredCode(LoadRefusal refusal, String specificCode) {
-        assertEquals("MIXIN_REQUIRED_TARGET_UNRESOLVED", refusal.code());
-        assertEquals(FailureKind.MOD_DEFECT, refusal.kind());
+    /**
+     * 具体解析码必须**直接成为拒绝码**，不得折成伞码，也不得被压平进 detail。
+     *
+     * <p>2026-11-29 改：旧断言期望「伞码 {@code MIXIN_REQUIRED_TARGET_UNRESOLVED} + 具体码藏在 detail」，
+     * 那等于把能力缺口和模组缺陷并成同一个码——报表按码聚合时，「我们没做到」会被写成「模组的缺陷」。
+     * 现在逐件断言**承载那个形态的内层码**，以及它自己的归因类别。
+     */
+    private static void assertRequiredCode(LoadRefusal refusal, String specificCode, FailureKind expectedKind) {
+        assertEquals(specificCode, refusal.code());
+        assertEquals(expectedKind, refusal.kind());
         assertTrue(refusal.detail().contains(specificCode), "detail 必须保留具体解析码: " + specificCode);
         assertTrue(
                 CapabilityGapCodes.isCapabilityGap(specificCode),
                 "具体解析码仍登记在能力缺口码表里，便于审计解析失败形态: " + specificCode);
-        assertInstanceOf(Attribution.SingleModArtifact.class, refusal.attribution());
+        // 归因形态必须与类别一致：归我方即 LoaderInternal，归模组即单制品。
+        Class<?> expectedAttribution = expectedKind == FailureKind.LOADER_DEFECT
+                ? Attribution.LoaderInternal.class
+                : Attribution.SingleModArtifact.class;
+        assertTrue(expectedAttribution.isInstance(refusal.attribution()),
+                () -> "归因形态与类别不一致：kind=" + refusal.kind() + " attribution=" + refusal.attribution());
     }
 
     private static UmIr.Mod mod(String targetClass, String member) {

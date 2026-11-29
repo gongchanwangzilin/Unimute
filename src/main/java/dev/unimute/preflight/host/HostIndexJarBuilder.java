@@ -58,6 +58,7 @@ public final class HostIndexJarBuilder {
     private static final String JAR_SUFFIX = ".jar";
     private static final String JAR_METADATA_PREFIX = "META-INF/";
     private static final String PROVENANCE_ENTRY = "META-INF/unimute-host-index.properties";
+
     /** provenance 必须齐全的项。少了一项，消费方分辨不出「接口本来没字段」与「我们写漏了」。 */
     private static final List<String> PROVENANCE_KEYS = List.of(
             "source.classes",
@@ -219,18 +220,19 @@ public final class HostIndexJarBuilder {
     }
 
     /**
-     * 读产物的 provenance，核对「这份产物能不能被消费」：五项必须齐全，且生成器指纹必须与当前生成器一致。
+     * 读一份 jar 自称的 provenance：**没有清单就是空**，不抛。
      *
-     * <p>按内容寻址命名时文件名已经钉住内容，这一步是给**没有按内容命名**的旧产物兜底：
-     * 指纹不匹配说明它是别的生成器版本产出的，拿它当基准得出的结论会集体指向模组。
+     * <p>与 {@link #verifyProvenance} 的分工：这个方法只回答「它有没有自称是我们的索引、自称的内容是什么」，
+     * 判定留给调用方。两种「没有」必须分开——「这个 jar 根本没清单」（原始客户端 jar，合法建源）与
+     * 「有清单但对不上」（拿过期索引当基准）是两件完全不同的事，混在一个空值里就再也分不出来了。
      */
-    public static Map<String, String> verifyProvenance(Path jar) throws IOException {
+    public static java.util.Optional<Map<String, String>> provenanceIfPresent(Path jar) throws IOException {
         Path file = requireFile(jar, "jar");
         Map<String, String> properties = new LinkedHashMap<>();
         try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(file.toFile())) {
             ZipEntry entry = zip.getEntry(PROVENANCE_ENTRY);
             if (entry == null) {
-                throw new IllegalStateException("索引 jar 里没有 " + PROVENANCE_ENTRY + "，无法自证来源: " + file);
+                return java.util.Optional.empty();
             }
             try (InputStream raw = zip.getInputStream(entry)) {
                 for (String line : new String(raw.readAllBytes(), StandardCharsets.UTF_8).split("\n")) {
@@ -243,6 +245,20 @@ public final class HostIndexJarBuilder {
                 }
             }
         }
+        return java.util.Optional.of(Map.copyOf(properties));
+    }
+
+    /**
+     * 读产物的 provenance，核对「这份产物能不能被消费」：五项必须齐全，且生成器指纹必须与当前生成器一致。
+     *
+     * <p>按内容寻址命名时文件名已经钉住内容，这一步是给**没有按内容命名**的旧产物兜底：
+     * 指纹不匹配说明它是别的生成器版本产出的，拿它当基准得出的结论会集体指向模组。
+     */
+    public static Map<String, String> verifyProvenance(Path jar) throws IOException {
+        Path file = requireFile(jar, "jar");
+        Map<String, String> properties = provenanceIfPresent(file)
+                .orElseThrow(() -> new IllegalStateException(
+                        "索引 jar 里没有 " + PROVENANCE_ENTRY + "，无法自证来源: " + file));
         for (String key : PROVENANCE_KEYS) {
             if (!properties.containsKey(key)) {
                 throw new IllegalStateException(
@@ -258,7 +274,7 @@ public final class HostIndexJarBuilder {
         return Map.copyOf(properties);
     }
 
-    /** provenance 的三态结论：齐全且由当前生成器产出 / 根本没有或七项不全 / 由别的生成器产出。 */
+    /** provenance 的三态结论：齐全且由当前生成器产出 / 根本没有清单 / 有清单却证明不了是哪一版。 */
     public enum ProvenanceState {
         PRESENT("present"),
         ABSENT("none"),
@@ -277,34 +293,23 @@ public final class HostIndexJarBuilder {
     }
 
     /**
-     * 这份 jar 的 provenance 处于哪一态：只有 {@link ProvenanceState#PRESENT} 才允许自称「来源齐全」。
+     * 这份 jar 的 provenance 处于哪一态。<b>全仓只此一份判断</b>，消费方（注册表、{@code --alias} 刷新）都按它说。
      *
-     * <p>与 {@link #verifyProvenance} 共用同一份必填项清单（{@link #PROVENANCE_KEYS}）：后者缺席即抛、供消费方拦截，
-     * 前者答「有没有」，供归因那一行印 {@code provenance=…}。第三态单独存在，是因为
-     * <b>「由别的生成器产出」与「没有 provenance」不能混成一句</b>——前者说明手里这份是过期索引，
-     * 拿它当基准会得出「模组声明不存在」的假缺口。
+     * <p>与 {@link #verifyProvenance} 共用同一份解析（{@link #provenanceIfPresent}）与同一份必填清单
+     * （{@link #PROVENANCE_KEYS}）：一个答「能不能消费」，一个答「处于哪一态」，判据不许分成两套。
+     *
+     * <p><b>有清单却缺必填项，归 {@link ProvenanceState#FOREIGN} 而不是 {@code ABSENT}</b>：
+     * 那份 jar 自称是我们的产物，只是证明不了是哪一版生成的。把它印成 {@code none}，等于把「过期索引」
+     * 藏进一行看起来正常的归因里——而「过期索引 + 我们的判据」得出的结论会集体指向模组。
      */
     public static ProvenanceState provenanceState(Path jar) throws IOException {
-        Path file = requireFile(jar, "jar");
-        Map<String, String> properties = new LinkedHashMap<>();
-        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(file.toFile())) {
-            ZipEntry entry = zip.getEntry(PROVENANCE_ENTRY);
-            if (entry == null) {
-                return ProvenanceState.ABSENT;
-            }
-            try (InputStream raw = zip.getInputStream(entry)) {
-                for (String line : new String(raw.readAllBytes(), StandardCharsets.UTF_8).split("\n")) {
-                    String text = line.trim();
-                    if (text.isEmpty() || text.startsWith("#") || !text.contains("=")) {
-                        continue;
-                    }
-                    int eq = text.indexOf('=');
-                    properties.put(text.substring(0, eq), text.substring(eq + 1));
-                }
-            }
-        }
-        if (!properties.keySet().containsAll(PROVENANCE_KEYS)) {
+        java.util.Optional<Map<String, String>> claimed = provenanceIfPresent(requireFile(jar, "jar"));
+        if (claimed.isEmpty()) {
             return ProvenanceState.ABSENT;
+        }
+        Map<String, String> properties = claimed.get();
+        if (!properties.keySet().containsAll(PROVENANCE_KEYS)) {
+            return ProvenanceState.FOREIGN;
         }
         return generatorFingerprint().equals(properties.get("generator.class.sha256"))
                 ? ProvenanceState.PRESENT

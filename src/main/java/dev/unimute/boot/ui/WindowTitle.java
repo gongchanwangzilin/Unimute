@@ -52,6 +52,24 @@ public final class WindowTitle {
     /** 宿主可以直接告诉我们主类名，免得 boot 侧把命名空间假设写死第二遍。 */
     private static final String CLIENT_MAIN_PROPERTY = "unimute.gameMainClass";
 
+    /**
+     * 成员名同样是分命名空间的：类名换成 {@code class_310} 之后，方法名若还写 mojmap 的
+     * {@code getInstance}，就只是把同一个错换了一层（实测 {@code 方法不存在: class_310#getInstance}）。
+     *
+     * <p>intermediary 那一名都从真制品里读出来，不是猜的——`host-jar/1.20.1-47.4.28-intermediary-*.jar`：
+     * <ul>
+     *   <li>{@code class_310.method_1551()Lnet/minecraft/class_310;} → {@code getInstance()}</li>
+     *   <li>{@code class_310.method_22683()Lnet/minecraft/class_1041;} → {@code getWindow()}</li>
+     *   <li>{@code class_1041.method_4490()J} → {@code getHandle()}</li>
+     * </ul>
+     * 没有出处的一律不写进来：{@code execute(Runnable)} 与 {@code getTitle()} 在这个索引里找不到对应项，
+     * 就只留 mojmap 名，取不到时按缺席记账（不是猜一个随便的名字）。
+     */
+    private static final List<String> GET_INSTANCE = List.of("getInstance", "method_1551");
+    private static final List<String> GET_WINDOW = List.of("getWindow", "method_22683");
+    private static final List<String> GET_HANDLE = List.of("getHandle", "method_4490");
+    private static final List<String> GET_TITLE = List.of("getTitle");
+
     private static final String GLFW = "org.lwjgl.glfw.GLFW";
 
     /**
@@ -183,10 +201,10 @@ public final class WindowTitle {
         // 三步取证（客户端实例 → Window → GLFW 句柄）串成一条链：任一格没取到就是「窗口还没出现」。
         // 用 flatMap 表达，而不是三个「守卫 + return 0」——后者在静态检查里与静默放弃长得一样，
         // 读的人分不清「窗口还没出现」与「我们取不到」。
-        Optional<Object> client = invokeStatic(MINECRAFT, "getInstance");
+        Optional<Object> client = invokeStaticAny(MINECRAFT, GET_INSTANCE);
         Optional<Long> handle = client
-                .flatMap(instance -> invoke(instance, "getWindow"))
-                .flatMap(window -> invoke(window, "getHandle"))
+                .flatMap(instance -> invokeAny(instance, GET_WINDOW))
+                .flatMap(window -> invokeAny(window, GET_HANDLE))
                 .flatMap(WindowTitle::asLong);
         return handle
                 .map(windowHandle -> scheduleOnMainThread(client.get(), windowHandle, brand, out))
@@ -249,9 +267,9 @@ public final class WindowTitle {
 
     /** 本进程里游戏窗口当前标题（自检与验收用；拿不到就返回空列表，不猜）。 */
     static List<String> titlesOfOwnWindows() {
-        Optional<Object> client = invokeStatic(MINECRAFT, "getInstance");
-        Optional<Object> window = client.flatMap(value -> invoke(value, "getWindow"));
-        Optional<String> title = window.flatMap(value -> invoke(value, "getTitle")).flatMap(value -> value
+        Optional<Object> client = invokeStaticAny(MINECRAFT, GET_INSTANCE);
+        Optional<Object> window = client.flatMap(value -> invokeAny(value, GET_WINDOW));
+        Optional<String> title = window.flatMap(value -> invokeAny(value, GET_TITLE)).flatMap(value -> value
                 instanceof String text ? Optional.of(text) : Optional.empty());
         return title.map(List::of).orElseGet(List::of);
     }
@@ -272,13 +290,29 @@ public final class WindowTitle {
     }
 
     private static Optional<Method> findMethod(Class<?> owner, String name, Class<?>... parameters) {
-        try {
-            return Optional.of(owner.getMethod(name, parameters));
-        } catch (NoSuchMethodException absent) {
+        Optional<Method> found = findMethodQuietly(owner, name, parameters);
+        if (found.isEmpty()) {
             reportDefect(SINK_OUT, CapabilityGapCodes.Code.UI_BRAND_TITLE_FAILED.code(), "windowHandle=-",
                     "方法不存在: " + owner.getName() + "#" + name);
-            return Optional.empty();
         }
+        return found;
+    }
+
+    /**
+     * 只查不报：候选名列表逐名试探时用这个。
+     *
+     * <p>逐名试探里一个名字落空是**常态**（mojmap 名在 intermediary 运行期必然落空），每次都记一行，
+     * 120 轮重试就会把真信号埋掉——与上半段那条日志策略同一个理由。缺席由调用方按「试过哪些名字」
+     * 一次说清。
+     */
+    private static Optional<Method> findMethodQuietly(Class<?> owner, String name, Class<?>... parameters) {
+        // 用快照遍历而不是 getMethod + catch：反射的「找不到」是常态（候选名里必然有一半落空），
+        // 拿异常当判据会让每个落空都写进 catch，而 catch 里返回默认值正是闸门拦的那种「静默降级」。
+        // getMethods() 与 getMethod 的口径一致：都只含 public，且含继承来的成员。
+        return java.util.Arrays.stream(owner.getMethods())
+                .filter(method -> method.getName().equals(name))
+                .filter(method -> java.util.Arrays.equals(method.getParameterTypes(), parameters))
+                .findFirst();
     }
 
     private static Optional<Object> invokeStatic(String className, String name, Class<?>[] parameters, Object... args) {
@@ -288,6 +322,42 @@ public final class WindowTitle {
 
     private static Optional<Object> invokeStatic(String className, String name) {
         return invokeStatic(className, name, new Class<?>[0]);
+    }
+
+    /**
+     * 按候选名调用静态成员：先试 mojmap 名，再试 intermediary 名。
+     *
+     * <p>两个名字都落空时打一行点名**试过哪些名字**——只写「方法不存在: class_310#getInstance」会让读的人
+     * 以为是版本不匹配，而真相往往只是我们用错了命名空间（今天已经付过一次账）。
+     */
+    static Optional<Object> invokeStaticAny(String className, List<String> names) {
+        // 类取不到时 loadClass 已经记过拒绝，「类缺席」与「成员缺席」是两条不同的证据。
+        return loadClass(className).flatMap(owner -> firstStatic(owner, names));
+    }
+
+    private static Optional<Object> firstStatic(Class<?> owner, List<String> names) {
+        for (String name : names) {
+            Optional<Object> found = findMethodQuietly(owner, name).flatMap(method -> call(method, null));
+            if (found.isPresent()) {
+                return found;
+            }
+        }
+        reportDefect(SINK_OUT, CapabilityGapCodes.Code.UI_BRAND_TITLE_FAILED.code(), "windowHandle=-",
+                "成员不存在: " + owner.getName() + " 上试过 " + names);
+        return Optional.empty();
+    }
+
+    /** 按候选名调用实例成员（命名空间同理）。 */
+    static Optional<Object> invokeAny(Object target, List<String> names) {
+        for (String name : names) {
+            Optional<Object> found = findMethodQuietly(target.getClass(), name).flatMap(method -> call(method, target));
+            if (found.isPresent()) {
+                return found;
+            }
+        }
+        reportDefect(SINK_OUT, CapabilityGapCodes.Code.UI_BRAND_TITLE_FAILED.code(), "windowHandle=-",
+                "成员不存在: " + target.getClass().getName() + " 上试过 " + names);
+        return Optional.empty();
     }
 
     private static Optional<Object> invoke(Object target, String name) {

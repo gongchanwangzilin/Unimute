@@ -61,6 +61,46 @@ class WindowTitleLoaderTest {
         assertTrue(log.contains("net.minecraft.class_310"), "证据行没点名 intermediary 名（运行时用的就是它）：" + log);
     }
 
+    /** 仿 intermediary 命名的替身：**没有** getInstance，只有 method_1551。 */
+    public static final class FakeClient {
+        static final FakeClient INSTANCE = new FakeClient();
+        int executeCalls;
+
+        public static FakeClient method_1551() {
+            return INSTANCE;
+        }
+
+        public FakeWindow method_22683() {
+            return new FakeWindow();
+        }
+
+        public void execute(Runnable task) {
+            executeCalls++;
+            task.run();
+        }
+    }
+
+    /** 同理：句柄只有 intermediary 的 method_4490。 */
+    public static final class FakeWindow {
+        public long method_4490() {
+            return 42L;
+        }
+    }
+
+    @Test
+    void intermediaryMemberNamesAreCalledWhenMojmapNamesAreAbsent() {
+        String className = FakeClient.class.getName();
+        var instance = WindowTitle.invokeStaticAny(className, List.of("getInstance", "method_1551"));
+        assertTrue(instance.isPresent(), "只有 intermediary 名的 method_1551 也应当被调到");
+        assertSame(FakeClient.INSTANCE, instance.get(), "拿到的应当是那个单例");
+
+        var window = WindowTitle.invokeAny(instance.get(), List.of("getWindow", "method_22683"));
+        assertTrue(window.isPresent(), "只有 intermediary 名的 method_22683 也应当被调到");
+
+        var handle = WindowTitle.invokeAny(window.get(), List.of("getHandle", "method_4490"));
+        assertEquals(42L, handle.get(), "句柄应当由 method_4490 取到");
+    }
+
     @Test
     void bothNamespacesAreCandidates() {
         List<String> names = WindowTitle.clientMainCandidates();

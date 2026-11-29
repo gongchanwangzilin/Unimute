@@ -7,6 +7,14 @@ version = '0.1.0-round1'
 
 repositories {
     mavenCentral()
+    // 核心件的上游实现只在这里：tiny-remapper / mapping-io / Fabric 维护的 Mixin 构建。
+    maven {
+        url = 'https://maven.fabricmc.net/'
+    }
+    // Mixin 0.8.5 的原始坐标只在上游自己的仓库里（fabric 那边只有 0.8.7 起的 sponge-mixin 构建）。
+    maven {
+        url = 'https://repo.spongepowered.org/repository/maven-public/'
+    }
 }
 
 dependencies {
@@ -20,6 +28,25 @@ dependencies {
     // 同一族版本必须与上面的 asm 一致：tree/analysis 直接构造 asm 的类型。
     implementation 'org.ow2.asm:asm-tree:9.11.1'
     implementation 'org.ow2.asm:asm-analysis:9.11.1'
+    implementation 'org.ow2.asm:asm-commons:9.11.1'
+
+    // 成员重映射交给上游成熟实现（tiny-remapper），不再自己算「声明者 vs 引用者」——
+    // 我们自写那一层在 1.20.1 上产出过 class_2680 的 NoSuchMethodError 与 class_1059 的
+    // AbstractMethodError，两条都是「同一个成员在链上被算成两个名字」。
+    // asm 组排除掉：统一用上面 9.11.1 那一套，避免同一族混两个版本（tree/analysis 直接构造 asm 类型）。
+    implementation('net.fabricmc:tiny-remapper:0.15.0') {
+        exclude group: 'org.ow2.asm'
+    }
+    // tiny-remapper 的映射模型依赖 mapping-io：缺它会 NoClassDefFoundError，不是可选件。
+    implementation('net.fabricmc:mapping-io:0.7.1') {
+        exclude group: 'org.ow2.asm'
+    }
+
+    // Mixin 只作为**库**用它的 transformer（注入引擎），不用它的 loader：唯一主导原则管的是加载器，
+    // 不是库。上游那份把边界踩了多年，我们自写只覆盖注解的一个子集且判据会漂移。
+    implementation('org.spongepowered:mixin:0.8.5') {
+        exclude group: 'org.ow2.asm'
+    }
 
     // 1.20.1 客户端的 intermediary 视图，只给编译期用：宿主与适配层要写 Screen / 注册 API 的子类，
     // 没有 MC 类型就编不出来。**绝不进运行时 classpath**——运行时那份由引导链按原版 jar + 我们的重映射提供，

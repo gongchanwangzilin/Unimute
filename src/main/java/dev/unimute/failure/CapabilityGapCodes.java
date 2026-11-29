@@ -54,6 +54,14 @@ public final class CapabilityGapCodes {
          */
         MIXIN_TARGET_WILDCARD_UNSUPPORTED,
         /**
+         * 选择器是正则（Mixin 允许 {@code /regex/} 形式），本加载器还不解释正则。
+         *
+         * <p>与 {@link #MIXIN_TARGET_WILDCARD_UNSUPPORTED} 分开记：正则需要改写语义（要能理解正则、
+         * 或至少要能证明它命中了哪些目标），通配可以补成精确名——两者的修法不同，合成一个数会让
+         * 下一轮不知道该先做哪个。
+         */
+        MIXIN_TARGET_SELECTOR_REGEX_UNSUPPORTED,
+        /**
          * 注入点 / slice 端点用了我们不解释的 {@code @At} 形态（{@code @At("STORE")} 这类）。
          *
          * <p><b>这是唯一的名字</b>：转换期与注入期说的是同一件事（「我们不解释这个端点形态」），
@@ -147,6 +155,7 @@ public final class CapabilityGapCodes {
             Code.MIXIN_TARGET_MEMBER_AMBIGUOUS.code(),
             Code.MIXIN_TARGET_NOT_ACCESSIBLE.code(),
             Code.MIXIN_TARGET_WILDCARD_UNSUPPORTED.code(),
+            Code.MIXIN_TARGET_SELECTOR_REGEX_UNSUPPORTED.code(),
             Code.SLICE_ENDPOINT_UNSUPPORTED.code(),
             Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code(),
             Code.MIXIN_TARGET_INHERITED_UNSUPPORTED.code(),

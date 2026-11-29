@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "6acae2e34906f003e03577afe2c18ba9ac51bb1d9563141d859203e11eacb0cb",
+  "sha256" : "5c6b706507e66aceee7a10773572d67f3d428cf710da84398e625f3b7d432d62",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "CLS-006 归档：新增 2 项、变更 1 项、移除 0 项——新增 src/test/java/dev/unimute/preflight/host/RegistryAccessVerdictTest.java 与 RegistryMemberNamespaceTest.java（L3 的访问裁决与命名空间槽位用例）；变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（登记 SLICE_ENDPOINT_UNSUPPORTED 为端点形态缺口的唯一码）。",
-  "chainVersion" : "1.2.67"
+  "lastChangeReason" : "CLS-006 归档：新增 0 项、变更 2 项、移除 0 项——变更 schema/umir-v1.schema.json（injectionTargets[].memberNamespace：INTERMEDIARY/SRG/MOJMAP/MOD_OWN/UNKNOWN，UNKNOWN 是证据、null 才是缺席）与 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（登记 MIXIN_TARGET_SELECTOR_REGEX_UNSUPPORTED 与 SLICE_ENDPOINT_UNSUPPORTED）。",
+  "chainVersion" : "1.2.68"
 }

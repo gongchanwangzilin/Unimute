@@ -35,6 +35,7 @@ class CapabilityGapCodesTest {
             "MIXIN_TARGET_MEMBER_AMBIGUOUS",
             "MIXIN_TARGET_NOT_ACCESSIBLE",
             "MIXIN_TARGET_WILDCARD_UNSUPPORTED",
+            "MIXIN_TARGET_SELECTOR_REGEX_UNSUPPORTED",
             "SLICE_ENDPOINT_UNSUPPORTED",
             "MIXIN_TARGET_MEMBER_UNRESOLVED",
             "MIXIN_TARGET_INHERITED_UNSUPPORTED",
@@ -118,13 +119,14 @@ class CapabilityGapCodesTest {
                             || code.equals("LANGUAGE_ADAPTER_UNSUPPORTED")
                             || code.equals("ACCESS_TRANSFORMER_UNSUPPORTED")
                             || code.equals("MIXIN_DECLARATION_MISSING")
-                            || INJECT_LAYER_GAPS.contains(code),
+                            || INJECT_LAYER_GAPS.contains(code)
+                            || code.equals("SLICE_ENDPOINT_UNSUPPORTED"),
                     "缺口码必须属于已声明的缺口家族: " + code);
         }
         assertEquals(
-                9,
+                10,
                 CapabilityGapCodes.all().stream().filter(code -> code.startsWith("MIXIN_TARGET_")).count(),
-                "插槽解析缺口码九个：原六个 + 裸名多候选 + 目标成员不可访问 + 通配多命中");
+                "插槽解析缺口码十个：原六个 + 裸名多候选 + 目标成员不可访问 + 通配多命中 + 选择器正则");
         assertTrue(CapabilityGapCodes.isCapabilityGap("SOURCE_LOADER_UNSUPPORTED"), "Forge 制品属加载器能力缺口");
         assertTrue(
                 CapabilityGapCodes.isCapabilityGap("ENTRYPOINT_ARGUMENT_UNSUPPORTED"),

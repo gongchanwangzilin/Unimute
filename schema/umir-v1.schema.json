@@ -348,6 +348,21 @@
         },
         "slice": {
           "$ref": "#/$defs/slice"
+        },
+        "memberNamespace": {
+          "description": "选择器里那个成员名的命名空间。UNKNOWN 是合法值（写了但判不出来——保留原文，下游据此拒绝或降级）；null 只表示『没写』。两者不能合并：前者是可复核的证据，后者是缺席。当前实现里 InjectionTarget.memberNamespace 是非空字段，因此实际输出总是五个枚举值之一——schema 这里留 null 是为了让『缺席』在将来可表达，不表示现在会产出 null。",
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "INTERMEDIARY",
+            "SRG",
+            "MOJMAP",
+            "MOD_OWN",
+            "UNKNOWN",
+            null
+          ]
         }
       }
     },

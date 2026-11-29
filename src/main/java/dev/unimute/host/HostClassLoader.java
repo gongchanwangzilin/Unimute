@@ -46,8 +46,9 @@ import java.util.zip.ZipFile;
  *       我们既没有也不该有它们的字节；把 {@code java.*} 也做成 child-first，第一个 {@code String} 就会
  *       因为「本该由我们提供却找不到」被拒，等于从混源问题变成什么都加载不了。带码失败只用于
  *       「本该由我们提供字节却找不到」的类。</li>
- *   <li><b>其余第三方库</b>（netty、gson、log4j…）：父加载器优先（{@code -cp}/{@code libraries} 上的库路径），
- *       都不给才失败。</li>
+ *   <li><b>其余第三方库</b>（netty、gson、log4j…）：<b>只有一个主人</b>——父加载器，也就是 JVM 的 app
+ *       加载器（启动 classpath 上那批库 jar）。本加载器不为它们另建加载器：同一批 jar 在两条链上各有一份，
+ *       同一个名字就有两个 Class（真机 {@code org/slf4j/MarkerFactory}）。父层给不出才失败。</li>
  * </ol>
  *
  * <p>另有一条不变量让 signer 问题在源头消失：本加载器<b>只定义自己读出来的字节</b>
@@ -161,7 +162,7 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
      * （真机：{@code org.slf4j.spi.SLF4JServiceProvider} 由两只加载器各答一份，{@code LogUtils} 的
      * {@code <clinit>} 因此 {@code ExceptionInInitializerError}，之后所有线程 {@code NoClassDefFoundError}）。
      *
-     * <p>所以这一族**只走父加载器（libraries）那一级**：不进 bundled（入口 jar），也不进模组。
+     * <p>所以这一族**只走父加载器（app）那一级**：不进 bundled（入口 jar），也不进模组。
      * 这是「一个名字一只加载器」的判据，不是版本偏好。
      */
     static final List<String> BRIDGE_PREFIXES = List.of(
@@ -180,8 +181,6 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
     private final Map<String, byte[]> transformed;
     /** 原版 jar 的运行期途径：{@code null} 表示这次加载的宿主 jar 本身就是 intermediary 命名的。 */
     private final RemappedGameClasses game;
-    /** 第三方库的加载器：游戏类引用 brigadier、datafixerupper 这类非 MC 依赖时必须看得见。 */
-    private final URLClassLoader libraries;
     /** 独占包里那些只存在于库 jar 的类的字节（{@code com.mojang.brigadier} 这类），由我们自己读、自己定义。 */
     private final Map<String, byte[]> libraryClasses;
     private final Path jarPath;
@@ -199,13 +198,11 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
             Path hostJar,
             Map<String, byte[]> transformed,
             RemappedGameClasses game,
-            URLClassLoader libraries,
             Map<String, byte[]> libraryClasses,
             ClassLoader parent)
             throws IOException {
         super("host:" + hostJar.getFileName(), new java.net.URL[] {hostJar.toUri().toURL()}, parent);
         this.game = game;
-        this.libraries = libraries;
         Map<String, byte[]> copy = new TreeMap<>();
         for (Map.Entry<String, byte[]> entry : transformed.entrySet()) {
             copy.put(entry.getKey().replace('.', '/'), entry.getValue().clone());
@@ -227,7 +224,7 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
             throw new IOException("宿主 jar 不存在或不是普通文件: " + hostJar.getFileName());
         }
         ClassLoader platform = ClassLoader.getPlatformClassLoader();
-        return new HostClassLoader(hostJar, transformed, null, null, Map.of(), platform);
+        return new HostClassLoader(hostJar, transformed, null, Map.of(), platform);
     }
 
     /**
@@ -251,17 +248,20 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         }
         List<Path> jars = libraryJars == null ? List.of() : libraryJars;
         RemappedGameClasses game = RemappedGameClasses.prepare(readClasses(vanillaJar), names, jars);
-        URLClassLoader libraryLoader = libraryLoader(jars);
-        ClassLoader parent = libraryLoader == null ? ClassLoader.getPlatformClassLoader() : libraryLoader;
+        // 库类只有一个主人：JVM 的 app 加载器（启动 classpath 上那 64 个 jar）。这里**不再自建库加载器**——
+        // 同一批 jar 在 -cp 上已有一份，再建一只就有两个同名 Class：真机 org/slf4j/MarkerFactory 两个身份
+        // → SLF4JServiceProvider not a subtype → ClassCircularityError → HOST_LOADER_UNRESOLVED。
+        // 这不是 slf4j 一家的事，netty/brigadier/guava 全在那一批里，只是还没撞到 instanceof。
+        ClassLoader parent = OUR_CLASSES;
         return new HostClassLoader(
-                vanillaJar, transformed, game, libraryLoader, readExclusiveLibraryClasses(jars), parent);
+                vanillaJar, transformed, game, readExclusiveLibraryClasses(jars), parent);
     }
 
     /**
      * 夹具入口：把父加载器换成记账代理，验「宿主独占包一次都没问父加载器」。
      *
      * <p>生产路径只走 {@link #open}/{@link #openRemapped}；父加载器在生产里只有两种形态（平台加载器、
-     * 库加载器），没有第三种可选，因此不把这个参数暴露给公开 API。包内可见与
+     * app 加载器），没有第三种可选，因此不把这个参数暴露给公开 API。包内可见与
      * {@code HostLauncher.seamedRun} 同一个理由：夹具要能不起游戏就验事实。
      */
     static HostClassLoader openWithParent(
@@ -274,38 +274,7 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
             throw new IOException("宿主 jar 不存在或不是普通文件: " + hostJar.getFileName());
         }
         return new HostClassLoader(
-                hostJar, transformed, null, null, libraryClasses == null ? Map.of() : libraryClasses, parent);
-    }
-
-    /**
-     * 第三方库的父层：{@code libraries/} 下那些<b>非</b> MC 依赖（brigadier、datafixerupper、guava…）。
-     *
-     * <p>游戏类引用它们，而它们不该被我们改名——只把「JDK + 这些库」放进父层，MC 本体只从本加载器出。
-     * 传进来的加载器一律打开即用；空清单时退回平台加载器，不做「尽力而为」的静默放宽。
-     */
-    @dev.unimute.check.ExplicitAbstain(clause = "CLS-004", reason = "没有第三方库时父层就是平台加载器，这是完整形态而不是缺失：库清单在 LoaderMain 的 host-libraries 行可见，\n     * 因此这里返回 null 不丢任何信息")
-    private static URLClassLoader libraryLoader(List<Path> libraryJars) throws IOException {
-        // 入口 jar 自己也要进父层：本加载器会定义 {@code dev/unimute/host/builtin/**}（独占包），
-        // 而这些类的字节里引用了 {@code org.objectweb.asm.**}、jackson 一类的库。它们打在入口 jar 里，
-        // 但入口 jar 不在父链上（父链是 libraries/ 的原版依赖 + 平台加载器），于是链接期得到
-        // NoClassDefFoundError: org/objectweb/asm/ClassWriter —— 真实事故：模组屏点击即崩，
-        // HOST_CLASS_ABSENT 那句还说「父加载器也没有提供」。把入口 jar 加进来，库就在父层可见。
-        java.util.LinkedHashSet<java.net.URL> urls = new java.util.LinkedHashSet<>();
-        Path entry = entryJar();
-        if (entry != null) {
-            urls.add(entry.toUri().toURL());
-        }
-        for (Path jar : libraryJars) {
-            if (!Files.isRegularFile(jar)) {
-                throw new IOException("库文件不存在或不是普通文件: " + jar);
-            }
-            urls.add(jar.toUri().toURL());
-        }
-        if (urls.isEmpty()) {
-            return null;
-        }
-        return new URLClassLoader("host:libraries", urls.toArray(new java.net.URL[0]),
-                ClassLoader.getPlatformClassLoader());
+                hostJar, transformed, null, libraryClasses == null ? Map.of() : libraryClasses, parent);
     }
 
     /**
@@ -432,15 +401,9 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         }
     }
 
-    /**
-     * 关掉库加载器与自身句柄。两次关闭都不吞失败：关不掉就是环境故障，抛给调用方折成诊断，
-     * 不做「关了一半就当成功」的降级。
-     */
+    /** 关掉自身句柄。关不掉就是环境故障，抛给调用方折成诊断，不做「关了一半就当成功」的降级。 */
     @Override
     public void close() throws IOException {
-        if (libraries != null) {
-            libraries.close();
-        }
         super.close();
     }
 
@@ -486,12 +449,13 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         System.out.println("bridge-api name=" + internal
                 + " answered-by=" + label(definer)
                 + " creator-copy=" + (appCopy ? "yes" : "no")
-                + " rule=libraries-only");
+                + " rule=parent-only");
         // 同一个名字只要被两只加载器各答一次，ServiceLoader 的 isAssignableFrom 就会失败，
         // 而报错写的是「实现不是子类型」——那行不指向真正的因。所以这里把**每一只候选加载器**
         // 各自答出的 Class 身份并排打出来：一眼能看出是漏了某个前缀还是有人绕过了 findClass。
         // bootstrap 加载器（parent == null）的合法表示，直接写进候选表，不在循环里对 null 分叉。
-        java.util.List<ClassLoader> candidates = java.util.Arrays.asList(getParent(), OUR_CLASSES, this);
+        java.util.Set<ClassLoader> candidates = new java.util.LinkedHashSet<>(
+                java.util.Arrays.asList(getParent(), OUR_CLASSES, this));
         for (ClassLoader candidate : candidates) {
             java.util.Optional<Class<?>> other = requirePresentClass(candidate, binaryName);
             System.out.println("bridge-split iface=" + internal + " iface-loader=" + label(definer)
@@ -581,65 +545,36 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
             return getParent().loadClass(name);
         }
         if (startsWith(internal, BRIDGE_PREFIXES)) {
-            // 桥接包只有一条路：父加载器（libraries）。不走 bundled、不走模组——否则同一个接口会被两只加载器
-            // 各答一份，ServiceLoader 的 instanceof 当场失败，而报错指向的是「实现不是子类型」。
+            // 桥接包只有一条路：父加载器（app，即启动 classpath 上的那批库）。不走 bundled、不走模组——
+            // 否则同一个接口会被两只加载器各答一份，ServiceLoader 的 instanceof 当场失败，
+            // 而报错指向的是「实现不是子类型」。
             Class<?> resolved = super.loadClass(name, resolve);
             reportBridgeOnce(name, internal, resolved);
             return resolved;
         }
-        // 宿主/游戏类加载器的查找链，次序写死在这里：**自己的 jar → libraries → bundled 库 → 模组装载器最后**。
+        // 宿主/游戏类加载器的查找链，次序写死在这里：**自己的 jar → 父层（app 的库）→ 模组装载器最后**。
         //   · 自己那一级由上面三个分支（独占包 / 我们自己的类 / 平台包）负责，`net/minecraft/**` 永远由本加载器答，
         //     不会被模组抢走——类归属不许换手；
-        //   · libraries 与入口 jar 的 bundled 真库（nightconfig、jackson、asm…）在中间：同名不同版本的库
-        //     一旦让入口 jar 那份抢先，注入产物校验与重映射都会跟着变（真机代价），所以它们排在模组之前；
+        //   · 第三方库（netty、brigadier、log4j…）只有一个主人：父层那只 app 加载器。库**不再**由本加载器另建
+        //     一只 URLClassLoader 去答——同一批 jar 在 -cp 上已有一份，两只加载器答同一个名字就有两个 Class；
         //   · 模组装载器**最后**：宿主类里的注入调用点指向模组自己的类时（Sodium 的 VertexSorters）才轮到这里，
         //     而它只回答「谁定义了它」，不复制字节。
         try {
             return super.loadClass(name, resolve);
         } catch (ClassNotFoundException absent) {
-            return requirePresent(name, internal, absent);
+            return requirePresent(name, absent);
         }
     }
 
     /**
-     * 最后两级来源：入口 jar 的 bundled 真库，然后才是模组装载器；都没有时把父加载器那条未找到异常原样抛回。
+     * 最后一级来源：模组装载器。父加载器就是 app（库的唯一主人），所以这里只剩这一级；
+     * 答不上时把父加载器那条未找到异常原样抛回，不新造一个「我们也没找到」的说法。
      *
-     * <p>模组在后面，是因为「类归属不许换手」：一个名字只要 libraries 或 bundled 能答，就不该由模组的字节回答；
-     * 反之宿主类里注入代码引用模组自己的类时，前面几级都答不上，自然落到这里。
+     * <p>模组放在最后，是因为「类归属不许换手」：一个名字只要父层（app，即库与入口 jar 的真库）能答，
+     * 就不该由模组的字节回答；反之宿主类里注入代码引用模组自己的类时，父层答不上，自然落到这里。
      */
-    private Class<?> requirePresent(String binaryName, String internal, ClassNotFoundException absent)
-            throws ClassNotFoundException {
-        Optional<Class<?>> bundled = bundledClass(binaryName, internal);
-        if (bundled.isPresent()) {
-            return bundled.get();
-        }
-        Optional<Class<?>> fromMod = Optional.ofNullable(modClass(binaryName));
-        if (fromMod.isPresent()) {
-            return fromMod.get();
-        }
-        throw absent;
-    }
-
-    /**
-     * 这个类是不是入口 jar 里 bundled 的真库提供的：是就交给创建本加载器的那个加载器解析（那里有真库）。
-     *
-     * <p>判据是「那边有这份资源」，而不是维护一张 bundled 清单：清单会与 {@code scripts/runtime-libs.sh}
-     * 的真实打包集合漂移，而资源探测问的就是同一份东西。资源在却装不上是真失败——那不是「那边没有」，
-     * 是那份字节坏了，所以抛并点名资源位置；资源不在才回答「不归 bundled 管」。
-     */
-    private Optional<Class<?>> bundledClass(String binaryName, String internal) {
-        return Optional.ofNullable(OUR_CLASSES.getResource(internal + ".class"))
-                .map(resource -> loadFromApplication(binaryName, resource));
-    }
-
-    /** 从创建本加载器的那个加载器装上这个类；资源在却装不上是那份字节坏了，抛并点名资源位置。 */
-    private static Class<?> loadFromApplication(String binaryName, java.net.URL resource) {
-        try {
-            return OUR_CLASSES.loadClass(binaryName);
-        } catch (ClassNotFoundException absent) {
-            throw new IllegalStateException("入口 jar 里有 " + resource + " 这份字节，却装不上 " + binaryName
-                    + "：这不是「那边没有这个类」，是那份字节坏了（" + absent + "）", absent);
-        }
+    private Class<?> requirePresent(String binaryName, ClassNotFoundException absent) {
+        return Optional.ofNullable(modClass(binaryName)).orElseThrow(() -> absent);
     }
 
     /**

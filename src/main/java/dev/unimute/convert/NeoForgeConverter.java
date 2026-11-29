@@ -164,7 +164,12 @@ public final class NeoForgeConverter {
 
     /** 转换结果。拒绝时若已产出部分 IR，会随结果返回以便审计（与 {@link FabricConverter} 同形）。 */
     public sealed interface Outcome {
-        record Converted(UmIr.Mod ir, List<dev.unimute.failure.CapabilityGap> gaps) implements Outcome {}
+        record Converted(UmIr.Mod ir, List<dev.unimute.failure.CapabilityGap> gaps) implements Outcome {
+            /** 声明面对账：声明 N 条 / 承载 M 个 / gaps K 条，供 PASS 行自证。 */
+            public GapLedger.Reconciliation reconciliation() {
+                return GapLedger.reconcile(ir, gaps);
+            }
+        }
 
         record Refused(LoadRefusal refusal, Optional<UmIr.Mod> auditIr) implements Outcome {}
     }

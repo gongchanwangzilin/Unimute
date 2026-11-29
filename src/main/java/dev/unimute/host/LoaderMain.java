@@ -606,7 +606,6 @@ public final class LoaderMain {
         StringBuilder text = new StringBuilder("# unimute 1.20.1 库清单：一行一个 jar 绝对路径，由宿主解析版本 json 得出\n");
         for (Path library : libraries) {
             text.append(library.toAbsolutePath()).append('\n');
-');
         }
         Files.writeString(target, text.toString(), java.nio.charset.StandardCharsets.UTF_8);
     }

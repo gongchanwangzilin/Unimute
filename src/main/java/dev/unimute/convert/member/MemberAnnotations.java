@@ -2,15 +2,12 @@ package dev.unimute.convert.member;
 
 import dev.unimute.convert.MixinClassReader;
 import dev.unimute.ir.UmIr;
-import dev.unimute.preflight.selector.SelectorResolver;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
-import java.util.TreeSet;
 import org.objectweb.asm.AnnotationVisitor;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
@@ -43,10 +40,9 @@ import org.objectweb.asm.Opcodes;
  *
  * <h2>无描述符选择器</h2>
  *
- * <p>{@code @Inject(method = "tick")} 这类缺少描述符的选择器同样不再在转换阶段整件拒绝：本类按
- * {@link SelectorResolver#parse(String)} 的第一阶段把「名字（无描述符）」识别为待宿主解析的候选，
- * 记为 {@link CarriedSelector} 并放进注入目标清单（成员文本保留裸名字，绝不猜描述符），
- * 第二阶段的宿主解析由 {@link SelectorResolver#resolve} 负责。
+ * <p>{@code @Inject(method = "tick")} 这类缺少描述符的选择器由 {@link MixinClassReader} 一处产出未映射声明，
+ * 本类<b>不重复记一次账</b>：条目数在增强前后恒等，只有理由文本被补上成员与描述符溯源。
+ * 名字 → 描述符的两步解析属于宿主侧索引（L3），落地时接在读取器那一个产出点上，而不是三个转换器各接一遍。
  */
 public final class MemberAnnotations {
 
@@ -69,6 +65,11 @@ public final class MemberAnnotations {
 
         public String descriptor() {
             return descriptor;
+        }
+
+        /** 是否是「影子成员」注解：描述成员相对宿主的身份，填 {@code MixinClass.shadowMembers}。 */
+        public boolean isShadowing() {
+            return this == SHADOW || this == UNIQUE || this == FINAL || this == MUTABLE;
         }
 
         /** 注解简单名，与 {@link MixinClassReader.Unmapped#declaration()} 的取值同一口径。 */
@@ -96,54 +97,38 @@ public final class MemberAnnotations {
         public boolean onMethod() {
             return descriptor.startsWith("(");
         }
-    }
 
-    /**
-     * 缺少描述符、等待宿主解析的选择器。
-     *
-     * @param selector 注解里写下的裸方法名（不含括号），绝不在这里补描述符
-     * @param strategy 声明它的注入注解策略，用于第二阶段的插槽占用
-     * @param handler  声明它的 Mixin 处理器成员（{@code name+descriptor}）
-     * @param origin   声明位置：Mixin class 条目 + 处理器成员 + 注解名
-     */
-    public record CarriedSelector(String selector, UmIr.InjectionStrategy strategy, String handler, UmIr.Origin origin) {
-        public CarriedSelector {
-            requireText(selector, "carriedSelector.selector");
-            Objects.requireNonNull(strategy, "carriedSelector.strategy");
-            requireText(handler, "carriedSelector.handler");
-            Objects.requireNonNull(origin, "carriedSelector.origin");
+        /** 拼进未映射声明理由的四要素文本：理由里必须能读出成员、描述符与制品位置。 */
+        public String provenance() {
+            return "；成员 " + member + " 描述符 " + descriptor + "，溯源 " + origin.pointer() + "（" + kind.semantics() + "）";
         }
     }
 
-    /** 一次增强的结果：重建后的声明 + 成员记载 + 待宿主解析的选择器。三个列表都是确定性排序。 */
+    /**
+     * 一次增强的结果：声明（未映射条目与注入目标与 {@link MixinClassReader} 逐条一致） + 成员记载（确定性排序）
+     * + 影子成员清单（{@code name+descriptor}，去重后字典序，填 {@code MixinClass.shadowMembers}）。
+     */
     public record Enrichment(
-            MixinClassReader.Declared declared, List<MemberAnnotation> members, List<CarriedSelector> carried) {
+            MixinClassReader.Declared declared, List<MemberAnnotation> members, List<String> shadowMembers) {
         public Enrichment {
             Objects.requireNonNull(declared, "enrichment.declared");
             members = List.copyOf(Objects.requireNonNull(members, "enrichment.members"));
-            carried = List.copyOf(Objects.requireNonNull(carried, "enrichment.carried"));
+            shadowMembers = List.copyOf(Objects.requireNonNull(shadowMembers, "enrichment.shadowMembers"));
         }
     }
 
     private static final Map<String, Kind> KIND_BY_DESCRIPTOR = byDescriptor();
-
-    /** 带 {@code method} 选择器数组的注解 → 注入策略；与 {@link MixinClassReader} 的白名单同一张表。 */
-    private static final Map<String, UmIr.InjectionStrategy> SELECTOR_STRATEGY = Map.of(
-            "Lorg/spongepowered/asm/mixin/injection/Inject;", UmIr.InjectionStrategy.INJECT,
-            "Lorg/spongepowered/asm/mixin/injection/Redirect;", UmIr.InjectionStrategy.REDIRECT,
-            "Lorg/spongepowered/asm/mixin/injection/ModifyArg;", UmIr.InjectionStrategy.MODIFY_ARG,
-            "Lorg/spongepowered/asm/mixin/injection/ModifyVariable;", UmIr.InjectionStrategy.MODIFY_VARIABLE);
-
-    /** {@link MixinClassReader} 给无描述符选择器的声明名；被承载的选择器要把它从未映射里摘掉。 */
-    private static final String SELECTOR_DECLARATION = "injection-selector-without-descriptor";
 
     private static final int FLAGS = ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES;
 
     private MemberAnnotations() {}
 
     /**
-     * 读一遍 Mixin 类字节码：六个成员级注解记成 {@link MemberAnnotation}，缺描述符的选择器记成
-     * {@link CarriedSelector}，并从 {@link MixinClassReader} 的未映射清单里摘掉这两类已被承载的条目。
+     * 读一遍 Mixin 类字节码：六个成员级注解记成 {@link MemberAnnotation}，并把同一份四要素追加到
+     * {@link MixinClassReader} 已给出的对应未映射声明理由里。
+     *
+     * <p>未映射清单的条目数、声明名、位置一律与 {@link MixinClassReader#read} 逐条一致：本类只补理由文本，
+     * 不增删条目。裸名选择器的拒绝与注入目标都由读取器一侧产出一份，避免两处各记一次账。
      *
      * @param loader     来源加载器标识，写进每条记载的 {@link UmIr.Origin}
      * @param className  Mixin 类全限定名（点分），必须与 {@code classBytes} 里的类名一致
@@ -169,8 +154,8 @@ public final class MemberAnnotations {
         return Map.copyOf(byDescriptor);
     }
 
-    /** 把 (声明名, 位置) 拼成覆盖键：只有键完全相等才摘除，避免按理由文本耦合。 */
-    private static String coverageKey(String declaration, String location) {
+    /** 把 (声明名, 位置) 拼成匹配键：只有键完全相等才补溯源，避免按理由文本耦合。 */
+    private static String provenanceKey(String declaration, String location) {
         return declaration + "|" + location;
     }
 
@@ -186,8 +171,7 @@ public final class MemberAnnotations {
         private final String className;
         private final String classEntry;
         private final List<MemberAnnotation> members = new ArrayList<>();
-        private final List<CarriedSelector> carried = new ArrayList<>();
-        private final Set<String> covered = new TreeSet<>();
+        private final Map<String, String> provenance = new LinkedHashMap<>();
 
         Collector(String loader, String className, String classEntry) {
             super(Opcodes.ASM9);
@@ -198,11 +182,10 @@ public final class MemberAnnotations {
 
         @Override
         public FieldVisitor visitField(int access, String name, String descriptor, String signature, Object value) {
-            String location = className + "#" + name;
             return new FieldVisitor(Opcodes.ASM9) {
                 @Override
                 public AnnotationVisitor visitAnnotation(String annotationDescriptor, boolean visible) {
-                    recordMember(annotationDescriptor, name, descriptor, location);
+                    recordMember(annotationDescriptor, name, descriptor, className + "#" + name);
                     return null;
                 }
             };
@@ -210,128 +193,76 @@ public final class MemberAnnotations {
 
         @Override
         public MethodVisitor visitMethod(int access, String name, String descriptor, String signature, String[] ex) {
-            String member = name + descriptor;
-            String location = className + "#" + member;
+            String pointerBase = className + "#" + name + descriptor;
             return new MethodVisitor(Opcodes.ASM9) {
                 @Override
                 public AnnotationVisitor visitAnnotation(String annotationDescriptor, boolean visible) {
-                    if (recordMember(annotationDescriptor, name, descriptor, location)) {
-                        return null;
-                    }
-                    if (!SELECTOR_STRATEGY.containsKey(annotationDescriptor)) {
-                        return null;
-                    }
-                    UmIr.InjectionStrategy strategy = SELECTOR_STRATEGY.get(annotationDescriptor);
-                    String selectorLocation = location + "@" + simpleName(annotationDescriptor);
-                    return new SelectorCollector(
-                            selector -> carry(selector, strategy, member, selectorLocation));
+                    recordMember(annotationDescriptor, name, descriptor, pointerBase);
+                    return null;
                 }
             };
         }
 
-        /** 成员级注解 → 记载 + 覆盖键；返回是否命中，命中后不再把它当选择器载体处理。 */
-        private boolean recordMember(String annotationDescriptor, String name, String descriptor, String location) {
-            if (!KIND_BY_DESCRIPTOR.containsKey(annotationDescriptor)) {
-                return false;
-            }
-            Kind kind = KIND_BY_DESCRIPTOR.get(annotationDescriptor);
-            members.add(new MemberAnnotation(
-                    kind,
-                    name,
-                    descriptor,
-                    new UmIr.Origin(loader, classEntry, location + "@" + kind.annotationName())));
-            // 与 MixinClassReader 的定位口径对齐：方法级未映射项带 "@注解名" 后缀，字段级不带。
-            String unmappedLocation =
-                    descriptor.startsWith("(") ? location + "@" + kind.annotationName() : location;
-            covered.add(coverageKey(kind.annotationName(), unmappedLocation));
-            return true;
-        }
-
-        /** 只有「名字（无描述符）」这一种选择器在这里被承载；显式描述符已由既有映射承载，正则/畸形留给残余。 */
-        private void carry(String selector, UmIr.InjectionStrategy strategy, String handler, String selectorLocation) {
-            SelectorResolver.Parsed parsed = SelectorResolver.parse(selector);
-            if (!(parsed instanceof SelectorResolver.Parsed.Descriptorless descriptorless)) {
+        /**
+         * 成员级注解 → 记载 + 溯源键。
+         *
+         * @param pointerBase 成员在制品里的位置前缀：{@code 类名#字段名}，方法再带描述符
+         */
+        private void recordMember(String annotationDescriptor, String name, String descriptor, String pointerBase) {
+            for (Kind kind : Kind.values()) {
+                if (!kind.descriptor().equals(annotationDescriptor)) {
+                    continue;
+                }
+                String pointer = pointerBase + "@" + kind.annotationName();
+                MemberAnnotation member =
+                        new MemberAnnotation(kind, name, descriptor, new UmIr.Origin(loader, classEntry, pointer));
+                members.add(member);
+                // 与 MixinClassReader 的定位口径逐一对应：方法级未映射项带 "@注解名" 后缀，字段级不带。
+                String unmappedLocation = descriptor.startsWith("(") ? pointer : pointerBase;
+                provenance.put(provenanceKey(kind.annotationName(), unmappedLocation), member.provenance());
                 return;
             }
-            carried.add(new CarriedSelector(
-                    descriptorless.name(), strategy, handler, new UmIr.Origin(loader, classEntry, selectorLocation)));
-            covered.add(coverageKey(SELECTOR_DECLARATION, selectorLocation));
         }
 
         Enrichment finish(MixinClassReader.Declared declared) {
-            List<MemberAnnotation> sortedMembers = new ArrayList<>(members);
-            sortedMembers.sort(Comparator.comparing((MemberAnnotation member) -> member.kind().annotationName())
+            List<MemberAnnotation> sorted = new ArrayList<>(members);
+            sorted.sort(Comparator.comparing((MemberAnnotation member) -> member.kind().annotationName())
                     .thenComparing(MemberAnnotation::member)
                     .thenComparing(MemberAnnotation::descriptor)
                     .thenComparing(member -> member.origin().pointer()));
-            List<CarriedSelector> sortedCarried = new ArrayList<>(carried);
-            sortedCarried.sort(Comparator.comparing(CarriedSelector::selector)
-                    .thenComparing(selector -> selector.strategy().name())
-                    .thenComparing(CarriedSelector::handler)
-                    .thenComparing(selector -> selector.origin().pointer()));
-            return new Enrichment(
-                    rebuild(declared, sortedCarried), sortedMembers, sortedCarried);
+            return new Enrichment(withProvenance(declared), sorted, shadowMembersOf(sorted));
         }
 
-        /** 注入清单 = 既有注入 + 承载的无描述符选择器；未映射清单 = 摘掉已承载条目后的剩余。 */
-        private MixinClassReader.Declared rebuild(
-                MixinClassReader.Declared declared, List<CarriedSelector> sortedCarried) {
-            List<MixinClassReader.Injection> injections = new ArrayList<>(declared.injections());
-            for (CarriedSelector selector : sortedCarried) {
-                injections.add(new MixinClassReader.Injection(
-                        selector.selector(), selector.strategy(), selector.origin().pointer()));
-            }
-            injections.sort(Comparator.comparing(MixinClassReader.Injection::targetMember)
-                    .thenComparing(MixinClassReader.Injection::location));
-            List<MixinClassReader.Unmapped> residual = new ArrayList<>();
-            for (MixinClassReader.Unmapped item : declared.unmappable()) {
-                if (!covered.contains(coverageKey(item.declaration(), item.location()))) {
-                    residual.add(item);
+        /**
+         * 未映射清单原样保留，只给已记载成员的条目补上四要素溯源；注入目标与留痕清单都原样带过——
+         * 本层不增删条目，条目数在这里是恒等式。
+         */
+        /** 影子成员 = 带 @Shadow/@Unique/@Final/@Mutable 的成员，身份写成 {@code name+descriptor}。 */
+        private List<String> shadowMembersOf(List<MemberAnnotation> sorted) {
+            java.util.TreeSet<String> identities = new java.util.TreeSet<>();
+            for (MemberAnnotation member : sorted) {
+                if (member.kind().isShadowing()) {
+                    identities.add(member.member() + member.descriptor());
                 }
+            }
+            return List.copyOf(identities);
+        }
+
+        private MixinClassReader.Declared withProvenance(MixinClassReader.Declared declared) {
+            List<MixinClassReader.Unmapped> enriched = new ArrayList<>();
+            for (MixinClassReader.Unmapped item : declared.unmappable()) {
+                String evidence = provenance.get(provenanceKey(item.declaration(), item.location()));
+                enriched.add(evidence == null
+                        ? item
+                        : new MixinClassReader.Unmapped(item.declaration(), item.location(), item.reason() + evidence));
             }
             return new MixinClassReader.Declared(
-                    declared.className(), declared.targetClasses(), List.copyOf(injections), List.copyOf(residual));
-        }
-    }
-
-    /** 收集 {@code method = {...}} 里的原始选择器文本，分类交给 {@link SelectorResolver#parse}。 */
-    private static final class SelectorCollector extends AnnotationVisitor {
-
-        private final java.util.function.Consumer<String> sink;
-        private final List<String> selectors = new ArrayList<>();
-
-        SelectorCollector(java.util.function.Consumer<String> sink) {
-            super(Opcodes.ASM9);
-            this.sink = sink;
-        }
-
-        @Override
-        public void visit(String name, Object value) {
-            if ("method".equals(name) && value instanceof String selector) {
-                selectors.add(selector);
-            }
-        }
-
-        @Override
-        public AnnotationVisitor visitArray(String name) {
-            if (!"method".equals(name)) {
-                return null;
-            }
-            return new AnnotationVisitor(Opcodes.ASM9) {
-                @Override
-                public void visit(String elementName, Object elementValue) {
-                    if (elementValue instanceof String selector) {
-                        selectors.add(selector);
-                    }
-                }
-            };
-        }
-
-        @Override
-        public void visitEnd() {
-            for (String selector : selectors) {
-                sink.accept(selector);
-            }
+                    declared.className(),
+                    declared.targetClasses(),
+                    declared.injections(),
+                    List.copyOf(enriched),
+                    declared.ignoredAnnotations(),
+                    declared.optional());
         }
     }
 

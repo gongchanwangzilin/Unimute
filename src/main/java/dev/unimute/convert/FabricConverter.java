@@ -89,7 +89,12 @@ public final class FabricConverter {
 
     /** 转换结果。拒绝时若已产出部分 IR，会随结果返回以便审计。 */
     public sealed interface Outcome {
-        record Converted(UmIr.Mod ir) implements Outcome {}
+        record Converted(UmIr.Mod ir, List<dev.unimute.failure.CapabilityGap> gaps) implements Outcome {
+            /** 声明面对账：声明 N 条 / 承载 M 个 / gaps K 条，供 PASS 行自证。 */
+            public GapLedger.Reconciliation reconciliation() {
+                return GapLedger.reconcile(ir, gaps);
+            }
+        }
 
         record Refused(LoadRefusal refusal, Optional<UmIr.Mod> auditIr) implements Outcome {}
     }
@@ -180,6 +185,7 @@ public final class FabricConverter {
         private final List<UmIr.MixinConfig> mixins = new ArrayList<>();
         private final List<UmIr.Dependency> dependencies = new ArrayList<>();
         private final List<UmIr.UnmappedDeclaration> unmapped = new ArrayList<>();
+        private final List<UmIr.AccessWidener> accessWideners = new ArrayList<>();
         private UmIr.Side side = UmIr.Side.BOTH;
 
         Session(SourceJar jar) throws IOException {
@@ -202,26 +208,39 @@ public final class FabricConverter {
             // jars 是「这个制品里还装了嵌套 jar」的声明键：SourceJar 展开时已经把 META-INF/jars/ 下的容器
             // 摊平并按容器路径暴露，键本身没有额外语义，因此算作已承载而不是未映射。
             known.add("jars");
+            // accessWidener 是生效声明：读到就解析并填 Identity.accessWideners，不是未映射键。
+            known.add("accessWidener");
             side = readEnvironment();
             rejectUnknownTopLevelKeys(known);
+            TargetVersion verdict = TargetVersion.decide(
+                    dependencyRange("depends", "minecraft"), "fabric", dependencyRange("depends", "fabricloader"));
+            if (verdict instanceof TargetVersion.Mismatch mismatch) {
+                refuseModDefect(
+                        "目标版本闸门拒绝： " + mismatch.detail(),
+                        List.of(MOD_JSON_ENTRY + "#/depends/minecraft"),
+                        "TARGET_VERSION_MISMATCH");
+                return null;
+            }
+            convertAccessWidener();
             convertEntrypoints();
             convertMixins();
             convertDependencies();
 
-            UmIr.Mod ir = assemble();
-            if (!unmapped.isEmpty()) {
+            GapLedger.Split split = GapLedger.split(unmapped);
+            if (!split.blocked().isEmpty()) {
+                UmIr.UnmappedDeclaration first = split.blocked().get(0);
+                UmIr.Mod audit = assemble(unmapped);
                 LoadRefusal refusal = Refusals.capabilityGap(
                         "fabric-converter",
-                        "v1 能力集之外的任何声明都必须显式拒绝，不得静默跳过",
+                        "还有未登记能力缺口码的声明：不许编码，也不许静默跳过，只能拒绝",
                         "CLS-006",
                         "UNMAPPED_DECLARATIONS",
                         jar.fileName(),
-                        "存在 " + unmapped.size() + " 条 v1 无法转换的声明，按 CLS-006 拒绝加载: "
-                                + unmapped.get(0).declaration() + " @ " + unmapped.get(0).pointer()
-                                + " —— 原因: " + unmapped.get(0).reason());
-                return new Outcome.Refused(refusal, Optional.of(ir));
+                        "存在 " + split.blocked().size() + " 条既没有已登记的缺口码、也无法承载的声明，按 CLS-006 拒绝加载: "
+                                + first.declaration() + " @ " + first.pointer() + " —— 原因: " + first.reason());
+                return new Outcome.Refused(refusal, Optional.of(audit));
             }
-            return new Outcome.Converted(ir);
+            return new Outcome.Converted(assemble(List.of()), split.gaps());
         }
 
         /**
@@ -314,6 +333,52 @@ public final class FabricConverter {
                     unmapped.add(new UmIr.UnmappedDeclaration(
                             key, MOD_JSON_ENTRY + "#/" + key, "v1 没有该元数据键的映射"));
                 }
+            }
+        }
+
+        /** 读 {@code depends.<modId>} 的范围文本；不是字符串（数组或对象）时给 {@code null}，交给依赖映射报缺口。 */
+        private String dependencyRange(String section, String modId) {
+            com.fasterxml.jackson.databind.JsonNode value = root.path(section).path(modId);
+            return value.isTextual() ? value.asText() : null;
+        }
+
+        /**
+         * 读 {@code accessWidener}：AW 是生效声明，逐条填进 {@code Identity.accessWideners}。
+         *
+         * <p>本加载器不认识的修饰符行（v2 的 {@code transitive-*}）不猜语义，按 {@code accessWidener}
+         * 记一条未承载声明——它挂着 {@code ACCESS_WIDENER_UNSUPPORTED}，属于可见的能力缺口而不是静默忽略。
+         */
+        private void convertAccessWidener() {
+            String entry = textual("accessWidener").orElse(null);
+            if (entry == null) {
+                return;
+            }
+            if (!jar.has(entry)) {
+                refuseModDefect(
+                        "fabric.mod.json 声明了 accessWidener \"" + entry + "\"，但制品里没有该条目：访问放宽无法生效",
+                        List.of(MOD_JSON_ENTRY + "#/accessWidener", entry),
+                        "ACCESS_WIDENER_INVALID");
+                return;
+            }
+            AccessWidenerFile.Outcome parsed =
+                    AccessWidenerFile.parse(entry, new String(jar.requireEntry(entry), java.nio.charset.StandardCharsets.UTF_8));
+            if (parsed instanceof AccessWidenerFile.Outcome.Refused refused) {
+                refuseModDefect(
+                        "access widener 文件不可解析：" + refused.detail(),
+                        List.of(entry + "#line " + refused.line()),
+                        "ACCESS_WIDENER_INVALID");
+                return;
+            }
+            AccessWidenerFile.Outcome.Parsed ok = (AccessWidenerFile.Outcome.Parsed) parsed;
+            accessWideners.add(new UmIr.AccessWidener(
+                    entry,
+                    new UmIr.Origin(SOURCE_LOADER, jar.qualify(entry), entry + "#declarations"),
+                    ok.declarations()));
+            for (String unsupported : ok.unsupportedLines()) {
+                unmapped.add(new UmIr.UnmappedDeclaration(
+                        "accessWidener",
+                        entry + "#" + unsupported,
+                        "该 access widener 行使用了本加载器未实现的修饰符，语义不明，按能力缺口记账而不是猜"));
             }
         }
 
@@ -725,16 +790,6 @@ public final class FabricConverter {
             MemberAnnotations.Enrichment enrichment =
                     MemberAnnotations.enrich(SOURCE_LOADER, className, classEntry, jar.requireEntry(classEntry));
             MixinClassReader.Declared declared = enrichment.declared();
-            // 无描述符选择器的「名字 → 描述符」两步解析还没落地（rc14 的承载链路只在 ir 里排好了队，
-            // preflight/selector 的解析器尚未接上）。在那之前必须拒绝而不是猜：按方法名直接当目标成员，
-            // 等于把一个未验证的注入点放进去。这里把承载项重新写回未映射清单，恢复「要么完整要么拒绝」。
-            for (MemberAnnotations.CarriedSelector carried : enrichment.carried()) {
-                unmapped.add(new UmIr.UnmappedDeclaration(
-                        "injection-selector-without-descriptor",
-                        carried.origin().path() + "#" + carried.origin().pointer(),
-                        "选择器 \"" + carried.selector() + "\" 缺少方法描述符，两步解析（名字 → 描述符）尚未落地，"
-                                + "拒绝按方法名猜目标成员"));
-            }
             if (!declared.declaresMixinTargets()) {
                 unmapped.add(new UmIr.UnmappedDeclaration(
                         "mixin-class-without-target", classEntry, "@Mixin 未声明任何目标类，注入点不可判定"));
@@ -760,7 +815,9 @@ public final class FabricConverter {
                     classEntry,
                     classSide,
                     List.copyOf(targets),
-                    new UmIr.Origin(SOURCE_LOADER, jar.qualify(classEntry), pointer)));
+                    new UmIr.Origin(SOURCE_LOADER, jar.qualify(classEntry), pointer),
+                    declared.optional(),
+                    enrichment.shadowMembers()));
         }
 
         private void convertDependencies() {
@@ -775,7 +832,7 @@ public final class FabricConverter {
             dependencies.addAll(mapped.dependencies());
         }
 
-        private UmIr.Mod assemble() {
+        private UmIr.Mod assemble(List<UmIr.UnmappedDeclaration> leftover) {
             List<UmIr.Entrypoint> sortedEntrypoints = new ArrayList<>(entrypoints);
             sortedEntrypoints.sort(
                     Comparator.comparing((UmIr.Entrypoint entrypoint) -> entrypoint.slot().ordinal())
@@ -786,7 +843,7 @@ public final class FabricConverter {
             sortedMixins.sort(Comparator.comparing(UmIr.MixinConfig::configId));
             List<UmIr.Dependency> sortedDependencies = new ArrayList<>(dependencies);
             sortedDependencies.sort(Comparator.comparing(UmIr.Dependency::modId).thenComparing(dep -> dep.kind().name()));
-            List<UmIr.UnmappedDeclaration> sortedUnmapped = new ArrayList<>(unmapped);
+            List<UmIr.UnmappedDeclaration> sortedUnmapped = new ArrayList<>(leftover);
             sortedUnmapped.sort(Comparator.comparing(UmIr.UnmappedDeclaration::declaration)
                     .thenComparing(UmIr.UnmappedDeclaration::pointer));
 
@@ -795,7 +852,12 @@ public final class FabricConverter {
                     SOURCE_LOADER,
                     side,
                     new UmIr.Artifact(jar.fileName(), jar.sha256(), jar.sizeBytes()),
-                    new UmIr.Identity(textual("id").orElseThrow(), textual("version").orElseThrow(), textual("name").orElse(null)),
+                    new UmIr.Identity(
+                            textual("id").orElseThrow(),
+                            textual("version").orElseThrow(),
+                            textual("name").orElse(null),
+                            List.copyOf(accessWideners),
+                            List.of()),
                     List.copyOf(sortedEntrypoints),
                     List.copyOf(sortedMixins),
                     List.copyOf(sortedDependencies),

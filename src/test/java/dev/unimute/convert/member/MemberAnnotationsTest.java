@@ -25,8 +25,12 @@ import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 
 /**
- * 成员级注解承载的最小用例：正例证明六个注解被识别成四要素记载且不再阻断转换，
- * 反例证明不认识的成员注解仍按 CLS-006 拒绝（承载不等于放宽白名单）。
+ * 成员级注解的记载与留痕边界：六个注解读成四要素记载（注解 / 成员 / 描述符 / 溯源），
+ * 但记载<b>不放行</b>——UMIR v1 没有成员声明槽位，{@code @Shadow}/{@code @Final}/{@code @Mutable}
+ * 的语义无处落地，按 {@code docs/neo-forge-capabilities.md} 的 G2 与 CLS-006 继续拒绝，
+ * 拒绝理由里必须能读出成员名、描述符与制品位置。
+ *
+ * <p>包外注解（{@code @Deprecated} 这类）不是模组对宿主的声明，只留痕不拒绝。
  */
 class MemberAnnotationsTest {
 
@@ -38,6 +42,8 @@ class MemberAnnotationsTest {
     private static final String ACCESSOR = "Lorg/spongepowered/asm/mixin/gen/Accessor;";
     private static final String INVOKER = "Lorg/spongepowered/asm/mixin/gen/Invoker;";
     private static final String INJECT = "Lorg/spongepowered/asm/mixin/injection/Inject;";
+    private static final String WRAP_OPERATION =
+            "Lcom/llamalad7/mixinextras/injector/wrapoperation/WrapOperation;";
 
     private static final String MIXIN_CLASS = "com.example.mixin.MemberMixin";
     private static final String MIXIN_ENTRY = "com/example/mixin/MemberMixin.class";
@@ -70,57 +76,95 @@ class MemberAnnotationsTest {
                 .orElseThrow(() -> new AssertionError("方法级 @Shadow 必须被单独记载: " + enrichment.members()));
         assertEquals("tickHook()V", shadowMethod.member() + shadowMethod.descriptor());
 
+        Map<String, MixinClassReader.Unmapped> residual = new LinkedHashMap<>();
+        for (MixinClassReader.Unmapped item : enrichment.declared().unmappable()) {
+            residual.put(item.declaration(), item);
+        }
+        assertEquals(
+                Set.of("Shadow", "Unique", "Final", "Mutable"),
+                residual.keySet(),
+                () -> "没有 IR 槽位的四个成员注解必须留在未映射清单里，记而不放行: " + residual.keySet());
+        for (MixinClassReader.Unmapped item : residual.values()) {
+            assertTrue(
+                    item.reason().contains("；成员 ") && item.reason().contains(" 描述符 "),
+                    () -> "@Shadow/@Unique/@Final/@Mutable 的拒绝理由都必须指到具体成员与描述符: " + item);
+        }
         assertTrue(
-                enrichment.declared().unmappable().isEmpty(),
-                () -> "成员级注解被承载后不该再留在未映射清单里: " + enrichment.declared().unmappable());
+                residual.get("Mutable").reason().contains("可被改写"),
+                () -> "拒绝理由必须带注解语义，读者不查表也能判断: " + residual.get("Mutable").reason());
+        assertTrue(
+                residual.get("Final").reason().contains(MIXIN_CLASS + "#count@Final"),
+                () -> "拒绝理由必须能指回成员在类内的位置: " + residual.get("Final").reason());
     }
 
     @Test
-    void carriesDescriptorlessSelectorsInsteadOfRefusingTheWholeArtifact() throws IOException {
+    void descriptorlessSelectorIsRecordedExactlyOnceAndStillRefused() {
         MemberAnnotations.Enrichment enrichment = MemberAnnotations.enrich(
                 "FABRIC", MIXIN_CLASS, MIXIN_ENTRY, mixinWithDescriptorlessSelector());
 
-        List<MemberAnnotations.CarriedSelector> carried = enrichment.carried();
-        assertEquals(1, carried.size(), () -> "缺少描述符的选择器必须被承载: " + carried);
-        assertEquals("tick", carried.get(0).selector(), "承载的选择器只保留方法名，绝不补描述符");
-        assertEquals(UmIr.InjectionStrategy.INJECT, carried.get(0).strategy());
-        assertEquals("onUpdate()V", carried.get(0).handler());
-
+        List<MixinClassReader.Unmapped> selectors = enrichment.declared().unmappable().stream()
+                .filter(item -> item.declaration().equals("injection-selector-without-descriptor"))
+                .toList();
+        assertEquals(1, selectors.size(), () -> "同一处裸名选择器只能记一条，两处各记一次账会虚增台账: " + selectors);
         assertTrue(
-                enrichment.declared().unmappable().isEmpty(),
-                () -> "无描述符选择器不该再产生未映射声明: " + enrichment.declared().unmappable());
+                selectors.get(0).reason().contains("\"tick\""),
+                () -> "拒绝理由必须原样引用被拒的选择器: " + selectors.get(0).reason());
         assertTrue(
-                enrichment.declared().injections().stream().anyMatch(injection -> injection.targetMember().equals("tick")),
-                () -> "承载的选择器必须进入注入清单，留给宿主阶段解析: " + enrichment.declared().injections());
+                enrichment.declared().injections().isEmpty(),
+                () -> "裸名选择器不许被猜成一个注入点: " + enrichment.declared().injections());
     }
 
     @Test
-    void unknownMemberAnnotationStaysUnmapped(@TempDir Path directory) throws IOException {
-        MemberAnnotations.Enrichment enrichment =
-                MemberAnnotations.enrich("FABRIC", MIXIN_CLASS, MIXIN_ENTRY, mixinWithUnknownMemberAnnotation());
+    void foreignMemberAnnotationIsTracedButNeverRefused(@TempDir Path directory) throws IOException {
+        byte[] bytes = mixinWithForeignMemberAnnotation();
+        MemberAnnotations.Enrichment enrichment = MemberAnnotations.enrich("FABRIC", MIXIN_CLASS, MIXIN_ENTRY, bytes);
 
-        List<MixinClassReader.Unmapped> residual = enrichment.declared().unmappable();
-        assertEquals(1, residual.size(), () -> "不认识的成员注解必须仍记成未映射: " + residual);
-        assertEquals("Deprecated", residual.get(0).declaration());
+        assertTrue(
+                enrichment.declared().unmappable().isEmpty(),
+                () -> "包外成员注解不是模组对宿主的声明，不该产生未映射声明: "
+                        + enrichment.declared().unmappable());
+        assertEquals(
+                List.of("Deprecated"),
+                enrichment.declared().ignoredAnnotations().stream()
+                        .map(MixinClassReader.IgnoredAnnotation::annotation)
+                        .toList(),
+                () -> "被忽略的成员注解必须留痕，重建时不许蒸发: " + enrichment.declared().ignoredAnnotations());
 
-        FabricConverter.Outcome outcome = new FabricConverter().convert(modJar(directory, mixinWithUnknownMemberAnnotation()));
-        FabricConverter.Outcome.Refused refused =
-                assertInstanceOf(FabricConverter.Outcome.Refused.class, outcome, () -> "未知成员注解必须整件拒绝: " + outcome);
+        FabricConverter.Outcome outcome = new FabricConverter().convert(modJar(directory, bytes));
+        assertInstanceOf(
+                FabricConverter.Outcome.Converted.class, outcome, () -> "@Deprecated 不许再造成整件拒绝: " + outcome);
+    }
+
+    @Test
+    void unimplementedMixinMemberAnnotationStaysUnmapped(@TempDir Path directory) throws IOException {
+        byte[] bytes = mixinWithUnimplementedMixinMemberAnnotation();
+        MemberAnnotations.Enrichment enrichment = MemberAnnotations.enrich("FABRIC", MIXIN_CLASS, MIXIN_ENTRY, bytes);
+
+        List<MixinClassReader.Unmapped> wrapOperations = enrichment.declared().unmappable().stream()
+                .filter(item -> item.declaration().equals("WrapOperation"))
+                .toList();
+        assertEquals(1, wrapOperations.size(), () -> "Mixin 家族里 v1 没实现的成员注解必须仍记成未映射: " + wrapOperations);
+
+        FabricConverter.Outcome outcome = new FabricConverter().convert(modJar(directory, bytes));
+        FabricConverter.Outcome.Refused refused = assertInstanceOf(
+                FabricConverter.Outcome.Refused.class, outcome, () -> "未实现的 Mixin 家族成员注解必须整件拒绝: " + outcome);
         assertEquals("UNMAPPED_DECLARATIONS", refused.refusal().code());
     }
 
     @Test
-    void memberAnnotatedArtifactConvertsThroughTheRealConverter(@TempDir Path directory) throws IOException {
+    void memberAnnotatedArtifactIsRefusedWithTheMemberSpelledOut(@TempDir Path directory) throws IOException {
         FabricConverter.Outcome outcome = new FabricConverter().convert(modJar(directory, memberAnnotationMixin()));
 
-        FabricConverter.Outcome.Converted converted =
-                assertInstanceOf(FabricConverter.Outcome.Converted.class, outcome, () -> "成员级注解必须不再阻断转换: " + outcome);
-        UmIr.Mod ir = converted.ir();
-        assertTrue(ir.unmappedDeclarations().isEmpty(), () -> "不该留下未映射声明: " + ir.unmappedDeclarations());
+        FabricConverter.Outcome.Refused refused = assertInstanceOf(
+                FabricConverter.Outcome.Refused.class,
+                outcome,
+                () -> "UMIR v1 没有成员声明槽位，成员注解不许放行: " + outcome);
+        assertEquals("UNMAPPED_DECLARATIONS", refused.refusal().code());
+        UmIr.Mod audit = assertInstanceOf(UmIr.Mod.class, refused.auditIr().orElseThrow());
         assertTrue(
-                ir.mixins().get(0).mixins().get(0).injectionTargets().stream()
-                        .anyMatch(target -> target.strategy() == UmIr.InjectionStrategy.ACCESSOR),
-                () -> "@Accessor 的既有映射必须保留: " + ir.mixins());
+                audit.unmappedDeclarations().stream()
+                        .anyMatch(item -> item.reason().contains("成员 cache 描述符 Ljava/util/Map;")),
+                () -> "拒绝理由必须带成员级溯源: " + audit.unmappedDeclarations());
     }
 
     // ------------------------------------------------------------------ 夹具
@@ -176,11 +220,21 @@ class MemberAnnotationsTest {
         return writer.toByteArray();
     }
 
-    private static byte[] mixinWithUnknownMemberAnnotation() {
+    /** 包外的成员注解：{@code @Deprecated} 只描述既有事实，不改变注入目标。 */
+    private static byte[] mixinWithForeignMemberAnnotation() {
+        ClassWriter writer = newWriter();
+        declareMixinTarget(writer);
+        field(writer, "legacy", "I", "Ljava/lang/Deprecated;");
+        writer.visitEnd();
+        return writer.toByteArray();
+    }
+
+    /** Mixin 家族里 v1 没实现的成员注解：语义不明就必须拒绝，不许放行后运行期再看。 */
+    private static byte[] mixinWithUnimplementedMixinMemberAnnotation() {
         ClassWriter writer = newWriter();
         declareMixinTarget(writer);
         field(writer, "flag", "Z", UNIQUE);
-        field(writer, "legacy", "I", "Ljava/lang/Deprecated;");
+        method(writer, "wrapTick", "()V", WRAP_OPERATION);
         writer.visitEnd();
         return writer.toByteArray();
     }

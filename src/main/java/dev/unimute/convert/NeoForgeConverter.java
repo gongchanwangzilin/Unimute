@@ -164,7 +164,12 @@ public final class NeoForgeConverter {
 
     /** 转换结果。拒绝时若已产出部分 IR，会随结果返回以便审计（与 {@link FabricConverter} 同形）。 */
     public sealed interface Outcome {
-        record Converted(UmIr.Mod ir) implements Outcome {}
+        record Converted(UmIr.Mod ir, List<dev.unimute.failure.CapabilityGap> gaps) implements Outcome {
+            /** 声明面对账：声明 N 条 / 承载 M 个 / gaps K 条，供 PASS 行自证。 */
+            public GapLedger.Reconciliation reconciliation() {
+                return GapLedger.reconcile(ir, gaps);
+            }
+        }
 
         record Refused(LoadRefusal refusal, Optional<UmIr.Mod> auditIr) implements Outcome {}
     }
@@ -268,24 +273,50 @@ public final class NeoForgeConverter {
             EntrypointRead entrypoint = readEntrypoint(identity);
             convertMixins();
             convertDependencies();
+            enforceTargetVersion();
 
             unmapped.addAll(scan.unmapped());
             unmapped.sort(Comparator.comparing(UmIr.UnmappedDeclaration::declaration)
                     .thenComparing(UmIr.UnmappedDeclaration::pointer));
-            UmIr.Mod ir = assemble(identity, entrypoint.entrypoint(), entrypoint.side());
-            if (!unmapped.isEmpty()) {
-                UmIr.UnmappedDeclaration first = unmapped.get(0);
+            GapLedger.Split split = GapLedger.split(unmapped);
+            if (!split.blocked().isEmpty()) {
+                UmIr.UnmappedDeclaration first = split.blocked().get(0);
+                UmIr.Mod audit = assemble(identity, entrypoint.entrypoint(), entrypoint.side(), unmapped);
                 LoadRefusal refusal = Refusals.capabilityGap(
                         "neoforge-converter",
-                        "v1 能力集之外的任何声明都必须显式拒绝，不得静默跳过",
+                        "还有未登记能力缺口码的声明：不许编码，也不许静默跳过，只能拒绝",
                         "CLS-006",
                         "UNMAPPED_DECLARATIONS",
                         jar.fileName(),
-                        "存在 " + unmapped.size() + " 条 v1 无法转换的声明，按 CLS-006 拒绝加载: "
+                        "存在 " + split.blocked().size() + " 条既没有已登记的缺口码、也无法承载的声明，按 CLS-006 拒绝加载: "
                                 + first.declaration() + " @ " + first.pointer() + "——" + first.reason());
-                return new Outcome.Refused(refusal, Optional.of(ir));
+                return new Outcome.Refused(refusal, Optional.of(audit));
             }
-            return new Outcome.Converted(ir);
+            return new Outcome.Converted(assemble(identity, entrypoint.entrypoint(), entrypoint.side(), List.of()), split.gaps());
+        }
+
+
+        /** 制品对 Minecraft 的版本要求：依赖里 {@code modId=minecraft} 的那条范围，没有就 {@code null}。 */
+        private String minecraftRange() {
+            for (UmIr.Dependency dependency : dependencies) {
+                if (dependency.modId().equals("minecraft")) {
+                    return dependency.versionRange();
+                }
+            }
+            return null;
+        }
+
+        /** 目标版本闸门：对不上就拒绝并给出是哪条证据判的。 */
+        private void enforceTargetVersion() {
+            TargetVersion verdict = TargetVersion.decide(
+                    minecraftRange(), "neoforge", scan.topLevelScalars().get("loaderVersion"));
+            if (verdict instanceof TargetVersion.Mismatch mismatch) {
+                refuseModDefect(
+                        "TARGET_VERSION_MISMATCH",
+                        "目标版本闸门拒绝： " + mismatch.detail(),
+                        List.of(MODS_TOML + "#loaderVersion"),
+                        METADATA_SPEC);
+            }
         }
 
         private void refuseOnIssues() {
@@ -754,16 +785,6 @@ public final class NeoForgeConverter {
             MemberAnnotations.Enrichment enrichment =
                     MemberAnnotations.enrich(SOURCE_LOADER, className, classEntry, jar.requireEntry(classEntry));
             MixinClassReader.Declared declared = enrichment.declared();
-            // 无描述符选择器的「名字 → 描述符」两步解析还没落地（rc14 的承载链路只在 ir 里排好了队，
-            // preflight/selector 的解析器尚未接上）。在那之前必须拒绝而不是猜：按方法名直接当目标成员，
-            // 等于把一个未验证的注入点放进去。这里把承载项重新写回未映射清单，恢复「要么完整要么拒绝」。
-            for (MemberAnnotations.CarriedSelector carried : enrichment.carried()) {
-                unmapped.add(new UmIr.UnmappedDeclaration(
-                        "injection-selector-without-descriptor",
-                        carried.origin().path() + "#" + carried.origin().pointer(),
-                        "选择器 \"" + carried.selector() + "\" 缺少方法描述符，两步解析（名字 → 描述符）尚未落地，"
-                                + "拒绝按方法名猜目标成员"));
-            }
             if (!declared.declaresMixinTargets()) {
                 unmapped.add(new UmIr.UnmappedDeclaration(
                         "mixin-class-without-target", classEntry, "@Mixin 未声明任何目标类，注入点不可判定"));
@@ -790,7 +811,9 @@ public final class NeoForgeConverter {
                     classEntry,
                     classSide,
                     List.copyOf(targets),
-                    new UmIr.Origin(SOURCE_LOADER, jar.qualify(classEntry), pointer)));
+                    new UmIr.Origin(SOURCE_LOADER, jar.qualify(classEntry), pointer),
+                    declared.optional(),
+                    enrichment.shadowMembers()));
         }
 
         /**
@@ -825,13 +848,14 @@ public final class NeoForgeConverter {
             }
         }
 
-        private UmIr.Mod assemble(UmIr.Identity identity, UmIr.Entrypoint entrypoint, UmIr.Side side) {
+        private UmIr.Mod assemble(
+                UmIr.Identity identity, UmIr.Entrypoint entrypoint, UmIr.Side side, List<UmIr.UnmappedDeclaration> leftover) {
             List<UmIr.MixinConfig> sortedMixins = new ArrayList<>(mixins);
             sortedMixins.sort(Comparator.comparing(UmIr.MixinConfig::configId));
             List<UmIr.Dependency> sortedDependencies = new ArrayList<>(dependencies);
             sortedDependencies.sort(Comparator.comparing(UmIr.Dependency::modId)
                     .thenComparing(dependency -> dependency.kind().name()));
-            List<UmIr.UnmappedDeclaration> sortedUnmapped = new ArrayList<>(unmapped);
+            List<UmIr.UnmappedDeclaration> sortedUnmapped = new ArrayList<>(leftover);
             sortedUnmapped.sort(Comparator.comparing(UmIr.UnmappedDeclaration::declaration)
                     .thenComparing(UmIr.UnmappedDeclaration::pointer));
             return new UmIr.Mod(
@@ -870,7 +894,8 @@ public final class NeoForgeConverter {
             List<Issue> issues,
             List<UmIr.UnmappedDeclaration> unmapped,
             Map<String, Integer> dependencyOwners,
-            String dependencyView) {
+            String dependencyView,
+            Map<String, String> topLevelScalars) {
 
         static Scan of(String toml) {
             return new ScanBuilder(toml).build();
@@ -902,6 +927,8 @@ public final class NeoForgeConverter {
         private final List<Issue> issues = new ArrayList<>();
         private final List<UmIr.UnmappedDeclaration> unmapped = new ArrayList<>();
         private final Map<String, Integer> owners = new TreeMap<>();
+        /** 顶层 {@code key = "value"} 原文：目标版本闸门要读 loaderVersion。 */
+        private final Map<String, String> scalars = new TreeMap<>();
 
         private Kind kind = Kind.TOP_LEVEL;
         private String name = "";
@@ -938,7 +965,8 @@ public final class NeoForgeConverter {
                     List.copyOf(issues),
                     List.copyOf(unmapped),
                     Map.copyOf(owners),
-                    String.join("\n", view));
+                    String.join("\n", view),
+                    Map.copyOf(scalars));
         }
 
         private void openTable(NeoForgeModsToml.Statement.Table table) {
@@ -1064,6 +1092,7 @@ public final class NeoForgeConverter {
                         acceptInlineModTables(values.value(), field.firstLine());
                         return;
                     }
+                    scalars.put(values.key(), values.value());
                     classifyTopLevelKey(values, field.firstLine());
                 }
                 case NeoForgeModsToml.Assignment.NonText nonText -> {

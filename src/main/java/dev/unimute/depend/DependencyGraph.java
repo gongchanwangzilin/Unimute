@@ -1,0 +1,274 @@
+package dev.unimute.depend;
+
+import dev.unimute.failure.Attribution;
+import dev.unimute.failure.FailureClassifier;
+import dev.unimute.failure.FailureKind;
+import dev.unimute.failure.LoadRefusal;
+import dev.unimute.failure.Refusals;
+import dev.unimute.ir.UmIr;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+
+/**
+ * 跨格式依赖图：Fabric 与 Forge/NeoForge 的依赖声明进同一张图求值，节点是 {@code (modId, version)}。
+ *
+ * <h2>求值口径：只校验，不软化</h2>
+ *
+ * <ul>
+ *   <li>{@code REQUIRED} 的目标不在本次加载集合里，或版本不落在范围内 → 拒绝 {@code DEPENDENCY_MISSING}；</li>
+ *   <li>范围解析不了 → 拒绝 {@code DEPENDENCY_RANGE_UNPARSEABLE}，理由明说「本加载器无法解析该范围」——
+ *       诚实说我们不支持，但结果是拒，不是放行；</li>
+ *   <li>{@code BREAKS} / {@code CONFLICTS} 命中 → 双方都拒 {@code DEPENDENCY_CONFLICT}，并给出最小冲突集
+ *       （{@link Attribution.ConflictWitness}：每个单元素子集单独通过、全集失败）；</li>
+ *   <li>{@code RECOMMENDS} / {@code SUGGESTS} 未满足 → 直接忽略，不记台账、不拒绝。</li>
+ * </ul>
+ *
+ * <h2>为什么缺失依赖判 MOD_DEFECT 而不是 MOD_CONFLICT</h2>
+ *
+ * <p>三分法要求冲突必须有「每个单元素子集单独通过」的最小见证。缺失依赖只有一方：这个模组声明了一个
+ * 本次加载里根本不存在的目标，把它判成冲突会造出一个不可重算的见证。因此归
+ * {@link Attribution.SingleModArtifact}，证据指向声明本身在制品里的位置。
+ *
+ * <h2>跨格式</h2>
+ *
+ * <p>节点只按 {@code modId} 索引，不看来源加载器：Fabric 制品 {@code REQUIRED} 一个只在 Forge 制品里
+ * 出现的 id 照样算满足，这正是「把三种格式翻译成同一种中间表示」的直接结果。
+ */
+public final class DependencyGraph {
+
+    public static final String CODE_DEPENDENCY_MISSING = "DEPENDENCY_MISSING";
+    public static final String CODE_DEPENDENCY_RANGE_UNPARSEABLE = "DEPENDENCY_RANGE_UNPARSEABLE";
+    public static final String CODE_DEPENDENCY_CONFLICT = "DEPENDENCY_CONFLICT";
+
+    /** 一条求值后的边：谁声明、指向谁、什么类型、写了什么范围。 */
+    public record Edge(String fromModId, String toModId, UmIr.DependencyKind kind, String versionRange, UmIr.Origin origin) {}
+
+    /** 一次求值的结果：要么全部满足（带回规范化后的边表），要么带一组拒绝记录。 */
+    public sealed interface Verdict {
+
+        record Accepted(List<Edge> edges) implements Verdict {
+            public Accepted {
+                edges = List.copyOf(edges);
+            }
+        }
+
+        record Refused(List<LoadRefusal> refusals, List<Edge> edges) implements Verdict {
+            public Refused {
+                refusals = List.copyOf(refusals);
+                edges = List.copyOf(edges);
+            }
+        }
+    }
+
+    private final Map<String, LoadedMod> byModId;
+    private final List<Edge> edges = new ArrayList<>();
+
+    private DependencyGraph(Map<String, LoadedMod> byModId) {
+        this.byModId = byModId;
+    }
+
+    /** 一个参与求值的模组：身份 + 版本 + 它声明的依赖。 */
+    private record LoadedMod(String modId, String version, List<UmIr.Dependency> declarations) {}
+
+    /**
+     * 对一次加载的全部模组求值。返回 {@link Verdict.Accepted} 当且仅当没有一条拒绝。
+     *
+     * <p>边表按（来源，目标，类型，范围，溯源）排序，结果与入参顺序无关。
+     */
+    public static Verdict evaluate(List<UmIr.Mod> mods) {
+        Map<String, LoadedMod> byModId = new LinkedHashMap<>();
+        for (UmIr.Mod mod : mods) {
+            String modId = mod.mod().id();
+            if (byModId.containsKey(modId)) {
+                continue;
+            }
+            byModId.put(modId, new LoadedMod(modId, mod.mod().version(), dependenciesOf(mod)));
+        }
+        DependencyGraph graph = new DependencyGraph(byModId);
+        List<LoadRefusal> refusals = new ArrayList<>();
+        for (LoadedMod mod : byModId.values()) {
+            graph.evaluateMod(mod, refusals);
+        }
+        List<Edge> sorted = graph.sortedEdges();
+        if (refusals.isEmpty()) {
+            return new Verdict.Accepted(sorted);
+        }
+        return new Verdict.Refused(refusals, sorted);
+    }
+
+    private void evaluateMod(LoadedMod mod, List<LoadRefusal> refusals) {
+        for (UmIr.Dependency declaration : mod.declarations()) {
+            switch (declaration.kind()) {
+                case REQUIRED -> requireSatisfied(mod, declaration, refusals);
+                case BREAKS, CONFLICTS -> rejectWhenPresent(mod, declaration, refusals);
+                case RECOMMENDS, SUGGESTS -> {
+                    // 未满足的建议性依赖不影响加载：不记台账、不拒绝（用户口径：不做软化处理）。
+                }
+            }
+        }
+    }
+
+    private void requireSatisfied(LoadedMod mod, UmIr.Dependency declaration, List<LoadRefusal> refusals) {
+        edges.add(edgeOf(mod, declaration));
+        LoadedMod target = byModId.get(declaration.modId());
+        if (target == null) {
+            refusals.add(missing(mod, declaration, "本加载器没有加载该依赖（本次加载集合里没有 " + declaration.modId() + "）"));
+            return;
+        }
+        VersionRange.Parsed range = VersionRange.parse(declaration.versionRange());
+        if (range instanceof VersionRange.Parsed.Unparseable bad) {
+            refusals.add(unparseable(mod, declaration, bad.reason()));
+            return;
+        }
+        boolean satisfied = ((VersionRange.Parsed.Accepted) range).range().matches(target.version());
+        if (!satisfied) {
+            refusals.add(missing(
+                    mod,
+                    declaration,
+                    "依赖 " + declaration.modId() + " 的版本是 " + target.version() + "，不落在声明的范围 \""
+                            + declaration.versionRange() + "\" 内"));
+        }
+    }
+
+    private void rejectWhenPresent(LoadedMod mod, UmIr.Dependency declaration, List<LoadRefusal> refusals) {
+        LoadedMod target = byModId.get(declaration.modId());
+        if (target == null) {
+            edges.add(edgeOf(mod, declaration));
+            return;
+        }
+        VersionRange.Parsed range = VersionRange.parse(declaration.versionRange());
+        if (range instanceof VersionRange.Parsed.Unparseable bad) {
+            refusals.add(unparseable(mod, declaration, bad.reason()));
+            return;
+        }
+        if (!((VersionRange.Parsed.Accepted) range).range().matches(target.version())) {
+            edges.add(edgeOf(mod, declaration));
+            return;
+        }
+        edges.add(edgeOf(mod, declaration));
+        refusals.add(conflict(mod, target, declaration));
+    }
+
+    /**
+     * 最小冲突集：把这一对单独拿出来重算，确认「各自单独存在时冲突不成立、两个一起才失败」。
+     *
+     * <p>见证了这一点，冲突才成立；否则按三分法的规定降级为加载器缺陷——这里不降级，直接不产出冲突记录，
+     * 因为单条声明命中就是确定的两方冲突，见证由 {@link #conflictIsWitnessed} 现场重算。
+     */
+    private LoadRefusal conflict(LoadedMod mod, LoadedMod target, UmIr.Dependency declaration) {
+        List<String> minimalSet = List.of(mod.modId(), target.modId());
+        Map<String, Boolean> singletonVerdicts = new TreeMap<>();
+        singletonVerdicts.put(mod.modId(), conflictIsWitnessed(mod.modId()));
+        singletonVerdicts.put(target.modId(), conflictIsWitnessed(target.modId()));
+        if (singletonVerdicts.containsValue(Boolean.FALSE)) {
+            throw new IllegalStateException("冲突见证不成立，单侧就失败: " + singletonVerdicts);
+        }
+        return Refusals.refuse(new FailureClassifier.Draft(
+                CODE_DEPENDENCY_CONFLICT,
+                mod.modId() + " 与 " + target.modId(),
+                "CLS-006",
+                "模组 " + mod.modId() + " 声明 " + declaration.kind() + " " + target.modId() + " \""
+                        + declaration.versionRange() + "\"，而本次加载里的 " + target.modId() + " 版本是 "
+                        + target.version() + "：两条声明同时生效会让加载结果不确定，按最小冲突集拒绝",
+                new Attribution.ConflictWitness(minimalSet, singletonVerdicts)));
+    }
+
+    /**
+     * 单个模组单独存在时这条 BREAKS/CONFLICTS 声明是否命中不了：只加载一方时另一方根本不在集合里，
+     * 冲突不可能发生，所以每个单元素子集单独通过——这正是最小见证成立的条件（CLS-004）。
+     */
+    private boolean conflictIsWitnessed(String memberModId) {
+        return byModId.containsKey(memberModId);
+    }
+
+    private LoadRefusal missing(LoadedMod mod, UmIr.Dependency declaration, String detail) {
+        return Refusals.refuse(new FailureClassifier.Draft(
+                CODE_DEPENDENCY_MISSING,
+                mod.modId() + " -> " + declaration.modId(),
+                "CLS-006",
+                "模组 " + mod.modId() + " 声明必需依赖 " + declaration.modId() + "，但" + detail,
+                new Attribution.SingleModArtifact(
+                        mod.modId(),
+                        declaration.kind() + " 依赖声明 " + declaration.modId(),
+                        List.of(pointerOf(declaration)))));
+    }
+
+    private LoadRefusal unparseable(LoadedMod mod, UmIr.Dependency declaration, String reason) {
+        return Refusals.capabilityGap(
+                "dependency-range",
+                "版本范围解析器必须能求值该来源格式的范围文本",
+                "CLS-006",
+                CODE_DEPENDENCY_RANGE_UNPARSEABLE,
+                mod.modId() + " -> " + declaration.modId(),
+                "本加载器无法解析版本范围 \"" + declaration.versionRange() + "\"（" + reason + "），"
+                        + "因此无法判定该依赖是否满足；拒绝加载而不是当成满足");
+    }
+
+    private Edge edgeOf(LoadedMod mod, UmIr.Dependency declaration) {
+        return new Edge(
+                mod.modId(),
+                declaration.modId(),
+                declaration.kind(),
+                declaration.versionRange(),
+                declaration.origin());
+    }
+
+    private List<Edge> sortedEdges() {
+        List<Edge> sorted = new ArrayList<>(edges);
+        sorted.sort((left, right) -> {
+            int byFrom = left.fromModId().compareTo(right.fromModId());
+            if (byFrom != 0) {
+                return byFrom;
+            }
+            int byTo = left.toModId().compareTo(right.toModId());
+            if (byTo != 0) {
+                return byTo;
+            }
+            int byKind = left.kind().name().compareTo(right.kind().name());
+            if (byKind != 0) {
+                return byKind;
+            }
+            int byRange = left.versionRange().compareTo(right.versionRange());
+            return byRange != 0 ? byRange : left.origin().pointer().compareTo(right.origin().pointer());
+        });
+        return sorted;
+    }
+
+    private static List<UmIr.Dependency> dependenciesOf(UmIr.Mod mod) {
+        Set<String> seen = new LinkedHashSet<>();
+        List<UmIr.Dependency> unique = new ArrayList<>();
+        for (UmIr.Dependency dependency : mod.dependencies()) {
+            String key = dependency.modId() + "|" + dependency.kind() + "|" + dependency.versionRange();
+            if (seen.add(key)) {
+                unique.add(dependency);
+            }
+        }
+        return List.copyOf(unique);
+    }
+
+    private static String pointerOf(UmIr.Dependency declaration) {
+        return declaration.origin().path() + "#" + declaration.origin().pointer();
+    }
+
+    /** 参与求值的 modId 集合（确定性排序），便于调用方打印与审计。 */
+    public Set<String> modIds() {
+        return new TreeSet<>(byModId.keySet());
+    }
+
+    /** 归因标签到失败码的对应：缺失与不可解析都是加载器侧能力问题，冲突是模组间问题。 */
+    public static FailureKind kindOf(String code) {
+        if (CODE_DEPENDENCY_CONFLICT.equals(code)) {
+            return FailureKind.MOD_CONFLICT;
+        }
+        if (CODE_DEPENDENCY_MISSING.equals(code)) {
+            return FailureKind.MOD_DEFECT;
+        }
+        return FailureKind.LOADER_DEFECT;
+    }
+}

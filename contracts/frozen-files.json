@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.142",
+  "frozenVersion" : "1.2.143",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 0 项、变更 2 项、移除 0 项——变更 src/test/java/dev/unimute/preflight/ProductionPathCodesTest.java 与 src/test/java/dev/unimute/inject/injectAt/InjectTransformTest.java：构造器承载、裸名合法、具体码直出、ordinal 越界不构成拒绝，涉及 CLS-005",
-    "added" : [ ],
-    "changed" : [ "src/test/java/dev/unimute/inject/injectAt/InjectTransformTest.java（97ebd132601126f1bb8623e1d4e9060bce7bd63d552f79512c52f17c75e5d689 → a4174f60301052b3eb1206bad6bb5ba125ced5bb27497bd8a2548b3a37808fe2）", "src/test/java/dev/unimute/preflight/ProductionPathCodesTest.java（23a590fa0974a79cd9baa64f8baa52fa4d589cd632c171bc0ca414c5c65be1a6 → 7a5a1441ca34ac7787a530ebefd6efce44c0e4900a5824bd0d0f3b7af07ba877）" ],
+    "reason" : "新增 2 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/inject/InjectionGroupEngineTest.java、src/test/java/dev/unimute/inject/ModifyConstantEngineTest.java 随 L4 合并带入；schema/umir-v1.schema.json 的 mixinClass 增可选字段 priority（不带默认值：默认 1000 折进 IR 会让「模组声明 1000」与「我们没读到」分不开）；依据 CLS-005",
+    "added" : [ "src/test/java/dev/unimute/inject/InjectionGroupEngineTest.java", "src/test/java/dev/unimute/inject/ModifyConstantEngineTest.java" ],
+    "changed" : [ "schema/umir-v1.schema.json（3fc1f024ba01d9133610d2ed6df7c6dfbf6913c9f377aad814c8cd7f7c38051a → bbf33d4123eeb443c1cd347a2dce1d2b4f9fc161ed3a5516592118845f99a011）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -623,6 +623,11 @@
     "added" : [ ],
     "changed" : [ "src/test/java/dev/unimute/inject/injectAt/InjectTransformTest.java（97ebd132601126f1bb8623e1d4e9060bce7bd63d552f79512c52f17c75e5d689 → a4174f60301052b3eb1206bad6bb5ba125ced5bb27497bd8a2548b3a37808fe2）", "src/test/java/dev/unimute/preflight/ProductionPathCodesTest.java（23a590fa0974a79cd9baa64f8baa52fa4d589cd632c171bc0ca414c5c65be1a6 → 7a5a1441ca34ac7787a530ebefd6efce44c0e4900a5824bd0d0f3b7af07ba877）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "新增 2 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/inject/InjectionGroupEngineTest.java、src/test/java/dev/unimute/inject/ModifyConstantEngineTest.java 随 L4 合并带入；schema/umir-v1.schema.json 的 mixinClass 增可选字段 priority（不带默认值：默认 1000 折进 IR 会让「模组声明 1000」与「我们没读到」分不开）；依据 CLS-005",
+    "added" : [ "src/test/java/dev/unimute/inject/InjectionGroupEngineTest.java", "src/test/java/dev/unimute/inject/ModifyConstantEngineTest.java" ],
+    "changed" : [ "schema/umir-v1.schema.json（3fc1f024ba01d9133610d2ed6df7c6dfbf6913c9f377aad814c8cd7f7c38051a → bbf33d4123eeb443c1cd347a2dce1d2b4f9fc161ed3a5516592118845f99a011）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -822,8 +827,10 @@
     "src/test/java/dev/unimute/inject/HostLoaderDeliveryTest.java" : [ "absentLoaderIsDeliveredAsNullAndNotReplacedByTheContextLoader", "sinkReceivesTheExactSameLoaderInstance", "targetsWithoutLoaderSaySoInsteadOfPretending" ],
     "src/test/java/dev/unimute/inject/InjectionDetailsTest.java" : [ "emptyLedgerIsUnknownNotEverythingApplied", "everyLedgerRowBecomesItsOwnReportRow", "locatedRowKeepsItsCodeAndSaysWhyItDidNotLand", "refusalWithoutCodeIsAnErrorInsteadOfAPass", "skippedOptionalTargetIsReportedAsSkipped" ],
     "src/test/java/dev/unimute/inject/InjectionEngineTest.java" : [ "injectHeadIsAppliedAndReportsTheLandingSite", "modifyArgPlanIsRefusedWithItsOwnCodeInsteadOfHangingInLocated", "nonStaticHandlerIsRefusedAndNoBytesAreReturned", "oneRefusedPlanDoesNotDiscardTheOthersOnTheSameClass", "targetDeclaredByTheParentIsInjectedIntoTheDeclaringClass" ],
+    "src/test/java/dev/unimute/inject/InjectionGroupEngineTest.java" : [ "groupMaxExceededWithdrawsEveryAppliedRowOfTheClass", "groupMinUnmetWithdrawsEveryAppliedRowOfTheClass", "groupMinZeroIsRefusedAtParseTimeLikeUpstream", "groupWhoseMembersAllLandIsApplied", "handlerWithoutGroupAnnotationIsNotPartOfAnyGroup", "method", "unsetMinStillRequiresOneInjectionLikeUpstreamGetMinRequired" ],
     "src/test/java/dev/unimute/inject/InjectionPlanParserTest.java" : [ "accessorGetterProducesFieldPlan", "accessorHandlerShapeThatIsNeitherGetterNorSetterIsRejected", "accessorWithoutExplicitFieldNameAndWithoutAUsablePrefixIsRejected", "accessorWithoutExplicitFieldNameIsDerivedFromTheMethodPrefix", "classWithoutMixinAnnotationIsRejected", "declarationAnnotationIsNotTreatedAsInjection", "injectAtShiftIsRejectedInsteadOfIgnored", "injectHeadProducesPlanWithTargetMethodDescriptorAndAt", "injectKnownButUnsupportedAtKindIsRejected", "injectRemapElementIsInert", "injectSelectorWithoutDescriptorIsRejected", "injectSliceIsCarriedIntoThePlan", "injectTargetClassAbsentIsRejected", "injectTargetMethodAbsentIsRejected", "injectUnknownAtLiteralIsRejected", "injectWithoutAtDefaultsToHead", "injectWithoutSliceCarriesNoWindow", "mixinWithoutTargetsIsRejected", "modifyArgIndexElementIsRejected", "modifyArgInvokeKeepsAtOrdinal", "modifyVariableIndexSelectorIsRejected", "modifyVariableStoreProducesPlan", "oneRejectedHandlerDiscardsEveryPlanOfTheClass", "overwriteTargetMethodAbsentIsRejected", "overwriteUsesHandlerMethodAsTarget", "plansAreSortedByTargetClassRegardlessOfDeclarationOrder", "redirectInvokeProducesPlanWithAtTarget", "redirectInvokeWithoutTargetIsRejected", "sliceEndpointWithUnknownKindIsRejected", "unmappedMethodAnnotationIsRejected" ],
     "src/test/java/dev/unimute/inject/MixinFixture.java" : [ "write", "writeEndpoint", "writeMethod", "writeMixin" ],
+    "src/test/java/dev/unimute/inject/ModifyConstantEngineTest.java" : [ "capturedParameterThatIsNotTheTargetParameterPrefixIsRefused", "classValueReplacesInstanceOfWithTheHandlerCall", "handlerWhoseFirstParameterIsNotTheConstantTypeIsRefused", "intConstantIsReplacedAndTheMethodReallyReturnsTheHandlerResult", "method", "missingConstantElementMatchesByHandlerReturnType", "ordinalOutOfRangeIsRefusedInsteadOfSilentlyLandingNowhere", "ordinalPicksOnlyTheRequestedOccurrence", "stringConstantIsPassedToTheHandlerAtTheSameSpot", "twoDiscriminatorsInOneConstantAreRefusedLikeUpstream", "unreadableDiscriminatorValueIsRefusedInsteadOfDropped", "zeroMatchIsToleratedWhenNoRequireIsDeclared" ],
     "src/test/java/dev/unimute/inject/OptionalTargetSkipTest.java" : [ "modOwnClassIsInjectedAndTaggedMod", "nonPseudoMixinStillRefusesAnAbsentTarget", "platformTargetIsSkippedNotRefused", "pseudoMixinSkipsAnAbsentTargetInsteadOfRefusingIt", "visitEnd" ],
     "src/test/java/dev/unimute/inject/OverridingDeclarerAccessTest.java" : [ "exactNameOnTheRequestedClassWinsEvenWhenThatMemberIsPrivateAndSynthetic", "overrideLookupOnTheFallbackPathPicksThePublicImplementation", "overrideLookupRefusesWhenTheDescriptorCarriesOnlyPrivateSyntheticHelpers" ],
     "src/test/java/dev/unimute/inject/SliceEndpointRefusalTest.java" : [ "recognizedEndpointStillLandsSoTheGuardIsNotOverRefusing", "storeEndpointIsRefusedWithItsOwnCodeInsteadOfWideningToTheWholeMethod" ],
@@ -1033,7 +1040,7 @@
     "sha256" : "6d27715bbdce8bf665883445bde7a0f35a10a0f74baf9a63b4bbb3f4f26b7ebd"
   }, {
     "path" : "schema/umir-v1.schema.json",
-    "sha256" : "3fc1f024ba01d9133610d2ed6df7c6dfbf6913c9f377aad814c8cd7f7c38051a"
+    "sha256" : "bbf33d4123eeb443c1cd347a2dce1d2b4f9fc161ed3a5516592118845f99a011"
   }, {
     "path" : "src/main/java/dev/unimute/contract/Clause.java",
     "sha256" : "50ebe2e6c9b5be209386928a3f1c9cf44fbebe40f7eadf05ed4c385e38fdf1dd"
@@ -1644,11 +1651,17 @@
     "path" : "src/test/java/dev/unimute/inject/InjectionEngineTest.java",
     "sha256" : "6791cf5b5598e3f8974ad990b5099c4084398330b25fa2ad081e9995692b9903"
   }, {
+    "path" : "src/test/java/dev/unimute/inject/InjectionGroupEngineTest.java",
+    "sha256" : "f0dcbdf8b3fa40d5c1732488d4a60ec4b345933be9e5d9e1aef83ea19743f3fc"
+  }, {
     "path" : "src/test/java/dev/unimute/inject/InjectionPlanParserTest.java",
     "sha256" : "910c06ad21cecba4117209a58b8855f32aa4cb499f1d14e22463c643a7e349dc"
   }, {
     "path" : "src/test/java/dev/unimute/inject/MixinFixture.java",
     "sha256" : "0bb05af2014ea5787edd40f84a6cbe801df2a319ea6b4d2e07643a993585f4e0"
+  }, {
+    "path" : "src/test/java/dev/unimute/inject/ModifyConstantEngineTest.java",
+    "sha256" : "11a09b32bdeb34e21694d93cab1694945a4494832283e6cb9472533ed38c8223"
   }, {
     "path" : "src/test/java/dev/unimute/inject/OptionalTargetSkipTest.java",
     "sha256" : "6bf1a255ceb3befe1cd2f29fd5d8601a2e6e6423dacf0ca270da739512e9e5c0"

@@ -76,6 +76,8 @@ public final class AttributionTable {
         table.put(Refusals.REGISTRY_DUPLICATE_ENTRY, Debt.OUR_DEBT);
         // 通配送进单值入口：已有入口却走错，是我方接线错，归加载器缺陷（与「还没做多值入口」不是同一件事）。
         table.put(Refusals.MIXIN_WILDCARD_NOT_EXPANDED, Debt.OUR_DEBT);
+        // 入口点声明了却没跑到：可能是我们的调度，也可能是制品自身链接失败，先记我方债，具体原因由更细的明细说。
+        table.put(Refusals.ENTRYPOINT_NOT_REACHED, Debt.OUR_DEBT);
         TABLE = Collections.unmodifiableMap(table);
     }
 

@@ -69,6 +69,14 @@ public record LoadReport(List<Artifact> artifacts) {
     /** 明细的四种来源。 */
     public enum Kind {
         INJECTION,
+        /**
+         * 入口点这一维：模组声明的 {@code ModInitializer#onInitialize} 这类入口有没有真的被执行。
+         *
+         * <p>加它之前，一件「入口点跑成功、没有声明 mixin」的制品在报表里等于「算不清」——
+         * 因为唯一的那一维（注入）是 {@link StepStatus#NOT_APPLICABLE}，聚合拿不到任何正例。
+         * **把跑成功的一维漏出模型，就是在报表上抹掉自己的成绩，并把读者引向一个不存在的缺口。**
+         */
+        ENTRYPOINT,
         REGISTRATION,
         SUBSCRIPTION,
         GAP,
@@ -371,6 +379,7 @@ public record LoadReport(List<Artifact> artifacts) {
     private static String kindLabel(Kind kind) {
         return switch (kind) {
             case INJECTION -> "注入";
+            case ENTRYPOINT -> "入口点";
             case REGISTRATION -> "注册";
             case SUBSCRIPTION -> "订阅";
             case GAP -> "能力缺口";

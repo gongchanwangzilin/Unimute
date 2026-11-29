@@ -136,13 +136,42 @@ public final class LoadReportWriter {
             details.addAll(InjectionDetails.of(
                     new InjectionEngine.Outcome(Map.of(), injectionByArtifact.getOrDefault(name, List.of())),
                     declaredMixinClasses));
-            for (String executed : entrypointsByMod.getOrDefault(mod.mod().id(), List.of())) {
+            // 入口点这一维：声明的逐个落账——执行过是正例，没声明是「不适用」（正面事实），
+            // 声明了却没执行必须带码记成负例。三档分开的理由与注入那一维完全相同：
+            // 「没声明」与「我们没跑到」混一个值，读者会去查一个并不存在的缺口。
+            List<String> declaredEntrypoints = mod.entrypoints().stream()
+                    .map(entrypoint -> entrypoint.className() + "#" + entrypoint.methodName())
+                    .toList();
+            List<String> executedEntrypoints = entrypointsByMod.getOrDefault(mod.mod().id(), List.of());
+            if (declaredEntrypoints.isEmpty()) {
                 details.add(new LoadReport.Detail(
-                        LoadReport.Kind.ARTIFACT,
+                        LoadReport.Kind.ENTRYPOINT,
+                        "（本制品未声明入口点）",
+                        LoadReport.StepStatus.NOT_APPLICABLE,
+                        null,
+                        "本制品没有声明任何入口点，这一维对它不适用（不是「我们没跑到」）"));
+            }
+            for (String executed : executedEntrypoints) {
+                details.add(new LoadReport.Detail(
+                        LoadReport.Kind.ENTRYPOINT,
                         "入口点 " + executed,
                         LoadReport.StepStatus.APPLIED,
                         null,
                         "登记后由原版引导的返回点触发，真的执行过"));
+            }
+            for (String declared : declaredEntrypoints) {
+                if (executedEntrypoints.contains(declared)) {
+                    continue;
+                }
+                if (declared.isEmpty()) {
+                    continue;
+                }
+                details.add(new LoadReport.Detail(
+                        LoadReport.Kind.ENTRYPOINT,
+                        "入口点 " + declared,
+                        LoadReport.StepStatus.NOT_DISPATCHED,
+                        dev.unimute.failure.Refusals.ENTRYPOINT_NOT_REACHED,
+                        "这件制品声明了这个入口点，本次启动没有跑到它；码只陈述这个事实，原因由同一制品上更具体的明细去说"));
             }
             for (HostRunner.Gap gap : gaps) {
                 if (gap.modId().equals(mod.mod().id())) {

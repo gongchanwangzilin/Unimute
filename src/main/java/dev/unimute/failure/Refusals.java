@@ -132,6 +132,15 @@ public final class Refusals {
     public static final String PROVIDES_IMPERSONATES = "PROVIDES_IMPERSONATES";
 
     /**
+     * 制品声明了入口点，本次启动却没跑到它。
+     *
+     * <p><b>这条码只陈述事实，不猜原因。</b>「入口点没跑」的真实原因可能有很多（类链接失败、投影缺表、
+     * 异常被吞、我们自己的调度漏了），把它们压进一个码里就是替读者下结论。所以这条的 detail 只写
+     * 「声明了哪个入口点、本次没跑到」，原因由同一制品上更具体的那条明细（如果存在）去说。
+     */
+    public static final String ENTRYPOINT_NOT_REACHED = "ENTRYPOINT_NOT_REACHED";
+
+    /**
      * 通配选择器被送进了只能表达单个落点的入口。
      *
      * <p><b>这是我们的接线错，不是能力缺口。</b>上游 {@code foo*} / {@code foo+} 的语义是「全部命中都注入」，
@@ -170,7 +179,8 @@ public final class Refusals {
             AT_SLICE_ID_UNKNOWN,
             DEPENDENCY_CYCLE,
             PROVIDES_IMPERSONATES,
-            MIXIN_WILDCARD_NOT_EXPANDED);
+            MIXIN_WILDCARD_NOT_EXPANDED,
+            ENTRYPOINT_NOT_REACHED);
 
     private Refusals() {}
 

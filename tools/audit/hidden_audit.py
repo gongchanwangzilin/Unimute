@@ -1533,12 +1533,15 @@ def shape8(units: list[Unit]):
                 skipped['读文本 + 跳过，但同方法里有 throw/拒绝路径（不报）'] += 1
                 del stats_note
                 continue
-            guard = "\n".join(unit.lines[max(0, skip_line - 4):skip_line])
-            benign = any(marker in guard for marker in
-                         ("isBlank", "isEmpty", "startsWith(\"#", "contains(\"=\"", ".trim()", "length() == 0"))
             pattern = _narrow_token_pattern(toks, m.body_start, m.body_end)
             if pattern is None:
                 pattern = _field_narrow_pattern(toks, body)
+            # 「跳过」有两种：跳过空行/注释/非目标行（正当），跳过认不出的条目（判据从没生效）。
+            # 有没有写死的接受集，是区分这两种的最强信号；拿不到接受集时才看跳过条件的形状。
+            guard = "|".join(unit.lines[max(0, skip_line - 5):skip_line])
+            benign = pattern is None and any(marker in guard for marker in
+                                             ("isBlank", "isEmpty", ".trim()", "length() == 0",
+                                              "startsWith(", "contains(", "matches(\"#"))
             counter += 1
             why = (f"方法 {m.owner}#{m.name} 从文本源读入后，对**认不出的行**直接 `continue` 跳过，"
                    "而同方法里没有任何 throw/拒绝路径：输入形态与判据对不上时，那一行既不进结果也不报错。"

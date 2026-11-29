@@ -25,7 +25,7 @@ scanner="$(native "$here/hidden_audit.py")"
 # 基线：选版本号最大的那一份，且**从不覆盖**——不同口径的数不许并成一个，
 # 所以口径变了就新建一个文件，旧文件原样留着。
 baseline_file=""
-for candidate in "$here/baseline/hidden-audit-baseline-v3.json"                  "$here/baseline/hidden-audit-baseline.json"; do
+for candidate in "$here/baseline/hidden-audit-baseline-v5.json"                  "$here/baseline/hidden-audit-baseline-v4.json"                  "$here/baseline/hidden-audit-baseline-v3.json"                  "$here/baseline/hidden-audit-baseline.json"; do
   [ -f "$candidate" ] && { baseline_file="$candidate"; break; }
 done
 PY="${PYTHON:-python}"

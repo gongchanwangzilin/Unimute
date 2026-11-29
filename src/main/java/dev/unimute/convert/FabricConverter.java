@@ -122,6 +122,40 @@ public final class FabricConverter {
         }
     }
 
+    /**
+     * 一个制品可以装多个模组：外层 {@code fabric.mod.json} 是一个，{@code META-INF/jars/*.jar} 里每个
+     * 带元数据的嵌套 jar 各是一个。Fabric 生态的地基 {@code fabric-api} 就是这样把实体内容放进嵌套模块的，
+     * 只读外层会把它们读成「没有任何入口点与 mixin」——那是把「我们没读到」记成「模组没声明」。
+     *
+     * <p>没有元数据的嵌套 jar 是随包依赖（普通库），不是模组，跳过不算丢弃；外层与全部嵌套都没有元数据时
+     * 才以 {@code NOT_A_FABRIC_MOD_ARTIFACT} 拒绝，且理由里写明检查过几个嵌套容器。
+     *
+     * <p>调用方（装配层）需要把多个模组分别登记，因此本方法返回逐个结果；顺序固定为外层在前、嵌套按路径字典序。
+     */
+    public List<Outcome> convertAll(SourceJar jar) {
+        List<Outcome> outcomes = new ArrayList<>();
+        if (jar.has(MOD_JSON_ENTRY)) {
+            outcomes.add(convert(jar));
+        }
+        List<String> nested = jar.nestedJars();
+        for (String nestedPath : nested) {
+            SourceJar view = jar.sub(nestedPath).orElseThrow(() -> new IllegalStateException(
+                    "嵌套 jar " + nestedPath + " 已被枚举却取不到视图：" + jar.fileName()));
+            if (view.has(MOD_JSON_ENTRY)) {
+                outcomes.add(convert(view));
+            }
+        }
+        if (!outcomes.isEmpty()) {
+            return List.copyOf(outcomes);
+        }
+        return List.of(modDefect(
+                jar,
+                Optional.empty(),
+                "外层与 " + nested.size() + " 个嵌套 jar 都没有 fabric.mod.json",
+                List.of(MOD_JSON_ENTRY),
+                "NOT_A_FABRIC_MOD_ARTIFACT"));
+    }
+
     private Outcome.Refused refuseOutcome(LoadRefusal refusal) {
         return new Outcome.Refused(refusal, Optional.empty());
     }
@@ -165,6 +199,9 @@ public final class FabricConverter {
             Set<String> known = new java.util.LinkedHashSet<>(PRESENTATIONAL_KEYS);
             known.addAll(DEPENDENCY_SECTION_KEYS);
             known.addAll(Set.of("schemaVersion", "id", "version", "entrypoints", "mixins", "environment"));
+            // jars 是「这个制品里还装了嵌套 jar」的声明键：SourceJar 展开时已经把 META-INF/jars/ 下的容器
+            // 摊平并按容器路径暴露，键本身没有额外语义，因此算作已承载而不是未映射。
+            known.add("jars");
             side = readEnvironment();
             rejectUnknownTopLevelKeys(known);
             convertEntrypoints();
@@ -332,6 +369,19 @@ public final class FabricConverter {
 
         private void addEntrypoint(String key, int index, SlotContract contract, String className) {
             String pointer = "/entrypoints/" + key + "/" + index;
+            if (className.contains("::")) {
+                String[] parts = className.split("::", -1);
+                String declaringClass = parts[0];
+                String methodName = parts.length > 1 ? parts[1] : "";
+                refuseModDefect(
+                        "入口点 " + className + " 是 Fabric 的「类::方法」引用形式：引用点 " + declaringClass
+                                + (methodName.isEmpty() ? "" : " 的 " + methodName)
+                                + " 需要单独的方法引用插槽（静态/实例、描述符），UMIR v1 的入口点只有"
+                                + "「实现某个初始化接口」这一种形态，没有等价表达",
+                        List.of(MOD_JSON_ENTRY + "#" + pointer),
+                        "ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED");
+                return;
+            }
             String classEntry = className.replace('.', '/') + ".class";
             if (!jar.has(classEntry)) {
                 refuseModDefect(
@@ -347,7 +397,7 @@ public final class FabricConverter {
                     contract.descriptor(),
                     contract.sourceInterface(),
                     classEntry,
-                    new UmIr.Origin(SOURCE_LOADER, MOD_JSON_ENTRY, pointer)));
+                    new UmIr.Origin(SOURCE_LOADER, jar.qualify(MOD_JSON_ENTRY), pointer)));
         }
 
         /**
@@ -501,7 +551,7 @@ public final class FabricConverter {
                     required,
                     ignoredKeys(config),
                     List.copyOf(mixinClasses),
-                    new UmIr.Origin(SOURCE_LOADER, configEntry, originPointer)));
+                    new UmIr.Origin(SOURCE_LOADER, jar.qualify(configEntry), originPointer)));
         }
 
         /**
@@ -689,7 +739,7 @@ public final class FabricConverter {
                             targetClass,
                             injection.targetMember(),
                             injection.strategy(),
-                            new UmIr.Origin(SOURCE_LOADER, classEntry, injection.location())));
+                            new UmIr.Origin(SOURCE_LOADER, jar.qualify(classEntry), injection.location())));
                 }
             }
             targets.sort(Comparator.comparing(UmIr.InjectionTarget::targetClass)
@@ -700,7 +750,7 @@ public final class FabricConverter {
                     classEntry,
                     classSide,
                     List.copyOf(targets),
-                    new UmIr.Origin(SOURCE_LOADER, classEntry, pointer)));
+                    new UmIr.Origin(SOURCE_LOADER, jar.qualify(classEntry), pointer)));
         }
 
         private void convertDependencies() {

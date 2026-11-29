@@ -44,6 +44,7 @@ public final class ContractFreezer {
             "schema",
             "contracts/clauses.json",
             "contracts/verification-commands.json",
+            "contracts/version-identity.json",
             "build.gradle",
             "src/main/java/dev/unimute/contract",
             "src/main/java/dev/unimute/decision/AmendmentChecks.java",

@@ -114,6 +114,7 @@ class CapabilityGapCodesTest {
                             || code.equals("SOURCE_LOADER_UNSUPPORTED")
                             || code.equals("ENTRYPOINT_ARGUMENT_UNSUPPORTED")
                             || code.equals("MIXIN_INJECTOR_UNSUPPORTED")
+                            || code.equals("MIXIN_REQUIRE_COUNT_UNSUPPORTED")
                             || code.equals("ACCESS_WIDENER_UNSUPPORTED")
                             || code.equals("MIXIN_PLUGIN_UNSUPPORTED")
                             || code.equals("NESTED_JAR_UNSUPPORTED")

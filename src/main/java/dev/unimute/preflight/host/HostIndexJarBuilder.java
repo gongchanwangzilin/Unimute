@@ -59,6 +59,7 @@ public final class HostIndexJarBuilder {
     private static final String MODULE_INFO = "module-info";
     private static final int FLAGS = ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES;
     private static final LocalDateTime FIXED_ENTRY_TIME = LocalDateTime.of(1980, 1, 1, 0, 0);
+    private static final String GENERATOR = "dev.unimute.preflight.host.HostIndexJarBuilder";
 
     private HostIndexJarBuilder() {}
 
@@ -99,7 +100,7 @@ public final class HostIndexJarBuilder {
             }
             entries.put(entryName, emit(naming, sourceClass, mappedName));
         }
-        entries.put(PROVENANCE_ENTRY, provenance(source, sources.size(), naming));
+        entries.put(PROVENANCE_ENTRY, provenance(source, sources, naming));
 
         writeJar(target, entries);
         return new Projection(target, sha256(target), naming.namespace(), sources.size(), sources.size());
@@ -203,18 +204,54 @@ public final class HostIndexJarBuilder {
         return writer.toByteArray();
     }
 
-    private static byte[] provenance(Path clientJar, int sourceClasses, HostNameMappings naming) throws IOException {
+    private static byte[] provenance(Path clientJar, Map<String, SourceClass> sources, HostNameMappings naming)
+            throws IOException {
         StringBuilder text = new StringBuilder();
         text.append("# 宿主类结构索引投影：只含类名、父类、声明方法/字段 name+descriptor，不是可运行宿主 jar\n");
         text.append("format=unimute-host-index/1\n");
         text.append("source.jar=").append(clientJar.getFileName()).append('\n');
         text.append("source.jar.sha256=").append(sha256(clientJar)).append('\n');
-        text.append("source.classes=").append(sourceClasses).append('\n');
+        text.append("source.classes=").append(sources.size()).append('\n');
+        // 接口在 class 文件里的 super_class 就是 java/lang/Object，字段表通常为空。这两个数写在这里，
+        // 读的人一眼就能分清「这批类本来就没有父类与字段（接口）」和「我们写漏了父类与字段」。
+        text.append("source.interfaces=")
+                .append(sources.values().stream().filter(SourceClass::declaredInterface).count())
+                .append('\n');
+        text.append("source.classes.with.fields=")
+                .append(sources.values().stream()
+                        .filter(sourceClass -> !sourceClass.declaredInterface() && !sourceClass.fields().isEmpty())
+                        .count())
+                .append('\n');
+        text.append("generator=").append(GENERATOR).append('\n');
+        text.append("generator.class.sha256=").append(generatorFingerprint()).append('\n');
         text.append("namespace=").append(naming.namespace()).append('\n');
         text.append("namespace.mapped.classes=").append(naming.classCount()).append('\n');
         text.append("namespace.mapped.methods=").append(naming.methodCount()).append('\n');
         text.append("namespace.mapped.fields=").append(naming.fieldCount()).append('\n');
         return text.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    /**
+     * 生成器自己的指纹：本类 {@code .class} 字节的 sha256。
+     *
+     * <p>只写 {@code source.jar.sha256} 时，产物只能自证「从哪份客户端 jar 来」，不能自证「由哪一版生成器产出」——
+     * 生成器改过（例如字段投影修好之后）却拿到旧产物时，sha 对不上源 jar 这件事根本不会出现，
+     * 于是大家继续拿着过期索引当基准。指纹读不到就抛，不写一行「未知」蒙过去。
+     */
+    private static String generatorFingerprint() throws IOException {
+        try (InputStream raw = HostIndexJarBuilder.class.getResourceAsStream("HostIndexJarBuilder.class")) {
+            if (raw == null) {
+                throw new IllegalStateException("读不到生成器自身的 class 字节，产物无法自证由哪一版产出: " + GENERATOR);
+            }
+            byte[] bytes = raw.readAllBytes();
+            MessageDigest digest;
+            try {
+                digest = MessageDigest.getInstance("SHA-256");
+            } catch (NoSuchAlgorithmException unsupported) {
+                throw new IllegalStateException("JVM 必须提供 SHA-256", unsupported);
+            }
+            return HexFormat.of().formatHex(digest.digest(bytes));
+        }
     }
 
     private static void writeJar(Path target, Map<String, byte[]> entries) throws IOException {

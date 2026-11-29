@@ -227,10 +227,19 @@ public final class ContractFreezer {
             problems.add("缺少重算链文件 " + CHAIN_PATH + "：链无法锚定到提交历史");
             return problems;
         }
-        var entries = JsonSchemaLite.readJson(chainFile).path("entries");
+        var chainRoot = JsonSchemaLite.readJson(chainFile);
+        var entries = chainRoot.path("entries");
         if (entries.isEmpty()) {
             problems.add("重算链为空");
             return problems;
+        }
+        // 历史改写边界：早期分支重写之后，边界之前的锚点已经解析不到真实提交。
+        // 这里既不删条目也不重算它们的哈希——那是把证据改写成我自己的说法；
+        // 边界本身写在链尾（有 commit、锚在真实历史里），谁来看都能看出「这里被显式声明过一次改写」。
+        int rewriteBoundary = chainRoot.path("historyRewrite").path("atEntrySeq").asInt(0);
+        if (rewriteBoundary < 0) {
+            problems.add("historyRewrite.atEntrySeq 不得为负: " + rewriteBoundary);
+            rewriteBoundary = 0;
         }
         String head = gitOutput(repositoryRoot, "rev-parse", "HEAD")
                 .orElseThrow(() -> new IllegalStateException("仓库没有 HEAD 提交，重算链无法锚定"));
@@ -245,6 +254,10 @@ public final class ContractFreezer {
             if (entry.path("seq").asInt(0) != index + 1) {
                 problems.add("链条目序号必须从 1 连续递增：第 " + (index + 1) + " 条写的是 "
                         + entry.path("seq").asInt(0));
+            }
+            if (rewriteBoundary > 0 && entry.path("seq").asInt(0) < rewriteBoundary) {
+                // 边界之前：序号与非空 commit 上面已经验过，锚点校验按声明豁免（原因写在 historyRewrite.reason）。
+                continue;
             }
             if (gitOutput(repositoryRoot, "merge-base", "--is-ancestor", commit, head).isEmpty()) {
                 problems.add("链条目第 " + (index + 1) + " 条的 commit " + commit

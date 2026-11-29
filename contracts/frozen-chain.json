@@ -1016,5 +1016,15 @@
     "parentCommit" : "0e4372c3033b7e615f07917a2a349000b8f9ff33",
     "changed" : [ "src/test/java/dev/unimute/convert/GapLedgerBucketBalanceTest.java", "src/test/java/dev/unimute/convert/InjectionSelectorAbsentTest.java", "src/test/java/dev/unimute/convert/NestedJarDeclarationTest.java", "src/test/java/dev/unimute/convert/forge/ForgeTopLevelScalarTest.java", "src/test/java/dev/unimute/host/EntrypointLedgerExitTest.java", "src/test/java/dev/unimute/host/RegistryCallRedirectTest.java", "src/test/java/dev/unimute/inject/redirect/RedirectNonZeroMatchDumpTest.java", "src/test/java/dev/unimute/preflight/host/HostMemberNamesTest.java" ],
     "reason" : "round19 集成收尾：登记 L3/L5/L2/L4/L6 各支带入的 src/test 用例，含 src/test/java/dev/unimute/preflight/host/HostMemberNamesTest.java 与 src/test/java/dev/unimute/inject/redirect/RedirectNonZeroMatchDumpTest.java 等 8 个，新增 8 变更 0 移除 0，涉及 CLS-012"
+  }, {
+    "seq" : 102,
+    "version" : "1.2.129",
+    "manifestSha256" : "0b1b33926021472aa9c88c8ea9ea50fee637d2a0ca09ed4fe1abbfc43e3efdc6",
+    "anchorSha256" : "cd1e3eaed90a28d235cfdfb25dc802cc0f2b859122f7a032ae5f4e4e999876d6",
+    "previousEntrySha256" : "623c542604e74980977666cbd92c3dfa5a811bb62d89a082b6c353eff2bd3bf2",
+    "commit" : "f04c5880fb2a016b65859b38669d9bb5c7ff3375",
+    "parentCommit" : "50356dd432c4b236da1a2829d4dfddad0399300c",
+    "changed" : [ "build.gradle", "src/test/java/dev/unimute/inject/upstream/UpstreamMixinPresenceTest.java", "src/test/java/dev/unimute/preflight/host/HostMemberNamesTest.java" ],
+    "reason" : "round19：登记 src/test/java/dev/unimute/inject/upstream/UpstreamMixinPresenceTest.java（上游注入引擎依赖的在场判据），并把 src/test/java/dev/unimute/preflight/host/HostMemberNamesTest.java 与 build.gradle 的变更记入，新增 1 变更 2 移除 0，涉及 CLS-012"
   } ]
 }

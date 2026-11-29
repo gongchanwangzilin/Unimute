@@ -2,6 +2,7 @@ package dev.unimute.inject;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -9,14 +10,18 @@ import java.util.stream.Collectors;
 /**
  * {@code at = @At(...)} 的读取器：把一个 {@code @At} 翻成 {@link InjectionPoint}，翻不了就落一条拒绝。
  *
- * <p>v1 只解释四个元素：{@code value}、{@code target}、{@code ordinal}、{@code remap}。{@code remap}
- * 允许出现但被忽略——UMIR 按字面量解析目标名，重映射表对计划无意义（与既有
- * {@code docs/neo-forge-capabilities.md} 对 refmap 的处置一致）。{@code shift}/{@code by}/{@code args}/
- * {@code slice} 一律拒绝：它们会改变"注入到哪一条指令"，静默忽略等于加载一份与模组意图不同的注入集合。
+ * <p>解释六类元素：{@code value}、{@code target}、{@code ordinal}、{@code remap}、{@code shift}/{@code by}、
+ * {@code opcode}。{@code remap} 允许出现但被忽略——UMIR 按字面量解析目标名，重映射表对计划无意义（与既有
+ * {@code docs/neo-forge-capabilities.md} 对 refmap 的处置一致）。
+ *
+ * <p>{@code shift}/{@code by} 与 {@code opcode} 会改变"落在哪条指令上"，所以它们必须被<b>解释</b>而不是忽略：
+ * 忽略 {@code shift = AFTER} 会把注入放在调用之前，模组行为随之改变而日志里一切正常。解释不了的元素
+ * （{@code args}、{@code id} 之类）照样拒绝，理由写清是哪个元素。
  */
 final class AtReader {
 
-    private static final Set<String> AT_ELEMENTS = Set.of("value", "target", "ordinal", "remap");
+    private static final Set<String> AT_ELEMENTS =
+            Set.of("value", "target", "ordinal", "remap", "shift", "by", "opcode");
 
     private AtReader() {}
 
@@ -69,8 +74,48 @@ final class AtReader {
             return Optional.empty();
         }
         OptionalInt ordinal = at.number("ordinal").stream().mapToInt(Math::toIntExact).findFirst();
-        return Optional.of(new InjectionPoint(kind.get(), target, ordinal));
+        Optional<AtShift> shift = Optional.empty();
+        OptionalInt shiftAmount = OptionalInt.empty();
+        Optional<String> shiftName = at.atom("shift");
+        if (shiftName.isPresent() && !"NONE".equals(shiftName.get())) {
+            Optional<AtShift> parsed = AtShift.byName(shiftName.get());
+            if (parsed.isEmpty()) {
+                sink.add(refuse(context, InjectionRejectionCode.AT_ELEMENT_UNSUPPORTED,
+                        origin + " 的 shift=\"" + shiftName.get() + "\" 不在 BEFORE/AFTER/BY/NONE 之内"));
+                return Optional.empty();
+            }
+            if ("Redirect".equals(annotationName) && parsed.get() != AtShift.BY) {
+                sink.add(refuse(context, InjectionRejectionCode.AT_ELEMENT_UNSUPPORTED,
+                        origin + " 的 shift=" + parsed.get() + " 落在 @Redirect 上：就地替换只换那条调用，"
+                                + "把注入点挪到相邻指令就不是替换那条调用了"));
+                return Optional.empty();
+            }
+            shift = parsed;
+            shiftAmount = at.number("by").stream().mapToInt(Math::toIntExact).findFirst();
+        } else if (at.names().contains("by") && !at.number("by").isEmpty()) {
+            sink.add(refuse(context, InjectionRejectionCode.AT_ELEMENT_UNSUPPORTED,
+                    origin + " 写了 by 却没写 shift：步长没有宿主，忽略它会改变注入位置"));
+            return Optional.empty();
+        }
+        OptionalInt opcode = OptionalInt.empty();
+        OptionalLong rawOpcode = at.number("opcode");
+        if (!rawOpcode.isEmpty()) {
+            long value = rawOpcode.getAsLong();
+            if (!OPCODE_KINDS.contains(kind.get()) || value <= 0 || value > 255) {
+                sink.add(refuse(context, InjectionRejectionCode.AT_ELEMENT_UNSUPPORTED,
+                        origin + " 的 opcode=" + value + " 不能用在 " + kind.get()
+                                + " 上：它只用来在同族注入点里按操作码收窄（INVOKE/FIELD/LOAD/STORE），"
+                                + "取值须是 1..255"));
+                return Optional.empty();
+            }
+            opcode = OptionalInt.of((int) value);
+        }
+        return Optional.of(new InjectionPoint(kind.get(), target, ordinal, shift, shiftAmount, opcode));
     }
+
+    /** {@code opcode} 只对这几类注入点有意义：它们天然的匹配键会命中多个操作码。 */
+    private static final Set<AtKind> OPCODE_KINDS =
+            Set.of(AtKind.INVOKE, AtKind.FIELD, AtKind.LOAD, AtKind.STORE);
 
     /** 供拒绝理由使用的种类清单，升序，保证同一输入给出同一段文本。 */
     private static String joinNames(Set<AtKind> kinds) {

@@ -8,6 +8,7 @@ import dev.unimute.inject.injectAt.AtTarget;
 import dev.unimute.inject.injectAt.HandlerLookup;
 import dev.unimute.inject.injectAt.HandlerMethod;
 import dev.unimute.inject.injectAt.HostScan;
+import dev.unimute.inject.injectAt.StackSpill;
 import dev.unimute.inject.injectAt.TransformRejection;
 import dev.unimute.inject.injectAt.TransformRejectionCode;
 import dev.unimute.inject.injectAt.TransformResult;
@@ -26,6 +27,7 @@ import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
 
 /**
  * {@code @Redirect} 的字节码落地：把匹配 {@code at.target} 的调用指令换成处理器调用。
@@ -46,6 +48,11 @@ import org.objectweb.asm.Opcodes;
  * <p>{@code at.target} 的 owner 不按包名过滤：渲染组里最常见的目标
  * {@code Lcom/mojang/blaze3d/systems/RenderSystem;isOnRenderThread()Z}（非 MC 包、无参、返回
  * {@code boolean}）与 Minecraft 自己包里的目标走同一套核对，没有隐藏的白名单。
+ *
+ * <p>实例处理器（已被 {@code MixinMerge} 合入宿主）同样可以承载：它的 {@code this} 必须压在现有实参
+ * <b>之下</b>，所以就地替换前先把栈上那些值整体搬进目标方法末尾的临时槽，压 {@code ALOAD 0}，再按原顺序
+ * 压回（{@link dev.unimute.inject.injectAt.StackSpill}）。搬运用的是直线代码，跳转目标处的栈形状不变，
+ * 因此原栈帧表仍然成立；{@code long}/{@code double} 按两槽分配，不会踩到相邻槽。
  *
  * <p>{@code FIELD}、{@code NEW} 注入点与构造器 {@code <init>} 的替换都不在能力内，各有独立拒绝码；
  * 一条计划落不下去，整类不产出字节码。
@@ -84,7 +91,7 @@ public final class RedirectTransform {
         for (PlannedSite site : planned) {
             byMember.computeIfAbsent(site.site().member(), unused -> new ArrayList<>()).add(site);
         }
-        ClassWriter writer = new ClassWriter(0);
+        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
         reader.accept(new RedirectingClassVisitor(writer, byMember), 0);
         List<TransformSite> sites = new ArrayList<>();
         for (PlannedSite site : planned) {
@@ -146,7 +153,7 @@ public final class RedirectTransform {
                             + "：未初始化对象要工厂式改写，不是一条 INVOKESTATIC 能替代的"));
             return;
         }
-        Optional<HandlerMethod> handler = HandlerLookup.resolve(handlers, plan, scan.className(), false, sink);
+        Optional<HandlerMethod> handler = HandlerLookup.resolve(handlers, plan, scan.className(), true, sink);
         if (handler.isPresent()) {
             replace(plan, at.get(), facts.get(), callTarget, handler.get(), planned, sink);
         }
@@ -177,11 +184,28 @@ public final class RedirectTransform {
                                 + expected + "，处理器 " + plan.handler() + " 却是 " + handler.descriptor()));
                 continue;
             }
+            if (handler.needsReceiver() && facts.isStatic()) {
+                sink.add(refuse(plan, TransformRejectionCode.INSTANCE_HANDLER_IN_STATIC_TARGET,
+                        "处理器 " + plan.handler() + " 是实例方法，但目标方法 " + plan.targetSelector()
+                                + " 是 static：槽 0 里不是接收者，压 ALOAD 0 只会把第一个形参当 this"));
+                continue;
+            }
             planned.add(new PlannedSite(
                     new TransformSite(InjectionKind.REDIRECT, AtKind.INVOKE, plan.targetClass(),
                             plan.targetSelector(), at.target(), index),
-                    handler));
+                    handler,
+                    operandTypes(opcode, callTarget)));
         }
+    }
+
+    /** 被替换调用在栈上的操作数形状：实例调用先有接收者，再逐位实参。 */
+    private static List<Type> operandTypes(int opcode, AtTarget callTarget) {
+        List<Type> operands = new ArrayList<>();
+        if (opcode != Opcodes.INVOKESTATIC) {
+            operands.add(Type.getObjectType(callTarget.owner()));
+        }
+        operands.addAll(List.of(Type.getArgumentTypes(callTarget.descriptor())));
+        return List.copyOf(operands);
     }
 
     /**
@@ -265,8 +289,8 @@ public final class RedirectTransform {
                 code, plan.targetClass(), plan.targetSelector(), plan.handler(), reason);
     }
 
-    /** 一处已判定可换的调用：写入点记录 + 处理器。 */
-    private record PlannedSite(TransformSite site, HandlerMethod handler) {}
+    /** 一处已判定可换的调用：写入点记录 + 处理器 + 被替换调用在栈上的操作数形状。 */
+    private record PlannedSite(TransformSite site, HandlerMethod handler, List<Type> operands) {}
 
     /** 只给已判定要改的方法挂上替换器，其余方法原样透传。 */
     private static final class RedirectingClassVisitor extends ClassVisitor {
@@ -286,41 +310,56 @@ public final class RedirectTransform {
             if (planned == null) {
                 return plain;
             }
-            return new RedirectingMethodVisitor(plain, planned);
+            return new RedirectingMethodVisitor(plain, planned, (access & Opcodes.ACC_STATIC) != 0, descriptor);
         }
     }
 
     /** 在写入流上把选中的调用换成处理器调用，其余调用原样透传。 */
     private static final class RedirectingMethodVisitor extends MethodVisitor {
 
-        private final Map<String, Map<Integer, HandlerMethod>> replacements = new TreeMap<>();
+        private final Map<String, Map<Integer, PlannedSite>> replacements = new TreeMap<>();
         private final Map<String, Integer> seen = new TreeMap<>();
+        private final boolean staticMethod;
+        private final String methodDescriptor;
 
-        private RedirectingMethodVisitor(MethodVisitor delegate, List<PlannedSite> planned) {
+        private RedirectingMethodVisitor(
+                MethodVisitor delegate, List<PlannedSite> planned, boolean staticMethod, String methodDescriptor) {
             super(Opcodes.ASM9, delegate);
+            this.staticMethod = staticMethod;
+            this.methodDescriptor = methodDescriptor;
             for (PlannedSite site : planned) {
                 replacements
                         .computeIfAbsent(site.site().atTarget().orElseThrow(), unused -> new TreeMap<>())
-                        .put(site.site().matchIndex(), site.handler());
+                        .put(site.site().matchIndex(), site);
             }
         }
 
         @Override
         public void visitMethodInsn(int opcode, String owner, String name, String descriptor, boolean isInterface) {
             String key = "L" + owner + ";" + name + descriptor;
-            Map<Integer, HandlerMethod> sites = replacements.get(key);
+            Map<Integer, PlannedSite> sites = replacements.get(key);
             if (sites == null) {
                 super.visitMethodInsn(opcode, owner, name, descriptor, isInterface);
                 return;
             }
             int index = seen.getOrDefault(key, 0);
             seen.put(key, index + 1);
-            HandlerMethod handler = sites.get(index);
-            if (handler == null) {
+            PlannedSite site = sites.get(index);
+            if (site == null) {
                 super.visitMethodInsn(opcode, owner, name, descriptor, isInterface);
                 return;
             }
-            handler.emitInvocation(mv);
+            if (!site.handler().needsReceiver()) {
+                site.handler().emitInvocation(mv);
+                return;
+            }
+            StackSpill spill =
+                    StackSpill.of(site.operands(), StackSpill.firstFreeSlot(methodDescriptor, staticMethod));
+            spill.store(mv);
+            mv.visitVarInsn(Opcodes.ALOAD, 0);
+            spill.load(mv);
+            mv.visitMethodInsn(Opcodes.INVOKESPECIAL, site.handler().owner(), site.handler().name(),
+                    site.handler().descriptor(), false);
         }
     }
 }

@@ -179,6 +179,12 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         if (replacement != null) {
             return defineClass(name, replacement, 0, replacement.length);
         }
+        // 原版 jar 里没有、但版本 json 的 libraries 里有的类（netty、com.mojang.serialization 等）：
+        // 不查这一层，模组类解析父接口链时会以 NoClassDefFoundError 收场，而报出来的却是「模组引用了
+        // 宿主没有的类」——把我们的父加载范围缺口说成了模组的问题。
+        if (libraries != null && libraries.getResource(internal + ".class") != null) {
+            return libraries.loadClass(name);
+        }
         return super.findClass(name);
     }
 

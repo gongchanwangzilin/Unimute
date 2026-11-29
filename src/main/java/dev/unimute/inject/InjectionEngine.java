@@ -300,7 +300,7 @@ public final class InjectionEngine {
      * @param hostClasses 宿主类字节码；键可以是内部名（{@code net/minecraft/client/Minecraft}）或点分名
      */
     public static Outcome apply(List<MixinSource> mixins, Map<String, byte[]> hostClasses) {
-        return SHARED.run(mixins, Targets.ofHosts(hostClasses));
+        return SHARED.run(mixins, Targets.ofHosts(hostClasses), null);
     }
 
     /**
@@ -310,16 +310,55 @@ public final class InjectionEngine {
      * {@code ColorHelper}），这些类的字节码只能从制品 jar 里取。两部分合起来做成员索引，这类注入才落得下去；
      * 分成两个 map 是为了让台账写出 {@code owner=HOST|MOD}，装配方据此决定用哪个类加载器定义改写后的字节。
      */
-    public record Targets(Map<String, byte[]> hostClasses, Map<String, byte[]> modClasses) {
+    public record Targets(Map<String, byte[]> hostClasses, Map<String, byte[]> modClasses, ClassLoader hostLoader) {
 
         public Targets {
             Objects.requireNonNull(hostClasses, "targets.hostClasses");
             Objects.requireNonNull(modClasses, "targets.modClasses");
         }
 
+        /**
+         * 不含宿主 loader 的构造：{@code hostLoader} 为空表示<b>没给</b>，不是"用系统 loader 也行"。
+         *
+         * <p>需要 loader 的下游（宿主自有注入源要在注入期 {@code Class.forName(..., false, hostLoader)}
+         * 取宿主类型）拿到空值时必须显式拒绝并带码，不许退回调用方线程的上下文 loader——那会在
+         * "我们自己的类路径恰好有同名类"时静默成功，在真实客户端里再失败。
+         */
+        public Targets(Map<String, byte[]> hostClasses, Map<String, byte[]> modClasses) {
+            this(hostClasses, modClasses, null);
+        }
+
         public static Targets ofHosts(Map<String, byte[]> hostClasses) {
             return new Targets(hostClasses, Map.of());
         }
+
+        /** 带宿主 loader 的宿主表：loader 原样保存，引擎不做任何替换或包装。 */
+        public static Targets ofHosts(Map<String, byte[]> hostClasses, ClassLoader hostLoader) {
+            return new Targets(hostClasses, Map.of(), hostLoader);
+        }
+
+        /** 只换 loader，两张字节表照旧。 */
+        public Targets withHostLoader(ClassLoader loader) {
+            return new Targets(hostClasses, modClasses, loader);
+        }
+
+        /** 宿主 loader；空表示调用方没给，下游必须显式拒绝而不是拿系统 loader 顶替。 */
+        public java.util.Optional<ClassLoader> hostLoaderOption() {
+            return java.util.Optional.ofNullable(hostLoader);
+        }
+    }
+
+    /**
+     * 注入期需要宿主 {@code ClassLoader} 的消费方实现它。
+     *
+     * <p>引擎在 {@link #apply(List, Targets, HostLoaderSink)} 一开始就把 {@link Targets#hostLoader()}
+     * <b>原样</b>交给它——不经过任何一层重新包装，也不从调用栈推断。loader 为空时传空：由消费方决定
+     * 带码拒绝（宿主自有注入源在没有 loader 时无法确定性地取到宿主类型）。
+     */
+    @FunctionalInterface
+    public interface HostLoaderSink {
+
+        void onHostLoader(ClassLoader hostLoader);
     }
 
     /** 目标类由谁提供：决定台账 {@code owner} 一栏，也决定"缺类"算不算缺陷。 */
@@ -331,10 +370,19 @@ public final class InjectionEngine {
     }
 
     public static Outcome apply(List<MixinSource> mixins, Targets targets) {
-        return SHARED.run(mixins, targets);
+        return SHARED.run(mixins, targets, null);
     }
 
-    private Outcome run(List<MixinSource> mixins, Targets targets) {
+    /** 带宿主 loader 交付的入口：{@code sink} 在解析任何计划之前先收到 {@link Targets#hostLoader()}。 */
+    public static Outcome apply(List<MixinSource> mixins, Targets targets, HostLoaderSink sink) {
+        Objects.requireNonNull(targets, "targets");
+        return SHARED.run(mixins, targets, sink);
+    }
+
+    private Outcome run(List<MixinSource> mixins, Targets targets, HostLoaderSink sink) {
+        if (sink != null) {
+            sink.onHostLoader(targets.hostLoader());
+        }
         Map<String, byte[]> hostClasses = normalizeHosts(targets.hostClasses());
         Map<String, byte[]> modClasses = normalizeHosts(targets.modClasses());
         Map<String, ClassOwner> ownerByClass = new TreeMap<>();
@@ -382,7 +430,8 @@ public final class InjectionEngine {
         Map<String, byte[]> transformed = new TreeMap<>();
         for (Map.Entry<String, List<InjectionPlan>> entry : injectPlansByClass.entrySet()) {
             ClassTransform outcome = transformClass(
-                    entry.getKey(), entry.getValue(), hosts.get(entry.getKey()), handlers, mixinBytes, optionalMixins);
+                    entry.getKey(), entry.getValue(), hosts.get(entry.getKey()), handlers, mixinBytes, optionalMixins,
+                    hosts);
             ledger.addAll(outcome.ledger());
             if (outcome.bytes() != null) {
                 transformed.put(entry.getKey(), outcome.bytes());
@@ -509,7 +558,8 @@ public final class InjectionEngine {
             byte[] host,
             HandlerTable handlers,
             Map<String, byte[]> mixinBytes,
-            Set<String> optionalMixins) {
+            Set<String> optionalMixins,
+            Map<String, byte[]> classTable) {
         List<LedgerEntry> ledger = new ArrayList<>();
         if (host == null) {
             for (InjectionPlan plan : plans) {
@@ -590,7 +640,7 @@ public final class InjectionEngine {
             }
             TransformResult result = plan.kind() == InjectionKind.REDIRECT
                     ? RedirectTransform.apply(current, List.of(plan), lookup)
-                    : InjectTransform.apply(current, List.of(plan), lookup);
+                    : InjectTransform.apply(current, List.of(plan), lookup, classTable);
             ledger.addAll(ledgerFor(List.of(plan), result,
                     plan.kind() == InjectionKind.REDIRECT ? "RedirectTransform" : "InjectTransform"));
             if (result instanceof TransformResult.Transformed transformed) {

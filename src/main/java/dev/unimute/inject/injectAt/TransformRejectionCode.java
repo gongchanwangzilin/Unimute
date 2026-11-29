@@ -78,7 +78,14 @@ public enum TransformRejectionCode {
     /** Mixin 类里没有计划声明的处理器方法（{@code name+descriptor}）。 */
     HANDLER_ABSENT,
 
-    /** 处理器不是 {@code static}：v1 只以 {@code INVOKESTATIC} 调用处理器。 */
+    /**
+     * 实例处理器没有合入宿主：宿主里没有这个成员，也就没有 {@code this} 可以当接收者。
+     *
+     * <p>码名里的 STATIC 说的是"处理器不是 static"，但它<b>只在没有合入时</b>才是问题：合入后的实例
+     * 处理器由 {@code ALOAD 0} 取接收者，照样能用。把码名改成 {@code HANDLER_NOT_MERGED} 直说这一件事，
+     * 得同时改两条冻结断言（{@code InjectTransformTest:233}、{@code InjectionEngineTest:59}），
+     * 那是 {@code 主} 的批量动作，本层不许动冻结测试。
+     */
     HANDLER_NOT_STATIC,
 
     /** 处理器对宿主类不可见（private，或包可见但不同包）。 */
@@ -90,11 +97,17 @@ public enum TransformRejectionCode {
     /** 重算栈帧时需要公共父类，但这批类型里有解析不到的（不在本 JVM 的类路径上）：宁可拒绝也不编一个父类。 */
     FRAME_HIERARCHY_UNRESOLVED,
 
+    /** {@code @At.shift} 把注入点移出了方法体：匹配到了，但移动后的位置没有指令。 */
+    AT_SHIFT_OUT_OF_RANGE,
+
     /** {@code cancellable} 用在了有返回值的方法上：短路要返回 {@code CallbackInfoReturnable} 的默认值，本变换器还没做。 */
     CANCELLABLE_RETURN_VALUE_UNSUPPORTED,
 
     /** {@code @Redirect} 的注入点不是 {@code INVOKE}；字段访问与对象构造的改写本变换器不实现。 */
     REDIRECT_AT_KIND_UNSUPPORTED,
+
+    /** 实例处理器落在静态目标方法上：槽 0 不是 {@code this}，没有接收者可以压进栈。 */
+    INSTANCE_HANDLER_IN_STATIC_TARGET,
 
     /** {@code @Redirect} 指向构造器（{@code <init>}/{@code <clinit>}）：改写需要工厂式语义，本变换器不实现。 */
     REDIRECT_INIT_UNSUPPORTED,

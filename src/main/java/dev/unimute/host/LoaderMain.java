@@ -269,7 +269,25 @@ public final class LoaderMain {
         }
         return switch (verdict) {
             case LoaderPipeline.Verdict.Planned planned -> {
-                LoadTrace trace = traceOf(RuntimeKernel.run(modJars, hostJar, TRACE_TICKS));
+                RuntimeKernel.Outcome kernel = RuntimeKernel.run(modJars, hostJar, TRACE_TICKS);
+                if (kernel instanceof RuntimeKernel.Outcome.Refused refusedByKernel) {
+                    // 内核自己已经判了拒绝时，trace 的 inputs 当然为空——那是拒绝的结果，不是原因。
+                    // 在这里拿空 inputs 去套「放行前 trace 必须自洽」的闸门，会把内核的真码换成 TRACE_INVALID，
+                    // 玩家看到一个说不出所以然的码，而真正的理由被盖掉了。
+                    out.println("REFUSED");
+                    for (LoadRefusal refusal : refusedByKernel.refusals()) {
+                        out.println("refusal " + refusal);
+                    }
+                    RefusalTally tally = RefusalTally.of(refusedByKernel.refusals());
+                    Map<RefusalTally.Bucket, Integer> byBucket = tally.byBucket();
+                    out.println("tally CAPABILITY_GAP=" + byBucket.get(RefusalTally.Bucket.CAPABILITY_GAP)
+                            + " LOADER_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_DEFECT)
+                            + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
+                            + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
+                            + " total=" + tally.total());
+                    yield EXIT_REFUSED;
+                }
+                LoadTrace trace = traceOf(kernel);
                 List<String> traceProblems = TraceValidator.problems(trace);
                 if (!traceProblems.isEmpty()) {
                     LoadRefusal refusal = Refusals.capabilityGap(
@@ -281,7 +299,13 @@ public final class LoaderMain {
                             "trace 校验未通过，拒绝放行: " + String.join(" | ", traceProblems));
                     out.println("REFUSED");
                     out.println("refusal " + refusal);
-                    out.println("tally CAPABILITY_GAP=1 LOADER_DEFECT=0 MOD_DEFECT=0 MOD_CONFLICT=0 total=1");
+                    RefusalTally traceTally = RefusalTally.of(List.of(refusal));
+                    Map<RefusalTally.Bucket, Integer> traceBuckets = traceTally.byBucket();
+                    out.println("tally CAPABILITY_GAP=" + traceBuckets.get(RefusalTally.Bucket.CAPABILITY_GAP)
+                            + " LOADER_DEFECT=" + traceBuckets.get(RefusalTally.Bucket.LOADER_DEFECT)
+                            + " MOD_DEFECT=" + traceBuckets.get(RefusalTally.Bucket.MOD_DEFECT)
+                            + " MOD_CONFLICT=" + traceBuckets.get(RefusalTally.Bucket.MOD_CONFLICT)
+                            + " total=" + traceTally.total());
                     yield EXIT_REFUSED;
                 }
                 printPlanned(planned, out);
@@ -527,16 +551,32 @@ public final class LoaderMain {
                 ? libraryJars(libraryPaths)
                 : versionLibraries(versionJson, libraryPaths);
         out.println("host-libraries " + libraries.size());
+        // 库清单只解析一次、只写一次：L3 的索引构建读同一个文件，两处不各解析一遍版本 json。
+        // 形态按 L3 的约定：UTF-8，一行一个 jar 的绝对路径，空行与 # 开头的行忽略。
+        Path libraryList = Path.of(System.getProperty("user.home"), ".capy", "work", "host-jar", LIBRARY_LIST_FILE);
+        Files.createDirectories(libraryList.getParent());
+        writeLibraryList(libraryList, libraries);
+        // natives / classifiers 不进清单：natives 不是 class 容器，进了索引只会让 classCount 失真。
+        // 本方法的来源只取 downloads.artifact，因此剔除数是 0 而不是「没算过」。
+        out.println("library-list " + libraryList + " parsed=" + libraries.size()
+                + " listed=" + libraries.size() + " natives-excluded=0");
         // 顺序固定：先把原版字节改写成 intermediary，再喂注入层，最后定义。注入的目标名就是前者。
-        Map<String, byte[]> hostClasses;
-        if (game == null) {
-            hostClasses = HostClassLoader.readClasses(hostJar);
-        } else if (mods.stream().anyMatch(mod -> !mod.mixins().isEmpty())) {
-            hostClasses = game.allBytes();
-        } else {
-            hostClasses = Map.of();
+        // 宿主类一律备齐：即使一个模组都没声明 mixin 也要，因为宿主自有的注入源（标题界面身份与 Mods 按钮）
+        // 每次启动都存在。曾经这里在没有模组 mixin 时直接给空表——那会让自建注入源永远 TARGET_CLASS_ABSENT，
+        // 表现为「注入链没接上」，实际是我们自己把宿主类集合清空了。
+        Map<String, byte[]> hostClasses = game == null ? HostClassLoader.readClasses(hostJar) : game.allBytes();
+        // 注入用的类表 = 宿主字节 + libraries 的字节：帧计算要解析父链，而 netty、brigadier、
+        // com.mojang.serialization 这些父类只在 libraries 里，不在客户端 jar 里。少了它们，
+        // 注入会以 FRAME_HIERARCHY_UNRESOLVED 收场——那是我们的类表不全，不是模组的错。
+        Map<String, byte[]> classTable = new LinkedHashMap<>(hostClasses);
+        for (Path library : libraries) {
+            for (Map.Entry<String, byte[]> entry : HostClassLoader.readClasses(library).entrySet()) {
+                classTable.putIfAbsent(entry.getKey(), entry.getValue());
+            }
         }
-        InjectionWiring.Applied injection = InjectionWiring.apply(mods, jarsByFileName, hostClasses);
+        out.println("injection-class-table " + classTable.size() + " (host=" + hostClasses.size()
+                + " libraries=" + libraries.size() + ")");
+        InjectionWiring.Applied injection = InjectionWiring.apply(mods, jarsByFileName, classTable);
         out.println(injection.summary());
         for (String line : injection.ledgerLines()) {
             out.println(line);
@@ -624,6 +664,18 @@ public final class LoaderMain {
             return EXIT_REFUSED;
         }
         return EXIT_PLANNED;
+    }
+
+    /** 库清单文件名：写在启动工作目录下，供 L3 的索引构建直接读，不解析第二次版本 json。 */
+    static final String LIBRARY_LIST_FILE = "libraries-1.20.1.txt";
+
+    /** 按 L3 约定的形态写库清单：一行一个绝对路径，首行是 # 注释。jar 不存在也照写，由读方显式拒绝。 */
+    private static void writeLibraryList(Path target, List<Path> libraries) throws IOException {
+        StringBuilder text = new StringBuilder("# unimute 1.20.1 库清单：一行一个 jar 绝对路径，由宿主解析版本 json 得出\n");
+        for (Path library : libraries) {
+            text.append(library.toAbsolutePath()).append('\n');
+        }
+        Files.writeString(target, text.toString(), java.nio.charset.StandardCharsets.UTF_8);
     }
 
     /** {@code --libraries} 的目录展开：目录（含子目录）取其中全部 {@code .jar}，文件原样收下；顺序按路径名固定。 */

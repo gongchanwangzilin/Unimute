@@ -110,14 +110,16 @@ public final class OverwriteTransform {
         if (unsupported.isPresent()) {
             return new TransformResult.Rejected(List.of(unsupported.get()));
         }
-        ClassWriter writer = new FrameHierarchy(classTable).writer();
-        try {
-            new ClassReader(hostBytes).accept(
-                    new OverwritingClassVisitor(writer, plan, target, body, mixin.className(), host.className()), 0);
-        } catch (FrameHierarchy.Unresolved unresolved) {
+        FrameHierarchy hierarchy = new FrameHierarchy(classTable);
+        ClassWriter writer = hierarchy.writer();
+        new ClassReader(hostBytes).accept(
+                new OverwritingClassVisitor(writer, plan, target, body, mixin.className(), host.className()), 0);
+        // 算不出层级是返回值不是异常：那种情况下这一份字节码必须丢掉，不猜父类。
+        String frameFailure = hierarchy.frameFailure().orElse("");
+        if (!frameFailure.isEmpty()) {
             return new TransformResult.Rejected(List.of(refuse(
                     plan, TransformRejectionCode.FRAME_HIERARCHY_UNRESOLVED,
-                    "整块替换方法体要重算栈帧，但类型解析失败：" + unresolved.getMessage() + "；不猜父类，宁可拒绝")));
+                    "整块替换方法体要重算栈帧，但" + frameFailure + "；不猜父类，宁可拒绝")));
         }
         TransformSite site = new TransformSite(
                 InjectionKind.OVERWRITE, AtKind.HEAD, plan.targetClass(), plan.targetSelector(), Optional.empty(),

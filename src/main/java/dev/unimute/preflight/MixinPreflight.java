@@ -232,9 +232,29 @@ public final class MixinPreflight {
                         // 把它无条件折进能力缺口桶，"分清模组缺陷与加载器缺陷"这条能力就退化成常量。
                         boolean absentClass = CapabilityGapCodes.Code.MIXIN_TARGET_CLASS_UNRESOLVED.code()
                                 .equals(innerCode);
+                        // 畸形选择器（{@code "(I)V"}、"tick("、"tick()Vgarbage"）是**模组把字写坏了**，
+                        // 与我们的索引完整度无关：宿主清单再全，那段文本也不构成 name+descriptor。
+                        // 所以这一档不查 coverage——让 coverage 决定它的归因，会把「模组写错」记成「我们没看清」，
+                        // 那正是「把我们的债算成模组的错」的反向版本，代价同样是最贵的那种。
+                        boolean modAuthoredSelector = CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_MALFORMED.code()
+                                .equals(innerCode);
                         InjectionTargetRegistry.ClassCoverage complete =
                                 InjectionTargetRegistry.ClassCoverage.COMPLETE;
-                        if (absentClass && coverage != complete) {
+                        if (modAuthoredSelector) {
+                            refusals.add(Refusals.refuse(new FailureClassifier.Draft(
+                                    "MIXIN_REQUIRED_TARGET_UNRESOLVED",
+                                    mod.mod().id(),
+                                    unresolved.refusal().clause(),
+                                    detail + "；" + evidence.describe()
+                                            + "；覆盖度只作为依据印出来，不参与这一档的归因——"
+                                            + "选择器文本本身不构成 name+descriptor，与索引完整度无关"
+                                            + "（→ MIXIN_REQUIRED_TARGET_UNRESOLVED，Attribution.SingleModArtifact）",
+                                    new Attribution.SingleModArtifact(
+                                            mod.artifact().fileName(),
+                                            "Mixin 声明里的成员选择器必须是 name+descriptor",
+                                            List.of(target.origin().path() + " " + target.origin().pointer(),
+                                                    target.targetClass() + "#" + target.member())))));
+                        } else if (absentClass && coverage != complete) {
                             refusals.add(Refusals.refuse(new FailureClassifier.Draft(
                                     "MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT",
                                     mod.mod().id(),

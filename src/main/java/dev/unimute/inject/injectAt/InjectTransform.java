@@ -99,7 +99,7 @@ public final class InjectTransform {
         List<TransformRejection> rejections = new ArrayList<>();
         List<PlannedSite> planned = new ArrayList<>();
         for (InjectionPlan plan : plans) {
-            resolvePlan(scan, plan, handlers, planned, rejections);
+            resolvePlan(scan, plan, handlers, classTable, planned, rejections);
         }
         if (!rejections.isEmpty()) {
             return new TransformResult.Rejected(rejections);
@@ -116,10 +116,14 @@ public final class InjectTransform {
         try {
             reader.accept(new InjectingClassVisitor(writer, byMember, locals),
                     needsFrames ? ClassReader.EXPAND_FRAMES : 0);
-        } catch (FrameHierarchy.Unresolved unresolved) {
-            return refuseUnresolvedHierarchy(planned, unresolved);
         } catch (IllegalStateException unresolved) {
             return refuseUnresolvedHierarchy(planned, unresolved);
+        }
+        // 算不出层级走值通道，与 ArgTransform/RedirectTransform/OverwriteTransform 同一条处置：
+        // 非空即丢掉这一份字节码并带 FRAME_HIERARCHY_UNRESOLVED 拒绝。
+        String frameFailure = needsFrames ? hierarchy.frameFailure().orElse("") : "";
+        if (!frameFailure.isEmpty()) {
+            return refuseUnresolvedHierarchy(planned, frameFailure);
         }
         List<TransformSite> sites = new ArrayList<>();
         for (PlannedSite site : planned) {
@@ -132,6 +136,7 @@ public final class InjectTransform {
             HostScan scan,
             InjectionPlan plan,
             HandlerLookup handlers,
+            Map<String, byte[]> classTable,
             List<PlannedSite> planned,
             List<TransformRejection> sink) {
         if (plan.kind() != InjectionKind.INJECT) {
@@ -158,7 +163,7 @@ public final class InjectTransform {
         }
         Optional<HandlerMethod> handler = HandlerLookup.resolve(handlers, plan, scan.className(), true, sink);
         if (handler.isPresent()) {
-            insert(plan, at.get(), facts.get(), handler.get(), planned, sink);
+            insert(plan, at.get(), facts.get(), handler.get(), classTable, planned, sink);
         }
     }
 
@@ -167,6 +172,7 @@ public final class InjectTransform {
             InjectionPoint at,
             HostScan.MethodFacts facts,
             HandlerMethod handler,
+            Map<String, byte[]> classTable,
             List<PlannedSite> planned,
             List<TransformRejection> sink) {
         if ("<init>".equals(plan.targetMethod()) && at.kind() == AtKind.HEAD
@@ -177,7 +183,7 @@ public final class InjectTransform {
                             + "改静态处理器或把注入点换成 RETURN（构造器里 this 已就绪）"));
             return;
         }
-        Shape shape = shapeOf(plan, handler, at);
+        Shape shape = shapeOf(plan, handler, at, classTable);
         if (shape.rejection().isPresent()) {
             sink.add(shape.rejection().get());
             return;
@@ -268,7 +274,8 @@ public final class InjectTransform {
      * 其余形参与目标方法逐位相等。**不做描述符字符串拼接比较**——那种判据会在垫片换名、
      * 或同一类型被不同方式引用时悄悄失效，而失效的表现是"处理器形状不支持"，看起来像模组的错。
      */
-    private static Shape shapeOf(InjectionPlan plan, HandlerMethod handler, InjectionPoint at) {
+    private static Shape shapeOf(
+            InjectionPlan plan, HandlerMethod handler, InjectionPoint at, Map<String, byte[]> classTable) {
         Type returnType = Type.getReturnType(handler.descriptor());
         if (!returnType.equals(Type.VOID_TYPE)) {
             return reject(plan, "处理器 " + plan.handler() + " 的返回值是 " + returnType.getClassName()
@@ -321,16 +328,75 @@ public final class InjectTransform {
         }
         if (captured.length != targetArgs.length) {
             return mismatch(plan, "处理器 " + plan.handler() + " 捕获 " + captured.length + " 个目标形参，"
-                    + "目标方法 " + plan.targetSelector() + " 有 " + targetArgs.length + " 个");
+                    + "目标方法 " + plan.targetSelector() + " 有 " + targetArgs.length + " 个；"
+                    + "上游 CallbackInjector 在形参个数不等时直接判签名不合法（形参只能是全列或只收 CallbackInfo）");
         }
         for (int i = 0; i < targetArgs.length; i++) {
-            if (!captured[i].equals(targetArgs[i])) {
-                return mismatch(plan, "处理器 " + plan.handler() + " 捕获的第 " + (i + 1) + " 个形参是 "
-                        + captured[i].getClassName() + "，目标方法 " + plan.targetSelector()
-                        + " 的对应形参是 " + targetArgs[i].getClassName() + "；Mixin 语义要求逐位相等");
+            if (captured[i].equals(targetArgs[i])) {
+                continue;
             }
+            int handlerIndex = (explicitReceiver ? 1 : 0) + i;
+            boolean coerced = handler.isCoerced(handlerIndex);
+            FrameHierarchy.Assignability assignability = coerced
+                    ? coercible(captured[i], targetArgs[i], classTable)
+                    : FrameHierarchy.Assignability.NO;
+            if (assignability == FrameHierarchy.Assignability.YES) {
+                continue;
+            }
+            if (assignability == FrameHierarchy.Assignability.UNKNOWN) {
+                return new Shape(false, false, false, false, null, Optional.of(refuse(plan,
+                        TransformRejectionCode.FRAME_HIERARCHY_UNRESOLVED,
+                        "处理器 " + plan.handler() + " 第 " + (handlerIndex + 1) + " 个形参 " + captured[i].getClassName()
+                                + " 标了 @Coerce，而目标 " + targetArgs[i].getClassName()
+                                + " 与它的层级关系在我们能读到的范围内解析不到（宿主类表与 classpath 都没有这条父链）；"
+                                + "判不了能不能协变，就不写成「模组签名写错」——这是我们索引覆盖的缺口")));
+            }
+            return mismatch(plan, "处理器 " + plan.handler() + " 捕获的第 " + (i + 1) + " 个形参是 "
+                    + captured[i].getClassName() + "，目标方法 " + plan.targetSelector()
+                    + " 的对应形参是 " + targetArgs[i].getClassName()
+                    + "；上游只允许两种放宽：这个形参标 @Coerce 且目标类型是它的子类型（数组逐维同维），"
+                    + "或目标形参是 int 而处理器写的是 byte/short/char/boolean");
         }
         return new Shape(true, true, returnable, explicitReceiver, receiverCast, Optional.empty());
+    }
+
+    /**
+     * 上游 {@code Injector.canCoerce} 的三种宽容，一一对应（{@code Injector.java:688-740}）：
+     *
+     * <ol>
+     *   <li>数组：维数相同，元素类型逐个按下面的规则判；</li>
+     *   <li>引用类型：{@code to.hasSuperClass(from, Traversal.ALL, true)}——<b>目标类型是处理器声明类型的子类型</b>，
+     *       也就是处理器把形参写宽（收 {@code Object} 收 {@code String}）合法，写窄不合法；</li>
+     *   <li>基本类型：{@code to == 'I' && "IBSCZ".indexOf(from) > -1}——目标形参是 {@code int}，
+     *       而处理器写的是 {@code byte/short/char/boolean}。</li>
+     * </ol>
+     *
+     * <p>三种都要求形参上有 {@code @Coerce}（上游 {@code checkCoerce} 里 {@code coerce == null} 直接抛），
+     * 所以这条判据只在 {@code @Coerce} 存在时才被问到。**形参个数必须先相等**：个数不等时上游直接判不合法，
+     * 按子集放宽会让我们生成少压参数的调用点，坏字节码落在我们手上。
+     */
+    private static FrameHierarchy.Assignability coercible(
+            Type handlerType, Type targetType, Map<String, byte[]> classTable) {
+        if (handlerType.equals(targetType)) {
+            return FrameHierarchy.Assignability.YES;
+        }
+        int handlerSort = handlerType.getSort();
+        int targetSort = targetType.getSort();
+        if (handlerSort >= Type.ARRAY && targetSort >= Type.ARRAY && handlerSort == targetSort) {
+            if (handlerSort == Type.ARRAY && handlerType.getDimensions() != targetType.getDimensions()) {
+                return FrameHierarchy.Assignability.NO;
+            }
+            return coercible(handlerType.getElementType(), targetType.getElementType(), classTable);
+        }
+        if (handlerSort == Type.OBJECT && targetSort == Type.OBJECT) {
+            return new FrameHierarchy(classTable)
+                    .assignability(targetType.getInternalName(), handlerType.getInternalName());
+        }
+        String declared = handlerType.getDescriptor();
+        return "I".equals(targetType.getDescriptor()) && declared.length() == 1
+                && "IBSCZ".indexOf(declared.charAt(0)) > -1
+                ? FrameHierarchy.Assignability.YES
+                : FrameHierarchy.Assignability.NO;
     }
 
     /**
@@ -520,15 +586,21 @@ public final class InjectTransform {
             return candidates;
         }
         int wanted = ordinal.getAsInt();
-        if (wanted < 0) {
-            sink.add(refuse(plan, TransformRejectionCode.ORDINAL_NEGATIVE_UNSUPPORTED,
-                    at.kind() + " 注入点的 ordinal=" + wanted + " 需要从尾部倒数，本变换器不实现这种语义"));
+        if (wanted == -1) {
+            // 上游 At.java:174-185：-1 不改变行为、返回全部匹配。显式写 -1 与不写必须等价（矩阵 B02）。
+            return candidates;
+        }
+        if (wanted < -1) {
+            sink.add(refuse(plan, TransformRejectionCode.ORDINAL_OUT_OF_RANGE,
+                    at.kind() + " 注入点的 ordinal=" + wanted + " 既不是 -1（全部匹配），也不是 0.."
+                            + (candidates.size() - 1) + " 里的序号"));
             return List.of();
         }
         if (wanted >= candidates.size()) {
-            sink.add(refuse(plan, TransformRejectionCode.ORDINAL_OUT_OF_RANGE,
+            // 「这一轮没找到这个目标」，交给 require/expect 的计数规则；绝不挪到相邻指令上。
+            sink.add(refuse(plan, TransformRejectionCode.AT_TARGET_ABSENT_IN_METHOD,
                     at.kind() + " 注入点在区间内只有 " + candidates.size() + " 处命中，ordinal=" + wanted
-                            + " 超出范围"));
+                            + " 这一轮没有目标"));
             return List.of();
         }
         return List.of(candidates.get(wanted));

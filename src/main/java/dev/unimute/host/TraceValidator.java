@@ -25,9 +25,20 @@ public final class TraceValidator {
 
     /** 返回问题列表；空表示这份 trace 自洽。 */
     public static List<String> problems(LoadTrace trace) {
+        return problems(trace, true);
+    }
+
+    /**
+     * 带「本次是否本应有制品」的校验。
+     *
+     * @param artifactsExpected 零模组启动（只给宿主 jar）时传 {@code false}：「inputs 不能为空」这条判据
+     *     讲的是「放行的 trace 必须能说出加载了哪些制品」，而零制品时空 inputs 正是事实本身，
+     *     不是我们说不出来。其余判据（顺序、哈希形态、文件名不含路径）照旧适用。
+     */
+    public static List<String> problems(LoadTrace trace, boolean artifactsExpected) {
         List<String> problems = new ArrayList<>();
         checkVersion(trace, problems);
-        checkInputs(trace, problems);
+        checkInputs(trace, artifactsExpected, problems);
         checkPhases(trace, problems);
         checkEvents(trace, problems);
         checkRegistry(trace, problems);
@@ -41,8 +52,8 @@ public final class TraceValidator {
         }
     }
 
-    private static void checkInputs(LoadTrace trace, List<String> problems) {
-        if (trace.inputs().isEmpty()) {
+    private static void checkInputs(LoadTrace trace, boolean artifactsExpected, List<String> problems) {
+        if (artifactsExpected && trace.inputs().isEmpty()) {
             problems.add("inputs 不能为空：放行的 trace 必须能说出加载了哪些制品");
         }
         String previous = "";

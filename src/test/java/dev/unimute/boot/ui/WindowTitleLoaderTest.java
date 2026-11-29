@@ -55,9 +55,35 @@ class WindowTitleLoaderTest {
         WindowTitle.apply("Unimute 0.1.0-dev (1.20.1)", sink, false, gameThread);
         String log = captured.toString(StandardCharsets.UTF_8);
 
-        assertTrue(log.contains("依次试过:"), "证据行没写试过哪些加载器 —— 读的人分不清「游戏没起来」和「拿错了加载器」：" + log);
+        assertTrue(log.contains("尝试过:"), "证据行没写试过哪些名字 × 哪些加载器 —— 读的人分不清「游戏没起来」「名字错」「拿错了加载器」：" + log);
         assertTrue(log.contains("URLClassLoader"), "证据行没点名游戏线程那份加载器：" + log);
-        assertTrue(log.contains("net.minecraft.client.Minecraft"), "证据行没点名缺的是哪个类：" + log);
+        assertTrue(log.contains("net.minecraft.client.Minecraft"), "证据行没点名 mojmap 名：" + log);
+        assertTrue(log.contains("net.minecraft.class_310"), "证据行没点名 intermediary 名（运行时用的就是它）：" + log);
+    }
+
+    @Test
+    void bothNamespacesAreCandidates() {
+        List<String> names = WindowTitle.clientMainCandidates();
+        assertTrue(names.contains("net.minecraft.class_310"), "intermediary 主类名必须在候选里，实际 " + names);
+        assertTrue(names.contains("net.minecraft.client.Minecraft"), "mojmap 主类名必须在候选里，实际 " + names);
+        assertEquals("net.minecraft.class_310", names.get(0),
+                "没有宿主指定的名字时，先试运行时真正在用的那个命名空间，实际 " + names);
+    }
+
+    @Test
+    void hostProvidedNameComesFirst() {
+        String previous = System.getProperty("unimute.gameMainClass");
+        try {
+            System.setProperty("unimute.gameMainClass", "com.example.HostClient");
+            List<String> names = WindowTitle.clientMainCandidates();
+            assertEquals("com.example.HostClient", names.get(0), "宿主给的名字必须排第一，实际 " + names);
+        } finally {
+            if (previous == null) {
+                System.clearProperty("unimute.gameMainClass");
+            } else {
+                System.setProperty("unimute.gameMainClass", previous);
+            }
+        }
     }
 
     @Test

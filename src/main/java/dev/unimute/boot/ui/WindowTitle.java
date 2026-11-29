@@ -34,6 +34,24 @@ public final class WindowTitle {
     private static final String MATCH = "Minecraft";
 
     private static final String MINECRAFT = "net.minecraft.client.Minecraft";
+
+    /**
+     * intermediary 命名空间下的客户端主类。
+     *
+     * <p><b>实测</b>（`create-6936f8288.log`）：`host-jar/…-intermediary-….jar` 里 `net/minecraft/class_310.class`
+     * 在、`net/minecraft/client/Minecraft.class` 不在；mojmap 版恰好相反。而运行时用的就是 intermediary
+     * （同批次崩溃行是 `class_7969.method_47754`）。所以原来拿 mojmap 名去两个加载器里找，
+     * **在任何一棵树上都不可能命中**——`attempts=120` 全落在同一个错名字上。
+     *
+     * <p>两个名字都留着：玩家可能用任意命名空间的宿主 jar。真正的修法是从宿主索引拿主类名，
+     * 那要走 L5 的接口；在那之前这里至少不能只认一个命名空间，并且失败行必须把**试过的名字**写出来
+     * （否则「名字错」与「类不存在」在日志里长得一模一样）。
+     */
+    private static final String INTERMEDIARY_CLIENT = "net.minecraft.class_310";
+
+    /** 宿主可以直接告诉我们主类名，免得 boot 侧把命名空间假设写死第二遍。 */
+    private static final String CLIENT_MAIN_PROPERTY = "unimute.gameMainClass";
+
     private static final String GLFW = "org.lwjgl.glfw.GLFW";
 
     /**
@@ -101,7 +119,7 @@ public final class WindowTitle {
             out.println("UNIMUTE_TITLE summary brand=" + brand + " attempts=" + attempts
                     + " result=" + (renamed ? "set" : "absent")
                     + " suppressedSameReason=" + suppressed
-                    + (renamed ? " via-loader=" + lastLoader : "")
+                    + (renamed ? " via-loader=" + lastLoader + " via-name=" + lastClientName : "")
                     + (why == null ? "" : " why=" + why));
         }
     }
@@ -297,6 +315,9 @@ public final class WindowTitle {
      * 读的人分不清「游戏还没起来」和「我们拿错了加载器」，而这两种的修法完全不同。
      */
     private static Optional<Class<?>> loadClass(String className) {
+        if (MINECRAFT.equals(className) || INTERMEDIARY_CLIENT.equals(className)) {
+            return loadClientMain();
+        }
         List<ClassLoader> candidates = loaderCandidates();
         List<String> missed = new java.util.ArrayList<>(candidates.size());
         for (ClassLoader candidate : candidates) {
@@ -328,6 +349,70 @@ public final class WindowTitle {
 
     /** 「某个加载器里看不到这个类」只记一次：它是常态（游戏还没起来），不是每次都值得一行。 */
     private static volatile boolean loaderMissReported;
+
+    /** 客户端主类一旦解析到就缓存：它不会在同一个进程里换个命名空间。 */
+    private static volatile Class<?> clientMain;
+
+    /** 本次用的是哪个名字（写进成功证据行，便于核对「我们按哪个命名空间找到的」）。 */
+    private static volatile String lastClientName = "-";
+
+    /**
+     * 客户端主类的候选名，按顺序试。
+     *
+     * <p>第一优先是宿主通过 {@code -Dunimute.gameMainClass} 告诉我们的名字——那是最不容易过期的来源；
+     * 其次才是两个已知命名空间。**boot 侧写死命名空间是债**：将来宿主换命名空间时这里会静默失效，
+     * 而失效的样子与「类真的不存在」一模一样。
+     */
+    static List<String> clientMainCandidates() {
+        List<String> names = new java.util.ArrayList<>(3);
+        String fromHost = System.getProperty(CLIENT_MAIN_PROPERTY, "").trim();
+        if (!fromHost.isEmpty()) {
+            names.add(fromHost);
+        }
+        names.add(INTERMEDIARY_CLIENT);
+        names.add(MINECRAFT);
+        return names;
+    }
+
+    /** 按 {@link #clientMainCandidates()} × {@link #loaderCandidates()} 找客户端主类；找到就缓存。 */
+    static Optional<Class<?>> loadClientMain() {
+        Class<?> cached = clientMain;
+        if (cached != null) {
+            return Optional.of(cached);
+        }
+        List<String> names = clientMainCandidates();
+        List<ClassLoader> loaders = loaderCandidates();
+        StringBuilder trail = new StringBuilder();
+        for (String name : names) {
+            for (ClassLoader loader : loaders) {
+                if (trail.length() > 0) {
+                    trail.append(", ");
+                }
+                trail.append(name).append('@').append(describe(loader));
+                try {
+                    Class<?> found = Class.forName(name, false, loader);
+                    lastClientName = name;
+                    lastLoader = describe(loader);
+                    clientMain = found;
+                    return Optional.of(found);
+                } catch (ClassNotFoundException absent) {
+                    // 每个组合都记进 trail：缺席的最终断言要把「试过哪些名字 × 哪些加载器」一次说完，
+                    // 否则「名字写错」与「类不存在」在日志里分不出来（今天就是这么白跑一轮的）。
+                    // 首次落空时记一行（只一次：120 轮重试里每轮重复就是把真信号埋掉）。
+                    if (!loaderMissReported) {
+                        loaderMissReported = true;
+                        reportDefect(SINK_OUT, CapabilityGapCodes.Code.UI_BRAND_TITLE_FAILED.code(),
+                                "windowHandle=-",
+                                "客户端主类 " + name + " 在 " + describe(loader)
+                                        + " 里看不到，继续试下一个候选");
+                    }
+                }
+            }
+        }
+        reportDefect(SINK_OUT, CapabilityGapCodes.Code.UI_BRAND_TITLE_FAILED.code(), "windowHandle=-",
+                "没有任何候选加载器能解析客户端主类，尝试过: " + trail);
+        return Optional.empty();
+    }
 
     static List<ClassLoader> loaderCandidates() {
         List<ClassLoader> candidates = new java.util.ArrayList<>(3);

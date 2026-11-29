@@ -136,48 +136,53 @@ public class FluidTank implements IFluidHandler, IFluidTank {
         return tank == 0 && isFluidValid(stack);
     }
 
+    /**
+     * 注入。
+     *
+     * <p><b>第一句与上游逐字相同</b>：上游 {@code FluidTank#fill} 开头就是
+     * {@code if (resource.isEmpty() || !isFluidValid(resource)) return FluidStack.EMPTY;}
+     * ——**没有 {@code resource == null} 那一半**，传 null 在上游就是 NPE（模组传 null 是模组自己的 bug）。
+     * 我们多写一个 null 守卫会让这条判据变成「替上游擦屁股」，也会把「模组写错了」悄悄吞掉。
+     */
     @Override
     public int fill(FluidStack resource, FluidAction action) {
-        if (resource == null || resource.isEmpty() || !isFluidValid(resource)) {
-            return 0;
-        }
-        if (!fluid.isEmpty() && !fluid.isFluidEqual(resource)) {
-            return 0;
-        }
-        int accepted = Math.min(getSpace(), resource.getAmount());
-        if (accepted <= 0) {
-            return 0;
-        }
-        if (action.execute()) {
-            if (fluid.isEmpty()) {
-                fluid = new FluidStack(resource, accepted);
-            } else {
-                fluid.grow(accepted);
-            }
+        return resource.isEmpty() || !isFluidValid(resource) || !acceptsSameFluid(resource) ? 0 : doFill(resource, action);
+    }
+
+    /** 罐里已有的流体与要灌的是同一种（空罐什么都收）。 */
+    private boolean acceptsSameFluid(FluidStack resource) {
+        return fluid.isEmpty() || fluid.isFluidEqual(resource);
+    }
+
+    private int doFill(FluidStack resource, FluidAction action) {
+        int accepted = Math.max(0, Math.min(getSpace(), resource.getAmount()));
+        if (action.execute() && accepted > 0) {
+            fluid = fluid.isEmpty() ? new FluidStack(resource, accepted) : growFluid(accepted);
         }
         return accepted;
     }
 
+    /** 罐里已经有这种流体：加量后返回它自己（空罐走另一条，不许在这里 new 一份）。 */
+    private FluidStack growFluid(int accepted) {
+        fluid.grow(accepted);
+        return fluid;
+    }
+
+    /** 抽出指定流体（上游同样没有 null 那一半：{@code resource.isEmpty() || !resource.isFluidEqual(fluid)}）。 */
     @Override
     public FluidStack drain(FluidStack resource, FluidAction action) {
-        if (resource == null || resource.isEmpty() || !resource.isFluidEqual(fluid)) {
-            return FluidStack.EMPTY;
-        }
-        return drain(resource.getAmount(), action);
+        return resource.isEmpty() || !resource.isFluidEqual(fluid)
+                ? FluidStack.EMPTY
+                : drain(resource.getAmount(), action);
     }
 
     @Override
     public FluidStack drain(int maxDrain, FluidAction action) {
-        if (maxDrain <= 0 || fluid.isEmpty()) {
-            return FluidStack.EMPTY;
-        }
-        int drained = Math.min(fluid.getAmount(), maxDrain);
-        FluidStack result = new FluidStack(fluid, drained);
-        if (action.execute()) {
+        int drained = fluid.isEmpty() ? 0 : Math.max(0, Math.min(fluid.getAmount(), maxDrain));
+        FluidStack result = drained == 0 ? FluidStack.EMPTY : new FluidStack(fluid, drained);
+        if (action.execute() && drained > 0) {
             fluid.shrink(drained);
-            if (fluid.isEmpty()) {
-                fluid = FluidStack.EMPTY;
-            }
+            fluid = fluid.isEmpty() ? FluidStack.EMPTY : fluid;
         }
         return result;
     }

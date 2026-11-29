@@ -120,10 +120,7 @@ public class FluidStack {
 
     /** 深拷贝；空栈直接返回 {@link #EMPTY}（身份仍然是那一份）。 */
     public FluidStack copy() {
-        if (isEmpty()) {
-            return EMPTY;
-        }
-        return new FluidStack(this, amount);
+        return isEmpty() ? EMPTY : new FluidStack(this, amount);
     }
 
     /** 同一种流体（不看数量与 NBT）。 */
@@ -133,13 +130,8 @@ public class FluidStack {
 
     /** 同一种流体、同数量、同 NBT。 */
     public boolean isFluidStackIdentical(FluidStack other) {
-        if (!isFluidEqual(other) || amount != other.amount) {
-            return false;
-        }
-        if (tag == null) {
-            return other.tag == null;
-        }
-        return tag.equals(other.tag);
+        return isFluidEqual(other) && amount == other.amount
+                && (tag == null ? other.tag == null : tag.equals(other.tag));
     }
 
     @Override

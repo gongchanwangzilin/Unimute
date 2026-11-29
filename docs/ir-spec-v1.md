@@ -81,6 +81,25 @@ Java 侧的类型化模型是 `dev.unimute.ir.UmIr`，构造即校验必填字�
 | `/injectionTarget/member` | string | 必填 | 被注入成员：方法选择器或 `name+descriptor` |
 | `/injectionTarget/strategy` | enum(OVERWRITE, INJECT, REDIRECT, MODIFY_ARG, MODIFY_VARIABLE, ACCESSOR, INVOKER) | 必填 | 注入策略；OVERWRITE 为排他策略，参与冲突判定 |
 | `/injectionTarget/origin` | origin | 必填 | 溯源，指向 Mixin 类内的注解位置 |
+| `/injectionTarget/slice` | object\<slice\> 或 null | 可选 | `@Slice` 窗口；null 表示模组没写 slice（按注解缺省取全方法范围），非 null 但含 `UNRECOGNIZED` 表示写了我们不解释的 `@At`，调用方必须拒绝而不是当成没写 |
+
+### slice —— `@Slice` 窗口
+
+| 字段路径 | 类型 | 必填/可选 | 说明 |
+| --- | --- | --- | --- |
+| `/slice/from` | sliceAt 或 null | 必填 | 窗口起点；null 表示只写了 `to` |
+| `/slice/to` | sliceAt 或 null | 必填 | 窗口终点；null 表示只写了 `from` |
+
+两端都为 null 不合法（那就是没写 slice，用 `/injectionTarget/slice = null` 表示）。
+
+### sliceAt —— 一个 `@At` 形态
+
+| 字段路径 | 类型 | 必填/可选 | 说明 |
+| --- | --- | --- | --- |
+| `/sliceAt/kind` | enum(INVOKE, FIELD, NEW, INSTANTIATE, CONSTANT, JUMP, UNRECOGNIZED) | 必填 | 落点类型；`UNRECOGNIZED` 表示我们不解释这个形态，调用方必须拒绝 |
+| `/sliceAt/target` | string 或 null | 必填 | 落点成员；非 INVOKE/FIELD 可为 null，`UNRECOGNIZED` 时必须非空（保留原始写法供拒绝理由引用） |
+| `/sliceAt/ordinal` | integer ≥ -1 | 必填 | 同名候选里取第几个；-1 表示注解没写 |
+| `/sliceAt/args` | array\<string\> | 必填 | 额外参数（`CONSTANT` 的常量文本等），按声明顺序 |
 
 ### mixinClass —— Mixin 类
 

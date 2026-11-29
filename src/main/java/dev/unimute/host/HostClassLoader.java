@@ -28,7 +28,7 @@ import java.util.zip.ZipFile;
  * <p>读取宿主 jar 时跳过 {@code META-INF/}（签名、multi-release 变体），并对整包字节数设上限，
  * 与 {@code HostClassIndex} 的边界一致：制品的体积限制不因为这里换了读者而放宽。
  */
-public final class HostClassLoader extends URLClassLoader {
+public final class HostClassLoader extends URLClassLoader implements ClassDefiner {
 
     /** 读入宿主 jar 的字节总量上限：宿主 jar 是可信输入，但没有理由不设上限。 */
     static final long MAX_HOST_BYTES = 256L * 1024 * 1024;
@@ -98,6 +98,7 @@ public final class HostClassLoader extends URLClassLoader {
      * <p>游戏类引用它们，而它们不该被我们改名——只把「JDK + 这些库」放进父层，MC 本体只从本加载器出。
      * 传进来的加载器一律打开即用；空清单时退回平台加载器，不做「尽力而为」的静默放宽。
      */
+    @dev.unimute.check.ExplicitAbstain(clause = "CLS-004", reason = "没有第三方库时父层就是平台加载器，这是完整形态而不是缺失：库清单在 LoaderMain 的 host-libraries 行可见，\n     * 因此这里返回 null 不丢任何信息")
     private static URLClassLoader libraryLoader(List<Path> libraryJars) throws IOException {
         if (libraryJars == null || libraryJars.isEmpty()) {
             return null;
@@ -147,26 +148,16 @@ public final class HostClassLoader extends URLClassLoader {
         }
     }
 
+    /**
+     * 关掉库加载器与自身句柄。两次关闭都不吞失败：关不掉就是环境故障，抛给调用方折成诊断，
+     * 不做「关了一半就当成功」的降级。
+     */
     @Override
     public void close() throws IOException {
-        IOException failure = null;
         if (libraries != null) {
-            try {
-                libraries.close();
-            } catch (IOException broken) {
-                failure = broken;
-            }
+            libraries.close();
         }
-        try {
-            super.close();
-        } catch (IOException broken) {
-            if (failure == null) {
-                failure = broken;
-            }
-        }
-        if (failure != null) {
-            throw failure;
-        }
+        super.close();
     }
 
     /** 本次用上了多少条变换后的字节。 */

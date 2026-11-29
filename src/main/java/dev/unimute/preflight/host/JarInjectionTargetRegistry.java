@@ -8,9 +8,11 @@ import dev.unimute.preflight.InjectionTargetRegistry;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import org.objectweb.asm.Type;
 
@@ -33,6 +35,7 @@ import org.objectweb.asm.Type;
  *       v1 不做语义推断。</li>
  *   <li>{@code MIXIN_TARGET_CLASS_UNRESOLVED}：宿主索引里没有这个类。</li>
  *   <li>{@code MIXIN_TARGET_SIGNATURE_MISMATCH}：目标类里存在同名方法但描述符不同；
+ *   <li>{@code MIXIN_TARGET_MEMBER_AMBIGUOUS}：模组只写了成员名，继承链上却有多个同名候选，我们不替它挑；
  *       detail 列出同类已声明的同名候选。绝不退化成"成员缺失"。</li>
  *   <li>{@code MIXIN_TARGET_MEMBER_UNRESOLVED}：**整条**继承链（含接口、传递）都探查过、仍不存在。
  *       detail 列出探过的类型数与前若干个类型名，供复核。这是"成员确实没有"的强证据。</li>
@@ -91,6 +94,21 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 HostClassIndex.ofJar(hostJar), HostMemberProjection.join(mojmapSide, intermediarySide));
     }
 
+    /**
+     * 用**已经建好的**索引与投影造注册表。
+     *
+     * <p>为什么要这个入口：模组把自己的 mixin 打在自己的类上是极常见写法（sodium 的 {@code FluidRenderer}、
+     * indium 的 {@code ColorHelper}），那些类永远不在宿主 jar 里。只索引宿主的话，这类目标在真实链路上
+     * 必然被拒——**不是我们解析不到，是我们没把加载集算进去**。
+     * 调用方用 {@link HostClassIndex#ofSources} 把宿主源与参评集里的制品源一起建索引，再从这里传进来；
+     * 归因靠 {@link HostClassIndex#kindOf} 分清「宿主提供」与「某个制品提供」。
+     */
+    public static JarInjectionTargetRegistry withIndex(
+            HostClassIndex index, HostMemberProjection projection) {
+        Objects.requireNonNull(index, "索引不得为空");
+        return new JarInjectionTargetRegistry(index, projection);
+    }
+
     public static JarInjectionTargetRegistry fromClassesDirectory(Path classesRoot) throws IOException {
         return new JarInjectionTargetRegistry(HostClassIndex.ofClassesDirectory(classesRoot));
     }
@@ -108,6 +126,17 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         Optional<Resolution> projected = projectedResolution(className, memberText);
         if (projected.isPresent()) {
             return projected.get();
+        }
+
+        // Mixin 本来就允许只写方法名，裸名不是「形态不完整所以不确定」。它的结局只有三种：
+        // 唯一命中 → 解析；同名多载 → 候选全列（不许取第一个）；没有 → 未探到或确实不存在。
+        // 「我没要求你写描述符」和「我无法确定」是两件事，不许混成同一条 MALFORMED。
+        //
+        // 三种「没写描述符」的写法都要落到同一条路径：name、name:、name()。后两种是 refmap 重映射后
+        // 丢了描述符留下的空壳——按形态判会变成 MALFORMED，等于把「我们没拿到描述符」说成「模组写坏了」。
+        Optional<String> bareName = bareNameOf(memberText);
+        if (bareName.isPresent()) {
+            return resolveBareName(className, bareName.get());
         }
 
         int paren = memberText.indexOf('(');
@@ -154,7 +183,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         pending.add(className);
         while (!pending.isEmpty()) {
             String current = pending.poll();
-            if (current == null || !explored.add(current)) {
+            if (visited(explored, current)) {
                 continue;
             }
             Optional<HostClassIndex.ClassFacts> currentFacts = index.facts(current);
@@ -171,6 +200,132 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             return unresolved(refuseHierarchyIncomplete(className, memberText, explored, unindexed));
         }
         return unresolved(refuseMemberUnresolved(className, memberText, explored, facts.methods()));
+    }
+
+    /**
+     * 只有成员名的目标（Mixin 允许这么写）：沿**含接口的传递继承链**找同名成员。
+     *
+     * <p>三态，没有第四态：
+     * <ol>
+     *   <li>全链去重后<b>唯一</b>一个同名成员 → 解析成功，把它真实的 {@code name+descriptor} 带出去；</li>
+     *   <li>同名多载 → 拒绝并要求补描述符，<b>候选全列</b>，绝不取第一个；</li>
+     *   <li>一个都没有 → 链上有未索引类型就报 {@code INHERITED_UNSUPPORTED}，全探过才报 {@code MEMBER_UNRESOLVED}。</li>
+     * </ol>
+     *
+     * <p>去重按成员文本做：同一个 {@code tick()V} 同时由接口与实现类声明，它是<b>一个</b>成员，不是一个歧义。
+     */
+    private Resolution resolveBareName(String className, String memberText) {
+        if (CONSTRUCTOR.equals(memberText) || STATIC_INITIALIZER.equals(memberText)) {
+            return unresolved(refuseOutOfScopeMember(className, memberText, memberText));
+        }
+        Set<String> explored = new TreeSet<>();
+        Set<String> unindexed = new TreeSet<>();
+        Map<String, Set<String>> declarers = new TreeMap<>();
+        java.util.Deque<String> pending = new java.util.ArrayDeque<>();
+        pending.add(className);
+        while (!pending.isEmpty()) {
+            String current = pending.poll();
+            if (visited(explored, current)) {
+                continue;
+            }
+            Optional<HostClassIndex.ClassFacts> facts = index.facts(current);
+            if (facts.isEmpty()) {
+                unindexed.add(current);
+                continue;
+            }
+            for (String member : namedMembers(facts.get(), memberText)) {
+                declarers.computeIfAbsent(member, ignored -> new TreeSet<>()).add(current);
+            }
+            index.superTypes(current).ifPresent(pending::addAll);
+        }
+        if (declarers.size() == 1) {
+            String member = declarers.keySet().iterator().next();
+            String declaring = declarers.get(member).contains(className)
+                    ? className
+                    : declarers.get(member).iterator().next();
+            return new Resolution.Resolved(className, member, declaring);
+        }
+        if (declarers.size() > 1) {
+            Set<String> candidates = new TreeSet<>();
+            for (Map.Entry<String, Set<String>> entry : declarers.entrySet()) {
+                for (String declaring : entry.getValue()) {
+                    candidates.add(entry.getKey() + " @" + declaring);
+                }
+            }
+            return unresolved(refuseBareNameAmbiguous(className, memberText, candidates));
+        }
+        if (!unindexed.isEmpty()) {
+            return unresolved(refuseHierarchyIncomplete(className, memberText, explored, unindexed));
+        }
+        return unresolved(refuseMemberUnresolved(className, memberText, explored, factsAt(className)));
+    }
+
+    private static final java.util.regex.Pattern BARE_NAME =
+            java.util.regex.Pattern.compile("[A-Za-z0-9_$<>]+");
+
+    /**
+     * 把「没写描述符」的三种写法归一成裸名：{@code name}、{@code name:}（空字段描述符）、
+     * {@code name()}（空参数表）。
+     *
+     * <p>后两种是 refmap 重映射丢掉描述符后留下的空壳。按形态判会把它们打成 MALFORMED，
+     * 也就是把「我们没拿到描述符」写成「模组写坏了」——那是最典型的一类假阳性。
+     *
+     * @return 空表示这条成员文本不是「没写描述符」形态，走描述符路径
+     */
+    private static Optional<String> bareNameOf(String memberText) {
+        String candidate = memberText.trim();
+        if (candidate.endsWith("()")) {
+            candidate = candidate.substring(0, candidate.length() - 2);
+        } else if (candidate.endsWith(":")) {
+            candidate = candidate.substring(0, candidate.length() - 1);
+        }
+        if (candidate.indexOf('(') >= 0 || candidate.indexOf(':') >= 0 || candidate.isEmpty()) {
+            return Optional.empty();
+        }
+        return BARE_NAME.matcher(candidate).matches() ? Optional.of(candidate) : Optional.empty();
+    }
+
+    /**
+     * 继承链去重，同时充当环检测：同一个类型第二次出现就不再展开。
+     *
+     * <p>这是**去重与环检测**，不是静默丢弃：链上每个类型都会被访问一次，缺成员时的结论
+     * （{@code INHERITED_UNSUPPORTED} / {@code MEMBER_UNRESOLVED}）正是基于这份「已探过的类型集合」
+     * 给出的，跳过第二次出现不减少任何信息。
+     */
+    @ExplicitAbstain(
+            clause = "CLS-005",
+            reason = "返回 true 表示该类型已探过，是环检测与去重语义而不是跳过：链上每个类型都会访问一次，结论基于已探类型集合")
+    private static boolean visited(Set<String> explored, String current) {
+        return !explored.add(current);
+    }
+
+    /** 继承链上一个类型里名字相同的全部成员（方法按 {@code name(} 前缀，字段按 {@code name:} 前缀）。 */
+    private static Set<String> namedMembers(HostClassIndex.ClassFacts facts, String memberName) {
+        Set<String> members = new TreeSet<>(sameNameCandidates(facts.methods(), memberName));
+        String fieldPrefix = memberName + ":";
+        for (String field : facts.fields()) {
+            if (field.startsWith(fieldPrefix)) {
+                members.add(field);
+            }
+        }
+        return members;
+    }
+
+    private Set<String> factsAt(String className) {
+        return index.facts(className).map(HostClassIndex.ClassFacts::methods).orElseGet(TreeSet::new);
+    }
+
+    /** 裸名多候选：候选全列，要求补描述符。 */
+    private LoadRefusal refuseBareNameAmbiguous(String className, String member, Set<String> candidates) {
+        return Refusals.capabilityGap(
+                COMPONENT,
+                INVARIANT,
+                CLAUSE,
+                CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_AMBIGUOUS.code(),
+                className + "#" + member,
+                "只有成员名的目标 \"" + member + "\" 在 " + className + " 的继承链上对应 " + candidates.size()
+                        + " 个成员: " + describe(candidates)
+                        + "；缺描述符无法唯一确定落点，拒绝而不是取第一个——注错重载比注入失败更糟");
     }
 
     public HostClassIndex index() {

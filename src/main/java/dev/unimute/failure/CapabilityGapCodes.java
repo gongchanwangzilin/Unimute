@@ -28,6 +28,31 @@ public final class CapabilityGapCodes {
         MIXIN_TARGET_CLASS_UNRESOLVED,
         /** 目标类声明了同名方法但描述符不同（真实签名的否定证据）。 */
         MIXIN_TARGET_SIGNATURE_MISMATCH,
+        /**
+         * 裸名选择器在继承链上对应多个同名成员，且模组没写描述符来消歧。
+         *
+         * <p>与 {@link #MIXIN_TARGET_SIGNATURE_MISMATCH} 是两件事：那个码说的是「模组写了描述符，
+         * 但宿主里没有这个签名」，归因是模组写错了；这个码说的是「模组没写描述符，我们看见多个候选
+         * 却无法替他挑」，归因是我们不做语义推断。混用一个码会让审计把「我们没做到」算成模组缺陷。
+         */
+        MIXIN_TARGET_MEMBER_AMBIGUOUS,
+        /**
+         * 目标成员存在，但对外不可访问：既不是 public / protected，也没有被 access widener 放宽。
+         *
+         * <p>判定是三态，理由文本里必须写清是哪一态，因为「不可访问」这个结论只对第三态成立：
+         * {@code ACCESSIBLE}（本来就是 public/protected，可见性不是失败原因）、
+         * {@code WIDENED}（被 AW 放宽过，所以「不可访问」不成立——这一态专门用来证明
+         * 「NOT_ACCESSIBLE」清单里哪些是假阳性）、{@code NOT_ACCESSIBLE}（确实不可访问且没有放宽）。
+         */
+        MIXIN_TARGET_NOT_ACCESSIBLE,
+        /**
+         * Mixin 的前缀通配选择器（{@code setupAnim*}）命中多个落点，而当前入口只接受单值。
+         *
+         * <p>通配是 Mixin 的合法语法，命中多个是正常语义；我们没有多值入口，所以这是我们没做到，
+         * 不是模组写错。它必须有自己的码：混进 MIXIN_TARGET_MEMBER_AMBIGUOUS 会把「裸名多候选」
+         * 与「通配多命中」记成一个数，而两者的修法完全不同。
+         */
+        MIXIN_TARGET_WILDCARD_UNSUPPORTED,
         /** 方法不存在，且继承链已完整探查后仍不存在。 */
         MIXIN_TARGET_MEMBER_UNRESOLVED,
         /** 无法推断：父类不在索引内，或更上层仍存在未探查的层级（继承推断只做一层）。 */
@@ -38,6 +63,25 @@ public final class CapabilityGapCodes {
         ENTRYPOINT_ARGUMENT_UNSUPPORTED,
         /** MixinExtras 注入族（WrapOperation / ModifyExpressionValue / ModifyReturnValue / WrapMethod 等）：v1 只做五类原版注解。 */
         MIXIN_INJECTOR_UNSUPPORTED,
+        /**
+         * 注入点种类是合法 Mixin 语义，但不在我们的词表里（{@code CONSTANT}/{@code JUMP}/{@code STORE} 等）。
+         *
+         * <p>以下七个码来自 {@code inject/arg/ArgRefusalCode}，语义都是「模组写的是合法 Mixin 语义，
+         * 我们不承载」。它们必须进能力缺口桶：记成模组缺陷等于把我们的债转嫁给用户。
+         */
+        AT_KIND_UNKNOWN,
+        /** {@code at.shift=BY}：按 N 条指令平移会让注入点越过一条以上指令，骨架只承载 BEFORE/AFTER。 */
+        AT_SHIFT_BY_UNSUPPORTED,
+        /** {@code at} 上的 {@code by}/{@code args}/{@code opcode} 元素：合法语义，骨架未承载。 */
+        AT_ELEMENT_UNSUPPORTED,
+        /** {@code @Slice} 上的 {@code id} 等元素：合法语义，骨架未承载。 */
+        SLICE_ELEMENT_UNSUPPORTED,
+        /** {@code @Slice} 端点的 {@code :ALL} 说明符：端点必须收敛到一条指令，我们不做区间注入。 */
+        SLICE_SPECIFIER_UNSUPPORTED,
+        /** 注解上的 {@code require}/{@code expect}/{@code allow} 元素：合法语义，骨架未承载。 */
+        ELEMENT_UNSUPPORTED,
+        /** 注解的 {@code target} 元素（{@code @Desc} 数组选择器）：骨架未承载。 */
+        SELECTOR_TARGET_ARRAY_UNSUPPORTED,
         /** Access Widener 声明：v1 不消费 {@code .accesswidener}，无法保证访问面与模组预期一致。 */
         ACCESS_WIDENER_UNSUPPORTED,
         /** Mixin 配置的 {@code plugin} 键：第三方 Mixin 插件会在我们的变换流程之外改写注入目标。 */
@@ -92,11 +136,21 @@ public final class CapabilityGapCodes {
             Code.MIXIN_TARGET_SCOPE_UNSUPPORTED.code(),
             Code.MIXIN_TARGET_CLASS_UNRESOLVED.code(),
             Code.MIXIN_TARGET_SIGNATURE_MISMATCH.code(),
+            Code.MIXIN_TARGET_MEMBER_AMBIGUOUS.code(),
+            Code.MIXIN_TARGET_NOT_ACCESSIBLE.code(),
+            Code.MIXIN_TARGET_WILDCARD_UNSUPPORTED.code(),
             Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code(),
             Code.MIXIN_TARGET_INHERITED_UNSUPPORTED.code(),
             Code.SOURCE_LOADER_UNSUPPORTED.code(),
             Code.ENTRYPOINT_ARGUMENT_UNSUPPORTED.code(),
             Code.MIXIN_INJECTOR_UNSUPPORTED.code(),
+            Code.AT_KIND_UNKNOWN.code(),
+            Code.AT_SHIFT_BY_UNSUPPORTED.code(),
+            Code.AT_ELEMENT_UNSUPPORTED.code(),
+            Code.SLICE_ELEMENT_UNSUPPORTED.code(),
+            Code.SLICE_SPECIFIER_UNSUPPORTED.code(),
+            Code.ELEMENT_UNSUPPORTED.code(),
+            Code.SELECTOR_TARGET_ARRAY_UNSUPPORTED.code(),
             Code.ACCESS_WIDENER_UNSUPPORTED.code(),
             Code.MIXIN_PLUGIN_UNSUPPORTED.code(),
             Code.NESTED_JAR_UNSUPPORTED.code(),

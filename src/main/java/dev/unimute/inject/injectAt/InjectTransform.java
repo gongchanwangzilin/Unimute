@@ -168,9 +168,7 @@ public final class InjectTransform {
         }
         InstructionRange.Result range = InstructionRange.resolve(facts, plan.slice());
         if (range instanceof InstructionRange.Result.Failed failed) {
-            sink.add(refuse(plan, failed.problem() == InstructionRange.Problem.REVERSED
-                    ? TransformRejectionCode.SLICE_REVERSED
-                    : TransformRejectionCode.SLICE_ENDPOINT_UNMATCHED, failed.detail()));
+            sink.add(refuse(plan, codeOf(failed.problem()), failed.detail()));
             return;
         }
         InstructionRange.Range window = ((InstructionRange.Result.Resolved) range).range();
@@ -195,6 +193,16 @@ public final class InjectTransform {
                             at.target(), ordinal),
                     handler, instruction.index(), plan.cancellable()));
         }
+    }
+
+    /** slice 求值失败的原因对应的拒绝码：三种原因不许并成一条，否则"不知道是哪一段"会被记成"匹配不到"。 */
+    private static TransformRejectionCode codeOf(InstructionRange.Problem problem) {
+        return switch (problem) {
+            case REVERSED -> TransformRejectionCode.SLICE_REVERSED;
+            case ENDPOINT_NOT_UNIQUE -> TransformRejectionCode.SLICE_ENDPOINT_NOT_UNIQUE;
+            case ENDPOINT_UNMATCHED -> TransformRejectionCode.SLICE_ENDPOINT_UNMATCHED;
+            case ENDPOINT_UNSUPPORTED -> TransformRejectionCode.SLICE_ENDPOINT_UNSUPPORTED;
+        };
     }
 
     private static List<HostScan.Instruction> candidates(

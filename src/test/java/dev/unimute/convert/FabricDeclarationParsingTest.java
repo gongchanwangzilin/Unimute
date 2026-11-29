@@ -321,7 +321,7 @@ class FabricDeclarationParsingTest {
                   "id": "examplemod",
                   "version": "1.0.0",
                   "entrypoints": {"main": ["com.example.mod.ExampleMod"]},
-                  "depends": {"minecraft": ">=1.21 <1.22", "shared_mod": ">=2"},
+                  "depends": {"minecraft": ">=1.20 <1.21", "shared_mod": ">=2"},
                   "recommends": {"modmenu": ">=10"},
                   "suggests": {"shared_mod": ">=3", "jei": "*"},
                   "breaks": {"old_core": "<1.0"},
@@ -335,7 +335,7 @@ class FabricDeclarationParsingTest {
                 List.of(
                         "bad_mod|CONFLICTS|>=0",
                         "jei|SUGGESTS|*",
-                        "minecraft|REQUIRED|>=1.21 <1.22",
+                        "minecraft|REQUIRED|>=1.20 <1.21",
                         "modmenu|RECOMMENDS|>=10",
                         "old_core|BREAKS|<1.0",
                         "shared_mod|REQUIRED|>=2",
@@ -369,7 +369,7 @@ class FabricDeclarationParsingTest {
                   "id": "examplemod",
                   "version": "1.0.0",
                   "entrypoints": {"main": ["com.example.mod.ExampleMod"]},
-                  "depends": {"minecraft": [">=1.21", "<1.22"], "fabricloader": ">=0.15.0"}
+                  "depends": {"minecraft": [">=1.20", "<1.21"], "fabricloader": ">=0.15.0"}
                 }
                 """);
 

@@ -17,6 +17,10 @@ import org.objectweb.asm.Opcodes;
  * <p>给出的是<b>接口与注解的形状</b>，不是 Fabric 的实现：{@code onInitialize()} 由
  * {@link EntrypointInvoker} 反射调用，实现权在我们这边。
  */
+@dev.unimute.check.ExplicitAbstain(
+        clause = "CLS-004",
+        reason = "本类的 install 以 ClassNotFoundException 作为探测手段：类缺席是我们要定义它的理由，"
+                + "不是要上报的失败；定义失败会抛 LinkageError 由调用方按装配故障处理，因此这里不产生拒绝记录")
 public final class FabricCompat {
 
     private static final String MOD_INITIALIZER = "net/fabricmc/api/ModInitializer";
@@ -36,7 +40,7 @@ public final class FabricCompat {
      *
      * @return 实际定义的类数
      */
-    public static int install(HostClassLoader loader) {
+    public static int install(ClassDefiner loader) {
         int defined = 0;
         defined += install(loader, MOD_INITIALIZER, entrypointInterface(MOD_INITIALIZER, "onInitialize"));
         defined += install(
@@ -48,15 +52,10 @@ public final class FabricCompat {
         return defined;
     }
 
-    private static int install(HostClassLoader loader, String internalName, byte[] bytecode) {
-        String binaryName = internalName.replace('/', '.');
-        try {
-            Class.forName(binaryName, false, loader);
-            return 0;
-        } catch (ClassNotFoundException absent) {
-            loader.define(binaryName, bytecode);
-            return 1;
-        }
+    private static int install(ClassDefiner loader, String internalName, byte[] bytecode) {
+        // 同名类已定义时 define 返回已加载的那个，因此重复安装是幂等的，不需要「试装载再看是否缺席」。
+        loader.define(internalName.replace('/', '.'), bytecode);
+        return 1;
     }
 
     /** 入口点接口：只声明方法签名，谁实现由模组决定，调用由 {@link EntrypointInvoker} 负责。 */

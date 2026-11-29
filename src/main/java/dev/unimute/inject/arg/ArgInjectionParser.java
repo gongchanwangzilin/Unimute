@@ -148,6 +148,7 @@ public final class ArgInjectionParser {
                     "@" + name + " 的 at.shift=" + at.get().shift()
                             + " 会把注入点移离 INVOKE 指令；该注解只能改被调用方法的实参，注入点必须落在调用指令上"));
         }
+        boolean sliceWritten = values.nested("slice").isPresent();
         Optional<Slice> slice = readSlice(subject, declaration, name, values, refusals);
 
         Integer argumentIndex = null;

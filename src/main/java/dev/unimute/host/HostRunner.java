@@ -237,12 +237,19 @@ public final class HostRunner implements AutoCloseable {
             if (jar == null) {
                 throw new IllegalStateException("UMIR 声明的制品没有对应的 jar 路径: " + mod.artifact().fileName());
             }
-            loaders.put(mod.mod().id(), ModClassLoader.open(mod.mod().id(), jar, parent));
+            ModClassLoader loader = ModClassLoader.open(mod.mod().id(), jar, parent);
+            // 宿主 API 面必须在模组类装载之前可见：垫片装进这个模组自己的加载器，
+            // 于是「执行模组」这件事从任何入口进来都先有同一套 API，而不是只有 CLI 那条路径装得上。
+            FabricCompat.install(loader);
+            ForgeCompat.install(loader);
+            loaders.put(mod.mod().id(), loader);
         }
         ModListenerResolver listeners = new ModListenerResolver(loaders);
         events = new HostEvents(listeners);
         clientHooks = ClientHooks.headless(listeners);
 
+        // 运行期注册/订阅的落点：桥接层与执行层共用这几张表，计数口径因此只有一份。
+        HostBridge.install(registry, events, clientHooks, registered, subscribed, clientHookLines);
         failures.addAll(bind(mods, declarations, registered, subscribed, clientHookLines));
         if (!failures.isEmpty()) {
             return refused(failures, registered, subscribed, clientHookLines, gaps);
@@ -277,6 +284,13 @@ public final class HostRunner implements AutoCloseable {
         for (int tick = 0; tick < ticks && failures.isEmpty(); tick++) {
             ClientHooks.TickDispatch start = clientHooks.fireTick(CLIENT_TICK_START, tick);
             ClientHooks.TickDispatch end = clientHooks.fireTick(CLIENT_TICK_END, tick);
+            // 真的调用到了才写证据行：这是「tick 派发发生过」的唯一凭据，不是声明的回声。
+            for (ClientHooks.Binding delivered : start.delivered()) {
+                HostBridge.recordTick(CLIENT_TICK_START, delivered.listener(), delivered.modId());
+            }
+            for (ClientHooks.Binding delivered : end.delivered()) {
+                HostBridge.recordTick(CLIENT_TICK_END, delivered.listener(), delivered.modId());
+            }
             collect(start.unresolved(), end.unresolved(), gaps);
             failures.addAll(asRefusals(start.failures()));
             failures.addAll(asRefusals(end.failures()));
@@ -409,6 +423,7 @@ public final class HostRunner implements AutoCloseable {
 
     @Override
     public void close() throws IOException {
+        HostBridge.reset();
         IOException first = null;
         for (ModClassLoader loader : loaders.values()) {
             try {

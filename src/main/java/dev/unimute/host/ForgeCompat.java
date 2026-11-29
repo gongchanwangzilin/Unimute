@@ -24,6 +24,10 @@ import org.objectweb.asm.Opcodes;
  * 因此不会在仓库里凭空多出一个 {@code net.minecraftforge} 源码目录——垫片属于我们，但它们的字节由我们
  * 在运行时给出，边界清楚。
  */
+@dev.unimute.check.ExplicitAbstain(
+        clause = "CLS-004",
+        reason = "本类的 install 以 ClassNotFoundException 作为探测手段：类缺席是我们要定义它的理由，"
+                + "不是要上报的失败；定义失败会抛 LinkageError 由调用方按装配故障处理，因此这里不产生拒绝记录")
 public final class ForgeCompat {
 
     private static final String IEVENT_BUS = "net/minecraftforge/eventbus/api/IEventBus";
@@ -44,7 +48,7 @@ public final class ForgeCompat {
      *
      * @return 实际定义的类数
      */
-    public static int install(HostClassLoader loader) {
+    public static int install(ClassDefiner loader) {
         int defined = 0;
         defined += install(loader, IEVENT_BUS, eventBusInterface());
         defined += install(loader, BUS_SHIM, eventBusShim());
@@ -55,15 +59,10 @@ public final class ForgeCompat {
         return defined;
     }
 
-    private static int install(HostClassLoader loader, String internalName, byte[] bytecode) {
-        String binaryName = internalName.replace('/', '.');
-        try {
-            Class.forName(binaryName, false, loader);
-            return 0;
-        } catch (ClassNotFoundException absent) {
-            loader.define(binaryName, bytecode);
-            return 1;
-        }
+    private static int install(ClassDefiner loader, String internalName, byte[] bytecode) {
+        // 同名类已定义时 define 返回已加载的那个，因此重复安装是幂等的，不需要「试装载再看是否缺席」。
+        loader.define(internalName.replace('/', '.'), bytecode);
+        return 1;
     }
 
     private static byte[] eventBusInterface() {

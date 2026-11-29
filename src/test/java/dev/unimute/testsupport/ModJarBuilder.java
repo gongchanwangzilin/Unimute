@@ -37,7 +37,7 @@ public final class ModJarBuilder {
               },
               "mixins": ["examplemod.mixins.json"],
               "depends": {
-                "minecraft": ">=1.21 <1.22",
+                "minecraft": ">=1.20 <1.21",
                 "fabricloader": ">=0.15.0"
               }
             }
@@ -60,7 +60,7 @@ public final class ModJarBuilder {
               },
               "mixins": ["othermod.mixins.json"],
               "depends": {
-                "minecraft": ">=1.21 <1.22"
+                "minecraft": ">=1.20 <1.21"
               }
             }
             """;
@@ -95,7 +95,7 @@ public final class ModJarBuilder {
                   },
                   "mixins": ["examplemod.mixins.json"],
                   "depends": {
-                    "minecraft": ">=1.21 <1.22",
+                    "minecraft": ">=1.20 <1.21",
                     "fabricloader": ">=0.15.0"
                   }
                 }

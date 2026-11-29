@@ -16,6 +16,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.locks.LockSupport;
@@ -71,6 +72,8 @@ public final class BootProgress implements AutoCloseable {
     private final JLabel phaseLabel;
     private final JLabel modLabel;
     private final JLabel countLabel;
+    /** 证据开关在构造时就解析成路径：没设就是"这次不要证据图"，不是"缺了本该有的东西"。 */
+    private final Optional<Path> dumpDirectory;
     private volatile BootPhase phase = BootPhase.ARTIFACTS;
     private volatile String modName = "-";
     private volatile int processed;
@@ -86,6 +89,9 @@ public final class BootProgress implements AutoCloseable {
         this.phaseLabel = phaseLabel;
         this.modLabel = modLabel;
         this.countLabel = countLabel;
+        this.dumpDirectory = Optional.ofNullable(System.getProperty(DUMP_PROPERTY))
+                .filter(value -> !value.isBlank())
+                .map(Path::of);
     }
 
     /** 打开启动界面；无图形环境时返回只打日志的实现。 */
@@ -240,18 +246,19 @@ public final class BootProgress implements AutoCloseable {
         shutdown("closed", null);
     }
 
+    /** 只在设了证据开关时导帧：没设就没有这一帧，界面本身照常渲染。 */
     private void dumpFrame(JPanel panel) {
-        String target = System.getProperty(DUMP_PROPERTY);
-        if (target == null || target.isBlank()) {
-            return;
-        }
+        dumpDirectory.ifPresent(directory -> writeFrame(directory, panel));
+    }
+
+    private void writeFrame(Path directory, JPanel panel) {
         java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(
                 Math.max(1, panel.getWidth()), Math.max(1, panel.getHeight()),
                 java.awt.image.BufferedImage.TYPE_INT_RGB);
         Graphics2D graphics = image.createGraphics();
         panel.paint(graphics);
         graphics.dispose();
-        Path file = Path.of(target, "splash-" + phase.name() + ".png");
+        Path file = directory.resolve("splash-" + phase.name() + ".png");
         try {
             Files.createDirectories(file.getParent());
             javax.imageio.ImageIO.write(image, "png", file.toFile());

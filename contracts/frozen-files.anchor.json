@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "174c563abbcd7f8ee576ab62b2e55f2fccdfa0781428d5ff2c2752331e4a6ce9",
+  "sha256" : "da0ff4dd7365ac6f9faab8d68e74c28982e3cb2889c864cf829529382e0c4d49",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "CLS-006 归档：新增 13 项、变更 4 项、移除 0 项——新增的是 L3/L4/L5/L6 带来的 src/test/java/dev/unimute/preflight/host/HostMemberOverloadProjectionTest.java 等 13 个新用例文件；变更 contracts/clauses.json（CLS-027 执行器指向 L2 改名后的 refusesArchiveWhoseActualTotalExceedsTheBudgetAtTheCompressionFloor）与 src/test/java/dev/unimute/host/LoaderMainTest.java、src/test/java/dev/unimute/convert/SourceJarLimitsTest.java、src/test/java/dev/unimute/preflight/host/RealHostIndexTest.java 三个既有用例。",
-  "chainVersion" : "1.2.58"
+  "lastChangeReason" : "CLS-006 归档：新增 1 项、变更 2 项、移除 0 项——新增 src/test/java/dev/unimute/failure/RefusalHeaderConsistencyTest.java（行头桶名必须等于 tally 统计栏的不变式）；变更 src/test/java/dev/unimute/failure/FailureTrichotomyTest.java（缺目标的内层码是能力缺口时外层拒绝改用内层码）与 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（通配码入册）。",
+  "chainVersion" : "1.2.66"
 }

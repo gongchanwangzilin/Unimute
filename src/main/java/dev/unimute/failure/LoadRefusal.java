@@ -72,9 +72,18 @@ public record LoadRefusal(
         return attribution.kind();
     }
 
+    /**
+     * 一行拒绝文本。开头那个桶名**必须查表得出**，不许在这里自己按 {@link #kind()} 推。
+     *
+     * <p>踩过的坑：`kind()` 只看归因形态，而统计桶还要看「这个码是不是已登记的能力缺口」。
+     * 两处各自推导时，`create` 那 75 条缺口在行头被印成 `LOADER_DEFECT/…`、在 tally 里算进
+     * `CAPABILITY_GAP=75`——数字一致、结论相反。报表读起来就是「75 个模组缺陷」，而实际是
+     * 「75 笔我们的债」。所以桶名只有一个来源：{@link RefusalTally#bucketOf}。
+     */
     @Override
     public String toString() {
-        return kind() + "/" + code + " clause=" + clause + " subject=" + subject + " detail=" + detail;
+        return RefusalTally.bucketOf(this) + "/" + code + " clause=" + clause + " subject=" + subject
+                + " detail=" + detail;
     }
 
     /**

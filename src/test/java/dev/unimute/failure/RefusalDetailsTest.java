@@ -50,7 +50,7 @@ class RefusalDetailsTest {
         assertTrue(text.contains("--dump-unmapped"), "并且要给出能复跑的入口，不是一句「详见」: " + text);
         assertEquals(200, items.size(), "排版不得改动输入");
 
-        int visible = text.split("\\d+) ").length - 1;
+        int visible = text.split("\\d+\\) ").length - 1;
         java.util.regex.Matcher omitted = java.util.regex.Pattern.compile("另有 (\\d+) 条").matcher(text);
         assertTrue(omitted.find(), "必须有剩余条数: " + text);
         assertEquals(

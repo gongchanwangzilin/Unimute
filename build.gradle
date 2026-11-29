@@ -78,3 +78,10 @@ tasks.register('decisionRecords') {
 tasks.named('check') {
     dependsOn 'staticCheck'
 }
+
+// 整合验收用：把运行时 classpath 打印成一行，供逐件跑 LoaderMain 的脚本使用。
+tasks.register("printRuntimeClasspath") {
+    doLast {
+        println sourceSets.main.runtimeClasspath.asPath
+    }
+}

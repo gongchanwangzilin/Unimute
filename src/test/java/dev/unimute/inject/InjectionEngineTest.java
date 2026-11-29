@@ -107,7 +107,7 @@ class InjectionEngineTest {
     }
 
     @Test
-    void modifyArgPlanIsLocatedAndNeverReportedAsApplied() {
+    void modifyArgPlanIsRefusedWithItsOwnCodeInsteadOfHangingInLocated() {
         InjectionEngine.Outcome outcome = InjectionEngine.apply(
                 List.of(mixin(tickMixin().handler("onArg", "(I)I", Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC,
                         MixinFixture.MODIFY_ARG, elements -> elements
@@ -117,12 +117,14 @@ class InjectionEngineTest {
                 hostClasses(TransformFixtures.host("tick", "()V",
                         TransformFixtures.repeatedCalls("bench/Sink", "mix", "(II)V", 1))));
 
-        assertEquals(1, outcome.of(InjectionEngine.Status.LOCATED).size(), outcome.ledger().toString());
-        InjectionEngine.LedgerEntry entry = outcome.of(InjectionEngine.Status.LOCATED).get(0);
+        assertEquals(1, outcome.of(InjectionEngine.Status.REFUSED).size(), outcome.ledger().toString());
+        InjectionEngine.LedgerEntry entry = outcome.of(InjectionEngine.Status.REFUSED).get(0);
         assertEquals("ARG_TRANSFORM_UNIMPLEMENTED", entry.code());
         assertEquals("ModifyArg", entry.annotation());
-        assertFalse(entry.site().isEmpty(), "定位到的落点要写进台账");
-        assertFalse(outcome.complete(), "定位到了但没改写，不许当成已完成");
+        assertTrue(entry.detail().contains("定位到了"), "定位到的落点要写进拒绝理由：读的人要知道我们找到了什么");
+        assertFalse(outcome.complete(), "没改写就是没落地");
         assertTrue(outcome.of(InjectionEngine.Status.APPLIED).isEmpty());
+        assertTrue(outcome.of(InjectionEngine.Status.LOCATED).isEmpty(),
+                "找到了但没写不许悬在 LOCATED：要么落，要么带码拒");
     }
 }

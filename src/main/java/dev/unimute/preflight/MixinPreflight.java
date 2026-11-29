@@ -1,6 +1,7 @@
 package dev.unimute.preflight;
 
 import dev.unimute.failure.Attribution;
+import dev.unimute.failure.CapabilityGapCodes;
 import dev.unimute.failure.FailureClassifier;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.failure.Refusals;
@@ -200,20 +201,32 @@ public final class MixinPreflight {
                         continue;
                     }
                     if (config.required()) {
-                        refusals.add(Refusals.refuse(new FailureClassifier.Draft(
-                                "MIXIN_REQUIRED_TARGET_UNRESOLVED",
-                                mod.mod().id(),
-                                unresolved.refusal().clause(),
-                                unresolved.refusal().detail()
-                                        + "；目标 " + target.targetClass() + "#" + target.member()
-                                        + " 声明于 " + target.origin().path() + " " + target.origin().pointer()
-                                        + "，策略 " + target.strategy() + "，required=true"
-                                        + "（具体解析码 " + unresolved.refusal().code() + "）",
-                                new Attribution.SingleModArtifact(
-                                        mod.artifact().fileName(),
-                                        "Mixin 配置 required=true 的注入目标必须可从宿主解析",
-                                        List.of(target.origin().path() + " " + target.origin().pointer(),
-                                                target.targetClass() + "#" + target.member())))));
+                        String innerCode = unresolved.refusal().code();
+                        String detail = unresolved.refusal().detail()
+                                + "；目标 " + target.targetClass() + "#" + target.member()
+                                + " 声明于 " + target.origin().path() + " " + target.origin().pointer()
+                                + "，策略 " + target.strategy() + "，required=true"
+                                + "（具体解析码 " + innerCode + "）";
+                        if (CapabilityGapCodes.isCapabilityGap(innerCode)) {
+                            refusals.add(Refusals.capabilityGap(
+                                    "mixin-preflight",
+                                    "required=true 的注入目标必须能被我们的解析器解析",
+                                    unresolved.refusal().clause(),
+                                    innerCode,
+                                    mod.mod().id(),
+                                    detail));
+                        } else {
+                            refusals.add(Refusals.refuse(new FailureClassifier.Draft(
+                                    "MIXIN_REQUIRED_TARGET_UNRESOLVED",
+                                    mod.mod().id(),
+                                    unresolved.refusal().clause(),
+                                    detail,
+                                    new Attribution.SingleModArtifact(
+                                            mod.artifact().fileName(),
+                                            "Mixin 配置 required=true 的注入目标必须可从宿主解析",
+                                            List.of(target.origin().path() + " " + target.origin().pointer(),
+                                                    target.targetClass() + "#" + target.member())))));
+                        }
                     } else {
                         optional.add(new OptionalMixinInapplicable(
                                 mixinClass.className(),

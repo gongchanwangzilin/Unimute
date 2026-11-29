@@ -100,6 +100,7 @@ public final class IntermediaryNames {
     }
 
     /** 混淆描述符 → intermediary 描述符。 */
+    @dev.unimute.check.ExplicitAbstain(clause = "CLS-004", reason = "描述符为 null 表示该处本来就没有描述符（例如 visitOuterClass 的外部方法名），调用方按 null 处理，不生成假值")
     public String mapDesc(String officialDescriptor) {
         if (officialDescriptor == null) {
             return null;

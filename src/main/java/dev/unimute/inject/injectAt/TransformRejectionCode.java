@@ -45,6 +45,12 @@ public enum TransformRejectionCode {
     /** {@code @Slice} 的端点在这条方法里匹配不到指令：端点必须收敛到一条，不退化成全方法。 */
     SLICE_ENDPOINT_UNMATCHED,
 
+    /** {@code @Slice} 的端点种类我们不解释（{@code STORE}/{@code LOAD} 之类）：能力缺口，不是目标不存在。 */
+    SLICE_ENDPOINT_UNSUPPORTED,
+
+    /** {@code @Slice} 的端点匹配到多条指令而没有收敛：不知道是哪一段就不注入。 */
+    SLICE_ENDPOINT_NOT_UNIQUE,
+
     /** {@code @Slice} 的区间下界落在上界之后（区间大小为负）。 */
     SLICE_REVERSED,
 

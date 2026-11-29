@@ -40,7 +40,8 @@ final class TargetChecks {
                 InjectionRejectionCode.TARGET_CLASS_ABSENT,
                 context.mixinClass(),
                 context.handlerMember(),
-                "宿主清单里没有目标类 " + targetClass + "，无法核对 " + context.handlerMember());
+                "宿主清单里没有目标类 " + targetClass + "，无法核对 " + context.handlerMember(),
+                targetClass);
     }
 
     private static InjectionRejection refuseAbsentMember(
@@ -49,6 +50,7 @@ final class TargetChecks {
                 InjectionRejectionCode.TARGET_METHOD_ABSENT,
                 context.mixinClass(),
                 context.handlerMember(),
-                "宿主类 " + targetClass + " 只声明了清单内的方法，没有 " + member + "；不推断继承或合成成员");
+                "宿主类 " + targetClass + " 只声明了清单内的方法，没有 " + member + "；不推断继承或合成成员",
+                targetClass);
     }
 }

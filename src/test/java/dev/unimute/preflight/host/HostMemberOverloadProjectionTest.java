@@ -127,7 +127,7 @@ class HostMemberOverloadProjectionTest {
                 String.join(
                         "\n",
                         "tiny\t2\t0\tofficial\tintermediary",
-                        "e\tnet/minecraft/class_442",
+                        "c\te\tnet/minecraft/class_442",
                         "\tm\t(II)V\tb\tmethod_2251",
                         "f\tnet/minecraft/class_9",
                         "\tm\t()V\ta\tmethod_7",

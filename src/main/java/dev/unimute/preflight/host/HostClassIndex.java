@@ -64,16 +64,40 @@ public final class HostClassIndex {
      * <p>方法集与字段集都是 {@code name+descriptor} 字面量，来自字节码声明表本身；两者分开放是因为
      * 同一个名字可以同时是方法和字段（{@code foo()V} 与 {@code foo:I}），合并会丢掉「这是哪一种成员」。
      */
-    public record ClassFacts(Optional<String> superClassName, Set<String> methods, Set<String> fields) {
+    /**
+     * 一个宿主类在字节码里的事实：直接父类、声明的方法、声明的字段，以及**成员与类的访问位**。
+     *
+     * <p>访问位是给访问裁决用的（{@code public} / {@code private} / {@code protected} / 包私有，以及
+     * {@code final}）。没有它，「这个成员能不能被注入」就只能靠猜；有了它，access widener 的
+     * {@code accessible}/{@code extendable}/{@code mutable} 才有可判定的对象。
+     *
+     * @param classAccess 类本身的 ASM 访问位
+     * @param methodAccess {@code name+descriptor} → 访问位
+     * @param fieldAccess  {@code name:descriptor} → 访问位
+     */
+    public record ClassFacts(
+            Optional<String> superClassName,
+            Set<String> methods,
+            Set<String> fields,
+            int classAccess,
+            Map<String, Integer> methodAccess,
+            Map<String, Integer> fieldAccess) {
         public ClassFacts {
             Objects.requireNonNull(superClassName, "superClassName 槽位不得为空，无父类用 Optional.empty()");
             methods = Collections.unmodifiableSet(new TreeSet<>(Objects.requireNonNull(methods, "methods")));
             fields = Collections.unmodifiableSet(new TreeSet<>(Objects.requireNonNull(fields, "fields")));
+            methodAccess = Collections.unmodifiableMap(new TreeMap<>(Objects.requireNonNull(methodAccess, "methodAccess")));
+            fieldAccess = Collections.unmodifiableMap(new TreeMap<>(Objects.requireNonNull(fieldAccess, "fieldAccess")));
+        }
+
+        /** 不带访问位的老构造：只有名字事实时用，访问裁决会因缺访问位而无法判定。 */
+        public ClassFacts(Optional<String> superClassName, Set<String> methods, Set<String> fields) {
+            this(superClassName, methods, fields, 0, Map.of(), Map.of());
         }
 
         /** 只关心方法事实时的构造：字段集为空集。 */
         public ClassFacts(Optional<String> superClassName, Set<String> methods) {
-            this(superClassName, methods, Set.of());
+            this(superClassName, methods, Set.of(), 0, Map.of(), Map.of());
         }
     }
 
@@ -335,7 +359,12 @@ public final class HostClassIndex {
             copy.put(
                     entry.getKey(),
                     new ClassFacts(
-                            facts.superClassName(), new TreeSet<>(facts.methods()), new TreeSet<>(facts.fields())));
+                            facts.superClassName(),
+                            new TreeSet<>(facts.methods()),
+                            new TreeSet<>(facts.fields()),
+                            facts.classAccess(),
+                            new TreeMap<>(facts.methodAccess()),
+                            new TreeMap<>(facts.fieldAccess())));
         }
         return Collections.unmodifiableMap(copy);
     }
@@ -438,6 +467,9 @@ public final class HostClassIndex {
         private final Set<String> methods = new TreeSet<>();
         private final Set<String> fields = new TreeSet<>();
         private final Set<String> interfaces = new TreeSet<>();
+        private final Map<String, Integer> methodAccess = new TreeMap<>();
+        private final Map<String, Integer> fieldAccess = new TreeMap<>();
+        private int classAccess;
         private String superClassName;
 
         ClassFactsCollector() {
@@ -447,6 +479,7 @@ public final class HostClassIndex {
         @Override
         public void visit(
                 int version, int access, String name, String signature, String superName, String[] declaredInterfaces) {
+            classAccess = access;
             superClassName = superName == null ? null : superName.replace('/', '.');
             if (declaredInterfaces != null) {
                 for (String declaredInterface : declaredInterfaces) {
@@ -463,6 +496,7 @@ public final class HostClassIndex {
         public MethodVisitor visitMethod(
                 int access, String name, String descriptor, String signature, String[] exceptions) {
             methods.add(name + descriptor);
+            methodAccess.put(name + descriptor, access);
             return null;
         }
 
@@ -470,11 +504,13 @@ public final class HostClassIndex {
         public org.objectweb.asm.FieldVisitor visitField(
                 int access, String name, String descriptor, String signature, Object value) {
             fields.add(name + ":" + descriptor);
+            fieldAccess.put(name + ":" + descriptor, access);
             return null;
         }
 
         ClassFacts facts() {
-            return new ClassFacts(Optional.ofNullable(superClassName), methods, fields);
+            return new ClassFacts(
+                    Optional.ofNullable(superClassName), methods, fields, classAccess, methodAccess, fieldAccess);
         }
     }
 }

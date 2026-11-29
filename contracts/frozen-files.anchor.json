@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "5cd1d19a0c57670aaaa7dded80f06567566cc089951e509ff912467e1b05bf91",
+  "sha256" : "fcc74de684f5adc93cc7f0dbf22694f421e5fc158a41ae334238c5a6517e8a53",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/preflight/EntrypointArgumentPreflightTest.java：样本从 1.21 的 cloth-config 换成同形态 1.20.1 构造制品（判据未动），涉及 CLS-005",
-  "chainVersion" : "1.2.141"
+  "lastChangeReason" : "新增 0 项、变更 2 项、移除 0 项——变更 src/test/java/dev/unimute/preflight/ProductionPathCodesTest.java 与 src/test/java/dev/unimute/inject/injectAt/InjectTransformTest.java：构造器承载、裸名合法、具体码直出、ordinal 越界不构成拒绝，涉及 CLS-005",
+  "chainVersion" : "1.2.142"
 }

@@ -244,9 +244,7 @@ public final class HostRunner implements AutoCloseable {
         if (ticks < 0) {
             throw new IllegalArgumentException("tick 次数不得为负: " + ticks);
         }
-        List<UmIr.Mod> ordered = new ArrayList<>(mods);
-        ordered.sort(Comparator.comparing(mod -> mod.mod().id()));
-        return run(ordered, jarsByFileName, parent, arguments, declarations, ticks, null);
+        return run(byModId(mods), jarsByFileName, parent, arguments, declarations, ticks, null);
     }
 
     /**
@@ -264,7 +262,7 @@ public final class HostRunner implements AutoCloseable {
             LoadClassSet classes)
             throws IOException {
         try (HostRunner runner = new HostRunner(arguments, classes)) {
-            return runner.execute(ordered(mods), jarsByFileName, parent, declarations, ticks);
+            return runner.execute(byModId(mods), jarsByFileName, parent, declarations, ticks);
         }
     }
 
@@ -323,10 +321,8 @@ public final class HostRunner implements AutoCloseable {
             Map<String, ModClassLoader> modLoaders,
             EntrypointInvoker invoker,
             Consumer<String> ledger) {
-        List<UmIr.Mod> ordered = new ArrayList<>(mods);
-        ordered.sort(Comparator.comparing(mod -> mod.mod().id()));
         PendingEntrypoints pending = PendingEntrypoints.open(invoker, ledger);
-        for (UmIr.Mod mod : ordered) {
+        for (UmIr.Mod mod : byModId(mods)) {
             pending.register(mod.mod().id(), modLoaders.get(mod.mod().id()), orderedEntrypoints(mod));
         }
         pending.announceDeferred();
@@ -700,6 +696,18 @@ public final class HostRunner implements AutoCloseable {
         return new Outcome.Refused(
                 List.copyOf(failures),
                 new Report(List.of(), registered, subscribed, clientHookLines, gaps, 0, registry));
+    }
+
+    /**
+     * 模组处理顺序：modId 字典序（升序）。
+     *
+     * <p>登记、入口点延迟执行、内核三条路必须用同一份顺序，否则同一批模组在两条路上得到不同的先后，
+     * 而「同一输入两次运行结果逐字节相同」就是靠这个成立的。三条路各写一遍排序，就是三份规格。
+     */
+    static List<UmIr.Mod> byModId(List<UmIr.Mod> mods) {
+        List<UmIr.Mod> sorted = new ArrayList<>(mods);
+        sorted.sort(Comparator.comparing(mod -> mod.mod().id()));
+        return sorted;
     }
 
     /** 入口点执行顺序：插槽序 → 类名 → 方法名，与 umir 转换器排序一致。 */

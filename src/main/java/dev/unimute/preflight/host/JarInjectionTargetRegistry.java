@@ -229,19 +229,16 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     }
 
     /**
-     * 并入索引的库 jar 数。<b>接口是 {@code int}，表达不了缺席</b>，所以没取到时落在 {@code 0}。
+     * 并入索引的库 jar 数：<b>没取到就是空</b>，不是 {@code 0}。
      *
-     * <p>要区分「零个库」与「这个数不适用」，看 {@link #indexSource()} 的建源：
-     * {@code host-jar} / {@code client-jar} 是「确实零个库」，{@code caller-index} / {@code classes-dir}
-     * 是「这个数不适用」。这一行只有 {@link CoverageEvidence#describe()} 一个产出方，
-     * 所以由它拼，本类不再自己拼同义的字符串。
-     *
-     * <p>根本修法在 L4：把 CoverageEvidence.libraryJarCount 改成可表达缺席（OptionalInt），
-     * 那时这一行会印 libs=?，两类值就不再靠 source= 去区分。已报主导者。
+     * <p>{@code 0} 是一个事实（「一条库都没并」），而这一栏在归因行里的用途恰恰是「我们凭什么说索引完整」。
+     * 把缺席落成 {@code 0} 会让同一行字支持两个相反的结论：读者分不清「确实零个库」和「我们没取到这个数」。
+     * 所以用类型表达缺席，{@link CoverageEvidence#describe()} 印成 {@code libs=?}；
+     * 这一行仍然只有它一个产出方，本类不自己拼同义的字符串。
      */
     @Override
-    public int libraryJarCount() {
-        return libraryJarCount.orElse(0);
+    public OptionalInt libraryJarCount() {
+        return libraryJarCount;
     }
 
     /** 建源自述（建源类型 + provenance 三态）。 */
@@ -267,7 +264,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
 
     @Override
     public CoverageEvidence coverageEvidence(String targetClass) {
-        return new CoverageEvidence(classCoverage(targetClass), libraryJarCount(), indexSource());
+        return new CoverageEvidence(classCoverage(targetClass), libraryJarCount, indexSource());
     }
 
     /**

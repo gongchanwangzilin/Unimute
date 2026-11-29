@@ -85,6 +85,15 @@ public final class LedgerCodes {
     /** 要生成的桥方法与目标类既有成员同名同描述符：不覆盖既有成员。 */
     public static final String GENERATED_MEMBER_EXISTS = "GENERATED_MEMBER_EXISTS";
 
+    /**
+     * {@code @Group} 要求组内至少落成 N 处，实际不足（上游 {@code InjectorGroupInfo.validate()} 的
+     * {@code total < min} 分支）。
+     */
+    public static final String GROUP_MIN_UNMET = "GROUP_MIN_UNMET";
+
+    /** {@code @Group} 允许组内至多落成 N 处，实际超出（上游同方法的 {@code total > max} 分支）。 */
+    public static final String GROUP_MAX_EXCEEDED = "GROUP_MAX_EXCEEDED";
+
     private LedgerCodes() {
     }
 }

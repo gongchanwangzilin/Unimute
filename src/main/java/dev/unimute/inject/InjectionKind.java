@@ -17,5 +17,28 @@ public enum InjectionKind {
     MODIFY_ARG,
     MODIFY_VARIABLE,
     ACCESSOR,
-    INVOKER
+    INVOKER,
+    /** 改常量字的注入（上游 {@code @ModifyConstant}，走 {@code RedirectInjector} 的常量路径）。 */
+    MODIFY_CONSTANT;
+
+    /**
+     * 这一种类是不是「注入器」：往既有方法里写调用，因此有 {@code require}/{@code expect}/{@code allow}
+     * 与 {@code @Group} 这些计数要求。
+     *
+     * <p>生成式成员（{@code @Accessor}/{@code @Invoker}）在目标类里新增一个方法，上游不给它们建
+     * {@code InjectionInfo}，所以也没有 {@code @Group} 这一维。
+     */
+    public boolean isInjector() {
+        return this != ACCESSOR && this != INVOKER;
+    }
+
+    /**
+     * 这一种类的注入点由<b>常数判别式</b>给出，而不是 {@code @At}：只有 {@code @ModifyConstant}。
+     *
+     * <p>没有判别式时它一处都定位不到，所以解析器一旦把判别式全拒掉，就不能再产出计划——
+     * 造一条不带判别式的计划只会让 {@link InjectionPlan} 的构造期不变式抛出去。
+     */
+    public boolean requiresConstant() {
+        return this == MODIFY_CONSTANT;
+    }
 }

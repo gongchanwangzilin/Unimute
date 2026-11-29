@@ -258,7 +258,7 @@ final class InstructionRange {
                             || instruction.opcode() == org.objectweb.asm.Opcodes.NEW
                                     && target.descriptor().equals(instruction.key()))
                     .orElse(false);
-            case STORE, LOAD -> false;
+            case STORE, LOAD, CONSTANT -> false;
         };
     }
 

@@ -11,9 +11,11 @@ import java.util.TreeMap;
 /**
  * {@code @At} 的注入点种类。
  *
- * <p>只登记骨架能解释的那一部分（Mixin 的 {@code @At} 词表更大，例如 {@code JUMP}、{@code CONSTANT}、
- * {@code INVOKE_ASSIGN} 都没有对应取值）。未知取值不是猜测成 HEAD，而是由解析器判成
- * {@link InjectionRejectionCode#AT_KIND_UNKNOWN} 拒绝。
+ * <p>只登记本层能解释的那一部分（{@code JUMP}、{@code INVOKE_ASSIGN} 等仍没有对应取值）。未知取值不是
+ * 猜测成 HEAD，而是由解析器判成 {@link InjectionRejectionCode#AT_KIND_UNKNOWN} 拒绝。
+ *
+ * <p>{@link #CONSTANT} 由 {@code @ModifyConstant} 与其 {@code @Constant} 判别式承担：注解本身没有
+ * {@code at} 元素，注入点固定是 {@code CONSTANT}，具体匹配哪个常量写在 {@link ConstantMatch} 里。
  */
 public enum AtKind {
     HEAD,
@@ -23,7 +25,9 @@ public enum AtKind {
     FIELD,
     NEW,
     STORE,
-    LOAD;
+    LOAD,
+    /** 常量指令（{@code ICONST_*}/{@code LDC}/{@code INSTANCEOF} 等）；判别式见 {@link ConstantMatch}。 */
+    CONSTANT;
 
     /** 必须携带 {@code target} 才能定位的注入点种类；其余种类出现 target 视为自相矛盾的声明。 */
     public static final Set<AtKind> TARGET_BEARING =

@@ -18,6 +18,16 @@ sealed interface AnnotationValue {
 
     record Numeric(long value) implements AnnotationValue {}
 
+    /**
+     * 浮点注解值（{@code float}/{@code double} 元素）。
+     *
+     * <p>此前这两类落进 {@link Opaque}（只有 {@code String.valueOf} 的文本），{@code @Constant} 的
+     * {@code doubleValue}/{@code floatValue} 判别式于是只能靠"再解析一遍字符串"才拿得到——那等于给
+     * 浮点值定义第二套读取口径。{@code float} 按规范无损加宽成 {@code double} 存：{@code 0.1f} 加宽后
+     * 与 {@code (double) 0.1f} 逐位相同，比较时加宽同一个常量即可，不会引入新误差。
+     */
+    record Real(double value) implements AnnotationValue {}
+
     record Flag(boolean value) implements AnnotationValue {}
 
     record Enumeration(String constant) implements AnnotationValue {}
@@ -46,6 +56,9 @@ sealed interface AnnotationValue {
         }
         if (value instanceof Integer || value instanceof Long || value instanceof Short || value instanceof Byte) {
             return new Numeric(((Number) value).longValue());
+        }
+        if (value instanceof Float || value instanceof Double) {
+            return new Real(((Number) value).doubleValue());
         }
         if (value instanceof Boolean flag) {
             return new Flag(flag);

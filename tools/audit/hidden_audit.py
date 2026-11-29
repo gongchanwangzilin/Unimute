@@ -746,6 +746,7 @@ class Finding:
     reads: int = 0
     writes: int = 0
     write_only: bool = False
+    origin_category: str = ""   # 被 shim-api 覆盖前的类别（垫片里单列 placeholder-throw 要用）
 
 
 def annotate_types(units: list[Unit]):
@@ -968,7 +969,9 @@ def shape1(units: list[Unit], indexes: dict):
                                    "无法排除该方法由父类型按接口派发调用；同一项目里 "
                                    "ASM 访问器、javax.tools.FileObject 这类实现都属此形。")
 
+            origin_category = ""
             if is_shim(unit.rel) and category != "write-only-field":
+                origin_category = category
                 category, severity, confidence = "shim-api", "LOW", "HIGH"
                 why = ("上游包名下的兼容垫片：这些成员是给模组字节码按上游语义调用的，"
                        "我们自己的代码不调用属正常。单列一栏，看得见而不是剔除。")
@@ -983,6 +986,7 @@ def shape1(units: list[Unit], indexes: dict):
                 refs_weak_outside=w_out, refs_same_weak=w_same, refs_test_weak=w_test,
                 refs_owner_qualified=q_out, name_shared_types=shared_names.get((m.kind, m.name), 1),
                 reads=reads, writes=writes, write_only=write_only,
+                origin_category=origin_category,
                 why_hidden=why, uncertainty=uncertainty, snippet=snippet(unit, m.line, 3)))
 
     # ---- 整类未被调用：类名在声明文件之外 0 引用，且没有任何 public 成员被外部引用 ----
@@ -1291,10 +1295,14 @@ def shape2(units: list[Unit], children=None, by_fqn=None):
                         message = " ".join(t.text for t in toks[i:semi] if t.kind == "str")
                         todo = any(mark in message for mark in TODO_MARKERS) and not any(
                             neg in message for neg in TODO_NEGATIONS)
-                        if type_tok == "UnsupportedOperationException":
-                            if is_shim(unit.rel):
-                                skipped["垫片里的 UnsupportedOperationException（上游语义允许）"] += 1
-                                continue
+                        origin_category = ""
+                        if is_shim(unit.rel):
+                            # 垫片里抛「未实现」是守法形态（失败要响，不许返回假值），不进 HIGH；
+                            # 但它必须能数出来——它们就是「本次放弃的能力」，启动摘要要逐条列。
+                            category, severity, conf = "shim-api", "LOW", "HIGH"
+                            origin_category = "placeholder-throw"
+                            skipped["垫片里的未实现成员（单列为 shim-api，不进 HIGH）"] += 1
+                        elif type_tok == "UnsupportedOperationException":
                             if todo:
                                 category, severity, conf = "placeholder-throw", "HIGH", "HIGH"
                             else:
@@ -1318,6 +1326,7 @@ def shape2(units: list[Unit], children=None, by_fqn=None):
                                         "而且拒绝理由是一句 TODO。" if todo else
                                         "方法声明了能力，实现却是「不支持」：调用方无法从签名看出来。"),
                             uncertainty="若该成员只被明确的错误路径调用，属正常；需看调用点。" if not todo else "",
+                            origin_category=origin_category,
                             snippet=snippet(unit, toks[i].line, 3)))
 
             if m.kind == "field" and m.init_start >= 0 and visibility(m) in ("public", "protected"):
@@ -1967,11 +1976,16 @@ def render_markdown(report) -> str:
     out.append(f"- 规模：`src/main/java` {meta['files_main']} 个文件、`src/test/java` "
                f"{meta['files_test']} 个文件，共 {meta['loc']} 行、{meta['tokens']} 个 token")
     out.append(f"- 形态：{meta['shapes_desc']}")
+    files_by_prefix = meta.get("shim_prefix_files") or {}
+    prefix_bits = []
+    for pfx in (meta.get("shim_prefixes") or []):
+        n = files_by_prefix.get(pfx, 0)
+        short = pfx.split("src/main/java/")[-1]
+        prefix_bits.append(f"`{short}`({n} 文件)" if n else f"`{short}`(**空豁免**)")
     out.append(f"- 垫片前缀表 **v{meta.get('shim_prefix_version', 0)}**"
-               f"（{len(meta.get('shim_prefixes') or [])} 条）："
-               + "、".join(f"`{p.split('src/main/java/')[-1]}`"
-                          for p in (meta.get('shim_prefixes') or []))
-               + "；该前缀下的 public 成员只由模组字节码消费，列「垫片 API」一节，不进 HIGH")
+               f"（{len(prefix_bits)} 条）：" + "、".join(prefix_bits)
+               + "；该前缀下的 public 成员只由模组字节码消费，列「垫片 API」一节，不进 HIGH。"
+               "空豁免的前缀不计入豁免面，只是预留——不许拿它当挡箭牌")
     out.append("")
 
     def bucket(sev):
@@ -2003,6 +2017,22 @@ def render_markdown(report) -> str:
         if rows:
             out.append(f"## {title}\n")
             out.append(table(rows) + "\n")
+
+    shim = [x for x in f if x["category"] == "shim-api"]
+    if shim:
+        by_origin = collections.Counter(x.get("origin_category") or "unconsumed" for x in shim)
+        by_file = collections.Counter(x["file"] for x in shim)
+        out.append("## 3b. 垫片 API（由模组消费）\n")
+        out.append(f"共 {len(shim)} 条，全部**不进 HIGH**：这些成员的消费者在仓外的模组字节码里，"
+                   "仓内直接调用反而是缺陷（我们替模组做决定）。按来源分："
+                   + "、".join(f"{k} {v} 条" for k, v in sorted(by_origin.items(), key=lambda kv: -kv[1]))
+                   + "。其中 `placeholder-throw` 就是**本次放弃的能力**（上游有、我们抛 "
+                   "UnsupportedOperationException），启动摘要要逐条列出，供应消费对数。\n")
+        out.append("| 垫片文件 | 条数 |")
+        out.append("| --- | --- |")
+        for rel, n in by_file.most_common():
+            out.append(f"| `{rel}` | {n} |")
+        out.append("")
 
     out.append("## 4. 逐条证据\n")
     for x in f:
@@ -2187,6 +2217,7 @@ def main(argv=None) -> int:
             "shapes_desc": "、".join(f"形态{k}：{SHAPES[k]}" for k in shapes),
             "shim_prefix_version": SHIM_PREFIX_VERSION,
             "shim_prefixes": list(SHIM_PREFIXES),
+            "shim_prefix_files": {p: sum(1 for u in units if u.rel.startswith(p)) for p in SHIM_PREFIXES},
         },
         "findings": [dataclasses.asdict(x) for x in findings],
         "skipped": dict(skipped),

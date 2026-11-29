@@ -257,7 +257,7 @@ final class Caller2 {
 public final class FakeEntrypoint {
 
     public void onInitialize() {
-        throw new UnsupportedOperationException("上游 ModInitializer 没有这个能力"); // EXPECT: none
+        throw new UnsupportedOperationException("上游 ModInitializer 没有这个能力"); // EXPECT: shim-api/LOW
     }
 }
 ''',

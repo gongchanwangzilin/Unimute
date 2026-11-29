@@ -182,13 +182,14 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
                     CLAUSE,
                     modId,
                     what + "：缺少类型 " + absent
-                            + "，它既不在制品内，也不在宿主可见范围内（宿主没有提供这个 API）");
+                            + "，它既不在制品内，也不在宿主可见范围内（宿主没有提供这个 API）"
+                            + causeChain(broken));
         }
         return HostFailure.refuseModDefect(
                 modId,
                 HostFailure.MOD_CLASS_LINK_FAILED,
                 "CLS-022",
-                what + ": " + broken.getClass().getName() + ": " + broken.getMessage(),
+                what + ": " + broken.getClass().getName() + ": " + broken.getMessage() + causeChain(broken),
                 List.copyOf(locations));
     }
 
@@ -286,6 +287,26 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
             descriptor.append("[".repeat(arrays)).append(base);
         }
         return descriptor.toString();
+    }
+
+    /**
+     * 链接错误的 cause 链，一条一行地跟在主消息后面。
+     *
+     * <p>为什么必须有：「{@code NoClassDefFoundError: com/electronwill/nightconfig/core/UnmodifiableConfig}」
+     * 这一行既可能是「类不在可见范围」（修法：接上来源），也可能是「那个类自己的 {@code <clinit>} 失败了」
+     * （修法：查那个类）。**两者的修法完全相反，而没有 cause 的日志判不出是哪一种。**
+     */
+    private static String causeChain(Throwable broken) {
+        StringBuilder chain = new StringBuilder();
+        Throwable cause = broken.getCause();
+        int depth = 0;
+        while (cause != null && depth < 6) {
+            chain.append(" ← caused by ").append(cause.getClass().getName()).append(": ")
+                    .append(cause.getMessage());
+            cause = cause.getCause();
+            depth++;
+        }
+        return chain.toString();
     }
 
     /** 由我们作答的上游包前缀：这些类型里的成员缺失是我们的债。 */

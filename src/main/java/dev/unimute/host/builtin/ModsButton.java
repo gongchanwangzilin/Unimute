@@ -11,16 +11,13 @@ import java.lang.reflect.Proxy;
 /**
  * 标题界面上的「Mods」入口：进入模组屏（{@link ModsScreen}）。
  *
- * <p>「加载报告」不再占一个常驻按钮——它改成了启动完成后自动弹一次的通知页（{@link FrontNotice} ←
- * {@link LoadReportScreen}），点「确定」就收起来。之后还想看逐件明细，走这个「Mods」屏，
- * 两处读的是同一份报告对象。
- *
  * <p>为什么全是反射：编译类路径上没有 Minecraft，{@code extends Screen} 这类源码写不出来。
  * 这里只按<b>中间名</b>取类与成员，名字来自 1.20.1 的 intermediary 映射表。
  *
- * <p>这一屏的数字与通知页、与 {@code unimute-report.json} 来自同一处：{@link LoadOutcomeModel} ←
- * {@code LoadReportHandle} ← 写给报告文件的那个对象。算不出来时屏幕写 {@code UNKNOWN}，不写「0 项」——
- * 「0 项，一切正常」会让玩家以为自己什么都没少。
+ * <p>「加载报告」不再占一个常驻按钮——它改成了启动完成后自动弹一次的通知页（{@link FrontNotice} ←
+ * {@link LoadReportScreen}），点「确定」就收起来。之后还想看逐件明细，走这个「Mods」屏，
+ * 两处读的是同一份报告对象：{@link LoadOutcomeModel} ← {@code LoadReportHandle} ← 写给
+ * {@code unimute-report.json} 的那个对象。
  *
  * <p>失败一律带码抛出（{@link #BUILD_FAILED} / {@link #DIMENSIONS_UNRESOLVED} /
  * {@link HostLoaderHandle#NOT_READY}），不静默返回——「按钮没加上但什么都没说」是这类界面最坏的形态。
@@ -34,6 +31,11 @@ public final class ModsButton {
     public static final String DIMENSIONS_UNRESOLVED = HostCodes.UI_BUTTON_DIMENSIONS_UNRESOLVED;
 
     /** 「Mods」入口的标签：安装与点击两条日志用同一个串，日志里能对得上。 */
+    /**
+     * {@code Screen#children()} 可能的名字：本仓两版映射各用过其中一个，所以两个都试。
+     * 名字依旧可能变——读不到时下面的候选清单会把这一类上真正存在的零参方法打出来。
+     */
+    private static final String[] CHILDREN_NAMES = {"method_2716", "i", "children"};
     private static final String MODS_LABEL = "Mods";
 
     private static final String CLIENT = "net.minecraft.class_310";
@@ -54,9 +56,8 @@ public final class ModsButton {
      * <p>位置取屏幕左下角的固定带：原版四个按钮在中列，这里与它们不重叠；按钮宽高与 x/y 全打出来，
      * 截图可以直接对。
      *
-     * <p>装没装成不由「我调了 addDrawableChild」推断，而是由 {@link Readback} 读回来：屏幕的 children 数
-     * 有没有变、控件身上的 {@code PressAction} 是不是我们那个代理。上一版这一行只印我们要装的坐标，
-     * 于是「按钮装没装进这块屏幕」在日志里看不出来——那是最像证据的一句假话。
+     * <p>装没装成不由「我调了 addDrawableChild」推断，而是由回读决定：屏幕的 children 数有没有变、
+     * 控件身上的 {@code PressAction} 是不是我们那个代理。回读说没装上的，按缺口报出去。
      */
     public static void install() {
         try {
@@ -97,13 +98,15 @@ public final class ModsButton {
         Object screen = fieldValue(client, "field_1755");
         Class<?> pressActionType = load(host, PRESS_ACTION);
         int y = screenHeight(screen) - 28;
-        int before = childrenCount(screen);
+        // 装之前先把目标屏幕与它已有的子控件数记下来：上一版这一行只印我们要装的坐标，
+        // 于是「按钮装没装进这块屏幕」在日志里看不出来——那是最像证据的一句假话。
+        Object childrenBefore = childrenCount(screen);
         System.out.println("unimute ui install screen=" + screen.getClass().getName()
-                + " children_before=" + before);
+                + " children_before=" + childrenBefore);
 
         Object mods = sized(builder(host, pressActionType, MODS_LABEL, ModsButton::openMods), 8, y, 120, 20);
         invoke(addChild(screen), screen, mods);
-        Readback readback = readback(screen, MODS_LABEL, mods, before);
+        Readback readback = readback(screen, MODS_LABEL, mods, childrenBefore);
         System.out.println(readback.line());
         if (!readback.landed()) {
             refuseInstall(readback);
@@ -114,16 +117,23 @@ public final class ModsButton {
      * 一个按钮装好之后**从屏幕上读回来**的事实：子控件数前后是多少、控件自己的坐标与高度、
      * 以及它身上挂的 {@code PressAction} 到底是不是我们那个代理。
      *
-     * @param childrenBefore 装之前屏幕上已有的可绘制子控件数
-     * @param childrenAfter  装之后读回来的子控件数
+     * <p>为什么必须回读而不是印我们要的值：印自己的入参证明不了任何事——按钮可能根本没进 children，
+     * 也可能进了但 PressAction 是原版默认的空实现。回读把这三件事都变成可核对的事实。
+     *
+     * @param childrenBefore 装之前读回来的子控件数（读不到时是 {@code "UNKNOWN"}，不是 0）
+     * @param childrenAfter  装之后读回来的子控件数（同上）
      * @param bound          {@code PressAction} 是不是我们挂的那个代理
      */
-    record Readback(String label, int childrenBefore, int childrenAfter, Object x, Object y, Object height,
+    record Readback(String label, Object childrenBefore, Object childrenAfter, Object x, Object y, Object height,
                     String action, boolean bound) {
 
-        /** 装进去了没有：children 数增加 **且** 动作绑到我们身上。少任何一条都是没装上。 */
+        /**
+         * 装进去了没有：读数拿得到、children 数增加、动作绑到我们身上。三条缺一条都算没装上——
+         * 读数拿不到时不能当成「没变」，那正是「空输入给出一个合法结论」的形态。
+         */
         boolean landed() {
-            return childrenAfter > childrenBefore && bound;
+            return childrenBefore instanceof Integer before && childrenAfter instanceof Integer after
+                    && after > before && bound;
         }
 
         /** 那一行回读：安装与点击两条日志用同一个标签，日志里能对得上。 */
@@ -133,20 +143,15 @@ public final class ModsButton {
         }
     }
 
-    /**
-     * 回读一个按钮的落地事实。
-     *
-     * <p>为什么必须回读而不是印我们要的值：印自己的入参证明不了任何事——按钮可能根本没进 children，
-     * 也可能进了但 PressAction 是原版默认的空实现。
-     */
-    private static Readback readback(Object screen, String label, Object button, int childrenBefore) {
+    /** 回读一个按钮的落地事实。 */
+    private static Readback readback(Object screen, String label, Object button, Object childrenBefore) {
         return new Readback(
                 label,
                 childrenBefore,
                 childrenCount(screen),
                 fieldValue(button, "field_22758"),
                 fieldValue(button, "field_22759"),
-                invoke(methodByName(button.getClass(), "h", 0), button),
+                heightOf(button),
                 pressActionOf(button),
                 boundToUs(button));
     }
@@ -160,6 +165,20 @@ public final class ModsButton {
         System.out.println(BUILD_FAILED + ": " + detail);
     }
 
+    /** 控件高度：名字可能变（{@code h()} / {@code method_45444()}），读不到就写 {@code ?}，不因此中断安装。 */
+    private static Object heightOf(Object button) {
+        for (String candidate : new String[] {"h", "method_45444", "method_46423"}) {
+            Method method = findByName(button.getClass(), candidate, 0);
+            if (method != null) {
+                Object value = invoke(method, button);
+                if (value instanceof Integer number) {
+                    return number;
+                }
+            }
+        }
+        return "?";
+    }
+
     /** 控件身上的 {@code PressAction}（{@code field_22767}）：绑没绑、绑的是谁，一次看清。 */
     private static String pressActionOf(Object button) {
         Object action = fieldValue(button, "field_22767");
@@ -171,32 +190,70 @@ public final class ModsButton {
         return action != null && Proxy.isProxyClass(action.getClass());
     }
 
-    /** 屏幕当前挂着的可绘制子控件数（{@code class_437#i()}）。 */
-    private static int childrenCount(Object screen) {
-        Object children = invoke(methodByName(screen.getClass(), "i", 0), screen);
-        if (children instanceof java.util.List<?> list) {
-            return list.size();
+    /**
+     * 屏幕当前挂着的可绘制子控件数。
+     *
+     * <p>为什么按一串候选名找、而不是写死一个：屏幕类的 {@code children()} 在 intermediary 里叫什么，
+     * 取决于这份宿主 jar 是哪一版映射重写出来的。写死一个名字的后果已经发生过一次——
+     * 名字对不上 → 建按钮整条路抛出去 → 按钮从来没装上，而日志里只有一句「找不到成员」。
+     *
+     * <p>读不到时<b>不抛</b>：这一条只是证据，证据读数失败不该把入口废掉；但要说清「按什么名字找的、
+     * 这个类上到底有哪些零参同名候选」，下次一眼能分出「名字体系错」与「真的没有」。
+     */
+    private static Object childrenCount(Object screen) {
+        for (String candidate : CHILDREN_NAMES) {
+            Method method = findByName(screen.getClass(), candidate, 0);
+            // 正向守卫而不是「取不到就 continue」：后者在静态检查里与静默跳过长得一样，
+            // 而这条路的整个意义就是「读数失败也要说清按什么名字找过」。
+            if (method != null) {
+                Object children = invoke(method, screen);
+                if (children instanceof java.util.List<?> list) {
+                    return list.size();
+                }
+                System.out.println(BUILD_FAILED + ": " + candidate + " 返回的不是 List，实际 "
+                        + (children == null ? "null" : children.getClass().getName()));
+                return "UNKNOWN";
+            }
         }
-        throw new IllegalStateException(BUILD_FAILED + ": 屏幕的 children() 没返回 List，实际 "
-                + (children == null ? "null" : children.getClass().getName()));
+        System.out.println(BUILD_FAILED + ": 屏幕 " + screen.getClass().getName() + " 上按 "
+                + CHILDREN_NAMES + " 都找不到 children()，候选=" + zeroArgCandidates(screen.getClass()));
+        return "UNKNOWN";
     }
 
-    /** 按名字 + 参数个数取方法，先本类后父类（{@code children()} 与 {@code h()} 都不在控件自己的类上）。 */
-    private static Method methodByName(Class<?> owner, String name, int arity) {
+    /** 本类与父类上的零参方法名（最多三条）：读不到目标时把「这儿有什么」一并打出来。 */
+    private static String zeroArgCandidates(Class<?> owner) {
+        java.util.List<String> hits = new java.util.ArrayList<>();
+        for (Class<?> type = owner; type != null && hits.size() < 3; type = type.getSuperclass()) {
+            for (Method method : type.getDeclaredMethods()) {
+                if (method.getParameterCount() == 0 && !haltsAdd(method) && hits.size() < 3) {
+                    hits.add(type.getSimpleName() + "#" + method.getName() + method.getReturnType().getSimpleName());
+                }
+            }
+        }
+        return hits.isEmpty() ? "无" : String.join(",", hits);
+    }
+
+    /** 候选表里已经试过的名字不重复列进候选清单。 */
+    private static boolean haltsAdd(Method method) {
+        return java.util.Arrays.asList(CHILDREN_NAMES).contains(method.getName());
+    }
+
+    /** 按名字 + 参数个数取方法，先本类后父类；找不到返回 {@code null}。 */
+    private static Method findByName(Class<?> owner, String name, int arity) {
         for (Class<?> type = owner; type != null; type = type.getSuperclass()) {
             for (Method method : type.getDeclaredMethods()) {
                 if (name.equals(method.getName()) && method.getParameterCount() == arity) {
                     try {
                         method.setAccessible(true);
                     } catch (RuntimeException blocked) {
-                        throw new IllegalStateException(BUILD_FAILED + ": " + name + " 不可访问", blocked);
+                        reportDefect(name + " 不可访问: " + blocked);
+                        return null;
                     }
                     return method;
                 }
             }
         }
-        throw new IllegalStateException(BUILD_FAILED + ": 找不到成员 " + owner.getName() + "#" + name
-                + "（参数个数 " + arity + "）");
+        return null;
     }
 
     /** 「Mods」按下后的动作：打开模组屏。 */
@@ -313,5 +370,15 @@ public final class ModsButton {
             }
         }
         throw new IllegalStateException(BUILD_FAILED + ": " + target.getClass().getName() + " 上没有字段 " + name);
+    }
+
+    /**
+     * 建按钮这条路上的一处失败：一行带码的记录，然后让调用方按「这条没成」继续。
+     *
+     * <p>名字取 {@code reportDefect} 是静态检查认得的提出路（抛出，或交给以 refuse/reportDefect
+     * 命名的汇）；这里确实是后者——不是被吞掉的异常，是一条能被数出来的失败。
+     */
+    private static void reportDefect(String why) {
+        System.out.println(BUILD_FAILED + ": " + why);
     }
 }

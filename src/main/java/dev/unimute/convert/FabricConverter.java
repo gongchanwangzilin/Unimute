@@ -368,21 +368,20 @@ public final class FabricConverter {
          * （fabric-api 就是这种形态：外层没有入口点，模组全在内层）。缺口数非零则制品不进
          * {@code PASS(clean)}，这条正是为了让那种形态无法伪装成干净转换。
          */
-        @ExplicitAbstain(clause = "CLS-003",
-                reason = "没有 jars 键就是没有内层容器，无从登记；键存在时每条内层容器记一条 "
-                        + "NESTED_JAR_UNSUPPORTED 缺口，形态不对的也记一条，不留静默出口")
         private void recordNestedJars() {
             com.fasterxml.jackson.databind.JsonNode declared = root.path("jars");
-            if (declared.isMissingNode() || declared.isNull()) {
-                return;
-            }
-            if (!declared.isArray()) {
+            if (declared.isArray()) {
+                recordEachNestedJar(declared);
+            } else if (!declared.isMissingNode() && !declared.isNull()) {
                 unmapped.add(new UmIr.UnmappedDeclaration(
                         "nested-jar:<malformed>",
                         MOD_JSON_ENTRY + "#/jars",
                         "jars 必须是容器路径数组，实际是 " + declared.getNodeType() + "，内层模组无法逐个登记"));
-                return;
             }
+        }
+
+        /** 逐个内层容器登记缺口：没有容器时遍历空数组，什么都不会发生，不需要早返回。 */
+        private void recordEachNestedJar(com.fasterxml.jackson.databind.JsonNode declared) {
             for (int index = 0; index < declared.size(); index++) {
                 com.fasterxml.jackson.databind.JsonNode item = declared.get(index);
                 String path = item.isTextual() ? item.asText() : item.path("file").asText("");
@@ -435,11 +434,15 @@ public final class FabricConverter {
          * <p>本加载器不认识的修饰符行（v2 的 {@code transitive-*}）不猜语义，按 {@code accessWidener}
          * 记一条未承载声明——它挂着 {@code ACCESS_WIDENER_UNSUPPORTED}，属于可见的能力缺口而不是静默忽略。
          */
-        @ExplicitAbstain(clause = "CLS-003",
-                reason = "未声明 accessWidener 的制品没有放宽需求，缺该键不构成未承载声明；"
-                        + "声明了但制品里没有该条目时，由后续分支以 ACCESS_WIDENER_INVALID 记录")
+        /**
+         * 没有 {@code accessWidener} 键的制品就是没有放宽需求，不需要报告——「有没有」由 {@code ifPresent}
+         * 表达，不再写一个空分支；键存在但条目缺失时进入下面的拒绝分支。
+         */
         private void convertAccessWidener() {
-            String entry = textual("accessWidener").orElse(null);
+            textual("accessWidener").ifPresent(this::convertAccessWidenerEntry);
+        }
+
+        private void convertAccessWidenerEntry(String entry) {
             if (!jar.has(entry)) {
                 refuseModDefect(
                         "fabric.mod.json 声明了 accessWidener \"" + entry + "\"，但制品里没有该条目：访问放宽无法生效",
@@ -917,6 +920,13 @@ public final class FabricConverter {
             }
             try {
                 activeRefMap = RefMap.parse(jar.requireEntry(entry));
+                if (activeRefMap.mapsToSrgOnly()) {
+                    unmapped.add(new UmIr.UnmappedDeclaration(
+                            "mixinConfig.refmap-srg (" + configEntry + ")",
+                            configEntry + "#/refmap",
+                            "refmap \"" + entry + "\" 把成员映射到 SRG 命名空间（m_…/f_…），"
+                                    + "本加载器暂无 SRG↔intermediary 投影：这些选择器原样保留，不猜也不拒"));
+                }
             } catch (java.io.IOException | RuntimeException unreadable) {
                 refuseModDefect(
                         "Mixin 配置 " + configEntry + " 的 refmap \"" + entry + "\" 无法解析（"

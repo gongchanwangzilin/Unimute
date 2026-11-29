@@ -1,0 +1,68 @@
+package dev.unimute.convert;
+
+import java.util.Locale;
+import java.util.regex.Pattern;
+
+/**
+ * 一个成员选择器写在哪个命名空间里。
+ *
+ * <p>为什么要显式标出来：refmap 会把命名成员换成 {@code m_267606_} 这种 <b>SRG</b> 名，而宿主索引是
+ * intermediary；不标命名空间的话，「解析不到」会被当成「成员不存在」，那是假缺口。
+ * 判不出来就标 {@link #UNKNOWN} 并保留原文——<b>「我们不知道」是合法值，猜出来的值不是。</b>
+ */
+public enum MemberNamespace {
+    /** intermediary：{@code method_1234} / {@code field_1234} / {@code class_1234}。 */
+    INTERMEDIARY,
+    /** SRG（Forge 的中间名）：{@code m_267606_} / {@code f_12345_} / {@code p_1234_}。 */
+    SRG,
+    /** mojmap 或 yarn 的命名名：{@code add} / {@code moveToNextVertex}。 */
+    MOJMAP,
+    /** 模组自己的类成员：带 {@code $} 的自合成名、或带 mixin 包前缀。 */
+    MOD_OWN,
+    /** 判不出来。 */
+    UNKNOWN;
+
+    private static final Pattern INTERMEDIARY_NAME = Pattern.compile("(method|field|class)_\\d+");
+    private static final Pattern SRG_NAME = Pattern.compile("[mfp]_\\d+_");
+
+    /**
+     * 判一个选择器的命名空间：只看名字形态，不猜它指向谁。
+     *
+     * @param selector      {@code name} 或 {@code name(descriptor)} 或 {@code Lclass;name(...)}
+     * @param modPackages   制品自己的包前缀（mixin 配置的 {@code package}），用于认出模组自有成员
+     */
+    public static MemberNamespace classify(String selector, java.util.Collection<String> modPackages) {
+        if (selector == null || selector.isBlank()) {
+            return UNKNOWN;
+        }
+        String name = selector;
+        int semicolon = selector.indexOf(';');
+        if (selector.startsWith("L") && semicolon > 0) {
+            name = selector.substring(semicolon + 1);
+        }
+        int paren = name.indexOf('(');
+        if (paren > 0) {
+            name = name.substring(0, paren);
+        }
+        if (name.contains("$") && !name.startsWith("method_") && !name.startsWith("field_")) {
+            return MOD_OWN;
+        }
+        for (String prefix : modPackages) {
+            if (!prefix.isBlank() && name.startsWith(prefix)) {
+                return MOD_OWN;
+            }
+        }
+        if (INTERMEDIARY_NAME.matcher(name).matches()) {
+            return INTERMEDIARY;
+        }
+        // SRG 一定是 <字母>_<数字>_ 三段式，且被下划线包住；先判它再判普通命名名，
+        // 否则 m_267606_ 会被当成「带下划线的普通方法名」。
+        if (SRG_NAME.matcher(name).matches()) {
+            return SRG;
+        }
+        if (name.chars().anyMatch(c -> Character.isUpperCase(c)) || name.contains("_")) {
+            return MOJMAP;
+        }
+        return name.toLowerCase(Locale.ROOT).equals(name) && !name.isEmpty() ? MOJMAP : UNKNOWN;
+    }
+}

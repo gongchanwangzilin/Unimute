@@ -635,6 +635,31 @@ public final class LoaderMain {
     static final String GAME_VERSION = "1.20.1";
 
     /**
+     * 每个模组的适配层声明：**从制品的注册点扫描结果构造**，不是空表。
+     *
+     * <p>为什么只带扫描面、不带源码级调用列表：类文件里的注册标识符多数是运行期算出来的，静态扫描写成
+     * 「identifier 已知」就是编造（见 {@link RegistrySiteScanner} 的类注释）。扫描结果回答的是
+     * 「这个制品里有几个注册站点、我们认出几个」，启动摘要的四项行与逐条缺口都由它派生。
+     *
+     * @throws IllegalStateException UMIR 声明的制品没有对应 jar（装配与执行两侧的输入对不上，不静默跳过）
+     */
+    private static Map<String, HostRunner.ModDeclarations> declarations(
+            List<UmIr.Mod> mods, Map<String, Path> jarsByFileName) throws IOException {
+        Map<String, HostRunner.ModDeclarations> declarations = new LinkedHashMap<>();
+        for (UmIr.Mod mod : mods) {
+            Path jar = jarsByFileName.get(mod.artifact().fileName());
+            if (jar == null) {
+                throw new IllegalStateException(
+                        "UMIR 声明的制品没有对应 jar，无法扫描注册点: " + mod.artifact().fileName());
+            }
+            declarations.put(mod.mod().id(), new HostRunner.ModDeclarations(
+                    List.of(), List.of(), List.of(),
+                    RegistrySiteScanner.scan(HostClassLoader.readClasses(jar))));
+        }
+        return declarations;
+    }
+
+    /**
      * 放行之后真的跑一遍：装载模组类 → 入口点 → 注册/事件/钩子，并把没承载的声明逐条打出来。
      *
      * <p>失败与「通过了但降级」在这里分开：前者返回 {@value #EXIT_REFUSED} 并逐条打印拒绝记录，
@@ -734,7 +759,8 @@ public final class LoaderMain {
             out.println("fabric-shims defined=" + FabricCompat.install(hostLoader));
             EntrypointArgumentProvider arguments = ForgeEntrypointArguments.combined(
                     NeoForgeEntrypointArguments.declared(), ForgeEntrypointArguments.on(hostLoader));
-            outcome = HostRunner.run(mods, jarsByFileName, hostLoader, arguments, Map.of(), TRACE_TICKS);
+            outcome = HostRunner.run(
+                    mods, jarsByFileName, hostLoader, arguments, declarations(mods, jarsByFileName), TRACE_TICKS);
         }
         for (ForgeBusBridge.Listener listener : ForgeBusBridge.listeners()) {
             out.println(listener.line());
@@ -753,6 +779,11 @@ public final class LoaderMain {
         }
         for (String hook : report.clientHooks()) {
             out.println("clientHook " + hook);
+        }
+        // 摘要行与它的缺口逐条相邻打印：四项同一次取出，unmatched 与「按缺口记录处理的规则」紧跟其后。
+        out.println(report.registry().line());
+        for (String landed : report.registry().ledger()) {
+            out.println(landed);
         }
         for (HostRunner.Gap gap : report.gaps()) {
             out.println(gap.line());

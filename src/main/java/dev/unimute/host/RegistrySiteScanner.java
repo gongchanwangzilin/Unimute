@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.TreeMap;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
@@ -31,16 +32,48 @@ import org.objectweb.asm.Opcodes;
  */
 final class RegistrySiteScanner {
 
-    /** 注册入口的种类：决定运行期由谁负责把它落进真注册表。 */
+    /**
+     * 注册入口的种类：决定运行期由谁负责把它落进真注册表，以及「我们有没有执行路径」。
+     *
+     * <p>{@code executable} 一栏是这张规则表的第二种语义，必须与规则同处一地：一个形态一旦被认出来，
+     * 要么执行、要么带码记缺口。把「认出来了但没人执行」留成隐式状态，它就会在报告里以 matched 的身份
+     * 消失——那正是「已定义但无人消费」最贵的一种。
+     */
     enum Kind {
         /** Forge {@code DeferredRegister.register(String, Supplier)}：模组侧挂延迟项，等 {@code register(IEventBus)} 才落。 */
-        FORGE_DEFERRED,
+        FORGE_DEFERRED(true, ""),
         /** Forge {@code DeferredRegister.create(IForgeRegistry, String)}：创建延迟注册器。 */
-        FORGE_DEFERRED_CREATE,
+        FORGE_DEFERRED_CREATE(true, ""),
         /** Forge {@code DeferredRegister.register(IEventBus)}：把延迟项真正挂到总线上（落地时刻）。 */
-        FORGE_DEFERRED_TO_BUS,
+        FORGE_DEFERRED_TO_BUS(false, "延迟项要等事件总线派发 RegisterEvent 才落地，我们的事件总线还没接进启动路径"),
         /** 原版 {@code Registry.register(Registry, Identifier, T)}：Fabric 制品走的就是这条，不需要垫片。 */
-        VANILLA_REGISTER
+        VANILLA_REGISTER(true, ""),
+        /** Forge {@code RegisterEvent.register(ResourceKey, Consumer)}：在事件的消费者里登记注册项。 */
+        FORGE_REGISTER_EVENT_CONSUMER(false, "RegisterEvent 的派发路径还没接进启动路径，这条登记不会被触发"),
+        /** Forge {@code RegisterEvent.register(ResourceKey, ResourceLocation, Supplier)}：带显式标识符的重载。 */
+        FORGE_REGISTER_EVENT_SUPPLIER(false, "RegisterEvent 的三参重载同样依赖事件派发，我们没有派发点"),
+        /** Forge {@code RegisterEvent$RegisterHelper.register(ResourceLocation, Object)}：事件回调里才拿得到的句柄。 */
+        FORGE_REGISTER_HELPER(false, "RegisterHelper 是事件回调里才拿得到的句柄，我们没有派发点"),
+        /** Forge {@code IForgeRegistry.register(String, Object)}：对注册表句柄立即注册。 */
+        FORGE_REGISTRY_REGISTER(false, "IForgeRegistry 实例由 ForgeRegistries 提供，我们还没提供它，这条调用没有落点");
+
+        private final boolean executable;
+        private final String gapReason;
+
+        Kind(boolean executable, String gapReason) {
+            this.executable = executable;
+            this.gapReason = gapReason;
+        }
+
+        /** 这条入口我们今天有没有执行路径；没有就按能力缺口记录，不许算进 matched 后静默跳过。 */
+        boolean executable() {
+            return executable;
+        }
+
+        /** 不可执行的理由（人话），进缺口记录；可执行的种类给出空串。 */
+        Optional<String> gapReason() {
+            return executable ? Optional.empty() : Optional.of(gapReason);
+        }
     }
 
     /**
@@ -68,6 +101,11 @@ final class RegistrySiteScanner {
         String summary() {
             return "registry scanned=" + scannedClasses + " matched=" + matched.size()
                     + " unmatched=" + unmatched.size();
+        }
+
+        /** 没有字节可扫时的空扫描：源码级声明路径（没有制品字节）用它，不做假装扫过。 */
+        static Scan empty() {
+            return new Scan(0, List.of(), List.of());
         }
 
         /** 命中的种类计数，供逐条报「本次注册了什么」用（按种类固定顺序）。 */
@@ -102,6 +140,19 @@ final class RegistrySiteScanner {
         table.put("net/minecraftforge/registries/DeferredRegister.register"
                 + "(Lnet/minecraftforge/eventbus/api/IEventBus;)V",
                 Kind.FORGE_DEFERRED_TO_BUS);
+        table.put("net/minecraftforge/registries/RegisterEvent.register"
+                + "(Lnet/minecraft/resources/ResourceKey;Ljava/util/function/Consumer;)V",
+                Kind.FORGE_REGISTER_EVENT_CONSUMER);
+        table.put("net/minecraftforge/registries/RegisterEvent.register"
+                + "(Lnet/minecraft/resources/ResourceKey;Lnet/minecraft/resources/ResourceLocation;"
+                + "Ljava/util/function/Supplier;)V",
+                Kind.FORGE_REGISTER_EVENT_SUPPLIER);
+        table.put("net/minecraftforge/registries/RegisterEvent$RegisterHelper.register"
+                + "(Lnet/minecraft/resources/ResourceLocation;Ljava/lang/Object;)V",
+                Kind.FORGE_REGISTER_HELPER);
+        table.put("net/minecraftforge/registries/IForgeRegistry.register"
+                + "(Ljava/lang/String;Ljava/lang/Object;)V",
+                Kind.FORGE_REGISTRY_REGISTER);
         table.put("net/minecraft/class_2378.method_10230"
                 + "(Lnet/minecraft/class_2378;Lnet/minecraft/class_2960;Ljava/lang/Object;)Ljava/lang/Object;",
                 Kind.VANILLA_REGISTER);

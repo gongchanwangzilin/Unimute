@@ -69,7 +69,10 @@ final class RemappedGameClasses {
         if (original == null) {
             throw new IllegalStateException("原版 jar 里没有这个类的字节: " + intermediaryInternalName);
         }
-        return rewriter.rewrite(original);
+        byte[] rewritten = rewriter.rewrite(original);
+        // 每一份游戏类字节都过这道门：多了签名不许，少了签名更不许（少了就是我们把泛型元数据抹掉了）。
+        SignaturePreservation.requirePreserved(intermediaryInternalName, original, rewritten);
+        return rewritten;
     }
 
     /** 计数口径：改写过的类数（报告用，不进可比输出）。 */

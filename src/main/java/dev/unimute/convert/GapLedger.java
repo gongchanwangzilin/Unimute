@@ -115,6 +115,9 @@ public final class GapLedger {
         if (INJECTOR_ANNOTATIONS.contains(declaration)) {
             return CapabilityGapCodes.Code.MIXIN_INJECTOR_UNSUPPORTED.code();
         }
+        if (declaration.startsWith("nested-jar:")) {
+            return CapabilityGapCodes.Code.NESTED_JAR_UNSUPPORTED.code();
+        }
         if (declaration.equals("mc-version-undeclared")) {
             return CapabilityGapCodes.Code.MC_VERSION_UNDECLARED.code();
         }

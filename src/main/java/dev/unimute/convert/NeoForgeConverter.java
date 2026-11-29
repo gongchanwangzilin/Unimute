@@ -815,7 +815,7 @@ public final class NeoForgeConverter {
             return Optional.of(new UmIr.MixinClass(
                     className,
                     classEntry,
-                    classSide,
+                    declared.side() == UmIr.Side.BOTH ? classSide : declared.side(),
                     List.copyOf(targets),
                     new UmIr.Origin(SOURCE_LOADER, jar.qualify(classEntry), pointer),
                     declared.optional(),

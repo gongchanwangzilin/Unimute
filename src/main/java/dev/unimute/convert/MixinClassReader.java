@@ -61,6 +61,11 @@ public final class MixinClassReader {
      */
     private static final String PSEUDO = "Lorg/spongepowered/asm/mixin/Pseudo;";
 
+    /** Fabric 的侧别注解：{@code @Environment(EnvType.CLIENT|SERVER)} 只限制注解所在的那一侧。 */
+    private static final String ENVIRONMENT = "Lnet/fabricmc/api/Environment;";
+
+    private static final String ENV_TYPE = "Lnet/fabricmc/api/EnvType;";
+
     private static final List<String> MIXIN_FAMILY_PREFIXES =
             List.of("Lorg/spongepowered/asm/mixin/", "Lcom/llamalad7/mixinextras/");
 
@@ -80,6 +85,7 @@ public final class MixinClassReader {
      *
      * @param unmappable        Mixin 家族里 v1 未实现的声明，非空即拒绝加载（CLS-006）
      * @param ignoredAnnotations 非 Mixin 家族注解的留痕；空不代表没有注解，只代表没有这类注解
+     * @param side              类级 {@code @Environment} 声明的侧别；没写就是 {@link UmIr.Side#BOTH}
      */
     public record Declared(
             String className,
@@ -87,7 +93,12 @@ public final class MixinClassReader {
             List<Injection> injections,
             List<Unmapped> unmappable,
             List<IgnoredAnnotation> ignoredAnnotations,
-            boolean optional) {
+            boolean optional,
+            dev.unimute.ir.UmIr.Side side) {
+
+        public Declared {
+            side = side == null ? dev.unimute.ir.UmIr.Side.BOTH : side;
+        }
 
         /** 只关心四要素的调用方（成员注解承载层的重建）：被忽略的注解不参与它的运算。 */
         public Declared(
@@ -95,7 +106,7 @@ public final class MixinClassReader {
                 List<String> targetClasses,
                 List<Injection> injections,
                 List<Unmapped> unmappable) {
-            this(className, targetClasses, injections, unmappable, List.of(), false);
+            this(className, targetClasses, injections, unmappable, List.of(), false, dev.unimute.ir.UmIr.Side.BOTH);
         }
 
         /** 带留痕、无 @Pseudo 的便捷构造。 */
@@ -105,7 +116,19 @@ public final class MixinClassReader {
                 List<Injection> injections,
                 List<Unmapped> unmappable,
                 List<IgnoredAnnotation> ignoredAnnotations) {
-            this(className, targetClasses, injections, unmappable, ignoredAnnotations, false);
+            this(className, targetClasses, injections, unmappable, ignoredAnnotations, false,
+                    dev.unimute.ir.UmIr.Side.BOTH);
+        }
+
+        public Declared(
+                String className,
+                List<String> targetClasses,
+                List<Injection> injections,
+                List<Unmapped> unmappable,
+                List<IgnoredAnnotation> ignoredAnnotations,
+                boolean optional) {
+            this(className, targetClasses, injections, unmappable, ignoredAnnotations, optional,
+                    dev.unimute.ir.UmIr.Side.BOTH);
         }
 
         public boolean declaresMixinTargets() {
@@ -130,6 +153,7 @@ public final class MixinClassReader {
         private final List<IgnoredAnnotation> ignored = new ArrayList<>();
         private boolean sawMixinAnnotation;
         private boolean optional;
+        private dev.unimute.ir.UmIr.Side classSide = dev.unimute.ir.UmIr.Side.BOTH;
 
         Collector(String className) {
             super(Opcodes.ASM9);
@@ -147,6 +171,21 @@ public final class MixinClassReader {
                                 targetClasses.addAll(values.rawTargets);
                             }
                         });
+            }
+            if (ENVIRONMENT.equals(descriptor)) {
+                // @Environment 是明确的侧别声明，UMIR 的 MixinClass.side 有对应槽位：承载而不是留痕。
+                return new AnnotationVisitor(Opcodes.ASM9) {
+                    @Override
+                    public void visitEnum(String name, String enumDescriptor, String value) {
+                        if ("value".equals(name) && ENV_TYPE.equals(enumDescriptor)) {
+                            classSide = switch (value) {
+                                case "CLIENT" -> dev.unimute.ir.UmIr.Side.CLIENT;
+                                case "SERVER" -> dev.unimute.ir.UmIr.Side.SERVER;
+                                default -> dev.unimute.ir.UmIr.Side.BOTH;
+                            };
+                        }
+                    }
+                };
             }
             if (PSEUDO.equals(descriptor)) {
                 // @Pseudo 是「目标类可以不存在」的显式声明，UMIR 有对应插槽，因此是承载而不是缺口。
@@ -184,13 +223,9 @@ public final class MixinClassReader {
                     if (selectorDriven != null) {
                         return new SelectorCollector(selectors -> {
                             for (String selector : selectors.methods) {
-                                if (!selector.contains("(")) {
-                                    unmappable.add(new Unmapped(
-                                            "injection-selector-without-descriptor",
-                                            location + "@" + simpleName(annotationDescriptor),
-                                            "选择器 \"" + selector + "\" 缺少方法描述符，无法在不猜测的前提下解析注入点"));
-                                    continue;
-                                }
+                                // 裸方法名（不带描述符）是 Mixin 的合规写法，必须原样下发：
+                                // 判定「目标类里同名方法是否唯一」需要宿主索引，那是预检的活。
+                                // 转换期丢成缺口等于把一条真实注入静默抹掉——比拒绝更贵。
                                 injections.add(new Injection(
                                         selector, selectorDriven, location + "@" + simpleName(annotationDescriptor)));
                             }
@@ -231,7 +266,8 @@ public final class MixinClassReader {
                                 className + ".class",
                                 "Mixin 类缺少 @Mixin 注解，无法确定注入目标")),
                         List.copyOf(sortedIgnored),
-                        optional);
+                        optional,
+                        classSide);
             }
             List<Injection> sortedInjections = new ArrayList<>(injections);
             sortedInjections.sort((a, b) -> {
@@ -248,7 +284,9 @@ public final class MixinClassReader {
                     List.copyOf(new TreeSet<>(targetClasses)),
                     List.copyOf(sortedInjections),
                     List.copyOf(sortedUnmapped),
-                    List.copyOf(sortedIgnored));
+                    List.copyOf(sortedIgnored),
+                    optional,
+                    classSide);
         }
     }
 

@@ -277,7 +277,8 @@ public final class MemberAnnotations {
                     declared.injections(),
                     List.copyOf(enriched),
                     declared.ignoredAnnotations(),
-                    declared.optional());
+                    declared.optional(),
+                    declared.side());
         }
     }
 

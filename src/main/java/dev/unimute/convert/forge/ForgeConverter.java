@@ -918,7 +918,7 @@ public final class ForgeConverter {
             return Optional.of(new UmIr.MixinClass(
                     className,
                     classEntry,
-                    UmIr.Side.BOTH,
+                    declared.side() == UmIr.Side.BOTH ? UmIr.Side.BOTH : declared.side(),
                     List.copyOf(targets),
                     new UmIr.Origin(SOURCE_LOADER, classEntry, pointer),
                     enrichment.declared().optional(),

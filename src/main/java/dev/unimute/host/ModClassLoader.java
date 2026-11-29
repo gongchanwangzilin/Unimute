@@ -158,6 +158,18 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
         Objects.requireNonNull(modId, "modId");
         Objects.requireNonNull(broken, "broken");
         Objects.requireNonNull(what, "what");
+        // 先判「我们自己的垫片少了成员」：这类链接错误点名的 owner 是我们提供的类型，
+        // 落成模组缺陷就把我们的债记到模组头上了。类型缺失那条判据不管成员，所以必须分开。
+        String member = absentShimMember(broken);
+        if (!member.isBlank()) {
+            return HostFailure.refuseLoaderGap(
+                    COMPONENT,
+                    HostFailure.MOD_SHIM_MEMBER_ABSENT,
+                    CLAUSE,
+                    modId,
+                    what + "：我们提供的垫片类型上缺成员 " + member
+                            + "（这个类型由宿主作答，成员没实现是加载器的债，不是模组写错）");
+        }
         String absent = absentType(broken);
         if (!absent.isBlank() && !inArtifact(jar, absent) && !visibleTo(parent, absent)) {
             return HostFailure.refuseLoaderGap(
@@ -175,6 +187,50 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
                 what + ": " + broken.getClass().getName() + ": " + broken.getMessage(),
                 List.copyOf(locations));
     }
+
+    /**
+     * 链接错误里被点名、且属于我们垫片包的成员（{@code owner#member}）；不属于垫片或不点名时返回空串。
+     *
+     * <p>上游的报错文本形如
+     * {@code 'void net.minecraftforge.fml.ModLoadingContext.registerExtensionPoint(java.lang.Class, java.util.function.Supplier)'}
+     * 或 {@code net.minecraftforge.X.y}，所以先截掉返回类型与参数表，再按最后一个点分成 owner 与成员。
+     * 只认垫片包前缀：模块自己类上的 {@code NoSuchMethodError} 仍然归模组缺陷。
+     */
+    private static String absentShimMember(LinkageError broken) {
+        boolean memberShaped = broken instanceof NoSuchMethodError
+                || broken instanceof NoSuchFieldError
+                || broken instanceof AbstractMethodError;
+        if (!memberShaped) {
+            return "";
+        }
+        String text = java.util.Optional.ofNullable(broken.getMessage()).orElse("").trim();
+        if (text.isEmpty()) {
+            return "";
+        }
+        int arguments = text.indexOf('(');
+        if (arguments >= 0) {
+            text = text.substring(0, arguments);
+            int space = text.lastIndexOf(' ');
+            if (space >= 0) {
+                text = text.substring(space + 1);
+            }
+        }
+        int dot = text.lastIndexOf('.');
+        if (dot <= 0) {
+            return "";
+        }
+        String owner = text.substring(0, dot);
+        for (String prefix : SHIM_PACKAGES) {
+            if (owner.startsWith(prefix)) {
+                return owner + "#" + text.substring(dot + 1);
+            }
+        }
+        return "";
+    }
+
+    /** 由我们作答的上游包前缀：这些类型里的成员缺失是我们的债。 */
+    private static final java.util.List<String> SHIM_PACKAGES = java.util.List.of(
+            "net.minecraftforge.", "net.fabricmc.", "org.spongepowered.", "org.apache.logging.", "cpw.mods.");
 
     /**
      * 链接错误里被点到名的类型（二进制名）；点不出名字时返回空串，不硬凑一个名字。
@@ -230,22 +286,43 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
      * <p>为什么用 {@code findResource} 而不是 {@code getResourceAsStream}：后者会先问父加载器，
      * 于是可能把我们自己的类定义成父加载器里同名类的字节——那是身份错乱，不是小事。
      */
+    /**
+     * 定义模组自己的一个类。
+     *
+     * <p><b>字节从类集合读，不从 jar URL 读</b>：走 {@code jar:file:…!/…} 的 {@code openStream()} 会落到 JDK 的
+     * 全局 {@code JarFile} 缓存里，而那份缓存 {@code URLClassLoader.close()} 关不掉——Windows 上表现为
+     * 「制品被占用、删不掉」。真实事故：12 条 {@code @TempDir} 用例在关闭后仍报
+     * {@code Failed to close extension context}，探针对照证明同一个 jar 用纯 {@code URLClassLoader} 关了就删得掉，
+     * 用我们的加载器就删不掉。类集合本来就已经在内存里（含嵌套容器），没有理由再经由 URL 打开一次。
+     *
+     * <p>{@code jar:} URL 仍然保留在这个加载器的 URL 列表里，那是给<b>资源</b>用的（{@code getResource}）；
+     * 类定义的这条路不再产生任何操作系统句柄。
+     */
     @Override
     protected Class<?> findClass(String name) throws ClassNotFoundException {
-        String resource = name.replace('.', '/') + ".class";
-        java.net.URL location = findResource(resource);
-        if (location == null) {
-            throw new ClassNotFoundException(name);
-        }
+        String internal = name.replace('.', '/');
         byte[] original;
-        try (java.io.InputStream stream = location.openStream()) {
-            original = stream.readAllBytes();
-        } catch (java.io.IOException unreadable) {
-            throw new ClassNotFoundException("模组 " + modId + " 的类 " + name + " 字节读不出来", unreadable);
+        try {
+            original = classes.bytesOf(internal);
+        } catch (RuntimeException inconsistent) {
+            // 「整集里有它、却读不出字节」是我们两份视图不一致（LOADER_DEFECT），不是模组缺陷。
+            // 它必须是一条带码的失败，而不是一条裸异常：裸异常会一路冒到进程边界，
+            // 被记成「主类抛出」然后把整场启动杀掉——一个模组的类读不出来不该有这种结局。
+            throw new HostFailureException(HostFailure.refuseLoaderGap(
+                    COMPONENT,
+                    HostFailure.MOD_CLASS_BYTES_UNREADABLE,
+                    CLAUSE,
+                    modId,
+                    "模组 " + modId + " 的类 " + name + " 在类集合里有名字，但顺着登记它的容器读不出字节："
+                            + inconsistent.getMessage()));
         }
-        byte[] bytecode = RegistryCallRedirect.mentionsVanillaRegister(original)
-                ? RegistryCallRedirect.rewrite(original)
-                : original;
+        if (original == null) {
+            throw new ClassNotFoundException("模组 " + modId + " 的类集合里没有 " + name);
+        }
+        byte[] projected = ModByteProjection.project(original, name, modId);
+        byte[] bytecode = RegistryCallRedirect.mentionsVanillaRegister(projected)
+                ? RegistryCallRedirect.rewrite(projected)
+                : projected;
         return defineClass(name, bytecode, 0, bytecode.length);
     }
 

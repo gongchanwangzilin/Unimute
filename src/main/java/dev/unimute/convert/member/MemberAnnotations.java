@@ -109,11 +109,15 @@ public final class MemberAnnotations {
      * + 影子成员清单（{@code name+descriptor}，去重后字典序，填 {@code MixinClass.shadowMembers}）。
      */
     public record Enrichment(
-            MixinClassReader.Declared declared, List<MemberAnnotation> members, List<String> shadowMembers) {
+            MixinClassReader.Declared declared,
+            List<MemberAnnotation> members,
+            List<String> shadowMembers,
+            List<String> finalMembers) {
         public Enrichment {
             Objects.requireNonNull(declared, "enrichment.declared");
             members = List.copyOf(Objects.requireNonNull(members, "enrichment.members"));
             shadowMembers = List.copyOf(Objects.requireNonNull(shadowMembers, "enrichment.shadowMembers"));
+            finalMembers = List.copyOf(Objects.requireNonNull(finalMembers, "enrichment.finalMembers"));
         }
     }
 
@@ -230,7 +234,8 @@ public final class MemberAnnotations {
                     .thenComparing(MemberAnnotation::member)
                     .thenComparing(MemberAnnotation::descriptor)
                     .thenComparing(member -> member.origin().pointer()));
-            return new Enrichment(withProvenance(declared), sorted, shadowMembersOf(sorted));
+            return new Enrichment(
+                    withProvenance(declared), sorted, shadowMembersOf(sorted), finalMembersOf(sorted));
         }
 
         /**
@@ -242,6 +247,26 @@ public final class MemberAnnotations {
             java.util.TreeSet<String> identities = new java.util.TreeSet<>();
             for (MemberAnnotation member : sorted) {
                 if (member.kind().isShadowing()) {
+                    identities.add(member.member() + member.descriptor());
+                }
+            }
+            return List.copyOf(identities);
+        }
+
+        /**
+         * {@code finalMembers} = 带 {@code @Final} 的成员，身份写法与 {@code shadowMembers} 相同
+         * （{@code name+descriptor}）。
+         *
+         * <p>为什么必须单列一槽而不是并进 {@code shadowMembers}：{@code @Final} 是<b>方法级</b>事实——
+         * 它说的是「这个成员在宿主里是 final，同落点上由我定」，注入层拿它算生效优先级
+         * （{@code MixinClass.effectivePriority(config, member)} 里最高的一档）。并进影子成员清单，
+         * 这条方法级事实会被下游当成类级事实，同一个类在别的成员上也被判成最高优先级——抢占顺序与上游相反，
+         * 而且不会有任何报错。
+         */
+        private List<String> finalMembersOf(List<MemberAnnotation> sorted) {
+            java.util.TreeSet<String> identities = new java.util.TreeSet<>();
+            for (MemberAnnotation member : sorted) {
+                if (member.kind() == Kind.FINAL) {
                     identities.add(member.member() + member.descriptor());
                 }
             }

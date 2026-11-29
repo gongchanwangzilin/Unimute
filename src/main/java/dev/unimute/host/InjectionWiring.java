@@ -95,6 +95,9 @@ public final class InjectionWiring {
         }
     }
 
+    /** 制品名解析不到可读源（顶层 jar 不在、或嵌套层读不出来）：我们的债，记缺口不拒启动。 */
+    static final String ARTIFACT_UNRESOLVED = "MOD_ARTIFACT_UNRESOLVED";
+
     /** 注入源一条计划都没生成：它既没 APPLIED 也没 REFUSED，最容易从日志里消失。 */
     static final String NO_PLAN = "INJECTION_NO_PLAN";
 
@@ -103,10 +106,62 @@ public final class InjectionWiring {
             "dev.unimute.host.builtin.TitleScreenHook",
             "dev.unimute.host.builtin.WindowTitleHook",
             "dev.unimute.host.builtin.LoadingOverlayHook",
+            "dev.unimute.host.builtin.LoadingPhaseHook",
             "dev.unimute.host.builtin.BootstrapHook");
 
     /** 入口点触发点的注入源：它的落地状态决定走 ② 钩子还是 ① 兜底。 */
     private static final String BOOTSTRAP_HOOK_CLASS = "dev.unimute.host.builtin.BootstrapHook";
+
+    /**
+     * 注入处理器会调到的成员——**这份名单是唯一清单**，{@link #verifyHandlerCalls} 逐条按 public 解析。
+     *
+     * <p>为什么要自证而不只是“记得写 public”：处理器被合进原版类（例如
+     * {@code net.minecraft.class_310}），调用点就住在那个类里。跨包访问非 public 成员的后果是
+     * {@code IllegalAccessError}，而它发生在 {@code Initializing game} 阶段——游戏直接死，且栈上只有我们自己的类名。
+     * 真实事故：{@code SplashStatus.overlayReplaced} 当时是包可见。这条检查在注入之前跑，
+     * 不合格就带码拒绝启动，而不是让游戏死在半途。
+     */
+    private static final List<HandlerCall> HANDLER_CALLS = List.of(
+            new HandlerCall("dev.unimute.host.builtin.SplashStatus", "draw", Object.class),
+            new HandlerCall("dev.unimute.host.builtin.SplashStatus", "overlayReplaced", Object.class),
+            new HandlerCall("dev.unimute.host.builtin.WindowBrand", "enforce"),
+            new HandlerCall("dev.unimute.host.builtin.ModsButton", "install"),
+            new HandlerCall("dev.unimute.host.PendingEntrypoints", "triggerFromBootstrap"));
+
+    /** 一条“处理器 → 被调成员”。{@code parameters} 只用于精确解析，不参与判定。 */
+    private record HandlerCall(String owner, String method, Class<?>... parameters) {}
+
+    /**
+     * 逐条核对：类必须 public、成员必须 public。
+     *
+     * <p>{@link Class#getMethod} 只返回 public 成员，所以“取不到”就等于“不是 public”——
+     * 这里不另写一个 {@code Modifier.isPublic} 判据，两份判据在 JVM 看来并不等价。
+     */
+    private static void verifyHandlerCalls() {
+        for (HandlerCall call : HANDLER_CALLS) {
+            Class<?> owner;
+            try {
+                owner = Class.forName(call.owner(), false, InjectionWiring.class.getClassLoader());
+            } catch (ClassNotFoundException absent) {
+                throw refuseHandlerCall("注入处理器要调的类不存在: " + call.owner(), absent);
+            }
+            if (!java.lang.reflect.Modifier.isPublic(owner.getModifiers())) {
+                throw refuseHandlerCall("被注入字节码调用的类不是 public: " + call.owner(), null);
+            }
+            try {
+                owner.getMethod(call.method(), call.parameters());
+            } catch (NoSuchMethodException notPublic) {
+                throw refuseHandlerCall("注入处理器要调的成员不是 public（或不存在）: "
+                        + call.owner() + "#" + call.method() + "；它被合进原版类后调用，非 public 即 IllegalAccessError", notPublic);
+            }
+        }
+    }
+
+    private static ModClassLoader.HostFailureException refuseHandlerCall(String detail, Throwable cause) {
+        String text = cause == null ? detail : detail + "（" + cause + "）";
+        return new ModClassLoader.HostFailureException(HostFailure.refuseLoaderGap(
+                "injection", HostFailure.HOOK_MEMBER_NOT_PUBLIC, "CLS-004", "host", text));
+    }
 
     private InjectionWiring() {}
 
@@ -122,6 +177,9 @@ public final class InjectionWiring {
         Objects.requireNonNull(mods, "mods");
         Objects.requireNonNull(jarsByFileName, "jarsByFileName");
         Objects.requireNonNull(hostClasses, "hostClasses");
+        // 先自证「处理器要调的成员都是 public」，再动手注入：不合格时带码拒绝启动，
+        // 而不是让游戏死在 Initializing game（那一步没人能从中看出是我们的可见性问题）。
+        verifyHandlerCalls();
         List<InjectionEngine.MixinSource> mixins = new ArrayList<>();
         // 宿主自有的注入源排在最前：门面（标题界面的 Mods 按钮）与入口点触发点，都不依赖任何模组声明。
         for (String builtin : BUILTIN_HOOK_CLASSES) {
@@ -129,13 +187,20 @@ public final class InjectionWiring {
         }
         List<HostRunner.Gap> gaps = new ArrayList<>();
         for (UmIr.Mod mod : mods) {
-            Path jar = jarsByFileName.get(mod.artifact().fileName());
-            if (jar == null) {
-                throw new IllegalStateException("UMIR 声明的制品没有对应的 jar 路径: " + mod.artifact().fileName());
+            java.util.Optional<ArtifactSources.Source> artifact =
+                    ArtifactSources.resolve(jarsByFileName, mod.artifact().fileName());
+            if (artifact.isEmpty()) {
+                // 查不到制品 = 我们的债：记缺口、跳过这件的注入，其余继续。
+                // 不许招裸 IllegalStateException——那会把「我们没实现嵌套读取」记成「加载器自身缺陷」并拒掉整次启动。
+                gaps.add(new HostRunner.Gap(
+                        ARTIFACT_UNRESOLVED,
+                        mod.mod().id(),
+                        mod.artifact().fileName()));
+                continue;
             }
             for (UmIr.MixinConfig config : mod.mixins()) {
                 for (UmIr.MixinClass mixin : config.mixins()) {
-                    byte[] bytes = read(jar, mixin.classEntry());
+                    byte[] bytes = artifact.get().bytesOf(mixin.classEntry()).orElse(null);
                     if (bytes == null) {
                         gaps.add(new HostRunner.Gap(
                                 "MIXIN_CLASS_BYTES_ABSENT",
@@ -210,25 +275,6 @@ public final class InjectionWiring {
                         "宿主自有注入源不在类路径上: " + resource + "（构建缺文件，不是模组的问题）");
             }
             return in.readAllBytes();
-        }
-    }
-
-    /** 从制品里读一个类条目的字节；条目不存在时返回 {@code null}（由调用方记缺口，不抛裸异常）。 */
-    @dev.unimute.check.ExplicitAbstain(
-            clause = "CLS-004",
-            reason = "制品里没有这个条目是合法形态：调用方按「该类没有原始字节可注入」处理，"
-                    + "并在账本里把这类情形单独计数（entry 为 null 不会变成「注入成功」）")
-    private static byte[] read(Path jar, String classEntry) throws IOException {
-        try (ZipFile zip = new ZipFile(jar.toFile())) {
-            ZipEntry entry = zip.getEntry(classEntry);
-            if (entry == null) {
-                return null;
-            }
-            try (InputStream input = zip.getInputStream(entry)) {
-                ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-                input.transferTo(buffer);
-                return buffer.toByteArray();
-            }
         }
     }
 }

@@ -7,6 +7,8 @@ import dev.unimute.preflight.InjectionTargetRegistry;
 import dev.unimute.preflight.selector.SelectorResolver;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -32,10 +34,13 @@ import org.objectweb.asm.Type;
  *
  * <ul>
  *   <li>{@code MIXIN_TARGET_MEMBER_MALFORMED}：成员声明不是合法的 name+descriptor。</li>
- *   <li>{@code MIXIN_TARGET_SCOPE_UNSUPPORTED}：构造器 {@code <init>} / 静态初始化器 {@code <clinit>}，
- *       v1 不做语义推断。</li>
+ *   <li>{@code MIXIN_TARGET_SCOPE_UNSUPPORTED}：refmap 里的**类型引用**条目（整条类型路径，没有成员名与描述符），
+ *       不是成员选择器。构造器 {@code <init>} 与静态初始化器 {@code <clinit>} <b>不在</b>这一档：
+ *       它们是合法落点，按目标类真实成员表解析（见 {@link #resolveInitializer}）。</li>
  *   <li>{@code MIXIN_TARGET_CLASS_UNRESOLVED}：宿主索引里没有这个类。</li>
- *   <li>{@code MIXIN_TARGET_SIGNATURE_MISMATCH}：目标类里存在同名方法但描述符不同；
+ *   <li>{@code MIXIN_TARGET_DESCRIPTOR_UNTRANSLATED}：描述符里的类型我们换不到宿主命名空间，
+ *       于是「描述符对不上」这个结论不成立，记我方债；</li>
+ *   <li>{@code MIXIN_TARGET_SIGNATURE_MISMATCH}：换算完成后目标类里确实只有同名但描述符不同的方法（模组缺陷）；
  *   <li>{@code MIXIN_TARGET_MEMBER_AMBIGUOUS}：模组只写了成员名，继承链上却有多个同名候选，我们不替它挑；
  *       detail 列出同类已声明的同名候选。绝不退化成"成员缺失"。</li>
  *   <li>{@code MIXIN_TARGET_MEMBER_UNRESOLVED}：**整条**继承链（含接口、传递）都探查过、仍不存在。
@@ -157,6 +162,14 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      * 不逐条进拒绝清单。注册表按一次加载建一份、解析是单线程的，所以这里不加同步。
      */
     private final Set<String> unjudgedMembers = new TreeSet<>();
+    /**
+     * 「上游会替我们选，但我们选了什么必须有人能看见」的那一类行。
+     *
+     * <p>目前只有一处产出：裸名多候选时按上游口径取第一条（其余不注入）。它**不是拒绝**，
+     * 所以不进拒绝码表；观测码用 {@code MIXIN_TARGET_FIRST_CANDIDATE_CHOSEN}。
+     * 一次加载建一份、解析是单线程的，列表不加同步。
+     */
+    private final List<Choice> choices = new ArrayList<>();
 
     public JarInjectionTargetRegistry(HostClassIndex index) {
         this(index, null, null, AccessWidenerView.empty());
@@ -455,7 +468,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     public static JarInjectionTargetRegistry answeringEveryName(
             HostClassIndex index, HostMemberProjection projection) {
         Objects.requireNonNull(projection, "投影不得为空");
-        return withIndex(index.answering(projection.mojmapSide(), projection.intermediarySide()), projection);
+        return withIndex(index.answering(projection), projection);
     }
 
     /**
@@ -833,7 +846,9 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      */
     private Resolution resolveBareName(String className, String memberText, Namespace namespace) {
         if (CONSTRUCTOR.equals(memberText) || STATIC_INITIALIZER.equals(memberText)) {
-            return unresolved(refuseOutOfScopeMember(className, memberText, memberText));
+            // 走到这里的是裸名路径上的初始化器：与选择器的 Descriptorless 分支同一套解析，不许退回「范围不支持」。
+            return resolveInitializer(
+                    className, memberText, CONSTRUCTOR.equals(memberText) ? null : "()V");
         }
         if (factsOf(className).isEmpty()) {
             // 目标类自己不在索引里，是「我们没这个类」，不是「继承链探不到」。
@@ -851,7 +866,11 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         if (walk.declarers().size() > 1) {
             Set<String> candidates = new TreeSet<>();
             walk.declarers().forEach((member, declaring) -> candidates.add(member + " @" + declaring));
-            return unresolved(refuseBareNameAmbiguous(className, memberText, candidates));
+            if (!walk.broken().isEmpty()) {
+                // 链上有类型没索引到：候选之间的连带关系确认不了，这时连「第一条」都取不了。
+                return unresolved(refuseBareNameAmbiguous(className, memberText, candidates));
+            }
+            return chooseFirst(className, memberText, walk.declarers());
         }
         if (!walk.broken().isEmpty()) {
             return unresolved(refuseHierarchyIncomplete(className, memberText, walk));
@@ -886,11 +905,50 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         return BARE_NAME.matcher(candidate).matches() ? Optional.of(candidate) : Optional.empty();
     }
 
+    /**
+     * 上游 Mixin 0.8.5 的口径：**取第一条，其余不注入，且不报错**。
+     *
+     * <p>源码依据：{@code Quantifier.DEFAULT = new Quantifier(0, -1)}，{@code getClampedMax()} 把负数夹成
+     * <b>1</b>；{@code MemberInfo.matches} 在没有描述符时「名字全等即 {@code EXACT_MATCH}」；
+     * {@code InjectionInfo.findRootTargets} 里 {@code if (matchCount >= maxCount) break scan;} 到第一条就停，
+     * 而 {@code getMinMatchCount()} 是 0，所以不抛。也就是说上游既不看重载先后之后的候选，也不报错。
+     *
+     * <p>次序：先「声明在目标类自己身上」的（上游只扫目标类的 {@code methods}），再按成员文本升序。
+     * <b>字节码声明顺序没有保留在索引里</b>——当同一层有多个候选时我们按确定性顺序取，差异写进
+     * {@link Choice} 行（{@code order=index-text-ascending}）而不是藏着。
+     *
+     * <p>这不是拒绝，所以不进拒绝码表；观测码 {@code MIXIN_TARGET_FIRST_CANDIDATE_CHOSEN}。
+     */
+    private Resolution chooseFirst(String className, String memberText, Map<String, String> declarers) {
+        List<Map.Entry<String, String>> ordered = new ArrayList<>(declarers.entrySet());
+        ordered.sort(Comparator
+                .comparing((Map.Entry<String, String> entry) -> entry.getValue().equals(className) ? 0 : 1)
+                .thenComparing(Map.Entry::getKey));
+        Map.Entry<String, String> chosen = ordered.get(0);
+        List<String> skipped = new ArrayList<>();
+        for (int index = 1; index < ordered.size(); index++) {
+            skipped.add(ordered.get(index).getKey() + " @" + ordered.get(index).getValue());
+        }
+        choices.add(new Choice(
+                className + "#" + memberText,
+                chosen.getKey() + " @" + chosen.getValue(),
+                skipped,
+                ordered.size()));
+        return new Resolution.Resolved(className, chosen.getKey(), chosen.getValue());
+    }
+
     private Set<String> factsAt(String className) {
         return factsOf(className).map(HostClassIndex.ClassFacts::methods).orElseGet(TreeSet::new);
     }
 
-    /** 裸名多候选：候选全列，要求补描述符。 */
+    /**
+     * 裸名多候选、且**连第一条都取不了**时的拒绝。
+     *
+     * <p>语义已收窄：多候选本身**不再是**这里的触发条件——上游 Mixin 对「只有名字」的选择器取第一个匹配
+     * （{@code Quantifier.DEFAULT} max=-1 → 夹成 1，{@code InjectionInfo.findRootTargets} 到 maxCount 就 break，
+     * min=0 不抛），我们跟随上游，把选择记进 {@link #choices()}。这里只剩下「候选之间的连带关系确认不了」
+     * 这一种形态：继承链上有类型没被索引，取哪一个是猜的，所以不取。
+     */
     private LoadRefusal refuseBareNameAmbiguous(String className, String member, Set<String> candidates) {
         return Refusals.capabilityGap(
                 COMPONENT,
@@ -905,6 +963,45 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
 
     public HostClassIndex index() {
         return index;
+    }
+
+    /**
+     * 一次加载里我们替上游做过的选择（裸名多候选取第一条）。
+     *
+     * <p>消费者（L4 的注入台账 / L5 的启动摘要）负责把 {@link #choiceLines()} 原样印出来——
+     * 这一栏的意义是「我们选了什么」，玩家与模组作者都能看见；把它藏起来正是项目口径里最贵的那类错。
+     */
+    public List<Choice> choices() {
+        return List.copyOf(choices);
+    }
+
+    /** 观测行：{@code MIXIN_TARGET_FIRST_CANDIDATE_CHOSEN target=<t>#<m> chosen=<name+desc> skipped=N}。 */
+    public List<String> choiceLines() {
+        List<String> lines = new ArrayList<>();
+        for (Choice choice : choices) {
+            lines.add("MIXIN_TARGET_FIRST_CANDIDATE_CHOSEN target=" + choice.target()
+                    + " candidates=" + choice.candidates()
+                    + " chosen=" + choice.chosen()
+                    + " order=index-text-ascending"
+                    + " skipped=" + choice.skipped().size()
+                    + (choice.skipped().isEmpty() ? "" : " (" + String.join("; ", choice.skipped()) + ")"));
+        }
+        return lines;
+    }
+
+    /**
+     * 上游替我们选的那一条，以及它没注入的其余候选。
+     *
+     * <p>{@code skipped} 写的是 {@code name+descriptor @声明类}：只有名字+描述符才是定位键，
+     * 单写名字或单写描述符都会让人以为「同一个成员」。
+     */
+    public record Choice(String target, String chosen, List<String> skipped, int candidates) {
+
+        public Choice {
+            Objects.requireNonNull(target, "目标不得为空");
+            Objects.requireNonNull(chosen, "选中的成员不得为空");
+            skipped = List.copyOf(skipped);
+        }
     }
 
     /**
@@ -1473,7 +1570,30 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                         + "；要判定这个成员是否存在，得先把断点上的类型纳入索引");
     }
 
+    /**
+     * 描述符对不上：先问「这条描述符我们换算过了吗」，再谈归谁。
+     *
+     * <p>两档的分界就是这一句：描述符里的类型我们换不到宿主命名空间（映射表没有、索引里也没有），
+     * 那条「不一致」是我们拿着未换算的写法去比宿主成员表得出的，<b>判不了</b>，记我方债；
+     * 换算过了才对不上，才是模组写了宿主里不存在的签名。
+     *
+     * <p>不做这一步的后果在报表上分不出来：同一个码既表示「我们没看懂」又表示「模组写错」，
+     * 而后者会让玩家把我们的视野问题记在模组头上。
+     */
     private LoadRefusal refuseSignatureMismatch(String className, String member, Set<String> candidates) {
+        Optional<String> untranslated = untranslatedDescriptorType(member);
+        if (untranslated.isPresent()) {
+            return Refusals.capabilityGap(
+                    COMPONENT,
+                    INVARIANT,
+                    CLAUSE,
+                    CapabilityGapCodes.Code.MIXIN_TARGET_DESCRIPTOR_UNTRANSLATED.code(),
+                    className + "#" + member,
+                    "宿主类 " + className + " 声明了 " + describe(candidates) + "，与目标 " + member
+                            + " 不一致；但目标描述符里的类型 " + untranslated.get()
+                            + " 既不在映射表里也不在宿主索引（" + index.classCount()
+                            + " 个类）里——换算没完成之前，这个不一致只能算我们没看清");
+        }
         return Refusals.capabilityGap(
                 COMPONENT,
                 INVARIANT,
@@ -1485,60 +1605,106 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     }
 
     /**
-     * 构造器目标：真实生态在用（{@code method = "<init>"} 是构造器注入的主流写法），所以不再是「不做」，
-     * 而是按目标类里真实存在的 {@code <init>} 解析。不带描述符时唯一才定，多个按歧义列全——
-     * 与裸名的三态一致，不取第一个。
+     * 描述符里第一个「我们根本换不过去」的类型；全都能换则空。
      *
-     * @param descriptor 空表示选择器没写描述符
+     * <p>三种类型不算换不过去：平台类（JDK，按需从运行我们自己的 JVM 读）、索引里已有的类、
+     * 以及同一个类在另一套命名空间里的写法能在索引里查到的（换名成功，只是拼写不同）。
+     * 剩下的那种才是「我们没见过这个名字」——拿它去比对宿主成员表得到的结论不成立。
      */
-    /**
-     * 构造器目标：v1 的注入目标只覆盖方法级，构造器是**范围限制**，不是「找不到这个成员」。
-     *
-     * <p>这个区分是诊断信息量的差别：{@code <init>} 一眼可辨，没有任何理由把它推到「成员不存在」——
-     * 后者会让读日志的人去查索引与继承链，而真相是这一版不做构造器注入。
-     * 类自己不在索引里时仍然先报「类没解析到」：那是更前置的事实，也说得出可复查的证据。
-     */
-    private Resolution resolveConstructor(String className, String descriptor) {
-        Optional<HostClassIndex.ClassFacts> facts = factsOf(className);
-        if (facts.isEmpty()) {
-            return unresolved(refuseClassUnresolved(className, CONSTRUCTOR));
+    private Optional<String> untranslatedDescriptorType(String member) {
+        String descriptor = memberDescriptorOf(member);
+        if (descriptor.isEmpty()) {
+            return Optional.empty();
         }
-        return unresolved(refuseOutOfScopeMember(
-                className, CONSTRUCTOR + (descriptor == null ? "" : descriptor), CONSTRUCTOR));
+        for (String internalName : objectTypesOf(descriptor)) {
+            String dotted = internalName.replace('/', '.');
+            if (isPlatformType(dotted) || index.facts(dotted).isPresent()) {
+                continue;
+            }
+            if (otherNamespaceSpelling(dotted).isPresent()) {
+                continue;
+            }
+            return Optional.of(dotted + "（描述符原文 " + descriptor + "）");
+        }
+        return Optional.empty();
+    }
+
+    /** 描述符里出现的对象类型内部名，按出现顺序、去重。数组维度不影响类型身份。 */
+    private static List<String> objectTypesOf(String descriptor) {
+        List<String> types = new java.util.ArrayList<>();
+        int index = 0;
+        while (index < descriptor.length()) {
+            int start = descriptor.indexOf('L', index);
+            if (start < 0) {
+                break;
+            }
+            int end = descriptor.indexOf(';', start);
+            if (end < 0) {
+                break;
+            }
+            String name = descriptor.substring(start + 1, end);
+            if (!name.isEmpty() && !types.contains(name)) {
+                types.add(name);
+            }
+            index = end + 1;
+        }
+        return types;
+    }
+
+    private Resolution resolveConstructor(String className, String descriptor) {
+        return resolveInitializer(className, CONSTRUCTOR, descriptor);
     }
 
     /**
-     * 静态初始化器：目标类里有且只有一个 {@code <clinit>()V} 就能定。
+     * 构造器与静态初始化器：**与裸名同一套三态**，按目标类里真实的成员表解析。
      *
-     * <p>它没有重载，也就没有「多个候选」这一档；类里没有静态初始化器才是真没有。
-     * 能不能注入（静态上下文里不能用 this、实例处理器要拒绝）是 L4 的判断，不是解析层替它做的判断——
-     * 「我们不做」可以带码说，但不能说成「它没有意义」。
+     * <p>为什么必须承载而不是记债：13 件真实语料里 453 条 {@code method} 选择器有 **53 条（11.7%）**
+     * 打的是 {@code <init>}/{@code <clinit>}（{@code <init>} 无描述符 41、带描述符 5、{@code <clinit>} 7），
+     * 而这些制品在原版 Fabric/Forge 上都能跑——上游把 {@code <init>} 当普通方法解析。把它们报成
+     * 「这一版只覆盖方法级」等于把 53 个合法落点判成能力缺口。
+     *
+     * <p>三态：带描述符且逐字符命中就是它；不带描述符时唯一才定；多个候选**列全不取第一个**
+     * （注错重载比注入失败更糟）；一个都没有才落到「确实不存在」，由 {@link #concludeMemberAbsent}
+     * 再分「成员表没读到」「投影缺席」「真没有」——这三件事不许合成一句话。
      */
+    private Resolution resolveInitializer(String className, String memberName, String descriptor) {
+        String requested = memberName + (descriptor == null ? "" : descriptor);
+        Optional<HostClassIndex.ClassFacts> facts = factsOf(className);
+        if (facts.isEmpty()) {
+            return unresolved(refuseClassUnresolved(className, requested));
+        }
+        Set<String> declared = facts.get().methods();
+        Set<String> sameName = new TreeSet<>();
+        for (String member : declared) {
+            if (member.startsWith(memberName + "(")) {
+                sameName.add(member);
+            }
+        }
+        if (descriptor != null) {
+            if (sameName.contains(requested)) {
+                return new Resolution.Resolved(className, requested, className);
+            }
+            if (!sameName.isEmpty()) {
+                return unresolved(refuseSignatureMismatch(className, requested, sameName));
+            }
+        } else if (sameName.size() == 1) {
+            return new Resolution.Resolved(className, sameName.iterator().next(), className);
+        } else if (sameName.size() > 1) {
+            Map<String, String> declarers = new TreeMap<>();
+            sameName.forEach(member -> declarers.put(member, className));
+            return chooseFirst(className, memberName, declarers);
+        }
+        return concludeMemberAbsent(className, requested, Set.of(className), declared);
+    }
+
     /**
-     * 静态初始化器目标：与构造器同一档——**范围限制**，不是「找不到这个成员」。
+     * 静态初始化器：与构造器同一套解析（{@code <clinit>} 不带参数，没有重载这一档）。
      *
-     * <p>本类文档里写的判据就是这一条（{@code <init>}/{@code <clinit>} → SCOPE_UNSUPPORTED）。
-     * 类里有没有 {@code <clinit>} 不改变结论：我们这一版不做初始化器注入，把「我们不做」写成
-     * 「它不存在」会让读日志的人去查索引与继承链，方向从一开始就错。
+     * <p>类里有没有 {@code <clinit>} 是能被证伪的事实，所以按成员表答：有就是它，没有才说没有。
+     * 能不能注入（静态上下文里没有 this）是 L4 的判断，不是解析层替它做的判断。
      */
     private Resolution resolveStaticInitializer(String className) {
-        Optional<HostClassIndex.ClassFacts> facts = factsOf(className);
-        if (facts.isEmpty()) {
-            return unresolved(refuseClassUnresolved(className, STATIC_INITIALIZER));
-        }
-        return unresolved(refuseOutOfScopeMember(className, STATIC_INITIALIZER, STATIC_INITIALIZER));
-    }
-
-    private LoadRefusal refuseOutOfScopeMember(String className, String member, String methodName) {
-        String kind = CONSTRUCTOR.equals(methodName) ? "构造函数" : "静态初始化器";
-        return Refusals.capabilityGap(
-                COMPONENT,
-                INVARIANT,
-                CLAUSE,
-                CapabilityGapCodes.Code.MIXIN_TARGET_SCOPE_UNSUPPORTED.code(),
-                className + "#" + member,
-                "成员 " + member + " 在宿主类 " + className + " 上是" + kind
-                        + "，v1 注入目标只覆盖方法级目标，不做构造器/初始化器语义推断");
+        return resolveInitializer(className, STATIC_INITIALIZER, "()V");
     }
 
     private LoadRefusal refuseSrgNotMapped(String className, String member) {

@@ -45,7 +45,21 @@ public final class CapabilityGapCodes {
         MIXIN_TARGET_TYPE_REFERENCE_UNSUPPORTED,
         /** 宿主索引里没有这个类。 */
         MIXIN_TARGET_CLASS_UNRESOLVED,
-        /** 目标类声明了同名方法但描述符不同（真实签名的否定证据）。 */
+        /**
+         * 模组写的描述符没能翻译到宿主命名空间：**判不了**，所以归我方债。
+         *
+         * <p>与 {@link #MIXIN_TARGET_SIGNATURE_MISMATCH} 拆开的原因：那个码断言「宿主里确实没有这个签名」，
+         * 只有在我们成功把描述符换到宿主命名空间之后才成立。描述符里的类型我们既换不过去、索引里也没有，
+         * 拿未换算的描述符去比对宿主成员表，必然不一致——那个不一致是**我们视野的产物**，不是模组写错了。
+         * 合成一个码的后果是归因翻向模组，而那是最贵的一类误判（玩家以为是模组坏了）。
+         */
+        MIXIN_TARGET_DESCRIPTOR_UNTRANSLATED,
+        /**
+         * 目标类声明了同名方法但描述符不同——**描述符已成功翻译之后**的否定证据，归模组缺陷。
+         *
+         * <p>为什么不再算缺口：能走到这里说明我们看懂了模组写的那条描述符（它已经落到宿主命名空间），
+         * 而宿主里确实没有这么一条。换算失败的那一档由 {@link #MIXIN_TARGET_DESCRIPTOR_UNTRANSLATED} 承走。
+         */
         MIXIN_TARGET_SIGNATURE_MISMATCH,
         /**
          * 裸名选择器在继承链上对应多个同名成员，且模组没写描述符来消歧。
@@ -211,6 +225,23 @@ public final class CapabilityGapCodes {
         /** 一个制品里出现多个 [[mods]]（一份 jar 装了多个模组）：v1 不做多模组拆分。 */
         MULTI_MOD_ARTIFACT_UNSUPPORTED,
         /**
+         * 依赖声明的版本区间我们解析不了（Maven 区间语法：{@code [1,)}、{@code [1.20.1,1.21)} 这类）。
+         *
+         * <p><b>归我方债。</b>区间是合法语法，判不了是「我们没写求值器」，不是模组写错——把这条记成模组缺陷，
+         * 玩家会去删一个本来正确的模组。它与「语法就是坏的」分成两个码：那种才归模组。
+         */
+        DEPENDENCY_RANGE_UNPARSEABLE,
+        /**
+         * Forge / NeoForge 制品里找不到 {@code @Mod} 类。**归模组侧**（前提是格式判定没错）。
+         */
+        FORGE_ENTRYPOINT_ABSENT,
+        /** NeoForge 版本的同一件事。 */
+        NEOFORGE_ENTRYPOINT_ABSENT,
+        /**
+         * 依赖元数据读不懂（TOML 坏、必填键缺失）。**归模组侧**，与「区间我们不实现」那一栏分开。
+         */
+        DEPENDENCY_METADATA_INVALID,
+        /**
          * Mixin 配置声明了 {@code parent}（跨制品父配置）：v1 不解析它。
          *
          * <p>为什么是缺口而不是 CLS-006 的「未映射声明」：{@code parent} 是<b>配置键</b>，不是制品对我们的声明。
@@ -268,7 +299,64 @@ public final class CapabilityGapCodes {
          * <p>detail 必须写清三样：{@code generator.class.sha256} 的期望值与实际值、索引文件路径、以及类数。
          * 少了期望值，读日志的人无法判断到底是索引旧还是生成器变了。
          */
-        HOST_INDEX_PROVENANCE_MISMATCH;
+        HOST_INDEX_PROVENANCE_MISMATCH,
+        /**
+         * 选择器写在 {@code @At} 的 {@code args} / {@code kind} 上、却<b>没有描述符</b>：我们认得出这是哪条参数，
+         * 但同一个位置可能有多个同类型重载，选哪一条是我们判不了。
+         *
+         * <p>归我方债：模组写的是合法 Mixin 语义（Mixin 自身按 {@code kind} 的运行时类型取值，不需要描述符），
+         * 我们缺少的是「按 kind 反推唯一参数」这一步。记成模组缺陷会让作者去改一段本来合法的代码。
+         */
+        SELECTOR_DESCRIPTOR_UNDECLARED_AT_ARG,
+        /**
+         * 同上，但落点是 {@code @At} 的 {@code kind} 元素（{@code kind} 指定了取值的类型，没有描述符）。
+         *
+         * <p>与 {@link #SELECTOR_DESCRIPTOR_UNDECLARED_AT_ARG} 分开的理由：两者的产出点在解析器的不同分支上，
+         * 合成一个码会让「args 上少写描述符」和「kind 上少写描述符」在报表里无法区分，而修它们要改的地方不同。
+         */
+        SELECTOR_DESCRIPTOR_UNDECLARED_AT_KIND,
+        /**
+         * 计划进仲裁时**描述符仍然是空的**：说明 L3 的回填那一步没跑完。
+         *
+         * <p>它记的是**我们自己流水线漏了一节**，不是模组写错了：模组在 {@code @At} 上少写描述符由
+         * {@link #SELECTOR_DESCRIPTOR_UNDECLARED_AT_ARG} / {@link #SELECTOR_DESCRIPTOR_UNDECLARED_AT_KIND}
+         * 记，L3 认得出该回填成什么之后就一定会有值；走到仲裁还空着，只可能是回填没发生。
+         * 产出点唯一：仲裁入口的前置检查。
+         *
+         * <p>「候选非空但选不出唯一」是另一件事，归台账码 {@code LedgerCodes.INJECT_TARGET_AMBIGUOUS}，
+         * 不进本表：那是模组声明形态带来的歧义，默认继续并留痕。两种证据长在不同地方（一处在我们
+         * 自己的流水线上，一处在模组成员表里），一个码聚合两种证据，报表就再也分不清
+         * 「我们欠多少」与「模组歧义多少」。
+         */
+        INJECT_PLAN_UNRESOLVED_AT_ARBITRATION,
+        /**
+         * 描述符都已就位、候选都合法，落点仍然定不下来（没有任何一条能被判为唯一）。
+         *
+         * <p>**进缺口桶**，判决 {@code PARTIALLY_EFFECTIVE}。为什么不只记台账：用户定的「非我方问题」只有
+         * 模组冲突、重名、重复、依赖不正常四类，落点定不下来不属于任何一类——它既不能进通过率的分子，
+         * 也不能算干净 PASS，只有缺口桶这一个合法位置。只记台账等于这条歧义在报表里没有任何后果。
+         * 台账负责说「我们做过什么选择」，缺口负责说「这一件没干净跑完」，两件事不能互相顶替。
+         *
+         * <p>与上游那条宽松规则的分工：裸名 + 多候选 + 无描述符时上游取第一条并留痕
+         * （{@code MIXIN_TARGET_FIRST_CANDIDATE_CHOSEN}，列全候选），那条**不产缺口、可以干净 PASS**。
+         * 本码只收那条规则覆盖不到的残渣。
+         */
+        INJECT_TARGET_AMBIGUOUS,
+        /**
+         * 制品的可读源解析不到：顶层 jar 不在、或嵌套层（JiJ）读不出来。
+         *
+         * <p>归我方债，**不拒启动**：制品里那些声明我们已经转换完了，唯独注入源拿不到对应字节；
+         * 整件拒绝会把「我们不能注入」记成「这个模组不能装」。detail 必须点名模组 id 与那个复合名
+         * （{@code outer.jar!/inner.jar}），否则读日志的人分不清是哪个嵌套层丢了。
+         */
+        MOD_ARTIFACT_UNRESOLVED,
+        /**
+         * 一个注入源一条计划都没生成：既没有 {@code APPLIED} 也没有 {@code REFUSED}。
+         *
+         * <p>这是最容易从日志里消失的形态——它不失败、也不成功，只是没有出现。归我方债：源文件在、
+         * 我们却什么都没读出来，说明扫描那一段没跑到。产出点：注入汇总。
+         */
+        INJECTION_NO_PLAN;
 
         /** 稳定的失败码文本，与枚举名一致。 */
         public String code() {
@@ -280,6 +368,7 @@ public final class CapabilityGapCodes {
             Code.MIXIN_TARGET_SCOPE_UNSUPPORTED.code(),
             Code.MIXIN_TARGET_TYPE_REFERENCE_UNSUPPORTED.code(),
             Code.MIXIN_TARGET_CLASS_UNRESOLVED.code(),
+            Code.MIXIN_TARGET_DESCRIPTOR_UNTRANSLATED.code(),
             Code.MIXIN_TARGET_SIGNATURE_MISMATCH.code(),
             Code.MIXIN_TARGET_MEMBER_AMBIGUOUS.code(),
             Code.MIXIN_TARGET_NOT_ACCESSIBLE.code(),
@@ -318,11 +407,21 @@ public final class CapabilityGapCodes {
             Code.METADATA_KEY_UNSUPPORTED.code(),
             Code.MC_VERSION_UNDECLARED.code(),
             Code.MULTI_MOD_ARTIFACT_UNSUPPORTED.code(),
+            Code.DEPENDENCY_RANGE_UNPARSEABLE.code(),
+            Code.FORGE_ENTRYPOINT_ABSENT.code(),
+            Code.NEOFORGE_ENTRYPOINT_ABSENT.code(),
+            Code.DEPENDENCY_METADATA_INVALID.code(),
             Code.MIXIN_CONFIG_PARENT_UNSUPPORTED.code(),
             Code.MIXIN_TARGET_COVERAGE_UNPROVEN.code(),
             Code.MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN.code(),
             Code.LAUNCH_PLUGIN_UNSUPPORTED.code(),
             Code.HOST_INDEX_PROVENANCE_MISMATCH.code(),
+            Code.SELECTOR_DESCRIPTOR_UNDECLARED_AT_ARG.code(),
+            Code.SELECTOR_DESCRIPTOR_UNDECLARED_AT_KIND.code(),
+            Code.INJECT_PLAN_UNRESOLVED_AT_ARBITRATION.code(),
+            Code.INJECT_TARGET_AMBIGUOUS.code(),
+            Code.MOD_ARTIFACT_UNRESOLVED.code(),
+            Code.INJECTION_NO_PLAN.code(),
             // 枚举里有、按判据不算我方债的码也登记在这里：登记表要与枚举一一对应（稳定性检查不变），
             // 是不是缺口由 NOT_A_CAPABILITY_GAP 排除。这样「存在」与「算不算债」是两个可分别核对的事实。
             Code.MIXIN_TARGET_MEMBER_MALFORMED.code(),
@@ -347,12 +446,35 @@ public final class CapabilityGapCodes {
      *
      * 1. MIXIN_TARGET_MEMBER_MALFORMED：语料 0 命中、归 MOD_DEFECT。它**不是我们的债**，
      *    所以不要「清零」——清零的动机只对「我们的债」成立。
-     * 2. MIXIN_TARGET_SIGNATURE_MISMATCH 要拆两档：描述符没翻译成功（我方债）与翻译成功但对不上
-     *    （模组缺陷）。合成一个码，报表会分不清该派给谁。
+     * 2. MIXIN_TARGET_SIGNATURE_MISMATCH 已按两档拆开：描述符没翻译成功归
+     *    {@link Code#MIXIN_TARGET_DESCRIPTOR_UNTRANSLATED}（我方债，在
+     *    {@code JarInjectionTargetRegistry#untranslatedDescriptorType} 判定），翻译成功但对不上仍用
+     *    MIXIN_TARGET_SIGNATURE_MISMATCH 且**已移出缺口集合**（模组缺陷）。
+     *    合成一个码，报表会分不清该派给谁。
      */
 
     private static final Set<String> NOT_A_CAPABILITY_GAP =
-            Set.of(Code.MIXIN_TARGET_MEMBER_MALFORMED.code(), Code.MIXIN_REQUIRED_TARGET_UNRESOLVED.code());
+            Set.of(
+                    Code.MIXIN_TARGET_MEMBER_MALFORMED.code(),
+                    Code.MIXIN_REQUIRED_TARGET_UNRESOLVED.code(),
+                    // 描述符已翻译成功之后才对不上：模组写错了签名，不是我们没做到。
+                    Code.MIXIN_TARGET_SIGNATURE_MISMATCH.code(),
+                    /**
+                     * Forge / NeoForge 制品里找不到 {@code @Mod} 类。
+                     *
+                     * <p><b>归模组侧，但先要确认「它真是 Forge 制品」。</b>实测踩过一次：一件 Fabric 制品
+                     * 带了一份 {@code neoforge.mods.toml} 桩，被按描述符选成 FORGE，于是「没有 @Mod 类」
+                     * 成了它的罪名——那是我们的格式判定错，不是模组错。所以这条码只在**格式已确定**时成立。
+                     */
+                    Code.FORGE_ENTRYPOINT_ABSENT.code(),
+                    Code.NEOFORGE_ENTRYPOINT_ABSENT.code(),
+                    /**
+                     * 依赖元数据读不懂：TOML 坏、必填键缺失这类。
+                     *
+                     * <p>与 {@link Code#DEPENDENCY_RANGE_UNPARSEABLE} 分开：那种是合法语法我们不实现（我方债），
+                     * 这种是声明本身不成形（模组侧）。**两栏不许合成一个数。**
+                     */
+                    Code.DEPENDENCY_METADATA_INVALID.code());
 
     private static final Set<String> ALL;
 

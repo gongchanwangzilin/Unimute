@@ -48,6 +48,10 @@ class EventCodesTest {
         assertFalse(all.isEmpty());
         assertTrue(all.contains(EventCodes.METADATA_STUB_IGNORED));
         assertTrue(all.contains(EventCodes.HYBRID_FORMAT_CHOSEN));
+        assertTrue(all.contains(EventCodes.CLASSIFY_CHOICE));
+        assertTrue(all.contains(EventCodes.CLASSIFY_TIE));
+        assertTrue(all.contains(EventCodes.CLASSIFY_UNKNOWN));
+        assertTrue(all.contains(EventCodes.LAUNCHER_CONTRADICTS_ARTIFACT));
         for (String code : all) {
             assertTrue(code.matches("[A-Z][A-Z0-9_]+"), "事件码形态固定为大写下划线: " + code);
         }

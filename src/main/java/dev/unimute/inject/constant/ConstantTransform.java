@@ -171,11 +171,11 @@ public final class ConstantTransform {
 
     /** 判别式命中判定，顺序与 {@code BeforeConstant.matchesConstantInsn} 一致。 */
     private static boolean matches(AbstractInsnNode insn, ConstantMatch match) {
-        return constantValue(insn).map(constant -> matchesConstant(constant, match)).orElse(false);
+        return constantValue(insn).filter(constant -> hits(constant, match)).isPresent();
     }
 
-    /** 已取到常量值时按判别式比对；{@code BeforeConstant.matchesConstantInsn} 的顺序。 */
-    private static boolean matchesConstant(Object constant, ConstantMatch match) {
+    /** 一条常量指令的值是否命中判别式；非常量指令上面的 {@link #matches} 已经排除。 */
+    private static boolean hits(Object constant, ConstantMatch match) {
         if (match.kind() == ConstantMatch.Kind.BY_TYPE) {
             return constantType(constant).getDescriptor().equals(match.type());
         }

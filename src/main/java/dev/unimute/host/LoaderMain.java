@@ -778,11 +778,14 @@ public final class LoaderMain {
                 : HostClassLoader.openRemapped(hostJar, injection.transformedClasses(), names, libraries)) {
             // 界面注入要用同一个加载器解析游戏类：登记在这里，注入处理器在游戏运行时会读它。
             HostLoaderHandle.set(hostLoader);
+            // 自证：宿主加载器里到底能不能取到 ASM。过去这一条只能靠「没报错」推断，
+            // 而真失败形态是点击/装配时的 NoClassDefFoundError，日志里看不到「查过」的证据。
+            out.println(HostClassLoader.asmProbe(hostLoader));
             // Forge 侧兼容垫片：FMLJavaModLoadingContext.get().getModEventBus() 拿到的是我们自己的总线。
-            int shims = ForgeCompat.install(hostLoader);
-            out.println("forge-shims defined=" + shims);
+            int shims = ForgeCompat.install();
+            out.println("forge-shims verified=" + shims);
             // Fabric 侧同理：ModInitializer 这类类型是我们给的，fabric-loader 不进运行时。
-            out.println("fabric-shims defined=" + FabricCompat.install(hostLoader));
+            out.println("fabric-shims verified=" + FabricCompat.install());
             EntrypointArgumentProvider arguments = ForgeEntrypointArguments.combined(
                     NeoForgeEntrypointArguments.declared(), ForgeEntrypointArguments.on(hostLoader));
             // 出口传进去：入口点台账与落地台账走同一条流，不在这里写死 System.out。

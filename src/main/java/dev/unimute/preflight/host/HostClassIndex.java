@@ -216,6 +216,32 @@ public final class HostClassIndex {
         return new HostClassIndex(classes, origins, kinds, interfaces, shadowed, built);
     }
 
+    /**
+     * 用命名空间投影建别名：**条目键在哪个命名空间都要能答另外两种写法**。
+     *
+     * <p>为什么不能只用手上的映射表（{@link #answering(HostNameMappings...)}）：那几张表的 source 侧都是
+     * official（混淆名），拿一份 **intermediary 键**的索引去问，什么也换不出来——实测
+     * {@code minecraft-1.20.1-intermediary.jar}：7436 个类、**0 个别名**，于是任何一个 mojmap 名都答
+     * 「索引里没有这个类」。而产品消费的正是这一份，所以那条消息对 ALL mojmap 名都成立，
+     * 只是先由一个内部类（{@code net.minecraft.client.gui.Font$StringRenderOutput}）把它暴露出来。
+     *
+     * <p>投影本身已经有「三种写法互相换算」这一步（{@code mojmap ↔ official ↔ intermediary}），别名只能建在它上面：
+     * 键是 intermediary 时，它先反查到 official，再换到 mojmap。
+     */
+    public HostClassIndex answering(HostMemberProjection projection) {
+        Objects.requireNonNull(projection, "投影不得为空");
+        Map<String, String> built = new TreeMap<>(aliases);
+        for (String canonical : classes.keySet()) {
+            for (String spelling : projection.namespaceSpellings(canonical.replace('.', '/')).values()) {
+                String normalized = normalizeClassName(spelling);
+                if (!normalized.equals(canonical) && !classes.containsKey(normalized)) {
+                    built.put(normalized, canonical);
+                }
+            }
+        }
+        return new HostClassIndex(classes, origins, kinds, interfaces, shadowed, built);
+    }
+
     /** 这条条目还被多少个别名答到（报表里看「一份条目答几个名字」用）。 */
     public int aliasCount() {
         return aliases.size();
@@ -652,7 +678,9 @@ public final class HostClassIndex {
      * @return 空 Optional 表示宿主里没有这个类
      */
     public Optional<Set<String>> superTypes(String className) {
-        String name = normalizeClassName(className);
+        // 必须先过别名：调用方常常拿另一命名空间的写法来问（mojmap / official），
+        // 只做 normalize 会让「有别名但查不到父类型」——继承链在那里被静默截断。
+        String name = canonicalOf(normalizeClassName(className));
         if (!classes.containsKey(name)) {
             return Optional.empty();
         }

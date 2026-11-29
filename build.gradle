@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'dev.unimute'
-version = '0.1.0-round1'
+version = '0.1.0'
 
 repositories {
     mavenCentral()
@@ -52,6 +52,16 @@ dependencies {
     // 没有 MC 类型就编不出来。**绝不进运行时 classpath**——运行时那份由引导链按原版 jar + 我们的重映射提供，
     // 架构上运行时与编译期统一用 intermediary 命名空间（与 Fabric 模组一致，原版 jar 是混淆名）。
     compileOnly files('libs/minecraft-1.20.1-intermediary.jar')
+
+    // 这两个包**运行期本来就在**：1.20.1 官方 version json 的 libraries 里列着它们，HostLauncher 把 libraries
+    // 当宿主加载器的父链，所以模组与我们自己的垫片在运行期都能看见真包。缺的只是编译期可见性——没有它们，
+    // IModInfo / IModFileInfo / ForgeConfigSpec$Builder#configure(Function)->Pair 这些签名就声明不出来，
+    // 链接期是断的。版本照 version json 原文取，不另挑。
+    //
+    // 红线：**绝不给这两个包写垫片**。运行期已有真包，再垫一份就是同一个 FQN 两份定义——正是 IEventBus
+    // 那个错的翻版（父子加载器各一份，跨模组登记直接 IllegalAccessError）。
+    compileOnly 'org.apache.commons:commons-lang3:3.12.0'
+    compileOnly 'org.apache.maven:maven-artifact:3.8.5'
 
     testImplementation platform('org.junit:junit-bom:6.1.3')
     testImplementation 'org.junit.jupiter:junit-jupiter'

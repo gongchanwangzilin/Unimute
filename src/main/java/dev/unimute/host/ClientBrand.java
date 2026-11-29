@@ -9,18 +9,28 @@ package dev.unimute.host;
  *
  * <p>两条输入：
  * <ol>
- *   <li>{@code unimute.brand}：引导链在子 JVM 上挂的系统属性，形如
- *       {@code Unimute 0.1.0-round13 (1.20.1)}（由 {@code dev.unimute.boot.UnimuteEntry.versionString} 生成，
- *       只有那一处生成）；</li>
- *   <li>没有这条属性时（例如被别的启动器直接拉起）本地兜底：
- *       {@code Unimute <启动器版本> (<游戏版本>)}，启动器版本取 {@code minecraft.launcher.version}，
- *       游戏版本取调用方给的实参——两个都拿不到时才有明确标注的 {@code dev} / {@code unknown}。</li>
+ *   <li>{@code unimute.brand}：引导链在子 JVM 上挂的系统属性（由 {@code dev.unimute.boot.UnimuteEntry.versionString}
+ *       生成，只有那一处生成）；有它就用它，本类不改写别人的串；</li>
+ *   <li>没有这条属性时（例如被别的启动器直接拉起）本地兜底：{@code Unimute (<游戏版本>)}。</li>
  * </ol>
+ *
+ * <p><b>兜底为什么不写版本号</b>：玩家看得见的标识必须有依据。这个进程里没有任何权威来源能回答「我们是哪个
+ * 版本」——{@code contracts/version-identity.json} 答的是目标游戏/加载器版本，不是我们自己的构建版本。
+ * 早先这里填过 {@code dev} 与启动器属性，前者是占位符、后者只在从启动器拉起时才存在，两个都不是依据，
+ * 而且 {@code dev} 还会让玩家以为这是个测试版。缺字段就不写，不编。
  */
 public final class ClientBrand {
 
     /** 引导链挂上的品牌属性名，与 {@code UnimuteEntry.BRAND_PROPERTY} 同一个字符串。 */
     public static final String BRAND_PROPERTY = "unimute.brand";
+
+    /**
+     * 品牌串里那个版本号的唯一来源：引导链自己用的那一个常量。
+     *
+     * <p>为什么直接引用而不在本类再写一份：实测同一进程里窗口标题与命令行版本不一致——
+     * 窗口写 {@code A}、我们排查读 {@code B}。两处各写一份，先改一处的症状就是这个。
+     */
+    private static final String LAUNCHER_VERSION = dev.unimute.boot.CommandPlanner.LAUNCHER_VERSION;
 
     /** 启动器版本属性名：版本 json 里那条，与 {@code UnimuteEntry.versionString} 读的是同一个。 */
     public static final String LAUNCHER_VERSION_PROPERTY = "minecraft.launcher.version";
@@ -38,11 +48,7 @@ public final class ClientBrand {
         if (declared != null && !declared.isBlank()) {
             return declared;
         }
-        String launcherVersion = System.getProperty(LAUNCHER_VERSION_PROPERTY, "dev");
-        if (launcherVersion == null || launcherVersion.isBlank()) {
-            launcherVersion = "dev";
-        }
         String version = gameVersion == null || gameVersion.isBlank() ? "unknown" : gameVersion;
-        return "Unimute " + launcherVersion + " (" + version + ")";
+        return "Unimute " + LAUNCHER_VERSION + " (" + version + ")";
     }
 }

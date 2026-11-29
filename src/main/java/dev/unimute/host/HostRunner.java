@@ -2,13 +2,19 @@ package dev.unimute.host;
 
 import dev.unimute.failure.CapabilityGapCodes;
 import dev.unimute.adapt.client.ClientBinder;
+import dev.unimute.adapt.client.ClientRule;
+import dev.unimute.adapt.client.UnmappedClientDeclaration;
 import dev.unimute.adapt.client.ClientRegistration;
 import dev.unimute.adapt.client.ClientScanResult;
 import dev.unimute.adapt.event.EventBinder;
 import dev.unimute.adapt.event.EventKind;
+import dev.unimute.adapt.event.EventRule;
 import dev.unimute.adapt.event.EventScanResult;
+import dev.unimute.adapt.event.UnmappedEventSubscription;
 import dev.unimute.adapt.registry.RegistryBinder;
+import dev.unimute.adapt.registry.RegistryRule;
 import dev.unimute.adapt.registry.RegistryScanResult;
+import dev.unimute.adapt.registry.UnmappedRegistryCall;
 import dev.unimute.failure.CapabilityGapCodes;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.ir.UmIr;
@@ -70,6 +76,10 @@ public final class HostRunner implements AutoCloseable {
         this(arguments, null);
     }
 
+    /** 「看见了、但接不上」的一句话：事件与客户端两栏共用，不写两份。 */
+    private static final String SUBSCRIBER_REASON =
+            "Forge 事件总线的派发还没接进启动路径，这个订阅类里的监听器不会被调用";
+
     private HostRunner(EntrypointArgumentProvider arguments, LoadClassSet classes) {
         this.classes = classes;
         this.invoker = new EntrypointInvoker(arguments);
@@ -93,6 +103,15 @@ public final class HostRunner implements AutoCloseable {
         public enum Source {
             /** 真实声明（源码级或扫描/读回）。 */
             MOD_DECLARED,
+            /**
+             * 只有类文件级的扫描面：注册站点（{@code RegistrySiteScanner}）与
+             * {@code @Mod.EventBusSubscriber} 类（{@code EventSubscriberScanner}）。
+             *
+             * <p>仍然是「部分」而不是 {@link #MOD_DECLARED}：Fabric 风格的 `EVENT.register(...)` 调用、
+             * 客户端钩子注册、模型声明这三类都还没有扫描器，所以由这三个列表导出的计数只能报 UNKNOWN。
+             * 归进 MOD_DECLARED 会把「没量」印成「0 条」。
+             */
+            SCANNED_PARTIAL,
             /** 装配点还没接线：三个列表是占位空表，任何由它们导出的计数都是「没量」。 */
             NOT_WIRED
         }
@@ -362,17 +381,22 @@ public final class HostRunner implements AutoCloseable {
             throws IOException {
         Map<String, ModClassLoader> opened = new LinkedHashMap<>();
         for (UmIr.Mod mod : mods) {
-            Path jar = jarsByFileName.get(mod.artifact().fileName());
-            if (jar == null) {
-                throw new IllegalStateException("UMIR 声明的制品没有对应的 jar 路径: " + mod.artifact().fileName());
+            Optional<Path> resolved = ArtifactSources.outerPath(jarsByFileName, mod.artifact().fileName());
+            if (resolved.isEmpty()) {
+                // 同样不许抛：没有路径是我们的债，记一行、跳过这件的加载器，
+                // 它的入口点会以带码失败出现在台账里，而不是把整次启动拒掉。
+                System.out.println(InjectionWiring.ARTIFACT_UNRESOLVED + " mod=" + mod.mod().id()
+                        + " artifact=" + mod.artifact().fileName() + "：本次不建加载器");
+                continue;
             }
+            Path jar = resolved.get();
             ModClassLoader loader = classes == null
                     ? ModClassLoader.open(mod.mod().id(), jar, parent)
                     : ModClassLoader.open(mod.mod().id(), jar, parent, classes);
             // 宿主 API 面必须在模组类装载之前可见：垫片装进这个模组自己的加载器，
             // 于是「执行模组」这件事从任何入口进来都先有同一套 API，而不是只有 CLI 那条路径装得上。
-            FabricCompat.install(loader);
-            ForgeCompat.install(loader);
+            FabricCompat.install();
+            ForgeCompat.install();
             opened.put(mod.mod().id(), loader);
         }
         return opened;
@@ -657,7 +681,7 @@ public final class HostRunner implements AutoCloseable {
                     .getOrDefault(mod.mod().id(), ModDeclarations.none())
                     .sites();
             scans.add(sites);
-            gaps.addAll(siteGaps(mod.mod().id(), sites).gaps());
+            gaps.addAll(siteGaps(mod.mod().id(), sites));
         }
         // 计数只有一处实现：与游戏内路径共用 RegistryBridge.survey。
         RegistryBridge.Summary counted = RegistryBridge.survey(scans, List.of(), route, landing);
@@ -682,6 +706,98 @@ public final class HostRunner implements AutoCloseable {
     }
 
     /**
+     * 把「被 {@code @Mod.EventBusSubscriber} 标注的类」变成事件适配层的未映射条目。
+     *
+     * <p>为什么它们是「未映射」而不是「已映射」：Forge 事件总线的派发路径还没接进启动路径，
+     * 这些类里的 {@code @SubscribeEvent} 方法不会被调用。说成已映射就是把「我们没接」记成「接上了」。
+     */
+    private static List<EventScanResult> eventScansOf(String modId, EventSubscriberScanner.Scan subscribers) {
+        if (!subscribers.scanned()) {
+            return List.of();
+        }
+        List<UnmappedEventSubscription> unmapped = new ArrayList<>();
+        for (String className : subscribers.subscriberClasses()) {
+            unmapped.add(new UnmappedEventSubscription(
+                    EventRule.EVENT_TYPE,
+                    EventRule.EVENT_TYPE.field(),
+                    "@Mod.EventBusSubscriber",
+                    SUBSCRIBER_REASON,
+                    className));
+        }
+        System.out.println("event declarations mod=" + modId + " scanned=" + subscribers.scannedClasses()
+                + " subscribers=" + subscribers.subscriberClasses().size());
+        return List.of(new EventScanResult(List.of(), unmapped, true));
+    }
+
+    /**
+     * 同一批类在客户端声明那一栏的形式：客户端侧的总线同样没接。
+     *
+     * <p>与 {@link #eventScansOf} 共用一份扫描结果：两栏各扫一遍就是两份判据，将来必然对不上。
+     */
+    private static List<ClientScanResult<ClientRegistration>> clientScansOf(
+            String modId, EventSubscriberScanner.Scan subscribers) {
+        if (!subscribers.scanned()) {
+            return List.of();
+        }
+        List<UnmappedClientDeclaration> unmapped = new ArrayList<>();
+        for (String className : subscribers.subscriberClasses()) {
+            unmapped.add(new UnmappedClientDeclaration(
+                    ClientRule.HOOK,
+                    ClientRule.HOOK.field(),
+                    "@Mod.EventBusSubscriber",
+                    SUBSCRIBER_REASON,
+                    className));
+        }
+        System.out.println("client declarations mod=" + modId + " scanned=" + subscribers.scannedClasses()
+                + " subscriber-classes=" + subscribers.subscriberClasses().size());
+        return List.of(new ClientScanResult<ClientRegistration>(List.of(), unmapped, true));
+    }
+
+    /**
+     * 把类文件扫描的结果变成适配层的声明：真扫过就交一份 {@link RegistryScanResult}，
+     * 其中「认出了但没有执行路径」与「形如注册、规则表没覆盖」两种都产一条
+     * {@link UnmappedRegistryCall}（规则 {@link RegistryRule#CALL_SHAPE}），由
+     * {@code RegistryBinder} 折成 {@code REGISTRY_UNMAPPED} 缺口——认不出是我们适配面不全，
+     * 默认继续加载并留痕，不是拒绝。
+     *
+     * <p><b>为什么 {@code calls} 是空的</b>：类文件里的注册标识符多数是运行期算出来的
+     * （局部变量、构造参数），写成「identifier 已知」就是编造。真正的落地记录来自
+     * 运行期的注册桥（{@code RegistryBridge}），扫描只回答「这个制品里有几个注册站点、
+     * 我们认出几个」。
+     *
+     * <p><b>没扫过就不交</b>：交一份 {@code notScanned()} 会被 {@code RegistryBinder} 直接抛，
+     * 因为把没扫过当成扫过就是它要阻止的那条假绿。
+     */
+    private static List<RegistryScanResult> registryScansOf(String modId, RegistrySiteScanner.Scan sites) {
+        if (!sites.scanned()) {
+            return List.of();
+        }
+        List<UnmappedRegistryCall> unmapped = new ArrayList<>();
+        for (RegistrySiteScanner.Site site : sites.matched()) {
+            // 「这个形态没有缺口理由」不是有意跳过，而是它本来就被覆盖了：用 ifPresent 让这条分支不存在，
+            // 而不是「取不到就 continue」（那不是同一种事情，写在一起读的人分不清）。
+            site.kind().gapReason().ifPresent(reason -> unmapped.add(new UnmappedRegistryCall(
+                    RegistryRule.CALL_SHAPE,
+                    RegistryRule.CALL_SHAPE.field(),
+                    site.shape(),
+                    reason,
+                    site.sourceRef())));
+        }
+        for (String shape : sites.unmatched()) {
+            unmapped.add(new UnmappedRegistryCall(
+                    RegistryRule.CALL_SHAPE,
+                    RegistryRule.CALL_SHAPE.field(),
+                    shape,
+                    "这个调用形如注册，但我们的规则表没有覆盖它——"
+                            + "是我们的判据不够，不是模组没有注册",
+                    "registry-scan"));
+        }
+        System.out.println("registry declarations mod=" + modId + " scanned=" + sites.scannedClasses()
+                + " matched=" + sites.matched().size() + " unmapped=" + unmapped.size());
+        return List.of(new RegistryScanResult(List.of(), unmapped, true));
+    }
+
+    /**
      * 制品 → 声明（只带扫描面）。两条路径共用这一份装配，映射规则因此只有一处。
      *
      * <p>为什么只带扫描面、不带源码级调用列表：类文件里的注册标识符多数是运行期算出来的，静态扫描写成
@@ -693,64 +809,46 @@ public final class HostRunner implements AutoCloseable {
             throws IOException {
         Map<String, ModDeclarations> declarations = new LinkedHashMap<>();
         for (UmIr.Mod mod : mods) {
-            Path jar = jarsByFileName.get(mod.artifact().fileName());
-            if (jar == null) {
-                throw new IllegalStateException(
-                        "UMIR 声明的制品没有对应 jar，无法扫描注册点: " + mod.artifact().fileName());
-            }
+            // 一件制品可能是嵌套的（{@code 外层.jar!/内层.jar}）：用同一个解析器读它里的类，
+            // 不按文件名直接 get——那样每一种合法的 JiJ 制品都查不到。
+            Map<String, byte[]> classBytes = ArtifactSources.resolve(jarsByFileName, mod.artifact().fileName())
+                    .map(ArtifactSources.Source::classes)
+                    .orElseGet(() -> {
+                        System.out.println(InjectionWiring.ARTIFACT_UNRESOLVED + " mod=" + mod.mod().id()
+                                + " artifact=" + mod.artifact().fileName() + "：扫不到声明面，这件的注册/事件计数记未量");
+                        return Map.of();
+                    });
+            RegistrySiteScanner.Scan sites = RegistrySiteScanner.scan(classBytes);
+            EventSubscriberScanner.Scan subscribers = EventSubscriberScanner.scan(classBytes);
             declarations.put(mod.mod().id(), new ModDeclarations(
-                    List.of(), List.of(), List.of(),
-                    RegistrySiteScanner.scan(HostClassLoader.readClasses(jar)),
-                    ModDeclarations.Source.NOT_WIRED));
+                    registryScansOf(mod.mod().id(), sites),
+                    eventScansOf(mod.mod().id(), subscribers),
+                    clientScansOf(mod.mod().id(), subscribers),
+                    sites,
+                    ModDeclarations.Source.SCANNED_PARTIAL));
         }
         return declarations;
     }
 
     /**
-     * 扫描面的两类缺口，逐条带码、逐条带人话理由：
-     * <ul>
-     *   <li>规则命中、但我们今天没有执行路径的入口——算进 matched 之后静默跳过，等于把「我们没做」记成「做过」；</li>
-     *   <li>形如注册、规则表没覆盖的调用——那是我们的判据不够，不是模组没有注册。</li>
-     * </ul>
+     * 扫描面上只有一类缺口还留在这里：制品顶层一个类字节都没有（类全在嵌套 jar 里）——那时我们连注册面
+     * 都没看到。其余两类（认出了但没有执行路径、形如注册但规则表没覆盖）现在由
+     * {@link #registryScansOf} 产成 {@link UnmappedRegistryCall}，再由 {@code RegistryBinder} 折成
+     * {@code REGISTRY_UNMAPPED} 缺口：**同一个事实只有一个产出点**，两处各产一次就会在启动摘要里数两遍。
      */
-    private record SiteGaps(List<Gap> gaps, int blocked) {}
-
-    private static SiteGaps siteGaps(String modId, RegistrySiteScanner.Scan sites) {
-        List<Gap> gaps = new ArrayList<>();
-        int blocked = 0;
-        if (!sites.scannedSites()) {
-            // 顶层一个类字节都没有（fabric-api 这类全在嵌套 jar 里的制品）：这不是「没有注册」，是我们
-            // 看不到它的注册面。落 NESTED_JAR_UNSUPPORTED——同一个事实在转换层也用它，语义是「内层声明
-            // 进不来」，因此不需要再登记一个新码。
-            gaps.add(RegistryBridge.gap(
-                    CapabilityGapCodes.Code.NESTED_JAR_UNSUPPORTED.code(),
-                    modId,
-                    "registry-scan",
-                    "top-level-classes",
-                    "制品顶层没有类字节（类都在嵌套 jar 里），注册面没有扫到——是我们的视野限制"));
-            return new SiteGaps(List.copyOf(gaps), 0);
+    private static List<Gap> siteGaps(String modId, RegistrySiteScanner.Scan sites) {
+        if (sites.scannedSites()) {
+            return List.of();
         }
-        for (RegistrySiteScanner.Site site : sites.matched()) {
-            Optional<String> reason = site.kind().gapReason();
-            if (reason.isPresent()) {
-                gaps.add(RegistryBridge.gap(
-                        RegistryBridge.UNMAPPED_GAP_CODE,
-                        modId,
-                        site.shape() + " @" + site.sourceRef(),
-                        site.sourceRef(),
-                        reason.get()));
-                blocked++;
-            }
-        }
-        for (String unmatched : sites.unmatched()) {
-            gaps.add(RegistryBridge.gap(
-                    RegistryBridge.UNMAPPED_GAP_CODE,
-                    modId,
-                    unmatched,
-                    "registry-scan",
-                    "这个调用形如注册，但我们的规则表没有覆盖它——是我们的判据不够，不是模组没有注册"));
-        }
-        return new SiteGaps(List.copyOf(gaps), blocked);
+        // 顶层一个类字节都没有（fabric-api 这类全在嵌套 jar 里的制品）：这不是「没有注册」，是我们
+        // 看不到它的注册面。落 NESTED_JAR_UNSUPPORTED——同一个事实在转换层也用它，语义是「内层声明
+        // 进不来」，因此不需要再登记一个新码。
+        return List.of(RegistryBridge.gap(
+                CapabilityGapCodes.Code.NESTED_JAR_UNSUPPORTED.code(),
+                modId,
+                "registry-scan",
+                "top-level-classes",
+                "制品顶层没有类字节（类都在嵌套 jar 里），注册面没有扫到——是我们的视野限制"));
     }
 
     /** 注册、事件订阅、客户端钩子三个绑定阶段：任一条失败即整体拒绝，失败逐条带上具体码。 */

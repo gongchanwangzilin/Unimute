@@ -137,6 +137,9 @@ public final class BootProgress implements AutoCloseable {
     /** 已经打过「界面置顶」那行没有（只打一次，日志里不刷屏）。 */
     private volatile boolean overlayAnnounced;
 
+    /** 本次启动的时刻：判「盘上那份报告是不是上一次留下的」就靠它。 */
+    private final long launchedAt = System.currentTimeMillis();
+
     private final SplashText text;
     private final PrintStream out;
     /** 有图形环境的那些部件；无头模式为空——空不是「缺了本该有的东西」，是这个模式不需要显示器。 */
@@ -302,15 +305,64 @@ public final class BootProgress implements AutoCloseable {
             render();
             return;
         }
-        mods = SplashMods.read(gameDirectory);
+        // 这一行必须说「本次跑的是谁」。盘上那份 unimute-report.json 是**上一次**启动写的，
+        // 直接读它会把上一件的结论贴到这一件上（实测：跑 solmaid 报 mod=jade，跑 Jade 报 mod=krypton）。
+        // 所以 `mod=` 逐件取自本次的 jar 列表，报告只在这份报告确实由本次启动写出来时才算数。
+        boolean reportOfThisRun = reportWrittenAfterLaunch(gameDirectory);
+        mods = reportOfThisRun
+                ? SplashMods.read(gameDirectory)
+                : SplashMods.unavailable("报告是上一次启动留下的（" + SplashMods.REPORT_FILE
+                        + " 的修改时间早于本次启动），本次尚未产出");
         modSummary = summaryLine(mods);
-        for (SplashMods.Mod mod : mods.mods()) {
-            out.println("UNIMUTE_PROGRESS mod=" + mod.id() + " loader=" + mod.loader()
-                    + " state=" + mod.state().name() + " code=" + mod.code()
-                    + " gaps=" + String.join(",", mod.gaps()));
+        for (Path jar : modJars) {
+            String name = jar.getFileName().toString();
+            Optional<SplashMods.Mod> reported = reportOfThisRun
+                    ? mods.mods().stream().filter(mod -> mod.id().equalsIgnoreCase(name)).findFirst()
+                    : Optional.empty();
+            out.println("UNIMUTE_PROGRESS mod=" + reported.map(SplashMods.Mod::id).orElse(name)
+                    + " jar=" + name
+                    + " loader=" + reported.map(SplashMods.Mod::loader).orElse("")
+                    + " state=" + reported.map(mod -> mod.state().name()).orElse(SplashMods.State.UNKNOWN.name())
+                    + " code=" + reported.map(SplashMods.Mod::code).orElse(freshnessCode(reportOfThisRun, gameDirectory))
+                    + " gaps=" + reported.map(mod -> String.join(",", mod.gaps())).orElse("")
+                    + " report=" + (reportOfThisRun ? "this-run" : "stale"));
         }
         out.println("UNIMUTE_PROGRESS mods-summary=" + modSummary);
         render();
+    }
+
+    /**
+     * 报告没给出这一件的结论时的那一格码：三种情况是**三件事**，不许合成一个。
+     *
+     * <ul>
+     *   <li>{@code REPORT_ENTRY_MISSING}——本次报告确实写了，但里面没有这一件；</li>
+     *   <li>{@code REPORT_PENDING}——本次还没生成报告（启动早期，盘上那份压根不存在）；</li>
+     *   <li>{@code REPORT_STALE}——盘上那份存在，但它是上一次启动留下的。</li>
+     * </ul>
+     *
+     * <p>后两者原来合成 {@code REPORT_STALE}，于是启动早期的正常状态被读成「读到了旧账」——
+     * 同一进程里先判「旧」再写「新」，读者会以为出错。**「还没生成」与「读到旧的」后果完全不同：
+     * 前者等一会就好，后者说明这一轮的结论没写下来。**
+     */
+    private static String freshnessCode(boolean reportOfThisRun, Path gameDirectory) {
+        if (reportOfThisRun) {
+            return "REPORT_ENTRY_MISSING";
+        }
+        Path report = gameDirectory.resolve(SplashMods.REPORT_FILE);
+        return Files.isRegularFile(report) ? "REPORT_STALE" : "REPORT_PENDING";
+    }
+
+    /** 盘上那份报告是不是本次启动写的：修改时间不早于本次启动时刻才算。 */
+    private boolean reportWrittenAfterLaunch(Path gameDirectory) {
+        Path report = gameDirectory.resolve(SplashMods.REPORT_FILE);
+        if (!Files.isRegularFile(report)) {
+            return false;
+        }
+        try {
+            return Files.getLastModifiedTime(report).toMillis() >= launchedAt;
+        } catch (IOException unreadable) {
+            throw new java.io.UncheckedIOException("读不出报告的修改时间: " + report, unreadable);
+        }
     }
 
     /** 一行汇总：各状态各几件，总数取报告里的真实件数。 */

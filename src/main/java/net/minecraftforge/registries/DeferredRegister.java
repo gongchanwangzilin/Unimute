@@ -79,6 +79,16 @@ public final class DeferredRegister<T> {
         RegistryBridge.deferredToBus(namespace, entries.size());
     }
 
+    /**
+     * 这个延迟注册器登记过的全部句柄（上游 {@code Collection<RegistryObject<T>>}）。
+     *
+     * <p>拿到的句柄在落地之前 {@code isPresent()==false}，与 {@link #register(String, Supplier)} 的返回值是同一批对象——
+     * 这里不复制、不重置状态，视图与句柄是同一份事实。
+     */
+    public java.util.Collection<RegistryObject<T>> getEntries() {
+        return List.copyOf(entries);
+    }
+
     @Override
     public String toString() {
         return "DeferredRegister[" + namespace + " entries=" + entries.size() + "]";

@@ -298,8 +298,11 @@ class RefusalTallyTest {
     private static LoadRefusal conflictAsCapabilityGap() {
         Attribution.ConflictWitness witness =
                 new Attribution.ConflictWitness(List.of("modalpha", "modbeta"), Map.of("modalpha", true, "modbeta", true));
+        // 用 MIXIN_TARGET_MEMBER_AMBIGUOUS：它仍在缺口集合里。此前这里用 SIGNATURE_MISMATCH，
+        // 而那个码 2026-11-29 已按上游语义移出缺口集合（描述符换算成功之后才对不上 = 模组缺陷），
+        // 这条用例要验的是「缺口码 + 冲突见证」，不该绑在一个已经换了归因的码上。
         LoadRefusal refusal = Refusals.refuse(new FailureClassifier.Draft(
-                CapabilityGapCodes.Code.MIXIN_TARGET_SIGNATURE_MISMATCH.code(),
+                CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_AMBIGUOUS.code(),
                 "modalpha,modbeta",
                 "CLS-005",
                 "两条归属条件同时成立：缺口码配上完整冲突见证，用来验证优先级的唯一性",

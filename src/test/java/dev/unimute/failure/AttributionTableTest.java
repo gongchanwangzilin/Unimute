@@ -70,18 +70,9 @@ class AttributionTableTest {
         TreeSet<String> known = new TreeSet<>(CapabilityGapCodes.all());
         known.addAll(CapabilityGapCodes.notCapabilityGaps());
         for (String code : AttributionTable.keys()) {
-            boolean declared = known.contains(code)
-                    || code.equals(Refusals.MOD_METADATA_MISSING)
-                    || code.equals(Refusals.MOD_METADATA_AMBIGUOUS)
-                    || code.equals(Refusals.MOD_ARCHIVE_UNREADABLE)
-                    || code.equals(Refusals.DEPENDENCY_CYCLE)
-                    || code.equals(Refusals.MOD_ID_DUPLICATE)
-                    || code.equals(Refusals.PROVIDES_IMPERSONATES)
-                    || code.equals(Refusals.REGISTRY_IDENTIFIER_DUPLICATE)
-                    || code.equals(Refusals.REGISTRY_IDENTIFIER_REDECLARED)
-                    || code.equals(Refusals.TRACE_INVALID)
-                    || code.equals(Refusals.REGISTRY_DUPLICATE_ENTRY)
-                    || code.equals(Refusals.UNMAPPED_DECLARATIONS);
+            // 声明处只有一个来源：Refusals.declaredCodes()。此前这里手抄一份常量清单，每加一个码就要人记得
+            // 改它，忘了就红——AT_SLICE_ID_UNKNOWN 与 MIXIN_WILDCARD_NOT_EXPANDED 各撞过一次。
+            boolean declared = known.contains(code) || Refusals.declaredCodes().contains(code);
             assertTrue(declared, "归因表里的码没有任何声明处: " + code);
         }
         assertEquals(

@@ -77,7 +77,10 @@ final class ModifyConstantParser extends SelectorParser {
         Type returnType = Type.getMethodType(context.handlerDescriptor()).getReturnType();
         List<AnnotationElements> discriminators = annotation.nestedAll("constant");
         if (discriminators.isEmpty()) {
-            if (annotation.raw("constant").isPresent() && !annotation.isEmptyArray("constant")) {
+            boolean emptyConstantArray = annotation.raw("constant")
+                    .filter(value -> value instanceof AnnotationValue.Sequence seq && seq.values().isEmpty())
+                    .isPresent();
+            if (annotation.raw("constant").isPresent() && !emptyConstantArray) {
                 rejections.add(refuse(context, InjectionRejectionCode.ELEMENT_UNSUPPORTED,
                         "@ModifyConstant 的 constant 元素不是 @Constant（或 @Constant[]）形态：读到的是 "
                                 + annotation.raw("constant").map(value -> value.getClass().getSimpleName())

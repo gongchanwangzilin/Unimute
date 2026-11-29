@@ -204,6 +204,7 @@ public final class HostLauncher {
             // REFUSED 严格等于「没进运行期」，正是 L6 的 Mods 屏最该显示的一行。
             reportSource.refused(refused.refusals(), refused.converted());
             writeReport(gameArgs, reportSource.get(), Set.of(), out, LoadReportWriter.Phase.LOADED);
+            reportAbandoned(reportSource.get(), out);
             throw new LaunchRefused(
                     refused.refusals().isEmpty() ? HOST_LOADER_UNRESOLVED : refused.refusals().get(0).code(),
                     refused.refusals().isEmpty() ? "预检拒绝但没有给出拒绝记录" : refused.refusals().get(0).detail(),
@@ -231,8 +232,8 @@ public final class HostLauncher {
         Thread.currentThread().setContextClassLoader(loader);
         HostLoaderHandle.set(loader);
         try {
-            ForgeCompat.install(loader);
-            FabricCompat.install(loader);
+            ForgeCompat.install();
+            FabricCompat.install();
         } catch (RuntimeException | LinkageError unusable) {
             throw new LaunchRefused(HOST_LOADER_UNRESOLVED, "兼容垫片装不进宿主加载器: " + unusable, unusable);
         }
@@ -283,7 +284,7 @@ public final class HostLauncher {
         // 「缺口是债」这条要求只认一个地方能查到全部债，分两个来源就没人能数清。
         List<HostRunner.Gap> adapterGaps = binding.gaps();
         reportSource.facts(
-                planned.mods(), injection.ledger(), PendingEntrypoints.executedByModSnapshot(),
+                planned.mods(), injection.ledger(), PendingEntrypoints.outcomesSnapshot(),
                 combine(injection.gaps(), adapterGaps));
         // 落地挂在这里而不是 launch 末尾：入口点刚跑完、引导已过，正是延迟项能落进原版注册表的那一格。
         java.util.concurrent.atomic.AtomicReference<RegistryBridge.Summary> registry =
@@ -291,6 +292,7 @@ public final class HostLauncher {
         // 报告对象先取出来（此时已求值并缓存）：落地那一步要再落一份，而它发生在注入钩子内部，
         // 那里抛受检异常等于把玩家的初始化打断。
         LoadReport armedReport = resolvedReport();
+        reportAbandoned(armedReport, out);
         Set<String> armedModIds = Set.copyOf(planned.modIds());
         RegistryBridge.armAfterEntrypoints(() -> {
             RegistryBridge.Summary landed = HostRunner.landNow(binding, loader, out);
@@ -409,7 +411,7 @@ public final class HostLauncher {
         private volatile boolean filled;
         private volatile List<UmIr.Mod> mods = List.of();
         private volatile List<InjectionEngine.LedgerEntry> ledger = List.of();
-        private volatile Map<String, List<String>> executed = Map.of();
+        private volatile List<PendingEntrypoints.EntrypointOutcome> entrypoints = List.of();
         private volatile List<HostRunner.Gap> gaps = List.of();
 
         ReportSource(List<Path> modJars) {
@@ -425,11 +427,11 @@ public final class HostLauncher {
         void facts(
                 List<UmIr.Mod> mods,
                 List<InjectionEngine.LedgerEntry> ledger,
-                Map<String, List<String>> executed,
+                List<PendingEntrypoints.EntrypointOutcome> entrypoints,
                 List<HostRunner.Gap> gaps) {
             this.mods = List.copyOf(mods);
             this.ledger = List.copyOf(ledger);
-            this.executed = Map.copyOf(executed);
+            this.entrypoints = List.copyOf(entrypoints);
             this.gaps = List.copyOf(gaps);
             this.filled = true;
         }
@@ -444,7 +446,12 @@ public final class HostLauncher {
                 // 还没走到装配完成：零制品是事实，不是缺省值——报告里一件制品都没有，正是因为一件都没装配出来。
                 return LoadReportWriter.refused(List.of(), List.of(), modJars);
             }
-            return LoadReportWriter.delivered(mods, ledger, executed, gaps);
+            try {
+                return LoadReportWriter.delivered(mods, ledger, entrypoints, gaps);
+            } catch (RuntimeException broken) {
+                // 最后一道：连逐件兜底都失效时，报表仍要出来（每件一行自证），加载不许因此停下。
+                return LoadReportWriter.reportDefect(broken, mods);
+            }
         }
     }
 
@@ -564,6 +571,27 @@ public final class HostLauncher {
         }
         for (HostRunner.Gap gap : injection.gaps()) {
             out.accept(gap.line());
+        }
+    }
+
+    /**
+     * 启动摘要里「本次加载我们放弃了什么」这一节。
+     *
+     * <p>数据只有一份：{@link LoadReport#abandonedLines()}——与 {@code unimute-report.json}、Mods 屏
+     * 读的是同一个 {@link LoadReport} 对象。在这里另算一遍放弃清单，迟早出现「摘要说 13 条、文件里 11 条」，
+     * 而两份不一致的报表比没有报表更贵：读的人不知道该信哪一份。
+     *
+     * <p>干净件只占**一行**「全部生效」：{@code abandonedLines()} 已经是这个口径（逐条只列没生效的），
+     * 所以这里只加一节头与前缀，不二次聚合、不再数一遍。
+     *
+     * <p>为什么它必须在摘要里而不只在文件里：{@code LoadReport.abandonedLines()} 此前全仓只有测试在调，
+     * 于是「本次加载我们放弃了什么」这一屏在真实启动里从没出现过——台账算出 1887 条缺口也没人看得见。
+     */
+    static void reportAbandoned(LoadReport report, Consumer<String> out) {
+        List<String> lines = report.abandonedLines();
+        out.accept("abandoned-section artifacts=" + report.artifacts().size() + " lines=" + lines.size());
+        for (String line : lines) {
+            out.accept("abandoned " + line);
         }
     }
 

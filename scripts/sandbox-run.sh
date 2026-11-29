@@ -26,10 +26,13 @@
 #   --probe           构建并装上 tick 探针（scripts/tickprobe）
 #   --log <file>      日志文件（默认 <sandbox>/out/run-<时间戳>.log）
 #   --no-run          只把命令行打印出来，不启动
+#   --mod-mappings <tiny>  模组字节 mojmap→intermediary 投影表（等价于 UNIMUTE_MOD_MAPPINGS）
 #
 # 环境变量：UNIMUTE_VERSION（默认 1.20.1）、UNIMUTE_MAX_HEAP（默认 2G）、UNIMUTE_METASPACE（默认 512m）、
 #           UNIMUTE_MAPPINGS（intermediary mappings.tiny 路径；不给则接缝按 MAPPINGS_ABSENT 拒绝，这是设计不是缺陷）、
 #           UNIMUTE_ENTRY_JAR（外部入口 jar，等价于 --entry-jar）、
+#           UNIMUTE_MOD_MAPPINGS（模组字节 mojmap→intermediary 投影表；**没有默认值、不猜路径**。不给就不传，
+#           由宿主按 MOD_MAPPINGS_ABSENT 拒绝——拿别的表顶上只会让 Forge 模组的类名错位，而错位发生在运行期）、
 #           UNIMUTE_REPO_ROOT（产物所在源码树；驱动脚本与产物分处两棵树时必须给，默认本脚本所在的树）
 #
 # 退出码：0 正常结束 / 1 引导链拒绝 / 3 子 JVM 非零退出 / 4 超时仍在跑；2 是本脚本自己的用法与安全检查错误。
@@ -42,6 +45,8 @@ WORKTREE=$(cd "$HERE/.." && pwd)
 SANDBOX=${HOME}/.capy/work/mc-sandbox
 # 外部指定的入口 jar（也可以走同名环境变量）：指定了就不再自打。
 ENTRY_JAR_OVERRIDE=${UNIMUTE_ENTRY_JAR:-}
+# 模组字节的 mojmap→intermediary 投影表。没有默认值：猜一个路径等于替宿主决定用哪张表。
+MOD_MAPPINGS=${UNIMUTE_MOD_MAPPINGS:-}
 TIMEOUT=240
 PROBE=0
 LOG=""
@@ -50,6 +55,20 @@ QUICKPLAY=""
 MAX_HEAP=${UNIMUTE_MAX_HEAP:-2G}
 METASPACE=${UNIMUTE_METASPACE:-512m}
 VERSION=${UNIMUTE_VERSION:-1.20.1}
+RUN_LOCK=${HOME}/.capy/work/mc-run.lock
+
+# 清理只登记一次。原先的写法是「先设 trap 删 $STAGE，再设 trap 删 $RUN_LOCK」：
+# 后一个 trap 覆盖前一个，于是 $STAGE 从没被删过；而两个 trap 都在 $RUN_LOCK 赋值之前安装，
+# 于是 --no-run 和任何前置失败都会打一行 `RUN_LOCK: unbound variable`（set -u 下引用未定义变量），
+# 让「命令行核对」看起来像脚本自己坏了。锁只在**确实拿到**之后才删——否则会把别人的锁一起删掉。
+STAGE=""
+LOCK_OWNED=0
+cleanup() {
+    [ -n "$STAGE" ] && rm -rf "$STAGE"
+    [ "$LOCK_OWNED" = "1" ] && rm -rf "$RUN_LOCK"
+    return 0
+}
+trap cleanup EXIT INT TERM
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -59,6 +78,7 @@ while [ $# -gt 0 ]; do
         --probe) PROBE=1; shift ;;
         --log) LOG=$2; shift 2 ;;
         --entry-jar) ENTRY_JAR_OVERRIDE=$2; shift 2 ;;
+        --mod-mappings) MOD_MAPPINGS=$2; shift 2 ;;
         --no-run) RUN=0; shift ;;
         -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit $USAGE_EXIT ;;
@@ -105,7 +125,6 @@ else
     ENTRY_JAR="$SANDBOX/unimute-boot-$$.jar"
     ENTRY_SOURCE=self-built
     STAGE=$(mktemp -d)
-    trap 'rm -rf "$STAGE" "$RUN_LOCK"' EXIT INT TERM
     cp -r "$WORKTREE/build/classes/java/main"/. "$STAGE"/ || fail "拷贝 build/classes 失败"
     for tool in "$SANDBOX"/tools/*.jar; do
         [ -f "$tool" ] || continue
@@ -143,6 +162,20 @@ if [ -n "${UNIMUTE_MAPPINGS:-}" ]; then
 fi
 BOOT_CMD+=(--jvm-arg "-Dunimute.repoRoot=$(cygpath -w "${UNIMUTE_REPO_ROOT:-$WORKTREE}")")
 
+# 模组字节的投影表：Forge 制品里的类名是 mojmap（net/minecraft/world/level/Level），宿主只定义 intermediary
+# （class_*），没有这张表 Forge 模组一个都装不上。规矩同 UNIMUTE_MAPPINGS：给了就必须存在且可读，
+# **启动前失败并点名**（带病启动的表现是模组内 NoClassDefFoundError，账会记到模组头上）；
+# 不给就不传，由宿主按 MOD_MAPPINGS_ABSENT 拒绝，这是设计不是缺陷。
+if [ -n "$MOD_MAPPINGS" ]; then
+    [ -e "$MOD_MAPPINGS" ] || fail "mod mappings 文件不存在: $MOD_MAPPINGS"
+    [ -f "$MOD_MAPPINGS" ] || fail "mod mappings 不是普通文件: $MOD_MAPPINGS"
+    [ -r "$MOD_MAPPINGS" ] || fail "mod mappings 读不了: $MOD_MAPPINGS"
+    BOOT_CMD+=(--jvm-arg "-Dunimute.modMappings=$(cygpath -w "$MOD_MAPPINGS")")
+    echo "MOD_MAPPINGS path=$MOD_MAPPINGS bytes=$(stat -c %s "$MOD_MAPPINGS") sha256=$(sha256sum "$MOD_MAPPINGS" | cut -d' ' -f1)"
+else
+    echo "MOD_MAPPINGS absent（未传 --mod-mappings/UNIMUTE_MOD_MAPPINGS：Forge 制品的类名投影没有表，宿主将按 MOD_MAPPINGS_ABSENT 拒绝 Forge 模组）"
+fi
+
 if [ -n "${UNIMUTE_SPLASH_DUMP:-}" ]; then
     mkdir -p "$UNIMUTE_SPLASH_DUMP"
     BOOT_CMD+=(--jvm-arg "-Dunimute.splash.dump=$(cygpath -w "$UNIMUTE_SPLASH_DUMP")")
@@ -159,7 +192,6 @@ if [ "$RUN" = "0" ]; then
 fi
 
 # 同机同时只跑一个启动测试（跨线程共用的锁）。僵死判据：超过 30 分钟，或锁里没有属主。
-RUN_LOCK=${HOME}/.capy/work/mc-run.lock
 STALE=$((30 * 60))
 
 take_run_lock() {
@@ -177,7 +209,7 @@ if ! take_run_lock; then
     fi
     take_run_lock || fail "别人正在跑启动测试: $(cat "$RUN_LOCK/owner" 2>/dev/null)"
 fi
-trap 'rm -rf "$RUN_LOCK"' EXIT INT TERM
+LOCK_OWNED=1
 
 # 这一次是怎么起的：成功后再固化成 last-success.sh，失败时也能照着复现。
 RECIPE="$LOG.recipe"
@@ -204,7 +236,28 @@ tick_last=$(grep -a -o -E "ticks=[0-9]+" "$LOG" | tail -1 | cut -d= -f2)
 tick_lines=$(grep -a -c "TICKPROBE" "$LOG")
 crashes=$(grep -a -c 'Exception in thread "main"' "$LOG")
 # 只查游戏进程自己输出的行：脚本回显的 RUN_COMMAND 里本来就有 unimute 字样，不能算泄漏。
-brand=$(grep -a -v -E "^(RUN_COMMAND|SANDBOX_|UNIMUTE_|CHILD_EXIT|spawn area:|tick lines:|brand leaks:)" "$LOG"     | grep -a -c -iE "forge|fml|earlydisplay|knotclient")
+# 品牌泄漏只看**品牌文本**：客户端日志行里（`[hh:mm:ss] [线程/级别]:` 起头），去掉文件与路径之后，
+# 还剩 Forge / FML / earlydisplay / KnotClient 这几个词，才算门面不是我们的。
+# 实测假阳性：这条判据曾把 `mod=cloth-config-…-forge.jar` 里的 `forge` 数成泄漏，于是这个数永远是 1，
+# 谁也没法用它判断「门面是不是我们的」。所以排除规则写死成两层：① 只认客户端日志行；② 先剥掉
+# 制品文件名、URL、绝对路径，再在剩下的文字里数品牌词——文件名与路径不是品牌。
+brand_scan=$(awk '
+  {
+    if ($0 !~ /^\[[0-9][0-9]:[0-9][0-9]:[0-9][0-9]\]/) next          # 只认客户端日志行
+    line = $0
+    gsub(/[A-Za-z0-9_.@+~\/-]*\.jar/, "", line)                    # 制品文件名
+    gsub(/[a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^ ]+/, "", line)             # URL
+    gsub(/[A-Za-z]:[\\\/][^ ]+/, "", line)                          # Windows 绝对路径
+    gsub(/\/[A-Za-z0-9_.@+~\/-]{2,}/, "", line)                      # 仓内/沙箱路径
+    if (tolower(line) ~ /(forge|fml|earlydisplay|knotclient)/) {
+      hits++
+      print "brand_leaks_line=" substr($0, 1, 200)
+    }
+  }
+  END { printf "count=%d\n", hits + 0 }
+' "$LOG")
+brand=$(printf '%s\n' "$brand_scan" | sed -n 's/^count=//p')
+printf '%s\n' "$brand_scan" | grep -v '^count=' >&2
 
 # 三项同看，缺一项就把「崩了」和「拒绝了」混成一个数。
 refusal_code=$(grep -a -o -m1 -E 'UNIMUTE_LAUNCH_REFUSED code=[A-Z_]+' "$LOG" | cut -d= -f2)

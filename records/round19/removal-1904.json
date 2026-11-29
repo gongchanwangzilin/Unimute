@@ -1,0 +1,12 @@
+{
+  "recordType": "REMOVAL",
+  "recordId": "REM-1904",
+  "round": 19,
+  "removed": [
+    {
+      "path": "src/test/java/dev/unimute/host/ModsButtonFailureTest.java",
+      "sha256": "9c7ff938f611011f87f5bd60cde7d7a2ddd77f42164937e9c386be1346b13702",
+      "reason": "两条用例断言的都是浮层按钮时代的行为（unimute ui button x=8 y=、unimute ui report button x=134 y=），那套浮层已按用户口径删除，报告改由启动摘要与 unimute-report.json 出口；夹具的假屏也没有 class_437 的 method_25396()/method_37063()，按现在的实现连 children() 都取不到。同一覆盖由新文件 src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java 承接且更强：子控件表由父类交出同一个 List 对象、addDrawableChild 真的往里塞（children_before=2 → children_after=3），钉住「按钮进没进屏幕」这一格，并覆盖有 Realms 行、只有第三行一格、控件表为空三种形态。删掉的是过时的被测对象，不是断言强度。"
+    }
+  ]
+}

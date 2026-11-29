@@ -12,6 +12,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.zip.ZipEntry;
@@ -56,17 +57,40 @@ public final class HostNameMappings {
     private final Map<String, String> sourceByTarget;
     private final Map<String, String> methods;
     private final Map<String, String> fields;
+    private final Map<String, Integer> skippedLineTypes;
 
     private HostNameMappings(
             String namespace,
             Map<String, String> targetBySource,
             Map<String, String> methods,
             Map<String, String> fields) {
+        this(namespace, targetBySource, methods, fields, Map.of());
+    }
+
+    private HostNameMappings(
+            String namespace,
+            Map<String, String> targetBySource,
+            Map<String, String> methods,
+            Map<String, String> fields,
+            Map<String, Integer> skippedLineTypes) {
         this.namespace = namespace;
         this.targetBySource = Map.copyOf(targetBySource);
         this.sourceByTarget = invert(targetBySource);
         this.methods = Map.copyOf(methods);
         this.fields = Map.copyOf(fields);
+        this.skippedLineTypes = Map.copyOf(skippedLineTypes);
+    }
+
+    /**
+     * 解析时跳过的行类型与条数（例如 tiny v2 的 {@code e} 转义行）。
+     *
+     * <p>跳过的行**必须留下计数**：宽容处理未知扩展是为了不被新版本的小改动卡住，
+     * 但如果连跳过都无声，那么「这份文件里我们没读懂什么」就再也没人知道。
+     *
+     * @return 行类型 → 条数，空表示没有跳过任何行
+     */
+    public Map<String, Integer> skippedLineTypes() {
+        return skippedLineTypes;
     }
 
     /** 反向类表：目标命名空间名 → 混淆名；同名两向是查表而不是猜，缺失即缺。 */
@@ -147,6 +171,7 @@ public final class HostNameMappings {
         Map<String, String> targetBySource = new LinkedHashMap<>();
         Map<String, String> methods = new HashMap<>();
         Map<String, String> fields = new HashMap<>();
+        Map<String, Integer> skippedLineTypes = new TreeMap<>();
         String owner = null;
         for (int index = 1; index < lines.size(); index++) {
             String line = lines.get(index);
@@ -173,14 +198,13 @@ public final class HostNameMappings {
                     // 参数名不属于宿主的类结构事实（HostClassIndex 只记录类名、父类与方法 name+descriptor），
                     // 读入后无处可用；这里显式登记边界而不是假装映射过。
                 }
-                default -> throw new IllegalArgumentException(
-                        "Tiny v2 第 " + (index + 1) + " 行的行类型 \"" + parts[0] + "\" 不在 v2 规范内: " + line);
+                default -> skippedLineTypes.merge(requireExtensionLine(parts, index, line), 1, Integer::sum);
             }
         }
         if (targetBySource.isEmpty()) {
             throw new IllegalArgumentException("Tiny v2 映射里没有任何类行: " + mappings.getFileName());
         }
-        return new HostNameMappings(namespace, targetBySource, methods, fields);
+        return new HostNameMappings(namespace, targetBySource, methods, fields, skippedLineTypes);
     }
 
     public String namespace() {
@@ -430,6 +454,33 @@ public final class HostNameMappings {
             }
         }
         return -1;
+    }
+
+    /**
+     * 未知行类型的处置判据：「新版本的合法扩展」还是「文件损坏」。
+     *
+     * <p>判据只有两条，都很窄，够用又不至于把真正的损坏放过去：
+     *
+     * <ol>
+     *   <li><b>行类型是单个字符</b>。tiny v2 的行类型就是单字母（{@code c} 类、{@code m} 方法、{@code f} 字段、
+     *       {@code p} 参数、{@code e} 转义名）。多字符的行首几乎一定是拼错的类型或串了行，那是损坏。</li>
+     *   <li><b>整行至少两个字段</b>。扩展行至少要有「类型 + 值」；只有一个字段的孤字行是损坏。</li>
+     * </ol>
+     *
+     * <p>满足两条就当作未认识但结构合法的扩展行，跳过并计数（{@link #skippedLineTypes()}）；不满足就抛。
+     *
+     * <p>{@code e} 的语义：它给的是名字转义表（哪些名字在文件里做了转义），映射本身不依赖它——
+     * 我们不做转义的逆向还原，所以跳过不影响映射结果，但**跳过要可数**。
+     */
+    private static String requireExtensionLine(String[] parts, int index, String line) {
+        String type = parts[0];
+        boolean singleCharacter = type.length() == 1 && type.charAt(0) >= 0x21 && type.charAt(0) <= 0x7E;
+        if (!singleCharacter || parts.length < 2) {
+            throw new IllegalArgumentException("Tiny v2 第 " + (index + 1) + " 行的行首 \"" + type
+                    + "\" 既不是已知行类型，也不像合法的扩展行（扩展行要求：行类型为单个可打印字符且至少两个字段）: "
+                    + line);
+        }
+        return type;
     }
 
     private static String textAt(String[] parts, int column, int lineIndex, String line) {

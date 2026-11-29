@@ -2,6 +2,10 @@ package dev.unimute.convert;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.unimute.failure.Refusals;
+import dev.unimute.failure.LoadRefusal;
+import dev.unimute.failure.FailureClassifier;
+import dev.unimute.failure.Attribution;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -76,6 +80,10 @@ public final class LoaderClaims {
             "Lnet/minecraftforge/fml/common/Mod;", "Lnet/neoforged/fml/common/Mod;");
 
     private static final ObjectMapper JSON = new ObjectMapper();
+
+    /** 判定所依据的元数据规范：拒绝理由里写清我们核过哪三份描述符。 */
+    private static final String METADATA_SPEC =
+            "fabric.mod.json、META-INF/neoforge.mods.toml 与 META-INF/mods.toml（按实质化判定）";
 
     /** 来源格式。枚举顺序就是「两侧都实质化」时的优先级顺序：Forge &gt; NeoForge &gt; Fabric。 */
     public enum Format {
@@ -234,6 +242,43 @@ public final class LoaderClaims {
                 List.of());
     }
 
+    /**
+     * 判不了或判成冲突时的拒绝记录：<b>判定只有一份实现，拒绝理由也只有一份实现</b>。
+     *
+     * <p>来由：这套判据一度有两处产出（{@code NestedModules} 与装配层各建一条），detail 写法随之分叉，
+     * 一条误杀因此在报表里长成两种样子。现在两个调用点都从这里取。
+     *
+     * @param jar       被判定的制品（外层或某一层内嵌）
+     * @param selection 判定结果；{@link Chosen} 没有拒绝
+     */
+    public static Optional<LoadRefusal> refusalFor(SourceJar jar, Selection selection) {
+        if (selection instanceof Ambiguous ambiguous) {
+            List<String> locations = ambiguous.claims().stream()
+                    .filter(Claim::substantiated)
+                    .map(claim -> claim.descriptor() + "(id=" + claim.declaredId() + ")")
+                    .toList();
+            return Optional.of(Refusals.refuse(new FailureClassifier.Draft(
+                    "MOD_METADATA_AMBIGUOUS",
+                    jar.fileName(),
+                    "CLS-006",
+                    ambiguous.detail(),
+                    new Attribution.SingleModArtifact(jar.fileName(), METADATA_SPEC, locations))));
+        }
+        if (selection instanceof Unsubstantiated unsubstantiated) {
+            return Optional.of(Refusals.refuse(new FailureClassifier.Draft(
+                    "MOD_METADATA_MISSING",
+                    jar.fileName(),
+                    "CLS-006",
+                    unsubstantiated.detail() + "（在 " + jar.entryNames().size() + " 个条目里核过 "
+                            + FABRIC_DESCRIPTOR + "、" + NEOFORGE_DESCRIPTOR + "、" + FORGE_DESCRIPTOR + "）",
+                    new Attribution.SingleModArtifact(
+                            jar.fileName(),
+                            METADATA_SPEC,
+                            List.of(FABRIC_DESCRIPTOR, NEOFORGE_DESCRIPTOR, FORGE_DESCRIPTOR)))));
+        }
+        return Optional.empty();
+    }
+
     /** 逐条结论的一行人话，供启动摘要与拒绝理由复用。 */
     public static List<String> describe(Selection selection) {
         List<String> lines = new ArrayList<>();
@@ -284,40 +329,69 @@ public final class LoaderClaims {
         // 它不注册任何游戏内容。journeymap 的桩正是这个形态（class 存在，net/fabricmc 引用 1 个）。
         Set<String> live = new TreeSet<>(present);
         live.removeAll(preLaunchOnly);
-        // 打包型制品（Fabric API 这种）把自己的模块放在嵌套 jar 里，外层描述符一条入口点都不声明，
-        // 但它对整个 fabric API 的引用是成百上千的——按「外层没有入口点类」判会把一件正常的制品打死。
-        // 判据是：外层一个入口点都没声明，而嵌套 jar 里有自己的描述符。
-        boolean bundle = keys.isEmpty() && hasNestedDescriptor(jar);
-        // 库型模块（fabric-api-base 这类）：描述符一条入口点都不声明，但代码里成片引用 net/fabricmc。
-        // 没有入口点不等于没被实质化——它本来就不注册游戏内容，只是给别的模块提供 API。
-        boolean libraryModule = keys.isEmpty();
-        int references = countFabricApiReferences(jar);
-        List<String> evidence = new ArrayList<>();
-        if (bundle) {
-            evidence.add("外层不声明入口点，入口点在 " + jar.nestedJars().size() + " 个嵌套 jar 自己的描述符里（打包型制品）");
-        } else if (libraryModule) {
-            evidence.add("描述符没有声明入口点（库型模块），jar 内 " + references + " 个类引用 "
-                    + FABRIC_API_PACKAGE);
-        } else if (live.isEmpty()) {
-            if (present.isEmpty()) {
-                evidence.add(classes.isEmpty() ? "没有声明任何入口点类" : "声明的 " + classes.size() + " 个入口点类都不在制品里");
-            } else {
-                evidence.add("能落地到游戏的入口点类 0 个（" + present.size() + " 个在制品里的入口点类全是 preLaunch 桩）");
+        // 实质化对象是「描述符里任何一类声明所指的实体」，不只是入口点：语言适配器库、纯 mixin 库、
+        // 只提供 API 的库都可能一条 entrypoint 都不声明，它们的实体在 mixins / languageAdapters /
+        // accessWidener 里。只有全部落空才判「没被实质化」。
+        Set<String> mixinClasses = new TreeSet<>();
+        int mixinConfigs = 0;
+        for (String configEntry : mixinConfigEntries(root, jar)) {
+            mixinConfigs++;
+            mixinClasses.addAll(mixinClassesOf(jar, configEntry));
+        }
+        Set<String> mixinPresent = new TreeSet<>();
+        for (String entry : mixinClasses) {
+            if (jar.has(entry)) {
+                mixinPresent.add(entry);
             }
-        } else {
-            evidence.add(live.size() + " 个入口点类在制品里");
         }
-        if (references == 0) {
-            evidence.add("jar 内零 " + FABRIC_API_PACKAGE + " 引用"
-                    + (keys.equals(Set.of("preLaunch")) ? "，仅 preLaunch 桩" : ""));
-        } else {
-            evidence.add("jar 内 " + references + " 个类引用 " + FABRIC_API_PACKAGE);
+        List<String> adapters = new ArrayList<>();
+        JsonNode declaredAdapters = root.path("languageAdapters");
+        if (declaredAdapters.isObject()) {
+            declaredAdapters
+                    .fieldNames()
+                    .forEachRemaining(key -> adapters.add(declaredAdapters.path(key).asText()));
         }
-        // 判据收在一句话上：**真的引用了 Fabric API，且入口点不是「只有 preLaunch」**。
-        // 不把「声明的入口点类必须在制品里」当必要条件——Fabric API 的模块有跨模块入口点
-        // （fabric-containers-v0 声明的类就在别的模块里），按「类必须在」会误杀整片模块；
-        // 而 journeymap 那种桩的判别力来自「唯一入口是 preLaunch」，不依赖类存在与否。
-        boolean substantiated = references > 0 && !(keys.size() == 1 && keys.contains("preLaunch"));
+        Set<String> adaptersPresent = new TreeSet<>();
+        for (String adapter : adapters) {
+            String entry = adapter.replace('.', '/') + ".class";
+            if (jar.has(entry)) {
+                adaptersPresent.add(entry);
+            }
+        }
+        String accessWidener = root.path("accessWidener").asText("");
+        boolean accessWidenerPresent = !accessWidener.isEmpty() && jar.has(accessWidener);
+        // 打包型制品（Fabric API 这种）把模块放在嵌套 jar 里，外层描述符一条入口点都不声明。
+        boolean bundle = keys.isEmpty() && hasNestedDescriptor(jar);
+        int references = countFabricApiReferences(jar);
+
+        List<String> evidence = new ArrayList<>();
+        evidence.add("entrypoints " + (classes.isEmpty()
+                ? "未声明"
+                : present.size() + "/" + classes.size() + " 个类在制品里（其中能落地到游戏的 " + live.size() + " 个）"));
+        evidence.add("mixins " + (mixinConfigs == 0
+                ? "未声明"
+                : mixinConfigs + " 份配置列出的 " + mixinPresent.size() + "/" + mixinClasses.size() + " 个类在制品里"));
+        evidence.add("languageAdapters " + (adapters.isEmpty()
+                ? "未声明"
+                : adaptersPresent.size() + "/" + adapters.size() + " 个适配器类在制品里"));
+        evidence.add("accessWidener "
+                + (accessWidener.isEmpty() ? "未声明" : (accessWidenerPresent ? "文件在制品里" : "声明的文件不在制品里")));
+        evidence.add(references == 0
+                ? "jar 内零 " + FABRIC_API_PACKAGE + " 引用"
+                : "jar 内 " + references + " 个类引用 " + FABRIC_API_PACKAGE);
+
+        // 判据只抓「桩」这一种形态，不要求「必须落地某一类」：
+        // 一个合法模组可以一条 entrypoint、一份 mixin、一个适配器都不声明（纯资源/纯数据模组），
+        // 也可能整包不引用 net/fabricmc（只靠 mixin 改原版行为、没有任何 Fabric API 调用）。
+        // 把这些都判成「没被实质化」是误杀——真实教训：单 jar 的普通 fabric 制品被判
+        // MOD_DEFECT/MOD_METADATA_MISSING，一条根因连带 11 个用例挂掉，连 preflight 的用例都上不了场。
+        //
+        // 桩的判别力来自「唯一声明的入口点只有 preLaunch」：preLaunch 是作者用来先打一行报错的钩子，
+        // 它不注册任何游戏内容，而 journeymap 那种冒充件正是这个形态。除此之外一律算实质化。
+        boolean onlyPreLaunch = keys.size() == 1 && keys.contains("preLaunch");
+        boolean landed = !live.isEmpty() || !mixinPresent.isEmpty() || !adaptersPresent.isEmpty()
+                || accessWidenerPresent || bundle;
+        boolean substantiated = landed || !onlyPreLaunch;
         return new Claim(
                 Format.FABRIC,
                 FABRIC_DESCRIPTOR,
@@ -325,6 +399,54 @@ public final class LoaderClaims {
                 substantiated,
                 String.join("，", evidence),
                 List.copyOf(live));
+    }
+
+    /**
+     * 描述符声明的 mixin 配置文件条目：{@code mixins} 既可以是字符串也可以是字符串数组。
+     *
+     * <p>只取制品里真实存在的配置文件——声明了却不带是制品缺陷，由转换器自己的缺口记，
+     * 这里不重复判定。
+     */
+    private static List<String> mixinConfigEntries(JsonNode root, SourceJar jar) {
+        List<String> entries = new ArrayList<>();
+        JsonNode declared = root.path("mixins");
+        List<String> names = new ArrayList<>();
+        if (declared.isTextual()) {
+            names.add(declared.asText());
+        } else if (declared.isArray()) {
+            for (JsonNode item : declared) {
+                if (item.isTextual()) {
+                    names.add(item.asText());
+                } else if (item.isObject() && item.path("config").isTextual()) {
+                    names.add(item.path("config").asText());
+                }
+            }
+        }
+        for (String name : names) {
+            if (jar.has(name)) {
+                entries.add(name);
+            }
+        }
+        return entries;
+    }
+
+    /** 一份 mixin 配置里列出的混合类（内部名 + .class），{@code mixins}/{@code client}/{@code server} 三个键。 */
+    private static Set<String> mixinClassesOf(SourceJar jar, String configEntry) throws IOException {
+        Set<String> classes = new TreeSet<>();
+        JsonNode config = JSON.readTree(jar.requireEntry(configEntry));
+        String packageName = config.path("package").asText("");
+        for (String key : List.of("mixins", "client", "server")) {
+            JsonNode list = config.path(key);
+            if (!list.isArray()) {
+                continue;
+            }
+            for (JsonNode item : list) {
+                if (item.isTextual()) {
+                    classes.add((packageName.isEmpty() ? "" : packageName + ".") + item.asText().replace('.', '/') + ".class");
+                }
+            }
+        }
+        return classes;
     }
 
     /** 嵌套 jar 里有没有自己的 {@code fabric.mod.json}：打包型制品（Fabric API 这一类）的判据。 */
@@ -408,8 +530,12 @@ public final class LoaderClaims {
         List<String> evidence = new ArrayList<>();
         evidence.add(id.map(value -> "[[mods]] 声明 modId=" + value).orElse("没有可读的 [[mods]] modId"));
         evidence.add(annotated.isEmpty() ? "制品里没有 @Mod 类" : "制品里有 " + annotated.size() + " 个 @Mod 类");
+        // Forge 侧的实质化对象不止 @Mod：主类可以由 mods.toml 声明、实现放在别的类里，
+        // 也可以在 META-INF/services 里声明服务实现。把「没有 @Mod 类」判成「没被实质化」会把
+        // 这类正常形态拒成 MOD_METADATA_MISSING，正确的结论是转换器自己的 FORGE_ENTRYPOINT_ABSENT。
+        // 所以这里的判据是「描述符真的声明了 modId」，@Mod 只在证据里出现。
         return new Claim(
-                format, descriptor, id.orElse(""), id.isPresent() && !annotated.isEmpty(),
+                format, descriptor, id.orElse(""), id.isPresent(),
                 String.join("，", evidence), List.of());
     }
 

@@ -336,11 +336,14 @@ public final class NeoForgeConverter {
                                 "存在 " + split.blocked().size() + " 条既没有已登记的缺口码、也无法承载的声明，按 CLS-006 拒绝加载",
                                 split.blocked().stream()
                                         .map(item -> new dev.unimute.failure.RefusalDetails.Item(
-                                                "UNMAPPED_DECLARATIONS", item.declaration(), item.pointer(), item.reason()))
+                                                "UNMAPPED_DECLARATIONS", item.declaration(),
+                                                item.declaration() + " @ " + item.pointer(),
+                                                item.reason()))
                                         .toList()));
                 return new Outcome.Refused(refusal, Optional.of(audit));
             }
-            return new Outcome.Converted(assemble(identity, entrypoint.entrypoint(), entrypoint.side(), List.of()), split.gaps());
+            return new Outcome.Converted(
+                    assemble(identity, entrypoint.entrypoint(), entrypoint.side(), unmapped), split.gaps());
         }
 
 
@@ -997,7 +1000,9 @@ public final class NeoForgeConverter {
                     List.copyOf(targets),
                     new UmIr.Origin(SOURCE_LOADER, jar.qualify(classEntry), pointer),
                     declared.optional(),
-                    enrichment.shadowMembers()));
+                    activeRefMap.renameMembersExact(
+                            classEntry.substring(0, classEntry.length() - ".class".length()),
+                            enrichment.shadowMembers())));
         }
 
         /**

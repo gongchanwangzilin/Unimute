@@ -33,6 +33,10 @@ public final class FabricConverter {
     public static final String METADATA_SPEC = "fabric.mod.json (schemaVersion=1)";
 
     private static final String MOD_JSON_ENTRY = "fabric.mod.json";
+
+    /** {@code provides} 里的 id 与 modId 同一套规则：小写字母、数字、下划线、连字符，2–64 位。 */
+    private static final java.util.regex.Pattern PROVIDED_ID =
+            java.util.regex.Pattern.compile("^[a-z0-9_-]{2,64}$");
     private static final String MIXIN_SPEC = "Mixin 配置规范 (v1 支持子集)";
 
     /** 入口点键 → 我们在 IR 中定义的插槽契约。 */
@@ -231,6 +235,7 @@ public final class FabricConverter {
         private final List<UmIr.Dependency> dependencies = new ArrayList<>();
         private final List<UmIr.UnmappedDeclaration> unmapped = new ArrayList<>();
         private final List<UmIr.AccessWidener> accessWideners = new ArrayList<>();
+        private final List<UmIr.Provided> provides = new ArrayList<>();
         private UmIr.Side side = UmIr.Side.BOTH;
 
         Session(SourceJar jar) throws IOException {
@@ -261,6 +266,10 @@ public final class FabricConverter {
             // 内层 jar 自己的 fabric.mod.json / mixin / 入口点一条都没进转换——所以这里既不拒绝也不静默：
             // 逐个内层容器记一条 NESTED_JAR_UNSUPPORTED 缺口，制品能不能过由台账说话。
             known.add("jars");
+            // provides 是**生效字段**，不是未映射键：fabric-api 就是靠 provides["fabric"] 给整个生态供货的。
+            // 把它记成缺口会把我们自己的债记到模组头上（假缺口），而且下游永远看不到供货关系。
+            known.add("provides");
+            convertProvides();
             recordNestedJars();
             // accessWidener 是生效声明：读到就解析并填 Identity.accessWideners，不是未映射键。
             known.add("accessWidener");
@@ -286,11 +295,68 @@ public final class FabricConverter {
                                 "存在 " + blockedEvidence + " 既没有已登记的缺口码、也无法承载的声明，按 CLS-006 拒绝加载",
                                 split.blocked().stream()
                                         .map(item -> new dev.unimute.failure.RefusalDetails.Item(
-                                                "UNMAPPED_DECLARATIONS", item.declaration(), item.pointer(), item.reason()))
+                                                "UNMAPPED_DECLARATIONS", item.declaration(),
+                                                item.declaration() + " @ " + item.pointer(),
+                                                item.reason()))
                                         .toList()));
                 return new Outcome.Refused(refusal, Optional.of(audit));
             }
-            return new Outcome.Converted(assemble(List.of()), split.gaps());
+            return new Outcome.Converted(assemble(unmapped), split.gaps());
+        }
+
+        /**
+         * {@code fabric.mod.json} 的 {@code provides}：别名供货声明。
+         *
+         * <p>三条判据（主 2026-11-29）：① 它是生效字段，不许记成缺口；② 非法 id 不许静默丢掉，
+         * 按模组元数据畸形拒绝并给出原始字符串；③ 声明自己的 id 属于自依赖，按环依赖口径拒绝，
+         * 不在转换层私自吞掉。
+         */
+        private void convertProvides() {
+            com.fasterxml.jackson.databind.JsonNode declared = root.get("provides");
+            List<com.fasterxml.jackson.databind.JsonNode> items = new ArrayList<>();
+            java.util.Optional.ofNullable(declared)
+                    .filter(node -> !node.isNull())
+                    .filter(com.fasterxml.jackson.databind.JsonNode::isArray)
+                    .ifPresent(node -> node.forEach(items::add));
+            java.util.Optional.ofNullable(declared)
+                    .filter(node -> !node.isNull())
+                    .filter(node -> !node.isArray())
+                    .ifPresent(node -> {
+                refuseModDefect(
+                        "fabric.mod.json 的 provides 必须是字符串数组，实际是 " + node.getNodeType(),
+                        List.of(MOD_JSON_ENTRY + "#/provides"),
+                        "MOD_METADATA_INVALID");
+                    });
+            String ownId = textual("id").orElse("");
+            List<String> seen = new ArrayList<>();
+            for (com.fasterxml.jackson.databind.JsonNode item : items) {
+                if (!item.isTextual()) {
+                    refuseModDefect(
+                            "fabric.mod.json 的 provides 里有一项不是字符串（" + item.getNodeType() + "）",
+                            List.of(MOD_JSON_ENTRY + "#/provides"),
+                            "MOD_METADATA_INVALID");
+                }
+                String id = item.asText();
+                if (!PROVIDED_ID.matcher(id).matches()) {
+                    refuseModDefect(
+                            "fabric.mod.json 的 provides 声明了非法 modId \"" + id + "\"："
+                                    + "Fabric 的 modId 只允许小写字母、数字、下划线与连字符，长度 2–64",
+                            List.of(MOD_JSON_ENTRY + "#/provides"),
+                            "MOD_METADATA_INVALID");
+                }
+                if (id.equals(ownId)) {
+                    refuseModDefect(
+                            "fabric.mod.json 的 provides 声明了自己的 id \"" + id
+                                    + "\"：自供货等于自依赖，按 DEPENDENCY_CYCLE 的口径拒绝，不静默丢弃",
+                            List.of(MOD_JSON_ENTRY + "#/provides"),
+                            "MOD_METADATA_INVALID");
+                }
+                if (seen.contains(id)) {
+                    continue;
+                }
+                seen.add(id);
+                provides.add(new UmIr.Provided(id, new UmIr.Origin(SOURCE_LOADER, MOD_JSON_ENTRY, "#/provides/" + id)));
+            }
         }
 
         /** 目标版本闸门：对不上立刻拒绝，判不了记一条缺口（缺口是债，不是通过）。 */
@@ -513,6 +579,15 @@ public final class FabricConverter {
                     entry,
                     new UmIr.Origin(SOURCE_LOADER, jar.qualify(entry), entry + "#declarations"),
                     ok.declarations()));
+            if (!ok.namespace().isEmpty() && !ok.namespace().equals("intermediary")) {
+                // 命名空间不是 intermediary：宿主索引按 intermediary 建，这份 AW 的目标名在索引里不存在。
+                // 记成未承载声明（同一条也进缺口台账），而不是当成已经承载——那是把「应用不上」说成「应用了」。
+                unmapped.add(new UmIr.UnmappedDeclaration(
+                        "accessWidener.namespace=" + ok.namespace(),
+                        entry + "#namespace",
+                        "访问放宽的命名空间是 \"" + ok.namespace() + "\"，而宿主索引是 intermediary："
+                                + "该文件里的目标名在本加载器的索引里不存在，访问放宽无法应用"));
+            }
             for (String unsupported : ok.unsupportedLines()) {
                 unmapped.add(new UmIr.UnmappedDeclaration(
                         "accessWidener",
@@ -574,16 +649,7 @@ public final class FabricConverter {
         private void addEntrypoint(String key, int index, SlotContract contract, String className) {
             String pointer = "/entrypoints/" + key + "/" + index;
             if (className.contains("::")) {
-                String[] parts = className.split("::", -1);
-                String declaringClass = parts[0];
-                String methodName = parts.length > 1 ? parts[1] : "";
-                refuseModDefect(
-                        "入口点 " + className + " 是 Fabric 的「类::方法」引用形式：引用点 " + declaringClass
-                                + (methodName.isEmpty() ? "" : " 的 " + methodName)
-                                + " 需要单独的方法引用插槽（静态/实例、描述符），UMIR v1 的入口点只有"
-                                + "「实现某个初始化接口」这一种形态，没有等价表达",
-                        List.of(MOD_JSON_ENTRY + "#" + pointer),
-                        dev.unimute.failure.Refusals.ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED);
+                addMethodReferenceEntrypoint(key, index, contract, className, pointer);
                 return;
             }
             String classEntry = className.replace('.', '/') + ".class";
@@ -900,6 +966,98 @@ public final class FabricConverter {
             }
         }
 
+        /**
+         * Fabric 的「类::静态方法」入口点（规范里的合法形态，architectury 与 fabric-api 的
+         * {@code fabric-containers-v0} 都在用）。
+         *
+         * <p>IR 早就有这个位置（{@code Entrypoint.methodReference(MethodReferenceKind, descriptor)}），
+         * 缺的一直是<b>描述符</b>：{@code Class::method} 只给类名与方法名，{@code ()V} 这类描述符必须
+         * 打开目标类的字节码读一次方法签名。所以这里的判据是「读得到才算，读不到就说为什么」：
+         *
+         * <ul>
+         *   <li>目标类必须在制品里（入口点指向模组自己的类，指向别处没有意义）；</li>
+         *   <li>必须存在<b>同名静态方法</b>；同名非静态方法不算——宿主只能静态直调；</li>
+         *   <li>同名静态方法多于一个时按插槽契约的描述符挑；挑不出来就拒绝并列出所有候选描述符，
+         *       不许猜一个（猜错了就是注入到别的方法上）。</li>
+         * </ul>
+         */
+        private void addMethodReferenceEntrypoint(
+                String key, int index, SlotContract contract, String reference, String pointer) {
+            int separator = reference.indexOf("::");
+            String declaringClass = reference.substring(0, separator).trim();
+            String methodName = reference.substring(separator + 2).trim();
+            if (declaringClass.isEmpty() || methodName.isEmpty()) {
+                refuseModDefect(
+                        "入口点 " + reference + " 的「类::方法」引用有一侧是空的：左边是类、右边是静态方法名，"
+                                + "缺任何一侧都无法定位入口点",
+                        List.of(MOD_JSON_ENTRY + "#" + pointer),
+                        dev.unimute.failure.Refusals.ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED);
+                return;
+            }
+            String classEntry = declaringClass.replace('.', '/') + ".class";
+            if (!jar.has(classEntry)) {
+                refuseModDefect(
+                        "入口点 " + reference + " 引用的类 " + declaringClass + " 不在制品里（" + classEntry + "）："
+                                + "方法引用只能指向本制品自己的类",
+                        List.of(MOD_JSON_ENTRY + "#" + pointer, classEntry),
+                        dev.unimute.failure.Refusals.ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED);
+                return;
+            }
+            List<String> staticDescriptors = staticMethodDescriptors(classEntry, methodName);
+            if (staticDescriptors.isEmpty()) {
+                refuseModDefect(
+                        "入口点 " + reference + " 在 " + declaringClass + " 里找不到名为 " + methodName
+                                + " 的静态方法：宿主按静态方法直调，同名但非静态的方法不算",
+                        List.of(MOD_JSON_ENTRY + "#" + pointer, classEntry + "#" + methodName),
+                        dev.unimute.failure.Refusals.ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED);
+                return;
+            }
+            String descriptor = staticDescriptors.contains(contract.descriptor())
+                    ? contract.descriptor()
+                    : staticDescriptors.get(0);
+            if (staticDescriptors.size() > 1 && !staticDescriptors.contains(contract.descriptor())) {
+                refuseModDefect(
+                        "入口点 " + reference + " 的同名静态方法有 " + staticDescriptors.size() + " 个（"
+                                + staticDescriptors + "），没有一个匹配插槽 " + key + " 要求的 "
+                                + contract.descriptor() + "：多个候选时不许猜",
+                        List.of(MOD_JSON_ENTRY + "#" + pointer, classEntry + "#" + methodName),
+                        dev.unimute.failure.Refusals.ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED);
+                return;
+            }
+            entrypoints.add(new UmIr.Entrypoint(
+                    contract.slot(),
+                    declaringClass,
+                    methodName,
+                    descriptor,
+                    null,
+                    classEntry,
+                    new UmIr.Origin(SOURCE_LOADER, jar.qualify(MOD_JSON_ENTRY), pointer),
+                    new UmIr.MethodReference(UmIr.MethodReferenceKind.STATIC, descriptor)));
+        }
+
+        /** 一个类里某个名字的全部静态方法描述符（按描述符排序，结果与字节码顺序无关）。 */
+        private List<String> staticMethodDescriptors(String classEntry, String methodName) {
+            java.util.Set<String> found = new java.util.TreeSet<>();
+            new org.objectweb.asm.ClassReader(jar.requireEntry(classEntry))
+                    .accept(
+                            new org.objectweb.asm.ClassVisitor(org.objectweb.asm.Opcodes.ASM9) {
+                                @Override
+                                public org.objectweb.asm.MethodVisitor visitMethod(
+                                        int access, String name, String descriptor, String signature,
+                                        String[] exceptions) {
+                                    if ((access & org.objectweb.asm.Opcodes.ACC_STATIC) != 0
+                                            && name.equals(methodName)) {
+                                        found.add(descriptor);
+                                    }
+                                    return null;
+                                }
+                            },
+                            org.objectweb.asm.ClassReader.SKIP_CODE
+                                    | org.objectweb.asm.ClassReader.SKIP_DEBUG
+                                    | org.objectweb.asm.ClassReader.SKIP_FRAMES);
+            return List.copyOf(found);
+        }
+
         private void rejectUnsupportedMixinKeys(com.fasterxml.jackson.databind.JsonNode config, String configEntry) {
             for (String key : new TreeMap<>(asMap(config)).keySet()) {
                 if (MIXIN_CONFIG_SUPPORTED_KEYS.contains(key) || MIXIN_CONFIG_IGNORED_KEYS.contains(key)) {
@@ -1066,7 +1224,11 @@ public final class FabricConverter {
                     List.copyOf(targets),
                     new UmIr.Origin(SOURCE_LOADER, jar.qualify(classEntry), pointer),
                     declared.optional(),
-                    enrichment.shadowMembers()));
+                    // @Shadow 声明的成员名同样写在源码命名空间里：不贴映射，合入阶段会拿原名去宿主索引里找，
+                    // 找不到就报 MERGE_SHADOW_MEMBER_ABSENT——看起来像「成员不存在」，其实是我们没换名。
+                    activeRefMap.renameMembersExact(
+                            classEntry.substring(0, classEntry.length() - ".class".length()),
+                            enrichment.shadowMembers())));
         }
 
         /**
@@ -1133,6 +1295,7 @@ public final class FabricConverter {
                             textual("id").orElseThrow(),
                             textual("version").orElseThrow(),
                             textual("name").orElse(null),
+                            List.copyOf(provides),
                             List.copyOf(accessWideners),
                             List.of()),
                     List.copyOf(sortedEntrypoints),

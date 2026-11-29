@@ -2,6 +2,7 @@ package dev.unimute.convert;
 
 import dev.unimute.failure.CapabilityGap;
 import dev.unimute.failure.CapabilityGapCodes;
+import dev.unimute.failure.LoadReport;
 import dev.unimute.ir.UmIr;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -54,12 +55,17 @@ public final class GapLedger {
      *
      * @param gaps    可降级承载的缺口（码已登记），按（码，声明，位置）排序
      * @param blocked 还挂不上已登记码的未承载声明，按（声明，位置）排序；非空即仍然硬拒绝
+     * @param notes   制品<b>没有声明</b>、由我们记下的观察（如未声明 minecraft 版本）：既不是承载，
+     *                也不是我们丢掉的声明，因此不进对账分母、不计入 gaps。它仍然留在
+     *                {@code unmappedDeclarations} 里，{@code --dump-unmapped} 读得到
      */
-    public record Split(List<CapabilityGap> gaps, List<UmIr.UnmappedDeclaration> blocked) {
+    public record Split(
+            List<CapabilityGap> gaps, List<UmIr.UnmappedDeclaration> blocked, List<UmIr.UnmappedDeclaration> notes) {
 
         public Split {
             gaps = List.copyOf(gaps);
             blocked = List.copyOf(blocked);
+            notes = List.copyOf(notes);
         }
     }
 
@@ -73,7 +79,14 @@ public final class GapLedger {
     public static Split split(List<UmIr.UnmappedDeclaration> unmapped) {
         List<CapabilityGap> gaps = new ArrayList<>();
         List<UmIr.UnmappedDeclaration> blocked = new ArrayList<>();
+        List<UmIr.UnmappedDeclaration> notes = new ArrayList<>();
         for (UmIr.UnmappedDeclaration item : unmapped) {
+            if (isObservation(item.declaration())) {
+                // 「制品没声明」不是「我们丢了声明」：记成缺口会让每一件正常模组都变成有债，
+                // 而那是假缺口。它留在 unmappedDeclarations 里供 --dump-unmapped 与启动摘要读。
+                notes.add(item);
+                continue;
+            }
             String code = codeOf(item.declaration());
             if (code == null) {
                 blocked.add(item);
@@ -87,13 +100,25 @@ public final class GapLedger {
                 .thenComparing(CapabilityGap::location));
         blocked.sort(Comparator.comparing(UmIr.UnmappedDeclaration::declaration)
                 .thenComparing(UmIr.UnmappedDeclaration::pointer));
-        return new Split(gaps, blocked);
+        notes.sort(Comparator.comparing(UmIr.UnmappedDeclaration::declaration)
+                .thenComparing(UmIr.UnmappedDeclaration::pointer));
+        return new Split(gaps, blocked, notes);
     }
 
     /**
      * 声明名 → 已登记的能力缺口码；没有已登记的码就返回 {@code null}（继续硬拒绝，不编码）。
      */
     private static String codeOf(String declaration) {
+        // 计数要求：UMIR v1 的 required 只有布尔槽位，defaultRequire≥2 的「至少注入 N 次」无等价表达。
+        // 这不是「我们忽略了一个元数据键」，是把一条有行为语义的注入约束丢掉，所以硬拒绝而不是进台账。
+        if (declaration.startsWith("mixinConfig.injectors.defaultRequire=")) {
+            return null;
+        }
+        // 访问放宽的命名空间不是 intermediary：宿主索引按 intermediary 建，这份文件里的目标名
+        // 在索引里一条都不存在，整份放宽都应用不上——拒绝而不是降级，降级等于让模组静默少功能。
+        if (declaration.startsWith("accessWidener.namespace=")) {
+            return null;
+        }
         if (declaration.equals("injection-selector-without-descriptor")) {
             return CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_MALFORMED.code();
         }
@@ -140,6 +165,17 @@ public final class GapLedger {
     }
 
     /**
+     * 「制品没有声明」这一类观察：不是承载，也不是我们丢掉的声明。
+     *
+     * <p>{@code mc-version-undeclared} 是唯一的成员：制品没写 {@code depends.minecraft}，
+     * 我们无从核对目标版本，但没有任何一条声明因为我们的能力不足被丢下。把它记成缺口会让
+     * 「一切正常的模组」在通过率里变成有债，那正是"假缺口比真缺口更贵"说的那种账。
+     */
+    private static boolean isObservation(String declaration) {
+        return declaration.equals("mc-version-undeclared");
+    }
+
+    /**
      * 我们没解释、但对运行没有否决权的元数据键：自由元数据段、虚拟 id 声明、第三方入口点命名空间、
      * Mixin 注入器选项。这些是「我们没做到」，不是制品写错，进台账降级而不是拒绝整件。
      *
@@ -148,7 +184,7 @@ public final class GapLedger {
      */
     private static boolean isUnmappedMetadataKey(String declaration) {
         return declaration.equals("custom")
-                || declaration.equals("provides")
+
                 || declaration.startsWith("entrypoints.")
                 || declaration.startsWith("mixinConfig.injectors")
                 || declaration.startsWith("mixinConfig.overwrites")
@@ -170,6 +206,36 @@ public final class GapLedger {
         KNOWN,
         /** 有 Mixin plugin：运行时注入集合可能与静态计划不同。 */
         UNKNOWN
+    }
+
+    /**
+     * 把缺口台账装配成 {@link LoadReport} 的明细：<b>一条缺口一行，不聚合</b>。
+     *
+     * <p>玩家要看到的是「少了哪个功能」，不是「有 7 条缺口」。所以每条缺口单独一个
+     * {@link LoadReport.Detail}：subject 是可读的声明与位置，code 是已登记的缺口码，
+     * detail 写清「这条为什么没承载」。码为空在按码聚合时会落进「其它」等于消失，因此这里
+     * 交给 {@link CapabilityGap} 的构造前置条件（未登记码根本进不了台账）。
+     *
+     * <p>「部分承载」这一态目前拿不到：{@link CapabilityGap} 没有承载比例字段，台账里的每一条都是
+     * 未被承载的声明。要区分「部分承载」得先给 `failure/**` 的 CapabilityGap 加字段（归主），
+     * 在那之前不许用 {@code UNKNOWN} 假装区分——{@code UNKNOWN} 的含义是「我们没算」。
+     */
+    public static List<LoadReport.Detail> reportDetails(List<CapabilityGap> gaps) {
+        List<LoadReport.Detail> details = new ArrayList<>();
+        for (CapabilityGap gap : gaps) {
+            details.add(new LoadReport.Detail(
+                    LoadReport.Kind.GAP,
+                    subjectOf(gap),
+                    LoadReport.StepStatus.GAP,
+                    gap.code(),
+                    gap.reason() + "（声明: " + gap.declaration() + " @ " + gap.location() + "）"));
+        }
+        return List.copyOf(details);
+    }
+
+    /** 明细的 subject：声明 + 位置，让玩家与报表都能定位到具体那一行。 */
+    private static String subjectOf(CapabilityGap gap) {
+        return gap.declaration() + " @ " + gap.location();
     }
 
     /** 按缺口台账判定注入能力：出现 plugin 缺口即 UNKNOWN，其余一律 KNOWN。 */

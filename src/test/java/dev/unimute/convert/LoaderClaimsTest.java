@@ -147,6 +147,34 @@ class LoaderClaimsTest {
     }
 
     @Test
+    void libraryWithoutEntrypointsIsSubstantiatedByItsLanguageAdapter(@TempDir Path directory)
+            throws Exception {
+        // fabric-language-kotlin 实测形态：一条 entrypoint 都不声明，实质化对象是语言适配器类。
+        Path jar = jarWith(
+                directory,
+                Map.of(
+                        "fabric.mod.json",
+                        """
+                        {
+                          "schemaVersion": 1,
+                          "id": "fabric-language-kotlin",
+                          "version": "1.14.2",
+                          "languageAdapters": { "kotlin": "com.example.KotlinAdapter" }
+                        }
+                        """
+                                .getBytes(StandardCharsets.UTF_8),
+                        "com/example/KotlinAdapter.class",
+                        implementing("com/example/KotlinAdapter")));
+
+        LoaderClaims.Chosen chosen =
+                assertInstanceOf(LoaderClaims.Chosen.class, LoaderClaims.select(SourceJar.open(jar)));
+        assertEquals(LoaderClaims.Format.FABRIC, chosen.format());
+        String evidence = chosen.claims().get(0).evidence();
+        assertTrue(evidence.contains("languageAdapters 1/1"), () -> "证据要写清哪一类落地: " + evidence);
+        assertTrue(evidence.contains("entrypoints 未声明"), () -> "证据要写清哪一类没声明: " + evidence);
+    }
+
+    @Test
     void neoforgeDescriptorIsReadAsItsOwnFormat(@TempDir Path directory) throws Exception {
         Path jar = jarWith(
                 directory,

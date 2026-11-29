@@ -153,6 +153,34 @@ public final class RefMap {
         return mapped == null ? targetClass : mapped;
     }
 
+    /**
+     * 按 refmap 精确改名一个成员键（{@code name+descriptor}）。
+     *
+     * <p>只认<b>键的逐字命中</b>：同名不同描述符是两个成员，按名字兜底会把引用悄悄指向另一格。
+     * 没命中就返回空，调用方保留原文——查不到就是查不到，不许猜。
+     *
+     * @param mixinClassInternalName 混合类的内部名（refmap 的键就是它）
+     * @param member                 {@code name+descriptor}，与 refmap 的键同形
+     */
+    public java.util.Optional<String> renameMemberExact(String mixinClassInternalName, String member) {
+        Entry entry = byMixinClass.getOrDefault(mixinClassInternalName, Map.of()).get(member);
+        return entry == null ? java.util.Optional.empty() : java.util.Optional.of(entry.member());
+    }
+
+    /**
+     * 批量按精确成员键改名，命中就换成运行命名空间的名字，没命中保留原文。
+     *
+     * <p>输出仍按字典序去重（UMIR 的 {@code shadowMembers} 是排序集合）：两条原始键可能落到同一个
+     * 映射后成员，重复项会让合入阶段算两遍。
+     */
+    public List<String> renameMembersExact(String mixinClassInternalName, List<String> members) {
+        java.util.TreeSet<String> renamed = new java.util.TreeSet<>();
+        for (String member : members) {
+            renamed.add(renameMemberExact(mixinClassInternalName, member).orElse(member));
+        }
+        return List.copyOf(renamed);
+    }
+
     /** 有没有任何类级映射条目：报表要能区分「refmap 只有成员映射」与「带了类映射」。 */
     public boolean hasClassRenames() {
         return !classRenames.isEmpty();

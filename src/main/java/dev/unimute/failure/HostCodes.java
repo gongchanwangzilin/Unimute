@@ -67,18 +67,6 @@ public final class HostCodes {
     /** 详情文字超过可用行数，被截断。玩家看到的是：理由没写完。 */
     public static final String UI_MODS_DETAIL_OVERFLOW = "UI_MODS_DETAIL_OVERFLOW";
 
-    /** 一次性通知页显示出来了（正面事件，登记是为了让报表能数「通知过几次」）。 */
-    public static final String UI_NOTICE_SHOWN = "UI_NOTICE_SHOWN";
-
-    /** 通知页该出没出（前置条件不满足或宿主拒绝）。 */
-    public static final String UI_NOTICE_SKIPPED = "UI_NOTICE_SKIPPED";
-
-    /** 递交通知页时失败（建屏抛了）。 */
-    public static final String UI_NOTICE_OFFER_FAILED = "UI_NOTICE_OFFER_FAILED";
-
-    /** 玩家确认了通知页（正面事件）。 */
-    public static final String UI_NOTICE_ACKNOWLEDGED = "UI_NOTICE_ACKNOWLEDGED";
-
     private static final Map<String, String[]> REGISTRY = registry();
 
     private HostCodes() {}
@@ -95,10 +83,6 @@ public final class HostCodes {
         table.put(UI_MODS_FIELD_UNKNOWN, new String[] {"报告未携带身份三栏", "报表缺口（我方债）"});
         table.put(UI_MODS_SEARCH_UNSUPPORTED, new String[] {"模组屏搜索未实现", "能力缺口（我方债）"});
         table.put(UI_MODS_DETAIL_OVERFLOW, new String[] {"详情被截断", "显示限制（我方债）"});
-        table.put(UI_NOTICE_SHOWN, new String[] {"通知页已显示", "记账事件（正面）"});
-        table.put(UI_NOTICE_SKIPPED, new String[] {"通知页没出", "我方降级"});
-        table.put(UI_NOTICE_OFFER_FAILED, new String[] {"递交通知页失败", "我方缺陷"});
-        table.put(UI_NOTICE_ACKNOWLEDGED, new String[] {"玩家确认了通知页", "记账事件（正面）"});
         return Map.copyOf(table);
     }
 

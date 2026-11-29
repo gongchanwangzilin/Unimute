@@ -208,7 +208,19 @@ public final class MixinMerge {
             }
             fieldNames.put(key, emitted);
         }
-        for (String key : closure.shadows()) {
+        // 核对的是**该 Mixin 声明的每一条 @Shadow**，不只是处理器链路里引用到的那几条。
+        // 上游在预处理阶段就逐条核对声明，缺了就抛 InvalidMixinException；我们此前只查被引用到的，
+        // 于是「声明了但没人用」的 @Shadow 被静默接受，然后模组在别处炸成 NoSuchFieldError——
+        // 那时候归因会指向我们。宽在这一处不是宽容，是制造后置崩溃。
+        Set<String> declaredShadows = new TreeSet<>(closure.shadows());
+        for (MemberScan source : tree.scans()) {
+            for (Map.Entry<String, Member> declared : source.members().entrySet()) {
+                if (declared.getValue().shadow()) {
+                    declaredShadows.add(declared.getKey());
+                }
+            }
+        }
+        for (String key : declaredShadows) {
             if (host.members().containsKey(key)) {
                 continue;
             }

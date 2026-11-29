@@ -316,11 +316,17 @@ public final class CapabilityGapCodes {
          */
         SELECTOR_DESCRIPTOR_UNDECLARED_AT_KIND,
         /**
-         * 注入计划在多候选仲裁那一步定不下来：候选集合非空，但没有任何一条能被判为唯一。
+         * 计划进仲裁时**描述符仍然是空的**：说明 L3 的回填那一步没跑完。
          *
-         * <p>这是「我们做了选择」与「我们没做选择」之间的第三种结局，必须自己出码：静默取第一个候选
-         * （上游 {@code MixinInfo} 的宽松路径）会让玩家少功能而我们日志里什么都没有；静默拒绝则把
-         * 模组的合法声明当成缺陷。归我方债，默认带着缺口继续加载，{@code --strict} 才中止。
+         * <p>它记的是**我们自己流水线漏了一节**，不是模组写错了：模组在 {@code @At} 上少写描述符由
+         * {@link #SELECTOR_DESCRIPTOR_UNDECLARED_AT_ARG} / {@link #SELECTOR_DESCRIPTOR_UNDECLARED_AT_KIND}
+         * 记，L3 认得出该回填成什么之后就一定会有值；走到仲裁还空着，只可能是回填没发生。
+         * 产出点唯一：仲裁入口的前置检查。
+         *
+         * <p>「候选非空但选不出唯一」是另一件事，归台账码 {@code LedgerCodes.INJECT_TARGET_AMBIGUOUS}，
+         * 不进本表：那是模组声明形态带来的歧义，默认继续并留痕。两种证据长在不同地方（一处在我们
+         * 自己的流水线上，一处在模组成员表里），一个码聚合两种证据，报表就再也分不清
+         * 「我们欠多少」与「模组歧义多少」。
          */
         INJECT_PLAN_UNRESOLVED_AT_ARBITRATION;
 

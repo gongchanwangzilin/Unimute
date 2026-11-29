@@ -1,18 +1,22 @@
 {
+  "recordType": "REMOVAL",
+  "recordId": "REM-1901",
   "round": 19,
-  "reason": "L5 da965adb 删掉五个源码解析器，连带删除三条解析器测试（产品路径已改走类文件扫描，AST 解析器成死码）",
   "removed": [
     {
       "path": "src/test/java/dev/unimute/adapt/client/ClientAdapterTest.java",
-      "sha256": "7499d9e1624b6e892bcb2bc6a896d9eec4a6c322c3e8b32f0e880593913b5e27"
+      "sha256": "7499d9e1624b6e892bcb2bc6a896d9eec4a6c322c3e8b32f0e880593913b5e27",
+      "reason": "L5 da965adb 删掉五个源码解析器，连带删除三条解析器测试（产品路径已改走类文件扫描，AST 解析器成死码）；随产品路径改走类文件扫描而删除的解析器测试；被测解析器已成死码，删除不减覆盖"
     },
     {
       "path": "src/test/java/dev/unimute/adapt/event/EventSubscriptionParserTest.java",
-      "sha256": "9ee76f5b997c72974aece1eda3bc32eb1e831810417e22af813e7e4e4e0f40e8"
+      "sha256": "9ee76f5b997c72974aece1eda3bc32eb1e831810417e22af813e7e4e4e0f40e8",
+      "reason": "L5 da965adb 删掉五个源码解析器，连带删除三条解析器测试（产品路径已改走类文件扫描，AST 解析器成死码）；随产品路径改走类文件扫描而删除的解析器测试；被测解析器已成死码，删除不减覆盖"
     },
     {
       "path": "src/test/java/dev/unimute/adapt/registry/RegistryCallParserTest.java",
-      "sha256": "ffbb4f56374c191365758a6bee30b74ee949289f96120eb98883abc349608942"
+      "sha256": "ffbb4f56374c191365758a6bee30b74ee949289f96120eb98883abc349608942",
+      "reason": "L5 da965adb 删掉五个源码解析器，连带删除三条解析器测试（产品路径已改走类文件扫描，AST 解析器成死码）；随产品路径改走类文件扫描而删除的解析器测试；被测解析器已成死码，删除不减覆盖"
     }
   ]
 }

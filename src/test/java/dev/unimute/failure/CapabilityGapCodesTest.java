@@ -107,7 +107,10 @@ class CapabilityGapCodesTest {
     /** 启动阶段缺口码族：模组声明了某个生命周期阶段，而我们整段都没有。 */
     private static final Set<String> LAUNCH_SIDE_GAPS = Set.of("LAUNCH_PLUGIN_UNSUPPORTED");
     /**
-     * 选择器描述符缺失（L3 解析器）与多候选仲裁判不了（L4）的三个码。
+     * 选择器描述符缺失（L3 解析器）与仲裁入口处描述符仍空（我方回填漏了一节，L4 前置检查）的三个码。
+     *
+     * <p>「多候选选不出唯一」不在这里：它是台账码 {@code LedgerCodes.INJECT_TARGET_AMBIGUOUS}，
+     * 不进缺口桶、不进判决——歧义来自模组的声明形态，不是我们欠的债。
      *
      * <p>单独成一家族而不是塞进 {@code INJECT_LAYER_GAPS}：那一栏的语义是「合法 Mixin 语义、我们不承载」，
      * 这三条说的是「我们判不了这一个是哪个」，归因同属我方债，但修的地方与判据都不同。

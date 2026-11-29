@@ -41,6 +41,19 @@ public final class LedgerCodes {
     /** 覆写归位时命中多条可覆盖的父实现，无法判断打哪一条。 */
     public static final String TARGET_OVERRIDE_AMBIGUOUS = "TARGET_OVERRIDE_AMBIGUOUS";
 
+    /**
+     * 多候选选不出唯一，而且**不是**能用上游那条宽松规则处理掉的情形。
+     *
+     * <p>上游在「裸名 + 多候选 + 无描述符」时取第一条并留痕（我们记
+     * {@code MIXIN_TARGET_FIRST_CANDIDATE_CHOSEN}），那条写法**不算歧义**。只有这条规则覆盖不到的残渣
+     * 才落到本码：候选都合法、都有描述符、没有一条能被判为唯一。
+     *
+     * <p>为什么是台账码而不是缺口码：歧义来自模组的声明形态，不是我们没实现什么；它也不该进判决——
+     * 一件制品不会因为一处注入点有歧义就整件被拒。按上面的规矩，它逐条进注入台账、进启动摘要的
+     * 「本次放弃了什么」，让人知情。
+     */
+    public static final String INJECT_TARGET_AMBIGUOUS = "INJECT_TARGET_AMBIGUOUS";
+
     /** 目标类本身不在宿主里，这条计划不执行。 */
     public static final String TARGET_CLASS_ABSENT = "TARGET_CLASS_ABSENT";
 
@@ -78,6 +91,7 @@ public final class LedgerCodes {
         map.put(TARGET_MEMBER_AMBIGUOUS, "目标成员命中多条，无法判定落点");
         map.put(TARGET_MEMBER_UNRESOLVED, "目标成员在宿主里找不到");
         map.put(TARGET_OVERRIDE_AMBIGUOUS, "覆写归位命中多条父实现");
+        map.put(INJECT_TARGET_AMBIGUOUS, "多候选都合法、无一唯一，这条计划不执行");
         map.put(TARGET_CLASS_ABSENT, "目标类不在宿主里");
         map.put(TARGET_PROVIDED_BY_PLATFORM, "目标由平台提供，我们不注入");
         map.put(SKIPPED_OPTIONAL_TARGET, "可选目标缺席，按上游语义跳过");

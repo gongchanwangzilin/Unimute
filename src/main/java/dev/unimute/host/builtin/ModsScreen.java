@@ -31,6 +31,9 @@ public final class ModsScreen {
     /** 搜索框还没做：一次启动打一行，别让用户以为「找不到就是没有」。 */
     public static final String SEARCH_UNSUPPORTED = "UI_MODS_SEARCH_UNSUPPORTED";
 
+    /** 屏打不开时台账行的前缀（验收按这一整行数，别改措辞）。 */
+    static final String UNAVAILABLE_LEDGER = "unimute ui mods-screen unavailable";
+
     private static final String CLIENT = "net.minecraft.class_310";
     private static final String SCREEN = "net.minecraft.class_437";
     private static final String TEXT = "net.minecraft.class_2561";
@@ -54,17 +57,45 @@ public final class ModsScreen {
 
     /** 打开模组屏（「Mods」按钮按下的动作）。 */
     public static void open() {
-        ClassLoader host = HostLoaderHandle.get();
-        if (!searchReported) {
-            searchReported = true;
-            System.out.println(SEARCH_UNSUPPORTED + ": 模组屏这一版没有搜索框，条目按报告顺序全列出来");
+        try {
+            ClassLoader host = HostLoaderHandle.get();
+            if (!searchReported) {
+                searchReported = true;
+                System.out.println(SEARCH_UNSUPPORTED + ": 模组屏这一版没有搜索框，条目按报告顺序全列出来");
+            }
+            Object screen = ScreenSupport.instantiate(host, VIEW, "模组");
+            Object client = ScreenSupport.invoke(
+                    ScreenSupport.method(ScreenSupport.load(host, CLIENT), "method_1551"), null);
+            ScreenSupport.invoke(ScreenSupport.method(client.getClass(), "method_1507",
+                    ScreenSupport.load(host, SCREEN)), client, screen);
+            System.out.println("unimute ui mods screen opened rows=" + rows().size());
+        } catch (RuntimeException | LinkageError failed) {
+            // 玩家点一下按钮就把进程打死，是最坏的形态：他在做一件正常操作，而且崩在输入回调里
+            // （原版崩溃前还会先「保存世界」，玩家会以为自己把存档搞坏了）。
+            // 所以这条路径只许「报出来 + 保持当前屏不变」，绝不把异常放回 render/input 线程。
+            refuseOpen(failed);
         }
-        Object screen = ScreenSupport.instantiate(host, VIEW, "模组");
-        Object client = ScreenSupport.invoke(
-                ScreenSupport.method(ScreenSupport.load(host, CLIENT), "method_1551"), null);
-        ScreenSupport.invoke(ScreenSupport.method(client.getClass(), "method_1507",
-                ScreenSupport.load(host, SCREEN)), client, screen);
-        System.out.println("unimute ui mods screen opened rows=" + rows().size());
+    }
+
+    /**
+     * 打不开屏的唯一出口：一行码 + 一条缺口记录（进启动摘要的那一节），屏不变。
+     *
+     * @param failed 打不开的原因；消息里的码是我们自己打的（{@code UI_SCREEN_UNRESOLVED} 一类）
+     */
+    private static void refuseOpen(Throwable failed) {
+        String detail = String.valueOf(failed.getMessage());
+        String code = codeOf(detail);
+        dev.unimute.host.HostBridge.recordGap(code, detail);
+        System.out.println(UNAVAILABLE_LEDGER + " code=" + code + " detail=" + detail);
+    }
+
+    /** 从我们自己的异常消息里取码（消息形如 {@code 码: 人话}）；没有码形就答 {@link #SCREEN_UNRESOLVED}。 */
+    private static String codeOf(String detail) {
+        int colon = detail.indexOf(':');
+        String head = colon > 0 ? detail.substring(0, colon) : "";
+        boolean shaped = !head.isBlank() && head.length() <= 48
+                && head.chars().allMatch(value -> value == '_' || (value >= 'A' && value <= 'Z'));
+        return shaped ? head : SCREEN_UNRESOLVED;
     }
 
     // ---- 生成类调用的三个入口（每个都只是一行转发） ----

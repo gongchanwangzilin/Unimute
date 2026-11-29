@@ -36,6 +36,7 @@ class MappingProfileTest {
                 artifactNamespaces,
                 HostMemberProjection.INTERMEDIARY,
                 MappingProfile.RuntimeRemap.REQUIRED,
+                MappingProfile.ClientMappings.PRESENT,
                 sources,
                 Set.of("mojmap"),
                 List.of(MappingProfile.TIER_FORMAT),
@@ -240,7 +241,8 @@ class MappingProfileTest {
                         "26.1",
                         Map.of(),
                         HostMemberProjection.MOJMAP,
-                        MappingProfile.RuntimeRemap.DISABLED,
+                        MappingProfile.RuntimeRemap.IDENTITY,
+                        MappingProfile.ClientMappings.ABSENT,
                         Map.of(
                                 "official->intermediary",
                                 new MappingProfile.MappingSource("tiny-v2", "mappings.tiny")),
@@ -282,6 +284,7 @@ class MappingProfileTest {
                   },
                   "runtimeNamespace": "intermediary",
                   "runtimeRemap": "required",
+                  "clientMappings": "present",
                   "sources": {
                     "official->intermediary": {
                       "kind": "tiny-v2",

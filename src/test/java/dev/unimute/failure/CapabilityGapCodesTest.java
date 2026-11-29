@@ -84,7 +84,11 @@ class CapabilityGapCodesTest {
             "CLAUSE_REGISTRY_UNAVAILABLE",
             "MOD_IDENTITY_UNKNOWN",
             "UI_BRAND_TITLE_FAILED",
-            "UI_BRAND_TITLE_THREAD_UNPROVEN");
+            "UI_BRAND_TITLE_THREAD_UNPROVEN",
+            "REFMAP_DECLARED_BUT_ABSENT",
+            "MIXIN_TARGET_NAME_NOT_PROJECTED",
+            "UNIQUE_CLASS_LEVEL_UNSUPPORTED",
+            "NESTED_LIBRARY_SKIPPED");
 
     /** 转换侧缺口码族：元数据与制品形态我们还没做到的，与宿主侧缺口分开登记。 */
     private static final Set<String> SOURCE_SIDE_GAPS = Set.of(
@@ -93,7 +97,10 @@ class CapabilityGapCodesTest {
             "MULTI_MOD_ARTIFACT_UNSUPPORTED",
             // 版本区间是合法 Maven 语法，判不了是「我们没写求值器」——我方债，与「语法坏」分两码。
             "DEPENDENCY_RANGE_UNPARSEABLE",
-            "MIXIN_CONFIG_PARENT_UNSUPPORTED");
+            "MIXIN_CONFIG_PARENT_UNSUPPORTED",
+            // refmap 缺表与类级 @Unique：写法合法、我们不承载，归我方债。
+            "REFMAP_DECLARED_BUT_ABSENT",
+            "UNIQUE_CLASS_LEVEL_UNSUPPORTED");
 
     /** 宿主侧缺口码族：适配层认不出订阅点/注册形态时用，与插槽解析缺口分开登记。 */
     private static final Set<String> HOST_SIDE_GAPS = Set.of(
@@ -107,7 +114,8 @@ class CapabilityGapCodesTest {
             "CLIENT_UNMAPPED",
             "MOD_CLASS_UNRESOLVED",
             "MOD_ARTIFACT_UNRESOLVED",
-            "INJECTION_NO_PLAN");
+            "INJECTION_NO_PLAN",
+            "NESTED_LIBRARY_SKIPPED");
 
     /** 启动阶段缺口码族：模组声明了某个生命周期阶段，而我们整段都没有。 */
     private static final Set<String> LAUNCH_SIDE_GAPS = Set.of("LAUNCH_PLUGIN_UNSUPPORTED");
@@ -220,6 +228,7 @@ class CapabilityGapCodesTest {
                         "MIXIN_TARGET_WILDCARD_UNSUPPORTED",
                         "MIXIN_TARGET_SELECTOR_REGEX_UNSUPPORTED",
                         "MIXIN_TARGET_MEMBER_UNRESOLVED",
+                        "MIXIN_TARGET_NAME_NOT_PROJECTED",
                         "MIXIN_TARGET_INHERITED_UNSUPPORTED",
                         "MIXIN_TARGET_SCOPE_UNSUPPORTED",
                         "MIXIN_TARGET_COVERAGE_UNPROVEN",

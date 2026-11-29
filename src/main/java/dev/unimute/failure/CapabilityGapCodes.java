@@ -203,13 +203,38 @@ public final class CapabilityGapCodes {
         /**
          * 制品声明了一份 refmap 文件，而那个文件**不在制品里**。
          *
-         * <p>**归模组侧**：这是打包遗漏，不是我们没实现什么。为什么不继续借用
-         * {@link #MOD_METADATA_MISSING}：那个码说的是「描述符缺字段」，报表按码聚合时会把
-         * 「refmap 文件没打进去」算成「元数据清单不完整」，读报表的人顺着查错了地方——
-         * 真实案例：{@code puzzlesaccessapi-forge} 的载荷声明 {@code puzzlesaccessapi.common.refmap.json}
-         * 而该载荷里没有这个文件。
+         * <p>**归我方债**：上游 {@code ReferenceMapper:258-279} 在缺表时返回 {@code DEFAULT_MAPPER} 并继续，
+         * 不报错。我们硬拒比上游更严——那是误杀，不是「模组打包遗漏」。按缺口处理：记一条、默认继续
+         * 加载、{@code --strict} 才中止。
+         *
+         * <p>真实案例：{@code PuzzlesLib-v8.1.36-1.20.1-Forge.jar!/META-INF/jarjar/puzzlesaccessapi-forge-20.1.1.jar}
+         * 声明 {@code puzzlesaccessapi.common.refmap.json} 而该载荷里没有这个文件；生产点在
+         * {@code FabricConverter:1428} / {@code NeoForgeConverter:1041} / {@code forge/ForgeConverter:1172}。
          */
-        MIXIN_REFMAP_ABSENT,
+        REFMAP_DECLARED_BUT_ABSENT,
+        /**
+         * {@code @Mixin(targets=…)} 点名了一个官方名（例如
+         * {@code net.minecraft.world.entity.projectile.AbstractArrow}），而我们没有 mojmap→intermediary
+         * 的类级投影可查。
+         *
+         * <p>归我方债：模组按官方名写是对的（Forge/NeoForge 生态就那样写），缺的是我们那张投影表。
+         * 真实案例：{@code touhoulittlemaid-1.5.3-forge+mc1.20.1.jar}。
+         */
+        MIXIN_TARGET_NAME_NOT_PROJECTED,
+        /**
+         * 类级 {@code @Unique}：上游 {@code Unique.java:69} 的 {@code @Target({METHOD, FIELD, TYPE})}
+         * 与 {@code MixinInfo:330} 都证明类级是合法用法，我们不承载。
+         *
+         * <p>归我方债。真实案例：{@code architectury-9.2.14-fabric.jar} 的 2 条类级 {@code @Unique}。
+         */
+        UNIQUE_CLASS_LEVEL_UNSUPPORTED,
+        /**
+         * 嵌套载荷（JiJ 里的库）我们跳过了：它转不过，外层其余照常装载。
+         *
+         * <p>归我方债，不是模组缺陷——载荷自己的失败原因抄进台账的 {@code reason}，由那一条案子定性。
+         * 产出链：{@code convert/NestedModules} → {@code LoaderPipeline#nestedNotes} → {@code HostLauncher#nestedGaps}。
+         */
+        NESTED_LIBRARY_SKIPPED,
         /** 事件监听器解析不到：我们认不出该订阅点，事件不会被派发。 */
         EVENT_LISTENER_UNRESOLVED,
         /** 客户端钩子解析不到：渲染/输入钩子没有落点。 */
@@ -405,7 +430,10 @@ public final class CapabilityGapCodes {
             Code.LANGUAGE_ADAPTER_UNSUPPORTED.code(),
             Code.ACCESS_TRANSFORMER_UNSUPPORTED.code(),
             Code.MIXIN_DECLARATION_MISSING.code(),
-            Code.MIXIN_REFMAP_ABSENT.code(),
+            Code.REFMAP_DECLARED_BUT_ABSENT.code(),
+            Code.MIXIN_TARGET_NAME_NOT_PROJECTED.code(),
+            Code.UNIQUE_CLASS_LEVEL_UNSUPPORTED.code(),
+            Code.NESTED_LIBRARY_SKIPPED.code(),
             Code.EVENT_LISTENER_UNRESOLVED.code(),
             Code.CLIENT_HOOK_UNRESOLVED.code(),
             Code.MIXIN_CLASS_BYTES_ABSENT.code(),
@@ -485,9 +513,7 @@ public final class CapabilityGapCodes {
                      * <p>与 {@link Code#DEPENDENCY_RANGE_UNPARSEABLE} 分开：那种是合法语法我们不实现（我方债），
                      * 这种是声明本身不成形（模组侧）。**两栏不许合成一个数。**
                      */
-                    Code.DEPENDENCY_METADATA_INVALID.code(),
-                    /** refmap 声明了而文件不在制品里：打包遗漏，模组侧。 */
-                    Code.MIXIN_REFMAP_ABSENT.code());
+                    Code.DEPENDENCY_METADATA_INVALID.code());
 
     private static final Set<String> ALL;
 

@@ -35,7 +35,7 @@ java -Dunimute.mappings=<官方→intermediary 的 Tiny v2 映射文件> \
 ```
 
 - `-Dunimute.mappings` 必填：缺省会以 `MAPPINGS_ABSENT` 拒绝（没有映射表就无法把 intermediary 名解析成官方名，游戏类改不出来）；
-- `-Dunimute.modMappings`：**模组字节的命名空间投影表**。Forge 制品字节里是 mojmap 类名 + SRG 成员名，而宿主只认 intermediary，不投影就会 `NoClassDefFoundError`。可给多份、按给出顺序查（`mojmap→intermediary` 在前，`srg→intermediary` 在后）；**缺失时对引用官方名的制品带码拒（`MOD_MAPPINGS_ABSENT`），不许带病加载**；
+- `-Dunimute.modMappings`：**尚未实现**（全仓零产出点，`grep modMappings` 只命中本文件）；原本的设计是**模组字节的命名空间投影表**。Forge 制品字节里是 mojmap 类名 + SRG 成员名，而宿主只认 intermediary，不投影就会 `NoClassDefFoundError`。可给多份、按给出顺序查（`mojmap→intermediary` 在前，`srg→intermediary` 在后）；**缺失时对引用官方名的制品带码拒（`MOD_MAPPINGS_ABSENT`），不许带病加载**；
 - 客户端 jar 由原版启动参数提供；模组放在游戏目录的 `mods/` 下；
 - `-Dunimute.repoRoot` 让拒绝路径能读到条款表（缺它会以内部错停下）。
 

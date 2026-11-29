@@ -1312,5 +1312,15 @@
     "parentCommit" : "256147d2265e25818b5fb8fa4f6e7739c4658c4a",
     "changed" : [ ],
     "reason" : "新增 0 项、变更 0 项、移除 0 项——两条整合线合并到同一棵树，冻结清单由重算对齐（本轮实质变更已在 256147d2 里登记：removal-1904、ModsButtonSplitAnchorTest、CapabilityGapCodesTest、ReportWriteInvariantTest、移除 ModsButtonFailureTest）；依据 CLS-011"
+  }, {
+    "seq" : 131,
+    "version" : "1.2.158",
+    "manifestSha256" : "ce10290ab9a36599d52c65510524dd1a3fce72d7b59fd582b9e78f4e00fa92f6",
+    "anchorSha256" : "2acfc6a996afa71865003b5c6d2811c2b64c560d96fd438628c9ecd3deb6265c",
+    "previousEntrySha256" : "097ffa0f45ffe11447cfd32c664fc48fb9e2ac9eb9abdefebee4f09683b5a26b",
+    "commit" : "d2d432e5b44af55060a50e6d685b4b8a2a981d1f",
+    "parentCommit" : "5168bd803baed7658b535a4245c279506efe3cb3",
+    "changed" : [ ],
+    "reason" : "新增 0 项、变更 0 项、移除 0 项——MIXIN_REFMAP_ABSENT 登记在 src/main/java/dev/unimute/failure/CapabilityGapCodes.java（不属于冻结区），冻结测试文件内容回到已登记哈希，故本次重算零变更；依据 CLS-011"
   } ]
 }

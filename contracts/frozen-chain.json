@@ -550,5 +550,15 @@
     "parentCommit" : "2208851c33ba5b299bab8795dd58d7874373a413",
     "changed" : [ "src/test/java/dev/unimute/inject/HostLoaderDeliveryTest.java", "src/test/java/dev/unimute/inject/InjectionDetailsTest.java" ],
     "reason" : "契约冻结重算：新增 2 项、变更 0 项、移除 0 项——L5 带进 src/test/java/dev/unimute/inject/HostLoaderDeliveryTest.java 与 InjectionDetailsTest.java（tally 同源、内核拒绝不再被 trace 闸门掩盖），涉及 CLS-025"
+  }, {
+    "seq" : 56,
+    "version" : "1.2.83",
+    "manifestSha256" : "9e61bc5c9e97ecc8e89f13dbe33f8835f43588c0de9b072d5d90372aaa126e4f",
+    "anchorSha256" : "94913d9d2cf1cf07b6029fd2cf13f84d1a2e3dfe4eed321108eef15c04be256d",
+    "previousEntrySha256" : "8c46e2b98c44c2fc9d2069febd838573b64d4cf104db7b02e7b0298d13968c34",
+    "commit" : "989cea1e0b6bf11844a2d5c138f5f5b0bc4a56eb",
+    "parentCommit" : "62c100e1f604c4a9e7d757b3e1de81cce7488a4a",
+    "changed" : [ "src/test/java/dev/unimute/host/ConstructorEntrypointTest.java" ],
+    "reason" : "契约冻结重算：新增 1 项、变更 0 项、移除 0 项——L5 带进 src/test/java/dev/unimute/host/ConstructorEntrypointTest.java（构造器入口点按描述符取形参，缺构造器带码拒绝），涉及 CLS-022"
   } ]
 }

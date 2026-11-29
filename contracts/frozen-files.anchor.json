@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "3428f552e355f07165b4e7ead0f82b011d4eaf28943d375202db810a00cdcb8f",
+  "sha256" : "c1cde7e1268b472024524ed521eafda5341ea1312e2303a0721e784c427d799c",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java（边界判据改问整条边界谱系：链条目只允许一个分段点，第二条边界把第一条原文收进 previousBoundary，只问最外层会把 seq 1–53 的证据当成不存在；同时要求最外层点明它自己豁免的条目）；依据 CLS-024",
-  "chainVersion" : "1.2.169"
+  "lastChangeReason" : "新增 4 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/boot/ui/BootFailureCauseChainTest.java、src/test/java/dev/unimute/host/builtin/ModsScreenPagingTest.java、src/test/java/dev/unimute/host/builtin/ModsScreenSectionTest.java、src/test/java/dev/unimute/host/builtin/ModsButtonSelftestTriggerTest.java、src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java；依据 CLS-006（断言完整性）：4 个新用例随 L6 的 Mods 屏分节/翻页与首帧递归落地，SplitAnchor 的空表形态随 L5 的固定带退路改判据（不再判缺口，改判「入口仍装上且留痕」）",
+  "chainVersion" : "1.2.170"
 }

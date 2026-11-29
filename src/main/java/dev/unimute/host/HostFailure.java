@@ -82,6 +82,9 @@ public record HostFailure(String code, String subject, String clause, String det
      */
     public static final String REGISTRY_NOT_BOOTSTRAPPED = "REGISTRY_NOT_BOOTSTRAPPED";
 
+    /** 游戏起来之后崩了，但我们没能把异常导到原版崩溃页：页面接不上，玩家仍看不见。 */
+    public static final String CRASH_PAGE_UNAVAILABLE = "CRASH_PAGE_UNAVAILABLE";
+
     /** 参数类型在宿主可提供清单内，但执行器没有安装该类型的实参来源。 */
     public static final String ENTRYPOINT_ARGUMENT_SOURCE_MISSING = "ENTRYPOINT_ARGUMENT_SOURCE_MISSING";
 

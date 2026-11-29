@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -158,7 +159,12 @@ public final class HostLauncher {
         // 索引与注入用同一份视野：客户端 jar + 版本 json 声明的全部库。库不进索引时，继承链会在
         // netty / brigadier 这类父类型上断掉，注入目标被判成「继承推断不支持」——我们自己类表不全，
         // 报出来却像模组的问题。这一行同时打出 coverage / libs / source / provenance，供归因时读。
-        JarInjectionTargetRegistry index = LoaderMain.intermediaryIndex(hostJar, mappings, libraries, out);
+        List<String> indexLines = new ArrayList<>();
+        JarInjectionTargetRegistry index = LoaderMain.intermediaryIndex(
+                hostJar, mappings, libraries, line -> {
+                    indexLines.add(line);
+                    out.accept(line);
+                });
         LoaderPipeline.Verdict verdict = new LoaderPipeline().load(modJars, index);
         if (verdict instanceof LoaderPipeline.Verdict.Refused refused) {
             // 拒绝也要落一份报表：被拒的制品不出现在 artifacts[] 里，就等于把拒绝藏起来——
@@ -226,6 +232,11 @@ public final class HostLauncher {
         }
         EntrypointInvoker invoker = new EntrypointInvoker(ForgeEntrypointArguments.combined(
                 NeoForgeEntrypointArguments.declared(), ForgeEntrypointArguments.on(loader)));
+        GameCrashReport.Context crashContext = new GameCrashReport.Context(
+                String.join(",", planned.modIds()),
+                indexLines.isEmpty() ? "host-index UNKNOWN（索引自述行没取到）" : String.join(" | ", indexLines),
+                "registry UNKNOWN（注册摘要在执行层产出，接缝此刻还没拿到）",
+                reportPathOf(gameArgs));
         PendingEntrypoints entrypoints;
         try {
             entrypoints = seamedRun(
@@ -234,7 +245,7 @@ public final class HostLauncher {
                     invoker,
                     injection.bootstrapHook(),
                     () -> ensureBootstrappedBeforeMain(loader, injection.bootstrapHook(), out),
-                    () -> invokeMain(main, gameArgs),
+                    () -> invokeMain(main, gameArgs, crashContext, out),
                     out);
         } catch (WrittenBytecodeVerification.WrittenBytecodeInvalid invalid) {
             // 兜底引导那一段会懒加载游戏类：撞上我们写坏的字节一样按写回失败拒绝。
@@ -248,6 +259,34 @@ public final class HostLauncher {
                         planned.mods(), injection.ledger(), entrypoints.executedByMod(), injection.gaps()),
                 Set.copyOf(planned.modIds()),
                 out);
+    }
+
+    /**
+     * 把崩溃导到游戏内崩溃页；接不上就落一条带码的拒绝记录。
+     *
+     * <p>「哪一种失败形态会走到这里」：主类 {@code main} 抛出、且原版 {@code Minecraft} 实例已经存在
+     * （窗口已在玩家屏幕上）——也就是玩家看得见游戏、随后崩掉的那一类。窗口期（实例还没建）不走这条。
+     */
+    private static void showGameCrashPage(
+            ClassLoader loader, Throwable cause, GameCrashReport.Context crashContext, Consumer<String> out) {
+        try {
+            GameCrashReport.present(loader, cause, GAME_MAIN_THREW, crashContext);
+        } catch (GameCrashReport.Unavailable broken) {
+            HostFailure refusal = HostFailure.refuseLoaderGap(
+                    "game-crash-page",
+                    HostFailure.CRASH_PAGE_UNAVAILABLE,
+                    "CLS-002",
+                    GAME_MAIN_THREW,
+                    "游戏窗口已存在，但没能把异常导到原版崩溃页：" + broken.getMessage());
+            out.accept(refusal.code() + ": " + refusal.detail() + "；首帧 " + firstFrame(cause));
+        }
+    }
+
+    /** 崩溃页上的报告路径：只从透传的启动参数取（与写报告同一取法），取不到写 UNKNOWN，不猜一个默认目录。 */
+    private static String reportPathOf(List<String> gameArgs) {
+        return LoadReportWriter.gameDirOf(gameArgs)
+                .map(directory -> directory.resolve("unimute-report.json").toString())
+                .orElse("UNKNOWN（启动参数里没有可用的 gameDir）");
     }
 
     /**
@@ -385,8 +424,16 @@ public final class HostLauncher {
         throw new LaunchRefused(ENTRYPOINT_PENDING_MISMATCH, evidence, null);
     }
 
-    /** 调游戏主类：抛出按 {@value #GAME_MAIN_THREW} 拒绝，带首帧；不可调用则是接缝自身的问题。 */
-    private static void invokeMain(Method main, List<String> gameArgs) throws LaunchRefused {
+    /**
+     * 调游戏主类：抛出按 {@value #GAME_MAIN_THREW} 拒绝，带首帧；不可调用则是接缝自身的问题。
+     *
+     * <p>抛出的那一刻先问一句「窗口在不在」：在，就把异常导到原版崩溃页（玩家认得那一页，正文里有我们的一节）；
+     * 不在，就走引导链那一层的老路。**判据是实例存不存在，不是有没有异常**——把窗口期的失败塞进一个
+     * 还不存在的窗口，只会多一条伪造的路径。退出码与 stdout 判决行都不变。
+     */
+    private static void invokeMain(
+            Method main, List<String> gameArgs, GameCrashReport.Context crashContext, Consumer<String> out)
+            throws LaunchRefused {
         try {
             main.invoke(null, (Object) gameArgs.toArray(new String[0]));
         } catch (InvocationTargetException thrown) {
@@ -397,6 +444,8 @@ public final class HostLauncher {
                 // 后者会让人去查主类，而坏字节在别的类里。
                 throw new LaunchRefused(invalid.code(), invalid.detail(), invalid);
             }
+            // 窗口在，就把这次崩溃导到玩家认得的那一页；窗口不在就不走——那是引导链那一层的事。
+            showGameCrashPage(main.getDeclaringClass().getClassLoader(), cause, crashContext, out);
             throw new LaunchRefused(GAME_MAIN_THREW, firstFrame(cause), cause);
         } catch (IllegalAccessException | IllegalArgumentException unusable) {
             throw new LaunchRefused(HOST_LOADER_UNRESOLVED, "主类 main 不可调用: " + unusable, unusable);

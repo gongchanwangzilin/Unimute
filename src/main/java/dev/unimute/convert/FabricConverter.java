@@ -72,7 +72,8 @@ public final class FabricConverter {
      * 前两者的单侧可见性落到 {@link UmIr.MixinClass#side()}。
      */
     private static final Set<String> MIXIN_CONFIG_SUPPORTED_KEYS =
-            Set.of("package", "mixins", "client", "server", "required", "injectors", "refmap", "parent");
+            Set.of("package", "mixins", "client", "server", "required", "injectors", "refmap", "parent",
+                    "priority", "mixinPriority", "setSourceFile");
 
     /** Mixin 类清单键：三者都是“包内类简单名”的数组，差别只在单侧可见性，后者落到 {@link UmIr.MixinClass#side()}。 */
     private static final List<String> MIXIN_CLASS_LISTS = List.of("mixins", "client", "server");
@@ -91,7 +92,17 @@ public final class FabricConverter {
      * 不允许静默丢弃。
      */
     private static final Set<String> MIXIN_CONFIG_IGNORED_KEYS =
-            Set.of("compatibilityLevel", "minVersion", "verbose");
+            Set.of("compatibilityLevel", "minVersion", "verbose", "setSourceFile");
+    /**
+     * 有语义但我们没有槽位的 Mixin 配置排序键：{@code priority}（配置级权重）与 {@code mixinPriority}
+     * （同一目标类上多个 mixin 的应用顺序），上游缺省都是 1000。
+     *
+     * <p>只白名单放行等于把值丢掉：顺序会改变注入结果，所以我们读它，把值原样写进
+     * {@code MixinConfig.ignoredKeys}（{@code mixinPriority=1500}）。真正让它生效需要 IR 加一个排序槽，
+     * 那是跨层的（L3 → 由主登记），不是我这里能擅自扩充的字段。
+     */
+    private static final Set<String> MIXIN_CONFIG_ORDERING_KEYS = Set.of("priority", "mixinPriority");
+
 
     private record SlotContract(UmIr.Slot slot, String methodName, String descriptor, String sourceInterface) {}
 
@@ -949,6 +960,12 @@ public final class FabricConverter {
             for (String key : MIXIN_CONFIG_IGNORED_KEYS) {
                 if (config.has(key)) {
                     keys.add(key);
+                }
+            }
+            for (String key : MIXIN_CONFIG_ORDERING_KEYS) {
+                if (config.has(key)) {
+                    // 值一起留痕：丢掉它就等于改掉同一目标类上的应用顺序，而上游缺省是 1000。
+                    keys.add(key + "=" + config.get(key).asText());
                 }
             }
             return List.copyOf(keys);

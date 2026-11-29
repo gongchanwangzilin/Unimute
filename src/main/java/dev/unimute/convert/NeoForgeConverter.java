@@ -138,7 +138,8 @@ public final class NeoForgeConverter {
 
     /** {@code [[...]]} 之外可映射的 Mixin 配置键；其中 {@code client} / {@code server} 是额外的 Mixin 类清单。 */
     private static final Set<String> MIXIN_CONFIG_SUPPORTED_KEYS =
-            Set.of("package", "mixins", "client", "server", "required", "injectors", "refmap");
+            Set.of("package", "mixins", "client", "server", "required", "injectors", "refmap",
+                    "priority", "mixinPriority", "setSourceFile");
 
     /** Mixin 类清单键：三者都是“包内类简单名”的数组，单侧可见性落到 {@link UmIr.MixinClass#side()}。 */
     private static final List<String> MIXIN_CLASS_LISTS = List.of("mixins", "client", "server");
@@ -150,7 +151,17 @@ public final class NeoForgeConverter {
      * {@code verbose}（只控制 Mixin 自己的调试输出）都不改变注入目标集合。
      */
     private static final Set<String> MIXIN_CONFIG_IGNORED_KEYS =
-            Set.of("compatibilityLevel", "minVersion", "verbose");
+            Set.of("compatibilityLevel", "minVersion", "verbose", "setSourceFile");
+    /**
+     * 有语义但我们没有槽位的 Mixin 配置排序键：{@code priority}（配置级权重）与 {@code mixinPriority}
+     * （同一目标类上多个 mixin 的应用顺序），上游缺省都是 1000。
+     *
+     * <p>只白名单放行等于把值丢掉：顺序会改变注入结果，所以我们读它，把值原样写进
+     * {@code MixinConfig.ignoredKeys}（{@code mixinPriority=1500}）。真正让它生效需要 IR 加一个排序槽，
+     * 那是跨层的（L3 → 由主登记），不是我这里能擅自扩充的字段。
+     */
+    private static final Set<String> MIXIN_CONFIG_ORDERING_KEYS = Set.of("priority", "mixinPriority");
+
 
     private static final Map<String, Set<String>> REQUIRED_KEYS =
             Map.of("mods", Set.of("modId", "version"), "mixins", Set.of("config"));
@@ -803,6 +814,12 @@ public final class NeoForgeConverter {
                     keys.add(key);
                 }
             }
+            for (String key : MIXIN_CONFIG_ORDERING_KEYS) {
+                if (config.has(key)) {
+                    // 值一起留痕：丢掉它就等于改掉同一目标类上的应用顺序，而上游缺省是 1000。
+                    keys.add(key + "=" + config.get(key).asText());
+                }
+            }
             return List.copyOf(keys);
         }
 
@@ -866,10 +883,10 @@ public final class NeoForgeConverter {
                         || MIXIN_CONFIG_IGNORED_KEYS.contains(field.getKey())) {
                     continue;
                 }
-                unmapped.add(new UmIr.UnmappedDeclaration(
+                unsupportedMetadataKey(
                         "mixinConfig." + field.getKey() + " (" + configEntry + ")",
                         configEntry + "#/" + field.getKey(),
-                        "v1 未映射的 Mixin 配置键：该键不在白名单内，无法判定它对注入目标集合没有影响"));
+                        "v1 未映射的 Mixin 配置键：该键不在白名单内，无法判定它对注入目标集合没有影响");
             }
         }
 

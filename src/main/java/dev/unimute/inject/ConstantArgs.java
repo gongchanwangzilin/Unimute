@@ -193,22 +193,23 @@ public record ConstantArgs(ConstantMatch.Kind kind, Optional<Object> value) {
 
     private static void readNull(Map<String, String> pairs, List<ConstantMatch.Kind> present,
             List<ConstantArgs> parsed) {
-        String text = pairs.get("nullValue");
-        if (text == null) {
-            return;
-        }
+        // 没写这个元素 = 这条判别式不存在，不是失败；用 ifPresent 让「缺席」那条分支不成立。
         // 上游 count(empty, ...) 只看「写没写」，nullValue=false 也算一条判别式（只是永远匹配不到）。
-        present.add(ConstantMatch.Kind.NULL);
-        parsed.add(new ConstantArgs(ConstantMatch.Kind.NULL, Optional.of(Boolean.parseBoolean(text))));
+        Optional.ofNullable(pairs.get("nullValue")).ifPresent(text -> {
+            present.add(ConstantMatch.Kind.NULL);
+            parsed.add(new ConstantArgs(ConstantMatch.Kind.NULL, Optional.of(Boolean.parseBoolean(text))));
+        });
     }
 
     private static void readNumber(Map<String, String> pairs, List<ConstantMatch.Kind> present,
             List<ConstantArgs> parsed, Map<String, String> unreadable, String element,
             ConstantMatch.Kind kind) {
-        String text = pairs.get(element);
-        if (text == null) {
+        Optional<String> declared = Optional.ofNullable(pairs.get(element));
+        if (declared.isEmpty()) {
+            // 没写这个元素 = 这条判别式不存在；这里不是失败，所以不记码，也不返回默认值。
             return;
         }
+        String text = declared.get();
         present.add(kind);
         Optional<Object> value = switch (kind) {
             case INT -> numberOf(text).map(found -> (Object) (int) (long) found);
@@ -226,10 +227,11 @@ public record ConstantArgs(ConstantMatch.Kind kind, Optional<Object> value) {
 
     private static void readText(Map<String, String> pairs, List<ConstantMatch.Kind> present,
             List<ConstantArgs> parsed, String element, ConstantMatch.Kind kind) {
-        String text = pairs.get(element);
-        if (text == null) {
+        Optional<String> declared = Optional.ofNullable(pairs.get(element));
+        if (declared.isEmpty()) {
             return;
         }
+        String text = declared.get();
         present.add(kind);
         String value = kind == ConstantMatch.Kind.CLASS ? internalName(text) : text;
         parsed.add(new ConstantArgs(kind, Optional.of(value)));
@@ -261,8 +263,20 @@ public record ConstantArgs(ConstantMatch.Kind kind, Optional<Object> value) {
             }
             return Optional.of(Long.parseLong(trimmed));
         } catch (NumberFormatException notANumber) {
-            return Optional.empty();
+            return refuseUnreadableNumber(text, notANumber);
         }
+    }
+
+    /**
+     * 常量值解析不出数字：**出声再返回空**，不静默降级。
+     *
+     * <p>这是「合法语义、我们读不懂」那一类，走台账码，不进判决——更要紧的是它必须留下痕迹，
+     * 否则这条判别式会在匹配时表现为「永远匹配不到」，看起来像模组写错了。
+     */
+    private static Optional<Long> refuseUnreadableNumber(String text, NumberFormatException cause) {
+        System.out.println(dev.unimute.failure.LedgerCodes.ARG_TRANSFORM_UNIMPLEMENTED
+                + ": 常量值 \"" + text + "\" 解析不出数字（" + cause.getMessage() + "）");
+        return Optional.empty();
     }
 
     private static Optional<Float> floatOf(String text) {

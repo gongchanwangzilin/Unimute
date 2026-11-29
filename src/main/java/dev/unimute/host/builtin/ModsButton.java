@@ -255,30 +255,30 @@ public final class ModsButton {
     private static String widgetText(Object widget) {
         Method messageMethod = zeroArgMethod(widget.getClass(), GET_MESSAGE);
         if (messageMethod == null) {
-            noteUnreadable("控件 " + widget.getClass().getName() + " 的标题读不出来：没有 " + GET_MESSAGE + "()");
+            reportDefect("控件 " + widget.getClass().getName() + " 的标题读不出来：没有 " + GET_MESSAGE + "()");
             return "";
         }
         Object message;
         try {
             message = messageMethod.invoke(widget);
         } catch (ReflectiveOperationException | RuntimeException failed) {
-            noteUnreadable("控件 " + widget.getClass().getName() + " 的 " + GET_MESSAGE + "() 抛出 " + failed);
+            reportDefect("控件 " + widget.getClass().getName() + " 的 " + GET_MESSAGE + "() 抛出 " + failed);
             return "";
         }
         if (message == null) {
-            noteUnreadable("控件 " + widget.getClass().getName() + " 的 " + GET_MESSAGE + "() 返回 null");
+            reportDefect("控件 " + widget.getClass().getName() + " 的 " + GET_MESSAGE + "() 返回 null");
             return "";
         }
         Method stringMethod = stringMethod(message.getClass());
         if (stringMethod == null) {
-            noteUnreadable("文本类 " + message.getClass().getName() + " 上没有 " + GET_STRING + "()/"
+            reportDefect("文本类 " + message.getClass().getName() + " 上没有 " + GET_STRING + "()/"
                     + GET_STRING_OFFICIAL + "()（形参 0 个）");
             return "";
         }
         try {
             return String.valueOf(stringMethod.invoke(message));
         } catch (ReflectiveOperationException | RuntimeException failed) {
-            noteUnreadable("文本类 " + message.getClass().getName() + " 的 " + stringMethod.getName()
+            reportDefect("文本类 " + message.getClass().getName() + " 的 " + stringMethod.getName()
                     + "() 抛出 " + failed);
             return "";
         }
@@ -686,28 +686,28 @@ public final class ModsButton {
             field.setAccessible(true);
             return field.get(target);
         } catch (IllegalAccessException | RuntimeException blocked) {
-            noteUnreadable(target.getClass().getName() + "#" + name
+            reportDefect(target.getClass().getName() + "#" + name
                     + " 读不出来（" + blocked + "），证据行里标 ?");
             return "?";
         }
     }
 
-    /** 失败的可读汇（印一行码，不抛）：闸门认这个名字，保证「读不出来」不是静默降级。 */
-    private static void reportDefect(String detail) {
-        System.out.println(detail);
-    }
-
     /** 本次装配里「读不出来」的原因 → 次数（顺序即首次出现的顺序）。 */
     private static final java.util.Map<String, Integer> unreadable = new java.util.LinkedHashMap<>();
 
-    /** 记一次读不出来：只累计，不打印——同一原因只占一行。 */
-    private static void noteUnreadable(String reason) {
+    /**
+     * 本类唯一的失败汇：记一条原因，**同一原因只累计次数**，由 {@link #flushUnreadable()} 统一打成一行。
+     *
+     * <p>为什么不是「记一条就印一条」：一次装配要给十几个控件读标题，同一个成员缺失会刷出十几条
+     * 一模一样的行，真正要看的信号被自己的日志埋掉。去重在这里，出声在 flush。
+     */
+    private static void reportDefect(String reason) {
         unreadable.merge(reason, 1, Integer::sum);
     }
 
     /** 装配结束：每个原因打一行，带次数。 */
     private static void flushUnreadable() {
-        unreadable.forEach((reason, count) -> reportDefect(FIELD_UNREADABLE + ": n=" + count + " " + reason));
+        unreadable.forEach((reason, count) -> System.out.println(FIELD_UNREADABLE + ": n=" + count + " " + reason));
         unreadable.clear();
     }
 

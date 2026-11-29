@@ -103,6 +103,9 @@ public final class LoaderMain {
             return run(args, out, err);
         } catch (HostClassLoader.UnusableJarException unusable) {
             return refuseUnusableJar(unusable, out);
+        } catch (dev.unimute.preflight.host.HostClassIndex.ConflictingClassException conflict) {
+            // 宿主↔库、或两份不同代字节的库撞同一个类：不许就近取舍，带码拒绝并写出两个来源。
+            return refuseClassConflict(conflict, out);
         } catch (IOException | RuntimeException failure) {
             return refuseUncaught(failure, artifactNamesOf(args), err);
         } catch (LinkageError failure) {
@@ -161,6 +164,7 @@ public final class LoaderMain {
     static int run(String[] args, PrintStream out, PrintStream err) throws IOException {
         boolean execute = false;
         Path mappings = null;
+        Path mojmap = null;
         List<Path> paths = new ArrayList<>();
         List<Path> libraryPaths = new ArrayList<>();
         Path versionJson = null;
@@ -168,12 +172,18 @@ public final class LoaderMain {
         boolean dumpPending = false;
         boolean strict = false;
         boolean mappingsPending = false;
+        boolean mojmapPending = false;
         boolean librariesPending = false;
         boolean versionPending = false;
         for (String argument : args) {
             if (mappingsPending) {
                 mappings = Path.of(argument);
                 mappingsPending = false;
+                continue;
+            }
+            if (mojmapPending) {
+                mojmap = Path.of(argument);
+                mojmapPending = false;
                 continue;
             }
             if (librariesPending) {
@@ -217,6 +227,13 @@ public final class LoaderMain {
                 mappingsPending = true;
                 continue;
             }
+            if (MOJMAP_FLAG.equals(argument)) {
+                if (mojmap != null || mojmapPending) {
+                    return usage(err, "重复指定了 " + MOJMAP_FLAG + "：它只需要出现一次");
+                }
+                mojmapPending = true;
+                continue;
+            }
             if (EXECUTE_FLAG.equals(argument)) {
                 if (execute) {
                     return usage(err, "重复指定了 " + EXECUTE_FLAG + "：它只需要出现一次");
@@ -228,6 +245,15 @@ public final class LoaderMain {
         }
         if (mappingsPending) {
             return usage(err, MAPPINGS_FLAG + " 缺少映射文件路径");
+        }
+        if (mojmapPending) {
+            return usage(err, MOJMAP_FLAG + " 缺少官方（mojmap）映射文件路径");
+        }
+        // 索引要换成 mojmap 命名、成员级投影要 intermediary 表：缺任何一份都不许退回「只换类名」，
+        // 那种半套映射给出的是一份看起来正常、实际答不上成员名的索引。
+        if (mojmap != null && mappings == null) {
+            return usage(err, MOJMAP_FLAG + " 必须与 " + MAPPINGS_FLAG
+                    + " 同时给：mojmap 换类名、intermediary 供成员级投影，缺一份就只剩半套映射");
         }
         if (librariesPending) {
             return usage(err, LIBRARIES_FLAG + " 缺少库文件或目录路径");
@@ -245,6 +271,9 @@ public final class LoaderMain {
         }
         if (mappings != null && !Files.isRegularFile(mappings)) {
             return usage(err, "映射文件不存在或不是普通文件: " + mappings);
+        }
+        if (mojmap != null && !Files.isRegularFile(mojmap)) {
+            return usage(err, "mojmap 映射文件不存在或不是普通文件: " + mojmap);
         }
         if (paths.isEmpty()) {
             return usage(err, "缺少宿主 jar：本入口需要 <hostJar> [<modJar>...]，模组可以为零个");
@@ -270,9 +299,16 @@ public final class LoaderMain {
         // 索引必须按「注入层真正收到的宿主类」建：给了 --mappings 时那是改写后的 intermediary 字节，
         // 没给时才是原版原名。两边命名空间错位会让选择器查不到类，而报出来的却是「这个类不存在」——
         // 那是一条会把结论说反的假缺口。
-        JarInjectionTargetRegistry index = mappings == null
-                ? JarInjectionTargetRegistry.fromHostJar(hostJar)
-                : JarInjectionTargetRegistry.fromClassesDirectory(rewrittenHostClasses(hostJar, mappings));
+        JarInjectionTargetRegistry index;
+        if (mojmap != null) {
+            // 真客户端 jar + mojmap 命名索引 + intermediary 成员投影：这是投影接线的那条路。
+            // 它替代「把宿主类改写成 intermediary 再索引」——后者只有一个命名空间，成员级判定答不上来。
+            index = mojmapIndex(hostJar, mappings, mojmap, resolveLibraries(versionJson, libraryPaths, out, false), out);
+        } else if (mappings == null) {
+            index = JarInjectionTargetRegistry.fromHostJar(hostJar);
+        } else {
+            index = JarInjectionTargetRegistry.fromClassesDirectory(rewrittenHostClasses(hostJar, mappings));
+        }
         LoaderPipeline pipeline = new LoaderPipeline();
         LoaderPipeline.Verdict verdict = pipeline.load(modJars, index);
         int dumpResult = dumpUnmapped(verdict, dumpUnmapped, out, err);
@@ -490,6 +526,32 @@ public final class LoaderMain {
         return EXIT_REFUSED;
     }
 
+    /**
+     * 索引里同名类来自两份不同代字节：带码拒绝，不做就近取舍。
+     *
+     * <p>为什么不是崩溃：这是输入（库 jar 集合）的形态，不是我们不变量被破坏，所以走
+     * {@value #HOST_CLASS_CONFLICT} + 两个来源，而不是 {@code INTERNAL_DEFECT} 的首三帧。
+     */
+    private static int refuseClassConflict(
+            dev.unimute.preflight.host.HostClassIndex.ConflictingClassException conflict, PrintStream out) {
+        LoadRefusal refusal = Refusals.refuse(new dev.unimute.failure.FailureClassifier.Draft(
+                HOST_CLASS_CONFLICT,
+                "host-index",
+                "CLS-022",
+                conflict.getMessage(),
+                new Attribution.LoaderInternal("host-index", "同名类必须来自同一代字节", true)));
+        out.println("REFUSED");
+        out.println("refusal " + refusal);
+        RefusalTally tally = RefusalTally.of(List.of(refusal));
+        Map<RefusalTally.Bucket, Integer> byBucket = tally.byBucket();
+        out.println("tally CAPABILITY_GAP=" + byBucket.get(RefusalTally.Bucket.CAPABILITY_GAP)
+                + " LOADER_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_DEFECT)
+                + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
+                + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
+                + " total=" + tally.total());
+        return EXIT_REFUSED;
+    }
+
     private static int usage(PrintStream err, String problem) {
         err.println("错误: " + problem);
         err.print(USAGE);
@@ -507,6 +569,12 @@ public final class LoaderMain {
 
     /** 第三方库（{@code libraries/} 下非 MC 的 jar）或它们的目录，可重复。 */
     static final String LIBRARIES_FLAG = "--libraries";
+
+    /** 官方（mojmap）映射文件：给了它，宿主索引换成 mojmap 命名，intermediary 由成员级投影翻译。 */
+    static final String MOJMAP_FLAG = "--mojmap";
+
+    /** 索引里同名类来自两份不同代字节：带码拒绝，不就近取舍。 */
+    static final String HOST_CLASS_CONFLICT = "HOST_CLASS_CONFLICT";
 
     /**
      * 未承载声明的完整清单出口：{@code --dump-unmapped <path>}，省略路径则写 stdout。
@@ -599,7 +667,7 @@ public final class LoaderMain {
         if (versionJson == null) {
             libraries = libraryJars(libraryPaths);
         } else {
-            libraries = versionLibraries(versionJson, libraryPaths, out);
+            libraries = versionLibraries(versionJson, libraryPaths, out, true);
             if (libraries.isEmpty()) {
                 // 0 条库会让帧计算与继承链全线退化，症状却是「模组的目标类不存在」——那条假缺口会把结论说反。
                 // 所以这里必须响亮地喊，不许安静地继续。
@@ -768,8 +836,8 @@ public final class LoaderMain {
      * 由 {@code host-libraries} 行说明），不做「找不到就换一个版本」的猜测。
      * 加载器自身的库（Forge / NeoForge / fabric-loader / Mixin）逐个拒绝，理由是运行时主导权在我们。
      */
-    private static List<Path> versionLibraries(Path versionJson, List<Path> libraryPaths, PrintStream out)
-            throws IOException {
+    private static List<Path> versionLibraries(
+            Path versionJson, List<Path> libraryPaths, PrintStream out, boolean report) throws IOException {
         com.fasterxml.jackson.databind.JsonNode root;
         try (java.io.InputStream input = Files.newInputStream(versionJson)) {
             root = new com.fasterxml.jackson.databind.ObjectMapper().readTree(input);
@@ -792,7 +860,7 @@ public final class LoaderMain {
                 roots.add(path);
             }
         }
-        if (!libraryPaths.isEmpty()) {
+        if (report && !libraryPaths.isEmpty()) {
             out.println("library-roots note=" + VERSION_FLAG + " 优先，--libraries 的目录只作备用查找根"
                     + " roots=" + roots.size());
         }
@@ -824,7 +892,9 @@ public final class LoaderMain {
         }
         jars.addAll(libraryJars(libraryPaths.stream().filter(Files::isRegularFile).toList()));
         // declared 与 resolved 分开报：解析出 0 条而 json 里明明有库，是缺陷，不是「这个版本没有库」。
-        out.println("library-json declared=" + declared + " resolved=" + jars.size() + " roots=" + roots.size());
+        if (report) {
+            out.println("library-json declared=" + declared + " resolved=" + jars.size() + " roots=" + roots.size());
+        }
         return List.copyOf(jars);
     }
 
@@ -839,6 +909,118 @@ public final class LoaderMain {
         String version = parts[2];
         String classifier = parts.length > 3 ? "-" + parts[3] : "";
         return group + "/" + artifact + "/" + version + "/" + artifact + "-" + version + classifier + ".jar";
+    }
+
+    private static List<Path> resolveLibraries(
+            Path versionJson, List<Path> libraryPaths, PrintStream out, boolean report) throws IOException {
+        return versionJson == null ? libraryJars(libraryPaths) : versionLibraries(versionJson, libraryPaths, out, report);
+    }
+
+    /**
+     * 投影接线的索引：真客户端 jar + 库 jar 建一份 mojmap 命名的索引，再套 intermediary 成员投影。
+     *
+     * <p>为什么要并库：继承链会经过 {@code io.netty.channel.SimpleChannelInboundHandler} 这类库类型，
+     * 不进索引就断在那里，注入目标被判成「继承推断不支持」——那是我们自己的类表不全，不是模组的问题。
+     *
+     * <p>库↔库同类冲突按既定口径处理：**先到者胜并逐个记 {@code shadowed <类> from <被丢的 jar>}**，
+     * 因为同一个类的两个版本（gson 2.10 / 2.10.1）在真实 meta 目录里就是同时存在的，那是环境的常态，
+     * 不是模组的问题。宿主↔库冲突不在这里吞：那种情况仍由 {@code HostClassIndex.ofSources} 抛
+     * {@code ConflictingClassException}，因为「宿主提供了它」与「库提供了它」不是可以就近取舍的两份副本。
+     */
+    private static JarInjectionTargetRegistry mojmapIndex(
+            Path hostJar, Path mappings, Path mojmap, List<Path> libraries, PrintStream out) throws IOException {
+        java.util.Set<String> claimed = new java.util.TreeSet<>(classNamesOf(hostJar));
+        String hostName = hostJar.getFileName().toString();
+        List<Path> kept = new ArrayList<>();
+        int shadowedClasses = 0;
+        for (Path library : libraries) {
+            List<String> duplicates = new ArrayList<>();
+            for (String name : classNamesOf(library)) {
+                if (claimed.contains(name)) {
+                    duplicates.add(name);
+                }
+            }
+            if (!duplicates.isEmpty()) {
+                // 只丢**那几条重复的类**，不丢整个 jar：同一个类的两个版本（gson 2.10 / 2.10.1）
+                // 在真实 meta 目录里并存，而后一个版本往往还带着前一个版本没有的类。整 jar 丢弃
+                // 会让那些独占类从索引里消失，下一次假缺口就长这样。
+                for (String name : duplicates) {
+                    out.println("shadowed " + name + " from " + library.getFileName());
+                }
+                shadowedClasses += duplicates.size();
+                java.util.Set<String> drop = new java.util.HashSet<>(duplicates);
+                kept.add(filteredJar(library, drop));
+                // 剔完之后**剩下的类也要记进 claimed**：否则后面第三个 jar 与这份 jar 的冲突
+                // 没人遮，会一路走到 ofSources 抛 ConflictingClassException。
+                java.util.Set<String> remaining = new java.util.TreeSet<>(classNamesOf(library));
+                remaining.removeAll(drop);
+                claimed.addAll(remaining);
+                continue;
+            }
+            claimed.addAll(classNamesOf(library));
+            kept.add(library);
+        }
+        out.println("host-index-library-dedup kept=" + kept.size() + " shadowed=" + shadowedClasses
+                + " host=" + hostName);
+        List<dev.unimute.preflight.host.HostClassIndex.IndexSource> sources = new ArrayList<>();
+        sources.add(dev.unimute.preflight.host.HostClassIndex.IndexSource.host(hostJar));
+        for (Path library : kept) {
+            sources.add(dev.unimute.preflight.host.HostClassIndex.IndexSource.host(library));
+        }
+        dev.unimute.preflight.host.HostNameMappings mojmapSide =
+                dev.unimute.preflight.host.HostNameMappings.fromProguardText("mojmap", mojmap);
+        dev.unimute.preflight.host.HostClassIndex index =
+                dev.unimute.preflight.host.HostClassIndex.ofSources(sources).inNamespace(mojmapSide);
+        dev.unimute.preflight.host.HostMemberProjection projection = dev.unimute.preflight.host.HostMemberProjection.join(
+                mojmapSide, dev.unimute.preflight.host.HostNameMappings.fromTinyV2("intermediary", mappings));
+        out.println("host-index mojmap classes=" + index.classCount() + " sources=" + sources.size());
+        return JarInjectionTargetRegistry.withIndex(index, projection);
+    }
+
+    /**
+     * 把一份库 jar 里被遮蔽的类剔掉，落到临时目录的另一份 jar：索引只认 jar，所以「按类取舍」必须落成文件。
+     *
+     * <p>临时文件在进程退出时删除；名字里带被剔的类数，出错时一眼看得出是哪一份。
+     */
+    private static Path filteredJar(Path library, java.util.Set<String> drop) throws IOException {
+        Path directory = Files.createTempDirectory("unimute-index-libs");
+        directory.toFile().deleteOnExit();
+        Path target = directory.resolve(drop.size() + "-" + library.getFileName());
+        target.toFile().deleteOnExit();
+        try (java.util.zip.ZipFile source = new java.util.zip.ZipFile(library.toFile());
+                java.util.zip.ZipOutputStream out =
+                        new java.util.zip.ZipOutputStream(Files.newOutputStream(target))) {
+            var entries = source.entries();
+            while (entries.hasMoreElements()) {
+                java.util.zip.ZipEntry entry = entries.nextElement();
+                String name = entry.getName();
+                if (name.endsWith(".class") && drop.contains(name.substring(0, name.length() - ".class".length()))) {
+                    continue;
+                }
+                out.putNextEntry(new java.util.zip.ZipEntry(name));
+                try (java.io.InputStream input = source.getInputStream(entry)) {
+                    input.transferTo(out);
+                }
+                out.closeEntry();
+            }
+        }
+        return target;
+    }
+
+    /** jar 里直接列出的类内部名（不含 {@code META-INF/versions/} 的多版本副本）：只读中央目录，不读字节。 */
+    private static java.util.Set<String> classNamesOf(Path jar) throws IOException {
+        java.util.Set<String> names = new java.util.TreeSet<>();
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(jar.toFile())) {
+            var entries = zip.entries();
+            while (entries.hasMoreElements()) {
+                String name = entries.nextElement().getName();
+                if (!name.endsWith(".class") || name.startsWith("META-INF/")) {
+                    continue;
+                }
+                names.add(name.substring(0, name.length() - ".class".length()));
+            }
+        }
+        return names;
     }
 
     private static LoadTrace traceOf(RuntimeKernel.Outcome outcome) {

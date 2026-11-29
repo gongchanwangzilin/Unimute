@@ -39,6 +39,8 @@ import java.util.TreeSet;
  */
 public final class SrgIntermediaryTableMain {
 
+    private static final String TINY_HEADER = "tiny\t2\t0\tsrg\tintermediary";
+
     private SrgIntermediaryTableMain() {}
 
     public static void main(String[] args) throws IOException {
@@ -205,7 +207,7 @@ public final class SrgIntermediaryTableMain {
             Path tiny,
             int[] counts)
             throws IOException {
-        StringBuilder text = new StringBuilder("tiny\t2\t0\tsrg\tintermediary\n");
+        StringBuilder text = new StringBuilder(TINY_HEADER).append('\n');
         for (Map.Entry<String, String> entry : classPairs.entrySet()) {
             text.append("c\t").append(entry.getKey()).append('\t').append(entry.getValue()).append('\n');
             for (MemberRow row : members.getOrDefault(entry.getKey(), new TreeMap<>()).values()) {
@@ -233,8 +235,9 @@ public final class SrgIntermediaryTableMain {
                 "generator=" + SrgIntermediaryTableMain.class.getName(),
                 "generator.class.sha256=" + generatorSha(),
                 "join.rule=obf-name-and-descriptor-unique-on-both-sides",
+                "namespaces=" + TinyTableShape.of(TINY_HEADER).namespaceList(),
+                "member.descriptor.namespace=" + TinyTableShape.of(TINY_HEADER).memberDescriptorNamespace(),
                 "member.columns=srg-desc+srg-name+intermediary-name",
-                "descriptor.namespace=srg",
                 "table.classes=" + classPairs.size(),
                 "table.fields=" + counts[0],
                 "table.methods=" + counts[1],

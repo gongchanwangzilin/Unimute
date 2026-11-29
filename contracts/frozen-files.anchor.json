@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "c76429ca625e00f1316b0555c76e295860d5c533e6a5794e4eb4d67d0bce2225",
+  "sha256" : "0d1cf31a375dae595baf1e2e7733331441bcd74c3ec12d7f2ac33688ad380854",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 新增 SELECTOR_ARBITRATION_GAPS 家族并逐个点名三个新码（capability gap 码表枚举 + REGISTERED 两条清单同步）；依据 CLS-004 不确定时默认拒绝、CLS-005 目标缺失记缺口",
-  "chainVersion" : "1.2.153"
+  "lastChangeReason" : "新增 1 项、变更 1 项、移除 2 项——records/round19/removal-1903.json 承接两条不合规删除记录（带原始哈希与理由）、移除 records/round19/removal-1901.json 与 removal-1902.json、变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 家族注释写明仲裁码语义与台账码分流；依据 CLS-011、CLS-023",
+  "chainVersion" : "1.2.154"
 }

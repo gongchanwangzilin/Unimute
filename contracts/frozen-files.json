@@ -1,12 +1,12 @@
 {
-  "frozenVersion" : "1.2.153",
+  "frozenVersion" : "1.2.154",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 新增 SELECTOR_ARBITRATION_GAPS 家族并逐个点名三个新码（capability gap 码表枚举 + REGISTERED 两条清单同步）；依据 CLS-004 不确定时默认拒绝、CLS-005 目标缺失记缺口",
-    "added" : [ ],
-    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（57b118579a36e85a7bd5db163fa8a616ec5b1892d6bc5d165a061de60b3ad074 → 9b0e6d9ebd0afb93e159774eacb6b9e2ab9e6bc065b73ead16450ed5021d01ba）" ],
-    "removed" : [ ]
+    "reason" : "新增 1 项、变更 1 项、移除 2 项——records/round19/removal-1903.json 承接两条不合规删除记录（带原始哈希与理由）、移除 records/round19/removal-1901.json 与 removal-1902.json、变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 家族注释写明仲裁码语义与台账码分流；依据 CLS-011、CLS-023",
+    "added" : [ "records/round19/removal-1903.json" ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（9b0e6d9ebd0afb93e159774eacb6b9e2ab9e6bc065b73ead16450ed5021d01ba → 0ad56a93ec2832aaf54b1db15f9a7149e29ae846f8312f471997e37bb22fc331）" ],
+    "removed" : [ "records/round19/removal-1901.json", "records/round19/removal-1902.json" ]
   },
   "changes" : [ {
     "reason" : "CLS-016 归档：新增 9 项、变更 9 项、移除 0 项——新增 records/round6/monitoring-6001.json（第六轮监测记录）与 5 个静态检查样本、3 个测试类（LoaderMainTest / CommandCatalogTest 等），变更 ContractIntegrityTest.java（重算链校验、理由-vs-diff、方法级删除检测）、SealedFailureBranchTest.java、NeoForgeConverterTest.java、EntrypointArgumentPreflightTest.java、RealArtifactTest.java、StaticCheckRulesTest.java、ProductionPathCodesTest.java 与对应样本，全部是本轮门禁硬化与静态规则修复的实测。",
@@ -678,6 +678,11 @@
     "added" : [ ],
     "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（57b118579a36e85a7bd5db163fa8a616ec5b1892d6bc5d165a061de60b3ad074 → 9b0e6d9ebd0afb93e159774eacb6b9e2ab9e6bc065b73ead16450ed5021d01ba）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "新增 1 项、变更 1 项、移除 2 项——records/round19/removal-1903.json 承接两条不合规删除记录（带原始哈希与理由）、移除 records/round19/removal-1901.json 与 removal-1902.json、变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 家族注释写明仲裁码语义与台账码分流；依据 CLS-011、CLS-023",
+    "added" : [ "records/round19/removal-1903.json" ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（9b0e6d9ebd0afb93e159774eacb6b9e2ab9e6bc065b73ead16450ed5021d01ba → 0ad56a93ec2832aaf54b1db15f9a7149e29ae846f8312f471997e37bb22fc331）" ],
+    "removed" : [ "records/round19/removal-1901.json", "records/round19/removal-1902.json" ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -990,11 +995,8 @@
     "path" : "records/round10/monitoring-1002.json",
     "sha256" : "58b541debe933c90dbd6892dd005ee9d0e6d9e58c31825d3792eec61345d4dbc"
   }, {
-    "path" : "records/round19/removal-1901.json",
-    "sha256" : "31b035a877b18aa3122b0dba3eb62a14ba1fd6ddf73f74c4dd128af03f8e6d75"
-  }, {
-    "path" : "records/round19/removal-1902.json",
-    "sha256" : "564fd64dff8065b9aebf3030f93dabc20e2e36e0ebfd0ea288223afa13e40384"
+    "path" : "records/round19/removal-1903.json",
+    "sha256" : "234d59d22a03b7ae14b79a713dffee53d4816999d8f9b68d1b78b885516159fd"
   }, {
     "path" : "records/round2/monitoring-2001.json",
     "sha256" : "4dbcf1f017c0cac3aecb4ab7631a7d8fd67ec8d2dedf300cc57f523b00c27819"
@@ -1468,7 +1470,7 @@
     "sha256" : "070ffde547ee14da24c1c095baa891d7f458171623df3f718f6bbf5f9f058f95"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java",
-    "sha256" : "9b0e6d9ebd0afb93e159774eacb6b9e2ab9e6bc065b73ead16450ed5021d01ba"
+    "sha256" : "0ad56a93ec2832aaf54b1db15f9a7149e29ae846f8312f471997e37bb22fc331"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapTest.java",
     "sha256" : "858268e62461b5474e1603628bb41c4ac02024b7f5f0555e6932f252d4461661"

@@ -1272,5 +1272,15 @@
     "parentCommit" : "76bc7b3192e185d8b690c0668ef264579c524dc6",
     "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
     "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 新增 SELECTOR_ARBITRATION_GAPS 家族并逐个点名三个新码（capability gap 码表枚举 + REGISTERED 两条清单同步）；依据 CLS-004 不确定时默认拒绝、CLS-005 目标缺失记缺口"
+  }, {
+    "seq" : 127,
+    "version" : "1.2.154",
+    "manifestSha256" : "0d1cf31a375dae595baf1e2e7733331441bcd74c3ec12d7f2ac33688ad380854",
+    "anchorSha256" : "be50773d4de1d18ec8d548358b0e7482698dcb8e2302a35f80818b969487f1cd",
+    "previousEntrySha256" : "da0cb314b48c1a018b1199348ae42844b031e4356a7322cff47f063bcbb68c10",
+    "commit" : "93cfac4e369b5cf9e9cc3d2e96c66768237e5ca9",
+    "parentCommit" : "5e7ec81822815a3a1b986e98a3d6bedd40fb9fb2",
+    "changed" : [ "records/round19/removal-1901.json", "records/round19/removal-1902.json", "records/round19/removal-1903.json", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
+    "reason" : "新增 1 项、变更 1 项、移除 2 项——records/round19/removal-1903.json 承接两条不合规删除记录（带原始哈希与理由）、移除 records/round19/removal-1901.json 与 removal-1902.json、变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 家族注释写明仲裁码语义与台账码分流；依据 CLS-011、CLS-023"
   } ]
 }

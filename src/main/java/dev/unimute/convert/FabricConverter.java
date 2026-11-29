@@ -1332,6 +1332,17 @@ public final class FabricConverter {
                                         + "成员级投影，无法判定它是否存在于目标类"));
                         continue;
                     }
+                    if (MemberNamespace.unrecognizedShape(targetClass, member, packageName)) {
+                        // 第三桶：MC 类 + 命名空间成员名 + refmap 无条目。我们认不出这个形态（我方债），
+                        // 但它不是「成员不存在」——预检若拿它去查索引，查不到也证明不了不存在（索引缺接口/父类成员视图）。
+                        // 反过来，intermediary 形（method_/field_）即使索引里查不到也**不在这里记账**：
+                        // 那是「我们没索引到」，出处是索引，不该由转换期判定。
+                        unmapped.add(new UmIr.UnmappedDeclaration(
+                                "mixinSelector.named-without-refmap (" + configEntry + ")",
+                                classEntry,
+                                "选择器 \"" + member + "\" 是命名空间成员名，而制品自带的 refmap 里没有它的条目："
+                                        + "这个形态我们认不出（我方债），不能据此断言 " + targetClass + " 上没有该成员"));
+                    }
                     targets.add(new UmIr.InjectionTarget(
                             targetClass,
                             member,

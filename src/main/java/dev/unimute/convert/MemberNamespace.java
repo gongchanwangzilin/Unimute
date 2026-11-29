@@ -31,6 +31,27 @@ public enum MemberNamespace {
      * @param selector      {@code name} 或 {@code name(descriptor)} 或 {@code Lclass;name(...)}
      * @param modPackages   制品自己的包前缀（mixin 配置的 {@code package}），用于认出模组自有成员
      */
+    /**
+     * 第三桶：**形态我们认不出**的选择器。
+     *
+     * <p>三个条件同时成立才算：目标是 {@code net.minecraft.*}（模组自己的类本来就不重映射，命名名是对的）、
+     * 选择器不是通配也不是构造器、名字不是 intermediary/SRG。这种选择器配不上任何映射来源，
+     * 我们既不能解析它，也不能断言它不存在——记我方债，不记模组缺陷。
+     *
+     * <p>反过来 {@code method_}/{@code field_} 形即使查不到也**不算**这一桶：那是索引缺接口/父类成员视图，
+     * 出处是索引。两种混成一个数，就是把我们的账记到模组头上。
+     */
+    public static boolean unrecognizedShape(String targetClass, String selector, String modPackage) {
+        if (!targetClass.startsWith("net.minecraft.")) {
+            return false;
+        }
+        if (selector.endsWith("*") || selector.startsWith("<init>") || selector.startsWith("<clinit>")) {
+            return false;
+        }
+        MemberNamespace space = classify(selector, java.util.List.of(modPackage));
+        return space != INTERMEDIARY && space != SRG;
+    }
+
     public static MemberNamespace classify(String selector, java.util.Collection<String> modPackages) {
         if (selector == null || selector.isBlank()) {
             return UNKNOWN;

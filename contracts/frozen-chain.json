@@ -726,5 +726,15 @@
     "parentCommit" : "5bf9f7f0571bf507c91b657590f3d8bafae37831",
     "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
     "reason" : "契约冻结重算：登记 MOD_ARCHIVE_UNREADABLE 并把新缺口码纳入家族断言，新增 0 变更 1 移除 0——src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java，涉及 CLS-005"
+  }, {
+    "seq" : 73,
+    "version" : "1.2.100",
+    "manifestSha256" : "c72755266ac4663ff17db56d4b8ee7d6172b4b9f9e2032ca27c60ab157c5d3b7",
+    "anchorSha256" : "b9fb24f084b5446644d8ab48a99cb97ad0096862fd5a84d5736b71d493c6b1f0",
+    "previousEntrySha256" : "2b53e7c5bd346e33a79a2d3ac13126a4ae4b5e91bc35d09a2d0a363154571fec",
+    "commit" : "3181be78631f6ab72b292301c506d9d5301c178e",
+    "parentCommit" : "f1c64632f09e33716ecc70dd13d2608bca6f3200",
+    "changed" : [ "src/test/java/dev/unimute/convert/GapLedgerKindTest.java", "src/test/java/dev/unimute/convert/LoaderClaimsNestedSubstantiationTest.java", "src/test/java/dev/unimute/convert/TargetVersionLoaderLineTest.java", "src/test/java/dev/unimute/depend/VersionRangePredicateSyntaxTest.java" ],
+    "reason" : "契约冻结重算：合入 L2 版本端点归一与加载器版本线，新增 4 个用例文件 src/test/java/dev/unimute/depend/VersionRangePredicateSyntaxTest.java 等，新增 4 变更 0 移除 0，涉及 CLS-028"
   } ]
 }

@@ -101,6 +101,22 @@ class SelectorShapeJudgementTest {
                 "模组自有类写命名名是正确的");
     }
 
+    /**
+     * 归属限定选择器 {@code Lowner;member(desc)ret} 是 Mixin 的合法语法（iris 全件都用它），
+     * 不解析就会把整串当成员名去查——那是我们没实现这种形态，不是成员不存在。
+     */
+    @Test
+    void ownerQualifiedSelectorIsParsedIntoOwnerAndMember() {
+        var parsed = MemberNamespace.parseQualified(
+                "Lnet/minecraft/class_761;method_22710(Lnet/minecraft/class_4587;F)V");
+        assertTrue(parsed.isPresent(), "L…;member 是合法形态");
+        assertEquals("net.minecraft.class_761", parsed.get().owner(), "owner 是声明这个成员的那个类");
+        assertEquals("method_22710(Lnet/minecraft/class_4587;F)V", parsed.get().member(), "去掉归属前缀后是普通成员选择器");
+
+        assertTrue(MemberNamespace.parseQualified("method_22710()V").isEmpty(), "普通选择器不归这一形态");
+        assertTrue(MemberNamespace.parseQualified("Lnet/minecraft/class_761;").isEmpty(), "只有 owner 没有成员，不算");
+    }
+
     private static Path mixinJar(String fileName, Path directory, String mixinClass) throws IOException {
         return FabricFixtures.mod(fileName, """
                 {

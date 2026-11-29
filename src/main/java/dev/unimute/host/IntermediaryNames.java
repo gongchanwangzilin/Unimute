@@ -115,7 +115,10 @@ public final class IntermediaryNames {
     private String mapType(Type type) {
         return switch (type.getSort()) {
             case Type.OBJECT -> "L" + mapClass(type.getInternalName()) + ";";
-            case Type.ARRAY -> "[" + mapType(type.getElementType());
+            // 维度必须照抄：{@code Type.getElementType()} 给的是**去掉全部维度**的根元素类型
+            // （`[[I` 的元素类型是 `I`，不是 `[I`），少补一层就把 `int[][]` 改写成 `int[]`——
+            // 帧里声明 `[[I`、指令却按一层数组取元素，JVM 报的就是 class_2244#method_30836 @31 aaload。
+            case Type.ARRAY -> "[".repeat(type.getDimensions()) + mapType(type.getElementType());
             default -> type.getDescriptor();
         };
     }

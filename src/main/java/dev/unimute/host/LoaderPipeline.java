@@ -113,11 +113,18 @@ public final class LoaderPipeline {
             }
         }
 
-        /** 拒绝时给出全部拒绝记录（定序），不返回任何部分计划。 */
-        record Refused(List<LoadRefusal> refusals) implements Verdict {
+        /**
+         * 拒绝时给出全部拒绝记录（定序），不返回任何部分计划。
+         *
+         * @param converted 本次已经转换成功的制品（转换阶段就失败时为空）。它<b>不是</b>「部分计划」——
+         *                  没有任何一件被放行；它存在只是因为拒绝记录的归因常常只写「模组 id 或制品标识」，
+         *                  而报表要按制品分行，得有个把文件名对回模组 id 的对照。拿不到 id 时不许编。
+         */
+        record Refused(List<LoadRefusal> refusals, List<UmIr.Mod> converted) implements Verdict {
 
             public Refused {
                 refusals = List.copyOf(refusals);
+                converted = List.copyOf(converted);
             }
 
             /**
@@ -355,10 +362,10 @@ public final class LoaderPipeline {
     public Verdict load(List<Path> modJars, InjectionTargetRegistry host) throws IOException {
         Stage converted = convert(ordered(modJars));
         if (converted instanceof Stage.Refused refused) {
-            return new Verdict.Refused(refused.refusals());
+            return new Verdict.Refused(refused.refusals(), List.of());
         }
         if (!(converted instanceof Stage.Converted convertedMods)) {
-            return new Verdict.Refused(List.of(refuseUnknownOutcome("load", converted)));
+            return new Verdict.Refused(List.of(refuseUnknownOutcome("load", converted)), List.of());
         }
         // 依赖校验在预检之前，但必须先扣掉「宿主自带的身份」：每个真实 Fabric 制品都声明
         // minecraft / fabricloader 为必需依赖，而它们是宿主按来源格式作答的（唯一主导原则第 3 条），
@@ -366,14 +373,14 @@ public final class LoaderPipeline {
         // 那是假缺口，比真缺口更贵。
         DependencyGraph.Verdict dependencies = DependencyGraph.evaluate(withoutHostProvided(convertedMods.mods()));
         if (dependencies instanceof DependencyGraph.Verdict.Refused refusedDependencies) {
-            return new Verdict.Refused(refusedDependencies.refusals());
+            return new Verdict.Refused(refusedDependencies.refusals(), convertedMods.mods());
         }
         Stage planned = preflight(convertedMods.mods(), host);
         if (planned instanceof Stage.Refused refused) {
-            return new Verdict.Refused(refused.refusals());
+            return new Verdict.Refused(refused.refusals(), convertedMods.mods());
         }
         if (!(planned instanceof Stage.Planned accepted)) {
-            return new Verdict.Refused(List.of(refuseUnknownOutcome("load", planned)));
+            return new Verdict.Refused(List.of(refuseUnknownOutcome("load", planned)), convertedMods.mods());
         }
         List<String> modIds =
                 convertedMods.mods().stream().map(mod -> mod.mod().id()).toList();

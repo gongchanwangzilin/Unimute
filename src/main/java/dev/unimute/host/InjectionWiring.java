@@ -47,10 +47,17 @@ public final class InjectionWiring {
         }
     }
 
-    /** 变换后的宿主字节 + 台账 + 三态计数 + 缺口 + ② 的落地状态。 */
+    /**
+     * 变换后的宿主字节 + 台账 + 三态计数 + 缺口 + ② 的落地状态。
+     *
+     * <p>台账存两份、各有用处：{@code ledgerLines} 是打给人看的成品行（含 {@code source=BUILTIN} 标记），
+     * {@code ledger} 是同一个台账的结构化本体，供 {@link LoadReportWriter} 按模组分行装配报表——
+     * 从成品行反解字段会在措辞一改时静默失配，所以不解析字符串。
+     */
     public record Applied(
             Map<String, byte[]> transformedClasses,
             List<String> ledgerLines,
+            List<InjectionEngine.LedgerEntry> ledger,
             int applied,
             int located,
             int refused,
@@ -64,6 +71,7 @@ public final class InjectionWiring {
             }
             transformedClasses = Map.copyOf(copy);
             ledgerLines = List.copyOf(ledgerLines);
+            ledger = List.copyOf(ledger);
             gaps = List.copyOf(gaps);
             if (bootstrapHook == null) {
                 throw new IllegalArgumentException(
@@ -144,6 +152,7 @@ public final class InjectionWiring {
         return new Applied(
                 new TreeMap<>(outcome.transformedClasses()),
                 lines,
+                outcome.ledger(),
                 outcome.of(InjectionEngine.Status.APPLIED).size(),
                 outcome.of(InjectionEngine.Status.LOCATED).size(),
                 outcome.of(InjectionEngine.Status.REFUSED).size(),

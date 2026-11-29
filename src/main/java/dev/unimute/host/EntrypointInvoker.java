@@ -84,6 +84,11 @@ public final class EntrypointInvoker {
         Object[] supplied = CONSTRUCTOR.equals(entrypoint.methodName())
                 ? new Object[0]
                 : arguments(loader, modId, entrypoint, parameterTypes);
+        // 构造器入口点（Forge @Mod 的常规形态）必须先于方法查找：反射的方法列表里没有 <init>，
+        // 先查方法会让「构造器明明在」的制品被判成 ENTRYPOINT_METHOD_ABSENT，那是误报不是缺口。
+        if (CONSTRUCTOR.equals(entrypoint.methodName())) {
+            return construct(declared, loader, modId, entrypoint, parameters, supplied);
+        }
         Method found = lookup(loader, modId, entrypoint, declared);
         if (found == null) {
             throw new ModClassLoader.HostFailureException(HostFailure.refuseModDefect(
@@ -99,9 +104,6 @@ public final class EntrypointInvoker {
         Object instance = Modifier.isStatic(method.getModifiers())
                 ? null
                 : instantiate(declared, loader, modId, entrypoint);
-        if (CONSTRUCTOR.equals(entrypoint.methodName())) {
-            return construct(declared, loader, modId, entrypoint, parameters, supplied);
-        }
         call(method, instance, loader, modId, entrypoint, supplied);
         return new Execution(
                 entrypoint.slot(), modId, entrypoint.className(), entrypoint.methodName(), entrypoint.descriptor());

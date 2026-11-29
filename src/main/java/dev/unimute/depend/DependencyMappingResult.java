@@ -19,9 +19,12 @@ import java.util.Optional;
  * <ul>
  *   <li>{@link FailureKind#MOD_DEFECT}：块结构本身违反平台格式（缺 modId、type 非法、版本范围非字符串），
  *       缺陷位置在该制品内部；</li>
- *   <li>{@link FailureKind#LOADER_DEFECT}：格式合法但语义超出 UMIR v1 能力（例如 {@code side}、{@code ordering}
- *       这类 v1 没有等价表达的行为字段）。</li>
+ *   <li>{@link FailureKind#LOADER_DEFECT}：格式合法但语义超出 UMIR v1 能力（例如我们尚未建模的声明形态）。</li>
  * </ul>
+ *
+ * <p>第三栏 {@link #ignored()} 放「已识别、但对本宿主上这条依赖的加载判定没有影响」的字段：它们不参与
+ * 结论（既不承载也不拒绝），但必须留痕，否则制品下次被问到「这条声明去哪了」就没有答案。
+ * {@link #sideDeclarations()} 是 side 字段的结构化留痕，转换器用它判定模组侧别。
  */
 public final class DependencyMappingResult {
 
@@ -35,6 +38,57 @@ public final class DependencyMappingResult {
 
     private static final Comparator<Unmapped> UNMAPPED_ORDER =
             Comparator.comparing(Unmapped::declaration).thenComparing(Unmapped::pointer);
+
+    private static final Comparator<Ignored> IGNORED_ORDER =
+            Comparator.comparing(Ignored::declaration).thenComparing(Ignored::pointer);
+
+    private static final Comparator<SideDeclaration> SIDE_ORDER =
+            Comparator.comparing(SideDeclaration::owner).thenComparing(SideDeclaration::pointer);
+
+    /**
+     * 一条「已识别、但不承载也不拒绝」的依赖字段声明。
+     *
+     * <p>它与 {@link Unmapped} 的区别是判定结论：{@code Unmapped} 意味着「我们无法忠实表达」，
+     * 因此按 CLS-006 拒绝；{@code Ignored} 意味着「这条声明不改变我们宿主上这条依赖的加载判定」，
+     * 于是放行，但必须留痕——同一个制品下次被问到「为什么它的 ordering 没了」时，答案在这一栏里。
+     *
+     * @param declaration 声明名，例如 {@code [[dependencies.examplemod]].ordering}
+     * @param pointer     定位：{@code 文件#line N}
+     * @param reason      为什么对加载判定没有影响，不得是「不支持」这类空泛表述
+     */
+    public record Ignored(String declaration, String pointer, String reason) {
+
+        public Ignored {
+            requireText(declaration, "ignored.declaration");
+            requireText(pointer, "ignored.pointer");
+            requireText(reason, "ignored.reason");
+            if (reason.strip().length() < Unmapped.MIN_REASON_LENGTH) {
+                throw new IllegalArgumentException("留痕理由过短，属于空泛理由（需 ≥ "
+                        + Unmapped.MIN_REASON_LENGTH + " 字符）: " + reason);
+            }
+        }
+    }
+
+    /**
+     * 依赖块里 {@code side} 字段的一次声明。
+     *
+     * <p>Forge 1.20.1 的 {@code ModSorter.verifyDependencyVersions} 用
+     * {@code IModInfo$DependencySide.isCorrectSide()} 过滤依赖检查，因此这个字段说的是
+     * 「这条依赖在该侧才检查」，不是模组侧别。{@code owner} 保留表头里的 modid，
+     * 转换器据此判定这条声明属于本制品还是别的模组。
+     *
+     * @param owner   表头 {@code [[dependencies.<owner>]]} 里的 modid
+     * @param side    取值：{@code BOTH} / {@code CLIENT} / {@code SERVER}
+     * @param pointer 定位：{@code 文件#line N}
+     */
+    public record SideDeclaration(String owner, String side, String pointer) {
+
+        public SideDeclaration {
+            requireText(owner, "side.owner");
+            requireText(side, "side.value");
+            requireText(pointer, "side.pointer");
+        }
+    }
 
     /**
      * 一条无法映射的依赖声明。
@@ -69,8 +123,12 @@ public final class DependencyMappingResult {
     private final String platformSpec;
     private final List<DependencyDeclaration> mapped;
     private final List<Unmapped> unmapped;
+    private final List<Ignored> ignored;
+    private final List<SideDeclaration> sideDeclarations;
 
     /**
+     * 只带映射/未映射两栏的结果（没有需要留痕的字段时使用）。
+     *
      * @param component    加载器组件名，用于 {@link Attribution.LoaderInternal}
      * @param platformSpec 被违反（或说是被超出）的平台规范标识，用于 {@link Attribution.SingleModArtifact}
      * @param mapped       成功映射的声明；内部按 {@link DependencyDeclaration#ORDER} 排序后不可变保存
@@ -81,16 +139,40 @@ public final class DependencyMappingResult {
             String platformSpec,
             List<DependencyDeclaration> mapped,
             List<Unmapped> unmapped) {
+        this(component, platformSpec, mapped, unmapped, List.of(), List.of());
+    }
+
+    /**
+     * @param component        加载器组件名，用于 {@link Attribution.LoaderInternal}
+     * @param platformSpec     被违反（或说是被超出）的平台规范标识，用于 {@link Attribution.SingleModArtifact}
+     * @param mapped           成功映射的声明；内部按 {@link DependencyDeclaration#ORDER} 排序后不可变保存
+     * @param unmapped         无法映射的声明；内部按 declaration → pointer 排序后不可变保存
+     * @param ignored          已识别但不承载、也不拒绝的字段声明；按 declaration → pointer 排序
+     * @param sideDeclarations 依赖块里的 side 声明；按 owner → pointer 排序，供转换器决定模组侧别与留痕
+     */
+    public DependencyMappingResult(
+            String component,
+            String platformSpec,
+            List<DependencyDeclaration> mapped,
+            List<Unmapped> unmapped,
+            List<Ignored> ignored,
+            List<SideDeclaration> sideDeclarations) {
         requireText(component, "result.component");
         requireText(platformSpec, "result.platformSpec");
         List<DependencyDeclaration> sortedMapped = new ArrayList<>(List.copyOf(mapped));
         sortedMapped.sort(DependencyDeclaration.ORDER);
         List<Unmapped> sortedUnmapped = new ArrayList<>(List.copyOf(unmapped));
         sortedUnmapped.sort(UNMAPPED_ORDER);
+        List<Ignored> sortedIgnored = new ArrayList<>(List.copyOf(ignored));
+        sortedIgnored.sort(IGNORED_ORDER);
+        List<SideDeclaration> sortedSides = new ArrayList<>(List.copyOf(sideDeclarations));
+        sortedSides.sort(SIDE_ORDER);
         this.component = component;
         this.platformSpec = platformSpec;
         this.mapped = List.copyOf(sortedMapped);
         this.unmapped = List.copyOf(sortedUnmapped);
+        this.ignored = List.copyOf(sortedIgnored);
+        this.sideDeclarations = List.copyOf(sortedSides);
     }
 
     public String component() {
@@ -107,6 +189,16 @@ public final class DependencyMappingResult {
 
     public List<Unmapped> unmapped() {
         return unmapped;
+    }
+
+    /** 已识别、但不承载也不拒绝的字段声明（留痕）；非空不影响加载结论。 */
+    public List<Ignored> ignored() {
+        return ignored;
+    }
+
+    /** 依赖块里的 side 声明：转换器据此判定模组侧别，并把每一条都留痕。 */
+    public List<SideDeclaration> sideDeclarations() {
+        return sideDeclarations;
     }
 
     /** 只有在没有任何未映射声明时才算完整转换；不完整即不可加载（CLS-006）。 */

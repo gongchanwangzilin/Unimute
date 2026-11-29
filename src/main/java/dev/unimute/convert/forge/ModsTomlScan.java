@@ -54,7 +54,9 @@ final class ModsTomlScan {
             "bannerFile",
             "authors",
             "credits",
-            "displayTest");
+            "displayTest",
+            "showAsResourcePack",
+            "modUrl");
 
     /** {@code [[mods]]} 里被映射或被认定为展示性的键。 */
     static final Set<String> MODS_KEYS = Set.of(
@@ -72,7 +74,20 @@ final class ModsTomlScan {
             "displayTest",
             "updateJSONURL",
             "itemIcon",
-            "configBackground");
+            "configBackground",
+            "modUrl",
+            "namespace",
+            "bannerFile",
+            "iconFile");
+
+    /**
+     * {@code [[mods]]} 里真正映射进 UMIR 的三个键（其余 {@link #MODS_KEYS} 是展示性的，只留痕不承载）。
+     *
+     * <p>{@code modUrl}（Dynamic FPS 的 {@code https://dapprgames.com/mods}）、{@code namespace}
+     * （Dynamic FPS 的 {@code net.lostluma}）、{@code bannerFile}/{@code iconFile} 都只被模组列表界面用到，
+     * 不改变「加载哪些类、注入哪里、依赖谁」，因此与其它展示性键同列。
+     */
+    static final Set<String> MODS_MAPPED_KEYS = Set.of("modId", "version", "displayName");
 
     /**
      * {@code [[mods]]} 里取值是布尔而不是字符串的展示性键。
@@ -84,16 +99,41 @@ final class ModsTomlScan {
     private static final Set<String> PRESENTATIONAL_BOOLEAN_KEYS = Set.of("logoBlur");
 
     /**
-     * 已知存在、但 v1 没有等价表达的键：它们的取值形态（这里是行内数组）不是缺陷，是能力缺口。
+     * 已知存在、取值形态是数组、对加载判定没有影响而需要留痕的键。
      *
-     * <p>{@code provides} 声明本制品同时提供别的模组标识（依赖解析会把它当成那个模组存在），
-     * Oculus 就是靠 {@code provides = ["iris"]} 冒充 Iris。UMIR v1 没有身份别名字段，搬运即丢失语义，
-     * 因此记未映射而不是报「取值读不出来」。
+     * <p>{@code provides} 声明本制品同时提供别的模组标识（Forge 的依赖解析会把 provides 当成那个模组存在），
+     * Oculus 就是靠 {@code provides = ["iris"]} 冒充 Iris。它是合法声明，不是「数组取值读不出来」的畸形值。
+     * 我们的宿主按 {@code [[mods]].modId} 建立身份索引、不做别名解析，因此这条别名在这里不改变加载判定；
+     * UMIR v1 没有身份别名字段，搬运即丢失语义，所以记留痕而不是归成制品缺陷。
      */
-    private static final Map<String, String> KNOWN_UNSUPPORTED_KEYS = Map.of(
+    private static final Map<String, String> IGNORED_ARRAY_KEYS = Map.of(
             "provides",
-            "它声明本制品还提供别的模组标识（依赖解析会把 provides 当成那个模组存在），"
-                    + "UMIR v1 没有 provides 字段，搬运即丢失身份别名");
+            "它声明本制品还提供别的模组标识（Forge 的依赖解析会把 provides 当成那个模组存在）；"
+                    + "我们的宿主按 [[mods]].modId 建身份索引、不做别名解析，因此这条别名不改变本宿主的加载判定，"
+                    + "UMIR v1 也没有身份别名字段可承载");
+
+    /**
+     * Access Transformer 的能力缺口理由：独立表与 {@code [[mods]]} 内联数组两种写法共用。
+     *
+     * <p>AT 是字节码级的访问拓宽：它把目标成员的可见性改成 public/protected 或加 final，让模组能直接读写
+     * 原本被 Java 访问控制挡住的东西。我们的宿主没有 AT 执行器（与 Access Widener 同一类缺口），
+     * 因此<b>这是我们的实现缺口，不是制品的缺陷</b>；拒绝时声明名固定为 {@code [[accessTransformers]]}
+     * 或 {@code [[mods]].accessTransformers}，供上层分桶到能力缺口码。
+     */
+    static final String ACCESS_TRANSFORMERS_REASON =
+            "Access Transformer 是字节码级访问拓宽：它改写目标成员的可见性，让模组能访问原本被访问控制挡住的目标；"
+                    + "我们的宿主还没有 AT 执行器（与 Access Widener 同一类缺口），不承载它就无法忠实执行——"
+                    + "这是我们的能力缺口，不是制品的缺陷";
+
+    /** {@code [modproperties.<modid>]}：模组私有数据，加载器不读它做任何判定。 */
+    private static final String MODPROPERTIES_REASON =
+            "模组私有数据（例如 Catalogue 的 catalogueImageIcon）：Forge 与加载器都不按它做加载判定，"
+                    + "UMIR v1 没有对应字段，因此按「已识别但不承载」留痕";
+
+    /** 展示性键的留痕理由：不改变「加载哪些类、注入哪里、依赖谁」。 */
+    private static final String PRESENTATIONAL_REASON =
+            "展示/描述性字段：只被模组列表与更新检查界面用到，不改变「加载哪些类、注入哪里、依赖谁」，"
+                    + "UMIR v1 没有对应字段，因此按「已识别但不承载」留痕";
 
     static final Set<String> MIXINS_KEYS = Set.of("config");
 
@@ -125,6 +165,9 @@ final class ModsTomlScan {
     /** 结构级问题：定责到本制品内部，带定位指针。 */
     record Issue(String code, String detail, List<String> locations) {}
 
+    /** 已识别、不承载、也不拒绝的声明（留痕）：它是声明消失时的唯一答案，不允许静默丢弃。 */
+    record Ignored(String declaration, String pointer, String reason) {}
+
     /**
      * 一次结构扫描的结果。
      *
@@ -136,6 +179,7 @@ final class ModsTomlScan {
             List<ParsedTable> mixinTables,
             List<Issue> issues,
             List<UmIr.UnmappedDeclaration> unmapped,
+            List<Ignored> ignored,
             Optional<Boolean> clientSideOnly,
             Map<String, Integer> dependencyOwners,
             String dependencyView) {
@@ -151,6 +195,10 @@ final class ModsTomlScan {
         MODS,
         MIXINS,
         DEPENDENCIES,
+        /** {@code [[accessTransformers]]}：能力缺口，显式拒绝并带固定声明名。 */
+        ACCESS_TRANSFORMERS,
+        /** {@code [modproperties.<modid>]}：模组私有数据，逐键留痕、不拒绝。 */
+        MODPROPERTIES,
         UNSUPPORTED
     }
 
@@ -162,6 +210,7 @@ final class ModsTomlScan {
         private final List<ParsedTable> mixinTables = new ArrayList<>();
         private final List<Issue> issues = new ArrayList<>();
         private final List<UmIr.UnmappedDeclaration> unmapped = new ArrayList<>();
+        private final List<Ignored> ignored = new ArrayList<>();
         private final Map<String, Integer> owners = new TreeMap<>();
 
         private Kind kind = Kind.TOP_LEVEL;
@@ -198,6 +247,7 @@ final class ModsTomlScan {
                     List.copyOf(mixinTables),
                     List.copyOf(issues),
                     List.copyOf(unmapped),
+                    List.copyOf(ignored),
                     Optional.ofNullable(clientSideOnly),
                     Map.copyOf(owners),
                     String.join("\n", view));
@@ -224,13 +274,16 @@ final class ModsTomlScan {
 
         private static Kind classify(NeoForgeModsToml.Statement.Table table) {
             if (!table.arrayOfTables()) {
-                return Kind.UNSUPPORTED;
+                return isModProperties(table.name()) ? Kind.MODPROPERTIES : Kind.UNSUPPORTED;
             }
             if ("mods".equals(table.name())) {
                 return Kind.MODS;
             }
             if ("mixins".equals(table.name())) {
                 return Kind.MIXINS;
+            }
+            if ("accessTransformers".equals(table.name())) {
+                return Kind.ACCESS_TRANSFORMERS;
             }
             if (table.name().startsWith(DEPENDENCIES_PREFIX)
                     && ForgeModsToml.dependencyOwner(table.name().substring(DEPENDENCIES_PREFIX.length()))
@@ -250,6 +303,8 @@ final class ModsTomlScan {
                 for (int line = field.firstLine(); line <= field.lastLine(); line++) {
                     view.set(line - 1, lines.get(line - 1));
                 }
+            } else if (kind == Kind.MODPROPERTIES) {
+                acceptModProperty(field);
             }
             // Kind.UNSUPPORTED：整个区块已由一条区块级未映射声明覆盖，区块内键值不再重复定责。
         }
@@ -271,6 +326,8 @@ final class ModsTomlScan {
                 } else {
                     mixinTables.add(parsed);
                 }
+            } else if (kind == Kind.ACCESS_TRANSFORMERS) {
+                unmapped.add(new UmIr.UnmappedDeclaration(header(), pointer(), ACCESS_TRANSFORMERS_REASON));
             } else if (kind == Kind.UNSUPPORTED) {
                 unmapped.add(new UmIr.UnmappedDeclaration(header(), pointer(), unsupportedReason()));
             }
@@ -302,8 +359,9 @@ final class ModsTomlScan {
                     unmapped.add(new UmIr.UnmappedDeclaration(
                             "modLoader=" + value,
                             pointer,
-                            "v1 只承接 javafml 语言加载器的模组：" + value
-                                    + " 的模组入口不是 @Mod 类，入口点映射不成立，不做推断"));
+                            "语言加载器 " + value + "（例如 klf 是 Kotlin Forge 加载器的标识）的模组入口由该加载器"
+                                    + "自己决定，不是 @Mod 类，我们的入口点映射只实现了 javafml——这是我们的能力缺口，"
+                                    + "不是制品的缺陷，不做推断"));
                 }
                 return;
             }
@@ -320,6 +378,7 @@ final class ModsTomlScan {
                 return;
             }
             if (PLATFORM_KEYS.contains(key)) {
+                ignored.add(new Ignored(key, pointer, PRESENTATIONAL_REASON));
                 return;
             }
             if ("dependencies".equals(key) || key.startsWith(DEPENDENCIES_PREFIX)) {
@@ -347,7 +406,11 @@ final class ModsTomlScan {
                                         + "，TOML 不允许同表重复键",
                                 List.of(pointer)));
                     }
-                    if (!mappedOrPresentational.contains(values.key())) {
+                    if (kind == Kind.MODS
+                            && MODS_KEYS.contains(values.key())
+                            && !MODS_MAPPED_KEYS.contains(values.key())) {
+                        ignored.add(new Ignored(header() + "." + values.key(), pointer, PRESENTATIONAL_REASON));
+                    } else if (!mappedOrPresentational.contains(values.key())) {
                         unmapped.add(new UmIr.UnmappedDeclaration(
                                 header() + "." + values.key(),
                                 pointer,
@@ -355,11 +418,14 @@ final class ModsTomlScan {
                     }
                 }
                 case NeoForgeModsToml.Assignment.NonText nonText -> {
-                    if (KNOWN_UNSUPPORTED_KEYS.containsKey(nonText.key())) {
+                    if (IGNORED_ARRAY_KEYS.containsKey(nonText.key())) {
+                        ignored.add(new Ignored(
+                                header() + "." + nonText.key(), pointer, IGNORED_ARRAY_KEYS.get(nonText.key())));
+                        return;
+                    }
+                    if (kind == Kind.MODS && "accessTransformers".equals(nonText.key())) {
                         unmapped.add(new UmIr.UnmappedDeclaration(
-                                header() + "." + nonText.key(),
-                                pointer,
-                                KNOWN_UNSUPPORTED_KEYS.get(nonText.key())));
+                                header() + "." + nonText.key(), pointer, ACCESS_TRANSFORMERS_REASON));
                         return;
                     }
                     if (mappedOrPresentational.contains(nonText.key())
@@ -387,11 +453,14 @@ final class ModsTomlScan {
                                 + malformed.problem(),
                         List.of(pointer)));
                 case NeoForgeModsToml.Assignment.MalformedValue malformed -> {
-                    if (KNOWN_UNSUPPORTED_KEYS.containsKey(malformed.key())) {
+                    if (IGNORED_ARRAY_KEYS.containsKey(malformed.key())) {
+                        ignored.add(new Ignored(
+                                header() + "." + malformed.key(), pointer, IGNORED_ARRAY_KEYS.get(malformed.key())));
+                        return;
+                    }
+                    if (kind == Kind.MODS && "accessTransformers".equals(malformed.key())) {
                         unmapped.add(new UmIr.UnmappedDeclaration(
-                                header() + "." + malformed.key(),
-                                pointer,
-                                KNOWN_UNSUPPORTED_KEYS.get(malformed.key())));
+                                header() + "." + malformed.key(), pointer, ACCESS_TRANSFORMERS_REASON));
                         return;
                     }
                     issues.add(new Issue(
@@ -401,6 +470,29 @@ final class ModsTomlScan {
                             List.of(pointer)));
                 }
             }
+        }
+
+        private static boolean isModProperties(String tableName) {
+            return "modproperties".equals(tableName) || tableName.startsWith("modproperties.");
+        }
+
+        /**
+         * {@code [modproperties.<modid>]} 的键：逐键留痕。
+         *
+         * <p>不解释取值——它是模组交给第三方模组（Catalogue 等）的私有数据，Forge 本身只在模组列表界面
+         * 借第三方读取，不参与任何加载判定，因此既不该承载也不该因为没有表达而判制品缺陷。
+         */
+        private void acceptModProperty(NeoForgeModsToml.Statement.Field field) {
+            String key = switch (field.assignment()) {
+                case NeoForgeModsToml.Assignment.Values values -> values.key();
+                case NeoForgeModsToml.Assignment.NonText nonText -> nonText.key();
+                case NeoForgeModsToml.Assignment.MalformedLine malformed -> malformed.raw();
+                case NeoForgeModsToml.Assignment.MalformedValue malformed -> malformed.key();
+            };
+            ignored.add(new Ignored(
+                    header() + "." + key,
+                    PATH + "#line " + field.firstLine(),
+                    MODPROPERTIES_REASON));
         }
 
         private String header() {

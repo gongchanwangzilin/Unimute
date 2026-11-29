@@ -1262,5 +1262,15 @@
     "parentCommit" : "45d59acfe670edb439c378a6300c03fc4317dab4",
     "changed" : [ "contracts/version-identity.json", "src/test/java/dev/unimute/contract/MinecraftVersionTableTest.java" ],
     "reason" : "新增 1 项、变更 1 项、移除 0 项——contracts/version-identity.json 新增顶层键 minecraftVersions（2 行 × 9 个实质键 + basis/basisDetail）、identities[minecraft] 加 knownVersions；新增 src/test/java/dev/unimute/contract/MinecraftVersionTableTest.java 执行这 9 个键与两个枚举；依据 CLS-028"
+  }, {
+    "seq" : 126,
+    "version" : "1.2.153",
+    "manifestSha256" : "c76429ca625e00f1316b0555c76e295860d5c533e6a5794e4eb4d67d0bce2225",
+    "anchorSha256" : "f66e797b95d0fa12cc28e2db14d973be5d7d11ee36dd7fd104b2f27147a39db6",
+    "previousEntrySha256" : "9a2a7ef5c06cea25c25f3680a58a4017bcc8f2554db982206d36adbf6fcc5a6f",
+    "commit" : "261294b4029cb7221293075ba1df8cb2f20121c1",
+    "parentCommit" : "76bc7b3192e185d8b690c0668ef264579c524dc6",
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 新增 SELECTOR_ARBITRATION_GAPS 家族并逐个点名三个新码（capability gap 码表枚举 + REGISTERED 两条清单同步）；依据 CLS-004 不确定时默认拒绝、CLS-005 目标缺失记缺口"
   } ]
 }

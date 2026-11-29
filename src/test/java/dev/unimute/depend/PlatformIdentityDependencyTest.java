@@ -70,7 +70,7 @@ class PlatformIdentityDependencyTest {
                 "fabric",
                 UmIr.Side.BOTH,
                 new UmIr.Artifact(id + ".jar", "0".repeat(64), 1L),
-                new UmIr.Identity(id, version, id, null, null),
+                new UmIr.Identity(id, version, id, List.of(), List.of()),
                 List.of(),
                 List.of(),
                 List.of(dependencies),

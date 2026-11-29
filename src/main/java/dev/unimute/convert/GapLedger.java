@@ -96,11 +96,25 @@ public final class GapLedger {
      * <p>码的判据是声明名，不是理由文本：理由会被改写，声明名是稳定的审计键。
      */
     public static Split split(List<UmIr.UnmappedDeclaration> unmapped) {
+        return split(unmapped, Set.of());
+    }
+
+    /**
+     * 分流；{@code metadataKeys} 是产出点自己声明的「这是我没映射的元数据键」那一批声明名。
+     *
+     * <h2>为什么键的身份由产出点给出，而不是从声明名猜</h2>
+     *
+     * <p>「键不认识」与「声明没承载」是两种东西：前者是 v1 还没有该键的映射，玩家少一个元数据字段但制品照跑
+     * （我方债）；后者是丢了一条有行为语义的声明，按 CLS-006 拒绝。曾经用前缀表去猜哪条属于哪一种，
+     * 结果是只要形态不在表里就一律落进拒绝——`c2me` 的 `parent` 键就这样把 20 个模块判死过。
+     * 形态清单永远补不全，所以现在改成：产出点写键名时同时点名它是键，{@link #codeOf} 不再看字符串长相。
+     */
+    public static Split split(List<UmIr.UnmappedDeclaration> unmapped, Set<String> metadataKeys) {
         List<CapabilityGap> gaps = new ArrayList<>();
         List<UmIr.UnmappedDeclaration> blocked = new ArrayList<>();
         List<UmIr.UnmappedDeclaration> notes = new ArrayList<>();
         for (UmIr.UnmappedDeclaration item : unmapped) {
-            Kind kind = kindOf(item.declaration());
+            Kind kind = kindOf(item.declaration(), metadataKeys);
             if (kind == Kind.OBSERVATION) {
                 // 「制品没声明」不是「我们丢了声明」：记成缺口会让每一件正常模组都变成有债，
                 // 而那是假缺口。它留在 unmappedDeclarations 里供 --dump-unmapped 与启动摘要读。
@@ -111,7 +125,7 @@ public final class GapLedger {
                 blocked.add(item);
                 continue;
             }
-            String code = codeOf(item.declaration());
+            String code = codeOf(item.declaration(), metadataKeys);
             gaps.add(new CapabilityGap(
                     code, item.declaration(), item.pointer(), reasonFor(item)));
         }
@@ -127,8 +141,10 @@ public final class GapLedger {
 
     /**
      * 声明名 → 已登记的能力缺口码；没有已登记的码就返回 {@code null}（继续硬拒绝，不编码）。
+     *
+     * @param metadataKeys 产出点声明过「这是元数据键」的那一批；命中即 {@code METADATA_KEY_UNSUPPORTED}
      */
-    private static String codeOf(String declaration) {
+    private static String codeOf(String declaration, Set<String> metadataKeys) {
         // 计数要求：UMIR v1 的 required 只有布尔槽位，defaultRequire≥2 的「至少注入 N 次」无等价表达。
         // 这不是「我们忽略了一个元数据键」，是把一条有行为语义的注入约束丢掉，所以硬拒绝而不是进台账。
         if (declaration.startsWith("mixinConfig.injectors.defaultRequire=")) {
@@ -178,7 +194,10 @@ public final class GapLedger {
         if (declaration.equals("mc-version-undeclared")) {
             return CapabilityGapCodes.Code.MC_VERSION_UNDECLARED.code();
         }
-        if (isUnmappedMetadataKey(declaration)) {
+        if (declaration.startsWith("mixinConfig.parent")) {
+            return CapabilityGapCodes.Code.MIXIN_CONFIG_PARENT_UNSUPPORTED.code();
+        }
+        if (metadataKeys.contains(declaration)) {
             return CapabilityGapCodes.Code.METADATA_KEY_UNSUPPORTED.code();
         }
         return null;
@@ -189,10 +208,15 @@ public final class GapLedger {
      * （连码都挂不上）、其余是 {@link Kind#GAP}（已登记的能力缺口，我方债）。
      */
     public static Kind kindOf(String declaration) {
+        return kindOf(declaration, Set.of());
+    }
+
+    /** 同 {@link #kindOf(String)}，但带上产出点声明的键身份（见 {@link #split(List, Set)}）。 */
+    public static Kind kindOf(String declaration, Set<String> metadataKeys) {
         if (isObservation(declaration)) {
             return Kind.OBSERVATION;
         }
-        return codeOf(declaration) == null ? Kind.BLOCKED : Kind.GAP;
+        return codeOf(declaration, metadataKeys) == null ? Kind.BLOCKED : Kind.GAP;
     }
 
     /**
@@ -204,25 +228,6 @@ public final class GapLedger {
      */
     private static boolean isObservation(String declaration) {
         return declaration.equals("mc-version-undeclared");
-    }
-
-    /**
-     * 我们没解释、但对运行没有否决权的元数据键：自由元数据段、虚拟 id 声明、第三方入口点命名空间、
-     * Mixin 注入器选项。这些是「我们没做到」，不是制品写错，进台账降级而不是拒绝整件。
-     *
-     * <p>不放进这里的未知键继续硬拒绝：判据是**能说出我们漏了哪一项语义**，
-     * 说不出就宁可拒绝，也不许把一个未知键静默归到元数据缺口。
-     */
-    private static boolean isUnmappedMetadataKey(String declaration) {
-        return declaration.equals("custom")
-
-                || declaration.startsWith("entrypoints.")
-                || declaration.startsWith("mixinConfig.injectors")
-                || declaration.startsWith("mixinConfig.parent")
-                || declaration.startsWith("mixinConfig.overwrites")
-                || declaration.startsWith("mixinConfig.priority")
-                || declaration.startsWith("mixinConfig.mixinPriority")
-                || declaration.startsWith("[mods.");
     }
 
     /**

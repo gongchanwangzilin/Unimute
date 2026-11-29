@@ -254,6 +254,13 @@ public final class FabricConverter {
         private final List<UmIr.MixinConfig> mixins = new ArrayList<>();
         private final List<UmIr.Dependency> dependencies = new ArrayList<>();
         private final List<UmIr.UnmappedDeclaration> unmapped = new ArrayList<>();
+
+        /**
+         * 我们没映射的<b>元数据键</b>的声明名。键不是「未映射声明」：制品照常跑，只是少一个字段，
+         * 它进能力缺口台账（我方债），不进 CLS-006 的硬拒通道。身份由产出点在此点名——
+         * 从声明名的长相去猜，猜不全的那一类会把正常制品判死（`mixinConfig.parent` 就这样判死过 20 个模块）。
+         */
+        private final Set<String> metadataKeys = new java.util.LinkedHashSet<>();
         private final List<UmIr.AccessWidener> accessWideners = new ArrayList<>();
         private final List<UmIr.Provided> provides = new ArrayList<>();
         private UmIr.Side side = UmIr.Side.BOTH;
@@ -300,7 +307,7 @@ public final class FabricConverter {
             convertMixins();
             convertDependencies();
 
-            GapLedger.Split split = GapLedger.split(unmapped);
+            GapLedger.Split split = GapLedger.split(unmapped, metadataKeys);
             if (!split.blocked().isEmpty()) {
                 UmIr.Mod audit = assemble(unmapped);
                 String blockedEvidence = split.blocked().size() + " 条，首个是 \""
@@ -497,11 +504,21 @@ public final class FabricConverter {
             return UmIr.Side.BOTH;
         }
 
+        /**
+         * 记一条「这个键我们没映射」：键不是未映射声明，走能力缺口台账而不是 CLS-006 的硬拒通道。
+         *
+         * <p>同时把声明名登记进 {@link #metadataKeys}——身份由产出点给出，{@link GapLedger} 不再按名字猜。
+         * 猜不全的代价是实测过的：形态不在前缀表里的键（`mixinConfig.parent`）会让整件制品被拒。
+         */
+        private void unsupportedMetadataKey(String declaration, String pointer, String detail) {
+            metadataKeys.add(declaration);
+            unmapped.add(new UmIr.UnmappedDeclaration(declaration, pointer, detail));
+        }
+
         private void rejectUnknownTopLevelKeys(Set<String> known) {
             for (String key : fieldNames()) {
                 if (!known.contains(key)) {
-                    unmapped.add(new UmIr.UnmappedDeclaration(
-                            key, MOD_JSON_ENTRY + "#/" + key, "v1 没有该元数据键的映射"));
+                    unsupportedMetadataKey(key, MOD_JSON_ENTRY + "#/" + key, "v1 没有该元数据键的映射");
                 }
             }
         }
@@ -639,10 +656,10 @@ public final class FabricConverter {
                         new TreeMap<>(asMap(node)).entrySet()) {
                     SlotContract contract = SLOTS.get(section.getKey());
                     if (contract == null) {
-                        unmapped.add(new UmIr.UnmappedDeclaration(
+                        unsupportedMetadataKey(
                                 "entrypoints." + section.getKey(),
                                 MOD_JSON_ENTRY + "#/entrypoints/" + section.getKey(),
-                                "v1 未定义的入口点键，插槽由我们定义，未知键一律拒绝"));
+                                "v1 未定义的入口点键，插槽由我们定义：这个钩子不会被调用（我方债），制品照常装载");
                         continue;
                     }
                     addEntrypointValues(section.getKey(), contract, section.getValue());
@@ -657,19 +674,19 @@ public final class FabricConverter {
                 return;
             }
             if (!values.isArray()) {
-                unmapped.add(new UmIr.UnmappedDeclaration(
+                unsupportedMetadataKey(
                         "entrypoints." + key,
                         MOD_JSON_ENTRY + "#/entrypoints/" + key,
-                        "v1 只支持字符串或字符串数组形式的入口点声明"));
+                        "v1 只支持字符串或字符串数组形式的入口点声明");
                 return;
             }
             for (int index = 0; index < values.size(); index++) {
                 com.fasterxml.jackson.databind.JsonNode value = values.get(index);
                 if (!value.isTextual()) {
-                    unmapped.add(new UmIr.UnmappedDeclaration(
+                    unsupportedMetadataKey(
                             "entrypoints." + key + "[" + index + "]",
                             MOD_JSON_ENTRY + "#/entrypoints/" + key + "/" + index,
-                            "v1 不支持带 adapter/对象形式的入口点声明"));
+                            "v1 不支持带 adapter/对象形式的入口点声明");
                     continue;
                 }
                 addEntrypoint(key, index, contract, value.asText());
@@ -751,10 +768,10 @@ public final class FabricConverter {
             }
             for (String key : new TreeMap<>(asMap(entry)).keySet()) {
                 if (!MIXIN_ENTRY_KEYS.contains(key)) {
-                    unmapped.add(new UmIr.UnmappedDeclaration(
+                    unsupportedMetadataKey(
                             "mixins[" + index + "]." + key,
                             pointer + "/" + key,
-                            "v1 没有 mixins 对象形式对该键的映射，无法判定它是否改变注入集合"));
+                            "v1 没有 mixins 对象形式对该键的映射，无法判定它是否改变注入集合");
                 }
             }
             com.fasterxml.jackson.databind.JsonNode config = entry.get("config");
@@ -918,10 +935,10 @@ public final class FabricConverter {
             }
             for (String key : new TreeMap<>(asMap(injectors)).keySet()) {
                 if (!"defaultRequire".equals(key)) {
-                    unmapped.add(new UmIr.UnmappedDeclaration(
+                    unsupportedMetadataKey(
                             "mixinConfig.injectors." + key + " (" + configEntry + ")",
                             configEntry + "#/injectors/" + key,
-                            "injectors 的逐注解覆盖没有 v1 等价表达；只有 defaultRequire 被承载为配置级 required"));
+                            "injectors 的逐注解覆盖没有 v1 等价表达；只有 defaultRequire 被承载为配置级 required");
                 }
             }
             return required;
@@ -1172,10 +1189,10 @@ public final class FabricConverter {
                 if (MIXIN_CONFIG_SUPPORTED_KEYS.contains(key) || MIXIN_CONFIG_IGNORED_KEYS.contains(key)) {
                     continue;
                 }
-                unmapped.add(new UmIr.UnmappedDeclaration(
+                unsupportedMetadataKey(
                         "mixinConfig." + key + " (" + configEntry + ")",
                         configEntry + "#/" + key,
-                        "v1 未映射的 Mixin 配置键：该键不在白名单内，无法判定它对注入目标集合没有影响"));
+                        "v1 未映射的 Mixin 配置键：该键不在白名单内，无法判定它对注入目标集合没有影响");
             }
         }
 

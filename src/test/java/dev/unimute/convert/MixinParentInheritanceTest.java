@@ -80,7 +80,10 @@ class MixinParentInheritanceTest {
                 .filter(gap -> gap.declaration().startsWith("mixinConfig.parent"))
                 .toList();
         assertEquals(1, parentGaps.size(), "必须留一条缺口痕迹，不许静默忽略");
-        assertEquals(CapabilityGapCodes.Code.METADATA_KEY_UNSUPPORTED.code(), parentGaps.get(0).code());
+        assertEquals(
+                CapabilityGapCodes.Code.MIXIN_CONFIG_PARENT_UNSUPPORTED.code(),
+                parentGaps.get(0).code(),
+                "父配置解析不到有专用码，不能并进通用的元数据键缺口——两者消解条件不同");
         String reason = parentGaps.get(0).reason();
         assertTrue(reason.contains("c2me.mixins.json"), "理由要点名引用的父配置 id: " + reason);
         assertTrue(reason.contains("child.mixins.json"), "理由要点名是哪个配置引用的: " + reason);

@@ -30,13 +30,24 @@ final class InstructionRange {
 
 
 
-    /** 闭区间两端，单位是指令序号。 */
-    record Range(int from, int to) {
+    /**
+     * 闭区间两端，单位是指令序号。
+     *
+     * @param selection 端点有多条候选时我们做了什么选择的可读说明；没有选择时为空串。
+     *                  区间边界只能是一条指令，所以这里必然要选；选了就必须说出来——静默选一条与静默少注入
+     *                  是同一种毛病：玩家看不到、日志里也没有。
+     */
+    record Range(int from, int to, String selection) {
 
         Range {
             if (from > to) {
                 throw new IllegalArgumentException("区间下界大于上界: " + from + " > " + to);
             }
+            selection = selection == null ? "" : selection;
+        }
+
+        Range(int from, int to) {
+            this(from, to, "");
         }
 
         String describe() {
@@ -108,12 +119,40 @@ final class InstructionRange {
         }
         int fromIndex = ((EndpointChoice.Chosen) from).index();
         int toIndex = ((EndpointChoice.Chosen) to).index();
+        String selection = selectionNote(facts, requested, fromIndex, toIndex);
         if (fromIndex > toIndex) {
             return new Result.Failed(Problem.REVERSED,
                     "slice 的 to 端点在第 " + toIndex + " 条指令，早于 from 端点的第 " + fromIndex
                             + " 条；区间大小为负");
         }
-        return new Result.Resolved(new Range(fromIndex, toIndex));
+        return new Result.Resolved(new Range(fromIndex, toIndex, selection));
+    }
+
+    /** 端点有多条候选时，写清"匹配到几条、用了第几条（序号 + 操作码 + 描述）"；只有一条时为空。 */
+    private static String selectionNote(HostScan.MethodFacts facts, Slice requested, int fromIndex, int toIndex) {
+        StringBuilder note = new StringBuilder();
+        appendEndpointNote(note, facts, "slice.from", requested.from(), fromIndex);
+        appendEndpointNote(note, facts, "slice.to", requested.to(), toIndex);
+        return note.toString();
+    }
+
+    private static void appendEndpointNote(
+            StringBuilder note, HostScan.MethodFacts facts, String label, ArgAt at, int chosen) {
+        List<Integer> matched = candidates(facts, at);
+        if (matched.size() <= 1) {
+            return;
+        }
+        if (note.length() > 0) {
+            note.append("；");
+        }
+        note.append(label).append('=').append(at.describe()).append(" 匹配到 ").append(matched.size())
+                .append(" 条，选用第 ").append(matched.indexOf(chosen)).append(" 条（序号 ").append(chosen);
+        for (HostScan.Instruction instruction : facts.instructions()) {
+            if (instruction.index() == chosen) {
+                note.append("，操作码 ").append(instruction.opcode()).append(' ').append(instruction.key());
+            }
+        }
+        note.append('）');
     }
 
     /** 候选指令的证据文本：序号 + 操作码 + 那条指令的描述。 */

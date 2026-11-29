@@ -45,8 +45,17 @@ public enum TransformRejectionCode {
     /** {@code @Slice} 的端点在这条方法里匹配不到指令：端点必须收敛到一条，不退化成全方法。 */
     SLICE_ENDPOINT_UNMATCHED,
 
-    /** {@code @Slice} 的端点种类我们不解释（{@code STORE}/{@code LOAD} 之类）：能力缺口，不是目标不存在。 */
-    SLICE_ENDPOINT_UNSUPPORTED,
+    /**
+     * {@code <init>} 的 {@code HEAD} 之前 {@code this} 还没初始化（{@code super()/this()} 尚未调用），
+     * 实例处理器拿不到合法的接收者；要求静态处理器，或者把注入点挪到 {@code RETURN}。
+     */
+    INJECT_HEAD_IN_CONSTRUCTOR_UNSUPPORTED,
+
+    /**
+     * {@code @Slice} 的形态我们不支持：端点种类不能当区间边界（{@code STORE}/{@code LOAD} 之类）。
+     * 与解析期同一条码，具体端点与缺失能力写在理由里。
+     */
+    MIXIN_SLICE_UNSUPPORTED,
 
     /** {@code @Slice} 的端点匹配到多条指令而没有收敛：不知道是哪一段就不注入。 */
     SLICE_ENDPOINT_NOT_UNIQUE,
@@ -56,6 +65,12 @@ public enum TransformRejectionCode {
 
     /** {@code ordinal} 超出实际命中数。 */
     ORDINAL_OUT_OF_RANGE,
+
+    /** 处理器的形参捕获与目标方法形参对不上：Mixin 要求捕获时形参逐位相等。 */
+    INJECT_HANDLER_PARAMETERS_MISMATCH,
+
+    /** 形参捕获落在 INVOKE 等非入口注入点上：目标形参此刻还在操作数栈里，不在局部变量槽。 */
+    INJECT_CAPTURE_AT_NON_ENTRY_UNSUPPORTED,
 
     /** 处理器表里没有这个 Mixin 类，或它的字节码读不了。 */
     HANDLER_OWNER_UNAVAILABLE,

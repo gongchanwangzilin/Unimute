@@ -25,7 +25,7 @@ final class MappingProfileUnmappedTest {
                 List.of(line("minecraft", "minecraft", "26.1", "26.1")), Map.of());
 
         assertEquals("26.1", profile.minecraftVersion());
-        assertEquals(MappingProfile.RuntimeRemap.DISABLED, profile.runtimeRemap());
+        assertEquals(MappingProfile.RuntimeRemap.IDENTITY, profile.runtimeRemap());
         assertTrue(profile.sources().isEmpty());
     }
 
@@ -89,7 +89,8 @@ final class MappingProfileUnmappedTest {
                 "26.1",
                 namespaces,
                 "mojmap",
-                MappingProfile.RuntimeRemap.DISABLED,
+                MappingProfile.RuntimeRemap.IDENTITY,
+                MappingProfile.ClientMappings.ABSENT,
                 sources,
                 Set.of("mojmap"),
                 List.of(MappingProfile.TIER_FORMAT),

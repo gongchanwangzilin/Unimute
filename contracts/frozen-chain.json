@@ -630,5 +630,15 @@
     "parentCommit" : "e2a9172bbba2ed54901bbb3f0206d565a0521f4e",
     "changed" : [ "src/test/java/dev/unimute/host/EntrypointOrderingTest.java", "src/test/java/dev/unimute/host/RegistryNotBootstrappedJudgementTest.java" ],
     "reason" : "契约冻结重算：新增 2 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/host/EntrypointOrderingTest.java 与 src/test/java/dev/unimute/host/RegistryNotBootstrappedJudgementTest.java 随 L5 入口点顺序修复合入，涉及 CLS-022"
+  }, {
+    "seq" : 64,
+    "version" : "1.2.91",
+    "manifestSha256" : "ad7ad655f867c23581b6f6c9323f45f7c224bffa099ca943459567773a80b4b8",
+    "anchorSha256" : "2d1dbbd5bca101b02707c5e250657a7aed78ce2a849eaf870f45522b4f5e53ff",
+    "previousEntrySha256" : "f075ab2db9a24dae733b195de3a10ccf69b3cf187ff1f0e4282d553fbc9903d5",
+    "commit" : "8e1c814af3a57e55fa544a901b00d4c6f93332a1",
+    "parentCommit" : "5733727abee5af3e335ef90acbd855541dad119c",
+    "changed" : [ "schema/umir-v1.schema.json", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/host/T1TailsProductionTest.java" ],
+    "reason" : "契约冻结重算：新增 0 项、变更 3 项、移除 0 项——schema/umir-v1.schema.json 加 requiredCount 与 carriedDeclarations、src/test/java/dev/unimute/host/T1TailsProductionTest.java 换期望码与用例名、src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 把新码加进家族清单，涉及 CLS-006"
   } ]
 }

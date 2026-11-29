@@ -95,6 +95,12 @@ public final class LoaderPipeline {
     /** 能力缺口造成的欠账（{@code UNMAPPED_DECLARATIONS} 一族）：默认继续加载，进启动摘要逐条写。 */
     private final List<String> unmappedDebts = new ArrayList<>();
 
+    /** 归不到具体模组的能力缺口：留着给入口打印，不因此拒绝整组。 */
+    private final List<LoadRefusal> misplacedGaps = new ArrayList<>();
+
+    /** 能力缺口逐轮摘注入的上限：每一轮至少摘掉一个模组，轮数超过模组数就是我们的账算错了。 */
+    private static final int MAX_GAP_ROUNDS = 16;
+
     /**
      * 一件制品的判决行。
      *
@@ -380,6 +386,27 @@ public final class LoaderPipeline {
                         : java.util.Optional.of(uncovered.get(0))));
     }
 
+    /**
+     * 这条拒绝是不是「我们自己的债」。
+     *
+     * <p>两条判据并列：① 码在 `CapabilityGapCodes` 登记表里（构造器级注入、通配、正则、不可访问…）；
+     * ② 归因本身写着 {@code Attribution.LoaderInternal}（SELF 债）。第二条是主判据——
+     * 「凡是归因是我们的码，默认不许中止启动」，而按码列表判会漏掉尚未登记的新码。
+     * 模组缺陷与冲突两类**不**在这里：它们违反的是硬条款，该拒就拒。
+     */
+    private static boolean ourDebt(LoadRefusal refusal) {
+        if (dev.unimute.failure.CapabilityGapCodes.isCapabilityGap(refusal.code())) {
+            return true;
+        }
+        return refusal.attribution() instanceof dev.unimute.failure.Attribution.LoaderInternal;
+    }
+
+    /** 摘掉一个模组的注入声明：入口点、注册、依赖都留着，只放弃我们这一代还不支持的注入。 */
+    private static UmIr.Mod withoutMixins(UmIr.Mod mod) {
+        return new UmIr.Mod(mod.umirVersion(), mod.sourceLoader(), mod.side(), mod.artifact(), mod.mod(),
+                mod.entrypoints(), List.of(), mod.dependencies(), mod.unmappedDeclarations());
+    }
+
     private Stage convertOne(Path path) throws IOException {
         SourceJar jar;
         switch (SourceJar.read(path)) {
@@ -615,6 +642,37 @@ public final class LoaderPipeline {
             return new Verdict.Refused(preflightRefusals, convertedMods.mods());
         }
         Stage planned = preflight(survivors, host);
+        // 能力缺口（构造器级注入、通配、正则、不可访问……）不是「这个制品不能加载」，是「我们这一代数不完备」。
+        // 处置：把涉及模组的注入声明摘掉（其入口点与注册仍然照跑），每条缺口单独记一行「放弃：…」，
+        // 再判一次。绝不因为一个注入点我们不支持就把整个游戏挡在门外——玩家看到的是「游戏起不来了」，
+        // 而日志里那条缺口本来只要一行。--strict 由入口按 unmappedDebts 中止，这里只管不中止。
+        for (int round = 0; round < MAX_GAP_ROUNDS && planned instanceof Stage.Refused gapOnly; round++) {
+            List<LoadRefusal> gaps = gapOnly.refusals().stream()
+                    .filter(LoaderPipeline::ourDebt)
+                    .toList();
+            if (gaps.isEmpty() || gaps.size() != gapOnly.refusals().size()) {
+                break;
+            }
+            java.util.Set<String> blamed = new java.util.TreeSet<>();
+            for (LoadRefusal gap : gaps) {
+                blamedModOf(gap).ifPresent(blamed::add);
+                unmappedDebts.add("放弃：" + gap.code() + " clause=" + gap.clause()
+                        + " subject=" + gap.subject() + " detail=" + gap.detail());
+            }
+            if (blamed.isEmpty()) {
+                // 归不到具体模组：说明拒绝来自注入面之外（或我们算不出归属）。最后一招是把所有模组的
+                // 注入声明一起摘掉再判一次——游戏能起来、缺口逐条在账上，比整组拒绝强。
+                for (LoadRefusal gap : gaps) {
+                    unmappedDebts.add("放弃：" + gap.code() + " clause=" + gap.clause()
+                            + " subject=" + gap.subject() + " detail=" + gap.detail());
+                }
+                survivors.replaceAll(LoaderPipeline::withoutMixins);
+                planned = preflight(survivors, host);
+                continue;
+            }
+            survivors.replaceAll(mod -> blamed.contains(mod.mod().id()) ? withoutMixins(mod) : mod);
+            planned = preflight(survivors, host);
+        }
         if (planned instanceof Stage.Refused refused) {
             List<LoadRefusal> unattributed = new ArrayList<>();
             for (LoadRefusal refusal : refused.refusals()) {

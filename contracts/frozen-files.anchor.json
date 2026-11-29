@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "489ba1b01ac200e8eb454be4d9fed1d3ea711e35dd29ce7c7294558f9f5e62a3",
+  "sha256" : "2fbc828d149cd96cea1710b537bda6ba186c1b7f2661b3c8a0b8c5a736d2fe76",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "契约冻结重算：新增 4 项、变更 3 项、移除 0 项——新增 src/test/java/dev/unimute/convert/EntrypointMethodReferenceTest.java、src/test/java/dev/unimute/convert/ProvidesDeclarationTest.java、src/test/java/dev/unimute/convert/RefMapMemberNameTest.java、src/test/java/dev/unimute/convert/RefMapTargetApplicationTest.java；改动 src/test/java/dev/unimute/host/LoaderMainTest.java 的零模组断言、src/test/java/dev/unimute/convert/LoaderClaimsTest.java 与 src/test/java/dev/unimute/convert/RefMapClassRenameTest.java 随 L2 实质化判据对齐，涉及 CLS-006",
-  "chainVersion" : "1.2.88"
+  "lastChangeReason" : "契约冻结重算：新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/preflight/host/MemberTranslationContractTest.java 随 L3 成员翻译装配入口合入，涉及 CLS-006",
+  "chainVersion" : "1.2.89"
 }

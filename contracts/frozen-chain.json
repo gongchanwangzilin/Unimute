@@ -610,5 +610,15 @@
     "parentCommit" : "72cd9c65da09a290f0f43b0fb1ab5eb9dd48acfc",
     "changed" : [ "src/test/java/dev/unimute/convert/EntrypointMethodReferenceTest.java", "src/test/java/dev/unimute/convert/LoaderClaimsTest.java", "src/test/java/dev/unimute/convert/ProvidesDeclarationTest.java", "src/test/java/dev/unimute/convert/RefMapClassRenameTest.java", "src/test/java/dev/unimute/convert/RefMapMemberNameTest.java", "src/test/java/dev/unimute/convert/RefMapTargetApplicationTest.java", "src/test/java/dev/unimute/host/LoaderMainTest.java" ],
     "reason" : "契约冻结重算：新增 4 项、变更 3 项、移除 0 项——新增 src/test/java/dev/unimute/convert/EntrypointMethodReferenceTest.java、src/test/java/dev/unimute/convert/ProvidesDeclarationTest.java、src/test/java/dev/unimute/convert/RefMapMemberNameTest.java、src/test/java/dev/unimute/convert/RefMapTargetApplicationTest.java；改动 src/test/java/dev/unimute/host/LoaderMainTest.java 的零模组断言、src/test/java/dev/unimute/convert/LoaderClaimsTest.java 与 src/test/java/dev/unimute/convert/RefMapClassRenameTest.java 随 L2 实质化判据对齐，涉及 CLS-006"
+  }, {
+    "seq" : 62,
+    "version" : "1.2.89",
+    "manifestSha256" : "2fbc828d149cd96cea1710b537bda6ba186c1b7f2661b3c8a0b8c5a736d2fe76",
+    "anchorSha256" : "ba512e5db0d90b992531dcd89f3a469dca1bd4099809e9c36ff148faa8b7b970",
+    "previousEntrySha256" : "bc8d0cf706a36adb31202505b8fe2d25a3eb68d335971f51ee8fe05147ef79b4",
+    "commit" : "381c07a6ef74a4d0e20b6fbb29405e193a60fbc6",
+    "parentCommit" : "86f7943c1b3208b06e03bea7439a6738d2ea471b",
+    "changed" : [ "src/test/java/dev/unimute/preflight/host/MemberTranslationContractTest.java" ],
+    "reason" : "契约冻结重算：新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/preflight/host/MemberTranslationContractTest.java 随 L3 成员翻译装配入口合入，涉及 CLS-006"
   } ]
 }

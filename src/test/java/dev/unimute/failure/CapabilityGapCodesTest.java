@@ -39,6 +39,7 @@ class CapabilityGapCodesTest {
             "MIXIN_SLICE_UNSUPPORTED",
             "MIXIN_TARGET_MEMBER_UNRESOLVED",
             "MIXIN_TARGET_INHERITED_UNSUPPORTED",
+            "MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT",
             "SOURCE_LOADER_UNSUPPORTED",
             "ENTRYPOINT_ARGUMENT_UNSUPPORTED",
             "MIXIN_INJECTOR_UNSUPPORTED",
@@ -67,13 +68,15 @@ class CapabilityGapCodesTest {
             "MOD_CLASS_UNRESOLVED",
             "METADATA_KEY_UNSUPPORTED",
             "MC_VERSION_UNDECLARED",
-            "MULTI_MOD_ARTIFACT_UNSUPPORTED");
+            "MULTI_MOD_ARTIFACT_UNSUPPORTED",
+            "MIXIN_CONFIG_PARENT_UNSUPPORTED");
 
     /** 转换侧缺口码族：元数据与制品形态我们还没做到的，与宿主侧缺口分开登记。 */
     private static final Set<String> SOURCE_SIDE_GAPS = Set.of(
             "METADATA_KEY_UNSUPPORTED",
             "MC_VERSION_UNDECLARED",
-            "MULTI_MOD_ARTIFACT_UNSUPPORTED");
+            "MULTI_MOD_ARTIFACT_UNSUPPORTED",
+            "MIXIN_CONFIG_PARENT_UNSUPPORTED");
 
     /** 宿主侧缺口码族：适配层认不出订阅点/注册形态时用，与插槽解析缺口分开登记。 */
     private static final Set<String> HOST_SIDE_GAPS = Set.of(
@@ -122,13 +125,17 @@ class CapabilityGapCodesTest {
                             || code.equals("ACCESS_TRANSFORMER_UNSUPPORTED")
                             || code.equals("MIXIN_DECLARATION_MISSING")
                             || INJECT_LAYER_GAPS.contains(code)
-                            || code.equals("MIXIN_SLICE_UNSUPPORTED"),
+                            || code.equals("MIXIN_SLICE_UNSUPPORTED")
+                            // 我方缺口：类不在索引里、没有完整覆盖作正面证据时不许断言「类不存在」。
+                            // 前缀不是 MIXIN_TARGET_*（它是 L4 归因链上产出的码），所以在这里显式登记家族。
+                            || code.equals("MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT"),
                     "缺口码必须属于已声明的缺口家族: " + code);
         }
         assertEquals(
                 10,
                 CapabilityGapCodes.all().stream().filter(code -> code.startsWith("MIXIN_TARGET_")).count(),
-                "插槽解析缺口码十个：原六个 + 裸名多候选 + 目标成员不可访问 + 通配多命中 + 选择器正则");
+                "插槽解析缺口码十个：原六个 + 裸名多候选 + 目标成员不可访问 + 通配多命中 + 选择器正则"
+                        + "（MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT 前缀不同，在家族断言里单独登记）");
         assertTrue(CapabilityGapCodes.isCapabilityGap("SOURCE_LOADER_UNSUPPORTED"), "Forge 制品属加载器能力缺口");
         assertTrue(
                 CapabilityGapCodes.isCapabilityGap("ENTRYPOINT_ARGUMENT_UNSUPPORTED"),

@@ -74,6 +74,14 @@ public final class CapabilityGapCodes {
         MIXIN_TARGET_MEMBER_UNRESOLVED,
         /** 无法推断：父类不在索引内，或更上层仍存在未探查的层级（继承推断只做一层）。 */
         MIXIN_TARGET_INHERITED_UNSUPPORTED,
+        /**
+         * 目标类不在宿主索引里，我们**证明不了它不存在**。
+         *
+         * <p>与 {@code MIXIN_TARGET_CLASS_UNRESOLVED} 是两件事：后者断言「这个类确实不存在」，
+         * 需要覆盖完整的索引作正面证据；当索引本身不完整时，说「类不存在」等于把我们的视野缺口
+         * 写成模组的缺陷。归我方债，继续加载，启动摘要里记「放弃了哪条注入」。
+         */
+        MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT,
         /** 制品属于没有转换器的来源加载器（当前是 Forge）：我们没实现，不是模组缺陷。 */
         SOURCE_LOADER_UNSUPPORTED,
         /** 入口点描述符里的某个参数类型不在宿主可提供清单内：宿主没实现该类型的实参来源，不是模组缺陷。 */
@@ -149,7 +157,19 @@ public final class CapabilityGapCodes {
         /** 制品没有声明它面向的 MC 版本：不拒，但必须留痕，否则「为哪个版本写的」无从追溯。 */
         MC_VERSION_UNDECLARED,
         /** 一个制品里出现多个 [[mods]]（一份 jar 装了多个模组）：v1 不做多模组拆分。 */
-        MULTI_MOD_ARTIFACT_UNSUPPORTED;
+        MULTI_MOD_ARTIFACT_UNSUPPORTED,
+        /**
+         * Mixin 配置声明了 {@code parent}（跨制品父配置）：v1 不解析它。
+         *
+         * <p>为什么是缺口而不是 CLS-006 的「未映射声明」：{@code parent} 是<b>配置键</b>，不是制品对我们的声明。
+         * 把它折进 CLS-006，报表就会把「我们不认这个键」写成「制品有未映射声明」——性质从我们的债变成模组的缺陷，
+         * 玩家会以为是模组坏了。跨制品父配置在运行期没有确定解析顺序，忽略它并留痕比猜一个顺序安全，
+         * 所以结局是「带缺口继续加载」，不是硬拒。
+         *
+         * <p>detail 必须写清三样，缺一样读的人就查不出漏了什么：<b>哪个配置引用它</b>、<b>父配置 id</b>、
+         * <b>父配置属于哪个制品</b>。
+         */
+        MIXIN_CONFIG_PARENT_UNSUPPORTED;
 
         /** 稳定的失败码文本，与枚举名一致。 */
         public String code() {
@@ -169,6 +189,7 @@ public final class CapabilityGapCodes {
             Code.MIXIN_SLICE_UNSUPPORTED.code(),
             Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code(),
             Code.MIXIN_TARGET_INHERITED_UNSUPPORTED.code(),
+            Code.MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT.code(),
             Code.SOURCE_LOADER_UNSUPPORTED.code(),
             Code.ENTRYPOINT_ARGUMENT_UNSUPPORTED.code(),
             Code.MIXIN_INJECTOR_UNSUPPORTED.code(),
@@ -197,7 +218,8 @@ public final class CapabilityGapCodes {
             Code.MOD_CLASS_UNRESOLVED.code(),
             Code.METADATA_KEY_UNSUPPORTED.code(),
             Code.MC_VERSION_UNDECLARED.code(),
-            Code.MULTI_MOD_ARTIFACT_UNSUPPORTED.code());
+            Code.MULTI_MOD_ARTIFACT_UNSUPPORTED.code(),
+            Code.MIXIN_CONFIG_PARENT_UNSUPPORTED.code());
 
     private static final Set<String> ALL;
 

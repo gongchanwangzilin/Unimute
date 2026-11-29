@@ -1,0 +1,123 @@
+{
+  "tableVersion": "2",
+  "note": "我们的版本声明表：模组问「加载器是什么版本」时我们答什么。这张表是唯一来源——版本区间求值取它，Platform#getVersion()/Loader#getVersion() 这类兼容垫片也取它；不许两处各写一份。每个数字都必须能说出依据：依据栏写不出「我们实现了它那一版的什么」的，那个数字就是编的。",
+  "identities": [
+    {
+      "id": "minecraft",
+      "version": "1.20.1",
+      "basis": "目标版本。宿主索引、mojmap 投影、库清单与进入世界的那次启动都以这版为准。",
+      "tooLowMeans": "正常模组被我们判成不兼容（误杀）",
+      "tooHighMeans": "本该拒的模组被放进来、在运行期崩（后置崩溃）"
+    },
+    {
+      "id": "forge",
+      "version": "47.4.28",
+      "versionLine": "47.x",
+      "basis": "我们索引与镜像的那份 Forge 客户端 jar 就是 1.20.1-47.4.28；注册与事件 API 面按它对齐。",
+      "tooLowMeans": "声明 [47,) 的制品（本批第 13、27、31 件等）会被误杀",
+      "tooHighMeans": "要求更高版本的模组会被放行，而它调的 API 我们没实现"
+    },
+    {
+      "id": "neoforge",
+      "version": "47.1.0",
+      "versionLine": "47.1.x",
+      "basis": "1.20.1 一代的 NeoForge 仍以 net.neoforged:forge 发布、沿用 Forge 编号 47.1.x，因为那时它还是 Forge 的软分叉；从 1.20.2 起才换包名并与 MC 对齐（20.2.x=1.20.2、20.4.x=1.20.4、20.6.x=1.20.6、21.0.x=1.21、21.1.x=1.21.1）。答具体值 47.1.0 是因为区间求值只能比具体值，47.1.x 是它的线。两条独立来源见 signals.modidSignal 与 signals.numberSignals。**未用真实 1.20.1 NeoForge 客户端 jar 验证**（手上没有 1.20.1 的 NeoForge 制品），落地前按真 jar 复核。",
+      "tooLowMeans": "声明 [47.1.0,) 的 NeoForge 制品被误杀",
+      "tooHighMeans": "放行我们没实现的 NeoForge 1.20.2+ API"
+    },
+    {
+      "id": "fabricloader",
+      "version": "0.15.11",
+      "versionLine": "0.15.x",
+      "basis": "1.20.1 一代 fabric-loader 的版本线。**仅作身份回答，不含 API 承诺**：我们实现的只是模组会引用的那几个入口类型。",
+      "tooLowMeans": "声明 >=0.15.x 的模组被拒",
+      "tooHighMeans": "模组按更高版本的 loader API 分支，而我们没有那些成员"
+    },
+    {
+      "id": "fabric",
+      "version": "0.92.2+1.20.1",
+      "versionLine": "0.92.x",
+      "basis": "Fabric API 在 1.20.1 上的版本线，仅用于回答依赖查询。**不承诺实现**：真实模组若真调 Fabric API 的类，缺的是垫片，不是版本号。",
+      "tooLowMeans": "依赖 fabric-api >=0.9x 的模组被拒",
+      "tooHighMeans": "模组认为 Fabric API 在、实际没有那个类，迟早在 NoClassDefFoundError 上崩"
+    }
+  ],
+  "signals": {
+    "note": "判定「这个制品的目标 MC 版本是不是 1.20.1」的两条独立信号。作者手写的 minecraftVersion 不作判据——写错、写宽（[1,)）、写空的满地都是；modid 与版本编号是构建系统产出的，作者改不动。",
+    "descriptorByFormat": {
+      "rule": "先定这个制品按哪种格式装载，再读那一份描述符。一个 jar 可以同时带多份描述符（本批 45 件里 4 件如此），用错那份会把正常模组判死。",
+      "fabric": "fabric.mod.json",
+      "forge": "META-INF/mods.toml",
+      "neoforge": "META-INF/neoforge.mods.toml"
+    },
+    "modidSignal": {
+      "id": "neoforge",
+      "claim": "neoforge 这个 modid 与 20.2 同一次发布才出现，所以 1.20.1 的 NeoForge 制品声明的依赖 id 是 forge 而不是 neoforge。",
+      "scope": "只在该制品按 neoforge 格式装载、且读到的是 META-INF/neoforge.mods.toml 时成立；它是格式作用域内的信号，不是全 jar 属性。",
+      "counterexample": "yet_another_config_lib_v3-3.6.6+1.20.1-fabric.jar 是 fabric 制品，却也带一份 neoforge.mods.toml（modId=\"neoforge\"、versionRange=\"\"、minecraft=\"1.20.1\"）。把它当无条件判据，这件正常 1.20.1 模组会被判死。",
+      "notSufficientAlone": true
+    },
+    "numberSignals": [
+      {
+        "format": "forge",
+        "id": "forge",
+        "meaning": "声明的 forge 区间对着我们的 47.4.28 求值。46.x/47.x 是 1.20/1.20.1 线，[46,) / [47.1,) / [46,48) / [45,) 全部满足；只有排除 47.4.28 的下限（如 [52,)）才判目标版本不符——**区间下限不是制品的目标版本**，把 [46,) 读成「这件是 1.20」是分类错误。",
+        "lowerBoundToTarget": {
+          "45": "1.19.4",
+          "46": "1.20",
+          "47": "1.20.1",
+          "48": "1.20.2",
+          "49": "1.20.4",
+          "50": "1.20.6",
+          "51": "1.21",
+          "52": "1.21.1"
+        }
+      },
+      {
+        "format": "neoforge",
+        "id": "neoforge",
+        "meaning": "47.x 沿用 Forge 编号（1.20.1）；从 20.x 起与 MC 次版本号对齐。",
+        "lowerBoundToTarget": {
+          "47.1": "1.20.1",
+          "20.2": "1.20.2",
+          "20.4": "1.20.4",
+          "20.6": "1.20.6",
+          "21.0": "1.21",
+          "21.1": "1.21.1"
+        }
+      },
+      {
+        "format": "fabric",
+        "id": "fabric",
+        "meaning": "fabric.mod.json 的 depends.minecraft 就是目标版本本身（\"1.20.1\"、\"~1.20.1\"、\"=1.20.1\"、\">=1.20.1 <1.20.2\"、\">=1.20 <1.20.2-\"、\"1.20.x\"、[\"1.20.1\",\"1.20.5\"] 都是 1.20.1 线）。fabricloader 与 fabric-api 的版本不承载 MC 版本，别拿它们推断；缺 minecraft 键的（库模组）不能用这条信号判。",
+        "lowerBoundToTarget": {}
+      }
+    ],
+    "syntaxFormsObserved": [
+      { "format": "forge", "raw": "[46,)", "outcome": "SATISFIED" },
+      { "format": "forge", "raw": "[46.0.0,)", "outcome": "SATISFIED" },
+      { "format": "forge", "raw": "[47.4.0,)", "outcome": "SATISFIED" },
+      { "format": "forge", "raw": "[46, 48)", "outcome": "SATISFIED" },
+      { "format": "forge", "raw": "[1.20.1]", "outcome": "SATISFIED" },
+      { "format": "forge", "raw": "[1.20.1, 1.21)", "outcome": "SATISFIED" },
+      { "format": "forge", "raw": "[1.20,1.20.1]", "outcome": "SATISFIED" },
+      { "format": "forge", "raw": "1.20.1", "outcome": "SATISFIED" },
+      { "format": "forge", "raw": "[0.0.0-NOT-COMPATIBLE]", "outcome": "UNSATISFIED" },
+      { "format": "forge", "raw": "", "outcome": "SATISFIED" },
+      { "format": "forge", "raw": ",", "outcome": "MALFORMED" },
+      { "format": "neoforge", "raw": "[21.0.110-beta,)", "outcome": "UNSATISFIED" },
+      { "format": "fabric", "raw": ">=1.20 <1.20.2-", "outcome": "SATISFIED" },
+      { "format": "fabric", "raw": "~1.20.1", "outcome": "SATISFIED" },
+      { "format": "fabric", "raw": "1.20.x", "outcome": "SATISFIED" },
+      { "format": "fabric", "raw": "['1.20.1']", "outcome": "SATISFIED" },
+      { "format": "fabric", "raw": ">=1.20-rc.1", "outcome": "SATISFIED" },
+      { "format": "fabric", "raw": "~1.20-", "outcome": "SATISFIED" },
+      { "format": "fabric", "raw": ">=1.19.4-", "outcome": "SATISFIED" },
+      { "format": "fabric", "raw": "1.20.1", "outcome": "SATISFIED" }
+    ]
+  },
+  "unimplemented": [
+    "Maven 区间求值（Forge/NeoForge 的 [1,)、[46, 48)、空串、裸版本）与 Fabric 谓词语法（>=、~、=、*、x 通配、多值）尚未实现，归 L2（depend/**）。在它落地之前，声明区间的制品不得以 CLS-006「未承载声明」的名义硬拒，只能判缺口 + 继续加载。",
+    "描述符按格式选择（一个 jar 多份描述符时读哪份）尚未实现，归 L2（convert/**）。"
+  ]
+}

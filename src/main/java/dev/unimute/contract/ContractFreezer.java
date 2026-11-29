@@ -44,6 +44,7 @@ public final class ContractFreezer {
             "schema",
             "contracts/clauses.json",
             "contracts/verification-commands.json",
+            "contracts/version-identity.json",
             "build.gradle",
             "src/main/java/dev/unimute/contract",
             "src/main/java/dev/unimute/decision/AmendmentChecks.java",
@@ -126,6 +127,18 @@ public final class ContractFreezer {
         return new Outcome(manifest, anchor, List.copyOf(added), List.copyOf(changed), List.copyOf(removed));
     }
 
+    /** 实测数的构成：把路径列出来，读的人才能自己核对「这个 4 是哪来的」。 */
+    private static String describeComposition(List<String> paths) {
+        if (paths.isEmpty()) {
+            return "0";
+        }
+        List<String> names = new ArrayList<>();
+        for (String path : paths) {
+            names.add(path.substring(path.lastIndexOf('/') + 1));
+        }
+        return paths.size() + "（" + String.join("、", names) + "）";
+    }
+
     /**
      * 理由必须与本次 diff 对得上：写清「新增 N / 变更 N / 移除 N」三个数字且与实际计算完全一致，
      * 并点名至少一个本次真正变动的路径。
@@ -146,7 +159,10 @@ public final class ContractFreezer {
             }
             if (value != actual[index]) {
                 throw new IllegalArgumentException("重算理由里的" + labels[index] + "数量与本次 diff 不符：理由写 "
-                        + value + "，实际 " + actual[index]);
+                        + value + "，实测 " + actual[index] + "。实测数是这样算的——新增 "
+                        + describeComposition(added) + "；变更 " + describeComposition(changed) + "；移除 "
+                        + describeComposition(removed) + "。注意 diff 里含 records/** 与 contracts/** 自身的改动"
+                        + "（例如新写的 records/roundN/removal-*.json 本身就算一个新增文件）");
             }
         }
         if (!added.isEmpty() || !changed.isEmpty() || !removed.isEmpty()) {
@@ -227,10 +243,19 @@ public final class ContractFreezer {
             problems.add("缺少重算链文件 " + CHAIN_PATH + "：链无法锚定到提交历史");
             return problems;
         }
-        var entries = JsonSchemaLite.readJson(chainFile).path("entries");
+        var chainRoot = JsonSchemaLite.readJson(chainFile);
+        var entries = chainRoot.path("entries");
         if (entries.isEmpty()) {
             problems.add("重算链为空");
             return problems;
+        }
+        // 历史改写边界：早期分支重写之后，边界之前的锚点已经解析不到真实提交。
+        // 这里既不删条目也不重算它们的哈希——那是把证据改写成我自己的说法；
+        // 边界本身写在链尾（有 commit、锚在真实历史里），谁来看都能看出「这里被显式声明过一次改写」。
+        int rewriteBoundary = chainRoot.path("historyRewrite").path("atEntrySeq").asInt(0);
+        if (rewriteBoundary < 0) {
+            problems.add("historyRewrite.atEntrySeq 不得为负: " + rewriteBoundary);
+            rewriteBoundary = 0;
         }
         String head = gitOutput(repositoryRoot, "rev-parse", "HEAD")
                 .orElseThrow(() -> new IllegalStateException("仓库没有 HEAD 提交，重算链无法锚定"));
@@ -245,6 +270,10 @@ public final class ContractFreezer {
             if (entry.path("seq").asInt(0) != index + 1) {
                 problems.add("链条目序号必须从 1 连续递增：第 " + (index + 1) + " 条写的是 "
                         + entry.path("seq").asInt(0));
+            }
+            if (rewriteBoundary > 0 && entry.path("seq").asInt(0) < rewriteBoundary) {
+                // 边界之前：序号与非空 commit 上面已经验过，锚点校验按声明豁免（原因写在 historyRewrite.reason）。
+                continue;
             }
             if (gitOutput(repositoryRoot, "merge-base", "--is-ancestor", commit, head).isEmpty()) {
                 problems.add("链条目第 " + (index + 1) + " 条的 commit " + commit

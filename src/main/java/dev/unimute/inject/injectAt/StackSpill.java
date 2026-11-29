@@ -28,10 +28,18 @@ public final class StackSpill {
         this.firstSlot = firstSlot;
     }
 
-    /** 目标方法自己的形参占了 {@code [0, argSlots)}，其中实例方法含 {@code this} 的槽 0。 */
-    public static int firstFreeSlot(String methodDescriptor, boolean isStatic) {
+    /**
+     * 目标方法里第一个真正可用的临时槽。
+     *
+     * <p>{@code declaredMaxLocals} 必须是方法自己的 {@code max_locals}，不能只看描述符：形参只占方法局部变量
+     * 空间的前几位，方法体里的局部变量全在它之后。只按形参算出来，临时值就会写进<b>仍在使用的槽</b>——
+     * 目标方法自己后面的指令读到的就不是它原先存的值了，而字节码校验器会在第一条类型对不上的指令上报错。
+     * 真制品上踩过：{@code class_638#method_23777} 的 {@code float} 局部变量槽 3 被 {@code ASTORE} 覆盖。
+     */
+    public static int firstFreeSlot(String methodDescriptor, boolean isStatic, int declaredMaxLocals) {
         int argSlots = Type.getArgumentsAndReturnSizes(methodDescriptor) >> 2;
-        return isStatic ? argSlots - 1 : argSlots;
+        int argEnd = isStatic ? argSlots - 1 : argSlots;
+        return Math.max(argEnd, declaredMaxLocals);
     }
 
     /** 搬 {@code types.size()} 个值：栈顶是最后一个类型。 */

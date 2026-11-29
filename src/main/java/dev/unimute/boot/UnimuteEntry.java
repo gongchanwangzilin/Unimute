@@ -1,14 +1,11 @@
 package dev.unimute.boot;
 
-import dev.unimute.boot.ui.BootPhase;
 import dev.unimute.boot.ui.BootProgress;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import dev.unimute.host.HostLauncher;
 import java.util.Arrays;
 import java.util.List;
-import java.util.stream.Stream;
 
 /**
  * 「把原加载器入口换成我们入口」的骨架：命令行里的 {@code mainClass} 由版本 json 的
@@ -79,20 +76,23 @@ public final class UnimuteEntry {
             return;
         }
         Path gameDirectory = Path.of(valueAfter(args, "--gameDir"));
-        int modCount = countMods(gameDirectory);
         LaunchRequest request = LaunchRequest.resolve(gameDirectory);
         assertVanillaTargetDeclared();
         int exit;
         try (BootProgress progress = BootProgress.open(versionString(args), gameDirectory)) {
-            progress.advance(BootPhase.ARTIFACTS, gameDirectory.getFileName().toString(), 0, modCount);
-            progress.advance(BootPhase.METADATA, valueAfter(args, "--version"), 0, modCount);
+            progress.begin(gameDirectory, request.modJars());
             System.out.println(request.describe());
             System.out.println("UNIMUTE_LAUNCH asm version=" + asmVersion());
-            progress.advance(BootPhase.ENTRYPOINT, HostLauncher.class.getName(), modCount, modCount);
-            exit = launch(request, args);
+            exit = launch(request, args, progress);
         }
         System.exit(exit);
     }
+
+    /** 入口 jar 里冻结的依赖版本，见 {@link #packagedVersion}。 */
+    private static final String PACKAGED_LIBS_RESOURCE = "/unimute-boot-libs.properties";
+
+    /** 打包时就没有这个构件：写「缺失」而不是省略。 */
+    private static final String COMPONENT_MISSING = "缺失";
 
     /**
      * 启动侧 classpath 上的 ASM 到底是哪一版。
@@ -102,13 +102,55 @@ public final class UnimuteEntry {
      * 而真正的原因是启动侧拿了旧 ASM。有这一行，下一次谁都不用猜。
      */
     static String asmVersion() {
+        java.util.Optional<java.util.Properties> packaged = packagedVersions();
+        if (packaged.isPresent()) {
+            java.util.Properties properties = packaged.orElseThrow();
+            String core = properties.getProperty("asm.core", "");
+            if (!core.isEmpty()) {
+                return core
+                        + component("tree", properties.getProperty("asm.tree", ""))
+                        + component("analysis", properties.getProperty("asm.analysis", ""));
+            }
+        }
         String declared = org.objectweb.asm.ClassReader.class.getPackage().getImplementationVersion();
         if (declared != null) {
             return declared;
         }
         return jarNameOf(org.objectweb.asm.ClassReader.class)
-                .map(jar -> "unknown(来源 " + jar + "，manifest 里没有版本)")
+                .map(jar -> "unknown(来源 " + jar + "，包内清单与 manifest 都没有版本)")
                 .orElse("unknown(拿不到 CodeSource，连来源 jar 名都没有)");
+    }
+
+    /**
+     * 子构件（tree / analysis）的版本。打包时就缺的写 {@code 缺失}，不省略——
+     * 省略之后这行看起来只是「没列出来」，而真实后果是注入那一步 {@code NoClassDefFoundError}，
+     * 那个错看起来像「注入坏了」，不是「少一个 jar」。
+     */
+    private static String component(String name, String version) {
+        return " " + name + "=" + (version.isEmpty() ? COMPONENT_MISSING : version);
+    }
+
+    /**
+     * 入口 jar 打包时写下的依赖版本。
+     *
+     * <p>启动器只给一个 jar 的形态下，asm 的字节合进了我们的 jar，它的 manifest 随之消失，
+     * {@code getImplementationVersion()} 对它就永远是 null——日志里只剩 unknown。所以版本在打包时
+     * 落成 {@value #PACKAGED_LIBS_RESOURCE}。没有这份资源说明这次不是入口 jar（Gradle 直跑），
+     * 那种形态下 manifest 还在，走上一条路。
+     */
+    private static java.util.Optional<java.util.Properties> packagedVersions() {
+        return java.util.Optional.ofNullable(UnimuteEntry.class.getResourceAsStream(PACKAGED_LIBS_RESOURCE))
+                .map(UnimuteEntry::readProperties);
+    }
+
+    private static java.util.Properties readProperties(java.io.InputStream in) {
+        try (java.io.InputStream closing = in) {
+            java.util.Properties properties = new java.util.Properties();
+            properties.load(closing);
+            return properties;
+        } catch (java.io.IOException unreadable) {
+            throw new java.io.UncheckedIOException("入口 jar 的依赖清单读不出来: " + PACKAGED_LIBS_RESOURCE, unreadable);
+        }
     }
 
     /**
@@ -130,22 +172,38 @@ public final class UnimuteEntry {
                 .filter(name -> !name.isEmpty());
     }
 
-    /** 接缝的唯一调用点：把三个码原样打到 stdout，交给进程退出码。 */
-    private static int launch(LaunchRequest request, String[] args) {
+    /**
+     * 接缝的唯一调用点：把三个码原样打到 stdout，交给进程退出码。
+     *
+     * <p>每条终局都同时告诉界面怎么收场（成功交棒 / 带码拒绝 / 崩溃）——窗口留在桌面上不消失是缺陷，
+     * 报一个不存在的成功状态更是缺陷。
+     */
+    private static int launch(LaunchRequest request, String[] args, BootProgress progress) {
         try {
             HostLauncher.launch(LaunchRequest.passThrough(args), request.hostJar(), request.mappings(),
                     request.libraries(), request.modJars());
+            progress.succeeded();
             return 0;
         } catch (HostLauncher.LaunchRefused refused) {
-            return refuse(refused.code(), String.valueOf(refused.getMessage()));
+            return refuse(progress, refused.code(), String.valueOf(refused.getMessage()));
         } catch (IOException unreadable) {
-            return refuse("LIBRARY_JAR_UNUSABLE", String.valueOf(unreadable));
+            return refuse(progress, "LIBRARY_JAR_UNUSABLE", String.valueOf(unreadable));
         } catch (RuntimeException | LinkageError broken) {
-            return refuse("HOST_LOADER_UNRESOLVED", "接缝之外的失败: " + broken);
+            return refuse(progress, "HOST_LOADER_UNRESOLVED", "接缝之外的失败: " + broken);
         }
     }
 
-    private static int refuse(String code, String detail) {
+    /** 这两个码的形态是「已经崩了」，其余是「按条款拒绝」——界面上的措辞不同。 */
+    private static boolean isCrash(String code) {
+        return code.equals("GAME_MAIN_THREW") || code.equals("HOST_LOADER_UNRESOLVED");
+    }
+
+    private static int refuse(BootProgress progress, String code, String detail) {
+        if (isCrash(code)) {
+            progress.crashed(code, detail);
+        } else {
+            progress.refused(code, detail);
+        }
         System.out.println("UNIMUTE_LAUNCH_REFUSED code=" + code + " detail=" + detail);
         System.out.flush();
         return EXIT_REFUSED;
@@ -175,21 +233,6 @@ public final class UnimuteEntry {
     static String versionString(String mcVersion) {
         String launcherVersion = System.getProperty("minecraft.launcher.version", "dev");
         return "Unimute " + launcherVersion + " (" + mcVersion + ")";
-    }
-
-    /** 待处理制品数：{@code <gameDir>/mods} 下的 jar。真实计数，不写死。 */
-    private static int countMods(Path gameDirectory) {
-        Path mods = gameDirectory.resolve("mods");
-        if (!Files.isDirectory(mods)) {
-            return 0;
-        }
-        try (Stream<Path> entries = Files.list(mods)) {
-            return (int) entries.filter(Files::isRegularFile)
-                    .filter(path -> path.getFileName().toString().endsWith(".jar"))
-                    .count();
-        } catch (IOException unreadable) {
-            throw new java.io.UncheckedIOException("无法列出 mods 目录: " + mods, unreadable);
-        }
     }
 
     /**

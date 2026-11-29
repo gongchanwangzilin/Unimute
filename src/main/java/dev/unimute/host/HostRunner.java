@@ -18,6 +18,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.function.Consumer;
 
 /**
  * 宿主执行驱动：把 UMIR 里声明的东西真的跑起来，与 {@link RuntimeKernel} 的 trace 内核分工明确。
@@ -68,12 +70,22 @@ public final class HostRunner implements AutoCloseable {
     public record ModDeclarations(
             List<RegistryScanResult> registry,
             List<EventScanResult> events,
-            List<ClientScanResult<ClientRegistration>> client) {
+            List<ClientScanResult<ClientRegistration>> client,
+            RegistrySiteScanner.Scan sites) {
 
         public ModDeclarations {
             registry = List.copyOf(Objects.requireNonNull(registry, "registry"));
             events = List.copyOf(Objects.requireNonNull(events, "events"));
             client = List.copyOf(Objects.requireNonNull(client, "client"));
+            Objects.requireNonNull(sites, "sites");
+        }
+
+        /** 只有源码级声明、没有制品字节可扫时的声明：扫描面是空表，不假装扫过。 */
+        public ModDeclarations(
+                List<RegistryScanResult> registry,
+                List<EventScanResult> events,
+                List<ClientScanResult<ClientRegistration>> client) {
+            this(registry, events, client, RegistrySiteScanner.Scan.empty());
         }
 
         public static ModDeclarations none() {
@@ -101,14 +113,20 @@ public final class HostRunner implements AutoCloseable {
         }
     }
 
-    /** 执行记录：全部是确定性字符串，顺序固定。{@code gaps} 是宿主能力缺口，不是拒绝。 */
+    /**
+     * 执行记录：全部是确定性字符串，顺序固定。{@code gaps} 是宿主能力缺口，不是拒绝。
+     *
+     * @param registry 注册扫描与落地的四项摘要：{@code registered} 是注册桥台账的长度（真的进了原版注册表的条数），
+     *                 不是扫描命中数——两个数混起来，报告就会把「我们看见了声明」说成「模组注册成功」
+     */
     public record Report(
             List<String> executed,
             List<String> registered,
             List<String> subscribed,
             List<String> clientHooks,
             List<Gap> gaps,
-            int ticks) {
+            int ticks,
+            RegistryBridge.Summary registry) {
 
         public Report {
             executed = List.copyOf(executed);
@@ -116,6 +134,7 @@ public final class HostRunner implements AutoCloseable {
             subscribed = List.copyOf(subscribed);
             clientHooks = List.copyOf(clientHooks);
             gaps = List.copyOf(gaps);
+            Objects.requireNonNull(registry, "registry");
             if (ticks < 0) {
                 throw new IllegalArgumentException("ticks 不得为负: " + ticks);
             }
@@ -223,6 +242,56 @@ public final class HostRunner implements AutoCloseable {
         }
     }
 
+    /**
+     * 打开本次加载的模组类加载器，并把宿主 API 垫片装进每一个。
+     *
+     * <p>包内可见是因为接缝（{@link HostLauncher}）也要在调 {@code Main} 之前把它们建好：登记项里带的就是
+     * 这些加载器，而登记发生在 {@code Main} 之前、执行发生在 {@code Bootstrap.bootStrap()} 返回之后。
+     * 两条路径共用这一份建立逻辑，垫片装法不会分叉成两套。
+     *
+     * @throws IOException 制品不可读
+     * @throws IllegalStateException UMIR 声明的制品没有对应路径（装配与执行两侧的输入对不上，不静默跳过）
+     */
+    static Map<String, ModClassLoader> openModLoaders(
+            List<UmIr.Mod> mods, Map<String, Path> jarsByFileName, ClassLoader parent) throws IOException {
+        Map<String, ModClassLoader> opened = new LinkedHashMap<>();
+        for (UmIr.Mod mod : mods) {
+            Path jar = jarsByFileName.get(mod.artifact().fileName());
+            if (jar == null) {
+                throw new IllegalStateException("UMIR 声明的制品没有对应的 jar 路径: " + mod.artifact().fileName());
+            }
+            ModClassLoader loader = ModClassLoader.open(mod.mod().id(), jar, parent);
+            // 宿主 API 面必须在模组类装载之前可见：垫片装进这个模组自己的加载器，
+            // 于是「执行模组」这件事从任何入口进来都先有同一套 API，而不是只有 CLI 那条路径装得上。
+            FabricCompat.install(loader);
+            ForgeCompat.install(loader);
+            opened.put(mod.mod().id(), loader);
+        }
+        return opened;
+    }
+
+    /**
+     * 入口点两步里的第一步：建立登记簿、按固定顺序登记每个模组的入口点、打出 {@code deferred pending=N}。
+     *
+     * <p>登记与执行分成两个方法，是因为两者的时机分属两个世界：登记在调 {@code Main} 之前，执行在原版引导
+     * 返回之后。游戏路径（{@link HostLauncher}）只调这一个方法登记，由 ② 的 RETURN 注入去点火；
+     * 无游戏路径（{@link #execute}）登记完紧接着自己触发一次。登记逻辑只有这一份，两处不各写一遍。
+     */
+    static PendingEntrypoints deferEntrypoints(
+            List<UmIr.Mod> mods,
+            Map<String, ModClassLoader> modLoaders,
+            EntrypointInvoker invoker,
+            Consumer<String> ledger) {
+        List<UmIr.Mod> ordered = new ArrayList<>(mods);
+        ordered.sort(Comparator.comparing(mod -> mod.mod().id()));
+        PendingEntrypoints pending = PendingEntrypoints.open(invoker, ledger);
+        for (UmIr.Mod mod : ordered) {
+            pending.register(mod.mod().id(), modLoaders.get(mod.mod().id()), orderedEntrypoints(mod));
+        }
+        pending.announceDeferred();
+        return pending;
+    }
+
     private Outcome execute(
             List<UmIr.Mod> mods,
             Map<String, Path> jarsByFileName,
@@ -236,48 +305,47 @@ public final class HostRunner implements AutoCloseable {
         List<Gap> gaps = new ArrayList<>();
         List<LoadRefusal> failures = new ArrayList<>();
 
-        for (UmIr.Mod mod : mods) {
-            Path jar = jarsByFileName.get(mod.artifact().fileName());
-            if (jar == null) {
-                throw new IllegalStateException("UMIR 声明的制品没有对应的 jar 路径: " + mod.artifact().fileName());
-            }
-            ModClassLoader loader = ModClassLoader.open(mod.mod().id(), jar, parent);
-            // 宿主 API 面必须在模组类装载之前可见：垫片装进这个模组自己的加载器，
-            // 于是「执行模组」这件事从任何入口进来都先有同一套 API，而不是只有 CLI 那条路径装得上。
-            FabricCompat.install(loader);
-            ForgeCompat.install(loader);
-            loaders.put(mod.mod().id(), loader);
-        }
+        loaders.putAll(openModLoaders(mods, jarsByFileName, parent));
         ModListenerResolver listeners = new ModListenerResolver(loaders);
         events = new HostEvents(listeners);
         clientHooks = ClientHooks.headless(listeners);
 
         // 运行期注册/订阅的落点：桥接层与执行层共用这几张表，计数口径因此只有一份。
         HostBridge.install(registry, events, clientHooks, registered, subscribed, clientHookLines);
+        // 注册桥的账换成这一次运行的新一套：上一次的延迟项与缺口不带过来。
+        RegistryBridge.install();
         failures.addAll(bind(mods, declarations, registered, subscribed, clientHookLines));
+        // 扫描面在绑定之后取：它读的是适配层交上来的字节扫描结果，与注册表绑定不共享状态。
+        // 认出来却没有执行路径的入口、以及我们认不出的形如注册的调用，在这里逐条变成带码缺口。
+        RegistryScan scan = scanRegistrations(
+                mods, declarations, RegistryBridge.Route.CLI, RegistryBridge.Landing.DONE);
+        gaps.addAll(scan.gaps());
+        RegistryBridge.Summary summary = scan.summary(List.of());
         if (!failures.isEmpty()) {
-            return refused(failures, registered, subscribed, clientHookLines, gaps);
+            return refused(failures, registered, subscribed, clientHookLines, gaps, summary);
         }
 
         collect(dispatch(EventKind.SERVER_STARTING, "starting"), gaps, failures);
         if (!failures.isEmpty()) {
-            return refused(failures, registered, subscribed, clientHookLines, gaps);
+            return refused(failures, registered, subscribed, clientHookLines, gaps, summary);
         }
 
         // 入口点分两步：先登记，再触发。「引导必须已经发生」是它们的前提，而引导发生在原版 Bootstrap 里，
         // 不在本类的相位序列里，所以触发器只有两个合法来源：② 的 RETURN 注入（BootstrapHook），
         // 或无游戏路径（--run / 夹具）里没人会来触发时的本次加载自己（下面这一行）。
         // 一次性守卫决定只执行一次：游戏路径里钩子先到，这一行就返回 false，入口点不会跑第二遍。
-        PendingEntrypoints pending = PendingEntrypoints.open(invoker, System.out::println);
-        for (UmIr.Mod mod : mods) {
-            pending.register(mod.mod().id(), loaders.get(mod.mod().id()), orderedEntrypoints(mod));
-        }
-        pending.announceDeferred();
+        PendingEntrypoints pending = deferEntrypoints(mods, loaders, invoker, System.out::println);
         pending.runPending();
         List<String> executed = pending.executed();
+        // 落地时刻：模组在入口点里登记的延迟项到这里才进原版注册表；真的调用成功一条才记一条台账。
+        RegistryBridge.Result landing = RegistryBridge.land(parent);
+        gaps.addAll(landing.gaps());
+        summary = scan.summary(landing.landed());
+        RegistryBridge.remember(summary);
         if (!pending.failures().isEmpty()) {
             return new Outcome.Refused(
-                    pending.failures(), new Report(executed, registered, subscribed, clientHookLines, gaps, 0));
+                    pending.failures(),
+                    new Report(executed, registered, subscribed, clientHookLines, gaps, 0, summary));
         }
 
         collect(dispatch(EventKind.SERVER_STARTED, "started"), gaps, failures);
@@ -298,11 +366,181 @@ public final class HostRunner implements AutoCloseable {
         collect(dispatch(EventKind.SERVER_STOPPING, "stopping"), gaps, failures);
         collect(dispatch(EventKind.SERVER_STOPPED, "stopped"), gaps, failures);
 
-        Report report = new Report(executed, registered, subscribed, clientHookLines, gaps, ticks);
+        Report report = new Report(executed, registered, subscribed, clientHookLines, gaps, ticks, summary);
         if (!failures.isEmpty()) {
             return new Outcome.Refused(List.copyOf(failures), report);
         }
         return new Outcome.Ran(report);
+    }
+
+    /**
+     * 游戏内路径的**加载期绑定**：与 {@link #run} 用同一批实现（{@code openModLoaders}、{@code bind}、
+     * {@code scanRegistrations}、两个 install），扫描只当仪表，不在游戏里跑主循环。
+     *
+     * <p>为什么要有它：游戏内路径此前只 defer 入口点，**扫描与绑定一个都没做**，于是
+     * {@code registered} 恒 0、事件与客户端钩子从来没装上过——那不是口径问题，是执行路径不存在。
+     *
+     * <p>为什么不去调 {@link #run}：它要打开加载器、跑相位、跑 tick，那是命令行路径的形状；
+     * 在游戏里重跑一遍会把主循环跑两次。共享的是判断与接线，不是那段相位序列。
+     *
+     * @param modLoaders 已经建好的模组类加载器（游戏内路径由接缝先建）
+     * @return 绑定后的执行体与本次摘要；调用方负责在引导之后调 {@link #landNow}
+     */
+    static GameBinding bindInGame(
+            List<UmIr.Mod> mods,
+            Map<String, ModDeclarations> declarations,
+            Map<String, ModClassLoader> modLoaders,
+            EntrypointArgumentProvider arguments)
+            throws IOException {
+        HostRunner runner = new HostRunner(arguments);
+        runner.loaders.putAll(modLoaders);
+        runner.events = new HostEvents(new ModListenerResolver(runner.loaders));
+        runner.clientHooks = ClientHooks.headless(new ModListenerResolver(runner.loaders));
+        List<String> registered = new ArrayList<>();
+        List<String> subscribed = new ArrayList<>();
+        List<String> clientHookLines = new ArrayList<>();
+        HostBridge.install(runner.registry, runner.events, runner.clientHooks, registered, subscribed, clientHookLines);
+        RegistryBridge.install();
+        List<LoadRefusal> failures = runner.bind(mods, declarations, registered, subscribed, clientHookLines);
+        RegistryScan scan = scanRegistrations(
+                mods, declarations, RegistryBridge.Route.GAME, RegistryBridge.Landing.PENDING);
+        return new GameBinding(runner, scan, failures, registered, subscribed, scan.summary(List.of()));
+    }
+
+    /** 游戏内绑定之后的一次性句柄：落地要等引导跑过，所以执行体必须交回调用方。 */
+    record GameBinding(
+            HostRunner runner,
+            RegistryScan scan,
+            List<LoadRefusal> failures,
+            List<String> registered,
+            List<String> subscribed,
+            RegistryBridge.Summary survey) {}
+
+    /**
+     * 引导之后的落地：把入口点里登记的延迟项真的塞进原版注册表，并把摘要换成 {@code landing=done}。
+     *
+     * <p>落不下的逐条带码印出来（点名到注册项）。它们**不进 {@code blocked} 那一栏**：那一栏数的是
+     * 静态扫描命中却没有执行路径的站点（{@code matched == executable + blocked} 必须一直成立），
+     * 而运行期落不下的条目未必有对应的静态站点，混进去会让静态轴再也验不了。
+     * 落地账与静态账是两条轴：{@code pendings == landed + landingGaps}。
+     */
+    static RegistryBridge.Summary landNow(GameBinding binding, ClassLoader loader, Consumer<String> out) {
+        RegistryBridge.Result landing = RegistryBridge.land(loader);
+        for (RegistryBridge.Landed landed : landing.landed()) {
+            out.accept(landed.line());
+        }
+        for (Gap gap : landing.gaps()) {
+            out.accept(gap.line());
+        }
+        RegistryBridge.Summary summary =
+                binding.scan().summary(landing.landed(), RegistryBridge.Landing.DONE);
+        RegistryBridge.remember(summary);
+        out.accept(summary.line());
+        return summary;
+    }
+
+    /**
+     * 本次注册扫描的合计与逐条缺口：四个数同一次取出。
+     *
+     * <p>分开取会印出「matched=3 且 unmatched=0，却有两条 unmatched 缺口」这种自相矛盾的行——那比没有更糟，
+     * 它看起来像个证据。
+     */
+    private record RegistryScan(RegistryBridge.Summary counted, List<Gap> gaps) {
+
+        RegistryBridge.Summary summary(List<RegistryBridge.Landed> landed) {
+            return summary(landed, counted.landing());
+        }
+
+        /** 落地之后的那一版：静态轴原样不动，只把落地条目与 {@code landing} 换掉。 */
+        RegistryBridge.Summary summary(List<RegistryBridge.Landed> landed, RegistryBridge.Landing landing) {
+            return new RegistryBridge.Summary(
+                    counted.scanned(),
+                    counted.matched(),
+                    counted.executable(),
+                    counted.blocked(),
+                    counted.unmatched(),
+                    landed,
+                    counted.route(),
+                    landing);
+        }
+    }
+
+    private static RegistryScan scanRegistrations(
+            List<UmIr.Mod> mods,
+            Map<String, ModDeclarations> declarations,
+            RegistryBridge.Route route,
+            RegistryBridge.Landing landing) {
+        List<RegistrySiteScanner.Scan> scans = new ArrayList<>();
+        List<Gap> gaps = new ArrayList<>();
+        for (UmIr.Mod mod : mods) {
+            RegistrySiteScanner.Scan sites = declarations
+                    .getOrDefault(mod.mod().id(), ModDeclarations.none())
+                    .sites();
+            scans.add(sites);
+            gaps.addAll(siteGaps(mod.mod().id(), sites).gaps());
+        }
+        // 计数只有一处实现：与游戏内路径共用 RegistryBridge.survey。
+        RegistryBridge.Summary counted = RegistryBridge.survey(scans, List.of(), route, landing);
+        return new RegistryScan(counted, List.copyOf(gaps));
+    }
+
+    /**
+     * 制品 → 声明（只带扫描面）。两条路径共用这一份装配，映射规则因此只有一处。
+     *
+     * <p>为什么只带扫描面、不带源码级调用列表：类文件里的注册标识符多数是运行期算出来的，静态扫描写成
+     * 「identifier 已知」就是编造。扫描结果回答的是「这个制品里有几个注册站点、我们认出几个」。
+     *
+     * @throws IllegalStateException UMIR 声明的制品没有对应 jar（装配与执行两侧的输入对不上，不静默跳过）
+     */
+    static Map<String, ModDeclarations> declarationsOf(List<UmIr.Mod> mods, Map<String, Path> jarsByFileName)
+            throws IOException {
+        Map<String, ModDeclarations> declarations = new LinkedHashMap<>();
+        for (UmIr.Mod mod : mods) {
+            Path jar = jarsByFileName.get(mod.artifact().fileName());
+            if (jar == null) {
+                throw new IllegalStateException(
+                        "UMIR 声明的制品没有对应 jar，无法扫描注册点: " + mod.artifact().fileName());
+            }
+            declarations.put(mod.mod().id(), new ModDeclarations(
+                    List.of(), List.of(), List.of(),
+                    RegistrySiteScanner.scan(HostClassLoader.readClasses(jar))));
+        }
+        return declarations;
+    }
+
+    /**
+     * 扫描面的两类缺口，逐条带码、逐条带人话理由：
+     * <ul>
+     *   <li>规则命中、但我们今天没有执行路径的入口——算进 matched 之后静默跳过，等于把「我们没做」记成「做过」；</li>
+     *   <li>形如注册、规则表没覆盖的调用——那是我们的判据不够，不是模组没有注册。</li>
+     * </ul>
+     */
+    private record SiteGaps(List<Gap> gaps, int blocked) {}
+
+    private static SiteGaps siteGaps(String modId, RegistrySiteScanner.Scan sites) {
+        List<Gap> gaps = new ArrayList<>();
+        int blocked = 0;
+        for (RegistrySiteScanner.Site site : sites.matched()) {
+            Optional<String> reason = site.kind().gapReason();
+            if (reason.isPresent()) {
+                gaps.add(RegistryBridge.gap(
+                        RegistryBridge.UNMAPPED_GAP_CODE,
+                        modId,
+                        site.shape() + " @" + site.sourceRef(),
+                        site.sourceRef(),
+                        reason.get()));
+                blocked++;
+            }
+        }
+        for (String unmatched : sites.unmatched()) {
+            gaps.add(RegistryBridge.gap(
+                    RegistryBridge.UNMAPPED_GAP_CODE,
+                    modId,
+                    unmatched,
+                    "registry-scan",
+                    "这个调用形如注册，但我们的规则表没有覆盖它——是我们的判据不够，不是模组没有注册"));
+        }
+        return new SiteGaps(List.copyOf(gaps), blocked);
     }
 
     /** 注册、事件订阅、客户端钩子三个绑定阶段：任一条失败即整体拒绝，失败逐条带上具体码。 */
@@ -400,9 +638,11 @@ public final class HostRunner implements AutoCloseable {
             List<String> registered,
             List<String> subscribed,
             List<String> clientHookLines,
-            List<Gap> gaps) {
+            List<Gap> gaps,
+            RegistryBridge.Summary registry) {
         return new Outcome.Refused(
-                List.copyOf(failures), new Report(List.of(), registered, subscribed, clientHookLines, gaps, 0));
+                List.copyOf(failures),
+                new Report(List.of(), registered, subscribed, clientHookLines, gaps, 0, registry));
     }
 
     /** 入口点执行顺序：插槽序 → 类名 → 方法名，与 umir 转换器排序一致。 */
@@ -421,6 +661,7 @@ public final class HostRunner implements AutoCloseable {
         // 登记簿只属于这一次加载：入口点已在本次相位触发过，下一次加载不能读到上一次的登记项。
         PendingEntrypoints.reset();
         HostBridge.reset();
+        RegistryBridge.reset();
         IOException first = null;
         for (ModClassLoader loader : loaders.values()) {
             try {

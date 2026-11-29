@@ -1311,6 +1311,13 @@ def main(argv=None) -> int:
                 "unsupported-throw": 7, "empty-collection-field": 8}
     findings.sort(key=lambda x: (sev_rank[x.severity], cat_rank.get(x.category, 9), x.file, x.line))
 
+    # 上游兼容垫片（net/fabricmc、net/minecraftforge、org/spongepowered、org/apache/logging）下的 public 成员
+    # 只允许被「反射/注入后的模组字节」消费；仓内直接调用它反而是缺陷。所以它们的 HIGH 不进 HIGH 计数，
+    # 单列一节留痕 —— 不删，删了就看不出垫片面有多大（AGENTS.md「由模组消费的垫片 API」那条）。
+    shim_api = [x for x in findings if x.severity == "HIGH" and is_shim(x.file)]
+    if shim_api:
+        findings = [x for x in findings if not (x.severity == "HIGH" and is_shim(x.file))]
+
     locate_failures = verify_locations(units, findings)
     sha, branch = git_info(root)
     report = {
@@ -1328,6 +1335,7 @@ def main(argv=None) -> int:
             "shapes_desc": "、".join(f"形态{k}：{SHAPES[k]}" for k in shapes),
         },
         "findings": [dataclasses.asdict(x) for x in findings],
+        "shim_api": [dataclasses.asdict(x) for x in shim_api],
         "skipped": dict(skipped),
         "skipped_files": skipped_files,
         "locate_failures": locate_failures,
@@ -1383,6 +1391,8 @@ def main(argv=None) -> int:
             print(f"  {v:5d}  {k}")
         for k, v in sorted(skipped.items(), key=lambda kv: -kv[1]):
             print(f"  skip {v:5d}  {k}")
+        if report.get("shim_api"):
+            print(f"  垫片 API（由模组消费，不进 HIGH 计数）：{len(report['shim_api'])} 条")
         if diff:
             print()
             print(f"baseline: {diff['baseline_total']} → {diff['current_total']} 条 HIGH；"

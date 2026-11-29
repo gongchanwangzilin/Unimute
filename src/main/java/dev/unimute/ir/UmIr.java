@@ -261,12 +261,6 @@ public final class UmIr {
     }
 
     /**
-     * 一个注入目标。
-     *
-     * @param slice {@code @Slice} 窗口；为 null 表示没写 slice（按注解缺省全方法范围）。
-     *              写了但含不解释的 {@code @At} 形态时非空且 {@link Slice#hasUnrecognized()} 为真，调用方必须拒绝
-     */
-    /**
      * 成员名所属的命名空间。
      *
      * <p>为什么必须有这一列：Fabric 侧 refmap 产出 intermediary，Forge 侧产出 SRG（{@code m_267606_}），
@@ -284,6 +278,12 @@ public final class UmIr {
         UNKNOWN
     }
 
+    /**
+     * 一个注入目标。
+     *
+     * @param slice {@code @Slice} 窗口；为 null 表示没写 slice（按注解缺省全方法范围）。
+     *              写了但含不解释的 {@code @At} 形态时非空且 {@link Slice#hasUnrecognized()} 为真，调用方必须拒绝
+     */
     public record InjectionTarget(
             String targetClass,
             String member,
@@ -356,15 +356,29 @@ public final class UmIr {
     /**
      * 一个 Mixin 配置。
      *
-     * @param required    配置自身的 required 声明；false 表示目标缺失时允许跳过该配置的注入
-     *                    （取值优先级：config.required &gt; injectors.defaultRequire &gt; true）
-     * @param ignoredKeys 已识别但对 v1 语义无影响的配置键，按字典序留痕，避免静默丢弃
+     * @param required      配置自身的 required 声明；false 表示目标缺失时允许跳过该配置的注入
+     *                      （取值优先级：config.required &gt; injectors.defaultRequire &gt; true）
+     * @param requiredCount 每条注入至少匹配多少处（上游 {@code @Inject(require = N)} / {@code injectors.defaultRequire}
+     *                      的计数形态，缺省 1）。<b>与 {@code required} 不是一回事</b>：布尔只说「目标不在了要不要跳过该配置」，
+     *                      计数说「目标在、注入点匹配得够不够」。折起来会把「找不到就别管」判成注入失败。
+     *                      <table>
+     *                        <caption>取值语义</caption>
+     *                        <tr><th>值</th><th>含义</th><th>能否因匹配数失败</th></tr>
+     *                        <tr><td>0</td><td>不做计数要求</td><td><b>永不</b></td></tr>
+     *                        <tr><td>1</td><td>至少匹配一处</td><td>零匹配即失败</td></tr>
+     *                        <tr><td>&gt;1</td><td>至少匹配 N 处</td><td>不足 N 失败（强制点上线前以
+     *                            {@code MIXIN_REQUIRE_COUNT_UNSUPPORTED} 拒绝，不静默少做）</td></tr>
+     *                      </table>
+     *                      负数一律拒绝：上游用它表示「用默认值」，那是转换器在解析注解时该折掉的，到了 IR 说明填错了。
+     *                      这里只承载与序列化，<b>不做判定</b>：判「够不够」的是强制点，填它的是转换器。
+     * @param ignoredKeys   已识别但对 v1 语义无影响的配置键，按字典序留痕，避免静默丢弃
      */
     public record MixinConfig(
             String configId,
             String configEntry,
             String packageName,
             boolean required,
+            int requiredCount,
             List<String> ignoredKeys,
             List<MixinClass> mixins,
             Origin origin) {
@@ -376,6 +390,22 @@ public final class UmIr {
             ignoredKeys = List.copyOf(new java.util.TreeSet<>(keys));
             mixins = List.copyOf(Objects.requireNonNull(mixins, "mixin.mixins"));
             Objects.requireNonNull(origin, "mixin.origin");
+            if (requiredCount < 0) {
+                throw new IllegalArgumentException(
+                        "mixin.requiredCount 不得为负（上游用它表示「用默认值」，应由转换器解析注解时折掉）: " + requiredCount);
+            }
+        }
+
+        /** 不带 {@code requiredCount} 声明的便捷构造：等价于缺省 1（「至少匹配一处」）。 */
+        public MixinConfig(
+                String configId,
+                String configEntry,
+                String packageName,
+                boolean required,
+                List<String> ignoredKeys,
+                List<MixinClass> mixins,
+                Origin origin) {
+            this(configId, configEntry, packageName, required, 1, ignoredKeys, mixins, origin);
         }
     }
 
@@ -410,8 +440,9 @@ public final class UmIr {
             List<Entrypoint> entrypoints,
             List<MixinConfig> mixins,
             List<Dependency> dependencies,
-            List<UnmappedDeclaration> unmappedDeclarations) {
-        /** 不带侧别声明的便捷构造：等价于 {@code side=BOTH}。 */
+            List<UnmappedDeclaration> unmappedDeclarations,
+            List<UnmappedDeclaration> carriedDeclarations) {
+        /** 不带侧别、不带 {@code carriedDeclarations} 的便捷构造：等价于 {@code side=BOTH}、空清单。 */
         public Mod(
                 String umirVersion,
                 String sourceLoader,
@@ -430,7 +461,32 @@ public final class UmIr {
                     entrypoints,
                     mixins,
                     dependencies,
-                    unmappedDeclarations);
+                    unmappedDeclarations,
+                    List.of());
+        }
+
+        /** 带侧别、不带 {@code carriedDeclarations} 的便捷构造。 */
+        public Mod(
+                String umirVersion,
+                String sourceLoader,
+                Side side,
+                Artifact artifact,
+                Identity mod,
+                List<Entrypoint> entrypoints,
+                List<MixinConfig> mixins,
+                List<Dependency> dependencies,
+                List<UnmappedDeclaration> unmappedDeclarations) {
+            this(
+                    umirVersion,
+                    sourceLoader,
+                    side,
+                    artifact,
+                    mod,
+                    entrypoints,
+                    mixins,
+                    dependencies,
+                    unmappedDeclarations,
+                    List.of());
         }
 
         public Mod {
@@ -446,6 +502,8 @@ public final class UmIr {
             dependencies = List.copyOf(Objects.requireNonNull(dependencies, "dependencies"));
             unmappedDeclarations =
                     List.copyOf(Objects.requireNonNull(unmappedDeclarations, "unmappedDeclarations"));
+            carriedDeclarations = List.copyOf(new java.util.LinkedHashSet<>(
+                    Objects.requireNonNullElse(carriedDeclarations, List.of())));
         }
     }
 

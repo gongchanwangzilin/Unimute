@@ -29,13 +29,18 @@ bash scripts/entry-jar.sh      # 发行用入口 jar：dist/unimute-boot-0.1.0.j
 
 ```bash
 java -Dunimute.mappings=<官方→intermediary 的 Tiny v2 映射文件> \
-     -Dunimute.srgMapping=<表>[;<表>] \
+     -Dunimute.srgMapping=<srg→intermediary 表>;<mojmap→intermediary 表> \
      -Dunimute.repoRoot=<本仓库根> \
      -jar dist/unimute-boot-0.1.0.jar [原版启动参数]
 ```
 
 - `-Dunimute.mappings` 必填：缺省会以 `MAPPINGS_ABSENT` 拒绝（没有映射表就无法把 intermediary 名解析成官方名，游戏类改不出来）；
 - `-Dunimute.srgMapping`：**模组字节的命名空间投影表**（这是代码里真正被读的那个属性，`convert/SrgMapping` 用 `System.getProperty("unimute.srgMapping")` 取它）。Forge 制品字节里是 mojmap 类名 + SRG 成员名，而宿主只认 intermediary，不投影就 `NoClassDefFoundError`。缺失时对引用官方名的制品带码拒（`MOD_MAPPINGS_ABSENT`），不许带病加载。历史上文档写过 `-Dunimute.modMappings`，那个名字代码里从来没有读取点——**文档里的开关必须有产出点，否则它是注释**。
+- **`-Dunimute.srgMapping` 必须给两张表，顺序是「先 srg→intermediary，后 mojmap→intermediary」**，
+  Windows 用分号分隔。**少一张不是「效果差一点」**：Forge 制品的类名是 mojmap、成员名是 SRG，
+  只喂 SRG 表时 `net.minecraft.*` 类名解析不出来，整批制品会在入口点阶段 `NoClassDefFoundError`。
+  这是实测过的真事故：45 件那次 PASS 40 就是一次只喂了一张表的运行。同一参数名重复给出会**覆盖**而不是累加
+  （L6 正在改成累加；落地前请一次给全）。
 - 客户端 jar 由原版启动参数提供；模组放在游戏目录的 `mods/` 下；
 - `-Dunimute.repoRoot` 让拒绝路径能读到条款表（缺它会以内部错停下）。
 

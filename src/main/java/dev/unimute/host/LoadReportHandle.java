@@ -67,6 +67,17 @@ public final class LoadReportHandle {
      *
      * @return 报告；来源从未登记时为空
      */
+    /**
+     * 清掉已发布的来源与已求值的那份：一次运行结束时调用。
+     *
+     * <p>{@code ALREADY_PUBLISHED} 防的是「一次启动发布两次」，不是「这个进程一辈子只能发布一次」；
+     * 夹具之间也要能各自发布自己的那一份。
+     */
+    public static synchronized void reset() {
+        source = null;
+        resolved = null;
+    }
+
     public static synchronized Optional<LoadReport> current() {
         if (resolved == null && source != null) {
             resolved = Objects.requireNonNull(source.get(), "reportSource 返回了 null，报表不许缺席");

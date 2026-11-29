@@ -87,6 +87,8 @@ public final class RegistryBridge {
     private static boolean installed;
     private static List<Pending> pendings = new ArrayList<>();
     private static List<HostRunner.Gap> recordedGaps = new ArrayList<>();
+    /** 最近一次算出的摘要行：崩溃页与界面读它，不另算。 */
+    private static Summary lastSummary;
     private static Map<Long, Object> landedValues = new HashMap<>();
     private static long nextHandle = 1L;
 
@@ -166,8 +168,54 @@ public final class RegistryBridge {
      * @param unmatched  看起来像注册、但规则表没覆盖的调用数
      * @param landed     真的进了原版注册表的条目（{@code registered} 就是它的大小，不是扫描数）
      */
+    /** 这一行是谁算的。两栏都要印：只印 {@code path} 仍可能把 {@code registered=0} 读成「扫描到 0 个」。 */
+    public enum Route {
+        /** 命令行路径：{@code HostRunner.execute} 跑过一次完整的绑定与落地。 */
+        CLI("cli"),
+        /** 游戏内路径：加载期只做扫描，落地要等引导跑过、延迟项在入口点里登记之后。 */
+        GAME("game");
+
+        private final String text;
+
+        Route(String text) {
+            this.text = text;
+        }
+
+        public String text() {
+            return text;
+        }
+    }
+
+    /** 落地这件事到底做没做：{@code pending} 是自证的话，读的人不必从 0 里猜。 */
+    public enum Landing {
+        DONE("done"),
+        PENDING("pending");
+
+        private final String text;
+
+        Landing(String text) {
+            this.text = text;
+        }
+
+        public String text() {
+            return text;
+        }
+    }
+
     public record Summary(
-            int scanned, int matched, int executable, int blocked, int unmatched, List<Landed> landed) {
+            int scanned,
+            int matched,
+            int executable,
+            int blocked,
+            int unmatched,
+            List<Landed> landed,
+            Route route,
+            Landing landing) {
+
+        /** 老调用点（只有计数与落地条目）：按命令行路径、落地已完成，与这条接口出现时唯一的形态一致。 */
+        public Summary(int scanned, int matched, int executable, int blocked, int unmatched, List<Landed> landed) {
+            this(scanned, matched, executable, blocked, unmatched, landed, Route.CLI, Landing.DONE);
+        }
 
         public Summary {
             if (scanned < 0 || matched < 0 || unmatched < 0 || executable < 0 || blocked < 0) {
@@ -175,6 +223,8 @@ public final class RegistryBridge {
                         + " matched=" + matched + " executable=" + executable + " blocked=" + blocked
                         + " unmatched=" + unmatched);
             }
+            Objects.requireNonNull(route, "summary.route");
+            Objects.requireNonNull(landing, "summary.landing");
             if (matched != executable + blocked) {
                 throw new IllegalArgumentException("命中的注册站点必须要么可执行、要么在缺口里被点名: matched="
                         + matched + " executable=" + executable + " blocked=" + blocked);
@@ -191,7 +241,8 @@ public final class RegistryBridge {
         public String line() {
             return "registry scanned=" + scanned + " matched=" + matched + " blocked=" + blocked
                     + " executable=" + executable + " unmatched=" + unmatched
-                    + " registered=" + landed.size() + " ids=" + ids();
+                    + " registered=" + landed.size() + " ids=" + ids()
+                    + " path=" + route.text() + " landing=" + landing.text();
         }
 
         /** 台账（逐条落地行），顺序与 {@link #landed()} 一致。 */
@@ -216,6 +267,82 @@ public final class RegistryBridge {
         }
     }
 
+    /**
+     * 把若干次类文件扫描折成一份摘要——**唯一一份折算式**，两条路径（游戏内加载 / 命令行加载）都走它。
+     *
+     * <p>两处各写一遍计数，就会出现「一条路径说 matched=3、另一条说 2」而谁都没错的情形；
+     * 这类数字是对外的证据，不许有两个算法。
+     *
+     * @param scans  逐个制品的扫描结果（顺序无关：全部是求和与计数）
+     * @param landed 此刻真的落进原版注册表的条目；还没落地就是空表，{@code registered=0} 是实情
+     */
+    static Summary survey(
+            List<RegistrySiteScanner.Scan> scans, List<Landed> landed, Route route, Landing landing) {
+        int scanned = 0;
+        int matched = 0;
+        int executable = 0;
+        int blocked = 0;
+        int unmatched = 0;
+        for (RegistrySiteScanner.Scan sites : scans) {
+            scanned += sites.scannedClasses();
+            matched += sites.matched().size();
+            unmatched += sites.unmatched().size();
+            for (RegistrySiteScanner.Site site : sites.matched()) {
+                if (site.kind().executable()) {
+                    executable++;
+                } else {
+                    blocked++;
+                }
+            }
+        }
+        return new Summary(scanned, matched, executable, blocked, unmatched, landed, route, landing);
+    }
+
+    /** 本次加载产出的摘要行，供崩溃页与界面复用；还没算过时为空。 */
+    static Optional<String> summaryLine() {
+        synchronized (LOCK) {
+            return Optional.ofNullable(lastSummary == null ? null : lastSummary.line());
+        }
+    }
+
+    /** 记下本次摘要：崩溃页正文要原样印这一行，不许在那里另算一个数字。 */
+    static void remember(Summary summary) {
+        synchronized (LOCK) {
+            lastSummary = summary;
+        }
+    }
+
+    /**
+     * 入口点跑完之后的那一步（游戏内路径把「落地」挂在这里）。
+     *
+     * <p>为什么是这个位置：延迟项的登记发生在入口点里，而落进原版注册表要求引导已经跑过——
+     * 两个条件都成立的那一刻，只有入口点刚跑完这一格。挂早了注册表还没装填完，挂晚（Main 之后）玩家已经在用了。
+     */
+    private static Runnable afterEntrypoints;
+
+    /** 登记这一次「入口点之后」的动作；上一次没跑的登记在这里被替换，不累积。 */
+    static void armAfterEntrypoints(Runnable step) {
+        synchronized (LOCK) {
+            afterEntrypoints = step;
+        }
+    }
+
+    /**
+     * 由入口点触发器在跑完之后叫一次。
+     *
+     * <p>先取走再执行：落地本身可能抛（那是我们的缺陷），抛了也不许留着一份登记等下一次误跑。
+     */
+    static void runAfterEntrypoints() {
+        Runnable step;
+        synchronized (LOCK) {
+            step = afterEntrypoints;
+            afterEntrypoints = null;
+        }
+        if (step != null) {
+            step.run();
+        }
+    }
+
     /** 本次运行换上全新的一套账（上一次的延迟项与缺口不带过来）。 */
     static void install() {
         synchronized (LOCK) {
@@ -223,6 +350,8 @@ public final class RegistryBridge {
             pendings = new ArrayList<>();
             recordedGaps = new ArrayList<>();
             landedValues = new HashMap<>();
+            lastSummary = null;
+            afterEntrypoints = null;
             nextHandle = 1L;
         }
     }
@@ -234,6 +363,8 @@ public final class RegistryBridge {
             pendings = new ArrayList<>();
             recordedGaps = new ArrayList<>();
             landedValues = new HashMap<>();
+            lastSummary = null;
+            afterEntrypoints = null;
             nextHandle = 1L;
         }
     }

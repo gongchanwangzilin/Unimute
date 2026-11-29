@@ -645,18 +645,9 @@ public final class LoaderMain {
      */
     private static Map<String, HostRunner.ModDeclarations> declarations(
             List<UmIr.Mod> mods, Map<String, Path> jarsByFileName) throws IOException {
-        Map<String, HostRunner.ModDeclarations> declarations = new LinkedHashMap<>();
-        for (UmIr.Mod mod : mods) {
-            Path jar = jarsByFileName.get(mod.artifact().fileName());
-            if (jar == null) {
-                throw new IllegalStateException(
-                        "UMIR 声明的制品没有对应 jar，无法扫描注册点: " + mod.artifact().fileName());
-            }
-            declarations.put(mod.mod().id(), new HostRunner.ModDeclarations(
-                    List.of(), List.of(), List.of(),
-                    RegistrySiteScanner.scan(HostClassLoader.readClasses(jar))));
-        }
-        return declarations;
+        // 装配只有一份（HostRunner.declarationsOf）：游戏内路径读的也是它，两处各写一遍就会出现
+        // 「摘要行说 matched=3、绑定那边只看见 2」而谁都没错的情形。
+        return HostRunner.declarationsOf(mods, jarsByFileName);
     }
 
     /**

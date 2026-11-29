@@ -1016,6 +1016,22 @@ def shape1(units: list[Unit], indexes: dict):
             inside_members = sum(1 for m in unit.members if m.owner == t.fqn and not m.component)
             if outside_name > 0:
                 continue
+            by_name = [site for site in strings.get(t.name, []) + strings.get(t.fqn, [])
+                       if site[0] != unit.rel and not site[0].startswith("src/test/")]
+            if by_name:
+                counter += 1
+                first = by_name[0]
+                findings.append(Finding(
+                    hid=f"HE1-{counter:04d}", shape=1, category="class-by-name",
+                    severity="LOW", confidence="HIGH", file=unit.rel, line=t.line,
+                    member=t.fqn.split(".")[-1], kind="class", owner=t.fqn,
+                    evidence=(f"类名文件外类型引用 0，但类名以字符串字面量出现在 "
+                              f"{first[0]}:{first[1]}（共 {len(by_name)} 处）"),
+                    why_hidden=("按字符串类名装载（Class.forName / ServiceLoader / 资源清单）的类，"
+                                "调用点在图里不存在，按引用数判死是假缺陷。"),
+                    uncertainty="字符串可能与真正的装载无关（日志文案、映射键），需看那一行的上下文。",
+                    snippet=snippet(unit, t.line, 3)))
+                continue
             if inside_members == 0:
                 skipped["没有成员的类（纯标记/空类）"] += 1
                 continue
@@ -2151,6 +2167,7 @@ def render_baseline_section(diff: dict) -> list:
             "registered-only": "码只登记、从不产出",
             "class-unused": "整类在 src/main 里无人调用",
             "class-test-only": "整类只在测试里出现",
+            "class-by-name": "整类只按字符串类名装载（假缺陷，留痕不判死）",
             "stub-return": "方法体恒值",
             "stub-empty-collection": "方法体恒返回空集合",
             "annotation-constant": "收了注解元素却不读",
@@ -2485,13 +2502,6 @@ def main(argv=None) -> int:
                 "abstain-without-reason": 0, "unregistered-code": 5, "abstain-density": 6}
     findings.sort(key=lambda x: (sev_rank[x.severity], cat_rank.get(x.category, 9), x.file, x.line))
 
-    # 上游兼容垫片（net/fabricmc、net/minecraftforge、org/spongepowered、org/apache/logging）下的 public 成员
-    # 只允许被「反射/注入后的模组字节」消费；仓内直接调用它反而是缺陷。所以它们的 HIGH 不进 HIGH 计数，
-    # 单列一节留痕 —— 不删，删了就看不出垫片面有多大（AGENTS.md「由模组消费的垫片 API」那条）。
-    shim_api = [x for x in findings if x.severity == "HIGH" and is_shim(x.file)]
-    if shim_api:
-        findings = [x for x in findings if not (x.severity == "HIGH" and is_shim(x.file))]
-
     locate_failures = verify_locations(units, findings)
     shim_api = shim_api_counts(findings, units)
     sha, branch = git_info(root)
@@ -2516,7 +2526,6 @@ def main(argv=None) -> int:
             "shim_api": shim_api,
         },
         "findings": [dataclasses.asdict(x) for x in findings],
-        "shim_api": [dataclasses.asdict(x) for x in shim_api],
         "skipped": dict(skipped),
         "test_stats": test_stats,
         "shape5_stats": shape5_stats,
@@ -2580,8 +2589,6 @@ def main(argv=None) -> int:
             print(f"  {v:5d}  {k}")
         for k, v in sorted(skipped.items(), key=lambda kv: -kv[1]):
             print(f"  skip {v:5d}  {k}")
-        if report.get("shim_api"):
-            print(f"  垫片 API（由模组消费，不进 HIGH 计数）：{len(report['shim_api'])} 条")
         if diff:
             print()
             print(f"baseline: {diff['baseline_total']} → {diff['current_total']} 条 HIGH；"

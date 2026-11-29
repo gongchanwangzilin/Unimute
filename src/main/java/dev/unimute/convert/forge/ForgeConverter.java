@@ -1022,8 +1022,10 @@ public final class ForgeConverter {
                             unmapped.add(new UmIr.UnmappedDeclaration(
                                     "mixinSelector.wildcard (" + configEntry + ")",
                                     classEntry,
-                                    "选择器 \"" + injection.targetMember() + "\" 是 Mixin 前缀通配（refmap 键以 * 结尾），"
-                                            + "命中多个目标属正常语义；v1 没有多值注入入口，这条注入不承载"));
+                                    "选择器 \"" + injection.targetMember() + "\" 是 Mixin 的前缀通配（合法语法，键以 * 结尾），"
+                                            + "前缀 \"" + mapped.prefix() + "\" 下每个同名方法都是落点，命中多个是正常语义；"
+                                            + "我们缺的是「一条注入对应多个落点」的多值入口，不是目标不存在。"
+                                            + "refmap 给出的代表落点: " + mapped.member()));
                             continue;
                         }
                     }

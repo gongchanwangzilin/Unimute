@@ -8,6 +8,7 @@ import dev.unimute.adapt.event.EventKind;
 import dev.unimute.adapt.event.EventScanResult;
 import dev.unimute.adapt.registry.RegistryBinder;
 import dev.unimute.adapt.registry.RegistryScanResult;
+import dev.unimute.failure.CapabilityGapCodes;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.ir.UmIr;
 import java.io.IOException;
@@ -108,7 +109,7 @@ public final class HostRunner implements AutoCloseable {
                 List<RegistryScanResult> registry,
                 List<EventScanResult> events,
                 List<ClientScanResult<ClientRegistration>> client) {
-            this(registry, events, client, RegistrySiteScanner.Scan.empty(), Source.MOD_DECLARED);
+            this(registry, events, client, RegistrySiteScanner.Scan.notScanned(), Source.MOD_DECLARED);
         }
 
         /** 真实声明带扫描面：来处是 {@link Source#MOD_DECLARED}。 */
@@ -635,6 +636,18 @@ public final class HostRunner implements AutoCloseable {
     private static SiteGaps siteGaps(String modId, RegistrySiteScanner.Scan sites) {
         List<Gap> gaps = new ArrayList<>();
         int blocked = 0;
+        if (!sites.scannedSites()) {
+            // 顶层一个类字节都没有（fabric-api 这类全在嵌套 jar 里的制品）：这不是「没有注册」，是我们
+            // 看不到它的注册面。落 NESTED_JAR_UNSUPPORTED——同一个事实在转换层也用它，语义是「内层声明
+            // 进不来」，因此不需要再登记一个新码。
+            gaps.add(RegistryBridge.gap(
+                    CapabilityGapCodes.Code.NESTED_JAR_UNSUPPORTED.code(),
+                    modId,
+                    "registry-scan",
+                    "top-level-classes",
+                    "制品顶层没有类字节（类都在嵌套 jar 里），注册面没有扫到——是我们的视野限制"));
+            return new SiteGaps(List.copyOf(gaps), 0);
+        }
         for (RegistrySiteScanner.Site site : sites.matched()) {
             Optional<String> reason = site.kind().gapReason();
             if (reason.isPresent()) {

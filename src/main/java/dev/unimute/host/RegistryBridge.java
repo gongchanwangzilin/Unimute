@@ -318,6 +318,11 @@ public final class RegistryBridge {
         int blocked = 0;
         int unmatched = 0;
         for (RegistrySiteScanner.Scan sites : scans) {
+            // 没扫过的那一份不计入任何一个计数：它的 0 不是结论，而它缺席这件事已经按模组落了
+            // NESTED_JAR_UNSUPPORTED 缺口（一条制品的视野限制一条记录，不在这里再编一个 0）。
+            if (!sites.scannedSites()) {
+                continue;
+            }
             scanned += sites.scannedClasses();
             matched += sites.matched().size();
             unmatched += sites.unmatched().size();

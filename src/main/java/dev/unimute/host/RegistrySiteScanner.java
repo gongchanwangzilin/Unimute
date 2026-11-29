@@ -90,22 +90,44 @@ final class RegistrySiteScanner {
      * @param matched        命中规则表的注册站点
      * @param unmatched      看起来像注册、但规则表没覆盖的调用形态（我们的判据不够）
      */
-    record Scan(int scannedClasses, List<Site> matched, List<String> unmatched) {
+    record Scan(int scannedClasses, List<Site> matched, List<String> unmatched, boolean scanned) {
 
         Scan {
             matched = List.copyOf(matched);
             unmatched = List.copyOf(unmatched);
+            if (!scanned && (scannedClasses != 0 || !matched.isEmpty() || !unmatched.isEmpty())) {
+                throw new IllegalArgumentException(
+                        "没扫过的结果不许带计数或命中: scannedClasses=" + scannedClasses
+                                + " matched=" + matched.size() + " unmatched=" + unmatched.size());
+            }
         }
 
-        /** 摘要行：三项并列，缺任何一项都会把「没注册」与「我们没认出来」混成一个数。 */
+        /**
+         * 摘要行：三项并列，缺任何一项都会把「没注册」与「我们没认出来」混成一个数。
+         *
+         * <p>没扫过时 {@code scanned=UNKNOWN}：那三个 0 的来处是「没有类字节可扫」，不是「扫过、里面没有」。
+         */
         String summary() {
-            return "registry scanned=" + scannedClasses + " matched=" + matched.size()
+            String count = scanned ? Integer.toString(scannedClasses) : UNKNOWN;
+            return "registry scanned=" + count + " matched=" + matched.size()
                     + " unmatched=" + unmatched.size();
         }
 
         /** 没有字节可扫时的空扫描：源码级声明路径（没有制品字节）用它，不做假装扫过。 */
-        static Scan empty() {
-            return new Scan(0, List.of(), List.of());
+        /**
+         * 没扫过的一份。
+         *
+         * <p>为什么不是 {@code empty()}：这个 0 与「扫过、没有注册站点」在数据上一模一样，而后者是模组的
+         * 事实、前者是我们的视野限制。真实形态：{@code fabric-api-0.92.12+1.20.1.jar} 顶层**一个 .class
+         * 都没有**（全部内容在嵌套 jar 里），把它读成「这个模组没有注册」就是假零。
+         */
+        static Scan notScanned() {
+            return new Scan(0, List.of(), List.of(), false);
+        }
+
+        /** 这一份扫过没有。 */
+        boolean scannedSites() {
+            return scanned;
         }
 
         /** 命中的种类计数，供逐条报「本次注册了什么」用（按种类固定顺序）。 */
@@ -127,6 +149,9 @@ final class RegistrySiteScanner {
      * <p>每条都来自真实制品字节实测（26 件语料里出现过的形态），不是从文档抄的形状。
      */
     private static final Map<String, Kind> RULES = rules();
+
+    /** 没扫过时 {@code scanned=} 的取值：这是「没量过」，不是数字 0。 */
+    static final String UNKNOWN = "UNKNOWN";
 
     private static Map<String, Kind> rules() {
         Map<String, Kind> table = new TreeMap<>();
@@ -182,6 +207,11 @@ final class RegistrySiteScanner {
      * @param classBytes 内部名 → 类字节；顺序无关（结果按类名排序），因此与线程调度无关
      */
     static Scan scan(Map<String, byte[]> classBytes) {
+        // 空输入不许得出「没有注册」：顶层没有类字节是**合法**制品形态（fabric-api 就是全部在嵌套 jar 里），
+        // 所以既不抛（那会把正常制品变成加载器崩溃），也不印 0（那是假零）——给一份「没扫过」。
+        if (classBytes.isEmpty()) {
+            return Scan.notScanned();
+        }
         int scanned = 0;
         List<Site> matched = new ArrayList<>();
         List<String> unmatched = new ArrayList<>();
@@ -213,6 +243,6 @@ final class RegistrySiteScanner {
                 }
             }, ClassReader.SKIP_FRAMES | ClassReader.SKIP_DEBUG);
         }
-        return new Scan(scanned, matched, unmatched);
+        return new Scan(scanned, matched, unmatched, true);
     }
 }

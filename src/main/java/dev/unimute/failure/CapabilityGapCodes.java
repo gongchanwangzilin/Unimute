@@ -21,7 +21,7 @@ public final class CapabilityGapCodes {
     /**
      * 能力缺口码：插槽解析码（CLS-005）+ 来源加载器缺口码（CLS-006）+ 入口点参数缺口码（CLS-004）。
      *
-     * <p><b>{@link Code#MIXIN_TARGET_MEMBER_MALFORMED} 不在这张表里</b>，虽然它仍在 {@link Code} 中：
+     * <p><b>{@link Code#MIXIN_TARGET_MEMBER_MALFORMED} 算不算缺口由 {@link #NOT_A_CAPABILITY_GAP} 决定</b>，
      * 选择器文本本身不成形是模组写坏了，不是我们没做到。把它算作我方债，两边都失真——读报表的人
      * 替我们认了错，模组作者也不会去改。
      *
@@ -206,7 +206,17 @@ public final class CapabilityGapCodes {
          * <p>detail 必须写清：目标类、成员名原文、<b>我们试过哪几套拼写</b>（intermediary、mojmap、运行名）、
          * 以及为什么都认不出。少写「试过哪几套」，这条码与「我们根本没试」无法区分。
          */
-        MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN;
+        MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN,
+        /**
+         * 我们在转换里看见了上游的启动插件声明（{@code META-INF/services/…}），但<b>我们从来没有那个阶段</b>。
+         *
+         * <p>它必须是我们这一栏的缺口，而不是「上游说没有插件」：我们一个 plugin 都不装载，
+         * 所以既不能回空列表（那等于告诉模组「问过了，确实没有」），也不能判它坏。
+         *
+         * <p>detail 必须写清三样：制品名、它声明的 service 文件路径、以及我们缺的那个阶段名。
+         * 少写阶段名，读报表的人会以为是插件内容不支持，而不是整段生命周期不存在。
+         */
+        LAUNCH_PLUGIN_UNSUPPORTED;
 
         /** 稳定的失败码文本，与枚举名一致。 */
         public String code() {
@@ -257,7 +267,23 @@ public final class CapabilityGapCodes {
             Code.MULTI_MOD_ARTIFACT_UNSUPPORTED.code(),
             Code.MIXIN_CONFIG_PARENT_UNSUPPORTED.code(),
             Code.MIXIN_TARGET_COVERAGE_UNPROVEN.code(),
-            Code.MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN.code());
+            Code.MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN.code(),
+            Code.LAUNCH_PLUGIN_UNSUPPORTED.code(),
+            // 枚举里有、按判据不算我方债的码也登记在这里：登记表要与枚举一一对应（稳定性检查不变），
+            // 是不是缺口由 NOT_A_CAPABILITY_GAP 排除。这样「存在」与「算不算债」是两个可分别核对的事实。
+            Code.MIXIN_TARGET_MEMBER_MALFORMED.code());
+
+    /**
+     * 枚举里有、但<b>不算我方债</b>的码：判据上它们讲的是模组自己的事。
+     *
+     * <p>{@code MIXIN_TARGET_MEMBER_MALFORMED}（文本不成形）在这里。它当年算缺口是因为 L2 借它表达
+     * 「我们认不出这个名字属于哪套拼写」；那个含义已经挪到 {@link Code#MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN}。
+     *
+     * <p>为什么不直接从 {@link Code} 删掉：码还会被产出（{@code JarInjectionTargetRegistry} 的畸形分支），
+     * 删了就变成裸字符串。为什么不从 {@link #REGISTERED} 删掉：那样登记表与枚举不再一一对应，
+     * 这条自检就失去意义了。所以「登记」照旧、「算不算债」另说，两件事分开核对。
+     */
+    private static final Set<String> NOT_A_CAPABILITY_GAP = Set.of(Code.MIXIN_TARGET_MEMBER_MALFORMED.code());
 
     private static final Set<String> ALL;
 
@@ -271,7 +297,14 @@ public final class CapabilityGapCodes {
         if (!all.equals(new LinkedHashSet<>(REGISTERED))) {
             throw new IllegalStateException("能力缺口码登记表与枚举不一致，新增码必须同时登记: " + all);
         }
-        ALL = Collections.unmodifiableSet(all);
+        Set<String> gaps = new LinkedHashSet<>(all);
+        for (String excluded : NOT_A_CAPABILITY_GAP) {
+            if (!all.contains(excluded)) {
+                throw new IllegalStateException("排除表里的码不在枚举里，排除它就是空的: " + excluded);
+            }
+            gaps.remove(excluded);
+        }
+        ALL = Collections.unmodifiableSet(gaps);
     }
 
     private CapabilityGapCodes() {}
@@ -279,6 +312,16 @@ public final class CapabilityGapCodes {
     /** 已登记的能力缺口码（插入顺序固定：枚举声明顺序）。 */
     public static Set<String> all() {
         return ALL;
+    }
+
+    /**
+     * 枚举里有、但不算我方债的码（判据上说的是模组的事）。
+     *
+     * <p>对外暴露的理由：{@code enumAndRegisteredStringsAgree} 要能核对「枚举 = 缺口 ∪ 排除」这条不变式。
+     * 少了它，那条用例只能删掉，而它正是防止「枚举加了码、判定表没跟」的那道闸。
+     */
+    public static Set<String> notCapabilityGaps() {
+        return NOT_A_CAPABILITY_GAP;
     }
 
     /** 该失败码是否属于能力缺口；未知码与空值一律返回 false（不猜测）。 */

@@ -620,5 +620,15 @@
     "parentCommit" : "86f7943c1b3208b06e03bea7439a6738d2ea471b",
     "changed" : [ "src/test/java/dev/unimute/preflight/host/MemberTranslationContractTest.java" ],
     "reason" : "契约冻结重算：新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/preflight/host/MemberTranslationContractTest.java 随 L3 成员翻译装配入口合入，涉及 CLS-006"
+  }, {
+    "seq" : 63,
+    "version" : "1.2.90",
+    "manifestSha256" : "1a261d6be62986f653dcf276c2961e93428ab3daa90687d21e899651b3735ea6",
+    "anchorSha256" : "16b0330036b74be55415e92ef498f3a80ca33a3203c20d3f53d3ada4216af488",
+    "previousEntrySha256" : "f180325364b8c1e17eda0c687ee05ef250ed0954623158cfa0feb9f13a9e793a",
+    "commit" : "61590ce557aded5085fb4dee39eef6dce71b43f3",
+    "parentCommit" : "e2a9172bbba2ed54901bbb3f0206d565a0521f4e",
+    "changed" : [ "src/test/java/dev/unimute/host/EntrypointOrderingTest.java", "src/test/java/dev/unimute/host/RegistryNotBootstrappedJudgementTest.java" ],
+    "reason" : "契约冻结重算：新增 2 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/host/EntrypointOrderingTest.java 与 src/test/java/dev/unimute/host/RegistryNotBootstrappedJudgementTest.java 随 L5 入口点顺序修复合入，涉及 CLS-022"
   } ]
 }

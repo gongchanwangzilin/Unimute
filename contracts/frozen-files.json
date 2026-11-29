@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.134",
+  "frozenVersion" : "1.2.135",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 2 项、变更 3 项、移除 0 项——合入 L4 e08ff4a6 带来的两件新用例（AccessorInvokerEngineTest / AccessorInvokerPlanTest），并改 src/test/java/dev/unimute/inject/InjectionPlanParserTest.java 的 accessor 前缀推导规格、CapabilityGapCodesTest 的码表清单，涉及 CLS-005",
-    "added" : [ "src/test/java/dev/unimute/inject/AccessorInvokerEngineTest.java", "src/test/java/dev/unimute/inject/AccessorInvokerPlanTest.java" ],
-    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（22bfaad4d8513ce7819c2587d549e4abe10751dc75487e23f2eef63bdf268838 → 9e40dc83cef19faf93b013416fb3981b2eda3d36c6993fb2dd930240add24f86）", "src/test/java/dev/unimute/inject/InjectionPlanParserTest.java（1dc355cb8c5239548586160aba3f34fc542094a7f5b2efc9bcb381fdb07f6614 → 910c06ad21cecba4117209a58b8855f32aa4cb499f1d14e22463c643a7e349dc）", "src/test/java/dev/unimute/preflight/host/DescriptorUntranslatedCodeTest.java（43902a6836f5869eec29e7f05f3150587b00ac373355d2478f1a272f052c2916 → cd9b3f5a9af7dbe9548e6c861f68987ebd55ae5285ea1bf96799b4422284b95a）" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/host/LoadReportScreenBytesTest.java：验的对象从「运行期现生成的字节」换成「预编译进宿主 jar 的字节」（同一组事实、来源变了），因为屏幕类实现已改为预编译，涉及 CLS-005",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/host/LoadReportScreenBytesTest.java（a4ec280fd230562d36496817c8048c4eab435dc39bc3da12d429f02b12c6a6b1 → f9d60e0529f522c7d831016ae5fee2e66ac92773004c7569460c2c82c3ec56c2）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -583,6 +583,11 @@
     "added" : [ "src/test/java/dev/unimute/inject/AccessorInvokerEngineTest.java", "src/test/java/dev/unimute/inject/AccessorInvokerPlanTest.java" ],
     "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（22bfaad4d8513ce7819c2587d549e4abe10751dc75487e23f2eef63bdf268838 → 9e40dc83cef19faf93b013416fb3981b2eda3d36c6993fb2dd930240add24f86）", "src/test/java/dev/unimute/inject/InjectionPlanParserTest.java（1dc355cb8c5239548586160aba3f34fc542094a7f5b2efc9bcb381fdb07f6614 → 910c06ad21cecba4117209a58b8855f32aa4cb499f1d14e22463c643a7e349dc）", "src/test/java/dev/unimute/preflight/host/DescriptorUntranslatedCodeTest.java（43902a6836f5869eec29e7f05f3150587b00ac373355d2478f1a272f052c2916 → cd9b3f5a9af7dbe9548e6c861f68987ebd55ae5285ea1bf96799b4422284b95a）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/host/LoadReportScreenBytesTest.java：验的对象从「运行期现生成的字节」换成「预编译进宿主 jar 的字节」（同一组事实、来源变了），因为屏幕类实现已改为预编译，涉及 CLS-005",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/host/LoadReportScreenBytesTest.java（a4ec280fd230562d36496817c8048c4eab435dc39bc3da12d429f02b12c6a6b1 → f9d60e0529f522c7d831016ae5fee2e66ac92773004c7569460c2c82c3ec56c2）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -742,7 +747,7 @@
     "src/test/java/dev/unimute/host/LambdaSamMappingTest.java" : [ "assumeRealJar", "everyLambdaCallsTheMappedSamName", "nonLambdaCallSitesKeepTheirNames", "visitInvokeDynamicInsn" ],
     "src/test/java/dev/unimute/host/LoadClassSetTest.java" : [ "classFromAnUnshippedLibraryIsAbsentNotUnknown", "classInASiblingModuleOfTheSameArtifactIsFound", "getCommonSuperClass", "unreadableContainerTurnsAbsenceIntoNotCovered" ],
     "src/test/java/dev/unimute/host/LoadReportHandleTest.java" : [ "laterReadersShareTheFirstEvaluationInsteadOfRebuildingTheReport" ],
-    "src/test/java/dev/unimute/host/LoadReportScreenBytesTest.java" : [ "generatedScreenOverridesTheMembersTheGameCallsAndHasNoBranches", "generatedScreenPassesTheSameWriteBackGateThatDefineRuns", "visit", "visitJumpInsn", "visitLookupSwitchInsn", "visitTableSwitchInsn" ],
+    "src/test/java/dev/unimute/host/LoadReportScreenBytesTest.java" : [ "modsScreenExtendsVanillaScreenAndOverridesTheMembersTheGameCalls", "renderForwardersHaveNoBranches", "reportScreenExtendsVanillaScreenAndOverridesTheMembersTheGameCalls", "visit", "visitJumpInsn", "visitLookupSwitchInsn", "visitTableSwitchInsn" ],
     "src/test/java/dev/unimute/host/LoaderMainTest.java" : [ "nonZipArtifactIsRefusedWithACodeInsteadOfBeingPassed", "printsTheModIdsAndSlotsAndExitsZeroWhenTheLoadIsPlanned", "printsTheUsageAndExitsTwoWhenAJarPathDoesNotExist", "printsTheUsageAndExitsTwoWhenNoArgumentIsGiven", "refusesWithTheConcreteCodeAndTheFourBucketTallyWhenTheHostLacksTheTarget", "reportsSkippedOptionalMixinsAfterPass", "zeroModsIsALegalLaunchThatStillPasses" ],
     "src/test/java/dev/unimute/host/LoaderPipelineTest.java" : [ "gapRefusalsAreCountedSeparatelyFromLoaderDefects", "modSideRefusalsDoNotEnterTheGapBucket", "planningIsDeterministic", "plansAModAgainstARealHostJar", "plansARealNeoForgeModThroughTheNeoForgePath", "plansNeoForgeModDeterministically", "refusesBeforePreflightWhenConversionIsIncomplete", "refusesThroughTheNeoForgeDependencyMappingWhenDeclarationsAreUnmapped", "refusesWhenArtifactCarriesNoLoaderMetadata", "refusesWhenTwoModsFightOverTheSameExclusiveSlot", "refusesWholeLoadWhenHostLacksTheInjectionTarget", "stubMetadataIsIgnoredAndTheSubstantiatedLoaderIsChosen" ],
     "src/test/java/dev/unimute/host/MappingsAbsentRefusalTest.java" : [ "launchRefusesWithoutMappingsInsteadOfThrowingNullPointer", "loaderItselfGuardsAgainstNullPaths", "refusedAssemblyStillHasAReportSource" ],
@@ -1485,7 +1490,7 @@
     "sha256" : "f48a5ee225f4a7ce1871a61618061dfd3304708abbcb6f482991e68d2b4dd031"
   }, {
     "path" : "src/test/java/dev/unimute/host/LoadReportScreenBytesTest.java",
-    "sha256" : "a4ec280fd230562d36496817c8048c4eab435dc39bc3da12d429f02b12c6a6b1"
+    "sha256" : "f9d60e0529f522c7d831016ae5fee2e66ac92773004c7569460c2c82c3ec56c2"
   }, {
     "path" : "src/test/java/dev/unimute/host/LoaderMainTest.java",
     "sha256" : "69da9c0029cbedec050301ac2334d6b74dee85fa2eca9fd10e4e059a23ca11a7"

@@ -57,6 +57,23 @@ public final class HostClassLoader extends URLClassLoader {
         return new HostClassLoader(hostJar, transformed);
     }
 
+    /**
+     * 在宿主加载器里定义一个由我们生成的类（例如 Forge 侧兼容垫片）。
+     *
+     * <p>同一个名字只定义一次：重复定义是执行器自己的缺陷，因此直接返回已加载的那个类。
+     */
+    public Class<?> define(String binaryName, byte[] bytecode) {
+        Objects.requireNonNull(binaryName, "binaryName");
+        Objects.requireNonNull(bytecode, "bytecode");
+        synchronized (getClassLoadingLock(binaryName)) {
+            Class<?> already = findLoadedClass(binaryName);
+            if (already != null) {
+                return already;
+            }
+            return defineClass(binaryName, bytecode, 0, bytecode.length);
+        }
+    }
+
     /** 本次用上了多少条变换后的字节。 */
     public int transformedCount() {
         return transformed.size();

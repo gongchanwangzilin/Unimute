@@ -205,14 +205,17 @@ public final class LoaderMain {
             out.println(gap.line());
         }
         HostRunner.Outcome outcome;
+        ForgeBusBridge.reset();
         try (HostClassLoader hostLoader = HostClassLoader.open(hostJar, injection.transformedClasses())) {
-            outcome = HostRunner.run(
-                    mods,
-                    jarsByFileName,
-                    hostLoader,
-                    NeoForgeEntrypointArguments.declared(),
-                    Map.of(),
-                    TRACE_TICKS);
+            // Forge 侧兼容垫片：FMLJavaModLoadingContext.get().getModEventBus() 拿到的是我们自己的总线。
+            int shims = ForgeCompat.install(hostLoader);
+            out.println("forge-shims defined=" + shims);
+            EntrypointArgumentProvider arguments = ForgeEntrypointArguments.combined(
+                    NeoForgeEntrypointArguments.declared(), ForgeEntrypointArguments.on(hostLoader));
+            outcome = HostRunner.run(mods, jarsByFileName, hostLoader, arguments, Map.of(), TRACE_TICKS);
+        }
+        for (ForgeBusBridge.Listener listener : ForgeBusBridge.listeners()) {
+            out.println(listener.line());
         }
         HostRunner.Report report = outcome instanceof HostRunner.Outcome.Ran ran
                 ? ran.report()

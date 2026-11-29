@@ -382,7 +382,8 @@ public final class InjectionEngine {
         Map<String, byte[]> transformed = new TreeMap<>();
         for (Map.Entry<String, List<InjectionPlan>> entry : injectPlansByClass.entrySet()) {
             ClassTransform outcome = transformClass(
-                    entry.getKey(), entry.getValue(), hosts.get(entry.getKey()), handlers, mixinBytes, optionalMixins);
+                    entry.getKey(), entry.getValue(), hosts.get(entry.getKey()), handlers, mixinBytes, optionalMixins,
+                    hosts);
             ledger.addAll(outcome.ledger());
             if (outcome.bytes() != null) {
                 transformed.put(entry.getKey(), outcome.bytes());
@@ -509,7 +510,8 @@ public final class InjectionEngine {
             byte[] host,
             HandlerTable handlers,
             Map<String, byte[]> mixinBytes,
-            Set<String> optionalMixins) {
+            Set<String> optionalMixins,
+            Map<String, byte[]> classTable) {
         List<LedgerEntry> ledger = new ArrayList<>();
         if (host == null) {
             for (InjectionPlan plan : plans) {
@@ -590,7 +592,7 @@ public final class InjectionEngine {
             }
             TransformResult result = plan.kind() == InjectionKind.REDIRECT
                     ? RedirectTransform.apply(current, List.of(plan), lookup)
-                    : InjectTransform.apply(current, List.of(plan), lookup);
+                    : InjectTransform.apply(current, List.of(plan), lookup, classTable);
             ledger.addAll(ledgerFor(List.of(plan), result,
                     plan.kind() == InjectionKind.REDIRECT ? "RedirectTransform" : "InjectTransform"));
             if (result instanceof TransformResult.Transformed transformed) {

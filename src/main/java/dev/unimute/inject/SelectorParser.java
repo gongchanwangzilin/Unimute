@@ -75,6 +75,13 @@ abstract class SelectorParser implements InjectionAnnotationParser {
                     }
                     continue;
                 }
+                if (isBareName(selector)) {
+                    if (at.isPresent()) {
+                        collectByName(context, selector.trim(), at.get(), slice, cancellable(annotation), plans,
+                                rejections);
+                    }
+                    continue;
+                }
                 rejections.add(refuseSelector(context, selector));
                 continue;
             }
@@ -126,6 +133,50 @@ abstract class SelectorParser implements InjectionAnnotationParser {
             return Optional.of(text);
         }
         return Optional.empty();
+    }
+
+    /**
+     * 裸名成员选择器：{@code method = "innerTexture"}。Mixin 允许不带描述符，语义是"这个名字的所有重载"。
+     *
+     * <p>真实语料里这是一大栏（四组语料 180 条）。此前一律按"缺描述符"拒绝，等于把"我们看得懂的名字"
+     * 当成"我们看不懂的选择器"。现在按名字在宿主清单里展开成每一个重载；一个都没有才是
+     * {@code TARGET_METHOD_ABSENT}，并且理由说明"这个名字在清单里没有任何重载"。
+     */
+    private static boolean isBareName(String selector) {
+        String text = selector.trim();
+        return !text.isEmpty() && text.indexOf('(') < 0 && !text.startsWith("<");
+    }
+
+    private void collectByName(
+            ParseContext context,
+            String name,
+            InjectionPoint at,
+            Optional<dev.unimute.inject.arg.Slice> slice,
+            boolean cancellable,
+            List<InjectionPlan> plans,
+            List<InjectionRejection> rejections) {
+        for (String targetClass : context.targetClasses()) {
+            Optional<Set<String>> declared = context.inventory().declaredMethods(targetClass);
+            if (declared.isEmpty()) {
+                rejections.add(refuse(context, InjectionRejectionCode.TARGET_CLASS_ABSENT,
+                        "宿主清单里没有目标类 " + targetClass + "，无法核对方法名 " + name));
+                continue;
+            }
+            List<String> matched = declared.get().stream()
+                    .filter(member -> member.startsWith(name + "("))
+                    .sorted()
+                    .toList();
+            if (matched.isEmpty()) {
+                rejections.add(refuse(context, InjectionRejectionCode.TARGET_METHOD_ABSENT,
+                        "宿主类 " + targetClass + " 的清单里没有名为 " + name + " 的任何重载；"
+                                + "名字按字面量解析，不猜测重映射后的成员"));
+                continue;
+            }
+            for (String selector : matched) {
+                Member.parse(selector).ifPresent(member ->
+                        collect(context, selector, member, at, slice, cancellable, plans, rejections));
+            }
+        }
     }
 
     /** 把 {@code "<init>"}/{@code "<clinit>"} 展开成清单里真实存在的每一个描述符。 */

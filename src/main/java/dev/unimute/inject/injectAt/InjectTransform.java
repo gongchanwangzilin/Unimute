@@ -83,7 +83,7 @@ public final class InjectTransform {
         for (PlannedSite site : planned) {
             byMember.computeIfAbsent(site.site().member(), unused -> new ArrayList<>()).add(site);
         }
-        boolean needsFrames = planned.stream().anyMatch(PlannedSite::cancellable);
+        boolean needsFrames = planned.stream().anyMatch(site -> site.callbackInfo() || site.cancellable());
         Map<String, Integer> locals = needsFrames ? maxLocalsOf(reader) : Map.of();
         ClassWriter writer = needsFrames ? new FrameComputingWriter() : new ClassWriter(0);
         try {
@@ -167,12 +167,13 @@ public final class InjectTransform {
                                 + " 上：短路必须返回 CallbackInfoReturnable 的值，那条路径本变换器还没实现"));
                 return;
             }
-        } else if (!"()V".equals(handler.descriptor())) {
+        } else if (!"()V".equals(handler.descriptor()) && !CANCELLABLE_HANDLER.equals(handler.descriptor())) {
             sink.add(refuse(plan, TransformRejectionCode.INJECT_HANDLER_SHAPE_UNSUPPORTED,
-                    "v1 只把无参 void 处理器写进注入点，处理器 " + plan.handler()
-                            + " 的描述符是 " + handler.descriptor() + "；搬运参数或返回值不在本变换器能力内"));
+                    "处理器 " + plan.handler() + " 的描述符是 " + handler.descriptor()
+                            + "；v1 支持 ()V 与 (CallbackInfo)V 两种，搬运目标形参或返回值不在本变换器能力内"));
             return;
         }
+        boolean callbackInfo = CANCELLABLE_HANDLER.equals(handler.descriptor());
         InstructionRange.Result range = InstructionRange.resolve(facts, plan.slice());
         if (range instanceof InstructionRange.Result.Failed failed) {
             sink.add(refuse(plan, codeOf(failed.problem()), failed.detail()));
@@ -205,7 +206,7 @@ public final class InjectTransform {
             planned.add(new PlannedSite(
                     new TransformSite(InjectionKind.INJECT, at.kind(), plan.targetClass(), plan.targetSelector(),
                             at.target(), ordinal, window.selection()),
-                    handler, instruction.index(), plan.cancellable()));
+                    handler, instruction.index(), callbackInfo, plan.cancellable()));
         }
     }
 
@@ -425,9 +426,19 @@ public final class InjectTransform {
                 code, plan.targetClass(), plan.targetSelector(), plan.handler(), reason);
     }
 
-    /** 一处已判定可写的插入：写入点记录 + 处理器 + 目标指令的绝对序号 + 是否需要 CallbackInfo 短路。 */
+    /**
+     * 一处已判定可写的插入：写入点记录 + 处理器 + 目标指令的绝对序号 + 是否要把 {@code CallbackInfo}
+     * 传进去 + 是否按 {@code isCancelled()} 短路。
+     *
+     * <p>两件事分开：真实模组的处理器绝大多数要 ci（哪怕不取消，也要读 {@code getReturnValue()} 之类），
+     * 而只有 {@code cancellable=true} 才需要短路。把"要 ci"当成"要短路"会让一大批注入被误拒。
+     */
     private record PlannedSite(
-            TransformSite site, HandlerMethod handler, int instructionIndex, boolean cancellable) {}
+            TransformSite site,
+            HandlerMethod handler,
+            int instructionIndex,
+            boolean callbackInfo,
+            boolean cancellable) {}
 
     /** 只给已判定要改的方法挂上插入器，其余方法原样透传。 */
     private static final class InjectingClassVisitor extends ClassVisitor {
@@ -487,8 +498,8 @@ public final class InjectTransform {
             List<PlannedSite> sites = byIndex.get(index);
             if (sites != null) {
                 for (PlannedSite site : sites) {
-                    if (site.cancellable()) {
-                        emitCancellable(site);
+                    if (site.callbackInfo() || site.cancellable()) {
+                        emitWithCallbackInfo(site);
                     } else {
                         site.handler().emitInvocation(mv);
                     }
@@ -498,18 +509,18 @@ public final class InjectTransform {
         }
 
         /**
-         * 写一段能真短路的注入：造 {@code CallbackInfo(method, true)} → 调处理器 → 按
+         * 造 {@code CallbackInfo(method, cancellable)} → 调处理器；{@code cancellable} 为真时再按
          * {@code isCancelled()} 决定要不要立刻 {@code RETURN}。
          *
          * <p>这段代码新增了局部变量槽与跳转目标，原有 {@code StackMapTable} 不再成立，所以整类改由
          * {@link FrameComputingWriter} 重算栈帧；{@code ci} 放在原 {@code max_locals} 之后，不与任何原局部变量争槽。
          */
-        private void emitCancellable(PlannedSite site) {
+        private void emitWithCallbackInfo(PlannedSite site) {
             HandlerMethod handler = site.handler();
             mv.visitTypeInsn(Opcodes.NEW, CALLBACK_INFO);
             mv.visitInsn(Opcodes.DUP);
             mv.visitLdcInsn(site.site().member());
-            mv.visitInsn(Opcodes.ICONST_1);
+            mv.visitInsn(site.cancellable() ? Opcodes.ICONST_1 : Opcodes.ICONST_0);
             mv.visitMethodInsn(Opcodes.INVOKESPECIAL, CALLBACK_INFO, "<init>", "(Ljava/lang/String;Z)V", false);
             mv.visitVarInsn(Opcodes.ASTORE, ciSlot);
             if (handler.isStatic()) {
@@ -521,6 +532,9 @@ public final class InjectTransform {
                 mv.visitVarInsn(Opcodes.ALOAD, ciSlot);
                 mv.visitMethodInsn(Opcodes.INVOKESPECIAL, handler.owner(), handler.name(),
                         handler.descriptor(), false);
+            }
+            if (!site.cancellable()) {
+                return;
             }
             Label continueLabel = new Label();
             mv.visitVarInsn(Opcodes.ALOAD, ciSlot);

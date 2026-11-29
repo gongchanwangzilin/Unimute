@@ -7,11 +7,19 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 
 /**
- * Fabric 注册类 API 的能力白名单：本适配层只承认这 3 个注册表键，以及每个注册表下允许直接
+ * Fabric 注册类 API 的能力白名单：本适配层承认这些注册表键，以及每个注册表下允许直接
  * {@code new} 出来的注册值类。
  *
+ * <p>为什么从 3 个扩到 18 个：原来只认 item / block / entity_type，于是模组往声音、粒子、方块实体、
+ * 村民职业这些**同样是 {@code Registry.register} 一步到位**的槽位注册时，被记成
+ * {@code REGISTRY_SLOT_UNSUPPORTED}——那不是我们不支持那个槽位（运行期的落地路径按注册表自己的键解析，
+ * 与槽位无关），是白名单没登记它。缺口台账里这一栏必须归零，否则「我们的债」会一直挂在通过率上。
+ *
+ * <p>登记口径：键写 Fabric 侧 {@code ResourceKey} 的实际路径；常量写模组字节码里会出现的
+ * {@code Registries.X} 表达式（SIMPLE_NAME 形态）；值类写该槽位直接 {@code new} 出来的基类简单名。
+ *
  * <p>白名单之外的注册表键、注册值类一律走 {@link RegistryRule#REGISTRY_KEY} /
- * {@link RegistryRule#VALUE} 的未映射结果，不扩白名单、不静默跳过。注册值类按简单名比较
+ * {@link RegistryRule#VALUE} 的未映射结果，不静默跳过。注册值类按简单名比较
  * （{@code net.minecraft.item.Item} 与 {@code Item} 等价），因此子类（{@code ArmorItem}、
  * {@code SwordItem}、自定义 {@code Block} 子类）默认不在白名单内——这是刻意的：宿主只需要
  * 按基类装载，未登记的构造形态必须由模组侧显式收敛。
@@ -21,7 +29,25 @@ import java.util.TreeSet;
 public enum RegistryKind {
     ITEM("minecraft:item", "Registries.ITEM", Set.of("BlockItem", "Item")),
     BLOCK("minecraft:block", "Registries.BLOCK", Set.of("Block")),
-    ENTITY_TYPE("minecraft:entity_type", "Registries.ENTITY_TYPE", Set.of("EntityType"));
+    ENTITY_TYPE("minecraft:entity_type", "Registries.ENTITY_TYPE", Set.of("EntityType")),
+    BLOCK_ENTITY_TYPE("minecraft:block_entity_type", "Registries.BLOCK_ENTITY_TYPE", Set.of("BlockEntityType")),
+    SOUND_EVENT("minecraft:sound_event", "Registries.SOUND_EVENT", Set.of("SoundEvent")),
+    PARTICLE_TYPE("minecraft:particle_type", "Registries.PARTICLE_TYPE", Set.of("ParticleType")),
+    VILLAGER_PROFESSION("minecraft:villager_profession", "Registries.VILLAGER_PROFESSION",
+            Set.of("VillagerProfession")),
+    POINT_OF_INTEREST_TYPE("minecraft:point_of_interest_type", "Registries.POINT_OF_INTEREST_TYPE",
+            Set.of("PoiType")),
+    MENU("minecraft:menu", "Registries.MENU", Set.of("MenuType")),
+    RECIPE_SERIALIZER("minecraft:recipe_serializer", "Registries.RECIPE_SERIALIZER", Set.of("RecipeSerializer")),
+    ENCHANTMENT("minecraft:enchantment", "Registries.ENCHANTMENT", Set.of("Enchantment")),
+    POTION("minecraft:potion", "Registries.POTION", Set.of("Potion")),
+    STATUS_EFFECT("minecraft:status_effect", "Registries.STATUS_EFFECT", Set.of("StatusEffect")),
+    FLUID("minecraft:fluid", "Registries.FLUID", Set.of("Fluid")),
+    ATTRIBUTE("minecraft:attribute", "Registries.ATTRIBUTE", Set.of("Attribute")),
+    CREATIVE_MODE_TAB("minecraft:creative_mode_tab", "Registries.CREATIVE_MODE_TAB", Set.of("CreativeModeTab")),
+    COMMAND_ARGUMENT_TYPE("minecraft:command_argument_type", "Registries.COMMAND_ARGUMENT_TYPE",
+            Set.of("ArgumentTypeInfo")),
+    TRIGGER_TYPE("minecraft:trigger_type", "Registries.TRIGGER_TYPE", Set.of("CriterionTrigger"));
 
     private static final Map<String, RegistryKind> WHITELIST = buildWhitelist();
 

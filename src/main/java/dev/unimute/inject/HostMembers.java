@@ -4,7 +4,6 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import org.objectweb.asm.ClassReader;
@@ -138,10 +137,10 @@ final class HostMembers {
             if (!seen.add(current)) {
                 continue;
             }
-            ClassInfo info = classes.get(current);
-            if (info == null) {
+            if (!classes.containsKey(current)) {
                 continue;
             }
+            ClassInfo info = classes.get(current);
             visible.addAll(info.methods());
             if (info.superName() != null) {
                 queue.add(info.superName());
@@ -149,11 +148,5 @@ final class HostMembers {
             queue.addAll(info.interfaces());
         }
         return visible;
-    }
-
-    /** 某个类自己声明的全部成员（{@code name+descriptor}），供字段形态按名字唯一匹配。 */
-    Optional<Set<String>> declaredMembers(String internalName) {
-        ClassInfo info = classes.get(internalName);
-        return info == null ? Optional.empty() : Optional.of(info.methods());
     }
 }

@@ -200,6 +200,16 @@ public final class CapabilityGapCodes {
          * {@code MixinConfigs} 就是这样被整批丢掉的。
          */
         MIXIN_DECLARATION_MISSING,
+        /**
+         * 制品声明了一份 refmap 文件，而那个文件**不在制品里**。
+         *
+         * <p>**归模组侧**：这是打包遗漏，不是我们没实现什么。为什么不继续借用
+         * {@link #MOD_METADATA_MISSING}：那个码说的是「描述符缺字段」，报表按码聚合时会把
+         * 「refmap 文件没打进去」算成「元数据清单不完整」，读报表的人顺着查错了地方——
+         * 真实案例：{@code puzzlesaccessapi-forge} 的载荷声明 {@code puzzlesaccessapi.common.refmap.json}
+         * 而该载荷里没有这个文件。
+         */
+        MIXIN_REFMAP_ABSENT,
         /** 事件监听器解析不到：我们认不出该订阅点，事件不会被派发。 */
         EVENT_LISTENER_UNRESOLVED,
         /** 客户端钩子解析不到：渲染/输入钩子没有落点。 */
@@ -395,6 +405,7 @@ public final class CapabilityGapCodes {
             Code.LANGUAGE_ADAPTER_UNSUPPORTED.code(),
             Code.ACCESS_TRANSFORMER_UNSUPPORTED.code(),
             Code.MIXIN_DECLARATION_MISSING.code(),
+            Code.MIXIN_REFMAP_ABSENT.code(),
             Code.EVENT_LISTENER_UNRESOLVED.code(),
             Code.CLIENT_HOOK_UNRESOLVED.code(),
             Code.MIXIN_CLASS_BYTES_ABSENT.code(),
@@ -474,7 +485,9 @@ public final class CapabilityGapCodes {
                      * <p>与 {@link Code#DEPENDENCY_RANGE_UNPARSEABLE} 分开：那种是合法语法我们不实现（我方债），
                      * 这种是声明本身不成形（模组侧）。**两栏不许合成一个数。**
                      */
-                    Code.DEPENDENCY_METADATA_INVALID.code());
+                    Code.DEPENDENCY_METADATA_INVALID.code(),
+                    /** refmap 声明了而文件不在制品里：打包遗漏，模组侧。 */
+                    Code.MIXIN_REFMAP_ABSENT.code());
 
     private static final Set<String> ALL;
 

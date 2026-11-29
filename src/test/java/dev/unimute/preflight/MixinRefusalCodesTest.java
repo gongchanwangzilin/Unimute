@@ -77,14 +77,17 @@ class MixinRefusalCodesTest {
     }
 
     @Test
-    void constructorReportsScopeUnsupported(@TempDir Path temp) throws IOException {
+    void absentConstructorIsReportedAsAnAbsentMember(@TempDir Path temp) throws IOException {
         LoadRefusal refusal = singleRefusal(temp, PLAIN, "<init>()V");
 
-        // 仍期望 SCOPE_UNSUPPORTED：构造器目标的范围限制是可诊断的形态，同上不该被折。
-        // 归因改过：上游 `@Inject(method="<init>")` 是主流写法，我们不做它是**我们的债**，
-        // 此前这里写 MOD_DEFECT 是单码时代的口径（所有 required 失败都是同一个码）。
-        assertRequiredCode(refusal, "MIXIN_TARGET_SCOPE_UNSUPPORTED", FailureKind.LOADER_DEFECT);
-        assertTrue(refusal.detail().contains("构造函数"));
+        // 旧断言记的是「构造器一律 SCOPE_UNSUPPORTED，归我方债」，该口径已被 L3 的构造器承载实现取代：
+        // 上游把 <init> 当普通方法解析，所以「桩类没声明无参构造器」现在是有证据的否定——
+        // 成员表读得到、继承链探完了、确实没有，归模组缺陷。承载这一能力之后仍归我方的那一档
+        // （描述符换算不成功、覆盖度不足）由各自的码承走，不靠这里兜。
+        // 归因这一档是「覆盖相关」的：没有正面证据说明视野完整时，「成员不存在」只能记我们的债。
+        // 这条桩类索引里只有它自己，覆盖度不是 COMPLETE，所以 LOADER_DEFECT 才是与判据一致的那个答案；
+        // 覆盖完整时同一个码会翻成 MOD_DEFECT，两个方向各有一条用例（见 AttributionTableTest）。
+        assertRequiredCode(refusal, "MIXIN_TARGET_MEMBER_UNRESOLVED", FailureKind.LOADER_DEFECT);
     }
 
     @Test

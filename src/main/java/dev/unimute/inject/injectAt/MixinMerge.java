@@ -223,13 +223,14 @@ public final class MixinMerge {
             }
             if (key.indexOf('(') < 0 && isInterface(hostBytes)) {
                 return new Refused(TransformRejectionCode.MERGE_SHADOW_MEMBER_ABSENT,
-                        "@Shadow 声明的 " + key + "（" + tree.declarerOf(key) + "）在目标 " + hostInternal
-                                + " 上无处可挂：这个目标是按成员声明者归位后的接口"
-                                + "（access=0x601 = PUBLIC|INTERFACE|ABSTRACT），接口只有 static final 常量字段，"
-                                + "实例影子字段没有落点。两种成因分开查：①成员确实只由接口声明——"
-                                + "要注入实现类就得把 @Mixin 的目标改成实现类；"
-                                + "②请求的类本该自己声明它，但我们在这份宿主字节里没看到——"
-                                + "那说明宿主索引缺成员名（本轮见过方法名仍是混淆字母 a/b/c 的类），归索引方");
+                        "我方归位无处落脚：注入点按成员声明者归位到接口 " + hostInternal
+                                + "（PUBLIC|INTERFACE|ABSTRACT），接口只有 static final 常量字段，"
+                                + "@Shadow 的实例字段 " + key + "（声明于 " + tree.declarerOf(key) + "，"
+                                + "合入方 " + mixin.name() + "）没有位置。"
+                                + "这不是模组把 @Shadow 挂错了地方——@Shadow 属于 @Mixin 指定的类，"
+                                + "是我们把注入连同成员一起挪到了只声明了方法的接口上。"
+                                + "要修的是把「成员的家」与「方法改写落点」分开：前者永远是 @Mixin 指定的类，"
+                                + "后者才是声明该方法的类型。分开之前这类注入不落地");
             }
             return new Refused(TransformRejectionCode.MERGE_SHADOW_MEMBER_ABSENT,
                     "@Shadow 声明的 " + key + "（" + tree.declarerOf(key) + "）在宿主 " + hostInternal

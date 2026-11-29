@@ -137,6 +137,22 @@ class ClassCoverageTest {
     }
 
     @Test
+    void evidenceLineAgreesWithTheAccessorsItPrints(@TempDir Path directory) throws IOException {
+        Path clientJar = jarWith(directory, "client.jar", "epq", "java/lang/Object", "tick:()V");
+        Path netty = jarWith(directory, "netty.jar", "io/netty/channel/SimpleChannelInboundHandler", "java/lang/Object");
+        Path libraryList = Files.writeString(directory.resolve("libraries.txt"), netty + "\n", StandardCharsets.UTF_8);
+        JarInjectionTargetRegistry registry = JarInjectionTargetRegistry.fromClientJarWithLibraries(
+                clientJar, mojmap(directory), tiny(directory), tsrg(directory), libraryList);
+
+        String target = "net/minecraft/world/entity/Entity";
+        assertEquals(
+                "coverage=" + registry.classCoverage(target) + " libs=" + registry.libraryJarCount().getAsInt() + " "
+                        + registry.indexSource().line(),
+                registry.attributionEvidence(target),
+                "证据行与单独访问器必须在同一次快照上一致：谁哪天把建源自述缓存了，这一行就会开始自相矛盾");
+    }
+
+    @Test
     void indexOriginNamesTheBuildSourceAndWhetherTheIndexCanSelfEvidence(@TempDir Path directory) throws IOException {
         Path clientJar = jarWith(directory, "client.jar", "epq", "java/lang/Object", "tick:()V");
         Path netty = jarWith(directory, "netty.jar", "io/netty/channel/SimpleChannelInboundHandler", "java/lang/Object");

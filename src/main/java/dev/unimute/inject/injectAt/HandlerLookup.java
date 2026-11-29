@@ -52,7 +52,7 @@ public interface HandlerLookup {
         HandlerMethod found = handler.get();
         boolean mergedIntoHost = found.owner().equals(hostClass.replace('.', '/'));
         if (!found.isStatic() && !(instanceAllowed && mergedIntoHost)) {
-            sink.add(refuse(plan, TransformRejectionCode.HANDLER_NOT_MERGED,
+            sink.add(refuse(plan, TransformRejectionCode.HANDLER_NOT_STATIC,
                     "处理器 " + mixinClass + "#" + plan.handler() + " 不是 static，宿主 " + hostClass
                             + " 里也没有同名同描述符的成员；实例处理器必须先过 MixinMerge 才有接收者可传"));
             return Optional.empty();

@@ -78,8 +78,15 @@ public enum TransformRejectionCode {
     /** Mixin 类里没有计划声明的处理器方法（{@code name+descriptor}）。 */
     HANDLER_ABSENT,
 
-    /** 实例处理器没有合入宿主：宿主里没有这个成员，也就没有 {@code this} 可以当接收者。 */
-    HANDLER_NOT_MERGED,
+    /**
+     * 实例处理器没有合入宿主：宿主里没有这个成员，也就没有 {@code this} 可以当接收者。
+     *
+     * <p>码名里的 STATIC 说的是"处理器不是 static"，但它<b>只在没有合入时</b>才是问题：合入后的实例
+     * 处理器由 {@code ALOAD 0} 取接收者，照样能用。把码名改成 {@code HANDLER_NOT_MERGED} 直说这一件事，
+     * 得同时改两条冻结断言（{@code InjectTransformTest:233}、{@code InjectionEngineTest:59}），
+     * 那是 {@code 主} 的批量动作，本层不许动冻结测试。
+     */
+    HANDLER_NOT_STATIC,
 
     /** 处理器对宿主类不可见（private，或包可见但不同包）。 */
     HANDLER_NOT_ACCESSIBLE,
@@ -95,6 +102,9 @@ public enum TransformRejectionCode {
 
     /** {@code @Redirect} 的注入点不是 {@code INVOKE}；字段访问与对象构造的改写本变换器不实现。 */
     REDIRECT_AT_KIND_UNSUPPORTED,
+
+    /** 实例处理器落在静态目标方法上：槽 0 不是 {@code this}，没有接收者可以压进栈。 */
+    INSTANCE_HANDLER_IN_STATIC_TARGET,
 
     /** {@code @Redirect} 指向构造器（{@code <init>}/{@code <clinit>}）：改写需要工厂式语义，本变换器不实现。 */
     REDIRECT_INIT_UNSUPPORTED,

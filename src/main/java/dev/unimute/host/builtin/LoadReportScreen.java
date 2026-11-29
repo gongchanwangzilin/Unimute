@@ -1,6 +1,5 @@
 package dev.unimute.host.builtin;
 
-import dev.unimute.host.ClassDefiner;
 import dev.unimute.host.HostLoaderHandle;
 import dev.unimute.host.LoadReportHandle;
 import java.lang.reflect.Constructor;
@@ -9,9 +8,6 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.List;
-import org.objectweb.asm.ClassWriter;
-import org.objectweb.asm.MethodVisitor;
-import org.objectweb.asm.Opcodes;
 
 /**
  * 游戏内「本次加载放弃了什么」的那一屏：逐条列出每件制品的结论、缺什么、为什么。
@@ -50,12 +46,6 @@ public final class LoadReportScreen {
     private static final String PRESS_ACTION = "net.minecraft.class_4185$class_4241";
     private static final String TITLE_SCREEN = "net.minecraft.class_442";
 
-    /** 生成的屏幕类名前缀：每页一个类名，页面号写在字节码里（三个方法都不需要分支）。 */
-    private static final String GENERATED = "dev.unimute.host.builtin.generated.LoadReportPage";
-
-    /** 本类的内部名：生成的方法用它做 {@code invokestatic} 的目标。 */
-    private static final String HELPER = "dev/unimute/host/builtin/LoadReportScreen";
-
     private static final int LINE_HEIGHT = 10;
     /** 顶部留给总标题的高度。 */
     private static final int HEADER_HEIGHT = 24;
@@ -67,6 +57,9 @@ public final class LoadReportScreen {
     private static final int FOOTER_COLOR = 0xA0A0A0;
 
     private static Api api;
+
+    /** 当前页号：屏幕类只读这个值，翻页只换它再重开（原来每页生成一个类，只为把页号写成常量）。 */
+    private static int currentPage;
 
     private LoadReportScreen() {}
 
@@ -81,12 +74,32 @@ public final class LoadReportScreen {
      */
     public static void open(int page) {
         ClassLoader host = HostLoaderHandle.get();
-        Object title = text(host, "本次加载放弃了什么");
-        Class<?> type = pageType(host, page);
-        Object screen = construct(constructor(type, load(host, TEXT)), title);
+        currentPage = page;
+        Object screen = instantiate(host, VIEW, "本次加载放弃了什么");
         Object client = invoke(method(load(host, CLIENT), "method_1551"), null);
         invoke(method(client.getClass(), "method_1507", load(host, SCREEN)), client, screen);
         System.out.println("unimute ui report screen page=" + page + " " + model().headline());
+    }
+
+    /** 当前页：屏幕类读这个值，翻页只换它再重开。 */
+    static int page() {
+        return currentPage;
+    }
+
+    /** 造一个预编译屏幕实例：{@code findClass + 构造}，没有构造器就带码失败，不猜。 */
+    static Object instantiate(ClassLoader host, String viewName, String title) {
+        try {
+            Class<?> view = Class.forName(viewName, true, host);
+            return view.getConstructor(loadType(host, TEXT)).newInstance(textOf(host, title));
+        } catch (ClassNotFoundException absent) {
+            throw new IllegalStateException(SCREEN_UNRESOLVED + ": 宿主加载器里没有 " + viewName
+                    + "（预编译屏幕类缺失）", absent);
+        } catch (NoSuchMethodException | InstantiationException | IllegalAccessException failed) {
+            throw new IllegalStateException(SCREEN_UNRESOLVED + ": " + viewName + " 建不起来: " + failed, failed);
+        } catch (InvocationTargetException threw) {
+            throw new IllegalStateException(SCREEN_UNRESOLVED + ": " + viewName + " 构造函数抛出: "
+                    + threw.getCause(), threw.getCause());
+        }
     }
 
     // ---- 生成类调用的四个入口（每一个都只是一行转发） ----
@@ -179,99 +192,8 @@ public final class LoadReportScreen {
         invoke(method(client.getClass(), "method_1507", load(host, SCREEN)), client, title);
     }
 
-    // ---- 屏幕类：生成 ----
-
-    /**
-     * 第 {@code page} 页的屏幕类；同类只定义一次（{@link ClassDefiner#define} 对已定义的名字返回已加载的那个）。
-     */
-    private static Class<?> pageType(ClassLoader host, int page) {
-        if (!(host instanceof ClassDefiner definer)) {
-            throw new IllegalStateException(SCREEN_UNRESOLVED + ": 宿主加载器 " + host.getClass().getName()
-                    + " 不支持定义我们生成的屏幕类，这一屏无法出现");
-        }
-        String binary = GENERATED + page;
-        return definer.define(binary, bytes(page));
-    }
-
-    /**
-     * 生成屏幕类的字节：四个方法都是直线代码（没有分支，因此不需要栈帧表）。
-     *
-     * <p>页面号作为常量写进 {@code initScreen}/{@code render} 的实参，页面内容本身在运行期从报告对象算，
-     * 所以窗口尺寸变化不会让内容过期。
-     */
-    public static byte[] bytes(int page) {
-        String self = GENERATED.replace('.', '/') + page;
-        String screen = SCREEN.replace('.', '/');
-        String text = TEXT.replace('.', '/');
-        String graphics = GRAPHICS.replace('.', '/');
-        // 四个方法都是直线代码（无跳转、无帧表）：写成不同的页号只换常量，不换指令序列。
-        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
-        writer.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC | Opcodes.ACC_FINAL | Opcodes.ACC_SUPER, self, null,
-                screen, null);
-
-        MethodVisitor init = writer.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "(L" + text + ";)V", null, null);
-        init.visitCode();
-        init.visitVarInsn(Opcodes.ALOAD, 0);
-        init.visitVarInsn(Opcodes.ALOAD, 1);
-        init.visitMethodInsn(Opcodes.INVOKESPECIAL, screen, "<init>", "(L" + text + ";)V", false);
-        init.visitInsn(Opcodes.RETURN);
-        init.visitMaxs(0, 0);
-        init.visitEnd();
-
-        MethodVisitor screenInit = writer.visitMethod(Opcodes.ACC_PUBLIC, "method_25426", "()V", null, null);
-        screenInit.visitCode();
-        screenInit.visitVarInsn(Opcodes.ALOAD, 0);
-        pushInt(screenInit, page);
-        screenInit.visitMethodInsn(Opcodes.INVOKESTATIC, HELPER, "initScreen", "(Ljava/lang/Object;I)V", false);
-        screenInit.visitInsn(Opcodes.RETURN);
-        screenInit.visitMaxs(0, 0);
-        screenInit.visitEnd();
-
-        MethodVisitor render = writer.visitMethod(Opcodes.ACC_PUBLIC, "method_47413",
-                "(L" + graphics + ";IIF)V", null, null);
-        render.visitCode();
-        render.visitVarInsn(Opcodes.ALOAD, 0);
-        render.visitVarInsn(Opcodes.ALOAD, 1);
-        render.visitVarInsn(Opcodes.ILOAD, 2);
-        render.visitVarInsn(Opcodes.ILOAD, 3);
-        render.visitVarInsn(Opcodes.FLOAD, 4);
-        render.visitMethodInsn(Opcodes.INVOKESPECIAL, screen, "method_47413", "(L" + graphics + ";IIF)V", false);
-        render.visitVarInsn(Opcodes.ALOAD, 0);
-        render.visitVarInsn(Opcodes.ALOAD, 1);
-        pushInt(render, page);
-        render.visitMethodInsn(Opcodes.INVOKESTATIC, HELPER, "render", "(Ljava/lang/Object;Ljava/lang/Object;I)V",
-                false);
-        render.visitInsn(Opcodes.RETURN);
-        render.visitMaxs(0, 0);
-        render.visitEnd();
-
-        MethodVisitor close = writer.visitMethod(Opcodes.ACC_PUBLIC, "method_25419", "()V", null, null);
-        close.visitCode();
-        close.visitVarInsn(Opcodes.ALOAD, 0);
-        close.visitMethodInsn(Opcodes.INVOKESTATIC, HELPER, "close", "(Ljava/lang/Object;)V", false);
-        close.visitInsn(Opcodes.RETURN);
-        close.visitMaxs(0, 0);
-        close.visitEnd();
-
-        writer.visitEnd();
-        return writer.toByteArray();
-    }
-
-    private static void pushInt(MethodVisitor method, int value) {
-        if (value >= -1 && value <= 5) {
-            method.visitInsn(Opcodes.ICONST_0 + value);
-            return;
-        }
-        if (value >= Byte.MIN_VALUE && value <= Byte.MAX_VALUE) {
-            method.visitIntInsn(Opcodes.BIPUSH, value);
-            return;
-        }
-        if (value >= Short.MIN_VALUE && value <= Short.MAX_VALUE) {
-            method.visitIntInsn(Opcodes.SIPUSH, value);
-            return;
-        }
-        method.visitLdcInsn(value);
-    }
+    /** 预编译屏幕类的全名：在宿主 jar 里，打开时只 findClass + new。 */
+    private static final String VIEW = "dev.unimute.host.builtin.ReportScreenView";
 
     // ---- 原版成员：一律反射，常量池里不出现原版类型的引用 ----
 

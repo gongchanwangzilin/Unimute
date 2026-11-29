@@ -1,12 +1,8 @@
 package dev.unimute.host.builtin;
 
-import dev.unimute.host.ClassDefiner;
 import dev.unimute.host.HostLoaderHandle;
 import dev.unimute.host.LoadReportHandle;
 import java.util.List;
-import org.objectweb.asm.ClassWriter;
-import org.objectweb.asm.MethodVisitor;
-import org.objectweb.asm.Opcodes;
 
 /**
  * 游戏内的模组屏：左列是本次加载的制品，右列是选中那件的详情，底部是「完成」。
@@ -38,11 +34,6 @@ public final class ModsScreen {
     private static final String CLIENT = "net.minecraft.class_310";
     private static final String SCREEN = "net.minecraft.class_437";
     private static final String TEXT = "net.minecraft.class_2561";
-    private static final String GRAPHICS = "net.minecraft.class_332";
-
-    private static final String GENERATED = "dev.unimute.host.builtin.generated.ModsScreen";
-
-    private static final String HELPER = "dev/unimute/host/builtin/ModsScreen";
 
     private static final int ROW_HEIGHT = 22;
     private static final int LIST_WIDTH = 210;
@@ -68,15 +59,11 @@ public final class ModsScreen {
             searchReported = true;
             System.out.println(SEARCH_UNSUPPORTED + ": 模组屏这一版没有搜索框，条目按报告顺序全列出来");
         }
-        Class<?> type = screenType(host);
-        Object screen = LoadReportScreen.construct(
-                LoadReportScreen.constructor(type, LoadReportScreen.loadType(host, TEXT)),
-                LoadReportScreen.textOf(host, "模组"));
+        Object screen = LoadReportScreen.instantiate(host, VIEW, "模组");
         Object client = LoadReportScreen.invoke(
                 LoadReportScreen.methodOf(LoadReportScreen.loadType(host, CLIENT), "method_1551"), null);
-        LoadReportScreen.invoke(
-                LoadReportScreen.methodOf(client.getClass(), "method_1507", LoadReportScreen.loadType(host, SCREEN)),
-                client, screen);
+        LoadReportScreen.invoke(LoadReportScreen.methodOf(client.getClass(), "method_1507",
+                LoadReportScreen.loadType(host, SCREEN)), client, screen);
         System.out.println("unimute ui mods screen opened rows=" + rows().size());
     }
 
@@ -205,70 +192,6 @@ public final class ModsScreen {
         return lines;
     }
 
-    // ---- 屏幕类：生成 ----
-
-    private static Class<?> screenType(ClassLoader host) {
-        if (!(host instanceof ClassDefiner definer)) {
-            throw new IllegalStateException(SCREEN_UNRESOLVED + ": 宿主加载器 " + host.getClass().getName()
-                    + " 不支持定义我们生成的屏幕类，这一屏无法出现");
-        }
-        return definer.define(GENERATED, bytes());
-    }
-
-    /** 生成屏幕类的字节：四个直线方法，无分支因此不需要栈帧表。 */
-    public static byte[] bytes() {
-        String self = GENERATED.replace('.', '/');
-        String screen = SCREEN.replace('.', '/');
-        String text = TEXT.replace('.', '/');
-        String graphics = GRAPHICS.replace('.', '/');
-        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
-        writer.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC | Opcodes.ACC_FINAL | Opcodes.ACC_SUPER, self, null,
-                screen, null);
-
-        MethodVisitor init = writer.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "(L" + text + ";)V", null, null);
-        init.visitCode();
-        init.visitVarInsn(Opcodes.ALOAD, 0);
-        init.visitVarInsn(Opcodes.ALOAD, 1);
-        init.visitMethodInsn(Opcodes.INVOKESPECIAL, screen, "<init>", "(L" + text + ";)V", false);
-        init.visitInsn(Opcodes.RETURN);
-        init.visitMaxs(0, 0);
-        init.visitEnd();
-
-        MethodVisitor screenInit = writer.visitMethod(Opcodes.ACC_PUBLIC, "method_25426", "()V", null, null);
-        screenInit.visitCode();
-        screenInit.visitVarInsn(Opcodes.ALOAD, 0);
-        screenInit.visitMethodInsn(Opcodes.INVOKESTATIC, HELPER, "initScreen", "(Ljava/lang/Object;)V", false);
-        screenInit.visitInsn(Opcodes.RETURN);
-        screenInit.visitMaxs(0, 0);
-        screenInit.visitEnd();
-
-        MethodVisitor render = writer.visitMethod(Opcodes.ACC_PUBLIC, "method_47413",
-                "(L" + graphics + ";IIF)V", null, null);
-        render.visitCode();
-        render.visitVarInsn(Opcodes.ALOAD, 0);
-        render.visitVarInsn(Opcodes.ALOAD, 1);
-        render.visitVarInsn(Opcodes.ILOAD, 2);
-        render.visitVarInsn(Opcodes.ILOAD, 3);
-        render.visitVarInsn(Opcodes.FLOAD, 4);
-        render.visitMethodInsn(Opcodes.INVOKESPECIAL, screen, "method_47413",
-                "(L" + graphics + ";IIF)V", false);
-        render.visitVarInsn(Opcodes.ALOAD, 0);
-        render.visitVarInsn(Opcodes.ALOAD, 1);
-        render.visitMethodInsn(Opcodes.INVOKESTATIC, HELPER, "render",
-                "(Ljava/lang/Object;Ljava/lang/Object;)V", false);
-        render.visitInsn(Opcodes.RETURN);
-        render.visitMaxs(0, 0);
-        render.visitEnd();
-
-        MethodVisitor close = writer.visitMethod(Opcodes.ACC_PUBLIC, "method_25419", "()V", null, null);
-        close.visitCode();
-        close.visitVarInsn(Opcodes.ALOAD, 0);
-        close.visitMethodInsn(Opcodes.INVOKESTATIC, HELPER, "close", "(Ljava/lang/Object;)V", false);
-        close.visitInsn(Opcodes.RETURN);
-        close.visitMaxs(0, 0);
-        close.visitEnd();
-
-        writer.visitEnd();
-        return writer.toByteArray();
-    }
+    /** 预编译屏幕类的全名：在宿主 jar 里，点击时只 findClass + new。 */
+    private static final String VIEW = "dev.unimute.host.builtin.ModsScreenView";
 }

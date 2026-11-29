@@ -32,6 +32,7 @@ public final class ForgeCompat {
     private static final String FML_CONTEXT = "net/minecraftforge/fml/javafmlmod/FMLJavaModLoadingContext";
     private static final String MOD_ANNOTATION = "net/minecraftforge/fml/common/Mod";
     private static final String BUS_SHIM = "dev/unimute/host/shims/ForgeEventBus";
+    private static final String EXTENSION_POINTS = "dev/unimute/host/shims/ExtensionPoints";
 
     /** 宿主为 Forge 制品提供的类型清单（二进制名），顺序固定，供报告与预检共用。 */
     public static final List<String> SUPPLIED_TYPES =
@@ -195,6 +196,23 @@ public final class ForgeCompat {
             container.visitMaxs(0, 0);
             container.visitEnd();
         }
+        // 上游 47.x：registerExtensionPoint(Class<? extends IExtensionPoint<T>>, Supplier<T>)。
+        // 真实制品 cloth-config 的入口点构造器直接调它，缺这个方法就是 NoSuchMethodError 裸崩。
+        // 登记进我们自己的表（ExtensionPoints），不返回假值、也不假装协商过版本。
+        MethodVisitor register = writer.visitMethod(
+                Opcodes.ACC_PUBLIC,
+                "registerExtensionPoint",
+                "(Ljava/lang/Class;Ljava/util/function/Supplier;)V",
+                null,
+                null);
+        register.visitCode();
+        register.visitVarInsn(Opcodes.ALOAD, 1);
+        register.visitVarInsn(Opcodes.ALOAD, 2);
+        register.visitMethodInsn(Opcodes.INVOKESTATIC, EXTENSION_POINTS, "register",
+                "(Ljava/lang/Class;Ljava/util/function/Supplier;)V", false);
+        register.visitInsn(Opcodes.RETURN);
+        register.visitMaxs(0, 0);
+        register.visitEnd();
         writer.visitEnd();
         return writer.toByteArray();
     }

@@ -158,6 +158,10 @@ public final class PendingEntrypoints {
         // 这一行的格式被既有用例逐字断言，不许改；deferred 的条数由上面那行 `entrypoints deferred pending=N` 给出，
         // 失败原因由紧跟的 `entrypoints failed …` 行给出——三者合起来才分得清「没登记」与「登记了没跑成」。
         ledger.accept("entrypoints ran=" + executed.size());
+        // 模组在入口点里登记的扩展点（Forge 侧 registerExtensionPoint）：条数 + 类型名。
+        // 只报条数的时候，「模组登记了 1 条」与「我们的垫片把登记吞了」在日志里长得一样。
+        ledger.accept("extension-points registered=" + dev.unimute.host.shims.ExtensionPoints.size()
+                + " types=" + dev.unimute.host.shims.ExtensionPoints.describe());
         // 入口点跑完了，延迟项都登记了，引导也过了：该落地了。它只属于这一次加载，跑完即清。
         RegistryBridge.runAfterEntrypoints();
         return true;

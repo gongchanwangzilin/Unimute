@@ -5,6 +5,7 @@ import dev.unimute.inject.InjectionKind;
 import dev.unimute.inject.InjectionPlan;
 import dev.unimute.inject.InjectionPoint;
 import dev.unimute.inject.injectAt.AtTarget;
+import dev.unimute.inject.injectAt.FrameHierarchy;
 import dev.unimute.inject.injectAt.HandlerLookup;
 import dev.unimute.inject.injectAt.HandlerMethod;
 import dev.unimute.inject.injectAt.HostScan;
@@ -79,6 +80,19 @@ public final class RedirectTransform {
      * @param handlers  处理器表，用来核对处理器存在、static、对宿主可见且描述符等价
      */
     public static TransformResult apply(byte[] hostBytes, List<InjectionPlan> plans, HandlerLookup handlers) {
+        return apply(hostBytes, plans, handlers, Map.of());
+    }
+
+    /**
+     * 带宿主类表的写法。
+     *
+     * <p>此前这里写死 {@code COMPUTE_MAXS}：它只算 maxStack/maxLocals，**不重算 StackMapTable**。
+     * 重定向把一次调用换成处理器调用、并在两侧压弹栈，原帧于是与实际栈形对不上——我们交出去的
+     * 字节码在游戏的类校验器里才崩，报错完全不指向我们。与 {@code InjectTransform}/{@code ArgTransform}
+     * 同源：{@link FrameHierarchy} 出 writer，读的时候展开帧。
+     */
+    public static TransformResult apply(
+            byte[] hostBytes, List<InjectionPlan> plans, HandlerLookup handlers, Map<String, byte[]> classTable) {
         Objects.requireNonNull(hostBytes, "hostBytes");
         Objects.requireNonNull(plans, "plans");
         Objects.requireNonNull(handlers, "handlers");
@@ -102,8 +116,16 @@ public final class RedirectTransform {
         for (PlannedSite site : planned) {
             byMember.computeIfAbsent(site.site().member(), unused -> new ArrayList<>()).add(site);
         }
-        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
-        reader.accept(new RedirectingClassVisitor(writer, byMember), 0);
+        ClassWriter writer = new FrameHierarchy(classTable).writer();
+        try {
+            reader.accept(new RedirectingClassVisitor(writer, byMember), ClassReader.EXPAND_FRAMES);
+        } catch (FrameHierarchy.Unresolved unresolved) {
+            return new TransformResult.Rejected(List.of(new TransformRejection(
+                    TransformRejectionCode.FRAME_HIERARCHY_UNRESOLVED, plans.get(0).targetClass(),
+                    plans.get(0).targetSelector(), plans.get(0).handler(),
+                    "重定向后要重算栈帧，但有一支类型的层级在我们能读到的范围内解析不到："
+                            + unresolved.getMessage())));
+        }
         List<TransformSite> sites = new ArrayList<>();
         for (PlannedSite site : planned) {
             sites.add(site.site());

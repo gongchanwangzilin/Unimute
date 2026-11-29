@@ -882,7 +882,7 @@ public final class InjectionEngine {
                 continue;
             }
             TransformResult result = plan.kind() == InjectionKind.REDIRECT
-                    ? RedirectTransform.apply(current, List.of(plan), lookup)
+                    ? RedirectTransform.apply(current, List.of(plan), lookup, classTable)
                     : InjectTransform.apply(current, List.of(plan), lookup, classTable);
             if (zeroMatchTolerated(plan, requiredCount, result)) {
                 ledger.add(new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),

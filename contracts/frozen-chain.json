@@ -816,5 +816,15 @@
     "parentCommit" : "def6393e7b0605468bb29c0e7607d1a4dcc92fc8",
     "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java", "src/test/java/dev/unimute/host/ClassLinkSweepTest.java", "src/test/java/dev/unimute/host/GameCrashReportTest.java", "src/test/java/dev/unimute/host/LambdaSamMappingTest.java" ],
     "reason" : "契约冻结重算：合入 L5 746cd179（indy SAM 名 + 类链接清扫 + 崩溃页）后新增 3 变更 1 移除 0——src/test/java/dev/unimute/host/ClassLinkSweepTest.java, src/test/java/dev/unimute/host/GameCrashReportTest.java, src/test/java/dev/unimute/host/LambdaSamMappingTest.java, src/main/java/dev/unimute/contract/ContractFreezer.java，涉及 CLS-005"
+  }, {
+    "seq" : 82,
+    "version" : "1.2.109",
+    "manifestSha256" : "ee20c857a57279daabfc4936a57d2d2a48fdbac66953a9a65f7ec84bcb42ca6e",
+    "anchorSha256" : "ea0bf2cc4f425c8b8e98ae5196a307ccc548d82bae7e9b1e0aa5c6a7d7051c88",
+    "previousEntrySha256" : "cf2a3e9bfed5907564482e7297d3507d581a1b1a11df64708aa130a795444cbd",
+    "commit" : "ffb000a263f496909dc6a40735a0da94a89a8c5f",
+    "parentCommit" : "c27e2b823a010d0e423b715cc92fb3cf49218d5d",
+    "changed" : [ "src/test/java/dev/unimute/host/LoadReportHandleTest.java", "src/test/java/dev/unimute/host/LoadReportScreenBytesTest.java", "src/test/java/dev/unimute/host/ModsButtonFailureTest.java", "src/test/java/dev/unimute/host/UnsupportedShimBoundaryTest.java", "src/test/java/dev/unimute/host/builtin/LoadOutcomeModelTest.java" ],
+    "reason" : "契约冻结重算：合入 L5 772e4044（报告先行 + 按钮与报告同源 + addDrawableChild 继承解析）后新增 5 变更 0 移除 0——src/test/java/dev/unimute/host/LoadReportHandleTest.java, src/test/java/dev/unimute/host/LoadReportScreenBytesTest.java, src/test/java/dev/unimute/host/ModsButtonFailureTest.java, src/test/java/dev/unimute/host/UnsupportedShimBoundaryTest.java, src/test/java/dev/unimute/host/builtin/LoadOutcomeModelTest.java，涉及 CLS-005"
   } ]
 }

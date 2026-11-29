@@ -32,10 +32,7 @@ public enum ArgRefusalCode {
     /** 注解没有给出 {@code method} 选择器。 */
     SELECTOR_MISSING,
 
-    /** 选择器不含方法描述符，例如 {@code tick}。 */
-    SELECTOR_WITHOUT_DESCRIPTOR,
-
-    /** 选择器含括号但描述符语法不合法，例如 {@code tick(} 或 {@code tick()}. */
+    /** 选择器形态本身不成立，例如 {@code tick(}、{@code a*b}、空串。合法的不带描述符形态记缺口，不是拒绝。 */
     SELECTOR_MALFORMED,
 
     /** 注解的 {@code target} 元素（{@code @Desc} 数组选择器）本骨架不承载。 */

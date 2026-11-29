@@ -1,5 +1,6 @@
 package dev.unimute.host;
 
+import dev.unimute.convert.GapLedger;
 import dev.unimute.failure.Attribution;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.failure.RefusalTally;
@@ -577,6 +578,18 @@ public final class LoaderMain {
 
     private static void printPlanned(LoaderPipeline.Verdict.Planned planned, PrintStream out) {
         out.println("PASS");
+        // 声明面对账：这一行是「PASS 到底读过什么」的证据，不是日志装饰。
+        // gaps>0 的制品在这一行就看得出来它是债，不许读成 clean。
+        for (String modId : planned.modIds()) {
+            GapLedger.Reconciliation reconciliation = planned.reconciliationOf(modId);
+            if (reconciliation == null) {
+                out.println("PASS " + modId + " declaredMixins=unaccounted carriedMixins=unaccounted gaps=unaccounted");
+                continue;
+            }
+            out.println("PASS " + modId + " declaredMixins=" + reconciliation.declarations()
+                    + " carriedMixins=" + reconciliation.carried() + " gaps=" + reconciliation.gaps()
+                    + (reconciliation.gaps() > 0 ? " (我方债：缺口未承载，不计 PASS(clean))" : ""));
+        }
         out.println("modIds: " + String.join(", ", planned.modIds()));
         for (Map.Entry<String, List<MixinPreflight.SlotClaim>> slot :
                 new TreeMap<>(planned.plan().bySlot()).entrySet()) {

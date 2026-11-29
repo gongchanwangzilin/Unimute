@@ -1,6 +1,7 @@
 package dev.unimute.host;
 
 import dev.unimute.convert.FabricConverter;
+import dev.unimute.convert.GapLedger;
 import dev.unimute.depend.DependencyGraph;
 import dev.unimute.convert.NeoForgeConverter;
 import dev.unimute.convert.SourceJar;
@@ -21,6 +22,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 启动阶段的最小装配：制品 → UMIR → 对照宿主插槽预检 → 静态计划，或拒绝。
@@ -63,11 +65,22 @@ public final class LoaderPipeline {
          * 全部转换通过且预检通过。计划是确定性的静态计划；{@code mods} 是这次放行的 UMIR 本体，
          * 供执行层（{@link HostRunner}）在同一个判决上继续做事——执行不需要重新转换一遍。
          */
-        record Planned(List<String> modIds, MixinPreflight.Plan plan, List<UmIr.Mod> mods) implements Verdict {
+        record Planned(
+                List<String> modIds,
+                MixinPreflight.Plan plan,
+                List<UmIr.Mod> mods,
+                Map<String, GapLedger.Reconciliation> reconciliations)
+                implements Verdict {
 
             public Planned {
                 modIds = List.copyOf(modIds);
                 mods = List.copyOf(mods);
+                reconciliations = Map.copyOf(reconciliations);
+            }
+
+            /** 某个制品的声明面对账；没登记时返回 {@code null}，不编一个 0 出来。 */
+            public GapLedger.Reconciliation reconciliationOf(String modId) {
+                return reconciliations.get(modId);
             }
         }
 
@@ -91,7 +104,14 @@ public final class LoaderPipeline {
     /** CONVERT / PREFLIGHT 两个阶段的输出：要么给出该阶段的产物，要么给出该阶段的拒绝记录。 */
     public sealed interface Stage {
         /** CONVERT 成功：UMIR 模组列表，按模组标识排序由调用方决定是否再排。 */
-        record Converted(List<UmIr.Mod> mods) implements Stage {}
+        record Converted(List<UmIr.Mod> mods, Map<String, GapLedger.Reconciliation> reconciliations)
+                implements Stage {
+
+            public Converted {
+                mods = List.copyOf(mods);
+                reconciliations = Map.copyOf(reconciliations);
+            }
+        }
 
         /** PREFLIGHT 成功：确定性的静态计划。 */
         record Planned(MixinPreflight.Plan plan) implements Stage {}
@@ -102,6 +122,15 @@ public final class LoaderPipeline {
 
     public static Verdict loadAgainstHostJar(List<Path> modJars, Path hostJar) throws IOException {
         return new LoaderPipeline().load(modJars, JarInjectionTargetRegistry.fromHostJar(hostJar));
+    }
+
+    /** 对账表只放真有值的条目：转换器没给出对账时不下结论，也不编一个 0。 */
+    private static Map<String, GapLedger.Reconciliation> reconciliationOf(
+            UmIr.Mod ir, GapLedger.Reconciliation reconciliation) {
+        if (reconciliation == null) {
+            return Map.of();
+        }
+        return Map.of(ir.mod().id(), reconciliation);
     }
 
     /**
@@ -152,6 +181,7 @@ public final class LoaderPipeline {
     /** CONVERT 阶段：制品 → UMIR。任一份制品被拒绝即整体拒绝（CLS-006）。 */
     public Stage convert(List<Path> ordered) throws IOException {
         List<UmIr.Mod> mods = new ArrayList<>();
+        Map<String, GapLedger.Reconciliation> reconciliations = new java.util.LinkedHashMap<>();
         for (Path path : ordered) {
             Stage outcome = convertOne(path);
             if (outcome instanceof Stage.Refused refused) {
@@ -159,11 +189,12 @@ public final class LoaderPipeline {
             }
             if (outcome instanceof Stage.Converted converted) {
                 mods.addAll(converted.mods());
+                reconciliations.putAll(converted.reconciliations());
                 continue;
             }
             throw new IllegalStateException("单制品转换只能返回 Converted 或 Refused，实际 " + outcome);
         }
-        return new Stage.Converted(List.copyOf(mods));
+        return new Stage.Converted(List.copyOf(mods), Map.copyOf(reconciliations));
     }
 
     private Stage convertOne(Path path) throws IOException {
@@ -183,7 +214,7 @@ public final class LoaderPipeline {
                 return new Stage.Refused(List.of(refused.refusal()));
             }
             if (outcome instanceof ForgeConverter.Outcome.Converted converted) {
-                return new Stage.Converted(List.of(converted.ir()));
+                return new Stage.Converted(List.of(converted.ir()), reconciliationOf(converted.ir(), converted.reconciliation()));
             }
             return new Stage.Refused(List.of(refuseUnknownOutcome(jar, outcome)));
         }
@@ -211,7 +242,7 @@ public final class LoaderPipeline {
                 return new Stage.Refused(List.of(refused.refusal()));
             }
             if (outcome instanceof FabricConverter.Outcome.Converted converted) {
-                return new Stage.Converted(List.of(converted.ir()));
+                return new Stage.Converted(List.of(converted.ir()), reconciliationOf(converted.ir(), converted.reconciliation()));
             }
             return new Stage.Refused(List.of(refuseUnknownOutcome(jar, outcome)));
         }
@@ -220,7 +251,7 @@ public final class LoaderPipeline {
             return new Stage.Refused(List.of(refused.refusal()));
         }
         if (outcome instanceof NeoForgeConverter.Outcome.Converted converted) {
-            return new Stage.Converted(List.of(converted.ir()));
+            return new Stage.Converted(List.of(converted.ir()), reconciliationOf(converted.ir(), converted.reconciliation()));
         }
         return new Stage.Refused(List.of(refuseUnknownOutcome(jar, outcome)));
     }
@@ -266,7 +297,8 @@ public final class LoaderPipeline {
         }
         List<String> modIds =
                 convertedMods.mods().stream().map(mod -> mod.mod().id()).toList();
-        return new Verdict.Planned(modIds, accepted.plan(), convertedMods.mods());
+        return new Verdict.Planned(
+                modIds, accepted.plan(), convertedMods.mods(), convertedMods.reconciliations());
     }
 
     /**

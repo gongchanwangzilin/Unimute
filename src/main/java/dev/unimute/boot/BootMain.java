@@ -64,7 +64,8 @@ public final class BootMain {
               --max-heap <size>    子 JVM 堆上限，默认 %s；写错即拒绝
               --metaspace <size>   子 JVM 元空间上限，默认 %s
               --timeout <seconds>  probe / entry-check / run 等待子进程的上限，默认 120
-              --game-arg <arg>     swap / run 追加一条 game 参数（可重复），例如 --game-arg --quickPlaySingleplayer --game-arg probe
+              --game-arg <arg>     swap / run 追加一条 game 参数（可重复）
+              --jvm-arg <arg>      swap / run 追加一条 JVM 参数（可重复），例如 --jvm-arg -Dunimute.splash.dump=<目录>
             """.formatted(DEFAULT_VERSION, JvmMemory.DEFAULT_MAX_HEAP, JvmMemory.DEFAULT_METASPACE);
 
     private BootMain() {}
@@ -89,7 +90,8 @@ public final class BootMain {
             throw BootRefusal.refuse(BootCode.USAGE, USAGE);
         }
         List<String> gameArguments = new ArrayList<>();
-        Map<String, String> options = options(args, gameArguments);
+        List<String> extraJvmArguments = new ArrayList<>();
+        Map<String, String> options = options(args, gameArguments, extraJvmArguments);
         Path meta = Path.of(required(options, "meta"));
         String versionId = options.getOrDefault("version", DEFAULT_VERSION);
         Path json = meta.resolve("versions").resolve(versionId).resolve(versionId + ".json");
@@ -108,11 +110,11 @@ public final class BootMain {
 
         return switch (args[0]) {
             case "plan" -> printPlan(out, CommandPlanner.plan(manifest, layout, target));
-            case "swap" -> printPlan(out, swapped(manifest, layout, target, options, gameArguments));
+            case "swap" -> printPlan(out, swapped(manifest, layout, target, options, gameArguments, extraJvmArguments));
             case "probe" -> probe(manifest, layout, target, options, err);
             case "entry-check" -> entryCheck(manifest, layout, target, options, err);
             case "classpath" -> printClasspath(out, CommandPlanner.plan(manifest, layout, target), target);
-            case "run" -> execute(swapped(manifest, layout, target, options, gameArguments).argv(),
+            case "run" -> execute(swapped(manifest, layout, target, options, gameArguments, extraJvmArguments).argv(),
                     layout.gameDirectory(), options, err, "RUN_COMMAND");
             default -> throw BootRefusal.refuse(BootCode.USAGE, "不认识的子命令 " + args[0] + "\n" + USAGE);
         };
@@ -125,12 +127,12 @@ public final class BootMain {
 
     private static LaunchPlan swapped(
             VersionManifest manifest, LaunchLayout layout, LaunchTarget target,
-            Map<String, String> options, List<String> gameArguments) {
+            Map<String, String> options, List<String> gameArguments, List<String> extraJvmArguments) {
         String entryClass = options.getOrDefault("entry", UnimuteEntry.class.getName());
         List<Path> entryJars = options.containsKey("entry-jar") ? List.of(Path.of(options.get("entry-jar"))) : List.of();
         return CommandPlanner.plan(manifest, layout, target,
                 CommandPlanner.Entrypoint.replaceMainClass(manifest, entryClass)
-                        .with(jvmArgumentsFor(manifest, options), entryJars)
+                        .with(jvmArgumentsFor(manifest, options, extraJvmArguments), entryJars)
                         .withGameArguments(gameArguments));
     }
 
@@ -140,9 +142,11 @@ public final class BootMain {
      * <p>后者用系统属性传给 {@link UnimuteEntry}：原版 profile 没有 {@code -p} 模块路径，
      * 目标类就在 classpath 上，入口只能靠这个属性知道该把参数交给谁。
      */
-    private static List<String> jvmArgumentsFor(VersionManifest manifest, Map<String, String> options) {
+    private static List<String> jvmArgumentsFor(
+            VersionManifest manifest, Map<String, String> options, List<String> extraJvmArguments) {
         List<String> arguments = new ArrayList<>(memoryArguments(options));
         arguments.add("-D" + UnimuteEntry.BOOTSTRAP_MAIN_PROPERTY + "=" + manifest.mainClass());
+        arguments.addAll(extraJvmArguments);
         return arguments;
     }
 
@@ -258,7 +262,8 @@ public final class BootMain {
      * 解析选项。{@code --game-arg} 可重复，值进 {@code gameArguments}；其余键只能出现一次，
      * 重复出现（除了 {@code --game-arg}）是用法错误——静默「后一个覆盖前一个」会让拼出来的命令行和调用者的意图不符。
      */
-    private static Map<String, String> options(String[] args, List<String> gameArguments) {
+    private static Map<String, String> options(
+            String[] args, List<String> gameArguments, List<String> jvmArguments) {
         Map<String, String> options = new LinkedHashMap<>();
         for (int index = 1; index < args.length; index++) {
             String argument = args[index];
@@ -267,7 +272,9 @@ public final class BootMain {
             }
             String name = argument.substring(2);
             String value = args[++index];
-            if ("game-arg".equals(name)) {
+            if ("jvm-arg".equals(name)) {
+                jvmArguments.add(value);
+            } else if ("game-arg".equals(name)) {
                 gameArguments.add(value);
             } else if (options.put(name, value) != null) {
                 throw BootRefusal.refuse(BootCode.USAGE, "选项 --" + name + " 出现了两次，值分别是 "

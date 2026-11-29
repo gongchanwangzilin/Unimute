@@ -97,6 +97,11 @@ BOOT_CMD=("$JAVA" -cp "$TOOLCP" dev.unimute.boot.BootMain run
     --entry dev.unimute.boot.UnimuteEntry --entry-jar "$(cygpath -w "$ENTRY_JAR")"
     --timeout "$TIMEOUT" --max-heap "$MAX_HEAP" --metaspace "$METASPACE" --version "$VERSION")
 
+if [ -n "${UNIMUTE_SPLASH_DUMP:-}" ]; then
+    mkdir -p "$UNIMUTE_SPLASH_DUMP"
+    BOOT_CMD+=(--jvm-arg "-Dunimute.splash.dump=$(cygpath -w "$UNIMUTE_SPLASH_DUMP")")
+fi
+
 if [ -n "$QUICKPLAY" ]; then
     [ -f "$RUN_DIR/saves/$QUICKPLAY/level.dat" ] || fail "世界不存在: $RUN_DIR/saves/$QUICKPLAY/level.dat（先跑 scripts/worldgen.sh）"
     BOOT_CMD+=(--game-arg --quickPlaySingleplayer --game-arg "$QUICKPLAY")

@@ -13,7 +13,9 @@ import dev.unimute.schema.JsonSchemaLite;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -60,7 +62,12 @@ public final class Pcl2VersionJson {
 
     /** 用默认 id 生成。 */
     public static ObjectNode create(JsonNode source, JsonNode base) {
-        return create(source, base, DEFAULT_ID);
+        return create(source, base, DEFAULT_ID, List.of());
+    }
+
+    /** 不带我们自己的 JVM 参数的骨架。 */
+    public static ObjectNode create(JsonNode source, JsonNode base, String id) {
+        return create(source, base, id, List.of());
     }
 
     /**
@@ -69,9 +76,11 @@ public final class Pcl2VersionJson {
      * @param source 被替换的那个版本 json（真实的 Forge / NeoForge 或启动器合并体），提供库与参数
      * @param base   父版本 json（原版 1.20.1），提供「哪些条目已经由继承链给出」
      * @param id     我们版本的 id，同时是建议的文件名
+     * @param extraJvmArguments 追加到 {@code arguments.jvm} 尾部的参数（例如
+     *        {@code -Dunimute.bootstrap.main=<原版 mainClass>} 与内存上限）
      * @throws BootRefusal 缺 id / assetIndex / javaVersion，或 id 不是安全的单段文件名
      */
-    public static ObjectNode create(JsonNode source, JsonNode base, String id) {
+    public static ObjectNode create(JsonNode source, JsonNode base, String id, List<String> extraJvmArguments) {
         requireSafeId(id);
         String baseId = base.path("id").asText("");
         if (baseId.isBlank()) {
@@ -113,6 +122,10 @@ public final class Pcl2VersionJson {
                 "arguments.jvm"));
         arguments.set("game", deltaArguments(source.path("arguments").path("game"), base.path("arguments").path("game"),
                 "arguments.game"));
+        ArrayNode jvm = (ArrayNode) arguments.get("jvm");
+        for (String argument : extraJvmArguments) {
+            jvm.add(argument);
+        }
         return json;
     }
 
@@ -237,10 +250,11 @@ public final class Pcl2VersionJson {
     public static void main(String[] args) throws IOException {
         if (args.length < 2) {
             throw BootRefusal.refuse(BootCode.USAGE,
-                    "用法: Pcl2VersionJson <source.json> <base.json> [--id <id>] [--out <目录>]");
+                    "用法: Pcl2VersionJson <source.json> <base.json> [--id <id>] [--out <目录>] [--jvm-arg <参数> ...]");
         }
         String id = DEFAULT_ID;
         Path out = Path.of(".");
+        List<String> extraJvmArguments = new ArrayList<>();
         for (int index = 2; index < args.length; index += 2) {
             if (index + 1 >= args.length) {
                 throw BootRefusal.refuse(BootCode.USAGE, "选项 " + args[index] + " 缺值");
@@ -248,10 +262,12 @@ public final class Pcl2VersionJson {
             switch (args[index]) {
                 case "--id" -> id = args[index + 1];
                 case "--out" -> out = Path.of(args[index + 1]);
+                case "--jvm-arg" -> extraJvmArguments.add(args[index + 1]);
                 default -> throw BootRefusal.refuse(BootCode.USAGE, "不认识的选项 " + args[index]);
             }
         }
-        ObjectNode json = create(JsonSchemaLite.readJson(Path.of(args[0])), JsonSchemaLite.readJson(Path.of(args[1])), id);
+        ObjectNode json = create(JsonSchemaLite.readJson(Path.of(args[0])),
+                JsonSchemaLite.readJson(Path.of(args[1])), id, extraJvmArguments);
         Path file = write(out.resolve(id), json, id);
         System.out.println("PCL2_VERSION_JSON id=" + id
                 + " inheritsFrom=" + json.path("inheritsFrom").asText()

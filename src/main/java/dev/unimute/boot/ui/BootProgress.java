@@ -48,6 +48,14 @@ public final class BootProgress implements AutoCloseable {
     /** 客户端主循环就绪的标志：原版在资源重载完成后由 SoundEngine 打出这一行。 */
     private static final String MAIN_LOOP_MARKER = "Sound engine started";
 
+    /**
+     * 证据开关：设了就按真实界面代码离屏渲染一帧到该路径。
+     *
+     * <p>没有桌面会话的机器上截不到窗口，但这不等于界面没画出来——把面板 paint 到
+     * {@code BufferedImage} 走的是同一份字体、同一份文案、同一份绘制代码。
+     */
+    public static final String DUMP_PROPERTY = "unimute.splash.dump";
+
     /** 观察者最多等 240 秒：世界生成慢也不该让窗口永远挡在前面。 */
     private static final long WATCH_TIMEOUT_MS = 240_000L;
 
@@ -169,7 +177,29 @@ public final class BootProgress implements AutoCloseable {
                     + (totalCount > 0 ? String.valueOf(totalCount) : "?"));
             panel.setProgress((current.ordinal() + 1) / (float) BootPhase.values().length, countLabel.getFont());
             panel.repaint();
+            dumpFrame(panel);
         });
+    }
+
+    private void dumpFrame(JPanel panel) {
+        String target = System.getProperty(DUMP_PROPERTY);
+        if (target == null || target.isBlank()) {
+            return;
+        }
+        java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(
+                Math.max(1, panel.getWidth()), Math.max(1, panel.getHeight()),
+                java.awt.image.BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = image.createGraphics();
+        panel.paint(graphics);
+        graphics.dispose();
+        Path file = Path.of(target, "splash-" + phase.name() + ".png");
+        try {
+            Files.createDirectories(file.getParent());
+            javax.imageio.ImageIO.write(image, "png", file.toFile());
+            out.println("UNIMUTE_PROGRESS splash_dump=" + file);
+        } catch (IOException unreadable) {
+            throw new java.io.UncheckedIOException("无法写出启动界面帧: " + file, unreadable);
+        }
     }
 
     /** 主循环就绪就把窗口收掉：读 {@code logs/latest.log}，不猜时间。 */

@@ -1,0 +1,77 @@
+package dev.unimute.boot.ui;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+/**
+ * 窗口标题取类的顺序：游戏线程的上下文加载器排第一。
+ *
+ * <p>实测（`create-24d233aa.log` 与 `create-selftest.log` 都一样）：`UNIMUTE_TITLE failed …
+ * attempts=120 result=absent`，而同一次启动里宿主的 WindowBrand 已经打出
+ * `window-title enforced brand=… via=net.minecraft.class_1041#method_4474`。**一句话说没设上，
+ * 另一句话说设上了**——真因是我们从启动侧类加载器去找 `net.minecraft.client.Minecraft`，
+ * 而那个类只在宿主的 HostClassLoader 里，它唯一的对外入口是游戏线程的 TCCL。
+ *
+ * <p>这条用例锁三件事：①顺序（游戏线程 TCCL → 本线程 TCCL → 本类加载器）；
+ * ②找不到时把**试过哪三个**写进证据行（读者要能分清「游戏还没起来」和「我们拿错了加载器」）；
+ * ③找不到就报找不不到，不许装作成功。
+ */
+class WindowTitleLoaderTest {
+
+    private static URLClassLoader freshLoader(String name) throws Exception {
+        return new URLClassLoader(name, new URL[0], ClassLoader.getSystemClassLoader().getParent());
+    }
+
+    @Test
+    void gameThreadContextLoaderIsTriedFirst() throws Exception {
+        URLClassLoader gameLoader = freshLoader("game-loader");
+        Thread gameThread = new Thread(() -> { /* 只当 TCCL 的持有者 */ }, "fake-game-thread");
+        gameThread.setContextClassLoader(gameLoader);
+
+        PrintStream sink = new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8);
+        WindowTitle.apply("Unimute 0.1.0-dev (1.20.1)", sink, false, gameThread);
+
+        List<ClassLoader> candidates = WindowTitle.loaderCandidates();
+        assertSame(gameLoader, candidates.get(0), "游戏线程的上下文加载器必须排第一，否则永远看不见游戏类");
+        assertTrue(candidates.size() >= 2, "除游戏线程外还应至少有一个候选加载器，实际 " + candidates.size());
+    }
+
+    @Test
+    void failureNamesEveryLoaderItTried() throws Exception {
+        Thread gameThread = new Thread(() -> { }, "fake-game-thread");
+        gameThread.setContextClassLoader(freshLoader("game-loader"));
+
+        ByteArrayOutputStream captured = new ByteArrayOutputStream();
+        PrintStream sink = new PrintStream(captured, true, StandardCharsets.UTF_8);
+        WindowTitle.apply("Unimute 0.1.0-dev (1.20.1)", sink, false, gameThread);
+        String log = captured.toString(StandardCharsets.UTF_8);
+
+        assertTrue(log.contains("依次试过:"), "证据行没写试过哪些加载器 —— 读的人分不清「游戏没起来」和「拿错了加载器」：" + log);
+        assertTrue(log.contains("URLClassLoader"), "证据行没点名游戏线程那份加载器：" + log);
+        assertTrue(log.contains("net.minecraft.client.Minecraft"), "证据行没点名缺的是哪个类：" + log);
+    }
+
+    @Test
+    void missingWindowIsNotReportedAsSuccess() throws Exception {
+        Thread gameThread = new Thread(() -> { }, "fake-game-thread");
+        gameThread.setContextClassLoader(freshLoader("game-loader"));
+
+        ByteArrayOutputStream captured = new ByteArrayOutputStream();
+        PrintStream sink = new PrintStream(captured, true, StandardCharsets.UTF_8);
+        int renamed = WindowTitle.apply("Unimute 0.1.0-dev (1.20.1)", sink, false, gameThread);
+        String log = captured.toString(StandardCharsets.UTF_8);
+
+        assertEquals(0, renamed, "没有窗口时必须返回 0");
+        assertTrue(log.contains("result=absent"), "没有窗口时摘要必须写 result=absent：" + log);
+        assertTrue(log.contains("via-loader=") == false || renamed > 0, "没成功时不该写 via-loader：" + log);
+    }
+}

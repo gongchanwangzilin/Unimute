@@ -282,7 +282,7 @@ bash "$HERE/brand-leaks.sh" "$LOG" | grep -E '^(BRAND_LEAK_LINE|BRAND_LEAKS_NOTE
 # surface=0 时那个 0 不是证据：这一轮没有任何品牌面行可查（例如根本没走到设标题那一步）。
 brand_note=""
 if [ "${brand_surface:-0}" -eq 0 ]; then
-    brand_note="   （surface=0：这一轮没有品牌面行可查，0 不算证据）"
+    brand_note="   （本次没有品牌面可查：surface=0，这个 0 不算证据）"
 fi
 
 # 三项同看，缺一项就把「崩了」和「拒绝了」混成一个数。

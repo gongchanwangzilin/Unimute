@@ -35,6 +35,7 @@ import org.objectweb.asm.Type;
  *       v1 不做语义推断。</li>
  *   <li>{@code MIXIN_TARGET_CLASS_UNRESOLVED}：宿主索引里没有这个类。</li>
  *   <li>{@code MIXIN_TARGET_SIGNATURE_MISMATCH}：目标类里存在同名方法但描述符不同；
+ *   <li>{@code MIXIN_TARGET_MEMBER_AMBIGUOUS}：模组只写了成员名，继承链上却有多个同名候选，我们不替它挑；
  *       detail 列出同类已声明的同名候选。绝不退化成"成员缺失"。</li>
  *   <li>{@code MIXIN_TARGET_MEMBER_UNRESOLVED}：**整条**继承链（含接口、传递）都探查过、仍不存在。
  *       detail 列出探过的类型数与前若干个类型名，供复核。这是"成员确实没有"的强证据。</li>
@@ -276,7 +277,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 COMPONENT,
                 INVARIANT,
                 CLAUSE,
-                CapabilityGapCodes.Code.MIXIN_TARGET_SIGNATURE_MISMATCH.code(),
+                CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_AMBIGUOUS.code(),
                 className + "#" + member,
                 "只有成员名的目标 \"" + member + "\" 在 " + className + " 的继承链上对应 " + candidates.size()
                         + " 个成员: " + describe(candidates)

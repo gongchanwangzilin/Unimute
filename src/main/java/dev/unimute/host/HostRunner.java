@@ -622,8 +622,15 @@ public final class HostRunner implements AutoCloseable {
             return summary(landed, counted.landing());
         }
 
-        /** 落地之后的那一版：静态轴原样不动，只把落地条目与 {@code landing} 换掉。 */
+        /**
+         * 落地之后的那一版：静态轴原样不动，只把落地条目与 {@code landing} 换掉。
+         *
+         * <p>{@code declarationsWired} 在这里换成「已落地即量过」：落地台账（{@code landed}）由模组在运行期
+         * 真的调过我们的桥写出来，它的长度是运行期证据——包括「一条都没有」这个结论，那也是量出来的。
+         * 未落地时（{@code landing=pending}）才保留装配点的口径：那会儿的 0 来自「没有声明输入」，是假零。
+         */
         RegistryBridge.Summary summary(List<RegistryBridge.Landed> landed, RegistryBridge.Landing landing) {
+            boolean measured = landing == RegistryBridge.Landing.DONE || counted.declarationsWired();
             return new RegistryBridge.Summary(
                     counted.scanned(),
                     counted.matched(),
@@ -633,7 +640,7 @@ public final class HostRunner implements AutoCloseable {
                     landed,
                     counted.route(),
                     landing,
-                    counted.declarationsWired());
+                    measured);
         }
     }
 

@@ -9,6 +9,9 @@
 # 对它们返回 null，启动日志只能写 unknown。所以解析出来的版本在这里落成包内资源
 # `unimute-boot-libs.properties`（每个 asm 构件一条），启动侧读它，日志里就有确切版本可查。
 #
+# 打包之前先过「构建成功闸」（scripts/build-gate.sh）：失败构建之后 packaging 会把半编译字节封进
+# 发行件，而那个 jar 看起来完全正常（实测 sha 变过一次，见 build-gate.sh 的事故记录）。
+#
 # asm 构件不写清单：注入路径用到的 asm 构件的集合由 Gradle 的 runtimeClasspath 决定
 # （核心 + tree + analysis，将来还可能多）。写死就一定会漏，而漏了的表现是启动时
 # NoClassDefFoundError，看起来像「注入坏了」。**同一族版本必须一致**——tree/analysis 直接构造
@@ -21,6 +24,11 @@ CLASSES=$REPO/build/classes/java/main
 HERE=$(dirname "$0")
 
 [ -d "$CLASSES/dev/unimute" ] || { echo "先编译：./gradlew compileJava" >&2; exit 1; }
+
+# 闸门在打包脚本自己里，不依赖调用方（构建脚本即使 gradle 红了也可能返回 0）：
+# 没有「构建成功」标记、标记读不出时间、或标记比最新 .class 旧，都拒绝打包。
+. "$HERE/build-gate.sh"
+require_successful_build "$REPO" || exit 5
 
 . "$HERE/entry-jar-libs-check.sh"
 

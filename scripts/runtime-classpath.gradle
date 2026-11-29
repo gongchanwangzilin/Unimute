@@ -1,0 +1,24 @@
+// Gradle 初始化脚本（只在 -I 挂载时生效，不改进 build.gradle）：
+// 给根项目挂一个任务，把运行时 classpath **实际解析到的每一个 jar** 逐行打印成 `坐标<TAB>绝对路径`。
+//
+// 为什么不用 `./gradlew dependencies` 的文本报告：那份报告是树形展示，同一个模块可能有
+// `->` 版本裁决、`(*)` 去重标记，靠正则挑坐标就是在猜。这里让 Gradle 自己把解析结果交出来，
+// 坐标与文件一一对应，谁也不用猜。
+
+allprojects { project ->
+    if (project == project.rootProject) {
+        project.tasks.register("printRuntimeClasspath") {
+            doLast {
+                def resolved = project.configurations.runtimeClasspath
+                        .resolvedConfiguration
+                        .resolvedArtifacts
+                        .collect { artifact ->
+                            def id = artifact.moduleVersion.id
+                            "${id.group}:${id.name}:${id.version}\t${artifact.file.absolutePath}"
+                        }
+                        .sort()
+                resolved.each { println it }
+            }
+        }
+    }
+}

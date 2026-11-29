@@ -22,6 +22,8 @@ public final class SplashText {
         ZH.put("total", "共");
         ZH.put("mod", "模组");
         ZH.put("waiting", "等待主循环");
+        ZH.put("overlay", "加载中：界面置顶，资源读完就交棒给标题屏");
+        ZH.put("ready", "标题屏已就绪，交棒");
         ZH.put("observed", "已确认");
         ZH.put("noMods", "无模组（仅原版）");
         ZH.put("refused", "启动被拒绝");
@@ -47,6 +49,8 @@ public final class SplashText {
         EN.put("total", "of");
         EN.put("mod", "mod");
         EN.put("waiting", "waiting for the client");
+        EN.put("overlay", "loading: our panel stays on top until resources finish");
+        EN.put("ready", "title screen ready, handing over");
         EN.put("observed", "confirmed");
         EN.put("noMods", "no mods (vanilla only)");
         EN.put("refused", "launch refused");

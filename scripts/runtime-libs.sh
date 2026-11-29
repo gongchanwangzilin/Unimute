@@ -1,20 +1,11 @@
 #!/usr/bin/env bash
-# 打印运行时真正会用到的**全部**库 jar（坐标 + 绝对路径），来源是仓里已有的那条 Gradle 任务：
+# 打印运行时真正会用到的**全部**库 jar（坐标 + 绝对路径），来源是 Gradle 自己解析出的 runtimeClasspath。
 #
-#     ./gradlew -q printRuntimeClasspath
-#
-# 为什么不自己再加一个任务：`build.gradle` 里本来就有 `printRuntimeClasspath`，用 `-I` 再挂一个同名任务
-# 会让 Gradle 在评估根项目时就失败（实测 `Cannot add task … as a task with that name already exists`），
-# 于是这条链在第一步就断。**能用已有的就用已有的。**
-#
-# 为什么是「全部」而不是白名单：这里是**入口 jar 的打包集合**。以前这份清单只要 jackson 与 asm，
-# 于是 `net.fabricmc:tiny-remapper` 与 `net.fabricmc:mapping-io` 从来没被打进去——发行件在
+# 为什么是「全部」而不是一份白名单：这里是**入口 jar 的打包集合**。以前这份清单只要 jackson 与 asm，
+# 于是 `net/fabricmc/tiny-remapper` 与 `net/fabricmc/mapping-io` 从来没被打进去——发行件在
 # `GameClassRemap.apply` 上 `NoClassDefFoundError: net/fabricmc/tinyremapper/TinyRemapper`。
-# 白名单的形态决定了「新加一个依赖」必然漏，而漏了要到玩家机器上才暴露。
-#
-# 坐标怎么来：jar 路径就是 Gradle 缓存的布局
-#   …/caches/modules-2/files-2.1/<group>/<artifact>/<version>/<hash>/<artifact>-<version>.jar
-# 从路径里直接读出 group/artifact/version，**不靠文件名拆**（`jackson-core-2.23.0` 这类名字一拆就错）。
+# 白名单的形态决定了「新加一个依赖」必然漏，而漏了要到玩家机器上才暴露；所以集合由 Gradle 的解析结果决定，
+# 不在这里手写坐标、也不从缓存目录里随手挑一个（那两件事都出过事：启动侧拿到 9.7.1 而构建是 9.11.1）。
 #
 # 用法：bash scripts/runtime-libs.sh [worktree 目录]
 # 输出：每行 `group:artifact:version<TAB>jar 绝对路径`
@@ -22,79 +13,40 @@ set -uo pipefail
 
 TREE=${1:-$(cd "$(dirname "$0")/.." && pwd)}
 JAVA_HOME=${JAVA_HOME:-/d/Minecraft/meta/java_versions/mojang-java-runtime-epsilon-windows-x64-b374544c680d}
+INIT="$TREE/scripts/runtime-classpath.gradle"
 
-# 用例与调试可以直接喂一条现成的 classpath 串，不必真的跑 Gradle。
-if [ -n "${UNIMUTE_RUNTIME_CLASSPATH:-}" ]; then
-    resolved=$UNIMUTE_RUNTIME_CLASSPATH
-else
-    resolved=$(cd "$TREE" && JAVA_HOME="$JAVA_HOME" GRADLE_OPTS="-Xmx1200m" \
-        ./gradlew -q printRuntimeClasspath 2>/dev/null)
-    status=$?
-    if [ "$status" -ne 0 ] || [ -z "${resolved// /}" ]; then
-        echo "解析运行时 classpath 失败（gradlew 退出 $status，没有输出）。入口 jar 的打包集合不能靠猜。" >&2
-        exit 1
-    fi
+[ -f "$INIT" ] || { echo "缺少解析用的初始化脚本：$INIT" >&2; exit 1; }
+
+resolved=$(cd "$TREE" && JAVA_HOME="$JAVA_HOME" GRADLE_OPTS="-Xmx1200m" \
+    ./gradlew -q -I "$INIT" printRuntimeClasspath 2>/dev/null)
+status=$?
+if [ "$status" -ne 0 ] || [ -z "${resolved// /}" ]; then
+    echo "解析运行时 classpath 失败（gradlew 退出 $status，没有输出）。入口 jar 的打包集合不能靠猜。" >&2
+    exit 1
 fi
 
-WORK=$(mktemp -d)
-trap 'rm -rf "$WORK"' EXIT
-printf '%s\n' "$resolved" | tr ';' '\n' > "$WORK/entries"
-
-# 路径 → 坐标。缓存布局里的三段之后就是 group/artifact/version；不在缓存布局里的（我们自己产出的目录、
-# 别人塞进来的 jar）一律报错，不猜——猜出来的坐标会写进 bundled=，那正是缺 tiny-remapper 的成因。
-coordinate_of() {
-    local path=$1 unix rest group artifact version
-    unix=$(printf '%s' "$path" | tr -d '\r' | sed 's|\\|/|g')
-    case "$unix" in
-        */files-2.1/*) ;;
-        *) return 1 ;;
-    esac
-    rest=${unix#*/files-2.1/}
-    group=${rest%%/*}
-    rest=${rest#*/}
-    artifact=${rest%%/*}
-    rest=${rest#*/}
-    version=${rest%%/*}
-    if [ -z "$group" ] || [ -z "$artifact" ] || [ -z "$version" ]; then
-        return 1
-    fi
-    printf '%s:%s:%s' "$group" "$artifact" "$version"
-}
-
-: > "$WORK/pairs"
-while IFS= read -r entry; do
-    entry=$(printf '%s' "$entry" | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
-    [ -n "$entry" ] || continue
-    case "$entry" in
-        # 我们自己的编译产物目录不是依赖，直接丢掉（不是错误）。
-        *classes\\java\\main|*classes/java/main|*resources\\main|*resources/main) continue ;;
-        *.jar) : ;;
-        *) echo "classpath 里有一条认不出的条目：$entry" >&2; exit 1 ;;
-    esac
-    if [ ! -f "$entry" ]; then
-        echo "classpath 里的 jar 不存在：$entry" >&2
+# 每行的 jar 必须真的在盘上：坐标解析出来而文件不存在，打包那一步会「解开一个空文件」。
+count=0
+while IFS=$'\t' read -r coordinate jar; do
+    [ -n "${coordinate:-}" ] || continue
+    if [ ! -f "${jar:-}" ]; then
+        echo "解析到 $coordinate，但文件不存在：${jar:-<空>}" >&2
         exit 1
     fi
-    coordinate=$(coordinate_of "$entry") || {
-        echo "无法从缓存路径读出坐标：$entry（打包集合必须能逐个坐标核对，读不出来就不打包）" >&2
-        exit 1
-    }
-    printf '%s\t%s\n' "$coordinate" "$entry" >> "$WORK/pairs"
-done < "$WORK/entries"
+    count=$((count + 1))
+done <<< "$resolved"
 
-sort -u -t$'\t' -k1,1 "$WORK/pairs" > "$WORK/sorted"
-count=$(wc -l < "$WORK/sorted" | tr -d ' ')
-if [ "${count:-0}" -eq 0 ]; then
+if [ "$count" -eq 0 ]; then
     echo "运行时 classpath 解析出 0 个 jar：这不是「没有依赖」，是我们没解析到（不许据此打一个空壳）" >&2
     exit 1
 fi
 
-# 这几件是发行件的硬要求，缺一件就在游戏里变成 NoClassDefFoundError。缺了明说，别等到玩家那里。
+# 这三件是发行件的硬要求，缺一件就在游戏里变成 NoClassDefFoundError。缺了明说，别等到玩家那里。
 for required in net.fabricmc:tiny-remapper net.fabricmc:mapping-io org.ow2.asm:asm; do
-    if ! cut -f1 "$WORK/sorted" | grep -q "^${required}:"; then
+    if ! printf '%s\n' "$resolved" | cut -f1 | grep -q "^${required}:"; then
         echo "运行时 classpath 里没有 $required（发行件会在启动时 NoClassDefFoundError）" >&2
         exit 1
     fi
 done
 
-cat "$WORK/sorted"
+printf '%s\n' "$resolved"

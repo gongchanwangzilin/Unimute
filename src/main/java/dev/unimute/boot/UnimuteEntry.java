@@ -3,6 +3,8 @@ package dev.unimute.boot;
 import dev.unimute.boot.ui.BootFailure;
 import dev.unimute.boot.ui.BootFailureWindow;
 import dev.unimute.boot.ui.BootProgress;
+import dev.unimute.boot.ui.BrandPack;
+import dev.unimute.boot.ui.WindowTitle;
 import java.io.IOException;
 import java.nio.file.Path;
 import dev.unimute.host.HostLauncher;
@@ -102,9 +104,27 @@ public final class UnimuteEntry {
             progress.begin(gameDirectory, request.modJars());
             System.out.println(request.describe());
             System.out.println("UNIMUTE_LAUNCH asm version=" + asmVersion());
+            brandTheClient(versionString(args), gameDirectory);
             exit = launch(request, args, progress, gameDirectory);
         }
         System.exit(exit);
+    }
+
+    /**
+     * 门面是我们的：窗口标题 + 加载屏那张图。
+     *
+     * <p>两件事都必须在游戏起来<b>之前</b>挂上：标题那一件是等窗口出现（守护线程，找到就改，找不到就留一行证据），
+     * 换皮包那一件是往游戏目录里落文件并在 {@code options.txt} 里启用——晚一步原版已经把那张红屏画完了。
+     *
+     * <p>无头环境没有 AWT 字体可用，换皮包写不出来；这时明说一行，不静默跳过。
+     */
+    private static void brandTheClient(String brand, Path gameDirectory) throws IOException {
+        WindowTitle.watch(brand, System.out);
+        if (!BrandPack.drawable()) {
+            System.out.println("UNIMUTE_UI skipped reason=headless 没有图形环境，画不出加载屏纹理");
+            return;
+        }
+        BrandPack.install(gameDirectory, brand, System.out);
     }
 
     /** 入口 jar 里冻结的依赖版本，见 {@link #packagedVersion}。 */

@@ -1,0 +1,414 @@
+package dev.unimute.preflight.host;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+
+/**
+ * 渲染组注入目标的解析率报表：给一张 {@code render_targets.csv}，逐行回答「类解析到了吗、成员解析到了吗、
+ * 没解析到是哪种原因」，并把分母写死在同一份清单上。
+ *
+ * <h2>为什么要一个独立入口</h2>
+ *
+ * <p>解析率是 L3 的 KPI，它必须能<b>被任何人在任何机器上用同一条命令复现</b>，而不是某次会话里的口头结论。
+ * 分母是清单行数（不含表头），分子是逐行判定的结果；两者都从这个入口算出来，没有手工数字。
+ *
+ * <h2>分母里的三栏，不许压成一栏</h2>
+ *
+ * <p>156 行目标不是全都「宿主应该提供」。把它们算成同一栏，会让人永远去追一个不存在的缺口：
+ *
+ * <ul>
+ *   <li>{@link Attribution#RESOLVED_BY_HOST}：宿主索引（客户端 jar + libraries）里就有——这一栏才是 KPI。</li>
+ *   <li>{@link Attribution#PROVIDED_BY_ARTIFACT}：不在宿主索引，但确实在参评制品自己的 jar 里（跨模组目标里
+ *       最常见的是模组自己的类）。解析责任在制品加载侧，不在宿主索引。</li>
+ *   <li>{@link Attribution#PROVIDED_BY_PLATFORM}：{@code java.*} / {@code javax.*} / {@code jdk.*} /
+ *       {@code sun.*}，由运行时镜像提供，不来自 MC 也不来自 libraries。</li>
+ *   <li>{@link Attribution#UNATTRIBUTED}：谁也不认领——这才是真的缺口，必须单独冲出来。</li>
+ * </ul>
+ *
+ * <p>{@link Attribution#PROVIDED_BY_ARTIFACT} 不是「不像宿主类所以算制品的」：入口会打开每个 {@code --artifact}
+ * 指定的 jar，用条目名核对。没有给 {@code --artifact} 时这一栏恒为 0，未解析项全部落
+ * {@link Attribution#UNATTRIBUTED}——那是诚实的空缺，不是被藏起来。
+ *
+ * <h2>宿主源</h2>
+ *
+ * <p>索引 = 客户端索引 jar（mojmap 投影）+ 版本清单 {@code libraries[].downloads.artifact} 指向的每个 jar。
+ * 只用清单里的制品，不「把 libraries 目录整个扫一遍」：那会把三个 Forge 版本的重复依赖和 srg 版客户端一起
+ * 吞进来，同名不同字节码的类只能靠取舍合并，而取舍会把错误埋进索引。缺件的制品（平台专属 natives 等）
+ * 单独计数并列出，不静默跳过。
+ */
+public final class HostIndexCoverageMain {
+
+    /** 一条目标最终由谁提供：宿主索引、制品自身、运行时镜像，还是谁也不认领。 */
+    public enum Attribution {
+        RESOLVED_BY_HOST,
+        PROVIDED_BY_ARTIFACT,
+        PROVIDED_BY_PLATFORM,
+        UNATTRIBUTED
+    }
+
+    private static final List<String> PLATFORM_PREFIXES =
+            List.of("java.", "javax.", "jdk.", "sun.", "com.sun.", "org.w3c.", "org.xml.");
+    private static final String CLASS_SUFFIX = ".class";
+    private static final int EXPECTED_COLUMNS = 6;
+
+    private HostIndexCoverageMain() {}
+
+    public static void main(String[] args) throws IOException {
+        Map<String, String> options = parseOptions(args);
+        Path targets = Path.of(require(options, "targets"));
+        Path clientIndex = Path.of(require(options, "client-index"));
+        Path mojmapMappings = Path.of(require(options, "mojmap"));
+        Path intermediaryMappings = Path.of(require(options, "intermediary"));
+
+        List<Path> artifactJars = new ArrayList<>();
+        for (Map.Entry<String, String> option : options.entrySet()) {
+            if (option.getKey().startsWith("artifact-")) {
+                artifactJars.add(Path.of(option.getValue()));
+            }
+        }
+
+        List<Path> libraryJars = new ArrayList<>();
+        List<String> missing = new ArrayList<>();
+        if (options.containsKey("version-json")) {
+            readLibraryJars(
+                    Path.of(options.get("version-json")),
+                    Path.of(require(options, "meta-libraries")),
+                    libraryJars,
+                    missing);
+        }
+
+        List<Path> sources = new ArrayList<>();
+        sources.add(clientIndex);
+        sources.addAll(libraryJars);
+        HostClassIndex index = HostClassIndex.ofJars(sources);
+
+        HostNameMappings mojmapSide = HostNameMappings.fromProguardText("mojmap", mojmapMappings);
+        HostNameMappings intermediarySide = HostNameMappings.fromTinyV2("intermediary", intermediaryMappings);
+        HostMemberProjection projection = HostMemberProjection.join(mojmapSide, intermediarySide);
+        Map<String, String> artifactClasses = classesDeclaredBy(artifactJars);
+
+        List<Row> rows = readTargets(targets);
+        Report report = evaluate(index, projection, artifactClasses, rows);
+
+        StringBuilder out = new StringBuilder();
+        out.append("targets=").append(rows.size()).append('\n');
+        out.append("class.level.resolved=").append(report.classResolved).append('/').append(rows.size()).append('\n');
+        out.append("member.level.resolved=").append(report.memberResolved).append('/').append(rows.size()).append('\n');
+        for (Attribution attribution : Attribution.values()) {
+            out.append("attribution.")
+                    .append(attribution.name())
+                    .append('=')
+                    .append(report.byAttribution.getOrDefault(attribution, 0))
+                    .append('\n');
+        }
+        out.append("index.classes=").append(index.classCount()).append('\n');
+        out.append("index.sources=").append(sources.size()).append('\n');
+        out.append("index.libraries.indexed=").append(libraryJars.size()).append('\n');
+        out.append("index.libraries.missing=").append(missing.size()).append('\n');
+        for (String absent : missing) {
+            out.append("  missing.library=").append(absent).append('\n');
+        }
+        out.append("projection.mojmap->intermediary=").append(projection.mojmapToIntermediaryCount()).append('\n');
+        out.append("projection.intermediary->mojmap=").append(projection.intermediaryToMojmapCount()).append('\n');
+        out.append("projection.unjoined=").append(projection.unjoinedCount()).append('\n');
+        out.append("unresolved.by.reason:\n");
+        report.byReason.forEach((reason, count) -> out.append("  ").append(reason).append('=').append(count).append('\n'));
+        out.append("unresolved.by.class:\n");
+        report.byClass.forEach((className, count) -> out.append("  ").append(count).append('\t')
+                .append(className).append('\n'));
+        out.append("resolved.via.inheritance=").append(report.viaInheritance).append('\n');
+        if (options.containsKey("report")) {
+            writeReport(Path.of(options.get("report")), projectorOf(artifactJars), report);
+            out.append("report=").append(options.get("report")).append('\n');
+        }
+        System.out.print(out);
+    }
+
+    private static String projectorOf(List<Path> artifactJars) {
+        return artifactJars.isEmpty() ? "（未提供 --artifact，未解析项全部落 UNATTRIBUTED）" : artifactJars.toString();
+    }
+
+    private static final class Report {
+
+        private int classResolved;
+        private int memberResolved;
+        private int viaInheritance;
+        private final Map<Attribution, Integer> byAttribution = new TreeMap<>();
+        private final Map<String, Integer> byReason = new TreeMap<>();
+        private final Map<String, Integer> byClass = new TreeMap<>();
+        private final List<String> lines = new ArrayList<>();
+    }
+
+    /** 清单的一行；{@code target_class} 是内部名写法，{@code target_member} 是制品里的原样成员声明。 */
+    private record Row(String mod, String mixinClass, String kind, String targetClass, String member) {}
+
+    private static Report evaluate(
+            HostClassIndex index,
+            HostMemberProjection projection,
+            Map<String, String> artifactClasses,
+            List<Row> rows) {
+        Report report = new Report();
+        for (Row row : rows) {
+            Attribution attribution = attribute(index, projection, artifactClasses, row.targetClass());
+            report.byAttribution.merge(attribution, 1, Integer::sum);
+            if (attribution == Attribution.RESOLVED_BY_HOST) {
+                report.classResolved++;
+            }
+
+            String classNamespace = classNamespace(projection, row.targetClass());
+            String memberNamespace = memberNamespace(projection, row.member(), classNamespace);
+            HostMemberProjection.Resolution resolution = projection.resolve(
+                    index, classNamespace, memberNamespace, row.targetClass(), row.member());
+
+            String verdict;
+            if (resolution instanceof HostMemberProjection.Resolution.Resolved resolved) {
+                report.memberResolved++;
+                boolean inherited = !resolved.declaredBy().equals(resolved.className());
+                if (inherited) {
+                    report.viaInheritance++;
+                }
+                verdict = String.join(
+                        "\t",
+                        List.of(
+                                "RESOLVED",
+                                attribution.name(),
+                                resolved.projection().name(),
+                                "declaredBy=" + resolved.declaredBy(),
+                                "origin=" + resolved.origin()));
+            } else {
+                HostMemberProjection.Resolution.Unresolved unresolved =
+                        (HostMemberProjection.Resolution.Unresolved) resolution;
+                report.byReason.merge(unresolved.reason().name(), 1, Integer::sum);
+                report.byClass.merge(row.targetClass(), 1, Integer::sum);
+                verdict = String.join(
+                        "\t",
+                        List.of("UNRESOLVED", attribution.name(), unresolved.reason().name(), unresolved.detail(), ""));
+            }
+            report.lines.add(String.join(
+                    "\t",
+                    List.of(
+                            row.mod(),
+                            row.mixinClass(),
+                            row.kind(),
+                            row.targetClass(),
+                            row.member(),
+                            verdict)));
+        }
+        return report;
+    }
+
+    /**
+     * 目标类由谁提供：宿主索引、制品自身、运行时镜像，还是谁也不认领。
+     *
+     * <p>顺序是有意的：先在宿主索引里查（宿主优先），再看制品 jar 的条目名（有证据），最后按平台前缀。
+     * 都不成立就是 {@link Attribution#UNATTRIBUTED}——这个栏位必须能被看见，否则缺口会被藏进制品的归类里。
+     */
+    static Attribution attribute(
+            HostClassIndex index,
+            HostMemberProjection projection,
+            Map<String, String> artifactClasses,
+            String targetClass) {
+        String dotted = targetClass.trim().replace('/', '.');
+        if (index.declaresClass(dotted)) {
+            return Attribution.RESOLVED_BY_HOST;
+        }
+        String canonical = projection.projectClassTo(projection.mojmapNamespace(), targetClass).replace('/', '.');
+        if (index.declaresClass(canonical)) {
+            return Attribution.RESOLVED_BY_HOST;
+        }
+        if (artifactClasses.containsKey(dotted) || artifactClasses.containsKey(canonical)) {
+            return Attribution.PROVIDED_BY_ARTIFACT;
+        }
+        for (String prefix : PLATFORM_PREFIXES) {
+            if (dotted.startsWith(prefix)) {
+                return Attribution.PROVIDED_BY_PLATFORM;
+            }
+        }
+        return Attribution.UNATTRIBUTED;
+    }
+
+    /**
+     * 目标类名所在的命名空间：形如 {@code net/minecraft/class_NNN}（含内部类与子包）就是 intermediary，
+     * 其余按最终名处理。判定只看 Fabric 的命名纪律，不靠「这个名字像不像官方名」。
+     */
+    static String classNamespace(HostMemberProjection projection, String targetClass) {
+        return isIntermediaryClass(targetClass)
+                ? projection.intermediaryNamespace()
+                : projection.mojmapNamespace();
+    }
+
+    /**
+     * 成员所在的命名空间：成员名以 {@code method_} / {@code field_} 开头，或描述符里出现 {@code class_}，
+     * 就是 intermediary 形态。
+     *
+     * <p>没有这两个标记的成员分两种：非原版类（libraries、模组自身、JDK）本来就不改名，此时两个命名空间
+     * 同名，跟随类名的命名空间即可；原版类里没有对照的成员（合成方法）也保持原名，同样落到恒等分支。
+     * 两种情形都不会被误投影，因为投影表里根本查不到它们。
+     */
+    static String memberNamespace(HostMemberProjection projection, String member, String classNamespace) {
+        String name = memberName(member);
+        return name.startsWith("method_") || name.startsWith("field_") || member.contains("class_")
+                ? projection.intermediaryNamespace()
+                : classNamespace;
+    }
+
+    static boolean isIntermediaryClass(String targetClass) {
+        if (!targetClass.startsWith("net/minecraft/class_") && !targetClass.startsWith("net.minecraft.class_")) {
+            return false;
+        }
+        int marker = targetClass.indexOf("class_") + "class_".length();
+        int end = marker;
+        while (end < targetClass.length() && Character.isDigit(targetClass.charAt(end))) {
+            end++;
+        }
+        return end > marker;
+    }
+
+    private static String memberName(String member) {
+        int separator = member.indexOf('(');
+        if (separator < 0) {
+            separator = member.indexOf(':');
+        }
+        return separator < 0 ? member : member.substring(0, separator);
+    }
+
+    private static List<Row> readTargets(Path csv) throws IOException {
+        List<String> lines = Files.readAllLines(csv, StandardCharsets.UTF_8);
+        if (lines.isEmpty()) {
+            throw new IllegalArgumentException("目标清单为空: " + csv.getFileName());
+        }
+        List<Row> rows = new ArrayList<>();
+        for (int index = 1; index < lines.size(); index++) {
+            String line = lines.get(index);
+            if (line.isBlank()) {
+                continue;
+            }
+            String[] columns = line.split(",", -1);
+            if (columns.length != EXPECTED_COLUMNS) {
+                throw new IllegalArgumentException("目标清单第 " + (index + 1) + " 行有 " + columns.length + " 列，应为 "
+                        + EXPECTED_COLUMNS + ": " + line);
+            }
+            rows.add(new Row(
+                    columns[0].trim(), columns[1].trim(), columns[2].trim(), columns[3].trim(), columns[4].trim()));
+        }
+        return rows;
+    }
+
+    /** 参评制品自己声明了哪些类：只读条目名，不解字节码。 */
+    private static Map<String, String> classesDeclaredBy(List<Path> artifactJars) throws IOException {
+        Map<String, String> owners = new LinkedHashMap<>();
+        for (Path jar : artifactJars) {
+            if (!Files.isRegularFile(jar)) {
+                throw new IllegalArgumentException("参评制品不存在: " + jar);
+            }
+            try (InputStream raw = Files.newInputStream(jar);
+                    ZipInputStream zip = new ZipInputStream(raw)) {
+                ZipEntry entry = zip.getNextEntry();
+                while (entry != null) {
+                    String name = entry.getName();
+                    if (!entry.isDirectory() && name.endsWith(CLASS_SUFFIX)) {
+                        owners.putIfAbsent(
+                                name.substring(0, name.length() - CLASS_SUFFIX.length()).replace('/', '.'),
+                                jar.getFileName().toString());
+                    }
+                    zip.closeEntry();
+                    entry = zip.getNextEntry();
+                }
+            }
+        }
+        return owners;
+    }
+
+    private static void writeReport(Path target, String provenance, Report report) throws IOException {
+        Path parent = target.toAbsolutePath().normalize().getParent();
+        if (parent != null) {
+            Files.createDirectories(parent);
+        }
+        List<String> text = new ArrayList<>();
+        text.add("# 制品来源证据: " + provenance);
+        text.add(String.join(
+                "\t",
+                List.of(
+                        "mod",
+                        "mixin_class",
+                        "injection_kind",
+                        "target_class",
+                        "target_member",
+                        "verdict",
+                        "attribution",
+                        "reason_or_projection",
+                        "detail",
+                        "")));
+        text.addAll(report.lines);
+        Files.write(target, text, StandardCharsets.UTF_8);
+    }
+
+    /**
+     * 从版本清单取出本机平台要加载的每个 library 制品路径。
+     *
+     * <p>只用 {@code downloads.artifact}：natives 的 classifier 制品不在这个槽位里，天然被排除。
+     * 缺件不跳过、也不猜路径，直接列进 {@code missing} 交给报表计数。
+     */
+    private static void readLibraryJars(
+            Path versionJson, Path librariesRoot, List<Path> sink, List<String> missing) throws IOException {
+        JsonNode root = new ObjectMapper().readTree(Files.readString(versionJson, StandardCharsets.UTF_8));
+        JsonNode libraries = root.get("libraries");
+        if (libraries == null || !libraries.isArray() || libraries.isEmpty()) {
+            throw new IllegalArgumentException("版本清单里没有 libraries 数组: " + versionJson.getFileName());
+        }
+        Set<String> seen = new LinkedHashSet<>();
+        for (JsonNode library : libraries) {
+            JsonNode artifact = library.path("downloads").path("artifact").path("path");
+            if (artifact.isMissingNode() || artifact.asText().isBlank()) {
+                continue;
+            }
+            String relative = artifact.asText();
+            if (!seen.add(relative)) {
+                continue;
+            }
+            Path jar = librariesRoot.resolve(relative);
+            if (Files.isRegularFile(jar)) {
+                sink.add(jar);
+            } else {
+                missing.add(relative);
+            }
+        }
+    }
+
+    private static Map<String, String> parseOptions(String[] args) {
+        Map<String, String> options = new LinkedHashMap<>();
+        for (int index = 0; index < args.length; index++) {
+            String arg = args[index];
+            if (!arg.startsWith("--")) {
+                throw new IllegalArgumentException("无法识别的参数（选项必须以 -- 开头）: " + arg);
+            }
+            if (index + 1 >= args.length) {
+                throw new IllegalArgumentException("选项缺少取值: " + arg);
+            }
+            options.put(arg.substring(2), args[++index]);
+        }
+        return options;
+    }
+
+    private static String require(Map<String, String> options, String key) {
+        String value = options.get(key);
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException("缺少必需选项 --" + key);
+        }
+        return value;
+    }
+}

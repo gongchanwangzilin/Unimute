@@ -1,11 +1,13 @@
 package dev.unimute.preflight.host;
 
+import dev.unimute.check.ExplicitAbstain;
 import dev.unimute.failure.CapabilityGapCodes;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.failure.Refusals;
 import dev.unimute.preflight.InjectionTargetRegistry;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -50,23 +52,59 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     private static final String ROOT_CLASS = "java.lang.Object";
 
     private final HostClassIndex index;
+    private final HostMemberProjection projection;
 
     public JarInjectionTargetRegistry(HostClassIndex index) {
+        this(index, null);
+    }
+
+    /**
+     * 带命名空间投影的注册表：目标类名或成员名来自另一命名空间时，先投影再判定。
+     *
+     * <p>不带投影时行为与既有版本逐字相同——投影不是「放宽判据」，它是把另一种写法的同一个目标
+     * 翻译成宿主索引认得的坐标；翻译不到时仍然走原来的具体拒绝码与证据。
+     */
+    public JarInjectionTargetRegistry(HostClassIndex index, HostMemberProjection projection) {
         this.index = Objects.requireNonNull(index, "宿主类索引不得为空");
+        this.projection = projection;
     }
 
     public static JarInjectionTargetRegistry fromHostJar(Path jarPath) throws IOException {
         return new JarInjectionTargetRegistry(HostClassIndex.ofJar(jarPath));
     }
 
+    /**
+     * 生产入口：宿主索引 jar + 两套映射文档 → 带双向成员投影的注册表。
+     *
+     * <p>Fabric 制品里的 {@code @Mixin} 目标写的是 intermediary 名，宿主索引是 mojmap 字节码；
+     * 没有这一步，类级判定会假通过、成员级判定会全数落空。
+     */
+    public static JarInjectionTargetRegistry fromHostJarWithProjection(
+            Path hostJar, Path mojmapMappings, Path intermediaryMappings) throws IOException {
+        HostNameMappings mojmapSide = HostNameMappings.fromProguardText("mojmap", mojmapMappings);
+        HostNameMappings intermediarySide = HostNameMappings.fromTinyV2("intermediary", intermediaryMappings);
+        return new JarInjectionTargetRegistry(
+                HostClassIndex.ofJar(hostJar), HostMemberProjection.join(mojmapSide, intermediarySide));
+    }
+
     public static JarInjectionTargetRegistry fromClassesDirectory(Path classesRoot) throws IOException {
         return new JarInjectionTargetRegistry(HostClassIndex.ofClassesDirectory(classesRoot));
+    }
+
+    /** 这份注册表带不带投影；不带时 {@link #resolve} 的行为与投影出现之前逐字相同。 */
+    public boolean hasProjection() {
+        return projection != null;
     }
 
     @Override
     public Resolution resolve(String targetClass, String member) {
         String className = requireText(targetClass, "targetClass").replace('/', '.');
         String memberText = requireText(member, "member");
+
+        Optional<Resolution> projected = projectedResolution(className, memberText);
+        if (projected.isPresent()) {
+            return projected.get();
+        }
 
         int paren = memberText.indexOf('(');
         if (paren <= 0) {
@@ -129,6 +167,30 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
 
     public HostClassIndex index() {
         return index;
+    }
+
+    /**
+     * 先按命名空间投影把目标翻译成宿主索引的坐标，能翻译&命中就直接算解析成功。
+     *
+     * <p>两种写法都要试：类名与成员名可以同时是 intermediary，也可以只有成员是（类名已被还原）。
+     * 都不命中时返回空，交回原来的判据——投影绝不把「确实不存在」变成「通过」。
+     */
+    @ExplicitAbstain(
+            clause = "CLS-005",
+            reason = "未配置投影时返回空并回落到既有判据；投影是可选增强，最终拒绝仍带具体码，不存在静默放行")
+    private Optional<Resolution> projectedResolution(String className, String memberText) {
+        if (projection == null) {
+            return Optional.empty();
+        }
+        for (String memberNamespace : List.of(projection.intermediaryNamespace(), projection.mojmapNamespace())) {
+            HostMemberProjection.Resolution candidate = projection.resolve(
+                    index, projection.mojmapNamespace(), memberNamespace, className, memberText);
+            if (candidate instanceof HostMemberProjection.Resolution.Resolved resolved) {
+                return Optional.of(new Resolution.Resolved(
+                        resolved.className(), resolved.member(), resolved.declaredBy()));
+            }
+        }
+        return Optional.empty();
     }
 
     private static Resolution unresolved(LoadRefusal refusal) {

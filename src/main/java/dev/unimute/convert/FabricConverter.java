@@ -394,6 +394,16 @@ public final class FabricConverter {
                         List.of(MOD_JSON_ENTRY + "#/depends/minecraft"),
                         "TARGET_VERSION_MISMATCH");
             }
+            if (verdict instanceof TargetVersion.Unparseable unparseable) {
+                // 声明了但语法坏：这是制品写坏了，不是「我们没实现」。原文必须贴出来。
+                return modDefect(
+                        jar,
+                        Optional.empty(),
+                        "目标版本闸门拒绝：制品声明的 minecraft 版本范围语法不合法，原文 \""
+                                + unparseable.raw() + "\"（本加载器只解析点分数字端点与 [ ] ( ) 区间符号）",
+                        List.of(MOD_JSON_ENTRY + "#/depends/minecraft"),
+                        dev.unimute.depend.DependencyGraph.CODE_DEPENDENCY_RANGE_UNPARSEABLE);
+            }
             if (verdict instanceof TargetVersion.Undeclared undeclared) {
                 unmapped.add(new UmIr.UnmappedDeclaration(
                         "mc-version-undeclared",

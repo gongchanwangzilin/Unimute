@@ -365,23 +365,48 @@ public final class NeoForgeConverter {
 
 
         /**
-         * 制品对 Minecraft 的版本要求：描述符里 {@code modId=minecraft} 那条依赖的范围。
+         * 制品对 Minecraft 的版本要求：顶层 {@code minecraftVersion} 或描述符里
+         * {@code modId = "minecraft"} 那条依赖的范围。
          *
          * <p>直接读描述符文本，不读转换出来的依赖表——闸门要跑在内容转换之前。
          */
-        private String minecraftRange() {
-            return DescriptorVersion.minecraftRange(toml).orElse(null);
+        private List<String> minecraftRange() {
+            return DescriptorVersion.minecraftRange(toml).map(List::of).orElse(List.of());
+        }
+
+        /**
+         * 加载器版本证据：顶层 {@code loaderVersion} 在前，加载器依赖行（{@code modId = "neoforge"}）在后。
+         *
+         * <p>顶层那个常写成 {@code "[1,)"}——恒真，反推不出 MC 版本线；编码了版本线的是依赖行，
+         * 例如 {@code versionRange = "[21.0.110-beta,)"} 就是 1.21 线。两条都读、按可信度取第一条能反推出的。
+         */
+        private List<TargetVersion.LoaderVersion> loaderVersionEvidence(String loaderModId) {
+            List<TargetVersion.LoaderVersion> evidence =
+                    new ArrayList<>(TargetVersion.loaderVersions(scan.topLevelScalars().get("loaderVersion"), MODS_TOML));
+            DescriptorVersion.loaderDependency(toml, loaderModId).ifPresent(dependency -> evidence.add(
+                    new TargetVersion.LoaderVersion(
+                            MODS_TOML + " 的依赖行 modId=\"" + dependency.modId() + "\" 的 versionRange",
+                            dependency.versionRange())));
+            return List.copyOf(evidence);
         }
 
         /** 目标版本闸门：对不上就拒绝并给出是哪条证据判的。 */
         private void enforceTargetVersion() {
             TargetVersion verdict = TargetVersion.decide(
-                    minecraftRange(), "neoforge", scan.topLevelScalars().get("loaderVersion"), MODS_TOML);
+                    minecraftRange(), "neoforge", loaderVersionEvidence("neoforge"), MODS_TOML);
             if (verdict instanceof TargetVersion.Mismatch mismatch) {
                 refuseModDefect(
                         "TARGET_VERSION_MISMATCH",
                         "目标版本闸门拒绝： " + mismatch.detail(),
                         List.of(MODS_TOML + "#loaderVersion"),
+                        METADATA_SPEC);
+            }
+            if (verdict instanceof TargetVersion.Unparseable unparseable) {
+                refuseModDefect(
+                        dev.unimute.depend.DependencyGraph.CODE_DEPENDENCY_RANGE_UNPARSEABLE,
+                        "目标版本闸门拒绝：制品声明的 minecraftVersion 语法不合法，原文 \""
+                                + unparseable.raw() + "\"（本加载器只解析点分数字端点与 [ ] ( ) 区间符号）",
+                        List.of(MODS_TOML + "#minecraftVersion"),
                         METADATA_SPEC);
             }
             if (verdict instanceof TargetVersion.Undeclared undeclared) {

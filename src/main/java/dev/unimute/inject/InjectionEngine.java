@@ -379,7 +379,8 @@ public final class InjectionEngine {
     private static InjectionPlan retarget(InjectionPlan plan, String declaringInternal) {
         return new InjectionPlan(plan.targetClass().equals(declaringInternal.replace('/', '.')) ? plan.targetClass()
                 : declaringInternal.replace('/', '.'), plan.targetMethod(), plan.targetDescriptor(), plan.kind(),
-                plan.handler(), plan.at(), plan.slice(), plan.sourceRef());
+                plan.handler(), plan.at(), plan.slice(), plan.sourceRef(), plan.cancellable(), plan.selector(),
+                Optional.of(declaringInternal));
     }
 
     /**
@@ -492,7 +493,7 @@ public final class InjectionEngine {
                         plan.kind().name(), plan.targetClass(), plan.targetSelector(),
                         plan.at().map(InjectionPoint::describe).orElse(""),
                         plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
-                        Status.APPLIED, "", site, phase + " 写入 " + plan.targetSelector()));
+                        Status.APPLIED, "", site, phase + " 写入 " + landingOf(plan)));
             }
             return out;
         }
@@ -551,6 +552,18 @@ public final class InjectionEngine {
      * + 探过哪些类型与成员（哪一段继承链、哪个方法的哪些指令与实参）。只给一句"不支持"，读的人无法判断
      * 是我们没做到还是模组写错了，也没法复核。
      */
+    /**
+     * 落点描述：解析到的宿主类#成员 + 声明者，再带上制品里写的那份选择器。
+     *
+     * <p>两件事必须分开显示——制品选择器（例如 {@code b()V}）与解析后的成员名（例如
+     * {@code class_437#method_25426()V}）在重映射下会完全不同，只写一个字符串会让人以为落点是按字面量命中的。
+     */
+    static String landingOf(InjectionPlan plan) {
+        String owner = plan.declaredBy().map(name -> name.replace('/', '.')).orElse(plan.targetClass());
+        String declarer = plan.declaredBy().map(name -> name.replace('/', '.')).orElse("未解析");
+        return owner + "#" + plan.targetSelector() + "（声明者 " + declarer + "，制品选择器 " + plan.selector() + "）";
+    }
+
     private LedgerEntry refused(InjectionPlan plan, String code, String detail) {
         return new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(), plan.kind().name(),
                 plan.targetClass(), plan.targetSelector(), plan.at().map(InjectionPoint::describe).orElse(""),

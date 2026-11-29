@@ -22,6 +22,12 @@ import java.util.Optional;
  * @param at               注入点；{@code @Overwrite} 与 {@code @Accessor} 没有注入点，为空
  * @param slice            搜索区间；注解没写 {@code slice} 时为空，表示整个方法
  * @param sourceRef        溯源自哪个 Mixin 类的哪个注解
+ * @param cancellable      注解是否声明了 {@code cancellable = true}：处理完要按 {@code CallbackInfo.isCancelled()}
+ *                         短路掉剩余原逻辑
+ * @param selector         制品里写的那份选择器原文（例如 {@code b()V}）。它与"解析后的宿主成员名"是两件事：
+ *                         成员名要靠声明者类型投影，重映射后可能完全变样，混成一个字符串会让人看不出
+ *                         "落点到底是哪个成员"
+ * @param declaredBy       解析后这个成员真正由哪个类声明（内部名）；没走声明者收敛时为空
  */
 public record InjectionPlan(
         String targetClass,
@@ -31,7 +37,10 @@ public record InjectionPlan(
         String handler,
         Optional<InjectionPoint> at,
         Optional<dev.unimute.inject.arg.Slice> slice,
-        SourceRef sourceRef) {
+        SourceRef sourceRef,
+        boolean cancellable,
+        String selector,
+        Optional<String> declaredBy) {
 
     public InjectionPlan {
         targetClass = Texts.require(targetClass, "injectionPlan.targetClass");
@@ -42,6 +51,39 @@ public record InjectionPlan(
         Objects.requireNonNull(at, "injectionPlan.at");
         Objects.requireNonNull(slice, "injectionPlan.slice");
         Objects.requireNonNull(sourceRef, "injectionPlan.sourceRef");
+    }
+
+    /**
+     * 便捷构造：没有 {@code cancellable}、也没解析过声明者的注解（{@code @Redirect}/{@code @Overwrite}）走这里。
+     *
+     * <p>选择器默认记成 {@code name+descriptor}：这就是制品里写的那一份，没有额外信息可补。
+     */
+    public InjectionPlan(
+            String targetClass,
+            String targetMethod,
+            String targetDescriptor,
+            InjectionKind kind,
+            String handler,
+            Optional<InjectionPoint> at,
+            Optional<dev.unimute.inject.arg.Slice> slice,
+            SourceRef sourceRef) {
+        this(targetClass, targetMethod, targetDescriptor, kind, handler, at, slice, sourceRef, false,
+                targetMethod + targetDescriptor, Optional.empty());
+    }
+
+    /** 带 {@code cancellable} 的便捷构造：选择器仍记成 {@code name+descriptor}。 */
+    public InjectionPlan(
+            String targetClass,
+            String targetMethod,
+            String targetDescriptor,
+            InjectionKind kind,
+            String handler,
+            Optional<InjectionPoint> at,
+            Optional<dev.unimute.inject.arg.Slice> slice,
+            SourceRef sourceRef,
+            boolean cancellable) {
+        this(targetClass, targetMethod, targetDescriptor, kind, handler, at, slice, sourceRef, cancellable,
+                targetMethod + targetDescriptor, Optional.empty());
     }
 
     /** 目标成员，{@code name+descriptor}，与 {@code InjectionTargetRegistry} 的成员格式一致。 */

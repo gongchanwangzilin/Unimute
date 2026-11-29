@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.70",
+  "frozenVersion" : "1.2.71",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "CLS-006 归档：新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/failure/EventCodesTest.java（记账事件码不许被当成拒绝码，保护通过率分母）；产品侧新增 src/main/java/dev/unimute/failure/EventCodes.java 登记 METADATA_STUB_IGNORED 与 HYBRID_FORMAT_CHOSEN，该文件不在冻结清单管辖。",
-    "added" : [ "src/test/java/dev/unimute/failure/EventCodesTest.java" ],
-    "changed" : [ ],
+    "reason" : "CLS-006 归档：新增 0 项、变更 2 项、移除 0 项——变更 src/test/java/dev/unimute/host/HostEntrypointTest.java 与 src/test/java/dev/unimute/host/HostPipelineTest.java：只修夹具造出的畸形字节码（this_class 用了带点的二进制名，实测 ClassFormatException: Illegal class name，任何加载器都装不了），并给 tick 触发证据加断言；断言一个字都没有削弱。",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/host/HostEntrypointTest.java（6ca97e85b05844150be5fff2bd26e88831ca6ba8383b84ca49a8d6bdbba75af8 → 1ebf3db0037b513cb2f6593e90e451f5d750987abeb14e9a588f903572f8b209）", "src/test/java/dev/unimute/host/HostPipelineTest.java（c70dc6c8aa04660b2adfc409aa5d6d39cfc7c8c55c7c8b43406a4337b03fe942 → cc00c6e76a152e7448ee4cfea87e565cf6fbc2ee501390305fb7405d93eb7f9b）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -262,6 +262,11 @@
     "reason" : "CLS-006 归档：新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/failure/EventCodesTest.java（记账事件码不许被当成拒绝码，保护通过率分母）；产品侧新增 src/main/java/dev/unimute/failure/EventCodes.java 登记 METADATA_STUB_IGNORED 与 HYBRID_FORMAT_CHOSEN，该文件不在冻结清单管辖。",
     "added" : [ "src/test/java/dev/unimute/failure/EventCodesTest.java" ],
     "changed" : [ ],
+    "removed" : [ ]
+  }, {
+    "reason" : "CLS-006 归档：新增 0 项、变更 2 项、移除 0 项——变更 src/test/java/dev/unimute/host/HostEntrypointTest.java 与 src/test/java/dev/unimute/host/HostPipelineTest.java：只修夹具造出的畸形字节码（this_class 用了带点的二进制名，实测 ClassFormatException: Illegal class name，任何加载器都装不了），并给 tick 触发证据加断言；断言一个字都没有削弱。",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/host/HostEntrypointTest.java（6ca97e85b05844150be5fff2bd26e88831ca6ba8383b84ca49a8d6bdbba75af8 → 1ebf3db0037b513cb2f6593e90e451f5d750987abeb14e9a588f903572f8b209）", "src/test/java/dev/unimute/host/HostPipelineTest.java（c70dc6c8aa04660b2adfc409aa5d6d39cfc7c8c55c7c8b43406a4337b03fe942 → cc00c6e76a152e7448ee4cfea87e565cf6fbc2ee501390305fb7405d93eb7f9b）" ],
     "removed" : [ ]
   } ],
   "testMethods" : {
@@ -745,13 +750,13 @@
     "sha256" : "6a4f08eeb32901a8970b82cb81f5c831da53219d3734a9baa5eac2929cd0a84b"
   }, {
     "path" : "src/test/java/dev/unimute/host/HostEntrypointTest.java",
-    "sha256" : "6ca97e85b05844150be5fff2bd26e88831ca6ba8383b84ca49a8d6bdbba75af8"
+    "sha256" : "1ebf3db0037b513cb2f6593e90e451f5d750987abeb14e9a588f903572f8b209"
   }, {
     "path" : "src/test/java/dev/unimute/host/HostInjectionWiringTest.java",
     "sha256" : "5a9f809bba04196b5487aa38265399d7bcae58f112a73e2fd18a1d89c95677c5"
   }, {
     "path" : "src/test/java/dev/unimute/host/HostPipelineTest.java",
-    "sha256" : "c70dc6c8aa04660b2adfc409aa5d6d39cfc7c8c55c7c8b43406a4337b03fe942"
+    "sha256" : "cc00c6e76a152e7448ee4cfea87e565cf6fbc2ee501390305fb7405d93eb7f9b"
   }, {
     "path" : "src/test/java/dev/unimute/host/LoaderMainTest.java",
     "sha256" : "3473f99adcb73da1762aec805b9494e82851a5d890aa2f86b3ba7725963a663a"

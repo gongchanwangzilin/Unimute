@@ -430,5 +430,15 @@
     "parentCommit" : "c3a94077726cb13c43ea6442f0cf0ac5d0b5db67",
     "changed" : [ "src/test/java/dev/unimute/failure/EventCodesTest.java" ],
     "reason" : "CLS-006 归档：新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/failure/EventCodesTest.java（记账事件码不许被当成拒绝码，保护通过率分母）；产品侧新增 src/main/java/dev/unimute/failure/EventCodes.java 登记 METADATA_STUB_IGNORED 与 HYBRID_FORMAT_CHOSEN，该文件不在冻结清单管辖。"
+  }, {
+    "seq" : 44,
+    "version" : "1.2.71",
+    "manifestSha256" : "b46ab35cd1a5a9d2818161c5b235773d6db3dffa7885ee34976b224eda613d8a",
+    "anchorSha256" : "c4f077f5af87a2185bbf23f86102af7c6165fcf1372edcbf86412b3ec6efde89",
+    "previousEntrySha256" : "dc765de15a586b5aa33cefa3e7f43822f56c5aaf4b3fd946015e1f86b480303d",
+    "commit" : "cc7de6131ba237a4e122b1b54b500110229afeaa",
+    "parentCommit" : "d62a30bf488b8853554cb1722a95edabded9f5b5",
+    "changed" : [ "src/test/java/dev/unimute/host/HostEntrypointTest.java", "src/test/java/dev/unimute/host/HostPipelineTest.java" ],
+    "reason" : "CLS-006 归档：新增 0 项、变更 2 项、移除 0 项——变更 src/test/java/dev/unimute/host/HostEntrypointTest.java 与 src/test/java/dev/unimute/host/HostPipelineTest.java：只修夹具造出的畸形字节码（this_class 用了带点的二进制名，实测 ClassFormatException: Illegal class name，任何加载器都装不了），并给 tick 触发证据加断言；断言一个字都没有削弱。"
   } ]
 }

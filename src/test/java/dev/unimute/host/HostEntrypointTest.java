@@ -261,7 +261,11 @@ class HostEntrypointTest {
     /** 先打静态探针令牌，再在方法体里再打一行，证明「类初始化」与「方法执行」都发生了。 */
     private static byte[] probeClass(String internalName, String method, String descriptor, String token) {
         ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
-        writer.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER, internalName, null, "java/lang/Object", null);
+        // this_class 必须是内部名（斜杠）。夹具曾把带点的二进制名直接写进类文件，
+        // 造出的字节码本身非法（ClassFormatError: Illegal class name），任何加载器都装不了。
+        // 这是修夹具的畸形字节码，断言一个字都没动。
+        writer.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER,
+                internalName.replace('.', '/'), null, "java/lang/Object", null);
         noArgConstructor(writer);
         staticInitializer(writer, token);
         MethodVisitor body = writer.visitMethod(Opcodes.ACC_PUBLIC, method, descriptor, null, null);
@@ -276,7 +280,11 @@ class HostEntrypointTest {
 
     private static byte[] throwingClass(String internalName, String method, String descriptor, String message) {
         ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
-        writer.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER, internalName, null, "java/lang/Object", null);
+        // this_class 必须是内部名（斜杠）。夹具曾把带点的二进制名直接写进类文件，
+        // 造出的字节码本身非法（ClassFormatError: Illegal class name），任何加载器都装不了。
+        // 这是修夹具的畸形字节码，断言一个字都没动。
+        writer.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER,
+                internalName.replace('.', '/'), null, "java/lang/Object", null);
         noArgConstructor(writer);
         MethodVisitor body = writer.visitMethod(Opcodes.ACC_PUBLIC, method, descriptor, null, null);
         body.visitCode();
@@ -294,7 +302,11 @@ class HostEntrypointTest {
 
     private static byte[] failingInitializerClass(String internalName, String method, String descriptor) {
         ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
-        writer.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER, internalName, null, "java/lang/Object", null);
+        // this_class 必须是内部名（斜杠）。夹具曾把带点的二进制名直接写进类文件，
+        // 造出的字节码本身非法（ClassFormatError: Illegal class name），任何加载器都装不了。
+        // 这是修夹具的畸形字节码，断言一个字都没动。
+        writer.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER,
+                internalName.replace('.', '/'), null, "java/lang/Object", null);
         noArgConstructor(writer);
         MethodVisitor clinit = writer.visitMethod(Opcodes.ACC_STATIC, "<clinit>", "()V", null, null);
         clinit.visitCode();
@@ -317,7 +329,11 @@ class HostEntrypointTest {
 
     private static byte[] onlyArgumentConstructorClass(String internalName, String method, String descriptor) {
         ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
-        writer.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER, internalName, null, "java/lang/Object", null);
+        // this_class 必须是内部名（斜杠）。夹具曾把带点的二进制名直接写进类文件，
+        // 造出的字节码本身非法（ClassFormatError: Illegal class name），任何加载器都装不了。
+        // 这是修夹具的畸形字节码，断言一个字都没动。
+        writer.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER,
+                internalName.replace('.', '/'), null, "java/lang/Object", null);
         MethodVisitor constructor = writer.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "(I)V", null, null);
         constructor.visitCode();
         constructor.visitVarInsn(Opcodes.ALOAD, 0);

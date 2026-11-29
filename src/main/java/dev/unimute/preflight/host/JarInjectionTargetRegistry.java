@@ -337,8 +337,10 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                     return unresolved(refuseTypeReference(className, memberText));
                 }
                 if (memberText.startsWith("(")) {
-                    // 只有描述符、没有名字的选择器就是构造器：refmap 这么记录 <init>。
-                    return resolveConstructor(className, memberText);
+                    // 只有描述符、没有名字：这是「缺少方法名」，不是构造器。
+                    // 上游的构造器目标是**明写** <init> 的（refmap 也写 <init>），把 "(I)V" 当成构造器，
+                    // 等于我们替模组推断了一个它没写的名字——那种推断正是本文件到处在避免的东西。
+                    return unresolved(refuseMemberShape(className, memberText, "缺少方法名"));
                 }
                 if (projectedRefusal.isPresent()) {
                     // 分类器说不认识这个形态，但投影已经在宿主字节码里查过了——那才是真结论。

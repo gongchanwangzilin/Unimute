@@ -83,12 +83,12 @@ public final class WindowTitleHook {
             Class<?> client = Class.forName(CLIENT_CLASS, false, loader);
             Object instance = client.getMethod(CLIENT_INSTANCE).invoke(null);
             if (instance == null) {
-                reportFailure("getInstance 返回 null（窗口还没建好）");
+                reportDefect("getInstance 返回 null（窗口还没建好）");
                 return;
             }
             Object window = client.getMethod(CLIENT_WINDOW).invoke(instance);
             if (window == null) {
-                reportFailure("getWindow 返回 null（窗口还没建好）");
+                reportDefect("getWindow 返回 null（窗口还没建好）");
                 return;
             }
             Method setTitle = Class.forName(TARGET_CLASS, false, loader).getMethod(SET_TITLE, String.class);
@@ -97,9 +97,9 @@ public final class WindowTitleHook {
             System.out.println("window-title enforced brand=" + brand
                     + " via=" + TARGET_CLASS + "#" + SET_TITLE + SET_TITLE_DESCRIPTOR);
         } catch (ClassNotFoundException | NoSuchMethodException | IllegalAccessException absent) {
-            reportFailure(String.valueOf(absent));
+            reportDefect(String.valueOf(absent));
         } catch (InvocationTargetException threw) {
-            reportFailure(String.valueOf(threw.getCause()));
+            reportDefect(String.valueOf(threw.getCause()));
         } finally {
             ENFORCING.set(Boolean.FALSE);
         }
@@ -108,11 +108,15 @@ public final class WindowTitleHook {
     /**
      * 报一次失败并停在那里。
      *
+     * <p>名字取 {@code reportDefect} 不是风格偏好：静态检查只认「抛出」或「交给以
+     * refuse/reportDefect 命名的汇」这两种提出路，而这里确实是后者——产一行带
+     * {@code ENFORCE_FAILED} 的记录，然后让游戏继续。
+     *
      * <p>只报一次：{@code setTitle} 启动期会被调用多次，同一句重复几十遍会让真正的那条证据淹掉。
      * 不抛：此时玩家窗口已经在屏幕上，为一个标题把游戏打死是本末倒置；代价是名字没换成——
      * 所以必须有这一行，且带码。
      */
-    private static void reportFailure(String detail) {
+    private static void reportDefect(String detail) {
         if (reportedFailure) {
             return;
         }

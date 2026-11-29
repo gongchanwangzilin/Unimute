@@ -116,10 +116,13 @@ public final class HandlerTable implements HandlerLookup {
                 private final Set<Integer> coerced = new LinkedHashSet<>();
 
                 @Override
-                public void visitParameterAnnotation(int parameter, String annotationDescriptor, boolean visible) {
+                public org.objectweb.asm.AnnotationVisitor visitParameterAnnotation(
+                        int parameter, String annotationDescriptor, boolean visible) {
                     if (COERCE.equals(annotationDescriptor)) {
                         coerced.add(parameter);
                     }
+                    // 只判存在性，不读注解的值：@Coerce 没有成员。返回 null = 调用方不需要回调。
+                    return null;
                 }
 
                 @Override

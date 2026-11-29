@@ -16,6 +16,28 @@ public final class Refusals {
     public static final String MOD_ID_DUPLICATE = "MOD_ID_DUPLICATE";
 
     /**
+     * 两个不同模组把同一个 {@code (registryId, identifier)} 声明到自己名下：**注册项级冲突**，
+     * 归 {@code MOD_CONFLICT}，拒绝并停止。
+     *
+     * <p>与 {@link #MOD_ID_DUPLICATE} 的区别是层级：那条讲「两个制品同叫一个模组」，这条讲
+     * 「两个模组抢同一个注册表里的同一个 id」。主流加载器在这两种情形上都一样会崩，替用户挑一个
+     * 只是把可预见的崩溃推迟到运行期。
+     *
+     * <p>detail 必须给出：哪个注册表、完整 id、以及两个来源制品——少任何一个来源，读日志的人查不出是谁和谁撞了。
+     */
+    public static final String REGISTRY_IDENTIFIER_DUPLICATE = "REGISTRY_IDENTIFIER_DUPLICATE";
+
+    /**
+     * 同一个制品把同一个 {@code (registryId, identifier)} 声明了两遍：不是撞车，是自己写重了，
+     * 归 {@code MOD_DEFECT}（模组的事）。
+     *
+     * <p>与 {@link #REGISTRY_IDENTIFIER_DUPLICATE} 只差「来源是否同一个制品」，但这个差别决定归因：
+     * 同一个制品重复注册在主流加载器上是模组的 bug，报成冲突会让报表把模组的错算成两个模组打架。
+     * detail 给出注册表、完整 id、以及该制品里两处声明的位置。
+     */
+    public static final String REGISTRY_IDENTIFIER_REDECLARED = "REGISTRY_IDENTIFIER_REDECLARED";
+
+    /**
      * 两份加载器元数据同时存在（{@code fabric.mod.json} 与 {@code mods.toml}/{@code neoforge.mods.toml}）：
      * 两条转换路径都会把对方的声明当成不存在，按哪一条都会丢掉另一半声明，所以不猜。
      *

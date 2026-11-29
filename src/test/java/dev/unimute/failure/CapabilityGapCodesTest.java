@@ -78,6 +78,7 @@ class CapabilityGapCodesTest {
             "SELECTOR_DESCRIPTOR_UNDECLARED_AT_ARG",
             "SELECTOR_DESCRIPTOR_UNDECLARED_AT_KIND",
             "INJECT_PLAN_UNRESOLVED_AT_ARBITRATION",
+            "INJECT_TARGET_AMBIGUOUS",
             "CLAUSE_REGISTRY_UNAVAILABLE",
             "MOD_IDENTITY_UNKNOWN",
             "UI_BRAND_TITLE_FAILED",
@@ -109,8 +110,9 @@ class CapabilityGapCodesTest {
     /**
      * 选择器描述符缺失（L3 解析器）与仲裁入口处描述符仍空（我方回填漏了一节，L4 前置检查）的三个码。
      *
-     * <p>「多候选选不出唯一」不在这里：它是台账码 {@code LedgerCodes.INJECT_TARGET_AMBIGUOUS}，
-     * 不进缺口桶、不进判决——歧义来自模组的声明形态，不是我们欠的债。
+     * <p>「多候选选不出唯一」{@code INJECT_TARGET_AMBIGUOUS} 也属于这一族：它**进缺口桶**、判决
+     * {@code PARTIALLY_EFFECTIVE}——用户定的非我方问题只有四类，落点定不下来不属于任何一类，
+     * 所以它既不能进分子，也不能算干净 PASS。
      *
      * <p>单独成一家族而不是塞进 {@code INJECT_LAYER_GAPS}：那一栏的语义是「合法 Mixin 语义、我们不承载」，
      * 这三条说的是「我们判不了这一个是哪个」，归因同属我方债，但修的地方与判据都不同。
@@ -118,7 +120,8 @@ class CapabilityGapCodesTest {
     private static final Set<String> SELECTOR_ARBITRATION_GAPS = Set.of(
             "SELECTOR_DESCRIPTOR_UNDECLARED_AT_ARG",
             "SELECTOR_DESCRIPTOR_UNDECLARED_AT_KIND",
-            "INJECT_PLAN_UNRESOLVED_AT_ARBITRATION");
+            "INJECT_PLAN_UNRESOLVED_AT_ARBITRATION",
+            "INJECT_TARGET_AMBIGUOUS");
 
 
     /** 中间产物自证缺口：我们读到的索引与被消费的语义不合（过期索引/指纹不符）。 */

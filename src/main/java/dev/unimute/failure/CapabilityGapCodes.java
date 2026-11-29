@@ -328,7 +328,20 @@ public final class CapabilityGapCodes {
          * 自己的流水线上，一处在模组成员表里），一个码聚合两种证据，报表就再也分不清
          * 「我们欠多少」与「模组歧义多少」。
          */
-        INJECT_PLAN_UNRESOLVED_AT_ARBITRATION;
+        INJECT_PLAN_UNRESOLVED_AT_ARBITRATION,
+        /**
+         * 描述符都已就位、候选都合法，落点仍然定不下来（没有任何一条能被判为唯一）。
+         *
+         * <p>**进缺口桶**，判决 {@code PARTIALLY_EFFECTIVE}。为什么不只记台账：用户定的「非我方问题」只有
+         * 模组冲突、重名、重复、依赖不正常四类，落点定不下来不属于任何一类——它既不能进通过率的分子，
+         * 也不能算干净 PASS，只有缺口桶这一个合法位置。只记台账等于这条歧义在报表里没有任何后果。
+         * 台账负责说「我们做过什么选择」，缺口负责说「这一件没干净跑完」，两件事不能互相顶替。
+         *
+         * <p>与上游那条宽松规则的分工：裸名 + 多候选 + 无描述符时上游取第一条并留痕
+         * （{@code MIXIN_TARGET_FIRST_CANDIDATE_CHOSEN}，列全候选），那条**不产缺口、可以干净 PASS**。
+         * 本码只收那条规则覆盖不到的残渣。
+         */
+        INJECT_TARGET_AMBIGUOUS;
 
         /** 稳定的失败码文本，与枚举名一致。 */
         public String code() {
@@ -391,6 +404,7 @@ public final class CapabilityGapCodes {
             Code.SELECTOR_DESCRIPTOR_UNDECLARED_AT_ARG.code(),
             Code.SELECTOR_DESCRIPTOR_UNDECLARED_AT_KIND.code(),
             Code.INJECT_PLAN_UNRESOLVED_AT_ARBITRATION.code(),
+            Code.INJECT_TARGET_AMBIGUOUS.code(),
             // 枚举里有、按判据不算我方债的码也登记在这里：登记表要与枚举一一对应（稳定性检查不变），
             // 是不是缺口由 NOT_A_CAPABILITY_GAP 排除。这样「存在」与「算不算债」是两个可分别核对的事实。
             Code.MIXIN_TARGET_MEMBER_MALFORMED.code(),

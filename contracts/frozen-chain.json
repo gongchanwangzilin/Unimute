@@ -350,5 +350,15 @@
     "parentCommit" : "0ebd3236eaf88f9cf99830109313bd9d623591f5",
     "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
     "reason" : "CLS-006 归档：新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（独立清单加 MIXIN_TARGET_NOT_ACCESSIBLE：目标成员存在但既非 public/protected 且未被 access widener 放宽，理由须写清 ACCESSIBLE/WIDENED/NOT_ACCESSIBLE 三态；产品侧登记在同一批的 src/main/java/dev/unimute/failure/CapabilityGapCodes.java）。"
+  }, {
+    "seq" : 36,
+    "version" : "1.2.63",
+    "manifestSha256" : "f0fbe4edd616d78cc4847ea7e2566f5d108256569bfc0d186492a7ea133d8289",
+    "anchorSha256" : "beca97148ce73ef22afa825ce397e3ee5a4285d8cae53a64300ab15a4c55103f",
+    "previousEntrySha256" : "b1bca7f5bff7cea164a46db6564bb161e31a36d0a4c96b64c6d7045807dcd94c",
+    "commit" : "bf79585a50e8259506d9bc45f12096f422d7b6c6",
+    "parentCommit" : "7d99f2cd264c26c3eff1b6d23a008045f1d8a396",
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
+    "reason" : "CLS-006 归档：新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（独立清单加 7 个注入层能力缺口码 AT_KIND_UNKNOWN / AT_SHIFT_BY_UNSUPPORTED / AT_ELEMENT_UNSUPPORTED / SLICE_ELEMENT_UNSUPPORTED / SLICE_SPECIFIER_UNSUPPORTED / ELEMENT_UNSUPPORTED / SELECTOR_TARGET_ARRAY_UNSUPPORTED；产品侧登记在同一批的 src/main/java/dev/unimute/failure/CapabilityGapCodes.java）。"
   } ]
 }

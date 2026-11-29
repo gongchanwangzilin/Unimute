@@ -55,6 +55,25 @@ public final class CapabilityGapCodes {
         ENTRYPOINT_ARGUMENT_UNSUPPORTED,
         /** MixinExtras 注入族（WrapOperation / ModifyExpressionValue / ModifyReturnValue / WrapMethod 等）：v1 只做五类原版注解。 */
         MIXIN_INJECTOR_UNSUPPORTED,
+        /**
+         * 注入点种类是合法 Mixin 语义，但不在我们的词表里（{@code CONSTANT}/{@code JUMP}/{@code STORE} 等）。
+         *
+         * <p>以下七个码来自 {@code inject/arg/ArgRefusalCode}，语义都是「模组写的是合法 Mixin 语义，
+         * 我们不承载」。它们必须进能力缺口桶：记成模组缺陷等于把我们的债转嫁给用户。
+         */
+        AT_KIND_UNKNOWN,
+        /** {@code at.shift=BY}：按 N 条指令平移会让注入点越过一条以上指令，骨架只承载 BEFORE/AFTER。 */
+        AT_SHIFT_BY_UNSUPPORTED,
+        /** {@code at} 上的 {@code by}/{@code args}/{@code opcode} 元素：合法语义，骨架未承载。 */
+        AT_ELEMENT_UNSUPPORTED,
+        /** {@code @Slice} 上的 {@code id} 等元素：合法语义，骨架未承载。 */
+        SLICE_ELEMENT_UNSUPPORTED,
+        /** {@code @Slice} 端点的 {@code :ALL} 说明符：端点必须收敛到一条指令，我们不做区间注入。 */
+        SLICE_SPECIFIER_UNSUPPORTED,
+        /** 注解上的 {@code require}/{@code expect}/{@code allow} 元素：合法语义，骨架未承载。 */
+        ELEMENT_UNSUPPORTED,
+        /** 注解的 {@code target} 元素（{@code @Desc} 数组选择器）：骨架未承载。 */
+        SELECTOR_TARGET_ARRAY_UNSUPPORTED,
         /** Access Widener 声明：v1 不消费 {@code .accesswidener}，无法保证访问面与模组预期一致。 */
         ACCESS_WIDENER_UNSUPPORTED,
         /** Mixin 配置的 {@code plugin} 键：第三方 Mixin 插件会在我们的变换流程之外改写注入目标。 */
@@ -116,6 +135,13 @@ public final class CapabilityGapCodes {
             Code.SOURCE_LOADER_UNSUPPORTED.code(),
             Code.ENTRYPOINT_ARGUMENT_UNSUPPORTED.code(),
             Code.MIXIN_INJECTOR_UNSUPPORTED.code(),
+            Code.AT_KIND_UNKNOWN.code(),
+            Code.AT_SHIFT_BY_UNSUPPORTED.code(),
+            Code.AT_ELEMENT_UNSUPPORTED.code(),
+            Code.SLICE_ELEMENT_UNSUPPORTED.code(),
+            Code.SLICE_SPECIFIER_UNSUPPORTED.code(),
+            Code.ELEMENT_UNSUPPORTED.code(),
+            Code.SELECTOR_TARGET_ARRAY_UNSUPPORTED.code(),
             Code.ACCESS_WIDENER_UNSUPPORTED.code(),
             Code.MIXIN_PLUGIN_UNSUPPORTED.code(),
             Code.NESTED_JAR_UNSUPPORTED.code(),

@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "00f64289c259e0dc6295730d20010b449133eca69e6e15ad18c4ba9504fd99d6",
+  "sha256" : "f0fbe4edd616d78cc4847ea7e2566f5d108256569bfc0d186492a7ea133d8289",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "CLS-006 归档：新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（独立清单加 MIXIN_TARGET_NOT_ACCESSIBLE：目标成员存在但既非 public/protected 且未被 access widener 放宽，理由须写清 ACCESSIBLE/WIDENED/NOT_ACCESSIBLE 三态；产品侧登记在同一批的 src/main/java/dev/unimute/failure/CapabilityGapCodes.java）。",
-  "chainVersion" : "1.2.62"
+  "lastChangeReason" : "CLS-006 归档：新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（独立清单加 7 个注入层能力缺口码 AT_KIND_UNKNOWN / AT_SHIFT_BY_UNSUPPORTED / AT_ELEMENT_UNSUPPORTED / SLICE_ELEMENT_UNSUPPORTED / SLICE_SPECIFIER_UNSUPPORTED / ELEMENT_UNSUPPORTED / SELECTOR_TARGET_ARRAY_UNSUPPORTED；产品侧登记在同一批的 src/main/java/dev/unimute/failure/CapabilityGapCodes.java）。",
+  "chainVersion" : "1.2.63"
 }

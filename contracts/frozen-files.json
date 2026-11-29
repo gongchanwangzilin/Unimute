@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.62",
+  "frozenVersion" : "1.2.63",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "CLS-006 归档：新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（独立清单加 MIXIN_TARGET_NOT_ACCESSIBLE：目标成员存在但既非 public/protected 且未被 access widener 放宽，理由须写清 ACCESSIBLE/WIDENED/NOT_ACCESSIBLE 三态；产品侧登记在同一批的 src/main/java/dev/unimute/failure/CapabilityGapCodes.java）。",
+    "reason" : "CLS-006 归档：新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（独立清单加 7 个注入层能力缺口码 AT_KIND_UNKNOWN / AT_SHIFT_BY_UNSUPPORTED / AT_ELEMENT_UNSUPPORTED / SLICE_ELEMENT_UNSUPPORTED / SLICE_SPECIFIER_UNSUPPORTED / ELEMENT_UNSUPPORTED / SELECTOR_TARGET_ARRAY_UNSUPPORTED；产品侧登记在同一批的 src/main/java/dev/unimute/failure/CapabilityGapCodes.java）。",
     "added" : [ ],
-    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（edf3375109adb6b396da96b5899c4820d2685107ad5eb24a290f333739806245 → 6138dd9da253e70025007711437c1401af76255fa87b20203d9b0240774e9fbf）" ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（6138dd9da253e70025007711437c1401af76255fa87b20203d9b0240774e9fbf → a924df2a7aad36fc8c051c9a19aadb870ab1e50898b818951d327d315d940fb5）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -222,6 +222,11 @@
     "reason" : "CLS-006 归档：新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（独立清单加 MIXIN_TARGET_NOT_ACCESSIBLE：目标成员存在但既非 public/protected 且未被 access widener 放宽，理由须写清 ACCESSIBLE/WIDENED/NOT_ACCESSIBLE 三态；产品侧登记在同一批的 src/main/java/dev/unimute/failure/CapabilityGapCodes.java）。",
     "added" : [ ],
     "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（edf3375109adb6b396da96b5899c4820d2685107ad5eb24a290f333739806245 → 6138dd9da253e70025007711437c1401af76255fa87b20203d9b0240774e9fbf）" ],
+    "removed" : [ ]
+  }, {
+    "reason" : "CLS-006 归档：新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（独立清单加 7 个注入层能力缺口码 AT_KIND_UNKNOWN / AT_SHIFT_BY_UNSUPPORTED / AT_ELEMENT_UNSUPPORTED / SLICE_ELEMENT_UNSUPPORTED / SLICE_SPECIFIER_UNSUPPORTED / ELEMENT_UNSUPPORTED / SELECTOR_TARGET_ARRAY_UNSUPPORTED；产品侧登记在同一批的 src/main/java/dev/unimute/failure/CapabilityGapCodes.java）。",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（6138dd9da253e70025007711437c1401af76255fa87b20203d9b0240774e9fbf → a924df2a7aad36fc8c051c9a19aadb870ab1e50898b818951d327d315d940fb5）" ],
     "removed" : [ ]
   } ],
   "testMethods" : {
@@ -653,7 +658,7 @@
     "sha256" : "7a6a96d0390871072582bbc4010b6085b08936df4e87ae6db1a5302174f227ae"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java",
-    "sha256" : "6138dd9da253e70025007711437c1401af76255fa87b20203d9b0240774e9fbf"
+    "sha256" : "a924df2a7aad36fc8c051c9a19aadb870ab1e50898b818951d327d315d940fb5"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapTest.java",
     "sha256" : "858268e62461b5474e1603628bb41c4ac02024b7f5f0555e6932f252d4461661"

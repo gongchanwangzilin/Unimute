@@ -225,6 +225,12 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         this.libraryClasses = new TreeMap<>(libraryClasses);
         this.jarPath = hostJar;
         reportHeldBridgeNames(hostJar);
+        // 装配自证：无条件打印，`files=0` 也打。没有这一行时「AT 读了 0 个文件」与「装配根本没被调用」
+        // 在日志里长得一模一样，而两者的修法完全不同（前者是数据没发出去，后者是接线漏了）。
+        System.out.println(accessTransformers == null
+                ? "access-transformers files=0 classes=0 rules=0 sources=none（本次启动没有装配 AT："
+                        + "所有 AT 声明都不会生效）"
+                : accessTransformers.summary());
     }
 
     /**
@@ -665,7 +671,13 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
             // 对模组类没有语义）。放在写回校验之前，校验器看到的就是最终会进 JVM 的那份字节。
             if (accessTransformers != null && game != null && game.covers(internal)
                     && accessTransformers.covers(internal)) {
-                bytes = accessTransformers.apply(internal, bytes);
+                byte[] widened = accessTransformers.apply(internal, bytes);
+                // 应用自证：装配打印的是「读了什么」，这一行是「真的改了字节」。一条就够——
+                // 每次启动至少一条这样的行，才能把「表装配了」和「表真的命中并改写」分开。
+                if (widened != bytes) {
+                    accessTransformers.reportApplied(internal);
+                }
+                bytes = widened;
             }
             // 写回校验：变换字节与重映射字节都是我们自己写出来的，坏了必须在这里带码拒绝，
             // 而不是等 JVM 在链接期抛一个指不回「谁写坏了」的 VerifyError。

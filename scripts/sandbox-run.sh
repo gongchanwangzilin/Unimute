@@ -27,12 +27,15 @@
 #   --log <file>      日志文件（默认 <sandbox>/out/run-<时间戳>.log）
 #   --no-run          只把命令行打印出来，不启动
 #   --mod-mappings <tiny>  模组字节 mojmap→intermediary 投影表（等价于 UNIMUTE_MOD_MAPPINGS）
+#   --extra-jvm-arg <arg>  追加一个 JVM 参数（可重复；等价于 UNIMUTE_EXTRA_JVM_ARGS，那条按空格拆多个）
 #
 # 环境变量：UNIMUTE_VERSION（默认 1.20.1）、UNIMUTE_MAX_HEAP（默认 2G）、UNIMUTE_METASPACE（默认 512m）、
 #           UNIMUTE_MAPPINGS（intermediary mappings.tiny 路径；不给则接缝按 MAPPINGS_ABSENT 拒绝，这是设计不是缺陷）、
 #           UNIMUTE_ENTRY_JAR（外部入口 jar，等价于 --entry-jar）、
 #           UNIMUTE_MOD_MAPPINGS（模组字节 mojmap→intermediary 投影表；**没有默认值、不猜路径**。不给就不传，
 #           由宿主按 MOD_MAPPINGS_ABSENT 拒绝——拿别的表顶上只会让 Forge 模组的类名错位，而错位发生在运行期）、
+#           UNIMUTE_EXTRA_JVM_ARGS（空格分隔的额外 JVM 参数，逐个 --jvm-arg 追加，例如
+#           "-Dunimute.ui.selftest=mods"；**我们自己不拼 BootMain 命令行**，每个自证开关都走这一条）、
 #           UNIMUTE_REPO_ROOT（产物所在源码树；驱动脚本与产物分处两棵树时必须给，默认本脚本所在的树）
 #
 # 退出码：0 正常结束 / 1 引导链拒绝 / 3 子 JVM 非零退出 / 4 超时仍在跑；2 是本脚本自己的用法与安全检查错误。
@@ -47,6 +50,9 @@ SANDBOX=${HOME}/.capy/work/mc-sandbox
 ENTRY_JAR_OVERRIDE=${UNIMUTE_ENTRY_JAR:-}
 # 模组字节的 mojmap→intermediary 投影表。没有默认值：猜一个路径等于替宿主决定用哪张表。
 MOD_MAPPINGS=${UNIMUTE_MOD_MAPPINGS:-}
+# 额外 JVM 参数：环境变量按空格拆，--extra-jvm-arg 可重复。默认空 ⇒ 命令行一字不变。
+EXTRA_JVM_ARGS=${UNIMUTE_EXTRA_JVM_ARGS:-}
+EXTRA_JVM_ARG_LIST=()
 TIMEOUT=240
 PROBE=0
 LOG=""
@@ -79,6 +85,7 @@ while [ $# -gt 0 ]; do
         --log) LOG=$2; shift 2 ;;
         --entry-jar) ENTRY_JAR_OVERRIDE=$2; shift 2 ;;
         --mod-mappings) MOD_MAPPINGS=$2; shift 2 ;;
+        --extra-jvm-arg) EXTRA_JVM_ARG_LIST+=("$2"); shift 2 ;;
         --no-run) RUN=0; shift ;;
         -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit $USAGE_EXIT ;;
@@ -174,6 +181,35 @@ if [ -n "$MOD_MAPPINGS" ]; then
     echo "MOD_MAPPINGS path=$MOD_MAPPINGS bytes=$(stat -c %s "$MOD_MAPPINGS") sha256=$(sha256sum "$MOD_MAPPINGS" | cut -d' ' -f1)"
 else
     echo "MOD_MAPPINGS absent（未传 --mod-mappings/UNIMUTE_MOD_MAPPINGS：Forge 制品的类名投影没有表，宿主将按 MOD_MAPPINGS_ABSENT 拒绝 Forge 模组）"
+fi
+
+# 额外 JVM 参数的直通道。为什么不许每次去手拼 BootMain 命令行：那等于绕开我们唯一的启动入口，
+# 每加一个自证开关（如 -Dunimute.ui.selftest=mods）都要重来一次，而且手拼的那条命令不会进 recipe、
+# 不会进日志，下次没人知道「这一轮到底带了哪些开关」。
+#
+# 格式错的三种形态一律**启动前就拒**，不许悄悄变成空的 --jvm-arg：
+#   ① 引号：我们按空格拆，不实现 shell 引号；带引号的值会被原样塞进去，java 会把它当成类名的一部分；
+#   ② 连续/首尾空白：那是空项，按空格拆会静默丢掉它——恰恰是「不许吞」的那种；
+#   ③ 不以 - 开头的 token：java 会把第一个非 - 开头的实参当成主类名，游戏根本起不来。
+if [ -n "$EXTRA_JVM_ARGS" ]; then
+    case "$EXTRA_JVM_ARGS" in
+        *'"'*|*"'"*) fail "[EXTRA_JVM_ARGS_INVALID] 值里带引号：$EXTRA_JVM_ARGS（按空格拆，不实现 shell 引号）" ;;
+    esac
+    if [[ "$EXTRA_JVM_ARGS" =~ ^[[:space:]]|[[:space:]]\$|[[:space:]][[:space:]] ]]; then
+        fail "[EXTRA_JVM_ARGS_INVALID] 值里有空项（首/尾或连续空白）：$EXTRA_JVM_ARGS"
+    fi
+    read -r -a _extra_from_env <<< "$EXTRA_JVM_ARGS"
+    EXTRA_JVM_ARG_LIST+=("${_extra_from_env[@]}")
+fi
+for _extra in ${EXTRA_JVM_ARG_LIST[@]+"${EXTRA_JVM_ARG_LIST[@]}"}; do
+    case "$_extra" in
+        -*) ;;
+        *) fail "[EXTRA_JVM_ARGS_INVALID] 这一个不以 - 开头，会被 java 当成主类名：$_extra" ;;
+    esac
+    BOOT_CMD+=(--jvm-arg "$_extra")
+done
+if [ "${#EXTRA_JVM_ARG_LIST[@]}" -gt 0 ]; then
+    echo "EXTRA_JVM_ARGS count=${#EXTRA_JVM_ARG_LIST[@]} args=${EXTRA_JVM_ARG_LIST[*]}"
 fi
 
 if [ -n "${UNIMUTE_SPLASH_DUMP:-}" ]; then

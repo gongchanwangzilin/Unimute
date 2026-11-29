@@ -108,6 +108,23 @@ public final class HostUnjoinedExposureMain {
                 .append('\n');
         out.append("references.unattributed.distinct=").append(unattributed).append('\n');
         out.append("projection.unjoined=").append(projection.unjoinedCount()).append('\n');
+        Map<String, Integer> histogram = new TreeMap<>(projection.unjoinedDescriptorHistogram());
+        List<Map.Entry<String, Integer>> topDescriptors = new ArrayList<>(histogram.entrySet());
+        topDescriptors.sort((left, right) -> right.getValue().compareTo(left.getValue()));
+        out.append("projection.unjoined.voidNoArg=")
+                .append(histogram.getOrDefault("()V", 0))
+                .append('\n');
+        int shown = 0;
+        for (Map.Entry<String, Integer> entry : topDescriptors) {
+            if (shown++ >= 10) {
+                break;
+            }
+            out.append("  unjoined.descriptor=")
+                    .append(entry.getKey())
+                    .append(" = ")
+                    .append(entry.getValue())
+                    .append('\n');
+        }
         for (Map.Entry<String, TreeSet<String>> entry : byReason.entrySet()) {
             out.append("exposure.").append(entry.getKey()).append('=').append(entry.getValue().size()).append('\n');
         }

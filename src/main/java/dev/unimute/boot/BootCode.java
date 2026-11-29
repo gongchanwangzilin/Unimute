@@ -74,12 +74,6 @@ public enum BootCode {
     /** 游戏目录下的 {@code mods} 存在但列不出来：拿不到模组清单就不能假装「零模组」。 */
     MODS_DIRECTORY_UNREADABLE,
 
-    /**
-     * 引导链自身没预料到的失败：不是某个制品的问题，也不是条款拒绝，而是我们这一层漏了形态。
-     * 这一类必须留全栈（见 {@link dev.unimute.boot.ui.BootFailure}），否则下一次没人查得出来。
-     */
-    BOOT_ENTRY_DEFECT,
-
     /** 命令行用法错误：缺选项、不认识的选项、不认识的子命令。 */
     USAGE;
 

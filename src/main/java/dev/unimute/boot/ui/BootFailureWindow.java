@@ -3,15 +3,18 @@ package dev.unimute.boot.ui;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Font;
+import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.GraphicsEnvironment;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.awt.event.WindowAdapter;
-import java.awt.event.WindowEvent;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -21,7 +24,6 @@ import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTextArea;
-import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 
 /**
@@ -32,32 +34,36 @@ import javax.swing.SwingUtilities;
  * 那时根本画不出来。AWT 由 JVM 自带、不依赖任何本地库，是这一栏唯一能保证「一定画得出来」的画布。
  * 真正进了游戏之后的崩溃页归宿主那一栏，这一页只负责画不到那一步的终局。
  *
- * <p><b>这一页不替用户做决定</b>：窗口只是把已有的事实摆出来，用户点「关闭」之后进程按<b>原来的退出码</b>
- * 退出——退出码语义、stdout 上的判决行都由 {@link BootFailure} 与入口那一层保持原样，界面不参与判定。
+ * <p><b>文字一个字都不许被裁掉</b>：这一页存在的唯一目的是让人读到「哪一步、什么码、什么证据」。
+ * 长消息被截尾，读者拿到的就只是「有个窗口」，与没有窗口只差程度。所以每个文字块按固定宽度换行、
+ * 高度按换行后的行数算满（{@link #wrapped}），并且把「实际几行 / 可见几行 / 是否放得下」抄进证据
+ * （{@link #DUMP_PROPERTY}）——被裁掉这件事从此是可判定的，不靠眼睛。
  *
- * <p>两个模式：默认等用户关；设了 {@value BootFailure#HOLD_PROPERTY} 就自动关（脚本跑证据用）。
- * 无头环境不画——证据已经在盘上，画不出来不是缺陷，是这台机器没有屏幕。
+ * <p><b>这一页不替用户做决定</b>：窗口只是把已有的事实摆出来，用户点「关闭」之后进程按<b>原来的退出码</b>
+ * 退出——退出码语义、stdout 上的判决行都由入口那一层保持原样，界面不参与判定。
  */
 public final class BootFailureWindow {
+
+    /**
+     * 证据开关：设了就按真实界面代码画一帧到该目录，并把控件里的字与几何抄成
+     * {@code failure-page.txt}（含每个文字块的 {@code lines} / {@code visibleRows} / {@code fits}）。
+     *
+     * <p>为什么要它：验收机器抓到的像素可能不可靠（本机 {@code PrintWindow} 只拿得到与桌面合成有关的
+     * 那一份），而「字有没有被裁掉」必须能判。抄下控件里的字与它占的几何，这件事就从「看着像」变成可 diff。
+     */
+    public static final String DUMP_PROPERTY = "unimute.failure.dump";
+
+    /** 文字块的固定宽度：宽了换行，绝不在右边切掉。 */
+    private static final int TEXT_WIDTH = 720;
+
+    /** 页面宽度：文字块 + 左右留白。 */
+    private static final int PAGE_WIDTH = TEXT_WIDTH + 48;
 
     /** 判定界面上能不能画中文的探针串：覆盖本页用到的字。 */
     private static final String CJK_PROBE = "启动失败加载器崩溃关闭崩溃文件报告首帧未写出模组宿主";
 
-    /**
-     * 证据开关：设了就按真实界面代码画一帧到该目录，并把控件里的字抄成 {@code failure-page.txt}。
-     *
-     * <p>为什么要它：这一页是给眼睛看的，而验收机器可能没有合适的窗口抓取手段（本机实测
-     * {@code PrintWindow} 只能拿到一帧与桌面合成有关的像素）。抄下控件里的字，等于把「用户到底会看到什么」
-     * 变成可以 diff 的东西——一条结论、首帧、两个路径、一个按钮，缺哪个都读得出来。
-     */
-    public static final String DUMP_PROPERTY = "unimute.failure.dump";
-
-    /** 页面宽度：够放一行结论与两个完整路径（路径可横向滚动）。 */
-    private static final int PAGE_WIDTH = 760;
-
-    /** 首帧区域的可见高度（像素）：三行。 */
-    private static final int FRAME_HEIGHT = 74;
-
+    private static final Color SHELL = new Color(0x1E1E1E);
+    private static final Color FIELD = new Color(0x252526);
     private static final Color BRAND = new Color(0xE6E6E6);
     private static final Color MUTED = new Color(0xB0B0B0);
     private static final Color ALARM = new Color(0xFF8A80);
@@ -103,14 +109,14 @@ public final class BootFailureWindow {
     private static void present(BootFailure.Page page, CountDownLatch closed) {
         Font font = BootProgress.pickFont();
         SplashText text = SplashText.forGlyphs(font.canDisplayUpTo(CJK_PROBE) == -1);
+        Map<String, JTextArea> blocks = new LinkedHashMap<>();
 
         JFrame frame = new JFrame(text.get("title"));
         frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
         frame.setAlwaysOnTop(true);
-        JPanel content = panel(page, text, font, frame, closed);
+        JPanel content = panel(page, text, font, frame, closed, blocks);
         frame.setContentPane(content);
         frame.pack();
-        dump(page, content, text);
         frame.setMinimumSize(new Dimension(PAGE_WIDTH, frame.getHeight()));
         frame.setLocationRelativeTo(null);
         frame.addWindowListener(new WindowAdapter() {
@@ -122,6 +128,8 @@ public final class BootFailureWindow {
         frame.setVisible(true);
         frame.toFront();
 
+        dump(page, content, text, blocks);
+
         long hold = holdMillis();
         if (hold > 0) {
             javax.swing.Timer autoClose = new javax.swing.Timer(
@@ -131,41 +139,42 @@ public final class BootFailureWindow {
         }
     }
 
-    private static JPanel panel(BootFailure.Page page, SplashText text, Font font,
-                                JFrame frame, CountDownLatch closed) {
+    private static JPanel panel(BootFailure.Page page, SplashText text, Font font, JFrame frame,
+                                CountDownLatch closed, Map<String, JTextArea> blocks) {
         JPanel root = new JPanel();
         root.setLayout(new BoxLayout(root, BoxLayout.Y_AXIS));
-        root.setBackground(new Color(0x1E1E1E));
+        root.setBackground(SHELL);
         root.setBorder(BorderFactory.createEmptyBorder(20, 24, 18, 24));
 
-        JLabel brand = new JLabel(text.get("title"));
-        brand.setFont(font.deriveFont(Font.BOLD, 18f));
-        brand.setForeground(BRAND);
-        JLabel subtitle = new JLabel(text.get("failureTitle"));
-        subtitle.setFont(font.deriveFont(Font.PLAIN, 13f));
-        subtitle.setForeground(MUTED);
-        root.add(row(brand, subtitle));
+        JLabel brand = label(text.get("title"), font.deriveFont(Font.BOLD, 18f), BRAND);
+        JLabel subtitle = label(text.get("failureTitle"), font.deriveFont(Font.PLAIN, 13f), MUTED);
+        JPanel header = new JPanel();
+        header.setLayout(new BoxLayout(header, BoxLayout.X_AXIS));
+        header.setBackground(SHELL);
+        header.add(brand);
+        header.add(Box.createHorizontalStrut(10));
+        header.add(subtitle);
+        header.add(Box.createHorizontalGlue());
+        root.add(header);
         root.add(Box.createVerticalStrut(14));
 
-        JTextArea conclusion = area(page.conclusion(), font.deriveFont(Font.BOLD, 14f), ALARM, 3);
-        conclusion.setName("unimute-conclusion");
-        root.add(conclusion);
+        root.add(field(blocks, "conclusion", page.conclusion(), font.deriveFont(Font.BOLD, 14f), ALARM, true));
         root.add(Box.createVerticalStrut(12));
-
-        JLabel frameLabel = label(text.get("firstFrame"), font.deriveFont(Font.PLAIN, 12f), MUTED);
-        root.add(frameLabel);
+        root.add(label(text.get("firstFrame"), font.deriveFont(Font.PLAIN, 12f), MUTED));
         root.add(Box.createVerticalStrut(4));
-        JTextArea firstFrame = area(page.firstFrame(), new Font(Font.MONOSPACED, Font.PLAIN, 12),
-                BRAND, 4);
-        firstFrame.setMinimumSize(new Dimension(PAGE_WIDTH - 48, FRAME_HEIGHT));
-        firstFrame.setMaximumSize(new Dimension(Integer.MAX_VALUE, FRAME_HEIGHT));
-        firstFrame.setName("unimute-first-frame");
-        root.add(firstFrame);
+        root.add(field(blocks, "firstFrame", page.firstFrame(),
+                new Font(Font.MONOSPACED, Font.PLAIN, 12), BRAND, false));
         root.add(Box.createVerticalStrut(14));
 
-        root.add(pathRow(text.get("crashFile"), page.evidence().crash(), text, font));
-        root.add(Box.createVerticalStrut(6));
-        root.add(pathRow(text.get("reportFile"), page.evidence().report(), text, font));
+        root.add(label(text.get("crashFile"), font.deriveFont(Font.PLAIN, 12f), MUTED));
+        root.add(Box.createVerticalStrut(4));
+        root.add(field(blocks, "crashFile", valueOf(page.evidence().crash(), text),
+                new Font(Font.MONOSPACED, Font.PLAIN, 12), BRAND, false));
+        root.add(Box.createVerticalStrut(8));
+        root.add(label(text.get("reportFile"), font.deriveFont(Font.PLAIN, 12f), MUTED));
+        root.add(Box.createVerticalStrut(4));
+        root.add(field(blocks, "reportFile", valueOf(page.evidence().report(), text),
+                new Font(Font.MONOSPACED, Font.PLAIN, 12), BRAND, false));
         root.add(Box.createVerticalStrut(18));
 
         JButton close = new JButton(text.get("close"));
@@ -173,45 +182,68 @@ public final class BootFailureWindow {
         close.addActionListener(pressed -> dismiss(frame, closed));
         JPanel buttons = new JPanel();
         buttons.setLayout(new BoxLayout(buttons, BoxLayout.X_AXIS));
-        buttons.setBackground(new Color(0x1E1E1E));
+        buttons.setBackground(SHELL);
         buttons.add(Box.createHorizontalGlue());
         buttons.add(close);
         root.add(buttons);
         return root;
     }
 
-    private static JPanel row(JLabel first, JLabel second) {
-        JPanel row = new JPanel();
-        row.setLayout(new BoxLayout(row, BoxLayout.X_AXIS));
-        row.setBackground(new Color(0x1E1E1E));
-        row.add(first);
-        row.add(Box.createHorizontalStrut(10));
-        row.add(second);
-        row.add(Box.createHorizontalGlue());
-        return row;
+    /**
+     * 一个文字块：固定宽度、按内容换行、高度按行数算满。
+     *
+     * <p>高度不是猜的：先把宽度定下来，再问一次「按这个宽度排下来要多高」，然后把最大、最小、首选三处
+     * 都钉成同一个值。少钉一处，{@code BoxLayout} 就会把它压回一行——那正是「右边被切掉」的来源。
+     */
+    private static JTextArea field(Map<String, JTextArea> blocks, String name, String value, Font font,
+                                   Color color, boolean wrapWords) {
+        JTextArea area = new JTextArea(value);
+        area.setName("unimute-" + name);
+        area.setEditable(false);
+        area.setLineWrap(true);
+        area.setWrapStyleWord(wrapWords);
+        area.setFont(font);
+        area.setForeground(color);
+        area.setBackground(FIELD);
+        area.setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
+        Dimension fixed = new Dimension(TEXT_WIDTH, wrappedHeight(area));
+        area.setPreferredSize(fixed);
+        area.setMinimumSize(fixed);
+        area.setMaximumSize(fixed);
+        blocks.put(name, area);
+        return area;
     }
 
     /**
-     * 一个路径一行：路径本身可选中可复制（用户要把它发给别人），写失败的那一格显示原因而不是空白。
+     * 按固定宽度排下来，这个文字块要多高。
+     *
+     * <p><b>不能用 {@code getLineCount()}</b>：它数的是文档里的换行符个数（逻辑行），一段没有换行符的长消息
+     * 算出来是 1 行——高度只有一行高，文字却在控件里折成好几行，右边与下面一起消失。
+     * 真实高度只能问排版视图（{@link javax.swing.text.View#getPreferredSpan}）。
      */
-    private static JPanel pathRow(String label, BootFailure.Written written, SplashText text, Font font) {
-        JPanel row = new JPanel();
-        row.setLayout(new BoxLayout(row, BoxLayout.X_AXIS));
-        row.setBackground(new Color(0x1E1E1E));
-        JLabel name = label(label, font.deriveFont(Font.PLAIN, 12f), MUTED);
-        name.setPreferredSize(new Dimension(72, 20));
-        JTextField value = new JTextField(written.file().map(Path::toString)
-                .orElse(text.get("unwritten") + " · " + written.note()));
-        value.setEditable(false);
-        value.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 0));
-        value.setBackground(new Color(0x1E1E1E));
-        value.setForeground(written.file().isPresent() ? BRAND : ALARM);
-        value.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
-        value.setToolTipText(written.note().isEmpty() ? value.getText() : written.note());
-        value.setMaximumSize(new Dimension(Integer.MAX_VALUE, 22));
-        row.add(name);
-        row.add(value);
-        return row;
+    private static int wrappedHeight(JTextArea area) {
+        int needed = (int) Math.ceil(viewHeight(area));
+        int rowHeight = area.getFontMetrics(area.getFont()).getHeight();
+        int padding = area.getInsets().top + area.getInsets().bottom;
+        return Math.max(rowHeight, needed) + padding + 4;
+    }
+
+    /**
+     * 排版视图给出的真实高度（折行之后）。
+     *
+     * <p>关键在 {@code root.setSize(TEXT_WIDTH, …)}：视图的高度取决于它被安排到的宽度，而
+     * {@code area.setSize(...)} 只改组件尺寸、不改视图的分配，量出来还是「一行高」。
+     */
+    private static float viewHeight(JTextArea area) {
+        javax.swing.text.View root = area.getUI().getRootView(area);
+        root.setSize(TEXT_WIDTH, Integer.MAX_VALUE);
+        return root.getPreferredSpan(javax.swing.text.View.Y_AXIS);
+    }
+
+    /** 路径块的内容：写成了就是路径本身，没写成就是「未写出 + 原因」。 */
+    private static String valueOf(BootFailure.Written written, SplashText text) {
+        return written.file().map(Path::toString)
+                .orElse(text.get("unwritten") + " · " + written.note());
     }
 
     private static JLabel label(String value, Font font, Color color) {
@@ -221,19 +253,6 @@ public final class BootFailureWindow {
         return label;
     }
 
-    /** 只读文本区：自动换行、可选中、不抢焦点背景。 */
-    private static JTextArea area(String value, Font font, Color color, int rows) {
-        JTextArea area = new JTextArea(value, rows, 40);
-        area.setEditable(false);
-        area.setLineWrap(true);
-        area.setWrapStyleWord(true);
-        area.setFont(font);
-        area.setForeground(color);
-        area.setBackground(new Color(0x252526));
-        area.setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
-        return area;
-    }
-
     /** 关页：先关窗再放行主线程——顺序反了，用户会看到窗口在进程退出前闪一下。 */
     private static void dismiss(JFrame frame, CountDownLatch closed) {
         frame.dispose();
@@ -241,21 +260,22 @@ public final class BootFailureWindow {
     }
 
     /**
-     * 证据：控件里的字抄成 {@code failure-page.txt}，面板画成 {@code failure-page.png}。
+     * 证据：控件里的字与几何抄成 {@code failure-page.txt}，面板画成 {@code failure-page.png}。
      *
-     * <p>只在设了 {@value #DUMP_PROPERTY} 时执行；写不成是缺陷，不是可忽略的小事，所以原因打到 stdout。
+     * <p>{@code fits=false} 就是「这一块被裁掉了」——验收脚本按它判，不靠人眼。
      */
-    private static void dump(BootFailure.Page page, JPanel content, SplashText text) {
+    private static void dump(BootFailure.Page page, JPanel content, SplashText text,
+                             Map<String, JTextArea> blocks) {
         String configured = System.getProperty(DUMP_PROPERTY, "");
         if (configured.isBlank()) {
             return;
         }
-        java.nio.file.Path directory = java.nio.file.Path.of(configured);
+        Path directory = Path.of(configured);
         try {
             Files.createDirectories(directory);
-            java.nio.file.Path textFile = directory.resolve("failure-page.txt");
-            Files.writeString(textFile, mirror(page, text), StandardCharsets.UTF_8);
-            java.nio.file.Path imageFile = directory.resolve("failure-page.png");
+            Path textFile = directory.resolve("failure-page.txt");
+            Files.writeString(textFile, mirror(page, text, blocks), StandardCharsets.UTF_8);
+            Path imageFile = directory.resolve("failure-page.png");
             BufferedImage image = new BufferedImage(
                     Math.max(1, content.getWidth()), Math.max(1, content.getHeight()),
                     BufferedImage.TYPE_INT_RGB);
@@ -269,21 +289,36 @@ public final class BootFailureWindow {
         }
     }
 
-    /** 页面上的字，一行一条：结论、首帧、崩溃文件、报告、按钮。 */
-    private static String mirror(BootFailure.Page page, SplashText text) {
+    /** 页面上的字，一行一条；随后是每个文字块的几何与「放不放得下」。 */
+    private static String mirror(BootFailure.Page page, SplashText text, Map<String, JTextArea> blocks) {
         String newline = Character.toString(10);
-        return "title: " + text.get("title") + newline
-                + "heading: " + text.get("failureTitle") + newline
-                + "conclusion: " + page.conclusion() + newline
-                + "firstFrameLabel: " + text.get("firstFrame") + newline
-                + "firstFrame: " + page.firstFrame() + newline
-                + "crashFileLabel: " + text.get("crashFile") + newline
-                + "crashFile: " + page.evidence().crash().file().map(Path::toString)
-                        .orElse(text.get("unwritten") + " · " + page.evidence().crash().note()) + newline
-                + "reportLabel: " + text.get("reportFile") + newline
-                + "report: " + page.evidence().report().file().map(Path::toString)
-                        .orElse(text.get("unwritten") + " · " + page.evidence().report().note()) + newline
-                + "button: " + text.get("close") + newline;
+        StringBuilder mirror = new StringBuilder();
+        mirror.append("title: ").append(text.get("title")).append(newline);
+        mirror.append("heading: ").append(text.get("failureTitle")).append(newline);
+        mirror.append("conclusion: ").append(page.conclusion()).append(newline);
+        mirror.append("firstFrameLabel: ").append(text.get("firstFrame")).append(newline);
+        mirror.append("firstFrame: ").append(page.firstFrame()).append(newline);
+        mirror.append("crashFileLabel: ").append(text.get("crashFile")).append(newline);
+        mirror.append("crashFile: ").append(valueOf(page.evidence().crash(), text)).append(newline);
+        mirror.append("reportLabel: ").append(text.get("reportFile")).append(newline);
+        mirror.append("report: ").append(valueOf(page.evidence().report(), text)).append(newline);
+        mirror.append("button: ").append(text.get("close")).append(newline);
+        for (Map.Entry<String, JTextArea> block : blocks.entrySet()) {
+            JTextArea area = block.getValue();
+            int rowHeight = Math.max(1, area.getFontMetrics(area.getFont()).getHeight());
+            int padding = area.getInsets().top + area.getInsets().bottom;
+            int available = area.getHeight() - padding;
+            int needed = (int) Math.ceil(viewHeight(area));
+            mirror.append("block ").append(block.getKey())
+                    .append(" chars=").append(area.getText().length())
+                    .append(" rows=").append((needed + rowHeight - 1) / rowHeight)
+                    .append(" visibleRows=").append(Math.max(1, available / rowHeight))
+                    .append(" neededPx=").append(needed)
+                    .append(" availablePx=").append(available)
+                    .append(" fits=").append(needed <= available + 1)
+                    .append(newline);
+        }
+        return mirror.toString();
     }
 
     /** 自动关页的时长；读不懂就照旧等用户，并把「读不懂」打出来。 */

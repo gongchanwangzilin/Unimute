@@ -93,8 +93,8 @@ public final class UnimuteEntry {
                     Optional.empty()));
             return;
         } catch (RuntimeException | LinkageError broken) {
-            System.exit(refuse(gameDirectory, BootFailure.Kind.CRASHED,
-                    BootCode.BOOT_ENTRY_DEFECT.text(), String.valueOf(broken), broken, Optional.empty()));
+            System.exit(refuse(gameDirectory, BootFailure.Kind.CRASHED, BootFailure.codeOf(broken),
+                    BootFailure.detailOf(broken, "gameDir=" + gameDirectory), broken, Optional.empty()));
             return;
         }
         int exit;
@@ -210,8 +210,8 @@ public final class UnimuteEntry {
             return refuse(gameDirectory, BootFailure.Kind.REFUSED, BootCode.LIBRARY_JAR_UNUSABLE.text(),
                     String.valueOf(unreadable), unreadable, Optional.of(progress));
         } catch (RuntimeException | LinkageError broken) {
-            return refuse(gameDirectory, BootFailure.Kind.CRASHED, HostLauncher.HOST_LOADER_UNRESOLVED,
-                    "接缝之外的失败: " + broken, broken, Optional.of(progress));
+            return refuse(gameDirectory, BootFailure.Kind.CRASHED, BootFailure.codeOf(broken),
+                    BootFailure.detailOf(broken, request.describe()), broken, Optional.of(progress));
         }
     }
 

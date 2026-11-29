@@ -114,9 +114,23 @@ public final class BootFailure {
     public static Page page(Kind kind, String code, String detail, Throwable original, Path gameDirectory) {
         SplashText text = screenText();
         return new Page(
-                SplashTerminal.failureLine(text.get(kind.textKey()), code, detail),
+                conclusion(text, kind, code, detail),
                 firstFrame(original, detail),
                 write(gameDirectory, code, detail, original));
+    }
+
+    /**
+     * 结论一行：措辞 + 码 + <b>完整</b>理由，一个字都不截。
+     *
+     * <p>启动窗口上那一行是「三秒内能读完」的摘要（{@link SplashTerminal#failureLine} 会截到 160 字），
+     * 失败页不一样：它是用户唯一能读到原因的地方，页面上按宽度换行，长的也放得下。
+     * 在这里截尾，等于把「哪个路径、哪个输入」这个唯一有用的信息删掉。
+     */
+    static String conclusion(SplashText text, Kind kind, String code, String detail) {
+        String flattened = detail == null ? "" : detail.replace('\n', ' ').replace('\r', ' ').strip();
+        return flattened.isEmpty()
+                ? text.get(kind.textKey()) + " " + code
+                : text.get(kind.textKey()) + " " + code + " · " + flattened;
     }
 
     /** 这一屏该用哪张文案表：字形探测与启动窗口同一条判据，无头模式用英文表（控制台可能是 GBK）。 */
@@ -126,6 +140,35 @@ public final class BootFailure {
         }
         Font font = BootProgress.pickFont();
         return SplashText.forGlyphs(font.canDisplayUpTo(CJK_PROBE) == -1);
+    }
+
+    /**
+     * 接缝之外的失败落哪个码——<b>三件事不许合并成一个码</b>（XKX-18 归因）。
+     *
+     * <p>玩家看到的东西完全不同，所以分类必须先于措辞：
+     * <ul>
+     *   <li><b>输入坏</b>（路径读不到、jar 读不出）：由 {@code BootRefusal} / {@code LaunchRefused} 自己带码上来，
+     *       这句话只说「你给的东西有问题」，用户能修；</li>
+     *   <li><b>我们自己的前提坏了</b>（{@code Objects.requireNonNull} 被递了 null、状态机走到不可能的状态）：
+     *       那是 {@code INTERNAL_DEFECT}——我们自己的缺陷，要请用户把报告交给我们；</li>
+     *   <li><b>宿主类加载器建不起来</b>（{@code LinkageError} 一类，字节读不出、类定义失败）：
+     *       {@code HOST_LOADER_UNRESOLVED}。</li>
+     * </ul>
+     *
+     * <p>实测踩过：{@code IntermediaryNames.load} 里的 {@code requireNonNull(…, "tiny")} 被递了 null，
+     * 窗口上写的是「加载器崩溃 HOST_LOADER_UNRESOLVED」——成因其实是我们自己的前提被破坏，
+     * 按那个说法去查会一直查错方向。
+     */
+    public static String codeOf(Throwable broken) {
+        return broken instanceof LinkageError
+                ? dev.unimute.host.HostLauncher.HOST_LOADER_UNRESOLVED
+                : dev.unimute.failure.CrashDiagnostic.CODE;
+    }
+
+    /** 与 {@link #codeOf} 配套的一行：说清是「谁的」问题，并把当时的输入贴出来。 */
+    public static String detailOf(Throwable broken, String context) {
+        return (broken instanceof LinkageError ? "宿主加载器相关失败: " : "我们自己的前提被破坏: ")
+                + broken + " · " + context;
     }
 
     /** 两个文件各自去写；任何一个写不成，原因进 {@link Written#note()} 并打到 stdout。 */

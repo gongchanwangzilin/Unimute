@@ -74,8 +74,9 @@ class BootFailureTest {
     }
 
     @Test
-    void conclusionStaysOnOneLineAndKeepsTheCode(@TempDir Path gameDirectory) {
-        String detail = "第一行\n第二行\r\n第三行" + "很长的证据".repeat(80);
+    void conclusionStaysOnOneLineAndKeepsTheWholeReason(@TempDir Path gameDirectory) {
+        String last = "最后一句也必须看得到";
+        String detail = "第一行\n第二行\r\n第三行" + "很长的证据".repeat(80) + last;
 
         String conclusion = BootFailure.page(BootFailure.Kind.REFUSED, "HOST_JAR_UNRESOLVED", detail, null,
                 gameDirectory).conclusion();
@@ -83,7 +84,7 @@ class BootFailureTest {
         assertFalse(conclusion.contains("\n"), conclusion);
         assertFalse(conclusion.contains("\r"), conclusion);
         assertTrue(conclusion.contains("HOST_JAR_UNRESOLVED"), conclusion);
-        assertTrue(conclusion.length() < 260, "结论一行装不下: " + conclusion.length());
+        assertTrue(conclusion.endsWith(last), "结论把理由截掉了: " + conclusion);
     }
 
     @Test
@@ -102,6 +103,17 @@ class BootFailureTest {
 
         assertTrue(frame.contains("VerifyError"), frame);
         assertFalse(frame.contains("第四行证据"), "超过三行的部分不该出现在首帧里: " + frame);
+    }
+
+    @Test
+    void theThreeFailureShapesDoNotCollapseIntoOneCode() {
+        assertEquals(dev.unimute.failure.CrashDiagnostic.CODE, BootFailure.codeOf(new NullPointerException("tiny")));
+        assertEquals(dev.unimute.failure.CrashDiagnostic.CODE,
+                BootFailure.codeOf(new IllegalStateException("状态机走到不可能的状态")));
+        assertEquals(dev.unimute.host.HostLauncher.HOST_LOADER_UNRESOLVED,
+                BootFailure.codeOf(new NoClassDefFoundError("org/objectweb/asm/ClassReader")));
+        assertTrue(BootFailure.detailOf(new NullPointerException("tiny"), "hostJar=legacy.jar")
+                .contains("我们自己的前提被破坏"), "成因要被说出来");
     }
 
     @Test

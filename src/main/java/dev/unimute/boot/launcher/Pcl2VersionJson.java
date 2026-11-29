@@ -77,6 +77,17 @@ public final class Pcl2VersionJson {
     private static final List<String> MODULE_SWITCHES = List.of(
             "-p", "--module-path", "--add-modules", "--limit-modules");
 
+    /**
+     * 所有「开关 + 紧跟一个值」的参数：删值必须连开关一起删。
+     *
+     * <p>实测踩过一次：只按值里的 loader 名字删，于是 {@code --add-opens java.base/java.util.jar=cpw.mods.securejarhandler}
+     * 的值被删掉、开关留在原地——**留下的是一个没有参数的 {@code --add-opens}，JVM 直接拒绝启动**，
+     * 报错说「requires modules to be opened」，看起来跟我们毫无关系。开关与值是同一个参数，必须成对处理。
+     */
+    private static final List<String> VALUE_SWITCHES = List.of(
+            "-p", "--module-path", "--add-modules", "--limit-modules",
+            "--add-opens", "--add-exports", "--add-reads", "--patch-module");
+
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     /** 缩进用两个空格、换行固定 {@code \n}：同一份输入在 Windows 与 Linux 上落出同一串字节。 */
@@ -344,22 +355,25 @@ public final class Pcl2VersionJson {
      */
     private static void stripLoaderModulePath(ArrayNode jvm) {
         ArrayNode kept = MAPPER.createArrayNode();
-        boolean skipValue = false;
-        for (JsonNode argument : jvm) {
+        int index = 0;
+        while (index < jvm.size()) {
+            JsonNode argument = jvm.get(index);
             String text = argumentText(argument);
-            if (skipValue && !text.startsWith("-")) {
-                skipValue = false;
+            if (VALUE_SWITCHES.contains(text) && index + 1 < jvm.size()) {
+                JsonNode value = jvm.get(index + 1);
+                String valueText = argumentText(value);
+                boolean drop = MODULE_SWITCHES.contains(text) || namesLoader(valueText);
+                if (!drop) {
+                    kept.add(argument);
+                    kept.add(value);
+                }
+                index += 2;
                 continue;
             }
-            skipValue = false;
-            if (MODULE_SWITCHES.contains(text)) {
-                skipValue = true;
-                continue;
+            if (!namesLoader(text)) {
+                kept.add(argument);
             }
-            if (namesLoader(text)) {
-                continue;
-            }
-            kept.add(argument);
+            index += 1;
         }
         jvm.removeAll();
         for (JsonNode argument : kept) {

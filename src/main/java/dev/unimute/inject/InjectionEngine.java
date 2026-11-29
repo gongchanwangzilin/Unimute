@@ -18,6 +18,7 @@ import dev.unimute.inject.injectAt.TransformRejection;
 import dev.unimute.inject.injectAt.TransformRejectionCode;
 import dev.unimute.inject.injectAt.TransformResult;
 import dev.unimute.inject.arg.ArgTransform;
+import dev.unimute.inject.gen.GeneratedMemberTransform;
 import dev.unimute.inject.overwrite.OverwriteTransform;
 import dev.unimute.inject.redirect.RedirectTransform;
 import java.nio.charset.StandardCharsets;
@@ -80,7 +81,8 @@ public final class InjectionEngine {
     private final ArgInjectionParser argParser = new ArgInjectionParser();
     private final ArgPointResolver argResolver = new ArgPointResolver();
     private final InjectionPlanParser injectParser = new InjectionPlanParser(
-            List.of(new InjectParser(), new RedirectParser(), new OverwriteParser()),
+            List.of(new InjectParser(), new RedirectParser(), new OverwriteParser(),
+                    new AccessorParser(), new InvokerParser()),
             Set.of("Lorg/spongepowered/asm/mixin/injection/ModifyArg;",
                     "Lorg/spongepowered/asm/mixin/injection/ModifyArgs;",
                     "Lorg/spongepowered/asm/mixin/injection/ModifyVariable;"));
@@ -607,6 +609,12 @@ public final class InjectionEngine {
         Map<String, List<InjectionPlan>> relocated = new TreeMap<>();
         for (Map.Entry<String, List<InjectionPlan>> entry : injectPlansByClass.entrySet()) {
             for (InjectionPlan plan : entry.getValue()) {
+                if (plan.kind() == InjectionKind.ACCESSOR || plan.kind() == InjectionKind.INVOKER) {
+                    // 生成式成员不按「成员的真实声明者」搬家：桥方法必须落在 @Mixin 声明的那个目标类上，
+                    // 而它的目标字段/方法只在该类自己的成员表里找（与上游 AccessorInfo.locate 一致）。
+                    relocated.computeIfAbsent(entry.getKey(), unused -> new ArrayList<>()).add(plan);
+                    continue;
+                }
                 HostMembers.Lookup lookup = members.declaringClass(entry.getKey(), plan.targetSelector());
                 if (lookup instanceof HostMembers.Lookup.Found found) {
                     HostMembers.Lookup override = members.isInterface(found.declaredBy())
@@ -808,6 +816,11 @@ public final class InjectionEngine {
             List<InjectionPlan> mergeable = new ArrayList<>();
             Set<String> keptOut = new TreeSet<>();
             for (InjectionPlan plan : entry.getValue()) {
+                if (plan.kind() == InjectionKind.ACCESSOR || plan.kind() == InjectionKind.INVOKER) {
+                    // 生成式成员的处理器通常就是接口里的抽象声明：它不该被合入宿主（合进去等于多一个
+                    // 没有方法体的方法），方法体由 GeneratedMemberTransform 按上游生成。
+                    continue;
+                }
                 boolean overwrite = plan.kind() == InjectionKind.OVERWRITE;
                 if (handlers.find(entry.getKey(), plan.handler()).isPresent()) {
                     mergeable.add(plan);
@@ -846,6 +859,7 @@ public final class InjectionEngine {
                 ? handlers
                 : new MergedHandlerLookup(handlers, mergedHandlers);
         Set<String> replacedMembers = new TreeSet<>();
+        Map<String, String> generatedMembers = new TreeMap<>();
         for (InjectionPlan plan : ordered) {
             String[] mergeFailure = mergeFailures.get(plan);
             if (mergeFailure != null) {
@@ -876,6 +890,25 @@ public final class InjectionEngine {
                     current = transformed.bytes();
                     appliedPlans++;
                 }
+                continue;
+            }
+            if (plan.kind() == InjectionKind.ACCESSOR || plan.kind() == InjectionKind.INVOKER) {
+                GeneratedMemberTransform.Result generated = GeneratedMemberTransform.apply(
+                        current, plan, mixinBytes.get(plan.sourceRef().mixinClass()), generatedMembers);
+                if (generated.skipped()) {
+                    ledger.add(skipped(plan, LedgerCodes.GENERATED_MEMBER_SKIPPED, generated.detail()));
+                    continue;
+                }
+                if (!generated.applied()) {
+                    ledger.add(refused(plan, generated.code(), generated.detail()));
+                    continue;
+                }
+                current = generated.bytes();
+                appliedPlans++;
+                ledger.add(new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
+                        plan.kind().name(), plan.targetClass(), plan.targetSelector(), "", "",
+                        Status.APPLIED, "", generated.site(),
+                        "GeneratedMemberTransform 写入 " + generated.detail()));
                 continue;
             }
             TransformResult result = plan.kind() == InjectionKind.REDIRECT

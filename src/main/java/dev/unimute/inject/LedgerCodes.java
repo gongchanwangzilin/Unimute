@@ -49,6 +49,42 @@ public final class LedgerCodes {
     /** 参数族变换（{@code @ModifyArg} 一类）的落点解析出来了，但字节码改写还没有实现。 */
     public static final String ARG_TRANSFORM_UNIMPLEMENTED = "ARG_TRANSFORM_UNIMPLEMENTED";
 
+    /** {@code @Accessor} 的目标类自己没有声明这个字段（上游只在目标类自身的成员表里找）。 */
+    public static final String ACCESSOR_FIELD_ABSENT = "ACCESSOR_FIELD_ABSENT";
+
+    /** {@code @Accessor} 的目标字段名字在、描述符不同；定位口径是名字 + 描述符，不按名字单独匹配。 */
+    public static final String ACCESSOR_FIELD_DESCRIPTOR_MISMATCH = "ACCESSOR_FIELD_DESCRIPTOR_MISMATCH";
+
+    /** {@code @Accessor} 的处理器是 static，而目标字段是实例字段（上游 {@code checkModifiers} 硬失败）。 */
+    public static final String ACCESSOR_STATIC_MISMATCH = "ACCESSOR_STATIC_MISMATCH";
+
+    /**
+     * 生成式成员的桥方法没有写入：目标类已经声明了同名同描述符的方法，接口已被既有成员满足。
+     *
+     * <p>这不是失败，也不是宽容：上游 accessor 的定位发生在所有 Mixin 合入之后
+     * （{@code AccessorInfo.locate}），另一个 Mixin 合入的同签名方法同样会让它落空——此时再加一份字节
+     * 只会在类文件里出现两个同名同描述符的方法。
+     */
+    public static final String GENERATED_MEMBER_SKIPPED = "GENERATED_MEMBER_SKIPPED";
+
+    /** {@code @Invoker} 的目标类自己没有声明这个目标方法。 */
+    public static final String INVOKER_METHOD_ABSENT = "INVOKER_METHOD_ABSENT";
+
+    /** {@code @Invoker} 的目标方法名字在、描述符不同；转发要求描述符逐字一致。 */
+    public static final String INVOKER_METHOD_DESCRIPTOR_MISMATCH = "INVOKER_METHOD_DESCRIPTOR_MISMATCH";
+
+    /** {@code @Invoker} 的处理器是 static，而目标方法是实例方法（上游 {@code checkModifiers} 硬失败）。 */
+    public static final String INVOKER_STATIC_MISMATCH = "INVOKER_STATIC_MISMATCH";
+
+    /** {@code @Invoker} 的目标方法是 abstract：目标类自己不提供可调用的落点。 */
+    public static final String INVOKER_TARGET_ABSTRACT = "INVOKER_TARGET_ABSTRACT";
+
+    /** {@code @Invoker} 指向构造器，但处理器不是 static，或返回值不是目标类类型。 */
+    public static final String INVOKER_FACTORY_SHAPE_UNSUPPORTED = "INVOKER_FACTORY_SHAPE_UNSUPPORTED";
+
+    /** 要生成的桥方法与目标类既有成员同名同描述符：不覆盖既有成员。 */
+    public static final String GENERATED_MEMBER_EXISTS = "GENERATED_MEMBER_EXISTS";
+
     private LedgerCodes() {
     }
 }

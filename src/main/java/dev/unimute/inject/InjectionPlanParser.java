@@ -62,8 +62,8 @@ public final class InjectionPlanParser {
     /** 由别的通道承担的注入注解：不解析也不拒绝。 */
     private final Set<String> delegated;
 
-    /** 骨架自带的六个解析器：{@code @Inject}、{@code @Redirect}、{@code @Overwrite}、
-     * {@code @ModifyArg}、{@code @ModifyVariable}、{@code @Accessor}。 */
+    /** 七个解析器：{@code @Inject}、{@code @Redirect}、{@code @Overwrite}、{@code @ModifyArg}、
+     * {@code @ModifyVariable}、{@code @Accessor}、{@code @Invoker}。 */
     public InjectionPlanParser() {
         this(List.of(
                 new InjectParser(),
@@ -71,7 +71,8 @@ public final class InjectionPlanParser {
                 new OverwriteParser(),
                 new ModifyArgParser(),
                 new ModifyVariableParser(),
-                new AccessorParser()),
+                new AccessorParser(),
+                new InvokerParser()),
                 Set.of());
     }
 

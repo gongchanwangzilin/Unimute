@@ -93,9 +93,14 @@ public record InjectionPlan(
                 targetMethod + targetDescriptor, Optional.empty(), OptionalInt.empty(), OptionalInt.empty());
     }
 
-    /** 目标成员，{@code name+descriptor}，与 {@code InjectionTargetRegistry} 的成员格式一致。 */
+    /**
+     * 目标成员，{@code name+descriptor}，与 {@code InjectionTargetRegistry} 的成员格式一致。
+     *
+     * <p>{@code @Accessor} 的目标是<b>字段</b>，按 {@code HostMembers} 的字段键写成 {@code name:descriptor}：
+     * 字段没有括号，把它也拼成 {@code nameD} 会让「名字 + 描述符」在台账上退化成不可分辨的一串。
+     */
     public String targetSelector() {
-        return targetMethod + targetDescriptor;
+        return kind == InjectionKind.ACCESSOR ? targetMethod + ":" + targetDescriptor : targetMethod + targetDescriptor;
     }
 
     /** 插槽键，{@code targetClass#member}。 */

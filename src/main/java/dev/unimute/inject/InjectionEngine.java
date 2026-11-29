@@ -302,7 +302,7 @@ public final class InjectionEngine {
      * @param hostClasses 宿主类字节码；键可以是内部名（{@code net/minecraft/client/Minecraft}）或点分名
      */
     public static Outcome apply(List<MixinSource> mixins, Map<String, byte[]> hostClasses) {
-        return SHARED.run(mixins, Targets.ofHosts(hostClasses), null);
+        return SHARED.run(mixins, Targets.ofHosts(hostClasses), null, 1);
     }
 
     /**
@@ -384,16 +384,30 @@ public final class InjectionEngine {
     }
 
     public static Outcome apply(List<MixinSource> mixins, Targets targets) {
-        return SHARED.run(mixins, targets, null);
+        return SHARED.run(mixins, targets, null, 1);
+    }
+
+    /**
+     * 带「每处注入至少匹配几处」的入口：{@code requiredCount} 来自 Mixin 配置的 {@code defaultRequire}
+     * 与注解的 {@code require}，缺省 1（缺省时行为与不带这个参数的入口逐字相同）。
+     *
+     * <p>为什么必须在注入侧强制：模组要求两处、我们只落了一处、却没有任何码报出来，就是静默少做。
+     * 数字传下来了不比对，等于没传。
+     */
+    public static Outcome apply(List<MixinSource> mixins, Targets targets, int requiredCount) {
+        if (requiredCount < 1) {
+            throw new IllegalArgumentException("requiredCount 必须 ≥ 1，实际 " + requiredCount);
+        }
+        return SHARED.run(mixins, targets, null, requiredCount);
     }
 
     /** 带宿主 loader 交付的入口：{@code sink} 在解析任何计划之前先收到 {@link Targets#hostLoader()}。 */
     public static Outcome apply(List<MixinSource> mixins, Targets targets, HostLoaderSink sink) {
         Objects.requireNonNull(targets, "targets");
-        return SHARED.run(mixins, targets, sink);
+        return SHARED.run(mixins, targets, sink, 1);
     }
 
-    private Outcome run(List<MixinSource> mixins, Targets targets, HostLoaderSink sink) {
+    private Outcome run(List<MixinSource> mixins, Targets targets, HostLoaderSink sink, int requiredCount) {
         if (sink != null) {
             sink.onHostLoader(targets.hostLoader());
         }
@@ -452,7 +466,7 @@ public final class InjectionEngine {
             ClassTransform outcome = transformClass(
                     entry.getKey(), entry.getValue(),
                     carried.getOrDefault(entry.getKey(), hosts.get(entry.getKey())),
-                    handlers, mixinBytes, optionalMixins, hosts);
+                    handlers, mixinBytes, optionalMixins, hosts, requiredCount);
             ledger.addAll(outcome.ledger());
             if (outcome.bytes() != null) {
                 transformed.put(entry.getKey(), outcome.bytes());
@@ -663,7 +677,8 @@ public final class InjectionEngine {
             HandlerTable handlers,
             Map<String, byte[]> mixinBytes,
             Set<String> optionalMixins,
-            Map<String, byte[]> classTable) {
+            Map<String, byte[]> classTable,
+            int requiredCount) {
         List<LedgerEntry> ledger = new ArrayList<>();
         if (host == null) {
             for (InjectionPlan plan : plans) {
@@ -690,6 +705,7 @@ public final class InjectionEngine {
 
         byte[] current = host;
         int appliedPlans = 0;
+        Map<InjectionPlan, Integer> appliedSites = new LinkedHashMap<>();
         Map<String, HandlerMethod> mergedHandlers = new TreeMap<>();
         Map<InjectionPlan, String[]> mergeFailures = new LinkedHashMap<>();
         Map<String, List<String>> mergeRenames = new TreeMap<>();
@@ -764,14 +780,36 @@ public final class InjectionEngine {
             TransformResult result = plan.kind() == InjectionKind.REDIRECT
                     ? RedirectTransform.apply(current, List.of(plan), lookup)
                     : InjectTransform.apply(current, List.of(plan), lookup, classTable);
-            ledger.addAll(ledgerFor(List.of(plan), result,
-                    plan.kind() == InjectionKind.REDIRECT ? "RedirectTransform" : "InjectTransform", mergeRenames));
+            List<LedgerEntry> written = ledgerFor(List.of(plan), result,
+                    plan.kind() == InjectionKind.REDIRECT ? "RedirectTransform" : "InjectTransform", mergeRenames);
+            ledger.addAll(written);
             if (result instanceof TransformResult.Transformed transformed) {
                 current = transformed.bytes();
                 appliedPlans++;
+                appliedSites.put(plan, transformed.sites().size());
             }
         }
         if (appliedPlans == 0) {
+            return new ClassTransform(null, ledger);
+        }
+        List<InjectionPlan> shortfall = new ArrayList<>();
+        for (Map.Entry<InjectionPlan, Integer> entry : appliedSites.entrySet()) {
+            if (entry.getValue() < requiredCount) {
+                shortfall.add(entry.getKey());
+            }
+        }
+        if (!shortfall.isEmpty()) {
+            for (InjectionPlan plan : shortfall) {
+                int landed = appliedSites.get(plan);
+                ledger.add(new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
+                        plan.kind().name(), plan.targetClass(), plan.targetSelector(),
+                        plan.at().map(InjectionPoint::describe).orElse(""),
+                        plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
+                        Status.REFUSED, "INJECTION_REQUIRE_COUNT_UNMET",
+                        landed + "/" + requiredCount,
+                        plan.sourceRef().annotation() + " 要求至少 " + requiredCount + " 处匹配，实际落到 " + landed
+                                + " 处；不足不许部分落地，本类这次一条都没有写入"));
+            }
             return new ClassTransform(null, ledger);
         }
         return new ClassTransform(current, ledger);

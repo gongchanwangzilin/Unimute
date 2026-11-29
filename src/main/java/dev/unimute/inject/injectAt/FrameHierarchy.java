@@ -62,13 +62,16 @@ public final class FrameHierarchy {
                     ? Assignability.YES
                     : Assignability.NO;
         }
-        try {
-            return superChain(sub).contains(superType) || interfaceClosure(sub).contains(superType)
-                    ? Assignability.YES
-                    : Assignability.NO;
-        } catch (Unresolved unresolved) {
+        // 「读不出」是返回值，不是异常：查不到层级是我们视野的属性，不是异常情形。
+        // 用 catch 接它等于拿异常当分支，而且会让「该抛的 bug」与「查不到」走同一条路。
+        Optional<List<String>> chain = superChain(sub);
+        Optional<Set<String>> interfaces = interfaceClosure(sub);
+        if (chain.isEmpty() || interfaces.isEmpty()) {
             return Assignability.UNKNOWN;
         }
+        return chain.get().contains(superType) || interfaces.get().contains(superType)
+                ? Assignability.YES
+                : Assignability.NO;
     }
 
     /**
@@ -104,15 +107,19 @@ public final class FrameHierarchy {
         if ("java/lang/Object".equals(first) || "java/lang/Object".equals(second)) {
             return "java/lang/Object";
         }
-        List<String> leftSupers = superChain(first);
-        Set<String> rightSupers = new TreeSet<>(superChain(second));
+        List<String> leftSupers = superChain(first)
+                .orElseThrow(() -> new Unresolved(first, second, "第一支的父链在我们能读到的范围内解析不到"));
+        Set<String> rightSupers = new TreeSet<>(superChain(second)
+                .orElseThrow(() -> new Unresolved(first, second, "第二支的父链在我们能读到的范围内解析不到")));
         for (String candidate : leftSupers) {
             if (rightSupers.contains(candidate)) {
                 return candidate;
             }
         }
-        Set<String> rightInterfaces = interfaceClosure(second);
-        for (String candidate : interfaceClosure(first)) {
+        Set<String> rightInterfaces = interfaceClosure(second)
+                .orElseThrow(() -> new Unresolved(first, second, "第二支的接口链在我们能读到的范围内解析不到"));
+        for (String candidate : interfaceClosure(first)
+                .orElseThrow(() -> new Unresolved(first, second, "第一支的接口链在我们能读到的范围内解析不到"))) {
             if (rightInterfaces.contains(candidate)) {
                 return candidate;
             }
@@ -128,31 +135,36 @@ public final class FrameHierarchy {
      * 两个各自继承平台类型的类会被判成「没有公共类型」——那不是严谨，是把「我们不读平台字节」
      * 错当成了「平台类型没有祖先」。
      */
-    private List<String> superChain(String internalName) {
+    private Optional<List<String>> superChain(String internalName) {
         List<String> chain = new ArrayList<>();
         String current = internalName;
         while (current != null) {
             chain.add(current);
             if ("java/lang/Object".equals(current)) {
-                return chain;
+                return Optional.of(chain);
             }
             if (isPlatformType(current) && !table.containsKey(current)) {
                 chain.add("java/lang/Object");
-                return chain;
+                return Optional.of(chain);
             }
-            String link = current;
-            Clazz clazz = resolve(link).orElseThrow(() -> new Unresolved(internalName, link,
-                    "父链上的类型 " + link + " 在宿主类表与 classpath 里都没有"));
-            current = clazz.superName();
+            Optional<Clazz> clazz = resolve(current);
+            if (clazz.isEmpty()) {
+                return Optional.empty();
+            }
+            current = clazz.get().superName();
         }
-        return chain;
+        return Optional.of(chain);
     }
 
     /** 整条父类链上出现过的接口及其父接口（广度优先，去重）；平台接口是叶子，只记名不读字节。 */
-    private Set<String> interfaceClosure(String internalName) {
+    private Optional<Set<String>> interfaceClosure(String internalName) {
+        Optional<List<String>> chain = superChain(internalName);
+        if (chain.isEmpty()) {
+            return Optional.empty();
+        }
         Set<String> seen = new LinkedHashSet<>();
         Deque<String> queue = new ArrayDeque<>();
-        for (String member : superChain(internalName)) {
+        for (String member : chain.get()) {
             queue.addAll(interfacesOf(member));
         }
         while (!queue.isEmpty()) {
@@ -167,7 +179,7 @@ public final class FrameHierarchy {
                 parent = superNameOf(parent);
             }
         }
-        return seen;
+        return Optional.of(seen);
     }
 
     private List<String> interfacesOf(String internalName) {

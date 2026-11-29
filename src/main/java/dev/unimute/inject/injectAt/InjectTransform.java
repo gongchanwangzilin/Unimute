@@ -99,7 +99,7 @@ public final class InjectTransform {
         List<TransformRejection> rejections = new ArrayList<>();
         List<PlannedSite> planned = new ArrayList<>();
         for (InjectionPlan plan : plans) {
-            resolvePlan(scan, plan, handlers, planned, rejections);
+            resolvePlan(scan, plan, handlers, classTable, planned, rejections);
         }
         if (!rejections.isEmpty()) {
             return new TransformResult.Rejected(rejections);
@@ -132,6 +132,7 @@ public final class InjectTransform {
             HostScan scan,
             InjectionPlan plan,
             HandlerLookup handlers,
+            Map<String, byte[]> classTable,
             List<PlannedSite> planned,
             List<TransformRejection> sink) {
         if (plan.kind() != InjectionKind.INJECT) {
@@ -158,7 +159,7 @@ public final class InjectTransform {
         }
         Optional<HandlerMethod> handler = HandlerLookup.resolve(handlers, plan, scan.className(), true, sink);
         if (handler.isPresent()) {
-            insert(plan, at.get(), facts.get(), handler.get(), planned, sink);
+            insert(plan, at.get(), facts.get(), handler.get(), classTable, planned, sink);
         }
     }
 
@@ -167,6 +168,7 @@ public final class InjectTransform {
             InjectionPoint at,
             HostScan.MethodFacts facts,
             HandlerMethod handler,
+            Map<String, byte[]> classTable,
             List<PlannedSite> planned,
             List<TransformRejection> sink) {
         if ("<init>".equals(plan.targetMethod()) && at.kind() == AtKind.HEAD

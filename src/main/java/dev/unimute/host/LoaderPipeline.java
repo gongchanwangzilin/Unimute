@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * 启动阶段的最小装配：制品 → UMIR → 对照宿主插槽预检 → 静态计划，或拒绝。
@@ -167,6 +168,33 @@ public final class LoaderPipeline {
         return List.copyOf(kept);
     }
 
+    /**
+     * 跨制品重名：两个制品声明同一个模组 id 时显式拒绝并停止。
+     *
+     * <p>这条属于用户写死的冲突类：主流加载器在同一加载器里遇到重名也一样会崩，所以不做
+     * 「先到者胜 / 跳过后者 / 记降级台账继续跑」，直接停，并让人从一行里看出是哪个制品和谁撞了。
+     * 判定点只能在这里——只有这一层同时看得到全部制品。
+     */
+    private Optional<Stage> duplicateModId(List<UmIr.Mod> mods) {
+        Map<String, UmIr.Mod> firstById = new java.util.LinkedHashMap<>();
+        for (UmIr.Mod mod : mods) {
+            String id = mod.mod().id();
+            UmIr.Mod earlier = firstById.putIfAbsent(id, mod);
+            if (earlier == null) {
+                continue;
+            }
+            return Optional.of(new Stage.Refused(List.of(HostFailure.refuseConflict(
+                    Refusals.MOD_ID_DUPLICATE,
+                    "CLS-022",
+                    "模组 id " + id + " 被两个制品同时声明：" + earlier.artifact().fileName() + " 与 "
+                            + mod.artifact().fileName()
+                            + "；同场加载无法决定谁生效，按冲突类停止加载（不做先到者胜）",
+                    List.of(earlier.artifact().fileName(), mod.artifact().fileName()))
+                    .asRefusal())));
+        }
+        return Optional.empty();
+    }
+
     /** 制品处理顺序：按文件名排序，空集合直接拒绝——顺序本身是确定性的一部分。 */
     public static List<Path> ordered(List<Path> modJars) {
         if (modJars.isEmpty()) {
@@ -192,6 +220,10 @@ public final class LoaderPipeline {
                 continue;
             }
             throw new IllegalStateException("单制品转换只能返回 Converted 或 Refused，实际 " + outcome);
+        }
+        java.util.Optional<Stage> duplicateId = duplicateModId(mods);
+        if (duplicateId.isPresent()) {
+            return duplicateId.get();
         }
         return new Stage.Converted(List.copyOf(mods), Map.copyOf(reconciliations));
     }

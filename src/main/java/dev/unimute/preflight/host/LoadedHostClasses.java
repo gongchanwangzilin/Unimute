@@ -1,6 +1,8 @@
 package dev.unimute.preflight.host;
 
+import java.util.ArrayDeque;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -128,43 +130,61 @@ public final class LoadedHostClasses implements HostClassView {
         return className.startsWith("net.minecraft.") || className.startsWith("com.mojang.");
     }
 
-    /** 目标类自身或它的直接父类里声明了这个成员——返回声明者（点分）。 */
+    /**
+     * 沿<b>整条父类型链</b>（父类 + 接口，传递、去重）找声明这个成员的类。
+     *
+     * <p>只探一层会把上游最常见的形态判死：成员声明在接口或抽象父类上、注入落在实现类。
+     * 1.20.1 的真实例子——{@code class_3218} 的父类是 {@code class_1937}，而
+     * {@code method_8444(Lnet/minecraft/class_1657;ILnet/minecraft/class_2338;I)V access=1025}
+     * 声明在 {@code class_1937} 的<b>接口</b> {@code class_1936} 上；{@code class_339} 自己没有父类，
+     * 但 implements 了 {@code class_364 / class_4068 / class_6379 / class_8021} 四个接口。
+     * 只看 {@code super} 会把这两条都写成「目标不存在」——那是把我们的账记到模组头上。
+     */
     private Optional<String> declaringClassOf(String className, String member) {
-        Optional<HostClassIndex.ClassFacts> own = index.facts(className);
-        if (own.isEmpty()) {
-            return Optional.empty();
+        for (String current : chainOf(className)) {
+            if (index.facts(current).filter(facts -> declares(facts, member)).isPresent()) {
+                return Optional.of(current);
+            }
         }
-        if (declares(own.get(), member)) {
-            return Optional.of(className);
+        return Optional.empty();
+    }
+
+    /** 目标类及其全部父类型（含接口，传递），按层序、名字升序去重。 */
+    private Set<String> chainOf(String className) {
+        Deque<String> pending = new ArrayDeque<>();
+        Set<String> visited = new TreeSet<>();
+        pending.add(className);
+        while (!pending.isEmpty()) {
+            String current = pending.pollFirst();
+            if (!visited.add(current)) {
+                continue;
+            }
+            index.superTypes(current).ifPresent(pending::addAll);
         }
-        Optional<String> parentName = own.get().superClassName();
-        if (parentName.isEmpty() || "java.lang.Object".equals(parentName.get())) {
-            return Optional.empty();
-        }
-        return index.facts(parentName.get())
-                .filter(parent -> declares(parent, member))
-                .map(parent -> parentName.get());
+        return visited;
     }
 
     private static boolean declares(HostClassIndex.ClassFacts facts, String member) {
         return facts.methods().contains(member) || facts.fields().contains(member);
     }
 
-    /** 同名不同描述符的候选（升序，去重）：拒绝理由里要能看见它们。 */
+    /** 整条父类型链上同名不同描述符的候选（升序，去重）：拒绝理由里要能看见它们。 */
     private Set<String> sameNameCandidates(String className, String name) {
         Set<String> candidates = new TreeSet<>();
-        index.facts(className).ifPresent(facts -> {
-            for (String method : facts.methods()) {
-                if (method.startsWith(name + "(")) {
-                    candidates.add(method);
+        for (String type : chainOf(className)) {
+            index.facts(type).ifPresent(facts -> {
+                for (String method : facts.methods()) {
+                    if (method.startsWith(name + "(")) {
+                        candidates.add(method + " @" + type);
+                    }
                 }
-            }
-            for (String field : facts.fields()) {
-                if (field.startsWith(name + ":")) {
-                    candidates.add(field);
+                for (String field : facts.fields()) {
+                    if (field.startsWith(name + ":")) {
+                        candidates.add(field + " @" + type);
+                    }
                 }
-            }
-        });
+            });
+        }
         return candidates;
     }
 

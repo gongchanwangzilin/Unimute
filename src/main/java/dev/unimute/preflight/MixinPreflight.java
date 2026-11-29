@@ -217,6 +217,29 @@ public final class MixinPreflight {
                     if (!(resolution instanceof InjectionTargetRegistry.Resolution.Unresolved unresolved)) {
                         continue;
                     }
+                    // 畸形选择器不进「可选/必须有」这条判定：`(I)V`、`tick(`、`tick()Vgarbage` 是模组把字写坏了，
+                    // 与 require 无关，也与索引完整度无关。放它继续走，它会以 optionalInapplicable 的形式落地，
+                    // 于是玩家少一次注入而日志里只有「可选目标不适用」——那正是「静默少做」。
+                    //
+                    // 判据先于 require：这是「模组缺陷」里唯一不需要任何证据链的一类（文本本身不成立）。
+                    if (CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_MALFORMED.code()
+                            .equals(unresolved.refusal().code())) {
+                        refusals.add(Refusals.refuse(new FailureClassifier.Draft(
+                                unresolved.refusal().code(),
+                                mod.mod().id(),
+                                unresolved.refusal().clause(),
+                                unresolved.refusal().detail()
+                                        + "；目标 " + target.targetClass() + "#" + target.member()
+                                        + " 声明于 " + target.origin().path() + " " + target.origin().pointer()
+                                        + "，策略 " + target.strategy() + "，required=" + config.required()
+                                        + "；选择器文本本身不构成 name+descriptor，与 require 无关",
+                                new Attribution.SingleModArtifact(
+                                        mod.mod().id(),
+                                        "Mixin 声明里的成员选择器必须是 name+descriptor",
+                                        List.of(target.origin().path() + " " + target.origin().pointer(),
+                                                target.targetClass() + "#" + target.member())))));
+                        continue;
+                    }
                     if (config.required()) {
                         String innerCode = unresolved.refusal().code();
                         String detail = unresolved.refusal().detail()

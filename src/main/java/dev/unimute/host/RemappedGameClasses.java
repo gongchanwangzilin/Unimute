@@ -63,6 +63,7 @@ final class RemappedGameClasses {
     private void reportShape() {
         Map<String, byte[]> remapped = names.remappedGameClasses(libraries);
         System.out.println("rewrite-shape classes_in_jar=" + officialBytes.size() + " rewritten=" + remapped.size()
+                + " names-jar=" + names.vanillaJar().getFileName()
                 + (officialBytes.size() == remapped.size() ? "" : " 不一致：两份表来自不同的 jar 或重写少输出"));
         if (officialBytes.size() != remapped.size()) {
             // 不一致必须当场停：少的那批类在运行期表现为 TARGET_METHOD_ABSENT（目标方法表读不到）

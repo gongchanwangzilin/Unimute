@@ -73,6 +73,11 @@ public final class IntermediaryNames {
      * @param tiny       Fabric 的 {@code mappings.tiny}
      * @param vanillaJar 原版客户端 jar（混淆名）；只读结构与类名，不读方法体
      */
+    /** 这份实例绑定的原版 jar：诊断行要并排打出两个调用各自的 jar，否则「两份 jar」与「重写不稳定」分不开。 */
+    public Path vanillaJar() {
+        return vanillaJarPath;
+    }
+
     public static IntermediaryNames load(Path tiny, Path vanillaJar) throws IOException {
         // 缺输入不是「空表」，是「我们没拿到映射表」：裸 NPE 与「加载器崩了」在外部判据里分不开。
         // 接缝（HostLauncher.launch）会先按 MAPPINGS_ABSENT 拒绝；这里是直调时的守卫。

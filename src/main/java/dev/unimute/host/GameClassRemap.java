@@ -47,6 +47,24 @@ final class GameClassRemap {
     }
 
     /**
+     * jar 的内容指纹前八位：两个「重写视图类条数不同」的调用只要把这一位并排打出来，
+     * 「两份 jar」与「同一份 jar 重写不稳定」就当场分开，不用再猜（真机为这两个数猜了两轮）。
+     */
+    private static String jarSuffix(Path jar) {
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(java.nio.file.Files.readAllBytes(jar));
+            StringBuilder text = new StringBuilder();
+            for (int index = 0; index < 4; index++) {
+                text.append(String.format("%02x", digest[index]));
+            }
+            return text.toString();
+        } catch (java.io.IOException | java.security.NoSuchAlgorithmException failed) {
+            throw new IllegalStateException("算不出宿主 jar 的指纹: " + jar + " → " + failed, failed);
+        }
+    }
+
+    /**
      * 映射表里的「官方名 → intermediary 名」，只取 {@code c} 行（类级）。
      *
      * <p>为什么要在诊断里自己读一遍：{@code remapper.apply} 回调只给新名字，「哪个输入没被整份重写产出」
@@ -88,7 +106,10 @@ final class GameClassRemap {
                 .ignoreConflicts(false)
                 .build();
         java.util.List<String> inputs = classEntries(vanillaJar);
-        Map<String, byte[]> remapped = new HashMap<>();
+        // tiny-remapper 的 apply 回调**由它自己的 worker 线程调用**（.threads(2)），所以这张表必须并发安全：
+        // 普通 HashMap 被两个线程同时 put 会撞出 `HashMap$Node cannot be cast to HashMap$TreeNode`
+        // （真机在夹具里抛过），也会静默丢条目——表现正是「同一份 jar 两次重写出不同的数」。
+        Map<String, byte[]> remapped = new java.util.concurrent.ConcurrentHashMap<>();
         try {
             remapper.readClassPath(vanillaJar);
             for (Path library : libraries) {
@@ -106,8 +127,8 @@ final class GameClassRemap {
             java.util.List<String> missing = inputs.stream()
                     .filter(name -> !remapped.containsKey(name) && !remapped.containsKey(classMap.getOrDefault(name, name)))
                     .toList();
-            System.out.println("remap classes in=" + inputs.size() + " out=" + remapped.size()
-                    + " missing=" + missing.size());
+            System.out.println("remap classes jar=" + vanillaJar.getFileName() + " sha256=" + jarSuffix(vanillaJar)
+                    + " in=" + inputs.size() + " out=" + remapped.size() + " missing=" + missing.size());
             for (String name : missing) {
                 System.out.println("remap class missing input=" + name
                         + " expected=" + classMap.getOrDefault(name, name)

@@ -74,7 +74,28 @@ else
     fail "missing-tinyremapper：缺发行件硬依赖却通过了 —— $(printf '%s' "$OUT" | head -3 | tr '\n' ' ')"
 fi
 
-# 4) 一条都没有：不许据此打一个空壳。
+# 4) Forge 随包库：night-config 的坐标必须出现在打包集合里（版本抄自 Forge 47.4.28 清单）。
+OUT=$(run "$(cygpath -w "$ASMC");$(cygpath -w "$TR");$(cygpath -w "$MI");")
+if printf '%s\n' "$OUT" | cut -f1 | grep -q '^com.electronwill.night-config:core:'; then
+    pass "forge-bundled-nightconfig：night-config:core 与 :toml 都进了打包集合"
+else
+    fail "forge-bundled-nightconfig：night-config 不在打包集合里 —— $(printf '%s' "$OUT" | head -3 | tr '\n' ' ')"
+fi
+if printf '%s\n' "$OUT" | cut -f1 | grep -q '^com.electronwill.night-config:toml:3.6.4$'; then
+    pass "forge-bundled-version：版本是从 Forge 47.4.28 清单抄的 3.6.4"
+else
+    fail "forge-bundled-version：night-config:toml 的版本不是 3.6.4"
+fi
+
+# 5) Forge 清单不在：不许猜一个版本（猜出来的版本号正是「不许自己挑」那条要禁的）。
+OUT=$(UNIMUTE_META=/nonexistent-meta run "$(cygpath -w "$ASMC");$(cygpath -w "$TR");$(cygpath -w "$MI");")
+if [ "$?" -ne 0 ] && printf '%s' "$OUT" | grep -q 'Forge 版本清单'; then
+    pass "forge-json-absent：清单不在时失败并点名，不猜版本"
+else
+    fail "forge-json-absent：清单不在却没有失败 —— $(printf '%s' "$OUT" | head -3 | tr '\n' ' ')"
+fi
+
+# 6) 一条都没有：不许据此打一个空壳。
 OUT=$(run "")
 if [ "$?" -ne 0 ]; then
     pass "empty-classpath：解析出 0 条时失败"
@@ -86,4 +107,4 @@ if [ "$FAILED" -gt 0 ]; then
     echo "RUNTIME_LIBS FAIL  $FAILED 条用例失败"
     exit 1
 fi
-echo "RUNTIME_LIBS PASS  4 条用例全部符合预期"
+echo "RUNTIME_LIBS PASS  7 条用例全部符合预期"

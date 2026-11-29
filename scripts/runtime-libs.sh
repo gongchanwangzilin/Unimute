@@ -16,6 +16,11 @@
 #   …/caches/modules-2/files-2.1/<group>/<artifact>/<version>/<hash>/<artifact>-<version>.jar
 # 从路径里直接读出 group/artifact/version，**不靠文件名拆**（`jackson-core-2.23.0` 这类名字一拆就错）。
 #
+# 另外补一条**Forge 随包的第三方库**：`com.electronwill.night-config`。按唯一主导原则 Forge 的 jar 不进运行期，
+# 但 Forge 模组的 API 面（`ModLoadingContext#registerConfig`）签名里就带着 `com.electronwill.nightconfig.*`，
+# 运行期没有它就是一个 `NoClassDefFoundError`。版本**从 Forge 版本 json 的 libraries 清单里抄**，不自己挑：
+# 抄出来的坐标与 jar 路径都打印出来，可复算。
+#
 # 用法：bash scripts/runtime-libs.sh [worktree 目录]
 # 输出：每行 `group:artifact:version<TAB>jar 绝对路径`
 set -uo pipefail
@@ -81,6 +86,58 @@ while IFS= read -r entry; do
     }
     printf '%s\t%s\n' "$coordinate" "$entry" >> "$WORK/pairs"
 done < "$WORK/entries"
+
+# Forge 随包的第三方库：坐标与版本抄自 Forge 版本 json（默认 47.4.28，可用 UNIMUTE_FORGE_VERSION 覆盖）。
+FORGE_VERSION=${UNIMUTE_FORGE_VERSION:-47.4.28}
+META=${UNIMUTE_META:-/d/Minecraft/meta}
+FORGE_JSON="$META/versions/1.20.1-$FORGE_VERSION/1.20.1-$FORGE_VERSION.json"
+[ -f "$FORGE_JSON" ] || {
+    echo "找不到 Forge 版本清单：$FORGE_JSON（night-config 的版本不许自己挑，必须从这里抄）" >&2
+    exit 1
+}
+# python 是 Windows 进程，读不了 /d/... 这种 Git Bash 路径——传 Windows 形式进去。
+FORGE_JSON_W=$(cygpath -w "$FORGE_JSON" 2>/dev/null || printf '%s' "$FORGE_JSON")
+FORGE_EXTRA=$(JSON="$FORGE_JSON_W" META="$META" python - <<'PY'
+import json, os
+meta = os.environ["META"]
+data = json.load(open(os.environ["JSON"], encoding="utf-8"))
+needed = ("com.electronwill.night-config",)
+for lib in data.get("libraries", []):
+    name = lib.get("name", "")
+    if not name.startswith(needed):
+        continue
+    group, artifact, version = name.split(":")
+    path = lib.get("downloads", {}).get("artifact", {}).get("path", "")
+    if not path:
+        raise SystemExit("Forge 清单里的 %s 没有 artifact 路径：%s" % (name, lib))
+    # 只打印坐标与清单里的相对路径（posix 形式）：拼绝对路径由 bash 做，
+    # 免得 Windows python 的 os.sep 把 /d/Minecraft/meta 与 \libraries\… 拼成一条不存在的路。
+    print("%s:%s:%s\t%s" % (group, artifact, version, path))
+PY
+) || {
+    echo "从 Forge 清单读不出 night-config 的坐标：$FORGE_JSON" >&2
+    exit 1
+}
+while IFS=$'\t' read -r coordinate relative; do
+    # Windows python 的 stdout 行尾带 \r：不去掉，拼出来的路径永远不存在（实测报「jar 不在盘上」）。
+    coordinate=$(printf '%s' "${coordinate:-}" | tr -d '\r')
+    relative=$(printf '%s' "${relative:-}" | tr -d '\r')
+    [ -n "${coordinate:-}" ] || continue
+    jar="$META/libraries/$relative"
+    if [ ! -f "${jar:-}" ]; then
+        # Gradle 缓存里可能已有同版本（主那边加了 compileOnly 就会拉下来），先找缓存再判失败。
+        cached=$(find "${GRADLE_CACHE:-$HOME/.gradle/caches/modules-2/files-2.1}/$(printf '%s' "${coordinate%%:*}" | tr '.' '/')" \
+            -path "*/${coordinate##*:}*" -name "*.jar" 2>/dev/null | grep -v sources | head -1)
+        if [ -n "$cached" ]; then
+            jar=$cached
+        else
+            echo "Forge 随包库 ${coordinate} 的 jar 不在盘上：${jar:-<空>}（发行件会在启动时 NoClassDefFoundError）" >&2
+            exit 1
+        fi
+    fi
+    printf '%s\t%s\n' "$coordinate" "$jar" >> "$WORK/pairs"
+    echo "forge-bundled ${coordinate} ${jar}" >&2
+done <<< "$FORGE_EXTRA"
 
 sort -u -t$'\t' -k1,1 "$WORK/pairs" > "$WORK/sorted"
 count=$(wc -l < "$WORK/sorted" | tr -d ' ')

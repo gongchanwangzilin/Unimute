@@ -570,5 +570,15 @@
     "parentCommit" : "5860e6fcaae507786c8ba425f4f0402936fe91bb",
     "changed" : [ "src/test/java/dev/unimute/preflight/SlotClaimDeclaredByTest.java" ],
     "reason" : "契约冻结重算：新增 1 项、变更 0 项、移除 0 项——L5 带进 src/test/java/dev/unimute/preflight/SlotClaimDeclaredByTest.java（注册表身份键含声明者，同一模组不同 Mixin 不再判重复），涉及 CLS-006"
+  }, {
+    "seq" : 58,
+    "version" : "1.2.85",
+    "manifestSha256" : "a3bb712915580f7b1ac986276c5b8dca8e2322f21dec04892ff10b516b25ab21",
+    "anchorSha256" : "55672feddfbeda1a391392df14d0ddce41e40ad52db53f13b7ef5ed32f60b202",
+    "previousEntrySha256" : "1d8c75928852516ff584b58cc8bd7fcbb0766597c88e371ec5739fe468cedda6",
+    "commit" : "5a3f29906af768d8d8dc29c1e63bc37fb3d4b030",
+    "parentCommit" : "db61d93b3cf1efcef91b37174bcb40690390de7f",
+    "changed" : [ "schema/runtime-trace-v1.schema.json" ],
+    "reason" : "契约冻结重算：新增 0 项、变更 1 项、移除 0 项——schema/runtime-trace-v1.schema.json 的 registry 项补 declaredBy 与 origin（判重身份键要能区分同一模组的不同 Mixin），涉及 CLS-025"
   } ]
 }

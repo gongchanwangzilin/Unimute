@@ -126,7 +126,7 @@
       }
     },
     "registry": {
-      "description": "静态计划冻结出的注册表快照：(slot, modId) 升序，同一插槽内按 modId 排序。",
+      "description": "静态计划冻结出的注册表快照：(slot, modId) 升序，同一插槽内按 modId 排序。每一项带 declaredBy（声明该注入的 Mixin 类）与 origin（声明来源），因为「同一模组的两个不同 Mixin 注入同一目标方法」是 Mixin 的常规用法，判重必须能区分它们——只按 (slot, member) 判会把正常模组判成重复。",
       "type": "array",
       "items": {
         "type": "object",
@@ -135,7 +135,9 @@
           "slot",
           "modId",
           "member",
-          "strategy"
+          "strategy",
+          "declaredBy",
+          "origin"
         ],
         "properties": {
           "slot": {
@@ -160,6 +162,15 @@
               "ACCESSOR",
               "INVOKER"
             ]
+          },
+          "declaredBy": {
+            "description": "声明这条注入的 Mixin 类全限定名；判重时与 (slot, member) 一起构成身份键。空串表示「这条记录没带声明者」（旧调用点），不是「没有声明者」——两种含义不许合并。",
+            "type": "string"
+          },
+          "origin": {
+            "description": "声明来源：制品内路径 + 指针，指向这条声明写在哪个文件的哪一处。",
+            "type": "string",
+            "minLength": 1
           }
         }
       }

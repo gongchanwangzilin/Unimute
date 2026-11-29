@@ -127,6 +127,18 @@ public final class ContractFreezer {
         return new Outcome(manifest, anchor, List.copyOf(added), List.copyOf(changed), List.copyOf(removed));
     }
 
+    /** 实测数的构成：把路径列出来，读的人才能自己核对「这个 4 是哪来的」。 */
+    private static String describeComposition(List<String> paths) {
+        if (paths.isEmpty()) {
+            return "0";
+        }
+        List<String> names = new ArrayList<>();
+        for (String path : paths) {
+            names.add(path.substring(path.lastIndexOf('/') + 1));
+        }
+        return paths.size() + "（" + String.join("、", names) + "）";
+    }
+
     /**
      * 理由必须与本次 diff 对得上：写清「新增 N / 变更 N / 移除 N」三个数字且与实际计算完全一致，
      * 并点名至少一个本次真正变动的路径。
@@ -147,7 +159,10 @@ public final class ContractFreezer {
             }
             if (value != actual[index]) {
                 throw new IllegalArgumentException("重算理由里的" + labels[index] + "数量与本次 diff 不符：理由写 "
-                        + value + "，实际 " + actual[index]);
+                        + value + "，实测 " + actual[index] + "。实测数是这样算的——新增 "
+                        + describeComposition(added) + "；变更 " + describeComposition(changed) + "；移除 "
+                        + describeComposition(removed) + "。注意 diff 里含 records/** 与 contracts/** 自身的改动"
+                        + "（例如新写的 records/roundN/removal-*.json 本身就算一个新增文件）");
             }
         }
         if (!added.isEmpty() || !changed.isEmpty() || !removed.isEmpty()) {

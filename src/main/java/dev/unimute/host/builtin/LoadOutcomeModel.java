@@ -21,7 +21,8 @@ import java.util.function.ToIntFunction;
  * <p>本类不 import 任何 {@code net.minecraft.*}，也不碰反射：它测得了、也说得清。折行与分页都是纯函数，
  * 只有一个外部输入——「这一段文字有多宽」由调用方给（游戏里是字体宽度，测试里是字符数）。
  *
- * @param gaps        放弃的能力条数（报告里状态为缺口的那批明细）
+ * @param gaps        放弃的能力条数（缺口、定位到没落下、有意跳过、算不出来——制品级的拒绝不计入这里，
+ *                    它们数在 {@code refused}）
  * @param refused     被拒的制品件数（报告里结论为 {@code REFUSED} 的那批）
  * @param unknown     算不出来的制品件数（报告里结论为 {@code UNKNOWN} 的那批）
  * @param unknownCode 算不出整屏时的码；能算出来时为 {@code null}
@@ -82,11 +83,11 @@ public record LoadOutcomeModel(String headline, List<Row> rows, int gaps, int re
         for (LoadReport.Artifact artifact : loaded.artifacts()) {
             List<String> missing = new ArrayList<>();
             for (LoadReport.Detail detail : artifact.details()) {
-                if (detail.kind() == LoadReport.Kind.GAP && detail.status() == LoadReport.StepStatus.GAP) {
-                    gaps++;
-                }
                 if (lost(detail)) {
                     missing.add(describe(detail));
+                    if (detail.kind() != LoadReport.Kind.ARTIFACT) {
+                        gaps++;
+                    }
                 }
             }
             rows.add(new Row(

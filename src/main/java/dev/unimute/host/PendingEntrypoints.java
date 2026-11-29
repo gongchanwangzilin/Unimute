@@ -44,6 +44,14 @@ public final class PendingEntrypoints {
     /** 原版引导是否已经发生过（{@code Bootstrap.bootStrap()} 返回过）：兜底的唯一判据。 */
     private static boolean bootstrapped;
 
+    /**
+     * 上一次加载的执行记录：{@link #reset()} 之后仍然可读。
+     *
+     * <p>为什么留这一份：报表是在游戏退出、登记簿作废之后才装配的（接缝落盘那一步在 {@code Main} 返回之后），
+     * 而「这一件真的跑起来了」的正例证据只在这里。作废了就丢，等于报表把执行过的入口点算成没执行。
+     */
+    private static Map<String, List<String>> lastExecuted = Map.of();
+
     private final EntrypointInvoker invoker;
     private final Consumer<String> ledger;
     private final List<Deferred> deferred = new ArrayList<>();
@@ -79,10 +87,30 @@ public final class PendingEntrypoints {
         return session;
     }
 
-    /** 本次加载结束：登记簿与引导事实一起作废，下一次加载从干净状态开始。 */
+    /**
+     * 本次加载结束：登记簿与引导事实一起作废，下一次加载从干净状态开始。
+     *
+     * <p>执行记录在作废前留一份（{@link #lastExecuted}）：报表要等游戏退出之后才装配，那一份是它唯一的正例来源。
+     */
     static synchronized void reset() {
+        if (current != null) {
+            lastExecuted = current.executedByMod();
+        }
         current = null;
         bootstrapped = false;
+    }
+
+    /**
+     * 本次（或刚刚结束的那一次）加载里每个模组真的执行过的入口点。
+     *
+     * <p>读它的两方是同一个：界面上的「加载报告」与 {@code unimute-report.json} 落盘。
+     * 两边各自问一次、拿到同一张表，才谈得上同源；按模组自己再数一遍就是第二份判据。
+     */
+    public static synchronized Map<String, List<String>> executedByModSnapshot() {
+        if (current != null) {
+            return current.executedByMod();
+        }
+        return lastExecuted;
     }
 
     /** 登记一个模组的全部入口点（不执行、不打印：一行 total 台账由 {@link #announceDeferred()} 打）。 */

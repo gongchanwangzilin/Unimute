@@ -64,12 +64,15 @@ class LoadOutcomeModelTest {
                 inMemory.verdictCounts().get(LoadReport.Verdict.REFUSED).intValue(),
                 model.refused(),
                 "被拒的件数必须是报告里 REFUSED 的件数");
-        long gapDetails = inMemory.artifacts().stream()
+        long lostDetails = inMemory.artifacts().stream()
                 .flatMap(artifact -> artifact.details().stream())
-                .filter(detail -> detail.kind() == LoadReport.Kind.GAP
-                        && detail.status() == LoadReport.StepStatus.GAP)
+                .filter(detail -> detail.status().negative()
+                        || detail.status() == LoadReport.StepStatus.LOCATED
+                        || detail.status() == LoadReport.StepStatus.SKIPPED
+                        || detail.status() == LoadReport.StepStatus.UNKNOWN)
+                .filter(detail -> detail.kind() != LoadReport.Kind.ARTIFACT)
                 .count();
-        assertEquals((int) gapDetails, model.gaps(), "能力缺口条数必须是报告里缺口明细的条数");
+        assertEquals((int) lostDetails, model.gaps(), "放弃的能力条数必须是报告里没生效的那些明细（制品级拒绝另计）");
         assertEquals("加载报告：放弃 1 项能力 / 拒绝 1 个模组", model.buttonLabel());
         assertTrue(model.headline().contains("放弃 1 项能力"), model.headline());
         assertTrue(model.headline().contains("拒绝 1 个模组"), model.headline());

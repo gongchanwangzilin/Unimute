@@ -342,7 +342,7 @@ public final class EntrypointInvoker {
     }
 
     /** 异常链里有没有原版引导守卫（{@code IllegalStateException: Not bootstrapped}）。 */
-    private static boolean notBootstrapped(Throwable thrown) {
+    static boolean notBootstrapped(Throwable thrown) {
         for (Throwable current = thrown; current != null; current = current.getCause()) {
             if (current instanceof IllegalStateException
                     && current.getMessage() != null

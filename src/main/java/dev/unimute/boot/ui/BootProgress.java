@@ -24,6 +24,7 @@ import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
+import dev.unimute.failure.EventCodes;
 
 /**
  * 我们自己的启动界面：MC 起来之前那一段由我们画，MC 窗口一出现就退场。
@@ -354,9 +355,9 @@ public final class BootProgress implements AutoCloseable {
      */
     private static String freshnessCode(SplashMods.Origin origin) {
         return switch (origin) {
-            case THIS_RUN -> "REPORT_ENTRY_MISSING";
-            case NONE -> "REPORT_PENDING";
-            case OTHER_RUN -> "REPORT_STALE";
+            case THIS_RUN -> EventCodes.REPORT_ENTRY_MISSING;
+            case NONE -> EventCodes.REPORT_PENDING;
+            case OTHER_RUN -> EventCodes.REPORT_STALE;
         };
     }
 

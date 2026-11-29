@@ -273,6 +273,9 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             if (CONSTRUCTOR.equals(descriptorless.name())) {
                 return resolveConstructor(className, null);
             }
+            if (STATIC_INITIALIZER.equals(descriptorless.name())) {
+                return resolveStaticInitializer(className);
+            }
             return resolveBareName(className, descriptorless.name(), namespace);
         }
 
@@ -298,7 +301,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             return resolveConstructor(className, descriptor);
         }
         if (STATIC_INITIALIZER.equals(methodName)) {
-            return unresolved(refuseOutOfScopeMember(className, memberText, methodName));
+            return resolveStaticInitializer(className);
         }
 
         Optional<HostClassIndex.ClassFacts> declared = index.facts(className);
@@ -674,6 +677,27 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             return new Resolution.Resolved(className, text, className);
         }
         return unresolved(refuseSignatureMismatch(className, text, constructors));
+    }
+
+    /**
+     * 静态初始化器：目标类里有且只有一个 {@code <clinit>()V} 就能定。
+     *
+     * <p>它没有重载，也就没有「多个候选」这一档；类里没有静态初始化器才是真没有。
+     * 能不能注入（静态上下文里不能用 this、实例处理器要拒绝）是 L4 的判断，不是解析层替它做的判断——
+     * 「我们不做」可以带码说，但不能说成「它没有意义」。
+     */
+    private Resolution resolveStaticInitializer(String className) {
+        Optional<HostClassIndex.ClassFacts> facts = index.facts(className);
+        if (facts.isEmpty()) {
+            return unresolved(refuseClassUnresolved(className, STATIC_INITIALIZER));
+        }
+        for (String member : facts.get().methods()) {
+            if (member.startsWith(STATIC_INITIALIZER + "(")) {
+                return new Resolution.Resolved(className, member, className);
+            }
+        }
+        return unresolved(refuseMemberUnresolved(
+                className, STATIC_INITIALIZER, Set.of(className), factsAt(className)));
     }
 
     private LoadRefusal refuseOutOfScopeMember(String className, String member, String methodName) {

@@ -131,6 +131,18 @@ public final class Refusals {
      */
     public static final String PROVIDES_IMPERSONATES = "PROVIDES_IMPERSONATES";
 
+    /**
+     * 通配选择器被送进了只能表达单个落点的入口。
+     *
+     * <p><b>这是我们的接线错，不是能力缺口。</b>上游 {@code foo*} / {@code foo+} 的语义是「全部命中都注入」，
+     * {@code MIXIN_TARGET_WILDCARD_UNSUPPORTED} 记的是「我们还没有多值入口」——那是欠的功能；而这一条记的是
+     * 「已经有多值入口，调用方却把通配送进了单值入口」，性质是我方接线错，修法是把调用点改到多值入口，
+     * 不是补功能。两者混记会让报表分不清「要写代码」和「要改调用点」。
+     *
+     * <p>detail 必须写出调用点与通配原文，否则读的人不知道该改哪一处。
+     */
+    public static final String MIXIN_WILDCARD_NOT_EXPANDED = "MIXIN_WILDCARD_NOT_EXPANDED";
+
     private Refusals() {}
 
     public static LoadRefusal refuse(FailureClassifier.Draft draft) {

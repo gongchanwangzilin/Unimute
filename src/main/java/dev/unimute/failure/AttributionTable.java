@@ -74,6 +74,8 @@ public final class AttributionTable {
         // 「有声明我们没承载」是我们没接住合法声明，不是模组写错。
         table.put(Refusals.UNMAPPED_DECLARATIONS, Debt.OUR_DEBT);
         table.put(Refusals.REGISTRY_DUPLICATE_ENTRY, Debt.OUR_DEBT);
+        // 通配送进单值入口：已有入口却走错，是我方接线错，归加载器缺陷（与「还没做多值入口」不是同一件事）。
+        table.put(Refusals.MIXIN_WILDCARD_NOT_EXPANDED, Debt.OUR_DEBT);
         TABLE = Collections.unmodifiableMap(table);
     }
 

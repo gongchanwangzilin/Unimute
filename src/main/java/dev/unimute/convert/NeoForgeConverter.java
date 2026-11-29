@@ -740,16 +740,21 @@ public final class NeoForgeConverter {
                             MIXIN_SPEC);
                 }
                 int carried = defaultRequire.asInt();
-                if (carried == 0 || carried == 1) {
+                if (carried < 0) {
+                    // 负数在上游是「用默认值」，不是计数：折成默认值 1，别把负数带进 IR。
+                    if (declared == null) {
+                        required = true;
+                    }
+                } else if (carried == 0 || carried == 1) {
+                    // 0（允许跳过）与 1（要求生效）目前折进布尔槽：requiredCount 落到 IR 之前，
+                    // 这是唯一能表达它们的位置。注意 0 与 required=false 不是一回事——前者是
+                    // 「目标在、一处都没匹配也别报错」，后者是「目标类不在就跳过整个配置」。
                     if (declared == null) {
                         required = carried != 0;
                     }
                 } else {
-                    unmapped.add(new UmIr.UnmappedDeclaration(
-                            "mixinConfig.injectors.defaultRequire=" + carried + " (" + configEntry + ")",
-                            configEntry + "#/injectors/defaultRequire",
-                            "UMIR v1 的 required 只能承载 defaultRequire∈{0,1}（0=允许跳过、1=要求生效）；"
-                                    + carried + " 是计数要求，v1 无等价表达"));
+                    // 「UMIR v1 的 required 布尔槽装不下，强制点未上线前拒绝以免静默少做」——这个码存在的理由。
+                    refuseRequireCount(configEntry, carried);
                 }
             }
             for (String key : asMap(injectors).keySet()) {
@@ -1074,6 +1079,23 @@ public final class NeoForgeConverter {
                     List.copyOf(sortedMixins),
                     List.copyOf(sortedDependencies),
                     List.copyOf(sortedUnmapped));
+        }
+
+        /**
+         * {@code injectors.defaultRequire > 1}：同 Fabric 侧同一条判据——计数要求装不进布尔槽，
+         * 强制点上线前按能力缺口拒绝，不许静默少做。
+         */
+        private void refuseRequireCount(String configEntry, int carried) {
+            LoadRefusal refusal = Refusals.capabilityGap(
+                    "neoforge-converter",
+                    "UMIR v1 的 required 布尔槽装不下计数要求，强制点上线前拒绝而不是静默少做",
+                    "CLS-006",
+                    dev.unimute.failure.CapabilityGapCodes.Code.MIXIN_REQUIRE_COUNT_UNSUPPORTED.code(),
+                    jar.fileName(),
+                    "Mixin 配置 " + configEntry + " 的 injectors.defaultRequire=" + carried + " 要求每条注入至少匹配 "
+                            + carried + " 处，而 UMIR v1 的 required 布尔槽装不下计数要求：强制点按匹配数核对"
+                            + "上线前按能力缺口拒绝，以免静默少做");
+            throw new ModDefectSignal(refusal);
         }
 
         private void refuseModDefect(String code, String detail, List<String> locations, String platformSpec) {

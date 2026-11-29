@@ -888,16 +888,21 @@ public final class FabricConverter {
                             "MIXIN_CONFIG_INVALID");
                 }
                 int carried = defaultRequire.asInt();
-                if (carried == 0 || carried == 1) {
+                if (carried < 0) {
+                    // 负数在上游是「用默认值」，不是计数：折成默认值 1，别把负数带进 IR。
+                    if (declared == null) {
+                        required = true;
+                    }
+                } else if (carried == 0 || carried == 1) {
+                    // 0（允许跳过）与 1（要求生效）目前折进布尔槽：requiredCount 落到 IR 之前，
+                    // 这是唯一能表达它们的位置。注意 0 与 required=false 不是一回事——前者是
+                    // 「目标在、一处都没匹配也别报错」，后者是「目标类不在就跳过整个配置」。
                     if (declared == null) {
                         required = carried != 0;
                     }
                 } else {
-                    unmapped.add(new UmIr.UnmappedDeclaration(
-                            "mixinConfig.injectors.defaultRequire=" + carried + " (" + configEntry + ")",
-                            configEntry + "#/injectors/defaultRequire",
-                            "UMIR v1 的 required 只能承载 defaultRequire∈{0,1}（0=允许跳过、1=要求生效）；"
-                                    + carried + " 是计数要求，v1 无等价表达"));
+                    // 「UMIR v1 的 required 布尔槽装不下，强制点未上线前拒绝以免静默少做」——这个码存在的理由。
+                    refuseRequireCount(configEntry, carried);
                 }
             }
             for (String key : new TreeMap<>(asMap(injectors)).keySet()) {
@@ -1328,6 +1333,27 @@ public final class FabricConverter {
             return Comparator.comparing(UmIr.Origin::loader)
                     .thenComparing(UmIr.Origin::path)
                     .thenComparing(UmIr.Origin::pointer);
+        }
+
+        /**
+         * {@code injectors.defaultRequire > 1}：Mixin 要求每条注入至少匹配 N 处，而 UMIR v1 的 required
+         * 布尔槽装不下计数要求。在强制点（按匹配数核对）上线前拒绝，以免「模组要两处、我们只注了一处」
+         * 这种静默少做——把它当 required=true 放过去，运行期没有任何码会报。
+         *
+         * <p>这是**过渡码**：L4 的 {@code INJECTION_REQUIRE_COUNT_UNMET} 落地、IR 的 requiredCount 承载
+         * 计数之后，{@code MIXIN_REQUIRE_COUNT_UNSUPPORTED} 必须不再产出（退役或留作兜底由主导者定）。
+         */
+        private void refuseRequireCount(String configEntry, int carried) {
+            LoadRefusal refusal = Refusals.capabilityGap(
+                    "fabric-converter",
+                    "UMIR v1 的 required 布尔槽装不下计数要求，强制点上线前拒绝而不是静默少做",
+                    "CLS-006",
+                    dev.unimute.failure.CapabilityGapCodes.Code.MIXIN_REQUIRE_COUNT_UNSUPPORTED.code(),
+                    jar.fileName(),
+                    "Mixin 配置 " + configEntry + " 的 injectors.defaultRequire=" + carried + " 要求每条注入至少匹配 "
+                            + carried + " 处，而 UMIR v1 的 required 布尔槽装不下计数要求：强制点（按匹配数核对）"
+                            + "上线前按能力缺口拒绝，以免「模组要 " + carried + " 处、我们只注了一处」这种静默少做");
+            throw new ModDefectSignal(refusal);
         }
 
         private void refuseModDefect(String detail, List<String> locations, String code) {

@@ -245,9 +245,10 @@ public final class HostLauncher {
         // 加载阶段到此结束（注入、扫描、入口点都已登记），主循环还没开始：**就在这里落第一份报告**。
         // 放在 seamedRun 之后等于把报告挂在「玩家正常退出」上——关窗口、强杀、崩在中途都会让它永远不存在，
         // 而报告正是「缺口是债、必须看得见」那条要求的载体。此刻落地数可能还是 0，那是实情，不是缺省值。
-        announceRegistrySurvey(jarsByFileName, out);
+        RegistryBridge.Summary survey = announceRegistrySurvey(jarsByFileName, out);
         java.util.concurrent.atomic.AtomicBoolean exited = new java.util.concurrent.atomic.AtomicBoolean();
-        writeReport(gameArgs, resolvedReport(), Set.copyOf(planned.modIds()), out, LoadReportWriter.Phase.LOADED);
+        writeReport(
+                gameArgs, resolvedReport(), Set.copyOf(planned.modIds()), out, LoadReportWriter.Phase.LOADED, survey);
         installShutdownWrite(gameArgs, Set.copyOf(planned.modIds()), out, exited);
         PendingEntrypoints entrypoints;
         try {
@@ -265,7 +266,8 @@ public final class HostLauncher {
         }
             // 接缝跑完（pending==ran 已核对）再刷新一次：这一份把入口点执行计数补上。
             // 第一份（phase=loaded）已经在 Main 之前落过了，所以玩家中途被杀也有报告可读。
-        writeReport(gameArgs, resolvedReport(), Set.copyOf(planned.modIds()), out, LoadReportWriter.Phase.EXITED);
+        writeReport(
+                gameArgs, resolvedReport(), Set.copyOf(planned.modIds()), out, LoadReportWriter.Phase.EXITED, survey);
         exited.set(true);
     }
 
@@ -305,18 +307,20 @@ public final class HostLauncher {
      * <p>此刻还没有任何一条注册真的落地——{@code registered=0} 是实情：落地要等引导跑过、
      * 延迟项在入口点里登记之后。**空着不打那一行才是失败**：那一行是「我们看见了什么」的唯一证据。
      */
-    private static void announceRegistrySurvey(Map<String, Path> jarsByFileName, Consumer<String> out)
+    private static RegistryBridge.Summary announceRegistrySurvey(Map<String, Path> jarsByFileName, Consumer<String> out)
             throws IOException {
         List<RegistrySiteScanner.Scan> scans = new ArrayList<>();
         for (Path jar : jarsByFileName.values()) {
             scans.add(RegistrySiteScanner.scan(HostClassLoader.readClasses(jar)));
         }
-        RegistryBridge.Summary survey = RegistryBridge.survey(scans, List.of());
+        RegistryBridge.Summary survey = RegistryBridge.survey(
+                scans, List.of(), RegistryBridge.Route.GAME, RegistryBridge.Landing.PENDING);
         RegistryBridge.remember(survey);
         out.accept(survey.line());
         for (RegistryBridge.Landed landed : survey.landed()) {
             out.accept(landed.line());
         }
+        return survey;
     }
 
     /** 落盘要的那份对象：来源没登记就带码拒绝，绝不在这里另算一份。 */
@@ -367,7 +371,7 @@ public final class HostLauncher {
     /** 不带 phase 的调用点按「主循环已结束」写，与 {@link LoadReportWriter#write} 的同名重载同一口径。 */
     static void writeReport(
             List<String> gameArgs, LoadReport report, Set<String> delivered, Consumer<String> out) {
-        writeReport(gameArgs, report, delivered, out, LoadReportWriter.Phase.EXITED);
+        writeReport(gameArgs, report, delivered, out, LoadReportWriter.Phase.EXITED, null);
     }
 
     static void writeReport(
@@ -376,12 +380,22 @@ public final class HostLauncher {
             Set<String> delivered,
             Consumer<String> out,
             LoadReportWriter.Phase phase) {
+        writeReport(gameArgs, report, delivered, out, phase, null);
+    }
+
+    static void writeReport(
+            List<String> gameArgs,
+            LoadReport report,
+            Set<String> delivered,
+            Consumer<String> out,
+            LoadReportWriter.Phase phase,
+            RegistryBridge.Summary survey) {
         Optional<Path> gameDir = LoadReportWriter.gameDirOf(gameArgs);
         if (gameDir.isEmpty()) {
             refuseReportWithoutGameDir(out);
             return;
         }
-        LoadReportWriter.write(report, delivered, gameDir.get(), out, phase);
+        LoadReportWriter.write(report, delivered, gameDir.get(), out, phase, survey);
     }
 
     /**

@@ -253,11 +253,22 @@ public final class LoadReportWriter {
     /** 不带 phase 的调用点按「主循环已结束」写：这是这条接口出现之前的唯一时刻。 */
     public static Optional<Path> write(
             LoadReport report, Set<String> delivered, Path gameDir, Consumer<String> ledger) {
-        return write(report, delivered, gameDir, ledger, Phase.EXITED);
+        return write(report, delivered, gameDir, ledger, Phase.EXITED, null);
+    }
+
+    /** 不带摘要的调用点：文件里不写 {@code path}/{@code landing}，读的人看得出这一份没带上它们。 */
+    public static Optional<Path> write(
+            LoadReport report, Set<String> delivered, Path gameDir, Consumer<String> ledger, Phase phase) {
+        return write(report, delivered, gameDir, ledger, phase, null);
     }
 
     public static Optional<Path> write(
-            LoadReport report, Set<String> delivered, Path gameDir, Consumer<String> ledger, Phase phase) {
+            LoadReport report,
+            Set<String> delivered,
+            Path gameDir,
+            Consumer<String> ledger,
+            Phase phase,
+            RegistryBridge.Summary survey) {
         Objects.requireNonNull(report, "report");
         Objects.requireNonNull(delivered, "delivered");
         Objects.requireNonNull(gameDir, "gameDir");
@@ -266,7 +277,7 @@ public final class LoadReportWriter {
         requireRefusedNotDelivered(report, delivered);
         Path target = gameDir.resolve(FILE_NAME);
         try {
-            writeWithPhase(report, target, phase);
+            writeWithPhase(report, target, phase, survey);
         } catch (IOException unwritable) {
             reportDefect(
                     HostFailure.REPORT_WRITE_FAILED,
@@ -306,13 +317,20 @@ public final class LoadReportWriter {
      * 写文件：正文仍由 {@link LoadReport#toJson()} 独占（那是明细的唯一来源），本方法只在外面加一个
      * {@code phase} 字段。**不加时间戳**——输出要保持可比，同一份输入必须给出同一个文件。
      */
-    private static void writeWithPhase(LoadReport report, Path target, Phase phase) throws IOException {
+    private static void writeWithPhase(
+            LoadReport report, Path target, Phase phase, RegistryBridge.Summary survey) throws IOException {
         Path parent = target.getParent();
         if (parent != null) {
             Files.createDirectories(parent);
         }
         com.fasterxml.jackson.databind.node.ObjectNode root = report.toJson();
         root.put("phase", phase.text());
+        // 同一对象的两处投影：日志那一行里的 path/landing 必须在文件里也读得到，
+        // 否则「界面/文件说 X、日志说 Y」这种裂缝又回来了。
+        if (survey != null) {
+            root.put("path", survey.route().text());
+            root.put("landing", survey.landing().text());
+        }
         Files.writeString(
                 target,
                 new com.fasterxml.jackson.databind.ObjectMapper().writerWithDefaultPrettyPrinter().writeValueAsString(root),

@@ -168,8 +168,54 @@ public final class RegistryBridge {
      * @param unmatched  看起来像注册、但规则表没覆盖的调用数
      * @param landed     真的进了原版注册表的条目（{@code registered} 就是它的大小，不是扫描数）
      */
+    /** 这一行是谁算的。两栏都要印：只印 {@code path} 仍可能把 {@code registered=0} 读成「扫描到 0 个」。 */
+    public enum Route {
+        /** 命令行路径：{@code HostRunner.execute} 跑过一次完整的绑定与落地。 */
+        CLI("cli"),
+        /** 游戏内路径：加载期只做扫描，落地要等引导跑过、延迟项在入口点里登记之后。 */
+        GAME("game");
+
+        private final String text;
+
+        Route(String text) {
+            this.text = text;
+        }
+
+        public String text() {
+            return text;
+        }
+    }
+
+    /** 落地这件事到底做没做：{@code pending} 是自证的话，读的人不必从 0 里猜。 */
+    public enum Landing {
+        DONE("done"),
+        PENDING("pending");
+
+        private final String text;
+
+        Landing(String text) {
+            this.text = text;
+        }
+
+        public String text() {
+            return text;
+        }
+    }
+
     public record Summary(
-            int scanned, int matched, int executable, int blocked, int unmatched, List<Landed> landed) {
+            int scanned,
+            int matched,
+            int executable,
+            int blocked,
+            int unmatched,
+            List<Landed> landed,
+            Route route,
+            Landing landing) {
+
+        /** 老调用点（只有计数与落地条目）：按命令行路径、落地已完成，与这条接口出现时唯一的形态一致。 */
+        public Summary(int scanned, int matched, int executable, int blocked, int unmatched, List<Landed> landed) {
+            this(scanned, matched, executable, blocked, unmatched, landed, Route.CLI, Landing.DONE);
+        }
 
         public Summary {
             if (scanned < 0 || matched < 0 || unmatched < 0 || executable < 0 || blocked < 0) {
@@ -177,6 +223,8 @@ public final class RegistryBridge {
                         + " matched=" + matched + " executable=" + executable + " blocked=" + blocked
                         + " unmatched=" + unmatched);
             }
+            Objects.requireNonNull(route, "summary.route");
+            Objects.requireNonNull(landing, "summary.landing");
             if (matched != executable + blocked) {
                 throw new IllegalArgumentException("命中的注册站点必须要么可执行、要么在缺口里被点名: matched="
                         + matched + " executable=" + executable + " blocked=" + blocked);
@@ -193,7 +241,8 @@ public final class RegistryBridge {
         public String line() {
             return "registry scanned=" + scanned + " matched=" + matched + " blocked=" + blocked
                     + " executable=" + executable + " unmatched=" + unmatched
-                    + " registered=" + landed.size() + " ids=" + ids();
+                    + " registered=" + landed.size() + " ids=" + ids()
+                    + " path=" + route.text() + " landing=" + landing.text();
         }
 
         /** 台账（逐条落地行），顺序与 {@link #landed()} 一致。 */
@@ -227,7 +276,8 @@ public final class RegistryBridge {
      * @param scans  逐个制品的扫描结果（顺序无关：全部是求和与计数）
      * @param landed 此刻真的落进原版注册表的条目；还没落地就是空表，{@code registered=0} 是实情
      */
-    static Summary survey(List<RegistrySiteScanner.Scan> scans, List<Landed> landed) {
+    static Summary survey(
+            List<RegistrySiteScanner.Scan> scans, List<Landed> landed, Route route, Landing landing) {
         int scanned = 0;
         int matched = 0;
         int executable = 0;
@@ -245,7 +295,7 @@ public final class RegistryBridge {
                 }
             }
         }
-        return new Summary(scanned, matched, executable, blocked, unmatched, landed);
+        return new Summary(scanned, matched, executable, blocked, unmatched, landed, route, landing);
     }
 
     /** 本次加载产出的摘要行，供崩溃页与界面复用；还没算过时为空。 */

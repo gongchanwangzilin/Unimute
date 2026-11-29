@@ -387,7 +387,9 @@ public final class HostRunner implements AutoCloseable {
                     counted.executable(),
                     counted.blocked(),
                     counted.unmatched(),
-                    landed);
+                    landed,
+                    counted.route(),
+                    counted.landing());
         }
     }
 
@@ -403,7 +405,8 @@ public final class HostRunner implements AutoCloseable {
             gaps.addAll(siteGaps(mod.mod().id(), sites).gaps());
         }
         // 计数只有一处实现：与游戏内路径共用 RegistryBridge.survey。
-        RegistryBridge.Summary counted = RegistryBridge.survey(scans, List.of());
+        RegistryBridge.Summary counted = RegistryBridge.survey(
+                scans, List.of(), RegistryBridge.Route.CLI, RegistryBridge.Landing.DONE);
         return new RegistryScan(counted, List.copyOf(gaps));
     }
 

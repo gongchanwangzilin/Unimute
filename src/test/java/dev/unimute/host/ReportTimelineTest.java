@@ -106,7 +106,8 @@ class ReportTimelineTest {
      */
     @Test
     void summaryLineIsTheOneThatWasRemembered(@TempDir Path directory) throws IOException {
-        RegistryBridge.Summary survey = RegistryBridge.survey(List.of(), List.of());
+        RegistryBridge.Summary survey = RegistryBridge.survey(
+                List.of(), List.of(), RegistryBridge.Route.CLI, RegistryBridge.Landing.DONE);
         RegistryBridge.remember(survey);
 
         assertEquals(survey.line(), RegistryBridge.summaryLine().orElseThrow(),

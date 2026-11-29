@@ -1,5 +1,6 @@
 package dev.unimute.host;
 
+import dev.unimute.host.builtin.HostLoaderHandle;
 import dev.unimute.preflight.host.JarInjectionTargetRegistry;
 import dev.unimute.convert.GapLedger;
 import dev.unimute.failure.Attribution;
@@ -589,6 +590,8 @@ public final class LoaderMain {
         try (HostClassLoader hostLoader = names == null
                 ? HostClassLoader.open(hostJar, injection.transformedClasses())
                 : HostClassLoader.openRemapped(hostJar, injection.transformedClasses(), names, libraries)) {
+            // 界面注入要用同一个加载器解析游戏类：登记在这里，注入处理器在游戏运行时会读它。
+            HostLoaderHandle.set(hostLoader);
             // Forge 侧兼容垫片：FMLJavaModLoadingContext.get().getModEventBus() 拿到的是我们自己的总线。
             int shims = ForgeCompat.install(hostLoader);
             out.println("forge-shims defined=" + shims);

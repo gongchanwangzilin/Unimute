@@ -1,5 +1,5 @@
 {
-  "registryVersion": "1.1.0",
+  "registryVersion": "1.2.0",
   "note": "每一条契约条款必须挂接到至少一个可执行执行器（测试方法 / 静态检查规则 / schema 指针）。ClauseCoverageTest 会验证所有引用都真实存在，引用不到的条款视为违规。",
   "clauses": [
     {
@@ -500,6 +500,49 @@
         {
           "kind": "TEST",
           "ref": "dev.unimute.convert.RealArtifactQuotaTest#theFourLargeArtifactsThatTheFormerEntryCapRejectedNowPass"
+        }
+      ]
+    },
+    {
+      "id": "CLS-028",
+      "title": "版本声明表是唯一来源且每个数字带依据",
+      "statement": "我们回答「MC / 加载器是什么版本」只取 contracts/version-identity.json 这一张表（区间求值与兼容垫片的 getVersion() 同源，不许两处各写一份）；表里每个数字必须写出「我们实现了它那一版的什么」以及答低（误杀）、答高（后置崩溃）两个方向的后果。制品的目标版本判定只许用两条独立信号——版本编号与 modid——且 modid 信号必须带格式作用域：它只在该制品按该格式装载、读到那份描述符时成立；作者手写的 minecraftVersion 不作判据。区间声明解析成功但不满足 → MOD_DEFECT（写明制品要求什么、我们答什么）；语法就是坏的 → MOD_DEFECT 并贴原文；能力缺口（这一形态我们还没实现）不得走 CLS-006 硬拒，按缺口记我方债并继续加载。",
+      "enforcedBy": [
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.contract.VersionIdentityTableTest#everyNumberCarriesABasisAndBothFailureDirections"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.contract.VersionIdentityTableTest#everyAnswerIsAConcreteComparableVersion"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.contract.VersionIdentityTableTest#neoforgeAnswersTheForgeLineNotTheTwentyOneLine"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.contract.VersionIdentityTableTest#neoforgeModidSignalKeepsItsScopeAndCounterexample"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.contract.VersionIdentityTableTest#everyInputFormatHasANumberingSignalThatReachesOurMinecraftVersion"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.contract.VersionIdentityTableTest#descriptorIsChosenByFormatNotByPresence"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.contract.VersionIdentityTableTest#theObservedRangeFormsCoverAllThreeOutcomes"
+        },
+        {
+          "kind": "SCHEMA",
+          "ref": "contracts/version-identity.json#/signals/numberSignals"
+        },
+        {
+          "kind": "SCHEMA",
+          "ref": "contracts/version-identity.json#/signals/modidSignal/scope"
         }
       ]
     }

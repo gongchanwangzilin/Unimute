@@ -1,0 +1,44 @@
+{
+  "tableVersion": "1",
+  "note": "我们的版本声明表：模组问「加载器是什么版本」时我们答什么。这张表是唯一来源——版本区间求值取它，Platform#getVersion()/Loader#getVersion() 这类兼容垫片也取它；不许两处各写一份。每个数字都必须能说出依据：依据栏写不出「我们实现了它那一版的什么」的，那个数字就是编的。",
+  "identities": [
+    {
+      "id": "minecraft",
+      "version": "1.20.1",
+      "basis": "目标版本。宿主索引、mojmap 投影、库清单与进入世界的那次启动都以这版为准。",
+      "tooLowMeans": "正常模组被我们判成不兼容（误杀）",
+      "tooHighMeans": "本该拒的模组被放进来、在运行期崩（后置崩溃）"
+    },
+    {
+      "id": "forge",
+      "version": "47.4.28",
+      "basis": "我们索引与镜像的那份 Forge 客户端 jar 就是 1.20.1-47.4.28；注册与事件 API 面按它对齐。",
+      "tooLowMeans": "46 与 47.1.x 起的区间会全判不满足，本批 18 件语料里要求 47.4.0 的那件会被误杀",
+      "tooHighMeans": "要求更高版本的模组会被放行，而它调的 API 我们没实现"
+    },
+    {
+      "id": "neoforge",
+      "version": "21.1.218",
+      "basis": "与本批语料里 NeoForge 制品的声明下限对齐（cloth-config-15.0.140-neoforge 要求 [21.0.110-beta,)）。**未经真实 NeoForge 客户端验证**，落地前必须按真 jar 复核。",
+      "tooLowMeans": "NeoForge 制品全部被拒",
+      "tooHighMeans": "放行我们没实现的 NeoForge API"
+    },
+    {
+      "id": "fabricloader",
+      "version": "0.15.11",
+      "basis": "1.20.1 一代 fabric-loader 的版本线。**仅作身份回答，不含 API 承诺**：我们实现的只是模组会引用的那几个入口类型。",
+      "tooLowMeans": "声明 >=0.15.x 的模组被拒",
+      "tooHighMeans": "模组按更高版本的 loader API 分支，而我们没有那些成员"
+    },
+    {
+      "id": "fabric",
+      "version": "0.92.2+1.20.1",
+      "basis": "Fabric API 在 1.20.1 上的版本线，仅用于回答依赖查询。**不承诺实现**：真实模组若真调 Fabric API 的类，缺的是垫片，不是版本号。",
+      "tooLowMeans": "依赖 fabric-api >=0.9x 的模组被拒",
+      "tooHighMeans": "模组认为 Fabric API 在、实际没有那个类，迟早在 NoClassDefFoundError 上崩"
+    }
+  ],
+  "unimplemented": [
+    "Maven 版本区间求值（[1,) 这类）尚未实现：在它落地之前，声明区间的制品不得以 CLS-006「未承载声明」的名义硬拒，只能判缺口 + 继续加载。"
+  ]
+}

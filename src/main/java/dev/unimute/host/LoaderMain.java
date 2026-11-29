@@ -269,7 +269,25 @@ public final class LoaderMain {
         }
         return switch (verdict) {
             case LoaderPipeline.Verdict.Planned planned -> {
-                LoadTrace trace = traceOf(RuntimeKernel.run(modJars, hostJar, TRACE_TICKS));
+                RuntimeKernel.Outcome kernel = RuntimeKernel.run(modJars, hostJar, TRACE_TICKS);
+                if (kernel instanceof RuntimeKernel.Outcome.Refused refusedByKernel) {
+                    // 内核自己已经判了拒绝时，trace 的 inputs 当然为空——那是拒绝的结果，不是原因。
+                    // 在这里拿空 inputs 去套「放行前 trace 必须自洽」的闸门，会把内核的真码换成 TRACE_INVALID，
+                    // 玩家看到一个说不出所以然的码，而真正的理由被盖掉了。
+                    out.println("REFUSED");
+                    for (LoadRefusal refusal : refusedByKernel.refusals()) {
+                        out.println("refusal " + refusal);
+                    }
+                    RefusalTally tally = RefusalTally.of(refusedByKernel.refusals());
+                    Map<RefusalTally.Bucket, Integer> byBucket = tally.byBucket();
+                    out.println("tally CAPABILITY_GAP=" + byBucket.get(RefusalTally.Bucket.CAPABILITY_GAP)
+                            + " LOADER_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_DEFECT)
+                            + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
+                            + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
+                            + " total=" + tally.total());
+                    yield EXIT_REFUSED;
+                }
+                LoadTrace trace = traceOf(kernel);
                 List<String> traceProblems = TraceValidator.problems(trace);
                 if (!traceProblems.isEmpty()) {
                     LoadRefusal refusal = Refusals.capabilityGap(
@@ -281,7 +299,13 @@ public final class LoaderMain {
                             "trace 校验未通过，拒绝放行: " + String.join(" | ", traceProblems));
                     out.println("REFUSED");
                     out.println("refusal " + refusal);
-                    out.println("tally CAPABILITY_GAP=1 LOADER_DEFECT=0 MOD_DEFECT=0 MOD_CONFLICT=0 total=1");
+                    RefusalTally traceTally = RefusalTally.of(List.of(refusal));
+                    Map<RefusalTally.Bucket, Integer> traceBuckets = traceTally.byBucket();
+                    out.println("tally CAPABILITY_GAP=" + traceBuckets.get(RefusalTally.Bucket.CAPABILITY_GAP)
+                            + " LOADER_DEFECT=" + traceBuckets.get(RefusalTally.Bucket.LOADER_DEFECT)
+                            + " MOD_DEFECT=" + traceBuckets.get(RefusalTally.Bucket.MOD_DEFECT)
+                            + " MOD_CONFLICT=" + traceBuckets.get(RefusalTally.Bucket.MOD_CONFLICT)
+                            + " total=" + traceTally.total());
                     yield EXIT_REFUSED;
                 }
                 printPlanned(planned, out);

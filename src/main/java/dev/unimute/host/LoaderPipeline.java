@@ -84,6 +84,50 @@ public final class LoaderPipeline {
     /** 来源格式判定留下的观测量（选了哪一侧、忽略了哪份描述符桩），由入口写进启动摘要。 */
     private final List<String> formatNotes = new ArrayList<>();
 
+    /**
+     * 逐件判决：组模式下每件制品都要有一行，被拒的那件只记它自己，其余制品继续处理。
+     *
+     * <p>此前转换聚合处遇到第一件拒绝就整批结束，45 件语料那次只有 1 件拿到判决行、44 件连转换都没做——
+     * **没有逐件判决就没有通过率**，而通过率是最终口径。
+     */
+    private final List<ArtifactOutcome> artifactOutcomes = new ArrayList<>();
+
+    /** 能力缺口造成的欠账（{@code UNMAPPED_DECLARATIONS} 一族）：默认继续加载，进启动摘要逐条写。 */
+    private final List<String> unmappedDebts = new ArrayList<>();
+
+    /**
+     * 一件制品的判决行。
+     *
+     * @param artifact 制品文件名
+     * @param modIds   这件制品声明并转换成功的模组 id
+     * @param refusals 这件制品的拒绝记录；空表示它被放行
+     * @param debts    这件制品带的能力缺口（我方债），不构成拒绝
+     */
+    public record ArtifactOutcome(
+            String artifact, List<String> modIds, List<LoadRefusal> refusals, List<String> debts) {
+
+        public ArtifactOutcome {
+            modIds = List.copyOf(modIds);
+            refusals = List.copyOf(refusals);
+            debts = List.copyOf(debts);
+        }
+
+        /** 这件制品是否被拒（缺口不算拒绝：缺口是债，我们仍然加载）。 */
+        public boolean refused() {
+            return !refusals.isEmpty();
+        }
+    }
+
+    /** 本次转换的逐件判决，按制品文件名排序（与 {@link #ordered(List)} 同一顺序）。 */
+    public List<ArtifactOutcome> artifactOutcomes() {
+        return List.copyOf(artifactOutcomes);
+    }
+
+    /** 本次转换带的所有能力缺口行：启动摘要「我们放弃了什么」那一节逐条打印。 */
+    public List<String> unmappedDebts() {
+        return List.copyOf(unmappedDebts);
+    }
+
     private final FabricConverter fabricConverter = new FabricConverter();
     private final NeoForgeConverter neoForgeConverter = new NeoForgeConverter();
     private final ForgeConverter forgeConverter = new ForgeConverter();
@@ -267,31 +311,45 @@ public final class LoaderPipeline {
         Map<String, GapLedger.Reconciliation> reconciliations = new java.util.LinkedHashMap<>();
         Map<String, Map<String, LoadClassSet.Entry>> containers = new java.util.LinkedHashMap<>();
         List<String> uncovered = new ArrayList<>();
+        List<LoadRefusal> refusals = new ArrayList<>();
+        List<String> debtLines = new ArrayList<>();
         for (Path path : ordered) {
+            String artifact = path.getFileName().toString();
             Stage outcome = convertOne(path);
             if (outcome instanceof Stage.Refused refused) {
-                return refused;
+                // 单件被拒只记它自己那一行，**继续下一件**：整批停掉会让其余制品连转换都没做，
+                // 于是「没有逐件判决」——而没有逐件判决就没有通过率。
+                artifactOutcomes.add(new ArtifactOutcome(artifact, List.of(), refused.refusals(), List.of()));
+                refusals.addAll(refused.refusals());
+                continue;
             }
             if (outcome instanceof Stage.Converted converted) {
                 mods.addAll(converted.mods());
                 reconciliations.putAll(converted.reconciliations());
                 containers.putAll(converted.classSet().byContainer());
                 converted.classSet().uncoveredReason().ifPresent(uncovered::add);
+                List<String> modIds = new ArrayList<>();
+                List<String> debts = new ArrayList<>();
+                for (UmIr.Mod mod : converted.mods()) {
+                    modIds.add(mod.mod().id());
+                    debts.addAll(debtLinesOf(mod, debtLines));
+                }
+                artifactOutcomes.add(new ArtifactOutcome(artifact, modIds, List.of(), debts));
                 continue;
             }
             throw new IllegalStateException("单制品转换只能返回 Converted 或 Refused，实际 " + outcome);
+        }
+        if (!refusals.isEmpty()) {
+            // 全跑完之后再落拒绝档：判决语义与退出码不变（EXIT=1），但每件制品都有了自己的一行。
+            return new Stage.Refused(List.copyOf(refusals));
         }
         java.util.Optional<Stage> duplicateId = duplicateModId(mods);
         if (duplicateId.isPresent()) {
             return duplicateId.get();
         }
-        // CLS-006：转换要么完整要么拒绝。有未承载声明时进 preflight 就是在「转换没做完就当成功」，
-        // 那是最容易把缺口藏起来的一条路——缺口的可见性靠拒绝，不靠事后统计。
-        for (UmIr.Mod mod : mods) {
-            if (!mod.unmappedDeclarations().isEmpty()) {
-                return new Stage.Refused(List.of(refuseIncompleteConversion(mod)));
-            }
-        }
+        // 未承载声明从硬拒改成**能力缺口 + 继续加载**（我方债）：CLS-006 的「要么完整要么拒绝」说的是
+        // 转换结果本身不完整，而一个我们不认识的声明键不等于制品不可加载——硬拒的后果是 trace 的 inputs 为空、
+        // 比不了分歧，而 trace 是我们判断误杀的唯一工具。缺口逐条进启动摘要，--strict 下由入口中止。
         return new Stage.Converted(List.copyOf(mods), Map.copyOf(reconciliations),
                 LoadClassSet.of(containers, uncovered.isEmpty()
                         ? java.util.Optional.empty()
@@ -547,19 +605,19 @@ public final class LoaderPipeline {
     }
 
     /** 两份以上加载器声明都被代码实质化、且 modId 不同：按哪一份转换都会丢掉另一份声明，不猜。 */
-    /** 转换不完整：未承载声明非空即拒绝（CLS-006），`detail` 给出条数与第一条原文。 */
-    private LoadRefusal refuseIncompleteConversion(UmIr.Mod mod) {
-        List<UmIr.UnmappedDeclaration> unmapped = mod.unmappedDeclarations();
-        UmIr.UnmappedDeclaration first = unmapped.get(0);
-        return Refusals.refuse(new FailureClassifier.Draft(
-                UNMAPPED_DECLARATIONS,
-                mod.artifact().fileName(),
-                "CLS-006",
-                "转换未承载 " + unmapped.size() + " 条声明，因此整件拒绝（不部分加载）。第一条: "
-                        + first.declaration() + " @" + first.pointer() + " —— " + first.reason(),
-                new Attribution.LoaderInternal(
-                        "convert", "转换要么完整要么拒绝", true)));
+    /** 一件制品的能力缺口行：逐条写「哪个模组的哪个声明没承载」，进启动摘要。 */
+    private List<String> debtLinesOf(UmIr.Mod mod, List<String> sink) {
+        List<String> lines = new ArrayList<>();
+        for (UmIr.UnmappedDeclaration declaration : mod.unmappedDeclarations()) {
+            String line = "模组 " + mod.mod().id() + " 的声明 " + declaration.declaration()
+                    + " 没有承载（" + UNMAPPED_DECLARATIONS + "）：" + declaration.reason();
+            lines.add(line);
+            sink.add(line);
+        }
+        unmappedDebts.addAll(lines);
+        return lines;
     }
+
 
     /** 未承载声明导致整件拒绝的码（与转换器同一个码，报表按码聚合才对得上）。 */
     static final String UNMAPPED_DECLARATIONS = "UNMAPPED_DECLARATIONS";

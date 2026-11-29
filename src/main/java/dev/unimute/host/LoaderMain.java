@@ -315,6 +315,28 @@ public final class LoaderMain {
         }
         LoaderPipeline pipeline = new LoaderPipeline();
         LoaderPipeline.Verdict verdict = pipeline.load(modJars, index);
+        // 逐件判决先行：组模式下每件制品都要有一行，被拒的那件只记它自己。
+        // 此前聚合处遇到第一件拒绝就整批结束，45 件语料那次只有 1 件有判决行、44 件连转换都没做——
+        // 没有逐件判决就没有通过率。
+        for (LoaderPipeline.ArtifactOutcome outcome : pipeline.artifactOutcomes()) {
+            if (outcome.refused()) {
+                for (LoadRefusal refusal : outcome.refusals()) {
+                    out.println("REFUSED " + outcome.artifact() + " code=" + refusal.code()
+                            + " detail=" + refusal.detail());
+                }
+            } else {
+                out.println("PASS " + outcome.artifact() + " mods=" + String.join(",", outcome.modIds()));
+            }
+        }
+        for (String debt : pipeline.unmappedDebts()) {
+            out.println("DEBT " + debt);
+        }
+        if (strict && !pipeline.unmappedDebts().isEmpty()) {
+            // 严格模式是我们自己验收时「有债就停」的开关，不是默认行为：默认带着缺口继续加载、逐条打印，
+            // 玩家自己决定要不要冒险，但知情权不能省。
+            out.println("REFUSED strict: " + pipeline.unmappedDebts().size() + " 条能力缺口（--strict）");
+            yield EXIT_REFUSED;
+        }
         int dumpResult = dumpUnmapped(verdict, dumpUnmapped, out, err);
         if (dumpResult != EXIT_PLANNED) {
             return dumpResult;

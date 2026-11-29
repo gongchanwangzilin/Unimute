@@ -56,6 +56,8 @@ public final class IntermediaryNames {
 
     /** 整份原版 jar 的重写结果；一个进程只算一次，见 {@link #remappedGameClasses}。 */
     private volatile Map<String, byte[]> remappedGameClasses;
+    /** 建那份重写结果时用的库表签名：第二次以不同的库表进来要抛，不许静默返回旧答案。 */
+    private String remappedLibraries;
 
     private IntermediaryNames(
             HostNameMappings mappings, HostMemberNames memberNames, Path mappingsPath, Path vanillaJarPath) {
@@ -71,6 +73,11 @@ public final class IntermediaryNames {
      * @param tiny       Fabric 的 {@code mappings.tiny}
      * @param vanillaJar 原版客户端 jar（混淆名）；只读结构与类名，不读方法体
      */
+    /** 这份实例绑定的原版 jar：诊断行要并排打出两个调用各自的 jar，否则「两份 jar」与「重写不稳定」分不开。 */
+    public Path vanillaJar() {
+        return vanillaJarPath;
+    }
+
     public static IntermediaryNames load(Path tiny, Path vanillaJar) throws IOException {
         // 缺输入不是「空表」，是「我们没拿到映射表」：裸 NPE 与「加载器崩了」在外部判据里分不开。
         // 接缝（HostLauncher.launch）会先按 MAPPINGS_ABSENT 拒绝；这里是直调时的守卫。
@@ -112,14 +119,20 @@ public final class IntermediaryNames {
      * @param libraries 参与层级解析的库 jar（netty、brigadier 这类父类型只在库里）
      */
     public Map<String, byte[]> remappedGameClasses(List<Path> libraries) {
-        Map<String, byte[]> cached = remappedGameClasses;
-        if (cached != null) {
-            return cached;
-        }
+        String signature = libraries.toString();
         synchronized (this) {
-            if (remappedGameClasses == null) {
-                remappedGameClasses = GameClassRemap.apply(mappingsPath, vanillaJarPath, List.copyOf(libraries));
+            if (remappedGameClasses != null) {
+                // 静默返回旧的那份是这里最贵的错：先问的人（不带库）决定全部下游，后来的人以为自己的库算进去了。
+                // 真机代价：7436 个类只重写出 4562，下游报的是「类里没有这个方法」。
+                if (!signature.equals(remappedLibraries)) {
+                    throw new IllegalStateException("整份重写已经用另一份库表建过了：第一次 " + remappedLibraries
+                            + "，这次 " + signature + "；同一个实例上「先问的人决定全部下游」不成立，"
+                            + "请让调用方用同一份库表，或换一个 IntermediaryNames 实例");
+                }
+                return remappedGameClasses;
             }
+            remappedGameClasses = GameClassRemap.apply(mappingsPath, vanillaJarPath, List.copyOf(libraries));
+            remappedLibraries = signature;
             return remappedGameClasses;
         }
     }

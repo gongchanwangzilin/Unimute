@@ -67,7 +67,7 @@ class ClassLinkSweepTest {
         assumeRealJar();
         IntermediaryNames names = IntermediaryNames.load(MAPPINGS, CLIENT_JAR);
         Map<String, byte[]> official = HostClassLoader.readClasses(CLIENT_JAR);
-        Map<String, byte[]> rewritten = RemappedGameClasses.prepare(official, names).allBytes();
+        Map<String, byte[]> rewritten = RemappedGameClasses.prepare(official, names, java.util.List.of()).allBytes();
         assertTrue(rewritten.size() > 0, "产品路径一个类都没承接，扫描没有意义");
 
         Sweep sweep = sweep(names, official, rewritten, libraryClasses());

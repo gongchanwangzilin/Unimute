@@ -390,15 +390,28 @@ public final class HostRunner implements AutoCloseable {
                 continue;
             }
             Path jar = resolved.get();
-            ModClassLoader loader = classes == null
-                    ? ModClassLoader.open(mod.mod().id(), jar, parent)
-                    : ModClassLoader.open(mod.mod().id(), jar, parent, classes);
+            // **每个制品只装自己的类集合**：真机证据是四个模组的 modclass 行里 classes 全是 3762
+            // （= 外层整只 create.jar 的规模），于是 ponder 的加载器也「含有」com.simibubi.create.Create，
+            // 冲突判据只好报「同一个类出现在四个模组里」。判据是对的，喂进去的输入是错的。
+            // 跨制品引用不走类集合，走宿主加载器的 modClass() 那一条（按名问到定义它的模组加载器）。
+            ModClassLoader loader = ModClassLoader.open(mod.mod().id(), jar, parent);
             // 宿主 API 面必须在模组类装载之前可见：垫片装进这个模组自己的加载器，
             // 于是「执行模组」这件事从任何入口进来都先有同一套 API，而不是只有 CLI 那条路径装得上。
             FabricCompat.install();
             ForgeCompat.install();
-            reportModClass(mod, jar, classes, loader);
+            reportModClass(mod, jar, loader);
+            // 容器回答 IModInfo 的四项真数据从这里来（flywheel 用 getVersion() 比版本）。
+            dev.unimute.host.shims.ForgeModContainers.forMod(mod.mod().id())
+                    .declareMetadata(mod.mod().name(), mod.mod().version());
             opened.put(mod.mod().id(), loader);
+        }
+        // 双向可见：宿主类里的注入代码引用模组类时必须解析得到（Sodium 的真崩溃）。
+        // 只在这里接一次，因为宿主加载器只有一个入口（loadClass），没有第二条拼名字的路。
+        if (parent instanceof HostClassLoader host) {
+            host.exposeModClasses(opened);
+        } else {
+            System.out.println("modclass-visibility host-loader=" + (parent == null ? "无" : parent.getName())
+                    + " exposed=0：父加载器不是 HostClassLoader，宿主类里的注入代码解析不到模组类");
         }
         return opened;
     }
@@ -412,15 +425,17 @@ public final class HostRunner implements AutoCloseable {
      *
      * <p>{@code present} 三档：{@code true} / {@code false}（集合里确实没有）/ {@code none}（这件没声明入口点）。
      */
-    private static void reportModClass(UmIr.Mod mod, Path jar, LoadClassSet classes, ModClassLoader loader) {
-        LoadClassSet set = classes == null ? loader.classSet() : classes;
+    private static void reportModClass(UmIr.Mod mod, Path jar, ModClassLoader loader) {
+        // 报的是**这个加载器自己的**集合：共享并集曾经让四件的 classes 全等于外层 jar 的规模，
+        // 报出来看不出「这件的集合里到底有没有它自己的类」。
+        LoadClassSet set = loader.classSet();
         String entrypoint = mod.entrypoints().isEmpty() ? "" : mod.entrypoints().get(0).className();
         String present = entrypoint.isEmpty()
                 ? "none"
                 : Boolean.toString(loader.contains(entrypoint));
         System.out.println("modclass mod=" + mod.mod().id()
                 + " jar=" + jar.getFileName()
-                + " set=" + (classes == null ? "own" : "pipeline")
+                + " set=own"
                 + " classes=" + set.size()
                 + " entrypoint=" + (entrypoint.isEmpty() ? "-" : entrypoint)
                 + " present=" + present);

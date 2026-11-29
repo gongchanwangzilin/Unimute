@@ -41,11 +41,6 @@ final class RemappedGameClasses {
         this.libraries = libraries;
     }
 
-    /** 预读原版 jar 的全部类字节（键为混淆内部名）；重写由 {@link IntermediaryNames} 那一份整 jar 结果供给。 */
-    static RemappedGameClasses prepare(Map<String, byte[]> officialBytes, IntermediaryNames names) {
-        return prepare(officialBytes, names, List.of());
-    }
-
     /**
      * 带库的重写视图：库里才有 netty、brigadier 这些父类型，缺了它们继承链会在库边界断掉。
      *
@@ -68,7 +63,25 @@ final class RemappedGameClasses {
     private void reportShape() {
         Map<String, byte[]> remapped = names.remappedGameClasses(libraries);
         System.out.println("rewrite-shape classes_in_jar=" + officialBytes.size() + " rewritten=" + remapped.size()
+                + " names-jar=" + names.vanillaJar().getFileName()
                 + (officialBytes.size() == remapped.size() ? "" : " 不一致：两份表来自不同的 jar 或重写少输出"));
+        if (officialBytes.size() != remapped.size()) {
+            // 不一致必须当场停：少的那批类在运行期表现为 TARGET_METHOD_ABSENT（目标方法表读不到）
+            // 与 host 侧 NoSuchMethodException，而那两个报错指向的是「类里没有这个方法」，不是「这个类根本没重写」。
+            // 「已重写」把产出名翻回官方名再比：产出键是 intermediary 名，输入键是官方名，直接比会全都对不上。
+            java.util.Set<String> rewrittenOfficials = remapped.keySet().stream()
+                    .map(names::officialName)
+                    .filter(java.util.Objects::nonNull)
+                    .collect(java.util.stream.Collectors.toSet());
+            java.util.List<String> lost = officialBytes.keySet().stream()
+                    .filter(name -> !rewrittenOfficials.contains(name) && !remapped.containsKey(name))
+                    .sorted()
+                    .limit(10)
+                    .toList();
+            throw new IllegalStateException("rewrite-shape 不一致：要定义的 jar 有 " + officialBytes.size()
+                    + " 个类，整份重写只产出 " + remapped.size() + " 个；前几个没被重写的类：" + lost
+                    + "（两份表不是同一份 jar，或重写少输出——继续启动只会得到 TARGET_METHOD_ABSENT）");
+        }
     }
 
     /**

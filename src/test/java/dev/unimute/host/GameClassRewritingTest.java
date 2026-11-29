@@ -60,7 +60,7 @@ class GameClassRewritingTest {
     void nameChangingClassIsServedThroughTheSamePath() throws IOException {
         assumeRealJar();
         IntermediaryNames names = names();
-        RemappedGameClasses game = RemappedGameClasses.prepare(HostClassLoader.readClasses(CLIENT_JAR), names);
+        RemappedGameClasses game = RemappedGameClasses.prepare(HostClassLoader.readClasses(CLIENT_JAR), names, java.util.List.of());
 
         String intermediary = names.mapClass("ejq$b");
         assertEquals("net/minecraft/class_4877$class_4320", intermediary,
@@ -77,7 +77,7 @@ class GameClassRewritingTest {
         assumeRealJar();
         IntermediaryNames names = names();
         Map<String, byte[]> official = HostClassLoader.readClasses(CLIENT_JAR);
-        Map<String, byte[]> all = RemappedGameClasses.prepare(official, names).allBytes();
+        Map<String, byte[]> all = RemappedGameClasses.prepare(official, names, java.util.List.of()).allBytes();
         assertEquals(official.size(), all.size(),
                 "原版 jar 里 " + official.size() + " 个类，本路径只承接了 " + all.size() + " 个");
         for (String officialName : official.keySet()) {
@@ -109,7 +109,7 @@ class GameClassRewritingTest {
     }
 
     private static RemappedGameClasses game() throws IOException {
-        return RemappedGameClasses.prepare(HostClassLoader.readClasses(CLIENT_JAR), names());
+        return RemappedGameClasses.prepare(HostClassLoader.readClasses(CLIENT_JAR), names(), java.util.List.of());
     }
 
     private static IntermediaryNames names() throws IOException {

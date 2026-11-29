@@ -94,6 +94,14 @@ public record LoadReport(List<Artifact> artifacts) {
         DISPATCHED,
         NOT_DISPATCHED,
         GAP,
+        /**
+         * 本来做了、后来被后续步骤覆盖：既不是拒绝，也不是缺口。
+         *
+         * <p>存在的理由是一个真实形态：同一方法上 A 的 {@code @Overwrite} 会把 B 已插入的回调整块换掉，
+         * 而两条账各记 {@code APPLIED}——不崩、静默少功能、台账全绿。这一档必须是**独立值**：
+         * 并进 {@code APPLIED} 就是替那份被覆盖的注入撒谎，并进拒绝又不是真的拒绝了。
+         */
+        SUPERSEDED,
         UNKNOWN;
 
         public boolean positive() {
@@ -113,7 +121,7 @@ public record LoadReport(List<Artifact> artifacts) {
          * 结论却说「全部生效」。那是把缺口算成 PASS，本仓库明确禁止的并轨。
          */
         public boolean notEffective() {
-            return negative() || this == SKIPPED;
+            return negative() || this == SKIPPED || this == SUPERSEDED;
         }
     }
 
@@ -240,6 +248,7 @@ public record LoadReport(List<Artifact> artifacts) {
                     .filter(item -> item.status().negative()
                             || item.status() == StepStatus.LOCATED
                             || item.status() == StepStatus.SKIPPED
+                            || item.status() == StepStatus.SUPERSEDED
                             || item.status() == StepStatus.UNKNOWN)
                     .toList();
             if (losses.isEmpty()) {
@@ -290,6 +299,7 @@ public record LoadReport(List<Artifact> artifacts) {
             case DISPATCHED -> "已派发";
             case NOT_DISPATCHED -> "没派发";
             case GAP -> "缺口";
+            case SUPERSEDED -> "被后续步骤覆盖（本来做了，没留下效果）";
             case UNKNOWN -> "算不出来";
         };
     }

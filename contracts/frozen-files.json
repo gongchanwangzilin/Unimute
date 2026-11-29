@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.65",
+  "frozenVersion" : "1.2.66",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "CLS-006 归档：新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（独立清单加 MIXIN_TARGET_WILDCARD_UNSUPPORTED：前缀通配命中多落点而入口只接受单值，通配是合法 Mixin 语法、多命中是正常语义，属我们缺多值入口；产品侧登记在同一批的 src/main/java/dev/unimute/failure/CapabilityGapCodes.java）。",
-    "added" : [ ],
-    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（2d7930f800dec7c8a73d1b359ae3ed3b9f300b819d5fb25d7fe8d0b8c3dd2485 → 75df8608cbed10fde60f54a7a82a2846a2a8fd749bb5dbbbd7686da2fd42d6d9）" ],
+    "reason" : "CLS-006 归档：新增 1 项、变更 2 项、移除 0 项——新增 src/test/java/dev/unimute/failure/RefusalHeaderConsistencyTest.java（行头桶名必须等于 tally 统计栏的不变式）；变更 src/test/java/dev/unimute/failure/FailureTrichotomyTest.java（缺目标的内层码是能力缺口时外层拒绝改用内层码）与 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（通配码入册）。",
+    "added" : [ "src/test/java/dev/unimute/failure/RefusalHeaderConsistencyTest.java" ],
+    "changed" : [ "build.gradle（928f7bf4991900fa09aad47dcee4a6a2ce99c31b02ef05b32906aabdaf5fdec9 → 1f69b5d6353f1b574bba23f44c0a70811927bd070131d1a2eda6ac4778e44a44）", "src/test/java/dev/unimute/failure/FailureTrichotomyTest.java（d6fbd22b99cc0a89ace75d5506a54c2142c3b1d6d62462d499a62d38b1c3df26 → 2d75b4b3b97f6c027674a3561acc39fbbd3b9fe7addb3cee10e605c116588ec6）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -238,6 +238,11 @@
     "added" : [ ],
     "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（2d7930f800dec7c8a73d1b359ae3ed3b9f300b819d5fb25d7fe8d0b8c3dd2485 → 75df8608cbed10fde60f54a7a82a2846a2a8fd749bb5dbbbd7686da2fd42d6d9）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "CLS-006 归档：新增 1 项、变更 2 项、移除 0 项——新增 src/test/java/dev/unimute/failure/RefusalHeaderConsistencyTest.java（行头桶名必须等于 tally 统计栏的不变式）；变更 src/test/java/dev/unimute/failure/FailureTrichotomyTest.java（缺目标的内层码是能力缺口时外层拒绝改用内层码）与 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（通配码入册）。",
+    "added" : [ "src/test/java/dev/unimute/failure/RefusalHeaderConsistencyTest.java" ],
+    "changed" : [ "build.gradle（928f7bf4991900fa09aad47dcee4a6a2ce99c31b02ef05b32906aabdaf5fdec9 → 1f69b5d6353f1b574bba23f44c0a70811927bd070131d1a2eda6ac4778e44a44）", "src/test/java/dev/unimute/failure/FailureTrichotomyTest.java（d6fbd22b99cc0a89ace75d5506a54c2142c3b1d6d62462d499a62d38b1c3df26 → 2d75b4b3b97f6c027674a3561acc39fbbd3b9fe7addb3cee10e605c116588ec6）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -301,6 +306,7 @@
     "src/test/java/dev/unimute/failure/CapabilityGapTest.java" : [ "blankFieldsAreRefused", "countsAreGroupedByCodeWithoutDroppingEntries", "registeredCodeIsAcceptedAndCarriesItsEvidence", "unregisteredCodeIsRefusedAtConstruction", "vagueReasonsAreRefused" ],
     "src/test/java/dev/unimute/failure/FailureTrichotomyTest.java" : [ "conflictClaimWithoutWitnessDegradesToLoaderDefect", "kindIsBoundToOneEvidenceForm", "loaderDefectWhenInjectionTargetIsMissing", "modConflictWhenTwoIndividuallyValidModsClaimSameExclusiveSlot", "modDefectWhenSingleArtifactViolatesPlatformSpec", "refusalRejectsBlankReasonAndUnknownClause", "singleModConflictSetIsNotAConflict", "unprovenAttributionDefaultsToLoaderDefect" ],
     "src/test/java/dev/unimute/failure/RefusalDetailsTest.java" : [ "aggregatesByCodeAndNamesEveryItem", "emptyItemsIsRefused", "oversizedListsSayHowManyWereLeftOutInsteadOfHidingThem" ],
+    "src/test/java/dev/unimute/failure/RefusalHeaderConsistencyTest.java" : [ "assertHeaderMatchesTally", "capabilityGapCodesAreNamedCapabilityGapInBothPlaces", "modDefectIsNamedModDefectInBothPlaces", "unregisteredCodeFallsBackToKindInBothPlaces" ],
     "src/test/java/dev/unimute/failure/RefusalTallyTest.java" : [ "bucketAndCodeOrderingIsFixed", "capabilityGapCodeWinsEvenWhenAnotherBucketConditionAlsoHolds", "capabilityGapsAreNeverFoldedIntoLoaderDefects", "countsDoNotDependOnInputOrder", "emptyInputCountsZeroWithoutThrowing", "everyRefusalLandsInExactlyOneBucketOfAMixedCorpus", "nonCapabilityCodesFallToTheirFailureKindBucket", "sameCodeCountsAccumulate", "skippedOptionalMixinsAreCountedOutsideEveryBucket", "skippedSubjectCannotBeNegative", "unregisteredCodeFallsToItsKindBucket" ],
     "src/test/java/dev/unimute/failure/ResidualReasonTest.java" : [ "artifactIdentityIncompleteWhenModIdOrPlatformSpecIsBlank", "assertResidual", "classificationRejectsContradictoryResidualAnnotation", "classifyAgreesWithClassifyDetailed", "conflictSetTooSmallWhenFewerThanTwoMembersOrDuplicated", "conflictSingletonNotPassingWhenVerdictFailsOrIsMissing", "decisiveEvidenceYieldsNoResidualReason", "duplicateMemberIsNotAConflictEvenWithTwoDistinctMods", "everyResidualReasonIsReachable", "invariantIncompleteWhenLoaderComponentOrInvariantIsBlank", "missingArtifactLocationWhenSingleModEvidenceHasNoLocation", "notReproducibleWhenInvariantCannotBeShownWithoutAnyMod" ],
     "src/test/java/dev/unimute/host/EntrypointArgumentProviderTest.java" : [ "argumentsFollowTheDescriptorOrderAndStayScopedToTheirModClass", "declarationSourceIsTheSingleSuppliedTypesTable", "declaredTypeWithoutAnInstalledSourceFailsLoudly", "installingASourceForAnUndeclaredTypeIsRefused", "typeNameIsTheSameOnBothSidesOfTheContract", "unlistedTypeIsRejectedInsteadOfGettingAPlaceholder" ],
@@ -365,7 +371,7 @@
   },
   "files" : [ {
     "path" : "build.gradle",
-    "sha256" : "928f7bf4991900fa09aad47dcee4a6a2ce99c31b02ef05b32906aabdaf5fdec9"
+    "sha256" : "1f69b5d6353f1b574bba23f44c0a70811927bd070131d1a2eda6ac4778e44a44"
   }, {
     "path" : "contracts/clauses.json",
     "sha256" : "97e53f91ed824b45c4711682e80c2702397aac8bd12c0962b8b190213f48c012"
@@ -686,10 +692,13 @@
     "sha256" : "858268e62461b5474e1603628bb41c4ac02024b7f5f0555e6932f252d4461661"
   }, {
     "path" : "src/test/java/dev/unimute/failure/FailureTrichotomyTest.java",
-    "sha256" : "d6fbd22b99cc0a89ace75d5506a54c2142c3b1d6d62462d499a62d38b1c3df26"
+    "sha256" : "2d75b4b3b97f6c027674a3561acc39fbbd3b9fe7addb3cee10e605c116588ec6"
   }, {
     "path" : "src/test/java/dev/unimute/failure/RefusalDetailsTest.java",
     "sha256" : "c548deeb784f56b35564fcc50c3fd8ec458f6d39e85c390d6d3bc25a041b6e11"
+  }, {
+    "path" : "src/test/java/dev/unimute/failure/RefusalHeaderConsistencyTest.java",
+    "sha256" : "0d8c69e9c7e2ad07159c0aa25454ad5b58384be6ad6cdd7095a8bde0d811156f"
   }, {
     "path" : "src/test/java/dev/unimute/failure/RefusalTallyTest.java",
     "sha256" : "89bba000834f58b636e7278f4a41c1602a97d2fa276981c09f5bf35ee554174a"

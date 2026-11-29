@@ -1,6 +1,7 @@
 package dev.unimute.host;
 
 import dev.unimute.failure.Attribution;
+import dev.unimute.failure.CrashDiagnostic;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.failure.RefusalTally;
 import dev.unimute.failure.Refusals;
@@ -90,11 +91,11 @@ public final class LoaderMain {
         try {
             return run(args, out, err);
         } catch (IOException | RuntimeException failure) {
-            return refuseUncaught(failure, err);
+            return refuseUncaught(failure, artifactNamesOf(args), err);
         } catch (LinkageError failure) {
             // 定义类失败（缺 Code 属性、版本过高、名字重复）是装配层的崩溃，不是判决：
             // 让它带着 JVM 默认的 1 退出会被脚本读成「模组被拒绝」，因此折成本档。
-            return refuseUncaught(failure, err);
+            return refuseUncaught(failure, artifactNamesOf(args), err);
         }
     }
 
@@ -102,10 +103,37 @@ public final class LoaderMain {
      * 未捕获异常的唯一出口：stderr 写诊断，返回 {@value #EXIT_ERROR}。类名在这里出现是对的——这是崩溃诊断，
      * 不是拒绝理由（拒绝理由不含异常类名，见 {@code dev.unimute.failure.LoadRefusal}）。
      */
-    private static int refuseUncaught(Throwable failure, PrintStream err) {
-        err.println("ERROR 加载器因未捕获的异常终止（退出码 " + EXIT_ERROR + "，不是三档判决之一）: "
-                + failure.getClass().getName() + ": " + failure.getMessage());
+    private static int refuseUncaught(Throwable failure, List<String> artifacts, PrintStream err) {
+        // 一行里必须同时有：哪件制品、崩在我们哪几帧、归谁。只给异常类名等于没给诊断——
+        // 上一次真实 Forge 制品就是这么只剩一个 EXIT=3 的。
+        CrashDiagnostic diagnostic = CrashDiagnostic.of(failure, artifacts);
+        err.println(diagnostic.stack().replace(System.lineSeparator(), " <- ")
+                + " （退出码 " + EXIT_ERROR + "，不是三档判决之一）");
         return EXIT_ERROR;
+    }
+
+    /**
+     * 从命令行里挑出制品名（跳过选项与选项的取值）：崩溃诊断要说清是哪一件触发的。
+     *
+     * <p>不解析成路径也不要求存在——崩溃时连参数都可能没读完，这里只做「能说是谁」。
+     */
+    private static List<String> artifactNamesOf(String[] args) {
+        List<String> names = new java.util.ArrayList<>();
+        boolean skipNext = false;
+        for (String arg : args) {
+            if (skipNext) {
+                skipNext = false;
+                continue;
+            }
+            if (arg.startsWith("--")) {
+                skipNext = arg.equals("--dump-unmapped") || arg.equals("--trace") || arg.equals("--dump-tally");
+                continue;
+            }
+            if (arg.endsWith(".jar")) {
+                names.add(new java.io.File(arg).getName());
+            }
+        }
+        return names;
     }
 
     /**

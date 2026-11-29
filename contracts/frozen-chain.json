@@ -380,5 +380,15 @@
     "parentCommit" : "8cc21e9b33a23623f6b3a2dbf5c31ac50c4cff58",
     "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
     "reason" : "CLS-006 归档：新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（独立清单加 MIXIN_TARGET_WILDCARD_UNSUPPORTED：前缀通配命中多落点而入口只接受单值，通配是合法 Mixin 语法、多命中是正常语义，属我们缺多值入口；产品侧登记在同一批的 src/main/java/dev/unimute/failure/CapabilityGapCodes.java）。"
+  }, {
+    "seq" : 39,
+    "version" : "1.2.66",
+    "manifestSha256" : "da0ff4dd7365ac6f9faab8d68e74c28982e3cb2889c864cf829529382e0c4d49",
+    "anchorSha256" : "e1755dbc4dc428cedd76544aaec7b4ef328d5d3d611c74603bb09051aa063f5d",
+    "previousEntrySha256" : "6f2121ae03d77a84399fc7a578f1bf36e1404432f65d4b1f594d2338a5615d74",
+    "commit" : "428c256d8ea316014ee73919535da88b60781f70",
+    "parentCommit" : "07d7c0540c32f9d0433b5eedf05fe0b1494024b0",
+    "changed" : [ "build.gradle", "src/test/java/dev/unimute/failure/FailureTrichotomyTest.java", "src/test/java/dev/unimute/failure/RefusalHeaderConsistencyTest.java" ],
+    "reason" : "CLS-006 归档：新增 1 项、变更 2 项、移除 0 项——新增 src/test/java/dev/unimute/failure/RefusalHeaderConsistencyTest.java（行头桶名必须等于 tally 统计栏的不变式）；变更 src/test/java/dev/unimute/failure/FailureTrichotomyTest.java（缺目标的内层码是能力缺口时外层拒绝改用内层码）与 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（通配码入册）。"
   } ]
 }

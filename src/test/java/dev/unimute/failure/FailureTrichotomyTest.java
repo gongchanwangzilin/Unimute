@@ -28,12 +28,22 @@ class FailureTrichotomyTest {
 
         LoadRefusal refusal = Pipeline.refusalOf(Pipeline.convertAndPreflight(jar, emptyRegistry));
 
-        assertEquals(FailureKind.MOD_DEFECT, refusal.kind(), "required=true 的注入目标缺失是模组声明落空");
-        assertEquals("MIXIN_REQUIRED_TARGET_UNRESOLVED", refusal.code());
+        // 归因在传递中不许丢：内层解析码是已登记的能力缺口时，外层拒绝必须**用内层码**说话。
+        // 曾经的做法是拍平成 MIXIN_REQUIRED_TARGET_UNRESOLVED + 单制品归因，于是「我们不认识这个成员」
+        // 被记成「模组声明落空」——同一件事两处结论相反。
+        assertEquals(
+                FailureKind.LOADER_DEFECT,
+                refusal.kind(),
+                "required=true 的目标解析不了，是我们解析能力的边界，不是模组写错");
+        assertEquals("MIXIN_TARGET_MEMBER_UNRESOLVED", refusal.code(), "码必须是内层那个能力缺口码，不许被外层码覆盖");
         assertEquals("CLS-005", refusal.clause());
-        assertTrue(refusal.detail().contains("MIXIN_TARGET_MEMBER_UNRESOLVED"), "detail 保留具体解析码");
-        assertTrue(refusal.attribution() instanceof Attribution.SingleModArtifact);
-        assertFalse(refusal.residualAttribution());
+        assertEquals(
+                RefusalTally.Bucket.CAPABILITY_GAP,
+                RefusalTally.bucketOf(refusal),
+                "行头与 tally 都必须把它算成我们的债");
+        assertTrue(
+                refusal.detail().contains("MinecraftClient#tick"),
+                "detail 仍要带出解析不到的那一个目标，否则复核者回不到声明处: " + refusal.detail());
     }
 
     @Test

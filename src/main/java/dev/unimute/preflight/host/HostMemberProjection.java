@@ -1,5 +1,7 @@
 package dev.unimute.preflight.host;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -113,6 +115,8 @@ public final class HostMemberProjection {
                 implements Resolution {}
     }
 
+    private static final String MOJMAP = "mojmap";
+    private static final String INTERMEDIARY = "intermediary";
     private static final String ROOT_CLASS = "java.lang.Object";
     private static final int MAX_LISTED_CANDIDATES = 8;
     private static final java.util.regex.Pattern BARE_NAME = java.util.regex.Pattern.compile("[A-Za-z0-9_$<>]+");
@@ -147,6 +151,26 @@ public final class HostMemberProjection {
         this.nameOnlyToMojmap = Map.copyOf(nameOnlyToMojmap);
         this.unjoinedCount = unjoinedCount;
         this.unjoinedEntries = Collections.unmodifiableSet(new TreeSet<>(unjoinedEntries));
+    }
+
+    /**
+     * 最小装配：两份映射文档 → 一个可用投影。宿主加载器装配时调这一处，不必自己拼解析器 + join。
+     *
+     * <p>调用之后，翻译任意成员坐标只有一种形状：
+     * {@code projection.resolve(index, 类名命名空间, 成员命名空间, 类名, 成员)}。
+     * 索引由调用方建（{@link HostClassIndex#ofSources}，宿主 jar + 库清单 + 参评集制品），
+     * 投影不认识索引，只认识映射表——两件事分开，装配方才不会把「谁说类在哪」搞混。
+     *
+     * @param mojmapMappings        Mojang 的 ProGuard 文本（{@code client.txt}）
+     * @param intermediaryMappings  Fabric 的 Tiny v2（{@code .tiny} 或 {@code intermediary-<version>-v2.jar}）
+     */
+    public static HostMemberProjection fromMappings(Path mojmapMappings, Path intermediaryMappings)
+            throws IOException {
+        Objects.requireNonNull(mojmapMappings, "mojmap 映射文档不得为空");
+        Objects.requireNonNull(intermediaryMappings, "intermediary 映射文档不得为空");
+        return join(
+                HostNameMappings.fromProguardText(MOJMAP, mojmapMappings),
+                HostNameMappings.fromTinyV2(INTERMEDIARY, intermediaryMappings));
     }
 
     /**

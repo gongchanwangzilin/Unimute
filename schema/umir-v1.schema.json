@@ -138,6 +138,14 @@
             "null"
           ]
         },
+        "authors": {
+          "description": "作者名，按制品原文逐条保留、缺失为空数组（不编默认值）。只为展示，不参与任何加载判定。Fabric 的对象形态取 name（contact 是联系方式不是名字）；Forge / NeoForge 的 authors 是自由文本字段，整串作为一个元素，不按逗号拆——拆开会把「Smith, John」这种名字改坏。顺序按制品声明原样保留。",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
         "provides": {
           "description": "别名供货声明（fabric.mod.json 的 provides）。这是生效字段：依赖解析按它判「某个 REQUIRED 是否被满足」，不是台账。唯一提供者时按供货者声明的名字作答；同一标识被两个不同制品以真名声明时由装配层判冲突并拒绝。没有 provides 的制品此处为空数组。",
           "type": "array",

@@ -1624,6 +1624,7 @@ public final class FabricConverter {
                             textual("id").orElseThrow(),
                             textual("version").orElseThrow(),
                             textual("name").orElse(null),
+                            authors(),
                             List.copyOf(provides),
                             List.copyOf(accessWideners),
                             List.of()),
@@ -1647,6 +1648,22 @@ public final class FabricConverter {
                     detail,
                     new Attribution.SingleModArtifact(jar.fileName(), METADATA_SPEC, locations)));
             throw new ModDefectSignal(refusal);
+        }
+
+        /**
+         * 作者名：形态写坏就拒绝（{@code MOD_METADATA_INVALID}），没写就是空列表。
+         *
+         * <p>判据只有一份，在 {@link ModAuthors}——屏幕与报告读 IR，不许再解析一次 jar。
+         */
+        private List<String> authors() {
+            ModAuthors.Read read = ModAuthors.fabric(root.get("authors"));
+            if (!read.ok()) {
+                refuseModDefect(
+                        "fabric.mod.json 的 " + read.problem(),
+                        List.of(MOD_JSON_ENTRY + "#/authors"),
+                        "MOD_METADATA_INVALID");
+            }
+            return read.authors();
         }
 
         private Optional<String> textual(String field) {

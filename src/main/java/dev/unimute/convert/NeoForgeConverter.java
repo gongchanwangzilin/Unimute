@@ -443,7 +443,18 @@ public final class NeoForgeConverter {
             }
             String displayName =
                     Optional.ofNullable(table.fields().get("displayName")).map(Field::value).orElse(null);
-            return new UmIr.Identity(modId.value(), resolveVersion(version), displayName);
+            // authors 是 [[mods]] 段的自由文本：整串一个元素，不按逗号拆（拆开会把「Smith, John」改名）。
+            String declaredAuthors = java.util.Optional.ofNullable(table.fields().get("authors"))
+                    .map(Field::value)
+                    .orElse(null);
+            return new UmIr.Identity(
+                    modId.value(),
+                    resolveVersion(version),
+                    displayName,
+                    ModAuthors.toml(declaredAuthors),
+                    List.of(),
+                    List.of(),
+                    List.of());
         }
 
         /**

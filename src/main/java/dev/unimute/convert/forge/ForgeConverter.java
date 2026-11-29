@@ -8,6 +8,7 @@ import dev.unimute.convert.GapLedger;
 import dev.unimute.convert.MemberNamespace;
 import dev.unimute.convert.MixinClassReader;
 import dev.unimute.convert.MixinOrdering;
+import dev.unimute.convert.ModAuthors;
 import dev.unimute.convert.MixinVersion;
 import dev.unimute.convert.RefMap;
 import dev.unimute.convert.member.MemberAnnotations;
@@ -443,7 +444,18 @@ public final class ForgeConverter {
             String displayName = Optional.ofNullable(table.fields().get("displayName"))
                     .map(ModsTomlScan.Field::value)
                     .orElse(null);
-            return new UmIr.Identity(modId.value(), resolveVersion(version), displayName);
+            // authors 是 [[mods]] 段的自由文本：整串一个元素，不按逗号拆（拆开会把「Smith, John」改名）。
+            String declaredAuthors = java.util.Optional.ofNullable(table.fields().get("authors"))
+                    .map(ModsTomlScan.Field::value)
+                    .orElse(null);
+            return new UmIr.Identity(
+                    modId.value(),
+                    resolveVersion(version),
+                    displayName,
+                    ModAuthors.toml(declaredAuthors),
+                    List.of(),
+                    List.of(),
+                    List.of());
         }
 
         /**

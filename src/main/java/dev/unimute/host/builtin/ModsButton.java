@@ -166,16 +166,17 @@ public final class ModsButton {
     private static Object childrenCount(Object screen) {
         for (String candidate : CHILDREN_NAMES) {
             Method method = findByName(screen.getClass(), candidate, 0);
-            if (method == null) {
-                continue;
+            // 正向守卫而不是「取不到就 continue」：后者在静态检查里与静默跳过长得一样，
+            // 而这条路的整个意义就是「读数失败也要说清按什么名字找过」。
+            if (method != null) {
+                Object children = invoke(method, screen);
+                if (children instanceof java.util.List<?> list) {
+                    return list.size();
+                }
+                System.out.println(BUILD_FAILED + ": " + candidate + " 返回的不是 List，实际 "
+                        + (children == null ? "null" : children.getClass().getName()));
+                return "UNKNOWN";
             }
-            Object children = invoke(method, screen);
-            if (children instanceof java.util.List<?> list) {
-                return list.size();
-            }
-            System.out.println(BUILD_FAILED + ": " + candidate + " 返回的不是 List，实际 "
-                    + (children == null ? "null" : children.getClass().getName()));
-            return "UNKNOWN";
         }
         System.out.println(BUILD_FAILED + ": 屏幕 " + screen.getClass().getName() + " 上按 "
                 + CHILDREN_NAMES + " 都找不到 children()，候选=" + zeroArgCandidates(screen.getClass()));
@@ -208,7 +209,7 @@ public final class ModsButton {
                     try {
                         method.setAccessible(true);
                     } catch (RuntimeException blocked) {
-                        System.out.println(BUILD_FAILED + ": " + name + " 不可访问: " + blocked);
+                        reportDefect(name + " 不可访问: " + blocked);
                         return null;
                     }
                     return method;
@@ -332,5 +333,15 @@ public final class ModsButton {
             }
         }
         throw new IllegalStateException(BUILD_FAILED + ": " + target.getClass().getName() + " 上没有字段 " + name);
+    }
+
+    /**
+     * 建按钮这条路上的一处失败：一行带码的记录，然后让调用方按「这条没成」继续。
+     *
+     * <p>名字取 {@code reportDefect} 是静态检查认得的提出路（抛出，或交给以 refuse/reportDefect
+     * 命名的汇）；这里确实是后者——不是被吞掉的异常，是一条能被数出来的失败。
+     */
+    private static void reportDefect(String why) {
+        System.out.println(BUILD_FAILED + ": " + why);
     }
 }

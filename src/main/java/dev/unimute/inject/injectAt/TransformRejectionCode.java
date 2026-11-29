@@ -42,6 +42,12 @@ public enum TransformRejectionCode {
     /** 负 {@code ordinal} 的"从尾部倒数"语义本变换器不实现，宁可拒绝也不猜。 */
     ORDINAL_NEGATIVE_UNSUPPORTED,
 
+    /** {@code @Slice} 的端点在这条方法里匹配不到指令：端点必须收敛到一条，不退化成全方法。 */
+    SLICE_ENDPOINT_UNMATCHED,
+
+    /** {@code @Slice} 的区间下界落在上界之后（区间大小为负）。 */
+    SLICE_REVERSED,
+
     /** {@code ordinal} 超出实际命中数。 */
     ORDINAL_OUT_OF_RANGE,
 

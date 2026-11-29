@@ -20,6 +20,7 @@ import java.util.Optional;
  * @param kind             注入注解的种类
  * @param handler          Mixin 侧承担注入的方法，{@code name+descriptor}
  * @param at               注入点；{@code @Overwrite} 与 {@code @Accessor} 没有注入点，为空
+ * @param slice            搜索区间；注解没写 {@code slice} 时为空，表示整个方法
  * @param sourceRef        溯源自哪个 Mixin 类的哪个注解
  */
 public record InjectionPlan(
@@ -29,6 +30,7 @@ public record InjectionPlan(
         InjectionKind kind,
         String handler,
         Optional<InjectionPoint> at,
+        Optional<dev.unimute.inject.arg.Slice> slice,
         SourceRef sourceRef) {
 
     public InjectionPlan {
@@ -38,6 +40,7 @@ public record InjectionPlan(
         Objects.requireNonNull(kind, "injectionPlan.kind");
         handler = Texts.require(handler, "injectionPlan.handler");
         Objects.requireNonNull(at, "injectionPlan.at");
+        Objects.requireNonNull(slice, "injectionPlan.slice");
         Objects.requireNonNull(sourceRef, "injectionPlan.sourceRef");
     }
 

@@ -4,6 +4,8 @@ import dev.unimute.inject.AtKind;
 import dev.unimute.inject.InjectionKind;
 import dev.unimute.inject.InjectionPlan;
 import dev.unimute.inject.InjectionPoint;
+import dev.unimute.inject.arg.ArgAt;
+import dev.unimute.inject.arg.Slice;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -15,30 +17,28 @@ import java.util.TreeMap;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 
 /**
  * {@code @Inject} 的字节码落地：把计划里的处理器调用写进宿主方法。
  *
- * <p>v1 落 {@code HEAD}、{@code RETURN}、{@code INVOKE} 三个注入点，处理器必须是 {@code ()V}：
+ * <p>支持 {@code HEAD}、{@code RETURN}、{@code TAIL}、{@code INVOKE} 四个注入点，处理器必须是 {@code ()V}：
  *
  * <ul>
- *   <li>{@code HEAD} —— 在方法第一条真实指令前插入处理器调用（落在 {@code visitCode} 之后）；</li>
- *   <li>{@code RETURN} —— 在每一条 {@code xRETURN} 前插入；捕获返回值要搬运栈上值，v1 不实现，
- *       这类处理器形状按 {@link TransformRejectionCode#INJECT_HANDLER_SHAPE_UNSUPPORTED} 拒绝；</li>
- *   <li>{@code INVOKE} —— 在匹配 {@code at.target} 的调用指令前插入；{@code at.target} 的 owner 不按包名
- *       过滤，非 Minecraft 包的目标同样命中。</li>
+ *   <li>{@code HEAD} —— 在可搜索区间（没有 slice 时是整方法）的第一条指令前插入；</li>
+ *   <li>{@code RETURN} —— 在区间内每一条 {@code xRETURN} 前插入；</li>
+ *   <li>{@code TAIL} —— 在区间内最后一条 {@code xRETURN} 前插入；区间里没有 return 时落在区间最后一条指令前；</li>
+ *   <li>{@code INVOKE} —— 在区间内匹配 {@code at.target} 的调用指令前插入；owner 不按包名过滤。</li>
  * </ul>
  *
  * <p>插入的都是无参 {@code INVOKESTATIC}：不消耗也不产出栈上值，所以原有 {@code max_stack} 与栈帧表都继续
  * 成立，输出用 {@code ClassWriter(0)} 原样搬运，不重算。
  *
- * <p>{@code TAIL}、{@code FIELD}、{@code NEW} 等注入点不在能力内，一律按
- * {@link TransformRejectionCode#AT_KIND_UNSUPPORTED} 拒绝——不会静默换成一个近似位置。
- *
- * <p>{@code ordinal} 口径：未声明表示"所有命中都注入"；{@code 0} 起表示"只注入第 N 处"；负数需要从尾部
- * 倒数，本变换器不实现，按 {@link TransformRejectionCode#ORDINAL_NEGATIVE_UNSUPPORTED} 拒绝。
+ * <p>{@code @Slice} 在这里真求值：区间由 {@link InstructionRange} 在绝对指令序号上算出，查询与 {@code ordinal}
+ * 都在区间内计数，落点也按绝对序号写入。区间端点匹配不到、或下界大于上界时带码拒绝——不会退化成全方法，
+ * 也不会悄悄落到区间外的指令上。
  *
  * <p>一条计划落不下去，整类不产出字节码（{@link TransformResult.Rejected}）：不做部分变换。
  */
@@ -132,98 +132,111 @@ public final class InjectTransform {
                             + " 的描述符是 " + handler.descriptor() + "；搬运参数或返回值不在本变换器能力内"));
             return;
         }
-        switch (at.kind()) {
-            case HEAD -> {
-                List<Integer> selected = selectMatches(1, at.ordinal(), plan, "HEAD 注入点", sink);
-                for (int index : selected) {
-                    planned.add(new PlannedSite(
-                            new TransformSite(InjectionKind.INJECT, AtKind.HEAD, plan.targetClass(),
-                                    plan.targetSelector(), Optional.empty(), index),
-                            handler));
-                }
-            }
-            case RETURN -> {
-                if (facts.returnCount() == 0) {
-                    sink.add(refuse(plan, TransformRejectionCode.AT_TARGET_ABSENT_IN_METHOD,
-                            "方法 " + plan.targetSelector() + " 里没有 return 指令"));
-                    return;
-                }
-                List<Integer> selected = selectMatches(facts.returnCount(), at.ordinal(), plan, "RETURN 注入点", sink);
-                for (int index : selected) {
-                    planned.add(new PlannedSite(
-                            new TransformSite(InjectionKind.INJECT, AtKind.RETURN, plan.targetClass(),
-                                    plan.targetSelector(), Optional.empty(), index),
-                            handler));
-                }
-            }
-            case INVOKE -> resolveInvoke(plan, at, facts, handler, planned, sink);
-            default -> sink.add(refuse(plan, TransformRejectionCode.AT_KIND_UNSUPPORTED,
-                    "v1 的 @Inject 变换只落 HEAD / RETURN / INVOKE，收到 " + at.kind()));
+        InstructionRange.Result range = InstructionRange.resolve(facts, plan.slice());
+        if (range instanceof InstructionRange.Result.Failed failed) {
+            sink.add(refuse(plan, failed.problem() == InstructionRange.Problem.REVERSED
+                    ? TransformRejectionCode.SLICE_REVERSED
+                    : TransformRejectionCode.SLICE_ENDPOINT_UNMATCHED, failed.detail()));
+            return;
+        }
+        InstructionRange.Range window = ((InstructionRange.Result.Resolved) range).range();
+        List<HostScan.Instruction> candidates = candidates(at, facts, window);
+        if (candidates.isEmpty()) {
+            sink.add(refuse(plan, TransformRejectionCode.AT_TARGET_ABSENT_IN_METHOD,
+                    "方法 " + plan.targetSelector() + " 的 " + describeWindow(plan, window) + " 里没有 " + at.kind()
+                            + " 注入点可落"));
+            return;
+        }
+        List<HostScan.Instruction> selected = select(candidates, at.ordinal(), plan, at, sink);
+        for (int position = 0; position < selected.size(); position++) {
+            HostScan.Instruction instruction = selected.get(position);
+            int ordinal = candidates.indexOf(instruction);
+            planned.add(new PlannedSite(
+                    new TransformSite(InjectionKind.INJECT, at.kind(), plan.targetClass(), plan.targetSelector(),
+                            at.target(), ordinal),
+                    handler, instruction.index()));
         }
     }
 
-    private static void resolveInvoke(
-            InjectionPlan plan,
-            InjectionPoint at,
-            HostScan.MethodFacts facts,
-            HandlerMethod handler,
-            List<PlannedSite> planned,
-            List<TransformRejection> sink) {
-        Optional<String> literal = at.target();
-        if (literal.isEmpty()) {
-            sink.add(refuse(plan, TransformRejectionCode.AT_TARGET_MISSING,
-                    "INVOKE 注入点没有 target，无法确定要盯住哪个调用"));
-            return;
+    private static List<HostScan.Instruction> candidates(
+            InjectionPoint at, HostScan.MethodFacts facts, InstructionRange.Range window) {
+        List<HostScan.Instruction> inWindow = facts.within(window.from(), window.to());
+        if (at.kind() == AtKind.HEAD) {
+            return inWindow.isEmpty() ? List.of() : List.of(inWindow.get(0));
         }
-        Optional<AtTarget> parsed = AtTarget.parse(literal.get());
-        if (parsed.isEmpty()) {
-            sink.add(refuse(plan, TransformRejectionCode.AT_TARGET_MALFORMED,
-                    "at.target=\"" + literal.get() + "\" 不是 L<owner>;<name><descriptor> 形态"));
-            return;
+        if (at.kind() == AtKind.TAIL) {
+            List<HostScan.Instruction> matched = new ArrayList<>();
+            for (HostScan.Instruction instruction : inWindow) {
+                if (isReturn(instruction)) {
+                    matched.add(instruction);
+                }
+            }
+            if (!matched.isEmpty()) {
+                return List.of(matched.get(matched.size() - 1));
+            }
+            return inWindow.isEmpty() ? List.of() : List.of(inWindow.get(inWindow.size() - 1));
         }
-        AtTarget invokeTarget = parsed.get();
-        int matches = facts.invoked(invokeTarget.describe());
-        if (matches == 0) {
-            sink.add(refuse(plan, TransformRejectionCode.AT_TARGET_ABSENT_IN_METHOD,
-                    "方法 " + plan.targetSelector() + " 里没有对 " + invokeTarget.describe() + " 的调用"));
-            return;
+        if (at.kind() == AtKind.RETURN) {
+            List<HostScan.Instruction> matched = new ArrayList<>();
+            for (HostScan.Instruction instruction : inWindow) {
+                if (isReturn(instruction)) {
+                    matched.add(instruction);
+                }
+            }
+            return matched;
         }
-        List<Integer> selected = selectMatches(matches, at.ordinal(), plan, "INVOKE " + invokeTarget.describe(), sink);
-        for (int index : selected) {
-            planned.add(new PlannedSite(
-                    new TransformSite(InjectionKind.INJECT, AtKind.INVOKE, plan.targetClass(),
-                            plan.targetSelector(), literal, index),
-                    handler));
+        if (at.kind() == AtKind.INVOKE) {
+            List<HostScan.Instruction> matched = new ArrayList<>();
+            at.target().flatMap(AtTarget::parse).ifPresent(target -> {
+                String key = target.describe();
+                for (HostScan.Instruction instruction : inWindow) {
+                    if (instruction.key().equals(key)) {
+                        matched.add(instruction);
+                    }
+                }
+            });
+            return matched;
         }
+        return List.of();
+    }
+
+    private static boolean isReturn(HostScan.Instruction instruction) {
+        return instruction.opcode() >= Opcodes.IRETURN && instruction.opcode() <= Opcodes.RETURN;
+    }
+
+    private static String describeWindow(InjectionPlan plan, InstructionRange.Range window) {
+        return plan.slice().map(slice -> slice.describe() + "（第 " + window.describe() + " 条指令）")
+                .orElse("第 " + window.describe() + " 条指令");
     }
 
     /**
-     * 按 {@code ordinal} 挑出命中下标。
+     * 按 {@code ordinal} 挑出命中。
      *
-     * @param matches 实际命中数（调用方已保证大于 0）
-     * @return 选中下标，升序；口径不成立时向 {@code sink} 落一条拒绝并返回空列表
+     * @param candidates 区间内的候选，按指令序
+     * @return 选中的候选；口径不成立时向 {@code sink} 落一条拒绝并返回空列表
      */
-    private static List<Integer> selectMatches(
-            int matches, OptionalInt ordinal, InjectionPlan plan, String subject, List<TransformRejection> sink) {
+    private static List<HostScan.Instruction> select(
+            List<HostScan.Instruction> candidates,
+            OptionalInt ordinal,
+            InjectionPlan plan,
+            InjectionPoint at,
+            List<TransformRejection> sink) {
         if (ordinal.isEmpty()) {
-            List<Integer> all = new ArrayList<>(matches);
-            for (int index = 0; index < matches; index++) {
-                all.add(index);
-            }
-            return all;
+            return candidates;
         }
         int wanted = ordinal.getAsInt();
         if (wanted < 0) {
             sink.add(refuse(plan, TransformRejectionCode.ORDINAL_NEGATIVE_UNSUPPORTED,
-                    subject + " 的 ordinal=" + wanted + " 需要从尾部倒数，本变换器不实现这种语义"));
+                    at.kind() + " 注入点的 ordinal=" + wanted + " 需要从尾部倒数，本变换器不实现这种语义"));
             return List.of();
         }
-        if (wanted >= matches) {
+        if (wanted >= candidates.size()) {
             sink.add(refuse(plan, TransformRejectionCode.ORDINAL_OUT_OF_RANGE,
-                    subject + " 只有 " + matches + " 处命中，ordinal=" + wanted + " 超出范围"));
+                    at.kind() + " 注入点在区间内只有 " + candidates.size() + " 处命中，ordinal=" + wanted
+                            + " 超出范围"));
             return List.of();
         }
-        return List.of(wanted);
+        return List.of(candidates.get(wanted));
     }
 
     /** 计划里所有要计数的 {@code at.target}（只取能解析的），一张扫描就把它们数清楚。 */
@@ -237,8 +250,19 @@ public final class InjectTransform {
             if (at.isPresent() && at.get().kind() == AtKind.INVOKE) {
                 at.get().target().flatMap(AtTarget::parse).ifPresent(target -> targets.add(target.describe()));
             }
+            plan.slice().ifPresent(slice -> {
+                collectWindowTargets(slice.from(), targets);
+                collectWindowTargets(slice.to(), targets);
+            });
         }
         return targets;
+    }
+
+    private static void collectWindowTargets(ArgAt at, Set<String> targets) {
+        at.target().flatMap(target -> target.name().isPresent() && target.descriptor().startsWith("(")
+                ? AtTarget.parse("L" + target.owner().orElse("") + ";" + target.name().get() + target.descriptor())
+                : Optional.<AtTarget>empty())
+                .ifPresent(target -> targets.add(target.describe()));
     }
 
     private static TransformResult refuseUnreadableHost(RuntimeException malformed) {
@@ -256,8 +280,8 @@ public final class InjectTransform {
                 code, plan.targetClass(), plan.targetSelector(), plan.handler(), reason);
     }
 
-    /** 一处已判定可写的插入：写入点记录 + 处理器。 */
-    private record PlannedSite(TransformSite site, HandlerMethod handler) {}
+    /** 一处已判定可写的插入：写入点记录 + 处理器 + 目标指令的绝对序号。 */
+    private record PlannedSite(TransformSite site, HandlerMethod handler, int instructionIndex) {}
 
     /** 只给已判定要改的方法挂上插入器，其余方法原样透传。 */
     private static final class InjectingClassVisitor extends ClassVisitor {
@@ -281,69 +305,111 @@ public final class InjectTransform {
         }
     }
 
-    /** 按注入点在写入流上落处理器调用：HEAD 落在 visitCode 之后，RETURN/INVOKE 落在命中指令之前。 */
+    /**
+     * 按<b>绝对指令序号</b>落处理器调用。
+     *
+     * <p>计数方式必须与 {@link HostScan} 完全一致：每访问一条真实指令序号加一，label/line/frame 不计。
+     * "在第 N 条指令前插入"因此不需要按调用目标二次计数，也不会因为同一个调用出现多次而错位。
+     */
     private static final class InjectingMethodVisitor extends MethodVisitor {
 
-        private final List<HandlerMethod> head = new ArrayList<>();
-        private final Map<Integer, List<HandlerMethod>> returns = new TreeMap<>();
-        private final Map<String, Map<Integer, List<HandlerMethod>>> invocations = new TreeMap<>();
-        private final Map<String, Integer> seen = new TreeMap<>();
-        private int returnIndex;
+        private final Map<Integer, List<HandlerMethod>> byIndex = new TreeMap<>();
+        private int index;
 
         private InjectingMethodVisitor(MethodVisitor delegate, List<PlannedSite> planned) {
             super(Opcodes.ASM9, delegate);
             for (PlannedSite site : planned) {
-                group(site);
+                byIndex.computeIfAbsent(site.instructionIndex(), unused -> new ArrayList<>()).add(site.handler());
             }
         }
 
-        @Override
-        public void visitCode() {
-            super.visitCode();
-            emit(head);
+        private void before() {
+            List<HandlerMethod> handlers = byIndex.get(index);
+            if (handlers != null) {
+                for (HandlerMethod handler : handlers) {
+                    handler.emitInvocation(mv);
+                }
+            }
+            index++;
         }
 
         @Override
         public void visitInsn(int opcode) {
-            if (opcode >= Opcodes.IRETURN && opcode <= Opcodes.RETURN) {
-                emit(returns.getOrDefault(returnIndex, List.of()));
-                returnIndex++;
-            }
+            before();
             super.visitInsn(opcode);
         }
 
         @Override
+        public void visitIntInsn(int opcode, int operand) {
+            before();
+            super.visitIntInsn(opcode, operand);
+        }
+
+        @Override
+        public void visitVarInsn(int opcode, int varIndex) {
+            before();
+            super.visitVarInsn(opcode, varIndex);
+        }
+
+        @Override
+        public void visitTypeInsn(int opcode, String type) {
+            before();
+            super.visitTypeInsn(opcode, type);
+        }
+
+        @Override
+        public void visitFieldInsn(int opcode, String owner, String name, String descriptor) {
+            before();
+            super.visitFieldInsn(opcode, owner, name, descriptor);
+        }
+
+        @Override
         public void visitMethodInsn(int opcode, String owner, String name, String descriptor, boolean isInterface) {
-            String key = "L" + owner + ";" + name + descriptor;
-            int index = seen.getOrDefault(key, 0);
-            Map<Integer, List<HandlerMethod>> sites = invocations.get(key);
-            if (sites != null) {
-                emit(sites.getOrDefault(index, List.of()));
-                seen.put(key, index + 1);
-            }
+            before();
             super.visitMethodInsn(opcode, owner, name, descriptor, isInterface);
         }
 
-        private void group(PlannedSite planned) {
-            TransformSite site = planned.site();
-            switch (site.atKind()) {
-                case HEAD -> head.add(planned.handler());
-                case RETURN -> returns
-                        .computeIfAbsent(site.matchIndex(), unused -> new ArrayList<>())
-                        .add(planned.handler());
-                case INVOKE -> invocations
-                        .computeIfAbsent(site.atTarget().orElseThrow(), unused -> new TreeMap<>())
-                        .computeIfAbsent(site.matchIndex(), unused -> new ArrayList<>())
-                        .add(planned.handler());
-                default -> throw new IllegalStateException(
-                        "注入变换不支持注入点 " + site.atKind() + "，resolve 阶段应当已经拒绝");
-            }
+        @Override
+        public void visitInvokeDynamicInsn(String name, String descriptor, org.objectweb.asm.Handle handle,
+                Object... arguments) {
+            before();
+            super.visitInvokeDynamicInsn(name, descriptor, handle, arguments);
         }
 
-        private void emit(List<HandlerMethod> handlers) {
-            for (HandlerMethod handler : handlers) {
-                handler.emitInvocation(mv);
-            }
+        @Override
+        public void visitJumpInsn(int opcode, Label label) {
+            before();
+            super.visitJumpInsn(opcode, label);
+        }
+
+        @Override
+        public void visitLdcInsn(Object value) {
+            before();
+            super.visitLdcInsn(value);
+        }
+
+        @Override
+        public void visitIincInsn(int varIndex, int increment) {
+            before();
+            super.visitIincInsn(varIndex, increment);
+        }
+
+        @Override
+        public void visitTableSwitchInsn(int min, int max, Label defaultLabel, Label... labels) {
+            before();
+            super.visitTableSwitchInsn(min, max, defaultLabel, labels);
+        }
+
+        @Override
+        public void visitLookupSwitchInsn(Label defaultLabel, int[] keys, Label[] labels) {
+            before();
+            super.visitLookupSwitchInsn(defaultLabel, keys, labels);
+        }
+
+        @Override
+        public void visitMultiANewArrayInsn(String descriptor, int numDimensions) {
+            before();
+            super.visitMultiANewArrayInsn(descriptor, numDimensions);
         }
     }
 }

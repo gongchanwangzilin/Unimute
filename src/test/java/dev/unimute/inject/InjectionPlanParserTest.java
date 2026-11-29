@@ -274,6 +274,41 @@ class InjectionPlanParserTest {
     }
 
     @Test
+    void injectSliceIsCarriedIntoThePlan() {
+        InjectionPlan plan = plans(parse(tickMixin()
+                .handler("onTick", "()V", MixinFixture.INJECT, elements -> elements
+                        .selectors("tick()V")
+                        .at("INVOKE", INVOKE_TICK)
+                        .slice("HEAD", null, "INVOKE", INVOKE_TICK))))
+                .get(0);
+
+        String slice = plan.slice().orElseThrow().describe();
+        assertTrue(slice.contains("HEAD"), slice);
+        assertTrue(slice.contains("INVOKE"), slice);
+        assertTrue(slice.contains(INVOKE_TICK), slice);
+    }
+
+    @Test
+    void injectWithoutSliceCarriesNoWindow() {
+        InjectionPlan plan = plans(parse(tickMixin()
+                .handler("onTick", "()V", MixinFixture.INJECT, elements -> elements.selectors("tick()V").at("HEAD"))))
+                .get(0);
+
+        assertTrue(plan.slice().isEmpty(), "没写 slice 就没有区间，不能凭空造一个");
+    }
+
+    @Test
+    void sliceEndpointWithUnknownKindIsRejected() {
+        InjectionPlanResult result = parse(tickMixin()
+                .handler("onTick", "()V", MixinFixture.INJECT, elements -> elements
+                        .selectors("tick()V")
+                        .at("INVOKE", INVOKE_TICK)
+                        .slice("JUMP", null, "TAIL", null)));
+
+        assertEquals(List.of(InjectionRejectionCode.AT_KIND_UNKNOWN), codes(result));
+    }
+
+    @Test
     void unmappedMethodAnnotationIsRejected() {
         InjectionPlanResult result = parse(tickMixin()
                 .handler("onConstant", "(I)I",

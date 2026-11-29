@@ -10,31 +10,69 @@ import java.util.Set;
 import java.util.TreeMap;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.Handle;
+import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 
 /**
- * 宿主类的一次只读扫描：每个方法有几条 return、对哪些被盯住的调用命中了几次、命中指令各是什么。
+ * 宿主类的一次只读扫描：每个方法的全部指令（带绝对序号与成员键）、return 条数、对哪些被盯住的调用命中了几次。
  *
  * <p>变换要先判定"能不能全部写进去"，再决定"要不要写"。判定需要的事实（方法在不在、return 有几条、
- * 目标调用命中几处）都在这里一次读完；写入阶段只按这些事实落指令，不在写入过程中做第二次判断——
- * 否则一次读错就会变成半途而废的类。
+ * 目标调用命中几处、slice 区间从第几条到第几条）都在这里一次读完；写入阶段只按这些事实落指令，
+ * 不在写入过程中做第二次判断——否则一次读错就会变成半途而废的类。
  *
- * <p>调用键与 {@link AtTarget#describe()} 同一形态（{@code L<owner>;<name><descriptor>}），计划侧与
- * 字节码侧因此不需要再写一层映射。
+ * <p>调用键与 {@link AtTarget#describe()} 同一形态（{@code L<owner>;<name><descriptor>}），
+ * 字段键是 {@code L<owner>;<name>:<descriptor>}；计划侧与字节码侧因此不需要再写一层映射。
  */
 public final class HostScan {
+
+    /**
+     * 方法里的一条指令：绝对序号、opcode，以及 {@code @At} 可以盯住的成员键（无关指令为空串）。
+     *
+     * @param index  绝对指令序号，从 0 起，不含 label/line/frame 伪指令
+     * @param opcode JVM 操作码
+     * @param key    调用写成 {@code L<owner>;<name><desc>}，字段写成 {@code L<owner>;<name>:<desc>}，其余为空串
+     */
+    public record Instruction(int index, int opcode, String key) {
+
+        public Instruction {
+            if (index < 0) {
+                throw new IllegalArgumentException("instruction.index 不能为负");
+            }
+            Objects.requireNonNull(key, "instruction.key");
+        }
+    }
 
     /**
      * 一个方法的事实。
      *
      * @param returnCount  {@code IRETURN..RETURN} 的条数
      * @param invocations  被盯住的调用 → 各次命中的 opcode（按指令顺序）
+     * @param instructions 全部指令的绝对序号与成员键，slice 区间就在这上面求值
      */
-    public record MethodFacts(int returnCount, Map<String, List<Integer>> invocations) {
+    public record MethodFacts(int returnCount, Map<String, List<Integer>> invocations,
+            List<Instruction> instructions) {
 
         public MethodFacts {
             invocations = Map.copyOf(invocations);
+            instructions = List.copyOf(instructions);
+        }
+
+        /** 方法的指令条数。 */
+        public int instructionCount() {
+            return instructions.size();
+        }
+
+        /** 序号落在 {@code [from, to]} 闭区间内的指令。 */
+        public List<Instruction> within(int from, int to) {
+            List<Instruction> selected = new ArrayList<>();
+            for (Instruction instruction : instructions) {
+                if (instruction.index() >= from && instruction.index() <= to) {
+                    selected.add(instruction);
+                }
+            }
+            return selected;
         }
 
         /** 对该调用目标的命中次数。 */
@@ -112,6 +150,7 @@ public final class HostScan {
         private final Map<String, MethodFacts> sink;
         private final String member;
         private final Map<String, List<Integer>> invocations = new TreeMap<>();
+        private final List<Instruction> instructions = new ArrayList<>();
         private int returnCount;
 
         private MethodScanner(Set<String> invokeTargets, Map<String, MethodFacts> sink, String member) {
@@ -126,14 +165,75 @@ public final class HostScan {
             if (opcode >= Opcodes.IRETURN && opcode <= Opcodes.RETURN) {
                 returnCount++;
             }
+            add(opcode, "");
+        }
+
+        @Override
+        public void visitIntInsn(int opcode, int operand) {
+            add(opcode, "");
+        }
+
+        @Override
+        public void visitVarInsn(int opcode, int varIndex) {
+            add(opcode, "");
+        }
+
+        @Override
+        public void visitTypeInsn(int opcode, String type) {
+            add(opcode, "");
+        }
+
+        @Override
+        public void visitFieldInsn(int opcode, String owner, String name, String descriptor) {
+            add(opcode, "L" + owner + ";" + name + ":" + descriptor);
         }
 
         @Override
         public void visitMethodInsn(int opcode, String owner, String name, String descriptor, boolean isInterface) {
             String key = "L" + owner + ";" + name + descriptor;
+            add(opcode, key);
             if (invokeTargets.contains(key)) {
                 invocations.computeIfAbsent(key, unused -> new ArrayList<>()).add(opcode);
             }
+        }
+
+        @Override
+        public void visitInvokeDynamicInsn(String name, String descriptor, Handle handle, Object... arguments) {
+            add(Opcodes.INVOKEDYNAMIC, "");
+        }
+
+        @Override
+        public void visitJumpInsn(int opcode, Label label) {
+            add(opcode, "");
+        }
+
+        @Override
+        public void visitLdcInsn(Object value) {
+            add(Opcodes.LDC, "");
+        }
+
+        @Override
+        public void visitIincInsn(int varIndex, int increment) {
+            add(Opcodes.IINC, "");
+        }
+
+        @Override
+        public void visitTableSwitchInsn(int min, int max, Label defaultLabel, Label... labels) {
+            add(Opcodes.TABLESWITCH, "");
+        }
+
+        @Override
+        public void visitLookupSwitchInsn(Label defaultLabel, int[] keys, Label[] labels) {
+            add(Opcodes.LOOKUPSWITCH, "");
+        }
+
+        @Override
+        public void visitMultiANewArrayInsn(String descriptor, int numDimensions) {
+            add(Opcodes.MULTIANEWARRAY, "");
+        }
+
+        private void add(int opcode, String key) {
+            instructions.add(new Instruction(instructions.size(), opcode, key));
         }
 
         @Override
@@ -142,7 +242,7 @@ public final class HostScan {
             for (Map.Entry<String, List<Integer>> entry : invocations.entrySet()) {
                 copied.put(entry.getKey(), List.copyOf(entry.getValue()));
             }
-            sink.put(member, new MethodFacts(returnCount, copied));
+            sink.put(member, new MethodFacts(returnCount, copied, instructions));
         }
     }
 }

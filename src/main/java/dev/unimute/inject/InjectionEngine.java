@@ -349,7 +349,7 @@ public final class InjectionEngine {
     private static InjectionPlan retarget(InjectionPlan plan, String declaringInternal) {
         return new InjectionPlan(plan.targetClass().equals(declaringInternal.replace('/', '.')) ? plan.targetClass()
                 : declaringInternal.replace('/', '.'), plan.targetMethod(), plan.targetDescriptor(), plan.kind(),
-                plan.handler(), plan.at(), plan.sourceRef());
+                plan.handler(), plan.at(), plan.slice(), plan.sourceRef());
     }
 
     private ClassTransform transformClass(
@@ -420,7 +420,8 @@ public final class InjectionEngine {
                         .orElse("");
                 out.add(new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
                         plan.kind().name(), plan.targetClass(), plan.targetSelector(),
-                        plan.at().map(InjectionPoint::describe).orElse(""), "",
+                        plan.at().map(InjectionPoint::describe).orElse(""),
+                        plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
                         Status.APPLIED, "", site, phase + " 写入 " + plan.targetSelector()));
             }
             return out;
@@ -438,7 +439,8 @@ public final class InjectionEngine {
             } else {
                 out.add(new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
                         plan.kind().name(), plan.targetClass(), plan.targetSelector(),
-                        plan.at().map(InjectionPoint::describe).orElse(""), "",
+                        plan.at().map(InjectionPoint::describe).orElse(""),
+                        plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
                         Status.REFUSED, match.code().name(), "", match.reason()));
             }
         }
@@ -474,7 +476,8 @@ public final class InjectionEngine {
 
     private LedgerEntry refused(InjectionPlan plan, String code, String detail) {
         return new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(), plan.kind().name(),
-                plan.targetClass(), plan.targetSelector(), plan.at().map(InjectionPoint::describe).orElse(""), "",
+                plan.targetClass(), plan.targetSelector(), plan.at().map(InjectionPoint::describe).orElse(""),
+                plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
                 Status.REFUSED, code, "", detail);
     }
 

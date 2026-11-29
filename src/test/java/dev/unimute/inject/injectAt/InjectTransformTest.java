@@ -306,6 +306,7 @@ class InjectTransformTest {
                 "onHead()V",
                 java.util.Optional.of(new dev.unimute.inject.InjectionPoint(
                         AtKind.HEAD, java.util.Optional.empty(), java.util.OptionalInt.empty())),
+                java.util.Optional.empty(),
                 new dev.unimute.inject.SourceRef(TransformFixtures.HANDLER, "@Inject", "onHead()V"));
 
         TransformResult result = InjectTransform.apply(host, List.of(plan), handler("onHead()V"));

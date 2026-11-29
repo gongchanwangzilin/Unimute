@@ -124,6 +124,7 @@ final class AtReader {
 
     private static InjectionRejection refuse(
             ParseContext context, InjectionRejectionCode code, String reason) {
-        return new InjectionRejection(code, context.mixinClass(), context.handlerMember(), reason);
+        return new InjectionRejection(code, context.mixinClass(), context.handlerMember(), reason,
+                context.soleTargetOrEmpty());
     }
 }

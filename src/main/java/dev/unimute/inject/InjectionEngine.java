@@ -1093,6 +1093,13 @@ public final class InjectionEngine {
 
     private LedgerEntry parseRefusal(
             String mixinClass, String targetClass, String declaration, String code, String reason) {
+        if (isPlatformClass(targetClass.replace('.', '/'))) {
+            return new LedgerEntry(mixinClass, annotationOf(reason), "", targetClass, "", "", "",
+                    Status.SKIPPED, LedgerCodes.TARGET_PROVIDED_BY_PLATFORM, "",
+                    "目标 " + targetClass + " 由平台（JDK）提供，本加载器不改写 JDK 类，"
+                            + "因此没有对这条声明做判定；解析期的 " + code + " 记在这里，不记成拒绝："
+                            + declaration + ": " + reason);
+        }
         return new LedgerEntry(mixinClass, annotationOf(reason), "", targetClass, "", "", "",
                 Status.REFUSED, code, "", clauseTag(code) + " " + declaration + ": " + reason);
     }

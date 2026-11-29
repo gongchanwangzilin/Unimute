@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.163",
+  "frozenVersion" : "1.2.164",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 1 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/boot/ui/WindowTitleLoaderTest.java（L6 引导链窗口标题用例，先前合进来未登记）、build.gradle（night-config core/toml 加 compileOnly，L5 的 IConfigSpec 继承真库 UnmodifiableConfig 需要父类型编译期可见）；依据 CLS-024",
-    "added" : [ "src/test/java/dev/unimute/boot/ui/WindowTitleLoaderTest.java" ],
-    "changed" : [ "build.gradle（4079b38e89547ee64d822d37a12e2c3ded38e5c4759d85b7d1414c1022bd0501 → 4eacbf389fd82811ee23a3ad9ff9954b4464b5f973b16fffc006400467b793cc）" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/convert/NestedModulesTest.java（secondLevelNesting 断言方向翻转：二级嵌套由整件拒绝改为记 NESTED_JAR_UNSUPPORTED 缺口并跳过，外层照常装载；主导者批，依据 CLS-006）",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/convert/NestedModulesTest.java（57a6d9fb5783c5ba7cec02ff701c6ad557758e27f04f9422fffabea91b657700 → 5653ba8528dcb491b0b8fd62dc3051a26c6ddbe2ee11d90f401f1f4a57c085ce）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -728,6 +728,11 @@
     "added" : [ "src/test/java/dev/unimute/boot/ui/WindowTitleLoaderTest.java" ],
     "changed" : [ "build.gradle（4079b38e89547ee64d822d37a12e2c3ded38e5c4759d85b7d1414c1022bd0501 → 4eacbf389fd82811ee23a3ad9ff9954b4464b5f973b16fffc006400467b793cc）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/convert/NestedModulesTest.java（secondLevelNesting 断言方向翻转：二级嵌套由整件拒绝改为记 NESTED_JAR_UNSUPPORTED 缺口并跳过，外层照常装载；主导者批，依据 CLS-006）",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/convert/NestedModulesTest.java（57a6d9fb5783c5ba7cec02ff701c6ad557758e27f04f9422fffabea91b657700 → 5653ba8528dcb491b0b8fd62dc3051a26c6ddbe2ee11d90f401f1f4a57c085ce）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -806,7 +811,7 @@
     "src/test/java/dev/unimute/convert/NeoForgeVersionLineGateTest.java" : [ "neoforgeTwentyOneLineIsRefusedAsAModDefect" ],
     "src/test/java/dev/unimute/convert/NestedJarDeclarationTest.java" : [ "containerWithItsOwnDescriptorIsRecordedAsObservation", "containerWithoutDescriptorIsRecordedAsLibrary", "declaredButAbsentContainerIsAModDefect" ],
     "src/test/java/dev/unimute/convert/NestedJarTest.java" : [ "allowsTwoLevelsOfNesting", "countsNestedContentAgainstTheSharedQuota", "exposesNestedJarAsAViewWhoseEntriesLookLikeTheOuterOnes", "leavesPlainArtifactsUntouched", "refusesANestedJarThatIsNotAResolvableZip", "refusesNestingDeeperThanTheLimit", "refusesPathEscapeInsideANestedJar" ],
-    "src/test/java/dev/unimute/convert/NestedModulesTest.java" : [ "embeddedLibraryWithoutDescriptorIsRecordedAsSkipped", "embeddedModuleAppearsAsItsOwnEntryWithOriginMarkers", "secondLevelNestingIsRefusedWithTheDepthCode" ],
+    "src/test/java/dev/unimute/convert/NestedModulesTest.java" : [ "embeddedLibraryWithoutDescriptorIsRecordedAsSkipped", "embeddedModuleAppearsAsItsOwnEntryWithOriginMarkers", "secondLevelNestingIsRecordedAsDebtAndSkipped" ],
     "src/test/java/dev/unimute/convert/ProvidesDeclarationTest.java" : [ "descriptorWithoutProvidesHasAnEmptyList", "fabricJson", "illegalProvidedIdIsRefusedWithTheOriginalString", "providesLandsInIdentityWithItsOrigin", "providingYourOwnIdIsRefusedNotSwallowed" ],
     "src/test/java/dev/unimute/convert/ReaderAnnotationFamilyTest.java" : [ "annotate", "artifactWithOnlyForeignAnnotationsConverts", "artifactWithUnimplementedMixinFamilyAnnotationIsStillRefused", "foreignAnnotationsAreRecordedButNeverRefused", "ignoredAnnotationKeepsItsLocation", "mappedAnnotationsStillProduceInjections", "method", "mixinFamilyAnnotationsStayUnmappedWithStableShortNames", "mixinFamilyIsDecidedByPackageNotBySimpleName" ],
     "src/test/java/dev/unimute/convert/RealArtifactQuotaTest.java" : [ "allEntryCount", "everyRealArtifactInTheCorpusOpensUnderTheNewQuotas", "fileEntryCount", "theFourLargeArtifactsThatTheFormerEntryCapRejectedNowPass" ],
@@ -1412,7 +1417,7 @@
     "sha256" : "f41f102ebaa70ae9fd990c14a648405d20af57b09960d1a21aca86a496789b54"
   }, {
     "path" : "src/test/java/dev/unimute/convert/NestedModulesTest.java",
-    "sha256" : "57a6d9fb5783c5ba7cec02ff701c6ad557758e27f04f9422fffabea91b657700"
+    "sha256" : "5653ba8528dcb491b0b8fd62dc3051a26c6ddbe2ee11d90f401f1f4a57c085ce"
   }, {
     "path" : "src/test/java/dev/unimute/convert/ProvidesDeclarationTest.java",
     "sha256" : "bf650ea57eaca57cac2db66dfd0d8d3f46a04bf595ce9a28c1b30deb41ac22eb"

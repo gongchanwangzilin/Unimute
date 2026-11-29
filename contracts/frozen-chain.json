@@ -1372,5 +1372,15 @@
     "parentCommit" : "babaf5963fb974e44311e5b208a230663be20eb1",
     "changed" : [ "build.gradle", "src/test/java/dev/unimute/boot/ui/WindowTitleLoaderTest.java" ],
     "reason" : "新增 1 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/boot/ui/WindowTitleLoaderTest.java（L6 引导链窗口标题用例，先前合进来未登记）、build.gradle（night-config core/toml 加 compileOnly，L5 的 IConfigSpec 继承真库 UnmodifiableConfig 需要父类型编译期可见）；依据 CLS-024"
+  }, {
+    "seq" : 137,
+    "version" : "1.2.164",
+    "manifestSha256" : "1d05d5a5ed021f907a7e6a027b55559631b7000fc68c521bba67be3cc522111b",
+    "anchorSha256" : "e4a187bce7a491d858b4b94426839a47e9e02e3e94294798e81fce4d773123a7",
+    "previousEntrySha256" : "a9307be5e8ee2854fc776ece572afefb9bc947f82c1db52b6931155cc35a253a",
+    "commit" : "519ccb50dade960f3f1b489cdc8e1d06037acf03",
+    "parentCommit" : "7936c4117b527780db5e0add676b3ef8d784ec39",
+    "changed" : [ "src/test/java/dev/unimute/convert/NestedModulesTest.java" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/convert/NestedModulesTest.java（secondLevelNesting 断言方向翻转：二级嵌套由整件拒绝改为记 NESTED_JAR_UNSUPPORTED 缺口并跳过，外层照常装载；主导者批，依据 CLS-006）"
   } ]
 }

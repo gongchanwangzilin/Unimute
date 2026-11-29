@@ -182,7 +182,8 @@ final class ModsTomlScan {
             List<Ignored> ignored,
             Optional<Boolean> clientSideOnly,
             Map<String, Integer> dependencyOwners,
-            String dependencyView) {
+            String dependencyView,
+            Map<String, String> topLevelScalars) {
 
         static Scanned of(String toml) {
             return new Builder(toml).build();
@@ -220,6 +221,8 @@ final class ModsTomlScan {
         private int endLine = 1;
         private Map<String, Field> fields = new TreeMap<>();
         private Boolean clientSideOnly;
+        /** 顶层 {@code key = "value"} 原文，供目标版本闸门读 {@code loaderVersion} / {@code modLoader}。 */
+        private final Map<String, String> scalars = new TreeMap<>();
 
         Builder(String toml) {
             this.lines = toml.lines().toList();
@@ -250,7 +253,8 @@ final class ModsTomlScan {
                     List.copyOf(ignored),
                     Optional.ofNullable(clientSideOnly),
                     Map.copyOf(owners),
-                    String.join("\n", view));
+                    String.join("\n", view),
+                    Map.copyOf(scalars));
         }
 
         private String join() {
@@ -354,6 +358,10 @@ final class ModsTomlScan {
 
         private void classifyTopLevelKey(String key, String value, int lineNumber, boolean literal) {
             String pointer = PATH + "#line " + lineNumber;
+            // 顶层键的原文一律留档：目标版本闸门要读 loaderVersion / modLoader，展示层要读 description / logoFile。
+            if (literal) {
+                scalars.put(key, value);
+            }
             if ("modLoader".equals(key)) {
                 if (!literal && !DEFAULT_LOADER.equals(value)) {
                     unmapped.add(new UmIr.UnmappedDeclaration(

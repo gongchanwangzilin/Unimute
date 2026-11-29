@@ -6,6 +6,7 @@ import dev.unimute.convert.GapLedger;
 import dev.unimute.convert.MixinClassReader;
 import dev.unimute.convert.member.MemberAnnotations;
 import dev.unimute.convert.SourceJar;
+import dev.unimute.convert.TargetVersion;
 import dev.unimute.depend.DependencyMappingResult;
 import dev.unimute.depend.ForgeModsToml;
 import dev.unimute.failure.Attribution;
@@ -258,6 +259,7 @@ public final class ForgeConverter {
             UmIr.Entrypoint entrypoint = readEntrypoint(identity);
             convertMixins();
             convertDependencies();
+            enforceTargetVersion();
 
             unmapped.addAll(scan.unmapped());
             unmapped.sort(Comparator.comparing(UmIr.UnmappedDeclaration::declaration)
@@ -283,6 +285,29 @@ public final class ForgeConverter {
             }
             return new Outcome.Converted(assemble(identity, entrypoint, resolveSide(identity.id()), List.of()),
                     split.gaps(), List.copyOf(ignored));
+        }
+
+
+        /** 制品对 Minecraft 的版本要求：依赖里 {@code modId=minecraft} 的那条范围，没有就 {@code null}。 */
+        private String minecraftRange() {
+            for (UmIr.Dependency dependency : dependencies) {
+                if (dependency.modId().equals("minecraft")) {
+                    return dependency.versionRange();
+                }
+            }
+            return null;
+        }
+
+        /** 目标版本闸门：对不上就拒绝并给出是哪条证据判的。 */
+        private void enforceTargetVersion() {
+            TargetVersion verdict = TargetVersion.decide(
+                    minecraftRange(), "forge", scan.topLevelScalars().get("loaderVersion"));
+            if (verdict instanceof TargetVersion.Mismatch mismatch) {
+                refuseModDefect(
+                        "TARGET_VERSION_MISMATCH",
+                        "目标版本闸门拒绝： " + mismatch.detail(),
+                        List.of(MODS_TOML + "#loaderVersion"));
+            }
         }
 
         private void refuseOnIssues() {

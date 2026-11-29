@@ -273,6 +273,7 @@ public final class NeoForgeConverter {
             EntrypointRead entrypoint = readEntrypoint(identity);
             convertMixins();
             convertDependencies();
+            enforceTargetVersion();
 
             unmapped.addAll(scan.unmapped());
             unmapped.sort(Comparator.comparing(UmIr.UnmappedDeclaration::declaration)
@@ -292,6 +293,30 @@ public final class NeoForgeConverter {
                 return new Outcome.Refused(refusal, Optional.of(audit));
             }
             return new Outcome.Converted(assemble(identity, entrypoint.entrypoint(), entrypoint.side(), List.of()), split.gaps());
+        }
+
+
+        /** 制品对 Minecraft 的版本要求：依赖里 {@code modId=minecraft} 的那条范围，没有就 {@code null}。 */
+        private String minecraftRange() {
+            for (UmIr.Dependency dependency : dependencies) {
+                if (dependency.modId().equals("minecraft")) {
+                    return dependency.versionRange();
+                }
+            }
+            return null;
+        }
+
+        /** 目标版本闸门：对不上就拒绝并给出是哪条证据判的。 */
+        private void enforceTargetVersion() {
+            TargetVersion verdict = TargetVersion.decide(
+                    minecraftRange(), "neoforge", scan.topLevelScalars().get("loaderVersion"));
+            if (verdict instanceof TargetVersion.Mismatch mismatch) {
+                refuseModDefect(
+                        "TARGET_VERSION_MISMATCH",
+                        "目标版本闸门拒绝： " + mismatch.detail(),
+                        List.of(MODS_TOML + "#loaderVersion"),
+                        METADATA_SPEC);
+            }
         }
 
         private void refuseOnIssues() {
@@ -869,7 +894,8 @@ public final class NeoForgeConverter {
             List<Issue> issues,
             List<UmIr.UnmappedDeclaration> unmapped,
             Map<String, Integer> dependencyOwners,
-            String dependencyView) {
+            String dependencyView,
+            Map<String, String> topLevelScalars) {
 
         static Scan of(String toml) {
             return new ScanBuilder(toml).build();
@@ -901,6 +927,8 @@ public final class NeoForgeConverter {
         private final List<Issue> issues = new ArrayList<>();
         private final List<UmIr.UnmappedDeclaration> unmapped = new ArrayList<>();
         private final Map<String, Integer> owners = new TreeMap<>();
+        /** 顶层 {@code key = "value"} 原文：目标版本闸门要读 loaderVersion。 */
+        private final Map<String, String> scalars = new TreeMap<>();
 
         private Kind kind = Kind.TOP_LEVEL;
         private String name = "";
@@ -937,7 +965,8 @@ public final class NeoForgeConverter {
                     List.copyOf(issues),
                     List.copyOf(unmapped),
                     Map.copyOf(owners),
-                    String.join("\n", view));
+                    String.join("\n", view),
+                    Map.copyOf(scalars));
         }
 
         private void openTable(NeoForgeModsToml.Statement.Table table) {
@@ -1063,6 +1092,7 @@ public final class NeoForgeConverter {
                         acceptInlineModTables(values.value(), field.firstLine());
                         return;
                     }
+                    scalars.put(values.key(), values.value());
                     classifyTopLevelKey(values, field.firstLine());
                 }
                 case NeoForgeModsToml.Assignment.NonText nonText -> {

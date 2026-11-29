@@ -99,9 +99,12 @@ final class GameClassRemap {
             // 逐类核对，而不是只报两个数：整份重写少产出的类必须点名，并说清它的期望产出名。
             // 真机代价：上一版只写「少的那些走单类兜底」，而整份日志一条 REMAP_CLASS_FALLBACK 都没有 ——
             // 那句话既不准确，也无法核对到底少了谁。
+            // 判据必须是「这个输入**以任何一种名字**都不在产出里」，而不是「按映射表翻出来的那个名字不在」：
+            // 映射表的第 1 列可能不是这份 jar 的命名（mojmap 表对 official jar），只比翻出来的名字会把
+            // 正常产出大量误报成 missing（真机：7436 输入、out=7431，却报 missing=2874）。
             java.util.Map<String, String> classMap = readClassMap(mappings);
             java.util.List<String> missing = inputs.stream()
-                    .filter(name -> !remapped.containsKey(classMap.getOrDefault(name, name)))
+                    .filter(name -> !remapped.containsKey(name) && !remapped.containsKey(classMap.getOrDefault(name, name)))
                     .toList();
             System.out.println("remap classes in=" + inputs.size() + " out=" + remapped.size()
                     + " missing=" + missing.size());

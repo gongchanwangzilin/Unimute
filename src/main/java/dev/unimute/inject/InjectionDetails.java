@@ -58,6 +58,12 @@ public final class InjectionDetails {
             case SKIPPED -> LoadReport.StepStatus.SKIPPED;
         };
         String code = entry.code().isEmpty() ? null : entry.code();
+        if (status == LoadReport.StepStatus.SKIPPED && entry.detail().isBlank()) {
+            throw new IllegalStateException("台账里的跳过没有写理由：" + entry.targetClass() + "#"
+                    + entry.targetMember() + " 由 " + entry.mixinClass() + " 声明；"
+                    + "启动摘要会把它印成「有意跳过：由 … 声明」而没有一句为什么——"
+                    + "玩家看到的是少了一处功能却不知道原因，那就是静默少做");
+        }
         if (status.negative() && code == null) {
             throw new IllegalStateException("台账里的拒绝没有码：" + entry.targetClass() + "#" + entry.targetMember()
                     + " 由 " + entry.mixinClass() + " 声明；没码的拒绝在报表里会落进「其它」");

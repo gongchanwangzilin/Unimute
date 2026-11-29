@@ -115,6 +115,7 @@ public final class IntermediaryClassRewriter {
             return annotation(super.visitTypeAnnotation(typeRef, typePath, names.mapDesc(descriptor), visible));
         }
 
+    @dev.unimute.check.ExplicitAbstain(clause = "CLS-004", reason = "返回 null 表示调用方不需要字段访问回调（ASM 的既有约定），不是丢数据：字段本身已由 super.visitField 写下")
         @Override
         public FieldVisitor visitField(
                 int access, String name, String descriptor, String signature, Object value) {
@@ -142,6 +143,7 @@ public final class IntermediaryClassRewriter {
             };
         }
 
+    @dev.unimute.check.ExplicitAbstain(clause = "CLS-004", reason = "返回 null 表示调用方不需要方法访问回调（ASM 的既有约定），不是丢数据：方法与描述符已由 super.visitMethod 写下")
         @Override
         public MethodVisitor visitMethod(
                 int access, String name, String descriptor, String signature, String[] exceptions) {
@@ -283,6 +285,7 @@ public final class IntermediaryClassRewriter {
     }
 
     /** {@code StackMapTable} 里的 Object 项要么是内部名，要么是数组描述符；两种都翻译，其余原样。 */
+    @dev.unimute.check.ExplicitAbstain(clause = "CLS-004", reason = "entries 为 null 表示这一帧没有该栏（locals 或 stack），ASM 用 null 表达「无」，原样传回即可")
     private Object[] remapFrame(Object[] entries) {
         if (entries == null) {
             return null;
@@ -334,6 +337,7 @@ public final class IntermediaryClassRewriter {
                 tag, names.mapClass(handle.getOwner()), name, names.mapDesc(descriptor), handle.isInterface());
     }
 
+    @dev.unimute.check.ExplicitAbstain(clause = "CLS-004", reason = "delegate 为 null 表示调用方不需要注解回调（ASM 约定），缺失是合法形态，注解本身仍在字节里")
     private AnnotationVisitor annotation(AnnotationVisitor delegate) {
         if (delegate == null) {
             return null;

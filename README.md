@@ -23,7 +23,7 @@ bash scripts/entry-jar.sh      # 发行用入口 jar：dist/unimute-boot-0.1.0.j
 
 **打入口 jar 之前必须有一次真的成功的构建。** 理由不是洁癖：`scripts/unimute-build.sh` 即使 gradle 红了也返回 0（它只 tail 输出、不看 gradle 的退出码），所以命令行上的 `build && entry-jar` 的 `&&` **挡不住**——实测那一轮 `staticCheck` 因 SC003 失败，打包照旧跑了一遍，`dist/` 里那只 jar 的 sha 从 `02c58257…` 变成 `01ff844e…`，而那是一次「半编译字节被封进发行件」的产物，看起来完全正常。
 
-闸门（L6 分支上的 `scripts/build-gate.sh`，由 `entry-jar.sh` 在打包前调用）查三条，缺任何一条都以退出码 **5** 拒绝并打码：
+闸门（`scripts/build-gate.sh`，由 `entry-jar.sh` 在打包前自己调用，不依赖调用方）查三条，缺任何一条都以退出码 **5** 拒绝并打码：
 
 1. `build/.unimute-build-ok` 存在（成功构建后由 `scripts/build-mark-ok.sh` 写）；
 2. 标记里有可读的 `finished=<epoch 秒>`（`[BUILD_MARKER_INVALID]`）；

@@ -33,11 +33,11 @@ java.lang.NoSuchMethodError: 'com.mojang.serialization.Codec net.minecraft.class
 
 正常启动器一定会传 `--gameDir`，所以不影响实际使用；但首次手动试跑的人会撞上。正确形态是 `REFUSED / USAGE` 一行带码。已知，下一批修。
 
-### 3b. 「构建红了也照样打入口 jar」（2026-11-30 实测，闸门在 L6 分支上）
+### 3b. 「构建红了也照样打入口 jar」（2026-11-30 实测，闸门已生效）
 
 `scripts/unimute-build.sh` **即使 gradle 红了也返回 0**（它只 tail 输出、不看退出码），所以 `build && entry-jar` 的 `&&` 挡不住坏构建。实测那一轮 `staticCheck` 因 SC003 失败，`entry-jar.sh` 照旧重打，`dist/` 里那只 jar 的 sha 从 `02c58257…` 变成 `01ff844e…`——半编译字节被封进发行件，而产物看起来完全正常。
 
-修法（L6 分支上的 `scripts/build-gate.sh`，由 `entry-jar.sh` 在打包前调用，不依赖调用方）：`build/.unimute-build-ok` 存在、含可读 `finished=<epoch 秒>`、且不早于 `build/classes` 里最新 `.class`；缺任一条件退出码 **5** 并带码 `[BUILD_NOT_VERIFIED]` / `[BUILD_MARKER_INVALID]` / `[BUILD_STALE]`。
+修法（`scripts/build-gate.sh`，由 `entry-jar.sh` 在打包前自己调用，不依赖调用方）：`build/.unimute-build-ok` 存在、含可读 `finished=<epoch 秒>`、且不早于 `build/classes` 里最新 `.class`；缺任一条件退出码 **5** 并带码 `[BUILD_NOT_VERIFIED]` / `[BUILD_MARKER_INVALID]` / `[BUILD_STALE]`。
 
 **已知边界**：这道闸门只保证「不再产出新的坏件」，**不负责清理已经存在的旧件**。`dist/` 里在闸门生效之前打出来的 jar 仍然要自己重打或删掉——它们与坏件在字节上无从区分。
 

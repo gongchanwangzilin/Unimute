@@ -25,7 +25,7 @@ public final class TitleScreenHook {
      * 因为那一步要用反射按中间名去拿 {@code MinecraftClient.getInstance().currentScreen} 并构造控件。
      * 这一行不写假话——它只声明自己到达了注入点。
      */
-    @Inject(method = "method_25426()V", at = @At("HEAD"))
+    @Inject(method = "method_25426()V", at = @At("TAIL"))
     public void inject(CallbackInfo ci) {
         // 真实动作交给 ModsButton：本方法只证明注入到达了这个点。失败一律带码抛出，不静默。
         ModsButton.install();

@@ -1422,5 +1422,15 @@
     "parentCommit" : "4481607ce58f3aada2b999246c3b65bf8ba93c30",
     "changed" : [ "build.gradle", "src/test/java/dev/unimute/host/HostShimSourceTest.java", "src/test/java/dev/unimute/host/ScreenViewBytesTest.java" ],
     "reason" : "新增 0 项、变更 3 项、移除 0 项——build.gradle（加 compileOnly com.mojang:brigadier:1.1.8，版本照 1.20.1 version json 原文）、src/test/java/dev/unimute/host/HostShimSourceTest.java（补 dev/unimute/host/shims/ 的代表类 ForgeEventBus）、src/test/java/dev/unimute/host/ScreenViewBytesTest.java（改按内部名读字节，不再用类字面量，避免测试运行期被迫加载整条游戏父链）；依据 CLS-024"
+  }, {
+    "seq" : 142,
+    "version" : "1.2.169",
+    "manifestSha256" : "3428f552e355f07165b4e7ead0f82b011d4eaf28943d375202db810a00cdcb8f",
+    "anchorSha256" : "de37fb32ad4df2a295be408e4554738d89e1aa967658f536727a34954d45f327",
+    "previousEntrySha256" : "3e68e0a0dec227afcd465be29722a60117f3978b92a1266156dde9b636cee20e",
+    "commit" : "65fe08c8633b04e8021b664e5b1dce8a5aaab491",
+    "parentCommit" : "b9eea04579eba9ee729c695088b11e6695c96850",
+    "changed" : [ "src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java（边界判据改问整条边界谱系：链条目只允许一个分段点，第二条边界把第一条原文收进 previousBoundary，只问最外层会把 seq 1–53 的证据当成不存在；同时要求最外层点明它自己豁免的条目）；依据 CLS-024"
   } ]
 }

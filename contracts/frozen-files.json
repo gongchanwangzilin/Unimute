@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.168",
+  "frozenVersion" : "1.2.169",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 0 项、变更 3 项、移除 0 项——build.gradle（加 compileOnly com.mojang:brigadier:1.1.8，版本照 1.20.1 version json 原文）、src/test/java/dev/unimute/host/HostShimSourceTest.java（补 dev/unimute/host/shims/ 的代表类 ForgeEventBus）、src/test/java/dev/unimute/host/ScreenViewBytesTest.java（改按内部名读字节，不再用类字面量，避免测试运行期被迫加载整条游戏父链）；依据 CLS-024",
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java（边界判据改问整条边界谱系：链条目只允许一个分段点，第二条边界把第一条原文收进 previousBoundary，只问最外层会把 seq 1–53 的证据当成不存在；同时要求最外层点明它自己豁免的条目）；依据 CLS-024",
     "added" : [ ],
-    "changed" : [ "build.gradle（9180a2354d47f81549faa41207285749ff73534e8c12ed008a79d32fac0884ef → e77aad44c4995fc3ce21a4b95154e955905643463147627f3243b5127736eab9）", "src/test/java/dev/unimute/host/HostShimSourceTest.java（c42e762cacac63a491c521b9f18479b13f41e9b0be452adbb879334035360692 → d57b5d703a41a194005902c92f0b059936a072793ea414ca4e53a1e866273b39）", "src/test/java/dev/unimute/host/ScreenViewBytesTest.java（a941635a7e4ab5f46374932b5090a8ea42471bf34ed2ab7cda06f91ea6ea247e → 09202ff08161ccb664c38d329740ee0c693cfc7d5837dfac5032efb98e4fe5ab）" ],
+    "changed" : [ "src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java（8ea70d973d4cd15a33d361f25180f205b217718e3325721c79c807bf5b02dd51 → 51c3fabfbfc015c366882ab908ac477d96b22ebeb0937aef104b4c0cd6b266a2）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -753,6 +753,11 @@
     "added" : [ ],
     "changed" : [ "build.gradle（9180a2354d47f81549faa41207285749ff73534e8c12ed008a79d32fac0884ef → e77aad44c4995fc3ce21a4b95154e955905643463147627f3243b5127736eab9）", "src/test/java/dev/unimute/host/HostShimSourceTest.java（c42e762cacac63a491c521b9f18479b13f41e9b0be452adbb879334035360692 → d57b5d703a41a194005902c92f0b059936a072793ea414ca4e53a1e866273b39）", "src/test/java/dev/unimute/host/ScreenViewBytesTest.java（a941635a7e4ab5f46374932b5090a8ea42471bf34ed2ab7cda06f91ea6ea247e → 09202ff08161ccb664c38d329740ee0c693cfc7d5837dfac5032efb98e4fe5ab）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java（边界判据改问整条边界谱系：链条目只允许一个分段点，第二条边界把第一条原文收进 previousBoundary，只问最外层会把 seq 1–53 的证据当成不存在；同时要求最外层点明它自己豁免的条目）；依据 CLS-024",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java（8ea70d973d4cd15a33d361f25180f205b217718e3325721c79c807bf5b02dd51 → 51c3fabfbfc015c366882ab908ac477d96b22ebeb0937aef104b4c0cd6b266a2）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -795,7 +800,7 @@
     "src/test/java/dev/unimute/check/SealedQualifiedLabelTest.java" : [ "count", "droppingOneQualifiedBranchStillTripsAndNamesTheDroppedType", "first", "judge", "qualifiedNestedLabelsCoveringEveryBranchAreClean", "second" ],
     "src/test/java/dev/unimute/check/StaticCheckRulesTest.java" : [ "abstainAnnotationMustCiteExistingClause", "abstainAnnotationSilencesRules", "cleanFixtureProducesNoFindings", "emptyInputIsNotAPass", "emptyRefusalSinkDeclarationsDoNotCountAsReporting", "mainSourcesProduceZeroFindings", "ruleFixturesProduceExpectedFindings", "ruleIdsAreUniqueAndBoundToClauses", "rulesAreDocumented", "sourceLine", "unparsableSourceFailsInsteadOfBeingSkipped", "x" ],
     "src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java" : [ "aNormalMethodThatPrintsIsNotASink", "printUsage", "reportDefect", "reportFailure", "secondSinkImplementationUnderAnotherNameIsReported", "theOneRecognizedSinkNameIsNotReported" ],
-    "src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java" : [ "boundaryOnlyExemptsTheEntriesBeforeItAndExplainsWhy", "realChainHasNoProblemsLeftAfterTheBoundary" ],
+    "src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java" : [ "boundaryLineage", "boundaryOnlyExemptsTheEntriesBeforeItAndExplainsWhy", "realChainHasNoProblemsLeftAfterTheBoundary" ],
     "src/test/java/dev/unimute/contract/Clause006CompletenessTest.java" : [ "aStepThatDidNotTakeEffectNeverDerivesAFullyEffectiveVerdict", "schemaAcceptsAnIrThatOnlyCarriesKnownUncarriedDeclarations", "schemaRefusesAnIrThatStillCarriesAnUnmappedDeclaration" ],
     "src/test/java/dev/unimute/contract/ClauseCoverageTest.java" : [ "clauseIdsAreUniqueAndCoverAllRules", "countRuleEnforcers", "editDistance", "everyClauseResolvesToExistingEnforcer", "isTestMethod", "nearestTestMethodHint", "registryIsLoadableFromDisk", "resolve", "resolveRule", "resolveSchema", "resolveTest" ],
     "src/test/java/dev/unimute/contract/ClauseRegistryAvailabilityTest.java" : [ "registryIsAvailableHereSoTheStrictPathStaysStrict", "repositoryRootResolvesFromSomewhereInTheTree" ],
@@ -1333,7 +1338,7 @@
     "sha256" : "ee553568a5f0ced8dc51e4ce873b8c18d510073577c4d94241aec50493c3cf33"
   }, {
     "path" : "src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java",
-    "sha256" : "8ea70d973d4cd15a33d361f25180f205b217718e3325721c79c807bf5b02dd51"
+    "sha256" : "51c3fabfbfc015c366882ab908ac477d96b22ebeb0937aef104b4c0cd6b266a2"
   }, {
     "path" : "src/test/java/dev/unimute/contract/Clause006CompletenessTest.java",
     "sha256" : "81f2dd14161002a32d80edb68acb1e002f9a32c5afd76cdf4df11757c16df9db"

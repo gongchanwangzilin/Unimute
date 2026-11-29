@@ -418,6 +418,12 @@ final class ModByteProjection {
 
         private final Map<String, String> srgFields;
 
+        /** 已经报过「查表没中」的 SRG 成员名：一行一个，不刷屏。 */
+        private final java.util.Set<String> srgMissesReported = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+        /** 已经报过「查表命中」的 SRG 成员名：一行一个，写明按哪一侧描述符命中。 */
+        private final java.util.Set<String> srgHitsReported = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
         private OfficialNames(List<HostNameMappings> tables, Map<String, String> srgMethods,
                 Map<String, String> srgFields) {
             this.tables = tables;
@@ -448,7 +454,59 @@ final class ModByteProjection {
                     return mapped.get();
                 }
             }
-            return srgMethods.getOrDefault(name + "|" + descriptor, name);
+            // SRG 表的描述符是 **intermediary 形态**（真机一行：{@code 	m	(…)Lnet/minecraft/class_3542$class_7292;	m_216439_	method_28140}），
+            // 而模组字节码里的描述符是它自己编译时的形态（mojmap）。只按原描述符查，键的命名空间对不上，
+            // 于是「表里有、运行期没有」——类名翻过去了、成员名留在 SRG。所以两种形态都试。
+            String direct = srgMethods.get(name + "|" + descriptor);
+            if (direct != null) {
+                reportSrgMemberHit(name, owner, descriptor, "as-is");
+                return direct;
+            }
+            String asIntermediary = mapMethodDesc(descriptor);
+            if (!asIntermediary.equals(descriptor)) {
+                String byRemapped = srgMethods.get(name + "|" + asIntermediary);
+                if (byRemapped != null) {
+                    reportSrgMemberHit(name, owner, descriptor, "desc-intermediary");
+                    return byRemapped;
+                }
+            }
+            reportSrgMemberMiss(name, owner, descriptor, asIntermediary);
+            return name;
+        }
+
+        /**
+         * SRG 成员翻过去了也要印一行，写明**按哪一侧的描述符命中**：派生表只给了 intermediary 侧描述符，
+         * 所以命中通常是「我们归一化了入参」而不是「入参本来就对」。这一格不能静默——
+         * 否则「表坏了但我们恰好对上」与「表好了」在日志上分不开。一行一个名字，不刷屏。
+         */
+        private void reportSrgMemberHit(String name, String owner, String descriptor, String matchedBy) {
+            if (!srgHitsReported.add(name)) {
+                return;
+            }
+            System.out.println("srg-member hit name=" + name
+                    + " owner=" + owner
+                    + " desc=" + descriptor
+                    + " matched-by=" + matchedBy);
+        }
+
+        /**
+         * SRG 形态的名字（{@code m_\d+_}）没翻过去时印一行：**把我们查表用的键原样打出来**，
+         * 才有办法分辨「表里没有这条」与「我们查的键命名空间不对」——这两种在运行期长得一模一样
+         * （都是 NoSuchMethodError）。每个名字只印一次，不刷屏。
+         */
+        private void reportSrgMemberMiss(String name, String owner, String descriptor, String asIntermediary) {
+            if (!name.startsWith("m_") || !name.endsWith("_")) {
+                return;
+            }
+            if (!srgMissesReported.add(name)) {
+                return;
+            }
+            long sameName = srgMethods.keySet().stream().filter(key -> key.startsWith(name + "|")).count();
+            System.out.println("srg-member miss name=" + name
+                    + " owner=" + owner
+                    + " desc=" + descriptor
+                    + " desc-intermediary=" + asIntermediary
+                    + " table-rows-with-this-name=" + sameName);
         }
 
         @Override

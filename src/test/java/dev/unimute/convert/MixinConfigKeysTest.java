@@ -21,9 +21,15 @@ class MixinConfigKeysTest {
 
     private static final String CONFIG = "keys.mixins.json";
 
-    /** 排序键必须被读到，并且值原样留痕（UMIR v1 没有排序槽位，值不许静默消失）。 */
+    /**
+     * 排序键被读、但不写进 {@code ignoredKeys}。
+     *
+     * <p>`ignoredKeys` 的语义是「这个键我们没认、丢了」。`priority`/`mixinPriority` 我们读了，
+     * 把值写进去等于在台账里留一句假话——报表读那一栏是为了知道「放弃了什么」，写进去会让读者以为它被处理过。
+     * 排序真正生效要等 IR 加槽位，读取点先就位。
+     */
     @Test
-    void orderingKeysAreReadAndTheirValuesAreKept(@TempDir Path directory) throws IOException {
+    void orderingKeysAreReadButNotReportedAsAbandoned(@TempDir Path directory) throws IOException {
         Path jar = jar(directory, """
                 {
                   "package": "com.example.mixin",
@@ -38,12 +44,29 @@ class MixinConfigKeysTest {
                 "标准配置键把整组挡停是误杀");
 
         List<String> ignored = converted.ir().mixins().get(0).ignoredKeys();
-        assertTrue(ignored.contains("priority=1100"), "配置级权重要带值留痕：" + ignored);
-        assertTrue(ignored.contains("mixinPriority=1500"), "同目标类上的应用顺序要带值留痕：" + ignored);
+        assertTrue(
+                ignored.stream().noneMatch(key -> key.startsWith("priority") || key.startsWith("mixinPriority")),
+                "读了的键不许出现在「我们放弃了什么」里：" + ignored);
         assertTrue(
                 converted.gaps().stream().noneMatch(gap -> gap.declaration().startsWith("mixinConfig.priority")
                         || gap.declaration().startsWith("mixinConfig.mixinPriority")),
-                "有读取点的键不该同时记缺口：" + converted.gaps());
+                "有读取点的键不该记缺口：" + converted.gaps());
+    }
+
+    /** 取值读不出来（不是整数）就是配置写坏：拒绝，并指出是哪个键。 */
+    @Test
+    void nonIntegralOrderingValueIsRefusedAsMalformed(@TempDir Path directory) throws IOException {
+        Path jar = jar(directory, """
+                {
+                  "package": "com.example.mixin",
+                  "mixins": ["ExampleMixin"],
+                  "mixinPriority": "high"
+                }
+                """);
+
+        FabricConverter.Outcome.Refused refused = assertInstanceOf(
+                FabricConverter.Outcome.Refused.class, new FabricConverter().convert(jar));
+        assertTrue(refused.refusal().detail().contains("mixinPriority"), refused.refusal().detail());
     }
 
     /** 没有读取点的键不进白名单：`overwrites` 改变覆盖语义，我们是缺口，不是放行。 */

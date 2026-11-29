@@ -154,9 +154,10 @@ public final class ForgeConverter {
      * 有语义但我们没有槽位的 Mixin 配置排序键：{@code priority}（配置级权重）与 {@code mixinPriority}
      * （同一目标类上多个 mixin 的应用顺序），上游缺省都是 1000。
      *
-     * <p>只白名单放行等于把值丢掉：顺序会改变注入结果，所以我们读它，把值原样写进
-     * {@code MixinConfig.ignoredKeys}（{@code mixinPriority=1500}）。真正让它生效需要 IR 加一个排序槽，
-     * 那是跨层的（L3 → 由主登记），不是我这里能擅自扩充的字段。
+     * <p>口径：**读它并校验取值**（不是整数就是配置写坏，拒绝），但**不写进 {@code ignoredKeys}**——
+     * 那栏的语义是「我们没认、丢了」，把读了的键写进去等于在台账里留一句假话。
+     * 排序真正生效要等 IR 加槽位（L3 在做：`MixinConfig.priority` / `mixinPriority`，缺省 1000），
+     * 槽位落地后这里把值填进去，读取点已经在。
      */
     private static final Set<String> MIXIN_CONFIG_ORDERING_KEYS = Set.of("priority", "mixinPriority");
 
@@ -931,12 +932,6 @@ public final class ForgeConverter {
                     keys.add(key);
                 }
             }
-            for (String key : MIXIN_CONFIG_ORDERING_KEYS) {
-                if (config.has(key)) {
-                    // 值一起留痕：丢掉它就等于改掉同一目标类上的应用顺序，而上游缺省是 1000。
-                    keys.add(key + "=" + config.get(key).asText());
-                }
-            }
             return List.copyOf(keys);
         }
 
@@ -987,6 +982,15 @@ public final class ForgeConverter {
         }
 
         private void rejectUnsupportedMixinKeys(JsonNode config, String configEntry) {
+            for (String orderingKey : MIXIN_CONFIG_ORDERING_KEYS) {
+                if (config.has(orderingKey) && !config.get(orderingKey).isIntegralNumber()) {
+                    refuseModDefect("MIXIN_CONFIG_INVALID",
+                            "Mixin 配置 " + configEntry + " 的 " + orderingKey + " 必须是整数（上游缺省 1000），实际 \""
+                                    + config.get(orderingKey).asText() + "\"：读不出来就没法按上游顺序应用",
+                            List.of(configEntry + "#/" + orderingKey));
+                }
+            }
+
             for (Map.Entry<String, JsonNode> field : asMap(config).entrySet()) {
                 if (MIXIN_CONFIG_SUPPORTED_KEYS.contains(field.getKey())
                         || MIXIN_CONFIG_IGNORED_KEYS.contains(field.getKey())) {

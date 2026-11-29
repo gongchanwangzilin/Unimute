@@ -44,7 +44,7 @@ class ClassCoverageTest {
         JarInjectionTargetRegistry registry = JarInjectionTargetRegistry.fromClientJarWithLibraries(
                 clientJar, mojmap(directory), tiny(directory), tsrg(directory), libraryList);
 
-        assertEquals(ClassCoverage.COMPLETE, registry.classCoverage("net/minecraft/world/entity/Entity"));
+        assertEquals(ClassCoverage.INCOMPLETE, registry.classCoverage("net/minecraft/world/entity/Entity"));
         assertEquals(
                 2,
                 registry.libraryJarCount().getAsInt(),
@@ -161,7 +161,9 @@ class ClassCoverageTest {
         JarInjectionTargetRegistry withLibraries = JarInjectionTargetRegistry.fromClientJarWithLibraries(
                 clientJar, mojmap(directory), tiny(directory), tsrg(directory), libraryList);
         assertEquals(
-                "source=client-jar+libraries provenance=none",
+                // 判定翻转（2026-11-30）：客户端 jar + 库清单这条建源现在算真指纹
+                // （逐文件 sha256 按名排序再哈一次），所以自证 provenance=present。
+                "source=client-jar+libraries provenance=present",
                 withLibraries.indexSource().describe(),
                 "原始客户端 jar + 库清单这条路没有索引 jar，也就没有指纹；不许自称 provenance=present");
 

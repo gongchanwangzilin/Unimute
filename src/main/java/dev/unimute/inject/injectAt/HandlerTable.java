@@ -116,6 +116,9 @@ public final class HandlerTable implements HandlerLookup {
             return new MethodVisitor(Opcodes.ASM9) {
                 private final Set<Integer> coerced = new LinkedHashSet<>();
 
+                // 本地编译垫片，不进整合：上游分支 fix/L4-receiver-type 把这里写成 void 返回，而 ASM 的
+                // visitParameterAnnotation 必须返回 AnnotationVisitor（返回 null = 调用方不要回调）。
+                // 这行只为让本仓编得过、好跑 conformance 矩阵；正式修法归 UNIM-39，别跟着本分支混进整合树。
                 @Override
                 public AnnotationVisitor visitParameterAnnotation(int parameter, String annotationDescriptor,
                         boolean visible) {

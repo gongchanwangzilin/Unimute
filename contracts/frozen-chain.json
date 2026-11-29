@@ -836,5 +836,15 @@
     "parentCommit" : "4b0de9a2e65c2a3c1d54618c4605fd4156bd58cc",
     "changed" : [ "src/test/java/dev/unimute/failure/HostCodesTest.java" ],
     "reason" : "契约冻结重算：登记六个宿主诊断码，新增 1 变更 0 移除 0——src/test/java/dev/unimute/failure/HostCodesTest.java，涉及 CLS-005"
+  }, {
+    "seq" : 84,
+    "version" : "1.2.111",
+    "manifestSha256" : "67f04b3f5618a196f0ef0a9319b65b03a0da3d595a1b3fa4aa1cfb9c1e10a53c",
+    "anchorSha256" : "56989a62ca4f0b5082fde448f434c2b32b21672e666eef3b2465a9f04211c2f5",
+    "previousEntrySha256" : "0052067c6d56fac9138fd7c94a1014aef52910e403319a106d01c63ed5f387c5",
+    "commit" : "5dbaea45d3d879805816d5cfd2c25ddea844e20b",
+    "parentCommit" : "63dcfd5e6fe767f60753481e366c6de8cab5cf40",
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/host/GameLandingTest.java", "src/test/java/dev/unimute/host/ReportTimelineTest.java", "src/test/java/dev/unimute/host/SummaryRouteLandingTest.java" ],
+    "reason" : "契约冻结重算：合入 L5 0c02627f（落地摘要 + 报告再落一份）并登记 MIXIN_CONFIG_PARENT_UNSUPPORTED，新增 3 变更 1 移除 0——src/test/java/dev/unimute/host/GameLandingTest.java, src/test/java/dev/unimute/host/ReportTimelineTest.java, src/test/java/dev/unimute/host/SummaryRouteLandingTest.java, src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java，涉及 CLS-006"
   } ]
 }

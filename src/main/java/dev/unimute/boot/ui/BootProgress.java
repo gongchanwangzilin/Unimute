@@ -56,6 +56,14 @@ public final class BootProgress implements AutoCloseable {
      */
     public static final String DUMP_PROPERTY = "unimute.splash.dump";
 
+    /**
+     * 原版窗口出现的标志：客户端创建完 GL 后端之后才有这一行。
+     *
+     * <p>这一刻起原版的加载覆盖层开始画进度条；我们的窗口必须把它们整个盖住，
+     * 否则用户会同时看到两条进度在动——那不是「两段式」，那是两套界面打架。
+     */
+    private static final String CLIENT_WINDOW_MARKER = "Backend library";
+
     /** 观察者最多等 240 秒：世界生成慢也不该让窗口永远挡在前面。 */
     private static final long WATCH_TIMEOUT_MS = 240_000L;
 
@@ -174,7 +182,7 @@ public final class BootProgress implements AutoCloseable {
             phaseLabel.setText(text.get("phase") + ": " + labelFor(current));
             modLabel.setText(text.get("mod") + ": " + mod);
             countLabel.setText(text.get("handled") + " " + handled + " / " + text.get("total") + " "
-                    + (totalCount > 0 ? String.valueOf(totalCount) : "?"));
+                    + totalCount);
             panel.setProgress((current.ordinal() + 1) / (float) BootPhase.values().length, countLabel.getFont());
             panel.repaint();
             dumpFrame(panel);
@@ -210,7 +218,12 @@ public final class BootProgress implements AutoCloseable {
         long startOffset = logLength(log);
         Thread watcher = new Thread(() -> {
             long started = System.currentTimeMillis();
+            boolean covered = false;
             while (!closed) {
+                if (!covered && logContainsSince(log, startOffset, CLIENT_WINDOW_MARKER)) {
+                    coverClientWindow();
+                    covered = true;
+                }
                 if (logContainsSince(log, startOffset, MAIN_LOOP_MARKER)) {
                     out.println("UNIMUTE_PROGRESS splash_closed ready=1 timeout=0");
                     close();
@@ -231,6 +244,26 @@ public final class BootProgress implements AutoCloseable {
         });
         watcher.setDaemon(true);
         watcher.start();
+    }
+
+    /**
+     * 铺满屏幕：原版覆盖层只在它自己的窗口里，我们的窗口盖住整屏就不会出现两条进度。
+     *
+     * <p>只在检测到原版窗口之后调用；在这之前我们的窗口保持居中的小面板，
+     * 因为那时候屏幕上只有它。
+     */
+    private void coverClientWindow() {
+        if (frame == null) {
+            return;
+        }
+        java.awt.Rectangle bounds = GraphicsEnvironment.getLocalGraphicsEnvironment()
+                .getDefaultScreenDevice().getDefaultConfiguration().getBounds();
+        SwingUtilities.invokeLater(() -> {
+            frame.setBounds(bounds);
+            frame.toFront();
+            render();
+            out.println("UNIMUTE_PROGRESS splash_covered=1 bounds=" + bounds.width + "x" + bounds.height);
+        });
     }
 
     private static long logLength(Path log) {

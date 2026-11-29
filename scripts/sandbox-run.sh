@@ -142,15 +142,20 @@ echo "SANDBOX_RUN sandbox=$SANDBOX gameDir=$RUN_DIR version=$VERSION timeout=${T
 "${BOOT_CMD[@]}" > "$LOG" 2>&1
 CODE=$?
 
+# 日志语言未定：原版在中文环境下打「准备生成区域中: N%」，英文是 "Preparing spawn area: N%"。
+SPAWN_RE='Preparing spawn area: [0-9]+%|准备生成区域中:? *[0-9]+%'
+LAG_RE="Can't keep up|无法跟上|后运行了"
 atlas=$(grep -a -c -E "Created: [0-9]+x[0-9]+x[0-9]+ minecraft:textures/atlas/" "$LOG")
-spawn_lines=$(grep -a -c "Preparing spawn area" "$LOG")
-spawn_first=$(grep -a -o -E "Preparing spawn area: [0-9]+%" "$LOG" | head -1)
-spawn_last=$(grep -a -o -E "Preparing spawn area: [0-9]+%" "$LOG" | tail -1)
+spawn_lines=$(grep -a -c -E "$SPAWN_RE" "$LOG")
+spawn_first=$(grep -a -o -E "$SPAWN_RE" "$LOG" | head -1)
+spawn_last=$(grep -a -o -E "$SPAWN_RE" "$LOG" | tail -1)
+lag_lines=$(grep -a -c -E "$LAG_RE" "$LOG")
 tick_first=$(grep -a -o -E "ticks=[0-9]+" "$LOG" | head -1 | cut -d= -f2)
 tick_last=$(grep -a -o -E "ticks=[0-9]+" "$LOG" | tail -1 | cut -d= -f2)
 tick_lines=$(grep -a -c "TICKPROBE" "$LOG")
 crashes=$(grep -a -c 'Exception in thread "main"' "$LOG")
-brand=$(grep -a -c -iE "forge|fml|earlydisplay|knotclient" "$LOG")
+# 只查游戏进程自己输出的行：脚本回显的 RUN_COMMAND 里本来就有 unimute 字样，不能算泄漏。
+brand=$(grep -a -v -E "^(RUN_COMMAND|SANDBOX_|UNIMUTE_|CHILD_EXIT|spawn area:|tick lines:|brand leaks:)" "$LOG"     | grep -a -c -iE "forge|fml|earlydisplay|knotclient")
 
 case "$CODE" in
     0) OUTCOME=exited ;;
@@ -166,6 +171,7 @@ echo "exit:         $CODE ($OUTCOME)"
 echo "atlas:        $atlas"
 echo "spawn area:   $spawn_lines lines  first=${spawn_first:-none} last=${spawn_last:-none}"
 echo "tick lines:   $tick_lines   first=${tick_first:-none} last=${tick_last:-none}"
+echo "main loop:    $lag_lines line(s) matching \"Can't keep up | 后运行了\"（主循环判据）"
 echo "brand leaks:  $brand   (Forge/FML/earlydisplay/KnotClient, 必须为 0)"
 echo 'main exceptions: '"$crashes"
 

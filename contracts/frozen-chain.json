@@ -1352,5 +1352,15 @@
     "parentCommit" : "923be7c452de4bb2452c0eb15854eb318de5bbed",
     "changed" : [ "contracts/clauses.json" ],
     "reason" : "新增 0 项、变更 1 项、移除 0 项——contracts/clauses.json 新增 CLS-029「同一个失败汇只许有一个名字」，挂 SC008 规则与 StaticCheckSecondSinkNameTest#secondSinkImplementationUnderAnotherNameIsReported；依据 CLS-002 与 CLS-003（此前 SC008 规则游离于契约之外，ClauseCoverageTest 报 expected 8 but was 7）"
+  }, {
+    "seq" : 135,
+    "version" : "1.2.162",
+    "manifestSha256" : "3c354d0d047f95288dbdf32e9fe2d1796e09ca2cbe0082587fd4ca9cf53189a9",
+    "anchorSha256" : "b4711c00f7f030d18d499bc7026cf759f4d7226fdd7821f1aa7fb0853f29cab7",
+    "previousEntrySha256" : "31c2a817e7bf9fec2fd898a14a545dbf58c854512c4200ac7f7781cfaa38d9a0",
+    "commit" : "e994f9a38ae2f7459bf8339da033ee4579655f13",
+    "parentCommit" : "d75bb09ed4cba92d7ff2ccfbdeb9e43e3774699f",
+    "changed" : [ "src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java 随 L5 自证开关更新（断言自证开关走同一条点击路径）；本批另动 scripts/ 与 host/**，不在冻结区；依据 CLS-024"
   } ]
 }

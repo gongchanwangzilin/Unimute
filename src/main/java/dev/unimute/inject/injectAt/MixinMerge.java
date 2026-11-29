@@ -4,7 +4,6 @@ import dev.unimute.inject.InjectionPlan;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -22,23 +21,21 @@ import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 
 /**
- * Mixin 类合入宿主：把实例处理器（以及它顺手要用到的私有成员）搬进宿主类，让 {@code @Inject} 能以
- * {@code this.handler()} 的形态落地。
+ * Mixin 类合入宿主：把处理器（以及它顺手要用到的成员）搬进宿主类，让注入能以 {@code this.handler()}
+ * 或 {@code INVOKESTATIC host.handler()} 的形态落地。
  *
- * <p>为什么必须合入而不是"直接调 Mixin 类的实例方法"：Mixin 语义里处理器就是目标类的成员，
+ * <p>为什么必须合入而不是"直接调 Mixin 类的成员"：Mixin 语义里处理器就是目标类的成员，
  * {@code this} 是宿主实例、{@code @Shadow} 成员就是宿主成员。跨类调用要求 Mixin 类自己可加载、要求把宿主实例
  * 硬塞成参数，一旦处理器的字段引用指着 Mixin 类而不是宿主类，跑起来读到的是另一份状态。
  *
- * <p>合入的范围是<b>闭合</b>的：从要用的处理器出发，把它调用的本类方法（静态与否都算）、读写的本类字段一并搬走
- * （{@code @Shadow} 成员不搬，它们本来就属于宿主，只核对宿主里真有）。所以搬过去的方法体里不会残留指向
- * Mixin 类的成员引用，宿主也不必在运行期把 Mixin 类当工具类加载。
+ * <p>合入的范围沿<b>继承链闭合</b>：真实模组会把混入状态拆到父 Mixin 类里（例如 Sodium 的
+ * {@code MinecraftClientMixin} 用的 {@code @Shadow} 字段声明在它的父类上），所以这里从计划指向的 Mixin 类出发，
+ * 沿着父类与接口把它们一并纳入成员索引，再从处理器出发把用到的成员一起搬走。{@code @Shadow} 成员不搬——
+ * 它们本来就属于宿主，只核对宿主里真有。
  *
- * <p>静态处理器同样合入：Mixin 里处理器一律是被搬进目标类的成员，所以 {@code private static} 处理器搬过去就是
- * 宿主的私有静态方法，{@code INVOKESTATIC} 天然可见——这也是真实模组里最常见的那种写法。
- *
- * <p>不猜的地方：成员名与宿主已有成员冲突且没有 {@code @Unique} 时拒绝（{@code MERGE_MEMBER_CONFLICT}）；
- * {@code @Shadow} 声明的成员宿主里没有时拒绝；方法体里出现"把 Mixin 类自己当类型用"（NEW/checkcast/字段类型是
- * 自己）时拒绝——那要么需要再造一个类，要么是模组侧写错了，两种都不该由变换器偷偷改写。
+ * <p>不猜的地方：成员与宿主已有成员同名同描述符且没有 {@code @Unique} 时拒绝（{@code MERGE_MEMBER_CONFLICT}）；
+ * {@code @Shadow} 成员宿主里没有、或引用到的成员在整条 Mixin 继承链上都没有声明时拒绝；方法体里出现把
+ * Mixin 类自己当类型用（NEW/checkcast/类常量）时拒绝。
  */
 public final class MixinMerge {
 
@@ -66,7 +63,7 @@ public final class MixinMerge {
         }
     }
 
-    /** 合入失败：整批这次合入的实例处理器一条也落不下去，理由带码。 */
+    /** 合入失败：这批计划的处理器一条也落不下去，理由带码。 */
     public record Refused(TransformRejectionCode code, String reason) implements Result {
 
         public Refused {
@@ -80,15 +77,20 @@ public final class MixinMerge {
     private MixinMerge() {}
 
     /**
-     * 把 {@code mixinBytes} 里 {@code plans} 用到的实例处理器合入 {@code hostBytes}。
+     * 把 {@code mixinBytes} 声明的处理器合入 {@code hostBytes}。
      *
      * @param hostBytes    宿主类字节码（可能是已被前面的注入改过的版本）
      * @param hostInternal 宿主类内部名
      * @param mixinBytes   Mixin 类字节码
-     * @param plans        指向这个 Mixin 类的注入计划；只有实例处理器会被合入
+     * @param plans        指向这个 Mixin 类的注入计划
+     * @param relatives    同批输入的其它类字节码（内部名 → 字节），用来沿着 Mixin 自己的继承链解析成员
      */
     public static Result merge(
-            byte[] hostBytes, String hostInternal, byte[] mixinBytes, List<InjectionPlan> plans) {
+            byte[] hostBytes,
+            String hostInternal,
+            byte[] mixinBytes,
+            List<InjectionPlan> plans,
+            Map<String, byte[]> relatives) {
         MemberScan host;
         MemberScan mixin;
         try {
@@ -101,67 +103,75 @@ public final class MixinMerge {
         } catch (RuntimeException malformed) {
             return refuseMixinUnreadable(malformed);
         }
-        if (!host.name.equals(hostInternal)) {
+        if (!host.name().equals(hostInternal)) {
             return new Refused(TransformRejectionCode.TARGET_CLASS_MISMATCH,
-                    "要合入的宿主是 " + hostInternal + "，字节码里却是 " + host.name);
+                    "要合入的宿主是 " + hostInternal + "，字节码里却是 " + host.name());
+        }
+
+        Tree tree;
+        try {
+            tree = Tree.of(mixin, mixinBytes, relatives);
+        } catch (RuntimeException malformed) {
+            return refuseMixinUnreadable(malformed);
         }
 
         Set<String> needed = new LinkedHashSet<>();
         for (InjectionPlan plan : plans) {
             needed.add(plan.handler());
         }
-        Closure closure = closure(mixin, needed);
+        Closure closure = closure(tree, needed);
         if (closure.problem().isPresent()) {
-            return new Refused(closure.problemCode().orElse(TransformRejectionCode.MERGE_SELF_TYPE_REFERENCE),
+            return new Refused(closure.problemCode().orElse(TransformRejectionCode.MERGE_MEMBER_ABSENT),
                     closure.problem().get());
         }
         if (closure.methods().isEmpty()) {
             return new Refused(TransformRejectionCode.HANDLER_ABSENT,
-                    "Mixin 类 " + mixin.name + " 里没有计划用到的实例处理器 " + needed);
+                    "Mixin 类 " + mixin.name() + " 及其父类型里没有计划用到的处理器 " + needed);
         }
 
         Map<String, String> methodNames = new TreeMap<>();
         Map<String, String> fieldNames = new TreeMap<>();
         for (String key : closure.methods()) {
-            Member member = mixin.method(key);
-            Optional<String> emitted = emittedName(host, mixin, member, key);
+            Optional<String> emitted = emittedName(host, tree, key);
             if (emitted.isEmpty()) {
                 return new Refused(TransformRejectionCode.MERGE_MEMBER_CONFLICT,
-                        "Mixin 成员 " + mixin.name + "#" + key + " 与宿主 " + hostInternal
+                        "Mixin 成员 " + tree.declarerOf(key) + "#" + key + " 与宿主 " + hostInternal
                                 + " 的同名同描述符成员冲突，且没有 @Unique 允许改名");
             }
             methodNames.put(key, emitted.get());
         }
         for (String key : closure.fields()) {
-            Member member = mixin.field(key);
-            Optional<String> emitted = emittedName(host, mixin, member, key);
+            Optional<String> emitted = emittedName(host, tree, key);
             if (emitted.isEmpty()) {
                 return new Refused(TransformRejectionCode.MERGE_MEMBER_CONFLICT,
-                        "Mixin 字段 " + mixin.name + "#" + key + " 与宿主 " + hostInternal
+                        "Mixin 字段 " + tree.declarerOf(key) + "#" + key + " 与宿主 " + hostInternal
                                 + " 的同名同描述符字段冲突，且没有 @Unique 允许改名");
             }
             fieldNames.put(key, emitted.get());
         }
         for (String key : closure.shadows()) {
-            Member member = mixin.members().get(key);
             if (!host.members().containsKey(key)) {
                 return new Refused(TransformRejectionCode.MERGE_SHADOW_MEMBER_ABSENT,
-                        "@Shadow 声明的 " + key + " 在宿主 " + hostInternal + " 里不存在；合入后这条引用会指向空气");
-            }
-            if (member == null) {
-                return new Refused(TransformRejectionCode.MERGE_SHADOW_MEMBER_ABSENT,
-                        "@Shadow 声明的 " + key + " 在 Mixin 类里也找不到声明");
+                        "@Shadow 声明的 " + key + "（" + tree.declarerOf(key) + "）在宿主 " + hostInternal
+                                + " 里不存在；合入后这条引用会指向空气");
             }
         }
 
         ClassWriter writer = new ClassWriter(0);
-        Remap remap = new Remap(mixin.name, hostInternal, methodNames, fieldNames, closure.shadows());
+        Remap remap = new Remap(hostInternal, methodNames, fieldNames, closure.shadows(), tree.owners());
         try {
             new ClassReader(hostBytes).accept(new ClassVisitor(Opcodes.ASM9, writer) {
                 @Override
                 public void visitEnd() {
-                    new ClassReader(mixinBytes)
-                            .accept(new Copier(writer, remap, closure.methods(), closure.fields()), 0);
+                    for (MemberScan source : tree.scans()) {
+                        Set<String> localMethods = subset(closure.methods(), source.members());
+                        Set<String> localFields = subset(closure.fields(), source.members());
+                        if (localMethods.isEmpty() && localFields.isEmpty()) {
+                            continue;
+                        }
+                        new ClassReader(source.bytes())
+                                .accept(new Copier(writer, remap, localMethods, localFields), 0);
+                    }
                     super.visitEnd();
                 }
             }, 0);
@@ -170,30 +180,26 @@ public final class MixinMerge {
         }
 
         Map<String, HandlerMethod> handlers = new TreeMap<>();
-        for (String key : closure.methods()) {
-            Member member = mixin.method(key);
-            if (!isHandler(plans, key)) {
-                continue;
+        for (InjectionPlan plan : plans) {
+            String key = plan.handler();
+            Member member = tree.member(key);
+            if (member == null) {
+                return refuseMissingHandler(key, tree.root());
             }
-            handlers.put(mixin.dotted() + "#" + key, new HandlerMethod(
+            handlers.put(plan.sourceRef().mixinClass() + "#" + key, new HandlerMethod(
                     hostInternal, methodNames.get(key), member.descriptor(), member.access(), false));
         }
         return new Applied(writer.toByteArray(), handlers);
     }
 
-    private static Refused refuseHostUnreadable(RuntimeException malformed) {
-        return new Refused(TransformRejectionCode.HOST_UNREADABLE,
-                "宿主类字节码无法解析: " + malformed.getMessage());
-    }
-
-    private static Refused refuseMixinUnreadable(RuntimeException malformed) {
-        return new Refused(TransformRejectionCode.MERGE_MIXIN_UNREADABLE,
-                "Mixin 类字节码无法解析: " + malformed.getMessage());
-    }
-
-    private static Refused refuseMergeWriteFailure(RuntimeException malformed) {
-        return new Refused(TransformRejectionCode.MERGE_MIXIN_UNREADABLE,
-                "合入期读写字节码失败: " + malformed.getMessage());
+    private static Set<String> subset(Set<String> keys, Map<String, Member> declared) {
+        Set<String> local = new TreeSet<>();
+        for (String key : keys) {
+            if (declared.containsKey(key)) {
+                local.add(key);
+            }
+        }
+        return local;
     }
 
     private static boolean isHandler(List<InjectionPlan> plans, String key) {
@@ -205,6 +211,21 @@ public final class MixinMerge {
         return false;
     }
 
+    private static Optional<String> emittedName(MemberScan host, Tree tree, String key) {
+        if (!host.members().containsKey(key)) {
+            return Optional.of(tree.member(key).name());
+        }
+        if (!tree.member(key).unique()) {
+            return Optional.empty();
+        }
+        return Optional.of(MERGED_PREFIX + simpleName(tree.declarerOf(key)) + "$" + tree.member(key).name());
+    }
+
+    private static String simpleName(String internalName) {
+        int slash = internalName.lastIndexOf('/');
+        return slash < 0 ? internalName : internalName.substring(slash + 1);
+    }
+
     /** 要搬的成员：方法、字段、以及被引用但留在宿主的 {@code @Shadow} 成员。 */
     private record Closure(Set<String> methods, Set<String> fields, Set<String> shadows,
             Optional<TransformRejectionCode> problemCode, Optional<String> problem) {
@@ -214,27 +235,22 @@ public final class MixinMerge {
             fields = Set.copyOf(fields);
             shadows = Set.copyOf(shadows);
         }
-
     }
 
-    /** 拒绝建一个空闭合：方法和字段一个都不搬，只带码与理由。 */
     private static Closure refuseClosure(TransformRejectionCode code, String reason) {
         return new Closure(Set.of(), Set.of(), Set.of(), Optional.of(code), Optional.of(reason));
     }
 
-    /**
-     * 从处理器出发做闭合：处理器调用的本类实例方法继续展开，本类字段登记（{@code @Shadow} 的单独记）。
-     */
-    private static Closure closure(MemberScan mixin, Set<String> needed) {
+    /** 从处理器出发做闭合：处理器调用的本族方法继续展开，本族字段登记（{@code @Shadow} 的单独记）。 */
+    private static Closure closure(Tree tree, Set<String> needed) {
         Set<String> methods = new TreeSet<>();
         Set<String> fields = new TreeSet<>();
         Set<String> shadows = new TreeSet<>();
         Deque<String> work = new ArrayDeque<>();
         for (String member : needed) {
-            Member declared = mixin.method(member);
-            if (declared == null) {
+            if (tree.member(member) == null) {
                 return refuseClosure(TransformRejectionCode.MERGE_MEMBER_ABSENT,
-                        "计划声明的处理器 " + member + " 不是 " + mixin.name + " 里的方法成员");
+                        "计划声明的处理器 " + member + " 不在 " + tree.root() + " 的成员表里");
             }
             work.add(member);
         }
@@ -243,98 +259,188 @@ public final class MixinMerge {
             if (methods.contains(member)) {
                 continue;
             }
-            Member declared = mixin.method(member);
+            Member declared = tree.member(member);
             if (declared == null) {
                 return refuseClosure(TransformRejectionCode.MERGE_MEMBER_ABSENT,
-                        "处理器链上的 " + member + " 没有被 " + mixin.name + " 声明，合入时无从搬起");
+                        "处理器链上的 " + member + " 在 " + tree.root() + " 及其父类型里都没有声明"
+                                + probed(tree));
+            }
+            if (declared.kind() != Member.Kind.METHOD) {
+                return refuseClosure(TransformRejectionCode.MERGE_MEMBER_ABSENT,
+                        "处理器链上的 " + member + " 被当成方法用，但它是一条字段");
             }
             methods.add(member);
-            for (Reference reference : mixin.references.getOrDefault(member, List.of())) {
+            for (Reference reference : tree.references(member)) {
                 if (reference.kind() == Reference.Kind.SELF_TYPE) {
                     return refuseClosure(TransformRejectionCode.MERGE_SELF_TYPE_REFERENCE,
                             "处理器 " + member + " 把 Mixin 类自己当类型用（" + reference.detail()
                                     + "）；合入后这份类型引用没有对应物");
                 }
+                Member target = tree.member(reference.member());
+                if (target == null) {
+                    return refuseClosure(TransformRejectionCode.MERGE_MEMBER_ABSENT,
+                            "成员 " + member + " 引用了 " + reference.member() + "，而 " + tree.root()
+                                    + " 及其父类型都没有声明它" + probed(tree));
+                }
+                if (target.shadow()) {
+                    shadows.add(reference.member());
+                    continue;
+                }
                 if (reference.kind() == Reference.Kind.METHOD) {
-                    Member target = mixin.method(reference.member());
-                    if (target == null) {
-                        return refuseClosure(TransformRejectionCode.MERGE_MEMBER_ABSENT,
-                                "成员 " + member + " 调用了 " + mixin.name + " 没声明的 "
-                                        + reference.member());
-                    }
-                    if (target.shadow()) {
-                        shadows.add(reference.member());
-                    } else {
-                        work.add(reference.member());
-                    }
+                    work.add(reference.member());
                 } else {
-                    Member target = mixin.field(reference.member());
-                    if (target == null) {
-                        return refuseClosure(TransformRejectionCode.MERGE_MEMBER_ABSENT,
-                                "成员 " + member + " 读写了 " + mixin.name + " 没声明的 "
-                                        + reference.member());
-                    }
-                    if (target.shadow()) {
-                        shadows.add(reference.member());
-                    } else {
-                        fields.add(reference.member());
-                    }
+                    fields.add(reference.member());
                 }
             }
         }
         return new Closure(methods, fields, shadows, Optional.empty(), Optional.empty());
     }
 
-    private static Optional<String> emittedName(MemberScan host, MemberScan mixin, Member member, String key) {
-        if (!host.members().containsKey(key)) {
-            return Optional.of(member.name());
-        }
-        if (!member.unique()) {
-            return Optional.empty();
-        }
-        return Optional.of(MERGED_PREFIX + simpleName(mixin.name) + "$" + member.name());
-    }
+    /**
+     * 一个 Mixin 类的成员索引：本族（自己 + 父类型）的成员，最近的声明优先。
+     *
+     * <p>父类型只沿本批输入里给出的字节走；链条断了就只认走得到的部分，不足的成员在闭合期报缺，
+     * 不做"按名字猜一个"。
+     */
+    private static final class Tree {
 
-    private static String simpleName(String internalName) {
-        int slash = internalName.lastIndexOf('/');
-        return slash < 0 ? internalName : internalName.substring(slash + 1);
+        private final MemberScan root;
+        private final List<MemberScan> scans;
+        private final Set<String> missing = new TreeSet<>();
+        private final Map<String, MemberScan> declarers = new TreeMap<>();
+        private final Map<String, List<Reference>> references = new TreeMap<>();
+
+        private Tree(MemberScan root, List<MemberScan> scans, Set<String> missing) {
+            this.root = root;
+            this.scans = List.copyOf(scans);
+            this.missing.addAll(missing);
+            for (MemberScan scan : scans) {
+                for (Map.Entry<String, Member> entry : scan.members().entrySet()) {
+                    declarers.putIfAbsent(entry.getKey(), scan);
+                }
+                references.putAll(scan.references());
+            }
+        }
+
+        private static Tree of(MemberScan root, byte[] rootBytes, Map<String, byte[]> relatives) {
+            List<MemberScan> scans = new ArrayList<>();
+            Set<String> absent = new TreeSet<>();
+            Deque<String> queue = new ArrayDeque<>();
+            Set<String> seen = new TreeSet<>();
+            root.withBytes(rootBytes);
+            scans.add(root);
+            seen.add(root.name());
+            if (root.superName() != null) {
+                queue.add(root.superName());
+            }
+            queue.addAll(root.interfaces());
+            while (!queue.isEmpty()) {
+                String current = queue.poll();
+                if (!seen.add(current)) {
+                    continue;
+                }
+                byte[] bytes = relatives.get(current);
+                if (bytes == null) {
+                    absent.add(current);
+                    continue;
+                }
+                MemberScan scan = MemberScan.of(bytes).withBytes(bytes);
+                scans.add(scan);
+                if (scan.superName() != null) {
+                    queue.add(scan.superName());
+                }
+                queue.addAll(scan.interfaces());
+            }
+            return new Tree(root, scans, absent);
+        }
+
+        private String root() {
+            return root.name();
+        }
+
+        /** 继承链上本批没有给出字节的类：拒绝理由里要点名，读者才知道我们探到哪儿为止。 */
+        private Set<String> missing() {
+            return Set.copyOf(missing);
+        }
+
+        private List<MemberScan> scans() {
+            return scans;
+        }
+
+        private Set<String> owners() {
+            Set<String> owners = new TreeSet<>();
+            for (MemberScan scan : scans) {
+                owners.add(scan.name());
+            }
+            return owners;
+        }
+
+        private Member member(String key) {
+            MemberScan declarer = declarers.get(key);
+            return declarer == null ? null : declarer.members().get(key);
+        }
+
+        private String declarerOf(String key) {
+            MemberScan declarer = declarers.get(key);
+            return declarer == null ? "<unknown>" : declarer.name();
+        }
+
+        private List<Reference> references(String member) {
+            return references.getOrDefault(member, List.of());
+        }
     }
 
     /** 一个类的成员与成员引用。 */
     private static final class MemberScan extends ClassVisitor {
 
         private String name = "";
+        private String superName;
+        private final List<String> interfaces = new ArrayList<>();
         private final Map<String, Member> members = new TreeMap<>();
         private final Map<String, List<Reference>> references = new TreeMap<>();
+        private byte[] bytes = new byte[0];
 
         private MemberScan() {
             super(Opcodes.ASM9);
+        }
+
+        private MemberScan withBytes(byte[] source) {
+            this.bytes = source;
+            return this;
+        }
+
+        private byte[] bytes() {
+            return bytes;
+        }
+
+        private String name() {
+            return name;
+        }
+
+        private String superName() {
+            return superName;
+        }
+
+        private List<String> interfaces() {
+            return interfaces;
         }
 
         private Map<String, Member> members() {
             return members;
         }
 
-        /** 方法成员；键不是方法形态时为空。 */
-        private Member method(String key) {
-            Member member = members.get(key);
-            return member != null && key.indexOf('(') >= 0 ? member : null;
-        }
-
-        /** 字段成员；键不是字段形态时为空。 */
-        private Member field(String key) {
-            Member member = members.get(key);
-            return member != null && key.indexOf(':') >= 0 ? member : null;
-        }
-
-        private String dotted() {
-            return name.replace('/', '.');
+        private Map<String, List<Reference>> references() {
+            return references;
         }
 
         @Override
-        public void visit(int version, int access, String className, String signature, String superName,
-                String[] interfaces) {
+        public void visit(int version, int access, String className, String signature, String parent,
+                String[] implemented) {
             name = className;
+            superName = parent;
+            if (implemented != null) {
+                interfaces.addAll(List.of(implemented));
+            }
         }
 
         @Override
@@ -351,7 +457,7 @@ public final class MixinMerge {
 
                 @Override
                 public void visitEnd() {
-                    members.put(fieldName + descriptor, new Member(access, fieldName, descriptor, signature,
+                    members.put(fieldName + descriptor, Member.field(access, fieldName, descriptor, signature,
                             annotations.contains(SHADOW), annotations.contains(UNIQUE)));
                 }
             };
@@ -403,7 +509,7 @@ public final class MixinMerge {
 
                 @Override
                 public void visitEnd() {
-                    members.put(key, new Member(access, methodName, descriptor, signature,
+                    members.put(key, Member.method(access, methodName, descriptor, signature,
                             annotations.contains(SHADOW), annotations.contains(UNIQUE)));
                 }
             };
@@ -417,23 +523,27 @@ public final class MixinMerge {
     }
 
     private static MemberScan scan(byte[] bytes) {
-        return MemberScan.of(bytes);
+        return MemberScan.of(bytes).withBytes(bytes);
     }
 
     /** 一条成员声明。 */
-    private record Member(int access, String name, String descriptor, String signature, boolean shadow,
-            boolean unique) {
+    private record Member(Kind kind, int access, String name, String descriptor, String signature,
+            boolean shadow, boolean unique) {
 
-        private boolean staticMember() {
-            return (access & Opcodes.ACC_STATIC) != 0;
+        private enum Kind { METHOD, FIELD }
+
+        private static Member method(int access, String name, String descriptor, String signature,
+                boolean shadow, boolean unique) {
+            return new Member(Kind.METHOD, access, name, descriptor, signature, shadow, unique);
         }
 
-        private String key() {
-            return name + descriptor;
+        private static Member field(int access, String name, String descriptor, String signature,
+                boolean shadow, boolean unique) {
+            return new Member(Kind.FIELD, access, name, descriptor, signature, shadow, unique);
         }
     }
 
-    /** 处理器方法体里指向本类的一处引用。 */
+    /** 成员体里指向本族类的一处引用。 */
     private record Reference(Kind kind, String member, String detail) {
 
         private enum Kind { METHOD, FIELD, SELF_TYPE }
@@ -451,28 +561,36 @@ public final class MixinMerge {
         }
     }
 
-    /** 把 Mixin 类的成员引用改写成宿主类的成员引用。 */
-    private record Remap(String mixinInternal, String hostInternal, Map<String, String> methodNames,
-            Map<String, String> fieldNames, Set<String> shadows) {
+    /** 把 Mixin 族的成员引用改写成宿主类的成员引用。 */
+    private record Remap(String hostInternal, Map<String, String> methodNames, Map<String, String> fieldNames,
+            Set<String> shadows, Set<String> owners) {
 
         private String owner(String owner) {
-            return mixinInternal.equals(owner) ? hostInternal : owner;
+            return owner != null && owners.contains(owner) ? hostInternal : owner;
         }
 
-        private String methodName(String member) {
-            return methodNames.getOrDefault(member, member.substring(0, member.indexOf('(')));
+        private String methodName(String key, String fallback) {
+            return methodNames.getOrDefault(key, fallback);
         }
 
-        private String fieldName(String member) {
-            return fieldNames.getOrDefault(member, member.substring(0, member.indexOf(':')));
+        private String fieldName(String key, String fallback) {
+            return fieldNames.getOrDefault(key, fallback);
+        }
+
+        private String signature(String value) {
+            return value == null ? null : descriptor(value);
         }
 
         private String descriptor(String descriptor) {
-            return descriptor == null ? null : descriptor.replace("L" + mixinInternal + ";", "L" + hostInternal + ";");
+            String rewritten = descriptor;
+            for (String owner : owners) {
+                rewritten = rewritten.replace("L" + owner + ";", "L" + hostInternal + ";");
+            }
+            return rewritten;
         }
 
         private Object frameEntry(Object entry) {
-            return mixinInternal.equals(entry) ? hostInternal : entry;
+            return entry instanceof String name && owners.contains(name) ? hostInternal : entry;
         }
     }
 
@@ -508,8 +626,8 @@ public final class MixinMerge {
             if (!fields.contains(name + descriptor)) {
                 return null;
             }
-            return new DroppingFieldVisitor(cv.visitField(access, remap.fieldName(name + descriptor),
-                    remap.descriptor(descriptor), remap.descriptor(signature), value));
+            return new DroppingFieldVisitor(cv.visitField(access, remap.fieldName(name + descriptor, name),
+                    remap.descriptor(descriptor), remap.signature(signature), value));
         }
 
         @Override
@@ -518,8 +636,8 @@ public final class MixinMerge {
             if (!methods.contains(name + descriptor)) {
                 return null;
             }
-            MethodVisitor plain = cv.visitMethod(access, remap.methodName(name + descriptor),
-                    remap.descriptor(descriptor), remap.descriptor(signature), exceptions);
+            MethodVisitor plain = cv.visitMethod(access, remap.methodName(name + descriptor, name),
+                    remap.descriptor(descriptor), remap.signature(signature), exceptions);
             return new RemappingMethodVisitor(plain, remap);
         }
     }
@@ -561,22 +679,22 @@ public final class MixinMerge {
         @Override
         public void visitFieldInsn(int opcode, String owner, String name, String descriptor) {
             String key = name + descriptor;
-            super.visitFieldInsn(opcode, remap.owner(owner),
-                    remap.mixinInternal().equals(owner) ? remap.fieldName(key) : name,
+            boolean own = remap.owners().contains(owner);
+            super.visitFieldInsn(opcode, remap.owner(owner), own ? remap.fieldName(key, name) : name,
                     remap.descriptor(descriptor));
         }
 
         @Override
         public void visitMethodInsn(int opcode, String owner, String name, String descriptor, boolean isInterface) {
             String key = name + descriptor;
-            if (remap.mixinInternal().equals(owner) && remap.methodNames().containsKey(key)) {
-                super.visitMethodInsn(opcode, remap.hostInternal(), remap.methodName(key),
+            boolean own = remap.owners().contains(owner);
+            if (own && remap.methodNames().containsKey(key)) {
+                super.visitMethodInsn(opcode, remap.hostInternal(), remap.methodName(key, name),
                         remap.descriptor(descriptor), false);
                 return;
             }
-            if (remap.mixinInternal().equals(owner) && remap.shadows().contains(key)) {
-                super.visitMethodInsn(opcode, remap.hostInternal(), name, remap.descriptor(descriptor),
-                        isInterface);
+            if (own && remap.shadows().contains(key)) {
+                super.visitMethodInsn(opcode, remap.hostInternal(), name, remap.descriptor(descriptor), isInterface);
                 return;
             }
             super.visitMethodInsn(opcode, owner, name, remap.descriptor(descriptor), isInterface);
@@ -589,7 +707,7 @@ public final class MixinMerge {
 
         @Override
         public void visitLdcInsn(Object value) {
-            if (value instanceof Type constant && remap.mixinInternal().equals(constant.getInternalName())) {
+            if (value instanceof Type constant && remap.owners().contains(constant.getInternalName())) {
                 super.visitLdcInsn(Type.getObjectType(remap.hostInternal()));
                 return;
             }
@@ -620,28 +738,36 @@ public final class MixinMerge {
         }
     }
 
-    /** 计划里声明了这个处理器、但它不是实例方法的那些键（调用方据此决定要不要合入）。 */
-    public static List<String> instanceHandlers(
-            HandlerLookup handlers, String mixinClass, List<InjectionPlan> plans) {
-        List<String> found = new ArrayList<>();
-        for (InjectionPlan plan : plans) {
-            Optional<HandlerMethod> method = handlers.find(mixinClass, plan.handler());
-            if (method.isPresent() && !method.get().isStatic()) {
-                found.add(plan.handler());
-            }
-        }
-        return found;
+    private static String probed(Tree tree) {
+        Set<String> missing = tree.missing();
+        return missing.isEmpty() ? "" : "（链上这些类本批没有字节，探到为止：" + missing + "）";
     }
 
-    /** 一个类里被 {@code @Shadow}/{@code @Unique} 标记过的成员键，供诊断与测试使用。 */
-    static Map<String, Boolean> annotationIndex(Map<String, byte[]> classes) {
-        Map<String, Boolean> index = new LinkedHashMap<>();
-        for (Map.Entry<String, byte[]> entry : classes.entrySet()) {
-            MemberScan scan = scan(entry.getValue());
-            for (Member member : scan.members().values()) {
-                index.put(entry.getKey() + "#" + member.key(), member.shadow() || member.unique());
+    private static Refused refuseMissingHandler(String key, String root) {
+        return new Refused(TransformRejectionCode.MERGE_MEMBER_ABSENT,
+                "计划声明的处理器 " + key + " 不在 " + root + " 的成员表里");
+    }
+
+    private static Refused refuseHostUnreadable(RuntimeException malformed) {
+        return new Refused(TransformRejectionCode.HOST_UNREADABLE,
+                "宿主类字节码无法解析: " + malformed.getMessage());
+    }
+
+    private static Refused refuseMixinUnreadable(RuntimeException malformed) {
+        return new Refused(TransformRejectionCode.MERGE_MIXIN_UNREADABLE,
+                "Mixin 类字节码无法解析: " + malformed.getMessage());
+    }
+
+    private static Refused refuseMergeWriteFailure(RuntimeException malformed) {
+        StackTraceElement[] trace = malformed.getStackTrace();
+        StringBuilder where = new StringBuilder();
+        for (StackTraceElement frame : trace) {
+            String text = frame.toString();
+            if (text.contains("unimute") || text.contains("objectweb")) {
+                where.append(" @ ").append(text);
             }
         }
-        return index;
+        return new Refused(TransformRejectionCode.MERGE_MIXIN_UNREADABLE,
+                "合入期读写字节码失败: " + malformed + where);
     }
 }

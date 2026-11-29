@@ -301,11 +301,16 @@ public final class ArgPointResolver {
             if (plan.kind() == ArgKind.MODIFY_ARGS) {
                 if (!argsHandlerShape(plan)) {
                     sink.add(refuse(plan, ArgRefusalCode.HANDLER_SHAPE_UNSUPPORTED,
-                            "@ModifyArgs 的处理器 " + plan.handler().member()
-                                    + " 形状必须是 void(" + ARGS_CARRIER + ")Args)；实际参数表 "
-                                    + describeParameters(plan.handler()) + "，返回值 "
-                                    + plan.handler().returnType().getDescriptor()
-                                    + "。本骨架不把别的形状猜成 Args 回调"));
+                            "条款侧判据：CLS-004（不确定时默认拒绝）。证据形态：注解 @" + plan.annotation()
+                                    + " 声明在 " + plan.mixinClass() + "，处理器 " + plan.handler().member()
+                                    + " 的第 1 个形参类型 = "
+                                    + firstParameter(plan.handler())
+                                    + "，返回值 = " + plan.handler().returnType().getDescriptor()
+                                    + "，而 @" + plan.annotation() + " 只接受 void(" + ARGS_CARRIER
+                                    + ")Args)。探过：宿主 " + plan.targetClass() + "#" + plan.targetSelector()
+                                    + " 的 " + method.instructions().size() + " 条指令里的第 " + index
+                                    + " 条（" + method.instructions().get(index).describe()
+                                    + "）；参数位置只核了第 1 个形参，因为 Args 载体必须整表进"));
                     continue;
                 }
                 points.add(new ArgPoint(shifted, instruction.opcode(),
@@ -415,6 +420,11 @@ public final class ArgPointResolver {
             return OptionalInt.empty();
         }
         return OptionalInt.of(unique);
+    }
+
+    private static String firstParameter(HandlerRef handler) {
+        Type[] parameters = handler.parameters();
+        return parameters.length == 0 ? "<无参数>" : parameters[0].getDescriptor();
     }
 
     private boolean argsHandlerShape(ArgPlan plan) {

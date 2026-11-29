@@ -410,7 +410,7 @@ public final class InjectionEngine {
                 .thenComparing(plan -> plan.at().map(InjectionPoint::describe).orElse("")));
 
         byte[] current = host;
-        boolean changed = false;
+        int appliedPlans = 0;
         Map<String, HandlerMethod> mergedHandlers = new TreeMap<>();
         Map<InjectionPlan, String[]> mergeFailures = new LinkedHashMap<>();
         Map<String, List<InjectionPlan>> byMixin = new TreeMap<>();
@@ -438,10 +438,9 @@ public final class InjectionEngine {
                 }
                 continue;
             }
-            MixinMerge.Result merged = MixinMerge.merge(current, hostInternal, mixin, mergeable);
+            MixinMerge.Result merged = MixinMerge.merge(current, hostInternal, mixin, mergeable, mixinBytes);
             if (merged instanceof MixinMerge.Applied applied) {
                 current = applied.hostBytes();
-                changed = true;
                 mergedHandlers.putAll(applied.handlers());
             } else {
                 MixinMerge.Refused refused = (MixinMerge.Refused) merged;
@@ -471,10 +470,13 @@ public final class InjectionEngine {
                     plan.kind() == InjectionKind.REDIRECT ? "RedirectTransform" : "InjectTransform"));
             if (result instanceof TransformResult.Transformed transformed) {
                 current = transformed.bytes();
-                changed = true;
+                appliedPlans++;
             }
         }
-        return new ClassTransform(changed ? current : null, ledger);
+        if (appliedPlans == 0) {
+            return new ClassTransform(null, ledger);
+        }
+        return new ClassTransform(current, ledger);
     }
 
     private List<LedgerEntry> ledgerFor(List<InjectionPlan> plans, TransformResult result, String phase) {
@@ -539,14 +541,29 @@ public final class InjectionEngine {
 
     private LedgerEntry parseRefusal(String mixinClass, String declaration, String code, String reason) {
         return new LedgerEntry(mixinClass, annotationOf(reason), "", "", "", "", "",
-                Status.REFUSED, code, "", declaration + ": " + reason);
+                Status.REFUSED, code, "", clauseTag(code) + " " + declaration + ": " + reason);
     }
 
+    /**
+     * 一条计划为什么没落地，带上它归哪一条契约条款。
+     *
+     * <p>台账里的拒绝必须是可核对的：条款码（这一条违反/命中了哪条规矩）+ 证据形态（我们看到了什么）
+     * + 探过哪些类型与成员（哪一段继承链、哪个方法的哪些指令与实参）。只给一句"不支持"，读的人无法判断
+     * 是我们没做到还是模组写错了，也没法复核。
+     */
     private LedgerEntry refused(InjectionPlan plan, String code, String detail) {
         return new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(), plan.kind().name(),
                 plan.targetClass(), plan.targetSelector(), plan.at().map(InjectionPoint::describe).orElse(""),
                 plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
-                Status.REFUSED, code, "", detail);
+                Status.REFUSED, code, "", clauseTag(code) + " " + detail);
+    }
+
+    /**
+     * 拒绝码归属的契约条款：目标/成员找不到的证据归 CLS-005，其余能力与形态缺口归 CLS-004（不确定时默认拒绝）。
+     */
+    static String clauseTag(String code) {
+        boolean targetMissing = code.contains("TARGET_") || code.contains("SHADOW_MEMBER_ABSENT");
+        return targetMissing ? "[CLS-005]" : "[CLS-004]";
     }
 
     private static Map<String, byte[]> normalizeHosts(Map<String, byte[]> hostClasses) {

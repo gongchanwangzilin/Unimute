@@ -591,30 +591,9 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 className + "#" + member,
                 "宿主字节码索引里没有类 " + className + "（索引共 " + index.classCount() + " 个类），"
                         + "注入目标 " + member + " 无法解析"
-                        + classAbsenceReason(className)
-                        + namespaceMismatchHint(className));
+                        + classAbsenceReason(className));
     }
 
-    /**
-     * 名字像是 intermediary（{@code class_1234}）、而索引里这种形态一个都没有时，说清楚缺的是什么。
-     *
-     * <p>「索引里不存在 X」这句在索引与选择器不同命名空间时是**与事实相反**的结论：X 在宿主里，
-     * 只是键不叫那个名字。这时缺的是映射表，不是这个类——把话说对，比让下一个人去追一个不存在的类值钱。
-     */
-    private String namespaceMismatchHint(String className) {
-        if (!className.matches("^(?:[a-z0-9_]+\\.)*class_\\d+.*")) {
-            return "";
-        }
-        long intermediaryNamed = index.classNames().stream()
-                .filter(name -> name.matches("^(?:[a-z0-9_]+\\.)*class_\\d+.*"))
-                .count();
-        if (intermediaryNamed > 0) {
-            return "";
-        }
-        return "；另外：这个名字是 intermediary 形态，而索引里一个这种形态都没有（0/" + index.classCount()
-                + "），说明索引建在混淆命名空间、选择器是 intermediary——缺的是映射表，"
-                + "不是这个类不存在";
-    }
 
     /**
      * 「这个类不在索引里」有几种完全不同的原因，读日志的人必须能当场分清：
@@ -627,15 +606,38 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      * <p>把这三条压成一句「类不存在」，读的人第一件事就是去查一个不存在的类——那正是假缺口最贵的代价。
      */
     private String classAbsenceReason(String className) {
-        Optional<String> otherSpelling = otherNamespaceSpelling(className);
-        if (otherSpelling.isPresent()) {
-            return "；映射表认得这个类，它在索引的命名空间里写作 " + otherSpelling.get()
-                    + "——这属于接线问题（索引没建到选择器那套命名），不是类不存在";
+        Map<String, String> spellings = projection
+                .map(names -> names.namespaceSpellings(className))
+                .orElse(Map.of());
+        List<String> inIndex = new java.util.ArrayList<>();
+        for (Map.Entry<String, String> spelling : spellings.entrySet()) {
+            if (index.facts(spelling.getValue()).isPresent()) {
+                inIndex.add(spelling.getKey() + " = " + spelling.getValue());
+            }
+        }
+        if (!inIndex.isEmpty()) {
+            return "；映射表认得这个类，索引里也真有它（" + String.join("，", inIndex) + "），"
+                    + "而选择器写的是 " + className + "——索引键与选择器的命名空间错位（这是接线问题），不是类不存在";
+        }
+        if (!spellings.isEmpty()) {
+            return "；映射表认得这个类（" + describeSpellings(spellings) + "），但索引里这三种写法都没有：索引没覆盖它";
         }
         if (projection.isPresent() && isMinecraftName(className)) {
-            return "；这是 Minecraft 命名空间里的名字，但映射表给不出它的对照：不是本版本宿主的类名";
+            return "；映射表给不出这个 Minecraft 名的任何写法（official / intermediary / mojmap 都查不到）：不是本版本宿主的类名";
         }
         return "；映射表里也没有这个类型，判定为宿主之外的类（模组自己的类，或本层没纳入索引的库）";
+    }
+
+    /** 三种命名空间写法的可读形式，供拒绝理由引用。 */
+    private static String describeSpellings(Map<String, String> spellings) {
+        StringBuilder text = new StringBuilder();
+        for (Map.Entry<String, String> spelling : spellings.entrySet()) {
+            if (text.length() > 0) {
+                text.append("、");
+            }
+            text.append(spelling.getKey()).append(" = ").append(spelling.getValue());
+        }
+        return text.toString();
     }
 
     private static boolean isMinecraftName(String className) {

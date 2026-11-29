@@ -100,7 +100,16 @@ public final class HostClassIndex {
      * <p>这两者的失败含义完全不同：宿主里查不到是<b>我们索引漏了</b>；制品里查不到是<b>模组自己缺类</b>。
      * 混成一栏，缺口就永远说不清归谁。
      */
-    public enum SourceKind { HOST, ARTIFACT }
+    public enum SourceKind { HOST, LIBRARY, ARTIFACT }
+
+    /** 归因强弱：同一个类出现在多个源里且字节码事实一致时，取更强的那一种。 */
+    private static int rank(SourceKind kind) {
+        return switch (kind) {
+            case HOST -> 3;
+            case LIBRARY -> 2;
+            case ARTIFACT -> 1;
+        };
+    }
 
     /**
      * 一个索引源：标签（诊断用）、种类、路径。标签必须由调用方给，不从文件名猜——
@@ -120,6 +129,11 @@ public final class HostClassIndex {
             return new IndexSource(jar.toAbsolutePath().normalize().getFileName().toString(), SourceKind.HOST, jar);
         }
 
+        /** 库源：版本 json 解析出来的 libraries。与宿主源分开是为了冲突口径（库↔库可遮蔽，宿主↔任何都抛）。 */
+        public static IndexSource library(Path jar) {
+            return new IndexSource(jar.toAbsolutePath().normalize().getFileName().toString(), SourceKind.LIBRARY, jar);
+        }
+
         /** 参评集里的制品源：标签是模组 id，用于把「别的制品提供」与我们自己区分开。 */
         public static IndexSource artifact(String modId, Path jar) {
             return new IndexSource(modId, SourceKind.ARTIFACT, jar);
@@ -130,16 +144,43 @@ public final class HostClassIndex {
     private final Map<String, String> origins;
     private final Map<String, SourceKind> kinds;
     private final Map<String, Set<String>> interfaces;
+    private final List<Shadowed> shadowed;
 
     private HostClassIndex(
             Map<String, ClassFacts> classes,
             Map<String, String> origins,
             Map<String, SourceKind> kinds,
-            Map<String, Set<String>> interfaces) {
+            Map<String, Set<String>> interfaces,
+            List<Shadowed> shadowed) {
         this.classes = Collections.unmodifiableMap(classes);
         this.origins = Collections.unmodifiableMap(origins);
         this.kinds = Collections.unmodifiableMap(kinds);
         this.interfaces = Collections.unmodifiableMap(interfaces);
+        this.shadowed = List.copyOf(shadowed);
+    }
+
+    /**
+     * 被遮蔽的类：同一个类出现在两个**非宿主**源里且字节码事实不同，按源顺序先到者胜，后者记一行。
+     *
+     * <p>为什么库↔库不抛：真启动时两个 gson 都在 classpath 上，JVM 用第一个能加载到的，第二个永远用不到。
+     * 我们比 JVM 更严格，等于把一个能跑的启动判成崩溃。但**不许静默**——静默丢类会让人以为某个库
+     * 压根没被索引到，那是一笔假账。
+     *
+     * @param className        被遮蔽的类（点分二进制名）
+     * @param keptSource       实际提供它的源
+     * @param discardedSource  被丢弃的源
+     */
+    public record Shadowed(String className, String keptSource, String discardedSource) {
+
+        /** 台账行：一行一个被遮蔽的类。 */
+        public String line() {
+            return "shadowed " + className + " from " + discardedSource + "（保留 " + keptSource + "）";
+        }
+    }
+
+    /** 被遮蔽的类（非宿主源之间先到者胜的那些），按被丢弃的顺序排列，供报表逐行打印。 */
+    public List<Shadowed> shadowed() {
+        return shadowed;
     }
 
     /** 两份宿主 jar 里同名 class 的字节码事实不一致：合并只能靠取舍，所以拒绝。 */
@@ -223,16 +264,17 @@ public final class HostClassIndex {
         Map<String, String> origins = new TreeMap<>();
         Map<String, SourceKind> kinds = new TreeMap<>();
         Map<String, Set<String>> interfaces = new TreeMap<>();
+        List<Shadowed> shadowed = new ArrayList<>();
         for (IndexSource source : sources) {
             Path jar = requirePath(source.path(), "source.path");
             if (!Files.isRegularFile(jar)) {
                 throw new IllegalArgumentException("索引源不是文件: " + source.label());
             }
             try (InputStream raw = Files.newInputStream(jar)) {
-                indexJarStream(raw, 0, source, index, origins, kinds, interfaces);
+                indexJarStream(raw, 0, source, index, origins, kinds, interfaces, shadowed);
             }
         }
-        return new HostClassIndex(index, origins, kinds, interfaces);
+        return new HostClassIndex(index, origins, kinds, interfaces, shadowed);
     }
 
     /**
@@ -258,7 +300,7 @@ public final class HostClassIndex {
             if (!Files.isRegularFile(jar)) {
                 throw new IllegalArgumentException("库清单里的 jar 不存在: " + line);
             }
-            sources.add(IndexSource.host(jar));
+            sources.add(IndexSource.library(jar));
         }
         if (sources.isEmpty()) {
             throw new IllegalArgumentException("库清单是空的: " + file.getFileName());
@@ -282,10 +324,18 @@ public final class HostClassIndex {
                     .filter(path -> path.getFileName().toString().endsWith(CLASS_SUFFIX))
                     .sorted()
                     .toList()) {
-                indexClass(Files.readAllBytes(file), relativeEntry(root, file), source, index, origins, kinds, interfaces);
+                indexClass(
+                        Files.readAllBytes(file),
+                        relativeEntry(root, file),
+                        source,
+                        index,
+                        origins,
+                        kinds,
+                        interfaces,
+                        List.of());
             }
         }
-        return new HostClassIndex(index, origins, kinds, interfaces);
+        return new HostClassIndex(index, origins, kinds, interfaces, List.of());
     }
 
     /**
@@ -320,7 +370,7 @@ public final class HostClassIndex {
                 renamedInterfaces.put(target, mapped);
             }
         }
-        return new HostClassIndex(renamed, renamedOrigins, renamedKinds, renamedInterfaces);
+        return new HostClassIndex(renamed, renamedOrigins, renamedKinds, renamedInterfaces, shadowed);
     }
 
     private static ClassFacts factsIn(HostNameMappings naming, String source, ClassFacts facts) {
@@ -473,7 +523,8 @@ public final class HostClassIndex {
             Map<String, ClassFacts> sink,
             Map<String, String> origins,
             Map<String, SourceKind> kinds,
-            Map<String, Set<String>> interfaces)
+            Map<String, Set<String>> interfaces,
+            List<Shadowed> shadowed)
             throws IOException {
         if (depth > MAX_NESTED_DEPTH) {
             throw new IllegalStateException("jar 内嵌层数超过 " + MAX_NESTED_DEPTH + " 层，无法确定该走哪一层: "
@@ -486,9 +537,10 @@ public final class HostClassIndex {
                 if (!entry.isDirectory() && name.startsWith(JAR_METADATA_PREFIX) && name.endsWith(NESTED_JAR_SUFFIX)) {
                     byte[] nested = readEntry(zip);
                     indexJarStream(
-                            new ByteArrayInputStream(nested), depth + 1, source, sink, origins, kinds, interfaces);
+                            new ByteArrayInputStream(nested), depth + 1, source, sink, origins, kinds, interfaces,
+                            shadowed);
                 } else if (!entry.isDirectory() && name.endsWith(CLASS_SUFFIX) && !name.startsWith(JAR_METADATA_PREFIX)) {
-                    indexClass(readEntry(zip), name, source, sink, origins, kinds, interfaces);
+                    indexClass(readEntry(zip), name, source, sink, origins, kinds, interfaces, shadowed);
                 }
                 zip.closeEntry();
                 entry = zip.getNextEntry();
@@ -503,7 +555,8 @@ public final class HostClassIndex {
             Map<String, ClassFacts> sink,
             Map<String, String> origins,
             Map<String, SourceKind> kinds,
-            Map<String, Set<String>> interfaces) {
+            Map<String, Set<String>> interfaces,
+            List<Shadowed> shadowed) {
         ClassReader reader;
         try {
             reader = new ClassReader(bytes);
@@ -520,10 +573,19 @@ public final class HostClassIndex {
         ClassFacts facts = collector.facts();
         ClassFacts previous = sink.putIfAbsent(className, facts);
         if (previous != null && !previous.equals(facts)) {
-            throw new ConflictingClassException(className, origins.get(className), source.label());
+            SourceKind existingKind = kinds.get(className);
+            boolean libraryOnlyPair = existingKind == SourceKind.LIBRARY && source.kind() == SourceKind.LIBRARY;
+            if (!libraryOnlyPair) {
+                // 宿主与任何源重名、或两份制品重名且事实不同：classpath 语义解释不了，必须人看。
+                throw new ConflictingClassException(className, origins.get(className), source.label());
+            }
+            // 两个库 jar 重名：真启动时 JVM 也只加载第一个，先到者胜，被丢弃的记一行台账，绝不静默。
+            shadowed.add(new Shadowed(className, origins.get(className), source.label()));
+            return;
         }
         origins.putIfAbsent(className, source.label());
-        kinds.merge(className, source.kind(), (existing, incoming) -> existing == SourceKind.HOST ? existing : incoming);
+        kinds.merge(className, source.kind(),
+                (existing, incoming) -> rank(existing) >= rank(incoming) ? existing : incoming);
         Set<String> declared = interfaces.computeIfAbsent(className, key -> new TreeSet<>());
         declared.addAll(collector.interfaces());
     }

@@ -43,16 +43,37 @@ public sealed interface TargetVersion {
      * @param loaderRange    对加载器本身的版本要求，没有就 {@code null}
      */
     static TargetVersion decide(String minecraftRange, String loaderName, String loaderRange) {
-        if (minecraftRange != null && !minecraftRange.isBlank()) {
-            Boolean matches = VersionRange.matchesOrNull(minecraftRange, TARGET_MINECRAFT);
-            if (matches == null) {
-                return new Undeclared("MC 版本范围 \"" + minecraftRange + "\" 本加载器无法解析，无法判定目标版本");
+        return decide(
+                minecraftRange == null || minecraftRange.isBlank() ? List.of() : List.of(minecraftRange),
+                loaderName,
+                loaderRange);
+    }
+
+    /**
+     * 判定一次，MC 版本可以写成多条子句（{@code fabric.mod.json} 允许 {@code depends.minecraft} 是子句数组，
+     * 语义是「任一子句成立即可」）。
+     *
+     * <p>子句数组必须逐条求值：只看第一条会把 {@code ["1.21","1.21.1"]} 当成「读不到」，
+     * 于是 1.21.1 的制品以「没声明版本」的样子通过闸门——这是最坏的一种误放。
+     *
+     * @param minecraftRanges 制品声明的 MC 版本子句，空表示没声明
+     */
+    static TargetVersion decide(List<String> minecraftRanges, String loaderName, String loaderRange) {
+        if (!minecraftRanges.isEmpty()) {
+            boolean anyUnparseable = false;
+            for (String clause : minecraftRanges) {
+                Boolean matches = VersionRange.matchesOrNull(clause, TARGET_MINECRAFT);
+                if (matches == null) {
+                    anyUnparseable = true;
+                } else if (matches) {
+                    return new Accept();
+                }
             }
-            if (matches) {
-                return new Accept();
+            if (!anyUnparseable) {
+                return new Mismatch("制品声明 minecraft " + minecraftRanges + "，目标版本 " + TARGET_MINECRAFT
+                        + " 不在该范围内");
             }
-            return new Mismatch("制品声明 minecraft \"" + minecraftRange + "\"，目标版本 " + TARGET_MINECRAFT
-                    + " 不在该范围内");
+            return new Undeclared("MC 版本范围 " + minecraftRanges + " 里有本加载器无法解析的子句，无法判定目标版本");
         }
         if (loaderRange == null || loaderRange.isBlank()) {
             return new Undeclared("制品既没有声明 minecraft 版本，也没有声明加载器版本");

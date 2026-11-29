@@ -753,20 +753,26 @@ public final class LoaderMain {
     }
 
     private static void printPlanned(LoaderPipeline.Verdict.Planned planned, PrintStream out) {
-        out.println("PASS");
+        // 判决行只打一次，且由逐件结果算：只要有一件 gaps>0 或对账不出来，首行就是 REFUSED。
+        // 曾经这里无条件打 PASS、下面再逐件打 REFUSED，任何脚本读第一行都会把 15 条缺口的制品记成通过。
+        boolean allClean = planned.modIds().stream().allMatch(modId -> {
+            GapLedger.Reconciliation reconciliation = planned.reconciliationOf(modId);
+            return reconciliation != null && reconciliation.gaps() == 0;
+        });
+        out.println(allClean ? "PASS" : "REFUSED");
         // 声明面对账：这一行是「PASS 到底读过什么」的证据，不是日志装饰。
         // gaps>0 的制品在这一行就看得出来它是债，不许读成 clean。
         for (String modId : planned.modIds()) {
             GapLedger.Reconciliation reconciliation = planned.reconciliationOf(modId);
             if (reconciliation == null) {
-                // 对账不出来就不许写 PASS：不确定同样是我们的债。
-                out.println("REFUSED " + modId + " declaredMixins=unaccounted carriedMixins=unaccounted gaps=unaccounted"
-                        + " (对账缺失，按 REFUSED 计入分母)");
+                // 明细行不再以 PASS/REFUSED 开头：判决已在首行给出，明细只报事实，避免被误读成判决。
+                out.println("mod " + modId + " declaredMixins=unaccounted carriedMixins=unaccounted gaps=unaccounted"
+                        + " (对账缺失，按我方债计入分母)");
                 continue;
             }
-            // 缺口是债不是通过：gaps>0 的制品在这一行就是 REFUSED（我方），判决词不许出现 PASS。
+            // 缺口是债不是通过：gaps>0 的制品在我们的明细里明确标成我方债，首行判决也随之变 REFUSED。
             boolean clean = reconciliation.gaps() == 0;
-            out.println((clean ? "PASS " : "REFUSED ") + modId
+            out.println("mod " + modId + (clean ? "" : " [我方债]")
                     + " declaredMixins=" + reconciliation.declarations()
                     + " carriedMixins=" + reconciliation.carried() + " gaps=" + reconciliation.gaps()
                     + (clean ? "" : " (我方债：缺口未承载，按 REFUSED 计入通过率分母，不进分子)"));

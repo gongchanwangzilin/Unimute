@@ -2,6 +2,7 @@ package dev.unimute.host;
 
 import dev.unimute.failure.FailureKind;
 import dev.unimute.failure.LoadRefusal;
+import dev.unimute.failure.LoadReport;
 import dev.unimute.host.builtin.BootstrapHook;
 import dev.unimute.ir.UmIr;
 import dev.unimute.preflight.host.JarInjectionTargetRegistry;
@@ -13,6 +14,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
 
 /**
@@ -45,6 +48,7 @@ import java.util.function.Consumer;
  * <pre>
  *   建加载器 → 登记本次加载的入口点（台账 entrypoints deferred pending=N）→ 调 Main
  *   → 游戏自己走到 Bootstrap.bootStrap() 的 RETURN → 点火（台账 entrypoints ran=N）→ 核对 pending==ran
+ *   → 落报告 {@code <gameDir>/unimute-report.json}（写不出只记账，不改变这次的判决）
  * </pre>
  *
  * <p>核对不是日志：两个数不相等就以 {@value #ENTRYPOINT_PENDING_MISMATCH} 拒绝，绝不带着「一半入口点没跑」
@@ -155,6 +159,10 @@ public final class HostLauncher {
                 JarInjectionTargetRegistry.fromClassesDirectory(LoaderMain.rewrittenHostClasses(hostJar, mappings));
         LoaderPipeline.Verdict verdict = new LoaderPipeline().load(modJars, index);
         if (verdict instanceof LoaderPipeline.Verdict.Refused refused) {
+            // 拒绝也要落一份报表：被拒的制品不出现在 artifacts[] 里，就等于把拒绝藏起来——
+            // REFUSED 严格等于「没进运行期」，正是 L6 的 Mods 屏最该显示的一行。
+            writeReport(gameArgs, LoadReportWriter.refused(refused.refusals(), refused.converted(), modJars),
+                    Set.of(), out);
             throw new LaunchRefused(
                     refused.refusals().isEmpty() ? HOST_LOADER_UNRESOLVED : refused.refusals().get(0).code(),
                     refused.refusals().isEmpty() ? "预检拒绝但没有给出拒绝记录" : refused.refusals().get(0).detail(),
@@ -216,8 +224,9 @@ public final class HostLauncher {
         }
         EntrypointInvoker invoker = new EntrypointInvoker(ForgeEntrypointArguments.combined(
                 NeoForgeEntrypointArguments.declared(), ForgeEntrypointArguments.on(loader)));
+        PendingEntrypoints entrypoints;
         try {
-            seamedRun(
+            entrypoints = seamedRun(
                     planned.mods(),
                     modLoaders,
                     invoker,
@@ -229,6 +238,46 @@ public final class HostLauncher {
             // 兜底引导那一段会懒加载游戏类：撞上我们写坏的字节一样按写回失败拒绝。
             throw new LaunchRefused(invalid.code(), invalid.detail(), invalid);
         }
+        // 接缝跑完（pending==ran 已核对）才落报告：报告写的是「这次加载到底生效了什么」，
+        // 提前写就等于把没核完的台账当成结论。
+        writeReport(
+                gameArgs,
+                LoadReportWriter.delivered(
+                        planned.mods(), injection.ledger(), entrypoints.executedByMod(), injection.gaps()),
+                Set.copyOf(planned.modIds()),
+                out);
+    }
+
+    /**
+     * 落一份加载报告到 {@code <gameDir>/unimute-report.json}，拿不到游戏目录则只记一行台账。
+     *
+     * <p>gameDir 只从透传的启动参数里取（{@link LoadReportWriter#gameDirOf}，与
+     * {@code UnimuteEntry} 同一取法）：参数是玩家/启动器给的唯一事实，我们不改、不猜，
+     * 拿不到就不写——编一个默认目录等于把报告塞到别的地方去。
+     *
+     * <p>包内可见是给夹具用的：这条路上「拿不到 gameDir」只打一行台账，起一次真实启动才能碰到它，
+     * 而「没写报表要在日志里留痕」必须能在不起游戏的情况下验。
+     */
+    static void writeReport(
+            List<String> gameArgs, LoadReport report, Set<String> delivered, Consumer<String> out) {
+        Optional<Path> gameDir = LoadReportWriter.gameDirOf(gameArgs);
+        if (gameDir.isEmpty()) {
+            refuseReportWithoutGameDir(out);
+            return;
+        }
+        LoadReportWriter.write(report, delivered, gameDir.get(), out);
+    }
+
+    /**
+     * 启动参数里没有 {@code --gameDir}：本次不写盘。
+     *
+     * <p>码 {@value HostFailure#REPORT_GAME_DIR_ABSENT} 与理由一起进台账——**没有报告**这件事本身
+     * 必须留痕，否则验收脚本会以为「这次加载没有放弃任何东西」。
+     */
+    private static void refuseReportWithoutGameDir(Consumer<String> out) {
+        out.accept("report-write skipped code=" + HostFailure.REPORT_GAME_DIR_ABSENT
+                + " reason=启动参数里没有 " + LoadReportWriter.GAME_DIR_FLAG
+                + "（原样透传，不替玩家猜目录），本次不写 " + LoadReportWriter.FILE_NAME);
     }
 
     /**
@@ -281,8 +330,10 @@ public final class HostLauncher {
      * @param hook            ② 的落地状态；{@code applied=true} 时点火发生在 Main 内部，这里不提前引导
      * @param bootstrapIfAbsent ① 兜底：② 没装上时在 Main 之前补一次引导（本身就是点火，会打 ran=N）
      * @param main            调用游戏主类的那一步
+     * @return 本次加载的登记簿：{@code reset()} 只清静态的「当前实例」，实例上的执行记录仍可读，
+     *         报表按模组分行用它，不另数一遍
      */
-    static void seamedRun(
+    static PendingEntrypoints seamedRun(
             List<UmIr.Mod> mods,
             Map<String, ModClassLoader> modLoaders,
             EntrypointInvoker invoker,
@@ -305,6 +356,7 @@ public final class HostLauncher {
             // 登记簿只属于这一次加载：无论上面是跑完、拒绝还是 Main 抛出，都不留给下一次加载。
             PendingEntrypoints.reset();
         }
+        return pending;
     }
 
     /**

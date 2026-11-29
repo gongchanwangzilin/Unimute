@@ -3,8 +3,10 @@ package dev.unimute.host;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.ir.UmIr;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -126,6 +128,25 @@ public final class PendingEntrypoints {
     /** 真的执行过的入口点（执行记录，顺序即登记顺序）；未触发时为空。 */
     List<String> executed() {
         return List.copyOf(executed);
+    }
+
+    /**
+     * 每个模组真的执行过的入口点（{@code 类#方法描述符}，顺序即登记顺序）。
+     *
+     * <p>报表按制品分行要用它给出「这一件真的跑起来了」的正例证据；调用方不许再按模组自己数一遍——
+     * 数第二遍就是第二份判据，格式一动两处就对不上。未触发时为空映射。
+     */
+    Map<String, List<String>> executedByMod() {
+        Map<String, List<String>> byMod = new LinkedHashMap<>();
+        for (int index : executedIndexes) {
+            Deferred item = deferred.get(index);
+            byMod.computeIfAbsent(item.modId(), unused -> new ArrayList<>())
+                    .add(item.entrypoint().className() + "#" + item.entrypoint().methodName()
+                            + item.entrypoint().descriptor());
+        }
+        Map<String, List<String>> copy = new LinkedHashMap<>();
+        byMod.forEach((modId, entrypoints) -> copy.put(modId, List.copyOf(entrypoints)));
+        return java.util.Collections.unmodifiableMap(copy);
     }
 
     /** 登记条数：与 {@link #announceDeferred()} 打出的 {@code pending=N} 同一个数。 */

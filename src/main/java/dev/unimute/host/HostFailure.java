@@ -51,6 +51,28 @@ public record HostFailure(String code, String subject, String clause, String det
     /** 入口点描述符不是合法方法描述符，或把 {@code <clinit>} 当入口点。 */
     public static final String ENTRYPOINT_DESCRIPTOR_MALFORMED = "ENTRYPOINT_DESCRIPTOR_MALFORMED";
     /**
+     * 本次加载的报告（{@code <gameDir>/unimute-report.json}）写不出来：目录建不起来、磁盘不可写、路径被占用。
+     *
+     * <p>归 {@code LOADER_DEFECT}：写盘路径与序列化都是我们自己的装配，模组没参与这一步。
+     * 它<b>不阻断启动</b>——报告发生在游戏跑完之后，拿一次成功启动换一份文件是拿大换小——但绝不静默：
+     * 码、路径与原因一起进台账，日志上能看到「这次没有报表」。
+     */
+    public static final String REPORT_WRITE_FAILED = "REPORT_WRITE_FAILED";
+    /**
+     * 启动参数里没有 {@code --gameDir}（或旗标后面没有值）：不知道报告该落在哪儿，本次不写盘。
+     *
+     * <p>归 {@code LOADER_DEFECT}：报告落点由我们自己的启动链决定，模组没参与这一步。
+     * 我们只按透传参数原样取用，不替玩家猜一个默认目录——猜出来的落点等于编造。
+     */
+    public static final String REPORT_GAME_DIR_ABSENT = "REPORT_GAME_DIR_ABSENT";
+    /**
+     * 制品随整批加载一起被拒（CLS-006：转换要么完整要么拒绝），但拒绝记录没有单独点名它。
+     *
+     * <p>归 {@code LOADER_DEFECT}：这是我们「不部分加载」的口径造成的结局，不是模组的缺陷。
+     * 它存在只为让报表里那一行不缺席——进了报告却缺席等于把拒绝藏起来。
+     */
+    public static final String ARTIFACT_REFUSED_WITH_LOAD = "ARTIFACT_REFUSED_WITH_LOAD";
+    /**
      * 入口点执行的前提条件没满足：运行路径还没完成引导（例如原版注册表未 bootstrap）。
      *
      * <p>为什么归加载器缺陷而不归模组缺陷：**前提条件是我们自己的运行时状态**。原版

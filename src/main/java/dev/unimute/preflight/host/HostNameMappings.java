@@ -12,6 +12,8 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.TreeMap;
 import java.util.Objects;
 import java.util.Optional;
@@ -58,13 +60,15 @@ public final class HostNameMappings {
     private final Map<String, String> methods;
     private final Map<String, String> fields;
     private final Map<String, Integer> skippedLineTypes;
+    private final Map<String, String> fieldsByNameOnly;
+    private final Map<String, String> methodsByNameOnly;
 
     private HostNameMappings(
             String namespace,
             Map<String, String> targetBySource,
             Map<String, String> methods,
             Map<String, String> fields) {
-        this(namespace, targetBySource, methods, fields, Map.of());
+        this(namespace, targetBySource, methods, fields, Map.of(), Map.of(), Map.of());
     }
 
     private HostNameMappings(
@@ -72,13 +76,17 @@ public final class HostNameMappings {
             Map<String, String> targetBySource,
             Map<String, String> methods,
             Map<String, String> fields,
-            Map<String, Integer> skippedLineTypes) {
+            Map<String, Integer> skippedLineTypes,
+            Map<String, String> fieldsByNameOnly,
+            Map<String, String> methodsByNameOnly) {
         this.namespace = namespace;
         this.targetBySource = Map.copyOf(targetBySource);
         this.sourceByTarget = invert(targetBySource);
         this.methods = Map.copyOf(methods);
         this.fields = Map.copyOf(fields);
         this.skippedLineTypes = Map.copyOf(skippedLineTypes);
+        this.fieldsByNameOnly = Map.copyOf(fieldsByNameOnly);
+        this.methodsByNameOnly = Map.copyOf(methodsByNameOnly);
     }
 
     /**
@@ -204,7 +212,84 @@ public final class HostNameMappings {
         if (targetBySource.isEmpty()) {
             throw new IllegalArgumentException("Tiny v2 映射里没有任何类行: " + mappings.getFileName());
         }
-        return new HostNameMappings(namespace, targetBySource, methods, fields, skippedLineTypes);
+        return new HostNameMappings(
+                namespace, targetBySource, methods, fields, skippedLineTypes, Map.of(), Map.of());
+    }
+
+    /**
+     * MCP 的 tsrg 映射（{@code tsrg2 left right} 头或无头的 {@code 左 右} 两列）。
+     *
+     * <p>为什么需要第三种命名：Fabric 侧 refmap 产出 intermediary，Forge 侧 refmap 产出 <b>SRG</b>
+     * （{@code m_70739_} 这种）。只接 intermediary 的话，Forge 制品的注入目标会整片落在我们没有的命名空间里，
+     * 解析率恒为 0——那不是模组的问题，是我们少接了一列。
+     *
+     * <p>tsrg 的字段行不带描述符（只有「左名 右名」两列），方法行带「左名 描述符 右名」。
+     * 所以字段按 {@code owner|name} 另存一份，见 {@link #mappedMember}。
+     */
+    public static HostNameMappings fromTsrg(String namespace, Path tsrg) throws IOException {
+        requireNamespace(namespace);
+        List<String> lines = Files.readAllLines(requireFile(tsrg), StandardCharsets.UTF_8);
+
+        int targetColumn = 1;
+        int firstDataLine = 0;
+        for (String line : lines) {
+            if (line.isBlank()) {
+                firstDataLine++;
+                continue;
+            }
+            String[] header = line.trim().split("\\s+");
+            if ("tsrg2".equals(header[0])) {
+                // 头里写明了两侧名字：认得出我方命名空间就用它的列，认不出用右列。
+                targetColumn = header.length > 2 && namespace.equals(header[2]) ? 2 : 1;
+                firstDataLine++;
+            }
+            break;
+        }
+
+        Map<String, String> targetBySource = new LinkedHashMap<>();
+        Map<String, String> methods = new HashMap<>();
+        Map<String, String> fields = new HashMap<>();
+        Map<String, String> fieldsByNameOnly = new HashMap<>();
+        Map<String, String> methodsByNameOnly = new HashMap<>();
+        Map<String, Integer> skippedLineTypes = new TreeMap<>();
+        String owner = null;
+        for (int index = firstDataLine; index < lines.size(); index++) {
+            String line = lines.get(index);
+            if (line.isBlank()) {
+                continue;
+            }
+            String[] parts = line.trim().split("\\s+");
+            if (line.startsWith("\t\t")) {
+                // 参数行（\t\tstatic、\t\t0 <左> <右>）：宿主的类结构事实里没有参数名，读进来无处可用。
+                skippedLineTypes.merge("param", 1, Integer::sum);
+                continue;
+            }
+            if (!line.startsWith("\t")) {
+                if (parts.length < targetColumn + 1) {
+                    throw new IllegalArgumentException("第 " + (index + 1) + " 行的类行不成立: " + line);
+                }
+                owner = internal(parts[0]);
+                targetBySource.put(owner, internal(parts[targetColumn]));
+                continue;
+            }
+            if (owner == null) {
+                throw new IllegalArgumentException("第 " + (index + 1) + " 行的成员不属于任何类: " + line);
+            }
+            if (parts.length == 3) {
+                methods.put(memberKey(owner, parts[0], parts[1]), parts[2]);
+                methodsByNameOnly.put(owner + "|" + parts[0], parts[2]);
+            } else if (parts.length == 2) {
+                fields.put(memberKey(owner, parts[0], ""), parts[1]);
+                fieldsByNameOnly.put(owner + "|" + parts[0], parts[1]);
+            } else {
+                throw new IllegalArgumentException("第 " + (index + 1) + " 行的成员行不成立: " + line);
+            }
+        }
+        if (targetBySource.isEmpty()) {
+            throw new IllegalArgumentException("tsrg 映射里没有任何类行: " + tsrg.getFileName());
+        }
+        return new HostNameMappings(
+                namespace, targetBySource, methods, fields, skippedLineTypes, fieldsByNameOnly, methodsByNameOnly);
     }
 
     public String namespace() {
@@ -278,7 +363,48 @@ public final class HostNameMappings {
             String sourceOwner, String sourceName, String sourceDescriptor, MemberKind kind) {
         Objects.requireNonNull(kind, "成员种类不得为空");
         Map<String, String> table = kind == MemberKind.METHOD ? methods : fields;
-        return Optional.ofNullable(table.get(memberKey(sourceOwner, sourceName, sourceDescriptor)));
+        Optional<String> mapped = Optional.ofNullable(table.get(memberKey(sourceOwner, sourceName, sourceDescriptor)));
+        if (mapped.isEmpty() && kind == MemberKind.FIELD) {
+            // tsrg 不带字段描述符，所以字段按 owner|name 再查一次：字段不重载，owner|name 唯一即定，
+            // 这不是放宽，是补上 tsrg 格式本身缺的那一列。
+            return Optional.ofNullable(fieldsByNameOnly.get(sourceOwner + "|" + sourceName));
+        }
+        return mapped;
+    }
+
+    /** 同一个 SRG 名在某个类里的全部对照（升序）；空表示这张表里没有它。 */
+    public List<String> mappedMembersByName(String sourceOwner, String sourceName, MemberKind kind) {
+        Set<String> mapped = new TreeSet<>();
+        String prefix = sourceOwner + "|" + sourceName + "|";
+        Map<String, String> table = kind == MemberKind.METHOD ? methods : fields;
+        table.forEach((key, value) -> {
+            if (key.startsWith(prefix)) {
+                mapped.add(value);
+            }
+        });
+        if (mapped.isEmpty() && kind == MemberKind.FIELD) {
+            Optional<String> byName = Optional.ofNullable(fieldsByNameOnly.get(sourceOwner + "|" + sourceName));
+            byName.ifPresent(mapped::add);
+        }
+        return List.copyOf(mapped);
+    }
+
+    /**
+     * 只按名字查成员（tsrg 里描述符不全时的通路）。
+     *
+     * <p>方法名在同一个类里可以重载，所以这个方法**只用来把 SRG 名翻成官方名这一件事**：
+     * 同一个 SRG 名对应多个官方名时返回空，让调用方拿描述符再查——名字不该替描述符做决定。
+     */
+    public Optional<String> mappedMemberByName(String sourceOwner, String sourceName, MemberKind kind) {
+        Map<String, String> byName = kind == MemberKind.METHOD ? methodsByNameOnly : fieldsByNameOnly;
+        Optional<String> mapped = Optional.ofNullable(byName.get(sourceOwner + "|" + sourceName));
+        if (kind == MemberKind.METHOD && mapped.isPresent()) {
+            long sameSrgName = methods.keySet().stream()
+                    .filter(key -> key.startsWith(sourceOwner + "|" + sourceName + "|"))
+                    .count();
+            return sameSrgName > 1 ? Optional.empty() : mapped;
+        }
+        return mapped;
     }
 
     /** 全部已映射成员，按混淆坐标升序；用于与另一命名空间的表做联结。 */

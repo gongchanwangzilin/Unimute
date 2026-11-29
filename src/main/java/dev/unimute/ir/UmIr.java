@@ -238,18 +238,48 @@ public final class UmIr {
      * @param slice {@code @Slice} 窗口；为 null 表示没写 slice（按注解缺省全方法范围）。
      *              写了但含不解释的 {@code @At} 形态时非空且 {@link Slice#hasUnrecognized()} 为真，调用方必须拒绝
      */
+    /**
+     * 成员名所属的命名空间。
+     *
+     * <p>为什么必须有这一列：Fabric 侧 refmap 产出 intermediary，Forge 侧产出 SRG（{@code m_267606_}），
+     * 宿主索引是 mojmap。**投影要先知道名字属于谁**，靠形态猜会把 {@code create$foo} 这种模组自有前缀
+     * 误当成宿主成员去查。
+     *
+     * <p>{@link #UNKNOWN} 是合法值：写了名字、但我们判不出它的命名空间。它与「没写」不是一回事——
+     * 后者在我们这里根本不存在这个槽位，前者是明确记录了「判不出来」这个事实。
+     */
+    public enum MemberNamespace {
+        INTERMEDIARY,
+        SRG,
+        MOJMAP,
+        MOD_OWN,
+        UNKNOWN
+    }
+
     public record InjectionTarget(
-            String targetClass, String member, InjectionStrategy strategy, Origin origin, Slice slice) {
+            String targetClass,
+            String member,
+            InjectionStrategy strategy,
+            Origin origin,
+            Slice slice,
+            MemberNamespace memberNamespace) {
         public InjectionTarget {
             requireText(targetClass, "injectionTarget.targetClass");
             requireText(member, "injectionTarget.member");
             Objects.requireNonNull(strategy, "injectionTarget.strategy");
             Objects.requireNonNull(origin, "injectionTarget.origin");
+            Objects.requireNonNull(memberNamespace, "injectionTarget.memberNamespace");
         }
 
-        /** 不带 {@code @Slice} 的便捷构造。 */
+        /** 不带 {@code @Slice} 的便捷构造；命名空间未判时落 {@link MemberNamespace#UNKNOWN}，不是「没有这个信息」。 */
         public InjectionTarget(String targetClass, String member, InjectionStrategy strategy, Origin origin) {
-            this(targetClass, member, strategy, origin, null);
+            this(targetClass, member, strategy, origin, null, MemberNamespace.UNKNOWN);
+        }
+
+        /** 带 {@code @Slice}、未判命名空间的便捷构造。 */
+        public InjectionTarget(
+                String targetClass, String member, InjectionStrategy strategy, Origin origin, Slice slice) {
+            this(targetClass, member, strategy, origin, slice, MemberNamespace.UNKNOWN);
         }
     }
 

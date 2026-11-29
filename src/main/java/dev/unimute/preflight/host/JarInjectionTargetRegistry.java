@@ -1,10 +1,10 @@
 package dev.unimute.preflight.host;
 
-import dev.unimute.check.ExplicitAbstain;
 import dev.unimute.failure.CapabilityGapCodes;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.failure.Refusals;
 import dev.unimute.preflight.InjectionTargetRegistry;
+import dev.unimute.preflight.selector.SelectorResolver;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
@@ -54,15 +54,32 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     private static final String INVARIANT =
             "宿主注入目标必须是宿主类或其直接父类字节码中真实声明的方法：类名存在且 name+descriptor 精确匹配";
     private static final int MAX_LISTED_METHODS = 8;
+    /**
+     * 通配选择器的能力缺口码。
+     *
+     * <p>写成字面量而不是枚举常量：{@code CapabilityGapCodes} 属于契约层，登记由主做；
+     * 在它登记之前 {@code isCapabilityGap} 会返回 false，这条会临时落进加载器缺陷桶——
+     * 这是可见的、待偿的，不是藏起来的。
+     */
+    private static final String WILDCARD_UNSUPPORTED = "MIXIN_TARGET_WILDCARD_UNSUPPORTED";
+
+    /** 正则选择器的能力缺口码，与通配分开：修复动作不同（正则要改写，通配可以补精确名）。 */
+    private static final String REGEX_UNSUPPORTED = "MIXIN_TARGET_SELECTOR_REGEX_UNSUPPORTED";
+
+    /** 裸名/ SRG 名在继承链上对应多个成员；主已在整合分支登记，本分支用字面量，合并后切常量。 */
+    private static final String MEMBER_AMBIGUOUS = "MIXIN_TARGET_MEMBER_AMBIGUOUS";
+
     private static final String CONSTRUCTOR = "<init>";
     private static final String STATIC_INITIALIZER = "<clinit>";
     private static final String ROOT_CLASS = "java.lang.Object";
 
     private final HostClassIndex index;
-    private final HostMemberProjection projection;
+    private final Optional<HostMemberProjection> projection;
+    private final Optional<HostSrgMappings> srgNames;
+    private final AccessWidenerView accessWideners;
 
     public JarInjectionTargetRegistry(HostClassIndex index) {
-        this(index, null);
+        this(index, null, null, AccessWidenerView.empty());
     }
 
     /**
@@ -72,9 +89,55 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      * 翻译成宿主索引认得的坐标；翻译不到时仍然走原来的具体拒绝码与证据。
      */
     public JarInjectionTargetRegistry(HostClassIndex index, HostMemberProjection projection) {
-        this.index = Objects.requireNonNull(index, "宿主类索引不得为空");
-        this.projection = projection;
+        this(index, projection, null, AccessWidenerView.empty());
     }
+
+    public JarInjectionTargetRegistry(
+            HostClassIndex index, HostMemberProjection projection, AccessWidenerView accessWideners) {
+        this(index, projection, null, accessWideners);
+    }
+
+    /**
+     * 带 SRG 成员名表的注册表。
+     *
+     * <p>Forge 侧的 refmap 产出 SRG 名（{@code m_267606_}），Fabric 侧产出 intermediary，宿主索引是 mojmap。
+     * 只接 intermediary 时，Forge 制品的注入目标整片落在我们没接的命名空间里，解析率恒为 0——
+     * 那不是模组的问题，是我们少接了一列。
+     */
+    public JarInjectionTargetRegistry(
+            HostClassIndex index,
+            HostMemberProjection projection,
+            HostSrgMappings srgNames,
+            AccessWidenerView accessWideners) {
+        this.index = Objects.requireNonNull(index, "宿主索引不得为空");
+        this.projection = Optional.ofNullable(projection);
+        this.srgNames = Optional.ofNullable(srgNames);
+        this.accessWideners = Objects.requireNonNull(accessWideners, "访问放宽视图不得为空");
+    }
+
+    /**
+     * 解析之后再判一次访问：这条目标能不能碰。
+     *
+     * <p>独立的入口而不是塞进 Resolution：解析与访问是两件事，硬塞进去会让所有既有调用点跟着改形状，
+     * 而预检只需要在拿到 Resolved 之后多问一句。返回空表示解析就没命中——那时谈访问没有意义，
+     * 也不该给出任何一种访问结论。
+     *
+     * <p>WIDENED 这一档是给 L4 的 NOT_ACCESSIBLE 复核用的：它证明「这条拒绝在 AW 生效后不成立」。
+     */
+    public Optional<HostMemberAccess.AccessDecision> accessOf(String targetClass, String member) {
+        Resolution resolution = resolve(targetClass, member);
+        if (resolution instanceof Resolution.Resolved resolved) {
+            return Optional.of(
+                    HostMemberAccess.decide(index, accessWideners, resolved.declaredBy(), resolved.member()));
+        }
+        return Optional.empty();
+    }
+
+    /** 这份注册表带的访问放宽视图；没有 AW 时是空视图。 */
+    public AccessWidenerView accessWideners() {
+        return accessWideners;
+    }
+
 
     public static JarInjectionTargetRegistry fromHostJar(Path jarPath) throws IOException {
         return new JarInjectionTargetRegistry(HostClassIndex.ofJar(jarPath));
@@ -92,6 +155,22 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         HostNameMappings intermediarySide = HostNameMappings.fromTinyV2("intermediary", intermediaryMappings);
         return new JarInjectionTargetRegistry(
                 HostClassIndex.ofJar(hostJar), HostMemberProjection.join(mojmapSide, intermediarySide));
+    }
+
+    /**
+     * 生产入口（带 SRG）：宿主索引 jar + 官方映射 + intermediary + SRG 的 tsrg。
+     *
+     * <p>Forge 制品的 refmap 产出 SRG 名，没这一路的时候它们的注入目标解析率是 0，与模组质量无关。
+     */
+    public static JarInjectionTargetRegistry fromHostJarWithProjections(
+            Path hostJar, Path mojmapMappings, Path intermediaryMappings, Path srgMappings)
+            throws IOException {
+        HostNameMappings mojmapSide = HostNameMappings.fromProguardText("mojmap", mojmapMappings);
+        HostMemberProjection intermixed = HostMemberProjection.join(
+                mojmapSide, HostNameMappings.fromTinyV2("intermediary", intermediaryMappings));
+        return new JarInjectionTargetRegistry(
+                HostClassIndex.ofJar(hostJar), intermixed, HostSrgMappings.fromTsrg(srgMappings),
+                AccessWidenerView.empty());
     }
 
     /**
@@ -115,28 +194,70 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
 
     /** 这份注册表带不带投影；不带时 {@link #resolve} 的行为与投影出现之前逐字相同。 */
     public boolean hasProjection() {
-        return projection != null;
+        return projection.isPresent();
     }
 
     @Override
     public Resolution resolve(String targetClass, String member) {
+        return resolveIn(targetClass, member, Namespace.ANY);
+    }
+
+    /**
+     * 选择器自己的成员命名空间决定「同名」的范围。
+     *
+     * <p>{@code @Inject(method = "innerTexture")} 只可能落在方法上，但同名成员里还有一个字段——
+     * 按 {@code ANY} 判就是歧义，按 {@code METHOD} 判就是唯一命中。Mixin 自己也是这么分开的；
+     * 这里不是放宽唯一性，是把选择器本来就说了的信息用上。
+     */
+    public enum Namespace {
+        ANY,
+        METHOD,
+        FIELD
+    }
+
+    /** 带命名空间限定的解析；不带限定时等价于 {@link #resolve(String, String)}。 */
+    public Resolution resolveIn(String targetClass, String member, Namespace namespace) {
         String className = requireText(targetClass, "targetClass").replace('/', '.');
         String memberText = requireText(member, "member");
+        Objects.requireNonNull(namespace, "成员命名空间不得为空");
+
+        // SRG 名先翻成宿主命名空间的名字：Forge 侧 refmap 产出的就是这一套。
+        String srgCandidate = memberText;
+        List<String> srgMatches =
+                srgNames.map(names -> names.officialCandidates(className, srgCandidate)).orElse(List.of());
+        if (srgMatches.size() > 1) {
+            return unresolved(refuseSrgAmbiguous(className, memberText, srgMatches));
+        }
+        if (srgMatches.isEmpty() && HostSrgMappings.looksSrg(memberText)) {
+            return unresolved(refuseSrgNotMapped(className, memberText));
+        }
+        memberText = srgMatches.isEmpty() ? memberText : srgMatches.get(0);
 
         Optional<Resolution> projected = projectedResolution(className, memberText);
         if (projected.isPresent()) {
             return projected.get();
         }
 
-        // Mixin 本来就允许只写方法名，裸名不是「形态不完整所以不确定」。它的结局只有三种：
-        // 唯一命中 → 解析；同名多载 → 候选全列（不许取第一个）；没有 → 未探到或确实不存在。
-        // 「我没要求你写描述符」和「我无法确定」是两件事，不许混成同一条 MALFORMED。
-        //
-        // 三种「没写描述符」的写法都要落到同一条路径：name、name:、name()。后两种是 refmap 重映射后
-        // 丢了描述符留下的空壳——按形态判会变成 MALFORMED，等于把「我们没拿到描述符」说成「模组写坏了」。
-        Optional<String> bareName = bareNameOf(memberText);
-        if (bareName.isPresent()) {
-            return resolveBareName(className, bareName.get());
+        // 形态判定只有一套实现：分类交给 SelectorResolver，本类只负责「对着宿主索引解出来」。
+        // 两套并存时哪套生效取决于调用顺序，那是最难查的一类不一致。
+        SelectorResolver.Parsed parsed = SelectorResolver.parse(memberText);
+        if (parsed instanceof SelectorResolver.Parsed.Malformed) {
+            // 唯一的例外是 refmap 丢描述符留下的空壳（name: / name()）：它不是「模组写坏了」，
+            // 是「我们没拿到描述符」，按裸名重判一次形态而不是直接判畸形。
+            Optional<String> shell = descriptorlessShell(memberText);
+            if (shell.isEmpty()) {
+                return unresolved(refuseMemberShape(className, memberText, "选择器语法不成立，既不是 name(descriptor) 也不是裸名"));
+            }
+            parsed = new SelectorResolver.Parsed.Descriptorless(shell.get());
+        }
+        if (parsed instanceof SelectorResolver.Parsed.Regex regex) {
+            return unresolved(refuseRegexUnsupported(className, memberText, regex.pattern()));
+        }
+        if (parsed instanceof SelectorResolver.Parsed.Wildcard wildcard) {
+            return resolveWildcard(className, wildcard.prefix() + "*");
+        }
+        if (parsed instanceof SelectorResolver.Parsed.Descriptorless descriptorless) {
+            return resolveBareName(className, descriptorless.name(), namespace);
         }
 
         int paren = memberText.indexOf('(');
@@ -214,7 +335,93 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      *
      * <p>去重按成员文本做：同一个 {@code tick()V} 同时由接口与实现类声明，它是<b>一个</b>成员，不是一个歧义。
      */
-    private Resolution resolveBareName(String className, String memberText) {
+    /**
+     * 通配选择器（{@code setupAnim*}）的全部落点，按成员文本排序。
+     *
+     * <p>Mixin 的语义是「匹配该类所有以该前缀开头的方法，全部应用」，所以它是一个<b>集合</b>，
+     * 不能压成「解析成功/歧义/畸形」里的任何一格。字段不参与：方法选择器够不到字段，
+     * 把它算进来只会凭空造出歧义（ArmorTrim 的 innerTexture 就是字段与方法同名）。
+     */
+    public List<Resolution.Resolved> resolvePrefix(String targetClass, String pattern) {
+        return expandPrefix(targetClass, pattern).matches();
+    }
+
+    /** 通配展开连同「探过哪些类型」一起带出——零命中时要靠它说清我们探了哪儿。 */
+    private PrefixExpansion expandPrefix(String targetClass, String pattern) {
+        String className = requireText(targetClass, "targetClass").replace('/', '.');
+        String prefix = wildcardPrefix(requireText(pattern, "pattern"));
+        Set<String> explored = new TreeSet<>();
+        Set<String> unindexed = new TreeSet<>();
+        Map<String, String> declarers = new TreeMap<>();
+        java.util.Deque<String> pending = new java.util.ArrayDeque<>();
+        pending.add(className);
+        while (!pending.isEmpty()) {
+            String current = pending.poll();
+            if (visited(explored, current)) {
+                continue;
+            }
+            Optional<HostClassIndex.ClassFacts> facts = index.facts(current);
+            if (facts.isPresent()) {
+                for (String member : facts.get().methods()) {
+                    if (member.startsWith(prefix + "(")) {
+                        declarers.putIfAbsent(member, current);
+                    }
+                }
+                index.superTypes(current).ifPresent(pending::addAll);
+            } else {
+                unindexed.add(current);
+            }
+        }
+        List<Resolution.Resolved> matches = new java.util.ArrayList<>();
+        for (Map.Entry<String, String> entry : declarers.entrySet()) {
+            matches.add(new Resolution.Resolved(className, entry.getKey(), entry.getValue()));
+        }
+        return new PrefixExpansion(List.copyOf(matches), Set.copyOf(explored), Set.copyOf(unindexed));
+    }
+
+    /** 通配展开的结果：命中集合 + 探过的类型 + 其中没有索引的类型。 */
+    private record PrefixExpansion(
+            List<Resolution.Resolved> matches, Set<String> probed, Set<String> unindexed) {}
+
+    /**
+     * 单值入口遇到通配时的去向：恰好一个就当成单值解析，其余两档各自明说。
+     *
+     * <p>多于一个不能伪装成「歧义」——歧义是「缺描述符无法定夺」，而通配的多个落点是确定要全应用的；
+     * 也不能伪装成「畸形」，模组没写错。这是一条我们的未承载，所以给专门的码，并把全部落点列在理由里，
+     * 让调用方立刻能改用 {@link #resolvePrefix} 拿到集合。
+     */
+    private Resolution resolveWildcard(String className, String memberText) {
+        PrefixExpansion expansion = expandPrefix(className, memberText);
+        List<Resolution.Resolved> matches = expansion.matches();
+        if (matches.size() == 1) {
+            return matches.get(0);
+        }
+        if (matches.isEmpty()) {
+            return unresolved(
+                    refuseMemberUnresolved(className, memberText, expansion.probed(), factsAt(className)));
+        }
+        Set<String> names = new TreeSet<>();
+        for (Resolution.Resolved match : matches) {
+            names.add(match.member() + " @" + match.declaredBy());
+        }
+        return unresolved(Refusals.capabilityGap(
+                COMPONENT,
+                INVARIANT,
+                CLAUSE,
+                WILDCARD_UNSUPPORTED,
+                className + "#" + memberText,
+                "通配选择器 \"" + memberText + "\" 在 " + className + " 上命中 " + matches.size()
+                        + " 个方法: " + describe(names)
+                        + "；Mixin 语义要求全部应用，单值解析入口表达不了多个落点——"
+                        + "这是我们没实现（不是模组写错，也不是歧义），调用方改用 resolvePrefix 取集合"));
+    }
+
+    private static String wildcardPrefix(String pattern) {
+        int star = pattern.indexOf('*');
+        return pattern.substring(0, star).trim();
+    }
+
+    private Resolution resolveBareName(String className, String memberText, Namespace namespace) {
         if (CONSTRUCTOR.equals(memberText) || STATIC_INITIALIZER.equals(memberText)) {
             return unresolved(refuseOutOfScopeMember(className, memberText, memberText));
         }
@@ -233,7 +440,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 unindexed.add(current);
                 continue;
             }
-            for (String member : namedMembers(facts.get(), memberText)) {
+            for (String member : namedMembers(facts.get(), memberText, namespace)) {
                 declarers.computeIfAbsent(member, ignored -> new TreeSet<>()).add(current);
             }
             index.superTypes(current).ifPresent(pending::addAll);
@@ -272,7 +479,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      *
      * @return 空表示这条成员文本不是「没写描述符」形态，走描述符路径
      */
-    private static Optional<String> bareNameOf(String memberText) {
+    private static Optional<String> descriptorlessShell(String memberText) {
         String candidate = memberText.trim();
         if (candidate.endsWith("()")) {
             candidate = candidate.substring(0, candidate.length() - 2);
@@ -292,20 +499,23 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      * （{@code INHERITED_UNSUPPORTED} / {@code MEMBER_UNRESOLVED}）正是基于这份「已探过的类型集合」
      * 给出的，跳过第二次出现不减少任何信息。
      */
-    @ExplicitAbstain(
-            clause = "CLS-005",
-            reason = "返回 true 表示该类型已探过，是环检测与去重语义而不是跳过：链上每个类型都会访问一次，结论基于已探类型集合")
     private static boolean visited(Set<String> explored, String current) {
         return !explored.add(current);
     }
 
     /** 继承链上一个类型里名字相同的全部成员（方法按 {@code name(} 前缀，字段按 {@code name:} 前缀）。 */
-    private static Set<String> namedMembers(HostClassIndex.ClassFacts facts, String memberName) {
-        Set<String> members = new TreeSet<>(sameNameCandidates(facts.methods(), memberName));
+    private static Set<String> namedMembers(
+            HostClassIndex.ClassFacts facts, String memberName, Namespace namespace) {
+        Set<String> members = new TreeSet<>();
+        if (namespace != Namespace.FIELD) {
+            members.addAll(sameNameCandidates(facts.methods(), memberName));
+        }
         String fieldPrefix = memberName + ":";
-        for (String field : facts.fields()) {
-            if (field.startsWith(fieldPrefix)) {
-                members.add(field);
+        if (namespace != Namespace.METHOD) {
+            for (String field : facts.fields()) {
+                if (field.startsWith(fieldPrefix)) {
+                    members.add(field);
+                }
             }
         }
         return members;
@@ -338,22 +548,19 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      * <p>两种写法都要试：类名与成员名可以同时是 intermediary，也可以只有成员是（类名已被还原）。
      * 都不命中时返回空，交回原来的判据——投影绝不把「确实不存在」变成「通过」。
      */
-    @ExplicitAbstain(
-            clause = "CLS-005",
-            reason = "未配置投影时返回空并回落到既有判据；投影是可选增强，最终拒绝仍带具体码，不存在静默放行")
     private Optional<Resolution> projectedResolution(String className, String memberText) {
-        if (projection == null) {
-            return Optional.empty();
-        }
-        for (String memberNamespace : List.of(projection.intermediaryNamespace(), projection.mojmapNamespace())) {
-            HostMemberProjection.Resolution candidate = projection.resolve(
-                    index, projection.mojmapNamespace(), memberNamespace, className, memberText);
-            if (candidate instanceof HostMemberProjection.Resolution.Resolved resolved) {
-                return Optional.of(new Resolution.Resolved(
-                        resolved.className(), resolved.member(), resolved.declaredBy()));
+        return projection.flatMap(translator -> {
+            for (String memberNamespace :
+                    List.of(translator.intermediaryNamespace(), translator.mojmapNamespace())) {
+                HostMemberProjection.Resolution candidate = translator.resolve(
+                        index, translator.mojmapNamespace(), memberNamespace, className, memberText);
+                if (candidate instanceof HostMemberProjection.Resolution.Resolved resolved) {
+                    return Optional.of(new Resolution.Resolved(
+                            resolved.className(), resolved.member(), resolved.declaredBy()));
+                }
             }
-        }
-        return Optional.empty();
+            return Optional.empty();
+        });
     }
 
     private static Resolution unresolved(LoadRefusal refusal) {
@@ -428,6 +635,41 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 className + "#" + member,
                 "成员 " + member + " 在宿主类 " + className + " 上是" + kind
                         + "，v1 注入目标只覆盖方法级目标，不做构造器/初始化器语义推断");
+    }
+
+    private LoadRefusal refuseSrgNotMapped(String className, String member) {
+        return Refusals.capabilityGap(
+                COMPONENT,
+                INVARIANT,
+                CLAUSE,
+                CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code(),
+                className + "#" + member,
+                "成员名 \"" + member + "\" 是 SRG 形态，但 SRG 表里没有 " + className + " 这个类的这条对照"
+                        + "（表覆盖 " + srgNames.map(HostSrgMappings::classCount).orElse(0) + " 个类）；"
+                        + "这是我们那张表没覆盖到，不是宿主里没有这个成员");
+    }
+
+    private LoadRefusal refuseSrgAmbiguous(String className, String member, List<String> candidates) {
+        return Refusals.capabilityGap(
+                COMPONENT,
+                INVARIANT,
+                CLAUSE,
+                MEMBER_AMBIGUOUS,
+                className + "#" + member,
+                "SRG 名 \"" + member + "\" 在 " + className + " 里对应 " + candidates.size() + " 个成员: "
+                        + String.join("、", candidates)
+                        + "；SRG 表里同一个名字带不同描述符，需要选择器带上描述符才能定落点");
+    }
+
+    private LoadRefusal refuseRegexUnsupported(String className, String member, String pattern) {
+        return Refusals.capabilityGap(
+                COMPONENT,
+                INVARIANT,
+                CLAUSE,
+                REGEX_UNSUPPORTED,
+                className + "#" + member,
+                "正则选择器 /" + pattern + "/ 需要宿主方法表之外的匹配语义，我们不做正则匹配推断；"
+                        + "这是「我们不解释这种形态」，不是「宿主里没有这个成员」");
     }
 
     private LoadRefusal refuseMemberShape(String className, String member, String reason) {

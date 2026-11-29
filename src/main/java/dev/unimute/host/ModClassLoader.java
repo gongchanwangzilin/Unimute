@@ -34,11 +34,14 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
 
     private final String modId;
     private final Path jar;
+    /** 这个加载器服务哪些类、每类字节是什么：**唯一一份**，由 {@link LoadClassSet} 持有。 */
+    private final LoadClassSet classes;
 
-    private ModClassLoader(String modId, Path jar, ClassLoader parent) throws IOException {
+    private ModClassLoader(String modId, Path jar, ClassLoader parent, LoadClassSet classes) throws IOException {
         super("mod:" + modId, new URL[] {jar.toUri().toURL()}, parent);
         this.modId = modId;
         this.jar = jar;
+        this.classes = classes;
     }
 
     /**
@@ -53,7 +56,23 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
         if (!jar.toFile().isFile()) {
             throw new IOException("模组制品不存在或不是普通文件: " + jar.getFileName());
         }
-        return new ModClassLoader(modId, jar, parent);
+        return new ModClassLoader(modId, jar, parent, LoadClassSet.ofJar(jar));
+    }
+
+    /**
+     * 用调用方已经建好的类集合打开加载器：生产路径要把 {@link LoaderPipeline} 建的那一份交进来，
+     * 这样「注入看得见的类」与「加载器能定义的类」是同一个集合，而不是各取一次。
+     */
+    public static ModClassLoader open(String modId, Path jar, ClassLoader parent, LoadClassSet classes)
+            throws IOException {
+        Objects.requireNonNull(modId, "modId");
+        Objects.requireNonNull(jar, "jar");
+        Objects.requireNonNull(parent, "parent");
+        Objects.requireNonNull(classes, "classes");
+        if (!jar.toFile().isFile()) {
+            throw new IOException("模组制品不存在或不是普通文件: " + jar.getFileName());
+        }
+        return new ModClassLoader(modId, jar, parent, classes);
     }
 
     public String modId() {
@@ -65,60 +84,27 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
         return jar;
     }
 
-    /** 该模组能提供的全部类（内部名，斜杠）；首次调用时枚举一次并缓存，之后只读。 */
-    private java.util.Set<String> classNames;
-
     /**
      * 这个加载器能服务的**全部**类（内部名，如 {@code net/minecraft/client/Minecraft}）。
      *
-     * <p>为什么要有整集而不是只给「按名字能查到的」：索引与注入视野要回答「这批制品里到底有哪些类」，
-     * 靠逐个猜名字去问，漏掉的类会被读成「不存在」，而那正是把正常模组判成缺陷的那条路。
-     *
-     * <p>枚举发生在打开的那个制品上（就是它真正服务的那个 jar），第一次调用时读一次并缓存——
-     * 不在这里另拼第二张与制品无关的表。
+     * <p>委托给 {@link LoadClassSet#internalNames()}：整集只有一份，就是 pipeline 建的那一份。
+     * 这里不枚举文件——注入与预检必须在任何类被 define 之前就看到整集，从加载器自己拼出来的集合
+     * 会把首轮注入变成「看不见」。
      */
-    public synchronized java.util.Set<String> loadedClassNames() {
-        if (classNames == null) {
-            java.util.TreeSet<String> names = new java.util.TreeSet<>();
-            try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(jar.toFile())) {
-                java.util.Enumeration<? extends java.util.zip.ZipEntry> entries = zip.entries();
-                while (entries.hasMoreElements()) {
-                    String name = entries.nextElement().getName();
-                    if (name.endsWith(".class") && !name.endsWith("module-info.class")) {
-                        names.add(name.substring(0, name.length() - ".class".length()));
-                    }
-                }
-            } catch (java.io.IOException unreadable) {
-                throw new IllegalStateException(
-                        "模组制品在打开之后读不开，无法给出它服务的类集合: " + modId + " " + jar.getFileName(),
-                        unreadable);
-            }
-            classNames = java.util.Collections.unmodifiableSortedSet(names);
-        }
-        return classNames;
+    public java.util.Set<String> loadedClassNames() {
+        return classes.internalNames();
     }
 
     /**
-     * 这个加载器服务的某个类的字节码。
+     * 这个加载器服务的某个类的字节。
      *
      * <p>约定：**查不到返回 {@code null}**（与 {@code ClassLoader#getResourceAsStream} 一族同一风格），
-     * 不抛——调用方要先能问「有没有」，把「没有」写成异常会逼着每个调用点去 catch。
-     * 想区分「制品里没有」与「我们的视野不全」，读 {@link #loadedClassNames()} 的整集判断。
+     * 不抛——调用方要先能问「有没有」。整集里有、却取不到字节是两份视图不一致，{@link LoadClassSet#bytesOf}
+     * 会显式失败；想分辨三种结局用 {@link LoadClassSet#lookup(String)}。
      */
     public byte[] classBytesOf(String internalName) {
         java.util.Objects.requireNonNull(internalName, "internalName");
-        if (!loadedClassNames().contains(internalName)) {
-            return null;
-        }
-        try (java.io.InputStream in = getResourceAsStream(internalName + ".class")) {
-            // 整集里有的名字，加载器却给不出流：两份视图对不上（制品在两次读取之间变了，或整集口径写错）。
-            // 这不是「查不到」，而是我们自己的矛盾，必须响亮，不许返回 null 混进「没有这个类」。
-            Objects.requireNonNull(in, () -> "整集里有 " + internalName + " 但加载器取不到它的字节：两份视图不一致");
-            return in.readAllBytes();
-        } catch (java.io.IOException unreadable) {
-            throw new IllegalStateException(
-                    "类字节读不出来: " + modId + " " + internalName, unreadable);
-        }
+        return classes.bytesOf(internalName);
     }
 
     /** 制品内部是否有这个类的字节码条目；回答「类该在制品里却没在」与「宿主没有这个类」的区别。 */

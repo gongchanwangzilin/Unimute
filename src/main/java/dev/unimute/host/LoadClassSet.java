@@ -23,13 +23,14 @@ import java.util.Optional;
  */
 public final class LoadClassSet {
 
-    /** 集合里的一个类：内部名（斜杠）+ 它在哪个容器里 + 容器在制品内的位置。 */
-    public record Entry(String className, String artifact, String location) {
+    /** 集合里的一个类：内部名（斜杠）+ 它在哪个容器里 + 容器在制品内的位置 + 容器内的条目名。 */
+    public record Entry(String className, String artifact, String location, String entry) {
 
         public Entry {
             Objects.requireNonNull(className, "entry.className");
             Objects.requireNonNull(artifact, "entry.artifact");
             Objects.requireNonNull(location, "entry.location");
+            Objects.requireNonNull(entry, "entry.entry");
         }
     }
 
@@ -52,34 +53,125 @@ public final class LoadClassSet {
 
     private final Map<String, Entry> entries;
     private final Map<String, Map<String, Entry>> byContainer;
+    private final Map<String, java.util.function.Function<String, byte[]>> readers;
     private final List<String> containers;
     private final Optional<String> uncoveredReason;
 
     private LoadClassSet(Map<String, Entry> entries, Map<String, Map<String, Entry>> byContainer,
-            Optional<String> uncoveredReason) {
+            Map<String, java.util.function.Function<String, byte[]>> readers, Optional<String> uncoveredReason) {
         this.entries = Map.copyOf(entries);
         this.byContainer = Map.copyOf(byContainer);
+        this.readers = Map.copyOf(readers);
         this.containers = List.copyOf(byContainer.keySet());
         this.uncoveredReason = uncoveredReason;
     }
 
     /**
-     * 装配入口：容器的枚举结果与「哪个容器没读开」一起交上来，两者必须来自同一次读取。
+     * 装配入口：容器的枚举结果、每个容器的字节读取口、以及「哪个容器没读开」一起交上来，
+     * 三者必须来自同一次读取——读取口就是那次读取用的那份容器视图。
      *
      * @param entries         每个容器的条目（键是容器位置，值是 {@code 内部名 → Entry}）
+     * @param readers         容器位置 → 该容器按条目名取字节的动作
      * @param uncoveredReason 有容器读不开时的原因；全部读开则为空
      */
-    static LoadClassSet of(Map<String, Map<String, Entry>> entries, Optional<String> uncoveredReason) {
+    static LoadClassSet of(
+            Map<String, Map<String, Entry>> entries,
+            Map<String, java.util.function.Function<String, byte[]>> readers,
+            Optional<String> uncoveredReason) {
         Map<String, Entry> flattened = new LinkedHashMap<>();
         for (Map<String, Entry> container : entries.values()) {
             flattened.putAll(container);
         }
-        return new LoadClassSet(flattened, entries, uncoveredReason);
+        return new LoadClassSet(flattened, entries, readers, uncoveredReason);
+    }
+
+    /**
+     * 从一个制品建集合（外层 + 每个嵌套 jar）。**只用于没有现成集合的调用方**（测试夹具、
+     * 以及还没有接上 pipeline 集合的路径）；生产路径要的是 {@link LoaderPipeline} 建的那一份。
+     *
+     * 枚举与读取都在这一个方法里，所以「怎么算一个集合」只有这一处实现。
+     */
+    static LoadClassSet ofJar(java.nio.file.Path jarPath) throws java.io.IOException {
+        dev.unimute.convert.SourceJar.Outcome outcome = dev.unimute.convert.SourceJar.read(jarPath);
+        if (!(outcome instanceof dev.unimute.convert.SourceJar.Outcome.Opened opened)) {
+            throw new java.io.IOException("制品打不开，无法建类集合: " + jarPath.getFileName());
+        }
+        dev.unimute.convert.SourceJar jar = opened.jar();
+        Map<String, Map<String, Entry>> containers = new LinkedHashMap<>();
+        Map<String, java.util.function.Function<String, byte[]>> readers = new LinkedHashMap<>();
+        addContainer(jar, jar, containers, readers);
+        Optional<String> uncovered = Optional.empty();
+        for (String nested : jar.nestedJars()) {
+            Optional<dev.unimute.convert.SourceJar> view = jar.sub(nested);
+            if (view.isEmpty()) {
+                uncovered = Optional.of("嵌套容器读不开: " + nested);
+                continue;
+            }
+            addContainer(jar, view.get(), containers, readers);
+        }
+        return of(containers, readers, uncovered);
+    }
+
+    private static void addContainer(
+            dev.unimute.convert.SourceJar artifact,
+            dev.unimute.convert.SourceJar container,
+            Map<String, Map<String, Entry>> containers,
+            Map<String, java.util.function.Function<String, byte[]>> readers) {
+        Map<String, Entry> entries = new LinkedHashMap<>();
+        for (String name : container.entryNames()) {
+            if (!name.endsWith(".class")) {
+                continue;
+            }
+            String internal = name.substring(0, name.length() - ".class".length());
+            entries.put(internal, new Entry(internal, artifact.fileName(), container.fileName(), name));
+        }
+        containers.put(container.fileName(), entries);
+        readers.put(container.fileName(), container::requireEntry);
+    }
+
+    /** 没有字节读取口的集合（只要名字的场合）：{@link #bytesOf(String)} 会因此抛而不是给 null。 */
+    static LoadClassSet of(Map<String, Map<String, Entry>> entries, Optional<String> uncoveredReason) {
+        return of(entries, Map.of(), uncoveredReason);
     }
 
     /** 有容器读不开时的原因；全部读开则为空。 */
     Optional<String> uncoveredReason() {
         return uncoveredReason;
+    }
+
+    /**
+     * 内部名全集（排序、不可变）：注入与预检要的是「这批制品到底有哪些类」，不是「按名字猜得到的那些」。
+     *
+     * <p>这是**唯一**一份整集：{@code ModClassLoader} 的同类访问委托给这里，不自己枚举文件。
+     */
+    public java.util.Set<String> internalNames() {
+        return java.util.Collections.unmodifiableSortedSet(new java.util.TreeSet<>(entries.keySet()));
+    }
+
+    /**
+     * 某个类的字节。约定：**查不到返回 {@code null}**；整集里有却取不到时抛（那是我们两份视图不一致）。
+     *
+     * <p>与 {@link #lookup(String)} 的区别：这里只回答字节，三种结局的分辨用 {@code lookup}。
+     */
+    public byte[] bytesOf(String internalClassName) {
+        Objects.requireNonNull(internalClassName, "className");
+        Entry entry = entries.get(internalClassName);
+        if (entry == null) {
+            return null;
+        }
+        java.util.function.Function<String, byte[]> reader = readers.get(entry.location());
+        if (reader == null) {
+            throw new IllegalStateException(
+                    "类集合里有 " + internalClassName + " 却没有它的容器读取口（" + entry.location() + "）："
+                            + "装配时漏给了读取口，不许靠猜");
+        }
+        byte[] bytes = reader.apply(entry.entry());
+        if (bytes == null) {
+            throw new IllegalStateException(
+                    "整集里有 " + internalClassName + " 但容器取不到它的字节（" + entry.location()
+                            + "）：两份视图不一致");
+        }
+        return bytes;
     }
 
     /** 逐容器的条目：装配层跨制品合并时用（不重新扫制品，拿的就是这一次读取的结果）。 */

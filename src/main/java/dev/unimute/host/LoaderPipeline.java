@@ -382,6 +382,7 @@ public final class LoaderPipeline {
         private final Map<String, GapLedger.Reconciliation> reconciliations = new LinkedHashMap<>();
         private final List<LoadRefusal> refusals = new ArrayList<>();
         private final Map<String, Map<String, LoadClassSet.Entry>> containers = new LinkedHashMap<>();
+        private final Map<String, java.util.function.Function<String, byte[]>> readers = new LinkedHashMap<>();
         private java.util.Optional<String> uncovered = java.util.Optional.empty();
 
         Collector(SourceJar jar) {
@@ -406,9 +407,12 @@ public final class LoaderPipeline {
                     continue;
                 }
                 String internal = name.substring(0, name.length() - ".class".length());
-                entries.put(internal, new LoadClassSet.Entry(internal, jar.fileName(), container.fileName()));
+                entries.put(internal, new LoadClassSet.Entry(
+                        internal, jar.fileName(), container.fileName(), name));
             }
             containers.put(container.fileName(), entries);
+            // 字节读取口就是这一次读取用的那份容器视图：不重新打开制品，也不另存一份字节。
+            readers.put(container.fileName(), container::requireEntry);
         }
 
         void converted(UmIr.Mod ir, GapLedger.Reconciliation reconciliation) {
@@ -429,7 +433,7 @@ public final class LoaderPipeline {
                 return new Stage.Refused(List.copyOf(refusals));
             }
             return new Stage.Converted(List.copyOf(mods), Map.copyOf(reconciliations),
-                    LoadClassSet.of(containers, uncovered));
+                    LoadClassSet.of(containers, readers, uncovered));
         }
     }
 

@@ -53,14 +53,12 @@ class ModClassLoaderExposureTest {
     void unreadableArtifactFailsLoudlyInsteadOfReturningAnEmptySet(@TempDir Path directory) throws IOException {
         Path broken = directory.resolve("broken.jar");
         Files.write(broken, "not a jar".getBytes(StandardCharsets.UTF_8));
-        ModClassLoader loader = ModClassLoader.open("brokenmod", broken,
-                ModClassLoaderExposureTest.class.getClassLoader());
-        try {
-            assertThrows(IllegalStateException.class, loader::loadedClassNames,
-                    "读不开就说读不开，不许返回空集");
-        } finally {
-            loader.close();
-        }
+
+        // 类集合在打开加载器时就要建起来（整集早于任何 define），所以读不开在这里就该显式失败，
+        // 而不是等某个调用点问「有哪些类」时才拿到一个空集。
+        assertThrows(IOException.class,
+                () -> ModClassLoader.open("brokenmod", broken, ModClassLoaderExposureTest.class.getClassLoader()),
+                "读不开就说读不开，不许给空集");
     }
 
     private static Path jar(Path directory, byte[] bytes) throws IOException {

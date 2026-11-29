@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.143",
+  "frozenVersion" : "1.2.144",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 2 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/inject/InjectionGroupEngineTest.java、src/test/java/dev/unimute/inject/ModifyConstantEngineTest.java 随 L4 合并带入；schema/umir-v1.schema.json 的 mixinClass 增可选字段 priority（不带默认值：默认 1000 折进 IR 会让「模组声明 1000」与「我们没读到」分不开）；依据 CLS-005",
-    "added" : [ "src/test/java/dev/unimute/inject/InjectionGroupEngineTest.java", "src/test/java/dev/unimute/inject/ModifyConstantEngineTest.java" ],
-    "changed" : [ "schema/umir-v1.schema.json（3fc1f024ba01d9133610d2ed6df7c6dfbf6913c9f377aad814c8cd7f7c38051a → bbf33d4123eeb443c1cd347a2dce1d2b4f9fc161ed3a5516592118845f99a011）" ],
+    "reason" : "新增 4 项、变更 2 项、移除 0 项——新增 src/test/java/dev/unimute/ir/MixinClassPriorityTest.java、src/test/java/dev/unimute/preflight/host/HostMemberProjectionDescriptorTest.java、src/test/java/dev/unimute/preflight/host/HostMemberReferenceTest.java、src/test/java/dev/unimute/preflight/host/MappingProfileTest.java（L3 b3f4d058 带入）；变更 schema/umir-v1.schema.json（mixinClass 增可选 priority 与 finalMembers，均不带默认值）与 src/test/java/dev/unimute/preflight/host/HostInitializerTargetTest.java；依据 CLS-005。判据翻转的决策记录（主写，主导者批 A）：旧断言 constructorWithoutDescriptorIsAmbiguousWhenTheClassHasOverloads 钉「同一个类里两个构造器时不许取第一个」，理由是「注错重载比注入失败更糟」。这条顾虑仍然成立——打错重载是静默错，所以新行为必须留痕才允许翻转。但上游的选择不是拒绝：mixin 0.8.5 的 Quantifier.DEFAULT 由字节码 isDefault() 判「min == 0 且 max < 0」（下界 0、上界不设），InjectionInfo.findRootTargets 先取 ITargetSelector.getMaxMatchCount()，循环体内每命中一个候选就 iload 4 / iconst_1 / if_icmpge 跳出——即「取到第一条即停、其余不再尝试」，min=0 不抛。照这条口径，我们原来拒绝就是在误杀正常模组。所以新断言钉 Resolved + 每次选过留一行 MIXIN_TARGET_FIRST_CANDIDATE_CHOSEN（候选几个、选了哪条、其余几条没注），台账由 JarInjectionTargetRegistry#choices 与 #choiceLines 提供。留给严格模式：--strict 下这条按能力风险升级为拒绝，本轮不实现，登记为待办。",
+    "added" : [ "src/test/java/dev/unimute/ir/MixinClassPriorityTest.java", "src/test/java/dev/unimute/preflight/host/HostMemberProjectionDescriptorTest.java", "src/test/java/dev/unimute/preflight/host/HostMemberReferenceTest.java", "src/test/java/dev/unimute/preflight/host/MappingProfileTest.java" ],
+    "changed" : [ "schema/umir-v1.schema.json（bbf33d4123eeb443c1cd347a2dce1d2b4f9fc161ed3a5516592118845f99a011 → c3dd8fcc00285d8fffbc1761cb3a5a12aec626d2b293f6324f124d723626ca9b）", "src/test/java/dev/unimute/preflight/host/HostInitializerTargetTest.java（eb31f78a6ba74f04a7426f051c2405c667bd543037fc2bcad66a5a5d267ca2da → 6ae0ba495dd79b0598b648d3b8f354dcc527facaefea6eaf9be8150634c99ca3）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -628,6 +628,11 @@
     "added" : [ "src/test/java/dev/unimute/inject/InjectionGroupEngineTest.java", "src/test/java/dev/unimute/inject/ModifyConstantEngineTest.java" ],
     "changed" : [ "schema/umir-v1.schema.json（3fc1f024ba01d9133610d2ed6df7c6dfbf6913c9f377aad814c8cd7f7c38051a → bbf33d4123eeb443c1cd347a2dce1d2b4f9fc161ed3a5516592118845f99a011）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "新增 4 项、变更 2 项、移除 0 项——新增 src/test/java/dev/unimute/ir/MixinClassPriorityTest.java、src/test/java/dev/unimute/preflight/host/HostMemberProjectionDescriptorTest.java、src/test/java/dev/unimute/preflight/host/HostMemberReferenceTest.java、src/test/java/dev/unimute/preflight/host/MappingProfileTest.java（L3 b3f4d058 带入）；变更 schema/umir-v1.schema.json（mixinClass 增可选 priority 与 finalMembers，均不带默认值）与 src/test/java/dev/unimute/preflight/host/HostInitializerTargetTest.java；依据 CLS-005。判据翻转的决策记录（主写，主导者批 A）：旧断言 constructorWithoutDescriptorIsAmbiguousWhenTheClassHasOverloads 钉「同一个类里两个构造器时不许取第一个」，理由是「注错重载比注入失败更糟」。这条顾虑仍然成立——打错重载是静默错，所以新行为必须留痕才允许翻转。但上游的选择不是拒绝：mixin 0.8.5 的 Quantifier.DEFAULT 由字节码 isDefault() 判「min == 0 且 max < 0」（下界 0、上界不设），InjectionInfo.findRootTargets 先取 ITargetSelector.getMaxMatchCount()，循环体内每命中一个候选就 iload 4 / iconst_1 / if_icmpge 跳出——即「取到第一条即停、其余不再尝试」，min=0 不抛。照这条口径，我们原来拒绝就是在误杀正常模组。所以新断言钉 Resolved + 每次选过留一行 MIXIN_TARGET_FIRST_CANDIDATE_CHOSEN（候选几个、选了哪条、其余几条没注），台账由 JarInjectionTargetRegistry#choices 与 #choiceLines 提供。留给严格模式：--strict 下这条按能力风险升级为拒绝，本轮不实现，登记为待办。",
+    "added" : [ "src/test/java/dev/unimute/ir/MixinClassPriorityTest.java", "src/test/java/dev/unimute/preflight/host/HostMemberProjectionDescriptorTest.java", "src/test/java/dev/unimute/preflight/host/HostMemberReferenceTest.java", "src/test/java/dev/unimute/preflight/host/MappingProfileTest.java" ],
+    "changed" : [ "schema/umir-v1.schema.json（bbf33d4123eeb443c1cd347a2dce1d2b4f9fc161ed3a5516592118845f99a011 → c3dd8fcc00285d8fffbc1761cb3a5a12aec626d2b293f6324f124d723626ca9b）", "src/test/java/dev/unimute/preflight/host/HostInitializerTargetTest.java（eb31f78a6ba74f04a7426f051c2405c667bd543037fc2bcad66a5a5d267ca2da → 6ae0ba495dd79b0598b648d3b8f354dcc527facaefea6eaf9be8150634c99ca3）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -854,6 +859,7 @@
     "src/test/java/dev/unimute/inject/redirect/RedirectTransformTest.java" : [ "absentCallIsRefusedWithCode", "absentHandlerIsRefusedWithCode", "constructorRedirectIsRefusedWithCode", "fieldInjectionPointIsRefusedWithCode", "handlerDescriptorMismatchIsRefusedWithCode", "injectPlanIsRefusedByRedirectTransform", "negativeOrdinalIsRefusedWithCode", "ordinalSelectsOnlyThatCall", "renderSystemGateIsRedirectedAtAllTenSites", "staticTargetKeepsItsDescriptor" ],
     "src/test/java/dev/unimute/inject/upstream/UpstreamMixinPresenceTest.java" : [ "upstreamTransformerTypesAreOnTheClasspath", "versionIsTheOneWePinned" ],
     "src/test/java/dev/unimute/ir/CarriedDeclarationsRoundTripTest.java" : [ "legacyConstructorsKeepTheDefaultsTheSchemaPromises", "negativeCountIsRefusedBecauseUpstreamUsesItToMeanUseTheDefault", "requiredCountAndCarriedDeclarationsSurviveAWriteAndRead", "zeroMeansNoCountRequirementAndSurvivesRoundTrip" ],
+    "src/test/java/dev/unimute/ir/MixinClassPriorityTest.java" : [ "absentEverywhereFallsBackToTheUpstreamDefault", "absentPriorityFallsBackToConfigMixinPriority", "convenienceConstructorSaysNotReadInsteadOfPretendingOneThousand", "declaredPriorityBeatsTheConfigDefault", "finalMemberOutranksAnyDeclaredPriorityForThatMemberOnly", "negativeDeclaredPriorityIsRejected", "noFinalMemberMeansTheClassLevelValueIsUsed" ],
     "src/test/java/dev/unimute/ir/MixinConfigPriorityTest.java" : [ "legacyConstructorsCarryTheUpstreamDefault", "negativePriorityIsRefusedBecauseUpstreamUsesItToMeanUseTheDefault", "twoConfigsWithDifferentPrioritiesKeepBothValuesVerbatim" ],
     "src/test/java/dev/unimute/ir/ProvidedFieldsTest.java" : [ "blankProvidedModIdIsRejected", "identityJsonShapeMatchesSchemaPropertiesExactly", "identityWithoutProvidesCarriesEmptyArrayNotMissingField", "providesAreSortedByModIdAndSerializeAsObjects" ],
     "src/test/java/dev/unimute/ir/UmIrFieldSlotsTest.java" : [ "accessWidenerDeclarationRequiresAllThreeParts", "accessWidenersAreOrderedByEntryAndDeclarationsAreDeduplicated", "blankShadowMemberIsRejectedRatherThanSilentlyDropped", "entrypointWithoutMethodReferenceCarriesNullAndWithItCarriesBothParts", "methodReferenceDescriptorMustCarryAReturnType", "mixinClassWithoutOptionalOrShadowsSaysNothingRatherThanDeclaringEmpty", "shadowMembersAreSortedAndDeduplicated" ],
@@ -879,16 +885,19 @@
     "src/test/java/dev/unimute/preflight/host/HostIndexJarFidelityTest.java" : [ "abstractMethod", "classKeepsItsRealParentAndItsFields", "concreteMethod", "contentAddressedNameEmbedsTheShaAndRepeatedProjectsReuseTheSameFile", "interfaceStaysAnInterfaceAndItsMissingFieldsAreTheRealShape", "provenanceSaysHowManyInterfacesAndHowManyClassesCarryFields", "put", "sameInputProjectsToTheSameBytes", "visit" ],
     "src/test/java/dev/unimute/preflight/host/HostIndexNamespaceAliasTest.java" : [ "aliasDoesNotSwallowClassesThatWereNeverMapped", "intermediaryKeyedIndexAnswersTheMojmapNameOfAnInnerClass", "writeClass" ],
     "src/test/java/dev/unimute/preflight/host/HostIndexProvenanceRefusalTest.java" : [ "clientJarWithoutAnyProvenanceClaimIsNotRefused", "indexJarFromAnotherGeneratorVersionIsRefusedWithItsCodeAndBothFingerprints", "indexJarWithTheCurrentGeneratorFingerprintIsAccepted", "unused", "writeJar" ],
-    "src/test/java/dev/unimute/preflight/host/HostInitializerTargetTest.java" : [ "constructorDescriptorThatTheClassDoesNotDeclareIsReportedAsMismatch", "constructorWithDescriptorResolvesToTheDeclaredOverride", "constructorWithoutDescriptorIsAmbiguousWhenTheClassHasOverloads", "constructorWithoutDescriptorResolvesWhenItIsUnique", "staticInitializerResolvesToTheDeclaredClinit" ],
+    "src/test/java/dev/unimute/preflight/host/HostInitializerTargetTest.java" : [ "constructorDescriptorThatTheClassDoesNotDeclareIsReportedAsMismatch", "constructorWithDescriptorResolvesToTheDeclaredOverride", "constructorWithoutDescriptorResolvesWhenItIsUnique", "constructorWithoutDescriptorTakesTheFirstCandidateAndRecordsTheChoice", "staticInitializerResolvesToTheDeclaredClinit" ],
     "src/test/java/dev/unimute/preflight/host/HostMemberAccessTest.java" : [ "method", "privateMemberWidenedByAccessWidenerIsWidenedNotRefused", "privateMemberWithoutWideningIsNotAccessibleAndSaysWhy", "publicMemberNeedsNoWidening", "widenedMemberNameMatchesEveryOverloadOfThatName" ],
     "src/test/java/dev/unimute/preflight/host/HostMemberNamesTest.java" : [ "implementationTakesTheInterfaceNameWhenItsOwnRowIsAbsent", "memberWithNoRowAnywhereStaysUnmapped", "ownRowWinsWithoutWalkingTheChain", "privateMemberOfTheSubclassItselfIsNotANameableOverride", "privateSuperclassDeclarationIsNotInherited", "staticMemberIsNameableThroughASubclassBecauseCallSitesNameTheReceiver", "staticTargetNeverTakesAnInstanceDeclarationName", "twoInterfacesWithDifferentNamesAreAmbiguous", "writeClass" ],
     "src/test/java/dev/unimute/preflight/host/HostMemberOverloadProjectionTest.java" : [ "bareMappedNameCompletesToTheMappedOverloadOnly", "descriptorThatBelongsToAnotherOverloadIsRefusedNotFolded", "exactDescriptorPicksTheRightOverloadAmongTwoMappedOnes", "init", "mappedNameWithTheOtherOverloadDescriptorIsRefused", "tick", "unmappedOverloadResolvesByItsOwnRealNameWithoutInventingAMapping", "writeClass" ],
+    "src/test/java/dev/unimute/preflight/host/HostMemberProjectionDescriptorTest.java" : [ "descriptorInTheOtherNamespaceStillFindsTheDeclaredMember", "descriptorTranslationNeverInventsAMemberTheHostDoesNotDeclare" ],
     "src/test/java/dev/unimute/preflight/host/HostMemberProjectionTest.java" : [ "classThatIsNotHostProvidedSaysSo", "count", "descriptorOnlyHybridResolvesWhenTheNameIsAlreadyFinal", "fieldTargetsResolveToo", "intermediaryMethodResolvesToTheMojmapDeclaration", "memberMappedOnTheSuperClassStillResolves", "nameOnlyReferenceGetsItsDescriptorFromTheHostBytecode", "nameOnlyReferenceThatMatchesTwoMembersIsRefused", "tick", "unmappedMemberIsReportedWithEvidenceInsteadOfGuessed", "writeClass" ],
+    "src/test/java/dev/unimute/preflight/host/HostMemberReferenceTest.java" : [ "mappedButUnindexedHostClassIsUnresolvedWithAReasonAndNotAnAbsenceClaim", "shimReferenceKeepsItsNameAndOnlyTranslatesTheDescriptor" ],
     "src/test/java/dev/unimute/preflight/host/HostStructureIndexTest.java" : [ "conflictingHostSourcesAreRejectedInsteadOfSilentlyPreferred", "fieldsAndInterfacesAreRecorded", "identicalClassesFromTwoSourcesMerge", "writeClass", "writeJar" ],
     "src/test/java/dev/unimute/preflight/host/IndexShadowingTest.java" : [ "hostAndLibraryCopyOfTheSameClassIsStillRejected", "identicalLibraryCopiesRecordNothing", "secondLibraryCopyWithDifferentFactsKeepsTheFirstAndRecordsTheShadow" ],
     "src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java" : [ "bareFieldNameResolvesToo", "bareNameOnAnInterfaceDefaultMethodResolves", "bareNameThatMatchesExactlyOneMemberResolvesWithItsRealDescriptor", "bareNameThatMatchesNothingIsNotReportedAsMalformed", "bareNameWithTwoOverloadsIsRefusedListingEveryCandidate", "descriptorlessShapesFromRefmapAreNotMalformed", "interfaceDefaultAndImplementorOverrideCountAsOneMemberNotTwo", "rewriteWithInterface", "writeClass" ],
     "src/test/java/dev/unimute/preflight/host/JarInjectionTargetProjectionTest.java" : [ "productionPreflightAcceptsWhatItRefusedWithoutTheProjection", "projectionNeverInventsAMemberThatTheHostDoesNotDeclare", "registryWithProjectionResolvesToMojmapCoordinates", "registryWithoutProjectionRefusesTheIntermediaryTarget", "tick" ],
     "src/test/java/dev/unimute/preflight/host/LoadedClassSetTest.java" : [ "classFromNestedModuleOfTheSameArtifactResolves", "classThatExistsNowhereIsNamedAndUncoveredStaysDistinct" ],
+    "src/test/java/dev/unimute/preflight/host/MappingProfileTest.java" : [ "artifactNamespaceIsPerFormatNotOneString", "disabledProfileCarryingMappingTablesIsRejected", "everyContractKeyExistsInTheContractVersionTable", "formatWithoutANamespaceIsRejectedAtConstruction", "loaderAnnotationNamesAreNotTheFormatPackagePrefixes", "namespaceWithoutATableToReachItIsRejected", "numberTableThatNeverLandsOnThisProfilesMinecraftVersionIsRejected", "placeholderRefusesToBuildAProjectionAndNamesWhatItHasNotFilled", "profileJsonLoadsIntoTheSameProfileTheFactoryBuilds", "realProfileIsFilledAndTheProjectionGatePasses", "sourceDirectionWithoutTheArrowIsRejected", "twoVersionLinesForTheSameLoaderAreRejected", "versionLinesAreContractKeysAndCarryTheNumberToMinecraftTable" ],
     "src/test/java/dev/unimute/preflight/host/MemberTranslationContractTest.java" : [ "aMemberThatTheHostDoesNotDeclareIsReportedAsUnresolvedNotAsSilence", "fromMappingsGivesATranslatorThatFindsAnIntermediaryMemberOnAMojmapIndexedHost", "namespaceSpellingsGivesTheThreeWaysToNameAClass", "tick" ],
     "src/test/java/dev/unimute/preflight/host/RealHostIndexTest.java" : [ "classOf", "corporaShareIndexedVersion", "describe", "isOutsideClientJar", "isVanilla", "missingInputs", "namespaceOf", "realClientJarIsIndexedInBothNamespaces", "realHostIndexClearsClassUnresolvedForRealArtifacts", "requireInputs", "unmappedClassesAreWhyOneIndexServesOneNamespace" ],
     "src/test/java/dev/unimute/preflight/host/RegistryAccessVerdictTest.java" : [ "method", "privateMemberIsNotAccessibleWithoutAnyWidener", "sameMemberBecomesWidenedOnceTheWidenerIsInTheRegistry", "unresolvableTargetGetsNoAccessVerdictAtAll" ],
@@ -1040,7 +1049,7 @@
     "sha256" : "6d27715bbdce8bf665883445bde7a0f35a10a0f74baf9a63b4bbb3f4f26b7ebd"
   }, {
     "path" : "schema/umir-v1.schema.json",
-    "sha256" : "bbf33d4123eeb443c1cd347a2dce1d2b4f9fc161ed3a5516592118845f99a011"
+    "sha256" : "c3dd8fcc00285d8fffbc1761cb3a5a12aec626d2b293f6324f124d723626ca9b"
   }, {
     "path" : "src/main/java/dev/unimute/contract/Clause.java",
     "sha256" : "50ebe2e6c9b5be209386928a3f1c9cf44fbebe40f7eadf05ed4c385e38fdf1dd"
@@ -1732,6 +1741,9 @@
     "path" : "src/test/java/dev/unimute/ir/CarriedDeclarationsRoundTripTest.java",
     "sha256" : "e1a6c62c50e93f3c221cc6681b8319371c5787738b5a3cffc77a1b804ecdf99b"
   }, {
+    "path" : "src/test/java/dev/unimute/ir/MixinClassPriorityTest.java",
+    "sha256" : "9b65acad833a0e9b2f8243d603e508f790853e5e5b25bdd3157d8c81d0f33851"
+  }, {
     "path" : "src/test/java/dev/unimute/ir/MixinConfigPriorityTest.java",
     "sha256" : "922a156d7d57a31cb08f68a03b441c61175598bd0a6b5736c57935e1614a24dc"
   }, {
@@ -1808,7 +1820,7 @@
     "sha256" : "f3def521f5a5779d0824e36c06c72da4ed7d83a55577538b9b7bbe6c109947ed"
   }, {
     "path" : "src/test/java/dev/unimute/preflight/host/HostInitializerTargetTest.java",
-    "sha256" : "eb31f78a6ba74f04a7426f051c2405c667bd543037fc2bcad66a5a5d267ca2da"
+    "sha256" : "6ae0ba495dd79b0598b648d3b8f354dcc527facaefea6eaf9be8150634c99ca3"
   }, {
     "path" : "src/test/java/dev/unimute/preflight/host/HostMemberAccessTest.java",
     "sha256" : "2165ec6d85a93b52f331311a7387e34d5c56bb2af6b57ac879b95a4896c06dda"
@@ -1819,8 +1831,14 @@
     "path" : "src/test/java/dev/unimute/preflight/host/HostMemberOverloadProjectionTest.java",
     "sha256" : "b269a44a0fd3be90b3d10604fdf132b71f87fc5f7a72fa13867c7ebcaf860f95"
   }, {
+    "path" : "src/test/java/dev/unimute/preflight/host/HostMemberProjectionDescriptorTest.java",
+    "sha256" : "ac4f4f4b04b1c2623eddf988c1384c92f2b3f91d70595c5b7ed3ca8a441f717c"
+  }, {
     "path" : "src/test/java/dev/unimute/preflight/host/HostMemberProjectionTest.java",
     "sha256" : "c192794d106d966a3699e8084768874a0cccdaebb1f2950a21c7eb4963940f6e"
+  }, {
+    "path" : "src/test/java/dev/unimute/preflight/host/HostMemberReferenceTest.java",
+    "sha256" : "33a3b16aaf5ee36a8172314750cf48a03b320ea5f82984167099c1b2478daff0"
   }, {
     "path" : "src/test/java/dev/unimute/preflight/host/HostStructureIndexTest.java",
     "sha256" : "1442c56516b5116e8cf17f78efaf5c4491790f2993ecc9ccc18e09ad1ebd1767"
@@ -1836,6 +1854,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/preflight/host/LoadedClassSetTest.java",
     "sha256" : "0e593848ceff92b8536236d0887e5e8e852904fc72867c3e998c232fa1f72800"
+  }, {
+    "path" : "src/test/java/dev/unimute/preflight/host/MappingProfileTest.java",
+    "sha256" : "19b555143818f18a61888e1e32ebc11cd7414b75420e15dfcef18436bcffcbe5"
   }, {
     "path" : "src/test/java/dev/unimute/preflight/host/MemberTranslationContractTest.java",
     "sha256" : "00efa6887025b81b2286a5c4df514626e8fcef9b7065e53f71e163947aa9e936"

@@ -57,11 +57,14 @@ public final class LoaderMain {
     public static final int EXIT_ERROR = 3;
 
     private static final String USAGE = """
-            用法: java -cp <classpath> dev.unimute.host.LoaderMain [--run] [--mappings <tiny>] <hostJar> <modJar>...
+            用法: java -cp <classpath> dev.unimute.host.LoaderMain [--run] [--mappings <tiny>] [--dump-unmapped [<path>]]
+                   <hostJar> <modJar>...
               --run      放行后继续真的执行：装载模组类、跑入口点、落注册表、派发事件与 tick 钩子，
                          并打印每条执行记录与「降级 N 个模组 / M 条声明未承载」的缺口行
               --mappings official→intermediary 的 Tiny v2 映射（Fabric 的 mappings.tiny）。
                          给了它，<hostJar> 就按「原版 jar（混淆名）」使用：装载时改写成 intermediary 再定义
+              --dump-unmapped [<path>] 把未承载声明逐条写出（code/declaration/location/reason，制表符分隔，
+                         按 code+location 排序）；省略路径写 stdout。不改变判决与退出码
               <hostJar>  宿主 jar：注入目标类结构的来源
               <modJar>   一个或多个待加载的模组 jar（按文件名排序后依次转换）
             退出码: 0=通过（打印 mod id 与插槽，--run 时再打印执行记录）, 1=拒绝（逐条打印拒绝记录与分桶计数）,
@@ -119,6 +122,8 @@ public final class LoaderMain {
         List<Path> paths = new ArrayList<>();
         List<Path> libraryPaths = new ArrayList<>();
         Path versionJson = null;
+        Path dumpUnmapped = null;
+        boolean dumpPending = false;
         boolean mappingsPending = false;
         boolean librariesPending = false;
         boolean versionPending = false;
@@ -136,6 +141,18 @@ public final class LoaderMain {
             if (versionPending) {
                 versionJson = Path.of(argument);
                 versionPending = false;
+                continue;
+            }
+            if (dumpPending) {
+                dumpUnmapped = Path.of(argument);
+                dumpPending = false;
+                continue;
+            }
+            if (DUMP_UNMAPPED_FLAG.equals(argument)) {
+                if (dumpUnmapped != null || dumpPending) {
+                    return usage(err, "重复指定了 " + DUMP_UNMAPPED_FLAG + "：它只需要出现一次");
+                }
+                dumpPending = true;
                 continue;
             }
             if (LIBRARIES_FLAG.equals(argument)) {
@@ -171,6 +188,11 @@ public final class LoaderMain {
         if (versionPending) {
             return usage(err, VERSION_FLAG + " 缺少版本 json 路径");
         }
+        if (dumpPending) {
+            // 省略路径是合法用法：清单写 stdout。
+            dumpPending = false;
+            dumpUnmapped = Path.of("-");
+        }
         if (versionJson != null && !Files.isRegularFile(versionJson)) {
             return usage(err, "版本 json 不存在或不是普通文件: " + versionJson);
         }
@@ -194,7 +216,12 @@ public final class LoaderMain {
             modJars.add(modJar);
         }
 
-        return switch (LoaderPipeline.loadAgainstHostJar(modJars, hostJar)) {
+        LoaderPipeline.Verdict verdict = LoaderPipeline.loadAgainstHostJar(modJars, hostJar);
+        int dumpResult = dumpUnmapped(verdict, dumpUnmapped, out, err);
+        if (dumpResult != EXIT_PLANNED) {
+            return dumpResult;
+        }
+        return switch (verdict) {
             case LoaderPipeline.Verdict.Planned planned -> {
                 LoadTrace trace = traceOf(RuntimeKernel.run(modJars, hostJar, TRACE_TICKS));
                 List<String> traceProblems = TraceValidator.problems(trace);
@@ -227,6 +254,52 @@ public final class LoaderMain {
         };
     }
 
+    /**
+     * 未承载声明的完整清单：这是拒绝行里「完整清单见 --dump-unmapped 输出」那句话的落点。
+     *
+     * <p>字段口径与仓库既有记录一致，不另造格式：{@code code} 取拒绝码，{@code declaration} 取主体
+     * （模组标识或制品名），{@code location} 取条款编号（证据可复算的那一层），{@code reason} 取理由全文。
+     * 降级通道（能力缺口）接入后，同样的四列直接由 {@code CapabilityGap} 填，行格式不变。
+     *
+     * @return 写出成功返回 {@value #EXIT_PLANNED}；写不出来返回 {@value #EXIT_ERROR}（IO 故障不是判决）
+     */
+    private static int dumpUnmapped(
+            LoaderPipeline.Verdict verdict, Path target, PrintStream out, PrintStream err) {
+        if (target == null) {
+            return EXIT_PLANNED;
+        }
+        java.util.TreeSet<String> lines = new java.util.TreeSet<>();
+        if (verdict instanceof LoaderPipeline.Verdict.Refused refused) {
+            for (LoadRefusal refusal : refused.refusals()) {
+                lines.add(refusal.code() + "\t" + refusal.subject() + "\t" + refusal.clause() + "\t"
+                        + refusal.detail().replace('\n', ' '));
+            }
+        }
+        if (verdict instanceof LoaderPipeline.Verdict.Planned planned) {
+            for (UmIr.Mod mod : planned.mods()) {
+                for (UmIr.UnmappedDeclaration declaration : mod.unmappedDeclarations()) {
+                    lines.add("UNMAPPED_DECLARATION" + "\t" + mod.mod().id() + "\t" + declaration.pointer()
+                            + "\t" + declaration.reason().replace('\n', ' '));
+                }
+            }
+        }
+        String body = lines.isEmpty() ? "" : String.join(System.lineSeparator(), lines) + System.lineSeparator();
+        if ("-".equals(target.toString())) {
+            out.print(body);
+            out.println("dump-unmapped entries=" + lines.size() + " (stdout)");
+            return EXIT_PLANNED;
+        }
+        try {
+            Files.writeString(target, body);
+        } catch (IOException broken) {
+            err.println("ERROR 未承载声明清单写不出来（退出码 " + EXIT_ERROR + "，不是三档判决之一）: "
+                    + target + ": " + broken.getMessage());
+            return EXIT_ERROR;
+        }
+        out.println("dump-unmapped entries=" + lines.size() + " path=" + target);
+        return EXIT_PLANNED;
+    }
+
     private static int usage(PrintStream err, String problem) {
         err.println("错误: " + problem);
         err.print(USAGE);
@@ -244,6 +317,15 @@ public final class LoaderMain {
 
     /** 第三方库（{@code libraries/} 下非 MC 的 jar）或它们的目录，可重复。 */
     static final String LIBRARIES_FLAG = "--libraries";
+
+    /**
+     * 未承载声明的完整清单出口：{@code --dump-unmapped <path>}，省略路径则写 stdout。
+     *
+     * <p>拒绝行只印预算内的条目并指向这里，因此这个入口必须能复跑：每行
+     * {@code code<TAB>declaration<TAB>location<TAB>reason}，按 {@code (code, location)} 排序。
+     * 它<b>不改变任何判决与退出码</b>，只多一条输出通道。
+     */
+    static final String DUMP_UNMAPPED_FLAG = "--dump-unmapped";
 
     /**
      * 版本 json：按它列出的 maven 坐标挑库，而不是把 {@code libraries/} 整棵树扫进来。

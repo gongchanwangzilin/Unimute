@@ -806,5 +806,15 @@
     "parentCommit" : "0f605f54aaddc9057a46463ba49502f885e8d88b",
     "changed" : [ "records/round19/removal-1901.json", "src/test/java/dev/unimute/adapt/client/ClientAdapterTest.java", "src/test/java/dev/unimute/adapt/event/EventSubscriptionParserTest.java", "src/test/java/dev/unimute/adapt/registry/RegistryCallParserTest.java", "src/test/java/dev/unimute/host/GameClassRewritingTest.java", "src/test/java/dev/unimute/host/RegistryAccountingTest.java", "src/test/java/dev/unimute/host/RegistryBridgeWiringTest.java" ],
     "reason" : "契约冻结重算：合入 L5 5005c5a0 后新增 4 变更 0 移除 3——src/test/java/dev/unimute/host/GameClassRewritingTest.java, src/test/java/dev/unimute/host/RegistryAccountingTest.java, src/test/java/dev/unimute/host/RegistryBridgeWiringTest.java, src/test/java/dev/unimute/adapt/client/ClientAdapterTest.java，删除声明 records/round19/removal-1901.json，涉及 CLS-005"
+  }, {
+    "seq" : 81,
+    "version" : "1.2.108",
+    "manifestSha256" : "6b040e7789824d03a8c9a95d1139fe5d6406a762307a0ee2783c51c53c78d344",
+    "anchorSha256" : "508359d42d81ed877472d898d5e32c508550e413696a2fec76ea4c52277d6ec6",
+    "previousEntrySha256" : "0fd467abfd85ced8b8ac8f216fe09003b129e19f38ffe412fbb921441e2273e7",
+    "commit" : "2c349c9a924911eb10df96527759bd391fc77fd7",
+    "parentCommit" : "def6393e7b0605468bb29c0e7607d1a4dcc92fc8",
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java", "src/test/java/dev/unimute/host/ClassLinkSweepTest.java", "src/test/java/dev/unimute/host/GameCrashReportTest.java", "src/test/java/dev/unimute/host/LambdaSamMappingTest.java" ],
+    "reason" : "契约冻结重算：合入 L5 746cd179（indy SAM 名 + 类链接清扫 + 崩溃页）后新增 3 变更 1 移除 0——src/test/java/dev/unimute/host/ClassLinkSweepTest.java, src/test/java/dev/unimute/host/GameCrashReportTest.java, src/test/java/dev/unimute/host/LambdaSamMappingTest.java, src/main/java/dev/unimute/contract/ContractFreezer.java，涉及 CLS-005"
   } ]
 }

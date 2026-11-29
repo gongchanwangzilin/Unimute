@@ -250,7 +250,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 }
                 if (memberText.startsWith("(")) {
                     // 只有描述符、没有名字的选择器就是构造器：refmap 这么记录 <init>。
-                    return unresolved(refuseOutOfScopeMember(className, memberText, CONSTRUCTOR));
+                    return resolveConstructor(className, memberText);
                 }
                 return unresolved(refuseMemberShape(className, memberText, "选择器语法不成立，既不是 name(descriptor) 也不是裸名"));
             }
@@ -270,6 +270,9 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             return resolveIn(qualified.owner(), qualified.member(), namespace);
         }
         if (parsed instanceof SelectorResolver.Parsed.Descriptorless descriptorless) {
+            if (CONSTRUCTOR.equals(descriptorless.name())) {
+                return resolveConstructor(className, null);
+            }
             return resolveBareName(className, descriptorless.name(), namespace);
         }
 
@@ -291,7 +294,10 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                     + malformed.getClass().getSimpleName() + ": " + malformed.getMessage() + "）"));
         }
 
-        if (CONSTRUCTOR.equals(methodName) || STATIC_INITIALIZER.equals(methodName)) {
+        if (CONSTRUCTOR.equals(methodName)) {
+            return resolveConstructor(className, descriptor);
+        }
+        if (STATIC_INITIALIZER.equals(methodName)) {
             return unresolved(refuseOutOfScopeMember(className, memberText, methodName));
         }
 
@@ -636,6 +642,38 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 className + "#" + member,
                 "宿主类 " + className + " 声明了 " + describe(candidates) + "，与目标 " + member
                         + " 描述符不一致：名+描述符必须逐字符匹配，同名不代表同一注入目标");
+    }
+
+    /**
+     * 构造器目标：真实生态在用（{@code method = "<init>"} 是构造器注入的主流写法），所以不再是「不做」，
+     * 而是按目标类里真实存在的 {@code <init>} 解析。不带描述符时唯一才定，多个按歧义列全——
+     * 与裸名的三态一致，不取第一个。
+     *
+     * @param descriptor 空表示选择器没写描述符
+     */
+    private Resolution resolveConstructor(String className, String descriptor) {
+        Optional<HostClassIndex.ClassFacts> facts = index.facts(className);
+        if (facts.isEmpty()) {
+            return unresolved(refuseClassUnresolved(className, CONSTRUCTOR));
+        }
+        Set<String> constructors = sameNameCandidates(facts.get().methods(), CONSTRUCTOR);
+        if (constructors.isEmpty()) {
+            return unresolved(refuseMemberUnresolved(className, CONSTRUCTOR, Set.of(className), factsAt(className)));
+        }
+        if (descriptor == null) {
+            if (constructors.size() == 1) {
+                return new Resolution.Resolved(className, constructors.iterator().next(), className);
+            }
+            return unresolved(refuseSrgAmbiguous(className, CONSTRUCTOR, List.copyOf(constructors)));
+        }
+        // 构造器选择器把返回类型写成被构造的类（(args)L类;），而字节码里 <init> 的描述符是 (args)V。
+        // 这不是模组写错：Mixin 的构造器选择器本来就这么写（refmap 也照抄）。不换成本就不能比。
+        int close = descriptor.indexOf(')');
+        String text = CONSTRUCTOR + (close > 0 ? descriptor.substring(0, close + 1) + "V" : descriptor);
+        if (constructors.contains(text)) {
+            return new Resolution.Resolved(className, text, className);
+        }
+        return unresolved(refuseSignatureMismatch(className, text, constructors));
     }
 
     private LoadRefusal refuseOutOfScopeMember(String className, String member, String methodName) {

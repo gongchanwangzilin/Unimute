@@ -6,7 +6,6 @@ import dev.unimute.inject.injectAt.TransformRejection;
 import dev.unimute.inject.injectAt.TransformRejectionCode;
 import dev.unimute.inject.injectAt.TransformResult;
 import dev.unimute.inject.injectAt.TransformSite;
-import dev.unimute.inject.AtKind;
 import dev.unimute.inject.InjectionKind;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -107,10 +106,25 @@ public final class ArgTransform {
                 new RewritingClassVisitor(writer, plan, facts.method().get().descriptor(),
                         facts.method().get().isStatic(), facts.method().get().maxLocals(), rewrites), 0);
         TransformSite site = new TransformSite(
-                InjectionKind.MODIFY_ARG, AtKind.INVOKE, plan.targetClass(), plan.targetSelector(),
+                kindOf(plan.kind()), plan.at().kind(), plan.targetClass(), plan.targetSelector(),
                 Optional.empty(), points.get(0).instructionIndex(),
                 "@" + plan.annotation() + " 改写 " + points.size() + " 处：" + points.get(0).match());
         return new TransformResult.Transformed(writer.toByteArray(), List.of(site));
+    }
+
+    /**
+     * 计划种类 → 台账与报表里的注入种类。
+     *
+     * <p>此前这里写死 {@code InjectionKind.MODIFY_ARG}：{@code @ModifyVariable} 落地之后，台账那一行也声称
+     * 自己是一次「改实参」，按注解聚合的报表于是把两类注入并成一类——查错查不到注解上去。
+     */
+    private static InjectionKind kindOf(ArgKind kind) {
+        return switch (kind) {
+            case MODIFY_ARG -> InjectionKind.MODIFY_ARG;
+            case MODIFY_VARIABLE -> InjectionKind.MODIFY_VARIABLE;
+            case MODIFY_ARGS -> throw new IllegalStateException(
+                    "@ModifyArgs 在 rewriteOf 里已经被拒（KIND_UNSUPPORTED），走到产出站点说明那条判据被绕过了");
+        };
     }
 
     /** {@link #rewriteOf} 的结果：要么一处改写，要么一条拒绝——两者必居其一，不会两边都空。 */
@@ -135,6 +149,17 @@ public final class ArgTransform {
             rewritten = slotType.get();
             return shape(plan, point, instruction, handler, rewritten,
                     instruction.isStore() ? Placement.BEFORE : Placement.AFTER, -1);
+        }
+        if (plan.kind() == ArgKind.MODIFY_ARGS) {
+            // @ModifyArgs 改的是<b>整组</b>实参：处理器收一个 Args 载体，我们把那一组包进去让它改。
+            // 本变换只承载「改单个实参」，所以这是我们的能力缺口，不是模组写错。此前它掉进下面
+            // @ModifyArg 那条路，因为 MODIFY_ARGS 的注入点没有实参序号，被报成
+            // 「@ModifyArg 没有确定要改第几个实参」——理由指着 @ModifyArg，模组作者会去改一个他根本没写的注解。
+            return new Attempt(Optional.empty(),
+                    Optional.of(refuse(plan, TransformRejectionCode.KIND_UNSUPPORTED,
+                            "@ModifyArgs 要改写一次调用的整组实参（处理器收 "
+                                    + "org.spongepowered.asm.mixin.injection.invoke.arg.Args 载体），"
+                                    + "本变换只承载改单个实参；缺的是我们的能力，不是模组写错")));
         }
         if (!instruction.isMethodCall()) {
             return fail(plan, "@ModifyArg 的注入点必须是方法调用，而第 " + point.instructionIndex()

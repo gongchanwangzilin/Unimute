@@ -9,6 +9,7 @@ import dev.unimute.inject.injectAt.FrameHierarchy;
 import dev.unimute.inject.injectAt.HandlerLookup;
 import dev.unimute.inject.injectAt.HandlerMethod;
 import dev.unimute.inject.injectAt.HostScan;
+import dev.unimute.inject.injectAt.InstructionRange;
 import dev.unimute.inject.injectAt.StackSpill;
 import dev.unimute.inject.injectAt.TransformRejection;
 import dev.unimute.inject.injectAt.TransformRejectionCode;
@@ -216,9 +217,13 @@ public final class RedirectTransform {
             Map<String, Integer> locals,
             List<PlannedSite> planned,
             List<TransformRejection> sink) {
+        Optional<InstructionRange.Range> window = window(plan, facts, sink);
+        if (window.isEmpty()) {
+            return;
+        }
         List<HostScan.Instruction> sites = new ArrayList<>();
         for (HostScan.Instruction instruction : facts.instructions()) {
-            if (instruction.key().equals(callTarget.describe())) {
+            if (instruction.key().equals(callTarget.describe()) && within(window.get(), instruction)) {
                 sites.add(instruction);
             }
         }
@@ -285,9 +290,13 @@ public final class RedirectTransform {
             List<PlannedSite> planned,
             List<TransformRejection> sink) {
         String key = field.describe();
+        Optional<InstructionRange.Range> window = window(plan, facts, sink);
+        if (window.isEmpty()) {
+            return;
+        }
         List<HostScan.Instruction> sites = new ArrayList<>();
         for (HostScan.Instruction instruction : facts.instructions()) {
-            if (instruction.key().equals(key) && matchesOpcode(at, instruction)) {
+            if (instruction.key().equals(key) && matchesOpcode(at, instruction) && within(window.get(), instruction)) {
                 sites.add(instruction);
             }
         }
@@ -369,6 +378,45 @@ public final class RedirectTransform {
      * 所以我们只在 {@code expect > 0} 且不符时拒绝：那时作者是在断言「这里确实有 N 处」，
      * 不符就意味着我们会改写一个他没预期的形状；{@code expect = 0} 当作许可，不拒。
      */
+    /**
+     * {@code @Redirect} 的 {@code slice}：把落点限定在区间内。
+     *
+     * <p>此前 {@code @Redirect} 的白名单里没有 {@code slice}，于是写着 slice 的真实制品（语料里
+     * fabric-api / embeddium / iris 等 7 件共 16 条）整条被拒——那是<b>误杀</b>：把正常模组判死，
+     * 玩家以为是模组坏了。放宽之后限制必须在<b>这里</b>真的生效，否则「放行但不读」等于悄悄丢掉作者的
+     * 搜索范围，落点会从「那一段里的调用」放大到「整个方法里的调用」。
+     *
+     * @return 搜索窗口；端点求值失败时返回空（拒绝理由已落进 {@code sink}）
+     */
+    private static Optional<InstructionRange.Range> window(
+            InjectionPlan plan, HostScan.MethodFacts facts, List<TransformRejection> sink) {
+        Optional<dev.unimute.inject.arg.Slice> slice = plan.slice();
+        if (slice.isEmpty()) {
+            return Optional.of(new InstructionRange.Range(0, Math.max(facts.instructionCount() - 1, 0), ""));
+        }
+        InstructionRange.Result resolved = InstructionRange.resolve(facts, slice);
+        if (resolved instanceof InstructionRange.Result.Failed failed) {
+            sink.add(refuse(plan, codeOf(failed.problem()), "slice " + slice.get().describe() + " 求值失败："
+                    + failed.detail()));
+            return Optional.empty();
+        }
+        return Optional.of(((InstructionRange.Result.Resolved) resolved).range());
+    }
+
+    /** slice 端点求值失败的原因对应哪个拒绝码：三种原因不许并成一条。 */
+    private static TransformRejectionCode codeOf(InstructionRange.Problem problem) {
+        return switch (problem) {
+            case REVERSED -> TransformRejectionCode.SLICE_REVERSED;
+            case ENDPOINT_NOT_UNIQUE -> TransformRejectionCode.SLICE_ENDPOINT_NOT_UNIQUE;
+            case ENDPOINT_UNMATCHED -> TransformRejectionCode.SLICE_ENDPOINT_UNMATCHED;
+            case ENDPOINT_UNSUPPORTED -> TransformRejectionCode.MIXIN_SLICE_UNSUPPORTED;
+        };
+    }
+
+    private static boolean within(InstructionRange.Range window, HostScan.Instruction instruction) {
+        return instruction.index() >= window.from() && instruction.index() <= window.to();
+    }
+
     private static boolean countsAgree(
             InjectionPlan plan, int matches, String subject, List<TransformRejection> sink) {
         if (plan.require().isPresent() && matches < plan.require().getAsInt()) {

@@ -170,6 +170,25 @@ public enum ArgRefusalCode {
     /** {@code args} 里的 {@code expandZeroConditions} 要求把隐式零比较当常量，本层只认显式常量指令。 */
     AT_CONSTANT_ZERO_CONDITION_UNSUPPORTED,
 
+    /**
+     * 匹配数不足注解要求的 {@code require}。
+     *
+     * <p>上游 {@code InjectionInfo.java:466-471}：{@code injectedCallbackCount < requiredCallbackCount} 时抛
+     * {@code InjectionError("Critical injection failure: … failed injection check, (%d/%d) succeeded…")}。
+     * 缺省 {@code require} 由 mixin 配置的 {@code defaultRequire} 折算（上游缺省 0），所以**没写 require 时
+     * 零匹配不失败**——这是与「写了 require=N 却只匹配到 M<N」完全不同的两种结局。
+     */
+    POINT_REQUIRE_UNMET,
+
+    /**
+     * 匹配数与注解断言的 {@code expect} 不符。
+     *
+     * <p>上游 {@code InjectionInfo.java:461-465} 只在 {@code DEBUG_INJECTORS} 打开时把 expect 当硬断言；
+     * 我们沿用 {@code @Redirect} 一侧已经定下的口径：{@code expect > 0} 且不符即拒绝（作者在断言「这里确实有
+     * N 处」），{@code expect = 0} 当作许可。
+     */
+    POINT_EXPECT_MISMATCH,
+
     /** 注入点查询在方法里一条指令都没匹配到。 */
     POINT_UNMATCHED,
 

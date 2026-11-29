@@ -37,7 +37,8 @@ public final class ArgInjectionParser {
     private static final String MODIFY_VARIABLE_DESCRIPTOR =
             "Lorg/spongepowered/asm/mixin/injection/ModifyVariable;";
 
-    private static final Set<String> COMMON_ELEMENTS = Set.of("method", "slice", "at", "remap");
+    private static final Set<String> COMMON_ELEMENTS =
+            Set.of("method", "slice", "at", "remap", "require", "expect", "allow");
     private static final Set<String> MODIFY_ARG_ELEMENTS =
             union(COMMON_ELEMENTS, Set.of("index"));
     private static final Set<String> MODIFY_VARIABLE_ELEMENTS =
@@ -194,6 +195,12 @@ public final class ArgInjectionParser {
             argsOnly = values.flag("argsOnly").orElse(false);
         }
 
+        OptionalInt require = countsElement(subject, declaration, name, values, "require", refusals);
+        OptionalInt expect = countsElement(subject, declaration, name, values, "expect", refusals);
+        // allow 只承载不判：上游它是 InjectionInfo 基类元素，上限核对与 require 在同一处（:466-478），
+        // 判定落在装配层。这里读出来进计划，是为了让那一层拿得到值。
+        OptionalInt allow = countsElement(subject, declaration, name, values, "allow", refusals);
+
         if (refusals.size() != before) {
             return List.of();
         }
@@ -218,7 +225,11 @@ public final class ArgInjectionParser {
                         argsOnly,
                         handler,
                         subject,
-                        name));
+                        name,
+                        sliceWritten,
+                        require,
+                        expect,
+                        allow));
             }
         }
         return plans;
@@ -390,6 +401,29 @@ public final class ArgInjectionParser {
                 shift.orElse(ArgAt.Shift.NONE),
                 specifier,
                 constant));
+    }
+
+    /**
+     * {@code require}/{@code expect}/{@code allow} 三个计数元素。
+     *
+     * <p>负值一律拒绝：上游只用非负整数表示「至少/恰好/至多几处」，负值没有定义（{@code -1} 只作为
+     * 注解缺省值出现在字节码里，而缺省在 ASM 里表现为「元素不存在」）。写负值又想当缺省，等于作者对
+     * 计数有要求却表达不出来，静默按缺省处理会把他要的检查删掉。
+     */
+    private static OptionalInt countsElement(
+            String subject, String declaration, String name, AnnotationValues values, String element,
+            List<ArgRefusal> refusals) {
+        OptionalInt declared = values.number(element);
+        if (declared.isEmpty()) {
+            return OptionalInt.empty();
+        }
+        if (declared.getAsInt() < 0) {
+            refusals.add(refuse(subject, declaration, ArgRefusalCode.ELEMENT_UNSUPPORTED,
+                    "@" + name + " 的 " + element + "=" + declared.getAsInt()
+                            + " 是负数：上游只用非负整数表示计数要求，负值没有定义"));
+            return OptionalInt.empty();
+        }
+        return declared;
     }
 
     /** 常量判别式读不出来的原因对应哪个码；四种修复动作不同，不许并成一条。 */

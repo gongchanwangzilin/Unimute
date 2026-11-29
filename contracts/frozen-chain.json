@@ -410,5 +410,15 @@
     "parentCommit" : "831fae2f8554af7db926bdd25ba0cd1f12fe3d44",
     "changed" : [ "schema/umir-v1.schema.json", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
     "reason" : "CLS-006 归档：新增 0 项、变更 2 项、移除 0 项——变更 schema/umir-v1.schema.json（injectionTargets[].memberNamespace：INTERMEDIARY/SRG/MOJMAP/MOD_OWN/UNKNOWN，UNKNOWN 是证据、null 才是缺席）与 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（登记 MIXIN_TARGET_SELECTOR_REGEX_UNSUPPORTED 与 SLICE_ENDPOINT_UNSUPPORTED）。"
+  }, {
+    "seq" : 42,
+    "version" : "1.2.69",
+    "manifestSha256" : "93cf2c58b7ce9238873495140897a9be9f07060ff1d3f99ec09f9bcd64571596",
+    "anchorSha256" : "2c08eec4861ce29379c9c464dbd925fb9f94b875a23593e1cdda3a864d3ad22e",
+    "previousEntrySha256" : "16ee61a0601faba1237608b89643e945310c74e4523b823096b67d3b4bfde3f7",
+    "commit" : "c3a94077726cb13c43ea6442f0cf0ac5d0b5db67",
+    "parentCommit" : "6be3f00ad7d4e57c91d3ec5f97116139a3e83785",
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
+    "reason" : "CLS-006 归档：新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（按主导者裁决把端点形态缺口码定回 MIXIN_SLICE_UNSUPPORTED，SLICE_ENDPOINT_UNSUPPORTED 退役）。"
   } ]
 }

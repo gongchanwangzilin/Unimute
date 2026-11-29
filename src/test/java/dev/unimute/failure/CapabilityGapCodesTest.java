@@ -36,7 +36,7 @@ class CapabilityGapCodesTest {
             "MIXIN_TARGET_NOT_ACCESSIBLE",
             "MIXIN_TARGET_WILDCARD_UNSUPPORTED",
             "MIXIN_TARGET_SELECTOR_REGEX_UNSUPPORTED",
-            "SLICE_ENDPOINT_UNSUPPORTED",
+            "MIXIN_SLICE_UNSUPPORTED",
             "MIXIN_TARGET_MEMBER_UNRESOLVED",
             "MIXIN_TARGET_INHERITED_UNSUPPORTED",
             "SOURCE_LOADER_UNSUPPORTED",
@@ -120,7 +120,7 @@ class CapabilityGapCodesTest {
                             || code.equals("ACCESS_TRANSFORMER_UNSUPPORTED")
                             || code.equals("MIXIN_DECLARATION_MISSING")
                             || INJECT_LAYER_GAPS.contains(code)
-                            || code.equals("SLICE_ENDPOINT_UNSUPPORTED"),
+                            || code.equals("MIXIN_SLICE_UNSUPPORTED"),
                     "缺口码必须属于已声明的缺口家族: " + code);
         }
         assertEquals(

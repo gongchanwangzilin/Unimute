@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.68",
+  "frozenVersion" : "1.2.69",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "CLS-006 归档：新增 0 项、变更 2 项、移除 0 项——变更 schema/umir-v1.schema.json（injectionTargets[].memberNamespace：INTERMEDIARY/SRG/MOJMAP/MOD_OWN/UNKNOWN，UNKNOWN 是证据、null 才是缺席）与 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（登记 MIXIN_TARGET_SELECTOR_REGEX_UNSUPPORTED 与 SLICE_ENDPOINT_UNSUPPORTED）。",
+    "reason" : "CLS-006 归档：新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（按主导者裁决把端点形态缺口码定回 MIXIN_SLICE_UNSUPPORTED，SLICE_ENDPOINT_UNSUPPORTED 退役）。",
     "added" : [ ],
-    "changed" : [ "schema/umir-v1.schema.json（ff8f4f209a2bad13ff9698280198c31a55fbde8951dcdbff9b80ba9924afaba5 → acf6334bdd2c3b1a683a081dfb12a6fec2ed48a51f74a5e05b8f76f38c9411e4）", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（29a03dcd18c6a45a8c30735045ae3839ff01697b8d4b363d0d0a7cfdd5361e6e → 1adef8fefc084c4932cfad5cb6d70080bb80c614fb41d0fe00b9b7ce6a698793）" ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（1adef8fefc084c4932cfad5cb6d70080bb80c614fb41d0fe00b9b7ce6a698793 → 6480643e311ed53bd0d36365597318071ee5eb66cba56a8cbb510aa96120f744）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -252,6 +252,11 @@
     "reason" : "CLS-006 归档：新增 0 项、变更 2 项、移除 0 项——变更 schema/umir-v1.schema.json（injectionTargets[].memberNamespace：INTERMEDIARY/SRG/MOJMAP/MOD_OWN/UNKNOWN，UNKNOWN 是证据、null 才是缺席）与 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（登记 MIXIN_TARGET_SELECTOR_REGEX_UNSUPPORTED 与 SLICE_ENDPOINT_UNSUPPORTED）。",
     "added" : [ ],
     "changed" : [ "schema/umir-v1.schema.json（ff8f4f209a2bad13ff9698280198c31a55fbde8951dcdbff9b80ba9924afaba5 → acf6334bdd2c3b1a683a081dfb12a6fec2ed48a51f74a5e05b8f76f38c9411e4）", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（29a03dcd18c6a45a8c30735045ae3839ff01697b8d4b363d0d0a7cfdd5361e6e → 1adef8fefc084c4932cfad5cb6d70080bb80c614fb41d0fe00b9b7ce6a698793）" ],
+    "removed" : [ ]
+  }, {
+    "reason" : "CLS-006 归档：新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（按主导者裁决把端点形态缺口码定回 MIXIN_SLICE_UNSUPPORTED，SLICE_ENDPOINT_UNSUPPORTED 退役）。",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（1adef8fefc084c4932cfad5cb6d70080bb80c614fb41d0fe00b9b7ce6a698793 → 6480643e311ed53bd0d36365597318071ee5eb66cba56a8cbb510aa96120f744）" ],
     "removed" : [ ]
   } ],
   "testMethods" : {
@@ -698,7 +703,7 @@
     "sha256" : "7a6a96d0390871072582bbc4010b6085b08936df4e87ae6db1a5302174f227ae"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java",
-    "sha256" : "1adef8fefc084c4932cfad5cb6d70080bb80c614fb41d0fe00b9b7ce6a698793"
+    "sha256" : "6480643e311ed53bd0d36365597318071ee5eb66cba56a8cbb510aa96120f744"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapTest.java",
     "sha256" : "858268e62461b5474e1603628bb41c4ac02024b7f5f0555e6932f252d4461661"

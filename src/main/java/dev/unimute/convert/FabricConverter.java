@@ -1039,7 +1039,7 @@ public final class FabricConverter {
                             + "）声明了 " + where + " 的 @At(\"" + raw + "\")，本加载器不支持该注入点种类："
                             + "拒绝而不是按全方法注入，因为那会把注入范围放大到整个方法",
                     List.of(configEntry, classEntry),
-                    "SLICE_ENDPOINT_UNSUPPORTED");
+                    "MIXIN_SLICE_UNSUPPORTED");
         }
 
         private void convertDependencies() {

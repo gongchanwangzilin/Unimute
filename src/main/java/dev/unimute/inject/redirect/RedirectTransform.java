@@ -56,6 +56,14 @@ import org.objectweb.asm.Type;
  * 压回（{@link dev.unimute.inject.injectAt.StackSpill}）。搬运用的是直线代码，跳转目标处的栈形状不变，
  * 因此原栈帧表仍然成立；{@code long}/{@code double} 按两槽分配，不会踩到相邻槽。
  *
+ * <p>处理器的形参可以在被替换指令要求的那几位之后再接若干位，上游约定是「<b>按顺序逐个接收目标方法的形参</b>」
+ * （不是 {@code @Local}：那个是 MixinExtras 的语法糖，不在 Mixin 自己的捕获语义里）。例如 sodium 的
+ * {@code BackgroundRendererMixin.redirectSampleColor} 在 {@code (Vector3d, RgbFetcher)} 之后接了
+ * {@code (Camera, float, ClientWorld, int, float)}，正好等于被注入方法 {@code render} 的五个形参。
+ * 这几位从目标方法的形参槽里读，所以与栈上已压好的操作数无关，也不会被 {@link StackSpill} 的临时槽覆盖。
+ * 数量超出目标形参、类型不符、需要 {@code @Coerce} 转换的一律记
+ * {@link TransformRejectionCode#REDIRECT_HANDLER_CAPTURE_MISMATCH}。
+ *
  * <p>{@code FIELD}、{@code NEW} 注入点与构造器 {@code <init>} 的替换都不在能力内，各有独立拒绝码；
  * 一条计划落不下去，整类不产出字节码。
  */
@@ -203,17 +211,12 @@ public final class RedirectTransform {
             HostScan.Instruction instruction = sites.get(index);
             int opcode = instruction.opcode();
             String expected = expectedDescriptor(opcode, callTarget);
-            List<Type> captures = captureTail(expected, handler.descriptor());
-            if (!captures.isEmpty()) {
-                sink.add(refuse(plan, TransformRejectionCode.REDIRECT_HANDLER_CAPTURE_UNSUPPORTED,
-                        "替换 " + callTarget.describe() + "（" + opcodeName(opcode) + "）要求处理器描述符 "
-                                + expected + "，处理器 " + plan.handler() + " 多出 " + captures.size()
-                                + " 位捕获形参 " + captures + "（上游 @Local / @Local(argsOnly) 的捕获位）："
-                                + "本变换器还没实现按捕获位读局部变量槽，按位截断会把错的实参递给处理器，"
-                                + "所以整条计为「我们还没做到」，不是模组描述符写错"));
+            CaptureSlots captured = resolveCaptures(plan, expected, handler, facts);
+            if (captured.rejection().isPresent()) {
+                sink.add(captured.rejection().get());
                 continue;
             }
-            if (!expected.equals(handler.descriptor())) {
+            if (!baseMatches(expected, handler.descriptor())) {
                 sink.add(refuse(plan, TransformRejectionCode.REDIRECT_HANDLER_DESCRIPTOR_MISMATCH,
                         "替换 " + callTarget.describe() + "（" + opcodeName(opcode) + "）要求处理器描述符 "
                                 + expected + "，处理器 " + plan.handler() + " 却是 " + handler.descriptor()));
@@ -229,7 +232,8 @@ public final class RedirectTransform {
                     new TransformSite(InjectionKind.REDIRECT, AtKind.INVOKE, plan.targetClass(),
                             plan.targetSelector(), at.target(), instruction.index()),
                     handler,
-                    operandTypes(opcode, callTarget)));
+                    operandTypes(opcode, callTarget),
+                    captured.slots()));
         }
     }
 
@@ -269,16 +273,12 @@ public final class RedirectTransform {
         for (int index : selected) {
             HostScan.Instruction instruction = sites.get(index);
             String expected = expectedFieldDescriptor(instruction.opcode(), field);
-            List<Type> captures = captureTail(expected, handler.descriptor());
-            if (!captures.isEmpty()) {
-                sink.add(refuse(plan, TransformRejectionCode.REDIRECT_HANDLER_CAPTURE_UNSUPPORTED,
-                        "替换 " + key + "（" + opcodeName(instruction.opcode()) + "）要求处理器描述符 "
-                                + expected + "，处理器 " + plan.handler() + " 多出 " + captures.size()
-                                + " 位捕获形参 " + captures + "（上游 @Local / @Local(argsOnly) 的捕获位）："
-                                + "本变换器还没实现按捕获位读局部变量槽，所以整条计为「我们还没做到」"));
+            CaptureSlots captured = resolveCaptures(plan, expected, handler, facts);
+            if (captured.rejection().isPresent()) {
+                sink.add(captured.rejection().get());
                 continue;
             }
-            if (!expected.equals(handler.descriptor())) {
+            if (!baseMatches(expected, handler.descriptor())) {
                 sink.add(refuse(plan, TransformRejectionCode.REDIRECT_HANDLER_DESCRIPTOR_MISMATCH,
                         "替换 " + key + "（" + opcodeName(instruction.opcode()) + "）要求处理器描述符 "
                                 + expected + "，处理器 " + plan.handler() + " 却是 " + handler.descriptor()
@@ -295,7 +295,8 @@ public final class RedirectTransform {
                     new TransformSite(InjectionKind.REDIRECT, AtKind.FIELD, plan.targetClass(),
                             plan.targetSelector(), at.target(), instruction.index()),
                     handler,
-                    fieldOperands(instruction.opcode(), field)));
+                    fieldOperands(instruction.opcode(), field),
+                    captured.slots()));
         }
     }
 
@@ -352,20 +353,106 @@ public final class RedirectTransform {
         return true;
     }
 
-    /**
-     * 处理器比要求多出来的尾部形参，是不是上游的 {@code @Local} 捕获位。
-     *
-     * <p>判据是结构化的：被替换指令要求的形参是处理器形参的前缀，且后面还有。Mixin 的捕获形参一律写在
-     * 目标形参之后，所以「前缀相同 + 有后缀」就只能是捕获位，不可能是描述符写错。返回空表示不是这种形态，
-     * 由调用方按 {@code REDIRECT_HANDLER_DESCRIPTOR_MISMATCH} 拒。
-     */
-    private static List<Type> captureTail(String expected, String actual) {
-        List<Type> wanted = List.of(Type.getArgumentTypes(expected));
-        List<Type> given = List.of(Type.getArgumentTypes(actual));
-        if (given.size() <= wanted.size() || !given.subList(0, wanted.size()).equals(wanted)) {
-            return List.of();
+    /** 处理器的形参能不能被拆成「被替换指令那几位」+「目标方法形参的前若干位」。 */
+    private static boolean baseMatches(String expected, String actual) {
+        Type[] wanted = Type.getArgumentTypes(expected);
+        Type[] given = Type.getArgumentTypes(actual);
+        if (given.length < wanted.length) {
+            return false;
         }
-        return given.subList(wanted.size(), given.size());
+        for (int i = 0; i < wanted.length; i++) {
+            if (!given[i].equals(wanted[i])) {
+                return false;
+            }
+        }
+        return Type.getReturnType(expected).equals(Type.getReturnType(actual));
+    }
+
+    /**
+     * 处理器多出来的尾部形参各自从哪儿取值。
+     *
+     * <p>上游语义（{@code Injector#validateParams} + {@code RedirectInjector#injectAtInvoke}）：处理器形参先
+     * 吃掉被替换指令要求的那几位，剩下的<b>按顺序逐个接收目标方法的形参</b>，从形参槽里读出来再压栈。
+     * 所以这里核对的是「尾部形参 == 目标方法形参的前 N 位」，并把每个形参换算成它的局部变量槽。
+     *
+     * <p>返回空表示这条计划被判死（拒绝已落进 {@code sink}），调用方跳过本处即可。数量超出、类型不符、
+     * 需要类型转换的一律落在 {@link TransformRejectionCode#REDIRECT_HANDLER_CAPTURE_MISMATCH}：
+     * 我们不做 {@code @Coerce} 那种隐式转换，静默转换会把错的实参递给处理器。
+     */
+    private static CaptureSlots resolveCaptures(
+            InjectionPlan plan, String expected, HandlerMethod handler, HostScan.MethodFacts facts) {
+        Type[] required;
+        Type[] given;
+        try {
+            required = Type.getArgumentTypes(expected);
+            given = Type.getArgumentTypes(handler.descriptor());
+        } catch (RuntimeException malformed) {
+            return CaptureSlots.refused(refuse(plan, TransformRejectionCode.REDIRECT_HANDLER_DESCRIPTOR_MISMATCH,
+                    "处理器 " + plan.handler() + " 的描述符解析不了: " + malformed.getMessage()
+                            + "；解析不出来的签名不能被当作「没有捕获位」放过去"));
+        }
+        int extra = given.length - required.length;
+        if (extra <= 0) {
+            return CaptureSlots.of(List.of());
+        }
+        Type[] targetArgs;
+        try {
+            targetArgs = Type.getArgumentTypes(plan.targetDescriptor());
+        } catch (RuntimeException malformed) {
+            return CaptureSlots.refused(refuse(plan, TransformRejectionCode.AT_TARGET_MALFORMED,
+                    "计划里的目标描述符 " + plan.targetDescriptor() + " 解析不了: " + malformed.getMessage()));
+        }
+        List<CaptureLoad> slots = argumentSlots(targetArgs, facts.isStatic());
+        if (extra > slots.size()) {
+            return CaptureSlots.refused(refuse(plan, TransformRejectionCode.REDIRECT_HANDLER_CAPTURE_MISMATCH,
+                    "处理器 " + plan.handler() + " 在被替换指令要求的 " + required.length + " 位之外多出 " + extra
+                            + " 位形参，而目标方法 " + plan.targetSelector() + " 只有 " + slots.size()
+                            + " 个形参可捕获；上游约定是「多出的形参按顺序逐个接收目标方法形参」，"
+                            + "多出来的这几位没有对应物"));
+        }
+        List<CaptureLoad> captured = new ArrayList<>(extra);
+        for (int i = 0; i < extra; i++) {
+            Type wanted = slots.get(i).type();
+            if (!given[required.length + i].equals(wanted)) {
+                return CaptureSlots.refused(refuse(plan, TransformRejectionCode.REDIRECT_HANDLER_CAPTURE_MISMATCH,
+                        "处理器 " + plan.handler() + " 的第 " + (required.length + i) + " 位形参是 "
+                                + given[required.length + i].getClassName() + "，目标方法 " + plan.targetSelector()
+                                + " 的第 " + i + " 个形参却是 " + wanted.getClassName()
+                                + "：捕获位按顺序逐个对应目标形参，类型不符时本变换器不做隐式转换"));
+            }
+            captured.add(slots.get(i));
+        }
+        return CaptureSlots.of(List.copyOf(captured));
+    }
+
+    /**
+     * 目标方法的形参各自落在哪个局部变量槽。
+     *
+     * <p>槽号按 JVM 规则累加：实例方法的槽 0 是 {@code this}，所以形参从 1 起；{@code long}/{@code double}
+     * 占两槽。读错槽号不会报错，只会把另一个变量的值悄悄递给处理器，所以这里一次算全、按位置取。
+     */
+    private static List<CaptureLoad> argumentSlots(Type[] arguments, boolean isStatic) {
+        List<CaptureLoad> slots = new ArrayList<>(arguments.length);
+        int slot = isStatic ? 0 : 1;
+        for (Type argument : arguments) {
+            slots.add(new CaptureLoad(argument, slot));
+            slot += argument.getSize();
+        }
+        return List.copyOf(slots);
+    }
+
+    /** 按类型选装载指令：引用与数组走 {@code ALOAD}，四种基本类型各有自己的装载指令。 */
+    private static void emitLoad(MethodVisitor visitor, CaptureLoad capture) {
+        int opcode = switch (capture.type().getSort()) {
+            case Type.BOOLEAN, Type.BYTE, Type.CHAR, Type.SHORT, Type.INT -> Opcodes.ILOAD;
+            case Type.LONG -> Opcodes.LLOAD;
+            case Type.FLOAT -> Opcodes.FLOAD;
+            case Type.DOUBLE -> Opcodes.DLOAD;
+            case Type.ARRAY, Type.OBJECT -> Opcodes.ALOAD;
+            default -> throw new IllegalStateException("描述符里出现了不能做局部变量的类型 "
+                    + capture.type() + "：只可能是方法类型或 void，而形参不可能是这两种");
+        };
+        visitor.visitVarInsn(opcode, capture.slot());
     }
 
     /** {@code @At.opcode} 收窄：没写就是全收，写了只收那个操作码的指令。 */
@@ -485,8 +572,24 @@ public final class RedirectTransform {
                 code, plan.targetClass(), plan.targetSelector(), plan.handler(), reason);
     }
 
-    /** 一处已判定可换的调用：写入点记录 + 处理器 + 被替换调用在栈上的操作数形状。 */
-    private record PlannedSite(TransformSite site, HandlerMethod handler, List<Type> operands) {}
+    /** 一处已判定可换的调用：写入点记录 + 处理器 + 被替换调用在栈上的操作数形状 + 按位捕获的目标形参。 */
+    private record PlannedSite(
+            TransformSite site, HandlerMethod handler, List<Type> operands, List<CaptureLoad> captures) {}
+
+    /** 一个捕获位：目标方法某个形参的类型与它的局部变量槽。 */
+    private record CaptureLoad(Type type, int slot) {}
+
+    /** 捕获位解析结果：成功时给出「从哪个槽读什么类型」，失败时带着已构造好的拒绝记录由调用方落进 sink。 */
+    private record CaptureSlots(List<CaptureLoad> slots, Optional<TransformRejection> rejection) {
+
+        static CaptureSlots of(List<CaptureLoad> slots) {
+            return new CaptureSlots(slots, Optional.empty());
+        }
+
+        static CaptureSlots refused(TransformRejection rejection) {
+            return new CaptureSlots(List.of(), Optional.of(rejection));
+        }
+    }
 
     /** 只给已判定要改的方法挂上替换器，其余方法原样透传。 */
     private static final class RedirectingClassVisitor extends ClassVisitor {
@@ -539,19 +642,30 @@ public final class RedirectTransform {
             }
         }
 
-        /** 就地换成处理器调用：静态处理器一条 {@code INVOKESTATIC}；实例处理器先把操作数搬开再压 {@code this}。 */
+        /**
+         * 就地换成处理器调用：静态处理器一条 {@code INVOKESTATIC}；实例处理器先把操作数搬开再压 {@code this}。
+         *
+         * <p>捕获位一律在操作数之后压栈——处理器形参的次序是「被替换指令那几位 + 目标方法形参」，而捕获值来自
+         * 目标方法的形参槽，与栈上已有的操作数互不相干；{@link StackSpill} 的临时槽从方法用过的槽之后起算，
+         * 不会踩到这些形参槽。
+         */
         private void emitReplacement(PlannedSite site) {
-            if (!site.handler().needsReceiver()) {
-                site.handler().emitInvocation(mv);
+            if (site.handler().needsReceiver()) {
+                StackSpill spill =
+                        StackSpill.of(site.operands(), StackSpill.firstFreeSlot(methodDescriptor, staticMethod));
+                spill.store(mv);
+                mv.visitVarInsn(Opcodes.ALOAD, 0);
+                spill.load(mv);
+            }
+            for (CaptureLoad capture : site.captures()) {
+                emitLoad(mv, capture);
+            }
+            if (site.handler().needsReceiver()) {
+                mv.visitMethodInsn(Opcodes.INVOKESPECIAL, site.handler().owner(), site.handler().name(),
+                        site.handler().descriptor(), false);
                 return;
             }
-            StackSpill spill =
-                    StackSpill.of(site.operands(), StackSpill.firstFreeSlot(methodDescriptor, staticMethod));
-            spill.store(mv);
-            mv.visitVarInsn(Opcodes.ALOAD, 0);
-            spill.load(mv);
-            mv.visitMethodInsn(Opcodes.INVOKESPECIAL, site.handler().owner(), site.handler().name(),
-                    site.handler().descriptor(), false);
+            site.handler().emitInvocation(mv);
         }
 
         @Override

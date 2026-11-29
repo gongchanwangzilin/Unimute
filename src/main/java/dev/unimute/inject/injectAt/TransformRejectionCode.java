@@ -125,14 +125,13 @@ public enum TransformRejectionCode {
     REDIRECT_EXPECT_MISMATCH,
 
     /**
-     * {@code @Redirect} 处理器的形参比被替换指令要求的<b>多出尾部若干位</b>：那是上游 Mixin 的
-     * {@code @Local} / {@code @Local(argsOnly = true)} 捕获位，不是模组把描述符写错了。
+     * {@code @Redirect} 处理器多出的形参与目标方法形参对不上：上游约定是「多出的形参按顺序逐个接收目标方法的
+     * 形参」，所以数量超出、类型不符、需要类型转换（{@code @Coerce}）都属于这一类。
      *
-     * <p>与 {@link #REDIRECT_HANDLER_DESCRIPTOR_MISMATCH} 分开的理由是「下一步该改谁」不同：描述符不符是
-     * 模组侧的事，捕获位是我们还没实现的变换能力（读局部变量槽并按声明位次压栈）。同一句话两种成因，
-     * 下一个人就得把模组和加载器各查一遍。
+     * <p>与 {@link #REDIRECT_HANDLER_DESCRIPTOR_MISMATCH} 分开的理由是「下一步该改谁」不同：描述符不符说的是
+     * 被替换调用那几位，捕获位不符说的是目标方法的形参全表，拒绝理由必须写清是第几位、期望什么、实际什么。
      */
-    REDIRECT_HANDLER_CAPTURE_UNSUPPORTED,
+    REDIRECT_HANDLER_CAPTURE_MISMATCH,
 
     /** {@code @ModifyArg}/{@code @ModifyVariable} 已定位到的注入点里，有指令在写入时对不上（序号越界或种类不符）。 */
     ARG_POINT_UNMATCHED,

@@ -658,6 +658,7 @@ public final class InjectionEngine {
         int appliedPlans = 0;
         Map<String, HandlerMethod> mergedHandlers = new TreeMap<>();
         Map<InjectionPlan, String[]> mergeFailures = new LinkedHashMap<>();
+        Map<String, List<String>> mergeRenames = new TreeMap<>();
         Map<String, List<InjectionPlan>> byMixin = new TreeMap<>();
         for (InjectionPlan plan : ordered) {
             byMixin.computeIfAbsent(plan.sourceRef().mixinClass(), unused -> new ArrayList<>()).add(plan);
@@ -686,8 +687,10 @@ public final class InjectionEngine {
                 }
                 continue;
             }
+            List<String> renames = new ArrayList<>();
             MixinMerge.Result merged = MixinMerge.merge(
-                    current, hostInternal, mixin, mergeable, mixinBytes, keptOut, classTable);
+                    current, hostInternal, mixin, mergeable, mixinBytes, keptOut, classTable, renames::add);
+            mergeRenames.computeIfAbsent(entry.getKey(), unused -> new ArrayList<>()).addAll(renames);
             if (merged instanceof MixinMerge.Applied applied) {
                 current = applied.hostBytes();
                 mergedHandlers.putAll(applied.handlers());
@@ -717,7 +720,7 @@ public final class InjectionEngine {
                 }
                 TransformResult overwritten =
                         OverwriteTransform.apply(current, plan, mixin, classTable);
-                ledger.addAll(ledgerFor(List.of(plan), overwritten, "OverwriteTransform"));
+                ledger.addAll(ledgerFor(List.of(plan), overwritten, "OverwriteTransform", mergeRenames));
                 if (overwritten instanceof TransformResult.Transformed transformed) {
                     current = transformed.bytes();
                     appliedPlans++;
@@ -728,7 +731,7 @@ public final class InjectionEngine {
                     ? RedirectTransform.apply(current, List.of(plan), lookup)
                     : InjectTransform.apply(current, List.of(plan), lookup, classTable);
             ledger.addAll(ledgerFor(List.of(plan), result,
-                    plan.kind() == InjectionKind.REDIRECT ? "RedirectTransform" : "InjectTransform"));
+                    plan.kind() == InjectionKind.REDIRECT ? "RedirectTransform" : "InjectTransform", mergeRenames));
             if (result instanceof TransformResult.Transformed transformed) {
                 current = transformed.bytes();
                 appliedPlans++;
@@ -740,7 +743,11 @@ public final class InjectionEngine {
         return new ClassTransform(current, ledger);
     }
 
-    private List<LedgerEntry> ledgerFor(List<InjectionPlan> plans, TransformResult result, String phase) {
+    private List<LedgerEntry> ledgerFor(
+            List<InjectionPlan> plans,
+            TransformResult result,
+            String phase,
+            Map<String, List<String>> mergeRenames) {
         List<LedgerEntry> out = new ArrayList<>();
         if (result instanceof TransformResult.Transformed transformed) {
             for (InjectionPlan plan : plans) {
@@ -754,7 +761,9 @@ public final class InjectionEngine {
                         plan.at().map(InjectionPoint::describe).orElse(""),
                         plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
                         Status.APPLIED, "", site, phase + " 写入 " + landingOf(plan)
-                                + overrideNote(plan)));
+                                + overrideNote(plan)
+                                + renameNotes(mergeRenames.getOrDefault(plan.sourceRef().mixinClass(),
+                                        List.of()))));
             }
             return out;
         }
@@ -843,6 +852,11 @@ public final class InjectionEngine {
      * <p>这是本项目口径里「我们做了一个选择就必须写出来」的直接实现——按覆写关系把注入落到实现类上
      * 不是静默少做，但它同样是我们的判断，玩家与下一个维护者都该在台账里看到它。
      */
+    /** 这次合入给这个 Mixin 的成员加过的前缀，逐条挂在台账那一行后面（改名是我们做的选择，必须可见）。 */
+    private static String renameNotes(List<String> renames) {
+        return renames.isEmpty() ? "" : "；" + String.join("；", renames);
+    }
+
     private static String overrideNote(InjectionPlan plan) {
         if (plan.selector().equals(plan.targetSelector())) {
             return "";

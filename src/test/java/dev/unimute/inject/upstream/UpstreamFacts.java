@@ -16,8 +16,15 @@ package dev.unimute.inject.upstream;
  */
 final class UpstreamFacts {
 
-    /** {@code git rev-parse HEAD}（clone --depth 1，2026-11-29 取）。 */
+    /** {@code git rev-parse HEAD}（clone --depth 1，2026-11-29 取）。这是 master，0.8.7 世代。 */
     static final String COMMIT = "4053421aa10aaac6127d969028a29c94fe3054f6";
+
+    /**
+     * {@code SpongePowered/Mixin} 标签 {@code 0.8.5} 的 HEAD：**1.20.1 生产环境实际跑的那一代**
+     * （Forge / NeoForge / fabric-loader ≤0.15 都带 0.8.5）。注入次序这类结论必须按它核，
+     * 不能拿 master 的相位数值代替——两代在「有没有分相」上不是一回事。
+     */
+    static final String COMMIT_085 = "155314e6e91465dad727e621a569906a410cd6f4";
 
     private static final String ROOT = "SpongePowered/Mixin@4053421 ";
     private static final String INJ = "src/main/java/org/spongepowered/asm/mixin/injection/";
@@ -52,6 +59,11 @@ final class UpstreamFacts {
 
     static String struct(String file, int line) {
         return ROOT + STRUCT + file + ":" + line;
+    }
+
+    /** 0.8.5 标签下的 {@code transformer/} 坐标。 */
+    static String v085(String file, int line) {
+        return "SpongePowered/Mixin@155314e6 " + TR + file + ":" + line;
     }
 
     static String transform(String file, int line) {

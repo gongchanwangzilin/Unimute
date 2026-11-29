@@ -179,19 +179,20 @@ final class ConformanceCases {
                                 MixinBytes.Ann.inject().methods("calls()V")
                                         .at(MixinBytes.AtSpec.to("Lbench/Sink;step()V").ordinal(-1))),
                         "calls()V", "onCall", "()V",
-                        "injectAt/InjectTransform.java:473-478（负 ordinal 一律 ORDINAL_NEGATIVE_UNSUPPORTED）",
+                        "injectAt/InjectTransform.java:581-596（ordinal=-1 与不写等价、返回全部匹配）",
                         UpstreamFacts.inj("At.java", 175)),
 
-                injectCase("B03", "B ordinal", "ordinal=5 超出 3 处命中：上游硬失败",
+                injectCase("B03", "B ordinal", "ordinal=5 超出 3 处命中：这一轮没找到目标，按 require/expect 收场",
                         "@Inject(method = \"calls()V\", at = @At(value = \"INVOKE\", target = \"Lbench/Sink;step()V\", ordinal = 5))",
-                        Upstream.fails("匹配 0 处 → 注入计数不足 → Critical injection failure"),
+                        Upstream.passes("ordinal 是该注入点自己的匹配集合里的序号（At.java:174-185），越界 = 这一轮没有目标；"
+                                + "没写 require 时按 defaultRequire=0（MixinConfig.java:87）安静跳过，不拒绝、也不挪到相邻指令"),
                         Hosts.target("calls()V", Hosts.THREE_CALLS),
                         staticMixin("bench.mixins.OrdinalOutOfRangeMixin", Hosts.TARGET, "onCall", "()V",
                                 MixinBytes.Ann.inject().methods("calls()V")
                                         .at(MixinBytes.AtSpec.to("Lbench/Sink;step()V").ordinal(5))),
                         "calls()V", "onCall", "()V",
-                        "injectAt/InjectTransform.java:479-486（ORDINAL_OUT_OF_RANGE）",
-                        UpstreamFacts.struct("InjectionInfo.java", 529)),
+                        "injectAt/InjectTransform.java:596-602（越界 → AT_TARGET_ABSENT_IN_METHOD，「这一轮没有目标」）+ InjectionEngine.java:889（要求数 0 → SKIPPED）",
+                        UpstreamFacts.points("AfterInvoke.java", 55)),
 
                 // ---------- C：require / expect / required=false ----------
                 injectCase("C01", "C require/expect", "require=0 且零匹配：上游不报错",
@@ -530,13 +531,13 @@ final class ConformanceCases {
                         UpstreamFacts.invoke("RedirectInjector.java", 337)),
 
                 new ConformanceCase("F07", "F @Redirect",
-                        "同一个 INVOKE 上既有 @Inject 又有 @Redirect：上游相位决定注入先落、重定向后落",
+                        "同一个 INVOKE 上既有 @Inject 又有 @Redirect：两条都要落地；**先后由我们自定**（0.8.5 只按声明顺序）",
                         "@Inject(at = @At(value = \"INVOKE\", target = \"Lbench/Sink;step()V\")) 处理器 onBefore()V"
                                 + " + @Redirect(同一 at) 处理器 redirectStep()V",
-                        Upstream.appliedInOrder(2, "onBefore,redirectStep",
-                                "@Inject 落在 CallbackInjectionInfo（DEFAULT=1000），@Redirect 落在 RedirectInjectionInfo"
-                                        + "（REDIRECT=10000），MixinApplicatorStandard 按相位升序逐轮应用 → 注入先在原调用前插回调，"
-                                        + "重定向后把那条原调用换成自己的调用"),
+                        Upstream.applied(2,
+                                "0.8.5 无分相：`MixinTargetContext:1346,1353` 就按 `this.injectors` 的列表顺序逐个注入，"
+                                        + "次序由声明顺序决定、与注解类型无关（0.8.5 的 InjectionInfo 根本没有 order 成员）。"
+                                        + "本例两条都落地，但**跨类型的先后不由上游规定**"),
                         () -> Fixture.of(Hosts.with(Hosts.target("call()V", Hosts.ONE_CALL)),
                                 Watch.of("call()V", List.of(
                                         new Watch.Handler("onBefore", "()V"),
@@ -549,8 +550,9 @@ final class ConformanceCases {
                                                 MixinBytes.Ann.redirect().methods("call()V")
                                                         .at(MixinBytes.AtSpec.to("Lbench/Sink;step()V")))
                                         .source()),
-                        "InjectionEngine.java:724-731,777-782（段内按 kind().name() 字母序，INJECT 排在 REDIRECT 之前，与上游相位同向）",
-                        UpstreamFacts.struct("InjectionInfo.java", 145)),
+                        "InjectionEngine.java:724-731,777-782（段内按 kind().name() 字母序，INJECT 排在 REDIRECT 之前）——"
+                                + "这是**本项目自定的稳定次序**，不是照上游来的：0.8.5 按声明顺序，我们按注解类型名",
+                        UpstreamFacts.v085("MixinTargetContext.java", 1353)),
 
                 // ---------- G：@ModifyArg / @ModifyArgs / @ModifyVariable ----------
                 modifyArgCase("G01", "G 实参族", "@ModifyArg index=0：改第一个实参",
@@ -728,8 +730,9 @@ final class ConformanceCases {
                         "@Overwrite 方法体 tick()V（体里调 Sink.num） + @Inject(method = \"tick()V\", at = @At(\"HEAD\"))"
                                 + " 处理器 onHead()V；宿主原方法体调 Sink.step",
                         Upstream.appliedInOrder(2, "onHead,num",
-                                "观测两条：注入的 1 处回调 onHead + 替换体里的 1 条调用 num。合并（MAIN）先换掉方法体、"
-                                        + "注入（INJECT_APPLY）后扫注入点，所以 onHead 在 num 之前；次序反过来则 onHead 会被"
+                                "0.8.5：合并先于注入——`MixinApplicatorStandard:384` 在 MAIN 轮里 applyMethods 完成"
+                                        + "（含 @Overwrite 的方法体替换），`:396-400` 到 INJECT 轮才 applyInjections，"
+                                        + "所以 HEAD 回调落在替换后的方法体上（onHead 在 num 之前）；次序反过来则 onHead 会被"
                                         + "替换体整个冲掉，只剩 num 一条"),
                         () -> Fixture.of(Hosts.with(Hosts.target("tick()V", Hosts.ONE_CALL)),
                                 Watch.of("tick()V", List.of(
@@ -743,7 +746,7 @@ final class ConformanceCases {
                                                 MixinBytes.Ann.overwrite())
                                         .source()),
                         "InjectionEngine.java:724-731（passRank：@Overwrite=0、其余=1）+ 777-782（两段排序）",
-                        UpstreamFacts.transform("MixinApplicatorStandard.java", 226)),
+                        UpstreamFacts.v085("MixinApplicatorStandard.java", 400)),
 
                 new ConformanceCase("H08", "H Overwrite/Shadow", "@Shadow 方法在宿主里不存在（处理器没引用它）",
                         "@Shadow private void missing()V;",

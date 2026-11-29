@@ -101,6 +101,14 @@ public final class ConformanceRunner {
         Bucket bucket() {
             return policy.bucket();
         }
+
+        /**
+         * 渲染用的类别文字。**次序是我们自定的行必须自带这个标注**：写成「对齐」而实际是我们挑的先后，
+         * 比没有次序更糟——下一个人会拿它当上游判据去改别的东西。
+         */
+        String bucketLabel() {
+            return policy.selfDefinedOrder() ? policy.bucket().label() + "（次序自定）" : policy.bucket().label();
+        }
     }
 
     public static List<Row> run() {
@@ -288,7 +296,14 @@ public final class ConformanceRunner {
         return switch (policy.bucket()) {
             case ALIGNED -> !matches(upstream, ours);
             case FALSE_KILL -> !(upstreamAccepts && ours.refused());
-            case HOLE -> !(upstreamRejects && ours.applied());
+            // 漏洞有两种形态，判据都要拦住：
+            // ①「上游拒绝、我们放」——坏模组进来后在运行期炸在别处；
+            // ②「账记 APPLIED、字节码没写」——上游落了 N 处，我们一条回调都没写而台账全绿，
+            //    玩家少了功能却查不到（F01/F04 就是这一种，见 ConformancePolicy）。
+            case HOLE -> !((upstreamRejects && ours.applied())
+                    || (upstream.kind() == UpstreamKind.APPLIED
+                            && ours.kind() == Observed.Kind.APPLIED
+                            && ours.count() < upstream.count()));
             case GAP -> !(upstreamAccepts && ours.refused());
         };
     }
@@ -368,7 +383,7 @@ public final class ConformanceRunner {
 
     public static String render(List<Row> rows) {
         StringBuilder text = new StringBuilder();
-        text.append("| # | id | 形态 | 上游期望 | 我们结局 | 类别 | --strict |\n");
+        text.append("| # | id | 形态 | 上游期望（依据版本） | 我们结局 | 类别 | --strict |\n");
         text.append("| --- | --- | --- | --- | --- | --- | --- |\n");
         int index = 0;
         for (Row row : rows) {
@@ -403,12 +418,17 @@ public final class ConformanceRunner {
     public static String markdown(List<Row> rows) {
         StringBuilder text = new StringBuilder();
         text.append("# L4 注入 conformance 矩阵 v3（上游形态 × 我们结局 × 修法分栏）\n\n");
-        text.append("上游证据：`SpongePowered/Mixin`，clone `--depth 1`，`git rev-parse HEAD` = `")
-                .append(UpstreamFacts.COMMIT).append("`。\n\n");
-        text.append("跑的是哪棵树：`l4/conformance-corpus` 合入 `fix/L4-receiver-type`（HEAD `249d41e5`）之后的树。")
+        text.append("上游证据：`SpongePowered/Mixin` 两个 clone —— master `--depth 1` = `")
+                .append(UpstreamFacts.COMMIT)
+                .append("`（0.8.7 世代，非次序类行的出处），标签 `0.8.5` = `")
+                .append(UpstreamFacts.COMMIT_085)
+                .append("`（1.20.1 生产环境实际跑的那一代）。两者都不进任何 classpath。\n\n");
+        text.append("跑的是哪棵树：`l4/conformance-corpus` 合入 `fix/L4-receiver-type`（HEAD `8964d5a4`）之后的树。")
                 .append("v2 → v3 加了三条行：`H07`（同一方法既有 `@Overwrite` 又有 `@Inject`，次序决定回调整块还在不在）、")
-                .append("`H08`（`@Shadow` **方法**声明不存在且无人引用）、`F07`（同一 `INVOKE` 上 `@Inject` 与 `@Redirect` 的相位次序）；")
-                .append("并按修后的实跑结果翻栏 `C01 C04 C07 C08 E06 H03 I01`。\n\n");
+                .append("`H08`（`@Shadow` **方法**声明不存在且无人引用）、`F07`（同一 `INVOKE` 上 `@Inject` 与 `@Redirect` 的先后）；")
+                .append("并按修后的实跑结果翻栏 `C01 C04 C07 C08 E06 H03 I01`。")
+                .append("口径修正：次序类的两行不再引用 0.8.7 的相位数值，改按 **0.8.5** 核（见下）；")
+                .append("`F07` 的先后退回「本项目自定」，不再算对齐上游。\n\n");
         text.append("分栏按主导者 2026-11-29 的裁定：**上游宽松的地方我们跟着宽松，我们的严格只允许出现在 `--strict` 下**。\n")
                 .append("四栏的定义与逐行政策在 `ConformancePolicy.java`，分栏与实跑矛盾的行会被标出来并由测试判失败。\n\n");
         text.append("复跑（单 JVM，不跑 gradle test）：\n\n");
@@ -416,6 +436,19 @@ public final class ConformanceRunner {
                 .append(java.io.File.pathSeparator).append("build/classes/java/test")
                 .append(java.io.File.pathSeparator).append("<asm 9.11.1 jars>")
                 .append(" dev.unimute.inject.upstream.ConformanceRunner\n```\n\n");
+        text.append("**上游依据的版本有两个，不许混**：1.20.1 生产环境（Forge / NeoForge / fabric-loader ≤0.15）跑的是 "
+                        + "**Mixin 0.8.5**（`SpongePowered/Mixin@155314e6`），它**没有分相概念**——"
+                        + "`MixinApplicatorStandard:374-400` 只有 MAIN/PREINJECT/INJECT 三轮，"
+                        + "`MixinTargetContext:1346,1353` 按 injectors 列表顺序逐个注入，`InjectionInfo` 也没有 order 成员；"
+                        + "**0.8.7 世代**（master `@4053421`）才有 EARLY/DEFAULT/LATE/REDIRECT 那套相位数值。")
+                .append((char) 10)
+                .append((char) 10)
+                .append("次序类的行（`H07`、`F07`）按 **0.8.5** 核对，出处栏写成 `@155314e6`；"
+                        + "其余行的出处栏写 `@4053421`（master）。**哪一行按哪一代核过，看出处栏的 commit 就够了。**"
+                        + "次序口径：`H07` 的「合并先于注入」是 0.8.5 的轮次结构直接给出的，算对齐；"
+                        + "`F07` 的「INJECT 先于 REDIRECT」**是本项目自定的**（0.8.5 只按声明顺序），矩阵里印成「对齐（次序自定）」。")
+                .append((char) 10)
+                .append((char) 10);
         text.append("列含义：**上游期望**=上游源码规定的结局（未在本地运行上游）；**我们结局**=真跑一遍的结局，")
                 .append("`@#N` 是第一次落点的指令序号；**类别**=误杀 / 漏洞 / 能力缺口 / 对齐；")
                 .append("**--strict**=该形态在严格模式下应不应该拒。\n\n");
@@ -430,7 +463,7 @@ public final class ConformanceRunner {
         int index = 0;
         for (Map.Entry<String, List<Row>> family : byFamily.entrySet()) {
             text.append("\n## ").append(family.getKey()).append("\n\n");
-            text.append("| # | id | 形态 | 注解原文 | 上游期望 | 我们结局 | 类别 | --strict | 修完算对齐的上游判据 | 我们出处 | 上游出处 |\n");
+            text.append("| # | id | 形态 | 注解原文 | 上游期望（依据版本） | 我们结局 | 类别 | --strict | 修完算对齐的上游判据 | 我们出处 | 上游出处（版本·commit） |\n");
             text.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n");
             for (Row row : family.getValue()) {
                 index++;
@@ -441,7 +474,7 @@ public final class ConformanceRunner {
                         .append(" | `").append(escape(testCase.annotation())).append('`')
                         .append(" | ").append(escape(upstreamText(testCase.upstream())))
                         .append(" | ").append(escape(row.observed().describe()))
-                        .append(" | ").append(row.bucket().label())
+                        .append(" | ").append(row.bucketLabel())
                         .append(" | ").append(row.policy().strict().label())
                         .append(" | ").append(escape(row.policy().alignedWhen()))
                         .append(" | ").append(escape(testCase.ourSite()))

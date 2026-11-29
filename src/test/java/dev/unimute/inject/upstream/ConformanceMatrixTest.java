@@ -46,11 +46,11 @@ class ConformanceMatrixTest {
      */
     private static final Set<String> ALIGNED_BASELINE = Set.of(
             "A01", "A02", "A03", "A04", "A05", "A06", "A07",
-            "B01", "B03",
+            "B01", "B02", "B03",
             "C01", "C02", "C04", "C06", "C07", "C08",
             "D01", "D02", "D03", "D04", "D06", "D07", "D08",
             "E02", "E03", "E04", "E05", "E06", "E07",
-            "F01", "F02", "F03", "F04", "F06", "F07",
+            "F02", "F03", "F06",
             "G01", "G02", "G03", "G06", "G07", "G08", "G09",
             "H01", "H02", "H03", "H04", "H07", "H08",
             "I01", "I02");
@@ -71,7 +71,9 @@ class ConformanceMatrixTest {
     void everyRowHasUpstreamEvidenceAndOurJudgementSite() {
         for (ConformanceCase testCase : ConformanceCases.all()) {
             assertFalse(testCase.annotation().isBlank(), testCase.id() + " 没有注解原文");
-            assertTrue(testCase.evidence().contains("@4053421"),
+            // 两个版本都在用：非次序类行取 master（0.8.7 世代）@4053421，次序类行取 1.20.1 生产用的
+            // 0.8.5 @155314e6。判据是「必须带一个 commit sha」，不是「必须带某一个」。
+            assertTrue(testCase.evidence().contains("@4053421") || testCase.evidence().contains("@155314e6"),
                     testCase.id() + " 的上游出处没带 commit sha：" + testCase.evidence());
             assertTrue(testCase.evidence().contains(":"),
                     testCase.id() + " 的上游出处没写行号：" + testCase.evidence());

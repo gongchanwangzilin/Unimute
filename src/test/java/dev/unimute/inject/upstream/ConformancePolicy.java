@@ -80,27 +80,35 @@ final class ConformancePolicy {
      * @param strict       `--strict` 下该不该拒
      * @param alignedWhen  修完之后拿哪条上游判据算对齐（形如「判据 + 上游 文件:行」）
      * @param probeVerified 该行的分栏由「换值对照实验」判定而不是由这一次运行判定（priority 敏感性）
+     * @param selfDefinedOrder 这一行的**次序**是本项目自定的：上游没规定次序，我们的次序不是「对齐上游」的产物。
+     *     这类行在矩阵里印成「对齐（次序自定）」，防止下一个人把我们的选择当成上游判据去改别的地方
      */
-    record Entry(Bucket bucket, Strict strict, String alignedWhen, boolean probeVerified) {
+    record Entry(Bucket bucket, Strict strict, String alignedWhen, boolean probeVerified,
+            boolean selfDefinedOrder) {
 
         static Entry aligned(String alignedWhen) {
-            return new Entry(Bucket.ALIGNED, Strict.NOT_APPLICABLE, alignedWhen, false);
+            return new Entry(Bucket.ALIGNED, Strict.NOT_APPLICABLE, alignedWhen, false, false);
+        }
+
+        /** 落地条数与上游一致，但**先后次序是我们自定的**（上游这一版没有可对齐的次序）。 */
+        static Entry alignedWithOwnOrder(String alignedWhen) {
+            return new Entry(Bucket.ALIGNED, Strict.NOT_APPLICABLE, alignedWhen, false, true);
         }
 
         static Entry falseKill(String alignedWhen) {
-            return new Entry(Bucket.FALSE_KILL, Strict.REFUSE_IN_STRICT, alignedWhen, false);
+            return new Entry(Bucket.FALSE_KILL, Strict.REFUSE_IN_STRICT, alignedWhen, false, false);
         }
 
         static Entry hole(String alignedWhen) {
-            return new Entry(Bucket.HOLE, Strict.REFUSE_BY_DEFAULT, alignedWhen, false);
+            return new Entry(Bucket.HOLE, Strict.REFUSE_BY_DEFAULT, alignedWhen, false, false);
         }
 
         static Entry gap(String alignedWhen) {
-            return new Entry(Bucket.GAP, Strict.REFUSE_IN_STRICT, alignedWhen, false);
+            return new Entry(Bucket.GAP, Strict.REFUSE_IN_STRICT, alignedWhen, false, false);
         }
 
         static Entry gapProbe(String alignedWhen) {
-            return new Entry(Bucket.GAP, Strict.REFUSE_IN_STRICT, alignedWhen, true);
+            return new Entry(Bucket.GAP, Strict.REFUSE_IN_STRICT, alignedWhen, true, false);
         }
     }
 
@@ -138,8 +146,8 @@ final class ConformancePolicy {
 
         // ---- B ordinal
         map.put("B01", Entry.aligned("BeforeInvoke 的 ordinal 从 0 起算"));
-        map.put("B02", Entry.falseKill("`injection/At.java:185`：ordinal=-1 等于「不设 ordinal」，`select` 把 -1 折成全部匹配"));
-        map.put("B03", Entry.aligned("ordinal 越界 → 匹配 0 处 → 注入失败"));
+        map.put("B02", Entry.aligned("`injection/At.java:185`：ordinal=-1 等于「不设 ordinal」，返回全部匹配"));
+        map.put("B03", Entry.aligned("`points/AfterInvoke.java:54-58` + `points/BeforeConstant.java:232-244`：ordinal 只是匹配集合里的序号，越界 = 这一轮没有目标，按 require/expect 收场（缺省 0 安静跳过），不拒绝、不挪到相邻指令"));
 
         // ---- C require / expect / required=false
         map.put("C01", Entry.aligned("`struct/InjectionInfo.java:401-402`：require=0 时零匹配不失败；我们落 SKIPPED 台账行、摘要写清放弃了哪一条"));
@@ -171,14 +179,15 @@ final class ConformancePolicy {
         map.put("E07", Entry.aligned("simple callback descriptor：只收 CallbackInfo"));
 
         // ---- F @Redirect
-        map.put("F01", Entry.aligned("实例调用的接收者成为首位形参"));
+        map.put("F01", Entry.hole("实例调用的接收者成为首位形参；当前 `RedirectTransform` 的写入器按绝对指令序号找站点、而站点记的是匹配序号（`4779d3f1`），于是账记 APPLIED、字节码原样——两处度量必须统一成一件事"));
         map.put("F02", Entry.aligned("静态调用就地替换"));
         map.put("F03", Entry.aligned("字段读改写"));
-        map.put("F04", Entry.aligned("字段写改写"));
+        map.put("F04", Entry.hole("字段写改写；同 F01 的度量错配：站点按匹配序号登记、写入器按绝对指令序号找，落点非 #0 时静默不写"));
         map.put("F05", Entry.gap("`injection/invoke/RedirectInjector.java:295,337` 的 NEW 分支（工厂式改写）"));
         map.put("F06", Entry.aligned("描述符不等价 → 拒绝"));
-        map.put("F07", Entry.aligned("`struct/InjectionInfo.java:145,155`：@Inject 在 DEFAULT=1000、@Redirect 在 REDIRECT=10000，"
-                + "按相位升序应用 → 注入先落、重定向后落"));
+        map.put("F07", Entry.hole("两条都要落地：`@Inject` 已落、`@Redirect` 那条被 F01 同源的度量错配吞掉（账记 APPLIED）；"
+                + "修好后**先后次序仍是我们自定的**——0.8.5 无分相（`MixinTargetContext.java:1346,1353` 按 injectors 列表顺序），"
+                + "跨类型先后不由上游规定，只保证同一输入上永远一样"));
 
         // ---- G 实参族
         map.put("G01", Entry.aligned("index 指定实参位"));
@@ -198,8 +207,8 @@ final class ConformancePolicy {
         map.put("H04", Entry.aligned("被引用的 @Shadow 成员不存在 → 拒绝"));
         map.put("H05", Entry.gapProbe("`injection/Mixin.java:86-96`：priority 参与 Mixin 应用次序"));
         map.put("H06", Entry.gapProbe("`injection/Mixin.java:86-96`：priority 参与 Mixin 应用次序"));
-        map.put("H07", Entry.aligned("`transformer/MixinApplicatorStandard.java:226`：MAIN（含 @Overwrite 的方法体替换）先于 "
-                + "INJECT_APPLY，与 passRank 的两段排序一致"));
+        map.put("H07", Entry.aligned("0.8.5 `transformer/MixinApplicatorStandard.java:384`（MAIN 轮 applyMethods 完成合并）先于 "
+                + "`:396-400`（INJECT 轮才 applyInjections），与 passRank 的两段排序同向"));
         map.put("H08", Entry.aligned("`transformer/MixinPreProcessorStandard.java:442`：@Shadow 方法声明必须在宿主里找得到，"
                 + "与处理器有没有引用它无关"));
 

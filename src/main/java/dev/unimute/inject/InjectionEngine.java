@@ -465,7 +465,9 @@ public final class InjectionEngine {
                     PlannedArg retargeted =
                             new PlannedArg(retargetArg(plan, found.declaredBy()), planned.mixinClass());
                     byte[] host = carried.getOrDefault(found.declaredBy(), hosts.get(found.declaredBy()));
-                    ClassTransform applied = applyArgPlan(retargeted, host, handlers, classTable);
+                    // 本地编译垫片，不进整合：3f35e5d1 在 run(...) 的实参搬运循环里用了 classTable，而 run 没有这个局部；
+                    // 它自己调用 transformClass 时传的就是 hosts（InjectionEngine.java:493-494），这里按同一份表传，语义不变。正式修法归 UNIM-39。
+                    ClassTransform applied = applyArgPlan(retargeted, host, handlers, hosts);
                     ledger.addAll(applied.ledger());
                     if (applied.bytes() != null) {
                         carried.put(found.declaredBy(), applied.bytes());

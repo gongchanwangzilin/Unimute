@@ -165,11 +165,50 @@ ferritecore 与 curios 的拒绝发生在**转换阶段**，与宿主索引无�
 4. **继承只沿直接父类一层**：`JarInjectionTargetRegistry` 的既有口径。索引里有完整父类链（逐类 `superName`），
    但注册表只看一层，命不中时给 `MIXIN_TARGET_INHERITED_UNSUPPORTED`（balm 改后 9 条）。要放宽得改注册表，
    不在本轮范围。
-5. **索引只来自客户端 jar**：modloader 与别的模组提供的类（`net.neoforged.*`、模组互相依赖的类）永远不在索引里。
-   这类目标报 `MIXIN_TARGET_CLASS_UNRESOLVED` 是真实缺失，属于「模组依赖别的模组」的正常情形，
-   不是索引缺项。
+5. **宿主索引只来自客户端 jar + libraries**：modloader 提供的类（`net.neoforged.*`）不在索引里，报
+   `MIXIN_TARGET_CLASS_UNRESOLVED` 是真实情形。**别的模组提供的类**属于另一回事——那不是宿主该回答的问题，
+   而是「本次加载集里有没有这个制品」，见下一节：把它们并进索引时必须标成 `SourceKind.ARTIFACT`，不许冒充宿主。
 6. **不索引的条目**：`META-INF/` 下的一切与 `module-info.class`。客户端 jar 里没有 multi-release 变体；
    将来若要支持，必须先把「变体选择」写成显式规则，而不是在索引里猜。
 7. **仓库内的接线范围**：本轮只新增了 `preflight/host` 下的索引构建与 `docs/host-index.md`，
    没有改 `LoaderPipeline`、转换器、契约与 `build.gradle`。索引 jar 由测试显式传给
    `loadAgainstHostJar`；`LoaderMain` 的宿主参数本来就可以直接指到这两份 jar。
+
+## 七、参评集里其它制品的类（跨模组注入）
+
+iris 注 sodium、indium 注 sodium 是渲染组最常见的跨模组注入，这些目标类**永远不在宿主 jar 里**：
+靠宿主索引解不到，也不该算宿主缺陷。所以索引支持第二类源：
+
+| 源 | 构造 | 归类 |
+| --- | --- | --- |
+| 宿主 | `IndexSource.host(jar)` | `SourceKind.HOST` |
+| 参评集里的制品 | `IndexSource.artifact(modId, jar)` | `SourceKind.ARTIFACT` |
+
+四条规矩，都在 `HostClassIndex.ofSources` 里：
+
+1. **标签由调用方给**，不从文件名猜。「`sodium-fabric-0.5.13.jar` 属于模组 `sodium`」是调用方的知识。
+2. **宿主优先**。同一个类在宿主与制品里都有且事实一致时，归类记 `HOST`——「宿主提供了它」是更强的事实。
+3. **同名冲突显式拒绝**。字节码事实不一致就抛 `ConflictingClassException` 并写出两个来源；绝不「先到者胜」。
+4. **内嵌 jar 递归进去**。Fabric 的 bundle（例如 `fabric-api`）把子模块放在 `META-INF/jars/*.jar`，
+   类不在外层条目上。最多递归 `4` 层，超过就抛，不猜「大概在第一层」。
+
+报表侧对应五栏归因（`HostIndexCoverageMain`）：`RESOLVED_BY_HOST`、`RESOLVED_BY_OWN_ARTIFACT`、
+`RESOLVED_BY_OTHER_ARTIFACT`、`PROVIDED_BY_PLATFORM`、`UNATTRIBUTED`。把「制品」拆成自己与别人两栏，
+是因为「别人的制品没进参评集」和「目标是模组自己的类」是两件完全不同的事。
+
+渲染组 156 条实测（sodium + iris + indium + fabric-api 四件当参评集）：
+
+```
+targets=156
+class.level.resolved=135/156
+member.level.resolved=152/156
+attribution.RESOLVED_BY_HOST=135
+attribution.RESOLVED_BY_OWN_ARTIFACT=0
+attribution.RESOLVED_BY_OTHER_ARTIFACT=18
+attribution.PROVIDED_BY_PLATFORM=3
+attribution.UNATTRIBUTED=0
+```
+
+剩下 4 条：3 条是 JDK 类（`CompletableFuture`、`Iterable`、`Map`，索引里没有运行时镜像，归类为平台提供是诚实的），
+1 条 `MultiBufferSource$BufferSource#getBuffer` 在两侧映射的联结表里没有对照（`MEMBER_NOT_MAPPED`，属于联结表缺口，
+不是索引缺口——该成员在真 jar 里确实存在）。

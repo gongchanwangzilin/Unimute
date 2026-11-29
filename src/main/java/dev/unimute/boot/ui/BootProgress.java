@@ -45,6 +45,9 @@ import javax.swing.SwingUtilities;
  */
 public final class BootProgress implements AutoCloseable {
 
+    /** 模组一栏显示几行；多的收成一行「还有 N 件，见报告」。 */
+    private static final int MOD_ROWS = 6;
+
     /** 行分隔符：控制台按它切行，旁听 stdout 时也按它切。 */
     private static final String NEWLINE = Character.toString(10);
 
@@ -77,6 +80,7 @@ public final class BootProgress implements AutoCloseable {
     private volatile SplashStep step = SplashStep.ARGUMENTS;
     private volatile int observed;
     private volatile String modSummary = "";
+    private volatile SplashMods.Snapshot mods = SplashMods.unavailable("");
     private volatile boolean closed;
 
     private BootProgress(SplashText text, PrintStream out, Optional<View> view, Optional<PrintStream> stdoutToTap) {
@@ -109,7 +113,7 @@ public final class BootProgress implements AutoCloseable {
         PaintPanel panel = new PaintPanel();
         panel.setLayout(null);
         frame.setContentPane(panel);
-        frame.setSize(560, 252);
+        frame.setSize(560, 164 + MOD_ROWS * 17 + 96);
         frame.setLocationRelativeTo(null);
 
         JLabel title = new JLabel(version);
@@ -124,6 +128,15 @@ public final class BootProgress implements AutoCloseable {
         modLabel.setFont(font.deriveFont(Font.PLAIN, 13f));
         modLabel.setForeground(new Color(0xB0B0B0));
         modLabel.setBounds(32, 142, 500, 20);
+        java.util.List<JLabel> modRows = new java.util.ArrayList<>();
+        for (int index = 0; index < MOD_ROWS; index++) {
+            JLabel row = new JLabel();
+            row.setFont(font.deriveFont(Font.PLAIN, 12f));
+            row.setForeground(new Color(0xB0B0B0));
+            row.setBounds(44, 164 + index * 17, 490, 16);
+            modRows.add(row);
+            panel.add(row);
+        }
         JLabel countLabel = new JLabel();
         countLabel.setFont(font.deriveFont(Font.PLAIN, 13f));
         countLabel.setForeground(new Color(0xB0B0B0));
@@ -131,12 +144,12 @@ public final class BootProgress implements AutoCloseable {
         JLabel statusLabel = new JLabel();
         statusLabel.setFont(font.deriveFont(Font.PLAIN, 13f));
         statusLabel.setForeground(new Color(0xFF9A9A));
-        statusLabel.setBounds(32, 182, 500, 20);
+        statusLabel.setBounds(32, 164 + MOD_ROWS * 17 + 6, 500, 20);
         for (JLabel label : List.of(title, stepLabel, modLabel, countLabel, statusLabel)) {
             panel.add(label);
         }
 
-        View view = new View(frame, panel, stepLabel, modLabel, countLabel, statusLabel);
+        View view = new View(frame, panel, stepLabel, modLabel, countLabel, statusLabel, List.copyOf(modRows));
         BootProgress progress = new BootProgress(text, out, Optional.of(view), Optional.of(System.out));
         frame.addWindowListener(new WindowAdapter() {
             @Override
@@ -161,13 +174,41 @@ public final class BootProgress implements AutoCloseable {
         return new BootProgress(SplashText.forGlyphs(false), out, Optional.empty(), Optional.empty());
     }
 
-    /** 本轮的模组一栏：只列真实文件名，零模组就明说零模组。 */
-    public void begin(List<Path> modJars) {
-        modSummary = modJars.isEmpty()
-                ? text.get("noMods")
-                : String.join(", ", modJars.stream().map(jar -> jar.getFileName().toString()).toList());
+    /**
+     * 本轮的模组一栏。
+     *
+     * <p>零模组就明说零模组；有模组就读 {@code unimute-report.json}，<b>报告里写什么就显示什么</b>：
+     * 被拒的模组也占一行，状态缺了就写「未知」，读不到就写「报告不可用」——空列表会被读成「没有模组」。
+     */
+    public void begin(Path gameDirectory, List<Path> modJars) {
         out.println("UNIMUTE_PROGRESS mods=" + modJars.size());
+        if (modJars.isEmpty()) {
+            mods = SplashMods.unavailable("");
+            modSummary = text.get("noMods");
+            render();
+            return;
+        }
+        mods = SplashMods.read(gameDirectory);
+        modSummary = summaryLine(mods);
+        for (SplashMods.Mod mod : mods.mods()) {
+            out.println("UNIMUTE_PROGRESS mod=" + mod.id() + " loader=" + mod.loader()
+                    + " state=" + mod.state().name() + " code=" + mod.code()
+                    + " gaps=" + String.join(",", mod.gaps()));
+        }
+        out.println("UNIMUTE_PROGRESS mods-summary=" + modSummary);
         render();
+    }
+
+    /** 一行汇总：各状态各几件，总数取报告里的真实件数。 */
+    private String summaryLine(SplashMods.Snapshot snapshot) {
+        if (!snapshot.available()) {
+            return text.get("reportUnavailable") + ": " + snapshot.unavailableReason();
+        }
+        return text.get("loaded") + " " + snapshot.count(SplashMods.State.LOADED)
+                + " · " + text.get("partial") + " " + snapshot.count(SplashMods.State.PARTIAL)
+                + " · " + text.get("refusedMods") + " " + snapshot.count(SplashMods.State.REFUSED)
+                + " · " + text.get("unknown") + " " + snapshot.count(SplashMods.State.UNKNOWN)
+                + " / " + text.get("total") + " " + snapshot.mods().size();
     }
 
     /**
@@ -247,12 +288,48 @@ public final class BootProgress implements AutoCloseable {
             present.stepLabel().setText(text.get("phase") + " " + Math.max(1, Math.min(done, SplashStep.count()))
                     + "/" + SplashStep.count() + " · " + stepLabel(current));
             present.modLabel().setText(text.get("mod") + ": " + mods);
+            renderModRows(present);
             present.countLabel().setText(text.get("observed") + " " + done + " / " + text.get("total") + " "
                     + SplashStep.count());
             present.panel().setProgress(done / (float) SplashStep.count());
             present.panel().repaint();
             dumpFrame(present.panel());
         }));
+    }
+
+    /** 逐行填模组：每件一行，被拒的也占一行；超出的收成一行「还有 N 件，见报告」。 */
+    private void renderModRows(View present) {
+        SplashMods.Snapshot snapshot = mods;
+        List<JLabel> rows = present.modRows();
+        for (int index = 0; index < rows.size(); index++) {
+            JLabel row = rows.get(index);
+            boolean overflow = index == rows.size() - 1 && snapshot.mods().size() > rows.size();
+            if (overflow) {
+                row.setForeground(new Color(0x8A8A8A));
+                row.setText(text.get("moreMods") + " " + (snapshot.mods().size() - rows.size() + 1));
+                continue;
+            }
+            if (index >= snapshot.mods().size()) {
+                row.setText("");
+                continue;
+            }
+            SplashMods.Mod mod = snapshot.mods().get(index);
+            row.setForeground(colorOf(mod.state()));
+            row.setText("· " + mod.line(this::stateLabel));
+        }
+    }
+
+    private String stateLabel(SplashMods.State state) {
+        return text.chinese() ? state.zhLabel() : state.enLabel();
+    }
+
+    private static Color colorOf(SplashMods.State state) {
+        return switch (state) {
+            case LOADED -> new Color(0xB0B0B0);
+            case PARTIAL -> new Color(0xFFD08A);
+            case REFUSED -> new Color(0xFF9A9A);
+            case UNKNOWN -> new Color(0xE8E08A);
+        };
     }
 
     private void showStatus(String line) {
@@ -397,7 +474,7 @@ public final class BootProgress implements AutoCloseable {
 
     /** 图形环境的那几个部件：只有它们需要显示器，所以整组装进一个 Optional。 */
     private record View(JFrame frame, PaintPanel panel, JLabel stepLabel, JLabel modLabel,
-                        JLabel countLabel, JLabel statusLabel) {
+                        JLabel countLabel, JLabel statusLabel, List<JLabel> modRows) {
     }
 
     /**

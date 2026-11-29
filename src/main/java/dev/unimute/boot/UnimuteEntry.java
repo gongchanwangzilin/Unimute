@@ -80,7 +80,7 @@ public final class UnimuteEntry {
         assertVanillaTargetDeclared();
         int exit;
         try (BootProgress progress = BootProgress.open(versionString(args), gameDirectory)) {
-            progress.begin(request.modJars());
+            progress.begin(gameDirectory, request.modJars());
             System.out.println(request.describe());
             System.out.println("UNIMUTE_LAUNCH asm version=" + asmVersion());
             exit = launch(request, args, progress);

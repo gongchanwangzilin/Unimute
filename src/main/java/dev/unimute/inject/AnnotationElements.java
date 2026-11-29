@@ -92,9 +92,19 @@ record AnnotationElements(Map<String, AnnotationValue> elements) {
         return OptionalLong.empty();
     }
 
+    /**
+     * 取出嵌套注解的元素表。{@code slice = @Slice(...)} 这种单个嵌套注解在字节码里既可能直接是
+     * {@code Nested}，也可能被收成"只含一个元素的 {@code Sequence}"；两种都是同一个语义，都要认。
+     *
+     * <p>曾经只认前一种，后果是 {@code @Slice} 被当成"没写 slice"，注入范围从一段悄悄放大到整个方法——
+     * 那是最容易造成真实误伤的形态，所以这里两种形态都必须落到同一个结果上。
+     */
     private static Optional<AnnotationElements> nestedOf(AnnotationValue value) {
         if (value instanceof AnnotationValue.Nested nested) {
             return Optional.of(new AnnotationElements(nested.elements()));
+        }
+        if (value instanceof AnnotationValue.Sequence sequence && sequence.values().size() == 1) {
+            return nestedOf(sequence.values().get(0));
         }
         return Optional.empty();
     }

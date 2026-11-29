@@ -46,7 +46,28 @@ public record ArgPlan(
         boolean argsOnly,
         HandlerRef handler,
         String mixinClass,
-        String annotation) {
+        String annotation,
+        boolean sliceWritten) {
+
+    /** 便捷构造：没有记录"注解里到底写没写 slice"时走这里（老调用点保持不变）。 */
+    public ArgPlan(
+            ArgKind kind,
+            String targetClass,
+            String targetMethod,
+            String targetDescriptor,
+            ArgAt at,
+            Slice slice,
+            OptionalInt argumentIndex,
+            OptionalInt variableIndex,
+            OptionalInt variableOrdinal,
+            java.util.List<String> variableNames,
+            boolean argsOnly,
+            HandlerRef handler,
+            String mixinClass,
+            String annotation) {
+        this(kind, targetClass, targetMethod, targetDescriptor, at, slice, argumentIndex, variableIndex,
+                variableOrdinal, variableNames, argsOnly, handler, mixinClass, annotation, false);
+    }
 
     public ArgPlan {
         Objects.requireNonNull(kind, "argPlan.kind");

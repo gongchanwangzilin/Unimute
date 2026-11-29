@@ -6,8 +6,10 @@ import dev.unimute.inject.arg.MemberRef;
 import dev.unimute.inject.arg.Slice;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.TreeMap;
 
 /**
  * {@code @Slice} 的区间求值：把 {@code from}/{@code to} 两个端点落到宿主方法的指令序号上，得到闭区间。
@@ -26,6 +28,8 @@ import java.util.OptionalInt;
  */
 final class InstructionRange {
 
+
+
     /** 闭区间两端，单位是指令序号。 */
     record Range(int from, int to) {
 
@@ -42,6 +46,10 @@ final class InstructionRange {
 
     /** 区间求值失败的原因。 */
     enum Problem {
+
+        /** 端点种类我们还没解释（{@code STORE}/{@code LOAD} 等）：不是匹配不到，是能力缺口。 */
+        ENDPOINT_UNSUPPORTED,
+
         ENDPOINT_UNMATCHED,
         ENDPOINT_NOT_UNIQUE,
         REVERSED
@@ -64,6 +72,9 @@ final class InstructionRange {
      * @param slice 计划的 slice；空表示整个方法
      */
     static Result resolve(HostScan.MethodFacts facts, Optional<Slice> slice) {
+        if (slice.isPresent() && slice.get().hasUnrecognized()) {
+            return new Result.Failed(Problem.ENDPOINT_UNSUPPORTED, slice.get().describeUnrecognized());
+        }
         if (facts.instructionCount() == 0) {
             return new Result.Failed(Problem.ENDPOINT_UNMATCHED, "方法体里一条指令都没有，区间无从求值");
         }
@@ -71,44 +82,108 @@ final class InstructionRange {
             return new Result.Resolved(new Range(0, facts.instructionCount() - 1));
         }
         Slice requested = slice.get();
-        OptionalInt from = endpoint(facts, requested.from(), "slice.from");
-        OptionalInt to = endpoint(facts, requested.to(), "slice.to");
-        if (from.isEmpty()) {
+        EndpointChoice from = endpoint(facts, requested.from());
+        if (from instanceof EndpointChoice.Unmatched) {
             return new Result.Failed(Problem.ENDPOINT_UNMATCHED,
                     "slice 的 slice.from=" + requested.from().describe() + " 在方法里一条指令都没有匹配到；"
                             + "端点必须收敛到一条指令，不能退化成全方法");
         }
-        if (to.isEmpty()) {
+        if (from instanceof EndpointChoice.NotUnique notUnique) {
+            return new Result.Failed(Problem.ENDPOINT_NOT_UNIQUE,
+                    "slice 的 slice.from=" + requested.from().describe() + " 匹配到 "
+                            + notUnique.candidates().size() + " 条指令而没有收敛：" + describeCandidates(notUnique)
+                            + "；不知道是哪一段就不注入，避免把注入悄悄写进错误的一段");
+        }
+        EndpointChoice to = endpoint(facts, requested.to());
+        if (to instanceof EndpointChoice.Unmatched) {
             return new Result.Failed(Problem.ENDPOINT_UNMATCHED,
                     "slice 的 slice.to=" + requested.to().describe() + " 在方法里一条指令都没有匹配到；"
                             + "端点必须收敛到一条指令，不能退化成全方法");
         }
-        if (from.getAsInt() > to.getAsInt()) {
+        if (to instanceof EndpointChoice.NotUnique notUnique) {
+            return new Result.Failed(Problem.ENDPOINT_NOT_UNIQUE,
+                    "slice 的 slice.to=" + requested.to().describe() + " 匹配到 "
+                            + notUnique.candidates().size() + " 条指令而没有收敛：" + describeCandidates(notUnique)
+                            + "；不知道是哪一段就不注入，避免把注入悄悄写进错误的一段");
+        }
+        int fromIndex = ((EndpointChoice.Chosen) from).index();
+        int toIndex = ((EndpointChoice.Chosen) to).index();
+        if (fromIndex > toIndex) {
             return new Result.Failed(Problem.REVERSED,
-                    "slice 的 to 端点在第 " + to.getAsInt() + " 条指令，早于 from 端点的第 " + from.getAsInt()
+                    "slice 的 to 端点在第 " + toIndex + " 条指令，早于 from 端点的第 " + fromIndex
                             + " 条；区间大小为负");
         }
-        return new Result.Resolved(new Range(from.getAsInt(), to.getAsInt()));
+        return new Result.Resolved(new Range(fromIndex, toIndex));
     }
 
-    private static OptionalInt endpoint(HostScan.MethodFacts facts, ArgAt at, String where) {
+    /** 候选指令的证据文本：序号 + 操作码 + 那条指令的描述。 */
+    private static String describeCandidates(EndpointChoice.NotUnique notUnique) {
+        StringBuilder text = new StringBuilder();
+        for (int index : notUnique.candidates()) {
+            if (text.length() > 0) {
+                text.append("，");
+            }
+            text.append('[').append(index).append("] 操作码 ").append(notUnique.opcodes().get(index))
+                    .append(' ').append(notUnique.keys().get(index));
+        }
+        return text.toString();
+    }
+
+    /**
+     * 端点的三种去向：收敛到一条、一条都没有、匹配到多条却没收敛。
+     *
+     * <p>"匹配不到"与"匹配到多条"必须分开：前者是目标不存在（宿主里没有这条指令），后者是我们不知道该选哪一段。
+     * 把后者当成前者会让台账写出错误的理由，把后者当成"随便挑一条"会把注入写进错误的一段。
+     */
+    private sealed interface EndpointChoice {
+
+        record Chosen(int index) implements EndpointChoice {}
+
+        record Unmatched() implements EndpointChoice {}
+
+        record NotUnique(List<Integer> candidates, java.util.Map<Integer, Integer> opcodes,
+                java.util.Map<Integer, String> keys) implements EndpointChoice {
+
+            public NotUnique {
+                candidates = List.copyOf(candidates);
+                opcodes = java.util.Map.copyOf(opcodes);
+                keys = java.util.Map.copyOf(keys);
+            }
+        }
+    }
+
+    private static EndpointChoice endpoint(HostScan.MethodFacts facts, ArgAt at) {
         List<Integer> matched = candidates(facts, at);
         if (matched.isEmpty()) {
-            return OptionalInt.empty();
+            return new EndpointChoice.Unmatched();
         }
         if (at.ordinal().isPresent()) {
             int ordinal = at.ordinal().getAsInt();
             if (ordinal < 0 || ordinal >= matched.size()) {
-                return OptionalInt.empty();
+                return new EndpointChoice.Unmatched();
             }
-            return OptionalInt.of(matched.get(ordinal));
+            return new EndpointChoice.Chosen(matched.get(ordinal));
         }
-        return switch (at.specifier()) {
+        OptionalInt chosen = switch (at.specifier()) {
             case DEFAULT, FIRST -> OptionalInt.of(matched.get(0));
             case LAST -> OptionalInt.of(matched.get(matched.size() - 1));
             case ONE -> matched.size() == 1 ? OptionalInt.of(matched.get(0)) : OptionalInt.empty();
             case ALL -> OptionalInt.empty();
         };
+        if (chosen.isPresent()) {
+            return new EndpointChoice.Chosen(chosen.getAsInt());
+        }
+        Map<Integer, Integer> opcodes = new TreeMap<>();
+        Map<Integer, String> keys = new TreeMap<>();
+        for (int index : matched) {
+            for (HostScan.Instruction instruction : facts.instructions()) {
+                if (instruction.index() == index) {
+                    opcodes.put(index, instruction.opcode());
+                    keys.put(index, instruction.key());
+                }
+            }
+        }
+        return new EndpointChoice.NotUnique(matched, opcodes, keys);
     }
 
     /** 端点在整方法里的候选指令序号，升序。 */

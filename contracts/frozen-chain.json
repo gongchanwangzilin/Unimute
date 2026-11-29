@@ -926,5 +926,15 @@
     "parentCommit" : "ead245a018ab39516320cdae99ecd732cac769a8",
     "changed" : [ "schema/umir-v1.schema.json", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
     "reason" : "契约冻结重算：schema 补 priority/mixinPriority、文档字段表对齐、登记 HOST_INDEX_PROVENANCE_MISMATCH；新增 0 变更 2 移除 0——schema/umir-v1.schema.json, docs/ir-spec-v1.md, src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java，涉及 CLS-006"
+  }, {
+    "seq" : 93,
+    "version" : "1.2.120",
+    "manifestSha256" : "f1dcdd023768087fac6dd2f8be733e43598ddb32b8d1090c3c4fed7839ecfded",
+    "anchorSha256" : "5161028ee6869b7bcaeea26851edfaf4fb0f603962a2944f373475414f4b90a6",
+    "previousEntrySha256" : "9de845523d6919d33bc7564dbd4102269edae3bce06adbc980d15a8a771faa5c",
+    "commit" : "f1e353b46ec7a31cc94fcee0169474e89c426372",
+    "parentCommit" : "6438e10b1b35e5acfdbd907134852c6ba0aaa817",
+    "changed" : [ "src/test/java/dev/unimute/failure/LoadReportSupersededTest.java" ],
+    "reason" : "契约冻结重算：LoadReport 新增 SUPERSEDED 状态与两条用例；新增 1 变更 0 移除 0——src/test/java/dev/unimute/failure/LoadReportSupersededTest.java，涉及 CLS-005"
   } ]
 }

@@ -1,0 +1,1402 @@
+#!/usr/bin/env python3
+"""隐藏错误审计器（hidden error auditor）。
+
+针对本项目反复出现的「数据承载了但没人消费」这一类静默缺陷：既有 staticCheck（SC001–SC007）
+判定的是 catch 空吞、null/Optional 守卫静默退出、sealed 失败分支未消费，从不统计「定义了有没有人用」。
+本工具补的正是这一块。
+
+独立实现：不依赖网络、不调用 javac、不写仓库任何文件。分词器剥掉注释与字符串字面量，
+所以「只在 javadoc 里被提到」的成员按设计算 0 次引用（这正是 UmIr.Slice#hasUnrecognized 的形态）。
+
+用法见 tools/audit/README.md。
+"""
+
+from __future__ import annotations
+
+import argparse
+import collections
+import dataclasses
+import datetime
+import json
+import os
+import re
+import subprocess
+import sys
+
+TOOL_VERSION = "0.1.0"
+
+KEYWORDS = {
+    "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class", "const",
+    "continue", "default", "do", "double", "else", "enum", "extends", "final", "finally", "float",
+    "for", "goto", "if", "implements", "import", "instanceof", "int", "interface", "long", "native",
+    "new", "package", "private", "protected", "public", "return", "short", "static", "strictfp",
+    "super", "switch", "synchronized", "this", "throw", "throws", "transient", "try", "void",
+    "volatile", "while", "true", "false", "null", "var", "yield", "record", "sealed", "permits",
+    "non", "open", "module", "requires", "exports", "opens", "uses", "provides", "to", "with",
+}
+
+MODIFIERS = {
+    "public", "protected", "private", "static", "final", "abstract", "native", "synchronized",
+    "transient", "volatile", "strictfp", "default", "sealed",
+}
+
+TYPE_KW = {"class", "interface", "enum", "record"}
+
+# 这些方法名在 JDK / 常见库接口里被动态派发调用；类继承了索引外的类型时，同名方法即使 0 引用
+# 也可能是在实现外部接口。用于把命中降级到低置信度，而不是直接删掉。
+LIBRARY_OVERRIDE_NAMES = {
+    "toString", "equals", "hashCode", "clone", "compareTo", "run", "call", "close", "accept",
+    "apply", "test", "get", "iterator", "hasNext", "next", "forEach", "visit", "read", "write",
+    "flush", "execute", "filter", "map", "size", "isEmpty", "contains", "getAsBoolean",
+    "getAsInt", "getAsLong", "getAsDouble", "getAsString", "unwrap", "isWrapperFor",
+    "invoke", "handle", "compare", "thenApply", "compose", "andThen", "deserialize",
+    "serialize", "render", "tick", "init", "shutdown", "start", "stop", "charAt", "length",
+}
+
+# 「守卫谓词」名字：这类方法存在的唯一理由就是被调用方按它拒绝，0 引用等于判据不存在。
+GUARD_PREFIXES = ("has", "is", "can", "should", "needs", "must", "contains", "allows", "accepts",
+                  "supports", "requires", "rejects", "denies", "may", "will")
+
+
+# ---------------------------------------------------------------------------
+# 分词
+# ---------------------------------------------------------------------------
+
+@dataclasses.dataclass
+class Tok:
+    kind: str  # id | kw | num | str | chr | op
+    text: str
+    line: int
+
+
+def tokenize(src: str):
+    """返回 (tokens, comments)。comments 保留原文，供形态 5/6 使用。"""
+    toks: list[Tok] = []
+    comments: list[tuple[str, int, str]] = []
+    i, n, line = 0, len(src), 1
+    while i < n:
+        c = src[i]
+        if c == "\n":
+            line += 1
+            i += 1
+        elif c in " \t\r\f\v":
+            i += 1
+        elif src.startswith("//", i):
+            j = src.find("\n", i)
+            j = n if j < 0 else j
+            comments.append(("line", line, src[i:j]))
+            i = j
+        elif src.startswith("/*", i):
+            j = src.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            text = src[i:j]
+            comments.append(("block", line, text))
+            line += text.count("\n")
+            i = j
+        elif src.startswith('"""', i):
+            j = src.find('"""', i + 3)
+            j = n if j < 0 else j + 3
+            text = src[i:j]
+            toks.append(Tok("str", '"""', line))
+            line += text.count("\n")
+            i = j
+        elif c in '"\'':
+            j = i + 1
+            while j < n:
+                if src[j] == "\\":
+                    j += 2
+                    continue
+                if src[j] == c:
+                    j += 1
+                    break
+                if src[j] == "\n":
+                    break
+                j += 1
+            toks.append(Tok("str" if c == '"' else "chr", src[i:j], line))
+            i = j
+        elif c.isalpha() or c in "_$":
+            j = i
+            while j < n and (src[j].isalnum() or src[j] in "_$"):
+                j += 1
+            w = src[i:j]
+            toks.append(Tok("kw" if w in KEYWORDS else "id", w, line))
+            i = j
+        elif c.isdigit():
+            j = i
+            while j < n and (src[j].isalnum() or src[j] in "._"):
+                j += 1
+            toks.append(Tok("num", src[i:j], line))
+            i = j
+        else:
+            toks.append(Tok("op", c, line))
+            i += 1
+    return toks, comments
+
+
+def match_pair(toks: list[Tok], i: int) -> int:
+    """toks[i] 是 ( [ { 之一，返回配对闭合符下标；找不到返回 len-1。"""
+    opener = toks[i].text
+    closer = {"(": ")", "[": "]", "{": "}"}[opener]
+    depth = 0
+    j = i
+    while j < len(toks):
+        t = toks[j].text
+        if t == opener:
+            depth += 1
+        elif t == closer:
+            depth -= 1
+            if depth == 0:
+                return j
+        j += 1
+    return len(toks) - 1
+
+
+# ---------------------------------------------------------------------------
+# 结构解析
+# ---------------------------------------------------------------------------
+
+@dataclasses.dataclass
+class Member:
+    kind: str          # method | field | enum_const
+    name: str
+    line: int
+    tok_index: int
+    owner: str
+    owner_kind: str
+    modifiers: frozenset
+    annotations: tuple
+    arity: int = 0
+    returns_void: bool = False
+    static_final: bool = False
+    returns_optional: bool = False
+    component: bool = False   # record 组件访问器（隐式实现）
+    body_start: int = -1      # 方法体 '{' 的下标
+    body_end: int = -1        # 方法体 '}' 的下标
+    init_start: int = -1      # 字段初始化表达式起点（'=' 之后）
+    init_end: int = -1        # 字段初始化表达式终点（';' 之前）
+
+
+@dataclasses.dataclass
+class TypeDecl:
+    name: str
+    fqn: str
+    kind: str
+    line: int
+    file: str
+    supers: dict
+    components: tuple = ()
+    annotations: tuple = ()
+    methods: list = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass
+class Unit:
+    path: str
+    rel: str
+    package: str
+    is_test: bool
+    src: str
+    lines: list
+    toks: list
+    comments: list
+    types: list
+    members: list
+
+
+def skip_annotation(toks, i, end):
+    """toks[i] == '@' 且是注解用法时返回注解结束后的下标；否则原样返回。"""
+    j = i + 1
+    if j >= end or toks[j].kind != "id":
+        return i
+    j += 1
+    while j + 1 < end and toks[j].text == "." and toks[j + 1].kind == "id":
+        j += 2
+    if j < end and toks[j].text == "(":
+        j = match_pair(toks, j) + 1
+    return j
+
+
+def parse_unit(path: str, rel: str, is_test: bool):
+    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+        src = fh.read()
+    toks, comments = tokenize(src)
+    unit = Unit(path=path, rel=rel, package="", is_test=is_test, src=src,
+                lines=src.splitlines(), toks=toks, comments=comments, types=[], members=[])
+
+    for i, t in enumerate(toks[:400]):
+        if t.text == "package":
+            j, parts = i + 1, []
+            while j < len(toks) and toks[j].text != ";":
+                if toks[j].kind == "id":
+                    parts.append(toks[j].text)
+                j += 1
+            unit.package = ".".join(parts)
+            break
+
+    i, n = 0, len(toks)
+    while i < n:
+        t = toks[i]
+        if t.text == "@" and i + 1 < n and toks[i + 1].text == "interface":
+            i = parse_type(unit, i, n, unit.package) + 1
+            continue
+        if t.text in TYPE_KW:
+            i = parse_type(unit, i, n, unit.package) + 1
+            continue
+        i += 1
+    return unit
+
+
+def parse_type(unit: Unit, i: int, end: int, parent: str, annos=()) -> int:
+    toks = unit.toks
+    if toks[i].text == "@":
+        kind, j = "annotation", i + 2
+    else:
+        kind, j = toks[i].text, i + 1
+    if j >= end or toks[j].kind != "id":
+        return i
+    name, name_line = toks[j].text, toks[j].line
+    j += 1
+    fqn = f"{parent}.{name}" if parent else name
+
+    supers = {"extends": [], "implements": [], "permits": []}
+    cur, depth, header_end = None, 0, j
+    while j < end:
+        tx = toks[j].text
+        if tx in "(<":
+            depth += 1
+        elif tx in ")>":
+            depth -= 1
+        elif tx in ("{", ";"):
+            header_end = j
+            break
+        elif depth == 0 and tx in supers:
+            cur = tx
+        elif depth == 0 and cur and toks[j].kind == "id":
+            supers[cur].append(tx)
+        j += 1
+    if header_end >= end or toks[header_end].text != "{":
+        return header_end
+    body_start = header_end
+    body_end = match_pair(toks, body_start)
+
+    components = ()
+    if kind == "record":
+        k = i + 2
+        while k < body_start:
+            if toks[k].text == "(":
+                close = match_pair(toks, k)
+                names, d = [], 0
+                for m in range(k + 1, close):
+                    tx = toks[m].text
+                    if tx in "(<[":
+                        d += 1
+                    elif tx in ")>]":
+                        d -= 1
+                    elif d == 0 and toks[m].kind == "id" and m + 1 < close \
+                            and toks[m + 1].text in (",", ")"):
+                        names.append(tx)
+                components = tuple(names)
+                break
+            k += 1
+
+    decl = TypeDecl(name=name, fqn=fqn, kind=kind, line=name_line, file=unit.rel,
+                    supers=supers, components=components, annotations=tuple(annos))
+    unit.types.append(decl)
+    scan_body(unit, body_start, body_end, decl)
+    return body_end
+
+
+def scan_body(unit: Unit, bi: int, be: int, owner: TypeDecl):
+    toks = unit.toks
+    i = bi + 1
+
+    if owner.kind == "enum":
+        while i < be and toks[i].text != ";":
+            tx = toks[i].text
+            if tx == ",":
+                i += 1
+                continue
+            if tx == "@":
+                nj = skip_annotation(toks, i, be)
+                i = nj if nj != i else i + 1
+                continue
+            if toks[i].kind == "id":
+                unit.members.append(Member(
+                    kind="enum_const", name=tx, line=toks[i].line, tok_index=i,
+                    owner=owner.fqn, owner_kind="enum", modifiers=frozenset({"public"}),
+                    annotations=()))
+                i += 1
+                if i < be and toks[i].text == "(":
+                    i = match_pair(toks, i) + 1
+                if i < be and toks[i].text == "{":
+                    i = match_pair(toks, i) + 1
+                continue
+            i += 1
+        if i < be:
+            i += 1
+
+    while i < be:
+        if toks[i].text == ";":
+            i += 1
+            continue
+
+        annos = []
+        j = i
+        while j < be and toks[j].text == "@":
+            nxt = j + 1
+            if nxt < be and toks[nxt].text == "interface":
+                break
+            if nxt < be and toks[nxt].kind == "id":
+                annos.append("@" + toks[nxt].text)
+            nj = skip_annotation(toks, j, be)
+            if nj == j:
+                break
+            j = nj
+
+        mods = set()
+        while j < be:
+            tx2 = toks[j].text
+            if tx2 in MODIFIERS:
+                mods.add(tx2)
+                j += 1
+            elif tx2 == "non" and j + 2 < be and toks[j + 1].text == "-" and toks[j + 2].text == "sealed":
+                mods.add("non-sealed")
+                j += 3
+            else:
+                break
+
+        if j >= be:
+            break
+
+        if toks[j].text == "{":
+            i = match_pair(toks, j) + 1
+            continue
+        if toks[j].text == "@" and j + 1 < be and toks[j + 1].text == "interface":
+            i = parse_type(unit, j, be, owner.fqn, annos) + 1
+            continue
+        if toks[j].text in TYPE_KW:
+            i = parse_type(unit, j, be, owner.fqn, annos) + 1
+            continue
+
+        # 方法 / 字段判定：顶层第一个 ( 或 ; = ,
+        k, verdict, pdepth, adepth, guard = j, None, 0, 0, 0
+        while k < be and guard < 4000:
+            guard += 1
+            tk = toks[k].text
+            if tk == "(":
+                if pdepth == 0:
+                    verdict = "method"
+                    break
+                pdepth += 1
+            elif tk == ")":
+                pdepth -= 1
+            elif tk == "<":
+                adepth += 1
+            elif tk == ">" and adepth > 0:
+                adepth -= 1
+            elif tk == "{":
+                verdict = "brace"
+                break
+            elif pdepth == 0 and adepth == 0 and tk in (";", "=", ","):
+                verdict = "field"
+                break
+            elif tk == "}":
+                break
+            k += 1
+
+        if verdict == "method":
+            name_idx = k - 1
+            if name_idx >= j and toks[name_idx].kind == "id":
+                close = match_pair(toks, k)
+                arity = param_count(toks, k, close)
+                returns_void = name_idx - 1 >= j and toks[name_idx - 1].text == "void"
+                body_k = close + 1
+                while body_k < be and toks[body_k].text not in ("{", ";"):
+                    body_k += 1
+                bstart = bend = -1
+                if body_k < be and toks[body_k].text == "{":
+                    bstart, bend = body_k, match_pair(toks, body_k)
+                ret_optional = any(toks[x].text == "Optional" for x in range(j, max(name_idx - 1, j)))
+                unit.members.append(Member(
+                    kind="method", name=toks[name_idx].text, line=toks[name_idx].line,
+                    tok_index=name_idx, owner=owner.fqn, owner_kind=owner.kind,
+                    modifiers=frozenset(mods), annotations=tuple(annos), arity=arity,
+                    returns_void=returns_void, body_start=bstart, body_end=bend,
+                    returns_optional=ret_optional))
+                i = (bend + 1) if bstart >= 0 else body_k + 1
+                continue
+            i = k + 1
+            continue
+
+        if verdict == "field":
+            istart = iend = -1
+            if toks[k].text == "=":
+                istart, iend = k + 1, stmt_end(toks, k, be)
+            for nm, idx in field_names(toks, j, k):
+                unit.members.append(Member(
+                    kind="field", name=nm, line=toks[idx].line, tok_index=idx,
+                    owner=owner.fqn, owner_kind=owner.kind, modifiers=frozenset(mods),
+                    annotations=tuple(annos),
+                    static_final=("static" in mods and "final" in mods),
+                    init_start=istart, init_end=iend))
+            m, depth = k, 0
+            while m < be:
+                tm = toks[m].text
+                if tm in "([{":
+                    depth += 1
+                elif tm in ")]}":
+                    depth -= 1
+                    if depth < 0:
+                        break
+                elif tm == ";" and depth <= 0:
+                    break
+                m += 1
+            i = m + 1
+            continue
+
+        if verdict == "brace":
+            i = match_pair(toks, k) + 1
+            continue
+
+        while i < be and toks[i].text != ";":
+            i += 1
+        i += 1
+
+    for comp in owner.components:
+        unit.members.append(Member(
+            kind="method", name=comp, line=owner.line, tok_index=-1, owner=owner.fqn,
+            owner_kind="record", modifiers=frozenset({"public"}), annotations=(),
+            arity=0, component=True))
+
+
+def stmt_end(toks, start: int, limit: int) -> int:
+    """从 start 起找同层 ';' 的下标（跳过多层括号）。"""
+    depth = 0
+    k = start
+    while k < limit:
+        tx = toks[k].text
+        if tx in "([{":
+            depth += 1
+        elif tx in ")]}":
+            depth -= 1
+            if depth < 0:
+                return k
+        elif tx == ";" and depth <= 0:
+            return k
+        k += 1
+    return limit
+
+
+def param_count(toks, open_idx: int, close_idx: int) -> int:
+    if close_idx - open_idx <= 1:
+        return 0
+    depth, count = 0, 1
+    for k in range(open_idx + 1, close_idx):
+        tx = toks[k].text
+        if tx in "(<[{":
+            depth += 1
+        elif tx in ")>]}":
+            depth -= 1
+        elif tx == "," and depth == 0:
+            count += 1
+    return count
+
+
+def field_names(toks, start: int, stop: int):
+    """在 [start, stop] 里找出字段声明名（可能多个：int a, b;）。stop 是终结符下标。"""
+    out = []
+    adepth = 0
+    k = start
+    while k < stop:
+        tx = toks[k].text
+        if tx == "<":
+            adepth += 1
+        elif tx == ">" and adepth > 0:
+            adepth -= 1
+        elif adepth == 0 and toks[k].kind == "id" and k > start:
+            nxt = k + 1
+            while nxt < len(toks) and toks[nxt].text == "[":
+                nxt = match_pair(toks, nxt) + 1
+            if nxt <= stop and nxt < len(toks) and toks[nxt].text in ("=", ";", ","):
+                if toks[k - 1].text not in (".", "*"):
+                    out.append((tx, k))
+        k += 1
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 引用统计
+# ---------------------------------------------------------------------------
+
+@dataclasses.dataclass
+class FileIndex:
+    rel: str
+    is_test: bool
+    positions: dict   # name -> [(line, refkind)]
+
+
+def classify_refs(unit: Unit) -> FileIndex:
+    """把编译单元里所有标识符出现点分类。
+
+    qualified  : 前面是 '.'      —— `Type.x` / `obj.x`，最硬的消费证据
+    methodref  : 前面是 '::'     —— 方法引用
+    call       : 后面是 '('      —— 调用（含静态导入后的裸调用）
+    switchlabel: 前面是 'case'   —— 枚举常量作 case 标签
+    bare       : 其余            —— 可能是同名局部变量，弱证据
+    """
+    decl_sites = {m.tok_index for m in unit.members if m.tok_index >= 0}
+    toks = unit.toks
+    for i, t in enumerate(toks):
+        if t.text in TYPE_KW and i + 1 < len(toks):
+            decl_sites.add(i + 1)
+    positions = collections.defaultdict(list)
+    for i, t in enumerate(toks):
+        if t.kind != "id" or i in decl_sites:
+            continue
+        prev = toks[i - 1].text if i > 0 else ""
+        nxt = toks[i + 1].text if i + 1 < len(toks) else ""
+        qualifier = toks[i - 2].text if i >= 2 and prev == "." else None
+        if prev == ".":
+            kind = "qualified"
+        elif prev == "::":
+            kind = "methodref"
+        elif prev == "case":
+            kind = "switchlabel"
+        elif nxt == "(":
+            kind = "call"
+        else:
+            kind = "bare"
+        positions[t.text].append((t.line, kind, qualifier))
+    return FileIndex(unit.rel, unit.is_test, dict(positions))
+
+
+# 成员种类 -> 哪些引用形态算「硬证据」
+STRONG = {
+    "method": ("qualified", "methodref", "call"),
+    "field": ("qualified", "methodref"),
+    "enum_const": ("qualified", "switchlabel", "call"),
+}
+
+
+def is_write_site(unit: Unit, line: int, name: str) -> bool:
+    """该行上的 name 是赋值目标（写）而不是读取。"""
+    text = unit.lines[line - 1] if 0 < line <= len(unit.lines) else ""
+    pat = re.escape(name) + r"\s*(?:\[[^\]]*\])?\s*(?:[+\-*/%&|^]|<<|>>)?=(?!=)"
+    return re.search(pat, text) is not None
+
+
+def count_refs(name: str, kind: str, rels, indexes, owner_simple: str = ""):
+    """返回 (强引用, 弱引用, owner 限定引用)。
+
+    owner 限定 = `OwnerName.name` 形态，是唯一能确定指向这个类型的证据；
+    其余同名引用可能指向别的类型里的同名成员，所以单列出来。
+    """
+    strong_kinds = STRONG[kind]
+    strong = weak = owner_qualified = 0
+    for rel in rels:
+        for (_line, rk, qualifier) in indexes[rel].positions.get(name, []):
+            if rk in strong_kinds:
+                strong += 1
+                if qualifier and qualifier == owner_simple:
+                    owner_qualified += 1
+            else:
+                weak += 1
+    return strong, weak, owner_qualified
+
+
+def field_read_write(name: str, rels, indexes, unit_by_rel):
+    reads = writes = 0
+    for rel in rels:
+        unit = unit_by_rel[rel]
+        for (line, _rk, _q) in indexes[rel].positions.get(name, []):
+            if is_write_site(unit, line, name):
+                writes += 1
+            else:
+                reads += 1
+    return reads, writes
+
+
+# ---------------------------------------------------------------------------
+# 形态 1：已定义但无人消费
+# ---------------------------------------------------------------------------
+
+@dataclasses.dataclass
+class Finding:
+    hid: str
+    shape: int
+    category: str
+    severity: str
+    confidence: str
+    file: str
+    line: int
+    member: str
+    kind: str
+    evidence: str = ""
+    owner: str = ""
+    why_hidden: str = ""
+    uncertainty: str = ""
+    snippet: list = dataclasses.field(default_factory=list)
+    refs_main_outside: int = 0
+    refs_same_file: int = 0
+    refs_test: int = 0
+    refs_weak_outside: int = 0
+    refs_same_weak: int = 0
+    refs_test_weak: int = 0
+    refs_owner_qualified: int = 0
+    name_shared_types: int = 1
+    reads: int = 0
+    writes: int = 0
+    write_only: bool = False
+
+
+def annotate_types(units: list[Unit]):
+    decl_methods = collections.defaultdict(list)
+    for u in units:
+        for m in u.members:
+            if m.kind == "method" and not m.component:
+                decl_methods[m.owner].append(m)
+    for u in units:
+        for t in u.types:
+            t.methods = decl_methods.get(t.fqn, [])
+
+
+def build_hierarchy(units: list[Unit]):
+    by_simple = collections.defaultdict(list)
+    by_fqn = {}
+    for u in units:
+        for t in u.types:
+            by_simple[t.name].append((t.fqn, t))
+            by_fqn[t.fqn] = t
+    return by_simple, by_fqn
+
+
+def super_methods(decl: TypeDecl, by_simple, depth=0, seen=None):
+    """该类型所有可解析父类型里声明的方法：name -> {arity}。"""
+    if seen is None:
+        seen = set()
+    out = collections.defaultdict(set)
+    if depth > 8:
+        return out
+    for names in decl.supers.values():
+        for simple in names:
+            for fqn, t in by_simple.get(simple, []):
+                if fqn in seen:
+                    continue
+                seen.add(fqn)
+                for m in t.methods:
+                    out[m.name].add(m.arity)
+                for k2, v2 in super_methods(t, by_simple, depth + 1, seen).items():
+                    out[k2] |= v2
+    return out
+
+
+def shape1(units: list[Unit], indexes: dict):
+    annotate_types(units)
+    by_simple, _by_fqn = build_hierarchy(units)
+    findings: list[Finding] = []
+    skipped = collections.Counter()
+    skipped_detail = collections.defaultdict(list)
+
+    main_units = [u for u in units if not u.is_test]
+    test_units = [u for u in units if u.is_test]
+    unit_by_rel = {u.rel: u for u in units}
+    main_rels = [u.rel for u in main_units]
+    test_rels = [u.rel for u in test_units]
+    owner_sets = collections.defaultdict(set)
+    for u in units:
+        for mem in u.members:
+            owner_sets[(mem.kind, mem.name)].add(mem.owner)
+    shared_names = {k: len(v) for k, v in owner_sets.items()}
+    counter = 0
+
+    for unit in main_units:
+        for m in unit.members:
+            if m.component:
+                skipped["record 组件隐式访问器（javac 隐式生成，不参与判定）"] += 1
+                continue
+            if m.owner_kind == "annotation":
+                skipped["注解类型元素（由编译器隐式消费）"] += 1
+                continue
+            if m.kind == "method":
+                if m.name == "main":
+                    skipped["程序入口 main"] += 1
+                    continue
+                if "@Override" in m.annotations:
+                    skipped["带 @Override 的实现"] += 1
+                    continue
+            vis = visibility(m)
+            if vis not in ("public", "protected"):
+                skipped[f"{vis or '包私有'}成员（形态 1 只看 public/protected）"] += 1
+                continue
+
+            owner_decl = next((t for t in unit.types if t.fqn == m.owner), None)
+            if owner_decl is not None and m.kind == "method":
+                if m.arity in super_methods(owner_decl, by_simple, ).get(m.name, set()):
+                    skipped["父类型/接口声明的同名同参方法（可能经动态派发消费）"] += 1
+                    skipped_detail["override"].append(f"{unit.rel}:{m.line} {m.owner}#{m.name}")
+                    continue
+
+            owner_simple = m.owner.split(".")[-1]
+            outside_rels = [r for r in main_rels if r != unit.rel]
+            s_out, w_out, q_out = count_refs(m.name, m.kind, outside_rels, indexes, owner_simple)
+            s_same, w_same, _q_same = count_refs(m.name, m.kind, [unit.rel], indexes, owner_simple)
+            s_test, w_test, _q_test = count_refs(m.name, m.kind, test_rels, indexes, owner_simple)
+            same_use = s_same + w_same
+            test_use = s_test + w_test
+            reads = writes = 0
+            if m.kind == "field":
+                reads, writes = field_read_write(m.name, main_rels + test_rels, indexes, unit_by_rel)
+
+            write_only = m.kind == "field" and writes > 0 and reads == 0
+            if s_out > 0 and not write_only:
+                continue
+
+            if write_only:
+                category, severity, confidence = "write-only-field", "HIGH", "MED"
+                why = ("字段有赋值、从未被读取：数据被承载但没有任何判断或输出消费它，"
+                       "台账里有值而报表恒为默认值。")
+                uncertainty = "若通过反射/序列化按字段名读写（本工具看不到），会误判为只写。"
+            elif same_use > 0:
+                category, severity, confidence = "internal-only", "MED", "HIGH"
+                why = ("public/protected 成员只被声明文件自己引用，声明文件之外 0 引用："
+                       "可见性过宽，或外部接线缺失。")
+                uncertainty = ""
+            elif test_use > 0:
+                category, severity, confidence = "test-only", "HIGH", ("MED" if s_test > 0 else "LOW")
+                why = ("产品路径 0 引用、只有 src/test 引用：测试绿是因为测试自己调它，"
+                       "产品链路从未接线。")
+                uncertainty = ("测试可能通过宿主/反射间接驱动它，需人工确认调用链。"
+                               if s_test > 0 else "测试里只有裸名出现，可能是同名局部变量。")
+            elif w_out > 0:
+                category, severity, confidence = "weak-ref-only", "LOW", "LOW"
+                why = (f"声明文件之外只有 {w_out} 处弱形态出现（裸标识符，不是 x.name / name() / "
+                       "case name），可能是同名局部变量，不足以证明被消费。")
+                uncertainty = "需人工打开这些位置确认是否真是该成员。"
+            else:
+                category = "unconsumed"
+                severity = "HIGH" if (m.kind == "enum_const" or is_guard(m)) else "MED"
+                confidence = "HIGH"
+                why = ("声明了 public/protected 成员，但全仓（含声明文件自身）0 引用："
+                       "数据承载/判据/契约写了，消费方从未接线。")
+                uncertainty = ""
+
+            shared = shared_names.get((m.kind, m.name), 1)
+            if shared > 1 and category in ("internal-only", "test-only", "write-only-field"):
+                extra = (f"同名成员分布在 {shared} 个类型上，引用计数按同名统计、可能交叉；"
+                         f"其中 owner 限定引用 {q_out} 条。")
+                uncertainty = (uncertainty + " " + extra).strip()
+
+            if m.kind == "method" and owner_decl is not None and category in ("unconsumed", "test-only"):
+                ext = sorted({x for k in ("extends", "implements") for x in owner_decl.supers.get(k, [])
+                              if x not in by_simple})
+                if ext:
+                    # 索引外的父类型解析不到成员，无法排除本方法就是它的实现（由库/框架动态派发消费）。
+                    confidence = "LOW"
+                    severity = "LOW"
+                    uncertainty = (f"所属类型继承了索引外类型 {','.join(ext[:3])}，"
+                                   "无法排除该方法由父类型按接口派发调用；同一项目里 "
+                                   "ASM 访问器、javax.tools.FileObject 这类实现都属此形。")
+
+            counter += 1
+            findings.append(Finding(
+                hid=f"HE1-{counter:04d}", shape=1, category=category, severity=severity,
+                confidence=confidence, file=unit.rel, line=m.line,
+                member=f"{m.owner.split('.')[-1]}#{m.name}", kind=m.kind, owner=m.owner,
+                refs_main_outside=s_out, refs_same_file=s_same, refs_test=s_test,
+                refs_weak_outside=w_out, refs_same_weak=w_same, refs_test_weak=w_test,
+                refs_owner_qualified=q_out, name_shared_types=shared_names.get((m.kind, m.name), 1),
+                reads=reads, writes=writes, write_only=write_only,
+                why_hidden=why, uncertainty=uncertainty, snippet=snippet(unit, m.line, 3)))
+
+    return findings, skipped, skipped_detail
+
+
+def is_guard(m: Member) -> bool:
+    return m.kind == "method" and m.name.lower().startswith(GUARD_PREFIXES)
+
+
+def visibility(m: Member) -> str:
+    if m.kind == "enum_const":
+        return "public"
+    for v in ("public", "protected", "private"):
+        if v in m.modifiers:
+            return v
+    return ""
+
+
+def snippet(unit: Unit, line: int, width: int) -> list:
+    lo = max(0, line - 2)
+    hi = min(len(unit.lines), line + width - 1)
+    return [f"{n+1}: {unit.lines[n]}" for n in range(lo, hi)]
+
+
+# ---------------------------------------------------------------------------
+# 形态 2：桩与占位
+# ---------------------------------------------------------------------------
+
+# 「上下文暗示应有真实数据」的名字：这类方法存在的理由是回答问题，返回常量即桩。
+DATA_NAME_PREFIXES = (
+    "get", "is", "has", "can", "should", "find", "load", "read", "parse", "resolve", "compute",
+    "count", "list", "scan", "lookup", "describe", "report", "snapshot", "summary", "total",
+    "build", "convert", "collect", "entries", "records", "values", "options", "flags", "codes",
+    "declarations", "open", "all", "of", "support", "detect",
+)
+
+# 上游兼容垫片：按 AGENTS.md，垫片里没实现的成员宁可抛 UnsupportedOperationException，不算占位。
+SHIM_PREFIXES = (
+    "src/main/java/net/fabricmc/",
+    "src/main/java/net/minecraftforge/",
+    "src/main/java/org/spongepowered/",
+    "src/main/java/org/apache/",
+    "src/main/java/com/mojang/",
+)
+
+EMPTYISH_NAME = re.compile(r"(?i)(empty|none|nil|blank|noop|zero)")
+
+TODO_MARKERS = ("TODO", "FIXME", "XXX", "TBD", "未实现", "待实现", "尚未实现", "暂未", "先这样", "还没实现")
+
+# 拒绝句里的「未实现/占位」是正确行为，不是占位异常
+TODO_NEGATIONS = ("禁止", "不许", "不得", "不要", "绝不", "不做", "严禁")
+
+EMPTY_FACTORY_SEQUENCES = {
+    ("Map", ".", "of", "(", ")"): "Map.of()",
+    ("List", ".", "of", "(", ")"): "List.of()",
+    ("Set", ".", "of", "(", ")"): "Set.of()",
+    ("Map", ".", "ofEntries", "(", ")"): "Map.ofEntries()",
+    ("Collections", ".", "emptyMap", "(", ")"): "Collections.emptyMap()",
+    ("Collections", ".", "emptyList", "(", ")"): "Collections.emptyList()",
+    ("Collections", ".", "emptySet", "(", ")"): "Collections.emptySet()",
+    ("new", "HashMap", "<", ">", "(", ")"): "new HashMap<>()",
+    ("new", "LinkedHashMap", "<", ">", "(", ")"): "new LinkedHashMap<>()",
+    ("new", "ArrayList", "<", ">", "(", ")"): "new ArrayList<>()",
+    ("new", "HashSet", "<", ">", "(", ")"): "new HashSet<>()",
+}
+
+DEFAULT_LITERALS = {
+    "null": "null", "0": "0", "0L": "0L", "false": "false", "\"\"": '""', "''": "''",
+}
+
+
+def looks_like_data(name: str) -> bool:
+    return name.lower().startswith(DATA_NAME_PREFIXES)
+
+
+def is_shim(rel: str) -> bool:
+    return rel.startswith(SHIM_PREFIXES)
+
+
+def empty_factory(toks, a: int, b: int):
+    """若 [a,b) 恰好是一个空集合工厂调用，返回它的写法。"""
+    if a < 0 or b <= a:
+        return None
+    return EMPTY_FACTORY_SEQUENCES.get(tuple(t.text for t in toks[a:b]))
+
+
+def top_level_returns(unit: Unit, m: Member):
+    """方法体里 brace 深度 0 的 return 语句：[(行, 表达式起点, 分号下标, 是否唯一语句)]。"""
+    toks = unit.toks
+    out = []
+    depth = 0
+    i = m.body_start + 1
+    while i < m.body_end:
+        tx = toks[i].text
+        if tx in "([{":
+            depth += 1
+        elif tx in ")]}":
+            depth -= 1
+        elif depth == 0 and tx == "return":
+            semi = stmt_end(toks, i, m.body_end)
+            sole = (i == m.body_start + 1 and semi == m.body_end - 1)
+            out.append((toks[i].line, i + 1, semi, sole))
+            i = semi
+        i += 1
+    return out
+
+
+def has_abstain(m: Member, owner_decl) -> bool:
+    if "ExplicitAbstain" in (m.annotations or ()):
+        return True
+    return owner_decl is not None and "ExplicitAbstain" in (owner_decl.annotations or ())
+
+
+def shape2(units: list[Unit]):
+    findings: list[Finding] = []
+    skipped = collections.Counter()
+    unit_by_rel = {u.rel: u for u in units}
+    counter = 0
+
+    for unit in [u for u in units if not u.is_test]:
+        owners = {t.fqn: t for t in unit.types}
+        toks = unit.toks
+        for m in unit.members:
+            owner_decl = owners.get(m.owner)
+            if m.component:
+                continue
+            if has_abstain(m, owner_decl):
+                skipped["带 @ExplicitAbstain 的方法/类（显式弃权，不判）"] += 1
+                continue
+
+            if m.kind == "method" and m.body_start >= 0:
+                if "@Override" in (m.annotations or ()):
+                    skipped["带 @Override 的方法（父约定决定返回值，如 ASM 访问器返回 null）"] += 1
+                else:
+                    # --- 无条件返回默认值 / 空集合 ---
+                    for (line, expr_a, expr_b, sole) in top_level_returns(unit, m):
+                        expr = [t.text for t in toks[expr_a:expr_b]]
+                        factory = empty_factory(toks, expr_a, expr_b)
+                        literal = DEFAULT_LITERALS.get("".join(expr)) if len(expr) == 1 else None
+
+                        if m.returns_void:
+                            continue
+                        if factory is None and literal is None:
+                            continue
+                        if factory is None and m.returns_optional:
+                            skipped["Optional 返回值（null 在这里不是合法写法，不判）"] += 1
+                            continue
+
+                        data = looks_like_data(m.name)
+                        if factory and not sole:
+                            # 循环里逐个筛选、末尾返回空集合是「没找到」的正常写法，不判
+                            skipped["方法末尾返回空集合（找不到即空，属正常写法）"] += 1
+                            continue
+                        if factory:
+                            category, severity = "stub-empty-collection", "HIGH"
+                            evidence = f"return {factory};"
+                            why = ("方法承诺给出集合，但只有这一条返回空集合：调用方拿到的永远是空，"
+                                   "「查了没有」与「没接上」在调用方眼里无法区分。")
+                        elif sole and data:
+                            category, severity = "stub-return", "HIGH"
+                            evidence = f"return {''.join(expr)};"
+                            why = ("方法名承诺回答问题（get/find/resolve/count…），方法体只有一条默认值返回："
+                                   "调用方永远拿到 '没有/零/否'，判据等于不存在。")
+                        elif sole:
+                            category, severity = "stub-return", "MED"
+                            evidence = f"return {''.join(expr)};"
+                            why = "方法体只有一条默认值返回，先确认这是不是一个还没实现的桩。"
+                        else:
+                            category, severity = "stub-return", ("MED" if data else "LOW")
+                            evidence = f"… return {''.join(expr)};"
+                            why = ("走到方法末尾时无条件给默认值：前面的分支没覆盖到的情形被默认值顶替，"
+                                   "失败原因被丢掉。")
+
+                        if literal in ("0", "false", "null") and m.name.lower().startswith(("is", "has", "can")):
+                            uncertainty = "谓词返回假值也可能是真实语义（能力确实不支持），需读实现确认。"
+                        elif literal == "null":
+                            uncertainty = "返回 null 若被调用方当「没有」处理，属正常；关键在于调用方是否会忽略它。"
+                        else:
+                            uncertainty = ""
+                        counter += 1
+                        findings.append(Finding(
+                            hid=f"HE2-{counter:04d}", shape=2, category=category, severity=severity,
+                            confidence="HIGH" if sole else "MED", file=unit.rel, line=line,
+                            member=f"{m.owner.split('.')[-1]}#{m.name}", kind="method",
+                            owner=m.owner, evidence=evidence, why_hidden=why,
+                            uncertainty=uncertainty, snippet=snippet(unit, line, 3)))
+
+                    # --- 占位异常 ---
+                    for i in range(m.body_start + 1, m.body_end - 1):
+                        if toks[i].text != "throw" or toks[i + 1].text != "new":
+                            continue
+                        type_tok = toks[i + 2].text if toks[i + 2].kind == "id" else ""
+                        if type_tok not in ("UnsupportedOperationException", "AssertionError",
+                                            "IllegalStateException", "IllegalArgumentException"):
+                            continue
+                        semi = stmt_end(toks, i, m.body_end)
+                        message = " ".join(t.text for t in toks[i:semi] if t.kind == "str")
+                        todo = any(mark in message for mark in TODO_MARKERS) and not any(
+                            neg in message for neg in TODO_NEGATIONS)
+                        if type_tok == "UnsupportedOperationException":
+                            if is_shim(unit.rel):
+                                skipped["垫片里的 UnsupportedOperationException（上游语义允许）"] += 1
+                                continue
+                            if todo:
+                                category, severity, conf = "placeholder-throw", "HIGH", "HIGH"
+                            else:
+                                category, severity, conf = "unsupported-throw", "MED", "MED"
+                        elif todo:
+                            category, severity, conf = "placeholder-throw", "HIGH", "HIGH"
+                        else:
+                            continue
+                        counter += 1
+                        findings.append(Finding(
+                            hid=f"HE2-{counter:04d}", shape=2, category=category, severity=severity,
+                            confidence=conf, file=unit.rel, line=toks[i].line,
+                            member=f"{m.owner.split('.')[-1]}#{m.name}", kind="method",
+                            owner=m.owner, evidence=f"throw new {type_tok}({message.strip()[:60]})",
+                            why_hidden=("这条路径一旦被走到就抛异常——能力没做却留了一个可到达的入口，"
+                                        "而且拒绝理由是一句 TODO。" if todo else
+                                        "方法声明了能力，实现却是「不支持」：调用方无法从签名看出来。"),
+                            uncertainty="若该成员只被明确的错误路径调用，属正常；需看调用点。" if not todo else "",
+                            snippet=snippet(unit, toks[i].line, 3)))
+
+            if m.kind == "field" and m.init_start >= 0 and visibility(m) in ("public", "protected"):
+                factory = empty_factory(toks, m.init_start, m.init_end)
+                if not factory:
+                    continue
+                if EMPTYISH_NAME.search(m.name):
+                    skipped["名字含 empty/none 的空集合常量（本意就是空）"] += 1
+                    continue
+                counter += 1
+                findings.append(Finding(
+                    hid=f"HE2-{counter:04d}", shape=2, category="empty-collection-field",
+                    severity="MED", confidence="MED", file=unit.rel, line=m.line,
+                    member=f"{m.owner.split('.')[-1]}#{m.name}", kind="field", owner=m.owner,
+                    evidence=f"{m.name} = {factory}",
+                    why_hidden=("承载字段初始化成空集合：只要没有别处往里写，它上报出来的永远是 0 条 / 空表，"
+                                "而报表照样是绿的（台账恒为 0 的典型成因）。"),
+                    uncertainty="若构造期或别处会填入内容，属正常；需看写入点。",
+                    snippet=snippet(unit, m.line, 3)))
+
+    return findings, skipped, {}
+
+
+# ---------------------------------------------------------------------------
+# 主流程
+# ---------------------------------------------------------------------------
+
+SHAPES = {
+    1: "已定义但无人消费（方法/字段/枚举常量 0 外部引用）",
+    2: "桩与占位（无条件返回默认值、返回空集合、占位异常、空集合承载字段）",
+}
+
+
+def collect_units(root: str):
+    units, skipped_files = [], []
+    for base, is_test in ((os.path.join(root, "src", "main", "java"), False),
+                          (os.path.join(root, "src", "test", "java"), True)):
+        if not os.path.isdir(base):
+            skipped_files.append({"file": base, "reason": "目录不存在"})
+            continue
+        for dirpath, _dirs, files in os.walk(base):
+            for fn in sorted(files):
+                if not fn.endswith(".java"):
+                    continue
+                path = os.path.join(dirpath, fn)
+                rel = os.path.relpath(path, root).replace("\\", "/")
+                try:
+                    units.append(parse_unit(path, rel, is_test))
+                except Exception as exc:  # 解析失败必须显式记账，不许静默跳过
+                    skipped_files.append({"file": rel, "reason": f"解析异常: {exc}"})
+    return units, skipped_files
+
+
+def verify_locations(units: list[Unit], findings: list[Finding]) -> list[dict]:
+    """每条命中的行必须真的含该成员名——指错位置比漏报更动摇信任，所以做成硬校验。"""
+    by_rel = {u.rel: u for u in units}
+    bad = []
+    for f in findings:
+        unit = by_rel.get(f.file)
+        simple = f.member.split("#")[-1]
+        if unit is None or not (0 < f.line <= len(unit.lines)):
+            bad.append({"hid": f.hid, "file": f.file, "line": f.line, "reason": "文件或行不存在"})
+            continue
+        raw = unit.lines[f.line - 1]
+        evidence = f.evidence.replace("…", "").strip()
+        # 形态 2 指在 return / throw 那一行，证据可能被截断，所以按前缀比对
+        hit = simple in raw or (len(evidence) >= 6 and evidence[:25] in raw.strip())
+        if not hit:
+            bad.append({"hid": f.hid, "file": f.file, "line": f.line,
+                        "reason": f"该行既不含 {simple} 也不含证据 {evidence[:40]}：{raw.strip()[:60]}"})
+    return bad
+
+
+def win_path(p: str) -> str:
+    """MSYS/Git-Bash 传进来的 /c/Users/... 在 Windows Python 下会被当成相对路径，
+    这里统一转成 C:/Users/...，免得报告写到一个不存在的目录里去。"""
+    if os.name == "nt" and re.match(r"^/[a-zA-Z]/", p):
+        return f"{p[1]}:{p[2:]}"
+    return p
+
+
+def finding_key(f) -> str:
+    """基线的稳定键：不含行号，代码移位不算回归，换名/换类别才算。"""
+    return f"S{f.shape}|{f.category}|{f.file}|{f.member}"
+
+
+def build_baseline(findings, meta) -> dict:
+    highs = sorted((x for x in findings if x.severity == "HIGH"),
+                   key=lambda x: finding_key(x))
+    return {
+        "meta": {
+            "tool_version": TOOL_VERSION,
+            "sha": meta["sha"],
+            "branch": meta["branch"],
+            "created_at": meta["scanned_at"],
+            "shapes": meta["shapes"],
+            "note": "HIGH 桶基线：新增 HIGH = 回归，消失 HIGH = 修复。键不含行号。",
+        },
+        "entries": [
+            {"key": finding_key(x), "shape": x.shape, "category": x.category,
+             "file": x.file, "member": x.member, "line": x.line}
+            for x in highs
+        ],
+    }
+
+
+def compare_baseline(findings, baseline) -> dict:
+    old = {e["key"]: e for e in baseline.get("entries", [])}
+    cur = {finding_key(x): x for x in findings if x.severity == "HIGH"}
+    added = [cur[k] for k in sorted(set(cur) - set(old))]
+    removed = [old[k] for k in sorted(set(old) - set(cur))]
+    return {
+        "baseline_sha": baseline.get("meta", {}).get("sha", "?"),
+        "baseline_total": len(old),
+        "current_total": len(cur),
+        "regressions": [
+            {"key": finding_key(x), "file": x.file, "member": x.member,
+             "category": x.category, "line": x.line}
+            for x in added
+        ],
+        "fixed": removed,
+    }
+
+
+def render_baseline_section(diff: dict) -> list:
+    out = ["## 7. 与基线的差（HIGH 桶闸门）", ""]
+    out.append(f"- 基线来自 `{diff['baseline_sha'][:8]}`，共 {diff['baseline_total']} 条 HIGH；"
+               f"本次 {diff['current_total']} 条。")
+    if diff["regressions"]:
+        out.append(f"- **新增 HIGH {len(diff['regressions'])} 条 = 回归**：")
+        out.append("")
+        out.append("| 位置 | 成员 | 类别 |")
+        out.append("| --- | --- | --- |")
+        for x in diff["regressions"]:
+            out.append(f"| `{x['file']}:{x['line']}` | `{x['member']}` | {x['category']} |")
+    else:
+        out.append("- 没有新增 HIGH：没有回归。")
+    if diff["fixed"]:
+        out.append("")
+        out.append(f"- 已消失 {len(diff['fixed'])} 条（修复或改名，需人工确认是哪一种）：")
+        out.append("")
+        for x in diff["fixed"]:
+            out.append(f"  - `{x['file']}` · `{x['member']}` · {x['category']}")
+    out.append("")
+    return out
+
+
+def git_info(root: str):
+    try:
+        sha = subprocess.run(["git", "-C", root, "rev-parse", "HEAD"],
+                             capture_output=True, text=True, timeout=20).stdout.strip()
+        br = subprocess.run(["git", "-C", root, "rev-parse", "--abbrev-ref", "HEAD"],
+                            capture_output=True, text=True, timeout=20).stdout.strip()
+        return sha or "unknown", br or "unknown"
+    except Exception:
+        return "unknown", "unknown"
+
+
+def render_markdown(report) -> str:
+    meta = report["meta"]
+    f = report["findings"]
+    out = []
+    out.append("# 隐藏错误审计报告（形态 1：已定义但无人消费）\n")
+    out.append(f"- 扫描器：`tools/audit/hidden_audit.py` v{meta['tool_version']}")
+    out.append(f"- 扫描对象：`{meta['root']}` @ `{meta['sha'][:8]}`（分支 `{meta['branch']}`）")
+    out.append(f"- 扫描时间：{meta['scanned_at']}")
+    out.append(f"- 规模：`src/main/java` {meta['files_main']} 个文件、`src/test/java` "
+               f"{meta['files_test']} 个文件，共 {meta['loc']} 行、{meta['tokens']} 个 token")
+    out.append(f"- 形态：{meta['shapes_desc']}\n")
+
+    def bucket(sev):
+        return [x for x in f if x["severity"] == sev]
+
+    out.append("## 0. 结论\n")
+    out.append(f"命中 {len(f)} 条：HIGH {len(bucket('HIGH'))} / MED {len(bucket('MED'))} / "
+               f"LOW {len(bucket('LOW'))}。按「是否会被现有 staticCheck 抓到」分组：\n")
+    out.append("| 组 | 条数 | 说明 |")
+    out.append("| --- | --- | --- |")
+    out.append(f"| **现有 staticCheck 抓不到（本工具独有）** | {len(f)} | "
+               "这两类都不在 SC001–SC007 的判据里：那七条只看 catch 空吞、null/Optional 守卫静默退出、"
+               "sealed 失败分支未消费，既不统计成员引用次数，也不看无条件返回的默认值 |")
+    out.append("| 与 SC001–SC007 重叠 | 0 | 无重复判定 |\n")
+
+    def table(rows):
+        t = ["| ID | 严重度 | 置信 | 位置 | 成员 | 外部引用 | 其中 owner 限定 | 本文件 | 测试 | 同名类型数 | 类别 |",
+             "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+        for x in rows:
+            t.append(f"| {x['hid']} | {x['severity']} | {x['confidence']} | "
+                     f"`{x['file']}:{x['line']}` | `{x['member']}` | {x['refs_main_outside']} | "
+                     f"{x['refs_owner_qualified']} | {x['refs_same_file']} | {x['refs_test']} | "
+                     f"{x['name_shared_types']} | {x['category']} |")
+        return "\n".join(t)
+
+    for sev, title in (("HIGH", "1. HIGH"), ("MED", "2. MED"),
+                       ("LOW", "3. LOW（低价值但列出，逐条标不确定度）")):
+        rows = bucket(sev)
+        if rows:
+            out.append(f"## {title}\n")
+            out.append(table(rows) + "\n")
+
+    out.append("## 4. 逐条证据\n")
+    for x in f:
+        out.append(f"### {x['hid']} · {x['severity']} · `{x['file']}:{x['line']}`\n")
+        out.append(f"- 成员：`{x['member']}`（{x['kind']}，所属 `{x['owner']}`）")
+        out.append(f"- 引用：声明文件外强引用 {x['refs_main_outside']} / 声明文件内强引用 "
+                   f"{x['refs_same_file']}（另有弱形态 {x['refs_same_weak']}）/ 测试强引用 "
+                   f"{x['refs_test']}（另有弱形态 {x['refs_test_weak']}）/ 文件外弱引用 "
+                   f"{x['refs_weak_outside']}；其中 owner 限定 {x['refs_owner_qualified']} 条，"
+                   f"同名成员分布在 {x['name_shared_types']} 个类型上")
+        if x["kind"] == "field":
+            out.append(f"- 字段读写：读 {x['reads']} 次 / 写 {x['writes']} 次")
+        out.append(f"- 为什么算隐藏：{x['why_hidden']}")
+        if x["uncertainty"]:
+            out.append(f"- 不确定度：{x['uncertainty']}")
+        out.append("- 代码：\n")
+        out.append("```java")
+        out.extend(x["snippet"])
+        out.append("```\n")
+
+    if report.get("baseline_diff"):
+        out.extend(render_baseline_section(report["baseline_diff"]))
+
+    out.append("## 5. 扫描器自身的盲区记账\n")
+    out.append("| 跳过的构造 | 条数 |")
+    out.append("| --- | --- |")
+    for k, v in sorted(report["skipped"].items(), key=lambda kv: -kv[1]):
+        out.append(f"| {k} | {v} |")
+    out.append("")
+    if report["skipped_files"]:
+        for item in report["skipped_files"]:
+            out.append(f"- 跳过文件 `{item['file']}`：{item['reason']}")
+    else:
+        out.append(f"- 跳过文件：0（{meta['files_main'] + meta['files_test']} 个 .java 全部完成解析）")
+    out.append("")
+    out.append("## 6. 已知限制\n")
+    for line in report["limitations"]:
+        out.append(f"- {line}")
+    out.append("")
+    return "\n".join(out)
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="隐藏错误审计器")
+    ap.add_argument("--root", default=".", help="仓库根目录")
+    ap.add_argument("--out", default=None, help="输出目录（写 hidden-audit.json / .md）")
+    ap.add_argument("--shape", default="1,2", help="要跑的形态，逗号分隔；当前支持 1,2")
+    ap.add_argument("--json-only", action="store_true")
+    ap.add_argument("--print-md", action="store_true")
+    ap.add_argument("--write-baseline", default=None, help="把本次 HIGH 桶写成基线文件")
+    ap.add_argument("--baseline", default=None, help="与基线比对：新增 HIGH 视为回归")
+    args = ap.parse_args(argv)
+
+    root = os.path.abspath(win_path(args.root))
+    out = win_path(args.out) if args.out else None
+    shapes = [int(s) for s in args.shape.split(",") if s.strip()]
+    for s in shapes:
+        if s not in SHAPES:
+            print(f"形态 {s} 尚未实现（已实现：{sorted(SHAPES)}）", file=sys.stderr)
+            return 2
+
+    units, skipped_files = collect_units(root)
+    if skipped_files:
+        # 半扫出来的数不算数：解析失败必须让人看见，而不是混进统计里。
+        print(f"FAIL: {len(skipped_files)} 个文件没能解析，本次结果不可用：", file=sys.stderr)
+        for item in skipped_files[:10]:
+            print(f"  {item['file']}: {item['reason']}", file=sys.stderr)
+        return 3
+    indexes = {u.rel: classify_refs(u) for u in units}
+    findings, skipped, skipped_files2 = [], collections.Counter(), []
+    if 1 in shapes:
+        f1, s1, _d1 = shape1(units, indexes)
+        findings += f1
+        skipped += s1
+    if 2 in shapes:
+        f2, s2, _d2 = shape2(units)
+        findings += f2
+        skipped += s2
+
+    sev_rank = {"HIGH": 0, "MED": 1, "LOW": 2}
+    cat_rank = {"unconsumed": 0, "write-only-field": 1, "test-only": 2, "internal-only": 3,
+                "placeholder-throw": 4, "stub-empty-collection": 5, "stub-return": 6,
+                "unsupported-throw": 7, "empty-collection-field": 8}
+    findings.sort(key=lambda x: (sev_rank[x.severity], cat_rank.get(x.category, 9), x.file, x.line))
+
+    locate_failures = verify_locations(units, findings)
+    sha, branch = git_info(root)
+    report = {
+        "meta": {
+            "tool_version": TOOL_VERSION,
+            "root": root,
+            "sha": sha,
+            "branch": branch,
+            "scanned_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+            "files_main": sum(1 for u in units if not u.is_test),
+            "files_test": sum(1 for u in units if u.is_test),
+            "loc": sum(len(u.lines) for u in units),
+            "tokens": sum(len(u.toks) for u in units),
+            "shapes": shapes,
+            "shapes_desc": "、".join(f"形态{k}：{SHAPES[k]}" for k in shapes),
+        },
+        "findings": [dataclasses.asdict(x) for x in findings],
+        "skipped": dict(skipped),
+        "skipped_files": skipped_files,
+        "locate_failures": locate_failures,
+        "limitations": [
+            "引用按标识符计数、不做 javac 层名字解析：与成员同名的局部变量会让计数偏大（偏保守，可能漏报），"
+            "不会偏小，所以「0 引用」是强结论。",
+            "父类型按简单名匹配；索引外的父类型（JDK/第三方）解析不到，这类类里与常见库接口同名的"
+            "方法已降到 LOW 置信度并写明原因。",
+            "反射、序列化框架、字符串拼出的方法名不算引用；命中里若有这类用法需人工排除。",
+            "record 组件访问器、注解类型元素等隐式成员不参与判定（见跳过表条数）。",
+            "枚举常量作为 switch 标签算强引用；其它裸名出现算弱引用并降级。",
+        ],
+    }
+
+    if args.write_baseline:
+        baseline = build_baseline(findings, report["meta"])
+        path = win_path(args.write_baseline)
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(baseline, fh, ensure_ascii=False, indent=2)
+        print(f"baseline: {len(baseline['entries'])} 条 HIGH 写入 {path}")
+
+    diff = None
+    if args.baseline:
+        with open(win_path(args.baseline), encoding="utf-8") as fh:
+            diff = compare_baseline(findings, json.load(fh))
+        report["baseline_diff"] = diff
+
+    md = render_markdown(report)
+    if out:
+        os.makedirs(out, exist_ok=True)
+        with open(os.path.join(out, "hidden-audit.json"), "w", encoding="utf-8") as fh:
+            json.dump(report, fh, ensure_ascii=False, indent=2)
+        with open(os.path.join(out, "hidden-audit.md"), "w", encoding="utf-8") as fh:
+            fh.write(md)
+
+    if locate_failures:
+        print(f"FAIL: {len(locate_failures)} 条命中的位置不含对应成员名（扫描器自身缺陷）", file=sys.stderr)
+        for item in locate_failures[:10]:
+            print(f"  {item['hid']} {item['file']}:{item['line']} {item['reason']}", file=sys.stderr)
+        return 4
+
+    if args.json_only:
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+    elif args.print_md:
+        print(md)
+    else:
+        counts = collections.Counter(x.severity for x in findings)
+        cats = collections.Counter(x.category for x in findings)
+        print(f"OK: {len(findings)} findings — HIGH {counts['HIGH']} / MED {counts['MED']} / "
+              f"LOW {counts['LOW']}")
+        for k, v in cats.most_common():
+            print(f"  {v:5d}  {k}")
+        for k, v in sorted(skipped.items(), key=lambda kv: -kv[1]):
+            print(f"  skip {v:5d}  {k}")
+        if diff:
+            print()
+            print(f"baseline: {diff['baseline_total']} → {diff['current_total']} 条 HIGH；"
+                  f"新增 {len(diff['regressions'])} / 消失 {len(diff['fixed'])}")
+            for x in diff["regressions"]:
+                print(f"  REGRESSION {x['file']}:{x['line']} {x['member']} [{x['category']}]")
+            for x in diff["fixed"]:
+                print(f"  FIXED      {x['file']} {x['member']} [{x['category']}]")
+
+    if diff and diff["regressions"]:
+        return 6
+    return 0
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.exit(main())

@@ -1,0 +1,396 @@
+#!/usr/bin/env python3
+"""反证脚本：在临时目录造已知答案的样本，两个方向都验。
+
+正方向：造出已知的「隐藏错误」，扫描器必须命中，且命中行必须与标注行一致。
+反方向：造出「写法怪异但正确」的代码，扫描器必须不报。
+
+样本用 `// EXPECT:` 标注期望（`category/severity` 或 `none`），断言按文件+行精确比对，
+所以「指错位置」也会让脚本失败。临时目录每次新建，跑完删掉，不往仓库里落任何东西。
+
+用法：python tools/audit/selfcheck.py
+退出码：0 全部通过；1 有断言失败。
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import sys
+import tempfile
+
+sys.dont_write_bytecode = True  # 不在仓库里留 __pycache__
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import hidden_audit as ha  # noqa: E402
+
+FIXTURES = {
+    # ================= 形态 1：已定义但无人消费 =================
+    # ---- 正方向 ----
+    "src/main/java/fx/Positives.java": '''package fx;
+
+/** 反证样本：这里每一条都是已知的「承载了但没人消费」。 */
+public final class Positives {
+
+    public final String carrier;
+
+    /** 只被赋值、从不被读取的字段。 */
+    public String neverRead; // EXPECT: write-only-field/HIGH
+
+    public Positives(String carrier) {
+        this.carrier = carrier;
+        this.neverRead = carrier;
+    }
+
+    /** 旗舰形态：判断写好了，没有任何调用方按它拒绝。 */
+    public boolean hasUnrecognized() { // EXPECT: unconsumed/HIGH
+        return false;
+    }
+
+    /** 普通公开方法，全仓 0 引用。 */
+    public String describeCarrier() { // EXPECT: unconsumed/MED
+        return carrier;
+    }
+
+    /** 只有 src/test 调用的产品方法。 */
+    public static String onlyTestsCallThis() { // EXPECT: test-only/HIGH
+        return "x";
+    }
+}
+''',
+    "src/main/java/fx/Code.java": '''package fx;
+
+/** 枚举常量里有一个从来没人用。 */
+enum Code {
+    USED,
+    NEVER_USED // EXPECT: unconsumed/HIGH
+}
+''',
+    "src/main/java/fx/Shape.java": '''package fx;
+
+public interface Shape {
+    int value();
+
+    int doubled();
+}
+''',
+    # ---- 反方向 ----
+    "src/main/java/fx/Negatives.java": '''package fx;
+
+/** 反证样本：这些形态看起来像未消费，其实都被消费了。 */
+public final class Negatives implements Shape {
+
+    /** 本文件里以裸名使用（不是外部引用），不许报 unconsumed。 */
+    public static final int EXIT_CHILD_FAILED = 3; // EXPECT: internal-only/MED
+
+    @Override
+    public int value() { // EXPECT: none
+        return 1;
+    }
+
+    /** 没有 @Override，但由接口派发调用（Caller 里 shape.doubled()）。 */
+    public int doubled() { // EXPECT: none
+        return value() * 2;
+    }
+
+    /** 只通过方法引用被消费。 */
+    public void run() { // EXPECT: none
+    }
+
+    private int exitCode() {
+        return EXIT_CHILD_FAILED;
+    }
+}
+''',
+    "src/main/java/fx/Caller.java": '''package fx;
+
+public final class Caller {
+
+    public int use(Shape shape) {
+        Runnable job = new Negatives()::run;
+        job.run();
+        return shape.doubled() + shape.value() + new Observable().size;
+    }
+}
+''',
+    "src/main/java/fx/Unused.java": '''package fx;
+
+/** 真的引用了 Code.USED，所以 USED 不该被报（对照项：有消费者就不许命中）。 */
+public final class Unused {
+
+    public Code defaultCode() {
+        return Code.USED;
+    }
+}
+''',
+    "src/main/java/fx/Observable.java": '''package fx;
+
+/** 公开字段在别的文件里以 `obj.size` 被读取，所以不许报未消费。 */
+public final class Observable {
+
+    public int size = 0; // EXPECT: none
+}
+''',
+    "src/test/java/fx/PositiveTest.java": '''package fx;
+
+public final class PositiveTest {
+
+    public String call() {
+        return Positives.onlyTestsCallThis();
+    }
+}
+''',
+    # ================= 形态 2：桩与占位 =================
+    # ---- 正方向 ----
+    "src/main/java/fx2/Stubs.java": '''package fx2;
+
+import java.util.Map;
+
+/** 反证样本：形态 2 的已知桩。 */
+public final class Stubs {
+
+    /** 承载字段初始化成空集合：上报出来恒为 0 条。 */
+    public Map<String, Integer> tally = Map.of(); // EXPECT: empty-collection-field/MED
+
+    /** 谓词只有一条 return false。 */
+    public boolean cancellable() {
+        return false; // EXPECT: stub-return/HIGH
+    }
+
+    /** 方法名承诺回答「角色是什么」，方法体只有一条 null。 */
+    public String describeRole() {
+        return null; // EXPECT: stub-return/HIGH
+    }
+
+    /** 方法体只有一条空集合返回。 */
+    public Map<String, String> declarations() {
+        return Map.of(); // EXPECT: stub-empty-collection/HIGH
+    }
+
+    /** 前面的分支没覆盖到的情形被兜底默认值顶替。 */
+    public int countHandlers(String name) {
+        if (name.isEmpty()) {
+            return 0;
+        }
+        return 0; // EXPECT: stub-return/MED
+    }
+
+    /** 产品路径里可到达的「不支持」。 */
+    public void resize(int size) {
+        throw new UnsupportedOperationException("不支持调整大小"); // EXPECT: unsupported-throw/MED
+    }
+
+    /** 占位异常，消息就是一句 TODO。 */
+    public void install() {
+        throw new AssertionError("TODO 实现"); // EXPECT: placeholder-throw/HIGH
+    }
+}
+''',
+    # ---- 反方向 ----
+    "src/main/java/fx2/Honest.java": '''package fx2;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/** 反证样本：写法怪异但正确，形态 2 一条都不许报。 */
+public final class Honest {
+
+    /** 名字说了本意就是空。 */
+    public static final Map<String, String> EMPTY = Map.of(); // EXPECT: none
+
+    /** Optional.empty() 是「确实没有」的正确写法。 */
+    public Optional<String> find(String id) {
+        return Optional.empty(); // EXPECT: none
+    }
+
+    /** 循环里逐个筛选，末尾空集合是「没找到」。 */
+    public List<String> pick(List<String> input) {
+        for (String item : input) {
+            if (item.startsWith("x")) {
+                return List.of(item);
+            }
+        }
+        return List.of(); // EXPECT: none
+    }
+
+    /** 拒绝句里的「占位」不是 TODO。 */
+    public Object guard() {
+        throw new IllegalStateException("禁止用占位对象顶替实参"); // EXPECT: none
+    }
+
+    /** @Override 由父约定决定返回值，返回 null 是合法的。 */
+    static final class Visitor {
+        @Override
+        public String toString() {
+            return null; // EXPECT: none
+        }
+    }
+}
+''',
+    "src/main/java/fx2/Caller2.java": '''package fx2;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/** 让 fx2 的公开成员有消费者，避免它们同时触发形态 1 的命中。 */
+final class Caller2 {
+
+    private Caller2() {
+    }
+
+    static Map<String, String> empty() {
+        return Honest.EMPTY;
+    }
+
+    static Optional<String> find(String id) {
+        return new Honest().find(id);
+    }
+
+    static List<String> pick(List<String> input) {
+        return new Honest().pick(input);
+    }
+}
+''',
+    "src/main/java/net/fabricmc/api/FakeEntrypoint.java": '''package net.fabricmc.api;
+
+/** 反证：垫片里没实现的成员按 AGENTS.md 允许抛 UnsupportedOperationException。 */
+public final class FakeEntrypoint {
+
+    public void onInitialize() {
+        throw new UnsupportedOperationException("上游 ModInitializer 没有这个能力"); // EXPECT: none
+    }
+}
+''',
+}
+
+
+def write_fixtures(root: str) -> None:
+    for rel, body in FIXTURES.items():
+        path = os.path.join(root, rel.replace("/", os.sep))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(body)
+
+
+def scan(root: str):
+    units, skipped_files = ha.collect_units(root)
+    indexes = {u.rel: ha.classify_refs(u) for u in units}
+    findings, skipped = [], {}
+    f1, s1, _ = ha.shape1(units, indexes)
+    f2, s2, _ = ha.shape2(units)
+    findings += f1 + f2
+    skipped.update(s1)
+    skipped.update(s2)
+    return units, findings, skipped, skipped_files
+
+
+def collect_expectations(units):
+    expects = []
+    for u in units:
+        for no, raw in enumerate(u.lines, start=1):
+            idx = raw.find("// EXPECT:")
+            if idx < 0:
+                continue
+            want = raw[idx + len("// EXPECT:"):].strip()
+            expects.append((u.rel, no, want))
+    return expects
+
+
+def gate_selfproof(root: str) -> int:
+    """基线闸门自证：0 回归要认，新增 HIGH 要报回归，消失的 HIGH 要报修复。"""
+    _u, f0, _s, _sf = scan(root)
+    baseline = ha.build_baseline(f0, {"sha": "selfproof", "branch": "selfproof",
+                                      "scanned_at": "selfproof", "shapes": [1, 2]})
+    diff_same = ha.compare_baseline(f0, baseline)
+
+    extra = os.path.join(root, "src", "main", "java", "fx3")
+    os.makedirs(extra, exist_ok=True)
+    fresh = os.path.join(extra, "Fresh.java")
+    with open(fresh, "w", encoding="utf-8") as fh:
+        fh.write("package fx3;\n\npublic final class Fresh {\n"
+                 "    public boolean hasSecret() {\n"
+                 "        return false;\n"
+                 "    }\n}\n")
+    _u2, f1, _s2, _sf2 = scan(root)
+    diff_new = ha.compare_baseline(f1, baseline)
+
+    victim = os.path.join(root, "src", "main", "java", "fx2", "Stubs.java")
+    with open(victim, encoding="utf-8") as fh:
+        body = fh.read()
+    with open(victim, "w", encoding="utf-8") as fh:
+        fh.write(body.replace('throw new AssertionError("TODO 实现");', "throw new AssertionError();"))
+    _u3, f2, _s3, _sf3 = scan(root)
+    diff_fixed = ha.compare_baseline(f2, baseline)
+
+    checks = [
+        ("基线与自己的扫描比：0 回归 0 修复",
+         len(diff_same["regressions"]) == 0 and len(diff_same["fixed"]) == 0,
+         f"regressions={len(diff_same['regressions'])} fixed={len(diff_same['fixed'])}"),
+        ("新增一个 0 引用的守卫谓词：认成回归（形态 1 + 形态 2 各报一次，都对）",
+         len(diff_new["regressions"]) >= 1
+         and all(x["file"].endswith("Fresh.java") for x in diff_new["regressions"]),
+         f"regressions={len(diff_new['regressions'])}"),
+        ("去掉一处占位异常：认成修复",
+         len(diff_fixed["fixed"]) == 1,
+         f"fixed={len(diff_fixed['fixed'])}"),
+    ]
+    failures = 0
+    print("\n基线闸门自证：")
+    for name, ok, detail in checks:
+        failures += 0 if ok else 1
+        print(f"  [{'PASS' if ok else 'FAIL'}] {name}（{detail}）")
+    return failures
+
+
+def main() -> int:
+    root = tempfile.mkdtemp(prefix="hidden-audit-selfcheck-")
+    try:
+        write_fixtures(root)
+        units, findings, _skipped, skipped_files = scan(root)
+        if skipped_files:
+            print(f"FAIL: 反证样本有文件没能解析: {skipped_files}")
+            return 1
+
+        by_loc = {}
+        for f in findings:
+            by_loc.setdefault((f.file, f.line), []).append(f)
+
+        rows, failures = [], 0
+        for rel, line, want in collect_expectations(units):
+            hits = by_loc.get((rel, line), [])
+            src = next(u for u in units if u.rel == rel).lines[line - 1].strip()
+            if want == "none":
+                ok = not hits
+                got = "无命中" if ok else ", ".join(f"{h.category}/{h.severity}" for h in hits)
+            else:
+                cat, sev = want.split("/")
+                hit = next((h for h in hits if h.category == cat and h.severity == sev), None)
+                ok = hit is not None
+                got = (f"{hit.category}/{hit.severity}" if hit
+                       else (", ".join(f"{h.category}/{h.severity}" for h in hits) or "无命中"))
+            failures += 0 if ok else 1
+            rows.append((("PASS" if ok else "FAIL"), f"{rel}:{line}", want, got, src[:52]))
+
+        width = max(len(r[1]) for r in rows)
+        print(f"反证样本：{sum(1 for r in FIXTURES if '/main/' in r)} 个 main 文件、"
+              f"{sum(1 for r in FIXTURES if '/test/' in r)} 个 test 文件")
+        print(f"扫描器共报 {len(findings)} 条；断言 {len(rows)} 条\n")
+        for status, loc, want, got, src in rows:
+            print(f"  [{status}] {loc:<{width}}  期望 {want:<26} 实得 {got:<26} | {src}")
+        print()
+        if failures:
+            print(f"FAIL: {failures} 条断言不成立")
+            return 1
+        print(f"PASS: {len(rows)} 条断言全部成立（正方向必须命中、反方向必须不报）")
+        gate_failures = gate_selfproof(root)
+        if gate_failures:
+            print(f"FAIL: 基线闸门自证 {gate_failures} 条不成立")
+            return 1
+        return 0
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.exit(main())

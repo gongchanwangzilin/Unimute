@@ -1,0 +1,295 @@
+{
+  "meta": {
+    "tool_version": "0.1.0",
+    "sha": "98c716f4ffd3fcd17e9373e57a4bdb8c8b32ee77",
+    "branch": "audit/hidden-errors",
+    "created_at": "2026-11-29T02:00:50+00:00",
+    "shapes": [
+      1,
+      2
+    ],
+    "note": "HIGH 桶基线：新增 HIGH = 回归，消失 HIGH = 修复。键不含行号。"
+  },
+  "entries": [
+    {
+      "key": "S1|test-only|src/main/java/dev/unimute/adapt/client/ClientScanResult.java|ClientScanResult#complete",
+      "shape": 1,
+      "category": "test-only",
+      "file": "src/main/java/dev/unimute/adapt/client/ClientScanResult.java",
+      "member": "ClientScanResult#complete",
+      "line": 21
+    },
+    {
+      "key": "S1|test-only|src/main/java/dev/unimute/adapt/event/EventKind.java|EventKind#PLAYER_JOIN",
+      "shape": 1,
+      "category": "test-only",
+      "file": "src/main/java/dev/unimute/adapt/event/EventKind.java",
+      "member": "EventKind#PLAYER_JOIN",
+      "line": 27
+    },
+    {
+      "key": "S1|test-only|src/main/java/dev/unimute/adapt/event/EventScanResult.java|EventScanResult#complete",
+      "shape": 1,
+      "category": "test-only",
+      "file": "src/main/java/dev/unimute/adapt/event/EventScanResult.java",
+      "member": "EventScanResult#complete",
+      "line": 19
+    },
+    {
+      "key": "S1|test-only|src/main/java/dev/unimute/adapt/registry/RegistryScanResult.java|RegistryScanResult#complete",
+      "shape": 1,
+      "category": "test-only",
+      "file": "src/main/java/dev/unimute/adapt/registry/RegistryScanResult.java",
+      "member": "RegistryScanResult#complete",
+      "line": 19
+    },
+    {
+      "key": "S1|test-only|src/main/java/dev/unimute/contract/ContractFreezer.java|ContractFreezer#chainGitProblems",
+      "shape": 1,
+      "category": "test-only",
+      "file": "src/main/java/dev/unimute/contract/ContractFreezer.java",
+      "member": "ContractFreezer#chainGitProblems",
+      "line": 223
+    },
+    {
+      "key": "S1|test-only|src/main/java/dev/unimute/contract/ContractFreezer.java|ContractFreezer#chainProblems",
+      "shape": 1,
+      "category": "test-only",
+      "file": "src/main/java/dev/unimute/contract/ContractFreezer.java",
+      "member": "ContractFreezer#chainProblems",
+      "line": 508
+    },
+    {
+      "key": "S1|test-only|src/main/java/dev/unimute/contract/ContractFreezer.java|ContractFreezer#readTestMethods",
+      "shape": 1,
+      "category": "test-only",
+      "file": "src/main/java/dev/unimute/contract/ContractFreezer.java",
+      "member": "ContractFreezer#readTestMethods",
+      "line": 566
+    },
+    {
+      "key": "S1|test-only|src/main/java/dev/unimute/convert/ConversionCache.java|ConversionCache#loadOrConvert",
+      "shape": 1,
+      "category": "test-only",
+      "file": "src/main/java/dev/unimute/convert/ConversionCache.java",
+      "member": "ConversionCache#loadOrConvert",
+      "line": 209
+    },
+    {
+      "key": "S1|test-only|src/main/java/dev/unimute/convert/ConversionCache.java|Versions#NO_MAPPING",
+      "shape": 1,
+      "category": "test-only",
+      "file": "src/main/java/dev/unimute/convert/ConversionCache.java",
+      "member": "Versions#NO_MAPPING",
+      "line": 86
+    },
+    {
+      "key": "S1|test-only|src/main/java/dev/unimute/convert/member/MemberAnnotations.java|MemberAnnotation#onMethod",
+      "shape": 1,
+      "category": "test-only",
+      "file": "src/main/java/dev/unimute/convert/member/MemberAnnotations.java",
+      "member": "MemberAnnotation#onMethod",
+      "line": 97
+    },
+    {
+      "key": "S1|test-only|src/main/java/dev/unimute/decision/DecisionRecordValidator.java|DecisionRecordValidator#validateDirectory",
+      "shape": 1,
+      "category": "test-only",
+      "file": "src/main/java/dev/unimute/decision/DecisionRecordValidator.java",
+      "member": "DecisionRecordValidator#validateDirectory",
+      "line": 117
+    },
+    {
+      "key": "S1|test-only|src/main/java/dev/unimute/decision/DecisionRecordValidator.java|DecisionRecordValidator#validateIn",
+      "shape": 1,
+      "category": "test-only",
+      "file": "src/main/java/dev/unimute/decision/DecisionRecordValidator.java",
+      "member": "DecisionRecordValidator#validateIn",
+      "line": 94
+    },
+    {
+      "key": "S1|test-only|src/main/java/dev/unimute/decision/EffectiveRecords.java|EffectiveRecords#amendmentTargets",
+      "shape": 1,
+      "category": "test-only",
+      "file": "src/main/java/dev/unimute/decision/EffectiveRecords.java",
+      "member": "EffectiveRecords#amendmentTargets",
+      "line": 109
+    },
+    {
+      "key": "S1|test-only|src/main/java/dev/unimute/decision/EffectiveRecords.java|Entry#effectiveField",
+      "shape": 1,
+      "category": "test-only",
+      "file": "src/main/java/dev/unimute/decision/EffectiveRecords.java",
+      "member": "Entry#effectiveField",
+      "line": 30
+    },
+    {
+      "key": "S1|test-only|src/main/java/dev/unimute/depend/DependencyMappingResult.java|DependencyMappingResult#complete",
+      "shape": 1,
+      "category": "test-only",
+      "file": "src/main/java/dev/unimute/depend/DependencyMappingResult.java",
+      "member": "DependencyMappingResult#complete",
+      "line": 205
+    },
+    {
+      "key": "S1|test-only|src/main/java/dev/unimute/failure/FailureClassifier.java|Classification#decisive",
+      "shape": 1,
+      "category": "test-only",
+      "file": "src/main/java/dev/unimute/failure/FailureClassifier.java",
+      "member": "Classification#decisive",
+      "line": 87
+    },
+    {
+      "key": "S1|test-only|src/main/java/dev/unimute/failure/RefusalTally.java|RefusalTally#byCode",
+      "shape": 1,
+      "category": "test-only",
+      "file": "src/main/java/dev/unimute/failure/RefusalTally.java",
+      "member": "RefusalTally#byCode",
+      "line": 138
+    },
+    {
+      "key": "S1|test-only|src/main/java/dev/unimute/host/LoadTrace.java|LoadTrace#fromJson",
+      "shape": 1,
+      "category": "test-only",
+      "file": "src/main/java/dev/unimute/host/LoadTrace.java",
+      "member": "LoadTrace#fromJson",
+      "line": 221
+    },
+    {
+      "key": "S1|test-only|src/main/java/dev/unimute/host/LoadTrace.java|LoadTrace#toJson",
+      "shape": 1,
+      "category": "test-only",
+      "file": "src/main/java/dev/unimute/host/LoadTrace.java",
+      "member": "LoadTrace#toJson",
+      "line": 161
+    },
+    {
+      "key": "S1|test-only|src/main/java/dev/unimute/host/TraceDiffer.java|TraceDiffer#firstDivergence",
+      "shape": 1,
+      "category": "test-only",
+      "file": "src/main/java/dev/unimute/host/TraceDiffer.java",
+      "member": "TraceDiffer#firstDivergence",
+      "line": 38
+    },
+    {
+      "key": "S1|test-only|src/main/java/dev/unimute/host/TraceDiffer.java|TraceDiffer#identical",
+      "shape": 1,
+      "category": "test-only",
+      "file": "src/main/java/dev/unimute/host/TraceDiffer.java",
+      "member": "TraceDiffer#identical",
+      "line": 33
+    },
+    {
+      "key": "S1|test-only|src/main/java/dev/unimute/inject/InjectionEngine.java|Outcome#complete",
+      "shape": 1,
+      "category": "test-only",
+      "file": "src/main/java/dev/unimute/inject/InjectionEngine.java",
+      "member": "Outcome#complete",
+      "line": 225
+    },
+    {
+      "key": "S1|test-only|src/main/java/dev/unimute/inject/InjectionEngine.java|Outcome#partiallyInjected",
+      "shape": 1,
+      "category": "test-only",
+      "file": "src/main/java/dev/unimute/inject/InjectionEngine.java",
+      "member": "Outcome#partiallyInjected",
+      "line": 208
+    },
+    {
+      "key": "S1|test-only|src/main/java/dev/unimute/inject/injectAt/HostScan.java|HostScan#internalName",
+      "shape": 1,
+      "category": "test-only",
+      "file": "src/main/java/dev/unimute/inject/injectAt/HostScan.java",
+      "member": "HostScan#internalName",
+      "line": 120
+    },
+    {
+      "key": "S1|test-only|src/main/java/dev/unimute/ir/UmIr.java|MethodReferenceKind#INSTANCE",
+      "shape": 1,
+      "category": "test-only",
+      "file": "src/main/java/dev/unimute/ir/UmIr.java",
+      "member": "MethodReferenceKind#INSTANCE",
+      "line": 48
+    },
+    {
+      "key": "S1|test-only|src/main/java/dev/unimute/preflight/host/HostClassIndex.java|HostClassIndex#declaredFields",
+      "shape": 1,
+      "category": "test-only",
+      "file": "src/main/java/dev/unimute/preflight/host/HostClassIndex.java",
+      "member": "HostClassIndex#declaredFields",
+      "line": 279
+    },
+    {
+      "key": "S1|test-only|src/main/java/dev/unimute/preflight/host/HostClassIndex.java|HostClassIndex#declaresClass",
+      "shape": 1,
+      "category": "test-only",
+      "file": "src/main/java/dev/unimute/preflight/host/HostClassIndex.java",
+      "member": "HostClassIndex#declaresClass",
+      "line": 252
+    },
+    {
+      "key": "S1|test-only|src/main/java/dev/unimute/preflight/host/JarInjectionTargetRegistry.java|JarInjectionTargetRegistry#fromClassesDirectory",
+      "shape": 1,
+      "category": "test-only",
+      "file": "src/main/java/dev/unimute/preflight/host/JarInjectionTargetRegistry.java",
+      "member": "JarInjectionTargetRegistry#fromClassesDirectory",
+      "line": 97
+    },
+    {
+      "key": "S1|test-only|src/main/java/dev/unimute/preflight/host/JarInjectionTargetRegistry.java|JarInjectionTargetRegistry#hasProjection",
+      "shape": 1,
+      "category": "test-only",
+      "file": "src/main/java/dev/unimute/preflight/host/JarInjectionTargetRegistry.java",
+      "member": "JarInjectionTargetRegistry#hasProjection",
+      "line": 102
+    },
+    {
+      "key": "S1|unconsumed|src/main/java/dev/unimute/adapt/client/ClientRule.java|ClientRule#HOOK",
+      "shape": 1,
+      "category": "unconsumed",
+      "file": "src/main/java/dev/unimute/adapt/client/ClientRule.java",
+      "member": "ClientRule#HOOK",
+      "line": 11
+    },
+    {
+      "key": "S1|unconsumed|src/main/java/dev/unimute/adapt/event/EventKind.java|EventKind#PLAYER_LEAVE",
+      "shape": 1,
+      "category": "unconsumed",
+      "file": "src/main/java/dev/unimute/adapt/event/EventKind.java",
+      "member": "EventKind#PLAYER_LEAVE",
+      "line": 28
+    },
+    {
+      "key": "S1|unconsumed|src/main/java/dev/unimute/host/ModList.java|Entry#isLoader",
+      "shape": 1,
+      "category": "unconsumed",
+      "file": "src/main/java/dev/unimute/host/ModList.java",
+      "member": "Entry#isLoader",
+      "line": 110
+    },
+    {
+      "key": "S1|unconsumed|src/main/java/dev/unimute/inject/injectAt/InstructionRange.java|Problem#ENDPOINT_NOT_UNIQUE",
+      "shape": 1,
+      "category": "unconsumed",
+      "file": "src/main/java/dev/unimute/inject/injectAt/InstructionRange.java",
+      "member": "Problem#ENDPOINT_NOT_UNIQUE",
+      "line": 46
+    },
+    {
+      "key": "S1|unconsumed|src/main/java/dev/unimute/ir/UmIr.java|Slice#hasUnrecognized",
+      "shape": 1,
+      "category": "unconsumed",
+      "file": "src/main/java/dev/unimute/ir/UmIr.java",
+      "member": "Slice#hasUnrecognized",
+      "line": 229
+    },
+    {
+      "key": "S2|stub-return|src/main/java/dev/unimute/inject/SelectorParser.java|SelectorParser#cancellable",
+      "shape": 2,
+      "category": "stub-return",
+      "file": "src/main/java/dev/unimute/inject/SelectorParser.java",
+      "member": "SelectorParser#cancellable",
+      "line": 99
+    }
+  ]
+}

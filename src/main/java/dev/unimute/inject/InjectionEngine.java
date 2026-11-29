@@ -18,6 +18,7 @@ import dev.unimute.inject.injectAt.TransformRejection;
 import dev.unimute.inject.injectAt.TransformRejectionCode;
 import dev.unimute.inject.injectAt.TransformResult;
 import dev.unimute.inject.arg.ArgTransform;
+import dev.unimute.inject.constant.ConstantTransform;
 import dev.unimute.inject.gen.GeneratedMemberTransform;
 import dev.unimute.inject.overwrite.OverwriteTransform;
 import dev.unimute.inject.redirect.RedirectTransform;
@@ -82,7 +83,7 @@ public final class InjectionEngine {
     private final ArgPointResolver argResolver = new ArgPointResolver();
     private final InjectionPlanParser injectParser = new InjectionPlanParser(
             List.of(new InjectParser(), new RedirectParser(), new OverwriteParser(),
-                    new AccessorParser(), new InvokerParser()),
+                    new AccessorParser(), new InvokerParser(), new ModifyConstantParser()),
             Set.of("Lorg/spongepowered/asm/mixin/injection/ModifyArg;",
                     "Lorg/spongepowered/asm/mixin/injection/ModifyArgs;",
                     "Lorg/spongepowered/asm/mixin/injection/ModifyVariable;"));
@@ -723,7 +724,8 @@ public final class InjectionEngine {
         int paren = member.indexOf('(');
         return new InjectionPlan(declaringInternal.replace('/', '.'), member.substring(0, paren),
                 member.substring(paren), plan.kind(), plan.handler(), plan.at(), plan.slice(), plan.sourceRef(),
-                plan.cancellable(), plan.selector(), Optional.of(declaringInternal), plan.require(), plan.expect());
+                plan.cancellable(), plan.selector(), Optional.of(declaringInternal), plan.require(), plan.expect(),
+                plan.constant(), plan.allow(), plan.group());
     }
 
     /**
@@ -752,12 +754,22 @@ public final class InjectionEngine {
         };
     }
 
+    /** 这条计划由哪个变换器承担：台账的 detail 里写出来，报表据此分辨「谁没写进去」。 */
+    private static String transformName(InjectionPlan plan) {
+        return switch (plan.kind()) {
+            case REDIRECT -> "RedirectTransform";
+            case MODIFY_CONSTANT -> "ConstantTransform";
+            default -> "InjectTransform";
+        };
+    }
+
     /** 同一份计划换到声明者身上：目标类改成声明者，成员与注入点原样保留。 */
     private static InjectionPlan retarget(InjectionPlan plan, String declaringInternal) {
         return new InjectionPlan(plan.targetClass().equals(declaringInternal.replace('/', '.')) ? plan.targetClass()
                 : declaringInternal.replace('/', '.'), plan.targetMethod(), plan.targetDescriptor(), plan.kind(),
                 plan.handler(), plan.at(), plan.slice(), plan.sourceRef(), plan.cancellable(), plan.selector(),
-                Optional.of(declaringInternal), plan.require(), plan.expect());
+                Optional.of(declaringInternal), plan.require(), plan.expect(), plan.constant(), plan.allow(),
+                plan.group());
     }
 
     /**
@@ -911,9 +923,11 @@ public final class InjectionEngine {
                         "GeneratedMemberTransform 写入 " + generated.detail()));
                 continue;
             }
-            TransformResult result = plan.kind() == InjectionKind.REDIRECT
-                    ? RedirectTransform.apply(current, List.of(plan), lookup, classTable)
-                    : InjectTransform.apply(current, List.of(plan), lookup, classTable);
+            TransformResult result = switch (plan.kind()) {
+                case REDIRECT -> RedirectTransform.apply(current, List.of(plan), lookup, classTable);
+                case MODIFY_CONSTANT -> ConstantTransform.apply(current, plan, lookup);
+                default -> InjectTransform.apply(current, List.of(plan), lookup, classTable);
+            };
             if (zeroMatchTolerated(plan, requiredCount, result)) {
                 ledger.add(new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
                         plan.kind().name(), plan.targetClass(), plan.targetSelector(),
@@ -925,14 +939,24 @@ public final class InjectionEngine {
                                 + "功能缺席这件事记在这一行上，不静默"));
                 continue;
             }
-            List<LedgerEntry> written = ledgerFor(List.of(plan), result,
-                    plan.kind() == InjectionKind.REDIRECT ? "RedirectTransform" : "InjectTransform", mergeRenames);
+            List<LedgerEntry> written = ledgerFor(List.of(plan), result, transformName(plan), mergeRenames);
             ledger.addAll(written);
             if (result instanceof TransformResult.Transformed transformed) {
                 current = transformed.bytes();
                 appliedPlans++;
                 appliedSites.put(plan, transformed.sites().size());
             }
+        }
+        List<LedgerEntry> groupFailure = groupShortfall(ordered, appliedSites);
+        if (!groupFailure.isEmpty()) {
+            List<LedgerEntry> withdrawn = new ArrayList<>(ledger.size() + groupFailure.size());
+            for (LedgerEntry entry : ledger) {
+                withdrawn.add(entry.status() == Status.APPLIED ? withdrawnEntry(entry) : entry);
+            }
+            withdrawn.addAll(groupFailure);
+            ledger.clear();
+            ledger.addAll(withdrawn);
+            return new ClassTransform(null, ledger);
         }
         if (appliedPlans == 0) {
             return new ClassTransform(null, ledger);
@@ -965,6 +989,58 @@ public final class InjectionEngine {
             return new ClassTransform(null, ledger);
         }
         return new ClassTransform(current, ledger);
+    }
+
+    /**
+     * {@code @Group} 的计数核对：同一个组里的注入合起来至少 {@code min} 处、至多 {@code max} 处。
+     *
+     * <p>口径取自上游 {@code InjectorGroupInfo.validate()}：{@code total} 是组内各成员<b>实际落成的回调数</b>
+     * 之和，{@code min} 取组内声明值的最大值（未声明时上游 {@code getMinRequired()} 给 1，即「有组就至少落一处」），
+     * {@code max} 取最小值（未声明时无上限）。上游在 {@code MixinTargetContext.postApply} 校验，失败即
+     * {@code InvalidInjectionException}——整类不成立，所以这里和 {@code require} 不足同一条处置：
+     * 撤回本类全部 {@code APPLIED} 行并不返回字节码，不做「部分落地」。
+     *
+     * @return 空表示全部成立；非空是每个失败成员的台账行
+     */
+    private static List<LedgerEntry> groupShortfall(
+            List<InjectionPlan> ordered, Map<InjectionPlan, Integer> appliedSites) {
+        Map<String, List<InjectionPlan>> byGroup = new TreeMap<>();
+        for (InjectionPlan plan : ordered) {
+            plan.group().ifPresent(group -> byGroup
+                    .computeIfAbsent(plan.sourceRef().mixinClass() + "#" + group.name(), unused -> new ArrayList<>())
+                    .add(plan));
+        }
+        List<LedgerEntry> failures = new ArrayList<>();
+        for (Map.Entry<String, List<InjectionPlan>> entry : byGroup.entrySet()) {
+            List<InjectionPlan> members = entry.getValue();
+            InjectionGroup group = members.get(0).group().orElseThrow();
+            int total = 0;
+            for (InjectionPlan member : members) {
+                total += appliedSites.getOrDefault(member, 0);
+            }
+            int minimum = members.stream().mapToInt(member -> member.group().orElseThrow().requiredMin()).max()
+                    .orElse(group.requiredMin());
+            int maximum = members.stream().mapToInt(member -> member.group().orElseThrow().allowedMax()).min()
+                    .orElse(group.allowedMax());
+            String failure = total < minimum
+                    ? LedgerCodes.GROUP_MIN_UNMET
+                    : total > maximum ? LedgerCodes.GROUP_MAX_EXCEEDED : "";
+            if (failure.isEmpty()) {
+                continue;
+            }
+            for (InjectionPlan member : members) {
+                failures.add(new LedgerEntry(member.sourceRef().mixinClass(), member.sourceRef().annotation(),
+                        member.kind().name(), member.targetClass(), member.targetSelector(),
+                        member.at().map(InjectionPoint::describe).orElse(""),
+                        member.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
+                        Status.REFUSED, failure, Integer.toString(appliedSites.getOrDefault(member, 0)),
+                        "组 " + group.describe() + " 在 " + member.targetClass() + " 上共落成 " + total
+                                + " 处（本成员 " + appliedSites.getOrDefault(member, 0) + " 处），要求至少 "
+                                + minimum + " 处、至多 " + (maximum == Integer.MAX_VALUE ? "不限" : maximum)
+                                + " 处；上游对组计数不足是硬失败，本类这次一条都没有写入"));
+            }
+        }
+        return failures;
     }
 
     /**

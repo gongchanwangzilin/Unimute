@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "unimute-entry-probe",
+  "version": "1.0.0",
+  "name": "Unimute Entrypoint Probe",
+  "description": "只链 net.fabricmc.api.ModInitializer，onInitialize 打一行 UNIMUTE_ENTRYPOINT_PROBE OK unimute-entry-probe。不碰 Forge 类型、不碰 mixin——这条电路只有一个变量：入口点调用链。",
+  "authors": [
+    "Unimute"
+  ],
+  "license": "MIT",
+  "entrypoints": {
+    "main": [
+      "dev.unimute.probe.EntryProbe"
+    ]
+  }
+}

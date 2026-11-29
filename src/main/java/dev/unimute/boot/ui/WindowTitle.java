@@ -36,7 +36,62 @@ public final class WindowTitle {
     private static final String MINECRAFT = "net.minecraft.client.Minecraft";
     private static final String GLFW = "org.lwjgl.glfw.GLFW";
 
+    /**
+     * 当前的日志汇：{@code apply} 期间有效，用来把「首次带因 / 状态变化才打 / 收尾一行」这条策略
+     * 作用到所有 helper（它们原本各自 {@code System.out}，一次启动能刷 40 行同因）。
+     */
+    private static volatile TitleReport sink;
+
+    /** helper 没有 {@code out} 参数时的默认汇；{@code apply} 期间被 {@link #sink} 接管，策略才生效。 */
+    private static final PrintStream SINK_OUT = System.out;
+
     private WindowTitle() {}
+
+    /**
+     * 日志策略：<b>首次失败带因打一行，之后只在状态变化时打，收尾一行汇总</b>。
+     *
+     * <p>为什么不是「日志太多」：实测一次启动刷了 40 行同因的 {@code UI_BRAND_TITLE_FAILED}（两行/秒、持续 20 秒），
+     * 而同一次启动里还有 {@code entrypoints failed}、{@code GAP REGISTRY_SLOT_UNSUPPORTED}、崩溃首帧这些
+     * 真正要命的信息——40 行同因噪声把真信号埋掉了。**重试逻辑本身没错**（最后在游戏主线程上成功了），
+     * 错的是把它每一次都写进日志。
+     */
+    static final class TitleReport {
+        private final PrintStream out;
+        private String lastReason;
+        private int attempts;
+        private int suppressed;
+
+        TitleReport(PrintStream out) {
+            this.out = out;
+        }
+
+        void attempt() {
+            attempts++;
+        }
+
+        /** 失败：同样的原因只打第一次，其余计数，等收尾一行说清。 */
+        void defect(String code, String windowHandle, String why) {
+            String reason = code + " · " + why;
+            if (reason.equals(lastReason)) {
+                suppressed++;
+                return;
+            }
+            lastReason = reason;
+            out.println("UNIMUTE_TITLE failed code=" + code + " " + windowHandle + " why=" + why);
+        }
+
+        void set(String brand, long windowHandle) {
+            out.println("UNIMUTE_TITLE set brand=" + brand + " windowHandle=" + windowHandle);
+        }
+
+        /** 收尾一行：试了几次、成了没有、同因被压掉几条。 */
+        void summary(String brand, boolean renamed, String why) {
+            out.println("UNIMUTE_TITLE summary brand=" + brand + " attempts=" + attempts
+                    + " result=" + (renamed ? "set" : "absent")
+                    + " suppressedSameReason=" + suppressed
+                    + (why == null ? "" : " why=" + why));
+        }
+    }
 
     /**
      * 起一个守护线程，等游戏窗口出现后改名，并在前 60 秒内定期重申。
@@ -60,19 +115,27 @@ public final class WindowTitle {
             out.println("UNIMUTE_TITLE skipped reason=not-windows os=" + os);
             return 0;
         }
-        int attempts = keepAsserting ? 120 : 1;
-        for (int attempt = 0; attempt < attempts; attempt++) {
-            int renamed = renameOnce(brand, out);
-            if (renamed > 0) {
-                return renamed;
+        TitleReport report = new TitleReport(out);
+        sink = report;
+        try {
+            int attempts = keepAsserting ? 120 : 1;
+            for (int attempt = 0; attempt < attempts; attempt++) {
+                report.attempt();
+                int renamed = renameOnce(brand, out);
+                if (renamed > 0) {
+                    report.summary(brand, true, null);
+                    return renamed;
+                }
+                if (!keepAsserting) {
+                    break;
+                }
+                sleep(500L);
             }
-            if (!keepAsserting) {
-                break;
-            }
-            sleep(500L);
+            report.summary(brand, false, report.lastReason == null ? "窗口未出现" : report.lastReason);
+            return 0;
+        } finally {
+            sink = null;
         }
-        out.println("UNIMUTE_TITLE found=0 brand=" + brand + " reason=窗口未出现或改名未生效");
-        return 0;
     }
 
     /** 排一次改名；返回 1 表示排上了（或直调成功），0 表示还没有窗口可改。 */
@@ -136,7 +199,12 @@ public final class WindowTitle {
                     "拿不到 GLFW.glfwSetWindowTitle(long, CharSequence)，窗口标题仍是原版");
             return;
         }
-        out.println("UNIMUTE_TITLE set brand=" + brand + " windowHandle=" + windowHandle);
+        TitleReport report = sink;
+        if (report == null) {
+            out.println("UNIMUTE_TITLE set brand=" + brand + " windowHandle=" + windowHandle);
+            return;
+        }
+        report.set(brand, windowHandle);
     }
 
     /** 本进程里游戏窗口当前标题（自检与验收用；拿不到就返回空列表，不猜）。 */
@@ -155,14 +223,19 @@ public final class WindowTitle {
      * 而这里确实是后者——产一条可数的记录，然后让游戏继续。
      */
     private static void reportDefect(PrintStream out, String code, String windowHandle, String why) {
-        out.println("UNIMUTE_TITLE failed code=" + code + " " + windowHandle + " why=" + why);
+        TitleReport report = sink;
+        if (report == null) {
+            out.println("UNIMUTE_TITLE failed code=" + code + " " + windowHandle + " why=" + why);
+            return;
+        }
+        report.defect(code, windowHandle, why);
     }
 
     private static Optional<Method> findMethod(Class<?> owner, String name, Class<?>... parameters) {
         try {
             return Optional.of(owner.getMethod(name, parameters));
         } catch (NoSuchMethodException absent) {
-            reportDefect(System.out, CapabilityGapCodes.Code.UI_BRAND_TITLE_FAILED.code(), "windowHandle=-",
+            reportDefect(SINK_OUT, CapabilityGapCodes.Code.UI_BRAND_TITLE_FAILED.code(), "windowHandle=-",
                     "方法不存在: " + owner.getName() + "#" + name);
             return Optional.empty();
         }
@@ -185,7 +258,7 @@ public final class WindowTitle {
         try {
             return Optional.ofNullable(method.invoke(target, args));
         } catch (IllegalAccessException | InvocationTargetException threw) {
-            reportDefect(System.out, CapabilityGapCodes.Code.UI_BRAND_TITLE_FAILED.code(), "windowHandle=-",
+            reportDefect(SINK_OUT, CapabilityGapCodes.Code.UI_BRAND_TITLE_FAILED.code(), "windowHandle=-",
                     method.getDeclaringClass().getName() + "#" + method.getName() + " 抛了 "
                             + (threw.getCause() == null ? threw : threw.getCause()));
             return Optional.empty();
@@ -196,7 +269,7 @@ public final class WindowTitle {
         try {
             return Optional.of(Class.forName(className, false, WindowTitle.class.getClassLoader()));
         } catch (ClassNotFoundException absent) {
-            reportDefect(System.out, CapabilityGapCodes.Code.UI_BRAND_TITLE_FAILED.code(), "windowHandle=-",
+            reportDefect(SINK_OUT, CapabilityGapCodes.Code.UI_BRAND_TITLE_FAILED.code(), "windowHandle=-",
                     "类不在运行期 classpath 上: " + className);
             return Optional.empty();
         }

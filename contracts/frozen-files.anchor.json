@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "17c40e1d1c91c5ce8a4895033fc6340088517cd870667d8caf3c60abe031c2e6",
+  "sha256" : "b60b688c9ae840015bfa4dc79c28b5fb7628b7d4c5904442aae1c759d0808d54",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "CLS-006 归档：新增 2 项、变更 0 项、移除 0 项——合并 L3（layer/L3-host-index @ 56de0a1）：新增 src/test/java/dev/unimute/ir/UmIrFieldSlotsTest.java（五个 UMIR 字段槽位落地与排序去重自检）与 src/test/java/dev/unimute/preflight/selector/SelectorWildcardTest.java（通配选择器解析）；ir 与 preflight 产品代码不在冻结清单管辖。",
-  "chainVersion" : "1.2.51"
+  "lastChangeReason" : "CLS-006 归档：新增 0 项、变更 2 项、移除 0 项——变更 build.gradle（加 compileOnly files(libs/minecraft-1.20.1-intermediary.jar)，只给编译期，绝不进运行时 classpath）与 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（能力缺口码登记表从 15 个扩到 27 个，转换侧 METADATA_KEY_UNSUPPORTED、MC_VERSION_UNDECLARED、MULTI_MOD_ARTIFACT_UNSUPPORTED，宿主侧 EVENT_LISTENER_UNRESOLVED 等九个，独立清单与族别校验同步）。",
+  "chainVersion" : "1.2.52"
 }

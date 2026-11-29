@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.51",
+  "frozenVersion" : "1.2.52",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "CLS-006 归档：新增 2 项、变更 0 项、移除 0 项——合并 L3（layer/L3-host-index @ 56de0a1）：新增 src/test/java/dev/unimute/ir/UmIrFieldSlotsTest.java（五个 UMIR 字段槽位落地与排序去重自检）与 src/test/java/dev/unimute/preflight/selector/SelectorWildcardTest.java（通配选择器解析）；ir 与 preflight 产品代码不在冻结清单管辖。",
-    "added" : [ "src/test/java/dev/unimute/ir/UmIrFieldSlotsTest.java", "src/test/java/dev/unimute/preflight/selector/SelectorWildcardTest.java" ],
-    "changed" : [ ],
+    "reason" : "CLS-006 归档：新增 0 项、变更 2 项、移除 0 项——变更 build.gradle（加 compileOnly files(libs/minecraft-1.20.1-intermediary.jar)，只给编译期，绝不进运行时 classpath）与 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（能力缺口码登记表从 15 个扩到 27 个，转换侧 METADATA_KEY_UNSUPPORTED、MC_VERSION_UNDECLARED、MULTI_MOD_ARTIFACT_UNSUPPORTED，宿主侧 EVENT_LISTENER_UNRESOLVED 等九个，独立清单与族别校验同步）。",
+    "added" : [ ],
+    "changed" : [ "build.gradle（317c233ac5a7e92b97900e7d8f2925b1b303221def8e25802ab83bf3557ca616 → 928f7bf4991900fa09aad47dcee4a6a2ce99c31b02ef05b32906aabdaf5fdec9）", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（cdf8703ea55c4706d7f01e5b581abda5b2b324594837dbd071ac14233586a043 → 3522100543d275f1e00e7b72c8973e81f2c2e994b1c650c1694e9a835cc49737）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -168,6 +168,11 @@
     "added" : [ "src/test/java/dev/unimute/ir/UmIrFieldSlotsTest.java", "src/test/java/dev/unimute/preflight/selector/SelectorWildcardTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
+  }, {
+    "reason" : "CLS-006 归档：新增 0 项、变更 2 项、移除 0 项——变更 build.gradle（加 compileOnly files(libs/minecraft-1.20.1-intermediary.jar)，只给编译期，绝不进运行时 classpath）与 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（能力缺口码登记表从 15 个扩到 27 个，转换侧 METADATA_KEY_UNSUPPORTED、MC_VERSION_UNDECLARED、MULTI_MOD_ARTIFACT_UNSUPPORTED，宿主侧 EVENT_LISTENER_UNRESOLVED 等九个，独立清单与族别校验同步）。",
+    "added" : [ ],
+    "changed" : [ "build.gradle（317c233ac5a7e92b97900e7d8f2925b1b303221def8e25802ab83bf3557ca616 → 928f7bf4991900fa09aad47dcee4a6a2ce99c31b02ef05b32906aabdaf5fdec9）", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（cdf8703ea55c4706d7f01e5b581abda5b2b324594837dbd071ac14233586a043 → 3522100543d275f1e00e7b72c8973e81f2c2e994b1c650c1694e9a835cc49737）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -267,7 +272,7 @@
   },
   "files" : [ {
     "path" : "build.gradle",
-    "sha256" : "317c233ac5a7e92b97900e7d8f2925b1b303221def8e25802ab83bf3557ca616"
+    "sha256" : "928f7bf4991900fa09aad47dcee4a6a2ce99c31b02ef05b32906aabdaf5fdec9"
   }, {
     "path" : "contracts/clauses.json",
     "sha256" : "bc3dbc8f73c4b35b2ec6bfdacee69c2457b39829e13b49bb53e0bae9da1146d9"
@@ -540,7 +545,7 @@
     "sha256" : "704a3ea9433dc8993144cf05534db8457091df5c06ba42bc4d1e42af5a5ec191"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java",
-    "sha256" : "cdf8703ea55c4706d7f01e5b581abda5b2b324594837dbd071ac14233586a043"
+    "sha256" : "3522100543d275f1e00e7b72c8973e81f2c2e994b1c650c1694e9a835cc49737"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapTest.java",
     "sha256" : "858268e62461b5474e1603628bb41c4ac02024b7f5f0555e6932f252d4461661"

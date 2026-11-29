@@ -240,6 +240,12 @@ public final class BootProgress implements AutoCloseable {
         shutdown("closed", null);
     }
 
+    @dev.unimute.check.ExplicitAbstain(
+            clause = "CLS-003",
+            reason = "离线导帧是可选诊断产物：只有验证运行时才设 -Dunimute.splash.dump。未设置时没有"
+                    + "该写的文件，跳过不是静默降级——启动界面本身照常渲染、照常走四路收窗。"
+                    + "启动链的目标（客户端 jar、natives、主类）在 UnimuteEntry/CommandPlanner 里，"
+                    + "那里缺一个就出 BOOT_* 码并拒绝加载，不存在静默通过。")
     private void dumpFrame(JPanel panel) {
         String target = System.getProperty(DUMP_PROPERTY);
         if (target == null || target.isBlank()) {

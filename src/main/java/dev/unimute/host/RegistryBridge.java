@@ -82,6 +82,9 @@ public final class RegistryBridge {
     /** 识不出目标注册表、或规则本身落地不了的缺口码：属于「调用可识别，但我们没有执行路径」。 */
     static final String UNMAPPED_GAP_CODE = CapabilityGapCodes.Code.REGISTRY_UNMAPPED.code();
 
+    /** 声明分量没接线时 {@code registered=} 的取值：这是「没量过」，不是数字 0。 */
+    static final String UNKNOWN = "UNKNOWN";
+
     private static final Object LOCK = new Object();
 
     private static boolean installed;
@@ -210,11 +213,41 @@ public final class RegistryBridge {
             int unmatched,
             List<Landed> landed,
             Route route,
-            Landing landing) {
+            Landing landing,
+            boolean declarationsWired) {
 
         /** 老调用点（只有计数与落地条目）：按命令行路径、落地已完成，与这条接口出现时唯一的形态一致。 */
         public Summary(int scanned, int matched, int executable, int blocked, int unmatched, List<Landed> landed) {
             this(scanned, matched, executable, blocked, unmatched, landed, Route.CLI, Landing.DONE);
+        }
+
+        /** 已知从未接线之外的一切调用点：声明分量来自真实扫描/读回。 */
+        public Summary(
+                int scanned,
+                int matched,
+                int executable,
+                int blocked,
+                int unmatched,
+                List<Landed> landed,
+                Route route,
+                Landing landing) {
+            this(scanned, matched, executable, blocked, unmatched, landed, route, landing, true);
+        }
+
+        /**
+         * 同一批计数，但三个声明分量是占位的（装配点还没接线）。
+         *
+         * <p>为什么不直接印 {@code registered=0}：那个 0 的来源是「我们没把声明给进来」，不是「没有注册项落地」。
+         * 两者在没有声明输入时长得一模一样，而空输入永远给出一个合法的结论——这正是要消掉的假零。
+         */
+        public Summary withDeclarationsUnwired() {
+            return new Summary(
+                    scanned, matched, executable, blocked, unmatched, landed, route, landing, false);
+        }
+
+        /** 三个声明分量是不是真的量过；未接线时 {@code registered} 是「没量」而不是「是 0」。 */
+        public boolean declarationsWired() {
+            return declarationsWired;
         }
 
         public Summary {
@@ -241,7 +274,8 @@ public final class RegistryBridge {
         public String line() {
             return "registry scanned=" + scanned + " matched=" + matched + " blocked=" + blocked
                     + " executable=" + executable + " unmatched=" + unmatched
-                    + " registered=" + landed.size() + " ids=" + ids()
+                    + " registered=" + (declarationsWired ? Integer.toString(landed.size()) : UNKNOWN)
+                    + " ids=" + ids()
                     + " path=" + route.text() + " landing=" + landing.text();
         }
 

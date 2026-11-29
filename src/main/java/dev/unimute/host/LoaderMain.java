@@ -809,6 +809,11 @@ public final class LoaderMain {
         }
         // 摘要行与它的缺口逐条相邻打印：四项同一次取出，unmatched 与「按缺口记录处理的规则」紧跟其后。
         out.println(report.registry().line());
+        // 声明分量没接线时把这句话说在摘要旁边：registered 那一栏此刻是 UNKNOWN，不是 0——
+        // 不然读的人会把「我们没量」读成「模组没注册」。
+        if (!report.registry().declarationsWired()) {
+            out.println("registry-readback not-wired: 本次未启用注册读回，registered 未量");
+        }
         for (String landed : report.registry().ledger()) {
             out.println(landed);
         }

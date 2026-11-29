@@ -105,7 +105,7 @@ public final class ArgTransform {
         ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
         new ClassReader(hostBytes).accept(
                 new RewritingClassVisitor(writer, plan, facts.method().get().descriptor(),
-                        facts.method().get().isStatic(), rewrites), 0);
+                        facts.method().get().isStatic(), facts.method().get().maxLocals(), rewrites), 0);
         TransformSite site = new TransformSite(
                 InjectionKind.MODIFY_ARG, AtKind.INVOKE, plan.targetClass(), plan.targetSelector(),
                 Optional.empty(), points.get(0).instructionIndex(),
@@ -256,6 +256,7 @@ public final class ArgTransform {
         static MethodFacts of(byte[] bytes, ArgPlan plan) {
             Map<Integer, Instruction> instructions = new LinkedHashMap<>();
             MethodShape[] shape = {null};
+            int[] declaredMaxLocals = {0};
             new ClassReader(bytes).accept(new ClassVisitor(Opcodes.ASM9) {
                 @Override
                 public MethodVisitor visitMethod(
@@ -263,9 +264,14 @@ public final class ArgTransform {
                     if (!name.equals(plan.targetMethod()) || !descriptor.equals(plan.targetDescriptor())) {
                         return null;
                     }
-                    shape[0] = new MethodShape(access, descriptor);
+                    shape[0] = new MethodShape(access, descriptor, 0);
                     return new MethodVisitor(Opcodes.ASM9) {
                         private int index;
+
+                        @Override
+                        public void visitMaxs(int maxStack, int maxLocals) {
+                            declaredMaxLocals[0] = maxLocals;
+                        }
 
                         @Override
                         public void visitInsn(int opcode) {
@@ -341,12 +347,15 @@ public final class ArgTransform {
                     };
                 }
             }, 0);
-            return new MethodFacts(Optional.ofNullable(shape[0]), instructions);
+            return new MethodFacts(shape[0] == null
+                    ? Optional.empty()
+                    : Optional.of(new MethodShape(shape[0].access(), shape[0].descriptor(), declaredMaxLocals[0])),
+                    instructions);
         }
     }
 
-    /** 目标方法的访问标志与描述符：搬运临时槽的起点要靠它算。 */
-    private record MethodShape(int access, String descriptor) {
+    /** 目标方法的访问标志、描述符与它自己声明的 {@code max_locals}：搬运临时槽的起点要靠这三样算。 */
+    private record MethodShape(int access, String descriptor, int maxLocals) {
 
         boolean isStatic() {
             return (access & Opcodes.ACC_STATIC) != 0;
@@ -358,15 +367,17 @@ public final class ArgTransform {
         private final ArgPlan plan;
         private final String methodDescriptor;
         private final boolean staticMethod;
+        private final int maxLocals;
         private final Map<Integer, Rewrite> rewrites;
 
         private RewritingClassVisitor(
                 ClassVisitor delegate, ArgPlan plan, String methodDescriptor, boolean staticMethod,
-                Map<Integer, Rewrite> rewrites) {
+                int maxLocals, Map<Integer, Rewrite> rewrites) {
             super(Opcodes.ASM9, delegate);
             this.plan = plan;
             this.methodDescriptor = methodDescriptor;
             this.staticMethod = staticMethod;
+            this.maxLocals = maxLocals;
             this.rewrites = rewrites;
         }
 
@@ -377,7 +388,7 @@ public final class ArgTransform {
             if (plain == null || !name.equals(plan.targetMethod()) || !descriptor.equals(plan.targetDescriptor())) {
                 return plain;
             }
-            return new RewritingMethodVisitor(plain, rewrites, methodDescriptor, staticMethod);
+            return new RewritingMethodVisitor(plain, rewrites, methodDescriptor, staticMethod, maxLocals);
         }
     }
 
@@ -387,15 +398,17 @@ public final class ArgTransform {
         private final Map<Integer, Rewrite> rewrites;
         private final String methodDescriptor;
         private final boolean staticMethod;
+        private final int maxLocals;
         private int index;
 
         private RewritingMethodVisitor(
                 MethodVisitor delegate, Map<Integer, Rewrite> rewrites, String methodDescriptor,
-                boolean staticMethod) {
+                boolean staticMethod, int maxLocals) {
             super(Opcodes.ASM9, delegate);
             this.rewrites = rewrites;
             this.methodDescriptor = methodDescriptor;
             this.staticMethod = staticMethod;
+            this.maxLocals = maxLocals;
         }
 
         /** 原指令之前该做的事：{@code STORE} 与 {@code INVOKE} 都要在被改的值上过一次处理器。 */
@@ -426,7 +439,7 @@ public final class ArgTransform {
                     ? operandsOf(rewrite.instruction())
                     : List.of(rewrite.type());
             StackSpill spill = StackSpill.of(
-                    transported, StackSpill.firstFreeSlot(methodDescriptor, staticMethod));
+                    transported, StackSpill.firstFreeSlot(methodDescriptor, staticMethod, maxLocals));
             spill.store(mv);
             if (rewrite.handler().needsReceiver()) {
                 mv.visitVarInsn(Opcodes.ALOAD, 0);
@@ -456,7 +469,7 @@ public final class ArgTransform {
 
         /** 搬运后第 {@code slot} 格所在的局部变量槽（{@code long}/{@code double} 占两格）。 */
         private int firstSlotOf(List<Type> operands, int slot) {
-            int start = StackSpill.firstFreeSlot(methodDescriptor, staticMethod);
+            int start = StackSpill.firstFreeSlot(methodDescriptor, staticMethod, maxLocals);
             for (int i = 0; i < slot; i++) {
                 start += operands.get(i).getSize();
             }

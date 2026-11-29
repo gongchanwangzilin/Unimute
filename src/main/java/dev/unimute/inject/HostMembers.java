@@ -249,6 +249,12 @@ final class HostMembers {
         return new Lookup.Override(internalName, candidates.get(0), name);
     }
 
+    /** 这个类自己声明了这个成员吗（{@code name+descriptor} 或 {@code name:descriptor}）。 */
+    boolean declares(String internalName, String member) {
+        ClassInfo info = classes.get(internalName);
+        return info != null && info.methods().contains(member);
+    }
+
     /** 这个类在本次输入里是不是接口。 */
     boolean isInterface(String internalName) {
         ClassInfo info = classes.get(internalName);

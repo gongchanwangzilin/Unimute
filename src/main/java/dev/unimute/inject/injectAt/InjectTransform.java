@@ -110,7 +110,7 @@ public final class InjectTransform {
         }
         boolean needsFrames = planned.stream()
                 .anyMatch(site -> site.callbackInfo() || site.capture() || site.cancellable());
-        Map<String, Integer> locals = needsFrames ? maxLocalsOf(reader) : Map.of();
+        Map<String, Integer> locals = needsFrames ? HostScan.maxLocals(reader) : Map.of();
         FrameHierarchy hierarchy = new FrameHierarchy(classTable);
         ClassWriter writer = needsFrames ? hierarchy.writer() : new ClassWriter(0);
         try {
@@ -522,27 +522,6 @@ public final class InjectTransform {
                 "<class>",
                 "<none>",
                 "class 字节码无法解析: " + malformed.getMessage())));
-    }
-
-    /**
-     * 每条方法原有的 {@code max_locals}：新注入的 {@code CallbackInfo} 槽位排在它之后，绝不与原有局部变量重叠。
-     */
-    private static Map<String, Integer> maxLocalsOf(ClassReader reader) {
-        Map<String, Integer> found = new TreeMap<>();
-        reader.accept(new ClassVisitor(Opcodes.ASM9) {
-            @Override
-            public MethodVisitor visitMethod(
-                    int access, String name, String descriptor, String signature, String[] exceptions) {
-                String member = name + descriptor;
-                return new MethodVisitor(Opcodes.ASM9) {
-                    @Override
-                    public void visitMaxs(int maxStack, int maxLocals) {
-                        found.put(member, maxLocals);
-                    }
-                };
-            }
-        }, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
-        return found;
     }
 
     private static TransformResult refuseUnresolvedHierarchy(

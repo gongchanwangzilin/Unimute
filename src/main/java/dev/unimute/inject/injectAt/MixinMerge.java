@@ -33,9 +33,12 @@ import org.objectweb.asm.Type;
  * 沿着父类与接口把它们一并纳入成员索引，再从处理器出发把用到的成员一起搬走。{@code @Shadow} 成员不搬——
  * 它们本来就属于宿主，只核对宿主里真有。
  *
- * <p>不猜的地方：成员与宿主已有成员同名同描述符且没有 {@code @Unique} 时拒绝（{@code MERGE_MEMBER_CONFLICT}）；
- * {@code @Shadow} 成员宿主里没有、或引用到的成员在整条 Mixin 继承链上都没有声明时拒绝；方法体里出现把
- * Mixin 类自己当类型用（NEW/checkcast/类常量）时拒绝。
+ * <p>撞名不拒而改名：要合入的成员与宿主已有成员同名同描述符时，按上游那套「一律加前缀」改名——前缀由
+ * Mixin 类名推出（{@code unimute$<简单名>$<哈希>$<原名>}），只改我们合进去的成员，每次改名留一行
+ * {@code merged member renamed …} 台账。所以「同名同描述符」在这里不是失败形态，没有对应的拒绝码。
+ *
+ * <p>不猜的地方：{@code @Shadow} 成员宿主里没有、或引用到的成员在整条 Mixin 继承链上都没有声明时拒绝；
+ * 方法体里出现把 Mixin 类自己当类型用（NEW/checkcast/类常量）时拒绝。
  */
 public final class MixinMerge {
 
@@ -220,13 +223,14 @@ public final class MixinMerge {
             }
             if (key.indexOf('(') < 0 && isInterface(hostBytes)) {
                 return new Refused(TransformRejectionCode.MERGE_SHADOW_MEMBER_ABSENT,
-                        "@Shadow 声明的 " + key + "（" + tree.declarerOf(key) + "）在目标 " + hostInternal
-                                + " 上无处可挂：这个目标是按成员声明者归位后的接口"
-                                + "（access=0x601 = PUBLIC|INTERFACE|ABSTRACT），接口只有 static final 常量字段，"
-                                + "实例影子字段没有落点。两种成因分开查：①成员确实只由接口声明——"
-                                + "要注入实现类就得把 @Mixin 的目标改成实现类；"
-                                + "②请求的类本该自己声明它，但我们在这份宿主字节里没看到——"
-                                + "那说明宿主索引缺成员名（本轮见过方法名仍是混淆字母 a/b/c 的类），归索引方");
+                        "我方归位无处落脚：注入点按成员声明者归位到接口 " + hostInternal
+                                + "（PUBLIC|INTERFACE|ABSTRACT），接口只有 static final 常量字段，"
+                                + "@Shadow 的实例字段 " + key + "（声明于 " + tree.declarerOf(key) + "，"
+                                + "合入方 " + mixin.name() + "）没有位置。"
+                                + "这不是模组把 @Shadow 挂错了地方——@Shadow 属于 @Mixin 指定的类，"
+                                + "是我们把注入连同成员一起挪到了只声明了方法的接口上。"
+                                + "要修的是把「成员的家」与「方法改写落点」分开：前者永远是 @Mixin 指定的类，"
+                                + "后者才是声明该方法的类型。分开之前这类注入不落地");
             }
             return new Refused(TransformRejectionCode.MERGE_SHADOW_MEMBER_ABSENT,
                     "@Shadow 声明的 " + key + "（" + tree.declarerOf(key) + "）在宿主 " + hostInternal
@@ -658,6 +662,16 @@ public final class MixinMerge {
                 }
 
                 @Override
+                public void visitInvokeDynamicInsn(
+                        String dynName, String descriptor, org.objectweb.asm.Handle bsm, Object... bsmArgs) {
+                    for (Object argument : bsmArgs) {
+                        if (argument instanceof org.objectweb.asm.Handle handle && handle.getOwner().equals(name)) {
+                            found.add(Reference.method(handle.getName() + handle.getDesc()));
+                        }
+                    }
+                }
+
+                @Override
                 public void visitTypeInsn(int opcode, String type) {
                     if (type.equals(name)) {
                         found.add(Reference.selfType("type instruction opcode " + opcode));
@@ -764,6 +778,34 @@ public final class MixinMerge {
                 rewritten = rewritten.replace("L" + owner + ";", "L" + hostInternal + ";");
             }
             return rewritten;
+        }
+
+        /**
+         * 引导方法句柄：owner 是本族的换成宿主，被指向的成员名字按合并后的名字走。
+         *
+         * <p>lambda 的实现方法在本族里是 {@code private static} 合成方法，合入宿主时可能被改名（撞名加前缀），
+         * 所以句柄里的名字必须查同一张 {@code methodNames}，否则运行期会去找一个宿主上不存在的成员。
+         */
+        private org.objectweb.asm.Handle handle(org.objectweb.asm.Handle handle) {
+            String key = handle.getName() + handle.getDesc();
+            boolean own = owners.contains(handle.getOwner());
+            return new org.objectweb.asm.Handle(handle.getTag(),
+                    own ? hostInternal : handle.getOwner(),
+                    own && methodNames.containsKey(key) ? methodNames.get(key) : handle.getName(),
+                    descriptor(handle.getDesc()),
+                    handle.isInterface());
+        }
+
+        /** 引导实参里的类型也要跟着改：捕获位类型、{@code instantiatedMethodType} 都可能写着 Mixin 自己。 */
+        private Object bootstrapArgument(Object argument) {
+            if (argument instanceof org.objectweb.asm.Handle handle) {
+                return handle(handle);
+            }
+            if (argument instanceof Type type) {
+                String text = descriptor(type.getDescriptor());
+                return type.getSort() == Type.METHOD ? Type.getMethodType(text) : Type.getType(text);
+            }
+            return argument;
         }
 
         private Object frameEntry(Object entry) {
@@ -875,6 +917,21 @@ public final class MixinMerge {
                 return;
             }
             super.visitMethodInsn(opcode, owner, name, remap.descriptor(descriptor), isInterface);
+        }
+
+        /**
+         * {@code INVOKEDYNAMIC}：调用点描述符里携带着捕获位类型，引导句柄指向同一族里的合成 lambda，
+         * 引导实参里还有 {@code instantiatedMethodType}。这三处任意一处漏改，合入后的方法就会拿宿主 {@code this}
+         * 去满足「形参要求 Mixin 自己」的签名——校验器直接判不通过，而台账上那条还写着 APPLIED。
+         */
+        @Override
+        public void visitInvokeDynamicInsn(
+                String name, String descriptor, org.objectweb.asm.Handle bsm, Object... bsmArgs) {
+            Object[] rewritten = new Object[bsmArgs.length];
+            for (int i = 0; i < bsmArgs.length; i++) {
+                rewritten[i] = remap.bootstrapArgument(bsmArgs[i]);
+            }
+            super.visitInvokeDynamicInsn(name, remap.descriptor(descriptor), remap.handle(bsm), rewritten);
         }
 
         @Override

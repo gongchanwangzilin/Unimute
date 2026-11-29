@@ -15,6 +15,11 @@ dependencies {
     // 任何一次意外读到平台字节（jrt 里的 java/lang/*.class）都会要求 ASM 认识 major 69。
     // 9.7.1 只到 major 67，会抛 Unsupported class file major version；9.11.1 已验过读写 69。
     implementation 'org.ow2.asm:asm:9.11.1'
+    // 改写后的字节码要在 define 之前过一遍分析式校验（Analyzer + SimpleVerifier）：改写坏了若交给 JVM，
+    // 报的是 VerifyError 而首帧指向模组的处理器方法或我们合成的成员，看日志的人分不清是谁的错。
+    // 同一族版本必须与上面的 asm 一致：tree/analysis 直接构造 asm 的类型。
+    implementation 'org.ow2.asm:asm-tree:9.11.1'
+    implementation 'org.ow2.asm:asm-analysis:9.11.1'
 
     // 1.20.1 客户端的 intermediary 视图，只给编译期用：宿主与适配层要写 Screen / 注册 API 的子类，
     // 没有 MC 类型就编不出来。**绝不进运行时 classpath**——运行时那份由引导链按原版 jar + 我们的重映射提供，

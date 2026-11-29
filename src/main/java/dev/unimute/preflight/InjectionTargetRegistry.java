@@ -43,6 +43,87 @@ public interface InjectionTargetRegistry {
         return ClassCoverage.UNKNOWN;
     }
 
+    /**
+     * 一次调用同时给出完整度与它的依据（{@code libs} = 建注册表时并入的库 jar 条数）。
+     *
+     * <p>为什么不许调用方分两次查：两次之间状态可能变，那一行就会自相矛盾——例如
+     * {@code coverage=COMPLETE} 配 {@code libs=0}。我们判「这是模组的缺陷」时，必须能当着人的面说出依据，
+     * 而「依据的依据」与依据本身必须是同一瞬间的快照。
+     */
+    default CoverageEvidence coverageEvidence(String targetClass) {
+        return new CoverageEvidence(classCoverage(targetClass), libraryJarCount(), indexSource());
+    }
+
+    /**
+     * 这份索引是从哪儿建的，以及它带不带 provenance 指纹。
+     *
+     * <p>为什么要单立一条：{@link ClassCoverage#COMPLETE} 是我们愿意把责任推给模组的依据，而「我们的视野
+     * 从哪儿来」是这个依据的依据——原始客户端 jar + 库清单这条路<b>没有</b>索引 jar 的 provenance 指纹，
+     * 它就查不出「{@code super_class} 被写成 0」这类能解析但事实错的形态。在这样的索引上把责任推给模组，
+     * 必须让人同时看见这一点，否则那份判定看起来比它实际更硬。
+     *
+     * <p>默认 {@code source=unknown provenance=none}：没表态的实现不许被当成「有指纹的索引」。
+     */
+    default IndexSource indexSource() {
+        return IndexSource.unknown();
+    }
+
+    /**
+     * 建注册表时并入的库 jar 条数：这是 {@link ClassCoverage#COMPLETE} 的依据。没表态时 0。
+     *
+     * <p>覆盖它的实现必须与 {@link #classCoverage} 同源——只有「客户端 jar + 已解析的库清单」这种完整源
+     * 才能同时说出「完整」与「并入了几条库」。
+     */
+    default int libraryJarCount() {
+        return 0;
+    }
+
+    /**
+     * 索引的建源：{@code kind} 是建源类型（{@code client-jar+libraries} / {@code index-jar} /
+     * {@code class-directory} / {@code unknown}），{@code hasProvenance} 表示它带不带索引 jar 的 provenance 指纹。
+     */
+    record IndexSource(String kind, boolean hasProvenance) {
+
+        public IndexSource {
+            Objects.requireNonNull(kind, "indexSource.kind");
+            if (kind.isBlank()) {
+                throw new IllegalArgumentException("indexSource.kind 不能为空串");
+            }
+        }
+
+        /** 未表态：与「没有指纹」同等处理，绝不当成有指纹的索引。 */
+        public static IndexSource unknown() {
+            return new IndexSource("unknown", false);
+        }
+
+        /** 与 {@link CoverageEvidence#describe()} 同一行里的那一段。 */
+        public String describe() {
+            return "source=" + kind + " provenance=" + (hasProvenance ? "present" : "none");
+        }
+    }
+
+    /**
+     * 完整度与它的依据：{@code coverage} / {@code libs} / {@code source} / {@code provenance} 四栏必须同源同刻。
+     *
+     * <p>为什么四栏必须一次取出：分两次查会印出自相矛盾的行（{@code coverage=COMPLETE} 配一份别的索引的
+     * 来源），而那种行比没有更糟——它看起来像个证据。
+     */
+    record CoverageEvidence(ClassCoverage coverage, int libraryJarCount, IndexSource source) {
+
+        public CoverageEvidence {
+            Objects.requireNonNull(coverage, "coverageEvidence.coverage");
+            Objects.requireNonNull(source, "coverageEvidence.source");
+            if (libraryJarCount < 0) {
+                throw new IllegalArgumentException("coverageEvidence.libraryJarCount 不能为负: " + libraryJarCount);
+            }
+        }
+
+        /** 日志与拒绝理由里的同一行写法：{@code coverage=COMPLETE libs=3 source=client-jar+libraries provenance=none}。 */
+        public String describe() {
+            return "coverage=" + coverage + " libs=" + libraryJarCount + " " + source.describe();
+        }
+    }
+
     /** 一次目标解析的结构化结果：要么可解析，要么带一条拒绝记录说明为什么不可解析。 */
     sealed interface Resolution {
 

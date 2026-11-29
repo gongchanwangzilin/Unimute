@@ -224,35 +224,77 @@ public final class MixinPreflight {
                                 + " 声明于 " + target.origin().path() + " " + target.origin().pointer()
                                 + "，策略 " + target.strategy() + "，required=true"
                                 + "（具体解析码 " + innerCode + "）";
-                        if (CapabilityGapCodes.isCapabilityGap(innerCode)) {
+                        InjectionTargetRegistry.CoverageEvidence evidence =
+                                registry.coverageEvidence(target.targetClass());
+                        InjectionTargetRegistry.ClassCoverage coverage = evidence.coverage();
+                        // 「类查不到」这一个码的归因由索引完整度决定：索引完整时它说的是「本版本确实没有这个类」
+                        // （模组缺陷），索引不完整时它说的是「我们没看清」（加载器缺陷，举证责任在我们）。
+                        // 把它无条件折进能力缺口桶，"分清模组缺陷与加载器缺陷"这条能力就退化成常量。
+                        boolean absentClass = CapabilityGapCodes.Code.MIXIN_TARGET_CLASS_UNRESOLVED.code()
+                                .equals(innerCode);
+                        InjectionTargetRegistry.ClassCoverage complete =
+                                InjectionTargetRegistry.ClassCoverage.COMPLETE;
+                        if (absentClass && coverage != complete) {
+                            refusals.add(Refusals.refuse(new FailureClassifier.Draft(
+                                    "MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT",
+                                    mod.mod().id(),
+                                    unresolved.refusal().clause(),
+                                    detail + "；" + evidence.describe()
+                                            + "，判不了「本版本没有这个类」，举证责任在我们这边，先记加载器缺陷"
+                                            + "（→ MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT，"
+                                            + "Attribution.LoaderInternal）",
+                                    // reproducibleWithoutAnyMod=true：被破坏的不变量是「索引在该命名空间上的完整度」，
+                                    // 它是建源本身的属性，与任何模组的语义无关——同一套建源、不放任何模组，也复现得出
+                                    // 「我们说不了完整」这个状态。填 false 会让分类器把它降级成 ATTRIBUTION_UNPROVEN，
+                                    // 这个码就永远产不出来（那就是「判据看起来在工作、其实从没分过类」）。
+                                    new Attribution.LoaderInternal(
+                                            "mixin-preflight",
+                                            "required=true 的注入目标缺失时，必须能证明我方类表在该命名空间上完整",
+                                            true))));
+                        } else if (absentClass && coverage == complete) {
+                            refusals.add(Refusals.refuse(new FailureClassifier.Draft(
+                                    "MIXIN_REQUIRED_TARGET_UNRESOLVED",
+                                    mod.mod().id(),
+                                    unresolved.refusal().clause(),
+                                    detail + "；" + evidence.describe()
+                                            + "，该命名空间的类索引完整，本版本确实没有这个类"
+                                            + "（→ MIXIN_REQUIRED_TARGET_UNRESOLVED，Attribution.SingleModArtifact）",
+                                    new Attribution.SingleModArtifact(
+                                            mod.artifact().fileName(),
+                                            "Mixin 配置 required=true 的注入目标必须可从宿主解析",
+                                            List.of(target.origin().path() + " " + target.origin().pointer(),
+                                                    target.targetClass() + "#" + target.member())))));
+                        } else if (CapabilityGapCodes.isCapabilityGap(innerCode)) {
                             refusals.add(Refusals.capabilityGap(
                                     "mixin-preflight",
                                     "required=true 的注入目标必须能被我们的解析器解析",
                                     unresolved.refusal().clause(),
                                     innerCode,
                                     mod.mod().id(),
-                                    detail));
-                        } else if (registry.classCoverage(target.targetClass())
-                                == InjectionTargetRegistry.ClassCoverage.COMPLETE) {
+                                    detail + "；" + evidence.describe()
+                                            + "，与本码的归因无关（其余解析码一律记我方债）"));
+                        } else if (coverage == complete) {
                             refusals.add(Refusals.refuse(new FailureClassifier.Draft(
                                     "MIXIN_REQUIRED_TARGET_UNRESOLVED",
                                     mod.mod().id(),
                                     unresolved.refusal().clause(),
-                                    detail + "；该命名空间的类索引完整，本版本确实没有这个类",
+                                    detail + "；" + evidence.describe()
+                                            + "，该命名空间的类索引完整，本版本确实没有这个类"
+                                            + "（→ MIXIN_REQUIRED_TARGET_UNRESOLVED，Attribution.SingleModArtifact）",
                                     new Attribution.SingleModArtifact(
                                             mod.artifact().fileName(),
                                             "Mixin 配置 required=true 的注入目标必须可从宿主解析",
                                             List.of(target.origin().path() + " " + target.origin().pointer(),
                                                     target.targetClass() + "#" + target.member())))));
                         } else {
-                            InjectionTargetRegistry.ClassCoverage coverage =
-                                    registry.classCoverage(target.targetClass());
                             refusals.add(Refusals.refuse(new FailureClassifier.Draft(
                                     "MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT",
                                     mod.mod().id(),
                                     unresolved.refusal().clause(),
-                                    detail + "；判不了「本版本没有这个类」：目标类所在命名空间的索引完整度是 "
-                                            + coverage + "，举证责任在我们这边，先记加载器缺陷",
+                                    detail + "；" + evidence.describe()
+                                            + "，判不了「本版本没有这个类」，举证责任在我们这边，先记加载器缺陷"
+                                            + "（→ MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT，"
+                                            + "Attribution.LoaderInternal）",
                                     new Attribution.LoaderInternal(
                                             "mixin-preflight",
                                             "required=true 的注入目标缺失时，必须能证明我方类表在该命名空间上完整",

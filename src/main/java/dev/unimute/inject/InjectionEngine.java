@@ -13,7 +13,9 @@ import dev.unimute.inject.injectAt.HandlerTable;
 import dev.unimute.inject.injectAt.InjectTransform;
 import dev.unimute.inject.injectAt.MergedHandlerLookup;
 import dev.unimute.inject.injectAt.MixinMerge;
+import dev.unimute.inject.injectAt.OutputBytecodeVerifier;
 import dev.unimute.inject.injectAt.TransformRejection;
+import dev.unimute.inject.injectAt.TransformRejectionCode;
 import dev.unimute.inject.injectAt.TransformResult;
 import dev.unimute.inject.arg.ArgTransform;
 import dev.unimute.inject.overwrite.OverwriteTransform;
@@ -302,7 +304,7 @@ public final class InjectionEngine {
      * @param hostClasses 宿主类字节码；键可以是内部名（{@code net/minecraft/client/Minecraft}）或点分名
      */
     public static Outcome apply(List<MixinSource> mixins, Map<String, byte[]> hostClasses) {
-        return SHARED.run(mixins, Targets.ofHosts(hostClasses), null);
+        return SHARED.run(mixins, Targets.ofHosts(hostClasses), null, 1);
     }
 
     /**
@@ -384,16 +386,30 @@ public final class InjectionEngine {
     }
 
     public static Outcome apply(List<MixinSource> mixins, Targets targets) {
-        return SHARED.run(mixins, targets, null);
+        return SHARED.run(mixins, targets, null, 1);
+    }
+
+    /**
+     * 带「每处注入至少匹配几处」的入口：{@code requiredCount} 来自 Mixin 配置的 {@code defaultRequire}
+     * 与注解的 {@code require}，缺省 1（缺省时行为与不带这个参数的入口逐字相同）。
+     *
+     * <p>为什么必须在注入侧强制：模组要求两处、我们只落了一处、却没有任何码报出来，就是静默少做。
+     * 数字传下来了不比对，等于没传。
+     */
+    public static Outcome apply(List<MixinSource> mixins, Targets targets, int requiredCount) {
+        if (requiredCount < 1) {
+            throw new IllegalArgumentException("requiredCount 必须 ≥ 1，实际 " + requiredCount);
+        }
+        return SHARED.run(mixins, targets, null, requiredCount);
     }
 
     /** 带宿主 loader 交付的入口：{@code sink} 在解析任何计划之前先收到 {@link Targets#hostLoader()}。 */
     public static Outcome apply(List<MixinSource> mixins, Targets targets, HostLoaderSink sink) {
         Objects.requireNonNull(targets, "targets");
-        return SHARED.run(mixins, targets, sink);
+        return SHARED.run(mixins, targets, sink, 1);
     }
 
-    private Outcome run(List<MixinSource> mixins, Targets targets, HostLoaderSink sink) {
+    private Outcome run(List<MixinSource> mixins, Targets targets, HostLoaderSink sink, int requiredCount) {
         if (sink != null) {
             sink.onHostLoader(targets.hostLoader());
         }
@@ -417,7 +433,7 @@ public final class InjectionEngine {
         for (MixinSource mixin : mixins) {
             parseMixin(mixin, inventory, targets.translation(), ledger, injectPlansByClass, argPlansByClass);
         }
-        relocate(injectPlansByClass, hosts, members, ledger);
+        relocate(injectPlansByClass, hosts, members, mixinBytes, ledger);
 
         Map<String, byte[]> carried = new TreeMap<>();
         for (Map.Entry<String, List<PlannedArg>> entry : argPlansByClass.entrySet()) {
@@ -452,16 +468,29 @@ public final class InjectionEngine {
             ClassTransform outcome = transformClass(
                     entry.getKey(), entry.getValue(),
                     carried.getOrDefault(entry.getKey(), hosts.get(entry.getKey())),
-                    handlers, mixinBytes, optionalMixins, hosts);
+                    handlers, mixinBytes, optionalMixins, hosts, requiredCount);
             ledger.addAll(outcome.ledger());
             if (outcome.bytes() != null) {
                 transformed.put(entry.getKey(), outcome.bytes());
             }
         }
 
+        Map<String, OutputBytecodeVerifier.Failure> broken = new TreeMap<>();
+        Map<String, byte[]> verified = new TreeMap<>();
+        OutputBytecodeVerifier verifier = OutputBytecodeVerifier.of(hosts);
+        for (Map.Entry<String, byte[]> entry : transformed.entrySet()) {
+            Optional<OutputBytecodeVerifier.Failure> failure = verifier.verify(entry.getValue());
+            if (failure.isPresent()) {
+                broken.put(entry.getKey(), failure.get());
+                broken.put(entry.getKey().replace('/', '.'), failure.get());
+                continue;
+            }
+            verified.put(entry.getKey(), entry.getValue());
+        }
+
         List<LedgerEntry> reclassified = new ArrayList<>();
         for (LedgerEntry entry : ledger) {
-            reclassified.add(reclassifyAbsentClass(entry, optionalMixins));
+            reclassified.add(refuseBrokenOutput(reclassifyAbsentClass(entry, optionalMixins), broken));
         }
         List<LedgerEntry> stamped = new ArrayList<>();
         for (LedgerEntry entry : reclassified) {
@@ -473,7 +502,30 @@ public final class InjectionEngine {
                 .thenComparing(LedgerEntry::targetMember)
                 .thenComparing(LedgerEntry::annotation)
                 .thenComparing(LedgerEntry::code));
-        return new Outcome(transformed, sorted);
+        return new Outcome(verified, sorted);
+    }
+
+    /**
+     * 改写后的字节码没过校验器时，把这一条注入从 {@code APPLIED} 改成带码拒绝。
+     *
+     * <p>不做的选择：让这份字节码照样交付、由 JVM 在 define 时抛 {@code VerifyError}——那个错在日志里长得像
+     * 模组崩溃，而真相是我们的改写；也不做的选择：改写后的类静默退回原字节而台账仍写 {@code APPLIED}，
+     * 那是"台账说做了、字节码没变"，正是这一层一开始修掉的那个毛病。
+     *
+     * <p>detail 必须带类名 + 方法 + 第几条指令 + 校验器原文，否则这个码等于没说。
+     */
+    private static LedgerEntry refuseBrokenOutput(
+            LedgerEntry entry, Map<String, OutputBytecodeVerifier.Failure> broken) {
+        if (entry.status() != Status.APPLIED) {
+            return entry;
+        }
+        OutputBytecodeVerifier.Failure failure = broken.get(entry.targetClass());
+        if (failure == null) {
+            return entry;
+        }
+        return entry.withStatus(Status.REFUSED,
+                TransformRejectionCode.INJECT_OUTPUT_BYTECODE_INVALID.name(),
+                "改写后的字节码没过 ASM 校验器，不交给 JVM 让它抛 VerifyError：" + failure.describe());
     }
 
     private void parseMixin(
@@ -532,16 +584,35 @@ public final class InjectionEngine {
             Map<String, List<InjectionPlan>> injectPlansByClass,
             Map<String, byte[]> hosts,
             HostMembers members,
+            Map<String, byte[]> mixinBytes,
             List<LedgerEntry> ledger) {
         Map<String, List<InjectionPlan>> relocated = new TreeMap<>();
         for (Map.Entry<String, List<InjectionPlan>> entry : injectPlansByClass.entrySet()) {
             for (InjectionPlan plan : entry.getValue()) {
                 HostMembers.Lookup lookup = members.declaringClass(entry.getKey(), plan.targetSelector());
                 if (lookup instanceof HostMembers.Lookup.Found found) {
-                    HostMembers.Lookup override = overrideRelocationUsable(plan, members, found)
+                    HostMembers.Lookup override = members.isInterface(found.declaredBy())
                             ? members.overridingDeclarer(entry.getKey(), plan.targetSelector(), true)
-                            : new HostMembers.Lookup.Missing("不适用覆写关系归位，按声明者落地");
-                    if (override instanceof HostMembers.Lookup.Override implemented) {
+                            : new HostMembers.Lookup.Missing("声明者不是接口，按声明者落地");
+                    Set<String> shadows = java.util.Optional.ofNullable(mixinBytes.get(plan.sourceRef().mixinClass()))
+                            .map(InjectionEngine::shadowFields)
+                            .orElse(Set.of());
+                    // 影子字段能不能挂在请求的类上：沿它的超类链找得到就算（字段在那里是可解析的）。
+                    boolean shadowsLiveOnRequestedClass = !shadows.isEmpty()
+                            && shadows.stream().noneMatch(key ->
+                                    members.declaringClass(entry.getKey(), key)
+                                            instanceof HostMembers.Lookup.Missing);
+                    if (shadowsLiveOnRequestedClass && plan.kind() == InjectionKind.OVERWRITE) {
+                        // @Overwrite 的处理器就是目标方法本身，不改名：合入必须留在影子字段所在的请求类上。
+                        relocated.computeIfAbsent(entry.getKey(), unused -> new ArrayList<>())
+                                .add(retarget(plan, entry.getKey()));
+                    } else if (override instanceof HostMembers.Lookup.Override implemented
+                            && shadowsLiveOnRequestedClass) {
+                        // 影子字段声明在请求的类上：合入必须留在那里。挪到接口上等于把字段挂到装不下它的地方，
+                        // 之后报出来的理由是「成员不存在」，读的人会去查模组而不是查我们这一步。
+                        relocated.computeIfAbsent(entry.getKey(), unused -> new ArrayList<>())
+                                .add(retargetMember(plan, entry.getKey(), implemented.member()));
+                    } else if (override instanceof HostMembers.Lookup.Override implemented) {
                         relocated.computeIfAbsent(implemented.declaredBy(), unused -> new ArrayList<>())
                                 .add(retargetMember(plan, implemented.declaredBy(), implemented.member()));
                     } else {
@@ -582,15 +653,30 @@ public final class InjectionEngine {
     }
 
     /**
-     * 什么时候可以按覆写关系归位：声明者接口、且这条计划不是 {@code @Overwrite}。
+     * Mixin 类里带 {@code @Shadow} 的字段键（{@code name:descriptor}）。
      *
-     * <p>{@code @Overwrite} 的处理器<b>就是目标方法本身</b>（名义与描述符都要一致），把目标换成覆写后的
-     * 名字只会让处理器对不上——sodium 的 {@code MultipartBakedModelMixin} 就是这么被换错过的：
-     * 处理器叫 {@code method_4707}、实现类里的覆写体叫 {@code a}，换过去只会得到 {@code HANDLER_ABSENT}。
+     * <p>这类字段只能挂在类上——接口不承载实例字段。归位时要把它们当作「合入必须留在哪个类」的约束。
      */
-    private static boolean overrideRelocationUsable(
-            InjectionPlan plan, HostMembers members, HostMembers.Lookup.Found found) {
-        return members.isInterface(found.declaredBy()) && plan.kind() != InjectionKind.OVERWRITE;
+    private static Set<String> shadowFields(byte[] mixinBytes) {
+        Set<String> shadows = new TreeSet<>();
+        new org.objectweb.asm.ClassReader(mixinBytes).accept(new org.objectweb.asm.ClassVisitor(Opcodes.ASM9) {
+            @Override
+            public org.objectweb.asm.FieldVisitor visitField(
+                    int access, String name, String descriptor, String signature, Object value) {
+                return new org.objectweb.asm.FieldVisitor(Opcodes.ASM9) {
+                    @Override
+                    public org.objectweb.asm.AnnotationVisitor visitAnnotation(String annotationDescriptor,
+                            boolean visible) {
+                        if ("Lorg/spongepowered/asm/mixin/Shadow;".equals(annotationDescriptor)) {
+                            shadows.add(name + ":" + descriptor);
+                        }
+                        return null;
+                    }
+                };
+            }
+        }, org.objectweb.asm.ClassReader.SKIP_CODE | org.objectweb.asm.ClassReader.SKIP_DEBUG
+                | org.objectweb.asm.ClassReader.SKIP_FRAMES);
+        return shadows;
     }
 
     /**
@@ -629,7 +715,8 @@ public final class InjectionEngine {
             HandlerTable handlers,
             Map<String, byte[]> mixinBytes,
             Set<String> optionalMixins,
-            Map<String, byte[]> classTable) {
+            Map<String, byte[]> classTable,
+            int requiredCount) {
         List<LedgerEntry> ledger = new ArrayList<>();
         if (host == null) {
             for (InjectionPlan plan : plans) {
@@ -656,6 +743,7 @@ public final class InjectionEngine {
 
         byte[] current = host;
         int appliedPlans = 0;
+        Map<InjectionPlan, Integer> appliedSites = new LinkedHashMap<>();
         Map<String, HandlerMethod> mergedHandlers = new TreeMap<>();
         Map<InjectionPlan, String[]> mergeFailures = new LinkedHashMap<>();
         Map<String, List<String>> mergeRenames = new TreeMap<>();
@@ -730,14 +818,36 @@ public final class InjectionEngine {
             TransformResult result = plan.kind() == InjectionKind.REDIRECT
                     ? RedirectTransform.apply(current, List.of(plan), lookup)
                     : InjectTransform.apply(current, List.of(plan), lookup, classTable);
-            ledger.addAll(ledgerFor(List.of(plan), result,
-                    plan.kind() == InjectionKind.REDIRECT ? "RedirectTransform" : "InjectTransform", mergeRenames));
+            List<LedgerEntry> written = ledgerFor(List.of(plan), result,
+                    plan.kind() == InjectionKind.REDIRECT ? "RedirectTransform" : "InjectTransform", mergeRenames);
+            ledger.addAll(written);
             if (result instanceof TransformResult.Transformed transformed) {
                 current = transformed.bytes();
                 appliedPlans++;
+                appliedSites.put(plan, transformed.sites().size());
             }
         }
         if (appliedPlans == 0) {
+            return new ClassTransform(null, ledger);
+        }
+        List<InjectionPlan> shortfall = new ArrayList<>();
+        for (Map.Entry<InjectionPlan, Integer> entry : appliedSites.entrySet()) {
+            if (entry.getValue() < requiredCount) {
+                shortfall.add(entry.getKey());
+            }
+        }
+        if (!shortfall.isEmpty()) {
+            for (InjectionPlan plan : shortfall) {
+                int landed = appliedSites.get(plan);
+                ledger.add(new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
+                        plan.kind().name(), plan.targetClass(), plan.targetSelector(),
+                        plan.at().map(InjectionPoint::describe).orElse(""),
+                        plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
+                        Status.REFUSED, "INJECTION_REQUIRE_COUNT_UNMET",
+                        landed + "/" + requiredCount,
+                        plan.sourceRef().annotation() + " 要求至少 " + requiredCount + " 处匹配，实际落到 " + landed
+                                + " 处；不足不许部分落地，本类这次一条都没有写入"));
+            }
             return new ClassTransform(null, ledger);
         }
         return new ClassTransform(current, ledger);

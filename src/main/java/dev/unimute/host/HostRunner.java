@@ -60,7 +60,15 @@ public final class HostRunner implements AutoCloseable {
     private HostEvents events;
     private ClientHooks clientHooks;
 
+    /** 本次加载的唯一类集合（{@code null} 表示调用方没有现成的一份，加载器按自己的制品各建一份）。 */
+    private final LoadClassSet classes;
+
     private HostRunner(EntrypointArgumentProvider arguments) {
+        this(arguments, null);
+    }
+
+    private HostRunner(EntrypointArgumentProvider arguments, LoadClassSet classes) {
+        this.classes = classes;
         this.invoker = new EntrypointInvoker(arguments);
     }
 
@@ -238,8 +246,25 @@ public final class HostRunner implements AutoCloseable {
         }
         List<UmIr.Mod> ordered = new ArrayList<>(mods);
         ordered.sort(Comparator.comparing(mod -> mod.mod().id()));
-        try (HostRunner runner = new HostRunner(arguments)) {
-            return runner.execute(ordered, jarsByFileName, parent, declarations, ticks);
+        return run(ordered, jarsByFileName, parent, arguments, declarations, ticks, null);
+    }
+
+    /**
+     * 带着**本次加载的唯一类集合**跑一次：产品路径走这条，注入看得见的类与加载器能定义的类是同一份。
+     *
+     * @param classes {@link LoaderPipeline} 建的那一份；{@code null} 只给没有现成集合的调用方
+     */
+    public static Outcome run(
+            List<UmIr.Mod> mods,
+            Map<String, Path> jarsByFileName,
+            ClassLoader parent,
+            EntrypointArgumentProvider arguments,
+            Map<String, ModDeclarations> declarations,
+            int ticks,
+            LoadClassSet classes)
+            throws IOException {
+        try (HostRunner runner = new HostRunner(arguments, classes)) {
+            return runner.execute(ordered(mods), jarsByFileName, parent, declarations, ticks);
         }
     }
 
@@ -255,13 +280,28 @@ public final class HostRunner implements AutoCloseable {
      */
     static Map<String, ModClassLoader> openModLoaders(
             List<UmIr.Mod> mods, Map<String, Path> jarsByFileName, ClassLoader parent) throws IOException {
+        return openModLoaders(mods, jarsByFileName, parent, null);
+    }
+
+    /**
+     * 打开模组类加载器。
+     *
+     * @param classes 本次加载的**唯一**类集合；非空时每个加载器都转发它，于是「注入看得见的类」与
+     *                「加载器能定义的类」是同一个集合。{@code null} 只给没有现成集合的调用方
+     *                （夹具 / 只跑单模组的路径），那时每个模组按自己的制品建一份。
+     */
+    static Map<String, ModClassLoader> openModLoaders(
+            List<UmIr.Mod> mods, Map<String, Path> jarsByFileName, ClassLoader parent, LoadClassSet classes)
+            throws IOException {
         Map<String, ModClassLoader> opened = new LinkedHashMap<>();
         for (UmIr.Mod mod : mods) {
             Path jar = jarsByFileName.get(mod.artifact().fileName());
             if (jar == null) {
                 throw new IllegalStateException("UMIR 声明的制品没有对应的 jar 路径: " + mod.artifact().fileName());
             }
-            ModClassLoader loader = ModClassLoader.open(mod.mod().id(), jar, parent);
+            ModClassLoader loader = classes == null
+                    ? ModClassLoader.open(mod.mod().id(), jar, parent)
+                    : ModClassLoader.open(mod.mod().id(), jar, parent, classes);
             // 宿主 API 面必须在模组类装载之前可见：垫片装进这个模组自己的加载器，
             // 于是「执行模组」这件事从任何入口进来都先有同一套 API，而不是只有 CLI 那条路径装得上。
             FabricCompat.install(loader);
@@ -306,7 +346,7 @@ public final class HostRunner implements AutoCloseable {
         List<Gap> gaps = new ArrayList<>();
         List<LoadRefusal> failures = new ArrayList<>();
 
-        loaders.putAll(openModLoaders(mods, jarsByFileName, parent));
+        loaders.putAll(openModLoaders(mods, jarsByFileName, parent, classes));
         ModListenerResolver listeners = new ModListenerResolver(loaders);
         events = new HostEvents(listeners);
         clientHooks = ClientHooks.headless(listeners);
@@ -399,9 +439,10 @@ public final class HostRunner implements AutoCloseable {
             Map<String, ModClassLoader> modLoaders,
             Map<String, Path> jarsByFileName,
             Path gameDir,
-            EntrypointArgumentProvider arguments)
+            EntrypointArgumentProvider arguments,
+            LoadClassSet classes)
             throws IOException {
-        HostRunner runner = new HostRunner(arguments);
+        HostRunner runner = new HostRunner(arguments, classes);
         runner.loaders.putAll(modLoaders);
         runner.events = new HostEvents(new ModListenerResolver(runner.loaders));
         runner.clientHooks = ClientHooks.headless(new ModListenerResolver(runner.loaders));

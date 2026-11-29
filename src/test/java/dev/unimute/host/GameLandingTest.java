@@ -197,8 +197,8 @@ class GameLandingTest {
     private static HostRunner.GameBinding bind(
             List<UmIr.Mod> mods, Map<String, Path> jars, Map<String, ModClassLoader> loaders) throws IOException {
         Map<String, HostRunner.ModDeclarations> declarations = HostRunner.declarationsOf(mods, jars);
-        return HostRunner.bindInGame(mods, declarations, loaders, jars, java.nio.file.Path.of("game"), 
-                NeoForgeEntrypointArguments.declared());
+        return HostRunner.bindInGame(mods, declarations, loaders, jars, java.nio.file.Path.of("game"),
+                NeoForgeEntrypointArguments.declared(), LoadClassSet.ofJar(jars.values().iterator().next()));
     }
 
     /** 关掉模组类加载器：它们在 Windows 上按住 jar 文件，不关会让 {@code @TempDir} 删不掉目录。 */

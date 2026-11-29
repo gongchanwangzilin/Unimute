@@ -375,7 +375,8 @@ public final class LoaderMain {
                 out.println("skipped=" + tally.skipped());
                 out.println("traceFingerprint: " + trace.fingerprint());
                 if (execute) {
-                    yield runHost(planned.mods(), modJars, hostJar, mappings, libraryPaths, versionJson, strict, out);
+                    yield runHost(planned.mods(), modJars, hostJar, mappings, libraryPaths, versionJson, strict,
+                            planned.classSet(), out);
                 }
                 yield EXIT_PLANNED;
             }
@@ -665,6 +666,7 @@ public final class LoaderMain {
             List<Path> libraryPaths,
             Path versionJson,
             boolean strict,
+            dev.unimute.host.LoadClassSet classes,
             PrintStream out)
             throws IOException {
         Map<String, Path> jarsByFileName = new LinkedHashMap<>();
@@ -751,7 +753,8 @@ public final class LoaderMain {
             EntrypointArgumentProvider arguments = ForgeEntrypointArguments.combined(
                     NeoForgeEntrypointArguments.declared(), ForgeEntrypointArguments.on(hostLoader));
             outcome = HostRunner.run(
-                    mods, jarsByFileName, hostLoader, arguments, declarations(mods, jarsByFileName), TRACE_TICKS);
+                    mods, jarsByFileName, hostLoader, arguments, declarations(mods, jarsByFileName), TRACE_TICKS,
+                    classes);
         }
         for (ForgeBusBridge.Listener listener : ForgeBusBridge.listeners()) {
             out.println(listener.line());

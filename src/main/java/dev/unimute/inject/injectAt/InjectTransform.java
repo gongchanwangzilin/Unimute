@@ -53,6 +53,9 @@ public final class InjectTransform {
     private static final String CALLBACK_INFO =
             "org/spongepowered/asm/mixin/injection/callback/CallbackInfo";
     private static final Type CALLBACK_INFO_TYPE = Type.getObjectType(CALLBACK_INFO);
+    private static final String CALLBACK_INFO_RETURNABLE =
+            "org/spongepowered/asm/mixin/injection/callback/CallbackInfoReturnable";
+    private static final Type CALLBACK_INFO_RETURNABLE_TYPE = Type.getObjectType(CALLBACK_INFO_RETURNABLE);
 
 
     private InjectTransform() {}
@@ -187,10 +190,12 @@ public final class InjectTransform {
         boolean callbackInfo = shape.callbackInfo();
         boolean capture = shape.capture();
         Type[] targetArgs = Type.getArgumentTypes(plan.targetDescriptor());
-        if (plan.cancellable() && !Type.getReturnType(plan.targetDescriptor()).equals(Type.VOID_TYPE)) {
+        if (plan.cancellable() && !Type.getReturnType(plan.targetDescriptor()).equals(Type.VOID_TYPE)
+                && !shape.returnable()) {
             sink.add(refuse(plan, TransformRejectionCode.CANCELLABLE_RETURN_VALUE_UNSUPPORTED,
-                    "cancellable 落在有返回值的方法 " + plan.targetSelector()
-                            + " 上：短路必须返回 CallbackInfoReturnable 的值，那条路径本变换器还没实现"));
+                    "cancellable 落在有返回值的方法 " + plan.targetSelector() + " 上，而处理器 " + plan.handler()
+                            + " 收的是 CallbackInfo：取消那一刻要从哪里取返回值？"
+                            + "把处理器末参改成 CallbackInfoReturnable，取消时才有 getReturnValue 可读"));
             return;
         }
 
@@ -243,12 +248,13 @@ public final class InjectTransform {
                     new TransformSite(InjectionKind.INJECT, at.kind(), plan.targetClass(), plan.targetSelector(),
                             at.target(), ordinal, window.selection()),
                     handler, landing, callbackInfo, capture, targetArgs, facts.isStatic(),
-                            plan.cancellable()));
+                            plan.cancellable(), shape.returnable()));
         }
     }
 
     /** 处理器形状的判定结果：要不要 ci、要不要捕获目标形参、或者为什么拒。 */
-    private record Shape(boolean callbackInfo, boolean capture, Optional<TransformRejection> rejection) {}
+    private record Shape(
+            boolean callbackInfo, boolean capture, boolean returnable, Optional<TransformRejection> rejection) {}
 
     /**
      * 结构化判定处理器形状：返回值必须是 void、最后一个形参是 {@code CallbackInfo}（要的话）、
@@ -262,12 +268,19 @@ public final class InjectTransform {
                     + "；@Inject 处理器必须是 void");
         }
         Type[] declared = Type.getArgumentTypes(handler.descriptor());
-        boolean callbackInfo = declared.length > 0
-                && CALLBACK_INFO_TYPE.equals(declared[declared.length - 1]);
+        boolean returnable = declared.length > 0
+                && CALLBACK_INFO_RETURNABLE_TYPE.equals(declared[declared.length - 1]);
+        boolean callbackInfo = returnable
+                || (declared.length > 0 && CALLBACK_INFO_TYPE.equals(declared[declared.length - 1]));
         if (!callbackInfo && declared.length > 0) {
             return reject(plan, "处理器 " + plan.handler() + " 的最后一个形参是 "
                     + declared[declared.length - 1].getClassName()
-                    + "，不是 CallbackInfo；支持 ()V、(CallbackInfo)V、(目标形参…, CallbackInfo)V 三种");
+                    + "，不是 CallbackInfo/CallbackInfoReturnable；支持 ()V、CallbackInfo、"
+                    + "CallbackInfoReturnable 与「目标形参… + 其中之一」几种");
+        }
+        if (returnable && Type.getReturnType(plan.targetDescriptor()).equals(Type.VOID_TYPE)) {
+            return reject(plan, "处理器 " + plan.handler() + " 收 CallbackInfoReturnable，而目标方法 "
+                    + plan.targetSelector() + " 返回 void：没有返回值可读可写，改收 CallbackInfo");
         }
         if (plan.cancellable() && !callbackInfo) {
             return reject(plan, "cancellable 的处理器 " + plan.handler()
@@ -277,7 +290,7 @@ public final class InjectTransform {
                 ? Arrays.copyOf(declared, declared.length - 1)
                 : new Type[0];
         if (captured.length == 0) {
-            return new Shape(callbackInfo, false, Optional.empty());
+            return new Shape(callbackInfo, false, returnable, Optional.empty());
         }
         Type[] targetArgs = Type.getArgumentTypes(plan.targetDescriptor());
         if (captured.length != targetArgs.length) {
@@ -291,16 +304,16 @@ public final class InjectTransform {
                         + " 的对应形参是 " + targetArgs[i].getClassName() + "；Mixin 语义要求逐位相等");
             }
         }
-        return new Shape(true, true, Optional.empty());
+        return new Shape(true, true, returnable, Optional.empty());
     }
 
     private static Shape reject(InjectionPlan plan, String reason) {
-        return new Shape(false, false, Optional.of(
+        return new Shape(false, false, false, Optional.of(
                 refuse(plan, TransformRejectionCode.INJECT_HANDLER_SHAPE_UNSUPPORTED, reason)));
     }
 
     private static Shape mismatch(InjectionPlan plan, String reason) {
-        return new Shape(false, false, Optional.of(
+        return new Shape(false, false, false, Optional.of(
                 refuse(plan, TransformRejectionCode.INJECT_HANDLER_PARAMETERS_MISMATCH, reason)));
     }
 
@@ -523,7 +536,8 @@ public final class InjectTransform {
             boolean capture,
             Type[] targetArgs,
             boolean targetIsStatic,
-            boolean cancellable) {}
+            boolean cancellable,
+            boolean returnable) {}
 
     /** 只给已判定要改的方法挂上插入器，其余方法原样透传。 */
     private static final class InjectingClassVisitor extends ClassVisitor {
@@ -611,11 +625,12 @@ public final class InjectTransform {
 
         private void emitWithCallbackInfo(PlannedSite site) {
             HandlerMethod handler = site.handler();
-            mv.visitTypeInsn(Opcodes.NEW, CALLBACK_INFO);
+            String ciClass = site.returnable() ? CALLBACK_INFO_RETURNABLE : CALLBACK_INFO;
+            mv.visitTypeInsn(Opcodes.NEW, ciClass);
             mv.visitInsn(Opcodes.DUP);
             mv.visitLdcInsn(site.site().member());
             mv.visitInsn(site.cancellable() ? Opcodes.ICONST_1 : Opcodes.ICONST_0);
-            mv.visitMethodInsn(Opcodes.INVOKESPECIAL, CALLBACK_INFO, "<init>", "(Ljava/lang/String;Z)V", false);
+            mv.visitMethodInsn(Opcodes.INVOKESPECIAL, ciClass, "<init>", "(Ljava/lang/String;Z)V", false);
             mv.visitVarInsn(Opcodes.ASTORE, ciSlot);
             if (!handler.isStatic()) {
                 mv.visitVarInsn(Opcodes.ALOAD, 0);
@@ -638,8 +653,47 @@ public final class InjectTransform {
             mv.visitVarInsn(Opcodes.ALOAD, ciSlot);
             mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, CALLBACK_INFO, "isCancelled", "()Z", false);
             mv.visitJumpInsn(Opcodes.IFEQ, continueLabel);
-            mv.visitInsn(Opcodes.RETURN);
+            emitReturnFromCallbackInfo(site, ciClass);
             mv.visitLabel(continueLabel);
+        }
+
+        /**
+         * 短路返回：目标方法要么 void，要么按它自己的返回类型返回 {@code CallbackInfoReturnable} 里的值。
+         *
+         * <p>逐格按描述符取，不走 {@code Object} 通道：原语读 shim 上对应的
+         * {@code getReturnValueZ/B/C/S/I/J/F/D}，对象读 {@code getReturnValue()} 再 {@code CHECKCAST} 到目标类型。
+         * 从 {@code Object} 通道拆箱会让 {@code (Z)} 这类原语的零值语义出错，还会多一次装箱。
+         */
+        private void emitReturnFromCallbackInfo(PlannedSite site, String ciClass) {
+            String member = site.site().member();
+            Type returnType = Type.getReturnType(member.substring(member.indexOf('(')));
+            mv.visitVarInsn(Opcodes.ALOAD, ciSlot);
+            switch (returnType.getSort()) {
+                case Type.VOID -> mv.visitInsn(Opcodes.RETURN);
+                case Type.BOOLEAN -> readPrimitive(ciClass, "getReturnValueZ", "()Z", Opcodes.IRETURN);
+                case Type.BYTE -> readPrimitive(ciClass, "getReturnValueB", "()B", Opcodes.IRETURN);
+                case Type.CHAR -> readPrimitive(ciClass, "getReturnValueC", "()C", Opcodes.IRETURN);
+                case Type.SHORT -> readPrimitive(ciClass, "getReturnValueS", "()S", Opcodes.IRETURN);
+                case Type.INT -> readPrimitive(ciClass, "getReturnValueI", "()I", Opcodes.IRETURN);
+                case Type.LONG -> readPrimitive(ciClass, "getReturnValueJ", "()J", Opcodes.LRETURN);
+                case Type.FLOAT -> readPrimitive(ciClass, "getReturnValueF", "()F", Opcodes.FRETURN);
+                case Type.DOUBLE -> readPrimitive(ciClass, "getReturnValueD", "()D", Opcodes.DRETURN);
+                default -> {
+                    mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, ciClass, "getReturnValue",
+                            "()Ljava/lang/Object;", false);
+                    if (returnType.getSort() == Type.ARRAY) {
+                        mv.visitTypeInsn(Opcodes.CHECKCAST, returnType.getDescriptor());
+                    } else {
+                        mv.visitTypeInsn(Opcodes.CHECKCAST, returnType.getInternalName());
+                    }
+                    mv.visitInsn(Opcodes.ARETURN);
+                }
+            }
+        }
+
+        private void readPrimitive(String ciClass, String getter, String descriptor, int returnOpcode) {
+            mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, ciClass, getter, descriptor, false);
+            mv.visitInsn(returnOpcode);
         }
 
         @Override

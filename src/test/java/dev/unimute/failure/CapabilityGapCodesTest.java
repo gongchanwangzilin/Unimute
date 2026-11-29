@@ -32,7 +32,37 @@ class CapabilityGapCodesTest {
             "NESTED_JAR_UNSUPPORTED",
             "LANGUAGE_ADAPTER_UNSUPPORTED",
             "ACCESS_TRANSFORMER_UNSUPPORTED",
-            "MIXIN_DECLARATION_MISSING");
+            "MIXIN_DECLARATION_MISSING",
+            "EVENT_LISTENER_UNRESOLVED",
+            "CLIENT_HOOK_UNRESOLVED",
+            "MIXIN_CLASS_BYTES_ABSENT",
+            "REGISTRY_VALUE_CLASS_UNSUPPORTED",
+            "REGISTRY_SLOT_UNSUPPORTED",
+            "REGISTRY_UNMAPPED",
+            "EVENT_UNMAPPED",
+            "CLIENT_UNMAPPED",
+            "MOD_CLASS_UNRESOLVED",
+            "METADATA_KEY_UNSUPPORTED",
+            "MC_VERSION_UNDECLARED",
+            "MULTI_MOD_ARTIFACT_UNSUPPORTED");
+
+    /** 转换侧缺口码族：元数据与制品形态我们还没做到的，与宿主侧缺口分开登记。 */
+    private static final Set<String> SOURCE_SIDE_GAPS = Set.of(
+            "METADATA_KEY_UNSUPPORTED",
+            "MC_VERSION_UNDECLARED",
+            "MULTI_MOD_ARTIFACT_UNSUPPORTED");
+
+    /** 宿主侧缺口码族：适配层认不出订阅点/注册形态时用，与插槽解析缺口分开登记。 */
+    private static final Set<String> HOST_SIDE_GAPS = Set.of(
+            "EVENT_LISTENER_UNRESOLVED",
+            "CLIENT_HOOK_UNRESOLVED",
+            "MIXIN_CLASS_BYTES_ABSENT",
+            "REGISTRY_VALUE_CLASS_UNSUPPORTED",
+            "REGISTRY_SLOT_UNSUPPORTED",
+            "REGISTRY_UNMAPPED",
+            "EVENT_UNMAPPED",
+            "CLIENT_UNMAPPED",
+            "MOD_CLASS_UNRESOLVED");
 
     @Test
     void registeredSetMatchesDeclaredCodesExactly() {
@@ -56,6 +86,8 @@ class CapabilityGapCodesTest {
         for (String code : CapabilityGapCodes.all()) {
             assertTrue(
                     code.startsWith("MIXIN_TARGET_")
+                            || HOST_SIDE_GAPS.contains(code)
+                            || SOURCE_SIDE_GAPS.contains(code)
                             || code.equals("SOURCE_LOADER_UNSUPPORTED")
                             || code.equals("ENTRYPOINT_ARGUMENT_UNSUPPORTED")
                             || code.equals("MIXIN_INJECTOR_UNSUPPORTED")

@@ -390,16 +390,30 @@ public final class HostRunner implements AutoCloseable {
                 continue;
             }
             Path jar = resolved.get();
-            // **每个制品只装自己的类集合**：真机证据是四个模组的 modclass 行里 classes 全是 3762
-            // （= 外层整只 create.jar 的规模），于是 ponder 的加载器也「含有」com.simibubi.create.Create，
-            // 冲突判据只好报「同一个类出现在四个模组里」。判据是对的，喂进去的输入是错的。
+            // **每个制品只装自己的容器**（外层 jar 或它里面那一层内嵌 jar）：真机证据是四个模组的
+            // modclass 行里 classes 全是 3762（= 外层整只 create.jar 的规模），于是 ponder 的加载器也
+            // 「含有」com.simibubi.create.Create，冲突判据只好报「同一个类出现在四个模组里」。
+            // 判据是对的，喂进去的输入是错的：整集是按**制品**合起来的，不是按模组分的。
             // 跨制品引用不走类集合，走宿主加载器的 modClass() 那一条（按名问到定义它的模组加载器）。
-            ModClassLoader loader = ModClassLoader.open(mod.mod().id(), jar, parent);
+            String artifactName = mod.artifact().fileName();
+            String container = artifactName.contains(ArtifactSources.NESTED_SEPARATOR)
+                    ? artifactName
+                    : ArtifactSources.outerFileName(artifactName);
+            LoadClassSet base = classes == null ? LoadClassSet.ofJar(jar) : classes;
+            java.util.Optional<LoadClassSet> own = base.onlyContainer(container);
+            if (own.isEmpty()) {
+                // 名字在 UMIR 里、集合里却没有这个容器：这件的类我们一份都没拿进来。不回落整集
+                // （回落就是把别人的类当成自己的），也不静默跳过（跳过等于「这件没声明」）。
+                System.out.println(InjectionWiring.ARTIFACT_UNRESOLVED + " mod=" + mod.mod().id()
+                        + " artifact=" + artifactName + "：类集合里没有容器 " + container + "，本次不建加载器");
+                continue;
+            }
+            ModClassLoader loader = ModClassLoader.open(mod.mod().id(), jar, parent, own.get());
             // 宿主 API 面必须在模组类装载之前可见：垫片装进这个模组自己的加载器，
             // 于是「执行模组」这件事从任何入口进来都先有同一套 API，而不是只有 CLI 那条路径装得上。
             FabricCompat.install();
             ForgeCompat.install();
-            reportModClass(mod, jar, loader);
+            reportModClass(mod, artifactName, container, loader);
             // 容器回答 IModInfo 的四项真数据从这里来（flywheel 用 getVersion() 比版本）。
             dev.unimute.host.shims.ForgeModContainers.forMod(mod.mod().id())
                     .declareMetadata(mod.mod().name(), mod.mod().version());
@@ -425,16 +439,19 @@ public final class HostRunner implements AutoCloseable {
      *
      * <p>{@code present} 三档：{@code true} / {@code false}（集合里确实没有）/ {@code none}（这件没声明入口点）。
      */
-    private static void reportModClass(UmIr.Mod mod, Path jar, ModClassLoader loader) {
-        // 报的是**这个加载器自己的**集合：共享并集曾经让四件的 classes 全等于外层 jar 的规模，
-        // 报出来看不出「这件的集合里到底有没有它自己的类」。
+    private static void reportModClass(
+            UmIr.Mod mod, String artifactName, String container, ModClassLoader loader) {
+        // 报的是**这个加载器自己的容器**：共享并集曾经让四件的 classes 全等于外层 jar 的规模，
+        // 报出来看不出「这件的集合里到底有没有它自己的类」；而 jar= 只打外层文件名时，
+        // 内嵌模块看起来也像在装外层，日志自己就把事实抹掉了。所以两样都印全名。
         LoadClassSet set = loader.classSet();
         String entrypoint = mod.entrypoints().isEmpty() ? "" : mod.entrypoints().get(0).className();
         String present = entrypoint.isEmpty()
                 ? "none"
                 : Boolean.toString(loader.contains(entrypoint));
         System.out.println("modclass mod=" + mod.mod().id()
-                + " jar=" + jar.getFileName()
+                + " artifact=" + artifactName
+                + " container=" + container
                 + " set=own"
                 + " classes=" + set.size()
                 + " entrypoint=" + (entrypoint.isEmpty() ? "-" : entrypoint)

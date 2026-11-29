@@ -210,6 +210,43 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         this.transformed = copy;
         this.libraryClasses = new TreeMap<>(libraryClasses);
         this.jarPath = hostJar;
+        reportHeldBridgeNames(hostJar);
+    }
+
+    /**
+     * 宿主手里握着、但**不许由宿主作答**的桥接类有多少个：真机一行 {@code bridge-split … holds-class=yes
+     * same-owner=no} 说明宿主 jar 里也有 {@code org/slf4j/**} 的字节（索引为了注入类表把库并了进去）。
+     *
+     * <p>现在 {@link #BRIDGE_PREFIXES} 让父层独答，所以不会炸；但「宿主持有而不答」这件事本身要能数出来，
+     * 否则哪天有路径让宿主 child-first 定义这些名字，「实现不是子类型」会原样回来，而且没人知道有多少个。
+     * 只数条目名，不读字节——这条只在建加载器时印一次。
+     */
+    private static void reportHeldBridgeNames(Path hostJar) {
+        java.util.List<String> held = new java.util.ArrayList<>();
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(hostJar.toFile())) {
+            java.util.Enumeration<? extends java.util.zip.ZipEntry> entries = zip.entries();
+            while (entries.hasMoreElements()) {
+                String name = entries.nextElement().getName();
+                if (!name.endsWith(".class")) {
+                    continue;
+                }
+                for (String prefix : BRIDGE_PREFIXES) {
+                    if (name.startsWith(prefix)) {
+                        held.add(name);
+                        break;
+                    }
+                }
+            }
+        } catch (IOException unreadable) {
+            reportDefect("host-held-bridge count=unreadable jar=" + hostJar.getFileName()
+                    + " reason=" + unreadable + "（这条只影响观测；宿主类解析自身有各自的码）");
+        }
+        if (!held.isEmpty()) {
+            java.util.Collections.sort(held);
+            System.out.println("host-held-bridge names=" + held.size()
+                    + " rule=parent-only jar=" + hostJar.getFileName()
+                    + " first=" + held.get(0));
+        }
     }
 
     /**

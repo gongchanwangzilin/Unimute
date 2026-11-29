@@ -112,9 +112,15 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
         return classes;
     }
 
-    /** 制品内部是否有这个类的字节码条目；回答「类该在制品里却没在」与「宿主没有这个类」的区别。 */
+    /**
+     * 这个加载器的类集合里是否有这个类；回答「类该在制品里却没在」与「宿主没有这个类」的区别。
+     *
+     * <p>判据是**类集合**，不是 {@code findResource}：嵌套制品（{@code a.jar!/META-INF/jarjar/b.jar}）的类
+     * 不在外层 jar 的条目里，用 {@code findResource} 会把整层内嵌模组的类全判成「不在制品内」——
+     * 真机上四个 JiJ 模块的 {@code present=} 因此只有外层那一个为 {@code true}。
+     */
     public boolean contains(String binaryName) {
-        return findResource(binaryName.replace('.', '/') + ".class") != null;
+        return classes.lookup(binaryName.replace('.', '/')) instanceof LoadClassSet.Lookup.Found;
     }
 
     /**

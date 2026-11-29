@@ -197,7 +197,7 @@ public final class InjectTransform {
             int ordinal = candidates.indexOf(instruction);
             planned.add(new PlannedSite(
                     new TransformSite(InjectionKind.INJECT, at.kind(), plan.targetClass(), plan.targetSelector(),
-                            at.target(), ordinal),
+                            at.target(), ordinal, window.selection()),
                     handler, instruction.index(), plan.cancellable()));
         }
     }

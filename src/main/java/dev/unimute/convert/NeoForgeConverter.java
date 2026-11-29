@@ -280,7 +280,6 @@ public final class NeoForgeConverter {
                     .thenComparing(UmIr.UnmappedDeclaration::pointer));
             GapLedger.Split split = GapLedger.split(unmapped);
             if (!split.blocked().isEmpty()) {
-                UmIr.UnmappedDeclaration first = split.blocked().get(0);
                 UmIr.Mod audit = assemble(identity, entrypoint.entrypoint(), entrypoint.side(), unmapped);
                 LoadRefusal refusal = Refusals.capabilityGap(
                         "neoforge-converter",
@@ -810,7 +809,8 @@ public final class NeoForgeConverter {
                             targetClass,
                             injection.targetMember(),
                             injection.strategy(),
-                            new UmIr.Origin(SOURCE_LOADER, jar.qualify(classEntry), injection.location())));
+                            new UmIr.Origin(SOURCE_LOADER, jar.qualify(classEntry), injection.location()),
+                            injection.slice()));
                 }
             }
             targets.sort(Comparator.comparing(UmIr.InjectionTarget::targetClass)
@@ -819,7 +819,7 @@ public final class NeoForgeConverter {
             return Optional.of(new UmIr.MixinClass(
                     className,
                     classEntry,
-                    classSide,
+                    declared.side() == UmIr.Side.BOTH ? classSide : declared.side(),
                     List.copyOf(targets),
                     new UmIr.Origin(SOURCE_LOADER, jar.qualify(classEntry), pointer),
                     declared.optional(),

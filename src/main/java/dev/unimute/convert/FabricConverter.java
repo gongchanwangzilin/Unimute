@@ -1,5 +1,6 @@
 package dev.unimute.convert;
 
+import dev.unimute.check.ExplicitAbstain;
 import dev.unimute.convert.member.MemberAnnotations;
 import dev.unimute.depend.DependencyMappingResult;
 import dev.unimute.depend.FabricDependencyMapper;
@@ -205,9 +206,11 @@ public final class FabricConverter {
             Set<String> known = new java.util.LinkedHashSet<>(PRESENTATIONAL_KEYS);
             known.addAll(DEPENDENCY_SECTION_KEYS);
             known.addAll(Set.of("schemaVersion", "id", "version", "entrypoints", "mixins", "environment"));
-            // jars 是「这个制品里还装了嵌套 jar」的声明键：SourceJar 展开时已经把 META-INF/jars/ 下的容器
-            // 摊平并按容器路径暴露，键本身没有额外语义，因此算作已承载而不是未映射。
+            // jars 是「这个制品里还装了嵌套 jar」的声明键。SourceJar 只是把内层容器摊平暴露，
+            // 内层 jar 自己的 fabric.mod.json / mixin / 入口点一条都没进转换——所以这里既不拒绝也不静默：
+            // 逐个内层容器记一条 NESTED_JAR_UNSUPPORTED 缺口，制品能不能过由台账说话。
             known.add("jars");
+            recordNestedJars();
             // accessWidener 是生效声明：读到就解析并填 Identity.accessWideners，不是未映射键。
             known.add("accessWidener");
             side = readEnvironment();
@@ -234,7 +237,6 @@ public final class FabricConverter {
 
             GapLedger.Split split = GapLedger.split(unmapped);
             if (!split.blocked().isEmpty()) {
-                UmIr.UnmappedDeclaration first = split.blocked().get(0);
                 UmIr.Mod audit = assemble(unmapped);
                 LoadRefusal refusal = Refusals.capabilityGap(
                         "fabric-converter",
@@ -347,6 +349,46 @@ public final class FabricConverter {
         }
 
         /**
+         * 逐个登记内层 jar：这些容器里的模组声明不会被转换，必须逐条留痕。
+         *
+         * <p>只写 {@code jars: ["a.jar"]} 而不提，会让一个「本体只有内层模组」的制品看起来零声明却干净
+         * （fabric-api 就是这种形态：外层没有入口点，模组全在内层）。缺口数非零则制品不进
+         * {@code PASS(clean)}，这条正是为了让那种形态无法伪装成干净转换。
+         */
+        @ExplicitAbstain(clause = "CLS-003",
+                reason = "没有 jars 键就是没有内层容器，无从登记；键存在时每条内层容器记一条 "
+                        + "NESTED_JAR_UNSUPPORTED 缺口，形态不对的也记一条，不留静默出口")
+        private void recordNestedJars() {
+            com.fasterxml.jackson.databind.JsonNode declared = root.path("jars");
+            if (declared.isMissingNode() || declared.isNull()) {
+                return;
+            }
+            if (!declared.isArray()) {
+                unmapped.add(new UmIr.UnmappedDeclaration(
+                        "nested-jar:<malformed>",
+                        MOD_JSON_ENTRY + "#/jars",
+                        "jars 必须是容器路径数组，实际是 " + declared.getNodeType() + "，内层模组无法逐个登记"));
+                return;
+            }
+            for (int index = 0; index < declared.size(); index++) {
+                com.fasterxml.jackson.databind.JsonNode item = declared.get(index);
+                String path = item.isTextual() ? item.asText() : item.path("file").asText("");
+                if (path.isBlank()) {
+                    unmapped.add(new UmIr.UnmappedDeclaration(
+                            "nested-jar:<malformed>",
+                            MOD_JSON_ENTRY + "#/jars/" + index,
+                            "jars 第 " + (index + 1) + " 项既不是容器路径字符串，也没有 file 字段"));
+                    continue;
+                }
+                unmapped.add(new UmIr.UnmappedDeclaration(
+                        "nested-jar:" + path,
+                        MOD_JSON_ENTRY + "#/jars/" + index,
+                        "内层容器 " + path + " 里的模组声明（入口点 / mixin / 依赖）不进入转换，"
+                                + "这部分代码在运行时不可用"));
+            }
+        }
+
+        /**
          * 读 {@code depends.<modId>} 的全部子句：字符串就是一条，字符串数组按「任一条成立」逐条返回。
          * 其它形态返回空表，交给依赖映射报缺口——判不了就不在这里猜。
          */
@@ -380,6 +422,9 @@ public final class FabricConverter {
          * <p>本加载器不认识的修饰符行（v2 的 {@code transitive-*}）不猜语义，按 {@code accessWidener}
          * 记一条未承载声明——它挂着 {@code ACCESS_WIDENER_UNSUPPORTED}，属于可见的能力缺口而不是静默忽略。
          */
+        @ExplicitAbstain(clause = "CLS-003",
+                reason = "未声明 accessWidener 的制品没有放宽需求，缺该键不构成未承载声明；"
+                        + "声明了但制品里没有该条目时，由后续分支以 ACCESS_WIDENER_INVALID 记录")
         private void convertAccessWidener() {
             String entry = textual("accessWidener").orElse(null);
             if (entry == null) {
@@ -836,7 +881,8 @@ public final class FabricConverter {
                             targetClass,
                             injection.targetMember(),
                             injection.strategy(),
-                            new UmIr.Origin(SOURCE_LOADER, jar.qualify(classEntry), injection.location())));
+                            new UmIr.Origin(SOURCE_LOADER, jar.qualify(classEntry), injection.location()),
+                            injection.slice()));
                 }
             }
             targets.sort(Comparator.comparing(UmIr.InjectionTarget::targetClass)
@@ -845,7 +891,7 @@ public final class FabricConverter {
             return Optional.of(new UmIr.MixinClass(
                     className,
                     classEntry,
-                    classSide,
+                    declared.side() == UmIr.Side.BOTH ? classSide : declared.side(),
                     List.copyOf(targets),
                     new UmIr.Origin(SOURCE_LOADER, jar.qualify(classEntry), pointer),
                     declared.optional(),

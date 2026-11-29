@@ -271,7 +271,6 @@ public final class ForgeConverter {
                     .thenComparing(IgnoredDeclaration::pointer));
             GapLedger.Split split = GapLedger.split(unmapped);
             if (!split.blocked().isEmpty()) {
-                UmIr.UnmappedDeclaration first = split.blocked().get(0);
                 UmIr.Mod audit = assemble(identity, entrypoint, resolveSide(identity.id()), unmapped);
                 LoadRefusal refusal = Refusals.capabilityGap(
                         "forge-converter",
@@ -913,7 +912,8 @@ public final class ForgeConverter {
                             targetClass,
                             injection.targetMember(),
                             injection.strategy(),
-                            new UmIr.Origin(SOURCE_LOADER, classEntry, injection.location())));
+                            new UmIr.Origin(SOURCE_LOADER, classEntry, injection.location()),
+                            injection.slice()));
                 }
             }
             targets.sort(Comparator.comparing(UmIr.InjectionTarget::targetClass)
@@ -922,7 +922,7 @@ public final class ForgeConverter {
             return Optional.of(new UmIr.MixinClass(
                     className,
                     classEntry,
-                    UmIr.Side.BOTH,
+                    declared.side() == UmIr.Side.BOTH ? UmIr.Side.BOTH : declared.side(),
                     List.copyOf(targets),
                     new UmIr.Origin(SOURCE_LOADER, classEntry, pointer),
                     enrichment.declared().optional(),

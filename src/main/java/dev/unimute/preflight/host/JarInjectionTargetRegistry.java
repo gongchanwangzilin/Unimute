@@ -187,6 +187,22 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     }
 
     /**
+     * 生产入口：一份索引条目同时答三个名字（运行期真实名 / intermediary / mojmap），成员级再按投影走。
+     *
+     * <p>为什么必须三答：命名空间由<b>制品怎么编译</b>决定。45 件语料里 10 件的 mixin 目标一个 mojmap 名都没有，
+     * 一件（BadOptimizations）同包里双写 fabric 与 forge 两套目标。只答一套，等于把「制品用另一个命名空间」
+     * 判成「模组写错」——那是误杀，而且是最贵的一类。
+     *
+     * <p>三张表不行：三张表就有三个「查不到」，每一个都会被写成「目标不存在」。这里是一张表加别名，
+     * 命中与不命中都只有一个答案。
+     */
+    public static JarInjectionTargetRegistry answeringEveryName(
+            HostClassIndex index, HostMemberProjection projection) {
+        Objects.requireNonNull(projection, "投影不得为空");
+        return withIndex(index.answering(projection.mojmapSide(), projection.intermediarySide()), projection);
+    }
+
+    /**
      * 生产入口（宿主 jar 是混淆名、选择器是另一套命名）：按映射表把整份索引换到该命名空间。
      *
      * <p>这是「索引里没有 class_7947」那类假缺口的根治：那不是目标不存在，是索引的键与选择器的名字

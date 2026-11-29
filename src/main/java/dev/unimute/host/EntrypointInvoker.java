@@ -1,5 +1,6 @@
 package dev.unimute.host;
 
+import dev.unimute.failure.CapabilityGapCodes;
 import dev.unimute.ir.UmIr;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
@@ -192,7 +193,7 @@ public final class EntrypointInvoker {
         if (!missing.isEmpty()) {
             throw new ModClassLoader.HostFailureException(HostFailure.refuseLoaderGap(
                     COMPONENT,
-                    "ENTRYPOINT_ARGUMENT_UNSUPPORTED",
+                    CapabilityGapCodes.Code.ENTRYPOINT_ARGUMENT_UNSUPPORTED.code(),
                     "CLS-004",
                     modId,
                     "入口点 " + entrypoint.className() + "#" + entrypoint.methodName() + entrypoint.descriptor()
@@ -215,7 +216,7 @@ public final class EntrypointInvoker {
         } catch (IllegalArgumentException refused) {
             throw new ModClassLoader.HostFailureException(HostFailure.refuseLoaderGap(
                     COMPONENT,
-                    "ENTRYPOINT_ARGUMENT_UNSUPPORTED",
+                    CapabilityGapCodes.Code.ENTRYPOINT_ARGUMENT_UNSUPPORTED.code(),
                     "CLS-004",
                     modId,
                     "实参来源拒绝为 " + entrypoint.className() + entrypoint.descriptor() + " 提供对象: "

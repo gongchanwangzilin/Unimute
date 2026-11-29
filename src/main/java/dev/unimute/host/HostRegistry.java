@@ -1,6 +1,7 @@
 package dev.unimute.host;
 
 import dev.unimute.adapt.registry.RegistryKind;
+import dev.unimute.failure.CapabilityGapCodes;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -67,7 +68,7 @@ public final class HostRegistry {
         if (kind == null) {
             return new Result.Rejected(HostFailure.refuseLoaderGap(
                     "host-registry",
-                    "REGISTRY_SLOT_UNSUPPORTED",
+                    CapabilityGapCodes.Code.REGISTRY_SLOT_UNSUPPORTED.code(),
                     "CLS-005",
                     modId,
                     "模组 " + modId + " 想注册到一个宿主没有的注册表：宿主只有 "

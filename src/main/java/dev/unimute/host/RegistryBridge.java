@@ -143,33 +143,54 @@ public final class RegistryBridge {
     }
 
     /**
-     * 启动摘要的四项行 + 台账。
+     * 启动摘要的七项行 + 台账。
      *
-     * <p>四项必须同一次取出、一行打印：分开取会印出自相矛盾的行（一条写着 matched=3、另一条写着 0 条注册）。
+     * <p>七项必须同一次取出、一行打印：分开取会印出自相矛盾的行（一条写着 matched=3、另一条写着 0 条注册）。
      *
-     * @param scanned   扫过的类数
-     * @param matched   命中规则表的注册站点数
-     * @param unmatched 看起来像注册、但规则表没覆盖的调用数
-     * @param landed    真的进了原版注册表的条目（{@code registered} 就是它的大小，不是扫描数）
+     * <p><b>两条轴，不许折成一个数。</b>{@code scanned}/{@code matched}/{@code blocked}/
+     * {@code executable}/{@code unmatched} 描述的是**我们看见了什么**（静态站点）；
+     * {@code registered}/台账描述的是**运行期真的调用成功了几条**（延迟项由模组字节码在运行期登记，
+     * 一条站点可能对应多个落地项，也可能一个都不落地）。把两条轴相加，就等于把「我们看见了声明」
+     * 算成「模组的东西进了注册表」。
+     *
+     * <p>静态轴内部有一条算得平的等式：{@code matched == executable + blocked}——
+     * 每个命中的站点要么我们今天有执行路径（{@code executable}），要么在缺口里有一条点名它（{@code blocked}）。
+     * 两栏由两处代码各自算出（{@code executable} 读种类判据，{@code blocked} 数真正产出的缺口），
+     * 所以这条等式有内容：某个种类被判成没执行路径却不产缺口（藏账），或者产了缺口其实是可执行的种类，
+     * 都会在这里当场抛。
+     *
+     * @param scanned    扫过的类数
+     * @param matched    命中规则表的注册站点数
+     * @param executable 其中我们今天有执行路径的站点数
+     * @param blocked    其中进了缺口台账、逐条点名的站点数
+     * @param unmatched  看起来像注册、但规则表没覆盖的调用数
+     * @param landed     真的进了原版注册表的条目（{@code registered} 就是它的大小，不是扫描数）
      */
-    public record Summary(int scanned, int matched, int unmatched, List<Landed> landed) {
+    public record Summary(
+            int scanned, int matched, int executable, int blocked, int unmatched, List<Landed> landed) {
 
         public Summary {
-            if (scanned < 0 || matched < 0 || unmatched < 0) {
+            if (scanned < 0 || matched < 0 || unmatched < 0 || executable < 0 || blocked < 0) {
                 throw new IllegalArgumentException("注册摘要的计数不得为负: scanned=" + scanned
-                        + " matched=" + matched + " unmatched=" + unmatched);
+                        + " matched=" + matched + " executable=" + executable + " blocked=" + blocked
+                        + " unmatched=" + unmatched);
+            }
+            if (matched != executable + blocked) {
+                throw new IllegalArgumentException("命中的注册站点必须要么可执行、要么在缺口里被点名: matched="
+                        + matched + " executable=" + executable + " blocked=" + blocked);
             }
             landed = List.copyOf(landed);
         }
 
-        /** 没有任何注册数据的摘要（源码级声明路径，没有字节可扫）。 */
-        public static Summary empty() {
-            return new Summary(0, 0, 0, List.of());
-        }
-
-        /** 摘要行：{@code registry scanned=… matched=… unmatched=… registered=… ids=<前三个>}。 */
+        /**
+         * 摘要行：{@code registry scanned=… matched=… blocked=… executable=… unmatched=… registered=… ids=<前三个>}。
+         *
+         * <p>{@code blocked=}/{@code executable=} 紧跟 {@code matched=}，是为了让
+         * {@code matched == blocked + executable} 在一行里就能验，不用去翻缺口清单。
+         */
         public String line() {
-            return "registry scanned=" + scanned + " matched=" + matched + " unmatched=" + unmatched
+            return "registry scanned=" + scanned + " matched=" + matched + " blocked=" + blocked
+                    + " executable=" + executable + " unmatched=" + unmatched
                     + " registered=" + landed.size() + " ids=" + ids();
         }
 

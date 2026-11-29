@@ -99,6 +99,16 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
             "org/spongepowered/", BUILTIN_PACKAGE);
 
     /**
+     * 由原版 jar 提供的命名空间：这里的类**必须**过改写器，字节从别处来就是绕过了它。
+     *
+     * <p>与 {@link #EXCLUSIVE_PREFIXES} 的区别是「谁定义」与「字节从哪来」的区别：垫片包
+     * （{@code net/fabricmc/**} 等）也由本加载器独占定义，但它们是我们自己写的字节，不含混淆名，
+     * 因此不在这一族里。库 jar 的 {@code com.mojang.brigadier} 等同样不算——它们名字本来就是明文，
+     * 也不会引用游戏内部的混淆类型；分了这一族才能只在真正该改写的地方要求改写。
+     */
+    static final List<String> GAME_NAMESPACE_PREFIXES = List.of("net/minecraft/", "com/mojang/");
+
+    /**
      * 只存在于库 jar 的 {@code com.mojang} 前缀（内部名形态）：启动摘要里逐条报出「归宿主命名空间」的那四个。
      *
      * <p>为什么单独列出来而不是只留 {@code com/mojang/}：客户端 jar 自带 {@code com.mojang.blaze3d}、
@@ -383,6 +393,11 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
             // 而不是等 JVM 在链接期抛一个指不回「谁写坏了」的 VerifyError。
             if (transformed.containsKey(internal) || (game != null && game.covers(internal))) {
                 WrittenBytecodeVerification.requireValid(name, bytes);
+            } else if (game != null && startsWith(internal, GAME_NAMESPACE_PREFIXES)) {
+                // 游戏命名空间里的类却来自「非改写」的那几条路：它就是绕过了改写器的那一份字节。
+                // 名字上看不出异常（{@code com/mojang/blaze3d/**} 本来就叫这个名），但描述符里的混淆名
+                // 会在运行期变成一句指回模组的 NoSuchMethodError，所以在这里带码拒绝。
+                game.requireNoResidue(name, bytes);
             }
             return defineClass(name, bytes, 0, bytes.length);
         }

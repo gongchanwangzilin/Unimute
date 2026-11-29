@@ -188,8 +188,11 @@ echo "SANDBOX_RUN sandbox=$SANDBOX gameDir=$RUN_DIR version=$VERSION timeout=${T
 "${BOOT_CMD[@]}" > "$LOG" 2>&1
 CODE=$?
 
-# 日志语言未定：原版在中文环境下打「准备生成区域中: N%」，英文是 "Preparing spawn area: N%"。
-SPAWN_RE='Preparing spawn area: [0-9]+%|准备生成区域中:? *[0-9]+%'
+# 日志语言未定：原版在中文环境下打「准备生成区域中：N%」，英文是 "Preparing spawn area: N%"。
+# 中文那支必须**同时**认全角冒号与半角冒号：实测游戏在中文 locale 下打全角（U+FF1A），
+# 而正则只写半角，于是 76 行单调递增的出生区进度一条都没匹配到，成功启动被判成 spawn=0——
+# 与「没跑起来」长得一模一样，而那正是「引导链启动」唯一能拿出来的运行分证据。
+SPAWN_RE='Preparing spawn area: *[0-9]+%|准备生成区域中[：:]? *[0-9]+%'
 LAG_RE="Can't keep up|无法跟上|后运行了"
 atlas=$(grep -a -c -E "Created: [0-9]+x[0-9]+x[0-9]+ minecraft:textures/atlas/" "$LOG")
 spawn_lines=$(grep -a -c -E "$SPAWN_RE" "$LOG")
@@ -206,7 +209,10 @@ brand=$(grep -a -v -E "^(RUN_COMMAND|SANDBOX_|UNIMUTE_|CHILD_EXIT|spawn area:|ti
 # 三项同看，缺一项就把「崩了」和「拒绝了」混成一个数。
 refusal_code=$(grep -a -o -m1 -E 'UNIMUTE_LAUNCH_REFUSED code=[A-Z_]+' "$LOG" | cut -d= -f2)
 failure_code=$(grep -a -o -m1 -E 'UNIMUTE_PROGRESS outcome=failure-page code=[A-Z_]+' "$LOG" | cut -d= -f2)
-progress_steps=$(grep -a -c -E 'UNIMUTE_PROGRESS step=[A-Z_]+' "$LOG")
+progress_steps=$(grep -a -c 'UNIMUTE_PROGRESS' "$LOG")
+# 阶段推进行单独数一份：不是每个 UNIMUTE_PROGRESS 行都带 step=（mod=、mods=、outcome= 都不带），
+# 拿 step= 的行数当「走了几步」会把一条已经走完的引导链数成 1 步。
+step_lines=$(grep -a -c -E 'UNIMUTE_PROGRESS step=[A-Z_]+' "$LOG")
 # 「跑起来过」的正数自证：进度行、atlas、出生区，任一项非零就说明 JVM 真的进到过我们的引导链里。
 run_evidence=$((progress_steps + atlas + spawn_lines))
 child_exit=$(grep -a -o -m1 -E 'CHILD_EXIT -?[0-9]+' "$LOG" | cut -d' ' -f2)
@@ -238,7 +244,7 @@ fi
 echo "=== evidence ==="
 echo "log:          $LOG"
 echo "verdict:      $VERDICT   (退出码 + 判决行 + 未捕获崩溃 三项同看；DID_NOT_RUN = 没跑起来，不是被拒绝)"
-echo "exit:         $CODE   child_exit=${child_exit:-none}   progress_steps=$progress_steps"
+echo "exit:         $CODE   child_exit=${child_exit:-none}   progress_steps=$progress_steps (step= 行 $step_lines)"
 echo "refusal:      ${refusal_code:-none}   failure_page: ${failure_code:-none}"
 echo "atlas:        $atlas"
 echo "spawn area:   $spawn_lines lines  first=${spawn_first:-none} last=${spawn_last:-none}"

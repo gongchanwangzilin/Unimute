@@ -198,21 +198,37 @@ public final class HostLauncher {
                     indexLines.add(line);
                     out.accept(line);
                 });
-        LoaderPipeline.Verdict verdict = new LoaderPipeline().load(modJars, index);
-        if (verdict instanceof LoaderPipeline.Verdict.Refused refused) {
-            // 拒绝也要落一份报表：被拒的制品不出现在 artifacts[] 里，就等于把拒绝藏起来——
-            // REFUSED 严格等于「没进运行期」，正是 L6 的 Mods 屏最该显示的一行。
-            reportSource.refused(refused.refusals(), refused.converted());
-            writeReport(gameArgs, reportSource.get(), Set.of(), out, LoadReportWriter.Phase.LOADED);
-            reportAbandoned(reportSource.get(), out);
-            throw new LaunchRefused(
-                    refused.refusals().isEmpty() ? HOST_LOADER_UNRESOLVED : refused.refusals().get(0).code(),
-                    refused.refusals().isEmpty() ? "预检拒绝但没有给出拒绝记录" : refused.refusals().get(0).detail(),
-                    null);
-        }
-        if (!(verdict instanceof LoaderPipeline.Verdict.Planned planned)) {
-            throw new LaunchRefused(HOST_LOADER_UNRESOLVED, "装配层返回了未登记的判决形态: " + verdict, null);
-        }
+        LoaderPipeline pipeline = new LoaderPipeline();
+        LoaderPipeline.Verdict verdict = pipeline.load(modJars, index);
+        // 装配返回值的**每一档都要有归宿**，写成一个穷尽的 switch：sealed 接口多出一档时这里编译不过，
+        // 而不是静默落到一条「未登记的判决形态」把整次启动打死。真实事故：iris 打出 PartiallyRefused，
+        // 那一档此前没有消费者，于是 `HOST_LOADER_UNRESOLVED`——任何走到「部分拒绝」的制品都会撞同一扇门。
+        List<LoadRefusal> partialRefusals = new ArrayList<>();
+        LoaderPipeline.Verdict.Planned planned = switch (verdict) {
+            case LoaderPipeline.Verdict.Refused refused -> {
+                // 拒绝也要落一份报表：被拒的制品不出现在 artifacts[] 里，就等于把拒绝藏起来——
+                // REFUSED 严格等于「没进运行期」，正是 L6 的 Mods 屏最该显示的一行。
+                reportSource.refused(refused.refusals(), refused.converted());
+                writeReport(gameArgs, reportSource.get(), Set.of(), out, LoadReportWriter.Phase.LOADED);
+                reportAbandoned(reportSource.get(), out);
+                throw new LaunchRefused(
+                        refused.refusals().isEmpty() ? HOST_LOADER_UNRESOLVED : refused.refusals().get(0).code(),
+                        refused.refusals().isEmpty() ? "预检拒绝但没有给出拒绝记录" : refused.refusals().get(0).detail(),
+                        null);
+            }
+            case LoaderPipeline.Verdict.PartiallyRefused partial -> {
+                // 既定口径：缺口与局部拒绝**默认继续加载**，被拒的那几件各自一行 REFUSED 进报表，
+                // 其余照常进运行期。组级判决不进通过率——通过率永远按制品算。
+                partialRefusals.addAll(partial.refusals());
+                out.accept("assembly partial accepted=" + partial.mods().size()
+                        + " refused=" + partial.refusals().size()
+                        + "（被拒的那几件各自一行，其余照常进运行期）");
+                yield new LoaderPipeline.Verdict.Planned(
+                        partial.modIds(), partial.plan(), partial.mods(),
+                        partial.reconciliations(), partial.classSet());
+            }
+            case LoaderPipeline.Verdict.Planned accepted -> accepted;
+        };
         Map<String, Path> jarsByFileName = new LinkedHashMap<>();
         for (Path modJar : modJars) {
             jarsByFileName.put(modJar.getFileName().toString(), modJar);
@@ -283,9 +299,10 @@ public final class HostLauncher {
         // 适配面的缺口（认不出的注册/订阅/钩子形态）与注入面的缺口进同一份报告：
         // 「缺口是债」这条要求只认一个地方能查到全部债，分两个来源就没人能数清。
         List<HostRunner.Gap> adapterGaps = binding.gaps();
+        reportSource.partialRefusals(partialRefusals);
         reportSource.facts(
                 planned.mods(), injection.ledger(), PendingEntrypoints.outcomesSnapshot(),
-                combine(injection.gaps(), adapterGaps));
+                combine(injection.gaps(), adapterGaps, nestedGaps(pipeline.nestedNotes(), planned.mods())));
         // 落地挂在这里而不是 launch 末尾：入口点刚跑完、引导已过，正是延迟项能落进原版注册表的那一格。
         java.util.concurrent.atomic.AtomicReference<RegistryBridge.Summary> registry =
                 new java.util.concurrent.atomic.AtomicReference<>(binding.survey());
@@ -387,13 +404,44 @@ public final class HostLauncher {
     }
 
     /** 两份缺口合成一份，按模组与码排序：报告里同一件事只出现一次。 */
-    private static List<HostRunner.Gap> combine(List<HostRunner.Gap> injected, List<HostRunner.Gap> adapter) {
+    private static List<HostRunner.Gap> combine(
+            List<HostRunner.Gap> injected, List<HostRunner.Gap> adapter, List<HostRunner.Gap> conversion) {
         List<HostRunner.Gap> all = new ArrayList<>(injected);
         all.addAll(adapter);
+        all.addAll(conversion);
         all.sort(java.util.Comparator.comparing(HostRunner.Gap::modId)
                 .thenComparing(HostRunner.Gap::code)
                 .thenComparing(HostRunner.Gap::declaration));
         return List.copyOf(all);
+    }
+
+    /**
+     * 转换侧留下的嵌套观测 → 报表缺口。
+     *
+     * <p>此前这一整段丢在 {@code NestedModules.Result.Collected#notes()} 里：只有测试读过它，于是
+     * 「这一个内嵌 jar 我们没装」在启动摘要、{@code unimute-report.json}、Mods 屏三处出口里一个字都没有——
+     * 玩家的模组少了一块功能，而三处都说「没有任何放弃」。归属由 {@code NestedModules} 写在行内（按 jar 文件名），
+     * 这里只把它挂到产出它的那件制品上，**不解析正文**：码是行首那一段（L2 的格式约定），其余整段当证据。
+     */
+    static List<HostRunner.Gap> nestedGaps(Map<String, List<String>> notesByArtifact, List<UmIr.Mod> mods) {
+        Map<String, String> modIdOfArtifact = new LinkedHashMap<>();
+        for (UmIr.Mod mod : mods) {
+            modIdOfArtifact.putIfAbsent(mod.artifact().fileName(), mod.mod().id());
+        }
+        List<HostRunner.Gap> gaps = new ArrayList<>();
+        for (Map.Entry<String, List<String>> entry : notesByArtifact.entrySet()) {
+            String modId = modIdOfArtifact.getOrDefault(entry.getKey(), LoadReportWriter.undeclaredId(entry.getKey()));
+            for (String note : entry.getValue()) {
+                // 这里**不抛**：报表这一步抛出去就是又一处「描述加载失败 → 加载不发生」。
+                // 没有分隔符（L2 的格式破了）时整行当码、整行当证据——行在报表里会出现两遍，
+                // 一眼看得出格式不对，而这比崩掉或静默丢掉都便宜。
+                int split = note.indexOf(' ');
+                String code = split <= 0 ? note : note.substring(0, split);
+                String body = split <= 0 ? note : note.substring(split + 1);
+                gaps.add(new HostRunner.Gap(code, modId, body));
+            }
+        }
+        return List.copyOf(gaps);
     }
 
     /**
@@ -413,6 +461,7 @@ public final class HostLauncher {
         private volatile List<InjectionEngine.LedgerEntry> ledger = List.of();
         private volatile List<PendingEntrypoints.EntrypointOutcome> entrypoints = List.of();
         private volatile List<HostRunner.Gap> gaps = List.of();
+        private volatile List<LoadRefusal> partialRefusals = List.of();
 
         ReportSource(List<Path> modJars) {
             this.modJars = List.copyOf(modJars);
@@ -421,6 +470,11 @@ public final class HostLauncher {
         /** 装配被拒：这份报告固定成拒绝形态，之后不再被事实覆盖。 */
         void refused(List<LoadRefusal> refusals, List<UmIr.Mod> converted) {
             this.fixed = LoadReportWriter.refused(refusals, converted, modJars);
+        }
+
+        /** 组模式里有几件被拒、其余放行：被拒的那几件在报表里各自一行，不许因为整组装上了就消失。 */
+        void partialRefusals(List<LoadRefusal> refusals) {
+            this.partialRefusals = List.copyOf(refusals);
         }
 
         /** 装配完成：把事实交进来。 */
@@ -447,7 +501,15 @@ public final class HostLauncher {
                 return LoadReportWriter.refused(List.of(), List.of(), modJars);
             }
             try {
-                return LoadReportWriter.delivered(mods, ledger, entrypoints, gaps);
+                LoadReport delivered = LoadReportWriter.delivered(mods, ledger, entrypoints, gaps);
+                if (partialRefusals.isEmpty()) {
+                    return delivered;
+                }
+                // 组模式：放行的那几件与拒绝的那几行必须出现在**同一份报表**里，否则「部分拒绝」
+                // 在文件里只剩半边事实——被拒的制品缺席等于把拒绝藏起来。
+                List<LoadReport.Artifact> artifacts = new ArrayList<>(delivered.artifacts());
+                artifacts.addAll(LoadReportWriter.refused(partialRefusals, mods, modJars).artifacts());
+                return new LoadReport(artifacts);
             } catch (RuntimeException broken) {
                 // 最后一道：连逐件兜底都失效时，报表仍要出来（每件一行自证），加载不许因此停下。
                 return LoadReportWriter.reportDefect(broken, mods);

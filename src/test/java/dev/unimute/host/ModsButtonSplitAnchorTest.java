@@ -120,9 +120,32 @@ class ModsButtonSplitAnchorTest {
                 "台账条目要以码开头: " + HostBridge.gaps());
     }
 
+    /**
+     * 读不出标题时**同一个原因只占一行**：一次装配要给每个控件读标题，同一成员缺失会刷出同因的多条，
+     * 真正要看的信号就被自己的日志埋掉。这里三个控件都读不出，断言只有一行且带次数。
+     */
+    @Test
+    void unreadableTextIsAggregatedIntoOneLine(@TempDir Path directory) throws Exception {
+        String stdout = install(directory, List.of(
+                new Spec("单人游戏", 100, 80, 200, 20),
+                new Spec("多人游戏", 400, 80, 200, 20),
+                new Spec("退出游戏", 100, 140, 200, 20)), false);
+
+        assertTrue(stdout.contains("UI_MODS_FIELD_UNREADABLE: n=3"),
+                "同因的读不出来必须聚成一行并写次数: " + stdout);
+        assertEquals(1, stdout.split("UI_MODS_FIELD_UNREADABLE", -1).length - 1,
+                "同一个原因只许打一行，否则真正的信号会被自己埋掉: " + stdout);
+        assertTrue(stdout.contains("anchor=row3"),
+                "文本读不出来时仍要按行找锚点，不许因此不装按钮: " + stdout);
+    }
+
     /** 把夹具装进宿主加载器后调 {@link ModsButton#install()}，返回它打到 stdout 的内容。 */
     private static String install(Path directory, List<Spec> buttons) throws Exception {
-        Path jar = fixture(directory, buttons);
+        return install(directory, buttons, true);
+    }
+
+    private static String install(Path directory, List<Spec> buttons, boolean readableText) throws Exception {
+        Path jar = fixture(directory, buttons, readableText);
         try (URLClassLoader loader = new URLClassLoader(new URL[] {jar.toUri().toURL()},
                 ModsButtonSplitAnchorTest.class.getClassLoader())) {
             HostLoaderHandle.set(loader);
@@ -138,12 +161,12 @@ class ModsButtonSplitAnchorTest {
         }
     }
 
-    private static Path fixture(Path directory, List<Spec> buttons) throws IOException {
+    private static Path fixture(Path directory, List<Spec> buttons, boolean readableText) throws IOException {
         Path jar = directory.resolve("fake-client.jar");
         try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(jar))) {
             write(out, ELEMENT, element());
             write(out, PRESS_ACTION, pressAction());
-            write(out, TEXT, text());
+            write(out, TEXT, text(readableText));
             write(out, BUTTON, button());
             write(out, BUILDER, builder());
             write(out, SCREEN, screen(buttons));
@@ -191,7 +214,7 @@ class ModsButtonSplitAnchorTest {
     }
 
     /** 文本：{@code method_43470(String)} 造一个真的 {@code class_2561}，{@code getString()} 还原文案。 */
-    private static byte[] text() {
+    private static byte[] text(boolean readable) {
         ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
         String self = TEXT.replace('.', '/');
         writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, self, null, "java/lang/Object", null);
@@ -220,13 +243,28 @@ class ModsButtonSplitAnchorTest {
         literal.visitMaxs(0, 0);
         literal.visitEnd();
 
-        MethodVisitor string = writer.visitMethod(Opcodes.ACC_PUBLIC, "getString", "()Ljava/lang/String;", null, null);
+        if (!readable) {
+            writer.visitEnd();
+            return writer.toByteArray();
+        }
+        // 运行期真名是 intermediary 的 method_5411：夹具两个都给，并且故意让官名答一个错的值，
+        // 这样「先 intermediary 再官名」这一条顺序被真的验到，而不是碰巧两边一样。
+        MethodVisitor string = writer.visitMethod(
+                Opcodes.ACC_PUBLIC, "method_5411", "()Ljava/lang/String;", null, null);
         string.visitCode();
         string.visitVarInsn(Opcodes.ALOAD, 0);
         string.visitFieldInsn(Opcodes.GETFIELD, self, "value", "Ljava/lang/String;");
         string.visitInsn(Opcodes.ARETURN);
         string.visitMaxs(0, 0);
         string.visitEnd();
+
+        MethodVisitor official = writer.visitMethod(
+                Opcodes.ACC_PUBLIC, "getString", "()Ljava/lang/String;", null, null);
+        official.visitCode();
+        official.visitLdcInsn("（官名，运行期不该被优先取到）");
+        official.visitInsn(Opcodes.ARETURN);
+        official.visitMaxs(0, 0);
+        official.visitEnd();
 
         writer.visitEnd();
         return writer.toByteArray();

@@ -50,6 +50,19 @@ public final class ModsButton {
     private static final String ADD_DRAWABLE_CHILD = "method_37063";
     /** 上游 {@code Screen#children()} 在 intermediary 里的成员名。 */
     private static final String CHILDREN = "method_25396";
+    /** 组件 → 文本对象（{@code getMessage()}）。 */
+    private static final String GET_MESSAGE = "method_25369";
+    /**
+     * 文本 → 字符串（{@code Text#getString()}）。
+     *
+     * <p><b>运行期是 intermediary 命名</b>：注入进去的宿主类里这个成员叫 {@code method_5411}，不叫
+     * {@code getString}。按官名反射在真实启动里一个都取不到——Create 那次 11 条
+     * {@code UI_MODS_FIELD_UNREADABLE} 就是它，而按官名「找不到」的样子与「这一屏没有文案」一模一样。
+     * 顺序是先 intermediary 再官名：前者是运行期真名，后者留在万一某个环境跑的是官名 jar。
+     */
+    private static final String GET_STRING = "method_5411";
+
+    private static final String GET_STRING_OFFICIAL = "getString";
 
     /** 名字查不到、按形态兜底命中时留的码：兜底成功也要能查到「这次是猜的」。 */
     public static final String MEMBER_BY_SHAPE = "UI_BUTTON_MEMBER_BY_SHAPE";
@@ -71,6 +84,7 @@ public final class ModsButton {
      * 截图可以直接对。
      */
     public static void install() {
+        unreadable.clear();
         try {
             attach();
         } catch (RuntimeException | LinkageError failed) {
@@ -78,6 +92,8 @@ public final class ModsButton {
             // 玩家的窗口已经起来了，宁可少一个按钮，也要让 TitleScreen.init 正常返回。
             // 但缺口必须响亮：码 + 人话 + 首帧，进台账，别让「少了个按钮」变成没人知道的事。
             refuseButtonBuild(failed);
+        } finally {
+            flushUnreadable();
         }
     }
 
@@ -229,17 +245,62 @@ public final class ModsButton {
         return parts.isEmpty() ? "（一个按钮都没有）" : String.join("、", parts);
     }
 
-    /** 控件标题的纯文本；读不出来答空串（匹配不上就走下一档，不在这里抛）。 */
+    /**
+     * 控件标题的纯文本；读不出来答空串（匹配不上就走下一档）。
+     *
+     * <p><b>读不出来只记一个码、并且同一个原因只占一行</b>：一次装配要给十几个控件读标题，
+     * 同一个成员缺失会刷出十几条一模一样的行，真正要看的信号就被自己的日志埋掉了。
+     * 这里只累计原因，装配结束时由 {@link #flushUnreadable()} 打成「n=次数」的一行。
+     */
     private static String widgetText(Object widget) {
-        try {
-            Object message = invoke(method(widget.getClass(), "method_25369"), widget);
-            Object text = invoke(method(message.getClass(), "getString"), message);
-            return String.valueOf(text);
-        } catch (RuntimeException unreadable) {
-            reportDefect(FIELD_UNREADABLE + ": 控件 " + widget.getClass().getName()
-                    + " 的标题读不出来（" + unreadable + "），按不匹配处理");
+        Method messageMethod = zeroArgMethod(widget.getClass(), GET_MESSAGE);
+        if (messageMethod == null) {
+            noteUnreadable("控件 " + widget.getClass().getName() + " 的标题读不出来：没有 " + GET_MESSAGE + "()");
             return "";
         }
+        Object message;
+        try {
+            message = messageMethod.invoke(widget);
+        } catch (ReflectiveOperationException | RuntimeException failed) {
+            noteUnreadable("控件 " + widget.getClass().getName() + " 的 " + GET_MESSAGE + "() 抛出 " + failed);
+            return "";
+        }
+        if (message == null) {
+            noteUnreadable("控件 " + widget.getClass().getName() + " 的 " + GET_MESSAGE + "() 返回 null");
+            return "";
+        }
+        Method stringMethod = stringMethod(message.getClass());
+        if (stringMethod == null) {
+            noteUnreadable("文本类 " + message.getClass().getName() + " 上没有 " + GET_STRING + "()/"
+                    + GET_STRING_OFFICIAL + "()（形参 0 个）");
+            return "";
+        }
+        try {
+            return String.valueOf(stringMethod.invoke(message));
+        } catch (ReflectiveOperationException | RuntimeException failed) {
+            noteUnreadable("文本类 " + message.getClass().getName() + " 的 " + stringMethod.getName()
+                    + "() 抛出 " + failed);
+            return "";
+        }
+    }
+
+    /** 文本 → 字符串那个成员：先运行期名（intermediary），再官名。两个都没有才算读不出来。 */
+    private static Method stringMethod(Class<?> owner) {
+        Method runtime = searchZeroArg(owner, GET_STRING, String.class);
+        return runtime != null ? runtime : searchZeroArg(owner, GET_STRING_OFFICIAL, String.class);
+    }
+
+    /** 沿类链找一个零参成员（不看返回类型）。 */
+    private static Method zeroArgMethod(Class<?> start, String name) {
+        for (Class<?> type = start; type != null; type = type.getSuperclass()) {
+            for (Method method : type.getDeclaredMethods()) {
+                if (name.equals(method.getName()) && method.getParameterCount() == 0) {
+                    method.setAccessible(true);
+                    return method;
+                }
+            }
+        }
+        return null;
     }
 
     /** 控件上的一个 int 字段（几何），读不出来就带码抛：位置错了比没有按钮更糟。 */
@@ -625,7 +686,7 @@ public final class ModsButton {
             field.setAccessible(true);
             return field.get(target);
         } catch (IllegalAccessException | RuntimeException blocked) {
-            reportDefect(FIELD_UNREADABLE + ": " + target.getClass().getName() + "#" + name
+            noteUnreadable(target.getClass().getName() + "#" + name
                     + " 读不出来（" + blocked + "），证据行里标 ?");
             return "?";
         }
@@ -634,6 +695,20 @@ public final class ModsButton {
     /** 失败的可读汇（印一行码，不抛）：闸门认这个名字，保证「读不出来」不是静默降级。 */
     private static void reportDefect(String detail) {
         System.out.println(detail);
+    }
+
+    /** 本次装配里「读不出来」的原因 → 次数（顺序即首次出现的顺序）。 */
+    private static final java.util.Map<String, Integer> unreadable = new java.util.LinkedHashMap<>();
+
+    /** 记一次读不出来：只累计，不打印——同一原因只占一行。 */
+    private static void noteUnreadable(String reason) {
+        unreadable.merge(reason, 1, Integer::sum);
+    }
+
+    /** 装配结束：每个原因打一行，带次数。 */
+    private static void flushUnreadable() {
+        unreadable.forEach((reason, count) -> reportDefect(FIELD_UNREADABLE + ": n=" + count + " " + reason));
+        unreadable.clear();
     }
 
     /** 功能依赖的字段（不是证据）：读不出来照旧抛，让缺口带码上去。 */

@@ -1,6 +1,7 @@
 package dev.unimute.inject;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -14,7 +15,8 @@ record ParseContext(
         String handlerName,
         String handlerDescriptor,
         List<String> targetClasses,
-        TargetMethodInventory inventory) {
+        TargetMethodInventory inventory,
+        TargetNameTranslation translation) {
 
     ParseContext {
         mixinClass = Texts.require(mixinClass, "parseContext.mixinClass");
@@ -22,6 +24,22 @@ record ParseContext(
         handlerDescriptor = Texts.require(handlerDescriptor, "parseContext.handlerDescriptor");
         targetClasses = List.copyOf(targetClasses);
         Objects.requireNonNull(inventory, "parseContext.inventory");
+        Objects.requireNonNull(translation, "parseContext.translation");
+    }
+
+    /** 不带翻译的上下文：成员名按字面量核对，行为与没有翻译入口时逐字相同。 */
+    ParseContext(String mixinClass, String handlerName, String handlerDescriptor, List<String> targetClasses,
+            TargetMethodInventory inventory) {
+        this(mixinClass, handlerName, handlerDescriptor, targetClasses, inventory, TargetNameTranslation.IDENTITY);
+    }
+
+    /**
+     * 一个成员选择器在 {@code translatedTargetClass} 这个坐标系里的写法。
+     *
+     * <p>翻译器说不翻（空）时用原文——那是「这个名字两边同名」，不是「成员不存在」。
+     */
+    String memberSelector(String translatedTargetClass, String requestedMember) {
+        return translation.translateMember(translatedTargetClass, requestedMember).orElse(requestedMember);
     }
 
     /** 处理器方法成员，{@code name+descriptor}。 */

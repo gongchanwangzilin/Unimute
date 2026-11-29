@@ -232,17 +232,31 @@ public final class MixinPreflight {
                                     innerCode,
                                     mod.mod().id(),
                                     detail));
-                        } else {
+                        } else if (registry.classCoverage(target.targetClass())
+                                == InjectionTargetRegistry.ClassCoverage.COMPLETE) {
                             refusals.add(Refusals.refuse(new FailureClassifier.Draft(
                                     "MIXIN_REQUIRED_TARGET_UNRESOLVED",
                                     mod.mod().id(),
                                     unresolved.refusal().clause(),
-                                    detail,
+                                    detail + "；该命名空间的类索引完整，本版本确实没有这个类",
                                     new Attribution.SingleModArtifact(
                                             mod.artifact().fileName(),
                                             "Mixin 配置 required=true 的注入目标必须可从宿主解析",
                                             List.of(target.origin().path() + " " + target.origin().pointer(),
                                                     target.targetClass() + "#" + target.member())))));
+                        } else {
+                            InjectionTargetRegistry.ClassCoverage coverage =
+                                    registry.classCoverage(target.targetClass());
+                            refusals.add(Refusals.refuse(new FailureClassifier.Draft(
+                                    "MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT",
+                                    mod.mod().id(),
+                                    unresolved.refusal().clause(),
+                                    detail + "；判不了「本版本没有这个类」：目标类所在命名空间的索引完整度是 "
+                                            + coverage + "，举证责任在我们这边，先记加载器缺陷",
+                                    new Attribution.LoaderInternal(
+                                            "mixin-preflight",
+                                            "required=true 的注入目标缺失时，必须能证明我方类表在该命名空间上完整",
+                                            false))));
                         }
                     } else {
                         optional.add(new OptionalMixinInapplicable(

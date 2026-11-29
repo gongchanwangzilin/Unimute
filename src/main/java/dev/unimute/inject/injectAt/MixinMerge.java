@@ -200,6 +200,16 @@ public final class MixinMerge {
                         "@Shadow 声明的 " + key + " 要沿宿主 " + hostInternal + " 的父链核对，但查不下去："
                                 + unreadable.reason() + "；不当作「祖先没有这个成员」");
             }
+            if (key.indexOf('(') < 0 && isInterface(hostBytes)) {
+                return new Refused(TransformRejectionCode.MERGE_SHADOW_MEMBER_ABSENT,
+                        "@Shadow 声明的 " + key + "（" + tree.declarerOf(key) + "）在目标 " + hostInternal
+                                + " 上无处可挂：这个目标是按成员声明者归位后的接口"
+                                + "（access=0x601 = PUBLIC|INTERFACE|ABSTRACT），接口只有 static final 常量字段，"
+                                + "实例影子字段没有落点。两种成因分开查：①成员确实只由接口声明——"
+                                + "要注入实现类就得把 @Mixin 的目标改成实现类；"
+                                + "②请求的类本该自己声明它，但我们在这份宿主字节里没看到——"
+                                + "那说明宿主索引缺成员名（本轮见过方法名仍是混淆字母 a/b/c 的类），归索引方");
+            }
             return new Refused(TransformRejectionCode.MERGE_SHADOW_MEMBER_ABSENT,
                     "@Shadow 声明的 " + key + "（" + tree.declarerOf(key) + "）在宿主 " + hostInternal
                             + " 及其继承链里都不存在；合入后这条引用会指向空气");
@@ -632,6 +642,19 @@ public final class MixinMerge {
             new ClassReader(bytes).accept(scan, 0);
             return scan;
         }
+    }
+
+    /** 这个类的字节里带不带 ACC_INTERFACE。接口的 super_class 一律是 {@code java/lang/Object}、字段数为 0，只看那两项会把接口读成残废类。 */
+    private static boolean isInterface(byte[] bytes) {
+        boolean[] flag = {false};
+        new ClassReader(bytes).accept(new ClassVisitor(Opcodes.ASM9) {
+            @Override
+            public void visit(int version, int access, String name, String signature, String parent,
+                    String[] implemented) {
+                flag[0] = (access & Opcodes.ACC_INTERFACE) != 0;
+            }
+        }, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        return flag[0];
     }
 
     private static MemberScan scan(byte[] bytes) {

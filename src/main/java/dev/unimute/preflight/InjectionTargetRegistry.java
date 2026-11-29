@@ -14,6 +14,35 @@ import java.util.Objects;
  */
 public interface InjectionTargetRegistry {
 
+    /**
+     * 目标类所在命名空间的索引完整度，由注册表实现回答。
+     *
+     * <p>这条回答只影响<b>归因</b>，不影响「能不能解析」：required=true 的目标解析不到时，
+     * 只有 {@link ClassCoverage#COMPLETE} 能支撑「本版本确实没有这个类」（模组缺陷）；
+     * 其余一律是「我们没看清」（加载器缺陷）。把举证责任放在我们这边，是因为反过来错分的代价更大——
+     * 玩家会拿着一个其实能跑的模组去骂模组作者。
+     */
+    enum ClassCoverage {
+
+        /** 该命名空间的类索引是完整的：类不在这里就是本版本没有。 */
+        COMPLETE,
+
+        /** 索引覆盖不全：查不到不能当结论。 */
+        INCOMPLETE,
+
+        /** 未表态（默认）：与 INCOMPLETE 同等处理，绝不当成完整。 */
+        UNKNOWN
+    }
+
+    /**
+     * 目标类所在命名空间的索引完整度。
+     *
+     * <p>默认 {@link ClassCoverage#UNKNOWN}：没有表态的实现不会被当成「我们的索引是完整的」。
+     */
+    default ClassCoverage classCoverage(String targetClass) {
+        return ClassCoverage.UNKNOWN;
+    }
+
     /** 一次目标解析的结构化结果：要么可解析，要么带一条拒绝记录说明为什么不可解析。 */
     sealed interface Resolution {
 

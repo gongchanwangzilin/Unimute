@@ -11,6 +11,9 @@ repositories {
 
 dependencies {
     implementation 'com.fasterxml.jackson.core:jackson-databind:2.23.0'
+    // ASM 版本必须 ≥ 运行期 JDK 的 class file 版本：这台机器的 run JDK 是 25（major 69），
+    // 任何一次意外读到平台字节（jrt 里的 java/lang/*.class）都会要求 ASM 认识 major 69。
+    // 9.7.1 只到 major 67，会抛 Unsupported class file major version；9.11.1 已验过读写 69。
     implementation 'org.ow2.asm:asm:9.11.1'
 
     // 1.20.1 客户端的 intermediary 视图，只给编译期用：宿主与适配层要写 Screen / 注册 API 的子类，

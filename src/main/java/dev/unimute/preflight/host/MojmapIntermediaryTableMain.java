@@ -233,9 +233,9 @@ public final class MojmapIntermediaryTableMain {
         }
     }
 
-    private record Scan(TreeSet<String> classes, TreeSet<String> members) {}
+    record Scan(TreeSet<String> classes, TreeSet<String> members) {}
 
-    private static Scan scanJar(Path jar) throws IOException {
+    static Scan scanJar(Path jar) throws IOException {
         TreeSet<String> classes = new TreeSet<>();
         TreeSet<String> members = new TreeSet<>();
         try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(jar.toFile())) {

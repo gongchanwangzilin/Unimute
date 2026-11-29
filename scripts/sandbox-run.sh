@@ -26,6 +26,11 @@
 #   --probe           构建并装上 tick 探针（scripts/tickprobe）
 #   --log <file>      日志文件（默认 <sandbox>/out/run-<时间戳>.log）
 #   --no-run          只把命令行打印出来，不启动
+#   --entry-jar <jar> 要验的那只入口 jar（等价于 UNIMUTE_ENTRY_JAR）。**不给就失败**（ENTRY_JAR_UNSPECIFIED）：
+#                     出厂那只带 12 个 bundled 真库，现场自打那只不带，拿后者验出来的结论不能代表发布物。
+#   --self-build-entry-jar
+#                     明确要求「拿 build/classes + tools 现打一只」——只有想单独验源码树时才用；
+#                     每次都会打出 ENTRY_JAR source=self-built 那一行（path/bytes/sha256 齐全）。
 #   --mod-mappings <tiny>  模组字节 mojmap→intermediary 投影表，**可重复**（多张表按路径分隔符拼成一个值）
 #   --extra-jvm-arg <arg>  追加一个 JVM 参数（可重复；等价于 UNIMUTE_EXTRA_JVM_ARGS，那条按空格拆多个）
 #
@@ -47,8 +52,13 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 WORKTREE=$(cd "$HERE/.." && pwd)
 
 SANDBOX=${HOME}/.capy/work/mc-sandbox
-# 外部指定的入口 jar（也可以走同名环境变量）：指定了就不再自打。
+# 外部指定的入口 jar（也可以走同名环境变量）。**没有默认值**：不给就失败。
 ENTRY_JAR_OVERRIDE=${UNIMUTE_ENTRY_JAR:-}
+# 现打入口 jar 是**显式**选项，不是缺省：自打那只的装配路径（build/classes + tools）与出厂那只不同，
+# 用它验出来的结论不能代表发布物——实测代价：ponder/flywheel 报「缺少类型
+# com.electronwill.nightconfig.core.UnmodifiableConfig」，而那个类只存在于出厂那只（dist/…，带 12 个 bundled
+# 真库），薄 jar 里 0 个。整轮验收因此验的是一只不会出厂的 jar。
+SELF_BUILD_ENTRY_JAR=0
 # 模组字节的 mojmap→intermediary 投影表。没有默认值：猜一个路径等于替宿主决定用哪张表。
 # 它是**多张**：mojmap→intermediary 与 srg→intermediary 是两张不同的表，宿主按路径分隔符切开逐个用。
 # 实测脚枪：脚本原来只留最后一个 --mod-mappings，于是产品只拿到一张表，Create 的四件制品全体入口点
@@ -96,10 +106,11 @@ while [ $# -gt 0 ]; do
         --probe) PROBE=1; shift ;;
         --log) LOG=$2; shift 2 ;;
         --entry-jar) ENTRY_JAR_OVERRIDE=$2; shift 2 ;;
+        --self-build-entry-jar) SELF_BUILD_ENTRY_JAR=1; shift ;;
         --mod-mappings) MOD_MAPPINGS_LIST+=("$2"); shift 2 ;;
         --extra-jvm-arg) EXTRA_JVM_ARG_LIST+=("$2"); shift 2 ;;
         --no-run) RUN=0; shift ;;
-        -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,36p' "$0"; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit $USAGE_EXIT ;;
     esac
 done
@@ -130,19 +141,25 @@ for jar in "$SANDBOX"/tools/*.jar; do
 done
 [ -n "$TOOL_JARS" ] || fail "沙箱 tools/ 下缺 tool jar（jackson）：$SANDBOX/tools"
 
-# 入口 jar 的来源有两种，**外部指定优先**：
-#   1. UNIMUTE_ENTRY_JAR / --entry-jar 指定一份打过并核对过的产物 —— 直接用，绝不自打。
-#      自打会把调用方刚核对过的那份覆盖掉（实测：连吃四次 NoClassDefFoundError: ObjectMapper，
-#      因为现场打的 classes-only jar 没有 jackson，而它顶掉了核对通过的产物）。
-#   2. 没指定时现场打：classes + $SANDBOX/tools/*.jar 一起塞进去（classes-only 的 jar 缺 jackson，
-#      真启动会在 SplashMods 里 NoClassDefFoundError）。
+# 入口 jar 必须**显式**指明来源，脚本不再替调用方猜：
+#   1. UNIMUTE_ENTRY_JAR / --entry-jar 指定一份打过并核对过的产物 —— 这就是要验的发布物。
+#   2. --self-build-entry-jar 要求现场打：classes + $SANDBOX/tools/*.jar 一起塞进去
+#      （classes-only 的 jar 缺 jackson，真启动会在 SplashMods 里 NoClassDefFoundError）。
+#   3. 两个都没给 → [ENTRY_JAR_UNSPECIFIED] 失败。
+# 为什么不再默认自打：产品走 A（dist 胖 jar，带 12 个 bundled 真库）、验收走 B（脚本现打薄 jar），
+# 两边都在、都绿，但**验的不是要发的东西**——ponder/flywheel 那条「缺少类型 UnmodifiableConfig」
+# 就是这么来的：那个类在出厂那只里，在现打这只里一个都没有。
+if [ -n "${ENTRY_JAR_OVERRIDE:-}" ] && [ "$SELF_BUILD_ENTRY_JAR" = "1" ]; then
+    fail "[ENTRY_JAR_CONFLICT] 同时给了 --entry-jar/UNIMUTE_ENTRY_JAR 与 --self-build-entry-jar：要验哪一只说清楚，别让脚本替你选"
+fi
 if [ -n "${ENTRY_JAR_OVERRIDE:-}" ]; then
     ENTRY_JAR=$ENTRY_JAR_OVERRIDE
     [ -f "$ENTRY_JAR" ] || fail "指定的入口 jar 不存在: $ENTRY_JAR"
     ENTRY_SOURCE=external
-else
+elif [ "$SELF_BUILD_ENTRY_JAR" = "1" ]; then
     ENTRY_JAR="$SANDBOX/unimute-boot-$$.jar"
     ENTRY_SOURCE=self-built
+    echo "ENTRY_JAR_WARN source=self-built 这是现场打的那只（build/classes + tools），装配路径与出厂 dist/ 不同，结论不代表发布物" >&2
     STAGE=$(mktemp -d)
     cp -r "$WORKTREE/build/classes/java/main"/. "$STAGE"/ || fail "拷贝 build/classes 失败"
     for tool in "$SANDBOX"/tools/*.jar; do
@@ -155,6 +172,8 @@ else
         "$JAVA_HOME/bin/jar" --create --file "$(cygpath -w "$ENTRY_JAR")" --date=2026-01-01T00:00:00Z . >/dev/null
     ) || fail "无法从 build/classes + tools 打出入口 jar: $ENTRY_JAR"
     rm -rf "$STAGE"
+else
+    fail "[ENTRY_JAR_UNSPECIFIED] 没给 --entry-jar / UNIMUTE_ENTRY_JAR：要验的是出厂那只入口 jar（带 bundled 库）；现场自打那只（build/classes + tools）的装配路径与发布物不同，拿它验出来的结论不代表发布物。要验发布物就 --entry-jar <dist/unimute-boot-*.jar>，确实要打源码树那只再加 --self-build-entry-jar。"
 fi
 echo "ENTRY_JAR source=$ENTRY_SOURCE path=$ENTRY_JAR bytes=$(stat -c %s "$ENTRY_JAR") sha256=$(sha256sum "$ENTRY_JAR" | cut -d' ' -f1)"
 

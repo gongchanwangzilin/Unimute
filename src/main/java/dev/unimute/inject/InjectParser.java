@@ -33,8 +33,19 @@ final class InjectParser extends SelectorParser {
         super(
                 DESCRIPTOR,
                 InjectionKind.INJECT,
-                Set.of("method", "at", "slice", "remap", "cancellable", "require", "expect", "locals", "id"),
+                Set.of("method", "at", "slice", "remap", "cancellable", "require", "expect", "id"),
                 Set.of(AtKind.HEAD, AtKind.RETURN, AtKind.TAIL, AtKind.INVOKE, AtKind.FIELD, AtKind.NEW));
+    }
+
+    @Override
+    protected Optional<InjectionRejection> specialElementRefusal(ParseContext context, String name) {
+        if (!"locals".equals(name)) {
+            return Optional.empty();
+        }
+        return Optional.of(refuse(context, InjectionRejectionCode.INJECT_LOCALS_UNSUPPORTED,
+                "元素 locals 指名要捕获哪些局部变量，而我们的捕获面尚未实现（当前只认目标形参）；"
+                        + "接受它会让 CAPTURE_FAILHARD/SOFT 被静默降级成 NO_CAPTURE——"
+                        + "玩家少功能、日志干净，比带码拒绝更糟。与捕获实现同一批放开，不许分两批"));
     }
 
     @Override

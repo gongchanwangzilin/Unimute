@@ -1,19 +1,14 @@
 #!/usr/bin/env bash
 # 入口 jar 的「宣称打包了什么」与「真的打包进去了什么」之间的判据。
 #
-# 为什么要有这个文件：`entry-jar.sh` 曾用 `unzip ... || true` 解包依赖，解包失败被吞掉，
-# 而写 `bundled=` 那一步照旧把坐标写进去——于是产物**宣称带着 jackson、实际一个类都没有**，
-# 直到玩家那边 `NoClassDefFoundError: com/fasterxml/jackson/databind/ObjectMapper` 才暴露。
-#
-# 第二形态（2026-11-29，`net.fabricmc:tiny-remapper` 从没被打进发行件）：核对器按 **group 前缀**判，
-# `net.fabricmc` 命中了我们自己的垫片 `net/fabricmc/api/*`，于是「有类」成立、核对通过，而
-# `net/fabricmc/tinyremapper/TinyRemapper` 一个都没有。**前缀判据证明不了「这个坐标的类在」**，
-# 因为同一个前缀下可以站着另一个坐标。
-#
-# 所以判据改成**具体坐标 → 只可能由它提供的锚点条目**（精确路径，大小写不敏感地逐条比对）：
-#   * 锚点由打包那一步从**该坐标自己的 jar** 里挑出来，写进 properties 的 `anchor.<坐标>`；
-#   * 核对器只认这个精确条目在入口 jar 里存在；
-#   * 没有锚点的坐标**一律失败**——不许退回 group 前缀去猜（猜就是上一个缺陷）。
+# 三类真实缺陷，各有一条用例钉在这里：
+#   1. `unzip ... || true` 吞掉解包失败 → 产物宣称带 jackson、实际一个类都没有；
+#   2. 核对器按 **group 前缀**判 → `net.fabricmc` 命中我们自己的垫片 `net/fabricmc/api/*`，
+#      于是 `net.fabricmc:tiny-remapper` 从没被打进发行件，核对却一直通过；
+#   3. 核对器解析 `unzip -Z1` / python 的**文本输出** → 行尾带 \\r，`grep -Fxq` 精确匹配失败，
+#      而前缀计数照样对得上：**锚点类都在 jar 里，它报「10 个坐标全部找不到」**。
+#      错的方向最坏——把正确的产物判成废品，逼人去手拼产物。
+#      所以条目名先用 python 的 `zipfile.namelist()` 写成 LF 临时文件，判据只读文件。
 #
 # 用法（被 entry-jar.sh 与测试共同调用）：
 #   . scripts/entry-jar-libs-check.sh
@@ -28,9 +23,9 @@ entry_jar_required_anchor() {
         net.fabricmc:tiny-remapper:*) printf 'net/fabricmc/tinyremapper/TinyRemapper.class' ;;
         net.fabricmc:mapping-io:*) printf 'net/fabricmc/mappingio/MappingUtil.class' ;;
         org.ow2.asm:asm-commons:*) printf 'org/objectweb/asm/commons/Remapper.class' ;;
-        org.ow2.asm:asm:*) printf 'org/objectweb/asm/ClassReader.class' ;;
         org.ow2.asm:asm-tree:*) printf 'org/objectweb/asm/tree/ClassNode.class' ;;
         org.ow2.asm:asm-analysis:*) printf 'org/objectweb/asm/tree/analysis/Analyzer.class' ;;
+        org.ow2.asm:asm:*) printf 'org/objectweb/asm/ClassReader.class' ;;
         com.fasterxml.jackson.core:jackson-databind:*) printf 'com/fasterxml/jackson/databind/ObjectMapper.class' ;;
         com.fasterxml.jackson.core:jackson-core:*) printf 'com/fasterxml/jackson/core/JsonParser.class' ;;
         com.fasterxml.jackson.core:jackson-annotations:*) printf 'com/fasterxml/jackson/annotation/JsonIgnore.class' ;;
@@ -38,31 +33,68 @@ entry_jar_required_anchor() {
     esac
 }
 
+# 把 jar 的条目名写进一个临时文件（一行一条，LF）。成功返回 0，失败（文件坏了/python 不在）返回非 0。
+entry_jar_names_file() {
+    local jar=$1 out=$2 windows out_windows
+    windows=$(cygpath -w "$jar" 2>/dev/null || printf '%s' "$jar")
+    # 输出文件也要转成 Windows 路径：python 是 Windows 进程，写 /tmp/... 会直接 OSError，
+    # 而失败被上层读成「条目不存在」——又是一个把正确产物判成废品的假阴性。
+    out_windows=$(cygpath -w "$out" 2>/dev/null || printf '%s' "$out")
+    JAR="$windows" OUT="$out_windows" python - <<'PY'
+import os, zipfile
+with zipfile.ZipFile(os.environ["JAR"]) as jar:
+    with open(os.environ["OUT"], "w", encoding="utf-8", newline="") as sink:
+        for name in jar.namelist():
+            sink.write(name + "\n")
+PY
+}
+
 # 从某个 jar 里挑「只可能由它提供」的锚点条目。
-#   规则：非 META-INF、非 module-info、非内部类（$）、非包信息，优先顶层 public 类，取路径最短者。
+#   规则：非 META-INF、非 module-info、非内部类（$）、非包信息，取路径最短者。
 #   挑不出来（比如纯资源 jar）就打印空串，由调用方决定怎么记——这里不编一个假的锚点。
 entry_jar_anchor_of() {
-    local jar=$1 entries
-    entries=$(unzip -Z1 "$jar" 2>/dev/null \
-        | grep -E '\.class$' \
+    local jar=$1 names entries
+    names=$(mktemp)
+    if ! entry_jar_names_file "$jar" "$names"; then
+        rm -f "$names"
+        printf ''
+        return 0
+    fi
+    entries=$(grep -E '\.class$' "$names" \
         | grep -vE '^(META-INF/|module-info|.*package-info)' \
         | grep -v '\$')
+    rm -f "$names"
     [ -n "$entries" ] || { printf ''; return 0; }
     printf '%s\n' "$entries" | awk '{ print length($0) "\t" $0 }' | sort -k1,1n -k2,2 | head -1 | cut -f2
 }
 
-# 统计 jar 里以给定前缀开头的条目数（-Z1 只列名字，不依赖 unzip -l 的排版）。
+# 统计 jar 里以给定前缀开头的条目数。
 entry_jar_entries_under() {
-    local jar=$1 prefix=$2 count
-    count=$(unzip -Z1 "$jar" 2>/dev/null | grep -c "^${prefix}" || true)
+    local jar=$1 prefix=$2 names count
+    names=$(mktemp)
+    if ! entry_jar_names_file "$jar" "$names"; then
+        rm -f "$names"
+        printf '0'
+        return 0
+    fi
+    count=$(grep -c -F -- "$prefix" "$names" || true)
+    rm -f "$names"
     printf '%s' "${count:-0}"
 }
 
 # jar 里有没有这个精确条目（精确到路径，不许前缀、不许模糊）。
 entry_jar_has_entry() {
-    local jar=$1 entry=$2
+    local jar=$1 entry=$2 names status
     [ -n "$entry" ] || return 1
-    unzip -Z1 "$jar" 2>/dev/null | grep -Fxq -- "$entry"
+    names=$(mktemp)
+    if ! entry_jar_names_file "$jar" "$names"; then
+        rm -f "$names"
+        return 1
+    fi
+    grep -Fxq -- "$entry" "$names"
+    status=$?
+    rm -f "$names"
+    return $status
 }
 
 entry_jar_verify_bundled() {
@@ -74,14 +106,14 @@ entry_jar_verify_bundled() {
     declared=$(grep -a '^bundled=' "$properties" | head -1 | cut -d= -f2-)
     [ -n "${declared// /}" ] || { echo "$properties 里没有 bundled=：无法核对宣称与实际" >&2; return 1; }
 
-    local missing=0 total=0 coordinate anchor
+    local missing=0 total=0 coordinate anchor required declared_anchor under
     local old_ifs=$IFS
     IFS=','
     for coordinate in $declared; do
         [ -n "${coordinate// /}" ] || continue
         total=$((total + 1))
         # 关键坐标以登记表为准：清单自己挑的锚点只作参考，作不了证据。
-        local required="" declared_anchor
+        required=""
         required=$(entry_jar_required_anchor "$coordinate" || true)
         declared_anchor=$(grep -a "^anchor\.${coordinate}=" "$properties" | head -1 | cut -d= -f2-)
         if [ -n "${required// /}" ]; then
@@ -95,8 +127,7 @@ entry_jar_verify_bundled() {
             continue
         fi
         if ! entry_jar_has_entry "$jar" "$anchor"; then
-            local under
-            under=$(entry_jar_entries_under "$jar" "$(printf '%s' "${anchor%/*}" )/")
+            under=$(entry_jar_entries_under "$jar" "${anchor%/*}/")
             echo "入口 jar 缺 $coordinate：锚点 ${anchor} 不在里面（该包下共 ${under} 条条目）" >&2
             missing=$((missing + 1))
         fi

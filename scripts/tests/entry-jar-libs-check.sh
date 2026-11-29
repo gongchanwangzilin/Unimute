@@ -116,11 +116,17 @@ expect_fail "lying-anchor-line" "$WORK/shim-claims-anchor.jar" "$WORK/props-lyin
 printf 'asm.core=9.11.1\n' > "$WORK/props-no-bundled.txt"
 expect_fail "no-bundled-line" "$WORK/good.jar" "$WORK/props-no-bundled.txt" "bundled="
 
-# 真制品（本机有 dist/ 时才跑）：今天的发行件正是缺 tiny-remapper 的那一份。
+# 真制品回归（本机有 dist/ 时才跑）：这条钉的是**假阴性**。
+# 实测形态：asm 与 jackson 的锚点类确实在 jar 里（ClassReader.class、ObjectMapper.class），
+# 而旧的核对器因为解析 unzip 的 CRLF 文本输出把 10 个坐标全判成找不到。
 REAL=~/.capy/work/unimute-verify/dist/unimute-boot-0.1.0.jar
 if [ -f "$REAL" ]; then
-    tiny=$(unzip -Z1 "$REAL" 2>/dev/null | grep -c '^net/fabricmc/tinyremapper/' || true)
-    jackson=$(unzip -Z1 "$REAL" 2>/dev/null | grep -c '^com/fasterxml/jackson/' || true)
+    cat > "$WORK/props-real.txt" <<'EOF'
+bundled=org.ow2.asm:asm:9.11.1,org.ow2.asm:asm-tree:9.11.1,com.fasterxml.jackson.core:jackson-databind:2.23.0
+EOF
+    expect_pass "real-artifact-anchors-present" "$REAL" "$WORK/props-real.txt"
+    tiny=$(entry_jar_entries_under "$REAL" "net/fabricmc/tinyremapper/")
+    jackson=$(entry_jar_entries_under "$REAL" "com/fasterxml/jackson/")
     echo "INFO  真制品 $REAL：tinyremapper 条目 $tiny，jackson 条目 $jackson"
     if [ "${tiny:-0}" -eq 0 ]; then
         echo "PASS  real-dist-missing-tinyremapper：真制品确实缺 tiny-remapper（这就是要补的那一刀）"

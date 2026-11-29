@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.unimute.convert.SourceJar;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.testsupport.ModJarBuilder;
 import java.io.ByteArrayOutputStream;
@@ -69,7 +70,10 @@ class T1TailsProductionTest {
         assertFalse(captured.out().contains("REFUSED"), captured.out());
     }
 
-    /** b1：单条目超过 16 MiB 上限——拒绝必须由生产入口打印，而不是 {@code ArtifactRefusal} 裸异常。 */
+    /**
+     * b1：单条目超过**当前**单条目上限（32 MiB）——拒绝必须由生产入口打印，而不是 {@code ArtifactRefusal} 裸异常。
+     * 配额上限是本加载器的策略值，因此归 {@code LOADER_DEFECT} 桶。
+     */
     @Test
     void oversizedEntryIsRefusedThroughTheProductionEntry(@TempDir Path directory) throws IOException {
         Path host = hostJar(directory.resolve("host"));
@@ -78,7 +82,7 @@ class T1TailsProductionTest {
             zip.putNextEntry(new ZipEntry("assets/huge.bin"));
             Random random = new Random(20261129L);
             byte[] block = new byte[64 * 1024];
-            long remaining = 20L * MEBI;
+            long remaining = 40L * MEBI;
             while (remaining > 0) {
                 random.nextBytes(block);
                 int count = (int) Math.min(block.length, remaining);
@@ -91,8 +95,8 @@ class T1TailsProductionTest {
         Captured captured = runLoaderMain(host.toString(), mod.toString());
 
         assertRefusal(captured, "ARTIFACT_ENTRY_TOO_LARGE");
-        assertTrue(captured.out().contains("tally CAPABILITY_GAP=0 LOADER_DEFECT=0 MOD_DEFECT=1"),
-                "制品级拒绝也要进四桶统计: " + captured.out());
+        assertTrue(captured.out().contains("tally CAPABILITY_GAP=0 LOADER_DEFECT=1 MOD_DEFECT=0"),
+                "配额拒绝必须落进加载器缺陷桶（CLS-027），不是制品缺陷: " + captured.out());
     }
 
     /** b2：条目路径逃逸制品根目录。 */
@@ -130,13 +134,13 @@ class T1TailsProductionTest {
         assertRefusal(captured, "ARTIFACT_COMPRESSION_RATIO_EXCEEDED");
     }
 
-    /** b6：中央目录条目数超过 5000。 */
+    /** b6：中央目录条目数超过**当前**上限 40000——超过的是本加载器限额，归加载器缺陷，码是专用条目数码。 */
     @Test
     void archiveWithTooManyEntriesIsRefusedThroughTheProductionEntry(@TempDir Path directory) throws IOException {
         Path host = hostJar(directory.resolve("host"));
         Path mod = writeJar(directory.resolve("mods"), "many-entries.jar", zip -> {
             writeFabricMetadata(zip, minimalMixinConfig());
-            for (int index = 0; index < 5000; index++) {
+            for (int index = 0; index < SourceJar.MAX_ENTRY_COUNT + 1; index++) {
                 zip.putNextEntry(new ZipEntry("entries/" + index + ".txt"));
                 zip.closeEntry();
             }
@@ -144,7 +148,7 @@ class T1TailsProductionTest {
 
         Captured captured = runLoaderMain(host.toString(), mod.toString());
 
-        assertRefusal(captured, "ARTIFACT_ARCHIVE_LIMIT_EXCEEDED");
+        assertRefusal(captured, "ARTIFACT_ENTRY_COUNT_EXCEEDED");
     }
 
     /** b5：{@code fabric.mod.json} 的根是数组——形态码，不是「缺少 schemaVersion」。 */
@@ -264,9 +268,12 @@ class T1TailsProductionTest {
         assertTrue(refusalLine(captured).contains("defaultRequire"), refusalLine(captured));
     }
 
-    /** 未捕获异常（ZIP 中央目录损坏）单独成档：退出码 3，不是 1，也不会把崩溃读成拒绝。 */
+    /**
+     * 半截 ZIP（头部是容器、中央目录不可解析）是可判定的形态：走 {@code ARTIFACT_UNREADABLE} 的正常拒绝，
+     * 退出码 {@code EXIT_REFUSED}，并且进分桶统计。exit 3 只留给真正的未捕获内部错误。
+     */
     @Test
-    void unreadableZipContainerExitsWithTheErrorCode(@TempDir Path directory) throws IOException {
+    void unreadableZipContainerIsRefusedWithTheUnreadableCode(@TempDir Path directory) throws IOException {
         Path host = hostJar(directory.resolve("host"));
         Path broken = directory.resolve("mods/broken-zip.jar");
         Files.createDirectories(broken.getParent());
@@ -278,11 +285,10 @@ class T1TailsProductionTest {
         System.arraycopy(garbage, 0, raw, header.length, garbage.length);
         Files.write(broken, raw);
 
-        Captured captured = runProcess(host.toString(), broken.toString());
+        Captured captured = runLoaderMain(host.toString(), broken.toString());
 
-        assertEquals(LoaderMain.EXIT_ERROR, captured.exitCode(), captured.err());
-        assertNotEquals(LoaderMain.EXIT_REFUSED, captured.exitCode(), "崩溃不能与拒绝共用退出码 1");
-        assertEquals("", captured.out(), "崩溃不产生判决输出");
+        assertRefusal(captured, "ARTIFACT_UNREADABLE");
+        assertTrue(refusalLine(captured).contains("ZIP 结构损坏"), refusalLine(captured));
     }
 
     /** b7b：超长理由必须截断并标注截去的字节数，单条 detail 不超过上限。 */

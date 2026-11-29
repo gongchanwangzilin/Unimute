@@ -1034,22 +1034,22 @@ public final class InjectionEngine {
                     .orElse(group.requiredMin());
             int maximum = members.stream().mapToInt(member -> member.group().orElseThrow().allowedMax()).min()
                     .orElse(group.allowedMax());
-            String failure = total < minimum
-                    ? LedgerCodes.GROUP_MIN_UNMET
-                    : total > maximum ? LedgerCodes.GROUP_MAX_EXCEEDED : "";
-            if (failure.isEmpty()) {
-                continue;
-            }
+            // 计数在区间内就没有失败——用 Optional 让「没有失败」这条分支不存在，
+            // 而不是「检查为空就 continue」（SC006：守卫分支直接退出会把缺席当正常）。
+            Optional<String> failure = total < minimum
+                    ? Optional.of(LedgerCodes.GROUP_MIN_UNMET)
+                    : total > maximum ? Optional.of(LedgerCodes.GROUP_MAX_EXCEEDED) : Optional.empty();
             for (InjectionPlan member : members) {
-                failures.add(new LedgerEntry(member.sourceRef().mixinClass(), member.sourceRef().annotation(),
+                failure.ifPresent(code -> failures.add(new LedgerEntry(member.sourceRef().mixinClass(),
+                        member.sourceRef().annotation(),
                         member.kind().name(), member.targetClass(), member.targetSelector(),
                         member.at().map(InjectionPoint::describe).orElse(""),
                         member.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
-                        Status.REFUSED, failure, Integer.toString(appliedSites.getOrDefault(member, 0)),
+                        Status.REFUSED, code, Integer.toString(appliedSites.getOrDefault(member, 0)),
                         "组 " + group.describe() + " 在 " + member.targetClass() + " 上共落成 " + total
                                 + " 处（本成员 " + appliedSites.getOrDefault(member, 0) + " 处），要求至少 "
                                 + minimum + " 处、至多 " + (maximum == Integer.MAX_VALUE ? "不限" : maximum)
-                                + " 处；上游对组计数不足是硬失败，本类这次一条都没有写入"));
+                                + " 处；上游对组计数不足是硬失败，本类这次一条都没有写入")));
             }
         }
         return failures;

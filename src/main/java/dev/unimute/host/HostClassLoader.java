@@ -137,6 +137,20 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
     static final List<String> UNSUPPORTED_SHIM_PREFIXES = List.of("org/spongepowered/asm/launch/");
 
     /**
+     * 本次启动的 Access Transformer 表（模组声明的可见性放宽）。
+     *
+     * <p>为什么是静态安装点：AT 作用的是**宿主侧原版类**，而那批类由本加载器定义——表必须在第一个
+     * 原版类被定义之前就位，而「拿到制品清单」这件事发生在装载入口（{@code LoaderMain}），
+     * 与本加载器的构造时机不同。安装一次、只读，不用构造器参数穿三层面包。
+     */
+    private static volatile AccessTransformers accessTransformers;
+
+    /** 装载入口在打开本加载器之前调用。 */
+    static void installAccessTransformers(AccessTransformers transformers) {
+        accessTransformers = transformers;
+    }
+
+    /**
      * 只存在于库 jar 的 {@code com.mojang} 前缀（内部名形态）：启动摘要里逐条报出「归宿主命名空间」的那四个。
      *
      * <p>为什么单独列出来而不是只留 {@code com/mojang/}：客户端 jar 自带 {@code com.mojang.blaze3d}、
@@ -211,6 +225,12 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         this.libraryClasses = new TreeMap<>(libraryClasses);
         this.jarPath = hostJar;
         reportHeldBridgeNames(hostJar);
+        // 装配自证：无条件打印，`files=0` 也打。没有这一行时「AT 读了 0 个文件」与「装配根本没被调用」
+        // 在日志里长得一模一样，而两者的修法完全不同（前者是数据没发出去，后者是接线漏了）。
+        System.out.println(accessTransformers == null
+                ? "access-transformers files=0 classes=0 rules=0 sources=none（本次启动没有装配 AT："
+                        + "所有 AT 声明都不会生效）"
+                : accessTransformers.summary());
     }
 
     /**
@@ -647,6 +667,18 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         Optional<byte[]> own = ownBytes(internal);
         if (own.isPresent()) {
             byte[] bytes = own.get();
+            // AT 只作用在**宿主侧原版类**上：模组自己的类不经过这里（那是「放宽原版的可见性」，
+            // 对模组类没有语义）。放在写回校验之前，校验器看到的就是最终会进 JVM 的那份字节。
+            if (accessTransformers != null && game != null && game.covers(internal)
+                    && accessTransformers.covers(internal)) {
+                byte[] widened = accessTransformers.apply(internal, bytes);
+                // 应用自证：装配打印的是「读了什么」，这一行是「真的改了字节」。一条就够——
+                // 每次启动至少一条这样的行，才能把「表装配了」和「表真的命中并改写」分开。
+                if (widened != bytes) {
+                    accessTransformers.reportApplied(internal);
+                }
+                bytes = widened;
+            }
             // 写回校验：变换字节与重映射字节都是我们自己写出来的，坏了必须在这里带码拒绝，
             // 而不是等 JVM 在链接期抛一个指不回「谁写坏了」的 VerifyError。
             if (transformed.containsKey(internal) || (game != null && game.covers(internal))) {

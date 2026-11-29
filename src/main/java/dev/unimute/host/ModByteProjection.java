@@ -395,6 +395,52 @@ final class ModByteProjection {
         return new TableFile(path, role.get(), parseTable(path, role.get()));
     }
 
+    /**
+     * AT（access transformer）要用的两张索引：官方类名 → intermediary，SRG 成员名 → intermediary。
+     *
+     * <p><b>与投影共用同一份表</b>：AT 解析不能自己再读一遍映射表——两份表在两个时刻读，就会在
+     * 「这一次用了哪张」上分叉，而这类分叉的症状是「一部分 AT 生效、一部分不生效」。
+     *
+     * <p>成员只按**名字**索引：SRG 名（{@code m_12345_}/{@code f_12345_}）全工程唯一，
+     * 而 AT 文件里的描述符是官方拼写、字节里是 intermediary 拼写，按描述符比要多一跳归一化；
+     * 名字唯一时这一跳不带来任何分辨力。
+     */
+    record SrgBridge(List<HostNameMappings> tables, Map<String, String> methodBySrgName,
+            Map<String, String> fieldBySrgName) {
+
+        /** 官方类名（内部名形态）→ intermediary；表里没有就空。 */
+        java.util.Optional<String> intermediaryClassOf(String officialInternalName) {
+            for (HostNameMappings table : tables) {
+                String mapped = table.classNameOrSame(officialInternalName);
+                if (!mapped.equals(officialInternalName)) {
+                    return java.util.Optional.of(mapped);
+                }
+            }
+            return java.util.Optional.empty();
+        }
+
+        /** SRG 方法名 → intermediary 方法名；翻不出来给空串（调用方据此留缺口）。 */
+        String methodName(String srgName) {
+            return methodBySrgName.getOrDefault(srgName, "");
+        }
+
+        /** SRG 字段名 → intermediary 字段名；同上。 */
+        String fieldName(String srgName) {
+            return fieldBySrgName.getOrDefault(srgName, "");
+        }
+    }
+
+    /** 已加载的表可用来解析 AT 时给出索引；本次启动没有表时给空（AT 会据此记缺口，不静默跳过）。 */
+    static java.util.Optional<SrgBridge> srgBridge() {
+        return loaded().projection().map(projection -> {
+            Map<String, String> methods = new java.util.LinkedHashMap<>();
+            for (Map.Entry<String, String> entry : projection.srgMethods.entrySet()) {
+                methods.putIfAbsent(entry.getKey().substring(0, entry.getKey().indexOf('|')), entry.getValue());
+            }
+            return new SrgBridge(projection.tables, methods, projection.srgFields);
+        });
+    }
+
     // ---- 名字判据 ----
 
     /** SRG 成员名（{@code m_12345_} / {@code f_12345_}）：全工程唯一，可以按名字查。 */

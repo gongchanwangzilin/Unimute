@@ -56,6 +56,8 @@ public final class IntermediaryNames {
 
     /** 整份原版 jar 的重写结果；一个进程只算一次，见 {@link #remappedGameClasses}。 */
     private volatile Map<String, byte[]> remappedGameClasses;
+    /** 建那份重写结果时用的库表签名：第二次以不同的库表进来要抛，不许静默返回旧答案。 */
+    private String remappedLibraries;
 
     private IntermediaryNames(
             HostNameMappings mappings, HostMemberNames memberNames, Path mappingsPath, Path vanillaJarPath) {
@@ -112,14 +114,20 @@ public final class IntermediaryNames {
      * @param libraries 参与层级解析的库 jar（netty、brigadier 这类父类型只在库里）
      */
     public Map<String, byte[]> remappedGameClasses(List<Path> libraries) {
-        Map<String, byte[]> cached = remappedGameClasses;
-        if (cached != null) {
-            return cached;
-        }
+        String signature = libraries.toString();
         synchronized (this) {
-            if (remappedGameClasses == null) {
-                remappedGameClasses = GameClassRemap.apply(mappingsPath, vanillaJarPath, List.copyOf(libraries));
+            if (remappedGameClasses != null) {
+                // 静默返回旧的那份是这里最贵的错：先问的人（不带库）决定全部下游，后来的人以为自己的库算进去了。
+                // 真机代价：7436 个类只重写出 4562，下游报的是「类里没有这个方法」。
+                if (!signature.equals(remappedLibraries)) {
+                    throw new IllegalStateException("整份重写已经用另一份库表建过了：第一次 " + remappedLibraries
+                            + "，这次 " + signature + "；同一个实例上「先问的人决定全部下游」不成立，"
+                            + "请让调用方用同一份库表，或换一个 IntermediaryNames 实例");
+                }
+                return remappedGameClasses;
             }
+            remappedGameClasses = GameClassRemap.apply(mappingsPath, vanillaJarPath, List.copyOf(libraries));
+            remappedLibraries = signature;
             return remappedGameClasses;
         }
     }

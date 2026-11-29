@@ -41,11 +41,6 @@ final class RemappedGameClasses {
         this.libraries = libraries;
     }
 
-    /** 预读原版 jar 的全部类字节（键为混淆内部名）；重写由 {@link IntermediaryNames} 那一份整 jar 结果供给。 */
-    static RemappedGameClasses prepare(Map<String, byte[]> officialBytes, IntermediaryNames names) {
-        return prepare(officialBytes, names, List.of());
-    }
-
     /**
      * 带库的重写视图：库里才有 netty、brigadier 这些父类型，缺了它们继承链会在库边界断掉。
      *

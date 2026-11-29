@@ -156,15 +156,20 @@ class InjectTransformTest {
     }
 
     @Test
-    void negativeOrdinalIsRefusedWithCode() {
+    void explicitMinusOneOrdinalMeansAllMatchesRatherThanARefusal() {
         byte[] host = TransformFixtures.host("run", "(Z)I", TransformFixtures.TWO_RETURNS);
 
+        // 旧断言记的是「显式 ordinal = -1 一律拒绝」。解析层现在把 -1 折成「缺席 = 全部匹配」——
+        // 这正是上游语义（`@At` 的 ordinal 默认就是 -1，含义是全部命中，不是取第一条）。
+        // 结果是：`ORDINAL_NEGATIVE_UNSUPPORTED` 此后只剩 `ordinal < -1` 可达，别把这个码当成没人产出。
         TransformResult result = InjectTransform.apply(
                 host,
                 List.of(TransformFixtures.injectPlan("run", "(Z)I", "onReturn()V", AtKind.RETURN, null, -1)),
                 handler("onReturn()V"));
 
-        assertEquals(List.of(TransformRejectionCode.ORDINAL_NEGATIVE_UNSUPPORTED), codes(result));
+        TransformResult.Transformed transformed =
+                assertInstanceOf(TransformResult.Transformed.class, result, "-1 是「全部匹配」，不是超出范围");
+        assertEquals(2, transformed.sites().size(), "两处 RETURN 都要注入，-1 不许被当成「取第一条」或「拒绝」");
     }
 
     @Test

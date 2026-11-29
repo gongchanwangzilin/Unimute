@@ -1,6 +1,7 @@
 package dev.unimute.inject.redirect;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -230,6 +231,11 @@ class RedirectTransformTest {
                         -1)),
                 handler("redirect(L" + RENDER_SYSTEM + ";)Z"));
 
-        assertEquals(List.of(TransformRejectionCode.ORDINAL_NEGATIVE_UNSUPPORTED), codes(result));
+        // 旧断言记的是「显式 ordinal = -1 一律拒绝」。解析层现在把 -1 折成「缺席 = 全部匹配」——
+        // 上游 `@At` 的 ordinal 默认就是 -1，含义是全部命中。于是 `ORDINAL_NEGATIVE_UNSUPPORTED`
+        // 此后只剩 `ordinal < -1` 可达，这一点要留住，别让该码看起来没人产出。
+        TransformResult.Transformed transformed =
+                assertInstanceOf(TransformResult.Transformed.class, result, "-1 是「全部匹配」，不是超出范围");
+        assertFalse(transformed.sites().isEmpty(), "全部匹配至少要落一处，且不许被当成拒绝");
     }
 }

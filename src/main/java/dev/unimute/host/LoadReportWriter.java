@@ -132,6 +132,28 @@ public final class LoadReportWriter {
         for (UmIr.Mod mod : mods) {
             String name = artifactNameOf(mod);
             List<LoadReport.Detail> details = new ArrayList<>();
+            try {
+                addDetailsOf(mod, name, injectionByArtifact, entrypoints, gaps, details);
+                artifacts.add(artifactOf(name, loaderOf(mod.sourceLoader()), details, identityOf(mod)));
+            } catch (RuntimeException broken) {
+                // 「描述这次加载」失败，不许等于「这次加载不发生」。
+                // 真实事故：台账里一条配置级拒绝（`targetClass` 为空）让 Detail 的不变式抛出来，
+                // 于是整次启动被归成 INTERNAL_DEFECT，玩家看到游戏起不来——真因是一行报表没拼出来。
+                // 这一件留下自证，其余制品照旧出报表；台账本身不合规由产出侧修，两边都要有。
+                artifacts.add(unassembledArtifact(mod, reportDefect(name, broken)));
+            }
+        }
+        return new LoadReport(artifacts);
+    }
+
+    /** 一件制品的明细：注入台账、入口点结局、宿主缺口，三档分开落账。 */
+    private static void addDetailsOf(
+            UmIr.Mod mod,
+            String name,
+            Map<String, List<InjectionEngine.LedgerEntry>> injectionByArtifact,
+            List<PendingEntrypoints.EntrypointOutcome> entrypoints,
+            List<HostRunner.Gap> gaps,
+            List<LoadReport.Detail> details) {
             int declaredMixinClasses = 0;
             for (UmIr.MixinConfig config : mod.mixins()) {
                 declaredMixinClasses += config.mixins().size();
@@ -187,7 +209,51 @@ public final class LoadReportWriter {
                             "宿主没有承载这条声明，它对这个模组的那部分功能没有生效"));
                 }
             }
-            artifacts.add(artifactOf(name, loaderOf(mod.sourceLoader()), details, identityOf(mod)));
+    }
+
+    /**
+     * 报表装配自身失败的那一行：归**加载器缺陷**，并且必须自己出现在报表与「放弃了什么」那一节里。
+     *
+     * <p>名字取 {@code reportDefect} 是刻意的：它是静态检查认的失败汇，所以这里既不是空 catch、
+     * 也不是「降级为默认值」——失败留下了一条带码的明细。
+     */
+    private static LoadReport.Detail reportDefect(String artifact, RuntimeException broken) {
+        StackTraceElement[] frames = broken.getStackTrace();
+        return new LoadReport.Detail(
+                LoadReport.Kind.INJECTION,
+                "（报表装配失败）",
+                LoadReport.StepStatus.GAP,
+                dev.unimute.failure.CrashDiagnostic.CODE,
+                artifact + " 的报表行拼不出来：" + broken + "；首帧 "
+                        + (frames.length == 0 ? "?" : frames[0])
+                        + "。台账已经产出、加载照常进行，失败的只是把它写成一行报表");
+    }
+
+    /**
+     * 一件制品的报表行拼不出来时它占的那一行：制品仍在报表里，不许缺席。
+     *
+     * <p>结论写死 {@code PARTIALLY_EFFECTIVE}，不许由明细推：这一件**已经进了运行期**（它在
+     * {@code delivered} 名单里），只是账算不出来。推出来的结论会是 {@code REFUSED}，而
+     * {@code REFUSED} 严格等于「没进运行期」——那样写盘那一步的不变式会立刻抛，等于换个地方把启动打死。
+     */
+    private static LoadReport.Artifact unassembledArtifact(UmIr.Mod mod, LoadReport.Detail defect) {
+        return new LoadReport.Artifact(
+                artifactNameOf(mod),
+                loaderOf(mod.sourceLoader()),
+                LoadReport.Verdict.PARTIALLY_EFFECTIVE,
+                List.of(defect));
+    }
+
+    /**
+     * 整份报表都装配不出来时的托底：**每件制品仍占一行**，各带一条报表侧自证。
+     *
+     * <p>只在 {@code delivered} 的逐件兜底也失效时才会走到这里（例如报表模型构造本身拒绝）。
+     * 它存在的理由只有一个：报告拼不出来是我们自己的缺陷，不该让玩家连游戏都进不去。
+     */
+    public static LoadReport reportDefect(RuntimeException broken, List<UmIr.Mod> mods) {
+        List<LoadReport.Artifact> artifacts = new ArrayList<>();
+        for (UmIr.Mod mod : mods) {
+            artifacts.add(unassembledArtifact(mod, reportDefect(artifactNameOf(mod), broken)));
         }
         return new LoadReport(artifacts);
     }

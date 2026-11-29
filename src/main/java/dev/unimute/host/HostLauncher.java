@@ -446,7 +446,12 @@ public final class HostLauncher {
                 // 还没走到装配完成：零制品是事实，不是缺省值——报告里一件制品都没有，正是因为一件都没装配出来。
                 return LoadReportWriter.refused(List.of(), List.of(), modJars);
             }
-            return LoadReportWriter.delivered(mods, ledger, entrypoints, gaps);
+            try {
+                return LoadReportWriter.delivered(mods, ledger, entrypoints, gaps);
+            } catch (RuntimeException broken) {
+                // 最后一道：连逐件兜底都失效时，报表仍要出来（每件一行自证），加载不许因此停下。
+                return LoadReportWriter.reportDefect(broken, mods);
+            }
         }
     }
 

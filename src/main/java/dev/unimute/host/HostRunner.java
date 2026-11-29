@@ -9,6 +9,7 @@ import dev.unimute.adapt.event.EventKind;
 import dev.unimute.adapt.event.EventScanResult;
 import dev.unimute.adapt.registry.RegistryBinder;
 import dev.unimute.adapt.registry.RegistryScanResult;
+import dev.unimute.failure.CapabilityGapCodes;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.ir.UmIr;
 import java.io.IOException;
@@ -109,7 +110,7 @@ public final class HostRunner implements AutoCloseable {
                 List<RegistryScanResult> registry,
                 List<EventScanResult> events,
                 List<ClientScanResult<ClientRegistration>> client) {
-            this(registry, events, client, RegistrySiteScanner.Scan.empty(), Source.MOD_DECLARED);
+            this(registry, events, client, RegistrySiteScanner.Scan.notScanned(), Source.MOD_DECLARED);
         }
 
         /** 真实声明带扫描面：来处是 {@link Source#MOD_DECLARED}。 */
@@ -522,6 +523,10 @@ public final class HostRunner implements AutoCloseable {
      * 落地账与静态账是两条轴：{@code pendings == landed + landingGaps}。
      */
     static RegistryBridge.Summary landNow(GameBinding binding, ClassLoader loader, Consumer<String> out) {
+        // 落地之前的注册表快照：注册读回的唯一基准。拍不成时读回落缺口、对账整段不跑（不静默当空表）。
+        List<Gap> readbackGaps = new ArrayList<>();
+        Optional<RegistryReadback.Snapshot> before =
+                RegistryReadbackWiring.snapshot(loader, readbackGaps::add);
         RegistryBridge.Result landing = RegistryBridge.land(loader);
         for (RegistryBridge.Landed landed : landing.landed()) {
             out.accept(landed.line());
@@ -529,11 +534,58 @@ public final class HostRunner implements AutoCloseable {
         for (Gap gap : landing.gaps()) {
             out.accept(gap.line());
         }
+        for (Gap gap : readbackGaps) {
+            out.accept(gap.line());
+        }
         RegistryBridge.Summary summary =
                 binding.scan().summary(landing.landed(), RegistryBridge.Landing.DONE);
         RegistryBridge.remember(summary);
         out.accept(summary.line());
+        reconcileReadback(before, loader, landing.landed(), out);
         return summary;
+    }
+
+    /**
+     * 落地之后的对账：台账（我们做到的）与读回（表里真的多了的）两个数都印出来，差异逐条带码。
+     *
+     * <p>为什么两个数都要印：只印 diff 分不出是哪一类差异，而两类归因正好相反——
+     * 台账有、读回没有是<b>静默少做</b>（我们记了却没落地），读回有、台账没有是<b>覆盖面缺口</b>
+     * （模组绕过了我们的桥，是我们的债）。归因方向反了，玩家就会以为是模组坏了。
+     */
+    private static void reconcileReadback(
+            Optional<RegistryReadback.Snapshot> before,
+            ClassLoader loader,
+            List<RegistryBridge.Landed> ledger,
+            Consumer<String> out) {
+        if (before.isEmpty()) {
+            out.accept("registry-readback skipped: 落地前的快照没能拍到，本次不拿差集说话");
+            return;
+        }
+        List<Gap> readbackGaps = new ArrayList<>();
+        Optional<RegistryReadback.Snapshot> after = RegistryReadbackWiring.snapshot(loader, readbackGaps::add);
+        for (Gap gap : readbackGaps) {
+            out.accept(gap.line());
+        }
+        if (after.isEmpty()) {
+            out.accept("registry-readback skipped: 落地后的快照没能拍到，本次不拿差集说话");
+            return;
+        }
+        RegistryReadback.Diff diff = RegistryReadback.diff(before.get(), after.get());
+        RegistryReadbackWiring.Reconciliation reconciliation =
+                RegistryReadbackWiring.reconcile(ledger, diff.added());
+        out.accept(reconciliation.line(ledger.size(), diff.added().size()));
+        for (String line : reconciliation.lines()) {
+            out.accept(line);
+        }
+        for (Gap gap : reconciliation.gaps()) {
+            out.accept(gap.line());
+        }
+        for (String replaced : diff.replaced()) {
+            out.accept("registry-readback replaced " + replaced);
+        }
+        for (String removed : diff.removed()) {
+            out.accept("registry-readback removed " + removed);
+        }
     }
 
     /**
@@ -636,6 +688,18 @@ public final class HostRunner implements AutoCloseable {
     private static SiteGaps siteGaps(String modId, RegistrySiteScanner.Scan sites) {
         List<Gap> gaps = new ArrayList<>();
         int blocked = 0;
+        if (!sites.scannedSites()) {
+            // 顶层一个类字节都没有（fabric-api 这类全在嵌套 jar 里的制品）：这不是「没有注册」，是我们
+            // 看不到它的注册面。落 NESTED_JAR_UNSUPPORTED——同一个事实在转换层也用它，语义是「内层声明
+            // 进不来」，因此不需要再登记一个新码。
+            gaps.add(RegistryBridge.gap(
+                    CapabilityGapCodes.Code.NESTED_JAR_UNSUPPORTED.code(),
+                    modId,
+                    "registry-scan",
+                    "top-level-classes",
+                    "制品顶层没有类字节（类都在嵌套 jar 里），注册面没有扫到——是我们的视野限制"));
+            return new SiteGaps(List.copyOf(gaps), 0);
+        }
         for (RegistrySiteScanner.Site site : sites.matched()) {
             Optional<String> reason = site.kind().gapReason();
             if (reason.isPresent()) {

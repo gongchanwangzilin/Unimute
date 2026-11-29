@@ -76,6 +76,11 @@ public final class RegistryBinder {
         for (String modId : mods) {
             List<RegistryCall> calls = new ArrayList<>();
             for (RegistryScanResult scan : scansByMod.get(modId)) {
+                // 没扫过的结果不许当成「扫了、里面没有」：那正是空输入给出合法结论的形态。
+                if (!scan.scanned()) {
+                    throw new IllegalStateException(
+                            "把没扫过的注册扫描结果交给了绑定: modId=" + modId);
+                }
                 for (UnmappedRegistryCall unmapped : scan.unmapped()) {
                     // 认不出的注册调用 = 我们适配面不全，不是模组声明非法：记缺口、继续加载，
                     // --strict 下由装配层把缺口当拒绝（那一条在 LoaderMain 里）。

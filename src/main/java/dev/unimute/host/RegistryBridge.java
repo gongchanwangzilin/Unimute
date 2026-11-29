@@ -318,6 +318,11 @@ public final class RegistryBridge {
         int blocked = 0;
         int unmatched = 0;
         for (RegistrySiteScanner.Scan sites : scans) {
+            // 没扫过的那一份不计入任何一个计数：它的 0 不是结论，而它缺席这件事已经按模组落了
+            // NESTED_JAR_UNSUPPORTED 缺口（一条制品的视野限制一条记录，不在这里再编一个 0）。
+            if (!sites.scannedSites()) {
+                continue;
+            }
             scanned += sites.scannedClasses();
             matched += sites.matched().size();
             unmatched += sites.unmatched().size();
@@ -559,7 +564,13 @@ public final class RegistryBridge {
     }
 
     /** 原版注册表实例清单：键（标识符）→ 注册表。键读不出来的字段不参与匹配，也不静默当成空表。 */
-    private static Map<String, Object> vanillaRegistries(ClassLoader loader) {
+    /**
+     * 内建注册表：**按注册表自己登记的键**建索引（{@code minecraft:item} 这类），而不是按字段名列表。
+     *
+     * <p>为什么包内可见：读回（{@link RegistryReadbackWiring}）要用同一份对照，否则「哪个字段是哪张表」
+     * 会在两个地方各写一遍——那种漂移今天已经出现过好几次。
+     */
+    static Map<String, Object> vanillaRegistries(ClassLoader loader) {
         Class<?> registries = load(loader, VANILLA_REGISTRIES);
         Class<?> registryType = load(loader, VANILLA_REGISTRY);
         Map<String, Object> byKey = new TreeMap<>();

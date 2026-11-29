@@ -285,21 +285,6 @@ public final class LoaderPipeline {
                 return new Stage.Refused(List.of(refused.refusal()));
             }
         }
-        // 一个制品同时带两份加载器描述符 = 两条身份同时成立：按哪一条答都会骗到其中一半的模组。
-        // 这里必须先于格式判定拒绝，因为「哪一份被代码实质化」是取舍判据，而这里要的是「不许取舍」。
-        List<String> descriptors = new ArrayList<>();
-        if (jar.has(FABRIC_METADATA)) {
-            descriptors.add(FABRIC_METADATA);
-        }
-        for (String entry : jar.entryNames()) {
-            if (entry.startsWith("META-INF/") && entry.endsWith(".mods.toml")) {
-                descriptors.add(entry);
-            }
-        }
-        descriptors.sort(Comparator.naturalOrder());
-        if (descriptors.size() > 1) {
-            return new Stage.Refused(List.of(refuseAmbiguousDescriptors(jar, descriptors)));
-        }
         // 来源格式按「描述符有没有被 jar 里的代码实质化」判，不按描述符份数判：
         // 数份数会把作者故意放的桩（journeymap 的 fabric.mod.json 只有一个 preLaunch）判成冲突。
         switch (LoaderClaims.select(jar)) {
@@ -413,17 +398,6 @@ public final class LoaderPipeline {
     }
 
     /** 两份以上加载器声明都被代码实质化、且 modId 不同：按哪一份转换都会丢掉另一份声明，不猜。 */
-    /** 两份描述符同时在场：显式拒绝，`detail` 必须点出是哪两份——玩家要能自己去删一份。 */
-    private LoadRefusal refuseAmbiguousDescriptors(SourceJar jar, List<String> descriptors) {
-        return Refusals.refuse(new FailureClassifier.Draft(
-                Refusals.MOD_METADATA_AMBIGUOUS,
-                jar.fileName(),
-                "CLS-006",
-                "同一个制品带了两份以上加载器描述符: " + String.join(" + ", descriptors)
-                        + "；两条加载器身份同时成立，按哪一条作答都会骗到另一半模组，因此拒绝加载",
-                new Attribution.SingleModArtifact(jar.fileName(), METADATA_SPEC, List.copyOf(descriptors))));
-    }
-
     /** 转换不完整：未承载声明非空即拒绝（CLS-006），`detail` 给出条数与第一条原文。 */
     private LoadRefusal refuseIncompleteConversion(UmIr.Mod mod) {
         List<UmIr.UnmappedDeclaration> unmapped = mod.unmappedDeclarations();

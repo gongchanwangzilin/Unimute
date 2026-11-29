@@ -1462,5 +1462,15 @@
     "parentCommit" : "f8b70fb2553c55ed5cf17b537cfde7dc8b37dc05",
     "changed" : [ "src/main/java/dev/unimute/contract/ClauseRegistry.java" ],
     "reason" : "新增 0 项、变更 1 项、移除 0 项——src/main/java/dev/unimute/contract/ClauseRegistry.java；依据 CLS-004：上一版 loadFromClasspath 的 if (stream == null) return 被 SC003 判为静默降级，改成 Optional.ofNullable(...).map 让分支不存在（取到就解析、取不到交回 Optional 由 loadFromRuntime 决定退到仓库根）"
+  }, {
+    "seq" : 146,
+    "version" : "1.2.173",
+    "manifestSha256" : "25f4e5c1c85b705973688630d12f0dc7f59f922412555a4a5b9fec8cd17ea249",
+    "anchorSha256" : "be4b799f3011e03d82b23334217b4b41d4d9497422cb3772a68920e579b7f247",
+    "previousEntrySha256" : "dca147b6c2ad2f404032877f7cb04ea5e1d85c20d6863316764e00a01db8ad88",
+    "commit" : "d54ffeb41960081c85b5ac78cb2ca054a9b24b2f",
+    "parentCommit" : "08db25757fab11f48ddcfc28c5454758a29bba55",
+    "changed" : [ "src/test/java/dev/unimute/boot/ui/BootFailureCauseChainTest.java", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/host/builtin/ModsButtonSelftestTriggerTest.java", "src/test/java/dev/unimute/host/builtin/ModsScreenPagingTest.java", "src/test/java/dev/unimute/host/builtin/ModsScreenSectionTest.java" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java；依据 CLS-004：两个新能力缺口码 ACCESS_TRANSFORMER_UNRESOLVED 与 ACCESS_TRANSFORMER_SOURCE_MISSING 已有产出点（AT 解析失败与自带 AT 资产缺失），现补进测试的两张静态清单：EXPECTED 与宿主侧缺口族，保证枚举与清单同步"
   } ]
 }

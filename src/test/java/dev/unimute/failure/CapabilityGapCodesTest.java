@@ -56,6 +56,8 @@ class CapabilityGapCodesTest {
             "NESTED_JAR_UNSUPPORTED",
             "LANGUAGE_ADAPTER_UNSUPPORTED",
             "ACCESS_TRANSFORMER_UNSUPPORTED",
+            "ACCESS_TRANSFORMER_UNRESOLVED",
+            "ACCESS_TRANSFORMER_SOURCE_MISSING",
             "MIXIN_DECLARATION_MISSING",
             "EVENT_LISTENER_UNRESOLVED",
             "CLIENT_HOOK_UNRESOLVED",
@@ -115,7 +117,10 @@ class CapabilityGapCodesTest {
             "MOD_CLASS_UNRESOLVED",
             "MOD_ARTIFACT_UNRESOLVED",
             "INJECTION_NO_PLAN",
-            "NESTED_LIBRARY_SKIPPED");
+            "NESTED_LIBRARY_SKIPPED",
+            // 访问转换器是宿主侧在应用：规则解析不到、随加载器发布的 AT 资产没读到，都是我们没做到。
+            "ACCESS_TRANSFORMER_UNRESOLVED",
+            "ACCESS_TRANSFORMER_SOURCE_MISSING");
 
     /** 启动阶段缺口码族：模组声明了某个生命周期阶段，而我们整段都没有。 */
     private static final Set<String> LAUNCH_SIDE_GAPS = Set.of("LAUNCH_PLUGIN_UNSUPPORTED");

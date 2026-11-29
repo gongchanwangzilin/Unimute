@@ -75,6 +75,9 @@ public final class InjectionEngine {
      */
     private static final int DEFAULT_REQUIRE = 0;
 
+    /** 两个 {@code @Overwrite} 打同一成员：后一个会把前一个的方法体换掉，两条账却都记已生效。 */
+    private static final String OVERWRITE_TARGET_ALREADY_REPLACED = "OVERWRITE_TARGET_ALREADY_REPLACED";
+
     private static final InjectionEngine SHARED = new InjectionEngine();
 
     private final ArgInjectionParser argParser = new ArgInjectionParser();
@@ -718,6 +721,18 @@ public final class InjectionEngine {
                 plan.cancellable(), plan.selector(), Optional.of(declaringInternal), plan.require(), plan.expect());
     }
 
+    /**
+     * 上游 Mixin 的应用次序：合并（含 {@code @Overwrite} 的方法体替换）在注入之前
+     * （{@code MixinApplicatorStandard.ApplicatorPass} 的 {@code MAIN} 之后才轮到 {@code INJECT_APPLY}）。
+     *
+     * <p>此前这里只按 {@code kind().name()} 排序，字母序让 {@code INJECT} 排在 {@code OVERWRITE} 前面，
+     * 于是同一方法上 A 的 {@code @Overwrite} 会把 B 已插进去的回调整块换掉，而两条账各自记 {@code APPLIED}
+     * ——不炸、静默少功能、台账全绿。这个次序是字节码正确性的一部分，不是风格。
+     */
+    private static int passRank(InjectionPlan plan) {
+        return plan.kind() == InjectionKind.OVERWRITE ? 0 : 1;
+    }
+
     /** 同一份计划换到声明者身上：目标类改成声明者，成员与注入点原样保留。 */
     private static InjectionPlan retarget(InjectionPlan plan, String declaringInternal) {
         return new InjectionPlan(plan.targetClass().equals(declaringInternal.replace('/', '.')) ? plan.targetClass()
@@ -762,7 +777,8 @@ public final class InjectionEngine {
             return new ClassTransform(null, ledger);
         }
         List<InjectionPlan> ordered = new ArrayList<>(plans);
-        ordered.sort(Comparator.comparing((InjectionPlan plan) -> plan.kind().name())
+        ordered.sort(Comparator.comparingInt((InjectionPlan plan) -> passRank(plan))
+                .thenComparing((InjectionPlan plan) -> plan.kind().name())
                 .thenComparing(InjectionPlan::targetSelector)
                 .thenComparing(InjectionPlan::handler)
                 .thenComparing(plan -> plan.at().map(InjectionPoint::describe).orElse("")));
@@ -818,6 +834,7 @@ public final class InjectionEngine {
         HandlerLookup lookup = mergedHandlers.isEmpty()
                 ? handlers
                 : new MergedHandlerLookup(handlers, mergedHandlers);
+        Set<String> replacedMembers = new TreeSet<>();
         for (InjectionPlan plan : ordered) {
             String[] mergeFailure = mergeFailures.get(plan);
             if (mergeFailure != null) {
@@ -825,6 +842,15 @@ public final class InjectionEngine {
                 continue;
             }
             if (plan.kind() == InjectionKind.OVERWRITE) {
+                if (!replacedMembers.add(plan.targetSelector())) {
+                    // 两个 @Overwrite 打同一个宿主的同一个成员：后一个会把前一个的整个方法体再换一次，
+                    // 前者的字节码静默消失而两条账都记 APPLIED。这是模组之间的冲突，按本项目口径显式拒绝，
+                    // 不做「按 priority 挑一个继续」的软化。
+                    ledger.add(refused(plan, OVERWRITE_TARGET_ALREADY_REPLACED,
+                            "宿主 " + hostInternal + "#" + plan.targetSelector() + " 的方法体已经被另一个 @Overwrite"
+                                    + " 整块替换过；这一个再替换会把前者的整个方法体换掉，而两条账都会记成已生效"));
+                    continue;
+                }
                 byte[] mixin = mixinBytes.get(plan.sourceRef().mixinClass());
                 if (mixin == null) {
                     ledger.add(refused(plan, "HANDLER_OWNER_UNAVAILABLE",

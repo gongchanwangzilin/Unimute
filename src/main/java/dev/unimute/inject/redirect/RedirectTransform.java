@@ -194,6 +194,9 @@ public final class RedirectTransform {
                     "方法 " + plan.targetSelector() + " 里没有对 " + callTarget.describe() + " 的调用"));
             return;
         }
+        if (!countsAgree(plan, sites.size(), "INVOKE " + callTarget.describe(), sink)) {
+            return;
+        }
         List<Integer> selected = selectMatches(
                 sites.size(), at.ordinal(), plan, "INVOKE " + callTarget.describe(), sink);
         for (int index : selected) {
@@ -258,6 +261,9 @@ public final class RedirectTransform {
                     "方法 " + plan.targetSelector() + " 里没有对 " + key + " 的字段访问"));
             return;
         }
+        if (!countsAgree(plan, sites.size(), "FIELD " + key, sink)) {
+            return;
+        }
         List<Integer> selected = selectMatches(
                 sites.size(), at.ordinal(), plan, "FIELD " + key, sink);
         for (int index : selected) {
@@ -316,6 +322,34 @@ public final class RedirectTransform {
             default -> throw new IllegalStateException("不是字段读写指令的 opcode=" + opcode
                     + " 被送到字段替换签名推导：说明前面的字段匹配漏了操作码收窄");
         };
+    }
+
+    /**
+     * 核对注解自带的匹配数断言：{@code require} 是下限（上游语义：不足即硬失败），
+     * {@code expect} 是作者写下的确切期望。
+     *
+     * <p>{@code require} 是硬下限，不足即失败——这是上游语义，不降级。
+     *
+     * <p>{@code expect} 按上游只是一条警告级断言，而 {@code expect = 0} 在真实制品里是「这一处允许缺席」
+     * 的写法（sodium 的 {@code WindowMixin} 就写着 expect=0 而实际匹配 1 处，上游只记一条警告）。
+     * 所以我们只在 {@code expect > 0} 且不符时拒绝：那时作者是在断言「这里确实有 N 处」，
+     * 不符就意味着我们会改写一个他没预期的形状；{@code expect = 0} 当作许可，不拒。
+     */
+    private static boolean countsAgree(
+            InjectionPlan plan, int matches, String subject, List<TransformRejection> sink) {
+        if (plan.require().isPresent() && matches < plan.require().getAsInt()) {
+            sink.add(refuse(plan, TransformRejectionCode.REDIRECT_REQUIRE_UNMET,
+                    subject + " 只匹配到 " + matches + " 处，注解要求至少 " + plan.require().getAsInt()
+                            + " 处；不足即失败是上游语义，不降级"));
+            return false;
+        }
+        if (plan.expect().isPresent() && plan.expect().getAsInt() > 0 && matches != plan.expect().getAsInt()) {
+            sink.add(refuse(plan, TransformRejectionCode.REDIRECT_EXPECT_MISMATCH,
+                    subject + " 实际匹配 " + matches + " 处，注解断言 expect=" + plan.expect().getAsInt()
+                            + "；落点与作者预期不符时不改写"));
+            return false;
+        }
+        return true;
     }
 
     /**

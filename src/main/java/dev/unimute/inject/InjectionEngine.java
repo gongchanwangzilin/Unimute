@@ -554,7 +554,7 @@ public final class InjectionEngine {
         return new InjectionPlan(plan.targetClass().equals(declaringInternal.replace('/', '.')) ? plan.targetClass()
                 : declaringInternal.replace('/', '.'), plan.targetMethod(), plan.targetDescriptor(), plan.kind(),
                 plan.handler(), plan.at(), plan.slice(), plan.sourceRef(), plan.cancellable(), plan.selector(),
-                Optional.of(declaringInternal));
+                Optional.of(declaringInternal), plan.require(), plan.expect());
     }
 
     /**

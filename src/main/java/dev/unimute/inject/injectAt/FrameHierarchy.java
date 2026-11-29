@@ -80,13 +80,24 @@ public final class FrameHierarchy {
         throw new Unresolved(first, second, "父类链与接口链都没有公共类型");
     }
 
-    /** 自身 + 父类链（不含接口），从自身往上；遇到平台类型就停，它按规范是叶子。 */
+    /**
+     * 自身 + 父类链（不含接口），从自身往上；遇到平台类型就停，它按规范是叶子。
+     *
+     * <p>停在平台类型上时补一个 {@code java/lang/Object}：平台类型的父链我们不读，但它们的祖先链按规范
+     * 一定通向 {@code Object}，而 {@code Object} 正是两条链交汇时可以交出的答案。少了这一步，
+     * 两个各自继承平台类型的类会被判成「没有公共类型」——那不是严谨，是把「我们不读平台字节」
+     * 错当成了「平台类型没有祖先」。
+     */
     private List<String> superChain(String internalName) {
         List<String> chain = new ArrayList<>();
         String current = internalName;
         while (current != null) {
             chain.add(current);
-            if ("java/lang/Object".equals(current) || (isPlatformType(current) && !table.containsKey(current))) {
+            if ("java/lang/Object".equals(current)) {
+                return chain;
+            }
+            if (isPlatformType(current) && !table.containsKey(current)) {
+                chain.add("java/lang/Object");
                 return chain;
             }
             String link = current;

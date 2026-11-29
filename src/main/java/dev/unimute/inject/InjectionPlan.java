@@ -2,6 +2,7 @@ package dev.unimute.inject;
 
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalInt;
 
 /**
  * 一条静态注入计划：往哪个宿主的哪个方法里注入、注入到哪个位置、由 Mixin 侧的哪个方法承担。
@@ -28,6 +29,8 @@ import java.util.Optional;
  *                         成员名要靠声明者类型投影，重映射后可能完全变样，混成一个字符串会让人看不出
  *                         "落点到底是哪个成员"
  * @param declaredBy       解析后这个成员真正由哪个类声明（内部名）；没走声明者收敛时为空
+ * @param require          注解的 {@code require}：匹配数少于它按上游语义是硬失败
+ * @param expect           注解的 {@code expect}：作者断言"这里应该有几处匹配"
  */
 public record InjectionPlan(
         String targetClass,
@@ -40,7 +43,9 @@ public record InjectionPlan(
         SourceRef sourceRef,
         boolean cancellable,
         String selector,
-        Optional<String> declaredBy) {
+        Optional<String> declaredBy,
+        OptionalInt require,
+        OptionalInt expect) {
 
     public InjectionPlan {
         targetClass = Texts.require(targetClass, "injectionPlan.targetClass");
@@ -51,6 +56,8 @@ public record InjectionPlan(
         Objects.requireNonNull(at, "injectionPlan.at");
         Objects.requireNonNull(slice, "injectionPlan.slice");
         Objects.requireNonNull(sourceRef, "injectionPlan.sourceRef");
+        Objects.requireNonNull(require, "injectionPlan.require");
+        Objects.requireNonNull(expect, "injectionPlan.expect");
     }
 
     /**
@@ -68,7 +75,7 @@ public record InjectionPlan(
             Optional<dev.unimute.inject.arg.Slice> slice,
             SourceRef sourceRef) {
         this(targetClass, targetMethod, targetDescriptor, kind, handler, at, slice, sourceRef, false,
-                targetMethod + targetDescriptor, Optional.empty());
+                targetMethod + targetDescriptor, Optional.empty(), OptionalInt.empty(), OptionalInt.empty());
     }
 
     /** 带 {@code cancellable} 的便捷构造：选择器仍记成 {@code name+descriptor}。 */
@@ -83,7 +90,7 @@ public record InjectionPlan(
             SourceRef sourceRef,
             boolean cancellable) {
         this(targetClass, targetMethod, targetDescriptor, kind, handler, at, slice, sourceRef, cancellable,
-                targetMethod + targetDescriptor, Optional.empty());
+                targetMethod + targetDescriptor, Optional.empty(), OptionalInt.empty(), OptionalInt.empty());
     }
 
     /** 目标成员，{@code name+descriptor}，与 {@code InjectionTargetRegistry} 的成员格式一致。 */

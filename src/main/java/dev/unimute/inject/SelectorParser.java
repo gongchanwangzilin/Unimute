@@ -3,6 +3,8 @@ package dev.unimute.inject;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -63,6 +65,18 @@ abstract class SelectorParser implements InjectionAnnotationParser {
                 : AtReader.read(context, annotationName(), annotation, atKinds, rejections);
         Optional<dev.unimute.inject.arg.Slice> slice =
                 SliceReader.read(context, annotationName(), annotation, rejections);
+        OptionalInt require = intElement(context, annotation, "require", rejections);
+        OptionalInt expect = intElement(context, annotation, "expect", rejections);
+        if (!require.isEmpty() && require.getAsInt() < 0) {
+            rejections.add(refuse(context, InjectionRejectionCode.ELEMENT_UNSUPPORTED,
+                    "require=" + require.getAsInt() + " 是负数：上游只用非负整数表示「至少要几处匹配」，负值没有定义"));
+            return new AnnotationParse(List.of(), rejections);
+        }
+        if (!expect.isEmpty() && expect.getAsInt() < 0) {
+            rejections.add(refuse(context, InjectionRejectionCode.ELEMENT_UNSUPPORTED,
+                    "expect=" + expect.getAsInt() + " 是负数：它断言「这里应该有几次匹配」，负值没有定义"));
+            return new AnnotationParse(List.of(), rejections);
+        }
         List<InjectionPlan> plans = new ArrayList<>();
         for (String selector : selectors) {
             Optional<Member> member = Member.parse(selector);
@@ -70,15 +84,15 @@ abstract class SelectorParser implements InjectionAnnotationParser {
                 Optional<String> special = specialName(selector);
                 if (special.isPresent()) {
                     if (at.isPresent()) {
-                        collectSpecial(context, special.get(), at.get(), slice, cancellable(annotation), plans,
-                                rejections);
+                        collectSpecial(context, special.get(), at.get(), slice, cancellable(annotation), require, expect,
+                                plans, rejections);
                     }
                     continue;
                 }
                 if (isBareName(selector)) {
                     if (at.isPresent()) {
-                        collectByName(context, selector.trim(), at.get(), slice, cancellable(annotation), plans,
-                                rejections);
+                        collectByName(context, selector.trim(), at.get(), slice, cancellable(annotation), require, expect,
+                                plans, rejections);
                     }
                     continue;
                 }
@@ -86,11 +100,32 @@ abstract class SelectorParser implements InjectionAnnotationParser {
                 continue;
             }
             if (at.isPresent()) {
-                collect(context, selector, member.get(), at.get(), slice, cancellable(annotation), plans,
-                        rejections);
+                collect(context, selector, member.get(), at.get(), slice, cancellable(annotation), require, expect,
+                        plans, rejections);
             }
         }
         return new AnnotationParse(plans, rejections);
+    }
+
+    /**
+     * 元素里的整数（{@code require}/{@code expect}）。
+     *
+     * <p>超出 {@code int} 的值不截断、不忽略：截断后的数字会改变判据含义，而把作者写下的断言悄悄丢掉
+     * 等于删掉他要的检查，所以记一条 {@code ELEMENT_UNSUPPORTED}。
+     */
+    private OptionalInt intElement(ParseContext context, AnnotationElements annotation, String name,
+            List<InjectionRejection> rejections) {
+        OptionalLong value = annotation.number(name);
+        if (value.isEmpty()) {
+            return OptionalInt.empty();
+        }
+        long raw = value.getAsLong();
+        if (raw > Integer.MAX_VALUE) {
+            rejections.add(refuse(context, InjectionRejectionCode.ELEMENT_UNSUPPORTED,
+                    name + "=" + raw + " 超出 int 范围，无法参与匹配数核对"));
+            return OptionalInt.empty();
+        }
+        return OptionalInt.of((int) raw);
     }
 
     /**
@@ -153,6 +188,8 @@ abstract class SelectorParser implements InjectionAnnotationParser {
             InjectionPoint at,
             Optional<dev.unimute.inject.arg.Slice> slice,
             boolean cancellable,
+            OptionalInt require,
+            OptionalInt expect,
             List<InjectionPlan> plans,
             List<InjectionRejection> rejections) {
         for (String targetClass : context.targetClasses()) {
@@ -174,7 +211,8 @@ abstract class SelectorParser implements InjectionAnnotationParser {
             }
             for (String selector : matched) {
                 Member.parse(selector).ifPresent(member ->
-                        collect(context, selector, member, at, slice, cancellable, plans, rejections));
+                        collect(context, selector, member, at, slice, cancellable, require, expect, plans,
+                                rejections));
             }
         }
     }
@@ -186,6 +224,8 @@ abstract class SelectorParser implements InjectionAnnotationParser {
             InjectionPoint at,
             Optional<dev.unimute.inject.arg.Slice> slice,
             boolean cancellable,
+            OptionalInt require,
+            OptionalInt expect,
             List<InjectionPlan> plans,
             List<InjectionRejection> rejections) {
         for (String targetClass : context.targetClasses()) {
@@ -208,7 +248,8 @@ abstract class SelectorParser implements InjectionAnnotationParser {
             for (String selector : matched) {
                 Optional<Member> member = Member.parse(selector);
                 if (member.isPresent()) {
-                    collect(context, selector, member.get(), at, slice, cancellable, plans, rejections);
+                    collect(context, selector, member.get(), at, slice, cancellable, require, expect, plans,
+                            rejections);
                 }
             }
         }
@@ -222,6 +263,8 @@ abstract class SelectorParser implements InjectionAnnotationParser {
             InjectionPoint at,
             Optional<dev.unimute.inject.arg.Slice> slice,
             boolean cancellable,
+            OptionalInt require,
+            OptionalInt expect,
             List<InjectionPlan> plans,
             List<InjectionRejection> rejections) {
         for (String targetClass : context.targetClasses()) {
@@ -237,7 +280,7 @@ abstract class SelectorParser implements InjectionAnnotationParser {
                     Optional.of(at),
                     slice,
                     new SourceRef(context.mixinClass(), "@" + annotationName(), context.handlerMember()),
-                    cancellable, selector, Optional.empty()));
+                    cancellable, selector, Optional.empty(), require, expect));
         }
     }
 

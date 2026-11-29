@@ -118,6 +118,12 @@ public enum TransformRejectionCode {
     /** 处理器描述符与被替换的调用不等价，替换后会改变栈上形状。 */
     REDIRECT_HANDLER_DESCRIPTOR_MISMATCH,
 
+    /** 注解写了 {@code require = N}，但目标方法里只匹配到更少的注入点：上游语义是硬失败，不降级。 */
+    REDIRECT_REQUIRE_UNMET,
+
+    /** 注解写了 {@code expect = N}（作者对「这里应该有几处」的断言），实测匹配数与之不符。 */
+    REDIRECT_EXPECT_MISMATCH,
+
     /**
      * {@code @Redirect} 处理器的形参比被替换指令要求的<b>多出尾部若干位</b>：那是上游 Mixin 的
      * {@code @Local} / {@code @Local(argsOnly = true)} 捕获位，不是模组把描述符写错了。

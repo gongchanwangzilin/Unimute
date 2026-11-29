@@ -553,7 +553,7 @@ public final class RegistryBridge {
                             "宿主里没有键为 " + registryId + " 的原版注册表（现有 "
                                     + registries.keySet() + "），这条注册没有落点"));
             Object identifier = vanillaIdentifier(loader, pending.namespace(), pending.path());
-            Object value = pending.factory().get();
+            Object value = factoryValue(pending, gaps);
             register.invoke(null, registry, identifier, value);
             synchronized (LOCK) {
                 landedValues.put(pending.handle(), value);
@@ -566,6 +566,50 @@ public final class RegistryBridge {
                     "原版注册入口 " + REGISTER_METHOD + " 抛了异常: " + thrown.getCause());
         } catch (IllegalAccessException denied) {
             refuseLanding(gaps, pending, LANDING_GAP_CODE, "原版注册入口不可访问: " + denied);
+        } catch (SkipLanding skipped) {
+            // 缺口已经记过（工厂自己失败），这一条不再落地。
+        } catch (LinkageError broken) {
+            refuseLanding(gaps, pending, LANDING_GAP_CODE,
+                    "落地时链接失败: " + broken.getClass().getName() + ": " + broken.getMessage());
+        } catch (RuntimeException broken) {
+            refuseLanding(gaps, pending, LANDING_GAP_CODE,
+                    "这条注册在取值或落地时抛了异常: " + broken);
+        }
+    }
+
+    /**
+     * 取一条延迟项的值：**模组自己的工厂抛异常不许穿到 {@code Main.main}**。
+     *
+     * <p>真机：ponder 的 {@code ForgePonder.lambda$static$0} 在 {@code <clinit>} 里抛
+     * {@code NoSuchMethodError}，从 {@code factory.get()} 一路冒到 {@code Main.main}，于是「一个模组的静态块失败」
+     * 被记成「加载器崩溃 {@code GAME_MAIN_THREW}」并带走了整局——这比那件制品自己失败严重得多，
+     * 而且归因是错的：失败的是模组，被记成崩溃的是我们。
+     *
+     * <p>所以这里把「取不到值」折成这条注册自己的缺口（带码、点名到声明），其余注册项继续落。
+     * 取不到时**这一条不再落地**：{@link #landOne} 收到 {@link SkipLanding} 就结束这条，
+     * 绝不用 {@code null} 去碰注册表（那会把「没落地」变成「落地了一个空对象」，两种事实分不开）。
+     */
+    private static Object factoryValue(Pending pending, List<HostRunner.Gap> gaps) {
+        try {
+            return pending.factory().get();
+        } catch (LinkageError broken) {
+            refuseLanding(gaps, pending, LANDING_GAP_CODE,
+                    "模组自己的工厂在链接期失败（" + broken.getClass().getName() + ": " + broken.getMessage()
+                            + "）；这条注册没有落地，但不再是加载器崩溃");
+            throw new SkipLanding();
+        } catch (RuntimeException broken) {
+            refuseLanding(gaps, pending, LANDING_GAP_CODE,
+                    "模组自己的工厂抛了异常（" + broken + "）；这条注册没有落地，但不再是加载器崩溃");
+            throw new SkipLanding();
+        }
+    }
+
+    /** 内部信号：「这一条已经记成缺口，别再往下落地」。不是错误码，也不出本类。 */
+    private static final class SkipLanding extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        SkipLanding() {
+            super("已记缺口，跳过落地", null, false, false);
         }
     }
 

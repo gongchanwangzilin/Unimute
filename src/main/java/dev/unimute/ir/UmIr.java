@@ -325,6 +325,11 @@ public final class UmIr {
      *             取生效值用 {@link #effectivePriority(UmIr.MixinConfig)}：类级 &gt; 配置 {@code mixinPriority}
      *             &gt; {@link MixinConfig#DEFAULT_PRIORITY}。负数一律拒绝（上游用 -1 表示「用默认值」，
      *             那是读注解的人该折掉的，到了 IR 说明填错了）。
+     * @param finalMembers {@code @Final} 标注的目标成员（与 {@code shadowMembers} 同一种写法 name+descriptor），
+     *             按字典序去重。它不是「类级优先级」的另一个值，而是**方法级**的一维：
+     *             上游 {@code Final.java:49-55} 的效果等于「本 mixin 对那个成员的有效优先级为
+     *             {@link #FINAL_PRIORITY}」——只对那个成员生效，不改变本类对别的成员的次序。
+     *             所以查询走 {@link #effectivePriority(UmIr.MixinConfig, String)}，参数里必须带目标成员。
      */
     public record MixinClass(
             String className,
@@ -334,7 +339,15 @@ public final class UmIr {
             Origin origin,
             boolean optional,
             List<String> shadowMembers,
+            List<String> finalMembers,
             OptionalInt priority) {
+
+        /**
+         * {@code @Final} 在优先级上的等效值：上游用「比任何声明值都大」表达「这个成员由我定」。
+         *
+         * <p>{@code Integer.MAX_VALUE} 不是随便挑的数——上游拿它当哨兵，任何 {@code priority = N} 都压不过它。
+         */
+        public static final int FINAL_PRIORITY = Integer.MAX_VALUE;
         public MixinClass {
             requireText(className, "mixinClass.className");
             requireText(classEntry, "mixinClass.classEntry");
@@ -343,6 +356,8 @@ public final class UmIr {
             Objects.requireNonNull(origin, "mixinClass.origin");
             shadowMembers =
                     sortedKeys(Objects.requireNonNull(shadowMembers, "mixinClass.shadowMembers"), "mixinClass.shadowMembers");
+            finalMembers =
+                    sortedKeys(Objects.requireNonNull(finalMembers, "mixinClass.finalMembers"), "mixinClass.finalMembers");
             Objects.requireNonNull(priority, "mixinClass.priority");
             if (priority.isPresent() && priority.getAsInt() < 0) {
                 throw new IllegalArgumentException(
@@ -352,13 +367,33 @@ public final class UmIr {
         }
 
         /**
-         * 本类在某个配置下的生效优先级：类级注解 &gt; 配置 {@code mixinPriority} &gt; 上游缺省。
+         * 本类对<b>某个目标成员</b>的生效优先级——注入层与预检的唯一取值点，不许各处各写一遍。
          *
-         * <p>注入层与预检拿这个值判「谁先应用」与「同落点冲突谁赢」，不许各处自己写一遍三段式——
-         * 三段顺序写错的方向是静默的：错的顺序照样能跑，只是抢占结果与上游相反。
+         * <p>两个来源、两个作用域，顺序是上游定的：
+         *
+         * <ol>
+         *   <li>{@code @Final} 标了这个成员 → {@link #FINAL_PRIORITY}（方法级，凌驾一切；{@code Final.java:49-55}）；</li>
+         *   <li>本类声明了 {@code @Mixin(priority = N)} → {@code N}（类级，缺省 1000；{@code Mixin.java:96}）；</li>
+         *   <li>都没有 → 配置的 {@code mixinPriority}。</li>
+         * </ol>
+         *
+         * <p>为什么必须带成员参数：{@code @Final} 只对「我已经注入到那个方法」生效，不带成员就会把方法级的事实
+         * 当成类级的事实，于是同一个类在别的成员上也被判成最高优先级——抢占结果与上游相反，而且没有任何报错。
+         *
+         * @param config       本类所属配置（提供 {@code mixinPriority}）
+         * @param targetMember 目标成员，写法与 {@code shadowMembers}／{@code finalMembers} 相同（name+descriptor）
          */
-        public int effectivePriority(MixinConfig config) {
+        public int effectivePriority(MixinConfig config, String targetMember) {
             Objects.requireNonNull(config, "config");
+            requireText(targetMember, "mixinClass.targetMember");
+            if (finalMembers.contains(targetMember)) {
+                return FINAL_PRIORITY;
+            }
+            return classPriority(config);
+        }
+
+        /** 不含方法级那一维的类级生效优先级：类级注解 &gt; 配置 {@code mixinPriority}。 */
+        private int classPriority(MixinConfig config) {
             return priority.isPresent() ? priority.getAsInt() : config.mixinPriority();
         }
 
@@ -377,7 +412,16 @@ public final class UmIr {
                 Origin origin,
                 boolean optional,
                 List<String> shadowMembers) {
-            this(className, classEntry, side, injectionTargets, origin, optional, shadowMembers, OptionalInt.empty());
+            this(
+                    className,
+                    classEntry,
+                    side,
+                    injectionTargets,
+                    origin,
+                    optional,
+                    shadowMembers,
+                    List.of(),
+                    OptionalInt.empty());
         }
 
         /** 不带 {@code @Pseudo} 标记与 {@code @Shadow} 声明的便捷构造。 */
@@ -387,12 +431,30 @@ public final class UmIr {
                 Side side,
                 List<InjectionTarget> injectionTargets,
                 Origin origin) {
-            this(className, classEntry, side, injectionTargets, origin, false, List.of(), OptionalInt.empty());
+            this(
+                    className,
+                    classEntry,
+                    side,
+                    injectionTargets,
+                    origin,
+                    false,
+                    List.of(),
+                    List.of(),
+                    OptionalInt.empty());
         }
 
         /** 不带类级侧别声明的便捷构造：等价于 {@code side=BOTH}。 */
         public MixinClass(String className, String classEntry, List<InjectionTarget> injectionTargets, Origin origin) {
-            this(className, classEntry, Side.BOTH, injectionTargets, origin, false, List.of(), OptionalInt.empty());
+            this(
+                    className,
+                    classEntry,
+                    Side.BOTH,
+                    injectionTargets,
+                    origin,
+                    false,
+                    List.of(),
+                    List.of(),
+                    OptionalInt.empty());
         }
     }
 

@@ -34,19 +34,20 @@ class MixinClassPriorityTest {
     void declaredPriorityBeatsTheConfigDefault() {
         MixinClass mixin = new MixinClass(
                 "a.b.Mixin", "a/b/Mixin.class", Side.BOTH, List.of(), ORIGIN, false, List.of(),
-                OptionalInt.of(2000));
+                List.of(), OptionalInt.of(2000));
 
-        assertEquals(2000, mixin.effectivePriority(config(1000)), "类级注解比配置 mixinPriority 更具体");
-        assertEquals(2000, mixin.effectivePriority(config(1500)));
+        assertEquals(
+                2000, mixin.effectivePriority(config(1000), "method_1()V"), "类级注解比配置 mixinPriority 更具体");
+        assertEquals(2000, mixin.effectivePriority(config(1500), "method_1()V"));
     }
 
     @Test
     void absentPriorityFallsBackToConfigMixinPriority() {
         MixinClass mixin = new MixinClass(
                 "a.b.Mixin", "a/b/Mixin.class", Side.BOTH, List.of(), ORIGIN, false, List.of(),
-                OptionalInt.empty());
+                List.of(), OptionalInt.empty());
 
-        assertEquals(1500, mixin.effectivePriority(config(1500)));
+        assertEquals(1500, mixin.effectivePriority(config(1500), "method_1()V"));
     }
 
     @Test
@@ -54,7 +55,7 @@ class MixinClassPriorityTest {
         MixinClass mixin = new MixinClass("a.b.Mixin", "a/b/Mixin.class", List.of(), ORIGIN);
         MixinConfig bare = new MixinConfig("a.json", "a.json", "pkg", true, List.of(), List.of(), ORIGIN);
 
-        assertEquals(MixinConfig.DEFAULT_PRIORITY, mixin.effectivePriority(bare));
+        assertEquals(MixinConfig.DEFAULT_PRIORITY, mixin.effectivePriority(bare, "method_1()V"));
     }
 
     @Test
@@ -73,7 +74,39 @@ class MixinClassPriorityTest {
                 IllegalArgumentException.class,
                 () -> new MixinClass(
                         "a.b.Mixin", "a/b/Mixin.class", Side.BOTH, List.of(), ORIGIN, false, List.of(),
-                        OptionalInt.of(-1)));
+                        List.of(), OptionalInt.of(-1)));
         assertTrue(thrown.getMessage().contains("priority"), thrown.getMessage());
+    }
+
+    @Test
+    void finalMemberOutranksAnyDeclaredPriorityForThatMemberOnly() {
+        MixinClass mixin = new MixinClass(
+                "a.b.Mixin",
+                "a/b/Mixin.class",
+                Side.BOTH,
+                List.of(),
+                ORIGIN,
+                false,
+                List.of("method_1()V"),
+                List.of("method_1()V"),
+                OptionalInt.of(2000));
+
+        assertEquals(
+                MixinClass.FINAL_PRIORITY,
+                mixin.effectivePriority(config(1500), "method_1()V"),
+                "@Final 是方法级的那一维：那个成员上它压过任何声明值（Final.java:49-55）");
+        assertEquals(
+                2000,
+                mixin.effectivePriority(config(1500), "method_2()V"),
+                "@Final 只对标的那个成员生效，不许把整类抬成最高优先级");
+    }
+
+    @Test
+    void noFinalMemberMeansTheClassLevelValueIsUsed() {
+        MixinClass mixin = new MixinClass(
+                "a.b.Mixin", "a/b/Mixin.class", List.of(), ORIGIN);
+
+        assertEquals(1000, mixin.effectivePriority(config(1000), "method_1()V"));
+        assertTrue(mixin.finalMembers().isEmpty(), "没写 @Final 就是没有声明");
     }
 }

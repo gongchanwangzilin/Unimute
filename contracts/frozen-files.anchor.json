@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "1ecc86595097557cb0270db8ea64bc4d5cb8e9996892523c8417d188661ff7f2",
+  "sha256" : "e9f983cbdda0d9c7d56d4eface6d0bea137179d8941558f09722632493a58099",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "契约冻结重算：新增 1 项、变更 1 项、移除 0 项——新增 src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java，src/main/java/dev/unimute/contract/ContractFreezer.java 的链校验改为按 historyRewrite 边界分段，涉及 CLS-006",
-  "chainVersion" : "1.2.92"
+  "lastChangeReason" : "契约冻结重算：新增 1 项、变更 2 项、移除 0 项——新增 src/test/java/dev/unimute/contract/Clause006CompletenessTest.java，变更 contracts/clauses.json 的 CLS-006 执行器与 schema/umir-v1.schema.json 的 requiredCount 语义，涉及 CLS-006",
+  "chainVersion" : "1.2.93"
 }

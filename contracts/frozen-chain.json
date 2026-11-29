@@ -656,5 +656,15 @@
     "parentCommit" : "693b59d984b3d0c22b70fce5218fb338e9681743",
     "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java", "src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java" ],
     "reason" : "契约冻结重算：新增 1 项、变更 1 项、移除 0 项——新增 src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java，src/main/java/dev/unimute/contract/ContractFreezer.java 的链校验改为按 historyRewrite 边界分段，涉及 CLS-006"
+  }, {
+    "seq" : 66,
+    "version" : "1.2.93",
+    "manifestSha256" : "e9f983cbdda0d9c7d56d4eface6d0bea137179d8941558f09722632493a58099",
+    "anchorSha256" : "a0edd8367e6bb4f6190546f809a4e7975cad616ddc740b76228e7624808d8422",
+    "previousEntrySha256" : "72574877c04f10c5a2103e31bc29ad1e1d845331fb3b3348528c34dba8e59fb7",
+    "commit" : "955a36f5615677a365d8cd5d2763e2f3cab0c400",
+    "parentCommit" : "b60a1505fdb399fe6f544608fdbe91d847484e63",
+    "changed" : [ "contracts/clauses.json", "schema/umir-v1.schema.json", "src/test/java/dev/unimute/contract/Clause006CompletenessTest.java" ],
+    "reason" : "契约冻结重算：新增 1 项、变更 2 项、移除 0 项——新增 src/test/java/dev/unimute/contract/Clause006CompletenessTest.java，变更 contracts/clauses.json 的 CLS-006 执行器与 schema/umir-v1.schema.json 的 requiredCount 语义，涉及 CLS-006"
   } ]
 }

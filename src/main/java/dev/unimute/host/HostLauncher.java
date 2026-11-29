@@ -306,17 +306,21 @@ public final class HostLauncher {
         // 落地挂在这里而不是 launch 末尾：入口点刚跑完、引导已过，正是延迟项能落进原版注册表的那一格。
         java.util.concurrent.atomic.AtomicReference<RegistryBridge.Summary> registry =
                 new java.util.concurrent.atomic.AtomicReference<>(binding.survey());
-        // 报告对象先取出来（此时已求值并缓存）：落地那一步要再落一份，而它发生在注入钩子内部，
-        // 那里抛受检异常等于把玩家的初始化打断。
-        LoadReport armedReport = resolvedReport();
-        reportAbandoned(armedReport, out);
+        // **报表在入口点跑完之后才第一次求值**：入口点那一维的结局是那时候才有的。
+        // 先前这里提前求值并缓存（LoadReportHandle 只求值一次），于是真启动的 unimute-report.json 里
+        // kind 只有 ARTIFACT、没有 ENTRYPOINT——模型里有、单测里有，唯独运行路径上没有。
         Set<String> armedModIds = Set.copyOf(planned.modIds());
         RegistryBridge.armAfterEntrypoints(() -> {
             RegistryBridge.Summary landed = HostRunner.landNow(binding, loader, out);
             registry.set(landed);
-            // 落地之后再落一份 phase=loaded：落地之前的快照必然 registered=0，
-            // 没有这一份，「落地到底发生没发生」在文件里与日志里都没有证据。
-            writeReport(gameArgs, armedReport, armedModIds, out, LoadReportWriter.Phase.LOADED, landed);
+            // 落盘这一步跑在注入钩子里：这里抛受检异常等于把玩家的初始化打断，所以报告取不到时
+            // 只带码留一行、游戏继续（报告缺席是债，不是停机的理由）。
+            optionalReport(out).ifPresent(armedReport -> {
+                // 落地之后再落一份 phase=loaded：落地之前的快照必然 registered=0，
+                // 没有这一份，「落地到底发生没发生」在文件里与日志里都没有证据。
+                writeReport(gameArgs, armedReport, armedModIds, out, LoadReportWriter.Phase.LOADED, landed);
+                reportAbandoned(armedReport, out);
+            });
         });
         RegistryBridge.Summary survey = announceRegistrySurvey(binding, out);
         GameCrashReport.Context crashContext = new GameCrashReport.Context(
@@ -517,6 +521,21 @@ public final class HostLauncher {
         }
     }
 
+    /** 报告可用时取出来；取不到带码留一行就返回空——这一步在注入钩子里，不许抛。 */
+    private static java.util.Optional<LoadReport> optionalReport(Consumer<String> out) {
+        try {
+            return java.util.Optional.of(resolvedReport());
+        } catch (LaunchRefused unavailable) {
+            refuseReportSkipped(unavailable, out);
+            return java.util.Optional.empty();
+        }
+    }
+
+    /** 「这次没有报表」的唯一出口：码与人话一起打，不抛。 */
+    private static void refuseReportSkipped(LaunchRefused unavailable, Consumer<String> out) {
+        out.accept("report-write skipped code=" + unavailable.code() + " reason=" + unavailable.getMessage());
+    }
+
     /** 落盘要的那份对象：来源没登记就带码拒绝，绝不在这里另算一份。 */
     private static LoadReport resolvedReport() throws LaunchRefused {
         return LoadReportHandle.current()
@@ -650,6 +669,13 @@ public final class HostLauncher {
      * 于是「本次加载我们放弃了什么」这一屏在真实启动里从没出现过——台账算出 1887 条缺口也没人看得见。
      */
     static void reportAbandoned(LoadReport report, Consumer<String> out) {
+        for (LoadReport.Artifact artifact : report.artifacts()) {
+            long gaps = artifact.details().stream()
+                    .filter(detail -> detail.kind() == LoadReport.Kind.GAP)
+                    .count();
+            out.accept("artifact mod=" + artifact.name() + " gaps=" + gaps
+                    + " verdict=" + artifact.verdict());
+        }
         List<String> lines = report.abandonedLines();
         out.accept("abandoned-section artifacts=" + report.artifacts().size() + " lines=" + lines.size());
         for (String line : lines) {

@@ -40,6 +40,18 @@ public final class Refusals {
      */
     public static final String ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED = "ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED";
 
+    /**
+     * 制品 jar 打不开（zip 结构坏、中央目录损坏、截断包）：**这是制品的形态，不是我们的缺口**。
+     *
+     * <p>归 {@code MOD_DEFECT}：威胁模型第一条要求这种情况「显式拒绝 + 有码 + 不崩溃」。两条歧路都被否过——
+     * 吞掉它按降级继续跑（等于把一件根本读不了的制品当成「零声明」放行），或者让它抛
+     * （JVM 未捕获异常会让退出码与 {@code EXIT_REFUSED} 撞在一起，把「模组坏了」记成「我们崩了」）。
+     *
+     * <p>detail 必须写制品名 + **打不开的原因原文首行**（{@code ZipException: invalid CEN header} 这类），
+     * 只写「IOException」不算证据：玩家要能据此判断是不是下载坏了。
+     */
+    public static final String MOD_ARCHIVE_UNREADABLE = "MOD_ARCHIVE_UNREADABLE";
+
     /** 注入点 / slice 端点用了我们不解释的 {@code @At} 形态（{@code @At("STORE")} 这类）。 */
     public static final String MIXIN_SLICE_UNSUPPORTED = "MIXIN_SLICE_UNSUPPORTED";
 

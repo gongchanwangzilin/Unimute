@@ -178,6 +178,9 @@ public final class LoaderMain {
     /** 显式开启真执行的开关：默认路径的判决输出与退出码保持逐字节不变。 */
     static final String EXECUTE_FLAG = "--run";
 
+    /** 加载器自身的版本：模组列表第一行显示它，与 {@link ModList#LOADER_ID} 一起构成「加载器也是一个模组」。 */
+    static final String LOADER_VERSION = "0.1.0";
+
     /**
      * 放行之后真的跑一遍：装载模组类 → 入口点 → 注册/事件/钩子，并把没承载的声明逐条打出来。
      *
@@ -230,6 +233,14 @@ public final class LoaderMain {
             out.println(gap.line());
         }
         out.println(report.degradedSummary());
+        List<LoadRefusal> refusalList = outcome instanceof HostRunner.Outcome.Refused refused
+                ? refused.failures()
+                : List.of();
+        List<ModList.Entry> entries = ModList.of(LOADER_VERSION, mods, report, refusalList);
+        for (int index = 0; index < entries.size(); index++) {
+            out.println(entries.get(index).line(index + 1));
+        }
+        out.println(ModList.summary(entries));
         if (outcome instanceof HostRunner.Outcome.Refused refused) {
             out.println("RUN-REFUSED");
             for (LoadRefusal refusal : refused.failures()) {

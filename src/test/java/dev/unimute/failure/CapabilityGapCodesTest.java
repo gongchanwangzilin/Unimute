@@ -79,6 +79,8 @@ class CapabilityGapCodesTest {
             "SELECTOR_DESCRIPTOR_UNDECLARED_AT_KIND",
             "INJECT_PLAN_UNRESOLVED_AT_ARBITRATION",
             "INJECT_TARGET_AMBIGUOUS",
+            "MOD_ARTIFACT_UNRESOLVED",
+            "INJECTION_NO_PLAN",
             "CLAUSE_REGISTRY_UNAVAILABLE",
             "MOD_IDENTITY_UNKNOWN",
             "UI_BRAND_TITLE_FAILED",
@@ -103,7 +105,9 @@ class CapabilityGapCodesTest {
             "REGISTRY_UNMAPPED",
             "EVENT_UNMAPPED",
             "CLIENT_UNMAPPED",
-            "MOD_CLASS_UNRESOLVED");
+            "MOD_CLASS_UNRESOLVED",
+            "MOD_ARTIFACT_UNRESOLVED",
+            "INJECTION_NO_PLAN");
 
     /** 启动阶段缺口码族：模组声明了某个生命周期阶段，而我们整段都没有。 */
     private static final Set<String> LAUNCH_SIDE_GAPS = Set.of("LAUNCH_PLUGIN_UNSUPPORTED");

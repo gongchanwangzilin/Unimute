@@ -341,7 +341,22 @@ public final class CapabilityGapCodes {
          * （{@code MIXIN_TARGET_FIRST_CANDIDATE_CHOSEN}，列全候选），那条**不产缺口、可以干净 PASS**。
          * 本码只收那条规则覆盖不到的残渣。
          */
-        INJECT_TARGET_AMBIGUOUS;
+        INJECT_TARGET_AMBIGUOUS,
+        /**
+         * 制品的可读源解析不到：顶层 jar 不在、或嵌套层（JiJ）读不出来。
+         *
+         * <p>归我方债，**不拒启动**：制品里那些声明我们已经转换完了，唯独注入源拿不到对应字节；
+         * 整件拒绝会把「我们不能注入」记成「这个模组不能装」。detail 必须点名模组 id 与那个复合名
+         * （{@code outer.jar!/inner.jar}），否则读日志的人分不清是哪个嵌套层丢了。
+         */
+        MOD_ARTIFACT_UNRESOLVED,
+        /**
+         * 一个注入源一条计划都没生成：既没有 {@code APPLIED} 也没有 {@code REFUSED}。
+         *
+         * <p>这是最容易从日志里消失的形态——它不失败、也不成功，只是没有出现。归我方债：源文件在、
+         * 我们却什么都没读出来，说明扫描那一段没跑到。产出点：注入汇总。
+         */
+        INJECTION_NO_PLAN;
 
         /** 稳定的失败码文本，与枚举名一致。 */
         public String code() {
@@ -405,6 +420,8 @@ public final class CapabilityGapCodes {
             Code.SELECTOR_DESCRIPTOR_UNDECLARED_AT_KIND.code(),
             Code.INJECT_PLAN_UNRESOLVED_AT_ARBITRATION.code(),
             Code.INJECT_TARGET_AMBIGUOUS.code(),
+            Code.MOD_ARTIFACT_UNRESOLVED.code(),
+            Code.INJECTION_NO_PLAN.code(),
             // 枚举里有、按判据不算我方债的码也登记在这里：登记表要与枚举一一对应（稳定性检查不变），
             // 是不是缺口由 NOT_A_CAPABILITY_GAP 排除。这样「存在」与「算不算债」是两个可分别核对的事实。
             Code.MIXIN_TARGET_MEMBER_MALFORMED.code(),

@@ -56,7 +56,8 @@ public final class FabricModIndex {
     public static void install(List<UmIr.Mod> mods, Map<String, Path> jarsByFileName, Path runningGameDir) {
         Map<String, ModContainer> containers = new LinkedHashMap<>();
         for (UmIr.Mod mod : mods) {
-            containers.put(mod.mod().id(), new Container(mod, jarsByFileName.get(mod.artifact().fileName())));
+            containers.put(mod.mod().id(), new Container(mod,
+                    ArtifactSources.outerPath(jarsByFileName, mod.artifact().fileName()).orElse(null)));
         }
         synchronized (LOCK) {
             current = Map.copyOf(containers);

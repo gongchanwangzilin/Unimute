@@ -130,7 +130,9 @@ class ReportWriteInvariantTest {
         LoadReport report = LoadReportWriter.delivered(
                 List.of(sodium),
                 List.of(applied),
-                Map.of("sodium", List.of("com.example.SodiumMixin#onTick()V")),
+                List.of(new PendingEntrypoints.EntrypointOutcome("sodium", "INIT",
+                        "com.example.SodiumMixin#onTick()V",
+                        PendingEntrypoints.EntrypointOutcome.State.RAN, null)),
                 List.of());
 
         LoadReport.Artifact artifact = report.artifacts().get(0);

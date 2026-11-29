@@ -95,6 +95,9 @@ public final class InjectionWiring {
         }
     }
 
+    /** 制品名解析不到可读源（顶层 jar 不在、或嵌套层读不出来）：我们的债，记缺口不拒启动。 */
+    static final String ARTIFACT_UNRESOLVED = "MOD_ARTIFACT_UNRESOLVED";
+
     /** 注入源一条计划都没生成：它既没 APPLIED 也没 REFUSED，最容易从日志里消失。 */
     static final String NO_PLAN = "INJECTION_NO_PLAN";
 
@@ -184,13 +187,20 @@ public final class InjectionWiring {
         }
         List<HostRunner.Gap> gaps = new ArrayList<>();
         for (UmIr.Mod mod : mods) {
-            Path jar = jarsByFileName.get(mod.artifact().fileName());
-            if (jar == null) {
-                throw new IllegalStateException("UMIR 声明的制品没有对应的 jar 路径: " + mod.artifact().fileName());
+            java.util.Optional<ArtifactSources.Source> artifact =
+                    ArtifactSources.resolve(jarsByFileName, mod.artifact().fileName());
+            if (artifact.isEmpty()) {
+                // 查不到制品 = 我们的债：记缺口、跳过这件的注入，其余继续。
+                // 不许招裸 IllegalStateException——那会把「我们没实现嵌套读取」记成「加载器自身缺陷」并拒掉整次启动。
+                gaps.add(new HostRunner.Gap(
+                        ARTIFACT_UNRESOLVED,
+                        mod.mod().id(),
+                        mod.artifact().fileName()));
+                continue;
             }
             for (UmIr.MixinConfig config : mod.mixins()) {
                 for (UmIr.MixinClass mixin : config.mixins()) {
-                    byte[] bytes = read(jar, mixin.classEntry());
+                    byte[] bytes = artifact.get().bytesOf(mixin.classEntry()).orElse(null);
                     if (bytes == null) {
                         gaps.add(new HostRunner.Gap(
                                 "MIXIN_CLASS_BYTES_ABSENT",
@@ -265,25 +275,6 @@ public final class InjectionWiring {
                         "宿主自有注入源不在类路径上: " + resource + "（构建缺文件，不是模组的问题）");
             }
             return in.readAllBytes();
-        }
-    }
-
-    /** 从制品里读一个类条目的字节；条目不存在时返回 {@code null}（由调用方记缺口，不抛裸异常）。 */
-    @dev.unimute.check.ExplicitAbstain(
-            clause = "CLS-004",
-            reason = "制品里没有这个条目是合法形态：调用方按「该类没有原始字节可注入」处理，"
-                    + "并在账本里把这类情形单独计数（entry 为 null 不会变成「注入成功」）")
-    private static byte[] read(Path jar, String classEntry) throws IOException {
-        try (ZipFile zip = new ZipFile(jar.toFile())) {
-            ZipEntry entry = zip.getEntry(classEntry);
-            if (entry == null) {
-                return null;
-            }
-            try (InputStream input = zip.getInputStream(entry)) {
-                ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-                input.transferTo(buffer);
-                return buffer.toByteArray();
-            }
         }
     }
 }

@@ -1006,5 +1006,15 @@
     "parentCommit" : "8393dc6e271de1fd8d67f014ff3fbb7f020bf979",
     "changed" : [ "src/test/java/dev/unimute/preflight/host/FieldSelectorResolutionTest.java", "src/test/java/dev/unimute/preflight/host/HostIndexAccessFidelityTest.java" ],
     "reason" : "round19 集成：登记 L3 f87c3395 带入的 src/test/java/dev/unimute/preflight/host/FieldSelectorResolutionTest.java 与 src/test/java/dev/unimute/preflight/host/HostIndexAccessFidelityTest.java，新增 2 变更 0 移除 0，涉及 CLS-012"
+  }, {
+    "seq" : 101,
+    "version" : "1.2.128",
+    "manifestSha256" : "0bb57ba791abe51e1926cd9e8bd6d5d51aa944a244841446ac50567a63a3e788",
+    "anchorSha256" : "af8e4e6c373a48c32b9e42605e28f775bf647906964f1c5d439ddb9f6ed2f044",
+    "previousEntrySha256" : "ae615a5302c4bbfa5d6caf363f7d0c9055bbd33a635799899a4e98b9ac3c520a",
+    "commit" : "2b1ad55051d07689617e64377aeb6d6a16f9608e",
+    "parentCommit" : "0e4372c3033b7e615f07917a2a349000b8f9ff33",
+    "changed" : [ "src/test/java/dev/unimute/convert/GapLedgerBucketBalanceTest.java", "src/test/java/dev/unimute/convert/InjectionSelectorAbsentTest.java", "src/test/java/dev/unimute/convert/NestedJarDeclarationTest.java", "src/test/java/dev/unimute/convert/forge/ForgeTopLevelScalarTest.java", "src/test/java/dev/unimute/host/EntrypointLedgerExitTest.java", "src/test/java/dev/unimute/host/RegistryCallRedirectTest.java", "src/test/java/dev/unimute/inject/redirect/RedirectNonZeroMatchDumpTest.java", "src/test/java/dev/unimute/preflight/host/HostMemberNamesTest.java" ],
+    "reason" : "round19 集成收尾：登记 L3/L5/L2/L4/L6 各支带入的 src/test 用例，含 src/test/java/dev/unimute/preflight/host/HostMemberNamesTest.java 与 src/test/java/dev/unimute/inject/redirect/RedirectNonZeroMatchDumpTest.java 等 8 个，新增 8 变更 0 移除 0，涉及 CLS-012"
   } ]
 }

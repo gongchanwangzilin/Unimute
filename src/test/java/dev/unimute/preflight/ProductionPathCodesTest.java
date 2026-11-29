@@ -94,13 +94,11 @@ class ProductionPathCodesTest {
             assertEquals(0, tally.count(RefusalTally.Bucket.MOD_DEFECT), selector);
             assertEquals(1, tally.total(), selector);
         }
-        // (I)V 这类「没方法名」的文本按判据该记模组的事，但它与 L2 借用的 named-without-refmap
-        // 共用一个码（convert/GapLedger:193），所以眼下仍落能力缺口桶。这条断言的形状跟着码走，
-        // 等 L2 把那处映射改到 MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN、MALFORMED 移出缺口表，
-        // 这里才改成 MOD_DEFECT——先改断言会让「我们的债」在报表上变成「模组写错」。
+        // (I)V 没有方法名：文本本身不成形，是模组写坏了。MALFORMED 已移出缺口表
+        // （L2 的 named-without-refmap 已改用专用码），所以它现在落在模组缺陷桶。
         RefusalTally malformed = refused(directory, "(I)V").tally();
-        assertEquals(1, malformed.count(RefusalTally.Bucket.CAPABILITY_GAP), "(I)V 眼下仍走缺口桶，理由见上");
-        assertEquals(0, malformed.count(RefusalTally.Bucket.MOD_DEFECT), "(I)V 眼下仍走缺口桶，理由见上");
+        assertEquals(0, malformed.count(RefusalTally.Bucket.CAPABILITY_GAP), "(I)V 是模组写坏的选择器");
+        assertEquals(1, malformed.count(RefusalTally.Bucket.MOD_DEFECT), "(I)V 是模组写坏的选择器");
         assertEquals(1, malformed.total());
     }
 

@@ -317,6 +317,12 @@ public final class NeoForgeConverter {
                         List.of(MODS_TOML + "#loaderVersion"),
                         METADATA_SPEC);
             }
+            if (verdict instanceof TargetVersion.Undeclared undeclared) {
+                unmapped.add(new UmIr.UnmappedDeclaration(
+                        "mc-version-undeclared",
+                        MODS_TOML + "#minecraftVersion",
+                        undeclared.detail()));
+            }
         }
 
         private void refuseOnIssues() {

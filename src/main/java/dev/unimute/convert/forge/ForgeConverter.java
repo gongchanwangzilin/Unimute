@@ -308,6 +308,12 @@ public final class ForgeConverter {
                         "目标版本闸门拒绝： " + mismatch.detail(),
                         List.of(MODS_TOML + "#loaderVersion"));
             }
+            if (verdict instanceof TargetVersion.Undeclared undeclared) {
+                unmapped.add(new UmIr.UnmappedDeclaration(
+                        "mc-version-undeclared",
+                        MODS_TOML + "#minecraftVersion",
+                        undeclared.detail()));
+            }
         }
 
         private void refuseOnIssues() {

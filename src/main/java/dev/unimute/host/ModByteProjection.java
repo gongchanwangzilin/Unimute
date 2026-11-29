@@ -531,33 +531,37 @@ final class ModByteProjection {
         /**
          * 一个内部名 → srg 拼写；翻不出来就原样返回（查不中会被 miss 那行如实记下）。
          *
-         * <p>两条路，按确定性排序：
+         * <p>三格，按确定性排序：
          * <ol>
-         *   <li>srg 投影表（{@code srg → intermediary}）的逆映射——表里有这条类级行时它最直接；</li>
-         *   <li>拼写表（{@code mojmap → srg}）：先把 intermediary 翻回官方名（投影表逆映射），
-         *       再按拼写表翻成 srg。只在第一条落空时用，因为它多一跳、多一个可能查不中的地方。</li>
+         *   <li><b>拼写表（官方名 → srg）先试</b>。ASM 交给 {@code mapMethodName} 的描述符是*源*命名空间
+         *       ——模组字节里的官方名（真机 miss 行：{@code desc=()Lnet/minecraft/resources/ResourceLocation;}），
+         *       而派生 srg 表的成员行按 tiny v2 约定把描述符写在命名空间 0（srg）那一侧
+         *       （同一成员在表里是 {@code ()Lnet/minecraft/src/C_2960_;}）。差的就是这一步；</li>
+         *   <li>没有拼写表时走两跳：官方名 → intermediary（投影表正向）→ srg（srg 表逆向）；</li>
+         *   <li>入参本来就是 intermediary（第二遍重映射或已投过的字节）：srg 表直接逆映射。</li>
          * </ol>
          */
         private String srgTypeOf(String internalName) {
-            if (srgTable != null) {
-                String direct = srgTable.sourceClassNameOrSame(internalName);
-                if (!direct.equals(internalName)) {
-                    return direct;
+            if (spellingTable != null) {
+                String spelled = spellingTable.classNameOrSame(internalName);
+                if (!spelled.equals(internalName)) {
+                    return spelled;
                 }
             }
-            if (spellingTable == null) {
+            if (srgTable == null) {
                 return internalName;
             }
             for (HostNameMappings table : tables) {
-                String official = table.sourceClassNameOrSame(internalName);
-                if (!official.equals(internalName)) {
-                    String srg = spellingTable.classNameOrSame(official);
-                    if (!srg.equals(official)) {
+                String intermediary = table.classNameOrSame(internalName);
+                if (!intermediary.equals(internalName)) {
+                    String srg = srgTable.sourceClassNameOrSame(intermediary);
+                    if (!srg.equals(intermediary)) {
                         return srg;
                     }
                 }
             }
-            return internalName;
+            String direct = srgTable.sourceClassNameOrSame(internalName);
+            return direct.equals(internalName) ? internalName : direct;
         }
 
         @Override

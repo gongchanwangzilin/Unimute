@@ -460,5 +460,15 @@
     "parentCommit" : "3012938fa8278ee86882bb3893cff113d0192f02",
     "changed" : [ "src/test/java/dev/unimute/convert/ConversionCacheGapsTest.java", "src/test/java/dev/unimute/convert/DescriptorVersionTest.java", "src/test/java/dev/unimute/convert/FixtureJar.java", "src/test/java/dev/unimute/convert/LoaderClaimsTest.java", "src/test/java/dev/unimute/depend/PlatformIdentityDependencyTest.java", "src/test/java/dev/unimute/preflight/host/RealHostIndexTest.java" ],
     "reason" : "契约冻结重算：新增 5 项、变更 1 项、移除 0 项——合入 L2 带进的 src/test/java/dev/unimute/convert/LoaderClaimsTest.java 等五条新用例，以及 RealHostIndexTest 改成 1.20.1 语料且缺料时红着报未验（不再 assumeTrue 跳过），涉及 CLS-016 与 CLS-024"
+  }, {
+    "seq" : 47,
+    "version" : "1.2.74",
+    "manifestSha256" : "01b5f10a7b9551862f6d4c5668e21d92dd955652a8b1d04f2f82e8951a2d9eb9",
+    "anchorSha256" : "926c31bf3934445beec73f57cf669dfa5e2a595af28d238a98e7500ff383d223",
+    "previousEntrySha256" : "4c3d3fdfb7c4524f5d8434aecf1f77b60b2a5e1e1f1c0284b3cb9c994c9d5832",
+    "commit" : "596a62da62a107f2c0bc1d5adfbc951ac36d5015",
+    "parentCommit" : "e50232550106fc16d2b3814f3d119dd64be2b120",
+    "changed" : [ "src/test/java/dev/unimute/host/HostProvidedDependenciesTest.java", "src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java" ],
+    "reason" : "契约冻结重算：新增 1 项、变更 1 项、移除 0 项——新增 src/test/java/dev/unimute/host/HostProvidedDependenciesTest.java，以及 MixinRefusalCodesTest 两处措辞断言改成断在（继承推断改走完整条链后 detail 是可复查的断点描述，码断言不变），涉及 CLS-016"
   } ]
 }

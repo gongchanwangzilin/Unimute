@@ -385,6 +385,63 @@ class FakeGreenTest {
     }
 }
 ''',
+    # ============ 形态 1 新增：注册表不算消费 / 整类未被调用 ============
+    "src/main/java/fx5/Code.java": '''package fx5;
+
+import java.util.List;
+
+/** 反证样本：码只登记进表，没有任何 throw / switch 用到它。 */
+enum Code {
+    NEVER_THROWN, // EXPECT: registered-only/HIGH
+    THROWN_BY_STRING; // EXPECT: registered-only/MED
+
+    static final List<Code> REGISTERED = List.of(
+            NEVER_THROWN,
+            THROWN_BY_STRING);
+}
+''',
+    "src/main/java/fx5/StringProducer.java": '''package fx5;
+
+/** 这个码以字符串形式产出，枚举常量本身没人用。 */
+public final class StringProducer {
+
+    static final String CODE = "THROWN_BY_STRING";
+}
+''',
+    "src/main/java/fx5/Orphan.java": '''package fx5;
+
+/** 反证样本：整个类都没人用。 */
+public final class Orphan { // EXPECT: class-unused/HIGH
+
+    public int value() {
+        return 1;
+    }
+}
+''',
+    "src/main/java/fx5/TestOnlyHelper.java": '''package fx5;
+
+/** 反证样本：只在测试里出现的类，产品链路没接。 */
+public final class TestOnlyHelper { // EXPECT: class-test-only/HIGH
+
+    public int value() {
+        return 2;
+    }
+}
+''',
+    "src/test/java/fx5/HelperTest.java": '''package fx5;
+
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+class HelperTest {
+
+    @Test
+    void usesHelper() {
+        assertEquals(2, new TestOnlyHelper().value());
+    }
+}
+''',
 }
 
 

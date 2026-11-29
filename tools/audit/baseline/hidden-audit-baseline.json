@@ -1,9 +1,9 @@
 {
   "meta": {
     "tool_version": "0.1.0",
-    "sha": "61433208d07f156be0ede175051bf8db9c22465a",
+    "sha": "7175e488fbeda76dce1eb3874426b2e2a70355a3",
     "branch": "audit/hidden-errors",
-    "created_at": "2026-11-29T02:07:22+00:00",
+    "created_at": "2026-11-29T02:13:08+00:00",
     "shapes": [
       1,
       2,
@@ -12,6 +12,126 @@
     "note": "HIGH 桶基线：新增 HIGH = 回归，消失 HIGH = 修复。键不含行号。"
   },
   "entries": [
+    {
+      "key": "S1|class-test-only|src/main/java/dev/unimute/adapt/client/ClientEntrypointParser.java|ClientEntrypointParser",
+      "shape": 1,
+      "category": "class-test-only",
+      "file": "src/main/java/dev/unimute/adapt/client/ClientEntrypointParser.java",
+      "member": "ClientEntrypointParser",
+      "line": 49
+    },
+    {
+      "key": "S1|class-test-only|src/main/java/dev/unimute/adapt/client/ClientRegistrationParser.java|ClientRegistrationParser",
+      "shape": 1,
+      "category": "class-test-only",
+      "file": "src/main/java/dev/unimute/adapt/client/ClientRegistrationParser.java",
+      "member": "ClientRegistrationParser",
+      "line": 59
+    },
+    {
+      "key": "S1|class-test-only|src/main/java/dev/unimute/adapt/client/SimpleModelParser.java|SimpleModelParser",
+      "shape": 1,
+      "category": "class-test-only",
+      "file": "src/main/java/dev/unimute/adapt/client/SimpleModelParser.java",
+      "member": "SimpleModelParser",
+      "line": 36
+    },
+    {
+      "key": "S1|class-test-only|src/main/java/dev/unimute/adapt/event/EventSubscriptionParser.java|EventSubscriptionParser",
+      "shape": 1,
+      "category": "class-test-only",
+      "file": "src/main/java/dev/unimute/adapt/event/EventSubscriptionParser.java",
+      "member": "EventSubscriptionParser",
+      "line": 67
+    },
+    {
+      "key": "S1|class-test-only|src/main/java/dev/unimute/adapt/registry/RegistryCallParser.java|RegistryCallParser",
+      "shape": 1,
+      "category": "class-test-only",
+      "file": "src/main/java/dev/unimute/adapt/registry/RegistryCallParser.java",
+      "member": "RegistryCallParser",
+      "line": 58
+    },
+    {
+      "key": "S1|class-test-only|src/main/java/dev/unimute/convert/ConversionCache.java|ConversionCache",
+      "shape": 1,
+      "category": "class-test-only",
+      "file": "src/main/java/dev/unimute/convert/ConversionCache.java",
+      "member": "ConversionCache",
+      "line": 59
+    },
+    {
+      "key": "S1|class-test-only|src/main/java/dev/unimute/decision/DecisionRecordValidator.java|DecisionRecordValidator",
+      "shape": 1,
+      "category": "class-test-only",
+      "file": "src/main/java/dev/unimute/decision/DecisionRecordValidator.java",
+      "member": "DecisionRecordValidator",
+      "line": 41
+    },
+    {
+      "key": "S1|class-test-only|src/main/java/dev/unimute/decision/EffectiveRecords.java|EffectiveRecords",
+      "shape": 1,
+      "category": "class-test-only",
+      "file": "src/main/java/dev/unimute/decision/EffectiveRecords.java",
+      "member": "EffectiveRecords",
+      "line": 24
+    },
+    {
+      "key": "S1|class-test-only|src/main/java/dev/unimute/depend/DependencyGraph.java|DependencyGraph",
+      "shape": 1,
+      "category": "class-test-only",
+      "file": "src/main/java/dev/unimute/depend/DependencyGraph.java",
+      "member": "DependencyGraph",
+      "line": 43
+    },
+    {
+      "key": "S1|class-test-only|src/main/java/dev/unimute/host/TraceDiffer.java|TraceDiffer",
+      "shape": 1,
+      "category": "class-test-only",
+      "file": "src/main/java/dev/unimute/host/TraceDiffer.java",
+      "member": "TraceDiffer",
+      "line": 17
+    },
+    {
+      "key": "S1|class-test-only|src/main/java/dev/unimute/preflight/selector/SelectorResolver.java|SelectorResolver",
+      "shape": 1,
+      "category": "class-test-only",
+      "file": "src/main/java/dev/unimute/preflight/selector/SelectorResolver.java",
+      "member": "SelectorResolver",
+      "line": 39
+    },
+    {
+      "key": "S1|class-unused|src/main/java/dev/unimute/host/ClientBrand.java|ClientBrand",
+      "shape": 1,
+      "category": "class-unused",
+      "file": "src/main/java/dev/unimute/host/ClientBrand.java",
+      "member": "ClientBrand",
+      "line": 20
+    },
+    {
+      "key": "S1|class-unused|src/main/java/dev/unimute/host/HostBridge.java|HostBridge",
+      "shape": 1,
+      "category": "class-unused",
+      "file": "src/main/java/dev/unimute/host/HostBridge.java",
+      "member": "HostBridge",
+      "line": 25
+    },
+    {
+      "key": "S1|registered-only|src/main/java/dev/unimute/failure/CapabilityGapCodes.java|Code#MIXIN_DECLARATION_MISSING",
+      "shape": 1,
+      "category": "registered-only",
+      "file": "src/main/java/dev/unimute/failure/CapabilityGapCodes.java",
+      "member": "Code#MIXIN_DECLARATION_MISSING",
+      "line": 66
+    },
+    {
+      "key": "S1|registered-only|src/main/java/dev/unimute/failure/CapabilityGapCodes.java|Code#SOURCE_LOADER_UNSUPPORTED",
+      "shape": 1,
+      "category": "registered-only",
+      "file": "src/main/java/dev/unimute/failure/CapabilityGapCodes.java",
+      "member": "Code#SOURCE_LOADER_UNSUPPORTED",
+      "line": 44
+    },
     {
       "key": "S1|test-only|src/main/java/dev/unimute/adapt/client/ClientScanResult.java|ClientScanResult#complete",
       "shape": 1,

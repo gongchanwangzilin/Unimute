@@ -593,13 +593,15 @@ def classify_refs(unit: Unit) -> FileIndex:
             kind = "call"
         else:
             kind = "bare"
-        positions[t.text].append((t.line, kind, qualifier))
+        positions[t.text].append((t.line, kind, qualifier, i))
     return FileIndex(unit.rel, unit.is_test, dict(positions))
 
 
 # 成员种类 -> 哪些引用形态算「硬证据」
 STRONG = {
     "method": ("qualified", "methodref", "call"),
+    # 类型引用通常是裸名（字段/参数/泛型里的类型名），所以任何一种出现都算
+    "type": ("qualified", "methodref", "call", "switchlabel", "bare"),
     "field": ("qualified", "methodref"),
     "enum_const": ("qualified", "switchlabel", "call"),
 }
@@ -612,6 +614,66 @@ def is_write_site(unit: Unit, line: int, name: str) -> bool:
     return re.search(pat, text) is not None
 
 
+# 「只是把它登记起来」的写法：往集合里塞、往数组里摆。这类出现不算「被消费」——
+# 一个拒绝码只有在 throw / switch / 判据里出现才算有人真的会抛它。
+REGISTRY_CALLEES = {
+    "of", "ofEntries", "asList", "add", "addAll", "put", "putIfAbsent", "register", "registered",
+    "valueOf", "entry", "copyOf", "singleton", "singletonList", "ofNullable",
+}
+
+
+def enclosing_opener(toks, i: int) -> int:
+    """从 i 往前找包住它的那个开括号，返回下标；找不到返回 -1。"""
+    depth = 0
+    j = i - 1
+    while j >= 0:
+        tx = toks[j].text
+        if tx in ")]}":
+            depth += 1
+        elif tx in "([{":
+            if depth == 0:
+                return j
+            depth -= 1
+        elif tx == ";":
+            return -1
+        j -= 1
+    return -1
+
+
+def is_registration(unit: Unit, tok_index: int) -> bool:
+    """该出现点是否只是「登记」：数组初始化器里，或 List.of/Set.of/Map.of/add/put 一类容器调用的实参里。"""
+    toks = unit.toks
+    opener = enclosing_opener(toks, tok_index)
+    if opener < 0:
+        return False
+    if toks[opener].text == "{":
+        # 只有数组/集合初始化器才算登记；方法体、控制块的大括号不是
+        prev = toks[opener - 1].text if opener >= 1 else ""
+        return prev in ("=", ",", "(", "[", "]")
+    if toks[opener].text != "(":
+        return False
+    callee = toks[opener - 1].text if opener >= 1 and toks[opener - 1].kind == "id" else ""
+    if callee in REGISTRY_CALLEES:
+        return True
+    # X.of(...) 这种：再看一层限定者
+    if callee:
+        return False
+    return False
+
+
+def enum_usage(name: str, unit_rel: str, rels, indexes, unit_by_rel):
+    """枚举常量：(真正被用的次数, 只被登记的次数)。"""
+    used = registered = 0
+    for rel in rels:
+        unit = unit_by_rel[rel]
+        for (line, rk, _q, idx) in indexes[rel].positions.get(name, []):
+            if is_registration(unit, idx):
+                registered += 1
+            else:
+                used += 1
+    return used, registered
+
+
 def count_refs(name: str, kind: str, rels, indexes, owner_simple: str = ""):
     """返回 (强引用, 弱引用, owner 限定引用)。
 
@@ -621,7 +683,7 @@ def count_refs(name: str, kind: str, rels, indexes, owner_simple: str = ""):
     strong_kinds = STRONG[kind]
     strong = weak = owner_qualified = 0
     for rel in rels:
-        for (_line, rk, qualifier) in indexes[rel].positions.get(name, []):
+        for (_line, rk, qualifier, _idx) in indexes[rel].positions.get(name, []):
             if rk in strong_kinds:
                 strong += 1
                 if qualifier and qualifier == owner_simple:
@@ -635,7 +697,7 @@ def field_read_write(name: str, rels, indexes, unit_by_rel):
     reads = writes = 0
     for rel in rels:
         unit = unit_by_rel[rel]
-        for (line, _rk, _q) in indexes[rel].positions.get(name, []):
+        for (line, _rk, _q, _idx) in indexes[rel].positions.get(name, []):
             if is_write_site(unit, line, name):
                 writes += 1
             else:
@@ -745,6 +807,18 @@ def super_methods(decl: TypeDecl, by_simple, depth=0, seen=None):
     return out
 
 
+def string_literal_index(units: list[Unit]):
+    """字面量内容 -> [(文件, 行)]。用于判断「码是否以字符串形式产出」。"""
+    out = collections.defaultdict(list)
+    for u in units:
+        for t in u.toks:
+            if t.kind == "str" and len(t.text) >= 2:
+                body = t.text.strip('"')
+                if body:
+                    out[body].append((u.rel, t.line))
+    return out
+
+
 def shape1(units: list[Unit], indexes: dict):
     annotate_types(units)
     by_simple, _by_fqn = build_hierarchy(units)
@@ -757,6 +831,7 @@ def shape1(units: list[Unit], indexes: dict):
     unit_by_rel = {u.rel: u for u in units}
     main_rels = [u.rel for u in main_units]
     test_rels = [u.rel for u in test_units]
+    strings = string_literal_index(units)
     owner_sets = collections.defaultdict(set)
     for u in units:
         for mem in u.members:
@@ -801,6 +876,37 @@ def shape1(units: list[Unit], indexes: dict):
             reads = writes = 0
             if m.kind == "field":
                 reads, writes = field_read_write(m.name, main_rels + test_rels, indexes, unit_by_rel)
+            enum_used = enum_registered = -1
+            if m.kind == "enum_const":
+                enum_used, enum_registered = enum_usage(
+                    m.name, unit.rel, outside_rels + [unit.rel] + test_rels, indexes, unit_by_rel)
+                if enum_used == 0 and enum_registered > 0:
+                    literal_sites = [site for site in strings.get(m.name, [])
+                                     if site[0] != unit.rel and not site[0].startswith("src/test/")]
+                    counter += 1
+                    if literal_sites:
+                        first = literal_sites[0]
+                        findings.append(Finding(
+                            hid=f"HE1-{counter:04d}", shape=1, category="registered-only", severity="MED",
+                            confidence="HIGH", file=unit.rel, line=m.line,
+                            member=f"{m.owner.split('.')[-1]}#{m.name}", kind="enum_const", owner=m.owner,
+                            evidence=(f"枚举常量只被登记 {enum_registered} 次；"
+                                      f"同名字符串在 {first[0]}:{first[1]} 出现"),
+                            why_hidden=("这个码以字符串字面量的形式在别处产出，枚举常量本身无人使用："
+                                        "同一个码有两处来源（枚举 + 字符串），改名只改一处就会漂移。"),
+                            uncertainty="字符串与枚举可能是有意的分工（枚举只做校验），需看产出点。",
+                            snippet=snippet(unit, m.line, 3)))
+                    else:
+                        findings.append(Finding(
+                            hid=f"HE1-{counter:04d}", shape=1, category="registered-only", severity="HIGH",
+                            confidence="HIGH", file=unit.rel, line=m.line,
+                            member=f"{m.owner.split('.')[-1]}#{m.name}", kind="enum_const", owner=m.owner,
+                            evidence=f"只在这些位置出现 {enum_registered} 次（数组/容器登记），全仓无同名字符串",
+                            why_hidden=("这个常量只被登记进一张表，没有任何 throw / switch / 判断真的用到它，"
+                                        "也没有字符串形式的产出点：码存在、表里有，但没人会抛出它。"),
+                            uncertainty="若通过反射按名字查表并抛出，本工具看不到。",
+                            snippet=snippet(unit, m.line, 3)))
+                    continue
 
             write_only = m.kind == "field" and writes > 0 and reads == 0
             if s_out > 0 and not write_only:
@@ -868,6 +974,49 @@ def shape1(units: list[Unit], indexes: dict):
                 refs_owner_qualified=q_out, name_shared_types=shared_names.get((m.kind, m.name), 1),
                 reads=reads, writes=writes, write_only=write_only,
                 why_hidden=why, uncertainty=uncertainty, snippet=snippet(unit, m.line, 3)))
+
+    # ---- 整类未被调用：类名在声明文件之外 0 引用，且没有任何 public 成员被外部引用 ----
+    for unit in main_units:
+        for t in unit.types:
+            # 只看顶层类：嵌套类在同文件内被用是正常形态
+            top_level_fqn = f"{unit.package}.{t.name}" if unit.package else t.name
+            if t.fqn != top_level_fqn:
+                skipped["嵌套类（文件内部使用不算未调用）"] += 1
+                continue
+            entry_methods = [m for m in unit.members
+                             if m.owner == t.fqn and m.kind == "method" and m.name == "main"]
+            if entry_methods:
+                skipped["程序入口类（有 main，不算未被调用）"] += 1
+                continue
+            own_rels = [r for r in main_rels if r != unit.rel]
+            outside_name, _, _ = count_refs(t.name, "type", own_rels, indexes, t.name)
+            same_name, _, _ = count_refs(t.name, "type", [unit.rel], indexes, t.name)
+            test_name, _, _ = count_refs(t.name, "type", test_rels, indexes, t.name)
+            inside_members = sum(1 for m in unit.members if m.owner == t.fqn and not m.component)
+            if outside_name > 0:
+                continue
+            if inside_members == 0:
+                skipped["没有成员的类（纯标记/空类）"] += 1
+                continue
+            counter += 1
+            severity = "HIGH"
+            confidence = "HIGH"
+            category = "class-unused"
+            if test_name > 0:
+                category, confidence = "class-test-only", "MED"
+                why = ("整类只在 src/test 出现、src/main 里 0 引用：能力有测试、产品链路没接，"
+                       "等于「修好了但根本没生效」。")
+                uncertainty = "测试可能通过反射/服务发现装载它，需确认调用链。"
+            else:
+                why = ("整类的名字在 src/main 里除自身文件外 0 引用：没有任何 new、类型引用、"
+                       "或静态调用指向它。单成员未消费只是「少接线」，整类未调用是「这块能力没上线」。")
+                uncertainty = "若通过反射/ServiceLoader/字符串类名装载，本工具看不到。"
+            findings.append(Finding(
+                hid=f"HE1-{counter:04d}", shape=1, category=category, severity=severity,
+                confidence=confidence, file=unit.rel, line=t.line,
+                member=t.fqn.split(".")[-1], kind="class", owner=t.fqn,
+                evidence=f"类名文件外引用 0（本文件内 {same_name} 次，测试 {test_name} 次）",
+                why_hidden=why, uncertainty=uncertainty, snippet=snippet(unit, t.line, 3)))
 
     return findings, skipped, skipped_detail
 
@@ -1608,7 +1757,8 @@ def main(argv=None) -> int:
                 "unsupported-throw": 7, "empty-collection-field": 8,
                 "annotation-constant": 0, "assert-true-literal": 5, "no-assertion": 6,
                 "empty-parameter-source": 7, "disabled-test": 8, "null-only-assert": 9,
-                "assume-skip": 10, "template-default": 11, "shim-api": 12}
+                "assume-skip": 10, "template-default": 11, "shim-api": 12,
+                "registered-only": 0, "class-unused": 0, "class-test-only": 1}
     findings.sort(key=lambda x: (sev_rank[x.severity], cat_rank.get(x.category, 9), x.file, x.line))
 
     locate_failures = verify_locations(units, findings)

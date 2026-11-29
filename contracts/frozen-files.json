@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.147",
+  "frozenVersion" : "1.2.148",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 0 项、变更 2 项、移除 0 项——src/test/java/dev/unimute/failure/HostCodesTest.java 的宿主码计数随 UI_NOTICE_* 四个码删除由 14 改 10；src/test/java/dev/unimute/failure/AttributionTableTest.java 的「码必须有声明处」判据改读单一来源 Refusals.declaredCodes()（原先手抄清单漏了 AT_SLICE_ID_UNKNOWN 与 MIXIN_WILDCARD_NOT_EXPANDED）；依据 CLS-005",
-    "added" : [ ],
-    "changed" : [ "src/test/java/dev/unimute/failure/AttributionTableTest.java（65c98298effa98a578a81465b0990bd477aaa12526db7a309032414777c3af64 → 2f2e595e6f87d5a1f316ec27f8857b8f2b6aaa174171e36d4f17ff51a1a50b55）", "src/test/java/dev/unimute/failure/HostCodesTest.java（859dc888b4c76fec44bfbfe8b3a566344b81734ea9dd6903d8b9bde1cff613ef → 761527efd94e9393ffde292b4246c066c6870b3f7dd50f6ef54c33aece5df569）" ],
+    "reason" : "新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java（SC008 两个方向：第二个失败汇命中、认得的汇与带分支的打印器不报）；依据 CLS-002",
+    "added" : [ "src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java" ],
+    "changed" : [ ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -648,6 +648,11 @@
     "added" : [ ],
     "changed" : [ "src/test/java/dev/unimute/failure/AttributionTableTest.java（65c98298effa98a578a81465b0990bd477aaa12526db7a309032414777c3af64 → 2f2e595e6f87d5a1f316ec27f8857b8f2b6aaa174171e36d4f17ff51a1a50b55）", "src/test/java/dev/unimute/failure/HostCodesTest.java（859dc888b4c76fec44bfbfe8b3a566344b81734ea9dd6903d8b9bde1cff613ef → 761527efd94e9393ffde292b4246c066c6870b3f7dd50f6ef54c33aece5df569）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java（SC008 两个方向：第二个失败汇命中、认得的汇与带分支的打印器不报）；依据 CLS-002",
+    "added" : [ "src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -683,6 +688,7 @@
     "src/test/java/dev/unimute/check/SealedFailureBranchTest.java" : [ "compliantSealedSwitchesProduceNoFindings", "constantFallbackIsReportedOnTheCaseLine", "count", "existingViolationFixtureGainsNoNewFindings", "missingCoverageIsReportedAsLeavesNotIntermediateNodes", "mixedFallbackOfFieldAccessAndBareCallIsReported", "nestedSealedLeafCoverageIsExhaustive", "outOfScopeSelectorsAreNotJudged", "parentTypeFallbackCountsAsCoveringEveryPermittedSubtype", "ruleIsBoundToTheSealedConsumptionClause", "scanningTheWholeGapDirectoryYieldsTheSameFindingsAsEachFileAlone", "sealedFindingsAreOrderedByLine", "sealedFindingsPointAtSwitchOrCaseLine", "sealedViolationsHitExactlyTheMarkedLines", "sourceLine", "wholeTableConstantsAreNotPlaceholderFallbacks" ],
     "src/test/java/dev/unimute/check/SealedQualifiedLabelTest.java" : [ "count", "droppingOneQualifiedBranchStillTripsAndNamesTheDroppedType", "first", "judge", "qualifiedNestedLabelsCoveringEveryBranchAreClean", "second" ],
     "src/test/java/dev/unimute/check/StaticCheckRulesTest.java" : [ "abstainAnnotationMustCiteExistingClause", "abstainAnnotationSilencesRules", "cleanFixtureProducesNoFindings", "emptyInputIsNotAPass", "emptyRefusalSinkDeclarationsDoNotCountAsReporting", "mainSourcesProduceZeroFindings", "ruleFixturesProduceExpectedFindings", "ruleIdsAreUniqueAndBoundToClauses", "rulesAreDocumented", "sourceLine", "unparsableSourceFailsInsteadOfBeingSkipped", "x" ],
+    "src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java" : [ "aNormalMethodThatPrintsIsNotASink", "printUsage", "reportDefect", "reportFailure", "secondSinkImplementationUnderAnotherNameIsReported", "theOneRecognizedSinkNameIsNotReported" ],
     "src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java" : [ "boundaryOnlyExemptsTheEntriesBeforeItAndExplainsWhy", "realChainHasNoProblemsLeftAfterTheBoundary" ],
     "src/test/java/dev/unimute/contract/Clause006CompletenessTest.java" : [ "aStepThatDidNotTakeEffectNeverDerivesAFullyEffectiveVerdict", "schemaAcceptsAnIrThatOnlyCarriesKnownUncarriedDeclarations", "schemaRefusesAnIrThatStillCarriesAnUnmappedDeclaration" ],
     "src/test/java/dev/unimute/contract/ClauseCoverageTest.java" : [ "clauseIdsAreUniqueAndCoverAllRules", "countRuleEnforcers", "editDistance", "everyClauseResolvesToExistingEnforcer", "isTestMethod", "nearestTestMethodHint", "registryIsLoadableFromDisk", "resolve", "resolveRule", "resolveSchema", "resolveTest" ],
@@ -1186,6 +1192,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/check/StaticCheckRulesTest.java",
     "sha256" : "79ebbcde9341d1836072704a0dfa9b37b7968df235c075a77231b024041a4745"
+  }, {
+    "path" : "src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java",
+    "sha256" : "ee553568a5f0ced8dc51e4ce873b8c18d510073577c4d94241aec50493c3cf33"
   }, {
     "path" : "src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java",
     "sha256" : "8ea70d973d4cd15a33d361f25180f205b217718e3325721c79c807bf5b02dd51"

@@ -1,19 +1,12 @@
 package dev.unimute.host;
 
+import dev.unimute.preflight.host.HostClassIndex;
+import dev.unimute.preflight.host.HostMemberNames;
 import dev.unimute.preflight.host.HostNameMappings;
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
-import java.util.HashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipFile;
-import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Type;
 
 /**
@@ -26,27 +19,34 @@ import org.objectweb.asm.Type;
  *
  * <p>成员名必须<b>沿继承链</b>解析：tiny 表把方法登记在**声明它的类**下面，子类 override 与调用点写的是
  * 子类名。只查 {@code (owner, name, desc)} 会漏掉继承来的成员，结果就是接口改了名、实现侧没改——
- * 那正是 {@code AbstractMethodError} 的来源。因此本类把整个 jar 的超类/接口链读进来，
- * 从调用点往上走到第一个有登记的类型为止；走不到时**原样返回**（合成方法、lambda 体本来就不被映射），
- * 不做名字猜测。
+ * 那正是 {@code AbstractMethodError} 的来源。这条语义<b>不在本类实现</b>：判据只有一份，在
+ * {@code preflight/host/HostMemberNames}（链、声明与访问位来自同源的 {@code HostClassIndex}），
+ * 本类把名字翻译的其余部分（类名、描述符、签名）与改写器留在自己这层，成员改名一律问它。
+ *
+ * <p>它给三态：唯一答案 → 用；链上没登记 → 原样保留（合成方法、lambda 体本来就不被映射）；
+ * 同层多个不同答案 → **不猜**，原样保留并把歧义记进 {@link #ambiguities()}，由接缝打出来。
  *
  * <p>范围：只翻译名字，不做任何语义判断。{@link #rewrite} 用这些名字改写字节码。
  */
 public final class IntermediaryNames {
 
     private final HostNameMappings mappings;
-    /** 混淆内部名 → 混淆超类内部名（无超类时缺键）。 */
-    private final Map<String, String> superOf;
-    /** 混淆内部名 → 混淆接口内部名（按 jar 内顺序）。 */
-    private final Map<String, List<String>> interfacesOf;
 
-    private IntermediaryNames(
-            HostNameMappings mappings, Map<String, String> superOf, Map<String, List<String>> interfacesOf) {
+    /**
+     * 成员改名的唯一判据（{@code preflight/host/HostMemberNames}）：本类不再自己走继承链。
+     *
+     * <p>为什么交出去：逐类查表会把「接口那一行有名、实现类那一行没有」的覆盖实现留成原名——
+     * 接口改成 {@code method_4622}、实现仍叫 {@code e}，运行期就是 {@code AbstractMethodError}。
+     * 覆盖链的正确语义只该有一处实现，那处不在本层。
+     */
+    private final HostMemberNames memberNames;
+
+    /** 沿覆盖链撞到多个不同答案的成员：**不猜**，逐条记下来由接缝打出去。 */
+    private final List<String> ambiguities = new ArrayList<>();
+
+    private IntermediaryNames(HostNameMappings mappings, HostMemberNames memberNames) {
         this.mappings = mappings;
-        this.superOf = Map.copyOf(superOf);
-        Map<String, List<String>> copy = new HashMap<>();
-        interfacesOf.forEach((owner, parents) -> copy.put(owner, List.copyOf(parents)));
-        this.interfacesOf = Map.copyOf(copy);
+        this.memberNames = memberNames;
     }
 
     /**
@@ -66,28 +66,9 @@ public final class IntermediaryNames {
             throw new IllegalArgumentException("原版 jar 路径为空：没有类结构可读，映射无从核对");
         }
         HostNameMappings mappings = HostNameMappings.fromTinyV2("intermediary", tiny);
-        Map<String, String> superOf = new HashMap<>();
-        Map<String, List<String>> interfacesOf = new HashMap<>();
-        try (ZipFile zip = new ZipFile(vanillaJar.toFile())) {
-            var entries = zip.entries();
-            while (entries.hasMoreElements()) {
-                ZipEntry entry = entries.nextElement();
-                String name = entry.getName();
-                if (!name.endsWith(".class") || name.startsWith("META-INF/")) {
-                    continue;
-                }
-                ClassReader reader = new ClassReader(zip.getInputStream(entry));
-                String owner = reader.getClassName();
-                if (reader.getSuperName() != null) {
-                    superOf.put(owner, reader.getSuperName());
-                }
-                String[] interfaces = reader.getInterfaces();
-                if (interfaces.length > 0) {
-                    interfacesOf.put(owner, List.of(interfaces));
-                }
-            }
-        }
-        return new IntermediaryNames(mappings, superOf, interfacesOf);
+        // 类结构索引必须与映射表描述的是同一份 jar：链、声明与访问位都从它读，本类不再自己扫一遍。
+        HostClassIndex index = HostClassIndex.ofJar(vanillaJar);
+        return new IntermediaryNames(mappings, HostMemberNames.of(mappings, index));
     }
 
     /** 这套对照覆盖多少个类（报告用，不进可比输出）。 */
@@ -130,50 +111,43 @@ public final class IntermediaryNames {
     }
 
     /**
-     * 混淆方法名 → intermediary 方法名，沿继承链找登记点。
+     * 混淆方法名 -> intermediary 方法名。
      *
      * @param ownerInternal 调用点/声明处（混淆名）
      * @param descriptor    混淆描述符（与 tiny 表的登记口径一致）
      */
     public String mapMethod(String ownerInternal, String name, String descriptor) {
-        for (String candidate : hierarchy(ownerInternal)) {
-            var mapped = mappings.mappedMember(candidate, name, descriptor, HostNameMappings.MemberKind.METHOD);
-            if (mapped.isPresent()) {
-                return mapped.get();
-            }
-        }
-        return name;
+        return resolve(ownerInternal, name, descriptor, HostNameMappings.MemberKind.METHOD);
     }
 
-    /** 混淆字段名 → intermediary 字段名，沿继承链找登记点。 */
+    /** 混淆字段名 -> intermediary 字段名。 */
     public String mapField(String ownerInternal, String name, String descriptor) {
-        for (String candidate : hierarchy(ownerInternal)) {
-            var mapped = mappings.mappedMember(candidate, name, descriptor, HostNameMappings.MemberKind.FIELD);
-            if (mapped.isPresent()) {
-                return mapped.get();
-            }
-        }
-        return name;
+        return resolve(ownerInternal, name, descriptor, HostNameMappings.MemberKind.FIELD);
     }
 
-    /** 从某个类型开始的自上而下查找序：自己 → 超类链 → 各层接口；顺序固定，不依赖遍历(random)。 */
-    private List<String> hierarchy(String ownerInternal) {
-        Set<String> ordered = new LinkedHashSet<>();
-        Deque<String> pending = new ArrayDeque<>();
-        pending.add(ownerInternal);
-        while (!pending.isEmpty()) {
-            String current = pending.removeFirst();
-            if (!ordered.add(current)) {
-                continue;
+    /**
+     * 三态：有唯一答案就用它；链上没有登记就原样保留；**同层多个答案不猜**，记下来并原样保留。
+     *
+     * <p>第三种为什么原样保留而不是抛：这一层是字节改写，抛会把整次启动打断；而「挑一个」会让错误
+     * 静默变成运行期的 {@code AbstractMethodError}。原样保留 + 一条可读的歧义记录，是唯一既不打断
+     * 也不撒谎的处置——歧义记录由接缝打出去，玩家与复查者都看得见。
+     */
+    private String resolve(String ownerInternal, String name, String descriptor, HostNameMappings.MemberKind kind) {
+        return switch (memberNames.resolve(ownerInternal, name, descriptor, kind)) {
+            case HostMemberNames.Resolution.Mapped mapped -> mapped.name();
+            case HostMemberNames.Resolution.Unmapped unmapped -> name;
+            case HostMemberNames.Resolution.Ambiguous ambiguous -> {
+                ambiguities.add(kind.name().toLowerCase(java.util.Locale.ROOT) + " " + ownerInternal + "."
+                        + name + descriptor + " 沿覆盖链有 " + ambiguous.candidates().size()
+                        + " 个不同答案 " + ambiguous.candidates() + "：不猜，原样保留");
+                yield name;
             }
-            List<String> parents = new ArrayList<>();
-            String superName = superOf.get(current);
-            if (superName != null) {
-                parents.add(superName);
-            }
-            parents.addAll(interfacesOf.getOrDefault(current, List.of()));
-            pending.addAll(parents);
-        }
-        return List.copyOf(ordered);
+        };
     }
+
+    /** 本次改写里撞到的歧义（可能为空）：一行一条，由接缝印出来，不在这里打日志。 */
+    public List<String> ambiguities() {
+        return List.copyOf(ambiguities);
+    }
+
 }

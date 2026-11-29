@@ -53,15 +53,25 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     private static final String INVARIANT =
             "宿主注入目标必须是宿主类或其直接父类字节码中真实声明的方法：类名存在且 name+descriptor 精确匹配";
     private static final int MAX_LISTED_METHODS = 8;
+    /**
+     * 通配选择器的能力缺口码。
+     *
+     * <p>写成字面量而不是枚举常量：{@code CapabilityGapCodes} 属于契约层，登记由主做；
+     * 在它登记之前 {@code isCapabilityGap} 会返回 false，这条会临时落进加载器缺陷桶——
+     * 这是可见的、待偿的，不是藏起来的。
+     */
+    private static final String WILDCARD_UNSUPPORTED = "MIXIN_TARGET_WILDCARD_UNSUPPORTED";
+
     private static final String CONSTRUCTOR = "<init>";
     private static final String STATIC_INITIALIZER = "<clinit>";
     private static final String ROOT_CLASS = "java.lang.Object";
 
     private final HostClassIndex index;
     private final HostMemberProjection projection;
+    private final AccessWidenerView accessWideners;
 
     public JarInjectionTargetRegistry(HostClassIndex index) {
-        this(index, null);
+        this(index, null, AccessWidenerView.empty());
     }
 
     /**
@@ -71,9 +81,39 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      * 翻译成宿主索引认得的坐标；翻译不到时仍然走原来的具体拒绝码与证据。
      */
     public JarInjectionTargetRegistry(HostClassIndex index, HostMemberProjection projection) {
-        this.index = Objects.requireNonNull(index, "宿主类索引不得为空");
-        this.projection = projection;
+        this(index, projection, AccessWidenerView.empty());
     }
+
+    public JarInjectionTargetRegistry(
+            HostClassIndex index, HostMemberProjection projection, AccessWidenerView accessWideners) {
+        this.index = Objects.requireNonNull(index, "宿主索引不得为空");
+        this.projection = projection;
+        this.accessWideners = Objects.requireNonNull(accessWideners, "访问放宽视图不得为空");
+    }
+
+    /**
+     * 解析之后再判一次访问：这条目标能不能碰。
+     *
+     * <p>独立的入口而不是塞进 Resolution：解析与访问是两件事，硬塞进去会让所有既有调用点跟着改形状，
+     * 而预检只需要在拿到 Resolved 之后多问一句。返回空表示解析就没命中——那时谈访问没有意义，
+     * 也不该给出任何一种访问结论。
+     *
+     * <p>WIDENED 这一档是给 L4 的 NOT_ACCESSIBLE 复核用的：它证明「这条拒绝在 AW 生效后不成立」。
+     */
+    public Optional<HostMemberAccess.AccessDecision> accessOf(String targetClass, String member) {
+        Resolution resolution = resolve(targetClass, member);
+        if (resolution instanceof Resolution.Resolved resolved) {
+            return Optional.of(
+                    HostMemberAccess.decide(index, accessWideners, resolved.declaredBy(), resolved.member()));
+        }
+        return Optional.empty();
+    }
+
+    /** 这份注册表带的访问放宽视图；没有 AW 时是空视图。 */
+    public AccessWidenerView accessWideners() {
+        return accessWideners;
+    }
+
 
     public static JarInjectionTargetRegistry fromHostJar(Path jarPath) throws IOException {
         return new JarInjectionTargetRegistry(HostClassIndex.ofJar(jarPath));
@@ -136,6 +176,10 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         Optional<String> bareName = bareNameOf(memberText);
         if (bareName.isPresent()) {
             return resolveBareName(className, bareName.get());
+        }
+
+        if (memberText.indexOf('*') >= 0) {
+            return resolveWildcard(className, memberText);
         }
 
         int paren = memberText.indexOf('(');
@@ -213,6 +257,92 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      *
      * <p>去重按成员文本做：同一个 {@code tick()V} 同时由接口与实现类声明，它是<b>一个</b>成员，不是一个歧义。
      */
+    /**
+     * 通配选择器（{@code setupAnim*}）的全部落点，按成员文本排序。
+     *
+     * <p>Mixin 的语义是「匹配该类所有以该前缀开头的方法，全部应用」，所以它是一个<b>集合</b>，
+     * 不能压成「解析成功/歧义/畸形」里的任何一格。字段不参与：方法选择器够不到字段，
+     * 把它算进来只会凭空造出歧义（ArmorTrim 的 innerTexture 就是字段与方法同名）。
+     */
+    public List<Resolution.Resolved> resolvePrefix(String targetClass, String pattern) {
+        return expandPrefix(targetClass, pattern).matches();
+    }
+
+    /** 通配展开连同「探过哪些类型」一起带出——零命中时要靠它说清我们探了哪儿。 */
+    private PrefixExpansion expandPrefix(String targetClass, String pattern) {
+        String className = requireText(targetClass, "targetClass").replace('/', '.');
+        String prefix = wildcardPrefix(requireText(pattern, "pattern"));
+        Set<String> explored = new TreeSet<>();
+        Set<String> unindexed = new TreeSet<>();
+        Map<String, String> declarers = new TreeMap<>();
+        java.util.Deque<String> pending = new java.util.ArrayDeque<>();
+        pending.add(className);
+        while (!pending.isEmpty()) {
+            String current = pending.poll();
+            if (visited(explored, current)) {
+                continue;
+            }
+            Optional<HostClassIndex.ClassFacts> facts = index.facts(current);
+            if (facts.isPresent()) {
+                for (String member : facts.get().methods()) {
+                    if (member.startsWith(prefix + "(")) {
+                        declarers.putIfAbsent(member, current);
+                    }
+                }
+                index.superTypes(current).ifPresent(pending::addAll);
+            } else {
+                unindexed.add(current);
+            }
+        }
+        List<Resolution.Resolved> matches = new java.util.ArrayList<>();
+        for (Map.Entry<String, String> entry : declarers.entrySet()) {
+            matches.add(new Resolution.Resolved(className, entry.getKey(), entry.getValue()));
+        }
+        return new PrefixExpansion(List.copyOf(matches), Set.copyOf(explored), Set.copyOf(unindexed));
+    }
+
+    /** 通配展开的结果：命中集合 + 探过的类型 + 其中没有索引的类型。 */
+    private record PrefixExpansion(
+            List<Resolution.Resolved> matches, Set<String> probed, Set<String> unindexed) {}
+
+    /**
+     * 单值入口遇到通配时的去向：恰好一个就当成单值解析，其余两档各自明说。
+     *
+     * <p>多于一个不能伪装成「歧义」——歧义是「缺描述符无法定夺」，而通配的多个落点是确定要全应用的；
+     * 也不能伪装成「畸形」，模组没写错。这是一条我们的未承载，所以给专门的码，并把全部落点列在理由里，
+     * 让调用方立刻能改用 {@link #resolvePrefix} 拿到集合。
+     */
+    private Resolution resolveWildcard(String className, String memberText) {
+        PrefixExpansion expansion = expandPrefix(className, memberText);
+        List<Resolution.Resolved> matches = expansion.matches();
+        if (matches.size() == 1) {
+            return matches.get(0);
+        }
+        if (matches.isEmpty()) {
+            return unresolved(
+                    refuseMemberUnresolved(className, memberText, expansion.probed(), factsAt(className)));
+        }
+        Set<String> names = new TreeSet<>();
+        for (Resolution.Resolved match : matches) {
+            names.add(match.member() + " @" + match.declaredBy());
+        }
+        return unresolved(Refusals.capabilityGap(
+                COMPONENT,
+                INVARIANT,
+                CLAUSE,
+                WILDCARD_UNSUPPORTED,
+                className + "#" + memberText,
+                "通配选择器 \"" + memberText + "\" 在 " + className + " 上命中 " + matches.size()
+                        + " 个方法: " + describe(names)
+                        + "；Mixin 语义要求全部应用，单值解析入口表达不了多个落点——"
+                        + "这是我们没实现（不是模组写错，也不是歧义），调用方改用 resolvePrefix 取集合"));
+    }
+
+    private static String wildcardPrefix(String pattern) {
+        int star = pattern.indexOf('*');
+        return pattern.substring(0, star).trim();
+    }
+
     private Resolution resolveBareName(String className, String memberText) {
         if (CONSTRUCTOR.equals(memberText) || STATIC_INITIALIZER.equals(memberText)) {
             return unresolved(refuseOutOfScopeMember(className, memberText, memberText));

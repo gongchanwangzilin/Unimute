@@ -169,13 +169,8 @@ public final class InjectTransform {
             HandlerMethod handler,
             List<PlannedSite> planned,
             List<TransformRejection> sink) {
-        if (handler.needsReceiver() && facts.isStatic()) {
-            sink.add(refuse(plan, TransformRejectionCode.MERGE_INSTANCE_HANDLER_IN_STATIC_METHOD,
-                    "目标方法 " + plan.targetSelector() + " 是 static，没有 this 可以传给实例处理器 "
-                            + plan.handler()));
-            return;
-        }
-        if ("<init>".equals(plan.targetMethod()) && at.kind() == AtKind.HEAD && handler.needsReceiver()) {
+        if ("<init>".equals(plan.targetMethod()) && at.kind() == AtKind.HEAD
+                && (handler.needsReceiver() || declaresReceiverParameter(plan, handler))) {
             sink.add(refuse(plan, TransformRejectionCode.INJECT_HEAD_IN_CONSTRUCTOR_UNSUPPORTED,
                     "构造器 " + plan.targetSelector() + " 的 HEAD 在 super()/this() 之前，this 还没有初始化，"
                             + "实例处理器 " + plan.handler() + " 拿不到合法接收者；"
@@ -185,6 +180,12 @@ public final class InjectTransform {
         Shape shape = shapeOf(plan, handler, at);
         if (shape.rejection().isPresent()) {
             sink.add(shape.rejection().get());
+            return;
+        }
+        if (facts.isStatic() && (handler.needsReceiver() || shape.explicitReceiver())) {
+            sink.add(refuse(plan, TransformRejectionCode.MERGE_INSTANCE_HANDLER_IN_STATIC_METHOD,
+                    "目标方法 " + plan.targetSelector() + " 是 static，没有 this 可以传给处理器 "
+                            + plan.handler()));
             return;
         }
         boolean callbackInfo = shape.callbackInfo();
@@ -247,13 +248,20 @@ public final class InjectTransform {
                     new TransformSite(InjectionKind.INJECT, at.kind(), plan.targetClass(), plan.targetSelector(),
                             at.target(), ordinal, window.selection()),
                     handler, landing, callbackInfo, capture, targetArgs, facts.isStatic(),
-                            plan.cancellable(), shape.returnable()));
+                            plan.cancellable(), shape.returnable(), shape.explicitReceiver(),
+                            shape.receiverCast()));
         }
     }
 
-    /** 处理器形状的判定结果：要不要 ci、要不要捕获目标形参、或者为什么拒。 */
+    /**
+     * 处理器形状的判定结果：要不要 ci、要不要捕获目标形参、接收者在哪儿、或者为什么拒。
+     *
+     * @param explicitReceiver 静态处理器把接收者写在第一个形参上（上游那套 {@code @Coerce} 形态）
+     * @param receiverCast     要把 {@code this} 转成的声明类型；空表示按宿主类型直传
+     */
     private record Shape(
-            boolean callbackInfo, boolean capture, boolean returnable, Optional<TransformRejection> rejection) {}
+            boolean callbackInfo, boolean capture, boolean returnable, boolean explicitReceiver,
+            String receiverCast, Optional<TransformRejection> rejection) {}
 
     /**
      * 结构化判定处理器形状：返回值必须是 void、最后一个形参是 {@code CallbackInfo}（要的话）、
@@ -285,13 +293,32 @@ public final class InjectTransform {
             return reject(plan, "cancellable 的处理器 " + plan.handler()
                     + " 必须接收 CallbackInfo：短路要靠那个实例读状态");
         }
-        Type[] captured = callbackInfo && declared.length > 1
+        Type[] targetArgs = Type.getArgumentTypes(plan.targetDescriptor());
+        Type[] prefix = callbackInfo && declared.length > 1
                 ? Arrays.copyOf(declared, declared.length - 1)
                 : new Type[0];
-        if (captured.length == 0) {
-            return new Shape(callbackInfo, false, returnable, Optional.empty());
+        boolean explicitReceiver = false;
+        String receiverCast = null;
+        Type[] captured = prefix;
+        if (handler.isStatic() && prefix.length == targetArgs.length + 1
+                && prefix[0].getSort() == Type.OBJECT) {
+            String declaredReceiver = prefix[0].getInternalName();
+            String hostInternal = plan.targetClass().replace('.', '/');
+            if (!hostInternal.equals(declaredReceiver)) {
+                if (!handler.isCoerced(0)) {
+                    return mismatch(plan, "处理器 " + plan.handler() + " 的第一个形参是 "
+                            + prefix[0].getClassName() + "，既不是目标类 " + plan.targetClass()
+                            + " 也不是宿主类，而且这个形参上没有 @Coerce；@Inject 的接收者形参只能是目标类，"
+                            + "要用别的类型承载就必须标 @Coerce（上游同样拒）");
+                }
+                receiverCast = declaredReceiver;
+            }
+            explicitReceiver = true;
+            captured = Arrays.copyOfRange(prefix, 1, prefix.length);
         }
-        Type[] targetArgs = Type.getArgumentTypes(plan.targetDescriptor());
+        if (captured.length == 0) {
+            return new Shape(callbackInfo, false, returnable, explicitReceiver, receiverCast, Optional.empty());
+        }
         if (captured.length != targetArgs.length) {
             return mismatch(plan, "处理器 " + plan.handler() + " 捕获 " + captured.length + " 个目标形参，"
                     + "目标方法 " + plan.targetSelector() + " 有 " + targetArgs.length + " 个");
@@ -303,16 +330,38 @@ public final class InjectTransform {
                         + " 的对应形参是 " + targetArgs[i].getClassName() + "；Mixin 语义要求逐位相等");
             }
         }
-        return new Shape(true, true, returnable, Optional.empty());
+        return new Shape(true, true, returnable, explicitReceiver, receiverCast, Optional.empty());
+    }
+
+    /**
+     * 静态处理器的第一个形参是不是「接收者」：形参个数比目标方法多一个，且第一个是对象类型。
+     *
+     * <p>这条判据只用于在 {@code <init>} 的 HEAD 提前拦住「还没有 this 可传」的形态；接收者到底怎么压
+     * 由 {@link #shapeOf} 判——两处都在，但只有 {@code shapeOf} 产出结论。
+     */
+    private static boolean declaresReceiverParameter(InjectionPlan plan, HandlerMethod handler) {
+        if (!handler.isStatic()) {
+            return false;
+        }
+        Type[] declared = handler.argumentTypes();
+        if (declared.length == 0) {
+            return false;
+        }
+        Type last = declared[declared.length - 1];
+        if (!CALLBACK_INFO_TYPE.equals(last) && !CALLBACK_INFO_RETURNABLE_TYPE.equals(last)) {
+            return false;
+        }
+        return declared.length - 1 == Type.getArgumentTypes(plan.targetDescriptor()).length + 1
+                && declared[0].getSort() == Type.OBJECT;
     }
 
     private static Shape reject(InjectionPlan plan, String reason) {
-        return new Shape(false, false, false, Optional.of(
+        return new Shape(false, false, false, false, null, Optional.of(
                 refuse(plan, TransformRejectionCode.INJECT_HANDLER_SHAPE_UNSUPPORTED, reason)));
     }
 
     private static Shape mismatch(InjectionPlan plan, String reason) {
-        return new Shape(false, false, false, Optional.of(
+        return new Shape(false, false, false, false, null, Optional.of(
                 refuse(plan, TransformRejectionCode.INJECT_HANDLER_PARAMETERS_MISMATCH, reason)));
     }
 
@@ -558,7 +607,15 @@ public final class InjectTransform {
             Type[] targetArgs,
             boolean targetIsStatic,
             boolean cancellable,
-            boolean returnable) {}
+            boolean returnable,
+            boolean explicitReceiver,
+            String receiverCast) {
+
+        /** 这条落点要不要先压一个 {@code this}：实例处理器要，静态处理器把接收者写成形参时也要。 */
+        private boolean needsReceiver() {
+            return handler.needsReceiver() || explicitReceiver;
+        }
+    }
 
     /** 只给已判定要改的方法挂上插入器，其余方法原样透传。 */
     private static final class InjectingClassVisitor extends ClassVisitor {
@@ -604,7 +661,7 @@ public final class InjectTransform {
             boolean needsReceiver = false;
             for (PlannedSite site : planned) {
                 byIndex.computeIfAbsent(site.instructionIndex(), unused -> new ArrayList<>()).add(site);
-                needsReceiver |= site.handler().needsReceiver();
+                needsReceiver |= site.needsReceiver();
             }
             this.receiverSlot = needsReceiver;
         }
@@ -653,8 +710,11 @@ public final class InjectTransform {
             mv.visitInsn(site.cancellable() ? Opcodes.ICONST_1 : Opcodes.ICONST_0);
             mv.visitMethodInsn(Opcodes.INVOKESPECIAL, ciClass, "<init>", "(Ljava/lang/String;Z)V", false);
             mv.visitVarInsn(Opcodes.ASTORE, ciSlot);
-            if (!handler.isStatic()) {
+            if (site.needsReceiver()) {
                 mv.visitVarInsn(Opcodes.ALOAD, 0);
+                if (site.receiverCast() != null) {
+                    mv.visitTypeInsn(Opcodes.CHECKCAST, site.receiverCast());
+                }
             }
             if (site.capture()) {
                 loadTargetArguments(site.targetArgs(), site.targetIsStatic());

@@ -1002,6 +1002,8 @@ def shape1(units: list[Unit], indexes: dict):
             severity = "HIGH"
             confidence = "HIGH"
             category = "class-unused"
+            if is_shim(unit.rel):
+                category, severity = "shim-api", "LOW"
             if test_name > 0:
                 category, confidence = "class-test-only", "MED"
                 why = ("整类只在 src/test 出现、src/main 里 0 引用：能力有测试、产品链路没接，"

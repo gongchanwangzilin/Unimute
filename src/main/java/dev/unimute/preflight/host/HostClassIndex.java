@@ -414,6 +414,43 @@ public final class HostClassIndex {
         return new HostClassIndex(index, origins, kinds, interfaces, List.of());
     }
 
+    /**
+     * 把一批制品类并进这份索引：仍是<b>一张表</b>，不是第二张表。
+     *
+     * <p>为什么必须能并：一次加载的类集合 = 宿主 + 库 + 若干制品（每个制品还带嵌套模块）。
+     * 「每个来源各建一份索引」看起来整齐，实际是把「查不到」变成三个可能的来源，而每个都会被写成
+     * 「模组的目标不存在」。所以只有一张表，来源之间的取合一并把事情。
+     *
+     * <p>冲突口径沿用既有约定：宿主↔任何、制品↔制品同名且事实不同即抛（{@link ConflictingClassException}）；
+     * 别名表原样保留，并入的条目会补上它在各命名空间里的写法。
+     */
+    public HostClassIndex plusLoadedClasses(
+            String modId, Path artifact, Set<String> classNames, Function<String, byte[]> bytesOf) {
+        if (modId == null || modId.isBlank()) {
+            throw new IllegalArgumentException("制品 id 不得为空");
+        }
+        Path jar = requirePath(artifact, "artifact");
+        Objects.requireNonNull(classNames, "classNames 不得为空");
+        Objects.requireNonNull(bytesOf, "bytesOf 不得为空");
+        Map<String, ClassFacts> merged = new TreeMap<>(classes);
+        Map<String, String> mergedOrigins = new TreeMap<>(origins);
+        Map<String, SourceKind> mergedKinds = new TreeMap<>(kinds);
+        Map<String, Set<String>> mergedInterfaces = new TreeMap<>();
+        interfaces.forEach((key, value) -> mergedInterfaces.put(key, new TreeSet<>(value)));
+        List<Shadowed> mergedShadowed = new ArrayList<>(shadowed);
+        IndexSource source = IndexSource.artifact(modId, jar);
+        for (String internalName : new TreeSet<>(classNames)) {
+            byte[] bytes = bytesOf.apply(internalName);
+            if (bytes == null) {
+                throw new IllegalStateException("制品 " + modId + " 的类清单包含 " + internalName
+                        + "，但取不到它的字节：清单与字节不是同一份快照，不能拿它当索引基准");
+            }
+            indexClass(bytes, internalName + CLASS_SUFFIX, source, merged, mergedOrigins, mergedKinds,
+                    mergedInterfaces, mergedShadowed);
+        }
+        return new HostClassIndex(merged, mergedOrigins, mergedKinds, mergedInterfaces, mergedShadowed, aliases);
+    }
+
     /** 从宿主 classes 目录（例如 {@code build/classes/java/test}）建索引；遍历顺序不影响结果。 */
     public static HostClassIndex ofClassesDirectory(Path classesRoot) throws IOException {
         Path root = requirePath(classesRoot, "classesRoot");

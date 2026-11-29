@@ -65,7 +65,26 @@ public final class BootProgress implements AutoCloseable {
     public static final String DUMP_PROPERTY = "unimute.splash.dump";
 
     /** 默认硬超时秒数：过渡窗口不该比这更久地占着屏幕。 */
-    private static final long DEFAULT_TIMEOUT_SECONDS = 30L;
+    /**
+     * 硬上限：这是我们<b>自己的</b>窗口的最长存活时间，不是「游戏起来没起来」的判据。
+     *
+     * <p>窗口现在要陪到标题屏就绪为止（资源加载实测 20~40 秒），30 秒会把还在加载的界面判成超时；
+     * 120 秒只兜「永远等不到」这一种形态，超时也会留一行 {@code splash_closed reason=timeout}。
+     */
+    private static final long DEFAULT_TIMEOUT_SECONDS = 120L;
+
+    /**
+     * 「标题屏就绪」的证据，按优先级。
+     *
+     * <p>第一条是我们自己在标题屏 {@code init} 上打的（L5 的 {@code TitleScreenHook}）：它出现的时刻
+     * 就是标题屏真的建好了。第二条是原版的兜底（声音系统在资源读完时起），用于我们的钩子没装上时
+     * 窗口不至于一直挂着。两条都在 {@code latest.log} 里，都只认本次启动新增的内容。
+     */
+    private static final java.util.List<String> TITLE_READY_MARKERS = java.util.List.of(
+            "unimute ui button", "Sound engine started");
+
+    /** 已经打过「界面置顶」那行没有（只打一次，日志里不刷屏）。 */
+    private volatile boolean overlayAnnounced;
 
     private final SplashText text;
     private final PrintStream out;
@@ -130,7 +149,7 @@ public final class BootProgress implements AutoCloseable {
         Font font = pickFont();
         SplashText text = SplashText.forGlyphs(font.canDisplayUpTo(CJK_PROBE) == -1);
 
-        JFrame frame = new JFrame(text.get("title") + " " + version);
+        JFrame frame = new JFrame(version);
         frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
         frame.setResizable(false);
         PaintPanel panel = new PaintPanel();
@@ -183,9 +202,12 @@ public final class BootProgress implements AutoCloseable {
         Runtime.getRuntime().addShutdownHook(new Thread(() -> progress.shutdown("jvm-exit", null)));
         progress.observe(SplashStep.ARGUMENTS);
         SwingUtilities.invokeLater(() -> {
-            frame.setAlwaysOnTop(false);
+            frame.setAlwaysOnTop(true);
             frame.setVisible(true);
         });
+        out.println("UNIMUTE_PROGRESS splash_frame title=" + frame.getTitle()
+                + " size=" + frame.getWidth() + "x" + frame.getHeight()
+                + " overlay=always-on-top closes=title-screen");
         // 接缝的台账打在同一个进程的 stdout 上：旁听它，阶段就不必靠猜。
         progress.tap.ifPresent(System::setOut);
         progress.watch(gameDirectory);
@@ -258,10 +280,19 @@ public final class BootProgress implements AutoCloseable {
         return text.chinese() ? value.zhLabel() : value.enLabel();
     }
 
-    /** 成功：交棒给游戏，立刻关窗。 */
+    /**
+     * 成功：交棒给游戏，立刻关窗。
+     *
+     * <p>{@code handover} 那格写清是<b>什么</b>把我们换下来的：{@code title-screen} 表示标题屏已经建好，
+     * 用户看到的是我们的界面一直陪到那一步；{@code client-window} 是兜底（我们的钩子没打印，窗口只是出现）。
+     */
     public void succeeded() {
+        succeeded("client-window");
+    }
+
+    private void succeeded(String handover) {
         out.println("UNIMUTE_PROGRESS outcome=success step=" + step.name()
-                + " confirmed=" + seen.size() + " total=" + SplashStep.count());
+                + " confirmed=" + seen.size() + " total=" + SplashStep.count() + " handover=" + handover);
         terminal.success();
     }
 
@@ -408,8 +439,15 @@ public final class BootProgress implements AutoCloseable {
                     }
                 }
                 if (step == SplashStep.WINDOW) {
-                    succeeded();
-                    return;
+                    java.util.Optional<String> ready = titleReady(log, startOffset);
+                    if (ready.isPresent()) {
+                        succeeded("title-screen");
+                        return;
+                    }
+                    if (!overlayAnnounced) {
+                        overlayAnnounced = true;
+                        showStatus(text.get("overlay"));
+                    }
                 }
                 if (System.currentTimeMillis() - started > timeoutSeconds * 1000L) {
                     shutdown("timeout", "超过 " + timeoutSeconds + " 秒硬上限");
@@ -421,6 +459,19 @@ public final class BootProgress implements AutoCloseable {
         watcher.setUncaughtExceptionHandler((thread, error) -> shutdown("watcher-failed", String.valueOf(error)));
         watcher.setDaemon(true);
         watcher.start();
+    }
+
+    /**
+     * 标题屏就绪了没有：只在这几行<b>本次新增</b>的日志里找。
+     *
+     * <p>窗口出现不等于加载完了。实测用户看到的形态是：我们的界面在 {@code Backend library} 那一行就退场，
+     * 之后原版的红底加载屏独占屏幕二十多秒——播放器会认为「我们的加载器只是跑了一段，然后就把原版放出来了」。
+     * 所以收窗的条件改成「标题屏建好了」，从窗口出现到那一步之间，我们的界面一直压在上面。
+     */
+    static java.util.Optional<String> titleReady(Path log, long offset) {
+        return TITLE_READY_MARKERS.stream()
+                .filter(marker -> logContainsSince(log, offset, marker))
+                .findFirst();
     }
 
     /** 兜底路径的唯一出口：打一行证据，然后销毁窗口，并把 stdout 交还原主。 */

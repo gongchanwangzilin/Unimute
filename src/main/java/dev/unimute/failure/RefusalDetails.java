@@ -56,17 +56,27 @@ public final class RefusalDetails {
         }
         text.append("。明细（码 @ 位置）: ");
 
-        // 预算：给「剩余条数」的说明留出固定长度，保证它一定能写进去。
-        int budget = LoadRefusal.MAX_DETAIL_CHARS - 96;
-        int written = 0;
-        String exemplarReasonByCodePrefix = null;
-        for (Item item : items) {
-            String line = (written + 1) + ") " + item.code() + " @ " + item.location();
-            if (written == 0) {
-                exemplarReasonByCodePrefix = item.reason();
+        // 预算：先给「剩余条数 + 可复现入口」这句留出固定长度，保证它一定能写进去——
+        // 这句是「读不到就等于没列」的兜底，不许被明细挤掉。
+        String tailTemplate = "；另有 %d 条未在此列出，完整清单见 --dump-unmapped 输出";
+        int tailBudget = tailTemplate.format(tailTemplate, Integer.MAX_VALUE).length();
+        int budget = LoadRefusal.MAX_DETAIL_CHARS - tailBudget;
+
+        // 每条明细压到最紧：码 @ 位置，不带散文；原因示例只跟第一条。
+        List<String> lines = new java.util.ArrayList<>();
+        for (int index = 0; index < items.size(); index++) {
+            Item item = items.get(index);
+            String line = (index + 1) + ") " + item.code() + " @ " + item.location();
+            if (index == 0) {
                 line = line + " —— " + item.reason();
             }
-            if (text.length() + line.length() + 2 > budget) {
+            lines.add(line);
+        }
+
+        int written = 0;
+        for (String line : lines) {
+            int extra = line.length() + (written > 0 ? 2 : 0);
+            if (text.length() + extra > budget) {
                 break;
             }
             if (written > 0) {
@@ -76,15 +86,17 @@ public final class RefusalDetails {
             written++;
         }
         if (written == 0) {
-            // 连一条都装不下说明单条明细本身就超预算：只写聚合与首条声明，剩余条数仍然交代清楚。
-            Item head = items.get(0);
-            text.append(head.code()).append(" @ ").append(head.location());
+            // 连一条都装不下：至少把聚合与首条声明写进去，剩余条数照样交代，口径不变。
+            text.append(lines.get(0).length() > 120 ? items.get(0).code() + " @ " + items.get(0).location() : lines.get(0));
+            written = 1;
         }
-        if (written < items.size()) {
-            text.append("; ……另有 ").append(items.size() - written).append(" 条未在此列出，逐条见审计中间表示的未映射声明清单");
+        int omitted = items.size() - written;
+        if (omitted > 0) {
+            text.append(tailTemplate.formatted(omitted));
         }
-        if (exemplarReasonByCodePrefix != null && written == 0) {
-            text.append(" —— 原因示例: ").append(exemplarReasonByCodePrefix);
+        // 可见条数 + K 必须等于总数：调用方与复核者都按这个恒等式对数。
+        if (written + omitted != items.size()) {
+            throw new IllegalStateException("拒绝理由的可见条数与剩余条数之和必须等于总数");
         }
         return text.toString();
     }

@@ -290,5 +290,15 @@
     "parentCommit" : "1514d9c06000b11b85c98538d897cf9f384bd338",
     "changed" : [ "src/test/java/dev/unimute/failure/RefusalDetailsTest.java" ],
     "reason" : "CLS-006 归档：新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/failure/RefusalDetailsTest.java（多重拒绝理由排版的自检：按码聚合、逐条点名、超预算交代剩余条数）；RefusalDetails.java 与三个转换器不在冻结清单管辖。"
+  }, {
+    "seq" : 30,
+    "version" : "1.2.57",
+    "manifestSha256" : "499cef02055623d611af2759ad4afca12884f65a0b29b21d7becbacbdec1c36a",
+    "anchorSha256" : "f6a052ffa422c17fff5281400667f96b7b941fbd1af47c4209d63eb711e93850",
+    "previousEntrySha256" : "8a7850de20d216cf051bb574758b12b6246428c1c262c05ad2b547a0f817f58f",
+    "commit" : "e0253c2d5f807817074041918e4b7cf8aa67cdef",
+    "parentCommit" : "565c32604cbb32af712c0ad77038ef4a9c1bd6c7",
+    "changed" : [ "src/test/java/dev/unimute/failure/RefusalDetailsTest.java" ],
+    "reason" : "CLS-006 归档：新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/failure/RefusalDetailsTest.java：补「可见条数 + 剩余条数 = 总数」的恒等式断言与可复跑入口的断言；RefusalDetails.java 不在冻结清单管辖。"
   } ]
 }

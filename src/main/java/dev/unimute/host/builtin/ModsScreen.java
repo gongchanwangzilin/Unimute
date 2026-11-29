@@ -473,6 +473,7 @@ public final class ModsScreen {
         List<String> lines = detailLines(rows, api, font, maxWidth);
         clampScroll(lines.size());
         layoutRow = row;
+        runSelfTestActions();
         layoutWidth = maxWidth;
         layoutRows = rows.size();
         layoutContent = content;
@@ -562,8 +563,12 @@ public final class ModsScreen {
         return OTHER_SECTION;
     }
 
-    /** 分节的显示顺序：按规则表，末尾接「其它」——顺序固定，两次打开同一件制品看到的是同一个顺序。 */
-    private static List<String> sectionOrder(List<String> losses) {
+    /**
+     * 分节的显示顺序：按规则表，末尾接「其它」——**顺序固定**，两次打开同一件制品看到同一个顺序。
+     *
+     * <p>包可见是为了让用例能直接钉住段序与确定性；空输入给空列表（「没有缺口就不出节」也是判据）。
+     */
+    static List<String> sectionOrder(List<String> losses) {
         List<String> names = new java.util.ArrayList<>();
         for (String[] rule : SECTION_RULES) {
             for (String entry : losses) {
@@ -608,6 +613,79 @@ public final class ModsScreen {
         if (scroll < 0) {
             scroll = 0;
         }
+    }
+
+    /** 自测动作队列：`-Dunimute.ui.selftest=mods,jump:2,page:down,end` 里 `mods` 之后的部分。 */
+    private static String[] pendingActions;
+    private static boolean actionsParsed;
+    private static int actionsApplied;
+
+    /**
+     * 自测动作：把开关里 `mods,` 后面的动作逐个交给 {@link #keyPressed} ——**与玩家按同一个入口**。
+     *
+     * <p>为什么需要它：Windows 的前台锁让 `SetForegroundWindow` 静默失败，GLFW 收不到键盘事件，
+     * 于是「分节能跳、翻页能翻」在启动里永远验不到。这里不伪造事件、不另写一份跳转逻辑，只调同一个函数。
+     *
+     * <p>在布局算好之后才跑（跳节要用到 `sectionStarts`），且整局只跑一次。
+     */
+    private static void runSelfTestActions() {
+        if (actionsParsed) {
+            return;
+        }
+        actionsParsed = true;
+        String spec = System.getProperty(ModsButton.SELFTEST_PROPERTY, "");
+        if (!spec.startsWith("mods")) {
+            return;
+        }
+        String[] tokens = spec.split(",");
+        java.util.List<String> actions = new java.util.ArrayList<>();
+        for (int index = 1; index < tokens.length; index++) {
+            String token = tokens[index].strip();
+            if (!token.isEmpty()) {
+                actions.add(token);
+            }
+        }
+        if (actions.isEmpty()) {
+            return;
+        }
+        pendingActions = actions.toArray(new String[0]);
+        for (String action : pendingActions) {
+            int keyCode = actionKeyCode(action);
+            if (keyCode < 0) {
+                // 认不出的动作必须点名，不许静默跳过——否则「自测跑过了」是一句没有内容的话。
+                System.out.println("unimute ui mods selftest unknown-action=" + action);
+                continue;
+            }
+            if (keyPressed(keyCode)) {
+                actionsApplied++;
+            }
+        }
+        System.out.println("unimute ui mods selftest actions=" + pendingActions.length
+                + " applied=" + actionsApplied);
+    }
+
+    /** 动作名 → 键码（GLFW 数值）。认不出给 -1，由调用方点名。 */
+    private static int actionKeyCode(String action) {
+        if (action.startsWith("jump:")) {
+            int section = singleDigit(action.substring("jump:".length()).strip());
+            return section > 0 ? 48 + section : -1;
+        }
+        return switch (action) {
+            case "page:down" -> 267;
+            case "page:up" -> 266;
+            case "home" -> 268;
+            case "end" -> 269;
+            default -> -1;
+        };
+    }
+
+    /** 一位数字（1..9）→ 数值；别的形态给 -1。不抛异常，所以不需要一个沉默的 catch。 */
+    private static int singleDigit(String text) {
+        if (text.length() != 1) {
+            return -1;
+        }
+        char digit = text.charAt(0);
+        return digit >= '1' && digit <= '9' ? digit - '0' : -1;
     }
 
     /**

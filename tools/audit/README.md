@@ -10,14 +10,27 @@ catch 空吞、null/Optional 守卫静默退出、sealed 失败分支未消费�
 ## 一条命令
 
 ```bash
-bash tools/audit/run.sh                 # 反证 + 扫描，报告写 build/audit/
+bash tools/audit/run.sh                 # 反证 + 扫描 + 与基线比对，报告写 build/audit/
 bash tools/audit/run.sh <仓库根>        # 扫别的 worktree（层线程的树）
 bash tools/audit/run.sh <仓库根> <输出> # 指定输出目录
+NO_BASELINE=1 bash tools/audit/run.sh   # 不比对基线，只看本次结果
 ```
 
 依赖只有 Python 3（标准库），不联网、不调 javac、**不写仓库任何文件**（报告只写输出目录）。
 退出码：`0` 正常；`1` 反证失败（扫描器自己有问题）；`3` 有文件没解析成功（本次结果不可用）；
-`4` 有命中指错了行。**非零退出时不要采信它的报告。**
+`4` 有命中指错了行；`6` 相对基线新增了 HIGH（回归）。**非零退出时不要采信它的报告。**
+
+## 基线闸门（新增 HIGH = 回归）
+
+`tools/audit/baseline/hidden-audit-baseline.json` 记下某个树的 HIGH 桶。`run.sh` 默认与它比对：
+
+```bash
+# 记基线（在整合树上由主执行；键不含行号，代码移位不算回归）
+python tools/audit/hidden_audit.py --root . --out build/audit     --write-baseline tools/audit/baseline/hidden-audit-baseline.json
+```
+
+比对结果写在报告第 7 节，并在终端逐条列出 `REGRESSION` / `FIXED`。新增 HIGH 时退出码为 6，
+可以当闸门用；消失的 HIGH 会被列成「修复或改名，需人工确认是哪一种」。
 
 ## 输出
 
@@ -26,13 +39,18 @@ bash tools/audit/run.sh <仓库根> <输出> # 指定输出目录
 
 ### 类别与严重度
 
-| 类别 | 含义 | 严重度 |
-| --- | --- | --- |
-| `unconsumed` | 全仓（含声明文件自身）0 引用 | 守卫谓词、枚举常量 → HIGH；其余 MED |
-| `test-only` | 产品路径 0 引用，只有 `src/test` 引用——测试绿是因为测试自己调它 | HIGH |
-| `write-only-field` | 字段只有赋值、从未被读取（台账有值、报表恒默认） | HIGH |
-| `internal-only` | 只在声明文件内被用，外部 0 引用（可见性过宽或外部接线缺失） | MED |
-| `weak-ref-only` | 只有裸标识符形态出现，可能是同名局部变量，不作结论 | LOW |
+| 类别 | 形态 | 含义 | 严重度 |
+| --- | --- | --- | --- |
+| `unconsumed` | 1 | 全仓（含声明文件自身）0 引用 | 守卫谓词、枚举常量 → HIGH；其余 MED |
+| `test-only` | 1 | 产品路径 0 引用，只有 `src/test` 引用——测试绿是因为测试自己调它 | HIGH |
+| `write-only-field` | 1 | 字段只有赋值、从未被读取（台账有值、报表恒默认） | HIGH |
+| `internal-only` | 1 | 只在声明文件内被用，外部 0 引用（可见性过宽或外部接线缺失） | MED |
+| `weak-ref-only` | 1 | 只有裸标识符形态出现，可能是同名局部变量，不作结论 | LOW |
+| `stub-return` | 2 | 方法体只有一条默认值返回（`null`/`0`/`false`/`""`），或末尾无条件兜底 | 唯一语句 + 数据名 → HIGH；末尾兜底 → MED/LOW |
+| `stub-empty-collection` | 2 | 方法体只有一条 `Map.of()` / `List.of()` / `Set.of()` 返回 | HIGH |
+| `empty-collection-field` | 2 | 承载字段初始化成空集合（名字不像 EMPTY） | MED |
+| `placeholder-throw` | 2 | `throw new AssertionError("TODO …")` 一类占位异常 | HIGH |
+| `unsupported-throw` | 2 | 非垫片代码里 `throw new UnsupportedOperationException(...)` | MED |
 
 HIGH 桶是可对外引用的结论；LOW 桶是「值低但仍列出」，逐条写了不确定度。
 
@@ -54,7 +72,10 @@ HIGH 桶是可对外引用的结论；LOW 桶是「值低但仍列出」，逐�
 - 所属类型继承了**索引外**类型（ASM 访问器、`javax.tools.FileObject` 等）：解析不到父类型成员，
   无法排除动态派发，一律降到 LOW 并在不确定度里写明是哪个外部父类型；
 - record 组件隐式访问器、注解类型元素：编译器隐式消费；
-- 私有/包私有成员：不在形态 1 范围内（另有计数）。
+- 私有/包私有成员：不在形态 1 范围内（另有计数）；
+- 形态 2 另外排除：`@ExplicitAbstain` 的方法/类、上游兼容垫片（`net/fabricmc` 等）里的
+  `UnsupportedOperationException`（AGENTS.md 允许）、循环末尾返回空集合（「没找到」的正常写法）、
+  含否定词的拒绝消息里的「未实现/占位」（那是正确行为）。
 
 ## 反证（扫描器自己先被验一遍）
 
@@ -72,7 +93,7 @@ HIGH 桶是可对外引用的结论；LOW 桶是「值低但仍列出」，逐�
 | 形态 | 内容 | 状态 |
 | --- | --- | --- |
 | 1 | 已定义但无人消费（方法/字段/枚举常量） | **已实现** |
-| 2 | 桩与占位（`Map.of()` / `return null` / `UnsupportedOperationException`） | 待做 |
+| 2 | 桩与占位（`Map.of()` / `return null` / `UnsupportedOperationException`） | **已实现** |
 | 3 | 吞异常与静默降级（与 SC001–SC007 去重） | 待做 |
 | 4 | 测试假绿（`@Disabled`、无断言用例） | 待做 |
 | 5 | 承诺与实现的缺口（TODO 密度、`@ExplicitAbstain` 密度、定义了却无人抛的拒绝码） | 待做 |

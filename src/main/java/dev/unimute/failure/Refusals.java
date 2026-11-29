@@ -44,6 +44,14 @@ public final class Refusals {
      * 更关键的是归因：trace 的内容全由我们生成，与任何模组的声明无关——用它拒绝放行等于把
      * 「我们记错了」判成「模组坏了」。
      */
+    /**
+     * 有声明我们没承载（转换期或预检期）。**归我方债**：模组写了合法声明，我们没接住。
+     *
+     * <p>它此前不带码表而直接参与拒绝构造，于是归因表第一次见到它时抛「没有登记归因」——
+     * 那条抛正是机制在起作用：未登记的码不许被静默归进某个桶。登记在这里，与缺口桶一致。
+     */
+    public static final String UNMAPPED_DECLARATIONS = "UNMAPPED_DECLARATIONS";
+
     public static final String TRACE_INVALID = "TRACE_INVALID";
 
     /**

@@ -69,6 +69,8 @@ public final class AttributionTable {
         table.put(Refusals.PROVIDES_IMPERSONATES, Debt.MOD_CONFLICT);
         // 我们自己记的东西出错：trace 自检未通过、注入台账记重。两者都是加载器缺陷。
         table.put(Refusals.TRACE_INVALID, Debt.OUR_DEBT);
+        // 「有声明我们没承载」是我们没接住合法声明，不是模组写错。
+        table.put(Refusals.UNMAPPED_DECLARATIONS, Debt.OUR_DEBT);
         table.put(Refusals.REGISTRY_DUPLICATE_ENTRY, Debt.OUR_DEBT);
         TABLE = Collections.unmodifiableMap(table);
     }

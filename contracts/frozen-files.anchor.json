@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "0c674ab562e557e15f927df903214c377e337c8bf6dc5e8f5a306d90c243f6fb",
+  "sha256" : "ed353f9d276fb791ec64407cdf903df05f4b683eb3b0e3cfc971fb7cb0e5a120",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "新增 0 项、变更 1 项、移除 0 项——build.gradle（加 compileOnly com.mojang:brigadier:1.1.8，L5 声明 RegisterClientCommandsEvent 需要 CommandDispatcher 的编译期可见性；版本照 1.20.1 version json 原文取）；依据 CLS-024",
-  "chainVersion" : "1.2.167"
+  "lastChangeReason" : "新增 0 项、变更 3 项、移除 0 项——build.gradle（加 compileOnly com.mojang:brigadier:1.1.8，版本照 1.20.1 version json 原文）、src/test/java/dev/unimute/host/HostShimSourceTest.java（补 dev/unimute/host/shims/ 的代表类 ForgeEventBus）、src/test/java/dev/unimute/host/ScreenViewBytesTest.java（改按内部名读字节，不再用类字面量，避免测试运行期被迫加载整条游戏父链）；依据 CLS-024",
+  "chainVersion" : "1.2.168"
 }

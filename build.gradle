@@ -78,6 +78,7 @@ dependencies {
     // 同样 compileOnly：运行期由 version json 的 libraries 提供，打进产物就是同一个 FQN 两份定义。
     compileOnly 'com.mojang:brigadier:1.1.8'
 
+
     testImplementation platform('org.junit:junit-bom:6.1.3')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'

@@ -332,8 +332,20 @@ public final class InjectTransform {
                 continue;
             }
             int handlerIndex = (explicitReceiver ? 1 : 0) + i;
-            if (handler.isCoerced(handlerIndex) && coercible(captured[i], targetArgs[i], classTable)) {
+            boolean coerced = handler.isCoerced(handlerIndex);
+            FrameHierarchy.Assignability assignability = coerced
+                    ? coercible(captured[i], targetArgs[i], classTable)
+                    : FrameHierarchy.Assignability.NO;
+            if (assignability == FrameHierarchy.Assignability.YES) {
                 continue;
+            }
+            if (assignability == FrameHierarchy.Assignability.UNKNOWN) {
+                return new Shape(false, false, false, false, null, Optional.of(refuse(plan,
+                        TransformRejectionCode.FRAME_HIERARCHY_UNRESOLVED,
+                        "处理器 " + plan.handler() + " 第 " + (handlerIndex + 1) + " 个形参 " + captured[i].getClassName()
+                                + " 标了 @Coerce，而目标 " + targetArgs[i].getClassName()
+                                + " 与它的层级关系在我们能读到的范围内解析不到（宿主类表与 classpath 都没有这条父链）；"
+                                + "判不了能不能协变，就不写成「模组签名写错」——这是我们索引覆盖的缺口")));
             }
             return mismatch(plan, "处理器 " + plan.handler() + " 捕获的第 " + (i + 1) + " 个形参是 "
                     + captured[i].getClassName() + "，目标方法 " + plan.targetSelector()
@@ -359,25 +371,28 @@ public final class InjectTransform {
      * 所以这条判据只在 {@code @Coerce} 存在时才被问到。**形参个数必须先相等**：个数不等时上游直接判不合法，
      * 按子集放宽会让我们生成少压参数的调用点，坏字节码落在我们手上。
      */
-    private static boolean coercible(Type handlerType, Type targetType, Map<String, byte[]> classTable) {
+    private static FrameHierarchy.Assignability coercible(
+            Type handlerType, Type targetType, Map<String, byte[]> classTable) {
         if (handlerType.equals(targetType)) {
-            return true;
+            return FrameHierarchy.Assignability.YES;
         }
         int handlerSort = handlerType.getSort();
         int targetSort = targetType.getSort();
         if (handlerSort >= Type.ARRAY && targetSort >= Type.ARRAY && handlerSort == targetSort) {
             if (handlerSort == Type.ARRAY && handlerType.getDimensions() != targetType.getDimensions()) {
-                return false;
+                return FrameHierarchy.Assignability.NO;
             }
             return coercible(handlerType.getElementType(), targetType.getElementType(), classTable);
         }
         if (handlerSort == Type.OBJECT && targetSort == Type.OBJECT) {
             return new FrameHierarchy(classTable)
-                    .isAssignableTo(targetType.getInternalName(), handlerType.getInternalName());
+                    .assignability(targetType.getInternalName(), handlerType.getInternalName());
         }
         String declared = handlerType.getDescriptor();
         return "I".equals(targetType.getDescriptor()) && declared.length() == 1
-                && "IBSCZ".indexOf(declared.charAt(0)) > -1;
+                && "IBSCZ".indexOf(declared.charAt(0)) > -1
+                ? FrameHierarchy.Assignability.YES
+                : FrameHierarchy.Assignability.NO;
     }
 
     /**

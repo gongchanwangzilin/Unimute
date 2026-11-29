@@ -722,15 +722,37 @@ public final class InjectionEngine {
     }
 
     /**
-     * 上游 Mixin 的应用次序：合并（含 {@code @Overwrite} 的方法体替换）在注入之前
-     * （{@code MixinApplicatorStandard.ApplicatorPass} 的 {@code MAIN} 之后才轮到 {@code INJECT_APPLY}）。
+     * 注入器的应用次序，按上游 {@code InjectionInfo} 的 order 常量分档。
      *
-     * <p>此前这里只按 {@code kind().name()} 排序，字母序让 {@code INJECT} 排在 {@code OVERWRITE} 前面，
-     * 于是同一方法上 A 的 {@code @Overwrite} 会把 B 已插进去的回调整块换掉，而两条账各自记 {@code APPLIED}
-     * ——不炸、静默少功能、台账全绿。这个次序是字节码正确性的一部分，不是风格。
+     * <p>数值来源：{@code InjectionInfo.java:139-160} 的 EARLY 0 / DEFAULT 1000 / LATE 2000 /
+     * REDIRECT 10000 / AFTER_REDIRECT 20000，由 UNIM-40 抄录后主导者转达。<b>我自己解开的
+     * {@code mixin-0.8.5-sources.jar} 里不含这一段</b>（那份不是同一棵树），所以这几个数字记作
+     * 「转引，未在本机原文核对」；改它们之前先找到原文。
+     *
+     * <p>两条不依赖具体数值、必须成立的关系：
+     *
+     * <ol>
+     *   <li><b>合并（含 {@code @Overwrite} 的方法体替换）在一切注入之前</b>
+     *       （{@code MixinApplicatorStandard.ApplicatorPass} 走完 {@code MAIN} 才轮到 {@code INJECT_APPLY}）。
+     *       这条不成立时，同一方法上 A 的 {@code @Overwrite} 会把 B 已插进去的回调整块换掉，
+     *       而两条账各自记 {@code APPLIED}——不炸、静默少功能、台账全绿。</li>
+     *   <li><b>{@code @Redirect} 在 {@code @Inject} 之后</b>：重定向改的是调用本身，注入插的是调用旁边的回调，
+     *       颠倒过来会让重定向改写一条已经被插过回调的指令。</li>
+     * </ol>
+     *
+     * <p>此前只按 {@code kind().name()} 排序，字母序恰好给出 INJECT 先、REDIRECT 后——行为对而理由是错的，
+     * 任何插在这两个名字之间的 kind 都会翻。次序是字节码正确性的一部分，不是风格。
+     *
+     * <p>{@code @Inject} 自己的 EARLY/LATE 由注解的 {@code order} 决定，那个值还没进 IR，所以现在一律按
+     * DEFAULT 分档；等它进来再在这一处按注解值取。
      */
-    private static int passRank(InjectionPlan plan) {
-        return plan.kind() == InjectionKind.OVERWRITE ? 0 : 1;
+    private static int orderRank(InjectionPlan plan) {
+        return switch (plan.kind()) {
+            case OVERWRITE -> -1;
+            case INJECT -> 1000;
+            case REDIRECT -> 10000;
+            default -> 20000;
+        };
     }
 
     /** 同一份计划换到声明者身上：目标类改成声明者，成员与注入点原样保留。 */
@@ -777,7 +799,7 @@ public final class InjectionEngine {
             return new ClassTransform(null, ledger);
         }
         List<InjectionPlan> ordered = new ArrayList<>(plans);
-        ordered.sort(Comparator.comparingInt((InjectionPlan plan) -> passRank(plan))
+        ordered.sort(Comparator.comparingInt((InjectionPlan plan) -> orderRank(plan))
                 .thenComparing((InjectionPlan plan) -> plan.kind().name())
                 .thenComparing(InjectionPlan::targetSelector)
                 .thenComparing(InjectionPlan::handler)

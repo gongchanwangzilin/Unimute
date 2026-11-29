@@ -50,21 +50,41 @@ public final class FrameHierarchy {
      * {@code sub} 能不能直接当成 {@code superType} 用——上游 {@code Injector.canCoerce} 的对象分支就是这个判断
      * （{@code to.hasSuperClass(from, Traversal.ALL, true)}，见 {@code Injector.java:738}）。
      *
-     * <p>父链与接口链都读不出来时返回 false 而不是抛：这条判据的用途是决定要不要拒绝一个 {@code @Coerce}
-     * 形参，「读不出层级」不构成「可以当超类型用」。拒绝是带码的，模组作者看到的是这条理由，而不是一次崩溃。
+     * <p>父链与接口链都读不出来时返回 {@link Assignability#UNKNOWN}，不抛也不并进 {@code NO}：
+     * 「读不出层级」既不构成「可以当超类型用」，也不构成「模组签名写错」。
      */
-    public boolean isAssignableTo(String sub, String superType) {
+    public Assignability assignability(String sub, String superType) {
         if (sub.equals(superType) || "java/lang/Object".equals(superType)) {
-            return true;
+            return Assignability.YES;
         }
         if (sub.startsWith("[")) {
-            return "java/lang/Cloneable".equals(superType) || "java/io/Serializable".equals(superType);
+            return "java/lang/Cloneable".equals(superType) || "java/io/Serializable".equals(superType)
+                    ? Assignability.YES
+                    : Assignability.NO;
         }
-        try {
-            return superChain(sub).contains(superType) || interfaceClosure(sub).contains(superType);
-        } catch (Unresolved unresolved) {
-            return false;
-        }
+        // 「读不出」是返回值，不是异常，也不是一条 if 守卫：两条链都用 Optional 组合成值，
+        // 任一侧读不到就整体落到 UNKNOWN。用 catch 或 isEmpty 守卫接它，都是拿「缺席」当控制流。
+        return superChain(sub)
+                .flatMap(supers -> interfaceClosure(sub).map(names ->
+                        supers.contains(superType) || names.contains(superType)
+                                ? Assignability.YES
+                                : Assignability.NO))
+                .orElse(Assignability.UNKNOWN);
+    }
+
+    /**
+     * 「能不能当超类型用」的三态。
+     *
+     * <p><b>读不出层级不许并进 NO。</b>并进去之后上层只能报「处理器签名写错了」，而那件事是模组的；
+     * 真相是我们的索引没覆盖这条父链——把我们的缺口记成模组的错，正是「假缺口比真缺口更贵」的那种。
+     * 三态逼调用方为「我们不知道」单独选一条出口（本项目里是带 {@code FRAME_HIERARCHY_UNRESOLVED}
+     * 拒绝并写明索引范围），而不是让它悄悄落进模组缺陷那一桶。
+     */
+    public enum Assignability {
+        YES,
+        NO,
+        /** 父链/接口链在我们能读到的范围内解析不到，判不了。 */
+        UNKNOWN
     }
 
     /**
@@ -85,15 +105,19 @@ public final class FrameHierarchy {
         if ("java/lang/Object".equals(first) || "java/lang/Object".equals(second)) {
             return "java/lang/Object";
         }
-        List<String> leftSupers = superChain(first);
-        Set<String> rightSupers = new TreeSet<>(superChain(second));
+        List<String> leftSupers = superChain(first)
+                .orElseThrow(() -> new Unresolved(first, second, "第一支的父链在我们能读到的范围内解析不到"));
+        Set<String> rightSupers = new TreeSet<>(superChain(second)
+                .orElseThrow(() -> new Unresolved(first, second, "第二支的父链在我们能读到的范围内解析不到")));
         for (String candidate : leftSupers) {
             if (rightSupers.contains(candidate)) {
                 return candidate;
             }
         }
-        Set<String> rightInterfaces = interfaceClosure(second);
-        for (String candidate : interfaceClosure(first)) {
+        Set<String> rightInterfaces = interfaceClosure(second)
+                .orElseThrow(() -> new Unresolved(first, second, "第二支的接口链在我们能读到的范围内解析不到"));
+        for (String candidate : interfaceClosure(first)
+                .orElseThrow(() -> new Unresolved(first, second, "第一支的接口链在我们能读到的范围内解析不到"))) {
             if (rightInterfaces.contains(candidate)) {
                 return candidate;
             }
@@ -109,31 +133,35 @@ public final class FrameHierarchy {
      * 两个各自继承平台类型的类会被判成「没有公共类型」——那不是严谨，是把「我们不读平台字节」
      * 错当成了「平台类型没有祖先」。
      */
-    private List<String> superChain(String internalName) {
+    private Optional<List<String>> superChain(String internalName) {
         List<String> chain = new ArrayList<>();
-        String current = internalName;
-        while (current != null) {
+        Optional<String> cursor = Optional.of(internalName);
+        while (cursor.isPresent()) {
+            String current = cursor.get();
             chain.add(current);
             if ("java/lang/Object".equals(current)) {
-                return chain;
+                return Optional.of(chain);
             }
             if (isPlatformType(current) && !table.containsKey(current)) {
                 chain.add("java/lang/Object");
-                return chain;
+                return Optional.of(chain);
             }
-            String link = current;
-            Clazz clazz = resolve(link).orElseThrow(() -> new Unresolved(internalName, link,
-                    "父链上的类型 " + link + " 在宿主类表与 classpath 里都没有"));
-            current = clazz.superName();
+            // 下一步：解析不到父类时游标变空、循环结束，走到末尾的 Optional.empty()——
+            // 「链在中途断了」与「链正常走到 Object」由出口不同来分，不靠中途的守卫返回。
+            cursor = resolve(current).map(Clazz::superName);
         }
-        return chain;
+        return Optional.empty();
     }
 
     /** 整条父类链上出现过的接口及其父接口（广度优先，去重）；平台接口是叶子，只记名不读字节。 */
-    private Set<String> interfaceClosure(String internalName) {
+    private Optional<Set<String>> interfaceClosure(String internalName) {
+        return superChain(internalName).map(this::interfaceClosureOf);
+    }
+
+    private Set<String> interfaceClosureOf(List<String> chain) {
         Set<String> seen = new LinkedHashSet<>();
         Deque<String> queue = new ArrayDeque<>();
-        for (String member : superChain(internalName)) {
+        for (String member : chain) {
             queue.addAll(interfacesOf(member));
         }
         while (!queue.isEmpty()) {

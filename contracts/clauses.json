@@ -96,7 +96,11 @@
       "enforcedBy": [
         {
           "kind": "TEST",
-          "ref": "dev.unimute.convert.ConverterContractTest#refusesWhenAnyDeclarationIsUnmapped"
+          "ref": "dev.unimute.contract.Clause006CompletenessTest#schemaRefusesAnIrThatStillCarriesAnUnmappedDeclaration"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.contract.Clause006CompletenessTest#aStepThatDidNotTakeEffectNeverDerivesAFullyEffectiveVerdict"
         },
         {
           "kind": "SCHEMA",

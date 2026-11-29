@@ -124,7 +124,7 @@ Java 侧的类型化模型是 `dev.unimute.ir.UmIr`，构造即校验必填字�
 | `/mixinConfig/configEntry` | string | 必填 | 配置文件在制品内的条目路径 |
 | `/mixinConfig/packageName` | string | 必填 | Mixin 包名 |
 | `/mixinConfig/required` | boolean | 必填 | 配置自身的 required 声明（缺省 true；优先级：config.required > injectors.defaultRequire > true）。false 表示目标缺失时允许跳过 |
-| `/mixinConfig/requiredCount` | integer | 选填 | 每条注入至少匹配多少处（`injectors.defaultRequire` 的计数形态，缺省 1）。布尔只说「缺了要不要跳过」，计数说「匹配数够不够」；取 0/1 时折进 `required`，>1 时由强制点按匹配数核对，强制点上线前以 `MIXIN_REQUIRE_COUNT_UNSUPPORTED` 拒绝 |
+| `/mixinConfig/requiredCount` | integer | 选填 | 每条注入至少匹配多少处（`injectors.defaultRequire` 的计数形态，缺省 1）。布尔只说「缺了要不要跳过」，计数说「匹配数够不够」；0 = 不做计数要求（任何匹配数含零都合格，永不因匹配数失败）；1（含缺省）= 至少一处；>1 = 至少 N 处，强制点上线前以 `MIXIN_REQUIRE_COUNT_UNSUPPORTED` 拒绝；负数在解析注解时折成实际值、不许进中间表示。与 `required` 的分工：那个管「目标类不在就跳过配置」（缺席），这个管「目标类在但一处都没匹配算不算失败」（零匹配） |
 | `/mixinConfig/ignoredKeys` | array\<string\> | 可选 | 已识别但对 v1 语义无影响的配置键，按字典序留痕 |
 | `/mixinConfig/mixins` | array\<mixinClass\> | 必填 | 该配置下的 Mixin 类，按类名排序 |
 | `/mixinConfig/origin` | origin | 必填 | 溯源，指向 `fabric.mod.json#/mixins/<i>` |

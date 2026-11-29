@@ -485,7 +485,7 @@
           "type": "boolean"
         },
         "requiredCount": {
-          "description": "每条注入至少匹配多少处（injectors.defaultRequire 的计数形态，缺省 1）。required 布尔装不下 >1 的语义：布尔只说「缺了要不要跳过」，计数说「匹配数够不够」。仍为 0 或 1 时折进 required，>1 时由强制点按匹配数核对；强制点上线前，>1 的配置以 MIXIN_REQUIRE_COUNT_UNSUPPORTED 拒绝，不静默少做。",
+          "description": "每条注入至少匹配多少处（injectors.defaultRequire 的计数形态）。三种取值语义不同，不许互相折算：0 = 不做计数要求，任何匹配数（含零）都合格，永不因匹配数失败；1（含缺省）= 至少匹配一处；>1 = 至少匹配 N 处，强制点上线前以 MIXIN_REQUIRE_COUNT_UNSUPPORTED 拒绝，不静默少做。负数由转换器解析注解时折成实际值，不许进中间表示。与 required 布尔的分工：required 管「目标类不在就跳过这个配置」（缺席），requiredCount 管「目标类在、但一处都没匹配算不算失败」（零匹配）——把 0 折进 required 会把上游的宽容翻成我们的失败。",
           "type": "integer",
           "minimum": 0
         },

@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.114",
+  "frozenVersion" : "1.2.115",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "契约冻结重算：合入 L2 74a0826f、L4 9bf328f5、L5 2947efe9/91e4a969/d48d668d；MALFORMED 移出缺口表、注册项两条新码、注入两条断言按场景事实改码；新增 3 变更 4 移除 0——src/test/java/dev/unimute/host/ConstructorAbsenceAttributionTest.java, src/test/java/dev/unimute/inject/injectAt/CoerceReceiverTest.java, src/test/java/dev/unimute/inject/InjectionEngineTest.java，涉及 CLS-005",
-    "added" : [ "src/test/java/dev/unimute/host/ConstructorAbsenceAttributionTest.java", "src/test/java/dev/unimute/host/TraceSelfConsistencyTest.java", "src/test/java/dev/unimute/inject/injectAt/CoerceReceiverTest.java" ],
-    "changed" : [ "src/test/java/dev/unimute/convert/SelectorShapeJudgementTest.java（64c96529c1bf33c64c5eb2fa83bb6a091744a86d05e463ad56292230f5b06afd → 9d72a0b36005b06c9fdee374800f48d6f8143ac0b04bd0e9c91d239b7c3180b1）", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（109892e47ddcd5a465fae88a85b9eeaab6f396a43929ebc217e8bdb0c052337c → bda5a877e8b72b2e9cb0df40ddc5f7e4c0f8c357d9cdcf8a3eb3c4de3664aeff）", "src/test/java/dev/unimute/inject/InjectionEngineTest.java（8388e850aa0f20c18a1e2493ba3f8c2b0b01a560ca733c486200abe711bced3a → 6791cf5b5598e3f8974ad990b5099c4084398330b25fa2ad081e9995692b9903）", "src/test/java/dev/unimute/preflight/ProductionPathCodesTest.java（23c48d1b45597099efd0400bc1c264ec610a8a23359d526311903d711c6833ec → 23a590fa0974a79cd9baa64f8baa52fa4d589cd632c171bc0ca414c5c65be1a6）" ],
+    "reason" : "契约冻结重算：修复 CapabilityGapCodes 登记一致性、新增 LAUNCH_PLUGIN_UNSUPPORTED、缺口家族断言改为点名清单；新增 0 变更 1 移除 0——src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java，涉及 CLS-005",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（bda5a877e8b72b2e9cb0df40ddc5f7e4c0f8c357d9cdcf8a3eb3c4de3664aeff → db3dbbd676bc4f9cd81d942b604485e14d2ca9fea0da43268a29111c8f7a3690）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -482,6 +482,11 @@
     "reason" : "契约冻结重算：合入 L2 74a0826f、L4 9bf328f5、L5 2947efe9/91e4a969/d48d668d；MALFORMED 移出缺口表、注册项两条新码、注入两条断言按场景事实改码；新增 3 变更 4 移除 0——src/test/java/dev/unimute/host/ConstructorAbsenceAttributionTest.java, src/test/java/dev/unimute/inject/injectAt/CoerceReceiverTest.java, src/test/java/dev/unimute/inject/InjectionEngineTest.java，涉及 CLS-005",
     "added" : [ "src/test/java/dev/unimute/host/ConstructorAbsenceAttributionTest.java", "src/test/java/dev/unimute/host/TraceSelfConsistencyTest.java", "src/test/java/dev/unimute/inject/injectAt/CoerceReceiverTest.java" ],
     "changed" : [ "src/test/java/dev/unimute/convert/SelectorShapeJudgementTest.java（64c96529c1bf33c64c5eb2fa83bb6a091744a86d05e463ad56292230f5b06afd → 9d72a0b36005b06c9fdee374800f48d6f8143ac0b04bd0e9c91d239b7c3180b1）", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（109892e47ddcd5a465fae88a85b9eeaab6f396a43929ebc217e8bdb0c052337c → bda5a877e8b72b2e9cb0df40ddc5f7e4c0f8c357d9cdcf8a3eb3c4de3664aeff）", "src/test/java/dev/unimute/inject/InjectionEngineTest.java（8388e850aa0f20c18a1e2493ba3f8c2b0b01a560ca733c486200abe711bced3a → 6791cf5b5598e3f8974ad990b5099c4084398330b25fa2ad081e9995692b9903）", "src/test/java/dev/unimute/preflight/ProductionPathCodesTest.java（23c48d1b45597099efd0400bc1c264ec610a8a23359d526311903d711c6833ec → 23a590fa0974a79cd9baa64f8baa52fa4d589cd632c171bc0ca414c5c65be1a6）" ],
+    "removed" : [ ]
+  }, {
+    "reason" : "契约冻结重算：修复 CapabilityGapCodes 登记一致性、新增 LAUNCH_PLUGIN_UNSUPPORTED、缺口家族断言改为点名清单；新增 0 变更 1 移除 0——src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java，涉及 CLS-005",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（bda5a877e8b72b2e9cb0df40ddc5f7e4c0f8c357d9cdcf8a3eb3c4de3664aeff → db3dbbd676bc4f9cd81d942b604485e14d2ca9fea0da43268a29111c8f7a3690）" ],
     "removed" : [ ]
   } ],
   "testMethods" : {
@@ -1118,7 +1123,7 @@
     "sha256" : "070ffde547ee14da24c1c095baa891d7f458171623df3f718f6bbf5f9f058f95"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java",
-    "sha256" : "bda5a877e8b72b2e9cb0df40ddc5f7e4c0f8c357d9cdcf8a3eb3c4de3664aeff"
+    "sha256" : "db3dbbd676bc4f9cd81d942b604485e14d2ca9fea0da43268a29111c8f7a3690"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapTest.java",
     "sha256" : "858268e62461b5474e1603628bb41c4ac02024b7f5f0555e6932f252d4461661"

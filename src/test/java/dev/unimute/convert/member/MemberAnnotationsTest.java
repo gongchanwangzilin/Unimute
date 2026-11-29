@@ -25,8 +25,9 @@ import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 
 /**
- * 成员级注解承载的最小用例：正例证明六个注解被识别成四要素记载且不再阻断转换，
- * 反例证明不认识的成员注解仍按 CLS-006 拒绝（承载不等于放宽白名单）。
+ * 成员级注解承载的最小用例：正例证明六个注解被识别成四要素记载且不再阻断转换；
+ * 反例分两栏——包外注解（{@code @Deprecated}）留痕不拒绝，Mixin 家族里 v1 没实现的
+ * 成员注解仍按 CLS-006 拒绝（承载不等于放宽白名单）。
  */
 class MemberAnnotationsTest {
 
@@ -38,6 +39,8 @@ class MemberAnnotationsTest {
     private static final String ACCESSOR = "Lorg/spongepowered/asm/mixin/gen/Accessor;";
     private static final String INVOKER = "Lorg/spongepowered/asm/mixin/gen/Invoker;";
     private static final String INJECT = "Lorg/spongepowered/asm/mixin/injection/Inject;";
+    private static final String WRAP_OPERATION =
+            "Lcom/llamalad7/mixinextras/injector/wrapoperation/WrapOperation;";
 
     private static final String MIXIN_CLASS = "com.example.mixin.MemberMixin";
     private static final String MIXIN_ENTRY = "com/example/mixin/MemberMixin.class";
@@ -95,17 +98,38 @@ class MemberAnnotationsTest {
     }
 
     @Test
-    void unknownMemberAnnotationStaysUnmapped(@TempDir Path directory) throws IOException {
-        MemberAnnotations.Enrichment enrichment =
-                MemberAnnotations.enrich("FABRIC", MIXIN_CLASS, MIXIN_ENTRY, mixinWithUnknownMemberAnnotation());
+    void foreignMemberAnnotationIsTracedButNeverRefused(@TempDir Path directory) throws IOException {
+        byte[] bytes = mixinWithForeignMemberAnnotation();
+        MemberAnnotations.Enrichment enrichment = MemberAnnotations.enrich("FABRIC", MIXIN_CLASS, MIXIN_ENTRY, bytes);
+
+        assertTrue(
+                enrichment.declared().unmappable().isEmpty(),
+                () -> "包外成员注解不是模组对宿主的声明，不该产生未映射声明: "
+                        + enrichment.declared().unmappable());
+        assertEquals(
+                List.of("Deprecated"),
+                enrichment.declared().ignoredAnnotations().stream()
+                        .map(MixinClassReader.IgnoredAnnotation::annotation)
+                        .toList(),
+                () -> "被忽略的成员注解必须留痕，重建时不许蒸发: " + enrichment.declared().ignoredAnnotations());
+
+        FabricConverter.Outcome outcome = new FabricConverter().convert(modJar(directory, bytes));
+        assertInstanceOf(
+                FabricConverter.Outcome.Converted.class, outcome, () -> "@Deprecated 不许再造成整件拒绝: " + outcome);
+    }
+
+    @Test
+    void unimplementedMixinMemberAnnotationStaysUnmapped(@TempDir Path directory) throws IOException {
+        byte[] bytes = mixinWithUnimplementedMixinMemberAnnotation();
+        MemberAnnotations.Enrichment enrichment = MemberAnnotations.enrich("FABRIC", MIXIN_CLASS, MIXIN_ENTRY, bytes);
 
         List<MixinClassReader.Unmapped> residual = enrichment.declared().unmappable();
-        assertEquals(1, residual.size(), () -> "不认识的成员注解必须仍记成未映射: " + residual);
-        assertEquals("Deprecated", residual.get(0).declaration());
+        assertEquals(1, residual.size(), () -> "Mixin 家族里 v1 没实现的成员注解必须仍记成未映射: " + residual);
+        assertEquals("WrapOperation", residual.get(0).declaration());
 
-        FabricConverter.Outcome outcome = new FabricConverter().convert(modJar(directory, mixinWithUnknownMemberAnnotation()));
-        FabricConverter.Outcome.Refused refused =
-                assertInstanceOf(FabricConverter.Outcome.Refused.class, outcome, () -> "未知成员注解必须整件拒绝: " + outcome);
+        FabricConverter.Outcome outcome = new FabricConverter().convert(modJar(directory, bytes));
+        FabricConverter.Outcome.Refused refused = assertInstanceOf(
+                FabricConverter.Outcome.Refused.class, outcome, () -> "未实现的 Mixin 家族成员注解必须整件拒绝: " + outcome);
         assertEquals("UNMAPPED_DECLARATIONS", refused.refusal().code());
     }
 
@@ -176,11 +200,22 @@ class MemberAnnotationsTest {
         return writer.toByteArray();
     }
 
-    private static byte[] mixinWithUnknownMemberAnnotation() {
+    /** 包外的成员注解：{@code @Deprecated} 只描述既有事实，不改变注入目标。 */
+    private static byte[] mixinWithForeignMemberAnnotation() {
         ClassWriter writer = newWriter();
         declareMixinTarget(writer);
         field(writer, "flag", "Z", UNIQUE);
         field(writer, "legacy", "I", "Ljava/lang/Deprecated;");
+        writer.visitEnd();
+        return writer.toByteArray();
+    }
+
+    /** Mixin 家族里 v1 没实现的成员注解：语义不明就必须拒绝，不许放行后运行期再看。 */
+    private static byte[] mixinWithUnimplementedMixinMemberAnnotation() {
+        ClassWriter writer = newWriter();
+        declareMixinTarget(writer);
+        field(writer, "flag", "Z", UNIQUE);
+        method(writer, "wrapTick", "()V", WRAP_OPERATION);
         writer.visitEnd();
         return writer.toByteArray();
     }

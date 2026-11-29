@@ -273,7 +273,10 @@ public final class MemberAnnotations {
                     rebuild(declared, sortedCarried), sortedMembers, sortedCarried);
         }
 
-        /** 注入清单 = 既有注入 + 承载的无描述符选择器；未映射清单 = 摘掉已承载条目后的剩余。 */
+        /**
+         * 注入清单 = 既有注入 + 承载的无描述符选择器；未映射清单 = 摘掉已承载条目后的剩余；
+         * 留痕清单原样带过——本层只动注入与未映射两类，被忽略的注解不参与运算但也不许在重建时蒸发。
+         */
         private MixinClassReader.Declared rebuild(
                 MixinClassReader.Declared declared, List<CarriedSelector> sortedCarried) {
             List<MixinClassReader.Injection> injections = new ArrayList<>(declared.injections());
@@ -290,7 +293,11 @@ public final class MemberAnnotations {
                 }
             }
             return new MixinClassReader.Declared(
-                    declared.className(), declared.targetClasses(), List.copyOf(injections), List.copyOf(residual));
+                    declared.className(),
+                    declared.targetClasses(),
+                    List.copyOf(injections),
+                    List.copyOf(residual),
+                    declared.ignoredAnnotations());
         }
     }
 

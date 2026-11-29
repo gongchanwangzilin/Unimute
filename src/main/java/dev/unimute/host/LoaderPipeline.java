@@ -84,6 +84,12 @@ public final class LoaderPipeline {
     /** 来源格式判定留下的观测量（选了哪一侧、忽略了哪份描述符桩），由入口写进启动摘要。 */
     private final List<String> formatNotes = new ArrayList<>();
 
+    /** 判不出来时问谁。默认「不问」：命令行、无人值守、无界面都靠它，且它绝不阻塞。 */
+    private ModLoaderPrompt prompt = ModLoaderPrompt.none();
+
+    /** 本次实例的三元组：目录 ↔ 版本 json ↔ 加载器标签。判定链与界面共用这一份，不各自再推一遍。 */
+    private InstanceContext instance;
+
     /**
      * 逐件判决：组模式下每件制品都要有一行，被拒的那件只记它自己，其余制品继续处理。
      *
@@ -244,6 +250,42 @@ public final class LoaderPipeline {
      */
     public List<String> formatNotes() {
         return List.copyOf(formatNotes);
+    }
+
+    /**
+     * 装上「问人」的出口。实现由界面层提供；不装就是 {@link ModLoaderPrompt#none()}，
+     * 也就是「问不出就按现状拒」，不阻塞启动。
+     */
+    public void usePrompt(ModLoaderPrompt prompt) {
+        java.util.Objects.requireNonNull(prompt, "prompt");
+        this.prompt = prompt;
+    }
+
+    /** 登记本次实例的三元组（启动器解析出来的目录与版本 json）。判定与界面读同一份。 */
+    public void instance(Path gameDir, Path versionJson, String loaderLabel) {
+        this.instance = new InstanceContext(gameDir, versionJson, loaderLabel);
+    }
+
+    /** 本次实例的三元组；调用方没登记时返回 {@link java.util.Optional#empty()}，不猜。 */
+    public java.util.Optional<InstanceContext> instanceContext() {
+        return java.util.Optional.ofNullable(instance);
+    }
+
+    /**
+     * 实例上下文：目录、版本 json、以及启动器解析出的加载器标签。
+     *
+     * <p>为什么把这三样一起交出去：单独一个路径说明不了「这台机器上跑的是哪个实例」，
+     * 而分类证据（实例 / 启动器 / 制品）要的是三元组对得上，不是三个各自独立的值。
+     */
+    public record InstanceContext(Path gameDir, Path versionJson, String loaderLabel) {
+        public InstanceContext {
+            java.util.Objects.requireNonNull(loaderLabel, "instance.loaderLabel");
+        }
+
+        /** 台账行：一条就能写清「这是哪个实例」。 */
+        public String line() {
+            return "instance gameDir=" + gameDir + " versionJson=" + versionJson + " loader=" + loaderLabel;
+        }
     }
 
     public static Verdict loadAgainstHostJar(List<Path> modJars, Path hostJar) throws IOException {
@@ -407,6 +449,28 @@ public final class LoaderPipeline {
                 mod.entrypoints(), List.of(), mod.dependencies(), mod.unmappedDeclarations());
     }
 
+    /**
+     * 组装「问什么」：全部取原文（描述符清单、声明的 id、候选），不加我们的推断。
+     *
+     * <p>模组名/版本/描述/图标这几样，本层只从描述符的**条目名**与声明 id 里取得到，
+     * 更细的字段在转换器手里；界面层要用更全的字段时，从 {@code Claim} 的原文里读，不要另开一条解析路。
+     */
+    private static ModLoaderPrompt.Question question(SourceJar jar, LoaderClaims.Ambiguous ambiguous) {
+        java.util.List<String> descriptors = new java.util.ArrayList<>();
+        java.util.List<LoaderClaims.Format> candidates = new java.util.ArrayList<>();
+        for (LoaderClaims.Claim claim : ambiguous.claims()) {
+            descriptors.add(claim.descriptor() + " (claims " + claim.format().label()
+                    + (claim.substantiated() ? "，已实质化" : "，未实质化") + ")");
+            if (!candidates.contains(claim.format())) {
+                candidates.add(claim.format());
+            }
+        }
+        String declaredId = ambiguous.claims().isEmpty() ? "" : ambiguous.claims().get(0).declaredId();
+        String icon = jar.entryNames().stream().filter(name -> name.endsWith(".png")).findFirst().orElse("");
+        return new ModLoaderPrompt.Question(jar.fileName(), declaredId, "", "", icon,
+                descriptors, candidates);
+    }
+
     private Stage convertOne(Path path) throws IOException {
         SourceJar jar;
         switch (SourceJar.read(path)) {
@@ -419,7 +483,18 @@ public final class LoaderPipeline {
         // 数份数会把作者故意放的桩（journeymap 的 fabric.mod.json 只有一个 preLaunch）判成冲突。
         switch (LoaderClaims.select(jar)) {
             case LoaderClaims.Ambiguous ambiguous -> {
-                return new Stage.Refused(List.of(refuseAmbiguousMetadata(jar, ambiguous)));
+                // 前两级判不出来时问一次人：用户的选择优先于前两级，并且记进 formatNotes。
+                // 问不出（命令行 / 无人值守 / 用户取消）才按现状拒——不许阻塞、不许每件都问。
+                ModLoaderPrompt.Question question = question(jar, ambiguous);
+                java.util.Optional<LoaderClaims.Format> answered = prompt.ask(question);
+                formatNotes.add(question.line());
+                if (answered.isEmpty()) {
+                    return new Stage.Refused(List.of(refuseAmbiguousMetadata(jar, ambiguous)));
+                }
+                formatNotes.add("来源格式由用户选择: " + answered.get().label() + "（file=" + jar.fileName() + "）");
+                System.out.println("mod-format chosen-by-user file=" + jar.fileName()
+                        + " format=" + answered.get().label() + "（前两级判不出来，由用户选定）");
+                return withNestedModules(path, convertAs(jar, answered.get()));
             }
             case LoaderClaims.Unsubstantiated unsubstantiated -> {
                 return new Stage.Refused(List.of(refuseMissingMetadata(jar, unsubstantiated.detail())));

@@ -2,6 +2,7 @@ package dev.unimute.host;
 
 import dev.unimute.adapt.event.EventKind;
 import dev.unimute.adapt.registry.RegistryKind;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
@@ -53,6 +54,8 @@ public final class HostBridge {
     private static List<String> registeredLines = List.of();
     private static List<String> subscribedLines = List.of();
     private static List<String> tickLines = List.of();
+    /** 宿主自己的界面/门面建不起来时的缺口：与注册/订阅/tick 同一套台账口径，逐条带码。 */
+    private static List<String> gapLines = List.of();
 
     private HostBridge() {}
 
@@ -89,6 +92,7 @@ public final class HostBridge {
         registeredLines = List.of();
         subscribedLines = List.of();
         tickLines = List.of();
+        gapLines = List.of();
         CURRENT_MOD.remove();
     }
 
@@ -185,6 +189,24 @@ public final class HostBridge {
     }
 
     /** tick 派发证据行：由执行器在真的调用到监听器之后写入。 */
+    /**
+     * 记一条宿主门面的能力缺口：玩家的界面上少了一样东西，必须有一行带码的证据。
+     *
+     * <p>调用点在我们自己的注入处理器里——那里的失败不许把游戏打死，但也不许无声无息。
+     */
+    public static void recordGap(String code, String detail) {
+        Objects.requireNonNull(code, "code");
+        Objects.requireNonNull(detail, "detail");
+        List<String> lines = new ArrayList<>(gapLines);
+        lines.add(code + ": " + detail);
+        gapLines = List.copyOf(lines);
+    }
+
+    /** 本次运行记下的门面缺口（顺序与记录顺序一致）。 */
+    public static List<String> gaps() {
+        return gapLines;
+    }
+
     public static void recordTick(String point, String listenerHandle, String modId) {
         tickLines.add("tick fired point=" + point + " listener=" + listenerHandle + " mod=" + modId);
     }

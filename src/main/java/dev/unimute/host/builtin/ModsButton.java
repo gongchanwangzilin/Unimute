@@ -1,5 +1,6 @@
 package dev.unimute.host.builtin;
 
+import dev.unimute.host.HostBridge;
 import dev.unimute.host.HostLoaderHandle;
 import dev.unimute.host.LoadReportHandle;
 import java.lang.reflect.InvocationHandler;
@@ -47,6 +48,39 @@ public final class ModsButton {
      * 截图可以直接对。
      */
     public static void install() {
+        try {
+            attach();
+        } catch (RuntimeException | LinkageError failed) {
+            // 这是原则，不只是这个按钮的 bug：**我们自己的注入处理器内部不许把游戏打死**。
+            // 玩家的窗口已经起来了，宁可少一个按钮，也要让 TitleScreen.init 正常返回。
+            // 但缺口必须响亮：码 + 人话 + 首帧，进台账，别让「少了个按钮」变成没人知道的事。
+            refuseButtonBuild(failed);
+        }
+    }
+
+    /** 缺口的唯一出口：一行码 + 人话 + 首帧，进 {@link HostBridge} 的台账并打到 stdout。 */
+    private static void refuseButtonBuild(Throwable failed) {
+        String detail = humanOf(failed);
+        HostBridge.recordGap(BUILD_FAILED, detail);
+        System.out.println(BUILD_FAILED + ": " + detail);
+    }
+
+    /** 人话：把「哪个类哪个成员没找到」与首帧一起写出来，读的人不必猜。 */
+    private static String humanOf(Throwable failed) {
+        StringBuilder text = new StringBuilder(String.valueOf(failed.getMessage()));
+        if (failed.getCause() != null) {
+            text.append("（原因: ").append(failed.getCause()).append('）');
+        }
+        StackTraceElement[] frames = failed.getStackTrace();
+        if (frames.length > 0) {
+            text.append("；首帧 ").append(frames[0]);
+        }
+        text.append("；本次加载不再尝试建立该入口，游戏继续");
+        return text.toString();
+    }
+
+    /** 真正的装配。失败就往上抛，由 {@link #install()} 折成带码的缺口。 */
+    private static void attach() {
         ClassLoader host = HostLoaderHandle.get();
         Object client = invoke(staticMethod(load(host, CLIENT), "method_1551"), null);
         Object screen = fieldValue(client, "field_1755");
@@ -114,14 +148,12 @@ public final class ModsButton {
         return Proxy.newProxyInstance(HostLoaderHandle.get(), new Class<?>[] {pressActionInterface}, handler);
     }
 
+    /**
+     * {@code addDrawableChild}（{@code method_37063}）声明在 {@code class_437}（Screen）上，
+     * {@code class_442}（TitleScreen）自己不声明——所以必须沿继承链找，且先本类后父类。
+     */
     private static Method addChild(Object screen) {
-        for (Method candidate : screen.getClass().getMethods()) {
-            if ("method_37063".equals(candidate.getName()) && candidate.getParameterCount() == 1) {
-                return candidate;
-            }
-        }
-        throw new IllegalStateException(BUILD_FAILED + ": " + screen.getClass().getName()
-                + " 上找不到单参的 method_37063（addDrawableChild），按钮无处可加");
+        return MemberResolver.methodByArity(screen.getClass(), "method_37063", 1);
     }
 
     private static int screenHeight(Object screen) {
@@ -143,12 +175,7 @@ public final class ModsButton {
     }
 
     private static Method staticMethod(Class<?> owner, String name, Class<?>... parameters) {
-        try {
-            return owner.getMethod(name, parameters);
-        } catch (NoSuchMethodException missing) {
-            throw new IllegalStateException(BUILD_FAILED + ": " + owner.getName() + "." + name
-                    + " 不存在（形参 " + parameters.length + " 个）", missing);
-        }
+        return MemberResolver.method(owner, name, parameters);
     }
 
     private static Object invoke(Method method, Object target, Object... arguments) {

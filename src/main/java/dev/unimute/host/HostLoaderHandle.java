@@ -37,7 +37,19 @@ public final class HostLoaderHandle {
         loader = hostLoader;
     }
 
-    /** 取宿主加载器；未登记时带码抛，不返回 null、不回退到上下文加载器。 */
+    /**
+     * 清掉登记：一次运行结束时调用，夹具之间也要能各自登记自己的加载器。
+     *
+     * <p>与 {@code ALREADY_SET} 那条守卫配套：守卫防的是「同一次运行里换了两次加载器」，
+     * 不是「这个进程一辈子只能有一个」。
+     */
+    public static synchronized void reset() {
+        loader = null;
+    }
+
+    /**
+     * 取宿主加载器；未登记时带码抛，不返回 null、不回退到上下文加载器。
+     */
     public static synchronized ClassLoader get() {
         if (loader == null) {
             throw new IllegalStateException(NOT_READY + ": 宿主类加载器尚未登记，界面注入无法解析任何游戏类");

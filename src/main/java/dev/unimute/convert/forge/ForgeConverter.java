@@ -915,10 +915,10 @@ public final class ForgeConverter {
                 }
                 for (String key : asMap(injectors).keySet()) {
                     if (!"defaultRequire".equals(key)) {
-                        unmapped.add(new UmIr.UnmappedDeclaration(
+                        unsupportedMetadataKey(
                                 "mixinConfig.injectors." + key + " (" + configEntry + ")",
                                 configEntry + "#/injectors/" + key,
-                                "injectors 的逐注解覆盖没有 v1 等价表达；只有 defaultRequire 被承载为配置级 required"));
+                                "injectors 的逐注解覆盖没有 v1 等价表达；只有 defaultRequire 被承载为配置级 required");
                     }
                 }
             }

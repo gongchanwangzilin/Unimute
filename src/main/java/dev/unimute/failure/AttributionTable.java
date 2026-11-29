@@ -62,6 +62,8 @@ public final class AttributionTable {
         table.put(Refusals.MOD_METADATA_AMBIGUOUS, Debt.MOD_DEFECT);
         table.put(Refusals.MOD_ARCHIVE_UNREADABLE, Debt.MOD_DEFECT);
         table.put(Refusals.DEPENDENCY_CYCLE, Debt.MOD_DEFECT);
+        // @At(id=X) 指向不存在的 slice：模组写了一个不存在的名字，与我们的视野无关。
+        table.put(Refusals.AT_SLICE_ID_UNKNOWN, Debt.MOD_DEFECT);
         table.put(Refusals.REGISTRY_IDENTIFIER_REDECLARED, Debt.MOD_DEFECT);
         // 冲突侧：撞车只在「来源不同」时成立，所以与同制品重定义分属两栏。
         table.put(Refusals.MOD_ID_DUPLICATE, Debt.MOD_CONFLICT);

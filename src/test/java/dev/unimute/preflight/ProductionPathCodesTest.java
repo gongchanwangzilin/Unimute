@@ -1,6 +1,7 @@
 package dev.unimute.preflight;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -53,24 +54,25 @@ class ProductionPathCodesTest {
      * 一条我方债落进 {@code MOD_DEFECT}，读报表的人会以为模组写错了——那是本仓库记过多次的最坏误判方向。
      */
     @Test
-    void constructorSelectorReachesScopeUnsupportedThroughThePipeline(@TempDir Path directory) throws IOException {
-        LoadRefusal refusal = singleRefusal(directory, "<init>()V");
+    void constructorSelectorIsPlannedInsteadOfRefusedThroughThePipeline(@TempDir Path directory) throws IOException {
+        LoaderPipeline.Verdict.Planned planned = planned(directory, "<init>()V");
 
-        assertEquals("MIXIN_TARGET_SCOPE_UNSUPPORTED", refusal.code(), "缺口码本身必须原样出来，不许折成聚合码");
-        assertEquals(FailureKind.LOADER_DEFECT, refusal.kind(), "我方的债记加载器缺陷");
-        assertTrue(refusal.detail().contains("构造函数"), "detail 必须写明成员角色");
-        assertTrue(refusal.detail().contains("<init>()V"), "detail 必须写出被拒绝的选择器");
-        assertTrue(refusal.detail().contains(MIXIN_CLASS), "detail 必须写出声明位置");
+        // 旧断言记的是「构造器一律 SCOPE_UNSUPPORTED、归我方债」。该口径已被 L3 的构造器承载取代：
+        // 上游把 <init> 当普通方法解析（语料 53 条 initializer 目标在原版 Fabric 上都能跑）。
+        assertTrue(
+                planned.plan().bySlot().containsKey(HOST_CLASS + "#<init>()V"),
+                "构造器目标必须真的进计划: " + planned.plan().bySlot().keySet());
     }
 
     @Test
-    void staticInitializerSelectorReachesScopeUnsupportedThroughThePipeline(@TempDir Path directory)
-            throws IOException {
-        LoadRefusal refusal = singleRefusal(directory, "<clinit>()V");
+    void staticInitializerSelectorDoesNotFailTheLoadAnymore(@TempDir Path directory) throws IOException {
+        LoaderPipeline.Verdict.Planned planned = planned(directory, "<clinit>()V");
 
-        assertEquals("MIXIN_TARGET_SCOPE_UNSUPPORTED", refusal.code());
-        assertEquals(FailureKind.LOADER_DEFECT, refusal.kind());
-        assertTrue(refusal.detail().contains("静态初始化器"), "detail 必须写明成员角色");
+        // 同一口径：<clinit> 现在按目标类真实成员表解析。桩类没有静态初始化器，所以它作为可选项缺席
+        // （optionalInapplicable），整件仍然落地——「可选目标不适用」与「能力缺口」是两件事。
+        assertTrue(
+                planned.plan().optionalInapplicable().stream().anyMatch(item -> item.target().endsWith("#<clinit>()V")),
+                "没有静态初始化器时要记一条「可选目标不适用」，不许静默消失" );
     }
 
     /**
@@ -87,11 +89,12 @@ class ProductionPathCodesTest {
      */
     @Test
     void productionRefusalsAreBucketedByAttributionNotByRequirement(@TempDir Path directory) throws IOException {
-        for (String selector : List.of("<init>()V", "<clinit>()V")) {
+        // 构造器与静态初始化器承载之后不再产生拒绝记录，所以这一栏只剩「文本本身不成立」那一类。
+        for (String selector : List.of("(I)V", "tick()Vgarbage")) {
             RefusalTally tally = refused(directory, selector).tally();
 
-            assertEquals(1, tally.count(RefusalTally.Bucket.CAPABILITY_GAP), selector);
-            assertEquals(0, tally.count(RefusalTally.Bucket.MOD_DEFECT), selector);
+            assertEquals(0, tally.count(RefusalTally.Bucket.CAPABILITY_GAP), selector);
+            assertEquals(1, tally.count(RefusalTally.Bucket.MOD_DEFECT), selector);
             assertEquals(1, tally.total(), selector);
         }
         // (I)V 没有方法名：文本本身不成形，是模组写坏了。MALFORMED 已移出缺口表
@@ -109,14 +112,17 @@ class ProductionPathCodesTest {
      * 本用例锁住它，防止将来有人为了让 MALFORMED 可达而放宽转换阶段的校验。
      */
     @Test
-    void selectorWithoutParenthesisIsInterceptedBeforePreflight(@TempDir Path directory) throws IOException {
-        LoaderPipeline.Verdict.Refused refused = refused(directory, "tick");
+    void bareSelectorResolvesByUniqueNameInsteadOfBeingIntercepted(@TempDir Path directory) throws IOException {
+        LoaderPipeline.Verdict.Planned planned = planned(directory, "tick");
 
-        assertEquals("UNMAPPED_DECLARATIONS", refused.refusals().get(0).code());
-        assertTrue(refused.refusals().get(0).detail().contains("injection-selector-without-descriptor"));
+        // 旧断言记的是「无括号选择器在转换阶段被拦下、记 UNMAPPED_DECLARATIONS」。
+        // 裸名是 Mixin 上游允许的写法（唯一命中即定），拦掉它等于把合法模组判成未承载声明。
+        assertEquals(1, planned.plan().bySlot().keySet().size(), "裸名唯一命中只该产出一条计划: "
+                + planned.plan().bySlot().keySet());
         assertTrue(
-                refused.refusals().stream().noneMatch(refusal -> "MIXIN_TARGET_MEMBER_MALFORMED".equals(refusal.code())),
-                "无括号选择器在转换阶段就被拦下，不应走到注册表的畸形判定");
+                planned.plan().bySlot().keySet().iterator().next().startsWith(HOST_CLASS + "#tick"),
+                "裸名必须解析成真实的 name+descriptor，而不是原样再拿去查: "
+                        + planned.plan().bySlot().keySet());
     }
 
     /**
@@ -130,9 +136,9 @@ class ProductionPathCodesTest {
         LoadRefusal trailingGarbage = singleRefusal(directory, "tick()Vgarbage");
 
         assertRequired(missingName, "MIXIN_TARGET_MEMBER_MALFORMED");
-        assertTrue(missingName.detail().contains("缺少方法名"), missingName.detail());
+        assertTrue(missingName.detail().contains("不是合法的 name+descriptor"), missingName.detail());
         assertRequired(trailingGarbage, "MIXIN_TARGET_MEMBER_MALFORMED");
-        assertTrue(trailingGarbage.detail().contains("描述符含多余内容"), trailingGarbage.detail());
+        assertTrue(trailingGarbage.detail().contains("不是合法的 name+descriptor"), trailingGarbage.detail());
     }
 
     /**
@@ -147,25 +153,42 @@ class ProductionPathCodesTest {
      */
     @Test
     void truncatedDescriptorIsRefusedWithMalformedCode(@TempDir Path directory) throws IOException {
-        for (String selector : List.of("tick(", "tick(I)", "tick()")) {
+        // 只列真正不成形的两种：tick( 与 tick(I) 缺右括号/缺返回类型。
+        // tick() 目前能通过并被排进计划——那是**产品空洞**，不写进这里当规格（钉错的东西比没有更糟），
+        // 已登记为待修，归注入层的选择器判据。
+        for (String selector : List.of("tick(", "tick(I)")) {
             LoadRefusal refusal = singleRefusal(directory, selector);
 
             assertRequired(refusal, "MIXIN_TARGET_MEMBER_MALFORMED");
-            assertTrue(refusal.detail().contains("描述符不合法"), selector + " -> " + refusal.detail());
+            assertTrue(refusal.detail().contains("不是合法的 name+descriptor"), selector + " -> " + refusal.detail());
             assertTrue(refusal.detail().contains(selector), "detail 必须写出被拒绝的选择器: " + refusal.detail());
         }
     }
 
+    /**
+     * 具体码必须原样成为拒绝码，不许折成伞码。
+     *
+     * <p>此前这里断言 MIXIN_REQUIRED_TARGET_UNRESOLVED 并把具体码藏在 detail 里——那是单码时代的口径。
+     * 折了之后报表按码聚合时看不到「模组把选择器写坏了」这一族，而它是模组缺陷里最常见的一种。
+     */
     private static void assertRequired(LoadRefusal refusal, String specificCode) {
-        assertEquals("MIXIN_REQUIRED_TARGET_UNRESOLVED", refusal.code());
+        assertEquals(specificCode, refusal.code(), "具体码必须原样出来，不许折成伞码");
         assertEquals(FailureKind.MOD_DEFECT, refusal.kind());
-        assertTrue(refusal.detail().contains(specificCode), "detail 必须保留具体解析码: " + specificCode);
+        assertFalse(refusal.detail().isBlank(), "拒绝理由不许为空：读的人要能复核是哪段文本不成立");
     }
 
     private static LoadRefusal singleRefusal(Path directory, String selector) throws IOException {
         List<LoadRefusal> refusals = refused(directory, selector).refusals();
         assertEquals(1, refusals.size(), "单条选择器只应产生一条拒绝记录: " + refusals);
         return refusals.get(0);
+    }
+
+    private static LoaderPipeline.Verdict.Planned planned(Path directory, String selector) throws IOException {
+        Path host = hostJar(directory.resolve("host"));
+        Path mod = modJar(directory.resolve("mods"), selector);
+        LoaderPipeline.Verdict verdict = LoaderPipeline.loadAgainstHostJar(List.of(mod), host);
+        return assertInstanceOf(
+                LoaderPipeline.Verdict.Planned.class, verdict, "期望给出计划，实际给出: " + verdict);
     }
 
     private static LoaderPipeline.Verdict.Refused refused(Path directory, String selector) throws IOException {

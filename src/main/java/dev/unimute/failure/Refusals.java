@@ -103,6 +103,19 @@ public final class Refusals {
     public static final String MIXIN_SLICE_UNSUPPORTED = "MIXIN_SLICE_UNSUPPORTED";
 
     /**
+     * 模组写了 {@code @At(id = X)}，而目标方法上不存在 id 为 X 的 slice。
+     *
+     * <p><b>这是我们有意比上游严的一条</b>：上游 {@code MethodSlices.java:81-83} 返回 null、不抛，
+     * {@code InjectorTarget.java:147-160} 的原注释是 {@code // No slice exists so just wrap the method insns}
+     * ——也就是**静默退化成整方法范围**。我们不这么做：范围一旦放大，注入点会落到模组从没打算碰的地方，
+     * 那种错在运行期表现为「功能乱掉」，比一次带码拒绝贵得多。
+     *
+     * <p>所以这一条不是「上游如此我们也如此」，而是「上游如此，我们拒绝」；detail 必须写出那个 id 与
+     * 目标方法上真实存在的 slice id 清单，否则读的人无法判断是模组写错还是我们没读到。
+     */
+    public static final String AT_SLICE_ID_UNKNOWN = "AT_SLICE_ID_UNKNOWN";
+
+    /**
      * 必需依赖构成环（自依赖是长度为 1 的环）。
      *
      * <p>归 {@code MOD_DEFECT}：环是模组自己写出来的依赖形态，环上的 id 序列必须写进 detail，

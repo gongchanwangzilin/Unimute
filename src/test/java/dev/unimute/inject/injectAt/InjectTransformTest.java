@@ -181,7 +181,10 @@ class InjectTransformTest {
                 List.of(TransformFixtures.injectPlan("run", "(Z)I", "onReturn()V", AtKind.RETURN, null, 5)),
                 handler("onReturn()V"));
 
-        assertEquals(List.of(TransformRejectionCode.ORDINAL_OUT_OF_RANGE), codes(result));
+        // 旧断言记的是「ordinal 越界即拒」。上游 InjectionPointData.java:122 是
+        // this.ordinal = Math.max(-1, ordinal)（小于 -1 一律夹成 -1），越界只是「这一轮零命中」，
+        // 后果交给 require；shift 把落点移出方法也只是移除落点。所以这一档现在是「目标在本方法里没有」。
+        assertEquals(List.of(TransformRejectionCode.AT_TARGET_ABSENT_IN_METHOD), codes(result));
         assertTrue(rejections(result).get(0).reason().contains("2"), rejections(result).get(0).reason());
     }
 
@@ -194,7 +197,10 @@ class InjectTransformTest {
                 List.of(TransformFixtures.injectPlan("run", "()V", "onHead()V", AtKind.HEAD, null, 1)),
                 handler("onHead()V"));
 
-        assertEquals(List.of(TransformRejectionCode.ORDINAL_OUT_OF_RANGE), codes(result));
+        // 旧断言记的是「ordinal 越界即拒」。上游 InjectionPointData.java:122 是
+        // this.ordinal = Math.max(-1, ordinal)（小于 -1 一律夹成 -1），越界只是「这一轮零命中」，
+        // 后果交给 require；shift 把落点移出方法也只是移除落点。所以这一档现在是「目标在本方法里没有」。
+        assertEquals(List.of(TransformRejectionCode.AT_TARGET_ABSENT_IN_METHOD), codes(result));
     }
 
     @Test

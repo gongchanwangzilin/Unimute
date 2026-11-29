@@ -216,7 +216,18 @@ public final class CapabilityGapCodes {
          * <p>detail 必须写清三样：制品名、它声明的 service 文件路径、以及我们缺的那个阶段名。
          * 少写阶段名，读报表的人会以为是插件内容不支持，而不是整段生命周期不存在。
          */
-        LAUNCH_PLUGIN_UNSUPPORTED;
+        LAUNCH_PLUGIN_UNSUPPORTED,
+        /**
+         * 我们读到的宿主索引与当前生成器的指纹不符：**我们拿着过期索引在作答**。
+         *
+         * <p>归我方缺陷（{@code LOADER_DEFECT} + 缺口桶）。这条码存在的理由是本仓库记过多次的那个坑：
+         * 拿着过期索引当基准，得出的结论会集体指向模组，而模组是对的。所以它不是「可能读到了旧索引」，
+         * 而是「读到了就带码拒」。
+         *
+         * <p>detail 必须写清三样：{@code generator.class.sha256} 的期望值与实际值、索引文件路径、以及类数。
+         * 少了期望值，读日志的人无法判断到底是索引旧还是生成器变了。
+         */
+        HOST_INDEX_PROVENANCE_MISMATCH;
 
         /** 稳定的失败码文本，与枚举名一致。 */
         public String code() {
@@ -269,6 +280,7 @@ public final class CapabilityGapCodes {
             Code.MIXIN_TARGET_COVERAGE_UNPROVEN.code(),
             Code.MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN.code(),
             Code.LAUNCH_PLUGIN_UNSUPPORTED.code(),
+            Code.HOST_INDEX_PROVENANCE_MISMATCH.code(),
             // 枚举里有、按判据不算我方债的码也登记在这里：登记表要与枚举一一对应（稳定性检查不变），
             // 是不是缺口由 NOT_A_CAPABILITY_GAP 排除。这样「存在」与「算不算债」是两个可分别核对的事实。
             Code.MIXIN_TARGET_MEMBER_MALFORMED.code());

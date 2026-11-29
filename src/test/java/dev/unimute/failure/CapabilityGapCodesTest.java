@@ -71,7 +71,8 @@ class CapabilityGapCodesTest {
             "MIXIN_CONFIG_PARENT_UNSUPPORTED",
             "MIXIN_TARGET_COVERAGE_UNPROVEN",
             "MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN",
-            "LAUNCH_PLUGIN_UNSUPPORTED");
+            "LAUNCH_PLUGIN_UNSUPPORTED",
+            "HOST_INDEX_PROVENANCE_MISMATCH");
 
     /** 转换侧缺口码族：元数据与制品形态我们还没做到的，与宿主侧缺口分开登记。 */
     private static final Set<String> SOURCE_SIDE_GAPS = Set.of(
@@ -94,6 +95,9 @@ class CapabilityGapCodesTest {
 
     /** 启动阶段缺口码族：模组声明了某个生命周期阶段，而我们整段都没有。 */
     private static final Set<String> LAUNCH_SIDE_GAPS = Set.of("LAUNCH_PLUGIN_UNSUPPORTED");
+
+    /** 中间产物自证缺口：我们读到的索引与被消费的语义不合（过期索引/指纹不符）。 */
+    private static final Set<String> INDEX_SIDE_GAPS = Set.of("HOST_INDEX_PROVENANCE_MISMATCH");
 
     @Test
     void registeredSetMatchesDeclaredCodesExactly() {
@@ -137,6 +141,7 @@ class CapabilityGapCodesTest {
                             || HOST_SIDE_GAPS.contains(code)
                             || SOURCE_SIDE_GAPS.contains(code)
                             || LAUNCH_SIDE_GAPS.contains(code)
+                            || INDEX_SIDE_GAPS.contains(code)
                             || code.equals("SOURCE_LOADER_UNSUPPORTED")
                             || code.equals("ENTRYPOINT_ARGUMENT_UNSUPPORTED")
                             || code.equals("MIXIN_INJECTOR_UNSUPPORTED")

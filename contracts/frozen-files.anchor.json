@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "ee20c857a57279daabfc4936a57d2d2a48fdbac66953a9a65f7ec84bcb42ca6e",
+  "sha256" : "2081d52ceeaced6c3a9083651c175b53cfc870d9956545261319c82192419102",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "契约冻结重算：合入 L5 772e4044（报告先行 + 按钮与报告同源 + addDrawableChild 继承解析）后新增 5 变更 0 移除 0——src/test/java/dev/unimute/host/LoadReportHandleTest.java, src/test/java/dev/unimute/host/LoadReportScreenBytesTest.java, src/test/java/dev/unimute/host/ModsButtonFailureTest.java, src/test/java/dev/unimute/host/UnsupportedShimBoundaryTest.java, src/test/java/dev/unimute/host/builtin/LoadOutcomeModelTest.java，涉及 CLS-005",
-  "chainVersion" : "1.2.109"
+  "lastChangeReason" : "契约冻结重算：登记六个宿主诊断码，新增 1 变更 0 移除 0——src/test/java/dev/unimute/failure/HostCodesTest.java，涉及 CLS-005",
+  "chainVersion" : "1.2.110"
 }

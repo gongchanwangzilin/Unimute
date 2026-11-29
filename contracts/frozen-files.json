@@ -1,10 +1,10 @@
 {
-  "frozenVersion" : "1.2.109",
+  "frozenVersion" : "1.2.110",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "契约冻结重算：合入 L5 772e4044（报告先行 + 按钮与报告同源 + addDrawableChild 继承解析）后新增 5 变更 0 移除 0——src/test/java/dev/unimute/host/LoadReportHandleTest.java, src/test/java/dev/unimute/host/LoadReportScreenBytesTest.java, src/test/java/dev/unimute/host/ModsButtonFailureTest.java, src/test/java/dev/unimute/host/UnsupportedShimBoundaryTest.java, src/test/java/dev/unimute/host/builtin/LoadOutcomeModelTest.java，涉及 CLS-005",
-    "added" : [ "src/test/java/dev/unimute/host/LoadReportHandleTest.java", "src/test/java/dev/unimute/host/LoadReportScreenBytesTest.java", "src/test/java/dev/unimute/host/ModsButtonFailureTest.java", "src/test/java/dev/unimute/host/UnsupportedShimBoundaryTest.java", "src/test/java/dev/unimute/host/builtin/LoadOutcomeModelTest.java" ],
+    "reason" : "契约冻结重算：登记六个宿主诊断码，新增 1 变更 0 移除 0——src/test/java/dev/unimute/failure/HostCodesTest.java，涉及 CLS-005",
+    "added" : [ "src/test/java/dev/unimute/failure/HostCodesTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
   },
@@ -458,6 +458,11 @@
     "added" : [ "src/test/java/dev/unimute/host/LoadReportHandleTest.java", "src/test/java/dev/unimute/host/LoadReportScreenBytesTest.java", "src/test/java/dev/unimute/host/ModsButtonFailureTest.java", "src/test/java/dev/unimute/host/UnsupportedShimBoundaryTest.java", "src/test/java/dev/unimute/host/builtin/LoadOutcomeModelTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
+  }, {
+    "reason" : "契约冻结重算：登记六个宿主诊断码，新增 1 变更 0 移除 0——src/test/java/dev/unimute/failure/HostCodesTest.java，涉及 CLS-005",
+    "added" : [ "src/test/java/dev/unimute/failure/HostCodesTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -544,6 +549,7 @@
     "src/test/java/dev/unimute/failure/CapabilityGapTest.java" : [ "blankFieldsAreRefused", "countsAreGroupedByCodeWithoutDroppingEntries", "registeredCodeIsAcceptedAndCarriesItsEvidence", "unregisteredCodeIsRefusedAtConstruction", "vagueReasonsAreRefused" ],
     "src/test/java/dev/unimute/failure/EventCodesTest.java" : [ "eventCodesAreNotCapabilityGaps", "eventCodesAreNotRefusalCodes", "eventCodesAreStableAndListedOnce" ],
     "src/test/java/dev/unimute/failure/FailureTrichotomyTest.java" : [ "conflictClaimWithoutWitnessDegradesToLoaderDefect", "kindIsBoundToOneEvidenceForm", "loaderDefectWhenInjectionTargetIsMissing", "modConflictWhenTwoIndividuallyValidModsClaimSameExclusiveSlot", "modDefectWhenSingleArtifactViolatesPlatformSpec", "refusalRejectsBlankReasonAndUnknownClause", "singleModConflictSetIsNotAConflict", "unprovenAttributionDefaultsToLoaderDefect" ],
+    "src/test/java/dev/unimute/failure/HostCodesTest.java" : [ "everyRegisteredCodeHasAProducingSite", "noHostSideCodeIsProducedWithoutBeingRegistered", "unknownCodesAreNotGuessed" ],
     "src/test/java/dev/unimute/failure/LoadReportTest.java" : [ "abandonedLinesAreNotAggregated", "artifactsAndDetailsAreSortedRegardlessOfInputOrder", "jsonRoundTripKeepsUnknownAndCodes", "negativeDetailMustCarryCode", "noObservationIsUnknownNeverEffective", "partiallyEffectiveMustPointAtWhatIsMissing" ],
     "src/test/java/dev/unimute/failure/RefusalCycleAndImpersonationBucketTest.java" : [ "bothCodesAreDistinctFromTheUnmappedCode", "cycleCodeIsRegisteredAndBucketsAsModDefect", "impersonationCodeIsRegisteredAndBucketsAsModConflict" ],
     "src/test/java/dev/unimute/failure/RefusalDetailsTest.java" : [ "aggregatesByCodeAndNamesEveryItem", "emptyItemsIsRefused", "oversizedListsSayHowManyWereLeftOutInsteadOfHidingThem" ],
@@ -1055,6 +1061,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/failure/FailureTrichotomyTest.java",
     "sha256" : "2d75b4b3b97f6c027674a3561acc39fbbd3b9fe7addb3cee10e605c116588ec6"
+  }, {
+    "path" : "src/test/java/dev/unimute/failure/HostCodesTest.java",
+    "sha256" : "5016748d8adcedda09d112c5572af4c10722a1e6ffc7ea48c3e3cb8d989ce38f"
   }, {
     "path" : "src/test/java/dev/unimute/failure/LoadReportTest.java",
     "sha256" : "35e3c167d610d55cc4e8df185fc5990c110299f14a81371b8706f89dc61a5fc8"

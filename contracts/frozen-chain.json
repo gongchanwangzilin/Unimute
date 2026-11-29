@@ -826,5 +826,15 @@
     "parentCommit" : "c27e2b823a010d0e423b715cc92fb3cf49218d5d",
     "changed" : [ "src/test/java/dev/unimute/host/LoadReportHandleTest.java", "src/test/java/dev/unimute/host/LoadReportScreenBytesTest.java", "src/test/java/dev/unimute/host/ModsButtonFailureTest.java", "src/test/java/dev/unimute/host/UnsupportedShimBoundaryTest.java", "src/test/java/dev/unimute/host/builtin/LoadOutcomeModelTest.java" ],
     "reason" : "契约冻结重算：合入 L5 772e4044（报告先行 + 按钮与报告同源 + addDrawableChild 继承解析）后新增 5 变更 0 移除 0——src/test/java/dev/unimute/host/LoadReportHandleTest.java, src/test/java/dev/unimute/host/LoadReportScreenBytesTest.java, src/test/java/dev/unimute/host/ModsButtonFailureTest.java, src/test/java/dev/unimute/host/UnsupportedShimBoundaryTest.java, src/test/java/dev/unimute/host/builtin/LoadOutcomeModelTest.java，涉及 CLS-005"
+  }, {
+    "seq" : 83,
+    "version" : "1.2.110",
+    "manifestSha256" : "2081d52ceeaced6c3a9083651c175b53cfc870d9956545261319c82192419102",
+    "anchorSha256" : "a364fb147b46d7f175b15a132382249687d80f0865a887db601e23ce0ad06a2e",
+    "previousEntrySha256" : "aaa7883058546478e701ba1aa2c200be10bbf70adea47b3557ab5903af30dbe9",
+    "commit" : "6957d5e927ff54b6fe11b5a28e886879f3b0d0a7",
+    "parentCommit" : "4b0de9a2e65c2a3c1d54618c4605fd4156bd58cc",
+    "changed" : [ "src/test/java/dev/unimute/failure/HostCodesTest.java" ],
+    "reason" : "契约冻结重算：登记六个宿主诊断码，新增 1 变更 0 移除 0——src/test/java/dev/unimute/failure/HostCodesTest.java，涉及 CLS-005"
   } ]
 }

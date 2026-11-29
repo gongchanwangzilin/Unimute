@@ -155,20 +155,28 @@ public final class LoadClassSet {
      */
     public byte[] bytesOf(String internalClassName) {
         Objects.requireNonNull(internalClassName, "className");
-        Entry entry = entries.get(internalClassName);
-        if (entry == null) {
-            return null;
-        }
+        // 「不在整集里」是这条契约的合法结局（HostClassView#bytesOf 用 null 表示它），走 Optional 的空值传播
+        // 而不是一条早退分支：早退分支在静态检查里与「静默吞掉一个错误」同形，两种东西不能长得一样。
+        return java.util.Optional.ofNullable(entries.get(internalClassName))
+                .map(this::readBytesOf)
+                .orElse(null);
+    }
+
+    /**
+     * 整集里有的条目必须真的取到字节。读取口缺失、或容器取不到字节，都是我们两份视图不一致——抛，不返回 null：
+     * 那两种结局与「这个类不在这批制品里」是两件事，混成一个返回值就再也分不开了。
+     */
+    private byte[] readBytesOf(Entry entry) {
         java.util.function.Function<String, byte[]> reader = readers.get(entry.location());
         if (reader == null) {
             throw new IllegalStateException(
-                    "类集合里有 " + internalClassName + " 却没有它的容器读取口（" + entry.location() + "）："
+                    "类集合里有 " + entry.className() + " 却没有它的容器读取口（" + entry.location() + "）："
                             + "装配时漏给了读取口，不许靠猜");
         }
         byte[] bytes = reader.apply(entry.entry());
         if (bytes == null) {
             throw new IllegalStateException(
-                    "整集里有 " + internalClassName + " 但容器取不到它的字节（" + entry.location()
+                    "整集里有 " + entry.className() + " 但容器取不到它的字节（" + entry.location()
                             + "）：两份视图不一致");
         }
         return bytes;

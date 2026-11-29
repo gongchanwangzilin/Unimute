@@ -1479,7 +1479,7 @@ def render_markdown(report) -> str:
     meta = report["meta"]
     f = report["findings"]
     out = []
-    out.append("# 隐藏错误审计报告（形态 1：已定义但无人消费）\n")
+    out.append("# 隐藏错误审计报告")
     out.append(f"- 扫描器：`tools/audit/hidden_audit.py` v{meta['tool_version']}")
     out.append(f"- 扫描对象：`{meta['root']}` @ `{meta['sha'][:8]}`（分支 `{meta['branch']}`）")
     out.append(f"- 扫描时间：{meta['scanned_at']}")

@@ -187,6 +187,39 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         return new JarInjectionTargetRegistry(index, projection);
     }
 
+    /**
+     * 生产入口（宿主 jar 是混淆名、选择器是另一套命名）：按映射表把整份索引换到该命名空间。
+     *
+     * <p>这是「索引里没有 class_7947」那类假缺口的根治：那不是目标不存在，是索引的键与选择器的名字
+     * 不在同一套命名空间里。换一次名之后，索引、继承链、成员文本全在同一套名字里，所有既有判据原样适用。
+     *
+     * @param namespace 映射表里目标命名空间的列名（例如 {@code intermediary}）
+     */
+    public static JarInjectionTargetRegistry fromClientJarWithMappings(
+            Path clientJar, Path mappings, String namespace) throws IOException {
+        HostNameMappings naming = mappings.getFileName().toString().endsWith(".tiny")
+                        || mappings.getFileName().toString().endsWith(".jar")
+                ? HostNameMappings.fromTinyV2(namespace, mappings)
+                : HostNameMappings.fromProguardText(namespace, mappings);
+        return new JarInjectionTargetRegistry(HostClassIndex.ofJar(clientJar).inNamespace(naming));
+    }
+
+    /**
+     * 生产入口（真客户端 jar）：官方映射把索引换到 mojmap，intermediary 表负责成员级投影。
+     *
+     * <p>为什么这一条要单独存在：宿主 jar 是混淆名，而选择器可能是 mojmap、也可能是 intermediary。
+     * 只把索引换成 mojmap 而不给投影，intermediary 选择器会落成「索引里没有这个类」——
+     * 那是假缺口。两条一起给，索引在自己的命名空间里答复，投影负责把另一种写法翻过去。
+     */
+    public static JarInjectionTargetRegistry fromClientJar(
+            Path clientJar, Path mojmapMappings, Path intermediaryMappings) throws IOException {
+        HostNameMappings mojmapSide = HostNameMappings.fromProguardText("mojmap", mojmapMappings);
+        HostMemberProjection projection = HostMemberProjection.join(
+                mojmapSide, HostNameMappings.fromTinyV2("intermediary", intermediaryMappings));
+        return new JarInjectionTargetRegistry(
+                HostClassIndex.ofJar(clientJar).inNamespace(mojmapSide), projection);
+    }
+
     public static JarInjectionTargetRegistry fromClassesDirectory(Path classesRoot) throws IOException {
         return new JarInjectionTargetRegistry(HostClassIndex.ofClassesDirectory(classesRoot));
     }
@@ -597,7 +630,29 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 CapabilityGapCodes.Code.MIXIN_TARGET_CLASS_UNRESOLVED.code(),
                 className + "#" + member,
                 "宿主字节码索引中不存在类 " + className + "（索引共 " + index.classCount() + " 个类），"
-                        + "注入目标 " + member + " 无法解析");
+                        + "注入目标 " + member + " 无法解析"
+                        + namespaceMismatchHint(className));
+    }
+
+    /**
+     * 名字像是 intermediary（{@code class_1234}）、而索引里这种形态一个都没有时，说清楚缺的是什么。
+     *
+     * <p>「索引里不存在 X」这句在索引与选择器不同命名空间时是**与事实相反**的结论：X 在宿主里，
+     * 只是键不叫那个名字。这时缺的是映射表，不是这个类——把话说对，比让下一个人去追一个不存在的类值钱。
+     */
+    private String namespaceMismatchHint(String className) {
+        if (!className.matches("^(?:[a-z0-9_]+\\.)*class_\\d+.*")) {
+            return "";
+        }
+        long intermediaryNamed = index.classNames().stream()
+                .filter(name -> name.matches("^(?:[a-z0-9_]+\\.)*class_\\d+.*"))
+                .count();
+        if (intermediaryNamed > 0) {
+            return "";
+        }
+        return "；另外：这个名字是 intermediary 形态，而索引里一个这种形态都没有（0/" + index.classCount()
+                + "），说明索引建在混淆命名空间、选择器是 intermediary——缺的是映射表，"
+                + "不是这个类不存在";
     }
 
     /**

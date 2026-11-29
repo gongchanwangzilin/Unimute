@@ -251,18 +251,62 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
      */
     @dev.unimute.check.ExplicitAbstain(clause = "CLS-004", reason = "没有第三方库时父层就是平台加载器，这是完整形态而不是缺失：库清单在 LoaderMain 的 host-libraries 行可见，\n     * 因此这里返回 null 不丢任何信息")
     private static URLClassLoader libraryLoader(List<Path> libraryJars) throws IOException {
-        if (libraryJars.isEmpty()) {
-            return null;
+        // 入口 jar 自己也要进父层：本加载器会定义 {@code dev/unimute/host/builtin/**}（独占包），
+        // 而这些类的字节里引用了 {@code org.objectweb.asm.**}、jackson 一类的库。它们打在入口 jar 里，
+        // 但入口 jar 不在父链上（父链是 libraries/ 的原版依赖 + 平台加载器），于是链接期得到
+        // NoClassDefFoundError: org/objectweb/asm/ClassWriter —— 真实事故：模组屏点击即崩，
+        // HOST_CLASS_ABSENT 那句还说「父加载器也没有提供」。把入口 jar 加进来，库就在父层可见。
+        java.util.LinkedHashSet<java.net.URL> urls = new java.util.LinkedHashSet<>();
+        Path entry = entryJar();
+        if (entry != null) {
+            urls.add(entry.toUri().toURL());
         }
-        java.net.URL[] urls = new java.net.URL[libraryJars.size()];
-        for (int index = 0; index < libraryJars.size(); index++) {
-            Path jar = libraryJars.get(index);
+        for (Path jar : libraryJars) {
             if (!Files.isRegularFile(jar)) {
                 throw new IOException("库文件不存在或不是普通文件: " + jar);
             }
-            urls[index] = jar.toUri().toURL();
+            urls.add(jar.toUri().toURL());
         }
-        return new URLClassLoader("host:libraries", urls, ClassLoader.getPlatformClassLoader());
+        if (urls.isEmpty()) {
+            return null;
+        }
+        return new URLClassLoader("host:libraries", urls.toArray(new java.net.URL[0]),
+                ClassLoader.getPlatformClassLoader());
+    }
+
+    /**
+     * 入口 jar 的位置（本类自己的码源）；取不到就返回 {@code null}——那种情况下我们连自己从哪儿加载都说不清，
+     * 但这不是失败：{@link #asmProbe(ClassLoader)} 会把结果显式印出来。
+     */
+    private static Path entryJar() {
+        try {
+            java.security.CodeSource source = HostClassLoader.class.getProtectionDomain().getCodeSource();
+            if (source == null || source.getLocation() == null) {
+                return null;
+            }
+            Path path = Path.of(source.getLocation().toURI());
+            return Files.isRegularFile(path) ? path : null;
+        } catch (java.net.URISyntaxException | IllegalArgumentException unresolvable) {
+            throw new IllegalStateException("入口 jar 的位置解析不了（我们自己从哪儿加载都说不清）: " + unresolvable,
+                    unresolvable);
+        }
+    }
+
+    /**
+     * 宿主加载器能不能取到 ASM 的自证行。
+     *
+     * <p>为什么要印：这条能力过去是靠「JVM 没报错」默认推断的，而真实的失败形态是点击时
+     * {@code NoClassDefFoundError}。判断可以错，证据行不许假装查过——所以这里真去 {@code Class.forName}。
+     */
+    public static String asmProbe(ClassLoader host) {
+        try {
+            Class<?> writer = Class.forName("org.objectweb.asm.ClassWriter", false, host);
+            return "host-asm ClassWriter=loaded via=" + writer.getClassLoader().getName()
+                    + " path=" + writer.getProtectionDomain().getCodeSource().getLocation();
+        } catch (ClassNotFoundException | LinkageError absent) {
+            return "host-asm ClassWriter=ABSENT reason=" + absent
+                    + "（预编译屏幕不需要它；任何还要在本加载器里生成字节的路径都必须先修这一条）";
+        }
     }
 
     /**
@@ -413,12 +457,52 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
             }
             return defineClass(name, bytes, 0, bytes.length);
         }
-        throw new ClassNotFoundException(CLASS_ABSENT + ": " + name + " 的字节在"
-                + "（变换字节 / 原版 jar / 宿主 jar / 独占包的库字节）里都没有"
+        throw new ClassNotFoundException(CLASS_ABSENT + ": " + name + " 取不到字节；逐条查过："
+                + absenceReport(internal)
                 + (startsWith(internal, EXCLUSIVE_PREFIXES)
                         ? "；该包由本加载器独占定义，不回落父加载器——同一 package 两种来源会让 JVM 以"
                                 + " signer information does not match 拒绝整个加载"
-                        : "；父加载器也没有提供"));
+                        : ""));
+    }
+
+    /**
+     * 「这几个来源各自返回什么」的逐条结果。
+     *
+     * <p>为什么不能只写一句固定文案：上一版括号里列着「变换字节 / 原版 jar / 宿主 jar / 独占包的库字节」，
+     * 读起来像「我查过了」，实际一个字都没查——它只是把来源清单抄了一遍。真实代价是排查时被这句话带偏：
+     * {@code org.objectweb.asm.ClassWriter} 明明打在入口 jar 里，读到「父加载器也没有提供」只能靠猜。
+     * 判断可以错，证据行不许假装查过。
+     */
+    private String absenceReport(String internal) {
+        StringBuilder text = new StringBuilder();
+        probe(text, "变换字节", transformed.containsKey(internal));
+        probe(text, "原版jar改写", game == null ? null : game.bytes(internal) != null);
+        probe(text, "宿主jar", jarBytes(internal).isPresent());
+        probe(text, "垫片包", builtinBytes(internal).isPresent());
+        probe(text, "独占库字节", libraryClasses.containsKey(internal));
+        ClassLoader parent = getParent();
+        if (parent == null) {
+            append(text, "父加载器", "无（platform 之上）");
+        } else {
+            java.net.URL found = parent.getResource(internal + ".class");
+            append(text, "父加载器[" + parent.getName() + "]", found == null ? "没有" : "有 " + found);
+        }
+        return text.toString();
+    }
+
+    private static void probe(StringBuilder text, String source, boolean present) {
+        append(text, source, present ? "有" : "没有");
+    }
+
+    private static void probe(StringBuilder text, String source, Boolean present) {
+        append(text, source, present == null ? "没有（改写器未接）" : present ? "有" : "没有");
+    }
+
+    private static void append(StringBuilder text, String source, String result) {
+        if (text.length() > 0) {
+            text.append(", ");
+        }
+        text.append(source).append('=').append(result);
     }
 
     /**

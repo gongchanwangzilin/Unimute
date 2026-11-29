@@ -1,13 +1,9 @@
 package dev.unimute.host.builtin;
 
-import dev.unimute.host.ClassDefiner;
 import dev.unimute.host.ClientBrand;
 import dev.unimute.host.HostLoaderHandle;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
-import org.objectweb.asm.ClassWriter;
-import org.objectweb.asm.MethodVisitor;
-import org.objectweb.asm.Opcodes;
 
 /**
  * 我们自己的加载层：接管原版那块红底 Mojang 屏。
@@ -39,9 +35,8 @@ public final class BrandLoadingOverlay {
     private static final String TEXT = "net.minecraft.class_2561";
     private static final String CLIENT = "net.minecraft.class_310";
 
-    private static final String GENERATED = "dev.unimute.host.builtin.generated.BrandOverlay";
-
-    private static final String HELPER = "dev/unimute/host/builtin/BrandLoadingOverlay";
+    /** 预编译加载层的全名：必须由宿主加载器定义（它要看得见原版类型）。 */
+    private static final String VIEW = "dev.unimute.host.builtin.BrandOverlayView";
 
     private static final int BACKGROUND = 0xF0101820;
     private static final int BRAND_COLOR = 0xFFFF80;
@@ -57,23 +52,31 @@ public final class BrandLoadingOverlay {
 
     /** 我们那份加载层的类名（只用于「当前那个是不是我们的」这条判据）。 */
     public static String generatedClassName() {
-        return GENERATED;
+        return VIEW;
     }
 
-    /** 造一个实例：生成（或复用）类，再调它的无参构造。 */
+    /**
+     * 造一个实例：预编译类，{@code findClass + new}，运行期零 ASM 依赖。
+     *
+     * <p>为什么按名字经宿主加载器取、而不是写 {@code new BrandOverlayView()}：这个类实现的是原版
+     * {@code class_4071}，它的描述符里带着原版类型，**必须由看得见原版的加载器定义**。本类自身不引用
+     * 原版类型的名字（常量池里全是字符串），所以由谁加载本类都行；而加载层那个类不能这么自由。
+     */
     public static Object create() {
         ClassLoader host = HostLoaderHandle.get();
-        if (!(host instanceof ClassDefiner definer)) {
-            throw new IllegalStateException(OVERLAY_UNRESOLVED + ": 宿主加载器 " + host.getClass().getName()
-                    + " 不支持定义我们生成的加载层");
-        }
-        Class<?> type = definer.define(GENERATED, bytes(host));
+        Class<?> view;
         try {
-            return type.getConstructor().newInstance();
+            view = Class.forName(VIEW, true, host);
+        } catch (ClassNotFoundException absent) {
+            throw new IllegalStateException(OVERLAY_UNRESOLVED + ": 宿主加载器里没有 " + VIEW
+                    + "（预编译加载层缺失）", absent);
+        }
+        try {
+            return view.getConstructor().newInstance();
         } catch (NoSuchMethodException | InstantiationException | IllegalAccessException failed) {
-            throw new IllegalStateException(OVERLAY_UNRESOLVED + ": 我们的加载层实例建不起来: " + failed, failed);
+            throw new IllegalStateException(OVERLAY_UNRESOLVED + ": 加载层实例建不起来: " + failed, failed);
         } catch (InvocationTargetException threw) {
-            throw new IllegalStateException(OVERLAY_UNRESOLVED + ": 我们的加载层构造函数抛出: "
+            throw new IllegalStateException(OVERLAY_UNRESOLVED + ": 加载层构造函数抛出: "
                     + threw.getCause(), threw.getCause());
         }
     }
@@ -98,42 +101,6 @@ public final class BrandLoadingOverlay {
         } catch (RuntimeException | LinkageError failed) {
             reportDefect(failed);
         }
-    }
-
-    /** 生成加载层类的字节：两个直线方法，无分支因此不需要栈帧表。 */
-    static byte[] bytes(ClassLoader host) {
-        if (host == null) {
-            throw new IllegalStateException(OVERLAY_UNRESOLVED + ": 没有宿主加载器，生成不出加载层");
-        }
-        String self = GENERATED.replace('.', '/');
-        String base = OVERLAY_BASE.replace('.', '/');
-        String graphics = GRAPHICS.replace('.', '/');
-        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
-        writer.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC | Opcodes.ACC_FINAL | Opcodes.ACC_SUPER, self, null, base, null);
-
-        MethodVisitor constructor = writer.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
-        constructor.visitCode();
-        constructor.visitVarInsn(Opcodes.ALOAD, 0);
-        constructor.visitMethodInsn(Opcodes.INVOKESPECIAL, base, "<init>", "()V", false);
-        constructor.visitInsn(Opcodes.RETURN);
-        constructor.visitMaxs(0, 0);
-        constructor.visitEnd();
-
-        MethodVisitor render = writer.visitMethod(Opcodes.ACC_PUBLIC, "method_25394",
-                "(L" + graphics + ";IIF)V", null, null);
-        render.visitCode();
-        render.visitVarInsn(Opcodes.ALOAD, 1);
-        render.visitVarInsn(Opcodes.ILOAD, 2);
-        render.visitVarInsn(Opcodes.ILOAD, 3);
-        render.visitVarInsn(Opcodes.FLOAD, 4);
-        render.visitMethodInsn(Opcodes.INVOKESTATIC, HELPER, "draw",
-                "(Ljava/lang/Object;IIF)V", false);
-        render.visitInsn(Opcodes.RETURN);
-        render.visitMaxs(0, 0);
-        render.visitEnd();
-
-        writer.visitEnd();
-        return writer.toByteArray();
     }
 
     // ---- 原版成员：一律反射，本类的常量池里不出现原版类型 ----

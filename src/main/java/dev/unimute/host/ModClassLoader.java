@@ -158,6 +158,18 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
         Objects.requireNonNull(modId, "modId");
         Objects.requireNonNull(broken, "broken");
         Objects.requireNonNull(what, "what");
+        // 先判「我们自己的垫片少了成员」：这类链接错误点名的 owner 是我们提供的类型，
+        // 落成模组缺陷就把我们的债记到模组头上了。类型缺失那条判据不管成员，所以必须分开。
+        String member = absentShimMember(broken);
+        if (!member.isBlank()) {
+            return HostFailure.refuseLoaderGap(
+                    COMPONENT,
+                    HostFailure.MOD_SHIM_MEMBER_ABSENT,
+                    CLAUSE,
+                    modId,
+                    what + "：我们提供的垫片类型上缺成员 " + member
+                            + "（这个类型由宿主作答，成员没实现是加载器的债，不是模组写错）");
+        }
         String absent = absentType(broken);
         if (!absent.isBlank() && !inArtifact(jar, absent) && !visibleTo(parent, absent)) {
             return HostFailure.refuseLoaderGap(
@@ -175,6 +187,47 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
                 what + ": " + broken.getClass().getName() + ": " + broken.getMessage(),
                 List.copyOf(locations));
     }
+
+    /**
+     * 链接错误里被点名、且属于我们垫片包的成员（{@code owner#member}）；不属于垫片或不点名时返回空串。
+     *
+     * <p>上游的报错文本形如
+     * {@code 'void net.minecraftforge.fml.ModLoadingContext.registerExtensionPoint(java.lang.Class, java.util.function.Supplier)'}
+     * 或 {@code net.minecraftforge.X.y}，所以先截掉返回类型与参数表，再按最后一个点分成 owner 与成员。
+     * 只认垫片包前缀：模块自己类上的 {@code NoSuchMethodError} 仍然归模组缺陷。
+     */
+    private static String absentShimMember(LinkageError broken) {
+        boolean memberShaped = broken instanceof NoSuchMethodError
+                || broken instanceof NoSuchFieldError
+                || broken instanceof AbstractMethodError;
+        if (!memberShaped || broken.getMessage() == null) {
+            return "";
+        }
+        String text = broken.getMessage().trim();
+        int arguments = text.indexOf('(');
+        if (arguments >= 0) {
+            text = text.substring(0, arguments);
+            int space = text.lastIndexOf(' ');
+            if (space >= 0) {
+                text = text.substring(space + 1);
+            }
+        }
+        int dot = text.lastIndexOf('.');
+        if (dot <= 0) {
+            return "";
+        }
+        String owner = text.substring(0, dot);
+        for (String prefix : SHIM_PACKAGES) {
+            if (owner.startsWith(prefix)) {
+                return owner + "#" + text.substring(dot + 1);
+            }
+        }
+        return "";
+    }
+
+    /** 由我们作答的上游包前缀：这些类型里的成员缺失是我们的债。 */
+    private static final java.util.List<String> SHIM_PACKAGES = java.util.List.of(
+            "net.minecraftforge.", "net.fabricmc.", "org.spongepowered.", "org.apache.logging.", "cpw.mods.");
 
     /**
      * 链接错误里被点到名的类型（二进制名）；点不出名字时返回空串，不硬凑一个名字。

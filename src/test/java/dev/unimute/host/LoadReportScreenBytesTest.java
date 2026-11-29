@@ -3,7 +3,10 @@ package dev.unimute.host;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dev.unimute.host.builtin.LoadReportScreen;
+import dev.unimute.host.builtin.ModsScreenView;
+import dev.unimute.host.builtin.ReportScreenView;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -13,31 +16,62 @@ import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 
 /**
- * 我们生成的「加载报告」屏幕类：过写回校验，且覆盖的正是游戏会调的那三个成员。
+ * 两屏的屏幕类：**编译期就定型的字节**，覆盖的正是游戏会调的那三个成员。
  *
- * <p>这几条能在不起游戏的情况下验：{@link WrittenBytecodeVerification} 是 {@code define} 之前的那道闸门，
- * 生成的方法名与描述符来自 1.20.1 的映射表。**JVM 真正加载它、玩家真的看见这一屏，只有实机启动能证。**
+ * <p>这一条替代了原来「生成类的字节过写回校验」那版断言。为什么换掉：运行期生成需要
+ * {@code org.objectweb.asm.ClassWriter}，而宿主加载器里根本没有 asm——真实事故是模组屏点击即
+ * {@code NoClassDefFoundError: org/objectweb/asm/ClassWriter}。现在屏幕类是预编译进宿主 jar 的真类，
+ * 所以这里读的是 classpath 上它自己的字节，断言「继承原版屏幕 + 覆盖那三个成员 + 没有分支」，
+ * 与旧断言验的是同一组事实，只是来源从「我们现生成的字节」变成「我们编出来的字节」。
+ *
+ * <p>**JVM 真正加载它、玩家真的看见这一屏，只有实机启动能证**——这条用例不能替代那一步。
  */
 class LoadReportScreenBytesTest {
 
     @Test
-    void generatedScreenPassesTheSameWriteBackGateThatDefineRuns() {
-        for (int page : new int[] {0, 7, 1234}) {
-            WrittenBytecodeVerification.requireValid(
-                    "dev.unimute.host.builtin.generated.LoadReportPage" + page, LoadReportScreen.bytes(page));
-        }
+    void reportScreenExtendsVanillaScreenAndOverridesTheMembersTheGameCalls() {
+        List<String> methods = classOf(ReportScreenView.class).methods();
+        assertTrue(methods.contains("<init>(Lnet/minecraft/class_2561;)V"), methods.toString());
+        assertTrue(methods.contains("method_25426()V"), methods.toString());
+        assertTrue(methods.contains("method_25394(Lnet/minecraft/class_332;IIF)V"), methods.toString());
+        assertTrue(methods.contains("method_25419()V"), methods.toString());
     }
 
     @Test
-    void generatedScreenOverridesTheMembersTheGameCallsAndHasNoBranches() {
-        ClassReader reader = new ClassReader(LoadReportScreen.bytes(2));
+    void modsScreenExtendsVanillaScreenAndOverridesTheMembersTheGameCalls() {
+        List<String> methods = classOf(ModsScreenView.class).methods();
+        assertTrue(methods.contains("<init>(Lnet/minecraft/class_2561;)V"), methods.toString());
+        assertTrue(methods.contains("method_25426()V"), methods.toString());
+        assertTrue(methods.contains("method_25394(Lnet/minecraft/class_332;IIF)V"), methods.toString());
+        assertTrue(methods.contains("method_25419()V"), methods.toString());
+    }
+
+    /** 两屏的渲染方法都必须是直线代码：转发一行，任何分支都说明有人又把逻辑塞回屏幕类里了。 */
+    @Test
+    void renderForwardersHaveNoBranches() {
+        assertEquals(List.of(), classOf(ReportScreenView.class).branches(), "报告屏的渲染里出现了分支");
+        assertEquals(List.of(), classOf(ModsScreenView.class).branches(), "模组屏的渲染里出现了分支");
+    }
+
+    /** 屏幕类自己的字节：从 classpath 读，读不到就是打包漏了这个类（那这一屏永远打不开）。 */
+    private static Shape classOf(Class<?> view) {
+        String resource = "/" + view.getName().replace('.', '/') + ".class";
+        byte[] bytes;
+        try (InputStream stream = LoadReportScreenBytesTest.class.getResourceAsStream(resource)) {
+            if (stream == null) {
+                throw new IllegalStateException("classpath 上没有 " + resource + "（预编译屏幕没打进宿主 jar）");
+            }
+            bytes = stream.readAllBytes();
+        } catch (IOException unreadable) {
+            throw new IllegalStateException("读不出 " + resource, unreadable);
+        }
         List<String> methods = new ArrayList<>();
         List<String> branches = new ArrayList<>();
-        reader.accept(new ClassVisitor(Opcodes.ASM9) {
+        new ClassReader(bytes).accept(new ClassVisitor(Opcodes.ASM9) {
             @Override
             public void visit(
                     int version, int access, String name, String signature, String superName, String[] interfaces) {
-                assertEquals("net/minecraft/class_437", superName, "生成的屏幕必须继承原版 Screen");
+                assertEquals("net/minecraft/class_437", superName, name + " 必须继承原版 Screen");
             }
 
             @Override
@@ -51,21 +85,21 @@ class LoadReportScreenBytesTest {
                     }
 
                     @Override
-                    public void visitTableSwitchInsn(int min, int max, org.objectweb.asm.Label dflt, org.objectweb.asm.Label... labels) {
+                    public void visitTableSwitchInsn(
+                            int min, int max, org.objectweb.asm.Label dflt, org.objectweb.asm.Label... labels) {
                         branches.add(name + " → tableswitch");
                     }
 
                     @Override
-                    public void visitLookupSwitchInsn(org.objectweb.asm.Label dflt, int[] keys, org.objectweb.asm.Label[] labels) {
+                    public void visitLookupSwitchInsn(
+                            org.objectweb.asm.Label dflt, int[] keys, org.objectweb.asm.Label[] labels) {
                         branches.add(name + " → lookupswitch");
                     }
                 };
             }
         }, 0);
-        assertTrue(methods.contains("method_25426()V"), methods.toString());
-        assertTrue(methods.contains("method_47413(Lnet/minecraft/class_332;IIF)V"), methods.toString());
-        assertTrue(methods.contains("method_25419()V"), methods.toString());
-        assertTrue(methods.contains("<init>(Lnet/minecraft/class_2561;)V"), methods.toString());
-        assertEquals(List.of(), branches, "生成的方法必须全是直线代码，否则缺栈帧表会在校验期挂掉");
+        return new Shape(methods, branches);
     }
+
+    private record Shape(List<String> methods, List<String> branches) {}
 }

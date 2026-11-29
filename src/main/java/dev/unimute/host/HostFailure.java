@@ -32,6 +32,17 @@ public record HostFailure(String code, String subject, String clause, String det
     /** 模组类的静态初始化器抛了异常。 */
     public static final String MOD_CLASS_INIT_FAILED = "MOD_CLASS_INIT_FAILED";
     /**
+     * 模组要调用的成员在我们提供的垫片类型上不存在（{@code NoSuchMethodError} / {@code NoSuchFieldError} /
+     * {@code AbstractMethodError}，且被点名的 owner 是 {@code net.minecraftforge.*} / {@code net.fabricmc.*} /
+     * {@code org.spongepowered.*} 这些我们作答的类型）。
+     *
+     * <p>为什么不能落 {@code MOD_CLASS_LINK_FAILED}：那一条把责任写成「制品内部不自洽」，而这些类型是我们写的，
+     * 少一个成员是<b>我们的债</b>。真实事故：{@code cloth-config} 入口点调
+     * {@code ModLoadingContext#registerExtensionPoint(Class, Supplier)}，我们没有这个成员，
+     * 报成模组缺陷会让玩家以为模组坏了。
+     */
+    public static final String MOD_SHIM_MEMBER_ABSENT = "MOD_SHIM_MEMBER_ABSENT";
+    /**
      * 我们自己写出来的字节（重映射产物 / 注入产物）在 {@code defineClass} 之前没过数据流校验：
      * 缺陷在加载器写回这一侧，与模组无关。
      *

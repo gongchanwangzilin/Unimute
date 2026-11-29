@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.60",
+  "frozenVersion" : "1.2.61",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "CLS-006 归档：新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java（L3 裸名选择器三态用例：唯一即定 / 同名多载并列全候选 / 一个都没有），其余为静态检查清零的纯产品侧改动。",
-    "added" : [ "src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java" ],
-    "changed" : [ ],
+    "reason" : "CLS-006 归档：新增 1 项、变更 3 项、移除 0 项——新增 src/test/java/dev/unimute/convert/TargetVersionGateTest.java（闸门三态各一条）；变更 schema/umir-v1.schema.json（新增 injectionTargets[].slice 与 $defs.slice/$defs.sliceAt：kind 含 UNRECOGNIZED、ordinal 下限 -1、args 为字符串数组）、src/test/java/dev/unimute/testsupport/ModJarBuilder.java（共享夹具目标版本改为 >=1.20 <1.21）、src/test/java/dev/unimute/convert/FabricDeclarationParsingTest.java（三处转换流程用例同期改口径）。",
+    "added" : [ "src/test/java/dev/unimute/convert/TargetVersionGateTest.java" ],
+    "changed" : [ "schema/umir-v1.schema.json（15cc8bab9995abe686346d87ccbc0b76708a81597c533c5205deeacb55fd0ddb → ff8f4f209a2bad13ff9698280198c31a55fbde8951dcdbff9b80ba9924afaba5）", "src/test/java/dev/unimute/convert/FabricDeclarationParsingTest.java（4dd28adb4048a1a6f51c36efd84bc24f18056e62e30e7d4433a9c290204ced82 → 6cc2bb1db36f86e0db0f7b9179f08079579e87a42b97b9013e4c54c1fd2f1736）", "src/test/java/dev/unimute/testsupport/ModJarBuilder.java（e7f49872d8fba05a2e4af5644c6a8ba3c61504f73955c6b4bf41094bc7efda60 → 167a952790330e2ec64b8a7b15285bf38442c71591ebfd04f1672de7d91ac107）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -213,6 +213,11 @@
     "added" : [ "src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
+  }, {
+    "reason" : "CLS-006 归档：新增 1 项、变更 3 项、移除 0 项——新增 src/test/java/dev/unimute/convert/TargetVersionGateTest.java（闸门三态各一条）；变更 schema/umir-v1.schema.json（新增 injectionTargets[].slice 与 $defs.slice/$defs.sliceAt：kind 含 UNRECOGNIZED、ordinal 下限 -1、args 为字符串数组）、src/test/java/dev/unimute/testsupport/ModJarBuilder.java（共享夹具目标版本改为 >=1.20 <1.21）、src/test/java/dev/unimute/convert/FabricDeclarationParsingTest.java（三处转换流程用例同期改口径）。",
+    "added" : [ "src/test/java/dev/unimute/convert/TargetVersionGateTest.java" ],
+    "changed" : [ "schema/umir-v1.schema.json（15cc8bab9995abe686346d87ccbc0b76708a81597c533c5205deeacb55fd0ddb → ff8f4f209a2bad13ff9698280198c31a55fbde8951dcdbff9b80ba9924afaba5）", "src/test/java/dev/unimute/convert/FabricDeclarationParsingTest.java（4dd28adb4048a1a6f51c36efd84bc24f18056e62e30e7d4433a9c290204ced82 → 6cc2bb1db36f86e0db0f7b9179f08079579e87a42b97b9013e4c54c1fd2f1736）", "src/test/java/dev/unimute/testsupport/ModJarBuilder.java（e7f49872d8fba05a2e4af5644c6a8ba3c61504f73955c6b4bf41094bc7efda60 → 167a952790330e2ec64b8a7b15285bf38442c71591ebfd04f1672de7d91ac107）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -254,6 +259,7 @@
     "src/test/java/dev/unimute/convert/RealArtifactTest.java" : [ "acceptsInlineCommentsAndMultilineLiteralDescriptions", "assertDetailContains", "assertRefusalCode", "describe", "describeAll", "downloadRecipe", "everyRealArtifactEndsInAPlanOrASpecificRefusal", "fabricAndForgeArtifactsReachTheirOwnConclusions", "fabricEnvironmentStarStillConverts", "mapsCuriosShapedMixinConfigKeysThroughThePipeline", "mapsInjectorsDefaultRequireThroughThePipeline", "optionalMixinTargetMissingStillPlansWithSkipped", "plansAFixedSampleWhoseModClassTakesInjectedConstructorArguments", "refusesAFixedSampleWithTwoPublicConstructors", "refusesAFixedSampleWithoutAnyPublicConstructor", "refusesTheFileJarVersionPlaceholderWithoutAManifest", "requireCorpus", "resolvesTheFileJarVersionPlaceholderFromTheManifest", "sha256" ],
     "src/test/java/dev/unimute/convert/SideDeclarationTest.java" : [ "fabricEnvironmentAsteriskAndAbsenceBothMeanBothSides", "fabricEnvironmentClientBecomesAClientSideDeclaration", "fabricEnvironmentOutsideTheThreeDefinedValuesIsStillRefused", "fabricEnvironmentServerBecomesAServerSideDeclaration", "neoForgeModDistBothAndAbsentDistBothMeanBothSides", "neoForgeModDistClientBecomesAClientSideDeclaration", "neoForgeModDistDedicatedServerBecomesAServerSideDeclaration" ],
     "src/test/java/dev/unimute/convert/SourceJarLimitsTest.java" : [ "acceptsSmallHighlyCompressibleEntryBelowTheRatioThreshold", "lastIndexOfCentralHeader", "opensAWellFormedArtifactAndKeepsDigestAndEntries", "refusesArchiveWhoseActualTotalExceedsTheBudgetAtTheCompressionFloor", "refusesArchiveWithMoreEntriesThanTheBudget", "refusesEntryLargerThanTheSingleEntryBudget", "refusesEntryPathThatCarriesADriveLetter", "refusesEntryPathThatEscapesArtifactRoot", "refusesEntryPathThatIsAbsolute", "refusesEntryWhoseCompressionRatioIsAboveTheLimit", "refusesTruncatedZipAsUnreadableInsteadOfZeroEntries", "refusesWhenTheCentralDirectoryLiesAboutTheEntrySize", "sha256", "treatsNonZipContentAsAnUnreadableArtifact", "write", "writeIntLittleEndian" ],
+    "src/test/java/dev/unimute/convert/TargetVersionGateTest.java" : [ "acceptsArtifactThatDeclaresTheTargetRange", "acceptsUndeclaredArtifactAndRecordsAVersionGap", "refusesArtifactThatDeclaresANewerMinecraftRange" ],
     "src/test/java/dev/unimute/convert/forge/ForgeConverterTest.java" : [ "accessTransformersInModsTableIsACapabilityGapNotAMalformedValue", "accessTransformersTableIsUnmapped", "clientSideOnlyFalseKeepsBothSides", "clientSideOnlyMustBeBoolean", "clientSideOnlyTrueMapsToClientSide", "constructorPairOutsideForgesRuleIsStillRefused", "convertsForgeModIntoCompleteIr", "dependencyBlockOwnedByAnotherModIsCarriedAndRecorded", "dependencyOrderingAfterIsKeptAsAnIgnoredDeclaration", "dependencyOrderingOutsideTheEnumIsAMetadataDefect", "keepsTheConstructorDescriptorFoundInBytecode", "loadingContextConstructorWinsOverTheNoArgOne", "missingMandatoryIsAMetadataDefect", "mixedDependencySidesDoNotFabricateAModSide", "mixinConfigWithoutPackageIsRefused", "mixinMemberAnnotationsAreCarriedAndDescriptorlessSelectorsAreStillRefused", "modPropertiesTableIsRecordedKeyByKeyInsteadOfRefused", "multiModArtifactIsACapabilityGapNotAModDefect", "optionalDependencyMapsToRecommends", "outputIsIdenticalAcrossRuns", "presentationOnlyKeysAreRecordedButNeverRefused", "presentationalKeysAreNeitherMappedNorReported", "refusesArtifactWithoutForgeMetadata", "refusesConstructorNotUnique", "refusesMixinConfigThatDoesNotExist", "refusesModIdMismatchBetweenAnnotationAndMetadata", "refusesTwoModClasses", "refusesUnreadableClassEntry", "refusesWhenModClassIsAbsent", "refusesWhenModsTableIsAbsent", "singleSidedDependenciesDriveModSideAndAreRecorded", "unknownModsKeyIsUnmappedWithReason", "versionPlaceholderResolvesFromManifest", "versionPlaceholderWithoutManifestVersionIsRefused" ],
     "src/test/java/dev/unimute/convert/forge/ForgeManifestMixinTest.java" : [ "absolutePathIsRefused", "attributeLineWithoutSeparatorIsRefused", "continuationBeforeAnyAttributeIsRefused", "continuationLinesAreJoinedIntoOneValue", "duplicateAcrossSourcesIsCountedOnceAndDistinctPathsAreMerged", "emptyEntryIsRefused", "entryWithoutJsonSuffixIsRefused", "malformedManifestNeverThrows", "manifestConfigThatDoesNotExistIsRefused", "manifestDeclaredConfigIsReadWithoutModsTomlMixins", "modsTomlDeclarationsAndManifestDeclarationsAgree", "pathEscapingTheArtifactIsRefused", "quotedEntriesAreAccepted", "unbalancedQuoteIsRefused", "withMixinTable", "withoutMixinTable" ],
     "src/test/java/dev/unimute/convert/forge/ForgeRealArtifactTest.java" : [ "assertChecks", "conclusion", "describe", "everyRealForgeArtifactEntersTheConversionLayer", "isMetadataFieldOfTheS2Scope", "isPureForgeArtifact", "manifestMixinConfigsAndModsTomlDeclarationsAgreeOnRealArtifacts", "row", "s2MetadataTargetArtifactsNoLongerRefusedForMetadata" ],
@@ -456,7 +462,7 @@
     "sha256" : "139a6cc211010306fc9fe207adfab2a32232af6d90e71e3ecc7cdddc3dcb44b6"
   }, {
     "path" : "schema/umir-v1.schema.json",
-    "sha256" : "15cc8bab9995abe686346d87ccbc0b76708a81597c533c5205deeacb55fd0ddb"
+    "sha256" : "ff8f4f209a2bad13ff9698280198c31a55fbde8951dcdbff9b80ba9924afaba5"
   }, {
     "path" : "src/main/java/dev/unimute/contract/Clause.java",
     "sha256" : "50ebe2e6c9b5be209386928a3f1c9cf44fbebe40f7eadf05ed4c385e38fdf1dd"
@@ -561,7 +567,7 @@
     "sha256" : "699c43cd179705b81ff472a7c146a51bacd7a371f0f48576324695f1dccf8bfb"
   }, {
     "path" : "src/test/java/dev/unimute/convert/FabricDeclarationParsingTest.java",
-    "sha256" : "4dd28adb4048a1a6f51c36efd84bc24f18056e62e30e7d4433a9c290204ced82"
+    "sha256" : "6cc2bb1db36f86e0db0f7b9179f08079579e87a42b97b9013e4c54c1fd2f1736"
   }, {
     "path" : "src/test/java/dev/unimute/convert/FabricFixtures.java",
     "sha256" : "2b2aa1d4ccc79442863e7972ba8834d03228d1439da16dca806caaffc39e3602"
@@ -592,6 +598,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/convert/SourceJarLimitsTest.java",
     "sha256" : "b02d9f1ccf5e7b2193491e70fc8f19c23030d4988ce6def29a75ed4b3495842c"
+  }, {
+    "path" : "src/test/java/dev/unimute/convert/TargetVersionGateTest.java",
+    "sha256" : "874129de60491d2c06cc702f2d34f89205e23756fda4ff0709db070f2baaa702"
   }, {
     "path" : "src/test/java/dev/unimute/convert/forge/ForgeConverterTest.java",
     "sha256" : "006cca6f3d21dfc3b6ba3771aec81689ff15b04007f6090ea95bfb8505d5dfca"
@@ -798,7 +807,7 @@
     "sha256" : "56f2bb0bb801c5158a6eb47395bf03984b75337cd8f3a990a0a864fd92d2a389"
   }, {
     "path" : "src/test/java/dev/unimute/testsupport/ModJarBuilder.java",
-    "sha256" : "e7f49872d8fba05a2e4af5644c6a8ba3c61504f73955c6b4bf41094bc7efda60"
+    "sha256" : "167a952790330e2ec64b8a7b15285bf38442c71591ebfd04f1672de7d91ac107"
   }, {
     "path" : "src/test/java/dev/unimute/testsupport/Pipeline.java",
     "sha256" : "d1c059da29459161e245e58a05e98c4861093c3c34ecf46fe42d8ac81a5f4d5b"

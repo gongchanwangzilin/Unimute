@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "8b9f26ad395a47d3b289aae292ce934db324ff3a7e65e54f56e91e06e55cd11f",
+  "sha256" : "62af96f55f8fbca7b57c9d52c963d6ff40b63534cd45f88e181538dd27156840",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "CLS-006 归档：新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java（L3 裸名选择器三态用例：唯一即定 / 同名多载并列全候选 / 一个都没有），其余为静态检查清零的纯产品侧改动。",
-  "chainVersion" : "1.2.60"
+  "lastChangeReason" : "CLS-006 归档：新增 1 项、变更 3 项、移除 0 项——新增 src/test/java/dev/unimute/convert/TargetVersionGateTest.java（闸门三态各一条）；变更 schema/umir-v1.schema.json（新增 injectionTargets[].slice 与 $defs.slice/$defs.sliceAt：kind 含 UNRECOGNIZED、ordinal 下限 -1、args 为字符串数组）、src/test/java/dev/unimute/testsupport/ModJarBuilder.java（共享夹具目标版本改为 >=1.20 <1.21）、src/test/java/dev/unimute/convert/FabricDeclarationParsingTest.java（三处转换流程用例同期改口径）。",
+  "chainVersion" : "1.2.61"
 }

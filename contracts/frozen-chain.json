@@ -330,5 +330,15 @@
     "parentCommit" : "d42f1b4ea28fe0ae7522917106a16a1a83b13b9f",
     "changed" : [ "src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java" ],
     "reason" : "CLS-006 归档：新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java（L3 裸名选择器三态用例：唯一即定 / 同名多载并列全候选 / 一个都没有），其余为静态检查清零的纯产品侧改动。"
+  }, {
+    "seq" : 34,
+    "version" : "1.2.61",
+    "manifestSha256" : "62af96f55f8fbca7b57c9d52c963d6ff40b63534cd45f88e181538dd27156840",
+    "anchorSha256" : "599d316af9dede45f2b6ea2b7c15abc2b9b5b2bd6a3631382fc69b3f06eccda3",
+    "previousEntrySha256" : "4976a134cb8ba8dbe9d8f092449a2175fd1cc7f5ee69ec057d4fe11067168c57",
+    "commit" : "0ebd3236eaf88f9cf99830109313bd9d623591f5",
+    "parentCommit" : "70db0a3025ac6d757fc4d03dba46ee9e6b55f0fd",
+    "changed" : [ "schema/umir-v1.schema.json", "src/test/java/dev/unimute/convert/FabricDeclarationParsingTest.java", "src/test/java/dev/unimute/convert/TargetVersionGateTest.java", "src/test/java/dev/unimute/testsupport/ModJarBuilder.java" ],
+    "reason" : "CLS-006 归档：新增 1 项、变更 3 项、移除 0 项——新增 src/test/java/dev/unimute/convert/TargetVersionGateTest.java（闸门三态各一条）；变更 schema/umir-v1.schema.json（新增 injectionTargets[].slice 与 $defs.slice/$defs.sliceAt：kind 含 UNRECOGNIZED、ordinal 下限 -1、args 为字符串数组）、src/test/java/dev/unimute/testsupport/ModJarBuilder.java（共享夹具目标版本改为 >=1.20 <1.21）、src/test/java/dev/unimute/convert/FabricDeclarationParsingTest.java（三处转换流程用例同期改口径）。"
   } ]
 }

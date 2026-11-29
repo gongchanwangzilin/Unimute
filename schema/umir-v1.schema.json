@@ -345,6 +345,9 @@
         },
         "origin": {
           "$ref": "#/$defs/origin"
+        },
+        "slice": {
+          "$ref": "#/$defs/slice"
         }
       }
     },
@@ -519,6 +522,73 @@
           "description": "为什么无法映射（必须具体，不得为“不支持”这类空泛表述）。",
           "type": "string",
           "minLength": 8
+        }
+      }
+    },
+    "sliceAt": {
+      "description": "@At 的一个形态：kind 决定怎么找落点，target 是该落点的成员（INVOKE/FIELD 时使用），ordinal 是在同名候选里取第几个（没写时为 -1），args 承载 CONSTANT 这类需要额外参数才看得清的形态。",
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "target",
+        "ordinal",
+        "args"
+      ],
+      "properties": {
+        "kind": {
+          "description": "落点类型；UNRECOGNIZED 表示我们不解释这个 @At 形态，调用方必须拒绝而不是当成没写。",
+          "enum": [
+            "INVOKE",
+            "FIELD",
+            "NEW",
+            "INSTANTIATE",
+            "CONSTANT",
+            "JUMP",
+            "UNRECOGNIZED"
+          ]
+        },
+        "target": {
+          "description": "落点成员；非 INVOKE/FIELD 形态可为 null，UNRECOGNIZED 时必须非空（保留原始写法供拒绝理由引用）。",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ordinal": {
+          "description": "同名候选里取第几个；-1 表示注解没写、按缺省。",
+          "type": "integer",
+          "minimum": -1
+        },
+        "args": {
+          "description": "额外参数（CONSTANT 的常量文本等），按声明顺序。",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "slice": {
+      "description": "@Slice 窗口：由起止两个 @At 界定。null 表示模组没写 slice（按注解缺省取全方法范围）；非 null 但 from/to 里含 UNRECOGNIZED 表示写了我们不解释的形态，调用方必须拒绝——把它当成没写会注到错误位置。两者都没有的 Slice 不合法，用 null 表示没写。",
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to"
+      ],
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/sliceAt"
+        },
+        "to": {
+          "$ref": "#/$defs/sliceAt"
         }
       }
     }

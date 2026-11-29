@@ -24,7 +24,8 @@ public record TransformSite(
         String targetClass,
         String member,
         Optional<String> atTarget,
-        int matchIndex) {
+        int matchIndex,
+        String selection) {
 
     public TransformSite {
         Objects.requireNonNull(kind, "transformSite.kind");
@@ -35,6 +36,17 @@ public record TransformSite(
         if (matchIndex < 0) {
             throw new IllegalArgumentException("matchIndex 不得为负: " + matchIndex);
         }
+        selection = selection == null ? "" : selection;
+    }
+
+    public TransformSite(
+            InjectionKind kind,
+            AtKind atKind,
+            String targetClass,
+            String member,
+            Optional<String> atTarget,
+            int matchIndex) {
+        this(kind, atKind, targetClass, member, atTarget, matchIndex, "");
     }
 
     /** 确定性文本，用于排序键与测试断言。 */
@@ -47,6 +59,10 @@ public record TransformSite(
                 .append('#')
                 .append(member);
         atTarget.ifPresent(value -> text.append(" @").append(value));
-        return text.append(" #").append(matchIndex).toString();
+        text.append(" #").append(matchIndex);
+        if (!selection.isEmpty()) {
+            text.append(" slice=").append(selection);
+        }
+        return text.toString();
     }
 }

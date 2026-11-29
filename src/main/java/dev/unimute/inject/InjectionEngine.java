@@ -265,6 +265,28 @@ public final class InjectionEngine {
             return Map.copyOf(partial);
         }
 
+        /**
+         * 没做成的一切：被拒绝的与有意跳过的，带码与理由。
+         *
+         * <p>这是"做了一部分也要说出来"的交付面：装配方在默认模式下逐条打印它、在严格模式下据此拒绝。
+         * 三态里没有第四种——静默少做一件都不允许出现在台账之外。
+         */
+        public List<LedgerEntry> notApplied() {
+            return ledger.stream()
+                    .filter(entry -> entry.status() == Status.REFUSED || entry.status() == Status.SKIPPED)
+                    .toList();
+        }
+
+        /**
+         * 严格模式要停下加载的条目：只有拒绝算数。
+         *
+         * <p>有意跳过的（可选目标、平台类）连严格模式也不该拦——那是模组自己声明"可以不存在"的东西，
+         * 拦下来等于把可选依赖变成硬失败。
+         */
+        public List<LedgerEntry> blocking() {
+            return of(Status.REFUSED);
+        }
+
         /** 台账里既没有 {@link Status#LOCATED} 也没有 {@link Status#REFUSED}，才算把话说完。 */
         public boolean complete() {
             return of(Status.LOCATED).isEmpty() && of(Status.REFUSED).isEmpty();

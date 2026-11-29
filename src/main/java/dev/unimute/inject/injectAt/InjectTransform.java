@@ -146,6 +146,13 @@ public final class InjectTransform {
                             + plan.handler()));
             return;
         }
+        if ("<init>".equals(plan.targetMethod()) && at.kind() == AtKind.HEAD && handler.needsReceiver()) {
+            sink.add(refuse(plan, TransformRejectionCode.INJECT_HEAD_IN_CONSTRUCTOR_UNSUPPORTED,
+                    "构造器 " + plan.targetSelector() + " 的 HEAD 在 super()/this() 之前，this 还没有初始化，"
+                            + "实例处理器 " + plan.handler() + " 拿不到合法接收者；"
+                            + "改静态处理器或把注入点换成 RETURN（构造器里 this 已就绪）"));
+            return;
+        }
         if (plan.cancellable()) {
             if (!CANCELLABLE_HANDLER.equals(handler.descriptor())) {
                 sink.add(refuse(plan, TransformRejectionCode.INJECT_HANDLER_SHAPE_UNSUPPORTED,
@@ -177,6 +184,13 @@ public final class InjectTransform {
                     "at.target=\"" + at.target().orElse("") + "\" 不是 L<owner>;<name><descriptor> 形态"));
             return;
         }
+        if (at.kind() == AtKind.FIELD || at.kind() == AtKind.NEW
+                || at.kind() == AtKind.STORE || at.kind() == AtKind.LOAD) {
+            sink.add(refuse(plan, TransformRejectionCode.AT_KIND_UNSUPPORTED,
+                    "@Inject 的注入点种类 " + at.kind() + " 本变换器还不解释（当前落地 HEAD/TAIL/RETURN/INVOKE）；"
+                            + "缺的是我们的能力，不是目标不存在，所以不记成 AT_TARGET_ABSENT_IN_METHOD"));
+            return;
+        }
         List<HostScan.Instruction> candidates = candidates(at, facts, window);
         if (candidates.isEmpty()) {
             sink.add(refuse(plan, TransformRejectionCode.AT_TARGET_ABSENT_IN_METHOD,
@@ -190,7 +204,7 @@ public final class InjectTransform {
             int ordinal = candidates.indexOf(instruction);
             planned.add(new PlannedSite(
                     new TransformSite(InjectionKind.INJECT, at.kind(), plan.targetClass(), plan.targetSelector(),
-                            at.target(), ordinal),
+                            at.target(), ordinal, window.selection()),
                     handler, instruction.index(), plan.cancellable()));
         }
     }
@@ -201,7 +215,7 @@ public final class InjectTransform {
             case REVERSED -> TransformRejectionCode.SLICE_REVERSED;
             case ENDPOINT_NOT_UNIQUE -> TransformRejectionCode.SLICE_ENDPOINT_NOT_UNIQUE;
             case ENDPOINT_UNMATCHED -> TransformRejectionCode.SLICE_ENDPOINT_UNMATCHED;
-            case ENDPOINT_UNSUPPORTED -> TransformRejectionCode.SLICE_ENDPOINT_UNSUPPORTED;
+            case ENDPOINT_UNSUPPORTED -> TransformRejectionCode.MIXIN_SLICE_UNSUPPORTED;
         };
     }
 

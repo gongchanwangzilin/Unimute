@@ -62,8 +62,12 @@ public enum InjectionRejectionCode {
     /** 注解上的 {@code slice} 出现未解释的元素。 */
     SLICE_ELEMENT_UNSUPPORTED,
 
-    /** {@code slice} 的端点用了不能作为区间的注入点种类（例如 {@code STORE}）。 */
-    SLICE_ENDPOINT_UNSUPPORTED,
+    /**
+     * {@code slice} 的形态我们不支持：端点种类不能当区间边界（例如 {@code STORE}）、端点带 {@code shift}、
+     * 或者区间端点本身是我们没解释的说明符。**一条码**——具体是哪个端点、什么形态、我们缺什么，
+     * 全写在 detail 里；同一语义拆成两条码会让按码聚合的报表对不上。
+     */
+    MIXIN_SLICE_UNSUPPORTED,
 
     /** 目标清单里没有这个宿主类。 */
     TARGET_CLASS_ABSENT,

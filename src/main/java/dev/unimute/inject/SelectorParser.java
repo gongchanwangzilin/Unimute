@@ -67,6 +67,14 @@ abstract class SelectorParser implements InjectionAnnotationParser {
         for (String selector : selectors) {
             Optional<Member> member = Member.parse(selector);
             if (member.isEmpty()) {
+                Optional<String> special = specialName(selector);
+                if (special.isPresent()) {
+                    if (at.isPresent()) {
+                        collectSpecial(context, special.get(), at.get(), slice, cancellable(annotation), plans,
+                                rejections);
+                    }
+                    continue;
+                }
                 rejections.add(refuseSelector(context, selector));
                 continue;
             }
@@ -97,6 +105,62 @@ abstract class SelectorParser implements InjectionAnnotationParser {
      */
     boolean cancellable(AnnotationElements annotation) {
         return false;
+    }
+
+    /**
+     * 不带描述符的特殊成员名：Mixin 允许把构造器/静态初始化器写成 {@code method = "<init>"} 或
+     * {@code "<clinit>"}，也允许带尾部通配写成 {@code "<init>*"}（真实语料里 modernfix 的
+     * {@code ChunkRenderDispatcherMixin} 就这么写）。三种写法是同一语义——该类的全部构造器 /
+     * 唯一静态初始化器——所以处置一致，不因写法不同而拒绝其一。真实语料里这不是边角形态——渲染组与 create 语料里 {@code "<init>"} 有 112 条声明，
+     * 按"缺描述符就拒绝"处理等于一次性丢掉这些注入。
+     *
+     * <p>为什么要展开而不是拒绝：`<init>` 在同一个类里可能有多个重载，Mixin 的语义是"所有构造器"。
+     * 我们把清单里每个 {@code <init>(...)} 各产出一条计划，落不了的逐条带码拒绝——不挑一个用。
+     */
+    private static Optional<String> specialName(String selector) {
+        String text = selector.trim();
+        if (text.endsWith("*")) {
+            text = text.substring(0, text.length() - 1).trim();
+        }
+        if ("<init>".equals(text) || "<clinit>".equals(text)) {
+            return Optional.of(text);
+        }
+        return Optional.empty();
+    }
+
+    /** 把 {@code "<init>"}/{@code "<clinit>"} 展开成清单里真实存在的每一个描述符。 */
+    private void collectSpecial(
+            ParseContext context,
+            String name,
+            InjectionPoint at,
+            Optional<dev.unimute.inject.arg.Slice> slice,
+            boolean cancellable,
+            List<InjectionPlan> plans,
+            List<InjectionRejection> rejections) {
+        for (String targetClass : context.targetClasses()) {
+            Optional<Set<String>> declared = context.inventory().declaredMethods(targetClass);
+            if (declared.isEmpty()) {
+                rejections.add(refuse(context, InjectionRejectionCode.TARGET_CLASS_ABSENT,
+                        "宿主清单里没有目标类 " + targetClass + "，无法核对 " + name));
+                continue;
+            }
+            List<String> matched = declared.get().stream()
+                    .filter(member -> member.startsWith(name + "("))
+                    .sorted()
+                    .toList();
+            if (matched.isEmpty()) {
+                rejections.add(refuse(context, InjectionRejectionCode.TARGET_METHOD_ABSENT,
+                        "宿主类 " + targetClass + " 的清单里没有 " + name + " 的声明；" + name + " 由编译器生成，"
+                                + "只有类里真有它才可能注入"));
+                continue;
+            }
+            for (String selector : matched) {
+                Optional<Member> member = Member.parse(selector);
+                if (member.isPresent()) {
+                    collect(context, selector, member.get(), at, slice, cancellable, plans, rejections);
+                }
+            }
+        }
     }
 
     /** 对每个 {@code @Mixin} 目标类核对目标成员，成立则产出一条计划。 */

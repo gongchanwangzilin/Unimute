@@ -1,5 +1,6 @@
 package dev.unimute.convert;
 
+import dev.unimute.convert.classification.InstanceEvidence;
 import dev.unimute.convert.forge.ForgeConverter;
 import dev.unimute.failure.Attribution;
 import dev.unimute.failure.FailureClassifier;
@@ -11,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -111,13 +113,31 @@ public final class NestedModules {
      *
      * <p>外层也在清单里（{@code innerPath} 为空串），装配层拿到的是一份完整的加载集合，
      * 不必自己再决定「外层算不算一个模组」。真正的加载顺序（拓扑序）由装配层按依赖排。
+     *
+     * <p>这个入口不带实例级证据：调用方不知道这份制品来自哪个加载器实例，判定就只有字节证据那一级。
+     * 知道实例的调用方走 {@link #collect(Path, InstanceEvidence)}。
      */
     public static Result collect(Path jarPath) throws IOException {
+        return collect(jarPath, Optional.empty());
+    }
+
+    /**
+     * 带实例级证据的枚举：证据只在这里往下传，不在这里解释——「实例 &gt; 字节」怎么用是
+     * {@link LoaderClaims#select(SourceJar, InstanceEvidence)} 的判断，本类只负责把它送到那一层。
+     *
+     * <p>内嵌 jar 与外层同属一个实例：证据对整份制品成立，所以外层与每一层内嵌都带着同一份往下传，
+     * 不按层重新判。
+     */
+    public static Result collect(Path jarPath, InstanceEvidence instance) throws IOException {
+        return collect(jarPath, Optional.of(Objects.requireNonNull(instance, "实例证据为 null：不知道就传 absent 的那个入口")));
+    }
+
+    private static Result collect(Path jarPath, Optional<InstanceEvidence> instance) throws IOException {
         SourceJar jar = SourceJar.open(jarPath);
         List<Entry> entries = new ArrayList<>();
         List<String> notes = new ArrayList<>();
         if (descriptorOf(jar).isPresent()) {
-            Step outer = convertOne(jar, jar.fileName(), "", notes);
+            Step outer = convertOne(jar, jar.fileName(), "", notes, instance);
             if (outer instanceof Step.Stop stop) {
                 return new Result.Refused(stop.refusal());
             }
@@ -135,7 +155,7 @@ public final class NestedModules {
             if (tooDeep.isPresent()) {
                 return new Result.Refused(tooDeep.get());
             }
-            Step nested = convertOne(view, jar.fileName(), nestedPath, notes);
+            Step nested = convertOne(view, jar.fileName(), nestedPath, notes, instance);
             if (nested instanceof Step.Stop stop) {
                 return new Result.Refused(stop.refusal());
             }
@@ -176,8 +196,15 @@ public final class NestedModules {
 
     /** 按实质化判定选转换器，把这一层转成 IR 并包成一条清单项。 */
     private static Step convertOne(
-            SourceJar jar, String outerArtifact, String innerPath, List<String> notes) throws IOException {
-        LoaderClaims.Selection selection = LoaderClaims.select(jar);
+            SourceJar jar,
+            String outerArtifact,
+            String innerPath,
+            List<String> notes,
+            Optional<InstanceEvidence> instance)
+            throws IOException {
+        LoaderClaims.Selection selection = instance.isPresent()
+                ? LoaderClaims.select(jar, instance.get())
+                : LoaderClaims.select(jar);
         java.util.Optional<LoadRefusal> refusal = LoaderClaims.refusalFor(jar, selection);
         if (refusal.isPresent()) {
             return new Step.Stop(refusal.get());

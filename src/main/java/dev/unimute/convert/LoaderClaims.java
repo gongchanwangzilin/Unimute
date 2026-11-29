@@ -2,6 +2,7 @@ package dev.unimute.convert;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.unimute.convert.classification.InstanceEvidence;
 import dev.unimute.failure.Refusals;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.failure.FailureClassifier;
@@ -12,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
@@ -174,8 +176,36 @@ public final class LoaderClaims {
      * 判定一个制品的来源格式。
      *
      * <p>只读制品自身：描述符内容、条目清单、类文件里的常量池与类级注解。不调用任何上游加载器。
+     *
+     * <p>没有实例级证据的入口：与 {@link #select(SourceJar, InstanceEvidence)} 等价于「实例这一级是空的」，
+     * 结论完全由字节证据决定。{@code host/LoaderPipeline} 目前走的还是这条。
      */
     public static Selection select(SourceJar jar) throws IOException {
+        return select(jar, Optional.empty());
+    }
+
+    /**
+     * 带实例级证据的判定：<b>实例元数据 &gt; 字节证据</b>的第一级就落在这里。
+     *
+     * <p>什么时候实例说得比制品响：同一个制品里两份描述符都被代码实质化、modId 又相同（YACL 那种
+     * 三份描述符的制品），字节证据只回答「两侧都有代码」，回答不了「这份 jar 该按哪一侧装」——
+     * 后者只有「它来自哪个加载器实例」能答。所以这一级只在两处生效：
+     *
+     * <ol>
+     *   <li>{@code evidence.source()} 不是 {@link InstanceEvidence.Source#UNKNOWN}（判不出来就等于没有证据，
+     *       不许拿一个占位家族去猜）；</li>
+     *   <li>它指的那个家族在同一份制品里确实被实质化了（否则那是「实例说 Forge、制品只有 Fabric 代码」，
+     *       该落回字节证据并在痕迹里写明，不许按家族硬装）。</li>
+     * </ol>
+     *
+     * <p><b>这一级不解决「两份不同 modId 都实质化」的歧义</b>（{@link Ambiguous}）：实例证据回答的是
+     * 「这份制品该按哪个加载器装」，回答不了「里面这两个 modId 是不是同一个模组」。那种情况仍然拒绝。
+     */
+    public static Selection select(SourceJar jar, InstanceEvidence evidence) throws IOException {
+        return select(jar, Optional.of(Objects.requireNonNull(evidence, "实例证据为 null：判不出来请用 unknown()")));
+    }
+
+    private static Selection select(SourceJar jar, Optional<InstanceEvidence> instance) throws IOException {
         List<Claim> claims = new ArrayList<>();
         if (jar.has(FABRIC_DESCRIPTOR)) {
             claims.add(fabric(jar));
@@ -197,6 +227,13 @@ public final class LoaderClaims {
                 .filter(Claim::substantiated)
                 .sorted(Comparator.comparing(Claim::format))
                 .toList();
+        // 实例这一级：只在「来路不是 UNKNOWN」且「它指的家族确实被实质化」时参与，
+        // 两条都不满足就等于这一级没说话（不拿占位家族猜，按家族硬装会把正常制品判死）。
+        Optional<Claim> byInstance = instance
+                .filter(evidence -> evidence.source() != InstanceEvidence.Source.UNKNOWN)
+                .flatMap(evidence -> substantive.stream()
+                        .filter(claim -> claim.format() == evidence.family())
+                        .findFirst());
         if (substantive.isEmpty()) {
             return new Unsubstantiated(
                     claims,
@@ -218,18 +255,21 @@ public final class LoaderClaims {
         for (Claim claim : substantive) {
             ids.add(claim.declaredId());
         }
-        Claim chosen = substantive.get(0);
+        Claim chosen = byInstance.orElse(substantive.get(0));
         if (ids.size() == 1) {
             List<String> notLoaded = substantive.stream()
-                    .skip(1)
+                    .filter(claim -> !claim.equals(chosen))
                     .map(claim -> claim.format().label())
                     .toList();
+            // 实例证据参与过就写下来（它是最硬的一级，事后要能回答「这次是谁定的」）；
+            // 没参与时这一行与从前逐字一致，既有结论不受影响。
+            String decidedBy = byInstance.isPresent() ? " decidedBy=instance" : "";
             return new Chosen(
                     chosen.format(),
                     claims,
                     true,
                     List.of("HYBRID_FORMAT_CHOSEN format=" + chosen.format().label() + " id=" + chosen.declaredId()
-                            + " notLoaded=" + notLoaded + " entrypoints=" + chosen.entrypoints()));
+                            + " notLoaded=" + notLoaded + " entrypoints=" + chosen.entrypoints() + decidedBy));
         }
         List<String> parts = new ArrayList<>();
         for (Claim claim : substantive) {

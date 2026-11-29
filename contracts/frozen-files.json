@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.126",
+  "frozenVersion" : "1.2.127",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "round19 集成：登记 src/test/java/dev/unimute/contract/ClauseRegistryAvailabilityTest.java（条款表取不到时的容忍路径），新增 1 变更 1 移除 0，涉及 CLS-012",
-    "added" : [ "src/test/java/dev/unimute/contract/ClauseRegistryAvailabilityTest.java" ],
-    "changed" : [ "src/main/java/dev/unimute/contract/ClauseRegistry.java（1106906f5f361df33739faf90912feee262a9a84af38fa3bca679d0c26004737 → a85deafbaf284303e989745cfd9e5c99544a04425b19966e292223403756e673）" ],
+    "reason" : "round19 集成：登记 L3 f87c3395 带入的 src/test/java/dev/unimute/preflight/host/FieldSelectorResolutionTest.java 与 src/test/java/dev/unimute/preflight/host/HostIndexAccessFidelityTest.java，新增 2 变更 0 移除 0，涉及 CLS-012",
+    "added" : [ "src/test/java/dev/unimute/preflight/host/FieldSelectorResolutionTest.java", "src/test/java/dev/unimute/preflight/host/HostIndexAccessFidelityTest.java" ],
+    "changed" : [ ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -543,6 +543,11 @@
     "added" : [ "src/test/java/dev/unimute/contract/ClauseRegistryAvailabilityTest.java" ],
     "changed" : [ "src/main/java/dev/unimute/contract/ClauseRegistry.java（1106906f5f361df33739faf90912feee262a9a84af38fa3bca679d0c26004737 → a85deafbaf284303e989745cfd9e5c99544a04425b19966e292223403756e673）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "round19 集成：登记 L3 f87c3395 带入的 src/test/java/dev/unimute/preflight/host/FieldSelectorResolutionTest.java 与 src/test/java/dev/unimute/preflight/host/HostIndexAccessFidelityTest.java，新增 2 变更 0 移除 0，涉及 CLS-012",
+    "added" : [ "src/test/java/dev/unimute/preflight/host/FieldSelectorResolutionTest.java", "src/test/java/dev/unimute/preflight/host/HostIndexAccessFidelityTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -763,7 +768,9 @@
     "src/test/java/dev/unimute/preflight/host/ClassCoverageProducerTest.java" : [ "callerSuppliedIndexSaysUnknownAndStatesWhy", "hostJarIndexSaysIncompleteAndItsSourceIsTheHostJar" ],
     "src/test/java/dev/unimute/preflight/host/ClassCoverageTest.java" : [ "callerBuiltIndexAndClassDirectoriesStayUnknown", "clientJarWithResolvedLibraryListIsCompleteAndTheLibrariesAreReallyInTheIndex", "clientJarWithoutALibraryListStaysIncomplete", "emptyLibraryListIsRefusedInsteadOfBeingReadAsNoLibrariesAtAll", "evidenceLineAgreesWithTheAccessorsItPrints", "hostJarWithProjectionStaysIncomplete", "indexOriginNamesTheBuildSourceAndWhetherTheIndexCanSelfEvidence", "libraryListNamingAMissingJarIsRefusedRatherThanReportedAsComplete", "tick", "writeClass" ],
     "src/test/java/dev/unimute/preflight/host/CoverageUnprovenTest.java" : [ "concreteClassWithNoMethodTableCannotProveAMemberIsAbsent", "fieldTargetOnAnIndexWithoutAnyFieldTableIsCoverageUnproven", "healthyIndexStillReportsTheMemberAsGenuinelyAbsent", "missingProjectionIsReportedOncePerArtifactNotPerTarget", "withoutProjectionButSameSpellingTheVerdictStaysAPlainAbsence" ],
+    "src/test/java/dev/unimute/preflight/host/FieldSelectorResolutionTest.java" : [ "declaredFieldResolvesWithItsRealKey", "fieldDeclaredOnSuperTypeIsResolvedThroughTheChain", "genuinelyAbsentFieldStillReportsAnAbsence", "sameNameWithAnotherDescriptorIsASignatureMismatchNotAnAbsence" ],
     "src/test/java/dev/unimute/preflight/host/HostArtifactIndexTest.java" : [ "artifactClassesAreIndexedAndSayTheyComeFromTheArtifact", "classesInsideANestedBundleJarAreIndexed", "hostWinsWhenTheSameClassIsAlsoShippedByAnArtifact", "sameClassWithDifferentBytecodeIsRejectedNamingBothSides" ],
+    "src/test/java/dev/unimute/preflight/host/HostIndexAccessFidelityTest.java" : [ "projectedIndexKeepsTheRealAccessBits", "projectionReportsMappedClassesHonestly", "writeClientJar", "writeEntry" ],
     "src/test/java/dev/unimute/preflight/host/HostIndexJarBuilderTest.java" : [ "jarWithoutAnyClassIsRejected", "malformedMappingDocumentIsRejectedWithItsLineNumber", "projectionIsByteForByteDeterministic", "projectsObfuscatedClassesIntoTheRequestedNamespace", "projectsTheSameClassesIntoIntermediaryNames", "run", "tinyDocumentWithoutTheRequestedNamespaceIsRejected", "unmappedMembersKeepTheirSourceNameInsteadOfBeingGuessed" ],
     "src/test/java/dev/unimute/preflight/host/HostIndexJarFidelityTest.java" : [ "abstractMethod", "classKeepsItsRealParentAndItsFields", "concreteMethod", "contentAddressedNameEmbedsTheShaAndRepeatedProjectsReuseTheSameFile", "interfaceStaysAnInterfaceAndItsMissingFieldsAreTheRealShape", "provenanceSaysHowManyInterfacesAndHowManyClassesCarryFields", "put", "sameInputProjectsToTheSameBytes", "visit" ],
     "src/test/java/dev/unimute/preflight/host/HostIndexProvenanceRefusalTest.java" : [ "clientJarWithoutAnyProvenanceClaimIsNotRefused", "indexJarFromAnotherGeneratorVersionIsRefusedWithItsCodeAndBothFingerprints", "indexJarWithTheCurrentGeneratorFingerprintIsAccepted", "unused", "writeJar" ],
@@ -1600,8 +1607,14 @@
     "path" : "src/test/java/dev/unimute/preflight/host/CoverageUnprovenTest.java",
     "sha256" : "c24d7f8c340cad0020384ab0eab5e3727254ea3188acad79cae97ec17f6cd747"
   }, {
+    "path" : "src/test/java/dev/unimute/preflight/host/FieldSelectorResolutionTest.java",
+    "sha256" : "2dc99c67b757f951e6b71acf5aecbd6675e241da1e85b9d379467bbd4d300d95"
+  }, {
     "path" : "src/test/java/dev/unimute/preflight/host/HostArtifactIndexTest.java",
     "sha256" : "04b19ed1df1b7dcc10a3086f7153fe412447c57f3e882894a5900e3638cdf248"
+  }, {
+    "path" : "src/test/java/dev/unimute/preflight/host/HostIndexAccessFidelityTest.java",
+    "sha256" : "6a57928d5c89702cbcdb0a0ee22255491498afe4864fac105ba59e0d17198a39"
   }, {
     "path" : "src/test/java/dev/unimute/preflight/host/HostIndexJarBuilderTest.java",
     "sha256" : "e8fe83002f4a2af6285af1a65aa8fc67653e4c761a47ae88e1f11adeb0652357"

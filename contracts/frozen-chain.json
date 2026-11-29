@@ -996,5 +996,15 @@
     "parentCommit" : "dae7221ce1e9b076cff819bce2232da65ed7ca86",
     "changed" : [ "src/main/java/dev/unimute/contract/ClauseRegistry.java", "src/test/java/dev/unimute/contract/ClauseRegistryAvailabilityTest.java" ],
     "reason" : "round19 集成：登记 src/test/java/dev/unimute/contract/ClauseRegistryAvailabilityTest.java（条款表取不到时的容忍路径），新增 1 变更 1 移除 0，涉及 CLS-012"
+  }, {
+    "seq" : 100,
+    "version" : "1.2.127",
+    "manifestSha256" : "1540d3b3a27cf3f7867a4a79198331d9a9db1a3d01a172659a3b5ae2eeacea86",
+    "anchorSha256" : "feae86e6f11dd19bcb57df56fd9f7fee6fbfb7f98b6d39e222049842c0fef4ee",
+    "previousEntrySha256" : "e6adf84ad47c6e246061b2fe8290519c4bcef67bea537140556264f0b199bd57",
+    "commit" : "cf4a5cf8d78961e45e87a8d56140a18b32c6ba21",
+    "parentCommit" : "8393dc6e271de1fd8d67f014ff3fbb7f020bf979",
+    "changed" : [ "src/test/java/dev/unimute/preflight/host/FieldSelectorResolutionTest.java", "src/test/java/dev/unimute/preflight/host/HostIndexAccessFidelityTest.java" ],
+    "reason" : "round19 集成：登记 L3 f87c3395 带入的 src/test/java/dev/unimute/preflight/host/FieldSelectorResolutionTest.java 与 src/test/java/dev/unimute/preflight/host/HostIndexAccessFidelityTest.java，新增 2 变更 0 移除 0，涉及 CLS-012"
   } ]
 }

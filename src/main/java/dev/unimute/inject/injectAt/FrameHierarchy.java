@@ -50,21 +50,40 @@ public final class FrameHierarchy {
      * {@code sub} 能不能直接当成 {@code superType} 用——上游 {@code Injector.canCoerce} 的对象分支就是这个判断
      * （{@code to.hasSuperClass(from, Traversal.ALL, true)}，见 {@code Injector.java:738}）。
      *
-     * <p>父链与接口链都读不出来时返回 false 而不是抛：这条判据的用途是决定要不要拒绝一个 {@code @Coerce}
-     * 形参，「读不出层级」不构成「可以当超类型用」。拒绝是带码的，模组作者看到的是这条理由，而不是一次崩溃。
+     * <p>父链与接口链都读不出来时返回 {@link Assignability#UNKNOWN}，不抛也不并进 {@code NO}：
+     * 「读不出层级」既不构成「可以当超类型用」，也不构成「模组签名写错」。
      */
-    public boolean isAssignableTo(String sub, String superType) {
+    public Assignability assignability(String sub, String superType) {
         if (sub.equals(superType) || "java/lang/Object".equals(superType)) {
-            return true;
+            return Assignability.YES;
         }
         if (sub.startsWith("[")) {
-            return "java/lang/Cloneable".equals(superType) || "java/io/Serializable".equals(superType);
+            return "java/lang/Cloneable".equals(superType) || "java/io/Serializable".equals(superType)
+                    ? Assignability.YES
+                    : Assignability.NO;
         }
         try {
-            return superChain(sub).contains(superType) || interfaceClosure(sub).contains(superType);
+            return superChain(sub).contains(superType) || interfaceClosure(sub).contains(superType)
+                    ? Assignability.YES
+                    : Assignability.NO;
         } catch (Unresolved unresolved) {
-            return false;
+            return Assignability.UNKNOWN;
         }
+    }
+
+    /**
+     * 「能不能当超类型用」的三态。
+     *
+     * <p><b>读不出层级不许并进 NO。</b>并进去之后上层只能报「处理器签名写错了」，而那件事是模组的；
+     * 真相是我们的索引没覆盖这条父链——把我们的缺口记成模组的错，正是「假缺口比真缺口更贵」的那种。
+     * 三态逼调用方为「我们不知道」单独选一条出口（本项目里是带 {@code FRAME_HIERARCHY_UNRESOLVED}
+     * 拒绝并写明索引范围），而不是让它悄悄落进模组缺陷那一桶。
+     */
+    public enum Assignability {
+        YES,
+        NO,
+        /** 父链/接口链在我们能读到的范围内解析不到，判不了。 */
+        UNKNOWN
     }
 
     /**

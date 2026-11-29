@@ -27,6 +27,12 @@ java.lang.NoSuchMethodError: 'com.mojang.serialization.Codec net.minecraft.class
 
 崩在方块注册期，**比第 1 条更早**。成因方向：继承链解析把声明处改对了名字，而调用点的 owner 是子类、没有按同一规则改，于是声明与调用各用一套名字。**所以 0.1.0 的发行件按 `e77400e1` 打包，不含带这个回归的提交。**
 
+### 3. 启动参数缺失时给的是栈而不是码（发行件实测，观感问题）
+
+**不带 `--gameDir` 直接跑发行件**会看到原始栈 `InvalidPathException: Illegal char '<' at index 0: <absent>`，而不是一行「缺参数 + 码」。原因是 `<absent>` 这个占位串被直接喂给 `Path.of`，而那次取值在 `try` 之外。
+
+正常启动器一定会传 `--gameDir`，所以不影响实际使用；但首次手动试跑的人会撞上。正确形态是 `REFUSED / USAGE` 一行带码。已知，下一批修。
+
 ## 二、模组转换/装载侧
 
 - **45 件真实语料里 44 件转换零缺口**；剩 1 件（`touhoulittlemaid-1.5.3-forge+mc1.20.1.jar`）有 10 条缺口：1 条 `MIXIN_PLUGIN_UNSUPPORTED` + 9 条 SRG 命名空间的成员选择器。按本项目口径，缺口件记 **REFUSED（我方债）**，不算通过。

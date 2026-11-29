@@ -724,30 +724,32 @@ public final class NeoForgeConverter {
             }
             mixinClasses.sort(Comparator.comparing(UmIr.MixinClass::className)
                     .thenComparing(UmIr.MixinClass::classEntry));
+            int requiredCount = resolveRequiredCount(config, configEntry);
             mixins.add(new UmIr.MixinConfig(
                     configEntry,
                     configEntry,
                     packageName,
                     required,
+                    requiredCount,
                     ignoredKeys(config),
                     List.copyOf(mixinClasses),
                     new UmIr.Origin(SOURCE_LOADER, jar.qualify(configEntry), declaredPointer)));
         }
 
         /**
-         * required 的取值优先级：配置自身的 {@code required} &gt; {@code injectors.defaultRequire} &gt; true。
-         * 没有显式声明时等价于 Mixin 的默认值（required=true、defaultRequire=1）。
+         * required 只有配置自己写的那一个来源：上游 {@code MixinConfig#requiredValue} 是装箱的
+         * {@code Boolean}（{@code MixinConfig.java:271}），解析时
+         * {@code this.required = this.requiredValue != null && this.requiredValue.booleanValue() && …}
+         * （{@code MixinConfig.java:467}）——**键不存在就是 false**。写反的代价是配置级误杀：
+         * 把「没写」读成 true，等于让每个没写这个键的配置都变成「必须生效」，其中任何一处 target
+         * 解析不到都会硬拒整件制品。
          *
-         * <p>{@code injectors} 无论 {@code required} 是否在场都要读：真实语料里
-         * {@code "required": true} 与 {@code "injectors": {"defaultRequire": 1}} 几乎总是同时出现，
-         * 一旦「有 required 就早退」，{@code defaultRequire} 与 {@code injectors} 里的其它键都会被静默丢弃——
-         * 那不是承载，只是把两个独立声明读成了一个。
-         *
-         * <p>UMIR v1 只有一个布尔槽位，因此只承载 {@code defaultRequire} 的两种可表达取值：0（允许跳过）、
-         * 1（要求生效）。其它取值（≥2 的计数要求）记入未映射并按 CLS-006 拒绝，不悄悄折成 true。
+         * <p>{@code injectors.defaultRequire} 是**另一个字段**（每条注入至少匹配几处，见
+         * {@link #resolveRequiredCount}），不折进这里：前者讲「目标类缺席时跳过整个配置」，
+         * 后者讲「目标类在、注入点零匹配要不要报错」。
          */
         private boolean resolveRequired(JsonNode config, String configEntry) {
-            boolean required = true;
+            boolean required = false;
             JsonNode declared = config.get("required");
             if (declared != null) {
                 if (!declared.isBoolean()) {
@@ -760,52 +762,55 @@ public final class NeoForgeConverter {
                 required = declared.asBoolean();
             }
             JsonNode injectors = config.get("injectors");
-            if (injectors == null) {
-                return required;
+            if (injectors != null) {
+                if (!injectors.isObject()) {
+                    refuseModDefect(
+                            "MIXIN_CONFIG_INVALID",
+                            "Mixin 配置 " + configEntry + " 的 injectors 必须是对象",
+                            List.of(configEntry + "#/injectors"),
+                            MIXIN_SPEC);
+                }
+                for (String key : asMap(injectors).keySet()) {
+                    if (!"defaultRequire".equals(key)) {
+                        unsupportedMetadataKey(
+                                "mixinConfig.injectors." + key + " (" + configEntry + ")",
+                                configEntry + "#/injectors/" + key,
+                                "injectors 的逐注解覆盖（按注解改写 defaultRequire）没有 v1 等价表达");
+                    }
+                }
             }
-            if (!injectors.isObject()) {
-                refuseModDefect(
-                        "MIXIN_CONFIG_INVALID",
-                        "Mixin 配置 " + configEntry + " 的 injectors 必须是对象",
-                        List.of(configEntry + "#/injectors"),
-                        MIXIN_SPEC);
+            return required;
+        }
+
+        /**
+         * {@code injectors.defaultRequire}：**每条注入至少匹配几处**，上游缺省 0（没有计数要求，
+         * 见 {@code MixinConfig.java} 的 {@code defaultRequireValue}）。落在
+         * {@link UmIr.MixinConfig#requiredCount()}，与 {@code required} 互不折算。
+         *
+         * <p>{@code > 1} 仍按能力缺口拒绝（{@code MIXIN_REQUIRE_COUNT_UNSUPPORTED} 的产出点）：
+         * 强制点按匹配数核对的上线顺序由主导者定，退役这条码要同时改冻结用例。
+         */
+        private int resolveRequiredCount(JsonNode config, String configEntry) {
+            JsonNode injectors = config.get("injectors");
+            if (injectors == null || !injectors.isObject()) {
+                return 0;
             }
-            JsonNode defaultRequire = injectors.get("defaultRequire");
-            if (defaultRequire != null) {
-                if (!defaultRequire.isIntegralNumber()) {
+            JsonNode declared = injectors.get("defaultRequire");
+            if (declared == null) {
+                return 0;
+            }
+            if (!declared.isIntegralNumber()) {
                     refuseModDefect(
                             "MIXIN_CONFIG_INVALID",
                             "Mixin 配置 " + configEntry + " 的 injectors.defaultRequire 必须是整数",
                             List.of(configEntry + "#/injectors/defaultRequire"),
                             MIXIN_SPEC);
-                }
-                int carried = defaultRequire.asInt();
-                if (carried < 0) {
-                    // 负数在上游是「用默认值」，不是计数：折成默认值 1，别把负数带进 IR。
-                    if (declared == null) {
-                        required = true;
-                    }
-                } else if (carried == 0 || carried == 1) {
-                    // 0（允许跳过）与 1（要求生效）目前折进布尔槽：requiredCount 落到 IR 之前，
-                    // 这是唯一能表达它们的位置。注意 0 与 required=false 不是一回事——前者是
-                    // 「目标在、一处都没匹配也别报错」，后者是「目标类不在就跳过整个配置」。
-                    if (declared == null) {
-                        required = carried != 0;
-                    }
-                } else {
-                    // 「UMIR v1 的 required 布尔槽装不下，强制点未上线前拒绝以免静默少做」——这个码存在的理由。
-                    refuseRequireCount(configEntry, carried);
-                }
             }
-            for (String key : asMap(injectors).keySet()) {
-                if (!"defaultRequire".equals(key)) {
-                    unsupportedMetadataKey(
-                            "mixinConfig.injectors." + key + " (" + configEntry + ")",
-                            configEntry + "#/injectors/" + key,
-                            "injectors 的逐注解覆盖没有 v1 等价表达；只有 defaultRequire 被承载为配置级 required");
-                }
+            int carried = declared.asInt();
+            if (carried > 1) {
+                refuseRequireCount(configEntry, carried);
             }
-            return required;
+            return Math.max(carried, 0);
         }
 
         private List<String> ignoredKeys(JsonNode config) {
@@ -1175,6 +1180,18 @@ public final class NeoForgeConverter {
                     detail,
                     new Attribution.SingleModArtifact(jar.fileName(), platformSpec, locations)));
             throw new ModDefectSignal(refusal);
+        }
+
+        /**
+         * 未承载的元数据键：进缺口台账（我方债），不挤压 {@code unmappedDeclarations}。
+         *
+         * <p>与 {@link ScanBuilder} 里的同名方法各一份：那边收集 TOML 表级缺口、随 {@link Scan} 交上来，
+         * 这边收集 Mixin 配置级缺口，落进 {@code Session} 自己的 {@code metadataKeys}。两处不能互相调用——
+         * 那两个类是兄弟，跨类调私有方法编译不过（整合树实测过）。
+         */
+        private void unsupportedMetadataKey(String declaration, String pointer, String detail) {
+            metadataKeys.add(declaration);
+            unmapped.add(new UmIr.UnmappedDeclaration(declaration, pointer, detail));
         }
 
         private Map<String, JsonNode> asMap(JsonNode node) {

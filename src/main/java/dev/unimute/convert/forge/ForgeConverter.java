@@ -857,11 +857,13 @@ public final class ForgeConverter {
             }
             mixinClasses.sort(Comparator.comparing(UmIr.MixinClass::className)
                     .thenComparing(UmIr.MixinClass::classEntry));
+            int requiredCount = resolveRequiredCount(config, configEntry);
             mixins.add(new UmIr.MixinConfig(
                     configEntry,
                     configEntry,
                     packageName,
                     required,
+                    requiredCount,
                     ignoredKeys(config),
                     List.copyOf(mixinClasses),
                     new UmIr.Origin(SOURCE_LOADER, configEntry, declaredPointer)));
@@ -880,10 +882,19 @@ public final class ForgeConverter {
         }
 
         /**
-         * required 的取值优先级：配置自身的 {@code required} &gt; {@code injectors.defaultRequire} &gt; true。
-         * 没有显式声明时等价于 Mixin 的默认值（required=true、defaultRequire=1）。
+         * required 只有配置自己写的那一个来源：上游 {@code MixinConfig#requiredValue} 是装箱的
+         * {@code Boolean}（{@code MixinConfig.java:271}），解析时
+         * {@code this.required = this.requiredValue != null && this.requiredValue.booleanValue() && …}
+         * （{@code MixinConfig.java:467}）——**键不存在就是 false**。写反的代价是配置级误杀：
+         * 把「没写」读成 true，等于让每个没写这个键的配置都变成「必须生效」，其中任何一处 target
+         * 解析不到都会硬拒整件制品。
+         *
+         * <p>{@code injectors.defaultRequire} 是**另一个字段**（每条注入至少匹配几处，见
+         * {@link #resolveRequiredCount}），不折进这里：前者讲「目标类缺席时跳过整个配置」，
+         * 后者讲「目标类在、注入点零匹配要不要报错」。
          */
         private boolean resolveRequired(JsonNode config, String configEntry) {
+            boolean required = false;
             JsonNode declared = config.get("required");
             if (declared != null) {
                 if (!declared.isBoolean()) {
@@ -892,9 +903,8 @@ public final class ForgeConverter {
                             "Mixin 配置 " + configEntry + " 的 required 必须是布尔值",
                             List.of(configEntry + "#/required"));
                 }
-                return declared.asBoolean();
+                required = declared.asBoolean();
             }
-            boolean required = true;
             JsonNode injectors = config.get("injectors");
             if (injectors != null) {
                 if (!injectors.isObject()) {
@@ -903,26 +913,46 @@ public final class ForgeConverter {
                             "Mixin 配置 " + configEntry + " 的 injectors 必须是对象",
                             List.of(configEntry + "#/injectors"));
                 }
-                JsonNode defaultRequire = injectors.get("defaultRequire");
-                if (defaultRequire != null) {
-                    if (!defaultRequire.isIntegralNumber()) {
-                        refuseModDefect(
-                                "MIXIN_CONFIG_INVALID",
-                                "Mixin 配置 " + configEntry + " 的 injectors.defaultRequire 必须是整数",
-                                List.of(configEntry + "#/injectors/defaultRequire"));
-                    }
-                    required = defaultRequire.asInt() != 0;
-                }
                 for (String key : asMap(injectors).keySet()) {
                     if (!"defaultRequire".equals(key)) {
                         unsupportedMetadataKey(
                                 "mixinConfig.injectors." + key + " (" + configEntry + ")",
                                 configEntry + "#/injectors/" + key,
-                                "injectors 的逐注解覆盖没有 v1 等价表达；只有 defaultRequire 被承载为配置级 required");
+                                "injectors 的逐注解覆盖（按注解改写 defaultRequire）没有 v1 等价表达");
                     }
                 }
             }
             return required;
+        }
+
+        /**
+         * {@code injectors.defaultRequire}：**每条注入至少匹配几处**，上游缺省 0（没有计数要求，
+         * 见 {@code MixinConfig.java} 的 {@code defaultRequireValue}）。落在
+         * {@link UmIr.MixinConfig#requiredCount()}，与 {@code required} 互不折算。
+         *
+         * <p>{@code > 1} 仍按能力缺口拒绝（{@code MIXIN_REQUIRE_COUNT_UNSUPPORTED} 的产出点）：
+         * 强制点按匹配数核对的上线顺序由主导者定，退役这条码要同时改冻结用例。
+         */
+        private int resolveRequiredCount(JsonNode config, String configEntry) {
+            JsonNode injectors = config.get("injectors");
+            if (injectors == null || !injectors.isObject()) {
+                return 0;
+            }
+            JsonNode declared = injectors.get("defaultRequire");
+            if (declared == null) {
+                return 0;
+            }
+            if (!declared.isIntegralNumber()) {
+                    refuseModDefect(
+                            "MIXIN_CONFIG_INVALID",
+                            "Mixin 配置 " + configEntry + " 的 injectors.defaultRequire 必须是整数",
+                            List.of(configEntry + "#/injectors/defaultRequire"));
+            }
+            int carried = declared.asInt();
+            if (carried > 1) {
+                refuseRequireCount(configEntry, carried);
+            }
+            return Math.max(carried, 0);
         }
 
         private List<String> ignoredKeys(JsonNode config) {
@@ -1258,6 +1288,24 @@ public final class ForgeConverter {
                     List.copyOf(sortedMixins),
                     List.copyOf(sortedDependencies),
                     List.copyOf(sortedUnmapped));
+        }
+
+        /**
+         * {@code injectors.defaultRequire > 1}：Mixin 要求每条注入至少匹配 N 处，而 UMIR v1 的 required
+         * 布尔槽装不下计数要求。在强制点（按匹配数核对）上线前拒绝，以免「模组要两处、我们只注了一处」
+         * 这种静默少做——把它当 required=true 放过去，运行期没有任何码会报。
+         */
+        private void refuseRequireCount(String configEntry, int carried) {
+            LoadRefusal refusal = Refusals.capabilityGap(
+                    "forge-converter",
+                    "UMIR v1 的 required 布尔槽装不下计数要求，强制点上线前拒绝而不是静默少做",
+                    "CLS-006",
+                    dev.unimute.failure.CapabilityGapCodes.Code.MIXIN_REQUIRE_COUNT_UNSUPPORTED.code(),
+                    jar.fileName(),
+                    "Mixin 配置 " + configEntry + " 的 injectors.defaultRequire=" + carried + " 要求每条注入至少匹配 "
+                            + carried + " 处，而 UMIR v1 的 required 布尔槽装不下计数要求：强制点按匹配数核对"
+                            + "上线前按能力缺口拒绝，以免静默少做");
+            throw new ForgeRefusalSignal(refusal, Optional.empty());
         }
 
         /** 未承载的元数据键：进缺口台账（我方债），不挤压 {@code unmappedDeclarations}。 */

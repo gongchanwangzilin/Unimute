@@ -51,6 +51,15 @@ python tools/audit/hidden_audit.py --root . --out build/audit     --write-baseli
 | `empty-collection-field` | 2 | 承载字段初始化成空集合（名字不像 EMPTY） | MED |
 | `placeholder-throw` | 2 | `throw new AssertionError("TODO …")` 一类占位异常 | HIGH |
 | `unsupported-throw` | 2 | 非垫片代码里 `throw new UnsupportedOperationException(...)` | MED |
+| `annotation-constant` | 2 | 收了注解元素容器（`AnnotationElements` 等）却从不读它、只返回常量 | HIGH（有同名覆写时降级，见下） |
+| `template-default` | 2 | 恒值方法但**有同名覆写**：多半是模板默认值，不是桩 | LOW |
+| `shim-api` | 1/2 | 上游包名垫片（`net/fabricmc` 等）里的公开成员：给模组字节码调的 | LOW |
+| `disabled-test` | 4 | `@Disabled` / `@Ignore` | MED |
+| `no-assertion` | 4 | `@Test` 方法体里没有 assert / verify / expectThrows | HIGH |
+| `assert-true-literal` | 4 | `assertTrue(true)` 一类恒真断言 | HIGH |
+| `null-only-assert` | 4 | 只断言非空 | MED |
+| `empty-parameter-source` | 4 | 参数化用例的参数源是空集合 | HIGH |
+| `assume-skip` | 4 | `assumeTrue` / `assumeFalse` 跳过（无原因 MED，带原因 LOW） | MED/LOW |
 
 HIGH 桶是可对外引用的结论；LOW 桶是「值低但仍列出」，逐条写了不确定度。
 
@@ -77,6 +86,14 @@ HIGH 桶是可对外引用的结论；LOW 桶是「值低但仍列出」，逐�
   `UnsupportedOperationException`（AGENTS.md 允许）、循环末尾返回空集合（「没找到」的正常写法）、
   含否定词的拒绝消息里的「未实现/占位」（那是正确行为）。
 
+## 规则的界限（2026-11-29 主导者定）
+
+规则只用来剔除**按定义就不该由我们调用**的东西：上游垫片（模组字节码调）、模板默认值（子类覆写）。
+**不许用来剔除「应该被调用但没人调」的东西**——后者正是这个工具存在的理由。
+
+- 判定「模板默认值」必须有证据：索引里存在**子类型**声明了同名同参方法。找不到覆写就照常报 HIGH。
+- 垫片按路径判定（`src/main/java/net/fabricmc/**` 等），单列一栏，看得见，不静默剔除。
+
 ## 反证（扫描器自己先被验一遍）
 
 `selfcheck.py` 在临时目录造已知答案的样本，两个方向都比对：
@@ -95,7 +112,7 @@ HIGH 桶是可对外引用的结论；LOW 桶是「值低但仍列出」，逐�
 | 1 | 已定义但无人消费（方法/字段/枚举常量） | **已实现** |
 | 2 | 桩与占位（`Map.of()` / `return null` / `UnsupportedOperationException`） | **已实现** |
 | 3 | 吞异常与静默降级（与 SC001–SC007 去重） | 待做 |
-| 4 | 测试假绿（`@Disabled`、无断言用例） | 待做 |
+| 4 | 测试假绿（`@Disabled`、无断言用例、恒真断言、空参数源） | **已实现** |
 | 5 | 承诺与实现的缺口（TODO 密度、`@ExplicitAbstain` 密度、定义了却无人抛的拒绝码） | 待做 |
 | 6 | 声称与代码不一致（注释说「已实现」，方法体是空返回） | 待做 |
 

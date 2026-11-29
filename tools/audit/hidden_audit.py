@@ -168,6 +168,8 @@ class Member:
     arity: int = 0
     returns_void: bool = False
     static_final: bool = False
+    params: tuple = ()          # [(参数类型文本, 参数名)]
+    anno_raw: tuple = ()        # 注解原文，如 '@Test(expected = X.class)'
     returns_optional: bool = False
     component: bool = False   # record 组件访问器（隐式实现）
     body_start: int = -1      # 方法体 '{' 的下标
@@ -341,6 +343,7 @@ def scan_body(unit: Unit, bi: int, be: int, owner: TypeDecl):
             continue
 
         annos = []
+        annos_raw = []
         j = i
         while j < be and toks[j].text == "@":
             nxt = j + 1
@@ -351,6 +354,7 @@ def scan_body(unit: Unit, bi: int, be: int, owner: TypeDecl):
             nj = skip_annotation(toks, j, be)
             if nj == j:
                 break
+            annos_raw.append("".join(t.text for t in toks[j:nj]))
             j = nj
 
         mods = set()
@@ -422,7 +426,8 @@ def scan_body(unit: Unit, bi: int, be: int, owner: TypeDecl):
                     tok_index=name_idx, owner=owner.fqn, owner_kind=owner.kind,
                     modifiers=frozenset(mods), annotations=tuple(annos), arity=arity,
                     returns_void=returns_void, body_start=bstart, body_end=bend,
-                    returns_optional=ret_optional))
+                    returns_optional=ret_optional, params=parse_params(toks, k, close),
+                    anno_raw=tuple(annos_raw)))
                 i = (bend + 1) if bstart >= 0 else body_k + 1
                 continue
             i = k + 1
@@ -436,7 +441,7 @@ def scan_body(unit: Unit, bi: int, be: int, owner: TypeDecl):
                 unit.members.append(Member(
                     kind="field", name=nm, line=toks[idx].line, tok_index=idx,
                     owner=owner.fqn, owner_kind=owner.kind, modifiers=frozenset(mods),
-                    annotations=tuple(annos),
+                    annotations=tuple(annos), anno_raw=tuple(annos_raw),
                     static_final=("static" in mods and "final" in mods),
                     init_start=istart, init_end=iend))
             m, depth = k, 0
@@ -485,6 +490,28 @@ def stmt_end(toks, start: int, limit: int) -> int:
             return k
         k += 1
     return limit
+
+
+def parse_params(toks, open_idx: int, close_idx: int):
+    """[(参数类型文本, 参数名)]，用于判断「收了注解元素却不读它」。"""
+    out = []
+    depth = 0
+    start = open_idx + 1
+    for i in range(open_idx + 1, close_idx + 1):
+        tx = toks[i].text if i < close_idx else ","
+        if tx in "(<[{":
+            depth += 1
+        elif tx in ")>]}":
+            depth -= 1
+        elif tx == "," and depth == 0:
+            span = [j for j in range(start, i)]
+            idents = [j for j in span if toks[j].kind == "id"]
+            if idents:
+                name_idx = idents[-1]
+                type_text = "".join(toks[j].text for j in span if j < name_idx)
+                out.append((type_text, toks[name_idx].text))
+            start = i + 1
+    return tuple(out)
 
 
 def param_count(toks, open_idx: int, close_idx: int) -> int:
@@ -670,6 +697,34 @@ def build_hierarchy(units: list[Unit]):
     return by_simple, by_fqn
 
 
+def build_children(by_fqn, by_simple):
+    children = collections.defaultdict(set)
+    for fqn, t in by_fqn.items():
+        for names in t.supers.values():
+            for simple in names:
+                for pfqn, _pt in by_simple.get(simple, []):
+                    children[pfqn].add(fqn)
+    return children
+
+
+def overrides_of(fqn, name, arity, children, by_fqn, seen=None):
+    """子类型里声明了同名同参方法的那些：模板默认值的证据。"""
+    if seen is None:
+        seen = set()
+    out = []
+    for child in sorted(children.get(fqn, ())):
+        if child in seen:
+            continue
+        seen.add(child)
+        ct = by_fqn.get(child)
+        if ct is None:
+            continue
+        if any(x.name == name and x.arity == arity for x in ct.methods):
+            out.append(child)
+        out.extend(overrides_of(child, name, arity, children, by_fqn, seen))
+    return out
+
+
 def super_methods(decl: TypeDecl, by_simple, depth=0, seen=None):
     """该类型所有可解析父类型里声明的方法：name -> {arity}。"""
     if seen is None:
@@ -797,6 +852,12 @@ def shape1(units: list[Unit], indexes: dict):
                                    "无法排除该方法由父类型按接口派发调用；同一项目里 "
                                    "ASM 访问器、javax.tools.FileObject 这类实现都属此形。")
 
+            if is_shim(unit.rel) and category != "write-only-field":
+                category, severity, confidence = "shim-api", "LOW", "HIGH"
+                why = ("上游包名下的兼容垫片：这些成员是给模组字节码按上游语义调用的，"
+                       "我们自己的代码不调用属正常。单列一栏，看得见而不是剔除。")
+                uncertainty = "垫片类里若有只有我们才会用的方法，也会落在这里，需人工区分。"
+
             counter += 1
             findings.append(Finding(
                 hid=f"HE1-{counter:04d}", shape=1, category=category, severity=severity,
@@ -919,7 +980,37 @@ def has_abstain(m: Member, owner_decl) -> bool:
     return owner_decl is not None and "ExplicitAbstain" in (owner_decl.annotations or ())
 
 
-def shape2(units: list[Unit]):
+ANNOTATION_CONTAINERS = ("AnnotationElements", "AnnotationValue", "AnnotationTree", "ElementValues")
+
+
+def detect_annotation_constant(unit: Unit, m: Member):
+    """收了注解元素容器却从不读它、只返回常量：注解上写什么都影响不了结果。"""
+    holders = [p for p in (m.params or ()) if any(c in p[0] for c in ANNOTATION_CONTAINERS)]
+    if not holders:
+        return None
+    param_names = {p[1] for p in (m.params or ()) if p[1] and p[1] != "this"}
+    toks = unit.toks
+    for i in range(m.body_start + 1, m.body_end):
+        if toks[i].kind == "id" and toks[i].text in param_names:
+            return None
+    rets = top_level_returns(unit, m)
+    if len(rets) != 1:
+        return None
+    line, a, b, sole = rets[0]
+    if not sole or b <= a:
+        return None
+    expr = toks[a:b]
+    if any(t.text == "(" for t in expr):
+        return None
+    simple = (len(expr) == 1 and (expr[0].kind in ("num", "str", "chr")
+                                  or expr[0].text in ("null", "true", "false")))
+    member_select = all(t.kind in ("id", "kw") or t.text == "." for t in expr)
+    if not (simple or member_select):
+        return None
+    return line, "".join(t.text for t in expr)
+
+
+def shape2(units: list[Unit], children=None, by_fqn=None):
     findings: list[Finding] = []
     skipped = collections.Counter()
     unit_by_rel = {u.rel: u for u in units}
@@ -940,6 +1031,28 @@ def shape2(units: list[Unit]):
                 if "@Override" in (m.annotations or ()):
                     skipped["带 @Override 的方法（父约定决定返回值，如 ASM 访问器返回 null）"] += 1
                 else:
+                    overrides = (overrides_of(m.owner, m.name, m.arity, children, by_fqn)
+                                 if children is not None and by_fqn is not None else [])
+                    ann_const = detect_annotation_constant(unit, m)
+                    if ann_const is not None:
+                        counter += 1
+                        findings.append(Finding(
+                            hid=f"HE2-{counter:04d}", shape=2, category="annotation-constant",
+                            severity="HIGH", confidence="HIGH", file=unit.rel, line=ann_const[0],
+                            member=f"{m.owner.split('.')[-1]}#{m.name}", kind="method", owner=m.owner,
+                            evidence=f"return {ann_const[1]};",
+                            why_hidden=("方法收了注解元素容器却从不读它，直接返回常量："
+                                        "注解上写什么都影响不了结果，下游按它分支的地方等于固定值。")
+                            if not overrides else (
+                                "方法收了注解元素容器却不读它、返回常量（模板默认值形态）。"),
+                            uncertainty=("" if not overrides else
+                                         f"有 {len(overrides)} 个同名覆写读取了注解元素"
+                                         f"（{', '.join(x.split('.')[-1] for x in overrides[:3])}），"
+                                         "恒值大概率是该形态的模板默认值，不是桩。"),
+                            snippet=snippet(unit, ann_const[0], 3)))
+                        if overrides:
+                            findings[-1].category = "template-default"
+                            findings[-1].severity = "LOW"
                     # --- 无条件返回默认值 / 空集合 ---
                     for (line, expr_a, expr_b, sole) in top_level_returns(unit, m):
                         expr = [t.text for t in toks[expr_a:expr_b]]
@@ -949,6 +1062,8 @@ def shape2(units: list[Unit]):
                         if m.returns_void:
                             continue
                         if factory is None and literal is None:
+                            continue
+                        if ann_const is not None:
                             continue
                         if factory is None and m.returns_optional:
                             skipped["Optional 返回值（null 在这里不是合法写法，不判）"] += 1
@@ -985,6 +1100,11 @@ def shape2(units: list[Unit]):
                             uncertainty = "返回 null 若被调用方当「没有」处理，属正常；关键在于调用方是否会忽略它。"
                         else:
                             uncertainty = ""
+                        if overrides:
+                            category, severity = "template-default", "LOW"
+                            uncertainty = (f"有 {len(overrides)} 个同名覆写"
+                                           f"（{', '.join(x.split('.')[-1] for x in overrides[:3])}），"
+                                           "恒值大概率是模板默认值，不是桩。")
                         counter += 1
                         findings.append(Finding(
                             hid=f"HE2-{counter:04d}", shape=2, category=category, severity=severity,
@@ -1017,6 +1137,11 @@ def shape2(units: list[Unit]):
                             category, severity, conf = "placeholder-throw", "HIGH", "HIGH"
                         else:
                             continue
+                        if overrides:
+                            category, severity = "template-default", "LOW"
+                            uncertainty = (f"有 {len(overrides)} 个同名覆写"
+                                           f"（{', '.join(x.split('.')[-1] for x in overrides[:3])}），"
+                                           "恒值大概率是模板默认值，不是桩。")
                         counter += 1
                         findings.append(Finding(
                             hid=f"HE2-{counter:04d}", shape=2, category=category, severity=severity,
@@ -1051,12 +1176,170 @@ def shape2(units: list[Unit]):
 
 
 # ---------------------------------------------------------------------------
+# 形态 4：测试假绿
+# ---------------------------------------------------------------------------
+
+TEST_ANNOTATIONS = ("@Test", "@ParameterizedTest", "@RepeatedTest", "@TestFactory", "@TestTemplate")
+
+SKIP_ANNOTATIONS = ("@Disabled", "@Ignore")
+
+ASSUME_CALLS = {"assumeTrue", "assumeFalse", "assumeThat", "abort"}
+
+NULL_ONLY_CALLS = {"assertNotNull", "assertNull"}
+
+SOURCE_ANNOTATIONS = ("@ValueSource", "@CsvSource", "@EnumSource", "@MethodSource", "@ArgumentSource")
+
+
+def annotation_raw(m) -> str:
+    return " ".join(m.anno_raw or ())
+
+
+def is_test_method(m) -> bool:
+    return any(a.startswith(TEST_ANNOTATIONS) for a in (m.anno_raw or ()))
+
+
+def is_skipped_test(m) -> bool:
+    return any(a.startswith(SKIP_ANNOTATIONS) for a in (m.anno_raw or ()))
+
+
+def call_sites(unit: Unit, m: Member):
+    """方法体里的调用点：[(被调名, 左括号下标, 行)]。"""
+    toks = unit.toks
+    out = []
+    for i in range(m.body_start + 1, m.body_end - 1):
+        if toks[i].kind == "id" and toks[i + 1].text == "(":
+            out.append((toks[i].text, i + 1, toks[i].line))
+    return out
+
+
+def args_text(toks, open_idx: int) -> str:
+    close = stmt_end(toks, open_idx, len(toks))
+    return "".join(t.text for t in toks[open_idx:close])
+
+
+def shape4(units: list[Unit]):
+    findings: list[Finding] = []
+    skipped = collections.Counter()
+    counter = 0
+    stats = collections.Counter()
+
+    for unit in [u for u in units if u.is_test]:
+        for m in unit.members:
+            if m.kind != "method" or m.body_start < 0:
+                continue
+            if is_skipped_test(m):
+                stats["skipped_tests"] += 1
+                skipped["@Disabled / @Ignore 的方法（已单独报出，不再判断言）"] += 1
+                counter += 1
+                reason = next((a for a in m.anno_raw if a.startswith(SKIP_ANNOTATIONS)), "@Disabled")
+                findings.append(Finding(
+                    hid=f"HE4-{counter:04d}", shape=4, category="disabled-test", severity="MED",
+                    confidence="HIGH", file=unit.rel, line=m.line,
+                    member=f"{m.owner.split('.')[-1]}#{m.name}", kind="method", owner=m.owner,
+                    evidence=reason[:70],
+                    why_hidden=("被禁用的用例在人眼里是「有一个覆盖」，在闸门眼里是 0："
+                                "它不会失败、不会告警，只会在报告里占一行绿。"),
+                    uncertainty="临时禁用的排查用例属正常，需确认是否有恢复计划。",
+                    snippet=snippet(unit, m.line, 3)))
+                continue
+
+            if not is_test_method(m):
+                continue
+
+            stats["tests"] += 1
+            raw = annotation_raw(m)
+            body_calls = call_sites(unit, m)
+            names = {name for (name, _p, _l) in body_calls}
+            assertions = {n for n in names if "assert" in n.lower()}
+            expects = {"expectThrows", "fail", "verify", "verifyNoInteractions", "verifyNoMoreInteractions"}
+            has_expectation_attribute = "expected" in raw and "@Test" in raw
+            assumes = names & ASSUME_CALLS
+
+            literal_true = False
+            for (name, paren, _line) in body_calls:
+                if name in ("assertTrue", "assertFalse"):
+                    inner = args_text(unit.toks, paren).replace(" ", "")
+                    if inner in ("(true)", "(1==1)", "(false)", "(1>2)"):
+                        literal_true = True
+
+            if not assertions and not (names & expects) and not has_expectation_attribute:
+                stats["no_assert"] += 1
+                counter += 1
+                findings.append(Finding(
+                    hid=f"HE4-{counter:04d}", shape=4, category="no-assertion", severity="HIGH",
+                    confidence="MED", file=unit.rel, line=m.line,
+                    member=f"{m.owner.split('.')[-1]}#{m.name}", kind="method", owner=m.owner,
+                    evidence="方法体里没有 assert / verify / expectThrows",
+                    why_hidden=("用例没有断言就等于「跑通没抛异常」——测的是不崩，不是测试行为；"
+                                "闸门把它算作通过，功能坏了它也是绿。"),
+                    uncertainty="可能把断言藏在调用的私有辅助方法里，需看调用链。",
+                    snippet=snippet(unit, m.line, 3)))
+            elif assertions and assertions <= NULL_ONLY_CALLS:
+                stats["null_only"] += 1
+                counter += 1
+                findings.append(Finding(
+                    hid=f"HE4-{counter:04d}", shape=4, category="null-only-assert", severity="MED",
+                    confidence="MED", file=unit.rel, line=m.line,
+                    member=f"{m.owner.split('.')[-1]}#{m.name}", kind="method", owner=m.owner,
+                    evidence="只断言非空：" + ",".join(sorted(assertions)),
+                    why_hidden="只检查「拿到了东西」不检查「拿到了什么」：返回错的对象、错的数量都不会红。",
+                    uncertainty="",
+                    snippet=snippet(unit, m.line, 3)))
+
+            if literal_true:
+                counter += 1
+                findings.append(Finding(
+                    hid=f"HE4-{counter:04d}", shape=4, category="assert-true-literal", severity="HIGH",
+                    confidence="HIGH", file=unit.rel, line=m.line,
+                    member=f"{m.owner.split('.')[-1]}#{m.name}", kind="method", owner=m.owner,
+                    evidence="assertTrue(true) 一类恒真断言",
+                    why_hidden="恒真断言让用例永远绿，却留着一个看起来有覆盖的名字。",
+                    uncertainty="",
+                    snippet=snippet(unit, m.line, 3)))
+
+            if assumes:
+                for (name, paren, _line) in body_calls:
+                    if name not in ASSUME_CALLS:
+                        continue
+                    has_reason = any(t.kind == "str" for t in unit.toks[paren:stmt_end(unit.toks, paren, m.body_end)])
+                    counter += 1
+                    findings.append(Finding(
+                        hid=f"HE4-{counter:04d}", shape=4, category="assume-skip",
+                        severity="LOW" if has_reason else "MED",
+                        confidence="HIGH", file=unit.rel, line=m.line,
+                        member=f"{m.owner.split('.')[-1]}#{m.name}", kind="method", owner=m.owner,
+                        evidence="跳过条件 " + name + ("（带原因）" if has_reason else "（无原因）"),
+                        why_hidden=("assume 不满足时用例被跳过、报告仍是绿：环境不达标时这条覆盖等于不存在，"
+                                    "聚合报表里看不出今天少跑了什么。"),
+                        uncertainty=("带原因的跳过是本仓库的既定做法（javadoc 写明不静默通过），"
+                                     "价值只在于聚合口径仍算通过。" if has_reason else
+                                     "没有原因串，跳过时无从知道为什么。"),
+                        snippet=snippet(unit, m.line, 3)))
+                    break
+
+            for a in (m.anno_raw or ()):
+                if a.startswith(SOURCE_ANNOTATIONS) and "{}" in a.replace(" ", ""):
+                    counter += 1
+                    findings.append(Finding(
+                        hid=f"HE4-{counter:04d}", shape=4, category="empty-parameter-source",
+                        severity="HIGH", confidence="HIGH", file=unit.rel, line=m.line,
+                        member=f"{m.owner.split('.')[-1]}#{m.name}", kind="method", owner=m.owner,
+                        evidence=a[:70],
+                        why_hidden="参数化用例的参数源是空集合：零个用例等于零覆盖，但报告里它是通过。",
+                        uncertainty="",
+                        snippet=snippet(unit, m.line, 3)))
+
+    stats["files"] = sum(1 for u in units if u.is_test)
+    return findings, skipped, dict(stats)
+
+# ---------------------------------------------------------------------------
 # 主流程
 # ---------------------------------------------------------------------------
 
 SHAPES = {
     1: "已定义但无人消费（方法/字段/枚举常量 0 外部引用）",
-    2: "桩与占位（无条件返回默认值、返回空集合、占位异常、空集合承载字段）",
+    2: "桩与占位（无条件返回默认值、返回空集合、占位异常、空集合承载字段、注解元素不读却返回常量）",
+    4: "测试假绿（@Disabled、无断言、恒真断言、只断言非空、assume 跳过、空参数源）",
 }
 
 
@@ -1135,7 +1418,10 @@ def build_baseline(findings, meta) -> dict:
 
 def compare_baseline(findings, baseline) -> dict:
     old = {e["key"]: e for e in baseline.get("entries", [])}
-    cur = {finding_key(x): x for x in findings if x.severity == "HIGH"}
+    base_shapes = set(baseline.get("meta", {}).get("shapes") or [1, 2])
+    cur = {finding_key(x): x for x in findings
+           if x.severity == "HIGH" and x.shape in base_shapes}
+    outside = [x for x in findings if x.severity == "HIGH" and x.shape not in base_shapes]
     added = [cur[k] for k in sorted(set(cur) - set(old))]
     removed = [old[k] for k in sorted(set(old) - set(cur))]
     return {
@@ -1148,6 +1434,10 @@ def compare_baseline(findings, baseline) -> dict:
             for x in added
         ],
         "fixed": removed,
+        "outside_baseline": [
+            {"file": x.file, "member": x.member, "category": x.category, "shape": x.shape}
+            for x in outside
+        ],
     }
 
 
@@ -1272,7 +1562,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="隐藏错误审计器")
     ap.add_argument("--root", default=".", help="仓库根目录")
     ap.add_argument("--out", default=None, help="输出目录（写 hidden-audit.json / .md）")
-    ap.add_argument("--shape", default="1,2", help="要跑的形态，逗号分隔；当前支持 1,2")
+    ap.add_argument("--shape", default="1,2,4", help="要跑的形态，逗号分隔；当前支持 1,2")
     ap.add_argument("--json-only", action="store_true")
     ap.add_argument("--print-md", action="store_true")
     ap.add_argument("--write-baseline", default=None, help="把本次 HIGH 桶写成基线文件")
@@ -1301,14 +1591,24 @@ def main(argv=None) -> int:
         findings += f1
         skipped += s1
     if 2 in shapes:
-        f2, s2, _d2 = shape2(units)
+        annotate_types(units)
+        _bs, _bf = build_hierarchy(units)
+        f2, s2, _d2 = shape2(units, build_children(_bf, _bs), _bf)
         findings += f2
         skipped += s2
+    test_stats = {}
+    if 4 in shapes:
+        f4, s4, test_stats = shape4(units)
+        findings += f4
+        skipped += s4
 
     sev_rank = {"HIGH": 0, "MED": 1, "LOW": 2}
     cat_rank = {"unconsumed": 0, "write-only-field": 1, "test-only": 2, "internal-only": 3,
                 "placeholder-throw": 4, "stub-empty-collection": 5, "stub-return": 6,
-                "unsupported-throw": 7, "empty-collection-field": 8}
+                "unsupported-throw": 7, "empty-collection-field": 8,
+                "annotation-constant": 0, "assert-true-literal": 5, "no-assertion": 6,
+                "empty-parameter-source": 7, "disabled-test": 8, "null-only-assert": 9,
+                "assume-skip": 10, "template-default": 11, "shim-api": 12}
     findings.sort(key=lambda x: (sev_rank[x.severity], cat_rank.get(x.category, 9), x.file, x.line))
 
     locate_failures = verify_locations(units, findings)
@@ -1329,6 +1629,7 @@ def main(argv=None) -> int:
         },
         "findings": [dataclasses.asdict(x) for x in findings],
         "skipped": dict(skipped),
+        "test_stats": test_stats,
         "skipped_files": skipped_files,
         "locate_failures": locate_failures,
         "limitations": [

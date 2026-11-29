@@ -261,6 +261,130 @@ public final class FakeEntrypoint {
     }
 }
 ''',
+    # ================= 形态 2 新增：注解元素常量 / 模板默认值 / 垫片 =================
+    "src/main/java/fx2/AnnotationElements.java": '''package fx2;
+
+import java.util.Optional;
+
+record AnnotationElements() {
+
+    Optional<Boolean> flag(String name) {
+        return Optional.empty();
+    }
+}
+''',
+    "src/main/java/fx2/AnnotationReaders.java": '''package fx2;
+
+/** 反证样本：注解元素容器被收下，读不读是两回事。 */
+public final class AnnotationReaders {
+
+    /** 收了却从不读，直接给常量。 */
+    public boolean cancellable(AnnotationElements annotation) {
+        return false; // EXPECT: annotation-constant/HIGH
+    }
+
+    /** 真读了注解元素，常量只是缺省值。 */
+    public boolean readsFlag(AnnotationElements annotation) {
+        return annotation.flag("cancellable").orElse(false); // EXPECT: none
+    }
+}
+''',
+    "src/main/java/fx2/TemplateBase.java": '''package fx2;
+
+/** 反证样本：模板默认值不是桩——子类会覆写它。 */
+abstract class TemplateBase {
+
+    boolean cancellable(AnnotationElements annotation) {
+        return false; // EXPECT: template-default/LOW
+    }
+}
+''',
+    "src/main/java/fx2/TemplateChild.java": '''package fx2;
+
+/** 真读注解元素的覆写，不是桩。 */
+final class TemplateChild extends TemplateBase {
+
+    @Override
+    boolean cancellable(AnnotationElements annotation) {
+        return annotation.flag("cancellable").orElse(false); // EXPECT: none
+    }
+}
+''',
+    "src/main/java/net/fabricmc/api/FakeSupport.java": '''package net.fabricmc.api;
+
+/** 反证：垫片的公开成员由模组字节码调用，我们自己不调用属正常，单列不剔除。 */
+public final class FakeSupport {
+
+    public static boolean isDevelopmentEnvironment() { // EXPECT: shim-api/LOW
+        return false;
+    }
+}
+''',
+    # ================= 形态 4：测试假绿 =================
+    "src/test/java/fx4/FakeGreenTest.java": '''package fx4;
+
+import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+class FakeGreenTest {
+
+    @Disabled("先关掉")
+    @Test
+    void disabledCase() { // EXPECT: disabled-test/MED
+        assertEquals(1, 1);
+    }
+
+    @Test
+    void noAssertion() { // EXPECT: no-assertion/HIGH
+        "x".length();
+    }
+
+    @Test
+    void literalTrue() { // EXPECT: assert-true-literal/HIGH
+        assertTrue(true);
+    }
+
+    @Test
+    void onlyNotNull() { // EXPECT: null-only-assert/MED
+        assertNotNull("x");
+    }
+
+    @Test
+    void skipsWithoutReason() { // EXPECT: assume-skip/MED
+        assumeTrue(false);
+        assertEquals(1, 1);
+    }
+
+    @Test
+    void skipsWithReason() { // EXPECT: assume-skip/LOW
+        assumeTrue(false, "环境不在本机");
+        assertEquals(1, 1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {})
+    void emptySource(String value) { // EXPECT: empty-parameter-source/HIGH
+        assertEquals("x", value);
+    }
+
+    @Test
+    void honestCase() { // EXPECT: none
+        assertEquals(2, 1 + 1);
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    void junit4Style() { // EXPECT: none
+        throw new IllegalArgumentException("x");
+    }
+}
+''',
 }
 
 
@@ -275,12 +399,17 @@ def write_fixtures(root: str) -> None:
 def scan(root: str):
     units, skipped_files = ha.collect_units(root)
     indexes = {u.rel: ha.classify_refs(u) for u in units}
+    ha.annotate_types(units)
+    by_simple, by_fqn = ha.build_hierarchy(units)
+    children = ha.build_children(by_fqn, by_simple)
     findings, skipped = [], {}
     f1, s1, _ = ha.shape1(units, indexes)
-    f2, s2, _ = ha.shape2(units)
-    findings += f1 + f2
+    f2, s2, _ = ha.shape2(units, children, by_fqn)
+    f4, s4, _stats = ha.shape4(units)
+    findings += f1 + f2 + f4
     skipped.update(s1)
     skipped.update(s2)
+    skipped.update(s4)
     return units, findings, skipped, skipped_files
 
 
@@ -300,7 +429,7 @@ def gate_selfproof(root: str) -> int:
     """基线闸门自证：0 回归要认，新增 HIGH 要报回归，消失的 HIGH 要报修复。"""
     _u, f0, _s, _sf = scan(root)
     baseline = ha.build_baseline(f0, {"sha": "selfproof", "branch": "selfproof",
-                                      "scanned_at": "selfproof", "shapes": [1, 2]})
+                                      "scanned_at": "selfproof", "shapes": [1, 2, 4]})
     diff_same = ha.compare_baseline(f0, baseline)
 
     extra = os.path.join(root, "src", "main", "java", "fx3")

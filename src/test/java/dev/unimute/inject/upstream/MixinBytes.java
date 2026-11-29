@@ -37,6 +37,7 @@ final class MixinBytes {
     static final String AT = "Lorg/spongepowered/asm/mixin/injection/At;";
     static final String SLICE = "Lorg/spongepowered/asm/mixin/injection/Slice;";
     static final String AT_SHIFT = "Lorg/spongepowered/asm/mixin/injection/At$Shift;";
+    static final String COERCE = "Lorg/spongepowered/asm/mixin/injection/Coerce;";
 
     private MixinBytes() {}
 
@@ -238,7 +239,7 @@ final class MixinBytes {
     }
 
     private record Method(String name, String descriptor, int access, List<Ann> annotations,
-            TransformFixtures.Body body) {}
+            TransformFixtures.Body body, List<Integer> coerceParams) {}
 
     /** 一个 Mixin 类：{@code @Mixin} 目标列表、可选 {@code priority}、字段与方法。 */
     static final class Mixin {
@@ -289,7 +290,14 @@ final class MixinBytes {
         }
 
         Mixin method(String name, String descriptor, int access, TransformFixtures.Body body, Ann... annotations) {
-            methods.add(new Method(name, descriptor, access, List.of(annotations), body));
+            methods.add(new Method(name, descriptor, access, List.of(annotations), body, List.of()));
+            return this;
+        }
+
+        /** 带 {@code @Coerce} 形参注解的处理器：上游用它在逐位比对里放宽类型。 */
+        Mixin methodCoerce(String name, String descriptor, int access, TransformFixtures.Body body,
+                List<Integer> coerceParams, Ann... annotations) {
+            methods.add(new Method(name, descriptor, access, List.of(annotations), body, List.copyOf(coerceParams)));
             return this;
         }
 
@@ -347,6 +355,10 @@ final class MixinBytes {
                     : method.body();
             body.write(visitor);
             visitor.visitMaxs(0, 0);
+            for (int index : method.coerceParams()) {
+                AnnotationVisitor coerce = visitor.visitParameterAnnotation(index, COERCE, true);
+                coerce.visitEnd();
+            }
             for (Ann annotation : method.annotations()) {
                 AnnotationVisitor writer2 = visitor.visitAnnotation(annotation.descriptor, true);
                 annotation.writeTo(writer2);

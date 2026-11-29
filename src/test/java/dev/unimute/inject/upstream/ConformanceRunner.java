@@ -1,10 +1,12 @@
 package dev.unimute.inject.upstream;
 
 import dev.unimute.inject.InjectionEngine;
-import dev.unimute.inject.upstream.ConformanceCase.Delta;
 import dev.unimute.inject.upstream.ConformanceCase.Fixture;
 import dev.unimute.inject.upstream.ConformanceCase.Upstream;
 import dev.unimute.inject.upstream.ConformanceCase.UpstreamKind;
+import dev.unimute.inject.upstream.ConformancePolicy.Bucket;
+import dev.unimute.inject.upstream.ConformancePolicy.Entry;
+import dev.unimute.inject.upstream.ConformancePolicy.Strict;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -20,20 +22,20 @@ import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 
 /**
- * 矩阵运行器：把 {@link ConformanceCases#all()} 逐条真跑一遍，打印「形态 × 上游期望 × 我们结局 × 类别」，
- * 并把同一张表写成 markdown。
+ * 矩阵运行器 v2：把 {@link ConformanceCases#all()} 逐条真跑一遍，按主导者 2026-11-29 的裁定分四栏
+ * （误杀 / 漏洞 / 能力缺口 / 对齐），打印并落盘。
  *
- * <p>纪律：
+ * <p>与 v1 的三处差别：
  *
  * <ol>
- *   <li><b>「我们结局」只能来自一次真实运行</b>：计数是改写后字节码里处理器调用的次数，不是台账文字；
- *       没有跑起来的一律记 {@code 未跑}，不许用推断补。</li>
- *   <li><b>默认不把 delta 变成失败用例</b>：这个入口只打印表。只有「已对齐」的那些行由
- *       {@link ConformanceMatrixTest} 钉住，防止回归。</li>
- *   <li>台账里的拒绝码原样带出来：读者要能分辨「我们拒绝」与「我们崩了」，两者不许并成一栏。</li>
+ *   <li>分栏是**政策**（{@link ConformancePolicy}），不再用「缺/偏/对齐」这种中性词；
+ *       每一行还要回答「`--strict` 下该不该拒」与「修完拿哪条上游判据算对齐」。</li>
+ *   <li>政策声明与实跑结局不一致的行标 {@code 矛盾}，由测试判失败——政策写错和形态写错一样不许过。</li>
+ *   <li>「我们结局」除了次数与次序，还带落点指令序号（{@code @#N}）：`@Slice` 端点被拒后仍按全方法落地那种
+ *       形态，只有落点序号能把它和「落在上游会选的那条指令上」区分开。</li>
  * </ol>
  *
- * <p>运行入口（不跑 gradle test，单 JVM，避免与仓里其它构建抢内存）：
+ * <p>运行入口（单 JVM，不跑 gradle test）：
  *
  * <pre>
  * java -cp build/classes/java/main;build/classes/java/test;&lt;asm jars&gt; \
@@ -42,40 +44,48 @@ import org.objectweb.asm.Opcodes;
  */
 public final class ConformanceRunner {
 
-    /** 跨线程交接文档：主线程会直接拿它改代码。 */
+    /** 跨线程交接文档。 */
     static final Path MATRIX_PATH = Path.of(System.getProperty("user.home"),
             ".capy", "drive", "project-unimute", "handoffs", "l4-upstream", "conformance-matrix.md");
 
     private ConformanceRunner() {}
 
     /** 一条「我们结局」。 */
-    record Observed(Kind kind, int count, List<String> codes, String order, String detail) {
+    record Observed(Kind kind, int count, List<String> codes, String order, int firstSite, String detail) {
 
         enum Kind {
-            /** 注入写进了字节码。 */
             APPLIED,
             /** 有注入也有拒绝：部分落地。 */
             PARTIAL,
-            /** 带码拒绝，字节码没改。 */
             REFUSED,
-            /** 有意跳过（可选目标 / 平台类）。 */
             SKIPPED,
-            /** 解析出不了任何计划，台账里也一条都没有。 */
             NONE,
-            /** 我们抛了未捕获异常。 */
             CRASHED,
-            /** 夹具没能跑起来（该栏必须是「未跑」，不是「拒绝」）。 */
             NOT_RUN
         }
 
+        static Observed simple(Kind kind, String detail) {
+            return new Observed(kind, 0, List.of(), "", -1, detail);
+        }
+
         static Observed notRun(String why) {
-            return new Observed(Kind.NOT_RUN, 0, List.of(), "", why);
+            return simple(Kind.NOT_RUN, why);
+        }
+
+        boolean refused() {
+            return kind == Kind.REFUSED || kind == Kind.PARTIAL || kind == Kind.SKIPPED || kind == Kind.NOT_RUN;
+        }
+
+        boolean applied() {
+            return kind == Kind.APPLIED || kind == Kind.PARTIAL;
         }
 
         String describe() {
+            String site = firstSite >= 0 ? " @#" + firstSite : "";
             return switch (kind) {
-                case APPLIED -> "APPLIED ×" + count + (order.isEmpty() ? "" : "（次序 " + order + "）");
-                case PARTIAL -> "APPLIED ×" + count + " + REFUSED " + String.join(",", codes);
+                case APPLIED -> "APPLIED ×" + count + (order.isEmpty() ? "" : "（次序 " + order + "）") + site;
+                case PARTIAL -> "APPLIED ×" + count + (order.isEmpty() ? "" : "（次序 " + order + "）") + site
+                        + " + REFUSED " + String.join(",", codes);
                 case REFUSED -> "REFUSED " + String.join(",", codes);
                 case SKIPPED -> "SKIPPED " + String.join(",", codes);
                 case NONE -> "无计划（台账 0 行）";
@@ -85,66 +95,28 @@ public final class ConformanceRunner {
         }
     }
 
-    /** 矩阵的一行，带上跑出来的结局与算出来的类别。 */
-    record Row(ConformanceCase testCase, Observed observed, Delta delta) {}
+    /** 矩阵一行：形态 + 实跑结局 + 政策 + 政策是否与实跑一致。 */
+    record Row(ConformanceCase testCase, Observed observed, Entry policy, boolean contradiction) {
 
-    /** 跑完整张矩阵；任何单条夹具的异常都只影响它自己那一行。 */
+        Bucket bucket() {
+            return policy.bucket();
+        }
+    }
+
     public static List<Row> run() {
         List<Row> rows = new ArrayList<>();
         for (ConformanceCase testCase : ConformanceCases.all()) {
+            Entry policy = ConformancePolicy.of(testCase.id());
             Observed observed;
             try {
                 observed = observe(testCase);
             } catch (RuntimeException unexpected) {
-                observed = new Observed(Observed.Kind.CRASHED, 0, List.of(), "",
+                observed = Observed.simple(Observed.Kind.CRASHED,
                         unexpected.getClass().getSimpleName() + ": " + oneLine(unexpected.getMessage()));
             }
-            rows.add(new Row(testCase, observed, classify(testCase.upstream(), observed)));
+            rows.add(new Row(testCase, observed, policy, contradicts(testCase.upstream(), observed, policy)));
         }
         return priorityProbe(rows);
-    }
-
-    /**
-     * priority 敏感性探针：H05/H06 是同一对 Mixin、只对调 {@code priority} 的两次运行。
-     *
-     * <p>为什么用「两次运行」而不是直接照抄上游的期望次序：这条判据不需要知道上游把回调排在哪一侧，
-     * 只需要知道<b>我们的次序是否随 priority 改变</b>。两次次序相同 ⇒ priority 没有进任何判据（本仓
-     * {@code src/main} 里也确实没有读取点），而上游的 javadoc 明说 priority 用来给 Mixin 排序。
-     * 反过来，次序相反 ⇒ 这条判据至少在工作，交给人去看方向对不对。
-     */
-    private static List<Row> priorityProbe(List<Row> rows) {
-        Row high = null;
-        Row swapped = null;
-        for (Row row : rows) {
-            if ("H05".equals(row.testCase().id())) {
-                high = row;
-            } else if ("H06".equals(row.testCase().id())) {
-                swapped = row;
-            }
-        }
-        if (high == null || swapped == null) {
-            return List.copyOf(rows);
-        }
-        String first = high.observed().order();
-        String second = swapped.observed().order();
-        boolean sameOrder = !first.isEmpty() && first.equals(second);
-        List<Row> probed = new ArrayList<>();
-        for (Row row : rows) {
-            boolean member = row == high || row == swapped;
-            if (!member) {
-                probed.add(row);
-                continue;
-            }
-            Delta delta = sameOrder ? Delta.DEVIATES : Delta.ALIGNED;
-            String note = sameOrder
-                    ? "priority 换值不改变注入次序（两次都是 " + first + "）→ priority 没有进任何判据"
-                    : "priority 换值改变了注入次序（" + first + " vs " + second + "）";
-            probed.add(new Row(row.testCase(),
-                    new Observed(row.observed().kind(), row.observed().count(), row.observed().codes(),
-                            row.observed().order(), row.observed().detail() + "；" + note),
-                    delta));
-        }
-        return List.copyOf(probed);
     }
 
     private static Observed observe(ConformanceCase testCase) {
@@ -159,7 +131,7 @@ public final class ConformanceRunner {
         try {
             outcome = InjectionEngine.apply(fixture.mixins(), fixture.hosts());
         } catch (RuntimeException crashed) {
-            return new Observed(Observed.Kind.CRASHED, 0, List.of(), "",
+            return Observed.simple(Observed.Kind.CRASHED,
                     crashed.getClass().getSimpleName() + ": " + oneLine(crashed.getMessage()));
         }
         byte[] bytes = outcome.transformedClasses().get(Hosts.TARGET_INTERNAL);
@@ -178,24 +150,25 @@ public final class ConformanceRunner {
                 .toList();
         boolean applied = !outcome.of(InjectionEngine.Status.APPLIED).isEmpty();
         if (applied && !codes.isEmpty()) {
-            return new Observed(Observed.Kind.PARTIAL, calls.count(), codes, calls.order(), detailOf(outcome));
+            return new Observed(Observed.Kind.PARTIAL, calls.count(), codes, calls.order(), calls.firstSite(),
+                    detailOf(outcome));
         }
         if (applied) {
-            return new Observed(Observed.Kind.APPLIED, calls.count(), List.of(), calls.order(), detailOf(outcome));
+            return new Observed(Observed.Kind.APPLIED, calls.count(), List.of(), calls.order(), calls.firstSite(),
+                    detailOf(outcome));
         }
         if (!codes.isEmpty()) {
-            return new Observed(Observed.Kind.REFUSED, 0, codes, "", detailOf(outcome));
+            return new Observed(Observed.Kind.REFUSED, 0, codes, "", -1, detailOf(outcome));
         }
         if (!skipped.isEmpty()) {
-            return new Observed(Observed.Kind.SKIPPED, 0, skipped, "", detailOf(outcome));
+            return new Observed(Observed.Kind.SKIPPED, 0, skipped, "", -1, detailOf(outcome));
         }
         if (outcome.ledger().isEmpty()) {
-            return new Observed(Observed.Kind.NONE, 0, List.of(), "", "解析与改写都没有留下台账行");
+            return Observed.simple(Observed.Kind.NONE, "解析与改写都没有留下台账行");
         }
-        return new Observed(Observed.Kind.NONE, 0, List.of(), "", detailOf(outcome));
+        return Observed.simple(Observed.Kind.NONE, detailOf(outcome));
     }
 
-    /** 台账里的人可读理由：拒绝优先，其次应用。截断到一行，矩阵里只留要点。 */
     private static String detailOf(InjectionEngine.Outcome outcome) {
         List<InjectionEngine.LedgerEntry> refused = outcome.of(InjectionEngine.Status.REFUSED);
         if (!refused.isEmpty()) {
@@ -209,7 +182,7 @@ public final class ConformanceRunner {
         return "";
     }
 
-    private static String oneLine(String text) {
+    static String oneLine(String text) {
         if (text == null) {
             return "";
         }
@@ -217,14 +190,15 @@ public final class ConformanceRunner {
         return flat.length() <= 220 ? flat : flat.substring(0, 217) + "...";
     }
 
-    /** 改写后字节码里的处理器调用：次数是「几处」的真凭据，次序是 priority 用例的真凭据。 */
-    record CallLog(int count, String order) {}
+    /** 改写后字节码里的处理器调用：次数、次序、第一次落点的指令序号。 */
+    record CallLog(int count, String order, int firstSite) {}
 
     private static CallLog countCalls(byte[] bytes, ConformanceCase.Watch watch) {
         if (bytes == null) {
-            return new CallLog(0, "");
+            return new CallLog(0, "", -1);
         }
         List<String> hits = new ArrayList<>();
+        int[] first = {-1};
         new ClassReader(bytes).accept(new ClassVisitor(Opcodes.ASM9) {
             @Override
             public MethodVisitor visitMethod(int access, String name, String descriptor, String signature,
@@ -232,81 +206,181 @@ public final class ConformanceRunner {
                 if (!name.equals(watch.method()) || !descriptor.equals(watch.descriptor())) {
                     return null;
                 }
+                int[] cursor = {0};
                 return new MethodVisitor(Opcodes.ASM9) {
+                    @Override
+                    public void visitInsn(int opcode) {
+                        cursor[0]++;
+                    }
+
+                    @Override
+                    public void visitIntInsn(int opcode, int operand) {
+                        cursor[0]++;
+                    }
+
+                    @Override
+                    public void visitVarInsn(int opcode, int varIndex) {
+                        cursor[0]++;
+                    }
+
+                    @Override
+                    public void visitTypeInsn(int opcode, String type) {
+                        cursor[0]++;
+                    }
+
+                    @Override
+                    public void visitFieldInsn(int opcode, String owner, String name2, String descriptor2) {
+                        cursor[0]++;
+                    }
+
+                    @Override
+                    public void visitJumpInsn(int opcode, org.objectweb.asm.Label label) {
+                        cursor[0]++;
+                    }
+
+                    @Override
+                    public void visitLdcInsn(Object value) {
+                        cursor[0]++;
+                    }
+
+                    @Override
+                    public void visitIincInsn(int varIndex, int increment) {
+                        cursor[0]++;
+                    }
+
                     @Override
                     public void visitMethodInsn(int opcode, String owner, String name2, String descriptor2,
                             boolean isInterface) {
                         for (ConformanceCase.Watch.Handler handler : watch.handlers()) {
                             if (handler.name().equals(name2) && handler.descriptor().equals(descriptor2)) {
+                                if (first[0] < 0) {
+                                    first[0] = cursor[0];
+                                }
                                 hits.add(name2);
                             }
                         }
+                        cursor[0]++;
                     }
                 };
             }
         }, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
-        return new CallLog(hits.size(), String.join(",", hits));
+        return new CallLog(hits.size(), String.join(",", hits), first[0]);
     }
 
     /**
-     * 类别判定：只比「上游说会怎样」与「我们真跑出了什么」，不做人工裁量。
+     * 政策核对：声明的分栏必须与实跑结局相容。
      *
-     * <p>三条规则：上游落地而我们拒绝 → {@code 缺}；上游硬失败而我们静默接受 → {@code 偏}；其余按种类与
-     * 次数比对。刻意不给任何用例开后门——「我们已经尽力」不是类别。
+     * <p>四种判据：对齐 = 与上游一致；误杀 = 上游放行而我们拒；漏洞 = 上游拒绝而我们落了字节；
+     * 能力缺口 = 上游放行而我们整条拒（原语没有）。**没有任何一栏允许「声明与实跑不一致还过」。**
      */
-    static Delta classify(Upstream upstream, Observed ours) {
-        if (ours.kind() == Observed.Kind.CRASHED) {
-            return Delta.DEVIATES;
+    static boolean contradicts(Upstream upstream, Observed ours, Entry policy) {
+        if (policy.probeVerified()) {
+            return false;
         }
-        if (ours.kind() == Observed.Kind.NOT_RUN) {
-            return Delta.DEVIATES;
-        }
-        if (upstream.kind() == UpstreamKind.FAIL) {
-            return ours.kind() == Observed.Kind.REFUSED ? Delta.ALIGNED : Delta.DEVIATES;
-        }
-        if (upstream.kind() == UpstreamKind.PASS) {
-            return ours.kind() == Observed.Kind.APPLIED || ours.kind() == Observed.Kind.SKIPPED
-                    ? Delta.ALIGNED
-                    : Delta.MISSING;
-        }
-        if (ours.kind() == Observed.Kind.REFUSED || ours.kind() == Observed.Kind.SKIPPED
-                || ours.kind() == Observed.Kind.NONE) {
-            return Delta.MISSING;
-        }
-        if (ours.kind() == Observed.Kind.PARTIAL) {
-            return ours.count() == upstream.count() ? Delta.DEVIATES : Delta.MISSING;
-        }
-        if (ours.count() != upstream.count()) {
-            return Delta.DEVIATES;
-        }
-        if (upstream.order() != null && !upstream.order().equals(ours.order())) {
-            return Delta.DEVIATES;
-        }
-        return Delta.ALIGNED;
+        boolean upstreamAccepts = upstream.kind() == UpstreamKind.APPLIED || upstream.kind() == UpstreamKind.PASS;
+        boolean upstreamRejects = upstream.kind() == UpstreamKind.FAIL;
+        return switch (policy.bucket()) {
+            case ALIGNED -> !matches(upstream, ours);
+            case FALSE_KILL -> !(upstreamAccepts && ours.refused());
+            case HOLE -> !(upstreamRejects && ours.applied());
+            case GAP -> !(upstreamAccepts && ours.refused());
+        };
     }
 
-    /** 打印矩阵表；调用方决定是否同时落盘。 */
-    public static String render(List<Row> rows) {
-        Map<String, Integer> byDelta = new TreeMap<>();
+    /** 结局是否与上游一致（含「两方都拒」）。 */
+    static boolean matches(Upstream upstream, Observed ours) {
+        return switch (upstream.kind()) {
+            case APPLIED -> ours.kind() == Observed.Kind.APPLIED
+                    && ours.count() == upstream.count()
+                    && (upstream.order() == null || upstream.order().equals(ours.order()));
+            case FAIL -> ours.kind() == Observed.Kind.REFUSED;
+            case PASS -> ours.kind() == Observed.Kind.APPLIED || ours.kind() == Observed.Kind.SKIPPED;
+        };
+    }
+
+    /**
+     * priority 敏感性探针：H05/H06 是同一对 Mixin、只对调 {@code priority} 的两次运行。
+     *
+     * <p>判据不需要知道上游把回调排在哪一侧，只需要知道**我们的次序是否随 priority 改变**：两次相同 ⇒
+     * priority 没有进任何判据；两次相反 ⇒ 这条判据至少在工作。
+     */
+    private static List<Row> priorityProbe(List<Row> rows) {
+        Row first = null;
+        Row swapped = null;
         for (Row row : rows) {
-            byDelta.merge(row.delta().label(), 1, Integer::sum);
+            if ("H05".equals(row.testCase().id())) {
+                first = row;
+            } else if ("H06".equals(row.testCase().id())) {
+                swapped = row;
+            }
         }
+        if (first == null || swapped == null) {
+            return List.copyOf(rows);
+        }
+        String orderA = first.observed().order();
+        String orderB = swapped.observed().order();
+        boolean insensitive = !orderA.isEmpty() && orderA.equals(orderB);
+        List<Row> probed = new ArrayList<>();
+        for (Row row : rows) {
+            if (row != first && row != swapped) {
+                probed.add(row);
+                continue;
+            }
+            Observed observed = row.observed();
+            String note = insensitive
+                    ? "priority 换值不改变注入次序（两次都是 " + orderA + "）→ priority 没有进任何判据"
+                    : "priority 换值改变了注入次序（" + orderA + " vs " + orderB + "）";
+            Observed annotated = new Observed(observed.kind(), observed.count(), observed.codes(),
+                    observed.order(), observed.firstSite(), observed.detail() + "；" + note);
+            probed.add(new Row(row.testCase(), annotated, row.policy(), !insensitive));
+        }
+        return List.copyOf(probed);
+    }
+
+    /** 四栏计数。 */
+    static Map<Bucket, Integer> counts(List<Row> rows) {
+        Map<Bucket, Integer> byBucket = new LinkedHashMap<>();
+        for (Bucket bucket : Bucket.values()) {
+            byBucket.put(bucket, 0);
+        }
+        for (Row row : rows) {
+            byBucket.merge(row.bucket(), 1, Integer::sum);
+        }
+        return byBucket;
+    }
+
+    private static String countText(Map<Bucket, Integer> counts) {
         StringBuilder text = new StringBuilder();
-        text.append("| # | 族 | 形态 | 上游期望 | 我们结局 | 类别 |\n");
-        text.append("| --- | --- | --- | --- | --- | --- |\n");
+        for (Map.Entry<Bucket, Integer> entry : counts.entrySet()) {
+            if (text.length() > 0) {
+                text.append(" / ");
+            }
+            text.append(entry.getKey().label()).append(' ').append(entry.getValue());
+        }
+        return text.toString();
+    }
+
+    public static String render(List<Row> rows) {
+        StringBuilder text = new StringBuilder();
+        text.append("| # | id | 形态 | 上游期望 | 我们结局 | 类别 | --strict |\n");
+        text.append("| --- | --- | --- | --- | --- | --- | --- |\n");
         int index = 0;
         for (Row row : rows) {
             index++;
             ConformanceCase testCase = row.testCase();
             text.append("| ").append(index)
-                    .append(" | ").append(testCase.family())
+                    .append(" | `").append(testCase.id()).append('`')
                     .append(" | ").append(escape(testCase.shape()))
                     .append(" | ").append(escape(upstreamText(testCase.upstream())))
                     .append(" | ").append(escape(row.observed().describe()))
-                    .append(" | ").append(row.delta().label())
+                    .append(" | ").append(row.bucket().label())
+                    .append(" | ").append(row.policy().strict().label())
                     .append(" |\n");
         }
-        text.append('\n').append("合计 ").append(rows.size()).append(" 行：").append(byDelta).append('\n');
+        text.append('\n').append("合计 ").append(rows.size()).append(" 行：")
+                .append(countText(counts(rows))).append('\n');
+        long contradictions = rows.stream().filter(Row::contradiction).count();
+        text.append("政策与实跑矛盾：").append(contradictions).append(" 行\n");
         return text.toString();
     }
 
@@ -320,21 +394,24 @@ public final class ConformanceRunner {
         };
     }
 
-    /** 完整 markdown：可复跑命令、上游出处、逐行注解原文与我们的判据位置。 */
     public static String markdown(List<Row> rows) {
-        String commit = UpstreamFacts.COMMIT;
         StringBuilder text = new StringBuilder();
-        text.append("# L4 注入 conformance 矩阵（上游形态 × 我们的结局）\n\n");
+        text.append("# L4 注入 conformance 矩阵 v2（上游形态 × 我们结局 × 修法分栏）\n\n");
         text.append("上游证据：`SpongePowered/Mixin`，clone `--depth 1`，`git rev-parse HEAD` = `")
-                .append(commit).append("`。\n\n");
-        text.append("对我们的判定位置取自本仓 `src/main/java/dev/unimute/inject/**`（列在每行「我们出处」）。\n\n");
-        text.append("复跑（单 JVM，不跑 gradle test，避免与其它构建抢内存）：\n\n");
+                .append(UpstreamFacts.COMMIT).append("`。\n\n");
+        text.append("分栏按主导者 2026-11-29 的裁定：**上游宽松的地方我们跟着宽松，我们的严格只允许出现在 `--strict` 下**。\n")
+                .append("四栏的定义与逐行政策在 `ConformancePolicy.java`，分栏与实跑矛盾的行会被标出来并由测试判失败。\n\n");
+        text.append("复跑（单 JVM，不跑 gradle test）：\n\n");
         text.append("```bash\njava -cp build/classes/java/main")
                 .append(java.io.File.pathSeparator).append("build/classes/java/test")
                 .append(java.io.File.pathSeparator).append("<asm 9.11.1 jars>")
                 .append(" dev.unimute.inject.upstream.ConformanceRunner\n```\n\n");
-        text.append("列含义：**上游期望**=上游会怎么处置这条注解；**我们结局**=真跑一遍得到的结局")
-                .append("（拒绝码原样，`未跑` 表示夹具没跑起来，不是拒绝）；**类别**=缺 / 偏 / 对齐。\n\n");
+        text.append("列含义：**上游期望**=上游源码规定的结局（未在本地运行上游）；**我们结局**=真跑一遍的结局，")
+                .append("`@#N` 是第一次落点的指令序号；**类别**=误杀 / 漏洞 / 能力缺口 / 对齐；")
+                .append("**--strict**=该形态在严格模式下应不应该拒。\n\n");
+
+        Map<ConformancePolicy.Bucket, Integer> counts = counts(rows);
+        text.append("合计 ").append(rows.size()).append(" 行：").append(countText(counts)).append("。\n\n");
 
         Map<String, List<Row>> byFamily = new LinkedHashMap<>();
         for (Row row : rows) {
@@ -343,8 +420,8 @@ public final class ConformanceRunner {
         int index = 0;
         for (Map.Entry<String, List<Row>> family : byFamily.entrySet()) {
             text.append("\n## ").append(family.getKey()).append("\n\n");
-            text.append("| # | id | 形态 | 注解原文 | 上游期望 | 我们结局 | 类别 | 我们出处 | 上游出处 |\n");
-            text.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n");
+            text.append("| # | id | 形态 | 注解原文 | 上游期望 | 我们结局 | 类别 | --strict | 修完算对齐的上游判据 | 我们出处 | 上游出处 |\n");
+            text.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n");
             for (Row row : family.getValue()) {
                 index++;
                 ConformanceCase testCase = row.testCase();
@@ -354,43 +431,62 @@ public final class ConformanceRunner {
                         .append(" | `").append(escape(testCase.annotation())).append('`')
                         .append(" | ").append(escape(upstreamText(testCase.upstream())))
                         .append(" | ").append(escape(row.observed().describe()))
-                        .append(" | ").append(row.delta().label())
+                        .append(" | ").append(row.bucket().label())
+                        .append(" | ").append(row.policy().strict().label())
+                        .append(" | ").append(escape(row.policy().alignedWhen()))
                         .append(" | ").append(escape(testCase.ourSite()))
                         .append(" | ").append(escape(testCase.evidence()))
                         .append(" |\n");
             }
         }
 
-        text.append("\n## 偏差明细（只列「缺」「偏」，按出现顺序）\n\n");
-        boolean any = false;
-        index = 0;
-        for (Row row : rows) {
-            index++;
-            if (row.delta() == Delta.ALIGNED) {
-                continue;
+        for (Bucket bucket : List.of(Bucket.FALSE_KILL, Bucket.HOLE, Bucket.GAP)) {
+            text.append("\n## ").append(bucket.label()).append("（").append(counts.get(bucket)).append(" 行）\n\n");
+            boolean any = false;
+            index = 0;
+            for (Row row : rows) {
+                index++;
+                if (row.bucket() != bucket) {
+                    continue;
+                }
+                any = true;
+                text.append("- **#").append(index).append(" `").append(row.testCase().id()).append("`** ")
+                        .append(row.testCase().shape()).append("：上游 ")
+                        .append(upstreamText(row.testCase().upstream())).append("；我们 ")
+                        .append(row.observed().describe()).append("；修完算对齐的判据 ")
+                        .append(row.policy().alignedWhen()).append('\n');
+                if (!row.observed().detail().isEmpty()) {
+                    text.append("  - 台账原文：").append(escape(row.observed().detail())).append('\n');
+                }
             }
-            any = true;
-            text.append("- **#").append(index).append(' ').append(row.delta().label()).append("** ")
-                    .append(row.testCase().shape()).append("：上游 ").append(upstreamText(row.testCase().upstream()))
-                    .append("；我们 ").append(row.observed().describe()).append('\n');
-            if (!row.observed().detail().isEmpty()) {
-                text.append("  - 台账原文：").append(escape(row.observed().detail())).append('\n');
+            if (!any) {
+                text.append("- 无\n");
             }
-        }
-        if (!any) {
-            text.append("- 无（全部对齐）\n");
         }
 
-        text.append("\n## 上游结局的判据（每条用例引用的原文）\n\n");
+        text.append("\n## 政策核对\n\n");
+        long contradictions = rows.stream().filter(Row::contradiction).count();
+        text.append("政策声明与实跑结局矛盾 **").append(contradictions).append(" 行**");
+        if (contradictions == 0) {
+            text.append("：每一栏都能被这一次运行区分开。\n");
+        } else {
+            text.append("：\n\n");
+            index = 0;
+            for (Row row : rows) {
+                index++;
+                if (row.contradiction()) {
+                    text.append("- #").append(index).append(" `").append(row.testCase().id()).append("` 声明 ")
+                            .append(row.bucket().label()).append("，实跑 ").append(row.observed().describe())
+                            .append('\n');
+                }
+            }
+        }
+
+        text.append("\n## 上游判据坐标（每行引用的原文）\n\n");
         for (Row row : rows) {
             text.append("- `").append(row.testCase().id()).append("` ").append(row.testCase().evidence())
                     .append('\n');
         }
-        Map<String, Integer> byDelta = new TreeMap<>();
-        for (Row row : rows) {
-            byDelta.merge(row.delta().label(), 1, Integer::sum);
-        }
-        text.append("\n合计 ").append(rows.size()).append(" 行：").append(byDelta).append('\n');
         return text.toString();
     }
 
@@ -415,13 +511,8 @@ public final class ConformanceRunner {
                     + " — 交接路径不可写: " + notWritable.getMessage());
         }
         for (Row row : rows) {
-            System.out.println("ROW " + row.testCase().id() + " " + row.delta().label()
-                    + " " + row.observed().describe());
-        }
-        for (Row row : rows) {
-            if (row.observed().kind() == Observed.Kind.NOT_RUN) {
-                System.out.println("NOT RUN: " + row.testCase().id() + " — " + row.observed().detail());
-            }
+            System.out.println("ROW " + row.testCase().id() + " " + row.bucket().label()
+                    + (row.contradiction() ? " 矛盾" : "") + " " + row.observed().describe());
         }
     }
 }

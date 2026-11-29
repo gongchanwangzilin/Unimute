@@ -216,6 +216,17 @@ final class ConformanceCases {
                         "InjectParser.java:41-44（elements 白名单不含 require → ELEMENT_UNSUPPORTED，与匹配数无关）",
                         UpstreamFacts.struct("InjectionInfo.java", 401)),
 
+                injectCase("C08", "C require/expect", "未声明 require 且零匹配：上游按 defaultRequire=0 放行",
+                        "@Inject(method = \"tick()V\", at = @At(value = \"INVOKE\", target = \"Lbench/Sink;absent()V\"))",
+                        Upstream.passes("不写 require 时 requiredCallbackCount 取 defaultRequire=0，零匹配不失败"),
+                        Hosts.target("tick()V", TransformFixtures.EMPTY_VOID),
+                        staticMixin("bench.mixins.DefaultRequireMixin", Hosts.TARGET, "onTick", "()V",
+                                MixinBytes.Ann.inject().methods("tick()V")
+                                        .at(MixinBytes.AtSpec.to("Lbench/Sink;absent()V"))),
+                        "tick()V", "onTick", "()V",
+                        "injectAt/InjectTransform.java:217-222（零候选即 AT_TARGET_ABSENT_IN_METHOD，没看 require 缺省值）",
+                        UpstreamFacts.struct("InjectionInfo.java", 404)),
+
                 injectCase("C02", "C require/expect", "require=1 且零匹配：上游硬失败",
                         "@Inject(method = \"tick()V\", at = @At(value = \"INVOKE\", target = \"Lbench/Sink;absent()V\"), require = 1)",
                         Upstream.fails("注入 0 处 < require 1 → Critical injection failure"),
@@ -329,6 +340,45 @@ final class ConformanceCases {
                         "injectAt/InstructionRange.java:63-64（REVERSED → SLICE_REVERSED）",
                         UpstreamFacts.inj("code/MethodSlice.java", 374)),
 
+                injectCase("D06", "D @Slice 端点", "端点一条都匹配不到：整个注入点必须失效",
+                        "@Inject(method = \"calls()V\", at = @At(value = \"INVOKE\", target = \"Lbench/Sink;step()V\"), slice = @Slice(from = @At(value = \"INVOKE\", target = \"Lbench/Sink;absent()V\")))",
+                        Upstream.fails("端点 find 返回 failValue，区间为空 → 注入点匹配 0 处 → 注入失败"),
+                        Hosts.target("calls()V", Hosts.THREE_CALLS),
+                        staticMixin("bench.mixins.SliceUnmatchedMixin", Hosts.TARGET, "onCall", "()V",
+                                MixinBytes.Ann.inject().methods("calls()V")
+                                        .at(MixinBytes.AtSpec.to("Lbench/Sink;step()V"))
+                                        .slice(MixinBytes.SliceSpec.fromOnly(
+                                                MixinBytes.AtSpec.to("Lbench/Sink;absent()V")))),
+                        "calls()V", "onCall", "()V",
+                        "injectAt/InstructionRange.java:96-107（ENDPOINT_UNMATCHED → SLICE_ENDPOINT_UNMATCHED）",
+                        UpstreamFacts.inj("code/MethodSlice.java", 421)),
+
+                injectCase("D07", "D @Slice 端点", "端点匹配到三条且没给 ordinal/说明符：上游取第一条",
+                        "@Inject(method = \"calls()V\", at = @At(value = \"INVOKE\", target = \"Lbench/Sink;step()V\"), slice = @Slice(from = @At(value = \"INVOKE\", target = \"Lbench/Sink;step()V\")))",
+                        Upstream.applied(3, "端点说明符缺省 FIRST，取第一条匹配并继续"),
+                        Hosts.target("calls()V", Hosts.THREE_CALLS),
+                        staticMixin("bench.mixins.SliceAmbiguousMixin", Hosts.TARGET, "onCall", "()V",
+                                MixinBytes.Ann.inject().methods("calls()V")
+                                        .at(MixinBytes.AtSpec.to("Lbench/Sink;step()V"))
+                                        .slice(MixinBytes.SliceSpec.fromOnly(
+                                                MixinBytes.AtSpec.to("Lbench/Sink;step()V")))),
+                        "calls()V", "onCall", "()V",
+                        "injectAt/InstructionRange.java:102-107（端点不收敛即 ENDPOINT_NOT_UNIQUE，不取 FIRST）",
+                        UpstreamFacts.inj("code/MethodSlice.java", 405)),
+
+                injectCase("D08", "D @Slice 端点", "端点用 :ONE 说明符但匹配到三条：两方都失败",
+                        "@Inject(method = \"calls()V\", at = @At(value = \"INVOKE\", target = \"Lbench/Sink;step()V\"), slice = @Slice(from = @At(value = \"INVOKE:ONE\", target = \"Lbench/Sink;step()V\")))",
+                        Upstream.fails("MethodSlice：ONE 说明符要求恰好一条匹配，实际三条 → InvalidSliceException"),
+                        Hosts.target("calls()V", Hosts.THREE_CALLS),
+                        staticMixin("bench.mixins.SliceOneMixin", Hosts.TARGET, "onCall", "()V",
+                                MixinBytes.Ann.inject().methods("calls()V")
+                                        .at(MixinBytes.AtSpec.to("Lbench/Sink;step()V"))
+                                        .slice(MixinBytes.SliceSpec.fromOnly(
+                                                MixinBytes.AtSpec.of("INVOKE:ONE").target("Lbench/Sink;step()V")))),
+                        "calls()V", "onCall", "()V",
+                        "injectAt/InstructionRange.java:202-212（唯一说明符不收敛 → ENDPOINT_NOT_UNIQUE）",
+                        UpstreamFacts.inj("code/MethodSlice.java", 408)),
+
                 injectCase("D05", "D @Slice 端点", "端点用 STORE：上游支持，我们不支持",
                         "@Inject(method = \"store(I)V\", at = @At(\"HEAD\"), slice = @Slice(from = @At(value = \"STORE\", ordinal = 0), to = @At(\"TAIL\")))",
                         Upstream.applied(1, "STORE 是已注册的注入点，可以当区间端点"),
@@ -342,15 +392,15 @@ final class ConformanceCases {
                         UpstreamFacts.modify("AfterStoreLocal.java", 71)),
 
                 // ---------- E：处理器签名 ----------
-                injectCase("E01", "E 处理器签名", "少参数（不捕获形参）：上游允许",
+                injectCase("E01", "E 处理器签名", "一个形参都不收也不收 CallbackInfo（()V）",
                         "@Inject(method = \"tick(I)V\", at = @At(\"HEAD\")) 处理器 onTick()V",
-                        Upstream.applied(1, "checkDescriptor 接受「simple callback descriptor」并关闭形参捕获"),
+                        Upstream.fails("checkDescriptor 要求末位 CallbackInfo；()V 既不是整份描述符也不是 simple 描述符"),
                         Hosts.target("tick(I)V", TransformFixtures.EMPTY_VOID),
                         staticMixin("bench.mixins.FewerParamsMixin", Hosts.TARGET, "onTick", "()V",
                                 MixinBytes.Ann.inject().methods("tick(I)V").at(MixinBytes.AtSpec.of("HEAD"))),
                         "tick(I)V", "onTick", "()V",
                         "injectAt/InjectTransform.java:288-300（未捕获时不比对目标形参）",
-                        UpstreamFacts.callback("CallbackInjector.java", 272)),
+                        UpstreamFacts.callback("CallbackInjector.java", 277)),
 
                 injectCase("E02", "E 处理器签名", "多一个非 CallbackInfo 形参",
                         "@Inject(method = \"tick()V\", at = @At(\"HEAD\")) 处理器 onTick(I)V",
@@ -383,6 +433,46 @@ final class ConformanceCases {
                         "tick()V", "onTick", "()V",
                         "injectAt/InjectTransform.java:162-167（MERGE_INSTANCE_HANDLER_IN_STATIC_METHOD）",
                         "SpongePowered/Mixin@4053421 src/main/java/org/spongepowered/asm/mixin/injection/code/Injector.java:350"),
+
+                injectCase("E05", "E 处理器签名", "前缀子集（只捕获第一个目标形参 + CallbackInfo）",
+                        "@Inject(method = \"mixCall()V\" 的目标 mix(II)V, at = @At(\"HEAD\")) 处理器 (I, CallbackInfo)V",
+                        Upstream.fails("checkDescriptor 的形参个数必须相等 → 前缀子集不成立"),
+                        Hosts.target("twice(II)V", TransformFixtures.EMPTY_VOID),
+                        staticMixin("bench.mixins.PrefixParamsMixin", Hosts.TARGET, "onMix",
+                                "(ILorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;)V",
+                                MixinBytes.Ann.inject().methods("twice(II)V").at(MixinBytes.AtSpec.of("HEAD"))),
+                        "twice(II)V", "onMix",
+                        "(ILorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;)V",
+                        "injectAt/InjectTransform.java:302-307（捕获数必须等于目标形参数 → INJECT_HANDLER_PARAMETERS_MISMATCH）",
+                        UpstreamFacts.callback("CallbackInjector.java", 285)),
+
+                new ConformanceCase("E06", "E 处理器签名", "@Coerce：处理器声明 Z，目标形参是 I",
+                        "@Inject(method = \"tick(I)V\", at = @At(\"HEAD\")) 处理器 (Z, CallbackInfo)V 且 @Coerce 打在第一个形参上",
+                        Upstream.applied(1, "canCoerce(Z, I) 成立 → 逐位比对放宽并插入类型转换"),
+                        () -> Fixture.of(Hosts.with(Hosts.target("tick(I)V", TransformFixtures.EMPTY_VOID)),
+                                Watch.of("tick(I)V", "onTick",
+                                        "(ZLorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;)V"),
+                                MixinBytes.Mixin.of("bench.mixins.CoerceMixin").targets(Hosts.TARGET)
+                                        .methodCoerce("onTick",
+                                                "(ZLorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;)V",
+                                                STATIC, null, List.of(0),
+                                                MixinBytes.Ann.inject().methods("tick(I)V")
+                                                        .at(MixinBytes.AtSpec.of("HEAD")))
+                                        .source()),
+                        "injectAt/InjectTransform.java:302-307（逐位 equals 比对，没有 @Coerce 通道）",
+                        "SpongePowered/Mixin@4053421 src/main/java/org/spongepowered/asm/mixin/injection/code/Injector.java:714"),
+
+                injectCase("E07", "E 处理器签名", "只收 CallbackInfo（不捕获任何目标形参）",
+                        "@Inject(method = \"mixCall()V\" 的目标 mix(II)V, at = @At(\"HEAD\")) 处理器 (CallbackInfo)V",
+                        Upstream.applied(1, "simple callback descriptor + 不捕获局部变量时接受"),
+                        Hosts.target("twice(II)V", TransformFixtures.EMPTY_VOID),
+                        staticMixin("bench.mixins.OnlyCallbackInfoMixin", Hosts.TARGET, "onMix",
+                                "(Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;)V",
+                                MixinBytes.Ann.inject().methods("twice(II)V").at(MixinBytes.AtSpec.of("HEAD"))),
+                        "twice(II)V", "onMix",
+                        "(Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;)V",
+                        "injectAt/InjectTransform.java:288-300（末参是 CallbackInfo 且未捕获形参）",
+                        UpstreamFacts.callback("CallbackInjector.java", 279)),
 
                 // ---------- F：@Redirect ----------
                 redirectCase("F01", "F @Redirect", "实例方法调用：接收者成为处理器第一个形参",

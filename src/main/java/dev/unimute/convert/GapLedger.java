@@ -118,6 +118,15 @@ public final class GapLedger {
         if (declaration.startsWith("nested-jar:")) {
             return CapabilityGapCodes.Code.NESTED_JAR_UNSUPPORTED.code();
         }
+        if (declaration.equals("mixin-accessor-without-name")) {
+            return CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code();
+        }
+        if (declaration.startsWith("mixinSelector.wildcard")) {
+            return CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code();
+        }
+        if (declaration.startsWith("mixinSelector.srg")) {
+            return CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code();
+        }
         if (declaration.startsWith("mixinConfig.refmap-srg")) {
             return CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code();
         }

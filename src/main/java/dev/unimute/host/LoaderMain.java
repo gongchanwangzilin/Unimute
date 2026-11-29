@@ -343,30 +343,12 @@ public final class LoaderMain {
                 }
                 LoadTrace trace = traceOf(kernel);
                 // 零模组启动也是放行：那时「inputs 不能为空」是空判据（空 inputs 正是事实），其余判据照旧。
-                List<String> traceProblems = TraceValidator.problems(trace, !planned.modIds().isEmpty());
-                if (!traceProblems.isEmpty()) {
-                    // 码要与事实一致：注册表里出现重复条目是「同一个声明者对同一成员声明了两遍」，
-                    // 报成 TRACE_INVALID 会让人去查 trace 链路，而真正要看的是注册表。
-                    boolean duplicateEntry = traceProblems.stream()
-                            .anyMatch(problem -> problem.startsWith("registry 里出现重复条目"));
-                    LoadRefusal refusal = Refusals.capabilityGap(
-                            "loader-main",
-                            "放行前必须给出自洽的 trace：trace 不自洽说明装配层已经出错",
-                            "CLS-025",
-                            duplicateEntry ? "REGISTRY_DUPLICATE_ENTRY" : "TRACE_INVALID",
-                            planned.modIds().toString(),
-                            "trace 校验未通过，拒绝放行: " + String.join(" | ", traceProblems));
-                    out.println("REFUSED");
-                    out.println("refusal " + refusal);
-                    RefusalTally traceTally = RefusalTally.of(List.of(refusal));
-                    Map<RefusalTally.Bucket, Integer> traceBuckets = traceTally.byBucket();
-                    out.println("tally CAPABILITY_GAP=" + traceBuckets.get(RefusalTally.Bucket.CAPABILITY_GAP)
-                            + " LOADER_DEFECT=" + traceBuckets.get(RefusalTally.Bucket.LOADER_DEFECT)
-                            + " MOD_DEFECT=" + traceBuckets.get(RefusalTally.Bucket.MOD_DEFECT)
-                            + " MOD_CONFLICT=" + traceBuckets.get(RefusalTally.Bucket.MOD_CONFLICT)
-                            + " total=" + traceTally.total());
-                    yield EXIT_REFUSED;
-                }
+                // 放行前的 trace 自检不过，说明**我们装配出来的 trace 自己不成立**——那是我们的 bug，
+                // 不是模组的事。此前它经 capabilityGap 出去、动作是拒绝放行，于是正常制品（appleskin）
+                // 被一个「我们自己记错了」的结论判死，玩家看到一条指着模组的拒绝。
+                // 改走 EXIT_ERROR(3) + INTERNAL_DEFECT：退出码与判决行两个维度都把它与「模组被拒」分开。
+                requireSelfConsistentTrace(
+                        TraceValidator.problems(trace, !planned.modIds().isEmpty()));
                 printPlanned(planned, out);
                 for (String note : pipeline.formatNotes()) {
                     out.println("format " + note);
@@ -385,6 +367,24 @@ public final class LoaderMain {
                 yield EXIT_REFUSED;
             }
         };
+    }
+
+    /**
+     * 放行前的 trace 自检：不自洽就抛，走 {@code EXIT_ERROR}(3) + {@code INTERNAL_DEFECT}。
+     *
+     * <p>为什么是崩溃而不是拒绝：这道检查问的是**我们自己生成的 trace 是否成立**（inputs 是否为空、
+     * 记账有没有记重），它与任何模组的声明无关。用一个拒绝码把它送进制品判决，等于用我们的 bug
+     * 把正常模组判死——而「带码拒绝」与「加载器崩了」在退出码上必须分得开，正是三项同看那条判据的理由。
+     *
+     * <p>包内可见是为了让用例能直接喂一份自相矛盾的 trace，断言这里抛而不返回拒绝记录。
+     */
+    static void requireSelfConsistentTrace(List<String> problems) {
+        if (problems.isEmpty()) {
+            return;
+        }
+        throw new IllegalStateException(CrashDiagnostic.CODE
+                + " 放行前 trace 不自洽（这是我们自己的装配 bug，不是模组被拒）："
+                + String.join(" | ", problems));
     }
 
     /**

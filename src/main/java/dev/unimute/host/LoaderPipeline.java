@@ -3,6 +3,7 @@ package dev.unimute.host;
 import dev.unimute.convert.FabricConverter;
 import dev.unimute.convert.GapLedger;
 import dev.unimute.convert.LoaderClaims;
+import dev.unimute.convert.NestedModules;
 import dev.unimute.depend.DependencyGraph;
 import dev.unimute.convert.NeoForgeConverter;
 import dev.unimute.convert.SourceJar;
@@ -316,9 +317,55 @@ public final class LoaderPipeline {
             }
             case LoaderClaims.Chosen chosen -> {
                 formatNotes.addAll(chosen.notes());
-                return convertAs(jar, chosen.format());
+                return withNestedModules(path, convertAs(jar, chosen.format()));
             }
         }
+    }
+
+    /**
+     * 把 jar-in-jar 内嵌模块并进转换结果。
+     *
+     * <p>为什么必须并：{@code NestedModules.collect} 早就把 {@code META-INF/jarjar/} 里的模块展开成清单项，
+     * 但它此前<b>没有任何调用点</b>。于是 create 这类把 {@code flywheel}/{@code ponder} 放在 jarjar 里的制品，
+     * 在依赖判定眼里根本没带这两个模组——一条「声明的依赖不在装载集里」的 {@code DEPENDENCY_MISSING}
+     * 把正常模组判死。这是**误杀**，不是缺口。
+     *
+     * <p>合并顺序：外层在前（外层若已在转换结果里就跳过），内嵌按条目路径字典序——由
+     * {@link NestedModules#collect(Path)} 给的顺序决定，本方法不再排一次。
+     *
+     * <p>类集合不在这里重建：{@code Collector} 建类集合时已经遍历了 {@code jar.nestedJars()}，内嵌容器的
+     * 类条目本来就在同一份 {@link LoadClassSet} 里。再建一份就回到「同一事实两个答案」的老路。
+     */
+    private Stage withNestedModules(Path path, Stage converted) {
+        if (converted instanceof Stage.Refused refused) {
+            return refused;
+        }
+        if (!(converted instanceof Stage.Converted convertedStage)) {
+            throw new IllegalStateException("单制品转换只能返回 Converted 或 Refused，实际 " + converted);
+        }
+        NestedModules.Result nested = NestedModules.collect(path);
+        if (nested instanceof NestedModules.Result.Refused refused) {
+            return new Stage.Refused(List.of(refused.refusal()));
+        }
+        if (!(nested instanceof NestedModules.Result.Collected collected)) {
+            throw new IllegalStateException("嵌套展开只能返回 Collected 或 Refused，实际 " + nested);
+        }
+        java.util.Set<String> present = new java.util.LinkedHashSet<>();
+        for (UmIr.Mod mod : convertedStage.mods()) {
+            present.add(mod.mod().id());
+        }
+        List<UmIr.Mod> merged = new ArrayList<>(convertedStage.mods());
+        for (NestedModules.Entry entry : collected.entries()) {
+            // 外层由 convertAs 转过了（convertAll 里也有它），这里只并真正的内嵌层。
+            if (!entry.nested()) {
+                continue;
+            }
+            if (present.add(entry.modId())) {
+                merged.add(entry.ir());
+            }
+        }
+        return new Stage.Converted(List.copyOf(merged), convertedStage.reconciliations(),
+                convertedStage.classSet());
     }
 
     /**

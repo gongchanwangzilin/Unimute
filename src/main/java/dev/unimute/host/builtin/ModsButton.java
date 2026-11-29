@@ -1,16 +1,22 @@
 package dev.unimute.host.builtin;
 
+import dev.unimute.host.HostBridge;
 import dev.unimute.host.HostLoaderHandle;
+import dev.unimute.host.LoadReportHandle;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 
 /**
- * 标题界面上的「Mods」按钮：宿主自有注入源落地的第一件可见产物。
+ * 标题界面上的两个入口：「Mods」按钮，以及「本次加载放弃了什么」按钮。
  *
  * <p>为什么全是反射：编译类路径上没有 Minecraft，{@code extends Screen} 这类源码写不出来。
  * 这里只按<b>中间名</b>取类与成员，名字来自 1.20.1 的 intermediary 映射表。
+ *
+ * <p>第二个按钮的文案与清单屏上的数字来自同一处：{@link LoadOutcomeModel} ← {@link LoadReportHandle}
+ * ← 写给 {@code unimute-report.json} 的那个对象。算不出来时按钮上写 {@code UNKNOWN}，不写「0 项」——
+ * 「0 项，一切正常」会让玩家以为自己什么都没少。
  *
  * <p>失败一律带码抛出（{@link #BUILD_FAILED} / {@link #DIMENSIONS_UNRESOLVED} /
  * {@link HostLoaderHandle#NOT_READY}），不静默返回——「按钮没加上但什么都没说」是这类界面最坏的形态。
@@ -36,28 +42,69 @@ public final class ModsButton {
     private ModsButton() {}
 
     /**
-     * 在标题屏上加一个「Mods」按钮，并打出它落在哪一格。
+     * 在标题屏上加「Mods」与「加载报告」两个按钮，并打出它们落在哪一格。
      *
-     * <p>位置取屏幕左下角的固定带：原版四个按钮在中列，这里与它们不重叠；按钮宽 120、高 20，
-     * 行里把 x/y/w/h 全打出来，截图可以直接对。
+     * <p>位置取屏幕左下角的固定带：原版四个按钮在中列，这里与它们不重叠；按钮宽高与 x/y 全打出来，
+     * 截图可以直接对。
      */
     public static void install() {
+        try {
+            attach();
+        } catch (RuntimeException | LinkageError failed) {
+            // 这是原则，不只是这个按钮的 bug：**我们自己的注入处理器内部不许把游戏打死**。
+            // 玩家的窗口已经起来了，宁可少一个按钮，也要让 TitleScreen.init 正常返回。
+            // 但缺口必须响亮：码 + 人话 + 首帧，进台账，别让「少了个按钮」变成没人知道的事。
+            refuseButtonBuild(failed);
+        }
+    }
+
+    /** 缺口的唯一出口：一行码 + 人话 + 首帧，进 {@link HostBridge} 的台账并打到 stdout。 */
+    private static void refuseButtonBuild(Throwable failed) {
+        String detail = humanOf(failed);
+        HostBridge.recordGap(BUILD_FAILED, detail);
+        System.out.println(BUILD_FAILED + ": " + detail);
+    }
+
+    /** 人话：把「哪个类哪个成员没找到」与首帧一起写出来，读的人不必猜。 */
+    private static String humanOf(Throwable failed) {
+        StringBuilder text = new StringBuilder(String.valueOf(failed.getMessage()));
+        if (failed.getCause() != null) {
+            text.append("（原因: ").append(failed.getCause()).append('）');
+        }
+        StackTraceElement[] frames = failed.getStackTrace();
+        if (frames.length > 0) {
+            text.append("；首帧 ").append(frames[0]);
+        }
+        text.append("；本次加载不再尝试建立该入口，游戏继续");
+        return text.toString();
+    }
+
+    /** 真正的装配。失败就往上抛，由 {@link #install()} 折成带码的缺口。 */
+    private static void attach() {
         ClassLoader host = HostLoaderHandle.get();
         Object client = invoke(staticMethod(load(host, CLIENT), "method_1551"), null);
         Object screen = fieldValue(client, "field_1755");
-        Object label = invoke(staticMethod(load(host, TEXT), "method_43470", String.class), null, "Mods");
         Class<?> pressActionType = load(host, PRESS_ACTION);
-        Object pressAction = pressAction(pressActionType);
-        Object builder = invoke(
-                staticMethod(load(host, BUTTON), FACTORY, new Class<?>[] {load(host, TEXT), pressActionType}),
-                null,
-                label,
-                pressAction);
-        int x = 8;
         int y = screenHeight(screen) - 28;
-        Object button = sized(builder, x, y, 120, 20);
-        invoke(addChild(screen), screen, button);
-        System.out.println("unimute ui button x=" + x + " y=" + y + " w=120 h=20");
+
+        Object mods = sized(builder(host, pressActionType, "Mods", () -> System.out.println("unimute ui button pressed")), 8, y, 120, 20);
+        invoke(addChild(screen), screen, mods);
+        System.out.println("unimute ui button x=8 y=" + y + " w=120 h=20");
+
+        LoadOutcomeModel model = LoadOutcomeModel.from(LoadReportHandle.current());
+        Object report = sized(builder(host, pressActionType, model.buttonLabel(), LoadReportScreen::open), 134, y, 220, 20);
+        invoke(addChild(screen), screen, report);
+        System.out.println("unimute ui report button x=134 y=" + y + " w=220 h=20 label=" + model.buttonLabel());
+    }
+
+    /** 造一个按钮构造器：标签 + 按下后的动作。标签与动作都由调用方给，本方法不猜任何东西。 */
+    private static Object builder(ClassLoader host, Class<?> pressActionType, String label, Runnable action) {
+        Object text = invoke(staticMethod(load(host, TEXT), "method_43470", String.class), null, label);
+        return invoke(
+                staticMethod(load(host, BUTTON), FACTORY, load(host, TEXT), pressActionType),
+                null,
+                text,
+                pressAction(pressActionType, action));
     }
 
     /**
@@ -65,16 +112,25 @@ public final class ModsButton {
      * 于是把一个 {@code Class} 当按钮交给 {@code method_37063}，运行期直接 IllegalArgumentException。
      */
     private static Object sized(Object builder, int x, int y, int width, int height) {
-        invoke(staticMethod(builder.getClass(), DIMENSIONS, int.class, int.class, int.class, int.class),
+        Object sized = invoke(staticMethod(builder.getClass(), DIMENSIONS, int.class, int.class, int.class, int.class),
                 builder, x, y, width, height);
-        return invoke(staticMethod(builder.getClass(), BUILD), builder);
+        return invoke(staticMethod(sized.getClass(), BUILD), sized);
     }
 
-    /** 按下按钮的动作：当前只打一行可核对的记录，列表屏在下一批接上。 */
-    private static Object pressAction(Class<?> pressActionInterface) {
+    /**
+     * 按下按钮的动作：失败时打一行码再抛出去。
+     *
+     * <p>「按了没反应、日志里也没有」是这类界面最坏的形态：玩家会以为加载器把功能吞了。
+     */
+    private static Object pressAction(Class<?> pressActionInterface, Runnable action) {
         InvocationHandler handler = (proxy, method, arguments) -> {
             if (method.getDeclaringClass() != Object.class) {
-                System.out.println("unimute ui button pressed");
+                try {
+                    action.run();
+                } catch (RuntimeException failed) {
+                    System.out.println(BUILD_FAILED + ": 按钮动作失败 " + failed);
+                    throw failed;
+                }
                 return method.getReturnType() == void.class ? null : Boolean.TRUE;
             }
             if (method.getReturnType() == void.class) {
@@ -92,14 +148,12 @@ public final class ModsButton {
         return Proxy.newProxyInstance(HostLoaderHandle.get(), new Class<?>[] {pressActionInterface}, handler);
     }
 
+    /**
+     * {@code addDrawableChild}（{@code method_37063}）声明在 {@code class_437}（Screen）上，
+     * {@code class_442}（TitleScreen）自己不声明——所以必须沿继承链找，且先本类后父类。
+     */
     private static Method addChild(Object screen) {
-        for (Method candidate : screen.getClass().getMethods()) {
-            if ("method_37063".equals(candidate.getName()) && candidate.getParameterCount() == 1) {
-                return candidate;
-            }
-        }
-        throw new IllegalStateException(BUILD_FAILED + ": " + screen.getClass().getName()
-                + " 上找不到单参的 method_37063（addDrawableChild），按钮无处可加");
+        return MemberResolver.methodByArity(screen.getClass(), "method_37063", 1);
     }
 
     private static int screenHeight(Object screen) {
@@ -121,12 +175,7 @@ public final class ModsButton {
     }
 
     private static Method staticMethod(Class<?> owner, String name, Class<?>... parameters) {
-        try {
-            return owner.getMethod(name, parameters);
-        } catch (NoSuchMethodException missing) {
-            throw new IllegalStateException(BUILD_FAILED + ": " + owner.getName() + "." + name
-                    + " 不存在（形参 " + parameters.length + " 个）", missing);
-        }
+        return MemberResolver.method(owner, name, parameters);
     }
 
     private static Object invoke(Method method, Object target, Object... arguments) {

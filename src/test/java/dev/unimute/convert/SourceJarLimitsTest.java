@@ -173,6 +173,57 @@ class SourceJarLimitsTest {
                 refused.refusal().detail());
     }
 
+    /**
+     * 整包总量预算（{@link SourceJar#MAX_ARCHIVE_UNCOMPRESSED_BYTES}）必须真的挂在展开循环上：
+     * 每个条目都在单条目限额之内，但累计解压超过整包限额就要拒绝。
+     *
+     * <p>样本刻意用低于压缩比地板（{@link SourceJar#COMPRESSION_RATIO_FLOOR_BYTES}）的高压缩条目，
+     * 这样被触发的判据只能是整包预算，而不是单条目大小或压缩比——一条用例只钉一条判据。
+     */
+    @Test
+    void refusesArchiveWhoseDeclaredTotalExceedsTheBudget(@TempDir Path directory) throws IOException {
+        int entryBytes = (int) (SourceJar.COMPRESSION_RATIO_FLOOR_BYTES / 2);
+        int entries = (int) (SourceJar.MAX_ARCHIVE_UNCOMPRESSED_BYTES / entryBytes) + 1;
+        Path jar = writeJar(directory, "total-budget.jar", zip -> {
+            for (int index = 0; index < entries; index++) {
+                zip.putNextEntry(new ZipEntry("assets/block-" + index + ".bin"));
+                zip.write(new byte[entryBytes]);
+                zip.closeEntry();
+            }
+        });
+
+        SourceJar.Outcome.Refused refused = assertInstanceOf(SourceJar.Outcome.Refused.class, SourceJar.read(jar));
+
+        assertEquals(SourceJar.CODE_ARCHIVE_LIMIT_EXCEEDED, refused.refusal().code());
+        assertEquals(FailureKind.LOADER_DEFECT, refused.refusal().kind(), "整包预算是我方策略上限，不是制品缺陷");
+        assertTrue(
+                refused.refusal().detail().contains(String.valueOf(SourceJar.MAX_ARCHIVE_UNCOMPRESSED_BYTES)),
+                refused.refusal().detail());
+    }
+
+    /**
+     * 压缩比地板以下的条目不受压缩比判定：1 MiB 的全零描述文本压缩比远超 200 倍，
+     * 但它小于地板，判它就是误杀——真实模组里的空白/重复字符描述正是这个形态。
+     */
+    @Test
+    void acceptsSmallHighlyCompressibleEntryBelowTheRatioThreshold(@TempDir Path directory) throws IOException {
+        Path jar = writeJar(directory, "padded-description.jar", zip -> {
+            zip.putNextEntry(new ZipEntry("assets/padded.txt"));
+            zip.write(new byte[MEBI]);
+            zip.closeEntry();
+            zip.putNextEntry(new ZipEntry("fabric.mod.json"));
+            zip.write("{\"schemaVersion\":1,\"id\":\"padded\",\"version\":\"1.0.0\"}".getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+        });
+
+        SourceJar.Outcome.Opened opened = assertInstanceOf(
+                SourceJar.Outcome.Opened.class,
+                SourceJar.read(jar),
+                "地板以下的条目比地板以上的更不可疑：压缩比判据不得误杀");
+
+        assertEquals(MEBI, opened.jar().requireEntry("assets/padded.txt").length);
+    }
+
     @Test
     void opensAWellFormedArtifactAndKeepsDigestAndEntries(@TempDir Path directory) throws IOException {
         Path jar = ModJarBuilder.minimalFabricMod(directory);

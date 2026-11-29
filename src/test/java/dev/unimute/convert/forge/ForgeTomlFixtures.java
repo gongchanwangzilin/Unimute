@@ -96,7 +96,13 @@ public final class ForgeTomlFixtures {
 
         /** 放一个真实编译产物（Mixin 类等）。 */
         public Spec classEntry(String className) throws IOException {
-            entries.put(className.replace('.', '/') + ".class", classBytes(className));
+            entries.put(className.replace('.', '/') + ".class", ForgeTomlFixtures.classBytes(className));
+            return this;
+        }
+
+        /** 放一段现造字节码：目标注解类型不在测试类路径上时（如成员级 Mixin 注解），只能直接写 class 文件。 */
+        public Spec classBytes(String className, byte[] bytes) {
+            entries.put(className.replace('.', '/') + ".class", bytes);
             return this;
         }
 

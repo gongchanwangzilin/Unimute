@@ -3,6 +3,7 @@ package dev.unimute.convert.forge;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.unimute.convert.MixinClassReader;
+import dev.unimute.convert.member.MemberAnnotations;
 import dev.unimute.convert.SourceJar;
 import dev.unimute.depend.DependencyMappingResult;
 import dev.unimute.depend.ForgeModsToml;
@@ -593,7 +594,9 @@ public final class ForgeConverter {
                         List.of(configEntry + "#" + pointer, classEntry));
                 return Optional.empty();
             }
-            MixinClassReader.Declared declared = MixinClassReader.read(className, jar.requireEntry(classEntry));
+            MemberAnnotations.Enrichment enrichment =
+                    MemberAnnotations.enrich(SOURCE_LOADER, className, classEntry, jar.requireEntry(classEntry));
+            MixinClassReader.Declared declared = enrichment.declared();
             if (!declared.declaresMixinTargets()) {
                 unmapped.add(new UmIr.UnmappedDeclaration(
                         "mixin-class-without-target", classEntry, "@Mixin 未声明任何目标类，注入点不可判定"));

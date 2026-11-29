@@ -22,6 +22,11 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.objectweb.asm.AnnotationVisitor;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.FieldVisitor;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
 
 /**
  * Forge 转换器的输入输出契约：{@code META-INF/mods.toml} 的身份、{@code @Mod} 入口点、{@code [[mixins]]}
@@ -581,6 +586,87 @@ class ForgeConverterTest {
 
         assertTrue(ir.unmappedDeclarations().isEmpty(), "展示性键不改变加载判定，不得造成拒绝");
         assertEquals("Forge Example Mod", ir.mod().name());
+    }
+
+    @Test
+    void mixinMemberAnnotationsAreCarriedAndDescriptorlessSelectorsAreStillRefused(@TempDir Path directory)
+            throws IOException {
+        Path jar = new ForgeTomlFixtures.Spec("memberforge-1.0.0.jar", ForgeTomlFixtures.MINIMAL_TOML)
+                .entry(ForgeTomlFixtures.MIXIN_CONFIG_PATH, ForgeTomlFixtures.MIXIN_CONFIG)
+                .classBytes("com.example.mixin.ExampleMixin", memberAnnotatedMixin())
+                .modClass(
+                        ForgeTomlFixtures.MOD_CLASS,
+                        "exampleforge",
+                        List.of(new ForgeTomlFixtures.ConstructorSpec(true, "()V")))
+                .write(directory);
+
+        ForgeConverter.Outcome.Refused refused = refused(jar);
+
+        assertEquals("UNMAPPED_DECLARATIONS", refused.refusal().code());
+        UmIr.Mod audit = assertInstanceOf(UmIr.Mod.class, refused.auditIr().orElseThrow());
+        List<String> declarations = audit.unmappedDeclarations().stream()
+                .map(UmIr.UnmappedDeclaration::declaration)
+                .toList();
+        assertTrue(
+                declarations.contains("injection-selector-without-descriptor"),
+                () -> "裸名选择器必须仍记成未映射并拒绝: " + audit.unmappedDeclarations());
+        assertTrue(
+                declarations.contains("Shadow") && declarations.contains("Final"),
+                () -> "Forge 路径必须与 Fabric / NeoForge 同口径记载成员注解并原样拒绝: "
+                        + audit.unmappedDeclarations());
+        String selectorReason = audit.unmappedDeclarations().stream()
+                .filter(item -> item.declaration().equals("injection-selector-without-descriptor"))
+                .map(UmIr.UnmappedDeclaration::reason)
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("缺少裸名选择器的拒绝条目: " + audit.unmappedDeclarations()));
+        assertTrue(
+                selectorReason.contains("\"tick\""),
+                () -> "拒绝理由必须原样引用被拒的选择器: " + selectorReason);
+    }
+
+    /** 成员级注解 + 一条裸名选择器：Forge 路径必须与 Fabric / NeoForge 走同一套承载。 */
+    private static byte[] memberAnnotatedMixin() {
+        ClassWriter writer = new ClassWriter(0);
+        writer.visit(
+                Opcodes.V17,
+                Opcodes.ACC_PUBLIC,
+                "com/example/mixin/ExampleMixin",
+                null,
+                "java/lang/Object",
+                null);
+        AnnotationVisitor mixin = writer.visitAnnotation("Lorg/spongepowered/asm/mixin/Mixin;", true);
+        AnnotationVisitor targets = mixin.visitArray("targets");
+        targets.visit(null, "net.minecraft.client.MinecraftClient");
+        targets.visitEnd();
+        mixin.visitEnd();
+        FieldVisitor name = writer.visitField(Opcodes.ACC_PRIVATE, "name", "Ljava/lang/String;", null, null);
+        name.visitAnnotation("Lorg/spongepowered/asm/mixin/Shadow;", true).visitEnd();
+        name.visitEnd();
+        FieldVisitor count = writer.visitField(Opcodes.ACC_PRIVATE, "count", "I", null, null);
+        count.visitAnnotation("Lorg/spongepowered/asm/mixin/Shadow;", true).visitEnd();
+        count.visitAnnotation("Lorg/spongepowered/asm/mixin/Final;", true).visitEnd();
+        count.visitEnd();
+        MethodVisitor accessor = writer.visitMethod(Opcodes.ACC_PUBLIC, "getName", "()Ljava/lang/String;", null, null);
+        AnnotationVisitor accessorAnnotation =
+                accessor.visitAnnotation("Lorg/spongepowered/asm/mixin/gen/Accessor;", true);
+        accessorAnnotation.visit("value", "name");
+        accessorAnnotation.visitEnd();
+        accessor.visitCode();
+        accessor.visitInsn(Opcodes.ACONST_NULL);
+        accessor.visitInsn(Opcodes.ARETURN);
+        accessor.visitMaxs(1, 1);
+        accessor.visitEnd();
+        MethodVisitor inject = writer.visitMethod(Opcodes.ACC_PUBLIC, "onUpdate", "()V", null, null);
+        AnnotationVisitor injectAnnotation =
+                inject.visitAnnotation("Lorg/spongepowered/asm/mixin/injection/Inject;", true);
+        injectAnnotation.visit("method", "tick");
+        injectAnnotation.visitEnd();
+        inject.visitCode();
+        inject.visitInsn(Opcodes.RETURN);
+        inject.visitMaxs(0, 1);
+        inject.visitEnd();
+        writer.visitEnd();
+        return writer.toByteArray();
     }
 
     private UmIr.Mod converted(Path jar) throws IOException {

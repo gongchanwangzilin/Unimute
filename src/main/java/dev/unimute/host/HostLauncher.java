@@ -60,6 +60,14 @@ public final class HostLauncher {
     /** 宿主类加载器建不起来：类表、注入变换或加载器构造本身失败。 */
     public static final String HOST_LOADER_UNRESOLVED = "HOST_LOADER_UNRESOLVED";
     /**
+     * 本次启动没有提供映射表：无法把 intermediary 名解析成官方名，游戏类改不出来。
+     *
+     * <p>为什么单独立一个码：裸 {@code NullPointerException} 在「三项同看」的判据里与「我们崩了」分不开
+     * （退出码一样、都没有判决行），而这条其实是「我们知道缺什么」。归 {@code LOADER_DEFECT}：
+     * 映射表由启动方提供，模组没参与这一步。
+     */
+    public static final String MAPPINGS_ABSENT = "MAPPINGS_ABSENT";
+    /**
      * 登记了 N 个入口点、只执行了 M 个（N≠M）：接缝自己掉了执行，证据写清两个数与差在哪几条。
      *
      * <p>归 {@code LOADER_DEFECT}：登记项与加载器都是我们给的，模组没参与这一步。
@@ -146,6 +154,13 @@ public final class HostLauncher {
             List<Path> modJars,
             Consumer<String> out)
             throws LaunchRefused, IOException {
+        // 先判映射表在不在，再去读它：缺失时给出带码的拒绝，而不是让下一条语句抛裸 NPE。
+        if (mappings == null) {
+            throw new LaunchRefused(MAPPINGS_ABSENT,
+                    "本次启动没有提供映射表（mappings=null）：无法把 intermediary 名解析成官方名，"
+                            + "游戏类无法改写，于是在这里拒绝而不是带着未改写的字节继续",
+                    null);
+        }
         IntermediaryNames names = IntermediaryNames.load(mappings, hostJar);
         Map<String, byte[]> hostClasses = RemappedGameClasses.prepare(HostClassLoader.readClasses(hostJar), names).allBytes();
         // 注入的类表 = 宿主字节 + 库字节：帧计算要解析父链，而 netty、brigadier、datafixerupper

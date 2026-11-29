@@ -774,6 +774,19 @@ public final class LoaderMain {
         HostClassLoader.reportNamespaceOwnership(out::println);
         out.println("injection-class-table " + classTable.size() + " (host=" + hostClasses.size()
                 + " libraries=" + libraries.size() + ")");
+        // Access Transformer：模组声明的可见性放宽要在**任何原版类被定义之前**就位，
+        // 所以在这里装配（此时制品清单已齐），由 HostClassLoader 在定义原版类时应用。
+        // 来源有两处，缺一处就会漏规则：
+        //   ① 制品自己的 AT（create 那 39 条：官方类名 + SRG 成员名）；
+        //   ② **Forge 自带的 AT**（forge-*-universal.jar 里的 META-INF/accesstransformer.cfg，468 条）——
+        //      模组不仅假设自己的 AT 生效，还假设 Forge 那批 widening 已经生效（真机：
+        //      AbstractRegistrate 直接 getfield CreativeModeTabs 的私有字段，那一条在 Forge 的 AT 里）。
+        java.util.List<Path> atSources = new java.util.ArrayList<>(
+                new java.util.LinkedHashSet<>(jarsByFileName.values()));
+        atSources.addAll(libraries);
+        AccessTransformers accessTransformers = AccessTransformers.parse(atSources);
+        out.println(accessTransformers.summary());
+        HostClassLoader.installAccessTransformers(accessTransformers);
         InjectionWiring.Applied injection = InjectionWiring.apply(mods, jarsByFileName, classTable);
         out.println(injection.summary());
         for (String line : injection.ledgerLines()) {

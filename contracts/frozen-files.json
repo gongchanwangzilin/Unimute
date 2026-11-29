@@ -1,10 +1,10 @@
 {
-  "frozenVersion" : "1.2.100",
+  "frozenVersion" : "1.2.101",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "契约冻结重算：合入 L2 版本端点归一与加载器版本线，新增 4 个用例文件 src/test/java/dev/unimute/depend/VersionRangePredicateSyntaxTest.java 等，新增 4 变更 0 移除 0，涉及 CLS-028",
-    "added" : [ "src/test/java/dev/unimute/convert/GapLedgerKindTest.java", "src/test/java/dev/unimute/convert/LoaderClaimsNestedSubstantiationTest.java", "src/test/java/dev/unimute/convert/TargetVersionLoaderLineTest.java", "src/test/java/dev/unimute/depend/VersionRangePredicateSyntaxTest.java" ],
+    "reason" : "契约冻结重算：合入 L6-boot 131ea38e 后新增 3 变更 0 移除 0——src/test/java/dev/unimute/boot/ui/SplashModsTest.java, src/test/java/dev/unimute/boot/ui/SplashTerminalTest.java, src/test/java/dev/unimute/boot/ui/BootProgressLogWatchTest.java，涉及 CLS-005",
+    "added" : [ "src/test/java/dev/unimute/boot/ui/BootProgressLogWatchTest.java", "src/test/java/dev/unimute/boot/ui/SplashModsTest.java", "src/test/java/dev/unimute/boot/ui/SplashTerminalTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
   },
@@ -413,6 +413,11 @@
     "added" : [ "src/test/java/dev/unimute/convert/GapLedgerKindTest.java", "src/test/java/dev/unimute/convert/LoaderClaimsNestedSubstantiationTest.java", "src/test/java/dev/unimute/convert/TargetVersionLoaderLineTest.java", "src/test/java/dev/unimute/depend/VersionRangePredicateSyntaxTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
+  }, {
+    "reason" : "契约冻结重算：合入 L6-boot 131ea38e 后新增 3 变更 0 移除 0——src/test/java/dev/unimute/boot/ui/SplashModsTest.java, src/test/java/dev/unimute/boot/ui/SplashTerminalTest.java, src/test/java/dev/unimute/boot/ui/BootProgressLogWatchTest.java，涉及 CLS-005",
+    "added" : [ "src/test/java/dev/unimute/boot/ui/BootProgressLogWatchTest.java", "src/test/java/dev/unimute/boot/ui/SplashModsTest.java", "src/test/java/dev/unimute/boot/ui/SplashTerminalTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -434,7 +439,10 @@
     "src/test/java/dev/unimute/boot/LaunchRequestTest.java" : [ "configuredMappingsMustExist", "hostJarIsRecognisedByContentNotByFileName", "missingClientJarIsRefusedWithACodeInsteadOfGuessing", "modJarsAreSortedForDeterminism" ],
     "src/test/java/dev/unimute/boot/launcher/Pcl2VersionJsonTest.java" : [ "generatedAliasIsReadBackByOurOwnParser", "generatedAliasTakesAssetIndexAndJavaVersionFromSourceOrBase", "inheritedLibrariesAndArgumentsAreNotRepeated", "libraryPath", "missingAssetIndexOnBothSidesIsRefused", "missingBaseIdIsRefused", "versionIdMustBeASinglePathSegment" ],
     "src/test/java/dev/unimute/boot/launcher/VersionMergeTest.java" : [ "auditNamesEveryGapOfAnIncompleteAlias", "auditRefusesAnAliasWithoutInheritanceInsteadOfPassingIt", "bootstrapMainIsOnlyRecognisedWhenThePropertyIsCarried", "classpathKeepsParentJarFirstThenParentLibrariesThenAliasLibraries", "library", "missingLibraryIsNamedInsteadOfSilentlySkipped", "quickplayArgumentsAreAppendedOnceAndRefusedWhenAlreadyPresent", "rulesDropForeignOperatingSystemsAndNativesStayOutOfClasspath", "unboundPlaceholderIsReportedNotSubstitutedWithEmptyString" ],
+    "src/test/java/dev/unimute/boot/ui/BootProgressLogWatchTest.java" : [ "appendsAfterTheOffsetAreSeen", "chineseLogDoesNotShrinkTheOffsetBecauseBothSidesAreBytes", "rebuiltLogIsReadFromTheHead", "staleLogIsNotEvidenceForThisLaunch" ],
     "src/test/java/dev/unimute/boot/ui/BootProgressTest.java" : [ "headlessModePrintsOneLinePerPhase", "phasesKeepTheOrderAndTheChineseLabelsTheUserSees", "unknownTextKeyIsRejectedInsteadOfFallingBack" ],
+    "src/test/java/dev/unimute/boot/ui/SplashModsTest.java" : [ "brokenJsonIsUnavailableNotEmptyList", "emptyArtifactArrayIsUnavailableBecauseNoModBeingLoadedIsAnotherLie", "everyModTakesOneRowIncludingTheRefusedOne", "missingReportIsUnavailableNotEmptyList", "missingVerdictIsUnknownNotLoaded", "partialEffectivenessIsNotShownAsFullyLoaded", "report", "stateLabelsAreChineseAndDistinct", "unknownVerdictNameIsUnknownToo", "write" ],
+    "src/test/java/dev/unimute/boot/ui/SplashTerminalTest.java" : [ "crashUsesTheSameShape", "everyTerminalPathDisposesOnlyOnce", "failureLineIsOneLineWithCodeAndTruncatedDetail", "refusalShowsTheLineHoldsAndThenDisposes", "shutdownAloneDisposesTheFrame", "successHandsOverImmediately", "waitFor" ],
     "src/test/java/dev/unimute/check/GapRulesTest.java" : [ "compliantGuardsProduceNoFindings", "count", "existingViolationFixtureGainsNoNewFindings", "gapFindingsAreOrderedByFileLineAndColumn", "gapFindingsPointAtTheGuardCondition", "gapViolationsHitExactlyTheMarkedLines", "newRulesAreBoundToTheSilentDegradationClause", "nonOptionalReceiversAreOutOfScope", "sourceLine" ],
     "src/test/java/dev/unimute/check/SealedFailureBranchTest.java" : [ "compliantSealedSwitchesProduceNoFindings", "constantFallbackIsReportedOnTheCaseLine", "count", "existingViolationFixtureGainsNoNewFindings", "missingCoverageIsReportedAsLeavesNotIntermediateNodes", "mixedFallbackOfFieldAccessAndBareCallIsReported", "nestedSealedLeafCoverageIsExhaustive", "outOfScopeSelectorsAreNotJudged", "parentTypeFallbackCountsAsCoveringEveryPermittedSubtype", "ruleIsBoundToTheSealedConsumptionClause", "scanningTheWholeGapDirectoryYieldsTheSameFindingsAsEachFileAlone", "sealedFindingsAreOrderedByLine", "sealedFindingsPointAtSwitchOrCaseLine", "sealedViolationsHitExactlyTheMarkedLines", "sourceLine", "wholeTableConstantsAreNotPlaceholderFallbacks" ],
     "src/test/java/dev/unimute/check/StaticCheckRulesTest.java" : [ "abstainAnnotationMustCiteExistingClause", "abstainAnnotationSilencesRules", "cleanFixtureProducesNoFindings", "emptyInputIsNotAPass", "emptyRefusalSinkDeclarationsDoNotCountAsReporting", "mainSourcesProduceZeroFindings", "ruleFixturesProduceExpectedFindings", "ruleIdsAreUniqueAndBoundToClauses", "rulesAreDocumented", "sourceLine", "unparsableSourceFailsInsteadOfBeingSkipped", "x" ],
@@ -793,8 +801,17 @@
     "path" : "src/test/java/dev/unimute/boot/launcher/VersionMergeTest.java",
     "sha256" : "8776a9204141517309e02bb93d90f79939d77b6c6f9bf5620a20cca91f9202ca"
   }, {
+    "path" : "src/test/java/dev/unimute/boot/ui/BootProgressLogWatchTest.java",
+    "sha256" : "e981da008f4102b87e95c269da337944569b8ee9767b445516c0337923c82460"
+  }, {
     "path" : "src/test/java/dev/unimute/boot/ui/BootProgressTest.java",
     "sha256" : "aeb8538eeee9d538459b22eaf5354c2ee7acc213aa947f3dadf2ed16d8659c46"
+  }, {
+    "path" : "src/test/java/dev/unimute/boot/ui/SplashModsTest.java",
+    "sha256" : "05c1672d596f35cf1ddd377670e30846e37e5e5a0cd326a6fe605363b5158ca3"
+  }, {
+    "path" : "src/test/java/dev/unimute/boot/ui/SplashTerminalTest.java",
+    "sha256" : "c742c1da8e33b836fd4eecb8e0cd8f75ae9d81e0516d973cca185e54c7b9f3f9"
   }, {
     "path" : "src/test/java/dev/unimute/check/GapRulesTest.java",
     "sha256" : "c35f8c044ed3c3f6063d14a67227990b59a79a3b501600ee70f267ed2dec7ddd"

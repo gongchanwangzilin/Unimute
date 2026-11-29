@@ -736,5 +736,15 @@
     "parentCommit" : "f1c64632f09e33716ecc70dd13d2608bca6f3200",
     "changed" : [ "src/test/java/dev/unimute/convert/GapLedgerKindTest.java", "src/test/java/dev/unimute/convert/LoaderClaimsNestedSubstantiationTest.java", "src/test/java/dev/unimute/convert/TargetVersionLoaderLineTest.java", "src/test/java/dev/unimute/depend/VersionRangePredicateSyntaxTest.java" ],
     "reason" : "契约冻结重算：合入 L2 版本端点归一与加载器版本线，新增 4 个用例文件 src/test/java/dev/unimute/depend/VersionRangePredicateSyntaxTest.java 等，新增 4 变更 0 移除 0，涉及 CLS-028"
+  }, {
+    "seq" : 74,
+    "version" : "1.2.101",
+    "manifestSha256" : "d8c29c1cb940193eeace79ef524cd4c02b37d9842a8d984931e3888b24e26959",
+    "anchorSha256" : "052f6bba0c28577a03a1d40d9c74e0d5e07e9801ca85d3ee65e80a254606d218",
+    "previousEntrySha256" : "23ebc235230eed69b515785dc5204d91f6ab9651840c00846a7d6fdb97de191b",
+    "commit" : "9329f2b7cc895224fc9d7691dead8968fbcfb04b",
+    "parentCommit" : "4cfff3312204a080aa9c4fd589c46dc835de93c0",
+    "changed" : [ "src/test/java/dev/unimute/boot/ui/BootProgressLogWatchTest.java", "src/test/java/dev/unimute/boot/ui/SplashModsTest.java", "src/test/java/dev/unimute/boot/ui/SplashTerminalTest.java" ],
+    "reason" : "契约冻结重算：合入 L6-boot 131ea38e 后新增 3 变更 0 移除 0——src/test/java/dev/unimute/boot/ui/SplashModsTest.java, src/test/java/dev/unimute/boot/ui/SplashTerminalTest.java, src/test/java/dev/unimute/boot/ui/BootProgressLogWatchTest.java，涉及 CLS-005"
   } ]
 }

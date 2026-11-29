@@ -4,7 +4,7 @@ import dev.unimute.failure.LoadRefusal;
 import dev.unimute.ir.UmIr;
 import dev.unimute.preflight.InjectionTargetRegistry;
 import dev.unimute.preflight.MixinPreflight;
-import dev.unimute.preflight.host.JarInjectionTargetRegistry;
+import dev.unimute.preflight.host.HostClassView;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -59,12 +59,13 @@ public final class RuntimeKernel {
     }
 
     /**
-     * 只给「手上没有现成索引」的调用方（测试夹具）用：生产路径一律走后一个重载，把已经建好的索引传进来。
+     * 收类视图的重载：本次加载的类集合只有一份，{@link ViewTargetRegistry} 把它搬运成注册表。
      *
-     * <p>生产走这条会重建一份混淆名索引，与 pipeline 的那份分叉——分叉过的方向是把正常模组判死。
+     * <p>测试与生产由此走同一条路——同一个 {@link dev.unimute.preflight.host.HostClassView} 既喂 pipeline
+     * 的预检，也喂这个内核。测试另有入口时，验的那条路不是跑的那条，绿了也不说明运行期成立。
      */
-    public static Outcome run(List<Path> modJars, Path hostJar, int ticks) throws IOException {
-        return new RuntimeKernel().runOn(modJars, JarInjectionTargetRegistry.fromHostJar(hostJar), ticks);
+    public static Outcome run(List<Path> modJars, HostClassView host, int ticks) throws IOException {
+        return new RuntimeKernel().runOn(modJars, ViewTargetRegistry.over(host), ticks);
     }
 
     /**

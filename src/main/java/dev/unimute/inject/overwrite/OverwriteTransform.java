@@ -110,14 +110,16 @@ public final class OverwriteTransform {
         if (unsupported.isPresent()) {
             return new TransformResult.Rejected(List.of(unsupported.get()));
         }
-        ClassWriter writer = new FrameHierarchy(classTable).writer();
-        try {
-            new ClassReader(hostBytes).accept(
-                    new OverwritingClassVisitor(writer, plan, target, body, mixin.className(), host.className()), 0);
-        } catch (FrameHierarchy.Unresolved unresolved) {
+        FrameHierarchy hierarchy = new FrameHierarchy(classTable);
+        ClassWriter writer = hierarchy.writer();
+        new ClassReader(hostBytes).accept(
+                new OverwritingClassVisitor(writer, plan, target, body, mixin.className(), host.className()), 0);
+        // 算不出层级是返回值不是异常：那种情况下这一份字节码必须丢掉，不猜父类。
+        String frameFailure = hierarchy.frameFailure().orElse("");
+        if (!frameFailure.isEmpty()) {
             return new TransformResult.Rejected(List.of(refuse(
                     plan, TransformRejectionCode.FRAME_HIERARCHY_UNRESOLVED,
-                    "整块替换方法体要重算栈帧，但类型解析失败：" + unresolved.getMessage() + "；不猜父类，宁可拒绝")));
+                    "整块替换方法体要重算栈帧，但" + frameFailure + "；不猜父类，宁可拒绝")));
         }
         TransformSite site = new TransformSite(
                 InjectionKind.OVERWRITE, AtKind.HEAD, plan.targetClass(), plan.targetSelector(), Optional.empty(),
@@ -147,8 +149,10 @@ public final class OverwriteTransform {
                 continue;
             }
             boolean present = switch (reference.kind()) {
-                case FIELD -> host.fields().contains(reference.name() + ":" + reference.descriptor());
-                case METHOD -> host.methods().contains(reference.name() + reference.descriptor());
+                case FIELD -> host.fields().contains(
+                        reference.name() + ":" + mergedDescriptor(reference.descriptor(), mixinClassName, host));
+                case METHOD -> host.methods().contains(
+                        reference.name() + mergedDescriptor(reference.descriptor(), mixinClassName, host));
                 case TYPE, HANDLE -> false;
             };
             if (!present) {
@@ -169,6 +173,20 @@ public final class OverwriteTransform {
         return reference.kind() == MethodRecipe.Reference.Kind.FIELD
                 ? ":" + reference.descriptor()
                 : reference.descriptor();
+    }
+
+    /**
+     * 核对「宿主里有没有这个成员」用的描述符：指向 Mixin 自己的类型换成宿主类。
+     *
+     * <p>合入后的成员签名里混响类类型已经换成宿主类（上游 {@code transformMethod} 先
+     * {@code transformDescriptor} 再改 owner），而处理器体里记下的还是原来那份。拿原来那份去宿主成员表里找，
+     * 会把「已经合入、只是形参类型换成了宿主」判成「宿主没有这个成员」——那是误杀，代价比缺口贵。
+     */
+    private static String mergedDescriptor(String descriptor, String mixinClassName, HostFacts host) {
+        if (descriptor == null || mixinClassName == null || descriptor.indexOf('L') < 0) {
+            return descriptor;
+        }
+        return descriptor.replace("L" + mixinClassName + ";", "L" + host.className() + ";");
     }
 
     private static TransformResult rejected(InjectionPlan plan, TransformRejectionCode code, String reason) {

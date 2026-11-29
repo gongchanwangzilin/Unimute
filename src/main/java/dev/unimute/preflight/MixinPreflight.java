@@ -217,6 +217,29 @@ public final class MixinPreflight {
                     if (!(resolution instanceof InjectionTargetRegistry.Resolution.Unresolved unresolved)) {
                         continue;
                     }
+                    // 畸形选择器不进「可选/必须有」这条判定：`(I)V`、`tick(`、`tick()Vgarbage` 是模组把字写坏了，
+                    // 与 require 无关，也与索引完整度无关。放它继续走，它会以 optionalInapplicable 的形式落地，
+                    // 于是玩家少一次注入而日志里只有「可选目标不适用」——那正是「静默少做」。
+                    //
+                    // 判据先于 require：这是「模组缺陷」里唯一不需要任何证据链的一类（文本本身不成立）。
+                    if (CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_MALFORMED.code()
+                            .equals(unresolved.refusal().code())) {
+                        refusals.add(Refusals.refuse(new FailureClassifier.Draft(
+                                unresolved.refusal().code(),
+                                mod.mod().id(),
+                                unresolved.refusal().clause(),
+                                unresolved.refusal().detail()
+                                        + "；目标 " + target.targetClass() + "#" + target.member()
+                                        + " 声明于 " + target.origin().path() + " " + target.origin().pointer()
+                                        + "，策略 " + target.strategy() + "，required=" + config.required()
+                                        + "；选择器文本本身不构成 name+descriptor，与 require 无关",
+                                new Attribution.SingleModArtifact(
+                                        mod.mod().id(),
+                                        "Mixin 声明里的成员选择器必须是 name+descriptor",
+                                        List.of(target.origin().path() + " " + target.origin().pointer(),
+                                                target.targetClass() + "#" + target.member())))));
+                        continue;
+                    }
                     if (config.required()) {
                         String innerCode = unresolved.refusal().code();
                         String detail = unresolved.refusal().detail()
@@ -232,11 +255,33 @@ public final class MixinPreflight {
                         // 把它无条件折进能力缺口桶，"分清模组缺陷与加载器缺陷"这条能力就退化成常量。
                         boolean absentClass = CapabilityGapCodes.Code.MIXIN_TARGET_CLASS_UNRESOLVED.code()
                                 .equals(innerCode);
+                        // 畸形选择器（{@code "(I)V"}、"tick("、"tick()Vgarbage"）是**模组把字写坏了**，
+                        // 与我们的索引完整度无关：宿主清单再全，那段文本也不构成 name+descriptor。
+                        // 所以这一档不查 coverage——让 coverage 决定它的归因，会把「模组写错」记成「我们没看清」，
+                        // 那正是「把我们的债算成模组的错」的反向版本，代价同样是最贵的那种。
+                        boolean modAuthoredSelector = CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_MALFORMED.code()
+                                .equals(innerCode);
                         InjectionTargetRegistry.ClassCoverage complete =
                                 InjectionTargetRegistry.ClassCoverage.COMPLETE;
-                        if (absentClass && coverage != complete) {
+                        if (modAuthoredSelector) {
+                            // 具体码原样带出（MIXIN_TARGET_MEMBER_MALFORMED），不折成伞码：
+                            // 折了之后报表按码聚合时看不到「模组把选择器写坏了」这一族，而它是模组缺陷里最常见的一种。
                             refusals.add(Refusals.refuse(new FailureClassifier.Draft(
-                                    "MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT",
+                                    innerCode,
+                                    mod.mod().id(),
+                                    unresolved.refusal().clause(),
+                                    detail + "；" + evidence.describe()
+                                            + "；覆盖度只作为依据印出来，不参与这一档的归因——"
+                                            + "选择器文本本身不构成 name+descriptor，与索引完整度无关"
+                                            + "（→ " + innerCode + "，Attribution.SingleModArtifact）",
+                                    new Attribution.SingleModArtifact(
+                                            mod.mod().id(),
+                                            "Mixin 声明里的成员选择器必须是 name+descriptor",
+                                            List.of(target.origin().path() + " " + target.origin().pointer(),
+                                                    target.targetClass() + "#" + target.member())))));
+                        } else if (absentClass && coverage != complete) {
+                            refusals.add(Refusals.refuse(new FailureClassifier.Draft(
+                                    CapabilityGapCodes.Code.MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT.code(),
                                     mod.mod().id(),
                                     unresolved.refusal().clause(),
                                     detail + "；" + evidence.describe()
@@ -253,7 +298,7 @@ public final class MixinPreflight {
                                             true))));
                         } else if (absentClass && coverage == complete) {
                             refusals.add(Refusals.refuse(new FailureClassifier.Draft(
-                                    "MIXIN_REQUIRED_TARGET_UNRESOLVED",
+                                    CapabilityGapCodes.Code.MIXIN_REQUIRED_TARGET_UNRESOLVED.code(),
                                     mod.mod().id(),
                                     unresolved.refusal().clause(),
                                     detail + "；" + evidence.describe()
@@ -273,9 +318,26 @@ public final class MixinPreflight {
                                     mod.mod().id(),
                                     detail + "；" + evidence.describe()
                                             + "，与本码的归因无关（其余解析码一律记我方债）"));
+                        } else if (dev.unimute.failure.AttributionTable.of(innerCode, coverage == complete)
+                                == dev.unimute.failure.AttributionTable.Debt.MOD_DEFECT) {
+                            // 码本身已定性为模组缺陷（例如描述符换算成功后签名确实不存在）：
+                            // 这一档必须原样带出具体码，不许折成 NOT_PROVEN_ABSENT——折进去会让
+                            // 「模组写错了」看起来像「我们没看清」，而归因表已经给出了答案。
+                            refusals.add(Refusals.refuse(new FailureClassifier.Draft(
+                                    innerCode,
+                                    mod.mod().id(),
+                                    unresolved.refusal().clause(),
+                                    detail + "；" + evidence.describe()
+                                            + "；具体解析码 " + innerCode
+                                            + " 的归因是模组缺陷（AttributionTable），不是视野不足",
+                                    new Attribution.SingleModArtifact(
+                                            mod.mod().id(),
+                                            "Mixin 注入目标必须能从宿主成员表解析",
+                                            List.of(target.origin().path() + " " + target.origin().pointer(),
+                                                    target.targetClass() + "#" + target.member())))));
                         } else if (coverage == complete) {
                             refusals.add(Refusals.refuse(new FailureClassifier.Draft(
-                                    "MIXIN_REQUIRED_TARGET_UNRESOLVED",
+                                    CapabilityGapCodes.Code.MIXIN_REQUIRED_TARGET_UNRESOLVED.code(),
                                     mod.mod().id(),
                                     unresolved.refusal().clause(),
                                     detail + "；" + evidence.describe()
@@ -288,7 +350,7 @@ public final class MixinPreflight {
                                                     target.targetClass() + "#" + target.member())))));
                         } else {
                             refusals.add(Refusals.refuse(new FailureClassifier.Draft(
-                                    "MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT",
+                                    CapabilityGapCodes.Code.MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT.code(),
                                     mod.mod().id(),
                                     unresolved.refusal().clause(),
                                     detail + "；" + evidence.describe()

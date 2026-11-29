@@ -146,6 +146,12 @@ public final class UmIr {
     /**
      * 模组标识与模组级声明。
      *
+     * @param authors        作者名，<b>按制品原文</b>逐条保留、缺失为空列表（不编默认值）。Fabric 的
+     *                       {@code authors} 两种形态（字符串数组、{@code {name, contact}} 对象数组）都取
+     *                       {@code name}，{@code contact} 是联系方式不是名字；Forge / NeoForge 的
+     *                       {@code authors} 是一个自由文本字段，整串作为一个元素，<b>不按逗号拆</b>——
+     *                       拆开会把 {@code "Smith, John"} 这种名字改坏。谁要分行显示，谁自己拆。
+     *                       这一栏只为展示，不参与任何加载判定；顺序按制品声明原样保留（作者顺序有意义）
      * @param accessWideners 生效的访问放宽声明，按 {@code entry} 排序
      * @param ignoredKeys    模组元数据里已识别但对 v1 语义无影响的键，按字典序留痕，避免静默丢弃
      */
@@ -153,30 +159,32 @@ public final class UmIr {
             String id,
             String version,
             String name,
+            List<String> authors,
             List<Provided> provides,
             List<AccessWidener> accessWideners,
             List<String> ignoredKeys) {
         public Identity {
             requireText(id, "mod.id");
             requireText(version, "mod.version");
+            authors = List.copyOf(Objects.requireNonNull(authors, "mod.authors"));
             provides = sortedProvides(Objects.requireNonNull(provides, "mod.provides"));
             accessWideners = sortedWideners(Objects.requireNonNull(accessWideners, "mod.accessWideners"));
             ignoredKeys = sortedKeys(Objects.requireNonNull(ignoredKeys, "mod.ignoredKeys"), "mod.ignoredKeys");
         }
 
-        /** 不带别名供货声明的便捷构造：老调用点不用改，{@code provides} 记为空列表。 */
+        /** 不带别名供货声明的便捷构造：{@code authors} 与 {@code provides} 都记为空列表。 */
         public Identity(
                 String id,
                 String version,
                 String name,
                 List<AccessWidener> accessWideners,
                 List<String> ignoredKeys) {
-            this(id, version, name, List.of(), accessWideners, ignoredKeys);
+            this(id, version, name, List.of(), List.of(), accessWideners, ignoredKeys);
         }
 
-        /** 不带模组级放宽、留痕键与供货声明的便捷构造。 */
+        /** 不带模组级放宽、留痕键、供货声明与作者的便捷构造。 */
         public Identity(String id, String version, String name) {
-            this(id, version, name, List.of(), List.of(), List.of());
+            this(id, version, name, List.of(), List.of(), List.of(), List.of());
         }
     }
 

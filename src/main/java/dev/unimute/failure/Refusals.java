@@ -16,6 +16,53 @@ public final class Refusals {
     public static final String MOD_ID_DUPLICATE = "MOD_ID_DUPLICATE";
 
     /**
+     * 两个不同模组把同一个 {@code (registryId, identifier)} 声明到自己名下：**注册项级冲突**，
+     * 归 {@code MOD_CONFLICT}，拒绝并停止。
+     *
+     * <p>与 {@link #MOD_ID_DUPLICATE} 的区别是层级：那条讲「两个制品同叫一个模组」，这条讲
+     * 「两个模组抢同一个注册表里的同一个 id」。主流加载器在这两种情形上都一样会崩，替用户挑一个
+     * 只是把可预见的崩溃推迟到运行期。
+     *
+     * <p>detail 必须给出：哪个注册表、完整 id、以及两个来源制品——少任何一个来源，读日志的人查不出是谁和谁撞了。
+     */
+    public static final String REGISTRY_IDENTIFIER_DUPLICATE = "REGISTRY_IDENTIFIER_DUPLICATE";
+
+    /**
+     * 同一个制品把同一个 {@code (registryId, identifier)} 声明了两遍：不是撞车，是自己写重了，
+     * 归 {@code MOD_DEFECT}（模组的事）。
+     *
+     * <p>与 {@link #REGISTRY_IDENTIFIER_DUPLICATE} 只差「来源是否同一个制品」，但这个差别决定归因：
+     * 同一个制品重复注册在主流加载器上是模组的 bug，报成冲突会让报表把模组的错算成两个模组打架。
+     * detail 给出注册表、完整 id、以及该制品里两处声明的位置。
+     */
+    public static final String REGISTRY_IDENTIFIER_REDECLARED = "REGISTRY_IDENTIFIER_REDECLARED";
+
+    /**
+     * 我们自己生成的 trace 不自洽（放行前自检未通过）：**加载器缺陷**，不是制品的问题。
+     *
+     * <p>它此前以裸字符串出现在产出点，于是按码聚合的报表把它算成「未登记码」。
+     * 更关键的是归因：trace 的内容全由我们生成，与任何模组的声明无关——用它拒绝放行等于把
+     * 「我们记错了」判成「模组坏了」。
+     */
+    /**
+     * 有声明我们没承载（转换期或预检期）。**归我方债**：模组写了合法声明，我们没接住。
+     *
+     * <p>它此前不带码表而直接参与拒绝构造，于是归因表第一次见到它时抛「没有登记归因」——
+     * 那条抛正是机制在起作用：未登记的码不许被静默归进某个桶。登记在这里，与缺口桶一致。
+     */
+    public static final String UNMAPPED_DECLARATIONS = "UNMAPPED_DECLARATIONS";
+
+    public static final String TRACE_INVALID = "TRACE_INVALID";
+
+    /**
+     * 我们自己的注入台账把同一条声明记了两次（同声明者/同成员/同策略/同来源）。
+     *
+     * <p>归因同样是**加载器缺陷**：台账由我们写，重复是我们记重了。此前一次裁定曾把它当模组冲突改，
+     * 被驳回是对的——模组的注册项重名走 {@link #REGISTRY_IDENTIFIER_DUPLICATE}，两者不是一件事。
+     */
+    public static final String REGISTRY_DUPLICATE_ENTRY = "REGISTRY_DUPLICATE_ENTRY";
+
+    /**
      * 两份加载器元数据同时存在（{@code fabric.mod.json} 与 {@code mods.toml}/{@code neoforge.mods.toml}）：
      * 两条转换路径都会把对方的声明当成不存在，按哪一条都会丢掉另一半声明，所以不猜。
      *
@@ -56,6 +103,19 @@ public final class Refusals {
     public static final String MIXIN_SLICE_UNSUPPORTED = "MIXIN_SLICE_UNSUPPORTED";
 
     /**
+     * 模组写了 {@code @At(id = X)}，而目标方法上不存在 id 为 X 的 slice。
+     *
+     * <p><b>这是我们有意比上游严的一条</b>：上游 {@code MethodSlices.java:81-83} 返回 null、不抛，
+     * {@code InjectorTarget.java:147-160} 的原注释是 {@code // No slice exists so just wrap the method insns}
+     * ——也就是**静默退化成整方法范围**。我们不这么做：范围一旦放大，注入点会落到模组从没打算碰的地方，
+     * 那种错在运行期表现为「功能乱掉」，比一次带码拒绝贵得多。
+     *
+     * <p>所以这一条不是「上游如此我们也如此」，而是「上游如此，我们拒绝」；detail 必须写出那个 id 与
+     * 目标方法上真实存在的 slice id 清单，否则读的人无法判断是模组写错还是我们没读到。
+     */
+    public static final String AT_SLICE_ID_UNKNOWN = "AT_SLICE_ID_UNKNOWN";
+
+    /**
      * 必需依赖构成环（自依赖是长度为 1 的环）。
      *
      * <p>归 {@code MOD_DEFECT}：环是模组自己写出来的依赖形态，环上的 id 序列必须写进 detail，
@@ -78,9 +138,29 @@ public final class Refusals {
     }
 
     /** 加载器能力缺口：与具体模组无关的不变量被破坏。 */
+    /**
+     * 产一条拒绝，归因由 {@link AttributionTable} 决定——这是「同一个码只有一个答案」的落实点。
+     *
+     * <p>此前这里<b>写死</b> {@code LoaderInternal(..., true)}：既然名字叫 capabilityGap，就当它一定是我们的债。
+     * 上面那张表把「是不是缺口」和「算谁的债」拆开之后，这个假设不再成立——
+     * {@code MIXIN_TARGET_MEMBER_MALFORMED} 仍在枚举里、仍从这条路径产出，但它讲的是模组写坏了。
+     *
+     * <p>冲突档不许从这里产出：冲突必须带可重算的最小见证（{@link Attribution.ConflictWitness}），
+     * 从缺陷入口挤进去的「冲突」在报表上只是一个普通的模组缺陷。
+     *
+     * @param subject 受影响对象：模组标识、{@code 类#成员} 或加载器组件名
+     * @throws IllegalStateException 该码归因为冲突，需要走 {@link #refuse(FailureClassifier.Draft)} 带见证
+     */
     public static LoadRefusal capabilityGap(
             String component, String invariant, String clause, String code, String subject, String detail) {
-        return refuse(new FailureClassifier.Draft(
-                code, subject, clause, detail, new Attribution.LoaderInternal(component, invariant, true)));
+        return switch (AttributionTable.of(code)) {
+            case OUR_DEBT -> refuse(new FailureClassifier.Draft(
+                    code, subject, clause, detail, new Attribution.LoaderInternal(component, invariant, true)));
+            case MOD_DEFECT -> refuse(new FailureClassifier.Draft(
+                    code, subject, clause, detail,
+                    new Attribution.SingleModArtifact(subject, invariant, java.util.List.of(subject + " " + detail))));
+            case MOD_CONFLICT -> throw new IllegalStateException(
+                    "码 " + code + " 的归因是冲突：冲突必须带可重算的最小见证，不许从缺陷入口产出");
+        };
     }
 }

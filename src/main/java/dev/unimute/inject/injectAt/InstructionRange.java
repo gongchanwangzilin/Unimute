@@ -18,9 +18,11 @@ import java.util.TreeMap;
  *
  * <ol>
  *   <li>端点匹配到的指令<b>本身</b>属于区间（闭区间），缺省 {@code from=HEAD}、{@code to=TAIL}。</li>
- *   <li>端点必须收敛到<b>一条</b>指令：匹配不到是 {@link Problem#ENDPOINT_UNMATCHED}，
- *       匹配到多条又没有 {@code ordinal}/{@code FIRST}/{@code LAST}/{@code ONE} 收敛是
- *       {@link Problem#ENDPOINT_NOT_UNIQUE}。两种都不退化成全方法。</li>
+ *   <li>端点必须收敛到<b>一条</b>指令：匹配不到是 {@link Problem#ENDPOINT_UNMATCHED}。
+ *       匹配到多条时按上游 {@code Selector} 收敛：缺省（{@link ArgAt.Specifier#DEFAULT}）与
+ *       {@code FIRST} 取<b>第一条</b>，{@code LAST} 取最后一条；{@code ONE} 与 {@code ALL}
+ *       是模组明确要求「唯一/全部」，多条命中就是 {@link Problem#ENDPOINT_NOT_UNIQUE}，不猜。
+ *       取第一条这条路**必须记下选了哪条**（见 {@link Range#selection()}），否则玩家少的那段区间无从追溯。</li>
  *   <li>{@code to} 落在 {@code from} 之前是 {@link Problem#REVERSED}——Mixin 自己也会直接报错。</li>
  * </ol>
  *
@@ -256,7 +258,7 @@ final class InstructionRange {
                             || instruction.opcode() == org.objectweb.asm.Opcodes.NEW
                                     && target.descriptor().equals(instruction.key()))
                     .orElse(false);
-            case STORE, LOAD -> false;
+            case STORE, LOAD, CONSTANT -> false;
         };
     }
 

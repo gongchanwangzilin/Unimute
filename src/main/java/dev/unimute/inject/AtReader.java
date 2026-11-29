@@ -40,6 +40,15 @@ final class AtReader {
         }
         AnnotationElements at = nested.get();
         for (String name : at.names()) {
+            if ("id".equals(name)) {
+                // 上游：未知 id 静默退化成「整个方法」（MethodSlices:81-83 + InjectorTarget:147-160）。
+                // 我们不这么做：范围放大 = 静默错做，见 InjectionRejectionCode#AT_SLICE_ID_UNKNOWN。
+                sink.add(refuse(context, InjectionRejectionCode.AT_SLICE_ID_UNKNOWN,
+                        origin + " 写了 id=\"" + at.atom("id").orElse("") + "\"，这个 slice 我们没有解析；"
+                                + "上游在这里会退化成「整个方法」，我们不这么做——"
+                                + "范围被放大到整方法会让注入「看起来成功」却打错位置"));
+                continue;
+            }
             if (!AT_ELEMENTS.contains(name)) {
                 sink.add(refuse(context, InjectionRejectionCode.AT_ELEMENT_UNSUPPORTED,
                         origin + " 的元素 " + name + " 未被解释，忽略会改变注入位置"));
@@ -124,6 +133,7 @@ final class AtReader {
 
     private static InjectionRejection refuse(
             ParseContext context, InjectionRejectionCode code, String reason) {
-        return new InjectionRejection(code, context.mixinClass(), context.handlerMember(), reason);
+        return new InjectionRejection(code, context.mixinClass(), context.handlerMember(), reason,
+                context.soleTargetOrEmpty());
     }
 }

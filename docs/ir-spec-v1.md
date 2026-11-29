@@ -23,7 +23,7 @@ Java 侧的类型化模型是 `dev.unimute.ir.UmIr`，构造即校验必填字�
 | `/mixins` | array\<mixinConfig\> | 必填 | Mixin 配置；按 configId 排序后写入 |
 | `/dependencies` | array\<dependency\> | 必填 | 依赖声明；按 modId、kind 排序后写入 |
 | `/unmappedDeclarations` | array\<unmapped\> | 必填 | 已识别但无法转换的声明；非空即拒绝加载（CLS-006），因此可加载的中间表示必须是空数组 |
-| `/carriedDeclarations` | array\<unmapped\> | 选填 | 我们知道没承载、但在宽松模式下仍带着加载的那批声明。与 `/unmappedDeclarations` 判据方向相反：那个是「带着它就不许加载」，这个是「带着它加载了，判决词必须是 `REFUSED`（我方债）并在启动摘要逐条列出放弃了什么」。缺省空数组 |
+| `/carriedDeclarations` | array\<unmapped\> | 可选 | 我们知道没承载、但在宽松模式下仍带着加载的那批声明。与 `/unmappedDeclarations` 判据方向相反：那个是「带着它就不许加载」，这个是「带着它加载了，判决词必须是 `REFUSED`（我方债）并在启动摘要逐条列出放弃了什么」。缺省空数组 |
 
 ## 2. 定义字段
 
@@ -41,6 +41,7 @@ Java 侧的类型化模型是 `dev.unimute.ir.UmIr`，构造即校验必填字�
 | --- | --- | --- | --- |
 | `/identity/id` | string | 必填 | 模组标识，沿用来源加载器命名空间规则（`[a-z0-9_-]{2,64}`） |
 | `/identity/version` | string | 必填 | 模组版本字符串，原样保留，不做语义解释 |
+| `/identity/authors` | array\<string\> | 可选 | 作者串，**只承载展示信息**：Fabric 的两种形态（`["a","b"]` 与 `"a, b"`）都收成数组、整体作为一个元素，不按逗号猜着拆；Forge / NeoForge 的 `authors` 是纯文本字段， 同样原样保留。缺失即空数组，不填默认值，不参与任何兼容判定 |
 | `/identity/name` | string?（可空） | 可选 | 展示名，无行为语义 |
 | `/identity/provides` | array\<object\> | 可选 | 别名供货声明（fabric.mod.json 的 `provides`），**生效字段**：每项带 `modId`（本制品提供的模组标识，另有可选 `origin`）。依赖解析按它判 REQUIRED 是否被满足，不是台账；同一标识被两个不同制品以真名声明时由装配层判冲突并拒绝。没有 provides 的制品写空数组 |
 | `/identity/accessWideners` | array\<object\> | 可选 | 访问扩宽声明（AW），**生效字段**：每条 `declarations` 带 `modifier`（ACCESSIBLE/EXTENDABLE/MUTABLE）、`kind`（CLASS/METHOD/FIELD）与 `target`，宿主类加载器据此放宽访问 |
@@ -113,6 +114,8 @@ Java 侧的类型化模型是 `dev.unimute.ir.UmIr`，构造即校验必填字�
 | `/mixinClass/side` | enum(CLIENT, SERVER, BOTH) | 必填 | 该类生效的侧别：`client` 清单 → CLIENT、`server` 清单 → SERVER、`mixins` 清单 → BOTH，再与 `fabric.mod.json#/mixins` 对象形式的 `environment` 求交；没有单侧声明时为 BOTH。只约束这一类，不改变模组级 `/side` |
 | `/mixinClass/injectionTargets` | array\<injectionTarget\> | 必填 | 按 targetClass、member、strategy 排序 |
 | `/mixinClass/optional` | boolean | 可选 | `@Pseudo` 声明的可选目标：目标类缺失时允许跳过 |
+| `/mixinClass/finalMembers` | array\<string\> | 可选 | `@Final` 标注的目标成员（name+descriptor，与 `shadowMembers` 同一种写法），按固定排序键排序。只承载声明；**它是成员级事实，不是类级**——把它当类级会让整类被抬到最高优先级，抢占顺序与上游相反而且一声不响。写在类上的 `@Final` 带码拒绝（`mixin-final-without-member`），不退化成类级声明 |
+| `/mixinClass/priority` | int, ≥0 | 可选 | `@Mixin(priority)` 的声明值。**只承载声明，不折算默认值**：没声明就是空，默认 1000 属运行期语义（类级 > 配置 `mixinPriority` > 1000，由消费方一处实现）。写成带默认值的必填会让「模组声明 1000」与「我们没读到」在数据上分不开；负值属非法声明，转换期拒绝 |
 | `/mixinClass/shadowMembers` | array\<string\> | 可选 | `@Shadow` 声明的成员（name+descriptor），只承载声明；运行期语义属注入层 |
 | `/mixinClass/origin` | origin | 必填 | 溯源，指向该 Mixin 在配置文件中的声明 |
 
@@ -124,7 +127,9 @@ Java 侧的类型化模型是 `dev.unimute.ir.UmIr`，构造即校验必填字�
 | `/mixinConfig/configEntry` | string | 必填 | 配置文件在制品内的条目路径 |
 | `/mixinConfig/packageName` | string | 必填 | Mixin 包名 |
 | `/mixinConfig/required` | boolean | 必填 | 配置自身的 required 声明（缺省 true；优先级：config.required > injectors.defaultRequire > true）。false 表示目标缺失时允许跳过 |
-| `/mixinConfig/requiredCount` | integer | 选填 | 每条注入至少匹配多少处（`injectors.defaultRequire` 的计数形态，缺省 1）。布尔只说「缺了要不要跳过」，计数说「匹配数够不够」；0 = 不做计数要求（任何匹配数含零都合格，永不因匹配数失败）；1（含缺省）= 至少一处；>1 = 至少 N 处，强制点上线前以 `MIXIN_REQUIRE_COUNT_UNSUPPORTED` 拒绝；负数在解析注解时折成实际值、不许进中间表示。与 `required` 的分工：那个管「目标类不在就跳过配置」（缺席），这个管「目标类在但一处都没匹配算不算失败」（零匹配） |
+| `/mixinConfig/requiredCount` | integer | 可选 | 每条注入至少匹配多少处（`injectors.defaultRequire` 的计数形态，缺省 1）。布尔只说「缺了要不要跳过」，计数说「匹配数够不够」；0 = 不做计数要求（任何匹配数含零都合格，永不因匹配数失败）；1（含缺省）= 至少一处；>1 = 至少 N 处，强制点上线前以 `MIXIN_REQUIRE_COUNT_UNSUPPORTED` 拒绝；负数在解析注解时折成实际值、不许进中间表示。与 `required` 的分工：那个管「目标类不在就跳过配置」（缺席），这个管「目标类在但一处都没匹配算不算失败」（零匹配） |
+| `/mixinConfig/priority` | integer | 可选 | Mixin 配置优先级（上游 `mixinPriority` 的两种写法之一，缺省 1000）。它决定多个 mixin 打同一个类时的先后；缺省不写时按 1000 解释，负数在构造器里拒绝。上游合法值域含 0（最低），所以「0」不许被当成「没写」。 |
+| `/mixinConfig/mixinPriority` | integer | 可选 | 与 `priority` 同义的别名（上游配置键的两种写法）。两者同时出现时以 `priority` 为准。 |
 | `/mixinConfig/ignoredKeys` | array\<string\> | 可选 | 已识别但对 v1 语义无影响的配置键，按字典序留痕 |
 | `/mixinConfig/mixins` | array\<mixinClass\> | 必填 | 该配置下的 Mixin 类，按类名排序 |
 | `/mixinConfig/origin` | origin | 必填 | 溯源，指向 `fabric.mod.json#/mixins/<i>` |

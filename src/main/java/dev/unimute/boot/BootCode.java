@@ -65,6 +65,15 @@ public enum BootCode {
     /** 指定了映射文件（{@code -Dunimute.mappings}）但那个文件读不到。 */
     MAPPINGS_UNREADABLE,
 
+    /**
+     * 接缝打不开某个库 jar：{@code HostLauncher.launch} 声明的那条 {@code IOException} 由这一层折成这个码
+     * （宿主那一栏的 javadoc 也点名由调用方按它处理）。
+     */
+    LIBRARY_JAR_UNUSABLE,
+
+    /** 游戏目录下的 {@code mods} 存在但列不出来：拿不到模组清单就不能假装「零模组」。 */
+    MODS_DIRECTORY_UNREADABLE,
+
     /** 命令行用法错误：缺选项、不认识的选项、不认识的子命令。 */
     USAGE;
 

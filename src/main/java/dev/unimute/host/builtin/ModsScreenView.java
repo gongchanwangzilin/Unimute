@@ -1,0 +1,40 @@
+package dev.unimute.host.builtin;
+
+import net.minecraft.class_2561;
+import net.minecraft.class_332;
+import net.minecraft.class_437;
+
+/**
+ * 模组屏的屏幕类本体：**预编译进宿主 jar**，点击时只做 {@code new}，运行期零 ASM 依赖。
+ *
+ * <p>为什么不再运行时生成：生成要 {@code org.objectweb.asm.ClassWriter}，而点击发生在渲染线程——
+ * 那里任何一个 {@code NoClassDefFoundError} 都是直接杀客户端。真实事故：
+ * {@code mouseClicked event handler → NoClassDefFoundError: org/objectweb/asm/ClassWriter →
+ * ModsScreen.bytes}。渲染线程不许有「缺一个类就崩」的路径，所以生成整条退役。
+ *
+ * <p>这里只做三行转发；「画什么」全在 {@link ModsScreen} 里（普通 Java + 反射）。之所以要一层真实子类，
+ * 是因为原版屏幕的 {@code init}/{@code render}/{@code close} 是实例方法，而我们的绘制代码不能反过来
+ * 依赖原版类型出现在自己的常量池里——那正是过去要现生成字节的原因。
+ */
+public final class ModsScreenView extends class_437 {
+
+    public ModsScreenView(class_2561 title) {
+        super(title);
+    }
+
+    @Override
+    protected void method_25426() {
+        ModsScreen.initScreen(this);
+    }
+
+    @Override
+    public void method_25394(class_332 graphics, int mouseX, int mouseY, float delta) {
+        super.method_25394(graphics, mouseX, mouseY, delta);
+        ModsScreen.render(this, graphics);
+    }
+
+    @Override
+    public void method_25419() {
+        ModsScreen.close(this);
+    }
+}

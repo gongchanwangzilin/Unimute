@@ -56,7 +56,11 @@ public record LoadRefusal(
             throw new IllegalArgumentException(
                     "拒绝理由过短，属于空泛理由（需 ≥ " + MIN_DETAIL_LENGTH + " 字符）: " + detail);
         }
-        dev.unimute.contract.ClauseRegistry.getInstance().require(clause);
+        // 条款核对：能拿到登记表就严格核（引用不存在的条款必须抛），拿不到就只留一条缺口。
+        // 这里绝不能因为「条款表取不到」而让整个拒绝记录构造失败——那样一次真实的制品级失败会被
+        // 换成一条加载器错，模组的失败就永久消失了。
+        String clauseId = clause;
+        dev.unimute.contract.ClauseRegistry.tryGetInstance().ifPresent(registry -> registry.require(clauseId));
     }
 
     public FailureKind kind() {

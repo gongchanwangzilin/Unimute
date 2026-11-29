@@ -1,0 +1,187 @@
+package dev.unimute.boot.ui;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * 启动界面「模组」那一格的数据：读 {@code <gameDir>/unimute-report.json}，<b>报告里写什么就显示什么</b>。
+ *
+ * <p>三条不许越界，对应三个真实后果：
+ * <ol>
+ *   <li><b>不在启动侧推导状态</b>：按文件名猜、按有没有 mixin 猜，都会在报告与界面之间造出两份结论；
+ *       报告里没有的模组也不补一行——那是替它编一个结论。</li>
+ *   <li><b>算不出来就写未知</b>：缺状态字段、状态名不认识，一律「未知」，绝不当成「已加载」——
+ *       「没观察到」与「生效了」是两件事，混一次玩家就会以为一切正常。</li>
+ *   <li><b>读不到就是「报告不可用」</b>，不是空列表：空列表会被读成「没有模组」，那是另一个谎。</li>
+ * </ol>
+ *
+ * <p>数据形状取自 {@code failure/LoadReport#toJson()}（L1 定义）：根上有 {@code artifacts}，每件给
+ * {@code name}/{@code loader}/{@code verdict}，明细在 {@code details}（{@code kind}/{@code subject}/
+ * {@code status}/{@code code}/{@code detail}）。这里只读特征，不 import 那一层的类型——
+ * 依赖方向不倒挂，读到不认识的形态就如实说读不懂。
+ */
+final class SplashMods {
+
+    /** 报告文件名：写方在 L5，读方（splash 与游戏内 Mods 屏）都读这一份。 */
+    static final String REPORT_FILE = "unimute-report.json";
+
+    /** 界面上显示的那一行的结论。 */
+    enum State {
+        /** 声明的全部生效、零缺口。 */
+        LOADED("已加载"),
+        /** 生效了一部分：**带上「继续加载」**，与整件被拒区分开。 */
+        PARTIAL("已加载 · 部分生效"),
+        /** 整件被拒（含缺口件——缺口按项目口径记拒绝，但缺什么要列出来）。 */
+        REFUSED("已拒绝"),
+        /** 算不出来。绝不显示成已加载。 */
+        UNKNOWN("未知");
+
+        private final String zhLabel;
+
+        State(String zhLabel) {
+            this.zhLabel = zhLabel;
+        }
+
+        String zhLabel() {
+            return zhLabel;
+        }
+
+        String enLabel() {
+            return switch (this) {
+                case LOADED -> "loaded";
+                case PARTIAL -> "loaded (partial)";
+                case REFUSED -> "refused";
+                case UNKNOWN -> "unknown";
+            };
+        }
+    }
+
+    /** 一件模组在界面上的样子。 */
+    record Mod(String id, String loader, State state, String code, List<String> gaps) {
+
+        /** 一行：id [加载器] 结论 · 码 · 缺什么。 */
+        String line(java.util.function.Function<State, String> stateLabels) {
+            StringBuilder text = new StringBuilder(id);
+            if (!loader.isEmpty()) {
+                text.append(" [").append(loader).append(']');
+            }
+            text.append(' ').append(stateLabels.apply(state));
+            if (code != null && !code.isEmpty()) {
+                text.append(" · ").append(code);
+            }
+            if (!gaps.isEmpty()) {
+                text.append(" · 缺 ").append(String.join("、", gaps));
+            }
+            return text.toString();
+        }
+    }
+
+    /** 读到的整体：要么一份清单，要么一个「为什么不可用」。 */
+    record Snapshot(List<Mod> mods, String unavailableReason) {
+
+        boolean available() {
+            return unavailableReason.isEmpty();
+        }
+
+        int count(State state) {
+            return (int) mods.stream().filter(mod -> mod.state() == state).count();
+        }
+    }
+
+    private SplashMods() {}
+
+    /** 读报告：不存在、读不出、形状不认识、一条模组都没有，都回「不可用」并写明为什么。 */
+    static Snapshot read(Path gameDirectory) {
+        Path report = gameDirectory.resolve(REPORT_FILE);
+        if (!Files.isRegularFile(report)) {
+            return unavailable("没有找到 " + REPORT_FILE);
+        }
+        try {
+            var root = new com.fasterxml.jackson.databind.ObjectMapper().readTree(report.toFile());
+            var artifacts = root.path("artifacts");
+            if (!artifacts.isArray() || artifacts.isEmpty()) {
+                return unavailable("报告里没有模组条目");
+            }
+            List<Mod> mods = new ArrayList<>();
+            for (var artifact : artifacts) {
+                mods.add(new Mod(
+                        artifact.path("name").asText("(未命名制品)"),
+                        artifact.path("loader").asText(""),
+                        stateOf(artifact.path("verdict").asText("")),
+                        firstCode(artifact.path("details")),
+                        gapsOf(artifact.path("details"))));
+            }
+            return new Snapshot(List.copyOf(mods), "");
+        } catch (IOException | RuntimeException unreadable) {
+            return reportDefect("报告读不出来: " + unreadable.getMessage());
+        }
+    }
+
+    static Snapshot unavailable(String reason) {
+        return reportDefect(reason);
+    }
+
+    /**
+     * 「这一格拿不到」的唯一出口：报告读不出来是一个需要被看见的缺陷，不是可以顺手兜底的小事。
+     *
+     * <p>方法名是仓库的拒绝汇名之一——闸门（SC002）只认「抛出」或「走拒绝汇」，目的就是不让
+     * 一个 catch 悄悄返回一个看起来正常的值。
+     */
+    private static Snapshot reportDefect(String reason) {
+        return new Snapshot(List.of(), reason);
+    }
+
+    /** 报告里的结论名 → 界面状态。不认识的名字是「未知」，不是「已加载」。 */
+    private static State stateOf(String verdict) {
+        return switch (verdict) {
+            case "FULLY_EFFECTIVE" -> State.LOADED;
+            case "PARTIALLY_EFFECTIVE" -> State.PARTIAL;
+            case "REFUSED" -> State.REFUSED;
+            default -> State.UNKNOWN;
+        };
+    }
+
+    /** 第一条带码的明细：界面上只放一个码，其余在报告里。 */
+    private static String firstCode(com.fasterxml.jackson.databind.JsonNode details) {
+        for (var detail : details) {
+            String code = detail.path("code").asText("");
+            if (!code.isEmpty()) {
+                return code;
+            }
+        }
+        return "";
+    }
+
+    /** 缺口与拒绝项：界面写「缺 X」，玩家才知道少了什么功能。 */
+    private static List<String> gapsOf(com.fasterxml.jackson.databind.JsonNode details) {
+        List<String> gaps = new ArrayList<>();
+        for (var detail : details) {
+            String status = detail.path("status").asText("");
+            String kind = detail.path("kind").asText("");
+            if (!status.equals("GAP") && !status.equals("REFUSED")
+                    && !status.equals("NOT_REGISTERED") && !status.equals("NOT_DISPATCHED")) {
+                continue;
+            }
+            String subject = detail.path("subject").asText("");
+            String code = detail.path("code").asText("");
+            String label = subject.isEmpty() ? code : (code.isEmpty() ? subject : subject + "(" + code + ")");
+            if (!label.isEmpty()) {
+                gaps.add(label);
+            }
+            if (gaps.size() == 3) {
+                gaps.add("…");
+                break;
+            }
+        }
+        return List.copyOf(gaps);
+    }
+
+    /** 清单里有没有这一件（用例与界面判「报告里有没有它」共用）。 */
+    static Optional<Mod> find(Snapshot snapshot, String id) {
+        return snapshot.mods().stream().filter(mod -> mod.id().equals(id)).findFirst();
+    }
+}

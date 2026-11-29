@@ -1,19 +1,26 @@
 package dev.unimute.host;
 
+import dev.unimute.failure.HostCodes;
 import dev.unimute.failure.FailureKind;
 import dev.unimute.failure.LoadRefusal;
+import dev.unimute.failure.LoadReport;
 import dev.unimute.host.builtin.BootstrapHook;
+import dev.unimute.inject.InjectionEngine;
 import dev.unimute.ir.UmIr;
 import dev.unimute.preflight.host.JarInjectionTargetRegistry;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * 启动接缝：把**我们自己的类加载器**架在游戏主类前面，整条游戏生命周期都在它的 TCCL 里跑。
@@ -45,6 +52,7 @@ import java.util.function.Consumer;
  * <pre>
  *   建加载器 → 登记本次加载的入口点（台账 entrypoints deferred pending=N）→ 调 Main
  *   → 游戏自己走到 Bootstrap.bootStrap() 的 RETURN → 点火（台账 entrypoints ran=N）→ 核对 pending==ran
+ *   → 落报告 {@code <gameDir>/unimute-report.json}（写不出只记账，不改变这次的判决）
  * </pre>
  *
  * <p>核对不是日志：两个数不相等就以 {@value #ENTRYPOINT_PENDING_MISMATCH} 拒绝，绝不带着「一半入口点没跑」
@@ -54,6 +62,14 @@ public final class HostLauncher {
 
     /** 宿主类加载器建不起来：类表、注入变换或加载器构造本身失败。 */
     public static final String HOST_LOADER_UNRESOLVED = "HOST_LOADER_UNRESOLVED";
+    /**
+     * 本次启动没有提供映射表：无法把 intermediary 名解析成官方名，游戏类改不出来。
+     *
+     * <p>为什么单独立一个码：裸 {@code NullPointerException} 在「三项同看」的判据里与「我们崩了」分不开
+     * （退出码一样、都没有判决行），而这条其实是「我们知道缺什么」。归 {@code LOADER_DEFECT}：
+     * 映射表由启动方提供，模组没参与这一步。
+     */
+    public static final String MAPPINGS_ABSENT = "MAPPINGS_ABSENT";
     /**
      * 登记了 N 个入口点、只执行了 M 个（N≠M）：接缝自己掉了执行，证据写清两个数与差在哪几条。
      *
@@ -123,8 +139,48 @@ public final class HostLauncher {
             List<Path> libraries,
             List<Path> modJars)
             throws LaunchRefused, IOException {
+        launch(gameArgs, hostJar, mappings, libraries, modJars, System.out::println);
+    }
+
+    /**
+     * 接缝本体，报告落点由调用方给：生产是 {@code System.out}，夹具收进列表。
+     *
+     * <p>为什么把落点做成参数而不是写死 {@code System.out}：{@code launch} 在夹具里没法跑到起游戏那一步
+     * （那需要一份真实的客户端 jar），但「摘要里有没有那几行」必须能在不起游戏的情况下验。这与
+     * {@link #seamedRun} 的包内可见同一个理由：验的是事实，不是推断。
+     */
+    static void launch(
+            List<String> gameArgs,
+            Path hostJar,
+            Path mappings,
+            List<Path> libraries,
+            List<Path> modJars,
+            Consumer<String> out)
+            throws LaunchRefused, IOException {
+        // 报告来源在**装配之前**登记：任何一条拒绝路径都要能报告。放在注入与绑定之后是错的——
+        // 第二次真启动就死在「报告来源没有登记」，那条拒绝把一次走到注入的启动判成了加载器缺陷。
+        LoadReportHandle.reset();
+        ReportSource reportSource = new ReportSource(modJars);
+        LoadReportHandle.publish(reportSource);
+        // 先判映射表在不在，再去读它：缺失时给出带码的拒绝，而不是让下一条语句抛裸 NPE。
+        if (mappings == null) {
+            throw new LaunchRefused(MAPPINGS_ABSENT,
+                    "本次启动没有提供映射表（mappings=null）：无法把 intermediary 名解析成官方名，"
+                            + "游戏类无法改写，于是在这里拒绝而不是带着未改写的字节继续",
+                    null);
+        }
         IntermediaryNames names = IntermediaryNames.load(mappings, hostJar);
-        Map<String, byte[]> hostClasses = RemappedGameClasses.prepare(HostClassLoader.readClasses(hostJar), names).allBytes();
+        Map<String, byte[]> hostClasses = RemappedGameClasses.prepare(HostClassLoader.readClasses(hostJar), names, libraries)
+                .allBytes();
+        // 这一行现在读的是**我们自己的解析器**对同一张映射表的看法，不是重写的依据：字节由 tiny-remapper
+        // 整份重写（GameClassRemap），歧义在我们这边保留原名、在上游那边由它自己裁决。留这行是因为
+        // 它是唯一能把「映射表本身对这类成员有多个答案」与上游的安静结果对上号的证据；
+        // 双份名字一旦在运行期变成 AbstractMethodError，这里就是第一现场。
+        List<String> ambiguities = names.ambiguities();
+        out.accept("intermediary ambiguities=" + ambiguities.size());
+        for (String ambiguity : ambiguities) {
+            out.accept("intermediary ambiguous " + ambiguity);
+        }
         // 注入的类表 = 宿主字节 + 库字节：帧计算要解析父链，而 netty、brigadier、datafixerupper
         // 这些父类只在库里。少了它们，注入会以 FRAME_HIERARCHY_UNRESOLVED 收场——那是我们的类表不全。
         Map<String, byte[]> classTable = new LinkedHashMap<>(hostClasses);
@@ -133,10 +189,21 @@ public final class HostLauncher {
                 classTable.putIfAbsent(entry.getKey(), entry.getValue());
             }
         }
-        JarInjectionTargetRegistry index =
-                JarInjectionTargetRegistry.fromClassesDirectory(LoaderMain.rewrittenHostClasses(hostJar, mappings));
+        // 索引与注入用同一份视野：客户端 jar + 版本 json 声明的全部库。库不进索引时，继承链会在
+        // netty / brigadier 这类父类型上断掉，注入目标被判成「继承推断不支持」——我们自己类表不全，
+        // 报出来却像模组的问题。这一行同时打出 coverage / libs / source / provenance，供归因时读。
+        List<String> indexLines = new ArrayList<>();
+        JarInjectionTargetRegistry index = LoaderMain.intermediaryIndex(
+                hostJar, mappings, libraries, line -> {
+                    indexLines.add(line);
+                    out.accept(line);
+                });
         LoaderPipeline.Verdict verdict = new LoaderPipeline().load(modJars, index);
         if (verdict instanceof LoaderPipeline.Verdict.Refused refused) {
+            // 拒绝也要落一份报表：被拒的制品不出现在 artifacts[] 里，就等于把拒绝藏起来——
+            // REFUSED 严格等于「没进运行期」，正是 L6 的 Mods 屏最该显示的一行。
+            reportSource.refused(refused.refusals(), refused.converted());
+            writeReport(gameArgs, reportSource.get(), Set.of(), out, LoadReportWriter.Phase.LOADED);
             throw new LaunchRefused(
                     refused.refusals().isEmpty() ? HOST_LOADER_UNRESOLVED : refused.refusals().get(0).code(),
                     refused.refusals().isEmpty() ? "预检拒绝但没有给出拒绝记录" : refused.refusals().get(0).detail(),
@@ -150,7 +217,8 @@ public final class HostLauncher {
             jarsByFileName.put(modJar.getFileName().toString(), modJar);
         }
         InjectionWiring.Applied injection = InjectionWiring.apply(planned.mods(), jarsByFileName, classTable);
-        reportInjection(injection, classTable.size(), hostClasses.size(), libraries.size(), System.out::println);
+        HostClassLoader.reportNamespaceOwnership(out);
+        reportInjection(injection, classTable.size(), hostClasses.size(), libraries.size(), out);
 
         HostClassLoader loader;
         try {
@@ -163,8 +231,8 @@ public final class HostLauncher {
         Thread.currentThread().setContextClassLoader(loader);
         HostLoaderHandle.set(loader);
         try {
-            ForgeCompat.install(loader);
-            FabricCompat.install(loader);
+            ForgeCompat.install();
+            FabricCompat.install();
         } catch (RuntimeException | LinkageError unusable) {
             throw new LaunchRefused(HOST_LOADER_UNRESOLVED, "兼容垫片装不进宿主加载器: " + unusable, unusable);
         }
@@ -174,6 +242,8 @@ public final class HostLauncher {
         String intermediaryName = names.mapClass(GAME_MAIN);
         try {
             mainClass = Class.forName(intermediaryName.replace('/', '.'), false, loader);
+        } catch (WrittenBytecodeVerification.WrittenBytecodeInvalid invalid) {
+            throw new LaunchRefused(invalid.code(), invalid.detail(), invalid);
         } catch (ClassNotFoundException | LinkageError absent) {
             throw new LaunchRefused(GAME_MAIN_ABSENT,
                     GAME_MAIN + " → " + intermediaryName + " 在宿主加载器里不存在: " + absent, absent);
@@ -189,20 +259,282 @@ public final class HostLauncher {
         // 登记与点火之间的顺序由 seamedRun 一处写死，launch 不自己排第二遍。
         Map<String, ModClassLoader> modLoaders;
         try {
-            modLoaders = HostRunner.openModLoaders(planned.mods(), jarsByFileName, loader);
+            modLoaders = HostRunner.openModLoaders(planned.mods(), jarsByFileName, loader, planned.classSet());
         } catch (IOException | RuntimeException | LinkageError unusable) {
             throw new LaunchRefused(HOST_LOADER_UNRESOLVED, "模组类加载器建不起来: " + unusable, unusable);
         }
-        EntrypointInvoker invoker = new EntrypointInvoker(ForgeEntrypointArguments.combined(
-                NeoForgeEntrypointArguments.declared(), ForgeEntrypointArguments.on(loader)));
-        seamedRun(
-                planned.mods(),
-                modLoaders,
-                invoker,
-                injection.bootstrapHook(),
-                () -> ensureBootstrappedBeforeMain(loader, injection.bootstrapHook()),
-                () -> invokeMain(main, gameArgs),
-                System.out::println);
+        EntrypointArgumentProvider arguments = ForgeEntrypointArguments.combined(
+                NeoForgeEntrypointArguments.declared(), ForgeEntrypointArguments.on(loader));
+        EntrypointInvoker invoker = new EntrypointInvoker(arguments);
+        // 扫描一次，两处共用：摘要行与加载期绑定读的是同一份 declarations（`sites` 是同一个 Scan 对象），
+        // 不另算一份，否则「行上的数」与「绑定用的数」会各说各话。
+        Map<String, HostRunner.ModDeclarations> declarations;
+        HostRunner.GameBinding binding;
+        try {
+            declarations = HostRunner.declarationsOf(planned.mods(), jarsByFileName);
+            binding = HostRunner.bindInGame(planned.mods(), declarations, modLoaders, jarsByFileName,
+                    LoadReportWriter.gameDirOf(gameArgs).orElse(null), arguments, planned.classSet());
+        } catch (IOException | RuntimeException | LinkageError unusable) {
+            throw new LaunchRefused(HOST_LOADER_UNRESOLVED, "游戏内加载期绑定建不起来: " + unusable, unusable);
+        }
+        // 事实到这里就齐了（注入台账 + 适配面缺口），**必须在第一次要报告之前**交给已登记好的来源：
+        // 标题屏要读的数字与落盘写的是同一个对象，两边各算一遍就是「界面说 0 项、文件里 3 条」的土壤。
+        // 适配面的缺口（认不出的注册/订阅/钩子形态）与注入面的缺口进同一份报告：
+        // 「缺口是债」这条要求只认一个地方能查到全部债，分两个来源就没人能数清。
+        List<HostRunner.Gap> adapterGaps = binding.gaps();
+        reportSource.facts(
+                planned.mods(), injection.ledger(), PendingEntrypoints.executedByModSnapshot(),
+                combine(injection.gaps(), adapterGaps));
+        // 落地挂在这里而不是 launch 末尾：入口点刚跑完、引导已过，正是延迟项能落进原版注册表的那一格。
+        java.util.concurrent.atomic.AtomicReference<RegistryBridge.Summary> registry =
+                new java.util.concurrent.atomic.AtomicReference<>(binding.survey());
+        // 报告对象先取出来（此时已求值并缓存）：落地那一步要再落一份，而它发生在注入钩子内部，
+        // 那里抛受检异常等于把玩家的初始化打断。
+        LoadReport armedReport = resolvedReport();
+        Set<String> armedModIds = Set.copyOf(planned.modIds());
+        RegistryBridge.armAfterEntrypoints(() -> {
+            RegistryBridge.Summary landed = HostRunner.landNow(binding, loader, out);
+            registry.set(landed);
+            // 落地之后再落一份 phase=loaded：落地之前的快照必然 registered=0，
+            // 没有这一份，「落地到底发生没发生」在文件里与日志里都没有证据。
+            writeReport(gameArgs, armedReport, armedModIds, out, LoadReportWriter.Phase.LOADED, landed);
+        });
+        RegistryBridge.Summary survey = announceRegistrySurvey(binding, out);
+        GameCrashReport.Context crashContext = new GameCrashReport.Context(
+                String.join(",", planned.modIds()),
+                indexLines.isEmpty() ? "host-index UNKNOWN（索引自述行没取到）" : String.join(" | ", indexLines),
+                survey.line(),
+                reportPathOf(gameArgs));
+        // 加载阶段到此结束（注入、扫描、入口点都已登记），主循环还没开始：**就在这里落第一份报告**。
+        // 放在 seamedRun 之后等于把报告挂在「玩家正常退出」上——关窗口、强杀、崩在中途都会让它永远不存在，
+        // 而报告正是「缺口是债、必须看得见」那条要求的载体。此刻落地数可能还是 0，那是实情，不是缺省值。
+        java.util.concurrent.atomic.AtomicBoolean exited = new java.util.concurrent.atomic.AtomicBoolean();
+        writeReport(
+                gameArgs, resolvedReport(), Set.copyOf(planned.modIds()), out, LoadReportWriter.Phase.LOADED, survey);
+        installShutdownWrite(gameArgs, Set.copyOf(planned.modIds()), out, exited);
+        PendingEntrypoints entrypoints;
+        try {
+            entrypoints = seamedRun(
+                    planned.mods(),
+                    modLoaders,
+                    invoker,
+                    injection.bootstrapHook(),
+                    () -> ensureBootstrappedBeforeMain(loader, injection.bootstrapHook(), out),
+                    () -> invokeMain(main, gameArgs, crashContext, out),
+                    out);
+        } catch (WrittenBytecodeVerification.WrittenBytecodeInvalid invalid) {
+            // 兜底引导那一段会懒加载游戏类：撞上我们写坏的字节一样按写回失败拒绝。
+            throw new LaunchRefused(invalid.code(), invalid.detail(), invalid);
+        }
+            // 接缝跑完（pending==ran 已核对）再刷新一次：这一份把入口点执行计数补上。
+            // 第一份（phase=loaded）已经在 Main 之前落过了，所以玩家中途被杀也有报告可读。
+        writeReport(
+                gameArgs, resolvedReport(), Set.copyOf(planned.modIds()), out, LoadReportWriter.Phase.EXITED,
+                registry.get());
+        exited.set(true);
+    }
+
+    /**
+     * 记下「第二份已经写过」，并注册进程结束钩子。
+     *
+     * <p>钩子只做一件事：**把内存里已经有的那个对象再写一次**（{@code phase=shutdown}）。
+     * 它不许求值、不许加载类、不许碰网络——钩子里抛出去等于什么都没有，而这份文件正是
+     * 「玩家强杀进程」时唯一的证据。
+     */
+    private static void installShutdownWrite(
+            List<String> gameArgs, Set<String> delivered, Consumer<String> out,
+            java.util.concurrent.atomic.AtomicBoolean exited) {
+        Runtime.getRuntime().addShutdownHook(
+                new Thread(() -> writeOnShutdown(gameArgs, delivered, out, exited), "unimute-report-shutdown"));
+    }
+
+    /**
+     * 钩子体：第二份还没写就把内存里那份再落一次（{@code phase=shutdown}）。
+     *
+     * <p>单独成一个方法是为了能在不起真进程的情况下验它——「钩子里到底做了什么」只有能直接调到，
+     * 才有判据可写。
+     */
+    static void writeOnShutdown(
+            List<String> gameArgs, Set<String> delivered, Consumer<String> out,
+            java.util.concurrent.atomic.AtomicBoolean exited) {
+        if (exited.get()) {
+            return;
+        }
+        LoadReportHandle.current().ifPresent(report ->
+                writeReport(gameArgs, report, delivered, out, LoadReportWriter.Phase.SHUTDOWN));
+    }
+
+    /**
+     * 加载阶段的注册扫描自述：扫一遍制品字节，把七项摘要行打出来并记住（崩溃页与界面读同一行）。
+     *
+     * <p>此刻还没有任何一条注册真的落地——{@code registered=0} 是实情：落地要等引导跑过、
+     * 延迟项在入口点里登记之后（{@code landing=pending}）。**空着不打那一行才是失败**：那一行是
+     * 「我们看见了什么」的唯一证据。
+     *
+     * <p>印的就是绑定那一次算出来的对象，不重新折一遍；记住的也是它，于是崩溃页、落盘、界面读到的
+     * 与这一行是同一个 {@link RegistryBridge.Summary}。
+     */
+    private static RegistryBridge.Summary announceRegistrySurvey(HostRunner.GameBinding binding, Consumer<String> out) {
+        RegistryBridge.Summary survey = binding.survey();
+        RegistryBridge.remember(survey);
+        out.accept(survey.line());
+        for (RegistryBridge.Landed landed : survey.landed()) {
+            out.accept(landed.line());
+        }
+        return survey;
+    }
+
+    /** 两份缺口合成一份，按模组与码排序：报告里同一件事只出现一次。 */
+    private static List<HostRunner.Gap> combine(List<HostRunner.Gap> injected, List<HostRunner.Gap> adapter) {
+        List<HostRunner.Gap> all = new ArrayList<>(injected);
+        all.addAll(adapter);
+        all.sort(java.util.Comparator.comparing(HostRunner.Gap::modId)
+                .thenComparing(HostRunner.Gap::code)
+                .thenComparing(HostRunner.Gap::declaration));
+        return List.copyOf(all);
+    }
+
+    /**
+     * 装配期事实的持有器：**来源先登记、事实随后填进来**。
+     *
+     * <p>为什么需要它：「界面与落盘不能各算一份」这条判据要求报告只有一个来源，但登记发生在装配之后时，
+     * 装配期的任何一条拒绝都会让「报告来源没有登记」把这次启动判成 {@code HOST_LOADER_UNRESOLVED}——
+     * <b>拒绝路径本身成了新的崩溃点</b>。持有器把「已登记」与「已填满」拆开：登记永远成功，
+     * 填不满时报告照实说「本次没有装配出任何制品」，那就是此刻的事实。
+     */
+    private static final class ReportSource implements Supplier<LoadReport> {
+
+        private final List<Path> modJars;
+        private volatile LoadReport fixed;
+        private volatile boolean filled;
+        private volatile List<UmIr.Mod> mods = List.of();
+        private volatile List<InjectionEngine.LedgerEntry> ledger = List.of();
+        private volatile Map<String, List<String>> executed = Map.of();
+        private volatile List<HostRunner.Gap> gaps = List.of();
+
+        ReportSource(List<Path> modJars) {
+            this.modJars = List.copyOf(modJars);
+        }
+
+        /** 装配被拒：这份报告固定成拒绝形态，之后不再被事实覆盖。 */
+        void refused(List<LoadRefusal> refusals, List<UmIr.Mod> converted) {
+            this.fixed = LoadReportWriter.refused(refusals, converted, modJars);
+        }
+
+        /** 装配完成：把事实交进来。 */
+        void facts(
+                List<UmIr.Mod> mods,
+                List<InjectionEngine.LedgerEntry> ledger,
+                Map<String, List<String>> executed,
+                List<HostRunner.Gap> gaps) {
+            this.mods = List.copyOf(mods);
+            this.ledger = List.copyOf(ledger);
+            this.executed = Map.copyOf(executed);
+            this.gaps = List.copyOf(gaps);
+            this.filled = true;
+        }
+
+        @Override
+        public LoadReport get() {
+            LoadReport settled = fixed;
+            if (settled != null) {
+                return settled;
+            }
+            if (!filled) {
+                // 还没走到装配完成：零制品是事实，不是缺省值——报告里一件制品都没有，正是因为一件都没装配出来。
+                return LoadReportWriter.refused(List.of(), List.of(), modJars);
+            }
+            return LoadReportWriter.delivered(mods, ledger, executed, gaps);
+        }
+    }
+
+    /** 落盘要的那份对象：来源没登记就带码拒绝，绝不在这里另算一份。 */
+    private static LoadReport resolvedReport() throws LaunchRefused {
+        return LoadReportHandle.current()
+                .orElseThrow(() -> new LaunchRefused(
+                        HOST_LOADER_UNRESOLVED, "报告来源没有登记，界面与落盘不能各算一份", null));
+    }
+
+    /**
+     * 把崩溃导到游戏内崩溃页；接不上就落一条带码的拒绝记录。
+     *
+     * <p>「哪一种失败形态会走到这里」：主类 {@code main} 抛出、且原版 {@code Minecraft} 实例已经存在
+     * （窗口已在玩家屏幕上）——也就是玩家看得见游戏、随后崩掉的那一类。窗口期（实例还没建）不走这条。
+     */
+    private static void showGameCrashPage(
+            ClassLoader loader, Throwable cause, GameCrashReport.Context crashContext, Consumer<String> out) {
+        try {
+            GameCrashReport.present(loader, cause, GAME_MAIN_THREW, crashContext);
+        } catch (GameCrashReport.Unavailable broken) {
+            HostFailure refusal = HostFailure.refuseLoaderGap(
+                    "game-crash-page",
+                    HostCodes.CRASH_PAGE_UNAVAILABLE,
+                    "CLS-002",
+                    GAME_MAIN_THREW,
+                    "游戏窗口已存在，但没能把异常导到原版崩溃页：" + broken.getMessage());
+            out.accept(refusal.code() + ": " + refusal.detail() + "；首帧 " + firstFrame(cause));
+        }
+    }
+
+    /** 崩溃页上的报告路径：只从透传的启动参数取（与写报告同一取法），取不到写 UNKNOWN，不猜一个默认目录。 */
+    private static String reportPathOf(List<String> gameArgs) {
+        return LoadReportWriter.gameDirOf(gameArgs)
+                .map(directory -> directory.resolve("unimute-report.json").toString())
+                .orElse("UNKNOWN（启动参数里没有可用的 gameDir）");
+    }
+
+    /**
+     * 落一份加载报告到 {@code <gameDir>/unimute-report.json}，拿不到游戏目录则只记一行台账。
+     *
+     * <p>gameDir 只从透传的启动参数里取（{@link LoadReportWriter#gameDirOf}，与
+     * {@code UnimuteEntry} 同一取法）：参数是玩家/启动器给的唯一事实，我们不改、不猜，
+     * 拿不到就不写——编一个默认目录等于把报告塞到别的地方去。
+     *
+     * <p>包内可见是给夹具用的：这条路上「拿不到 gameDir」只打一行台账，起一次真实启动才能碰到它，
+     * 而「没写报表要在日志里留痕」必须能在不起游戏的情况下验。
+     *
+     * <p>不带 phase 的这个重载按「主循环已结束」（{@link LoadReportWriter.Phase#EXITED}）写，与
+     * {@link LoadReportWriter#write} 的同名重载同一口径。
+     */
+    static void writeReport(
+            List<String> gameArgs, LoadReport report, Set<String> delivered, Consumer<String> out) {
+        writeReport(gameArgs, report, delivered, out, LoadReportWriter.Phase.EXITED, null);
+    }
+
+    static void writeReport(
+            List<String> gameArgs,
+            LoadReport report,
+            Set<String> delivered,
+            Consumer<String> out,
+            LoadReportWriter.Phase phase) {
+        writeReport(gameArgs, report, delivered, out, phase, null);
+    }
+
+    static void writeReport(
+            List<String> gameArgs,
+            LoadReport report,
+            Set<String> delivered,
+            Consumer<String> out,
+            LoadReportWriter.Phase phase,
+            RegistryBridge.Summary survey) {
+        Optional<Path> gameDir = LoadReportWriter.gameDirOf(gameArgs);
+        if (gameDir.isEmpty()) {
+            refuseReportWithoutGameDir(out);
+            return;
+        }
+        LoadReportWriter.write(report, delivered, gameDir.get(), out, phase, survey);
+    }
+
+    /**
+     * 启动参数里没有 {@code --gameDir}：本次不写盘。
+     *
+     * <p>码 {@value HostFailure#REPORT_GAME_DIR_ABSENT} 与理由一起进台账——**没有报告**这件事本身
+     * 必须留痕，否则验收脚本会以为「这次加载没有放弃任何东西」。
+     */
+    private static void refuseReportWithoutGameDir(Consumer<String> out) {
+        out.accept("report-write skipped code=" + HostFailure.REPORT_GAME_DIR_ABSENT
+                + " reason=启动参数里没有 " + LoadReportWriter.GAME_DIR_FLAG
+                + "（原样透传，不替玩家猜目录），本次不写 " + LoadReportWriter.FILE_NAME);
     }
 
     /**
@@ -255,8 +587,10 @@ public final class HostLauncher {
      * @param hook            ② 的落地状态；{@code applied=true} 时点火发生在 Main 内部，这里不提前引导
      * @param bootstrapIfAbsent ① 兜底：② 没装上时在 Main 之前补一次引导（本身就是点火，会打 ran=N）
      * @param main            调用游戏主类的那一步
+     * @return 本次加载的登记簿：{@code reset()} 只清静态的「当前实例」，实例上的执行记录仍可读，
+     *         报表按模组分行用它，不另数一遍
      */
-    static void seamedRun(
+    static PendingEntrypoints seamedRun(
             List<UmIr.Mod> mods,
             Map<String, ModClassLoader> modLoaders,
             EntrypointInvoker invoker,
@@ -279,6 +613,7 @@ public final class HostLauncher {
             // 登记簿只属于这一次加载：无论上面是跑完、拒绝还是 Main 抛出，都不留给下一次加载。
             PendingEntrypoints.reset();
         }
+        return pending;
     }
 
     /**
@@ -305,17 +640,52 @@ public final class HostLauncher {
         throw new LaunchRefused(ENTRYPOINT_PENDING_MISMATCH, evidence, null);
     }
 
-    /** 调游戏主类：抛出按 {@value #GAME_MAIN_THREW} 拒绝，带首帧；不可调用则是接缝自身的问题。 */
-    private static void invokeMain(Method main, List<String> gameArgs) throws LaunchRefused {
+    /**
+     * 调游戏主类：抛出按 {@value #GAME_MAIN_THREW} 拒绝，带首帧；不可调用则是接缝自身的问题。
+     *
+     * <p>抛出的那一刻先问一句「窗口在不在」：在，就把异常导到原版崩溃页（玩家认得那一页，正文里有我们的一节）；
+     * 不在，就走引导链那一层的老路。**判据是实例存不存在，不是有没有异常**——把窗口期的失败塞进一个
+     * 还不存在的窗口，只会多一条伪造的路径。退出码与 stdout 判决行都不变。
+     */
+    private static void invokeMain(
+            Method main, List<String> gameArgs, GameCrashReport.Context crashContext, Consumer<String> out)
+            throws LaunchRefused {
         try {
             main.invoke(null, (Object) gameArgs.toArray(new String[0]));
         } catch (InvocationTargetException thrown) {
             Throwable cause = thrown.getCause() == null ? thrown : thrown.getCause();
+            WrittenBytecodeVerification.WrittenBytecodeInvalid invalid = writtenBytecodeFailure(cause);
+            if (invalid != null) {
+                // 游戏跑到某个类才撞上我们写坏的字节：这是写回校验的拒绝，不折成 GAME_MAIN_THREW——
+                // 后者会让人去查主类，而坏字节在别的类里。
+                throw new LaunchRefused(invalid.code(), invalid.detail(), invalid);
+            }
+            // 窗口在，就把这次崩溃导到玩家认得的那一页；窗口不在就不走——那是引导链那一层的事。
+            showGameCrashPage(main.getDeclaringClass().getClassLoader(), cause, crashContext, out);
             throw new LaunchRefused(GAME_MAIN_THREW, firstFrame(cause), cause);
         } catch (IllegalAccessException | IllegalArgumentException unusable) {
             throw new LaunchRefused(HOST_LOADER_UNRESOLVED, "主类 main 不可调用: " + unusable, unusable);
         }
     }
+
+    /**
+     * 是写回校验抛的吗（可能被 JVM 再包一层 {@code ExceptionInInitializerError} 之类）。
+     *
+     * @return 写回失败本身，或 {@code null} 表示这次失败与写回校验无关
+     */
+    private static WrittenBytecodeVerification.WrittenBytecodeInvalid writtenBytecodeFailure(Throwable failure) {
+        Throwable current = failure;
+        for (int depth = 0; current != null && depth < WRITTEN_FAILURE_CHAIN_DEPTH; depth++) {
+            if (current instanceof WrittenBytecodeVerification.WrittenBytecodeInvalid invalid) {
+                return invalid;
+            }
+            current = current.getCause();
+        }
+        return null;
+    }
+
+    /** 沿 {@code cause} 链找写回校验失败的最大层数：够穿 JVM 的几层包装，又不会在环上打转。 */
+    private static final int WRITTEN_FAILURE_CHAIN_DEPTH = 8;
 
     /** 首帧证据：异常类名 + 最内层我们或游戏的帧，够人一眼看出崩在哪。 */
     private static String firstFrame(Throwable failure) {
@@ -330,8 +700,8 @@ public final class HostLauncher {
      * <p>只有 ② 没装上时才走到这里。引导类或方法解析不到不是「跳过」，而是拒绝：入口点没有触发点，
      * 继续往下就等于静默不跑入口点，而玩家只会看到模组没生效。
      */
-    private static void ensureBootstrappedBeforeMain(HostClassLoader loader, InjectionWiring.HookStatus hook)
-            throws LaunchRefused {
+    private static void ensureBootstrappedBeforeMain(
+            HostClassLoader loader, InjectionWiring.HookStatus hook, Consumer<String> out) throws LaunchRefused {
         Class<?> bootstrap;
         try {
             bootstrap = Class.forName(BootstrapHook.TARGET_CLASS, false, loader);
@@ -348,7 +718,7 @@ public final class HostLauncher {
                             + BootstrapHook.BOOT_STRAP_DESCRIPTOR + ": " + absent, absent);
         }
         try {
-            PendingEntrypoints.bootstrapBeforeMain(() -> invokeBootStrap(bootStrap), hook, System.out::println);
+            PendingEntrypoints.bootstrapBeforeMain(() -> invokeBootStrap(bootStrap), hook, out);
         } catch (IllegalStateException failed) {
             // 受检异常穿不过 Runnable，invokeBootStrap 已按码包成 IllegalStateException；这里折成接缝拒绝记录。
             throw new LaunchRefused(BOOTSTRAP_FALLBACK_THREW, failed.getMessage(), failed.getCause());

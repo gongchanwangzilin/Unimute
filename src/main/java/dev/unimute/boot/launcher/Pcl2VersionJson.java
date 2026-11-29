@@ -53,6 +53,41 @@ public final class Pcl2VersionJson {
     /** 入口 jar 相对 {@code libraries/} 的路径，与 {@link #ENTRY_LIBRARY} 的 maven 约定一致。 */
     public static final String ENTRY_LIBRARY_PATH = "dev/unimute/unimute-boot/0.1.0/unimute-boot-0.1.0.jar";
 
+    /**
+     * 加载器内部件的坐标前缀：这些 jar 只当参考数据（读描述符、读 API 签名），
+     * <b>不进运行期 classpath</b>——那类类型由我们自己的垫片作答（唯一主导原则）。
+     * 带进别名就等于「让 PCL2 用 Forge 的启动器起游戏」，那是缺陷不是兼容。
+     */
+    private static final List<String> LOADER_INTERNAL_PREFIXES = List.of(
+            "cpw.mods:", "net.minecraftforge:", "org.spongepowered:", "de.oceanlabs.mcp:", "com.axolotl.");
+
+    /** JVM 参数里一旦出现这些串，就是在指 loader 的模块路径或 loader 自己的属性。 */
+    private static final List<String> LOADER_ARGUMENT_MARKERS = List.of(
+            "bootstraplauncher", "securejarhandler", "fmlloader", "fmlcore",
+            "cpw.mods", "net.minecraftforge", "org.spongepowered",
+            "-DignoreList=", "-DmergeModules=");
+
+    /** ASM 一族：构件之间直接构造彼此的类型，混版本比少一个构件更难查，所以按族一起排除。 */
+    private static final String ASM_GROUP = "org.ow2.asm:";
+
+    /** 入口 jar 依赖清单里那一行「已经打进去的库坐标」（逗号分隔）。 */
+    static final String BUNDLED_KEY = "bundled";
+
+    /** 带值的模块路径开关：连值一起去掉，否则 JVM 在解析模块路径时就失败。 */
+    private static final List<String> MODULE_SWITCHES = List.of(
+            "-p", "--module-path", "--add-modules", "--limit-modules");
+
+    /**
+     * 所有「开关 + 紧跟一个值」的参数：删值必须连开关一起删。
+     *
+     * <p>实测踩过一次：只按值里的 loader 名字删，于是 {@code --add-opens java.base/java.util.jar=cpw.mods.securejarhandler}
+     * 的值被删掉、开关留在原地——**留下的是一个没有参数的 {@code --add-opens}，JVM 直接拒绝启动**，
+     * 报错说「requires modules to be opened」，看起来跟我们毫无关系。开关与值是同一个参数，必须成对处理。
+     */
+    private static final List<String> VALUE_SWITCHES = List.of(
+            "-p", "--module-path", "--add-modules", "--limit-modules",
+            "--add-opens", "--add-exports", "--add-reads", "--patch-module");
+
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     /** 缩进用两个空格、换行固定 {@code \n}：同一份输入在 Windows 与 Linux 上落出同一串字节。 */
@@ -81,6 +116,23 @@ public final class Pcl2VersionJson {
      * @throws BootRefusal 缺 id / assetIndex / javaVersion，或 id 不是安全的单段文件名
      */
     public static ObjectNode create(JsonNode source, JsonNode base, String id, List<String> extraJvmArguments) {
+        return create(source, base, id, extraJvmArguments, List.of());
+    }
+
+    /**
+     * 生成别名 json，并减掉<b>我们入口 jar 已经自带</b>的库。
+     *
+     * <p>判据（主导者 2026-11-29 裁定）：凡是我们入口 jar 自带的库，别名里一律不再列同坐标——
+     * 而且按 {@code group:artifact} 比，不按完整坐标比：别名里是 {@code asm:9.9.1}、我们自带 {@code 9.11.1}，
+     * 完整坐标不同，但 {@code -cp} 上同时出现两份同一个库才是要防的事（父版本在前，旧的那份先赢，
+     * 而我们自己的代码是照新版本编的；典型表现是 {@code Unsupported class file major version} 或
+     * {@code ClassNode} 字段不一致，报错指向某个模组，真因是我们自己带了两份）。
+     *
+     * @param bundledLibraries 入口 jar 已经打进去的库坐标（{@code unimute-boot-libs.properties} 的
+     *        {@value #BUNDLED_KEY} 行，或 asm 三个键还原出来的坐标）；空列表表示不减
+     */
+    public static ObjectNode create(JsonNode source, JsonNode base, String id, List<String> extraJvmArguments,
+                                    List<String> bundledLibraries) {
         requireSafeId(id);
         String baseId = base.path("id").asText("");
         if (baseId.isBlank()) {
@@ -116,13 +168,14 @@ public final class Pcl2VersionJson {
         }
         java.put("majorVersion", javaVersion.path("majorVersion").asInt());
 
-        json.set("libraries", libraries(source, base));
+        json.set("libraries", libraries(source, base, bundledLibraries));
         ObjectNode arguments = json.putObject("arguments");
         arguments.set("jvm", deltaArguments(source.path("arguments").path("jvm"), base.path("arguments").path("jvm"),
                 "arguments.jvm"));
         arguments.set("game", deltaArguments(source.path("arguments").path("game"), base.path("arguments").path("game"),
                 "arguments.game"));
         ArrayNode jvm = (ArrayNode) arguments.get("jvm");
+        stripLoaderModulePath(jvm);
         for (String argument : extraJvmArguments) {
             jvm.add(argument);
         }
@@ -147,15 +200,38 @@ public final class Pcl2VersionJson {
     }
 
     /**
-     * 差集库：保留源 json 里父版本没有（按完整坐标比较，含版本号）且<b>有制品</b>的库，末尾追加我们的入口库。
+     * 差集库：保留源 json 里父版本没有（按完整坐标比较，含版本号）的库，末尾追加我们的入口库。
      *
-     * <p>带 {@code @lzma} 这类非 jar 扩展名且没有 {@code downloads.artifact} 的条目是安装器数据，
-     * 不是运行期库：写进去只会让启动器去下载一个不存在的文件。
+     * <p><b>三条过滤（2026-11-29 主导者裁定）</b>：
+     * <ol>
+     *   <li>源 json 自己标了 {@code include_in_classpath=false} 的条目不写——那是 Forge 自己也不放上
+     *       classpath 的安装器/工具链（{@code fmlcore}、{@code forge:universal}、asm 9.2/9.6、jsr305、guava…）；</li>
+     *   <li>{@link #LOADER_INTERNAL_PREFIXES} 开头的坐标不写——加载器内部件按唯一主导原则不进运行期 classpath，
+     *       那类类型由我们自己的垫片作答（{@code cpw.mods.*}、{@code net.minecraftforge.*}、{@code org.spongepowered.*}）；</li>
+     *   <li>非 jar 扩展名（{@code @lzma}、{@code @zip}）不写——安装器数据，写进去只会让启动器去下载一个不存在的文件。</li>
+     * </ol>
+     *
+     * <p>第四条是「我们入口 jar 自带的库不再列」：{@code --bundled <入口 jar>} 读它包内的
+     * {@code unimute-boot-libs.properties}，按 {@code group:artifact} 排除；ASM 一族整族排除，因为它的构件
+     * 直接构造彼此的类型，混版本（别名里 9.9.1、我们自带 9.11.1）比缺一个构件更难查。{@code -cp} 上只会有一份 ASM。
+     *
+     * <p>按这四条，真实 {@code 1.20.1-47.4.28.json} 的 168 条声明会落成 26 条库（25 条差集 + 我们入口）：
+     * 第三方普通库（{@code antlr4-runtime}、{@code night-config}、{@code typetools}、{@code jline}、
+     * {@code nashorn}、别的平台的 lwjgl natives）留下，loader 内部件、安装器件与 ASM 全族被丢掉。
+     * 冻结用例 {@code Pcl2VersionJsonTest} 里「{@code securejarhandler}/{@code bootstraplauncher} 必须在别名里」
+     * 两条断言是旧口径，随这次改动由 {@code 主} 更新。
      */
-    private static ArrayNode libraries(JsonNode source, JsonNode base) {
+    private static ArrayNode libraries(JsonNode source, JsonNode base, List<String> bundledLibraries) {
         Set<String> inherited = new LinkedHashSet<>();
         for (JsonNode library : base.path("libraries")) {
             inherited.add(library.path("name").asText(""));
+        }
+        Set<String> bundled = new LinkedHashSet<>();
+        boolean bundledAsm = false;
+        for (String coordinate : bundledLibraries) {
+            String artifact = artifactOf(coordinate);
+            bundled.add(artifact);
+            bundledAsm = bundledAsm || artifact.startsWith(ASM_GROUP);
         }
         ArrayNode libraries = MAPPER.createArrayNode();
         for (JsonNode library : source.path("libraries")) {
@@ -166,7 +242,19 @@ public final class Pcl2VersionJson {
             if (inherited.contains(name)) {
                 continue;
             }
-            if (!library.path("downloads").path("artifact").isObject() && !"jar".equals(extension(name))) {
+            if (!inClasspath(library)) {
+                continue;
+            }
+            if (loaderInternal(name)) {
+                continue;
+            }
+            if (bundled.contains(artifactOf(name))) {
+                continue;
+            }
+            if (bundledAsm && name.startsWith(ASM_GROUP)) {
+                continue;
+            }
+            if (!"jar".equals(extension(name))) {
                 continue;
             }
             libraries.add(library.deepCopy());
@@ -175,6 +263,141 @@ public final class Pcl2VersionJson {
         entry.put("name", ENTRY_LIBRARY);
         entry.putObject("downloads").putObject("artifact").put("path", ENTRY_LIBRARY_PATH);
         return libraries;
+    }
+
+    /**
+     * 源 json 有没有把这条库放进 classpath。
+     *
+     * <p>读的是原始 json 布尔，不是布尔转出来的字符串：Jackson 的 {@code asText()} 给出 {@code "false"}，
+     * 而 {@code String.valueOf(Boolean.FALSE)} 给出 {@code "False"}——两种写法比一次就会把
+     * 「Forge 自己也不放上 classpath」的 35 条当成运行期库（实测过：同一份 json 因此多报 2 条「缺库」）。
+     */
+    private static boolean inClasspath(JsonNode library) {
+        JsonNode declared = library.path("include_in_classpath");
+        return !declared.isBoolean() || declared.booleanValue();
+    }
+
+    /** 加载器内部件：坐标前缀在名单里就不进运行期 classpath。 */
+    private static boolean loaderInternal(String coordinate) {
+        for (String prefix : LOADER_INTERNAL_PREFIXES) {
+            if (coordinate.startsWith(prefix)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 库坐标的 {@code group:artifact} 部分：版本与 classifier 不参与比较（同一个库的两个版本不许同时出现）。 */
+    static String artifactOf(String coordinate) {
+        String body = coordinate.split("@")[0];
+        String[] parts = body.split(":");
+        return parts.length >= 2 ? parts[0] + ":" + parts[1] : body;
+    }
+
+    /**
+     * 入口 jar 里已经带着的库坐标：读它包内的 {@code unimute-boot-libs.properties}。
+     *
+     * <p>新 jar 有 {@code bundled=} 一行（{@code scripts/entry-jar.sh} 写）；老 jar 只有 asm 三个键，
+     * 那就按 maven 约定还原成 {@code org.ow2.asm:asm} 这一族——**不许「清单里没有那一行」变成「一个都不排除」**，
+     * 那正是两份 ASM 同时在 classpath 上的成因。
+     */
+    static List<String> bundledFrom(Path entryJar) {
+        java.util.Properties properties = new java.util.Properties();
+        try (java.util.zip.ZipFile archive = new java.util.zip.ZipFile(entryJar.toFile())) {
+            java.util.zip.ZipEntry entry = archive.getEntry("unimute-boot-libs.properties");
+            if (entry == null) {
+                throw BootRefusal.refuse(BootCode.USAGE,
+                        "这个 jar 里没有 unimute-boot-libs.properties，读不出它自带哪些库: " + entryJar);
+            }
+            try (java.io.InputStream in = archive.getInputStream(entry)) {
+                properties.load(in);
+            }
+        } catch (IOException unreadable) {
+            throw new java.io.UncheckedIOException("读不了入口 jar 的依赖清单: " + entryJar, unreadable);
+        }
+        List<String> coordinates = new ArrayList<>();
+        String declared = properties.getProperty(BUNDLED_KEY, "");
+        if (!declared.isBlank()) {
+            for (String coordinate : declared.split(",")) {
+                String trimmed = coordinate.strip();
+                if (!trimmed.isEmpty()) {
+                    coordinates.add(trimmed);
+                }
+            }
+            return List.copyOf(coordinates);
+        }
+        for (String key : List.of("asm.core", "asm.tree", "asm.analysis")) {
+            String version = properties.getProperty(key, "");
+            if (!version.isBlank()) {
+                coordinates.add(asmCoordinate(key, version));
+            }
+        }
+        return List.copyOf(coordinates);
+    }
+
+    /** 老 jar 的三个 asm 键 → 对应的 maven 坐标。 */
+    private static String asmCoordinate(String key, String version) {
+        return switch (key) {
+            case "asm.core" -> "org.ow2.asm:asm:" + version;
+            case "asm.tree" -> "org.ow2.asm:asm-tree:" + version;
+            default -> "org.ow2.asm:asm-analysis:" + version;
+        };
+    }
+
+    /**
+     * 去掉指向 loader 模块路径的 JVM 参数。
+     *
+     * <p>库那边已按裁定把 {@code cpw.mods} / {@code net.minecraftforge} / {@code org.spongepowered} 拿掉了，
+     * 但源 json 的 jvm 参数里还留着 {@code -p ${library_directory}/cpw/mods/bootstraplauncher/…}、
+     * {@code --add-modules ALL-MODULE-PATH}、{@code -DignoreList=…}、{@code -DmergeModules=…}、
+     * {@code --add-opens java.base/java.util.jar=cpw.mods.securejarhandler}。留着它们，JVM 在解析模块路径时
+     * 直接失败：表现是「游戏没起来」，而报错里提的是一个跟我们无关的 jar。**库与参数必须一起走。**
+     */
+    private static void stripLoaderModulePath(ArrayNode jvm) {
+        ArrayNode kept = MAPPER.createArrayNode();
+        int index = 0;
+        while (index < jvm.size()) {
+            JsonNode argument = jvm.get(index);
+            String text = argumentText(argument);
+            if (VALUE_SWITCHES.contains(text) && index + 1 < jvm.size()) {
+                JsonNode value = jvm.get(index + 1);
+                String valueText = argumentText(value);
+                boolean drop = MODULE_SWITCHES.contains(text) || namesLoader(valueText);
+                if (!drop) {
+                    kept.add(argument);
+                    kept.add(value);
+                }
+                index += 2;
+                continue;
+            }
+            if (!namesLoader(text)) {
+                kept.add(argument);
+            }
+            index += 1;
+        }
+        jvm.removeAll();
+        for (JsonNode argument : kept) {
+            jvm.add(argument);
+        }
+    }
+
+    /** 这条参数是不是在点名某个 loader 的 jar 或 loader 自己的属性。 */
+    private static boolean namesLoader(String text) {
+        for (String marker : LOADER_ARGUMENT_MARKERS) {
+            if (text.contains(marker)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 参数条目贡献的文本：字符串条目就是它自己，带 rules 的条目取它的 value。 */
+    private static String argumentText(JsonNode argument) {
+        if (argument.isTextual()) {
+            return argument.asText();
+        }
+        JsonNode value = argument.path("value");
+        return value.isTextual() ? value.asText() : value.toString();
     }
 
     /** 差集参数：父版本已有的条目不再写；顺序保持源 json 的顺序（classpath 与模块路径都依赖它）。 */
@@ -250,11 +473,12 @@ public final class Pcl2VersionJson {
     public static void main(String[] args) throws IOException {
         if (args.length < 2) {
             throw BootRefusal.refuse(BootCode.USAGE,
-                    "用法: Pcl2VersionJson <source.json> <base.json> [--id <id>] [--out <目录>] [--jvm-arg <参数> ...]");
+                    "用法: Pcl2VersionJson <source.json> <base.json> [--id <id>] [--out <目录>] [--jvm-arg <参数> ...] [--bundled <入口 jar>]");
         }
         String id = DEFAULT_ID;
         Path out = Path.of(".");
         List<String> extraJvmArguments = new ArrayList<>();
+        List<String> bundledLibraries = List.of();
         for (int index = 2; index < args.length; index += 2) {
             if (index + 1 >= args.length) {
                 throw BootRefusal.refuse(BootCode.USAGE, "选项 " + args[index] + " 缺值");
@@ -263,11 +487,12 @@ public final class Pcl2VersionJson {
                 case "--id" -> id = args[index + 1];
                 case "--out" -> out = Path.of(args[index + 1]);
                 case "--jvm-arg" -> extraJvmArguments.add(args[index + 1]);
+                case "--bundled" -> bundledLibraries = bundledFrom(Path.of(args[index + 1]));
                 default -> throw BootRefusal.refuse(BootCode.USAGE, "不认识的选项 " + args[index]);
             }
         }
         ObjectNode json = create(JsonSchemaLite.readJson(Path.of(args[0])),
-                JsonSchemaLite.readJson(Path.of(args[1])), id, extraJvmArguments);
+                JsonSchemaLite.readJson(Path.of(args[1])), id, extraJvmArguments, bundledLibraries);
         Path file = write(out.resolve(id), json, id);
         System.out.println("PCL2_VERSION_JSON id=" + id
                 + " inheritsFrom=" + json.path("inheritsFrom").asText()
@@ -275,7 +500,11 @@ public final class Pcl2VersionJson {
         System.out.println("PCL2_VERSION_JSON file=" + file);
         System.out.println("PCL2_VERSION_JSON libraries=" + json.path("libraries").size()
                 + " jvmArguments=" + json.path("arguments").path("jvm").size()
-                + " gameArguments=" + json.path("arguments").path("game").size());
+                + " gameArguments=" + json.path("arguments").path("game").size()
+                + " bundledExcluded=" + bundledLibraries.size());
+        for (String coordinate : bundledLibraries) {
+            System.out.println("PCL2_VERSION_JSON bundled " + coordinate + " → " + artifactOf(coordinate));
+        }
         for (JsonNode library : json.path("libraries")) {
             System.out.println("PCL2_VERSION_JSON library " + library.path("name").asText());
         }

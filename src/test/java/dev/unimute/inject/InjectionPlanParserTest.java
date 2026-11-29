@@ -217,10 +217,31 @@ class InjectionPlanParserTest {
         assertEquals(List.of(InjectionRejectionCode.ACCESSOR_SHAPE_UNSUPPORTED), codes(result));
     }
 
+    /**
+     * 不写 {@code value} 时按方法名前缀推定目标名——这是上游语义，不是容忍。
+     *
+     * <p>此前这里断言的是「不写 value 就必须报 {@code ACCESSOR_FIELD_MISSING}」。那条规格是按旧骨架
+     * （解析器只认显式 value）写的，与上游 {@code AccessorInfo.locate} 的实际行为冲突：上游在
+     * {@code AccessorName} 里按前缀表（{@code get|is|set}）从方法名推出目标成员，
+     * {@code getMouseX} → {@code mouseX}。照旧骨架判，真实制品里 729 条 {@code @Accessor} 全部被拒，
+     * 而它们在 Fabric 上都能跑——所以改的是规格，不是断言强度：下面两条分别钉住「推得出」与「推不出」。
+     */
     @Test
-    void accessorWithoutExplicitFieldNameIsRejected() {
+    void accessorWithoutExplicitFieldNameIsDerivedFromTheMethodPrefix() {
+        InjectionPlan plan = plans(parse(tickMixin()
+                .handler("getMouseX", "()D", MixinFixture.ACCESSOR, elements -> {})))
+                .get(0);
+
+        assertEquals(InjectionKind.ACCESSOR, plan.kind());
+        assertEquals("mouseX", plan.targetMethod(), "getMouseX 的上游推定结果是 mouseX");
+        assertEquals("D", plan.targetDescriptor(), "字段描述符取 getter 的返回类型");
+    }
+
+    /** 推不出来时仍然拒绝：前缀之后不是大写字母，我们不去猜一个自己编出来的字段名。 */
+    @Test
+    void accessorWithoutExplicitFieldNameAndWithoutAUsablePrefixIsRejected() {
         InjectionPlanResult result = parse(tickMixin()
-                .handler("getMouseX", "()D", MixinFixture.ACCESSOR, elements -> {}));
+                .handler("mouseX", "()D", MixinFixture.ACCESSOR, elements -> {}));
 
         assertEquals(List.of(InjectionRejectionCode.ACCESSOR_FIELD_MISSING), codes(result));
     }

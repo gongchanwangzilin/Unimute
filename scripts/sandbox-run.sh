@@ -6,6 +6,19 @@
 #   ticks     tick 探针打出的 `TICKPROBE-<token> ... ticks=N`（仅 --probe）
 #   exception 日志里 `Exception in thread "main"` 的条数（必须为 0）
 #
+# 判决三项同看（2026-11-29 主导者定）：**退出码 + stdout 判决行 + 有没有未捕获崩溃**。
+# 单看退出码会把「带码拒绝」和「我们崩了」记成同一个数——`EXIT_REFUSED` 与 JVM 未捕获崩溃的默认码都是 1。
+# 最后一行 `SANDBOX_VERDICT …` 是机器可读的那份：
+#   RAN          退出码 0/4，日志里有 `UNIMUTE_PROGRESS step=` 行，零未捕获崩溃
+#   REFUSED      日志里有 `UNIMUTE_LAUNCH_REFUSED code=<码>`
+#   CRASHED      日志里有 `Exception in thread "main"`，**或**原版自己写了崩溃报告
+#                （`#@!@# Game crashed!` / `crash-reports/crash-<日期>-…-client.txt`）。
+#                后者是崩在渲染/服务端线程的形态：没有 main 异常，只看那条会把游戏内崩溃记成 UNKNOWN_STOP。
+#                `crash_source=main|game` 标明是哪一种
+#   USAGE        退出码 2（本脚本自己的用法与安全检查错误）
+#   DID_NOT_RUN  一条判决行都没有 —— **没跑起来，不是被拒绝**（classpath 写错就是这个形态）
+#   UNKNOWN_STOP 有进度行但没有结局行，退出码也不是 0/4
+#
 # 用法： bash scripts/sandbox-run.sh [选项]
 #   --sandbox <dir>   沙箱根目录（默认 ~/.capy/work/mc-sandbox）
 #   --timeout <秒>    子进程上限（默认 240）
@@ -14,7 +27,10 @@
 #   --log <file>      日志文件（默认 <sandbox>/out/run-<时间戳>.log）
 #   --no-run          只把命令行打印出来，不启动
 #
-# 环境变量：UNIMUTE_VERSION（默认 1.20.1）、UNIMUTE_MAX_HEAP（默认 2G）、UNIMUTE_METASPACE（默认 512m）
+# 环境变量：UNIMUTE_VERSION（默认 1.20.1）、UNIMUTE_MAX_HEAP（默认 2G）、UNIMUTE_METASPACE（默认 512m）、
+#           UNIMUTE_MAPPINGS（intermediary mappings.tiny 路径；不给则接缝按 MAPPINGS_ABSENT 拒绝，这是设计不是缺陷）、
+#           UNIMUTE_ENTRY_JAR（外部入口 jar，等价于 --entry-jar）、
+#           UNIMUTE_REPO_ROOT（产物所在源码树；驱动脚本与产物分处两棵树时必须给，默认本脚本所在的树）
 #
 # 退出码：0 正常结束 / 1 引导链拒绝 / 3 子 JVM 非零退出 / 4 超时仍在跑；2 是本脚本自己的用法与安全检查错误。
 set -uo pipefail
@@ -24,6 +40,8 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 WORKTREE=$(cd "$HERE/.." && pwd)
 
 SANDBOX=${HOME}/.capy/work/mc-sandbox
+# 外部指定的入口 jar（也可以走同名环境变量）：指定了就不再自打。
+ENTRY_JAR_OVERRIDE=${UNIMUTE_ENTRY_JAR:-}
 TIMEOUT=240
 PROBE=0
 LOG=""
@@ -40,6 +58,7 @@ while [ $# -gt 0 ]; do
         --quickplay) QUICKPLAY=$2; shift 2 ;;
         --probe) PROBE=1; shift ;;
         --log) LOG=$2; shift 2 ;;
+        --entry-jar) ENTRY_JAR_OVERRIDE=$2; shift 2 ;;
         --no-run) RUN=0; shift ;;
         -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit $USAGE_EXIT ;;
@@ -72,14 +91,34 @@ for jar in "$SANDBOX"/tools/*.jar; do
 done
 [ -n "$TOOL_JARS" ] || fail "沙箱 tools/ 下缺 tool jar（jackson）：$SANDBOX/tools"
 
-# 入口 jar 与产品代码同源：每次用 build/classes 现场打包（check 任务不产 jar）。
-# 文件名带 pid：上一轮被强杀的子进程可能还占着旧 jar，换名会被 Windows 拒绝，换个名字最省事。
-ENTRY_JAR="$SANDBOX/unimute-boot-$$.jar"
-rm -f "$SANDBOX"/unimute-boot-*.jar 2>/dev/null
-(
-    cd "$WORKTREE/build/classes/java/main" || exit 9
-    "$JAVA_HOME/bin/jar" --create --file "$(cygpath -w "$ENTRY_JAR")" --date=2026-01-01T00:00:00Z . >/dev/null
-) || fail "无法从 build/classes/java/main 打出入口 jar: $ENTRY_JAR"
+# 入口 jar 的来源有两种，**外部指定优先**：
+#   1. UNIMUTE_ENTRY_JAR / --entry-jar 指定一份打过并核对过的产物 —— 直接用，绝不自打。
+#      自打会把调用方刚核对过的那份覆盖掉（实测：连吃四次 NoClassDefFoundError: ObjectMapper，
+#      因为现场打的 classes-only jar 没有 jackson，而它顶掉了核对通过的产物）。
+#   2. 没指定时现场打：classes + $SANDBOX/tools/*.jar 一起塞进去（classes-only 的 jar 缺 jackson，
+#      真启动会在 SplashMods 里 NoClassDefFoundError）。
+if [ -n "${ENTRY_JAR_OVERRIDE:-}" ]; then
+    ENTRY_JAR=$ENTRY_JAR_OVERRIDE
+    [ -f "$ENTRY_JAR" ] || fail "指定的入口 jar 不存在: $ENTRY_JAR"
+    ENTRY_SOURCE=external
+else
+    ENTRY_JAR="$SANDBOX/unimute-boot-$$.jar"
+    ENTRY_SOURCE=self-built
+    STAGE=$(mktemp -d)
+    trap 'rm -rf "$STAGE" "$RUN_LOCK"' EXIT INT TERM
+    cp -r "$WORKTREE/build/classes/java/main"/. "$STAGE"/ || fail "拷贝 build/classes 失败"
+    for tool in "$SANDBOX"/tools/*.jar; do
+        [ -f "$tool" ] || continue
+        unzip -o -q "$tool" -d "$STAGE" || fail "解包 tool jar 失败: $tool"
+    done
+    rm -rf "$STAGE/META-INF"
+    (
+        cd "$STAGE" || exit 9
+        "$JAVA_HOME/bin/jar" --create --file "$(cygpath -w "$ENTRY_JAR")" --date=2026-01-01T00:00:00Z . >/dev/null
+    ) || fail "无法从 build/classes + tools 打出入口 jar: $ENTRY_JAR"
+    rm -rf "$STAGE"
+fi
+echo "ENTRY_JAR source=$ENTRY_SOURCE path=$ENTRY_JAR bytes=$(stat -c %s "$ENTRY_JAR") sha256=$(sha256sum "$ENTRY_JAR" | cut -d' ' -f1)"
 
 if [ "$PROBE" = "1" ]; then
     bash "$HERE/tickprobe/build.sh" "$SANDBOX/tickprobe" >/dev/null || fail "tick 探针构建失败"
@@ -96,6 +135,13 @@ BOOT_CMD=("$JAVA" -cp "$TOOLCP" dev.unimute.boot.BootMain run
     --meta "$(cygpath -w "$META")" --game-dir "$(cygpath -w "$RUN_DIR")"
     --entry dev.unimute.boot.UnimuteEntry --entry-jar "$(cygpath -w "$ENTRY_JAR")"
     --timeout "$TIMEOUT" --max-heap "$MAX_HEAP" --metaspace "$METASPACE" --version "$VERSION")
+
+# 映射表与仓库根走 JVM 属性：接缝没有映射表就只剩官方名一条路，按 MAPPINGS_ABSENT 拒绝。
+if [ -n "${UNIMUTE_MAPPINGS:-}" ]; then
+    [ -f "$UNIMUTE_MAPPINGS" ] || fail "mappings 文件不存在: $UNIMUTE_MAPPINGS"
+    BOOT_CMD+=(--jvm-arg "-Dunimute.mappings=$(cygpath -w "$UNIMUTE_MAPPINGS")")
+fi
+BOOT_CMD+=(--jvm-arg "-Dunimute.repoRoot=$(cygpath -w "${UNIMUTE_REPO_ROOT:-$WORKTREE}")")
 
 if [ -n "${UNIMUTE_SPLASH_DUMP:-}" ]; then
     mkdir -p "$UNIMUTE_SPLASH_DUMP"
@@ -142,8 +188,11 @@ echo "SANDBOX_RUN sandbox=$SANDBOX gameDir=$RUN_DIR version=$VERSION timeout=${T
 "${BOOT_CMD[@]}" > "$LOG" 2>&1
 CODE=$?
 
-# 日志语言未定：原版在中文环境下打「准备生成区域中: N%」，英文是 "Preparing spawn area: N%"。
-SPAWN_RE='Preparing spawn area: [0-9]+%|准备生成区域中:? *[0-9]+%'
+# 日志语言未定：原版在中文环境下打「准备生成区域中：N%」，英文是 "Preparing spawn area: N%"。
+# 中文那支必须**同时**认全角冒号与半角冒号：实测游戏在中文 locale 下打全角（U+FF1A），
+# 而正则只写半角，于是 76 行单调递增的出生区进度一条都没匹配到，成功启动被判成 spawn=0——
+# 与「没跑起来」长得一模一样，而那正是「引导链启动」唯一能拿出来的运行分证据。
+SPAWN_RE='Preparing spawn area: *[0-9]+%|准备生成区域中[：:]? *[0-9]+%'
 LAG_RE="Can't keep up|无法跟上|后运行了"
 atlas=$(grep -a -c -E "Created: [0-9]+x[0-9]+x[0-9]+ minecraft:textures/atlas/" "$LOG")
 spawn_lines=$(grep -a -c -E "$SPAWN_RE" "$LOG")
@@ -155,27 +204,79 @@ tick_last=$(grep -a -o -E "ticks=[0-9]+" "$LOG" | tail -1 | cut -d= -f2)
 tick_lines=$(grep -a -c "TICKPROBE" "$LOG")
 crashes=$(grep -a -c 'Exception in thread "main"' "$LOG")
 # 只查游戏进程自己输出的行：脚本回显的 RUN_COMMAND 里本来就有 unimute 字样，不能算泄漏。
-brand=$(grep -a -v -E "^(RUN_COMMAND|SANDBOX_|UNIMUTE_|CHILD_EXIT|spawn area:|tick lines:|brand leaks:)" "$LOG"     | grep -a -c -iE "forge|fml|earlydisplay|knotclient")
+# 品牌泄漏只看**品牌文本**：客户端日志行里（`[hh:mm:ss] [线程/级别]:` 起头），去掉文件与路径之后，
+# 还剩 Forge / FML / earlydisplay / KnotClient 这几个词，才算门面不是我们的。
+# 实测假阳性：这条判据曾把 `mod=cloth-config-…-forge.jar` 里的 `forge` 数成泄漏，于是这个数永远是 1，
+# 谁也没法用它判断「门面是不是我们的」。所以排除规则写死成两层：① 只认客户端日志行；② 先剥掉
+# 制品文件名、URL、绝对路径，再在剩下的文字里数品牌词——文件名与路径不是品牌。
+brand_scan=$(awk '
+  {
+    if ($0 !~ /^\[[0-9][0-9]:[0-9][0-9]:[0-9][0-9]\]/) next          # 只认客户端日志行
+    line = $0
+    gsub(/[A-Za-z0-9_.@+~\/-]*\.jar/, "", line)                    # 制品文件名
+    gsub(/[a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^ ]+/, "", line)             # URL
+    gsub(/[A-Za-z]:[\\\/][^ ]+/, "", line)                          # Windows 绝对路径
+    gsub(/\/[A-Za-z0-9_.@+~\/-]{2,}/, "", line)                      # 仓内/沙箱路径
+    if (tolower(line) ~ /(forge|fml|earlydisplay|knotclient)/) {
+      hits++
+      print "brand_leaks_line=" substr($0, 1, 200)
+    }
+  }
+  END { printf "count=%d\n", hits + 0 }
+' "$LOG")
+brand=$(printf '%s\n' "$brand_scan" | sed -n 's/^count=//p')
+printf '%s\n' "$brand_scan" | grep -v '^count=' >&2
 
-case "$CODE" in
-    0) OUTCOME=exited ;;
-    1) OUTCOME=refused ;;
-    3) OUTCOME=child_failed ;;
-    4) OUTCOME=still_running ;;
-    *) OUTCOME=unknown ;;
-esac
+# 三项同看，缺一项就把「崩了」和「拒绝了」混成一个数。
+refusal_code=$(grep -a -o -m1 -E 'UNIMUTE_LAUNCH_REFUSED code=[A-Z_]+' "$LOG" | cut -d= -f2)
+failure_code=$(grep -a -o -m1 -E 'UNIMUTE_PROGRESS outcome=failure-page code=[A-Z_]+' "$LOG" | cut -d= -f2)
+progress_steps=$(grep -a -c 'UNIMUTE_PROGRESS' "$LOG")
+# 阶段推进行单独数一份：不是每个 UNIMUTE_PROGRESS 行都带 step=（mod=、mods=、outcome= 都不带），
+# 拿 step= 的行数当「走了几步」会把一条已经走完的引导链数成 1 步。
+step_lines=$(grep -a -c -E 'UNIMUTE_PROGRESS step=[A-Z_]+' "$LOG")
+# 「跑起来过」的正数自证：进度行、atlas、出生区，任一项非零就说明 JVM 真的进到过我们的引导链里。
+run_evidence=$((progress_steps + atlas + spawn_lines))
+child_exit=$(grep -a -o -m1 -E 'CHILD_EXIT -?[0-9]+' "$LOG" | cut -d' ' -f2)
+# 游戏自己崩的证据：原版崩在渲染/服务端线程时**没有** `Exception in thread "main"`，
+# 只留下 `#@!@# Game crashed!` 与 `crash-reports/crash-<日期>-…-client.txt`。
+# 我们自己的失败页写的是 `crash-reports/unimute-boot-…`，所以这里只认原版那一组，不重叠。
+game_crash=$(grep -a -c -E '#@!@# Game crashed!|crash-reports/crash-[0-9]{4}-[0-9]{2}-' "$LOG")
+if [ "$crashes" -gt 0 ]; then
+    # 未捕获崩溃优先：有它就是崩了，无论退出码几。
+    VERDICT=CRASHED
+    crash_source=main
+elif [ "$game_crash" -gt 0 ]; then
+    VERDICT=CRASHED
+    crash_source=game
+elif [ -n "${refusal_code:-}" ]; then
+    VERDICT=REFUSED
+elif [ "${CODE:-1}" = "2" ]; then
+    VERDICT=USAGE
+elif [ "$run_evidence" -gt 0 ]; then
+    case "${CODE:-1}" in
+        0 | 4) VERDICT=RAN ;;
+        *) VERDICT=UNKNOWN_STOP ;;
+    esac
+else
+    # 一条进度行、一条 atlas、一条出生区都没有：不是被拒绝，是我们根本没把它跑起来。
+    VERDICT=DID_NOT_RUN
+fi
 
 echo "=== evidence ==="
 echo "log:          $LOG"
-echo "exit:         $CODE ($OUTCOME)"
+echo "verdict:      $VERDICT   (退出码 + 判决行 + 未捕获崩溃 三项同看；DID_NOT_RUN = 没跑起来，不是被拒绝)"
+echo "exit:         $CODE   child_exit=${child_exit:-none}   progress_steps=$progress_steps (step= 行 $step_lines)"
+echo "refusal:      ${refusal_code:-none}   failure_page: ${failure_code:-none}"
 echo "atlas:        $atlas"
 echo "spawn area:   $spawn_lines lines  first=${spawn_first:-none} last=${spawn_last:-none}"
 echo "tick lines:   $tick_lines   first=${tick_first:-none} last=${tick_last:-none}"
 echo "main loop:    $lag_lines line(s) matching \"Can't keep up | 后运行了\"（主循环判据）"
 echo "brand leaks:  $brand   (Forge/FML/earlydisplay/KnotClient, 必须为 0)"
 echo 'main exceptions: '"$crashes"
+echo "SANDBOX_VERDICT verdict=$VERDICT crash_source=${crash_source:-none} exit=$CODE child_exit=${child_exit:-none} progress_steps=$progress_steps main_exceptions=$crashes refusal=${refusal_code:-none} atlas=$atlas spawn=$spawn_lines tick_lines=$tick_lines brand_leaks=$brand"
 
-if [ "$CODE" = "0" ] || [ "$CODE" = "4" ]; then
+# `last-success.sh` 这个名字只配给 RAN：退出码 0/4 但一条进度行都没有的启动不是成功，照着它复现只会复现一次没跑起来。
+if [ "$VERDICT" = "RAN" ]; then
     {
         echo "#!/usr/bin/env bash"
         echo "# 最后一次拉起来的完整命令（$(date -Is)）。重跑它得到同一条启动路径。"

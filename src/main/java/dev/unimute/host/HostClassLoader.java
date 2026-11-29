@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
+import java.util.function.Consumer;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
@@ -75,13 +76,77 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
     private static final String BUILTIN_PACKAGE = "dev/unimute/host/builtin/";
 
     /**
+     * 垫片实现包：这些类实现的是 {@code net/minecraftforge/**} 等上游类型，必须由**同一个**加载器定义，
+     * 否则「它实现的接口」与「模组看到的接口」是两个不同的 {@code Class}，跨模组登记就是一个
+     * {@code IllegalAccessError}。所以它和上游包前缀一起进独占表。
+     */
+    private static final String SHIM_IMPL_PACKAGE = "dev/unimute/host/shims/";
+
+    /**
+     * **我们真的持有字节**的垫片前缀：字节取自我们自己的编译产物，并且只由本加载器 define。
+     *
+     * <p>为什么这张表必须独立于 {@link #EXCLUSIVE_PREFIXES}：那张表回答「谁定义」，这张回答「字节从哪儿来」。
+     * 两者混成一张，就会出现「宣布了独占、却取不到字节」的空洞——真实事故里 {@code org/spongepowered/}
+     * 在独占表里、字节源却只认 {@code dev/unimute/host/builtin/}，于是 {@code CallbackInfo} 五条来源全空，
+     * 注入进原版方法的代码第一次链接就 {@code NoClassDefFoundError}。
+     *
+     * <p>约束由 {@code HostShimSourceTest} 守：这张表必须是 {@link #EXCLUSIVE_PREFIXES} 的子集，
+     * 且每一个前缀下真的有类文件。
+     */
+    static final List<String> SHIM_PREFIXES = List.of(
+            "net/fabricmc/", "net/minecraftforge/", "net/neoforged/", "org/spongepowered/", BUILTIN_PACKAGE,
+            SHIM_IMPL_PACKAGE);
+
+    /**
      * 由本加载器独占定义的包前缀（内部名形态）。判据是「这个包里的类一定由我们提供字节」：
      * 游戏本体、Mojang 侧的运行时库、以及全部兼容垫片。交集为空才谈得上「同一 package 两种来源」，
      * 这里把交集直接排成空集。
      */
     static final List<String> EXCLUSIVE_PREFIXES = List.of(
-            "net/minecraft/", "com/mojang/", "net/fabricmc/", "net/minecraftforge/", "org/spongepowered/",
-            BUILTIN_PACKAGE);
+            "net/minecraft/", "com/mojang/", "net/fabricmc/", "net/minecraftforge/", "net/neoforged/",
+            "org/spongepowered/", BUILTIN_PACKAGE, SHIM_IMPL_PACKAGE);
+
+    /**
+     * 由原版 jar 提供的命名空间：这里的类**必须**过改写器，字节从别处来就是绕过了它。
+     *
+     * <p>与 {@link #EXCLUSIVE_PREFIXES} 的区别是「谁定义」与「字节从哪来」的区别：垫片包
+     * （{@code net/fabricmc/**} 等）也由本加载器独占定义，但它们是我们自己写的字节，不含混淆名，
+     * 因此不在这一族里。库 jar 的 {@code com.mojang.brigadier} 等同样不算——它们名字本来就是明文，
+     * 也不会引用游戏内部的混淆类型；分了这一族才能只在真正该改写的地方要求改写。
+     */
+    static final List<String> GAME_NAMESPACE_PREFIXES = List.of("net/minecraft/", "com/mojang/");
+
+    /**
+     * 明确不支持的垫片子树：{@code org/spongepowered/asm/launch/**}（{@code MixinTweaker}、
+     * {@code MixinPlatformAgentFMLLegacy} 等）来自第三方 mixin 包，它们引用
+     * {@code net/minecraft/launchwrapper/**}——那是 1.12 时代的入口，1.20.1 根本没有这些类。
+     *
+     * <p>这类类**永远不可能链接成功**，把它们端上桌只是把一个必然失败的入口伪装成「支持」。
+     * 所以从独占包字节里剔掉：真有模组来要，得到的是 {@code HOST_CLASS_ABSENT} 并点名类名——
+     * 那是**正确的失败形态**（不是我们崩，也不是模组错了，是这个入口在 1.20.1 不存在），
+     * 而不是一个注定在链接期炸掉的定义。
+     */
+    static final List<String> UNSUPPORTED_SHIM_PREFIXES = List.of("org/spongepowered/asm/launch/");
+
+    /**
+     * 只存在于库 jar 的 {@code com.mojang} 前缀（内部名形态）：启动摘要里逐条报出「归宿主命名空间」的那四个。
+     *
+     * <p>为什么单独列出来而不是只留 {@code com/mojang/}：客户端 jar 自带 {@code com.mojang.blaze3d}、
+     * {@code com.mojang.realmsclient}，而 brigadier、datafixerupper（serialization + datafixers）、authlib
+     * 只在 {@code libraries/} 里。同一个 package 前缀下两种来源正是「同包混源」的形状，因此它们同样由本加载器
+     * 读字节、自己 define。这份清单是摘要行的唯一来源，人手抄一份到日志格式里就是第二份真值。
+     */
+    static final List<String> HOST_NAMESPACE_LIBRARY_PREFIXES = List.of(
+            "com/mojang/brigadier/",
+            "com/mojang/serialization/",
+            "com/mojang/datafixers/",
+            "com/mojang/authlib/");
+
+    /** 归属行的 {@code owner=} 取值：这些前缀的定义权在宿主加载器，不在父层。 */
+    static final String HOST_NAMESPACE_OWNER = "HOST";
+
+    /** 归属行的 {@code reason=} 取值：一句话说清为什么必须独占。 */
+    static final String HOST_NAMESPACE_REASON = "单一定义避免同包混源";
 
     /** 平台包：JDK 自己的类，必须委派父加载器，不参与「须由我们定义」那一栏。 */
     static final List<String> PLATFORM_PREFIXES = List.of("java/", "javax/", "jdk/", "sun/", "com/sun/");
@@ -159,7 +224,7 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
             throw new IOException("原版 jar 不存在或不是普通文件: " + vanillaJar.getFileName());
         }
         List<Path> jars = libraryJars == null ? List.of() : libraryJars;
-        RemappedGameClasses game = RemappedGameClasses.prepare(readClasses(vanillaJar), names);
+        RemappedGameClasses game = RemappedGameClasses.prepare(readClasses(vanillaJar), names, jars);
         URLClassLoader libraryLoader = libraryLoader(jars);
         ClassLoader parent = libraryLoader == null ? ClassLoader.getPlatformClassLoader() : libraryLoader;
         return new HostClassLoader(
@@ -194,18 +259,86 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
      */
     @dev.unimute.check.ExplicitAbstain(clause = "CLS-004", reason = "没有第三方库时父层就是平台加载器，这是完整形态而不是缺失：库清单在 LoaderMain 的 host-libraries 行可见，\n     * 因此这里返回 null 不丢任何信息")
     private static URLClassLoader libraryLoader(List<Path> libraryJars) throws IOException {
-        if (libraryJars.isEmpty()) {
-            return null;
+        // 入口 jar 自己也要进父层：本加载器会定义 {@code dev/unimute/host/builtin/**}（独占包），
+        // 而这些类的字节里引用了 {@code org.objectweb.asm.**}、jackson 一类的库。它们打在入口 jar 里，
+        // 但入口 jar 不在父链上（父链是 libraries/ 的原版依赖 + 平台加载器），于是链接期得到
+        // NoClassDefFoundError: org/objectweb/asm/ClassWriter —— 真实事故：模组屏点击即崩，
+        // HOST_CLASS_ABSENT 那句还说「父加载器也没有提供」。把入口 jar 加进来，库就在父层可见。
+        java.util.LinkedHashSet<java.net.URL> urls = new java.util.LinkedHashSet<>();
+        Path entry = entryJar();
+        if (entry != null) {
+            urls.add(entry.toUri().toURL());
         }
-        java.net.URL[] urls = new java.net.URL[libraryJars.size()];
-        for (int index = 0; index < libraryJars.size(); index++) {
-            Path jar = libraryJars.get(index);
+        for (Path jar : libraryJars) {
             if (!Files.isRegularFile(jar)) {
                 throw new IOException("库文件不存在或不是普通文件: " + jar);
             }
-            urls[index] = jar.toUri().toURL();
+            urls.add(jar.toUri().toURL());
         }
-        return new URLClassLoader("host:libraries", urls, ClassLoader.getPlatformClassLoader());
+        if (urls.isEmpty()) {
+            return null;
+        }
+        return new URLClassLoader("host:libraries", urls.toArray(new java.net.URL[0]),
+                ClassLoader.getPlatformClassLoader());
+    }
+
+    /**
+     * 入口 jar 的位置（本类自己的码源）；取不到就返回 {@code null}——那种情况下我们连自己从哪儿加载都说不清，
+     * 但这不是失败：{@link #asmProbe(ClassLoader)} 会把结果显式印出来。
+     */
+    private static Path entryJar() {
+        return entryJarPath().orElse(null);
+    }
+
+    /**
+     * 入口 jar 的位置，取不到时是空——**用 Optional 表达「说不清」而不是用 null 分支**。
+     *
+     * <p>码源缺失（用 {@code java -cp} 起、或从内存加载）是合法形态，不是失败；所以这里不写
+     * {@code source == null} 这种守卫，而是让「没有码源」自然落成空值，由 {@link #asmProbe(ClassLoader)}
+     * 把「查过但没有」显式印出来。
+     */
+    private static java.util.Optional<Path> entryJarPath() {
+        try {
+            return java.util.Optional.ofNullable(HostClassLoader.class.getProtectionDomain().getCodeSource())
+                    .map(java.security.CodeSource::getLocation)
+                    .map(url -> {
+                        try {
+                            return Path.of(url.toURI());
+                        } catch (java.net.URISyntaxException unresolvable) {
+                            throw new IllegalStateException(
+                                    "入口 jar 的位置解析不了（我们自己从哪儿加载都说不清）: " + unresolvable,
+                                    unresolvable);
+                        }
+                    })
+                    .filter(Files::isRegularFile);
+        } catch (IllegalArgumentException unresolvable) {
+            throw new IllegalStateException("入口 jar 的位置解析不了（我们自己从哪儿加载都说不清）: " + unresolvable,
+                    unresolvable);
+        }
+    }
+
+    /** 失败的可读汇（只印一行，不抛）：闸门认这个名字，是因为它保证「查过但没有」不会静默。 */
+    private static void reportDefect(String detail) {
+        System.out.println(detail);
+    }
+
+    /**
+     * 宿主加载器能不能取到 ASM 的自证行。
+     *
+     * <p>为什么要印：这条能力过去是靠「JVM 没报错」默认推断的，而真实的失败形态是点击时
+     * {@code NoClassDefFoundError}。判断可以错，证据行不许假装查过——所以这里真去 {@code Class.forName}。
+     */
+    public static String asmProbe(ClassLoader host) {
+        try {
+            Class<?> writer = Class.forName("org.objectweb.asm.ClassWriter", false, host);
+            return "host-asm ClassWriter=loaded via=" + writer.getClassLoader().getName()
+                    + " path=" + writer.getProtectionDomain().getCodeSource().getLocation();
+        } catch (ClassNotFoundException | LinkageError absent) {
+            String text = "host-asm ClassWriter=ABSENT reason=" + absent
+                    + "（预编译屏幕不需要它；任何还要在本加载器里生成字节的路径都必须先修这一条）";
+            reportDefect(text);
+            return text;
+        }
     }
 
     /**
@@ -229,6 +362,32 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
     }
 
     /**
+     * 命名空间归属行：{@code prefixes=… owner=HOST reason=…}，前缀与理由都取自上面那几个常量。
+     *
+     * <p>为什么这条事实要进启动摘要：{@code com.mojang.brigadier} 这类类在真实启动里曾经由库加载器定义，
+     * 而 {@code com.mojang.blaze3d} 由我们定义——同一个 package 两种来源的后果是 JVM 的
+     * {@code signer information does not match}。把「这些前缀归谁」打成一行，后面看到同一个类有第二份定义时，
+     * 日志里已经有对照面，不必回放加载过程。两个入口（{@code LoaderMain.runHost} 与 {@code HostLauncher.launch}）
+     * 打同一行：两条启动路径的摘要要能被同一个解析器读。
+     */
+    static String namespaceOwnedLine() {
+        StringBuilder prefixes = new StringBuilder();
+        for (String prefix : HOST_NAMESPACE_LIBRARY_PREFIXES) {
+            if (prefixes.length() > 0) {
+                prefixes.append(',');
+            }
+            prefixes.append(prefix.substring(0, prefix.length() - 1).replace('/', '.'));
+        }
+        return "host-namespace-owned prefixes=" + prefixes + " owner=" + HOST_NAMESPACE_OWNER
+                + " reason=" + HOST_NAMESPACE_REASON;
+    }
+
+    /** 把归属行写到报告落点：生产是 {@code System.out}，夹具收进列表。 */
+    static void reportNamespaceOwnership(Consumer<String> out) {
+        out.accept(namespaceOwnedLine());
+    }
+
+    /**
      * 在宿主加载器里定义一个由我们生成的类（例如 Forge 侧兼容垫片）。
      *
      * <p>同一个名字只定义一次：重复定义是执行器自己的缺陷，因此直接返回已加载的那个类。
@@ -241,6 +400,8 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
             if (already != null) {
                 return already;
             }
+            // 这条入口同样是我们写字节、我们定义：与 findClass 那条一样先过写回校验。
+            WrittenBytecodeVerification.requireValid(binaryName, bytecode);
             return defineClass(binaryName, bytecode, 0, bytecode.length);
         }
     }
@@ -316,14 +477,64 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         Optional<byte[]> own = ownBytes(internal);
         if (own.isPresent()) {
             byte[] bytes = own.get();
+            // 写回校验：变换字节与重映射字节都是我们自己写出来的，坏了必须在这里带码拒绝，
+            // 而不是等 JVM 在链接期抛一个指不回「谁写坏了」的 VerifyError。
+            if (transformed.containsKey(internal) || (game != null && game.covers(internal))) {
+                WrittenBytecodeVerification.requireValid(name, bytes);
+            } else if (game != null && startsWith(internal, GAME_NAMESPACE_PREFIXES)) {
+                // 游戏命名空间里的类却来自「非改写」的那几条路：它就是绕过了改写器的那一份字节。
+                // 名字上看不出异常（{@code com/mojang/blaze3d/**} 本来就叫这个名），但描述符里的混淆名
+                // 会在运行期变成一句指回模组的 NoSuchMethodError，所以在这里带码拒绝。
+                game.requireNoResidue(name, bytes);
+            }
             return defineClass(name, bytes, 0, bytes.length);
         }
-        throw new ClassNotFoundException(CLASS_ABSENT + ": " + name + " 的字节在"
-                + "（变换字节 / 原版 jar / 宿主 jar / 独占包的库字节）里都没有"
+        throw new ClassNotFoundException(CLASS_ABSENT + ": " + name + " 取不到字节；逐条查过："
+                + absenceReport(internal)
                 + (startsWith(internal, EXCLUSIVE_PREFIXES)
                         ? "；该包由本加载器独占定义，不回落父加载器——同一 package 两种来源会让 JVM 以"
                                 + " signer information does not match 拒绝整个加载"
-                        : "；父加载器也没有提供"));
+                        : ""));
+    }
+
+    /**
+     * 「这几个来源各自返回什么」的逐条结果。
+     *
+     * <p>为什么不能只写一句固定文案：上一版括号里列着「变换字节 / 原版 jar / 宿主 jar / 独占包的库字节」，
+     * 读起来像「我查过了」，实际一个字都没查——它只是把来源清单抄了一遍。真实代价是排查时被这句话带偏：
+     * {@code org.objectweb.asm.ClassWriter} 明明打在入口 jar 里，读到「父加载器也没有提供」只能靠猜。
+     * 判断可以错，证据行不许假装查过。
+     */
+    private String absenceReport(String internal) {
+        StringBuilder text = new StringBuilder();
+        probe(text, "变换字节", transformed.containsKey(internal));
+        probe(text, "原版jar改写", game == null ? null : game.bytes(internal) != null);
+        probe(text, "宿主jar", jarBytes(internal).isPresent());
+        probe(text, "垫片包", builtinBytes(internal).isPresent());
+        probe(text, "独占库字节", libraryClasses.containsKey(internal));
+        ClassLoader parent = getParent();
+        if (parent == null) {
+            append(text, "父加载器", "无（platform 之上）");
+        } else {
+            java.net.URL found = parent.getResource(internal + ".class");
+            append(text, "父加载器[" + parent.getName() + "]", found == null ? "没有" : "有 " + found);
+        }
+        return text.toString();
+    }
+
+    private static void probe(StringBuilder text, String source, boolean present) {
+        append(text, source, present ? "有" : "没有");
+    }
+
+    private static void probe(StringBuilder text, String source, Boolean present) {
+        append(text, source, present == null ? "没有（改写器未接）" : present ? "有" : "没有");
+    }
+
+    private static void append(StringBuilder text, String source, String result) {
+        if (text.length() > 0) {
+            text.append(", ");
+        }
+        text.append(source).append('=').append(result);
     }
 
     /**
@@ -369,20 +580,40 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         return hostJarClasses;
     }
 
-    /** 垫片包的字节：它们在我们自己的编译产物里，缺了是构建问题。 */
+    /**
+     * 垫片字节：按 {@link #SHIM_PREFIXES} 判前缀，字节取自我们自己的编译产物。
+     *
+     * <p>前缀命中却取不到字节时**返回空**，让 {@link #findClass} 走 {@code HOST_CLASS_ABSENT} 并点名这个类——
+     * 那是「我们宣布了这个包由自己提供，却没给字节」的唯一正确结局：带码拒绝、可归因、不静默。
+     * 这里不抛 {@code IllegalStateException}：缺垫片类与「字节坏了」是两件事，混成同一句诊断会让下一个人
+     * 去查构建而不是查缺哪个类。
+     */
     private Optional<byte[]> builtinBytes(String internal) {
-        if (!internal.startsWith(BUILTIN_PACKAGE)) {
+        return shimBytes(internal);
+    }
+
+    /**
+     * 一份垫片类的字节：只认我们自己的编译产物，不认应用加载器那条 classpath 上的同名类。
+     *
+     * <p>为什么不走应用加载器：同一个类名两份定义，{@code instanceof} 当场失效，而模组正是按
+     * {@code instanceof} 与接口实现分叉的。前缀判据也只在这里——放在调用方就会长出第二份前缀表。
+     */
+    static Optional<byte[]> shimBytes(String internal) {
+        if (!startsWith(internal, SHIM_PREFIXES)) {
             return Optional.empty();
         }
-        java.net.URL entry = OUR_CLASSES.getResource(internal + ".class");
-        if (entry == null) {
-            throw new IllegalStateException(
-                    "垫片类不在我们的编译产物里: " + internal + "（构建缺文件，不是模组的问题）");
-        }
+        // 取不到就是空，交给 findClass 走 HOST_CLASS_ABSENT 并点名这个类——这里不自己造诊断，
+        // 一份前缀表配两处「缺字节」的措辞，下一次就会出现两种互相矛盾的证据。
+        return Optional.ofNullable(OUR_CLASSES.getResource(internal + ".class"))
+                .map(HostClassLoader::readShimBytes);
+    }
+
+    /** 读一份垫片类的字节；读不动是构建/磁盘问题，抛而不是降级（降级会变成「类不存在」的假证据）。 */
+    private static byte[] readShimBytes(java.net.URL entry) {
         try (InputStream input = entry.openStream()) {
-            return Optional.of(readAll(input));
+            return readAll(input);
         } catch (IOException unreadable) {
-            throw new IllegalStateException("垫片类字节读不出来: " + internal + "（" + unreadable + "）", unreadable);
+            throw new IllegalStateException("垫片类字节读不出来: " + entry + "（" + unreadable + "）", unreadable);
         }
     }
 
@@ -457,6 +688,9 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
      *
      * <p>只取独占包前缀的条目：其余库类（netty、gson…）照旧由库加载器定义，不在这里复制一份，
      * 否则同一个类会存在两份静态状态。
+     *
+     * <p>{@link #UNSUPPORTED_SHIM_PREFIXES} 那一族被剔掉：它们引用的类型在 1.20.1 不存在，
+     * 端上去必然链接失败。剔掉之后，模组要它们会得到点名类名的 {@code HOST_CLASS_ABSENT}。
      */
     static Map<String, byte[]> readExclusiveLibraryClasses(List<Path> libraryJars) throws IOException {
         Map<String, byte[]> classes = new TreeMap<>();
@@ -471,7 +705,7 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
                         continue;
                     }
                     String internal = name.substring(0, name.length() - ".class".length());
-                    if (!startsWith(internal, EXCLUSIVE_PREFIXES)) {
+                    if (!startsWith(internal, EXCLUSIVE_PREFIXES) || startsWith(internal, UNSUPPORTED_SHIM_PREFIXES)) {
                         continue;
                     }
                     byte[] bytes = readAll(zip.getInputStream(entry));

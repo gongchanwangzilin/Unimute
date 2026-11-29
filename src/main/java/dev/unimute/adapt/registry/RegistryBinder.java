@@ -1,6 +1,7 @@
 package dev.unimute.adapt.registry;
 
 import dev.unimute.host.HostFailure;
+import dev.unimute.host.HostRunner;
 import dev.unimute.host.HostRegistry;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -29,11 +30,26 @@ public final class RegistryBinder {
     private RegistryBinder() {}
 
     /** 一次绑定结果：真的落表的条目与全部失败记录。 */
-    public record Applied(List<HostRegistry.Registration> registered, List<HostFailure> failures) {
+    /**
+     * 一次绑定结果：落表的条目、真的拒绝（模组缺陷/冲突）、以及**能力缺口**（我们认不出的形态）。
+     *
+     * <p>缺口与拒绝是两件事：认不出的注册调用是「适配面不全」（我方债），默认继续加载并留痕；
+     * 只有冲突/重名/畸形声明才是拒绝。把前者写成拒绝，等于把我们的债算成模组的罪。
+     */
+    public record Applied(
+            List<HostRegistry.Registration> registered,
+            List<HostFailure> failures,
+            List<HostRunner.Gap> gaps) {
 
         public Applied {
             registered = List.copyOf(registered);
             failures = List.copyOf(failures);
+            gaps = List.copyOf(gaps);
+        }
+
+        /** 只关心落表与拒绝的老调用点：缺口按空处理。 */
+        public Applied(List<HostRegistry.Registration> registered, List<HostFailure> failures) {
+            this(registered, failures, List.of());
         }
 
         public boolean clean() {
@@ -56,16 +72,22 @@ public final class RegistryBinder {
         Map<String, List<RegistryCall>> callsByMod = new LinkedHashMap<>();
         Map<String, Boolean> singletonVerdict = new LinkedHashMap<>();
         List<HostFailure> failures = new ArrayList<>();
+        List<HostRunner.Gap> gaps = new ArrayList<>();
         for (String modId : mods) {
             List<RegistryCall> calls = new ArrayList<>();
             for (RegistryScanResult scan : scansByMod.get(modId)) {
+                // 没扫过的结果不许当成「扫了、里面没有」：那正是空输入给出合法结论的形态。
+                if (!scan.scanned()) {
+                    throw new IllegalStateException(
+                            "把没扫过的注册扫描结果交给了绑定: modId=" + modId);
+                }
                 for (UnmappedRegistryCall unmapped : scan.unmapped()) {
-                    failures.add(HostFailure.refuseLoaderGap(
-                            "registry-adapter",
+                    // 认不出的注册调用 = 我们适配面不全，不是模组声明非法：记缺口、继续加载，
+                    // --strict 下由装配层把缺口当拒绝（那一条在 LoaderMain 里）。
+                    gaps.add(new HostRunner.Gap(
                             "REGISTRY_UNMAPPED",
-                            "CLS-006",
                             modId,
-                            "模组 " + modId + " 的注册声明无法规范化，拒绝部分加载: " + unmapped.message()));
+                            "注册调用形态认不出（适配面缺口）: " + unmapped.message()));
                 }
                 calls.addAll(scan.calls());
             }
@@ -97,7 +119,7 @@ public final class RegistryBinder {
         }
         registered.sort(Comparator.comparing((HostRegistry.Registration registration) -> registration.kind().key())
                 .thenComparing(HostRegistry.Registration::identifier));
-        return new Applied(registered, failures);
+        return new Applied(registered, failures, gaps);
     }
 
     /**

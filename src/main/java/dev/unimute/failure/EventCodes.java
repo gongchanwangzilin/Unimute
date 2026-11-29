@@ -41,8 +41,49 @@ public final class EventCodes {
      */
     public static final String HYBRID_FORMAT_CHOSEN = "HYBRID_FORMAT_CHOSEN";
 
+    /**
+     * 我们判出了制品的来源格式（用哪家的描述符装载它），依据写在同一行里。
+     *
+     * <p>为什么算事件而不是拒绝：这是**分类成功**的记账。它给「这件制品按哪种格式装载」留下可复核的
+     * 一行（{@code by=evidence} 还是 {@code by=tie}），而判决本身照旧由后面的阶段决定。
+     * 少了它，报表只剩结果、没有判据，出了错只能重跑一遍才知道当时凭什么这么判。
+     */
+    public static final String CLASSIFY_CHOICE = "CLASSIFY_CHOICE";
+
+    /**
+     * 两种格式的证据**打平**，我们按固定次序兜底选了一种。
+     *
+     * <p>平票不是失败，但它必须留痕：兜底选错的话，后面的拒绝理由会指错方向，而日志里看不出
+     * 「这一步本来就没判出来」。所以它单独成码，与 {@link #CLASSIFY_CHOICE} 分开——一条是判出来了，
+     * 一条是没判出来但按规则落地。
+     */
+    public static final String CLASSIFY_TIE = "CLASSIFY_TIE";
+
+    /**
+     * 一件制品按哪种格式装载**判不出来**（两种描述符都没有，或都没有被代码实质化）。
+     *
+     * <p>归我方视野不足、不是模组缺陷：判不出来时按既定口径带缺口继续加载（判决
+     * {@code PARTIALLY_EFFECTIVE}），不是整件拒绝。这个码是那件事唯一的痕迹。
+     */
+    public static final String CLASSIFY_UNKNOWN = "CLASSIFY_UNKNOWN";
+
+    /**
+     * 启动器给出的证据与制品自己的声明**互相矛盾**（例如启动器说这是 Fabric 制品，而 jar 里只有
+     * Forge 描述符被实质化）。
+     *
+     * <p>矛盾不是谁错，而是「我们按哪一个装」必须选一个并说明。所以它记事件、进启动摘要的
+     * 「我们看见了什么」那一节，由读取的人看到分歧在哪两条证据之间。
+     */
+    public static final String LAUNCHER_CONTRADICTS_ARTIFACT = "LAUNCHER_CONTRADICTS_ARTIFACT";
+
     /** 全部事件码，供摘要与审计遍历；顺序固定。 */
-    private static final List<String> ALL = List.of(METADATA_STUB_IGNORED, HYBRID_FORMAT_CHOSEN);
+    private static final List<String> ALL = List.of(
+            METADATA_STUB_IGNORED,
+            HYBRID_FORMAT_CHOSEN,
+            CLASSIFY_CHOICE,
+            CLASSIFY_TIE,
+            CLASSIFY_UNKNOWN,
+            LAUNCHER_CONTRADICTS_ARTIFACT);
 
     private EventCodes() {}
 

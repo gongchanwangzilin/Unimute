@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * 版本范围求值：两种来源语法都支持，解析不了就明确说「解析不了」，绝不当成满足。
@@ -18,7 +19,9 @@ import java.util.Objects;
  * <p>判据只看第一个字符：以 {@code [} 或 {@code (} 开头按 Maven 解析，其余按 semver 解析。
  * 两种语法在真实制品里从不混用（Fabric 写 {@code >=1.20 <1.21}，Forge/NeoForge 写 {@code [1.20,1.21)}）。
  *
- * <p>范围文本里的版本号只接受点分数字（1~4 段）；出现字母、空段，一律 {@link Parsed.Unparseable}
+ * <p>范围端点的版本号只接受点分数字（1~4 段）外加一个可选的限定符，按 {@link #versionText} 归一：
+ * {@code <1.20.2-}（Fabric 写的空预发布标记，等价于 {@code <1.20.2}）、{@code >=1.21-beta.2}
+ * 这两种真实写法都必须能求值。端点里出现其它字母、或空段，一律 {@link Parsed.Unparseable}
  * ——那是「我们不支持这种写法」，不是「版本不满足」。
  *
  * <p>被比较的版本字符串允许带 Forge/NeoForge 限定符，按 {@link VersionText} 的规则归一：构建标记
@@ -158,9 +161,10 @@ public sealed interface VersionRange {
                 continue;
             }
             String rest = head.substring(keyword.length());
-            if (digitsOnly(rest)) {
+            String ordinalDigits = rest.startsWith(".") ? rest.substring(1) : rest;
+            if (digitsOnly(ordinalDigits)) {
                 return new VersionText.Known(
-                        new Version(segments, prereleaseRank(keyword), ordinal(rest)));
+                        new Version(segments, prereleaseRank(keyword), ordinal(ordinalDigits)));
             }
         }
         return new VersionText.Unknown(qualifier);
@@ -373,17 +377,23 @@ public sealed interface VersionRange {
 
         enum Operator { ANY, EQUAL, GREATER, GREATER_OR_EQUAL, LESS, LESS_OR_EQUAL, PREFIX }
 
-        /** 一个比较符：运算符 + 版本段（{@link Operator#ANY} 不需要版本）。 */
-        record Comparator(Operator operator, List<Integer> segments) {
+        /**
+         * 一个比较符：运算符 + 端点版本（{@link Operator#ANY} 不需要版本）。
+         *
+         * <p>端点带着预发布信息：{@code >=1.21-beta.2} 的下界是 {@code 1.21-beta.2} 本身，
+         * 于是 {@code 1.21} 与 {@code 1.21.1} 都满足它。若把端点归一成纯发行版 {@code 1.21}，
+         * 这个范围会把 1.21-beta.3 判成不满足——方向刚好反了。
+         */
+        record Comparator(Operator operator, Version bound) {
 
             boolean accepts(Version version) {
                 if (operator == Operator.ANY) {
                     return true;
                 }
                 if (operator == Operator.PREFIX) {
-                    return VersionOrder.startsWith(version.segments(), segments);
+                    return VersionOrder.startsWith(version.segments(), bound.segments());
                 }
-                int order = version.compareTo(Version.release(segments));
+                int order = version.compareTo(bound);
                 return switch (operator) {
                     case EQUAL -> order == 0;
                     case GREATER -> order > 0;
@@ -419,7 +429,8 @@ public sealed interface VersionRange {
 
         private static Parsed parseToken(String token) {
             if (token.equals("*") || token.equalsIgnoreCase("x")) {
-                return new Parsed.Accepted(new SemverRange(List.of(new Comparator(Operator.ANY, List.of()))));
+                return new Parsed.Accepted(
+                        new SemverRange(List.of(new Comparator(Operator.ANY, Version.release(List.of())))));
             }
             String rest = token;
             Operator operator = null;
@@ -446,31 +457,33 @@ public sealed interface VersionRange {
                 if (prefix.isEmpty()) {
                     return new Parsed.Unparseable("通配范围的前缀不是版本号: " + token);
                 }
-                return new Parsed.Accepted(
-                        new SemverRange(List.of(new Comparator(Operator.PREFIX, prefix))));
+                return new Parsed.Accepted(new SemverRange(
+                        List.of(new Comparator(Operator.PREFIX, Version.release(prefix)))));
             }
-            List<Integer> segments = VersionOrder.parse(rest);
-            if (segments.isEmpty()) {
-                return new Parsed.Unparseable("版本号不是点分数字: " + token);
-            }
-            return new Parsed.Accepted(
-                    new SemverRange(List.of(new Comparator(operator == null ? Operator.EQUAL : operator, segments))));
+            return switch (endpointOf(rest)) {
+                case VersionEndpoint.Value value -> new Parsed.Accepted(new SemverRange(List.of(
+                        new Comparator(operator == null ? Operator.EQUAL : operator, value.version()))));
+                case VersionEndpoint.Unbounded unbounded -> new Parsed.Unparseable("比较符后面必须跟版本号: " + token);
+                case VersionEndpoint.Malformed malformed -> new Parsed.Unparseable("版本号不是点分数字: " + token);
+            };
         }
 
         /** {@code ~1.2} 等价于 {@code >=1.2 <1.3}；{@code ^1.2} 等价于 {@code >=1.2 <2.0}。 */
         private static Parsed tildeOrCaret(String rest, String marker) {
-            List<Integer> segments = VersionOrder.parse(rest);
-            if (segments.isEmpty()) {
-                return new Parsed.Unparseable(marker + " 后的版本号不是点分数字: " + marker + rest);
-            }
-            List<Integer> upper;
-            if (marker.equals("~")) {
-                upper = List.of(segments.get(0), segments.size() > 1 ? segments.get(1) + 1 : 1);
-            } else {
-                upper = List.of(segments.get(0) + 1);
-            }
-            return new Parsed.Accepted(new SemverRange(List.of(
-                    new Comparator(Operator.GREATER_OR_EQUAL, segments), new Comparator(Operator.LESS, upper))));
+            return switch (endpointOf(rest)) {
+                case VersionEndpoint.Value value -> {
+                    List<Integer> segments = value.version().segments();
+                    List<Integer> upper = marker.equals("~")
+                            ? List.of(segments.get(0), segments.size() > 1 ? segments.get(1) + 1 : 1)
+                            : List.of(segments.get(0) + 1);
+                    yield new Parsed.Accepted(new SemverRange(List.of(
+                            new Comparator(Operator.GREATER_OR_EQUAL, value.version()),
+                            new Comparator(Operator.LESS, Version.release(upper)))));
+                }
+                case VersionEndpoint.Unbounded unbounded -> new Parsed.Unparseable("比较符后面必须跟版本号: " + marker);
+                case VersionEndpoint.Malformed malformed ->
+                        new Parsed.Unparseable(marker + " 后的版本号不是点分数字: " + marker + rest);
+            };
         }
 
         private static String symbolOf(Operator operator) {
@@ -495,7 +508,11 @@ public sealed interface VersionRange {
             }
         }
 
-        record Interval(List<Integer> lower, boolean lowerInclusive, List<Integer> upper, boolean upperInclusive) {
+        record Interval(
+                Optional<Version> lower,
+                boolean lowerInclusive,
+                Optional<Version> upper,
+                boolean upperInclusive) {
 
             /**
              * 开区间端点：{@code [1.20,)} / {@code (,1.21]} 这类写法里空的一侧是「无界」，
@@ -503,14 +520,14 @@ public sealed interface VersionRange {
              * 那是 1.20.1 的 Forge 制品最常见的写法（geckolib / Placebo / architectury 都用它）。
              */
             boolean contains(Version version) {
-                if (!lower.isEmpty()) {
-                    int lowerOrder = version.compareTo(Version.release(lower));
+                if (lower.isPresent()) {
+                    int lowerOrder = version.compareTo(lower.get());
                     if (lowerOrder < 0 || (lowerOrder == 0 && !lowerInclusive)) {
                         return false;
                     }
                 }
-                if (!upper.isEmpty()) {
-                    int upperOrder = version.compareTo(Version.release(upper));
+                if (upper.isPresent()) {
+                    int upperOrder = version.compareTo(upper.get());
                     return upperOrder < 0 || (upperOrder == 0 && upperInclusive);
                 }
                 return true;
@@ -574,27 +591,80 @@ public sealed interface VersionRange {
             }
             String body = trimmed.substring(1, trimmed.length() - 1);
             int comma = body.indexOf(',');
-            if (comma < 0) {
-                if (!lowerInclusive || !upperInclusive) {
-                    return new Parsed.Unparseable("单值 Maven 区间必须写成 [1.0]: " + part);
-                }
-                List<Integer> exact = VersionOrder.parse(body.trim());
-                if (exact.isEmpty()) {
-                    return new Parsed.Unparseable("Maven 单值区间的版本号不是点分数字: " + part);
-                }
-                return new Parsed.Accepted(new MavenRange(List.of(new Interval(exact, true, exact, true))));
-            }
-            List<Integer> lower = VersionOrder.parse(body.substring(0, comma).trim());
-            List<Integer> upper = VersionOrder.parse(body.substring(comma + 1).trim());
-            if (lower.isEmpty() && !body.substring(0, comma).trim().isEmpty()) {
-                return new Parsed.Unparseable("Maven 下界不是点分数字: " + part);
-            }
-            if (upper.isEmpty() && !body.substring(comma + 1).trim().isEmpty()) {
-                return new Parsed.Unparseable("Maven 上界不是点分数字: " + part);
-            }
-            return new Parsed.Accepted(new MavenRange(
-                    List.of(new Interval(lower, lowerInclusive, upper, upperInclusive))));
+            return comma < 0
+                    ? singleValue(part, body.trim(), lowerInclusive, upperInclusive)
+                    : twoSided(part, body.substring(0, comma), body.substring(comma + 1), lowerInclusive, upperInclusive);
         }
+
+        /** {@code [1.20.1]}：两端同一个版本，必须是双闭。 */
+        private static Parsed singleValue(String part, String body, boolean lowerInclusive, boolean upperInclusive) {
+            return switch (endpointOf(body)) {
+                case VersionEndpoint.Value value -> lowerInclusive && upperInclusive
+                        ? new Parsed.Accepted(new MavenRange(List.of(new Interval(
+                                Optional.of(value.version()), true, Optional.of(value.version()), true))))
+                        : new Parsed.Unparseable("单值 Maven 区间必须写成 [1.0]: " + part);
+                case VersionEndpoint.Unbounded unbounded -> new Parsed.Unparseable("单值 Maven 区间缺版本号: " + part);
+                case VersionEndpoint.Malformed malformed ->
+                        new Parsed.Unparseable("Maven 单值区间的版本号不是点分数字: " + part);
+            };
+        }
+
+        /** {@code [1.20,1.21)}：一侧可以为空，表示那一侧无界。 */
+        private static Parsed twoSided(
+                String part, String lowerText, String upperText, boolean lowerInclusive, boolean upperInclusive) {
+            VersionEndpoint lower = endpointOf(lowerText);
+            VersionEndpoint upper = endpointOf(upperText);
+            return switch (lower) {
+                case VersionEndpoint.Malformed malformed -> new Parsed.Unparseable("Maven 下界不是点分数字: " + part);
+                case VersionEndpoint.Value lowerValue -> switch (upper) {
+                    case VersionEndpoint.Malformed malformed ->
+                            new Parsed.Unparseable("Maven 上界不是点分数字: " + part);
+                    case VersionEndpoint.Value upperValue -> new Parsed.Accepted(new MavenRange(List.of(new Interval(
+                            Optional.of(lowerValue.version()), lowerInclusive,
+                            Optional.of(upperValue.version()), upperInclusive))));
+                    case VersionEndpoint.Unbounded unbounded -> new Parsed.Accepted(new MavenRange(List.of(new Interval(
+                            Optional.of(lowerValue.version()), lowerInclusive, Optional.empty(), upperInclusive))));
+                };
+                case VersionEndpoint.Unbounded unbounded -> switch (upper) {
+                    case VersionEndpoint.Malformed malformed ->
+                            new Parsed.Unparseable("Maven 上界不是点分数字: " + part);
+                    case VersionEndpoint.Value upperValue -> new Parsed.Accepted(new MavenRange(List.of(new Interval(
+                            Optional.empty(), lowerInclusive, Optional.of(upperValue.version()), upperInclusive))));
+                    case VersionEndpoint.Unbounded boundless ->
+                            new Parsed.Unparseable("Maven 区间两端都为空，没有可求值的范围: " + part);
+                };
+            };
+        }
+    }
+
+    /**
+     * 范围端点 → 身份（{@link VersionEndpoint}）。端点走与「被比较的版本」同一套归一（{@link #versionText}），因此
+     * {@code 1.20.2-}（空预发布标记）读成 {@code 1.20.2}，{@code 1.21-beta.2} 读成带预发布名次的
+     * {@code 1.21-beta.2}。这两条都是真实制品写过的形态：fabric-api 写 {@code >=1.20 <1.20.2-}，
+     * modmenu 写 {@code >=1.19.4-}。把它们判成「读不懂」会让两个正经的 1.20.1 制品被当成
+     * 「版本声明是坏的」拒掉——那是误杀，不是我们的能力缺口。
+     */
+    static VersionEndpoint endpointOf(String text) {
+        return Optional.ofNullable(text)
+                .map(String::trim)
+                .filter(trimmed -> !trimmed.isEmpty())
+                .map(trimmed -> trimmed.equals("*") ? new VersionEndpoint.Unbounded() : classifyEndpoint(trimmed))
+                .orElseGet(VersionEndpoint.Unbounded::new);
+    }
+
+    private static VersionEndpoint classifyEndpoint(String trimmed) {
+        return versionText(trimmed) instanceof VersionText.Known known
+                ? new VersionEndpoint.Value(known.version())
+                : new VersionEndpoint.Malformed(trimmed);
+    }
+
+    /** 端点版本；无界与写坏了都给空（调用方要区分两者时用 {@link #endpointOf}）。 */
+    static Optional<Version> endpointVersion(String text) {
+        return switch (endpointOf(text)) {
+            case VersionEndpoint.Value value -> Optional.of(value.version());
+            case VersionEndpoint.Unbounded unbounded -> Optional.empty();
+            case VersionEndpoint.Malformed malformed -> Optional.empty();
+        };
     }
 
     /** 点分数字版本号的解析；任何非数字段都算不可解析。 */

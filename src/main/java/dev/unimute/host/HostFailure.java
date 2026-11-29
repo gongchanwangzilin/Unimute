@@ -1,5 +1,6 @@
 package dev.unimute.host;
 
+import dev.unimute.failure.HostCodes;
 import dev.unimute.failure.Attribution;
 import dev.unimute.failure.FailureClassifier;
 import dev.unimute.failure.LoadRefusal;
@@ -30,6 +31,42 @@ public record HostFailure(String code, String subject, String clause, String det
     public static final String MOD_CLASS_LINK_FAILED = "MOD_CLASS_LINK_FAILED";
     /** 模组类的静态初始化器抛了异常。 */
     public static final String MOD_CLASS_INIT_FAILED = "MOD_CLASS_INIT_FAILED";
+    /**
+     * 类集合里有这个名字，却顺着登记它的那个容器读不出字节（读取口缺失或容器拒绝该条目）。
+     *
+     * <p>归 {@code LOADER_DEFECT}：条目与读取口都是我们自己装配出来的两份视图，它们对不上是我们的事，
+     * 与模组写什么无关。此前这条走的是裸 {@code IllegalStateException}，一路冒到进程边界被记成
+     * {@code GAME_MAIN_THREW}——一个模组的类读不出来把整场启动杀了。
+     */
+    public static final String MOD_CLASS_BYTES_UNREADABLE = "MOD_CLASS_BYTES_UNREADABLE";
+    /**
+     * 入口点执行器里逃出了一条没有被分类的异常：既不是我们已知的失败形态（{@link HostFailure}），
+     * 也不是模组自己抛的（那会被包成 {@code ENTRYPOINT_INVOCATION_FAILED}）。
+     *
+     * <p>归 {@code LOADER_DEFECT}，并且**只停这个模组**：模组级的失败不许升级成整场启动失败。
+     */
+    public static final String ENTRYPOINT_UNEXPECTED_FAILURE = "ENTRYPOINT_UNEXPECTED_FAILURE";
+    /**
+     * 模组要调用的成员在我们提供的垫片类型上不存在（{@code NoSuchMethodError} / {@code NoSuchFieldError} /
+     * {@code AbstractMethodError}，且被点名的 owner 是 {@code net.minecraftforge.*} / {@code net.fabricmc.*} /
+     * {@code org.spongepowered.*} 这些我们作答的类型）。
+     *
+     * <p>为什么不能落 {@code MOD_CLASS_LINK_FAILED}：那一条把责任写成「制品内部不自洽」，而这些类型是我们写的，
+     * 少一个成员是<b>我们的债</b>。真实事故：{@code cloth-config} 入口点调
+     * {@code ModLoadingContext#registerExtensionPoint(Class, Supplier)}，我们没有这个成员，
+     * 报成模组缺陷会让玩家以为模组坏了。
+     */
+    public static final String MOD_SHIM_MEMBER_ABSENT = "MOD_SHIM_MEMBER_ABSENT";
+    /**
+     * 我们自己写出来的字节（重映射产物 / 注入产物）在 {@code defineClass} 之前没过数据流校验：
+     * 缺陷在加载器写回这一侧，与模组无关。
+     *
+     * <p><b>这个常量只在这里定义一次，不许在别处再写一份字面量。</b>L5 的写回路径（
+     * {@link WrittenBytecodeVerification}）引用它；L4 的 {@code inject/**} 侧要报同一个码时
+     * **引用同一个常量**，不许各写各的字符串——两处字面量在报表里会被算成两个码，一条真实拒绝就此消失在
+     * 「其它」桶里。
+     */
+    public static final String WRITTEN_BYTECODE_INVALID = "WRITTEN_BYTECODE_INVALID";
     /** 入口点方法在声明类及其父类里都不存在（name+descriptor 精确匹配）。 */
     public static final String ENTRYPOINT_METHOD_ABSENT = "ENTRYPOINT_METHOD_ABSENT";
     /** 实例入口点没有可用的无参构造器，无法实例化。 */
@@ -41,6 +78,28 @@ public record HostFailure(String code, String subject, String clause, String det
     /** 入口点描述符不是合法方法描述符，或把 {@code <clinit>} 当入口点。 */
     public static final String ENTRYPOINT_DESCRIPTOR_MALFORMED = "ENTRYPOINT_DESCRIPTOR_MALFORMED";
     /**
+     * 本次加载的报告（{@code <gameDir>/unimute-report.json}）写不出来：目录建不起来、磁盘不可写、路径被占用。
+     *
+     * <p>归 {@code LOADER_DEFECT}：写盘路径与序列化都是我们自己的装配，模组没参与这一步。
+     * 它<b>不阻断启动</b>——报告发生在游戏跑完之后，拿一次成功启动换一份文件是拿大换小——但绝不静默：
+     * 码、路径与原因一起进台账，日志上能看到「这次没有报表」。
+     */
+    public static final String REPORT_WRITE_FAILED = "REPORT_WRITE_FAILED";
+    /**
+     * 启动参数里没有 {@code --gameDir}（或旗标后面没有值）：不知道报告该落在哪儿，本次不写盘。
+     *
+     * <p>归 {@code LOADER_DEFECT}：报告落点由我们自己的启动链决定，模组没参与这一步。
+     * 我们只按透传参数原样取用，不替玩家猜一个默认目录——猜出来的落点等于编造。
+     */
+    public static final String REPORT_GAME_DIR_ABSENT = "REPORT_GAME_DIR_ABSENT";
+    /**
+     * 制品随整批加载一起被拒（CLS-006：转换要么完整要么拒绝），但拒绝记录没有单独点名它。
+     *
+     * <p>归 {@code LOADER_DEFECT}：这是我们「不部分加载」的口径造成的结局，不是模组的缺陷。
+     * 它存在只为让报表里那一行不缺席——进了报告却缺席等于把拒绝藏起来。
+     */
+    public static final String ARTIFACT_REFUSED_WITH_LOAD = "ARTIFACT_REFUSED_WITH_LOAD";
+    /**
      * 入口点执行的前提条件没满足：运行路径还没完成引导（例如原版注册表未 bootstrap）。
      *
      * <p>为什么归加载器缺陷而不归模组缺陷：**前提条件是我们自己的运行时状态**。原版
@@ -49,6 +108,9 @@ public record HostFailure(String code, String subject, String clause, String det
      * 把它记成 {@code MOD_CLASS_INIT_FAILED} 等于告诉玩家「这个模组坏了」，而它可能完全正常。
      */
     public static final String REGISTRY_NOT_BOOTSTRAPPED = "REGISTRY_NOT_BOOTSTRAPPED";
+
+    /** 游戏起来之后崩了，但我们没能把异常导到原版崩溃页：页面接不上，玩家仍看不见。 */
+
 
     /** 参数类型在宿主可提供清单内，但执行器没有安装该类型的实参来源。 */
     public static final String ENTRYPOINT_ARGUMENT_SOURCE_MISSING = "ENTRYPOINT_ARGUMENT_SOURCE_MISSING";

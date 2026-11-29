@@ -3,6 +3,7 @@ package dev.unimute.host;
 import dev.unimute.convert.FabricConverter;
 import dev.unimute.convert.GapLedger;
 import dev.unimute.convert.LoaderClaims;
+import dev.unimute.convert.NestedModules;
 import dev.unimute.depend.DependencyGraph;
 import dev.unimute.convert.NeoForgeConverter;
 import dev.unimute.convert.SourceJar;
@@ -22,6 +23,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -82,6 +84,62 @@ public final class LoaderPipeline {
     /** 来源格式判定留下的观测量（选了哪一侧、忽略了哪份描述符桩），由入口写进启动摘要。 */
     private final List<String> formatNotes = new ArrayList<>();
 
+    /** 判不出来时问谁。默认「不问」：命令行、无人值守、无界面都靠它，且它绝不阻塞。 */
+    private ModLoaderPrompt prompt = ModLoaderPrompt.none();
+
+    /** 本次实例的三元组：目录 ↔ 版本 json ↔ 加载器标签。判定链与界面共用这一份，不各自再推一遍。 */
+    private InstanceContext instance;
+
+    /**
+     * 逐件判决：组模式下每件制品都要有一行，被拒的那件只记它自己，其余制品继续处理。
+     *
+     * <p>此前转换聚合处遇到第一件拒绝就整批结束，45 件语料那次只有 1 件拿到判决行、44 件连转换都没做——
+     * **没有逐件判决就没有通过率**，而通过率是最终口径。
+     */
+    private final List<ArtifactOutcome> artifactOutcomes = new ArrayList<>();
+
+    /** 能力缺口造成的欠账（{@code UNMAPPED_DECLARATIONS} 一族）：默认继续加载，进启动摘要逐条写。 */
+    private final List<String> unmappedDebts = new ArrayList<>();
+
+    /** 归不到具体模组的能力缺口：留着给入口打印，不因此拒绝整组。 */
+    private final List<LoadRefusal> misplacedGaps = new ArrayList<>();
+
+    /** 能力缺口逐轮摘注入的上限：每一轮至少摘掉一个模组，轮数超过模组数就是我们的账算错了。 */
+    private static final int MAX_GAP_ROUNDS = 16;
+
+    /**
+     * 一件制品的判决行。
+     *
+     * @param artifact 制品文件名
+     * @param modIds   这件制品声明并转换成功的模组 id
+     * @param refusals 这件制品的拒绝记录；空表示它被放行
+     * @param debts    这件制品带的能力缺口（我方债），不构成拒绝
+     */
+    public record ArtifactOutcome(
+            String artifact, List<String> modIds, List<LoadRefusal> refusals, List<String> debts) {
+
+        public ArtifactOutcome {
+            modIds = List.copyOf(modIds);
+            refusals = List.copyOf(refusals);
+            debts = List.copyOf(debts);
+        }
+
+        /** 这件制品是否被拒（缺口不算拒绝：缺口是债，我们仍然加载）。 */
+        public boolean refused() {
+            return !refusals.isEmpty();
+        }
+    }
+
+    /** 本次转换的逐件判决，按制品文件名排序（与 {@link #ordered(List)} 同一顺序）。 */
+    public List<ArtifactOutcome> artifactOutcomes() {
+        return List.copyOf(artifactOutcomes);
+    }
+
+    /** 本次转换带的所有能力缺口行：启动摘要「我们放弃了什么」那一节逐条打印。 */
+    public List<String> unmappedDebts() {
+        return List.copyOf(unmappedDebts);
+    }
+
     private final FabricConverter fabricConverter = new FabricConverter();
     private final NeoForgeConverter neoForgeConverter = new NeoForgeConverter();
     private final ForgeConverter forgeConverter = new ForgeConverter();
@@ -98,7 +156,8 @@ public final class LoaderPipeline {
                 List<String> modIds,
                 MixinPreflight.Plan plan,
                 List<UmIr.Mod> mods,
-                Map<String, GapLedger.Reconciliation> reconciliations)
+                Map<String, GapLedger.Reconciliation> reconciliations,
+                LoadClassSet classSet)
                 implements Verdict {
 
             public Planned {
@@ -113,11 +172,42 @@ public final class LoaderPipeline {
             }
         }
 
-        /** 拒绝时给出全部拒绝记录（定序），不返回任何部分计划。 */
-        record Refused(List<LoadRefusal> refusals) implements Verdict {
+        /**
+         * 拒绝时给出全部拒绝记录（定序），不返回任何部分计划。
+         *
+         * @param converted 本次已经转换成功的制品（转换阶段就失败时为空）。它<b>不是</b>「部分计划」——
+         *                  没有任何一件被放行；它存在只是因为拒绝记录的归因常常只写「模组 id 或制品标识」，
+         *                  而报表要按制品分行，得有个把文件名对回模组 id 的对照。拿不到 id 时不许编。
+         */
+        /**
+         * 一部分制品被拒、其余放行（组模式）。**这是装配形态，不是判决取值**：首行判决仍然只有
+         * {@code PASS} / {@code REFUSED} 两个值——多一个值等于让所有外部脚本在「读到没见过的词」时
+         * 自己决定怎么办，那就是「多一个值 = 少一个契约」。
+         *
+         * <p>真相由逐件明细行承担；通过率永远按**制品**算，不按组算。
+         */
+        record PartiallyRefused(
+                List<String> modIds,
+                MixinPreflight.Plan plan,
+                List<UmIr.Mod> mods,
+                Map<String, GapLedger.Reconciliation> reconciliations,
+                LoadClassSet classSet,
+                List<LoadRefusal> refusals)
+                implements Verdict {
+
+            public PartiallyRefused {
+                modIds = List.copyOf(modIds);
+                mods = List.copyOf(mods);
+                reconciliations = Map.copyOf(reconciliations);
+                refusals = List.copyOf(refusals);
+            }
+        }
+
+        record Refused(List<LoadRefusal> refusals, List<UmIr.Mod> converted) implements Verdict {
 
             public Refused {
                 refusals = List.copyOf(refusals);
+                converted = List.copyOf(converted);
             }
 
             /**
@@ -133,12 +223,16 @@ public final class LoaderPipeline {
     /** CONVERT / PREFLIGHT 两个阶段的输出：要么给出该阶段的产物，要么给出该阶段的拒绝记录。 */
     public sealed interface Stage {
         /** CONVERT 成功：UMIR 模组列表，按模组标识排序由调用方决定是否再排。 */
-        record Converted(List<UmIr.Mod> mods, Map<String, GapLedger.Reconciliation> reconciliations)
+        record Converted(
+                List<UmIr.Mod> mods,
+                Map<String, GapLedger.Reconciliation> reconciliations,
+                LoadClassSet classSet)
                 implements Stage {
 
             public Converted {
                 mods = List.copyOf(mods);
                 reconciliations = Map.copyOf(reconciliations);
+                java.util.Objects.requireNonNull(classSet, "converted.classSet");
             }
         }
 
@@ -156,6 +250,42 @@ public final class LoaderPipeline {
      */
     public List<String> formatNotes() {
         return List.copyOf(formatNotes);
+    }
+
+    /**
+     * 装上「问人」的出口。实现由界面层提供；不装就是 {@link ModLoaderPrompt#none()}，
+     * 也就是「问不出就按现状拒」，不阻塞启动。
+     */
+    public void usePrompt(ModLoaderPrompt prompt) {
+        java.util.Objects.requireNonNull(prompt, "prompt");
+        this.prompt = prompt;
+    }
+
+    /** 登记本次实例的三元组（启动器解析出来的目录与版本 json）。判定与界面读同一份。 */
+    public void instance(Path gameDir, Path versionJson, String loaderLabel) {
+        this.instance = new InstanceContext(gameDir, versionJson, loaderLabel);
+    }
+
+    /** 本次实例的三元组；调用方没登记时返回 {@link java.util.Optional#empty()}，不猜。 */
+    public java.util.Optional<InstanceContext> instanceContext() {
+        return java.util.Optional.ofNullable(instance);
+    }
+
+    /**
+     * 实例上下文：目录、版本 json、以及启动器解析出的加载器标签。
+     *
+     * <p>为什么把这三样一起交出去：单独一个路径说明不了「这台机器上跑的是哪个实例」，
+     * 而分类证据（实例 / 启动器 / 制品）要的是三元组对得上，不是三个各自独立的值。
+     */
+    public record InstanceContext(Path gameDir, Path versionJson, String loaderLabel) {
+        public InstanceContext {
+            java.util.Objects.requireNonNull(loaderLabel, "instance.loaderLabel");
+        }
+
+        /** 台账行：一条就能写清「这是哪个实例」。 */
+        public String line() {
+            return "instance gameDir=" + gameDir + " versionJson=" + versionJson + " loader=" + loaderLabel;
+        }
     }
 
     public static Verdict loadAgainstHostJar(List<Path> modJars, Path hostJar) throws IOException {
@@ -251,30 +381,99 @@ public final class LoaderPipeline {
     public Stage convert(List<Path> ordered) throws IOException {
         List<UmIr.Mod> mods = new ArrayList<>();
         Map<String, GapLedger.Reconciliation> reconciliations = new java.util.LinkedHashMap<>();
+        Map<String, Map<String, LoadClassSet.Entry>> containers = new java.util.LinkedHashMap<>();
+        // 每个容器的字节读取口，与 containers 同步合并：条目与读取口是同一个身份的两面。
+        Map<String, java.util.function.Function<String, byte[]>> readers = new java.util.LinkedHashMap<>();
+        List<String> uncovered = new ArrayList<>();
+        List<LoadRefusal> refusals = new ArrayList<>();
+        List<String> debtLines = new ArrayList<>();
         for (Path path : ordered) {
+            String artifact = path.getFileName().toString();
             Stage outcome = convertOne(path);
             if (outcome instanceof Stage.Refused refused) {
-                return refused;
+                // 单件被拒只记它自己那一行，**继续下一件**：整批停掉会让其余制品连转换都没做，
+                // 于是「没有逐件判决」——而没有逐件判决就没有通过率。
+                artifactOutcomes.add(new ArtifactOutcome(artifact, List.of(), refused.refusals(), List.of()));
+                refusals.addAll(refused.refusals());
+                continue;
             }
             if (outcome instanceof Stage.Converted converted) {
                 mods.addAll(converted.mods());
                 reconciliations.putAll(converted.reconciliations());
+                containers.putAll(converted.classSet().byContainer());
+                // 读取口与条目一起搬：合并后只留条目就成了「有名字、没读取口」的残废集合，
+                // 那一条在我们读某个模组的第一个类时才炸，而且炸在启动路径上。
+                readers.putAll(converted.classSet().readers());
+                converted.classSet().uncoveredReason().ifPresent(uncovered::add);
+                List<String> modIds = new ArrayList<>();
+                List<String> debts = new ArrayList<>();
+                for (UmIr.Mod mod : converted.mods()) {
+                    modIds.add(mod.mod().id());
+                    debts.addAll(debtLinesOf(mod, debtLines));
+                }
+                artifactOutcomes.add(new ArtifactOutcome(artifact, modIds, List.of(), debts));
                 continue;
             }
             throw new IllegalStateException("单制品转换只能返回 Converted 或 Refused，实际 " + outcome);
+        }
+        if (!refusals.isEmpty()) {
+            // 全跑完之后再落拒绝档：判决语义与退出码不变（EXIT=1），但每件制品都有了自己的一行。
+            return new Stage.Refused(List.copyOf(refusals));
         }
         java.util.Optional<Stage> duplicateId = duplicateModId(mods);
         if (duplicateId.isPresent()) {
             return duplicateId.get();
         }
-        // CLS-006：转换要么完整要么拒绝。有未承载声明时进 preflight 就是在「转换没做完就当成功」，
-        // 那是最容易把缺口藏起来的一条路——缺口的可见性靠拒绝，不靠事后统计。
-        for (UmIr.Mod mod : mods) {
-            if (!mod.unmappedDeclarations().isEmpty()) {
-                return new Stage.Refused(List.of(refuseIncompleteConversion(mod)));
+        // 未承载声明从硬拒改成**能力缺口 + 继续加载**（我方债）：CLS-006 的「要么完整要么拒绝」说的是
+        // 转换结果本身不完整，而一个我们不认识的声明键不等于制品不可加载——硬拒的后果是 trace 的 inputs 为空、
+        // 比不了分歧，而 trace 是我们判断误杀的唯一工具。缺口逐条进启动摘要，--strict 下由入口中止。
+        return new Stage.Converted(List.copyOf(mods), Map.copyOf(reconciliations),
+                LoadClassSet.of(containers, Map.copyOf(readers), uncovered.isEmpty()
+                        ? java.util.Optional.empty()
+                        : java.util.Optional.of(uncovered.get(0))));
+    }
+
+    /**
+     * 这条拒绝是不是「我们自己的债」。
+     *
+     * <p>两条判据并列：① 码在 `CapabilityGapCodes` 登记表里（构造器级注入、通配、正则、不可访问…）；
+     * ② 归因本身写着 {@code Attribution.LoaderInternal}（SELF 债）。第二条是主判据——
+     * 「凡是归因是我们的码，默认不许中止启动」，而按码列表判会漏掉尚未登记的新码。
+     * 模组缺陷与冲突两类**不**在这里：它们违反的是硬条款，该拒就拒。
+     */
+    private static boolean ourDebt(LoadRefusal refusal) {
+        if (dev.unimute.failure.CapabilityGapCodes.isCapabilityGap(refusal.code())) {
+            return true;
+        }
+        return refusal.attribution() instanceof dev.unimute.failure.Attribution.LoaderInternal;
+    }
+
+    /** 摘掉一个模组的注入声明：入口点、注册、依赖都留着，只放弃我们这一代还不支持的注入。 */
+    private static UmIr.Mod withoutMixins(UmIr.Mod mod) {
+        return new UmIr.Mod(mod.umirVersion(), mod.sourceLoader(), mod.side(), mod.artifact(), mod.mod(),
+                mod.entrypoints(), List.of(), mod.dependencies(), mod.unmappedDeclarations());
+    }
+
+    /**
+     * 组装「问什么」：全部取原文（描述符清单、声明的 id、候选），不加我们的推断。
+     *
+     * <p>模组名/版本/描述/图标这几样，本层只从描述符的**条目名**与声明 id 里取得到，
+     * 更细的字段在转换器手里；界面层要用更全的字段时，从 {@code Claim} 的原文里读，不要另开一条解析路。
+     */
+    private static ModLoaderPrompt.Question question(SourceJar jar, LoaderClaims.Ambiguous ambiguous) {
+        java.util.List<String> descriptors = new java.util.ArrayList<>();
+        java.util.List<LoaderClaims.Format> candidates = new java.util.ArrayList<>();
+        for (LoaderClaims.Claim claim : ambiguous.claims()) {
+            descriptors.add(claim.descriptor() + " (claims " + claim.format().label()
+                    + (claim.substantiated() ? "，已实质化" : "，未实质化") + ")");
+            if (!candidates.contains(claim.format())) {
+                candidates.add(claim.format());
             }
         }
-        return new Stage.Converted(List.copyOf(mods), Map.copyOf(reconciliations));
+        String declaredId = ambiguous.claims().isEmpty() ? "" : ambiguous.claims().get(0).declaredId();
+        String icon = jar.entryNames().stream().filter(name -> name.endsWith(".png")).findFirst().orElse("");
+        return new ModLoaderPrompt.Question(jar.fileName(), declaredId, "", "", icon,
+                descriptors, candidates);
     }
 
     private Stage convertOne(Path path) throws IOException {
@@ -289,51 +488,189 @@ public final class LoaderPipeline {
         // 数份数会把作者故意放的桩（journeymap 的 fabric.mod.json 只有一个 preLaunch）判成冲突。
         switch (LoaderClaims.select(jar)) {
             case LoaderClaims.Ambiguous ambiguous -> {
-                return new Stage.Refused(List.of(refuseAmbiguousMetadata(jar, ambiguous)));
+                // 前两级判不出来时问一次人：用户的选择优先于前两级，并且记进 formatNotes。
+                // 问不出（命令行 / 无人值守 / 用户取消）才按现状拒——不许阻塞、不许每件都问。
+                ModLoaderPrompt.Question question = question(jar, ambiguous);
+                java.util.Optional<LoaderClaims.Format> answered = prompt.ask(question);
+                formatNotes.add(question.line());
+                if (answered.isEmpty()) {
+                    return new Stage.Refused(List.of(refuseAmbiguousMetadata(jar, ambiguous)));
+                }
+                formatNotes.add("来源格式由用户选择: " + answered.get().label() + "（file=" + jar.fileName() + "）");
+                System.out.println("mod-format chosen-by-user file=" + jar.fileName()
+                        + " format=" + answered.get().label() + "（前两级判不出来，由用户选定）");
+                return withNestedModules(path, convertAs(jar, answered.get()));
             }
             case LoaderClaims.Unsubstantiated unsubstantiated -> {
                 return new Stage.Refused(List.of(refuseMissingMetadata(jar, unsubstantiated.detail())));
             }
             case LoaderClaims.Chosen chosen -> {
                 formatNotes.addAll(chosen.notes());
-                return convertAs(jar, chosen.format());
+                return withNestedModules(path, convertAs(jar, chosen.format()));
             }
         }
     }
 
-    /** 按判定出的来源格式走对应转换器。 */
+    /**
+     * 把 jar-in-jar 内嵌模块并进转换结果。
+     *
+     * <p>为什么必须并：{@code NestedModules.collect} 早就把 {@code META-INF/jarjar/} 里的模块展开成清单项，
+     * 但它此前<b>没有任何调用点</b>。于是 create 这类把 {@code flywheel}/{@code ponder} 放在 jarjar 里的制品，
+     * 在依赖判定眼里根本没带这两个模组——一条「声明的依赖不在装载集里」的 {@code DEPENDENCY_MISSING}
+     * 把正常模组判死。这是**误杀**，不是缺口。
+     *
+     * <p>合并顺序：外层在前（外层若已在转换结果里就跳过），内嵌按条目路径字典序——由
+     * {@link NestedModules#collect(Path)} 给的顺序决定，本方法不再排一次。
+     *
+     * <p>类集合不在这里重建：{@code Collector} 建类集合时已经遍历了 {@code jar.nestedJars()}，内嵌容器的
+     * 类条目本来就在同一份 {@link LoadClassSet} 里。再建一份就回到「同一事实两个答案」的老路。
+     */
+    private Stage withNestedModules(Path path, Stage converted) throws IOException {
+        if (converted instanceof Stage.Refused refused) {
+            return refused;
+        }
+        if (!(converted instanceof Stage.Converted convertedStage)) {
+            throw new IllegalStateException("单制品转换只能返回 Converted 或 Refused，实际 " + converted);
+        }
+        NestedModules.Result nested = NestedModules.collect(path);
+        if (nested instanceof NestedModules.Result.Refused refused) {
+            return new Stage.Refused(List.of(refused.refusal()));
+        }
+        if (!(nested instanceof NestedModules.Result.Collected collected)) {
+            throw new IllegalStateException("嵌套展开只能返回 Collected 或 Refused，实际 " + nested);
+        }
+        java.util.Set<String> present = new java.util.LinkedHashSet<>();
+        for (UmIr.Mod mod : convertedStage.mods()) {
+            present.add(mod.mod().id());
+        }
+        List<UmIr.Mod> merged = new ArrayList<>(convertedStage.mods());
+        for (NestedModules.Entry entry : collected.entries()) {
+            // 外层由 convertAs 转过了（convertAll 里也有它），这里只并真正的内嵌层。
+            if (!entry.nested()) {
+                continue;
+            }
+            if (present.add(entry.modId())) {
+                merged.add(entry.ir());
+            }
+        }
+        return new Stage.Converted(List.copyOf(merged), convertedStage.reconciliations(),
+                convertedStage.classSet());
+    }
+
+    /**
+     * 按判定出的来源格式走对应转换器——**取该制品的全部模块**，不只外层。
+     *
+     * <p>为什么必须走 {@code convertAll}：一个制品可以装多个模组（Fabric 的地基 {@code fabric-api}、
+     * 以及 c2me 这类把 26 个模块放进 {@code META-INF/jars/} 的制品）。只转外层会得到「0 个混入、
+     * 0 个入口点」，于是依赖校验看见的是「同包的模块不存在」，把一次**我们没转**记成模组的
+     * {@code DEPENDENCY_MISSING}——性质错，玩家还会去装一个不需要装的 jar。
+     */
     private Stage convertAs(SourceJar jar, LoaderClaims.Format format) {
-        if (format == LoaderClaims.Format.FORGE) {
-            ForgeConverter.Outcome outcome = forgeConverter.convert(jar);
-            if (outcome instanceof ForgeConverter.Outcome.Refused refused) {
-                return new Stage.Refused(List.of(refused.refusal()));
+        Collector collector = new Collector(jar);
+        switch (format) {
+            case FORGE -> {
+                // Forge 制品没有「一个 jar 装多个模组」的约定（它的嵌套走 jar-in-jar 依赖，元数据仍在
+                // 外层 mods.toml），所以这一格就是一个结果，套用 convertAll 只会多一层壳。
+                ForgeConverter.Outcome outcome = forgeConverter.convert(jar);
+                if (outcome instanceof ForgeConverter.Outcome.Converted converted) {
+                    collector.converted(converted.ir(), converted.reconciliation());
+                } else if (outcome instanceof ForgeConverter.Outcome.Refused refused) {
+                    collector.refused(refused.refusal());
+                } else {
+                    collector.unknown(outcome);
+                }
             }
-            if (outcome instanceof ForgeConverter.Outcome.Converted converted) {
-                return new Stage.Converted(List.of(converted.ir()), reconciliationOf(converted.ir(), converted.reconciliation()));
+            case NEOFORGE -> {
+                for (NeoForgeConverter.Outcome outcome : neoForgeConverter.convertAll(jar)) {
+                    if (outcome instanceof NeoForgeConverter.Outcome.Converted converted) {
+                        collector.converted(converted.ir(), converted.reconciliation());
+                    } else if (outcome instanceof NeoForgeConverter.Outcome.Refused refused) {
+                        collector.refused(refused.refusal());
+                    } else {
+                        collector.unknown(outcome);
+                    }
+                }
             }
-            return new Stage.Refused(List.of(refuseUnknownOutcome(jar, outcome)));
+            case FABRIC -> {
+                for (FabricConverter.Outcome outcome : fabricConverter.convertAll(jar)) {
+                    if (outcome instanceof FabricConverter.Outcome.Converted converted) {
+                        collector.converted(converted.ir(), converted.reconciliation());
+                    } else if (outcome instanceof FabricConverter.Outcome.Refused refused) {
+                        collector.refused(refused.refusal());
+                    } else {
+                        collector.unknown(outcome);
+                    }
+                }
+            }
         }
-        if (format == LoaderClaims.Format.NEOFORGE) {
-            NeoForgeConverter.Outcome outcome = neoForgeConverter.convert(jar);
-            if (outcome instanceof NeoForgeConverter.Outcome.Refused refused) {
-                return new Stage.Refused(List.of(refused.refusal()));
+        return collector.stage();
+    }
+
+    /**
+     * 一个制品的全部模块结果：任何一个模块被拒，整个制品被拒（要么完整要么拒绝）。
+     *
+     * <p>顺序按转换器给的固定顺序（外层在前、嵌套按路径字典序），不依赖调用顺序。
+     */
+    private final class Collector {
+
+        private final SourceJar jar;
+        private final List<UmIr.Mod> mods = new ArrayList<>();
+        private final Map<String, GapLedger.Reconciliation> reconciliations = new LinkedHashMap<>();
+        private final List<LoadRefusal> refusals = new ArrayList<>();
+        private final Map<String, Map<String, LoadClassSet.Entry>> containers = new LinkedHashMap<>();
+        private final Map<String, java.util.function.Function<String, byte[]>> readers = new LinkedHashMap<>();
+        private java.util.Optional<String> uncovered = java.util.Optional.empty();
+
+        Collector(SourceJar jar) {
+            this.jar = jar;
+            // 类集合与转换同源：条目来自**这一次**读到的容器，不重新打开制品再扫。
+            recordContainer(jar);
+            for (String nested : jar.nestedJars()) {
+                java.util.Optional<SourceJar> view = jar.sub(nested);
+                if (view.isEmpty()) {
+                    // 读不开就不能声称「这批制品里没有这个类」——那是把视野缺口说成事实。
+                    uncovered = java.util.Optional.of("嵌套容器读不开: " + nested);
+                    continue;
+                }
+                recordContainer(view.get());
             }
-            if (outcome instanceof NeoForgeConverter.Outcome.Converted converted) {
-                return new Stage.Converted(List.of(converted.ir()), reconciliationOf(converted.ir(), converted.reconciliation()));
-            }
-            return new Stage.Refused(List.of(refuseUnknownOutcome(jar, outcome)));
         }
-        if (format == LoaderClaims.Format.FABRIC) {
-            FabricConverter.Outcome outcome = fabricConverter.convert(jar);
-            if (outcome instanceof FabricConverter.Outcome.Refused refused) {
-                return new Stage.Refused(List.of(refused.refusal()));
+
+        private void recordContainer(SourceJar container) {
+            Map<String, LoadClassSet.Entry> entries = new LinkedHashMap<>();
+            for (String name : container.entryNames()) {
+                if (!name.endsWith(".class")) {
+                    continue;
+                }
+                String internal = name.substring(0, name.length() - ".class".length());
+                entries.put(internal, new LoadClassSet.Entry(
+                        internal, jar.fileName(), container.fileName(), name));
             }
-            if (outcome instanceof FabricConverter.Outcome.Converted converted) {
-                return new Stage.Converted(List.of(converted.ir()), reconciliationOf(converted.ir(), converted.reconciliation()));
-            }
-            return new Stage.Refused(List.of(refuseUnknownOutcome(jar, outcome)));
+            containers.put(container.fileName(), entries);
+            // 字节读取口就是这一次读取用的那份容器视图：不重新打开制品，也不另存一份字节。
+            readers.put(container.fileName(), container::requireEntry);
         }
-        throw new IllegalStateException("来源格式只有 FABRIC / NEOFORGE / FORGE 三种，实际 " + format);
+
+        void converted(UmIr.Mod ir, GapLedger.Reconciliation reconciliation) {
+            mods.add(ir);
+            reconciliations.putAll(reconciliationOf(ir, reconciliation));
+        }
+
+        void refused(LoadRefusal refusal) {
+            refusals.add(refusal);
+        }
+
+        void unknown(Object outcome) {
+            refusals.add(refuseUnknownOutcome(jar, outcome));
+        }
+
+        Stage stage() {
+            if (!refusals.isEmpty()) {
+                return new Stage.Refused(List.copyOf(refusals));
+            }
+            return new Stage.Converted(List.copyOf(mods), Map.copyOf(reconciliations),
+                    LoadClassSet.of(containers, readers, uncovered));
+        }
     }
 
     /** PREFLIGHT 阶段：入口点参数 → 注入目标 → 冲突。顺序固定，任一步拒绝即整体拒绝。 */
@@ -355,30 +692,102 @@ public final class LoaderPipeline {
     public Verdict load(List<Path> modJars, InjectionTargetRegistry host) throws IOException {
         Stage converted = convert(ordered(modJars));
         if (converted instanceof Stage.Refused refused) {
-            return new Verdict.Refused(refused.refusals());
+            return new Verdict.Refused(refused.refusals(), List.of());
         }
         if (!(converted instanceof Stage.Converted convertedMods)) {
-            return new Verdict.Refused(List.of(refuseUnknownOutcome("load", converted)));
+            return new Verdict.Refused(List.of(refuseUnknownOutcome("load", converted)), List.of());
         }
         // 依赖校验在预检之前，但必须先扣掉「宿主自带的身份」：每个真实 Fabric 制品都声明
         // minecraft / fabricloader 为必需依赖，而它们是宿主按来源格式作答的（唯一主导原则第 3 条），
         // 不在「本次加载的模组集合」里。不扣掉就会把每一件正常的模组判成 DEPENDENCY_MISSING ——
         // 那是假缺口，比真缺口更贵。
-        DependencyGraph.Verdict dependencies = DependencyGraph.evaluate(withoutHostProvided(convertedMods.mods()));
+        List<UmIr.Mod> survivors = new ArrayList<>(convertedMods.mods());
+        List<LoadRefusal> preflightRefusals = new ArrayList<>();
+        // 依赖判定本身是「先收全部 modIds 与依赖声明、再一次判」——跨集合依赖（A 依赖 B、B 只是排在后面）
+        // 因此成立；单件隔离才会产生「A 缺 B」那种假拒。收齐之后按 modId 归因，被拒的剔出去、其余继续。
+        DependencyGraph.Verdict dependencies = DependencyGraph.evaluate(withoutHostProvided(survivors));
         if (dependencies instanceof DependencyGraph.Verdict.Refused refusedDependencies) {
-            return new Verdict.Refused(refusedDependencies.refusals());
+            for (LoadRefusal refusal : refusedDependencies.refusals()) {
+                java.util.Optional<String> blamed = blamedModOf(refusal);
+                if (blamed.isEmpty()) {
+                    // 归不到具体模组的依赖拒绝不许就地吞掉：整组按拒绝处理，理由原样带出去。
+                    return new Verdict.Refused(refusedDependencies.refusals(), convertedMods.mods());
+                }
+                survivors.removeIf(mod -> mod.mod().id().equals(blamed.get()));
+                preflightRefusals.add(refusal);
+                blameArtifact(blamed.get(), refusal);
+            }
         }
-        Stage planned = preflight(convertedMods.mods(), host);
+        if (survivors.isEmpty()) {
+            return new Verdict.Refused(preflightRefusals, convertedMods.mods());
+        }
+        Stage planned = preflight(survivors, host);
+        // 能力缺口（构造器级注入、通配、正则、不可访问……）不是「这个制品不能加载」，是「我们这一代数不完备」。
+        // 处置：把涉及模组的注入声明摘掉（其入口点与注册仍然照跑），每条缺口单独记一行「放弃：…」，
+        // 再判一次。绝不因为一个注入点我们不支持就把整个游戏挡在门外——玩家看到的是「游戏起不来了」，
+        // 而日志里那条缺口本来只要一行。--strict 由入口按 unmappedDebts 中止，这里只管不中止。
+        for (int round = 0; round < MAX_GAP_ROUNDS && planned instanceof Stage.Refused gapOnly; round++) {
+            List<LoadRefusal> gaps = gapOnly.refusals().stream()
+                    .filter(LoaderPipeline::ourDebt)
+                    .toList();
+            if (gaps.isEmpty() || gaps.size() != gapOnly.refusals().size()) {
+                break;
+            }
+            java.util.Set<String> blamed = new java.util.TreeSet<>();
+            for (LoadRefusal gap : gaps) {
+                blamedModOf(gap).ifPresent(blamed::add);
+                unmappedDebts.add("放弃：" + gap.code() + " clause=" + gap.clause()
+                        + " subject=" + gap.subject() + " detail=" + gap.detail());
+            }
+            if (blamed.isEmpty()) {
+                // 归不到具体模组：说明拒绝来自注入面之外（或我们算不出归属）。最后一招是把所有模组的
+                // 注入声明一起摘掉再判一次——游戏能起来、缺口逐条在账上，比整组拒绝强。
+                for (LoadRefusal gap : gaps) {
+                    unmappedDebts.add("放弃：" + gap.code() + " clause=" + gap.clause()
+                            + " subject=" + gap.subject() + " detail=" + gap.detail());
+                }
+                survivors.replaceAll(LoaderPipeline::withoutMixins);
+                planned = preflight(survivors, host);
+                continue;
+            }
+            survivors.replaceAll(mod -> blamed.contains(mod.mod().id()) ? withoutMixins(mod) : mod);
+            planned = preflight(survivors, host);
+        }
         if (planned instanceof Stage.Refused refused) {
-            return new Verdict.Refused(refused.refusals());
+            List<LoadRefusal> unattributed = new ArrayList<>();
+            for (LoadRefusal refusal : refused.refusals()) {
+                java.util.Optional<String> blamed = blamedModOf(refusal);
+                if (blamed.isEmpty()) {
+                    unattributed.add(refusal);
+                    continue;
+                }
+                survivors.removeIf(mod -> mod.mod().id().equals(blamed.get()));
+                preflightRefusals.add(refusal);
+                blameArtifact(blamed.get(), refusal);
+            }
+            if (!unattributed.isEmpty()) {
+                return new Verdict.Refused(refused.refusals(), convertedMods.mods());
+            }
+            if (survivors.isEmpty()) {
+                return new Verdict.Refused(preflightRefusals, convertedMods.mods());
+            }
+            Stage recheck = preflight(survivors, host);
+            if (recheck instanceof Stage.Refused stillRefused) {
+                return new Verdict.Refused(stillRefused.refusals(), convertedMods.mods());
+            }
+            planned = recheck;
         }
         if (!(planned instanceof Stage.Planned accepted)) {
-            return new Verdict.Refused(List.of(refuseUnknownOutcome("load", planned)));
+            return new Verdict.Refused(List.of(refuseUnknownOutcome("load", planned)), convertedMods.mods());
         }
-        List<String> modIds =
-                convertedMods.mods().stream().map(mod -> mod.mod().id()).toList();
-        return new Verdict.Planned(
-                modIds, accepted.plan(), convertedMods.mods(), convertedMods.reconciliations());
+        List<String> modIds = survivors.stream().map(mod -> mod.mod().id()).toList();
+        if (preflightRefusals.isEmpty()) {
+            return new Verdict.Planned(
+                    modIds, accepted.plan(), survivors, convertedMods.reconciliations(), convertedMods.classSet());
+        }
+        return new Verdict.PartiallyRefused(
+                modIds, accepted.plan(), survivors, convertedMods.reconciliations(),
+                convertedMods.classSet(), preflightRefusals);
     }
 
     /**
@@ -398,19 +807,45 @@ public final class LoaderPipeline {
     }
 
     /** 两份以上加载器声明都被代码实质化、且 modId 不同：按哪一份转换都会丢掉另一份声明，不猜。 */
-    /** 转换不完整：未承载声明非空即拒绝（CLS-006），`detail` 给出条数与第一条原文。 */
-    private LoadRefusal refuseIncompleteConversion(UmIr.Mod mod) {
-        List<UmIr.UnmappedDeclaration> unmapped = mod.unmappedDeclarations();
-        UmIr.UnmappedDeclaration first = unmapped.get(0);
-        return Refusals.refuse(new FailureClassifier.Draft(
-                UNMAPPED_DECLARATIONS,
-                mod.artifact().fileName(),
-                "CLS-006",
-                "转换未承载 " + unmapped.size() + " 条声明，因此整件拒绝（不部分加载）。第一条: "
-                        + first.declaration() + " @" + first.pointer() + " —— " + first.reason(),
-                new Attribution.LoaderInternal(
-                        "convert", "转换要么完整要么拒绝", true)));
+    /**
+     * 一条拒绝该归到哪个模组：{@code SingleModArtifact} 直接给 modId；{@code ConflictWitness} 给最小冲突集，
+     * 取第一方（冲突双方各自被拒，逐件明细因此每人一行）。归不出来就返回空——**不许就近归给第一个模组**。
+     */
+    private static java.util.Optional<String> blamedModOf(LoadRefusal refusal) {
+        if (refusal.attribution() instanceof Attribution.SingleModArtifact single) {
+            return java.util.Optional.of(single.modId());
+        }
+        if (refusal.attribution() instanceof Attribution.ConflictWitness witness) {
+            return witness.minimalConflictSet().stream().findFirst();
+        }
+        return java.util.Optional.empty();
     }
+
+    /** 预检阶段的拒绝回填到逐件判决里：明细行必须与首行一致，否则审查员读到的是两套事实。 */
+    private void blameArtifact(String modId, LoadRefusal refusal) {
+        for (int index = 0; index < artifactOutcomes.size(); index++) {
+            ArtifactOutcome outcome = artifactOutcomes.get(index);
+            if (outcome.modIds().contains(modId) && !outcome.refused()) {
+                artifactOutcomes.set(index, new ArtifactOutcome(
+                        outcome.artifact(), outcome.modIds(), List.of(refusal), outcome.debts()));
+                return;
+            }
+        }
+    }
+
+    /** 一件制品的能力缺口行：逐条写「哪个模组的哪个声明没承载」，进启动摘要。 */
+    private List<String> debtLinesOf(UmIr.Mod mod, List<String> sink) {
+        List<String> lines = new ArrayList<>();
+        for (UmIr.UnmappedDeclaration declaration : mod.unmappedDeclarations()) {
+            String line = "模组 " + mod.mod().id() + " 的声明 " + declaration.declaration()
+                    + " 没有承载（" + UNMAPPED_DECLARATIONS + "）：" + declaration.reason();
+            lines.add(line);
+            sink.add(line);
+        }
+        unmappedDebts.addAll(lines);
+        return lines;
+    }
+
 
     /** 未承载声明导致整件拒绝的码（与转换器同一个码，报表按码聚合才对得上）。 */
     static final String UNMAPPED_DECLARATIONS = "UNMAPPED_DECLARATIONS";

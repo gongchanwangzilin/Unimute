@@ -4,6 +4,7 @@ import dev.unimute.depend.ForgeModsToml;
 import dev.unimute.depend.NeoForgeModsToml;
 import dev.unimute.ir.UmIr;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -81,13 +82,16 @@ final class ModsTomlScan {
             "iconFile");
 
     /**
-     * {@code [[mods]]} 里真正映射进 UMIR 的三个键（其余 {@link #MODS_KEYS} 是展示性的，只留痕不承载）。
+     * {@code [[mods]]} 里真正映射进 UMIR 的键（其余 {@link #MODS_KEYS} 是展示性的，只留痕不承载）。
+     *
+     * <p>{@code authors} 从这一批里搬进了承载面：模组屏要显示作者，而它只能读 IR——
+     * 只留痕就迫使屏幕再解析一次 {@code mods.toml}，那就是第二个取作者的地方。
      *
      * <p>{@code modUrl}（Dynamic FPS 的 {@code https://dapprgames.com/mods}）、{@code namespace}
      * （Dynamic FPS 的 {@code net.lostluma}）、{@code bannerFile}/{@code iconFile} 都只被模组列表界面用到，
      * 不改变「加载哪些类、注入哪里、依赖谁」，因此与其它展示性键同列。
      */
-    static final Set<String> MODS_MAPPED_KEYS = Set.of("modId", "version", "displayName");
+    static final Set<String> MODS_MAPPED_KEYS = Set.of("modId", "version", "displayName", "authors");
 
     /**
      * {@code [[mods]]} 里取值是布尔而不是字符串的展示性键。
@@ -179,6 +183,7 @@ final class ModsTomlScan {
             List<ParsedTable> mixinTables,
             List<Issue> issues,
             List<UmIr.UnmappedDeclaration> unmapped,
+            Set<String> metadataKeys,
             List<Ignored> ignored,
             Optional<Boolean> clientSideOnly,
             Map<String, Integer> dependencyOwners,
@@ -211,10 +216,14 @@ final class ModsTomlScan {
         private final List<ParsedTable> mixinTables = new ArrayList<>();
         private final List<Issue> issues = new ArrayList<>();
         private final List<UmIr.UnmappedDeclaration> unmapped = new ArrayList<>();
+        /** 我们没映射的元数据键的声明名：键进缺口台账，不进 CLS-006 的硬拒通道。 */
+        private final Set<String> metadataKeys = new LinkedHashSet<>();
         private final List<Ignored> ignored = new ArrayList<>();
         private final Map<String, Integer> owners = new TreeMap<>();
 
         private Kind kind = Kind.TOP_LEVEL;
+        /** 表头本身写坏了（不是「我们不支持这块」）：归因不同，到这里只为把两种形态分开。 */
+        private boolean headerBroken;
         private String name = "";
         private boolean arrayOfTables;
         private int startLine = 1;
@@ -250,6 +259,7 @@ final class ModsTomlScan {
                     List.copyOf(mixinTables),
                     List.copyOf(issues),
                     List.copyOf(unmapped),
+                    Set.copyOf(metadataKeys),
                     List.copyOf(ignored),
                     Optional.ofNullable(clientSideOnly),
                     Map.copyOf(owners),
@@ -333,8 +343,15 @@ final class ModsTomlScan {
             } else if (kind == Kind.ACCESS_TRANSFORMERS) {
                 unmapped.add(new UmIr.UnmappedDeclaration(header(), pointer(), ACCESS_TRANSFORMERS_REASON));
             } else if (kind == Kind.UNSUPPORTED) {
-                unmapped.add(new UmIr.UnmappedDeclaration(header(), pointer(), unsupportedReason()));
+                // 整块未承载的表是「上游有这个语义、我们没实现」= 缺口（我方债），继续加载。
+                // 坏表头不是这一族：它已经记了 *_METADATA_INVALID，那块按制品缺陷走。
+                if (headerBroken) {
+                    unmapped.add(new UmIr.UnmappedDeclaration(header(), pointer(), unsupportedReason()));
+                } else {
+                    unsupportedMetadataKey(header(), pointer(), unsupportedReason());
+                }
             }
+            headerBroken = false;
             kind = Kind.TOP_LEVEL;
             fields = new TreeMap<>();
         }
@@ -356,14 +373,21 @@ final class ModsTomlScan {
             }
         }
 
+        /** 记一条「这个键我们没映射」：键是缺口，不是未映射声明；身份在此点名，{@link GapLedger} 不再猜。 */
+        private void unsupportedMetadataKey(String declaration, String pointer, String detail) {
+            metadataKeys.add(declaration);
+            unmapped.add(new UmIr.UnmappedDeclaration(declaration, pointer, detail));
+        }
+
         private void classifyTopLevelKey(String key, String value, int lineNumber, boolean literal) {
             String pointer = PATH + "#line " + lineNumber;
             // 顶层键的原文一律留档：目标版本闸门要读 loaderVersion / modLoader，展示层要读 description / logoFile。
-            if (literal) {
-                scalars.put(key, value);
-            }
+            // 条件是「键值有没有原文」，不是「值是不是裸 token」：曾经写成 if (literal) 才收，
+            // 而 quoted 字符串（loaderVersion = "[47.1,48)" 这种唯一合法写法）走的正是另一条分支，
+            // 于是 Forge 侧的目标版本闸门从上线起就没读到过顶层 loaderVersion，只靠依赖行猜版本线。
+            scalars.put(key, value);
             if ("modLoader".equals(key)) {
-                if (!literal && !DEFAULT_LOADER.equals(value)) {
+                if (!DEFAULT_LOADER.equals(value)) {
                     unmapped.add(new UmIr.UnmappedDeclaration(
                             "modLoader=" + value,
                             pointer,
@@ -397,8 +421,7 @@ final class ModsTomlScan {
                                 + "不做形式转换"));
                 return;
             }
-            unmapped.add(new UmIr.UnmappedDeclaration(
-                    key, pointer, "v1 没有顶层键 " + key + " 的映射，其行为语义会随搬运丢失"));
+            unsupportedMetadataKey(key, pointer, "v1 没有顶层键 " + key + " 的映射，其行为语义会随搬运丢失");
         }
 
         private void acceptMappedField(NeoForgeModsToml.Statement.Field field) {
@@ -419,10 +442,10 @@ final class ModsTomlScan {
                             && !MODS_MAPPED_KEYS.contains(values.key())) {
                         ignored.add(new Ignored(header() + "." + values.key(), pointer, PRESENTATIONAL_REASON));
                     } else if (!mappedOrPresentational.contains(values.key())) {
-                        unmapped.add(new UmIr.UnmappedDeclaration(
+                        unsupportedMetadataKey(
                                 header() + "." + values.key(),
                                 pointer,
-                                "v1 没有 " + header() + " 的键 " + values.key() + " 的映射，其行为语义会随搬运丢失"));
+                                "v1 没有 " + header() + " 的键 " + values.key() + " 的映射，其行为语义会随搬运丢失");
                     }
                 }
                 case NeoForgeModsToml.Assignment.NonText nonText -> {
@@ -448,11 +471,11 @@ final class ModsTomlScan {
                                         + nonText.type().label() + " 字面量，而该字段要求字符串",
                                 List.of(pointer)));
                     } else {
-                        unmapped.add(new UmIr.UnmappedDeclaration(
+                        unsupportedMetadataKey(
                                 header() + "." + nonText.key(),
                                 pointer,
                                 "v1 没有 " + header() + " 的键 " + nonText.key() + " 的映射（实测为 TOML "
-                                        + nonText.type().label() + " 字面量），其行为语义会随搬运丢失"));
+                                        + nonText.type().label() + " 字面量），其行为语义会随搬运丢失");
                     }
                 }
                 case NeoForgeModsToml.Assignment.MalformedLine malformed -> issues.add(new Issue(

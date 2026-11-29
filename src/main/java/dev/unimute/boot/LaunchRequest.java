@@ -19,8 +19,10 @@ import java.util.stream.Stream;
  * <p><b>库怎么认</b>：同一个 {@code -cp} 里除宿主 jar 与我们自己之外的 jar。接缝拿它建类表，
  * 帧计算要沿父链走到 netty、brigadier 这些库里，少了它们注入会以「父链解析不到」收场。
  *
- * <p><b>映射怎么认</b>：可选属性 {@gesture -Dunimute.mappings}。没有就按官方名跑——那时中间名目标解析不到，
- * 会以带码的拒绝收场，而不是静默少注入。
+ * <p><b>映射怎么认</b>：属性 {@code -Dunimute.mappings}，一份 official→intermediary 的 Tiny v2。
+ * <b>缺了不会退化成「按官方名跑」</b>：我们的目标全是 intermediary 名，没有映射就没有一条能把它们解析成
+ * 官方名的路，所以接缝在拿到 {@code null} 时按 {@code MAPPINGS_ABSENT} 拒绝——带码、说清做不到什么，
+ * 而不是静默少注入。
  *
  * <p><b>模组怎么认</b>：{@code <gameDir>/mods} 下的 jar，按文件名排序（确定性）。
  */

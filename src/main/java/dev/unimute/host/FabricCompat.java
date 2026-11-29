@@ -1,21 +1,22 @@
 package dev.unimute.host;
 
 import java.util.List;
-import org.objectweb.asm.AnnotationVisitor;
-import org.objectweb.asm.ClassWriter;
-import org.objectweb.asm.MethodVisitor;
-import org.objectweb.asm.Opcodes;
 
 /**
- * Fabric 侧的兼容垫片：模组声明的 {@code net.fabricmc.api.*} 类型由我们给出，不引入 fabric-loader。
+ * Fabric 侧的垫片清单与自检。
  *
- * <p>Fabric 制品的入口类普遍写作 {@code implements net.fabricmc.api.ModInitializer}，
- * 这是 fabric-loader 里的类型。按「唯一主导原则」，fabric-loader 的 jar 只做参考数据、不进运行时 classpath，
- * 因此这些类型必须由宿自己在运行时定义——否则一个完全合法的模组会在链接阶段就 {@code NoClassDefFoundError}，
- * 被误判成模组自己的缺陷。
+ * <p>Fabric 制品普遍写作 {@code implements net.fabricmc.api.ModInitializer}。按唯一主导原则，fabric-loader
+ * 的 jar 只做参考数据、不进运行期 classpath，所以这些类型必须由我们提供。
  *
- * <p>给出的是<b>接口与注解的形状</b>，不是 Fabric 的实现：{@code onInitialize()} 由
- * {@link EntrypointInvoker} 反射调用，实现权在我们这边。
+ * <p><b>为什么这里不再生成字节</b>：这些类型现在全部是<b>源码垫片</b>
+ * （{@code src/main/java/net/fabricmc/**}），字节由 {@link HostClassLoader} 的垫片前缀路径直接从
+ * 我们的编译产物取。此前本类用 ASM 在运行期再生成一份同名类型，于是同一个加载器里可能先出现
+ * 「生成的那份」——而生成的那份把 {@code ClientModInitializer} 的方法名写成了 {@code onClientInitialize}
+ * （上游是 {@code onInitializeClient}），模组按真名实现的方法因此不被认作接口实现。同一个名字两份定义、
+ * 两份还不一样，是最难查的一种。
+ *
+ * <p>{@link #install()} 现在只做一件事：**核对每一个我们对外宣布的类型真的有字节**。宣布了却取不到，
+ * 抛 {@code HOST_SHIM_BYTES_ABSENT}——那是构建缺文件，不是模组缺陷，不许静默。
  */
 public final class FabricCompat {
 
@@ -25,173 +26,25 @@ public final class FabricCompat {
     private static final String ENV_TYPE = "net/fabricmc/api/EnvType";
     private static final String ENVIRONMENT = "net/fabricmc/api/Environment";
 
-    /** 宿主为 Fabric 制品提供的类型清单（二进制名），顺序固定，供报告与预检共用。 */
+    /** 宿主为 Fabric 制品提供的类型清单（内部名），顺序固定，供报告与预检共用。 */
     public static final List<String> SUPPLIED_TYPES =
             List.of(MOD_INITIALIZER, CLIENT_MOD_INITIALIZER, PRE_LAUNCH_ENTRYPOINT, ENV_TYPE, ENVIRONMENT);
 
     private FabricCompat() {}
 
     /**
-     * 把垫片全部定义进宿主加载器；已经定义过的同名类直接复用（同一个加载器里不能定义两次）。
+     * 核对垫片是否都有字节。
      *
-     * @return 实际定义的类数
+     * @return 核过的类型数（等于 {@link #SUPPLIED_TYPES} 的条数）
+     * @throws IllegalStateException 某个对外宣布的类型在编译产物里取不到字节
      */
-    public static int install(ClassDefiner loader) {
-        int defined = 0;
-        defined += install(loader, MOD_INITIALIZER, entrypointInterface(MOD_INITIALIZER, "onInitialize"));
-        defined += install(
-                loader, CLIENT_MOD_INITIALIZER, entrypointInterface(CLIENT_MOD_INITIALIZER, "onClientInitialize"));
-        defined += install(
-                loader, PRE_LAUNCH_ENTRYPOINT, entrypointInterface(PRE_LAUNCH_ENTRYPOINT, "onPreLaunch"));
-        defined += install(loader, ENV_TYPE, envType());
-        defined += install(loader, ENVIRONMENT, environmentAnnotation());
-        return defined;
-    }
-
-    private static int install(ClassDefiner loader, String internalName, byte[] bytecode) {
-        // 同名类已定义时 define 返回已加载的那个，因此重复安装是幂等的，不需要「试装载再看是否缺席」。
-        loader.define(internalName.replace('/', '.'), bytecode);
-        return 1;
-    }
-
-    /** 入口点接口：只声明方法签名，谁实现由模组决定，调用由 {@link EntrypointInvoker} 负责。 */
-    private static byte[] entrypointInterface(String internalName, String method) {
-        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
-        writer.visit(
-                Opcodes.V1_8,
-                Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT | Opcodes.ACC_INTERFACE,
-                internalName,
-                null,
-                "java/lang/Object",
-                null);
-        writer.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT, method, "()V", null, null)
-                .visitEnd();
-        writer.visitEnd();
-        return writer.toByteArray();
-    }
-
-    /** {@code EnvType} 枚举：模组在 {@code @Environment} 里分支时按值比较，因此必须是真枚举。 */
-    private static byte[] envType() {
-        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
-        writer.visit(
-                Opcodes.V1_8,
-                Opcodes.ACC_PUBLIC | Opcodes.ACC_FINAL | Opcodes.ACC_SUPER | Opcodes.ACC_ENUM,
-                ENV_TYPE,
-                null,
-                "java/lang/Enum",
-                null);
-        for (String constant : List.of("CLIENT", "SERVER")) {
-            writer.visitField(
-                            Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC | Opcodes.ACC_FINAL | Opcodes.ACC_ENUM,
-                            constant,
-                            "L" + ENV_TYPE + ";",
-                            null,
-                            null)
-                    .visitEnd();
+    public static int install() {
+        for (String internal : SUPPLIED_TYPES) {
+            if (HostClassLoader.shimBytes(internal).isEmpty()) {
+                throw new IllegalStateException("HOST_SHIM_BYTES_ABSENT: 我们对外宣布提供 " + internal
+                        + "，编译产物里却取不到它的字节——这是构建缺文件，不是模组缺陷");
+            }
         }
-        writer.visitField(
-                        Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC | Opcodes.ACC_FINAL,
-                        "$VALUES",
-                        "[L" + ENV_TYPE + ";",
-                        null,
-                        null)
-                .visitEnd();
-        MethodVisitor values = writer.visitMethod(
-                Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "values", "()[L" + ENV_TYPE + ";", null, null);
-        values.visitCode();
-        values.visitFieldInsn(Opcodes.GETSTATIC, ENV_TYPE, "$VALUES", "[L" + ENV_TYPE + ";");
-        values.visitMethodInsn(
-                Opcodes.INVOKEVIRTUAL,
-                "[L" + ENV_TYPE + ";",
-                "clone",
-                "()Ljava/lang/Object;",
-                false);
-        values.visitTypeInsn(Opcodes.CHECKCAST, "[L" + ENV_TYPE + ";");
-        values.visitInsn(Opcodes.ARETURN);
-        values.visitMaxs(0, 0);
-        values.visitEnd();
-        MethodVisitor valueOf = writer.visitMethod(
-                Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC,
-                "valueOf",
-                "(Ljava/lang/String;)L" + ENV_TYPE + ";",
-                null,
-                null);
-        valueOf.visitCode();
-        valueOf.visitLdcInsn(org.objectweb.asm.Type.getObjectType(ENV_TYPE));
-        valueOf.visitVarInsn(Opcodes.ALOAD, 0);
-        valueOf.visitMethodInsn(
-                Opcodes.INVOKESTATIC,
-                "java/lang/Enum",
-                "valueOf",
-                "(Ljava/lang/Class;Ljava/lang/String;)Ljava/lang/Enum;",
-                false);
-        valueOf.visitTypeInsn(Opcodes.CHECKCAST, ENV_TYPE);
-        valueOf.visitInsn(Opcodes.ARETURN);
-        valueOf.visitMaxs(0, 0);
-        valueOf.visitEnd();
-        MethodVisitor clinit = writer.visitMethod(Opcodes.ACC_STATIC, "<clinit>", "()V", null, null);
-        clinit.visitCode();
-        for (int index = 0; index < 2; index++) {
-            String constant = index == 0 ? "CLIENT" : "SERVER";
-            clinit.visitTypeInsn(Opcodes.NEW, ENV_TYPE);
-            clinit.visitInsn(Opcodes.DUP);
-            clinit.visitLdcInsn(constant);
-            clinit.visitIntInsn(Opcodes.BIPUSH, index);
-            clinit.visitMethodInsn(
-                    Opcodes.INVOKESPECIAL, ENV_TYPE, "<init>", "(Ljava/lang/String;I)V", false);
-            clinit.visitFieldInsn(Opcodes.PUTSTATIC, ENV_TYPE, constant, "L" + ENV_TYPE + ";");
-        }
-        clinit.visitIntInsn(Opcodes.BIPUSH, 2);
-        clinit.visitTypeInsn(Opcodes.ANEWARRAY, ENV_TYPE);
-        clinit.visitInsn(Opcodes.DUP);
-        clinit.visitInsn(Opcodes.ICONST_0);
-        clinit.visitFieldInsn(Opcodes.GETSTATIC, ENV_TYPE, "CLIENT", "L" + ENV_TYPE + ";");
-        clinit.visitInsn(Opcodes.AASTORE);
-        clinit.visitInsn(Opcodes.DUP);
-        clinit.visitInsn(Opcodes.ICONST_1);
-        clinit.visitFieldInsn(Opcodes.GETSTATIC, ENV_TYPE, "SERVER", "L" + ENV_TYPE + ";");
-        clinit.visitInsn(Opcodes.AASTORE);
-        clinit.visitFieldInsn(Opcodes.PUTSTATIC, ENV_TYPE, "$VALUES", "[L" + ENV_TYPE + ";");
-        clinit.visitInsn(Opcodes.RETURN);
-        clinit.visitMaxs(0, 0);
-        clinit.visitEnd();
-        MethodVisitor constructor = writer.visitMethod(
-                Opcodes.ACC_PRIVATE, "<init>", "(Ljava/lang/String;I)V", null, null);
-        constructor.visitCode();
-        constructor.visitVarInsn(Opcodes.ALOAD, 0);
-        constructor.visitVarInsn(Opcodes.ALOAD, 1);
-        constructor.visitVarInsn(Opcodes.ILOAD, 2);
-        constructor.visitMethodInsn(
-                Opcodes.INVOKESPECIAL, "java/lang/Enum", "<init>", "(Ljava/lang/String;I)V", false);
-        constructor.visitInsn(Opcodes.RETURN);
-        constructor.visitMaxs(0, 0);
-        constructor.visitEnd();
-        writer.visitEnd();
-        return writer.toByteArray();
-    }
-
-    /** {@code @Environment(EnvType.CLIENT)}：注解保留到运行期，模组靠它声明侧别。 */
-    private static byte[] environmentAnnotation() {
-        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
-        writer.visit(
-                Opcodes.V1_8,
-                Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT | Opcodes.ACC_INTERFACE | Opcodes.ACC_ANNOTATION,
-                ENVIRONMENT,
-                null,
-                "java/lang/Object",
-                new String[] {"java/lang/annotation/Annotation"});
-        AnnotationVisitor retention = writer.visitAnnotation("Ljava/lang/annotation/Retention;", true);
-        retention.visitEnum("value", "Ljava/lang/annotation/RetentionPolicy;", "RUNTIME");
-        retention.visitEnd();
-        AnnotationVisitor target = writer.visitAnnotation("Ljava/lang/annotation/Target;", true);
-        AnnotationVisitor targets = target.visitArray("value");
-        targets.visitEnum(null, "Ljava/lang/annotation/ElementType;", "TYPE");
-        targets.visitEnd();
-        target.visitEnd();
-        MethodVisitor value = writer.visitMethod(
-                Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT, "value", "()L" + ENV_TYPE + ";", null, null);
-        value.visitEnd();
-        writer.visitEnd();
-        return writer.toByteArray();
+        return SUPPLIED_TYPES.size();
     }
 }

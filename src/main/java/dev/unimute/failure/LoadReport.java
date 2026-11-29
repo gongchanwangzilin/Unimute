@@ -94,6 +94,14 @@ public record LoadReport(List<Artifact> artifacts) {
         DISPATCHED,
         NOT_DISPATCHED,
         GAP,
+        /**
+         * 本来做了、后来被后续步骤覆盖：既不是拒绝，也不是缺口。
+         *
+         * <p>存在的理由是一个真实形态：同一方法上 A 的 {@code @Overwrite} 会把 B 已插入的回调整块换掉，
+         * 而两条账各记 {@code APPLIED}——不崩、静默少功能、台账全绿。这一档必须是**独立值**：
+         * 并进 {@code APPLIED} 就是替那份被覆盖的注入撒谎，并进拒绝又不是真的拒绝了。
+         */
+        SUPERSEDED,
         UNKNOWN;
 
         public boolean positive() {
@@ -102,6 +110,18 @@ public record LoadReport(List<Artifact> artifacts) {
 
         public boolean negative() {
             return this == REFUSED || this == NOT_REGISTERED || this == NOT_DISPATCHED || this == GAP;
+        }
+
+        /**
+         * 这一处功能<b>没有落地</b>：{@code negative()} 之外还要算上「按上游宽容放行、但确实没生效」。
+         *
+         * <p>{@code SKIPPED} 单独成一支，因为它既不是拒绝（上游明说可以缺席）也不是生效：
+         * 「零匹配但 `require=0` 不报错」的注入点，玩家少的是功能。把它漏在计数之外，就会出现
+         * 「一条 APPLIED + 一条 SKIPPED」推出 `FULLY_EFFECTIVE`——启动摘要同时列着「我们放弃了这一处」，
+         * 结论却说「全部生效」。那是把缺口算成 PASS，本仓库明确禁止的并轨。
+         */
+        public boolean notEffective() {
+            return negative() || this == SKIPPED || this == SUPERSEDED;
         }
     }
 
@@ -114,6 +134,49 @@ public record LoadReport(List<Artifact> artifacts) {
      * @param code    拒绝码或缺口码；正例与 {@code UNKNOWN} 时为 null
      * @param detail  人话理由；正例可以为 null，负例与 {@code UNKNOWN} 不许为 null
      */
+    /**
+     * 一件制品的身份三样：模组 id、版本、作者。
+     *
+     * <p><b>来源只有一个</b>：转换结果（UMIR 里已经有 id 与版本）。模组屏只读报告，不许自己再去 jar 里
+     * 解析一遍——两处解析必然漂移，而且玩家看到的是屏幕，不是日志。
+     *
+     * <p>三种结局在数据里是三个值，不靠文字区分：
+     * <ul>
+     *   <li>解析成功：{@code modId} 来自制品声明；</li>
+     *   <li><b>没有声明</b>：{@code authors} 为空列表（这是合法的「没写」），{@code modVersion} 为空串；</li>
+     *   <li><b>声明了但读不懂</b>：写 {@code UNKNOWN}，并由 {@link #code()} 带出我们的码，不许静默当没有。</li>
+     * </ul>
+     */
+    public record Identity(String modId, String modVersion, List<String> authors, String code) {
+
+        /** 身份未知时模组屏显示的占位值：是一个明确的值，不是空白。 */
+        public static final String UNKNOWN = "UNKNOWN";
+
+        public Identity {
+            Objects.requireNonNull(modId, "identity.modId");
+            Objects.requireNonNull(modVersion, "identity.modVersion");
+            authors = List.copyOf(Objects.requireNonNull(authors, "identity.authors"));
+        }
+
+        /** 还没接上身份的产出点用它：三样都标未知，并带上码，屏幕上不会看起来像「没有作者」。 */
+        public static Identity unknown() {
+            return new Identity(UNKNOWN, UNKNOWN, List.of(), CapabilityGapCodes.Code.MOD_IDENTITY_UNKNOWN.code());
+        }
+
+        /** 转换结果给的三样；作者可以为空（制品没写），id 与版本不许为空串——那说明调用方传错了。 */
+        public static Identity of(String modId, String modVersion, List<String> authors) {
+            requireText(modId, "identity.modId");
+            Objects.requireNonNull(modVersion, "identity.modVersion");
+            return new Identity(modId, modVersion, authors == null ? List.of() : authors, null);
+        }
+
+        /** 一行写法，供模组屏与验收脚本共用：{@code id=… version=… authors=a,b}。 */
+        public String describe() {
+            return "id=" + modId + " version=" + modVersion + " authors="
+                    + (authors.isEmpty() ? "-" : String.join(",", authors));
+        }
+    }
+
     public record Detail(Kind kind, String subject, StepStatus status, String code, String detail) {
 
         public Detail {
@@ -137,7 +200,17 @@ public record LoadReport(List<Artifact> artifacts) {
      * @param verdict 制品级结论
      * @param details 逐条明细，按 {@code kind → subject → status → code} 固定排序
      */
-    public record Artifact(String name, Loader loader, Verdict verdict, List<Detail> details) {
+    public record Artifact(String name, Loader loader, Verdict verdict, List<Detail> details, Identity identity) {
+
+        /**
+         * 老形态（没有身份三样）：等价于「身份未知」。
+         *
+         * <p>为什么要它而不是把 identity 设成可空：模组屏要显示 id / 版本 / 作者，缺一个就得有明确值——
+         * 「未知」是一个值，null 不是。产出点还没接上身份时走这条，屏幕上显示 UNKNOWN，而不是空白。
+         */
+        public Artifact(String name, Loader loader, Verdict verdict, List<Detail> details) {
+            this(name, loader, verdict, details, Identity.unknown());
+        }
 
         private static final Comparator<Detail> ORDER = Comparator.comparing((Detail item) -> item.kind().name())
                 .thenComparing(Detail::subject)
@@ -148,6 +221,7 @@ public record LoadReport(List<Artifact> artifacts) {
             requireText(name, "artifact.name");
             Objects.requireNonNull(loader, "artifact.loader");
             Objects.requireNonNull(verdict, "artifact.verdict");
+            Objects.requireNonNull(identity, "artifact.identity");
             List<Detail> sorted = new ArrayList<>(List.copyOf(Objects.requireNonNull(details, "artifact.details")));
             sorted.sort(ORDER);
             details = List.copyOf(sorted);
@@ -156,7 +230,7 @@ public record LoadReport(List<Artifact> artifacts) {
                         "artifact.verdict=UNKNOWN 必须在明细里写出为什么判定不了（" + name + "）：结论是算出来的，不是填的");
             }
             if (verdict == Verdict.PARTIALLY_EFFECTIVE
-                    && details.stream().noneMatch(item -> item.status().negative())
+                    && details.stream().noneMatch(item -> item.status().notEffective())
                     && details.stream().noneMatch(item -> item.status() == StepStatus.LOCATED)) {
                 throw new IllegalArgumentException(
                         "artifact.verdict=PARTIALLY_EFFECTIVE 但没有一条没生效的明细（" + name + "）：部分生效必须能指出差在哪");
@@ -170,7 +244,7 @@ public record LoadReport(List<Artifact> artifacts) {
             }
             long positive = details.stream().filter(item -> item.status().positive()).count();
             long negative = details.stream()
-                    .filter(item -> item.status().negative() || item.status() == StepStatus.LOCATED)
+                    .filter(item -> item.status().notEffective() || item.status() == StepStatus.LOCATED)
                     .count();
             long unknown = details.stream().filter(item -> item.status() == StepStatus.UNKNOWN).count();
             if (unknown > 0 && positive == 0 && negative == 0) {
@@ -228,6 +302,7 @@ public record LoadReport(List<Artifact> artifacts) {
                     .filter(item -> item.status().negative()
                             || item.status() == StepStatus.LOCATED
                             || item.status() == StepStatus.SKIPPED
+                            || item.status() == StepStatus.SUPERSEDED
                             || item.status() == StepStatus.UNKNOWN)
                     .toList();
             if (losses.isEmpty()) {
@@ -278,6 +353,7 @@ public record LoadReport(List<Artifact> artifacts) {
             case DISPATCHED -> "已派发";
             case NOT_DISPATCHED -> "没派发";
             case GAP -> "缺口";
+            case SUPERSEDED -> "被后续步骤覆盖（本来做了，没留下效果）";
             case UNKNOWN -> "算不出来";
         };
     }
@@ -322,6 +398,11 @@ public record LoadReport(List<Artifact> artifacts) {
             node.put("name", artifact.name());
             node.put("loader", artifact.loader().name());
             node.put("verdict", artifact.verdict().name());
+            node.put("modId", artifact.identity().modId());
+            node.put("modVersion", artifact.identity().modVersion());
+            ArrayNode authors = node.putArray("authors");
+            artifact.identity().authors().forEach(authors::add);
+            putOptional(node, "identityCode", artifact.identity().code());
             ArrayNode details = node.putArray("details");
             for (Detail detail : artifact.details()) {
                 ObjectNode item = details.addObject();
@@ -374,11 +455,22 @@ public record LoadReport(List<Artifact> artifacts) {
                         item.path("code").isNull() ? null : item.path("code").asText(),
                         item.path("detail").isNull() ? null : item.path("detail").asText()));
             }
+            List<String> authors = new ArrayList<>();
+            for (var author : node.path("authors")) {
+                authors.add(author.asText());
+            }
             artifacts.add(new Artifact(
                     node.path("name").asText(),
                     Loader.valueOf(node.path("loader").asText()),
                     Verdict.valueOf(node.path("verdict").asText()),
-                    details));
+                    details,
+                    new Identity(
+                            node.path("modId").asText(Identity.UNKNOWN),
+                            node.path("modVersion").asText(Identity.UNKNOWN),
+                            authors,
+                            node.path("identityCode").isNull() || node.path("identityCode").isMissingNode()
+                                    ? null
+                                    : node.path("identityCode").asText())));
         }
         return new LoadReport(artifacts);
     }

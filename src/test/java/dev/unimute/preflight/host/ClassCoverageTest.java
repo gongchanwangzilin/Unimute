@@ -162,7 +162,7 @@ class ClassCoverageTest {
                 clientJar, mojmap(directory), tiny(directory), tsrg(directory), libraryList);
         assertEquals(
                 "source=client-jar+libraries provenance=none",
-                withLibraries.indexSource().line(),
+                withLibraries.indexSource().describe(),
                 "原始客户端 jar + 库清单这条路没有索引 jar，也就没有指纹；不许自称 provenance=present");
 
         HostIndexJarBuilder.Projection built = HostIndexJarBuilder.project(
@@ -172,7 +172,7 @@ class ClassCoverageTest {
         JarInjectionTargetRegistry fromIndexJar = JarInjectionTargetRegistry.fromHostJar(built.jar());
         assertEquals(
                 "source=host-jar provenance=present",
-                fromIndexJar.indexSource().line(),
+                fromIndexJar.indexSource().describe(),
                 "我们自己产的索引 jar 必须能被识别出七项 provenance 齐全");
         assertEquals(
                 ClassCoverage.INCOMPLETE,
@@ -183,7 +183,7 @@ class ClassCoverageTest {
         writeClass(classes, "net/minecraft/Entity", "java/lang/Object", "tick:()V");
         assertEquals(
                 "source=classes-dir provenance=none",
-                JarInjectionTargetRegistry.fromClassesDirectory(classes).indexSource().line());
+                JarInjectionTargetRegistry.fromClassesDirectory(classes).indexSource().describe());
         JarInjectionTargetRegistry caller =
                 JarInjectionTargetRegistry.withIndex(HostClassIndex.ofClassesDirectory(classes), null);
         assertTrue(caller.knownLibraryJarCount().isEmpty(), "调用方自建的索引：库数量我们没取到，不许拿 0 冒充");
@@ -197,7 +197,7 @@ class ClassCoverageTest {
                 "归因那一行的完整形态：coverage / libs / source / provenance 缺一不可");
         assertEquals(
                 "source=caller-index provenance=none",
-                caller.indexSource().line());
+                caller.indexSource().describe());
     }
 
     private static Path mojmap(Path directory) throws IOException {

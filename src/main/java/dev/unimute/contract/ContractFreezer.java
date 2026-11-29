@@ -123,8 +123,85 @@ public final class ContractFreezer {
         Path anchor = writeAnchor(repositoryRoot, manifest, manifestVersion, lastChange);
         writeChainEntry(repositoryRoot, manifestVersion, manifest, anchor, lastChange, head,
                 gitOutput(repositoryRoot, "rev-parse", "HEAD^").orElse(""),
-                concat(added, changedRaw, removed));
+                declaredPaths(repositoryRoot, head, current, concat(added, changedRaw, removed)));
         return new Outcome(manifest, anchor, List.copyOf(added), List.copyOf(changed), List.copyOf(removed));
+    }
+
+    /**
+     * 这一条链条目要声明的路径 = 清单差异 ∪ <b>链校验现在正在报的那批未认领路径</b>。
+     *
+     * <p>只按清单哈希求差是不够的：把一份冻结文件改坏了又改回去（内容与冻结字节相同），净差异为零，
+     * 于是链上看不见任何条目为它负责。而链校验问的是「这一段历史里谁声明了你」，**认领必须来自该段之后
+     * 的条目**——早于它的那条声明（比如它本来就在清单里时的某次改动）救不了它。结果是一条本来干净的链
+     * 报「第 84 条之后改动过的文件没有被任何链条目声明」，而第 84 条是很久以前的一条。
+     *
+     * <p>所以认领范围取「链校验当前算出来的那批未认领路径」：这正是它要求的东西，不多也不少。
+     * 早于缺口、晚于缺口的猜测都不做——多认领会把「这条链逐提交可核」变成一句空话。
+     */
+    private static List<String> declaredPaths(
+            Path repositoryRoot, String head, Map<String, String> current, List<String> fromDiff)
+            throws IOException {
+        List<String> declared = new ArrayList<>(fromDiff);
+        for (String touched : undeclaredTouchedPaths(repositoryRoot, head, chainEntries(repositoryRoot))) {
+            boolean already = declared.stream().anyMatch(path -> path.equalsIgnoreCase(touched));
+            if (!already) {
+                declared.add(touched);
+            }
+        }
+        return List.copyOf(declared);
+    }
+
+    /**
+     * 链校验的谓词本体（与 {@link #chainProblems} 同一套判据）：返回「某一段里被改动过、而该段及之后的
+     * 条目里没人声明」的冻结路径。抽出来是为了让重算只认领它真正要的那些路径，而不是把所有历史路径
+     * 一股脑塞进最新一条。
+     */
+    private static Set<String> undeclaredTouchedPaths(Path repositoryRoot, String head, List<JsonNode> entries)
+            throws IOException {
+        Set<String> offenders = new TreeSet<>();
+        for (int index = 0; index < entries.size(); index++) {
+            String commit = entries.get(index).path("commit").asText("");
+            if (commit.isBlank()) {
+                continue;
+            }
+            String next = index + 1 < entries.size() ? entries.get(index + 1).path("commit").asText("") : head;
+            Set<String> allowedLower = new TreeSet<>();
+            for (int later = index; later < entries.size(); later++) {
+                for (String path : changedOf(entries.get(later))) {
+                    allowedLower.add(path.toLowerCase(java.util.Locale.ROOT));
+                }
+            }
+            for (String touched : filesTouchedBetween(repositoryRoot, commit, next)) {
+                if (coveredByRoots(touched) && !allowedLower.contains(touched.toLowerCase(java.util.Locale.ROOT))) {
+                    offenders.add(touched);
+                }
+            }
+        }
+        return offenders;
+    }
+
+    private static List<JsonNode> chainEntries(Path repositoryRoot) throws IOException {
+        Path chainFile = repositoryRoot.resolve(CHAIN_PATH);
+        if (!Files.isRegularFile(chainFile)) {
+            return List.of();
+        }
+        List<JsonNode> entries = new ArrayList<>();
+        for (JsonNode entry : JsonSchemaLite.readJson(chainFile).path("entries")) {
+            entries.add(entry);
+        }
+        return List.copyOf(entries);
+    }
+
+    /** 实测数的构成：把路径列出来，读的人才能自己核对「这个 4 是哪来的」。 */
+    private static String describeComposition(List<String> paths) {
+        if (paths.isEmpty()) {
+            return "0";
+        }
+        List<String> names = new ArrayList<>();
+        for (String path : paths) {
+            names.add(path.substring(path.lastIndexOf('/') + 1));
+        }
+        return paths.size() + "（" + String.join("、", names) + "）";
     }
 
     /**
@@ -147,7 +224,10 @@ public final class ContractFreezer {
             }
             if (value != actual[index]) {
                 throw new IllegalArgumentException("重算理由里的" + labels[index] + "数量与本次 diff 不符：理由写 "
-                        + value + "，实际 " + actual[index]);
+                        + value + "，实测 " + actual[index] + "。实测数是这样算的——新增 "
+                        + describeComposition(added) + "；变更 " + describeComposition(changed) + "；移除 "
+                        + describeComposition(removed) + "。注意 diff 里含 records/** 与 contracts/** 自身的改动"
+                        + "（例如新写的 records/roundN/removal-*.json 本身就算一个新增文件）");
             }
         }
         if (!added.isEmpty() || !changed.isEmpty() || !removed.isEmpty()) {

@@ -43,14 +43,16 @@ class BareDescriptorIsNotConstructorTest {
     }
 
     @Test
-    void explicitConstructorSelectorStillReportsScopeUnsupported(@TempDir Path directory) throws IOException {
+    void explicitConstructorSelectorIsResolvedAsAnInitializerTarget(@TempDir Path directory) throws IOException {
         JarInjectionTargetRegistry registry = registry(directory);
 
-        JarInjectionTargetRegistry.Resolution.Unresolved unresolved = assertInstanceOf(
-                JarInjectionTargetRegistry.Resolution.Unresolved.class, registry.resolve(HOST, "<init>()V"));
+        // 旧断言记的是「构造器一律 SCOPE_UNSUPPORTED」，该口径已被 L3 的构造器承载实现取代：
+        // 上游把 <init> 当普通方法解析（语料里 53 条 initializer 目标在原版 Fabric 上都能跑），
+        // 所以构造器现在按目标类真实成员表解析，类里声明了就命中。
+        JarInjectionTargetRegistry.Resolution.Resolved resolved = assertInstanceOf(
+                JarInjectionTargetRegistry.Resolution.Resolved.class, registry.resolve(HOST, "<init>()V"));
 
-        assertEquals("MIXIN_TARGET_SCOPE_UNSUPPORTED", unresolved.refusal().code());
-        assertTrue(unresolved.refusal().detail().contains("构造函数"), unresolved.refusal().detail());
+        assertEquals("<init>()V", resolved.member(), "构造器目标带出去的是 <init> 与其描述符");
     }
 
     private static JarInjectionTargetRegistry registry(Path directory) throws IOException {

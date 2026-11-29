@@ -1,5 +1,6 @@
 package dev.unimute.host;
 
+import dev.unimute.failure.HostCodes;
 import dev.unimute.adapt.client.ClientHook;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -47,6 +48,14 @@ public final class ClientHooks {
         record Duplicate(Binding existing) implements Result {}
 
         record Rejected(HostFailure failure) implements Result {}
+
+        /**
+         * 宿主没有这个注册点/锚点：**能力缺口**，不是拒绝。
+         *
+         * <p>为什么单独一格而不是复用 {@link Rejected}：缺口默认继续加载并在摘要里逐条列出来，
+         * 拒绝会让整件制品消失。两者混在一格里，调用方只能二选一，问题就会被推给下游去猜。
+         */
+        record Gap(HostRunner.Gap gap) implements Result {}
     }
 
     /** 与 {@link HostEvents.ListenerResolver} 同一形状：要么接上，要么给一条明确的缺口理由。 */
@@ -78,18 +87,14 @@ public final class ClientHooks {
     public Result bind(String modId, ClientHook hook, String point, String listener) {
         Objects.requireNonNull(modId, "modId");
         if (hook == null) {
-            return new Result.Rejected(HostFailure.refuseLoaderGap(
-                    "client-hooks",
-                    "CLIENT_HOOK_UNSUPPORTED",
-                    "CLS-004",
+            return new Result.Gap(new HostRunner.Gap(
+                    HostCodes.CLIENT_HOOK_UNSUPPORTED,
                     modId,
                     "模组 " + modId + " 登记的客户端注册点宿主没有：宿主只有 " + ClientHook.byKey().keySet()));
         }
         if (point == null || !hook.supportsPoint(point)) {
-            return new Result.Rejected(HostFailure.refuseLoaderGap(
-                    "client-hooks",
-                    "CLIENT_HOOK_UNSUPPORTED",
-                    "CLS-004",
+            return new Result.Gap(new HostRunner.Gap(
+                    HostCodes.CLIENT_HOOK_UNSUPPORTED,
                     modId,
                     "注册点 " + hook.key() + " 上宿主没有锚点 " + point + "（允许: " + hook.points() + "）"));
         }
@@ -160,7 +165,7 @@ public final class ClientHooks {
             } catch (Exception | LinkageError thrown) {
                 failures.add(HostFailure.refuseModDefect(
                         binding.modId(),
-                        "CLIENT_HOOK_FAILED",
+                        HostCodes.CLIENT_HOOK_FAILED,
                         "CLS-022",
                         "客户端钩子 " + binding.point() + " 的监听器 " + binding.listener() + " 抛出 "
                                 + thrown.getClass().getName() + ": " + thrown.getMessage(),

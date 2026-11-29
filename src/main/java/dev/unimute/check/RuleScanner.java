@@ -957,7 +957,12 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
             if (!packageName.isEmpty() && (packageName + "." + declared).equals(fqn)) {
                 return true;
             }
-            if (!declared.contains(".") && fqn.endsWith("." + declared)) {
+            // 裸名与**限定嵌套名**都靠这一条：permits 给的是全限定名 Outer.Inner.Item，
+            // 而 case 标签在声明方眼里只能写成 Inner.Item（Outer 那一段在作用域里是隐式的）。
+            // 曾经这里要求 !declared.contains(".")，于是带外层类型名的标签永远解析不到——
+            // 表现为「模组/我们自己的代码明明覆盖了全部分支，闸门却说少了」。
+            // 反方向仍有闸：permits 列了而 case 没写的类型，任何写法都匹配不上，照样报 SC007。
+            if (fqn.endsWith("." + declared)) {
                 return true;
             }
             for (String candidate : importedCandidates(declared, imports)) {

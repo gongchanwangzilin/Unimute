@@ -1,0 +1,110 @@
+package dev.unimute.inject;
+
+/**
+ * 注入台账里的一行属于哪一类结局的码表。
+ *
+ * <p>这张表是第三族：既不是制品级拒绝码（{@code dev.unimute.failure.Refusals}，它的计数是
+ * 「有几件制品没进运行期」），也不是记账事件码（{@code dev.unimute.failure.EventCodes}）。
+ * 台账码回答的是「某一条注入落点为什么没落地」，一件制品上可以同时出现很多条，把它并进通过率的
+ * 分母会把「一个注入点没匹配」算成「整件制品被拒」。
+ *
+ * <p>产出点全部在 {@link InjectionEngine}。登记与产出分处两地时，裸字符串在报表里会被算成
+ * 「未登记码」，一条真实拒绝就这样消失在「其它」栏里，所以这里全部引用常量，不许再写裸串。
+ */
+public final class LedgerCodes {
+
+    /** 目标类在宿主、参评集制品与平台类里都不存在。 */
+    public static final String TARGET_CLASS_ABSENT = "TARGET_CLASS_ABSENT";
+
+    /** 目标类由平台（JDK）提供，不属于本加载器可注入的范围。 */
+    public static final String TARGET_PROVIDED_BY_PLATFORM = "TARGET_PROVIDED_BY_PLATFORM";
+
+    /** {@code @Pseudo} 声明目标可以不存在，而目标确实在任何来源里都没有。 */
+    public static final String SKIPPED_OPTIONAL_TARGET = "SKIPPED_OPTIONAL_TARGET";
+
+    /** 目标成员在请求的类与它的父类型里都找不到。 */
+    public static final String TARGET_MEMBER_UNRESOLVED = "TARGET_MEMBER_UNRESOLVED";
+
+    /** 目标成员在不同父类型里有多份声明，名字与描述符都相同，无法判定打哪一份。 */
+    public static final String TARGET_MEMBER_AMBIGUOUS = "TARGET_MEMBER_AMBIGUOUS";
+
+    /** 覆写归位时在多条父链上找到多份可覆写声明。 */
+    public static final String TARGET_OVERRIDE_AMBIGUOUS = "TARGET_OVERRIDE_AMBIGUOUS";
+
+    /** {@code @Shadow} 声明的成员在目标类里不存在（上游对此是硬失败，不许宽容）。 */
+    public static final String SHADOW_MEMBER_ABSENT = "SHADOW_MEMBER_ABSENT";
+
+    /** {@code @Overwrite} 的目标已经被另一条 {@code @Overwrite} 替换过。 */
+    public static final String OVERWRITE_TARGET_ALREADY_REPLACED = "OVERWRITE_TARGET_ALREADY_REPLACED";
+
+    /**
+     * 两条 {@code @Redirect} 落在**同一个落点**上（身份键全同）。
+     *
+     * <p>上游 0.8.5 {@code RedirectInjector.java:267-280} 按 {@code @Mixin} 优先级三段式处理：
+     * 别人优先级不低 → warn 后跳过；我更高但对方 {@code isFinal} → 抛；否则我接管。
+     * 我们暂未承载优先级（{@code InjectionEngine} 入参没有优先级槽位），
+     * 所以**显式拒绝后来者**——两条都记 APPLIED 而字节码里只剩一份，是「静默少做」，比失败更贵。
+     * <b>有意不一致</b>：等优先级接进引擎后换成三段式。
+     */
+    public static final String INJECT_LANDING_CONFLICT = "INJECT_LANDING_CONFLICT";
+
+    /** 处理器方法在 mixin 类里找不到（名字、描述符或 static 形状不符）。 */
+    public static final String HANDLER_ABSENT = "HANDLER_ABSENT";
+
+    /** 处理器方法所在的类既不在宿主表也不在模组表里，无法生成调用点的 owner。 */
+    public static final String HANDLER_OWNER_UNAVAILABLE = "HANDLER_OWNER_UNAVAILABLE";
+
+    /** 注解上的 {@code require} 要求至少 N 处匹配，实际落到的处数不足。 */
+    public static final String INJECTION_REQUIRE_COUNT_UNMET = "INJECTION_REQUIRE_COUNT_UNMET";
+
+    /** 参数族变换（{@code @ModifyArg} 一类）的落点解析出来了，但字节码改写还没有实现。 */
+    public static final String ARG_TRANSFORM_UNIMPLEMENTED = "ARG_TRANSFORM_UNIMPLEMENTED";
+
+    /** {@code @Accessor} 的目标类自己没有声明这个字段（上游只在目标类自身的成员表里找）。 */
+    public static final String ACCESSOR_FIELD_ABSENT = "ACCESSOR_FIELD_ABSENT";
+
+    /** {@code @Accessor} 的目标字段名字在、描述符不同；定位口径是名字 + 描述符，不按名字单独匹配。 */
+    public static final String ACCESSOR_FIELD_DESCRIPTOR_MISMATCH = "ACCESSOR_FIELD_DESCRIPTOR_MISMATCH";
+
+    /** {@code @Accessor} 的处理器是 static，而目标字段是实例字段（上游 {@code checkModifiers} 硬失败）。 */
+    public static final String ACCESSOR_STATIC_MISMATCH = "ACCESSOR_STATIC_MISMATCH";
+
+    /**
+     * 生成式成员的桥方法没有写入：目标类已经声明了同名同描述符的方法，接口已被既有成员满足。
+     *
+     * <p>这不是失败，也不是宽容：上游 accessor 的定位发生在所有 Mixin 合入之后
+     * （{@code AccessorInfo.locate}），另一个 Mixin 合入的同签名方法同样会让它落空——此时再加一份字节
+     * 只会在类文件里出现两个同名同描述符的方法。
+     */
+    public static final String GENERATED_MEMBER_SKIPPED = "GENERATED_MEMBER_SKIPPED";
+
+    /** {@code @Invoker} 的目标类自己没有声明这个目标方法。 */
+    public static final String INVOKER_METHOD_ABSENT = "INVOKER_METHOD_ABSENT";
+
+    /** {@code @Invoker} 的目标方法名字在、描述符不同；转发要求描述符逐字一致。 */
+    public static final String INVOKER_METHOD_DESCRIPTOR_MISMATCH = "INVOKER_METHOD_DESCRIPTOR_MISMATCH";
+
+    /** {@code @Invoker} 的处理器是 static，而目标方法是实例方法（上游 {@code checkModifiers} 硬失败）。 */
+    public static final String INVOKER_STATIC_MISMATCH = "INVOKER_STATIC_MISMATCH";
+
+    /** {@code @Invoker} 的目标方法是 abstract：目标类自己不提供可调用的落点。 */
+    public static final String INVOKER_TARGET_ABSTRACT = "INVOKER_TARGET_ABSTRACT";
+
+    /** {@code @Invoker} 指向构造器，但处理器不是 static，或返回值不是目标类类型。 */
+    public static final String INVOKER_FACTORY_SHAPE_UNSUPPORTED = "INVOKER_FACTORY_SHAPE_UNSUPPORTED";
+
+    /** 要生成的桥方法与目标类既有成员同名同描述符：不覆盖既有成员。 */
+    public static final String GENERATED_MEMBER_EXISTS = "GENERATED_MEMBER_EXISTS";
+
+    /**
+     * {@code @Group} 要求组内至少落成 N 处，实际不足（上游 {@code InjectorGroupInfo.validate()} 的
+     * {@code total < min} 分支）。
+     */
+    public static final String GROUP_MIN_UNMET = "GROUP_MIN_UNMET";
+
+    /** {@code @Group} 允许组内至多落成 N 处，实际超出（上游同方法的 {@code total > max} 分支）。 */
+    public static final String GROUP_MAX_EXCEEDED = "GROUP_MAX_EXCEEDED";
+
+    private LedgerCodes() {
+    }
+}

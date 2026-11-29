@@ -140,6 +140,13 @@ public final class MethodRecipe extends MethodVisitor {
      *
      * <p>之所以用一层 {@code MethodVisitor} 包装而不是在 {@link #replay} 里逐条替换：指令已经记成回调，
      * 改写点集中在写入侧一处，读起来能一眼看到"哪些指令的 owner 会变"。
+     *
+     * <p>为什么要连<b>描述符</b>一起改：上游 {@code MixinTargetContext#transformMethod} 的逐指令处理是五类，
+     * {@code MethodInsn / FieldInsn / TypeInsn / LdcInsn / InvokeDynamicInsn} 都要过
+     * {@code transformDescriptor}，{@code transformInvokeDynamicNode} 更是把调用点描述符、引导句柄与
+     * 引导实参三处一起换。漏掉 {@code INVOKEDYNAMIC} 那一类时，{@code this::helper} 的调用点描述符里
+     * 仍然写着「第一个形参是混响类」，而重放到宿主后栈上压的是宿主 {@code this}——
+     * 校验器原话是 {@code Argument 1: expected Lmixin; but found Lhost;}。
      */
     private static final class RewritingVisitor extends MethodVisitor {
 
@@ -152,17 +159,80 @@ public final class MethodRecipe extends MethodVisitor {
 
         @Override
         public void visitMethodInsn(int opcode, String owner, String name, String descriptor, boolean isInterface) {
-            super.visitMethodInsn(opcode, ownerMapper.apply(owner), name, descriptor, isInterface);
+            super.visitMethodInsn(opcode, ownerMapper.apply(owner), name, descriptor(descriptor), isInterface);
         }
 
         @Override
         public void visitFieldInsn(int opcode, String owner, String name, String descriptor) {
-            super.visitFieldInsn(opcode, ownerMapper.apply(owner), name, descriptor);
+            super.visitFieldInsn(opcode, ownerMapper.apply(owner), name, descriptor(descriptor));
         }
 
         @Override
         public void visitTypeInsn(int opcode, String type) {
             super.visitTypeInsn(opcode, ownerMapper.apply(type));
+        }
+
+        @Override
+        public void visitLdcInsn(Object value) {
+            super.visitLdcInsn(constant(value));
+        }
+
+        @Override
+        public void visitInvokeDynamicInsn(
+                String name, String descriptor, Handle bootstrap, Object... arguments) {
+            Object[] rewritten = new Object[arguments.length];
+            for (int index = 0; index < arguments.length; index++) {
+                rewritten[index] = constant(arguments[index]);
+            }
+            super.visitInvokeDynamicInsn(name, descriptor(descriptor), handle(bootstrap), rewritten);
+        }
+
+        @Override
+        public void visitMultiANewArrayInsn(String descriptor, int dimensions) {
+            super.visitMultiANewArrayInsn(descriptor(descriptor), dimensions);
+        }
+
+        @Override
+        public void visitTryCatchBlock(Label start, Label end, Label handler, String type) {
+            super.visitTryCatchBlock(start, end, handler, type == null ? null : ownerMapper.apply(type));
+        }
+
+        /** 方法/字段描述符里每一个类引用都要过 {@code ownerMapper}：形参、返回值、数组元素都在其中。 */
+        private String descriptor(String descriptor) {
+            StringBuilder out = new StringBuilder(descriptor.length());
+            int index = 0;
+            while (index < descriptor.length()) {
+                if (descriptor.charAt(index) != 'L') {
+                    out.append(descriptor.charAt(index));
+                    index++;
+                    continue;
+                }
+                int end = descriptor.indexOf(';', index);
+                if (end < 0) {
+                    out.append(descriptor, index, descriptor.length());
+                    break;
+                }
+                out.append('L').append(ownerMapper.apply(descriptor.substring(index + 1, end))).append(';');
+                index = end + 1;
+            }
+            return out.toString();
+        }
+
+        /** 引导句柄与类常量本身就是一处类引用：句柄还带着它自己的方法描述符。 */
+        private Object constant(Object value) {
+            if (value instanceof Handle handle) {
+                return handle(handle);
+            }
+            if (value instanceof Type type) {
+                String text = descriptor(type.getDescriptor());
+                return type.getSort() == Type.METHOD ? Type.getMethodType(text) : Type.getType(text);
+            }
+            return value;
+        }
+
+        private Handle handle(Handle handle) {
+            return new Handle(handle.getTag(), ownerMapper.apply(handle.getOwner()), handle.getName(),
+                    descriptor(handle.getDesc()), handle.isInterface());
         }
     }
 }

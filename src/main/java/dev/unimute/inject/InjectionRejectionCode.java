@@ -50,6 +50,17 @@ public enum InjectionRejectionCode {
     /** {@code at} 上出现未解释的元素（例如 {@code shift}、{@code by}、{@code args}、{@code slice}）。 */
     AT_ELEMENT_UNSUPPORTED,
 
+    /**
+     * {@code @At(id = "...")} 指名的 slice 不存在。
+     *
+     * <p><b>有意与上游不一致</b>：上游遇到未知 id 是静默退化——{@code MethodSlices.java:81-83} 查不到返回
+     * {@code null} 而不抛，{@code InjectorTarget.java:147-160} 在 {@code sliceInfo == null} 处的原注释是
+     * {@code // No slice exists so just wrap the method insns}，即**包住整个方法**。
+     * 那条路在我们这里是「静默错做」：落点还在、注入还在、日志全绿，只是范围被放大到整个方法。
+     * 所以上游退化、我们拒绝——**范围放大比失败更贵**。
+     */
+    AT_SLICE_ID_UNKNOWN,
+
     /** 注解上出现未解释的元素（例如 {@code @Inject.require}、{@code @ModifyVariable.index}）。 */
     ELEMENT_UNSUPPORTED,
 
@@ -58,6 +69,27 @@ public enum InjectionRejectionCode {
 
     /** {@code @Accessor} 的方法形状既不是 getter 也不是 setter。 */
     ACCESSOR_SHAPE_UNSUPPORTED,
+
+    /** {@code @Constant} 同时写了多个判别式：上游 {@code validateDiscriminator} 对此是硬失败。 */
+    CONSTANT_DISCRIMINATOR_CONFLICT,
+
+    /** {@code @Constant.expandZeroConditions} 要求把隐式零比较当常量改写，本层不实现。 */
+    CONSTANT_ZERO_CONDITION_UNSUPPORTED,
+
+    /** {@code @Invoker} 既没写目标名，方法名也推不出目标名。 */
+    INVOKER_TARGET_NAME_MISSING,
+
+    /** {@code @Invoker} 指向构造器（对象工厂），但处理器的形状不是上游要求的那一种。 */
+    INVOKER_FACTORY_SHAPE_UNSUPPORTED,
+
+    /**
+     * {@code @Group} 的 {@code min}/{@code max} 写了 0 或别的负值。
+     *
+     * <p>上游 {@code InjectorGroupInfo.setMinRequired}/{@code setMaxAllowed} 对 {@code < 1} 直接抛
+     * {@code IllegalArgumentException}（{@code "Cannot set zero or negative value"}），只把 {@code -1}
+     * 当作「没声明」；本层把这条在解析期变成带码拒绝，而不是留到计数核对时按「没有要求」处理。
+     */
+    GROUP_CONSTRAINT_INVALID,
 
     /** 注解上的 {@code slice} 出现未解释的元素。 */
     SLICE_ELEMENT_UNSUPPORTED,

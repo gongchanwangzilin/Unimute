@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.unimute.contract.ClauseRegistry;
 import dev.unimute.failure.FailureKind;
 import dev.unimute.schema.JsonSchemaLite;
+import dev.unimute.testsupport.HostViews;
 import dev.unimute.testsupport.ModJarBuilder;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -34,7 +35,7 @@ class RuntimeKernelTest {
         Path mod = ModJarBuilder.minimalFabricMod(directory.resolve("mods"));
 
         RuntimeKernel.Outcome.Traced traced = assertInstanceOf(
-                RuntimeKernel.Outcome.Traced.class, RuntimeKernel.run(List.of(mod), host, 2));
+                RuntimeKernel.Outcome.Traced.class, RuntimeKernel.run(List.of(mod), HostViews.fromJar(host), 2));
 
         assertEquals(
                 List.of("DISCOVER", "CONVERT", "PREFLIGHT", "PLAN", "REGISTER", "INIT", "TICK", "TICK", "SHUTDOWN"),
@@ -66,10 +67,10 @@ class RuntimeKernelTest {
         Path mod = ModJarBuilder.minimalFabricMod(directory.resolve("mods"));
 
         LoadTrace first = assertInstanceOf(
-                        RuntimeKernel.Outcome.Traced.class, RuntimeKernel.run(List.of(mod), host, 3))
+                        RuntimeKernel.Outcome.Traced.class, RuntimeKernel.run(List.of(mod), HostViews.fromJar(host), 3))
                 .trace();
         LoadTrace second = assertInstanceOf(
-                        RuntimeKernel.Outcome.Traced.class, RuntimeKernel.run(List.of(mod), host, 3))
+                        RuntimeKernel.Outcome.Traced.class, RuntimeKernel.run(List.of(mod), HostViews.fromJar(host), 3))
                 .trace();
 
         assertEquals(first.canonicalJson(), second.canonicalJson(), "同一输入两次运行必须逐字节相同");
@@ -85,10 +86,10 @@ class RuntimeKernelTest {
         Path inject = ModJarBuilder.fabricModWithInjectStrategy(directory.resolve("mods-b"));
 
         LoadTrace baseline = assertInstanceOf(
-                        RuntimeKernel.Outcome.Traced.class, RuntimeKernel.run(List.of(overwrite), host, 1))
+                        RuntimeKernel.Outcome.Traced.class, RuntimeKernel.run(List.of(overwrite), HostViews.fromJar(host), 1))
                 .trace();
         LoadTrace changed = assertInstanceOf(
-                        RuntimeKernel.Outcome.Traced.class, RuntimeKernel.run(List.of(inject), host, 1))
+                        RuntimeKernel.Outcome.Traced.class, RuntimeKernel.run(List.of(inject), HostViews.fromJar(host), 1))
                 .trace();
 
         // 两个制品的字节不同：第一处分歧必须落在 inputs（制品哈希），而不是被下游事件淹没
@@ -126,7 +127,7 @@ class RuntimeKernelTest {
         Path mod = ModJarBuilder.minimalFabricMod(directory.resolve("mods"));
 
         String trace = assertInstanceOf(
-                        RuntimeKernel.Outcome.Traced.class, RuntimeKernel.run(List.of(mod), host, 1))
+                        RuntimeKernel.Outcome.Traced.class, RuntimeKernel.run(List.of(mod), HostViews.fromJar(host), 1))
                 .trace()
                 .canonicalJson();
 

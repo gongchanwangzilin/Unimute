@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "675ebc2242989ca8b6a272f93440f3492c4fcbfa05164c2ca6732ac9ddacd67e",
+  "sha256" : "8b9f26ad395a47d3b289aae292ce934db324ff3a7e65e54f56e91e06e55cd11f",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "CLS-006 归档：新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（独立码清单同步加 MIXIN_TARGET_MEMBER_AMBIGUOUS：裸名选择器在继承链上命中多个同名成员且模组没写描述符时使用，与写了描述符但对不上的 MIXIN_TARGET_SIGNATURE_MISMATCH 分开归因；产品侧登记在同一批的 src/main/java/dev/unimute/failure/CapabilityGapCodes.java，该文件不在冻结清单管辖）。",
-  "chainVersion" : "1.2.59"
+  "lastChangeReason" : "CLS-006 归档：新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java（L3 裸名选择器三态用例：唯一即定 / 同名多载并列全候选 / 一个都没有），其余为静态检查清零的纯产品侧改动。",
+  "chainVersion" : "1.2.60"
 }

@@ -320,5 +320,15 @@
     "parentCommit" : "3f845ef8ceaa59e70199c2d828b0e02299704e99",
     "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
     "reason" : "CLS-006 归档：新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（独立码清单同步加 MIXIN_TARGET_MEMBER_AMBIGUOUS：裸名选择器在继承链上命中多个同名成员且模组没写描述符时使用，与写了描述符但对不上的 MIXIN_TARGET_SIGNATURE_MISMATCH 分开归因；产品侧登记在同一批的 src/main/java/dev/unimute/failure/CapabilityGapCodes.java，该文件不在冻结清单管辖）。"
+  }, {
+    "seq" : 33,
+    "version" : "1.2.60",
+    "manifestSha256" : "8b9f26ad395a47d3b289aae292ce934db324ff3a7e65e54f56e91e06e55cd11f",
+    "anchorSha256" : "178d0e66a83d08f0fa0171e8b62982b7db3346ddeeedfbe2317eb85971b32bdd",
+    "previousEntrySha256" : "d0548c1839930512decba3fd90f1276c3bc59715e9575d56a1601a25fe770c1c",
+    "commit" : "d6a0a34e896920e233f541b1fd64b0d59eb2b035",
+    "parentCommit" : "d42f1b4ea28fe0ae7522917106a16a1a83b13b9f",
+    "changed" : [ "src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java" ],
+    "reason" : "CLS-006 归档：新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java（L3 裸名选择器三态用例：唯一即定 / 同名多载并列全候选 / 一个都没有），其余为静态检查清零的纯产品侧改动。"
   } ]
 }

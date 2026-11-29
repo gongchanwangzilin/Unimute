@@ -226,7 +226,7 @@ public final class HostLauncher {
         // 登记与点火之间的顺序由 seamedRun 一处写死，launch 不自己排第二遍。
         Map<String, ModClassLoader> modLoaders;
         try {
-            modLoaders = HostRunner.openModLoaders(planned.mods(), jarsByFileName, loader);
+            modLoaders = HostRunner.openModLoaders(planned.mods(), jarsByFileName, loader, planned.classSet());
         } catch (IOException | RuntimeException | LinkageError unusable) {
             throw new LaunchRefused(HOST_LOADER_UNRESOLVED, "模组类加载器建不起来: " + unusable, unusable);
         }
@@ -240,7 +240,7 @@ public final class HostLauncher {
         try {
             declarations = HostRunner.declarationsOf(planned.mods(), jarsByFileName);
             binding = HostRunner.bindInGame(planned.mods(), declarations, modLoaders, jarsByFileName,
-                    LoadReportWriter.gameDirOf(gameArgs).orElse(null), arguments);
+                    LoadReportWriter.gameDirOf(gameArgs).orElse(null), arguments, planned.classSet());
         } catch (IOException | RuntimeException | LinkageError unusable) {
             throw new LaunchRefused(HOST_LOADER_UNRESOLVED, "游戏内加载期绑定建不起来: " + unusable, unusable);
         }

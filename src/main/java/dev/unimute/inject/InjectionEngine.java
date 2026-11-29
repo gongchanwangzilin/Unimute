@@ -57,6 +57,8 @@ import org.objectweb.asm.Opcodes;
  */
 public final class InjectionEngine {
 
+    private static final String PSEUDO_DESCRIPTOR = "Lorg/spongepowered/asm/mixin/Pseudo;";
+
     private static final byte[] ARG_MARKER = "asm/mixin/injection/ModifyArg;".getBytes(StandardCharsets.UTF_8);
     private static final byte[] ARGS_MARKER = "asm/mixin/injection/ModifyArgs;".getBytes(StandardCharsets.UTF_8);
     private static final byte[] VARIABLE_MARKER =
@@ -78,7 +80,12 @@ public final class InjectionEngine {
     public enum Status {
         APPLIED,
         LOCATED,
-        REFUSED
+        REFUSED,
+        /**
+         * 有意跳过，不是缺陷：目标由平台（JDK）提供，或 Mixin 用 {@code @Pseudo} 声明目标可以不存在。
+         * 跳过必须落在台账上，不许静默消失。
+         */
+        SKIPPED
     }
 
     /**
@@ -107,7 +114,24 @@ public final class InjectionEngine {
             Status status,
             String code,
             String site,
-            String detail) {
+            String detail,
+            String owner) {
+
+        /** 兼容旧调用点：owner 默认空串，由 {@link Outcome} 收尾时按目标类归属补上。 */
+        public LedgerEntry(
+                String mixinClass,
+                String annotation,
+                String kind,
+                String targetClass,
+                String targetMember,
+                String at,
+                String slice,
+                Status status,
+                String code,
+                String site,
+                String detail) {
+            this(mixinClass, annotation, kind, targetClass, targetMember, at, slice, status, code, site, detail, "");
+        }
 
         public LedgerEntry {
             Objects.requireNonNull(mixinClass, "ledger.mixinClass");
@@ -121,6 +145,23 @@ public final class InjectionEngine {
             code = orEmpty(code);
             site = orEmpty(site);
             detail = orEmpty(detail);
+            owner = orEmpty(owner);
+        }
+
+        /**
+         * 这条目标类由谁提供：{@code HOST}（宿主/MC 类）、{@code MOD}（参评集制品自己的类）、
+         * {@code PLATFORM}（JDK 等平台类）、{@code ABSENT}（谁都没有）。
+         *
+         * <p>装配方据此决定用哪个类加载器定义这份改写后的字节：宿主类走宿主加载器，模组自有类走模组加载器。
+         */
+        public LedgerEntry withStatus(Status newStatus, String newCode, String newDetail) {
+            return new LedgerEntry(mixinClass, annotation, kind, targetClass, targetMember, at, slice, newStatus,
+                    newCode, site, clauseTag(newCode) + " " + newDetail, owner);
+        }
+
+        public LedgerEntry withOwner(String value) {
+            return new LedgerEntry(mixinClass, annotation, kind, targetClass, targetMember, at, slice, status,
+                    code, site, detail, value);
         }
 
         /** 确定性文本，供装配方日志与测试断言。 */
@@ -143,6 +184,9 @@ public final class InjectionEngine {
             }
             if (!site.isEmpty()) {
                 text.append(" site=").append(site);
+            }
+            if (!owner.isEmpty()) {
+                text.append(" owner=").append(owner);
             }
             return text.toString();
         }
@@ -234,11 +278,49 @@ public final class InjectionEngine {
      * @param hostClasses 宿主类字节码；键可以是内部名（{@code net/minecraft/client/Minecraft}）或点分名
      */
     public static Outcome apply(List<MixinSource> mixins, Map<String, byte[]> hostClasses) {
-        return SHARED.run(mixins, hostClasses);
+        return SHARED.run(mixins, Targets.ofHosts(hostClasses));
     }
 
-    private Outcome run(List<MixinSource> mixins, Map<String, byte[]> hostClasses) {
-        Map<String, byte[]> hosts = normalizeHosts(hostClasses);
+    /**
+     * 目标类字节码的两部分：宿主提供的类，和参评集制品自己的类。
+     *
+     * <p>模组把 Mixin 打在自己的类上是常见写法（sodium 的 {@code FluidRenderer}、indium 的
+     * {@code ColorHelper}），这些类的字节码只能从制品 jar 里取。两部分合起来做成员索引，这类注入才落得下去；
+     * 分成两个 map 是为了让台账写出 {@code owner=HOST|MOD}，装配方据此决定用哪个类加载器定义改写后的字节。
+     */
+    public record Targets(Map<String, byte[]> hostClasses, Map<String, byte[]> modClasses) {
+
+        public Targets {
+            Objects.requireNonNull(hostClasses, "targets.hostClasses");
+            Objects.requireNonNull(modClasses, "targets.modClasses");
+        }
+
+        public static Targets ofHosts(Map<String, byte[]> hostClasses) {
+            return new Targets(hostClasses, Map.of());
+        }
+    }
+
+    /** 目标类由谁提供：决定台账 {@code owner} 一栏，也决定"缺类"算不算缺陷。 */
+    public enum ClassOwner {
+        HOST,
+        MOD,
+        PLATFORM,
+        ABSENT
+    }
+
+    public static Outcome apply(List<MixinSource> mixins, Targets targets) {
+        return SHARED.run(mixins, targets);
+    }
+
+    private Outcome run(List<MixinSource> mixins, Targets targets) {
+        Map<String, byte[]> hostClasses = normalizeHosts(targets.hostClasses());
+        Map<String, byte[]> modClasses = normalizeHosts(targets.modClasses());
+        Map<String, ClassOwner> ownerByClass = new TreeMap<>();
+        hostClasses.keySet().forEach(name -> ownerByClass.put(name, ClassOwner.HOST));
+        modClasses.keySet().forEach(name -> ownerByClass.putIfAbsent(name, ClassOwner.MOD));
+        Map<String, byte[]> hosts = new TreeMap<>(hostClasses);
+        hosts.putAll(modClasses);
+        Set<String> optionalMixins = optionalMixins(mixins);
         Map<String, byte[]> mixinBytes = mixinMap(mixins);
         HandlerTable handlers = HandlerTable.of(mixinBytes);
         HostMembers members = HostMembers.of(hosts);
@@ -277,15 +359,23 @@ public final class InjectionEngine {
 
         Map<String, byte[]> transformed = new TreeMap<>();
         for (Map.Entry<String, List<InjectionPlan>> entry : injectPlansByClass.entrySet()) {
-            ClassTransform outcome =
-                    transformClass(entry.getKey(), entry.getValue(), hosts.get(entry.getKey()), handlers, mixinBytes);
+            ClassTransform outcome = transformClass(
+                    entry.getKey(), entry.getValue(), hosts.get(entry.getKey()), handlers, mixinBytes, optionalMixins);
             ledger.addAll(outcome.ledger());
             if (outcome.bytes() != null) {
                 transformed.put(entry.getKey(), outcome.bytes());
             }
         }
 
-        List<LedgerEntry> sorted = new ArrayList<>(ledger);
+        List<LedgerEntry> reclassified = new ArrayList<>();
+        for (LedgerEntry entry : ledger) {
+            reclassified.add(reclassifyAbsentClass(entry, optionalMixins));
+        }
+        List<LedgerEntry> stamped = new ArrayList<>();
+        for (LedgerEntry entry : reclassified) {
+            stamped.add(entry.withOwner(ownerOf(entry.targetClass(), ownerByClass).name()));
+        }
+        List<LedgerEntry> sorted = stamped;
         sorted.sort(Comparator.comparing(LedgerEntry::mixinClass)
                 .thenComparing(LedgerEntry::targetClass)
                 .thenComparing(LedgerEntry::targetMember)
@@ -307,7 +397,7 @@ public final class InjectionEngine {
             ArgParseResult parsed = argParser.parse(bytes);
             if (parsed instanceof ArgParseResult.Rejected rejected) {
                 for (ArgRefusal refusal : rejected.refusals()) {
-                    ledger.add(parseRefusal(mixinClass, refusal.declaration(), refusal.code().name(),
+                    ledger.add(parseRefusal(mixinClass, "", refusal.declaration(), refusal.code().name(),
                             refusal.reason()));
                 }
             } else if (parsed instanceof ArgParseResult.Accepted accepted) {
@@ -322,8 +412,8 @@ public final class InjectionEngine {
         InjectionPlanResult parsed = injectParser.parse(bytes, inventory);
         if (parsed instanceof InjectionPlanResult.Rejected rejected) {
             for (InjectionRejection rejection : rejected.rejections()) {
-                ledger.add(parseRefusal(mixinClass, rejection.declaration(), rejection.code().name(),
-                        rejection.reason()));
+                ledger.add(parseRefusal(mixinClass, rejection.targetClass(), rejection.declaration(),
+                        rejection.code().name(), rejection.reason()));
             }
             return;
         }
@@ -396,11 +486,23 @@ public final class InjectionEngine {
             List<InjectionPlan> plans,
             byte[] host,
             HandlerTable handlers,
-            Map<String, byte[]> mixinBytes) {
+            Map<String, byte[]> mixinBytes,
+            Set<String> optionalMixins) {
         List<LedgerEntry> ledger = new ArrayList<>();
         if (host == null) {
             for (InjectionPlan plan : plans) {
-                ledger.add(refused(plan, "TARGET_CLASS_ABSENT", "宿主字节码里没有 " + hostInternal));
+                if (isPlatformClass(hostInternal)) {
+                    ledger.add(skipped(plan, "TARGET_PROVIDED_BY_PLATFORM",
+                            "目标 " + hostInternal.replace('/', '.')
+                                    + " 由平台（JDK）提供，不由宿主或任何参评集制品提供；不属于本加载器可注入的范围"));
+                } else if (optionalMixins.contains(plan.sourceRef().mixinClass())) {
+                    ledger.add(skipped(plan, "SKIPPED_OPTIONAL_TARGET",
+                            "Mixin 用 @Pseudo 声明目标可以不存在，而目标 " + hostInternal.replace('/', '.')
+                                    + " 在宿主与参评集制品里都没有；按可选目标跳过"));
+                } else {
+                    ledger.add(refused(plan, "TARGET_CLASS_ABSENT",
+                            "宿主与参评集制品的字节码里都没有 " + hostInternal.replace('/', '.')));
+                }
             }
             return new ClassTransform(null, ledger);
         }
@@ -541,18 +643,12 @@ public final class InjectionEngine {
                 "@" + plan.annotation() + " 的注入点已定位，但本层还没有对应的字节码改写；不许当成已应用");
     }
 
-    private LedgerEntry parseRefusal(String mixinClass, String declaration, String code, String reason) {
-        return new LedgerEntry(mixinClass, annotationOf(reason), "", "", "", "", "",
+    private LedgerEntry parseRefusal(
+            String mixinClass, String targetClass, String declaration, String code, String reason) {
+        return new LedgerEntry(mixinClass, annotationOf(reason), "", targetClass, "", "", "",
                 Status.REFUSED, code, "", clauseTag(code) + " " + declaration + ": " + reason);
     }
 
-    /**
-     * 一条计划为什么没落地，带上它归哪一条契约条款。
-     *
-     * <p>台账里的拒绝必须是可核对的：条款码（这一条违反/命中了哪条规矩）+ 证据形态（我们看到了什么）
-     * + 探过哪些类型与成员（哪一段继承链、哪个方法的哪些指令与实参）。只给一句"不支持"，读的人无法判断
-     * 是我们没做到还是模组写错了，也没法复核。
-     */
     /**
      * 落点描述：解析到的宿主类#成员 + 声明者，再带上制品里写的那份选择器。
      *
@@ -565,6 +661,80 @@ public final class InjectionEngine {
         return owner + "#" + plan.targetSelector() + "（声明者 " + declarer + "，制品选择器 " + plan.selector() + "）";
     }
 
+    /**
+     * 解析期就已经因为"清单里没有目标类"拒绝掉的条目，按目标类归属改判。
+     *
+     * <p>解析只看得到宿主清单，所以它在目标类不存在时先落一条拒绝；这里拿 Mixin 的 {@code @Pseudo}
+     * 与目标类的包前缀把两种<b>合理跳过</b>分出来：平台类不是我们的缺口，可选目标本来就是可选的。
+     */
+    private static LedgerEntry reclassifyAbsentClass(LedgerEntry entry, Set<String> optionalMixins) {
+        if (entry.status() != Status.REFUSED || !"TARGET_CLASS_ABSENT".equals(entry.code())) {
+            return entry;
+        }
+        if (isPlatformClass(entry.targetClass().replace('.', '/'))) {
+            return entry.withStatus(Status.SKIPPED, "TARGET_PROVIDED_BY_PLATFORM",
+                    "目标 " + entry.targetClass() + " 由平台（JDK）提供，不由宿主或任何参评集制品提供");
+        }
+        if (optionalMixins.contains(entry.mixinClass())) {
+            return entry.withStatus(Status.SKIPPED, "SKIPPED_OPTIONAL_TARGET",
+                    "Mixin 用 @Pseudo 声明目标可以不存在，而目标 " + entry.targetClass()
+                            + " 在宿主与参评集制品里都没有");
+        }
+        return entry;
+    }
+
+    private LedgerEntry skipped(InjectionPlan plan, String code, String detail) {
+        return new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(), plan.kind().name(),
+                plan.targetClass(), plan.targetSelector(), plan.at().map(InjectionPoint::describe).orElse(""),
+                plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
+                Status.SKIPPED, code, "", clauseTag(code) + " " + detail);
+    }
+
+    /** 平台类：JDK 自己的包前缀。这些类的字节码不在宿主与制品里，注入它们不是我们的缺口。 */
+    private static boolean isPlatformClass(String hostInternal) {
+        for (String prefix : List.of("java/", "javax/", "jdk/", "sun/", "com/sun/")) {
+            if (hostInternal.startsWith(prefix)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static ClassOwner ownerOf(String targetClass, Map<String, ClassOwner> ownerByClass) {
+        String internal = targetClass.replace('.', '/');
+        ClassOwner known = ownerByClass.get(internal);
+        if (known != null) {
+            return known;
+        }
+        return isPlatformClass(internal) ? ClassOwner.PLATFORM : ClassOwner.ABSENT;
+    }
+
+    /**
+     * 哪些 Mixin 声明"目标可以不存在"。
+     *
+     * <p>字节码里可读的证据只有 {@code @Pseudo}：{@code mixins.json} 的 {@code required=false} 属于预检层
+     * （{@code MixinConfig.required}），不在 Mixin 类字节码里。判据收在这一个函数，将来接 IR 的
+     * {@code MixinClass.optional} 只改这里。
+     */
+    private static Set<String> optionalMixins(List<MixinSource> mixins) {
+        Set<String> optional = new TreeSet<>();
+        for (MixinSource mixin : mixins) {
+            boolean pseudo = MixinScanner.scan(mixin.bytes()).classLevel().stream()
+                    .anyMatch(annotated -> PSEUDO_DESCRIPTOR.equals(annotated.descriptor()));
+            if (pseudo) {
+                optional.add(mixin.className().replace('/', '.'));
+            }
+        }
+        return optional;
+    }
+
+    /**
+     * 一条计划为什么没落地，带上它归哪一条契约条款。
+     *
+     * <p>台账里的拒绝必须是可核对的：条款码（这一条违反/命中了哪条规矩）+ 证据形态（我们看到了什么）
+     * + 探过哪些类型与成员（哪一段继承链、哪个方法的哪些指令与实参）。只给一句"不支持"，读的人无法判断
+     * 是我们没做到还是模组写错了，也没法复核。
+     */
     private LedgerEntry refused(InjectionPlan plan, String code, String detail) {
         return new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(), plan.kind().name(),
                 plan.targetClass(), plan.targetSelector(), plan.at().map(InjectionPoint::describe).orElse(""),
@@ -572,9 +742,6 @@ public final class InjectionEngine {
                 Status.REFUSED, code, "", clauseTag(code) + " " + detail);
     }
 
-    /**
-     * 拒绝码归属的契约条款：目标/成员找不到的证据归 CLS-005，其余能力与形态缺口归 CLS-004（不确定时默认拒绝）。
-     */
     /**
      * 台账里的 slice 一栏：只在注解真的写了 slice 时才写描述。
      *
@@ -585,6 +752,9 @@ public final class InjectionEngine {
         return plan.sliceWritten() ? plan.slice().describe() : "";
     }
 
+    /**
+     * 拒绝码归属的契约条款：目标/成员找不到的证据归 CLS-005，其余能力与形态缺口归 CLS-004（不确定时默认拒绝）。
+     */
     static String clauseTag(String code) {
         boolean targetMissing = code.contains("TARGET_") || code.contains("SHADOW_MEMBER_ABSENT");
         return targetMissing ? "[CLS-005]" : "[CLS-004]";

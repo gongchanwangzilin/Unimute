@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.OptionalInt;
 import java.util.TreeSet;
 import java.util.function.Consumer;
 import dev.unimute.ir.UmIr;
@@ -35,6 +37,9 @@ import org.objectweb.asm.Type;
 public final class MixinClassReader {
 
     private static final String MIXIN = "Lorg/spongepowered/asm/mixin/Mixin;";
+
+    /** {@code @Final}：成员级事实，成员侧由 {@code convert/member/MemberAnnotations} 承载。 */
+    private static final String FINAL = "Lorg/spongepowered/asm/mixin/Final;";
     private static final String OVERWRITE = "Lorg/spongepowered/asm/mixin/Overwrite;";
     private static final String INJECT = "Lorg/spongepowered/asm/mixin/injection/Inject;";
     private static final String REDIRECT = "Lorg/spongepowered/asm/mixin/injection/Redirect;";
@@ -125,10 +130,25 @@ public final class MixinClassReader {
             List<Unmapped> unmappable,
             List<IgnoredAnnotation> ignoredAnnotations,
             boolean optional,
-            dev.unimute.ir.UmIr.Side side) {
+            dev.unimute.ir.UmIr.Side side,
+            OptionalInt priority) {
 
         public Declared {
             side = side == null ? dev.unimute.ir.UmIr.Side.BOTH : side;
+            Objects.requireNonNull(priority, "declared.priority");
+        }
+
+        /** 没读到 {@code @Mixin(priority = N)} 的便捷构造：留空，交给生效优先级回落。 */
+        public Declared(
+                String className,
+                List<String> targetClasses,
+                List<Injection> injections,
+                List<Unmapped> unmappable,
+                List<IgnoredAnnotation> ignoredAnnotations,
+                boolean optional,
+                dev.unimute.ir.UmIr.Side side) {
+            this(className, targetClasses, injections, unmappable, ignoredAnnotations, optional, side,
+                    OptionalInt.empty());
         }
 
         /** 只关心四要素的调用方（成员注解承载层的重建）：被忽略的注解不参与它的运算。 */
@@ -184,6 +204,7 @@ public final class MixinClassReader {
         private final List<IgnoredAnnotation> ignored = new ArrayList<>();
         private boolean sawMixinAnnotation;
         private boolean optional;
+        private OptionalInt priority = OptionalInt.empty();
         private dev.unimute.ir.UmIr.Side classSide = dev.unimute.ir.UmIr.Side.BOTH;
 
         Collector(String className) {
@@ -193,6 +214,17 @@ public final class MixinClassReader {
 
         @Override
         public AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
+            if (FINAL.equals(descriptor)) {
+                // @Final 是**成员级**事实（宿主里那个成员是 final），只在字段/方法上读得到目标名与描述符。
+                // 写在类上拿不到成员，就不能退化成「本类整体 final」——那是把一个方法级事实放大成类级事实，
+                // 注入层随后会把同类的所有落点都判成最高优先级。带码拒，把位置交出去。
+                unmappable.add(new Unmapped(
+                        "mixin-final-without-member",
+                        className + ".class@Final",
+                        "@Final 修饰的是成员事实（宿主里那个成员是 final），但这里写在类上："
+                                + "拿不到被修饰成员的名字与描述符，不接受退化成类级声明"));
+                return null;
+            }
             if (MIXIN.equals(descriptor)) {
                 sawMixinAnnotation = true;
                 return new MixinAnnotationCollector(
@@ -201,6 +233,7 @@ public final class MixinClassReader {
                             if (!values.rawTargets.isEmpty()) {
                                 targetClasses.addAll(values.rawTargets);
                             }
+                            priority = values.priority();
                         });
             }
             if (ENVIRONMENT.equals(descriptor)) {
@@ -327,7 +360,8 @@ public final class MixinClassReader {
                                 "Mixin 类缺少 @Mixin 注解，无法确定注入目标")),
                         List.copyOf(sortedIgnored),
                         optional,
-                        classSide);
+                        classSide,
+                        OptionalInt.empty());
             }
             List<Injection> sortedInjections = new ArrayList<>(injections);
             sortedInjections.sort((a, b) -> {
@@ -346,16 +380,24 @@ public final class MixinClassReader {
                     List.copyOf(sortedUnmapped),
                     List.copyOf(sortedIgnored),
                     optional,
-                    classSide);
+                    classSide,
+                    priority);
         }
     }
 
-    /** 收集 {@code @Mixin} 的 {@code value}/{@code targets}。 */
+    /**
+     * 收集 {@code @Mixin} 的 {@code value}/{@code targets}/{@code priority}。
+     *
+     * <p>{@code priority} 的口径：<b>没写就是空</b>，绝不填上游缺省 1000——填了就分不清「模组声明 1000」与
+     * 「我们没读到」，而这两件事在「谁该先应用、同落点谁接管」上是相反的证据。负值不接受：上游用「越小越先
+     * 应用」，负数没有语义可言，猜一个等于替模组决定抢占顺序。
+     */
     private static final class MixinAnnotationCollector extends AnnotationVisitor {
 
         private final Consumer<Targets> sink;
         private final List<String> classNames = new ArrayList<>();
         private final List<String> rawTargets = new ArrayList<>();
+        private OptionalInt priority = OptionalInt.empty();
 
         MixinAnnotationCollector(Consumer<Targets> sink) {
             super(Opcodes.ASM9);
@@ -369,6 +411,14 @@ public final class MixinClassReader {
             }
             if ("value".equals(name) && value instanceof Type type) {
                 classNames.add(type.getClassName());
+            }
+            if ("priority".equals(name) && value instanceof Integer declared) {
+                if (declared < 0) {
+                    throw new IllegalArgumentException(
+                            "@Mixin(priority = " + declared + ") 为负：上游语义是「数值越小越先应用」，"
+                                    + "负数没有可依据的解释，我们不猜它的抢占顺序");
+                }
+                priority = OptionalInt.of(declared);
             }
         }
 
@@ -399,11 +449,11 @@ public final class MixinClassReader {
 
         @Override
         public void visitEnd() {
-            sink.accept(new Targets(classNames, rawTargets));
+            sink.accept(new Targets(classNames, rawTargets, priority));
         }
     }
 
-    private record Targets(List<String> classNames, List<String> rawTargets) {}
+    private record Targets(List<String> classNames, List<String> rawTargets, OptionalInt priority) {}
 
     /** 收集 {@code method = {...}} 选择器。 */
     /**

@@ -255,13 +255,17 @@ class EntrypointArgumentPreflightTest {
         assertTrue(refused.refusals().get(0).detail().contains("void"), refused.refusals().get(0).detail());
     }
 
-    /** 真实制品（或同形态构造制品）：无参构造器被明确通过，说明本检查不会把「不需要任何实参」判成问题。 */
+    /**
+     * 无参构造器被明确通过，说明本检查不会把「不需要任何实参」判成问题。
+     *
+     * <p>样本换成构造制品：此前这里优先取 `cloth-config-15.0.140-neoforge.jar`，而那件声明
+     * {@code neoforge "[21.0.110-beta,)"}，按加载器线映到 MC 1.21，被版本闸门正确拒绝
+     * （`TARGET_VERSION_MISMATCH`）。**判据是对的，样本选错了**——一件 1.21 的制品验不了 1.20.1 的行为，
+     * 而红的样子与「判据错了」完全一样。手头语料里 neo/forge 件全是 1.21.1，所以这里用同形态的构造制品。
+     */
     @Test
-    void realArtifactWithoutParametersIsExplicitlyAdmitted(@TempDir Path directory) throws IOException {
-        Path realClothConfig = MODS_DIR.resolve("cloth-config-15.0.140-neoforge.jar");
-        Path jar = Files.isRegularFile(realClothConfig)
-                ? realClothConfig
-                : neoForgeJar(directory.resolve("mods"), "neomod-noargs.jar", "()V");
+    void constructedArtifactWithoutParametersIsExplicitlyAdmitted(@TempDir Path directory) throws IOException {
+        Path jar = neoForgeJar(directory.resolve("mods"), "neomod-noargs.jar", "()V");
 
         EntrypointArgumentPreflight.Result.Accepted accepted = assertInstanceOf(
                 EntrypointArgumentPreflight.Result.Accepted.class,

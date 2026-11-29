@@ -1,18 +1,22 @@
 package dev.unimute.preflight.host;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Function;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -49,20 +53,243 @@ public final class HostClassIndex {
 
     private static final String CLASS_SUFFIX = ".class";
     private static final String JAR_METADATA_PREFIX = "META-INF/";
+    private static final String NESTED_JAR_SUFFIX = ".jar";
+    private static final int MAX_NESTED_DEPTH = 4;
+    private static final String ROOT_CLASS_NAME = "java.lang.Object";
     private static final int FLAGS = ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES;
 
-    /** 一个宿主类在字节码里的事实：直接父类（点分；{@code java.lang.Object} 或无父类时为空）与声明的方法。 */
-    public record ClassFacts(Optional<String> superClassName, Set<String> methods) {
+    /**
+     * 一个宿主类在字节码里的事实：直接父类、声明的方法、声明的字段，以及**成员与类的访问位**。
+     *
+     * <p>访问位是给访问裁决用的（{@code public} / {@code private} / {@code protected} / 包私有，以及
+     * {@code final}）。没有它，「这个成员能不能被注入」就只能靠猜；有了它，access widener 的
+     * {@code accessible}/{@code extendable}/{@code mutable} 才有可判定的对象。
+     *
+     * @param classAccess 类本身的 ASM 访问位
+     * @param methodAccess {@code name+descriptor} → 访问位
+     * @param fieldAccess  {@code name:descriptor} → 访问位
+     */
+    public record ClassFacts(
+            Optional<String> superClassName,
+            Set<String> methods,
+            Set<String> fields,
+            int classAccess,
+            Map<String, Integer> methodAccess,
+            Map<String, Integer> fieldAccess) {
         public ClassFacts {
             Objects.requireNonNull(superClassName, "superClassName 槽位不得为空，无父类用 Optional.empty()");
             methods = Collections.unmodifiableSet(new TreeSet<>(Objects.requireNonNull(methods, "methods")));
+            fields = Collections.unmodifiableSet(new TreeSet<>(Objects.requireNonNull(fields, "fields")));
+            methodAccess = Collections.unmodifiableMap(new TreeMap<>(Objects.requireNonNull(methodAccess, "methodAccess")));
+            fieldAccess = Collections.unmodifiableMap(new TreeMap<>(Objects.requireNonNull(fieldAccess, "fieldAccess")));
+        }
+
+        /**
+         * 这个类在 class 文件里标记为接口吗（{@code ACC_INTERFACE}）。
+         *
+         * <p>判成员表缺没缺必须能分开这件事：接口的字段表天然为空、抽象方法在方法表里仍然占位，
+         * 所以「字段为空」在接口上是常态、在具体类上才是可疑。把两者并成一个判据，
+         * 要么把接口读成残废类，要么把丢表的具体类读成健康。
+         */
+        public boolean isInterface() {
+            return (classAccess & Opcodes.ACC_INTERFACE) != 0;
+        }
+
+        /** 不带访问位的老构造：只有名字事实时用，访问裁决会因缺访问位而无法判定。 */
+        public ClassFacts(Optional<String> superClassName, Set<String> methods, Set<String> fields) {
+            this(superClassName, methods, fields, 0, Map.of(), Map.of());
+        }
+
+        /** 只关心方法事实时的构造：字段集为空集。 */
+        public ClassFacts(Optional<String> superClassName, Set<String> methods) {
+            this(superClassName, methods, Set.of(), 0, Map.of(), Map.of());
+        }
+    }
+
+    /**
+     * 一个类由谁提供：宿主（客户端 jar 与 libraries），还是参评集里的某个制品。
+     *
+     * <p>这两者的失败含义完全不同：宿主里查不到是<b>我们索引漏了</b>；制品里查不到是<b>模组自己缺类</b>。
+     * 混成一栏，缺口就永远说不清归谁。
+     */
+    public enum SourceKind { HOST, LIBRARY, ARTIFACT }
+
+    /** 归因强弱：同一个类出现在多个源里且字节码事实一致时，取更强的那一种。 */
+    private static int rank(SourceKind kind) {
+        return switch (kind) {
+            case HOST -> 3;
+            case LIBRARY -> 2;
+            case ARTIFACT -> 1;
+        };
+    }
+
+    /**
+     * 一个索引源：标签（诊断用）、种类、路径。标签必须由调用方给，不从文件名猜——
+     * 「sodium-fabric-0.5.13+mc1.20.1.jar 属于模组 sodium」是调用方的知识，不是文件名的知识。
+     */
+    public record IndexSource(String label, SourceKind kind, Path path) {
+        public IndexSource {
+            if (label == null || label.isBlank()) {
+                throw new IllegalArgumentException("索引源标签不得为空");
+            }
+            Objects.requireNonNull(kind, "索引源种类不得为空");
+            Objects.requireNonNull(path, "索引源路径不得为空");
+        }
+
+        /** 宿主源：客户端索引 jar 或 libraries 里的 jar。 */
+        public static IndexSource host(Path jar) {
+            return new IndexSource(jar.toAbsolutePath().normalize().getFileName().toString(), SourceKind.HOST, jar);
+        }
+
+        /** 库源：版本 json 解析出来的 libraries。与宿主源分开是为了冲突口径（库↔库可遮蔽，宿主↔任何都抛）。 */
+        public static IndexSource library(Path jar) {
+            return new IndexSource(jar.toAbsolutePath().normalize().getFileName().toString(), SourceKind.LIBRARY, jar);
+        }
+
+        /** 参评集里的制品源：标签是模组 id，用于把「别的制品提供」与我们自己区分开。 */
+        public static IndexSource artifact(String modId, Path jar) {
+            return new IndexSource(modId, SourceKind.ARTIFACT, jar);
         }
     }
 
     private final Map<String, ClassFacts> classes;
+    private final Map<String, String> origins;
+    private final Map<String, SourceKind> kinds;
+    private final Map<String, Set<String>> interfaces;
+    private final List<Shadowed> shadowed;
 
-    private HostClassIndex(Map<String, ClassFacts> classes) {
+    /**
+     * 别名 → 条目键：同一条目在别的命名空间里的写法。
+     *
+     * <p>宿主名字不由我们决定：一件制品可能整包写 intermediary、另一件整包写 mojmap，
+     * 还有一件两边都写（BadOptimizations 的 fabric 与 forge 两套 mixin）。一份条目答三个名字，
+     * 才不用把「制品用另一个命名空间」判成「模组写错」。
+     */
+    private final Map<String, String> aliases;
+
+    private HostClassIndex(
+            Map<String, ClassFacts> classes,
+            Map<String, String> origins,
+            Map<String, SourceKind> kinds,
+            Map<String, Set<String>> interfaces,
+            List<Shadowed> shadowed) {
+        this(classes, origins, kinds, interfaces, shadowed, Map.of());
+    }
+
+    private HostClassIndex(
+            Map<String, ClassFacts> classes,
+            Map<String, String> origins,
+            Map<String, SourceKind> kinds,
+            Map<String, Set<String>> interfaces,
+            List<Shadowed> shadowed,
+            Map<String, String> aliases) {
         this.classes = Collections.unmodifiableMap(classes);
+        this.origins = Collections.unmodifiableMap(origins);
+        this.kinds = Collections.unmodifiableMap(kinds);
+        this.interfaces = Collections.unmodifiableMap(interfaces);
+        this.shadowed = List.copyOf(shadowed);
+        this.aliases = Collections.unmodifiableMap(aliases);
+    }
+
+    /**
+     * 让这份索引「一份条目答三个名字」：运行期真实名、intermediary、mojmap 任一写法都能查到同一条。
+     *
+     * <p>为什么不是三张表：三张表就有三个「查不到」的可能，而每个「查不到」都会被写成
+     * 「模组的目标不存在」。合并成一张表加别名，同一事实只有一个落点，命中与不命中都只有一个答案。
+     *
+     * <p>别名的键不覆盖真实条目名：真条目优先，别名只在真名查不到时生效。
+     */
+    public HostClassIndex answering(HostNameMappings... namespaces) {
+        Objects.requireNonNull(namespaces, "命名空间列表不得为空");
+        Map<String, String> built = new TreeMap<>();
+        for (Map.Entry<String, ClassFacts> entry : classes.entrySet()) {
+            String canonical = entry.getKey();
+            String internal = canonical.replace('.', '/');
+            for (HostNameMappings naming : namespaces) {
+                Objects.requireNonNull(naming, "映射表不得为空");
+                String spelling = normalizeClassName(naming.classNameOrSame(internal));
+                if (!spelling.equals(canonical) && !classes.containsKey(spelling)) {
+                    built.put(spelling, canonical);
+                }
+            }
+        }
+        return new HostClassIndex(classes, origins, kinds, interfaces, shadowed, built);
+    }
+
+    /**
+     * 用命名空间投影建别名：**条目键在哪个命名空间都要能答另外两种写法**。
+     *
+     * <p>为什么不能只用手上的映射表（{@link #answering(HostNameMappings...)}）：那几张表的 source 侧都是
+     * official（混淆名），拿一份 **intermediary 键**的索引去问，什么也换不出来——实测
+     * {@code minecraft-1.20.1-intermediary.jar}：7436 个类、**0 个别名**，于是任何一个 mojmap 名都答
+     * 「索引里没有这个类」。而产品消费的正是这一份，所以那条消息对 ALL mojmap 名都成立，
+     * 只是先由一个内部类（{@code net.minecraft.client.gui.Font$StringRenderOutput}）把它暴露出来。
+     *
+     * <p>投影本身已经有「三种写法互相换算」这一步（{@code mojmap ↔ official ↔ intermediary}），别名只能建在它上面：
+     * 键是 intermediary 时，它先反查到 official，再换到 mojmap。
+     */
+    public HostClassIndex answering(HostMemberProjection projection) {
+        Objects.requireNonNull(projection, "投影不得为空");
+        Map<String, String> built = new TreeMap<>(aliases);
+        for (String canonical : classes.keySet()) {
+            for (String spelling : projection.namespaceSpellings(canonical.replace('.', '/')).values()) {
+                String normalized = normalizeClassName(spelling);
+                if (!normalized.equals(canonical) && !classes.containsKey(normalized)) {
+                    built.put(normalized, canonical);
+                }
+            }
+        }
+        return new HostClassIndex(classes, origins, kinds, interfaces, shadowed, built);
+    }
+
+    /** 这条条目还被多少个别名答到（报表里看「一份条目答几个名字」用）。 */
+    public int aliasCount() {
+        return aliases.size();
+    }
+
+    /** 任一命名空间写法 → 条目键（点分）；不在索引里时原样返回。 */
+    public String canonicalName(String className) {
+        return canonicalOf(normalizeClassName(className));
+    }
+
+    /** 这个写法指向的条目键；本身就是条目键时返回自己。 */
+    private String canonicalOf(String className) {
+        return aliases.getOrDefault(className, className);
+    }
+
+    /**
+     * 被遮蔽的类：同一个类出现在两个**非宿主**源里且字节码事实不同，按源顺序先到者胜，后者记一行。
+     *
+     * <p>为什么库↔库不抛：真启动时两个 gson 都在 classpath 上，JVM 用第一个能加载到的，第二个永远用不到。
+     * 我们比 JVM 更严格，等于把一个能跑的启动判成崩溃。但**不许静默**——静默丢类会让人以为某个库
+     * 压根没被索引到，那是一笔假账。
+     *
+     * @param className        被遮蔽的类（点分二进制名）
+     * @param keptSource       实际提供它的源
+     * @param discardedSource  被丢弃的源
+     */
+    public record Shadowed(String className, String keptSource, String discardedSource) {
+
+        /** 台账行：一行一个被遮蔽的类。 */
+        public String line() {
+            return "shadowed " + className + " from " + discardedSource + "（保留 " + keptSource + "）";
+        }
+    }
+
+    /** 被遮蔽的类（非宿主源之间先到者胜的那些），按被丢弃的顺序排列，供报表逐行打印。 */
+    public List<Shadowed> shadowed() {
+        return shadowed;
+    }
+
+    /** 两份宿主 jar 里同名 class 的字节码事实不一致：合并只能靠取舍，所以拒绝。 */
+    public static final class ConflictingClassException extends IllegalStateException {
+
+        private static final long serialVersionUID = 1L;
+
+        ConflictingClassException(String className, String firstOrigin, String secondOrigin) {
+            super("宿主类 " + className + " 同时出现在两份宿主源里且字节码事实不一致（" + firstOrigin + " / "
+                    + secondOrigin + "）；拒绝合并而不是静默选中一份");
+        }
     }
 
     /** 宿主的 class 字节码无法解析：建索引中止，而不是跳过该 class。 */
@@ -85,21 +312,180 @@ public final class HostClassIndex {
 
     /** 从宿主 jar 建索引；条目顺序不影响结果。 */
     public static HostClassIndex ofJar(Path jarPath) throws IOException {
-        Path jar = requirePath(jarPath, "jarPath");
+        return ofJars(List.of(jarPath));
+    }
+
+    /**
+     * 从一组宿主 jar 建一份合并索引（客户端索引 jar + {@code libraries} 下真正被宿主加载的 jar）。
+     *
+     * <p>合并判据是「同名类必须字节码事实完全一致」：同名但事实不同意味着两份 jar 不是同一代宿主字节码，
+     * 或者其中一份没按命名空间投影；那种情况下合并只能靠取舍，取舍会把错误埋进索引，所以直接抛
+     * {@link ConflictingClassException} 并写出两个来源。
+     *
+     * <p>每个类的来源记在 {@link #originOf} 里：诊断「这个类是从哪儿来的」不能靠猜。
+     */
+    public static HostClassIndex ofJars(List<Path> jarPaths) throws IOException {
+        Objects.requireNonNull(jarPaths, "宿主 jar 列表不得为空");
+        if (jarPaths.isEmpty()) {
+            throw new IllegalArgumentException("宿主 jar 列表不得为空");
+        }
+        List<IndexSource> sources = new ArrayList<>();
+        for (Path candidate : jarPaths) {
+            sources.add(IndexSource.host(candidate));
+        }
+        return ofSources(sources);
+    }
+
+    /**
+     * 从一组**带标签的**索引源建一份合并索引：宿主源与参评集里的制品源可以混在一起。
+     *
+     * <p>为什么要把别的制品并进来：iris 注 sodium、indium 注 sodium 是渲染组最常见的跨模组注入，
+     * 这些目标类<b>永远不在宿主 jar 里</b>，靠宿主索引一辈子解不到。并进来之后仍然能分清是谁提供的
+     * （{@link #kindOf}），所以「宿主漏了」与「模组缺类」不会混成一栏。
+     *
+     * <p>合并判据沿用同名类必须字节码事实完全一致：不一致就是两份不是同一代字节码，只能靠取舍合并，
+     * 而取舍会把错误埋进索引，所以抛 {@link ConflictingClassException} 并写出两个来源。
+     *
+     * <p>宿主优先：一个类同时出现在宿主源与制品源里且事实一致时，归类记 {@link SourceKind#HOST}——
+     * 「宿生提供了它」是更强的事实，不该因为制品里也有一份就降级成制品提供。
+     *
+     * <p>内嵌 jar：Fabric 的 bundle 制品（例如 {@code fabric-api}）把子模块放在
+     * {@code META-INF/jars/*.jar} 里，类不在外层 jar 的条目上。所以扫 jar 时对 {@code META-INF/jars/}
+     * 下的 {@code .jar} 条目递归进去，最多 {@value #MAX_NESTED_DEPTH} 层；超过就抛异常而不是猜一层。
+     */
+    public static HostClassIndex ofSources(List<IndexSource> sources) throws IOException {
+        Objects.requireNonNull(sources, "索引源列表不得为空");
+        if (sources.isEmpty()) {
+            throw new IllegalArgumentException("索引源列表不得为空");
+        }
         Map<String, ClassFacts> index = new TreeMap<>();
-        try (InputStream raw = Files.newInputStream(jar);
-                ZipInputStream zip = new ZipInputStream(raw)) {
-            ZipEntry entry = zip.getNextEntry();
-            while (entry != null) {
-                String name = entry.getName();
-                if (!entry.isDirectory() && name.endsWith(CLASS_SUFFIX) && !name.startsWith(JAR_METADATA_PREFIX)) {
-                    indexClass(readEntry(zip), name, index);
-                }
-                zip.closeEntry();
-                entry = zip.getNextEntry();
+        Map<String, String> origins = new TreeMap<>();
+        Map<String, SourceKind> kinds = new TreeMap<>();
+        Map<String, Set<String>> interfaces = new TreeMap<>();
+        List<Shadowed> shadowed = new ArrayList<>();
+        for (IndexSource source : sources) {
+            Path jar = requirePath(source.path(), "source.path");
+            if (!Files.isRegularFile(jar)) {
+                throw new IllegalArgumentException("索引源不是文件: " + source.label());
+            }
+            try (InputStream raw = Files.newInputStream(jar)) {
+                indexJarStream(raw, 0, source, index, origins, kinds, interfaces, shadowed);
             }
         }
-        return new HostClassIndex(index);
+        return new HostClassIndex(index, origins, kinds, interfaces, shadowed);
+    }
+
+    /**
+     * 读「库清单」：一行一个 jar 的绝对路径，空行与 {@code #} 开头的注释行忽略。
+     *
+     * <p>为什么清单由外部给、我们不解析版本 json：版本 json 的库解析归宿主加载器，两处各解析一遍
+     * 就是两套判据，迟早对不上——对不上的表现是「某个库类型不在索引里」，看起来像索引的错。
+     * 这里只认路径列表这一种形态；清单里少一个 jar 就直接抛，不跳过，
+     * 因为「索引少了一个 jar」等于「一堆注入目标被判成声明在宿主之外」。
+     */
+    public static List<IndexSource> readLibraryList(Path listFile) throws IOException {
+        Path file = requirePath(listFile, "libraryList");
+        if (!Files.isRegularFile(file)) {
+            throw new IllegalArgumentException("库清单不是文件: " + file.getFileName());
+        }
+        List<IndexSource> sources = new ArrayList<>();
+        for (String raw : Files.readAllLines(file, java.nio.charset.StandardCharsets.UTF_8)) {
+            String line = raw.trim();
+            if (line.isEmpty() || line.startsWith("#")) {
+                continue;
+            }
+            Path jar = Path.of(line);
+            if (!Files.isRegularFile(jar)) {
+                throw new IllegalArgumentException("库清单里的 jar 不存在: " + line);
+            }
+            sources.add(IndexSource.library(jar));
+        }
+        if (sources.isEmpty()) {
+            throw new IllegalArgumentException("库清单是空的: " + file.getFileName());
+        }
+        return sources;
+    }
+
+    /**
+     * 用「本次加载真正会定义的全部制品类」建索引：外层制品 + 全部嵌套模块（JiJ）合成<b>一个</b>集合。
+     *
+     * <p>为什么必须在这一处合成：注入目标可能声明在同制品的另一模块里（c2me 的
+     * {@code c2me.…ChunkDataSerializer} 就是这样），运行期它由 {@code ModClassLoader} 定义出来，
+     * 静态模型却只看得见外层 jar。两个模块各拼一半表时，先拼到的那一半决定谁被报成「类不存在」——
+     * 而「类不存在」是唯一一个会把责任推给模组的结论。
+     *
+     * <p>入参刻意是「名字集合 + 取字节的函数」而不是某个加载器类型：调用方
+     * （{@code LoaderPipeline}，只有那一个地方）把 {@code ModClassLoader.loadedClassNames()} 与
+     * {@code classBytesOf(internalName)} 直接传进来，L3 这层不认识加载器，也不该认识。
+     *
+     * <p>名字集合里有、却取不到字节，说明调用方给的是一份自相矛盾的清单：直接抛，不跳过。
+     * 跳过会让「这个类不存在」与「我们没取到它」在报表上长得一模一样。
+     *
+     * @param modId     制品 id（作为索引里的来源标签，出码时能指出这个类是谁提供的）
+     * @param artifact  该制品在磁盘上的 jar（嵌套模块的字节物理上就在它里面，所以路径是真的）
+     * @param classNames 本次加载会定义的全部类（内部名，{@code a/b/C}）
+     * @param bytesOf   按内部名取字节；取不到返回 {@code null}
+     */
+    public static HostClassIndex ofLoadedClasses(
+            String modId, Path artifact, Set<String> classNames, Function<String, byte[]> bytesOf) {
+        if (modId == null || modId.isBlank()) {
+            throw new IllegalArgumentException("制品 id 不得为空");
+        }
+        String label = modId;
+        Path jar = requirePath(artifact, "artifact");
+        Objects.requireNonNull(classNames, "classNames 不得为空");
+        Objects.requireNonNull(bytesOf, "bytesOf 不得为空");
+        Map<String, ClassFacts> index = new TreeMap<>();
+        Map<String, String> origins = new TreeMap<>();
+        Map<String, SourceKind> kinds = new TreeMap<>();
+        Map<String, Set<String>> interfaces = new TreeMap<>();
+        IndexSource source = IndexSource.artifact(label, jar);
+        for (String internalName : new TreeSet<>(classNames)) {
+            byte[] bytes = bytesOf.apply(internalName);
+            if (bytes == null) {
+                throw new IllegalStateException("制品 " + label + " 的类清单包含 " + internalName
+                        + "，但取不到它的字节：清单与字节不是同一份快照，不能拿它当索引基准");
+            }
+            indexClass(bytes, internalName + CLASS_SUFFIX, source, index, origins, kinds, interfaces, List.of());
+        }
+        return new HostClassIndex(index, origins, kinds, interfaces, List.of());
+    }
+
+    /**
+     * 把一批制品类并进这份索引：仍是<b>一张表</b>，不是第二张表。
+     *
+     * <p>为什么必须能并：一次加载的类集合 = 宿主 + 库 + 若干制品（每个制品还带嵌套模块）。
+     * 「每个来源各建一份索引」看起来整齐，实际是把「查不到」变成三个可能的来源，而每个都会被写成
+     * 「模组的目标不存在」。所以只有一张表，来源之间的取合一并把事情。
+     *
+     * <p>冲突口径沿用既有约定：宿主↔任何、制品↔制品同名且事实不同即抛（{@link ConflictingClassException}）；
+     * 别名表原样保留，并入的条目会补上它在各命名空间里的写法。
+     */
+    public HostClassIndex plusLoadedClasses(
+            String modId, Path artifact, Set<String> classNames, Function<String, byte[]> bytesOf) {
+        if (modId == null || modId.isBlank()) {
+            throw new IllegalArgumentException("制品 id 不得为空");
+        }
+        Path jar = requirePath(artifact, "artifact");
+        Objects.requireNonNull(classNames, "classNames 不得为空");
+        Objects.requireNonNull(bytesOf, "bytesOf 不得为空");
+        Map<String, ClassFacts> merged = new TreeMap<>(classes);
+        Map<String, String> mergedOrigins = new TreeMap<>(origins);
+        Map<String, SourceKind> mergedKinds = new TreeMap<>(kinds);
+        Map<String, Set<String>> mergedInterfaces = new TreeMap<>();
+        interfaces.forEach((key, value) -> mergedInterfaces.put(key, new TreeSet<>(value)));
+        List<Shadowed> mergedShadowed = new ArrayList<>(shadowed);
+        IndexSource source = IndexSource.artifact(modId, jar);
+        for (String internalName : new TreeSet<>(classNames)) {
+            byte[] bytes = bytesOf.apply(internalName);
+            if (bytes == null) {
+                throw new IllegalStateException("制品 " + modId + " 的类清单包含 " + internalName
+                        + "，但取不到它的字节：清单与字节不是同一份快照，不能拿它当索引基准");
+            }
+            indexClass(bytes, internalName + CLASS_SUFFIX, source, merged, mergedOrigins, mergedKinds,
+                    mergedInterfaces, mergedShadowed);
+        }
+        return new HostClassIndex(merged, mergedOrigins, mergedKinds, mergedInterfaces, mergedShadowed, aliases);
     }
 
     /** 从宿主 classes 目录（例如 {@code build/classes/java/test}）建索引；遍历顺序不影响结果。 */
@@ -109,18 +495,96 @@ public final class HostClassIndex {
             throw new IllegalArgumentException("宿主 classes 目录不存在或不是目录: " + root.getFileName());
         }
         Map<String, ClassFacts> index = new TreeMap<>();
+        Map<String, String> origins = new TreeMap<>();
+        Map<String, SourceKind> kinds = new TreeMap<>();
+        Map<String, Set<String>> interfaces = new TreeMap<>();
+        IndexSource source = new IndexSource(root.getFileName().toString(), SourceKind.HOST, root);
         try (Stream<Path> files = Files.walk(root)) {
             for (Path file : files.filter(Files::isRegularFile)
                     .filter(path -> path.getFileName().toString().endsWith(CLASS_SUFFIX))
                     .sorted()
                     .toList()) {
-                indexClass(Files.readAllBytes(file), relativeEntry(root, file), index);
+                indexClass(
+                        Files.readAllBytes(file),
+                        relativeEntry(root, file),
+                        source,
+                        index,
+                        origins,
+                        kinds,
+                        interfaces,
+                        List.of());
             }
         }
-        return new HostClassIndex(index);
+        return new HostClassIndex(index, origins, kinds, interfaces, List.of());
     }
 
-    /** 已索引的宿主类名（点分二进制名），升序。 */
+    /**
+     * 把整份索引换到另一套命名空间（例如宿主 jar 是混淆名、选择器写的是 intermediary）。
+     *
+     * <p>为什么不是「查的时候再翻译一次」：解析器要沿继承链走、要按成员文本比对，
+     * 每一处都翻译一次意味着每处都可能漏翻一次——而漏翻的表现正是「索引里没有这个类」，
+     * 一句与事实相反的结论。**把命名换一次，之后所有判据都在同一套名字里工作。**
+     *
+     * <p>换名只改名字，不改事实：方法/字段集合、访问位、父类、接口、来源全部照旧，只是拼写换成本命名空间。
+     * 映射表里没有对照的类保留原名（JDK、libraries 与本来就未混淆的类）。
+     */
+    public HostClassIndex inNamespace(HostNameMappings naming) {
+        Objects.requireNonNull(naming, "映射表不得为空");
+        Map<String, ClassFacts> renamed = new LinkedHashMap<>();
+        Map<String, String> renamedOrigins = new LinkedHashMap<>();
+        Map<String, SourceKind> renamedKinds = new LinkedHashMap<>();
+        Map<String, Set<String>> renamedInterfaces = new LinkedHashMap<>();
+        for (Map.Entry<String, ClassFacts> entry : classes.entrySet()) {
+            String source = entry.getKey();
+            String sourceInternal = source.replace('.', '/');
+            String target = normalizeClassName(naming.classNameOrSame(sourceInternal));
+            renamed.put(target, factsIn(naming, sourceInternal, entry.getValue()));
+            renamedOrigins.put(target, origins.getOrDefault(source, target));
+            Optional.ofNullable(kinds.get(source)).ifPresent(kind -> renamedKinds.put(target, kind));
+            Set<String> declared = interfaces.get(source);
+            if (declared != null) {
+                Set<String> mapped = new TreeSet<>();
+                for (String declaredInterface : declared) {
+                    mapped.add(normalizeClassName(naming.classNameOrSame(declaredInterface.replace('.', '/'))));
+                }
+                renamedInterfaces.put(target, mapped);
+            }
+        }
+        return new HostClassIndex(renamed, renamedOrigins, renamedKinds, renamedInterfaces, shadowed);
+    }
+
+    private static ClassFacts factsIn(HostNameMappings naming, String source, ClassFacts facts) {
+        Set<String> methods = new TreeSet<>();
+        Map<String, Integer> methodAccess = new TreeMap<>();
+        for (String method : facts.methods()) {
+            int paren = method.indexOf('(');
+            String name = paren > 0 ? method.substring(0, paren) : method;
+            String descriptor = paren > 0 ? method.substring(paren) : "";
+            String renamed = naming.methodName(source, name, descriptor) + naming.remapDescriptor(descriptor);
+            methods.add(renamed);
+            Optional.ofNullable(facts.methodAccess().get(method))
+                    .ifPresent(access -> methodAccess.put(renamed, access));
+        }
+        Set<String> fields = new TreeSet<>();
+        Map<String, Integer> fieldAccess = new TreeMap<>();
+        for (String field : facts.fields()) {
+            int colon = field.indexOf(':');
+            String name = colon > 0 ? field.substring(0, colon) : field;
+            String descriptor = colon > 0 ? field.substring(colon + 1) : "";
+            String renamed = naming.fieldName(source, name, descriptor) + ":" + naming.remapDescriptor(descriptor);
+            fields.add(renamed);
+            Optional.ofNullable(facts.fieldAccess().get(field))
+                    .ifPresent(access -> fieldAccess.put(renamed, access));
+        }
+        return new ClassFacts(
+                facts.superClassName().map(name -> normalizeClassName(naming.classNameOrSame(name.replace('.', '/')))),
+                methods,
+                fields,
+                facts.classAccess(),
+                methodAccess,
+                fieldAccess);
+    }
+
     public Set<String> classNames() {
         return Collections.unmodifiableSet(new TreeSet<>(classes.keySet()));
     }
@@ -139,7 +603,7 @@ public final class HostClassIndex {
      * @return 空 Optional 表示宿主里没有这个类
      */
     public Optional<ClassFacts> facts(String className) {
-        return Optional.ofNullable(classes.get(normalizeClassName(className)));
+        return Optional.ofNullable(classes.get(canonicalOf(className)));
     }
 
     /**
@@ -151,30 +615,178 @@ public final class HostClassIndex {
         return facts(className).map(ClassFacts::methods);
     }
 
+    /**
+     * 该类字节码里声明的字段（{@code name+descriptor}）。
+     *
+     * @return 空 Optional 表示宿主里没有这个类；有类但没有字段时返回空集合
+     */
+    public Optional<Set<String>> declaredFields(String className) {
+        return facts(className).map(ClassFacts::fields);
+    }
+
+    /**
+     * 这份索引里是否有<b>任何一个</b>类声明了字段。
+     *
+     * <p>它是「字段表有没有被采到」的全局自证：一份真实的客户端 jar 上「所有类零字段」不可能成立，
+     * 所以这个值为假时，任何「这个字段不存在」的结论都没有依据——那是我们的视野缺了一整列，
+     * 不是模组写错了。调用方只在成员查不到时才问它，所以不做缓存：一次全表遍历，
+     * 比多存一份可能与索引不同步的布尔安全。
+     */
+    public boolean declaresFieldsAnywhere() {
+        for (ClassFacts facts : classes.values()) {
+            if (!facts.fields().isEmpty()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 这个类的事实来自哪份宿主源（jar 文件名或 classes 目录名）。
+     *
+     * @return 空 Optional 表示宿主里没有这个类
+     */
+    public Optional<String> originOf(String className) {
+        return Optional.ofNullable(origins.get(canonicalOf(normalizeClassName(className))));
+    }
+
+    /**
+     * 这个类是宿主提供的，还是参评集里某个制品提供的。
+     *
+     * @return 空 Optional 表示这个类不在索引里（哪个源都没有）
+     */
+    public Optional<SourceKind> kindOf(String className) {
+        return Optional.ofNullable(kinds.get(canonicalOf(normalizeClassName(className))));
+    }
+
+    /**
+     * 该类字节码里声明的直接接口（点分）。
+     *
+     * <p>接口是独立的一栏而不是塞进 {@link ClassFacts}：父类只有一条，接口有多条，而且注入目标经接口继承
+     * 解析是常态（{@code Level#method_8314} 这类成员声明在 {@code LevelAccessor} 一层的接口上）。
+     * 不索引接口，这类目标会被误判成「成员确实不存在」。
+     *
+     * @return 空 Optional 表示宿主里没有这个类；有类但没有直接接口时返回空集合
+     */
+    public Optional<Set<String>> declaredInterfaces(String className) {
+        return Optional.ofNullable(interfaces.get(canonicalOf(normalizeClassName(className))));
+    }
+
+    /**
+     * 该类的全部直接父类型：直接父类（非 {@code java.lang.Object}）+ 全部直接接口。
+     *
+     * @return 空 Optional 表示宿主里没有这个类
+     */
+    public Optional<Set<String>> superTypes(String className) {
+        // 必须先过别名：调用方常常拿另一命名空间的写法来问（mojmap / official），
+        // 只做 normalize 会让「有别名但查不到父类型」——继承链在那里被静默截断。
+        String name = canonicalOf(normalizeClassName(className));
+        if (!classes.containsKey(name)) {
+            return Optional.empty();
+        }
+        Set<String> types = new TreeSet<>();
+        classes.get(name).superClassName().filter(superName -> !ROOT_CLASS_NAME.equals(superName)).ifPresent(types::add);
+        types.addAll(interfaces.getOrDefault(name, Set.of()));
+        return Optional.of(types);
+    }
+
     /** 确定性快照：类名升序，每个类的方法升序，均为不可变结构。 */
     public Map<String, ClassFacts> snapshot() {
         Map<String, ClassFacts> copy = new LinkedHashMap<>();
         for (Map.Entry<String, ClassFacts> entry : classes.entrySet()) {
             ClassFacts facts = entry.getValue();
-            copy.put(entry.getKey(), new ClassFacts(facts.superClassName(), new TreeSet<>(facts.methods())));
+            copy.put(
+                    entry.getKey(),
+                    new ClassFacts(
+                            facts.superClassName(),
+                            new TreeSet<>(facts.methods()),
+                            new TreeSet<>(facts.fields()),
+                            facts.classAccess(),
+                            new TreeMap<>(facts.methodAccess()),
+                            new TreeMap<>(facts.fieldAccess())));
         }
         return Collections.unmodifiableMap(copy);
     }
 
-    private static void indexClass(byte[] bytes, String origin, Map<String, ClassFacts> sink) {
+    /**
+     * 扫一个 jar 流：普通 class 条目建事实，{@code META-INF/jars/} 下的内嵌 jar 递归进去。
+     *
+     * <p>{@code META-INF/} 下的**类**条目依旧跳过（multi-release 变体、签名等），只有内嵌 jar 例外：
+     * 那是 Fabric bundle 的排布，子模块的类只在那儿。层数超过 {@value #MAX_NESTED_DEPTH} 直接抛，
+     * 不猜「大概就在第一层」。
+     */
+    private static void indexJarStream(
+            InputStream raw,
+            int depth,
+            IndexSource source,
+            Map<String, ClassFacts> sink,
+            Map<String, String> origins,
+            Map<String, SourceKind> kinds,
+            Map<String, Set<String>> interfaces,
+            List<Shadowed> shadowed)
+            throws IOException {
+        if (depth > MAX_NESTED_DEPTH) {
+            throw new IllegalStateException("jar 内嵌层数超过 " + MAX_NESTED_DEPTH + " 层，无法确定该走哪一层: "
+                    + source.label());
+        }
+        try (ZipInputStream zip = new ZipInputStream(raw)) {
+            ZipEntry entry = zip.getNextEntry();
+            while (entry != null) {
+                String name = entry.getName();
+                if (!entry.isDirectory() && name.startsWith(JAR_METADATA_PREFIX) && name.endsWith(NESTED_JAR_SUFFIX)) {
+                    byte[] nested = readEntry(zip);
+                    indexJarStream(
+                            new ByteArrayInputStream(nested), depth + 1, source, sink, origins, kinds, interfaces,
+                            shadowed);
+                } else if (!entry.isDirectory() && name.endsWith(CLASS_SUFFIX) && !name.startsWith(JAR_METADATA_PREFIX)) {
+                    indexClass(readEntry(zip), name, source, sink, origins, kinds, interfaces, shadowed);
+                }
+                zip.closeEntry();
+                entry = zip.getNextEntry();
+            }
+        }
+    }
+
+    private static void indexClass(
+            byte[] bytes,
+            String entryName,
+            IndexSource source,
+            Map<String, ClassFacts> sink,
+            Map<String, String> origins,
+            Map<String, SourceKind> kinds,
+            Map<String, Set<String>> interfaces,
+            List<Shadowed> shadowed) {
         ClassReader reader;
         try {
             reader = new ClassReader(bytes);
         } catch (RuntimeException malformed) {
-            throw new CorruptClassException(origin, malformed);
+            throw new CorruptClassException(entryName, malformed);
         }
         ClassFactsCollector collector = new ClassFactsCollector();
         try {
             reader.accept(collector, FLAGS);
         } catch (RuntimeException malformed) {
-            throw new CorruptClassException(origin, malformed);
+            throw new CorruptClassException(entryName, malformed);
         }
-        sink.put(reader.getClassName().replace('/', '.'), collector.facts());
+        String className = reader.getClassName().replace('/', '.');
+        ClassFacts facts = collector.facts();
+        ClassFacts previous = sink.putIfAbsent(className, facts);
+        if (previous != null && !previous.equals(facts)) {
+            SourceKind existingKind = kinds.get(className);
+            boolean libraryOnlyPair = existingKind == SourceKind.LIBRARY && source.kind() == SourceKind.LIBRARY;
+            if (!libraryOnlyPair) {
+                // 宿主与任何源重名、或两份制品重名且事实不同：classpath 语义解释不了，必须人看。
+                throw new ConflictingClassException(className, origins.get(className), source.label());
+            }
+            // 两个库 jar 重名：真启动时 JVM 也只加载第一个，先到者胜，被丢弃的记一行台账，绝不静默。
+            shadowed.add(new Shadowed(className, origins.get(className), source.label()));
+            return;
+        }
+        origins.putIfAbsent(className, source.label());
+        kinds.merge(className, source.kind(),
+                (existing, incoming) -> rank(existing) >= rank(incoming) ? existing : incoming);
+        Set<String> declared = interfaces.computeIfAbsent(className, key -> new TreeSet<>());
+        declared.addAll(collector.interfaces());
     }
 
     private static byte[] readEntry(ZipInputStream zip) throws IOException {
@@ -204,6 +816,11 @@ public final class HostClassIndex {
     private static final class ClassFactsCollector extends ClassVisitor {
 
         private final Set<String> methods = new TreeSet<>();
+        private final Set<String> fields = new TreeSet<>();
+        private final Set<String> interfaces = new TreeSet<>();
+        private final Map<String, Integer> methodAccess = new TreeMap<>();
+        private final Map<String, Integer> fieldAccess = new TreeMap<>();
+        private int classAccess;
         private String superClassName;
 
         ClassFactsCollector() {
@@ -212,19 +829,39 @@ public final class HostClassIndex {
 
         @Override
         public void visit(
-                int version, int access, String name, String signature, String superName, String[] interfaces) {
+                int version, int access, String name, String signature, String superName, String[] declaredInterfaces) {
+            classAccess = access;
             superClassName = superName == null ? null : superName.replace('/', '.');
+            if (declaredInterfaces != null) {
+                for (String declaredInterface : declaredInterfaces) {
+                    interfaces.add(declaredInterface.replace('/', '.'));
+                }
+            }
+        }
+
+        Set<String> interfaces() {
+            return interfaces;
         }
 
         @Override
         public MethodVisitor visitMethod(
                 int access, String name, String descriptor, String signature, String[] exceptions) {
             methods.add(name + descriptor);
+            methodAccess.put(name + descriptor, access);
+            return null;
+        }
+
+        @Override
+        public org.objectweb.asm.FieldVisitor visitField(
+                int access, String name, String descriptor, String signature, Object value) {
+            fields.add(name + ":" + descriptor);
+            fieldAccess.put(name + ":" + descriptor, access);
             return null;
         }
 
         ClassFacts facts() {
-            return new ClassFacts(Optional.ofNullable(superClassName), methods);
+            return new ClassFacts(
+                    Optional.ofNullable(superClassName), methods, fields, classAccess, methodAccess, fieldAccess);
         }
     }
 }

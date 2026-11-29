@@ -3,6 +3,8 @@ package dev.unimute.inject;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -58,41 +60,247 @@ abstract class SelectorParser implements InjectionAnnotationParser {
             rejections.add(refuse(context, InjectionRejectionCode.SELECTOR_MISSING,
                     "@" + annotationName() + " 缺少 method 选择器，无法确定注入目标"));
         }
-        Optional<InjectionPoint> at = AtReader.read(context, annotationName(), annotation, atKinds, rejections);
+        Optional<InjectionPoint> at = annotation.nested("at").isEmpty() && defaultAt().isPresent()
+                ? defaultAt()
+                : AtReader.read(context, annotationName(), annotation, atKinds, rejections);
+        int rejectionsBeforeSlice = rejections.size();
+        Optional<dev.unimute.inject.arg.Slice> slice =
+                SliceReader.read(context, annotationName(), annotation, rejections);
+        // 上游 MethodSlice 在端点失败时 return failValue：**整段 slice 失效**，不存在「读到 slice 却按整个方法做」。
+        // 少了这道短路，一条端点写坏的注入会照常落地，只是落点从「那一段开头」悄悄退化成「整个方法开头」——
+        // 台账上同时有 APPLIED 和拒绝，字节码却是错的那一份。改了错误的字节码还报成功，比拒绝贵得多。
+        if (slice.isEmpty() && annotation.nested("slice").isPresent()) {
+            return new AnnotationParse(List.of(), rejections);
+        }
+        OptionalInt require = intElement(context, annotation, "require", rejections);
+        OptionalInt expect = intElement(context, annotation, "expect", rejections);
+        OptionalInt allow = intElement(context, annotation, "allow", rejections);
+        List<ConstantMatch> constants = constantMatches(context, annotation, rejections);
+        if (!allow.isEmpty() && allow.getAsInt() < 0) {
+            // 上游 allow 的缺省值是 -1（没有上限），显式写负数与缺省等价；但写别的负数没有定义，
+            // 按「不确定就拒绝」处理，不把它当成「没有上限」糊过去。
+            rejections.add(refuse(context, InjectionRejectionCode.ELEMENT_UNSUPPORTED,
+                    "allow=" + allow.getAsInt() + " 是负数：上游只把 -1 当作「没有上限」"));
+            return new AnnotationParse(List.of(), rejections);
+        }
+        if (!require.isEmpty() && require.getAsInt() < 0) {
+            rejections.add(refuse(context, InjectionRejectionCode.ELEMENT_UNSUPPORTED,
+                    "require=" + require.getAsInt() + " 是负数：上游只用非负整数表示「至少要几处匹配」，负值没有定义"));
+            return new AnnotationParse(List.of(), rejections);
+        }
+        if (!expect.isEmpty() && expect.getAsInt() < 0) {
+            rejections.add(refuse(context, InjectionRejectionCode.ELEMENT_UNSUPPORTED,
+                    "expect=" + expect.getAsInt() + " 是负数：它断言「这里应该有几次匹配」，负值没有定义"));
+            return new AnnotationParse(List.of(), rejections);
+        }
         List<InjectionPlan> plans = new ArrayList<>();
         for (String selector : selectors) {
             Optional<Member> member = Member.parse(selector);
             if (member.isEmpty()) {
+                Optional<String> special = specialName(selector);
+                if (special.isPresent()) {
+                    if (at.isPresent()) {
+                        collectSpecial(context, special.get(), at.get(), slice, cancellable(annotation), require, expect,
+                                allow, constants, plans, rejections);
+                    }
+                    continue;
+                }
+                // 裸名（只写方法名、不带描述符）在上游是合法写法，但那是**目标解析层**的事：
+                // 我们这一层产出的是消歧之后的 InjectionPlan，带着一个没有描述符的选择器，
+                // 只可能意味着上一跳没做成（宿主清单里那个名字有几个重载、唯一命中是谁）。
+                // 在这里替它挑一个重载，就是替模组猜了一个它没写的东西。
                 rejections.add(refuseSelector(context, selector));
                 continue;
             }
             if (at.isPresent()) {
-                collect(context, member.get(), at.get(), plans, rejections);
+                collect(context, selector, member.get(), at.get(), slice, cancellable(annotation), require, expect,
+                        allow, constants, plans, rejections);
             }
         }
         return new AnnotationParse(plans, rejections);
     }
 
-    /** 对每个 {@code @Mixin} 目标类核对目标成员，成立则产出一条计划。 */
-    private void collect(
+    /**
+     * 元素里的整数（{@code require}/{@code expect}）。
+     *
+     * <p>超出 {@code int} 的值不截断、不忽略：截断后的数字会改变判据含义，而把作者写下的断言悄悄丢掉
+     * 等于删掉他要的检查，所以记一条 {@code ELEMENT_UNSUPPORTED}。
+     */
+    private OptionalInt intElement(ParseContext context, AnnotationElements annotation, String name,
+            List<InjectionRejection> rejections) {
+        OptionalLong value = annotation.number(name);
+        if (value.isEmpty()) {
+            return OptionalInt.empty();
+        }
+        long raw = value.getAsLong();
+        if (raw > Integer.MAX_VALUE) {
+            rejections.add(refuse(context, InjectionRejectionCode.ELEMENT_UNSUPPORTED,
+                    name + "=" + raw + " 超出 int 范围，无法参与匹配数核对"));
+            return OptionalInt.empty();
+        }
+        return OptionalInt.of((int) raw);
+    }
+
+    /**
+     * 注解缺省 {@code at} 时的注入点，空表示本注解没有可推断的默认值。
+     *
+     * <p>只有 Mixin 自己定义了默认值的注解才覆盖它：{@code @Inject} 缺省 {@code @At("HEAD")}。
+     * 其余注解缺 {@code at} 仍然是 {@link InjectionRejectionCode#AT_MISSING}——"大多数模组这么写"
+     * 不是推断依据，注解语义才是。
+     */
+    Optional<InjectionPoint> defaultAt() {
+        return Optional.empty();
+    }
+
+    /**
+     * 注解上的 {@code cancellable} 开关；默认注解没有这个元素。
+     *
+     * <p>有它就是真语义：注入之后要按 {@code CallbackInfo.isCancelled()} 决定是否短路剩余原逻辑，
+     * 所以它必须进计划，不能停在解析层。
+     */
+    boolean cancellable(AnnotationElements annotation) {
+        return false;
+    }
+
+    /**
+     * 不带描述符的特殊成员名：Mixin 允许把构造器/静态初始化器写成 {@code method = "<init>"} 或
+     * {@code "<clinit>"}，也允许带尾部通配写成 {@code "<init>*"}（真实语料里 modernfix 的
+     * {@code ChunkRenderDispatcherMixin} 就这么写）。三种写法是同一语义——该类的全部构造器 /
+     * 唯一静态初始化器——所以处置一致，不因写法不同而拒绝其一。真实语料里这不是边角形态——渲染组与 create 语料里 {@code "<init>"} 有 112 条声明，
+     * 按"缺描述符就拒绝"处理等于一次性丢掉这些注入。
+     *
+     * <p>为什么要展开而不是拒绝：`<init>` 在同一个类里可能有多个重载，Mixin 的语义是"所有构造器"。
+     * 我们把清单里每个 {@code <init>(...)} 各产出一条计划，落不了的逐条带码拒绝——不挑一个用。
+     */
+    private static Optional<String> specialName(String selector) {
+        String text = selector.trim();
+        if (text.endsWith("*")) {
+            text = text.substring(0, text.length() - 1).trim();
+        }
+        if ("<init>".equals(text) || "<clinit>".equals(text)) {
+            return Optional.of(text);
+        }
+        return Optional.empty();
+    }
+
+    /** 把 {@code "<init>"}/{@code "<clinit>"} 展开成清单里真实存在的每一个描述符。 */
+    private void collectSpecial(
             ParseContext context,
-            Member member,
+            String name,
             InjectionPoint at,
+            Optional<dev.unimute.inject.arg.Slice> slice,
+            boolean cancellable,
+            OptionalInt require,
+            OptionalInt expect,
+            OptionalInt allow,
+            List<ConstantMatch> constants,
             List<InjectionPlan> plans,
             List<InjectionRejection> rejections) {
         for (String targetClass : context.targetClasses()) {
-            if (!TargetChecks.requireDeclared(context, targetClass, member.selector(), rejections)) {
+            Optional<Set<String>> declared = context.inventory().declaredMethods(targetClass);
+            if (declared.isEmpty()) {
+                rejections.add(refuse(context, InjectionRejectionCode.TARGET_CLASS_ABSENT,
+                        "宿主清单里没有目标类 " + targetClass + "，无法核对 " + name));
                 continue;
             }
-            plans.add(new InjectionPlan(
-                    targetClass,
-                    member.name(),
-                    member.descriptor(),
-                    kind,
-                    context.handlerMember(),
-                    Optional.of(at),
-                    new SourceRef(context.mixinClass(), "@" + annotationName(), context.handlerMember())));
+            List<String> matched = declared.get().stream()
+                    .filter(member -> member.startsWith(name + "("))
+                    .sorted()
+                    .toList();
+            if (matched.isEmpty()) {
+                rejections.add(refuse(context, InjectionRejectionCode.TARGET_METHOD_ABSENT,
+                        "宿主类 " + targetClass + " 的清单里没有 " + name + " 的声明；" + name + " 由编译器生成，"
+                                + "只有类里真有它才可能注入"));
+                continue;
+            }
+            for (String selector : matched) {
+                Optional<Member> member = Member.parse(selector);
+                if (member.isPresent()) {
+                    collect(context, selector, member.get(), at, slice, cancellable, require, expect, allow, constants,
+                            plans, rejections);
+                }
+            }
         }
+    }
+
+    /** 对每个 {@code @Mixin} 目标类核对目标成员，成立则产出一条计划。 */
+    private void collect(
+            ParseContext context,
+            String selector,
+            Member member,
+            InjectionPoint at,
+            Optional<dev.unimute.inject.arg.Slice> slice,
+            boolean cancellable,
+            OptionalInt require,
+            OptionalInt expect,
+            OptionalInt allow,
+            List<ConstantMatch> constants,
+            List<InjectionPlan> plans,
+            List<InjectionRejection> rejections) {
+        for (String targetClass : context.targetClasses()) {
+            String resolvedSelector = context.memberSelector(targetClass, member.selector());
+            Optional<Member> resolved = Member.parse(resolvedSelector);
+            if (resolved.isEmpty()) {
+                rejections.add(refuse(context, InjectionRejectionCode.SELECTOR_MALFORMED,
+                        "翻译器把 " + member.selector() + " 翻成了 " + resolvedSelector
+                                + "，那不是合法的成员选择器"));
+                continue;
+            }
+            if (!TargetChecks.requireDeclared(context, targetClass, resolved.get().selector(), rejections)) {
+                continue;
+            }
+            if (constants.isEmpty()) {
+                if (kind.requiresConstant()) {
+                    // 判别式一个都没读出来（全被拒）：此时既不能按「没有判别式」放行，也不能造一条
+                    // 不带判别式的 MODIFY_CONSTANT 计划——那条计划在 InjectionPlan 里根本不合法。
+                    continue;
+                }
+                plans.add(new InjectionPlan(
+                        targetClass,
+                        resolved.get().name(),
+                        Optional.of(resolved.get().descriptor()),
+                        kind,
+                        context.handlerMember(),
+                        Optional.of(at),
+                        slice,
+                        new SourceRef(context.mixinClass(), "@" + annotationName(), context.handlerMember()),
+                        cancellable, selector, Optional.empty(), require, expect, Optional.empty(), allow,
+                        Optional.empty()));
+                continue;
+            }
+            for (ConstantMatch constant : constants) {
+                plans.add(new InjectionPlan(
+                        targetClass,
+                        resolved.get().name(),
+                        Optional.of(resolved.get().descriptor()),
+                        kind,
+                        context.handlerMember(),
+                        Optional.of(at),
+                        slice,
+                        new SourceRef(context.mixinClass(), "@" + annotationName(), context.handlerMember()),
+                        cancellable, selector, Optional.empty(), require, expect, Optional.of(constant), allow,
+                        Optional.empty()));
+            }
+        }
+    }
+
+    /**
+     * 注解给出的 {@code @Constant} 判别式；只有 {@code @ModifyConstant} 有这一维。
+     *
+     * <p>返回<b>列表</b>而不是单个：上游 {@code constant = {@Constant(...), @Constant(...)}} 的每一份都是
+     * 一条独立的注入点，少展开一份就少一处注入。其余注解返回空，注入点由 {@code at} 描述。
+     */
+    List<ConstantMatch> constantMatches(
+            ParseContext context, AnnotationElements annotation, List<InjectionRejection> rejections) {
+        return List.of();
+    }
+
+
+    /**
+     * 白名单之外的元素里，有些拒绝时要给**专码**（码与理由都不一样）。默认没有，交给通用拒绝。
+     */
+    protected Optional<InjectionRejection> specialElementRefusal(ParseContext context, String name) {
+        return Optional.empty();
     }
 
     /** 白名单之外的元素一律拒绝：宁可要求模组侧删掉，也不假装解释了一个会改变语义的元素。 */
@@ -100,26 +308,41 @@ abstract class SelectorParser implements InjectionAnnotationParser {
             ParseContext context, AnnotationElements annotation, List<InjectionRejection> sink) {
         for (String name : annotation.names()) {
             if (!elements.contains(name)) {
-                sink.add(refuse(context, InjectionRejectionCode.ELEMENT_UNSUPPORTED,
-                        "@" + annotationName() + " 的元素 " + name + " 在本骨架里未被解释，忽略会改变注入语义"));
+                sink.add(specialElementRefusal(context, name).orElseGet(() -> refuse(context,
+                        InjectionRejectionCode.ELEMENT_UNSUPPORTED,
+                        "@" + annotationName() + " 的元素 " + name + " 在本骨架里未被解释，忽略会改变注入语义")));
             }
         }
     }
 
+    /**
+     * 选择器形态不成立时的拒绝：三种形态的修复动作不同，所以不许并成一条。
+     *
+     * <ul>
+     *   <li>连括号都没有：缺描述符（上游合法写法的裸名也走这里——消歧该在目标解析层做完）；</li>
+     *   <li>括号在第 0 位：缺方法名（{@code "(I)V"} 不构成 name+descriptor，更不是构造器）；</li>
+     *   <li>其余：描述符语法不合法（{@code "tick("}、{@code "tick()Vgarbage"} 这类截断/夹带）。</li>
+     * </ul>
+     */
     private InjectionRejection refuseSelector(ParseContext context, String selector) {
-        boolean hasDescriptor = selector.indexOf('(') > 0;
-        InjectionRejectionCode code = hasDescriptor
-                ? InjectionRejectionCode.SELECTOR_MALFORMED
-                : InjectionRejectionCode.SELECTOR_WITHOUT_DESCRIPTOR;
-        String reason = hasDescriptor
-                ? "选择器 \"" + selector + "\" 的方法描述符语法不合法，无法在不猜测的前提下确定目标成员"
-                : "选择器 \"" + selector + "\" 缺少方法描述符，无法在不猜测的前提下确定目标成员";
-        return refuse(context, code, reason);
+        String text = selector.trim();
+        if (text.indexOf('(') == 0) {
+            return refuse(context, InjectionRejectionCode.SELECTOR_MALFORMED,
+                    "选择器 \"" + selector + "\" 缺少方法名：括号前没有名字，不构成 name+descriptor；"
+                            + "只有描述符并不等于构造器——构造器要写 \"<init>\"");
+        }
+        if (text.indexOf('(') < 0) {
+            return refuse(context, InjectionRejectionCode.SELECTOR_WITHOUT_DESCRIPTOR,
+                    "选择器 \"" + selector + "\" 缺少方法描述符，无法在不猜测的前提下确定目标成员");
+        }
+        return refuse(context, InjectionRejectionCode.SELECTOR_MALFORMED,
+                "选择器 \"" + selector + "\" 的方法描述符语法不合法，无法在不猜测的前提下确定目标成员");
     }
 
     private static InjectionRejection refuse(
             ParseContext context, InjectionRejectionCode code, String reason) {
-        return new InjectionRejection(code, context.mixinClass(), context.handlerMember(), reason);
+        return new InjectionRejection(code, context.mixinClass(), context.handlerMember(), reason,
+                context.soleTargetOrEmpty());
     }
 
     /** 已拆分并校验过的目标成员。 */

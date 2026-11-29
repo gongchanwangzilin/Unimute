@@ -31,6 +31,11 @@ import java.util.OptionalInt;
  * @param handler          Mixin 侧处理器
  * @param mixinClass       Mixin 类（点分二进制名）
  * @param annotation       注解简单名，例如 {@code ModifyArg}
+ * @param require          {@code require}，注解要求的最少匹配数；空表示没写（上游缺省 0，零匹配不失败）
+ * @param expect           {@code expect}，作者断言的匹配数；空表示没写
+ * @param allow            {@code allow}，允许的最大匹配数；空表示没写。**本包只承载不判**：上游
+ *                         {@code allow} 是 {@code InjectionInfo} 基类元素，上限核对与 {@code require}
+ *                         在同一处（{@code InjectionInfo.java:466-478}），所以判定落在装配层，不在本包
  */
 public record ArgPlan(
         ArgKind kind,
@@ -46,7 +51,59 @@ public record ArgPlan(
         boolean argsOnly,
         HandlerRef handler,
         String mixinClass,
-        String annotation) {
+        String annotation,
+        boolean sliceWritten,
+        OptionalInt require,
+        OptionalInt expect,
+        OptionalInt allow) {
+
+    /** 便捷构造：没有记录"注解里到底写没写 slice"时走这里（老调用点保持不变）。 */
+    public ArgPlan(
+            ArgKind kind,
+            String targetClass,
+            String targetMethod,
+            String targetDescriptor,
+            ArgAt at,
+            Slice slice,
+            OptionalInt argumentIndex,
+            OptionalInt variableIndex,
+            OptionalInt variableOrdinal,
+            java.util.List<String> variableNames,
+            boolean argsOnly,
+            HandlerRef handler,
+            String mixinClass,
+            String annotation) {
+        this(kind, targetClass, targetMethod, targetDescriptor, at, slice, argumentIndex, variableIndex,
+                variableOrdinal, variableNames, argsOnly, handler, mixinClass, annotation, false,
+                OptionalInt.empty(), OptionalInt.empty(), OptionalInt.empty());
+    }
+
+    /**
+     * 便捷构造：只有 slice 是否被写过这一维，三个计数元素都没有（装配层重定目标时用）。
+     *
+     * <p>loader 侧重定目标（{@code InjectionEngine#retargetArg}）不改变计数要求，所以从这里进来时三个计数为空；
+     * 真正的 parse 路径走 18 参数的那个构造。
+     */
+    public ArgPlan(
+            ArgKind kind,
+            String targetClass,
+            String targetMethod,
+            String targetDescriptor,
+            ArgAt at,
+            Slice slice,
+            OptionalInt argumentIndex,
+            OptionalInt variableIndex,
+            OptionalInt variableOrdinal,
+            java.util.List<String> variableNames,
+            boolean argsOnly,
+            HandlerRef handler,
+            String mixinClass,
+            String annotation,
+            boolean sliceWritten) {
+        this(kind, targetClass, targetMethod, targetDescriptor, at, slice, argumentIndex, variableIndex,
+                variableOrdinal, variableNames, argsOnly, handler, mixinClass, annotation, sliceWritten,
+                OptionalInt.empty(), OptionalInt.empty(), OptionalInt.empty());
+    }
 
     public ArgPlan {
         Objects.requireNonNull(kind, "argPlan.kind");
@@ -57,6 +114,9 @@ public record ArgPlan(
         Objects.requireNonNull(slice, "argPlan.slice");
         Objects.requireNonNull(argumentIndex, "argPlan.argumentIndex");
         Objects.requireNonNull(variableIndex, "argPlan.variableIndex");
+        Objects.requireNonNull(require, "argPlan.require");
+        Objects.requireNonNull(expect, "argPlan.expect");
+        Objects.requireNonNull(allow, "argPlan.allow");
         Objects.requireNonNull(variableOrdinal, "argPlan.variableOrdinal");
         variableNames = List.copyOf(variableNames);
         Objects.requireNonNull(handler, "argPlan.handler");

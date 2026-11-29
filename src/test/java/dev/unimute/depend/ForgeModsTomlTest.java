@@ -93,8 +93,13 @@ class ForgeModsTomlTest {
         assertTrue(result.unmapped().get(0).reason().contains("布尔字面量"), result.unmapped().get(0).reason());
     }
 
+    /**
+     * {@code type} 是 NeoForge 的枚举，但多加载器同源模组把同一份 {@code mods.toml} 同时交给两家用
+     * （ForgeConfigAPIPort 的依赖块里 {@code mandatory=true} 与 {@code type="required"} 并存），Forge 侧读到
+     * 未知键并不报错。因此按语义表承接，而不是判成「两种方言不能互译」。
+     */
     @Test
-    void neoForgeTypeFieldIsUnmappedInsteadOfBeingTranslated() {
+    void neoForgeTypeFieldMapsToTheSameDependencyKinds() {
         DependencyMappingResult result = mapper.parse(HEADER + """
                 [[dependencies.exampleforge]]
                 modId = "forge"
@@ -103,11 +108,61 @@ class ForgeModsTomlTest {
                 versionRange = "[47,)"
                 """);
 
-        List<DependencyMappingResult.Unmapped> unmapped = result.unmapped();
-        assertEquals(1, unmapped.size());
-        assertEquals("[[dependencies.exampleforge]].type", unmapped.get(0).declaration());
-        assertEquals(FailureKind.LOADER_DEFECT, unmapped.get(0).kind(), "两种方言的枚举不能互相翻译");
-        assertTrue(unmapped.get(0).reason().contains("NeoForge"), unmapped.get(0).reason());
+        assertTrue(result.complete(), () -> "mandatory 与 type 一致时不该有未映射: " + result.unmapped());
+        assertEquals(1, result.dependencies().size());
+        assertEquals(UmIr.DependencyKind.REQUIRED, result.dependencies().get(0).kind());
+    }
+
+    @Test
+    void typeAloneSuppliesTheKindWhenMandatoryIsAbsent() {
+        String[][] cases = {
+            {"required", "REQUIRED"},
+            {"optional", "RECOMMENDS"},
+            {"incompatible", "BREAKS"},
+            {"discouraged", "SUGGESTS"},
+        };
+        for (String[] value : cases) {
+            DependencyMappingResult result = mapper.parse(HEADER + """
+                    [[dependencies.exampleforge]]
+                    modId = "forge"
+                    type = "%s"
+                    """.formatted(value[0]));
+            assertTrue(result.complete(), () -> "type=" + value[0] + " 应可映射: " + result.unmapped());
+            assertEquals(
+                    UmIr.DependencyKind.valueOf(value[1]),
+                    result.dependencies().get(0).kind(),
+                    "type=" + value[0] + " 的 UMIR 对应必须固定");
+        }
+    }
+
+    @Test
+    void mandatoryAndTypeThatDisagreeAreAMetadataDefect() {
+        DependencyMappingResult result = mapper.parse(HEADER + """
+                [[dependencies.exampleforge]]
+                modId = "forge"
+                type = "optional"
+                mandatory = true
+                """);
+
+        assertEquals(1, result.unmapped().size());
+        assertEquals(FailureKind.MOD_DEFECT, result.unmapped().get(0).kind());
+        assertTrue(result.unmapped().get(0).reason().contains("互相矛盾"), result.unmapped().get(0).reason());
+    }
+
+    @Test
+    void typeValueOutsideTheEnumIsAMetadataDefect() {
+        DependencyMappingResult result = mapper.parse(HEADER + """
+                [[dependencies.exampleforge]]
+                modId = "forge"
+                type = "REQUIRED"
+                """);
+
+        assertTrue(
+                result.unmapped().stream().anyMatch(item ->
+                        item.declaration().equals("[[dependencies.exampleforge]].type")
+                                && item.kind() == FailureKind.MOD_DEFECT
+                                && item.reason().contains("required/optional")),
+                () -> "type 取值非法必须指到该字段: " + result.unmapped());
     }
 
     @Test
@@ -126,8 +181,13 @@ class ForgeModsTomlTest {
         assertEquals(1, result.dependencies().size());
     }
 
+    /**
+     * {@code ordering} 只决定 mod 文件被装上类路径的先后（Forge 的 {@code ModSorter.addDependency} 用它给
+     * 模组文件图加边），不改变「加载哪些类、注入哪里、依赖谁」；本宿主的装配顺序与声明顺序无关。
+     * 因此它进入留痕栏，而不是未映射栏——但不能静默消失。
+     */
     @Test
-    void orderingAfterIsUnmappedBecauseV1HasNoLoadOrderSlot() {
+    void orderingAfterIsRecordedAsIgnoredInsteadOfBeingDropped() {
         DependencyMappingResult result = mapper.parse(HEADER + """
                 [[dependencies.exampleforge]]
                 modId = "hexcasting"
@@ -136,13 +196,38 @@ class ForgeModsTomlTest {
                 ordering = "AFTER"
                 """);
 
-        assertEquals(1, result.unmapped().size());
-        assertEquals("[[dependencies.exampleforge]].ordering", result.unmapped().get(0).declaration());
-        assertTrue(result.unmapped().get(0).reason().contains("加载顺序"), result.unmapped().get(0).reason());
+        assertTrue(result.complete(), () -> "ordering=AFTER 不该再让依赖映射失败: " + result.unmapped());
+        assertEquals(1, result.ignored().size());
+        assertEquals("[[dependencies.exampleforge]].ordering", result.ignored().get(0).declaration());
+        assertTrue(result.ignored().get(0).reason().contains("类路径"), result.ignored().get(0).reason());
+        assertEquals(1, result.dependencies().size(), "留痕不等于丢依赖");
+        assertEquals(UmIr.DependencyKind.RECOMMENDS, result.dependencies().get(0).kind());
     }
 
     @Test
-    void singleSidedDependencyIsUnmappedBecauseV1DependencyHasNoSideField() {
+    void orderingValueOutsideForgeEnumIsAMetadataDefect() {
+        DependencyMappingResult result = mapper.parse(HEADER + """
+                [[dependencies.exampleforge]]
+                modId = "hexcasting"
+                mandatory = true
+                ordering = "LATER"
+                """);
+
+        assertTrue(
+                result.unmapped().stream().anyMatch(item ->
+                        item.declaration().equals("[[dependencies.exampleforge]].ordering")
+                                && item.kind() == FailureKind.MOD_DEFECT
+                                && item.reason().contains("BY_DEPENDENCY_ORDERING")),
+                () -> "ordering 取值非法必须指到该字段: " + result.unmapped());
+    }
+
+    /**
+     * 依赖块的 {@code side} 是「这条依赖在哪一侧才检查」（Forge 的 {@code verifyDependencyVersions} 按
+     * {@code IModInfo$DependencySide.isCorrectSide()} 过滤），不是模组侧别。UMIR 的 dependency 没有 side
+     * 字段，但转换器要用它决定模组侧别，因此这里按声明结构化交出，并把逐条声明计入留痕。
+     */
+    @Test
+    void singleSidedDependencyIsRecordedForSideResolutionInsteadOfRefused() {
         DependencyMappingResult result = mapper.parse(HEADER + """
                 [[dependencies.exampleforge]]
                 modId = "jei"
@@ -151,9 +236,46 @@ class ForgeModsTomlTest {
                 side = "CLIENT"
                 """);
 
-        assertEquals(1, result.unmapped().size());
-        assertEquals("[[dependencies.exampleforge]].side", result.unmapped().get(0).declaration());
-        assertTrue(result.unmapped().get(0).reason().contains("单侧"), result.unmapped().get(0).reason());
+        assertTrue(result.complete(), () -> "单侧依赖不该再被拒绝: " + result.unmapped());
+        assertEquals(1, result.sideDeclarations().size());
+        DependencyMappingResult.SideDeclaration side = result.sideDeclarations().get(0);
+        assertEquals("exampleforge", side.owner());
+        assertEquals("CLIENT", side.side());
+        assertEquals(1, result.dependencies().size());
+        assertEquals(UmIr.DependencyKind.RECOMMENDS, result.dependencies().get(0).kind());
+    }
+
+    /** BOTH 与没有该字段同义，但它必须被记录下来，否则「全部一致」的判定会把 BOTH+CLIENT 混排误判成单侧。 */
+    @Test
+    void sideBothIsRecordedSoUnanimityIsNotFaked() {
+        DependencyMappingResult result = mapper.parse(HEADER + """
+                [[dependencies.exampleforge]]
+                modId = "jei"
+                mandatory = false
+                side = "BOTH"
+                """);
+
+        assertTrue(result.complete());
+        assertEquals(1, result.sideDeclarations().size(), "BOTH 也要记下来，供一致性判定");
+        assertEquals("BOTH", result.sideDeclarations().get(0).side());
+        assertTrue(result.ignored().isEmpty(), "BOTH 与缺省同义，不产生留痕");
+    }
+
+    @Test
+    void sideValueOutsideForgeEnumIsAMetadataDefect() {
+        DependencyMappingResult result = mapper.parse(HEADER + """
+                [[dependencies.exampleforge]]
+                modId = "jei"
+                mandatory = false
+                side = "CLIENT_ONLY"
+                """);
+
+        assertTrue(
+                result.unmapped().stream().anyMatch(item ->
+                        item.declaration().equals("[[dependencies.exampleforge]].side")
+                                && item.kind() == FailureKind.MOD_DEFECT
+                                && item.reason().contains("BOTH/CLIENT/SERVER")),
+                () -> "side 取值非法必须指到该字段: " + result.unmapped());
     }
 
     @Test

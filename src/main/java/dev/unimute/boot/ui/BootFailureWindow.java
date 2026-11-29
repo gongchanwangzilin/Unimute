@@ -445,4 +445,15 @@ public final class BootFailureWindow {
         System.out.println("UNIMUTE_FAILURE window=unavailable reason=" + reason + " · " + cause);
         System.out.flush();
     }
+
+    /**
+     * 复制到剪贴板失败：一行带码的记录，然后让失败页照常可用。
+     *
+     * <p>名字取 {@code refuse*} 不是风格偏好：静态检查只认「抛出」或「交给以 refuse/reportDefect
+     * 命名的汇」这两种提出路，而这里确实是后者——用户仍然能读、能关窗，但「复制没成功」必须可数。
+     */
+    private static void refuseCopy(BootFailure.Page page, Throwable unavailable) {
+        System.out.println("UNIMUTE_FAILURE clipboard=unavailable code=" + page.code()
+                + " reason=" + unavailable);
+    }
 }

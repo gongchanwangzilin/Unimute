@@ -25,6 +25,7 @@ final class MixinFixture {
     static final String ACCESSOR = "Lorg/spongepowered/asm/mixin/gen/Accessor;";
     static final String SHADOW = "Lorg/spongepowered/asm/mixin/Shadow;";
     static final String AT = "Lorg/spongepowered/asm/mixin/injection/At;";
+    static final String SLICE = "Lorg/spongepowered/asm/mixin/injection/Slice;";
     static final String AT_SHIFT = "Lorg/spongepowered/asm/mixin/injection/At$Shift;";
 
     /** 向注解里写元素。 */
@@ -32,7 +33,7 @@ final class MixinFixture {
         void write(Elements elements);
     }
 
-    private record Method(String name, String descriptor, String annotation, Body body) {}
+    private record Method(String name, String descriptor, String annotation, Body body, int access) {}
 
     private final String className;
     private boolean declaresMixin = true;
@@ -59,7 +60,11 @@ final class MixinFixture {
     }
 
     MixinFixture handler(String name, String descriptor, String annotation, Body body) {
-        methods.add(new Method(name, descriptor, annotation, body));
+        return handler(name, descriptor, Opcodes.ACC_PUBLIC, annotation, body);
+    }
+
+    MixinFixture handler(String name, String descriptor, int access, String annotation, Body body) {
+        methods.add(new Method(name, descriptor, annotation, body, access));
         return this;
     }
 
@@ -91,7 +96,7 @@ final class MixinFixture {
 
     private static void writeMethod(ClassWriter writer, Method method) {
         MethodVisitor visitor =
-                writer.visitMethod(Opcodes.ACC_PUBLIC, method.name(), method.descriptor(), null, null);
+                writer.visitMethod(method.access(), method.name(), method.descriptor(), null, null);
         visitor.visitCode();
         visitor.visitInsn(Type.getReturnType(method.descriptor()).getOpcode(Opcodes.IRETURN));
         visitor.visitMaxs(2, 2);
@@ -139,6 +144,24 @@ final class MixinFixture {
         Elements number(String name, int value) {
             visitor.visit(name, value);
             return this;
+        }
+
+        /** 写一个 {@code @Slice(from=@At(...), to=@At(...))}；{@code target} 为 null 时不写。 */
+        Elements slice(String fromKind, String fromTarget, String toKind, String toTarget) {
+            AnnotationVisitor slice = visitor.visitAnnotation("slice", SLICE);
+            writeEndpoint(slice, "from", fromKind, fromTarget);
+            writeEndpoint(slice, "to", toKind, toTarget);
+            slice.visitEnd();
+            return this;
+        }
+
+        private static void writeEndpoint(AnnotationVisitor slice, String element, String kind, String target) {
+            AnnotationVisitor endpoint = slice.visitAnnotation(element, AT);
+            endpoint.visit("value", kind);
+            if (target != null) {
+                endpoint.visit("target", target);
+            }
+            endpoint.visitEnd();
         }
 
         Elements atWithShift(String kind, String shift) {

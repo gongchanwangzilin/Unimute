@@ -1,0 +1,280 @@
+package dev.unimute.host;
+
+import dev.unimute.inject.InjectionEngine;
+import dev.unimute.ir.UmIr;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.TreeMap;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+/**
+ * 注入接线：转换产物（UMIR 里的 Mixin 声明）→ 注入层生产入口 {@link InjectionEngine} → 逐条台账。
+ *
+ * <p>宿主侧只调用，不改写任何字节码逻辑——变换的正确性属于注入层。本类负责把它接进加载流程：
+ * 每个模组声明的 Mixin 类字节从这里喂进去，宿主类字节递进去，三种状态
+ * （{@code APPLIED} / {@code LOCATED} / {@code REFUSED}）分开计数、逐条进加载报告。
+ *
+ * <p>三种状态绝不合并展示：{@code LOCATED} 是「定位到了但还没改写」，算成 {@code APPLIED} 会让报告撒谎；
+ * {@code REFUSED} 更不是「跳过」。
+ *
+ * <p>能力边界：Mixin 类字节按 UMIR 的 {@code classEntry} 从制品里读；读不到时记一条
+ * {@code MIXIN_CLASS_BYTES_ABSENT} 缺口，不猜。
+ */
+public final class InjectionWiring {
+
+    /**
+     * ② 的落地状态：{@code BootstrapHook} 对原版引导方法 RETURN 的那条注入到底装上没有。
+     *
+     * <p>两种事实分开：{@code applied=true} 时触发点由钩子承担，兜底一行都不许打；
+     * {@code applied=false} 时 {@code reason} 就是「为什么没装上」的码，兜底行原样引用它。
+     * 值全部取自注入台账那一行，不猜。
+     */
+    public record HookStatus(boolean applied, String reason) {
+
+        /** 台账里连一条 BootstrapHook 的计划都没有：注入源没进管线，不是「目标不存在」。 */
+        static final String NOT_LEDGERED = "BOOTSTRAP_HOOK_NOT_LEDGERED";
+
+        public HookStatus {
+            reason = reason == null ? "" : reason;
+        }
+    }
+
+    /**
+     * 变换后的宿主字节 + 台账 + 三态计数 + 缺口 + ② 的落地状态。
+     *
+     * <p>台账存两份、各有用处：{@code ledgerLines} 是打给人看的成品行（含 {@code source=BUILTIN} 标记），
+     * {@code ledger} 是同一个台账的结构化本体，供 {@link LoadReportWriter} 按模组分行装配报表——
+     * 从成品行反解字段会在措辞一改时静默失配，所以不解析字符串。
+     */
+    public record Applied(
+            Map<String, byte[]> transformedClasses,
+            List<String> ledgerLines,
+            List<InjectionEngine.LedgerEntry> ledger,
+            int applied,
+            int located,
+            int refused,
+            List<HostRunner.Gap> gaps,
+            HookStatus bootstrapHook) {
+
+        public Applied {
+            Map<String, byte[]> copy = new LinkedHashMap<>();
+            for (Map.Entry<String, byte[]> entry : transformedClasses.entrySet()) {
+                copy.put(entry.getKey(), entry.getValue().clone());
+            }
+            transformedClasses = Map.copyOf(copy);
+            ledgerLines = List.copyOf(ledgerLines);
+            ledger = List.copyOf(ledger);
+            gaps = List.copyOf(gaps);
+            if (bootstrapHook == null) {
+                throw new IllegalArgumentException(
+                        "Applied.bootstrapHook 不得为 null：钩子装没装上必须是显式事实，不能用缺席表达");
+            }
+        }
+
+        @Override
+        public Map<String, byte[]> transformedClasses() {
+            Map<String, byte[]> copy = new LinkedHashMap<>();
+            for (Map.Entry<String, byte[]> entry : transformedClasses.entrySet()) {
+                copy.put(entry.getKey(), entry.getValue().clone());
+            }
+            return Map.copyOf(copy);
+        }
+
+        /** 三态分开的一行计数，直接进加载报告。 */
+        public String summary() {
+            return "injection applied=" + applied + " located=" + located + " refused=" + refused
+                    + " classes=" + transformedClasses.size();
+        }
+    }
+
+    /** 制品名解析不到可读源（顶层 jar 不在、或嵌套层读不出来）：我们的债，记缺口不拒启动。 */
+    static final String ARTIFACT_UNRESOLVED = "MOD_ARTIFACT_UNRESOLVED";
+
+    /** 注入源一条计划都没生成：它既没 APPLIED 也没 REFUSED，最容易从日志里消失。 */
+    static final String NO_PLAN = "INJECTION_NO_PLAN";
+
+    /** 宿主自有的注入源（{@code source=BUILTIN}）：每次启动都跑，不依赖任何模组声明。 */
+    private static final List<String> BUILTIN_HOOK_CLASSES = List.of(
+            "dev.unimute.host.builtin.TitleScreenHook",
+            "dev.unimute.host.builtin.WindowTitleHook",
+            "dev.unimute.host.builtin.LoadingOverlayHook",
+            "dev.unimute.host.builtin.LoadingPhaseHook",
+            "dev.unimute.host.builtin.BootstrapHook");
+
+    /** 入口点触发点的注入源：它的落地状态决定走 ② 钩子还是 ① 兜底。 */
+    private static final String BOOTSTRAP_HOOK_CLASS = "dev.unimute.host.builtin.BootstrapHook";
+
+    /**
+     * 注入处理器会调到的成员——**这份名单是唯一清单**，{@link #verifyHandlerCalls} 逐条按 public 解析。
+     *
+     * <p>为什么要自证而不只是“记得写 public”：处理器被合进原版类（例如
+     * {@code net.minecraft.class_310}），调用点就住在那个类里。跨包访问非 public 成员的后果是
+     * {@code IllegalAccessError}，而它发生在 {@code Initializing game} 阶段——游戏直接死，且栈上只有我们自己的类名。
+     * 真实事故：{@code SplashStatus.overlayReplaced} 当时是包可见。这条检查在注入之前跑，
+     * 不合格就带码拒绝启动，而不是让游戏死在半途。
+     */
+    private static final List<HandlerCall> HANDLER_CALLS = List.of(
+            new HandlerCall("dev.unimute.host.builtin.SplashStatus", "draw", Object.class),
+            new HandlerCall("dev.unimute.host.builtin.SplashStatus", "overlayReplaced", Object.class),
+            new HandlerCall("dev.unimute.host.builtin.WindowBrand", "enforce"),
+            new HandlerCall("dev.unimute.host.builtin.ModsButton", "install"),
+            new HandlerCall("dev.unimute.host.PendingEntrypoints", "triggerFromBootstrap"));
+
+    /** 一条“处理器 → 被调成员”。{@code parameters} 只用于精确解析，不参与判定。 */
+    private record HandlerCall(String owner, String method, Class<?>... parameters) {}
+
+    /**
+     * 逐条核对：类必须 public、成员必须 public。
+     *
+     * <p>{@link Class#getMethod} 只返回 public 成员，所以“取不到”就等于“不是 public”——
+     * 这里不另写一个 {@code Modifier.isPublic} 判据，两份判据在 JVM 看来并不等价。
+     */
+    private static void verifyHandlerCalls() {
+        for (HandlerCall call : HANDLER_CALLS) {
+            Class<?> owner;
+            try {
+                owner = Class.forName(call.owner(), false, InjectionWiring.class.getClassLoader());
+            } catch (ClassNotFoundException absent) {
+                throw refuseHandlerCall("注入处理器要调的类不存在: " + call.owner(), absent);
+            }
+            if (!java.lang.reflect.Modifier.isPublic(owner.getModifiers())) {
+                throw refuseHandlerCall("被注入字节码调用的类不是 public: " + call.owner(), null);
+            }
+            try {
+                owner.getMethod(call.method(), call.parameters());
+            } catch (NoSuchMethodException notPublic) {
+                throw refuseHandlerCall("注入处理器要调的成员不是 public（或不存在）: "
+                        + call.owner() + "#" + call.method() + "；它被合进原版类后调用，非 public 即 IllegalAccessError", notPublic);
+            }
+        }
+    }
+
+    private static ModClassLoader.HostFailureException refuseHandlerCall(String detail, Throwable cause) {
+        String text = cause == null ? detail : detail + "（" + cause + "）";
+        return new ModClassLoader.HostFailureException(HostFailure.refuseLoaderGap(
+                "injection", HostFailure.HOOK_MEMBER_NOT_PUBLIC, "CLS-004", "host", text));
+    }
+
+    private InjectionWiring() {}
+
+    /**
+     * 跑一遍注入。
+     *
+     * @param mods           已放行的 UMIR（Mixin 声明从这里来）
+     * @param jarsByFileName 制品文件名 → 路径（读 Mixin 类字节）
+     * @param hostClasses    宿主类字节：内部名 → 字节（{@link HostClassLoader#readClasses} 的结果）
+     */
+    public static Applied apply(List<UmIr.Mod> mods, Map<String, Path> jarsByFileName, Map<String, byte[]> hostClasses)
+            throws IOException {
+        Objects.requireNonNull(mods, "mods");
+        Objects.requireNonNull(jarsByFileName, "jarsByFileName");
+        Objects.requireNonNull(hostClasses, "hostClasses");
+        // 先自证「处理器要调的成员都是 public」，再动手注入：不合格时带码拒绝启动，
+        // 而不是让游戏死在 Initializing game（那一步没人能从中看出是我们的可见性问题）。
+        verifyHandlerCalls();
+        List<InjectionEngine.MixinSource> mixins = new ArrayList<>();
+        // 宿主自有的注入源排在最前：门面（标题界面的 Mods 按钮）与入口点触发点，都不依赖任何模组声明。
+        for (String builtin : BUILTIN_HOOK_CLASSES) {
+            mixins.add(new InjectionEngine.MixinSource(builtin, builtinHookBytes(builtin)));
+        }
+        List<HostRunner.Gap> gaps = new ArrayList<>();
+        for (UmIr.Mod mod : mods) {
+            java.util.Optional<ArtifactSources.Source> artifact =
+                    ArtifactSources.resolve(jarsByFileName, mod.artifact().fileName());
+            if (artifact.isEmpty()) {
+                // 查不到制品 = 我们的债：记缺口、跳过这件的注入，其余继续。
+                // 不许招裸 IllegalStateException——那会把「我们没实现嵌套读取」记成「加载器自身缺陷」并拒掉整次启动。
+                gaps.add(new HostRunner.Gap(
+                        ARTIFACT_UNRESOLVED,
+                        mod.mod().id(),
+                        mod.artifact().fileName()));
+                continue;
+            }
+            for (UmIr.MixinConfig config : mod.mixins()) {
+                for (UmIr.MixinClass mixin : config.mixins()) {
+                    byte[] bytes = artifact.get().bytesOf(mixin.classEntry()).orElse(null);
+                    if (bytes == null) {
+                        gaps.add(new HostRunner.Gap(
+                                "MIXIN_CLASS_BYTES_ABSENT",
+                                mod.mod().id(),
+                                mixin.className() + " @ " + mixin.classEntry()));
+                        continue;
+                    }
+                    mixins.add(new InjectionEngine.MixinSource(mixin.className(), bytes));
+                }
+            }
+        }
+        InjectionEngine.Outcome outcome = InjectionEngine.apply(mixins, hostClasses);
+        List<String> lines = new ArrayList<>();
+        for (InjectionEngine.LedgerEntry entry : outcome.ledger()) {
+            String described = entry.describe();
+            // 归属由引擎按目标类算（owner=HOST|MOD），来源只有我们知道：宿主的自建注入标 BUILTIN。
+            lines.add("injection " + described + (builtinSource(entry) ? " source=BUILTIN" : ""));
+        }
+        // 台账里一行都没有的注入源，比「被拒」更隐蔽：它连计划都没生成，日志里干干净净。
+        // 正因为干净，必须显式点名——「某个钩子没生效」与「某个钩子不存在」在日志里必须长得不一样。
+        for (String builtin : BUILTIN_HOOK_CLASSES) {
+            if (outcome.ledger().stream().noneMatch(entry -> builtin.equals(entry.mixinClass()))) {
+                lines.add("injection UNPLANNED mixin=" + builtin
+                        + " code=" + NO_PLAN + "（这个注入源一条计划都没生成）");
+                gaps.add(new HostRunner.Gap(NO_PLAN, "host", builtin));
+            }
+        }
+        return new Applied(
+                new TreeMap<>(outcome.transformedClasses()),
+                lines,
+                outcome.ledger(),
+                outcome.of(InjectionEngine.Status.APPLIED).size(),
+                outcome.of(InjectionEngine.Status.LOCATED).size(),
+                outcome.of(InjectionEngine.Status.REFUSED).size(),
+                gaps,
+                hookStatusOf(outcome.ledger()));
+    }
+
+    /** 这条台账行是不是宿主自有注入源写的。 */
+    private static boolean builtinSource(InjectionEngine.LedgerEntry entry) {
+        return BUILTIN_HOOK_CLASSES.contains(entry.mixinClass());
+    }
+
+    /**
+     * ② 的落地状态，直接取自台账：{@code APPLIED} 才算装上；没装上时把那一行的码原样留下，
+     * 台账里一行都没有则记 {@link HookStatus#NOT_LEDGERED}——那是「注入源没进管线」，与「目标不存在」不是同一件事。
+     */
+    private static HookStatus hookStatusOf(List<InjectionEngine.LedgerEntry> ledger) {
+        String reason = HookStatus.NOT_LEDGERED;
+        boolean seen = false;
+        for (InjectionEngine.LedgerEntry entry : ledger) {
+            if (!BOOTSTRAP_HOOK_CLASS.equals(entry.mixinClass())) {
+                continue;
+            }
+            if (entry.status() == InjectionEngine.Status.APPLIED) {
+                return new HookStatus(true, entry.code());
+            }
+            if (!seen) {
+                seen = true;
+                reason = entry.code().isEmpty() ? "BOOTSTRAP_HOOK_" + entry.status().name() : entry.code();
+            }
+        }
+        return new HookStatus(false, reason);
+    }
+
+    /** 读宿主自有注入源的字节：它必须在我们自己的类路径上，缺了是构建问题而不是模组问题。 */
+    private static byte[] builtinHookBytes(String className) throws IOException {
+        String resource = className.replace('.', '/') + ".class";
+        try (java.io.InputStream in = InjectionWiring.class.getClassLoader().getResourceAsStream(resource)) {
+            if (in == null) {
+                throw new IllegalStateException(
+                        "宿主自有注入源不在类路径上: " + resource + "（构建缺文件，不是模组的问题）");
+            }
+            return in.readAllBytes();
+        }
+    }
+}

@@ -24,13 +24,24 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class SplashReportStateTest {
 
-    private static final String REPORT_JSON = "{\"artifacts\":[{\"name\":\"jade-fabric-1.0.jar\","
-            + "\"loader\":\"FABRIC\",\"verdict\":\"FULLY_EFFECTIVE\",\"details\":[]}]}";
-
-    /** 无头环境用哪套文案由 {@link SplashText} 决定，判据就读它——不把语言写死在断言里。 */
-    private static String pending() {
-        return SplashText.forGlyphs(false).get("modsPending");
+    /**
+     * 本次启动写的报告：带 run 身份（pid + JVM 启动时刻）。
+     *
+     * <p>判「是不是本轮」只看这个身份、不看修改时间——修改时间答「新不新」，我们要的是「谁写的」。
+     */
+    private static String thisRunReportJson() {
+        long started = ProcessHandle.current().info().startInstant()
+                .map(java.time.Instant::toEpochMilli).orElse(-1L);
+        return "{\"run\":{\"pid\":" + ProcessHandle.current().pid()
+                + ",\"jvmStartedAtMillis\":" + started + "},"
+                + "\"artifacts\":[{\"name\":\"jade-fabric-1.0.jar\","
+                + "\"loader\":\"FABRIC\",\"verdict\":\"FULLY_EFFECTIVE\",\"details\":[]}]}";
     }
+
+    /** 上一次启动写的报告：run 身份属于别的进程（这里用一个不可能相等的 pid）。 */
+    private static final String REPORT_JSON = "{\"run\":{\"pid\":1,\"jvmStartedAtMillis\":1},"
+            + "\"artifacts\":[{\"name\":\"jade-fabric-1.0.jar\","
+            + "\"loader\":\"FABRIC\",\"verdict\":\"FULLY_EFFECTIVE\",\"details\":[]}]}";
 
     private static String run(Path gameDirectory, List<Path> jars, Consumer<Path> beforeBegin) {
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
@@ -54,8 +65,8 @@ class SplashReportStateTest {
         String out = run(gameDirectory, List.of(mod), ignored -> { });
 
         assertTrue(out.contains("report=none"), "盘上没有报告时必须写 none，而不是 stale: " + out);
-        assertTrue(out.contains("code=REPORT_ABSENT"), "缺报告的状态码要与「上一次留下的」分开: " + out);
-        assertTrue(out.contains(pending()), "不是本次写的，汇总要说「本次统计还没写完」(" + pending() + "): " + out);
+        assertTrue(out.contains("code=REPORT_PENDING"), "缺报告的状态码要与「上一次留下的」分开: " + out);
+        assertTrue(out.contains("本次统计还没开始写"), "盘上根本没有报告时，人话要说「还没开始写」: " + out);
     }
 
     @Test
@@ -69,7 +80,7 @@ class SplashReportStateTest {
 
         assertTrue(out.contains("report=stale"), "上一次留下的报告要给 stale: " + out);
         assertTrue(out.contains("code=REPORT_STALE"), out);
-        assertTrue(out.contains(pending()), "stale 时汇总也要说还没写完: " + out);
+        assertTrue(out.contains("本次统计还没写完"), "stale 时人话要说「还没写完（已忽略）」: " + out);
         assertFalse(out.contains("mod=jade-fabric-1.0.jar"),
                 "上一次的制品名不许贴到这一次的逐件行上: " + out);
     }
@@ -80,7 +91,7 @@ class SplashReportStateTest {
         // 先建 BootProgress（launchedAt 在构造时落定），再写报告 —— 这样它确实是「本次写的」。
         String out = run(gameDirectory, List.of(mod), directory -> {
             try {
-                Files.writeString(directory.resolve(SplashMods.REPORT_FILE), REPORT_JSON, StandardCharsets.UTF_8);
+                Files.writeString(directory.resolve(SplashMods.REPORT_FILE), thisRunReportJson(), StandardCharsets.UTF_8);
             } catch (java.io.IOException failed) {
                 throw new java.io.UncheckedIOException("写报告失败", failed);
             }
@@ -88,7 +99,7 @@ class SplashReportStateTest {
 
         assertTrue(out.contains("report=this-run"), "本次写出来的报告要认成本次: " + out);
         assertTrue(out.contains("mod=jade-fabric-1.0.jar"), "本次的报告里那一件要出现在逐件行: " + out);
-        assertFalse(out.contains(pending()), "本次已写完就不该再写「还没写完」: " + out);
+        assertFalse(out.contains("本次统计还没"), "本次已写完就不该再写「还没写完」: " + out);
         assertEquals(1, out.lines().filter(line -> line.contains("UNIMUTE_PROGRESS mods-summary=")).count(),
                 "汇总行只该有一行: " + out);
     }

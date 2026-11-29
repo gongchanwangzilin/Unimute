@@ -1,8 +1,14 @@
 package dev.unimute.host;
 
+import dev.unimute.preflight.host.JarInjectionTargetRegistry;
+import dev.unimute.convert.GapLedger;
+import dev.unimute.failure.Attribution;
+import dev.unimute.failure.CrashDiagnostic;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.failure.RefusalTally;
 import dev.unimute.failure.Refusals;
+import dev.unimute.ir.UmIr;
+import dev.unimute.preflight.host.JarInjectionTargetRegistry;
 import dev.unimute.preflight.MixinPreflight;
 import java.io.IOException;
 import java.io.PrintStream;
@@ -10,9 +16,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.Consumer;
 
 /**
  * 生产入口的可运行入口：把 {@link LoaderPipeline#loadAgainstHostJar} 的结论变成进程退出码与文本。
@@ -40,6 +48,10 @@ import java.util.TreeMap;
  * <p>反过来，<b>内容不是 zip</b> 的制品不是 IO 错误：它被读成零个条目的制品，由 {@link LoaderPipeline} 以
  * 具体码（{@code MOD_METADATA_MISSING}）拒绝，也就是判为「制品有问题」而不是「环境有问题」。
  *
+ * <p><b>运行期命名空间</b>：注入产物与模组字节码引用的是 intermediary 名，而 {@code D:/Minecraft/meta} 的原版
+ * jar 存的是混淆名。给出 {@code --mappings} 时，宿主把原版 jar 当作运行期来源，按对照表改写成 intermediary
+ * 再定义（{@link HostClassLoader#openRemapped}），顺序固定为「改写 → 注入 → 定义」。
+ *
  * <p>本类不含判定逻辑：判决只来自 {@link LoaderPipeline}，这里只做参数校验、排序与打印。
  * 插槽按插槽键升序、同键内按 (mod id, 声明位置) 升序打印，与 {@link Map#copyOf} 的迭代顺序无关。
  */
@@ -51,11 +63,25 @@ public final class LoaderMain {
     public static final int EXIT_ERROR = 3;
 
     private static final String USAGE = """
-            用法: java -cp <classpath> dev.unimute.host.LoaderMain <hostJar> <modJar>...
+            用法: java -cp <classpath> dev.unimute.host.LoaderMain [--run] [--mappings <tiny>] [--dump-unmapped [<path>]]
+                   <hostJar> [<modJar>...]
+              --run      放行后继续真的执行：装载模组类、跑入口点、落注册表、派发事件与 tick 钩子，
+                         并打印每条执行记录与「降级 N 个模组 / M 条声明未承载」的缺口行
+              --mappings official→intermediary 的 Tiny v2 映射（Fabric 的 mappings.tiny）。
+                         给了它，<hostJar> 就按「原版 jar（混淆名）」使用：装载时改写成 intermediary 再定义，
+                         并且宿主索引也建在改写后的名字上（选择器因此按 intermediary 作答）。
+                         它不提供成员级投影：成员级判定需要 mojmap 与 intermediary 两份映射，命令行目前不传
+              --dump-unmapped [<path>] 把未承载声明逐条写出（code/declaration/location/reason，制表符分隔，
+                         按 code+location 排序）；省略路径写 stdout。不改变判决与退出码
               <hostJar>  宿主 jar：注入目标类结构的来源
-              <modJar>   一个或多个待加载的模组 jar（按文件名排序后依次转换）
-            退出码: 0=通过（打印 mod id 与插槽）, 1=拒绝（逐条打印拒绝记录与分桶计数）, 2=参数错误,
-                    3=未捕获异常（环境故障，不是判决）
+              --libraries <dir>|<jar> 库来源（目录含子目录，逐层取 .jar）。给了 --version-json 时，
+                         它只当「备用查找根」，库清单以版本 json 为准
+              --version-json <path> 1.20.1 版本 json：库清单从它的 libraries 解析，完全不去读共享清单文件
+                         libraries-1.20.1.txt（那份文件被多方并发重写过，读它等于拿过期索引当基准）
+              <modJar>   零个或多个待加载的模组 jar（按文件名排序后依次转换）。只给宿主 jar 是合法调用：
+                         内置注入源与模组无关，日志会写「本次没有任何模组」
+            退出码: 0=通过（打印 mod id 与插槽，--run 时再打印执行记录）, 1=拒绝（逐条打印拒绝记录与分桶计数）,
+                    2=参数错误, 3=未捕获异常（环境故障，不是判决）
             """;
 
     private LoaderMain() {}
@@ -75,8 +101,20 @@ public final class LoaderMain {
     static int execute(String[] args, PrintStream out, PrintStream err) {
         try {
             return run(args, out, err);
+        } catch (HostClassLoader.UnusableJarException unusable) {
+            return refuseUnusableJar(unusable, out);
+        } catch (dev.unimute.preflight.host.HostClassIndex.ConflictingClassException conflict) {
+            // 宿主↔库、或两份不同代字节的库撞同一个类：不许就近取舍，带码拒绝并写出两个来源。
+            return refuseClassConflict(conflict, out);
+        } catch (WrittenBytecodeVerification.WrittenBytecodeInvalid invalid) {
+            // 写回校验拒绝：坏字节是我们自己写出来的，这是判定，不是崩溃——走拒绝档并带码。
+            return refuseWrittenBytecode(invalid, out);
         } catch (IOException | RuntimeException failure) {
-            return refuseUncaught(failure, err);
+            return refuseUncaught(failure, artifactNamesOf(args), err);
+        } catch (LinkageError failure) {
+            // 定义类失败（缺 Code 属性、版本过高、名字重复）是装配层的崩溃，不是判决：
+            // 让它带着 JVM 默认的 1 退出会被脚本读成「模组被拒绝」，因此折成本档。
+            return refuseUncaught(failure, artifactNamesOf(args), err);
         }
     }
 
@@ -84,10 +122,37 @@ public final class LoaderMain {
      * 未捕获异常的唯一出口：stderr 写诊断，返回 {@value #EXIT_ERROR}。类名在这里出现是对的——这是崩溃诊断，
      * 不是拒绝理由（拒绝理由不含异常类名，见 {@code dev.unimute.failure.LoadRefusal}）。
      */
-    private static int refuseUncaught(Exception failure, PrintStream err) {
-        err.println("ERROR 加载器因未捕获的异常终止（退出码 " + EXIT_ERROR + "，不是三档判决之一）: "
-                + failure.getClass().getName() + ": " + failure.getMessage());
+    private static int refuseUncaught(Throwable failure, List<String> artifacts, PrintStream err) {
+        // 一行里必须同时有：哪件制品、崩在我们哪几帧、归谁。只给异常类名等于没给诊断——
+        // 上一次真实 Forge 制品就是这么只剩一个 EXIT=3 的。
+        CrashDiagnostic diagnostic = CrashDiagnostic.of(failure, artifacts);
+        err.println(diagnostic.stack().replace(System.lineSeparator(), " <- ")
+                + " （退出码 " + EXIT_ERROR + "，不是三档判决之一）");
         return EXIT_ERROR;
+    }
+
+    /**
+     * 从命令行里挑出制品名（跳过选项与选项的取值）：崩溃诊断要说清是哪一件触发的。
+     *
+     * <p>不解析成路径也不要求存在——崩溃时连参数都可能没读完，这里只做「能说是谁」。
+     */
+    private static List<String> artifactNamesOf(String[] args) {
+        List<String> names = new java.util.ArrayList<>();
+        boolean skipNext = false;
+        for (String arg : args) {
+            if (skipNext) {
+                skipNext = false;
+                continue;
+            }
+            if (arg.startsWith("--")) {
+                skipNext = arg.equals("--dump-unmapped") || arg.equals("--trace") || arg.equals("--dump-tally");
+                continue;
+            }
+            if (arg.endsWith(".jar")) {
+                names.add(new java.io.File(arg).getName());
+            }
+        }
+        return names;
     }
 
     /**
@@ -100,19 +165,128 @@ public final class LoaderMain {
     }
 
     static int run(String[] args, PrintStream out, PrintStream err) throws IOException {
+        boolean execute = false;
+        Path mappings = null;
+        Path mojmap = null;
         List<Path> paths = new ArrayList<>();
+        List<Path> libraryPaths = new ArrayList<>();
+        Path versionJson = null;
+        Path dumpUnmapped = null;
+        boolean dumpPending = false;
+        boolean strict = false;
+        boolean mappingsPending = false;
+        boolean mojmapPending = false;
+        boolean librariesPending = false;
+        boolean versionPending = false;
         for (String argument : args) {
+            if (mappingsPending) {
+                mappings = Path.of(argument);
+                mappingsPending = false;
+                continue;
+            }
+            if (mojmapPending) {
+                mojmap = Path.of(argument);
+                mojmapPending = false;
+                continue;
+            }
+            if (librariesPending) {
+                libraryPaths.add(Path.of(argument));
+                librariesPending = false;
+                continue;
+            }
+            if (versionPending) {
+                versionJson = Path.of(argument);
+                versionPending = false;
+                continue;
+            }
+            if (dumpPending) {
+                dumpUnmapped = Path.of(argument);
+                dumpPending = false;
+                continue;
+            }
+            if (STRICT_FLAG.equals(argument)) {
+                strict = true;
+                continue;
+            }
+            if (DUMP_UNMAPPED_FLAG.equals(argument)) {
+                if (dumpUnmapped != null || dumpPending) {
+                    return usage(err, "重复指定了 " + DUMP_UNMAPPED_FLAG + "：它只需要出现一次");
+                }
+                dumpPending = true;
+                continue;
+            }
+            if (LIBRARIES_FLAG.equals(argument)) {
+                librariesPending = true;
+                continue;
+            }
+            if (VERSION_FLAG.equals(argument)) {
+                versionPending = true;
+                continue;
+            }
+            if (MAPPINGS_FLAG.equals(argument)) {
+                if (mappings != null || mappingsPending) {
+                    return usage(err, "重复指定了 " + MAPPINGS_FLAG + "：它只需要出现一次");
+                }
+                mappingsPending = true;
+                continue;
+            }
+            if (MOJMAP_FLAG.equals(argument)) {
+                if (mojmap != null || mojmapPending) {
+                    return usage(err, "重复指定了 " + MOJMAP_FLAG + "：它只需要出现一次");
+                }
+                mojmapPending = true;
+                continue;
+            }
+            if (EXECUTE_FLAG.equals(argument)) {
+                if (execute) {
+                    return usage(err, "重复指定了 " + EXECUTE_FLAG + "：它只需要出现一次");
+                }
+                execute = true;
+                continue;
+            }
             paths.add(Path.of(argument));
         }
-        if (paths.size() < 2) {
-            return usage(err, paths.isEmpty()
-                    ? "缺少宿主 jar 与模组 jar：本入口至少需要 <hostJar> <modJar>"
-                    : "只给了宿主 jar " + paths.get(0) + "，没有待加载的模组 jar");
+        if (mappingsPending) {
+            return usage(err, MAPPINGS_FLAG + " 缺少映射文件路径");
+        }
+        if (mojmapPending) {
+            return usage(err, MOJMAP_FLAG + " 缺少官方（mojmap）映射文件路径");
+        }
+        // 索引要换成 mojmap 命名、成员级投影要 intermediary 表：缺任何一份都不许退回「只换类名」，
+        // 那种半套映射给出的是一份看起来正常、实际答不上成员名的索引。
+        if (mojmap != null && mappings == null) {
+            return usage(err, MOJMAP_FLAG + " 必须与 " + MAPPINGS_FLAG
+                    + " 同时给：mojmap 换类名、intermediary 供成员级投影，缺一份就只剩半套映射");
+        }
+        if (librariesPending) {
+            return usage(err, LIBRARIES_FLAG + " 缺少库文件或目录路径");
+        }
+        if (versionPending) {
+            return usage(err, VERSION_FLAG + " 缺少版本 json 路径");
+        }
+        if (dumpPending) {
+            // 省略路径是合法用法：清单写 stdout。
+            dumpPending = false;
+            dumpUnmapped = Path.of("-");
+        }
+        if (versionJson != null && !Files.isRegularFile(versionJson)) {
+            return usage(err, "版本 json 不存在或不是普通文件: " + versionJson);
+        }
+        if (mappings != null && !Files.isRegularFile(mappings)) {
+            return usage(err, "映射文件不存在或不是普通文件: " + mappings);
+        }
+        if (mojmap != null && !Files.isRegularFile(mojmap)) {
+            return usage(err, "mojmap 映射文件不存在或不是普通文件: " + mojmap);
+        }
+        if (paths.isEmpty()) {
+            return usage(err, "缺少宿主 jar：本入口需要 <hostJar> [<modJar>...]，模组可以为零个");
         }
         Path hostJar = paths.get(0);
         if (!Files.isRegularFile(hostJar)) {
             return usage(err, "宿主 jar 不存在或不是普通文件: " + hostJar);
         }
+        // 先验一次可读性：不给 --run 时我们只建索引、不读字节，坏 jar 会让索引为空而判决还是 PASS。
+        HostClassLoader.verifyReadable(hostJar);
         List<Path> modJars = new ArrayList<>();
         for (Path modJar : paths.subList(1, paths.size())) {
             if (!Files.isRegularFile(modJar)) {
@@ -120,35 +294,328 @@ public final class LoaderMain {
             }
             modJars.add(modJar);
         }
-
-        return switch (LoaderPipeline.loadAgainstHostJar(modJars, hostJar)) {
+        // 零模组是合法调用，不是参数错误：内置注入源（标题界面身份、Mods 按钮）与模组无关，
+        // 「只给宿主 jar」正是我们自己的加载器拉起原版的最小形态。判据只要求宿主 jar 在场。
+        if (modJars.isEmpty()) {
+            out.println("mods 0 本次没有任何模组：只加载宿主类与内置注入源");
+        }
+        // 索引必须按「注入层真正收到的宿主类」建：给了 --mappings 时那是改写后的 intermediary 字节，
+        // 没给时才是原版原名。两边命名空间错位会让选择器查不到类，而报出来的却是「这个类不存在」——
+        // 那是一条会把结论说反的假缺口。
+        JarInjectionTargetRegistry index;
+        if (mojmap != null) {
+            // 真客户端 jar + mojmap 命名索引 + intermediary 成员投影：这是投影接线的那条路。
+            // 它替代「把宿主类改写成 intermediary 再索引」——后者只有一个命名空间，成员级判定答不上来。
+            index = mojmapIndex(hostJar, mappings, mojmap, resolveLibraries(versionJson, libraryPaths, out, false), out);
+        } else if (mappings == null) {
+            index = JarInjectionTargetRegistry.fromHostJar(hostJar);
+        } else {
+            index = intermediaryIndex(hostJar, mappings,
+                    resolveLibraries(versionJson, libraryPaths, out, false), out::println);
+        }
+        LoaderPipeline pipeline = new LoaderPipeline();
+        LoaderPipeline.Verdict verdict = pipeline.load(modJars, index);
+        // 逐件判决先行：组模式下每件制品都要有一行，被拒的那件只记它自己。
+        // 此前聚合处遇到第一件拒绝就整批结束，45 件语料那次只有 1 件有判决行、44 件连转换都没做——
+        // 没有逐件判决就没有通过率。
+        for (LoaderPipeline.ArtifactOutcome outcome : pipeline.artifactOutcomes()) {
+            if (outcome.refused()) {
+                for (LoadRefusal refusal : outcome.refusals()) {
+                    out.println("REFUSED " + outcome.artifact() + " code=" + refusal.code()
+                            + " detail=" + refusal.detail());
+                }
+            } else {
+                out.println("PASS " + outcome.artifact() + " mods=" + String.join(",", outcome.modIds()));
+            }
+        }
+        for (String debt : pipeline.unmappedDebts()) {
+            out.println("DEBT " + debt);
+        }
+        // 逐件一行：缺口必须能分到件上，否则「缺口件不进分子」这条口径在整组的 stdout 上执行不了
+        // （此前只有 tally 里的总数 11，谁带着那 11 条要再猜一次）。
+        for (LoaderPipeline.ArtifactOutcome outcome : pipeline.artifactOutcomes()) {
+            out.println("artifact mod=" + (outcome.modIds().isEmpty() ? "-" : String.join(",", outcome.modIds()))
+                    + " gaps=" + outcome.debts().size()
+                    + " refused=" + outcome.refusals().size()
+                    + " file=" + outcome.artifact());
+        }
+        if (strict && !pipeline.unmappedDebts().isEmpty()) {
+            // 严格模式是我们自己验收时「有债就停」的开关，不是默认行为：默认带着缺口继续加载、逐条打印，
+            // 玩家自己决定要不要冒险，但知情权不能省。
+            out.println("REFUSED strict: " + pipeline.unmappedDebts().size() + " 条能力缺口（--strict）");
+            return EXIT_REFUSED;
+        }
+        int dumpResult = dumpUnmapped(verdict, dumpUnmapped, out, err);
+        if (dumpResult != EXIT_PLANNED) {
+            return dumpResult;
+        }
+        return switch (verdict) {
             case LoaderPipeline.Verdict.Planned planned -> {
-                LoadTrace trace = traceOf(RuntimeKernel.run(modJars, hostJar, TRACE_TICKS));
-                List<String> traceProblems = TraceValidator.problems(trace);
-                if (!traceProblems.isEmpty()) {
-                    LoadRefusal refusal = Refusals.capabilityGap(
-                            "loader-main",
-                            "放行前必须给出自洽的 trace：trace 不自洽说明装配层已经出错",
-                            "CLS-025",
-                            "TRACE_INVALID",
-                            planned.modIds().toString(),
-                            "trace 校验未通过，拒绝放行: " + String.join(" | ", traceProblems));
+                // 内核必须复用这份索引（按注入层真正收到的宿主类建），不许自己再建一份——
+                // 两份索引分叉过一次，方向是把正常模组判死。
+                RuntimeKernel.Outcome kernel = RuntimeKernel.run(modJars, index, TRACE_TICKS);
+                if (kernel instanceof RuntimeKernel.Outcome.Refused refusedByKernel) {
+                    // 内核自己已经判了拒绝时，trace 的 inputs 当然为空——那是拒绝的结果，不是原因。
+                    // 在这里拿空 inputs 去套「放行前 trace 必须自洽」的闸门，会把内核的真码换成 TRACE_INVALID，
+                    // 玩家看到一个说不出所以然的码，而真正的理由被盖掉了。
                     out.println("REFUSED");
-                    out.println("refusal " + refusal);
-                    out.println("tally CAPABILITY_GAP=1 LOADER_DEFECT=0 MOD_DEFECT=0 MOD_CONFLICT=0 total=1");
+                    for (LoadRefusal refusal : refusedByKernel.refusals()) {
+                        out.println("refusal " + refusal);
+                    }
+                    RefusalTally tally = RefusalTally.of(refusedByKernel.refusals());
+                    Map<RefusalTally.Bucket, Integer> byBucket = tally.byBucket();
+                    out.println("tally CAPABILITY_GAP=" + byBucket.get(RefusalTally.Bucket.CAPABILITY_GAP)
+                            + " LOADER_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_DEFECT)
+                            + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
+                            + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
+                            + " total=" + tally.total());
                     yield EXIT_REFUSED;
                 }
+                LoadTrace trace = traceOf(kernel);
+                // 零模组启动也是放行：那时「inputs 不能为空」是空判据（空 inputs 正是事实），其余判据照旧。
+                // 放行前的 trace 自检不过，说明**我们装配出来的 trace 自己不成立**——那是我们的 bug，
+                // 不是模组的事。此前它经 capabilityGap 出去、动作是拒绝放行，于是正常制品（appleskin）
+                // 被一个「我们自己记错了」的结论判死，玩家看到一条指着模组的拒绝。
+                // 改走 EXIT_ERROR(3) + INTERNAL_DEFECT：退出码与判决行两个维度都把它与「模组被拒」分开。
+                requireSelfConsistentTrace(
+                        TraceValidator.problems(trace, !planned.modIds().isEmpty()));
                 printPlanned(planned, out);
+                for (String note : pipeline.formatNotes()) {
+                    out.println("format " + note);
+                }
                 RefusalTally tally = RefusalTally.of(List.of(), planned.plan().skipped());
                 out.println("skipped=" + tally.skipped());
                 out.println("traceFingerprint: " + trace.fingerprint());
+                if (execute) {
+                    yield runHost(planned.mods(), modJars, hostJar, mappings, libraryPaths, versionJson, strict,
+                            planned.classSet(), out);
+                }
                 yield EXIT_PLANNED;
             }
             case LoaderPipeline.Verdict.Refused refused -> {
                 printRefused(refused, out);
                 yield EXIT_REFUSED;
             }
+            case LoaderPipeline.Verdict.PartiallyRefused partial -> {
+                // 首行判决仍只有两个值：有任意制品被拒 → REFUSED。逐件明细行已经在本方法前面逐条打过，
+                // 真相在那里；组级的「部分放行」不进通过率，通过率永远按制品算。
+                printRefused(partial.refusals(), partial.modIds(), out);
+                yield EXIT_REFUSED;
+            }
         };
+    }
+
+    /**
+     * 放行前的 trace 自检：不自洽就抛，走 {@code EXIT_ERROR}(3) + {@code INTERNAL_DEFECT}。
+     *
+     * <p>为什么是崩溃而不是拒绝：这道检查问的是**我们自己生成的 trace 是否成立**（inputs 是否为空、
+     * 记账有没有记重），它与任何模组的声明无关。用一个拒绝码把它送进制品判决，等于用我们的 bug
+     * 把正常模组判死——而「带码拒绝」与「加载器崩了」在退出码上必须分得开，正是三项同看那条判据的理由。
+     *
+     * <p>包内可见是为了让用例能直接喂一份自相矛盾的 trace，断言这里抛而不返回拒绝记录。
+     */
+    static void requireSelfConsistentTrace(List<String> problems) {
+        if (problems.isEmpty()) {
+            return;
+        }
+        throw new IllegalStateException(CrashDiagnostic.CODE
+                + " 放行前 trace 不自洽（这是我们自己的装配 bug，不是模组被拒）："
+                + String.join(" | ", problems));
+    }
+
+    /**
+     * 「本次加载我们放弃了什么」：逐行、不聚合、不省略，哪怕几十行。
+     *
+     * <p>玩家看的是「我少了什么功能」，不是「我们统计到了什么」，所以每条都写成「哪个模组的什么没生效 + 为什么」，
+     * 码放括号里。三类分开写：我们没做到（我方债）、别的制品或运行时提供（不适用）、不是缺口（无需处理）。
+     *
+     * <p>这一节的存在本身就是口径：**「静默少做」不合法**。做了、带码拒绝、做了一部分并说明，只有这三种结局。
+     */
+    private static void printGaveUp(
+            HostRunner.Report report,
+            InjectionWiring.Applied injection,
+            List<UmIr.Mod> mods,
+            PrintStream out) {
+        List<String> debt = new ArrayList<>();
+        List<String> notApplicable = new ArrayList<>();
+        for (HostRunner.Gap gap : report.gaps()) {
+            debt.add("模组 " + gap.modId() + " 的 " + gap.declaration() + " 没有生效（" + gap.code() + "）");
+        }
+        for (HostRunner.Gap gap : injection.gaps()) {
+            notApplicable.add("模组 " + gap.modId() + " 的注入目标 " + gap.declaration()
+                    + " 不在宿主里，跳过（" + gap.code() + "）");
+        }
+        if (!report.subscribed().isEmpty()) {
+            debt.add("本次加载的 " + report.subscribed().size() + " 条事件订阅一条也收不到回调："
+                    + "宿主还没有事件派发点，订阅只是被记下来了（"
+                    + dev.unimute.failure.CapabilityGapCodes.Code.EVENT_UNMAPPED.code() + "）");
+        }
+        out.println("=== 本次加载我们放弃了什么（共 " + (debt.size() + notApplicable.size()) + " 条）===");
+        for (String line : debt) {
+            out.println("DEBT " + line);
+        }
+        for (String line : notApplicable) {
+            out.println("N/A " + line);
+        }
+        if (debt.isEmpty() && notApplicable.isEmpty()) {
+            out.println("没有放弃任何东西：所有声明的注入、注册与订阅都落到了实处");
+        }
+        out.println("=== 摘要结束 ===");
+    }
+
+    /**
+     * 未承载声明的完整清单：拒绝行里「完整清单见 --dump-unmapped 输出」那句话的落点。
+     *
+     * <p>四列口径（与拒绝行同一坐标系，逐字符一致才有审计价值）：
+     * <ul>
+     *   <li>{@code code}：拒绝码（条款已在 contracts 里唯一映射到码，因此不再重复写条款号）；</li>
+     *   <li>{@code declaration}：声明原文（未映射声明取 {@code declaration()}，拒绝记录取主体）；</li>
+     *   <li>{@code location}：<b>声明位置指针</b>（{@code a.json#/x}、制品内条目名那种），
+     *       没有指针时留空串——空=没有，占位符=假装有；</li>
+     *   <li>{@code reason}：理由全文。</li>
+     * </ul>
+     * 排序键固定为 (code, location)，与制品输入顺序无关。不改变判决与退出码。
+     *
+     * @return 写出成功返回 {@value #EXIT_PLANNED}；写不出来返回 {@value #EXIT_ERROR}（IO 故障不是判决）
+     */
+    private static int dumpUnmapped(
+            LoaderPipeline.Verdict verdict, Path target, PrintStream out, PrintStream err) throws IOException {
+        if (target == null) {
+            return EXIT_PLANNED;
+        }
+        List<String[]> rows = new ArrayList<>();
+        String artifact = "-";
+        java.util.TreeSet<String> clauses = new java.util.TreeSet<>();
+        if (verdict instanceof LoaderPipeline.Verdict.Refused refused) {
+            for (LoadRefusal refusal : refused.refusals()) {
+                clauses.add(refusal.clause());
+                if (artifact.equals("-")) {
+                    artifact = refusal.subject();
+                }
+                List<String> locations = refusal.attribution() instanceof Attribution.SingleModArtifact single
+                        ? single.locationsInModArtifact()
+                        : List.of();
+                String reason = refusal.detail().replace('\n', ' ');
+                if (locations.isEmpty()) {
+                    rows.add(new String[] {refusal.code(), refusal.subject(), "", reason});
+                    continue;
+                }
+                for (String location : locations) {
+                    // 与主体同名的不算「制品内位置」：它是制品名，不是指针。指针缺失就是空串。
+                    String pointer = location.equals(refusal.subject()) ? "" : location;
+                    rows.add(new String[] {refusal.code(), refusal.subject(), pointer, reason});
+                }
+            }
+        }
+        if (verdict instanceof LoaderPipeline.Verdict.Planned planned) {
+            for (UmIr.Mod mod : planned.mods()) {
+                if (artifact.equals("-")) {
+                    artifact = mod.artifact().fileName();
+                }
+                for (UmIr.UnmappedDeclaration declaration : mod.unmappedDeclarations()) {
+                    rows.add(new String[] {
+                        "UNMAPPED_DECLARATIONS",
+                        declaration.declaration(),
+                        declaration.pointer(),
+                        declaration.reason().replace('\n', ' ')
+                    });
+                }
+            }
+        }
+        rows.sort(java.util.Comparator.comparing((String[] row) -> row[0])
+                .thenComparing(row -> row[2])
+                .thenComparing(row -> row[1]));
+        StringBuilder body = new StringBuilder();
+        char tab = (char) 9;
+        char newline = (char) 10;
+        for (String[] row : rows) {
+            body.append(row[0]).append(tab).append(row[1]).append(tab).append(row[2]).append(tab);
+            body.append(row[3]).append(newline);
+        }
+        String header = "dump-unmapped entries=" + rows.size() + " artifact=" + artifact
+                + (clauses.isEmpty() ? "" : " clauses=" + String.join(",", clauses));
+        if ("-".equals(target.toString())) {
+            out.print(body);
+            out.println(header + " (stdout)");
+            return EXIT_PLANNED;
+        }
+        // 写不出来就是环境故障，不在这里折成判决：抛给 execute，由它统一走 EXIT_ERROR。
+        Files.writeString(target, body.toString());
+        out.println(header + " path=" + target);
+        return EXIT_PLANNED;
+    }
+
+    /**
+     * 写回校验拒绝：{@code WRITTEN_BYTECODE_INVALID} + 类#方法 + 第一处失败的行，走拒绝档（{@value #EXIT_REFUSED}）。
+     *
+     * <p>不折成 {@value #EXIT_ERROR}：字节坏了是判定结论（我们写坏了），不是环境故障；折成崩溃会让脚本把它
+     * 读成「加载器出了问题但不知道哪一类」，而这条码本来就该出现在拒绝报表里。
+     */
+    private static int refuseWrittenBytecode(
+            WrittenBytecodeVerification.WrittenBytecodeInvalid invalid, PrintStream out) {
+        LoadRefusal refusal = Refusals.refuse(new dev.unimute.failure.FailureClassifier.Draft(
+                invalid.code(),
+                invalid.subject(),
+                "CLS-022",
+                invalid.detail(),
+                new Attribution.LoaderInternal(
+                        "host-class-loader", "写回宿主类之前，字节必须通过数据流校验", true)));
+        out.println("REFUSED");
+        out.println("refusal " + refusal);
+        RefusalTally tally = RefusalTally.of(List.of(refusal));
+        Map<RefusalTally.Bucket, Integer> byBucket = tally.byBucket();
+        out.println("tally CAPABILITY_GAP=" + byBucket.get(RefusalTally.Bucket.CAPABILITY_GAP)
+                + " LOADER_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_DEFECT)
+                + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
+                + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
+                + " total=" + tally.total());
+        return EXIT_REFUSED;
+    }
+
+    private static int refuseUnusableJar(HostClassLoader.UnusableJarException unusable, PrintStream out) {
+        Path jar = unusable.jar();
+        LoadRefusal refusal = Refusals.refuse(new dev.unimute.failure.FailureClassifier.Draft(
+                HostClassLoader.UnusableJarException.CODE,
+                jar == null ? "library-jar" : jar.getFileName().toString(),
+                "CLS-022",
+                unusable.reason(),
+                new Attribution.LoaderInternal("host-class-loader", "输入 jar 必须是可读的 zip 容器", true)));
+        out.println("REFUSED");
+        out.println("refusal " + refusal);
+        RefusalTally tally = RefusalTally.of(List.of(refusal));
+        Map<RefusalTally.Bucket, Integer> byBucket = tally.byBucket();
+        out.println("tally CAPABILITY_GAP=" + byBucket.get(RefusalTally.Bucket.CAPABILITY_GAP)
+                + " LOADER_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_DEFECT)
+                + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
+                + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
+                + " total=" + tally.total());
+        return EXIT_REFUSED;
+    }
+
+    /**
+     * 索引里同名类来自两份不同代字节：带码拒绝，不做就近取舍。
+     *
+     * <p>为什么不是崩溃：这是输入（库 jar 集合）的形态，不是我们不变量被破坏，所以走
+     * {@value #HOST_CLASS_CONFLICT} + 两个来源，而不是 {@code INTERNAL_DEFECT} 的首三帧。
+     */
+    private static int refuseClassConflict(
+            dev.unimute.preflight.host.HostClassIndex.ConflictingClassException conflict, PrintStream out) {
+        LoadRefusal refusal = Refusals.refuse(new dev.unimute.failure.FailureClassifier.Draft(
+                HOST_CLASS_CONFLICT,
+                "host-index",
+                "CLS-022",
+                conflict.getMessage(),
+                new Attribution.LoaderInternal("host-index", "同名类必须来自同一代字节", true)));
+        out.println("REFUSED");
+        out.println("refusal " + refusal);
+        RefusalTally tally = RefusalTally.of(List.of(refusal));
+        Map<RefusalTally.Bucket, Integer> byBucket = tally.byBucket();
+        out.println("tally CAPABILITY_GAP=" + byBucket.get(RefusalTally.Bucket.CAPABILITY_GAP)
+                + " LOADER_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_DEFECT)
+                + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
+                + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
+                + " total=" + tally.total());
+        return EXIT_REFUSED;
     }
 
     private static int usage(PrintStream err, String problem) {
@@ -159,6 +626,534 @@ public final class LoaderMain {
 
     /** 生产入口跑的 tick 次数：固定值保证同一输入产出的 trace 逐字节相同。 */
     static final int TRACE_TICKS = 2;
+
+    /** 显式开启真执行的开关：默认路径的判决输出与退出码保持逐字节不变。 */
+    static final String EXECUTE_FLAG = "--run";
+
+    /** 原版 jar 作运行期宿主时的映射来源：official → intermediary（Fabric Tiny v2）。 */
+    static final String MAPPINGS_FLAG = "--mappings";
+
+    /** 第三方库（{@code libraries/} 下非 MC 的 jar）或它们的目录，可重复。 */
+    static final String LIBRARIES_FLAG = "--libraries";
+
+    /** 官方（mojmap）映射文件：给了它，宿主索引换成 mojmap 命名，intermediary 由成员级投影翻译。 */
+    static final String MOJMAP_FLAG = "--mojmap";
+
+    /** 索引里同名类来自两份不同代字节：带码拒绝，不就近取舍。 */
+    static final String HOST_CLASS_CONFLICT = "HOST_CLASS_CONFLICT";
+
+    /**
+     * 未承载声明的完整清单出口：{@code --dump-unmapped <path>}，省略路径则写 stdout。
+     *
+     * <p>拒绝行只印预算内的条目并指向这里，因此这个入口必须能复跑：每行
+     * {@code code<TAB>declaration<TAB>location<TAB>reason}，按 {@code (code, location)} 排序。
+     * 它<b>不改变任何判决与退出码</b>，只多一条输出通道。
+     */
+    static final String DUMP_UNMAPPED_FLAG = "--dump-unmapped";
+
+    /**
+     * 严格模式：默认宽松+响亮（能做多少做多少，每条都说出来），{@code --strict} 下任何「我方债」直接拒绝并停止。
+     *
+     * <p>玩家自己决定要不要冒险，但知情权不能省——所以默认永不静默，严格模式只是把「说出来」升级成「停下来」。
+     */
+    static final String STRICT_FLAG = "--strict";
+
+    /**
+     * 版本 json：按它列出的 maven 坐标挑库，而不是把 {@code libraries/} 整棵树扫进来。
+     *
+     * <p>整棵树里同一个库有多个版本（实测 authlib 有 4 个），随便挑一个就是
+     * {@code NoSuchMethodError}——那不是我们的映射错了，是依赖版本选错了。
+     */
+    static final String VERSION_FLAG = "--version-json";
+
+    /** 加载器自身的库一律不进运行期父层：它们是输入格式的参考数据，不是运行时主导。 */
+    private static final List<String> REFUSED_LIBRARY_PREFIXES =
+            List.of("net.minecraftforge:", "cpw.mods:", "net.fabricmc:", "org.spongepowered:mixin:", "com.mojang:forge");
+
+    /** 加载器自身的版本：模组列表第一行显示它，与 {@link ModList#LOADER_ID} 一起构成「加载器也是一个模组」。 */
+    static final String LOADER_VERSION = "0.1.0";
+
+    /** 目标游戏版本：品牌串与模组列表都用它，不在两处各写一遍。 */
+    static final String GAME_VERSION = "1.20.1";
+
+    /**
+     * 每个模组的适配层声明：**从制品的注册点扫描结果构造**，不是空表。
+     *
+     * <p>为什么只带扫描面、不带源码级调用列表：类文件里的注册标识符多数是运行期算出来的，静态扫描写成
+     * 「identifier 已知」就是编造（见 {@link RegistrySiteScanner} 的类注释）。扫描结果回答的是
+     * 「这个制品里有几个注册站点、我们认出几个」，启动摘要的四项行与逐条缺口都由它派生。
+     *
+     * @throws IllegalStateException UMIR 声明的制品没有对应 jar（装配与执行两侧的输入对不上，不静默跳过）
+     */
+    private static Map<String, HostRunner.ModDeclarations> declarations(
+            List<UmIr.Mod> mods, Map<String, Path> jarsByFileName) throws IOException {
+        // 装配只有一份（HostRunner.declarationsOf）：游戏内路径读的也是它，两处各写一遍就会出现
+        // 「摘要行说 matched=3、绑定那边只看见 2」而谁都没错的情形。
+        return HostRunner.declarationsOf(mods, jarsByFileName);
+    }
+
+    /**
+     * 放行之后真的跑一遍：装载模组类 → 入口点 → 注册/事件/钩子，并把没承载的声明逐条打出来。
+     *
+     * <p>失败与「通过了但降级」在这里分开：前者返回 {@value #EXIT_REFUSED} 并逐条打印拒绝记录，
+     * 后者返回 0 但打出 {@code degraded} 摘要与每条 {@code GAP} 行——放开整件拒绝之后，
+     * 可见性就是唯一的兜底。
+     */
+    private static int runHost(
+            List<UmIr.Mod> mods,
+            List<Path> modJars,
+            Path hostJar,
+            Path mappings,
+            List<Path> libraryPaths,
+            Path versionJson,
+            boolean strict,
+            dev.unimute.host.LoadClassSet classes,
+            PrintStream out)
+            throws IOException {
+        Map<String, Path> jarsByFileName = new LinkedHashMap<>();
+        for (Path modJar : modJars) {
+            jarsByFileName.put(modJar.getFileName().toString(), modJar);
+        }
+        // 宿主类只由我们的加载器定义（父加载器是平台加载器）：注入层返回的变换后字节由此上场。
+        IntermediaryNames names = mappings == null ? null : IntermediaryNames.load(mappings, hostJar);
+        RemappedGameClasses game = names == null
+                ? null
+                : RemappedGameClasses.prepare(HostClassLoader.readClasses(hostJar), names);
+        // 门面第一行：窗口标题与左下角身份都读这一行，绝不回落到 forge/fabric 字样。
+        out.println("brand " + ClientBrand.brand(GAME_VERSION));
+        out.println(names == null
+                ? "host-namespace jar-native"
+                : "host-namespace official->intermediary mapped=" + names.classCount());
+        // 库来源只有一条判据：给了 --version-json 就以它为准，共享清单文件 libraries-1.20.1.txt
+        // 完全不碰（那份文件被多方并发重写过、一度被写坏成自引用，读它等于拿过期数据当基准）。
+        List<Path> libraries;
+        if (versionJson == null) {
+            libraries = libraryJars(libraryPaths);
+        } else {
+            libraries = versionLibraries(versionJson, libraryPaths, out, true);
+            if (libraries.isEmpty()) {
+                // 0 条库会让帧计算与继承链全线退化，症状却是「模组的目标类不存在」——那条假缺口会把结论说反。
+                // 所以这里必须响亮地喊，不许安静地继续。
+                out.println("WARN 版本 json 没有解析出任何库（" + versionJson.getFileName()
+                        + "）：帧解析与继承链会因此退化，模组目标可能被误判为不存在；"
+                        + "请核对 --libraries 是否指向该版本的 libraries 目录");
+            }
+            out.println("library-source version-json=" + versionJson.getFileName() + " resolved=" + libraries.size());
+        }
+        out.println("host-libraries " + libraries.size());
+        if (versionJson == null) {
+            // 库清单只解析一次、只写一次：L3 的索引构建读同一个文件，两处不各解析一遍版本 json。
+            // 形态按 L3 的约定：UTF-8，一行一个 jar 的绝对路径，空行与 # 开头的行忽略。
+            Path libraryList = Path.of(System.getProperty("user.home"), ".capy", "work", "host-jar", LIBRARY_LIST_FILE);
+            Files.createDirectories(libraryList.getParent());
+            writeLibraryList(libraryList, libraries);
+            // natives / classifiers 不进清单：natives 不是 class 容器，进了索引只会让 classCount 失真。
+            // 本方法的来源只取 downloads.artifact，因此剔除数是 0 而不是「没算过」。
+            out.println("library-list " + libraryList + " parsed=" + libraries.size()
+                    + " listed=" + libraries.size() + " natives-excluded=0");
+        } else {
+            out.println("library-list skipped reason=" + VERSION_FLAG + " 独占库来源：不读也不写 " + LIBRARY_LIST_FILE);
+        }
+        // 顺序固定：先把原版字节改写成 intermediary，再喂注入层，最后定义。注入的目标名就是前者。
+        // 宿主类一律备齐：即使一个模组都没声明 mixin 也要，因为宿主自有的注入源（标题界面身份与 Mods 按钮）
+        // 每次启动都存在。曾经这里在没有模组 mixin 时直接给空表——那会让自建注入源永远 TARGET_CLASS_ABSENT，
+        // 表现为「注入链没接上」，实际是我们自己把宿主类集合清空了。
+        Map<String, byte[]> hostClasses = game == null ? HostClassLoader.readClasses(hostJar) : game.allBytes();
+        // 注入用的类表 = 宿主字节 + libraries 的字节：帧计算要解析父链，而 netty、brigadier、
+        // com.mojang.serialization 这些父类只在 libraries 里，不在客户端 jar 里。少了它们，
+        // 注入会以 FRAME_HIERARCHY_UNRESOLVED 收场——那是我们的类表不全，不是模组的错。
+        Map<String, byte[]> classTable = new LinkedHashMap<>(hostClasses);
+        for (Path library : libraries) {
+            for (Map.Entry<String, byte[]> entry : HostClassLoader.readClasses(library).entrySet()) {
+                classTable.putIfAbsent(entry.getKey(), entry.getValue());
+            }
+        }
+        HostClassLoader.reportNamespaceOwnership(out::println);
+        out.println("injection-class-table " + classTable.size() + " (host=" + hostClasses.size()
+                + " libraries=" + libraries.size() + ")");
+        InjectionWiring.Applied injection = InjectionWiring.apply(mods, jarsByFileName, classTable);
+        out.println(injection.summary());
+        for (String line : injection.ledgerLines()) {
+            out.println(line);
+        }
+        for (HostRunner.Gap gap : injection.gaps()) {
+            out.println(gap.line());
+        }
+        HostRunner.Outcome outcome;
+        ForgeBusBridge.reset();
+        try (HostClassLoader hostLoader = names == null
+                ? HostClassLoader.open(hostJar, injection.transformedClasses())
+                : HostClassLoader.openRemapped(hostJar, injection.transformedClasses(), names, libraries)) {
+            // 界面注入要用同一个加载器解析游戏类：登记在这里，注入处理器在游戏运行时会读它。
+            HostLoaderHandle.set(hostLoader);
+            // 自证：宿主加载器里到底能不能取到 ASM。过去这一条只能靠「没报错」推断，
+            // 而真失败形态是点击/装配时的 NoClassDefFoundError，日志里看不到「查过」的证据。
+            out.println(HostClassLoader.asmProbe(hostLoader));
+            // Forge 侧兼容垫片：FMLJavaModLoadingContext.get().getModEventBus() 拿到的是我们自己的总线。
+            int shims = ForgeCompat.install();
+            out.println("forge-shims verified=" + shims);
+            // Fabric 侧同理：ModInitializer 这类类型是我们给的，fabric-loader 不进运行时。
+            out.println("fabric-shims verified=" + FabricCompat.install());
+            EntrypointArgumentProvider arguments = ForgeEntrypointArguments.combined(
+                    NeoForgeEntrypointArguments.declared(), ForgeEntrypointArguments.on(hostLoader));
+            // 出口传进去：入口点台账与落地台账走同一条流，不在这里写死 System.out。
+            outcome = HostRunner.run(
+                    mods, jarsByFileName, hostLoader, arguments, declarations(mods, jarsByFileName), TRACE_TICKS,
+                    classes, out::println);
+        }
+        for (ForgeBusBridge.Listener listener : ForgeBusBridge.listeners()) {
+            out.println(listener.line());
+        }
+        HostRunner.Report report = outcome instanceof HostRunner.Outcome.Ran ran
+                ? ran.report()
+                : ((HostRunner.Outcome.Refused) outcome).report();
+        for (String execution : report.executed()) {
+            out.println("executed " + execution);
+        }
+        for (String registration : report.registered()) {
+            out.println("registered " + registration);
+        }
+        for (String subscription : report.subscribed()) {
+            out.println("subscribed " + subscription);
+        }
+        for (String hook : report.clientHooks()) {
+            out.println("clientHook " + hook);
+        }
+        // 摘要行与它的缺口逐条相邻打印：四项同一次取出，unmatched 与「按缺口记录处理的规则」紧跟其后。
+        out.println(report.registry().line());
+        // 声明分量没接线时把这句话说在摘要旁边：registered 那一栏此刻是 UNKNOWN，不是 0——
+        // 不然读的人会把「我们没量」读成「模组没注册」。
+        if (!report.registry().declarationsWired()) {
+            out.println("registry-readback not-wired: 本次未启用注册读回，registered 未量");
+        }
+        for (String landed : report.registry().ledger()) {
+            out.println(landed);
+        }
+        for (HostRunner.Gap gap : report.gaps()) {
+            out.println(gap.line());
+        }
+        if (!report.gaps().isEmpty()) {
+            out.println("DEGRADED " + report.gaps().size() + " gaps");
+            for (Map.Entry<String, Integer> count : report.gapCountByCode().entrySet()) {
+                out.println("gap-count " + count.getKey() + " x" + count.getValue());
+            }
+        }
+        out.println(report.degradedSummary());
+        printGaveUp(report, injection, mods, out);
+        List<LoadRefusal> refusalList = outcome instanceof HostRunner.Outcome.Refused refused
+                ? refused.failures()
+                : List.of();
+        ModList.InjectionTally injectionTally =
+                new ModList.InjectionTally(injection.applied(), injection.located(), injection.refused());
+        List<ModList.Entry> entries = ModList.of(LOADER_VERSION, mods, report, refusalList, injectionTally);
+        for (int index = 0; index < entries.size(); index++) {
+            ModList.Entry entry = entries.get(index);
+            out.println(entry.line(index + 1));
+            out.println(entry.ledgerLine());
+        }
+        out.println(ModList.summary(entries));
+        if (strict && !report.gaps().isEmpty()) {
+            // 严格模式下「我方债」不是可接受的风险：拒绝并停止，不带着缺口继续跑。
+            out.println("STRICT-REFUSED gaps=" + report.gaps().size());
+            for (HostRunner.Gap gap : report.gaps()) {
+                out.println("refusal STRICT/" + gap.code() + " subject=" + gap.modId() + " detail=" + gap.declaration());
+            }
+            out.println("tally CAPABILITY_GAP=" + report.gaps().size() + " LOADER_DEFECT=0 MOD_DEFECT=0 MOD_CONFLICT=0 total="
+                    + report.gaps().size());
+            return EXIT_REFUSED;
+        }
+        if (outcome instanceof HostRunner.Outcome.Refused refused) {
+            out.println("RUN-REFUSED");
+            for (LoadRefusal refusal : refused.failures()) {
+                out.println("refusal " + refusal);
+            }
+            RefusalTally tally = RefusalTally.of(refused.failures());
+            Map<RefusalTally.Bucket, Integer> byBucket = tally.byBucket();
+            out.println("tally CAPABILITY_GAP=" + byBucket.get(RefusalTally.Bucket.CAPABILITY_GAP)
+                    + " LOADER_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_DEFECT)
+                    + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
+                    + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
+                    + " total=" + tally.total());
+            return EXIT_REFUSED;
+        }
+        return EXIT_PLANNED;
+    }
+
+    /** 库清单文件名：写在启动工作目录下，供 L3 的索引构建直接读，不解析第二次版本 json。 */
+    static final String LIBRARY_LIST_FILE = "libraries-1.20.1.txt";
+
+    /** 按 L3 约定的形态写库清单：一行一个绝对路径，首行是 # 注释。jar 不存在也照写，由读方显式拒绝。 */
+    private static void writeLibraryList(Path target, List<Path> libraries) throws IOException {
+        StringBuilder text = new StringBuilder("# unimute 1.20.1 库清单：一行一个 jar 绝对路径，由宿主解析版本 json 得出\n");
+        for (Path library : libraries) {
+            text.append(library.toAbsolutePath()).append('\n');
+        }
+        Files.writeString(target, text.toString(), java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /** {@code --libraries} 的目录展开：目录（含子目录）取其中全部 {@code .jar}，文件原样收下；顺序按路径名固定。 */
+    private static List<Path> libraryJars(List<Path> libraryPaths) throws IOException {
+        List<Path> jars = new ArrayList<>();
+        for (Path path : libraryPaths) {
+            if (Files.isDirectory(path)) {
+                try (var entries = Files.walk(path)) {
+                    entries.filter(entry -> entry.getFileName().toString().endsWith(".jar"))
+                            .sorted()
+                            .forEach(jars::add);
+                }
+                continue;
+            }
+            jars.add(path);
+        }
+        return List.copyOf(jars);
+    }
+
+    /**
+     * 版本 json 列出的库 → 实际 jar 路径。
+     *
+     * <p>只认 {@code downloads.artifact.path}（相对 {@code libraries/} 的 maven 路径），并在
+     * {@code --libraries} 给的目录里逐个解析：路径不存在就跳过**并在报告里体现**（数量对不上时
+     * 由 {@code host-libraries} 行说明），不做「找不到就换一个版本」的猜测。
+     * 加载器自身的库（Forge / NeoForge / fabric-loader / Mixin）逐个拒绝，理由是运行时主导权在我们。
+     */
+    private static List<Path> versionLibraries(
+            Path versionJson, List<Path> libraryPaths, PrintStream out, boolean report) throws IOException {
+        com.fasterxml.jackson.databind.JsonNode root;
+        try (java.io.InputStream input = Files.newInputStream(versionJson)) {
+            root = new com.fasterxml.jackson.databind.ObjectMapper().readTree(input);
+        } catch (com.fasterxml.jackson.core.JacksonException broken) {
+            throw new IOException("版本 json 解析失败: " + versionJson.getFileName() + ": " + broken.getMessage());
+        }
+        List<Path> roots = new ArrayList<>();
+        // 典型启动器布局：versions/<id>/<id>.json 与 libraries/ 相距两层。先认它，
+        // 因为「给了 --version-json 就以它为准」要能独立成立——不靠调用方额外再传目录。
+        Path jsonDirectory = versionJson.toAbsolutePath().getParent();
+        if (jsonDirectory != null && jsonDirectory.getParent() != null
+                && jsonDirectory.getParent().getParent() != null) {
+            Path sibling = jsonDirectory.getParent().getParent().resolve("libraries");
+            if (Files.isDirectory(sibling)) {
+                roots.add(sibling);
+            }
+        }
+        for (Path path : libraryPaths) {
+            if (Files.isDirectory(path)) {
+                roots.add(path);
+            }
+        }
+        if (report && !libraryPaths.isEmpty()) {
+            out.println("library-roots note=" + VERSION_FLAG + " 优先，--libraries 的目录只作备用查找根"
+                    + " roots=" + roots.size());
+        }
+        List<Path> jars = new ArrayList<>();
+        int declared = 0;
+        for (com.fasterxml.jackson.databind.JsonNode library : root.path("libraries")) {
+            String name = library.path("name").asText("");
+            boolean refused = REFUSED_LIBRARY_PREFIXES.stream().anyMatch(name::startsWith);
+            if (refused) {
+                continue;
+            }
+            String relative = library.path("downloads").path("artifact").path("path").asText("");
+            if (relative.isBlank()) {
+                // 有些版本 json（Forge/PCL 产物）不带 downloads 段，只给 group:artifact:version。
+                // 坐标本身就是路径，按 maven 布局算出来——这不是猜测，是同一条信息的另一种写法。
+                relative = mavenPathOf(name);
+            }
+            if (relative.isBlank()) {
+                continue;
+            }
+            declared++;
+            for (Path candidateRoot : roots) {
+                Path jar = candidateRoot.resolve(relative);
+                if (Files.isRegularFile(jar)) {
+                    jars.add(jar);
+                    break;
+                }
+            }
+        }
+        jars.addAll(libraryJars(libraryPaths.stream().filter(Files::isRegularFile).toList()));
+        // declared 与 resolved 分开报：解析出 0 条而 json 里明明有库，是缺陷，不是「这个版本没有库」。
+        if (report) {
+            out.println("library-json declared=" + declared + " resolved=" + jars.size() + " roots=" + roots.size());
+        }
+        return List.copyOf(jars);
+    }
+
+    /** {@code group:artifact:version[:classifier]} → maven 布局的相对路径；形态不合就返回空串。 */
+    private static String mavenPathOf(String coordinates) {
+        String[] parts = coordinates.split(":");
+        if (parts.length < 3) {
+            return "";
+        }
+        String group = parts[0].replace('.', '/');
+        String artifact = parts[1];
+        String version = parts[2];
+        String classifier = parts.length > 3 ? "-" + parts[3] : "";
+        return group + "/" + artifact + "/" + version + "/" + artifact + "-" + version + classifier + ".jar";
+    }
+
+    private static List<Path> resolveLibraries(
+            Path versionJson, List<Path> libraryPaths, PrintStream out, boolean report) throws IOException {
+        return versionJson == null ? libraryJars(libraryPaths) : versionLibraries(versionJson, libraryPaths, out, report);
+    }
+
+    /**
+     * 投影接线的索引：真客户端 jar + 库 jar 建一份 mojmap 命名的索引，再套 intermediary 成员投影。
+     *
+     * <p>为什么要并库：继承链会经过 {@code io.netty.channel.SimpleChannelInboundHandler} 这类库类型，
+     * 不进索引就断在那里，注入目标被判成「继承推断不支持」——那是我们自己的类表不全，不是模组的问题。
+     *
+     * <p>库↔库同类冲突按既定口径处理：**先到者胜并逐个记 {@code shadowed <类> from <被丢的 jar>}**，
+     * 因为同一个类的两个版本（gson 2.10 / 2.10.1）在真实 meta 目录里就是同时存在的，那是环境的常态，
+     * 不是模组的问题。宿主↔库冲突不在这里吞：那种情况仍由 {@code HostClassIndex.ofSources} 抛
+     * {@code ConflictingClassException}，因为「宿主提供了它」与「库提供了它」不是可以就近取舍的两份副本。
+     */
+    private static JarInjectionTargetRegistry mojmapIndex(
+            Path hostJar, Path mappings, Path mojmap, List<Path> libraries, PrintStream out) throws IOException {
+        List<Path> kept = deduplicatedLibraries(hostJar, libraries, out::println);
+        List<dev.unimute.preflight.host.HostClassIndex.IndexSource> sources = new ArrayList<>();
+        sources.add(dev.unimute.preflight.host.HostClassIndex.IndexSource.host(hostJar));
+        for (Path library : kept) {
+            sources.add(dev.unimute.preflight.host.HostClassIndex.IndexSource.host(library));
+        }
+        dev.unimute.preflight.host.HostNameMappings mojmapSide =
+                dev.unimute.preflight.host.HostNameMappings.fromProguardText("mojmap", mojmap);
+        dev.unimute.preflight.host.HostClassIndex index =
+                dev.unimute.preflight.host.HostClassIndex.ofSources(sources).inNamespace(mojmapSide);
+        dev.unimute.preflight.host.HostMemberProjection projection = dev.unimute.preflight.host.HostMemberProjection.join(
+                mojmapSide, dev.unimute.preflight.host.HostNameMappings.fromTinyV2("intermediary", mappings));
+        out.println("host-index mojmap classes=" + index.classCount() + " sources=" + sources.size());
+        reportIndexProvenance(kept, index.classCount(), out::println);
+        return JarInjectionTargetRegistry.withIndex(index, projection);
+    }
+
+    /**
+     * 库 jar 去重：**按类取舍，不整 jar 丢弃**。
+     *
+     * <p>同一个类的两个版本（gson 2.10 / 2.10.1）在真实 meta 目录里就是并存的，后一个版本往往还带着前一个
+     * 版本没有的类；整 jar 丢弃会让那些独占类从索引里消失，下一次假缺口就长这样。被剔过类的库必须先落成
+     * 文件（索引只认 jar），临时文件随进程退出删除。
+     *
+     * <p>宿主↔库同类冲突不在这里吞：那种情况仍由 {@code HostClassIndex.ofSources} 抛
+     * {@code ConflictingClassException}——「宿主提供了它」与「库提供了它」不是可以就近取舍的两份副本。
+     */
+    private static List<Path> deduplicatedLibraries(Path hostJar, List<Path> libraries, Consumer<String> log)
+            throws IOException {
+        java.util.Set<String> claimed = new java.util.TreeSet<>(classNamesOf(hostJar));
+        List<Path> kept = new ArrayList<>();
+        int shadowedClasses = 0;
+        for (Path library : libraries) {
+            java.util.Set<String> names = classNamesOf(library);
+            List<String> duplicates = new ArrayList<>();
+            for (String name : names) {
+                if (claimed.contains(name)) {
+                    duplicates.add(name);
+                }
+            }
+            if (duplicates.isEmpty()) {
+                claimed.addAll(names);
+                kept.add(library);
+                continue;
+            }
+            for (String name : duplicates) {
+                log.accept("shadowed " + name + " from " + library.getFileName());
+            }
+            shadowedClasses += duplicates.size();
+            java.util.Set<String> drop = new java.util.HashSet<>(duplicates);
+            kept.add(filteredJar(library, drop));
+            // 剔完之后**剩下的类也要记进 claimed**：否则后面第三个 jar 与这份 jar 的冲突没人遮，
+            // 会一路走到 ofSources 抛 ConflictingClassException。
+            names.removeAll(drop);
+            claimed.addAll(names);
+        }
+        log.accept("host-index-library-dedup kept=" + kept.size() + " shadowed=" + shadowedClasses
+                + " host=" + hostJar.getFileName());
+        return kept;
+    }
+
+    /**
+     * 索引建源：客户端 jar + 版本 json 声明的全部库，命名空间按映射表换成 {@code intermediary}。
+     *
+     * <p>接缝与命令行共用这一个建源。此前两边各建一份：接缝走「把宿主类改写到临时目录再索引」，
+     * 那条路**库不进索引**，而继承链会经过 netty、brigadier 这类库类型，于是目标被判成「继承推断不支持」
+     * ——我们自己类表不全，报出来的却是模组的问题。分叉的方向就是把正常模组判死。
+     *
+     * <p>为什么不沿用「先改写到临时目录再索引」：索引只需要类事实，那条路为此把整份客户端 jar
+     * 重映射一遍并逐个类写盘。现在只读一遍 jar，启动少一次全量重写盘。
+     */
+    static JarInjectionTargetRegistry intermediaryIndex(
+            Path hostJar, Path mappings, List<Path> libraries, Consumer<String> log) throws IOException {
+        List<Path> kept = deduplicatedLibraries(hostJar, libraries, log);
+        List<dev.unimute.preflight.host.HostClassIndex.IndexSource> sources = new ArrayList<>();
+        sources.add(dev.unimute.preflight.host.HostClassIndex.IndexSource.host(hostJar));
+        for (Path library : kept) {
+            sources.add(dev.unimute.preflight.host.HostClassIndex.IndexSource.host(library));
+        }
+        dev.unimute.preflight.host.HostNameMappings naming =
+                dev.unimute.preflight.host.HostNameMappings.fromTinyV2("intermediary", mappings);
+        dev.unimute.preflight.host.HostClassIndex index =
+                dev.unimute.preflight.host.HostClassIndex.ofSources(sources).inNamespace(naming);
+        reportIndexProvenance(kept, index.classCount(), log);
+        return new JarInjectionTargetRegistry(index);
+    }
+
+    /**
+     * 视野自述：这一行只在一处有用——当我们把「目标找不到」判给模组时，同时说明我们的视野是从哪儿来的。
+     *
+     * <p>{@code coverage=HOST_COMPLETE} 的含义严格限定为「客户端 jar 与版本 json 声明的全部库都在索引里」。
+     * 它**不含制品自己的类**：制品源由转换与预检那一路补，索引这一层不替它答，所以本行不许被读成
+     * 「整个加载集都看全了」。
+     */
+    private static void reportIndexProvenance(List<Path> libraries, int indexed, Consumer<String> log) {
+        log.accept("host-index coverage=HOST_COMPLETE libs=" + libraries.size()
+                + " source=" + (libraries.isEmpty() ? "client-jar" : "client-jar+libraries")
+                + " provenance=none indexed=" + indexed);
+    }
+
+    /**
+     * 把一份库 jar 里被遮蔽的类剔掉，落到临时目录的另一份 jar：索引只认 jar，所以「按类取舍」必须落成文件。
+     *
+     * <p>临时文件在进程退出时删除；名字里带被剔的类数，出错时一眼看得出是哪一份。
+     */
+    private static Path filteredJar(Path library, java.util.Set<String> drop) throws IOException {
+        Path directory = Files.createTempDirectory("unimute-index-libs");
+        directory.toFile().deleteOnExit();
+        Path target = directory.resolve(drop.size() + "-" + library.getFileName());
+        target.toFile().deleteOnExit();
+        try (java.util.zip.ZipFile source = new java.util.zip.ZipFile(library.toFile());
+                java.util.zip.ZipOutputStream out =
+                        new java.util.zip.ZipOutputStream(Files.newOutputStream(target))) {
+            var entries = source.entries();
+            while (entries.hasMoreElements()) {
+                java.util.zip.ZipEntry entry = entries.nextElement();
+                String name = entry.getName();
+                if (name.endsWith(".class") && drop.contains(name.substring(0, name.length() - ".class".length()))) {
+                    continue;
+                }
+                out.putNextEntry(new java.util.zip.ZipEntry(name));
+                try (java.io.InputStream input = source.getInputStream(entry)) {
+                    input.transferTo(out);
+                }
+                out.closeEntry();
+            }
+        }
+        return target;
+    }
+
+    /** jar 里直接列出的类内部名（不含 {@code META-INF/versions/} 的多版本副本）：只读中央目录，不读字节。 */
+    private static java.util.Set<String> classNamesOf(Path jar) throws IOException {
+        java.util.Set<String> names = new java.util.TreeSet<>();
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(jar.toFile())) {
+            var entries = zip.entries();
+            while (entries.hasMoreElements()) {
+                String name = entries.nextElement().getName();
+                if (!name.endsWith(".class") || name.startsWith("META-INF/")) {
+                    continue;
+                }
+                names.add(name.substring(0, name.length() - ".class".length()));
+            }
+        }
+        return names;
+    }
 
     private static LoadTrace traceOf(RuntimeKernel.Outcome outcome) {
         if (outcome instanceof RuntimeKernel.Outcome.Traced traced) {
@@ -171,7 +1166,32 @@ public final class LoaderMain {
     }
 
     private static void printPlanned(LoaderPipeline.Verdict.Planned planned, PrintStream out) {
-        out.println("PASS");
+        // 判决行只打一次，且由逐件结果算：只要有一件 gaps>0 或对账不出来，首行就是 REFUSED。
+        // 曾经这里无条件打 PASS、下面再逐件打 REFUSED，任何脚本读第一行都会把 15 条缺口的制品记成通过。
+        boolean allClean = planned.modIds().stream().allMatch(modId -> {
+            GapLedger.Reconciliation reconciliation = planned.reconciliationOf(modId);
+            return reconciliation != null && reconciliation.gaps() == 0;
+        });
+        out.println(allClean ? "PASS" : "REFUSED");
+        // 声明面对账：这一行是「PASS 到底读过什么」的证据，不是日志装饰。
+        // gaps>0 的制品在这一行就看得出来它是债，不许读成 clean。
+        for (String modId : planned.modIds()) {
+            GapLedger.Reconciliation reconciliation = planned.reconciliationOf(modId);
+            if (reconciliation == null) {
+                // 明细行不再以 PASS/REFUSED 开头：判决已在首行给出，明细只报事实，避免被误读成判决。
+                out.println("mod " + modId + " registeredMixins=unaccounted carriedMixins=unaccounted"
+                        + " gaps=unaccounted (对账缺失，按我方债计入分母)");
+                continue;
+            }
+            // 缺口是债不是通过：gaps>0 的制品在我们的明细里明确标成我方债，首行判决也随之变 REFUSED。
+            // registeredMixins 说的是「进了对账面的条数」（carried + gaps 恰好等于它），不是「制品声明了多少」——
+            // 一个字段答两个问题的那种错，读的人会把这一栏当分母。
+            boolean clean = reconciliation.gaps() == 0;
+            out.println("mod " + modId + (clean ? "" : " [我方债]")
+                    + " registeredMixins=" + reconciliation.declarations()
+                    + " carriedMixins=" + reconciliation.carried() + " gaps=" + reconciliation.gaps()
+                    + (clean ? "" : " (我方债：缺口未承载，按 REFUSED 计入通过率分母，不进分子)"));
+        }
         out.println("modIds: " + String.join(", ", planned.modIds()));
         for (Map.Entry<String, List<MixinPreflight.SlotClaim>> slot :
                 new TreeMap<>(planned.plan().bySlot()).entrySet()) {
@@ -189,6 +1209,25 @@ public final class LoaderMain {
                     + " declaredBy=" + skipped.declaredBy() + " origin=" + skipped.origin().path() + " "
                     + skipped.origin().pointer());
         }
+    }
+
+    /**
+     * 部分放行的拒绝段落：首行仍然是 {@code REFUSED}（有制品被拒就是这个值），下面逐条拒绝记录 + tally，
+     * 并明说还有哪些模组进了装材集——审查员读明细行，玩家读这一行能看出「谁被拒、谁还在」。
+     */
+    private static void printRefused(List<LoadRefusal> refusals, List<String> survivingModIds, PrintStream out) {
+        out.println("REFUSED");
+        for (LoadRefusal refusal : refusals) {
+            out.println("refusal " + refusal);
+        }
+        RefusalTally tally = RefusalTally.of(refusals);
+        Map<RefusalTally.Bucket, Integer> byBucket = tally.byBucket();
+        out.println("tally CAPABILITY_GAP=" + byBucket.get(RefusalTally.Bucket.CAPABILITY_GAP)
+                + " LOADER_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_DEFECT)
+                + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
+                + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
+                + " total=" + tally.total());
+        out.println("surviving mods=" + String.join(",", survivingModIds));
     }
 
     private static void printRefused(LoaderPipeline.Verdict.Refused refused, PrintStream out) {

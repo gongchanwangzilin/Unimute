@@ -257,11 +257,17 @@ public final class UnimuteEntry {
     private static int refuse(Path gameDirectory, BootFailure.Kind kind, String code, String detail,
                             Throwable original, Optional<BootProgress> progress) {
         System.out.println("UNIMUTE_LAUNCH_REFUSED code=" + code + " detail=" + detail);
+        BootFailure.Page page = BootFailure.page(kind, code, detail, original, gameDirectory);
         if (kind == BootFailure.Kind.CRASHED) {
             original.printStackTrace(System.out);
+            // 崩溃也要有一条机器可读的行。验收脚本 grep 的是 `Exception in thread "main"`，
+            // 而走我们自己的失败页时异常打在 stdout、没有那一行——Sodium 那次就会被读成「没崩」。
+            // 这条行与失败页无关，验「崩没崩」的人有它就不用去解析界面文案；
+            // 首帧取自失败页同一个字段，不另算一份。
+            System.out.println("UNIMUTE_CRASH source=" + crashSource(code) + " code=" + code
+                    + " first-frame=" + page.firstFrame());
         }
         System.out.flush();
-        BootFailure.Page page = BootFailure.page(kind, code, detail, original, gameDirectory);
         System.out.println(page.statusLine());
         System.out.flush();
         if (BootFailureWindow.showable()) {
@@ -271,6 +277,16 @@ public final class UnimuteEntry {
             progress.ifPresent(screen -> holdOnSplash(screen, kind, code, detail));
         }
         return EXIT_REFUSED;
+    }
+
+    /**
+     * {@code UNIMUTE_CRASH} 那行的来源标签：发生在游戏主类的第一帧里，还是宿主类加载器根本没建起来。
+     *
+     * <p>两个来源的排查入口完全不同（前者看模组/注入，后者看引导链与 jar 清单），
+     * 所以行里必须写清是哪一个，不许只写「崩了」。
+     */
+    private static String crashSource(String code) {
+        return code.equals(HostLauncher.GAME_MAIN_THREW) ? "game-main" : "host-loader";
     }
 
     /** 无头模式下的等价动作：启动窗口上停一行「码 + 理由」，与失败页说的是同一句话。 */

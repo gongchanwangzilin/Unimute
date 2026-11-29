@@ -28,6 +28,9 @@ import java.util.regex.Pattern;
  *   <li>段不是对象、段名不是合法命名空间、版本范围不是字符串 → 违反平台元数据格式，MOD_DEFECT；</li>
  *   <li>版本范围写成多条子句的数组（Fabric 允许的另一种表达）→ 合并会改变语义，v1 无等价表达，LOADER_DEFECT。</li>
  * </ul>
+ *
+ * <p>单元素数组是例外：{@code ["1.21.1"]} 与 {@code "1.21.1"}表达同一个区间（数组表示「全部子句同时满足」，
+ * 只有一条子句时不存在合取），因此原样搬运那一条字符串，不算未映射。
  */
 public final class FabricDependencyMapper {
 
@@ -95,12 +98,30 @@ public final class FabricDependencyMapper {
                         modId, kind, range.asText(), new UmIr.Origin(SOURCE_LOADER, METADATA_PATH, "/" + sectionKey + "/" + modId)));
             } else if (range.isArray()) {
                 int nonStringIndex = firstNonStringIndex(range);
-                if (nonStringIndex < 0) {
-                    unmapped.add(new Unmapped(
-                            sectionKey + "." + modId,
-                            pointer,
-                            "版本范围写成 " + range.size() + " 条子句的数组形式，v1 只搬运单个字符串，合并子句会改变区间语义",
-                            FailureKind.LOADER_DEFECT));
+                if (nonStringIndex < 0 && range.size() == 1) {
+                    mapped.add(new DependencyDeclaration(
+                            modId,
+                            kind,
+                            range.get(0).asText(),
+                            new UmIr.Origin(
+                                    SOURCE_LOADER, METADATA_PATH, "/" + sectionKey + "/" + modId + "/0")));
+                } else if (nonStringIndex < 0) {
+                    // 数组语义是「任一子句成立」，与 {@code ||} 同义：拼成一条可求值的析取，语义无损。
+                    StringBuilder joined = new StringBuilder();
+                    for (int index = 0; index < range.size(); index++) {
+                        if (index > 0) {
+                            joined.append(" || ");
+                        }
+                        joined.append(range.get(index).asText());
+                    }
+                    mapped.add(new DependencyDeclaration(
+                            modId,
+                            kind,
+                            joined.toString(),
+                            new UmIr.Origin(
+                                    SOURCE_LOADER,
+                                    METADATA_PATH,
+                                    "/" + sectionKey + "/" + modId)));
                 } else {
                     unmapped.add(new Unmapped(
                             sectionKey + "." + modId,

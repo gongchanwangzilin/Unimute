@@ -1,0 +1,482 @@
+package dev.unimute.host;
+
+import dev.unimute.preflight.host.HostNameMappings;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.commons.ClassRemapper;
+import org.objectweb.asm.commons.Remapper;
+
+/**
+ * 模组字节的命名投影：<b>官方名（mojmap / SRG 成员名）→ intermediary</b>，逐类懒执行。
+ *
+ * <h2>为什么必须有这一步</h2>
+ *
+ * <p>宿主类是按 intermediary 名装载的（{@code net/minecraft/class_310}），而 Forge / NeoForge 制品是拿着
+ * mojmap 编译出来的。真实证据（{@code cloth-config-11.1.136-forge.jar}，{@code javap -p} 原样）：
+ *
+ * <pre>
+ * private static net.minecraft.client.gui.screens.Screen
+ *     lambda$registerModsPage$0(net.minecraft.client.Minecraft, net.minecraft.client.gui.screens.Screen);
+ * </pre>
+ *
+ * <p>这样的字节直接 {@code defineClass} 的后果不是「慢一点」，而是入口点里每一处引用都解析不到
+ * （{@code NoClassDefFoundError: net/minecraft/client/Minecraft}），而报错文本指向模组——责任在我们。
+ * Fabric 制品按 intermediary 编译，本来就是对的，所以这一类字节<b>不需要</b>投影，也不会被这里改动。
+ *
+ * <h2>边界（写死）</h2>
+ *
+ * <ol>
+ *   <li><b>只改名字</b>：类名、成员名、描述符、签名里的名字。指令、栈形、注解、常量都不动——
+ *       引用改名不改长短，{@code StackMapTable} 与行号表原样保留（{@code ClassWriter(0)} 不重算）；</li>
+ *   <li><b>模组自己的类原样</b>：投影表里只有原版类，模组的类查不到对照就保持原名；</li>
+ *   <li><b>幂等</b>：投影后的名字是 intermediary，而表的源列是官方名，再投一次全部落空、结果不变——
+ *       {@code findClass} 因兜底重入也安全；</li>
+ *   <li><b>不在运行期造别名的类型</b>：绝不给 {@code net/minecraft/client/Minecraft} 另造一份类，
+ *       那等于同一个原版类型在进程里有两份身份（{@code instanceof} 与注册表比较会分叉）；</li>
+ *   <li><b>映射表缺失就是拒绝</b>：字节引用了官方名而这次启动没给表时，带码拒（
+ *       {@link #MOD_MAPPINGS_ABSENT}），不带着官方名硬加载——那会变成成片的 {@code NoClassDefFoundError}，
+ *       症状指向模组，而责任在我们。</li>
+ * </ol>
+ *
+ * <h2>映射表的来源（不在这里现推）</h2>
+ *
+ * <p>表由 L3 产出（{@code mojmap → intermediary} 的 tiny v2，类 + 成员）、L6 通过启动命令行传入本类读取的位置。
+ * 这里的读法只有一条：<b>源命名空间必须是第一个</b>（{@code tiny 2 0 <源> intermediary}），目标命名空间必须是
+ * {@code intermediary}。列序不对就带码拒——猜方向会把名字映射成另一套，而那种错不会在启动时表现出来。
+ *
+ * <p>多份表可用系统路径分隔符在一次给出（例如 {@code mojmap → intermediary} 与 {@code srg → intermediary}
+ * 各一份）：成员名按给出的顺序依次查。
+ */
+final class ModByteProjection {
+
+    /** 模组字节需要命名投影、而本次启动没有可用的映射表。加载器缺口：我们没给，不是模组写错。 */
+    static final String MOD_MAPPINGS_ABSENT = "MOD_MAPPINGS_ABSENT";
+
+    /**
+     * 投影之后字节里**还剩官方名**：表里没有那一类，名字只能原样留着。
+     *
+     * <p>这是我们的债（表是我们产出的），不是模组写错；默认继续加载，但必须留痕——
+     * 没有这一行，它会在运行期表现成 {@code NoClassDefFoundError: net/minecraft/…}，
+     * 报错指向模组，而手机上（玩家眼里）就是「这个模组坏了」。
+     */
+    static final String MOD_CLASS_NOT_PROJECTED = "MOD_CLASS_NOT_PROJECTED";
+
+    /** 映射表位置：系统属性优先，其次环境变量（L6 两条都通）。两个都没给就当作「本次启动不带表」。 */
+    static final String SETTING_PROPERTY = "unimute.modMappings";
+
+    static final String SETTING_ENVIRONMENT = "UNIMUTE_MOD_MAPPINGS";
+
+    private static final String COMPONENT = "class-loading";
+
+    private static final String CLAUSE = "CLS-004";
+
+    private static final String INTERMEDIARY = "intermediary";
+
+    private static final String OFFICIAL_PREFIX = "net/minecraft/";
+
+    private static final String INTERMEDIARY_PREFIX = "net/minecraft/class_";
+
+    private static final String TINY_HEADER = "tiny";
+
+    private static final String TINY_VERSION = "2";
+
+    /** 已加载的表（懒：第一个需要投影的类进来时才读文件）。 */
+    private static volatile Loaded loaded;
+
+    private final List<HostNameMappings> tables;
+
+    /** SRG 方法名 → intermediary：SRG 名全工程唯一，继承来的成员挂不到声明者名下时用它。 */
+    private final Map<String, String> srgMethods;
+
+    private final Map<String, String> srgFields;
+
+    private final Map<String, byte[]> projected = new ConcurrentHashMap<>();
+
+    private ModByteProjection(List<HostNameMappings> tables, Map<String, String> srgMethods,
+            Map<String, String> srgFields) {
+        this.tables = List.copyOf(tables);
+        this.srgMethods = Map.copyOf(srgMethods);
+        this.srgFields = Map.copyOf(srgFields);
+    }
+
+    /**
+     * 把一个模组类投影到 intermediary 命名。
+     *
+     * @param classBytes 制品里的原始字节
+     * @param binaryName 点分二进制名，只用于证据与缓存键
+     * @param modId 归属模组 id，只用于证据
+     * @return 可以直接 {@code defineClass} 的字节；不需要投影的类原样返回（同一个数组）
+     * @throws HostFailureException 字节引用了官方名，而本次启动没有可用映射表（{@link #MOD_MAPPINGS_ABSENT}）
+     */
+    static byte[] project(byte[] classBytes, String binaryName, String modId) {
+        Loaded current = loaded();
+        Optional<ModByteProjection> ready = current.projection();
+        if (ready.isEmpty()) {
+            Optional<String> official = firstOfficialName(classBytes);
+            if (official.isPresent()) {
+                throw new ModClassLoader.HostFailureException(HostFailure.refuseLoaderGap(
+                        COMPONENT,
+                        MOD_MAPPINGS_ABSENT,
+                        CLAUSE,
+                        modId,
+                        "模组 " + modId + " 的类 " + binaryName + " 引用按官方名拼的 " + official.get()
+                                + "，而本次启动没有可用的 mod 映射表（" + current.detail()
+                                + "）：带着官方名硬加载会让每一处引用都解析不到，报错却指向模组"));
+            }
+            return classBytes;
+        }
+        ModByteProjection projection = ready.get();
+        return projection.projectCached(classBytes, binaryName, modId);
+    }
+
+    /** 已加载的表是否可用（台账与自检用；不触发文件读取）。 */
+    static Optional<String> describeLoaded() {
+        return loaded().projection().map(ModByteProjection::describe);
+    }
+
+    private String describe() {
+        int classes = 0;
+        int members = 0;
+        for (HostNameMappings table : tables) {
+            classes += table.classCount();
+            members += table.methodCount() + table.fieldCount();
+        }
+        return "tables=" + tables.size() + " classes=" + classes + " members=" + members;
+    }
+
+    private byte[] projectCached(byte[] classBytes, String binaryName, String modId) {
+        return projected.computeIfAbsent(binaryName, name -> projectBytes(classBytes, binaryName, modId));
+    }
+
+    private byte[] projectBytes(byte[] classBytes, String binaryName, String modId) {
+        ClassReader reader = new ClassReader(classBytes);
+        ClassWriter writer = new ClassWriter(0);
+        reader.accept(new ClassRemapper(writer, new OfficialNames(tables, srgMethods, srgFields)), 0);
+        byte[] projectedBytes = writer.toByteArray();
+        // 投影之后再问一次「还有没有**本该被换掉**的名字」——判据是查表，不是包名前缀：
+        // 表里没有类级行的名字（例如 net/minecraft/server/MinecraftServer）本来就该保留原名，
+        // 把它算成「未投影」会凭空造出几百条假债；而 com/mojang/blaze3d/** 这类
+        // 「被 intermediary 搬进 net/minecraft/」的名字按前缀筛又会漏。两头都靠查表才分得清。
+        Optional<String> leftover = firstUnprojected(projectedBytes, tables);
+        if (leftover.isPresent()) {
+            String key = modId + "|" + leftover.get();
+            if (reportedLeftovers.add(key)) {
+                HostBridge.recordGap(MOD_CLASS_NOT_PROJECTED,
+                        "模组 " + modId + " 的类 " + binaryName + " 里 " + leftover.get()
+                                + " 仍在源命名空间（表里有它的类级行，却没被换掉）；本条按「制品+类」聚合，只报一次");
+            }
+        }
+        return projectedBytes;
+    }
+
+    /** 已经报过的「制品 + 官方名」：同一件事只占用一行，不按类刷屏。 */
+    private final java.util.Set<String> reportedLeftovers = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    // ---- 加载 ----
+
+    private static Loaded loaded() {
+        Loaded ready = loaded;
+        return ready == null ? (loaded = load()) : ready;
+    }
+
+    /** 一次加载的结果：表可用、或不可用且带上理由（两个状态在类型上分开，不用 null 兼表两意）。 */
+    private record Loaded(Optional<ModByteProjection> projection, String detail) {}
+
+    private static Loaded load() {
+        String setting = setting();
+        if (setting.isBlank()) {
+            return new Loaded(Optional.empty(), "系统属性 -D" + SETTING_PROPERTY + " 与环境变量 "
+                    + SETTING_ENVIRONMENT + " 都没有给");
+        }
+        List<HostNameMappings> tables = new ArrayList<>();
+        List<String> sources = new ArrayList<>();
+        for (String piece : setting.split(java.util.regex.Pattern.quote(java.io.File.pathSeparator))) {
+            if (piece.isBlank()) {
+                continue;
+            }
+            Path path = Path.of(piece);
+            requireReadable(path);
+            sources.add(piece);
+            tables.add(parseTable(requireSourceFirst(path)));
+        }
+        if (tables.isEmpty()) {
+            throw new ModClassLoader.HostFailureException(HostFailure.refuseLoaderGap(
+                    COMPONENT,
+                    MOD_MAPPINGS_ABSENT,
+                    CLAUSE,
+                    "host",
+                    "mod 映射表位置是 " + setting + "，但按 "
+                            + java.io.File.pathSeparator + " 切开后没有任何一项（两个分隔符之间是空的）"));
+        }
+        Map<String, String> srgMethods = new HashMap<>();
+        Map<String, String> srgFields = new HashMap<>();
+        for (HostNameMappings table : tables) {
+            for (HostNameMappings.MemberEntry entry : table.memberEntries()) {
+                if (isSrgName(entry.name())) {
+                    if (entry.kind() == HostNameMappings.MemberKind.METHOD) {
+                        srgMethods.putIfAbsent(entry.name() + "|" + entry.descriptor(), entry.mappedName());
+                    } else {
+                        srgFields.putIfAbsent(entry.name(), entry.mappedName());
+                    }
+                }
+            }
+        }
+        ModByteProjection projection = new ModByteProjection(tables, srgMethods, srgFields);
+        System.out.println("mod-mappings loaded files=" + sources.size() + " " + projection.describe()
+                + " sources=" + String.join(",", sources));
+        return new Loaded(Optional.of(projection), "");
+    }
+
+    /** 解析一份表；表坏了就带码拒，不带着半张表继续加载。 */
+    private static HostNameMappings parseTable(Path path) {
+        try {
+            return HostNameMappings.fromTinyV2(INTERMEDIARY, path);
+        } catch (IOException | RuntimeException unusable) {
+            throw new ModClassLoader.HostFailureException(HostFailure.refuseLoaderGap(
+                    COMPONENT,
+                    MOD_MAPPINGS_ABSENT,
+                    CLAUSE,
+                    "host",
+                    "mod 映射表解析失败：" + path + " → " + unusable));
+        }
+    }
+
+    private static String setting() {
+        String property = System.getProperty(SETTING_PROPERTY);
+        if (property != null && !property.isBlank()) {
+            return property;
+        }
+        String environment = System.getenv(SETTING_ENVIRONMENT);
+        return environment == null ? "" : environment;
+    }
+
+    private static void requireReadable(Path path) {
+        if (!Files.isReadable(path)) {
+            throw new ModClassLoader.HostFailureException(HostFailure.refuseLoaderGap(
+                    COMPONENT,
+                    MOD_MAPPINGS_ABSENT,
+                    CLAUSE,
+                    "host",
+                    "mod 映射表读不到：" + path + "（不存在或不可读；这个路径由启动命令行给出，我们不去猜别处）"));
+        }
+    }
+
+    /**
+     * 检查表头并回答「源命名空间确实是第一列」。
+     *
+     * <p>为什么只认列序而不自己反转方向：反转要重写整张表（成员描述符是官方写法，反向查会拿错描述符去匹配），
+     * 那是第二个产出方，不是消费方该做的事。列序不对就带码拒，并在消息里写清我们期望的头。
+     */
+    private static Path requireSourceFirst(Path path) {
+        List<String> lines;
+        try {
+            lines = Files.readAllLines(path, StandardCharsets.UTF_8);
+        } catch (IOException unreadable) {
+            throw new ModClassLoader.HostFailureException(HostFailure.refuseLoaderGap(
+                    COMPONENT,
+                    MOD_MAPPINGS_ABSENT,
+                    CLAUSE,
+                    "host",
+                    "mod 映射表读不出来：" + path + " → " + unreadable));
+        }
+        String header = lines.isEmpty() ? "" : lines.get(0);
+        String[] namespaces = header.split("\t");
+        boolean tinyV2 = namespaces.length >= 4 && TINY_HEADER.equals(namespaces[0]) && TINY_VERSION.equals(namespaces[1]);
+        boolean sourceFirst = tinyV2 && !INTERMEDIARY.equals(namespaces[3]);
+        boolean hasIntermediary = tinyV2 && indexOf(namespaces, INTERMEDIARY) >= 4;
+        if (!sourceFirst || !hasIntermediary) {
+            throw new ModClassLoader.HostFailureException(HostFailure.refuseLoaderGap(
+                    COMPONENT,
+                    MOD_MAPPINGS_ABSENT,
+                    CLAUSE,
+                    "host",
+                    "mod 映射表的命名空间不对：" + path + " 的表头是 " + header.replace('\t', '|')
+                            + "，我们只认 tiny 2 且形如 " + TINY_HEADER + "\t" + TINY_VERSION
+                            + "\t0\t<官方或 SRG 命名空间>\t" + INTERMEDIARY + "（源必须在第一列）"));
+        }
+        return path;
+    }
+
+    private static int indexOf(String[] values, String wanted) {
+        for (int index = 0; index < values.length; index++) {
+            if (wanted.equals(values[index])) {
+                return index;
+            }
+        }
+        return -1;
+    }
+
+    // ---- 名字判据 ----
+
+    /** SRG 成员名（{@code m_12345_} / {@code f_12345_}）：全工程唯一，可以按名字查。 */
+    private static boolean isSrgName(String name) {
+        int length = name.length();
+        boolean shaped = length > 4
+                && (name.charAt(0) == 'm' || name.charAt(0) == 'f')
+                && name.charAt(1) == '_'
+                && name.charAt(length - 1) == '_'
+                && name.substring(2, length - 1).chars().allMatch(Character::isDigit);
+        return shaped;
+    }
+
+    /**
+     * 这一段字节里第一个**作为类型**出现的官方名原版类（{@code net/minecraft/} 后面不是 {@code class_N}）。
+     *
+     * <p>只在「没有映射表」时用：判出这份字节是不是拿 mojmap 编译的，决定「原样放行」还是「带码拒」。
+     *
+     * <p><b>为什么走 {@link ClassRemapper} 而不是在字节里找字符串</b>：Mixin 的 {@code targets = "…"}、
+     * 配置里的类名这类**字符串常量**长得和类型名一模一样，但它们不参与类型解析，拿它们当判据会把
+     * 按 intermediary 编译的 Fabric 制品也判成「需要投影」。{@link Remapper#map} 只在真正的类型位置被调用
+     * （父类、接口、字段/方法描述符、签名、指令里的 owner 与描述符、{@code LDC} 的类常量、句柄），
+     * 注解里的字符串不动，所以这条判据只认类型。
+     */
+    /** 投影产物里仍留在源命名空间的类型（表里有它的类级行）：真缺陷，与「表里本来没有」分开。 */
+    private static Optional<String> firstUnprojected(byte[] classBytes, List<HostNameMappings> tables) {
+        NameRecorder recorder = NameRecorder.sourceOf(tables);
+        ClassReader reader = new ClassReader(classBytes);
+        reader.accept(new ClassRemapper(new ClassWriter(0), recorder), ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        return recorder.first();
+    }
+
+    private static Optional<String> firstOfficialName(byte[] classBytes) {
+        NameRecorder recorder = NameRecorder.officialPrefix();
+        ClassReader reader = new ClassReader(classBytes);
+        reader.accept(new ClassRemapper(new ClassWriter(0), recorder), ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        return recorder.first();
+    }
+
+    /**
+     * 只记录、不改名：判据用它看这份字节引用了哪些类型。
+     *
+     * <p>判据由调用方给，而且**必须是查表，不是按包名前缀筛**：
+     * intermediary 把 {@code com/mojang/blaze3d/**} 搬进了 {@code net/minecraft/}（{@code class_4587}），
+     * 按前缀筛既会漏掉它（症状与「缺类」一模一样，渲染组必撞），
+     * 又会把「表里本来没有、就该保留原名」的（{@code net/minecraft/server/MinecraftServer}）
+     * 误报成未投影——那会凭空多出两三百条假债。
+     */
+    private static final class NameRecorder extends Remapper {
+
+        private final java.util.function.Predicate<String> interesting;
+
+        private final java.util.concurrent.atomic.AtomicReference<String> seen =
+                new java.util.concurrent.atomic.AtomicReference<>();
+
+        private NameRecorder(java.util.function.Predicate<String> interesting) {
+            this.interesting = interesting;
+        }
+
+        /** 前缀判据：只给「这次完全没有表、只想给一句人话」的那条路用。 */
+        static NameRecorder officialPrefix() {
+            return new NameRecorder(name -> name.startsWith(OFFICIAL_PREFIX)
+                    && !name.startsWith(INTERMEDIARY_PREFIX));
+        }
+
+        /** 查表判据：名字是某张表的**源侧**（本应被换掉）。 */
+        static NameRecorder sourceOf(List<HostNameMappings> tables) {
+            return new NameRecorder(name -> isSourceName(tables, name));
+        }
+
+        @Override
+        public String map(String internalName) {
+            if (interesting.test(internalName)) {
+                seen.compareAndSet(null, internalName);
+            }
+            return internalName;
+        }
+
+        Optional<String> first() {
+            return Optional.ofNullable(seen.get());
+        }
+    }
+
+    /** 这个名字是不是某张表的源侧名字（表里有它的类级行）。 */
+    private static boolean isSourceName(List<HostNameMappings> tables, String internalName) {
+        for (HostNameMappings table : tables) {
+            if (!table.classNameOrSame(internalName).equals(internalName)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 官方名 → intermediary 的重命名规则：类按表、成员先按（owner, 名, 描述符）、再按 SRG 名。 */
+    private static final class OfficialNames extends Remapper {
+
+        private final List<HostNameMappings> tables;
+
+        private final Map<String, String> srgMethods;
+
+        private final Map<String, String> srgFields;
+
+        private OfficialNames(List<HostNameMappings> tables, Map<String, String> srgMethods,
+                Map<String, String> srgFields) {
+            this.tables = tables;
+            this.srgMethods = srgMethods;
+            this.srgFields = srgFields;
+        }
+
+        @Override
+        public String map(String internalName) {
+            for (HostNameMappings table : tables) {
+                String mapped = table.classNameOrSame(internalName);
+                if (!mapped.equals(internalName)) {
+                    return mapped;
+                }
+            }
+            return internalName;
+        }
+
+        @Override
+        public String mapMethodName(String owner, String name, String descriptor) {
+            if (name.startsWith("<") || name.startsWith("lambda$")) {
+                // 构造器与合成 lambda 体本来就不被映射：它们不存在于任何映射表里。
+                return name;
+            }
+            for (HostNameMappings table : tables) {
+                Optional<String> mapped = table.mappedMember(owner, name, descriptor, HostNameMappings.MemberKind.METHOD);
+                if (mapped.isPresent()) {
+                    return mapped.get();
+                }
+            }
+            return srgMethods.getOrDefault(name + "|" + descriptor, name);
+        }
+
+        @Override
+        public String mapFieldName(String owner, String name, String descriptor) {
+            for (HostNameMappings table : tables) {
+                Optional<String> mapped = table.mappedMember(owner, name, descriptor, HostNameMappings.MemberKind.FIELD);
+                if (mapped.isPresent()) {
+                    return mapped.get();
+                }
+            }
+            return srgFields.getOrDefault(name, name);
+        }
+
+        @Override
+        public String mapRecordComponentName(String owner, String name, String descriptor) {
+            return mapFieldName(owner, name, descriptor);
+        }
+
+        @Override
+        public String mapInvokeDynamicMethodName(String name, String descriptor) {
+            // 这里的名字是函数式接口的方法名（{@code apply} / {@code run} / {@code makeConcatWithConstants}），
+            // 属于接口本身，不归原版映射表管。
+            return name;
+        }
+
+        @Override
+        public String mapModuleName(String name) {
+            return name;
+        }
+    }
+}

@@ -9,8 +9,9 @@ import java.util.Optional;
  *
  * <p>无选择器、无注入点：目标成员就是处理器方法的 {@code name+descriptor}，计划里的 {@code at} 为空。
  * 目标核对与选择器驱动型注解共用 {@link TargetChecks}，所以"宿主没有这个方法"给的是同一条
- * {@link InjectionRejectionCode#TARGET_METHOD_ABSENT}。{@code @Overwrite} 本身没有元素；
- * 出现任何元素都说明模组写错了或用了别的版本语义，一律拒绝而不是忽略。
+ * {@link InjectionRejectionCode#TARGET_METHOD_ABSENT}。{@code @Overwrite} 的 {@code remap} 单独放行：
+ * 它只说明"这个名字要不要按 refmap 重映射"，而我们把宿主名一律按字面量解析，这个开关对结果没有影响，
+ * 拒绝它只会把一条合法注解判死。其余元素出现即拒绝而不是忽略。
  */
 final class OverwriteParser implements InjectionAnnotationParser {
 
@@ -30,6 +31,9 @@ final class OverwriteParser implements InjectionAnnotationParser {
     public AnnotationParse parse(ParseContext context, AnnotationElements annotation) {
         List<InjectionRejection> rejections = new ArrayList<>();
         for (String name : annotation.names()) {
+            if ("remap".equals(name)) {
+                continue;
+            }
             rejections.add(new InjectionRejection(
                     InjectionRejectionCode.ELEMENT_UNSUPPORTED,
                     context.mixinClass(),
@@ -47,6 +51,7 @@ final class OverwriteParser implements InjectionAnnotationParser {
                     context.handlerDescriptor(),
                     kind(),
                     context.handlerMember(),
+                    Optional.empty(),
                     Optional.empty(),
                     new SourceRef(context.mixinClass(), "@" + annotationName(), context.handlerMember())));
         }

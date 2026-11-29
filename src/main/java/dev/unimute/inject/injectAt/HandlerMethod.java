@@ -1,7 +1,9 @@
 package dev.unimute.inject.injectAt;
 
+import java.util.Set;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
 
 /**
  * 一个处理器方法在 Mixin 类字节码里的事实：所属类、名称、描述符、访问标志。
@@ -14,8 +16,18 @@ import org.objectweb.asm.Opcodes;
  * @param descriptor        方法描述符
  * @param access            方法访问标志
  * @param ownerIsInterface  所属类是不是接口（决定 {@code INVOKESTATIC} 的 {@code itf} 标志）
+ * @param coerced           标了 {@code @Coerce} 的形参下标（0 起）：这些位置允许声明一个与目标形参不同的类型，
+ *                          发调用前按声明类型做一次 {@code CHECKCAST}。上游 {@code CallbackInjector#checkDescriptor}
+ *                          就是这么判的：位置相同即过，不同则必须带 {@code @Coerce}，且 {@code canCoerce} 肯才行
  */
-public record HandlerMethod(String owner, String name, String descriptor, int access, boolean ownerIsInterface) {
+public record HandlerMethod(String owner, String name, String descriptor, int access, boolean ownerIsInterface,
+        Set<Integer> coerced) {
+
+    /** 没有 {@code @Coerce} 形参的处理器：绝大多数处理器都是这一形态。 */
+    public HandlerMethod(
+            String owner, String name, String descriptor, int access, boolean ownerIsInterface) {
+        this(owner, name, descriptor, access, ownerIsInterface, Set.of());
+    }
 
     public HandlerMethod {
         if (owner == null || owner.isBlank()) {
@@ -27,6 +39,17 @@ public record HandlerMethod(String owner, String name, String descriptor, int ac
         if (descriptor == null || descriptor.isBlank()) {
             throw new IllegalArgumentException("handlerMethod.descriptor 不得为空");
         }
+        coerced = coerced == null ? Set.of() : Set.copyOf(coerced);
+    }
+
+    /** 第 {@code index} 个形参有没有 {@code @Coerce}。 */
+    public boolean isCoerced(int index) {
+        return coerced.contains(index);
+    }
+
+    /** 处理器的形参类型表。 */
+    public Type[] argumentTypes() {
+        return Type.getArgumentTypes(descriptor);
     }
 
     public boolean isStatic() {
@@ -35,6 +58,9 @@ public record HandlerMethod(String owner, String name, String descriptor, int ac
 
     /**
      * 处理器能不能被宿主类直接调用。private 一律不行；包可见 / protected 只在同一个包里才行。
+     *
+     * <p>已经合入宿主的实例处理器（{@code owner} 就是宿主）不受这条限制：它在合入后就是宿主的私有成员，
+     * 同类的 {@code INVOKESPECIAL} 天然可见。
      *
      * <p>这道核对的作用是让 {@code IllegalAccessError} 在变换期就变成带码的拒绝，而不是等运行期才炸。
      */
@@ -49,17 +75,24 @@ public record HandlerMethod(String owner, String name, String descriptor, int ac
     }
 
     /**
-     * 把调用该处理器的 {@code INVOKESTATIC} 写进目标方法。
+     * 把处理器调用写进目标方法。
      *
-     * <p>v1 只认静态处理器；非 static 处理器拒绝在此处抛异常，而不是悄悄生成一条会抛
-     * {@code IncompatibleClassChangeError} 的指令——变换器在调用本方法前已经核对过。
+     * <p>静态处理器走 {@code INVOKESTATIC}；实例处理器走 {@code ALOAD 0} + {@code INVOKESPECIAL}——
+     * 前提是它已经被合入宿主（{@code owner} 就是宿主本身），调用方在调用本方法前必须核对这一点。
+     * 两种形态都不改变参数栈形状，只有实例形态多压一次 {@code this}，所以调用方要相应抬高 {@code max_stack}。
      */
     public void emitInvocation(MethodVisitor visitor) {
         if (!isStatic()) {
-            throw new IllegalStateException(
-                    "处理器 " + owner + "#" + name + descriptor + " 不是 static，不能生成 INVOKESTATIC");
+            visitor.visitVarInsn(Opcodes.ALOAD, 0);
+            visitor.visitMethodInsn(Opcodes.INVOKESPECIAL, owner, name, descriptor, false);
+            return;
         }
         visitor.visitMethodInsn(Opcodes.INVOKESTATIC, owner, name, descriptor, ownerIsInterface);
+    }
+
+    /** 调用这个处理器要不要先在栈上放一个 {@code this}。 */
+    public boolean needsReceiver() {
+        return !isStatic();
     }
 
     private static String packageOf(String className) {

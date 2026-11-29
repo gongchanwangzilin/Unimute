@@ -25,9 +25,20 @@ public final class TraceValidator {
 
     /** 返回问题列表；空表示这份 trace 自洽。 */
     public static List<String> problems(LoadTrace trace) {
+        return problems(trace, true);
+    }
+
+    /**
+     * 带「本次是否本应有制品」的校验。
+     *
+     * @param artifactsExpected 零模组启动（只给宿主 jar）时传 {@code false}：「inputs 不能为空」这条判据
+     *     讲的是「放行的 trace 必须能说出加载了哪些制品」，而零制品时空 inputs 正是事实本身，
+     *     不是我们说不出来。其余判据（顺序、哈希形态、文件名不含路径）照旧适用。
+     */
+    public static List<String> problems(LoadTrace trace, boolean artifactsExpected) {
         List<String> problems = new ArrayList<>();
         checkVersion(trace, problems);
-        checkInputs(trace, problems);
+        checkInputs(trace, artifactsExpected, problems);
         checkPhases(trace, problems);
         checkEvents(trace, problems);
         checkRegistry(trace, problems);
@@ -41,8 +52,8 @@ public final class TraceValidator {
         }
     }
 
-    private static void checkInputs(LoadTrace trace, List<String> problems) {
-        if (trace.inputs().isEmpty()) {
+    private static void checkInputs(LoadTrace trace, boolean artifactsExpected, List<String> problems) {
+        if (artifactsExpected && trace.inputs().isEmpty()) {
             problems.add("inputs 不能为空：放行的 trace 必须能说出加载了哪些制品");
         }
         String previous = "";
@@ -141,15 +152,22 @@ public final class TraceValidator {
 
     private static void checkRegistry(LoadTrace trace, List<String> problems) {
         String previous = null;
+        LoadTrace.RegistryEntry previousEntry = null;
         for (LoadTrace.RegistryEntry entry : trace.registry()) {
-            String key = entry.slot() + "|" + entry.modId();
+            String key = entry.key();
             if (previous != null && previous.compareTo(key) > 0) {
-                problems.add("registry 必须按 (slot, modId) 升序: " + previous + " > " + key);
+                problems.add("registry 必须按身份键（slot|modId|declaredBy|member|strategy|origin）升序: "
+                        + previous + " > " + key);
             }
-            if (previous != null && previous.equals(key)) {
-                problems.add("registry 里出现重复条目: " + key);
+            if (previousEntry != null && previousEntry.key().equals(key)) {
+                // 这道检查校验的是我们自己的记账有没有记重，不是判定模组冲突：
+                // 同一条计划（同声明者、同成员、同策略、同注解来源）被记了两次才是重复。
+                problems.add("registry 里出现重复条目: 同一条注入计划被记录了两次：declaredBy="
+                        + entry.declaredBy() + " member=" + entry.member() + " strategy=" + entry.strategy()
+                        + " origin=" + entry.origin());
             }
             previous = key;
+            previousEntry = entry;
         }
     }
 

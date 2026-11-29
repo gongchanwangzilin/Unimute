@@ -137,9 +137,6 @@ public final class BootProgress implements AutoCloseable {
     /** 已经打过「界面置顶」那行没有（只打一次，日志里不刷屏）。 */
     private volatile boolean overlayAnnounced;
 
-    /** 本次启动的时刻：判「盘上那份报告是不是上一次留下的」就靠它。 */
-    private final long launchedAt = System.currentTimeMillis();
-
     private final SplashText text;
     private final PrintStream out;
     /** 有图形环境的那些部件；无头模式为空——空不是「缺了本该有的东西」，是这个模式不需要显示器。 */
@@ -199,11 +196,26 @@ public final class BootProgress implements AutoCloseable {
         out.flush();
     }
 
+    /**
+     * 窗口标题：**只由这一处产出**，输入就是完整的品牌串。
+     *
+     * <p>不加任何前缀——`version` 本身已经是 `Unimute <launcherVersion> (<mcVersion>)`
+     * （{@code UnimuteEntry.versionString} 与 {@code ClientBrand} 同一个形态）。这里再拼一次
+     * {@code SplashText} 的 "title" 就会得到「Unimute Unimute 0.1.0-… (1.20.1)」，
+     * 而那正是 2026-11-29 用户截图里的那串。
+     */
+    static String windowTitle(String version) {
+        return version;
+    }
+
     private static BootProgress openWindow(String version, Path gameDirectory, PrintStream out) {
         Font font = pickFont();
         SplashText text = SplashText.forGlyphs(font.canDisplayUpTo(CJK_PROBE) == -1);
 
-        JFrame frame = new JFrame(version);
+        // 标题只由一处产出：`version` 本身就是完整的品牌串（UnimuteEntry.versionString /
+        // ClientBrand 同一个形态）。这里再拼一次 SplashText 的 "title" 就会得到
+        // 「Unimute Unimute 0.1.0-… (1.20.1)」——一个事实两个产出方，今天已经栽过一次。
+        JFrame frame = new JFrame(windowTitle(version));
         frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
         frame.setResizable(false);
         PaintPanel panel = new PaintPanel();
@@ -292,19 +304,20 @@ public final class BootProgress implements AutoCloseable {
         }
         // 这一行必须说「本次跑的是谁」。盘上那份 unimute-report.json 是**上一次**启动写的，
         // 直接读它会把上一件的结论贴到这一件上（实测：跑 solmaid 报 mod=jade，跑 Jade 报 mod=krypton）。
-        // 所以 `mod=` 逐件取自本次的 jar 列表，报告只在这份报告确实由本次启动写出来时才算数。
-        // 三态必须分开：「这次写的」「上一次留下的」「盘上根本没有」。
-        // 合成一个布尔时，三者都显示成同一句话，读者分不清「我们的报告还没写完」与「这台机器从来没写过报告」。
-        Report reportState = reportState(gameDirectory);
-        boolean reportOfThisRun = reportState == Report.THIS_RUN;
+        // 所以 `mod=` 逐件取自本次的 jar 列表，报告只在它确实由**这个进程**写出来时才算数——
+        // 判据是报告里的 run 身份（pid + JVM 启动时刻），不是文件修改时间：后者答「新不新」，
+        // 我们要的是「谁写的」（实测四次启动三次读到上一轮，就因为中间有一步把旧文件碰新了）。
+        SplashMods.Origin origin = SplashMods.originOf(gameDirectory);
+        boolean reportOfThisRun = origin == SplashMods.Origin.THIS_RUN;
+        // 这句话说的是「本次统计还没写完」，不是「这份报告不是我们的」。启动早期盘上那份必然是
+        // 上一次的，把它说成「不是我写的」会让玩家读成我们的 bug——两件事的后果完全不同：
+        // 前者等一会就好，后者说明这一轮的结论没写下来。
         mods = reportOfThisRun
                 ? SplashMods.read(gameDirectory)
-                : SplashMods.unavailable(reportState == Report.STALE
-                        ? "报告是上一次启动留下的（" + SplashMods.REPORT_FILE + " 的修改时间早于本次启动），本次尚未产出"
-                        : "本次还没有写报告（" + SplashMods.REPORT_FILE + " 不在游戏目录里）");
-        // 不是本次写的就别摆一个像结论的汇总：玩家看到「本次统计还没写完」比看到上一次的数字或一句
-        // 「报告不可用」都更接近事实。
-        modSummary = reportOfThisRun ? summaryLine(mods) : text.get("modsPending");
+                : SplashMods.unavailable(origin == SplashMods.Origin.OTHER_RUN
+                        ? "本次统计还没写完（" + SplashMods.REPORT_FILE + " 上还留着上一次启动的报告，已忽略）"
+                        : "本次统计还没开始写（本次启动还没产出报告）");
+        modSummary = summaryLine(mods);
         for (Path jar : modJars) {
             String name = jar.getFileName().toString();
             Optional<SplashMods.Mod> reported = reportOfThisRun
@@ -314,49 +327,37 @@ public final class BootProgress implements AutoCloseable {
                     + " jar=" + name
                     + " loader=" + reported.map(SplashMods.Mod::loader).orElse("")
                     + " state=" + reported.map(mod -> mod.state().name()).orElse(SplashMods.State.UNKNOWN.name())
-                    + " code=" + reported.map(SplashMods.Mod::code).orElse(reportOfThisRun
-                            ? "REPORT_ENTRY_MISSING"
-                            : reportState == Report.STALE ? "REPORT_STALE" : "REPORT_ABSENT")
+                    + " code=" + reported.map(SplashMods.Mod::code).orElse(freshnessCode(origin))
                     + " gaps=" + reported.map(mod -> String.join(",", mod.gaps())).orElse("")
-                    + " report=" + reportState.tag());
+                    + " report=" + switch (origin) {
+                        case THIS_RUN -> "this-run";
+                        case NONE -> "none";
+                        case OTHER_RUN -> "stale";
+                    });
         }
         out.println("UNIMUTE_PROGRESS mods-summary=" + modSummary);
         render();
     }
 
     /**
-     * 盘上那份 {@code unimute-report.json} 属于谁：本次 / 上一次 / 根本没有。
+     * 报告没给出这一件的结论时的那一格码：三种情况是**三件事**，不许合成一个。
      *
-     * <p>三态分开的理由：合成了一个布尔之后，「本次还没写完」与「从来没写过」在日志里都是同一个字，
-     * 而这两件事的下一步完全不同（前者等一等，后者说明宿主没走到写报告那一步）。
+     * <ul>
+     *   <li>{@code REPORT_ENTRY_MISSING}——本次报告确实写了，但里面没有这一件；</li>
+     *   <li>{@code REPORT_PENDING}——本次还没生成报告（启动早期，盘上那份压根不存在）；</li>
+     *   <li>{@code REPORT_STALE}——盘上那份存在，但它是上一次启动留下的。</li>
+     * </ul>
+     *
+     * <p>后两者原来合成 {@code REPORT_STALE}，于是启动早期的正常状态被读成「读到了旧账」——
+     * 同一进程里先判「旧」再写「新」，读者会以为出错。**「还没生成」与「读到旧的」后果完全不同：
+     * 前者等一会就好，后者说明这一轮的结论没写下来。**
      */
-    enum Report {
-        THIS_RUN("this-run"),
-        STALE("stale"),
-        NONE("none");
-
-        private final String tag;
-
-        Report(String tag) {
-            this.tag = tag;
-        }
-
-        String tag() {
-            return tag;
-        }
-    }
-
-    /** 修改时间不早于本次启动时刻才算「本次写的」；不在盘上就是 {@link Report#NONE}。 */
-    private Report reportState(Path gameDirectory) {
-        Path report = gameDirectory.resolve(SplashMods.REPORT_FILE);
-        if (!Files.isRegularFile(report)) {
-            return Report.NONE;
-        }
-        try {
-            return Files.getLastModifiedTime(report).toMillis() >= launchedAt ? Report.THIS_RUN : Report.STALE;
-        } catch (IOException unreadable) {
-            throw new java.io.UncheckedIOException("读不出报告的修改时间: " + report, unreadable);
-        }
+    private static String freshnessCode(SplashMods.Origin origin) {
+        return switch (origin) {
+            case THIS_RUN -> "REPORT_ENTRY_MISSING";
+            case NONE -> "REPORT_PENDING";
+            case OTHER_RUN -> "REPORT_STALE";
+        };
     }
 
     /** 一行汇总：各状态各几件，总数取报告里的真实件数。 */

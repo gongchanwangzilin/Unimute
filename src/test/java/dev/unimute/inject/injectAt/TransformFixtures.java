@@ -196,6 +196,7 @@ public final class TransformFixtures {
                         atKind,
                         Optional.ofNullable(atTarget),
                         ordinal == null ? OptionalInt.empty() : OptionalInt.of(ordinal))),
+                Optional.empty(),
                 new SourceRef(mixinClass, annotation, handler));
     }
 

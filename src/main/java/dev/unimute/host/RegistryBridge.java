@@ -1,0 +1,694 @@
+package dev.unimute.host;
+
+import dev.unimute.failure.CapabilityGap;
+import dev.unimute.failure.CapabilityGapCodes;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.TreeMap;
+import java.util.function.Supplier;
+
+/**
+ * 注册桥：把模组经 Forge 垫片登记的延迟项转进原版注册表，并把「真的进去了几条」记成台账。
+ *
+ * <p>为什么必须有这一层：Forge 模组登记的是 {@code DeferredRegister} 的延迟项，落地时刻由事件总线派发
+ * {@code RegisterEvent} 决定。我们的事件总线还没接进启动路径，所以落地不能靠上游，只能由我们自己做——
+ * 而且必须做得**可查**：每条落地留一行台账，落地失败带码记缺口，不许 catch 之后接着往下跑。
+ *
+ * <p>反射边界：本类属于应用加载器一侧，<b>不 import 任何垫片类型</b>（{@code net.minecraftforge.**}），
+ * 也不 import 原版类型。原版入口一律用 {@code Class.forName(..., false, loader)} 在宿主加载器里按固定名字解析：
+ * {@code net.minecraft.class_2378}（Registry）的 {@code method_10230(Registry, Identifier, Object)}、
+ * {@code net.minecraft.class_7923}（BuiltInRegistries）里的注册表实例、{@code net.minecraft.class_2960}
+ * （ResourceLocation）的 {@code (namespace, path)} 构造器。这样应用加载器侧的类加载器永远不需要看见游戏类型。
+ *
+ * <p>为什么注册表实例是「按自身的键」找的，不是按字段名找：原版字段名在 intermediary 里同样是混淆的
+ * （{@code field_41177} 之类），拿字段名当判据等于把判据绑死在一张表上。这里遍历 {@code class_7923} 的静态字段，
+ * 取每个值是 {@code class_2378} 的字段，读它自身的 {@code method_30517()}（ResourceKey）→
+ * {@code method_29177()}（标识符），用标识符匹配「{@code minecraft:item}」这样的键。
+ *
+ * <p>三条不变式：
+ * <ol>
+ *   <li><b>只有真的调用成功才记台账</b>：{@link Landed} 的产生点在 {@code method_10230} 返回之后。</li>
+ *   <li><b>每个延迟项要么落地要么有缺口</b>：两条路的记录都带码（{@link CapabilityGapCodes}），不新增码。</li>
+ *   <li><b>输出顺序与遍历顺序无关</b>：台账按 (标识符, 注册表键) 排序，摘要行的 ids 取排序后的前三个。</li>
+ * </ol>
+ *
+ * <p><b>证据口径</b>：单元夹具能证明的是「桥被调用」（账里有一条延迟项、缺口带码），不能证明「进了原版注册表」——
+ * 后者要原版 {@code Bootstrap.bootStrap()} 跑过、注册表里有内容才谈得上，只能由真实启动给出。
+ */
+public final class RegistryBridge {
+
+    /** 原版注册表接口（mojmap {@code net.minecraft.core.Registry}）。 */
+    static final String VANILLA_REGISTRY = "net.minecraft.class_2378";
+
+    /** 原版内建注册表集合（mojmap {@code net.minecraft.core.registries.BuiltInRegistries}）。 */
+    static final String VANILLA_REGISTRIES = "net.minecraft.class_7923";
+
+    /** 原版资源标识符（mojmap {@code net.minecraft.resources.ResourceLocation}）。 */
+    static final String VANILLA_IDENTIFIER = "net.minecraft.class_2960";
+
+    /** 原版注册表键（mojmap {@code net.minecraft.resources.ResourceKey}）。 */
+    static final String VANILLA_RESOURCE_KEY = "net.minecraft.class_5321";
+
+    /** {@code Registry.register(Registry, ResourceLocation, T)} 的 intermediary 名。 */
+    static final String REGISTER_METHOD = "method_10230";
+
+    /** {@code Registry#getKey()} 的 intermediary 名：返回这张表自己的 ResourceKey。 */
+    static final String REGISTRY_KEY_METHOD = "method_30517";
+
+    /** {@code ResourceKey#location()} 的 intermediary 名。 */
+    static final String KEY_LOCATION_METHOD = "method_29177";
+
+    /**
+     * 注册表实例自报注册名的成员名：Forge 侧 {@code IForgeRegistry} 曾经有这个方法。
+     *
+     * <p>为什么要有这条退路：我们还没有 {@code ForgeRegistries}，夹具与将来的实现类用它把一个实例
+     * 与自己那张表对上；只有它读不出、原版键也读不出时，才按能力缺口拒绝这一条（不猜表）。
+     */
+    static final String REGISTRY_NAME_METHOD = "getRegistryName";
+
+    /** 落地失败（原版入口找不到 / 调用抛）的缺口码：属于「这个注册插槽我们还没接上」。 */
+    static final String LANDING_GAP_CODE = CapabilityGapCodes.Code.REGISTRY_SLOT_UNSUPPORTED.code();
+
+    /** 识不出目标注册表、或规则本身落地不了的缺口码：属于「调用可识别，但我们没有执行路径」。 */
+    static final String UNMAPPED_GAP_CODE = CapabilityGapCodes.Code.REGISTRY_UNMAPPED.code();
+
+    /** 声明分量没接线时 {@code registered=} 的取值：这是「没量过」，不是数字 0。 */
+    static final String UNKNOWN = "UNKNOWN";
+
+    private static final Object LOCK = new Object();
+
+    private static boolean installed;
+    private static List<Pending> pendings = new ArrayList<>();
+    private static List<HostRunner.Gap> recordedGaps = new ArrayList<>();
+    /** 最近一次算出的摘要行：崩溃页与界面读它，不另算。 */
+    private static Summary lastSummary;
+    private static Map<Long, Object> landedValues = new HashMap<>();
+    private static long nextHandle = 1L;
+
+    private RegistryBridge() {}
+
+    /**
+     * 一条等待落地的延迟项。
+     *
+     * @param handle    句柄：{@code RegistryObject} 靠它来问「我落地了吗」
+     * @param modId     归属模组（调用线程上的模组上下文，取不到时退回命名空间）
+     * @param registryId 目标注册表的键（{@code minecraft:item} 这类），落地时才解析
+     * @param factory   造注册值的工厂：落地那一刻才调用，与上游 {@code DeferredRegister} 一致
+     */
+    record Pending(
+            long handle,
+            String modId,
+            String namespace,
+            String path,
+            Object registry,
+            Supplier<?> factory,
+            String declaration) {
+
+        Pending {
+            Objects.requireNonNull(modId, "pending.modId");
+            Objects.requireNonNull(namespace, "pending.namespace");
+            Objects.requireNonNull(path, "pending.path");
+            Objects.requireNonNull(factory, "pending.factory");
+            Objects.requireNonNull(declaration, "pending.declaration");
+        }
+    }
+
+    /** 一条真的落进原版注册表的注册：三个字段用来回答「哪个项、进哪张表、谁注册的」。 */
+    public record Landed(String registryId, String identifier, String modId) {
+
+        public Landed {
+            Objects.requireNonNull(registryId, "landed.registryId");
+            Objects.requireNonNull(identifier, "landed.identifier");
+            Objects.requireNonNull(modId, "landed.modId");
+        }
+
+        /** 台账行：{@code registry registered <id> kind=<注册表键> mod=<模组>}。 */
+        public String line() {
+            return "registry registered " + identifier + " kind=" + registryId + " mod=" + modId;
+        }
+    }
+
+    /** 一次落地的结论：真的进去的条目 + 全部带码的缺口。 */
+    public record Result(List<Landed> landed, List<HostRunner.Gap> gaps) {
+
+        public Result {
+            landed = List.copyOf(landed);
+            gaps = List.copyOf(gaps);
+        }
+    }
+
+    /**
+     * 启动摘要的七项行 + 台账。
+     *
+     * <p>七项必须同一次取出、一行打印：分开取会印出自相矛盾的行（一条写着 matched=3、另一条写着 0 条注册）。
+     *
+     * <p><b>两条轴，不许折成一个数。</b>{@code scanned}/{@code matched}/{@code blocked}/
+     * {@code executable}/{@code unmatched} 描述的是**我们看见了什么**（静态站点）；
+     * {@code registered}/台账描述的是**运行期真的调用成功了几条**（延迟项由模组字节码在运行期登记，
+     * 一条站点可能对应多个落地项，也可能一个都不落地）。把两条轴相加，就等于把「我们看见了声明」
+     * 算成「模组的东西进了注册表」。
+     *
+     * <p>静态轴内部有一条算得平的等式：{@code matched == executable + blocked}——
+     * 每个命中的站点要么我们今天有执行路径（{@code executable}），要么在缺口里有一条点名它（{@code blocked}）。
+     * 两栏由两处代码各自算出（{@code executable} 读种类判据，{@code blocked} 数真正产出的缺口），
+     * 所以这条等式有内容：某个种类被判成没执行路径却不产缺口（藏账），或者产了缺口其实是可执行的种类，
+     * 都会在这里当场抛。
+     *
+     * @param scanned    扫过的类数
+     * @param matched    命中规则表的注册站点数
+     * @param executable 其中我们今天有执行路径的站点数
+     * @param blocked    其中进了缺口台账、逐条点名的站点数
+     * @param unmatched  看起来像注册、但规则表没覆盖的调用数
+     * @param landed     真的进了原版注册表的条目（{@code registered} 就是它的大小，不是扫描数）
+     */
+    /** 这一行是谁算的。两栏都要印：只印 {@code path} 仍可能把 {@code registered=0} 读成「扫描到 0 个」。 */
+    public enum Route {
+        /** 命令行路径：{@code HostRunner.execute} 跑过一次完整的绑定与落地。 */
+        CLI("cli"),
+        /** 游戏内路径：加载期只做扫描，落地要等引导跑过、延迟项在入口点里登记之后。 */
+        GAME("game");
+
+        private final String text;
+
+        Route(String text) {
+            this.text = text;
+        }
+
+        public String text() {
+            return text;
+        }
+    }
+
+    /** 落地这件事到底做没做：{@code pending} 是自证的话，读的人不必从 0 里猜。 */
+    public enum Landing {
+        DONE("done"),
+        PENDING("pending");
+
+        private final String text;
+
+        Landing(String text) {
+            this.text = text;
+        }
+
+        public String text() {
+            return text;
+        }
+    }
+
+    public record Summary(
+            int scanned,
+            int matched,
+            int executable,
+            int blocked,
+            int unmatched,
+            List<Landed> landed,
+            Route route,
+            Landing landing,
+            boolean declarationsWired) {
+
+        /** 老调用点（只有计数与落地条目）：按命令行路径、落地已完成，与这条接口出现时唯一的形态一致。 */
+        public Summary(int scanned, int matched, int executable, int blocked, int unmatched, List<Landed> landed) {
+            this(scanned, matched, executable, blocked, unmatched, landed, Route.CLI, Landing.DONE);
+        }
+
+        /** 已知从未接线之外的一切调用点：声明分量来自真实扫描/读回。 */
+        public Summary(
+                int scanned,
+                int matched,
+                int executable,
+                int blocked,
+                int unmatched,
+                List<Landed> landed,
+                Route route,
+                Landing landing) {
+            this(scanned, matched, executable, blocked, unmatched, landed, route, landing, true);
+        }
+
+        /**
+         * 同一批计数，但三个声明分量是占位的（装配点还没接线）。
+         *
+         * <p>为什么不直接印 {@code registered=0}：那个 0 的来源是「我们没把声明给进来」，不是「没有注册项落地」。
+         * 两者在没有声明输入时长得一模一样，而空输入永远给出一个合法的结论——这正是要消掉的假零。
+         */
+        public Summary withDeclarationsUnwired() {
+            return new Summary(
+                    scanned, matched, executable, blocked, unmatched, landed, route, landing, false);
+        }
+
+        /** 三个声明分量是不是真的量过；未接线时 {@code registered} 是「没量」而不是「是 0」。 */
+        public boolean declarationsWired() {
+            return declarationsWired;
+        }
+
+        public Summary {
+            if (scanned < 0 || matched < 0 || unmatched < 0 || executable < 0 || blocked < 0) {
+                throw new IllegalArgumentException("注册摘要的计数不得为负: scanned=" + scanned
+                        + " matched=" + matched + " executable=" + executable + " blocked=" + blocked
+                        + " unmatched=" + unmatched);
+            }
+            Objects.requireNonNull(route, "summary.route");
+            Objects.requireNonNull(landing, "summary.landing");
+            if (matched != executable + blocked) {
+                throw new IllegalArgumentException("命中的注册站点必须要么可执行、要么在缺口里被点名: matched="
+                        + matched + " executable=" + executable + " blocked=" + blocked);
+            }
+            landed = List.copyOf(landed);
+        }
+
+        /**
+         * 摘要行：{@code registry scanned=… matched=… blocked=… executable=… unmatched=… registered=… ids=<前三个>}。
+         *
+         * <p>{@code blocked=}/{@code executable=} 紧跟 {@code matched=}，是为了让
+         * {@code matched == blocked + executable} 在一行里就能验，不用去翻缺口清单。
+         */
+        public String line() {
+            return "registry scanned=" + scanned + " matched=" + matched + " blocked=" + blocked
+                    + " executable=" + executable + " unmatched=" + unmatched
+                    + " registered=" + (declarationsWired ? Integer.toString(landed.size()) : UNKNOWN)
+                    + " ids=" + ids()
+                    + " path=" + route.text() + " landing=" + landing.text();
+        }
+
+        /** 台账（逐条落地行），顺序与 {@link #landed()} 一致。 */
+        public List<String> ledger() {
+            List<String> lines = new ArrayList<>();
+            for (Landed entry : landed) {
+                lines.add(entry.line());
+            }
+            return List.copyOf(lines);
+        }
+
+        /** 前三个标识符，逗号分隔；一条都没落地时是空串而不是省略整行——空着不打才是藏账。 */
+        private String ids() {
+            StringBuilder joined = new StringBuilder();
+            for (Landed entry : landed.subList(0, Math.min(3, landed.size()))) {
+                if (!joined.isEmpty()) {
+                    joined.append(',');
+                }
+                joined.append(entry.identifier());
+            }
+            return joined.toString();
+        }
+    }
+
+    /**
+     * 把若干次类文件扫描折成一份摘要——**唯一一份折算式**，两条路径（游戏内加载 / 命令行加载）都走它。
+     *
+     * <p>两处各写一遍计数，就会出现「一条路径说 matched=3、另一条说 2」而谁都没错的情形；
+     * 这类数字是对外的证据，不许有两个算法。
+     *
+     * @param scans  逐个制品的扫描结果（顺序无关：全部是求和与计数）
+     * @param landed 此刻真的落进原版注册表的条目；还没落地就是空表，{@code registered=0} 是实情
+     */
+    static Summary survey(
+            List<RegistrySiteScanner.Scan> scans, List<Landed> landed, Route route, Landing landing) {
+        int scanned = 0;
+        int matched = 0;
+        int executable = 0;
+        int blocked = 0;
+        int unmatched = 0;
+        for (RegistrySiteScanner.Scan sites : scans) {
+            // 没扫过的那一份不计入任何一个计数：它的 0 不是结论，而它缺席这件事已经按模组落了
+            // NESTED_JAR_UNSUPPORTED 缺口（一条制品的视野限制一条记录，不在这里再编一个 0）。
+            if (!sites.scannedSites()) {
+                continue;
+            }
+            scanned += sites.scannedClasses();
+            matched += sites.matched().size();
+            unmatched += sites.unmatched().size();
+            for (RegistrySiteScanner.Site site : sites.matched()) {
+                if (site.kind().executable()) {
+                    executable++;
+                } else {
+                    blocked++;
+                }
+            }
+        }
+        return new Summary(scanned, matched, executable, blocked, unmatched, landed, route, landing);
+    }
+
+    /** 本次加载产出的摘要行，供崩溃页与界面复用；还没算过时为空。 */
+    static Optional<String> summaryLine() {
+        synchronized (LOCK) {
+            return Optional.ofNullable(lastSummary == null ? null : lastSummary.line());
+        }
+    }
+
+    /** 记下本次摘要：崩溃页正文要原样印这一行，不许在那里另算一个数字。 */
+    static void remember(Summary summary) {
+        synchronized (LOCK) {
+            lastSummary = summary;
+        }
+    }
+
+    /**
+     * 入口点跑完之后的那一步（游戏内路径把「落地」挂在这里）。
+     *
+     * <p>为什么是这个位置：延迟项的登记发生在入口点里，而落进原版注册表要求引导已经跑过——
+     * 两个条件都成立的那一刻，只有入口点刚跑完这一格。挂早了注册表还没装填完，挂晚（Main 之后）玩家已经在用了。
+     */
+    private static Runnable afterEntrypoints;
+
+    /** 登记这一次「入口点之后」的动作；上一次没跑的登记在这里被替换，不累积。 */
+    static void armAfterEntrypoints(Runnable step) {
+        synchronized (LOCK) {
+            afterEntrypoints = step;
+        }
+    }
+
+    /**
+     * 由入口点触发器在跑完之后叫一次。
+     *
+     * <p>先取走再执行：落地本身可能抛（那是我们的缺陷），抛了也不许留着一份登记等下一次误跑。
+     */
+    static void runAfterEntrypoints() {
+        Runnable step;
+        synchronized (LOCK) {
+            step = afterEntrypoints;
+            afterEntrypoints = null;
+        }
+        if (step != null) {
+            step.run();
+        }
+    }
+
+    /** 本次运行换上全新的一套账（上一次的延迟项与缺口不带过来）。 */
+    static void install() {
+        synchronized (LOCK) {
+            installed = true;
+            pendings = new ArrayList<>();
+            recordedGaps = new ArrayList<>();
+            landedValues = new HashMap<>();
+            lastSummary = null;
+            afterEntrypoints = null;
+            nextHandle = 1L;
+        }
+    }
+
+    /** 本次运行结束：清掉静态面，避免下一次运行读到上一次的账。 */
+    static void reset() {
+        synchronized (LOCK) {
+            installed = false;
+            pendings = new ArrayList<>();
+            recordedGaps = new ArrayList<>();
+            landedValues = new HashMap<>();
+            lastSummary = null;
+            afterEntrypoints = null;
+            nextHandle = 1L;
+        }
+    }
+
+    /**
+     * 登记一条延迟项（由 {@code DeferredRegister.register(String, Supplier)} 调用）：只记账，不落地。
+     *
+     * @return 句柄，{@code RegistryObject} 用它问落地状态
+     */
+    public static long deferred(String namespace, String path, Object registry, Supplier<?> factory) {
+        Objects.requireNonNull(namespace, "namespace");
+        Objects.requireNonNull(path, "path");
+        Objects.requireNonNull(factory, "factory");
+        synchronized (LOCK) {
+            requireInstalled();
+            long handle = nextHandle++;
+            String modId = modIdOf(namespace);
+            pendings.add(new Pending(
+                    handle, modId, namespace, path, registry, factory,
+                    "DeferredRegister#" + namespace + ":" + path));
+            return handle;
+        }
+    }
+
+    /**
+     * 延迟项落地时刻（由 {@code DeferredRegister.register(IEventBus)} 调用）：我们的事件总线还没接进启动路径，
+     * 这一路产出带码的缺口并点名 {@code DeferredRegister@<modId>}，绝不 no-op 静默通过。
+     */
+    public static void deferredToBus(String namespace, int deferredEntries) {
+        Objects.requireNonNull(namespace, "namespace");
+        synchronized (LOCK) {
+            requireInstalled();
+            String modId = modIdOf(namespace);
+            String declaration = "DeferredRegister@" + modId + " 的 " + deferredEntries + " 条延迟项（" + namespace + "）";
+            recordedGaps.add(gap(
+                    UNMAPPED_GAP_CODE,
+                    modId,
+                    declaration,
+                    declaration,
+                    "延迟项要等事件总线派发 RegisterEvent 才落地，我们的事件总线还没接进启动路径；"
+                            + "这些项由注册桥直接落地并单独记账"));
+        }
+    }
+
+    /** 一个句柄对应的落地值；没落地时是空的（{@code RegistryObject#get()} 据此按上游语义抛 NPE）。 */
+    public static Optional<Object> landedValue(long handle) {
+        synchronized (LOCK) {
+            return Optional.ofNullable(landedValues.get(handle));
+        }
+    }
+
+    /**
+     * 把账上的延迟项真的塞进原版注册表。
+     *
+     * @param loader 宿主加载器：原版类型只能在这里解析，不允许出现在应用加载器的常量池里
+     */
+    public static Result land(ClassLoader loader) {
+        Objects.requireNonNull(loader, "loader");
+        List<Pending> snapshot;
+        List<HostRunner.Gap> gaps = new ArrayList<>();
+        synchronized (LOCK) {
+            snapshot = List.copyOf(pendings);
+            gaps.addAll(recordedGaps);
+        }
+        List<Landed> landed = new ArrayList<>();
+        if (!snapshot.isEmpty()) {
+            landAll(loader, snapshot, landed, gaps);
+        }
+        landed.sort(Comparator.comparing(Landed::identifier).thenComparing(Landed::registryId));
+        return new Result(landed, gaps);
+    }
+
+    /**
+     * 一条注册缺口：先过 {@link CapabilityGap} 的校验（码必须已登记、理由不许空泛），再折成报告行。
+     * 校验留在这一处，产出点就不会出现「编一个码」或「一句『不支持』」。
+     */
+    static HostRunner.Gap gap(String code, String modId, String declaration, String location, String reason) {
+        CapabilityGap checked = new CapabilityGap(code, declaration, location, reason);
+        return new HostRunner.Gap(checked.code(), modId, checked.declaration() + " —— " + checked.reason());
+    }
+
+    private static void landAll(
+            ClassLoader loader, List<Pending> snapshot, List<Landed> landed, List<HostRunner.Gap> gaps) {
+        try {
+            Method register = registerMethod(loader);
+            Map<String, Object> registries = vanillaRegistries(loader);
+            for (Pending pending : snapshot) {
+                landOne(loader, register, registries, pending, landed, gaps);
+            }
+        } catch (Absent absent) {
+            for (Pending pending : snapshot) {
+                refuseLanding(gaps, pending, absent.code, absent.detail);
+            }
+        }
+    }
+
+    private static void landOne(
+            ClassLoader loader,
+            Method register,
+            Map<String, Object> registries,
+            Pending pending,
+            List<Landed> landed,
+            List<HostRunner.Gap> gaps) {
+        try {
+            String registryId = registryIdOf(loader, pending);
+            Object registry = Optional.ofNullable(registries.get(registryId))
+                    .orElseThrow(() -> new Absent(
+                            LANDING_GAP_CODE,
+                            "宿主里没有键为 " + registryId + " 的原版注册表（现有 "
+                                    + registries.keySet() + "），这条注册没有落点"));
+            Object identifier = vanillaIdentifier(loader, pending.namespace(), pending.path());
+            Object value = pending.factory().get();
+            register.invoke(null, registry, identifier, value);
+            synchronized (LOCK) {
+                landedValues.put(pending.handle(), value);
+            }
+            landed.add(new Landed(registryId, pending.namespace() + ":" + pending.path(), pending.modId()));
+        } catch (Absent absent) {
+            refuseLanding(gaps, pending, absent.code, absent.detail);
+        } catch (InvocationTargetException thrown) {
+            refuseLanding(gaps, pending, LANDING_GAP_CODE,
+                    "原版注册入口 " + REGISTER_METHOD + " 抛了异常: " + thrown.getCause());
+        } catch (IllegalAccessException denied) {
+            refuseLanding(gaps, pending, LANDING_GAP_CODE, "原版注册入口不可访问: " + denied);
+        }
+    }
+
+    /** 落地失败的唯一出口：带码记缺口，随后由报告逐条打印。 */
+    private static void refuseLanding(List<HostRunner.Gap> gaps, Pending pending, String code, String reason) {
+        gaps.add(gap(code, pending.modId(), pending.declaration(), "registry/" + pending.path(), reason));
+    }
+
+    /** 目标注册表的键：先问实例自报的名字，再读原版 {@code ResourceKey}；两条都读不出就带码拒绝这一条。 */
+    private static String registryIdOf(ClassLoader loader, Pending pending) {
+        return Optional.ofNullable(pending.registry())
+                .map(registry -> registryIdOf(loader, registry))
+                .orElseThrow(() -> new Absent(
+                        LANDING_GAP_CODE,
+                        "延迟项 " + pending.declaration() + " 的目标注册表没有句柄（上游 ForgeRegistries 我们还没提供），"
+                                + "识别不出该进哪张表"));
+    }
+
+    private static String registryIdOf(ClassLoader loader, Object registry) {
+        Optional<String> byName = publicMethod(registry.getClass(), REGISTRY_NAME_METHOD, 0)
+                .map(method -> String.valueOf(invoke(method, registry)));
+        return byName.or(() -> registryKeyLocation(loader, registry))
+                .orElseThrow(() -> new Absent(
+                        LANDING_GAP_CODE,
+                        "注册表实例 " + registry.getClass().getName() + " 既没有 " + REGISTRY_NAME_METHOD + "()，"
+                                + "也读不出自身的注册表键"));
+    }
+
+    /** 注册表实例自身的键：{@code Registry#getKey()} → {@code ResourceKey#location()}。 */
+    private static Optional<String> registryKeyLocation(ClassLoader loader, Object registry) {
+        return publicMethod(load(loader, VANILLA_REGISTRY), REGISTRY_KEY_METHOD, 0)
+                .flatMap(key -> publicMethod(load(loader, VANILLA_RESOURCE_KEY), KEY_LOCATION_METHOD, 0)
+                        .map(location -> String.valueOf(invoke(location, invoke(key, registry)))));
+    }
+
+    /** 原版注册表实例清单：键（标识符）→ 注册表。键读不出来的字段不参与匹配，也不静默当成空表。 */
+    /**
+     * 内建注册表：**按注册表自己登记的键**建索引（{@code minecraft:item} 这类），而不是按字段名列表。
+     *
+     * <p>为什么包内可见：读回（{@link RegistryReadbackWiring}）要用同一份对照，否则「哪个字段是哪张表」
+     * 会在两个地方各写一遍——那种漂移今天已经出现过好几次。
+     */
+    static Map<String, Object> vanillaRegistries(ClassLoader loader) {
+        Class<?> registries = load(loader, VANILLA_REGISTRIES);
+        Class<?> registryType = load(loader, VANILLA_REGISTRY);
+        Map<String, Object> byKey = new TreeMap<>();
+        for (Field field : registries.getDeclaredFields()) {
+            if (!Modifier.isStatic(field.getModifiers()) || !registryType.isAssignableFrom(field.getType())) {
+                continue;
+            }
+            Object value = staticValue(field);
+            registryKeyLocation(loader, value).ifPresent(location -> byKey.putIfAbsent(location, value));
+        }
+        return byKey;
+    }
+
+    /** 一个静态字段的值；读不动、或静态初始化器炸了都折算成带码的 {@link Absent}，不返回 null 装成功。 */
+    private static Object staticValue(Field field) {
+        try {
+            field.setAccessible(true);
+            return field.get(null);
+        } catch (IllegalAccessException denied) {
+            throw new Absent(LANDING_GAP_CODE, "读不到原版注册表字段 " + field.getName() + "：" + denied);
+        } catch (ExceptionInInitializerError broken) {
+            throw new Absent(LANDING_GAP_CODE, "原版注册表集合的静态初始化失败（引导尚未发生？）：" + broken.getException());
+        }
+    }
+
+    /**
+     * 原版注册入口 {@code method_10230(Registry, Identifier, Object)}：按签名找，不按名字猜。
+     *
+     * <p>为什么包内可见：包装式拦截（{@code HostBridge#method_10230}）要在记账之后原样调用同一个方法，
+     * 两处各找一遍就会出现「记账记的是 A、转调的是 B」。
+     */
+    static Method registerMethod(ClassLoader loader) {
+        Class<?> registryType = load(loader, VANILLA_REGISTRY);
+        Class<?> identifierType = load(loader, VANILLA_IDENTIFIER);
+        for (Method method : registryType.getMethods()) {
+            Class<?>[] parameters = method.getParameterTypes();
+            if (method.getName().equals(REGISTER_METHOD)
+                    && Modifier.isStatic(method.getModifiers())
+                    && parameters.length == 3
+                    && parameters[0] == registryType
+                    && parameters[1] == identifierType
+                    && parameters[2] == Object.class) {
+                return method;
+            }
+        }
+        throw new Absent(
+                LANDING_GAP_CODE,
+                "宿主加载器里的 " + VANILLA_REGISTRY + " 没有静态入口 " + REGISTER_METHOD
+                        + "(Registry, Identifier, Object)，注册没法落到原版表里");
+    }
+
+    /** 构造原版资源标识符：{@code new ResourceLocation(namespace, path)}。 */
+    private static Object vanillaIdentifier(ClassLoader loader, String namespace, String path) {
+        Class<?> identifier = load(loader, VANILLA_IDENTIFIER);
+        try {
+            Constructor<?> constructor = identifier.getConstructor(String.class, String.class);
+            return constructor.newInstance(namespace, path);
+        } catch (NoSuchMethodException | InstantiationException | IllegalAccessException | InvocationTargetException absent) {
+            throw new Absent(
+                    LANDING_GAP_CODE, "构造原版资源标识符 " + namespace + ":" + path + " 失败：" + absent);
+        }
+    }
+
+    /** 在宿主加载器里解析一个原版类型；解析不到就是带码的缺口，不是「没有这个类所以跳过」。 */
+    private static Class<?> load(ClassLoader loader, String binaryName) {
+        try {
+            return Class.forName(binaryName, false, loader);
+        } catch (ClassNotFoundException absent) {
+            throw new Absent(
+                    LANDING_GAP_CODE,
+                    "宿主加载器 " + loader + " 里没有原版类型 " + binaryName + "（" + absent.getMessage() + "）");
+        }
+    }
+
+    /** 某个公开方法；没有就空着——「没有这个方法」是合法形态（原版键与 Forge 自报名两条路各走各的）。 */
+    private static Optional<Method> publicMethod(Class<?> owner, String name, int parameterCount) {
+        for (Method method : owner.getMethods()) {
+            if (method.getName().equals(name) && method.getParameterCount() == parameterCount) {
+                return Optional.of(method);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** 调用一个无参方法；抛了或不可访问都是带码缺口，不吞。 */
+    private static Object invoke(Method method, Object target) {
+        try {
+            return method.invoke(target);
+        } catch (IllegalAccessException denied) {
+            throw new Absent(LANDING_GAP_CODE, "调不到 " + method + "：" + denied);
+        } catch (InvocationTargetException thrown) {
+            throw new Absent(LANDING_GAP_CODE, method + " 抛了：" + thrown.getCause());
+        }
+    }
+
+    private static String modIdOf(String namespace) {
+        return Optional.ofNullable(HostBridge.currentMod()).orElse(namespace);
+    }
+
+    private static void requireInstalled() {
+        if (!installed) {
+            throw new IllegalStateException(
+                    "注册桥没有安装：RegistryBridge.install 未调用就发生了延迟登记——那是执行器的缺陷，不是模组的");
+        }
+    }
+
+    /** 一条落地路径上的失败：带码 + 具体细节，由调用点的 catch 折成缺口台账。 */
+    private static final class Absent extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+
+        private final String code;
+        private final String detail;
+
+        private Absent(String code, String detail) {
+            super(detail);
+            this.code = code;
+            this.detail = detail;
+        }
+    }
+}

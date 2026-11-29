@@ -17,15 +17,139 @@ import org.junit.jupiter.api.Test;
  */
 class CapabilityGapCodesTest {
 
+    /** 注入层（{@code inject/arg/ArgRefusalCode}）里语义为「合法 Mixin 语义、我们不承载」的七个码。 */
+    private static final Set<String> INJECT_LAYER_GAPS = Set.of(
+            "AT_KIND_UNKNOWN",
+            "AT_SHIFT_BY_UNSUPPORTED",
+            "AT_ELEMENT_UNSUPPORTED",
+            "SLICE_ELEMENT_UNSUPPORTED",
+            "SLICE_SPECIFIER_UNSUPPORTED",
+            "ELEMENT_UNSUPPORTED",
+            "SELECTOR_TARGET_ARRAY_UNSUPPORTED");
+
     private static final Set<String> EXPECTED = Set.of(
-            "MIXIN_TARGET_MEMBER_MALFORMED",
             "MIXIN_TARGET_SCOPE_UNSUPPORTED",
             "MIXIN_TARGET_CLASS_UNRESOLVED",
-            "MIXIN_TARGET_SIGNATURE_MISMATCH",
+            "MIXIN_TARGET_TYPE_REFERENCE_UNSUPPORTED",
+            "MIXIN_TARGET_DESCRIPTOR_UNTRANSLATED",
+            "MIXIN_TARGET_MEMBER_AMBIGUOUS",
+            "MIXIN_TARGET_NOT_ACCESSIBLE",
+            "MIXIN_TARGET_WILDCARD_UNSUPPORTED",
+            "MIXIN_TARGET_SELECTOR_REGEX_UNSUPPORTED",
+            "MIXIN_SLICE_UNSUPPORTED",
             "MIXIN_TARGET_MEMBER_UNRESOLVED",
             "MIXIN_TARGET_INHERITED_UNSUPPORTED",
+            "MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT",
             "SOURCE_LOADER_UNSUPPORTED",
-            "ENTRYPOINT_ARGUMENT_UNSUPPORTED");
+            "ENTRYPOINT_ARGUMENT_UNSUPPORTED",
+            "MIXIN_INJECTOR_UNSUPPORTED",
+            "MIXIN_REQUIRE_COUNT_UNSUPPORTED",
+            "AT_KIND_UNKNOWN",
+            "AT_SHIFT_BY_UNSUPPORTED",
+            "AT_ELEMENT_UNSUPPORTED",
+            "SLICE_ELEMENT_UNSUPPORTED",
+            "SLICE_SPECIFIER_UNSUPPORTED",
+            "ELEMENT_UNSUPPORTED",
+            "SELECTOR_TARGET_ARRAY_UNSUPPORTED",
+            "ACCESS_WIDENER_UNSUPPORTED",
+            "MIXIN_PLUGIN_UNSUPPORTED",
+            "NESTED_JAR_UNSUPPORTED",
+            "LANGUAGE_ADAPTER_UNSUPPORTED",
+            "ACCESS_TRANSFORMER_UNSUPPORTED",
+            "MIXIN_DECLARATION_MISSING",
+            "EVENT_LISTENER_UNRESOLVED",
+            "CLIENT_HOOK_UNRESOLVED",
+            "MIXIN_CLASS_BYTES_ABSENT",
+            "REGISTRY_VALUE_CLASS_UNSUPPORTED",
+            "REGISTRY_SLOT_UNSUPPORTED",
+            "REGISTRY_UNMAPPED",
+            "EVENT_UNMAPPED",
+            "CLIENT_UNMAPPED",
+            "MOD_CLASS_UNRESOLVED",
+            "METADATA_KEY_UNSUPPORTED",
+            "MC_VERSION_UNDECLARED",
+            "MULTI_MOD_ARTIFACT_UNSUPPORTED",
+            "DEPENDENCY_RANGE_UNPARSEABLE",
+            "MIXIN_CONFIG_PARENT_UNSUPPORTED",
+            "MIXIN_TARGET_COVERAGE_UNPROVEN",
+            "MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN",
+            "LAUNCH_PLUGIN_UNSUPPORTED",
+            "HOST_INDEX_PROVENANCE_MISMATCH",
+            "SELECTOR_DESCRIPTOR_UNDECLARED_AT_ARG",
+            "SELECTOR_DESCRIPTOR_UNDECLARED_AT_KIND",
+            "INJECT_PLAN_UNRESOLVED_AT_ARBITRATION",
+            "INJECT_TARGET_AMBIGUOUS",
+            "MOD_ARTIFACT_UNRESOLVED",
+            "INJECTION_NO_PLAN",
+            "CLAUSE_REGISTRY_UNAVAILABLE",
+            "MOD_IDENTITY_UNKNOWN",
+            "UI_BRAND_TITLE_FAILED",
+            "UI_BRAND_TITLE_THREAD_UNPROVEN",
+            "REFMAP_DECLARED_BUT_ABSENT",
+            "MIXIN_TARGET_NAME_NOT_PROJECTED",
+            "UNIQUE_CLASS_LEVEL_UNSUPPORTED",
+            "NESTED_LIBRARY_SKIPPED");
+
+    /** 转换侧缺口码族：元数据与制品形态我们还没做到的，与宿主侧缺口分开登记。 */
+    private static final Set<String> SOURCE_SIDE_GAPS = Set.of(
+            "METADATA_KEY_UNSUPPORTED",
+            "MC_VERSION_UNDECLARED",
+            "MULTI_MOD_ARTIFACT_UNSUPPORTED",
+            // 版本区间是合法 Maven 语法，判不了是「我们没写求值器」——我方债，与「语法坏」分两码。
+            "DEPENDENCY_RANGE_UNPARSEABLE",
+            "MIXIN_CONFIG_PARENT_UNSUPPORTED",
+            // refmap 缺表与类级 @Unique：写法合法、我们不承载，归我方债。
+            "REFMAP_DECLARED_BUT_ABSENT",
+            "UNIQUE_CLASS_LEVEL_UNSUPPORTED");
+
+    /** 宿主侧缺口码族：适配层认不出订阅点/注册形态时用，与插槽解析缺口分开登记。 */
+    private static final Set<String> HOST_SIDE_GAPS = Set.of(
+            "EVENT_LISTENER_UNRESOLVED",
+            "CLIENT_HOOK_UNRESOLVED",
+            "MIXIN_CLASS_BYTES_ABSENT",
+            "REGISTRY_VALUE_CLASS_UNSUPPORTED",
+            "REGISTRY_SLOT_UNSUPPORTED",
+            "REGISTRY_UNMAPPED",
+            "EVENT_UNMAPPED",
+            "CLIENT_UNMAPPED",
+            "MOD_CLASS_UNRESOLVED",
+            "MOD_ARTIFACT_UNRESOLVED",
+            "INJECTION_NO_PLAN",
+            "NESTED_LIBRARY_SKIPPED");
+
+    /** 启动阶段缺口码族：模组声明了某个生命周期阶段，而我们整段都没有。 */
+    private static final Set<String> LAUNCH_SIDE_GAPS = Set.of("LAUNCH_PLUGIN_UNSUPPORTED");
+    /**
+     * 选择器描述符缺失（L3 解析器）与仲裁入口处描述符仍空（我方回填漏了一节，L4 前置检查）的三个码。
+     *
+     * <p>「多候选选不出唯一」{@code INJECT_TARGET_AMBIGUOUS} 也属于这一族：它**进缺口桶**、判决
+     * {@code PARTIALLY_EFFECTIVE}——用户定的非我方问题只有四类，落点定不下来不属于任何一类，
+     * 所以它既不能进分子，也不能算干净 PASS。
+     *
+     * <p>单独成一家族而不是塞进 {@code INJECT_LAYER_GAPS}：那一栏的语义是「合法 Mixin 语义、我们不承载」，
+     * 这三条说的是「我们判不了这一个是哪个」，归因同属我方债，但修的地方与判据都不同。
+     */
+    private static final Set<String> SELECTOR_ARBITRATION_GAPS = Set.of(
+            "SELECTOR_DESCRIPTOR_UNDECLARED_AT_ARG",
+            "SELECTOR_DESCRIPTOR_UNDECLARED_AT_KIND",
+            "INJECT_PLAN_UNRESOLVED_AT_ARBITRATION",
+            "INJECT_TARGET_AMBIGUOUS");
+
+
+    /** 中间产物自证缺口：我们读到的索引与被消费的语义不合（过期索引/指纹不符）。 */
+    private static final Set<String> INDEX_SIDE_GAPS = Set.of("HOST_INDEX_PROVENANCE_MISMATCH");
+
+    /**
+     * L1 自己的缺口码族：条款表取不到、模组身份判不出、界面品牌没换成我们的。
+     *
+     * <p>它们不以 {@code MIXIN_TARGET_} 开头，所以必须在家族清单里点名——否则「缺口码只许来自已声明的家族」
+     * 这条用例会把一个**真实登记过**的码判成野码，而那正是它存在的理由的反面。
+     */
+    private static final Set<String> DIAGNOSTIC_SIDE_GAPS = Set.of(
+            "CLAUSE_REGISTRY_UNAVAILABLE",
+            "MOD_IDENTITY_UNKNOWN",
+            "UI_BRAND_TITLE_FAILED",
+            "UI_BRAND_TITLE_THREAD_UNPROVEN");
 
     @Test
     void registeredSetMatchesDeclaredCodesExactly() {
@@ -33,6 +157,14 @@ class CapabilityGapCodesTest {
         assertEquals(EXPECTED.size(), CapabilityGapCodes.all().size());
     }
 
+    /**
+     * 不变式：<b>枚举里的每个码，要么算我方债，要么在排除表里</b>——两处合起来必须正好等于枚举。
+     *
+     * <p>这条先前写的是「枚举 == 缺口表」，在「文本不成形是模组的事」落地后就不成立了：
+     * {@code MIXIN_TARGET_MEMBER_MALFORMED} 仍是枚举成员、仍会被产出，但不该进缺口桶。
+     * 放宽到「枚举 = 缺口 ∪ 排除」而不是删掉断言，是因为它挡的是同一件事：
+     * 枚举里加了码却没在判定表里表态，那个码会在报表里凭空消失。
+     */
     @Test
     void enumAndRegisteredStringsAgree() {
         Set<String> fromEnum = new TreeSet<>();
@@ -40,7 +172,16 @@ class CapabilityGapCodesTest {
             assertEquals(code.name(), code.code(), "失败码文本由枚举名给出，不允许两套写法");
             fromEnum.add(code.code());
         }
-        assertEquals(fromEnum, CapabilityGapCodes.all());
+        Set<String> covered = new TreeSet<>(CapabilityGapCodes.all());
+        covered.addAll(CapabilityGapCodes.notCapabilityGaps());
+        assertEquals(fromEnum, covered, "枚举里的每个码都必须在「缺口表」或「排除表」里表态");
+        assertTrue(
+                CapabilityGapCodes.all().stream()
+                        .noneMatch(CapabilityGapCodes.notCapabilityGaps()::contains),
+                "同一个码不许既算缺口又被排除");
+        assertTrue(
+                CapabilityGapCodes.notCapabilityGaps().stream().allMatch(fromEnum::contains),
+                "排除表里的码必须是枚举里真实存在的");
     }
 
     /** 缺口码只允许三个家族：六个插槽解析码（CLS-005）、来源加载器缺口码（CLS-006）与入口点参数缺口码（CLS-004）。 */
@@ -49,14 +190,54 @@ class CapabilityGapCodesTest {
         for (String code : CapabilityGapCodes.all()) {
             assertTrue(
                     code.startsWith("MIXIN_TARGET_")
+                            || HOST_SIDE_GAPS.contains(code)
+                            || SOURCE_SIDE_GAPS.contains(code)
+                            || LAUNCH_SIDE_GAPS.contains(code)
+                            || INDEX_SIDE_GAPS.contains(code)
+                            || DIAGNOSTIC_SIDE_GAPS.contains(code)
                             || code.equals("SOURCE_LOADER_UNSUPPORTED")
-                            || code.equals("ENTRYPOINT_ARGUMENT_UNSUPPORTED"),
+                            || code.equals("ENTRYPOINT_ARGUMENT_UNSUPPORTED")
+                            || code.equals("MIXIN_INJECTOR_UNSUPPORTED")
+                            || code.equals("MIXIN_REQUIRE_COUNT_UNSUPPORTED")
+                            || code.equals("ACCESS_WIDENER_UNSUPPORTED")
+                            || code.equals("MIXIN_PLUGIN_UNSUPPORTED")
+                            || code.equals("NESTED_JAR_UNSUPPORTED")
+                            || code.equals("LANGUAGE_ADAPTER_UNSUPPORTED")
+                            || code.equals("ACCESS_TRANSFORMER_UNSUPPORTED")
+                            || code.equals("MIXIN_DECLARATION_MISSING")
+                            || INJECT_LAYER_GAPS.contains(code)
+                            || SELECTOR_ARBITRATION_GAPS.contains(code)
+                            || code.equals("MIXIN_SLICE_UNSUPPORTED")
+                            // 我方缺口：类不在索引里、没有完整覆盖作正面证据时不许断言「类不存在」。
+                            // 前缀不是 MIXIN_TARGET_*（它是 L4 归因链上产出的码），所以在这里显式登记家族。
+                            || code.equals("MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT"),
                     "缺口码必须属于已声明的缺口家族: " + code);
         }
+        // 数不写死：写死的数字每次加码都只能改数字，改完之后它与「调阈值迎合代码」没有区别。
+        // 改成清单：加一个插槽解析缺口码，必须在这里点名，否则它悄悄进了缺口桶却没人知道是哪一条。
+        Set<String> slotGaps = new TreeSet<>(CapabilityGapCodes.all().stream()
+                .filter(code -> code.startsWith("MIXIN_TARGET_"))
+                .toList());
         assertEquals(
-                6,
-                CapabilityGapCodes.all().stream().filter(code -> code.startsWith("MIXIN_TARGET_")).count(),
-                "插槽解析缺口码仍是六个");
+                new TreeSet<>(Set.of(
+                        "MIXIN_TARGET_CLASS_UNRESOLVED",
+                        "MIXIN_TARGET_TYPE_REFERENCE_UNSUPPORTED",
+                        "MIXIN_TARGET_DESCRIPTOR_UNTRANSLATED",
+                        "MIXIN_TARGET_MEMBER_AMBIGUOUS",
+                        "MIXIN_TARGET_NOT_ACCESSIBLE",
+                        "MIXIN_TARGET_WILDCARD_UNSUPPORTED",
+                        "MIXIN_TARGET_SELECTOR_REGEX_UNSUPPORTED",
+                        "MIXIN_TARGET_MEMBER_UNRESOLVED",
+                        "MIXIN_TARGET_NAME_NOT_PROJECTED",
+                        "MIXIN_TARGET_INHERITED_UNSUPPORTED",
+                        "MIXIN_TARGET_SCOPE_UNSUPPORTED",
+                        "MIXIN_TARGET_COVERAGE_UNPROVEN",
+                        "MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN")),
+                slotGaps,
+                "插槽解析缺口码清单：原六个 + 裸名多候选 + 目标成员不可访问 + 通配多命中 + 选择器正则"
+                        + " + 视野未覆盖 + 拼写认不出 + refmap 类型引用解析不出 + 描述符换算不成功。"
+                        + "（MIXIN_TARGET_MEMBER_MALFORMED 与 MIXIN_TARGET_SIGNATURE_MISMATCH 不在此列："
+                        + "文本不成形、以及换算成功后的签名对不上，都是模组的事，已移入排除表）");
         assertTrue(CapabilityGapCodes.isCapabilityGap("SOURCE_LOADER_UNSUPPORTED"), "Forge 制品属加载器能力缺口");
         assertTrue(
                 CapabilityGapCodes.isCapabilityGap("ENTRYPOINT_ARGUMENT_UNSUPPORTED"),

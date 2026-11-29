@@ -41,14 +41,40 @@ public enum InjectionRejectionCode {
     /** {@code at} 的种类需要 {@code target}，但没给。 */
     AT_TARGET_MISSING,
 
+    /** {@code at.target} 不是该注入点种类接受的字面量形态。 */
+    AT_TARGET_MALFORMED,
+
     /** {@code at} 的种类不需要 {@code target}，却给了。 */
     AT_TARGET_UNEXPECTED,
 
     /** {@code at} 上出现未解释的元素（例如 {@code shift}、{@code by}、{@code args}、{@code slice}）。 */
     AT_ELEMENT_UNSUPPORTED,
 
+    /**
+     * {@code @At(id = "...")} 指名的 slice 不存在。
+     *
+     * <p><b>有意与上游不一致</b>：上游遇到未知 id 是静默退化——{@code MethodSlices.java:81-83} 查不到返回
+     * {@code null} 而不抛，{@code InjectorTarget.java:147-160} 在 {@code sliceInfo == null} 处的原注释是
+     * {@code // No slice exists so just wrap the method insns}，即**包住整个方法**。
+     * 那条路在我们这里是「静默错做」：落点还在、注入还在、日志全绿，只是范围被放大到整个方法。
+     * 所以上游退化、我们拒绝——**范围放大比失败更贵**。
+     */
+    AT_SLICE_ID_UNKNOWN,
+
     /** 注解上出现未解释的元素（例如 {@code @Inject.require}、{@code @ModifyVariable.index}）。 */
     ELEMENT_UNSUPPORTED,
+
+    /**
+     * {@code @Inject(locals = ...)}：捕获面尚未实现。
+     *
+     * <p>为什么给它一个专码而不是并进 {@code ELEMENT_UNSUPPORTED}：{@code locals} 曾经在
+     * {@code InjectParser} 的白名单里，于是 113 条 {@code CAPTURE_FAILHARD}/{@code CAPTURE_SOFT} 被**接受**、
+     * 台账写 {@code APPLIED}、实际按 {@code NO_CAPTURE} 跑——**假生效**。它比带码拒绝更糟：
+     * 拒绝在报表上看得见，假 APPLIED 看不见，玩家少功能而日志干干净净。
+     *
+     * <p><b>放开条件：与捕获实现同一批放开，不许分两批。</b>
+     */
+    INJECT_LOCALS_UNSUPPORTED,
 
     /** {@code @Accessor} 没有给出显式字段名。 */
     ACCESSOR_FIELD_MISSING,
@@ -56,8 +82,65 @@ public enum InjectionRejectionCode {
     /** {@code @Accessor} 的方法形状既不是 getter 也不是 setter。 */
     ACCESSOR_SHAPE_UNSUPPORTED,
 
+    /**
+     * {@code @At("CONSTANT")} 没有给出常量判别式（{@code args} 里一个都没写）。
+     *
+     * <p>与 {@code @Constant} 宽容的那一侧相反：{@code @Constant} 缺席时按处理器返回类型匹配，
+     * 而 {@code @At("CONSTANT")} 路径上游 {@code validateDiscriminator(..., "V", ...)} 传的是
+     * {@code "V"}，{@code count == 0} 时保留 {@code "V"} 并直接抛
+     * {@code No constant discriminator could be parsed in @At("CONSTANT") args}（{@code BeforeConstant.java:190-194}）。
+     */
+    AT_CONSTANT_DISCRIMINATOR_MISSING,
+
+    /** {@code @Constant} 同时写了多个判别式：上游 {@code validateDiscriminator} 对此是硬失败。 */
+    CONSTANT_DISCRIMINATOR_CONFLICT,
+
+    /** {@code @Constant.expandZeroConditions} 要求把隐式零比较当常量改写，本层不实现。 */
+    CONSTANT_ZERO_CONDITION_UNSUPPORTED,
+
+    /** {@code @Invoker} 既没写目标名，方法名也推不出目标名。 */
+    INVOKER_TARGET_NAME_MISSING,
+
+    /** {@code @Invoker} 指向构造器（对象工厂），但处理器的形状不是上游要求的那一种。 */
+    INVOKER_FACTORY_SHAPE_UNSUPPORTED,
+
+    /**
+     * {@code @Group} 的 {@code min}/{@code max} 写了 0 或别的负值。
+     *
+     * <p>上游 {@code InjectorGroupInfo.setMinRequired}/{@code setMaxAllowed} 对 {@code < 1} 直接抛
+     * {@code IllegalArgumentException}（{@code "Cannot set zero or negative value"}），只把 {@code -1}
+     * 当作「没声明」；本层把这条在解析期变成带码拒绝，而不是留到计数核对时按「没有要求」处理。
+     */
+    GROUP_CONSTRAINT_INVALID,
+
+    /** 注解上的 {@code slice} 出现未解释的元素。 */
+    SLICE_ELEMENT_UNSUPPORTED,
+
+    /**
+     * {@code slice} 的形态我们不支持：端点种类不能当区间边界（例如 {@code STORE}）、端点带 {@code shift}、
+     * 或者区间端点本身是我们没解释的说明符。**一条码**——具体是哪个端点、什么形态、我们缺什么，
+     * 全写在 detail 里；同一语义拆成两条码会让按码聚合的报表对不上。
+     */
+    MIXIN_SLICE_UNSUPPORTED,
+
     /** 目标清单里没有这个宿主类。 */
     TARGET_CLASS_ABSENT,
+
+    /**
+     * 目标类名翻译之后确认：<b>该命名空间的索引完整，而这个类在本版本里确实不存在</b>。
+     *
+     * <p>与 {@link #TARGET_CLASS_ABSENT} 分开：后者只说明「我们这张表里没有」，可能是模组写错，
+     * 也可能是我们的索引没覆盖；这一条带的是「查过了，本版本没有」——归模组缺陷。
+     */
+    TARGET_CLASS_NOT_IN_VERSION,
+
+    /**
+     * 目标类名所在的命名空间<b>我方索引没覆盖</b>，无法判断它到底存不存在。
+     *
+     * <p>这一条必须单独存在：把「我们没看清」并进 {@code TARGET_CLASS_ABSENT} 或
+     * {@code TARGET_CLASS_NOT_IN_VERSION}，都会把我们的账记到模组头上。
+     */
+    TARGET_CLASS_NOT_INDEXED,
 
     /** 宿主类存在，但没有这个成员。 */
     TARGET_METHOD_ABSENT

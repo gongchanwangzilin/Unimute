@@ -24,7 +24,18 @@ public record TransformSite(
         String targetClass,
         String member,
         Optional<String> atTarget,
-        int matchIndex) {
+        int matchIndex,
+        String selection,
+        int insnIndex) {
+
+    /**
+     * 「第几个匹配」与「方法里第几条指令」是两个量，不许共用一个字段。
+     *
+     * <p>台账要的是前者（上游 {@code @At(ordinal=N)} 就是这个度量），写入器要的是后者（它按遍历到的
+     * 绝对指令序号回查落点）。一度只有 {@code matchIndex}，写入器按绝对序号查一张按匹配序号建的表，
+     * 于是只有落在第 0 条指令上的重定向才会命中——其余原样透传、**字节码里什么都没写，台账却记
+     * {@code APPLIED}**。那是「做了、账上说做了、字节码里没有」，比能力缺口难查得多。
+     */
 
     public TransformSite {
         Objects.requireNonNull(kind, "transformSite.kind");
@@ -35,6 +46,29 @@ public record TransformSite(
         if (matchIndex < 0) {
             throw new IllegalArgumentException("matchIndex 不得为负: " + matchIndex);
         }
+        selection = selection == null ? "" : selection;
+    }
+
+    /** 两者相同时的写法（不承载「匹配序号 ≠ 指令序号」的变换器用它）。 */
+    public TransformSite(
+            InjectionKind kind,
+            AtKind atKind,
+            String targetClass,
+            String member,
+            Optional<String> atTarget,
+            int matchIndex,
+            String selection) {
+        this(kind, atKind, targetClass, member, atTarget, matchIndex, selection, matchIndex);
+    }
+
+    public TransformSite(
+            InjectionKind kind,
+            AtKind atKind,
+            String targetClass,
+            String member,
+            Optional<String> atTarget,
+            int matchIndex) {
+        this(kind, atKind, targetClass, member, atTarget, matchIndex, "", matchIndex);
     }
 
     /** 确定性文本，用于排序键与测试断言。 */
@@ -47,6 +81,10 @@ public record TransformSite(
                 .append('#')
                 .append(member);
         atTarget.ifPresent(value -> text.append(" @").append(value));
-        return text.append(" #").append(matchIndex).toString();
+        text.append(" #").append(matchIndex);
+        if (!selection.isEmpty()) {
+            text.append(" slice=").append(selection);
+        }
+        return text.toString();
     }
 }

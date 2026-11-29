@@ -14,6 +14,7 @@
 | `SC005` | `Objects.isNull(...)` / `Objects.nonNull(...)` 守卫分支静默退出或返回默认值 | CLS-003 | `src/test/resources/staticcheck/gap/GapViolations.java` |
 | `SC006` | `Optional.isEmpty()` / `Optional.isPresent()` 守卫分支静默退出或返回默认值 | CLS-003 | 同上 |
 | `SC007` | sealed 结果类型的失败分支未消费（default 不抛、叶子覆盖不全、case 空体或仅 break、混合形态下失败分支被兜底常量顶替） | CLS-015 | `src/test/resources/staticcheck/gap/SealedViolations.java`、`SealedNestedLeafGaps.java`、`SealedMixedFallback.java` |
+| `SC008` | 同一个「记码 + 印一行」的失败汇出现第二个名字（别名就是第二个入口，重写时必然分叉） | `CLS-002` | `src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java` |
 
 第一轮声明的两个缺口里，`Objects.isNull/nonNull` 与 `Optional` 空值守卫在第二轮补上（SC005 / SC006），
 各自的命中样本、合规样本与范围边界样本都在 `src/test/resources/staticcheck/gap/` 下，由
@@ -264,3 +265,26 @@ SC002 与 SC004 各命中一次。修正方式是把调用改名为 `refuseModDe
 ```
 
 发现格式固定为 `file:line:column [RULE] message`，便于机器解析与 CI 日志检索。
+
+## SC008：同一个失败汇只许有一个名字
+
+一个类里如果既存在认可的汇（`reportDefect`），又出现另一个「记一条码 + 印一行」的私有方法，重写文件的人会凭记忆
+写第二个名字，**编译挡不住**（名不同、语义同），于是一整条失败出路被静默带走。今天三次真实事故都是这个形态：
+
+1. `ModsButton#fieldValue`——整体重写把汇带回直接 `println`；
+2. `SplashStatus`——新写的两处 `catch` 各自另起 `reportFailure`；
+3. `WindowBrand#applyGlfwTitle`——调了不存在的 `reportFailure`，编译直接不过。
+
+### 判定条件
+
+**薄失败汇**：方法体的每一条语句都只是在记码或印一行（调用 `println`/`printf`/`print`/`recordGap`/`emitRefusal`，
+或把这类调用赋给局部变量），允许 `return`，**没有分支、没有循环、没有业务动作**；并且方法体里出现码常量
+（全大写下划线标识符）；同时方法名不在 `RuleScanner.SINK_NAMES` 里。三条同时成立即报 SC008。
+
+判据必须这么窄。第一版只要「出现码常量 + 出现印一行」就报，结果 CLI 的 `main`/`usage`、计划的 `printPlan`
+全被扫进来——**一条把正常输出判成缺陷的规则，噪声会把它自己废掉**。
+
+### 范围限制
+
+- 只判「整方法」这一层：在业务方法体里顺手写一条 `catch { println }` 归 SC002，不归这条；
+- 名字判据是白名单式的（`SINK_NAMES` + `refuse*` 前缀），所以新增汇名字必须同时改白名单，否则新汇会被自己拦住。

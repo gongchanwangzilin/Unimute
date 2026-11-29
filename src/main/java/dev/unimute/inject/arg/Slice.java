@@ -29,6 +29,34 @@ public record Slice(String id, ArgAt from, ArgAt to) {
         Objects.requireNonNull(to, "slice.to");
     }
 
+    /**
+     * 能当区间端点的 {@code @At} 种类；与 {@code InstructionRange} 的解释能力一致。
+     *
+     * <p>词表里还有 {@code STORE}/{@code LOAD} 这类"还没解释"的种类，它们不是"没有端点"。
+     */
+    private static final java.util.Set<dev.unimute.inject.AtKind> ENDPOINT_KINDS = java.util.Set.of(
+            dev.unimute.inject.AtKind.HEAD, dev.unimute.inject.AtKind.RETURN, dev.unimute.inject.AtKind.TAIL,
+            dev.unimute.inject.AtKind.INVOKE, dev.unimute.inject.AtKind.FIELD, dev.unimute.inject.AtKind.NEW,
+            dev.unimute.inject.AtKind.CONSTANT);
+
+    /**
+     * 这个区间里有没有我们<b>还没解释</b>的端点种类。
+     *
+     * <p>为真时调用方必须<b>拒绝这条计划</b>：把"不认这个端点"当成"没有区间"，等于把注入范围从一段
+     * 悄悄放大到整个方法——真实误伤里最难查的一种。
+     */
+    public boolean hasUnrecognized() {
+        return !ENDPOINT_KINDS.contains(from.kind()) || !ENDPOINT_KINDS.contains(to.kind());
+    }
+
+    /** 说清是哪个端点、哪种 {@code @At}、我们认哪些种类；只在本对象 {@link #hasUnrecognized()} 时有意义。 */
+    public String describeUnrecognized() {
+        String fromKind = ENDPOINT_KINDS.contains(from.kind()) ? "" : "from=" + from.kind() + " ";
+        String toKind = ENDPOINT_KINDS.contains(to.kind()) ? "" : "to=" + to.kind() + " ";
+        return "slice 端点是本骨架还没解释的 @At 种类：" + fromKind + toKind
+                + "（可用种类为 " + ENDPOINT_KINDS + "）；不把「不认」当成「没有区间」";
+    }
+
     /** 整方法：{@code from=HEAD}、{@code to=TAIL}，即注解里没有写 slice。 */
     public static Slice whole() {
         return new Slice(

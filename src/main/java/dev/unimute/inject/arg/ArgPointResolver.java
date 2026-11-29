@@ -35,7 +35,7 @@ import org.objectweb.asm.Type;
 public final class ArgPointResolver {
 
     private static final String ARGS_CARRIER =
-            "Lorg/spongepowered/asm/mixin/injection/callback/Args;";
+            "Lorg/spongepowered/asm/mixin/injection/invoke/arg/Args;";
 
     /**
      * 定位一条计划。
@@ -88,7 +88,11 @@ public final class ArgPointResolver {
             return refused(plan, refusals);
         }
 
-        List<ArgPoint> points = buildPoints(plan, method, matched.get(), variable, refusals);
+        if (!countsAgree(plan, matched.get().size(), refusals)) {
+            return refused(plan, refusals);
+        }
+        List<ArgPoint> points =
+                buildPoints(plan, method, matched.get(), variable, refusals, range.get().selection());
         if (!refusals.isEmpty()) {
             return refused(plan, refusals);
         }
@@ -103,11 +107,41 @@ public final class ArgPointResolver {
         return new ArgResolveResult.Resolved(plan, points);
     }
 
+    /**
+     * {@code require} 与 {@code expect} 的计数核对。
+     *
+     * <p>为什么要断言这两条：此前 arg 族只判「一条都没匹配到」，于是 {@code require=2} 实际只匹配 1 处时
+     * <b>照样落地并记 APPLIED</b>——作者写下的「这里必须有两处」被静默删掉了。上游对 {@code require} 是硬失败
+     * （{@code InjectionInfo.java:466-471} 抛 {@code InjectionError}），对 {@code expect} 只在
+     * {@code DEBUG_INJECTORS} 下才是硬断言；我们沿用 {@code @Redirect} 一侧的口径：{@code expect > 0} 且不符即拒绝，
+     * {@code expect = 0} 当作许可。
+     *
+     * <p>{@code allow} 不在这里判：上游它是 {@code InjectionInfo} 基类元素，上限与 {@code require} 在同一处核对
+     * （{@code :466-478}），判定落在装配层。
+     */
+    private boolean countsAgree(ArgPlan plan, int matches, List<ArgRefusal> sink) {
+        if (plan.require().isPresent() && matches < plan.require().getAsInt()) {
+            sink.add(refuse(plan, ArgRefusalCode.POINT_REQUIRE_UNMET,
+                    "@" + plan.annotation() + " 的 at=" + plan.at().describe() + " 只匹配到 " + matches
+                            + " 处，注解要求至少 " + plan.require().getAsInt()
+                            + " 处；不足即失败是上游语义（InjectionInfo.java:466-471），不降级"));
+            return false;
+        }
+        if (plan.expect().isPresent() && plan.expect().getAsInt() > 0 && matches != plan.expect().getAsInt()) {
+            sink.add(refuse(plan, ArgRefusalCode.POINT_EXPECT_MISMATCH,
+                    "@" + plan.annotation() + " 的 at=" + plan.at().describe() + " 实际匹配 " + matches
+                            + " 处，注解断言 expect=" + plan.expect().getAsInt() + "；落点与作者预期不符时不改写"));
+            return false;
+        }
+        return true;
+    }
+
     private Optional<Range> resolveSlice(ArgPlan plan, MethodCode.Method method, List<ArgRefusal> sink) {
         int before = sink.size();
         int last = method.instructions().size() - 1;
-        OptionalInt from = endpoint(plan, method, plan.slice().from(), "slice.from", 0, last, sink);
-        OptionalInt to = endpoint(plan, method, plan.slice().to(), "slice.to", 0, last, sink);
+        StringBuilder selection = new StringBuilder();
+        OptionalInt from = endpoint(plan, method, plan.slice().from(), "slice.from", 0, last, sink, selection);
+        OptionalInt to = endpoint(plan, method, plan.slice().to(), "slice.to", 0, last, sink, selection);
         if (sink.size() != before) {
             return Optional.empty();
         }
@@ -117,7 +151,7 @@ public final class ArgPointResolver {
                             + from.getAsInt() + " 条；区间大小为负，Mixin 的 MethodSlice 会直接报错"));
             return Optional.empty();
         }
-        return Optional.of(new Range(from.getAsInt(), to.getAsInt()));
+        return Optional.of(new Range(from.getAsInt(), to.getAsInt(), selection.toString()));
     }
 
     private OptionalInt endpoint(
@@ -127,7 +161,8 @@ public final class ArgPointResolver {
             String where,
             int from,
             int to,
-            List<ArgRefusal> sink) {
+            List<ArgRefusal> sink,
+            StringBuilder selection) {
         List<Integer> candidates = candidates(method, at, from, to, OptionalInt.empty());
         if (candidates.isEmpty()) {
             sink.add(refuse(plan, ArgRefusalCode.SLICE_ENDPOINT_UNMATCHED,
@@ -143,6 +178,7 @@ public final class ArgPointResolver {
                                 + " 条匹配，无法取 ordinal=" + ordinal + "；端点必须收敛到一条指令"));
                 return OptionalInt.empty();
             }
+            noteSelection(selection, where, at, candidates, candidates.get(ordinal));
             return OptionalInt.of(candidates.get(ordinal));
         }
         Optional<List<Integer>> selected = applySpecifier(candidates, at.specifier(), true);
@@ -152,7 +188,28 @@ public final class ArgPointResolver {
                             + " 条指令，说明符 " + at.specifier() + " 未能收敛到一条"));
             return OptionalInt.empty();
         }
+        noteSelection(selection, where, at, candidates, selected.get().get(0));
         return OptionalInt.of(selected.get().get(0));
+    }
+
+    /**
+     * 端点有多条候选时，写下「匹配到几条、用了第几条（指令序号）」。
+     *
+     * <p>上游 {@code @Slice} 的端点缺省取第一条，但**选了就有代价**：区间边界挪一条，注入点就换了地方。
+     * inject 族走 {@code InstructionRange} 时一直有这条说明，arg 族此前选了第一条什么也不说——两条路
+     * 服务不同注解族，判据相同而记录不同，玩家看到的差别就是「有的注入能追到为什么选了这一段，有的不能」。
+     */
+    private static void noteSelection(
+            StringBuilder note, String where, ArgAt at, List<Integer> candidates, int chosen) {
+        if (candidates.size() <= 1) {
+            return;
+        }
+        if (note.length() > 0) {
+            note.append("；");
+        }
+        note.append(where).append('=').append(at.describe()).append(" 匹配到 ").append(candidates.size())
+                .append(" 条，选用第 ").append(candidates.indexOf(chosen)).append(" 条（序号 ").append(chosen)
+                .append('）');
     }
 
     private Optional<List<Integer>> matchQuery(
@@ -232,6 +289,9 @@ public final class ArgPointResolver {
                             instruction.descriptor())).orElse(false);
             case NEW -> instruction.isNew()
                     && at.target().map(target -> target.descriptor().equals(instruction.descriptor())).orElse(false);
+            case CONSTANT -> at.constant()
+                    .flatMap(probe -> instruction.constant().filter(probe::matches))
+                    .isPresent();
             case STORE -> instruction.isStore() && variableSlot.isPresent()
                     && instruction.varIndex() == variableSlot.getAsInt();
             case LOAD -> instruction.isLoad() && variableSlot.isPresent()
@@ -282,7 +342,8 @@ public final class ArgPointResolver {
             MethodCode.Method method,
             List<Integer> matched,
             Optional<Variable> variable,
-            List<ArgRefusal> sink) {
+            List<ArgRefusal> sink,
+            String selection) {
         List<ArgPoint> points = new ArrayList<>();
         for (int index : matched) {
             int shifted = shift(plan, index, method.instructions().size(), sink);
@@ -294,22 +355,27 @@ public final class ArgPointResolver {
                 OptionalInt argumentIndex = argumentIndex(plan, instruction, sink);
                 if (argumentIndex.isPresent()) {
                     points.add(new ArgPoint(shifted, instruction.opcode(),
-                            "arg@" + instruction.describe(), argumentIndex, OptionalInt.empty()));
+                            "arg@" + instruction.describe(), argumentIndex, OptionalInt.empty(), selection));
                 }
                 continue;
             }
             if (plan.kind() == ArgKind.MODIFY_ARGS) {
                 if (!argsHandlerShape(plan)) {
                     sink.add(refuse(plan, ArgRefusalCode.HANDLER_SHAPE_UNSUPPORTED,
-                            "@ModifyArgs 的处理器 " + plan.handler().member()
-                                    + " 形状必须是 void(" + ARGS_CARRIER + ")Args)；实际参数表 "
-                                    + describeParameters(plan.handler()) + "，返回值 "
-                                    + plan.handler().returnType().getDescriptor()
-                                    + "。本骨架不把别的形状猜成 Args 回调"));
+                            "条款侧判据：CLS-004（不确定时默认拒绝）。证据形态：注解 @" + plan.annotation()
+                                    + " 声明在 " + plan.mixinClass() + "，处理器 " + plan.handler().member()
+                                    + " 的第 1 个形参类型 = "
+                                    + firstParameter(plan.handler())
+                                    + "，返回值 = " + plan.handler().returnType().getDescriptor()
+                                    + "，而 @" + plan.annotation() + " 只接受 void(" + ARGS_CARRIER
+                                    + ")Args)。探过：宿主 " + plan.targetClass() + "#" + plan.targetSelector()
+                                    + " 的 " + method.instructions().size() + " 条指令里的第 " + index
+                                    + " 条（" + method.instructions().get(index).describe()
+                                    + "）；参数位置只核了第 1 个形参，因为 Args 载体必须整表进"));
                     continue;
                 }
                 points.add(new ArgPoint(shifted, instruction.opcode(),
-                        "args@" + instruction.describe(), OptionalInt.empty(), OptionalInt.empty()));
+                        "args@" + instruction.describe(), OptionalInt.empty(), OptionalInt.empty(), selection));
                 continue;
             }
             Variable selected = variable.orElseThrow();
@@ -322,7 +388,7 @@ public final class ArgPointResolver {
                 continue;
             }
             points.add(new ArgPoint(shifted, instruction.opcode(), instruction.describe(),
-                    OptionalInt.empty(), OptionalInt.of(selected.slot())));
+                    OptionalInt.empty(), OptionalInt.of(selected.slot()), selection));
         }
         points.sort(Comparator.comparingInt(ArgPoint::instructionIndex));
         return points;
@@ -415,6 +481,11 @@ public final class ArgPointResolver {
             return OptionalInt.empty();
         }
         return OptionalInt.of(unique);
+    }
+
+    private static String firstParameter(HandlerRef handler) {
+        Type[] parameters = handler.parameters();
+        return parameters.length == 0 ? "<无参数>" : parameters[0].getDescriptor();
     }
 
     private boolean argsHandlerShape(ArgPlan plan) {
@@ -628,7 +699,12 @@ public final class ArgPointResolver {
     }
 
     /** 指令区间，闭区间两端。 */
-    private record Range(int from, int to) {}
+    private record Range(int from, int to, String selection) {
+
+        private Range {
+            selection = selection == null ? "" : selection;
+        }
+    }
 
     /** 捕获到的局部变量：槽位、描述符，以及可能的 LocalVariableTable 条目（用于作用域核对）。 */
     private record Variable(int slot, String descriptor, Optional<MethodCode.Local> local) {}

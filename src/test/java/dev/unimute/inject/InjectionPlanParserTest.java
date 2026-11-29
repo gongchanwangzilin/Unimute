@@ -217,10 +217,31 @@ class InjectionPlanParserTest {
         assertEquals(List.of(InjectionRejectionCode.ACCESSOR_SHAPE_UNSUPPORTED), codes(result));
     }
 
+    /**
+     * 不写 {@code value} 时按方法名前缀推定目标名——这是上游语义，不是容忍。
+     *
+     * <p>此前这里断言的是「不写 value 就必须报 {@code ACCESSOR_FIELD_MISSING}」。那条规格是按旧骨架
+     * （解析器只认显式 value）写的，与上游 {@code AccessorInfo.locate} 的实际行为冲突：上游在
+     * {@code AccessorName} 里按前缀表（{@code get|is|set}）从方法名推出目标成员，
+     * {@code getMouseX} → {@code mouseX}。照旧骨架判，真实制品里 729 条 {@code @Accessor} 全部被拒，
+     * 而它们在 Fabric 上都能跑——所以改的是规格，不是断言强度：下面两条分别钉住「推得出」与「推不出」。
+     */
     @Test
-    void accessorWithoutExplicitFieldNameIsRejected() {
+    void accessorWithoutExplicitFieldNameIsDerivedFromTheMethodPrefix() {
+        InjectionPlan plan = plans(parse(tickMixin()
+                .handler("getMouseX", "()D", MixinFixture.ACCESSOR, elements -> {})))
+                .get(0);
+
+        assertEquals(InjectionKind.ACCESSOR, plan.kind());
+        assertEquals("mouseX", plan.targetMethod(), "getMouseX 的上游推定结果是 mouseX");
+        assertEquals("D", plan.targetDescriptor(), "字段描述符取 getter 的返回类型");
+    }
+
+    /** 推不出来时仍然拒绝：前缀之后不是大写字母，我们不去猜一个自己编出来的字段名。 */
+    @Test
+    void accessorWithoutExplicitFieldNameAndWithoutAUsablePrefixIsRejected() {
         InjectionPlanResult result = parse(tickMixin()
-                .handler("getMouseX", "()D", MixinFixture.ACCESSOR, elements -> {}));
+                .handler("mouseX", "()D", MixinFixture.ACCESSOR, elements -> {}));
 
         assertEquals(List.of(InjectionRejectionCode.ACCESSOR_FIELD_MISSING), codes(result));
     }
@@ -243,12 +264,80 @@ class InjectionPlanParserTest {
     }
 
     @Test
+    void injectWithoutAtDefaultsToHead() {
+        InjectionPlan plan = plans(parse(tickMixin()
+                .handler("onTick", "()V", MixinFixture.INJECT, elements -> elements.selectors("tick()V"))))
+                .get(0);
+
+        assertEquals("HEAD", plan.at().orElseThrow().describe(),
+                "@Inject 缺省 at 时按 Mixin 语义取 HEAD，不是拒绝也不是别的注入点");
+    }
+
+    @Test
+    void injectRemapElementIsInert() {
+        InjectionPlan plan = plans(parse(tickMixin()
+                .handler("onTick", "()V", MixinFixture.INJECT,
+                        elements -> elements.selectors("tick()V").at("HEAD").number("remap", 0))))
+                .get(0);
+
+        assertEquals("HEAD", plan.at().orElseThrow().describe(),
+                "remap 只影响 refmap 重映射，宿主名按字面量解析时对计划无意义");
+    }
+
+    @Test
+    void declarationAnnotationIsNotTreatedAsInjection() {
+        InjectionPlan plan = plans(parse(tickMixin()
+                .handler("shadowed", "()I", MixinFixture.SHADOW, elements -> {})
+                .handler("onTick", "()V", MixinFixture.INJECT, elements -> elements.selectors("tick()V").at("HEAD"))))
+                .get(0);
+
+        assertEquals("onTick()V", plan.handler(), "@Shadow 是声明不是注入，不能让它把整类拦下");
+    }
+
+    @Test
+    void injectSliceIsCarriedIntoThePlan() {
+        InjectionPlan plan = plans(parse(tickMixin()
+                .handler("onTick", "()V", MixinFixture.INJECT, elements -> elements
+                        .selectors("tick()V")
+                        .at("INVOKE", INVOKE_TICK)
+                        .slice("HEAD", null, "INVOKE", INVOKE_TICK))))
+                .get(0);
+
+        String slice = plan.slice().orElseThrow().describe();
+        assertTrue(slice.contains("HEAD"), slice);
+        assertTrue(slice.contains("INVOKE"), slice);
+        assertTrue(slice.contains("tick()V"), slice);
+    }
+
+    @Test
+    void injectWithoutSliceCarriesNoWindow() {
+        InjectionPlan plan = plans(parse(tickMixin()
+                .handler("onTick", "()V", MixinFixture.INJECT, elements -> elements.selectors("tick()V").at("HEAD"))))
+                .get(0);
+
+        assertTrue(plan.slice().isEmpty(), "没写 slice 就没有区间，不能凭空造一个");
+    }
+
+    @Test
+    void sliceEndpointWithUnknownKindIsRejected() {
+        InjectionPlanResult result = parse(tickMixin()
+                .handler("onTick", "()V", MixinFixture.INJECT, elements -> elements
+                        .selectors("tick()V")
+                        .at("INVOKE", INVOKE_TICK)
+                        .slice("JUMP", null, "TAIL", null)));
+
+        assertEquals(List.of(InjectionRejectionCode.AT_KIND_UNKNOWN), codes(result));
+    }
+
+    @Test
     void unmappedMethodAnnotationIsRejected() {
         InjectionPlanResult result = parse(tickMixin()
-                .handler("shadowed", "()I", MixinFixture.SHADOW, elements -> {}));
+                .handler("onConstant", "(I)I",
+                        "Lorg/spongepowered/asm/mixin/injection/ModifyConstant;",
+                        elements -> elements.selectors("tick()V").at("INVOKE", INVOKE_TICK)));
 
         assertEquals(List.of(InjectionRejectionCode.UNMAPPED_ANNOTATION), codes(result));
-        assertTrue(rejections(result).get(0).reason().contains("Shadow"), rejections(result).get(0).reason());
+        assertTrue(rejections(result).get(0).reason().contains("ModifyConstant"), rejections(result).get(0).reason());
     }
 
     @Test

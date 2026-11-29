@@ -13,7 +13,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Random;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -97,7 +99,7 @@ class SourceJarLimitsTest {
         SourceJar.Outcome.Refused refused = assertInstanceOf(SourceJar.Outcome.Refused.class, SourceJar.read(jar));
 
         assertEquals(SourceJar.CODE_ENTRY_TOO_LARGE, refused.refusal().code());
-        assertEquals(FailureKind.MOD_DEFECT, refused.refusal().kind());
+        assertEquals(FailureKind.LOADER_DEFECT, refused.refusal().kind(), "配额是本加载器的策略上限，不是制品缺陷");
         assertTrue(refused.refusal().detail().contains("assets/huge.bin"), refused.refusal().detail());
     }
 
@@ -167,9 +169,38 @@ class SourceJarLimitsTest {
 
         SourceJar.Outcome.Refused refused = assertInstanceOf(SourceJar.Outcome.Refused.class, SourceJar.read(jar));
 
-        assertEquals(SourceJar.CODE_ARCHIVE_LIMIT_EXCEEDED, refused.refusal().code());
+        assertEquals(SourceJar.CODE_ENTRY_COUNT_EXCEEDED, refused.refusal().code());
         assertTrue(
                 refused.refusal().detail().contains(String.valueOf(SourceJar.MAX_ENTRY_COUNT + 1)),
+                refused.refusal().detail());
+    }
+
+    /**
+     * 整包总量预算（{@link SourceJar#MAX_ARCHIVE_UNCOMPRESSED_BYTES}）必须真的挂在展开循环上：
+     * 每个条目都在单条目限额之内，但累计解压超过整包限额就要拒绝。
+     *
+     * <p>样本刻意用低于压缩比地板（{@link SourceJar#COMPRESSION_RATIO_FLOOR_BYTES}）的高压缩条目，
+     * 这样被触发的判据只能是整包预算，而不是单条目大小或压缩比——一条用例只钉一条判据。
+     */
+    @Test
+    void refusesArchiveWhoseActualTotalExceedsTheBudgetAtTheCompressionFloor(@TempDir Path directory)
+            throws IOException {
+        int entryBytes = (int) (SourceJar.COMPRESSION_RATIO_FLOOR_BYTES / 2);
+        int entries = (int) (SourceJar.MAX_ARCHIVE_UNCOMPRESSED_BYTES / entryBytes) + 1;
+        Path jar = writeJar(directory, "total-budget.jar", zip -> {
+            for (int index = 0; index < entries; index++) {
+                zip.putNextEntry(new ZipEntry("assets/block-" + index + ".bin"));
+                zip.write(new byte[entryBytes]);
+                zip.closeEntry();
+            }
+        });
+
+        SourceJar.Outcome.Refused refused = assertInstanceOf(SourceJar.Outcome.Refused.class, SourceJar.read(jar));
+
+        assertEquals(SourceJar.CODE_ARCHIVE_LIMIT_EXCEEDED, refused.refusal().code());
+        assertEquals(FailureKind.LOADER_DEFECT, refused.refusal().kind(), "整包预算是我方策略上限，不是制品缺陷");
+        assertTrue(
+                refused.refusal().detail().contains(String.valueOf(SourceJar.MAX_ARCHIVE_UNCOMPRESSED_BYTES)),
                 refused.refusal().detail());
     }
 
@@ -193,21 +224,81 @@ class SourceJarLimitsTest {
 
     /** 非 ZIP 内容不是 IO 故障：按零条目呈现，由调用方以缺少元数据的码拒绝（LoaderMain 的既有判决）。 */
     @Test
-    void treatsNonZipContentAsAnArtifactWithNoEntries(@TempDir Path directory) throws IOException {
+    void treatsNonZipContentAsAnUnreadableArtifact(@TempDir Path directory) throws IOException {
         Path notAZip = directory.resolve("broken.jar");
         Files.writeString(notAZip, "这不是 zip", StandardCharsets.UTF_8);
 
-        SourceJar.Outcome.Opened opened =
-                assertInstanceOf(SourceJar.Outcome.Opened.class, SourceJar.read(notAZip));
+        SourceJar.Outcome.Refused refused = assertInstanceOf(SourceJar.Outcome.Refused.class, SourceJar.read(notAZip));
 
-        assertTrue(opened.jar().entryNames().isEmpty(), "非 zip 制品没有条目可展开");
-        assertEquals(Files.size(notAZip), opened.jar().sizeBytes());
-        assertEquals(sha256(Files.readAllBytes(notAZip)), opened.jar().sha256());
+        assertEquals(SourceJar.CODE_ARTIFACT_UNREADABLE, refused.refusal().code());
+        assertEquals(FailureKind.MOD_DEFECT, refused.refusal().kind());
+        assertTrue(
+                refused.refusal().detail().contains("不是 ZIP 容器"),
+                "理由必须说明头部不是容器，而不是让下游报「模组没写元数据」: " + refused.refusal().detail());
+    }
+
+    @Test
+    void refusesTruncatedZipAsUnreadableInsteadOfZeroEntries(@TempDir Path directory) throws IOException {
+        Path jar = writeJar(directory, "truncated.jar", zip -> {
+            zip.putNextEntry(new ZipEntry("fabric.mod.json"));
+            zip.write("{\"schemaVersion\":1}".getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+        });
+        byte[] whole = Files.readAllBytes(jar);
+        Path half = directory.resolve("half.jar");
+        Files.write(half, java.util.Arrays.copyOf(whole, whole.length / 2));
+
+        SourceJar.Outcome outcome = SourceJar.read(half);
+
+        SourceJar.Outcome.Refused refused = assertInstanceOf(
+                SourceJar.Outcome.Refused.class, outcome, "半截 zip 必须以结构化拒绝收尾，不能抛未捕获异常");
+        assertEquals(SourceJar.CODE_ARTIFACT_UNREADABLE, refused.refusal().code());
+        assertEquals(FailureKind.MOD_DEFECT, refused.refusal().kind());
+        assertTrue(
+                refused.refusal().detail().contains("ZIP 结构损坏"),
+                "理由必须点名结构损坏: " + refused.refusal().detail());
     }
 
     /** 现场写 jar：样本按块写入，测试自身不会因为「超限样本」而占用同等内存。 */
     private interface EntryWriter {
         void write(ZipOutputStream zip) throws IOException;
+    }
+
+    /**
+     * 解压后远小于压缩比地板的条目不做压缩比判定：合规的高压缩比小文件必须放行。
+     *
+     * <p>反方向（超过地板就按比例拒）由 {@link #refusesEntryWhoseCompressionRatioIsAboveTheLimit} 看守；
+     * 两条一起才把「地板」这个数钉死——只留拒绝方向时，把地板删掉或改成 0 仍然全绿。
+     */
+    @Test
+    void acceptsSmallHighlyCompressibleEntryBelowTheRatioThreshold(@TempDir Path directory) throws IOException {
+        long payload = 1024L * 1024;
+        Path jar = writeJar(directory, "small-compressible.jar", zip -> {
+            zip.putNextEntry(new ZipEntry("assets/description.txt"));
+            byte[] block = new byte[64 * 1024];
+            long remaining = payload;
+            while (remaining > 0) {
+                int count = (int) Math.min(block.length, remaining);
+                zip.write(block, 0, count);
+                remaining -= count;
+            }
+            zip.closeEntry();
+        });
+
+        long onDisk = Files.size(jar);
+        assertTrue(
+                payload / Math.max(1L, onDisk) > SourceJar.MAX_COMPRESSION_RATIO,
+                "样本本身必须是高压缩比的，否则这条测不到地板豁免: 解压 " + payload + " 落盘 " + onDisk);
+        assertTrue(
+                payload <= SourceJar.COMPRESSION_RATIO_FLOOR_BYTES,
+                "样本必须落在地板之下，否则它会先被压缩比判据覆盖");
+
+        SourceJar.Outcome.Opened opened = assertInstanceOf(
+                SourceJar.Outcome.Opened.class,
+                SourceJar.read(jar),
+                "解压后不足 " + SourceJar.COMPRESSION_RATIO_FLOOR_BYTES + " 字节的条目不受压缩比判定约束，"
+                        + "合规的小文本不得被误杀");
+        assertTrue(opened.jar().entryNames().contains("assets/description.txt"), "条目应被完整读出");
     }
 
     private static Path writeJar(Path directory, String fileName, EntryWriter writer) throws IOException {
@@ -217,6 +308,22 @@ class SourceJarLimitsTest {
             writer.write(zip);
         }
         return jar;
+    }
+
+    /** 全部中央目录条目头的偏移，按出现顺序；样本条目极少，顺序扫描足够且能覆盖多条目情形。 */
+    private static List<Integer> centralHeaderOffsets(byte[] raw) {
+        byte[] signature = {0x50, 0x4B, 0x01, 0x02};
+        List<Integer> offsets = new ArrayList<>();
+        for (int start = 0; start + signature.length <= raw.length; start++) {
+            boolean match = true;
+            for (int offset = 0; offset < signature.length && match; offset++) {
+                match = raw[start + offset] == signature[offset];
+            }
+            if (match) {
+                offsets.add(start);
+            }
+        }
+        return offsets;
     }
 
     /** 中央目录条目头签名；从尾部往前找，避免命中压缩数据里偶然出现的同样字节。 */

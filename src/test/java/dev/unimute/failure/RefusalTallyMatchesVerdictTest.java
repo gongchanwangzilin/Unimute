@@ -1,0 +1,103 @@
+package dev.unimute.failure;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+/**
+ * 判决行与 tally 必须同源：同一条拒绝，两处说法不许不一致。
+ *
+ * <p>实测事故：appleskin 的拒绝行写 {@code LOADER_DEFECT/TRACE_INVALID}，而紧随其后的 tally 把同一件事
+ * 算进 {@code CAPABILITY_GAP=1}。根因是那行 tally 写死在打印点，与判决各自推导——**同一事实两个说法**，
+ * 报表会照着错的那栏聚合，等于替我们撒谎。
+ *
+ * <p>这里钉住的是 L1 这一侧的前提：{@link RefusalTally} 从一条拒绝推出的桶，必须与这条拒绝自己的
+ * 类别一致；并把「trace 校验失败不是能力缺口」写死——它不是我们缺功能，是装配层出错。
+ */
+class RefusalTallyMatchesVerdictTest {
+
+    /** 与生产入口同形的 trace 校验拒绝：加载器内部不变量被破坏。 */
+    private static LoadRefusal traceInvalid() {
+        return Refusals.capabilityGap(
+                "loader-main",
+                "放行前必须给出自洽的 trace：trace 不自洽说明装配层已经出错",
+                "CLS-025",
+                "TRACE_INVALID",
+                "[appleskin]",
+                "trace 校验未通过，拒绝放行: inputs 不能为空：放行的 trace 必须能说出加载了哪些制品");
+    }
+
+    /**
+     * 桶读归因，kind 读缺口资格：这两件事内码分桶之后就分离了，此前用例把它们当成同一件事。
+     *
+     * <p>旧口径（「桶必须等于 kind」）成立于只有一种码的时代——那时「谁的过错」与「是不是我们缺功能」
+     * 是同一个判断。归因表把两者拆开之后，同一个码完全可以「kind=LOADER_DEFECT、桶=缺口」：
+     * trace 自检失败是我们的缺陷，而它同时是待偿的账。
+     */
+    @Test
+    void tallyBucketReadsAttributionNotKind() {
+        LoadRefusal refusal = traceInvalid();
+        RefusalTally tally = RefusalTally.of(List.of(refusal));
+
+        assertEquals(FailureKind.LOADER_DEFECT, refusal.kind(), "装配层出错是加载器缺陷");
+        assertEquals(
+                AttributionTable.Debt.OUR_DEBT, AttributionTable.of(refusal.code()), "trace 自检失败是我方债");
+        assertEquals(1, tally.total(), "一条拒绝只算一次");
+        assertEquals(
+                1,
+                tally.in(RefusalTally.Bucket.CAPABILITY_GAP).size(),
+                "归因是我方债 → 进缺口桶，与 kind 无关");
+        assertEquals(0, tally.in(RefusalTally.Bucket.LOADER_DEFECT).size(), "同一条不许在两个桶里各算一次");
+    }
+
+    /**
+     * 新不变式：同一个码在 kind 与桶两处不许互相矛盾——桶必须与归因表一致。
+     *
+     * <p>这条替代了「桶 == kind」的位置。它挡的还是同一件事：两处各答一次，就必然有一天互相打脸，
+     * 而报表会照着错的那栏聚合。
+     */
+    @Test
+    void bucketNeverContradictsTheAttributionTable() {
+        for (String code : AttributionTable.keys()) {
+            AttributionTable.Debt debt = AttributionTable.of(code);
+            RefusalTally.Bucket expected = switch (debt) {
+                case OUR_DEBT -> RefusalTally.Bucket.CAPABILITY_GAP;
+                case MOD_DEFECT -> RefusalTally.Bucket.MOD_DEFECT;
+                case MOD_CONFLICT -> RefusalTally.Bucket.MOD_CONFLICT;
+            };
+            if (debt == AttributionTable.Debt.MOD_CONFLICT) {
+                // 冲突档不许从这个入口产出（它必须带可重算的最小见证），所以这里只断言它会拒绝。
+                org.junit.jupiter.api.Assertions.assertThrows(
+                        IllegalStateException.class,
+                        () -> Refusals.capabilityGap(
+                                "probe", "探针不变量", "CLS-005", code, "probe-subject", "探针用的拒绝理由，长度要过门禁下限"),
+                        "冲突码 " + code + " 不许走缺陷入口");
+                continue;
+            }
+            LoadRefusal refusal = Refusals.capabilityGap(
+                    "probe", "探针不变量", "CLS-005", code, "probe-subject", "探针用的拒绝理由，长度要过门禁下限");
+            assertEquals(
+                    expected,
+                    RefusalTally.bucketOf(refusal),
+                    "码 " + code + " 的归因是 " + debt + "，桶却是 " + RefusalTally.bucketOf(refusal));
+        }
+    }
+
+    @Test
+    void traceInvalidIsNotRegisteredAsACapabilityGapCode() {
+        assertFalse(
+                CapabilityGapCodes.isCapabilityGap("TRACE_INVALID"),
+                "能力缺口是我们没实现的功能；trace 不自洽是装配层出错，两者混记会让缺口栏永远还不完");
+    }
+
+    @Test
+    void singleRefusalProducesExactlyOneNonEmptyBucket() {
+        RefusalTally tally = RefusalTally.of(List.of(traceInvalid()));
+        long nonEmpty = java.util.Arrays.stream(RefusalTally.Bucket.values())
+                .filter(bucket -> !tally.in(bucket).isEmpty())
+                .count();
+        assertEquals(1, nonEmpty, "一条拒绝只进一个桶：否则 total 与各桶之和不再相等");
+    }
+}

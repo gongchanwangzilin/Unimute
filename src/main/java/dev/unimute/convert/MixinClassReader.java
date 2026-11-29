@@ -4,9 +4,11 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+import java.util.Objects;
+import java.util.OptionalInt;
 import java.util.TreeSet;
 import java.util.function.Consumer;
+import dev.unimute.ir.UmIr;
 import org.objectweb.asm.AnnotationVisitor;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
@@ -16,14 +18,28 @@ import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 
 /**
- * 从字节码读取 Mixin 声明（v1 能力边界：只认下表中的注解，其余一律记为未映射声明）。
+ * 从字节码读取 Mixin 声明，并把类/字段/方法上的注解按<b>家族</b>分成三桶。
  *
- * <p>能力边界是显式的：任何本类不认识的类/方法/字段注解都会进入 {@code unmappable}，
- * 由转换器转成 {@code unmappedDeclarations}，最终导致拒绝加载，而不是被悄悄忽略。
+ * <ol>
+ *   <li><b>已映射</b>：{@code @Mixin} 与决定注入目标集合的六个注解，照旧产出目标或选择器；</li>
+ *   <li><b>Mixin 家族</b>（{@code org.spongepowered.asm.mixin.**}、{@code com.llamalad7.mixinextras.**}）里
+ *       本类还不实现的部分（{@code @WrapOperation}、{@code @Pseudo}、{@code @Dynamic}……）进入
+ *       {@code unmappable}，由转换器转成 {@code unmappedDeclarations} 并拒绝加载——不认识 Mixin 语义就放行，
+ *       等于静默改变模组行为；</li>
+ *   <li><b>其余一切注解</b>（{@code java.lang.Deprecated}、{@code @Generated}、{@code net.minecraft.class_5996}
+ *       这类混淆名标记、{@code androidx.annotation.*}、空值注解……）不是模组对宿主的声明：既不映射也不拒绝，
+ *       但逐条记进 {@link Declared#ignoredAnnotations()}，调用方可以原样写进审计信息，不允许静默丢弃。</li>
+ * </ol>
+ *
+ * <p>判据是注解的<b>包路径</b>而不是简单名：第三方模组自带一个叫 {@code Shadow} 的注解不构成 Mixin 语义，
+ * 反过来 {@code mixinextras} 里的注解即使 v1 没实现也必须拒绝。
  */
 public final class MixinClassReader {
 
     private static final String MIXIN = "Lorg/spongepowered/asm/mixin/Mixin;";
+
+    /** {@code @Final}：成员级事实，成员侧由 {@code convert/member/MemberAnnotations} 承载。 */
+    private static final String FINAL = "Lorg/spongepowered/asm/mixin/Final;";
     private static final String OVERWRITE = "Lorg/spongepowered/asm/mixin/Overwrite;";
     private static final String INJECT = "Lorg/spongepowered/asm/mixin/injection/Inject;";
     private static final String REDIRECT = "Lorg/spongepowered/asm/mixin/injection/Redirect;";
@@ -32,9 +48,19 @@ public final class MixinClassReader {
     private static final String ACCESSOR = "Lorg/spongepowered/asm/mixin/gen/Accessor;";
     private static final String INVOKER = "Lorg/spongepowered/asm/mixin/gen/Invoker;";
 
-    /** 无选择器的注解：注入点就是被注解方法自身的签名。 */
+    /**
+     * 无选择器的注解：注入点就是被注解方法自身的签名。
+     *
+     * <p>{@code @Accessor}/{@code @Invoker} <b>不在这里</b>——它们的目标是注解的 {@code value}（省略时按
+     * {@code get/set/is/call} 前缀推导），不是被注解方法自己的名字。把两者混在一起会让 create 那种
+     * {@code create$getCapturedFrustum()} 被拿去索引里查，查不到就报「模组的方法不存在」——
+     * 而模组写法完全合规，那是把我们的读法错误写成模组的错。
+     */
     private static final Map<String, dev.unimute.ir.UmIr.InjectionStrategy> SELF_SELECTING = Map.of(
-            OVERWRITE, dev.unimute.ir.UmIr.InjectionStrategy.OVERWRITE,
+            OVERWRITE, dev.unimute.ir.UmIr.InjectionStrategy.OVERWRITE);
+
+    /** {@code @Accessor}/{@code @Invoker}：目标来自注解 value 或方法名前缀。 */
+    private static final Map<String, dev.unimute.ir.UmIr.InjectionStrategy> GENERATED_ACCESSORS = Map.of(
             ACCESSOR, dev.unimute.ir.UmIr.InjectionStrategy.ACCESSOR,
             INVOKER, dev.unimute.ir.UmIr.InjectionStrategy.INVOKER);
 
@@ -45,18 +71,116 @@ public final class MixinClassReader {
             MODIFY_ARG, dev.unimute.ir.UmIr.InjectionStrategy.MODIFY_ARG,
             MODIFY_VARIABLE, dev.unimute.ir.UmIr.InjectionStrategy.MODIFY_VARIABLE);
 
-    public record Injection(String targetMember, dev.unimute.ir.UmIr.InjectionStrategy strategy, String location) {}
+    /**
+     * Mixin 家族的两个注解包前缀。落在包内的注解描述 Mixin 语义，v1 不认识的要显式拒绝；
+     * 落在包外的一律按「不是模组的声明」留痕但不拒绝。
+     */
+    private static final String PSEUDO = "Lorg/spongepowered/asm/mixin/Pseudo;";
+
+    /** Fabric 的侧别注解：{@code @Environment(EnvType.CLIENT|SERVER)} 只限制注解所在的那一侧。 */
+    private static final String ENVIRONMENT = "Lnet/fabricmc/api/Environment;";
+
+    private static final String ENV_TYPE = "Lnet/fabricmc/api/EnvType;";
+
+    private static final String SLICE = "Lorg/spongepowered/asm/mixin/injection/Slice;";
+
+    private static final String AT = "Lorg/spongepowered/asm/mixin/injection/At;";
+
+    private static final List<String> MIXIN_FAMILY_PREFIXES =
+            List.of("Lorg/spongepowered/asm/mixin/", "Lcom/llamalad7/mixinextras/");
 
     /**
-     * 空值注解（{@code @Nullable}/{@code @NonNull}/{@code @NotNull}）只描述可空性，不参与注入目标判定，
-     * 归为无害：既不映射也不记为未映射声明。
+     * 一条注入：目标成员、注解种类、位置，以及 {@code @Slice} 窗口。
+     *
+     * @param slice {@code @Slice} 的 from/to 投影；没写 slice 时为 {@code null}。
+     *              写了但我们不解释的 {@code @At} 形态不会塌成 {@code null}——
+     *              它带着 {@link UmIr.SliceAtKind#UNRECOGNIZED} 出来，由下游显式拒绝
      */
-    private static final Set<String> HARMLESS_ANNOTATIONS = Set.of("Nullable", "NonNull", "NotNull");
+    public record Injection(
+            String targetMember,
+            dev.unimute.ir.UmIr.InjectionStrategy strategy,
+            String location,
+            dev.unimute.ir.UmIr.Slice slice) {
+
+        public Injection(String targetMember, dev.unimute.ir.UmIr.InjectionStrategy strategy, String location) {
+            this(targetMember, strategy, location, null);
+        }
+    }
+
+    /**
+     * 一条被忽略的注解：注解简单名 + 位置。忽略不等于丢弃——空值注解、{@code @Deprecated}、
+     * 混淆名标记注解都只描述宿主侧的既有事实，不改变任何注入目标，因此不参与拒绝，
+     * 但要能回答「这行字节码上的注解去哪了」。
+     */
+    public record IgnoredAnnotation(String annotation, String location) {}
 
     public record Unmapped(String declaration, String location, String reason) {}
 
+    /**
+     * 一次读取的结果。
+     *
+     * @param unmappable        Mixin 家族里 v1 未实现的声明，非空即拒绝加载（CLS-006）
+     * @param ignoredAnnotations 非 Mixin 家族注解的留痕；空不代表没有注解，只代表没有这类注解
+     * @param side              类级 {@code @Environment} 声明的侧别；没写就是 {@link UmIr.Side#BOTH}
+     */
     public record Declared(
-            String className, List<String> targetClasses, List<Injection> injections, List<Unmapped> unmappable) {
+            String className,
+            List<String> targetClasses,
+            List<Injection> injections,
+            List<Unmapped> unmappable,
+            List<IgnoredAnnotation> ignoredAnnotations,
+            boolean optional,
+            dev.unimute.ir.UmIr.Side side,
+            OptionalInt priority) {
+
+        public Declared {
+            side = side == null ? dev.unimute.ir.UmIr.Side.BOTH : side;
+            Objects.requireNonNull(priority, "declared.priority");
+        }
+
+        /** 没读到 {@code @Mixin(priority = N)} 的便捷构造：留空，交给生效优先级回落。 */
+        public Declared(
+                String className,
+                List<String> targetClasses,
+                List<Injection> injections,
+                List<Unmapped> unmappable,
+                List<IgnoredAnnotation> ignoredAnnotations,
+                boolean optional,
+                dev.unimute.ir.UmIr.Side side) {
+            this(className, targetClasses, injections, unmappable, ignoredAnnotations, optional, side,
+                    OptionalInt.empty());
+        }
+
+        /** 只关心四要素的调用方（成员注解承载层的重建）：被忽略的注解不参与它的运算。 */
+        public Declared(
+                String className,
+                List<String> targetClasses,
+                List<Injection> injections,
+                List<Unmapped> unmappable) {
+            this(className, targetClasses, injections, unmappable, List.of(), false, dev.unimute.ir.UmIr.Side.BOTH);
+        }
+
+        /** 带留痕、无 @Pseudo 的便捷构造。 */
+        public Declared(
+                String className,
+                List<String> targetClasses,
+                List<Injection> injections,
+                List<Unmapped> unmappable,
+                List<IgnoredAnnotation> ignoredAnnotations) {
+            this(className, targetClasses, injections, unmappable, ignoredAnnotations, false,
+                    dev.unimute.ir.UmIr.Side.BOTH);
+        }
+
+        public Declared(
+                String className,
+                List<String> targetClasses,
+                List<Injection> injections,
+                List<Unmapped> unmappable,
+                List<IgnoredAnnotation> ignoredAnnotations,
+                boolean optional) {
+            this(className, targetClasses, injections, unmappable, ignoredAnnotations, optional,
+                    dev.unimute.ir.UmIr.Side.BOTH);
+        }
 
         public boolean declaresMixinTargets() {
             return !targetClasses.isEmpty();
@@ -77,7 +201,11 @@ public final class MixinClassReader {
         private final List<String> targetClasses = new ArrayList<>();
         private final List<Injection> injections = new ArrayList<>();
         private final List<Unmapped> unmappable = new ArrayList<>();
+        private final List<IgnoredAnnotation> ignored = new ArrayList<>();
         private boolean sawMixinAnnotation;
+        private boolean optional;
+        private OptionalInt priority = OptionalInt.empty();
+        private dev.unimute.ir.UmIr.Side classSide = dev.unimute.ir.UmIr.Side.BOTH;
 
         Collector(String className) {
             super(Opcodes.ASM9);
@@ -86,6 +214,17 @@ public final class MixinClassReader {
 
         @Override
         public AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
+            if (FINAL.equals(descriptor)) {
+                // @Final 是**成员级**事实（宿主里那个成员是 final），只在字段/方法上读得到目标名与描述符。
+                // 写在类上拿不到成员，就不能退化成「本类整体 final」——那是把一个方法级事实放大成类级事实，
+                // 注入层随后会把同类的所有落点都判成最高优先级。带码拒，把位置交出去。
+                unmappable.add(new Unmapped(
+                        "mixin-final-without-member",
+                        className + ".class@Final",
+                        "@Final 修饰的是成员事实（宿主里那个成员是 final），但这里写在类上："
+                                + "拿不到被修饰成员的名字与描述符，不接受退化成类级声明"));
+                return null;
+            }
             if (MIXIN.equals(descriptor)) {
                 sawMixinAnnotation = true;
                 return new MixinAnnotationCollector(
@@ -94,15 +233,30 @@ public final class MixinClassReader {
                             if (!values.rawTargets.isEmpty()) {
                                 targetClasses.addAll(values.rawTargets);
                             }
+                            priority = values.priority();
                         });
             }
-            if (HARMLESS_ANNOTATIONS.contains(simpleName(descriptor))) {
+            if (ENVIRONMENT.equals(descriptor)) {
+                // @Environment 是明确的侧别声明，UMIR 的 MixinClass.side 有对应槽位：承载而不是留痕。
+                return new AnnotationVisitor(Opcodes.ASM9) {
+                    @Override
+                    public void visitEnum(String name, String enumDescriptor, String value) {
+                        if ("value".equals(name) && ENV_TYPE.equals(enumDescriptor)) {
+                            classSide = switch (value) {
+                                case "CLIENT" -> dev.unimute.ir.UmIr.Side.CLIENT;
+                                case "SERVER" -> dev.unimute.ir.UmIr.Side.SERVER;
+                                default -> dev.unimute.ir.UmIr.Side.BOTH;
+                            };
+                        }
+                    }
+                };
+            }
+            if (PSEUDO.equals(descriptor)) {
+                // @Pseudo 是「目标类可以不存在」的显式声明，UMIR 有对应插槽，因此是承载而不是缺口。
+                optional = true;
                 return null;
             }
-            unmappable.add(new Unmapped(
-                    simpleName(descriptor),
-                    className + ".class",
-                    "v1 未映射的 Mixin 类级注解"));
+            classifyUnhandled(descriptor, className + ".class", "类级");
             return null;
         }
 
@@ -111,13 +265,7 @@ public final class MixinClassReader {
             return new FieldVisitor(Opcodes.ASM9) {
                 @Override
                 public AnnotationVisitor visitAnnotation(String annotationDescriptor, boolean visible) {
-                    if (HARMLESS_ANNOTATIONS.contains(simpleName(annotationDescriptor))) {
-                        return null;
-                    }
-                    unmappable.add(new Unmapped(
-                            simpleName(annotationDescriptor),
-                            className + "#" + name,
-                            "v1 未映射 Mixin 字段级注解"));
+                    classifyUnhandled(annotationDescriptor, className + "#" + name, "字段级");
                     return null;
                 }
             };
@@ -130,6 +278,21 @@ public final class MixinClassReader {
             return new MethodVisitor(Opcodes.ASM9) {
                 @Override
                 public AnnotationVisitor visitAnnotation(String annotationDescriptor, boolean visible) {
+                    dev.unimute.ir.UmIr.InjectionStrategy generated = GENERATED_ACCESSORS.get(annotationDescriptor);
+                    if (generated != null) {
+                        return new GeneratedAccessorCollector(target -> {
+                            if (target == null) {
+                                unmappable.add(new Unmapped(
+                                        "mixin-accessor-without-name",
+                                        location + "@" + simpleName(annotationDescriptor),
+                                        "生成器注解没有显式 value，方法名也不符合 get/set/is/call 前缀约定，"
+                                                + "推不出它要访问哪个字段或方法"));
+                                return;
+                            }
+                            injections.add(new Injection(
+                                    target, generated, location + "@" + simpleName(annotationDescriptor)));
+                        }, name);
+                    }
                     dev.unimute.ir.UmIr.InjectionStrategy selfSelecting = SELF_SELECTING.get(annotationDescriptor);
                     if (selfSelecting != null) {
                         injections.add(new Injection(member, selfSelecting, location + "@" + simpleName(annotationDescriptor)));
@@ -138,37 +301,67 @@ public final class MixinClassReader {
                     dev.unimute.ir.UmIr.InjectionStrategy selectorDriven = SELECTOR_DRIVEN.get(annotationDescriptor);
                     if (selectorDriven != null) {
                         return new SelectorCollector(selectors -> {
+                            if (selectors.methods.isEmpty()) {
+                                // 没有 method 选择器 = 我们定位不到它要注入哪个成员。丢下这条注入等于
+                                // 「做了 0 处」而台账一条都不留，属于静默少做；记成未承载声明，
+                                // 由 GapLedger 按「选择器不成形」走硬拒绝，把原文与位置交出去。
+                                unmappable.add(new Unmapped(
+                                        "injection-selector-absent",
+                                        location + "@" + simpleName(annotationDescriptor),
+                                        "注入注解没有给出 method 选择器：我们无法定位它要注入哪个成员，"
+                                                + "静默丢掉这条注入会让模组少功能且不留痕"));
+                                return;
+                            }
                             for (String selector : selectors.methods) {
-                                if (!selector.contains("(")) {
-                                    unmappable.add(new Unmapped(
-                                            "injection-selector-without-descriptor",
-                                            location + "@" + simpleName(annotationDescriptor),
-                                            "选择器 \"" + selector + "\" 缺少方法描述符，无法在不猜测的前提下解析注入点"));
-                                    continue;
-                                }
+                                // 裸方法名（不带描述符）是 Mixin 的合规写法，必须原样下发：
+                                // 判定「目标类里同名方法是否唯一」需要宿主索引，那是预检的活。
+                                // 转换期丢成缺口等于把一条真实注入静默抹掉——比拒绝更贵。
                                 injections.add(new Injection(
-                                        selector, selectorDriven, location + "@" + simpleName(annotationDescriptor)));
+                                        selector,
+                                        selectorDriven,
+                                        location + "@" + simpleName(annotationDescriptor),
+                                        selectors.slice));
                             }
                         });
                     }
-                    if (HARMLESS_ANNOTATIONS.contains(simpleName(annotationDescriptor))) {
-                        return null;
-                    }
-                    unmappable.add(new Unmapped(
-                            simpleName(annotationDescriptor),
-                            location + "@" + simpleName(annotationDescriptor),
-                            "v1 未映射的 Mixin 方法级注解"));
+                    classifyUnhandled(annotationDescriptor, location + "@" + simpleName(annotationDescriptor), "方法级");
                     return null;
                 }
             };
         }
 
+        /**
+         * 已映射的注解不走这里。Mixin 家族的其余注解是「v1 未实现的语义缺口」，记成未映射声明；
+         * 包外注解不是模组对宿主的声明，只留痕。
+         */
+        private void classifyUnhandled(String descriptor, String location, String level) {
+            String annotation = simpleName(descriptor);
+            if (isMixinFamily(descriptor)) {
+                unmappable.add(new Unmapped(annotation, location, "Mixin 家族注解，v1 未实现（" + level + "）"));
+                return;
+            }
+            ignored.add(new IgnoredAnnotation(annotation, location));
+        }
+
         Declared finish() {
+            List<IgnoredAnnotation> sortedIgnored = new ArrayList<>(ignored);
+            sortedIgnored.sort((a, b) -> {
+                int byAnnotation = a.annotation().compareTo(b.annotation());
+                return byAnnotation != 0 ? byAnnotation : a.location().compareTo(b.location());
+            });
             if (!sawMixinAnnotation) {
-                return new Declared(className, List.of(), List.of(), List.of(new Unmapped(
-                        "mixin-class-without-@Mixin",
-                        className + ".class",
-                        "Mixin 类缺少 @Mixin 注解，无法确定注入目标")));
+                return new Declared(
+                        className,
+                        List.of(),
+                        List.of(),
+                        List.of(new Unmapped(
+                                "mixin-class-without-@Mixin",
+                                className + ".class",
+                                "Mixin 类缺少 @Mixin 注解，无法确定注入目标")),
+                        List.copyOf(sortedIgnored),
+                        optional,
+                        classSide,
+                        OptionalInt.empty());
             }
             List<Injection> sortedInjections = new ArrayList<>(injections);
             sortedInjections.sort((a, b) -> {
@@ -181,16 +374,30 @@ public final class MixinClassReader {
                 return byDeclaration != 0 ? byDeclaration : a.location().compareTo(b.location());
             });
             return new Declared(
-                    className, List.copyOf(new TreeSet<>(targetClasses)), List.copyOf(sortedInjections), List.copyOf(sortedUnmapped));
+                    className,
+                    List.copyOf(new TreeSet<>(targetClasses)),
+                    List.copyOf(sortedInjections),
+                    List.copyOf(sortedUnmapped),
+                    List.copyOf(sortedIgnored),
+                    optional,
+                    classSide,
+                    priority);
         }
     }
 
-    /** 收集 {@code @Mixin} 的 {@code value}/{@code targets}。 */
+    /**
+     * 收集 {@code @Mixin} 的 {@code value}/{@code targets}/{@code priority}。
+     *
+     * <p>{@code priority} 的口径：<b>没写就是空</b>，绝不填上游缺省 1000——填了就分不清「模组声明 1000」与
+     * 「我们没读到」，而这两件事在「谁该先应用、同落点谁接管」上是相反的证据。负值不接受：上游用「越小越先
+     * 应用」，负数没有语义可言，猜一个等于替模组决定抢占顺序。
+     */
     private static final class MixinAnnotationCollector extends AnnotationVisitor {
 
         private final Consumer<Targets> sink;
         private final List<String> classNames = new ArrayList<>();
         private final List<String> rawTargets = new ArrayList<>();
+        private OptionalInt priority = OptionalInt.empty();
 
         MixinAnnotationCollector(Consumer<Targets> sink) {
             super(Opcodes.ASM9);
@@ -204,6 +411,14 @@ public final class MixinClassReader {
             }
             if ("value".equals(name) && value instanceof Type type) {
                 classNames.add(type.getClassName());
+            }
+            if ("priority".equals(name) && value instanceof Integer declared) {
+                if (declared < 0) {
+                    throw new IllegalArgumentException(
+                            "@Mixin(priority = " + declared + ") 为负：上游语义是「数值越小越先应用」，"
+                                    + "负数没有可依据的解释，我们不猜它的抢占顺序");
+                }
+                priority = OptionalInt.of(declared);
             }
         }
 
@@ -234,17 +449,64 @@ public final class MixinClassReader {
 
         @Override
         public void visitEnd() {
-            sink.accept(new Targets(classNames, rawTargets));
+            sink.accept(new Targets(classNames, rawTargets, priority));
         }
     }
 
-    private record Targets(List<String> classNames, List<String> rawTargets) {}
+    private record Targets(List<String> classNames, List<String> rawTargets, OptionalInt priority) {}
 
     /** 收集 {@code method = {...}} 选择器。 */
+    /**
+     * {@code @Accessor}/{@code @Invoker}：目标是注解 {@code value}；省略时按 Mixin 的前缀约定推导
+     * （{@code get}/{@code set}/{@code is} → 字段，{@code call} → 方法），模组自有的 {@code create$} 前缀先剥掉。
+     *
+     * <p>推导不出来就报 {@code mixin-accessor-without-name}——那是「我们推不出来」，不是「模组写错」，
+     * 所以进能力缺口而不是制品缺陷。
+     */
+    private static final class GeneratedAccessorCollector extends AnnotationVisitor {
+
+        private final Consumer<String> sink;
+        private final String methodName;
+        private String declared;
+
+        GeneratedAccessorCollector(Consumer<String> sink, String methodName) {
+            super(Opcodes.ASM9);
+            this.sink = sink;
+            this.methodName = methodName;
+        }
+
+        @Override
+        public void visit(String name, Object value) {
+            if ("value".equals(name) && value instanceof String text && !text.isBlank()) {
+                declared = text;
+            }
+        }
+
+        @Override
+        public void visitEnd() {
+            sink.accept(declared != null ? declared : derive(methodName));
+        }
+
+        private static String derive(String methodName) {
+            String simple = methodName.substring(methodName.lastIndexOf('$') + 1);
+            for (String prefix : new String[] {"get", "set", "is", "call"}) {
+                if (simple.length() > prefix.length()
+                        && simple.startsWith(prefix)
+                        && Character.isUpperCase(simple.charAt(prefix.length()))) {
+                    String rest = simple.substring(prefix.length());
+                    return Character.toLowerCase(rest.charAt(0)) + rest.substring(1);
+                }
+            }
+            return null;
+        }
+    }
+
     private static final class SelectorCollector extends AnnotationVisitor {
 
         private final Consumer<Selectors> sink;
         private final List<String> methods = new ArrayList<>();
+        private UmIr.SliceAt sliceFrom;
+        private UmIr.SliceAt sliceTo;
 
         SelectorCollector(Consumer<Selectors> sink) {
             super(Opcodes.ASM9);
@@ -274,16 +536,126 @@ public final class MixinClassReader {
         }
 
         @Override
+        public AnnotationVisitor visitAnnotation(String name, String descriptor) {
+            if (!SLICE.equals(descriptor)) {
+                return null;
+            }
+            return new AnnotationVisitor(Opcodes.ASM9) {
+                @Override
+                public AnnotationVisitor visitAnnotation(String element, String atDescriptor) {
+                    if (!AT.equals(atDescriptor)) {
+                        return null;
+                    }
+                    AtCollector at = new AtCollector();
+                    if ("from".equals(element)) {
+                        at.sink = value -> sliceFrom = value;
+                    } else if ("to".equals(element)) {
+                        at.sink = value -> sliceTo = value;
+                    }
+                    return at;
+                }
+            };
+        }
+
+        @Override
         public void visitEnd() {
-            sink.accept(new Selectors(methods));
+            sink.accept(new Selectors(methods, slice(sliceFrom, sliceTo)));
         }
     }
 
-    private record Selectors(List<String> methods) {}
+    /**
+     * 两端至少有一个才构成 slice；都没写就是没写 slice。
+     *
+     * <p>「写了但不认」不在这里塌成 null：{@link AtCollector} 把不认识的种类记成
+     * {@link UmIr.SliceAtKind#UNRECOGNIZED} 并保留原文，下游据此显式拒绝。
+     */
+    @dev.unimute.check.ExplicitAbstain(clause = "CLS-003",
+            reason = "两端都没写就是「没写 slice」，用 null 表示是 IR 的约定值而不是丢弃；"
+                    + "写了但我们不解释的 @At 种类不塌成 null，带 UNRECOGNIZED 出来交给下游拒绝")
+    private static UmIr.Slice slice(UmIr.SliceAt from, UmIr.SliceAt to) {
+        if (from == null && to == null) {
+            return null;
+        }
+        return new UmIr.Slice(from, to);
+    }
+
+    /** 收集一个 {@code @At}：种类、目标、ordinal、args。 */
+    private static final class AtCollector extends AnnotationVisitor {
+
+        private Consumer<UmIr.SliceAt> sink = value -> {};
+        private String kind;
+        private String target;
+        private int ordinal = -1;
+        private final List<String> args = new ArrayList<>();
+
+        AtCollector() {
+            super(Opcodes.ASM9);
+        }
+
+        @Override
+        public void visit(String name, Object value) {
+            if ("value".equals(name) && value instanceof String text) {
+                kind = text;
+            }
+            if ("target".equals(name) && value instanceof String text) {
+                target = text;
+            }
+            if ("ordinal".equals(name) && value instanceof Integer number) {
+                ordinal = number;
+            }
+        }
+
+        @Override
+        public AnnotationVisitor visitArray(String name) {
+            if (!"args".equals(name)) {
+                return null;
+            }
+            return new AnnotationVisitor(Opcodes.ASM9) {
+                @Override
+                public void visit(String elementName, Object elementValue) {
+                    if (elementValue instanceof String text) {
+                        args.add(text);
+                    }
+                }
+            };
+        }
+
+        @Override
+        public void visitEnd() {
+            String raw = kind == null || kind.isBlank() ? "UNSPECIFIED" : kind.trim();
+            UmIr.SliceAtKind mapped = switch (raw) {
+                case "INVOKE" -> UmIr.SliceAtKind.INVOKE;
+                case "FIELD" -> UmIr.SliceAtKind.FIELD;
+                case "NEW" -> UmIr.SliceAtKind.NEW;
+                case "INSTANTIATE" -> UmIr.SliceAtKind.INSTANTIATE;
+                case "CONSTANT" -> UmIr.SliceAtKind.CONSTANT;
+                case "JUMP" -> UmIr.SliceAtKind.JUMP;
+                default -> UmIr.SliceAtKind.UNRECOGNIZED;
+            };
+            // 不认识的种类把原文放进 target：SliceAt 构造器要求 UNRECOGNIZED 必须带原文，
+            // 这样「我们没解释哪一种」在审计里可读，而不是一个空壳。
+            String carried = mapped == UmIr.SliceAtKind.UNRECOGNIZED
+                    ? (target == null || target.isBlank() ? raw : raw + " target=" + target)
+                    : (target == null ? "" : target);
+            sink.accept(new UmIr.SliceAt(mapped, carried, ordinal, args));
+        }
+    }
+
+    private record Selectors(List<String> methods, UmIr.Slice slice) {}
 
     private static String simpleName(String annotationDescriptor) {
         String withoutPackage = annotationDescriptor.substring(annotationDescriptor.lastIndexOf('/') + 1);
         return withoutPackage.substring(0, withoutPackage.length() - 1);
+    }
+
+    /** 判据是包路径前缀，不是简单名：同名的第三方注解没有 Mixin 语义。 */
+    private static boolean isMixinFamily(String annotationDescriptor) {
+        for (String prefix : MIXIN_FAMILY_PREFIXES) {
+            if (annotationDescriptor.startsWith(prefix)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 便于测试与日志的规范顺序视图。 */
@@ -292,6 +664,7 @@ public final class MixinClassReader {
         summary.put("targets", declared.targetClasses().size());
         summary.put("injections", declared.injections().size());
         summary.put("unmapped", declared.unmappable().size());
+        summary.put("ignoredAnnotations", declared.ignoredAnnotations().size());
         return summary;
     }
 }

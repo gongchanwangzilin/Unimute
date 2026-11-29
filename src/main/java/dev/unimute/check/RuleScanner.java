@@ -60,6 +60,10 @@ import javax.lang.model.element.Modifier;
  */
 final class RuleScanner extends TreePathScanner<Void, Void> {
 
+    /** 码常量的形态：全大写下划线标识符（{@code DRAW_FAILED}、{@code UI_NOTICE_SHOWN} 这类）。 */
+    private static final java.util.regex.Pattern CODE_CONSTANT =
+            java.util.regex.Pattern.compile("^[A-Z][A-Z0-9_]{3,}$");
+
     private static final Set<String> SINK_NAMES =
             Set.of("refuse", "emitRefusal", "reportDefect", "requirePresent", "failWith");
     /** 拒绝记录的唯一构造入口：对它的调用不依赖调用点命名，总是构成合法出路。 */
@@ -132,6 +136,112 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
             }
         }
         return super.visitCatch(node, unused);
+    }
+
+    /**
+     * SC008：同一个失败汇只许有一个名字。
+     *
+     * <p>这条规则来自三次真实事故，形态完全一致：一个类里既存在 {@code reportDefect}（认可的汇），
+     * 又出现另一个「记一条码 + 印一行」的私有方法（{@code reportFailure} 之类）。重写文件的人凭记忆写第二个名字，
+     * <b>编译挡不住</b>（名不同、语义同），于是一整条失败出路被静默带走：
+     *
+     * <ol>
+     *   <li>{@code ModsButton#fieldValue} 的汇被整体重写带回 {@code println}；</li>
+     *   <li>{@code SplashStatus} 新写的两处 catch 各自另起 {@code reportFailure}；</li>
+     *   <li>{@code WindowBrand#applyGlfwTitle} 调了不存在的 {@code reportFailure}，编译直接不过。</li>
+     * </ol>
+     *
+     * <p>判据是语法可判定的：方法体里<b>同时</b>出现「码常量（全大写下划线标识符）」与「印一行的调用」，
+     * 而方法名又不在 {@link #SINK_NAMES} 里。这一形态除了失败汇没有别的用途。
+     */
+    @Override
+    public Void visitMethod(MethodTree node, Void unused) {
+        if (!abstained() && node.getBody() != null && !isSinkName(node.getName().toString())
+                && takesNoOutputTarget(node) && isThinSink(node.getBody())) {
+            report(
+                    RuleId.SC008,
+                    node,
+                    "第二个「记码 + 印一行」的失败汇：" + node.getName() + "——只许 reportDefect 这一个名字，"
+                            + "别名就是第二个入口，重写时必然分叉");
+        }
+        return super.visitMethod(node, unused);
+    }
+
+    /**
+     * 「薄失败汇」的语法形态：<b>方法体的每一条语句都只是在记码或印一行</b>，没有分支、没有循环、没有业务动作。
+     *
+     * <p>判据必须这么窄。第一版只要「出现码常量 + 出现印一行」就报，结果 CLI 的 {@code main}/{@code usage}、
+     * 计划的 {@code printPlan} 全被扫进来——一条把正常输出判成缺陷的规则，噪声会把它自己废掉。
+     * 真正的形态是「这个方法除了报失败什么都不做」：那样它才是汇的第二个名字。
+     */
+    private boolean isThinSink(BlockTree body) {
+        boolean[] prints = new boolean[1];
+        boolean[] codes = new boolean[1];
+        for (StatementTree statement : body.getStatements()) {
+            if (statement instanceof ReturnTree) {
+                continue;
+            }
+            if (!expressionOf(statement).map(RuleScanner::isPrintOrRecordCall).orElse(false)) {
+                return false;
+            }
+            prints[0] = true;
+        }
+        if (!prints[0]) {
+            return false;
+        }
+        new TreeScanner<Void, Void>() {
+            @Override
+            public Void visitIdentifier(IdentifierTree identifier, Void unused) {
+                if (CODE_CONSTANT.matcher(identifier.getName().toString()).matches()) {
+                    codes[0] = true;
+                }
+                return super.visitIdentifier(identifier, unused);
+            }
+        }.scan(body, null);
+        return codes[0];
+    }
+
+    /**
+     * 汇是「自己找出口」的：它不接收别人递进来的输出目标。
+     *
+     * <p>这一条把 CLI 与汇总打印摘出去——{@code printPlan(PrintStream, LaunchPlan)}、{@code usage(PrintStream, String)}
+     * 这类方法体同样「只印不干别的」，但它们印到调用方给的流上，是打印器而不是失败汇。
+     * 一次实测：判据不加这一条，四个打印器被报成「第二个失败汇」，而它们一个都不是。
+     */
+    private static boolean takesNoOutputTarget(MethodTree node) {
+        if (node.getParameters().isEmpty()) {
+            return false;
+        }
+        for (VariableTree parameter : node.getParameters()) {
+            String type = parameter.getType().toString();
+            if (type.endsWith("PrintStream") || type.endsWith("PrintWriter") || type.endsWith("Writer")
+                    || type.endsWith("OutputStream") || type.endsWith("Consumer")
+                    || type.endsWith("StringBuilder")) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** 一条语句里的那个表达式：表达式语句取自身，带初始化的变量声明取初始化式，其余没有表达式。 */
+    private static Optional<ExpressionTree> expressionOf(StatementTree statement) {
+        if (statement instanceof com.sun.source.tree.ExpressionStatementTree statement0) {
+            return Optional.of(statement0.getExpression());
+        }
+        if (statement instanceof VariableTree variable) {
+            return Optional.ofNullable(variable.getInitializer());
+        }
+        return Optional.empty();
+    }
+
+    /** 一次「印一行」或「记一条码」的调用。 */
+    private static boolean isPrintOrRecordCall(ExpressionTree expression) {
+        if (!(expression instanceof MethodInvocationTree invocation)) {
+            return false;
+        }
+        String called = invocation.getMethodSelect().toString();
+        return called.endsWith("println") || called.endsWith("printf") || called.endsWith("print")
+                || called.endsWith("recordGap") || called.endsWith("emitRefusal");
     }
 
     @Override
@@ -957,7 +1067,12 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
             if (!packageName.isEmpty() && (packageName + "." + declared).equals(fqn)) {
                 return true;
             }
-            if (!declared.contains(".") && fqn.endsWith("." + declared)) {
+            // 裸名与**限定嵌套名**都靠这一条：permits 给的是全限定名 Outer.Inner.Item，
+            // 而 case 标签在声明方眼里只能写成 Inner.Item（Outer 那一段在作用域里是隐式的）。
+            // 曾经这里要求 !declared.contains(".")，于是带外层类型名的标签永远解析不到——
+            // 表现为「模组/我们自己的代码明明覆盖了全部分支，闸门却说少了」。
+            // 反方向仍有闸：permits 列了而 case 没写的类型，任何写法都匹配不上，照样报 SC007。
+            if (fqn.endsWith("." + declared)) {
                 return true;
             }
             for (String candidate : importedCandidates(declared, imports)) {

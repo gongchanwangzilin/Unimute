@@ -2,6 +2,7 @@ package dev.unimute.ir;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.OptionalInt;
 
 /**
  * 中间表示 UMIR v1.0.0 的类型化模型。字段定义见 {@code schema/umir-v1.schema.json}，
@@ -44,6 +45,24 @@ public final class UmIr {
 
     public enum InjectionStrategy { OVERWRITE, INJECT, REDIRECT, MODIFY_ARG, MODIFY_VARIABLE, ACCESSOR, INVOKER }
 
+    /** 入口点写成 {@code Class::method} 时的调用形态。 */
+    public enum MethodReferenceKind { STATIC, INSTANCE }
+
+    /**
+     * {@code @Slice} 里一个 {@code @At} 的形态。
+     *
+     * <p>{@link #UNRECOGNIZED} 是**必须存在的**：注解里写了我们还不解释的 {@code @At}（新版本新加的
+     * value、第三方注入点的自定义形态），这类不能和「没写 slice」塌成同一种空值——前者要显式拒绝，
+     * 后者才是正常情形。
+     */
+    public enum SliceAtKind { INVOKE, FIELD, NEW, INSTANTIATE, CONSTANT, JUMP, UNRECOGNIZED }
+
+    /** 访问放宽的方式：{@code accessible} 放宽可见性、{@code extendable} 允许继承、{@code mutable} 允许改写 final。 */
+    public enum AccessModifier { ACCESSIBLE, EXTENDABLE, MUTABLE }
+
+    /** 访问放宽作用的目标种类。 */
+    public enum AccessTargetKind { CLASS, METHOD, FIELD }
+
     /** 溯源：来源加载器、制品内路径、定位指针（JSON 指针或字节码位置）。 */
     public record Origin(String loader, String path, String pointer) {
         public Origin {
@@ -66,13 +85,115 @@ public final class UmIr {
         }
     }
 
-    public record Identity(String id, String version, String name) {
-        public Identity {
-            requireText(id, "mod.id");
-            requireText(version, "mod.version");
+    /**
+     * 入口点的 {@code Class::method} 引用形态。
+     *
+     * @param kind       {@code STATIC} 直接调用静态方法；{@code INSTANCE} 需要接收者
+     * @param descriptor 被引用方法的 JVM 描述符，缺了就无法定位到唯一方法
+     */
+    public record MethodReference(MethodReferenceKind kind, String descriptor) {
+        public MethodReference {
+            Objects.requireNonNull(kind, "entrypoint.methodReference.kind");
+            requireDescriptor(descriptor, "entrypoint.methodReference.descriptor");
         }
     }
 
+    /** 一条访问放宽声明：把 {@code target}（全限定类名，或 {@code 类#成员名}）的 {@code modifier} 放宽。 */
+    public record AccessWidenerDeclaration(AccessModifier modifier, AccessTargetKind kind, String target) {
+        public AccessWidenerDeclaration {
+            Objects.requireNonNull(modifier, "accessWidener.declaration.modifier");
+            Objects.requireNonNull(kind, "accessWidener.declaration.kind");
+            requireText(target, "accessWidener.declaration.target");
+        }
+    }
+
+    /**
+     * 一个 access widener 文件里**生效**的声明。这条是给宿主用的，不是文件级记账：
+     * 类加载器要据此逐条放宽访问，所以每条都带 {@code kind} 与 {@code target}。
+     *
+     * @param entry        该文件在制品内的条目路径
+     * @param origin       溯源；来源没写来源信息时为 null
+     * @param declarations 逐条声明，去重后按 {@code kind → target → modifier} 固定排序
+     */
+    public record AccessWidener(String entry, Origin origin, List<AccessWidenerDeclaration> declarations) {
+        public AccessWidener {
+            requireText(entry, "accessWidener.entry");
+            declarations = sortedDeclarations(
+                    List.copyOf(Objects.requireNonNull(declarations, "accessWidener.declarations")));
+        }
+
+        public AccessWidener(String entry, List<AccessWidenerDeclaration> declarations) {
+            this(entry, null, declarations);
+        }
+    }
+
+    /**
+     * 一条别名供货声明（{@code fabric.mod.json} 的 {@code provides}）。
+     *
+     * <p>这是**生效字段**，不是台账：依赖解析用它在装配阶段判「某个 {@code REQUIRED} 是否被满足」——
+     * fabric-api 就是靠 {@code provides: [fabric]} 给整个 Fabric 生态供货的。所以它必须进 IR、
+     * 必须被装配层读到；只记进缺口记录等于没实现。
+     *
+     * @param modId  本制品声明自己提供的模组标识，形状与 {@link Identity#id()} 相同
+     * @param origin 溯源；来源文件没写来源信息时为 null
+     */
+    public record Provided(String modId, Origin origin) {
+        public Provided {
+            requireText(modId, "mod.provides.modId");
+        }
+    }
+
+    /**
+     * 模组标识与模组级声明。
+     *
+     * @param authors        作者名，<b>按制品原文</b>逐条保留、缺失为空列表（不编默认值）。Fabric 的
+     *                       {@code authors} 两种形态（字符串数组、{@code {name, contact}} 对象数组）都取
+     *                       {@code name}，{@code contact} 是联系方式不是名字；Forge / NeoForge 的
+     *                       {@code authors} 是一个自由文本字段，整串作为一个元素，<b>不按逗号拆</b>——
+     *                       拆开会把 {@code "Smith, John"} 这种名字改坏。谁要分行显示，谁自己拆。
+     *                       这一栏只为展示，不参与任何加载判定；顺序按制品声明原样保留（作者顺序有意义）
+     * @param accessWideners 生效的访问放宽声明，按 {@code entry} 排序
+     * @param ignoredKeys    模组元数据里已识别但对 v1 语义无影响的键，按字典序留痕，避免静默丢弃
+     */
+    public record Identity(
+            String id,
+            String version,
+            String name,
+            List<String> authors,
+            List<Provided> provides,
+            List<AccessWidener> accessWideners,
+            List<String> ignoredKeys) {
+        public Identity {
+            requireText(id, "mod.id");
+            requireText(version, "mod.version");
+            authors = List.copyOf(Objects.requireNonNull(authors, "mod.authors"));
+            provides = sortedProvides(Objects.requireNonNull(provides, "mod.provides"));
+            accessWideners = sortedWideners(Objects.requireNonNull(accessWideners, "mod.accessWideners"));
+            ignoredKeys = sortedKeys(Objects.requireNonNull(ignoredKeys, "mod.ignoredKeys"), "mod.ignoredKeys");
+        }
+
+        /** 不带别名供货声明的便捷构造：{@code authors} 与 {@code provides} 都记为空列表。 */
+        public Identity(
+                String id,
+                String version,
+                String name,
+                List<AccessWidener> accessWideners,
+                List<String> ignoredKeys) {
+            this(id, version, name, List.of(), List.of(), accessWideners, ignoredKeys);
+        }
+
+        /** 不带模组级放宽、留痕键、供货声明与作者的便捷构造。 */
+        public Identity(String id, String version, String name) {
+            this(id, version, name, List.of(), List.of(), List.of(), List.of());
+        }
+    }
+
+    /**
+     * 一个入口点。
+     *
+     * @param methodReference 写成 {@code Class::method} 时的引用形态；为 null 表示入口点按
+     *                        {@code sourceInterface} 的约定寻找，两者都没有才算证据不足
+     */
     public record Entrypoint(
             Slot slot,
             String className,
@@ -80,7 +201,8 @@ public final class UmIr {
             String descriptor,
             String sourceInterface,
             String classEntry,
-            Origin origin) {
+            Origin origin,
+            MethodReference methodReference) {
         public Entrypoint {
             Objects.requireNonNull(slot, "entrypoint.slot");
             requireText(className, "entrypoint.className");
@@ -89,14 +211,112 @@ public final class UmIr {
             requireText(classEntry, "entrypoint.classEntry");
             Objects.requireNonNull(origin, "entrypoint.origin");
         }
+
+        /** 不带 {@code Class::method} 引用形态的便捷构造。 */
+        public Entrypoint(
+                Slot slot,
+                String className,
+                String methodName,
+                String descriptor,
+                String sourceInterface,
+                String classEntry,
+                Origin origin) {
+            this(slot, className, methodName, descriptor, sourceInterface, classEntry, origin, null);
+        }
     }
 
-    public record InjectionTarget(String targetClass, String member, InjectionStrategy strategy, Origin origin) {
+    /**
+     * 一个 {@code @At}：{@code kind} 决定怎么找落点，{@code target} 是那个落点的成员（{@code INVOKE}/{@code FIELD}
+     * 时用），{@code ordinal} 是在同名候选里取第几个（没写时为 {@code -1}，表示按注解缺省），{@code args}
+     * 承载 {@code CONSTANT} 这类需要额外参数看形态。
+     */
+    public record SliceAt(SliceAtKind kind, String target, int ordinal, List<String> args) {
+        public SliceAt {
+            Objects.requireNonNull(kind, "slice.at.kind");
+            args = List.copyOf(Objects.requireNonNull(args, "slice.at.args"));
+            if (kind == SliceAtKind.UNRECOGNIZED) {
+                requireText(target, "slice.at.target");
+            }
+            if (ordinal < -1) {
+                throw new IllegalArgumentException("slice.at.ordinal 不得小于 -1（-1 表示没写）: " + ordinal);
+            }
+        }
+
+        /** 只要形态、不关心 arg 的便捷构造。 */
+        public SliceAt(SliceAtKind kind, String target, int ordinal) {
+            this(kind, target, ordinal, List.of());
+        }
+    }
+
+    /**
+     * {@code @Slice}：注入落点的窗口，由起止两个 {@code @At} 界定。
+     *
+     * <p><b>「没写 slice」与「写了但不认」是两件事</b>：前者是 {@code InjectionTarget.slice() == null}，
+     * 正常情形；后者是这里的某个 {@link SliceAt#kind()} 为 {@link SliceAtKind#UNRECOGNIZED}，
+     * 调用方必须据此显式拒绝（能力缺口），不许当成没写而按全方法注入——那会注到错误的位置。
+     */
+    public record Slice(SliceAt from, SliceAt to) {
+        public Slice {
+            if (from == null && to == null) {
+                throw new IllegalArgumentException("slice 至少要有 from 或 to；两者都没有就是没写 slice，用 null 表示");
+            }
+        }
+
+        /** 是否含我们不解释的 {@code @At} 形态：调用方据此拒绝，不许当没写。 */
+        public boolean hasUnrecognized() {
+            return (from != null && from.kind() == SliceAtKind.UNRECOGNIZED)
+                    || (to != null && to.kind() == SliceAtKind.UNRECOGNIZED);
+        }
+    }
+
+    /**
+     * 成员名所属的命名空间。
+     *
+     * <p>为什么必须有这一列：Fabric 侧 refmap 产出 intermediary，Forge 侧产出 SRG（{@code m_267606_}），
+     * 宿主索引是 mojmap。**投影要先知道名字属于谁**，靠形态猜会把 {@code create$foo} 这种模组自有前缀
+     * 误当成宿主成员去查。
+     *
+     * <p>{@link #UNKNOWN} 是合法值：写了名字、但我们判不出它的命名空间。它与「没写」不是一回事——
+     * 后者在我们这里根本不存在这个槽位，前者是明确记录了「判不出来」这个事实。
+     */
+    public enum MemberNamespace {
+        INTERMEDIARY,
+        SRG,
+        MOJMAP,
+        MOD_OWN,
+        UNKNOWN
+    }
+
+    /**
+     * 一个注入目标。
+     *
+     * @param slice {@code @Slice} 窗口；为 null 表示没写 slice（按注解缺省全方法范围）。
+     *              写了但含不解释的 {@code @At} 形态时非空且 {@link Slice#hasUnrecognized()} 为真，调用方必须拒绝
+     */
+    public record InjectionTarget(
+            String targetClass,
+            String member,
+            InjectionStrategy strategy,
+            Origin origin,
+            Slice slice,
+            MemberNamespace memberNamespace) {
         public InjectionTarget {
             requireText(targetClass, "injectionTarget.targetClass");
             requireText(member, "injectionTarget.member");
             Objects.requireNonNull(strategy, "injectionTarget.strategy");
             Objects.requireNonNull(origin, "injectionTarget.origin");
+            Objects.requireNonNull(memberNamespace, "injectionTarget.memberNamespace");
+        }
+
+        /** 不带 {@code @Slice} 的便捷构造；命名空间未判时落 {@link MemberNamespace#UNKNOWN}，不是「没有这个信息」。 */
+        public InjectionTarget(String targetClass, String member, InjectionStrategy strategy, Origin origin) {
+            this(targetClass, member, strategy, origin, null, MemberNamespace.UNKNOWN);
+        }
+
+        /** 带 {@code @Slice}、未判命名空间的便捷构造。 */
+        public InjectionTarget(
+                String targetClass, String member, InjectionStrategy strategy, Origin origin, Slice slice) {
+            this(targetClass, member, strategy, origin, slice, MemberNamespace.UNKNOWN);
         }
     }
 
@@ -107,42 +327,188 @@ public final class UmIr {
      *             {@code environment}」的交集——{@code mixins} 清单两侧、{@code client} 清单仅客户端、
      *             {@code server} 清单仅服务端；来源没有任何单侧声明时为 {@link Side#BOTH}。单侧类在别的
      *             宿主侧别上不生效，由预检逐类裁剪，与模组级 {@link Mod#side()} 是两层声明。
+     * @param priority {@code @Mixin(priority = N)} 的类级优先级；**没读到就是空，不填 1000**——
+     *             「没声明」与「声明了 1000」在上游是两个不同的事实，只是取值恰好相同，
+     *             用一个默认值把前者写成后者，现场就再也分不出「模组没写」与「我们没读」。
+     *             取生效值用 {@link #effectivePriority(UmIr.MixinConfig)}：类级 &gt; 配置 {@code mixinPriority}
+     *             &gt; {@link MixinConfig#DEFAULT_PRIORITY}。负数一律拒绝（上游用 -1 表示「用默认值」，
+     *             那是读注解的人该折掉的，到了 IR 说明填错了）。
+     * @param finalMembers {@code @Final} 标注的目标成员（与 {@code shadowMembers} 同一种写法 name+descriptor），
+     *             按字典序去重。它不是「类级优先级」的另一个值，而是**方法级**的一维：
+     *             上游 {@code Final.java:49-55} 的效果等于「本 mixin 对那个成员的有效优先级为
+     *             {@link #FINAL_PRIORITY}」——只对那个成员生效，不改变本类对别的成员的次序。
+     *             所以查询走 {@link #effectivePriority(UmIr.MixinConfig, String)}，参数里必须带目标成员。
      */
     public record MixinClass(
             String className,
             String classEntry,
             Side side,
             List<InjectionTarget> injectionTargets,
-            Origin origin) {
+            Origin origin,
+            boolean optional,
+            List<String> shadowMembers,
+            List<String> finalMembers,
+            OptionalInt priority) {
+
+        /**
+         * {@code @Final} 在优先级上的等效值：上游用「比任何声明值都大」表达「这个成员由我定」。
+         *
+         * <p>{@code Integer.MAX_VALUE} 不是随便挑的数——上游拿它当哨兵，任何 {@code priority = N} 都压不过它。
+         */
+        public static final int FINAL_PRIORITY = Integer.MAX_VALUE;
         public MixinClass {
             requireText(className, "mixinClass.className");
             requireText(classEntry, "mixinClass.classEntry");
             side = side == null ? Side.BOTH : side;
             injectionTargets = List.copyOf(Objects.requireNonNull(injectionTargets, "mixinClass.injectionTargets"));
             Objects.requireNonNull(origin, "mixinClass.origin");
+            shadowMembers =
+                    sortedKeys(Objects.requireNonNull(shadowMembers, "mixinClass.shadowMembers"), "mixinClass.shadowMembers");
+            finalMembers =
+                    sortedKeys(Objects.requireNonNull(finalMembers, "mixinClass.finalMembers"), "mixinClass.finalMembers");
+            Objects.requireNonNull(priority, "mixinClass.priority");
+            if (priority.isPresent() && priority.getAsInt() < 0) {
+                throw new IllegalArgumentException(
+                        "mixinClass.priority 不得为负（上游用 -1 表示「未声明」，读注解时该折成「空」而不是写进 IR）: "
+                                + priority.getAsInt());
+            }
+        }
+
+        /**
+         * 本类对<b>某个目标成员</b>的生效优先级——注入层与预检的唯一取值点，不许各处各写一遍。
+         *
+         * <p>两个来源、两个作用域，顺序是上游定的：
+         *
+         * <ol>
+         *   <li>{@code @Final} 标了这个成员 → {@link #FINAL_PRIORITY}（方法级，凌驾一切；{@code Final.java:49-55}）；</li>
+         *   <li>本类声明了 {@code @Mixin(priority = N)} → {@code N}（类级，缺省 1000；{@code Mixin.java:96}）；</li>
+         *   <li>都没有 → 配置的 {@code mixinPriority}。</li>
+         * </ol>
+         *
+         * <p>为什么必须带成员参数：{@code @Final} 只对「我已经注入到那个方法」生效，不带成员就会把方法级的事实
+         * 当成类级的事实，于是同一个类在别的成员上也被判成最高优先级——抢占结果与上游相反，而且没有任何报错。
+         *
+         * @param config       本类所属配置（提供 {@code mixinPriority}）
+         * @param targetMember 目标成员，写法与 {@code shadowMembers}／{@code finalMembers} 相同（name+descriptor）
+         */
+        public int effectivePriority(MixinConfig config, String targetMember) {
+            Objects.requireNonNull(config, "config");
+            requireText(targetMember, "mixinClass.targetMember");
+            if (finalMembers.contains(targetMember)) {
+                return FINAL_PRIORITY;
+            }
+            return classPriority(config);
+        }
+
+        /** 不含方法级那一维的类级生效优先级：类级注解 &gt; 配置 {@code mixinPriority}。 */
+        private int classPriority(MixinConfig config) {
+            return priority.isPresent() ? priority.getAsInt() : config.mixinPriority();
+        }
+
+        /**
+         * 带 {@code @Pseudo}／{@code @Shadow} 声明、**不带类级优先级**的构造。
+         *
+         * <p>用它造出来的对象 {@code priority} 是空，交给 {@link #effectivePriority(UmIr.MixinConfig)} 回落；
+         * 读到了 {@code @Mixin(priority = N)} 的调用点必须改用带 {@code priority} 的那个构造，
+         * 否则「模组声明了 2000」会被当成「没声明」——这正是这条槽位要堵的静默丢失。
+         */
+        public MixinClass(
+                String className,
+                String classEntry,
+                Side side,
+                List<InjectionTarget> injectionTargets,
+                Origin origin,
+                boolean optional,
+                List<String> shadowMembers) {
+            this(
+                    className,
+                    classEntry,
+                    side,
+                    injectionTargets,
+                    origin,
+                    optional,
+                    shadowMembers,
+                    List.of(),
+                    OptionalInt.empty());
+        }
+
+        /** 不带 {@code @Pseudo} 标记与 {@code @Shadow} 声明的便捷构造。 */
+        public MixinClass(
+                String className,
+                String classEntry,
+                Side side,
+                List<InjectionTarget> injectionTargets,
+                Origin origin) {
+            this(
+                    className,
+                    classEntry,
+                    side,
+                    injectionTargets,
+                    origin,
+                    false,
+                    List.of(),
+                    List.of(),
+                    OptionalInt.empty());
         }
 
         /** 不带类级侧别声明的便捷构造：等价于 {@code side=BOTH}。 */
         public MixinClass(String className, String classEntry, List<InjectionTarget> injectionTargets, Origin origin) {
-            this(className, classEntry, Side.BOTH, injectionTargets, origin);
+            this(
+                    className,
+                    classEntry,
+                    Side.BOTH,
+                    injectionTargets,
+                    origin,
+                    false,
+                    List.of(),
+                    List.of(),
+                    OptionalInt.empty());
         }
     }
 
     /**
      * 一个 Mixin 配置。
      *
-     * @param required    配置自身的 required 声明；false 表示目标缺失时允许跳过该配置的注入
-     *                    （取值优先级：config.required &gt; injectors.defaultRequire &gt; true）
-     * @param ignoredKeys 已识别但对 v1 语义无影响的配置键，按字典序留痕，避免静默丢弃
+     * @param required      配置自身的 required 声明；false 表示目标缺失时允许跳过该配置的注入
+     *                      （取值优先级：config.required &gt; injectors.defaultRequire &gt; true）
+     * @param requiredCount 每条注入至少匹配多少处（上游 {@code @Inject(require = N)} / {@code injectors.defaultRequire}
+     *                      的计数形态，缺省 1）。<b>与 {@code required} 不是一回事</b>：布尔只说「目标不在了要不要跳过该配置」，
+     *                      计数说「目标在、注入点匹配得够不够」。折起来会把「找不到就别管」判成注入失败。
+     *                      <table>
+     *                        <caption>取值语义</caption>
+     *                        <tr><th>值</th><th>含义</th><th>能否因匹配数失败</th></tr>
+     *                        <tr><td>0</td><td>不做计数要求</td><td><b>永不</b></td></tr>
+     *                        <tr><td>1</td><td>至少匹配一处</td><td>零匹配即失败</td></tr>
+     *                        <tr><td>&gt;1</td><td>至少匹配 N 处</td><td>不足 N 失败（强制点上线前以
+     *                            {@code MIXIN_REQUIRE_COUNT_UNSUPPORTED} 拒绝，不静默少做）</td></tr>
+     *                      </table>
+     *                      负数一律拒绝：上游用它表示「用默认值」，那是转换器在解析注解时该折掉的，到了 IR 说明填错了。
+     *                      这里只承载与序列化，<b>不做判定</b>：判「够不够」的是强制点，填它的是转换器。
+     * @param ignoredKeys   已识别但对 v1 语义无影响的配置键，按字典序留痕，避免静默丢弃
+     * @param priority      配置级优先级，上游是 mixin 配置 json 的 {@code priority} 键，缺省 1000
+     *                      （{@code MixinEnvironment.DEFAULT_PRIORITY}）。语义是「谁先应用」：
+     *                      数值大的先应用，两个 mixin 打到同一处时，后应用的那份在动手指令上更靠外。
+     *                      这里只承载与序列化，<b>不做判定</b>：排序与冲突由消费方 inject 层负责。
+     * @param mixinPriority 本配置内所有 mixin 的缺省优先级，上游是 {@code mixinPriority} 键，缺省同
+     *                      {@link #DEFAULT_PRIORITY}；某个 mixin 自己声明了优先级时以它自己的为准，
+     *                      这个值只在它没声明时生效。两个字段都与 {@code priority} 分开保留：
+     *                      折成一个数会让「配置要求 A、类要求 B」这种组合失去区分。
      */
     public record MixinConfig(
             String configId,
             String configEntry,
             String packageName,
             boolean required,
+            int requiredCount,
             List<String> ignoredKeys,
             List<MixinClass> mixins,
-            Origin origin) {
+            Origin origin,
+            int priority,
+            int mixinPriority) {
+
+        /** 上游 {@code MixinEnvironment.DEFAULT_PRIORITY}：配置与 mixin 都没写优先级时用它。 */
+        public static final int DEFAULT_PRIORITY = 1000;
+
         public MixinConfig {
             requireText(configId, "mixin.configId");
             requireText(configEntry, "mixin.configEntry");
@@ -151,6 +517,46 @@ public final class UmIr {
             ignoredKeys = List.copyOf(new java.util.TreeSet<>(keys));
             mixins = List.copyOf(Objects.requireNonNull(mixins, "mixin.mixins"));
             Objects.requireNonNull(origin, "mixin.origin");
+            if (requiredCount < 0) {
+                throw new IllegalArgumentException(
+                        "mixin.requiredCount 不得为负（上游用它表示「用默认值」，应由转换器解析注解时折掉）: " + requiredCount);
+            }
+            if (priority < 0) {
+                throw new IllegalArgumentException(
+                        "mixin.priority 不得为负（上游用 -1 表示「未声明、用默认值」，应由转换器读配置时折成 "
+                                + DEFAULT_PRIORITY + "）: " + priority);
+            }
+            if (mixinPriority < 0) {
+                throw new IllegalArgumentException(
+                        "mixin.mixinPriority 不得为负（上游用 -1 表示「未声明、用默认值」，应由转换器读配置时折成 "
+                                + DEFAULT_PRIORITY + "）: " + mixinPriority);
+            }
+        }
+
+        /** 不带 {@code requiredCount} 声明、也不带优先级声明的便捷构造：等价于 {@code requiredCount=1} 与上游缺省优先级。 */
+        public MixinConfig(
+                String configId,
+                String configEntry,
+                String packageName,
+                boolean required,
+                List<String> ignoredKeys,
+                List<MixinClass> mixins,
+                Origin origin) {
+            this(configId, configEntry, packageName, required, 1, ignoredKeys, mixins, origin);
+        }
+
+        /** 只带 {@code requiredCount}、不带优先级声明的便捷构造：两个优先级都取上游缺省值。 */
+        public MixinConfig(
+                String configId,
+                String configEntry,
+                String packageName,
+                boolean required,
+                int requiredCount,
+                List<String> ignoredKeys,
+                List<MixinClass> mixins,
+                Origin origin) {
+            this(configId, configEntry, packageName, required, requiredCount, ignoredKeys, mixins, origin,
+                    DEFAULT_PRIORITY, DEFAULT_PRIORITY);
         }
     }
 
@@ -185,8 +591,9 @@ public final class UmIr {
             List<Entrypoint> entrypoints,
             List<MixinConfig> mixins,
             List<Dependency> dependencies,
-            List<UnmappedDeclaration> unmappedDeclarations) {
-        /** 不带侧别声明的便捷构造：等价于 {@code side=BOTH}。 */
+            List<UnmappedDeclaration> unmappedDeclarations,
+            List<UnmappedDeclaration> carriedDeclarations) {
+        /** 不带侧别、不带 {@code carriedDeclarations} 的便捷构造：等价于 {@code side=BOTH}、空清单。 */
         public Mod(
                 String umirVersion,
                 String sourceLoader,
@@ -205,7 +612,32 @@ public final class UmIr {
                     entrypoints,
                     mixins,
                     dependencies,
-                    unmappedDeclarations);
+                    unmappedDeclarations,
+                    List.of());
+        }
+
+        /** 带侧别、不带 {@code carriedDeclarations} 的便捷构造。 */
+        public Mod(
+                String umirVersion,
+                String sourceLoader,
+                Side side,
+                Artifact artifact,
+                Identity mod,
+                List<Entrypoint> entrypoints,
+                List<MixinConfig> mixins,
+                List<Dependency> dependencies,
+                List<UnmappedDeclaration> unmappedDeclarations) {
+            this(
+                    umirVersion,
+                    sourceLoader,
+                    side,
+                    artifact,
+                    mod,
+                    entrypoints,
+                    mixins,
+                    dependencies,
+                    unmappedDeclarations,
+                    List.of());
         }
 
         public Mod {
@@ -221,7 +653,54 @@ public final class UmIr {
             dependencies = List.copyOf(Objects.requireNonNull(dependencies, "dependencies"));
             unmappedDeclarations =
                     List.copyOf(Objects.requireNonNull(unmappedDeclarations, "unmappedDeclarations"));
+            carriedDeclarations = List.copyOf(new java.util.LinkedHashSet<>(
+                    Objects.requireNonNullElse(carriedDeclarations, List.of())));
         }
+    }
+
+    /** JVM 方法描述符：{@code (...)} 之后必须还有返回类型，否则定位不到唯一方法。 */
+    private static void requireDescriptor(String value, String field) {
+        requireText(value, field);
+        if (!value.matches("\\(.*\\).+")) {
+            throw new IllegalArgumentException("UMIR 描述符必须形如 (参数)返回类型: " + field + " = " + value);
+        }
+    }
+
+    /** 去重并按字典序固定排序；空串一律拒绝（schema 里这些数组的元素都有 minLength 1）。 */
+    private static List<String> sortedKeys(List<String> keys, String field) {
+        java.util.TreeSet<String> sorted = new java.util.TreeSet<>();
+        for (String key : keys) {
+            requireText(key, field);
+            sorted.add(key);
+        }
+        return List.copyOf(sorted);
+    }
+
+    /** 逐条放宽声明去重后按 {@code kind → target → modifier} 固定排序，保证输出与调度无关。 */
+    private static List<AccessWidenerDeclaration> sortedDeclarations(List<AccessWidenerDeclaration> declarations) {
+        java.util.TreeSet<AccessWidenerDeclaration> sorted = new java.util.TreeSet<>(
+                java.util.Comparator.comparing(AccessWidenerDeclaration::kind)
+                        .thenComparing(AccessWidenerDeclaration::target)
+                        .thenComparing(AccessWidenerDeclaration::modifier));
+        sorted.addAll(declarations);
+        return List.copyOf(sorted);
+    }
+
+    /**
+     * 别名供货声明按 {@code modId} 字典序固定排序；同一个 {@code modId} 由两个来源声明时再按溯源排，
+     * 保证同样的声明换个输入顺序也产出同一份字节。
+     */
+    private static List<Provided> sortedProvides(List<Provided> provides) {
+        List<Provided> sorted = new java.util.ArrayList<>(provides);
+        sorted.sort(java.util.Comparator.comparing(Provided::modId)
+                .thenComparing(provided -> String.valueOf(provided.origin())));
+        return List.copyOf(sorted);
+    }
+
+    private static List<AccessWidener> sortedWideners(List<AccessWidener> wideners) {
+        List<AccessWidener> sorted = new java.util.ArrayList<>(wideners);
+        sorted.sort(java.util.Comparator.comparing(AccessWidener::entry));
+        return List.copyOf(sorted);
     }
 
     private static void requireText(String value, String field) {

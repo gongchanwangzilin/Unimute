@@ -111,15 +111,28 @@ class LoaderMainTest {
         assertTrue(captured.err().contains(LoaderMain.class.getName()), captured.err());
     }
 
-    /** 退出码 2：只有宿主 jar，没有模组 jar。 */
+    /**
+     * 零模组是合法调用，不是参数错误。
+     *
+     * <p>原来的断言是 {@code exit 2} + 「没有待加载的模组 jar」。那等于我们的加载器在一个模组都没装时
+     * 拒绝启动——而「全新安装」恰恰是最常见的真实状态，所以这条断言本身就错了，不是产品错了。
+     *
+     * <p>现在的判据：判决行 {@code PASS}、明说本次零模组、模组清单为空。
+     *
+     * <p>内置注入源（{@code source=BUILTIN}）那一行只在 {@code --run} 那条路上打印（
+     * {@code InjectionWiring.apply} 只由 {@code runHost} 调），规划态看不到它——所以这里不断言它：
+     * 在规划态断言一条产品根本不打的日志，只会得到一条假绿。
+     */
     @Test
-    void printsTheUsageAndExitsTwoWhenOnlyTheHostJarIsGiven(@TempDir Path directory) throws IOException {
+    void zeroModsIsALegalLaunchThatStillPasses(@TempDir Path directory) throws IOException {
         Path host = hostJar(directory.resolve("host"));
 
         Captured captured = capture(host.toString());
 
-        assertEquals(LoaderMain.EXIT_USAGE, captured.exitCode());
-        assertTrue(captured.err().contains("没有待加载的模组 jar"), captured.err());
+        assertEquals(LoaderMain.EXIT_PLANNED, captured.exitCode(), captured.err());
+        assertTrue(captured.out().contains("PASS"), captured.out());
+        assertTrue(captured.out().contains("mods 0 本次没有任何模组"), captured.out());
+        assertTrue(captured.out().contains("modIds: "), "零模组也要给出（空的）模组清单: " + captured.out());
     }
 
     /** 退出码 2：路径不存在——宿主与模组两侧都要判出来，且不得当成拒绝（1）。 */
@@ -154,7 +167,9 @@ class LoaderMainTest {
         Captured captured = capture(host.toString(), broken.toString());
 
         assertEquals(LoaderMain.EXIT_REFUSED, captured.exitCode());
-        assertTrue(captured.out().contains("MOD_METADATA_MISSING"), captured.out());
+        // 旧断言编码的是「非 zip = 零条目 = 缺元数据」；现在的证据形态是制品根本读不出条目，
+        // 因此结论从「缺元数据」改为「制品不可读」，归因仍是模组制品侧。
+        assertTrue(captured.out().contains("ARTIFACT_UNREADABLE"), captured.out());
         assertTrue(captured.out().contains("total=1"), captured.out());
     }
 

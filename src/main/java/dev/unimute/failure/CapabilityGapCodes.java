@@ -18,24 +18,380 @@ import java.util.Set;
  */
 public final class CapabilityGapCodes {
 
-    /** 能力缺口码：六个插槽解析码（CLS-005）+ 来源加载器缺口码（CLS-006）+ 入口点参数缺口码（CLS-004）。 */
+    /**
+     * 能力缺口码：插槽解析码（CLS-005）+ 来源加载器缺口码（CLS-006）+ 入口点参数缺口码（CLS-004）。
+     *
+     * <p><b>{@link Code#MIXIN_TARGET_MEMBER_MALFORMED} 算不算缺口由 {@link #NOT_A_CAPABILITY_GAP} 决定</b>，
+     * 选择器文本本身不成形是模组写坏了，不是我们没做到。把它算作我方债，两边都失真——读报表的人
+     * 替我们认了错，模组作者也不会去改。
+     *
+     * <p>这条移出曾等过一段时序：L2 一度借它表达「名字成形、我们认不出属于哪个命名空间」
+     * （{@code named-without-refmap}），那是我们的债，先移出就会把那批拒绝记成模组缺陷。
+     * 现在 {@code convert/GapLedger#kindOf} 已改指 {@link #MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN}，
+     * 窗口关闭。三桶分工写在 {@link #MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN} 的注释里。
+     */
     public enum Code {
-        /** 成员声明不是合法的 name+descriptor。 */
+        /** 成员声明不是合法的 name+descriptor。<b>不是缺口</b>（模组的事），见类注释。 */
         MIXIN_TARGET_MEMBER_MALFORMED,
         /** 构造器 / 静态初始化器：v1 不做语义推断。 */
         MIXIN_TARGET_SCOPE_UNSUPPORTED,
+        /**
+         * refmap 里的**整条类型引用**解析不出来（不是成员名，是它指向的类型）。
+         *
+         * <p>与 {@link #MIXIN_TARGET_SCOPE_UNSUPPORTED} 必须分开：那个码马上要表示「构造器级目标被承载」，
+         * 同一个码讲两件事会让报表把「我们不支持构造器注入」与「refmap 类型引用解析不出」混成一桶。
+         * 我方债：进 gaps、判决 PARTIALLY_EFFECTIVE、`--strict` 才中止。
+         */
+        MIXIN_TARGET_TYPE_REFERENCE_UNSUPPORTED,
         /** 宿主索引里没有这个类。 */
         MIXIN_TARGET_CLASS_UNRESOLVED,
-        /** 目标类声明了同名方法但描述符不同（真实签名的否定证据）。 */
+        /**
+         * 模组写的描述符没能翻译到宿主命名空间：**判不了**，所以归我方债。
+         *
+         * <p>与 {@link #MIXIN_TARGET_SIGNATURE_MISMATCH} 拆开的原因：那个码断言「宿主里确实没有这个签名」，
+         * 只有在我们成功把描述符换到宿主命名空间之后才成立。描述符里的类型我们既换不过去、索引里也没有，
+         * 拿未换算的描述符去比对宿主成员表，必然不一致——那个不一致是**我们视野的产物**，不是模组写错了。
+         * 合成一个码的后果是归因翻向模组，而那是最贵的一类误判（玩家以为是模组坏了）。
+         */
+        MIXIN_TARGET_DESCRIPTOR_UNTRANSLATED,
+        /**
+         * 目标类声明了同名方法但描述符不同——**描述符已成功翻译之后**的否定证据，归模组缺陷。
+         *
+         * <p>为什么不再算缺口：能走到这里说明我们看懂了模组写的那条描述符（它已经落到宿主命名空间），
+         * 而宿主里确实没有这么一条。换算失败的那一档由 {@link #MIXIN_TARGET_DESCRIPTOR_UNTRANSLATED} 承走。
+         */
         MIXIN_TARGET_SIGNATURE_MISMATCH,
+        /**
+         * 裸名选择器在继承链上对应多个同名成员，且模组没写描述符来消歧。
+         *
+         * <p>与 {@link #MIXIN_TARGET_SIGNATURE_MISMATCH} 是两件事：那个码说的是「模组写了描述符，
+         * 但宿主里没有这个签名」，归因是模组写错了；这个码说的是「模组没写描述符，我们看见多个候选
+         * 却无法替他挑」，归因是我们不做语义推断。混用一个码会让审计把「我们没做到」算成模组缺陷。
+         */
+        MIXIN_TARGET_MEMBER_AMBIGUOUS,
+        /**
+         * 目标成员存在，但对外不可访问：既不是 public / protected，也没有被 access widener 放宽。
+         *
+         * <p>判定是三态，理由文本里必须写清是哪一态，因为「不可访问」这个结论只对第三态成立：
+         * {@code ACCESSIBLE}（本来就是 public/protected，可见性不是失败原因）、
+         * {@code WIDENED}（被 AW 放宽过，所以「不可访问」不成立——这一态专门用来证明
+         * 「NOT_ACCESSIBLE」清单里哪些是假阳性）、{@code NOT_ACCESSIBLE}（确实不可访问且没有放宽）。
+         */
+        MIXIN_TARGET_NOT_ACCESSIBLE,
+        /**
+         * Mixin 的前缀通配选择器（{@code setupAnim*}）命中多个落点，而当前入口只接受单值。
+         *
+         * <p>通配是 Mixin 的合法语法，命中多个是正常语义；我们没有多值入口，所以这是我们没做到，
+         * 不是模组写错。它必须有自己的码：混进 MIXIN_TARGET_MEMBER_AMBIGUOUS 会把「裸名多候选」
+         * 与「通配多命中」记成一个数，而两者的修法完全不同。
+         */
+        MIXIN_TARGET_WILDCARD_UNSUPPORTED,
+        /**
+         * 选择器是正则（Mixin 允许 {@code /regex/} 形式），本加载器还不解释正则。
+         *
+         * <p>与 {@link #MIXIN_TARGET_WILDCARD_UNSUPPORTED} 分开记：正则需要改写语义（要能理解正则、
+         * 或至少要能证明它命中了哪些目标），通配可以补成精确名——两者的修法不同，合成一个数会让
+         * 下一轮不知道该先做哪个。
+         */
+        MIXIN_TARGET_SELECTOR_REGEX_UNSUPPORTED,
+        /**
+         * 注入点 / slice 端点用了我们不解释的 {@code @At} 形态（{@code @At("STORE")} 这类）。
+         *
+         * <p><b>这是唯一的名字</b>（主导者 2026-11-29 裁决）：转换期与注入期说的是同一件事
+         * 「我们不解释这个端点形态」，此前转换器写 {@code MIXIN_SLICE_UNSUPPORTED}、注入器写
+         * {@code SLICE_ENDPOINT_UNSUPPORTED}。保留本名、端点形态写进 detail，后者退役——
+         * 同一个失败两种记法会被审计读成两类问题。
+         */
+        MIXIN_SLICE_UNSUPPORTED,
         /** 方法不存在，且继承链已完整探查后仍不存在。 */
         MIXIN_TARGET_MEMBER_UNRESOLVED,
         /** 无法推断：父类不在索引内，或更上层仍存在未探查的层级（继承推断只做一层）。 */
         MIXIN_TARGET_INHERITED_UNSUPPORTED,
+        /**
+         * 目标类不在宿主索引里，我们**证明不了它不存在**。
+         *
+         * <p>与 {@code MIXIN_TARGET_CLASS_UNRESOLVED} 是两件事：后者断言「这个类确实不存在」，
+         * 需要覆盖完整的索引作正面证据；当索引本身不完整时，说「类不存在」等于把我们的视野缺口
+         * 写成模组的缺陷。归我方债，继续加载，启动摘要里记「放弃了哪条注入」。
+         */
+        MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT,
+        /**
+         * Mixin 配置 {@code required=true} 的注入目标缺失，而类索引在该命名空间上**已证完整**。
+         *
+         * <p>与 {@link #MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT} 是一对，不许合并：那一档是
+         * 「我们说不了它在不在」（我方债），这一档是「目标确实不在」（模组声明与宿主不匹配）。
+         * 归模组的前提是正面证据——{@code classCoverage == COMPLETE}；没有那条证据就走那一档。
+         *
+         * <p>为此它在 {@link #NOT_A_CAPABILITY_GAP} 里：登记照旧、「算不算债」另说。
+         */
+        MIXIN_REQUIRED_TARGET_UNRESOLVED,
+        /**
+         * 条款登记表本身取不到（打包启动里没有仓库根、也没有随包带条款表）。
+         *
+         * <p>我们的债，不是制品的：它只影响「这条拒绝引用哪条条款」这一件事，不许把一次真实的制品级拒绝
+         * 换成一条「找不到仓库根目录」的错——那会把模组的失败永久吞掉，比崩溃更贵。
+         */
+        CLAUSE_REGISTRY_UNAVAILABLE,
+        /**
+         * 制品身份（模组 id / 版本 / 作者）还没接上转换结果，模组屏只能显示 {@code UNKNOWN}。
+         *
+         * <p>我们的债：它是「报表里缺一栏」而不是「制品有毛病」。有了它，「屏幕上显示 UNKNOWN」在数据里
+         * 是个可数的值，而不是一句只能靠人记得的解释。
+         */
+        MOD_IDENTITY_UNKNOWN,
+        /** 窗口标题换不了：拿不到 GLFW 或调用抛了（我们的债，玩家看到的是原版标题）。 */
+        UI_BRAND_TITLE_FAILED,
+        /**
+         * 换标题时拿不到游戏主线程队列，只能在当前线程直调 GLFW。
+         *
+         * <p>GLFW 的窗口 API 只在主线程安全；没有这条可数的记录，今天在 Windows 上能跑、明天在别的平台崩，
+         * 日志里什么都没有。
+         */
+        UI_BRAND_TITLE_THREAD_UNPROVEN,
         /** 制品属于没有转换器的来源加载器（当前是 Forge）：我们没实现，不是模组缺陷。 */
         SOURCE_LOADER_UNSUPPORTED,
         /** 入口点描述符里的某个参数类型不在宿主可提供清单内：宿主没实现该类型的实参来源，不是模组缺陷。 */
-        ENTRYPOINT_ARGUMENT_UNSUPPORTED;
+        ENTRYPOINT_ARGUMENT_UNSUPPORTED,
+        /** MixinExtras 注入族（WrapOperation / ModifyExpressionValue / ModifyReturnValue / WrapMethod 等）：v1 只做五类原版注解。 */
+        MIXIN_INJECTOR_UNSUPPORTED,
+        /**
+         * 配置写的是「每条注入至少匹配 N 处」（{@code injectors.defaultRequire > 1}），v1 的 {@code required}
+         * 布尔槽装不下计数。
+         *
+         * <p>它不能记成 {@code UNMAPPED_DECLARATIONS}：那个码的意思是「有声明我们没承载」，会把
+         * 「模型缺一个整数字段」说成「这份制品有声明没被转换」，性质从我们的债变成制品的账。
+         * 强制点（按匹配数核对 {@code require}）上线后这个码退役，届时 {@code requiredCount} 直接承载。
+         */
+        MIXIN_REQUIRE_COUNT_UNSUPPORTED,
+        /**
+         * 注入点种类是合法 Mixin 语义，但不在我们的词表里（{@code CONSTANT}/{@code JUMP}/{@code STORE} 等）。
+         *
+         * <p>以下七个码来自 {@code inject/arg/ArgRefusalCode}，语义都是「模组写的是合法 Mixin 语义，
+         * 我们不承载」。它们必须进能力缺口桶：记成模组缺陷等于把我们的债转嫁给用户。
+         */
+        AT_KIND_UNKNOWN,
+        /** {@code at.shift=BY}：按 N 条指令平移会让注入点越过一条以上指令，骨架只承载 BEFORE/AFTER。 */
+        AT_SHIFT_BY_UNSUPPORTED,
+        /** {@code at} 上的 {@code by}/{@code args}/{@code opcode} 元素：合法语义，骨架未承载。 */
+        AT_ELEMENT_UNSUPPORTED,
+        /** {@code @Slice} 上的 {@code id} 等元素：合法语义，骨架未承载。 */
+        SLICE_ELEMENT_UNSUPPORTED,
+        /** {@code @Slice} 端点的 {@code :ALL} 说明符：端点必须收敛到一条指令，我们不做区间注入。 */
+        SLICE_SPECIFIER_UNSUPPORTED,
+        /** 注解上的 {@code require}/{@code expect}/{@code allow} 元素：合法语义，骨架未承载。 */
+        ELEMENT_UNSUPPORTED,
+        /** 注解的 {@code target} 元素（{@code @Desc} 数组选择器）：骨架未承载。 */
+        SELECTOR_TARGET_ARRAY_UNSUPPORTED,
+        /** Access Widener 声明：v1 不消费 {@code .accesswidener}，无法保证访问面与模组预期一致。 */
+        ACCESS_WIDENER_UNSUPPORTED,
+        /** Mixin 配置的 {@code plugin} 键：第三方 Mixin 插件会在我们的变换流程之外改写注入目标。 */
+        MIXIN_PLUGIN_UNSUPPORTED,
+        /** 制品内嵌 jar（{@code jars}）：v1 不展开嵌套制品，内层声明无法进入转换。 */
+        NESTED_JAR_UNSUPPORTED,
+        /** {@code languageAdapters} 声明：v1 没有对应的语言适配层。 */
+        LANGUAGE_ADAPTER_UNSUPPORTED,
+        /** {@code [[accessTransformers]]} 声明：v1 不消费访问转换器，访问面无法与模组预期对齐。 */
+        ACCESS_TRANSFORMER_UNSUPPORTED,
+        /**
+         * 制品声明了 Mixin 配置，我们却一个 mixin 类都没承载到：声明面与承载面对账不上。
+         *
+         * <p>这类缺口是「没读到」，不是「读到了不支持」。它必须出码，否则制品会以零声明的样子
+         * 混进 {@code PASS(clean)}——Forge 把 mixin 声明写在 {@code META-INF/MANIFEST.MF} 的
+         * {@code MixinConfigs} 就是这样被整批丢掉的。
+         */
+        MIXIN_DECLARATION_MISSING,
+        /**
+         * 制品声明了一份 refmap 文件，而那个文件**不在制品里**。
+         *
+         * <p>**归我方债**：上游 {@code ReferenceMapper:258-279} 在缺表时返回 {@code DEFAULT_MAPPER} 并继续，
+         * 不报错。我们硬拒比上游更严——那是误杀，不是「模组打包遗漏」。按缺口处理：记一条、默认继续
+         * 加载、{@code --strict} 才中止。
+         *
+         * <p>真实案例：{@code PuzzlesLib-v8.1.36-1.20.1-Forge.jar!/META-INF/jarjar/puzzlesaccessapi-forge-20.1.1.jar}
+         * 声明 {@code puzzlesaccessapi.common.refmap.json} 而该载荷里没有这个文件；生产点在
+         * {@code FabricConverter:1428} / {@code NeoForgeConverter:1041} / {@code forge/ForgeConverter:1172}。
+         */
+        REFMAP_DECLARED_BUT_ABSENT,
+        /**
+         * {@code @Mixin(targets=…)} 点名了一个官方名（例如
+         * {@code net.minecraft.world.entity.projectile.AbstractArrow}），而我们没有 mojmap→intermediary
+         * 的类级投影可查。
+         *
+         * <p>归我方债：模组按官方名写是对的（Forge/NeoForge 生态就那样写），缺的是我们那张投影表。
+         * 真实案例：{@code touhoulittlemaid-1.5.3-forge+mc1.20.1.jar}。
+         */
+        MIXIN_TARGET_NAME_NOT_PROJECTED,
+        /**
+         * 类级 {@code @Unique}：上游 {@code Unique.java:69} 的 {@code @Target({METHOD, FIELD, TYPE})}
+         * 与 {@code MixinInfo:330} 都证明类级是合法用法，我们不承载。
+         *
+         * <p>归我方债。真实案例：{@code architectury-9.2.14-fabric.jar} 的 2 条类级 {@code @Unique}。
+         */
+        UNIQUE_CLASS_LEVEL_UNSUPPORTED,
+        /**
+         * 嵌套载荷（JiJ 里的库）我们跳过了：它转不过，外层其余照常装载。
+         *
+         * <p>归我方债，不是模组缺陷——载荷自己的失败原因抄进台账的 {@code reason}，由那一条案子定性。
+         * 产出链：{@code convert/NestedModules} → {@code LoaderPipeline#nestedNotes} → {@code HostLauncher#nestedGaps}。
+         */
+        NESTED_LIBRARY_SKIPPED,
+        /** 事件监听器解析不到：我们认不出该订阅点，事件不会被派发。 */
+        EVENT_LISTENER_UNRESOLVED,
+        /** 客户端钩子解析不到：渲染/输入钩子没有落点。 */
+        CLIENT_HOOK_UNRESOLVED,
+        /** Mixin 类在制品里没有字节码：类声明在配置里，但 jar 内不存在该 .class。 */
+        MIXIN_CLASS_BYTES_ABSENT,
+        /** 注册值的类型我们还不支持（非 item/block/entity 等已知族）。 */
+        REGISTRY_VALUE_CLASS_UNSUPPORTED,
+        /** 注册插槽我们还不支持（不是我们认识的注册表）。 */
+        REGISTRY_SLOT_UNSUPPORTED,
+        /** 注册调用可识别但参数形态无法映射到 UMIR。 */
+        REGISTRY_UNMAPPED,
+        /** 事件 API 可识别但形态无法映射。 */
+        EVENT_UNMAPPED,
+        /** 客户端 API 可识别但形态无法映射。 */
+        CLIENT_UNMAPPED,
+        /** 模组主类解析不到：元数据指向的类不在制品里。 */
+        MOD_CLASS_UNRESOLVED,
+        /** 元数据里可识别但 v1 无语义的键（custom / showAsResourcePack / modproperties / ordering 等）。 */
+        METADATA_KEY_UNSUPPORTED,
+        /** 制品没有声明它面向的 MC 版本：不拒，但必须留痕，否则「为哪个版本写的」无从追溯。 */
+        MC_VERSION_UNDECLARED,
+        /** 一个制品里出现多个 [[mods]]（一份 jar 装了多个模组）：v1 不做多模组拆分。 */
+        MULTI_MOD_ARTIFACT_UNSUPPORTED,
+        /**
+         * 依赖声明的版本区间我们解析不了（Maven 区间语法：{@code [1,)}、{@code [1.20.1,1.21)} 这类）。
+         *
+         * <p><b>归我方债。</b>区间是合法语法，判不了是「我们没写求值器」，不是模组写错——把这条记成模组缺陷，
+         * 玩家会去删一个本来正确的模组。它与「语法就是坏的」分成两个码：那种才归模组。
+         */
+        DEPENDENCY_RANGE_UNPARSEABLE,
+        /**
+         * Forge / NeoForge 制品里找不到 {@code @Mod} 类。**归模组侧**（前提是格式判定没错）。
+         */
+        FORGE_ENTRYPOINT_ABSENT,
+        /** NeoForge 版本的同一件事。 */
+        NEOFORGE_ENTRYPOINT_ABSENT,
+        /**
+         * 依赖元数据读不懂（TOML 坏、必填键缺失）。**归模组侧**，与「区间我们不实现」那一栏分开。
+         */
+        DEPENDENCY_METADATA_INVALID,
+        /**
+         * Mixin 配置声明了 {@code parent}（跨制品父配置）：v1 不解析它。
+         *
+         * <p>为什么是缺口而不是 CLS-006 的「未映射声明」：{@code parent} 是<b>配置键</b>，不是制品对我们的声明。
+         * 把它折进 CLS-006，报表就会把「我们不认这个键」写成「制品有未映射声明」——性质从我们的债变成模组的缺陷，
+         * 玩家会以为是模组坏了。跨制品父配置在运行期没有确定解析顺序，忽略它并留痕比猜一个顺序安全，
+         * 所以结局是「带缺口继续加载」，不是硬拒。
+         *
+         * <p>detail 必须写清三样，缺一样读的人就查不出漏了什么：<b>哪个配置引用它</b>、<b>父配置 id</b>、
+         * <b>父配置属于哪个制品</b>。
+         */
+        MIXIN_CONFIG_PARENT_UNSUPPORTED,
+        /**
+         * 类视图里这条名字<b>没有被索引覆盖到</b>：既不是「目标确实不存在」，也不是「形态不支持」。
+         *
+         * <p>它必须与 {@link #MIXIN_TARGET_INHERITED_UNSUPPORTED} 分开：那个讲的是「继承链上我们推不出」，
+         * 这个讲的是「我们根本没索引到这个名字」——借前者的码会让报表把「视野不足」写成「继承形态不支持」，
+         * 归因不变（都是我方债）但分类失真，读的人查不到真正的缺口在哪。
+         *
+         * <p>detail 必须写清三样：索引覆盖了多少类、被查的名字、以及<b>为什么无法区分「不存在」与「没索引」</b>
+         * （例如「索引来自客户端 jar + 库清单，该名字不在覆盖范围内」）。少了这句，这条码与「目标缺失」无法区分。
+         */
+        MIXIN_TARGET_COVERAGE_UNPROVEN,
+        /**
+         * 名字认得出来、类也覆盖到了，但<b>这个拼写属于哪一套命名空间我们认不出</b>。
+         *
+         * <p>三种形态必须在数据里是三个值，否则读报表的人得靠文字猜自己看到的是哪一种：
+         * <ul>
+         *   <li>{@link #MIXIN_TARGET_COVERAGE_UNPROVEN}：我们视野没覆盖到这个名字；</li>
+         *   <li>本来这里：覆盖到了，但名字属于哪套拼写（intermediary / mojmap / 运行名）认不出；</li>
+         *   <li>{@link #MIXIN_TARGET_MEMBER_MALFORMED}：文本本身不成形，模组写坏了。</li>
+         * </ul>
+         * 前两个是我方债，第三个才是模组的事——把前两个折成第三个，等于让读日志的人去查一个不存在的错。
+         *
+         * <p>detail 必须写清：目标类、成员名原文、<b>我们试过哪几套拼写</b>（intermediary、mojmap、运行名）、
+         * 以及为什么都认不出。少写「试过哪几套」，这条码与「我们根本没试」无法区分。
+         */
+        MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN,
+        /**
+         * 我们在转换里看见了上游的启动插件声明（{@code META-INF/services/…}），但<b>我们从来没有那个阶段</b>。
+         *
+         * <p>它必须是我们这一栏的缺口，而不是「上游说没有插件」：我们一个 plugin 都不装载，
+         * 所以既不能回空列表（那等于告诉模组「问过了，确实没有」），也不能判它坏。
+         *
+         * <p>detail 必须写清三样：制品名、它声明的 service 文件路径、以及我们缺的那个阶段名。
+         * 少写阶段名，读报表的人会以为是插件内容不支持，而不是整段生命周期不存在。
+         */
+        LAUNCH_PLUGIN_UNSUPPORTED,
+        /**
+         * 我们读到的宿主索引与当前生成器的指纹不符：**我们拿着过期索引在作答**。
+         *
+         * <p>归我方缺陷（{@code LOADER_DEFECT} + 缺口桶）。这条码存在的理由是本仓库记过多次的那个坑：
+         * 拿着过期索引当基准，得出的结论会集体指向模组，而模组是对的。所以它不是「可能读到了旧索引」，
+         * 而是「读到了就带码拒」。
+         *
+         * <p>detail 必须写清三样：{@code generator.class.sha256} 的期望值与实际值、索引文件路径、以及类数。
+         * 少了期望值，读日志的人无法判断到底是索引旧还是生成器变了。
+         */
+        HOST_INDEX_PROVENANCE_MISMATCH,
+        /**
+         * 选择器写在 {@code @At} 的 {@code args} / {@code kind} 上、却<b>没有描述符</b>：我们认得出这是哪条参数，
+         * 但同一个位置可能有多个同类型重载，选哪一条是我们判不了。
+         *
+         * <p>归我方债：模组写的是合法 Mixin 语义（Mixin 自身按 {@code kind} 的运行时类型取值，不需要描述符），
+         * 我们缺少的是「按 kind 反推唯一参数」这一步。记成模组缺陷会让作者去改一段本来合法的代码。
+         */
+        SELECTOR_DESCRIPTOR_UNDECLARED_AT_ARG,
+        /**
+         * 同上，但落点是 {@code @At} 的 {@code kind} 元素（{@code kind} 指定了取值的类型，没有描述符）。
+         *
+         * <p>与 {@link #SELECTOR_DESCRIPTOR_UNDECLARED_AT_ARG} 分开的理由：两者的产出点在解析器的不同分支上，
+         * 合成一个码会让「args 上少写描述符」和「kind 上少写描述符」在报表里无法区分，而修它们要改的地方不同。
+         */
+        SELECTOR_DESCRIPTOR_UNDECLARED_AT_KIND,
+        /**
+         * 计划进仲裁时**描述符仍然是空的**：说明 L3 的回填那一步没跑完。
+         *
+         * <p>它记的是**我们自己流水线漏了一节**，不是模组写错了：模组在 {@code @At} 上少写描述符由
+         * {@link #SELECTOR_DESCRIPTOR_UNDECLARED_AT_ARG} / {@link #SELECTOR_DESCRIPTOR_UNDECLARED_AT_KIND}
+         * 记，L3 认得出该回填成什么之后就一定会有值；走到仲裁还空着，只可能是回填没发生。
+         * 产出点唯一：仲裁入口的前置检查。
+         *
+         * <p>「候选非空但选不出唯一」是另一件事，归台账码 {@code LedgerCodes.INJECT_TARGET_AMBIGUOUS}，
+         * 不进本表：那是模组声明形态带来的歧义，默认继续并留痕。两种证据长在不同地方（一处在我们
+         * 自己的流水线上，一处在模组成员表里），一个码聚合两种证据，报表就再也分不清
+         * 「我们欠多少」与「模组歧义多少」。
+         */
+        INJECT_PLAN_UNRESOLVED_AT_ARBITRATION,
+        /**
+         * 描述符都已就位、候选都合法，落点仍然定不下来（没有任何一条能被判为唯一）。
+         *
+         * <p>**进缺口桶**，判决 {@code PARTIALLY_EFFECTIVE}。为什么不只记台账：用户定的「非我方问题」只有
+         * 模组冲突、重名、重复、依赖不正常四类，落点定不下来不属于任何一类——它既不能进通过率的分子，
+         * 也不能算干净 PASS，只有缺口桶这一个合法位置。只记台账等于这条歧义在报表里没有任何后果。
+         * 台账负责说「我们做过什么选择」，缺口负责说「这一件没干净跑完」，两件事不能互相顶替。
+         *
+         * <p>与上游那条宽松规则的分工：裸名 + 多候选 + 无描述符时上游取第一条并留痕
+         * （{@code MIXIN_TARGET_FIRST_CANDIDATE_CHOSEN}，列全候选），那条**不产缺口、可以干净 PASS**。
+         * 本码只收那条规则覆盖不到的残渣。
+         */
+        INJECT_TARGET_AMBIGUOUS,
+        /**
+         * 制品的可读源解析不到：顶层 jar 不在、或嵌套层（JiJ）读不出来。
+         *
+         * <p>归我方债，**不拒启动**：制品里那些声明我们已经转换完了，唯独注入源拿不到对应字节；
+         * 整件拒绝会把「我们不能注入」记成「这个模组不能装」。detail 必须点名模组 id 与那个复合名
+         * （{@code outer.jar!/inner.jar}），否则读日志的人分不清是哪个嵌套层丢了。
+         */
+        MOD_ARTIFACT_UNRESOLVED,
+        /**
+         * 一个注入源一条计划都没生成：既没有 {@code APPLIED} 也没有 {@code REFUSED}。
+         *
+         * <p>这是最容易从日志里消失的形态——它不失败、也不成功，只是没有出现。归我方债：源文件在、
+         * 我们却什么都没读出来，说明扫描那一段没跑到。产出点：注入汇总。
+         */
+        INJECTION_NO_PLAN;
 
         /** 稳定的失败码文本，与枚举名一致。 */
         public String code() {
@@ -44,14 +400,120 @@ public final class CapabilityGapCodes {
     }
 
     private static final List<String> REGISTERED = List.of(
-            Code.MIXIN_TARGET_MEMBER_MALFORMED.code(),
             Code.MIXIN_TARGET_SCOPE_UNSUPPORTED.code(),
+            Code.MIXIN_TARGET_TYPE_REFERENCE_UNSUPPORTED.code(),
             Code.MIXIN_TARGET_CLASS_UNRESOLVED.code(),
+            Code.MIXIN_TARGET_DESCRIPTOR_UNTRANSLATED.code(),
             Code.MIXIN_TARGET_SIGNATURE_MISMATCH.code(),
+            Code.MIXIN_TARGET_MEMBER_AMBIGUOUS.code(),
+            Code.MIXIN_TARGET_NOT_ACCESSIBLE.code(),
+            Code.MIXIN_TARGET_WILDCARD_UNSUPPORTED.code(),
+            Code.MIXIN_TARGET_SELECTOR_REGEX_UNSUPPORTED.code(),
+            Code.MIXIN_SLICE_UNSUPPORTED.code(),
             Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code(),
             Code.MIXIN_TARGET_INHERITED_UNSUPPORTED.code(),
+            Code.MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT.code(),
             Code.SOURCE_LOADER_UNSUPPORTED.code(),
-            Code.ENTRYPOINT_ARGUMENT_UNSUPPORTED.code());
+            Code.ENTRYPOINT_ARGUMENT_UNSUPPORTED.code(),
+            Code.MIXIN_INJECTOR_UNSUPPORTED.code(),
+            Code.MIXIN_REQUIRE_COUNT_UNSUPPORTED.code(),
+            Code.AT_KIND_UNKNOWN.code(),
+            Code.AT_SHIFT_BY_UNSUPPORTED.code(),
+            Code.AT_ELEMENT_UNSUPPORTED.code(),
+            Code.SLICE_ELEMENT_UNSUPPORTED.code(),
+            Code.SLICE_SPECIFIER_UNSUPPORTED.code(),
+            Code.ELEMENT_UNSUPPORTED.code(),
+            Code.SELECTOR_TARGET_ARRAY_UNSUPPORTED.code(),
+            Code.ACCESS_WIDENER_UNSUPPORTED.code(),
+            Code.MIXIN_PLUGIN_UNSUPPORTED.code(),
+            Code.NESTED_JAR_UNSUPPORTED.code(),
+            Code.LANGUAGE_ADAPTER_UNSUPPORTED.code(),
+            Code.ACCESS_TRANSFORMER_UNSUPPORTED.code(),
+            Code.MIXIN_DECLARATION_MISSING.code(),
+            Code.REFMAP_DECLARED_BUT_ABSENT.code(),
+            Code.MIXIN_TARGET_NAME_NOT_PROJECTED.code(),
+            Code.UNIQUE_CLASS_LEVEL_UNSUPPORTED.code(),
+            Code.NESTED_LIBRARY_SKIPPED.code(),
+            Code.EVENT_LISTENER_UNRESOLVED.code(),
+            Code.CLIENT_HOOK_UNRESOLVED.code(),
+            Code.MIXIN_CLASS_BYTES_ABSENT.code(),
+            Code.REGISTRY_VALUE_CLASS_UNSUPPORTED.code(),
+            Code.REGISTRY_SLOT_UNSUPPORTED.code(),
+            Code.REGISTRY_UNMAPPED.code(),
+            Code.EVENT_UNMAPPED.code(),
+            Code.CLIENT_UNMAPPED.code(),
+            Code.MOD_CLASS_UNRESOLVED.code(),
+            Code.METADATA_KEY_UNSUPPORTED.code(),
+            Code.MC_VERSION_UNDECLARED.code(),
+            Code.MULTI_MOD_ARTIFACT_UNSUPPORTED.code(),
+            Code.DEPENDENCY_RANGE_UNPARSEABLE.code(),
+            Code.FORGE_ENTRYPOINT_ABSENT.code(),
+            Code.NEOFORGE_ENTRYPOINT_ABSENT.code(),
+            Code.DEPENDENCY_METADATA_INVALID.code(),
+            Code.MIXIN_CONFIG_PARENT_UNSUPPORTED.code(),
+            Code.MIXIN_TARGET_COVERAGE_UNPROVEN.code(),
+            Code.MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN.code(),
+            Code.LAUNCH_PLUGIN_UNSUPPORTED.code(),
+            Code.HOST_INDEX_PROVENANCE_MISMATCH.code(),
+            Code.SELECTOR_DESCRIPTOR_UNDECLARED_AT_ARG.code(),
+            Code.SELECTOR_DESCRIPTOR_UNDECLARED_AT_KIND.code(),
+            Code.INJECT_PLAN_UNRESOLVED_AT_ARBITRATION.code(),
+            Code.INJECT_TARGET_AMBIGUOUS.code(),
+            Code.MOD_ARTIFACT_UNRESOLVED.code(),
+            Code.INJECTION_NO_PLAN.code(),
+            // 枚举里有、按判据不算我方债的码也登记在这里：登记表要与枚举一一对应（稳定性检查不变），
+            // 是不是缺口由 NOT_A_CAPABILITY_GAP 排除。这样「存在」与「算不算债」是两个可分别核对的事实。
+            Code.MIXIN_TARGET_MEMBER_MALFORMED.code(),
+            Code.MIXIN_REQUIRED_TARGET_UNRESOLVED.code(),
+            Code.CLAUSE_REGISTRY_UNAVAILABLE.code(),
+            Code.MOD_IDENTITY_UNKNOWN.code(),
+            Code.UI_BRAND_TITLE_FAILED.code(),
+            Code.UI_BRAND_TITLE_THREAD_UNPROVEN.code());
+
+    /**
+     * 枚举里有、但<b>不算我方债</b>的码：判据上它们讲的是模组自己的事。
+     *
+     * <p>{@code MIXIN_TARGET_MEMBER_MALFORMED}（文本不成形）在这里。它当年算缺口是因为 L2 借它表达
+     * 「我们认不出这个名字属于哪套拼写」；那个含义已经挪到 {@link Code#MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN}。
+     *
+     * <p>为什么不直接从 {@link Code} 删掉：码还会被产出（{@code JarInjectionTargetRegistry} 的畸形分支），
+     * 删了就变成裸字符串。为什么不从 {@link #REGISTERED} 删掉：那样登记表与枚举不再一一对应，
+     * 这条自检就失去意义了。所以「登记」照旧、「算不算债」另说，两件事分开核对。
+     */
+    /*
+     * 两条口径（2026-11-29 L3 用真实数据定，别反过来改）：
+     *
+     * 1. MIXIN_TARGET_MEMBER_MALFORMED：语料 0 命中、归 MOD_DEFECT。它**不是我们的债**，
+     *    所以不要「清零」——清零的动机只对「我们的债」成立。
+     * 2. MIXIN_TARGET_SIGNATURE_MISMATCH 已按两档拆开：描述符没翻译成功归
+     *    {@link Code#MIXIN_TARGET_DESCRIPTOR_UNTRANSLATED}（我方债，在
+     *    {@code JarInjectionTargetRegistry#untranslatedDescriptorType} 判定），翻译成功但对不上仍用
+     *    MIXIN_TARGET_SIGNATURE_MISMATCH 且**已移出缺口集合**（模组缺陷）。
+     *    合成一个码，报表会分不清该派给谁。
+     */
+
+    private static final Set<String> NOT_A_CAPABILITY_GAP =
+            Set.of(
+                    Code.MIXIN_TARGET_MEMBER_MALFORMED.code(),
+                    Code.MIXIN_REQUIRED_TARGET_UNRESOLVED.code(),
+                    // 描述符已翻译成功之后才对不上：模组写错了签名，不是我们没做到。
+                    Code.MIXIN_TARGET_SIGNATURE_MISMATCH.code(),
+                    /**
+                     * Forge / NeoForge 制品里找不到 {@code @Mod} 类。
+                     *
+                     * <p><b>归模组侧，但先要确认「它真是 Forge 制品」。</b>实测踩过一次：一件 Fabric 制品
+                     * 带了一份 {@code neoforge.mods.toml} 桩，被按描述符选成 FORGE，于是「没有 @Mod 类」
+                     * 成了它的罪名——那是我们的格式判定错，不是模组错。所以这条码只在**格式已确定**时成立。
+                     */
+                    Code.FORGE_ENTRYPOINT_ABSENT.code(),
+                    Code.NEOFORGE_ENTRYPOINT_ABSENT.code(),
+                    /**
+                     * 依赖元数据读不懂：TOML 坏、必填键缺失这类。
+                     *
+                     * <p>与 {@link Code#DEPENDENCY_RANGE_UNPARSEABLE} 分开：那种是合法语法我们不实现（我方债），
+                     * 这种是声明本身不成形（模组侧）。**两栏不许合成一个数。**
+                     */
+                    Code.DEPENDENCY_METADATA_INVALID.code());
 
     private static final Set<String> ALL;
 
@@ -65,7 +527,14 @@ public final class CapabilityGapCodes {
         if (!all.equals(new LinkedHashSet<>(REGISTERED))) {
             throw new IllegalStateException("能力缺口码登记表与枚举不一致，新增码必须同时登记: " + all);
         }
-        ALL = Collections.unmodifiableSet(all);
+        Set<String> gaps = new LinkedHashSet<>(all);
+        for (String excluded : NOT_A_CAPABILITY_GAP) {
+            if (!all.contains(excluded)) {
+                throw new IllegalStateException("排除表里的码不在枚举里，排除它就是空的: " + excluded);
+            }
+            gaps.remove(excluded);
+        }
+        ALL = Collections.unmodifiableSet(gaps);
     }
 
     private CapabilityGapCodes() {}
@@ -73,6 +542,16 @@ public final class CapabilityGapCodes {
     /** 已登记的能力缺口码（插入顺序固定：枚举声明顺序）。 */
     public static Set<String> all() {
         return ALL;
+    }
+
+    /**
+     * 枚举里有、但不算我方债的码（判据上说的是模组的事）。
+     *
+     * <p>对外暴露的理由：{@code enumAndRegisteredStringsAgree} 要能核对「枚举 = 缺口 ∪ 排除」这条不变式。
+     * 少了它，那条用例只能删掉，而它正是防止「枚举加了码、判定表没跟」的那道闸。
+     */
+    public static Set<String> notCapabilityGaps() {
+        return NOT_A_CAPABILITY_GAP;
     }
 
     /** 该失败码是否属于能力缺口；未知码与空值一律返回 false（不猜测）。 */

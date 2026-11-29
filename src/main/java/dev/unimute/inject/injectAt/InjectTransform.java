@@ -4,10 +4,16 @@ import dev.unimute.inject.AtKind;
 import dev.unimute.inject.InjectionKind;
 import dev.unimute.inject.InjectionPlan;
 import dev.unimute.inject.InjectionPoint;
+import dev.unimute.inject.arg.ArgAt;
+import dev.unimute.inject.arg.Slice;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.LinkedHashSet;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
@@ -15,34 +21,42 @@ import java.util.TreeMap;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Type;
 import org.objectweb.asm.Opcodes;
 
 /**
  * {@code @Inject} 的字节码落地：把计划里的处理器调用写进宿主方法。
  *
- * <p>v1 落 {@code HEAD}、{@code RETURN}、{@code INVOKE} 三个注入点，处理器必须是 {@code ()V}：
+ * <p>支持 {@code HEAD}、{@code RETURN}、{@code TAIL}、{@code INVOKE} 四个注入点，处理器必须是 {@code ()V}：
  *
  * <ul>
- *   <li>{@code HEAD} —— 在方法第一条真实指令前插入处理器调用（落在 {@code visitCode} 之后）；</li>
- *   <li>{@code RETURN} —— 在每一条 {@code xRETURN} 前插入；捕获返回值要搬运栈上值，v1 不实现，
- *       这类处理器形状按 {@link TransformRejectionCode#INJECT_HANDLER_SHAPE_UNSUPPORTED} 拒绝；</li>
- *   <li>{@code INVOKE} —— 在匹配 {@code at.target} 的调用指令前插入；{@code at.target} 的 owner 不按包名
- *       过滤，非 Minecraft 包的目标同样命中。</li>
+ *   <li>{@code HEAD} —— 在可搜索区间（没有 slice 时是整方法）的第一条指令前插入；</li>
+ *   <li>{@code RETURN} —— 在区间内每一条 {@code xRETURN} 前插入；</li>
+ *   <li>{@code TAIL} —— 在区间内最后一条 {@code xRETURN} 前插入；区间里没有 return 时落在区间最后一条指令前；</li>
+ *   <li>{@code INVOKE} —— 在区间内匹配 {@code at.target} 的调用指令前插入；owner 不按包名过滤。</li>
  * </ul>
  *
- * <p>插入的都是无参 {@code INVOKESTATIC}：不消耗也不产出栈上值，所以原有 {@code max_stack} 与栈帧表都继续
- * 成立，输出用 {@code ClassWriter(0)} 原样搬运，不重算。
+ * <p>插入的都是无参调用：静态处理器是 {@code INVOKESTATIC}，实例处理器是 {@code ALOAD 0} +
+ * {@code INVOKESPECIAL}（处理器已由 {@link MixinMerge} 合入宿主）。两种形态都不消耗参数、不产出返回值，
+ * 所以原有栈帧表继续成立，输出用 {@code ClassWriter(0)} 原样搬运；实例形态多压一次 {@code this}，
+ * 只把这条方法的 {@code max_stack} 抬一。
  *
- * <p>{@code TAIL}、{@code FIELD}、{@code NEW} 等注入点不在能力内，一律按
- * {@link TransformRejectionCode#AT_KIND_UNSUPPORTED} 拒绝——不会静默换成一个近似位置。
- *
- * <p>{@code ordinal} 口径：未声明表示"所有命中都注入"；{@code 0} 起表示"只注入第 N 处"；负数需要从尾部
- * 倒数，本变换器不实现，按 {@link TransformRejectionCode#ORDINAL_NEGATIVE_UNSUPPORTED} 拒绝。
+ * <p>{@code @Slice} 在这里真求值：区间由 {@link InstructionRange} 在绝对指令序号上算出，查询与 {@code ordinal}
+ * 都在区间内计数，落点也按绝对序号写入。区间端点匹配不到、或下界大于上界时带码拒绝——不会退化成全方法，
+ * 也不会悄悄落到区间外的指令上。
  *
  * <p>一条计划落不下去，整类不产出字节码（{@link TransformResult.Rejected}）：不做部分变换。
  */
 public final class InjectTransform {
+    private static final String CALLBACK_INFO =
+            "org/spongepowered/asm/mixin/injection/callback/CallbackInfo";
+    private static final Type CALLBACK_INFO_TYPE = Type.getObjectType(CALLBACK_INFO);
+    private static final String CALLBACK_INFO_RETURNABLE =
+            "org/spongepowered/asm/mixin/injection/callback/CallbackInfoReturnable";
+    private static final Type CALLBACK_INFO_RETURNABLE_TYPE = Type.getObjectType(CALLBACK_INFO_RETURNABLE);
+
 
     private InjectTransform() {}
 
@@ -54,9 +68,27 @@ public final class InjectTransform {
      * @param handlers  处理器表，用来核对处理器存在、static 且对宿主可见
      */
     public static TransformResult apply(byte[] hostBytes, List<InjectionPlan> plans, HandlerLookup handlers) {
+        return apply(hostBytes, plans, handlers, Map.of());
+    }
+
+    /**
+     * 同 {@link #apply(byte[], List, HandlerLookup)}，但把<b>宿主整张类表</b>交给栈帧重算。
+     *
+     * <p>重算帧要算两个类型的公共父类，而宿主类（MC 自己的类）不在我们的 classpath 上，
+     * 只能从这张表里查。表里查不到时再退回 classpath，两边都没有就带码拒绝——**不静默返回 Object**，
+     * 那会把错误推迟到运行期变成 {@code VerifyError}，是最难查的一类。
+     *
+     * @param classTable 宿主类表：内部名 → class 字节码（可以为空，此时只退回 classpath）
+     */
+    public static TransformResult apply(
+            byte[] hostBytes,
+            List<InjectionPlan> plans,
+            HandlerLookup handlers,
+            Map<String, byte[]> classTable) {
         Objects.requireNonNull(hostBytes, "hostBytes");
         Objects.requireNonNull(plans, "plans");
         Objects.requireNonNull(handlers, "handlers");
+        Objects.requireNonNull(classTable, "classTable");
         ClassReader reader;
         try {
             reader = new ClassReader(hostBytes);
@@ -67,7 +99,7 @@ public final class InjectTransform {
         List<TransformRejection> rejections = new ArrayList<>();
         List<PlannedSite> planned = new ArrayList<>();
         for (InjectionPlan plan : plans) {
-            resolvePlan(scan, plan, handlers, planned, rejections);
+            resolvePlan(scan, plan, handlers, classTable, planned, rejections);
         }
         if (!rejections.isEmpty()) {
             return new TransformResult.Rejected(rejections);
@@ -76,8 +108,23 @@ public final class InjectTransform {
         for (PlannedSite site : planned) {
             byMember.computeIfAbsent(site.site().member(), unused -> new ArrayList<>()).add(site);
         }
-        ClassWriter writer = new ClassWriter(0);
-        reader.accept(new InjectingClassVisitor(writer, byMember), 0);
+        boolean needsFrames = planned.stream()
+                .anyMatch(site -> site.callbackInfo() || site.capture() || site.cancellable());
+        Map<String, Integer> locals = needsFrames ? HostScan.maxLocals(reader) : Map.of();
+        FrameHierarchy hierarchy = new FrameHierarchy(classTable);
+        ClassWriter writer = needsFrames ? hierarchy.writer() : new ClassWriter(0);
+        try {
+            reader.accept(new InjectingClassVisitor(writer, byMember, locals),
+                    needsFrames ? ClassReader.EXPAND_FRAMES : 0);
+        } catch (IllegalStateException unresolved) {
+            return refuseUnresolvedHierarchy(planned, unresolved);
+        }
+        // 算不出层级走值通道，与 ArgTransform/RedirectTransform/OverwriteTransform 同一条处置：
+        // 非空即丢掉这一份字节码并带 FRAME_HIERARCHY_UNRESOLVED 拒绝。
+        String frameFailure = needsFrames ? hierarchy.frameFailure().orElse("") : "";
+        if (!frameFailure.isEmpty()) {
+            return refuseUnresolvedHierarchy(planned, frameFailure);
+        }
         List<TransformSite> sites = new ArrayList<>();
         for (PlannedSite site : planned) {
             sites.add(site.site());
@@ -89,6 +136,7 @@ public final class InjectTransform {
             HostScan scan,
             InjectionPlan plan,
             HandlerLookup handlers,
+            Map<String, byte[]> classTable,
             List<PlannedSite> planned,
             List<TransformRejection> sink) {
         if (plan.kind() != InjectionKind.INJECT) {
@@ -113,9 +161,9 @@ public final class InjectTransform {
                     "@Inject 计划没有注入点；变换层同样不推断 HEAD 默认值"));
             return;
         }
-        Optional<HandlerMethod> handler = HandlerLookup.resolve(handlers, plan, scan.className(), sink);
+        Optional<HandlerMethod> handler = HandlerLookup.resolve(handlers, plan, scan.className(), true, sink);
         if (handler.isPresent()) {
-            insert(plan, at.get(), facts.get(), handler.get(), planned, sink);
+            insert(plan, at.get(), facts.get(), handler.get(), classTable, planned, sink);
         }
     }
 
@@ -124,106 +172,452 @@ public final class InjectTransform {
             InjectionPoint at,
             HostScan.MethodFacts facts,
             HandlerMethod handler,
+            Map<String, byte[]> classTable,
             List<PlannedSite> planned,
             List<TransformRejection> sink) {
-        if (!"()V".equals(handler.descriptor())) {
-            sink.add(refuse(plan, TransformRejectionCode.INJECT_HANDLER_SHAPE_UNSUPPORTED,
-                    "v1 只把无参 void 处理器写进注入点，处理器 " + plan.handler()
-                            + " 的描述符是 " + handler.descriptor() + "；搬运参数或返回值不在本变换器能力内"));
+        if ("<init>".equals(plan.targetMethod()) && at.kind() == AtKind.HEAD
+                && (handler.needsReceiver() || declaresReceiverParameter(plan, handler))) {
+            sink.add(refuse(plan, TransformRejectionCode.INJECT_HEAD_IN_CONSTRUCTOR_UNSUPPORTED,
+                    "构造器 " + plan.targetSelector() + " 的 HEAD 在 super()/this() 之前，this 还没有初始化，"
+                            + "实例处理器 " + plan.handler() + " 拿不到合法接收者；"
+                            + "改静态处理器或把注入点换成 RETURN（构造器里 this 已就绪）"));
             return;
         }
-        switch (at.kind()) {
-            case HEAD -> {
-                List<Integer> selected = selectMatches(1, at.ordinal(), plan, "HEAD 注入点", sink);
-                for (int index : selected) {
-                    planned.add(new PlannedSite(
-                            new TransformSite(InjectionKind.INJECT, AtKind.HEAD, plan.targetClass(),
-                                    plan.targetSelector(), Optional.empty(), index),
-                            handler));
-                }
-            }
-            case RETURN -> {
-                if (facts.returnCount() == 0) {
-                    sink.add(refuse(plan, TransformRejectionCode.AT_TARGET_ABSENT_IN_METHOD,
-                            "方法 " + plan.targetSelector() + " 里没有 return 指令"));
-                    return;
-                }
-                List<Integer> selected = selectMatches(facts.returnCount(), at.ordinal(), plan, "RETURN 注入点", sink);
-                for (int index : selected) {
-                    planned.add(new PlannedSite(
-                            new TransformSite(InjectionKind.INJECT, AtKind.RETURN, plan.targetClass(),
-                                    plan.targetSelector(), Optional.empty(), index),
-                            handler));
-                }
-            }
-            case INVOKE -> resolveInvoke(plan, at, facts, handler, planned, sink);
-            default -> sink.add(refuse(plan, TransformRejectionCode.AT_KIND_UNSUPPORTED,
-                    "v1 的 @Inject 变换只落 HEAD / RETURN / INVOKE，收到 " + at.kind()));
+        Shape shape = shapeOf(plan, handler, at, classTable);
+        if (shape.rejection().isPresent()) {
+            sink.add(shape.rejection().get());
+            return;
         }
-    }
+        if (facts.isStatic() && (handler.needsReceiver() || shape.explicitReceiver())) {
+            sink.add(refuse(plan, TransformRejectionCode.MERGE_INSTANCE_HANDLER_IN_STATIC_METHOD,
+                    "目标方法 " + plan.targetSelector() + " 是 static，没有 this 可以传给处理器 "
+                            + plan.handler()));
+            return;
+        }
+        boolean callbackInfo = shape.callbackInfo();
+        boolean capture = shape.capture();
+        Type[] targetArgs = Type.getArgumentTypes(plan.targetDescriptor());
+        if (plan.cancellable() && !Type.getReturnType(plan.targetDescriptor()).equals(Type.VOID_TYPE)
+                && !shape.returnable()) {
+            sink.add(refuse(plan, TransformRejectionCode.CANCELLABLE_RETURN_VALUE_UNSUPPORTED,
+                    "cancellable 落在有返回值的方法 " + plan.targetSelector() + " 上，而处理器 " + plan.handler()
+                            + " 收的是 CallbackInfo：取消那一刻要从哪里取返回值？"
+                            + "把处理器末参改成 CallbackInfoReturnable，取消时才有 getReturnValue 可读"));
+            return;
+        }
 
-    private static void resolveInvoke(
-            InjectionPlan plan,
-            InjectionPoint at,
-            HostScan.MethodFacts facts,
-            HandlerMethod handler,
-            List<PlannedSite> planned,
-            List<TransformRejection> sink) {
-        Optional<String> literal = at.target();
-        if (literal.isEmpty()) {
-            sink.add(refuse(plan, TransformRejectionCode.AT_TARGET_MISSING,
-                    "INVOKE 注入点没有 target，无法确定要盯住哪个调用"));
+        InstructionRange.Result range = InstructionRange.resolve(facts, plan.slice());
+        if (range instanceof InstructionRange.Result.Failed failed) {
+            sink.add(refuse(plan, codeOf(failed.problem()), failed.detail()));
             return;
         }
-        Optional<AtTarget> parsed = AtTarget.parse(literal.get());
-        if (parsed.isEmpty()) {
+        InstructionRange.Range window = ((InstructionRange.Result.Resolved) range).range();
+        if (at.kind() == AtKind.INVOKE && at.target().flatMap(AtTarget::parse).isEmpty()) {
             sink.add(refuse(plan, TransformRejectionCode.AT_TARGET_MALFORMED,
-                    "at.target=\"" + literal.get() + "\" 不是 L<owner>;<name><descriptor> 形态"));
+                    "at.target=\"" + at.target().orElse("") + "\" 不是 L<owner>;<name><descriptor> 形态"));
             return;
         }
-        AtTarget invokeTarget = parsed.get();
-        int matches = facts.invoked(invokeTarget.describe());
-        if (matches == 0) {
+        if (at.kind() == AtKind.STORE || at.kind() == AtKind.LOAD) {
+            sink.add(refuse(plan, TransformRejectionCode.AT_KIND_UNSUPPORTED,
+                    "@Inject 的注入点种类 " + at.kind() + " 本变换器还不解释（当前落地 HEAD/TAIL/RETURN/INVOKE/FIELD/NEW）；"
+                            + "缺的是我们的能力，不是目标不存在，所以不记成 AT_TARGET_ABSENT_IN_METHOD"));
+            return;
+        }
+        List<HostScan.Instruction> candidates = candidates(at, facts, window);
+        if (candidates.isEmpty()) {
             sink.add(refuse(plan, TransformRejectionCode.AT_TARGET_ABSENT_IN_METHOD,
-                    "方法 " + plan.targetSelector() + " 里没有对 " + invokeTarget.describe() + " 的调用"));
+                    "方法 " + plan.targetSelector() + " 的 " + describeWindow(plan, window) + " 里没有 "
+                            + at.describe() + " 注入点可落"));
             return;
         }
-        List<Integer> selected = selectMatches(matches, at.ordinal(), plan, "INVOKE " + invokeTarget.describe(), sink);
-        for (int index : selected) {
+        List<HostScan.Instruction> selected = select(candidates, at.ordinal(), plan, at, sink);
+        for (int position = 0; position < selected.size(); position++) {
+            HostScan.Instruction instruction = selected.get(position);
+            int ordinal = candidates.indexOf(instruction);
+            int landing = instruction.index() + at.shiftDelta();
+            if (landing < 0 || landing >= facts.instructionCount()) {
+                // 上游 InjectionPoint.java:526-534：shift 把落点移出方法时**移除该落点并记一条消息**，
+                // 不抛错。所以这里不许用硬拒绝码，只能记成「这一轮没落点」交给 require 判。
+                sink.add(refuse(plan, TransformRejectionCode.AT_TARGET_ABSENT_IN_METHOD,
+                        "匹配到的指令在第 " + instruction.index() + " 条，按 " + at.describe() + " 移动后是第 "
+                                + landing + " 条，而方法 " + plan.targetSelector() + " 只有 "
+                                + facts.instructionCount() + " 条指令"));
+                continue;
+            }
+            if (capture) {
+                Optional<TransformRejection> rewritten =
+                        slotRewritten(plan, facts, targetArgs, landing, at);
+                if (rewritten.isPresent()) {
+                    sink.add(rewritten.get());
+                    continue;
+                }
+            }
             planned.add(new PlannedSite(
-                    new TransformSite(InjectionKind.INJECT, AtKind.INVOKE, plan.targetClass(),
-                            plan.targetSelector(), literal, index),
-                    handler));
+                    new TransformSite(InjectionKind.INJECT, at.kind(), plan.targetClass(), plan.targetSelector(),
+                            at.target(), ordinal, window.selection()),
+                    handler, landing, callbackInfo, capture, targetArgs, facts.isStatic(),
+                            plan.cancellable(), shape.returnable(), shape.explicitReceiver(),
+                            shape.receiverCast()));
         }
     }
 
     /**
-     * 按 {@code ordinal} 挑出命中下标。
+     * 处理器形状的判定结果：要不要 ci、要不要捕获目标形参、接收者在哪儿、或者为什么拒。
      *
-     * @param matches 实际命中数（调用方已保证大于 0）
-     * @return 选中下标，升序；口径不成立时向 {@code sink} 落一条拒绝并返回空列表
+     * @param explicitReceiver 静态处理器把接收者写在第一个形参上（上游那套 {@code @Coerce} 形态）
+     * @param receiverCast     要把 {@code this} 转成的声明类型；空表示按宿主类型直传
      */
-    private static List<Integer> selectMatches(
-            int matches, OptionalInt ordinal, InjectionPlan plan, String subject, List<TransformRejection> sink) {
-        if (ordinal.isEmpty()) {
-            List<Integer> all = new ArrayList<>(matches);
-            for (int index = 0; index < matches; index++) {
-                all.add(index);
+    private record Shape(
+            boolean callbackInfo, boolean capture, boolean returnable, boolean explicitReceiver,
+            String receiverCast, Optional<TransformRejection> rejection) {}
+
+    /**
+     * 结构化判定处理器形状：返回值必须是 void、最后一个形参是 {@code CallbackInfo}（要的话）、
+     * 其余形参与目标方法逐位相等。**不做描述符字符串拼接比较**——那种判据会在垫片换名、
+     * 或同一类型被不同方式引用时悄悄失效，而失效的表现是"处理器形状不支持"，看起来像模组的错。
+     */
+    private static Shape shapeOf(
+            InjectionPlan plan, HandlerMethod handler, InjectionPoint at, Map<String, byte[]> classTable) {
+        Type returnType = Type.getReturnType(handler.descriptor());
+        if (!returnType.equals(Type.VOID_TYPE)) {
+            return reject(plan, "处理器 " + plan.handler() + " 的返回值是 " + returnType.getClassName()
+                    + "；@Inject 处理器必须是 void");
+        }
+        Type[] declared = Type.getArgumentTypes(handler.descriptor());
+        boolean returnable = declared.length > 0
+                && CALLBACK_INFO_RETURNABLE_TYPE.equals(declared[declared.length - 1]);
+        boolean callbackInfo = returnable
+                || (declared.length > 0 && CALLBACK_INFO_TYPE.equals(declared[declared.length - 1]));
+        if (!callbackInfo && declared.length > 0) {
+            return reject(plan, "处理器 " + plan.handler() + " 的最后一个形参是 "
+                    + declared[declared.length - 1].getClassName()
+                    + "，不是 CallbackInfo/CallbackInfoReturnable；支持 ()V、CallbackInfo、"
+                    + "CallbackInfoReturnable 与「目标形参… + 其中之一」几种");
+        }
+        if (returnable && Type.getReturnType(plan.targetDescriptor()).equals(Type.VOID_TYPE)) {
+            return reject(plan, "处理器 " + plan.handler() + " 收 CallbackInfoReturnable，而目标方法 "
+                    + plan.targetSelector() + " 返回 void：没有返回值可读可写，改收 CallbackInfo");
+        }
+        if (plan.cancellable() && !callbackInfo) {
+            return reject(plan, "cancellable 的处理器 " + plan.handler()
+                    + " 必须接收 CallbackInfo：短路要靠那个实例读状态");
+        }
+        Type[] targetArgs = Type.getArgumentTypes(plan.targetDescriptor());
+        Type[] prefix = callbackInfo && declared.length > 1
+                ? Arrays.copyOf(declared, declared.length - 1)
+                : new Type[0];
+        boolean explicitReceiver = false;
+        String receiverCast = null;
+        Type[] captured = prefix;
+        if (handler.isStatic() && prefix.length == targetArgs.length + 1
+                && prefix[0].getSort() == Type.OBJECT) {
+            String declaredReceiver = prefix[0].getInternalName();
+            String hostInternal = plan.targetClass().replace('.', '/');
+            if (!hostInternal.equals(declaredReceiver)) {
+                if (!handler.isCoerced(0)) {
+                    return mismatch(plan, "处理器 " + plan.handler() + " 的第一个形参是 "
+                            + prefix[0].getClassName() + "，既不是目标类 " + plan.targetClass()
+                            + " 也不是宿主类，而且这个形参上没有 @Coerce；@Inject 的接收者形参只能是目标类，"
+                            + "要用别的类型承载就必须标 @Coerce（上游同样拒）");
+                }
+                receiverCast = declaredReceiver;
             }
-            return all;
+            explicitReceiver = true;
+            captured = Arrays.copyOfRange(prefix, 1, prefix.length);
+        }
+        if (captured.length == 0) {
+            return new Shape(callbackInfo, false, returnable, explicitReceiver, receiverCast, Optional.empty());
+        }
+        if (captured.length != targetArgs.length) {
+            return mismatch(plan, "处理器 " + plan.handler() + " 捕获 " + captured.length + " 个目标形参，"
+                    + "目标方法 " + plan.targetSelector() + " 有 " + targetArgs.length + " 个；"
+                    + "上游 CallbackInjector 在形参个数不等时直接判签名不合法（形参只能是全列或只收 CallbackInfo）");
+        }
+        for (int i = 0; i < targetArgs.length; i++) {
+            if (captured[i].equals(targetArgs[i])) {
+                continue;
+            }
+            int handlerIndex = (explicitReceiver ? 1 : 0) + i;
+            boolean coerced = handler.isCoerced(handlerIndex);
+            FrameHierarchy.Assignability assignability = coerced
+                    ? coercible(captured[i], targetArgs[i], classTable)
+                    : FrameHierarchy.Assignability.NO;
+            if (assignability == FrameHierarchy.Assignability.YES) {
+                continue;
+            }
+            if (assignability == FrameHierarchy.Assignability.UNKNOWN) {
+                return new Shape(false, false, false, false, null, Optional.of(refuse(plan,
+                        TransformRejectionCode.FRAME_HIERARCHY_UNRESOLVED,
+                        "处理器 " + plan.handler() + " 第 " + (handlerIndex + 1) + " 个形参 " + captured[i].getClassName()
+                                + " 标了 @Coerce，而目标 " + targetArgs[i].getClassName()
+                                + " 与它的层级关系在我们能读到的范围内解析不到（宿主类表与 classpath 都没有这条父链）；"
+                                + "判不了能不能协变，就不写成「模组签名写错」——这是我们索引覆盖的缺口")));
+            }
+            return mismatch(plan, "处理器 " + plan.handler() + " 捕获的第 " + (i + 1) + " 个形参是 "
+                    + captured[i].getClassName() + "，目标方法 " + plan.targetSelector()
+                    + " 的对应形参是 " + targetArgs[i].getClassName()
+                    + "；上游只允许两种放宽：这个形参标 @Coerce 且目标类型是它的子类型（数组逐维同维），"
+                    + "或目标形参是 int 而处理器写的是 byte/short/char/boolean");
+        }
+        return new Shape(true, true, returnable, explicitReceiver, receiverCast, Optional.empty());
+    }
+
+    /**
+     * 上游 {@code Injector.canCoerce} 的三种宽容，一一对应（{@code Injector.java:688-740}）：
+     *
+     * <ol>
+     *   <li>数组：维数相同，元素类型逐个按下面的规则判；</li>
+     *   <li>引用类型：{@code to.hasSuperClass(from, Traversal.ALL, true)}——<b>目标类型是处理器声明类型的子类型</b>，
+     *       也就是处理器把形参写宽（收 {@code Object} 收 {@code String}）合法，写窄不合法；</li>
+     *   <li>基本类型：{@code to == 'I' && "IBSCZ".indexOf(from) > -1}——目标形参是 {@code int}，
+     *       而处理器写的是 {@code byte/short/char/boolean}。</li>
+     * </ol>
+     *
+     * <p>三种都要求形参上有 {@code @Coerce}（上游 {@code checkCoerce} 里 {@code coerce == null} 直接抛），
+     * 所以这条判据只在 {@code @Coerce} 存在时才被问到。**形参个数必须先相等**：个数不等时上游直接判不合法，
+     * 按子集放宽会让我们生成少压参数的调用点，坏字节码落在我们手上。
+     */
+    private static FrameHierarchy.Assignability coercible(
+            Type handlerType, Type targetType, Map<String, byte[]> classTable) {
+        if (handlerType.equals(targetType)) {
+            return FrameHierarchy.Assignability.YES;
+        }
+        int handlerSort = handlerType.getSort();
+        int targetSort = targetType.getSort();
+        if (handlerSort >= Type.ARRAY && targetSort >= Type.ARRAY && handlerSort == targetSort) {
+            if (handlerSort == Type.ARRAY && handlerType.getDimensions() != targetType.getDimensions()) {
+                return FrameHierarchy.Assignability.NO;
+            }
+            return coercible(handlerType.getElementType(), targetType.getElementType(), classTable);
+        }
+        if (handlerSort == Type.OBJECT && targetSort == Type.OBJECT) {
+            return new FrameHierarchy(classTable)
+                    .assignability(targetType.getInternalName(), handlerType.getInternalName());
+        }
+        String declared = handlerType.getDescriptor();
+        return "I".equals(targetType.getDescriptor()) && declared.length() == 1
+                && "IBSCZ".indexOf(declared.charAt(0)) > -1
+                ? FrameHierarchy.Assignability.YES
+                : FrameHierarchy.Assignability.NO;
+    }
+
+    /**
+     * 静态处理器的第一个形参是不是「接收者」：形参个数比目标方法多一个，且第一个是对象类型。
+     *
+     * <p>这条判据只用于在 {@code <init>} 的 HEAD 提前拦住「还没有 this 可传」的形态；接收者到底怎么压
+     * 由 {@link #shapeOf} 判——两处都在，但只有 {@code shapeOf} 产出结论。
+     */
+    private static boolean declaresReceiverParameter(InjectionPlan plan, HandlerMethod handler) {
+        if (!handler.isStatic()) {
+            return false;
+        }
+        Type[] declared = handler.argumentTypes();
+        if (declared.length == 0) {
+            return false;
+        }
+        Type last = declared[declared.length - 1];
+        if (!CALLBACK_INFO_TYPE.equals(last) && !CALLBACK_INFO_RETURNABLE_TYPE.equals(last)) {
+            return false;
+        }
+        return declared.length - 1 == Type.getArgumentTypes(plan.targetDescriptor()).length + 1
+                && declared[0].getSort() == Type.OBJECT;
+    }
+
+    private static Shape reject(InjectionPlan plan, String reason) {
+        return new Shape(false, false, false, false, null, Optional.of(
+                refuse(plan, TransformRejectionCode.INJECT_HANDLER_SHAPE_UNSUPPORTED, reason)));
+    }
+
+    private static Shape mismatch(InjectionPlan plan, String reason) {
+        return new Shape(false, false, false, false, null, Optional.of(
+                refuse(plan, TransformRejectionCode.INJECT_HANDLER_PARAMETERS_MISMATCH, reason)));
+    }
+
+    /** slice 求值失败的原因对应的拒绝码：三种原因不许并成一条，否则"不知道是哪一段"会被记成"匹配不到"。 */
+    private static TransformRejectionCode codeOf(InstructionRange.Problem problem) {
+        return switch (problem) {
+            case REVERSED -> TransformRejectionCode.SLICE_REVERSED;
+            case ENDPOINT_NOT_UNIQUE -> TransformRejectionCode.SLICE_ENDPOINT_NOT_UNIQUE;
+            case ENDPOINT_UNMATCHED -> TransformRejectionCode.SLICE_ENDPOINT_UNMATCHED;
+            case ENDPOINT_UNSUPPORTED -> TransformRejectionCode.MIXIN_SLICE_UNSUPPORTED;
+        };
+    }
+
+    private static List<HostScan.Instruction> candidates(
+            InjectionPoint at, HostScan.MethodFacts facts, InstructionRange.Range window) {
+        List<HostScan.Instruction> inWindow = facts.within(window.from(), window.to());
+        if (at.kind() == AtKind.HEAD) {
+            return inWindow.isEmpty() ? List.of() : List.of(inWindow.get(0));
+        }
+        if (at.kind() == AtKind.TAIL) {
+            List<HostScan.Instruction> matched = new ArrayList<>();
+            for (HostScan.Instruction instruction : inWindow) {
+                if (isReturn(instruction)) {
+                    matched.add(instruction);
+                }
+            }
+            if (!matched.isEmpty()) {
+                return List.of(matched.get(matched.size() - 1));
+            }
+            return inWindow.isEmpty() ? List.of() : List.of(inWindow.get(inWindow.size() - 1));
+        }
+        if (at.kind() == AtKind.CONSTANT) {
+            // 落在常量指令上：判别式来自 @At("CONSTANT") 的 args（AtReader 已保证它存在）。
+            List<HostScan.Instruction> matched = new ArrayList<>();
+            at.constant().ifPresent(probe -> {
+                for (HostScan.Instruction instruction : inWindow) {
+                    if (instruction.constant().filter(probe::matches).isPresent()) {
+                        matched.add(instruction);
+                    }
+                }
+            });
+            return matched;
+        }
+        if (at.kind() == AtKind.RETURN) {
+            List<HostScan.Instruction> matched = new ArrayList<>();
+            for (HostScan.Instruction instruction : inWindow) {
+                if (isReturn(instruction)) {
+                    matched.add(instruction);
+                }
+            }
+            return matched;
+        }
+        if (at.kind() == AtKind.INVOKE) {
+            List<HostScan.Instruction> matched = new ArrayList<>();
+            at.target().flatMap(AtTarget::parse).ifPresent(target -> {
+                String key = target.describe();
+                for (HostScan.Instruction instruction : inWindow) {
+                    if (instruction.key().equals(key) && matchesOpcode(at, instruction)) {
+                        matched.add(instruction);
+                    }
+                }
+            });
+            return matched;
+        }
+        Optional<String> memberKey = at.target().flatMap(literal -> memberKeyOf(at.kind(), literal));
+        if (memberKey.isPresent()) {
+            List<HostScan.Instruction> matched = new ArrayList<>();
+            for (HostScan.Instruction instruction : inWindow) {
+                if (instruction.key().equals(memberKey.get()) && matchesOpcode(at, instruction)) {
+                    matched.add(instruction);
+                }
+            }
+            return matched;
+        }
+        return List.of();
+    }
+
+    /**
+     * 形参捕获的可用性判据：注入点之前如果有指令写进了某个形参的槽，那一格已经不是形参了。
+     *
+     * <p>为什么必须查而不是按固定偏移直接读：槽会被后续代码复用（{@code int x = ...} 常常就落在形参槽上），
+     * 读出来的是别的值，而且栈帧完全合法——校验器不会报，玩家只会看到功能悄悄错。所以取不到就带码拒绝，
+     * 理由写清"哪一格、槽号多少、被第几条指令覆盖"。
+     */
+    private static Optional<TransformRejection> slotRewritten(
+            InjectionPlan plan,
+            HostScan.MethodFacts facts,
+            Type[] targetArgs,
+            int landing,
+            InjectionPoint at) {
+        int slot = facts.isStatic() ? 0 : 1;
+        for (int position = 0; position < targetArgs.length; position++) {
+            Type arg = targetArgs[position];
+            for (HostScan.Instruction instruction : facts.instructions()) {
+                if (instruction.index() >= landing) {
+                    break;
+                }
+                if (!instruction.writesSlot(slot)) {
+                    continue;
+                }
+                return Optional.of(refuse(plan, TransformRejectionCode.INJECT_CAPTURE_SLOT_REWRITTEN,
+                        "第 " + (position + 1) + " 个形参（" + arg.getClassName() + "）的槽 " + slot
+                                + " 在第 " + instruction.index() + " 条指令（opcode=" + instruction.opcode()
+                                + "）就被覆盖了，而注入点 " + at.describe() + " 落在第 " + landing
+                                + " 条之后：那一格此刻不是形参，读完是错值"));
+            }
+            slot += arg.getSize();
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * {@code @At(FIELD)} 与 {@code @At(NEW)} 的匹配键：字段是 {@code Lowner;name:desc}，构造点是 {@code Lowner;}。
+     *
+     * <p>两种字面量都允许点分或内部名写法的 owner（制品里两种都见过）；形态不对给空，由调用方记"匹配不到"，
+     * 不猜一个最接近的键——猜出来的键在别的制品上会静默命中别的成员。
+     */
+    private static Optional<String> memberKeyOf(AtKind kind, String literal) {
+        String text = literal.trim();
+        if (kind == AtKind.FIELD) {
+            // 字段字面量是 Lowner;name:desc —— 以描述符结尾，不以 ';' 结尾。
+            int colon = text.indexOf(':');
+            int semicolon = text.indexOf(';');
+            if (!text.startsWith("L") || colon < 0 || semicolon < 0 || semicolon > colon) {
+                return Optional.empty();
+            }
+            return Optional.of(text.replace('.', '/'));
+        }
+        if (kind == AtKind.NEW) {
+            if (text.startsWith("L") && text.endsWith(";")) {
+                return Optional.of(text.replace('.', '/'));
+            }
+            if (text.startsWith("L")) {
+                return Optional.of(text.replace('.', '/') + ";");
+            }
+            return Optional.of("L" + text.replace('.', '/') + ";");
+        }
+        return Optional.empty();
+    }
+
+    /** {@code @At.opcode} 收窄：没写就是全收，写了只收那个操作码的指令。 */
+    private static boolean matchesOpcode(InjectionPoint at, HostScan.Instruction instruction) {
+        return at.opcode().isEmpty() || at.opcode().getAsInt() == instruction.opcode();
+    }
+
+    private static boolean isReturn(HostScan.Instruction instruction) {
+        return instruction.opcode() >= Opcodes.IRETURN && instruction.opcode() <= Opcodes.RETURN;
+    }
+
+    private static String describeWindow(InjectionPlan plan, InstructionRange.Range window) {
+        return plan.slice().map(slice -> slice.describe() + "（第 " + window.describe() + " 条指令）")
+                .orElse("第 " + window.describe() + " 条指令");
+    }
+
+    /**
+     * 按 {@code ordinal} 挑出命中。
+     *
+     * @param candidates 区间内的候选，按指令序
+     * @return 选中的候选；口径不成立时向 {@code sink} 落一条拒绝并返回空列表
+     */
+    private static List<HostScan.Instruction> select(
+            List<HostScan.Instruction> candidates,
+            OptionalInt ordinal,
+            InjectionPlan plan,
+            InjectionPoint at,
+            List<TransformRejection> sink) {
+        if (ordinal.isEmpty()) {
+            return candidates;
         }
         int wanted = ordinal.getAsInt();
-        if (wanted < 0) {
-            sink.add(refuse(plan, TransformRejectionCode.ORDINAL_NEGATIVE_UNSUPPORTED,
-                    subject + " 的 ordinal=" + wanted + " 需要从尾部倒数，本变换器不实现这种语义"));
+        if (wanted == -1) {
+            // 上游 At.java:174-185：-1 不改变行为、返回全部匹配。显式写 -1 与不写必须等价（矩阵 B02）。
+            return candidates;
+        }
+        if (wanted < -1) {
+            // 上游 InjectionPointData.java:122 `this.ordinal = Math.max(-1, ordinal);`：
+            // 任何小于 -1 的值一律夹成 -1（= 全部匹配），上游从不因此报错。
+            // 此前我们按「既不是 -1 也不是序号」拒，是把上游的宽容翻成了我们的错误码。
+            return candidates;
+        }
+        if (wanted >= candidates.size()) {
+            // 「这一轮没找到这个目标」，交给 require/expect 的计数规则；绝不挪到相邻指令上。
+            sink.add(refuse(plan, TransformRejectionCode.AT_TARGET_ABSENT_IN_METHOD,
+                    at.kind() + " 注入点在区间内只有 " + candidates.size() + " 处命中，ordinal=" + wanted
+                            + " 这一轮没有目标"));
             return List.of();
         }
-        if (wanted >= matches) {
-            sink.add(refuse(plan, TransformRejectionCode.ORDINAL_OUT_OF_RANGE,
-                    subject + " 只有 " + matches + " 处命中，ordinal=" + wanted + " 超出范围"));
-            return List.of();
-        }
-        return List.of(wanted);
+        return List.of(candidates.get(wanted));
     }
 
     /** 计划里所有要计数的 {@code at.target}（只取能解析的），一张扫描就把它们数清楚。 */
@@ -237,8 +631,23 @@ public final class InjectTransform {
             if (at.isPresent() && at.get().kind() == AtKind.INVOKE) {
                 at.get().target().flatMap(AtTarget::parse).ifPresent(target -> targets.add(target.describe()));
             }
+            if (at.isPresent() && (at.get().kind() == AtKind.FIELD || at.get().kind() == AtKind.NEW)) {
+                at.get().target().flatMap(literal -> memberKeyOf(at.get().kind(), literal))
+                        .ifPresent(targets::add);
+            }
+            plan.slice().ifPresent(slice -> {
+                collectWindowTargets(slice.from(), targets);
+                collectWindowTargets(slice.to(), targets);
+            });
         }
         return targets;
+    }
+
+    private static void collectWindowTargets(ArgAt at, Set<String> targets) {
+        at.target().flatMap(target -> target.name().isPresent() && target.descriptor().startsWith("(")
+                ? AtTarget.parse("L" + target.owner().orElse("") + ";" + target.name().get() + target.descriptor())
+                : Optional.<AtTarget>empty())
+                .ifPresent(target -> targets.add(target.describe()));
     }
 
     private static TransformResult refuseUnreadableHost(RuntimeException malformed) {
@@ -250,23 +659,70 @@ public final class InjectTransform {
                 "class 字节码无法解析: " + malformed.getMessage())));
     }
 
+    /** 值通道（`frameFailure()`）与异常通道共用一处拒绝构造：两条路给出的码必须相同。 */
+    private static TransformResult refuseUnresolvedHierarchy(List<PlannedSite> planned, String failure) {
+        return refuseWithDetail(planned, failure);
+    }
+
+    private static TransformResult refuseUnresolvedHierarchy(
+            List<PlannedSite> planned, RuntimeException unresolved) {
+        return refuseWithDetail(planned, unresolved.getMessage());
+    }
+
+    private static TransformResult refuseWithDetail(List<PlannedSite> planned, String failure) {
+        List<TransformRejection> rejections = new ArrayList<>();
+        for (PlannedSite site : planned) {
+            rejections.add(new TransformRejection(TransformRejectionCode.FRAME_HIERARCHY_UNRESOLVED,
+                    site.site().targetClass(), site.site().member(), "<handler>",
+                    "这条注入要重算栈帧（要传 CallbackInfo 或按取消状态短路），但类型解析失败：" + failure
+                            + "；不猜父类，宁可拒绝"));
+        }
+        return new TransformResult.Rejected(rejections);
+    }
+
     private static TransformRejection refuse(
             InjectionPlan plan, TransformRejectionCode code, String reason) {
         return new TransformRejection(
                 code, plan.targetClass(), plan.targetSelector(), plan.handler(), reason);
     }
 
-    /** 一处已判定可写的插入：写入点记录 + 处理器。 */
-    private record PlannedSite(TransformSite site, HandlerMethod handler) {}
+    /**
+     * 一处已判定可写的插入：写入点记录 + 处理器 + 目标指令的绝对序号 + 是否要把 {@code CallbackInfo}
+     * 传进去 + 是否按 {@code isCancelled()} 短路。
+     *
+     * <p>两件事分开：真实模组的处理器绝大多数要 ci（哪怕不取消，也要读 {@code getReturnValue()} 之类），
+     * 而只有 {@code cancellable=true} 才需要短路。把"要 ci"当成"要短路"会让一大批注入被误拒。
+     */
+    private record PlannedSite(
+            TransformSite site,
+            HandlerMethod handler,
+            int instructionIndex,
+            boolean callbackInfo,
+            boolean capture,
+            Type[] targetArgs,
+            boolean targetIsStatic,
+            boolean cancellable,
+            boolean returnable,
+            boolean explicitReceiver,
+            String receiverCast) {
+
+        /** 这条落点要不要先压一个 {@code this}：实例处理器要，静态处理器把接收者写成形参时也要。 */
+        private boolean needsReceiver() {
+            return handler.needsReceiver() || explicitReceiver;
+        }
+    }
 
     /** 只给已判定要改的方法挂上插入器，其余方法原样透传。 */
     private static final class InjectingClassVisitor extends ClassVisitor {
 
         private final Map<String, List<PlannedSite>> byMember;
+        private final Map<String, Integer> locals;
 
-        private InjectingClassVisitor(ClassVisitor delegate, Map<String, List<PlannedSite>> byMember) {
+        private InjectingClassVisitor(
+                ClassVisitor delegate, Map<String, List<PlannedSite>> byMember, Map<String, Integer> locals) {
             super(Opcodes.ASM9, delegate);
             this.byMember = byMember;
+            this.locals = locals;
         }
 
         @Override
@@ -277,73 +733,225 @@ public final class InjectTransform {
             if (planned == null) {
                 return plain;
             }
-            return new InjectingMethodVisitor(plain, planned);
+            return new InjectingMethodVisitor(plain, planned, locals.getOrDefault(name + descriptor, 0));
         }
     }
 
-    /** 按注入点在写入流上落处理器调用：HEAD 落在 visitCode 之后，RETURN/INVOKE 落在命中指令之前。 */
+    /**
+     * 按<b>绝对指令序号</b>落处理器调用。
+     *
+     * <p>计数方式必须与 {@link HostScan} 完全一致：每访问一条真实指令序号加一，label/line/frame 不计。
+     * "在第 N 条指令前插入"因此不需要按调用目标二次计数，也不会因为同一个调用出现多次而错位。
+     */
     private static final class InjectingMethodVisitor extends MethodVisitor {
 
-        private final List<HandlerMethod> head = new ArrayList<>();
-        private final Map<Integer, List<HandlerMethod>> returns = new TreeMap<>();
-        private final Map<String, Map<Integer, List<HandlerMethod>>> invocations = new TreeMap<>();
-        private final Map<String, Integer> seen = new TreeMap<>();
-        private int returnIndex;
+        private final Map<Integer, List<PlannedSite>> byIndex = new TreeMap<>();
+        private final boolean receiverSlot;
+        private final int ciSlot;
+        private int index;
 
-        private InjectingMethodVisitor(MethodVisitor delegate, List<PlannedSite> planned) {
+        private InjectingMethodVisitor(MethodVisitor delegate, List<PlannedSite> planned, int firstFreeSlot) {
             super(Opcodes.ASM9, delegate);
+            this.ciSlot = firstFreeSlot;
+            boolean needsReceiver = false;
             for (PlannedSite site : planned) {
-                group(site);
+                byIndex.computeIfAbsent(site.instructionIndex(), unused -> new ArrayList<>()).add(site);
+                needsReceiver |= site.needsReceiver();
             }
+            this.receiverSlot = needsReceiver;
         }
 
         @Override
-        public void visitCode() {
-            super.visitCode();
-            emit(head);
+        public void visitMaxs(int maxStack, int maxLocals) {
+            super.visitMaxs(receiverSlot ? maxStack + 1 : maxStack, maxLocals);
+        }
+
+        private void before() {
+            List<PlannedSite> sites = byIndex.get(index);
+            if (sites != null) {
+                for (PlannedSite site : sites) {
+                    if (site.callbackInfo() || site.cancellable()) {
+                        emitWithCallbackInfo(site);
+                    } else {
+                        site.handler().emitInvocation(mv);
+                    }
+                }
+            }
+            index++;
+        }
+
+        /**
+         * 造 {@code CallbackInfo(method, cancellable)} → 调处理器；{@code cancellable} 为真时再按
+         * {@code isCancelled()} 决定要不要立刻 {@code RETURN}。
+         *
+         * <p>这段代码新增了局部变量槽与跳转目标，原有 {@code StackMapTable} 不再成立，所以整类改由
+         * {@link FrameComputingWriter} 重算栈帧；{@code ci} 放在原 {@code max_locals} 之后，不与任何原局部变量争槽。
+         */
+        /** 把目标方法的形参按局部变量槽顺序压回栈：HEAD/RETURN/TAIL 时它们就在槽里（实例方法从 1 开始）。 */
+        private void loadTargetArguments(Type[] args, boolean targetIsStatic) {
+            int slot = targetIsStatic ? 0 : 1;
+            for (Type arg : args) {
+                mv.visitVarInsn(arg.getOpcode(Opcodes.ILOAD), slot);
+                slot += arg.getSize();
+            }
+        }
+
+        private void emitWithCallbackInfo(PlannedSite site) {
+            HandlerMethod handler = site.handler();
+            String ciClass = site.returnable() ? CALLBACK_INFO_RETURNABLE : CALLBACK_INFO;
+            mv.visitTypeInsn(Opcodes.NEW, ciClass);
+            mv.visitInsn(Opcodes.DUP);
+            mv.visitLdcInsn(site.site().member());
+            mv.visitInsn(site.cancellable() ? Opcodes.ICONST_1 : Opcodes.ICONST_0);
+            mv.visitMethodInsn(Opcodes.INVOKESPECIAL, ciClass, "<init>", "(Ljava/lang/String;Z)V", false);
+            mv.visitVarInsn(Opcodes.ASTORE, ciSlot);
+            if (site.needsReceiver()) {
+                mv.visitVarInsn(Opcodes.ALOAD, 0);
+                if (site.receiverCast() != null) {
+                    mv.visitTypeInsn(Opcodes.CHECKCAST, site.receiverCast());
+                }
+            }
+            if (site.capture()) {
+                loadTargetArguments(site.targetArgs(), site.targetIsStatic());
+            }
+            mv.visitVarInsn(Opcodes.ALOAD, ciSlot);
+            if (handler.isStatic()) {
+                mv.visitMethodInsn(Opcodes.INVOKESTATIC, handler.owner(), handler.name(),
+                        handler.descriptor(), handler.ownerIsInterface());
+            } else {
+                mv.visitMethodInsn(Opcodes.INVOKESPECIAL, handler.owner(), handler.name(),
+                        handler.descriptor(), false);
+            }
+            if (!site.cancellable()) {
+                return;
+            }
+            Label continueLabel = new Label();
+            mv.visitVarInsn(Opcodes.ALOAD, ciSlot);
+            mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, CALLBACK_INFO, "isCancelled", "()Z", false);
+            mv.visitJumpInsn(Opcodes.IFEQ, continueLabel);
+            emitReturnFromCallbackInfo(site, ciClass);
+            mv.visitLabel(continueLabel);
+        }
+
+        /**
+         * 短路返回：目标方法要么 void，要么按它自己的返回类型返回 {@code CallbackInfoReturnable} 里的值。
+         *
+         * <p>逐格按描述符取，不走 {@code Object} 通道：原语读 shim 上对应的
+         * {@code getReturnValueZ/B/C/S/I/J/F/D}，对象读 {@code getReturnValue()} 再 {@code CHECKCAST} 到目标类型。
+         * 从 {@code Object} 通道拆箱会让 {@code (Z)} 这类原语的零值语义出错，还会多一次装箱。
+         */
+        private void emitReturnFromCallbackInfo(PlannedSite site, String ciClass) {
+            String member = site.site().member();
+            Type returnType = Type.getReturnType(member.substring(member.indexOf('(')));
+            if (returnType.getSort() == Type.VOID) {
+                mv.visitInsn(Opcodes.RETURN);
+                return;
+            }
+            mv.visitVarInsn(Opcodes.ALOAD, ciSlot);
+            switch (returnType.getSort()) {
+                case Type.BOOLEAN -> readPrimitive(ciClass, "getReturnValueZ", "()Z", Opcodes.IRETURN);
+                case Type.BYTE -> readPrimitive(ciClass, "getReturnValueB", "()B", Opcodes.IRETURN);
+                case Type.CHAR -> readPrimitive(ciClass, "getReturnValueC", "()C", Opcodes.IRETURN);
+                case Type.SHORT -> readPrimitive(ciClass, "getReturnValueS", "()S", Opcodes.IRETURN);
+                case Type.INT -> readPrimitive(ciClass, "getReturnValueI", "()I", Opcodes.IRETURN);
+                case Type.LONG -> readPrimitive(ciClass, "getReturnValueJ", "()J", Opcodes.LRETURN);
+                case Type.FLOAT -> readPrimitive(ciClass, "getReturnValueF", "()F", Opcodes.FRETURN);
+                case Type.DOUBLE -> readPrimitive(ciClass, "getReturnValueD", "()D", Opcodes.DRETURN);
+                default -> {
+                    mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, ciClass, "getReturnValue",
+                            "()Ljava/lang/Object;", false);
+                    if (returnType.getSort() == Type.ARRAY) {
+                        mv.visitTypeInsn(Opcodes.CHECKCAST, returnType.getDescriptor());
+                    } else {
+                        mv.visitTypeInsn(Opcodes.CHECKCAST, returnType.getInternalName());
+                    }
+                    mv.visitInsn(Opcodes.ARETURN);
+                }
+            }
+        }
+
+        private void readPrimitive(String ciClass, String getter, String descriptor, int returnOpcode) {
+            mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, ciClass, getter, descriptor, false);
+            mv.visitInsn(returnOpcode);
         }
 
         @Override
         public void visitInsn(int opcode) {
-            if (opcode >= Opcodes.IRETURN && opcode <= Opcodes.RETURN) {
-                emit(returns.getOrDefault(returnIndex, List.of()));
-                returnIndex++;
-            }
+            before();
             super.visitInsn(opcode);
         }
 
         @Override
+        public void visitIntInsn(int opcode, int operand) {
+            before();
+            super.visitIntInsn(opcode, operand);
+        }
+
+        @Override
+        public void visitVarInsn(int opcode, int varIndex) {
+            before();
+            super.visitVarInsn(opcode, varIndex);
+        }
+
+        @Override
+        public void visitTypeInsn(int opcode, String type) {
+            before();
+            super.visitTypeInsn(opcode, type);
+        }
+
+        @Override
+        public void visitFieldInsn(int opcode, String owner, String name, String descriptor) {
+            before();
+            super.visitFieldInsn(opcode, owner, name, descriptor);
+        }
+
+        @Override
         public void visitMethodInsn(int opcode, String owner, String name, String descriptor, boolean isInterface) {
-            String key = "L" + owner + ";" + name + descriptor;
-            int index = seen.getOrDefault(key, 0);
-            Map<Integer, List<HandlerMethod>> sites = invocations.get(key);
-            if (sites != null) {
-                emit(sites.getOrDefault(index, List.of()));
-                seen.put(key, index + 1);
-            }
+            before();
             super.visitMethodInsn(opcode, owner, name, descriptor, isInterface);
         }
 
-        private void group(PlannedSite planned) {
-            TransformSite site = planned.site();
-            switch (site.atKind()) {
-                case HEAD -> head.add(planned.handler());
-                case RETURN -> returns
-                        .computeIfAbsent(site.matchIndex(), unused -> new ArrayList<>())
-                        .add(planned.handler());
-                case INVOKE -> invocations
-                        .computeIfAbsent(site.atTarget().orElseThrow(), unused -> new TreeMap<>())
-                        .computeIfAbsent(site.matchIndex(), unused -> new ArrayList<>())
-                        .add(planned.handler());
-                default -> throw new IllegalStateException(
-                        "注入变换不支持注入点 " + site.atKind() + "，resolve 阶段应当已经拒绝");
-            }
+        @Override
+        public void visitInvokeDynamicInsn(String name, String descriptor, org.objectweb.asm.Handle handle,
+                Object... arguments) {
+            before();
+            super.visitInvokeDynamicInsn(name, descriptor, handle, arguments);
         }
 
-        private void emit(List<HandlerMethod> handlers) {
-            for (HandlerMethod handler : handlers) {
-                handler.emitInvocation(mv);
-            }
+        @Override
+        public void visitJumpInsn(int opcode, Label label) {
+            before();
+            super.visitJumpInsn(opcode, label);
+        }
+
+        @Override
+        public void visitLdcInsn(Object value) {
+            before();
+            super.visitLdcInsn(value);
+        }
+
+        @Override
+        public void visitIincInsn(int varIndex, int increment) {
+            before();
+            super.visitIincInsn(varIndex, increment);
+        }
+
+        @Override
+        public void visitTableSwitchInsn(int min, int max, Label defaultLabel, Label... labels) {
+            before();
+            super.visitTableSwitchInsn(min, max, defaultLabel, labels);
+        }
+
+        @Override
+        public void visitLookupSwitchInsn(Label defaultLabel, int[] keys, Label[] labels) {
+            before();
+            super.visitLookupSwitchInsn(defaultLabel, keys, labels);
+        }
+
+        @Override
+        public void visitMultiANewArrayInsn(String descriptor, int numDimensions) {
+            before();
+            super.visitMultiANewArrayInsn(descriptor, numDimensions);
         }
     }
 }

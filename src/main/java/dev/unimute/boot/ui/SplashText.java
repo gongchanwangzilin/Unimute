@@ -34,7 +34,6 @@ public final class SplashText {
         ZH.put("unknown", "未知");
         ZH.put("moreMods", "还有");
         ZH.put("reportUnavailable", "报告不可用");
-        ZH.put("modsPending", "本次统计还没写完");
         ZH.put("failureTitle", "启动失败");
         ZH.put("crashFile", "崩溃文件");
         ZH.put("reportFile", "报告");
@@ -66,7 +65,6 @@ public final class SplashText {
         EN.put("unknown", "unknown");
         EN.put("moreMods", "and");
         EN.put("reportUnavailable", "report unavailable");
-        EN.put("modsPending", "this run's tally is not written yet");
         EN.put("failureTitle", "launch failed");
         EN.put("crashFile", "crash file");
         EN.put("reportFile", "report");

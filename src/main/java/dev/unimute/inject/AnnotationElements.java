@@ -5,6 +5,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalDouble;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.TreeMap;
@@ -51,9 +52,53 @@ record AnnotationElements(Map<String, AnnotationValue> elements) {
         return List.copyOf(collected);
     }
 
+    /** 布尔元素（{@code cancellable}/{@code remap} 这类开关）。 */
+    Optional<Boolean> flag(String name) {
+        return raw(name).flatMap(value -> value instanceof AnnotationValue.Flag flag
+                ? Optional.of(flag.value())
+                : Optional.empty());
+    }
+
     /** 整数元素。 */
     OptionalLong number(String name) {
         return raw(name).map(AnnotationElements::numberOf).orElseGet(OptionalLong::empty);
+    }
+
+    /** 浮点元素（{@code float}/{@code double}）。 */
+    OptionalDouble real(String name) {
+        Optional<AnnotationValue> value = raw(name);
+        if (value.isPresent() && value.get() instanceof AnnotationValue.Real real) {
+            return OptionalDouble.of(real.value());
+        }
+        return OptionalDouble.empty();
+    }
+
+    /**
+     * 嵌套注解的<b>全部</b>实例：单个 {@code @X} 与数组 {@code @X[]} 是同一个语义。
+     *
+     * <p>{@link #nested(String)} 只认「单个」形态（数组里恰好一个也算），因为绝大多数注解元素只有一份；
+     * {@code @ModifyConstant.constant} 是真正的数组元素，必须能把每一份都读出来，读漏一份就等于少一条
+     * 判别式、少一处注入。
+     */
+    List<AnnotationElements> nestedAll(String name) {
+        return raw(name).map(AnnotationElements::nestedInstances).orElseGet(List::of);
+    }
+
+    /** 一个注解值里携带的全部嵌套注解实例；非嵌套形态没有实例（元素本就可以不写，不是拒绝）。 */
+    private static List<AnnotationElements> nestedInstances(AnnotationValue value) {
+        if (value instanceof AnnotationValue.Nested nested) {
+            return List.of(new AnnotationElements(nested.elements()));
+        }
+        if (value instanceof AnnotationValue.Sequence sequence) {
+            List<AnnotationElements> items = new ArrayList<>();
+            for (AnnotationValue item : sequence.values()) {
+                if (item instanceof AnnotationValue.Nested nested) {
+                    items.add(new AnnotationElements(nested.elements()));
+                }
+            }
+            return List.copyOf(items);
+        }
+        return List.of();
     }
 
     /** 嵌套注解元素。 */
@@ -85,9 +130,19 @@ record AnnotationElements(Map<String, AnnotationValue> elements) {
         return OptionalLong.empty();
     }
 
+    /**
+     * 取出嵌套注解的元素表。{@code slice = @Slice(...)} 这种单个嵌套注解在字节码里既可能直接是
+     * {@code Nested}，也可能被收成"只含一个元素的 {@code Sequence}"；两种都是同一个语义，都要认。
+     *
+     * <p>曾经只认前一种，后果是 {@code @Slice} 被当成"没写 slice"，注入范围从一段悄悄放大到整个方法——
+     * 那是最容易造成真实误伤的形态，所以这里两种形态都必须落到同一个结果上。
+     */
     private static Optional<AnnotationElements> nestedOf(AnnotationValue value) {
         if (value instanceof AnnotationValue.Nested nested) {
             return Optional.of(new AnnotationElements(nested.elements()));
+        }
+        if (value instanceof AnnotationValue.Sequence sequence && sequence.values().size() == 1) {
+            return nestedOf(sequence.values().get(0));
         }
         return Optional.empty();
     }

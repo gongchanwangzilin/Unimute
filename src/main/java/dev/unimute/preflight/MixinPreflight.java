@@ -1,6 +1,7 @@
 package dev.unimute.preflight;
 
 import dev.unimute.failure.Attribution;
+import dev.unimute.failure.CapabilityGapCodes;
 import dev.unimute.failure.FailureClassifier;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.failure.Refusals;
@@ -42,13 +43,30 @@ public final class MixinPreflight {
      *
      * @param side 声明该注入的模组侧别：计划里留下它，才能在审计时区分“注入生效”与“因侧别不生效”
      */
+    /**
+     * 一条注入对某个插槽的主张。
+     *
+     * <p>{@code declaredBy} 是<b>声明这条注入的 Mixin 类名</b>，不是模组 id：同一个模组里两个不同的 Mixin 类
+     * 注入同一个成员是合法且常见的写法（appleskin 就有一个成员被两条 Mixin 各注入一次）。
+     * 判重键里少了它，这两条主张在 {@code slot|modId} 下四项全同，会被判成「重复条目」把整个制品拒掉——
+     * 那是误杀，不是冲突。所以这一列不能是空串：空串会让键退化回原样，误杀照旧，而报表上看不出差别。
+     */
     public record SlotClaim(
             String modId,
             String targetClass,
             String member,
             UmIr.InjectionStrategy strategy,
             UmIr.Side side,
-            UmIr.Origin origin) {}
+            UmIr.Origin origin,
+            String declaredBy) {
+
+        public SlotClaim {
+            if (declaredBy == null || declaredBy.isBlank()) {
+                throw new IllegalArgumentException(
+                        "slotClaim.declaredBy 不得为空：判重键要靠它区分「同一模组的不同 Mixin 注入同一成员」");
+            }
+        }
+    }
 
     /**
      * required=false 的配置在目标无法从宿主解析时不拒绝加载，而是记入静态计划，指明哪一份注入被跳过。
@@ -199,21 +217,151 @@ public final class MixinPreflight {
                     if (!(resolution instanceof InjectionTargetRegistry.Resolution.Unresolved unresolved)) {
                         continue;
                     }
-                    if (config.required()) {
+                    // 畸形选择器不进「可选/必须有」这条判定：`(I)V`、`tick(`、`tick()Vgarbage` 是模组把字写坏了，
+                    // 与 require 无关，也与索引完整度无关。放它继续走，它会以 optionalInapplicable 的形式落地，
+                    // 于是玩家少一次注入而日志里只有「可选目标不适用」——那正是「静默少做」。
+                    //
+                    // 判据先于 require：这是「模组缺陷」里唯一不需要任何证据链的一类（文本本身不成立）。
+                    if (CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_MALFORMED.code()
+                            .equals(unresolved.refusal().code())) {
                         refusals.add(Refusals.refuse(new FailureClassifier.Draft(
-                                "MIXIN_REQUIRED_TARGET_UNRESOLVED",
+                                unresolved.refusal().code(),
                                 mod.mod().id(),
                                 unresolved.refusal().clause(),
                                 unresolved.refusal().detail()
                                         + "；目标 " + target.targetClass() + "#" + target.member()
                                         + " 声明于 " + target.origin().path() + " " + target.origin().pointer()
-                                        + "，策略 " + target.strategy() + "，required=true"
-                                        + "（具体解析码 " + unresolved.refusal().code() + "）",
+                                        + "，策略 " + target.strategy() + "，required=" + config.required()
+                                        + "；选择器文本本身不构成 name+descriptor，与 require 无关",
                                 new Attribution.SingleModArtifact(
-                                        mod.artifact().fileName(),
-                                        "Mixin 配置 required=true 的注入目标必须可从宿主解析",
+                                        mod.mod().id(),
+                                        "Mixin 声明里的成员选择器必须是 name+descriptor",
                                         List.of(target.origin().path() + " " + target.origin().pointer(),
                                                 target.targetClass() + "#" + target.member())))));
+                        continue;
+                    }
+                    if (config.required()) {
+                        String innerCode = unresolved.refusal().code();
+                        String detail = unresolved.refusal().detail()
+                                + "；目标 " + target.targetClass() + "#" + target.member()
+                                + " 声明于 " + target.origin().path() + " " + target.origin().pointer()
+                                + "，策略 " + target.strategy() + "，required=true"
+                                + "（具体解析码 " + innerCode + "）";
+                        InjectionTargetRegistry.CoverageEvidence evidence =
+                                registry.coverageEvidence(target.targetClass());
+                        InjectionTargetRegistry.ClassCoverage coverage = evidence.coverage();
+                        // 「类查不到」这一个码的归因由索引完整度决定：索引完整时它说的是「本版本确实没有这个类」
+                        // （模组缺陷），索引不完整时它说的是「我们没看清」（加载器缺陷，举证责任在我们）。
+                        // 把它无条件折进能力缺口桶，"分清模组缺陷与加载器缺陷"这条能力就退化成常量。
+                        boolean absentClass = CapabilityGapCodes.Code.MIXIN_TARGET_CLASS_UNRESOLVED.code()
+                                .equals(innerCode);
+                        // 畸形选择器（{@code "(I)V"}、"tick("、"tick()Vgarbage"）是**模组把字写坏了**，
+                        // 与我们的索引完整度无关：宿主清单再全，那段文本也不构成 name+descriptor。
+                        // 所以这一档不查 coverage——让 coverage 决定它的归因，会把「模组写错」记成「我们没看清」，
+                        // 那正是「把我们的债算成模组的错」的反向版本，代价同样是最贵的那种。
+                        boolean modAuthoredSelector = CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_MALFORMED.code()
+                                .equals(innerCode);
+                        InjectionTargetRegistry.ClassCoverage complete =
+                                InjectionTargetRegistry.ClassCoverage.COMPLETE;
+                        if (modAuthoredSelector) {
+                            // 具体码原样带出（MIXIN_TARGET_MEMBER_MALFORMED），不折成伞码：
+                            // 折了之后报表按码聚合时看不到「模组把选择器写坏了」这一族，而它是模组缺陷里最常见的一种。
+                            refusals.add(Refusals.refuse(new FailureClassifier.Draft(
+                                    innerCode,
+                                    mod.mod().id(),
+                                    unresolved.refusal().clause(),
+                                    detail + "；" + evidence.describe()
+                                            + "；覆盖度只作为依据印出来，不参与这一档的归因——"
+                                            + "选择器文本本身不构成 name+descriptor，与索引完整度无关"
+                                            + "（→ " + innerCode + "，Attribution.SingleModArtifact）",
+                                    new Attribution.SingleModArtifact(
+                                            mod.mod().id(),
+                                            "Mixin 声明里的成员选择器必须是 name+descriptor",
+                                            List.of(target.origin().path() + " " + target.origin().pointer(),
+                                                    target.targetClass() + "#" + target.member())))));
+                        } else if (absentClass && coverage != complete) {
+                            refusals.add(Refusals.refuse(new FailureClassifier.Draft(
+                                    CapabilityGapCodes.Code.MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT.code(),
+                                    mod.mod().id(),
+                                    unresolved.refusal().clause(),
+                                    detail + "；" + evidence.describe()
+                                            + "，判不了「本版本没有这个类」，举证责任在我们这边，先记加载器缺陷"
+                                            + "（→ MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT，"
+                                            + "Attribution.LoaderInternal）",
+                                    // reproducibleWithoutAnyMod=true：被破坏的不变量是「索引在该命名空间上的完整度」，
+                                    // 它是建源本身的属性，与任何模组的语义无关——同一套建源、不放任何模组，也复现得出
+                                    // 「我们说不了完整」这个状态。填 false 会让分类器把它降级成 ATTRIBUTION_UNPROVEN，
+                                    // 这个码就永远产不出来（那就是「判据看起来在工作、其实从没分过类」）。
+                                    new Attribution.LoaderInternal(
+                                            "mixin-preflight",
+                                            "required=true 的注入目标缺失时，必须能证明我方类表在该命名空间上完整",
+                                            true))));
+                        } else if (absentClass && coverage == complete) {
+                            refusals.add(Refusals.refuse(new FailureClassifier.Draft(
+                                    CapabilityGapCodes.Code.MIXIN_REQUIRED_TARGET_UNRESOLVED.code(),
+                                    mod.mod().id(),
+                                    unresolved.refusal().clause(),
+                                    detail + "；" + evidence.describe()
+                                            + "，该命名空间的类索引完整，本版本确实没有这个类"
+                                            + "（→ MIXIN_REQUIRED_TARGET_UNRESOLVED，Attribution.SingleModArtifact）",
+                                    new Attribution.SingleModArtifact(
+                                            mod.artifact().fileName(),
+                                            "Mixin 配置 required=true 的注入目标必须可从宿主解析",
+                                            List.of(target.origin().path() + " " + target.origin().pointer(),
+                                                    target.targetClass() + "#" + target.member())))));
+                        } else if (CapabilityGapCodes.isCapabilityGap(innerCode)) {
+                            refusals.add(Refusals.capabilityGap(
+                                    "mixin-preflight",
+                                    "required=true 的注入目标必须能被我们的解析器解析",
+                                    unresolved.refusal().clause(),
+                                    innerCode,
+                                    mod.mod().id(),
+                                    detail + "；" + evidence.describe()
+                                            + "，与本码的归因无关（其余解析码一律记我方债）"));
+                        } else if (dev.unimute.failure.AttributionTable.of(innerCode, coverage == complete)
+                                == dev.unimute.failure.AttributionTable.Debt.MOD_DEFECT) {
+                            // 码本身已定性为模组缺陷（例如描述符换算成功后签名确实不存在）：
+                            // 这一档必须原样带出具体码，不许折成 NOT_PROVEN_ABSENT——折进去会让
+                            // 「模组写错了」看起来像「我们没看清」，而归因表已经给出了答案。
+                            refusals.add(Refusals.refuse(new FailureClassifier.Draft(
+                                    innerCode,
+                                    mod.mod().id(),
+                                    unresolved.refusal().clause(),
+                                    detail + "；" + evidence.describe()
+                                            + "；具体解析码 " + innerCode
+                                            + " 的归因是模组缺陷（AttributionTable），不是视野不足",
+                                    new Attribution.SingleModArtifact(
+                                            mod.mod().id(),
+                                            "Mixin 注入目标必须能从宿主成员表解析",
+                                            List.of(target.origin().path() + " " + target.origin().pointer(),
+                                                    target.targetClass() + "#" + target.member())))));
+                        } else if (coverage == complete) {
+                            refusals.add(Refusals.refuse(new FailureClassifier.Draft(
+                                    CapabilityGapCodes.Code.MIXIN_REQUIRED_TARGET_UNRESOLVED.code(),
+                                    mod.mod().id(),
+                                    unresolved.refusal().clause(),
+                                    detail + "；" + evidence.describe()
+                                            + "，该命名空间的类索引完整，本版本确实没有这个类"
+                                            + "（→ MIXIN_REQUIRED_TARGET_UNRESOLVED，Attribution.SingleModArtifact）",
+                                    new Attribution.SingleModArtifact(
+                                            mod.artifact().fileName(),
+                                            "Mixin 配置 required=true 的注入目标必须可从宿主解析",
+                                            List.of(target.origin().path() + " " + target.origin().pointer(),
+                                                    target.targetClass() + "#" + target.member())))));
+                        } else {
+                            refusals.add(Refusals.refuse(new FailureClassifier.Draft(
+                                    CapabilityGapCodes.Code.MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT.code(),
+                                    mod.mod().id(),
+                                    unresolved.refusal().clause(),
+                                    detail + "；" + evidence.describe()
+                                            + "，判不了「本版本没有这个类」，举证责任在我们这边，先记加载器缺陷"
+                                            + "（→ MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT，"
+                                            + "Attribution.LoaderInternal）",
+                                    new Attribution.LoaderInternal(
+                                            "mixin-preflight",
+                                            "required=true 的注入目标缺失时，必须能证明我方类表在该命名空间上完整",
+                                            false))));
+                        }
                     } else {
                         optional.add(new OptionalMixinInapplicable(
                                 mixinClass.className(),
@@ -323,7 +471,8 @@ public final class MixinPreflight {
                                         target.member(),
                                         target.strategy(),
                                         mod.side(),
-                                        target.origin()));
+                                        target.origin(),
+                                        mixinClass.className()));
                     }
                 }
             }

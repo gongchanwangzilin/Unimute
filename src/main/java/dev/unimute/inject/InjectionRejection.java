@@ -14,13 +14,20 @@ import java.util.Objects;
  * @param reason      具体理由，含被拒绝的原始字面量
  */
 public record InjectionRejection(
-        InjectionRejectionCode code, String mixinClass, String declaration, String reason) {
+        InjectionRejectionCode code, String mixinClass, String declaration, String reason, String targetClass) {
+
+    /** 目标类未知时的拒绝（选择器、注入点等）：目标类一栏留空，由上层按 Mixin 的 {@code @Mixin} 补齐。 */
+    public InjectionRejection(
+            InjectionRejectionCode code, String mixinClass, String declaration, String reason) {
+        this(code, mixinClass, declaration, reason, "");
+    }
 
     public InjectionRejection {
         Objects.requireNonNull(code, "injectionRejection.code");
         mixinClass = Texts.require(mixinClass, "injectionRejection.mixinClass");
         declaration = Texts.require(declaration, "injectionRejection.declaration");
         reason = Texts.require(reason, "injectionRejection.reason");
+        targetClass = targetClass == null ? "" : targetClass;
     }
 
     /** 单行摘要，形如 {@code SELECTOR_WITHOUT_DESCRIPTOR [a.b.Mixin] onTick()V: ...}。 */

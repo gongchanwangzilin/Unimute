@@ -249,6 +249,16 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         return new JarInjectionTargetRegistry(HostClassIndex.ofClassesDirectory(classesRoot));
     }
 
+    /**
+     * 索引里的类数量（宿主 jar + 纳入的 libraries；不含按需从运行期 JVM 读的平台类）。
+     *
+     * <p>给宿主加载器打 `indexed=N` 那一行用：调用方要的是一个数，不是我的内部字段。
+     * 这个数和 {@code HostClassIndex.classCount()} 一致，且因为平台类不进索引，它始终是「宿主字节码的规模」。
+     */
+    public int size() {
+        return index.classCount();
+    }
+
     /** 这份注册表带不带投影；不带时 {@link #resolve} 的行为与投影出现之前逐字相同。 */
     public boolean hasProjection() {
         return projection.isPresent();

@@ -33,6 +33,24 @@ java.lang.NoSuchMethodError: 'com.mojang.serialization.Codec net.minecraft.class
 
 正常启动器一定会传 `--gameDir`，所以不影响实际使用；但首次手动试跑的人会撞上。正确形态是 `REFUSED / USAGE` 一行带码。已知，下一批修。
 
+### 4. `scripts/entry-jar.sh` 会**静默**少打依赖，入口 jar 不是自包含的（发行前必看）
+
+实测（`ced568c3` 上打包、当场跑）：
+
+```
+$ bash scripts/entry-jar.sh
+入口 jar 依赖清单：asm.core=9.11.1 ... bundled=com.fasterxml.jackson.core:jackson-databind:2.23.0,...
+$ unzip -l dist/unimute-boot-0.1.0.jar | grep -ci jackson
+0
+$ java -jar dist/unimute-boot-0.1.0.jar --selfCheck
+Exception in thread "main" java.lang.NoClassDefFoundError: com/fasterxml/jackson/databind/ObjectMapper
+	at dev.unimute.boot.ui.SplashMods.read(SplashMods.java:104)
+```
+
+**特性清单里写着 `bundled=…jackson…`，jar 里一个 jackson 类都没有。** 成因在解包那一行：`unzip -o -q "$jar" -d "$STAGE" 2>/dev/null || true` —— 解包失败被 `|| true` 吞掉，而写清单的那一步照旧把坐标写进去。于是「宣称打包了」与「真的打包了」之间没有任何判据。
+
+规矩（下一批修）：解包那一步**不许 `|| true`**；打包完成后要**验证**清单里每个坐标在 jar 里至少有一个类，验证不过就失败退出。当前规避：把 jackson 三个包与 asm 三个包放进 `-cp` 一起启动。
+
 ## 二、模组转换/装载侧
 
 - **45 件真实语料里 44 件转换零缺口**；剩 1 件（`touhoulittlemaid-1.5.3-forge+mc1.20.1.jar`）有 10 条缺口：1 条 `MIXIN_PLUGIN_UNSUPPORTED` + 9 条 SRG 命名空间的成员选择器。按本项目口径，缺口件记 **REFUSED（我方债）**，不算通过。

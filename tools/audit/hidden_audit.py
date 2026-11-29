@@ -2033,17 +2033,33 @@ def finding_key(f) -> str:
     return f"S{f.shape}|{f.category}|{f.file}|{f.member}"
 
 
+def tool_sha():
+    """本工具自己的内容指纹：口径里必须写死它，否则「换了工具」与「产品变差」分不开。"""
+    try:
+        import hashlib
+        with open(os.path.abspath(__file__), "rb") as fh:
+            return hashlib.sha256(fh.read()).hexdigest()[:12]
+    except OSError:
+        return "unknown"
+
+
 def build_baseline(findings, meta) -> dict:
     highs = sorted((x for x in findings if x.severity == "HIGH"),
                    key=lambda x: finding_key(x))
     return {
         "meta": {
             "tool_version": TOOL_VERSION,
+            "tool_sha": tool_sha(),
             "sha": meta["sha"],
             "branch": meta["branch"],
             "created_at": meta["scanned_at"],
             "shapes": meta["shapes"],
-            "note": "HIGH 桶基线：新增 HIGH = 回归，消失 HIGH = 修复。键不含行号。",
+            "shim_prefix_version": SHIM_PREFIX_VERSION,
+            "shim_prefixes": list(SHIM_PREFIXES),
+            "measured_high": len(highs),
+            "note": ("HIGH 桶基线：新增 HIGH = 回归，消失 HIGH = 修复。键不含行号。"
+                     "一个基线一个口径——口径（工具 sha + 形态集合 + 垫片前缀表版本）不同的两个数不许直接相减，"
+                     "只在同口径的两棵树之间比，跨口径只比「同一棵树在旧口径下的数」。"),
         },
         "entries": [
             {"key": finding_key(x), "shape": x.shape, "category": x.category,
@@ -2051,6 +2067,19 @@ def build_baseline(findings, meta) -> dict:
             for x in highs
         ],
     }
+
+
+def baseline_scope_mismatch(baseline) -> list:
+    """口径不一致就明说：工具 sha、形态集合、垫片前缀表版本，三样逐个比。"""
+    meta = baseline.get("meta") or {}
+    notes = []
+    if meta.get("tool_sha") and meta["tool_sha"] != tool_sha():
+        notes.append(f"工具 sha 不同（基线 {meta['tool_sha']} → 本次 {tool_sha()}）")
+    if meta.get("shim_prefix_version") and meta["shim_prefix_version"] != SHIM_PREFIX_VERSION:
+        notes.append(f"垫片前缀表版本不同（基线 v{meta['shim_prefix_version']} → 本次 v{SHIM_PREFIX_VERSION}）")
+    if meta.get("shapes") and set(meta["shapes"]) != set(SHAPES):
+        notes.append(f"形态集合不同（基线 {meta['shapes']} → 本次 {sorted(SHAPES)}）")
+    return notes
 
 
 def compare_baseline(findings, baseline) -> dict:
@@ -2063,6 +2092,7 @@ def compare_baseline(findings, baseline) -> dict:
     removed = [old[k] for k in sorted(set(old) - set(cur))]
     return {
         "baseline_sha": baseline.get("meta", {}).get("sha", "?"),
+        "scope_notes": baseline_scope_mismatch(baseline),
         "baseline_total": len(old),
         "current_total": len(cur),
         "regressions": [
@@ -2080,7 +2110,12 @@ def compare_baseline(findings, baseline) -> dict:
 
 def render_baseline_section(diff: dict) -> list:
     out = ["## 7. 与基线的差（HIGH 桶闸门）", ""]
-    out.append(f"- 基线来自 `{diff['baseline_sha'][:8]}`，共 {diff['baseline_total']} 条 HIGH；"
+    # 口径不一致时，diff 本身没有意义：先说清楚，再列数。
+    for note in diff.get("scope_notes") or []:
+        out.append(f"- **口径不同：{note}** —— 这一节的差不能直接当回归/修复读，"
+                   "只能拿「同一棵树在旧口径下的数」来比。")
+    out.append(f"- 基线来自 `{diff['baseline_sha'][:8]}`（工具 sha 与口径写在基线文件的 meta 里），"
+               f"共 {diff['baseline_total']} 条 HIGH；"
                f"本次 {diff['current_total']} 条。口径：垫片前缀表 **v{SHIM_PREFIX_VERSION}**"
                f"（{len(SHIM_PREFIXES)} 条前缀）——换了前缀表，HIGH 数会整体平移，"
                "比数之前先比这个版本号。")
@@ -2185,7 +2220,8 @@ def render_markdown(report) -> str:
     f = report["findings"]
     out = []
     out.append("# 隐藏错误审计报告")
-    out.append(f"- 扫描器：`tools/audit/hidden_audit.py` v{meta['tool_version']}")
+    out.append(f"- 扫描器：`tools/audit/hidden_audit.py` v{meta['tool_version']}"
+               f"（工具 sha `{tool_sha()}`，垫片前缀表 v{meta.get('shim_prefix_version', 0)}）")
     out.append(f"- 扫描对象：`{meta['root']}` @ `{meta['sha'][:8]}`（分支 `{meta['branch']}`）")
     out.append(f"- 扫描时间：{meta['scanned_at']}")
     out.append(f"- 规模：`src/main/java` {meta['files_main']} 个文件、`src/test/java` "
@@ -2201,6 +2237,10 @@ def render_markdown(report) -> str:
                f"（{len(prefix_bits)} 条）：" + "、".join(prefix_bits)
                + "；该前缀下的 public 成员只由模组字节码消费，列「垫片 API」一节，不进 HIGH。"
                "空豁免的前缀不计入豁免面，只是预留——不许拿它当挡箭牌")
+    out.append("- **零引用类结论的固定盲区**：按**字符串类名**反射/`ServiceLoader` 装载的类，"
+               "扫描器看不到（实例：`host/builtin/TitleScreenHook` 由 `InjectionWiring` 里的字符串装载，"
+               "报 `class-unused` 是假缺陷）。这一条固定写在这里，不再每次口头解释——"
+               "看到「整类 0 引用」时先搜一遍字符串类名，再当真缺陷。")
     out.append("")
 
     def bucket(sev):
@@ -2366,6 +2406,8 @@ def main(argv=None) -> int:
     ap.add_argument("--json-only", action="store_true")
     ap.add_argument("--print-md", action="store_true")
     ap.add_argument("--write-baseline", default=None, help="把本次 HIGH 桶写成基线文件")
+    ap.add_argument("--tree-sha", default=None,
+                    help="扫描对象不是 git 工作树（例如 git archive 导出的目录）时，用它写明被测树的 sha")
     ap.add_argument("--baseline", default=None, help="与基线比对：新增 HIGH 视为回归")
     args = ap.parse_args(argv)
 
@@ -2427,6 +2469,8 @@ def main(argv=None) -> int:
     locate_failures = verify_locations(units, findings)
     shim_api = shim_api_counts(findings, units)
     sha, branch = git_info(root)
+    if sha == "unknown" and args.tree_sha:
+        sha = args.tree_sha
     report = {
         "meta": {
             "tool_version": TOOL_VERSION,
@@ -2474,6 +2518,11 @@ def main(argv=None) -> int:
     if args.baseline:
         with open(win_path(args.baseline), encoding="utf-8") as fh:
             diff = compare_baseline(findings, json.load(fh))
+        base_sha = diff.get("baseline_sha") or ""
+        if base_sha and base_sha != sha and not base_sha.startswith("?"):
+            diff["scope_notes"] = list(diff.get("scope_notes") or []) + [
+                f"基线记在另一棵树上（{base_sha[:8]} → 本次 {sha[:8]}）：差数只作参考，"
+                "树不同时先看产品改了什么"]
         report["baseline_diff"] = diff
 
     md = render_markdown(report)
@@ -2508,6 +2557,8 @@ def main(argv=None) -> int:
             print()
             print(f"baseline: {diff['baseline_total']} → {diff['current_total']} 条 HIGH；"
                   f"新增 {len(diff['regressions'])} / 消失 {len(diff['fixed'])}")
+            for note in diff.get("scope_notes") or []:
+                print(f"  SCOPE     {note}（跨口径只比同一棵树在旧口径下的数）")
             for x in diff["regressions"]:
                 print(f"  REGRESSION {x['file']}:{x['line']} {x['member']} [{x['category']}]")
             for x in diff["fixed"]:

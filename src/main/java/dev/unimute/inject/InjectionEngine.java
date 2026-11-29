@@ -914,9 +914,13 @@ public final class InjectionEngine {
             }
         }
         if (!shortfall.isEmpty()) {
+            List<LedgerEntry> withdrawn = new ArrayList<>(ledger.size() + shortfall.size());
+            for (LedgerEntry entry : ledger) {
+                withdrawn.add(entry.status() == Status.APPLIED ? withdrawnEntry(entry) : entry);
+            }
             for (InjectionPlan plan : shortfall) {
                 int landed = appliedSites.get(plan);
-                ledger.add(new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
+                withdrawn.add(new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
                         plan.kind().name(), plan.targetClass(), plan.targetSelector(),
                         plan.at().map(InjectionPoint::describe).orElse(""),
                         plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
@@ -926,9 +930,26 @@ public final class InjectionEngine {
                                 + " 处匹配，实际落到 " + landed
                                 + " 处；不足不许部分落地，本类这次一条都没有写入"));
             }
+            ledger.clear();
+            ledger.addAll(withdrawn);
             return new ClassTransform(null, ledger);
         }
         return new ClassTransform(current, ledger);
+    }
+
+    /**
+     * 整类回退时把已经写过的 {@code APPLIED} 行撤回：字节被丢弃，台账不许还留着「已落地」。
+     *
+     * <p>留着那行的后果比丢字节更糟——报表会显示这条路走通了，而下一次读它的人（验收、误杀判定、
+     * 启动摘要）会拿这条记录当证据。
+     */
+    private static LedgerEntry withdrawnEntry(LedgerEntry applied) {
+        return new LedgerEntry(applied.mixinClass(), applied.annotation(), applied.kind(),
+                applied.targetClass(), applied.targetMember(), applied.at(), applied.slice(),
+                Status.REFUSED, "INJECTION_REQUIRE_COUNT_UNMET", applied.site(),
+                "这条已匹配 " + applied.site() + " 并写出候选字节，但同一个类里另一条注入的计数要求没满足，"
+                        + "本类整类回退，因此这一条也没有写入；回退理由见同一目标类下那条计数不足的行",
+                applied.owner());
     }
 
     /** 这条计划实际要求匹配几处：注解上的 {@code require} 优先，没写就用配置里的 {@code defaultRequire}。 */

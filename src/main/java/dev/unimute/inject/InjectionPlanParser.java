@@ -111,6 +111,17 @@ public final class InjectionPlanParser {
      * @param inventory  宿主方法清单，用于核对目标成员是否存在
      */
     public InjectionPlanResult parse(byte[] classBytes, TargetMethodInventory inventory) {
+        return parse(classBytes, inventory, TargetNameTranslation.IDENTITY);
+    }
+
+    /**
+     * 带目标名翻译的解析：{@code @Mixin} 写的目标名先过翻译器，再进成员核对。
+     *
+     * <p>翻译的四类结局在这里分叉：翻了就用翻出来的键；制品自有类按原名找；「本版本没有」与
+     * 「我方没索引」各记一条拒绝码，绝不并成一个 —— 前者的修复动作是改模组，后者是修我们的索引。
+     */
+    public InjectionPlanResult parse(
+            byte[] classBytes, TargetMethodInventory inventory, TargetNameTranslation translation) {
         Objects.requireNonNull(classBytes, "classBytes");
         Objects.requireNonNull(inventory, "inventory");
         MixinScanner.Scan scan;
@@ -146,14 +157,44 @@ public final class InjectionPlanParser {
             }
         }
 
+        List<String> resolvedTargets = new ArrayList<>();
+        for (String requested : scan.targetClasses()) {
+            TargetNameTranslation.Outcome outcome = translation.translate(requested);
+            if (outcome instanceof TargetNameTranslation.Outcome.Translated translated) {
+                resolvedTargets.add(translated.internalName());
+            } else if (outcome instanceof TargetNameTranslation.Outcome.ModOwnClass own) {
+                resolvedTargets.add(own.internalName());
+            } else if (outcome instanceof TargetNameTranslation.Outcome.NotInVersion missing) {
+                rejections.add(new InjectionRejection(
+                        InjectionRejectionCode.TARGET_CLASS_NOT_IN_VERSION,
+                        scan.className(),
+                        requested.replace('/', '.'),
+                        "目标类 " + requested + " 在本版本里不存在：" + missing.evidence()
+                                + "；这是模组指定了本版本没有的类"));
+            } else if (outcome instanceof TargetNameTranslation.Outcome.NotIndexed uncovered) {
+                rejections.add(new InjectionRejection(
+                        InjectionRejectionCode.TARGET_CLASS_NOT_INDEXED,
+                        scan.className(),
+                        requested.replace('/', '.'),
+                        "目标类 " + requested + " 的命名空间我方索引没覆盖，无法判断它是否存在："
+                                + uncovered.evidence() + "；这是我们没看清，不是模组的问题"));
+            } else {
+                rejections.add(new InjectionRejection(
+                        InjectionRejectionCode.TARGET_CLASS_ABSENT,
+                        scan.className(),
+                        requested.replace('/', '.'),
+                        "目标类名翻译给了一个本层不认识的结局 " + outcome + "，按「不确定就拒绝」处理"));
+            }
+        }
+
         List<InjectionPlan> plans = new ArrayList<>();
-        if (scan.hasMixin() && !scan.targetClasses().isEmpty()) {
+        if (scan.hasMixin() && !resolvedTargets.isEmpty()) {
             for (MixinScanner.Handler handler : scan.handlers()) {
                 ParseContext context = new ParseContext(
                         scan.className(),
                         handler.name(),
                         handler.descriptor(),
-                        scan.targetClasses(),
+                        resolvedTargets,
                         inventory);
                 for (MixinScanner.Annotated annotation : handler.annotations()) {
                     if (!isInjectionDeclaration(annotation.descriptor())

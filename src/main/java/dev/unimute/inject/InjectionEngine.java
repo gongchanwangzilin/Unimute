@@ -312,11 +312,23 @@ public final class InjectionEngine {
      * {@code ColorHelper}），这些类的字节码只能从制品 jar 里取。两部分合起来做成员索引，这类注入才落得下去；
      * 分成两个 map 是为了让台账写出 {@code owner=HOST|MOD}，装配方据此决定用哪个类加载器定义改写后的字节。
      */
-    public record Targets(Map<String, byte[]> hostClasses, Map<String, byte[]> modClasses, ClassLoader hostLoader) {
+    public record Targets(Map<String, byte[]> hostClasses, Map<String, byte[]> modClasses, ClassLoader hostLoader,
+            TargetNameTranslation translation) {
 
         public Targets {
             Objects.requireNonNull(hostClasses, "targets.hostClasses");
             Objects.requireNonNull(modClasses, "targets.modClasses");
+            Objects.requireNonNull(translation, "targets.translation");
+        }
+
+        /** 不接翻译入口的构造：目标名原样使用，行为与没有这个入口时逐字相同。 */
+        public Targets(Map<String, byte[]> hostClasses, Map<String, byte[]> modClasses, ClassLoader hostLoader) {
+            this(hostClasses, modClasses, hostLoader, TargetNameTranslation.IDENTITY);
+        }
+
+        /** 换掉目标名翻译器，两张字节表与 loader 照旧。 */
+        public Targets withTranslation(TargetNameTranslation translator) {
+            return new Targets(hostClasses, modClasses, hostLoader, translator);
         }
 
         /**
@@ -327,7 +339,7 @@ public final class InjectionEngine {
          * "我们自己的类路径恰好有同名类"时静默成功，在真实客户端里再失败。
          */
         public Targets(Map<String, byte[]> hostClasses, Map<String, byte[]> modClasses) {
-            this(hostClasses, modClasses, null);
+            this(hostClasses, modClasses, null, TargetNameTranslation.IDENTITY);
         }
 
         public static Targets ofHosts(Map<String, byte[]> hostClasses) {
@@ -341,7 +353,7 @@ public final class InjectionEngine {
 
         /** 只换 loader，两张字节表照旧。 */
         public Targets withHostLoader(ClassLoader loader) {
-            return new Targets(hostClasses, modClasses, loader);
+            return new Targets(hostClasses, modClasses, loader, translation);
         }
 
         /** 宿主 loader；空表示调用方没给，下游必须显式拒绝而不是拿系统 loader 顶替。 */
@@ -403,7 +415,7 @@ public final class InjectionEngine {
         Map<String, List<PlannedArg>> argPlansByClass = new TreeMap<>();
 
         for (MixinSource mixin : mixins) {
-            parseMixin(mixin, inventory, ledger, injectPlansByClass, argPlansByClass);
+            parseMixin(mixin, inventory, targets.translation(), ledger, injectPlansByClass, argPlansByClass);
         }
         relocate(injectPlansByClass, hosts, members, ledger);
 
@@ -467,6 +479,7 @@ public final class InjectionEngine {
     private void parseMixin(
             MixinSource mixin,
             TargetMethodInventory inventory,
+            TargetNameTranslation translation,
             List<LedgerEntry> ledger,
             Map<String, List<InjectionPlan>> injectPlansByClass,
             Map<String, List<PlannedArg>> argPlansByClass) {
@@ -489,7 +502,7 @@ public final class InjectionEngine {
             }
         }
 
-        InjectionPlanResult parsed = injectParser.parse(bytes, inventory);
+        InjectionPlanResult parsed = injectParser.parse(bytes, inventory, translation);
         if (parsed instanceof InjectionPlanResult.Rejected rejected) {
             for (InjectionRejection rejection : rejected.rejections()) {
                 ledger.add(parseRefusal(mixinClass, rejection.targetClass(), rejection.declaration(),

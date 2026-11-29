@@ -776,5 +776,15 @@
     "parentCommit" : "25e52d4daf2fccd4de96c34ae38ea16827c4a72f",
     "changed" : [ "src/test/java/dev/unimute/check/SealedQualifiedLabelTest.java" ],
     "reason" : "契约冻结重算：新增 SC007 限定标签用例，新增 1 变更 0 移除 0——src/test/java/dev/unimute/check/SealedQualifiedLabelTest.java，涉及 CLS-003"
+  }, {
+    "seq" : 78,
+    "version" : "1.2.105",
+    "manifestSha256" : "e493d1ec6d6f639b371bc0078556097b89e5058bf409c9947ee9f5b2a77f893d",
+    "anchorSha256" : "136ee8065bb09f71b92c86642c596a1f3a284dec4ba30aac1704e028b26c61df",
+    "previousEntrySha256" : "ee99f527b824bba3ed59f8e71837b42b4262b32aba23a60a1a3d3be09d2853c7",
+    "commit" : "f0970ce4446a6dcd96e4fe2436ef7500f44bd161",
+    "parentCommit" : "40e6b3693fd03dbb0514c2844a371a1ea549fb05",
+    "changed" : [ "src/test/java/dev/unimute/host/HostShimSourceTest.java", "src/test/java/dev/unimute/host/RegistrySiteScannerTest.java" ],
+    "reason" : "契约冻结重算：合入 L5 1b71ab7c（垫片字节源 + 注册点扫描）后新增 2 变更 0 移除 0——src/test/java/dev/unimute/host/HostShimSourceTest.java, src/test/java/dev/unimute/host/RegistrySiteScannerTest.java，涉及 CLS-005"
   } ]
 }

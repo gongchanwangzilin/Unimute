@@ -33,6 +33,10 @@ public final class FabricConverter {
     public static final String METADATA_SPEC = "fabric.mod.json (schemaVersion=1)";
 
     private static final String MOD_JSON_ENTRY = "fabric.mod.json";
+
+    /** {@code provides} 里的 id 与 modId 同一套规则：小写字母、数字、下划线、连字符，2–64 位。 */
+    private static final java.util.regex.Pattern PROVIDED_ID =
+            java.util.regex.Pattern.compile("^[a-z0-9_-]{2,64}$");
     private static final String MIXIN_SPEC = "Mixin 配置规范 (v1 支持子集)";
 
     /** 入口点键 → 我们在 IR 中定义的插槽契约。 */
@@ -231,6 +235,7 @@ public final class FabricConverter {
         private final List<UmIr.Dependency> dependencies = new ArrayList<>();
         private final List<UmIr.UnmappedDeclaration> unmapped = new ArrayList<>();
         private final List<UmIr.AccessWidener> accessWideners = new ArrayList<>();
+        private final List<UmIr.Provided> provides = new ArrayList<>();
         private UmIr.Side side = UmIr.Side.BOTH;
 
         Session(SourceJar jar) throws IOException {
@@ -261,6 +266,10 @@ public final class FabricConverter {
             // 内层 jar 自己的 fabric.mod.json / mixin / 入口点一条都没进转换——所以这里既不拒绝也不静默：
             // 逐个内层容器记一条 NESTED_JAR_UNSUPPORTED 缺口，制品能不能过由台账说话。
             known.add("jars");
+            // provides 是**生效字段**，不是未映射键：fabric-api 就是靠 provides["fabric"] 给整个生态供货的。
+            // 把它记成缺口会把我们自己的债记到模组头上（假缺口），而且下游永远看不到供货关系。
+            known.add("provides");
+            convertProvides();
             recordNestedJars();
             // accessWidener 是生效声明：读到就解析并填 Identity.accessWideners，不是未映射键。
             known.add("accessWidener");
@@ -291,6 +300,61 @@ public final class FabricConverter {
                 return new Outcome.Refused(refusal, Optional.of(audit));
             }
             return new Outcome.Converted(assemble(List.of()), split.gaps());
+        }
+
+        /**
+         * {@code fabric.mod.json} 的 {@code provides}：别名供货声明。
+         *
+         * <p>三条判据（主 2026-11-29）：① 它是生效字段，不许记成缺口；② 非法 id 不许静默丢掉，
+         * 按模组元数据畸形拒绝并给出原始字符串；③ 声明自己的 id 属于自依赖，按环依赖口径拒绝，
+         * 不在转换层私自吞掉。
+         */
+        private void convertProvides() {
+            com.fasterxml.jackson.databind.JsonNode declared = root.get("provides");
+            List<com.fasterxml.jackson.databind.JsonNode> items = new ArrayList<>();
+            java.util.Optional.ofNullable(declared)
+                    .filter(node -> !node.isNull())
+                    .filter(com.fasterxml.jackson.databind.JsonNode::isArray)
+                    .ifPresent(node -> node.forEach(items::add));
+            java.util.Optional.ofNullable(declared)
+                    .filter(node -> !node.isNull())
+                    .filter(node -> !node.isArray())
+                    .ifPresent(node -> {
+                refuseModDefect(
+                        "fabric.mod.json 的 provides 必须是字符串数组，实际是 " + node.getNodeType(),
+                        List.of(MOD_JSON_ENTRY + "#/provides"),
+                        "MOD_METADATA_INVALID");
+                    });
+            String ownId = textual("id").orElse("");
+            List<String> seen = new ArrayList<>();
+            for (com.fasterxml.jackson.databind.JsonNode item : items) {
+                if (!item.isTextual()) {
+                    refuseModDefect(
+                            "fabric.mod.json 的 provides 里有一项不是字符串（" + item.getNodeType() + "）",
+                            List.of(MOD_JSON_ENTRY + "#/provides"),
+                            "MOD_METADATA_INVALID");
+                }
+                String id = item.asText();
+                if (!PROVIDED_ID.matcher(id).matches()) {
+                    refuseModDefect(
+                            "fabric.mod.json 的 provides 声明了非法 modId \"" + id + "\"："
+                                    + "Fabric 的 modId 只允许小写字母、数字、下划线与连字符，长度 2–64",
+                            List.of(MOD_JSON_ENTRY + "#/provides"),
+                            "MOD_METADATA_INVALID");
+                }
+                if (id.equals(ownId)) {
+                    refuseModDefect(
+                            "fabric.mod.json 的 provides 声明了自己的 id \"" + id
+                                    + "\"：自供货等于自依赖，按 DEPENDENCY_CYCLE 的口径拒绝，不静默丢弃",
+                            List.of(MOD_JSON_ENTRY + "#/provides"),
+                            "MOD_METADATA_INVALID");
+                }
+                if (seen.contains(id)) {
+                    continue;
+                }
+                seen.add(id);
+                provides.add(new UmIr.Provided(id, new UmIr.Origin(SOURCE_LOADER, MOD_JSON_ENTRY, "#/provides/" + id)));
+            }
         }
 
         /** 目标版本闸门：对不上立刻拒绝，判不了记一条缺口（缺口是债，不是通过）。 */
@@ -1133,6 +1197,7 @@ public final class FabricConverter {
                             textual("id").orElseThrow(),
                             textual("version").orElseThrow(),
                             textual("name").orElse(null),
+                            List.copyOf(provides),
                             List.copyOf(accessWideners),
                             List.of()),
                     List.copyOf(sortedEntrypoints),

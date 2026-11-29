@@ -2,6 +2,7 @@ package dev.unimute.convert;
 
 import dev.unimute.failure.CapabilityGap;
 import dev.unimute.failure.CapabilityGapCodes;
+import dev.unimute.failure.LoadReport;
 import dev.unimute.ir.UmIr;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -148,7 +149,7 @@ public final class GapLedger {
      */
     private static boolean isUnmappedMetadataKey(String declaration) {
         return declaration.equals("custom")
-                || declaration.equals("provides")
+
                 || declaration.startsWith("entrypoints.")
                 || declaration.startsWith("mixinConfig.injectors")
                 || declaration.startsWith("mixinConfig.overwrites")
@@ -170,6 +171,36 @@ public final class GapLedger {
         KNOWN,
         /** 有 Mixin plugin：运行时注入集合可能与静态计划不同。 */
         UNKNOWN
+    }
+
+    /**
+     * 把缺口台账装配成 {@link LoadReport} 的明细：<b>一条缺口一行，不聚合</b>。
+     *
+     * <p>玩家要看到的是「少了哪个功能」，不是「有 7 条缺口」。所以每条缺口单独一个
+     * {@link LoadReport.Detail}：subject 是可读的声明与位置，code 是已登记的缺口码，
+     * detail 写清「这条为什么没承载」。码为空在按码聚合时会落进「其它」等于消失，因此这里
+     * 交给 {@link CapabilityGap} 的构造前置条件（未登记码根本进不了台账）。
+     *
+     * <p>「部分承载」这一态目前拿不到：{@link CapabilityGap} 没有承载比例字段，台账里的每一条都是
+     * 未被承载的声明。要区分「部分承载」得先给 `failure/**` 的 CapabilityGap 加字段（归主），
+     * 在那之前不许用 {@code UNKNOWN} 假装区分——{@code UNKNOWN} 的含义是「我们没算」。
+     */
+    public static List<LoadReport.Detail> reportDetails(List<CapabilityGap> gaps) {
+        List<LoadReport.Detail> details = new ArrayList<>();
+        for (CapabilityGap gap : gaps) {
+            details.add(new LoadReport.Detail(
+                    LoadReport.Kind.GAP,
+                    subjectOf(gap),
+                    LoadReport.StepStatus.GAP,
+                    gap.code(),
+                    gap.reason() + "（声明: " + gap.declaration() + " @ " + gap.location() + "）"));
+        }
+        return List.copyOf(details);
+    }
+
+    /** 明细的 subject：声明 + 位置，让玩家与报表都能定位到具体那一行。 */
+    private static String subjectOf(CapabilityGap gap) {
+        return gap.declaration() + " @ " + gap.location();
     }
 
     /** 按缺口台账判定注入能力：出现 plugin 缺口即 UNKNOWN，其余一律 KNOWN。 */

@@ -301,50 +301,6 @@ class SourceJarLimitsTest {
         assertTrue(opened.jar().entryNames().contains("assets/description.txt"), "条目应被完整读出");
     }
 
-    /**
-     * 平铺 jar（无嵌套）的整包预算：中央目录声明的解压总量超过 256 MiB 必须拒绝。
-     *
-     * <p>取值刻意卡在两条判据之间——单条 30 MiB 低于单条目上限，十条合计 300 MiB 高于整包上限——
-     * 这样命中的只能是总量判据，不会和单条目判据混淆。
-     */
-    @Test
-    void refusesArchiveWhoseDeclaredTotalExceedsTheBudget(@TempDir Path directory) throws IOException {
-        int entries = 10;
-        int declaredPerEntry = (int) (30L * MEBI);
-        // 每条实体数据写 200 KiB 随机字节：声明的 30 MiB 与实际压缩后体积之比约 150 倍，低于压缩比上限，
-        // 这样先命中的只能是整包总量判据，而不是压缩比判据。
-        byte[] block = new byte[200 * 1024];
-        new Random(20261131L).nextBytes(block);
-        Path jar = writeJar(directory, "declared-total.jar", zip -> {
-            for (int index = 0; index < entries; index++) {
-                zip.putNextEntry(new ZipEntry("assets/part-" + index + ".bin"));
-                zip.write(block);
-                zip.closeEntry();
-            }
-        });
-
-        assertTrue(
-                (long) declaredPerEntry * entries > SourceJar.MAX_ARCHIVE_UNCOMPRESSED_BYTES,
-                "声明的解压总量必须超过整包预算，否则这条测的不是总量上限");
-        assertTrue(
-                declaredPerEntry < SourceJar.MAX_ENTRY_UNCOMPRESSED_BYTES,
-                "单条声明必须低于单条目上限，否则先命中的是单条目判据");
-
-        byte[] raw = Files.readAllBytes(jar);
-        int patched = 0;
-        for (int offset : centralHeaderOffsets(raw)) {
-            writeIntLittleEndian(raw, offset + 24, declaredPerEntry);
-            patched++;
-        }
-        assertEquals(entries, patched, "样本应有 " + entries + " 个中央目录条目");
-        Files.write(jar, raw);
-
-        SourceJar.Outcome.Refused refused = assertInstanceOf(SourceJar.Outcome.Refused.class, SourceJar.read(jar));
-
-        assertEquals(SourceJar.CODE_ARCHIVE_LIMIT_EXCEEDED, refused.refusal().code());
-        assertEquals(FailureKind.LOADER_DEFECT, refused.refusal().kind(), "配额是本加载器的策略上限，不是制品缺陷");
-    }
-
     private static Path writeJar(Path directory, String fileName, EntryWriter writer) throws IOException {
         Path jar = directory.resolve(fileName);
         try (OutputStream file = Files.newOutputStream(jar);

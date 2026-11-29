@@ -42,7 +42,8 @@ final class InjectParser extends SelectorParser {
         if (!"locals".equals(name)) {
             return Optional.empty();
         }
-        return Optional.of(refuse(context, InjectionRejectionCode.INJECT_LOCALS_UNSUPPORTED,
+        return Optional.of(new InjectionRejection(InjectionRejectionCode.INJECT_LOCALS_UNSUPPORTED,
+                context.mixinClass(), context.handlerMember(),
                 "元素 locals 指名要捕获哪些局部变量，而我们的捕获面尚未实现（当前只认目标形参）；"
                         + "接受它会让 CAPTURE_FAILHARD/SOFT 被静默降级成 NO_CAPTURE——"
                         + "玩家少功能、日志干净，比带码拒绝更糟。与捕获实现同一批放开，不许分两批"));

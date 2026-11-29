@@ -48,7 +48,7 @@ final class OverwriteParser implements InjectionAnnotationParser {
             plans.add(new InjectionPlan(
                     targetClass,
                     context.handlerName(),
-                    Optional.of(context.handlerDescriptor()),
+                    context.handlerDescriptor(),
                     kind(),
                     context.handlerMember(),
                     Optional.empty(),

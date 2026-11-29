@@ -100,7 +100,7 @@ final class AccessorParser implements InjectionAnnotationParser {
             plans.add(new InjectionPlan(
                     targetClass,
                     field.get(),
-                    Optional.of(fieldDescriptor.get()),
+                    fieldDescriptor.get(),
                     kind(),
                     context.handlerMember(),
                     Optional.empty(),

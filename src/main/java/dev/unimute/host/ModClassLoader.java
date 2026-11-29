@@ -298,7 +298,21 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
     @Override
     protected Class<?> findClass(String name) throws ClassNotFoundException {
         String internal = name.replace('.', '/');
-        byte[] original = classes.bytesOf(internal);
+        byte[] original;
+        try {
+            original = classes.bytesOf(internal);
+        } catch (RuntimeException inconsistent) {
+            // 「整集里有它、却读不出字节」是我们两份视图不一致（LOADER_DEFECT），不是模组缺陷。
+            // 它必须是一条带码的失败，而不是一条裸异常：裸异常会一路冒到进程边界，
+            // 被记成「主类抛出」然后把整场启动杀掉——一个模组的类读不出来不该有这种结局。
+            throw new HostFailureException(HostFailure.refuseLoaderGap(
+                    COMPONENT,
+                    HostFailure.MOD_CLASS_BYTES_UNREADABLE,
+                    CLAUSE,
+                    modId,
+                    "模组 " + modId + " 的类 " + name + " 在类集合里有名字，但顺着登记它的容器读不出字节："
+                            + inconsistent.getMessage()));
+        }
         if (original == null) {
             throw new ClassNotFoundException("模组 " + modId + " 的类集合里没有 " + name);
         }

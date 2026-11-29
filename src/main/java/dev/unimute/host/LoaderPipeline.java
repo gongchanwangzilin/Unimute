@@ -382,6 +382,8 @@ public final class LoaderPipeline {
         List<UmIr.Mod> mods = new ArrayList<>();
         Map<String, GapLedger.Reconciliation> reconciliations = new java.util.LinkedHashMap<>();
         Map<String, Map<String, LoadClassSet.Entry>> containers = new java.util.LinkedHashMap<>();
+        // 每个容器的字节读取口，与 containers 同步合并：条目与读取口是同一个身份的两面。
+        Map<String, java.util.function.Function<String, byte[]>> readers = new java.util.LinkedHashMap<>();
         List<String> uncovered = new ArrayList<>();
         List<LoadRefusal> refusals = new ArrayList<>();
         List<String> debtLines = new ArrayList<>();
@@ -399,6 +401,9 @@ public final class LoaderPipeline {
                 mods.addAll(converted.mods());
                 reconciliations.putAll(converted.reconciliations());
                 containers.putAll(converted.classSet().byContainer());
+                // 读取口与条目一起搬：合并后只留条目就成了「有名字、没读取口」的残废集合，
+                // 那一条在我们读某个模组的第一个类时才炸，而且炸在启动路径上。
+                readers.putAll(converted.classSet().readers());
                 converted.classSet().uncoveredReason().ifPresent(uncovered::add);
                 List<String> modIds = new ArrayList<>();
                 List<String> debts = new ArrayList<>();
@@ -423,7 +428,7 @@ public final class LoaderPipeline {
         // 转换结果本身不完整，而一个我们不认识的声明键不等于制品不可加载——硬拒的后果是 trace 的 inputs 为空、
         // 比不了分歧，而 trace 是我们判断误杀的唯一工具。缺口逐条进启动摘要，--strict 下由入口中止。
         return new Stage.Converted(List.copyOf(mods), Map.copyOf(reconciliations),
-                LoadClassSet.of(containers, uncovered.isEmpty()
+                LoadClassSet.of(containers, Map.copyOf(readers), uncovered.isEmpty()
                         ? java.util.Optional.empty()
                         : java.util.Optional.of(uncovered.get(0))));
     }

@@ -187,6 +187,18 @@ public final class LoadClassSet {
         return byContainer;
     }
 
+    /**
+     * 每个容器的字节读取口：装配层跨制品合并时**必须与 {@link #byContainer()} 一起搬**。
+     *
+     * <p>只搬条目、不搬读取口，合并后的集合就成了「知道有这么个类、却读不出字节」的残废——
+     * 真实事故：整批装载时外层 jar 的类一路抛 {@code IllegalStateException}
+     * （{@code 类集合里有 me/shedanbar.clothconfig/… 却没有它的容器读取口}），
+     * 一个模组的类读不出来把整场启动杀了。容器是条目身份的一部分，读取口也是。
+     */
+    Map<String, java.util.function.Function<String, byte[]>> readers() {
+        return readers;
+    }
+
     /** 类总数（去重后）。 */
     public int size() {
         return entries.size();

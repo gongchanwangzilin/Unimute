@@ -145,14 +145,18 @@ public final class PendingEntrypoints {
                 executed.add(invoker.invoke(item.loader(), item.modId(), item.entrypoint()).describe());
                 executedIndexes.add(index);
             } catch (ModClassLoader.HostFailureException failure) {
-                LoadRefusal refusal = refuseFailure(failure.failure());
-                failures.add(refusal);
-                stopped.add(item.modId());
-                // 当场把失败打出来：只在退出时由 requireEntrypointsRan 报的话，游戏跑到一半就看不到原因，
-                // 而「ran=0 且没有任何一行解释」与「模组根本没有入口点」在日志里长得一模一样。
-                ledger.accept("entrypoints failed mod=" + item.modId() + " slot=" + item.entrypoint().slot()
-                        + " code=" + refusal.code() + " subject=" + refusal.subject()
-                        + " detail=" + refusal.detail());
+                recordFailure(item, stopped, refuseFailure(failure.failure()));
+            } catch (RuntimeException | LinkageError unclassified) {
+                // 模组级失败的边界就在这一层：任何从这个模组的装载/入口点里逃出来的异常都只停它自己，
+                // 其余模组继续跑。整场启动只有「宿主自己（加载器、主类）失败」才允许中止——
+                // 此前一条类读取的裸 IllegalStateException 就是从这里穿出去，把启动记成了 GAME_MAIN_THREW。
+                recordFailure(item, stopped, refuseFailure(HostFailure.refuseLoaderGap(
+                        EntrypointInvoker.COMPONENT,
+                        HostFailure.ENTRYPOINT_UNEXPECTED_FAILURE,
+                        "CLS-022",
+                        item.modId(),
+                        "模组 " + item.modId() + " 的入口点 " + item.entrypoint().slot() + " 执行时逃出一条未分类异常："
+                                + unclassified)));
             }
         }
         // 这一行的格式被既有用例逐字断言，不许改；deferred 的条数由上面那行 `entrypoints deferred pending=N` 给出，
@@ -269,5 +273,19 @@ public final class PendingEntrypoints {
     /** 一条执行期失败折算成拒绝记录；catch 块里的合法出路（静态检查认可的 refuse* 汇）。 */
     private static LoadRefusal refuseFailure(HostFailure failure) {
         return failure.asRefusal();
+    }
+
+    /**
+     * 落一条模组级失败：记拒绝记录、停掉这个模组后续入口点、并当场打出一行带码的台账。
+     *
+     * <p>为什么当场打：只在退出时由 {@code requireEntrypointsRan} 报的话，游戏跑到一半就看不到原因，
+     * 而「{@code ran=0} 且没有任何一行解释」与「模组根本没有入口点」在日志里长得一模一样。
+     */
+    private void recordFailure(Deferred item, Set<String> stopped, LoadRefusal refusal) {
+        failures.add(refusal);
+        stopped.add(item.modId());
+        ledger.accept("entrypoints failed mod=" + item.modId() + " slot=" + item.entrypoint().slot()
+                + " code=" + refusal.code() + " subject=" + refusal.subject()
+                + " detail=" + refusal.detail());
     }
 }

@@ -381,10 +381,15 @@ public final class HostRunner implements AutoCloseable {
             throws IOException {
         Map<String, ModClassLoader> opened = new LinkedHashMap<>();
         for (UmIr.Mod mod : mods) {
-            Path jar = jarsByFileName.get(mod.artifact().fileName());
-            if (jar == null) {
-                throw new IllegalStateException("UMIR 声明的制品没有对应的 jar 路径: " + mod.artifact().fileName());
+            Optional<Path> resolved = ArtifactSources.outerPath(jarsByFileName, mod.artifact().fileName());
+            if (resolved.isEmpty()) {
+                // 同样不许抛：没有路径是我们的债，记一行、跳过这件的加载器，
+                // 它的入口点会以带码失败出现在台账里，而不是把整次启动拒掉。
+                System.out.println(InjectionWiring.ARTIFACT_UNRESOLVED + " mod=" + mod.mod().id()
+                        + " artifact=" + mod.artifact().fileName() + "：本次不建加载器");
+                continue;
             }
+            Path jar = resolved.get();
             ModClassLoader loader = classes == null
                     ? ModClassLoader.open(mod.mod().id(), jar, parent)
                     : ModClassLoader.open(mod.mod().id(), jar, parent, classes);
@@ -804,12 +809,15 @@ public final class HostRunner implements AutoCloseable {
             throws IOException {
         Map<String, ModDeclarations> declarations = new LinkedHashMap<>();
         for (UmIr.Mod mod : mods) {
-            Path jar = jarsByFileName.get(mod.artifact().fileName());
-            if (jar == null) {
-                throw new IllegalStateException(
-                        "UMIR 声明的制品没有对应 jar，无法扫描注册点: " + mod.artifact().fileName());
-            }
-            Map<String, byte[]> classBytes = HostClassLoader.readClasses(jar);
+            // 一件制品可能是嵌套的（{@code 外层.jar!/内层.jar}）：用同一个解析器读它里的类，
+            // 不按文件名直接 get——那样每一种合法的 JiJ 制品都查不到。
+            Map<String, byte[]> classBytes = ArtifactSources.resolve(jarsByFileName, mod.artifact().fileName())
+                    .map(ArtifactSources.Source::classes)
+                    .orElseGet(() -> {
+                        System.out.println(InjectionWiring.ARTIFACT_UNRESOLVED + " mod=" + mod.mod().id()
+                                + " artifact=" + mod.artifact().fileName() + "：扫不到声明面，这件的注册/事件计数记未量");
+                        return Map.of();
+                    });
             RegistrySiteScanner.Scan sites = RegistrySiteScanner.scan(classBytes);
             EventSubscriberScanner.Scan subscribers = EventSubscriberScanner.scan(classBytes);
             declarations.put(mod.mod().id(), new ModDeclarations(

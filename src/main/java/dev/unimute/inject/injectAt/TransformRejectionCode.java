@@ -69,7 +69,10 @@ public enum TransformRejectionCode {
     /** 处理器的形参捕获与目标方法形参对不上：Mixin 要求捕获时形参逐位相等。 */
     INJECT_HANDLER_PARAMETERS_MISMATCH,
 
-    /** 形参捕获落在 INVOKE 等非入口注入点上：目标形参此刻还在操作数栈里，不在局部变量槽。 */
+    /** 形参捕获的槽在注入点之前被别的指令覆盖过：那一刻槽里已经不是形参了，读出来是错值。 */
+    INJECT_CAPTURE_SLOT_REWRITTEN,
+
+    /** 形参捕获落在 INVOKE 等非入口注入点上，且该槽在此之前被覆盖过（历史码，保留给旧记录引用）。 */
     INJECT_CAPTURE_AT_NON_ENTRY_UNSUPPORTED,
 
     /** 处理器表里没有这个 Mixin 类，或它的字节码读不了。 */

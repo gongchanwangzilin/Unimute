@@ -34,13 +34,27 @@ public final class HostScan {
      * @param opcode JVM 操作码
      * @param key    调用写成 {@code L<owner>;<name><desc>}，字段写成 {@code L<owner>;<name>:<desc>}，其余为空串
      */
-    public record Instruction(int index, int opcode, String key) {
+    /**
+     * 一条指令。
+     *
+     * @param index    绝对序号（不含 label/行号/帧）
+     * @param opcode   操作码
+     * @param key      成员键（调用与字段才有）
+     * @param varIndex 局部变量槽号（只有存/取类指令有，其余是 -1）；形参捕获要靠它核对槽有没有被覆盖
+     */
+    public record Instruction(int index, int opcode, String key, int varIndex) {
 
         public Instruction {
             if (index < 0) {
                 throw new IllegalArgumentException("instruction.index 不能为负");
             }
             Objects.requireNonNull(key, "instruction.key");
+        }
+
+        /** 这条指令是不是把值写进了槽 {@code slot}。 */
+        public boolean writesSlot(int slot) {
+            boolean store = opcode >= Opcodes.ISTORE && opcode <= Opcodes.ASTORE;
+            return store && varIndex == slot;
         }
     }
 
@@ -183,7 +197,7 @@ public final class HostScan {
 
         @Override
         public void visitVarInsn(int opcode, int varIndex) {
-            add(opcode, "");
+            addVar(opcode, varIndex);
         }
 
         @Override
@@ -241,7 +255,11 @@ public final class HostScan {
         }
 
         private void add(int opcode, String key) {
-            instructions.add(new Instruction(instructions.size(), opcode, key));
+            instructions.add(new Instruction(instructions.size(), opcode, key, -1));
+        }
+
+        private void addVar(int opcode, int varIndex) {
+            instructions.add(new Instruction(instructions.size(), opcode, "", varIndex));
         }
 
         @Override

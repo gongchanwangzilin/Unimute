@@ -231,6 +231,14 @@ public final class InjectTransform {
                                 + facts.instructionCount() + " 条指令"));
                 continue;
             }
+            if (capture) {
+                Optional<TransformRejection> rewritten =
+                        slotRewritten(plan, facts, targetArgs, landing, at);
+                if (rewritten.isPresent()) {
+                    sink.add(rewritten.get());
+                    continue;
+                }
+            }
             planned.add(new PlannedSite(
                     new TransformSite(InjectionKind.INJECT, at.kind(), plan.targetClass(), plan.targetSelector(),
                             at.target(), ordinal, window.selection()),
@@ -282,12 +290,6 @@ public final class InjectTransform {
                         + captured[i].getClassName() + "，目标方法 " + plan.targetSelector()
                         + " 的对应形参是 " + targetArgs[i].getClassName() + "；Mixin 语义要求逐位相等");
             }
-        }
-        if (at.kind() != AtKind.HEAD && at.kind() != AtKind.RETURN && at.kind() != AtKind.TAIL) {
-            return new Shape(true, true, Optional.of(refuse(plan,
-                    TransformRejectionCode.INJECT_CAPTURE_AT_NON_ENTRY_UNSUPPORTED,
-                    "形参捕获落在 " + at.kind() + " 注入点上：那一刻目标形参还在操作数栈里、不在局部变量槽，"
-                            + "本变换器只支持 HEAD/RETURN/TAIL 的形参捕获")));
         }
         return new Shape(true, true, Optional.empty());
     }
@@ -352,6 +354,40 @@ public final class InjectTransform {
             return matched;
         }
         return List.of();
+    }
+
+    /**
+     * 形参捕获的可用性判据：注入点之前如果有指令写进了某个形参的槽，那一格已经不是形参了。
+     *
+     * <p>为什么必须查而不是按固定偏移直接读：槽会被后续代码复用（{@code int x = ...} 常常就落在形参槽上），
+     * 读出来的是别的值，而且栈帧完全合法——校验器不会报，玩家只会看到功能悄悄错。所以取不到就带码拒绝，
+     * 理由写清"哪一格、槽号多少、被第几条指令覆盖"。
+     */
+    private static Optional<TransformRejection> slotRewritten(
+            InjectionPlan plan,
+            HostScan.MethodFacts facts,
+            Type[] targetArgs,
+            int landing,
+            InjectionPoint at) {
+        int slot = facts.isStatic() ? 0 : 1;
+        for (int position = 0; position < targetArgs.length; position++) {
+            Type arg = targetArgs[position];
+            for (HostScan.Instruction instruction : facts.instructions()) {
+                if (instruction.index() >= landing) {
+                    break;
+                }
+                if (!instruction.writesSlot(slot)) {
+                    continue;
+                }
+                return Optional.of(refuse(plan, TransformRejectionCode.INJECT_CAPTURE_SLOT_REWRITTEN,
+                        "第 " + (position + 1) + " 个形参（" + arg.getClassName() + "）的槽 " + slot
+                                + " 在第 " + instruction.index() + " 条指令（opcode=" + instruction.opcode()
+                                + "）就被覆盖了，而注入点 " + at.describe() + " 落在第 " + landing
+                                + " 条之后：那一格此刻不是形参，读完是错值"));
+            }
+            slot += arg.getSize();
+        }
+        return Optional.empty();
     }
 
     /** {@code @At.opcode} 收窄：没写就是全收，写了只收那个操作码的指令。 */

@@ -615,6 +615,14 @@ public final class InjectionEngine {
                     } else if (override instanceof HostMembers.Lookup.Override implemented) {
                         relocated.computeIfAbsent(implemented.declaredBy(), unused -> new ArrayList<>())
                                 .add(retargetMember(plan, implemented.declaredBy(), implemented.member()));
+                    } else if (members.isAbstractMethod(found.declaredBy(), found.member())) {
+                        // 第二道闸：声明者上那一份是 abstract（没有方法体）时，注入与 @Overwrite 都没有落点。
+                        // 这不是「宿主是接口就拒」：静态接口方法与 default 方法有方法体，照样承载改写
+                        // （class_8251#method_49906 就是静态接口方法上的 @Overwrite）。判据只看这一份声明有没有体。
+                        ledger.add(refused(plan, "TARGET_MEMBER_UNRESOLVED",
+                                "成员 " + plan.targetSelector() + " 在 " + found.declaredBy()
+                                        + " 上只有声明（abstract，没有方法体），请求的类 " + entry.getKey()
+                                        + " 上又没有可识别的公共实例覆写；没有方法体就没有可改写的字节码，所以不落"));
                     } else {
                         relocated.computeIfAbsent(found.declaredBy(), unused -> new ArrayList<>())
                                 .add(retarget(plan, found.declaredBy()));

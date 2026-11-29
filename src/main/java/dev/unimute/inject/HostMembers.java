@@ -51,7 +51,7 @@ final class HostMembers {
 
     /** 一条类的结构事实。 */
     private record ClassInfo(String internalName, String superName, java.util.List<String> interfaces,
-            Set<String> methods, boolean isInterface) {}
+            Set<String> methods, java.util.Map<String, Integer> methodAccess, boolean isInterface) {}
 
     private final Map<String, ClassInfo> classes;
 
@@ -63,6 +63,7 @@ final class HostMembers {
         Map<String, ClassInfo> read = new LinkedHashMap<>();
         for (Map.Entry<String, byte[]> entry : hostClasses.entrySet()) {
             Set<String> methods = new TreeSet<>();
+            java.util.Map<String, Integer> methodAccess = new java.util.LinkedHashMap<>();
             String[] names = new String[2];
             boolean[] isInterface = new boolean[1];
             java.util.List<String> interfaces = new java.util.ArrayList<>();
@@ -82,12 +83,13 @@ final class HostMembers {
                 public MethodVisitor visitMethod(
                         int access, String name, String descriptor, String signature, String[] exceptions) {
                     methods.add(name + descriptor);
+                    methodAccess.put(name + descriptor, access);
                     return null;
                 }
             }, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
             interfaces.sort(String::compareTo);
-            read.put(names[0],
-                    new ClassInfo(names[0], names[1], java.util.List.copyOf(interfaces), methods, isInterface[0]));
+            read.put(names[0], new ClassInfo(names[0], names[1], java.util.List.copyOf(interfaces), methods,
+                    java.util.Map.copyOf(methodAccess), isInterface[0]));
         }
         return new HostMembers(read);
     }
@@ -220,14 +222,26 @@ final class HostMembers {
         if (target == null) {
             return new Lookup.Missing("目标类 " + internalName + " 的字节码不在本次输入里，无法核对覆写关系");
         }
+        // 接口方法在实现类上的覆写，按 JVM 规范必然是「公共实例方法」：接口方法隐含 public，
+        // 而静态方法不能实现接口方法，bridge/synthetic 是由编译器生成的转发体、不是实现本身。
+        // 同一个描述符上常有「公共实现 + 私有合成助手」（脱糖的 lambda 体就长这样，例如
+        // class_7764$class_7765 上的 a(II)V 与 b(II)V），只看描述符会把两者配成「多候选」，
+        // 于是唯一覆写判不出来。这里按 access 收窄，判据是规范而不是「这样能过」。
         java.util.List<String> candidates = new java.util.ArrayList<>();
         for (String declared : target.methods()) {
-            if (declared.endsWith(descriptor) && declared.indexOf('(') == declared.length() - descriptor.length()) {
+            if (!declared.endsWith(descriptor) || declared.indexOf('(') != declared.length() - descriptor.length()) {
+                continue;
+            }
+            int access = target.methodAccess().getOrDefault(declared, 0);
+            boolean implementsInterfaceMethod = (access & Opcodes.ACC_PUBLIC) != 0
+                    && (access & (Opcodes.ACC_STATIC | Opcodes.ACC_BRIDGE | Opcodes.ACC_SYNTHETIC)) == 0;
+            if (implementsInterfaceMethod) {
                 candidates.add(declared);
             }
         }
         if (candidates.isEmpty()) {
-            return new Lookup.Missing("目标类 " + internalName + " 没有描述符为 " + descriptor + " 的方法");
+            return new Lookup.Missing("目标类 " + internalName + " 没有描述符为 " + descriptor
+                    + " 的公共实例方法（只有私有/静态/合成的同描述符方法时，它不是接口方法的实现）");
         }
         if (candidates.size() > 1) {
             java.util.List<String> sorted = new java.util.ArrayList<>(candidates);
@@ -259,6 +273,22 @@ final class HostMembers {
     boolean isInterface(String internalName) {
         ClassInfo info = classes.get(internalName);
         return info != null && info.isInterface();
+    }
+
+    /**
+     * 这个类自己声明的这个方法是不是 abstract（没有方法体）。
+     *
+     * <p>接口上 {@code abstract} 的方法只有声明、没有字节码：往它上面注入、用它承载 {@code @Overwrite} 都没有落点。
+     * 静态接口方法与 {@code default} 方法有方法体，与类的普通方法一样可以承载改写——所以判据是
+     * 「这一份声明有没有方法体」，不是「宿主是不是接口」。
+     */
+    boolean isAbstractMethod(String internalName, String member) {
+        ClassInfo info = classes.get(internalName);
+        if (info == null || !info.methods().contains(member)) {
+            throw new IllegalStateException("类表里没有 " + internalName + "#" + member
+                    + " 这一份声明：判它有没有方法体的前提是它刚刚被同一份类表找出来");
+        }
+        return (info.methodAccess().getOrDefault(member, 0) & Opcodes.ACC_ABSTRACT) != 0;
     }
 
     /**

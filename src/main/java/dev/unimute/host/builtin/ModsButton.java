@@ -6,6 +6,8 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * 标题界面上的一个入口：「Mods」按钮（{@code x=8}，宽 120）。
@@ -101,7 +103,8 @@ public final class ModsButton {
     }
 
     /** 锚点：原版的那一行，以及它的日志名字（{@code realms} / {@code options}）。 */
-    private record Anchor(Object widget, String row) {}
+    /** 锚点：哪个控件、靠什么认出来的（{@code text} / {@code row3}）。 */
+    private record Anchor(Object widget, String how) {}
 
     /**
      * 真正的装配：**把原版第三行劈成两半**——左半是我们的 {@value #MODS_LABEL}，右半留给「Minecraft Realms」。
@@ -110,10 +113,18 @@ public final class ModsButton {
      * 按键平分，拆一半给它」。所以这里只做原地改写：锚点按钮的 x 右移半宽、宽减半，
      * 空出来的左半放我们的。两个按钮因此天然等高、同基线，不需要另算布局。
      *
-     * <p>锚点优先取原版自己的 Realms 按钮（{@code class_442#field_2590}，原版就是这么存它的）；
-     * 某些构建会把它藏起来（离线/未登录），那时退到 Options 那一行，并**必须**留一行
-     * {@code unimute ui mods button=fallback row=options reason=realms-absent}——
-     * 「位置换了但没人说」和「按钮没了」在玩家眼里一样。
+     * <p><b>锚点按控件表找，不按字段名、也不按标题字面量猜</b>：
+     * <ol>
+     *   <li>遍历标题屏的子控件表，收出全部 {@code class_4185}（按钮）；</li>
+     *   <li>优先看文案：{@code getMessage().getString()} 里含 {@code Realms}——
+     *       这个品牌名在中文客户端也显示成 {@code Minecraft Realms}；</li>
+     *   <li>文案也不命中时按行：按 {@code y} 分组升序，取从上往下第三行（单人/多人/Realms 的顺序
+     *       在 1.20.1 是固定的），且该行只有一个按钮时才算数；</li>
+     *   <li>两步都不成时，缺口里**列出这一屏所有按钮的文案与 y**，而不是一句「没找到」——
+     *       下次有这些字面量就不用再猜。</li>
+     * </ol>
+     *
+     * <p>走了哪一条判据必须留行：{@code unimute ui mods button row=realms split=<a>+<b> anchor=<Realms|row3>}。
      *
      * <p>几何一律**读回来再改**：坐标与宽高是从控件身上读的实测值，不是我们算出来的期望值。
      */
@@ -139,53 +150,79 @@ public final class ModsButton {
         Object mods = sized(builder(host, pressActionType, MODS_LABEL, ModsButton::openMods), x, y, half, height);
         invoke(addChild(screen, mods), screen, mods);
         report(screen, MODS_LABEL, mods);
-        System.out.println("unimute ui mods button=split row=" + anchor.row() + " x=" + x + " y=" + y
-                + " w=" + half + " h=" + height + " anchor_x=" + (x + half) + " anchor_w=" + (width - half));
+        System.out.println("unimute ui mods button row=realms split=" + half + "+" + (width - half)
+                + " anchor=" + anchor.how() + " x=" + x + " y=" + y + " h=" + height
+                + " anchor_x=" + (x + half));
     }
 
     /**
-     * 找那一行来平分：Realms 优先，缺席退 Options。
+     * 找那一行来平分：先看文案里的 {@code Realms}，看不到就按第三行。
      *
-     * @throws IllegalStateException 两个都不在——那时没有可平分的行，按缺口报，绝不自己找块空地浮一个
+     * @throws IllegalStateException 两条都不成：缺口里列出这一屏所有按钮的文案与 y，不自己找块空地浮一个
      */
     private static Anchor anchorRow(Object screen) {
-        Object realms = fieldValue(screen, "field_2590");
-        if (realms != null && BUTTON.equals(realms.getClass().getName())) {
-            return new Anchor(realms, "realms");
+        List<Object> buttons = buttonsOf(screen);
+        for (Object button : buttons) {
+            if (widgetText(button).toLowerCase(java.util.Locale.ROOT).contains("realms")) {
+                return new Anchor(button, "Realms");
+            }
         }
-        Object options = buttonWithText(screen, "options", "选项");
-        if (options != null) {
-            System.out.println("unimute ui mods button=fallback row=options reason=realms-absent");
-            return new Anchor(options, "options");
+        Object thirdRow = thirdRowButton(buttons);
+        if (thirdRow != null) {
+            return new Anchor(thirdRow, "row3");
         }
-        throw new IllegalStateException(BUILD_FAILED + ": 标题屏上既没有 Realms 按钮（field_2590），"
-                + "也没有标题里带 options/选项 的按钮，没有哪一行可以平分");
+        throw new IllegalStateException(BUILD_FAILED + ": 标题屏上没有文案含 Realms 的按钮，"
+                + "也没有可用的第三行按钮；这一屏的按钮是 " + describeButtons(buttons));
+    }
+
+    /** 屏幕子控件表里的全部按钮（保留子控件顺序）。 */
+    private static List<Object> buttonsOf(Object screen) {
+        Method children = childrenListMethod(screen.getClass());
+        Object list = invoke(children, screen);
+        List<Object> buttons = new ArrayList<>();
+        if (!(list instanceof java.util.List<?> widgets)) {
+            throw new IllegalStateException(BUILD_FAILED + ": 标题屏的子控件表读不出来（"
+                    + children.getName() + " 返回 " + (list == null ? "null" : list.getClass().getName())
+                    + "），无法找到 Realms 那一行");
+        }
+        for (Object widget : widgets) {
+            if (widget != null && BUTTON.equals(widget.getClass().getName())) {
+                buttons.add(widget);
+            }
+        }
+        return buttons;
     }
 
     /**
-     * 屏幕子控件里标题匹配的那个按钮。
+     * 从上往下的第三行（按 {@code y} 分组），且该行只有一个按钮时才算数。
      *
-     * <p>标题读的是控件自己的 {@code method_25369()}（{@code Component}）再 {@code getString()}：
-     * 翻译过的文本在 {@code getString()} 里，按 key 比对会在中文客户端上永远匹配不到。
+     * <p>行不够三行（某些构建隐藏了 Realms）时退到「只有一个按钮的最后一行」——
+     * 那也是单独一格的那一行，劈开不会碰到另一个按钮。
      */
-    private static Object buttonWithText(Object screen, String... needles) {
-        Method children = childrenListMethod(screen.getClass());
-        Object list = invoke(children, screen);
-        if (!(list instanceof java.util.List<?> widgets)) {
-            return null;
+    private static Object thirdRowButton(List<Object> buttons) {
+        java.util.TreeMap<Integer, List<Object>> rows = new java.util.TreeMap<>();
+        for (Object button : buttons) {
+            rows.computeIfAbsent(intField(button, Y_FIELD), unused -> new ArrayList<>()).add(button);
         }
-        for (Object widget : widgets) {
-            if (widget == null || !BUTTON.equals(widget.getClass().getName())) {
-                continue;
-            }
-            String text = widgetText(widget);
-            for (String needle : needles) {
-                if (text.toLowerCase(java.util.Locale.ROOT).contains(needle)) {
-                    return widget;
-                }
+        List<List<Object>> ordered = new ArrayList<>(rows.values());
+        if (ordered.size() >= 3 && ordered.get(2).size() == 1) {
+            return ordered.get(2).get(0);
+        }
+        for (int index = ordered.size() - 1; index >= 0; index--) {
+            if (ordered.get(index).size() == 1) {
+                return ordered.get(index).get(0);
             }
         }
         return null;
+    }
+
+    /** 证据用的控件清单：文案 + y，一行一个。 */
+    private static String describeButtons(List<Object> buttons) {
+        List<String> parts = new ArrayList<>();
+        for (Object button : buttons) {
+            parts.add("「" + widgetText(button) + "」@y=" + intField(button, Y_FIELD));
+        }
+        return parts.isEmpty() ? "（一个按钮都没有）" : String.join("、", parts);
     }
 
     /** 控件标题的纯文本；读不出来答空串（匹配不上就走下一档，不在这里抛）。 */

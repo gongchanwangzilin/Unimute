@@ -41,6 +41,14 @@ else
     else
         pass "build：$(basename "$JAR") 带描述符、入口类与 token"
     fi
+    # 字节码版本必须与游戏一致（65 = Java 21）。实测吃过一次：探针编成 class 69，
+    # 报 UnsupportedClassVersionError → MOD_CLASS_LINK_FAILED → 看起来像入口点链路断了，白跑一轮启动。
+    CLASSFILE=$(printf '%s\n' "$OUT" | sed -n 's/.*classfile=\([0-9]*\).*/\1/p' | head -1)
+    if [ "${CLASSFILE:-0}" -eq 65 ]; then
+        pass "build：classfile=65（Java 21，与游戏一致）"
+    else
+        fail "build：classfile=${CLASSFILE:-<没有这一行>}，应为 65（Java 21）"
+    fi
 fi
 
 # 2) 真跑出来的日志：token + entrypoints ran=1。

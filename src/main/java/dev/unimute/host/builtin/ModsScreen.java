@@ -55,6 +55,22 @@ public final class ModsScreen {
 
     private ModsScreen() {}
 
+    /** 上一次打开的行数：{@code -1} 表示没打开成（自证开关与点击日志读它，不另算一遍）。 */
+    private static int lastOpenedRows = -1;
+
+    /** 上一次打不开时的码：没失败时为 null。 */
+    private static String lastUnavailableCode;
+
+    /** 上一次打开的行数；{@code -1} 表示这一次没打开成。 */
+    static int lastOpenedRows() {
+        return lastOpenedRows;
+    }
+
+    /** 上一次打不开的码；这一次打开成功时为 {@code null}。 */
+    static String lastUnavailableCode() {
+        return lastUnavailableCode;
+    }
+
     /** 打开模组屏（「Mods」按钮按下的动作）。 */
     public static void open() {
         try {
@@ -68,7 +84,9 @@ public final class ModsScreen {
                     ScreenSupport.method(ScreenSupport.load(host, CLIENT), "method_1551"), null);
             ScreenSupport.invoke(ScreenSupport.method(client.getClass(), "method_1507",
                     ScreenSupport.load(host, SCREEN)), client, screen);
-            System.out.println("unimute ui mods screen opened rows=" + rows().size());
+            lastOpenedRows = rows().size();
+            lastUnavailableCode = null;
+            System.out.println("unimute ui mods screen opened rows=" + lastOpenedRows);
         } catch (RuntimeException | LinkageError failed) {
             // 玩家点一下按钮就把进程打死，是最坏的形态：他在做一件正常操作，而且崩在输入回调里
             // （原版崩溃前还会先「保存世界」，玩家会以为自己把存档搞坏了）。
@@ -85,6 +103,8 @@ public final class ModsScreen {
     private static void refuseOpen(Throwable failed) {
         String detail = String.valueOf(failed.getMessage());
         String code = codeOf(detail);
+        lastOpenedRows = -1;
+        lastUnavailableCode = code;
         dev.unimute.host.HostBridge.recordGap(code, detail);
         System.out.println(UNAVAILABLE_LEDGER + " code=" + code + " detail=" + detail);
     }

@@ -22,10 +22,15 @@ import java.util.Set;
  * {@link CapabilityGapCodes} 里**已登记**的码分流，未登记的码不许临时编一个（{@link CapabilityGap} 构造时就会拒），
  * 因此这类声明继续走硬拒绝，宁可拒绝也不编造台账。
  *
- * <h2>对账</h2>
+ * <h2>两处「会失败」的检查，以及一处不是检查的合计</h2>
  *
- * <p>{@link Reconciliation} 把「声明 N 条 / 承载 M 个 / gaps N−M 条」变成构造即校验的不变量：
- * 承载数与 gaps 数之和不等于声明数就直接抛，堵住「某条声明在两处都没出现」的静默丢失。
+ * <p>① {@link #split(List, Set)} 的桶合计必须等于输入条数：输入是制品侧的原始未承载清单，
+ * 三桶是分流结果，两侧独立测量，差一条就抛。这是抓「静默丢弃」的那道闸。
+ *
+ * <p>② {@link Reconciliation} 只是<b>已登记面合计</b>（承载 + 缺口），它不构成对账：
+ * 合计由两项相加得出，所以「两项之和等于合计」恒真。曾经这里把它写成「声明 N 条 / 承载 M 个 /
+ * gaps N−M 条」并自称堵住了静默丢失——那是把同一份数拆两栏再互校一遍，校验力为零。
+ * 真分母要靠在三个转换器里逐个枚举点独立计数，目前没有，也就不发布。
  */
 public final class GapLedger {
 
@@ -136,6 +141,15 @@ public final class GapLedger {
                 .thenComparing(UmIr.UnmappedDeclaration::pointer));
         notes.sort(Comparator.comparing(UmIr.UnmappedDeclaration::declaration)
                 .thenComparing(UmIr.UnmappedDeclaration::pointer));
+        int classified = gaps.size() + blocked.size() + notes.size();
+        if (classified != unmapped.size()) {
+            // 这条才是能失败的对账：输入条数来自制品侧的原始清单，三桶条数来自本类的分流结果，
+            // 两侧独立测量。差值非零说明分流路径里有一条 `continue` 既没进桶也没留痕，
+            // 那一刻「我们丢了声明」就只剩一句注释。`Reconciliation` 的合计做不到这件事（见那里的说明）。
+            throw new IllegalStateException("未承载声明分流不平：输入 " + unmapped.size()
+                    + " 条，三桶合计 " + classified + " 条（缺口 " + gaps.size() + " / 拒绝 " + blocked.size()
+                    + " / 观测 " + notes.size() + "），差值 " + (unmapped.size() - classified) + " 条被静默丢弃");
+        }
         return new Split(gaps, blocked, notes);
     }
 
@@ -158,6 +172,12 @@ public final class GapLedger {
         if (declaration.equals("injection-selector-without-descriptor")) {
             // 「没写描述符、又不能用不猜的方式确定成员」是模组写法问题：保持硬拒。
             // 它与下一条是两件事，不许共用一个码——共用会让该拒的被通配稀释、该放行的被它判死。
+            return null;
+        }
+        if (declaration.equals("injection-selector-absent")) {
+            // 注入注解根本没写 method：我们定位不到落点。上游对这个形态怎么处理是另一件事，
+            // 我们能确定的是「这条注入我们做了 0 处且说不清原因」——静默少做比拒绝更贵，
+            // 所以保持硬拒，把注解与位置原样交出去，不用缺口码把它记成债然后继续加载。
             return null;
         }
         if (declaration.equals("injection-selector-wildcard")
@@ -236,12 +256,19 @@ public final class GapLedger {
     /**
      * 「制品没有声明」这一类观察：不是承载，也不是我们丢掉的声明。
      *
-     * <p>{@code mc-version-undeclared} 是唯一的成员：制品没写 {@code depends.minecraft}，
-     * 我们无从核对目标版本，但没有任何一条声明因为我们的能力不足被丢下。把它记成缺口会让
-     * 「一切正常的模组」在通过率里变成有债，那正是"假缺口比真缺口更贵"说的那种账。
+     * <p>{@code mc-version-undeclared}：制品没写 {@code depends.minecraft}，我们无从核对目标版本，
+     * 但没有任何一条声明因为我们的能力不足被丢下。把它记成缺口会让「一切正常的模组」在通过率里
+     * 变成有债，那正是"假缺口比真缺口更贵"说的那种账。
+     *
+     * <p>{@code nested-jar-expanded:*} / {@code nested-library:*}：内层容器的实际结局。
+     * 带模组描述符的内层容器由 {@link NestedModules#collect} 展开后作为独立模组单独转换，
+     * 没有描述符的是随包依赖库、本来就没有模组声明——两种都没有「我们丢了一条声明」这件事，
+     * 所以是留痕而不是缺口。（真正读不出内层容器的形态仍是 {@code nested-jar:*} 缺口。）
      */
     private static boolean isObservation(String declaration) {
-        return declaration.equals("mc-version-undeclared");
+        return declaration.equals("mc-version-undeclared")
+                || declaration.startsWith("nested-jar-expanded:")
+                || declaration.startsWith("nested-library:");
     }
 
     /**
@@ -311,9 +338,22 @@ public final class GapLedger {
     }
 
     /**
-     * 一个制品的对账结果：声明总数、承载数、缺口数，三者必须满足 {@code carried + gaps == declarations}。
+     * 一个制品的<b>已登记面</b>：承载数、缺口数，以及两者之和。
      *
-     * @param declarations 本次转换识别到的声明总数
+     * <p><b>这不是「声明总数」，也不构成对账。</b>三项里 {@code declarations} 由另外两项相加得出
+     * （{@link #reconcile(UmIr.Mod, List)} 就是这么算的），因此 {@code carried + gaps == declarations}
+     * 恒真——它抓不到「一条声明在承载与台账两处都没出现」的那种静默丢失。曾经这里把它写成
+     * 「声明 N 条 / 承载 M 个 / 缺口 N−M 条」并自称堵住了静默丢失，那是把同一份数拆成两栏再核对一遍。
+     *
+     * <p>真正能失败的检查只有两处，都不在这里：
+     * <ul>
+     *   <li>{@link #split(List, Set)} 的桶合计必须等于输入条数（制品侧原始清单 vs 分流结果）；</li>
+     *   <li>解析侧要有一个独立数出来的声明总数——那需要在三个转换器里逐个枚举点计数，
+     *       而同一个声明可能合法地映射成多个承载项或零个（配置重复合并、可选材质），
+     *       没有这份枚举就不能凭空造一个分母。</li>
+     * </ul>
+     *
+     * @param declarations 已登记面合计（{@code carried + gaps}）：给报表一行读，不是独立测出来的声明总数
      * @param carried      真正映射进 UMIR 的声明数
      * @param gaps         进台账的未承载声明数
      */
@@ -324,9 +364,8 @@ public final class GapLedger {
                 throw new IllegalArgumentException("对账计数不得为负: " + declarations + "/" + carried + "/" + gaps);
             }
             if (carried + gaps != declarations) {
-                throw new IllegalStateException("对账不平：声明 " + declarations + " 条，承载 " + carried
-                        + " 个，缺口 " + gaps + " 条，差值 " + (declarations - carried - gaps)
-                        + " 条声明既没承载也没进台账");
+                throw new IllegalStateException("已登记面不平：明细 " + carried + " + " + gaps
+                        + " ≠ 合计 " + declarations + "（构造方把合计算错了）");
             }
         }
 
@@ -338,7 +377,8 @@ public final class GapLedger {
 
     /**
      * 按「承载面」统计一个已转换制品：承载面是注入目标 + 入口点 + 依赖 + mixin 配置，
-     * 缺口数取台账条数，声明总数为两者之和。
+     * 缺口数取台账条数。合计由两者相加给出，因此这里得到的是<b>已登记面</b>而不是声明总数——
+     * 别把它当成「没有声明被漏掉」的证据（见 {@link Reconciliation} 的说明）。
      */
     public static Reconciliation reconcile(UmIr.Mod ir, List<CapabilityGap> gaps) {
         Objects.requireNonNull(ir, "ir");

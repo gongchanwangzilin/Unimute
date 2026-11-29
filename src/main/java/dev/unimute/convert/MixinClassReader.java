@@ -268,6 +268,17 @@ public final class MixinClassReader {
                     dev.unimute.ir.UmIr.InjectionStrategy selectorDriven = SELECTOR_DRIVEN.get(annotationDescriptor);
                     if (selectorDriven != null) {
                         return new SelectorCollector(selectors -> {
+                            if (selectors.methods.isEmpty()) {
+                                // 没有 method 选择器 = 我们定位不到它要注入哪个成员。丢下这条注入等于
+                                // 「做了 0 处」而台账一条都不留，属于静默少做；记成未承载声明，
+                                // 由 GapLedger 按「选择器不成形」走硬拒绝，把原文与位置交出去。
+                                unmappable.add(new Unmapped(
+                                        "injection-selector-absent",
+                                        location + "@" + simpleName(annotationDescriptor),
+                                        "注入注解没有给出 method 选择器：我们无法定位它要注入哪个成员，"
+                                                + "静默丢掉这条注入会让模组少功能且不留痕"));
+                                return;
+                            }
                             for (String selector : selectors.methods) {
                                 // 裸方法名（不带描述符）是 Mixin 的合规写法，必须原样下发：
                                 // 判定「目标类里同名方法是否唯一」需要宿主索引，那是预检的活。

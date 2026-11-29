@@ -419,7 +419,8 @@ public final class ForgeConverter {
                 refuseModDefect(
                         dev.unimute.depend.DependencyGraph.CODE_DEPENDENCY_RANGE_UNPARSEABLE,
                         "目标版本闸门拒绝：制品声明的 minecraftVersion 语法不合法，原文 \""
-                                + unparseable.raw() + "\"（本加载器只解析点分数字端点与 [ ] ( ) 区间符号）",
+                                + unparseable.raw() + "\"，读不懂的子句 " + unparseable.clauses()
+                                + "（本加载器只解析点分数字端点与 [ ] ( ) 区间符号）",
                         List.of(MODS_TOML + "#minecraftVersion"));
             }
             if (verdict instanceof TargetVersion.Undeclared undeclared) {

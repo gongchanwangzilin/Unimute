@@ -2,6 +2,7 @@ package dev.unimute.convert;
 
 import dev.unimute.depend.LoaderVersionLine;
 import dev.unimute.depend.VersionRange;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Locale;
@@ -51,7 +52,9 @@ public sealed interface TargetVersion {
      * 两者在报表上是两栏，混成一个数会让「我们没实现区间」永远归不了零。
      *
      * @param raw     制品写的原文
-     * @param clauses 原文按子句切开后的各段（贴进理由，指出是哪一段坏）
+     * @param clauses <b>解析不了的那几条</b>子句（不是全部子句）：贴进理由，指出坏在哪一段。
+     *                「某条子句读不懂、但另一条也不满足」与「整串都读不懂」在复查时是两件事，
+     *                只说「原文不合法」会把复查者引向改一条没坏的子句。
      */
     record Unparseable(String raw, List<String> clauses) implements TargetVersion {
 
@@ -130,21 +133,23 @@ public sealed interface TargetVersion {
             String descriptor) {
         String from = descriptor == null || descriptor.isBlank() ? "描述符（未指明条目）" : descriptor;
         if (!minecraftRanges.isEmpty()) {
-            boolean anyUnparseable = false;
+            List<String> unreadable = new ArrayList<>();
             for (String clause : minecraftRanges) {
                 Boolean matches = VersionRange.matchesOrNull(clause, TARGET_MINECRAFT);
                 if (matches == null) {
-                    anyUnparseable = true;
+                    unreadable.add(clause);
                 } else if (matches) {
                     TargetVersion line = fromLoader(loaderName, loaderVersions, from);
                     return line instanceof Mismatch ? line : new Accept();
                 }
             }
-            if (!anyUnparseable) {
+            if (unreadable.isEmpty()) {
                 return new Mismatch(from + " 声明 minecraft " + minecraftRanges + "（modId=minecraft 的依赖行），目标版本 "
                         + TARGET_MINECRAFT + " 不在该范围内");
             }
-            return new Unparseable(String.join(",", minecraftRanges), minecraftRanges);
+            // 子句之间是「任一成立即可」，所以只要有一条读不懂就不能判「不满足」：
+            // 那一条可能正是唯一成立的那条。整串拒绝，并把读不懂的子句逐条交出去。
+            return new Unparseable(String.join(",", minecraftRanges), unreadable);
         }
         if (loaderVersions.isEmpty()) {
             return new Undeclared(from + " 读到了，但既没有 minecraft 版本声明，也没有加载器版本声明："

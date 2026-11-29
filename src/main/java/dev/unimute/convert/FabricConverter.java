@@ -420,7 +420,8 @@ public final class FabricConverter {
                         jar,
                         Optional.empty(),
                         "目标版本闸门拒绝：制品声明的 minecraft 版本范围语法不合法，原文 \""
-                                + unparseable.raw() + "\"（本加载器只解析点分数字端点与 [ ] ( ) 区间符号）",
+                                + unparseable.raw() + "\"，读不懂的子句 " + unparseable.clauses()
+                                + "（本加载器只解析点分数字端点与 [ ] ( ) 区间符号）",
                         List.of(MOD_JSON_ENTRY + "#/depends/minecraft"),
                         dev.unimute.depend.DependencyGraph.CODE_DEPENDENCY_RANGE_UNPARSEABLE);
             }
@@ -537,11 +538,16 @@ public final class FabricConverter {
         }
 
         /**
-         * 逐个登记内层 jar：这些容器里的模组声明不会被转换，必须逐条留痕。
+         * 逐个登记内层 jar：留痕，但按容器在制品里的实际形态留痕。
          *
          * <p>只写 {@code jars: ["a.jar"]} 而不提，会让一个「本体只有内层模组」的制品看起来零声明却干净
-         * （fabric-api 就是这种形态：外层没有入口点，模组全在内层）。缺口数非零则制品不进
-         * {@code PASS(clean)}，这条正是为了让那种形态无法伪装成干净转换。
+         * （fabric-api 就是这种形态：外层没有入口点，模组全在内层），所以每条都要出现在未承载清单里。
+         *
+         * <p><b>但「留痕」不等于「记缺口」</b>：{@link NestedModules#collect} 会真的把带描述符的内层容器
+         * 展开并逐个转换，把随包库跳过并写 OBSERVATION。此前这里对每一条 {@code jars} 声明无条件写
+         * 「模组声明不进入转换、运行时不可用」——那是一句与产品行为相反的自述（债记在没人欠的账上，
+         * 而真正转换过的内层模组被说成不可用）。现在三种形态分开：缺少条目 → 拒绝；带描述符 → 观测；
+         * 不带描述符 → 观测；容器本身解不开 → 才是缺口。
          */
         private void recordNestedJars() {
             com.fasterxml.jackson.databind.JsonNode declared = root.path("jars");
@@ -555,7 +561,7 @@ public final class FabricConverter {
             }
         }
 
-        /** 逐个内层容器登记缺口：没有容器时遍历空数组，什么都不会发生，不需要早返回。 */
+        /** 逐个内层容器登记：没有容器时遍历空数组，什么都不会发生，不需要早返回。 */
         private void recordEachNestedJar(com.fasterxml.jackson.databind.JsonNode declared) {
             for (int index = 0; index < declared.size(); index++) {
                 com.fasterxml.jackson.databind.JsonNode item = declared.get(index);
@@ -567,12 +573,53 @@ public final class FabricConverter {
                             "jars 第 " + (index + 1) + " 项既不是容器路径字符串，也没有 file 字段"));
                     continue;
                 }
+                recordNestedJarEntry(path, index);
+            }
+        }
+
+        /**
+         * 一条 {@code jars} 声明的实际结局：容器缺失是制品缺陷，解不开是能力缺口，能读就按有没有
+         * 自己的描述符分成「由 {@link NestedModules} 展开后单独转换」与「随包依赖库」两条观测。
+         */
+        private void recordNestedJarEntry(String path, int index) {
+            String pointer = MOD_JSON_ENTRY + "#/jars/" + index;
+            if (!jar.has(path)) {
+                refuseModDefect(
+                        "fabric.mod.json 的 jars 声明了内层容器 " + path + "，制品里没有这个条目："
+                                + "声明与制品不一致，无法判定内层模组是否存在",
+                        List.of(pointer, path),
+                        "MOD_METADATA_MISSING");
+            }
+            Optional<SourceJar> nested = jar.sub(path);
+            if (nested.isEmpty()) {
                 unmapped.add(new UmIr.UnmappedDeclaration(
                         "nested-jar:" + path,
-                        MOD_JSON_ENTRY + "#/jars/" + index,
-                        "内层容器 " + path + " 里的模组声明（入口点 / mixin / 依赖）不进入转换，"
-                                + "这部分代码在运行时不可用"));
+                        pointer,
+                        "内层容器 " + path + " 拿不到视图：它不在我们的嵌套容器根（META-INF/jars/、META-INF/jarjar/）下，"
+                                + "或者按 zip 解不开。两种情形我们都读不到里面的模组描述符，"
+                                + "内层模组无法逐个登记——这是我们的能力缺口，不是制品的缺陷"));
+                return;
             }
+            if (hasModDescriptor(nested.get())) {
+                unmapped.add(new UmIr.UnmappedDeclaration(
+                        "nested-jar-expanded:" + path,
+                        pointer,
+                        "内层容器 " + path + " 自带模组描述符，由 NestedModules 展开后作为独立模组单独转换；"
+                                + "本条只是留痕，外层制品的未承载声明里没有它的部分"));
+                return;
+            }
+            unmapped.add(new UmIr.UnmappedDeclaration(
+                    "nested-library:" + path,
+                    pointer,
+                    "内层容器 " + path + " 没有自己的模组描述符，是随包依赖库：它没有模组声明需要转换，"
+                            + "所以既不进缺口也不进对账"));
+        }
+
+        /** 该容器自己的模组描述符条目；只要有任意一种加载器的描述符就算一个模组。 */
+        private static boolean hasModDescriptor(SourceJar nested) {
+            return nested.has(LoaderClaims.FABRIC_DESCRIPTOR)
+                    || nested.has(LoaderClaims.NEOFORGE_DESCRIPTOR)
+                    || nested.has(LoaderClaims.FORGE_DESCRIPTOR);
         }
 
         /**

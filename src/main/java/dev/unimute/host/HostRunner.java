@@ -767,11 +767,9 @@ public final class HostRunner implements AutoCloseable {
         List<RegistrySiteScanner.Scan> scans = new ArrayList<>();
         List<Gap> gaps = new ArrayList<>();
         for (UmIr.Mod mod : mods) {
-            RegistrySiteScanner.Scan sites = declarations
-                    .getOrDefault(mod.mod().id(), ModDeclarations.none())
-                    .sites();
-            scans.add(sites);
-            gaps.addAll(siteGaps(mod.mod().id(), sites));
+            ModDeclarations declared = declarations.getOrDefault(mod.mod().id(), ModDeclarations.none());
+            scans.add(declared.sites());
+            gaps.addAll(siteGaps(mod.mod().id(), declared));
         }
         // 计数只有一处实现：与游戏内路径共用 RegistryBridge.survey。
         RegistryBridge.Summary counted = RegistryBridge.survey(scans, List.of(), route, landing);
@@ -926,8 +924,15 @@ public final class HostRunner implements AutoCloseable {
      * {@link #registryScansOf} 产成 {@link UnmappedRegistryCall}，再由 {@code RegistryBinder} 折成
      * {@code REGISTRY_UNMAPPED} 缺口：**同一个事实只有一个产出点**，两处各产一次就会在启动摘要里数两遍。
      */
-    private static List<Gap> siteGaps(String modId, RegistrySiteScanner.Scan sites) {
+    private static List<Gap> siteGaps(String modId, ModDeclarations declared) {
+        RegistrySiteScanner.Scan sites = declared.sites();
         if (sites.scannedSites()) {
+            return List.of();
+        }
+        // 「没扫过」有两种来处，必须分开：**声明本来就不是从类字节扫出来的**（源码级声明、L2 读回的
+        // 声明面）时，没有扫描面是我们的路径选择，不是「类都在嵌套 jar 里」这个事实。把后者盖到前者头上，
+        // 就是给一件正常的制品记一条假缺口——而假缺口按「缺口是债」的口径会把它从通过里扣掉。
+        if (declared.source() == ModDeclarations.Source.MOD_DECLARED) {
             return List.of();
         }
         // 顶层一个类字节都没有（fabric-api 这类全在嵌套 jar 里的制品）：这不是「没有注册」，是我们

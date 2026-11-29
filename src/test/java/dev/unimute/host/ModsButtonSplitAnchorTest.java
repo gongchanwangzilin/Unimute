@@ -106,20 +106,25 @@ class ModsButtonSplitAnchorTest {
     }
 
     /**
-     * 反向：子控件表里一个按钮都没有——不许浮一个上去，也不许闷声跳过。
+     * 反向：子控件表里一个按钮都没有——分不平那一行，但**入口不许跟着没了**。
      *
-     * <p>缺口里要同时写清两种成因：我们看早了（注入点在原版建按钮之前）、或这一屏本来就没有按钮。
-     * 只写「没找到」等于让下一个读日志的人从头再猜一遍。
+     * <p>两条一起断言：① 退到固定带把按钮装上（玩家少的是「与 Realms 平分」，不是「点不开模组屏」）；
+     * ② 这一行必须留痕，并且成因要写清两种可能：我们看早了（注入点在原版建按钮之前）、
+     * 或这一屏本来就没有按钮。只写「没找到」等于让下一个读日志的人从头再猜一遍。
+     *
+     * <p>不进缺口台账是**有意的判断**：台账回答「这次的制品缺了什么功能」，而这里功能一个不少，
+     * 少的是一次布局。把它记成缺口，整个制品就会被判成 `PARTIALLY_EFFECTIVE`——
+     * 用一次排版的退让去污染通过率的分母，比不记更糟。痕迹留在这一行码上，够查。
      */
     @Test
-    void emptyWidgetTableFailsWithTheCause(@TempDir Path directory) throws Exception {
+    void emptyWidgetTableStillInstallsAtTheFixedBand(@TempDir Path directory) throws Exception {
         String stdout = install(directory, List.of());
 
-        assertTrue(stdout.contains(ModsButton.BUILD_FAILED), "缺口必须有码: " + stdout);
+        assertTrue(stdout.contains(ModsButton.ANCHOR_ABSENT), "分不平要有码: " + stdout);
         assertTrue(stdout.contains("控件表为空"), "空表要说出成因是空表，不能只说「没找到」: " + stdout);
-        assertEquals(1, HostBridge.gaps().size(), "缺口要进台账: " + HostBridge.gaps());
-        assertTrue(HostBridge.gaps().get(0).startsWith(ModsButton.BUILD_FAILED),
-                "台账条目要以码开头: " + HostBridge.gaps());
+        assertTrue(stdout.contains("unimute ui mods button row=fixed x=8 y=292 w=120 h=20"),
+                "退路要真的把按钮装上，并把几何打出来: " + stdout);
+        assertEquals(List.of(), HostBridge.gaps(), "少一次布局不是功能缺口: " + HostBridge.gaps());
     }
 
     /**

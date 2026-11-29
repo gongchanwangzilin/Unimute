@@ -195,7 +195,13 @@ public final class ModsButton {
         }
     }
 
-    /** 锚点分不出来时的唯一出口：一行码 + 原因，绝不静默换布局。 */
+    /**
+     * 锚点分不出来时的唯一出口：一行码 + 原因，绝不静默换布局。
+     *
+     * <p><b>不进缺口台账是有意的</b>：台账回答「这次加载缺了什么功能」，而这里功能一个不少，少的只是一次
+     * 「与 Realms 平分」的排版。把它记成缺口，整个制品就会被判成 {@code PARTIALLY_EFFECTIVE}——
+     * 用一次排版退让污染通过率的分母，比不记更糟。痕迹留在这一行码上，够查。
+     */
     private static void refuseAnchor(IllegalStateException noAnchor) {
         System.out.println(ANCHOR_ABSENT + ": " + noAnchor.getMessage() + "；这一屏改用固定带装按钮");
     }

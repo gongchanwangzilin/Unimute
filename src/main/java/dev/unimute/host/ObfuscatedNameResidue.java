@@ -28,7 +28,7 @@ import org.objectweb.asm.signature.SignatureVisitor;
  * 那就是残留。判据复用 {@link IntermediaryNames}，不另立一张表。
  *
  * <p>覆盖：父类、接口、字段与方法描述符、指令里的 owner/type/数组描述符、{@code LDC} 的类常量、
- * {@code invokedynamic} 的引导方法与参数，以及类/字段/方法签名（用 {@link Signatures} 的映射结果比对，
+ * {@code invokedynamic} 的引导方法与参数，以及类/字段/方法签名（用 {@link IntermediaryNames#mapClass} 的映射结果比对，
  * 映射后仍与原文相同即有残留）。
  */
 final class ObfuscatedNameResidue {
@@ -193,7 +193,7 @@ final class ObfuscatedNameResidue {
 
     /**
      * 从签名里抽类名：点式内部类（{@code Outer<TT;>.Inner}）按「外部全名 + {@code $} + 短名」还原，
-     * 与 {@link Signatures} 用的是同一条拼接规则——只映射短名会把内外两层的判据混在一起。
+     * 与 {@code IntermediaryNames} 的类名拼接规则必须一致——只映射短名会把内外两层的判据混在一起。
      */
     private static final class SignatureNameCollector extends SignatureVisitor {
 

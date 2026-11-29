@@ -169,10 +169,12 @@ public final class HostLauncher {
                     null);
         }
         IntermediaryNames names = IntermediaryNames.load(mappings, hostJar);
-        Map<String, byte[]> hostClasses = RemappedGameClasses.prepare(HostClassLoader.readClasses(hostJar), names).allBytes();
-        // 改写全部落地之后才数歧义：早一行数到的必然是 0，而 0 在报表里与「没有歧义」长得一样。
-        // 歧义不是缺口也不是拒绝——它是一条**我们既没猜也没瞒**的观测：那个成员沿覆盖链有多个名字，
-        // 我们原样保留，所以它若在运行期炸，第一份证据就在这一行里。
+        Map<String, byte[]> hostClasses = RemappedGameClasses.prepare(HostClassLoader.readClasses(hostJar), names, libraries)
+                .allBytes();
+        // 这一行现在读的是**我们自己的解析器**对同一张映射表的看法，不是重写的依据：字节由 tiny-remapper
+        // 整份重写（GameClassRemap），歧义在我们这边保留原名、在上游那边由它自己裁决。留这行是因为
+        // 它是唯一能把「映射表本身对这类成员有多个答案」与上游的安静结果对上号的证据；
+        // 双份名字一旦在运行期变成 AbstractMethodError，这里就是第一现场。
         List<String> ambiguities = names.ambiguities();
         out.accept("intermediary ambiguities=" + ambiguities.size());
         for (String ambiguity : ambiguities) {

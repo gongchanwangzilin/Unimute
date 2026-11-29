@@ -1,5 +1,6 @@
 package dev.unimute.host;
 
+import dev.unimute.adapt.registry.RegistryKind;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;

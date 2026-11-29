@@ -1,6 +1,8 @@
 package dev.unimute.host;
 
+import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -8,7 +10,7 @@ import java.util.Map;
  *
  * <p>本类只承担「读、改写、缓存」三件事，判定与报告留在 {@link HostClassLoader}：
  * <ul>
- *   <li>同一个类只改写一次（{@link #cache}），因为改写是纯函数，重复做只是浪费；</li>
+ *   <li>同一个类只取回一次（{@link #cache}）：整份重写只做一次，重复查表只是浪费；</li>
  *   <li>改写结果按 intermediary 内部名索引，注入层拿到的就是这张表；</li>
  *   <li><b>原版 jar 里的每一个类都走本路径</b>，不是「对照表里改得动名字的类」才走。判据是字节在不在
  *       原版 jar 里，不是名字在不在对照表里：{@code com/mojang/blaze3d/**} 这类类的名字本来就是明文，
@@ -23,19 +25,30 @@ final class RemappedGameClasses {
 
     private final Map<String, byte[]> officialBytes;
     private final IntermediaryNames names;
-    private final IntermediaryClassRewriter rewriter;
+    private final List<Path> libraries;
     private final Map<String, byte[]> cache = new HashMap<>();
 
     private RemappedGameClasses(
-            Map<String, byte[]> officialBytes, IntermediaryNames names, IntermediaryClassRewriter rewriter) {
+            Map<String, byte[]> officialBytes, IntermediaryNames names, List<Path> libraries) {
         this.officialBytes = officialBytes;
         this.names = names;
-        this.rewriter = rewriter;
+        this.libraries = libraries;
     }
 
-    /** 预读原版 jar 的全部类字节（键为混淆内部名）；改写仍按需进行。 */
+    /** 预读原版 jar 的全部类字节（键为混淆内部名）；重写由 {@link IntermediaryNames} 那一份整 jar 结果供给。 */
     static RemappedGameClasses prepare(Map<String, byte[]> officialBytes, IntermediaryNames names) {
-        return new RemappedGameClasses(officialBytes, names, new IntermediaryClassRewriter(names));
+        return prepare(officialBytes, names, List.of());
+    }
+
+    /**
+     * 带库的重写视图：库里才有 netty、brigadier 这些父类型，缺了它们继承链会在库边界断掉。
+     *
+     * @param libraries 参与层级解析的库 jar；只有本进程第一次建引擎的那份生效（见
+     *                  {@link IntermediaryNames#remappedGameClasses}）
+     */
+    static RemappedGameClasses prepare(
+            Map<String, byte[]> officialBytes, IntermediaryNames names, List<Path> libraries) {
+        return new RemappedGameClasses(officialBytes, names, List.copyOf(libraries));
     }
 
     /**
@@ -95,9 +108,16 @@ final class RemappedGameClasses {
         if (original == null) {
             throw new IllegalStateException("原版 jar 里没有这个类的字节: " + intermediaryInternalName);
         }
-        byte[] rewritten = rewriter.rewrite(original);
+        Map<String, byte[]> remapped = names.remappedGameClasses(libraries);
+        byte[] rewritten = remapped.get(intermediaryInternalName);
+        if (rewritten == null) {
+            // 有自己的名字、却不在重写表里：只可能是「重写输入不是这份 jar」或「类名映射与重写表不同源」。
+            // 两种情况都不是模组的问题，直接带证据拒，不许回退到未改写的字节。
+            throw new IllegalStateException("重写表里没有这个类: official=" + officialOf(intermediaryInternalName)
+                    + " intermediary=" + intermediaryInternalName + "（重写表大小=" + remapped.size() + "）");
+        }
         // 每一份游戏类字节都过这两道门：签名不许少（少了是把泛型元数据抹掉），
-        // 混淆名不许残留（残留是这份字节没走改写器——名字没变的类最容易从这里漏出去）。
+        // 混淆名不许残留（残留是这份字节没走重写——名字没变的类最容易从这里漏出去）。
         SignaturePreservation.requirePreserved(intermediaryInternalName, original, rewritten);
         ObfuscatedNameResidue.requireNone(intermediaryInternalName, rewritten, names);
         return rewritten;

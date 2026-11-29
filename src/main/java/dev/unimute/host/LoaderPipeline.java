@@ -418,7 +418,7 @@ public final class LoaderPipeline {
      * <p>类集合不在这里重建：{@code Collector} 建类集合时已经遍历了 {@code jar.nestedJars()}，内嵌容器的
      * 类条目本来就在同一份 {@link LoadClassSet} 里。再建一份就回到「同一事实两个答案」的老路。
      */
-    private Stage withNestedModules(Path path, Stage converted) {
+    private Stage withNestedModules(Path path, Stage converted) throws IOException {
         if (converted instanceof Stage.Refused refused) {
             return refused;
         }

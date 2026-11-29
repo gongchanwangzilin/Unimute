@@ -7,7 +7,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import org.objectweb.asm.Type;
+import java.util.Map;
 
 /**
  * 「原版 jar 的混淆名 → intermediary 名」的对照与继承解析：运行期宿主的类名翻译器。
@@ -20,13 +20,15 @@ import org.objectweb.asm.Type;
  * <p>成员名必须<b>沿继承链</b>解析：tiny 表把方法登记在**声明它的类**下面，子类 override 与调用点写的是
  * 子类名。只查 {@code (owner, name, desc)} 会漏掉继承来的成员，结果就是接口改了名、实现侧没改——
  * 那正是 {@code AbstractMethodError} 的来源。这条语义<b>不在本类实现</b>：判据只有一份，在
- * {@code preflight/host/HostMemberNames}（链、声明与访问位来自同源的 {@code HostClassIndex}），
- * 本类把名字翻译的其余部分（类名、描述符、签名）与改写器留在自己这层，成员改名一律问它。
+ * {@code preflight/host/HostMemberNames}（链、声明与访问位来自同源的 {@code HostClassIndex}）。
+ * 本类只留三件事：类名双向翻译、整份重写结果的缓存、以及那条**复核用**的成员判据。
  *
  * <p>它给三态：唯一答案 → 用；链上没登记 → 原样保留（合成方法、lambda 体本来就不被映射）；
  * 同层多个不同答案 → **不猜**，原样保留并把歧义记进 {@link #ambiguities()}，由接缝打出来。
  *
- * <p>范围：只翻译名字，不做任何语义判断。{@link #rewrite} 用这些名字改写字节码。
+ * <p>范围：只翻译名字，不做任何语义判断。字节改写<b>不在这里</b>——整份 jar 交给
+ * {@link GameClassRemap}（tiny-remapper）；本类的 {@link #mapMethod}/{@link #mapField} 是同一张表的
+ * 独立判据（{@code HostMemberNames}），用途是复核与报告，不是重写的输入。
  */
 public final class IntermediaryNames {
 
@@ -37,16 +39,30 @@ public final class IntermediaryNames {
      *
      * <p>为什么交出去：逐类查表会把「接口那一行有名、实现类那一行没有」的覆盖实现留成原名——
      * 接口改成 {@code method_4622}、实现仍叫 {@code e}，运行期就是 {@code AbstractMethodError}。
-     * 覆盖链的正确语义只该有一处实现，那处不在本层。
+     * 覆盖链的正确语义只该有一处实现，那处不在本层（在 {@code preflight/host}）。
+     *
+     * <p>重写已经整份交给 tiny-remapper，所以这条判据现在的作用是<b>复核</b>：同一条覆盖链上我们与上游
+     * 给出的名字不一致时，这一边就是第一现场。产品里它被打在启动日志的歧义行上。
      */
     private final HostMemberNames memberNames;
 
     /** 沿覆盖链撞到多个不同答案的成员：**不猜**，逐条记下来由接缝打出去。 */
     private final List<String> ambiguities = new ArrayList<>();
 
-    private IntermediaryNames(HostNameMappings mappings, HostMemberNames memberNames) {
+    /** 映射表与它所描述的那份原版 jar：整份重写（{@link GameClassRemap}）要的就是这两条路径。 */
+    private final Path mappingsPath;
+
+    private final Path vanillaJarPath;
+
+    /** 整份原版 jar 的重写结果；一个进程只算一次，见 {@link #remappedGameClasses}。 */
+    private volatile Map<String, byte[]> remappedGameClasses;
+
+    private IntermediaryNames(
+            HostNameMappings mappings, HostMemberNames memberNames, Path mappingsPath, Path vanillaJarPath) {
         this.mappings = mappings;
         this.memberNames = memberNames;
+        this.mappingsPath = mappingsPath;
+        this.vanillaJarPath = vanillaJarPath;
     }
 
     /**
@@ -68,7 +84,7 @@ public final class IntermediaryNames {
         HostNameMappings mappings = HostNameMappings.fromTinyV2("intermediary", tiny);
         // 类结构索引必须与映射表描述的是同一份 jar：链、声明与访问位都从它读，本类不再自己扫一遍。
         HostClassIndex index = HostClassIndex.ofJar(vanillaJar);
-        return new IntermediaryNames(mappings, HostMemberNames.of(mappings, index));
+        return new IntermediaryNames(mappings, HostMemberNames.of(mappings, index), tiny, vanillaJar);
     }
 
     /** 这套对照覆盖多少个类（报告用，不进可比输出）。 */
@@ -86,28 +102,26 @@ public final class IntermediaryNames {
         return mappings.sourceClassName(intermediaryInternalName).orElse(null);
     }
 
-    /** 混淆描述符 → intermediary 描述符。 */
-        public String mapDesc(String officialDescriptor) {
-        if (officialDescriptor.startsWith("(")) {
-            Type method = Type.getMethodType(officialDescriptor);
-            StringBuilder text = new StringBuilder("(");
-            for (Type argument : method.getArgumentTypes()) {
-                text.append(mapType(argument));
-            }
-            return text.append(')').append(mapType(method.getReturnType())).toString();
+    /**
+     * 整份原版 jar 重写后的类表（intermediary 内部名 → 字节）。
+     *
+     * <p>为什么是整份而不是逐类：重写要拿整个 jar 当 classpath 才有继承信息，按类重建等于每次重算全表。
+     * 所以引擎一个进程只建一次，结果缓存在这里；**只有第一次调用的库清单生效**——产品里第一个调用方是
+     * {@code HostLauncher.launch}，它带的是版本 json 声明的全部库。
+     *
+     * @param libraries 参与层级解析的库 jar（netty、brigadier 这类父类型只在库里）
+     */
+    public Map<String, byte[]> remappedGameClasses(List<Path> libraries) {
+        Map<String, byte[]> cached = remappedGameClasses;
+        if (cached != null) {
+            return cached;
         }
-        return mapType(Type.getType(officialDescriptor));
-    }
-
-    private String mapType(Type type) {
-        return switch (type.getSort()) {
-            case Type.OBJECT -> "L" + mapClass(type.getInternalName()) + ";";
-            // 维度必须照抄：{@code Type.getElementType()} 给的是**去掉全部维度**的根元素类型
-            // （`[[I` 的元素类型是 `I`，不是 `[I`），少补一层就把 `int[][]` 改写成 `int[]`——
-            // 帧里声明 `[[I`、指令却按一层数组取元素，JVM 报的就是 class_2244#method_30836 @31 aaload。
-            case Type.ARRAY -> "[".repeat(type.getDimensions()) + mapType(type.getElementType());
-            default -> type.getDescriptor();
-        };
+        synchronized (this) {
+            if (remappedGameClasses == null) {
+                remappedGameClasses = GameClassRemap.apply(mappingsPath, vanillaJarPath, List.copyOf(libraries));
+            }
+            return remappedGameClasses;
+        }
     }
 
     /**

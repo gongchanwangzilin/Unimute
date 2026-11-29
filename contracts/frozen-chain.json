@@ -310,5 +310,15 @@
     "parentCommit" : "ba2595f6cedf71be6b58cca728d19670022fe8ef",
     "changed" : [ "contracts/clauses.json", "src/test/java/dev/unimute/boot/BootExtraArgumentsTest.java", "src/test/java/dev/unimute/boot/BootLoaderProfileTest.java", "src/test/java/dev/unimute/boot/BootVersionStringTest.java", "src/test/java/dev/unimute/boot/JvmMemoryTest.java", "src/test/java/dev/unimute/boot/launcher/Pcl2VersionJsonTest.java", "src/test/java/dev/unimute/boot/ui/BootProgressTest.java", "src/test/java/dev/unimute/convert/SourceJarLimitsTest.java", "src/test/java/dev/unimute/host/EntrypointOnlyProbeModTest.java", "src/test/java/dev/unimute/host/HostAdapterBindingTest.java", "src/test/java/dev/unimute/host/HostEntrypointTest.java", "src/test/java/dev/unimute/host/HostInjectionWiringTest.java", "src/test/java/dev/unimute/host/HostPipelineTest.java", "src/test/java/dev/unimute/host/LoaderMainTest.java", "src/test/java/dev/unimute/preflight/host/HostArtifactIndexTest.java", "src/test/java/dev/unimute/preflight/host/HostMemberOverloadProjectionTest.java", "src/test/java/dev/unimute/preflight/host/RealHostIndexTest.java" ],
     "reason" : "CLS-006 归档：新增 13 项、变更 4 项、移除 0 项——新增的是 L3/L4/L5/L6 带来的 src/test/java/dev/unimute/preflight/host/HostMemberOverloadProjectionTest.java 等 13 个新用例文件；变更 contracts/clauses.json（CLS-027 执行器指向 L2 改名后的 refusesArchiveWhoseActualTotalExceedsTheBudgetAtTheCompressionFloor）与 src/test/java/dev/unimute/host/LoaderMainTest.java、src/test/java/dev/unimute/convert/SourceJarLimitsTest.java、src/test/java/dev/unimute/preflight/host/RealHostIndexTest.java 三个既有用例。"
+  }, {
+    "seq" : 32,
+    "version" : "1.2.59",
+    "manifestSha256" : "675ebc2242989ca8b6a272f93440f3492c4fcbfa05164c2ca6732ac9ddacd67e",
+    "anchorSha256" : "d1a6008580df1c9120242b7d1d5a14d0d46a127d23ec8012807e032d7cf02fa4",
+    "previousEntrySha256" : "5fd1be02e5b595a1d2ccde109e94299dd18ecba7c4994673b9dc0844f6861172",
+    "commit" : "bedfc92e743c76cb0b6dcc395e9b3bde6a4a5ee9",
+    "parentCommit" : "3f845ef8ceaa59e70199c2d828b0e02299704e99",
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
+    "reason" : "CLS-006 归档：新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（独立码清单同步加 MIXIN_TARGET_MEMBER_AMBIGUOUS：裸名选择器在继承链上命中多个同名成员且模组没写描述符时使用，与写了描述符但对不上的 MIXIN_TARGET_SIGNATURE_MISMATCH 分开归因；产品侧登记在同一批的 src/main/java/dev/unimute/failure/CapabilityGapCodes.java，该文件不在冻结清单管辖）。"
   } ]
 }

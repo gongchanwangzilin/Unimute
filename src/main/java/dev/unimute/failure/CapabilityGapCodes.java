@@ -28,6 +28,14 @@ public final class CapabilityGapCodes {
         MIXIN_TARGET_CLASS_UNRESOLVED,
         /** 目标类声明了同名方法但描述符不同（真实签名的否定证据）。 */
         MIXIN_TARGET_SIGNATURE_MISMATCH,
+        /**
+         * 裸名选择器在继承链上对应多个同名成员，且模组没写描述符来消歧。
+         *
+         * <p>与 {@link #MIXIN_TARGET_SIGNATURE_MISMATCH} 是两件事：那个码说的是「模组写了描述符，
+         * 但宿主里没有这个签名」，归因是模组写错了；这个码说的是「模组没写描述符，我们看见多个候选
+         * 却无法替他挑」，归因是我们不做语义推断。混用一个码会让审计把「我们没做到」算成模组缺陷。
+         */
+        MIXIN_TARGET_MEMBER_AMBIGUOUS,
         /** 方法不存在，且继承链已完整探查后仍不存在。 */
         MIXIN_TARGET_MEMBER_UNRESOLVED,
         /** 无法推断：父类不在索引内，或更上层仍存在未探查的层级（继承推断只做一层）。 */
@@ -92,6 +100,7 @@ public final class CapabilityGapCodes {
             Code.MIXIN_TARGET_SCOPE_UNSUPPORTED.code(),
             Code.MIXIN_TARGET_CLASS_UNRESOLVED.code(),
             Code.MIXIN_TARGET_SIGNATURE_MISMATCH.code(),
+            Code.MIXIN_TARGET_MEMBER_AMBIGUOUS.code(),
             Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code(),
             Code.MIXIN_TARGET_INHERITED_UNSUPPORTED.code(),
             Code.SOURCE_LOADER_UNSUPPORTED.code(),

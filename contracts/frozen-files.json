@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.98",
+  "frozenVersion" : "1.2.99",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "契约冻结重算：新增 2 变更 2 移除 0——src/test/java/dev/unimute/inject/OverridingDeclarerAccessTest.java、src/test/java/dev/unimute/preflight/MixinRequiredTargetAttributionTest.java、src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java，涉及 CLS-005",
-    "added" : [ "src/test/java/dev/unimute/inject/OverridingDeclarerAccessTest.java", "src/test/java/dev/unimute/preflight/MixinRequiredTargetAttributionTest.java" ],
-    "changed" : [ "build.gradle（0ae3208fcf18685828f08bd1ee3350de20b774b13f13b687986e05b3a21dfa31 → 20109d4fb05b6388d546bb0a4d4a42aef39a846e5bc8f3a2e2ce9b16cf2371e6）", "src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java（1dfd36c620314bc385c6cf908ef09e9d2d3d5d15cde6723261847ac0bf8954da → 986394236a985f95b92515cfd2b4b405276db2ce774ab614161cd5691aeb3617）" ],
+    "reason" : "契约冻结重算：登记 MOD_ARCHIVE_UNREADABLE 并把新缺口码纳入家族断言，新增 0 变更 1 移除 0——src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java，涉及 CLS-005",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（f9ea8424134dd1fbff34e64fa155c39509b98b1d245a898b90a41e1a04b1ebde → 4dac39da2b20625e7665cb2ad90a52ad3ee0c5cc9e10b3a3a2f787b5d8e61aa2）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -402,6 +402,11 @@
     "reason" : "契约冻结重算：新增 2 变更 2 移除 0——src/test/java/dev/unimute/inject/OverridingDeclarerAccessTest.java、src/test/java/dev/unimute/preflight/MixinRequiredTargetAttributionTest.java、src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java，涉及 CLS-005",
     "added" : [ "src/test/java/dev/unimute/inject/OverridingDeclarerAccessTest.java", "src/test/java/dev/unimute/preflight/MixinRequiredTargetAttributionTest.java" ],
     "changed" : [ "build.gradle（0ae3208fcf18685828f08bd1ee3350de20b774b13f13b687986e05b3a21dfa31 → 20109d4fb05b6388d546bb0a4d4a42aef39a846e5bc8f3a2e2ce9b16cf2371e6）", "src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java（1dfd36c620314bc385c6cf908ef09e9d2d3d5d15cde6723261847ac0bf8954da → 986394236a985f95b92515cfd2b4b405276db2ce774ab614161cd5691aeb3617）" ],
+    "removed" : [ ]
+  }, {
+    "reason" : "契约冻结重算：登记 MOD_ARCHIVE_UNREADABLE 并把新缺口码纳入家族断言，新增 0 变更 1 移除 0——src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java，涉及 CLS-005",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（f9ea8424134dd1fbff34e64fa155c39509b98b1d245a898b90a41e1a04b1ebde → 4dac39da2b20625e7665cb2ad90a52ad3ee0c5cc9e10b3a3a2f787b5d8e61aa2）" ],
     "removed" : [ ]
   } ],
   "testMethods" : {
@@ -948,7 +953,7 @@
     "sha256" : "070ffde547ee14da24c1c095baa891d7f458171623df3f718f6bbf5f9f058f95"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java",
-    "sha256" : "f9ea8424134dd1fbff34e64fa155c39509b98b1d245a898b90a41e1a04b1ebde"
+    "sha256" : "4dac39da2b20625e7665cb2ad90a52ad3ee0c5cc9e10b3a3a2f787b5d8e61aa2"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapTest.java",
     "sha256" : "858268e62461b5474e1603628bb41c4ac02024b7f5f0555e6932f252d4461661"

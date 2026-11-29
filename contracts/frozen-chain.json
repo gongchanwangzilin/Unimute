@@ -716,5 +716,15 @@
     "parentCommit" : "5a115d619bb6da1c81b44ac79e9d4790a4ab13aa",
     "changed" : [ "build.gradle", "src/test/java/dev/unimute/inject/OverridingDeclarerAccessTest.java", "src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java", "src/test/java/dev/unimute/preflight/MixinRequiredTargetAttributionTest.java" ],
     "reason" : "契约冻结重算：新增 2 变更 2 移除 0——src/test/java/dev/unimute/inject/OverridingDeclarerAccessTest.java、src/test/java/dev/unimute/preflight/MixinRequiredTargetAttributionTest.java、src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java，涉及 CLS-005"
+  }, {
+    "seq" : 72,
+    "version" : "1.2.99",
+    "manifestSha256" : "945d218d344cc26866ae1ea76c676ec30a9205586e3900c724d0b8d2c6aff777",
+    "anchorSha256" : "1d53e7ab164c613bb732ff004e70acfc001d1ea35939ef7ef21162523161b204",
+    "previousEntrySha256" : "d867e15a9ac47ff32cd9594099bc6b51ffc149138dc3ae7a7d7de930e0e46dc7",
+    "commit" : "9dd5e46e30fe5224e3a9edfd04c6374b25e792f4",
+    "parentCommit" : "5bf9f7f0571bf507c91b657590f3d8bafae37831",
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
+    "reason" : "契约冻结重算：登记 MOD_ARCHIVE_UNREADABLE 并把新缺口码纳入家族断言，新增 0 变更 1 移除 0——src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java，涉及 CLS-005"
   } ]
 }

@@ -312,6 +312,37 @@ public final class RegistryBridge {
         }
     }
 
+    /**
+     * 入口点跑完之后的那一步（游戏内路径把「落地」挂在这里）。
+     *
+     * <p>为什么是这个位置：延迟项的登记发生在入口点里，而落进原版注册表要求引导已经跑过——
+     * 两个条件都成立的那一刻，只有入口点刚跑完这一格。挂早了注册表还没装填完，挂晚（Main 之后）玩家已经在用了。
+     */
+    private static Runnable afterEntrypoints;
+
+    /** 登记这一次「入口点之后」的动作；上一次没跑的登记在这里被替换，不累积。 */
+    static void armAfterEntrypoints(Runnable step) {
+        synchronized (LOCK) {
+            afterEntrypoints = step;
+        }
+    }
+
+    /**
+     * 由入口点触发器在跑完之后叫一次。
+     *
+     * <p>先取走再执行：落地本身可能抛（那是我们的缺陷），抛了也不许留着一份登记等下一次误跑。
+     */
+    static void runAfterEntrypoints() {
+        Runnable step;
+        synchronized (LOCK) {
+            step = afterEntrypoints;
+            afterEntrypoints = null;
+        }
+        if (step != null) {
+            step.run();
+        }
+    }
+
     /** 本次运行换上全新的一套账（上一次的延迟项与缺口不带过来）。 */
     static void install() {
         synchronized (LOCK) {
@@ -320,6 +351,7 @@ public final class RegistryBridge {
             recordedGaps = new ArrayList<>();
             landedValues = new HashMap<>();
             lastSummary = null;
+            afterEntrypoints = null;
             nextHandle = 1L;
         }
     }
@@ -332,6 +364,7 @@ public final class RegistryBridge {
             recordedGaps = new ArrayList<>();
             landedValues = new HashMap<>();
             lastSummary = null;
+            afterEntrypoints = null;
             nextHandle = 1L;
         }
     }

@@ -150,6 +150,8 @@ public final class PendingEntrypoints {
             }
         }
         ledger.accept("entrypoints ran=" + executed.size());
+        // 入口点跑完了，延迟项都登记了，引导也过了：该落地了。它只属于这一次加载，跑完即清。
+        RegistryBridge.runAfterEntrypoints();
         return true;
     }
 

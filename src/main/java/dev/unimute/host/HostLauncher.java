@@ -230,12 +230,28 @@ public final class HostLauncher {
         } catch (IOException | RuntimeException | LinkageError unusable) {
             throw new LaunchRefused(HOST_LOADER_UNRESOLVED, "模组类加载器建不起来: " + unusable, unusable);
         }
-        EntrypointInvoker invoker = new EntrypointInvoker(ForgeEntrypointArguments.combined(
-                NeoForgeEntrypointArguments.declared(), ForgeEntrypointArguments.on(loader)));
+        EntrypointArgumentProvider arguments = ForgeEntrypointArguments.combined(
+                NeoForgeEntrypointArguments.declared(), ForgeEntrypointArguments.on(loader));
+        EntrypointInvoker invoker = new EntrypointInvoker(arguments);
+        // 扫描一次，两处共用：摘要行与加载期绑定读的是同一份 declarations（`sites` 是同一个 Scan 对象），
+        // 不另算一份，否则「行上的数」与「绑定用的数」会各说各话。
+        Map<String, HostRunner.ModDeclarations> declarations;
+        HostRunner.GameBinding binding;
+        try {
+            declarations = HostRunner.declarationsOf(planned.mods(), jarsByFileName);
+            binding = HostRunner.bindInGame(planned.mods(), declarations, modLoaders, arguments);
+        } catch (IOException | RuntimeException | LinkageError unusable) {
+            throw new LaunchRefused(HOST_LOADER_UNRESOLVED, "游戏内加载期绑定建不起来: " + unusable, unusable);
+        }
+        // 落地挂在这里而不是 launch 末尾：入口点刚跑完、引导已过，正是延迟项能落进原版注册表的那一格。
+        java.util.concurrent.atomic.AtomicReference<RegistryBridge.Summary> registry =
+                new java.util.concurrent.atomic.AtomicReference<>(binding.survey());
+        RegistryBridge.armAfterEntrypoints(() -> registry.set(HostRunner.landNow(binding, loader, out)));
+        RegistryBridge.Summary survey = announceRegistrySurvey(binding, out);
         GameCrashReport.Context crashContext = new GameCrashReport.Context(
                 String.join(",", planned.modIds()),
                 indexLines.isEmpty() ? "host-index UNKNOWN（索引自述行没取到）" : String.join(" | ", indexLines),
-                RegistryBridge.summaryLine().orElse("registry UNKNOWN（本次加载没有算过摘要行）"),
+                survey.line(),
                 reportPathOf(gameArgs));
         // 报告来源在这里登记：标题屏要读的数字与落盘写的是**同一个对象**，两边各算一遍就是
         // 「界面说 0 项、文件里 3 条」的土壤。登记的是来源而不是对象——「入口点执行了几条」
@@ -245,7 +261,6 @@ public final class HostLauncher {
         // 加载阶段到此结束（注入、扫描、入口点都已登记），主循环还没开始：**就在这里落第一份报告**。
         // 放在 seamedRun 之后等于把报告挂在「玩家正常退出」上——关窗口、强杀、崩在中途都会让它永远不存在，
         // 而报告正是「缺口是债、必须看得见」那条要求的载体。此刻落地数可能还是 0，那是实情，不是缺省值。
-        RegistryBridge.Summary survey = announceRegistrySurvey(jarsByFileName, out);
         java.util.concurrent.atomic.AtomicBoolean exited = new java.util.concurrent.atomic.AtomicBoolean();
         writeReport(
                 gameArgs, resolvedReport(), Set.copyOf(planned.modIds()), out, LoadReportWriter.Phase.LOADED, survey);
@@ -267,7 +282,8 @@ public final class HostLauncher {
             // 接缝跑完（pending==ran 已核对）再刷新一次：这一份把入口点执行计数补上。
             // 第一份（phase=loaded）已经在 Main 之前落过了，所以玩家中途被杀也有报告可读。
         writeReport(
-                gameArgs, resolvedReport(), Set.copyOf(planned.modIds()), out, LoadReportWriter.Phase.EXITED, survey);
+                gameArgs, resolvedReport(), Set.copyOf(planned.modIds()), out, LoadReportWriter.Phase.EXITED,
+                registry.get());
         exited.set(true);
     }
 
@@ -305,16 +321,14 @@ public final class HostLauncher {
      * 加载阶段的注册扫描自述：扫一遍制品字节，把七项摘要行打出来并记住（崩溃页与界面读同一行）。
      *
      * <p>此刻还没有任何一条注册真的落地——{@code registered=0} 是实情：落地要等引导跑过、
-     * 延迟项在入口点里登记之后。**空着不打那一行才是失败**：那一行是「我们看见了什么」的唯一证据。
+     * 延迟项在入口点里登记之后（{@code landing=pending}）。**空着不打那一行才是失败**：那一行是
+     * 「我们看见了什么」的唯一证据。
+     *
+     * <p>印的就是绑定那一次算出来的对象，不重新折一遍；记住的也是它，于是崩溃页、落盘、界面读到的
+     * 与这一行是同一个 {@link RegistryBridge.Summary}。
      */
-    private static RegistryBridge.Summary announceRegistrySurvey(Map<String, Path> jarsByFileName, Consumer<String> out)
-            throws IOException {
-        List<RegistrySiteScanner.Scan> scans = new ArrayList<>();
-        for (Path jar : jarsByFileName.values()) {
-            scans.add(RegistrySiteScanner.scan(HostClassLoader.readClasses(jar)));
-        }
-        RegistryBridge.Summary survey = RegistryBridge.survey(
-                scans, List.of(), RegistryBridge.Route.GAME, RegistryBridge.Landing.PENDING);
+    private static RegistryBridge.Summary announceRegistrySurvey(HostRunner.GameBinding binding, Consumer<String> out) {
+        RegistryBridge.Summary survey = binding.survey();
         RegistryBridge.remember(survey);
         out.accept(survey.line());
         for (RegistryBridge.Landed landed : survey.landed()) {
@@ -367,8 +381,10 @@ public final class HostLauncher {
      *
      * <p>包内可见是给夹具用的：这条路上「拿不到 gameDir」只打一行台账，起一次真实启动才能碰到它，
      * 而「没写报表要在日志里留痕」必须能在不起游戏的情况下验。
+     *
+     * <p>不带 phase 的这个重载按「主循环已结束」（{@link LoadReportWriter.Phase#EXITED}）写，与
+     * {@link LoadReportWriter#write} 的同名重载同一口径。
      */
-    /** 不带 phase 的调用点按「主循环已结束」写，与 {@link LoadReportWriter#write} 的同名重载同一口径。 */
     static void writeReport(
             List<String> gameArgs, LoadReport report, Set<String> delivered, Consumer<String> out) {
         writeReport(gameArgs, report, delivered, out, LoadReportWriter.Phase.EXITED, null);

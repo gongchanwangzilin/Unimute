@@ -258,7 +258,7 @@ public final class RedirectTransform {
                     // 不是「方法里第几条指令」。此前这里传 instruction.index()，而 InjectTransform 传的是
                     // candidates.indexOf(...)：同一件事在两条变换里用了两种度量，台账上看起来像选错了落点。
                     new TransformSite(InjectionKind.REDIRECT, AtKind.INVOKE, plan.targetClass(),
-                            plan.targetSelector(), at.target(), index),
+                            plan.targetSelector(), at.target(), index, "", instruction.index()),
                     handler,
                     operandTypes(opcode, callTarget),
                     captured.slots(),
@@ -324,7 +324,7 @@ public final class RedirectTransform {
             }
             planned.add(new PlannedSite(
                     new TransformSite(InjectionKind.REDIRECT, AtKind.FIELD, plan.targetClass(),
-                            plan.targetSelector(), at.target(), index),
+                            plan.targetSelector(), at.target(), index, "", instruction.index()),
                     handler,
                     fieldOperands(instruction.opcode(), field),
                     captured.slots(),
@@ -691,7 +691,7 @@ public final class RedirectTransform {
                         site.site().atKind() == AtKind.FIELD ? fieldReplacements : replacements;
                 destination
                         .computeIfAbsent(site.site().atTarget().orElseThrow(), unused -> new TreeMap<>())
-                        .put(site.site().matchIndex(), site);
+                        .put(site.site().insnIndex(), site);
             }
         }
 

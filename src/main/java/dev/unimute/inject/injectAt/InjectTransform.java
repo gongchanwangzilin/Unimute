@@ -116,10 +116,14 @@ public final class InjectTransform {
         try {
             reader.accept(new InjectingClassVisitor(writer, byMember, locals),
                     needsFrames ? ClassReader.EXPAND_FRAMES : 0);
-        } catch (FrameHierarchy.Unresolved unresolved) {
-            return refuseUnresolvedHierarchy(planned, unresolved);
         } catch (IllegalStateException unresolved) {
             return refuseUnresolvedHierarchy(planned, unresolved);
+        }
+        // 算不出层级走值通道，与 ArgTransform/RedirectTransform/OverwriteTransform 同一条处置：
+        // 非空即丢掉这一份字节码并带 FRAME_HIERARCHY_UNRESOLVED 拒绝。
+        String frameFailure = needsFrames ? hierarchy.frameFailure().orElse("") : "";
+        if (!frameFailure.isEmpty()) {
+            return refuseUnresolvedHierarchy(planned, frameFailure);
         }
         List<TransformSite> sites = new ArrayList<>();
         for (PlannedSite site : planned) {

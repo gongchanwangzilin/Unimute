@@ -246,6 +246,13 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             // 是「我们没拿到描述符」，按裸名重判一次形态而不是直接判畸形。
             Optional<String> shell = descriptorlessShell(memberText);
             if (shell.isEmpty()) {
+                if (isTypeReference(memberText)) {
+                    return unresolved(refuseTypeReference(className, memberText));
+                }
+                if (memberText.startsWith("(")) {
+                    // 只有描述符、没有名字的选择器就是构造器：refmap 这么记录 <init>。
+                    return resolveConstructor(className, memberText);
+                }
                 return unresolved(refuseMemberShape(className, memberText, "选择器语法不成立，既不是 name(descriptor) 也不是裸名"));
             }
             parsed = new SelectorResolver.Parsed.Descriptorless(shell.get());
@@ -256,7 +263,20 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         if (parsed instanceof SelectorResolver.Parsed.Wildcard wildcard) {
             return resolveWildcard(className, wildcard.prefix() + "*");
         }
+        if (parsed instanceof SelectorResolver.Parsed.Qualified qualified) {
+            if (qualified.member().isBlank()) {
+                return unresolved(refuseMemberShape(className, memberText, "只有声明者前缀、没有成员名"));
+            }
+            // 前缀是更强的主张：成员声明在 owner 上。查找范围随之收窄到那个类型，而不是丢掉前缀。
+            return resolveIn(qualified.owner(), qualified.member(), namespace);
+        }
         if (parsed instanceof SelectorResolver.Parsed.Descriptorless descriptorless) {
+            if (CONSTRUCTOR.equals(descriptorless.name())) {
+                return resolveConstructor(className, null);
+            }
+            if (STATIC_INITIALIZER.equals(descriptorless.name())) {
+                return resolveStaticInitializer(className);
+            }
             return resolveBareName(className, descriptorless.name(), namespace);
         }
 
@@ -278,8 +298,11 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                     + malformed.getClass().getSimpleName() + ": " + malformed.getMessage() + "）"));
         }
 
-        if (CONSTRUCTOR.equals(methodName) || STATIC_INITIALIZER.equals(methodName)) {
-            return unresolved(refuseOutOfScopeMember(className, memberText, methodName));
+        if (CONSTRUCTOR.equals(methodName)) {
+            return resolveConstructor(className, descriptor);
+        }
+        if (STATIC_INITIALIZER.equals(methodName)) {
+            return resolveStaticInitializer(className);
         }
 
         Optional<HostClassIndex.ClassFacts> declared = index.facts(className);
@@ -625,6 +648,59 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                         + " 描述符不一致：名+描述符必须逐字符匹配，同名不代表同一注入目标");
     }
 
+    /**
+     * 构造器目标：真实生态在用（{@code method = "<init>"} 是构造器注入的主流写法），所以不再是「不做」，
+     * 而是按目标类里真实存在的 {@code <init>} 解析。不带描述符时唯一才定，多个按歧义列全——
+     * 与裸名的三态一致，不取第一个。
+     *
+     * @param descriptor 空表示选择器没写描述符
+     */
+    private Resolution resolveConstructor(String className, String descriptor) {
+        Optional<HostClassIndex.ClassFacts> facts = index.facts(className);
+        if (facts.isEmpty()) {
+            return unresolved(refuseClassUnresolved(className, CONSTRUCTOR));
+        }
+        Set<String> constructors = sameNameCandidates(facts.get().methods(), CONSTRUCTOR);
+        if (constructors.isEmpty()) {
+            return unresolved(refuseMemberUnresolved(className, CONSTRUCTOR, Set.of(className), factsAt(className)));
+        }
+        if (descriptor == null) {
+            if (constructors.size() == 1) {
+                return new Resolution.Resolved(className, constructors.iterator().next(), className);
+            }
+            return unresolved(refuseSrgAmbiguous(className, CONSTRUCTOR, List.copyOf(constructors)));
+        }
+        // 构造器选择器把返回类型写成被构造的类（(args)L类;），而字节码里 <init> 的描述符是 (args)V。
+        // 这不是模组写错：Mixin 的构造器选择器本来就这么写（refmap 也照抄）。不换成本就不能比。
+        int close = descriptor.indexOf(')');
+        String text = CONSTRUCTOR + (close > 0 ? descriptor.substring(0, close + 1) + "V" : descriptor);
+        if (constructors.contains(text)) {
+            return new Resolution.Resolved(className, text, className);
+        }
+        return unresolved(refuseSignatureMismatch(className, text, constructors));
+    }
+
+    /**
+     * 静态初始化器：目标类里有且只有一个 {@code <clinit>()V} 就能定。
+     *
+     * <p>它没有重载，也就没有「多个候选」这一档；类里没有静态初始化器才是真没有。
+     * 能不能注入（静态上下文里不能用 this、实例处理器要拒绝）是 L4 的判断，不是解析层替它做的判断——
+     * 「我们不做」可以带码说，但不能说成「它没有意义」。
+     */
+    private Resolution resolveStaticInitializer(String className) {
+        Optional<HostClassIndex.ClassFacts> facts = index.facts(className);
+        if (facts.isEmpty()) {
+            return unresolved(refuseClassUnresolved(className, STATIC_INITIALIZER));
+        }
+        for (String member : facts.get().methods()) {
+            if (member.startsWith(STATIC_INITIALIZER + "(")) {
+                return new Resolution.Resolved(className, member, className);
+            }
+        }
+        return unresolved(refuseMemberUnresolved(
+                className, STATIC_INITIALIZER, Set.of(className), factsAt(className)));
+    }
+
     private LoadRefusal refuseOutOfScopeMember(String className, String member, String methodName) {
         String kind = CONSTRUCTOR.equals(methodName) ? "构造函数" : "静态初始化器";
         return Refusals.capabilityGap(
@@ -659,6 +735,22 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 "SRG 名 \"" + member + "\" 在 " + className + " 里对应 " + candidates.size() + " 个成员: "
                         + String.join("、", candidates)
                         + "；SRG 表里同一个名字带不同描述符，需要选择器带上描述符才能定落点");
+    }
+
+    /** refmap 里会记录类型引用（整条 class 路径，没有分号与括号）：它不是成员选择器。 */
+    private static boolean isTypeReference(String memberText) {
+        return memberText.indexOf('/') > 0 && memberText.indexOf('(') < 0 && memberText.indexOf(';') < 0;
+    }
+
+    private LoadRefusal refuseTypeReference(String className, String member) {
+        return Refusals.capabilityGap(
+                COMPONENT,
+                INVARIANT,
+                CLAUSE,
+                CapabilityGapCodes.Code.MIXIN_TARGET_SCOPE_UNSUPPORTED.code(),
+                className + "#" + member,
+                "这一条是类型引用（" + member + "），不是成员选择器：refmap 会为目标类自身的类型记录条目，"
+                        + "它没有成员名也没有描述符。属我们这一版不处理的形态，不是选择器写错");
     }
 
     private LoadRefusal refuseRegexUnsupported(String className, String member, String pattern) {

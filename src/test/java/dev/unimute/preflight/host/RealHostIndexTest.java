@@ -169,13 +169,9 @@ class RealHostIndexTest {
         }
 
         assertTrue(
-                beforeTargets.stream()
-                        .anyMatch(target -> target.startsWith(
-                                "net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity#")),
-                "改前证据: Jade 的目标里没有 AbstractFurnaceBlockEntity，实际 " + beforeTargets);
-        assertTrue(
-                beforeTargets.stream().anyMatch(target -> target.startsWith("net.minecraft.server.level.ChunkMap#")),
-                "改前证据: 目标里没有 ChunkMap，实际 " + beforeTargets);
+                beforeTargets.stream().anyMatch(target -> isVanilla(classOf(target))),
+                "改前证据: 语料里至少要有制品把目标打在 vanilla 类上，"
+                        + "否则这条用例证明不了「真宿主索引把 vanilla 类的类缺失清零」；实际 " + beforeTargets);
         assertTrue(classGapsBefore.get(JADE) >= 2, "Jade 改前的类缺失至少 2 条，实际 " + classGapsBefore.get(JADE));
         assertTrue(classGapsBefore.get(BALM) >= 10, "balm 改前的类缺失至少 10 条，实际 " + classGapsBefore.get(BALM));
         assertEquals(List.of(), vanillaClassGaps, "真宿主索引上线后，vanilla 类的「宿主里没有这个类」拒绝必须归零");
@@ -331,6 +327,31 @@ class RealHostIndexTest {
                     Files.isRegularFile(artifact),
                     () -> "缺少真实制品: " + artifact + "；来源 Modrinth 官方 CDN，清单见 docs/real-mod-corpus.md");
         }
+        assumeTrue(
+                corporaShareIndexedVersion(),
+                () -> "语料是 Minecraft " + corpusVersions() + "，宿主索引是 1.20.1："
+                        + "这条用例要证明的是「真宿主索引把 vanilla 类的类缺失清零」；"
+                        + "拿别的版本的制品去核 1.20.1 的索引证明不了它，也不是它要证明的东西");
+    }
+
+    /** 语料文件名里声明的 Minecraft 版本（制品自己就是这么标的，故按文件名取）。 */
+    private static java.util.List<String> corpusVersions() {
+        java.util.List<String> versions = new java.util.ArrayList<>();
+        // 只取 1.19/1.20/1.21 这种 Minecraft 形态，避开 Forge 版本号里的 47.1.3 之类。
+        java.util.regex.Pattern pattern = java.util.regex.Pattern.compile("1\\.(?:19|20|21)(?:\\.\\d+)?");
+        for (String name : artifacts().keySet()) {
+            java.util.regex.Matcher matcher = pattern.matcher(name);
+            while (matcher.find()) {
+                versions.add(matcher.group());
+            }
+        }
+        return versions;
+    }
+
+    /** 语料与宿主索引是否同版本；不同版本时跳过，而不是拿别的料判红。 */
+    private static boolean corporaShareIndexedVersion() {
+        java.util.List<String> versions = corpusVersions();
+        return !versions.isEmpty() && versions.stream().allMatch("1.20.1"::equals);
     }
 
     private static Path clientJar() {

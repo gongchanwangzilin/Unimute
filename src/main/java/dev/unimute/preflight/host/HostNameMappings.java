@@ -191,15 +191,18 @@ public final class HostNameMappings {
             String[] parts = unindented.split("\t");
             switch (parts[0]) {
                 case "c" -> {
+                    requireColumns(parts, 2, 1 + namespaceOffset, index, line, "类行");
                     owner = parts[1];
                     targetBySource.put(parts[1], textAt(parts, 1 + namespaceOffset, index, line));
                 }
                 case "m" -> {
                     requireOwner(owner, index, line);
+                    requireColumns(parts, 3, 2 + namespaceOffset, index, line, "方法行");
                     methods.put(memberKey(owner, parts[2], parts[1]), textAt(parts, 2 + namespaceOffset, index, line));
                 }
                 case "f" -> {
                     requireOwner(owner, index, line);
+                    requireColumns(parts, 3, 2 + namespaceOffset, index, line, "字段行");
                     fields.put(memberKey(owner, parts[2], parts[1]), textAt(parts, 2 + namespaceOffset, index, line));
                 }
                 case "p" -> {
@@ -370,6 +373,44 @@ public final class HostNameMappings {
             return Optional.ofNullable(fieldsByNameOnly.get(sourceOwner + "|" + sourceName));
         }
         return mapped;
+    }
+
+    /**
+     * 全表按成员名查对照（不看 owner）。
+     *
+     * <p>用途只有一个：继承来的成员在 SRG 表里挂在**声明者**名下，而选择器给的是子类。
+     * 全表同名对应多个对照时不猜，全部返回让调用方按歧义处理。
+     */
+    public List<String> mappedMembersGlobally(String sourceName, MemberKind kind) {
+        Set<String> mapped = new TreeSet<>();
+        Map<String, String> table = kind == MemberKind.METHOD ? methods : fields;
+        table.forEach((key, value) -> {
+            String[] parts = key.split("\\|", -1);
+            if (parts.length == 3 && parts[1].equals(sourceName)) {
+                mapped.add(value);
+            }
+        });
+        if (mapped.isEmpty() && kind == MemberKind.FIELD) {
+            fieldsByNameOnly.forEach((key, value) -> {
+                int bar = key.indexOf('|');
+                if (bar > 0 && key.substring(bar + 1).equals(sourceName)) {
+                    mapped.add(value);
+                }
+            });
+        }
+        return List.copyOf(mapped);
+    }
+
+    /** 全表按「成员名 + 描述符」查对照；继承成员挂在声明者名下时用它。 */
+    public Optional<String> mappedMemberGlobally(String sourceName, String descriptor, MemberKind kind) {
+        Map<String, String> table = kind == MemberKind.METHOD ? methods : fields;
+        String suffix = "|" + sourceName + "|" + descriptor;
+        for (Map.Entry<String, String> entry : table.entrySet()) {
+            if (entry.getKey().endsWith(suffix)) {
+                return Optional.of(entry.getValue());
+            }
+        }
+        return Optional.empty();
     }
 
     /** 同一个 SRG 名在某个类里的全部对照（升序）；空表示这张表里没有它。 */
@@ -607,6 +648,26 @@ public final class HostNameMappings {
                     + line);
         }
         return type;
+    }
+
+    /**
+     * tiny v2 的列数下限检查。
+     *
+     * <p>为什么要在读列之前检查：{@code parts[2]} 在短行上直接抛 AIOOBE，而那是**我们的**崩溃，
+     * 不是「这份映射表畸形」的带码拒绝。畸形输入必须给出「第几行、期望几列、实到几列」的说明，
+     * 不许让数组越界冒到上层——它在测试里是一条红，在生产里就是 EXIT=3。
+     */
+    private static void requireColumns(
+            String[] parts, int minimum, int targetColumn, int lineIndex, String line, String kind) {
+        if (parts.length < minimum) {
+            throw new IllegalArgumentException("Tiny v2 第 " + (lineIndex + 1) + " 行是" + kind
+                    + "，期望至少 " + minimum + " 列，实到 " + parts.length + " 列: " + line);
+        }
+        if (parts.length <= targetColumn) {
+            throw new IllegalArgumentException("Tiny v2 第 " + (lineIndex + 1) + " 行是" + kind
+                    + "，缺少目标命名空间列（需要第 " + (targetColumn + 1) + " 列，实到 "
+                    + parts.length + " 列）: " + line);
+        }
     }
 
     private static String textAt(String[] parts, int column, int lineIndex, String line) {

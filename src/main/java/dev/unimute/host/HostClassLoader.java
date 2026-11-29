@@ -210,6 +210,43 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         this.transformed = copy;
         this.libraryClasses = new TreeMap<>(libraryClasses);
         this.jarPath = hostJar;
+        reportHeldBridgeNames(hostJar);
+    }
+
+    /**
+     * 宿主手里握着、但**不许由宿主作答**的桥接类有多少个：真机一行 {@code bridge-split … holds-class=yes
+     * same-owner=no} 说明宿主 jar 里也有 {@code org/slf4j/**} 的字节（索引为了注入类表把库并了进去）。
+     *
+     * <p>现在 {@link #BRIDGE_PREFIXES} 让父层独答，所以不会炸；但「宿主持有而不答」这件事本身要能数出来，
+     * 否则哪天有路径让宿主 child-first 定义这些名字，「实现不是子类型」会原样回来，而且没人知道有多少个。
+     * 只数条目名，不读字节——这条只在建加载器时印一次。
+     */
+    private static void reportHeldBridgeNames(Path hostJar) {
+        java.util.List<String> held = new java.util.ArrayList<>();
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(hostJar.toFile())) {
+            java.util.Enumeration<? extends java.util.zip.ZipEntry> entries = zip.entries();
+            while (entries.hasMoreElements()) {
+                String name = entries.nextElement().getName();
+                if (!name.endsWith(".class")) {
+                    continue;
+                }
+                for (String prefix : BRIDGE_PREFIXES) {
+                    if (name.startsWith(prefix)) {
+                        held.add(name);
+                        break;
+                    }
+                }
+            }
+        } catch (IOException unreadable) {
+            reportDefect("host-held-bridge count=unreadable jar=" + hostJar.getFileName()
+                    + " reason=" + unreadable + "（这条只影响观测；宿主类解析自身有各自的码）");
+        }
+        if (!held.isEmpty()) {
+            java.util.Collections.sort(held);
+            System.out.println("host-held-bridge names=" + held.size()
+                    + " rule=parent-only jar=" + hostJar.getFileName()
+                    + " first=" + held.get(0));
+        }
     }
 
     /**
@@ -508,7 +545,9 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
                     + owners.stream().map(ModClassLoader::modId).toList()
                     + " 的制品里；冲突不降级——先到者胜会让另一个模组的 instanceof 静默失效");
         }
-        return owners.get(0).load(binaryName);
+        // 用 loadOwn 而不是 load：load 会先委托父加载器（就是本加载器），本加载器又回头问模组，
+        // 同一个名字来回委托直到栈耗尽。这里直接由那只加载器定义自己的字节，单向。
+        return owners.get(0).loadOwn(binaryName);
     }
 
     /**
@@ -597,6 +636,14 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
     @Override
     protected Class<?> findClass(String name) throws ClassNotFoundException {
         String internal = name.replace('.', '/');
+        if (startsWith(internal, UNSUPPORTED_SHIM_PREFIXES)) {
+            // 这一子树引用的类型在 1.20.1 根本不存在（1.12 的 launchwrapper），端上来必然在链接期炸。
+            // 判据必须写在**字节的唯一入口**上：上一版只写进 readExclusiveLibraryClasses，于是另一条来源
+            // 照旧供字节，模组得到的不是「点名类名的拒绝」，而是 resolveClass 时一句
+            // NoClassDefFoundError——读的人只看到「链接失败」，看不出这是我们有意不支持。
+            throw new ClassNotFoundException(CLASS_ABSENT + ": " + name
+                    + " 属于我们明确不支持的垫片子树（它引用 1.12 时代已不存在的类型），本加载器不提供它的字节");
+        }
         Optional<byte[]> own = ownBytes(internal);
         if (own.isPresent()) {
             byte[] bytes = own.get();

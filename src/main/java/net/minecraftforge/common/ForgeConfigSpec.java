@@ -22,9 +22,13 @@ import java.util.function.Supplier;
  *   <li><b>我们还没有配置文件的读取器</b>（上游走 nightconfig，我们的宿主里没有那份依赖），
  *       所以当前值恒等于默认值：这与上游「配置文件不存在」时的行为一致，但模组若期望玩家改配置生效，
  *       此时不生效。这个事实在第一次取值时打一行码（{@link #DEFAULTS_ONLY}），不静默。</li>
- *   <li>{@code setConfig(CommentedConfig)}、{@code Builder#configure(Function)} 需要 nightconfig 与
- *       commons-lang3 的类型，本类<b>不声明</b>它们：调用会在链接期得到 {@code NoSuchMethodError}（明确），
- *       而不是拿到一个假的成功（隐蔽）。</li>
+ *   <li>{@link Builder#configure(java.util.function.Function)} 已按上游字节码实现：先
+ *       {@code apply(this)}、再 {@code build()}、最后 {@code Pair.of(值, spec)}——顺序抄自上游
+ *       {@code forge-1.20.1-47.4.28-universal.jar} 里该方法的字节码（{@code invokeinterface Function.apply}
+ *       → {@code invokevirtual build} → {@code invokestatic Pair.of}）。返回类型是 commons-lang3 的
+ *       {@code Pair}：那是运行期本来就有的真包，我们只借它的类型，不垫一份。</li>
+ *   <li>{@code setConfig(CommentedConfig)} 需要 nightconfig 的类型，本类<b>不声明</b>它：调用会在链接期
+ *       得到 {@code NoSuchMethodError}（明确），而不是拿到一个假的成功（隐蔽）。</li>
  * </ul>
  */
 public final class ForgeConfigSpec {
@@ -144,6 +148,20 @@ public final class ForgeConfigSpec {
 
     /** 配置声明器：模组用它链式写出整棵配置树。 */
     public static final class Builder {
+
+        /**
+         * 上游最常见的静态初始化写法：{@code SPEC = new Builder().configure(Common::new)}。
+         *
+         * <p>语义与上游一致：用这个 builder 调一次工厂，再 {@code build()}，把两者装进 {@code Pair}——
+         * 值的第一个分量是工厂的产物（通常是模组自己的配置持有类），第二个才是 spec。
+         * <b>本类不读配置文件</b>，所以 spec 里的当前值恒为默认值（见类注释）。
+         */
+        public <T> org.apache.commons.lang3.tuple.Pair<T, ForgeConfigSpec> configure(
+                java.util.function.Function<Builder, T> factory) {
+            Objects.requireNonNull(factory, "configure.factory");
+            T built = factory.apply(this);
+            return org.apache.commons.lang3.tuple.Pair.of(built, build());
+        }
 
         private final List<ConfigValue<?>> values = new ArrayList<>();
         private final List<String> path = new ArrayList<>();

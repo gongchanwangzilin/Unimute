@@ -1,0 +1,112 @@
+package net.minecraftforge.event;
+
+import java.util.Objects;
+import java.util.function.BooleanSupplier;
+import net.minecraft.class_1132;
+import net.minecraft.class_1657;
+import net.minecraft.class_1937;
+import net.minecraftforge.eventbus.api.Event;
+import net.minecraftforge.fml.LogicalSide;
+
+/**
+ * 每 tick 一次的事件族（对标 Forge 1.20.1 / 47.4.x 的 {@code net.minecraftforge.event.TickEvent}）。
+ *
+ * <p>上游形状（{@code javap -p} 抄自 {@code forge-1.20.1-47.4.28-universal.jar}）：
+ * <ul>
+ *   <li>{@code TickEvent} 自身持有 {@code type}、{@code side}、{@code phase} 三个 public final 字段，
+ *       构造器 {@code (Type, LogicalSide, Phase)}；</li>
+ *   <li>子类 {@code ServerTickEvent(Phase, BooleanSupplier, MinecraftServer)}、
+ *       {@code ClientTickEvent(Phase)}、{@code PlayerTickEvent(Phase, Player)}、
+ *       {@code LevelTickEvent(LogicalSide, Phase, Level, BooleanSupplier)}；</li>
+ *   <li>{@code haveTime()} 在服务端/关卡那两个子类上存在，语义是「这个 tick 还剩不到 50ms」——
+ *       上游就是问 {@code BooleanSupplier}，所以这里把那个 supplier 原样存着并直接问它，
+ *       不自己另算一份时间。</li>
+ * </ul>
+ *
+ * <p><b>本类不派发任何事件</b>：tick 的驱动方是游戏本身，我们只是让模组的监听器能链接上、能读到字段。
+ * 没实现的上游成员不在此声明（调用会在链接期得到 {@code NoSuchMethodError}，而不是拿到编造的值）。
+ */
+public class TickEvent extends Event {
+
+    /** 上游 {@code TickEvent.Type} 的五个常量，顺序照 {@code javap} 原文。 */
+    public enum Type {
+        LEVEL,
+        PLAYER,
+        CLIENT,
+        SERVER,
+        RENDER
+    }
+
+    /** 上游 {@code TickEvent.Phase}：一个 tick 的开头与结尾。 */
+    public enum Phase {
+        START,
+        END
+    }
+
+    public final Type type;
+    public final LogicalSide side;
+    public final Phase phase;
+
+    public TickEvent(Type type, LogicalSide side, Phase phase) {
+        this.type = Objects.requireNonNull(type, "type");
+        this.side = Objects.requireNonNull(side, "side");
+        this.phase = Objects.requireNonNull(phase, "phase");
+    }
+
+    /** 服务端 tick。 */
+    public static class ServerTickEvent extends TickEvent {
+
+        private final BooleanSupplier haveTime;
+        private final class_1132 server;
+
+        public ServerTickEvent(Phase phase, BooleanSupplier haveTime, class_1132 server) {
+            super(Type.SERVER, LogicalSide.SERVER, phase);
+            this.haveTime = Objects.requireNonNull(haveTime, "haveTime");
+            this.server = server;
+        }
+
+        public boolean haveTime() {
+            return haveTime.getAsBoolean();
+        }
+
+        public class_1132 getServer() {
+            return server;
+        }
+    }
+
+    /** 客户端主循环 tick（没有 side 字段可读以外的信息，上游构造器只有一个 Phase）。 */
+    public static class ClientTickEvent extends TickEvent {
+
+        public ClientTickEvent(Phase phase) {
+            super(Type.CLIENT, LogicalSide.CLIENT, phase);
+        }
+    }
+
+    /** 玩家 tick：{@code player} 是 public final 字段，模组直接读它。 */
+    public static class PlayerTickEvent extends TickEvent {
+
+        public final class_1657 player;
+
+        public PlayerTickEvent(Phase phase, class_1657 player) {
+            super(Type.PLAYER, LogicalSide.SERVER, phase);
+            this.player = Objects.requireNonNull(player, "player");
+        }
+    }
+
+    /** 单个关卡（维度）的 tick：{@code level} 是 public final 字段。 */
+    public static class LevelTickEvent extends TickEvent {
+
+        public final class_1937 level;
+        private final BooleanSupplier haveTime;
+
+        public LevelTickEvent(LogicalSide side, Phase phase, class_1937 level, BooleanSupplier haveTime) {
+            super(Type.LEVEL, side, phase);
+            this.level = Objects.requireNonNull(level, "level");
+            this.haveTime = Objects.requireNonNull(haveTime, "haveTime");
+        }
+
+        public boolean haveTime() {
+            return haveTime.getAsBoolean();
+        }
+    }
+}

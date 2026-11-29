@@ -64,6 +64,17 @@ public final class ModsButton {
      */
     private static final String GET_STRING = "getString";
 
+    /** 分不平那一行时的码：这一屏的子控件表读不出来、或没有可用的锚点，退到固定带装。 */
+    public static final String ANCHOR_ABSENT = "UI_BUTTON_ANCHOR_ABSENT";
+
+    /** 屏幕高度字段（{@code class_437#field_22790}），固定带要靠它算底边。 */
+    private static final String SCREEN_HEIGHT_FIELD = "field_22790";
+
+    /** 固定带的尺寸：只用于分不平那一行时的退路，主路径一律读锚点控件的实测值。 */
+    private static final int FIXED_WIDTH = 120;
+
+    private static final int FIXED_HEIGHT = 20;
+
     /** 名字查不到、按形态兜底命中时留的码：兜底成功也要能查到「这次是猜的」。 */
     public static final String MEMBER_BY_SHAPE = "UI_BUTTON_MEMBER_BY_SHAPE";
 
@@ -154,7 +165,17 @@ public final class ModsButton {
         Object before = childrenCount(screen);
         System.out.println("unimute ui install screen=" + screen.getClass().getName()
                 + " children_before=" + before);
-        Anchor anchor = anchorRow(screen);
+        Anchor anchor;
+        try {
+            anchor = anchorRow(screen);
+        } catch (IllegalStateException noAnchor) {
+            // 「分不平那一行」不是「别装了」的理由：锚点靠子控件表认，而子控件表读不出来时
+            // 玩家仍然该有一个能点开的 Mods 入口。退到固定带，并且这一行必须留痕——
+            // 界面上少了一次「与 Realms 平分」，读日志的人要能看出这次为什么不一样。
+            refuseAnchor(noAnchor);
+            installAtFixedBand(screen, host, pressActionType);
+            return;
+        }
         int x = intField(anchor.widget(), X_FIELD);
         int y = intField(anchor.widget(), Y_FIELD);
         int width = intField(anchor.widget(), WIDTH_FIELD);
@@ -172,6 +193,34 @@ public final class ModsButton {
         if (selftestRequested()) {
             selfTestMods(mods);
         }
+    }
+
+    /**
+     * 锚点分不出来时的唯一出口：一行码 + 原因，绝不静默换布局。
+     *
+     * <p><b>不进缺口台账是有意的</b>：台账回答「这次加载缺了什么功能」，而这里功能一个不少，少的只是一次
+     * 「与 Realms 平分」的排版。把它记成缺口，整个制品就会被判成 {@code PARTIALLY_EFFECTIVE}——
+     * 用一次排版退让污染通过率的分母，比不记更糟。痕迹留在这一行码上，够查。
+     */
+    private static void refuseAnchor(IllegalStateException noAnchor) {
+        System.out.println(ANCHOR_ABSENT + ": " + noAnchor.getMessage() + "；这一屏改用固定带装按钮");
+    }
+
+    /**
+     * 固定带：左下角 {@code x=8}、底边上移 28。这是分不平那一行时的退路，不再是主路径。
+     *
+     * <p>几何与主路径一样「读回来再改」：高度取屏幕自己的 {@code field_22790}，不按屏幕尺寸
+     * 另算一份平行实现——两份几何迟早会分叉，而分叉的那一天没人看得出按钮为什么跑到屏幕外面。
+     */
+    private static void installAtFixedBand(Object screen, ClassLoader host, Class<?> pressActionType) {
+        int x = 8;
+        int y = intField(screen, SCREEN_HEIGHT_FIELD) - 28;
+        Object mods = sized(builder(host, pressActionType, MODS_LABEL, ModsButton::openMods),
+                x, y, FIXED_WIDTH, FIXED_HEIGHT);
+        invoke(addChild(screen, mods), screen, mods);
+        report(screen, MODS_LABEL, mods);
+        System.out.println("unimute ui mods button row=fixed x=" + x + " y=" + y
+                + " w=" + FIXED_WIDTH + " h=" + FIXED_HEIGHT);
     }
 
     /**
@@ -417,7 +466,15 @@ public final class ModsButton {
      * 得有人决定用哪一个。
      */
     private static Object childrenCount(Object screen) {
-        Method method = childrenListMethod(screen.getClass());
+        Method method;
+        try {
+            method = childrenListMethod(screen.getClass());
+        } catch (IllegalStateException unreadable) {
+            // 这是证据行，不是装配的前置条件：子控件表读不出来时按钮照样要装（走固定带），
+            // 这一格记 UNREADABLE 让人看得出「数量未知」与「一个都没有」不是一回事。
+            refuseUnreadable(unreadable.getMessage());
+            return "UNREADABLE";
+        }
         if (method == null) {
             return "UNKNOWN";
         }

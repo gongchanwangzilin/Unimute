@@ -87,6 +87,8 @@ public final class RegistryBridge {
     private static boolean installed;
     private static List<Pending> pendings = new ArrayList<>();
     private static List<HostRunner.Gap> recordedGaps = new ArrayList<>();
+    /** 最近一次算出的摘要行：崩溃页与界面读它，不另算。 */
+    private static Summary lastSummary;
     private static Map<Long, Object> landedValues = new HashMap<>();
     private static long nextHandle = 1L;
 
@@ -216,6 +218,50 @@ public final class RegistryBridge {
         }
     }
 
+    /**
+     * 把若干次类文件扫描折成一份摘要——**唯一一份折算式**，两条路径（游戏内加载 / 命令行加载）都走它。
+     *
+     * <p>两处各写一遍计数，就会出现「一条路径说 matched=3、另一条说 2」而谁都没错的情形；
+     * 这类数字是对外的证据，不许有两个算法。
+     *
+     * @param scans  逐个制品的扫描结果（顺序无关：全部是求和与计数）
+     * @param landed 此刻真的落进原版注册表的条目；还没落地就是空表，{@code registered=0} 是实情
+     */
+    static Summary survey(List<RegistrySiteScanner.Scan> scans, List<Landed> landed) {
+        int scanned = 0;
+        int matched = 0;
+        int executable = 0;
+        int blocked = 0;
+        int unmatched = 0;
+        for (RegistrySiteScanner.Scan sites : scans) {
+            scanned += sites.scannedClasses();
+            matched += sites.matched().size();
+            unmatched += sites.unmatched().size();
+            for (RegistrySiteScanner.Site site : sites.matched()) {
+                if (site.kind().executable()) {
+                    executable++;
+                } else {
+                    blocked++;
+                }
+            }
+        }
+        return new Summary(scanned, matched, executable, blocked, unmatched, landed);
+    }
+
+    /** 本次加载产出的摘要行，供崩溃页与界面复用；还没算过时为空。 */
+    static Optional<String> summaryLine() {
+        synchronized (LOCK) {
+            return Optional.ofNullable(lastSummary == null ? null : lastSummary.line());
+        }
+    }
+
+    /** 记下本次摘要：崩溃页正文要原样印这一行，不许在那里另算一个数字。 */
+    static void remember(Summary summary) {
+        synchronized (LOCK) {
+            lastSummary = summary;
+        }
+    }
+
     /** 本次运行换上全新的一套账（上一次的延迟项与缺口不带过来）。 */
     static void install() {
         synchronized (LOCK) {
@@ -223,6 +269,7 @@ public final class RegistryBridge {
             pendings = new ArrayList<>();
             recordedGaps = new ArrayList<>();
             landedValues = new HashMap<>();
+            lastSummary = null;
             nextHandle = 1L;
         }
     }
@@ -234,6 +281,7 @@ public final class RegistryBridge {
             pendings = new ArrayList<>();
             recordedGaps = new ArrayList<>();
             landedValues = new HashMap<>();
+            lastSummary = null;
             nextHandle = 1L;
         }
     }

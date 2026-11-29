@@ -7,6 +7,8 @@ import dev.unimute.inject.InjectionDetails;
 import dev.unimute.inject.InjectionEngine;
 import dev.unimute.ir.UmIr;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -248,15 +250,23 @@ public final class LoadReportWriter {
      * @return 落盘的报告路径；写盘失败时为空
      * @throws IllegalStateException 一条 {@code REFUSED} 制品其实被交给了加载器
      */
-    public static Optional<Path> write(LoadReport report, Set<String> delivered, Path gameDir, Consumer<String> ledger) {
+    /** 不带 phase 的调用点按「主循环已结束」写：这是这条接口出现之前的唯一时刻。 */
+    public static Optional<Path> write(
+            LoadReport report, Set<String> delivered, Path gameDir, Consumer<String> ledger) {
+        return write(report, delivered, gameDir, ledger, Phase.EXITED);
+    }
+
+    public static Optional<Path> write(
+            LoadReport report, Set<String> delivered, Path gameDir, Consumer<String> ledger, Phase phase) {
         Objects.requireNonNull(report, "report");
         Objects.requireNonNull(delivered, "delivered");
         Objects.requireNonNull(gameDir, "gameDir");
         Objects.requireNonNull(ledger, "ledger");
+        Objects.requireNonNull(phase, "phase");
         requireRefusedNotDelivered(report, delivered);
         Path target = gameDir.resolve(FILE_NAME);
         try {
-            report.writeJson(target);
+            writeWithPhase(report, target, phase);
         } catch (IOException unwritable) {
             reportDefect(
                     HostFailure.REPORT_WRITE_FAILED,
@@ -265,8 +275,48 @@ public final class LoadReportWriter {
             return Optional.empty();
         }
         ledger.accept("report-write ok path=" + target.toAbsolutePath()
-                + " artifacts=" + report.artifacts().size());
+                + " artifacts=" + report.artifacts().size() + " phase=" + phase.text());
         return Optional.of(target);
+    }
+
+    /**
+     * 这份文件是在哪一刻写的：玩家关窗口、强杀、崩在中途时，看这个字段就知道读到的是哪一段。
+     *
+     * <p>{@code loaded} = 加载阶段已结束、主循环还没开始（此时入口点计数与落地数可能还是 0，那是实情）；
+     * {@code exited} = 主循环正常返回，计数补全；{@code shutdown} = 进程结束钩子里补写的最后一份。
+     */
+    public enum Phase {
+        LOADED("loaded"),
+        EXITED("exited"),
+        SHUTDOWN("shutdown");
+
+        private final String text;
+
+        Phase(String text) {
+            this.text = text;
+        }
+
+        /** JSON 里的取值；固定小写，不随语言环境变。 */
+        public String text() {
+            return text;
+        }
+    }
+
+    /**
+     * 写文件：正文仍由 {@link LoadReport#toJson()} 独占（那是明细的唯一来源），本方法只在外面加一个
+     * {@code phase} 字段。**不加时间戳**——输出要保持可比，同一份输入必须给出同一个文件。
+     */
+    private static void writeWithPhase(LoadReport report, Path target, Phase phase) throws IOException {
+        Path parent = target.getParent();
+        if (parent != null) {
+            Files.createDirectories(parent);
+        }
+        com.fasterxml.jackson.databind.node.ObjectNode root = report.toJson();
+        root.put("phase", phase.text());
+        Files.writeString(
+                target,
+                new com.fasterxml.jackson.databind.ObjectMapper().writerWithDefaultPrettyPrinter().writeValueAsString(root),
+                StandardCharsets.UTF_8);
     }
 
     /** 不变式：写了 {@code REFUSED} 的制品必须确实没被交给加载器。 */

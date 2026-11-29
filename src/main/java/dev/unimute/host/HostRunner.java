@@ -340,6 +340,7 @@ public final class HostRunner implements AutoCloseable {
         RegistryBridge.Result landing = RegistryBridge.land(parent);
         gaps.addAll(landing.gaps());
         summary = scan.summary(landing.landed());
+        RegistryBridge.remember(summary);
         if (!pending.failures().isEmpty()) {
             return new Outcome.Refused(
                     pending.failures(),
@@ -377,39 +378,33 @@ public final class HostRunner implements AutoCloseable {
      * <p>分开取会印出「matched=3 且 unmatched=0，却有两条 unmatched 缺口」这种自相矛盾的行——那比没有更糟，
      * 它看起来像个证据。
      */
-    private record RegistryScan(
-            int scanned, int matched, int executable, int blocked, int unmatched, List<Gap> gaps) {
+    private record RegistryScan(RegistryBridge.Summary counted, List<Gap> gaps) {
 
         RegistryBridge.Summary summary(List<RegistryBridge.Landed> landed) {
-            return new RegistryBridge.Summary(scanned, matched, executable, blocked, unmatched, landed);
+            return new RegistryBridge.Summary(
+                    counted.scanned(),
+                    counted.matched(),
+                    counted.executable(),
+                    counted.blocked(),
+                    counted.unmatched(),
+                    landed);
         }
     }
 
     private static RegistryScan scanRegistrations(
             List<UmIr.Mod> mods, Map<String, ModDeclarations> declarations) {
-        int scanned = 0;
-        int matched = 0;
-        int executable = 0;
-        int blocked = 0;
-        int unmatched = 0;
+        List<RegistrySiteScanner.Scan> scans = new ArrayList<>();
         List<Gap> gaps = new ArrayList<>();
         for (UmIr.Mod mod : mods) {
             RegistrySiteScanner.Scan sites = declarations
                     .getOrDefault(mod.mod().id(), ModDeclarations.none())
                     .sites();
-            scanned += sites.scannedClasses();
-            matched += sites.matched().size();
-            unmatched += sites.unmatched().size();
-            for (RegistrySiteScanner.Site site : sites.matched()) {
-                if (site.kind().executable()) {
-                    executable++;
-                }
-            }
-            SiteGaps named = siteGaps(mod.mod().id(), sites);
-            blocked += named.blocked();
-            gaps.addAll(named.gaps());
+            scans.add(sites);
+            gaps.addAll(siteGaps(mod.mod().id(), sites).gaps());
         }
-        return new RegistryScan(scanned, matched, executable, blocked, unmatched, List.copyOf(gaps));
+        // 计数只有一处实现：与游戏内路径共用 RegistryBridge.survey。
+        RegistryBridge.Summary counted = RegistryBridge.survey(scans, List.of());
+        return new RegistryScan(counted, List.copyOf(gaps));
     }
 
     /**

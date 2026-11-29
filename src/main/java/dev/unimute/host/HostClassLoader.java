@@ -435,54 +435,47 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
     }
 
     /**
-     * 桥接包第一次解析就把「谁定义它」打出来，并且**同一次打印里**说明入口 jar 上是否还有另一份。
+     * 桥接包第一次解析就把「谁定义它」打出来，并且**同一次打印里**说明链上还有谁握着这份字节。
      *
      * <p>为什么要提前打：等到 {@code not a subtype} 再查时，日志里只剩「实现自己的 {@code <clinit>} 失败」，
      * 真正的因（两份同名类）已经被淹没。
+     *
+     * <p><b>观测不许有加载副作用</b>：这里只用 {@code getResource} 问「那边有没有这份字节」，
+     * <b>绝不</b> {@code Class.forName}。真机上 {@code LogUtils.<clinit>} 正要这个类时我们进来报告，
+     * 若在同一个名字上再发一次加载，JVM 判为 {@code ClassCircularityError}——观测把游戏弄崩了，
+     * 而栈指向 {@code LogUtils}，看起来像游戏的问题。而这个类此刻已经解析完了：
+     * 「谁定义它」由传进来的 {@code resolved} 直接给出，不需要再加载任何东西。
      */
     private void reportBridgeOnce(String binaryName, String internal, Class<?> resolved) {
         if (!bridgeReported.add(internal)) {
             return;
         }
         ClassLoader definer = resolved.getClassLoader();
-        boolean appCopy = OUR_CLASSES.getResource(internal + ".class") != null;
         System.out.println("bridge-api name=" + internal
                 + " answered-by=" + label(definer)
-                + " creator-copy=" + (appCopy ? "yes" : "no")
+                + " creator-copy=" + (holdsClass(OUR_CLASSES, internal) ? "yes" : "no")
                 + " rule=parent-only");
-        // 同一个名字只要被两只加载器各答一次，ServiceLoader 的 isAssignableFrom 就会失败，
-        // 而报错写的是「实现不是子类型」——那行不指向真正的因。所以这里把**每一只候选加载器**
-        // 各自答出的 Class 身份并排打出来：一眼能看出是漏了某个前缀还是有人绕过了 findClass。
-        // bootstrap 加载器（parent == null）的合法表示，直接写进候选表，不在循环里对 null 分叉。
+        // 同一个名字只要被两只加载器各握一份字节，ServiceLoader 的 isAssignableFrom 就会失败，
+        // 而报错写的是「实现不是子类型」——那行不指向真正的因。所以这里把**链上每一只加载器**
+        // 是否握着这份字节并排打出来：一眼能看出是漏了某个前缀还是有人绕过了 findClass。
         java.util.Set<ClassLoader> candidates = new java.util.LinkedHashSet<>(
                 java.util.Arrays.asList(getParent(), OUR_CLASSES, this));
         for (ClassLoader candidate : candidates) {
-            java.util.Optional<Class<?>> other = requirePresentClass(candidate, binaryName);
             System.out.println("bridge-split iface=" + internal + " iface-loader=" + label(definer)
-                    + " candidate=" + label(candidate) + " candidate-loader="
-                    + other.map(defined -> label(defined.getClassLoader())).orElse("（答不上）")
-                    + " same=" + other.map(defined -> Boolean.toString(defined == resolved)).orElse("n/a"));
+                    + " candidate=" + label(candidate)
+                    + " holds-class=" + (holdsClass(candidate, internal) ? "yes" : "no")
+                    + " same-owner=" + (candidate == definer ? "yes" : "no"));
         }
+    }
+
+    /** 某只加载器握不握着这份字节：只看资源表，不装类——装类就有副作用，而这里只做观测。 */
+    private static boolean holdsClass(ClassLoader loader, String internal) {
+        return loader != null && loader.getResource(internal + ".class") != null;
     }
 
     /** 加载器名@身份哈希：两只同名加载器只能靠身份哈希区分，名字本身会完全一样。 */
     private static String label(ClassLoader loader) {
         return loader == null ? "bootstrap" : loader.getName() + "@" + Integer.toHexString(System.identityHashCode(loader));
-    }
-
-    /**
-     * 某只候选加载器能不能答这个类：判据是「那边有没有这份资源」，没有就是空（不装、不猜）；
-     * 资源在却装不上是真失败，抛出去。
-     */
-    private static java.util.Optional<Class<?>> requirePresentClass(ClassLoader loader, String binaryName) {
-        return java.util.Optional.ofNullable(loader == null ? null : loader.getResource(binaryName.replace('.', '/') + ".class"))
-                .map(resource -> {
-                    try {
-                        return Class.forName(binaryName, false, loader);
-                    } catch (ClassNotFoundException absent) {
-                        throw new IllegalStateException("资源在却装不上：" + binaryName + " by " + label(loader), absent);
-                    }
-                });
     }
 
     /** 目前暴露给本加载器的模组 id，按并入顺序：摘要行与诊断行都读这一处。 */

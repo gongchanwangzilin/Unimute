@@ -37,21 +37,31 @@ class HostInitializerTargetTest {
         assertEquals("<init>(Lnet/minecraft/class_2540;)V", resolved.member());
     }
 
+    /**
+     * 上游 Mixin 8.5 的口径是「取第一条、其余不注入、不报错」（{@code Quantifier.DEFAULT} max=-1 夹成 1，
+     * {@code InjectionInfo.findRootTargets} 到 maxCount 就 break，min=0 不抛）。我们跟随上游，
+     * 但必须留一行可读的台账：候选几个、选了哪条、其余几条没注。
+     */
     @Test
-    void constructorWithoutDescriptorIsAmbiguousWhenTheClassHasOverloads(@TempDir Path directory) throws IOException {
+    void constructorWithoutDescriptorTakesTheFirstCandidateAndRecordsTheChoice(@TempDir Path directory) throws IOException {
         JarInjectionTargetRegistry registry = registry(directory);
 
-        InjectionTargetRegistry.Resolution.Unresolved unresolved = assertInstanceOf(
-                InjectionTargetRegistry.Resolution.Unresolved.class,
+        InjectionTargetRegistry.Resolution.Resolved resolved = assertInstanceOf(
+                InjectionTargetRegistry.Resolution.Resolved.class,
                 registry.resolve(OVERLOADED, "<init>"),
-                "两个构造器时不许取第一个：注错重载比注入失败更糟");
+                "多候选时跟随上游取第一条，不再拒绝");
 
-        assertEquals("MIXIN_TARGET_MEMBER_AMBIGUOUS", unresolved.refusal().code());
+        assertEquals(1, registry.choices().size(), "选过就必须留痕");
+        JarInjectionTargetRegistry.Choice choice = registry.choices().get(0);
+        assertEquals(resolved.member() + " @" + resolved.declaredBy(), choice.chosen(), "台账里的那一条必须就是解析结果");
+        assertEquals(2, choice.candidates());
+        assertEquals(1, choice.skipped().size(), "另一个构造器必须记成「未注入」，不许静默消失");
         assertTrue(
-                unresolved.refusal().detail().contains("<init>(Lnet/minecraft/class_2540;)V")
-                        && unresolved.refusal().detail().contains(
-                                "<init>(Lnet/minecraft/class_2960;Lnet/minecraft/class_2540;)V"),
-                "候选必须全列: " + unresolved.refusal().detail());
+                registry.choiceLines().get(0).startsWith("MIXIN_TARGET_FIRST_CANDIDATE_CHOSEN "),
+                "观测行要有固定的机器可读前缀: " + registry.choiceLines());
+        assertTrue(
+                registry.choiceLines().get(0).contains("<init>(Lnet/minecraft/class_2960;Lnet/minecraft/class_2540;)V"),
+                "没注入的那条必须带名字+描述符原文: " + registry.choiceLines());
     }
 
     @Test

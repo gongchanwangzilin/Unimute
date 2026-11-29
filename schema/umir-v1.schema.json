@@ -445,6 +445,15 @@
         "origin": {
           "$ref": "#/$defs/origin"
         },
+        "finalMembers": {
+          "description": "@Final 标注的目标成员（name+descriptor，与 shadowMembers 同一种写法）。只承载声明；运行期语义属注入层，且对一个成员生效不影响其它成员——把它当类级事实会让整类被抬成最高优先级，抢占顺序与上游相反而且不报错。",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
         "priority": {
           "description": "@Mixin(priority) 的声明值，仅承载声明、不在 IR 里折算默认值：没读到就是空，默认 1000 属运行期语义（类级 > 配置 mixinPriority > 1000，由消费方一处实现）。写成带默认值的必填会让「模组声明 1000」与「我们没读到」在数据上分不开。负值属非法声明，转换期拒绝。",
           "type": "integer",

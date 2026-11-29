@@ -2,6 +2,7 @@ package dev.unimute.ir;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.OptionalInt;
 
 /**
  * 中间表示 UMIR v1.0.0 的类型化模型。字段定义见 {@code schema/umir-v1.schema.json}，
@@ -326,6 +327,17 @@ public final class UmIr {
      *             {@code environment}」的交集——{@code mixins} 清单两侧、{@code client} 清单仅客户端、
      *             {@code server} 清单仅服务端；来源没有任何单侧声明时为 {@link Side#BOTH}。单侧类在别的
      *             宿主侧别上不生效，由预检逐类裁剪，与模组级 {@link Mod#side()} 是两层声明。
+     * @param priority {@code @Mixin(priority = N)} 的类级优先级；**没读到就是空，不填 1000**——
+     *             「没声明」与「声明了 1000」在上游是两个不同的事实，只是取值恰好相同，
+     *             用一个默认值把前者写成后者，现场就再也分不出「模组没写」与「我们没读」。
+     *             取生效值用 {@link #effectivePriority(UmIr.MixinConfig)}：类级 &gt; 配置 {@code mixinPriority}
+     *             &gt; {@link MixinConfig#DEFAULT_PRIORITY}。负数一律拒绝（上游用 -1 表示「用默认值」，
+     *             那是读注解的人该折掉的，到了 IR 说明填错了）。
+     * @param finalMembers {@code @Final} 标注的目标成员（与 {@code shadowMembers} 同一种写法 name+descriptor），
+     *             按字典序去重。它不是「类级优先级」的另一个值，而是**方法级**的一维：
+     *             上游 {@code Final.java:49-55} 的效果等于「本 mixin 对那个成员的有效优先级为
+     *             {@link #FINAL_PRIORITY}」——只对那个成员生效，不改变本类对别的成员的次序。
+     *             所以查询走 {@link #effectivePriority(UmIr.MixinConfig, String)}，参数里必须带目标成员。
      */
     public record MixinClass(
             String className,
@@ -334,7 +346,16 @@ public final class UmIr {
             List<InjectionTarget> injectionTargets,
             Origin origin,
             boolean optional,
-            List<String> shadowMembers) {
+            List<String> shadowMembers,
+            List<String> finalMembers,
+            OptionalInt priority) {
+
+        /**
+         * {@code @Final} 在优先级上的等效值：上游用「比任何声明值都大」表达「这个成员由我定」。
+         *
+         * <p>{@code Integer.MAX_VALUE} 不是随便挑的数——上游拿它当哨兵，任何 {@code priority = N} 都压不过它。
+         */
+        public static final int FINAL_PRIORITY = Integer.MAX_VALUE;
         public MixinClass {
             requireText(className, "mixinClass.className");
             requireText(classEntry, "mixinClass.classEntry");
@@ -343,6 +364,72 @@ public final class UmIr {
             Objects.requireNonNull(origin, "mixinClass.origin");
             shadowMembers =
                     sortedKeys(Objects.requireNonNull(shadowMembers, "mixinClass.shadowMembers"), "mixinClass.shadowMembers");
+            finalMembers =
+                    sortedKeys(Objects.requireNonNull(finalMembers, "mixinClass.finalMembers"), "mixinClass.finalMembers");
+            Objects.requireNonNull(priority, "mixinClass.priority");
+            if (priority.isPresent() && priority.getAsInt() < 0) {
+                throw new IllegalArgumentException(
+                        "mixinClass.priority 不得为负（上游用 -1 表示「未声明」，读注解时该折成「空」而不是写进 IR）: "
+                                + priority.getAsInt());
+            }
+        }
+
+        /**
+         * 本类对<b>某个目标成员</b>的生效优先级——注入层与预检的唯一取值点，不许各处各写一遍。
+         *
+         * <p>两个来源、两个作用域，顺序是上游定的：
+         *
+         * <ol>
+         *   <li>{@code @Final} 标了这个成员 → {@link #FINAL_PRIORITY}（方法级，凌驾一切；{@code Final.java:49-55}）；</li>
+         *   <li>本类声明了 {@code @Mixin(priority = N)} → {@code N}（类级，缺省 1000；{@code Mixin.java:96}）；</li>
+         *   <li>都没有 → 配置的 {@code mixinPriority}。</li>
+         * </ol>
+         *
+         * <p>为什么必须带成员参数：{@code @Final} 只对「我已经注入到那个方法」生效，不带成员就会把方法级的事实
+         * 当成类级的事实，于是同一个类在别的成员上也被判成最高优先级——抢占结果与上游相反，而且没有任何报错。
+         *
+         * @param config       本类所属配置（提供 {@code mixinPriority}）
+         * @param targetMember 目标成员，写法与 {@code shadowMembers}／{@code finalMembers} 相同（name+descriptor）
+         */
+        public int effectivePriority(MixinConfig config, String targetMember) {
+            Objects.requireNonNull(config, "config");
+            requireText(targetMember, "mixinClass.targetMember");
+            if (finalMembers.contains(targetMember)) {
+                return FINAL_PRIORITY;
+            }
+            return classPriority(config);
+        }
+
+        /** 不含方法级那一维的类级生效优先级：类级注解 &gt; 配置 {@code mixinPriority}。 */
+        private int classPriority(MixinConfig config) {
+            return priority.isPresent() ? priority.getAsInt() : config.mixinPriority();
+        }
+
+        /**
+         * 带 {@code @Pseudo}／{@code @Shadow} 声明、**不带类级优先级**的构造。
+         *
+         * <p>用它造出来的对象 {@code priority} 是空，交给 {@link #effectivePriority(UmIr.MixinConfig)} 回落；
+         * 读到了 {@code @Mixin(priority = N)} 的调用点必须改用带 {@code priority} 的那个构造，
+         * 否则「模组声明了 2000」会被当成「没声明」——这正是这条槽位要堵的静默丢失。
+         */
+        public MixinClass(
+                String className,
+                String classEntry,
+                Side side,
+                List<InjectionTarget> injectionTargets,
+                Origin origin,
+                boolean optional,
+                List<String> shadowMembers) {
+            this(
+                    className,
+                    classEntry,
+                    side,
+                    injectionTargets,
+                    origin,
+                    optional,
+                    shadowMembers,
+                    List.of(),
+                    OptionalInt.empty());
         }
 
         /** 不带 {@code @Pseudo} 标记与 {@code @Shadow} 声明的便捷构造。 */
@@ -352,12 +439,30 @@ public final class UmIr {
                 Side side,
                 List<InjectionTarget> injectionTargets,
                 Origin origin) {
-            this(className, classEntry, side, injectionTargets, origin, false, List.of());
+            this(
+                    className,
+                    classEntry,
+                    side,
+                    injectionTargets,
+                    origin,
+                    false,
+                    List.of(),
+                    List.of(),
+                    OptionalInt.empty());
         }
 
         /** 不带类级侧别声明的便捷构造：等价于 {@code side=BOTH}。 */
         public MixinClass(String className, String classEntry, List<InjectionTarget> injectionTargets, Origin origin) {
-            this(className, classEntry, Side.BOTH, injectionTargets, origin, false, List.of());
+            this(
+                    className,
+                    classEntry,
+                    Side.BOTH,
+                    injectionTargets,
+                    origin,
+                    false,
+                    List.of(),
+                    List.of(),
+                    OptionalInt.empty());
         }
     }
 

@@ -114,6 +114,7 @@ Java 侧的类型化模型是 `dev.unimute.ir.UmIr`，构造即校验必填字�
 | `/mixinClass/side` | enum(CLIENT, SERVER, BOTH) | 必填 | 该类生效的侧别：`client` 清单 → CLIENT、`server` 清单 → SERVER、`mixins` 清单 → BOTH，再与 `fabric.mod.json#/mixins` 对象形式的 `environment` 求交；没有单侧声明时为 BOTH。只约束这一类，不改变模组级 `/side` |
 | `/mixinClass/injectionTargets` | array\<injectionTarget\> | 必填 | 按 targetClass、member、strategy 排序 |
 | `/mixinClass/optional` | boolean | 可选 | `@Pseudo` 声明的可选目标：目标类缺失时允许跳过 |
+| `/mixinClass/finalMembers` | array\<string\> | 可选 | `@Final` 标注的目标成员（name+descriptor，与 `shadowMembers` 同一种写法），按固定排序键排序。只承载声明；**它是成员级事实，不是类级**——把它当类级会让整类被抬到最高优先级，抢占顺序与上游相反而且一声不响。写在类上的 `@Final` 带码拒绝（`mixin-final-without-member`），不退化成类级声明 |
 | `/mixinClass/priority` | int, ≥0 | 可选 | `@Mixin(priority)` 的声明值。**只承载声明，不折算默认值**：没声明就是空，默认 1000 属运行期语义（类级 > 配置 `mixinPriority` > 1000，由消费方一处实现）。写成带默认值的必填会让「模组声明 1000」与「我们没读到」在数据上分不开；负值属非法声明，转换期拒绝 |
 | `/mixinClass/shadowMembers` | array\<string\> | 可选 | `@Shadow` 声明的成员（name+descriptor），只承载声明；运行期语义属注入层 |
 | `/mixinClass/origin` | origin | 必填 | 溯源，指向该 Mixin 在配置文件中的声明 |

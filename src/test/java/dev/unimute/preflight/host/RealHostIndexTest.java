@@ -169,13 +169,9 @@ class RealHostIndexTest {
         }
 
         assertTrue(
-                beforeTargets.stream()
-                        .anyMatch(target -> target.startsWith(
-                                "net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity#")),
-                "改前证据: Jade 的目标里没有 AbstractFurnaceBlockEntity，实际 " + beforeTargets);
-        assertTrue(
-                beforeTargets.stream().anyMatch(target -> target.startsWith("net.minecraft.server.level.ChunkMap#")),
-                "改前证据: 目标里没有 ChunkMap，实际 " + beforeTargets);
+                beforeTargets.stream().anyMatch(target -> isVanilla(classOf(target))),
+                "改前证据: 语料里至少要有制品把目标打在 vanilla 类上，"
+                        + "否则这条用例证明不了「真宿主索引把 vanilla 类的类缺失清零」；实际 " + beforeTargets);
         assertTrue(classGapsBefore.get(JADE) >= 2, "Jade 改前的类缺失至少 2 条，实际 " + classGapsBefore.get(JADE));
         assertTrue(classGapsBefore.get(BALM) >= 10, "balm 改前的类缺失至少 10 条，实际 " + classGapsBefore.get(BALM));
         assertEquals(List.of(), vanillaClassGaps, "真宿主索引上线后，vanilla 类的「宿主里没有这个类」拒绝必须归零");

@@ -25,9 +25,9 @@ import java.util.Set;
 final class SliceReader {
 
     private static final Set<String> SLICE_ELEMENTS = Set.of("id", "from", "to");
-    private static final Set<String> AT_ELEMENTS = Set.of("value", "target", "ordinal", "shift", "remap");
+    private static final Set<String> AT_ELEMENTS = Set.of("value", "target", "ordinal", "shift", "remap", "args");
     private static final Set<AtKind> ENDPOINT_KINDS =
-            Set.of(AtKind.HEAD, AtKind.RETURN, AtKind.TAIL, AtKind.INVOKE, AtKind.FIELD, AtKind.NEW);
+            Set.of(AtKind.HEAD, AtKind.RETURN, AtKind.TAIL, AtKind.INVOKE, AtKind.FIELD, AtKind.NEW, AtKind.CONSTANT);
 
     private SliceReader() {}
 
@@ -141,10 +141,42 @@ final class SliceReader {
                     origin + "=" + kind.get() + " 不接受 target=\"" + targetText.get() + "\""));
             return Optional.empty();
         }
+        Optional<ConstantArgs> constant = Optional.empty();
+        Optional<java.util.Map<String, String>> args = ConstantArgs.argsOf(at);
+        if (args.isPresent() && kind.get() != AtKind.CONSTANT) {
+            sink.add(refuse(context, InjectionRejectionCode.AT_ELEMENT_UNSUPPORTED,
+                    origin + " 写了 args=" + args.get() + "，但只有 CONSTANT 端点解释 args（常量判别式）"));
+            return Optional.empty();
+        }
+        if (kind.get() == AtKind.CONSTANT) {
+            if (args.isEmpty()) {
+                sink.add(refuse(context, InjectionRejectionCode.AT_CONSTANT_DISCRIMINATOR_MISSING,
+                        origin + "=CONSTANT 没有 args 判别式：区间边界必须指明落在哪一种常量上，"
+                                + "上游在这里抛 No constant discriminator could be parsed in @At(\"CONSTANT\") args"));
+                return Optional.empty();
+            }
+            ConstantArgs.Parse parsed = ConstantArgs.parse(args.get());
+            if (parsed.failed()) {
+                sink.add(refuse(context, codeOf(parsed.reason().orElseThrow()), origin + "=CONSTANT 的 args 无法成为判别式："
+                        + parsed.detail()));
+                return Optional.empty();
+            }
+            constant = parsed.args();
+        }
         if (sink.size() != before) {
             return Optional.empty();
         }
-        return Optional.of(new ArgAt(kind.get(), target, ordinal, ArgAt.Shift.NONE, specifier));
+        return Optional.of(new ArgAt(kind.get(), target, ordinal, ArgAt.Shift.NONE, specifier, constant));
+    }
+
+    /** 判别式读不出来的原因对应哪个拒绝码；四种修复动作不同，不许并成一条。 */
+    private static InjectionRejectionCode codeOf(ConstantArgs.Reason reason) {
+        return switch (reason) {
+            case DISCRIMINATOR_MISSING -> InjectionRejectionCode.AT_CONSTANT_DISCRIMINATOR_MISSING;
+            case DISCRIMINATOR_CONFLICT -> InjectionRejectionCode.CONSTANT_DISCRIMINATOR_CONFLICT;
+            case VALUE_UNREADABLE, ELEMENT_UNKNOWN -> InjectionRejectionCode.AT_ELEMENT_UNSUPPORTED;
+            case ZERO_CONDITION_UNSUPPORTED -> InjectionRejectionCode.CONSTANT_ZERO_CONDITION_UNSUPPORTED;
+        };
     }
 
     private static Optional<MemberRef> parseTarget(

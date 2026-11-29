@@ -1,6 +1,7 @@
 package dev.unimute.inject.arg;
 
 import dev.unimute.inject.AtKind;
+import dev.unimute.preflight.selector.SelectorShapes;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -23,7 +24,11 @@ import java.util.TreeSet;
  *       由定位阶段按优先级解析。</li>
  *   <li><b>整类要么全成，要么拒绝</b>：类里只要有一条拒绝，结果就是 {@link ArgParseResult.Rejected}，
  *       不携带任何计划（CLS-006）。</li>
- *   <li><b>结果确定</b>：计划按种类、目标类、目标成员、处理器、注入点、slice 排序；拒绝按码、定位、
+ *   <li><b>选择器形态的合法性只由 {@link SelectorShapes} 裁定</b>：它说 {@code REFUSE}（语法本身不成立）
+ *       才是拒绝；它说 {@code GAP}（合法的量词/正则），或者形态合法而我们的计划装不下（不带描述符的名字），
+ *       都记 {@link ArgGap} 让那一条声明缺席，同一类的其余声明照常承载。按"有没有描述符"自己判一遍，
+ *       就会把上游允许的 {@code method="tick"} 判成模组写错。</li>
+ *   <li><b>结果确定</b>：计划按种类、目标类、目标成员、处理器、注入点、slice 排序；拒绝与缺口各按码、定位、
  *       理由排序，与字节码里的声明顺序无关。</li>
  * </ol>
  *
@@ -37,21 +42,24 @@ public final class ArgInjectionParser {
     private static final String MODIFY_VARIABLE_DESCRIPTOR =
             "Lorg/spongepowered/asm/mixin/injection/ModifyVariable;";
 
-    private static final Set<String> COMMON_ELEMENTS = Set.of("method", "slice", "at", "remap");
+    private static final Set<String> COMMON_ELEMENTS =
+            Set.of("method", "slice", "at", "remap", "require", "expect", "allow");
     private static final Set<String> MODIFY_ARG_ELEMENTS =
             union(COMMON_ELEMENTS, Set.of("index"));
     private static final Set<String> MODIFY_VARIABLE_ELEMENTS =
             union(COMMON_ELEMENTS, Set.of("print", "ordinal", "index", "name", "argsOnly"));
 
-    private static final Set<String> AT_ELEMENTS = Set.of("value", "target", "ordinal", "shift", "remap");
+    private static final Set<String> AT_ELEMENTS =
+            Set.of("value", "target", "ordinal", "shift", "remap", "args");
     private static final Set<String> SLICE_ELEMENTS = Set.of("id", "from", "to");
 
     private static final Set<AtKind> INVOKE_ONLY = Set.of(AtKind.INVOKE);
     private static final Set<AtKind> VARIABLE_POINTS = Set.of(
             AtKind.HEAD, AtKind.RETURN, AtKind.TAIL, AtKind.INVOKE, AtKind.FIELD, AtKind.NEW,
-            AtKind.STORE, AtKind.LOAD);
+            AtKind.STORE, AtKind.LOAD, AtKind.CONSTANT);
     private static final Set<AtKind> SLICE_ENDPOINT_POINTS = Set.of(
-            AtKind.HEAD, AtKind.RETURN, AtKind.TAIL, AtKind.INVOKE, AtKind.FIELD, AtKind.NEW);
+            AtKind.HEAD, AtKind.RETURN, AtKind.TAIL, AtKind.INVOKE, AtKind.FIELD, AtKind.NEW,
+            AtKind.CONSTANT);
 
     /**
      * 解析一个 Mixin 类的字节码。
@@ -83,12 +91,13 @@ public final class ArgInjectionParser {
         }
 
         List<ArgPlan> plans = new ArrayList<>();
+        List<ArgGap> gaps = new ArrayList<>();
         if (scan.hasMixin() && !scan.targets().isEmpty()) {
             for (AnnotationScan.AnnotatedMethod method : scan.methods()) {
                 for (AnnotationScan.Annotated annotation : method.annotations()) {
                     Optional<ArgKind> kind = kindOf(annotation.descriptor());
                     if (kind.isPresent()) {
-                        plans.addAll(parseAnnotation(scan, method, annotation, kind.get(), refusals));
+                        plans.addAll(parseAnnotation(scan, method, annotation, kind.get(), refusals, gaps));
                     }
                 }
             }
@@ -97,7 +106,7 @@ public final class ArgInjectionParser {
         if (!refusals.isEmpty()) {
             return new ArgParseResult.Rejected(sortedRefusals(refusals));
         }
-        return new ArgParseResult.Accepted(sortedPlans(plans));
+        return new ArgParseResult.Accepted(sortedPlans(plans), sortedGaps(gaps));
     }
 
     private List<ArgPlan> parseAnnotation(
@@ -105,7 +114,8 @@ public final class ArgInjectionParser {
             AnnotationScan.AnnotatedMethod method,
             AnnotationScan.Annotated annotation,
             ArgKind kind,
-            List<ArgRefusal> refusals) {
+            List<ArgRefusal> refusals,
+            List<ArgGap> gaps) {
         String subject = scan.className();
         String declaration = method.member();
         String name = annotationName(annotation.descriptor());
@@ -128,16 +138,33 @@ public final class ArgInjectionParser {
         }
 
         List<MemberRef> selectors = new ArrayList<>();
-        for (String selector : values.texts("method")) {
-            Optional<MemberRef> parsed = MemberRef.parseMethod(selector);
-            if (parsed.isEmpty()) {
+        List<String> methodSelectors = values.texts("method");
+        for (String selector : methodSelectors) {
+            SelectorShapes.Disposition disposition = SelectorShapes.dispositionOf(selector);
+            if (disposition == SelectorShapes.Disposition.REFUSE) {
                 selectors.clear();
                 refusals.add(refuseSelector(subject, declaration, name, selector));
                 break;
             }
-            selectors.add(parsed.get());
+            if (disposition == SelectorShapes.Disposition.GAP) {
+                gaps.add(gap(subject, declaration, ArgGapCode.SELECTOR_SHAPE_UNIMPLEMENTED,
+                        "@" + name + " 的选择器 \"" + selector + "\" 是合法形态（"
+                                + SelectorShapes.classOf(selector) + "）：上游按量词/正则匹配全部成员，"
+                                + "本骨架只解释带描述符的精确选择器，因此这条声明不注入，同一类的其余声明照常加载"));
+                continue;
+            }
+            Optional<MemberRef> parsed = MemberRef.parseMethod(selector);
+            if (parsed.isPresent()) {
+                selectors.add(parsed.get());
+                continue;
+            }
+            gaps.add(gap(subject, declaration, ArgGapCode.SELECTOR_WITHOUT_DESCRIPTOR_UNSUPPORTED,
+                    "@" + name + " 的选择器 \"" + selector + "\" 是合法的不带描述符形态：上游 MemberInfo 保留"
+                            + "空描述符并按名字匹配全部重载（MemberInfo.java:871-913、InjectionInfo.java:601-602），"
+                            + "而 ArgPlan 的落点只有名字+描述符一维，装不下「名字匹配全部重载」，"
+                            + "因此这条声明不注入，同一类的其余声明照常加载"));
         }
-        if (selectors.isEmpty() && values.texts("method").isEmpty()) {
+        if (selectors.isEmpty() && methodSelectors.isEmpty()) {
             refusals.add(refuse(subject, declaration, ArgRefusalCode.SELECTOR_MISSING,
                     "@" + name + " 缺少 method 选择器，无法确定注入目标"));
         }
@@ -192,6 +219,12 @@ public final class ArgInjectionParser {
             argsOnly = values.flag("argsOnly").orElse(false);
         }
 
+        OptionalInt require = countsElement(subject, declaration, name, values, "require", refusals);
+        OptionalInt expect = countsElement(subject, declaration, name, values, "expect", refusals);
+        // allow 只承载不判：上游它是 InjectionInfo 基类元素，上限核对与 require 在同一处（:466-478），
+        // 判定落在装配层。这里读出来进计划，是为了让那一层拿得到值。
+        OptionalInt allow = countsElement(subject, declaration, name, values, "allow", refusals);
+
         if (refusals.size() != before) {
             return List.of();
         }
@@ -216,7 +249,11 @@ public final class ArgInjectionParser {
                         argsOnly,
                         handler,
                         subject,
-                        name));
+                        name,
+                        sliceWritten,
+                        require,
+                        expect,
+                        allow));
             }
         }
         return plans;
@@ -355,6 +392,29 @@ public final class ArgInjectionParser {
         if (shiftValue.isPresent()) {
             shift = parseShift(origin, shiftValue.get().constant(), subject, declaration, refusals);
         }
+        Optional<dev.unimute.inject.ConstantArgs> constant = Optional.empty();
+        List<String> rawArgs = at.texts("args");
+        if (kind.get() != AtKind.CONSTANT && !rawArgs.isEmpty()) {
+            refusals.add(refuse(subject, declaration, ArgRefusalCode.AT_ELEMENT_UNSUPPORTED,
+                    origin + " 写了 args=" + rawArgs + "，但只有 CONSTANT 注入点解释 args（常量判别式）；"
+                            + kind.get() + " 上没有它要筛的东西"));
+            return Optional.empty();
+        }
+        if (kind.get() == AtKind.CONSTANT) {
+            if (rawArgs.isEmpty()) {
+                refusals.add(refuse(subject, declaration, ArgRefusalCode.AT_CONSTANT_DISCRIMINATOR_MISSING,
+                        origin + "=CONSTANT 没有 args 判别式：必须指明落在哪一种常量上"
+                                + "（上游抛 No constant discriminator could be parsed in @At(\"CONSTANT\") args）"));
+                return Optional.empty();
+            }
+            dev.unimute.inject.ConstantArgs.Parse parsed = dev.unimute.inject.ConstantArgs.parse(rawArgs);
+            if (parsed.failed()) {
+                refusals.add(refuse(subject, declaration, constantCodeOf(parsed.reason().orElseThrow()),
+                        origin + "=CONSTANT 的 args 无法成为判别式：" + parsed.detail()));
+                return Optional.empty();
+            }
+            constant = parsed.args();
+        }
         if (refusals.size() != before) {
             return Optional.empty();
         }
@@ -363,7 +423,41 @@ public final class ArgInjectionParser {
                 target,
                 ordinal >= 0 ? OptionalInt.of(ordinal) : OptionalInt.empty(),
                 shift.orElse(ArgAt.Shift.NONE),
-                specifier));
+                specifier,
+                constant));
+    }
+
+    /**
+     * {@code require}/{@code expect}/{@code allow} 三个计数元素。
+     *
+     * <p>负值一律拒绝：上游只用非负整数表示「至少/恰好/至多几处」，负值没有定义（{@code -1} 只作为
+     * 注解缺省值出现在字节码里，而缺省在 ASM 里表现为「元素不存在」）。写负值又想当缺省，等于作者对
+     * 计数有要求却表达不出来，静默按缺省处理会把他要的检查删掉。
+     */
+    private static OptionalInt countsElement(
+            String subject, String declaration, String name, AnnotationValues values, String element,
+            List<ArgRefusal> refusals) {
+        OptionalInt declared = values.number(element);
+        if (declared.isEmpty()) {
+            return OptionalInt.empty();
+        }
+        if (declared.getAsInt() < 0) {
+            refusals.add(refuse(subject, declaration, ArgRefusalCode.ELEMENT_UNSUPPORTED,
+                    "@" + name + " 的 " + element + "=" + declared.getAsInt()
+                            + " 是负数：上游只用非负整数表示计数要求，负值没有定义"));
+            return OptionalInt.empty();
+        }
+        return declared;
+    }
+
+    /** 常量判别式读不出来的原因对应哪个码；四种修复动作不同，不许并成一条。 */
+    private static ArgRefusalCode constantCodeOf(dev.unimute.inject.ConstantArgs.Reason reason) {
+        return switch (reason) {
+            case DISCRIMINATOR_MISSING -> ArgRefusalCode.AT_CONSTANT_DISCRIMINATOR_MISSING;
+            case DISCRIMINATOR_CONFLICT -> ArgRefusalCode.AT_CONSTANT_DISCRIMINATOR_CONFLICT;
+            case VALUE_UNREADABLE, ELEMENT_UNKNOWN -> ArgRefusalCode.AT_ELEMENT_UNSUPPORTED;
+            case ZERO_CONDITION_UNSUPPORTED -> ArgRefusalCode.AT_CONSTANT_ZERO_CONDITION_UNSUPPORTED;
+        };
     }
 
     private Optional<MemberRef> parseTarget(
@@ -432,20 +526,24 @@ public final class ArgInjectionParser {
         };
     }
 
+    /**
+     * 形态本身不成立时的拒绝。合法而没承载的形态不在这里——那是 {@link ArgGap}，因为归因与结局都不同。
+     */
     private ArgRefusal refuseSelector(String subject, String declaration, String name, String selector) {
-        boolean hasDescriptor = selector.indexOf('(') > 0;
-        ArgRefusalCode code = hasDescriptor
-                ? ArgRefusalCode.SELECTOR_MALFORMED
-                : ArgRefusalCode.SELECTOR_WITHOUT_DESCRIPTOR;
-        String reason = hasDescriptor
-                ? "@" + name + " 的选择器 \"" + selector + "\" 方法描述符语法不合法"
-                : "@" + name + " 的选择器 \"" + selector + "\" 缺少方法描述符，无法在不猜测的前提下确定目标成员";
-        return refuse(subject, declaration, code, reason);
+        return refuse(subject, declaration, ArgRefusalCode.SELECTOR_MALFORMED,
+                "@" + name + " 的选择器 \"" + selector + "\" 形态不成立（"
+                        + SelectorShapes.classOf(selector) + "）：空串、含空白、括号不闭合、量词不在末尾"
+                        + "或字段描述符写进方法选择器，都无法在不猜测的前提下确定目标成员");
     }
 
     private static ArgRefusal refuse(
             String subject, String declaration, ArgRefusalCode code, String reason) {
         return new ArgRefusal(code, subject, declaration, reason);
+    }
+
+    private static ArgGap gap(
+            String subject, String declaration, ArgGapCode code, String reason) {
+        return new ArgGap(code, subject, declaration, reason);
     }
 
     private static ArgParseResult refuseUnreadableClass(RuntimeException malformed) {
@@ -505,6 +603,14 @@ public final class ArgInjectionParser {
         sorted.sort(Comparator.comparing((ArgRefusal refusal) -> refusal.code().name())
                 .thenComparing(ArgRefusal::declaration)
                 .thenComparing(ArgRefusal::reason));
+        return List.copyOf(sorted);
+    }
+
+    private static List<ArgGap> sortedGaps(List<ArgGap> gaps) {
+        List<ArgGap> sorted = new ArrayList<>(gaps);
+        sorted.sort(Comparator.comparing((ArgGap gap) -> gap.code().name())
+                .thenComparing(ArgGap::declaration)
+                .thenComparing(ArgGap::reason));
         return List.copyOf(sorted);
     }
 

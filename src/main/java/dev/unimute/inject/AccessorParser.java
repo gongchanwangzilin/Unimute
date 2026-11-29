@@ -14,8 +14,8 @@ import org.objectweb.asm.Type;
  *   <li><b>形状决定方向</b>：无参且返回非 {@code void} 是 getter；单参（任意类型）且返回 {@code void}
  *       是 setter。其余形状一律拒绝——<b>单参且有返回值在上游也是非法</b>（{@code initType} 判 getter，
  *       {@code initTargetFieldType} 随即因「必须 0 个参数」抛出），所以这里不许静默选一个方向。</li>
- *   <li><b>目标字段名</b>取自注解 {@code value}；省略时按方法名前缀推定（{@code get}/{@code is}/{@code set}，
- *       见 {@link GeneratedNames}）。两者都拿不到就是 {@link InjectionRejectionCode#ACCESSOR_FIELD_MISSING}。</li>
+ *   <li><b>目标字段名</b>取自注解 {@code value}；省略时按方法名前缀推定（四组前缀并集，见
+ *       {@link GeneratedNames}）。两者都拿不到就是 {@link InjectionRejectionCode#ACCESSOR_FIELD_MISSING}。</li>
  *   <li><b>字段描述符由形状给出</b>：getter 取返回类型，setter 取唯一参数类型。定位字段一律
  *       「名字 + 描述符」，不按名字单独匹配。</li>
  *   <li><b>存在性在改写期核对</b>：解析期只产出计划（计划层拿到的宿主清单只有方法表），
@@ -36,8 +36,18 @@ final class AccessorParser implements InjectionAnnotationParser {
      */
     private static final java.util.Set<String> ALLOWED_ELEMENTS = java.util.Set.of("value", "remap");
 
-    /** 上游 {@code AccessorType.FIELD_GETTER/FIELD_SETTER} 的前缀表。 */
-    private static final List<String> PREFIXES = List.of("get", "is", "set");
+    /**
+     * 推目标名用的前缀表：<b>全部四组并集</b>，不是「@Accessor 只有 get/is/set」。
+     *
+     * <p>上游 {@code AccessorInfo.AccessorName.PATTERN}（{@code AccessorInfo.java:149}）由
+     * {@code getPrefixList()} 拼出<b>四个</b> {@code AccessorType} 的并集
+     * （{@code get|is|set|call|invoke|new|create}），所有注解共用这一个正则；前缀与注解类型不匹配时
+     * {@code inflectTarget}（{@code AccessorInfo.java:402}）只在 verbose 下打一条警告，<b>照样返回推出的名字</b>。
+     * 所以 {@code @Accessor} 写成 {@code callFoo()} 上游会去读写字段 {@code foo}，我们按 {@code get|is|set}
+     * 收窄就会把它判成「推不出目标名」——那是误杀（正常模组被判死），不是更严谨。
+     */
+    private static final List<String> PREFIXES =
+            List.of("get", "is", "set", "call", "invoke", "new", "create");
 
     @Override
     public String descriptor() {
@@ -81,7 +91,8 @@ final class AccessorParser implements InjectionAnnotationParser {
                     context.mixinClass(),
                     context.handlerMember(),
                     "@Accessor 没写字段名 value，方法名 " + context.handlerName()
-                            + " 也不带上游前缀（get/is/set）后面紧跟大写字母，推不出目标字段"));
+                            + " 也不带上游前缀（get/is/set/call/invoke/new/create）后面紧跟大写字母，"
+                            + "推不出目标字段"));
             return AnnotationParse.refused(rejections);
         }
         List<InjectionPlan> plans = new ArrayList<>();

@@ -36,7 +36,8 @@ public record Slice(String id, ArgAt from, ArgAt to) {
      */
     private static final java.util.Set<dev.unimute.inject.AtKind> ENDPOINT_KINDS = java.util.Set.of(
             dev.unimute.inject.AtKind.HEAD, dev.unimute.inject.AtKind.RETURN, dev.unimute.inject.AtKind.TAIL,
-            dev.unimute.inject.AtKind.INVOKE, dev.unimute.inject.AtKind.FIELD, dev.unimute.inject.AtKind.NEW);
+            dev.unimute.inject.AtKind.INVOKE, dev.unimute.inject.AtKind.FIELD, dev.unimute.inject.AtKind.NEW,
+            dev.unimute.inject.AtKind.CONSTANT);
 
     /**
      * 这个区间里有没有我们<b>还没解释</b>的端点种类。

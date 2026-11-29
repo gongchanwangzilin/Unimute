@@ -82,13 +82,16 @@ final class ModsTomlScan {
             "iconFile");
 
     /**
-     * {@code [[mods]]} 里真正映射进 UMIR 的三个键（其余 {@link #MODS_KEYS} 是展示性的，只留痕不承载）。
+     * {@code [[mods]]} 里真正映射进 UMIR 的键（其余 {@link #MODS_KEYS} 是展示性的，只留痕不承载）。
+     *
+     * <p>{@code authors} 从这一批里搬进了承载面：模组屏要显示作者，而它只能读 IR——
+     * 只留痕就迫使屏幕再解析一次 {@code mods.toml}，那就是第二个取作者的地方。
      *
      * <p>{@code modUrl}（Dynamic FPS 的 {@code https://dapprgames.com/mods}）、{@code namespace}
      * （Dynamic FPS 的 {@code net.lostluma}）、{@code bannerFile}/{@code iconFile} 都只被模组列表界面用到，
      * 不改变「加载哪些类、注入哪里、依赖谁」，因此与其它展示性键同列。
      */
-    static final Set<String> MODS_MAPPED_KEYS = Set.of("modId", "version", "displayName");
+    static final Set<String> MODS_MAPPED_KEYS = Set.of("modId", "version", "displayName", "authors");
 
     /**
      * {@code [[mods]]} 里取值是布尔而不是字符串的展示性键。

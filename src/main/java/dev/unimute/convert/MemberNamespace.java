@@ -90,6 +90,20 @@ public enum MemberNamespace {
         return selector != null && (selector.endsWith("*") || selector.endsWith("+"));
     }
 
+    /**
+     * 本枚举到 IR 那一列的映射：{@link dev.unimute.ir.UmIr.MemberNamespace} 与这里同形，
+     * 但两处各写一份 switch 会漂移（一边加值、另一边忘了），所以只在这里折一次。
+     */
+    public dev.unimute.ir.UmIr.MemberNamespace ir() {
+        return switch (this) {
+            case INTERMEDIARY -> dev.unimute.ir.UmIr.MemberNamespace.INTERMEDIARY;
+            case SRG -> dev.unimute.ir.UmIr.MemberNamespace.SRG;
+            case MOJMAP -> dev.unimute.ir.UmIr.MemberNamespace.MOJMAP;
+            case MOD_OWN -> dev.unimute.ir.UmIr.MemberNamespace.MOD_OWN;
+            case UNKNOWN -> dev.unimute.ir.UmIr.MemberNamespace.UNKNOWN;
+        };
+    }
+
     public static MemberNamespace classify(String selector, java.util.Collection<String> modPackages) {
         if (selector == null || selector.isBlank()) {
             return UNKNOWN;

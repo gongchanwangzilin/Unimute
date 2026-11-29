@@ -51,6 +51,18 @@ public final class RefMap {
      */
     private final java.util.TreeSet<String> unreadableValues = new java.util.TreeSet<>();
 
+    /**
+     * 落在 SRG、且投影表里查不到的成员条目（{@code <目标类> <成员>}，按字典序）。
+     *
+     * <p>它们留在表里但保持 SRG 形态，下游按命名空间记账——每条都有自己的原文，
+     * 而不是把整张表笼统地说成「SRG 表我们不认」。投影成功的条目不会进这里：
+     * 那些已经变成官方名，交给索引侧的官方名↔intermediary 投影，不再是我们的债。
+     */
+    private final java.util.TreeSet<String> unprojectedSrg = new java.util.TreeSet<>();
+
+    /** 这一份表用的 SRG 投影（调用方给；为空表示映射表不在，SRG 条目只能逐条记缺口）。 */
+    private java.util.Optional<SrgMapping> srgMapping = java.util.Optional.empty();
+
     private RefMap() {}
 
     /**
@@ -85,8 +97,20 @@ public final class RefMap {
 
     /** 解析一份 refmap 文本；形态不对时返回空表（形态问题在别处报，这里不重复拒绝）。 */
     public static RefMap parse(byte[] json) throws IOException {
+        return parse(json, SrgMapping.shared());
+    }
+
+    /**
+     * 解析一份 refmap 文本，SRG 投影表由调用方给出。
+     *
+     * <p>为什么要显式传：映射表读不出来是<b>加载器</b>的问题，而调用方那个
+     * 「refmap 解析失败 → 制品缺陷」的 try 块紧贴着这里。表在加载处就显式失败（见 {@link SrgMapping}），
+     * 不能让它落进制品缺陷那条通道。
+     */
+    public static RefMap parse(byte[] json, java.util.Optional<SrgMapping> srgMapping) throws IOException {
         JsonNode root = new ObjectMapper().readTree(json);
         RefMap refMap = new RefMap();
+        refMap.srgMapping = srgMapping;
         JsonNode mappings = root.path("mappings");
         if (!mappings.isObject()) {
             return refMap;
@@ -110,14 +134,14 @@ public final class RefMap {
                 }
                 Entry entry = split(value.asText());
                 if (entry != null) {
-                    entries.put(item.getKey(), entry);
+                    // 命名空间按**原文**统计：{@link #mapsToSrgOnly()} 说的是「这张表本身写的是 SRG」，
+                    // 投影之后每条都变成官方名，用投影后的形态统计会让那个判据永远为假。
+                    refMap.namespaceCounts.merge(
+                            MemberNamespace.classify(entry.member(), List.of()), 1, Integer::sum);
+                    entries.put(item.getKey(), refMap.projectSrg(entry));
                 } else {
                     refMap.unreadableValues.add(mixin.getKey() + " " + item.getKey() + " -> " + value.asText());
                 }
-            }
-            for (Entry entry : entries.values()) {
-                MemberNamespace space = MemberNamespace.classify(entry.member(), List.of());
-                refMap.namespaceCounts.merge(space, 1, Integer::sum);
             }
             if (!entries.isEmpty()) {
                 refMap.byMixinClass.put(mixin.getKey(), entries);
@@ -230,14 +254,45 @@ public final class RefMap {
     }
 
     /**
-     * 表里有没有一条映射落在 {@link MemberNamespace#SRG}：Forge 制品的 refmap 就是这种。
+     * 这张表本身是否<b>整张</b>落在 SRG（按原文统计，不受投影影响）。Forge 制品的 refmap 就是这种。
      *
-     * <p>我们没有 SRG↔intermediary 投影，所以这类表对我们暂时没有解析价值——转换层据此记一条
-     * 能力缺口，而不是把「命名空间对不上」说成「成员不存在」。
+     * <p>它描述的是<b>输入形态</b>，不是结论：结论看 {@link #unprojectedSrg()}——
+     * 整表 SRG 但每条都投影成功时，一件正常制品不该背任何债。两个判据都要有读者：
+     * 报表用它区分「整表 SRG」与「混合命名空间」，转换层用后者决定记不记缺口。
      */
     public boolean mapsToSrgOnly() {
         int srg = namespaceCounts.getOrDefault(MemberNamespace.SRG, 0);
         return srg > 0 && srg == namespaceCounts.values().stream().mapToInt(Integer::intValue).sum();
+    }
+
+    /**
+     * 落在 SRG 且<b>投影不出来</b>的成员条目原文（排序、去重）；投影成功的不在里面。
+     *
+     * <p>这是转换层记账的唯一依据：一条都投影不出来与「表里有三条查不到」是两种不同的债，
+     * 报表要能分开数。它们是「我们没做到」，不是「成员不存在」。
+     */
+    public List<String> unprojectedSrg() {
+        return List.copyOf(unprojectedSrg);
+    }
+
+    /**
+     * 一条成员条目的 SRG 投影：{@link SrgMapping} 是 SRG→官方名的唯一实现，这里只负责调用与记账。
+     *
+     * <p>三种结局都要能区分：本来就<b>不是</b> SRG（原样返回）、投影<b>成功</b>（换成官方名）、
+     * 投影<b>失败</b>（保留 SRG 原文并逐条登记）。把失败悄悄当成成功会让选择器落到一个不存在的官方名上，
+     * 而把成功当成失败会让一件正常的 Forge 制品背着一条永不清零的债。
+     */
+    private Entry projectSrg(Entry entry) {
+        if (MemberNamespace.classify(entry.member(), List.of()) != MemberNamespace.SRG) {
+            return entry;
+        }
+        java.util.Optional<String> official =
+                srgMapping.flatMap(mapping -> mapping.projectMember(entry.targetClass(), entry.member()));
+        if (official.isPresent()) {
+            return new Entry(entry.targetClass(), official.get());
+        }
+        unprojectedSrg.add((entry.targetClass() == null ? "<未写声明类>" : entry.targetClass()) + " " + entry.member());
+        return entry;
     }
 
     /** 是否有任何映射条目：制品声明了 refmap 却是空表时，下游要知道它没提供任何信息。 */

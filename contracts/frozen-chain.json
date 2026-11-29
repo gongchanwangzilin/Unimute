@@ -966,5 +966,15 @@
     "parentCommit" : "6bb7d81d43d9b272e1c7a1d9774d051dbed21409",
     "changed" : [ "src/test/java/dev/unimute/boot/launcher/Pcl2VersionJsonTest.java" ],
     "reason" : "契约冻结重算：别名断言补「入口 jar 自带库不许重复列出」；新增 0 变更 1 移除 0——src/test/java/dev/unimute/boot/launcher/Pcl2VersionJsonTest.java，涉及 CLS-005"
+  }, {
+    "seq" : 97,
+    "version" : "1.2.124",
+    "manifestSha256" : "b6e063433b55404d2b55432f9f5cf073ecebd77949d6d461e7aa5409bd2794c3",
+    "anchorSha256" : "3cfa550b78c4e3a08ee19b8648cb37bdb32cadf503ca32318a796b9d55da3f55",
+    "previousEntrySha256" : "cb9a6b31ba533b1eb4013065c098c42701b3c508b6c1ad968e8e91df9397b461",
+    "commit" : "bdace97c465ccdbef09c413494067622f8ca8481",
+    "parentCommit" : "d12aa205c96557185fef553414811c54e49dfd00",
+    "changed" : [ "records/round19/removal-1901.json", "src/main/java/dev/unimute/contract/ContractFreezer.java", "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java", "src/test/java/dev/unimute/convert/EntrypointAdapterFormTest.java", "src/test/java/dev/unimute/convert/MixinConfigKeysTest.java", "src/test/java/dev/unimute/convert/MixinRequiredDefaultTest.java", "src/test/java/dev/unimute/convert/MixinVersionGatesTest.java", "src/test/java/dev/unimute/host/CrossArtifactDependencyOrderTest.java", "src/test/java/dev/unimute/host/EntrypointArrayParameterShapeTest.java", "src/test/java/dev/unimute/host/GroupModePerArtifactJudgementTest.java", "src/test/java/dev/unimute/host/JarInJarDependencyTest.java", "src/test/java/dev/unimute/host/RegistryReadbackTest.java", "src/test/java/dev/unimute/host/RegistrySnapshotterTest.java", "src/test/java/dev/unimute/inject/ZeroMatchSkipReachesAbandonedSummaryTest.java", "src/test/java/dev/unimute/inject/injectAt/CoerceUnprovenHierarchyTest.java", "src/test/java/dev/unimute/inject/injectAt/SliceEndpointFirstMatchTest.java", "src/test/java/dev/unimute/inject/redirect/RedirectNonZeroMatchIndexTest.java", "src/test/java/dev/unimute/ir/MixinConfigPriorityTest.java", "src/test/java/dev/unimute/preflight/MixinRequiredTargetAttributionTest.java", "src/test/java/dev/unimute/preflight/host/BareDescriptorIsNotConstructorTest.java", "src/test/java/dev/unimute/preflight/host/ClassCoverageProducerTest.java", "src/test/java/dev/unimute/preflight/host/ClassCoverageTest.java", "src/test/java/dev/unimute/preflight/host/CoverageUnprovenTest.java", "src/test/java/dev/unimute/preflight/host/HostIndexProvenanceRefusalTest.java", "src/test/java/dev/unimute/preflight/host/WildcardSelectorGapTest.java", "src/test/java/dev/unimute/preflight/selector/SelectorShapesTest.java" ],
+    "reason" : "round19 集成批次：登记 L2/L3 带入的 src/test 用例（含 src/test/java/dev/unimute/inject/redirect/RedirectNonZeroMatchIndexTest.java、src/test/java/dev/unimute/preflight/host/ClassCoverageTest.java）与 src/test/java/dev/unimute/preflight/MixinRequiredTargetAttributionTest.java 的期望修改；src/main/java/dev/unimute/contract/ContractFreezer.java 加 declaredPaths/undeclaredTouchedPaths，把改过又还原、链上无人认领的冻结路径由最新条目认领，新增 23 变更 2 移除 0，涉及 CLS-012"
   } ]
 }

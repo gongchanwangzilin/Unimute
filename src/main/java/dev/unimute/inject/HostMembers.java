@@ -198,6 +198,19 @@ final class HostMembers {
      * （否则只是同签名巧合，不是覆写）；③多于一个候选不挑，交回调用方拒绝。
      */
     Lookup overridingDeclarer(String internalName, String member) {
+        return overridingDeclarer(internalName, member, false);
+    }
+
+    /**
+     * 同上，但父类型声明这一条由调用方保证。
+     *
+     * <p>归位时如果已经沿父类型找到了「以这个名字 + 描述符声明」的那一份（判据②的字节证据在手），
+     * 就不必再走一遍链去找它——那一步还会因为链上夹着不在类表里的库类而失败，
+     * 把已经证明过的事实重新判成「证明不了」。
+     *
+     * @param supertypeDeclarationProven 调用方是否已经证明了②
+     */
+    Lookup overridingDeclarer(String internalName, String member, boolean supertypeDeclarationProven) {
         if (!member.contains("(")) {
             return new Lookup.Missing("字段 " + member + " 不走覆写关系：字段没有覆写语义");
         }
@@ -221,8 +234,15 @@ final class HostMembers {
             sorted.sort(String::compareTo);
             return new Lookup.Ambiguous(java.util.List.copyOf(sorted));
         }
-        String overridden = name + descriptor;
-        if (!declaredBySupertype(internalName, overridden)) {
+        if (supertypeDeclarationProven) {
+            return new Lookup.Override(internalName, candidates.get(0), name);
+        }
+        SupertypeCheck check = declaredBySupertype(target, name + descriptor);
+        if (!check.unreadable().isEmpty()) {
+            return new Lookup.Missing("覆写关系要沿 " + internalName + " 的父类型链核对，但链上这些类不在本次输入里："
+                    + check.unreadable() + "；缺链条目无法证明覆写关系，不猜");
+        }
+        if (!check.declared()) {
             return new Lookup.Missing("描述符 " + descriptor + " 在 " + internalName
                     + " 的父类型上没有以 " + name + " 声明过，不属于覆写关系");
         }
@@ -235,18 +255,20 @@ final class HostMembers {
         return info != null && info.isInterface();
     }
 
-    /** 父类型链（含接口）里有没有以这个名字 + 描述符声明的成员。 */
-    private boolean declaredBySupertype(String internalName, String member) {
+    /**
+     * 父类型链（含接口）里有没有以这个名字 + 描述符声明的成员。
+     *
+     * <p>链上缺类时不能当「没有声明」：那会把「我们没看清」变成「不是覆写关系」，进而把一条本来
+     * 能落的注入判死。缺了就如实报出来，由调用方带码拒绝。
+     */
+    private SupertypeCheck declaredBySupertype(ClassInfo start, String member) {
         Deque<String> queue = new ArrayDeque<>();
-        ClassInfo start = classes.get(internalName);
-        if (start == null) {
-            return false;
-        }
         if (start.superName() != null) {
             queue.add(start.superName());
         }
         queue.addAll(start.interfaces());
         Set<String> seen = new TreeSet<>();
+        Set<String> unreadable = new TreeSet<>();
         while (!queue.isEmpty()) {
             String current = queue.poll();
             if (!seen.add(current)) {
@@ -254,18 +276,22 @@ final class HostMembers {
             }
             ClassInfo info = classes.get(current);
             if (info == null) {
+                unreadable.add(current);
                 continue;
             }
             if (info.methods().contains(member)) {
-                return true;
+                return new SupertypeCheck(true, unreadable);
             }
             if (info.superName() != null) {
                 queue.add(info.superName());
             }
             queue.addAll(info.interfaces());
         }
-        return false;
+        return new SupertypeCheck(false, unreadable);
     }
+
+    /** 父类型链核对的结果：声明与否，以及链上读不到的类。 */
+    private record SupertypeCheck(boolean declared, Set<String> unreadable) {}
 
     /** 这个类自己（不看父类）声明了这个成员吗。 */
     private boolean declaresMemberAt(String internalName, String member) {

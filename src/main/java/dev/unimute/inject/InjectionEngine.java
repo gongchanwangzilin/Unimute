@@ -539,7 +539,7 @@ public final class InjectionEngine {
                 HostMembers.Lookup lookup = members.declaringClass(entry.getKey(), plan.targetSelector());
                 if (lookup instanceof HostMembers.Lookup.Found found) {
                     HostMembers.Lookup override = overrideRelocationUsable(plan, members, found)
-                            ? members.overridingDeclarer(entry.getKey(), plan.targetSelector())
+                            ? members.overridingDeclarer(entry.getKey(), plan.targetSelector(), true)
                             : new HostMembers.Lookup.Missing("不适用覆写关系归位，按声明者落地");
                     if (override instanceof HostMembers.Lookup.Override implemented) {
                         relocated.computeIfAbsent(implemented.declaredBy(), unused -> new ArrayList<>())

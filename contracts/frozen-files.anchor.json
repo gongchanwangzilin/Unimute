@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "7511395fe868cf9b365e3c859fdf72328dc53754542e552cd03cb280f03d7e29",
+  "sha256" : "372a05fd1f40e1e0596ef68e2709b7c1501f39fe808cbe7643bbae2c8b7cdcfb",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "契约冻结重算：合入 L5 e95d511d 后新增 1 变更 1 移除 0——src/test/java/dev/unimute/host/SignatureMappingTest.java, src/test/java/dev/unimute/host/RegistrySiteScannerTest.java，涉及 CLS-005",
-  "chainVersion" : "1.2.106"
+  "lastChangeReason" : "契约冻结重算：合入 L5 5005c5a0 后新增 4 变更 0 移除 3——src/test/java/dev/unimute/host/GameClassRewritingTest.java, src/test/java/dev/unimute/host/RegistryAccountingTest.java, src/test/java/dev/unimute/host/RegistryBridgeWiringTest.java, src/test/java/dev/unimute/adapt/client/ClientAdapterTest.java，删除声明 records/round19/removal-1901.json，涉及 CLS-005",
+  "chainVersion" : "1.2.107"
 }

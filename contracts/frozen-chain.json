@@ -796,5 +796,15 @@
     "parentCommit" : "a84fdc4aed104fd87b11b48daf611738a97c3f9a",
     "changed" : [ "src/test/java/dev/unimute/host/RegistrySiteScannerTest.java", "src/test/java/dev/unimute/host/SignatureMappingTest.java" ],
     "reason" : "契约冻结重算：合入 L5 e95d511d 后新增 1 变更 1 移除 0——src/test/java/dev/unimute/host/SignatureMappingTest.java, src/test/java/dev/unimute/host/RegistrySiteScannerTest.java，涉及 CLS-005"
+  }, {
+    "seq" : 80,
+    "version" : "1.2.107",
+    "manifestSha256" : "372a05fd1f40e1e0596ef68e2709b7c1501f39fe808cbe7643bbae2c8b7cdcfb",
+    "anchorSha256" : "40753988d3c83e6c6ebc90a8aec43b77d05caac171630c78b01ab27436401bd3",
+    "previousEntrySha256" : "ced68d0bc5b866135ff6dec758ed7ca57b71d50a0e4165df90d2d0e0dadc841b",
+    "commit" : "aedf2c3837c313c03f8909f2dbcba86ce7f76625",
+    "parentCommit" : "0f605f54aaddc9057a46463ba49502f885e8d88b",
+    "changed" : [ "records/round19/removal-1901.json", "src/test/java/dev/unimute/adapt/client/ClientAdapterTest.java", "src/test/java/dev/unimute/adapt/event/EventSubscriptionParserTest.java", "src/test/java/dev/unimute/adapt/registry/RegistryCallParserTest.java", "src/test/java/dev/unimute/host/GameClassRewritingTest.java", "src/test/java/dev/unimute/host/RegistryAccountingTest.java", "src/test/java/dev/unimute/host/RegistryBridgeWiringTest.java" ],
+    "reason" : "契约冻结重算：合入 L5 5005c5a0 后新增 4 变更 0 移除 3——src/test/java/dev/unimute/host/GameClassRewritingTest.java, src/test/java/dev/unimute/host/RegistryAccountingTest.java, src/test/java/dev/unimute/host/RegistryBridgeWiringTest.java, src/test/java/dev/unimute/adapt/client/ClientAdapterTest.java，删除声明 records/round19/removal-1901.json，涉及 CLS-005"
   } ]
 }

@@ -42,6 +42,10 @@ import java.util.TreeMap;
  * <p>反过来，<b>内容不是 zip</b> 的制品不是 IO 错误：它被读成零个条目的制品，由 {@link LoaderPipeline} 以
  * 具体码（{@code MOD_METADATA_MISSING}）拒绝，也就是判为「制品有问题」而不是「环境有问题」。
  *
+ * <p><b>运行期命名空间</b>：注入产物与模组字节码引用的是 intermediary 名，而 {@code D:/Minecraft/meta} 的原版
+ * jar 存的是混淆名。给出 {@code --mappings} 时，宿主把原版 jar 当作运行期来源，按对照表改写成 intermediary
+ * 再定义（{@link HostClassLoader#openRemapped}），顺序固定为「改写 → 注入 → 定义」。
+ *
  * <p>本类不含判定逻辑：判决只来自 {@link LoaderPipeline}，这里只做参数校验、排序与打印。
  * 插槽按插槽键升序、同键内按 (mod id, 声明位置) 升序打印，与 {@link Map#copyOf} 的迭代顺序无关。
  */
@@ -53,9 +57,11 @@ public final class LoaderMain {
     public static final int EXIT_ERROR = 3;
 
     private static final String USAGE = """
-            用法: java -cp <classpath> dev.unimute.host.LoaderMain [--run] <hostJar> <modJar>...
+            用法: java -cp <classpath> dev.unimute.host.LoaderMain [--run] [--mappings <tiny>] <hostJar> <modJar>...
               --run      放行后继续真的执行：装载模组类、跑入口点、落注册表、派发事件与 tick 钩子，
                          并打印每条执行记录与「降级 N 个模组 / M 条声明未承载」的缺口行
+              --mappings official→intermediary 的 Tiny v2 映射（Fabric 的 mappings.tiny）。
+                         给了它，<hostJar> 就按「原版 jar（混淆名）」使用：装载时改写成 intermediary 再定义
               <hostJar>  宿主 jar：注入目标类结构的来源
               <modJar>   一个或多个待加载的模组 jar（按文件名排序后依次转换）
             退出码: 0=通过（打印 mod id 与插槽，--run 时再打印执行记录）, 1=拒绝（逐条打印拒绝记录与分桶计数）,
@@ -109,8 +115,44 @@ public final class LoaderMain {
 
     static int run(String[] args, PrintStream out, PrintStream err) throws IOException {
         boolean execute = false;
+        Path mappings = null;
         List<Path> paths = new ArrayList<>();
+        List<Path> libraryPaths = new ArrayList<>();
+        Path versionJson = null;
+        boolean mappingsPending = false;
+        boolean librariesPending = false;
+        boolean versionPending = false;
         for (String argument : args) {
+            if (mappingsPending) {
+                mappings = Path.of(argument);
+                mappingsPending = false;
+                continue;
+            }
+            if (librariesPending) {
+                libraryPaths.add(Path.of(argument));
+                librariesPending = false;
+                continue;
+            }
+            if (versionPending) {
+                versionJson = Path.of(argument);
+                versionPending = false;
+                continue;
+            }
+            if (LIBRARIES_FLAG.equals(argument)) {
+                librariesPending = true;
+                continue;
+            }
+            if (VERSION_FLAG.equals(argument)) {
+                versionPending = true;
+                continue;
+            }
+            if (MAPPINGS_FLAG.equals(argument)) {
+                if (mappings != null || mappingsPending) {
+                    return usage(err, "重复指定了 " + MAPPINGS_FLAG + "：它只需要出现一次");
+                }
+                mappingsPending = true;
+                continue;
+            }
             if (EXECUTE_FLAG.equals(argument)) {
                 if (execute) {
                     return usage(err, "重复指定了 " + EXECUTE_FLAG + "：它只需要出现一次");
@@ -119,6 +161,21 @@ public final class LoaderMain {
                 continue;
             }
             paths.add(Path.of(argument));
+        }
+        if (mappingsPending) {
+            return usage(err, MAPPINGS_FLAG + " 缺少映射文件路径");
+        }
+        if (librariesPending) {
+            return usage(err, LIBRARIES_FLAG + " 缺少库文件或目录路径");
+        }
+        if (versionPending) {
+            return usage(err, VERSION_FLAG + " 缺少版本 json 路径");
+        }
+        if (versionJson != null && !Files.isRegularFile(versionJson)) {
+            return usage(err, "版本 json 不存在或不是普通文件: " + versionJson);
+        }
+        if (mappings != null && !Files.isRegularFile(mappings)) {
+            return usage(err, "映射文件不存在或不是普通文件: " + mappings);
         }
         if (paths.size() < 2) {
             return usage(err, paths.isEmpty()
@@ -159,7 +216,7 @@ public final class LoaderMain {
                 out.println("skipped=" + tally.skipped());
                 out.println("traceFingerprint: " + trace.fingerprint());
                 if (execute) {
-                    yield runHost(planned.mods(), modJars, hostJar, out);
+                    yield runHost(planned.mods(), modJars, hostJar, mappings, libraryPaths, versionJson, out);
                 }
                 yield EXIT_PLANNED;
             }
@@ -182,6 +239,24 @@ public final class LoaderMain {
     /** 显式开启真执行的开关：默认路径的判决输出与退出码保持逐字节不变。 */
     static final String EXECUTE_FLAG = "--run";
 
+    /** 原版 jar 作运行期宿主时的映射来源：official → intermediary（Fabric Tiny v2）。 */
+    static final String MAPPINGS_FLAG = "--mappings";
+
+    /** 第三方库（{@code libraries/} 下非 MC 的 jar）或它们的目录，可重复。 */
+    static final String LIBRARIES_FLAG = "--libraries";
+
+    /**
+     * 版本 json：按它列出的 maven 坐标挑库，而不是把 {@code libraries/} 整棵树扫进来。
+     *
+     * <p>整棵树里同一个库有多个版本（实测 authlib 有 4 个），随便挑一个就是
+     * {@code NoSuchMethodError}——那不是我们的映射错了，是依赖版本选错了。
+     */
+    static final String VERSION_FLAG = "--version-json";
+
+    /** 加载器自身的库一律不进运行期父层：它们是输入格式的参考数据，不是运行时主导。 */
+    private static final List<String> REFUSED_LIBRARY_PREFIXES =
+            List.of("net.minecraftforge:", "cpw.mods:", "net.fabricmc:", "org.spongepowered:mixin:", "com.mojang:forge");
+
     /** 加载器自身的版本：模组列表第一行显示它，与 {@link ModList#LOADER_ID} 一起构成「加载器也是一个模组」。 */
     static final String LOADER_VERSION = "0.1.0";
 
@@ -192,14 +267,40 @@ public final class LoaderMain {
      * 后者返回 0 但打出 {@code degraded} 摘要与每条 {@code GAP} 行——放开整件拒绝之后，
      * 可见性就是唯一的兜底。
      */
-    private static int runHost(List<UmIr.Mod> mods, List<Path> modJars, Path hostJar, PrintStream out)
+    private static int runHost(
+            List<UmIr.Mod> mods,
+            List<Path> modJars,
+            Path hostJar,
+            Path mappings,
+            List<Path> libraryPaths,
+            Path versionJson,
+            PrintStream out)
             throws IOException {
         Map<String, Path> jarsByFileName = new LinkedHashMap<>();
         for (Path modJar : modJars) {
             jarsByFileName.put(modJar.getFileName().toString(), modJar);
         }
         // 宿主类只由我们的加载器定义（父加载器是平台加载器）：注入层返回的变换后字节由此上场。
-        Map<String, byte[]> hostClasses = HostClassLoader.readClasses(hostJar);
+        IntermediaryNames names = mappings == null ? null : IntermediaryNames.load(mappings, hostJar);
+        RemappedGameClasses game = names == null
+                ? null
+                : RemappedGameClasses.prepare(HostClassLoader.readClasses(hostJar), names);
+        out.println(names == null
+                ? "host-namespace jar-native"
+                : "host-namespace official->intermediary mapped=" + names.classCount());
+        List<Path> libraries = versionJson == null
+                ? libraryJars(libraryPaths)
+                : versionLibraries(versionJson, libraryPaths);
+        out.println("host-libraries " + libraries.size());
+        // 顺序固定：先把原版字节改写成 intermediary，再喂注入层，最后定义。注入的目标名就是前者。
+        Map<String, byte[]> hostClasses;
+        if (game == null) {
+            hostClasses = HostClassLoader.readClasses(hostJar);
+        } else if (mods.stream().anyMatch(mod -> !mod.mixins().isEmpty())) {
+            hostClasses = game.allBytes();
+        } else {
+            hostClasses = Map.of();
+        }
         InjectionWiring.Applied injection = InjectionWiring.apply(mods, jarsByFileName, hostClasses);
         out.println(injection.summary());
         for (String line : injection.ledgerLines()) {
@@ -210,7 +311,9 @@ public final class LoaderMain {
         }
         HostRunner.Outcome outcome;
         ForgeBusBridge.reset();
-        try (HostClassLoader hostLoader = HostClassLoader.open(hostJar, injection.transformedClasses())) {
+        try (HostClassLoader hostLoader = names == null
+                ? HostClassLoader.open(hostJar, injection.transformedClasses())
+                : HostClassLoader.openRemapped(hostJar, injection.transformedClasses(), names, libraries)) {
             // Forge 侧兼容垫片：FMLJavaModLoadingContext.get().getModEventBus() 拿到的是我们自己的总线。
             int shims = ForgeCompat.install(hostLoader);
             out.println("forge-shims defined=" + shims);
@@ -275,6 +378,67 @@ public final class LoaderMain {
             return EXIT_REFUSED;
         }
         return EXIT_PLANNED;
+    }
+
+    /** {@code --libraries} 的目录展开：目录（含子目录）取其中全部 {@code .jar}，文件原样收下；顺序按路径名固定。 */
+    private static List<Path> libraryJars(List<Path> libraryPaths) throws IOException {
+        List<Path> jars = new ArrayList<>();
+        for (Path path : libraryPaths) {
+            if (Files.isDirectory(path)) {
+                try (var entries = Files.walk(path)) {
+                    entries.filter(entry -> entry.getFileName().toString().endsWith(".jar"))
+                            .sorted()
+                            .forEach(jars::add);
+                }
+                continue;
+            }
+            jars.add(path);
+        }
+        return List.copyOf(jars);
+    }
+
+    /**
+     * 版本 json 列出的库 → 实际 jar 路径。
+     *
+     * <p>只认 {@code downloads.artifact.path}（相对 {@code libraries/} 的 maven 路径），并在
+     * {@code --libraries} 给的目录里逐个解析：路径不存在就跳过**并在报告里体现**（数量对不上时
+     * 由 {@code host-libraries} 行说明），不做「找不到就换一个版本」的猜测。
+     * 加载器自身的库（Forge / NeoForge / fabric-loader / Mixin）逐个拒绝，理由是运行时主导权在我们。
+     */
+    private static List<Path> versionLibraries(Path versionJson, List<Path> libraryPaths) throws IOException {
+        com.fasterxml.jackson.databind.JsonNode root;
+        try (java.io.InputStream input = Files.newInputStream(versionJson)) {
+            root = new com.fasterxml.jackson.databind.ObjectMapper().readTree(input);
+        } catch (com.fasterxml.jackson.core.JacksonException broken) {
+            throw new IOException("版本 json 解析失败: " + versionJson.getFileName() + ": " + broken.getMessage());
+        }
+        List<Path> roots = new ArrayList<>();
+        for (Path path : libraryPaths) {
+            if (Files.isDirectory(path)) {
+                roots.add(path);
+            }
+        }
+        List<Path> jars = new ArrayList<>();
+        for (com.fasterxml.jackson.databind.JsonNode library : root.path("libraries")) {
+            String name = library.path("name").asText("");
+            boolean refused = REFUSED_LIBRARY_PREFIXES.stream().anyMatch(name::startsWith);
+            if (refused) {
+                continue;
+            }
+            String relative = library.path("downloads").path("artifact").path("path").asText("");
+            if (relative.isBlank()) {
+                continue;
+            }
+            for (Path candidateRoot : roots) {
+                Path jar = candidateRoot.resolve(relative);
+                if (Files.isRegularFile(jar)) {
+                    jars.add(jar);
+                    break;
+                }
+            }
+        }
+        jars.addAll(libraryJars(libraryPaths.stream().filter(Files::isRegularFile).toList()));
+        return List.copyOf(jars);
     }
 
     private static LoadTrace traceOf(RuntimeKernel.Outcome outcome) {

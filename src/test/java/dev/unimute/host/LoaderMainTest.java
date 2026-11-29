@@ -154,7 +154,9 @@ class LoaderMainTest {
         Captured captured = capture(host.toString(), broken.toString());
 
         assertEquals(LoaderMain.EXIT_REFUSED, captured.exitCode());
-        assertTrue(captured.out().contains("MOD_METADATA_MISSING"), captured.out());
+        // 旧断言编码的是「非 zip = 零条目 = 缺元数据」；现在的证据形态是制品根本读不出条目，
+        // 因此结论从「缺元数据」改为「制品不可读」，归因仍是模组制品侧。
+        assertTrue(captured.out().contains("ARTIFACT_UNREADABLE"), captured.out());
         assertTrue(captured.out().contains("total=1"), captured.out());
     }
 

@@ -7,6 +7,7 @@ import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
@@ -33,9 +34,20 @@ public final class HostClassLoader extends URLClassLoader {
     static final long MAX_HOST_BYTES = 256L * 1024 * 1024;
 
     private final Map<String, byte[]> transformed;
+    /** 原版 jar 的运行期途径：{@code null} 表示这次加载的宿主 jar 本身就是 intermediary 命名的。 */
+    private final RemappedGameClasses game;
+    /** 第三方库的加载器：游戏类引用 brigadier、datafixerupper 这类非 MC 依赖时必须看得见。 */
+    private final URLClassLoader libraries;
 
-    private HostClassLoader(Path hostJar, Map<String, byte[]> transformed) throws IOException {
-        super("host:" + hostJar.getFileName(), new java.net.URL[] {hostJar.toUri().toURL()}, ClassLoader.getPlatformClassLoader());
+    private HostClassLoader(
+            Path hostJar, Map<String, byte[]> transformed, RemappedGameClasses game, URLClassLoader libraries)
+            throws IOException {
+        super(
+                "host:" + hostJar.getFileName(),
+                new java.net.URL[] {hostJar.toUri().toURL()},
+                libraries == null ? ClassLoader.getPlatformClassLoader() : libraries);
+        this.game = game;
+        this.libraries = libraries;
         Map<String, byte[]> copy = new TreeMap<>();
         for (Map.Entry<String, byte[]> entry : transformed.entrySet()) {
             copy.put(entry.getKey().replace('.', '/'), entry.getValue().clone());
@@ -54,7 +66,68 @@ public final class HostClassLoader extends URLClassLoader {
         if (!Files.isRegularFile(hostJar)) {
             throw new IOException("宿主 jar 不存在或不是普通文件: " + hostJar.getFileName());
         }
-        return new HostClassLoader(hostJar, transformed);
+        return new HostClassLoader(hostJar, transformed, null, null);
+    }
+
+    /**
+     * 原版 jar 作为运行期宿主：jar 里是混淆名，装载时改写成 intermediary 名。
+     *
+     * <p>这正是 Fabric 的 Knot 承担的那一步，我们自己做——因为运行时主导权必须在加载器手里，
+     * 而且「先改写、再注入、再定义」的顺序只有在同一个装载器里才成立。
+     *
+     * @param vanillaJar  原版客户端 jar（混淆名）；注入目标与模组字节码引用的是 intermediary 名
+     * @param transformed 注入层返回的变换后字节（intermediary 命名），优先于改写结果上场
+     * @param names       official → intermediary 对照与继承解析
+     */
+    public static HostClassLoader openRemapped(
+            Path vanillaJar, Map<String, byte[]> transformed, IntermediaryNames names, List<Path> libraryJars)
+            throws IOException {
+        Objects.requireNonNull(vanillaJar, "vanillaJar");
+        Objects.requireNonNull(transformed, "transformed");
+        Objects.requireNonNull(names, "names");
+        if (!Files.isRegularFile(vanillaJar)) {
+            throw new IOException("原版 jar 不存在或不是普通文件: " + vanillaJar.getFileName());
+        }
+        RemappedGameClasses game = RemappedGameClasses.prepare(readClasses(vanillaJar), names);
+        return new HostClassLoader(vanillaJar, transformed, game, libraryLoader(libraryJars));
+    }
+
+    /**
+     * 第三方库的父层：{@code libraries/} 下那些<b>非</b> MC 依赖（brigadier、datafixerupper、guava…）。
+     *
+     * <p>游戏类引用它们，而它们不该被我们改名——只把「JDK + 这些库」放进父层，MC 本体只从本加载器出。
+     * 传进来的加载器一律打开即用；空清单时退回平台加载器，不做「尽力而为」的静默放宽。
+     */
+    private static URLClassLoader libraryLoader(List<Path> libraryJars) throws IOException {
+        if (libraryJars == null || libraryJars.isEmpty()) {
+            return null;
+        }
+        java.net.URL[] urls = new java.net.URL[libraryJars.size()];
+        for (int index = 0; index < libraryJars.size(); index++) {
+            Path jar = libraryJars.get(index);
+            if (!Files.isRegularFile(jar)) {
+                throw new IOException("库文件不存在或不是普通文件: " + jar);
+            }
+            urls[index] = jar.toUri().toURL();
+        }
+        return new URLClassLoader("host:libraries", urls, ClassLoader.getPlatformClassLoader());
+    }
+
+    /**
+     * 这个加载器能否给出某个类（不触发装载）。
+     *
+     * <p>父层查询 {@code getResource("net/minecraft/class_1.class")} 对原版 jar 恒为假——
+     * 里面的条目是混淆名。所以「宿主有没有这个类」必须问这里，否则一个真存在的游戏类会被判成缺口。
+     */
+    public boolean supplies(String binaryName) {
+        String internal = binaryName.replace('.', '/');
+        if (transformed.containsKey(internal)) {
+            return true;
+        }
+        if (game != null && game.covers(internal)) {
+            return true;
+        }
+        return findResource(internal + ".class") != null;
     }
 
     /**
@@ -74,6 +147,28 @@ public final class HostClassLoader extends URLClassLoader {
         }
     }
 
+    @Override
+    public void close() throws IOException {
+        IOException failure = null;
+        if (libraries != null) {
+            try {
+                libraries.close();
+            } catch (IOException broken) {
+                failure = broken;
+            }
+        }
+        try {
+            super.close();
+        } catch (IOException broken) {
+            if (failure == null) {
+                failure = broken;
+            }
+        }
+        if (failure != null) {
+            throw failure;
+        }
+    }
+
     /** 本次用上了多少条变换后的字节。 */
     public int transformedCount() {
         return transformed.size();
@@ -87,6 +182,9 @@ public final class HostClassLoader extends URLClassLoader {
             return already;
         }
         byte[] replacement = transformed.get(internal);
+        if (replacement == null && game != null) {
+            replacement = game.bytes(internal);
+        }
         if (replacement != null) {
             return defineClass(name, replacement, 0, replacement.length);
         }

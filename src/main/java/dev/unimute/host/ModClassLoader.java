@@ -163,8 +163,16 @@ public final class ModClassLoader extends URLClassLoader {
         }
     }
 
-    /** 父加载器能否看见这个类：只查资源，不触发装载，因此探测本身不会变成一次失败。 */
+    /**
+     * 父加载器能否看见这个类：只查资源，不触发装载，因此探测本身不会变成一次失败。
+     *
+     * <p>宿主加载器要单独问一次：原版 jar 的条目是混淆名，{@code getResource(intermediary)} 恒为空，
+     * 直接查资源会把「真存在的游戏类」判成缺口。
+     */
     private static boolean visibleTo(ClassLoader parent, String binaryName) {
+        if (parent instanceof HostClassLoader host) {
+            return host.supplies(binaryName);
+        }
         return parent != null && parent.getResource(binaryName.replace('.', '/') + ".class") != null;
     }
 

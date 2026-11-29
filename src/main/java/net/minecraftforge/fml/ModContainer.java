@@ -1,5 +1,8 @@
 package net.minecraftforge.fml;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
 import java.util.function.Supplier;
 
 /**
@@ -31,6 +34,7 @@ public abstract class ModContainer {
 
     private final String modId;
     private final String namespace;
+    private final List<net.minecraftforge.fml.config.ModConfig> configs = new ArrayList<>();
 
     /**
      * 我们自己的构造器。
@@ -58,6 +62,22 @@ public abstract class ModContainer {
     public <T extends Record & IExtensionPoint<T>> void registerExtensionPoint(
             Class<? extends IExtensionPoint<T>> point, Supplier<T> extension) {
         dev.unimute.host.shims.ExtensionPoints.register(getModId(), point, extension);
+    }
+
+    /**
+     * 登记这个模组的配置文件（上游 {@code addConfig(ModConfig)} 是包私有的，由 FML 在
+     * {@code ModLoadingContext#registerConfig} 里调用；我们的 {@code registerConfig} 与它同包，所以直接用它）。
+     *
+     * <p>登记是**真记账**：类型、文件名、模组 id 都能从 {@link #getConfigs()} 读回。配置文件本身还没有落盘，
+     * 这一点写在 {@code ModConfig} 的 javadoc 里。
+     */
+    public void registerConfig(net.minecraftforge.fml.config.ModConfig config) {
+        configs.add(Objects.requireNonNull(config, "config"));
+    }
+
+    /** 本容器登记过的配置文件，按登记顺序。 */
+    public java.util.List<net.minecraftforge.fml.config.ModConfig> getConfigs() {
+        return List.copyOf(configs);
     }
 
     /** 上游抽象方法：这个容器是否持有某个模组实例。 */

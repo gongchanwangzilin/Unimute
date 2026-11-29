@@ -7,6 +7,8 @@ import dev.unimute.preflight.InjectionTargetRegistry;
 import dev.unimute.preflight.selector.SelectorResolver;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -158,6 +160,14 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      * 不逐条进拒绝清单。注册表按一次加载建一份、解析是单线程的，所以这里不加同步。
      */
     private final Set<String> unjudgedMembers = new TreeSet<>();
+    /**
+     * 「上游会替我们选，但我们选了什么必须有人能看见」的那一类行。
+     *
+     * <p>目前只有一处产出：裸名多候选时按上游口径取第一条（其余不注入）。它**不是拒绝**，
+     * 所以不进拒绝码表；观测码用 {@code MIXIN_TARGET_FIRST_CANDIDATE_CHOSEN}。
+     * 一次加载建一份、解析是单线程的，列表不加同步。
+     */
+    private final List<Choice> choices = new ArrayList<>();
 
     public JarInjectionTargetRegistry(HostClassIndex index) {
         this(index, null, null, AccessWidenerView.empty());
@@ -852,7 +862,11 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         if (walk.declarers().size() > 1) {
             Set<String> candidates = new TreeSet<>();
             walk.declarers().forEach((member, declaring) -> candidates.add(member + " @" + declaring));
-            return unresolved(refuseBareNameAmbiguous(className, memberText, candidates));
+            if (!walk.broken().isEmpty()) {
+                // 链上有类型没索引到：候选之间的连带关系确认不了，这时连「第一条」都取不了。
+                return unresolved(refuseBareNameAmbiguous(className, memberText, candidates));
+            }
+            return chooseFirst(className, memberText, walk.declarers());
         }
         if (!walk.broken().isEmpty()) {
             return unresolved(refuseHierarchyIncomplete(className, memberText, walk));
@@ -887,11 +901,50 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         return BARE_NAME.matcher(candidate).matches() ? Optional.of(candidate) : Optional.empty();
     }
 
+    /**
+     * 上游 Mixin 0.8.5 的口径：**取第一条，其余不注入，且不报错**。
+     *
+     * <p>源码依据：{@code Quantifier.DEFAULT = new Quantifier(0, -1)}，{@code getClampedMax()} 把负数夹成
+     * <b>1</b>；{@code MemberInfo.matches} 在没有描述符时「名字全等即 {@code EXACT_MATCH}」；
+     * {@code InjectionInfo.findRootTargets} 里 {@code if (matchCount >= maxCount) break scan;} 到第一条就停，
+     * 而 {@code getMinMatchCount()} 是 0，所以不抛。也就是说上游既不看重载先后之后的候选，也不报错。
+     *
+     * <p>次序：先「声明在目标类自己身上」的（上游只扫目标类的 {@code methods}），再按成员文本升序。
+     * <b>字节码声明顺序没有保留在索引里</b>——当同一层有多个候选时我们按确定性顺序取，差异写进
+     * {@link Choice} 行（{@code order=index-text-ascending}）而不是藏着。
+     *
+     * <p>这不是拒绝，所以不进拒绝码表；观测码 {@code MIXIN_TARGET_FIRST_CANDIDATE_CHOSEN}。
+     */
+    private Resolution chooseFirst(String className, String memberText, Map<String, String> declarers) {
+        List<Map.Entry<String, String>> ordered = new ArrayList<>(declarers.entrySet());
+        ordered.sort(Comparator
+                .comparing((Map.Entry<String, String> entry) -> entry.getValue().equals(className) ? 0 : 1)
+                .thenComparing(Map.Entry::getKey));
+        Map.Entry<String, String> chosen = ordered.get(0);
+        List<String> skipped = new ArrayList<>();
+        for (int index = 1; index < ordered.size(); index++) {
+            skipped.add(ordered.get(index).getKey() + " @" + ordered.get(index).getValue());
+        }
+        choices.add(new Choice(
+                className + "#" + memberText,
+                chosen.getKey() + " @" + chosen.getValue(),
+                skipped,
+                ordered.size()));
+        return new Resolution.Resolved(className, chosen.getKey(), chosen.getValue());
+    }
+
     private Set<String> factsAt(String className) {
         return factsOf(className).map(HostClassIndex.ClassFacts::methods).orElseGet(TreeSet::new);
     }
 
-    /** 裸名多候选：候选全列，要求补描述符。 */
+    /**
+     * 裸名多候选、且**连第一条都取不了**时的拒绝。
+     *
+     * <p>语义已收窄：多候选本身**不再是**这里的触发条件——上游 Mixin 对「只有名字」的选择器取第一个匹配
+     * （{@code Quantifier.DEFAULT} max=-1 → 夹成 1，{@code InjectionInfo.findRootTargets} 到 maxCount 就 break，
+     * min=0 不抛），我们跟随上游，把选择记进 {@link #choices()}。这里只剩下「候选之间的连带关系确认不了」
+     * 这一种形态：继承链上有类型没被索引，取哪一个是猜的，所以不取。
+     */
     private LoadRefusal refuseBareNameAmbiguous(String className, String member, Set<String> candidates) {
         return Refusals.capabilityGap(
                 COMPONENT,
@@ -906,6 +959,45 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
 
     public HostClassIndex index() {
         return index;
+    }
+
+    /**
+     * 一次加载里我们替上游做过的选择（裸名多候选取第一条）。
+     *
+     * <p>消费者（L4 的注入台账 / L5 的启动摘要）负责把 {@link #choiceLines()} 原样印出来——
+     * 这一栏的意义是「我们选了什么」，玩家与模组作者都能看见；把它藏起来正是项目口径里最贵的那类错。
+     */
+    public List<Choice> choices() {
+        return List.copyOf(choices);
+    }
+
+    /** 观测行：{@code MIXIN_TARGET_FIRST_CANDIDATE_CHOSEN target=<t>#<m> chosen=<name+desc> skipped=N}。 */
+    public List<String> choiceLines() {
+        List<String> lines = new ArrayList<>();
+        for (Choice choice : choices) {
+            lines.add("MIXIN_TARGET_FIRST_CANDIDATE_CHOSEN target=" + choice.target()
+                    + " candidates=" + choice.candidates()
+                    + " chosen=" + choice.chosen()
+                    + " order=index-text-ascending"
+                    + " skipped=" + choice.skipped().size()
+                    + (choice.skipped().isEmpty() ? "" : " (" + String.join("; ", choice.skipped()) + ")"));
+        }
+        return lines;
+    }
+
+    /**
+     * 上游替我们选的那一条，以及它没注入的其余候选。
+     *
+     * <p>{@code skipped} 写的是 {@code name+descriptor @声明类}：只有名字+描述符才是定位键，
+     * 单写名字或单写描述符都会让人以为「同一个成员」。
+     */
+    public record Choice(String target, String chosen, List<String> skipped, int candidates) {
+
+        public Choice {
+            Objects.requireNonNull(target, "目标不得为空");
+            Objects.requireNonNull(chosen, "选中的成员不得为空");
+            skipped = List.copyOf(skipped);
+        }
     }
 
     /**
@@ -1522,7 +1614,9 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         } else if (sameName.size() == 1) {
             return new Resolution.Resolved(className, sameName.iterator().next(), className);
         } else if (sameName.size() > 1) {
-            return unresolved(refuseBareNameAmbiguous(className, memberName, sameName));
+            Map<String, String> declarers = new TreeMap<>();
+            sameName.forEach(member -> declarers.put(member, className));
+            return chooseFirst(className, memberName, declarers);
         }
         return concludeMemberAbsent(className, requested, Set.of(className), declared);
     }

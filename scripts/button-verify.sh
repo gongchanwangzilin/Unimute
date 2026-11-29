@@ -26,13 +26,11 @@ JAVA_HOME=${JAVA_HOME:-/d/Minecraft/meta/java_versions/mojang-java-runtime-epsil
 GRADLE_CACHE=${GRADLE_CACHE:-C:/Users/Administrator/.gradle/caches/modules-2/files-2.1}
 
 CP="$(cygpath -w "$TREE/build/classes/java/main")"
-for pattern in "com.fasterxml.jackson.core/jackson-databind/*/*/jackson-databind-*.jar" \
-               "com.fasterxml.jackson.core/jackson-core/*/*/jackson-core-*.jar" \
-               "com.fasterxml.jackson.core/jackson-annotations/*/*/jackson-annotations-*.jar" \
-               "org.ow2.asm/asm/*/*/asm-*.jar"; do
-    jar=$(ls $GRADLE_CACHE/$pattern 2>/dev/null | tail -1)
-    [ -n "$jar" ] && CP="$CP;$(cygpath -w "$jar")"
-done
+# 库一律取 Gradle 解析出的版本（scripts/runtime-libs.sh），不在脚本里写死版本号、
+# 也不从缓存里随手挑——启动侧拿到 9.7.1 而构建是 9.11.1 时，崩点会落在与模组无关的地方。
+while IFS=$'	' read -r coordinate jar; do
+    [ -n "${jar:-}" ] && CP="$CP;$(cygpath -w "$jar")"
+done < <(bash "$(dirname "$0")/runtime-libs.sh" "$TREE")
 
 if [ "${VERSION_JSON:-0}" = "1" ]; then
     VERSION_JSON=D:/Minecraft/meta/versions/1.20.1-47.4.28/1.20.1-47.4.28.json

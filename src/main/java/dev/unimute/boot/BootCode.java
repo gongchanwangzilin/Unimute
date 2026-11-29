@@ -56,6 +56,15 @@ public enum BootCode {
      */
     LAUNCHER_ALIAS_INCOMPLETE,
 
+    /**
+     * 接缝找不到宿主 jar：{@code -cp} 上没有任何条目装着 {@code net/minecraft/client/main/Main.class}。
+     * 判据在 {@link LaunchRequest}，按内容找而不是按文件名猜。
+     */
+    HOST_JAR_UNRESOLVED,
+
+    /** 指定了映射文件（{@code -Dunimute.mappings}）但那个文件读不到。 */
+    MAPPINGS_UNREADABLE,
+
     /** 命令行用法错误：缺选项、不认识的选项、不认识的子命令。 */
     USAGE;
 

@@ -1232,5 +1232,15 @@
     "parentCommit" : "f8d9f3fbdb88f2dd458ce69ff74a7b9383f669cd",
     "changed" : [ "build.gradle", "src/test/java/dev/unimute/boot/ui/WindowTitleLogPolicyTest.java" ],
     "reason" : "新增 1 项、变更 1 项、移除 0 项——新增 src/test/java/dev/unimute/boot/ui/WindowTitleLogPolicyTest.java（标题日志策略：首次带因、状态变化才打、收尾一行）；变更 build.gradle（version 0.1.0-round1 → 0.1.0，版本串唯一来源收在 CommandPlanner.LAUNCHER_VERSION）；依据 CLS-005"
+  }, {
+    "seq" : 123,
+    "version" : "1.2.150",
+    "manifestSha256" : "fcdb2f91b12f88d124618fc0645cae5d3722b6a1076d44a33177be197dd0d800",
+    "anchorSha256" : "1efadcde381ca8b3e8aa21bac09623e9f875a77136f43855b40c33ceac3db278",
+    "previousEntrySha256" : "71630a316b55f9259c29b052be30bb44ff992ede04762da2592a01b091421938",
+    "commit" : "ad58c837d905485c9d2e61d7e004942a1acfbdc7",
+    "parentCommit" : "696174adfb580349ca5b23f0efdfe153760d1df3",
+    "changed" : [ "src/test/java/dev/unimute/boot/PlayerVisibleVersionTest.java" ],
+    "reason" : "新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/boot/PlayerVisibleVersionTest.java（玩家可见版本串必须来自唯一来源 CommandPlanner.LAUNCHER_VERSION）；依据 CLS-005"
   } ]
 }

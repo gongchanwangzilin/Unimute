@@ -108,12 +108,12 @@ public final class InjectTransform {
         boolean needsFrames = planned.stream()
                 .anyMatch(site -> site.callbackInfo() || site.capture() || site.cancellable());
         Map<String, Integer> locals = needsFrames ? maxLocalsOf(reader) : Map.of();
-        Hierarchy hierarchy = new Hierarchy(classTable);
-        ClassWriter writer = needsFrames ? new FrameComputingWriter(hierarchy) : new ClassWriter(0);
+        FrameHierarchy hierarchy = new FrameHierarchy(classTable);
+        ClassWriter writer = needsFrames ? hierarchy.writer() : new ClassWriter(0);
         try {
             reader.accept(new InjectingClassVisitor(writer, byMember, locals),
                     needsFrames ? ClassReader.EXPAND_FRAMES : 0);
-        } catch (Hierarchy.Unresolved unresolved) {
+        } catch (FrameHierarchy.Unresolved unresolved) {
             return refuseUnresolvedHierarchy(planned, unresolved);
         } catch (IllegalStateException unresolved) {
             return refuseUnresolvedHierarchy(planned, unresolved);
@@ -452,133 +452,6 @@ public final class InjectTransform {
             }
         }, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
         return found;
-    }
-
-    /**
-     * 需要重算栈帧时用的 writer：公共父类优先按能加载到的类推断，加载不到就退到 {@code java/lang/Object}。
-     *
-     * <p>退到 {@code Object} 是保守方向——声明的类型比真实类型更宽，校验器不会因此判错；真正会让它出问题的是
-     * 把两条不可合并的类型硬凑成一条具体类型，那是另一回事。这类输出仍然要过 {@code VerifyInjected} 的真加载核对。
-     */
-    private static final class FrameComputingWriter extends ClassWriter {
-
-        private final Hierarchy hierarchy;
-
-        private FrameComputingWriter(Hierarchy hierarchy) {
-            super(ClassWriter.COMPUTE_FRAMES);
-            this.hierarchy = hierarchy;
-        }
-
-        @Override
-        protected String getCommonSuperClass(String first, String second) {
-            return hierarchy.commonSuperClass(first, second);
-        }
-    }
-
-    /**
-     * 栈帧重算用的类型层级：先查宿主类表，再退回 classpath，两边都没有就抛 {@link Unresolved}。
-     *
-     * <p>为什么必须有表：渲染组与 MC 自己的父类链（{@code class_124 → class_3542 …}）不在我们的
-     * classpath 上，只靠 {@code Class.forName} 必然解析不到，而结果是"我们算不出帧"——
-     * 那不是模组的问题，是我们没把宿主表带进来。
-     */
-    private static final class Hierarchy {
-
-        private final Map<String, byte[]> table;
-
-        private Hierarchy(Map<String, byte[]> table) {
-            this.table = table;
-        }
-
-        String commonSuperClass(String first, String second) {
-            if (first.equals(second)) {
-                return first;
-            }
-            if (first.startsWith("[") || second.startsWith("[")) {
-                return "java/lang/Object";
-            }
-            if ("java/lang/Object".equals(first) || "java/lang/Object".equals(second)) {
-                return "java/lang/Object";
-            }
-            Set<String> leftChain = chain(first);
-            if (leftChain.contains(second)) {
-                return second;
-            }
-            for (String candidate : chain(second)) {
-                if (leftChain.contains(candidate)) {
-                    return candidate;
-                }
-            }
-            throw new Unresolved(first, second, "两条父链只有 java/lang/Object 相交");
-        }
-
-        /** 自身 + 父类链 + 所有接口（广度优先，去重）。链上任何一环解析不到就抛。 */
-        private Set<String> chain(String internalName) {
-            Set<String> seen = new LinkedHashSet<>();
-            Deque<String> queue = new ArrayDeque<>();
-            queue.add(internalName);
-            while (!queue.isEmpty()) {
-                String current = queue.removeFirst();
-                if (!seen.add(current)) {
-                    continue;
-                }
-                if ("java/lang/Object".equals(current)) {
-                    continue;
-                }
-                Clazz clazz = resolve(current).orElseThrow(() -> new Unresolved(internalName, current,
-                        "父链上的类型 " + current + " 在宿主类表与 classpath 里都没有"));
-                if (clazz.superName() != null) {
-                    queue.add(clazz.superName());
-                }
-                queue.addAll(clazz.interfaces());
-            }
-            return seen;
-        }
-
-        private Optional<Clazz> resolve(String internalName) {
-            return Optional.ofNullable(table.get(internalName))
-                    .or(() -> readFromClasspath(internalName))
-                    .map(Hierarchy::parse);
-        }
-
-        private static Optional<byte[]> readFromClasspath(String internalName) {
-            try (java.io.InputStream stream = Thread.currentThread().getContextClassLoader()
-                    .getResourceAsStream(internalName + ".class")) {
-                return Optional.ofNullable(stream).map(Hierarchy::readAll);
-            } catch (java.io.IOException unreadable) {
-                throw new Unresolved(internalName, internalName, "classpath 上的这段字节读不了: " + unreadable);
-            }
-        }
-
-        private static byte[] readAll(java.io.InputStream stream) {
-            try {
-                return stream.readAllBytes();
-            } catch (java.io.IOException unreadable) {
-                throw new Unresolved("<classpath>", "<classpath>", "读 classpath 字节失败: " + unreadable);
-            }
-        }
-
-        private static Clazz parse(byte[] bytes) {
-            Clazz[] clazz = {null};
-            new ClassReader(bytes).accept(new ClassVisitor(Opcodes.ASM9) {
-                @Override
-                public void visit(int version, int access, String name, String signature, String superName,
-                        String[] interfaces) {
-                    clazz[0] = new Clazz(superName, interfaces == null ? List.of() : List.of(interfaces));
-                }
-            }, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
-            return clazz[0];
-        }
-
-        private record Clazz(String superName, List<String> interfaces) {}
-
-        /** 层级解析不到：带两个类名与断在哪一步，由 {@code apply} 转成带码拒绝。 */
-        static final class Unresolved extends RuntimeException {
-
-            private Unresolved(String left, String right, String reason) {
-                super("栈帧重算解析不到类型层级：" + left + " / " + right + " —— " + reason);
-            }
-        }
     }
 
     private static TransformResult refuseUnresolvedHierarchy(

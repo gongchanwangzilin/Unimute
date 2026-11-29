@@ -320,13 +320,13 @@ public final class DependencyGraph {
                             + declaration.versionRange() + "\"，该依赖未被提供，无法判定其版本"));
             return;
         }
-        VersionRange.Parsed range = VersionRange.parse(declaration.versionRange());
-        if (range instanceof VersionRange.Parsed.Unparseable bad) {
-            refusals.add(unparseable(mod, declaration, bad.reason()));
+        VersionRange.Match match =
+                VersionRange.evaluate(declaration.versionRange(), target.version());
+        if (match == VersionRange.Match.UNCERTAIN) {
+            refusals.add(uncertain(mod, declaration, target.version()));
             return;
         }
-        boolean satisfied = ((VersionRange.Parsed.Accepted) range).range().matches(target.version());
-        if (!satisfied) {
+        if (match == VersionRange.Match.DOES_NOT_MATCH) {
             refusals.add(missing(
                     mod,
                     declaration,
@@ -341,12 +341,13 @@ public final class DependencyGraph {
             edges.add(edgeOf(mod, declaration));
             return;
         }
-        VersionRange.Parsed range = VersionRange.parse(declaration.versionRange());
-        if (range instanceof VersionRange.Parsed.Unparseable bad) {
-            refusals.add(unparseable(mod, declaration, bad.reason()));
+        VersionRange.Match match =
+                VersionRange.evaluate(declaration.versionRange(), target.version());
+        if (match == VersionRange.Match.UNCERTAIN) {
+            refusals.add(uncertain(mod, declaration, target.version()));
             return;
         }
-        if (!((VersionRange.Parsed.Accepted) range).range().matches(target.version())) {
+        if (match == VersionRange.Match.DOES_NOT_MATCH) {
             edges.add(edgeOf(mod, declaration));
             return;
         }
@@ -396,6 +397,23 @@ public final class DependencyGraph {
                         mod.modId(),
                         declaration.kind() + " 依赖声明 " + declaration.modId(),
                         List.of(pointerOf(declaration)))));
+    }
+
+    /**
+     * 「判不了」必须与「不满足」分开报：版本字符串里带我们认不出的限定符（例如
+     * {@code 1.2.3-vegas}）时，我们既不能说它满足，也不能说它不满足——写成「不落在范围内」
+     * 是把我们的未知记成制品的错。
+     */
+    private LoadRefusal uncertain(LoadedMod mod, UmIr.Dependency declaration, String version) {
+        return Refusals.capabilityGap(
+                "dependency-version-semantics",
+                "限定符版本语义：构建标记丢弃、预发布排在发行版之前，其余限定符必须说出来",
+                "CLS-006",
+                CODE_DEPENDENCY_RANGE_UNPARSEABLE,
+                mod.modId() + " -> " + declaration.modId(),
+                "无法判断依赖 " + declaration.modId() + " 的版本 \"" + version + "\" 是否落在范围 \""
+                        + declaration.versionRange() + "\" 内：它的限定符既不是构建标记也不在预发布清单里，"
+                        + "本加载器不做猜测；拒绝加载而不是当成满足或当成不满足");
     }
 
     private LoadRefusal unparseable(LoadedMod mod, UmIr.Dependency declaration, String reason) {

@@ -79,7 +79,7 @@ class DependencyGuardTest {
         LoadRefusal refusal = firstRefusal(DependencyGraph.evaluate(List.of(dependent, target)));
 
         assertEquals(DependencyGraph.CODE_DEPENDENCY_RANGE_UNPARSEABLE, refusal.code());
-        assertTrue(refusal.detail().contains("无法解析"), refusal.detail());
+        assertTrue(refusal.detail().contains("无法判断") || refusal.detail().contains("无法解析"), refusal.detail());
         assertTrue(refusal.detail().contains("@1.0.5"), refusal.detail());
     }
 

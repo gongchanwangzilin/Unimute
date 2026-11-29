@@ -47,9 +47,33 @@ public final class LoaderPipeline {
     static final String NEOFORGE_METADATA = NeoForgeModsToml.PATH;
     /** 旧 Forge（mods.toml）的元数据入口：走 {@link ForgeConverter}，与另外两种元数据并列。 */
     static final String FORGE_METADATA = "META-INF/mods.toml";
-    /** 宿主按来源格式作答、因此不在「本次加载集合」里的身份。 */
-    private static final java.util.Set<String> HOST_PROVIDED =
-            java.util.Set.of("minecraft", "fabricloader", "forge", "neoforge", "quilt_loader", "unimute");
+    /**
+     * 宿主按来源格式作答、因此不在「本次加载集合」里的身份：依赖它们等于依赖我们或依赖平台，恒满足。
+     *
+     * <p>这张表是「哪些依赖不该判缺失」的唯一判据，逐条写明身份而不是靠记忆维护：
+     * <ul>
+     *   <li>{@code java} —— <b>虚拟依赖</b>：Fabric/Forge 都当它恒满足（Java 版本要求另行判定），
+     *       漏了它会把生态里最基础的件直接判死；</li>
+     *   <li>{@code minecraft} —— 平台身份：游戏本体由宿主提供；</li>
+     *   <li>{@code fabric} / {@code fabricloader} —— 平台身份：Fabric 的元数据 id 与加载器 id，
+     *       由我们按来源格式作答（{@code fabric} 出现在 4 件真实制品的依赖里）；</li>
+     *   <li>{@code forge} / {@code neoforge} —— 平台身份：两种 Forge 系的加载器 id；</li>
+     *   <li>{@code quilt_loader} —— 平台身份：Quilt 的加载器 id；</li>
+     *   <li>{@code unimute} —— 我们自己的身份：模组可以声明依赖本加载器。</li>
+     * </ul>
+     *
+     * <p>防回归用例：{@code HostProvidedDependenciesTest} 断言「只声明 java 与 minecraft 的制品必须通过」。
+     * 这张表的长期归属是 L2 的 {@code depend/**}，重载落地后从这里切过去，不留两份判据。
+     */
+    private static final java.util.Set<String> HOST_PROVIDED = java.util.Set.of(
+            "java",
+            "minecraft",
+            "fabric",
+            "fabricloader",
+            "forge",
+            "neoforge",
+            "quilt_loader",
+            "unimute");
 
     private static final String METADATA_SPEC =
             "fabric.mod.json、META-INF/neoforge.mods.toml 与 META-INF/mods.toml（按内容三选一）";

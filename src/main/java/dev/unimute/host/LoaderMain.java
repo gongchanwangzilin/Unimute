@@ -1,5 +1,6 @@
 package dev.unimute.host;
 
+import dev.unimute.preflight.host.JarInjectionTargetRegistry;
 import dev.unimute.convert.GapLedger;
 import dev.unimute.failure.Attribution;
 import dev.unimute.failure.LoadRefusal;
@@ -64,7 +65,9 @@ public final class LoaderMain {
               --run      放行后继续真的执行：装载模组类、跑入口点、落注册表、派发事件与 tick 钩子，
                          并打印每条执行记录与「降级 N 个模组 / M 条声明未承载」的缺口行
               --mappings official→intermediary 的 Tiny v2 映射（Fabric 的 mappings.tiny）。
-                         给了它，<hostJar> 就按「原版 jar（混淆名）」使用：装载时改写成 intermediary 再定义
+                         给了它，<hostJar> 就按「原版 jar（混淆名）」使用：装载时改写成 intermediary 再定义，
+                         并且宿主索引也建在改写后的名字上（选择器因此按 intermediary 作答）。
+                         它不提供成员级投影：成员级判定需要 mojmap 与 intermediary 两份映射，命令行目前不传
               --dump-unmapped [<path>] 把未承载声明逐条写出（code/declaration/location/reason，制表符分隔，
                          按 code+location 排序）；省略路径写 stdout。不改变判决与退出码
               <hostJar>  宿主 jar：注入目标类结构的来源
@@ -223,7 +226,13 @@ public final class LoaderMain {
             modJars.add(modJar);
         }
 
-        LoaderPipeline.Verdict verdict = LoaderPipeline.loadAgainstHostJar(modJars, hostJar);
+        // 索引必须按「注入层真正收到的宿主类」建：给了 --mappings 时那是改写后的 intermediary 字节，
+        // 没给时才是原版原名。两边命名空间错位会让选择器查不到类，而报出来的却是「这个类不存在」——
+        // 那是一条会把结论说反的假缺口。
+        JarInjectionTargetRegistry index = mappings == null
+                ? JarInjectionTargetRegistry.fromHostJar(hostJar)
+                : JarInjectionTargetRegistry.fromClassesDirectory(rewrittenHostClasses(hostJar, mappings));
+        LoaderPipeline.Verdict verdict = new LoaderPipeline().load(modJars, index);
         int dumpResult = dumpUnmapped(verdict, dumpUnmapped, out, err);
         if (dumpResult != EXIT_PLANNED) {
             return dumpResult;
@@ -437,6 +446,26 @@ public final class LoaderMain {
      * 后者返回 0 但打出 {@code degraded} 摘要与每条 {@code GAP} 行——放开整件拒绝之后，
      * 可见性就是唯一的兜底。
      */
+    /**
+     * 把原版字节按 {@code --mappings} 改写成 intermediary，落到临时目录，供索引建在**改写后**的名字上。
+     *
+     * <p>为什么要落盘而不是在内存里建索引：索引的现成入口只有「jar / 目录」两种，树里没有接受
+     * {@code Map<String, byte[]>} 的工厂。落盘用的是私有临时目录，进程结束即删，不写用户目录。
+     */
+    private static Path rewrittenHostClasses(Path hostJar, Path mappings) throws IOException {
+        IntermediaryNames names = IntermediaryNames.load(mappings, hostJar);
+        RemappedGameClasses rewritten = RemappedGameClasses.prepare(HostClassLoader.readClasses(hostJar), names);
+        Path directory = Files.createTempDirectory("unimute-host-index");
+        directory.toFile().deleteOnExit();
+        for (Map.Entry<String, byte[]> entry : rewritten.allBytes().entrySet()) {
+            Path target = directory.resolve(entry.getKey() + ".class");
+            Files.createDirectories(target.getParent());
+            Files.write(target, entry.getValue());
+            target.toFile().deleteOnExit();
+        }
+        return directory;
+    }
+
     private static int runHost(
             List<UmIr.Mod> mods,
             List<Path> modJars,

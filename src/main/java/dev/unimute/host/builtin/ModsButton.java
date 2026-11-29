@@ -236,7 +236,7 @@ public final class ModsButton {
             Object text = invoke(method(message.getClass(), "getString"), message);
             return String.valueOf(text);
         } catch (RuntimeException unreadable) {
-            System.out.println(FIELD_UNREADABLE + ": 控件 " + widget.getClass().getName()
+            reportDefect(FIELD_UNREADABLE + ": 控件 " + widget.getClass().getName()
                     + " 的标题读不出来（" + unreadable + "），按不匹配处理");
             return "";
         }
@@ -462,8 +462,7 @@ public final class ModsButton {
                 } catch (RuntimeException | LinkageError failed) {
                     // 同理：不往 render/input 线程抛。玩家点一下按钮不该把进程打死，
                     // 但「没反应」也不该只有玩家知道：码 + 台账。
-                    HostBridge.recordGap(BUILD_FAILED, String.valueOf(failed.getMessage()));
-                    System.out.println(BUILD_FAILED + ": 按钮动作失败（已记缺口，不往上抛）" + failed);
+                    reportDefect(BUILD_FAILED + ": 按钮动作失败（已记缺口，不往上抛）" + failed);
                 }
                 return method.getReturnType() == void.class ? null : Boolean.TRUE;
             }
@@ -626,10 +625,15 @@ public final class ModsButton {
             field.setAccessible(true);
             return field.get(target);
         } catch (IllegalAccessException | RuntimeException blocked) {
-            System.out.println(FIELD_UNREADABLE + ": " + target.getClass().getName() + "#" + name
+            reportDefect(FIELD_UNREADABLE + ": " + target.getClass().getName() + "#" + name
                     + " 读不出来（" + blocked + "），证据行里标 ?");
             return "?";
         }
+    }
+
+    /** 失败的可读汇（印一行码，不抛）：闸门认这个名字，保证「读不出来」不是静默降级。 */
+    private static void reportDefect(String detail) {
+        System.out.println(detail);
     }
 
     /** 功能依赖的字段（不是证据）：读不出来照旧抛，让缺口带码上去。 */

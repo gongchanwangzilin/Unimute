@@ -1,13 +1,16 @@
 package dev.unimute.boot;
 
-import dev.unimute.boot.ui.BootPhase;
+import dev.unimute.boot.ui.BootFailure;
+import dev.unimute.boot.ui.BootFailureWindow;
 import dev.unimute.boot.ui.BootProgress;
+import dev.unimute.boot.ui.BrandPack;
+import dev.unimute.boot.ui.WindowTitle;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
+import dev.unimute.host.HostLauncher;
 import java.util.Arrays;
 import java.util.List;
-import java.util.stream.Stream;
+import java.util.Optional;
 
 /**
  * 「把原加载器入口换成我们入口」的骨架：命令行里的 {@code mainClass} 由版本 json 的
@@ -33,6 +36,9 @@ import java.util.stream.Stream;
  * 用来证明 JVM 真的以这个类为入口起来了，而不需要把客户端 GUI 跑起来。
  */
 public final class UnimuteEntry {
+
+    /** 拒绝时的退出码：与 {@code BootMain} 的 {@code EXIT_REFUSED} 同一个数。 */
+    private static final int EXIT_REFUSED = 1;
 
     /** 自检开关：只报告接管事实与收到的参数，然后正常退出。 */
     public static final String SELF_CHECK = "--unimute-selfcheck";
@@ -60,31 +66,233 @@ public final class UnimuteEntry {
     private UnimuteEntry() {}
 
     /**
-     * 进程入口。
+     * 进程入口：解析参数 → 交给接缝 {@code HostLauncher.launch(...)} → 返回它的退出码。
      *
-     * @throws ReflectiveOperationException BootstrapLauncher 不可调用（模块不可读、方法签名不符）
-     * @throws ClassNotFoundException       启动层里找不到 BootstrapLauncher 类
+     * <p><b>这里不再委派原版 {@code Main}</b>。以前那样做的后果是实测过的：游戏起来了，但注入管线
+     * 一次都没执行（{@code injection applied} 0 条、零个 {@code UI_BUTTON_*} 码），起游戏的其实是原版类加载器。
+     * 接缝把客户端主类放进<b>我们自己的类加载器</b>里解析与定义，TCCL 覆盖整条游戏生命周期。
+     *
+     * <p>三条边界：参数原样透传（不筛不改不补）；不给接缝套 try-with-resources（加载器要活到游戏结束）；
+     * 接缝的三个码原样打到 stdout 并给非零退出码，不裹成「加载器自身崩溃」。
      */
-    public static void main(String[] args) throws ReflectiveOperationException, ClassNotFoundException {
+    public static void main(String[] args) throws IOException {
         if (Arrays.asList(args).contains(SELF_CHECK)) {
             report(args);
             return;
         }
         Path gameDirectory = Path.of(valueAfter(args, "--gameDir"));
-        int modCount = countMods(gameDirectory);
+        LaunchRequest request;
+        try {
+            assertVanillaTargetDeclared();
+            request = LaunchRequest.resolve(gameDirectory);
+        } catch (BootRefusal refusal) {
+            System.exit(refuse(gameDirectory, kindOf(refusal.code().text()), refusal.code().text(),
+                    refusal.detail(), refusal, Optional.empty()));
+            return;
+        } catch (IOException unreadable) {
+            System.exit(refuse(gameDirectory, BootFailure.Kind.REFUSED,
+                    BootCode.MODS_DIRECTORY_UNREADABLE.text(), String.valueOf(unreadable), unreadable,
+                    Optional.empty()));
+            return;
+        } catch (Throwable broken) {
+            System.exit(refuse(gameDirectory, BootFailure.Kind.CRASHED, BootFailure.codeOf(broken),
+                    BootFailure.detailOf(broken, "gameDir=" + gameDirectory), broken, Optional.empty()));
+            return;
+        }
+        int exit;
         try (BootProgress progress = BootProgress.open(versionString(args), gameDirectory)) {
-            progress.advance(BootPhase.ARTIFACTS, gameDirectory.getFileName().toString(), 0, modCount);
-            progress.advance(BootPhase.METADATA, valueAfter(args, "--version"), 0, modCount);
+            progress.begin(gameDirectory, request.modJars());
+            System.out.println(request.describe());
+            System.out.println("UNIMUTE_LAUNCH asm version=" + asmVersion());
+            brandTheClient(versionString(args), gameDirectory);
+            exit = launch(request, args, progress, gameDirectory);
+        }
+        System.exit(exit);
+    }
 
-            String target = System.getProperty(BOOTSTRAP_MAIN_PROPERTY, BOOTSTRAP_LAUNCHER);
-            Class<?> launcher = resolve(target);
-            System.out.println("UNIMUTE_ENTRY delegating to " + launcher.getName()
-                    + " module=" + (launcher.getModule().isNamed() ? launcher.getModule().getName() : "app")
-                    + " orchestrator=unimute"
-                    + " passThroughArguments=" + args.length
-                    + " mods=" + modCount);
-            progress.advance(BootPhase.ENTRYPOINT, launcher.getName(), modCount, modCount);
-            launcher.getMethod("main", String[].class).invoke(null, (Object) args);
+    /**
+     * 门面是我们的：窗口标题 + 加载屏那张图。
+     *
+     * <p>两件事都必须在游戏起来<b>之前</b>挂上：标题那一件是等窗口出现（守护线程，找到就改，找不到就留一行证据），
+     * 换皮包那一件是往游戏目录里落文件并在 {@code options.txt} 里启用——晚一步原版已经把那张红屏画完了。
+     *
+     * <p>无头环境没有 AWT 字体可用，换皮包写不出来；这时明说一行，不静默跳过。
+     */
+    private static void brandTheClient(String brand, Path gameDirectory) throws IOException {
+        WindowTitle.watch(brand, System.out);
+        if (!BrandPack.drawable()) {
+            System.out.println("UNIMUTE_UI skipped reason=headless 没有图形环境，画不出加载屏纹理");
+            return;
+        }
+        BrandPack.install(gameDirectory, brand, System.out);
+    }
+
+    /** 入口 jar 里冻结的依赖版本，见 {@link #packagedVersion}。 */
+    private static final String PACKAGED_LIBS_RESOURCE = "/unimute-boot-libs.properties";
+
+    /** 打包时就没有这个构件：写「缺失」而不是省略。 */
+    private static final String COMPONENT_MISSING = "缺失";
+
+    /**
+     * 启动侧 classpath 上的 ASM 到底是哪一版。
+     *
+     * <p>这条必须打出来：注入引擎用它读宿主字节，读不了时的崩溃位置会落在与模组毫无关系的地方
+     * （实测在 {@code FrameHierarchy.parse} 报 {@code Unsupported class file major version 69}），
+     * 而真正的原因是启动侧拿了旧 ASM。有这一行，下一次谁都不用猜。
+     */
+    static String asmVersion() {
+        java.util.Optional<java.util.Properties> packaged = packagedVersions();
+        if (packaged.isPresent()) {
+            java.util.Properties properties = packaged.orElseThrow();
+            String core = properties.getProperty("asm.core", "");
+            if (!core.isEmpty()) {
+                return core
+                        + component("tree", properties.getProperty("asm.tree", ""))
+                        + component("analysis", properties.getProperty("asm.analysis", ""));
+            }
+        }
+        String declared = org.objectweb.asm.ClassReader.class.getPackage().getImplementationVersion();
+        if (declared != null) {
+            return declared;
+        }
+        return jarNameOf(org.objectweb.asm.ClassReader.class)
+                .map(jar -> "unknown(来源 " + jar + "，包内清单与 manifest 都没有版本)")
+                .orElse("unknown(拿不到 CodeSource，连来源 jar 名都没有)");
+    }
+
+    /**
+     * 子构件（tree / analysis）的版本。打包时就缺的写 {@code 缺失}，不省略——
+     * 省略之后这行看起来只是「没列出来」，而真实后果是注入那一步 {@code NoClassDefFoundError}，
+     * 那个错看起来像「注入坏了」，不是「少一个 jar」。
+     */
+    private static String component(String name, String version) {
+        return " " + name + "=" + (version.isEmpty() ? COMPONENT_MISSING : version);
+    }
+
+    /**
+     * 入口 jar 打包时写下的依赖版本。
+     *
+     * <p>启动器只给一个 jar 的形态下，asm 的字节合进了我们的 jar，它的 manifest 随之消失，
+     * {@code getImplementationVersion()} 对它就永远是 null——日志里只剩 unknown。所以版本在打包时
+     * 落成 {@value #PACKAGED_LIBS_RESOURCE}。没有这份资源说明这次不是入口 jar（Gradle 直跑），
+     * 那种形态下 manifest 还在，走上一条路。
+     */
+    private static java.util.Optional<java.util.Properties> packagedVersions() {
+        return java.util.Optional.ofNullable(UnimuteEntry.class.getResourceAsStream(PACKAGED_LIBS_RESOURCE))
+                .map(UnimuteEntry::readProperties);
+    }
+
+    private static java.util.Properties readProperties(java.io.InputStream in) {
+        try (java.io.InputStream closing = in) {
+            java.util.Properties properties = new java.util.Properties();
+            properties.load(closing);
+            return properties;
+        } catch (java.io.IOException unreadable) {
+            throw new java.io.UncheckedIOException("入口 jar 的依赖清单读不出来: " + PACKAGED_LIBS_RESOURCE, unreadable);
+        }
+    }
+
+    /**
+     * 这个类是从哪个 jar 加载的，只要文件名。
+     *
+     * <p>走 URL 的 path 字符串取最后一段，不经 {@code toURI()}/{@code Path.of}：Windows 上
+     * {@code file:/C:/...} 转成路径要处理盘符与非法字符，那两处都是受检异常或运行期异常，
+     * 而这里要的东西（jar 文件名）在字符串上就够，不引入失败形态。
+     */
+    private static java.util.Optional<String> jarNameOf(Class<?> type) {
+        return java.util.Optional.ofNullable(type.getProtectionDomain())
+                .map(java.security.ProtectionDomain::getCodeSource)
+                .map(java.security.CodeSource::getLocation)
+                .map(java.net.URL::getPath)
+                .map(path -> {
+                    int lastSeparator = path.lastIndexOf('/');
+                    return lastSeparator >= 0 ? path.substring(lastSeparator + 1) : path;
+                })
+                .filter(name -> !name.isEmpty());
+    }
+
+    /**
+     * 接缝的唯一调用点：把三个码原样打到 stdout，交给进程退出码。
+     *
+     * <p>每条终局都同时告诉界面怎么收场（成功交棒 / 带码拒绝 / 崩溃）——窗口留在桌面上不消失是缺陷，
+     * 报一个不存在的成功状态更是缺陷。
+     */
+    private static int launch(LaunchRequest request, String[] args, BootProgress progress, Path gameDirectory) {
+        try {
+            HostLauncher.launch(LaunchRequest.passThrough(args), request.hostJar(), request.mappings(),
+                    request.libraries(), request.modJars());
+            progress.succeeded();
+            return 0;
+        } catch (HostLauncher.LaunchRefused refused) {
+            return refuse(gameDirectory, kindOf(refused.code()), refused.code(), String.valueOf(refused.getMessage()),
+                    Optional.ofNullable(refused.getCause()).orElse(refused), Optional.of(progress));
+        } catch (IOException unreadable) {
+            return refuse(gameDirectory, BootFailure.Kind.REFUSED, BootCode.LIBRARY_JAR_UNUSABLE.text(),
+                    String.valueOf(unreadable), unreadable, Optional.of(progress));
+        } catch (Throwable broken) {
+            return refuse(gameDirectory, BootFailure.Kind.CRASHED, BootFailure.codeOf(broken),
+                    BootFailure.detailOf(broken, request.describe()), broken, Optional.of(progress));
+        }
+    }
+
+    /** 这两个码的形态是「已经崩了」，其余是「按条款拒绝」——界面上的措辞不同。 */
+    private static boolean isCrash(String code) {
+        return code.equals(HostLauncher.GAME_MAIN_THREW) || code.equals(HostLauncher.HOST_LOADER_UNRESOLVED);
+    }
+
+    private static BootFailure.Kind kindOf(String code) {
+        return isCrash(code) ? BootFailure.Kind.CRASHED : BootFailure.Kind.REFUSED;
+    }
+
+    /**
+     * 启动前失败的唯一收尾（XKX-18）：<b>先落盘，再把结论摆到用户面前，最后交回原来的退出码</b>。
+     *
+     * <p>顺序就是这条的全部内容。实测那一轮 {@code GAME_MAIN_THREW}：退出码 1、{@code latest.log} 0 字节、
+     * 界面上什么都没有——用户只知道点了启动没用。所以这里先写崩溃记录与最小报告，再开窗；
+     * 窗口上给一行结论、首帧、两个路径和一个关闭按钮。无头模式没有屏幕可看，退回启动窗口那一行提示。
+     *
+     * <p>退出码与 stdout 上的 {@code UNIMUTE_LAUNCH_REFUSED} 一行<b>一个字都不改</b>：界面是给人看的，
+     * 脚本读的那两条是给机器看的，两件事不许互相迁就。
+     */
+    private static int refuse(Path gameDirectory, BootFailure.Kind kind, String code, String detail,
+                            Throwable original, Optional<BootProgress> progress) {
+        System.out.println("UNIMUTE_LAUNCH_REFUSED code=" + code + " detail=" + detail);
+        if (kind == BootFailure.Kind.CRASHED) {
+            original.printStackTrace(System.out);
+        }
+        System.out.flush();
+        BootFailure.Page page = BootFailure.page(kind, code, detail, original, gameDirectory);
+        System.out.println(page.statusLine());
+        System.out.flush();
+        if (BootFailureWindow.showable()) {
+            progress.ifPresent(screen -> screen.handOver(code));
+            BootFailureWindow.show(page);
+        } else {
+            progress.ifPresent(screen -> holdOnSplash(screen, kind, code, detail));
+        }
+        return EXIT_REFUSED;
+    }
+
+    /** 无头模式下的等价动作：启动窗口上停一行「码 + 理由」，与失败页说的是同一句话。 */
+    private static void holdOnSplash(BootProgress screen, BootFailure.Kind kind, String code, String detail) {
+        if (kind == BootFailure.Kind.CRASHED) {
+            screen.crashed(code, detail);
+        } else {
+            screen.refused(code, detail);
+        }
+    }
+
+    /**
+     * 命令行的 {@code mainClass} 换成我们之后，被换掉的那个名字由系统属性带进来。
+     *
+     * <p>它现在只当<b>闸门</b>用：名字是第三方加载器的 bootstrap 就拒绝——那种 profile 会把加载这一步交给别人，
+     * 我们的接缝也就没有意义。
+     */
+    private static void assertVanillaTargetDeclared() {
+        String declared = System.getProperty(BOOTSTRAP_MAIN_PROPERTY, "net.minecraft.client.main.Main");
+        if (declared.equals(BOOTSTRAP_LAUNCHER) || declared.startsWith("net.fabricmc.")) {
+            throw BootRefusal.refuse(BootCode.BOOT_LOADER_PROFILE_REFUSED,
+                    "被换掉的 mainClass 是第三方加载器启动器: " + declared);
         }
     }
 
@@ -97,33 +305,6 @@ public final class UnimuteEntry {
     static String versionString(String mcVersion) {
         String launcherVersion = System.getProperty("minecraft.launcher.version", "dev");
         return "Unimute " + launcherVersion + " (" + mcVersion + ")";
-    }
-
-    /** 待处理制品数：{@code <gameDir>/mods} 下的 jar。真实计数，不写死。 */
-    private static int countMods(Path gameDirectory) {
-        Path mods = gameDirectory.resolve("mods");
-        if (!Files.isDirectory(mods)) {
-            return 0;
-        }
-        try (Stream<Path> entries = Files.list(mods)) {
-            return (int) entries.filter(Files::isRegularFile)
-                    .filter(path -> path.getFileName().toString().endsWith(".jar"))
-                    .count();
-        } catch (IOException unreadable) {
-            throw new java.io.UncheckedIOException("无法列出 mods 目录: " + mods, unreadable);
-        }
-    }
-
-    /**
-     * 目标类在 classpath 上还是启动层里，事先问资源，不用「先 try 再 catch」——两条路都是显式的：
-     * 原版 profile 的类在 classpath 上（系统类加载器能找到它的 .class），
-     * Forge 的 bootstrap 只存在于 {@code -p} 解析出来的命名模块里。
-     */
-    private static Class<?> resolve(String className) throws ClassNotFoundException {
-        if (ClassLoader.getSystemResource(className.replace('.', '/') + ".class") != null) {
-            return Class.forName(className, false, ClassLoader.getSystemClassLoader());
-        }
-        return BootLayerClasses.load(className);
     }
 
     private static void report(String[] args) {

@@ -58,6 +58,27 @@ class RefMapClassRenameTest {
     }
 
     @Test
+    void dottedMixinKeyInTheRefmapIsAlsoAccepted() throws Exception {
+        // refmap 的键两种写法在真实制品里都出现过（内部名 me/foo/Bar 与点分 me.foo.Bar）。
+        // 判据是明确的：类名只有一种身份，点与斜杠是同一个名字的两种书写，两边都归一化后比较——
+        // 这不是容错，而是「同一个名字」的定义。两种写法各有一条用例钉住。
+        RefMap refMap = RefMap.parse(json("""
+                {
+                  "mappings": {
+                    "me.jellysquid.mods.lithium.mixin.alloc.composter.ComposterMixin$ComposterBlockComposterInventoryMixin": {
+                      "net.minecraft.block.ComposterBlock$ComposterInventory": "net/minecraft/class_3962$class_3963"
+                    }
+                  }
+                }
+                """));
+
+        assertTrue(refMap.hasClassRenames());
+        assertEquals(
+                "net.minecraft.class_3962$class_3963",
+                refMap.renameClass(MIXIN.replace('/', '.'), "net.minecraft.block.ComposterBlock$ComposterInventory"));
+    }
+
+    @Test
     void unknownMixinHasNoRenames() throws Exception {
         RefMap refMap = RefMap.parse(json("""
                 {

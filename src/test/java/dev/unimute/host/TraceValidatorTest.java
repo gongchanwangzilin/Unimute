@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.unimute.testsupport.HostViews;
 import dev.unimute.testsupport.ModJarBuilder;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -154,7 +155,7 @@ class TraceValidatorTest {
         Path host = hostJar(directory.resolve("host"));
         Path mod = ModJarBuilder.minimalFabricMod(directory.resolve("mods"));
         return assertInstanceOf(
-                        RuntimeKernel.Outcome.Traced.class, RuntimeKernel.run(List.of(mod), host, 2))
+                        RuntimeKernel.Outcome.Traced.class, RuntimeKernel.run(List.of(mod), HostViews.fromJar(host), 2))
                 .trace();
     }
 

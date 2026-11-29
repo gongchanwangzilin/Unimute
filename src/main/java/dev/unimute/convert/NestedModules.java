@@ -6,6 +6,7 @@ import dev.unimute.failure.FailureClassifier;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.failure.Refusals;
 import dev.unimute.ir.UmIr;
+import dev.unimute.preflight.host.MappingProfile;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -113,11 +114,20 @@ public final class NestedModules {
      * 不必自己再决定「外层算不算一个模组」。真正的加载顺序（拓扑序）由装配层按依赖排。
      */
     public static Result collect(Path jarPath) throws IOException {
+        return collect(jarPath, MappingProfile.minecraft1201());
+    }
+
+    /**
+     * 带版本档案的入口：命名空间与映射方向由档案给出，转换器不自己决定「哪个版本」。
+     *
+     * <p>档案只在这里往下传，本类不解释它——「运行期是哪套命名空间」是各转换器照着档案做的判断。
+     */
+    public static Result collect(Path jarPath, MappingProfile profile) throws IOException {
         SourceJar jar = SourceJar.open(jarPath);
         List<Entry> entries = new ArrayList<>();
         List<String> notes = new ArrayList<>();
         if (descriptorOf(jar).isPresent()) {
-            Step outer = convertOne(jar, jar.fileName(), "", notes);
+            Step outer = convertOne(jar, jar.fileName(), "", notes, profile);
             if (outer instanceof Step.Stop stop) {
                 return new Result.Refused(stop.refusal());
             }
@@ -135,7 +145,7 @@ public final class NestedModules {
             if (tooDeep.isPresent()) {
                 return new Result.Refused(tooDeep.get());
             }
-            Step nested = convertOne(view, jar.fileName(), nestedPath, notes);
+            Step nested = convertOne(view, jar.fileName(), nestedPath, notes, profile);
             if (nested instanceof Step.Stop stop) {
                 return new Result.Refused(stop.refusal());
             }
@@ -176,41 +186,24 @@ public final class NestedModules {
 
     /** 按实质化判定选转换器，把这一层转成 IR 并包成一条清单项。 */
     private static Step convertOne(
-            SourceJar jar, String outerArtifact, String innerPath, List<String> notes) throws IOException {
+            SourceJar jar,
+            String outerArtifact,
+            String innerPath,
+            List<String> notes,
+            MappingProfile profile)
+            throws IOException {
         LoaderClaims.Selection selection = LoaderClaims.select(jar);
-        if (selection instanceof LoaderClaims.Unsubstantiated unsubstantiated) {
-            notes.add("MODULE_UNSUBSTANTIATED " + origin(outerArtifact, innerPath) + " reason="
-                    + unsubstantiated.detail());
-            return new Step.Stop(Refusals.refuse(new FailureClassifier.Draft(
-                    "MOD_METADATA_MISSING",
-                    jar.fileName(),
-                    "CLS-006",
-                    unsubstantiated.detail(),
-                    new Attribution.SingleModArtifact(
-                            jar.fileName(),
-                            METADATA_SPEC,
-                            List.of(LoaderClaims.FABRIC_DESCRIPTOR, LoaderClaims.NEOFORGE_DESCRIPTOR,
-                                    LoaderClaims.FORGE_DESCRIPTOR)))));
-        }
-        if (selection instanceof LoaderClaims.Ambiguous ambiguous) {
-            List<String> locations = ambiguous.claims().stream()
-                    .filter(LoaderClaims.Claim::substantiated)
-                    .map(claim -> claim.descriptor() + "(id=" + claim.declaredId() + ")")
-                    .toList();
-            return new Step.Stop(Refusals.refuse(new FailureClassifier.Draft(
-                    "MOD_METADATA_AMBIGUOUS",
-                    jar.fileName(),
-                    "CLS-006",
-                    ambiguous.detail(),
-                    new Attribution.SingleModArtifact(jar.fileName(), METADATA_SPEC, locations))));
+        java.util.Optional<LoadRefusal> refusal = LoaderClaims.refusalFor(jar, selection);
+        if (refusal.isPresent()) {
+            return new Step.Stop(refusal.get());
         }
         LoaderClaims.Chosen chosen = (LoaderClaims.Chosen) selection;
         notes.addAll(chosen.notes());
         LayerOutcome outcome =
                 switch (chosen.format()) {
-                    case FABRIC -> converted(new FabricConverter().convert(jar));
-                    case NEOFORGE -> converted(new NeoForgeConverter().convert(jar));
-                    case FORGE -> converted(new ForgeConverter().convert(jar));
+                    case FABRIC -> converted(new FabricConverter(profile).convert(jar));
+                    case NEOFORGE -> converted(new NeoForgeConverter(profile).convert(jar));
+                    case FORGE -> converted(new ForgeConverter(profile).convert(jar));
                 };
         if (outcome instanceof LayerOutcome.Rejected rejected) {
             return new Step.Stop(rejected.refusal());

@@ -1,5 +1,6 @@
 package dev.unimute.host;
 
+import dev.unimute.adapt.registry.RegistryKind;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 

@@ -1,5 +1,6 @@
 package dev.unimute.host;
 
+import dev.unimute.failure.CapabilityGapCodes;
 import dev.unimute.adapt.client.ClientBinder;
 import dev.unimute.adapt.client.ClientRule;
 import dev.unimute.adapt.client.UnmappedClientDeclaration;
@@ -773,16 +774,14 @@ public final class HostRunner implements AutoCloseable {
         }
         List<UnmappedRegistryCall> unmapped = new ArrayList<>();
         for (RegistrySiteScanner.Site site : sites.matched()) {
-            Optional<String> reason = site.kind().gapReason();
-            if (reason.isEmpty()) {
-                continue;
-            }
-            unmapped.add(new UnmappedRegistryCall(
+            // 「这个形态没有缺口理由」不是有意跳过，而是它本来就被覆盖了：用 ifPresent 让这条分支不存在，
+            // 而不是「取不到就 continue」（那不是同一种事情，写在一起读的人分不清）。
+            site.kind().gapReason().ifPresent(reason -> unmapped.add(new UnmappedRegistryCall(
                     RegistryRule.CALL_SHAPE,
                     RegistryRule.CALL_SHAPE.field(),
                     site.shape(),
-                    reason.get(),
-                    site.sourceRef()));
+                    reason,
+                    site.sourceRef())));
         }
         for (String shape : sites.unmatched()) {
             unmapped.add(new UnmappedRegistryCall(
@@ -919,7 +918,7 @@ public final class HostRunner implements AutoCloseable {
         for (List<ClientHooks.Binding> unresolved : List.of(start, end)) {
             for (ClientHooks.Binding binding : unresolved) {
                 Gap gap = new Gap(
-                        "CLIENT_HOOK_UNRESOLVED", binding.modId(), binding.point() + " <- " + binding.listener());
+                        CapabilityGapCodes.Code.CLIENT_HOOK_UNRESOLVED.code(), binding.modId(), binding.point() + " <- " + binding.listener());
                 if (!gaps.contains(gap)) {
                     gaps.add(gap);
                 }

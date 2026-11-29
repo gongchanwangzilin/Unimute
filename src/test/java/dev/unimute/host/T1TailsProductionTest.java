@@ -250,7 +250,8 @@ class T1TailsProductionTest {
 
     /** a2 的反面：{@code defaultRequire: 2} 是 UMIR 表达不了的计数要求，必须按未映射拒绝而不是折成 true。 */
     @Test
-    void defaultRequireCountAboveOneIsRefusedAsUnmapped(@TempDir Path directory) throws IOException {
+    void defaultRequireCountAboveOneIsRefusedAsAnUnsupportedCapability(@TempDir Path directory)
+            throws IOException {
         Path host = hostJar(directory.resolve("host"));
         Map<String, byte[]> entries = fabricEntries("""
                 {
@@ -264,7 +265,9 @@ class T1TailsProductionTest {
 
         Captured captured = runLoaderMain(host.toString(), mod.toString());
 
-        assertRefusal(captured, "UNMAPPED_DECLARATIONS");
+        // 码从 UNMAPPED_DECLARATIONS 换成能力缺口专用码：那个码的意思是「有声明我们没承载」，
+        // 会把「模型缺一个整数字段」说成「这份制品有声明没被转换」，性质从我们的债变成制品的账。
+        assertRefusal(captured, "MIXIN_REQUIRE_COUNT_UNSUPPORTED");
         assertTrue(refusalLine(captured).contains("defaultRequire"), refusalLine(captured));
     }
 

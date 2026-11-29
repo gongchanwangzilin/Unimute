@@ -95,7 +95,7 @@ public final class WindowBrand {
             if (window == null) {
                 attempts++;
                 if (attempts >= PATIENCE) {
-                    reportFailure("连续 " + attempts + " 次拿不到窗口（Minecraft 实例或 Window 为 null）");
+                    reportDefect("连续 " + attempts + " 次拿不到窗口（Minecraft 实例或 Window 为 null）");
                 }
                 return;
             }
@@ -111,11 +111,11 @@ public final class WindowBrand {
                         + " via=" + WINDOW_CLASS + "#" + SET_TITLE + "(Ljava/lang/String;)V+" + PUSH_TITLE + "()");
             }
         } catch (ClassNotFoundException | IllegalAccessException absent) {
-            reportFailure(String.valueOf(absent));
+            reportDefect(String.valueOf(absent));
         } catch (InvocationTargetException threw) {
-            reportFailure(String.valueOf(threw.getCause()));
+            reportDefect(String.valueOf(threw.getCause()));
         } catch (RuntimeException | LinkageError broke) {
-            reportFailure(String.valueOf(broke));
+            reportDefect(String.valueOf(broke));
         } finally {
             ENFORCING.set(Boolean.FALSE);
         }
@@ -190,7 +190,7 @@ public final class WindowBrand {
             }
             glfw.setTitle(handle, brand);
         } catch (RuntimeException | LinkageError broke) {
-            reportFailure(String.valueOf(broke));
+            reportDefect(String.valueOf(broke));
         }
     }
 
@@ -253,13 +253,13 @@ public final class WindowBrand {
     }
 
     private static boolean loads(ClassLoader loader) {
-        if (loader == null) {
-            return false;
-        }
+        // loader 可以是 bootstrap（`Class.forName(name, false, null)` 是合法形态），所以不写 null 守卫：
+        // null 交给 forName 自己表达，查不到就是查不到，并且留一条码。
         try {
             Class.forName(CLIENT_CLASS, false, loader);
             return true;
         } catch (ClassNotFoundException absent) {
+            reportDefect("按 " + describe(loader) + " 解析不到 " + CLIENT_CLASS + ": " + absent);
             return false;
         }
     }
@@ -269,10 +269,10 @@ public final class WindowBrand {
             Method resolved = Class.forName(className, false, hostLoader()).getMethod(method);
             return resolved.invoke(null);
         } catch (ClassNotFoundException | NoSuchMethodException | IllegalAccessException absent) {
-            reportFailure(String.valueOf(absent));
+            reportDefect(String.valueOf(absent));
             return null;
         } catch (InvocationTargetException threw) {
-            reportFailure(String.valueOf(threw.getCause()));
+            reportDefect(String.valueOf(threw.getCause()));
             return null;
         }
     }
@@ -282,10 +282,10 @@ public final class WindowBrand {
             Method resolved = Class.forName(className, false, hostLoader()).getMethod(method);
             return resolved.invoke(target);
         } catch (ClassNotFoundException | NoSuchMethodException | IllegalAccessException absent) {
-            reportFailure(String.valueOf(absent));
+            reportDefect(String.valueOf(absent));
             return null;
         } catch (InvocationTargetException threw) {
-            reportFailure(String.valueOf(threw.getCause()));
+            reportDefect(String.valueOf(threw.getCause()));
             return null;
         }
     }
@@ -295,7 +295,7 @@ public final class WindowBrand {
     }
 
     /** 只报一次：{@code setTitle} 启动期会被调用多次，同一句重复几十遍会把真正那条证据淹掉。 */
-    private static void reportFailure(String detail) {
+    private static void reportDefect(String detail) {
         if (reportedFailure) {
             return;
         }

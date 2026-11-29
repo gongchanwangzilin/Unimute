@@ -285,8 +285,11 @@ class GateSelfProofTest {
                     return ContractFreezer.freeze(root, reason(counts[0], counts[1], counts[2]));
                 } catch (IllegalArgumentException refused) {
                     last = refused;
+                    // 措辞要与门禁现在的输出一致：它报的是「实测 N」并附实测构成。
+                    // 这条正则此前写的是「实际 N」，门禁改成「实测 N（逐个列名）」之后它就再也不匹配了，
+                    // 于是 4 条用例全部以「原始异常」而不是「按实测重试」失败——看起来像门禁坏了，其实是取样没跟上。
                     java.util.regex.Matcher matcher = java.util.regex.Pattern
-                            .compile("理由里的(新增|变更|移除)数量与本次 diff 不符：理由写 [0-9]+，实际 ([0-9]+)")
+                            .compile("理由里的(新增|变更|移除)数量与本次 diff 不符：理由写 [0-9]+，实测 ([0-9]+)")
                             .matcher(refused.getMessage());
                     if (!matcher.find()) {
                         throw refused;

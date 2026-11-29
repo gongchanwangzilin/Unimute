@@ -2,6 +2,7 @@ package dev.unimute.inject;
 
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalInt;
 
 /**
  * 一条静态注入计划：往哪个宿主的哪个方法里注入、注入到哪个位置、由 Mixin 侧的哪个方法承担。
@@ -28,6 +29,11 @@ import java.util.Optional;
  *                         成员名要靠声明者类型投影，重映射后可能完全变样，混成一个字符串会让人看不出
  *                         "落点到底是哪个成员"
  * @param declaredBy       解析后这个成员真正由哪个类声明（内部名）；没走声明者收敛时为空
+ * @param require          注解的 {@code require}：匹配数少于它按上游语义是硬失败
+ * @param expect           注解的 {@code expect}：作者断言"这里应该有几处匹配"
+ * @param constant         {@code @ModifyConstant} 的 {@code @Constant} 判别式；其余注解为空
+ * @param allow            注解的 {@code allow}：匹配数多于它就是硬失败（上游 {@code require} 覆盖 {@code allow}）
+ * @param group            处理器方法上的 {@code @Group}：这些注入共同承担的计数要求；生成式成员没有这一维
  */
 public record InjectionPlan(
         String targetClass,
@@ -40,7 +46,12 @@ public record InjectionPlan(
         SourceRef sourceRef,
         boolean cancellable,
         String selector,
-        Optional<String> declaredBy) {
+        Optional<String> declaredBy,
+        OptionalInt require,
+        OptionalInt expect,
+        Optional<ConstantMatch> constant,
+        OptionalInt allow,
+        Optional<InjectionGroup> group) {
 
     public InjectionPlan {
         targetClass = Texts.require(targetClass, "injectionPlan.targetClass");
@@ -51,6 +62,21 @@ public record InjectionPlan(
         Objects.requireNonNull(at, "injectionPlan.at");
         Objects.requireNonNull(slice, "injectionPlan.slice");
         Objects.requireNonNull(sourceRef, "injectionPlan.sourceRef");
+        Objects.requireNonNull(require, "injectionPlan.require");
+        Objects.requireNonNull(expect, "injectionPlan.expect");
+        Objects.requireNonNull(constant, "injectionPlan.constant");
+        Objects.requireNonNull(allow, "injectionPlan.allow");
+        Objects.requireNonNull(group, "injectionPlan.group");
+        if (group.isPresent() && !kind.isInjector()) {
+            throw new IllegalArgumentException(
+                    "只有注入器种类带 @Group 计数要求，生成式成员（" + kind + "）没有这一维");
+        }
+        if (constant.isPresent() && kind != InjectionKind.MODIFY_CONSTANT) {
+            throw new IllegalArgumentException("只有 @ModifyConstant 计划带 @Constant 判别式: " + kind);
+        }
+        if (constant.isEmpty() && kind == InjectionKind.MODIFY_CONSTANT) {
+            throw new IllegalArgumentException("@ModifyConstant 计划必须带 @Constant 判别式");
+        }
     }
 
     /**
@@ -68,7 +94,8 @@ public record InjectionPlan(
             Optional<dev.unimute.inject.arg.Slice> slice,
             SourceRef sourceRef) {
         this(targetClass, targetMethod, targetDescriptor, kind, handler, at, slice, sourceRef, false,
-                targetMethod + targetDescriptor, Optional.empty());
+                targetMethod + targetDescriptor, Optional.empty(), OptionalInt.empty(), OptionalInt.empty(),
+                Optional.empty(), OptionalInt.empty(), Optional.empty());
     }
 
     /** 带 {@code cancellable} 的便捷构造：选择器仍记成 {@code name+descriptor}。 */
@@ -83,12 +110,29 @@ public record InjectionPlan(
             SourceRef sourceRef,
             boolean cancellable) {
         this(targetClass, targetMethod, targetDescriptor, kind, handler, at, slice, sourceRef, cancellable,
-                targetMethod + targetDescriptor, Optional.empty());
+                targetMethod + targetDescriptor, Optional.empty(), OptionalInt.empty(), OptionalInt.empty(),
+                Optional.empty(), OptionalInt.empty(), Optional.empty());
     }
 
-    /** 目标成员，{@code name+descriptor}，与 {@code InjectionTargetRegistry} 的成员格式一致。 */
+    /**
+     * 换上 {@code @Group} 计数要求。
+     *
+     * <p>{@code @Group} 写在处理器方法上，一条处理器可以同时声明几份注入，所以它属于「处理器 × 目标类」这一维，
+     * 而计划的其余字段在解析时才确定：解析器产出计划之后由 {@link InjectionPlanParser} 补上这一维。
+     */
+    public InjectionPlan withGroup(Optional<InjectionGroup> group) {
+        return new InjectionPlan(targetClass, targetMethod, targetDescriptor, kind, handler, at, slice, sourceRef,
+                cancellable, selector, declaredBy, require, expect, constant, allow, group);
+    }
+
+    /**
+     * 目标成员，{@code name+descriptor}，与 {@code InjectionTargetRegistry} 的成员格式一致。
+     *
+     * <p>{@code @Accessor} 的目标是<b>字段</b>，按 {@code HostMembers} 的字段键写成 {@code name:descriptor}：
+     * 字段没有括号，把它也拼成 {@code nameD} 会让「名字 + 描述符」在台账上退化成不可分辨的一串。
+     */
     public String targetSelector() {
-        return targetMethod + targetDescriptor;
+        return kind == InjectionKind.ACCESSOR ? targetMethod + ":" + targetDescriptor : targetMethod + targetDescriptor;
     }
 
     /** 插槽键，{@code targetClass#member}。 */

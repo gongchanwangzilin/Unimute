@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.unimute.contract.ClauseRegistry;
 import dev.unimute.failure.FailureKind;
 import dev.unimute.schema.JsonSchemaLite;
+import dev.unimute.testsupport.HostViews;
 import dev.unimute.testsupport.ModJarBuilder;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -79,7 +80,7 @@ class RealArtifactTraceTest {
         Path host = hostJar(directory);
         RuntimeKernel.Outcome.Refused refused = assertInstanceOf(
                 RuntimeKernel.Outcome.Refused.class,
-                RuntimeKernel.run(List.of(corpusJar(FORGE_CONFIG_API_PORT)), host, 2));
+                RuntimeKernel.run(List.of(corpusJar(FORGE_CONFIG_API_PORT)), HostViews.fromJar(host), 2));
 
         assertEquals(List.of("DISCOVER", "CONVERT"), refused.trace().phases(),
                 "Forge 制品在 CONVERT 就被判 UNMAPPED_DECLARATIONS：阶段序列停在做出判断的那一步");
@@ -166,7 +167,7 @@ class RealArtifactTraceTest {
     }
 
     private static LoadTrace runKernel(Path jar, Path host) throws IOException {
-        return traceOf(RuntimeKernel.run(List.of(jar), host, 2));
+        return traceOf(RuntimeKernel.run(List.of(jar), HostViews.fromJar(host), 2));
     }
 
     private static Path corpusJar(String artifact) {

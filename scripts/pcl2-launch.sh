@@ -162,7 +162,15 @@ game_args = substitute(flatten(parent.get("arguments", {}).get("game"))
 main_class = alias.get("mainClass") or parent.get("mainClass")
 
 leftover = [t for t in jvm_args + game_args if "${" in str(t)]
+extra = os.environ.get("EXTRA_GAME_ARGS", "").split()
+if extra:
+    game_args = game_args + extra
+
 argv = [java] + jvm_args + [main_class] + game_args
+if os.environ.get("DRYRUN"):
+    # 只打印最终命令行、不启动：验收要「完整命令行」时用它，不必再起一次游戏。
+    print(" ".join(argv))
+    raise SystemExit(0)
 
 with open(log_path, "w", encoding="utf-8") as log:
     log.write("# 由 scripts/pcl2-launch.sh 解析 %s + %s\n" % (os.path.basename(version), os.path.basename(parent_path)))

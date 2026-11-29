@@ -103,8 +103,15 @@ public final class RefusalTally {
         if (refusal == null) {
             throw new IllegalArgumentException("拒绝记录不得为空引用");
         }
-        if (CapabilityGapCodes.isCapabilityGap(refusal.code())) {
-            return Bucket.CAPABILITY_GAP;
+        // 分桶读归因表，不读 isCapabilityGap：后者回答「是不是缺口」（给审计与启动摘要用），
+        // 前者回答「算谁的债」。两件事混用一个判断时，同一个码能在拒绝链上归我方、在报表里进另一栏。
+        java.util.Optional<AttributionTable.Debt> debt = AttributionTable.tryOf(refusal.code());
+        if (debt.isPresent()) {
+            return switch (debt.orElseThrow()) {
+                case OUR_DEBT -> Bucket.CAPABILITY_GAP;
+                case MOD_DEFECT -> Bucket.MOD_DEFECT;
+                case MOD_CONFLICT -> Bucket.MOD_CONFLICT;
+            };
         }
         return switch (refusal.kind()) {
             case LOADER_DEFECT -> Bucket.LOADER_DEFECT;

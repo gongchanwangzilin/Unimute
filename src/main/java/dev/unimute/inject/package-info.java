@@ -48,21 +48,29 @@
  *   </tr>
  *   <tr>
  *     <td>{@code @Accessor}</td>
- *     <td>显式字段名 {@code value}</td>
- *     <td>无注入点，{@code at} 为空</td>
- *     <td><b>部分支持</b>：不推断 {@code getX/isX/setX} 命名；只认无参 getter 与单参 setter 的描述符形状</td>
+ *     <td>{@code value}，省略时按 {@code get/is/set} 前缀从方法名推定</td>
+ *     <td>无注入点，{@code at} 为空；生成桥方法写进目标类</td>
+ *     <td>除 {@code value} 外的元素</td>
+ *   </tr>
+ *   <tr>
+ *     <td>{@code @Invoker}</td>
+ *     <td>{@code value}，省略时按 {@code call/invoke} 等前缀从方法名推定；目标是构造器时生成对象工厂</td>
+ *     <td>无注入点，{@code at} 为空；生成转发桥方法写进目标类</td>
+ *     <td>除 {@code value} 外的元素</td>
  *   </tr>
  * </table>
  *
- * <p>{@code @Invoker} 没有解析器：它出现在类上会记成
- * {@link dev.unimute.inject.InjectionRejectionCode#UNMAPPED_ANNOTATION}，而不是被当成 {@code @Accessor} 的同族。
+ * <p>生成式成员（{@code @Accessor}/{@code @Invoker}）的落地在
+ * {@link dev.unimute.inject.gen.GeneratedMemberTransform}：目标字段/方法按「名字 + 描述符」在<b>目标类自身的
+ * 成员表</b>里找（与上游 {@code AccessorInfo.locate} 一致），找不到、描述符不符、静态形状不符、
+ * 写 final 字段却没有 {@code @Mutable} 都是带码拒绝，不静默挑一个方向。
  *
  * <h2>目标核对</h2>
  *
  * <p>方法目标对着 {@link dev.unimute.inject.TargetMethodInventory} 逐条核对：类不在清单是
  * {@code TARGET_CLASS_ABSENT}，类在但成员不在是 {@code TARGET_METHOD_ABSENT}。清单只记录字节码里
- * 真实声明的方法，不推断继承、桥接或合成成员；{@code @Accessor} 的字段存在性不在本轮校验范围内
- * （清单没有字段表），这条边界写在 {@code @Accessor} 的解析器上。
+ * 真实声明的方法，不推断继承、桥接或合成成员。生成式成员的存在性核对放在改写期——那一刻才拿得到
+ * 目标类字节（解析期只有方法清单，没有字段表），核对与写字节在同一步里做，失败落成带码的台账行。
  *
  * <h2>本骨架不做的事</h2>
  *
@@ -70,8 +78,8 @@
  *   <li>不改写字节码，不生成 Mixin 等价物，也不消费 {@code slice} 这类运行期上下文。</li>
  *   <li>不改 UMIR schema、不改预检注册表、不读 Mixin 配置：计划目前是 package 内的产物，
  *       接上 IR 与预检是后续步骤。</li>
- *   <li>不猜默认值：{@code @Inject} 缺 {@code at} 不按 HEAD 处理，{@code @Accessor} 缺 {@code value}
- *       不按方法名推导——两处都按"拒绝并写清理由"处理。</li>
+ *   <li>不猜默认值：{@code @Inject} 缺 {@code at} 不按 HEAD 处理；{@code @Accessor}/{@code @Invoker}
+ *       缺 {@code value} 时只按上游的前缀规则推导，推不出来就按"拒绝并写清理由"处理。</li>
  * </ul>
  */
 package dev.unimute.inject;

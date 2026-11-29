@@ -19,13 +19,13 @@ class EntrypointLedgerExitTest {
     @Test
     void deferredLedgerGoesToTheSuppliedConsumer() {
         List<String> lines = new ArrayList<>();
-        HostRunner.PendingEntrypoints pending = HostRunner.deferEntrypoints(
+        PendingEntrypoints pending = HostRunner.deferEntrypoints(
                 List.of(), Map.of(), new EntrypointInvoker(new NoArguments()), lines::add);
 
         assertTrue(pending.executed().isEmpty(), "没有模组就没有执行记录");
         assertTrue(
-                lines.stream().anyMatch(line -> line.startsWith("deferred pending=")),
-                "登记行必须落进调用方给的出口: " + lines);
+                lines.stream().anyMatch(line -> line.contains("deferred pending=")),
+                "登记行必须落进调用方给的出口（实际写法是 `entrypoints deferred pending=N`，断言只看那一段）: " + lines);
     }
 
     /** 一个不提供任何实参类型的来源：这条用例只用空模组列表，取参路径不会被走到。 */

@@ -257,7 +257,7 @@ public final class HostIndexCoverageMain {
 
     private static Optional<Attribution> attributionOf(HostClassIndex index, String className, String modId) {
         return index.kindOf(className)
-                .map(kind -> kind == HostClassIndex.SourceKind.HOST
+                .map(kind -> kind == HostClassIndex.SourceKind.HOST || kind == HostClassIndex.SourceKind.LIBRARY
                         ? Attribution.RESOLVED_BY_HOST
                         : index.originOf(className).orElse("").equals(modId)
                                 ? Attribution.RESOLVED_BY_OWN_ARTIFACT

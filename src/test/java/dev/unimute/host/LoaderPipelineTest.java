@@ -8,6 +8,7 @@ import dev.unimute.failure.FailureKind;
 import dev.unimute.failure.RefusalTally;
 import dev.unimute.ir.UmIr;
 import dev.unimute.preflight.MixinPreflight;
+import dev.unimute.preflight.host.JarInjectionTargetRegistry;
 import dev.unimute.testsupport.ModJarBuilder;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -145,20 +146,24 @@ class LoaderPipelineTest {
     }
 
     @Test
-    void refusesWhenArtifactCarriesBothLoaderMetadata(@TempDir Path directory) throws IOException {
+    void stubMetadataIsIgnoredAndTheSubstantiatedLoaderIsChosen(@TempDir Path directory) throws IOException {
         Path host = hostJarWithout(directory.resolve("host"), List.of());
         Path mod = ModJarBuilder.neoForge("ambiguous-1.0.0.jar", ModJarBuilder.NEOFORGE_METADATA)
                 .modClass(NEO_MOD_CLASS, "neomod", true)
                 .entry("fabric.mod.json", ModJarBuilder.MINIMAL_METADATA)
                 .write(directory.resolve("mods"));
 
-        LoaderPipeline.Verdict.Refused refused = assertInstanceOf(
-                LoaderPipeline.Verdict.Refused.class, LoaderPipeline.loadAgainstHostJar(List.of(mod), host));
+        LoaderPipeline pipeline = new LoaderPipeline();
+        LoaderPipeline.Verdict verdict =
+                pipeline.load(List.of(mod), JarInjectionTargetRegistry.fromHostJar(host));
 
-        assertEquals("MOD_METADATA_AMBIGUOUS", refused.refusals().get(0).code());
-        assertEquals(FailureKind.MOD_DEFECT, refused.refusals().get(0).kind());
-        assertTrue(refused.refusals().get(0).detail().contains("fabric.mod.json"));
-        assertTrue(refused.refusals().get(0).detail().contains("META-INF/neoforge.mods.toml"));
+        assertInstanceOf(LoaderPipeline.Verdict.Planned.class, verdict);
+        List<String> notes = pipeline.formatNotes();
+        assertTrue(
+                notes.stream()
+                        .anyMatch(note -> note.startsWith("METADATA_STUB_IGNORED stub=fabric")
+                                && note.contains("descriptor=fabric.mod.json")),
+                () -> "被忽略的桩必须指名是哪一份描述符，实际台账: " + notes);
     }
 
     @Test

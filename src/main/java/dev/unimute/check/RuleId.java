@@ -10,7 +10,8 @@ public enum RuleId {
     SC004("catch 块内以默认值兜底返回", "CLS-003"),
     SC005("Objects.isNull/Objects.nonNull 守卫分支静默退出或返回默认值", "CLS-003"),
     SC006("Optional.isEmpty/Optional.isPresent 守卫分支静默退出或返回默认值", "CLS-003"),
-    SC007("sealed 结果类型的失败分支未消费", "CLS-015");
+    SC007("sealed 结果类型的失败分支未消费", "CLS-015"),
+    SC008("同一个「记码 + 印一行」的失败汇出现第二个名字（别名就是第二个入口）", "CLS-002");
 
     private final String description;
     private final String clause;

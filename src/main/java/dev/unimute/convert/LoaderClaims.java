@@ -2,6 +2,14 @@ package dev.unimute.convert;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.unimute.convert.classification.ClassificationCache;
+import dev.unimute.convert.classification.EvidenceLevel;
+import dev.unimute.convert.classification.InstanceEvidence;
+import dev.unimute.convert.classification.Prompt;
+import dev.unimute.failure.Attribution;
+import dev.unimute.failure.FailureClassifier;
+import dev.unimute.failure.LoadRefusal;
+import dev.unimute.failure.Refusals;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -16,44 +24,46 @@ import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.Opcodes;
 
 /**
- * 多加载器描述符的归属判定：<b>数描述符是错的，测「实质化」才对</b>。
+ * 多加载器描述符的归属判定：<b>先看实例属于哪个加载器，再看制品自己把哪一套写实了，最后才问人</b>。
+ *
+ * <h2>三级来源，逐级兜底</h2>
+ *
+ * <ol>
+ *   <li><b>启动器元数据</b>（{@link InstanceEvidence}）：玩家把模组放进某个实例，启动器知道那个实例是哪个加载器。
+ *       这一级<b>只筛不造</b>——只在制品自己声明过的描述符里选，绝不因为「这个目录是 Forge」就给一份只有
+ *       {@code fabric.mod.json} 的制品判 Forge。筛完一条不剩 = 描述符与实例矛盾（{@code LAUNCHER_CONTRADICTS_ARTIFACT}），
+ *       降到下一级。反例是真实存在的：journeymap 的 Forge 制品里带一份 {@code id=journeymap-wrongloader} 的
+ *       {@code fabric.mod.json}，那是作者写给「装错加载器的 Fabric 玩家」看的报错桩。</li>
+ *   <li><b>字节证据强度</b>（{@link EvidenceLevel}）：多份描述符并存时，按「描述的代码是否真实存在」排序——
+ *       入口点类 / {@code @Mod} 类真的在制品里（E3）强于「有类调用这套 API」（E2），强于「声明的资产在」（E1），
+ *       强于「只有元数据」（E0）。**只用有无，不比个数**：跨格式的实体个数不可比。</li>
+ *   <li><b>用户确认</b>（{@link Prompt}）：前两级都判不了（真的平票）时才问，答案优先于两者并落缓存。
+ *       非交互模式不问，按固定序取一个并记 {@code CLASSIFY_TIE}。</li>
+ * </ol>
  *
  * <h2>为什么不能按「有几份描述符」判</h2>
  *
- * <p>真实制品里存在作者故意放的<b>桩描述符</b>：journeymap 的 jar 同时带一份
- * {@code fabric.mod.json}（{@code id=journeymap-wrongloader}、{@code version="not a fabric mod"}、
- * 只有一个 {@code preLaunch} 入口），而整个 jar 对 {@code net/fabricmc} 的引用是 0。作者要的是
- * 「Fabric 玩家装错了，给他看一行报错」，不是「这个模组是 Fabric 模组」。按描述符份数判，这种正常
- * 制品会被我们以 {@code MOD_METADATA_AMBIGUOUS} 误杀。
+ * <p>真实制品里存在作者故意放的<b>桩描述符</b>：journeymap 的 jar 同时带一份 {@code fabric.mod.json}
+ * （只有一个 {@code preLaunch} 入口，类名叫 {@code FabricError}），整个 jar 对 {@code net/fabricmc} 的引用是 0。
+ * 作者要的是「Fabric 玩家装错了，给他看一行报错」，不是「这个模组是 Fabric 模组」。
  *
- * <p>所以本类的判据是<b>描述符有没有被 jar 里的代码实质化</b>：
+ * <h2>yacl：平票取枚举序的死因</h2>
  *
- * <ul>
- *   <li>Fabric：至少一个 entrypoint 类真的在制品里，<b>且</b> jar 引用了 {@code net/fabricmc} 的 API；</li>
- *   <li>Forge / NeoForge：{@code mods.toml} 声明了 {@code modId}，<b>且</b>制品里存在 {@code @Mod} 类。</li>
- * </ul>
+ * <p>{@code yet_another_config_lib_v3-3.6.6+1.20.1-fabric.jar} 同时带 {@code fabric.mod.json}、
+ * {@code META-INF/mods.toml} 与 {@code META-INF/neoforge.mods.toml}，<b>三份声明同一个 modId</b>。
+ * 旧实现把「{@code [[mods]]} 里有一个 modId」当成 Forge 侧实质化，于是三侧全部成立、走 hybrid 分支，
+ * 而选中的是 {@code substantive.get(0)}——一个按 {@code Comparator.comparing(Claim::format)} 排的列表，
+ * 也就是 {@code Format} 的<b>声明顺序</b>（FORGE, NEOFORGE, FABRIC）。一份 jar 里零 {@code net/minecraftforge}
+ * 字节的制品因此被塞进 Forge 转换器，以 {@code FORGE_ENTRYPOINT_ABSENT} 被拒。
  *
- * <h2>三种组合，三种结局</h2>
+ * <p>现在的判据给出：Fabric E3（入口点 {@code dev.isxander.yacl3.platform.PlatformEntrypoint} 在制品里、
+ * 4 个类引用 {@code net/fabricmc}），Forge 与 NeoForge 都是 E0（没有 {@code @Mod} 类、零 API 引用）。
  *
- * <table>
- *   <caption>归属判定</caption>
- *   <tr><th>情形</th><th>结局</th></tr>
- *   <tr><td>id 不同 + 一侧未实质化</td><td>{@link Chosen}，桩被忽略并留一行 {@code METADATA_STUB_IGNORED}</td></tr>
- *   <tr><td>id 相同 + 两侧都实质化</td><td>{@link Chosen}（hybrid），只按一种格式加载，留一行 {@code HYBRID_FORMAT_CHOSEN}</td></tr>
- *   <tr><td>id 不同 + 两侧都实质化</td><td>{@link Ambiguous}，由调用方以 {@code MOD_METADATA_AMBIGUOUS} 拒绝</td></tr>
- * </table>
+ * <h2>平票的固定序是策略，不是证据</h2>
  *
- * <p>hybrid 只选一种格式是有意的：两种格式各自只读自己那份描述符，同时跑两套入口点会<b>双注册</b>，
- * 那正好撞「注册项重名一律显式拒绝」。选一种并宣告，比双跑安全，也比拒掉一个能用的模组合理。
- *
- * <p>固定优先级只在<b>两侧都实质化</b>时才启用，顺序 Forge &gt; NeoForge &gt; Fabric：Forge 侧实质化
- * 意味着有 {@code @Mod} 类且有 forge API 引用，那是更强的证据；1.20.1 语料里「两边都真」是 0 件，
- * 所以这条只在病态制品上生效。反过来的坑是实证过的：审查员四件双描述符里有<b>两件实质化的是 Forge 侧</b>
- * （journeymap-forge、BadOptimizations），早期「固定优先 Fabric」会把桩那侧选中，按
- * {@code id=journeymap-wrongloader} 加载、模组什么都不做还记 PASS(clean)——漏报比误拒更贵。
- *
- * <p>另一个坑：<b>文件名不是判据</b>。{@code continuity-3.0.0+1.20.1.forge.jar} 名字里写着 forge，
- * forge 引用是 0、fabric 引用是 46，实质化的是 fabric 侧。
+ * <p>只有证据级完全相同才启用 {@link #TIE_ORDER}，并且必须留 {@code CLASSIFY_TIE} 一行。它排在
+ * 「证据 → 缓存 → 用户」之后，永远不会成为先被走到的那条；真实语料里走到它的是
+ * {@code BadOptimizations}（两侧都真的落地）——那也是唯一一个足以证明它必须存在的样本。
  *
  * <p>确定性：描述符按固定顺序扫描，类清单按名字排序，输出与枚举顺序、线程调度无关。
  */
@@ -71,13 +81,73 @@ public final class LoaderClaims {
     /** Fabric API 的内部包名：出现在类文件的常量池里，就说明这个 jar 真的调用了 Fabric 的 API。 */
     private static final String FABRIC_API_PACKAGE = "net/fabricmc";
 
-    /** {@code @Mod} 的注解描述符：Forge 与 NeoForge 各有自己的包名，两种都认。 */
-    private static final List<String> MOD_ANNOTATIONS = List.of(
-            "Lnet/minecraftforge/fml/common/Mod;", "Lnet/neoforged/fml/common/Mod;");
+    /** Forge API 的内部包名。 */
+    private static final String FORGE_API_PACKAGE = "net/minecraftforge";
+
+    /** NeoForge API 的内部包名。 */
+    private static final String NEOFORGE_API_PACKAGE = "net/neoforged";
+
+    /** Forge 的 {@code @Mod} 注解描述符。 */
+    private static final String FORGE_MOD_ANNOTATION = "Lnet/minecraftforge/fml/common/Mod;";
+
+    /** NeoForge 的 {@code @Mod} 注解描述符。 */
+    private static final String NEOFORGE_MOD_ANNOTATION = "Lnet/neoforged/fml/common/Mod;";
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
-    /** 来源格式。枚举顺序就是「两侧都实质化」时的优先级顺序：Forge &gt; NeoForge &gt; Fabric。 */
+    /** 判定所依据的元数据规范：拒绝理由里写清我们核过哪三份描述符。 */
+    private static final String METADATA_SPEC =
+            "fabric.mod.json、META-INF/neoforge.mods.toml 与 META-INF/mods.toml（按证据级判定）";
+
+    /** 没有交互能力时的问号（命令行/服务器）：不弹、不阻塞，直接按固定序）。 */
+    private static final Prompt.LoaderAsker NO_ASKER = prompt -> Optional.empty();
+
+    /**
+     * 完全平票时的固定序：<b>兜底，不是判据</b>。
+     *
+     * <p>平票的含义是「两侧的布尔证据都到了顶」，此时这条顺序<b>不解释</b>为什么某一侧更强——它只保证同一份输入
+     * 永远给出同一个答案。正因为它是兜底，它必须与<b>独立证据</b>一致，不能与实测相反。取 FORGE 在前，依据是两条
+     * 互相独立的来源指向同一答案：
+     *
+     * <ol>
+     *   <li><b>语料实测</b>：45 件真实制品里 4 件带多份描述符，其中唯一走到平票的是
+     *       {@code BadOptimizations-3.0.1-1.20.1.jar}（Fabric 侧入口点在制品里、Forge 侧 {@code @Mod} 在制品里，
+     *       两侧都到 E3）。它的实质化侧在 L2 的实测里是 <b>forge</b>，也就是按 Forge 装载才是对的那一侧。</li>
+     *   <li><b>冻结用例</b>：{@code LoaderClaimsTest#bothSubstantiatedUnderOneIdIsHybridAndPrefersForge} 断言
+     *       {@code format=forge} 与 {@code notLoaded=[fabric]}，锁的是同一个决定。</li>
+     * </ol>
+     *
+     * <p>反过来把 FABRIC 放前面，就要改掉那条冻结断言才能让代码通过——用期望迁就实现，是本项目明令禁止的方向。
+     * 所以这条顺序的证据基础是「疑点实例的实质化侧实测分布」，不是偏好；出现了新的平票实例，先看它实质化的是哪一侧，
+     * 再决定要不要重排这条表。想用赌的方式绕开它（例如按类个数或文件名加权）已经在
+     * {@code BadOptimizations} 上失败过一次：按个数排会把它判成 FABRIC。
+     *
+     * <p>每次走到这里都必须打 {@link #CODE_CLASSIFY_TIE}，让「兜底被用过」这件事在启动摘要里可见，
+     * 而不是变成一次看起来像证据判定的静默选择。
+     *
+     * <p>NEOFORGE 排在 FORGE 之后：1.20.1 的 NeoForge 是 Forge 的分叉，两者共用 {@code mods.toml} 与
+     * {@code forgeclient} 启动目标；在没有任何证据差异时把 NeoForge 选在任何一侧之上都是没有依据的偏好。
+     */
+    private static final List<Format> TIE_ORDER = List.of(Format.FORGE, Format.NEOFORGE, Format.FABRIC);
+
+    /** 证据级优先，其次固定序——固定序只用来打破证据级完全相同的情形。 */
+    private static final Comparator<Claim> RANK = Comparator.comparing(Claim::level)
+            .reversed()
+            .thenComparingInt(claim -> TIE_ORDER.indexOf(claim.format()));
+
+    /** 事件码：有结论，但按的是固定序（证据级完全相同）。 */
+    public static final String CODE_CLASSIFY_TIE = "CLASSIFY_TIE";
+
+    /** 事件码：有结论，来源是启动器实例、缓存或用户之一。 */
+    public static final String CODE_CLASSIFY_CHOICE = "CLASSIFY_CHOICE";
+
+    /** 事件码：三级都没给证据，按固定序继续。 */
+    public static final String CODE_CLASSIFY_UNKNOWN = "CLASSIFY_UNKNOWN";
+
+    /** 事件码：实例说的加载器与制品自己的描述符不兼容，实例证据被放弃。 */
+    public static final String CODE_LAUNCHER_CONTRADICTS = "LAUNCHER_CONTRADICTS_ARTIFACT";
+
+    /** 来源格式。枚举顺序<b>不参与判定</b>；平票用 {@link #TIE_ORDER}。 */
     public enum Format {
         FORGE,
         NEOFORGE,
@@ -87,16 +157,41 @@ public final class LoaderClaims {
         public String label() {
             return name().toLowerCase(java.util.Locale.ROOT);
         }
+
+        /** 这个格式属于哪个加载器家族（1.20.1 的 NeoForge 与 Forge 共用描述符体系）。 */
+        public boolean inFamily(Format family) {
+            if (family == null) {
+                return true;
+            }
+            return switch (family) {
+                case FABRIC -> this == FABRIC;
+                case FORGE, NEOFORGE -> this != FABRIC;
+            };
+        }
+    }
+
+    /** 判定来源。<b>按权威度排序</b>，缓存与用户的位置见 {@link #select} 的说明。 */
+    public enum By {
+        USER_CHOICE,
+        LAUNCHER,
+        CACHE,
+        EVIDENCE,
+        TIE;
+
+        public String label() {
+            return name().toLowerCase(java.util.Locale.ROOT);
+        }
     }
 
     /**
-     * 一份描述符的声明与它的实质化结论。
+     * 一份描述符的声明与它的证据级。
      *
      * @param format        这份描述符对应的来源格式
      * @param descriptor    描述符在制品里的条目名
      * @param declaredId    描述符声明的 modId（没声明就是空串）
-     * @param substantiated 是否被 jar 里的代码实质化
-     * @param evidence      判据本身：实质化时写「凭什么算实质化」，否则写「缺哪一条」
+     * @param substantiated 是否被 jar 里的代码实质化（E0 之外，或「一个都没指」的纯资源制品）
+     * @param level         证据级，只用于多份声明之间的排序
+     * @param evidence      判据本身：写清凭什么到这一级、或缺哪一条
      * @param entrypoints   这份描述符声明的入口点类（内部名，已排序；Forge 侧为空表）
      */
     public record Claim(
@@ -104,6 +199,7 @@ public final class LoaderClaims {
             String descriptor,
             String declaredId,
             boolean substantiated,
+            EvidenceLevel level,
             String evidence,
             List<String> entrypoints) {
 
@@ -122,9 +218,11 @@ public final class LoaderClaims {
     /**
      * 判定完成：按 {@code format} 这一种格式加载。
      *
-     * @param hybrid 两侧都实质化且 modId 相同，我们只选了优先级最高的那一种
+     * @param hybrid 两侧都实质化且 modId 相同，我们只选了其中一种
+     * @param by     这个结论由哪一级给出
+     * @param basis  判定依据行：证据级、命中那个描述符的理由、实例来源
      */
-    public record Chosen(Format format, List<Claim> claims, boolean hybrid, List<String> notes)
+    public record Chosen(Format format, List<Claim> claims, boolean hybrid, List<String> notes, By by, String basis)
             implements Selection {
 
         public Chosen {
@@ -134,7 +232,9 @@ public final class LoaderClaims {
     }
 
     /**
-     * 两侧都实质化且 modId 不同：调用方必须以 {@code MOD_METADATA_AMBIGUOUS} 拒绝。
+     * 两份以上<b>不同 modId</b> 的声明都被代码实质化：调用方必须以 {@code MOD_METADATA_AMBIGUOUS} 拒绝。
+     *
+     * <p>实例证据不参与这种冲突的裁决：它回答「这个目录是哪个加载器」，不回答「作者想让我以为这是哪个模组」。
      *
      * @param detail 人话：两个 id、两份描述符路径都写进去
      */
@@ -149,10 +249,9 @@ public final class LoaderClaims {
     /**
      * 有描述符、但没有任何一份被代码实质化：既无法按某一种格式加载，也不该当成「读不到描述符」。
      *
-     * @param detail 人话：哪几份描述符在、各自缺哪一条实质化判据
+     * @param detail 人话：哪几份描述符在、各自缺哪一条判据
      */
-    public record Unsubstantiated(List<Claim> claims, String detail, List<String> notes)
-            implements Selection {
+    public record Unsubstantiated(List<Claim> claims, String detail, List<String> notes) implements Selection {
 
         public Unsubstantiated {
             claims = List.copyOf(claims);
@@ -160,14 +259,114 @@ public final class LoaderClaims {
         }
     }
 
+    /** 一次判定的中间结果。 */
+    private record Decision(Format format, By by, String basis) {}
+
     private LoaderClaims() {}
+
+    /** 只读制品自身：没有实例证据时走证据级（第二级）。 */
+    public static Selection select(SourceJar jar) throws IOException {
+        return select(jar, InstanceEvidence.unknown(), ClassificationCache.empty(), NO_ASKER);
+    }
+
+    /** 带实例证据：第一级只筛不造，筛不出来就落到证据级。 */
+    public static Selection select(SourceJar jar, InstanceEvidence instance) throws IOException {
+        return select(jar, instance, ClassificationCache.empty(), NO_ASKER);
+    }
+
+    /** 带实例证据与本地缓存；缓存命中直接采用，不再问玩家。 */
+    public static Selection select(SourceJar jar, InstanceEvidence instance, ClassificationCache cache)
+            throws IOException {
+        return select(jar, instance, cache, NO_ASKER);
+    }
 
     /**
      * 判定一个制品的来源格式。
      *
-     * <p>只读制品自身：描述符内容、条目清单、类文件里的常量池与类级注解。不调用任何上游加载器。
+     * <p>顺序：实例证据（只筛）→ 本地缓存 → 字节证据级 → 用户确认 → 固定序。前三步任一给出唯一答案就停；
+     * 只有证据级完全相同才轮到最后两步，而最后两步都必须留痕。
+     *
+     * <p>每一次有结论的判定都写进 {@code cache}（含来源与证据级），这样同一件制品下次是零成本，
+     * 而玩家点的答案不会被后来的自动判定覆盖。
      */
-    public static Selection select(SourceJar jar) throws IOException {
+    public static Selection select(
+            SourceJar jar, InstanceEvidence instance, ClassificationCache cache, Prompt.LoaderAsker asker)
+            throws IOException {
+        List<Claim> claims = claims(jar);
+        if (claims.isEmpty()) {
+            return new Unsubstantiated(
+                    List.of(),
+                    "制品里没有 " + FABRIC_DESCRIPTOR + "、" + NEOFORGE_DESCRIPTOR + "、" + FORGE_DESCRIPTOR
+                            + " 任何一份：没有任何可判定的来源加载器声明",
+                    List.of());
+        }
+        List<Claim> substantive =
+                claims.stream().filter(Claim::substantiated).sorted(RANK).toList();
+        if (substantive.isEmpty()) {
+            return new Unsubstantiated(
+                    claims, "有描述符，但没有任何一份被 jar 里的代码实质化：" + describeAll(claims), List.of());
+        }
+        List<String> notes = new ArrayList<>();
+        Set<String> ids = new TreeSet<>();
+        substantive.forEach(claim -> ids.add(claim.declaredId()));
+        if (ids.size() > 1) {
+            if (instance.present()) {
+                notes.add(CODE_LAUNCHER_CONTRADICTS + " " + instance.basis()
+                        + " reason=two-mod-ids ids=" + ids + "：实例回答的是加载器，不裁决两个模组的声明");
+            }
+            return new Ambiguous(claims, ambiguousDetail(substantive), notes);
+        }
+        List<Claim> candidates = narrowed(substantive, instance, notes);
+        Decision decision = launcherDecision(candidates, substantive, instance)
+                .or(() -> cacheDecision(candidates, jar, cache))
+                .orElseGet(() -> evidenceDecision(candidates, jar, cache, asker, notes));
+        cache.record(jar.sha256(), decision.format(), decision.by().name(), levelOf(candidates, decision.format()),
+                descriptors(substantive));
+        return chosen(claims, substantive, candidates, decision, notes);
+    }
+
+    /** 判不了或判成冲突时的拒绝记录：<b>判定只有一份实现，拒绝理由也只有一份实现</b>。 */
+    public static Optional<LoadRefusal> refusalFor(SourceJar jar, Selection selection) {
+        if (selection instanceof Ambiguous ambiguous) {
+            List<String> locations = ambiguous.claims().stream()
+                    .filter(Claim::substantiated)
+                    .map(claim -> claim.descriptor() + "(id=" + claim.declaredId() + ")")
+                    .toList();
+            return Optional.of(Refusals.refuse(new FailureClassifier.Draft(
+                    "MOD_METADATA_AMBIGUOUS",
+                    jar.fileName(),
+                    "CLS-006",
+                    ambiguous.detail(),
+                    new Attribution.SingleModArtifact(jar.fileName(), METADATA_SPEC, locations))));
+        }
+        if (selection instanceof Unsubstantiated unsubstantiated) {
+            return Optional.of(Refusals.refuse(new FailureClassifier.Draft(
+                    "MOD_METADATA_MISSING",
+                    jar.fileName(),
+                    "CLS-006",
+                    unsubstantiated.detail() + "（在 " + jar.entryNames().size() + " 个条目里核过 "
+                            + FABRIC_DESCRIPTOR + "、" + NEOFORGE_DESCRIPTOR + "、" + FORGE_DESCRIPTOR + "）",
+                    new Attribution.SingleModArtifact(
+                            jar.fileName(),
+                            METADATA_SPEC,
+                            List.of(FABRIC_DESCRIPTOR, NEOFORGE_DESCRIPTOR, FORGE_DESCRIPTOR)))));
+        }
+        return Optional.empty();
+    }
+
+    /** 逐条结论的一行人话，供启动摘要与拒绝理由复用。 */
+    public static List<String> describe(Selection selection) {
+        List<String> lines = new ArrayList<>();
+        for (Claim claim : selection.claims()) {
+            lines.add((claim.substantiated() ? "SUBSTANTIATED " : "NOT_SUBSTANTIATED ")
+                    + claim.format().label() + " descriptor=" + claim.descriptor() + " id=" + claim.declaredId()
+                    + " level=" + claim.level() + " evidence=" + claim.evidence());
+        }
+        lines.addAll(selection.notes());
+        return List.copyOf(lines);
+    }
+
+    private static List<Claim> claims(SourceJar jar) throws IOException {
         List<Claim> claims = new ArrayList<>();
         if (jar.has(FABRIC_DESCRIPTOR)) {
             claims.add(fabric(jar));
@@ -178,72 +377,166 @@ public final class LoaderClaims {
         if (jar.has(FORGE_DESCRIPTOR)) {
             claims.add(toml(jar, Format.FORGE, FORGE_DESCRIPTOR));
         }
-        if (claims.isEmpty()) {
-            return new Unsubstantiated(
-                    List.of(),
-                    "制品里没有 " + FABRIC_DESCRIPTOR + "、" + NEOFORGE_DESCRIPTOR + "、" + FORGE_DESCRIPTOR
-                            + " 任何一份：没有任何可判定的来源加载器声明",
-                    List.of());
+        return claims;
+    }
+
+    /**
+     * 第一级：只筛不造。
+     *
+     * <p>实例是 Fabric 家族就只剩 {@code fabric.mod.json} 那条；是 Forge 家族就只剩 toml 那两条
+     * （NeoForge 实例优先 {@code neoforge.mods.toml}）。筛完一条不剩 = 制品与实例矛盾，记一行并放弃这一级，
+     * <b>绝不给制品补一个它没写的声明</b>。
+     */
+    private static List<Claim> narrowed(List<Claim> substantive, InstanceEvidence instance, List<String> notes) {
+        if (!instance.present()) {
+            return substantive;
         }
-        List<Claim> substantive = claims.stream()
-                .filter(Claim::substantiated)
-                .sorted(Comparator.comparing(Claim::format))
-                .toList();
-        if (substantive.isEmpty()) {
-            return new Unsubstantiated(
-                    claims,
-                    "有描述符，但没有任何一份被 jar 里的代码实质化：" + describeAll(claims),
-                    List.of());
+        // present() 已经保证家族在场；这里取不出来只可能是有人构造了一条自相矛盾的证据，
+        // 那是我们自己的缺陷，不许悄悄按「全家族」放行（那等于把矛盾读成没矛盾）。
+        Format family = instance.family().orElseThrow(() -> new IllegalStateException(
+                "实例证据的来路是 " + instance.source().label() + " 却没有家族：" + instance.instancePath()));
+        List<Claim> sameFamily =
+                substantive.stream().filter(claim -> claim.format().inFamily(family)).toList();
+        if (sameFamily.isEmpty()) {
+            notes.add(CODE_LAUNCHER_CONTRADICTS + " " + instance.basis() + " jar-descriptors="
+                    + descriptors(substantive) + "：实例只能筛掉制品没做的声明，不许把它补成实例加载器");
+            return substantive;
         }
+        if (family == Format.NEOFORGE) {
+            List<Claim> exact = sameFamily.stream()
+                    .filter(claim -> claim.format() == Format.NEOFORGE)
+                    .toList();
+            if (!exact.isEmpty()) {
+                return exact;
+            }
+        }
+        return sameFamily;
+    }
+
+    private static Optional<Decision> launcherDecision(
+            List<Claim> candidates, List<Claim> substantive, InstanceEvidence instance) {
+        boolean narrowedByInstance = candidates.size() < substantive.size();
+        if (!narrowedByInstance || candidates.size() != 1) {
+            return Optional.empty();
+        }
+        Claim claim = candidates.get(0);
+        return Optional.of(new Decision(
+                claim.format(),
+                By.LAUNCHER,
+                "instance=" + instance.basis() + " descriptor=" + claim.descriptor()));
+    }
+
+    private static Optional<Decision> cacheDecision(
+            List<Claim> candidates, SourceJar jar, ClassificationCache cache) {
+        return cache.lookup(jar.sha256())
+                .flatMap(entry -> candidates.stream()
+                        .filter(claim -> claim.format().name().equals(entry.loader()))
+                        .findFirst()
+                        .map(claim -> new Decision(
+                                claim.format(),
+                                By.CACHE,
+                                "cache by=" + entry.by() + " level=" + entry.level() + " loader=" + entry.loader())));
+    }
+
+    /**
+     * 第二级：证据级；证据级完全相同才问用户，用户不答就按固定序。
+     *
+     * <p>「证据级唯一最高」是唯一不算猜的情形——同级之间没有任何数字能把它们分开，那就不是证据问题。
+     */
+    private static Decision evidenceDecision(
+            List<Claim> candidates,
+            SourceJar jar,
+            ClassificationCache cache,
+            Prompt.LoaderAsker asker,
+            List<String> notes) {
+        EvidenceLevel top = candidates.get(0).level();
+        List<Claim> leaders = candidates.stream().filter(claim -> claim.level() == top).toList();
+        if (leaders.size() == 1) {
+            Claim claim = leaders.get(0);
+            notes.add(CODE_CLASSIFY_CHOICE + " format=" + claim.format().label() + " by=" + By.EVIDENCE.label()
+                    + " level=" + top + " evidence=" + claim.evidence());
+            return new Decision(claim.format(), By.EVIDENCE, "level=" + top + " " + claim.evidence());
+        }
+        String why = "证据级完全相同（" + top + "），参与比较的是 " + formats(leaders) + "，没有任何数字能分开";
+        return asker.ask(prompt(jar, leaders, why))
+                .flatMap(answer -> leaders.stream()
+                        .filter(claim -> claim.format() == answer)
+                        .findFirst())
+                .map(claim -> {
+                    notes.add(CODE_CLASSIFY_CHOICE + " format=" + claim.format().label() + " by="
+                            + By.USER_CHOICE.label() + " level=" + top + "：玩家选的");
+                    return new Decision(claim.format(), By.USER_CHOICE, "level=" + top + " user=" + claim.format().label());
+                })
+                .orElseGet(() -> {
+                    Claim fallback = leaders.get(0);
+                    notes.add(CODE_CLASSIFY_TIE + " level=" + top + " candidates=" + formats(leaders)
+                            + " chosen=" + fallback.format().label() + " order=" + labels(TIE_ORDER)
+                            + "：固定序是策略不是证据，玩家未确认");
+                    notes.add(CODE_CLASSIFY_UNKNOWN + " decided=" + fallback.format().label()
+                            + " reason=no-launcher-no-cache-tie " + why);
+                    return new Decision(
+                            fallback.format(), By.TIE, "tie level=" + top + " order=" + labels(TIE_ORDER));
+                });
+    }
+
+    private static Selection chosen(
+            List<Claim> claims,
+            List<Claim> substantive,
+            List<Claim> candidates,
+            Decision decision,
+            List<String> notes) {
+        Claim chosen = candidates.stream()
+                .filter(claim -> claim.format() == decision.format())
+                .findFirst()
+                .orElse(candidates.get(0));
         if (substantive.size() == 1) {
-            Claim chosen = substantive.get(0);
-            List<String> notes = new ArrayList<>();
+            List<String> stubNotes = new ArrayList<>();
             for (Claim other : claims) {
                 if (!other.equals(chosen)) {
-                    notes.add("METADATA_STUB_IGNORED stub=" + other.format().label() + " id=" + other.declaredId()
+                    stubNotes.add("METADATA_STUB_IGNORED stub=" + other.format().label() + " id=" + other.declaredId()
                             + " descriptor=" + other.descriptor() + " reason=" + other.evidence());
                 }
             }
-            return new Chosen(chosen.format(), claims, false, notes);
+            return new Chosen(chosen.format(), claims, false, stubNotes, decision.by(), decision.basis());
         }
-        Set<String> ids = new TreeSet<>();
-        for (Claim claim : substantive) {
-            ids.add(claim.declaredId());
-        }
-        Claim chosen = substantive.get(0);
-        if (ids.size() == 1) {
-            List<String> notLoaded = substantive.stream()
-                    .skip(1)
-                    .map(claim -> claim.format().label())
-                    .toList();
-            return new Chosen(
-                    chosen.format(),
-                    claims,
-                    true,
-                    List.of("HYBRID_FORMAT_CHOSEN format=" + chosen.format().label() + " id=" + chosen.declaredId()
-                            + " notLoaded=" + notLoaded + " entrypoints=" + chosen.entrypoints()));
-        }
+        List<String> hybridNotes = new ArrayList<>();
+        List<String> notLoaded = substantive.stream()
+                .filter(claim -> claim != chosen)
+                .map(claim -> claim.format().label())
+                .toList();
+        hybridNotes.add("HYBRID_FORMAT_CHOSEN format=" + chosen.format().label() + " id=" + chosen.declaredId()
+                + " notLoaded=" + notLoaded + " entrypoints=" + chosen.entrypoints());
+        hybridNotes.addAll(notes);
+        return new Chosen(chosen.format(), claims, true, hybridNotes, decision.by(), decision.basis());
+    }
+
+    private static String levelOf(List<Claim> candidates, Format format) {
+        return candidates.stream()
+                .filter(claim -> claim.format() == format)
+                .map(claim -> claim.level().name())
+                .findFirst()
+                .orElse(EvidenceLevel.E0.name());
+    }
+
+    private static String ambiguousDetail(List<Claim> substantive) {
         List<String> parts = new ArrayList<>();
         for (Claim claim : substantive) {
             parts.add(claim.format().label() + "(id=" + claim.declaredId() + ", " + claim.descriptor() + ")");
         }
-        return new Ambiguous(
-                claims,
-                "同一个制品里有两份以上被代码实质化的加载器声明，且 modId 不同：" + String.join(" 与 ", parts)
-                        + "：按哪一份转换都会把另一份的声明当成不存在，不许猜",
-                List.of());
+        return "同一个制品里有两份以上被代码实质化的加载器声明，且 modId 不同：" + String.join(" 与 ", parts)
+                + "：按哪一份转换都会把另一份的声明当成不存在，不许猜";
     }
 
-    /** 逐条结论的一行人话，供启动摘要与拒绝理由复用。 */
-    public static List<String> describe(Selection selection) {
-        List<String> lines = new ArrayList<>();
-        for (Claim claim : selection.claims()) {
-            lines.add((claim.substantiated() ? "SUBSTANTIATED " : "NOT_SUBSTANTIATED ")
-                    + claim.format().label() + " descriptor=" + claim.descriptor() + " id=" + claim.declaredId()
-                    + " evidence=" + claim.evidence());
-        }
-        lines.addAll(selection.notes());
-        return List.copyOf(lines);
+    private static List<String> descriptors(List<Claim> claims) {
+        return claims.stream().map(Claim::descriptor).toList();
+    }
+
+    private static List<String> formats(List<Claim> claims) {
+        return claims.stream().map(claim -> claim.format().label()).toList();
+    }
+
+    private static List<String> labels(List<Format> formats) {
+        return formats.stream().map(Format::label).toList();
     }
 
     private static String describeAll(List<Claim> claims) {
@@ -254,7 +547,7 @@ public final class LoaderClaims {
         return String.join("；", parts);
     }
 
-    /** Fabric 侧：entrypoint 类在制品里，且 jar 引用了 {@code net/fabricmc}。 */
+    /** Fabric 侧证据级：入口点类（E3）&gt; 引用 {@code net/fabricmc}（E2）&gt; 资产在制品里（E1）。 */
     private static Claim fabric(SourceJar jar) throws IOException {
         JsonNode root = JSON.readTree(jar.requireEntry(FABRIC_DESCRIPTOR));
         String id = root.path("id").asText("");
@@ -274,57 +567,185 @@ public final class LoaderClaims {
                 }
             });
         }
+        Set<String> available = availableEntries(jar);
         Set<String> present = new TreeSet<>();
         for (String entry : classes) {
-            if (jar.has(entry)) {
+            if (available.contains(entry)) {
                 present.add(entry);
             }
         }
         // 只有一个 preLaunch 入口的制品不算实质化：preLaunch 是作者用来「先打一行报错」的钩子，
-        // 它不注册任何游戏内容。journeymap 的桩正是这个形态（class 存在，net/fabricmc 引用 1 个）。
+        // 它不注册任何游戏内容。journeymap 的桩正是这个形态。
         Set<String> live = new TreeSet<>(present);
         live.removeAll(preLaunchOnly);
-        // 打包型制品（Fabric API 这种）把自己的模块放在嵌套 jar 里，外层描述符一条入口点都不声明，
-        // 但它对整个 fabric API 的引用是成百上千的——按「外层没有入口点类」判会把一件正常的制品打死。
-        // 判据是：外层一个入口点都没声明，而嵌套 jar 里有自己的描述符。
-        boolean bundle = keys.isEmpty() && hasNestedDescriptor(jar);
-        // 库型模块（fabric-api-base 这类）：描述符一条入口点都不声明，但代码里成片引用 net/fabricmc。
-        // 没有入口点不等于没被实质化——它本来就不注册游戏内容，只是给别的模块提供 API。
-        boolean libraryModule = keys.isEmpty();
-        int references = countFabricApiReferences(jar);
-        List<String> evidence = new ArrayList<>();
-        if (bundle) {
-            evidence.add("外层不声明入口点，入口点在 " + jar.nestedJars().size() + " 个嵌套 jar 自己的描述符里（打包型制品）");
-        } else if (libraryModule) {
-            evidence.add("描述符没有声明入口点（库型模块），jar 内 " + references + " 个类引用 "
-                    + FABRIC_API_PACKAGE);
-        } else if (live.isEmpty()) {
-            if (present.isEmpty()) {
-                evidence.add(classes.isEmpty() ? "没有声明任何入口点类" : "声明的 " + classes.size() + " 个入口点类都不在制品里");
-            } else {
-                evidence.add("能落地到游戏的入口点类 0 个（" + present.size() + " 个在制品里的入口点类全是 preLaunch 桩）");
+        // 实质化对象是「描述符里任何一类声明所指的实体」，不只是入口点：语言适配器库、纯 mixin 库、
+        // 只提供 API 的库都可能一条 entrypoint 都不声明。
+        Set<String> mixinClasses = new TreeSet<>();
+        int mixinConfigs = 0;
+        for (String configEntry : mixinConfigEntries(root, jar)) {
+            mixinConfigs++;
+            mixinClasses.addAll(mixinClassesOf(jar, configEntry));
+        }
+        Set<String> mixinPresent = new TreeSet<>();
+        for (String entry : mixinClasses) {
+            if (available.contains(entry)) {
+                mixinPresent.add(entry);
             }
-        } else {
-            evidence.add(live.size() + " 个入口点类在制品里");
         }
-        if (references == 0) {
-            evidence.add("jar 内零 " + FABRIC_API_PACKAGE + " 引用"
-                    + (keys.equals(Set.of("preLaunch")) ? "，仅 preLaunch 桩" : ""));
-        } else {
-            evidence.add("jar 内 " + references + " 个类引用 " + FABRIC_API_PACKAGE);
+        List<String> adapters = new ArrayList<>();
+        JsonNode declaredAdapters = root.path("languageAdapters");
+        if (declaredAdapters.isObject()) {
+            declaredAdapters
+                    .fieldNames()
+                    .forEachRemaining(key -> adapters.add(declaredAdapters.path(key).asText()));
         }
-        // 判据收在一句话上：**真的引用了 Fabric API，且入口点不是「只有 preLaunch」**。
-        // 不把「声明的入口点类必须在制品里」当必要条件——Fabric API 的模块有跨模块入口点
-        // （fabric-containers-v0 声明的类就在别的模块里），按「类必须在」会误杀整片模块；
-        // 而 journeymap 那种桩的判别力来自「唯一入口是 preLaunch」，不依赖类存在与否。
-        boolean substantiated = references > 0 && !(keys.size() == 1 && keys.contains("preLaunch"));
+        Set<String> adaptersPresent = new TreeSet<>();
+        for (String adapter : adapters) {
+            String entry = adapter.replace('.', '/') + ".class";
+            if (available.contains(entry)) {
+                adaptersPresent.add(entry);
+            }
+        }
+        String accessWidener = root.path("accessWidener").asText("");
+        boolean accessWidenerPresent = !accessWidener.isEmpty() && available.contains(accessWidener);
+        // 打包型制品（Fabric API 这种）把模块放在嵌套 jar 里，外层描述符一条入口点都不声明。
+        boolean bundle = keys.isEmpty() && hasNestedDescriptor(jar);
+        int references = countReferences(jar, FABRIC_API_PACKAGE);
+
+        List<String> evidence = new ArrayList<>();
+        evidence.add("entrypoints " + (classes.isEmpty()
+                ? "未声明"
+                : present.size() + "/" + classes.size() + " 个类在制品里（其中能落地到游戏的 " + live.size() + " 个）"));
+        evidence.add("mixins " + (mixinConfigs == 0
+                ? "未声明"
+                : mixinConfigs + " 份配置列出的 " + mixinPresent.size() + "/" + mixinClasses.size() + " 个类在制品里"));
+        evidence.add("languageAdapters " + (adapters.isEmpty()
+                ? "未声明"
+                : adaptersPresent.size() + "/" + adapters.size() + " 个适配器类在制品里"));
+        evidence.add("accessWidener "
+                + (accessWidener.isEmpty() ? "未声明" : (accessWidenerPresent ? "文件在制品里" : "声明的文件不在制品里")));
+        evidence.add(references == 0
+                ? "jar 内零 " + FABRIC_API_PACKAGE + " 引用"
+                : "jar 内 " + references + " 个类引用 " + FABRIC_API_PACKAGE);
+
+        // 判据只抓「桩」这一种形态，不要求「必须落地某一类」：
+        // 一个合法模组可以一条 entrypoint、一份 mixin、一个适配器都不声明（纯资源/纯数据模组）。
+        boolean onlyPreLaunch = keys.size() == 1 && keys.contains("preLaunch");
+        boolean landed = !live.isEmpty() || !mixinPresent.isEmpty() || !adaptersPresent.isEmpty()
+                || accessWidenerPresent || bundle;
+        // 「指了东西却一个都不在制品里」就是桩：冒充件（forge 制品里塞一份 fabric.mod.json）正是这个形态。
+        boolean declaresCode = !classes.isEmpty() || !mixinClasses.isEmpty() || !adapters.isEmpty()
+                || !accessWidener.isEmpty();
+        boolean substantiated = declaresCode ? landed : !onlyPreLaunch;
+        EvidenceLevel level = EvidenceLevel.E0;
+        if (!live.isEmpty()) {
+            level = EvidenceLevel.E3;
+        } else if (references > 0) {
+            level = EvidenceLevel.E2;
+        } else if (landed) {
+            level = EvidenceLevel.E1;
+        }
         return new Claim(
                 Format.FABRIC,
                 FABRIC_DESCRIPTOR,
                 id,
                 substantiated,
+                level,
                 String.join("，", evidence),
                 List.copyOf(live));
+    }
+
+    /**
+     * Forge / NeoForge 侧证据级：本族的 {@code @Mod} 类在（E3）&gt; 有类引用本族 API（E2）&gt; 只有元数据（E0）。
+     *
+     * <p>两侧各数各的：{@code net.minecraftforge} 的引用<b>不能</b>算 NeoForge 的证据，反过来也一样。
+     * 1.20.1 的 NeoForge 模组用的是 Forge 包名，所以它们会落在 FORGE 那条声明上——那正是我们要的结论
+     * （1.20.1 上它就是一个 Forge 格式的模组）。
+     *
+     * <p>「{@code mods.toml} 声明了 modId」只说明<b>它自己是谁</b>，不说明代码落地：yacl 的两份 toml 里
+     * {@code modId = "forge"} / {@code modId = "neoforge"} 是<b>依赖</b>声明，真正的 {@code [[mods]] modId}
+     * 是它自己的 id，两者在同一个文件里但是两个字段——只读后者、并且只把「有 id」当 E0。
+     */
+    private static Claim toml(SourceJar jar, Format format, String descriptor) throws IOException {
+        String text = new String(jar.requireEntry(descriptor), StandardCharsets.UTF_8);
+        Optional<String> id = firstModsTableValue(text, "modId");
+        String annotation = format == Format.NEOFORGE ? NEOFORGE_MOD_ANNOTATION : FORGE_MOD_ANNOTATION;
+        String apiPackage = format == Format.NEOFORGE ? NEOFORGE_API_PACKAGE : FORGE_API_PACKAGE;
+        Set<String> annotated = annotatedClasses(jar, annotation);
+        int references = countReferences(jar, apiPackage);
+        List<String> evidence = new ArrayList<>();
+        evidence.add(id.map(value -> "[[mods]] 声明 modId=" + value).orElse("没有可读的 [[mods]] modId"));
+        evidence.add(annotated.isEmpty() ? "制品里没有本族的 @Mod 类" : "制品里有 " + annotated.size() + " 个本族 @Mod 类");
+        evidence.add(references == 0 ? "jar 内零 " + apiPackage + " 引用" : "jar 内 " + references + " 个类引用 " + apiPackage);
+        EvidenceLevel level = !annotated.isEmpty() ? EvidenceLevel.E3 : (references > 0 ? EvidenceLevel.E2 : EvidenceLevel.E0);
+        // 描述符真的声明了 modId 才算「这条声明成立」；@Mod 只在证据级里区分强弱。
+        return new Claim(
+                format, descriptor, id.orElse(""), id.isPresent(), level, String.join("，", evidence), List.of());
+    }
+
+    /**
+     * 描述符声明的 mixin 配置文件条目：{@code mixins} 既可以是字符串也可以是字符串数组。
+     *
+     * <p>只取制品里真实存在的配置文件——声明了却不带是制品缺陷，由转换器自己的缺口记，这里不重复判定。
+     */
+    private static List<String> mixinConfigEntries(JsonNode root, SourceJar jar) {
+        List<String> entries = new ArrayList<>();
+        JsonNode declared = root.path("mixins");
+        List<String> names = new ArrayList<>();
+        if (declared.isTextual()) {
+            names.add(declared.asText());
+        } else if (declared.isArray()) {
+            for (JsonNode item : declared) {
+                if (item.isTextual()) {
+                    names.add(item.asText());
+                } else if (item.isObject() && item.path("config").isTextual()) {
+                    names.add(item.path("config").asText());
+                }
+            }
+        }
+        for (String name : names) {
+            if (jar.has(name)) {
+                entries.add(name);
+            }
+        }
+        return entries;
+    }
+
+    /**
+     * 制品里「能找到的条目」：顶层条目 + 每个直接嵌套 jar 自己的条目。
+     *
+     * <p>为什么必须搜嵌套：Fabric 的 JiJ（jar-in-jar）把模组代码放进 {@code META-INF/jars/*.jar}
+     * 是合法且常见的形态，只在顶层查会把这类正常制品判成「描述符里的实体一个都不在制品里」。
+     */
+    private static Set<String> availableEntries(SourceJar jar) throws IOException {
+        Set<String> available = new TreeSet<>(jar.entryNames());
+        for (String nested : jar.nestedJars()) {
+            Optional<SourceJar> view = jar.sub(nested);
+            if (view.isPresent()) {
+                available.addAll(view.get().entryNames());
+            }
+        }
+        return available;
+    }
+
+    private static Set<String> mixinClassesOf(SourceJar jar, String configEntry) throws IOException {
+        Set<String> classes = new TreeSet<>();
+        JsonNode config = JSON.readTree(jar.requireEntry(configEntry));
+        // 包的两种书写（点分与内部名）在真实制品里都出现过；制品条目一律是内部名，
+        // 所以这里统一成斜杠——否则「mixin 类在不在制品里」永远查不到，判据静默失效。
+        String packageName = config.path("package").asText("").replace('.', '/');
+        for (String key : List.of("mixins", "client", "server")) {
+            JsonNode list = config.path(key);
+            if (!list.isArray()) {
+                continue;
+            }
+            for (JsonNode item : list) {
+                if (item.isTextual()) {
+                    classes.add((packageName.isEmpty() ? "" : packageName + "/") + item.asText().replace('.', '/') + ".class");
+                }
+            }
+        }
+        return classes;
     }
 
     /** 嵌套 jar 里有没有自己的 {@code fabric.mod.json}：打包型制品（Fabric API 这一类）的判据。 */
@@ -354,24 +775,24 @@ public final class LoaderClaims {
     }
 
     /**
-     * 数一遍有几个类文件引用了 {@code net/fabricmc}（常量池里的内部名就是纯 ASCII）。
+     * 数一遍有几个类文件引用了某个 API 包（常量池里的内部名就是纯 ASCII）。
      *
      * <p>打包型制品（Fabric API）的模块全在嵌套 jar 里，外层一个引用都没有——外层数不到就把嵌套 jar
      * 也算上，否则一件货真价实的 Fabric API 会因为「外层零引用」被判成桩。
      */
-    private static int countFabricApiReferences(SourceJar jar) throws IOException {
-        int count = countReferencesIn(jar);
+    private static int countReferences(SourceJar jar, String internalPackage) throws IOException {
+        int count = countReferencesIn(jar, internalPackage);
         for (String nestedPath : jar.nestedJars()) {
             Optional<SourceJar> nested = jar.sub(nestedPath);
             if (nested.isPresent()) {
-                count += countReferencesIn(nested.get());
+                count += countReferencesIn(nested.get(), internalPackage);
             }
         }
         return count;
     }
 
-    private static int countReferencesIn(SourceJar jar) throws IOException {
-        byte[] marker = FABRIC_API_PACKAGE.getBytes(StandardCharsets.US_ASCII);
+    private static int countReferencesIn(SourceJar jar, String internalPackage) throws IOException {
+        byte[] marker = internalPackage.getBytes(StandardCharsets.US_ASCII);
         int count = 0;
         for (String entry : new TreeSet<>(jar.entryNames())) {
             if (!entry.endsWith(".class")) {
@@ -400,21 +821,8 @@ public final class LoaderClaims {
         return false;
     }
 
-    /** Forge / NeoForge 侧：{@code [[mods]]} 声明了 modId，且制品里有 {@code @Mod} 类。 */
-    private static Claim toml(SourceJar jar, Format format, String descriptor) throws IOException {
-        String text = new String(jar.requireEntry(descriptor), StandardCharsets.UTF_8);
-        Optional<String> id = firstModsTableId(text);
-        Set<String> annotated = modAnnotatedClasses(jar);
-        List<String> evidence = new ArrayList<>();
-        evidence.add(id.map(value -> "[[mods]] 声明 modId=" + value).orElse("没有可读的 [[mods]] modId"));
-        evidence.add(annotated.isEmpty() ? "制品里没有 @Mod 类" : "制品里有 " + annotated.size() + " 个 @Mod 类");
-        return new Claim(
-                format, descriptor, id.orElse(""), id.isPresent() && !annotated.isEmpty(),
-                String.join("，", evidence), List.of());
-    }
-
     /** {@code [[mods]]} 表里的第一个 {@code modId}；没有就空。 */
-    private static Optional<String> firstModsTableId(String text) {
+    private static Optional<String> firstModsTableValue(String text, String key) {
         boolean inMods = false;
         for (String rawLine : text.split("\n", -1)) {
             String line = stripComment(rawLine).trim();
@@ -432,7 +840,7 @@ public final class LoaderClaims {
             if (equals < 0) {
                 continue;
             }
-            if (!line.substring(0, equals).trim().equals("modId")) {
+            if (!line.substring(0, equals).trim().equals(key)) {
                 continue;
             }
             String value = line.substring(equals + 1).trim();
@@ -451,8 +859,8 @@ public final class LoaderClaims {
         return hash < 0 ? line : line.substring(0, hash);
     }
 
-    /** 制品里带 {@code @Mod} 类级注解的类（内部名，已排序）。 */
-    private static Set<String> modAnnotatedClasses(SourceJar jar) throws IOException {
+    /** 制品里带指定注解的类级注解的类（内部名，已排序）。 */
+    private static Set<String> annotatedClasses(SourceJar jar, String annotation) throws IOException {
         Set<String> annotated = new LinkedHashSet<>();
         for (String entry : new TreeSet<>(jar.entryNames())) {
             if (!entry.endsWith(".class")) {
@@ -465,7 +873,7 @@ public final class LoaderClaims {
                                 @Override
                                 public org.objectweb.asm.AnnotationVisitor visitAnnotation(
                                         String descriptor, boolean visible) {
-                                    if (MOD_ANNOTATIONS.contains(descriptor)) {
+                                    if (annotation.equals(descriptor)) {
                                         found[0] = true;
                                     }
                                     return null;
@@ -477,5 +885,55 @@ public final class LoaderClaims {
             }
         }
         return annotated;
+    }
+
+    /**
+     * 平票时的确认界面内容：图标、名字、版本、我们看到了哪几份描述符，以及「为什么还来问你」。
+     *
+     * <p>只在真平票时构造（罕见路径），所以这里读描述符取展示字段是划算的：宿主不需要再去读 jar。
+     */
+    private static Prompt prompt(SourceJar jar, List<Claim> leaders, String whyNotDecided) {
+        List<String> ids = new ArrayList<>();
+        List<String> versions = new ArrayList<>();
+        String icon = "";
+        for (Claim claim : leaders) {
+            ids.add(claim.declaredId());
+            if (claim.format() == Format.FABRIC) {
+                JsonNode root = parseDescriptor(jar, FABRIC_DESCRIPTOR);
+                versions.add(root.path("version").asText(""));
+                if (icon.isEmpty()) {
+                    icon = root.path("icon").asText("");
+                }
+            } else {
+                String text = new String(jar.requireEntry(claim.descriptor()), StandardCharsets.UTF_8);
+                versions.add(firstModsTableValue(text, "version").orElse(""));
+                if (icon.isEmpty()) {
+                    icon = firstModsTableValue(text, "logoFile").orElse("");
+                }
+            }
+        }
+        return new Prompt(
+                jar.sha256(),
+                jar.fileName(),
+                ids,
+                versions,
+                icon,
+                descriptors(leaders),
+                leaders.stream().map(Claim::format).toList(),
+                whyNotDecided);
+    }
+
+    /**
+     * 解析一份**已经在上一步成功解析过**的描述符。
+     *
+     * <p>失败只可能是「同一次判定里同一个条目两次给出不同结果」，那是我们自己的缺陷，
+     * 不是制品的问题，所以抛出而不是当成「没有」——把它降级成空值会让确认界面无声地少显示字段。
+     */
+    private static JsonNode parseDescriptor(SourceJar jar, String entry) {
+        try {
+            return JSON.readTree(jar.requireEntry(entry));
+        } catch (IOException broken) {
+            throw new IllegalStateException("描述符第二次解析失败（内部缺陷）：" + entry + " in " + jar.fileName(), broken);
+        }
     }
 }

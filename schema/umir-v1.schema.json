@@ -74,6 +74,14 @@
       },
       "uniqueItems": true,
       "maxItems": 0
+    },
+    "carriedDeclarations": {
+      "description": "我们知道没承载、但在宽松模式下仍然带着加载的那批声明。与 unmappedDeclarations 的区别是判据方向相反：那个是「带着它就不许加载」，这个是「带着它加载了，但判决词必须是 REFUSED（我方债），且启动摘要里必须逐条列出放弃了什么」。判决词与宽松行为分开表达，负债才不会被读成通过。缺省空数组。",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/unmapped"
+      },
+      "uniqueItems": true
     }
   },
   "$defs": {
@@ -129,6 +137,14 @@
             "string",
             "null"
           ]
+        },
+        "authors": {
+          "description": "作者名，按制品原文逐条保留、缺失为空数组（不编默认值）。只为展示，不参与任何加载判定。Fabric 的对象形态取 name（contact 是联系方式不是名字）；Forge / NeoForge 的 authors 是自由文本字段，整串作为一个元素，不按逗号拆——拆开会把「Smith, John」这种名字改坏。顺序按制品声明原样保留。",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
         },
         "provides": {
           "description": "别名供货声明（fabric.mod.json 的 provides）。这是生效字段：依赖解析按它判「某个 REQUIRED 是否被满足」，不是台账。唯一提供者时按供货者声明的名字作答；同一标识被两个不同制品以真名声明时由装配层判冲突并拒绝。没有 provides 的制品此处为空数组。",
@@ -429,6 +445,20 @@
         "origin": {
           "$ref": "#/$defs/origin"
         },
+        "finalMembers": {
+          "description": "@Final 标注的目标成员（name+descriptor，与 shadowMembers 同一种写法）。只承载声明；运行期语义属注入层，且对一个成员生效不影响其它成员——把它当类级事实会让整类被抬成最高优先级，抢占顺序与上游相反而且不报错。",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "priority": {
+          "description": "@Mixin(priority) 的声明值，仅承载声明、不在 IR 里折算默认值：没读到就是空，默认 1000 属运行期语义（类级 > 配置 mixinPriority > 1000，由消费方一处实现）。写成带默认值的必填会让「模组声明 1000」与「我们没读到」在数据上分不开。负值属非法声明，转换期拒绝。",
+          "type": "integer",
+          "minimum": 0
+        },
         "optional": {
           "description": "Mixin 类是否以 @Pseudo 声明为可选目标：目标类缺失时允许跳过，而不是判成加载失败。",
           "type": "boolean"
@@ -476,6 +506,11 @@
           "description": "配置自身的 required 声明（缺省 true；取值 precedence：config.required > injectors.defaultRequire > true）。false 表示目标缺失时允许跳过该配置。",
           "type": "boolean"
         },
+        "requiredCount": {
+          "description": "每条注入至少匹配多少处（injectors.defaultRequire 的计数形态）。三种取值语义不同，不许互相折算：0 = 不做计数要求，任何匹配数（含零）都合格，永不因匹配数失败；1（含缺省）= 至少匹配一处；>1 = 至少匹配 N 处，强制点上线前以 MIXIN_REQUIRE_COUNT_UNSUPPORTED 拒绝，不静默少做。负数由转换器解析注解时折成实际值，不许进中间表示。与 required 布尔的分工：required 管「目标类不在就跳过这个配置」（缺席），requiredCount 管「目标类在、但一处都没匹配算不算失败」（零匹配）——把 0 折进 required 会把上游的宽容翻成我们的失败。",
+          "type": "integer",
+          "minimum": 0
+        },
         "ignoredKeys": {
           "description": "已识别但对 UMIR v1 语义无影响的 Mixin 配置键（按字典序，用于留痕而不是静默丢弃）。",
           "type": "array",
@@ -484,6 +519,18 @@
             "minLength": 1
           },
           "uniqueItems": true
+        },
+        "priority": {
+          "description": "Mixin 配置优先级（上游 mixinPriority：多个 mixin 打同一个类时决定先后，缺省 1000）。缺省值不写进 IR 时按 1000 解释；负数在构造器里拒绝。",
+          "type": "integer",
+          "minimum": 0,
+          "default": 1000
+        },
+        "mixinPriority": {
+          "description": "与 priority 同义的别名（上游配置键的两种写法之一）。两者同时出现时以 priority 为准。",
+          "type": "integer",
+          "minimum": 0,
+          "default": 1000
         },
         "mixins": {
           "description": "该配置下的 Mixin 类，按类名排序。",

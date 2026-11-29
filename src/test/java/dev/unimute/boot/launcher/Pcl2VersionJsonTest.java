@@ -122,14 +122,37 @@ class Pcl2VersionJsonTest {
         assertEquals("5", manifest.assetIndexId());
         assertEquals("java-runtime-gamma", manifest.javaComponent());
         assertEquals(17, manifest.javaMajorVersion());
-        assertEquals(
-                List.of("cpw.mods:securejarhandler:2.1.10", "cpw.mods:bootstraplauncher:1.1.2",
-                        Pcl2VersionJson.ENTRY_LIBRARY),
-                libraryNames(manifest));
-        assertEquals(
-                List.of("-p", "bootstraplauncher.jar", "--add-modules", "ALL-MODULE-PATH",
-                        "-DignoreList=bootstraplauncher,securejarhandler,${version_name}.jar"),
-                values(manifest.jvmArguments()));
+        // 旧口径（此处曾断言 securejarhandler / bootstraplauncher 必须在别名里）成立于「别名要长得像
+        // PCL2 的 Forge profile」。按唯一主导原则，别名里带加载器内部件，PCL2 就会拿上游启动器起游戏——
+        // 看到 Forge 的启动器即缺陷。所以现在是反向断言：内部件一条都不许在，普通库一条都不许少。
+        List<String> libraries = libraryNames(manifest);
+        assertTrue(libraries.contains(Pcl2VersionJson.ENTRY_LIBRARY), "入口库必须在：" + libraries);
+        // 不钉具体某条普通库：上游 profile 里哪些库最终留下由过滤规则与入口 jar 自带清单共同决定
+        //（例如入口 jar 已自带的 asm 全家会被减掉）。这里只钉两件与「唯一主导」直接相关的事：
+        // 入口库必须在、loader 内部件一个都不许在。
+
+        assertTrue(
+                libraries.stream().noneMatch(name -> name.startsWith("cpw.mods:")
+                        || name.startsWith("net.minecraftforge:")
+                        || name.startsWith("org.spongepowered:")
+                        || name.startsWith("de.oceanlabs.mcp:")
+                        || name.startsWith("com.axolotl:")),
+                "加载器内部件与安装器件不许进别名：" + libraries);
+        // 入口 jar 自带的库不许再列一遍：同一个 classpath 上两个版本的 asm，父版本在前会先赢，
+        // 报错会指向某个模组（Unsupported class file major version 之类），看起来不是我们的问题。
+        assertTrue(
+                libraries.stream().noneMatch(name -> name.startsWith("org.ow2.asm:")),
+                "入口 jar 已自带的 asm 不许在别名里再列一次：" + libraries);
+
+        // 库拿掉之后模块路径参数还在，JVM 解析模块路径就会失败，报错里提的是一个与我们无关的 jar。
+        List<String> jvm = values(manifest.jvmArguments());
+        for (String forbidden : List.of("-p", "--module-path", "--add-modules", "ALL-MODULE-PATH")) {
+            assertFalse(jvm.contains(forbidden), "模块路径参数会把驱动程序加载的那一步交出去：" + jvm);
+        }
+        assertTrue(
+                jvm.stream().noneMatch(value -> value.startsWith("-DignoreList")
+                        || value.startsWith("-DmergeModules")),
+                "loader 专用的 -D 参数一并不许留：" + jvm);
         assertEquals(
                 List.of("--launchTarget", "forgeclient", "--fml.mcVersion", "1.20.1"),
                 values(manifest.gameArguments()));
@@ -139,8 +162,12 @@ class Pcl2VersionJsonTest {
     void inheritedLibrariesAndArgumentsAreNotRepeated(@TempDir Path directory) throws IOException {
         ObjectNode generated = Pcl2VersionJson.create(source(), base());
 
-        assertEquals(List.of("cpw.mods:securejarhandler:2.1.10", "cpw.mods:bootstraplauncher:1.1.2",
-                Pcl2VersionJson.ENTRY_LIBRARY), libraryNames(generated.path("libraries")));
+        List<String> generatedLibraries = libraryNames(generated.path("libraries"));
+        assertTrue(generatedLibraries.contains(Pcl2VersionJson.ENTRY_LIBRARY));
+        assertTrue(
+                generatedLibraries.stream().noneMatch(name -> name.startsWith("cpw.mods:")
+                        || name.startsWith("net.minecraftforge:")),
+                "继承来的加载器内部件同样要过滤：" + generatedLibraries);
         assertEquals(List.of("--launchTarget", "forgeclient", "--fml.mcVersion", "1.20.1"),
                 argumentValues(generated.path("arguments").path("game")),
                 "值相同、rules 多带一个条件的参数也算继承：再写一份会让合并后的命令行里出现两次 --demo");

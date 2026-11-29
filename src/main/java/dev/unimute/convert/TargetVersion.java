@@ -1,7 +1,10 @@
 package dev.unimute.convert;
 
+import dev.unimute.depend.LoaderVersionLine;
 import dev.unimute.depend.VersionRange;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Locale;
 
 /**
@@ -42,6 +45,37 @@ public sealed interface TargetVersion {
     record Undeclared(String detail) implements TargetVersion {}
 
     /**
+     * 制品<b>声明了</b> MC 版本范围，但语法本身坏了（缺右括号、字母、空端点）：这不是「我们没实现」，
+     * 是制品写了坏值，归 {@code MOD_DEFECT} 并拒绝——原文必须贴出来，否则复查者不知道改哪一行。
+     *
+     * <p>与 {@link Undeclared} 的区别是判据的核心：一个是「制品没写」，一个是「制品写坏了」。
+     * 两者在报表上是两栏，混成一个数会让「我们没实现区间」永远归不了零。
+     *
+     * @param raw     制品写的原文
+     * @param clauses <b>解析不了的那几条</b>子句（不是全部子句）：贴进理由，指出坏在哪一段。
+     *                「某条子句读不懂、但另一条也不满足」与「整串都读不懂」在复查时是两件事，
+     *                只说「原文不合法」会把复查者引向改一条没坏的子句。
+     */
+    record Unparseable(String raw, List<String> clauses) implements TargetVersion {
+
+        public Unparseable {
+            clauses = List.copyOf(clauses);
+        }
+    }
+
+    /**
+     * 一条加载器版本证据：{@code source} 写明它出自描述符的哪一处，{@code range} 是原文。
+     *
+     * <p><b>为什么要多条</b>：NeoForge 的顶层 {@code loaderVersion} 常写成 {@code "[1,)"}——它恒真，
+     * 反推不出 MC 版本线；真正携带版本线的是 {@code [[dependencies.<modid>]] modId = "neoforge"}
+     * 那一行的 {@code versionRange}（例如 {@code "[21.0.110-beta,)"} 就是 1.21 线）。
+     * 只读前者，这类制品会以「判不了」的样子进来。
+     *
+     * <p>证据按可信度排序，第一条能反推出 MC 版本线的作数。
+     */
+    record LoaderVersion(String source, String range) {}
+
+    /**
      * 判定一次。
      *
      * @param minecraftRange 制品声明的 MC 版本范围，没有就 {@code null}
@@ -53,8 +87,18 @@ public sealed interface TargetVersion {
         return decide(
                 minecraftRange == null || minecraftRange.isBlank() ? List.of() : List.of(minecraftRange),
                 loaderName,
-                loaderRange,
+                loaderVersions(loaderRange, descriptor),
                 descriptor);
+    }
+
+    /** 单条加载器版本范围 → 证据列表；空值给空列表。 */
+    static List<LoaderVersion> loaderVersions(String loaderRange, String descriptor) {
+        String from = descriptor == null || descriptor.isBlank() ? "描述符（未指明条目）" : descriptor;
+        return Optional.ofNullable(loaderRange)
+                .map(String::strip)
+                .filter(range -> !range.isEmpty())
+                .map(range -> List.of(new LoaderVersion(from + "#loaderVersion", range)))
+                .orElse(List.of());
     }
 
     /**
@@ -70,29 +114,48 @@ public sealed interface TargetVersion {
      */
     static TargetVersion decide(
             List<String> minecraftRanges, String loaderName, String loaderRange, String descriptor) {
+        return decide(minecraftRanges, loaderName, loaderVersions(loaderRange, descriptor), descriptor);
+    }
+
+    /**
+     * 判定一次，加载器版本可以是多条证据（顶层 {@code loaderVersion} 与加载器依赖行）。
+     *
+     * <p><b>两道闸门是独立的</b>：MC 版本区间命中也<em>不</em>直接放行。{@code minecraftVersion = "[1,)"}
+     * 对任何版本都成立，过了它并不说明制品是给 1.20.1 编的；版本线还得看加载器版本证据。
+     * 只有加载器证据<b>正面</b>指出「指向比我们新的 MC」才拒——这正是
+     * {@code cloth-config-15.0.140-neoforge}（{@code loaderVersion="[1,)"}、依赖
+     * {@code neoforge "[21.0.110-beta,)"}）该被拒的理由，而不是「我们看不懂区间」。
+     */
+    static TargetVersion decide(
+            List<String> minecraftRanges,
+            String loaderName,
+            List<LoaderVersion> loaderVersions,
+            String descriptor) {
         String from = descriptor == null || descriptor.isBlank() ? "描述符（未指明条目）" : descriptor;
         if (!minecraftRanges.isEmpty()) {
-            boolean anyUnparseable = false;
+            List<String> unreadable = new ArrayList<>();
             for (String clause : minecraftRanges) {
                 Boolean matches = VersionRange.matchesOrNull(clause, TARGET_MINECRAFT);
                 if (matches == null) {
-                    anyUnparseable = true;
+                    unreadable.add(clause);
                 } else if (matches) {
-                    return new Accept();
+                    TargetVersion line = fromLoader(loaderName, loaderVersions, from);
+                    return line instanceof Mismatch ? line : new Accept();
                 }
             }
-            if (!anyUnparseable) {
+            if (unreadable.isEmpty()) {
                 return new Mismatch(from + " 声明 minecraft " + minecraftRanges + "（modId=minecraft 的依赖行），目标版本 "
                         + TARGET_MINECRAFT + " 不在该范围内");
             }
-            return new Undeclared(from + " 的 MC 版本范围 " + minecraftRanges
-                    + " 里有本加载器无法解析的子句，无法判定目标版本（描述符读到了，是范围写法不认）");
+            // 子句之间是「任一成立即可」，所以只要有一条读不懂就不能判「不满足」：
+            // 那一条可能正是唯一成立的那条。整串拒绝，并把读不懂的子句逐条交出去。
+            return new Unparseable(String.join(",", minecraftRanges), unreadable);
         }
-        if (loaderRange == null || loaderRange.isBlank()) {
+        if (loaderVersions.isEmpty()) {
             return new Undeclared(from + " 读到了，但既没有 minecraft 版本声明，也没有加载器版本声明："
                     + "这是「制品没写版本」，不是「我们没读到描述符」");
         }
-        return fromLoader(loaderName, loaderRange, from);
+        return fromLoader(loaderName, loaderVersions, from);
     }
 
     /**
@@ -109,67 +172,87 @@ public sealed interface TargetVersion {
      *   <tr><td>neoforge</td><td>20.4 / 20.6</td><td>1.20.x</td></tr>
      * </table>
      */
-    private static TargetVersion fromLoader(String loaderName, String loaderRange, String descriptor) {
+    /**
+     * 一条证据与它反推出的 MC 版本线。
+     *
+     * <p>接口里不能有 private 的嵌套类型，所以它是接口成员；语义上只服务于
+     * {@link #fromLoader}，外部不应构造它。
+     */
+    record Inferred(LoaderVersion evidence, String minecraft) {}
+
+    private static TargetVersion fromLoader(
+            String loaderName, List<LoaderVersion> loaderVersions, String descriptor) {
         String loader = loaderName == null ? "" : loaderName.toLowerCase(Locale.ROOT);
-        Integer major = firstMajor(loaderRange);
-        if (major == null) {
-            return new Undeclared(descriptor + " 的加载器版本 \"" + loaderRange
-                    + "\" 里没有可读的主版本号，无法判定目标版本");
-        }
-        if (loader.equals("forge")) {
-            if (major >= 47 && major < 48) {
-                return new Accept();
-            }
-            return new Undeclared(descriptor + " 的 Forge 加载器版本 \"" + loaderRange + "\"（主版本 " + major
-                    + "）不在已知映射表里，无法判定目标版本");
-        }
-        if (loader.equals("neoforge")) {
-            Integer minor = secondSegment(loaderRange);
-            if (major == 20 && minor != null && (minor == 4 || minor == 6)) {
-                return new Accept();
-            }
-            return new Undeclared(descriptor + " 的 NeoForge 加载器版本 \"" + loaderRange
-                    + "\" 不在已知映射表里，无法判定目标版本");
-        }
-        return new Undeclared(descriptor + " 的来源加载器 " + loader + " 没有已知的版本映射，无法判定目标版本");
+        return loaderVersions.stream()
+                .map(entry -> inference(loader, entry))
+                .flatMap(Optional::stream)
+                .findFirst()
+                .map(inferred -> verdictOf(inferred, loader))
+                .orElseGet(() -> new Undeclared(descriptor + " 里 " + loader + " 的加载器版本证据（"
+                        + described(loaderVersions) + "）都反推不出 MC 版本线（不在已知编号表里）："
+                        + "判不了就记观察，不许猜一个版本号拒绝"));
     }
 
-    /** 取第二段数字（{@code 20.4.80} → 4）；没有第二段返回 {@code null}。 */
-    private static Integer secondSegment(String range) {
-        String trimmed = range.trim();
-        int dot = trimmed.indexOf('.');
-        if (dot < 0) {
-            return null;
-        }
-        StringBuilder digits = new StringBuilder();
-        for (int index = dot + 1; index < trimmed.length(); index++) {
-            char current = trimmed.charAt(index);
-            if (Character.isDigit(current)) {
-                digits.append(current);
-            } else {
-                break;
-            }
-        }
-        return digits.isEmpty() ? null : Integer.valueOf(digits.toString());
+    /** 一条证据能反推出什么：反推不出就是空，由调用方接着看下一条。 */
+    private static Optional<Inferred> inference(String loader, LoaderVersion evidence) {
+        return Optional.ofNullable(evidence)
+                .map(LoaderVersion::range)
+                .flatMap(range -> LoaderVersionLine.mcVersionOf(loader, range))
+                .map(minecraft -> new Inferred(evidence, minecraft));
     }
 
-    /** 从范围文本里取第一个数字段（{@code [21.0.110-beta,)} → 21）。 */
-    private static Integer firstMajor(String range) {
-        StringBuilder digits = new StringBuilder();
-        boolean started = false;
-        for (int index = 0; index < range.length(); index++) {
-            char current = range.charAt(index);
-            if (Character.isDigit(current)) {
-                started = true;
-                digits.append(current);
-            } else if (started) {
-                break;
+    private static TargetVersion verdictOf(Inferred inferred, String loader) {
+        String wanted = inferred.minecraft();
+        int order = compare(wanted, TARGET_MINECRAFT);
+        if (order > 0) {
+            // 加载器版本反推出的 MC 版本比我们新：这是硬证据——制品是给别的版本编的，不是我们没实现。
+            LoaderVersion evidence = inferred.evidence();
+            return new Mismatch(evidence.source() + " 的 " + loader + " 版本 \"" + evidence.range() + "\" 指向 MC "
+                    + wanted + "，而本加载器只服务 " + TARGET_MINECRAFT + "（制品目标版本不符）");
+        }
+        // 相等是正对上，比我们老只是下限更低、可能仍然兼容：两种都放行。
+        return new Accept();
+    }
+
+    /** 把证据原文串成一行，供「反推不出来」的观察写清读到了什么。 */
+    private static String described(List<LoaderVersion> loaderVersions) {
+        return loaderVersions.stream()
+                .map(entry -> entry.source() + " \"" + entry.range() + "\"")
+                .reduce((left, right) -> left + "、" + right)
+                .orElse("（空）");
+    }
+
+    /** 点分版本比较：左侧新给正、相等给 0、更老给负；缺段补 0。 */
+    private static int compare(String left, String right) {
+        List<Integer> leftSegments = segmentsOf(left);
+        List<Integer> rightSegments = segmentsOf(right);
+        int length = Math.max(leftSegments.size(), rightSegments.size());
+        for (int index = 0; index < length; index++) {
+            int l = index < leftSegments.size() ? leftSegments.get(index) : 0;
+            int r = index < rightSegments.size() ? rightSegments.get(index) : 0;
+            if (l != r) {
+                return Integer.compare(l, r);
             }
         }
-        if (digits.isEmpty()) {
-            return null;
+        return 0;
+    }
+
+    private static List<Integer> segmentsOf(String version) {
+        List<Integer> segments = new java.util.ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        for (int index = 0; index < version.length(); index++) {
+            char character = version.charAt(index);
+            if (Character.isDigit(character)) {
+                current.append(character);
+            } else if (current.length() > 0) {
+                segments.add(Integer.valueOf(current.toString()));
+                current.setLength(0);
+            }
         }
-        return Integer.valueOf(digits.toString());
+        if (current.length() > 0) {
+            segments.add(Integer.valueOf(current.toString()));
+        }
+        return segments;
     }
 
     /** 便于日志与验收打印的一行结论。 */
@@ -178,11 +261,15 @@ public sealed interface TargetVersion {
             case Accept accept -> "目标版本匹配 " + TARGET_MINECRAFT;
             case Mismatch mismatch -> "目标版本不匹配：" + mismatch.detail();
             case Undeclared undeclared -> "目标版本未声明：" + undeclared.detail();
+            case Unparseable unparseable -> "MC 版本范围语法不合法：" + unparseable.raw();
+            // 不许补 default：穷尽性由编译器守，sealed 加子类型时这里必须编译失败。
+            // SC007 目前把接口里的 LoaderVersion/Inferred（非子类型的嵌套 record）当成叶子，
+            // 是本判据的假阳性，由主在检查器侧按真实子类型枚举修；这里不为过闸拆掉保护。
         };
     }
 
     /** 供调用方遍历的结论种类名，避免用 instanceof 串起长链。 */
     static List<String> kinds() {
-        return List.of("accept", "mismatch", "undeclared");
+        return List.of("accept", "mismatch", "undeclared", "unparseable");
     }
 }

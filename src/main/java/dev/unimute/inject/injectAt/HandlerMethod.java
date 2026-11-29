@@ -1,7 +1,9 @@
 package dev.unimute.inject.injectAt;
 
+import java.util.Set;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
 
 /**
  * 一个处理器方法在 Mixin 类字节码里的事实：所属类、名称、描述符、访问标志。
@@ -14,8 +16,18 @@ import org.objectweb.asm.Opcodes;
  * @param descriptor        方法描述符
  * @param access            方法访问标志
  * @param ownerIsInterface  所属类是不是接口（决定 {@code INVOKESTATIC} 的 {@code itf} 标志）
+ * @param coerced           标了 {@code @Coerce} 的形参下标（0 起）：这些位置允许声明一个与目标形参不同的类型，
+ *                          发调用前按声明类型做一次 {@code CHECKCAST}。上游 {@code CallbackInjector#checkDescriptor}
+ *                          就是这么判的：位置相同即过，不同则必须带 {@code @Coerce}，且 {@code canCoerce} 肯才行
  */
-public record HandlerMethod(String owner, String name, String descriptor, int access, boolean ownerIsInterface) {
+public record HandlerMethod(String owner, String name, String descriptor, int access, boolean ownerIsInterface,
+        Set<Integer> coerced) {
+
+    /** 没有 {@code @Coerce} 形参的处理器：绝大多数处理器都是这一形态。 */
+    public HandlerMethod(
+            String owner, String name, String descriptor, int access, boolean ownerIsInterface) {
+        this(owner, name, descriptor, access, ownerIsInterface, Set.of());
+    }
 
     public HandlerMethod {
         if (owner == null || owner.isBlank()) {
@@ -27,6 +39,17 @@ public record HandlerMethod(String owner, String name, String descriptor, int ac
         if (descriptor == null || descriptor.isBlank()) {
             throw new IllegalArgumentException("handlerMethod.descriptor 不得为空");
         }
+        coerced = coerced == null ? Set.of() : Set.copyOf(coerced);
+    }
+
+    /** 第 {@code index} 个形参有没有 {@code @Coerce}。 */
+    public boolean isCoerced(int index) {
+        return coerced.contains(index);
+    }
+
+    /** 处理器的形参类型表。 */
+    public Type[] argumentTypes() {
+        return Type.getArgumentTypes(descriptor);
     }
 
     public boolean isStatic() {

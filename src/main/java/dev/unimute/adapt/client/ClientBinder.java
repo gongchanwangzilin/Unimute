@@ -1,5 +1,6 @@
 package dev.unimute.adapt.client;
 
+import dev.unimute.failure.HostCodes;
 import dev.unimute.host.ClientHooks;
 import dev.unimute.host.HostFailure;
 import dev.unimute.host.HostRunner;
@@ -118,7 +119,7 @@ public final class ClientBinder {
             return null;
         }
         return new HostRunner.Gap(
-                "CLIENT_HOOK_UNSUPPORTED",
+                HostCodes.CLIENT_HOOK_UNSUPPORTED,
                 modId,
                 "注册点 " + hook.key() + " 上宿主没有锚点 " + registration.point()
                         + "（" + registration.sourceRef() + "）");

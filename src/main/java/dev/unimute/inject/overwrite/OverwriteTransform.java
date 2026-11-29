@@ -110,18 +110,22 @@ public final class OverwriteTransform {
         if (unsupported.isPresent()) {
             return new TransformResult.Rejected(List.of(unsupported.get()));
         }
-        ClassWriter writer = new FrameHierarchy(classTable).writer();
-        try {
-            new ClassReader(hostBytes).accept(
-                    new OverwritingClassVisitor(writer, plan, target, body, mixin.className(), host.className()), 0);
-        } catch (FrameHierarchy.Unresolved unresolved) {
+        FrameHierarchy hierarchy = new FrameHierarchy(classTable);
+        ClassWriter writer = hierarchy.writer();
+        new ClassReader(hostBytes).accept(
+                new OverwritingClassVisitor(writer, plan, target, body, mixin.className(), host.className()), 0);
+        // 算不出层级是返回值不是异常：那种情况下这一份字节码必须丢掉，不猜父类。
+        String frameFailure = hierarchy.frameFailure().orElse("");
+        if (!frameFailure.isEmpty()) {
             return new TransformResult.Rejected(List.of(refuse(
                     plan, TransformRejectionCode.FRAME_HIERARCHY_UNRESOLVED,
-                    "整块替换方法体要重算栈帧，但类型解析失败：" + unresolved.getMessage() + "；不猜父类，宁可拒绝")));
+                    "整块替换方法体要重算栈帧，但" + frameFailure + "；不猜父类，宁可拒绝")));
         }
         TransformSite site = new TransformSite(
                 InjectionKind.OVERWRITE, AtKind.HEAD, plan.targetClass(), plan.targetSelector(), Optional.empty(),
-                0, "整类方法体替换，原体转存为 " + ORIGINAL_SUFFIX);
+                0, target.hasBody()
+                        ? "整类方法体替换，原体转存为 " + ORIGINAL_SUFFIX
+                        : "整类方法体替换（目标原本是抽象/原生方法，没有方法体可转存）");
         return new TransformResult.Transformed(writer.toByteArray(), List.of(site));
     }
 
@@ -145,8 +149,10 @@ public final class OverwriteTransform {
                 continue;
             }
             boolean present = switch (reference.kind()) {
-                case FIELD -> host.fields().contains(reference.name() + ":" + reference.descriptor());
-                case METHOD -> host.methods().contains(reference.name() + reference.descriptor());
+                case FIELD -> host.fields().contains(
+                        reference.name() + ":" + mergedDescriptor(reference.descriptor(), mixinClassName, host));
+                case METHOD -> host.methods().contains(
+                        reference.name() + mergedDescriptor(reference.descriptor(), mixinClassName, host));
                 case TYPE, HANDLE -> false;
             };
             if (!present) {
@@ -167,6 +173,20 @@ public final class OverwriteTransform {
         return reference.kind() == MethodRecipe.Reference.Kind.FIELD
                 ? ":" + reference.descriptor()
                 : reference.descriptor();
+    }
+
+    /**
+     * 核对「宿主里有没有这个成员」用的描述符：指向 Mixin 自己的类型换成宿主类。
+     *
+     * <p>合入后的成员签名里混响类类型已经换成宿主类（上游 {@code transformMethod} 先
+     * {@code transformDescriptor} 再改 owner），而处理器体里记下的还是原来那份。拿原来那份去宿主成员表里找，
+     * 会把「已经合入、只是形参类型换成了宿主」判成「宿主没有这个成员」——那是误杀，代价比缺口贵。
+     */
+    private static String mergedDescriptor(String descriptor, String mixinClassName, HostFacts host) {
+        if (descriptor == null || mixinClassName == null || descriptor.indexOf('L') < 0) {
+            return descriptor;
+        }
+        return descriptor.replace("L" + mixinClassName + ";", "L" + host.className() + ";");
     }
 
     private static TransformResult rejected(InjectionPlan plan, TransformRejectionCode code, String reason) {
@@ -228,12 +248,36 @@ public final class OverwriteTransform {
         boolean isStatic() {
             return (access & Opcodes.ACC_STATIC) != 0;
         }
+
+        /**
+         * 目标方法有没有方法体可转存。
+         *
+         * <p>抽象与 native 方法在字节码里本来就没有方法体（{@code Code} 属性缺席）。把它们「转存」成
+         * {@code <name>$unimute$original} 会写出一条只有 {@code visitCode}/{@code visitEnd}、没有任何返回的
+         * 合成方法——那是坏字节码，校验器报 {@code Execution can fall off the end of the code}，
+         * 而这条错在运行期表现为 {@code VerifyError}，首帧还落在我们合成的名字上。
+         * 上游对抽象方法的 {@code @Overwrite} 就是把抽象声明换成实现，没有原体可存。
+         */
+        boolean hasBody() {
+            return (access & (Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE)) == 0;
+        }
     }
 
     /** Mixin 类里跟 {@code @Overwrite} 有关的事实：类名与处理器（同名同描述符）。 */
     private record MixinFacts(String className, Optional<HandlerFacts> handler) {
 
+        /**
+         * 读 Mixin 侧的处理器。
+         *
+         * <p>处理器是<b>Mixin 自己声明的方法</b>，所以按 {@code plan.handler()} 找，不按目标方法名找：
+         * 目标名可能是覆写关系落到实现类之后的名字（{@code method_4707} → {@code a}），拿它去 Mixin 里
+         * 找必然找不到，报出来却是「Mixin 没有这个处理器」——那句理由会把读者引到模组身上。
+         */
         static MixinFacts of(byte[] bytes, InjectionPlan plan) {
+            String handlerMember = plan.handler();
+            int paren = handlerMember.indexOf('(');
+            String handlerName = handlerMember.substring(0, paren);
+            String handlerDescriptor = handlerMember.substring(paren);
             String[] className = {null};
             Map<String, HandlerFacts> handlers = new LinkedHashMap<>();
             new ClassReader(bytes).accept(new ClassVisitor(Opcodes.ASM9) {
@@ -246,7 +290,7 @@ public final class OverwriteTransform {
                 @Override
                 public MethodVisitor visitMethod(
                         int access, String name, String descriptor, String signature, String[] exceptions) {
-                    if (!name.equals(plan.targetMethod()) || !descriptor.equals(plan.targetDescriptor())) {
+                    if (!name.equals(handlerName) || !descriptor.equals(handlerDescriptor)) {
                         return null;
                     }
                     MethodRecipe body = new MethodRecipe();
@@ -257,7 +301,7 @@ public final class OverwriteTransform {
             if (className[0] == null) {
                 throw new IllegalArgumentException("class 头读不出来");
             }
-            return new MixinFacts(className[0], Optional.ofNullable(handlers.get(plan.targetDescriptor())));
+            return new MixinFacts(className[0], Optional.ofNullable(handlers.get(handlerDescriptor)));
         }
     }
 
@@ -308,6 +352,10 @@ public final class OverwriteTransform {
 
         @Override
         public void visitEnd() {
+            if (!target.hasBody()) {
+                super.visitEnd();
+                return;
+            }
             int backupAccess = (target.access() & ~(Opcodes.ACC_PUBLIC | Opcodes.ACC_PROTECTED
                     | Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE))
                     | Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC;

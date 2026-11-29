@@ -63,17 +63,20 @@ public enum TransformRejectionCode {
     /** {@code @Slice} 的区间下界落在上界之后（区间大小为负）。 */
     SLICE_REVERSED,
 
-    /** {@code ordinal} 超出实际命中数。 */
-    ORDINAL_OUT_OF_RANGE,
+    /**
+     * 改写后的字节码没过 ASM 的分析式校验器：栈形状、局部变量槽或帧与改写后的指令不符。
+     *
+     * <p>这是<b>能力缺口</b>而不是模组的问题：模组的注解读懂了、注入点也找到了，是我们写出的字节码不对。
+     * 这类错误若交给 JVM，报的是 {@code VerifyError}，而首帧指向模组的处理器或我们合成的成员，看日志的人
+     * 分不清是谁的错；带码拒绝之后玩家知道自己少了一个功能、也知道是谁的债。
+     */
+    INJECT_OUTPUT_BYTECODE_INVALID,
 
     /** 处理器的形参捕获与目标方法形参对不上：Mixin 要求捕获时形参逐位相等。 */
     INJECT_HANDLER_PARAMETERS_MISMATCH,
 
     /** 形参捕获的槽在注入点之前被别的指令覆盖过：那一刻槽里已经不是形参了，读出来是错值。 */
     INJECT_CAPTURE_SLOT_REWRITTEN,
-
-    /** 形参捕获落在 INVOKE 等非入口注入点上，且该槽在此之前被覆盖过（历史码，保留给旧记录引用）。 */
-    INJECT_CAPTURE_AT_NON_ENTRY_UNSUPPORTED,
 
     /** 处理器表里没有这个 Mixin 类，或它的字节码读不了。 */
     HANDLER_OWNER_UNAVAILABLE,
@@ -100,9 +103,6 @@ public enum TransformRejectionCode {
     /** 重算栈帧时需要公共父类，但这批类型里有解析不到的（不在本 JVM 的类路径上）：宁可拒绝也不编一个父类。 */
     FRAME_HIERARCHY_UNRESOLVED,
 
-    /** {@code @At.shift} 把注入点移出了方法体：匹配到了，但移动后的位置没有指令。 */
-    AT_SHIFT_OUT_OF_RANGE,
-
     /** {@code cancellable} 用在了有返回值的方法上：短路要返回 {@code CallbackInfoReturnable} 的默认值，本变换器还没做。 */
     CANCELLABLE_RETURN_VALUE_UNSUPPORTED,
 
@@ -112,11 +112,44 @@ public enum TransformRejectionCode {
     /** 实例处理器落在静态目标方法上：槽 0 不是 {@code this}，没有接收者可以压进栈。 */
     INSTANCE_HANDLER_IN_STATIC_TARGET,
 
+    /** {@code @ModifyConstant} 的处理器形状与常量不匹配（形参/返回类型不是那个常量类型）。 */
+    CONSTANT_HANDLER_SHAPE_UNSUPPORTED,
+
+    /** {@code @ModifyConstant} 处理器多出的形参不是目标方法形参的前缀。 */
+    CONSTANT_HANDLER_CAPTURE_MISMATCH,
+
+    /**
+     * {@code @ModifyConstant} 打的是 {@code INSTANCEOF} 指令，而处理器返回类型不是 {@code boolean}。
+     *
+     * <p>上游 {@code RedirectInjector.injectAtInstanceOf} 支持 {@code Z} 与 {@code Ljava/lang/Class;}
+     * 两种；后者要额外发一个 null 检查与 {@code isAssignableFrom}，本层不实现，带码拒绝而不是退回成
+     * 静态布尔形态——那会改变 {@code instanceof} 的语义。
+     */
+    CONSTANT_INSTANCEOF_HANDLER_UNSUPPORTED,
+
+    /** {@code @ModifyConstant} 的判别式与命中到的指令形态不符（例如 classValue 命中了 CHECKCAST）。 */
+    CONSTANT_POINT_UNSUPPORTED,
+
     /** {@code @Redirect} 指向构造器（{@code <init>}/{@code <clinit>}）：改写需要工厂式语义，本变换器不实现。 */
     REDIRECT_INIT_UNSUPPORTED,
 
     /** 处理器描述符与被替换的调用不等价，替换后会改变栈上形状。 */
     REDIRECT_HANDLER_DESCRIPTOR_MISMATCH,
+
+    /** 注解写了 {@code require = N}，但目标方法里只匹配到更少的注入点：上游语义是硬失败，不降级。 */
+    REDIRECT_REQUIRE_UNMET,
+
+    /** 注解写了 {@code expect = N}（作者对「这里应该有几处」的断言），实测匹配数与之不符。 */
+    REDIRECT_EXPECT_MISMATCH,
+
+    /**
+     * {@code @Redirect} 处理器多出的形参与目标方法形参对不上：上游约定是「多出的形参按顺序逐个接收目标方法的
+     * 形参」，所以数量超出、类型不符、需要类型转换（{@code @Coerce}）都属于这一类。
+     *
+     * <p>与 {@link #REDIRECT_HANDLER_DESCRIPTOR_MISMATCH} 分开的理由是「下一步该改谁」不同：描述符不符说的是
+     * 被替换调用那几位，捕获位不符说的是目标方法的形参全表，拒绝理由必须写清是第几位、期望什么、实际什么。
+     */
+    REDIRECT_HANDLER_CAPTURE_MISMATCH,
 
     /** {@code @ModifyArg}/{@code @ModifyVariable} 已定位到的注入点里，有指令在写入时对不上（序号越界或种类不符）。 */
     ARG_POINT_UNMATCHED,
@@ -126,6 +159,9 @@ public enum TransformRejectionCode {
 
     /** 实参族处理器的形状与被改写的那一格类型不符（要求 {@code (T)T}）。 */
     ARG_HANDLER_DESCRIPTOR_MISMATCH,
+
+    /** 合入前查继承链时，类表里读不到某个祖先（缺条目或字节码坏了）：查不下去就拒绝，不当作「没有」。 */
+    MERGE_CLASS_TABLE_UNREADABLE,
 
     /** {@code @Overwrite} 的处理器与目标方法的描述符或 static 性不一致。 */
     OVERWRITE_HANDLER_SIGNATURE_MISMATCH,
@@ -138,9 +174,6 @@ public enum TransformRejectionCode {
 
     /** Mixin 类字节码读不了，合入无从谈起。 */
     MERGE_MIXIN_UNREADABLE,
-
-    /** 要合入的成员与宿主已有成员同名同描述符，且没有 {@code @Unique} 允许改名。 */
-    MERGE_MEMBER_CONFLICT,
 
     /** {@code @Shadow} 声明的成员在宿主里不存在：合入后这条引用会指向不存在的成员。 */
     MERGE_SHADOW_MEMBER_ABSENT,

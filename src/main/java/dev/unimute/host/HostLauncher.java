@@ -1,5 +1,6 @@
 package dev.unimute.host;
 
+import dev.unimute.failure.HostCodes;
 import dev.unimute.failure.FailureKind;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.failure.LoadReport;
@@ -467,7 +468,7 @@ public final class HostLauncher {
         } catch (GameCrashReport.Unavailable broken) {
             HostFailure refusal = HostFailure.refuseLoaderGap(
                     "game-crash-page",
-                    HostFailure.CRASH_PAGE_UNAVAILABLE,
+                    HostCodes.CRASH_PAGE_UNAVAILABLE,
                     "CLS-002",
                     GAME_MAIN_THREW,
                     "游戏窗口已存在，但没能把异常导到原版崩溃页：" + broken.getMessage());

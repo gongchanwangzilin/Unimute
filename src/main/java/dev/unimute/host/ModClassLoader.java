@@ -200,10 +200,13 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
         boolean memberShaped = broken instanceof NoSuchMethodError
                 || broken instanceof NoSuchFieldError
                 || broken instanceof AbstractMethodError;
-        if (!memberShaped || broken.getMessage() == null) {
+        if (!memberShaped) {
             return "";
         }
-        String text = broken.getMessage().trim();
+        String text = java.util.Optional.ofNullable(broken.getMessage()).orElse("").trim();
+        if (text.isEmpty()) {
+            return "";
+        }
         int arguments = text.indexOf('(');
         if (arguments >= 0) {
             text = text.substring(0, arguments);

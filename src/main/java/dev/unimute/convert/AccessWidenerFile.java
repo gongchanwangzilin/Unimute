@@ -26,7 +26,7 @@ public final class AccessWidenerFile {
     public sealed interface Outcome {
 
         /** 解析成功：逐条生效声明 + 本加载器不认识的修饰符行（原样，带行号）。 */
-        record Parsed(List<UmIr.AccessWidenerDeclaration> declarations, List<String> unsupportedLines)
+        record Parsed(List<UmIr.AccessWidenerDeclaration> declarations, List<String> unsupportedLines, String namespace)
                 implements Outcome {
             public Parsed {
                 declarations = List.copyOf(declarations);
@@ -52,6 +52,7 @@ public final class AccessWidenerFile {
         String normalized = text.startsWith("﻿") ? text.substring(1) : text;
         String[] lines = normalized.split("\r?\n", -1);
         boolean headerSeen = false;
+        String namespace = "";
         for (int index = 0; index < lines.length; index++) {
             String raw = lines[index];
             String line = raw.contains("#") ? raw.substring(0, raw.indexOf('#')) : raw;
@@ -65,6 +66,7 @@ public final class AccessWidenerFile {
                             entry + " 第 " + (index + 1) + " 行不是 accesswidener 头部: " + trimmed, index + 1);
                 }
                 headerSeen = true;
+                namespace = namespaceOf(trimmed);
                 continue;
             }
             Outcome parsed = parseLine(entry, trimmed, index + 1, declarations, unsupported);
@@ -75,7 +77,7 @@ public final class AccessWidenerFile {
         if (!headerSeen) {
             return new Outcome.Refused(entry + " 没有 accesswidener 头部行，文件为空或只有注释", 1);
         }
-        return new Outcome.Parsed(declarations, unsupported);
+        return new Outcome.Parsed(declarations, unsupported, namespace);
     }
 
     /** 解析一行；返回非空表示这一行不可用（要拒绝）。 */
@@ -123,6 +125,18 @@ public final class AccessWidenerFile {
      * 头部判定：真实制品里写的是 {@code accessWidener	v1	intermediary}——大写的 W、制表符分隔、
      * 带 UTF-8 BOM 都出现过，所以按「切词后首词忽略大小写」判，不按字面前缀。
      */
+    /**
+     * 头部行里的命名空间（{@code accesswidener v1 intermediary} 的第三段）。
+     *
+     * <p>为什么必须读它：宿主索引按 intermediary 建，一份写成 {@code named} 的 AW 里的目标名在我们的索引里
+     * 根本不存在——不看命名空间会把它当成「已经承载」，实际一条都应用不上。
+     */
+    private static String namespaceOf(String line) {
+        String normalized = line.startsWith("﻿") ? line.substring(1) : line;
+        List<String> parts = tokens(normalized);
+        return parts.size() >= 3 ? parts.get(2).toLowerCase(java.util.Locale.ROOT) : "";
+    }
+
     private static boolean isHeader(String line) {
         String normalized = line.startsWith("﻿") ? line.substring(1) : line;
         List<String> parts = tokens(normalized);

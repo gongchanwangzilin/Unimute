@@ -1,0 +1,130 @@
+package dev.unimute.failure;
+
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * 一条拒绝的<b>归因</b>：这码的责任在谁身上。与「是不是能力缺口」是两件事。
+ *
+ * <p>为什么要两张表：{@link CapabilityGapCodes} 回答「这是不是我们没做到」，供审计与启动摘要用；
+ * 而报表分桶要回答的是「这一条算谁的债」。此前分桶直接读 {@code isCapabilityGap}，于是
+ * 同一份拒绝链上同一个码能得出两个答案——{@code JarInjectionTargetRegistry} 产 {@code MALFORMED} 时走
+ * {@link Refusals#capabilityGap}（写死「我方缺陷」），而分桶又按「缺口码」把它记成缺口。
+ * <b>一个码两个答案比答错更糟</b>：报表与日志互相指认对方在撒谎。
+ *
+ * <p>三档：{@link Debt#OUR_DEBT}（我们没做到）、{@link Debt#MOD_DEFECT}（模组自己写坏了）、
+ * {@link Debt#MOD_CONFLICT}（两个模组撞车）。
+ *
+ * <p>未登记的码不返回默认值，直接抛：默认值会把新码静默归错桶，而那正是这张表存在的理由。
+ * 判定「能不能判归模组」需要正面证据（视野完整），见 {@link #of(String, boolean)}。
+ */
+public final class AttributionTable {
+
+    /** 归因值。名字刻意不叫 {@code Attribution}：那已经是失败分类器的证据类型。 */
+    public enum Debt {
+        /** 我们的债：我们没实现/没看清，记加载器缺陷，绝不进通过率分子。 */
+        OUR_DEBT,
+        /** 模组自己的事：文本不成形、声明了不兼容的版本、同一制品重复注册。 */
+        MOD_DEFECT,
+        /** 两个模组撞车：注册项重名、模组 id 重名（不同制品）。 */
+        MOD_CONFLICT
+    }
+
+    /**
+     * 覆盖相关的那一档：只有这两条。
+     *
+     * <p>它们的归因**取决于我们有没有正面证据说明视野完整**：覆盖完整时「这个成员不存在」是可复查的
+     * 否定（记模组），覆盖不全时那只是「我们没看清」（记我们）。把它们写成常量，就等于把
+     * 「判不了」悄悄折成「模组坏了」——那是本仓库最贵的一类误判。
+     */
+    private static final Set<String> COVERAGE_DEPENDENT = Set.of(
+            CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code(),
+            CapabilityGapCodes.Code.MIXIN_TARGET_CLASS_UNRESOLVED.code());
+
+    private static final Map<String, Debt> TABLE;
+
+    static {
+        Map<String, Debt> table = new LinkedHashMap<>();
+        // 全部能力缺口码默认是我们这一栏的债；下面三条例外（模组的事）单独覆盖。
+        for (String code : CapabilityGapCodes.all()) {
+            table.put(code, Debt.OUR_DEBT);
+        }
+        for (String code : CapabilityGapCodes.notCapabilityGaps()) {
+            table.put(code, Debt.MOD_DEFECT);
+        }
+        // 模组侧：文本不成形、元数据缺失/歧义、同一制品重复注册。
+        table.put(CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_MALFORMED.code(), Debt.MOD_DEFECT);
+        table.put(Refusals.MOD_METADATA_MISSING, Debt.MOD_DEFECT);
+        table.put(Refusals.MOD_METADATA_AMBIGUOUS, Debt.MOD_DEFECT);
+        table.put(Refusals.MOD_ARCHIVE_UNREADABLE, Debt.MOD_DEFECT);
+        table.put(Refusals.DEPENDENCY_CYCLE, Debt.MOD_DEFECT);
+        // @At(id=X) 指向不存在的 slice：模组写了一个不存在的名字，与我们的视野无关。
+        table.put(Refusals.AT_SLICE_ID_UNKNOWN, Debt.MOD_DEFECT);
+        table.put(Refusals.REGISTRY_IDENTIFIER_REDECLARED, Debt.MOD_DEFECT);
+        // 冲突侧：撞车只在「来源不同」时成立，所以与同制品重定义分属两栏。
+        table.put(Refusals.MOD_ID_DUPLICATE, Debt.MOD_CONFLICT);
+        table.put(Refusals.REGISTRY_IDENTIFIER_DUPLICATE, Debt.MOD_CONFLICT);
+        table.put(Refusals.PROVIDES_IMPERSONATES, Debt.MOD_CONFLICT);
+        // 我们自己记的东西出错：trace 自检未通过、注入台账记重。两者都是加载器缺陷。
+        table.put(Refusals.TRACE_INVALID, Debt.OUR_DEBT);
+        // 「有声明我们没承载」是我们没接住合法声明，不是模组写错。
+        table.put(Refusals.UNMAPPED_DECLARATIONS, Debt.OUR_DEBT);
+        table.put(Refusals.REGISTRY_DUPLICATE_ENTRY, Debt.OUR_DEBT);
+        // 通配送进单值入口：已有入口却走错，是我方接线错，归加载器缺陷（与「还没做多值入口」不是同一件事）。
+        table.put(Refusals.MIXIN_WILDCARD_NOT_EXPANDED, Debt.OUR_DEBT);
+        // 入口点声明了却没跑到：可能是我们的调度，也可能是制品自身链接失败，先记我方债，具体原因由更细的明细说。
+        table.put(Refusals.ENTRYPOINT_NOT_REACHED, Debt.OUR_DEBT);
+        TABLE = Collections.unmodifiableMap(table);
+    }
+
+    private AttributionTable() {}
+
+    /** 表里现有的全部码（供自检核对「与码表键集合一致」）。 */
+    public static Set<String> keys() {
+        return Collections.unmodifiableSet(new LinkedHashSet<>(TABLE.keySet()));
+    }
+
+    /**
+     * 不看覆盖证据的归因。
+     *
+     * <p>覆盖相关的那两条在这里按 {@link Debt#OUR_DEBT} 回答——「判不了」必须落到我们这边，
+     * 需要判模组的地方要用 {@link #of(String, boolean)} 并把正面证据带进来。
+     *
+     * @throws IllegalArgumentException 码不在表里（不返回默认值）
+     */
+    public static Debt of(String code) {
+        return of(code, false);
+    }
+
+    /**
+     * 看覆盖证据的归因。
+     *
+     * @param coverageComplete 我们是否有正面证据说明视野完整（索引覆盖了这个命名空间）
+     */
+    public static Debt of(String code, boolean coverageComplete) {
+        Debt debt = TABLE.get(code);
+        if (debt == null) {
+            throw new IllegalArgumentException(
+                    "码 " + code + " 没有登记归因：新码必须同时进 AttributionTable，否则它会被静默归进错误的桶");
+        }
+        if (COVERAGE_DEPENDENT.contains(code)) {
+            return coverageComplete ? Debt.MOD_DEFECT : Debt.OUR_DEBT;
+        }
+        return debt;
+    }
+
+    /** 只给「码可能来自合并前的旧记录」这类读取侧用：判不出来不猜。 */
+    public static Optional<Debt> tryOf(String code) {
+        Debt debt = TABLE.get(code);
+        return debt == null ? Optional.empty() : Optional.of(debt);
+    }
+
+    /** 该码的归因是否依赖覆盖证据（两个方向的用例都只在有它时才有意义）。 */
+    public static boolean dependsOnCoverage(String code) {
+        return COVERAGE_DEPENDENT.contains(code);
+    }
+}

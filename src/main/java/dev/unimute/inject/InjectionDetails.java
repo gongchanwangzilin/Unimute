@@ -29,6 +29,32 @@ public final class InjectionDetails {
 
     private InjectionDetails() {}
 
+    /**
+     * 把一次注入的全部台账逐条转成报表明细；台账为空时按 {@code declaredMixinClasses} 分两种结局。
+     *
+     * <p>「这件制品一条 mixin 都没声明」时台账必然为空，那是**不适用**（正面事实）；
+     * 「声明了 mixin 却一条记录都没有」才是**没算出来**（我们的视野问题）。两者混成一个
+     * {@code UNKNOWN}，读报表的人就会去查一个并不存在的缺口。
+     */
+    public static List<LoadReport.Detail> of(InjectionEngine.Outcome outcome, int declaredMixinClasses) {
+        Objects.requireNonNull(outcome, "outcome");
+        if (declaredMixinClasses < 0) {
+            throw new IllegalArgumentException("declaredMixinClasses 不得为负: " + declaredMixinClasses);
+        }
+        if (outcome.ledger().isEmpty() && declaredMixinClasses == 0) {
+            return List.of(new LoadReport.Detail(
+                    LoadReport.Kind.INJECTION,
+                    NOT_APPLICABLE_SUBJECT,
+                    LoadReport.StepStatus.NOT_APPLICABLE,
+                    null,
+                    "本制品没有声明任何 mixin 配置，注入这一维对它不适用（不是「我们没观察到」，是「没有可观察的」）"));
+        }
+        return of(outcome);
+    }
+
+    /** 台账为空且制品没有任何 mixin 声明时那一行的 subject。 */
+    static final String NOT_APPLICABLE_SUBJECT = "（本制品未声明 mixin）";
+
     /** 把一次注入的全部台账逐条转成报表明细；台账为空时返回一条 {@code UNKNOWN}。 */
     public static List<LoadReport.Detail> of(InjectionEngine.Outcome outcome) {
         Objects.requireNonNull(outcome, "outcome");
@@ -58,6 +84,12 @@ public final class InjectionDetails {
             case SKIPPED -> LoadReport.StepStatus.SKIPPED;
         };
         String code = entry.code().isEmpty() ? null : entry.code();
+        if (status == LoadReport.StepStatus.SKIPPED && entry.detail().isBlank()) {
+            throw new IllegalStateException("台账里的跳过没有写理由：" + entry.targetClass() + "#"
+                    + entry.targetMember() + " 由 " + entry.mixinClass() + " 声明；"
+                    + "启动摘要会把它印成「有意跳过：由 … 声明」而没有一句为什么——"
+                    + "玩家看到的是少了一处功能却不知道原因，那就是静默少做");
+        }
         if (status.negative() && code == null) {
             throw new IllegalStateException("台账里的拒绝没有码：" + entry.targetClass() + "#" + entry.targetMember()
                     + " 由 " + entry.mixinClass() + " 声明；没码的拒绝在报表里会落进「其它」");

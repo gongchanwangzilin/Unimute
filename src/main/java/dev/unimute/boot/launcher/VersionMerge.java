@@ -245,7 +245,7 @@ public final class VersionMerge {
         values.put("user_properties", "{}");
         values.put("user_type", "legacy");
         values.put("launcher_name", "unimute-boot");
-        values.put("launcher_version", "0.1.0");
+        values.put("launcher_version", dev.unimute.boot.CommandPlanner.LAUNCHER_VERSION);
         values.put("launcher_profiles_name", "unimute");
         values.put("resolution_width", "854");
         values.put("resolution_height", "480");
@@ -266,8 +266,11 @@ public final class VersionMerge {
     /**
      * 干跑 quickplay 那条路径用的参数拼装：只往 game 参数尾部追加，不启动任何进程。
      *
-     * <p>{@code --quickplay-singleplayer} 走的是「主菜单 → 单人 → 进档」那条真实代码路径，
-     * 只是把点击换成命令行。别名 json 里已经带了任何 {@code --quickplay*} 就拒绝——
+     * <p>{@code --quickPlaySingleplayer} 走的是「主菜单 → 单人 → 进档」那条真实代码路径，
+     * 只是把点击换成命令行。拼写是<b>驼峰</b>：1.20.1 的 {@code Main} 里选项名就叫
+     * {@code quickPlaySingleplayer}，写成连字符形式不会报错，只在日志里留一行
+     * {@code Completely ignored arguments} 然后照常进主菜单——那正是"看起来启动了却没进世界"。
+     * 别名 json 里已经带了任何 {@code --quickplay*} 就拒绝——
      * 启动器的合并对参数不去重，两份会同时出现在命令行里，游戏读到哪一条取决于顺序。
      */
     public static List<String> withQuickplaySingleplayer(List<String> gameArguments, String levelName) {
@@ -276,14 +279,14 @@ public final class VersionMerge {
                     "quickplay 的存档名不能为空");
         }
         for (String argument : gameArguments) {
-            if (argument.startsWith("--quickplay")) {
+            if (argument.toLowerCase().startsWith("--quickplay")) {
                 throw dev.unimute.boot.BootRefusal.refuse(
                         dev.unimute.boot.BootCode.LAUNCHER_ALIAS_INCOMPLETE,
                         "别名 json 已经带了 " + argument + "；再追加一条会重复，启动器的合并不去重");
             }
         }
         List<String> merged = new ArrayList<>(gameArguments);
-        merged.add("--quickplay-singleplayer");
+        merged.add("--quickPlaySingleplayer");
         merged.add(levelName);
         return merged;
     }

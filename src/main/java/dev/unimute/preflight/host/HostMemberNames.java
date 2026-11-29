@@ -88,6 +88,21 @@ public final class HostMemberNames {
             return new Resolution.Mapped(ownName, owner);
         }
 
+        // 只有「能被覆盖的成员」才谈得上沿链取名：本成员自己是 private/static 时它不是任何人的覆盖，
+        // 给它安上接口/父类的名字会把两个不同的成员合成一个（静默的错误改名，比不改名贵得多）。
+        Optional<HostClassIndex.ClassFacts> ownerFacts = index.facts(owner);
+        Boolean ownerStatic = null;
+        if (ownerFacts.isPresent() && declares(ownerFacts.get(), name, descriptor, kind)) {
+            Integer ownerAccess = access(ownerFacts.get(), name, descriptor, kind);
+            if (ownerAccess == null || (ownerAccess & Opcodes.ACC_PRIVATE) != 0) {
+                // private 成员不可能被别处引用：它没有覆盖关系，给它安上别人的名字会把两个成员合成一个。
+                return new Resolution.Unmapped();
+            }
+            ownerStatic = (ownerAccess & Opcodes.ACC_STATIC) != 0;
+        } else if (ownerFacts.isEmpty()) {
+            return new Resolution.Unmapped();
+        }
+
         Set<String> seen = new LinkedHashSet<>();
         seen.add(owner);
         Set<String> frontier = new LinkedHashSet<>();
@@ -102,22 +117,21 @@ public final class HostMemberNames {
                 }
             }
             Map<String, String> nameToDeclarer = new LinkedHashMap<>();
+            // lambda 里要引用，先定住（ownerStatic 在上面按 owner 的访问位赋值过）。
+            final Boolean sameFamily = ownerStatic;
             for (String type : nextLevel) {
-                Optional<HostClassIndex.ClassFacts> facts = index.facts(type);
-                if (facts.isEmpty()) {
-                    // 这一层看不清它的声明与访问位，就不在这一层下结论：往上继续找，别拿看不见的层猜。
-                    continue;
-                }
-                if (!declares(facts.get(), name, descriptor, kind)) {
-                    continue;
-                }
-                if (!inheritable(facts.get(), name, descriptor, kind)) {
-                    continue;
-                }
-                String mappedHere = mapped(type, name, descriptor, kind);
-                if (!mappedHere.equals(name)) {
-                    nameToDeclarer.putIfAbsent(mappedHere, type);
-                }
+                // 这一层看不清它的声明与访问位，就不在这一层下结论：往上继续找，别拿看不见的层猜。
+                // 写成 filter 链而不是「守卫 + continue」：后者的几个出口在静态检查里与静默跳过长得一样，
+                // 读的人分不清「这层没声明」「这层我们没看到」「这层是 private / 不是同一成员族」。
+                index.facts(type)
+                        .filter(declared -> declares(declared, name, descriptor, kind))
+                        .filter(declared -> inheritableThrough(declared, name, descriptor, kind, sameFamily))
+                        .ifPresent(declared -> {
+                            String mappedHere = mapped(type, name, descriptor, kind);
+                            if (!mappedHere.equals(name)) {
+                                nameToDeclarer.putIfAbsent(mappedHere, type);
+                            }
+                        });
             }
             if (nameToDeclarer.size() == 1) {
                 Map.Entry<String, String> only = nameToDeclarer.entrySet().iterator().next();
@@ -138,9 +152,31 @@ public final class HostMemberNames {
     }
 
     private String mapped(String owner, String name, String descriptor, HostNameMappings.MemberKind kind) {
+        // 索引里的类名是点分写法，映射表的键是内部写法（a/b/C）：这里换一次，调用方两边随便给。
+        // 描述符本来就是内部写法（Lfoo/bar;），不做任何替换。
+        String internalOwner = owner.replace('.', '/');
         return kind == HostNameMappings.MemberKind.METHOD
-                ? naming.methodName(owner, name, descriptor)
-                : naming.fieldName(owner, name, descriptor);
+                ? naming.methodName(internalOwner, name, descriptor)
+                : naming.fieldName(internalOwner, name, descriptor);
+    }
+
+    /**
+     * 这一层的声明能否把名字摊到子类成员头上：非 private、且与调用点同属一个成员族（静态/实例不串）。
+     *
+     * <p>访问位读不到按「不能」处理——宁可这条链暂时取不到名字，也不要把一个私有声明的名字摊到子类成员上；
+     * 「static 与实例不是同一个成员族」同理，串过去就是把两个成员合成一个。
+     */
+    private static boolean inheritableThrough(
+            HostClassIndex.ClassFacts facts,
+            String name,
+            String descriptor,
+            HostNameMappings.MemberKind kind,
+            Boolean ownerStatic) {
+        return Optional.ofNullable(access(facts, name, descriptor, kind))
+                .filter(superAccess -> (superAccess & Opcodes.ACC_PRIVATE) == 0)
+                .filter(superAccess -> ownerStatic == null
+                        || ((superAccess & Opcodes.ACC_STATIC) != 0) == ownerStatic)
+                .isPresent();
     }
 
     private static boolean declares(
@@ -156,15 +192,10 @@ public final class HostMemberNames {
      * <p>访问位读不到时按「不能继承」处理：宁可这条链暂时取不到名字，也不要把一个私有声明的名字
      * 摊到子类成员头上——那会把一个可诊断的「没改名」变成一次静默的错误改名。
      */
-    private static boolean inheritable(
+    private static Integer access(
             HostClassIndex.ClassFacts facts, String name, String descriptor, HostNameMappings.MemberKind kind) {
-        boolean method = kind == HostNameMappings.MemberKind.METHOD;
-        Integer access = method
+        return kind == HostNameMappings.MemberKind.METHOD
                 ? facts.methodAccess().get(name + descriptor)
                 : facts.fieldAccess().get(name + ":" + descriptor);
-        if (access == null) {
-            return false;
-        }
-        return (access & (Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC)) == 0;
     }
 }

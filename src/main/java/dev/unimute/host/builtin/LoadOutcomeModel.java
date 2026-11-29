@@ -35,21 +35,94 @@ public record LoadOutcomeModel(String headline, List<Row> rows, int gaps, int re
     /** 续行缩进：折行后的第二行起，让人看得出它属于上一行。 */
     private static final String CONTINUATION_INDENT = "    ";
 
-    /** 一件制品一行；{@code missing} 为空串表示这一件没有放弃任何东西。 */
-    public record Row(String artifact, String loader, String status, String missing) {
+    /** 身份三样里没有携带的那几项：模组屏照实写「报告未携带」，并打一行 {@code UI_MODS_FIELD_UNKNOWN}。 */
+    public static final String FIELD_MOD_ID = "modId";
+    public static final String FIELD_MOD_VERSION = "modVersion";
+    public static final String FIELD_AUTHORS = "authors";
+
+    /**
+     * 一件制品一行：{@code losses} 为空表示这一件没有放弃任何东西，{@code identity} 是报告携带的身份三样。
+     *
+     * <p>缺口存的是**逐条**（一件制品一条），不是拼好的一行：模组屏的详情要把每条单独画一行，
+     * 而拼起来的那个串连「有几条」都得再数一遍。{@link #missing()} 只是给清单行用的拼接视图。
+     */
+    public record Row(
+            String artifact, String loader, String status, List<String> losses, LoadReport.Identity identity) {
 
         public Row {
             requireText(artifact, "row.artifact");
             requireText(loader, "row.loader");
             requireText(status, "row.status");
-            Objects.requireNonNull(missing, "row.missing");
+            losses = List.copyOf(Objects.requireNonNull(losses, "row.losses"));
+            Objects.requireNonNull(identity, "row.identity");
+        }
+
+        /** 这一件放弃了什么，拼成一行给清单屏用；没有放弃任何东西时是空串。 */
+        public String missing() {
+            return String.join("；", losses);
         }
 
         /** 清单屏上的一行：{@code 模组 [加载器] 状态 ← 码：人话}。 */
         public String line() {
             String prefix = artifact + " [" + loader + "] " + status;
-            return missing.isEmpty() ? prefix : prefix + " ← " + missing;
+            return losses.isEmpty() ? prefix : prefix + " ← " + missing();
         }
+
+        /**
+         * 报告没携带的身份字段（{@link #FIELD_MOD_ID} 等）。空列表表示三样都来自报告。
+         *
+         * <p>「没声明」与「我们读不懂」在数据里是两件事（{@link LoadReport.Identity} 的 javadoc），
+         * 但对屏幕是同一个结局：这一格没有值可显示，所以照实写「报告未携带」，不拿制品文件名冒充。
+         */
+        public List<String> unknownIdentityFields() {
+            List<String> unknown = new ArrayList<>(3);
+            if (missingText(identity.modId())) {
+                unknown.add(FIELD_MOD_ID);
+            }
+            if (missingText(identity.modVersion())) {
+                unknown.add(FIELD_MOD_VERSION);
+            }
+            if (identity.authors().isEmpty()) {
+                unknown.add(FIELD_AUTHORS);
+            }
+            return List.copyOf(unknown);
+        }
+
+        /**
+         * 模组屏右侧的详情：制品名、加载器、状态、身份三样、缺口逐条。
+         *
+         * <p>顺序固定，缺口之前先写条数——「缺口:」后面空着会让人以为没有缺口。
+         */
+        public List<String> detailLines() {
+            List<String> lines = new ArrayList<>();
+            lines.add("制品: " + artifact);
+            lines.add("加载器: " + loader);
+            lines.add("状态: " + status);
+            lines.add("模组 id: " + orUnknown(identity.modId()));
+            lines.add("模组版本: " + orUnknown(identity.modVersion()));
+            lines.add("作者: " + (identity.authors().isEmpty() ? UNCARRIED : String.join(", ", identity.authors())));
+            if (losses.isEmpty()) {
+                lines.add("缺口: 没有缺口，这一件全部生效");
+                return List.copyOf(lines);
+            }
+            lines.add("缺口: " + losses.size() + " 条");
+            for (String loss : losses) {
+                lines.add("  · " + loss);
+            }
+            return List.copyOf(lines);
+        }
+
+        private String orUnknown(String value) {
+            return missingText(value) ? UNCARRIED : value;
+        }
+    }
+
+    /** 身份字段没有值时的显示文本：一个明确的词，不是空白。 */
+    public static final String UNCARRIED = "报告未携带";
+
+    /** 身份字段算不算「没有携带」：空串或 {@link LoadReport.Identity#UNKNOWN} 都算。 */
+    private static boolean missingText(String value) {
+        return value == null || value.isBlank() || LoadReport.Identity.UNKNOWN.equals(value);
     }
 
     public LoadOutcomeModel {
@@ -92,7 +165,7 @@ public record LoadOutcomeModel(String headline, List<Row> rows, int gaps, int re
             }
             rows.add(new Row(
                     artifact.name(), artifact.loader().name(), statusLabel(artifact.verdict()),
-                    String.join("；", missing)));
+                    missing, artifact.identity()));
         }
         int refused = loaded.verdictCounts().getOrDefault(LoadReport.Verdict.REFUSED, 0);
         int unknown = loaded.verdictCounts().getOrDefault(LoadReport.Verdict.UNKNOWN, 0);

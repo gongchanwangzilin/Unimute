@@ -1,12 +1,12 @@
 package dev.unimute.inject.arg;
 
+import dev.unimute.inject.injectAt.FrameHierarchy;
 import dev.unimute.inject.injectAt.HandlerMethod;
 import dev.unimute.inject.injectAt.StackSpill;
 import dev.unimute.inject.injectAt.TransformRejection;
 import dev.unimute.inject.injectAt.TransformRejectionCode;
 import dev.unimute.inject.injectAt.TransformResult;
 import dev.unimute.inject.injectAt.TransformSite;
-import dev.unimute.inject.AtKind;
 import dev.unimute.inject.InjectionKind;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -53,6 +53,20 @@ public final class ArgTransform {
      */
     public static TransformResult apply(
             byte[] hostBytes, ArgPlan plan, List<ArgPoint> points, HandlerMethod handler) {
+        return apply(hostBytes, plan, points, handler, Map.of());
+    }
+
+    /**
+     * 带宿主类表的写法：插入一条调用会让原栈帧表失效，重算帧需要类型层级。
+     *
+     * <p>此前这里用 {@code COMPUTE_MAXS}：它只算 maxStack/maxLocals，**不重算 StackMapTable**，
+     * 于是插进去的指令让原帧与实际栈形对不上，校验器直接判坏字节码——上报的
+     * {@code INJECT_OUTPUT_BYTECODE_INVALID} 就是这个，而真因是我们自己的 writer 选错了模式。
+     * 现在与 {@code InjectTransform} 同源：{@link FrameHierarchy} 出 writer，读的时候展开帧。
+     */
+    public static TransformResult apply(
+            byte[] hostBytes, ArgPlan plan, List<ArgPoint> points, HandlerMethod handler,
+            Map<String, byte[]> classTable) {
         Objects.requireNonNull(hostBytes, "hostBytes");
         Objects.requireNonNull(plan, "plan");
         Objects.requireNonNull(points, "points");
@@ -102,15 +116,38 @@ public final class ArgTransform {
         if (!rejections.isEmpty()) {
             return new TransformResult.Rejected(rejections);
         }
-        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        FrameHierarchy hierarchy = new FrameHierarchy(classTable);
+        ClassWriter writer = hierarchy.writer();
         new ClassReader(hostBytes).accept(
                 new RewritingClassVisitor(writer, plan, facts.method().get().descriptor(),
-                        facts.method().get().isStatic(), rewrites), 0);
+                        facts.method().get().isStatic(), facts.method().get().maxLocals(), rewrites),
+                ClassReader.EXPAND_FRAMES);
+        // 算不出层级是返回值不是异常：那种情况下这一份字节码必须丢掉，
+        // 绝不能带着内部退回的 Object 交出去（那等于替我们编了一个父类）。
+        String frameFailure = hierarchy.frameFailure().orElse("");
+        if (!frameFailure.isEmpty()) {
+            return rejected(plan, TransformRejectionCode.FRAME_HIERARCHY_UNRESOLVED, frameFailure);
+        }
         TransformSite site = new TransformSite(
-                InjectionKind.MODIFY_ARG, AtKind.INVOKE, plan.targetClass(), plan.targetSelector(),
+                kindOf(plan.kind()), plan.at().kind(), plan.targetClass(), plan.targetSelector(),
                 Optional.empty(), points.get(0).instructionIndex(),
                 "@" + plan.annotation() + " 改写 " + points.size() + " 处：" + points.get(0).match());
         return new TransformResult.Transformed(writer.toByteArray(), List.of(site));
+    }
+
+    /**
+     * 计划种类 → 台账与报表里的注入种类。
+     *
+     * <p>此前这里写死 {@code InjectionKind.MODIFY_ARG}：{@code @ModifyVariable} 落地之后，台账那一行也声称
+     * 自己是一次「改实参」，按注解聚合的报表于是把两类注入并成一类——查错查不到注解上去。
+     */
+    private static InjectionKind kindOf(ArgKind kind) {
+        return switch (kind) {
+            case MODIFY_ARG -> InjectionKind.MODIFY_ARG;
+            case MODIFY_VARIABLE -> InjectionKind.MODIFY_VARIABLE;
+            case MODIFY_ARGS -> throw new IllegalStateException(
+                    "@ModifyArgs 在 rewriteOf 里已经被拒（KIND_UNSUPPORTED），走到产出站点说明那条判据被绕过了");
+        };
     }
 
     /** {@link #rewriteOf} 的结果：要么一处改写，要么一条拒绝——两者必居其一，不会两边都空。 */
@@ -135,6 +172,17 @@ public final class ArgTransform {
             rewritten = slotType.get();
             return shape(plan, point, instruction, handler, rewritten,
                     instruction.isStore() ? Placement.BEFORE : Placement.AFTER, -1);
+        }
+        if (plan.kind() == ArgKind.MODIFY_ARGS) {
+            // @ModifyArgs 改的是<b>整组</b>实参：处理器收一个 Args 载体，我们把那一组包进去让它改。
+            // 本变换只承载「改单个实参」，所以这是我们的能力缺口，不是模组写错。此前它掉进下面
+            // @ModifyArg 那条路，因为 MODIFY_ARGS 的注入点没有实参序号，被报成
+            // 「@ModifyArg 没有确定要改第几个实参」——理由指着 @ModifyArg，模组作者会去改一个他根本没写的注解。
+            return new Attempt(Optional.empty(),
+                    Optional.of(refuse(plan, TransformRejectionCode.KIND_UNSUPPORTED,
+                            "@ModifyArgs 要改写一次调用的整组实参（处理器收 "
+                                    + "org.spongepowered.asm.mixin.injection.invoke.arg.Args 载体），"
+                                    + "本变换只承载改单个实参；缺的是我们的能力，不是模组写错")));
         }
         if (!instruction.isMethodCall()) {
             return fail(plan, "@ModifyArg 的注入点必须是方法调用，而第 " + point.instructionIndex()
@@ -256,6 +304,7 @@ public final class ArgTransform {
         static MethodFacts of(byte[] bytes, ArgPlan plan) {
             Map<Integer, Instruction> instructions = new LinkedHashMap<>();
             MethodShape[] shape = {null};
+            int[] declaredMaxLocals = {0};
             new ClassReader(bytes).accept(new ClassVisitor(Opcodes.ASM9) {
                 @Override
                 public MethodVisitor visitMethod(
@@ -263,9 +312,14 @@ public final class ArgTransform {
                     if (!name.equals(plan.targetMethod()) || !descriptor.equals(plan.targetDescriptor())) {
                         return null;
                     }
-                    shape[0] = new MethodShape(access, descriptor);
+                    shape[0] = new MethodShape(access, descriptor, 0);
                     return new MethodVisitor(Opcodes.ASM9) {
                         private int index;
+
+                        @Override
+                        public void visitMaxs(int maxStack, int maxLocals) {
+                            declaredMaxLocals[0] = maxLocals;
+                        }
 
                         @Override
                         public void visitInsn(int opcode) {
@@ -341,12 +395,15 @@ public final class ArgTransform {
                     };
                 }
             }, 0);
-            return new MethodFacts(Optional.ofNullable(shape[0]), instructions);
+            return new MethodFacts(shape[0] == null
+                    ? Optional.empty()
+                    : Optional.of(new MethodShape(shape[0].access(), shape[0].descriptor(), declaredMaxLocals[0])),
+                    instructions);
         }
     }
 
-    /** 目标方法的访问标志与描述符：搬运临时槽的起点要靠它算。 */
-    private record MethodShape(int access, String descriptor) {
+    /** 目标方法的访问标志、描述符与它自己声明的 {@code max_locals}：搬运临时槽的起点要靠这三样算。 */
+    private record MethodShape(int access, String descriptor, int maxLocals) {
 
         boolean isStatic() {
             return (access & Opcodes.ACC_STATIC) != 0;
@@ -358,15 +415,17 @@ public final class ArgTransform {
         private final ArgPlan plan;
         private final String methodDescriptor;
         private final boolean staticMethod;
+        private final int maxLocals;
         private final Map<Integer, Rewrite> rewrites;
 
         private RewritingClassVisitor(
                 ClassVisitor delegate, ArgPlan plan, String methodDescriptor, boolean staticMethod,
-                Map<Integer, Rewrite> rewrites) {
+                int maxLocals, Map<Integer, Rewrite> rewrites) {
             super(Opcodes.ASM9, delegate);
             this.plan = plan;
             this.methodDescriptor = methodDescriptor;
             this.staticMethod = staticMethod;
+            this.maxLocals = maxLocals;
             this.rewrites = rewrites;
         }
 
@@ -377,7 +436,7 @@ public final class ArgTransform {
             if (plain == null || !name.equals(plan.targetMethod()) || !descriptor.equals(plan.targetDescriptor())) {
                 return plain;
             }
-            return new RewritingMethodVisitor(plain, rewrites, methodDescriptor, staticMethod);
+            return new RewritingMethodVisitor(plain, rewrites, methodDescriptor, staticMethod, maxLocals);
         }
     }
 
@@ -387,15 +446,17 @@ public final class ArgTransform {
         private final Map<Integer, Rewrite> rewrites;
         private final String methodDescriptor;
         private final boolean staticMethod;
+        private final int maxLocals;
         private int index;
 
         private RewritingMethodVisitor(
                 MethodVisitor delegate, Map<Integer, Rewrite> rewrites, String methodDescriptor,
-                boolean staticMethod) {
+                boolean staticMethod, int maxLocals) {
             super(Opcodes.ASM9, delegate);
             this.rewrites = rewrites;
             this.methodDescriptor = methodDescriptor;
             this.staticMethod = staticMethod;
+            this.maxLocals = maxLocals;
         }
 
         /** 原指令之前该做的事：{@code STORE} 与 {@code INVOKE} 都要在被改的值上过一次处理器。 */
@@ -426,7 +487,7 @@ public final class ArgTransform {
                     ? operandsOf(rewrite.instruction())
                     : List.of(rewrite.type());
             StackSpill spill = StackSpill.of(
-                    transported, StackSpill.firstFreeSlot(methodDescriptor, staticMethod));
+                    transported, StackSpill.firstFreeSlot(methodDescriptor, staticMethod, maxLocals));
             spill.store(mv);
             if (rewrite.handler().needsReceiver()) {
                 mv.visitVarInsn(Opcodes.ALOAD, 0);
@@ -456,7 +517,7 @@ public final class ArgTransform {
 
         /** 搬运后第 {@code slot} 格所在的局部变量槽（{@code long}/{@code double} 占两格）。 */
         private int firstSlotOf(List<Type> operands, int slot) {
-            int start = StackSpill.firstFreeSlot(methodDescriptor, staticMethod);
+            int start = StackSpill.firstFreeSlot(methodDescriptor, staticMethod, maxLocals);
             for (int i = 0; i < slot; i++) {
                 start += operands.get(i).getSize();
             }

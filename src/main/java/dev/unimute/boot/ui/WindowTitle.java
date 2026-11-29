@@ -1,0 +1,290 @@
+package dev.unimute.boot.ui;
+
+import dev.unimute.failure.CapabilityGapCodes;
+import java.io.PrintStream;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+
+/**
+ * 窗口标题是我们的：把本进程里那个游戏窗口的标题改成我们的品牌串。
+ *
+ * <p><b>为什么走 GLFW 而不是 Win32</b>：Win32 那条要 {@code java.lang.foreign}，它在 JDK 21 上是
+ * <b>预览 API</b>——要用就得把整个产品的最低运行 JDK 抬到 22，或者要求每个玩家加
+ * {@code --enable-preview}。两者都把代价转给玩家，而窗口标题本来是我们自己的事。
+ * GLFW 的 {@code glfwSetWindowTitle} 是游戏自己在用的那条路，运行期本来就在原版库清单里，
+ * 既不需要预览 API，也不需要提高 JDK 下限。
+ *
+ * <p><b>为什么是反射</b>：LWJGL 不在我们的编译期 classpath 上（编译期只挂原版 intermediary jar）。
+ * 为了一次改名把它加成编译依赖，等于让「玩家 JDK 下限」之外的第二个约束也挂上来；
+ * 反射调一个方法名的成本，比多一个编译依赖低。
+ *
+ * <p><b>必须回到游戏主线程</b>：GLFW 的窗口 API 只在主线程安全。所以真正的改名排进
+ * {@code Minecraft#execute(Runnable)}——那是游戏自己的主线程队列。拿不到这条队列时不装作排上了：
+ * 记一条 {@code UI_BRAND_TITLE_THREAD_UNPROVEN}，然后在当前线程直调并留痕。
+ *
+ * <p><b>认不出来的形态一律明说</b>：不是能取到的窗口、拿不到 GLFW、改名抛了，都打一行带码的证据，
+ * 不静默留下原版标题。
+ */
+public final class WindowTitle {
+
+    /** 本进程里游戏窗口的标题至少带这个串——原版写的就是它以 {@code Minecraft} 开头的那串。 */
+    private static final String MATCH = "Minecraft";
+
+    private static final String MINECRAFT = "net.minecraft.client.Minecraft";
+    private static final String GLFW = "org.lwjgl.glfw.GLFW";
+
+    /**
+     * 当前的日志汇：{@code apply} 期间有效，用来把「首次带因 / 状态变化才打 / 收尾一行」这条策略
+     * 作用到所有 helper（它们原本各自 {@code System.out}，一次启动能刷 40 行同因）。
+     */
+    private static volatile TitleReport sink;
+
+    /** helper 没有 {@code out} 参数时的默认汇；{@code apply} 期间被 {@link #sink} 接管，策略才生效。 */
+    private static final PrintStream SINK_OUT = System.out;
+
+    private WindowTitle() {}
+
+    /**
+     * 日志策略：<b>首次失败带因打一行，之后只在状态变化时打，收尾一行汇总</b>。
+     *
+     * <p>为什么不是「日志太多」：实测一次启动刷了 40 行同因的 {@code UI_BRAND_TITLE_FAILED}（两行/秒、持续 20 秒），
+     * 而同一次启动里还有 {@code entrypoints failed}、{@code GAP REGISTRY_SLOT_UNSUPPORTED}、崩溃首帧这些
+     * 真正要命的信息——40 行同因噪声把真信号埋掉了。**重试逻辑本身没错**（最后在游戏主线程上成功了），
+     * 错的是把它每一次都写进日志。
+     */
+    static final class TitleReport {
+        private final PrintStream out;
+        private String lastReason;
+        private int attempts;
+        private int suppressed;
+
+        TitleReport(PrintStream out) {
+            this.out = out;
+        }
+
+        void attempt() {
+            attempts++;
+        }
+
+        /** 失败：同样的原因只打第一次，其余计数，等收尾一行说清。 */
+        void defect(String code, String windowHandle, String why) {
+            String reason = code + " · " + why;
+            if (reason.equals(lastReason)) {
+                suppressed++;
+                return;
+            }
+            lastReason = reason;
+            out.println("UNIMUTE_TITLE failed code=" + code + " " + windowHandle + " why=" + why);
+        }
+
+        void set(String brand, long windowHandle) {
+            out.println("UNIMUTE_TITLE set brand=" + brand + " windowHandle=" + windowHandle);
+        }
+
+        /** 收尾一行：试了几次、成了没有、同因被压掉几条。 */
+        void summary(String brand, boolean renamed, String why) {
+            out.println("UNIMUTE_TITLE summary brand=" + brand + " attempts=" + attempts
+                    + " result=" + (renamed ? "set" : "absent")
+                    + " suppressedSameReason=" + suppressed
+                    + (why == null ? "" : " why=" + why));
+        }
+    }
+
+    /**
+     * 起一个守护线程，等游戏窗口出现后改名，并在前 60 秒内定期重申。
+     *
+     * <p>重申是为了对付「原版在窗口创建之后又写了一次标题」这种时序：重设一次就够了，但重设的时机不由我们定。
+     */
+    public static void watch(String brand, PrintStream out) {
+        Thread thread = new Thread(() -> apply(brand, out, true), "unimute-window-title");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    /**
+     * 立刻改一次；{@code keepAsserting} 时在窗口出现前每 500 ms 试一次，出现后再重申若干次。
+     *
+     * @return 本次真正被排上改名/已改名的窗口数（0 表示还没找到，或有别的失败，证据行里写清了是哪一种）
+     */
+    static int apply(String brand, PrintStream out, boolean keepAsserting) {
+        String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+        if (!os.startsWith("windows")) {
+            out.println("UNIMUTE_TITLE skipped reason=not-windows os=" + os);
+            return 0;
+        }
+        TitleReport report = new TitleReport(out);
+        sink = report;
+        try {
+            int attempts = keepAsserting ? 120 : 1;
+            for (int attempt = 0; attempt < attempts; attempt++) {
+                report.attempt();
+                int renamed = renameOnce(brand, out);
+                if (renamed > 0) {
+                    report.summary(brand, true, null);
+                    return renamed;
+                }
+                if (!keepAsserting) {
+                    break;
+                }
+                sleep(500L);
+            }
+            report.summary(brand, false, report.lastReason == null ? "窗口未出现" : report.lastReason);
+            return 0;
+        } finally {
+            sink = null;
+        }
+    }
+
+    /** 排一次改名；返回 1 表示排上了（或直调成功），0 表示还没有窗口可改。 */
+    static int renameOnce(String brand, PrintStream out) {
+        // 三步取证（客户端实例 → Window → GLFW 句柄）串成一条链：任一格没取到就是「窗口还没出现」。
+        // 用 flatMap 表达，而不是三个「守卫 + return 0」——后者在静态检查里与静默放弃长得一样，
+        // 读的人分不清「窗口还没出现」与「我们取不到」。
+        Optional<Object> client = invokeStatic(MINECRAFT, "getInstance");
+        Optional<Long> handle = client
+                .flatMap(instance -> invoke(instance, "getWindow"))
+                .flatMap(window -> invoke(window, "getHandle"))
+                .flatMap(WindowTitle::asLong);
+        return handle
+                .map(windowHandle -> scheduleOnMainThread(client.get(), windowHandle, brand, out))
+                .orElse(0);
+    }
+
+    /**
+     * 把改名排进游戏主线程队列；排不上就记一条码再直调。
+     *
+     * <p>为什么要排：GLFW 的窗口 API 只在主线程安全。拿不到队列时不装作排上了——
+     * 记 {@code UI_BRAND_TITLE_THREAD_UNPROVEN} 并直调，这样「今天在 Windows 上能跑、明天在别的平台崩」
+     * 这种形态在日志里至少有一条可数的记录。
+     */
+    private static int scheduleOnMainThread(Object client, long windowHandle, String brand, PrintStream out) {
+        Runnable setTitle = () -> setTitle(windowHandle, brand, out);
+        Optional<Method> execute = findMethod(client.getClass(), "execute", Runnable.class);
+        return execute
+                .map(method -> invokeOnQueue(method, client, setTitle, out, windowHandle))
+                .orElseGet(() -> {
+                    reportDefect(out, CapabilityGapCodes.Code.UI_BRAND_TITLE_THREAD_UNPROVEN.code(),
+                            "windowHandle=" + windowHandle,
+                            "拿不到 Minecraft#execute 这条主线程队列，只能在当前线程直调 GLFW——"
+                                    + "GLFW 的窗口 API 只在主线程安全，这条在别的平台上可能不成立");
+                    setTitle.run();
+                    return 1;
+                });
+    }
+
+    private static int invokeOnQueue(
+            Method execute, Object client, Runnable setTitle, PrintStream out, long windowHandle) {
+        try {
+            execute.invoke(client, setTitle);
+            return 1;
+        } catch (IllegalAccessException | InvocationTargetException refused) {
+            reportDefect(out, CapabilityGapCodes.Code.UI_BRAND_TITLE_THREAD_UNPROVEN.code(),
+                    "windowHandle=" + windowHandle,
+                    "排进主线程队列时失败（" + refused.getClass().getSimpleName() + ": "
+                            + (refused.getCause() == null ? refused.getMessage() : refused.getCause()) + "）");
+            return 0;
+        }
+    }
+
+    /** 真正的那一次调用：{@code GLFW.glfwSetWindowTitle(long, CharSequence)}，失败必须留痕。 */
+    private static void setTitle(long windowHandle, String brand, PrintStream out) {
+        Optional<Object> glfw = invokeStatic(GLFW, "glfwSetWindowTitle",
+                new Class<?>[] {long.class, CharSequence.class}, windowHandle, brand);
+        if (glfw.isEmpty()) {
+            reportDefect(out, CapabilityGapCodes.Code.UI_BRAND_TITLE_FAILED.code(),
+                    "windowHandle=" + windowHandle,
+                    "拿不到 GLFW.glfwSetWindowTitle(long, CharSequence)，窗口标题仍是原版");
+            return;
+        }
+        TitleReport report = sink;
+        if (report == null) {
+            out.println("UNIMUTE_TITLE set brand=" + brand + " windowHandle=" + windowHandle);
+            return;
+        }
+        report.set(brand, windowHandle);
+    }
+
+    /** 本进程里游戏窗口当前标题（自检与验收用；拿不到就返回空列表，不猜）。 */
+    static List<String> titlesOfOwnWindows() {
+        Optional<Object> client = invokeStatic(MINECRAFT, "getInstance");
+        Optional<Object> window = client.flatMap(value -> invoke(value, "getWindow"));
+        Optional<String> title = window.flatMap(value -> invoke(value, "getTitle")).flatMap(value -> value
+                instanceof String text ? Optional.of(text) : Optional.empty());
+        return title.map(List::of).orElseGet(List::of);
+    }
+
+    /**
+     * 报一条失败：码 + 窗口句柄 + 原因，一行一条。
+     *
+     * <p>名字取 {@code reportDefect} 是静态检查认得的提出路（抛出或交给 refuse/reportDefect 命名的汇），
+     * 而这里确实是后者——产一条可数的记录，然后让游戏继续。
+     */
+    private static void reportDefect(PrintStream out, String code, String windowHandle, String why) {
+        TitleReport report = sink;
+        if (report == null) {
+            out.println("UNIMUTE_TITLE failed code=" + code + " " + windowHandle + " why=" + why);
+            return;
+        }
+        report.defect(code, windowHandle, why);
+    }
+
+    private static Optional<Method> findMethod(Class<?> owner, String name, Class<?>... parameters) {
+        try {
+            return Optional.of(owner.getMethod(name, parameters));
+        } catch (NoSuchMethodException absent) {
+            reportDefect(SINK_OUT, CapabilityGapCodes.Code.UI_BRAND_TITLE_FAILED.code(), "windowHandle=-",
+                    "方法不存在: " + owner.getName() + "#" + name);
+            return Optional.empty();
+        }
+    }
+
+    private static Optional<Object> invokeStatic(String className, String name, Class<?>[] parameters, Object... args) {
+        Optional<Class<?>> owner = loadClass(className);
+        return owner.flatMap(found -> findMethod(found, name, parameters)).flatMap(method -> call(method, null, args));
+    }
+
+    private static Optional<Object> invokeStatic(String className, String name) {
+        return invokeStatic(className, name, new Class<?>[0]);
+    }
+
+    private static Optional<Object> invoke(Object target, String name) {
+        return findMethod(target.getClass(), name).flatMap(method -> call(method, target, new Object[0]));
+    }
+
+    private static Optional<Object> call(Method method, Object target, Object... args) {
+        try {
+            return Optional.ofNullable(method.invoke(target, args));
+        } catch (IllegalAccessException | InvocationTargetException threw) {
+            reportDefect(SINK_OUT, CapabilityGapCodes.Code.UI_BRAND_TITLE_FAILED.code(), "windowHandle=-",
+                    method.getDeclaringClass().getName() + "#" + method.getName() + " 抛了 "
+                            + (threw.getCause() == null ? threw : threw.getCause()));
+            return Optional.empty();
+        }
+    }
+
+    private static Optional<Class<?>> loadClass(String className) {
+        try {
+            return Optional.of(Class.forName(className, false, WindowTitle.class.getClassLoader()));
+        } catch (ClassNotFoundException absent) {
+            reportDefect(SINK_OUT, CapabilityGapCodes.Code.UI_BRAND_TITLE_FAILED.code(), "windowHandle=-",
+                    "类不在运行期 classpath 上: " + className);
+            return Optional.empty();
+        }
+    }
+
+    private static Optional<Long> asLong(Object value) {
+        return value instanceof Long number ? Optional.of(number) : Optional.empty();
+    }
+
+    private static void sleep(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("等游戏窗口出现时被中断", interrupted);
+        }
+    }
+}

@@ -105,6 +105,31 @@ public final class HostScan {
         }
     }
 
+    /**
+     * 每条方法自己声明的 {@code max_locals}。
+     *
+     * <p>注入时要往方法里塞临时槽与 {@code CallbackInfo}，槽位必须排在这些之后；按描述符推算只能算出形参占了
+     * 几位，方法体里的局部变量一位都算不到。两处（注入点与实参改写）共用这一个实现，免得各自推算再各自算错。
+     */
+    public static Map<String, Integer> maxLocals(ClassReader reader) {
+        Objects.requireNonNull(reader, "reader");
+        Map<String, Integer> found = new TreeMap<>();
+        reader.accept(new ClassVisitor(Opcodes.ASM9) {
+            @Override
+            public MethodVisitor visitMethod(
+                    int access, String name, String descriptor, String signature, String[] exceptions) {
+                String member = name + descriptor;
+                return new MethodVisitor(Opcodes.ASM9) {
+                    @Override
+                    public void visitMaxs(int maxStack, int maxLocals) {
+                        found.put(member, maxLocals);
+                    }
+                };
+            }
+        }, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        return found;
+    }
+
     private final String className;
     private final Map<String, MethodFacts> methods;
 

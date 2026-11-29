@@ -1,6 +1,7 @@
 package dev.unimute.inject;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -14,7 +15,8 @@ record ParseContext(
         String handlerName,
         String handlerDescriptor,
         List<String> targetClasses,
-        TargetMethodInventory inventory) {
+        TargetMethodInventory inventory,
+        TargetNameTranslation translation) {
 
     ParseContext {
         mixinClass = Texts.require(mixinClass, "parseContext.mixinClass");
@@ -22,6 +24,33 @@ record ParseContext(
         handlerDescriptor = Texts.require(handlerDescriptor, "parseContext.handlerDescriptor");
         targetClasses = List.copyOf(targetClasses);
         Objects.requireNonNull(inventory, "parseContext.inventory");
+        Objects.requireNonNull(translation, "parseContext.translation");
+    }
+
+    /** 不带翻译的上下文：成员名按字面量核对，行为与没有翻译入口时逐字相同。 */
+    ParseContext(String mixinClass, String handlerName, String handlerDescriptor, List<String> targetClasses,
+            TargetMethodInventory inventory) {
+        this(mixinClass, handlerName, handlerDescriptor, targetClasses, inventory, TargetNameTranslation.IDENTITY);
+    }
+
+    /**
+     * 一个成员选择器在 {@code translatedTargetClass} 这个坐标系里的写法。
+     *
+     * <p>翻译器说不翻（空）时用原文——那是「这个名字两边同名」，不是「成员不存在」。
+     */
+    String memberSelector(String translatedTargetClass, String requestedMember) {
+        return translation.translateMember(translatedTargetClass, requestedMember).orElse(requestedMember);
+    }
+
+    /**
+     * 拒绝里该带的目标类，<b>只在目标唯一时</b>。
+     *
+     * <p>不带目标类的拒绝到台账里就是一栏空串，读的人无法判断这条是「模组在自己的类上写坏了选择器」
+     * 还是「这条压根打在 JDK 类上、我们本来就不改写」——后者该按平台目标跳过，而不是记成拒绝。
+     * 多目标时留空：随便挑一个会让读的人以为是全部。
+     */
+    String soleTargetOrEmpty() {
+        return targetClasses.size() == 1 ? targetClasses.get(0) : "";
     }
 
     /** 处理器方法成员，{@code name+descriptor}。 */

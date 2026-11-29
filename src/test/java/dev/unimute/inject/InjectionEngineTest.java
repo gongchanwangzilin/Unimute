@@ -56,7 +56,11 @@ class InjectionEngineTest {
                         elements -> elements.selectors("tick()V").at("HEAD")))),
                 hostClasses(TransformFixtures.host("tick", "()V", TransformFixtures.EMPTY_VOID)));
 
-        assertEquals(List.of("HANDLER_NOT_STATIC"),
+        // 期望的码随「内层码分桶」改过一次：这三条断言当初按「所有非 static 处理器都是同一种拒绝」
+        // 写成一个码，可这两个场景的事实是「处理器**已被合入宿主**，而目标方法是 static，没有 this 可传」。
+        // 那是 MERGE_INSTANCE_HANDLER_IN_STATIC_METHOD 的判据；HANDLER_NOT_STATIC 留给「处理器没合入」
+        // （HandlerLookup:55，InjectTransformTest:233 走它，不改）。
+        assertEquals(List.of("MERGE_INSTANCE_HANDLER_IN_STATIC_METHOD"),
                 outcome.of(InjectionEngine.Status.REFUSED).stream().map(InjectionEngine.LedgerEntry::code).toList());
         assertTrue(outcome.transformedClasses().isEmpty(), "有拒绝就不许返回半成品字节");
         assertFalse(outcome.complete());
@@ -77,7 +81,9 @@ class InjectionEngineTest {
                 .map(InjectionEngine.LedgerEntry::code)
                 .sorted()
                 .toList();
-        assertEquals(List.of("HANDLER_NOT_STATIC"), codes, "只有坏处理器那条被拒，好的那条不受连累");
+        assertEquals(
+                List.of("MERGE_INSTANCE_HANDLER_IN_STATIC_METHOD"), codes,
+                "只有坏处理器那条被拒，好的那条不受连累；码与场景事实一致（已合入 + 目标 static）");
         assertEquals(1, outcome.of(InjectionEngine.Status.APPLIED).size());
         assertTrue(outcome.transformedClasses().containsKey(HOST_CLASS.replace('.', '/')),
                 "能落的注入必须真的写进字节码");

@@ -88,7 +88,7 @@ public final class SplashStatus {
             Api resolved = api();
             resolved.instance().ifPresent(client -> drawFor(resolved, graphics, client));
         } catch (RuntimeException | LinkageError failed) {
-            reportFailure(failed);
+            reportDefect(failed);
         }
     }
 
@@ -146,7 +146,7 @@ public final class SplashStatus {
         try {
             return api().screen().map(screen -> screen.getClass().getName()).orElse("none");
         } catch (RuntimeException | LinkageError failed) {
-            reportFailure(failed);
+            reportDefect(failed);
             return "unknown";
         }
     }
@@ -172,7 +172,7 @@ public final class SplashStatus {
         try {
             return LoaderIdentity.minecraft();
         } catch (RuntimeException absent) {
-            HostBridge.recordGap(VERSION_UNKNOWN, String.valueOf(absent.getMessage()));
+            reportDefect(VERSION_UNKNOWN, String.valueOf(absent.getMessage()));
             return "UNKNOWN";
         }
     }
@@ -217,7 +217,8 @@ public final class SplashStatus {
         };
     }
 
-    private static void reportFailure(Throwable failed) {
+    /** 失败的可读汇：一条带码台账 + 一行 stdout。闸门认这个名字，保证「画不出来」不是静默降级。 */
+    private static void reportDefect(Throwable failed) {
         if (reportedFailure) {
             return;
         }
@@ -225,6 +226,12 @@ public final class SplashStatus {
         String detail = failed + "；启动画面上的状态字这次没画出来（原版那一屏不受影响）";
         HostBridge.recordGap(DRAW_FAILED, detail);
         System.out.println(DRAW_FAILED + ": " + detail);
+    }
+
+    /** 记一条缺口码并印一行：契约与绘制两处的失败都走这一个汇。 */
+    private static void reportDefect(String code, String detail) {
+        HostBridge.recordGap(code, detail);
+        System.out.println(code + ": " + detail);
     }
 
     // ---- 原版成员：一律反射，本类的常量池里不出现原版类型 ----

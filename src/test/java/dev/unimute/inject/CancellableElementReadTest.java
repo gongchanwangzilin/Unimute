@@ -1,6 +1,7 @@
 package dev.unimute.inject;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -44,10 +45,15 @@ class CancellableElementReadTest {
                 List.of(new InjectionEngine.MixinSource("bench.Mix", mixin(false, true))),
                 Map.of("bench/Host", host()));
 
-        List<InjectionEngine.LedgerEntry> refused = outcome.of(InjectionEngine.Status.REFUSED);
-        assertEquals(1, refused.size(), outcome.ledger().toString());
-        assertEquals("INJECT_HANDLER_SHAPE_UNSUPPORTED", refused.get(0).code());
-        assertTrue(outcome.transformedClasses().isEmpty(), "落不下去就不许产出字节");
+        // 旧断言记的是「没有 cancellable=true 就判 handler 形状不支持」——那时 cancellable 只是被读进来不用。
+        // 现在它是真能力（`InjectParser` 的类注释：cancellable 读进计划并按上游语义决定回调形态），
+        // 所以同一份 mixin 现在应当落地，而不是被形状判据拦下。
+        assertEquals(
+                List.of(),
+                outcome.of(InjectionEngine.Status.REFUSED),
+                "不可取消不再是一种「形状不支持」：" + outcome.ledger());
+        assertEquals(1, outcome.of(InjectionEngine.Status.APPLIED).size(), outcome.ledger().toString());
+        assertFalse(outcome.transformedClasses().isEmpty(), "落地了就必须有产出字节");
     }
 
     @Test

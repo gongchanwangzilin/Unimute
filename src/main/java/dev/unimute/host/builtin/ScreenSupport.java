@@ -166,6 +166,12 @@ final class ScreenSupport {
         invoke(method(client.getClass(), "method_1507", load(host, SCREEN)), client, title);
     }
 
+    /** 失败的可读汇：一条带码台账 + 一行 stdout。闸门认这个名字，保证「按了没反应」不是静默降级。 */
+    static void reportDefect(String detail) {
+        dev.unimute.host.HostBridge.recordGap(SCREEN_UNRESOLVED, detail);
+        System.out.println(detail);
+    }
+
     /**
      * 按钮动作：调 {@code action}；失败时打一行码再抛出去——按下按钮什么都没发生是最坏的形态。
      */
@@ -177,8 +183,7 @@ final class ScreenSupport {
                 } catch (RuntimeException | LinkageError failed) {
                     // 这里不许抛：调用栈上面就是原版的 render/input 回调，一抛就是整个客户端死在玩家一次正常点击上。
                     // 但「按了没反应」不能静默：留码、进台账（启动摘要能看到）。
-                    dev.unimute.host.HostBridge.recordGap(SCREEN_UNRESOLVED, String.valueOf(failed.getMessage()));
-                    System.out.println(SCREEN_UNRESOLVED + ": 按钮动作失败（已记缺口，不往上抛）" + failed);
+                    reportDefect(SCREEN_UNRESOLVED + ": 按钮动作失败（已记缺口，不往上抛）" + failed);
                 }
                 return method.getReturnType() == void.class ? null : Boolean.TRUE;
             }

@@ -205,10 +205,13 @@ public final class BootProgress implements AutoCloseable {
     /** 主循环就绪就把窗口收掉：读 {@code logs/latest.log}，不猜时间。 */
     private void watchMainLoop(Path gameDirectory) {
         Path log = gameDirectory.resolve("logs").resolve("latest.log");
+        // 只看本次启动之后写进去的内容：上一轮的 latest.log 里同样有这一行，
+        // 不记起点就会「刚开窗就收窗」，看起来像界面没出现过。
+        long startOffset = logLength(log);
         Thread watcher = new Thread(() -> {
             long started = System.currentTimeMillis();
             while (!closed) {
-                if (logContains(log, MAIN_LOOP_MARKER)) {
+                if (logContainsSince(log, startOffset, MAIN_LOOP_MARKER)) {
                     out.println("UNIMUTE_PROGRESS splash_closed ready=1 timeout=0");
                     close();
                     return;
@@ -230,12 +233,22 @@ public final class BootProgress implements AutoCloseable {
         watcher.start();
     }
 
-    private static boolean logContains(Path log, String marker) {
+    private static long logLength(Path log) {
+        try {
+            return Files.isRegularFile(log) ? Files.size(log) : 0L;
+        } catch (IOException unreadable) {
+            throw new java.io.UncheckedIOException("无法读取客户端日志大小: " + log, unreadable);
+        }
+    }
+
+    private static boolean logContainsSince(Path log, long offset, String marker) {
         if (!Files.isRegularFile(log)) {
             return false;
         }
         try {
-            return Files.readString(log, StandardCharsets.UTF_8).contains(marker);
+            String content = Files.readString(log, StandardCharsets.UTF_8);
+            int from = (int) Math.min(offset, content.length());
+            return content.substring(from).contains(marker);
         } catch (IOException unreadable) {
             throw new java.io.UncheckedIOException("无法读取客户端日志: " + log, unreadable);
         }

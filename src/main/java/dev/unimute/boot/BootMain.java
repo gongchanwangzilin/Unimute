@@ -146,6 +146,9 @@ public final class BootMain {
             VersionManifest manifest, Map<String, String> options, List<String> extraJvmArguments) {
         List<String> arguments = new ArrayList<>(memoryArguments(options));
         arguments.add("-D" + UnimuteEntry.BOOTSTRAP_MAIN_PROPERTY + "=" + manifest.mainClass());
+        // 主菜单左下角那行版本串由引导链生成，宿主（L5 的 ClientBrandRetriever）直接读这个属性。
+        arguments.add("-D" + UnimuteEntry.BRAND_PROPERTY + "="
+                + UnimuteEntry.versionString(manifest.id()));
         arguments.addAll(extraJvmArguments);
         return arguments;
     }

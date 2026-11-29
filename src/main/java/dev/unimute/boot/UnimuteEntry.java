@@ -48,6 +48,15 @@ public final class UnimuteEntry {
      */
     public static final String BOOTSTRAP_MAIN_PROPERTY = "unimute.bootstrap.main";
 
+    /**
+     * 品牌串的系统属性名：{@code Unimute <launcherVersion> (<mcVersion>)}。
+     *
+     * <p>主菜单左下角、窗口标题、崩溃报告都该是这一串。宿主的
+     * {@code ClientBrandRetriever} 直接读这个属性即可，不必自己解析命令行——
+     * 两处各算一遍就会在两处各错一次。
+     */
+    public static final String BRAND_PROPERTY = "unimute.brand";
+
     private UnimuteEntry() {}
 
     /**
@@ -81,8 +90,13 @@ public final class UnimuteEntry {
 
     /** 主菜单左下角要显示的版本串：前缀是我们自己的名字，括注原版版本。 */
     static String versionString(String[] args) {
+        return versionString(valueAfter(args, "--version"));
+    }
+
+    /** 只要原版版本号的形态：{@code Unimute <launcherVersion> (<mcVersion>)}。 */
+    static String versionString(String mcVersion) {
         String launcherVersion = System.getProperty("minecraft.launcher.version", "dev");
-        return "Unimute " + launcherVersion + " (" + valueAfter(args, "--version") + ")";
+        return "Unimute " + launcherVersion + " (" + mcVersion + ")";
     }
 
     /** 待处理制品数：{@code <gameDir>/mods} 下的 jar。真实计数，不写死。 */

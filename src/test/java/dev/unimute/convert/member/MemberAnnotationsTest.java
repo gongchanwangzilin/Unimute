@@ -1,11 +1,13 @@
 package dev.unimute.convert.member;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.unimute.convert.FabricConverter;
 import dev.unimute.convert.MixinClassReader;
+import dev.unimute.failure.FailureKind;
 import dev.unimute.ir.UmIr;
 import dev.unimute.testsupport.ModJarBuilder;
 import java.io.IOException;
@@ -25,8 +27,11 @@ import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 
 /**
- * 成员级注解承载的最小用例：正例证明六个注解被识别成四要素记载且不再阻断转换，
- * 反例证明不认识的成员注解仍按 CLS-006 拒绝（承载不等于放宽白名单）。
+ * 成员级注解记载的最小用例：六个成员注解被读成四要素且四要素进入拒绝理由；
+ * 同时钉住两条边界——记载<b>不放行</b>（CLS-006 仍整件拒绝），<b>不放宽</b>（不认识的成员注解与无描述符选择器照样被拒）。
+ *
+ * <p>「不放行」这条是第 14 轮分支打回的原因：UMIR v1 没有成员注解槽位、宿主也没有对应执行语义，
+ * 把它们从 {@code unmappedDeclarations} 摘掉会让制品带着未执行的语义通过转换，属于静默丢错。
  */
 class MemberAnnotationsTest {
 
@@ -62,36 +67,105 @@ class MemberAnnotationsTest {
         assertEquals("I", finalOnCount.descriptor());
         assertEquals(MIXIN_ENTRY, finalOnCount.origin().path());
         assertEquals(MIXIN_CLASS + "#count@Final", finalOnCount.origin().pointer());
-        assertTrue(!finalOnCount.onMethod(), "字段描述符不该被判成方法");
+        assertFalse(finalOnCount.onMethod(), "字段描述符不该被判成方法");
 
         MemberAnnotations.MemberAnnotation shadowMethod = enrichment.members().stream()
                 .filter(member -> member.kind() == MemberAnnotations.Kind.SHADOW && member.onMethod())
                 .findFirst()
                 .orElseThrow(() -> new AssertionError("方法级 @Shadow 必须被单独记载: " + enrichment.members()));
         assertEquals("tickHook()V", shadowMethod.member() + shadowMethod.descriptor());
-
-        assertTrue(
-                enrichment.declared().unmappable().isEmpty(),
-                () -> "成员级注解被承载后不该再留在未映射清单里: " + enrichment.declared().unmappable());
+        assertEquals(MIXIN_CLASS + "#tickHook()V@Shadow", shadowMethod.origin().pointer());
     }
 
+    /** 记载的价值落点：拒绝理由里必须能直接读出成员、描述符与制品位置，而不是只给一个注解名。 */
     @Test
-    void carriesDescriptorlessSelectorsInsteadOfRefusingTheWholeArtifact() throws IOException {
-        MemberAnnotations.Enrichment enrichment = MemberAnnotations.enrich(
-                "FABRIC", MIXIN_CLASS, MIXIN_ENTRY, mixinWithDescriptorlessSelector());
+    void memberAnnotationProvenanceReachesTheUnmappedReason() {
+        MemberAnnotations.Enrichment enrichment =
+                MemberAnnotations.enrich("FABRIC", MIXIN_CLASS, MIXIN_ENTRY, memberAnnotationMixin());
 
-        List<MemberAnnotations.CarriedSelector> carried = enrichment.carried();
-        assertEquals(1, carried.size(), () -> "缺少描述符的选择器必须被承载: " + carried);
-        assertEquals("tick", carried.get(0).selector(), "承载的选择器只保留方法名，绝不补描述符");
-        assertEquals(UmIr.InjectionStrategy.INJECT, carried.get(0).strategy());
-        assertEquals("onUpdate()V", carried.get(0).handler());
+        MixinClassReader.Unmapped finalOnCount = enrichment.declared().unmappable().stream()
+                .filter(item -> item.declaration().equals("Final") && item.location().equals(MIXIN_CLASS + "#count"))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("字段级 @Final 必须仍在未映射清单里: "
+                        + enrichment.declared().unmappable()));
+        assertTrue(
+                finalOnCount.reason().contains("成员 count"),
+                () -> "理由必须写出成员名: " + finalOnCount.reason());
+        assertTrue(
+                finalOnCount.reason().contains("描述符 I"),
+                () -> "理由必须写出成员描述符: " + finalOnCount.reason());
+        assertTrue(
+                finalOnCount.reason().contains(MIXIN_CLASS + "#count@Final"),
+                () -> "理由必须写出溯源位置: " + finalOnCount.reason());
+
+        MixinClassReader.Unmapped shadowOnHook = enrichment.declared().unmappable().stream()
+                .filter(item -> item.declaration().equals("Shadow")
+                        && item.location().equals(MIXIN_CLASS + "#tickHook()V@Shadow"))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("方法级 @Shadow 必须仍在未映射清单里: "
+                        + enrichment.declared().unmappable()));
+        assertTrue(
+                shadowOnHook.reason().contains("成员 tickHook") && shadowOnHook.reason().contains("描述符 ()V"),
+                () -> "方法级理由必须写出成员与描述符: " + shadowOnHook.reason());
+    }
+
+    /** 记载不等于放行：六个注解照旧按 CLS-006 整件拒绝，未映射条目的声明名与数量与读取器一致。 */
+    @Test
+    void memberAnnotationsStillRefuseTheArtifactUnderCls006(@TempDir Path directory) throws IOException {
+        MemberAnnotations.Enrichment enrichment =
+                MemberAnnotations.enrich("FABRIC", MIXIN_CLASS, MIXIN_ENTRY, memberAnnotationMixin());
+        Set<String> declarations = new TreeSet<>();
+        for (MixinClassReader.Unmapped item : enrichment.declared().unmappable()) {
+            declarations.add(item.declaration());
+        }
+        assertEquals(
+                Set.of("Shadow", "Unique", "Final", "Mutable"),
+                declarations,
+                () -> "成员注解必须继续留在未映射清单里（写入器口径不变）: " + enrichment.declared().unmappable());
+        assertTrue(
+                enrichment.declared().injections().stream()
+                        .anyMatch(injection -> injection.strategy() == UmIr.InjectionStrategy.ACCESSOR),
+                () -> "@Accessor 的既有映射必须原样透传: " + enrichment.declared().injections());
+
+        FabricConverter.Outcome outcome = new FabricConverter().convert(modJar(directory, memberAnnotationMixin()));
+        FabricConverter.Outcome.Refused refused =
+                assertInstanceOf(FabricConverter.Outcome.Refused.class, outcome, () -> "成员注解必须整件拒绝: " + outcome);
+        assertEquals("UNMAPPED_DECLARATIONS", refused.refusal().code());
+        assertEquals("CLS-006", refused.refusal().clause());
+        assertEquals(FailureKind.LOADER_DEFECT, refused.refusal().kind());
+        assertTrue(
+                refused.refusal().detail().contains("成员 count") && refused.refusal().detail().contains("描述符 I"),
+                () -> "拒绝理由必须带被拒成员的四要素: " + refused.refusal().detail());
+
+        UmIr.Mod auditIr = refused.auditIr().orElseThrow();
+        assertTrue(
+                auditIr.mixins().get(0).mixins().get(0).injectionTargets().stream()
+                        .anyMatch(target -> target.strategy() == UmIr.InjectionStrategy.ACCESSOR
+                                && target.member().equals("getName()Ljava/lang/String;")),
+                () -> "@Accessor 的既有映射必须在审计中间表示里保留: " + auditIr.mixins());
+    }
+
+    /**
+     * 无描述符选择器照旧在转换阶段被拦下：它进不了注入清单（绝不按名字猜注入点），
+     * 生产入口给的是 {@code UNMAPPED_DECLARATIONS}。
+     */
+    @Test
+    void descriptorlessSelectorStaysUnmappedAndRefusesAtConvert(@TempDir Path directory) throws IOException {
+        MemberAnnotations.Enrichment enrichment =
+                MemberAnnotations.enrich("FABRIC", MIXIN_CLASS, MIXIN_ENTRY, mixinWithDescriptorlessSelector());
 
         assertTrue(
-                enrichment.declared().unmappable().isEmpty(),
-                () -> "无描述符选择器不该再产生未映射声明: " + enrichment.declared().unmappable());
+                enrichment.declared().unmappable().stream()
+                        .anyMatch(item -> item.declaration().equals("injection-selector-without-descriptor")),
+                () -> "无描述符选择器必须仍记为未映射: " + enrichment.declared().unmappable());
         assertTrue(
-                enrichment.declared().injections().stream().anyMatch(injection -> injection.targetMember().equals("tick")),
-                () -> "承载的选择器必须进入注入清单，留给宿主阶段解析: " + enrichment.declared().injections());
+                enrichment.declared().injections().stream().noneMatch(injection -> injection.targetMember().equals("tick")),
+                () -> "裸方法名不得进入注入清单: " + enrichment.declared().injections());
+
+        FabricConverter.Outcome outcome = new FabricConverter().convert(modJar(directory, mixinWithDescriptorlessSelector()));
+        FabricConverter.Outcome.Refused refused =
+                assertInstanceOf(FabricConverter.Outcome.Refused.class, outcome, () -> "无描述符选择器必须整件拒绝: " + outcome);
+        assertEquals("UNMAPPED_DECLARATIONS", refused.refusal().code());
     }
 
     @Test
@@ -100,27 +174,15 @@ class MemberAnnotationsTest {
                 MemberAnnotations.enrich("FABRIC", MIXIN_CLASS, MIXIN_ENTRY, mixinWithUnknownMemberAnnotation());
 
         List<MixinClassReader.Unmapped> residual = enrichment.declared().unmappable();
-        assertEquals(1, residual.size(), () -> "不认识的成员注解必须仍记成未映射: " + residual);
-        assertEquals("Deprecated", residual.get(0).declaration());
+        assertTrue(
+                residual.stream().anyMatch(item -> item.declaration().equals("Deprecated")),
+                () -> "不认识的成员注解必须仍记成未映射: " + residual);
+        assertEquals(2, residual.size(), () -> "未映射条目不得被记载层吞掉: " + residual);
 
         FabricConverter.Outcome outcome = new FabricConverter().convert(modJar(directory, mixinWithUnknownMemberAnnotation()));
         FabricConverter.Outcome.Refused refused =
                 assertInstanceOf(FabricConverter.Outcome.Refused.class, outcome, () -> "未知成员注解必须整件拒绝: " + outcome);
         assertEquals("UNMAPPED_DECLARATIONS", refused.refusal().code());
-    }
-
-    @Test
-    void memberAnnotatedArtifactConvertsThroughTheRealConverter(@TempDir Path directory) throws IOException {
-        FabricConverter.Outcome outcome = new FabricConverter().convert(modJar(directory, memberAnnotationMixin()));
-
-        FabricConverter.Outcome.Converted converted =
-                assertInstanceOf(FabricConverter.Outcome.Converted.class, outcome, () -> "成员级注解必须不再阻断转换: " + outcome);
-        UmIr.Mod ir = converted.ir();
-        assertTrue(ir.unmappedDeclarations().isEmpty(), () -> "不该留下未映射声明: " + ir.unmappedDeclarations());
-        assertTrue(
-                ir.mixins().get(0).mixins().get(0).injectionTargets().stream()
-                        .anyMatch(target -> target.strategy() == UmIr.InjectionStrategy.ACCESSOR),
-                () -> "@Accessor 的既有映射必须保留: " + ir.mixins());
     }
 
     // ------------------------------------------------------------------ 夹具

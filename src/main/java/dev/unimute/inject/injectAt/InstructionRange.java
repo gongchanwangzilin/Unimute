@@ -26,6 +26,16 @@ import java.util.OptionalInt;
  */
 final class InstructionRange {
 
+    /**
+     * 能当区间端点的 {@code @At} 种类。
+     *
+     * <p>词表里还有 {@code STORE}/{@code LOAD} 这类"我们还没解释"的种类：它们不是"没有端点"，也不能
+     * 退化成"匹配不到所以拒绝"——那会让人以为是宿主版本不对。这里单列一条拒绝码，把"我们不认"说清楚。
+     */
+    private static final java.util.Set<AtKind> ENDPOINT_KINDS =
+            java.util.Set.of(AtKind.HEAD, AtKind.RETURN, AtKind.TAIL, AtKind.INVOKE, AtKind.FIELD, AtKind.NEW);
+
+
     /** 闭区间两端，单位是指令序号。 */
     record Range(int from, int to) {
 
@@ -42,6 +52,10 @@ final class InstructionRange {
 
     /** 区间求值失败的原因。 */
     enum Problem {
+
+        /** 端点种类我们还没解释（{@code STORE}/{@code LOAD} 等）：不是匹配不到，是能力缺口。 */
+        ENDPOINT_UNSUPPORTED,
+
         ENDPOINT_UNMATCHED,
         ENDPOINT_NOT_UNIQUE,
         REVERSED
@@ -64,6 +78,18 @@ final class InstructionRange {
      * @param slice 计划的 slice；空表示整个方法
      */
     static Result resolve(HostScan.MethodFacts facts, Optional<Slice> slice) {
+        if (slice.isPresent()) {
+            if (!ENDPOINT_KINDS.contains(slice.get().from().kind())) {
+                return new Result.Failed(Problem.ENDPOINT_UNSUPPORTED,
+                        "slice.from=" + slice.get().from().kind() + " 不能作为区间端点；可用种类为 "
+                                + ENDPOINT_KINDS);
+            }
+            if (!ENDPOINT_KINDS.contains(slice.get().to().kind())) {
+                return new Result.Failed(Problem.ENDPOINT_UNSUPPORTED,
+                        "slice.to=" + slice.get().to().kind() + " 不能作为区间端点；可用种类为 "
+                                + ENDPOINT_KINDS);
+            }
+        }
         if (facts.instructionCount() == 0) {
             return new Result.Failed(Problem.ENDPOINT_UNMATCHED, "方法体里一条指令都没有，区间无从求值");
         }

@@ -71,6 +71,17 @@ else
     fail=1
 fi
 
+# 崩在渲染/服务端线程时**没有** main 异常，原版只留下自己的崩溃报告；不认这一条就会把
+# 「游戏里崩了」判成 PASS（实测：第五次真启动 12 条 atlas 齐、世界进得去，随后 AbstractMethodError）。
+game_crash=$(grep -a -c -E '#@!@# Game crashed!|crash-reports/crash-[0-9]{4}-[0-9]{2}-' "$LOG")
+if [ "$game_crash" -eq 0 ]; then
+    printf 'GAMECRASH PASS  没有原版崩溃报告（Game crashed / crash-reports/crash-…）\n'
+else
+    printf 'GAMECRASH FAIL  出现原版崩溃报告 %s 处（崩在渲染/服务端线程，没有 main 异常）: %s\n' \
+        "$game_crash" "$(grep -a -o -m1 -E 'crash-reports[/\\]crash-[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9.]+-client\.txt' "$LOG")"
+    fail=1
+fi
+
 brand=$(grep -a -c -E "cpw\.mods|net\.fabricmc\.loader|fmlloader|KnotClient|earlydisplay" "$LOG")
 printf 'BRAND     %s  第三方加载器字样 %s 条（必须 0）\n' "$([ "$brand" -eq 0 ] && echo PASS || echo FAIL)" "$brand"
 [ "$brand" -eq 0 ] || fail=1

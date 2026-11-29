@@ -233,7 +233,18 @@ public final class OverwriteTransform {
     /** Mixin 类里跟 {@code @Overwrite} 有关的事实：类名与处理器（同名同描述符）。 */
     private record MixinFacts(String className, Optional<HandlerFacts> handler) {
 
+        /**
+         * 读 Mixin 侧的处理器。
+         *
+         * <p>处理器是<b>Mixin 自己声明的方法</b>，所以按 {@code plan.handler()} 找，不按目标方法名找：
+         * 目标名可能是覆写关系落到实现类之后的名字（{@code method_4707} → {@code a}），拿它去 Mixin 里
+         * 找必然找不到，报出来却是「Mixin 没有这个处理器」——那句理由会把读者引到模组身上。
+         */
         static MixinFacts of(byte[] bytes, InjectionPlan plan) {
+            String handlerMember = plan.handler();
+            int paren = handlerMember.indexOf('(');
+            String handlerName = handlerMember.substring(0, paren);
+            String handlerDescriptor = handlerMember.substring(paren);
             String[] className = {null};
             Map<String, HandlerFacts> handlers = new LinkedHashMap<>();
             new ClassReader(bytes).accept(new ClassVisitor(Opcodes.ASM9) {
@@ -246,7 +257,7 @@ public final class OverwriteTransform {
                 @Override
                 public MethodVisitor visitMethod(
                         int access, String name, String descriptor, String signature, String[] exceptions) {
-                    if (!name.equals(plan.targetMethod()) || !descriptor.equals(plan.targetDescriptor())) {
+                    if (!name.equals(handlerName) || !descriptor.equals(handlerDescriptor)) {
                         return null;
                     }
                     MethodRecipe body = new MethodRecipe();
@@ -257,7 +268,7 @@ public final class OverwriteTransform {
             if (className[0] == null) {
                 throw new IllegalArgumentException("class 头读不出来");
             }
-            return new MixinFacts(className[0], Optional.ofNullable(handlers.get(plan.targetDescriptor())));
+            return new MixinFacts(className[0], Optional.ofNullable(handlers.get(handlerDescriptor)));
         }
     }
 

@@ -1965,6 +1965,26 @@ def git_info(root: str):
         return "unknown", "unknown"
 
 
+SHIM_API_ORIGINS = ("unconsumed", "placeholder-throw", "weak-ref-only")
+
+
+def shim_api_counts(findings, units):
+    """垫片一节的固定三数。每轮只报这一行：总条数看不出垫片是在长大还是在烂。"""
+    shim = [x for x in findings if x.category == "shim-api"]
+    by_origin = collections.Counter(x.origin_category or "unconsumed" for x in shim)
+    triple = {k: by_origin.get(k, 0) for k in SHIM_API_ORIGINS}
+    empty = [p for p in SHIM_PREFIXES if not any(u.rel.startswith(p) for u in units)]
+    return {
+        **triple,
+        "total": len(shim),
+        "empty_prefixes": empty,
+        "line": (f"3b 垫片：unconsumed {triple['unconsumed']} / "
+                 f"placeholder-throw {triple['placeholder-throw']} / "
+                 f"weak-ref-only {triple['weak-ref-only']}"
+                 f"（合计 {len(shim)}，均不进 HIGH）"),
+    }
+
+
 def render_markdown(report) -> str:
     meta = report["meta"]
     f = report["findings"]
@@ -2019,20 +2039,23 @@ def render_markdown(report) -> str:
             out.append(table(rows) + "\n")
 
     shim = [x for x in f if x["category"] == "shim-api"]
+    api = report["meta"]["shim_api"]
+    out.append("## 3b. 垫片 API（由模组消费）\n")
+    out.append(f"**{api['line']}**\n")
+    out.append("这一行固定成三数，每轮只报它——总条数看不出垫片是在长大还是在烂。"
+               "这些成员的消费者在仓外的模组字节码里，仓内直接调用反而是缺陷（我们替模组做决定），"
+               "所以全部**不进 HIGH**。其中 `placeholder-throw` 就是**本次放弃的能力**（上游有、我们抛 "
+               "UnsupportedOperationException），启动摘要要逐条列出，供应消费对账。\n")
     if shim:
-        by_origin = collections.Counter(x.get("origin_category") or "unconsumed" for x in shim)
         by_file = collections.Counter(x["file"] for x in shim)
-        out.append("## 3b. 垫片 API（由模组消费）\n")
-        out.append(f"共 {len(shim)} 条，全部**不进 HIGH**：这些成员的消费者在仓外的模组字节码里，"
-                   "仓内直接调用反而是缺陷（我们替模组做决定）。按来源分："
-                   + "、".join(f"{k} {v} 条" for k, v in sorted(by_origin.items(), key=lambda kv: -kv[1]))
-                   + "。其中 `placeholder-throw` 就是**本次放弃的能力**（上游有、我们抛 "
-                   "UnsupportedOperationException），启动摘要要逐条列出，供应消费对数。\n")
         out.append("| 垫片文件 | 条数 |")
         out.append("| --- | --- |")
         for rel, n in by_file.most_common():
             out.append(f"| `{rel}` | {n} |")
         out.append("")
+    else:
+        out.append("本树没有任何垫片目录，六个前缀全是空豁免：`0 / 0 / 0` 说明的是"
+                   "「本树没有垫片面」，不是「垫片没了」，所以这一行必须连根与 commit 一起报。\n")
 
     out.append("## 4. 逐条证据\n")
     for x in f:
@@ -2201,6 +2224,7 @@ def main(argv=None) -> int:
     findings.sort(key=lambda x: (sev_rank[x.severity], cat_rank.get(x.category, 9), x.file, x.line))
 
     locate_failures = verify_locations(units, findings)
+    shim_api = shim_api_counts(findings, units)
     sha, branch = git_info(root)
     report = {
         "meta": {
@@ -2218,6 +2242,7 @@ def main(argv=None) -> int:
             "shim_prefix_version": SHIM_PREFIX_VERSION,
             "shim_prefixes": list(SHIM_PREFIXES),
             "shim_prefix_files": {p: sum(1 for u in units if u.rel.startswith(p)) for p in SHIM_PREFIXES},
+            "shim_api": shim_api,
         },
         "findings": [dataclasses.asdict(x) for x in findings],
         "skipped": dict(skipped),
@@ -2273,6 +2298,7 @@ def main(argv=None) -> int:
         cats = collections.Counter(x.category for x in findings)
         print(f"OK: {len(findings)} findings — HIGH {counts['HIGH']} / MED {counts['MED']} / "
               f"LOW {counts['LOW']}")
+        print(report["meta"]["shim_api"]["line"])
         for k, v in cats.most_common():
             print(f"  {v:5d}  {k}")
         for k, v in sorted(skipped.items(), key=lambda kv: -kv[1]):

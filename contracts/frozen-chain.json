@@ -420,5 +420,15 @@
     "parentCommit" : "6be3f00ad7d4e57c91d3ec5f97116139a3e83785",
     "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
     "reason" : "CLS-006 归档：新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（按主导者裁决把端点形态缺口码定回 MIXIN_SLICE_UNSUPPORTED，SLICE_ENDPOINT_UNSUPPORTED 退役）。"
+  }, {
+    "seq" : 43,
+    "version" : "1.2.70",
+    "manifestSha256" : "b0089fe180dc05fcaf84f3c6b884e935ec11716fbdbdd3ef618739604fb19f7f",
+    "anchorSha256" : "322e3d752564a4e0291f8cd324679c188a424d72995941877141d194c126e83e",
+    "previousEntrySha256" : "b4e36bc1fa5467afbf5ba4b1659b0bcb6ddc9a3d3f4e166097fdf3bd2befd257",
+    "commit" : "2c8bf6d6da856544c43bc40e1b514f087e25e201",
+    "parentCommit" : "c3a94077726cb13c43ea6442f0cf0ac5d0b5db67",
+    "changed" : [ "src/test/java/dev/unimute/failure/EventCodesTest.java" ],
+    "reason" : "CLS-006 归档：新增 1 项、变更 0 项、移除 0 项——新增 src/test/java/dev/unimute/failure/EventCodesTest.java（记账事件码不许被当成拒绝码，保护通过率分母）；产品侧新增 src/main/java/dev/unimute/failure/EventCodes.java 登记 METADATA_STUB_IGNORED 与 HYBRID_FORMAT_CHOSEN，该文件不在冻结清单管辖。"
   } ]
 }

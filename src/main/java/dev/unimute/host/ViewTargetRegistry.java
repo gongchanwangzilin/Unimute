@@ -5,6 +5,7 @@ import dev.unimute.failure.LoadRefusal;
 import dev.unimute.failure.Refusals;
 import dev.unimute.preflight.InjectionTargetRegistry;
 import dev.unimute.preflight.host.HostClassView;
+import dev.unimute.preflight.selector.SelectorResolver;
 
 import java.util.Objects;
 import java.util.Set;
@@ -53,13 +54,69 @@ final class ViewTargetRegistry implements InjectionTargetRegistry {
         return new ViewTargetRegistry(Objects.requireNonNull(view, "类视图不得为空：空视图必须显式建成 Uncovered"));
     }
 
+    /**
+     * 选择器形态判定：**不写第二套语法**，一律走 {@link SelectorResolver#parse}。
+     *
+     * <p>为什么要借它：同一段选择器文本今天在两个消费站点被各自解析过，一处认前缀通配、另一处当畸形，
+     * 于是一件正常的 modernfix（14 条 `*` 选择器、`required=true`）被整件判死，理由是「注入成员不是合法的
+     * name+descriptor」——而通配是 Mixin 的合法语法，我们的问题是「没有多值入口」。
+     *
+     * <p>四档分开落码，都不判死模组：通配 → {@code MIXIN_TARGET_WILDCARD_UNSUPPORTED}；正则 →
+     * {@code MIXIN_TARGET_SELECTOR_REGEX_UNSUPPORTED}；只有名字没有描述符 → {@code MIXIN_TARGET_MEMBER_AMBIGUOUS}
+     * （我们不替模组挑候选）；语法的确不成立 → {@code MIXIN_TARGET_MEMBER_MALFORMED}。
+     */
     @Override
     public Resolution resolve(String targetClass, String member) {
-        MemberMember parsed = MemberMember.parse(targetClass, member);
-        if (parsed.malformed != null) {
-            return unresolved(CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_MALFORMED, targetClass + "#" + member,
-                    parsed.malformed);
+        if (targetClass == null || targetClass.isBlank()) {
+            return unresolved(CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_MALFORMED, String.valueOf(member),
+                    "目标类为空，成员声明 " + member + " 无从定位");
         }
+        if (member == null || member.isBlank()) {
+            return unresolved(CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_MALFORMED, targetClass + "#",
+                    "空成员声明：目标 " + targetClass + " 必须写成 name+descriptor");
+        }
+        // 裸量词：上游 {@code MemberInfo} 用 {@code *}（Quantifier.ANY，全部成员）与 {@code +}
+        // （Quantifier.PLUS，至少一个）表示「这个成员声明适用于所有匹配成员」。合法语法，我们没有多值入口。
+        // 共享解析器今天不认这两形态（它对 {@code ""} 判不出名字），所以在这里先判，判完再交给它。
+        if (member.equals("*") || member.equals("+")) {
+            return unresolved(CapabilityGapCodes.Code.MIXIN_TARGET_WILDCARD_UNSUPPORTED,
+                    targetClass + "#" + member,
+                    "成员选择器是通配量词 " + member + "（上游 Quantifier.ANY/PLUS：全部成员/至少一个匹配），"
+                            + "是合法语法；我们的入口只接受单值（我们的债，不是模组写错）");
+        }
+        SelectorResolver.Parsed parsed = SelectorResolver.parse(member);
+        if (parsed instanceof SelectorResolver.Parsed.Malformed malformed) {
+            return unresolved(CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_MALFORMED, targetClass + "#" + member,
+                    "成员声明不是合法的 name+descriptor，也不是合法的选择器形态: " + malformed.text());
+        }
+        if (parsed instanceof SelectorResolver.Parsed.Regex regex) {
+            return unresolved(CapabilityGapCodes.Code.MIXIN_TARGET_SELECTOR_REGEX_UNSUPPORTED,
+                    targetClass + "#" + member,
+                    "选择器是正则 /" + regex.pattern() + "/：正则是 Mixin 的合法语法，我们不解释它（我们的债）");
+        }
+        if (parsed instanceof SelectorResolver.Parsed.Wildcard wildcard) {
+            return unresolved(CapabilityGapCodes.Code.MIXIN_TARGET_WILDCARD_UNSUPPORTED,
+                    targetClass + "#" + member,
+                    "选择器是前缀通配 " + wildcard.prefix() + "*：通配是 Mixin 的合法语法，我们的入口只接受单值"
+                            + "（我们的债，不是模组写错）");
+        }
+        if (parsed instanceof SelectorResolver.Parsed.Descriptorless descriptorless) {
+            return unresolved(CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_AMBIGUOUS, targetClass + "#" + member,
+                    "选择器只给了名字 " + descriptorless.name() + "、没有描述符：我们不替模组挑候选成员");
+        }
+        if (parsed instanceof SelectorResolver.Parsed.Qualified qualified) {
+            if (qualified.member().isBlank()) {
+                return unresolved(CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_MALFORMED, targetClass + "#" + member,
+                        "只有声明者前缀、没有成员名: " + qualified.owner());
+            }
+            // 声明者前缀是更强的主张：判定收窄到那个 owner，而不是丢掉前缀在原目标上查。
+            return resolve(qualified.owner().replace('/', '.'), qualified.member());
+        }
+        if (!(parsed instanceof SelectorResolver.Parsed.Explicit explicit)) {
+            throw new IllegalStateException("选择器解析给出了未登记的形态: " + parsed);
+        }
+        String name = explicit.name();
+        String descriptor = explicit.descriptor();
 
         HostClassView.Lookup owner = view.resolve(targetClass);
         if (owner instanceof HostClassView.Lookup.Uncovered uncovered) {
@@ -78,7 +135,7 @@ final class ViewTargetRegistry implements InjectionTargetRegistry {
             throw new IllegalStateException("类视图回答了未登记的结局: " + owner);
         }
 
-        HostClassView.MemberLookup memberLookup = view.resolveMember(hit.internalName(), parsed.name, parsed.descriptor);
+        HostClassView.MemberLookup memberLookup = view.resolveMember(hit.internalName(), name, descriptor);
         if (memberLookup instanceof HostClassView.MemberLookup.Hit memberHit) {
             HostClassView.MemberRef ref = memberHit.ref();
             return new Resolution.Resolved(targetClass, ref.name() + ref.descriptor(), memberHit.declaredBy());
@@ -107,32 +164,5 @@ final class ViewTargetRegistry implements InjectionTargetRegistry {
     private static Resolution unresolved(CapabilityGapCodes.Code code, String subject, String detail) {
         LoadRefusal refusal = Refusals.capabilityGap(COMPONENT, INVARIANT, CLAUSE, code.code(), subject, detail);
         return new Resolution.Unresolved(refusal);
-    }
-
-    /** 成员声明的拆解结果：{@code name(+descriptor)}；拆不出来时 {@code malformed} 带原文理由。 */
-    private record MemberMember(String name, String descriptor, String malformed) {
-
-        static MemberMember parse(String targetClass, String member) {
-            if (targetClass == null || targetClass.isBlank()) {
-                return new MemberMember("", "", "目标类为空，成员声明 " + member + " 无从定位");
-            }
-            if (member == null || member.isBlank()) {
-                return new MemberMember("", "", "空成员声明：目标 " + targetClass + " 必须写成 name+descriptor");
-            }
-            int paren = member.indexOf('(');
-            if (paren > 0) {
-                return new MemberMember(member.substring(0, paren), member.substring(paren), null);
-            }
-            if (paren == 0) {
-                return new MemberMember("", "", "成员声明缺名字: " + targetClass + "#" + member);
-            }
-            int colon = member.indexOf(':');
-            if (colon > 0 && colon < member.length() - 1) {
-                return new MemberMember(member.substring(0, colon), member.substring(colon + 1), null);
-            }
-            return new MemberMember("", "",
-                    "成员声明不是合法的 name+descriptor: " + targetClass + "#" + member
-                            + "（方法要写 (…)T，字段要写 :L…; 或 :I）");
-        }
     }
 }

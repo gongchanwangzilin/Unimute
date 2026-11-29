@@ -32,6 +32,31 @@ public final class RefMap {
 
     private RefMap() {}
 
+    /**
+     * 没有 {@code refmap} 键时按约定找文件名。
+     *
+     * <p>Forge / MixinGradle 的约定是「配置名去掉 {@code .mixins} 再加 {@code .refmap.json}」，
+     * create 就是这样：{@code create.mixins.json} 旁边放着 {@code create.refmap.json}，配置里一个字都不提。
+     * 只认声明不看约定，等于让这类制品的命名成员永远解析不到。
+     */
+    public static List<String> conventionalCandidates(String configEntry) {
+        String base = configEntry.endsWith(".json")
+                ? configEntry.substring(0, configEntry.length() - ".json".length())
+                : configEntry;
+        int slash = base.lastIndexOf('/');
+        String directory = slash < 0 ? "" : base.substring(0, slash + 1);
+        String name = slash < 0 ? base : base.substring(slash + 1);
+        List<String> candidates = new ArrayList<>();
+        if (name.endsWith(".mixins")) {
+            candidates.add(directory + name.substring(0, name.length() - ".mixins".length()) + ".refmap.json");
+        }
+        candidates.add(base + ".refmap.json");
+        if (name.startsWith("mixins.")) {
+            candidates.add(directory + "mixin." + name.substring("mixins.".length()) + ".json");
+        }
+        return List.copyOf(candidates);
+    }
+
     /** 空表：制品没声明 refmap，或声明的文件不在制品里。 */
     public static RefMap empty() {
         return new RefMap();

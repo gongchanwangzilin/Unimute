@@ -868,7 +868,14 @@ public final class FabricConverter {
         private void loadRefMap(com.fasterxml.jackson.databind.JsonNode config, String configEntry) {
             activeRefMap = RefMap.empty();
             com.fasterxml.jackson.databind.JsonNode declared = config.get("refmap");
+            if (declared != null && declared.isNull()) {
+                return;
+            }
             if (declared == null) {
+                // 没写 refmap 键：按约定找（create.mixins.json → create.refmap.json）。
+                // 约定文件也不在时静默返回——没有任何映射表可用，解析不了的成员会在预检里以能力缺口出码。
+                String conventional = firstExistingRefMap(configEntry);
+                loadRefMapFile(conventional, configEntry, false);
                 return;
             }
             if (!declared.isTextual() || declared.asText().isBlank()) {
@@ -878,13 +885,33 @@ public final class FabricConverter {
                         "MIXIN_CONFIG_INVALID");
                 return;
             }
-            String entry = declared.asText();
+            loadRefMapFile(declared.asText(), configEntry, true);
+        }
+
+        /** 约定文件名里第一个真实存在的 refmap；都没有返回 {@code null}。 */
+        private String firstExistingRefMap(String configEntry) {
+            for (String candidate : RefMap.conventionalCandidates(configEntry)) {
+                if (jar.has(candidate)) {
+                    return candidate;
+                }
+            }
+            return null;
+        }
+
+        /**
+         * 装载一份 refmap：{@code declared} 表示它是配置里写明的（写明了却不带是制品缺陷，要留痕），
+         * 约定找到的则不带就正常跳过。
+         */
+        private void loadRefMapFile(String entry, String configEntry, boolean declared) {
+            if (entry == null) {
+                return;
+            }
             if (!jar.has(entry)) {
-                refuseModDefect(
-                        "Mixin 配置 " + configEntry + " 声明 refmap \"" + entry + "\"，但制品里没有该条目："
-                                + "混合类里的命名成员将无处解析",
-                        List.of(configEntry + "#/refmap", entry),
-                        "MIXIN_CONFIG_INVALID");
+                unmapped.add(new UmIr.UnmappedDeclaration(
+                        "mixinConfig.refmap (" + configEntry + ")",
+                        configEntry + "#/refmap",
+                        "声明的 refmap \"" + entry + "\" 不在制品里：命名成员没有映射表可用，"
+                                + "能解析的照旧解析，解析不了的由预检以能力缺口出码"));
                 return;
             }
             try {

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.unimute.convert.GapLedger;
 import dev.unimute.convert.MixinClassReader;
+import dev.unimute.convert.RefMap;
 import dev.unimute.convert.member.MemberAnnotations;
 import dev.unimute.convert.SourceJar;
 import dev.unimute.convert.TargetVersion;
@@ -138,12 +139,12 @@ public final class ForgeConverter {
 
     /** {@code [[mixins]]} 之外可映射的 Mixin 配置键；{@code client} / {@code server} 是额外的 Mixin 类清单。 */
     private static final Set<String> MIXIN_CONFIG_SUPPORTED_KEYS =
-            Set.of("package", "mixins", "client", "server", "required", "injectors");
+            Set.of("package", "mixins", "client", "server", "required", "injectors", "refmap");
 
     private static final List<String> MIXIN_CLASS_LISTS = List.of("mixins", "client", "server");
 
     /** 对 UMIR v1 语义无影响的 Mixin 配置元数据键：不改变注入目标集合。 */
-    private static final Set<String> MIXIN_CONFIG_IGNORED_KEYS = Set.of("compatibilityLevel", "minVersion", "refmap");
+    private static final Set<String> MIXIN_CONFIG_IGNORED_KEYS = Set.of("compatibilityLevel", "minVersion");
 
     private static final String DEPENDENCIES_PREFIX = "dependencies.";
 
@@ -738,6 +739,7 @@ public final class ForgeConverter {
                         List.of(configEntry + "#/package"));
             }
             String packageName = packageNode.asText();
+            loadRefMap(config, configEntry);
             boolean required = resolveRequired(config, configEntry);
             List<UmIr.MixinClass> mixinClasses = new ArrayList<>();
             Map<String, String> declaredIn = new TreeMap<>();
@@ -883,6 +885,93 @@ public final class ForgeConverter {
             }
         }
 
+        /** 当前这份 mixin 配置的 refmap；没有声明、声明成 null、或声明了但解析不了时是空表。 */
+        private RefMap activeRefMap = RefMap.empty();
+
+        /**
+         * 读 {@code refmap} 并装载：它是混合类里命名成员 → intermediary 成员的唯一映射来源。
+         *
+         * <p>{@code "refmap": null} 是合法的「没有重映射表」声明，不拒绝；声明了文件名但制品里没有该条目时
+         * 记一条元数据缺口（开发期 jar 常这样），不整件拒绝——真正依赖它的命名成员会在预检里以能力缺口出码，
+         * 不会静默通过。JSON 本身读不出来才拒绝：那是制品缺陷。
+         */
+        private void loadRefMap(JsonNode config, String configEntry) {
+            activeRefMap = RefMap.empty();
+            JsonNode declared = config.get("refmap");
+            if (declared == null || declared.isNull()) {
+                String conventional = firstExistingRefMap(configEntry);
+                if (conventional != null) {
+                    loadRefMapFile(conventional, configEntry);
+                }
+                return;
+            }
+            if (!declared.isTextual() || declared.asText().isBlank()) {
+                refuseModDefect(
+                        "MIXIN_CONFIG_INVALID",
+                        "Mixin 配置 " + configEntry + " 的 refmap 必须是字符串或 null，实际是 "
+                                + declared.getNodeType(),
+                        List.of(configEntry + "#/refmap"));
+                return;
+            }
+            loadRefMapFile(declared.asText(), configEntry);
+        }
+
+        /** 约定文件名里第一个真实存在的 refmap；都没有返回 {@code null}。 */
+        private String firstExistingRefMap(String configEntry) {
+            for (String candidate : RefMap.conventionalCandidates(configEntry)) {
+                if (jar.has(candidate)) {
+                    return candidate;
+                }
+            }
+            return null;
+        }
+
+        /** 装载一份 refmap；写明了却不带要留痕，约定找到的不带就跳过。 */
+        private void loadRefMapFile(String entry, String configEntry) {
+            if (entry == null) {
+                return;
+            }
+            if (!jar.has(entry)) {
+                unmapped.add(new UmIr.UnmappedDeclaration(
+                        "mixinConfig.refmap (" + configEntry + ")",
+                        configEntry + "#/refmap",
+                        "声明的 refmap \"" + entry + "\" 不在制品里：命名成员没有映射表可用，"
+                                + "能解析的照旧解析，解析不了的由预检以能力缺口出码"));
+                return;
+            }
+            try {
+                activeRefMap = RefMap.parse(jar.requireEntry(entry));
+            } catch (java.io.IOException | RuntimeException unreadable) {
+                refuseModDefect(
+                        "MIXIN_CONFIG_INVALID",
+                        "Mixin 配置 " + configEntry + " 的 refmap \"" + entry + "\" 无法解析（"
+                                + unreadable.getClass().getSimpleName() + ": " + unreadable.getMessage() + "）",
+                        List.of(configEntry + "#/refmap", entry));
+            }
+        }
+
+        /**
+         * 不认识的 {@code @Slice} 的 {@code @At} 种类：转换期直接拒绝。
+         *
+         * <p>把不认的 slice 当成「没写 slice」等于把注入范围从一段放大到整个方法。
+         */
+        private void refuseModSlice(
+                String className,
+                String classEntry,
+                MixinClassReader.Injection injection,
+                String configEntry) {
+            boolean fromBad = injection.slice().from() != null
+                    && injection.slice().from().kind() == UmIr.SliceAtKind.UNRECOGNIZED;
+            String where = fromBad ? "slice.from" : "slice.to";
+            String raw = fromBad ? injection.slice().from().target() : injection.slice().to().target();
+            refuseModDefect(
+                    "MIXIN_SLICE_UNSUPPORTED",
+                    "混合类 " + className + " 的 @" + injection.strategy().name() + "（" + injection.targetMember()
+                            + "）声明了 " + where + " 的 @At(\"" + raw + "\")，本加载器不支持该注入点种类："
+                            + "拒绝而不是按全方法注入，因为那会把注入范围放大到整个方法",
+                    List.of(configEntry, classEntry));
+        }
+
         private Optional<UmIr.MixinClass> readMixinClass(
                 String configEntry, String packageName, String simpleName, String pointer) {
             String className = packageName + "." + simpleName;
@@ -908,9 +997,19 @@ public final class ForgeConverter {
             List<UmIr.InjectionTarget> targets = new ArrayList<>();
             for (String targetClass : declared.targetClasses()) {
                 for (MixinClassReader.Injection injection : declared.injections()) {
+                    if (injection.slice() != null && injection.slice().hasUnrecognized()) {
+                        refuseModSlice(className, classEntry, injection, configEntry);
+                        return Optional.empty();
+                    }
+                    String member = injection.targetMember();
+                    RefMap.Resolved mapped =
+                            activeRefMap.resolve(classEntry.substring(0, classEntry.length() - 6), member);
+                    if (mapped != null) {
+                        member = mapped.member();
+                    }
                     targets.add(new UmIr.InjectionTarget(
                             targetClass,
-                            injection.targetMember(),
+                            member,
                             injection.strategy(),
                             new UmIr.Origin(SOURCE_LOADER, classEntry, injection.location()),
                             injection.slice()));

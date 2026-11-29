@@ -36,6 +36,40 @@ LONG_PATH=$SANDBOX/$LONG_DIR/does-not-exist.tiny
 say() { echo "== $*"; }
 fail() { echo "FAIL $*"; FAILED=$((FAILED + 1)); }
 
+# 用像素判「有没有被裁」，不用眼睛判。判据同一条：内容落在离右/下边缘 8 像素以内 = 被裁。
+# 对象是页面自己的渲染帧（failure-page.png，768×543 的客户区内容），不是窗口抓图——
+# 本机对 Swing 窗口的三种抓法各自失真（PrintWindow 回来是黑的并把内容推到右下、客户区 BitBlt 偏 6 像素
+# 且右边截掉、桌面 DC 抓到的是另一块区域），抓图因此只作环境证据，不作判据。
+panel_clip() {
+    local name=$1
+    local image="$SANDBOX/shots-dump-$name/failure-page.png"
+    [ -f "$image" ] || { fail "$name: 没有页面渲染帧 $image"; return; }
+    python - "$(win "$image")" "$name" <<'PY'
+import sys
+from collections import Counter
+from PIL import Image
+
+path, name = sys.argv[1], sys.argv[2]
+im = Image.open(path).convert('RGB')
+w, h = im.size
+bg = Counter(im.getdata()).most_common(1)[0][0]
+def nonbg(p):
+    return abs(p[0] - bg[0]) > 12 or abs(p[1] - bg[1]) > 12 or abs(p[2] - bg[2]) > 12
+cols = [x for x in range(w) if any(nonbg(im.getpixel((x, y))) for y in range(h))]
+rows = [y for y in range(h) if any(nonbg(im.getpixel((x, y))) for x in range(w))]
+right_edge = sum(1 for y in range(h) for x in range(max(0, w - 8), w) if nonbg(im.getpixel((x, y))))
+bottom_edge = sum(1 for x in range(w) for y in range(max(0, h - 8), h) if nonbg(im.getpixel((x, y))))
+clipped = right_edge > 0 or bottom_edge > 0
+print("   panel=%dx%d bg=#%02X%02X%02X content=%d..%d x %d..%d rightEdgeNonBg=%d bottomEdgeNonBg=%d clipped=%s"
+      % (w, h, bg[0], bg[1], bg[2], min(cols), max(cols), min(rows), max(rows),
+         right_edge, bottom_edge, "true" if clipped else "false"))
+if clipped:
+    print("FAIL %s: 页面渲染帧里有内容贴在右/下边缘（右 %d 像素、下 %d 像素）" % (name, right_edge, bottom_edge))
+    sys.exit(3)
+PY
+    [ $? -eq 0 ] || FAILED=$((FAILED + 1))
+}
+
 check_dump() {
     local name=$1 expected_tail=$2 min_rows=${3:-1}
     local mirror="$SANDBOX/shots-dump-$name/failure-page.txt"
@@ -85,6 +119,7 @@ run_case() {
     fi
     [ -f "$report" ] || fail "$name: 没有装载报告"
     check_dump "$name" "$expected_tail" "$min_rows"
+    panel_clip "$name"
     echo "   exit=$exit_code crash=${crash:-<none>} report=$report dump=$dump/failure-page.txt"
 }
 
@@ -99,8 +134,20 @@ say "场景 3：超长消息（近 300 字符的映射路径）→ MAPPINGS_UNRE
 run_case longpath "$(win "$JAR");$(win "$GAME")" "-Dunimute.mappings=$(win "$LONG_PATH")" \
     MAPPINGS_UNREADABLE "$LONG_TAIL" 2
 
+say "场景 4：宿主 jar 是坏 zip（走到接缝才失败）→ INTERNAL_DEFECT，且明细带当时的输入"
+BROKEN=${BROKEN:-$SANDBOX/broken-host.jar}
+if [ ! -f "$BROKEN" ]; then
+    python - "$BROKEN" <<'PY'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1], 'w') as jar:
+    jar.writestr('net/minecraft/client/main/Main.class', b'not a class file at all')
+PY
+fi
+run_case brokenhost "$(win "$JAR");$(win "$BROKEN")" "-Dunimute.keep=1" INTERNAL_DEFECT \
+    "我们自己的前提被破坏" 1
+
 if [ "$FAILED" -ne 0 ]; then
     echo "FAIL $FAILED 项不符合预期"
     exit 1
 fi
-echo "OK 启动前失败页三项场景全部通过（窗口截图见 scripts/capture-window.sh 那一路）"
+echo "OK 启动前失败页四项场景全部通过（判据是页面渲染帧的像素，不是窗口抓图）"

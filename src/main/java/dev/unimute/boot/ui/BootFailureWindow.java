@@ -128,7 +128,7 @@ public final class BootFailureWindow {
         frame.setVisible(true);
         frame.toFront();
 
-        dump(page, content, text, blocks);
+        dump(page, frame, content, text, blocks);
 
         long hold = holdMillis();
         if (hold > 0) {
@@ -236,7 +236,9 @@ public final class BootFailureWindow {
      */
     private static float viewHeight(JTextArea area) {
         javax.swing.text.View root = area.getUI().getRootView(area);
-        root.setSize(TEXT_WIDTH, Integer.MAX_VALUE);
+        // 排版宽度是**控件宽度减去内边距**：拿 TEXT_WIDTH 当排版宽度会高估可用宽度，
+        // 折出来的行数比实际显示时少一行，最后一行就被切在下面。
+        root.setSize(TEXT_WIDTH - area.getInsets().left - area.getInsets().right, Integer.MAX_VALUE);
         return root.getPreferredSpan(javax.swing.text.View.Y_AXIS);
     }
 
@@ -264,7 +266,7 @@ public final class BootFailureWindow {
      *
      * <p>{@code fits=false} 就是「这一块被裁掉了」——验收脚本按它判，不靠人眼。
      */
-    private static void dump(BootFailure.Page page, JPanel content, SplashText text,
+    private static void dump(BootFailure.Page page, JFrame frame, JPanel content, SplashText text,
                              Map<String, JTextArea> blocks) {
         String configured = System.getProperty(DUMP_PROPERTY, "");
         if (configured.isBlank()) {
@@ -274,7 +276,7 @@ public final class BootFailureWindow {
         try {
             Files.createDirectories(directory);
             Path textFile = directory.resolve("failure-page.txt");
-            Files.writeString(textFile, mirror(page, text, blocks), StandardCharsets.UTF_8);
+            Files.writeString(textFile, mirror(page, frame, content, text, blocks), StandardCharsets.UTF_8);
             Path imageFile = directory.resolve("failure-page.png");
             BufferedImage image = new BufferedImage(
                     Math.max(1, content.getWidth()), Math.max(1, content.getHeight()),
@@ -290,9 +292,15 @@ public final class BootFailureWindow {
     }
 
     /** 页面上的字，一行一条；随后是每个文字块的几何与「放不放得下」。 */
-    private static String mirror(BootFailure.Page page, SplashText text, Map<String, JTextArea> blocks) {
+    private static String mirror(BootFailure.Page page, JFrame frame, JPanel content, SplashText text,
+                                 Map<String, JTextArea> blocks) {
         String newline = Character.toString(10);
         StringBuilder mirror = new StringBuilder();
+        // 三个宽度写在最前面：窗口、内容面板、文字块。截图宽度与它们对不上就是取证工具的问题，
+        // 与它们一致而文字仍在边缘被切才是排版的问题——两种失真必须能分开。
+        mirror.append("layout window=").append(frame.getWidth()).append('x').append(frame.getHeight())
+                .append(" content=").append(content.getWidth()).append('x').append(content.getHeight())
+                .append(" textWidth=").append(TEXT_WIDTH).append(newline);
         mirror.append("title: ").append(text.get("title")).append(newline);
         mirror.append("heading: ").append(text.get("failureTitle")).append(newline);
         mirror.append("conclusion: ").append(page.conclusion()).append(newline);
@@ -310,6 +318,7 @@ public final class BootFailureWindow {
             int available = area.getHeight() - padding;
             int needed = (int) Math.ceil(viewHeight(area));
             mirror.append("block ").append(block.getKey())
+                    .append(" width=").append(area.getWidth())
                     .append(" chars=").append(area.getText().length())
                     .append(" rows=").append((needed + rowHeight - 1) / rowHeight)
                     .append(" visibleRows=").append(Math.max(1, available / rowHeight))

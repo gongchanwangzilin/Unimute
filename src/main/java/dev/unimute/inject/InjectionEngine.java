@@ -1039,6 +1039,11 @@ public final class InjectionEngine {
             Optional<String> failure = total < minimum
                     ? Optional.of(LedgerCodes.GROUP_MIN_UNMET)
                     : total > maximum ? Optional.of(LedgerCodes.GROUP_MAX_EXCEEDED) : Optional.empty();
+            // total 在上面的循环里累加过，进 lambda 前先取成 final：捕获可变局部变量编译不过，
+            // 也不能为了编过把 ifPresent 换回 isEmpty()+continue（那等于把刚消掉的空分支请回来）。
+            final int landed = total;
+            final int least = minimum;
+            final int most = maximum;
             for (InjectionPlan member : members) {
                 failure.ifPresent(code -> failures.add(new LedgerEntry(member.sourceRef().mixinClass(),
                         member.sourceRef().annotation(),
@@ -1046,9 +1051,9 @@ public final class InjectionEngine {
                         member.at().map(InjectionPoint::describe).orElse(""),
                         member.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
                         Status.REFUSED, code, Integer.toString(appliedSites.getOrDefault(member, 0)),
-                        "组 " + group.describe() + " 在 " + member.targetClass() + " 上共落成 " + total
+                        "组 " + group.describe() + " 在 " + member.targetClass() + " 上共落成 " + landed
                                 + " 处（本成员 " + appliedSites.getOrDefault(member, 0) + " 处），要求至少 "
-                                + minimum + " 处、至多 " + (maximum == Integer.MAX_VALUE ? "不限" : maximum)
+                                + least + " 处、至多 " + (most == Integer.MAX_VALUE ? "不限" : most)
                                 + " 处；上游对组计数不足是硬失败，本类这次一条都没有写入")));
             }
         }

@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "ac687030f38573ad8f76159fc6617b153e97abfd46cde8db71d4a2928302f145",
+  "sha256" : "a5ecb0084f7e03b6b15f8251cb34a2f309b583fb9899a9991d85654d9d73933b",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "契约冻结重算：新增 1 项、变更 2 项、移除 0 项——新增 src/test/java/dev/unimute/ir/ProvidedFieldsTest.java（provides 的排序/空数组/schema 字段集），变更 DuplicateModIdTest 与 HostProvidedDependenciesTest 的夹具（补实质化入口点类，否则被 MOD_METADATA_MISSING 遮住），涉及 CLS-016",
-  "chainVersion" : "1.2.77"
+  "lastChangeReason" : "契约冻结重算：新增 4 项、变更 2 项、移除 0 项——L2 带进 src/test/java/dev/unimute/convert/RefMapClassRenameTest.java 等四条新用例；DependencyGraphTest 拆成「顺序无关」与「环依赖拒」两条判据，DependencyMappingTest 的数组范围断言改成可求值析取（不再是能力缺口），涉及 CLS-006",
+  "chainVersion" : "1.2.78"
 }

@@ -500,5 +500,15 @@
     "parentCommit" : "59092ca8e87d325593c94c0c39aad67fa0176db4",
     "changed" : [ "src/test/java/dev/unimute/host/DuplicateModIdTest.java", "src/test/java/dev/unimute/host/HostProvidedDependenciesTest.java", "src/test/java/dev/unimute/ir/ProvidedFieldsTest.java" ],
     "reason" : "契约冻结重算：新增 1 项、变更 2 项、移除 0 项——新增 src/test/java/dev/unimute/ir/ProvidedFieldsTest.java（provides 的排序/空数组/schema 字段集），变更 DuplicateModIdTest 与 HostProvidedDependenciesTest 的夹具（补实质化入口点类，否则被 MOD_METADATA_MISSING 遮住），涉及 CLS-016"
+  }, {
+    "seq" : 51,
+    "version" : "1.2.78",
+    "manifestSha256" : "a5ecb0084f7e03b6b15f8251cb34a2f309b583fb9899a9991d85654d9d73933b",
+    "anchorSha256" : "f894874ab29d998c9941c610bcea5f4d234e96049d708eb0d1be8e9ff9e445b4",
+    "previousEntrySha256" : "f162efd047c9f7bceec55280ec7d66d879f0921677422b17948141053d695090",
+    "commit" : "6a1617d2e2e6e67f391e32cc893dc7209dc029d5",
+    "parentCommit" : "c06aa6ae1b241e51a2a0bf33bc0cf17a12b58786",
+    "changed" : [ "src/test/java/dev/unimute/convert/NestedModulesTest.java", "src/test/java/dev/unimute/convert/RefMapClassRenameTest.java", "src/test/java/dev/unimute/depend/DependencyGraphTest.java", "src/test/java/dev/unimute/depend/DependencyGuardTest.java", "src/test/java/dev/unimute/depend/DependencyMappingTest.java", "src/test/java/dev/unimute/depend/ForgeVersionSemanticsTest.java" ],
+    "reason" : "契约冻结重算：新增 4 项、变更 2 项、移除 0 项——L2 带进 src/test/java/dev/unimute/convert/RefMapClassRenameTest.java 等四条新用例；DependencyGraphTest 拆成「顺序无关」与「环依赖拒」两条判据，DependencyMappingTest 的数组范围断言改成可求值析取（不再是能力缺口），涉及 CLS-006"
   } ]
 }

@@ -262,12 +262,21 @@ class DependencyMappingTest {
 
     @Test
     void fabricArrayRangeIsALoaderGapAndNonStringRangeIsAModDefect() throws Exception {
+        // 数组形式的版本范围已不是能力缺口：数组语义是「任一子句成立」，与 || 同义，
+        // 拼成一条可求值的析取即可，语义无损。这条断言原先要求它是 LOADER_DEFECT，
+        // 那是在我们还不会求值析取时的行为，不再是我们要的行为。
         DependencyMappingResult arrayRange =
                 new FabricDependencyMapper().map(json("{\"depends\": {\"minecraft\": [\">=1.20\", \"<1.21\"]}}"));
-        assertEquals(FailureKind.LOADER_DEFECT, arrayRange.unmapped().get(0).kind());
-        assertEquals("depends.minecraft", arrayRange.unmapped().get(0).declaration());
-        assertEquals(FABRIC + "#/depends/minecraft", arrayRange.unmapped().get(0).pointer());
-        assertEquals("UNMAPPED_DECLARATIONS", arrayRange.refusal("m.jar").orElseThrow().code());
+        assertEquals(List.of(), arrayRange.unmapped(), "字符串数组是可求值的析取，不该进未映射栏");
+        assertEquals(
+                ">=1.20 || <1.21",
+                arrayRange.mapped().stream()
+                        .filter(declaration -> declaration.modId().equals("minecraft"))
+                        .findFirst()
+                        .orElseThrow()
+                        .versionRange(),
+                "数组按 || 拼成一条可求值的范围，语义与「任一子句成立」一致");
+        assertTrue(arrayRange.refusal("m.jar").isEmpty(), "能求值的声明不许拒绝");
 
         DependencyMappingResult numericRange =
                 new FabricDependencyMapper().map(json("{\"depends\": {\"minecraft\": 42}}"));

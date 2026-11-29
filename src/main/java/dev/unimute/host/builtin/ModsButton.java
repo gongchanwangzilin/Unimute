@@ -29,6 +29,9 @@ public final class ModsButton {
     /** 尺寸方法找不到：与构造失败分开，因为要补的不是同一样东西。 */
     public static final String DIMENSIONS_UNRESOLVED = "UI_BUTTON_DIMENSIONS_UNRESOLVED";
 
+    /** 「Mods」入口的标签：安装与点击两条日志用同一个串，日志里能对得上。 */
+    private static final String MODS_LABEL = "Mods";
+
     private static final String CLIENT = "net.minecraft.class_310";
     private static final String TEXT = "net.minecraft.class_2561";
     /** 屏幕高度是<b>字段</b>不是方法：1.20.1 的 class_437 里是 field_22790。 */
@@ -86,15 +89,82 @@ public final class ModsButton {
         Object screen = fieldValue(client, "field_1755");
         Class<?> pressActionType = load(host, PRESS_ACTION);
         int y = screenHeight(screen) - 28;
+        // 装之前先把目标屏幕与它已有的子控件数记下来：上一版这一行只印我们要装的坐标，
+        // 于是「按钮装没装进这块屏幕」在日志里看不出来——那是最像证据的一句假话。
+        System.out.println("unimute ui install screen=" + screen.getClass().getName()
+                + " children_before=" + childrenCount(screen));
 
-        Object mods = sized(builder(host, pressActionType, "Mods", () -> System.out.println("unimute ui button pressed")), 8, y, 120, 20);
+        Object mods = sized(builder(host, pressActionType, MODS_LABEL, ModsButton::openMods), 8, y, 120, 20);
         invoke(addChild(screen), screen, mods);
-        System.out.println("unimute ui button x=8 y=" + y + " w=120 h=20");
+        report(screen, MODS_LABEL, mods);
 
         LoadOutcomeModel model = LoadOutcomeModel.from(LoadReportHandle.current());
-        Object report = sized(builder(host, pressActionType, model.buttonLabel(), LoadReportScreen::open), 134, y, 220, 20);
-        invoke(addChild(screen), screen, report);
-        System.out.println("unimute ui report button x=134 y=" + y + " w=220 h=20 label=" + model.buttonLabel());
+        Object reportButton = sized(builder(host, pressActionType, model.buttonLabel(), LoadReportScreen::open),
+                134, y, 220, 20);
+        invoke(addChild(screen), screen, reportButton);
+        report(screen, "LoadReport", reportButton);
+    }
+
+    /**
+     * 一个按钮装好之后的实测证据：屏幕里的子控件数、控件自己的坐标与高度、以及它身上挂的
+     * {@code PressAction} 到底是不是我们那个代理。
+     *
+     * <p>为什么必须回读而不是印我们要的值：印自己的入参证明不了任何事——按钮可能根本没进 children，
+     * 也可能进了但 PressAction 是原版默认的空实现。回读把这三件事都变成可核对的事实。
+     */
+    private static void report(Object screen, String label, Object button) {
+        System.out.println("unimute ui button label=" + label
+                + " children_after=" + childrenCount(screen)
+                + " x=" + fieldValue(button, "field_22758")
+                + " y=" + fieldValue(button, "field_22759")
+                + " h=" + invoke(methodByName(button.getClass(), "h", 0), button)
+                + " action=" + pressActionOf(button)
+                + " bound=" + boundToUs(button));
+    }
+
+    /** 控件身上的 {@code PressAction}（{@code field_22767}）：绑没绑、绑的是谁，一次看清。 */
+    private static String pressActionOf(Object button) {
+        Object action = fieldValue(button, "field_22767");
+        return action == null ? "null" : action.getClass().getName();
+    }
+
+    private static boolean boundToUs(Object button) {
+        Object action = fieldValue(button, "field_22767");
+        return action != null && Proxy.isProxyClass(action.getClass());
+    }
+
+    /** 屏幕当前挂着的可绘制子控件数（{@code class_437#i()}）。 */
+    private static int childrenCount(Object screen) {
+        Object children = invoke(methodByName(screen.getClass(), "i", 0), screen);
+        if (children instanceof java.util.List<?> list) {
+            return list.size();
+        }
+        throw new IllegalStateException(BUILD_FAILED + ": 屏幕的 children() 没返回 List，实际 "
+                + (children == null ? "null" : children.getClass().getName()));
+    }
+
+    /** 按名字 + 参数个数取方法，先本类后父类（{@code children()} 与 {@code h()} 都不在控件自己的类上）。 */
+    private static Method methodByName(Class<?> owner, String name, int arity) {
+        for (Class<?> type = owner; type != null; type = type.getSuperclass()) {
+            for (Method method : type.getDeclaredMethods()) {
+                if (name.equals(method.getName()) && method.getParameterCount() == arity) {
+                    try {
+                        method.setAccessible(true);
+                    } catch (RuntimeException blocked) {
+                        throw new IllegalStateException(BUILD_FAILED + ": " + name + " 不可访问", blocked);
+                    }
+                    return method;
+                }
+            }
+        }
+        throw new IllegalStateException(BUILD_FAILED + ": 找不到成员 " + owner.getName() + "#" + name
+                + "（参数个数 " + arity + "）");
+    }
+
+    /** 「Mods」按下后的动作：打开模组屏。 */
+    private static void openMods() {
+        System.out.println("unimute ui click label=" + MODS_LABEL + " action=openMods");
+        ModsScreen.open();
     }
 
     /** 造一个按钮构造器：标签 + 按下后的动作。标签与动作都由调用方给，本方法不猜任何东西。 */
@@ -104,7 +174,7 @@ public final class ModsButton {
                 staticMethod(load(host, BUTTON), FACTORY, load(host, TEXT), pressActionType),
                 null,
                 text,
-                pressAction(pressActionType, action));
+                pressAction(pressActionType, label, action));
     }
 
     /**
@@ -122,9 +192,11 @@ public final class ModsButton {
      *
      * <p>「按了没反应、日志里也没有」是这类界面最坏的形态：玩家会以为加载器把功能吞了。
      */
-    private static Object pressAction(Class<?> pressActionInterface, Runnable action) {
+    private static Object pressAction(Class<?> pressActionInterface, String label, Runnable action) {
         InvocationHandler handler = (proxy, method, arguments) -> {
             if (method.getDeclaringClass() != Object.class) {
+                // 点击回调进来先留痕：没有这一行，「画了但没绑定」与「绑到了错的屏幕」在日志里长得一样。
+                System.out.println("unimute ui click label=" + label + " handler=" + method.getName());
                 try {
                     action.run();
                 } catch (RuntimeException failed) {

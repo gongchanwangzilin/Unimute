@@ -218,12 +218,10 @@ public final class RedirectTransform {
             List<PlannedSite> planned,
             List<TransformRejection> sink) {
         Optional<InstructionRange.Range> window = window(plan, facts, sink);
-        if (window.isEmpty()) {
-            return;
-        }
         List<HostScan.Instruction> sites = new ArrayList<>();
         for (HostScan.Instruction instruction : facts.instructions()) {
-            if (instruction.key().equals(callTarget.describe()) && within(window.get(), instruction)) {
+            if (window.isPresent() && instruction.key().equals(callTarget.describe())
+                    && within(window.get(), instruction)) {
                 sites.add(instruction);
             }
         }
@@ -291,12 +289,10 @@ public final class RedirectTransform {
             List<TransformRejection> sink) {
         String key = field.describe();
         Optional<InstructionRange.Range> window = window(plan, facts, sink);
-        if (window.isEmpty()) {
-            return;
-        }
         List<HostScan.Instruction> sites = new ArrayList<>();
         for (HostScan.Instruction instruction : facts.instructions()) {
-            if (instruction.key().equals(key) && matchesOpcode(at, instruction) && within(window.get(), instruction)) {
+            if (window.isPresent() && instruction.key().equals(key) && matchesOpcode(at, instruction)
+                    && within(window.get(), instruction)) {
                 sites.add(instruction);
             }
         }

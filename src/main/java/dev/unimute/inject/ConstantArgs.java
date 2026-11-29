@@ -193,46 +193,40 @@ public record ConstantArgs(ConstantMatch.Kind kind, Optional<Object> value) {
 
     private static void readNull(Map<String, String> pairs, List<ConstantMatch.Kind> present,
             List<ConstantArgs> parsed) {
-        String text = pairs.get("nullValue");
-        if (text == null) {
-            return;
-        }
         // 上游 count(empty, ...) 只看「写没写」，nullValue=false 也算一条判别式（只是永远匹配不到）。
-        present.add(ConstantMatch.Kind.NULL);
-        parsed.add(new ConstantArgs(ConstantMatch.Kind.NULL, Optional.of(Boolean.parseBoolean(text))));
+        Optional.ofNullable(pairs.get("nullValue")).ifPresent(text -> {
+            present.add(ConstantMatch.Kind.NULL);
+            parsed.add(new ConstantArgs(ConstantMatch.Kind.NULL, Optional.of(Boolean.parseBoolean(text))));
+        });
     }
 
     private static void readNumber(Map<String, String> pairs, List<ConstantMatch.Kind> present,
             List<ConstantArgs> parsed, Map<String, String> unreadable, String element,
             ConstantMatch.Kind kind) {
-        String text = pairs.get(element);
-        if (text == null) {
-            return;
-        }
-        present.add(kind);
-        Optional<Object> value = switch (kind) {
-            case INT -> numberOf(text).map(found -> (Object) (int) (long) found);
-            case LONG -> numberOf(text).map(found -> (Object) found);
-            case FLOAT -> floatOf(text).map(found -> (Object) found);
-            case DOUBLE -> doubleOf(text).map(found -> (Object) found);
-            default -> throw new IllegalStateException("readNumber 不接受判别式种类 " + kind);
-        };
-        if (value.isEmpty()) {
-            unreadable.put(element, text);
-            return;
-        }
-        parsed.add(new ConstantArgs(kind, value));
+        Optional.ofNullable(pairs.get(element)).ifPresent(text -> {
+            present.add(kind);
+            Optional<Object> value = switch (kind) {
+                case INT -> numberOf(text, element, unreadable).map(found -> (Object) (int) (long) found);
+                case LONG -> numberOf(text, element, unreadable).map(found -> (Object) found);
+                case FLOAT -> floatOf(text, element, unreadable).map(found -> (Object) found);
+                case DOUBLE -> doubleOf(text, element, unreadable).map(found -> (Object) found);
+                default -> throw new IllegalStateException("readNumber 不接受判别式种类 " + kind);
+            };
+            if (value.isEmpty()) {
+                unreadable.putIfAbsent(element, text);
+                return;
+            }
+            parsed.add(new ConstantArgs(kind, value));
+        });
     }
 
     private static void readText(Map<String, String> pairs, List<ConstantMatch.Kind> present,
             List<ConstantArgs> parsed, String element, ConstantMatch.Kind kind) {
-        String text = pairs.get(element);
-        if (text == null) {
-            return;
-        }
-        present.add(kind);
-        String value = kind == ConstantMatch.Kind.CLASS ? internalName(text) : text;
-        parsed.add(new ConstantArgs(kind, Optional.of(value)));
+        Optional.ofNullable(pairs.get(element)).ifPresent(text -> {
+            present.add(kind);
+            String value = kind == ConstantMatch.Kind.CLASS ? internalName(text) : text;
+            parsed.add(new ConstantArgs(kind, Optional.of(value)));
+        });
     }
 
     /** 类字面量的三种写法（点分 / 内部名 / 描述符）落到同一个内部名上。 */
@@ -253,32 +247,37 @@ public record ConstantArgs(ConstantMatch.Kind kind, Optional<Object> value) {
         return false;
     }
 
-    private static Optional<Long> numberOf(String text) {
+    private static Optional<Long> numberOf(String text, String element, Map<String, String> unreadable) {
         String trimmed = text.trim();
-        try {
-            if (trimmed.startsWith("0x") || trimmed.startsWith("0X") || trimmed.startsWith("#")) {
-                return Optional.of(Long.parseLong(trimmed.replaceFirst("^(0[xX]|#)", ""), 16));
-            }
-            return Optional.of(Long.parseLong(trimmed));
-        } catch (NumberFormatException notANumber) {
+        boolean hex = trimmed.matches("(0[xX]|#)[0-9a-fA-F]+");
+        if (!hex && !trimmed.matches("-?[0-9]+")) {
+            unreadable.putIfAbsent(element, "原文 " + text + " 不是整数常量（既不是十进制也不是 0x/# 开头）");
             return Optional.empty();
         }
+        String digits = hex ? trimmed.replaceFirst("^(0[xX]|#)", "") : trimmed;
+        if (digits.length() > (hex ? 15 : 18)) {
+            unreadable.putIfAbsent(element, "原文 " + text + " 超出 long 可表示范围，按读不懂记");
+            return Optional.empty();
+        }
+        return Optional.of(hex ? Long.parseLong(digits, 16) : Long.parseLong(digits));
     }
 
-    private static Optional<Float> floatOf(String text) {
-        try {
-            return Optional.of(Float.parseFloat(text.trim()));
-        } catch (NumberFormatException notANumber) {
+    private static Optional<Float> floatOf(String text, String element, Map<String, String> unreadable) {
+        String trimmed = text.trim();
+        if (!trimmed.matches("[-+]?(NaN|Infinity|[0-9]*\\.[0-9]+|[0-9]+)([eE][-+]?[0-9]+)?[fFdD]?")) {
+            unreadable.putIfAbsent(element, "原文 " + text + " 不是 float 常量");
             return Optional.empty();
         }
+        return Optional.of(Float.parseFloat(trimmed));
     }
 
-    private static Optional<Double> doubleOf(String text) {
-        try {
-            return Optional.of(Double.parseDouble(text.trim()));
-        } catch (NumberFormatException notANumber) {
+    private static Optional<Double> doubleOf(String text, String element, Map<String, String> unreadable) {
+        String trimmed = text.trim();
+        if (!trimmed.matches("[-+]?(NaN|Infinity|[0-9]*\\.[0-9]+|[0-9]+)([eE][-+]?[0-9]+)?[fFdD]?")) {
+            unreadable.putIfAbsent(element, "原文 " + text + " 不是 double 常量");
             return Optional.empty();
         }
+        return Optional.of(Double.parseDouble(trimmed));
     }
 
     /** 这条常量指令是不是判别式要的那一条；判据顺序与 {@code BeforeConstant.matchesConstantInsn} 一致。 */

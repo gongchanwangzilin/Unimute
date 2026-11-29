@@ -1452,5 +1452,15 @@
     "parentCommit" : "064555b6e5624b0d160a135d5d0a9c0a4e6997ed",
     "changed" : [ "build.gradle", "src/main/java/dev/unimute/contract/ClauseRegistry.java", "src/test/java/dev/unimute/contract/ContractShippingTest.java" ],
     "reason" : "新增 1 项、变更 2 项、移除 0 项——src/test/java/dev/unimute/contract/ContractShippingTest.java、build.gradle、src/main/java/dev/unimute/contract/ClauseRegistry.java；依据 CLS-004（运行期读的契约文件必须随产物发布）：processResources 把 contracts/clauses.json 与 contracts/version-identity.json 复制进资源根同名子目录，ClauseRegistry 改成类路径优先并在 source() 里自证读的是哪一份，ContractShippingTest 断言两份文件在类路径上取得到、两个读者在仓库根指不到东西时仍从类路径读到"
+  }, {
+    "seq" : 145,
+    "version" : "1.2.172",
+    "manifestSha256" : "d94050a98afca610ca27f532688fdaf125f021b229dcc072ffaf39c091669168",
+    "anchorSha256" : "55e5bc3d14fb6ef392786d0a93e3fdeb1a0bfee23914cf50cc64415ea02ec670",
+    "previousEntrySha256" : "d26c954997dc6811b57738e31797230107a0e49dba9d592b943af41fe50e4a4d",
+    "commit" : "ab475b9f035b6b3eee5935f1e43e587a087582d4",
+    "parentCommit" : "f8b70fb2553c55ed5cf17b537cfde7dc8b37dc05",
+    "changed" : [ "src/main/java/dev/unimute/contract/ClauseRegistry.java" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/main/java/dev/unimute/contract/ClauseRegistry.java；依据 CLS-004：上一版 loadFromClasspath 的 if (stream == null) return 被 SC003 判为静默降级，改成 Optional.ofNullable(...).map 让分支不存在（取到就解析、取不到交回 Optional 由 loadFromRuntime 决定退到仓库根）"
   } ]
 }

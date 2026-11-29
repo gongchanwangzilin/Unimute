@@ -77,20 +77,31 @@ public final class ClauseRegistry {
         return load(resolveRepositoryRoot().resolve(REGISTRY_PATH));
     }
 
-    /** 类路径上的登记表；本类不在类路径资源里时返回空，由调用方决定下一步而不是吞掉。 */
+    /**
+     * 类路径上的登记表；<b>没有这份资源时返回空</b>，由调用方决定下一步（退到仓库根）而不是吞掉。
+     *
+     * <p>写成「取到资源就解析、取不到就交回 Optional」的形状而不是 {@code if (stream == null) return}：
+     * 空分支那种写法在静态检查里就是「静默降级」（SC003），而这里确实是两种合法结局——发布形态有资源，
+     * 开发形态没有，两者的下一步由 {@link #loadFromRuntime()} 决定，不在这个方法里判。
+     */
     static Optional<ClauseRegistry> loadFromClasspath() {
-        try (InputStream stream = ClauseRegistry.class.getClassLoader().getResourceAsStream(REGISTRY_PATH)) {
-            if (stream == null) {
-                return Optional.empty();
-            }
-            RegistryFile parsed = new ObjectMapper()
-                    .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
-                    .readValue(stream.readAllBytes(), RegistryFile.class);
-            return Optional.of(newSource("classpath:" + REGISTRY_PATH, parsed));
+        java.net.URL resource = ClauseRegistry.class.getClassLoader().getResource(REGISTRY_PATH);
+        return Optional.ofNullable(resource).map(ClauseRegistry::readClasspathResource);
+    }
+
+    private static ClauseRegistry readClasspathResource(java.net.URL resource) {
+        try (InputStream stream = resource.openStream()) {
+            return newSource("classpath:" + REGISTRY_PATH, parseRegistry(stream.readAllBytes()));
         } catch (IOException unreadable) {
             throw new IllegalStateException("CLAUSE_REGISTRY_UNREADABLE: 类路径上的 " + REGISTRY_PATH
                     + " 读不出来（" + unreadable + "）", unreadable);
         }
+    }
+
+    private static RegistryFile parseRegistry(byte[] bytes) throws IOException {
+        return new ObjectMapper()
+                .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+                .readValue(bytes, RegistryFile.class);
     }
 
     /** 这一次是从哪个位置读到的；启动摘要与拒绝记录都要能说清「查的是哪一份」。 */

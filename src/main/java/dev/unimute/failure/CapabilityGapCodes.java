@@ -193,6 +193,26 @@ public final class CapabilityGapCodes {
         /** {@code [[accessTransformers]]} 声明：v1 不消费访问转换器，访问面无法与模组预期对齐。 */
         ACCESS_TRANSFORMER_UNSUPPORTED,
         /**
+         * 我们**应用**访问转换器时，某条规则的目标类/成员/修饰符解析不到。
+         *
+         * <p>归我方债，不是模组缺陷：规则原文是模组给的上游写法的声明，解析不到通常是我们的
+         * 命名空间投影或修饰符语法没接上（真实案例：Forge AT 的 {@code public-f} / {@code private+f}
+         * 后缀，17 条在解析器修正前全部落空）。所以它进缺口桶、判决 PARTIALLY_EFFECTIVE，
+         * {@code --strict} 才中止。
+         *
+         * <p>理由文本必须写清：哪件制品、原文那一行、断在哪一跳（找类 / 找成员 / 认修饰符）。
+         */
+        ACCESS_TRANSFORMER_UNRESOLVED,
+        /**
+         * 随加载器发布的 Forge AT 数据资产没读到：本次只剩模组自带的那几条，默认加载器的放宽面缺失。
+         *
+         * <p>真实形态：入口 jar 长期没有打包 {@code build/resources/main}，于是
+         * {@code dev/unimute/host/at/forge-47.4.28.cfg} 里 456 条 widening 一条都不生效，
+         * 日志上只看到 {@code rules=35}（模组自己那份）。这类「我们以为发了、其实没发」必须出码，
+         * 否则它会安静地缩小放宽面，然后把后果记成模组的 {@code IllegalAccessError}。
+         */
+        ACCESS_TRANSFORMER_SOURCE_MISSING,
+        /**
          * 制品声明了 Mixin 配置，我们却一个 mixin 类都没承载到：声明面与承载面对账不上。
          *
          * <p>这类缺口是「没读到」，不是「读到了不支持」。它必须出码，否则制品会以零声明的样子
@@ -429,6 +449,8 @@ public final class CapabilityGapCodes {
             Code.NESTED_JAR_UNSUPPORTED.code(),
             Code.LANGUAGE_ADAPTER_UNSUPPORTED.code(),
             Code.ACCESS_TRANSFORMER_UNSUPPORTED.code(),
+            Code.ACCESS_TRANSFORMER_UNRESOLVED.code(),
+            Code.ACCESS_TRANSFORMER_SOURCE_MISSING.code(),
             Code.MIXIN_DECLARATION_MISSING.code(),
             Code.REFMAP_DECLARED_BUT_ABSENT.code(),
             Code.MIXIN_TARGET_NAME_NOT_PROJECTED.code(),

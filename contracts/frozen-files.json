@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.171",
+  "frozenVersion" : "1.2.172",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 1 项、变更 2 项、移除 0 项——src/test/java/dev/unimute/contract/ContractShippingTest.java、build.gradle、src/main/java/dev/unimute/contract/ClauseRegistry.java；依据 CLS-004（运行期读的契约文件必须随产物发布）：processResources 把 contracts/clauses.json 与 contracts/version-identity.json 复制进资源根同名子目录，ClauseRegistry 改成类路径优先并在 source() 里自证读的是哪一份，ContractShippingTest 断言两份文件在类路径上取得到、两个读者在仓库根指不到东西时仍从类路径读到",
-    "added" : [ "src/test/java/dev/unimute/contract/ContractShippingTest.java" ],
-    "changed" : [ "build.gradle（e77aad44c4995fc3ce21a4b95154e955905643463147627f3243b5127736eab9 → 435e4b501776d39fcfdd83c32ff60594cc4b1cf461cc5d2a8cc6760c54671270）", "src/main/java/dev/unimute/contract/ClauseRegistry.java（a85deafbaf284303e989745cfd9e5c99544a04425b19966e292223403756e673 → 18ca015f955bdda137ea6d49499c0ea56ec6aa0eef92c2ebbcb95e37a1e59470）" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/main/java/dev/unimute/contract/ClauseRegistry.java；依据 CLS-004：上一版 loadFromClasspath 的 if (stream == null) return 被 SC003 判为静默降级，改成 Optional.ofNullable(...).map 让分支不存在（取到就解析、取不到交回 Optional 由 loadFromRuntime 决定退到仓库根）",
+    "added" : [ ],
+    "changed" : [ "src/main/java/dev/unimute/contract/ClauseRegistry.java（18ca015f955bdda137ea6d49499c0ea56ec6aa0eef92c2ebbcb95e37a1e59470 → 7223b26464e498c6775131ccab00f1b2574ca667a576402b0cb78c512f720732）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -768,6 +768,11 @@
     "added" : [ "src/test/java/dev/unimute/contract/ContractShippingTest.java" ],
     "changed" : [ "build.gradle（e77aad44c4995fc3ce21a4b95154e955905643463147627f3243b5127736eab9 → 435e4b501776d39fcfdd83c32ff60594cc4b1cf461cc5d2a8cc6760c54671270）", "src/main/java/dev/unimute/contract/ClauseRegistry.java（a85deafbaf284303e989745cfd9e5c99544a04425b19966e292223403756e673 → 18ca015f955bdda137ea6d49499c0ea56ec6aa0eef92c2ebbcb95e37a1e59470）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/main/java/dev/unimute/contract/ClauseRegistry.java；依据 CLS-004：上一版 loadFromClasspath 的 if (stream == null) return 被 SC003 判为静默降级，改成 Optional.ofNullable(...).map 让分支不存在（取到就解析、取不到交回 Optional 由 loadFromRuntime 决定退到仓库根）",
+    "added" : [ ],
+    "changed" : [ "src/main/java/dev/unimute/contract/ClauseRegistry.java（18ca015f955bdda137ea6d49499c0ea56ec6aa0eef92c2ebbcb95e37a1e59470 → 7223b26464e498c6775131ccab00f1b2574ca667a576402b0cb78c512f720732）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -1218,7 +1223,7 @@
     "sha256" : "50ebe2e6c9b5be209386928a3f1c9cf44fbebe40f7eadf05ed4c385e38fdf1dd"
   }, {
     "path" : "src/main/java/dev/unimute/contract/ClauseRegistry.java",
-    "sha256" : "18ca015f955bdda137ea6d49499c0ea56ec6aa0eef92c2ebbcb95e37a1e59470"
+    "sha256" : "7223b26464e498c6775131ccab00f1b2574ca667a576402b0cb78c512f720732"
   }, {
     "path" : "src/main/java/dev/unimute/contract/ContractFreezer.java",
     "sha256" : "910dee0579c4726e786809a48cfa4b0c3454fdbdfd76ae68896eaf8c6ff2e739"

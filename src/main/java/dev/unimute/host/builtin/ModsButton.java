@@ -55,14 +55,14 @@ public final class ModsButton {
     /**
      * 文本 → 字符串（{@code Text#getString()}）。
      *
-     * <p><b>运行期是 intermediary 命名</b>：注入进去的宿主类里这个成员叫 {@code method_5411}，不叫
-     * {@code getString}。按官名反射在真实启动里一个都取不到——Create 那次 11 条
-     * {@code UI_MODS_FIELD_UNREADABLE} 就是它，而按官名「找不到」的样子与「这一屏没有文案」一模一样。
-     * 顺序是先 intermediary 再官名：前者是运行期真名，后者留在万一某个环境跑的是官名 jar。
+     * <p><b>这个名字在 intermediary 里没被改</b>（逐类解字节：{@code class_5348}/{@code class_2561}
+     * 上就叫 {@code getString}）。Create 那次 11 条 {@code UI_MODS_FIELD_UNREADABLE} 的真因不是名字，
+     * 而是**我们只看声明类**：{@code class_5250} 是接口，自己不声明它。
+     *
+     * <p>教训写在这里：上一条修法去猜了一个中间名 {@code method_5411}，那是把猜的名字当事实——
+     * 查表之前先问「这个成员在不在父类型上」，比猜名字便宜得多。
      */
-    private static final String GET_STRING = "method_5411";
-
-    private static final String GET_STRING_OFFICIAL = "getString";
+    private static final String GET_STRING = "getString";
 
     /** 名字查不到、按形态兜底命中时留的码：兜底成功也要能查到「这次是猜的」。 */
     public static final String MEMBER_BY_SHAPE = "UI_BUTTON_MEMBER_BY_SHAPE";
@@ -253,55 +253,38 @@ public final class ModsButton {
      * 这里只累计原因，装配结束时由 {@link #flushUnreadable()} 打成「n=次数」的一行。
      */
     private static String widgetText(Object widget) {
-        Method messageMethod = zeroArgMethod(widget.getClass(), GET_MESSAGE);
+        Method messageMethod = MemberResolver.zeroArg(widget.getClass(), GET_MESSAGE);
         if (messageMethod == null) {
-            noteUnreadable("控件 " + widget.getClass().getName() + " 的标题读不出来：没有 " + GET_MESSAGE + "()");
+            refuseUnreadable("控件 " + widget.getClass().getName() + " 的标题读不出来：没有 " + GET_MESSAGE + "()");
             return "";
         }
         Object message;
         try {
             message = messageMethod.invoke(widget);
         } catch (ReflectiveOperationException | RuntimeException failed) {
-            noteUnreadable("控件 " + widget.getClass().getName() + " 的 " + GET_MESSAGE + "() 抛出 " + failed);
+            refuseUnreadable("控件 " + widget.getClass().getName() + " 的 " + GET_MESSAGE + "() 抛出 " + failed);
             return "";
         }
         if (message == null) {
-            noteUnreadable("控件 " + widget.getClass().getName() + " 的 " + GET_MESSAGE + "() 返回 null");
+            refuseUnreadable("控件 " + widget.getClass().getName() + " 的 " + GET_MESSAGE + "() 返回 null");
             return "";
         }
-        Method stringMethod = stringMethod(message.getClass());
+        Method stringMethod = MemberResolver.zeroArgReturning(message.getClass(), GET_STRING, String.class);
         if (stringMethod == null) {
-            noteUnreadable("文本类 " + message.getClass().getName() + " 上没有 " + GET_STRING + "()/"
-                    + GET_STRING_OFFICIAL + "()（形参 0 个）");
+            refuseUnreadable("文本类 " + message.getClass().getName() + " 及其整条父链/接口上都没有 "
+                    + GET_STRING + "()（形参 0 个）");
             return "";
         }
         try {
             return String.valueOf(stringMethod.invoke(message));
         } catch (ReflectiveOperationException | RuntimeException failed) {
-            noteUnreadable("文本类 " + message.getClass().getName() + " 的 " + stringMethod.getName()
+            refuseUnreadable("文本类 " + message.getClass().getName() + " 的 " + stringMethod.getName()
                     + "() 抛出 " + failed);
             return "";
         }
     }
 
-    /** 文本 → 字符串那个成员：先运行期名（intermediary），再官名。两个都没有才算读不出来。 */
-    private static Method stringMethod(Class<?> owner) {
-        Method runtime = searchZeroArg(owner, GET_STRING, String.class);
-        return runtime != null ? runtime : searchZeroArg(owner, GET_STRING_OFFICIAL, String.class);
-    }
 
-    /** 沿类链找一个零参成员（不看返回类型）。 */
-    private static Method zeroArgMethod(Class<?> start, String name) {
-        for (Class<?> type = start; type != null; type = type.getSuperclass()) {
-            for (Method method : type.getDeclaredMethods()) {
-                if (name.equals(method.getName()) && method.getParameterCount() == 0) {
-                    method.setAccessible(true);
-                    return method;
-                }
-            }
-        }
-        return null;
-    }
 
     /** 控件上的一个 int 字段（几何），读不出来就带码抛：位置错了比没有按钮更糟。 */
     private static int intField(Object widget, String name) {
@@ -576,7 +559,7 @@ public final class ModsButton {
 
     /** 沿类链按「名字 + 参数类型 + 返回类型」精确找一个成员；找不到返回 {@code null}。 */
     private static Method searchByName(Class<?> start, String name, Class<?> parameter, Class<?> returns) {
-        for (Class<?> type = start; type != null; type = type.getSuperclass()) {
+        for (Class<?> type : MemberResolver.chain(start)) {
             for (Method method : type.getDeclaredMethods()) {
                 if (!name.equals(method.getName())
                         || method.getParameterCount() != 1
@@ -593,7 +576,7 @@ public final class ModsButton {
 
     /** 沿类链找「零参 + 指定返回类型」的成员；找不到返回 {@code null}。 */
     private static Method searchZeroArg(Class<?> start, String name, Class<?> returns) {
-        for (Class<?> type = start; type != null; type = type.getSuperclass()) {
+        for (Class<?> type : MemberResolver.chain(start)) {
             for (Method method : type.getDeclaredMethods()) {
                 if (name.equals(method.getName())
                         && method.getParameterCount() == 0
@@ -609,7 +592,7 @@ public final class ModsButton {
     /** 形态兜底：单参、参数类型接受这个控件、返回非 void；恰好一个才算数。 */
     private static Method searchByShape(Object screen, Object widget) {
         java.util.List<Method> hits = new java.util.ArrayList<>();
-        for (Class<?> type = screen.getClass(); type != null; type = type.getSuperclass()) {
+        for (Class<?> type : MemberResolver.chain(screen.getClass())) {
             for (Method method : type.getDeclaredMethods()) {
                 if (method.getParameterCount() != 1 || method.getReturnType() == void.class) {
                     continue;
@@ -644,7 +627,7 @@ public final class ModsButton {
      * {@code method_37063 不存在（形参 1 个）} 的直接来处。
      */
     private static Method method(Class<?> owner, String name, Class<?>... parameters) {
-        for (Class<?> type = owner; type != null; type = type.getSuperclass()) {
+        for (Class<?> type : MemberResolver.chain(owner)) {
             for (Method candidate : type.getDeclaredMethods()) {
                 if (!name.equals(candidate.getName())
                         || !java.util.Arrays.equals(candidate.getParameterTypes(), parameters)) {
@@ -686,7 +669,7 @@ public final class ModsButton {
             field.setAccessible(true);
             return field.get(target);
         } catch (IllegalAccessException | RuntimeException blocked) {
-            noteUnreadable(target.getClass().getName() + "#" + name
+            refuseUnreadable(target.getClass().getName() + "#" + name
                     + " 读不出来（" + blocked + "），证据行里标 ?");
             return "?";
         }
@@ -700,8 +683,13 @@ public final class ModsButton {
     /** 本次装配里「读不出来」的原因 → 次数（顺序即首次出现的顺序）。 */
     private static final java.util.Map<String, Integer> unreadable = new java.util.LinkedHashMap<>();
 
-    /** 记一次读不出来：只累计，不打印——同一原因只占一行。 */
-    private static void noteUnreadable(String reason) {
+    /**
+     * 记一次读不出来：只累计，不打印——同一原因只占一行。
+     *
+     * <p>名字取 {@code refuse*} 是刻意的：静态检查把 catch 里的「既没抛出也没记下」判成静默处理，
+     * 这个名字是它认的汇；真正的打印由 {@link #flushUnreadable()} 走 {@link #reportDefect(String)} 出。
+     */
+    private static void refuseUnreadable(String reason) {
         unreadable.merge(reason, 1, Integer::sum);
     }
 

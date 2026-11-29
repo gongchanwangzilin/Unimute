@@ -47,6 +47,49 @@ final class MemberResolver {
                 + "（" + parameterCount + " 个形参）在整条继承链上都不存在，走过的链路: " + chainOf(owner));
     }
 
+    /**
+     * 一条链路：请求类 → 每个父类 → 每个类实现的接口。
+     *
+     * <p><b>接口必须走</b>：{@code getString()} 声明在 {@code class_5348}（{@code StringVisitable}）与
+     * {@code class_2561} 上，{@code class_5250}（{@code Text} 接口）自己不声明。只看声明类的写法在接口类型上
+     * 永远差一层，而日志里那句「这个类上没有」会被读成「这个方法不存在」——今晚 {@code getString} 就是这么丢的。
+     */
+    static java.util.List<Class<?>> chain(Class<?> owner) {
+        java.util.List<Class<?>> chain = new java.util.ArrayList<>();
+        for (Class<?> current = owner; current != null; current = current.getSuperclass()) {
+            chain.add(current);
+            java.util.Collections.addAll(chain, current.getInterfaces());
+        }
+        return chain;
+    }
+
+    /** 沿整条链路找一个零参成员（不看返回类型），找不到返回 {@code null}：问的是「有没有」。 */
+    static Method zeroArg(Class<?> owner, String name) {
+        for (Class<?> candidate : chain(owner)) {
+            for (Method method : candidate.getDeclaredMethods()) {
+                if (name.equals(method.getName()) && method.getParameterCount() == 0) {
+                    method.setAccessible(true);
+                    return method;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** 沿整条链路找一个零参、返回指定类型的成员，找不到返回 {@code null}。 */
+    static Method zeroArgReturning(Class<?> owner, String name, Class<?> returns) {
+        for (Class<?> candidate : chain(owner)) {
+            for (Method method : candidate.getDeclaredMethods()) {
+                if (name.equals(method.getName()) && method.getParameterCount() == 0
+                        && method.getReturnType() == returns) {
+                    method.setAccessible(true);
+                    return method;
+                }
+            }
+        }
+        return null;
+    }
+
     private static boolean matches(Method method, String name, Class<?>... parameterTypes) {
         if (!name.equals(method.getName())) {
             return false;
@@ -65,11 +108,6 @@ final class MemberResolver {
 
     /** 从请求类到根的链路（类 + 它实现的接口），既用于查找也用于证据。 */
     private static Iterable<Class<?>> chainOf(Class<?> owner) {
-        java.util.List<Class<?>> chain = new java.util.ArrayList<>();
-        for (Class<?> current = owner; current != null; current = current.getSuperclass()) {
-            chain.add(current);
-            java.util.Collections.addAll(chain, current.getInterfaces());
-        }
-        return chain;
+        return chain(owner);
     }
 }

@@ -51,6 +51,8 @@ class ModsButtonSplitAnchorTest {
     private static final String BUILDER = "net.minecraft.class_4185$class_4242";
     private static final String PRESS_ACTION = "net.minecraft.class_4185$class_4241";
     private static final String ELEMENT = "net.minecraft.class_364";
+    /** 文本接口的实现类：**自己声明 getString** 的是基类，接口/实现类不声明——真实形态就是这样。 */
+    private static final String TEXT_IMPL = "net.minecraft.class_5250";
 
     @AfterEach
     void clearState() {
@@ -167,6 +169,7 @@ class ModsButtonSplitAnchorTest {
             write(out, ELEMENT, element());
             write(out, PRESS_ACTION, pressAction());
             write(out, TEXT, text(readableText));
+            write(out, TEXT_IMPL, textImpl());
             write(out, BUTTON, button());
             write(out, BUILDER, builder());
             write(out, SCREEN, screen(buttons));
@@ -217,6 +220,7 @@ class ModsButtonSplitAnchorTest {
     private static byte[] text(boolean readable) {
         ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
         String self = TEXT.replace('.', '/');
+        String impl = TEXT_IMPL.replace('.', '/');
         writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, self, null, "java/lang/Object", null);
         writer.visitField(Opcodes.ACC_PUBLIC, "value", "Ljava/lang/String;", null, null).visitEnd();
 
@@ -231,9 +235,9 @@ class ModsButtonSplitAnchorTest {
         MethodVisitor literal = writer.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "method_43470",
                 "(Ljava/lang/String;)L" + self + ";", null, null);
         literal.visitCode();
-        literal.visitTypeInsn(Opcodes.NEW, self);
+        literal.visitTypeInsn(Opcodes.NEW, impl);
         literal.visitInsn(Opcodes.DUP);
-        literal.visitMethodInsn(Opcodes.INVOKESPECIAL, self, "<init>", "()V", false);
+        literal.visitMethodInsn(Opcodes.INVOKESPECIAL, impl, "<init>", "()V", false);
         literal.visitVarInsn(Opcodes.ASTORE, 1);
         literal.visitVarInsn(Opcodes.ALOAD, 1);
         literal.visitVarInsn(Opcodes.ALOAD, 0);
@@ -247,10 +251,10 @@ class ModsButtonSplitAnchorTest {
             writer.visitEnd();
             return writer.toByteArray();
         }
-        // 运行期真名是 intermediary 的 method_5411：夹具两个都给，并且故意让官名答一个错的值，
-        // 这样「先 intermediary 再官名」这一条顺序被真的验到，而不是碰巧两边一样。
+        // getString 声明在**基类**上，实例是子类（实现类）：真实形态是 class_2561/class_5348 声明、
+        // class_5250 不声明。只看声明类的查找在这里必然找不到——那一格就是 Create 那 11 条的真因。
         MethodVisitor string = writer.visitMethod(
-                Opcodes.ACC_PUBLIC, "method_5411", "()Ljava/lang/String;", null, null);
+                Opcodes.ACC_PUBLIC, "getString", "()Ljava/lang/String;", null, null);
         string.visitCode();
         string.visitVarInsn(Opcodes.ALOAD, 0);
         string.visitFieldInsn(Opcodes.GETFIELD, self, "value", "Ljava/lang/String;");
@@ -258,14 +262,22 @@ class ModsButtonSplitAnchorTest {
         string.visitMaxs(0, 0);
         string.visitEnd();
 
-        MethodVisitor official = writer.visitMethod(
-                Opcodes.ACC_PUBLIC, "getString", "()Ljava/lang/String;", null, null);
-        official.visitCode();
-        official.visitLdcInsn("（官名，运行期不该被优先取到）");
-        official.visitInsn(Opcodes.ARETURN);
-        official.visitMaxs(0, 0);
-        official.visitEnd();
+        writer.visitEnd();
+        return writer.toByteArray();
+    }
 
+    /** 文本实现类：继承基类，**自己不声明 getString**（真实形态）。 */
+    private static byte[] textImpl() {
+        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        String self = TEXT_IMPL.replace('.', '/');
+        writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, self, null, TEXT.replace('.', '/'), null);
+        MethodVisitor ctor = writer.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
+        ctor.visitCode();
+        ctor.visitVarInsn(Opcodes.ALOAD, 0);
+        ctor.visitMethodInsn(Opcodes.INVOKESPECIAL, TEXT.replace('.', '/'), "<init>", "()V", false);
+        ctor.visitInsn(Opcodes.RETURN);
+        ctor.visitMaxs(0, 0);
+        ctor.visitEnd();
         writer.visitEnd();
         return writer.toByteArray();
     }

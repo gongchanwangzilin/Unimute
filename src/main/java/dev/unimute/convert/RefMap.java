@@ -8,6 +8,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Mixin 的 {@code refmap}：把混合类里写的<em>命名成员</em>换成宿主索引里的 intermediary 成员。
@@ -29,6 +30,17 @@ public final class RefMap {
     private record Entry(String targetClass, String member) {}
 
     private final Map<String, Map<String, Entry>> byMixinClass = new LinkedHashMap<>();
+
+    /**
+     * 类映射：混合类 → （原始类名 → 映射后类名），键值都是点分名。
+     *
+     * <p>refmap 里有一类条目<b>没有描述符、没有成员名</b>，值也不是 {@code L<class>;member} 而是裸类名：
+     * {@code "net.minecraft.block.ComposterBlock$ComposterInventory": "net/minecraft/class_3962$class_3963"}。
+     * 这是 <b>类级重命名</b>，不是成员映射。真实制品（lithium 0.11.4 等）的 {@code @Mixin} 目标写的是
+     * yarn 名，只有套上这张表才落到 intermediary，索引才找得到——漏掉它，目标会停在 yarn 名上，
+     * 预检报「vanilla 类解析不到」，看起来像索引缺类，其实是我们的转换没贴映射。
+     */
+    private final Map<String, Map<String, String>> classRenames = new LinkedHashMap<>();
     private final Map<MemberNamespace, Integer> namespaceCounts = new LinkedHashMap<>();
 
     private RefMap() {}
@@ -81,6 +93,13 @@ public final class RefMap {
                 if (!value.isTextual()) {
                     continue;
                 }
+                Optional<String> renamed = classTarget(item.getKey(), value.asText());
+                if (renamed.isPresent()) {
+                    refMap.classRenames
+                            .computeIfAbsent(dotted(mixin.getKey()), key -> new LinkedHashMap<>())
+                            .put(dotted(item.getKey()), renamed.get());
+                    continue;
+                }
                 Entry entry = split(value.asText());
                 if (entry != null) {
                     entries.put(item.getKey(), entry);
@@ -98,6 +117,48 @@ public final class RefMap {
     }
 
     /**
+     * 一条类级重命名。
+     *
+     * <p>判据必须排掉成员条目，两种形态长得很像：成员条目的键带描述符（{@code getX()V}）或值以 {@code L}
+     * 开头并以 {@code ;} 分段（{@code L<class>;member}）；类条目的键是裸类名、值是裸类名。
+     *
+     * @param key   refmap 的键原文
+     * @param value refmap 的值原文
+     * @return 映射后的点分类名；不是类条目就是空
+     */
+    private static Optional<String> classTarget(String key, String value) {
+        boolean bareKey = !key.contains("(") && !key.contains(";") && !key.startsWith("L");
+        boolean bareValue = !value.contains("(") && !value.contains(";") && !value.startsWith("L");
+        if (!bareKey || !bareValue || key.isBlank() || value.isBlank()) {
+            return Optional.empty();
+        }
+        return Optional.of(dotted(value));
+    }
+
+    private static String dotted(String name) {
+        return name.replace('/', '.');
+    }
+
+    /**
+     * 按 refmap 的类映射改一个目标类名。
+     *
+     * <p>没有命中就<b>原样返回</b>：没命中映射是「这张表没管这个类」，不是「这个类不存在」，
+     * 由预检按缺口报，不许在这里猜一个名字。
+     *
+     * @param mixinClass  混合类的点分名（refmap 的键就是它）
+     * @param targetClass 目标类名（点分）
+     */
+    public String renameClass(String mixinClass, String targetClass) {
+        String mapped = classRenames.getOrDefault(dotted(mixinClass), Map.of()).get(dotted(targetClass));
+        return mapped == null ? targetClass : mapped;
+    }
+
+    /** 有没有任何类级映射条目：报表要能区分「refmap 只有成员映射」与「带了类映射」。 */
+    public boolean hasClassRenames() {
+        return !classRenames.isEmpty();
+    }
+
+    /**
      * 表里有没有一条映射落在 {@link MemberNamespace#SRG}：Forge 制品的 refmap 就是这种。
      *
      * <p>我们没有 SRG↔intermediary 投影，所以这类表对我们暂时没有解析价值——转换层据此记一条
@@ -110,7 +171,7 @@ public final class RefMap {
 
     /** 是否有任何映射条目：制品声明了 refmap 却是空表时，下游要知道它没提供任何信息。 */
     public boolean isEmpty() {
-        return byMixinClass.isEmpty();
+        return byMixinClass.isEmpty() && classRenames.isEmpty();
     }
 
     /**

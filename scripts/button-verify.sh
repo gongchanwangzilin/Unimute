@@ -13,14 +13,14 @@ set -uo pipefail
 TREE=${TREE:?用法: TREE=<worktree 目录> [RUN=1] [MOD=<jar>] bash scripts/button-verify.sh}
 HOST_JAR=${HOST_JAR:-D:/Minecraft/meta/versions/1.20.1-47.4.28/1.20.1-47.4.28.jar}
 MAPPINGS=${MAPPINGS:-C:/Users/Administrator/.capy/work/l34-target/interm-map/mappings/mappings.tiny}
-# 默认用 L6 自己从版本 json 生成的那份（126 条现存 / 24 条是别的平台的 natives）。
-# 共享的 libraries-1.20.1.txt 被并发重写过（一度只剩一行自引用），默认不再指向它。
-LIBS=${LIBS:-C:/Users/Administrator/.capy/work/host-jar/libraries-1.20.1.l6.txt}
-# 首选 --version-json：加载器自己从版本 json 解析库清单并排除 natives，完全不经过共享清单文件。
-# 共享清单这类中间产物被并发重写过（~/.capy/work/host-jar/libraries-1.20.1.txt 一度变成自引用），能不用就不用。
-# --version-json 目前还没把库清单喂进来（实测 parsed=0 listed=0），所以默认关闭；
-# L5 修好后设 VERSION_JSON=1 再启用。
-VERSION_JSON=${VERSION_JSON:-}
+# 默认走 --version-json：加载器自己按版本 json 解析库，不读也不写共享清单文件。
+# 共享清单 ~/.capy/work/host-jar/libraries-1.20.1.txt 被并发写坏过（一度只剩一行自引用），
+# 而它是加载器的**产物**（只给 L3 的索引构建读），不是我们的输入——所以别拿它当参数。
+# 实测：declared=141 resolved=99，injection-class-table 从 7423 涨到 35760。
+VERSION_JSON=${VERSION_JSON:-1}
+# 后备：--libraries 吃的是**目录或 jar**，不是一行一个路径的清单文件
+# （把 .txt 当参数传进去会被当 jar 打开，报 LIBRARY_JAR_UNUSABLE / ZipException）。
+LIBS=${LIBS:-D:/Minecraft/meta/libraries}
 MOD=${MOD:-}
 JAVA_HOME=${JAVA_HOME:-/d/Minecraft/meta/java_versions/mojang-java-runtime-epsilon-windows-x64-b374544c680d}
 GRADLE_CACHE=${GRADLE_CACHE:-C:/Users/Administrator/.gradle/caches/modules-2/files-2.1}
@@ -32,9 +32,9 @@ while IFS=$'	' read -r coordinate jar; do
     [ -n "${jar:-}" ] && CP="$CP;$(cygpath -w "$jar")"
 done < <(bash "$(dirname "$0")/runtime-libs.sh" "$TREE")
 
-if [ "${VERSION_JSON:-0}" = "1" ]; then
-    VERSION_JSON=D:/Minecraft/meta/versions/1.20.1-47.4.28/1.20.1-47.4.28.json
-    args=(--run --mappings "$(cygpath -w "$MAPPINGS")" --version-json "$(cygpath -w "$VERSION_JSON")" "$HOST_JAR")
+if [ "${VERSION_JSON:-1}" = "1" ]; then
+    VERSION_JSON_PATH=${VERSION_JSON_PATH:-D:/Minecraft/meta/versions/1.20.1-47.4.28/1.20.1-47.4.28.json}
+    args=(--run --mappings "$(cygpath -w "$MAPPINGS")" --version-json "$(cygpath -w "$VERSION_JSON_PATH")" "$HOST_JAR")
 else
     args=(--run --mappings "$(cygpath -w "$MAPPINGS")" --libraries "$(cygpath -w "$LIBS")" "$HOST_JAR")
 fi
@@ -42,7 +42,7 @@ fi
 
 echo "TREE     : $TREE"
 echo "HOST_JAR : $HOST_JAR"
-echo "库来源   : $([ "${VERSION_JSON:-0}" = "1" ] && echo "版本 json" || echo "L6 清单 $LIBS")"
+echo "库来源   : $([ "${VERSION_JSON:-1}" = "1" ] && echo "版本 json ${VERSION_JSON_PATH:-}" || echo "目录 $LIBS")"
 echo "MOD      : ${MOD:-（零模组；用法判据会拒成 exit=2）}"
 echo "COMMAND  : $JAVA_HOME/bin/java.exe -Dunimute.repoRoot=$TREE -cp <classes;jackson;asm> dev.unimute.host.LoaderMain ${args[*]}"
 

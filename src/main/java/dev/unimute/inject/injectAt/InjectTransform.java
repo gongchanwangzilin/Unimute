@@ -140,11 +140,16 @@ public final class InjectTransform {
             return;
         }
         InstructionRange.Range window = ((InstructionRange.Result.Resolved) range).range();
+        if (at.kind() == AtKind.INVOKE && at.target().flatMap(AtTarget::parse).isEmpty()) {
+            sink.add(refuse(plan, TransformRejectionCode.AT_TARGET_MALFORMED,
+                    "at.target=\"" + at.target().orElse("") + "\" 不是 L<owner>;<name><descriptor> 形态"));
+            return;
+        }
         List<HostScan.Instruction> candidates = candidates(at, facts, window);
         if (candidates.isEmpty()) {
             sink.add(refuse(plan, TransformRejectionCode.AT_TARGET_ABSENT_IN_METHOD,
-                    "方法 " + plan.targetSelector() + " 的 " + describeWindow(plan, window) + " 里没有 " + at.kind()
-                            + " 注入点可落"));
+                    "方法 " + plan.targetSelector() + " 的 " + describeWindow(plan, window) + " 里没有 "
+                            + at.describe() + " 注入点可落"));
             return;
         }
         List<HostScan.Instruction> selected = select(candidates, at.ordinal(), plan, at, sink);

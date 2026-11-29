@@ -285,7 +285,7 @@ class InjectionPlanParserTest {
         String slice = plan.slice().orElseThrow().describe();
         assertTrue(slice.contains("HEAD"), slice);
         assertTrue(slice.contains("INVOKE"), slice);
-        assertTrue(slice.contains(INVOKE_TICK), slice);
+        assertTrue(slice.contains("tick()V"), slice);
     }
 
     @Test

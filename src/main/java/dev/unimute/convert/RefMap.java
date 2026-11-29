@@ -119,7 +119,13 @@ public final class RefMap {
      * @param member      intermediary 成员（{@code name(descriptor)} 或 {@code name:descriptor}）
      * @param ownerClass  映射表声明的真实声明类（可能不是 {@code @Mixin} 写的那一层）；没给就是 {@code null}
      */
-    public record Resolved(String member, String ownerClass) {}
+    public record Resolved(String member, String ownerClass, boolean wildcard) {
+
+        /** 精确命中的便捷构造：没有通配。 */
+        public Resolved(String member, String ownerClass) {
+            this(member, ownerClass, false);
+        }
+    }
 
     /**
      * 在某个混合类的表里查一个选择器。
@@ -133,7 +139,15 @@ public final class RefMap {
         Map<String, Entry> entries = byMixinClass.getOrDefault(mixinClassInternalName, Map.of());
         Entry exact = entries.get(selector);
         if (exact != null) {
-            return new Resolved(exact.member(), exact.targetClass());
+            // 键以 * 结尾是 Mixin 的前缀通配（"setupAnim*" 命中所有同前缀方法），
+            // 这个事实必须在返回里活下来：下游要据此记「多值入口缺口」，而不是当成成员不存在。
+            return new Resolved(exact.member(), exact.targetClass(), selector.endsWith("*"));
+        }
+        for (Map.Entry<String, Entry> item : entries.entrySet()) {
+            String key = item.getKey();
+            if (key.endsWith("*") && selector.startsWith(key.substring(0, key.length() - 1))) {
+                return new Resolved(item.getValue().member(), item.getValue().targetClass(), true);
+            }
         }
         String wanted = methodName(selector);
         List<Entry> candidates = new ArrayList<>();

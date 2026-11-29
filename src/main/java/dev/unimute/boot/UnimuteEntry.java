@@ -92,7 +92,7 @@ public final class UnimuteEntry {
                     BootCode.MODS_DIRECTORY_UNREADABLE.text(), String.valueOf(unreadable), unreadable,
                     Optional.empty()));
             return;
-        } catch (RuntimeException | LinkageError broken) {
+        } catch (Throwable broken) {
             System.exit(refuse(gameDirectory, BootFailure.Kind.CRASHED, BootFailure.codeOf(broken),
                     BootFailure.detailOf(broken, "gameDir=" + gameDirectory), broken, Optional.empty()));
             return;
@@ -209,7 +209,7 @@ public final class UnimuteEntry {
         } catch (IOException unreadable) {
             return refuse(gameDirectory, BootFailure.Kind.REFUSED, BootCode.LIBRARY_JAR_UNUSABLE.text(),
                     String.valueOf(unreadable), unreadable, Optional.of(progress));
-        } catch (RuntimeException | LinkageError broken) {
+        } catch (Throwable broken) {
             return refuse(gameDirectory, BootFailure.Kind.CRASHED, BootFailure.codeOf(broken),
                     BootFailure.detailOf(broken, request.describe()), broken, Optional.of(progress));
         }

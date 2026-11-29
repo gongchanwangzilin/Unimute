@@ -67,6 +67,9 @@ public final class AttributionTable {
         table.put(Refusals.MOD_ID_DUPLICATE, Debt.MOD_CONFLICT);
         table.put(Refusals.REGISTRY_IDENTIFIER_DUPLICATE, Debt.MOD_CONFLICT);
         table.put(Refusals.PROVIDES_IMPERSONATES, Debt.MOD_CONFLICT);
+        // 我们自己记的东西出错：trace 自检未通过、注入台账记重。两者都是加载器缺陷。
+        table.put(Refusals.TRACE_INVALID, Debt.OUR_DEBT);
+        table.put(Refusals.REGISTRY_DUPLICATE_ENTRY, Debt.OUR_DEBT);
         TABLE = Collections.unmodifiableMap(table);
     }
 

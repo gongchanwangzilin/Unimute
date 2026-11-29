@@ -78,7 +78,9 @@ class AttributionTableTest {
                     || code.equals(Refusals.MOD_ID_DUPLICATE)
                     || code.equals(Refusals.PROVIDES_IMPERSONATES)
                     || code.equals(Refusals.REGISTRY_IDENTIFIER_DUPLICATE)
-                    || code.equals(Refusals.REGISTRY_IDENTIFIER_REDECLARED);
+                    || code.equals(Refusals.REGISTRY_IDENTIFIER_REDECLARED)
+                    || code.equals(Refusals.TRACE_INVALID)
+                    || code.equals(Refusals.REGISTRY_DUPLICATE_ENTRY);
             assertTrue(declared, "归因表里的码没有任何声明处: " + code);
         }
         assertEquals(

@@ -103,6 +103,18 @@ public record LoadReport(List<Artifact> artifacts) {
         public boolean negative() {
             return this == REFUSED || this == NOT_REGISTERED || this == NOT_DISPATCHED || this == GAP;
         }
+
+        /**
+         * 这一处功能<b>没有落地</b>：{@code negative()} 之外还要算上「按上游宽容放行、但确实没生效」。
+         *
+         * <p>{@code SKIPPED} 单独成一支，因为它既不是拒绝（上游明说可以缺席）也不是生效：
+         * 「零匹配但 `require=0` 不报错」的注入点，玩家少的是功能。把它漏在计数之外，就会出现
+         * 「一条 APPLIED + 一条 SKIPPED」推出 `FULLY_EFFECTIVE`——启动摘要同时列着「我们放弃了这一处」，
+         * 结论却说「全部生效」。那是把缺口算成 PASS，本仓库明确禁止的并轨。
+         */
+        public boolean notEffective() {
+            return negative() || this == SKIPPED;
+        }
     }
 
     /**
@@ -156,7 +168,7 @@ public record LoadReport(List<Artifact> artifacts) {
                         "artifact.verdict=UNKNOWN 必须在明细里写出为什么判定不了（" + name + "）：结论是算出来的，不是填的");
             }
             if (verdict == Verdict.PARTIALLY_EFFECTIVE
-                    && details.stream().noneMatch(item -> item.status().negative())
+                    && details.stream().noneMatch(item -> item.status().notEffective())
                     && details.stream().noneMatch(item -> item.status() == StepStatus.LOCATED)) {
                 throw new IllegalArgumentException(
                         "artifact.verdict=PARTIALLY_EFFECTIVE 但没有一条没生效的明细（" + name + "）：部分生效必须能指出差在哪");
@@ -170,7 +182,7 @@ public record LoadReport(List<Artifact> artifacts) {
             }
             long positive = details.stream().filter(item -> item.status().positive()).count();
             long negative = details.stream()
-                    .filter(item -> item.status().negative() || item.status() == StepStatus.LOCATED)
+                    .filter(item -> item.status().notEffective() || item.status() == StepStatus.LOCATED)
                     .count();
             long unknown = details.stream().filter(item -> item.status() == StepStatus.UNKNOWN).count();
             if (unknown > 0 && positive == 0 && negative == 0) {

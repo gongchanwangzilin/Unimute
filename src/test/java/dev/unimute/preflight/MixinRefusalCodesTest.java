@@ -81,7 +81,9 @@ class MixinRefusalCodesTest {
         LoadRefusal refusal = singleRefusal(temp, PLAIN, "<init>()V");
 
         // 仍期望 SCOPE_UNSUPPORTED：构造器目标的范围限制是可诊断的形态，同上不该被折。
-        assertRequiredCode(refusal, "MIXIN_TARGET_SCOPE_UNSUPPORTED", FailureKind.MOD_DEFECT);
+        // 归因改过：上游 `@Inject(method="<init>")` 是主流写法，我们不做它是**我们的债**，
+        // 此前这里写 MOD_DEFECT 是单码时代的口径（所有 required 失败都是同一个码）。
+        assertRequiredCode(refusal, "MIXIN_TARGET_SCOPE_UNSUPPORTED", FailureKind.LOADER_DEFECT);
         assertTrue(refusal.detail().contains("构造函数"));
     }
 
@@ -99,7 +101,9 @@ class MixinRefusalCodesTest {
         LoadRefusal refusal = singleRefusal(temp, SIG, "tick(I)V");
 
         // 我们看到了这个类、也看到了同名成员，只有描述符不一致 → 视野完整，归模组缺陷。
-        assertRequiredCode(refusal, "MIXIN_TARGET_SIGNATURE_MISMATCH", FailureKind.MOD_DEFECT);
+        // 同上：同名不同描述符是**我们的解析器说不清这算不算命中**（选择器未带描述符时的多候选），
+        // 按归因表归我方债；模组那一档要有「视野完整」的正面证据才成立。
+        assertRequiredCode(refusal, "MIXIN_TARGET_SIGNATURE_MISMATCH", FailureKind.LOADER_DEFECT);
         assertTrue(refusal.detail().contains("tick()V"), "detail 必须列出同名候选");
         assertTrue(refusal.detail().contains("tick(J)V"), "detail 必须列出同名候选");
         assertTrue(refusal.detail().contains("描述符不一致"));

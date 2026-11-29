@@ -29,18 +29,60 @@ class RefusalTallyMatchesVerdictTest {
                 "trace 校验未通过，拒绝放行: inputs 不能为空：放行的 trace 必须能说出加载了哪些制品");
     }
 
+    /**
+     * 桶读归因，kind 读缺口资格：这两件事内码分桶之后就分离了，此前用例把它们当成同一件事。
+     *
+     * <p>旧口径（「桶必须等于 kind」）成立于只有一种码的时代——那时「谁的过错」与「是不是我们缺功能」
+     * 是同一个判断。归因表把两者拆开之后，同一个码完全可以「kind=LOADER_DEFECT、桶=缺口」：
+     * trace 自检失败是我们的缺陷，而它同时是待偿的账。
+     */
     @Test
-    void tallyBucketAgreesWithTheRefusalsOwnKind() {
+    void tallyBucketReadsAttributionNotKind() {
         LoadRefusal refusal = traceInvalid();
         RefusalTally tally = RefusalTally.of(List.of(refusal));
 
         assertEquals(FailureKind.LOADER_DEFECT, refusal.kind(), "装配层出错是加载器缺陷");
+        assertEquals(
+                AttributionTable.Debt.OUR_DEBT, AttributionTable.of(refusal.code()), "trace 自检失败是我方债");
         assertEquals(1, tally.total(), "一条拒绝只算一次");
         assertEquals(
                 1,
-                tally.in(RefusalTally.Bucket.LOADER_DEFECT).size(),
-                "判决行说是 LOADER_DEFECT，tally 就必须把它算进这一栏");
-        assertEquals(0, tally.in(RefusalTally.Bucket.CAPABILITY_GAP).size(), "trace 校验失败不是能力缺口");
+                tally.in(RefusalTally.Bucket.CAPABILITY_GAP).size(),
+                "归因是我方债 → 进缺口桶，与 kind 无关");
+        assertEquals(0, tally.in(RefusalTally.Bucket.LOADER_DEFECT).size(), "同一条不许在两个桶里各算一次");
+    }
+
+    /**
+     * 新不变式：同一个码在 kind 与桶两处不许互相矛盾——桶必须与归因表一致。
+     *
+     * <p>这条替代了「桶 == kind」的位置。它挡的还是同一件事：两处各答一次，就必然有一天互相打脸，
+     * 而报表会照着错的那栏聚合。
+     */
+    @Test
+    void bucketNeverContradictsTheAttributionTable() {
+        for (String code : AttributionTable.keys()) {
+            AttributionTable.Debt debt = AttributionTable.of(code);
+            RefusalTally.Bucket expected = switch (debt) {
+                case OUR_DEBT -> RefusalTally.Bucket.CAPABILITY_GAP;
+                case MOD_DEFECT -> RefusalTally.Bucket.MOD_DEFECT;
+                case MOD_CONFLICT -> RefusalTally.Bucket.MOD_CONFLICT;
+            };
+            if (debt == AttributionTable.Debt.MOD_CONFLICT) {
+                // 冲突档不许从这个入口产出（它必须带可重算的最小见证），所以这里只断言它会拒绝。
+                org.junit.jupiter.api.Assertions.assertThrows(
+                        IllegalStateException.class,
+                        () -> Refusals.capabilityGap(
+                                "probe", "探针不变量", "CLS-005", code, "probe-subject", "探针用的拒绝理由，长度要过门禁下限"),
+                        "冲突码 " + code + " 不许走缺陷入口");
+                continue;
+            }
+            LoadRefusal refusal = Refusals.capabilityGap(
+                    "probe", "探针不变量", "CLS-005", code, "probe-subject", "探针用的拒绝理由，长度要过门禁下限");
+            assertEquals(
+                    expected,
+                    RefusalTally.bucketOf(refusal),
+                    "码 " + code + " 的归因是 " + debt + "，桶却是 " + RefusalTally.bucketOf(refusal));
+        }
     }
 
     @Test

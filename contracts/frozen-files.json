@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.105",
+  "frozenVersion" : "1.2.106",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "契约冻结重算：合入 L5 1b71ab7c（垫片字节源 + 注册点扫描）后新增 2 变更 0 移除 0——src/test/java/dev/unimute/host/HostShimSourceTest.java, src/test/java/dev/unimute/host/RegistrySiteScannerTest.java，涉及 CLS-005",
-    "added" : [ "src/test/java/dev/unimute/host/HostShimSourceTest.java", "src/test/java/dev/unimute/host/RegistrySiteScannerTest.java" ],
-    "changed" : [ ],
+    "reason" : "契约冻结重算：合入 L5 e95d511d 后新增 1 变更 1 移除 0——src/test/java/dev/unimute/host/SignatureMappingTest.java, src/test/java/dev/unimute/host/RegistrySiteScannerTest.java，涉及 CLS-005",
+    "added" : [ "src/test/java/dev/unimute/host/SignatureMappingTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/host/RegistrySiteScannerTest.java（7f52f3a34aacbbcd3bdc6290aa529465aec7b59207700ef2633f8f5ce0809a41 → 74a20c7c74169b625fd4d894b36db4c221bbf0d17afd843ff592d6b3fa712b95）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -438,6 +438,11 @@
     "added" : [ "src/test/java/dev/unimute/host/HostShimSourceTest.java", "src/test/java/dev/unimute/host/RegistrySiteScannerTest.java" ],
     "changed" : [ ],
     "removed" : [ ]
+  }, {
+    "reason" : "契约冻结重算：合入 L5 e95d511d 后新增 1 变更 1 移除 0——src/test/java/dev/unimute/host/SignatureMappingTest.java, src/test/java/dev/unimute/host/RegistrySiteScannerTest.java，涉及 CLS-005",
+    "added" : [ "src/test/java/dev/unimute/host/SignatureMappingTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/host/RegistrySiteScannerTest.java（7f52f3a34aacbbcd3bdc6290aa529465aec7b59207700ef2633f8f5ce0809a41 → 74a20c7c74169b625fd4d894b36db4c221bbf0d17afd843ff592d6b3fa712b95）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -561,6 +566,7 @@
     "src/test/java/dev/unimute/host/ReportWriteInvariantTest.java" : [ "deliveredRowsAreNamedByModIdAndCarryTheInjectionLedger", "refusedArtifactThatWasDeliveredIsRejectedBeforeAnythingIsWritten", "refusedRowsAreNamedByModIdAndLandInTheFile" ],
     "src/test/java/dev/unimute/host/RuntimeKernelTest.java" : [ "differNamesTheFirstDivergenceWithBothValues", "illegalTransitionIsAttributedToTheLoaderDefect", "illegalTransitionsAreRefusedWithPhaseNames", "runsTheFixtureThroughEveryPhaseAndRecordsThePlan", "sameFixtureTwiceProducesByteIdenticalTrace", "traceCarriesNoTimestampOrAbsolutePath" ],
     "src/test/java/dev/unimute/host/SeamEntrypointRegistrationTest.java" : [ "bump", "clearSession", "closeAll", "equalPendingAndRanPassAndLeaveBothLedgerLines", "hookAbsentIgnitesBeforeMainAndStillBalances", "pendingGreaterThanRanIsRefusedAsLoaderDefect", "registrationHappensBeforeTheGameMainRuns", "reset" ],
+    "src/test/java/dev/unimute/host/SignatureMappingTest.java" : [ "anonymousInnerClassKeepsItsParentTypeArgument", "assumeRealJar", "classSignatureAndGenericMethodSignatureSurvive", "dottedInnerClassSignatureIsMapped", "losingASignatureIsRefusedNamingTheClassAndMember", "methodSignatures", "signatureOf", "test", "visit" ],
     "src/test/java/dev/unimute/host/T1TailsProductionTest.java" : [ "archiveWithTooManyEntriesIsRefusedThroughTheProductionEntry", "assertRefusal", "compressionBombIsRefusedThroughTheProductionEntry", "defaultRequireCountAboveOneIsRefusedAsAnUnsupportedCapability", "defaultRequireZeroAloneLetsAMissingTargetBeSkipped", "detailOf", "escapingEntryPathIsRefusedThroughTheProductionEntry", "fabricDefaultRequireIsCarriedBesideAnExplicitRequired", "malformedSelectorRefusalCarriesNoExceptionClassName", "metadataRootThatIsAnArrayIsRefusedWithTheShapeCode", "minimalMixinConfig", "neoForgeDefaultRequireIsCarriedBesideAnExplicitRequired", "overlongRefusalDetailIsTruncatedWithTheByteCount", "oversizedEntryIsRefusedThroughTheProductionEntry", "paddedOneMebibyteDescriptionPasses", "refusalLine", "unreadableZipContainerIsRefusedWithTheUnreadableCode", "verboseMixinConfigKeyIsIgnoredInsteadOfRefused", "write", "writeFabricMetadata" ],
     "src/test/java/dev/unimute/host/TraceValidatorTest.java" : [ "cleanTraceHasNoProblems", "clearedTicksAreRejected", "duplicateTickNumberIsRejected", "refusalTraceMustStopWhereTheDecisionWasMade", "reversedRegistryIsRejected", "skippedTickNumberIsRejected", "swappedEventsAreRejected", "tamperedDispatchSubjectBreaksTheTickDigest", "truncatedPhaseSequenceIsRejected" ],
     "src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java" : [ "arrayElementOpcodeMismatchIsRejectedWithCodeAndLocation", "methodDescriptor", "realRewriteIsAcceptedAndKeepsArrayDimensions", "validMultiDimensionalArrayLoadIsAccepted" ],
@@ -1121,7 +1127,7 @@
     "sha256" : "db48c4e3d1189848f1bc4ae1c802f7cc8ad66705f25b6c2e02b4bd0a8324faa6"
   }, {
     "path" : "src/test/java/dev/unimute/host/RegistrySiteScannerTest.java",
-    "sha256" : "7f52f3a34aacbbcd3bdc6290aa529465aec7b59207700ef2633f8f5ce0809a41"
+    "sha256" : "74a20c7c74169b625fd4d894b36db4c221bbf0d17afd843ff592d6b3fa712b95"
   }, {
     "path" : "src/test/java/dev/unimute/host/ReportWriteFailureTest.java",
     "sha256" : "30ee54e5dd81db5b1b9d1b96e7105e9aa31779321bf18e58cd0be1bfcc156ee9"
@@ -1134,6 +1140,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/host/SeamEntrypointRegistrationTest.java",
     "sha256" : "bb847371da81830ce2061a2e70b25443dd3f03747a7a34d8fd0922ac8fce9733"
+  }, {
+    "path" : "src/test/java/dev/unimute/host/SignatureMappingTest.java",
+    "sha256" : "2cfa3ffa0fbedeb031dc4905b02d3cc4d30c54673f630153e9364e8d38279d72"
   }, {
     "path" : "src/test/java/dev/unimute/host/T1TailsProductionTest.java",
     "sha256" : "5318c41b29530856a2a56c4070fbce97594ffd72f117c0bc99523b62605398b5"

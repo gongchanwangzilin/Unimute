@@ -786,5 +786,15 @@
     "parentCommit" : "40e6b3693fd03dbb0514c2844a371a1ea549fb05",
     "changed" : [ "src/test/java/dev/unimute/host/HostShimSourceTest.java", "src/test/java/dev/unimute/host/RegistrySiteScannerTest.java" ],
     "reason" : "契约冻结重算：合入 L5 1b71ab7c（垫片字节源 + 注册点扫描）后新增 2 变更 0 移除 0——src/test/java/dev/unimute/host/HostShimSourceTest.java, src/test/java/dev/unimute/host/RegistrySiteScannerTest.java，涉及 CLS-005"
+  }, {
+    "seq" : 79,
+    "version" : "1.2.106",
+    "manifestSha256" : "7511395fe868cf9b365e3c859fdf72328dc53754542e552cd03cb280f03d7e29",
+    "anchorSha256" : "aa9864bc483f5954df40edd25f1efe3ca47db708c2e910450dd92e3c0e73042d",
+    "previousEntrySha256" : "6392e989f790c21bae9a44083f5eb0574d86b53688fde9453a3efea2ade61f55",
+    "commit" : "27d023380ff20513dff0b3de86ae6e275ce24a8a",
+    "parentCommit" : "a84fdc4aed104fd87b11b48daf611738a97c3f9a",
+    "changed" : [ "src/test/java/dev/unimute/host/RegistrySiteScannerTest.java", "src/test/java/dev/unimute/host/SignatureMappingTest.java" ],
+    "reason" : "契约冻结重算：合入 L5 e95d511d 后新增 1 变更 1 移除 0——src/test/java/dev/unimute/host/SignatureMappingTest.java, src/test/java/dev/unimute/host/RegistrySiteScannerTest.java，涉及 CLS-005"
   } ]
 }

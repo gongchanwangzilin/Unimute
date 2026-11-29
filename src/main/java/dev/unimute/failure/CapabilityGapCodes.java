@@ -169,7 +169,18 @@ public final class CapabilityGapCodes {
          * <p>detail 必须写清三样，缺一样读的人就查不出漏了什么：<b>哪个配置引用它</b>、<b>父配置 id</b>、
          * <b>父配置属于哪个制品</b>。
          */
-        MIXIN_CONFIG_PARENT_UNSUPPORTED;
+        MIXIN_CONFIG_PARENT_UNSUPPORTED,
+        /**
+         * 类视图里这条名字<b>没有被索引覆盖到</b>：既不是「目标确实不存在」，也不是「形态不支持」。
+         *
+         * <p>它必须与 {@link #MIXIN_TARGET_INHERITED_UNSUPPORTED} 分开：那个讲的是「继承链上我们推不出」，
+         * 这个讲的是「我们根本没索引到这个名字」——借前者的码会让报表把「视野不足」写成「继承形态不支持」，
+         * 归因不变（都是我方债）但分类失真，读的人查不到真正的缺口在哪。
+         *
+         * <p>detail 必须写清三样：索引覆盖了多少类、被查的名字、以及<b>为什么无法区分「不存在」与「没索引」</b>
+         * （例如「索引来自客户端 jar + 库清单，该名字不在覆盖范围内」）。少了这句，这条码与「目标缺失」无法区分。
+         */
+        MIXIN_TARGET_COVERAGE_UNPROVEN;
 
         /** 稳定的失败码文本，与枚举名一致。 */
         public String code() {
@@ -219,7 +230,8 @@ public final class CapabilityGapCodes {
             Code.METADATA_KEY_UNSUPPORTED.code(),
             Code.MC_VERSION_UNDECLARED.code(),
             Code.MULTI_MOD_ARTIFACT_UNSUPPORTED.code(),
-            Code.MIXIN_CONFIG_PARENT_UNSUPPORTED.code());
+            Code.MIXIN_CONFIG_PARENT_UNSUPPORTED.code(),
+            Code.MIXIN_TARGET_COVERAGE_UNPROVEN.code());
 
     private static final Set<String> ALL;
 

@@ -69,7 +69,8 @@ class CapabilityGapCodesTest {
             "METADATA_KEY_UNSUPPORTED",
             "MC_VERSION_UNDECLARED",
             "MULTI_MOD_ARTIFACT_UNSUPPORTED",
-            "MIXIN_CONFIG_PARENT_UNSUPPORTED");
+            "MIXIN_CONFIG_PARENT_UNSUPPORTED",
+            "MIXIN_TARGET_COVERAGE_UNPROVEN");
 
     /** 转换侧缺口码族：元数据与制品形态我们还没做到的，与宿主侧缺口分开登记。 */
     private static final Set<String> SOURCE_SIDE_GAPS = Set.of(

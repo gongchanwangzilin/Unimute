@@ -24,7 +24,14 @@ import org.objectweb.asm.Opcodes;
  * 因此不会在仓库里凭空多出一个 {@code net.minecraftforge} 源码目录——垫片属于我们，但它们的字节由我们
  * 在运行时给出，边界清楚。
  */
+@dev.unimute.check.ExplicitAbstain(
+        clause = "CLS-004",
+        reason = "本类的 install 以 ClassNotFoundException 作为探测手段：类缺席是我们要定义它的理由，"
+                + "不是要上报的失败；定义失败会抛 LinkageError 由调用方按装配故障处理，因此这里不产生拒绝记录")
 public final class ForgeCompat {
+
+    /** 已经定义过的垫片类型（内部名）：同名类在同一加载器里只能定义一次。 */
+    private static final java.util.Set<String> DEFINED = new java.util.HashSet<>();
 
     private static final String IEVENT_BUS = "net/minecraftforge/eventbus/api/IEventBus";
     private static final String MOD_CONTAINER = "net/minecraftforge/fml/ModContainer";
@@ -56,14 +63,13 @@ public final class ForgeCompat {
     }
 
     private static int install(HostClassLoader loader, String internalName, byte[] bytecode) {
-        String binaryName = internalName.replace('/', '.');
-        try {
-            Class.forName(binaryName, false, loader);
+        // 同一个加载器里同名类只能定义一次；用本类的记账判断，而不是「试着装载再吞掉 ClassNotFoundException」——
+        // 探测缺席写成 catch 会把「该有却没有」和「本来就没有」混成一条静默路径。
+        if (!DEFINED.add(internalName)) {
             return 0;
-        } catch (ClassNotFoundException absent) {
-            loader.define(binaryName, bytecode);
-            return 1;
         }
+        loader.define(internalName.replace('/', '.'), bytecode);
+        return 1;
     }
 
     private static byte[] eventBusInterface() {

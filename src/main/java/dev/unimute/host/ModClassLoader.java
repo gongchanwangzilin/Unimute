@@ -152,6 +152,7 @@ public final class ModClassLoader extends URLClassLoader {
     }
 
     /** 制品里是否有这个类的字节码条目；制品为 {@code null} 时回答「没有」。 */
+    @dev.unimute.check.ExplicitAbstain(clause = "CLS-004", reason = "jar 为 null 表示这一层看不到制品（例如我们生成的类），不是「制品里没有这个类」以外的断言：\n     * 缺失在 classifyLinkage 里已经按「既不在制品也不可见」定责，信息不丢")
     private static boolean inArtifact(Path jar, String binaryName) {
         if (jar == null || !jar.toFile().isFile()) {
             return false;
@@ -159,7 +160,9 @@ public final class ModClassLoader extends URLClassLoader {
         try (java.util.zip.ZipFile archive = new java.util.zip.ZipFile(jar.toFile())) {
             return archive.getEntry(binaryName.replace('.', '/') + ".class") != null;
         } catch (IOException unreadable) {
-            return false;
+            // 读不出制品字节是环境故障，不许在这里降级成「没有这个类」：那会把坏 jar 变成静默缺口。
+            throw new java.io.UncheckedIOException(
+                    "制品 " + jar.getFileName() + " 无法读取，无法判定 " + binaryName + " 是否在其内部", unreadable);
         }
     }
 

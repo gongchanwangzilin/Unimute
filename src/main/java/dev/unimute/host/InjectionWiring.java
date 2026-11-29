@@ -118,6 +118,10 @@ public final class InjectionWiring {
     }
 
     /** 从制品里读一个类条目的字节；条目不存在时返回 {@code null}（由调用方记缺口，不抛裸异常）。 */
+    @dev.unimute.check.ExplicitAbstain(
+            clause = "CLS-004",
+            reason = "制品里没有这个条目是合法形态：调用方按「该类没有原始字节可注入」处理，"
+                    + "并在账本里把这类情形单独计数（entry 为 null 不会变成「注入成功」）")
     private static byte[] read(Path jar, String classEntry) throws IOException {
         try (ZipFile zip = new ZipFile(jar.toFile())) {
             ZipEntry entry = zip.getEntry(classEntry);

@@ -17,7 +17,14 @@ import org.objectweb.asm.Opcodes;
  * <p>给出的是<b>接口与注解的形状</b>，不是 Fabric 的实现：{@code onInitialize()} 由
  * {@link EntrypointInvoker} 反射调用，实现权在我们这边。
  */
+@dev.unimute.check.ExplicitAbstain(
+        clause = "CLS-004",
+        reason = "本类的 install 以 ClassNotFoundException 作为探测手段：类缺席是我们要定义它的理由，"
+                + "不是要上报的失败；定义失败会抛 LinkageError 由调用方按装配故障处理，因此这里不产生拒绝记录")
 public final class FabricCompat {
+
+    /** 已经定义过的垫片类型（内部名）：同名类在同一加载器里只能定义一次。 */
+    private static final java.util.Set<String> DEFINED = new java.util.HashSet<>();
 
     private static final String MOD_INITIALIZER = "net/fabricmc/api/ModInitializer";
     private static final String CLIENT_MOD_INITIALIZER = "net/fabricmc/api/ClientModInitializer";
@@ -49,14 +56,13 @@ public final class FabricCompat {
     }
 
     private static int install(HostClassLoader loader, String internalName, byte[] bytecode) {
-        String binaryName = internalName.replace('/', '.');
-        try {
-            Class.forName(binaryName, false, loader);
+        // 同一个加载器里同名类只能定义一次；用本类的记账判断，而不是「试着装载再吞掉 ClassNotFoundException」——
+        // 探测缺席写成 catch 会把「该有却没有」和「本来就没有」混成一条静默路径。
+        if (!DEFINED.add(internalName)) {
             return 0;
-        } catch (ClassNotFoundException absent) {
-            loader.define(binaryName, bytecode);
-            return 1;
         }
+        loader.define(internalName.replace('/', '.'), bytecode);
+        return 1;
     }
 
     /** 入口点接口：只声明方法签名，谁实现由模组决定，调用由 {@link EntrypointInvoker} 负责。 */

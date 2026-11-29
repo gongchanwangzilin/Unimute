@@ -271,7 +271,7 @@ public final class LoaderMain {
      * @return 写出成功返回 {@value #EXIT_PLANNED}；写不出来返回 {@value #EXIT_ERROR}（IO 故障不是判决）
      */
     private static int dumpUnmapped(
-            LoaderPipeline.Verdict verdict, Path target, PrintStream out, PrintStream err) {
+            LoaderPipeline.Verdict verdict, Path target, PrintStream out, PrintStream err) throws IOException {
         if (target == null) {
             return EXIT_PLANNED;
         }
@@ -331,13 +331,8 @@ public final class LoaderMain {
             out.println(header + " (stdout)");
             return EXIT_PLANNED;
         }
-        try {
-            Files.writeString(target, body.toString());
-        } catch (IOException broken) {
-            err.println("ERROR 未承载声明清单写不出来（退出码 " + EXIT_ERROR + "，不是三档判决之一）: "
-                    + target + ": " + broken.getMessage());
-            return EXIT_ERROR;
-        }
+        // 写不出来就是环境故障，不在这里折成判决：抛给 execute，由它统一走 EXIT_ERROR。
+        Files.writeString(target, body.toString());
         out.println(header + " path=" + target);
         return EXIT_PLANNED;
     }

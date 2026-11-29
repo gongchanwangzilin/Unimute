@@ -29,6 +29,7 @@ public final class RefMap {
     private record Entry(String targetClass, String member) {}
 
     private final Map<String, Map<String, Entry>> byMixinClass = new LinkedHashMap<>();
+    private final Map<MemberNamespace, Integer> namespaceCounts = new LinkedHashMap<>();
 
     private RefMap() {}
 
@@ -85,11 +86,26 @@ public final class RefMap {
                     entries.put(item.getKey(), entry);
                 }
             }
+            for (Entry entry : entries.values()) {
+                MemberNamespace space = MemberNamespace.classify(entry.member(), List.of());
+                refMap.namespaceCounts.merge(space, 1, Integer::sum);
+            }
             if (!entries.isEmpty()) {
                 refMap.byMixinClass.put(mixin.getKey(), entries);
             }
         }
         return refMap;
+    }
+
+    /**
+     * 表里有没有一条映射落在 {@link MemberNamespace#SRG}：Forge 制品的 refmap 就是这种。
+     *
+     * <p>我们没有 SRG↔intermediary 投影，所以这类表对我们暂时没有解析价值——转换层据此记一条
+     * 能力缺口，而不是把「命名空间对不上」说成「成员不存在」。
+     */
+    public boolean mapsToSrgOnly() {
+        int srg = namespaceCounts.getOrDefault(MemberNamespace.SRG, 0);
+        return srg > 0 && srg == namespaceCounts.values().stream().mapToInt(Integer::intValue).sum();
     }
 
     /** 是否有任何映射条目：制品声明了 refmap 却是空表时，下游要知道它没提供任何信息。 */

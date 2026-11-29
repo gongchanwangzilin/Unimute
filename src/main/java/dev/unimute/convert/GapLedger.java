@@ -118,6 +118,9 @@ public final class GapLedger {
         if (declaration.startsWith("nested-jar:")) {
             return CapabilityGapCodes.Code.NESTED_JAR_UNSUPPORTED.code();
         }
+        if (declaration.startsWith("mixinConfig.refmap-srg")) {
+            return CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code();
+        }
         if (declaration.equals("mc-version-undeclared")) {
             return CapabilityGapCodes.Code.MC_VERSION_UNDECLARED.code();
         }

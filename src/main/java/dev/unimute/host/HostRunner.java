@@ -69,12 +69,22 @@ public final class HostRunner implements AutoCloseable {
     public record ModDeclarations(
             List<RegistryScanResult> registry,
             List<EventScanResult> events,
-            List<ClientScanResult<ClientRegistration>> client) {
+            List<ClientScanResult<ClientRegistration>> client,
+            RegistrySiteScanner.Scan sites) {
 
         public ModDeclarations {
             registry = List.copyOf(Objects.requireNonNull(registry, "registry"));
             events = List.copyOf(Objects.requireNonNull(events, "events"));
             client = List.copyOf(Objects.requireNonNull(client, "client"));
+            Objects.requireNonNull(sites, "sites");
+        }
+
+        /** 只有源码级声明、没有制品字节可扫时的声明：扫描面是空表，不假装扫过。 */
+        public ModDeclarations(
+                List<RegistryScanResult> registry,
+                List<EventScanResult> events,
+                List<ClientScanResult<ClientRegistration>> client) {
+            this(registry, events, client, RegistrySiteScanner.Scan.empty());
         }
 
         public static ModDeclarations none() {
@@ -102,14 +112,20 @@ public final class HostRunner implements AutoCloseable {
         }
     }
 
-    /** 执行记录：全部是确定性字符串，顺序固定。{@code gaps} 是宿主能力缺口，不是拒绝。 */
+    /**
+     * 执行记录：全部是确定性字符串，顺序固定。{@code gaps} 是宿主能力缺口，不是拒绝。
+     *
+     * @param registry 注册扫描与落地的四项摘要：{@code registered} 是注册桥台账的长度（真的进了原版注册表的条数），
+     *                 不是扫描命中数——两个数混起来，报告就会把「我们看见了声明」说成「模组注册成功」
+     */
     public record Report(
             List<String> executed,
             List<String> registered,
             List<String> subscribed,
             List<String> clientHooks,
             List<Gap> gaps,
-            int ticks) {
+            int ticks,
+            RegistryBridge.Summary registry) {
 
         public Report {
             executed = List.copyOf(executed);
@@ -117,6 +133,7 @@ public final class HostRunner implements AutoCloseable {
             subscribed = List.copyOf(subscribed);
             clientHooks = List.copyOf(clientHooks);
             gaps = List.copyOf(gaps);
+            Objects.requireNonNull(registry, "registry");
             if (ticks < 0) {
                 throw new IllegalArgumentException("ticks 不得为负: " + ticks);
             }
@@ -294,14 +311,22 @@ public final class HostRunner implements AutoCloseable {
 
         // 运行期注册/订阅的落点：桥接层与执行层共用这几张表，计数口径因此只有一份。
         HostBridge.install(registry, events, clientHooks, registered, subscribed, clientHookLines);
+        // 注册桥的账换成这一次运行的新一套：上一次的延迟项与缺口不带过来。
+        RegistryBridge.install();
         failures.addAll(bind(mods, declarations, registered, subscribed, clientHookLines));
+        // 扫描面在绑定之后取：它读的是适配层交上来的字节扫描结果，与注册表绑定不共享状态。
+        // 认出来却没有执行路径的入口、以及我们认不出的形如注册的调用，在这里逐条变成带码缺口。
+        RegistryScan scan = scanRegistrations(mods, declarations);
+        gaps.addAll(scan.gaps());
+        RegistryBridge.Summary summary =
+                new RegistryBridge.Summary(scan.scanned(), scan.matched(), scan.unmatched(), List.of());
         if (!failures.isEmpty()) {
-            return refused(failures, registered, subscribed, clientHookLines, gaps);
+            return refused(failures, registered, subscribed, clientHookLines, gaps, summary);
         }
 
         collect(dispatch(EventKind.SERVER_STARTING, "starting"), gaps, failures);
         if (!failures.isEmpty()) {
-            return refused(failures, registered, subscribed, clientHookLines, gaps);
+            return refused(failures, registered, subscribed, clientHookLines, gaps, summary);
         }
 
         // 入口点分两步：先登记，再触发。「引导必须已经发生」是它们的前提，而引导发生在原版 Bootstrap 里，
@@ -311,9 +336,15 @@ public final class HostRunner implements AutoCloseable {
         PendingEntrypoints pending = deferEntrypoints(mods, loaders, invoker, System.out::println);
         pending.runPending();
         List<String> executed = pending.executed();
+        // 落地时刻：模组在入口点里登记的延迟项到这里才进原版注册表；真的调用成功一条才记一条台账。
+        RegistryBridge.Result landing = RegistryBridge.land(parent);
+        gaps.addAll(landing.gaps());
+        summary = new RegistryBridge.Summary(
+                scan.scanned(), scan.matched(), scan.unmatched(), landing.landed());
         if (!pending.failures().isEmpty()) {
             return new Outcome.Refused(
-                    pending.failures(), new Report(executed, registered, subscribed, clientHookLines, gaps, 0));
+                    pending.failures(),
+                    new Report(executed, registered, subscribed, clientHookLines, gaps, 0, summary));
         }
 
         collect(dispatch(EventKind.SERVER_STARTED, "started"), gaps, failures);
@@ -334,11 +365,65 @@ public final class HostRunner implements AutoCloseable {
         collect(dispatch(EventKind.SERVER_STOPPING, "stopping"), gaps, failures);
         collect(dispatch(EventKind.SERVER_STOPPED, "stopped"), gaps, failures);
 
-        Report report = new Report(executed, registered, subscribed, clientHookLines, gaps, ticks);
+        Report report = new Report(executed, registered, subscribed, clientHookLines, gaps, ticks, summary);
         if (!failures.isEmpty()) {
             return new Outcome.Refused(List.copyOf(failures), report);
         }
         return new Outcome.Ran(report);
+    }
+
+    /**
+     * 本次注册扫描的合计与逐条缺口：四个数同一次取出。
+     *
+     * <p>分开取会印出「matched=3 且 unmatched=0，却有两条 unmatched 缺口」这种自相矛盾的行——那比没有更糟，
+     * 它看起来像个证据。
+     */
+    private record RegistryScan(int scanned, int matched, int unmatched, List<Gap> gaps) {}
+
+    private static RegistryScan scanRegistrations(
+            List<UmIr.Mod> mods, Map<String, ModDeclarations> declarations) {
+        int scanned = 0;
+        int matched = 0;
+        int unmatched = 0;
+        List<Gap> gaps = new ArrayList<>();
+        for (UmIr.Mod mod : mods) {
+            RegistrySiteScanner.Scan sites = declarations
+                    .getOrDefault(mod.mod().id(), ModDeclarations.none())
+                    .sites();
+            scanned += sites.scannedClasses();
+            matched += sites.matched().size();
+            unmatched += sites.unmatched().size();
+            gaps.addAll(siteGaps(mod.mod().id(), sites));
+        }
+        return new RegistryScan(scanned, matched, unmatched, List.copyOf(gaps));
+    }
+
+    /**
+     * 扫描面的两类缺口，逐条带码、逐条带人话理由：
+     * <ul>
+     *   <li>规则命中、但我们今天没有执行路径的入口——算进 matched 之后静默跳过，等于把「我们没做」记成「做过」；</li>
+     *   <li>形如注册、规则表没覆盖的调用——那是我们的判据不够，不是模组没有注册。</li>
+     * </ul>
+     */
+    private static List<Gap> siteGaps(String modId, RegistrySiteScanner.Scan sites) {
+        List<Gap> gaps = new ArrayList<>();
+        for (RegistrySiteScanner.Site site : sites.matched()) {
+            site.kind().gapReason().ifPresent(reason -> gaps.add(RegistryBridge.gap(
+                    RegistryBridge.UNMAPPED_GAP_CODE,
+                    modId,
+                    site.shape() + " @" + site.sourceRef(),
+                    site.sourceRef(),
+                    reason)));
+        }
+        for (String unmatched : sites.unmatched()) {
+            gaps.add(RegistryBridge.gap(
+                    RegistryBridge.UNMAPPED_GAP_CODE,
+                    modId,
+                    unmatched,
+                    "registry-scan",
+                    "这个调用形如注册，但我们的规则表没有覆盖它——是我们的判据不够，不是模组没有注册"));
+        }
+        return gaps;
     }
 
     /** 注册、事件订阅、客户端钩子三个绑定阶段：任一条失败即整体拒绝，失败逐条带上具体码。 */
@@ -436,9 +521,11 @@ public final class HostRunner implements AutoCloseable {
             List<String> registered,
             List<String> subscribed,
             List<String> clientHookLines,
-            List<Gap> gaps) {
+            List<Gap> gaps,
+            RegistryBridge.Summary registry) {
         return new Outcome.Refused(
-                List.copyOf(failures), new Report(List.of(), registered, subscribed, clientHookLines, gaps, 0));
+                List.copyOf(failures),
+                new Report(List.of(), registered, subscribed, clientHookLines, gaps, 0, registry));
     }
 
     /** 入口点执行顺序：插槽序 → 类名 → 方法名，与 umir 转换器排序一致。 */
@@ -457,6 +544,7 @@ public final class HostRunner implements AutoCloseable {
         // 登记簿只属于这一次加载：入口点已在本次相位触发过，下一次加载不能读到上一次的登记项。
         PendingEntrypoints.reset();
         HostBridge.reset();
+        RegistryBridge.reset();
         IOException first = null;
         for (ModClassLoader loader : loaders.values()) {
             try {

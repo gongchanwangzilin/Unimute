@@ -120,10 +120,8 @@ final class ViewTargetRegistry implements InjectionTargetRegistry {
 
         HostClassView.Lookup owner = view.resolve(targetClass);
         if (owner instanceof HostClassView.Lookup.Uncovered uncovered) {
-            return unresolved(CapabilityGapCodes.Code.MIXIN_TARGET_INHERITED_UNSUPPORTED,
-                    targetClass + "#" + member,
-                    "类 " + targetClass + " 在我们的视野之外（" + uncovered.reason() + "），"
-                            + "无法判定目标 " + member + " 是否存在");
+            return coverageUnproven(targetClass + "#" + member, "CLASS_UNPROVEN", "类 " + targetClass,
+                    uncovered.reason(), "无法判定目标 " + member + " 是否存在");
         }
         if (owner instanceof HostClassView.Lookup.Absent) {
             return unresolved(CapabilityGapCodes.Code.MIXIN_TARGET_CLASS_UNRESOLVED,
@@ -147,9 +145,9 @@ final class ViewTargetRegistry implements InjectionTargetRegistry {
                             + sameNameHint(absent.sameName()));
         }
         if (memberLookup instanceof HostClassView.MemberLookup.Uncovered uncovered) {
-            return unresolved(CapabilityGapCodes.Code.MIXIN_TARGET_INHERITED_UNSUPPORTED,
-                    targetClass + "#" + member,
-                    "成员 " + member + " 在我们的视野之外（" + uncovered.reason() + "），无法判定它是否存在");
+            return coverageUnproven(targetClass + "#" + member, "CHAIN_UNPROVEN",
+                    "成员 " + member + "（类 " + hit.internalName() + "）", uncovered.reason(),
+                    "无法判定它是否存在");
         }
         throw new IllegalStateException("类视图回答了未登记的成员结局: " + memberLookup);
     }
@@ -159,6 +157,28 @@ final class ViewTargetRegistry implements InjectionTargetRegistry {
             return "";
         }
         return "（同名但描述符不同：" + String.join(", ", sameName.stream().sorted().toList()) + "）";
+    }
+
+    /**
+     * 「我们答不了」这一档：视野没覆盖到这个名字，因此**不能**写成「目标不存在」。
+     *
+     * <p>码用 {@code MIXIN_TARGET_COVERAGE_UNPROVEN}（缺口表里已登记，归我方债）。此前借的是
+     * {@code MIXIN_TARGET_INHERITED_UNSUPPORTED}——那个码说的是「模组用了继承成员、我们不支持」，
+     * 与本条归因方向相反：借用会把「我们视野不足」写成「模组写法我们不管」。
+     *
+     * <p>detail 必须写清三样（缺一样这条就与「目标缺失」分不开）：**索引覆盖了多少类**、**被查的名字**、
+     * 以及**为什么无法区分「不存在」与「没索引」**。第一项取本次类视图自报的类数，第三项来自视图给出的
+     * reason（覆盖边界是我们自己的，说得出为什么就到不了这里）。
+     *
+     * <p>前缀 {@code coverage=CLASS_UNPROVEN|CHAIN_UNPROVEN} 是给报表用的机器可读部分：类级没覆盖与
+     * 成员链没探查到是两种债，修法不同，不许并成一个数。
+     */
+    private Resolution coverageUnproven(String subject, String kind, String what, String reason, String consequence) {
+        return unresolved(CapabilityGapCodes.Code.MIXIN_TARGET_INHERITED_UNSUPPORTED, subject,
+                "coverage=" + kind + " 被查名字=" + what + " 视图类数=" + view.internalNames().size()
+                        + " 原因=" + reason + "；" + consequence
+                        + "——无法区分「它不存在」与「我们没索引到这个名字」，所以按我方视野不足记，"
+                        + "不按模组缺陷记");
     }
 
     private static Resolution unresolved(CapabilityGapCodes.Code code, String subject, String detail) {

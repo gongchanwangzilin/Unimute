@@ -150,6 +150,13 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      * 就是把这套系统里最贵的一类错（把我们的视野缺口记成模组的缺陷）写进拒绝理由。
      */
     private final HostClassView memberView;
+    /**
+     * 因为没有成员投影而无从判定的成员目标（{@code targetClass#member}，升序）。
+     *
+     * <p>它们是「制品级一条缺口」的分子：由 {@link #unresolvedProjectionRefusal(String)} 一次说完，
+     * 不逐条进拒绝清单。注册表按一次加载建一份、解析是单线程的，所以这里不加同步。
+     */
+    private final Set<String> unjudgedMembers = new TreeSet<>();
 
     public JarInjectionTargetRegistry(HostClassIndex index) {
         this(index, null, null, AccessWidenerView.empty());
@@ -540,6 +547,42 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     /** 这份注册表带不带投影；不带时 {@link #resolve} 的行为与投影出现之前逐字相同。 */
     public boolean hasProjection() {
         return projection.isPresent();
+    }
+
+    /**
+     * 本次加载里「因为没有成员投影而无从判定」的成员目标数。
+     *
+     * <p>制品级缺口就是给它报数的：一条说清 N 个目标无从判定，而不是逐条升成 N 条拒绝——
+     * N 条会把「我们少了一整列视野」报成 N 个模组目标落空，数字上看起来像模组坏了很多处。
+     */
+    public int unjudgedMemberCount() {
+        return unjudgedMembers.size();
+    }
+
+    /**
+     * 制品级缺口：投影缺席时，成员的「查不到」不许记成模组缺陷，也不许逐条升成拒绝。
+     *
+     * <p>投影在场、或本次没有任何这类目标时返回空——这一条只在两种情形同时成立时才有话可说：
+     * 索引里的成员名与我们手里的名字不是同一套拼写，而我们没有换名表。
+     *
+     * @param subject 制品的标识（制品文件名或 modId），这条缺口只写一次、挂在这个制品上
+     */
+    public Optional<LoadRefusal> unresolvedProjectionRefusal(String subject) {
+        if (unjudgedMembers.isEmpty()) {
+            return Optional.empty();
+        }
+        List<String> sample = unjudgedMembers.stream().limit(10).toList();
+        String listed = String.join("、", sample)
+                + (unjudgedMembers.size() > sample.size() ? " …（共 " + unjudgedMembers.size() + " 个）" : "");
+        return Optional.of(Refusals.capabilityGap(
+                COMPONENT,
+                INVARIANT,
+                CLAUSE,
+                CapabilityGapCodes.Code.MIXIN_TARGET_COVERAGE_UNPROVEN.code(),
+                subject,
+                "本次没有可用的成员投影（索引覆盖 " + index.classCount() + " 个类，成员名换不到索引的拼写里），"
+                        + unjudgedMembers.size() + " 个成员目标无从判定: " + listed
+                        + "；这不是它们不存在，是我们的视野不足，归我方债"));
     }
 
     @Override
@@ -1163,17 +1206,27 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             String className, String memberText, Set<String> explored, Set<String> declared) {
         String name = memberNameOf(memberText);
         String descriptor = memberDescriptorOf(memberText);
-        if (!descriptor.isEmpty() && projection.isPresent()) {
-            // 裸名目标没有描述符，视图按「名字+描述符」定位，这一档答不了；它由下面的成员表自证兜着。
-            // 没有成员名投影时也不问：那种形态下视图对每一个未命中都答 Uncovered（它无法把名字换到索引的
-            // 拼写里），把每一条都升成 COVERAGE_UNPROVEN 等于拒绝所有目标——投影缺席本来就是另一件事，
-            // 由建源那一栏（provenance/none）说话。
-            HostClassView.MemberLookup lookup = memberView.resolveMember(className, name, descriptor);
-            if (lookup instanceof HostClassView.MemberLookup.Hit hit) {
-                return new Resolution.Resolved(className, memberTextOf(hit.ref()), hit.declaredBy());
+        if (!descriptor.isEmpty()) {
+            if (unjudgedForLackOfProjection(className, memberText)) {
+                // 投影缺席时不做成员级判定：这条目标记进制品级缺口，由 unresolvedProjectionRefusal() 一次说完。
+                // 逐个升成 N 条会把「我们少了一整列视野」报成 N 个模组目标落空。
+                unjudgedMembers.add(className + "#" + memberText);
+                return unresolved(refuseCoverageUnproven(
+                        className,
+                        memberText,
+                        explored,
+                        "本次没有可用的成员投影：索引里的成员名与我们手里的名字不是同一套拼写，"
+                                + "这条无从判定（不是它不存在），由制品级那条缺口统一报数"));
             }
-            if (lookup instanceof HostClassView.MemberLookup.Uncovered uncovered) {
-                return unresolved(refuseCoverageUnproven(className, memberText, explored, uncovered.reason()));
+            if (projection.isPresent()) {
+                // 裸名目标没有描述符，视图按「名字+描述符」定位，这一档答不了；它由下面的成员表自证兜着。
+                HostClassView.MemberLookup lookup = memberView.resolveMember(className, name, descriptor);
+                if (lookup instanceof HostClassView.MemberLookup.Hit hit) {
+                    return new Resolution.Resolved(className, memberTextOf(hit.ref()), hit.declaredBy());
+                }
+                if (lookup instanceof HostClassView.MemberLookup.Uncovered uncovered) {
+                    return unresolved(refuseCoverageUnproven(className, memberText, explored, uncovered.reason()));
+                }
             }
         }
         Optional<String> unread = memberTableUnread(className, memberText);
@@ -1181,6 +1234,42 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             return unresolved(refuseCoverageUnproven(className, memberText, explored, unread.get()));
         }
         return unresolved(refuseMemberUnresolved(className, memberText, explored, declared));
+    }
+
+    /**
+     * 这次未命中是不是「投影缺席导致的无从判定」。
+     *
+     * <p>判据只能是「索引里的成员名与我们手里的名字属于不同拼写风格」：同一种风格时字面比对就是完整的判据
+     * （两边都是运行名，或都是同一套映射名），不需要投影；不同风格又没有换名表时，我们既换不过去，
+     * 也不能声称它不存在——那正是要报给我方的那一类。
+     *
+     * <p>为什么不干脆按「没有投影」一刀切：没有投影但两边同一套拼写是合法形态（宿主 jar 就是运行名、
+     * 或索引本来就建在请求所用的那套名字上），一刀切会把每一次判定的否定结论都写成「我们没看清」。
+     */
+    private boolean unjudgedForLackOfProjection(String className, String memberText) {
+        if (projection.isPresent()) {
+            return false;
+        }
+        boolean requestedIsMappedSpelling = mappedSpelling(memberNameOf(memberText));
+        return factsOf(className)
+                .map(facts -> declaresMappedSpelling(facts) != requestedIsMappedSpelling)
+                .orElse(false);
+    }
+
+    /** 名字是不是映射表的拼写：intermediary 的 {@code method_}/{@code field_}/{@code class_} 前缀。 */
+    private static boolean mappedSpelling(String memberName) {
+        return memberName.startsWith("method_")
+                || memberName.startsWith("field_")
+                || memberName.startsWith("class_");
+    }
+
+    private static boolean declaresMappedSpelling(HostClassIndex.ClassFacts facts) {
+        for (String member : allMembers(facts)) {
+            if (mappedSpelling(memberNameOf(member))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

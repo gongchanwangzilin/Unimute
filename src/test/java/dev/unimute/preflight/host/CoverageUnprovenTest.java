@@ -64,8 +64,7 @@ class CoverageUnprovenTest {
     }
 
     @Test
-    void healthyIndexStillReportsTheMemberAsGenuinelyAbsent(@TempDir Path directory) throws IOException {
-        JarInjectionTargetRegistry registry = registry(classWith(
+    void healthyIndexStillReportsTheMemberAsGenuinelyAbsent(@TempDir Path directory) throws IOException {        JarInjectionTargetRegistry registry = registry(classWith(
                 directory, ENTITY, "java/lang/Object", new String[] {"tick:()V"}, new String[] {"health:I"}));
 
         JarInjectionTargetRegistry.Resolution.Unresolved method =
@@ -75,6 +74,50 @@ class CoverageUnprovenTest {
         JarInjectionTargetRegistry.Resolution.Unresolved field =
                 assertInstanceOf(JarInjectionTargetRegistry.Resolution.Unresolved.class, registry.resolve(ENTITY, "missing:I"));
         assertEquals("MIXIN_TARGET_MEMBER_UNRESOLVED", field.refusal().code(), "索引里有字段表，字段否定同样成立");
+    }
+
+    /**
+     * 投影缺席且两边不是同一套拼写时，一条制品级缺口说清「N 个目标无从判定」，而不是 N 条。
+     *
+     * <p>判据只能是拼写风格：同一种风格（这里第三条用例）字面比对就是完整判据，不需要投影；
+     * 不同风格又没有换名表时，换不过去也不许声称不存在——但也不许逐条升成拒绝。
+     */
+    @Test
+    void missingProjectionIsReportedOncePerArtifactNotPerTarget(@TempDir Path directory) throws IOException {
+        JarInjectionTargetRegistry registry = registry(classWith(
+                directory,
+                ENTITY,
+                "java/lang/Object",
+                new String[] {"method_8444:()V", "field_2000:I"},
+                new String[0]));
+
+        JarInjectionTargetRegistry.Resolution.Unresolved first =
+                assertInstanceOf(JarInjectionTargetRegistry.Resolution.Unresolved.class, registry.resolve(ENTITY, "tick()V"));
+        assertEquals("MIXIN_TARGET_COVERAGE_UNPROVEN", first.refusal().code(), "换不过名字时不许记成模组缺陷");
+        assertInstanceOf(JarInjectionTargetRegistry.Resolution.Unresolved.class, registry.resolve(ENTITY, "health:I"));
+
+        assertEquals(2, registry.unjudgedMemberCount(), "两条目标各记一次，但只在制品级那条里报数");
+
+        java.util.Optional<dev.unimute.failure.LoadRefusal> artifact = registry.unresolvedProjectionRefusal("probe.jar");
+        assertTrue(artifact.isPresent(), "有无从判定的目标时，制品级缺口必须存在");
+        String detail = artifact.get().detail();
+        assertEquals("MIXIN_TARGET_COVERAGE_UNPROVEN", artifact.get().code());
+        assertEquals("probe.jar", artifact.get().subject());
+        assertTrue(detail.contains("2 个成员目标无从判定"), "detail 必须报出代价的规模: " + detail);
+        assertTrue(detail.contains("不是它们不存在"), "detail 必须说清这不是目标的缺失: " + detail);
+    }
+
+    @Test
+    void withoutProjectionButSameSpellingTheVerdictStaysAPlainAbsence(@TempDir Path directory) throws IOException {
+        JarInjectionTargetRegistry registry = registry(classWith(
+                directory, ENTITY, "java/lang/Object", new String[] {"tick:()V"}, new String[] {"health:I"}));
+
+        JarInjectionTargetRegistry.Resolution.Unresolved unresolved =
+                assertInstanceOf(JarInjectionTargetRegistry.Resolution.Unresolved.class, registry.resolve(ENTITY, "jump()V"));
+
+        assertEquals("MIXIN_TARGET_MEMBER_UNRESOLVED", unresolved.refusal().code(), "两边同一套拼写时字面比对就是完整判据");
+        assertEquals(0, registry.unjudgedMemberCount(), "没有无从判定的目标，制品级缺口必须不出现");
+        assertTrue(registry.unresolvedProjectionRefusal("probe.jar").isEmpty(), "空的时候不许编一条缺口出来");
     }
 
     private static JarInjectionTargetRegistry registry(Path classes) throws IOException {

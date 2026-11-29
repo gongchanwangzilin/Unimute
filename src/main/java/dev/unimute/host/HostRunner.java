@@ -18,6 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Consumer;
 
 /**
  * 宿主执行驱动：把 UMIR 里声明的东西真的跑起来，与 {@link RuntimeKernel} 的 trace 内核分工明确。
@@ -223,6 +224,56 @@ public final class HostRunner implements AutoCloseable {
         }
     }
 
+    /**
+     * 打开本次加载的模组类加载器，并把宿主 API 垫片装进每一个。
+     *
+     * <p>包内可见是因为接缝（{@link HostLauncher}）也要在调 {@code Main} 之前把它们建好：登记项里带的就是
+     * 这些加载器，而登记发生在 {@code Main} 之前、执行发生在 {@code Bootstrap.bootStrap()} 返回之后。
+     * 两条路径共用这一份建立逻辑，垫片装法不会分叉成两套。
+     *
+     * @throws IOException 制品不可读
+     * @throws IllegalStateException UMIR 声明的制品没有对应路径（装配与执行两侧的输入对不上，不静默跳过）
+     */
+    static Map<String, ModClassLoader> openModLoaders(
+            List<UmIr.Mod> mods, Map<String, Path> jarsByFileName, ClassLoader parent) throws IOException {
+        Map<String, ModClassLoader> opened = new LinkedHashMap<>();
+        for (UmIr.Mod mod : mods) {
+            Path jar = jarsByFileName.get(mod.artifact().fileName());
+            if (jar == null) {
+                throw new IllegalStateException("UMIR 声明的制品没有对应的 jar 路径: " + mod.artifact().fileName());
+            }
+            ModClassLoader loader = ModClassLoader.open(mod.mod().id(), jar, parent);
+            // 宿主 API 面必须在模组类装载之前可见：垫片装进这个模组自己的加载器，
+            // 于是「执行模组」这件事从任何入口进来都先有同一套 API，而不是只有 CLI 那条路径装得上。
+            FabricCompat.install(loader);
+            ForgeCompat.install(loader);
+            opened.put(mod.mod().id(), loader);
+        }
+        return opened;
+    }
+
+    /**
+     * 入口点两步里的第一步：建立登记簿、按固定顺序登记每个模组的入口点、打出 {@code deferred pending=N}。
+     *
+     * <p>登记与执行分成两个方法，是因为两者的时机分属两个世界：登记在调 {@code Main} 之前，执行在原版引导
+     * 返回之后。游戏路径（{@link HostLauncher}）只调这一个方法登记，由 ② 的 RETURN 注入去点火；
+     * 无游戏路径（{@link #execute}）登记完紧接着自己触发一次。登记逻辑只有这一份，两处不各写一遍。
+     */
+    static PendingEntrypoints deferEntrypoints(
+            List<UmIr.Mod> mods,
+            Map<String, ModClassLoader> modLoaders,
+            EntrypointInvoker invoker,
+            Consumer<String> ledger) {
+        List<UmIr.Mod> ordered = new ArrayList<>(mods);
+        ordered.sort(Comparator.comparing(mod -> mod.mod().id()));
+        PendingEntrypoints pending = PendingEntrypoints.open(invoker, ledger);
+        for (UmIr.Mod mod : ordered) {
+            pending.register(mod.mod().id(), modLoaders.get(mod.mod().id()), orderedEntrypoints(mod));
+        }
+        pending.announceDeferred();
+        return pending;
+    }
+
     private Outcome execute(
             List<UmIr.Mod> mods,
             Map<String, Path> jarsByFileName,
@@ -236,18 +287,7 @@ public final class HostRunner implements AutoCloseable {
         List<Gap> gaps = new ArrayList<>();
         List<LoadRefusal> failures = new ArrayList<>();
 
-        for (UmIr.Mod mod : mods) {
-            Path jar = jarsByFileName.get(mod.artifact().fileName());
-            if (jar == null) {
-                throw new IllegalStateException("UMIR 声明的制品没有对应的 jar 路径: " + mod.artifact().fileName());
-            }
-            ModClassLoader loader = ModClassLoader.open(mod.mod().id(), jar, parent);
-            // 宿主 API 面必须在模组类装载之前可见：垫片装进这个模组自己的加载器，
-            // 于是「执行模组」这件事从任何入口进来都先有同一套 API，而不是只有 CLI 那条路径装得上。
-            FabricCompat.install(loader);
-            ForgeCompat.install(loader);
-            loaders.put(mod.mod().id(), loader);
-        }
+        loaders.putAll(openModLoaders(mods, jarsByFileName, parent));
         ModListenerResolver listeners = new ModListenerResolver(loaders);
         events = new HostEvents(listeners);
         clientHooks = ClientHooks.headless(listeners);
@@ -268,11 +308,7 @@ public final class HostRunner implements AutoCloseable {
         // 不在本类的相位序列里，所以触发器只有两个合法来源：② 的 RETURN 注入（BootstrapHook），
         // 或无游戏路径（--run / 夹具）里没人会来触发时的本次加载自己（下面这一行）。
         // 一次性守卫决定只执行一次：游戏路径里钩子先到，这一行就返回 false，入口点不会跑第二遍。
-        PendingEntrypoints pending = PendingEntrypoints.open(invoker, System.out::println);
-        for (UmIr.Mod mod : mods) {
-            pending.register(mod.mod().id(), loaders.get(mod.mod().id()), orderedEntrypoints(mod));
-        }
-        pending.announceDeferred();
+        PendingEntrypoints pending = deferEntrypoints(mods, loaders, invoker, System.out::println);
         pending.runPending();
         List<String> executed = pending.executed();
         if (!pending.failures().isEmpty()) {

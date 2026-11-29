@@ -81,23 +81,34 @@ record AnnotationElements(Map<String, AnnotationValue> elements) {
      * 判别式、少一处注入。
      */
     List<AnnotationElements> nestedAll(String name) {
-        Optional<AnnotationValue> value = raw(name);
-        if (value.isEmpty()) {
-            return List.of();
-        }
-        if (value.get() instanceof AnnotationValue.Nested nested) {
+        return raw(name).map(AnnotationElements::nestedValues).orElseGet(List::of);
+    }
+
+    /** 一个元素值里承载的全部嵌套注解；非嵌套形态是「零份」，不是「读失败」。 */
+    private static List<AnnotationElements> nestedValues(AnnotationValue value) {
+        if (value instanceof AnnotationValue.Nested nested) {
             return List.of(new AnnotationElements(nested.elements()));
         }
-        if (value.get() instanceof AnnotationValue.Sequence sequence) {
-            List<AnnotationElements> items = new ArrayList<>();
-            for (AnnotationValue item : sequence.values()) {
-                if (item instanceof AnnotationValue.Nested nested) {
-                    items.add(new AnnotationElements(nested.elements()));
-                }
-            }
-            return List.copyOf(items);
+        if (value instanceof AnnotationValue.Sequence sequence) {
+            return sequence.values().stream()
+                    .filter(item -> item instanceof AnnotationValue.Nested)
+                    .map(item -> new AnnotationElements(((AnnotationValue.Nested) item).elements()))
+                    .toList();
         }
         return List.of();
+    }
+
+    /**
+     * 元素在字节码里<b>存在</b>，但值是空数组（{@code constant = {}}）。
+     *
+     * <p>与元素根本没写是同一个语义：上游 {@code ModifyConstantInjectionInfo.readInjectionPoints()}
+     * 只看读出来的 {@code @Constant} 列表是否为空，空数组与缺席都补一份 {@code @Constant(log = true)}。
+     * 少认这一种形态的后果是这条注解一条计划都不产、台账上也不留码——「静默少做」。
+     */
+    boolean isEmptyArray(String name) {
+        return raw(name)
+                .map(value -> value instanceof AnnotationValue.Sequence sequence && sequence.values().isEmpty())
+                .orElse(false);
     }
 
     /** 嵌套注解元素。 */

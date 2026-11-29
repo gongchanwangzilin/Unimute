@@ -108,31 +108,29 @@ public final class GeneratedMemberTransform {
      */
     private static Optional<Result> alreadyGenerated(
             java.util.Map<String, String> generated, InjectionPlan plan) {
-        String previous = generated.get(plan.handler());
-        if (previous == null) {
-            return Optional.empty();
-        }
-        if (previous.equals(plan.targetSelector())) {
-            return Optional.of(Result.skipped("同一个桥方法 " + plan.handler() + " 已由另一条声明生成，目标同为 "
-                    + previous + "；不重复写入"));
-        }
-        return Optional.of(Result.refused(LedgerCodes.GENERATED_MEMBER_EXISTS,
-                "桥方法 " + plan.handler() + " 已经为 " + previous + " 生成过，这一条又要它指向 "
-                        + plan.targetSelector() + "；同一签名只能有一份字节，不静默让先到者赢"));
+        return Optional.ofNullable(generated.get(plan.handler())).map(previous ->
+                previous.equals(plan.targetSelector())
+                        ? Result.skipped("同一个桥方法 " + plan.handler() + " 已由另一条声明生成，目标同为 "
+                                + previous + "；不重复写入")
+                        : Result.refused(LedgerCodes.GENERATED_MEMBER_EXISTS,
+                                "桥方法 " + plan.handler() + " 已经为 " + previous + " 生成过，这一条又要它指向 "
+                                        + plan.targetSelector()
+                                        + "；同一签名只能有一份字节，不静默让先到者赢"));
     }
 
     private static Result accessor(
             Facts facts, InjectionPlan plan, Handler handler, java.util.Map<String, String> generated) {
         Type handlerType = Type.getMethodType(handler.descriptor());
         boolean getter = handlerType.getReturnType().getSort() != Type.VOID;
-        Member field = find(facts.fields(), plan.targetMethod(), plan.targetDescriptor());
-        if (field == null) {
+        Optional<Member> declared = find(facts.fields(), plan.targetMethod(), plan.targetDescriptor());
+        if (declared.isEmpty()) {
             Optional<Member> sameName = sameNamed(facts.fields(), plan.targetMethod());
             return sameName.isPresent()
                     ? Result.refused(LedgerCodes.ACCESSOR_FIELD_DESCRIPTOR_MISMATCH,
                             absentFieldDetail(facts, plan, sameName.get()))
                     : Result.refused(LedgerCodes.ACCESSOR_FIELD_ABSENT, absentFieldDetail(facts, plan, null));
         }
+        Member field = declared.get();
         if (handler.isStatic() && !field.isStatic()) {
             return Result.refused(LedgerCodes.ACCESSOR_STATIC_MISMATCH,
                     "处理器 " + plan.handler() + " 是 static，而字段 " + field.describe()
@@ -185,8 +183,8 @@ public final class GeneratedMemberTransform {
     private static Result invoker(
             Facts facts, InjectionPlan plan, Handler handler, java.util.Map<String, String> generated) {
         boolean factory = CONSTRUCTOR.equals(plan.targetMethod());
-        Member method = find(facts.methods(), plan.targetMethod(), plan.targetDescriptor());
-        if (method == null) {
+        Optional<Member> declared = find(facts.methods(), plan.targetMethod(), plan.targetDescriptor());
+        if (declared.isEmpty()) {
             Optional<Member> sameName = sameNamed(facts.methods(), plan.targetMethod());
             return sameName.isPresent()
                     ? Result.refused(LedgerCodes.INVOKER_METHOD_DESCRIPTOR_MISMATCH,
@@ -194,6 +192,7 @@ public final class GeneratedMemberTransform {
                     : Result.refused(LedgerCodes.INVOKER_METHOD_ABSENT,
                             absentMethodDetail(facts, plan, factory, null));
         }
+        Member method = declared.get();
         if (factory) {
             String expected = "L" + facts.internalName() + ";";
             if (!handler.isStatic()) {
@@ -292,13 +291,10 @@ public final class GeneratedMemberTransform {
     private static Optional<Result> alreadyDeclared(Facts facts, InjectionPlan plan) {
         String handler = plan.handler();
         int paren = handler.indexOf('(');
-        Member existing = find(facts.methods(), handler.substring(0, paren), handler.substring(paren));
-        if (existing == null) {
-            return Optional.empty();
-        }
-        return Optional.of(Result.skipped(
-                "目标类 " + facts.internalName().replace('/', '.') + " 已经声明了 " + existing.describe()
-                        + "，与要生成的桥方法同名同描述符；接口已被既有成员满足，不再加一份"));
+        return find(facts.methods(), handler.substring(0, paren), handler.substring(paren))
+                .map(existing -> Result.skipped(
+                        "目标类 " + facts.internalName().replace('/', '.') + " 已经声明了 " + existing.describe()
+                                + "，与要生成的桥方法同名同描述符；接口已被既有成员满足，不再加一份"));
     }
 
     /**
@@ -457,13 +453,11 @@ public final class GeneratedMemberTransform {
         return found.stream().findFirst();
     }
 
-    private static Member find(List<Member> members, String name, String descriptor) {
-        for (Member member : members) {
-            if (member.name().equals(name) && member.descriptor().equals(descriptor)) {
-                return member;
-            }
-        }
-        return null;
+    /** 按「名字 + 描述符」在成员表里精确取一个成员；取不到是空，不是 null。 */
+    private static Optional<Member> find(List<Member> members, String name, String descriptor) {
+        return members.stream()
+                .filter(member -> member.name().equals(name) && member.descriptor().equals(descriptor))
+                .findFirst();
     }
 
     /** 往类里写一条方法的回调；{@code stripFinal} 非空时把那个字段的 {@code ACC_FINAL} 摘掉。 */

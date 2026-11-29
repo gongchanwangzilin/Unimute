@@ -280,8 +280,15 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      *
      * <p>{@link ClassCoverage#COMPLETE} 只由 {@link #fromClientJarWithLibraries} 产出——客户端 jar 已索引、
      * 库清单已读、清单里每一个 jar 都成功打开并进了索引（缺文件或空清单直接抛）。
-     * {@link ClassCoverage#INCOMPLETE} 是「我们确实少了一类源」；{@link ClassCoverage#UNKNOWN} 是
-     * 「建源不是宿主类来源」（调用方自建索引、类目录、直接 new）。
+     * <p><b>三档分界按「缺的东西能不能点名」划</b>：
+     * <ul>
+     *   <li>{@code COMPLETE}：宿主索引完整 + 制品表问过 + 建源有指纹；</li>
+     *   <li>{@code INCOMPLETE}：缺的东西<b>能点名</b>——只有客户端 jar 没库清单、没接制品表、建源没有指纹；</li>
+     *   <li>{@code UNKNOWN}：连缺什么都说不出（调用方自建索引、类目录、直接 new）。</li>
+     * </ul>
+     *
+     * <p>这一格的后果很重：只有 {@code COMPLETE} 能拄「本版本确实没有这个类」；拿 {@code UNKNOWN} 去当那句话的凭据，
+     * 就是把「我们没能力判」混进「模组写错了」。
      */
     @Override
     public ClassCoverage classCoverage(String targetClass) {
@@ -290,7 +297,11 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             return coverage;
         }
         if (artifactIndex.isEmpty()) {
-            // 宿主那份再完整，也证不了「这批里没有这个类」——我们没看过制品表。
+            // 宿主那份再完整，也证不了「这批里没有这个类」——我们没看过制品表：缺的是哪一件点得出来，所以是 INCOMPLETE。
+            return ClassCoverage.INCOMPLETE;
+        }
+        if (indexProvenance.provenance() != ProvenanceState.PRESENT) {
+            // 缺指纹：同样点得出名字，也就不该声称「本版本确实没有」。
             return ClassCoverage.INCOMPLETE;
         }
         return ClassCoverage.COMPLETE;
@@ -627,7 +638,14 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             Path clientJar, Path mojmapMappings, Path intermediaryMappings) throws IOException {
         HostMemberProjection projection = HostMemberProjection.fromMappings(mojmapMappings, intermediaryMappings);
         return new JarInjectionTargetRegistry(
-                HostClassIndex.ofJar(clientJar).inNamespace(projection.mojmapMappings()), projection);
+                HostClassIndex.ofJar(clientJar).inNamespace(projection.mojmapMappings()),
+                Optional.empty(),
+                projection,
+                null,
+                AccessWidenerView.empty(),
+                OptionalInt.of(0),
+                ClassCoverage.INCOMPLETE,
+                new IndexProvenance(BuildSource.CLIENT_JAR, ProvenanceState.ABSENT));
     }
 
     /**

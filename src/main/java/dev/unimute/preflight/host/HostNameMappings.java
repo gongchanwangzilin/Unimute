@@ -6,11 +6,14 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import org.objectweb.asm.Type;
@@ -50,6 +53,7 @@ public final class HostNameMappings {
 
     private final String namespace;
     private final Map<String, String> targetBySource;
+    private final Map<String, String> sourceByTarget;
     private final Map<String, String> methods;
     private final Map<String, String> fields;
 
@@ -60,8 +64,16 @@ public final class HostNameMappings {
             Map<String, String> fields) {
         this.namespace = namespace;
         this.targetBySource = Map.copyOf(targetBySource);
+        this.sourceByTarget = invert(targetBySource);
         this.methods = Map.copyOf(methods);
         this.fields = Map.copyOf(fields);
+    }
+
+    /** 反向类表：目标命名空间名 → 混淆名；同名两向是查表而不是猜，缺失即缺。 */
+    private static Map<String, String> invert(Map<String, String> forward) {
+        Map<String, String> inverse = new java.util.LinkedHashMap<>();
+        forward.forEach((source, target) -> inverse.put(target, source));
+        return inverse;
     }
 
     /** Mojang 官方映射（ProGuard 格式文本，{@code client.txt}）。 */
@@ -197,9 +209,81 @@ public final class HostNameMappings {
         return targetBySource.getOrDefault(sourceInternalName, sourceInternalName);
     }
 
+    /** 目标命名空间类名 → 混淆类名；没有对照时原样返回，与 {@link #classNameOrSame} 互为逆。 */
+    public String sourceClassNameOrSame(String targetInternalName) {
+        return sourceByTarget.getOrDefault(targetInternalName, targetInternalName);
+    }
+
+    /** 成员种类：方法与字段的表分开，同名的 {@code foo()V} 与 {@code foo:I} 不得混成一条。 */
+    public enum MemberKind {
+        METHOD,
+        FIELD
+    }
+
+    /** 一条已映射成员：混淆坐标（owner/name/descriptor）+ 本命名空间名字。 */
+    public record MemberEntry(
+            String owner, String name, String descriptor, MemberKind kind, String mappedName) {
+
+        public MemberEntry {
+            Objects.requireNonNull(owner, "owner");
+            Objects.requireNonNull(name, "name");
+            Objects.requireNonNull(descriptor, "descriptor");
+            Objects.requireNonNull(kind, "kind");
+            Objects.requireNonNull(mappedName, "mappedName");
+        }
+    }
+
+    /**
+     * 这张表是否把这个混淆成员映射到了本命名空间。
+     *
+     * <p>与 {@link #methodName} / {@link #fieldName} 的区别是<b>没有原样返回兜底</b>：调用方需要区分
+     * 「映射到了某个名字」和「这张表里没有这个成员」。合成成员、lambda 体不被映射是正常事实，不是错误。
+     */
+    public Optional<String> mappedMember(
+            String sourceOwner, String sourceName, String sourceDescriptor, MemberKind kind) {
+        Objects.requireNonNull(kind, "成员种类不得为空");
+        Map<String, String> table = kind == MemberKind.METHOD ? methods : fields;
+        return Optional.ofNullable(table.get(memberKey(sourceOwner, sourceName, sourceDescriptor)));
+    }
+
+    /** 全部已映射成员，按混淆坐标升序；用于与另一命名空间的表做联结。 */
+    public List<MemberEntry> memberEntries() {
+        List<MemberEntry> entries = new ArrayList<>(methods.size() + fields.size());
+        methods.forEach((key, mapped) -> entries.add(entry(key, mapped, MemberKind.METHOD)));
+        fields.forEach((key, mapped) -> entries.add(entry(key, mapped, MemberKind.FIELD)));
+        entries.sort(Comparator.comparing((MemberEntry entry) -> entry.owner())
+                .thenComparing(MemberEntry::name)
+                .thenComparing(MemberEntry::descriptor)
+                .thenComparing(entry -> entry.kind().name()));
+        return List.copyOf(entries);
+    }
+
+    private static MemberEntry entry(String key, String mappedName, MemberKind kind) {
+        String[] parts = key.split("\\|", -1);
+        if (parts.length != 3) {
+            throw new IllegalStateException("成员键格式不成立（应为 owner|name|descriptor）: " + key);
+        }
+        return new MemberEntry(parts[0], parts[1], parts[2], kind, mappedName);
+    }
+
     /** 混淆方法名 → 目标命名空间方法名；没有对照时原样返回（合成方法、lambda 体本来就不被映射）。 */
     public String methodName(String sourceOwner, String sourceName, String sourceDescriptor) {
         return methods.getOrDefault(memberKey(sourceOwner, sourceName, sourceDescriptor), sourceName);
+    }
+
+    /** 混淆字段名 → 目标命名空间字段名；没有对照时原样返回。 */
+    public String fieldName(String sourceOwner, String sourceName, String sourceDescriptor) {
+        return fields.getOrDefault(memberKey(sourceOwner, sourceName, sourceDescriptor), sourceName);
+    }
+
+    /**
+     * 目标命名空间的类名（内部形式）→ 混淆类名。
+     *
+     * @return 空 Optional 表示这张表里没有反向对照：该类要么本来就不经混淆（JDK、libraries、模组自身
+     *         的类），要么根本不在这次映射的口径里。两种情形都不推断。
+     */
+    public Optional<String> sourceClassName(String targetInternalName) {
+        return Optional.ofNullable(sourceByTarget.get(targetInternalName));
     }
 
     /** 混淆描述符 → 目标命名空间描述符：方法描述符逐个参数与返回类型翻译，数组保留维度。 */

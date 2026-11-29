@@ -73,7 +73,13 @@ public final class HostIndexJarBuilder {
     }
 
     /** 一个客户端类在建索引时要的事实；{@code superName} 为 null 表示没有父类（模块描述符）。 */
-    private record SourceClass(String name, String superName, boolean declaredInterface, List<String> methods) {}
+    private record SourceClass(
+            String name,
+            String superName,
+            boolean declaredInterface,
+            List<String> methods,
+            List<String> fields,
+            List<String> interfaces) {}
 
     public static Projection project(Path clientJar, Path outputJar, HostNameMappings naming) throws IOException {
         Path source = requireFile(clientJar, "clientJar");
@@ -131,7 +137,12 @@ public final class HostIndexJarBuilder {
                         sources.put(
                                 reader.className(),
                                 new SourceClass(
-                                        reader.className(), reader.superName(), reader.isInterface(), reader.methods()));
+                                        reader.className(),
+                                        reader.superName(),
+                                        reader.isInterface(),
+                                        reader.methods(),
+                                        reader.fields(),
+                                        reader.interfaces()));
                     }
                 }
                 zip.closeEntry();
@@ -167,7 +178,11 @@ public final class HostIndexJarBuilder {
                 ? Opcodes.ACC_PUBLIC | Opcodes.ACC_INTERFACE | Opcodes.ACC_ABSTRACT
                 : Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER;
         String superName = sourceClass.superName() == null ? null : naming.classNameOrSame(sourceClass.superName());
-        writer.visit(Opcodes.V21, classAccess, mappedName, null, superName, null);
+        String[] mappedInterfaces = sourceClass.interfaces().stream()
+                .map(naming::classNameOrSame)
+                .sorted()
+                .toArray(String[]::new);
+        writer.visit(Opcodes.V21, classAccess, mappedName, null, superName, mappedInterfaces);
         for (String method : sourceClass.methods()) {
             int paren = method.indexOf('(');
             String name = naming.methodName(sourceClass.name(), method.substring(0, paren), method.substring(paren));
@@ -178,13 +193,19 @@ public final class HostIndexJarBuilder {
             MethodVisitor visitor = writer.visitMethod(methodAccess, name, descriptor, null, null);
             visitor.visitEnd();
         }
+        for (String field : sourceClass.fields()) {
+            int colon = field.indexOf(':');
+            String name = naming.fieldName(sourceClass.name(), field.substring(0, colon), field.substring(colon + 1));
+            String descriptor = naming.remapDescriptor(field.substring(colon + 1));
+            writer.visitField(Opcodes.ACC_PUBLIC, name, descriptor, null, null).visitEnd();
+        }
         writer.visitEnd();
         return writer.toByteArray();
     }
 
     private static byte[] provenance(Path clientJar, int sourceClasses, HostNameMappings naming) throws IOException {
         StringBuilder text = new StringBuilder();
-        text.append("# 宿主类结构索引投影：只含类名、父类、声明方法 name+descriptor，不是可运行宿主 jar\n");
+        text.append("# 宿主类结构索引投影：只含类名、父类、声明方法/字段 name+descriptor，不是可运行宿主 jar\n");
         text.append("format=unimute-host-index/1\n");
         text.append("source.jar=").append(clientJar.getFileName()).append('\n');
         text.append("source.jar.sha256=").append(sha256(clientJar)).append('\n');
@@ -238,6 +259,8 @@ public final class HostIndexJarBuilder {
     private static final class ClassFactsReader extends ClassVisitor {
 
         private final List<String> methods = new ArrayList<>();
+        private final List<String> fields = new ArrayList<>();
+        private final List<String> interfaces = new ArrayList<>();
         private String className;
         private String superName;
         private boolean declaredInterface;
@@ -252,6 +275,9 @@ public final class HostIndexJarBuilder {
             this.className = name;
             this.superName = superName;
             this.declaredInterface = (access & Opcodes.ACC_INTERFACE) != 0;
+            if (interfaces != null) {
+                this.interfaces.addAll(List.of(interfaces));
+            }
         }
 
         @Override
@@ -273,8 +299,23 @@ public final class HostIndexJarBuilder {
             return declaredInterface;
         }
 
+        @Override
+        public org.objectweb.asm.FieldVisitor visitField(
+                int access, String name, String descriptor, String signature, Object value) {
+            fields.add(name + ":" + descriptor);
+            return null;
+        }
+
         List<String> methods() {
             return methods;
+        }
+
+        List<String> fields() {
+            return fields;
+        }
+
+        List<String> interfaces() {
+            return interfaces;
         }
     }
 }

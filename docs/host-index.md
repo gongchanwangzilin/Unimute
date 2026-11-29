@@ -20,8 +20,13 @@
 
 | 产物 | 命名空间 | 类数 | SHA-256 |
 | --- | --- | --- | --- |
-| `~/.capy/work/host-jar/minecraft-1.20.1-mojmap.jar` | mojmap（NeoForge 制品 + 本仓库预检用） | 7436 | `7405e05cff41796b791ef8cc9c7313efb789a2ff94991ceebfd2ee29ee72e626` |
-| `~/.capy/work/host-jar/minecraft-1.20.1-intermediary.jar` | intermediary（Fabric 制品） | 7436 | `4fb0fcfc47d545e7cea4204b42366ac7318c792709d24b5bc71ca4f8c15e60f3` |
+| `~/.capy/work/l3/minecraft-1.20.1-mojmap.jar` | mojmap（NeoForge 制品 + 本仓库预检用） | 7436 | `b94284da5bad3088572bcf7a091f84b43dfb511ca316e45e63b2c5c8bc265d02` |
+| `~/.capy/work/l3/minecraft-1.20.1-intermediary.jar` | intermediary（Fabric 制品） | 7436 | `f1ffd85687d8002b406361823bc6608430dc70812733ba3ae7b42a9933dfd143` |
+
+索引里每类保留的事实是四样，不是三样：**类名、直接父类、直接接口、声明的方法与字段的
+`name+descriptor`**。字段与接口是第十九轮加的，理由分别是渲染组的 `field_3649` / `field_40539`
+这类字段级目标，以及 `Level#method_8314` 这种「成员声明在接口上」的常规形态——只走父类链会把它们
+误判成「成员确实不存在」。
 
 复现（两条命令，`JAVA_HOME` 用本机自带运行时即可）：
 
@@ -46,10 +51,11 @@ java -cp "$CP" dev.unimute.preflight.host.HostIndexJarMain \
 
 - 类名（按选定命名空间改名），
 - 直接父类（字节码 `superName`，逐字改名，不做推断），
-- 字节码里声明的方法 `name + descriptor`（同样逐字改名与改描述符）。
+- 直接接口（`interfaces`，同样逐字改名），
+- 字节码里声明的方法与字段的 `name + descriptor`（同样逐字改名与改描述符）。
 
-代码段、注解、字段、调试信息一律不写进去，因为 `HostClassIndex` 只按
-`SKIP_CODE|SKIP_DEBUG|SKIP_FRAMES` 读这三类事实，实测同一份客户端 jar 的 7436 个类全部进索引。
+代码段、注解、调试信息一律不写进去，因为 `HostClassIndex` 只按
+`SKIP_CODE|SKIP_DEBUG|SKIP_FRAMES` 读这四类事实，实测同一份客户端 jar 的 7436 个类全部进索引。
 产物因此**不是可运行宿主 jar**，jar 内的 `META-INF/unimute-host-index.properties` 写明了源 jar 的文件名、
 源 jar 的 SHA-256、命名空间与类/方法对照规模。
 
@@ -57,15 +63,59 @@ java -cp "$CP" dev.unimute.preflight.host.HostIndexJarMain \
 这类推导。客户端 jar 里 13 个 intermediary 不给对照的类（`com/mojang/blaze3d/systems/RenderSystem`、
 `net.minecraft.client.main.Main` 等）因此保留原名，它们的成员名在各命名空间里各按自己的映射走。
 
-## 四、预检怎么接上
+## 四、预检怎么接上（含命名空间投影）
 
-没有改任何调用方：`LoaderPipeline.loadAgainstHostJar(mods, hostJar)` 本来就是「宿主 jar 进、判决出」的入口，
-现在把 `hostJar` 换成上面的索引 jar 即可。预检下游的三个消费者
-（`JarInjectionTargetRegistry`、`SelectorResolver`、`TargetMethodInventory`）都吃同一个 `HostClassIndex`，
-所以索引换成真实字节码后，类缺失判定、成员判定、选择器解析三处同时变成真实判断。
+`LoaderPipeline.loadAgainstHostJar(mods, hostJar)` 本来就是「宿主 jar 进、判决出」的入口，把 `hostJar`
+换成上面的索引 jar 即可。预检下游的三个消费者（`JarInjectionTargetRegistry`、`SelectorResolver`、
+`TargetMethodInventory`）都吃同一个 `HostClassIndex`，所以索引换成真实字节码后，类缺失判定、成员判定、
+选择器解析三处同时变成真实判断。
+
+**投影接在生产入口上**：`JarInjectionTargetRegistry.fromHostJarWithProjection(hostJar, mojmap, intermediary)`
+把 `HostMemberProjection` 装进注册表，`resolve` 在走原有判据之前先尝试「把目标翻译成宿主索引的坐标」。
+不带投影时行为与投影出现之前逐字相同；投影也**不会**把「确实不存在」变成「通过」——
+`JarInjectionTargetProjectionTest` 两半都钉住了（同一份索引，不带投影拒绝、带投影通过）。
 
 一份索引只对应一个命名空间：NeoForge 制品用 `-mojmap.jar`，Fabric 制品用 `-intermediary.jar`。
 两个命名空间不能合并进一个 jar——详见边界第 2 条。
+
+### 成员级双向投影（`HostMemberProjection`）
+
+两套映射文档都来自同一套混淆坐标，按 `混淆owner|混淆名|混淆描述符` 联结后得到两条反向的表：
+`mojmap → intermediary` 与 `intermediary → mojmap`，各 68 666 条；一侧有另一侧没有的 27 946 条
+**不编造**，直接跳过并计数。
+
+解析失败给五类码，因为修法各不相同：`MEMBER_MALFORMED`、`CLASS_MAPPED_BUT_NOT_INDEXED`（索引缺口）、
+`CLASS_NOT_MAPPED_AND_NOT_INDEXED`（非宿主提供的类）、`MEMBER_NOT_MAPPED`、`MEMBER_NOT_IN_CLASS`
+（版本差或目标写错），外加 `MEMBER_NAME_AMBIGUOUS`（只有名字且宿主里有多个同名成员）。
+
+**只有名字的引用**（`Lnet/minecraft/class_761;method_22714`、`field_4098`、`<init>`）不是畸形：
+描述符按宿主父类型链上的**唯一**候选补出来，并标 `REFERENCE_SHAPE_INCOMPLETE`——要补的是我们自己的写法。
+多候选时拒绝并列全候选，绝不按名字猜参数形态。
+
+### 解析率（渲染组 156 条，`HostIndexCoverageMain` 一条命令重算）
+
+| 栏 | 条数 | 含义 |
+| --- | --- | --- |
+| `RESOLVED_BY_HOST` | **135** | 宿主索引（客户端 jar + libraries）里就有 |
+| `PROVIDED_BY_ARTIFACT` | 16 | 不在宿主索引，但确实在参评制品自己的 jar 里（逐条按条目名核对） |
+| `PROVIDED_BY_PLATFORM` | 3 | `java.*` 运行时镜像提供 |
+| `UNATTRIBUTED` | 2 | 谁也不认领（iris 依赖的 indium、Fabric API 的 indigo），是真缺口 |
+
+分子与分母同源：分母是清单行数，分子是逐行判定。宿主能提供的 135 条里，成员级 **135/135** 全部解析。
+
+复现（`JAVA_HOME` 用本机自带运行时，libraries 取`1.20.1.json` 的 `libraries[].downloads.artifact`）：
+
+```bash
+java -cp "build/classes/java/main:<asm>:<jackson>" dev.unimute.preflight.host.HostIndexCoverageMain \
+  --targets ~/.capy/drive/captain-ynsw0w/handoffs/r13-render-targets/render_targets.csv \
+  --client-index ~/.capy/work/l3/minecraft-1.20.1-mojmap.jar \
+  --version-json ~/.capy/work/host-jar/maps/1.20.1.json \
+  --meta-libraries D:/Minecraft/meta/libraries \
+  --mojmap ~/.capy/work/host-jar/maps/client-mappings-1.20.1.txt \
+  --intermediary ~/.capy/work/host-jar/maps/intermediary-1.20.1-v2.jar \
+  --artifact-sodium <sodium jar> --artifact-iris <iris jar> \
+  --report ~/.capy/work/l3/coverage.tsv
+```
 
 ## 五、四件真实制品的改前/改后
 

@@ -88,6 +88,15 @@ public final class HostMemberNames {
             return new Resolution.Mapped(ownName, owner);
         }
 
+        // 只有「能被覆盖的成员」才谈得上沿链取名：本成员自己是 private/static 时它不是任何人的覆盖，
+        // 给它安上接口/父类的名字会把两个不同的成员合成一个（静默的错误改名，比不改名贵得多）。
+        Optional<HostClassIndex.ClassFacts> ownerFacts = index.facts(owner);
+        if (ownerFacts.isEmpty()
+                || !declares(ownerFacts.get(), name, descriptor, kind)
+                || !inheritable(ownerFacts.get(), name, descriptor, kind)) {
+            return new Resolution.Unmapped();
+        }
+
         Set<String> seen = new LinkedHashSet<>();
         seen.add(owner);
         Set<String> frontier = new LinkedHashSet<>();
@@ -138,9 +147,12 @@ public final class HostMemberNames {
     }
 
     private String mapped(String owner, String name, String descriptor, HostNameMappings.MemberKind kind) {
+        // 索引里的类名是点分写法，映射表的键是内部写法（a/b/C）：这里换一次，调用方两边随便给。
+        // 描述符本来就是内部写法（Lfoo/bar;），不做任何替换。
+        String internalOwner = owner.replace('.', '/');
         return kind == HostNameMappings.MemberKind.METHOD
-                ? naming.methodName(owner, name, descriptor)
-                : naming.fieldName(owner, name, descriptor);
+                ? naming.methodName(internalOwner, name, descriptor)
+                : naming.fieldName(internalOwner, name, descriptor);
     }
 
     private static boolean declares(

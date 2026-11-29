@@ -130,6 +130,25 @@ class HostMemberNamesTest {
                 HostMemberNames.Resolution.Unmapped.class, resolution, "链上没有名字就是没有，不许编一个: " + resolution);
     }
 
+    @Test
+    void privateMemberOfTheSubclassItselfIsNotANameableOverride(@TempDir Path directory) throws IOException {
+        HostMemberNames names = fixture(
+                directory,
+                REAL_SHAPE_TINY,
+                spec(Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT, "fug", "java/lang/Object", null),
+                spec(Opcodes.ACC_PUBLIC | Opcodes.ACC_INTERFACE | Opcodes.ACC_ABSTRACT, "fux", "java/lang/Object", null,
+                        member(Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT, "e()V")),
+                spec(Opcodes.ACC_PUBLIC, "fuu", "fug", new String[] {"fux"},
+                        member(Opcodes.ACC_PRIVATE, "e()V")));
+
+        HostMemberNames.Resolution resolution = names.resolve("fuu", "e", "()V", HostNameMappings.MemberKind.METHOD);
+
+        assertInstanceOf(
+                HostMemberNames.Resolution.Unmapped.class,
+                resolution,
+                "自己的 private 方法不是任何人的覆盖，给它安接口的名字会把两个成员合成一个: " + resolution);
+    }
+
     private static HostMemberNames fixture(Path directory, String tinyText, ClassSpec... classes) throws IOException {
         Path tiny = directory.resolve("mappings.tiny");
         Files.writeString(tiny, tinyText, StandardCharsets.UTF_8);

@@ -119,4 +119,4 @@ GAME_MAJOR=${UNIMUTE_GAME_MAJOR:-65}
 }
 
 echo "PROBE_MOD path=$OUT bytes=$(stat -c %s "$OUT") sha256=$(sha256sum "$OUT" | cut -d' ' -f1)" \
-     "modid=$MODID entrypoint=$ENTRY token=$TOKEN classfile=$MAJOR release=$RELEASE classpath=$CLASSES"
+     "modid=$MODID entrypoint=$ENTRY token=$TOKEN classfile=$MAJOR release=$RELEASE classpath=$CLASSES shim_route=jar-entries"

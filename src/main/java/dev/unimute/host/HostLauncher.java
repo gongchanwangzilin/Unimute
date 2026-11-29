@@ -4,6 +4,7 @@ import dev.unimute.failure.FailureKind;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.failure.LoadReport;
 import dev.unimute.host.builtin.BootstrapHook;
+import dev.unimute.inject.InjectionEngine;
 import dev.unimute.ir.UmIr;
 import dev.unimute.preflight.host.JarInjectionTargetRegistry;
 import java.io.IOException;
@@ -18,6 +19,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * 启动接缝：把**我们自己的类加载器**架在游戏主类前面，整条游戏生命周期都在它的 TCCL 里跑。
@@ -154,6 +156,11 @@ public final class HostLauncher {
             List<Path> modJars,
             Consumer<String> out)
             throws LaunchRefused, IOException {
+        // 报告来源在**装配之前**登记：任何一条拒绝路径都要能报告。放在注入与绑定之后是错的——
+        // 第二次真启动就死在「报告来源没有登记」，那条拒绝把一次走到注入的启动判成了加载器缺陷。
+        LoadReportHandle.reset();
+        ReportSource reportSource = new ReportSource(modJars);
+        LoadReportHandle.publish(reportSource);
         // 先判映射表在不在，再去读它：缺失时给出带码的拒绝，而不是让下一条语句抛裸 NPE。
         if (mappings == null) {
             throw new LaunchRefused(MAPPINGS_ABSENT,
@@ -184,8 +191,8 @@ public final class HostLauncher {
         if (verdict instanceof LoaderPipeline.Verdict.Refused refused) {
             // 拒绝也要落一份报表：被拒的制品不出现在 artifacts[] 里，就等于把拒绝藏起来——
             // REFUSED 严格等于「没进运行期」，正是 L6 的 Mods 屏最该显示的一行。
-            writeReport(gameArgs, LoadReportWriter.refused(refused.refusals(), refused.converted(), modJars),
-                    Set.of(), out, LoadReportWriter.Phase.LOADED);
+            reportSource.refused(refused.refusals(), refused.converted());
+            writeReport(gameArgs, reportSource.get(), Set.of(), out, LoadReportWriter.Phase.LOADED);
             throw new LaunchRefused(
                     refused.refusals().isEmpty() ? HOST_LOADER_UNRESOLVED : refused.refusals().get(0).code(),
                     refused.refusals().isEmpty() ? "预检拒绝但没有给出拒绝记录" : refused.refusals().get(0).detail(),
@@ -259,6 +266,14 @@ public final class HostLauncher {
         } catch (IOException | RuntimeException | LinkageError unusable) {
             throw new LaunchRefused(HOST_LOADER_UNRESOLVED, "游戏内加载期绑定建不起来: " + unusable, unusable);
         }
+        // 事实到这里就齐了（注入台账 + 适配面缺口），**必须在第一次要报告之前**交给已登记好的来源：
+        // 标题屏要读的数字与落盘写的是同一个对象，两边各算一遍就是「界面说 0 项、文件里 3 条」的土壤。
+        // 适配面的缺口（认不出的注册/订阅/钩子形态）与注入面的缺口进同一份报告：
+        // 「缺口是债」这条要求只认一个地方能查到全部债，分两个来源就没人能数清。
+        List<HostRunner.Gap> adapterGaps = binding.gaps();
+        reportSource.facts(
+                planned.mods(), injection.ledger(), PendingEntrypoints.executedByModSnapshot(),
+                combine(injection.gaps(), adapterGaps));
         // 落地挂在这里而不是 launch 末尾：入口点刚跑完、引导已过，正是延迟项能落进原版注册表的那一格。
         java.util.concurrent.atomic.AtomicReference<RegistryBridge.Summary> registry =
                 new java.util.concurrent.atomic.AtomicReference<>(binding.survey());
@@ -279,15 +294,6 @@ public final class HostLauncher {
                 indexLines.isEmpty() ? "host-index UNKNOWN（索引自述行没取到）" : String.join(" | ", indexLines),
                 survey.line(),
                 reportPathOf(gameArgs));
-        // 报告来源在这里登记：标题屏要读的数字与落盘写的是**同一个对象**，两边各算一遍就是
-        // 「界面说 0 项、文件里 3 条」的土壤。登记的是来源而不是对象——「入口点执行了几条」
-        // 只有跑过引导才成立，所以第一次有人要（画按钮，或落盘）时求值一次并留住那一个实例。
-        // 适配面的缺口（认不出的注册/订阅/钩子形态）与注入面的缺口进同一份报告：
-        // 「缺口是债」这条要求只认一个地方能查到全部债，分两个来源就没人能数清。
-        List<HostRunner.Gap> adapterGaps = binding.gaps();
-        LoadReportHandle.publish(() -> LoadReportWriter.delivered(
-                planned.mods(), injection.ledger(), PendingEntrypoints.executedByModSnapshot(),
-                combine(injection.gaps(), adapterGaps)));
         // 加载阶段到此结束（注入、扫描、入口点都已登记），主循环还没开始：**就在这里落第一份报告**。
         // 放在 seamedRun 之后等于把报告挂在「玩家正常退出」上——关窗口、强杀、崩在中途都会让它永远不存在，
         // 而报告正是「缺口是债、必须看得见」那条要求的载体。此刻落地数可能还是 0，那是实情，不是缺省值。
@@ -375,6 +381,60 @@ public final class HostLauncher {
                 .thenComparing(HostRunner.Gap::code)
                 .thenComparing(HostRunner.Gap::declaration));
         return List.copyOf(all);
+    }
+
+    /**
+     * 装配期事实的持有器：**来源先登记、事实随后填进来**。
+     *
+     * <p>为什么需要它：「界面与落盘不能各算一份」这条判据要求报告只有一个来源，但登记发生在装配之后时，
+     * 装配期的任何一条拒绝都会让「报告来源没有登记」把这次启动判成 {@code HOST_LOADER_UNRESOLVED}——
+     * <b>拒绝路径本身成了新的崩溃点</b>。持有器把「已登记」与「已填满」拆开：登记永远成功，
+     * 填不满时报告照实说「本次没有装配出任何制品」，那就是此刻的事实。
+     */
+    private static final class ReportSource implements Supplier<LoadReport> {
+
+        private final List<Path> modJars;
+        private volatile LoadReport fixed;
+        private volatile boolean filled;
+        private volatile List<UmIr.Mod> mods = List.of();
+        private volatile List<InjectionEngine.LedgerEntry> ledger = List.of();
+        private volatile Map<String, List<String>> executed = Map.of();
+        private volatile List<HostRunner.Gap> gaps = List.of();
+
+        ReportSource(List<Path> modJars) {
+            this.modJars = List.copyOf(modJars);
+        }
+
+        /** 装配被拒：这份报告固定成拒绝形态，之后不再被事实覆盖。 */
+        void refused(List<LoadRefusal> refusals, List<UmIr.Mod> converted) {
+            this.fixed = LoadReportWriter.refused(refusals, converted, modJars);
+        }
+
+        /** 装配完成：把事实交进来。 */
+        void facts(
+                List<UmIr.Mod> mods,
+                List<InjectionEngine.LedgerEntry> ledger,
+                Map<String, List<String>> executed,
+                List<HostRunner.Gap> gaps) {
+            this.mods = List.copyOf(mods);
+            this.ledger = List.copyOf(ledger);
+            this.executed = Map.copyOf(executed);
+            this.gaps = List.copyOf(gaps);
+            this.filled = true;
+        }
+
+        @Override
+        public LoadReport get() {
+            LoadReport settled = fixed;
+            if (settled != null) {
+                return settled;
+            }
+            if (!filled) {
+                // 还没走到装配完成：零制品是事实，不是缺省值——报告里一件制品都没有，正是因为一件都没装配出来。
+                return LoadReportWriter.refused(List.of(), List.of(), modJars);
+            }
+            return LoadReportWriter.delivered(mods, ledger, executed, gaps);
+        }
     }
 
     /** 落盘要的那份对象：来源没登记就带码拒绝，绝不在这里另算一份。 */

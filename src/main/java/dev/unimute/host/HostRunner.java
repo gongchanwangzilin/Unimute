@@ -307,8 +307,30 @@ public final class HostRunner implements AutoCloseable {
             int ticks,
             LoadClassSet classes)
             throws IOException {
+        // 没有给出口的调用方（夹具、无命令行路径）落到标准输出；产品路径走下面那个带出口的重载。
+        return run(mods, jarsByFileName, parent, arguments, declarations, ticks, classes, System.out::println);
+    }
+
+    /**
+     * 带**统一出口**的一次加载：入口点台账、落地台账与摘要都从这个出口出去。
+     *
+     * <p>为什么出口必须传进来：装配点写死 {@code System.out::println} 时，任何换流的调用方（夹具收行、
+     * 界面重定向、启动器自己的日志通道）都会丢掉这一段——而入口点台账正是「我们的入口点真的执行了」
+     * 的唯一证据，它断在半路的表现与「模组没有入口点」一模一样。
+     */
+    public static Outcome run(
+            List<UmIr.Mod> mods,
+            Map<String, Path> jarsByFileName,
+            ClassLoader parent,
+            EntrypointArgumentProvider arguments,
+            Map<String, ModDeclarations> declarations,
+            int ticks,
+            LoadClassSet classes,
+            Consumer<String> out)
+            throws IOException {
+        Objects.requireNonNull(out, "out");
         try (HostRunner runner = new HostRunner(arguments, classes)) {
-            return runner.execute(byModId(mods), jarsByFileName, parent, declarations, ticks);
+            return runner.execute(byModId(mods), jarsByFileName, parent, declarations, ticks, out);
         }
     }
 
@@ -380,7 +402,8 @@ public final class HostRunner implements AutoCloseable {
             Map<String, Path> jarsByFileName,
             ClassLoader parent,
             Map<String, ModDeclarations> declarations,
-            int ticks)
+            int ticks,
+            Consumer<String> out)
             throws IOException {
         List<String> registered = new ArrayList<>();
         List<String> subscribed = new ArrayList<>();
@@ -422,7 +445,7 @@ public final class HostRunner implements AutoCloseable {
         // 不在本类的相位序列里，所以触发器只有两个合法来源：② 的 RETURN 注入（BootstrapHook），
         // 或无游戏路径（--run / 夹具）里没人会来触发时的本次加载自己（下面这一行）。
         // 一次性守卫决定只执行一次：游戏路径里钩子先到，这一行就返回 false，入口点不会跑第二遍。
-        PendingEntrypoints pending = deferEntrypoints(mods, loaders, invoker, System.out::println);
+        PendingEntrypoints pending = deferEntrypoints(mods, loaders, invoker, out);
         pending.runPending();
         List<String> executed = pending.executed();
         // 落地时刻：模组在入口点里登记的延迟项到这里才进原版注册表；真的调用成功一条才记一条台账。

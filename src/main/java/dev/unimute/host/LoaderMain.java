@@ -785,9 +785,10 @@ public final class LoaderMain {
             out.println("fabric-shims defined=" + FabricCompat.install(hostLoader));
             EntrypointArgumentProvider arguments = ForgeEntrypointArguments.combined(
                     NeoForgeEntrypointArguments.declared(), ForgeEntrypointArguments.on(hostLoader));
+            // 出口传进去：入口点台账与落地台账走同一条流，不在这里写死 System.out。
             outcome = HostRunner.run(
                     mods, jarsByFileName, hostLoader, arguments, declarations(mods, jarsByFileName), TRACE_TICKS,
-                    classes);
+                    classes, out::println);
         }
         for (ForgeBusBridge.Listener listener : ForgeBusBridge.listeners()) {
             out.println(listener.line());

@@ -45,7 +45,21 @@ public final class CapabilityGapCodes {
         MIXIN_TARGET_TYPE_REFERENCE_UNSUPPORTED,
         /** 宿主索引里没有这个类。 */
         MIXIN_TARGET_CLASS_UNRESOLVED,
-        /** 目标类声明了同名方法但描述符不同（真实签名的否定证据）。 */
+        /**
+         * 模组写的描述符没能翻译到宿主命名空间：**判不了**，所以归我方债。
+         *
+         * <p>与 {@link #MIXIN_TARGET_SIGNATURE_MISMATCH} 拆开的原因：那个码断言「宿主里确实没有这个签名」，
+         * 只有在我们成功把描述符换到宿主命名空间之后才成立。描述符里的类型我们既换不过去、索引里也没有，
+         * 拿未换算的描述符去比对宿主成员表，必然不一致——那个不一致是**我们视野的产物**，不是模组写错了。
+         * 合成一个码的后果是归因翻向模组，而那是最贵的一类误判（玩家以为是模组坏了）。
+         */
+        MIXIN_TARGET_DESCRIPTOR_UNTRANSLATED,
+        /**
+         * 目标类声明了同名方法但描述符不同——**描述符已成功翻译之后**的否定证据，归模组缺陷。
+         *
+         * <p>为什么不再算缺口：能走到这里说明我们看懂了模组写的那条描述符（它已经落到宿主命名空间），
+         * 而宿主里确实没有这么一条。换算失败的那一档由 {@link #MIXIN_TARGET_DESCRIPTOR_UNTRANSLATED} 承走。
+         */
         MIXIN_TARGET_SIGNATURE_MISMATCH,
         /**
          * 裸名选择器在继承链上对应多个同名成员，且模组没写描述符来消歧。
@@ -280,6 +294,7 @@ public final class CapabilityGapCodes {
             Code.MIXIN_TARGET_SCOPE_UNSUPPORTED.code(),
             Code.MIXIN_TARGET_TYPE_REFERENCE_UNSUPPORTED.code(),
             Code.MIXIN_TARGET_CLASS_UNRESOLVED.code(),
+            Code.MIXIN_TARGET_DESCRIPTOR_UNTRANSLATED.code(),
             Code.MIXIN_TARGET_SIGNATURE_MISMATCH.code(),
             Code.MIXIN_TARGET_MEMBER_AMBIGUOUS.code(),
             Code.MIXIN_TARGET_NOT_ACCESSIBLE.code(),
@@ -347,12 +362,19 @@ public final class CapabilityGapCodes {
      *
      * 1. MIXIN_TARGET_MEMBER_MALFORMED：语料 0 命中、归 MOD_DEFECT。它**不是我们的债**，
      *    所以不要「清零」——清零的动机只对「我们的债」成立。
-     * 2. MIXIN_TARGET_SIGNATURE_MISMATCH 要拆两档：描述符没翻译成功（我方债）与翻译成功但对不上
-     *    （模组缺陷）。合成一个码，报表会分不清该派给谁。
+     * 2. MIXIN_TARGET_SIGNATURE_MISMATCH 已按两档拆开：描述符没翻译成功归
+     *    {@link Code#MIXIN_TARGET_DESCRIPTOR_UNTRANSLATED}（我方债，在
+     *    {@code JarInjectionTargetRegistry#untranslatedDescriptorType} 判定），翻译成功但对不上仍用
+     *    MIXIN_TARGET_SIGNATURE_MISMATCH 且**已移出缺口集合**（模组缺陷）。
+     *    合成一个码，报表会分不清该派给谁。
      */
 
     private static final Set<String> NOT_A_CAPABILITY_GAP =
-            Set.of(Code.MIXIN_TARGET_MEMBER_MALFORMED.code(), Code.MIXIN_REQUIRED_TARGET_UNRESOLVED.code());
+            Set.of(
+                    Code.MIXIN_TARGET_MEMBER_MALFORMED.code(),
+                    Code.MIXIN_REQUIRED_TARGET_UNRESOLVED.code(),
+                    // 描述符已翻译成功之后才对不上：模组写错了签名，不是我们没做到。
+                    Code.MIXIN_TARGET_SIGNATURE_MISMATCH.code());
 
     private static final Set<String> ALL;
 

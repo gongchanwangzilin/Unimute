@@ -30,7 +30,8 @@ class CapabilityGapCodesTest {
     private static final Set<String> EXPECTED = Set.of(
             "MIXIN_TARGET_SCOPE_UNSUPPORTED",
             "MIXIN_TARGET_CLASS_UNRESOLVED",
-            "MIXIN_TARGET_SIGNATURE_MISMATCH",
+            "MIXIN_TARGET_TYPE_REFERENCE_UNSUPPORTED",
+            "MIXIN_TARGET_DESCRIPTOR_UNTRANSLATED",
             "MIXIN_TARGET_MEMBER_AMBIGUOUS",
             "MIXIN_TARGET_NOT_ACCESSIBLE",
             "MIXIN_TARGET_WILDCARD_UNSUPPORTED",
@@ -167,7 +168,8 @@ class CapabilityGapCodesTest {
         assertEquals(
                 new TreeSet<>(Set.of(
                         "MIXIN_TARGET_CLASS_UNRESOLVED",
-                        "MIXIN_TARGET_SIGNATURE_MISMATCH",
+                        "MIXIN_TARGET_TYPE_REFERENCE_UNSUPPORTED",
+                        "MIXIN_TARGET_DESCRIPTOR_UNTRANSLATED",
                         "MIXIN_TARGET_MEMBER_AMBIGUOUS",
                         "MIXIN_TARGET_NOT_ACCESSIBLE",
                         "MIXIN_TARGET_WILDCARD_UNSUPPORTED",
@@ -179,8 +181,9 @@ class CapabilityGapCodesTest {
                         "MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN")),
                 slotGaps,
                 "插槽解析缺口码清单：原六个 + 裸名多候选 + 目标成员不可访问 + 通配多命中 + 选择器正则"
-                        + " + 视野未覆盖 + 拼写认不出。"
-                        + "（MIXIN_TARGET_MEMBER_MALFORMED 不在此列：文本不成形是模组的事，已移入排除表）");
+                        + " + 视野未覆盖 + 拼写认不出 + refmap 类型引用解析不出 + 描述符换算不成功。"
+                        + "（MIXIN_TARGET_MEMBER_MALFORMED 与 MIXIN_TARGET_SIGNATURE_MISMATCH 不在此列："
+                        + "文本不成形、以及换算成功后的签名对不上，都是模组的事，已移入排除表）");
         assertTrue(CapabilityGapCodes.isCapabilityGap("SOURCE_LOADER_UNSUPPORTED"), "Forge 制品属加载器能力缺口");
         assertTrue(
                 CapabilityGapCodes.isCapabilityGap("ENTRYPOINT_ARGUMENT_UNSUPPORTED"),

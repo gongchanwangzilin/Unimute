@@ -36,7 +36,9 @@ import org.objectweb.asm.Type;
  *       不是成员选择器。构造器 {@code <init>} 与静态初始化器 {@code <clinit>} <b>不在</b>这一档：
  *       它们是合法落点，按目标类真实成员表解析（见 {@link #resolveInitializer}）。</li>
  *   <li>{@code MIXIN_TARGET_CLASS_UNRESOLVED}：宿主索引里没有这个类。</li>
- *   <li>{@code MIXIN_TARGET_SIGNATURE_MISMATCH}：目标类里存在同名方法但描述符不同；
+ *   <li>{@code MIXIN_TARGET_DESCRIPTOR_UNTRANSLATED}：描述符里的类型我们换不到宿主命名空间，
+ *       于是「描述符对不上」这个结论不成立，记我方债；</li>
+ *   <li>{@code MIXIN_TARGET_SIGNATURE_MISMATCH}：换算完成后目标类里确实只有同名但描述符不同的方法（模组缺陷）；
  *   <li>{@code MIXIN_TARGET_MEMBER_AMBIGUOUS}：模组只写了成员名，继承链上却有多个同名候选，我们不替它挑；
  *       detail 列出同类已声明的同名候选。绝不退化成"成员缺失"。</li>
  *   <li>{@code MIXIN_TARGET_MEMBER_UNRESOLVED}：**整条**继承链（含接口、传递）都探查过、仍不存在。
@@ -1476,7 +1478,30 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                         + "；要判定这个成员是否存在，得先把断点上的类型纳入索引");
     }
 
+    /**
+     * 描述符对不上：先问「这条描述符我们换算过了吗」，再谈归谁。
+     *
+     * <p>两档的分界就是这一句：描述符里的类型我们换不到宿主命名空间（映射表没有、索引里也没有），
+     * 那条「不一致」是我们拿着未换算的写法去比宿主成员表得出的，<b>判不了</b>，记我方债；
+     * 换算过了才对不上，才是模组写了宿主里不存在的签名。
+     *
+     * <p>不做这一步的后果在报表上分不出来：同一个码既表示「我们没看懂」又表示「模组写错」，
+     * 而后者会让玩家把我们的视野问题记在模组头上。
+     */
     private LoadRefusal refuseSignatureMismatch(String className, String member, Set<String> candidates) {
+        Optional<String> untranslated = untranslatedDescriptorType(member);
+        if (untranslated.isPresent()) {
+            return Refusals.capabilityGap(
+                    COMPONENT,
+                    INVARIANT,
+                    CLAUSE,
+                    CapabilityGapCodes.Code.MIXIN_TARGET_DESCRIPTOR_UNTRANSLATED.code(),
+                    className + "#" + member,
+                    "宿主类 " + className + " 声明了 " + describe(candidates) + "，与目标 " + member
+                            + " 不一致；但目标描述符里的类型 " + untranslated.get()
+                            + " 既不在映射表里也不在宿主索引（" + index.classCount()
+                            + " 个类）里——换算没完成之前，这个不一致只能算我们没看清");
+        }
         return Refusals.capabilityGap(
                 COMPONENT,
                 INVARIANT,
@@ -1485,6 +1510,53 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 className + "#" + member,
                 "宿主类 " + className + " 声明了 " + describe(candidates) + "，与目标 " + member
                         + " 描述符不一致：名+描述符必须逐字符匹配，同名不代表同一注入目标");
+    }
+
+    /**
+     * 描述符里第一个「我们根本换不过去」的类型；全都能换则空。
+     *
+     * <p>三种类型不算换不过去：平台类（JDK，按需从运行我们自己的 JVM 读）、索引里已有的类、
+     * 以及同一个类在另一套命名空间里的写法能在索引里查到的（换名成功，只是拼写不同）。
+     * 剩下的那种才是「我们没见过这个名字」——拿它去比对宿主成员表得到的结论不成立。
+     */
+    private Optional<String> untranslatedDescriptorType(String member) {
+        String descriptor = memberDescriptorOf(member);
+        if (descriptor.isEmpty()) {
+            return Optional.empty();
+        }
+        for (String internalName : objectTypesOf(descriptor)) {
+            String dotted = internalName.replace('/', '.');
+            if (isPlatformType(dotted) || index.facts(dotted).isPresent()) {
+                continue;
+            }
+            if (otherNamespaceSpelling(dotted).isPresent()) {
+                continue;
+            }
+            return Optional.of(dotted + "（描述符原文 " + descriptor + "）");
+        }
+        return Optional.empty();
+    }
+
+    /** 描述符里出现的对象类型内部名，按出现顺序、去重。数组维度不影响类型身份。 */
+    private static List<String> objectTypesOf(String descriptor) {
+        List<String> types = new java.util.ArrayList<>();
+        int index = 0;
+        while (index < descriptor.length()) {
+            int start = descriptor.indexOf('L', index);
+            if (start < 0) {
+                break;
+            }
+            int end = descriptor.indexOf(';', start);
+            if (end < 0) {
+                break;
+            }
+            String name = descriptor.substring(start + 1, end);
+            if (!name.isEmpty() && !types.contains(name)) {
+                types.add(name);
+            }
+            index = end + 1;
+        }
+        return types;
     }
 
     private Resolution resolveConstructor(String className, String descriptor) {

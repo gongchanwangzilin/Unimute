@@ -101,9 +101,10 @@ class MixinRefusalCodesTest {
         LoadRefusal refusal = singleRefusal(temp, SIG, "tick(I)V");
 
         // 我们看到了这个类、也看到了同名成员，只有描述符不一致 → 视野完整，归模组缺陷。
-        // 同上：同名不同描述符是**我们的解析器说不清这算不算命中**（选择器未带描述符时的多候选），
-        // 按归因表归我方债；模组那一档要有「视野完整」的正面证据才成立。
-        assertRequiredCode(refusal, "MIXIN_TARGET_SIGNATURE_MISMATCH", FailureKind.LOADER_DEFECT);
+        // 分档的判据在 `JarInjectionTargetRegistry#untranslatedDescriptorType`：这里描述符全是原始类型，
+        // 换算必然成功，所以落在「描述符已翻译、宿主确实没有这个签名」这一档 = 模组写错了签名。
+        // 我们换算不过去的那一档另有一个码（MIXIN_TARGET_DESCRIPTOR_UNTRANSLATED），归我方债。
+        assertRequiredCode(refusal, "MIXIN_TARGET_SIGNATURE_MISMATCH", FailureKind.MOD_DEFECT);
         assertTrue(refusal.detail().contains("tick()V"), "detail 必须列出同名候选");
         assertTrue(refusal.detail().contains("tick(J)V"), "detail 必须列出同名候选");
         assertTrue(refusal.detail().contains("描述符不一致"));

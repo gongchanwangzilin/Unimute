@@ -157,7 +157,19 @@ public final class CapabilityGapCodes {
         /** 制品没有声明它面向的 MC 版本：不拒，但必须留痕，否则「为哪个版本写的」无从追溯。 */
         MC_VERSION_UNDECLARED,
         /** 一个制品里出现多个 [[mods]]（一份 jar 装了多个模组）：v1 不做多模组拆分。 */
-        MULTI_MOD_ARTIFACT_UNSUPPORTED;
+        MULTI_MOD_ARTIFACT_UNSUPPORTED,
+        /**
+         * Mixin 配置声明了 {@code parent}（跨制品父配置）：v1 不解析它。
+         *
+         * <p>为什么是缺口而不是 CLS-006 的「未映射声明」：{@code parent} 是<b>配置键</b>，不是制品对我们的声明。
+         * 把它折进 CLS-006，报表就会把「我们不认这个键」写成「制品有未映射声明」——性质从我们的债变成模组的缺陷，
+         * 玩家会以为是模组坏了。跨制品父配置在运行期没有确定解析顺序，忽略它并留痕比猜一个顺序安全，
+         * 所以结局是「带缺口继续加载」，不是硬拒。
+         *
+         * <p>detail 必须写清三样，缺一样读的人就查不出漏了什么：<b>哪个配置引用它</b>、<b>父配置 id</b>、
+         * <b>父配置属于哪个制品</b>。
+         */
+        MIXIN_CONFIG_PARENT_UNSUPPORTED;
 
         /** 稳定的失败码文本，与枚举名一致。 */
         public String code() {
@@ -206,7 +218,8 @@ public final class CapabilityGapCodes {
             Code.MOD_CLASS_UNRESOLVED.code(),
             Code.METADATA_KEY_UNSUPPORTED.code(),
             Code.MC_VERSION_UNDECLARED.code(),
-            Code.MULTI_MOD_ARTIFACT_UNSUPPORTED.code());
+            Code.MULTI_MOD_ARTIFACT_UNSUPPORTED.code(),
+            Code.MIXIN_CONFIG_PARENT_UNSUPPORTED.code());
 
     private static final Set<String> ALL;
 

@@ -68,13 +68,15 @@ class CapabilityGapCodesTest {
             "MOD_CLASS_UNRESOLVED",
             "METADATA_KEY_UNSUPPORTED",
             "MC_VERSION_UNDECLARED",
-            "MULTI_MOD_ARTIFACT_UNSUPPORTED");
+            "MULTI_MOD_ARTIFACT_UNSUPPORTED",
+            "MIXIN_CONFIG_PARENT_UNSUPPORTED");
 
     /** 转换侧缺口码族：元数据与制品形态我们还没做到的，与宿主侧缺口分开登记。 */
     private static final Set<String> SOURCE_SIDE_GAPS = Set.of(
             "METADATA_KEY_UNSUPPORTED",
             "MC_VERSION_UNDECLARED",
-            "MULTI_MOD_ARTIFACT_UNSUPPORTED");
+            "MULTI_MOD_ARTIFACT_UNSUPPORTED",
+            "MIXIN_CONFIG_PARENT_UNSUPPORTED");
 
     /** 宿主侧缺口码族：适配层认不出订阅点/注册形态时用，与插槽解析缺口分开登记。 */
     private static final Set<String> HOST_SIDE_GAPS = Set.of(

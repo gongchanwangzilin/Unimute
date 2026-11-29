@@ -1,5 +1,6 @@
 package dev.unimute.host;
 
+import dev.unimute.failure.HostCodes;
 import dev.unimute.adapt.registry.RegistryKind;
 import dev.unimute.failure.CapabilityGapCodes;
 import java.util.ArrayList;
@@ -77,7 +78,7 @@ public final class HostRegistry {
         if (identifier == null || !IDENTIFIER.matcher(identifier).matches()) {
             return new Result.Rejected(HostFailure.refuseModDefect(
                     modId,
-                    "REGISTRY_IDENTIFIER_INVALID",
+                    HostCodes.REGISTRY_IDENTIFIER_INVALID,
                     "CLS-022",
                     "模组 " + modId + " 用非法标识符注册 " + kind.key() + "：" + identifier
                             + "（必须是小写 namespace:path）",

@@ -1,5 +1,6 @@
 package dev.unimute.host;
 
+import dev.unimute.failure.CapabilityGapCodes;
 import dev.unimute.adapt.client.ClientBinder;
 import dev.unimute.adapt.client.ClientRegistration;
 import dev.unimute.adapt.client.ClientScanResult;
@@ -606,7 +607,7 @@ public final class HostRunner implements AutoCloseable {
         for (List<ClientHooks.Binding> unresolved : List.of(start, end)) {
             for (ClientHooks.Binding binding : unresolved) {
                 Gap gap = new Gap(
-                        "CLIENT_HOOK_UNRESOLVED", binding.modId(), binding.point() + " <- " + binding.listener());
+                        CapabilityGapCodes.Code.CLIENT_HOOK_UNRESOLVED.code(), binding.modId(), binding.point() + " <- " + binding.listener());
                 if (!gaps.contains(gap)) {
                     gaps.add(gap);
                 }

@@ -1,5 +1,6 @@
 package dev.unimute.host;
 
+import dev.unimute.failure.HostCodes;
 import dev.unimute.adapt.client.ClientHook;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -80,7 +81,7 @@ public final class ClientHooks {
         if (hook == null) {
             return new Result.Rejected(HostFailure.refuseLoaderGap(
                     "client-hooks",
-                    "CLIENT_HOOK_UNSUPPORTED",
+                    HostCodes.CLIENT_HOOK_UNSUPPORTED,
                     "CLS-004",
                     modId,
                     "模组 " + modId + " 登记的客户端注册点宿主没有：宿主只有 " + ClientHook.byKey().keySet()));
@@ -88,7 +89,7 @@ public final class ClientHooks {
         if (point == null || !hook.supportsPoint(point)) {
             return new Result.Rejected(HostFailure.refuseLoaderGap(
                     "client-hooks",
-                    "CLIENT_HOOK_UNSUPPORTED",
+                    HostCodes.CLIENT_HOOK_UNSUPPORTED,
                     "CLS-004",
                     modId,
                     "注册点 " + hook.key() + " 上宿主没有锚点 " + point + "（允许: " + hook.points() + "）"));
@@ -160,7 +161,7 @@ public final class ClientHooks {
             } catch (Exception | LinkageError thrown) {
                 failures.add(HostFailure.refuseModDefect(
                         binding.modId(),
-                        "CLIENT_HOOK_FAILED",
+                        HostCodes.CLIENT_HOOK_FAILED,
                         "CLS-022",
                         "客户端钩子 " + binding.point() + " 的监听器 " + binding.listener() + " 抛出 "
                                 + thrown.getClass().getName() + ": " + thrown.getMessage(),

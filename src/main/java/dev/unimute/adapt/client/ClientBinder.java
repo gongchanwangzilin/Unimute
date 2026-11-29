@@ -1,5 +1,6 @@
 package dev.unimute.adapt.client;
 
+import dev.unimute.failure.HostCodes;
 import dev.unimute.host.ClientHooks;
 import dev.unimute.host.HostFailure;
 import java.util.ArrayList;
@@ -95,7 +96,7 @@ public final class ClientBinder {
         }
         return HostFailure.refuseLoaderGap(
                 "client-adapter",
-                "CLIENT_HOOK_UNSUPPORTED",
+                HostCodes.CLIENT_HOOK_UNSUPPORTED,
                 "CLS-004",
                 modId,
                 "注册点 " + hook.key() + " 上宿主没有锚点 " + registration.point()

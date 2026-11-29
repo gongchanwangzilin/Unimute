@@ -1,5 +1,6 @@
 package dev.unimute.host.builtin;
 
+import dev.unimute.failure.HostCodes;
 import dev.unimute.host.HostBridge;
 import dev.unimute.host.HostLoaderHandle;
 import dev.unimute.host.LoadReportHandle;
@@ -24,10 +25,10 @@ import java.lang.reflect.Proxy;
 public final class ModsButton {
 
     /** 控件链构造失败：写出是哪个类/成员缺失。 */
-    public static final String BUILD_FAILED = "UI_BUTTON_BUILD_FAILED";
+    public static final String BUILD_FAILED = HostCodes.UI_BUTTON_BUILD_FAILED;
 
     /** 尺寸方法找不到：与构造失败分开，因为要补的不是同一样东西。 */
-    public static final String DIMENSIONS_UNRESOLVED = "UI_BUTTON_DIMENSIONS_UNRESOLVED";
+    public static final String DIMENSIONS_UNRESOLVED = HostCodes.UI_BUTTON_DIMENSIONS_UNRESOLVED;
 
     private static final String CLIENT = "net.minecraft.class_310";
     private static final String TEXT = "net.minecraft.class_2561";

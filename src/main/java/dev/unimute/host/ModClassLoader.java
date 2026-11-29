@@ -111,9 +111,9 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
             return null;
         }
         try (java.io.InputStream in = getResourceAsStream(internalName + ".class")) {
-            if (in == null) {
-                return null;
-            }
+            // 整集里有的名字，加载器却给不出流：两份视图对不上（制品在两次读取之间变了，或整集口径写错）。
+            // 这不是「查不到」，而是我们自己的矛盾，必须响亮，不许返回 null 混进「没有这个类」。
+            Objects.requireNonNull(in, () -> "整集里有 " + internalName + " 但加载器取不到它的字节：两份视图不一致");
             return in.readAllBytes();
         } catch (java.io.IOException unreadable) {
             throw new IllegalStateException(

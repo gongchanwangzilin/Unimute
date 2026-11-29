@@ -33,7 +33,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hidden_audit as ha  # noqa: E402
 
-REFUSAL_LINE = re.compile(r"^refusal (\w+)/(\w+) clause=(\S+) subject=(\S+)")
+REFUSAL_LINE = re.compile(r"^refusal (\w+)/(\w+) clause=(\S+) subject=(.*?) detail=(.*)$")
 DEFAULT_JAVA = ("D:/Minecraft/meta/java_versions/"
                 "mojang-java-runtime-epsilon-windows-x64-b374544c680d/bin/java.exe")
 
@@ -45,12 +45,16 @@ def run_one(java, classpath, root, host, jar, timeout):
          "-cp", classpath, "dev.unimute.host.LoaderMain", host, jar],
         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
     codes, kinds, clauses = [], [], set()
+    details = {}
     for line in proc.stdout.splitlines():
         hit = REFUSAL_LINE.match(line.strip())
         if hit:
             kinds.append(hit.group(1))
             codes.append(hit.group(2))
             clauses.add(hit.group(3))
+            # 每个码留一条原始 detail：判「我们自己判死的」要证据，不要印象
+            details.setdefault(hit.group(2), {
+                "kind": hit.group(1), "subject": hit.group(4), "detail": hit.group(5)[:400]})
     lines = proc.stdout.splitlines()
     return {
         "jar": os.path.basename(jar),
@@ -61,6 +65,7 @@ def run_one(java, classpath, root, host, jar, timeout):
         "refusals": len(codes),
         "kinds": sorted(set(kinds)),
         "clauses": sorted(clauses),
+        "details": details,
         "stderr_head": proc.stderr.strip().splitlines()[:2],
         "exception_in_stream": "Exception in thread" in proc.stdout or "Exception in thread" in proc.stderr,
     }
@@ -82,16 +87,27 @@ def main(argv=None) -> int:
     ap.add_argument("--root", required=True, help="与运行的字节码对应的源码树")
     ap.add_argument("--classpath", required=True, help="产品入口的运行期 classpath（分号分隔）")
     ap.add_argument("--host", required=True, help="宿主目标 jar（真实 1.20.1 客户端 jar）")
-    ap.add_argument("--jars", required=True, help="制品目录或单个 jar")
+    ap.add_argument("--jars", default=None, help="制品目录或单个 jar")
+    ap.add_argument("--ledger", default=None, help="语料台账 json（每条形如 {\"path\": 路径}），与 --jars 二选一")
     ap.add_argument("--java", default=DEFAULT_JAVA)
     ap.add_argument("--timeout", type=int, default=600)
     ap.add_argument("--out", default=None)
     args = ap.parse_args(argv)
 
-    jars = ([os.path.join(args.jars, f) for f in sorted(os.listdir(args.jars)) if f.endswith(".jar")]
-            if os.path.isdir(args.jars) else [args.jars])
+    if args.ledger:
+        with open(args.ledger, encoding="utf-8") as fh:
+            entries = json.load(fh)
+        jars = [e["path"] for e in entries]
+        missing = [j for j in jars if not os.path.exists(j)]
+        if missing:
+            raise SystemExit(f"台账里有 {len(missing)} 个制品不存在，先查语料：{missing[:3]}")
+    elif args.jars:
+        jars = ([os.path.join(args.jars, f) for f in sorted(os.listdir(args.jars)) if f.endswith(".jar")]
+                if os.path.isdir(args.jars) else [args.jars])
+    else:
+        raise SystemExit("--jars 与 --ledger 必须给一个")
     if not jars:
-        raise SystemExit(f"{args.jars} 下没有 .jar")
+        raise SystemExit("没有可跑的 .jar")
 
     runs = [run_one(args.java, args.classpath, args.root, args.host, jar, args.timeout) for jar in jars]
     ledger = static_verdicts(args.root)
@@ -136,7 +152,12 @@ def main(argv=None) -> int:
         "runs": runs,
     }
 
-    print(f"制品 {len(runs)} 件；退出码 {report['exit_codes']}")
+    print("\n逐件判决：")
+    for r in runs:
+        codes = ",".join(r["codes"]) or "-"
+        print(f"  {r['jar'][:52]:<52} {r['verdict'] or '（无判决行）':<10} {codes}")
+
+    print(f"\n制品 {len(runs)} 件；退出码 {report['exit_codes']}")
     print(f"  PASS {len(report['pass_clean'])} 件：{', '.join(report['pass_clean']) or '无'}")
     print(f"  REFUSED {len(report['refused'])} 件")
     if not_running:

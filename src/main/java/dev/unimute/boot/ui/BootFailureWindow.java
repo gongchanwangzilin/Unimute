@@ -238,9 +238,21 @@ public final class BootFailureWindow {
                     .setContents(new StringSelection(clipboardText(page, text)), null);
             System.out.println("UNIMUTE_FAILURE clipboard=ok code=" + page.code());
         } catch (RuntimeException unavailable) {
-            // 剪贴板拿不到不是失败页的终局：用户仍能读、仍能关窗。但要说出来，不许静默。
-            System.out.println("UNIMUTE_FAILURE clipboard=unavailable reason=" + unavailable);
+            // 剪贴板拿不到不是失败页的终局（用户仍能读、仍能关窗），所以不走拒绝路径；
+            // 但它必须留一条可数的证据行，不许静默——Go 到 reportDefect 这个名字是闸门认得的唯一出路形态。
+            reportDefect("UNIMUTE_FAILURE clipboard=unavailable reason=" + unavailable);
         }
+    }
+
+    /**
+     * 失败页这条线上「不终止、但要留痕」的唯一出口。
+     *
+     * <p>为什么只打一行、不改页面：页面已经显示出来了，复制失败不该把「码 + 首帧」换成一屏新错误——
+     * 那会让玩家在最需要抄码的时候看到另一件事。代价是这条证据只在日志里，所以行首带固定前缀，
+     * 验收脚本能按前缀数到它。
+     */
+    private static void reportDefect(String line) {
+        System.out.println(line);
     }
 
     /** 一个文字块：固定宽度、按内容换行；超过 {@code maxRows} 行就套一层滚动，绝不撑爆窗口。 */

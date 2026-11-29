@@ -298,22 +298,36 @@ public final class WindowTitle {
      */
     private static Optional<Class<?>> loadClass(String className) {
         List<ClassLoader> candidates = loaderCandidates();
+        List<String> missed = new java.util.ArrayList<>(candidates.size());
         for (ClassLoader candidate : candidates) {
             try {
                 Class<?> found = Class.forName(className, false, candidate);
                 lastLoader = describe(candidate);
                 return Optional.of(found);
             } catch (ClassNotFoundException absent) {
-                continue;
+                missed.add(describe(candidate));
+                // 一次尝试里只记**首个**看不见的加载器：这一次重试循环有 120 轮，
+                // 每轮把「谁看不见」重复一遍就是把真信号埋掉（这个文件上半段刚为此改过日志策略）。
+                // 缺席的最终断言仍由循环末尾那一处给，两者合起来才是完整证据。
+                if (!loaderMissReported) {
+                    loaderMissReported = true;
+                    reportDefect(SINK_OUT, CapabilityGapCodes.Code.UI_BRAND_TITLE_FAILED.code(), "windowHandle=-",
+                            "类 " + className + " 在 " + describe(candidate) + " 里看不到，继续试下一个（已试: "
+                                    + String.join(" → ", missed) + "）");
+                }
             }
         }
+        // 走到这里说明每个候选都试过了：这才是「缺席」的断言处，也是唯一能被 count 到的那条。
         reportDefect(SINK_OUT, CapabilityGapCodes.Code.UI_BRAND_TITLE_FAILED.code(), "windowHandle=-",
-                "三个类加载器都看不到 " + className + "（依次试过: " + loaderTrail(candidates) + "）");
+                "所有候选加载器都看不到 " + className + "（依次试过: " + loaderTrail(candidates) + "）");
         return Optional.empty();
     }
 
     /** 本次解析成功用的那个加载器，写进成功证据行——「从哪儿看见的」要能复核。 */
     private static volatile String lastLoader = "-";
+
+    /** 「某个加载器里看不到这个类」只记一次：它是常态（游戏还没起来），不是每次都值得一行。 */
+    private static volatile boolean loaderMissReported;
 
     static List<ClassLoader> loaderCandidates() {
         List<ClassLoader> candidates = new java.util.ArrayList<>(3);

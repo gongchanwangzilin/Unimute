@@ -26,13 +26,14 @@
 #   --probe           构建并装上 tick 探针（scripts/tickprobe）
 #   --log <file>      日志文件（默认 <sandbox>/out/run-<时间戳>.log）
 #   --no-run          只把命令行打印出来，不启动
-#   --mod-mappings <tiny>  模组字节 mojmap→intermediary 投影表（等价于 UNIMUTE_MOD_MAPPINGS）
+#   --mod-mappings <tiny>  模组字节 mojmap→intermediary 投影表，**可重复**（多张表按路径分隔符拼成一个值）
 #   --extra-jvm-arg <arg>  追加一个 JVM 参数（可重复；等价于 UNIMUTE_EXTRA_JVM_ARGS，那条按空格拆多个）
 #
 # 环境变量：UNIMUTE_VERSION（默认 1.20.1）、UNIMUTE_MAX_HEAP（默认 2G）、UNIMUTE_METASPACE（默认 512m）、
 #           UNIMUTE_MAPPINGS（intermediary mappings.tiny 路径；不给则接缝按 MAPPINGS_ABSENT 拒绝，这是设计不是缺陷）、
 #           UNIMUTE_ENTRY_JAR（外部入口 jar，等价于 --entry-jar）、
-#           UNIMUTE_MOD_MAPPINGS（模组字节 mojmap→intermediary 投影表；**没有默认值、不猜路径**。不给就不传，
+#           UNIMUTE_MOD_MAPPINGS（模组字节 mojmap→intermediary 投影表，可给多张、按路径分隔符分隔
+#           （Windows `;`、其它 `:`）；**没有默认值、不猜路径**。不给就不传，
 #           由宿主按 MOD_MAPPINGS_ABSENT 拒绝——拿别的表顶上只会让 Forge 模组的类名错位，而错位发生在运行期）、
 #           UNIMUTE_EXTRA_JVM_ARGS（空格分隔的额外 JVM 参数，逐个 --jvm-arg 追加，例如
 #           "-Dunimute.ui.selftest=mods"；**我们自己不拼 BootMain 命令行**，每个自证开关都走这一条）、
@@ -49,7 +50,18 @@ SANDBOX=${HOME}/.capy/work/mc-sandbox
 # 外部指定的入口 jar（也可以走同名环境变量）：指定了就不再自打。
 ENTRY_JAR_OVERRIDE=${UNIMUTE_ENTRY_JAR:-}
 # 模组字节的 mojmap→intermediary 投影表。没有默认值：猜一个路径等于替宿主决定用哪张表。
-MOD_MAPPINGS=${UNIMUTE_MOD_MAPPINGS:-}
+# 它是**多张**：mojmap→intermediary 与 srg→intermediary 是两张不同的表，宿主按路径分隔符切开逐个用。
+# 实测脚枪：脚本原来只留最后一个 --mod-mappings，于是产品只拿到一张表，Create 的四件制品全体入口点
+# NoClassDefFoundError: net/minecraft/...（官方名）——错的是我们的命令行，报错却指向模组。
+MOD_MAPPINGS_LIST=()
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) MOD_MAPPINGS_SEP=';' ;;
+    *) MOD_MAPPINGS_SEP=':' ;;
+esac
+if [ -n "${UNIMUTE_MOD_MAPPINGS:-}" ]; then
+    IFS="$MOD_MAPPINGS_SEP" read -r -a _mm_from_env <<< "${UNIMUTE_MOD_MAPPINGS}"
+    MOD_MAPPINGS_LIST+=("${_mm_from_env[@]}")
+fi
 # 额外 JVM 参数：环境变量按空格拆，--extra-jvm-arg 可重复。默认空 ⇒ 命令行一字不变。
 EXTRA_JVM_ARGS=${UNIMUTE_EXTRA_JVM_ARGS:-}
 EXTRA_JVM_ARG_LIST=()
@@ -84,7 +96,7 @@ while [ $# -gt 0 ]; do
         --probe) PROBE=1; shift ;;
         --log) LOG=$2; shift 2 ;;
         --entry-jar) ENTRY_JAR_OVERRIDE=$2; shift 2 ;;
-        --mod-mappings) MOD_MAPPINGS=$2; shift 2 ;;
+        --mod-mappings) MOD_MAPPINGS_LIST+=("$2"); shift 2 ;;
         --extra-jvm-arg) EXTRA_JVM_ARG_LIST+=("$2"); shift 2 ;;
         --no-run) RUN=0; shift ;;
         -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
@@ -173,12 +185,21 @@ BOOT_CMD+=(--jvm-arg "-Dunimute.repoRoot=$(cygpath -w "${UNIMUTE_REPO_ROOT:-$WOR
 # （class_*），没有这张表 Forge 模组一个都装不上。规矩同 UNIMUTE_MAPPINGS：给了就必须存在且可读，
 # **启动前失败并点名**（带病启动的表现是模组内 NoClassDefFoundError，账会记到模组头上）；
 # 不给就不传，由宿主按 MOD_MAPPINGS_ABSENT 拒绝，这是设计不是缺陷。
-if [ -n "$MOD_MAPPINGS" ]; then
-    [ -e "$MOD_MAPPINGS" ] || fail "mod mappings 文件不存在: $MOD_MAPPINGS"
-    [ -f "$MOD_MAPPINGS" ] || fail "mod mappings 不是普通文件: $MOD_MAPPINGS"
-    [ -r "$MOD_MAPPINGS" ] || fail "mod mappings 读不了: $MOD_MAPPINGS"
-    BOOT_CMD+=(--jvm-arg "-Dunimute.modMappings=$(cygpath -w "$MOD_MAPPINGS")")
-    echo "MOD_MAPPINGS path=$MOD_MAPPINGS bytes=$(stat -c %s "$MOD_MAPPINGS") sha256=$(sha256sum "$MOD_MAPPINGS" | cut -d' ' -f1)"
+if [ "${#MOD_MAPPINGS_LIST[@]}" -gt 0 ]; then
+    # 逐张校验、逐张自证：只校验拼好的那一串，等于「缺一张也过得去」，而缺一张正是今晚的故障形态。
+    mod_mappings_joined=""
+    mod_mappings_index=0
+    for mod_mappings_table in "${MOD_MAPPINGS_LIST[@]}"; do
+        mod_mappings_index=$((mod_mappings_index + 1))
+        [ -n "$mod_mappings_table" ] || fail "[MOD_MAPPINGS_INVALID] 第 $mod_mappings_index 张表是空值（分隔符连写或首尾多余）"
+        [ -e "$mod_mappings_table" ] || fail "[MOD_MAPPINGS_INVALID] 第 $mod_mappings_index 张表不存在: $mod_mappings_table"
+        [ -f "$mod_mappings_table" ] || fail "[MOD_MAPPINGS_INVALID] 第 $mod_mappings_index 张表不是普通文件: $mod_mappings_table"
+        [ -r "$mod_mappings_table" ] || fail "[MOD_MAPPINGS_INVALID] 第 $mod_mappings_index 张表读不了: $mod_mappings_table"
+        echo "MOD_MAPPINGS table=$mod_mappings_index path=$mod_mappings_table bytes=$(stat -c %s "$mod_mappings_table") sha256=$(sha256sum "$mod_mappings_table" | cut -d' ' -f1)"
+        mod_mappings_joined="$mod_mappings_joined$( [ -n "$mod_mappings_joined" ] && printf '%s' "$MOD_MAPPINGS_SEP" )$(cygpath -w "$mod_mappings_table")"
+    done
+    BOOT_CMD+=(--jvm-arg "-Dunimute.modMappings=$mod_mappings_joined")
+    echo "MOD_MAPPINGS tables=$mod_mappings_index joined=$mod_mappings_joined"
 else
     echo "MOD_MAPPINGS absent（未传 --mod-mappings/UNIMUTE_MOD_MAPPINGS：Forge 制品的类名投影没有表，宿主将按 MOD_MAPPINGS_ABSENT 拒绝 Forge 模组）"
 fi

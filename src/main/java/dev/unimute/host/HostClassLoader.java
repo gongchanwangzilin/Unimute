@@ -76,13 +76,27 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
     private static final String BUILTIN_PACKAGE = "dev/unimute/host/builtin/";
 
     /**
+     * **我们真的持有字节**的垫片前缀：字节取自我们自己的编译产物，并且只由本加载器 define。
+     *
+     * <p>为什么这张表必须独立于 {@link #EXCLUSIVE_PREFIXES}：那张表回答「谁定义」，这张回答「字节从哪儿来」。
+     * 两者混成一张，就会出现「宣布了独占、却取不到字节」的空洞——真实事故里 {@code org/spongepowered/}
+     * 在独占表里、字节源却只认 {@code dev/unimute/host/builtin/}，于是 {@code CallbackInfo} 五条来源全空，
+     * 注入进原版方法的代码第一次链接就 {@code NoClassDefFoundError}。
+     *
+     * <p>约束由 {@code HostShimSourceTest} 守：这张表必须是 {@link #EXCLUSIVE_PREFIXES} 的子集，
+     * 且每一个前缀下真的有类文件。
+     */
+    static final List<String> SHIM_PREFIXES = List.of(
+            "net/fabricmc/", "net/minecraftforge/", "net/neoforged/", "org/spongepowered/", BUILTIN_PACKAGE);
+
+    /**
      * 由本加载器独占定义的包前缀（内部名形态）。判据是「这个包里的类一定由我们提供字节」：
      * 游戏本体、Mojang 侧的运行时库、以及全部兼容垫片。交集为空才谈得上「同一 package 两种来源」，
      * 这里把交集直接排成空集。
      */
     static final List<String> EXCLUSIVE_PREFIXES = List.of(
-            "net/minecraft/", "com/mojang/", "net/fabricmc/", "net/minecraftforge/", "org/spongepowered/",
-            BUILTIN_PACKAGE);
+            "net/minecraft/", "com/mojang/", "net/fabricmc/", "net/minecraftforge/", "net/neoforged/",
+            "org/spongepowered/", BUILTIN_PACKAGE);
 
     /**
      * 只存在于库 jar 的 {@code com.mojang} 前缀（内部名形态）：启动摘要里逐条报出「归宿主命名空间」的那四个。
@@ -423,20 +437,40 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         return hostJarClasses;
     }
 
-    /** 垫片包的字节：它们在我们自己的编译产物里，缺了是构建问题。 */
+    /**
+     * 垫片字节：按 {@link #SHIM_PREFIXES} 判前缀，字节取自我们自己的编译产物。
+     *
+     * <p>前缀命中却取不到字节时**返回空**，让 {@link #findClass} 走 {@code HOST_CLASS_ABSENT} 并点名这个类——
+     * 那是「我们宣布了这个包由自己提供，却没给字节」的唯一正确结局：带码拒绝、可归因、不静默。
+     * 这里不抛 {@code IllegalStateException}：缺垫片类与「字节坏了」是两件事，混成同一句诊断会让下一个人
+     * 去查构建而不是查缺哪个类。
+     */
     private Optional<byte[]> builtinBytes(String internal) {
-        if (!internal.startsWith(BUILTIN_PACKAGE)) {
+        return shimBytes(internal);
+    }
+
+    /**
+     * 一份垫片类的字节：只认我们自己的编译产物，不认应用加载器那条 classpath 上的同名类。
+     *
+     * <p>为什么不走应用加载器：同一个类名两份定义，{@code instanceof} 当场失效，而模组正是按
+     * {@code instanceof} 与接口实现分叉的。前缀判据也只在这里——放在调用方就会长出第二份前缀表。
+     */
+    static Optional<byte[]> shimBytes(String internal) {
+        if (!startsWith(internal, SHIM_PREFIXES)) {
             return Optional.empty();
         }
-        java.net.URL entry = OUR_CLASSES.getResource(internal + ".class");
-        if (entry == null) {
-            throw new IllegalStateException(
-                    "垫片类不在我们的编译产物里: " + internal + "（构建缺文件，不是模组的问题）");
-        }
+        // 取不到就是空，交给 findClass 走 HOST_CLASS_ABSENT 并点名这个类——这里不自己造诊断，
+        // 一份前缀表配两处「缺字节」的措辞，下一次就会出现两种互相矛盾的证据。
+        return Optional.ofNullable(OUR_CLASSES.getResource(internal + ".class"))
+                .map(HostClassLoader::readShimBytes);
+    }
+
+    /** 读一份垫片类的字节；读不动是构建/磁盘问题，抛而不是降级（降级会变成「类不存在」的假证据）。 */
+    private static byte[] readShimBytes(java.net.URL entry) {
         try (InputStream input = entry.openStream()) {
-            return Optional.of(readAll(input));
+            return readAll(input);
         } catch (IOException unreadable) {
-            throw new IllegalStateException("垫片类字节读不出来: " + internal + "（" + unreadable + "）", unreadable);
+            throw new IllegalStateException("垫片类字节读不出来: " + entry + "（" + unreadable + "）", unreadable);
         }
     }
 

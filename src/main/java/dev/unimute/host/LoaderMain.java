@@ -232,13 +232,23 @@ public final class LoaderMain {
         for (HostRunner.Gap gap : report.gaps()) {
             out.println(gap.line());
         }
+        if (!report.gaps().isEmpty()) {
+            out.println("DEGRADED " + report.gaps().size() + " gaps");
+            for (Map.Entry<String, Integer> count : report.gapCountByCode().entrySet()) {
+                out.println("gap-count " + count.getKey() + " x" + count.getValue());
+            }
+        }
         out.println(report.degradedSummary());
         List<LoadRefusal> refusalList = outcome instanceof HostRunner.Outcome.Refused refused
                 ? refused.failures()
                 : List.of();
-        List<ModList.Entry> entries = ModList.of(LOADER_VERSION, mods, report, refusalList);
+        ModList.InjectionTally injectionTally =
+                new ModList.InjectionTally(injection.applied(), injection.located(), injection.refused());
+        List<ModList.Entry> entries = ModList.of(LOADER_VERSION, mods, report, refusalList, injectionTally);
         for (int index = 0; index < entries.size(); index++) {
-            out.println(entries.get(index).line(index + 1));
+            ModList.Entry entry = entries.get(index);
+            out.println(entry.line(index + 1));
+            out.println(entry.ledgerLine());
         }
         out.println(ModList.summary(entries));
         if (outcome instanceof HostRunner.Outcome.Refused refused) {

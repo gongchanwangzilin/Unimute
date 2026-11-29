@@ -117,6 +117,35 @@ public final class HostRunner implements AutoCloseable {
             }
         }
 
+        /**
+         * 某个模组真的落表的注册项数。
+         *
+         * <p>计数直接从本报告自己的登记行派生（每行以 {@code @modId} 结尾，格式由 {@link #report} 这一处写死），
+         * 因此界面与日志不会各算一遍；没有记录时就是 0，不是默认值兜底。
+         */
+        public int registrationsOf(String modId) {
+            return countTagged(registered, modId);
+        }
+
+        public int subscriptionsOf(String modId) {
+            return countTagged(subscribed, modId);
+        }
+
+        public int clientHooksOf(String modId) {
+            return countTagged(clientHooks, modId);
+        }
+
+        private static int countTagged(List<String> lines, String modId) {
+            String suffix = "@" + modId;
+            int count = 0;
+            for (String line : lines) {
+                if (line.endsWith(suffix)) {
+                    count++;
+                }
+            }
+            return count;
+        }
+
         /** 有未承载声明的模组标识（去重、升序）。 */
         public List<String> degradedMods() {
             java.util.TreeSet<String> mods = new java.util.TreeSet<>();
@@ -129,6 +158,15 @@ public final class HostRunner implements AutoCloseable {
         /** 降级摘要一行：几个模组降级、几条声明未承载。没有缺口时也是明确的一句 0。 */
         public String degradedSummary() {
             return "degraded mods=" + degradedMods().size() + " declarations=" + gaps.size();
+        }
+
+        /** 按缺口码聚合的计数（升序）：报告与界面共用这一份，不各算一遍。 */
+        public Map<String, Integer> gapCountByCode() {
+            Map<String, Integer> counts = new java.util.TreeMap<>();
+            for (Gap gap : gaps) {
+                counts.merge(gap.code(), 1, Integer::sum);
+            }
+            return java.util.Collections.unmodifiableMap(counts);
         }
     }
 

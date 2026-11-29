@@ -162,9 +162,11 @@ ferritecore 与 curios 的拒绝发生在**转换阶段**，与宿主索引无�
 3. **只覆盖方法**：v1 的注入目标只有方法级（`@Inject` / `@Invoker` / `@Accessor` 方法语义）。`@Accessor` 指向字段时，
    注册表只能回答「这个方法不存在」，落在 `MIXIN_TARGET_MEMBER_UNRESOLVED`——balm 改后 12 条就是这类。
    索引里确实没有字段表，这是已声明的能力边界，不是索引漏读。
-4. **继承只沿直接父类一层**：`JarInjectionTargetRegistry` 的既有口径。索引里有完整父类链（逐类 `superName`），
-   但注册表只看一层，命不中时给 `MIXIN_TARGET_INHERITED_UNSUPPORTED`（balm 改后 9 条）。要放宽得改注册表，
-   不在本轮范围。
+4. **继承链含接口且传递**：`JarInjectionTargetRegistry` 走「类 → 全部直接接口 → 父类的全部接口 ……
+   → `java.lang.Object`」，命中时把真实声明者带出去。只走直接父类会把接口 `default` 方法判成
+   「成员确实不存在」——那是假缺口。**措辞边界**：链上有类型不在索引里时给
+   `MIXIN_TARGET_INHERITED_UNSUPPORTED` 并列出未索引类型；只有整条链都探过仍不存在才用
+   `MIXIN_TARGET_MEMBER_UNRESOLVED` 的「确实不存在」，detail 里带探过的类型数与前若干个类型名。
 5. **宿主索引只来自客户端 jar + libraries**：modloader 提供的类（`net.neoforged.*`）不在索引里，报
    `MIXIN_TARGET_CLASS_UNRESOLVED` 是真实情形。**别的模组提供的类**属于另一回事——那不是宿主该回答的问题，
    而是「本次加载集里有没有这个制品」，见下一节：把它们并进索引时必须标成 `SourceKind.ARTIFACT`，不许冒充宿主。

@@ -106,7 +106,9 @@ public final class BootFailure {
         }
 
         private static String pathOf(Written written) {
-            return written.file().map(Path::toString).orElse("未写出(" + written.note() + ")");
+            return written.file()
+                    .map(file -> Files.isRegularFile(file) ? file.toString() : file + "(未生成)")
+                    .orElse("未写出(" + written.note() + ")");
         }
     }
 

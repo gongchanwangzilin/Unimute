@@ -117,6 +117,18 @@ class BootFailureTest {
     }
 
     @Test
+    void aPathThatIsNotOnDiskIsNeverShownAsIfItWere() {
+        SplashText text = SplashText.forGlyphs(false);
+        Path missing = Path.of("no-such-dir", "unimute-report.json");
+
+        String shown = BootFailureWindow.describe(
+                new BootFailure.Written(java.util.Optional.of(missing), ""), text);
+
+        assertTrue(shown.startsWith(missing.toString()), shown);
+        assertTrue(shown.contains("not generated yet"), "盘上没有的文件必须说出来: " + shown);
+    }
+
+    @Test
     void unwritableGameDirectoryIsReportedInsteadOfSwallowed(@TempDir Path temporary) throws IOException {
         Path notADirectory = temporary.resolve("game-dir-is-a-file");
         Files.writeString(notADirectory, "占位", StandardCharsets.UTF_8);

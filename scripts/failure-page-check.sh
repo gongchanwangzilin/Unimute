@@ -70,6 +70,37 @@ PY
     [ $? -eq 0 ] || FAILED=$((FAILED + 1))
 }
 
+# 页面上列出的每个路径，盘上必须真的有；没生成的必须写成「尚未生成」，不许给一个空头路径。
+page_paths() {
+    local name=$1
+    local mirror="$SANDBOX/shots-dump-$name/failure-page.txt"
+    python - "$(win "$mirror")" "$name" <<'PY'
+import os, sys
+
+mirror, name = sys.argv[1], sys.argv[2]
+failed = 0
+with open(mirror, encoding="utf-8") as handle:
+    for line in handle:
+        for field in ("crashFile: ", "report: "):
+            if not line.startswith(field):
+                continue
+            value = line[len(field):].strip()
+            not_generated = "尚未生成" in value
+            path = value.split(" （尚未生成")[0].strip()
+            exists = os.path.isfile(path)
+            state = "exists" if exists else "missing"
+            print("   %s=%s %s%s" % (field.strip(": "), path, state, " notGenerated" if not_generated else ""))
+            if not_generated and exists:
+                print("FAIL %s: %s 标成「尚未生成」但文件其实在" % (name, path))
+                failed += 1
+            if not not_generated and not exists:
+                print("FAIL %s: 页面给出的路径不存在 %s" % (name, path))
+                failed += 1
+sys.exit(3 if failed else 0)
+PY
+    [ $? -eq 0 ] || FAILED=$((FAILED + 1))
+}
+
 check_dump() {
     local name=$1 expected_tail=$2 min_rows=${3:-1}
     local mirror="$SANDBOX/shots-dump-$name/failure-page.txt"
@@ -119,6 +150,7 @@ run_case() {
     fi
     [ -f "$report" ] || fail "$name: 没有装载报告"
     check_dump "$name" "$expected_tail" "$min_rows"
+    page_paths "$name"
     panel_clip "$name"
     echo "   exit=$exit_code crash=${crash:-<none>} report=$report dump=$dump/failure-page.txt"
 }

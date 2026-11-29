@@ -38,6 +38,7 @@ public final class SplashText {
         ZH.put("firstFrame", "首帧");
         ZH.put("close", "关闭");
         ZH.put("unwritten", "未写出");
+        ZH.put("notYet", "（尚未生成，加载未到落盘阶段）");
 
         EN.put("title", "Unimute");
         EN.put("subtitle", "unified mod host");
@@ -62,6 +63,7 @@ public final class SplashText {
         EN.put("firstFrame", "first frame");
         EN.put("close", "close");
         EN.put("unwritten", "not written");
+        EN.put("notYet", " (not generated yet: loading never reached the point that writes it)");
     }
 
     private final boolean chinese;

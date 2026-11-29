@@ -168,12 +168,12 @@ public final class BootFailureWindow {
 
         root.add(label(text.get("crashFile"), font.deriveFont(Font.PLAIN, 12f), MUTED));
         root.add(Box.createVerticalStrut(4));
-        root.add(field(blocks, "crashFile", valueOf(page.evidence().crash(), text),
+        root.add(field(blocks, "crashFile", describe(page.evidence().crash(), text),
                 new Font(Font.MONOSPACED, Font.PLAIN, 12), BRAND, false));
         root.add(Box.createVerticalStrut(8));
         root.add(label(text.get("reportFile"), font.deriveFont(Font.PLAIN, 12f), MUTED));
         root.add(Box.createVerticalStrut(4));
-        root.add(field(blocks, "reportFile", valueOf(page.evidence().report(), text),
+        root.add(field(blocks, "reportFile", describe(page.evidence().report(), text),
                 new Font(Font.MONOSPACED, Font.PLAIN, 12), BRAND, false));
         root.add(Box.createVerticalStrut(18));
 
@@ -242,10 +242,20 @@ public final class BootFailureWindow {
         return root.getPreferredSpan(javax.swing.text.View.Y_AXIS);
     }
 
-    /** 路径块的内容：写成了就是路径本身，没写成就是「未写出 + 原因」。 */
-    private static String valueOf(BootFailure.Written written, SplashText text) {
-        return written.file().map(Path::toString)
-                .orElse(text.get("unwritten") + " · " + written.note());
+    /**
+     * 路径块的内容：<b>盘上没有这个文件就不许只给一个路径</b>。
+     *
+     * <p>页面上列出的路径是给用户去点的。给一个不存在的路径等于第二次撒谎——用户打开它、找不到，
+     * 就会以为「连报告都没有，这加载器什么也没留」。所以三种写法分开：写了就是路径；
+     * 写了但盘上现在没有，路径后面跟「尚未生成」；根本没写成，写「未写出 + 原因」。
+     */
+    static String describe(BootFailure.Written written, SplashText text) {
+        java.util.Optional<Path> file = written.file();
+        if (file.isEmpty()) {
+            return text.get("unwritten") + " · " + written.note();
+        }
+        Path path = file.orElseThrow();
+        return Files.isRegularFile(path) ? path.toString() : path + text.get("notYet");
     }
 
     private static JLabel label(String value, Font font, Color color) {
@@ -307,9 +317,9 @@ public final class BootFailureWindow {
         mirror.append("firstFrameLabel: ").append(text.get("firstFrame")).append(newline);
         mirror.append("firstFrame: ").append(page.firstFrame()).append(newline);
         mirror.append("crashFileLabel: ").append(text.get("crashFile")).append(newline);
-        mirror.append("crashFile: ").append(valueOf(page.evidence().crash(), text)).append(newline);
+        mirror.append("crashFile: ").append(describe(page.evidence().crash(), text)).append(newline);
         mirror.append("reportLabel: ").append(text.get("reportFile")).append(newline);
-        mirror.append("report: ").append(valueOf(page.evidence().report(), text)).append(newline);
+        mirror.append("report: ").append(describe(page.evidence().report(), text)).append(newline);
         mirror.append("button: ").append(text.get("close")).append(newline);
         for (Map.Entry<String, JTextArea> block : blocks.entrySet()) {
             JTextArea area = block.getValue();

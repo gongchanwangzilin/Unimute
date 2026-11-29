@@ -661,11 +661,12 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             parsed = new SelectorResolver.Parsed.Descriptorless(shell.get());
         }
         if (parsed instanceof SelectorResolver.Parsed.ExplicitField field) {
-            // 字段选择器：名字与描述符都齐了，形态这一关成立，剩下的问题只可能是「索引里有没有」。
+            // 字段选择器：名字与描述符都齐了，形态这一关成立，剩下的问题只可能是「索引里有没有」——
+            // 所以这里必须**真的去查字段**，不能直接下否定结论。
             if (projectedRefusal.isPresent()) {
                 return unresolved(refuseProjectedMember(className, memberText, projectedRefusal.get()));
             }
-            return concludeMemberAbsent(className, memberText, Set.of(className), factsAt(className));
+            return resolveField(className, memberText);
         }
         if (parsed instanceof SelectorResolver.Parsed.Regex regex) {
             return unresolved(refuseRegexUnsupported(className, memberText, regex.pattern()));
@@ -1188,6 +1189,72 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             return true;
         }
         return namespace != Namespace.METHOD && member.startsWith(name + ":");
+    }
+
+    /**
+     * 字段选择器（{@code name:desc}）走与 {@code name(desc)} 同一条判据：**整条链（含接口、传递）**
+     * 找名字与描述符逐字符相同的字段，命中就把它真实的 {@code name:desc} 与声明者带出去，
+     * 一处都没有才谈得上不存在。
+     *
+     * <p>这一支此前**没有查过 {@code facts.fields()}** 就下否定结论，于是索引里真实存在的字段被判成
+     * 「模组声明不存在」——这类误杀比假缺口贵：玩家看到的是自己的模组坏了，而模组是对的。
+     * 与分析「目标真的不存在吗？我们的判据对吗？」那三问同族：字段这条路根本没有判据。
+     */
+    private Resolution resolveField(String className, String memberText) {
+        if (factsOf(className).isEmpty()) {
+            return unresolved(refuseClassUnresolved(className, memberText));
+        }
+        String name = memberNameOf(memberText);
+        String descriptor = memberDescriptorOf(memberText);
+        if (!descriptor.isEmpty()) {
+            try {
+                Type.getType(descriptor);
+            } catch (IllegalArgumentException malformed) {
+                // 字段描述符不成立是形态问题，不是「字段不存在」——落同一条 MALFORMED 码，别把它混进缺口。
+                return unresolved(refuseMemberShape(
+                        className, memberText, "字段描述符不合法（" + malformed.getMessage() + "）"));
+            }
+        }
+        Set<String> wanted = fieldTextVariants(memberText);
+        ChainWalk walk = walkChain(className, wanted::contains, member -> member.startsWith(name + ":"));
+        for (String variant : wanted) {
+            if (walk.declarers().containsKey(variant)) {
+                return new Resolution.Resolved(className, variant, walk.declarers().get(variant));
+            }
+        }
+        if (!walk.broken().isEmpty()) {
+            return unresolved(refuseHierarchyIncomplete(className, memberText, walk));
+        }
+        if (!walk.sameName().isEmpty()) {
+            return unresolved(refuseSignatureMismatch(className, memberText, walk.sameName()));
+        }
+        return concludeMemberAbsent(className, memberText, walk.explored(), factsAt(className));
+    }
+
+    /**
+     * 字段文本（{@code name:desc}）在本索引命名空间里的等价写法：原文 + 描述符按两套映射各翻一次。
+     *
+     * <p>与 {@link #memberTextVariants(String)} 同一个理由：真实制品里「类名已经是官方名、描述符里的类型
+     * 还是另一套」极常见，只按原文比对会把同一个字段判成「描述符不一致」。
+     */
+    private Set<String> fieldTextVariants(String memberText) {
+        Set<String> variants = new java.util.LinkedHashSet<>();
+        variants.add(memberText);
+        int colon = memberText.indexOf(':');
+        if (colon <= 0) {
+            return variants;
+        }
+        String head = memberText.substring(0, colon + 1);
+        String descriptor = memberText.substring(colon + 1);
+        projection.ifPresent(names -> {
+            for (String target : List.of(names.mojmapNamespace(), names.intermediaryNamespace())) {
+                String projected = names.remapDescriptorTo(target, descriptor);
+                if (projected != null && !projected.isBlank()) {
+                    variants.add(head + projected);
+                }
+            }
+        });
+        return variants;
     }
 
     /**

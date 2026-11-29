@@ -42,7 +42,7 @@ import java.util.TreeSet;
  *   <li>{@code identityAliases} —— 可以当同一个空间对待的命名空间（靠 {@code sources} 里的表互相归位）。</li>
  *   <li>{@code namespaceTiers} —— 定位目标命名空间的优先级：先问制品自带的 refmap（{@link #TIER_ARTIFACT_REFMAP}），
  *       没有再按格式取（{@link #TIER_FORMAT}）。这一档是声明「存在」，不是在这类里实现 refmap 解析。</li>
- *   <li>{@code loaderVersionLines} —— <b>加载器 → 契约版本表的键</b>（{@code forge} → {@code identityKey "forge"}）。
+ *   <li>{@code loaderVersionLines} —— <b>加载器 → 契约版本表的键 + 它的「编号 → MC 版本」表</b>。
  *       这一格**不存号**：号在 {@code contracts/version-identity.json} 里，档案只说「取哪一条」。
  *       两处各存一份号必然出现「身份答 47.4.28、区间按别的号比」。</li>
  *   <li>{@code formats} —— 本档案能遇到的制品格式：认哪份描述符、它的 API 类型在哪些包前缀下。</li>
@@ -109,20 +109,65 @@ public record MappingProfile(
         }
     }
 
-    /** 本档案里某个加载器取哪一条契约版本：{@code loader} 是加载器/格式 id，{@code identityKey} 是契约表里的 id。 */
-    public record LoaderVersionLine(String loader, String identityKey) {
+    /**
+     * 本档案里某个加载器的版本线。
+     *
+     * @param loader      加载器/格式 id
+     * @param identityKey 契约版本表里的 id（{@code contracts/version-identity.json#identities[].id}）；这一格不存号
+     * @param knownLines  该加载器的「编号 → MC 版本」对应表（{@code "47.1"} → {@code "1.20.1"}）。
+     *                    空表示「这个加载器的编号不编码 MC 版本」（fabric-loader 就是这种），不是「没填」——
+     *                    所以档案必须显式给出这一列，没有就写空数组。
+     */
+    public record LoaderVersionLine(String loader, String identityKey, List<VersionLine> knownLines) {
+
         public LoaderVersionLine {
             loader = requireText(loader, "loaderVersionLines.loader");
             identityKey = requireText(identityKey, "loaderVersionLines.identityKey");
+            Objects.requireNonNull(knownLines, "loaderVersionLines.knownLines");
+            List<VersionLine> ordered = new ArrayList<>(knownLines);
+            ordered.sort(Comparator.comparing(VersionLine::line).thenComparing(VersionLine::minecraftVersion));
+            Set<String> seen = new TreeSet<>();
+            for (VersionLine line : ordered) {
+                if (!seen.add(line.line())) {
+                    throw new IllegalArgumentException(
+                            "loaderVersionLines[" + loader + "] 里编号 " + line.line()
+                                    + " 出现两次：同一个加载器版本不能对应两个 MC 版本");
+                }
+            }
+            knownLines = List.copyOf(ordered);
         }
     }
 
-    /** 一种制品格式：认哪份描述符、它的 API 类型在哪些包前缀下（包前缀用内部名写法，带斜杠）。 */
-    public record ArtifactFormat(String name, Set<String> descriptorEntries, Set<String> apiPackages) {
+    /** 一条「加载器编号 → MC 版本」对应关系。 */
+    public record VersionLine(String line, String minecraftVersion) {
+        public VersionLine {
+            line = requireText(line, "knownLines.line");
+            minecraftVersion = requireText(minecraftVersion, "knownLines.minecraftVersion");
+        }
+    }
+
+    /**
+     * 一种制品格式。
+     *
+     * @param name              格式名
+     * @param descriptorEntries 认哪份描述符
+     * @param apiPackages       「判这个制品属于哪种格式」用的包前缀（内部名写法，带斜杠）
+     * @param apiAnnotations    这个格式的加载器注解内部名（{@code Lnet/minecraftforge/fml/common/Mod;}）。
+     *                          <b>与 {@code apiPackages} 是两件事</b>：一个答「这制品是不是这种格式」，
+     *                          一个答「它的加载器注解长什么样」；混成一格，将来一定出现「拿包前缀当注解名查」。
+     *                          空表示这种格式没有加载器注解（Fabric 的入口点写在 {@code fabric.mod.json}），
+     *                          不是没填。
+     */
+    public record ArtifactFormat(
+            String name,
+            Set<String> descriptorEntries,
+            Set<String> apiPackages,
+            Set<String> apiAnnotations) {
         public ArtifactFormat {
             name = requireText(name, "formats.name");
             descriptorEntries = sortedSet(descriptorEntries, "formats." + name + ".descriptorEntries");
             apiPackages = sortedSet(apiPackages, "formats." + name + ".apiPackages");
+            apiAnnotations = sortedSet(apiAnnotations, "formats." + name + ".apiAnnotations");
             if (descriptorEntries.isEmpty()) {
                 throw new IllegalArgumentException(
                         "formats." + name + ": 一件制品格式没有描述符条目名，等于这一格的判据永远查不到东西");
@@ -155,6 +200,7 @@ public record MappingProfile(
         }
         if (runtimeRemap == RuntimeRemap.REQUIRED) {
             requireFilledForRealProfile(
+                    minecraftVersion,
                     artifactNamespaces,
                     runtimeNamespace,
                     sources,
@@ -168,6 +214,7 @@ public record MappingProfile(
 
     /** compact 构造器体里记录的字段还没赋值，校验一律吃参数，不许读 {@code this}。 */
     private static void requireFilledForRealProfile(
+            String minecraftVersion,
             Map<String, String> artifactNamespaces,
             String runtimeNamespace,
             Map<String, MappingSource> sources,
@@ -201,6 +248,23 @@ public record MappingProfile(
             throw new IllegalArgumentException(
                     "这些命名空间没有对应的映射表可走到：" + targets + "（sources 的目标侧只有 " + reachable
                             + "）——投影会走到空");
+        }
+        for (LoaderVersionLine line : loaderVersionLines) {
+            if (line.knownLines().isEmpty()) {
+                continue;
+            }
+            boolean mapsOurs = false;
+            for (VersionLine known : line.knownLines()) {
+                if (known.minecraftVersion().equals(minecraftVersion)) {
+                    mapsOurs = true;
+                    break;
+                }
+            }
+            if (!mapsOurs) {
+                throw new IllegalArgumentException(
+                        "loaderVersionLines[" + line.loader() + "] 的编号表里没有一条落在本档案的 Minecraft "
+                                + minecraftVersion + "：这张表要么换错了档案，要么漏了这一行");
+            }
         }
         Set<String> keys = new TreeSet<>();
         for (LoaderVersionLine line : loaderVersionLines) {
@@ -341,16 +405,29 @@ public record MappingProfile(
         Map<String, ArtifactFormat> formats = new LinkedHashMap<>();
         formats.put(
                 "fabric",
-                new ArtifactFormat("fabric", Set.of("fabric.mod.json"), Set.of("net/fabricmc/")));
+                new ArtifactFormat(
+                        "fabric",
+                        Set.of("fabric.mod.json"),
+                        Set.of("net/fabricmc/"),
+                        Set.of()));
         formats.put(
                 "forge",
-                new ArtifactFormat("forge", Set.of("META-INF/mods.toml"), Set.of("net/minecraftforge/")));
+                new ArtifactFormat(
+                        "forge",
+                        Set.of("META-INF/mods.toml"),
+                        Set.of("net/minecraftforge/"),
+                        Set.of(
+                                "Lnet/minecraftforge/fml/common/Mod;",
+                                "Lnet/minecraftforge/eventbus/api/SubscribeEvent;")));
         formats.put(
                 "neoforge",
                 new ArtifactFormat(
                         "neoforge",
                         Set.of("META-INF/neoforge.mods.toml"),
-                        Set.of("net/neoforged/", "net/minecraftforge/")));
+                        Set.of("net/neoforged/", "net/minecraftforge/"),
+                        Set.of(
+                                "Lnet/minecraftforge/fml/common/Mod;",
+                                "Lnet/minecraftforge/eventbus/api/SubscribeEvent;")));
         return new MappingProfile(
                 "1.20.1",
                 "1.20.1",
@@ -361,11 +438,31 @@ public record MappingProfile(
                 Set.of("mojmap"),
                 List.of(TIER_ARTIFACT_REFMAP, TIER_FORMAT),
                 List.of(
-                        new LoaderVersionLine("fabric", "fabric"),
-                        new LoaderVersionLine("fabricloader", "fabricloader"),
-                        new LoaderVersionLine("forge", "forge"),
-                        new LoaderVersionLine("minecraft", MINECRAFT_IDENTITY),
-                        new LoaderVersionLine("neoforge", "neoforge")),
+                        new LoaderVersionLine("fabric", "fabric", List.of()),
+                        new LoaderVersionLine("fabricloader", "fabricloader", List.of()),
+                        new LoaderVersionLine(
+                                "forge",
+                                "forge",
+                                List.of(
+                                        new VersionLine("43.0", "1.19.2"),
+                                        new VersionLine("44.0", "1.19.3"),
+                                        new VersionLine("45.0", "1.19.4"),
+                                        new VersionLine("46.0", "1.20"),
+                                        new VersionLine("47.1", "1.20.1"))),
+                        new LoaderVersionLine(
+                                "minecraft",
+                                MINECRAFT_IDENTITY,
+                                List.of(new VersionLine("1.20.1", "1.20.1"))),
+                        new LoaderVersionLine(
+                                "neoforge",
+                                "neoforge",
+                                List.of(
+                                        new VersionLine("47.1", "1.20.1"),
+                                        new VersionLine("20.2", "1.20.2"),
+                                        new VersionLine("20.4", "1.20.4"),
+                                        new VersionLine("20.6", "1.20.6"),
+                                        new VersionLine("21.0", "1.21"),
+                                        new VersionLine("21.1", "1.21.1")))),
                 formats);
     }
 
@@ -439,6 +536,18 @@ public record MappingProfile(
             }
         }
         return Optional.empty();
+    }
+
+    /** 这个加载器的「编号 → MC 版本」表；加载器不在本档案里就抛，不返回空让调用方猜。 */
+    public List<VersionLine> knownLines(String loader) {
+        String name = requireText(loader, "loader");
+        for (LoaderVersionLine line : loaderVersionLines) {
+            if (line.loader().equals(name)) {
+                return line.knownLines();
+            }
+        }
+        throw new IllegalArgumentException(
+                "档案 " + id + " 没有声明加载器「" + loader + "」，它声明了 " + loaders());
     }
 
     /** 本档案声明过的加载器，排序后的名字。 */
@@ -525,8 +634,13 @@ public record MappingProfile(
         }
         List<LoaderVersionLine> lines = new ArrayList<>();
         for (JsonNode line : values(required(root, "loaderVersionLines", where).values())) {
+            List<VersionLine> known = new ArrayList<>();
+            for (JsonNode entry : values(required(line, "knownLines", where).values())) {
+                known.add(new VersionLine(
+                        text(entry, "line", where), text(entry, "minecraftVersion", where)));
+            }
             lines.add(new LoaderVersionLine(
-                    text(line, "loader", where), text(line, "identityKey", where)));
+                    text(line, "loader", where), text(line, "identityKey", where), known));
         }
         Map<String, ArtifactFormat> formats = new LinkedHashMap<>();
         for (Map.Entry<String, JsonNode> entry : required(root, "formats", where).properties()) {
@@ -536,7 +650,8 @@ public record MappingProfile(
                     new ArtifactFormat(
                             entry.getKey(),
                             stringSet(required(format, "descriptorEntries", where), where),
-                            stringSet(required(format, "apiPackages", where), where)));
+                            stringSet(required(format, "apiPackages", where), where),
+                            stringSet(required(format, "apiAnnotations", where), where)));
         }
         List<String> tiers = new ArrayList<>();
         for (JsonNode tier : values(required(root, "namespaceTiers", where).values())) {

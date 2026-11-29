@@ -467,8 +467,22 @@ public final class ModsButton {
 
     /** 「Mods」按下后的动作：打开模组屏。 */
     private static void openMods() {
-        System.out.println("unimute ui click label=" + MODS_LABEL + " action=openMods");
+        // 这一行是「点击真的进了我们的回调」的唯一证据：没有它，日志里「按了没反应」与
+        // 「按钮没绑上」长得一模一样。带上当前屏，才能分清点的是不是我们那一个屏。
+        System.out.println("unimute ui click label=" + MODS_LABEL + " action=openMods screen=" + currentScreenName());
         ModsScreen.open();
+    }
+
+    /** 当前屏的类名；读不出来写 {@code ?}（证据行缺一格，不影响点击处理）。 */
+    private static String currentScreenName() {
+        try {
+            Object client = invoke(staticMethod(load(HostLoaderHandle.get(), CLIENT), "method_1551"), null);
+            Object screen = fieldValue(client, "field_1755");
+            return screen == null ? "null" : screen.getClass().getName();
+        } catch (RuntimeException | LinkageError unreadable) {
+            refuseUnreadable("点击时读不出当前屏：" + unreadable);
+            return "?";
+        }
     }
 
     /** 造一个按钮构造器：标签 + 按下后的动作。标签与动作都由调用方给，本方法不猜任何东西。 */

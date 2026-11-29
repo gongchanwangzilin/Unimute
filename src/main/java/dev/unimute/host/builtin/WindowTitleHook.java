@@ -1,6 +1,7 @@
 package dev.unimute.host.builtin;
 
 import dev.unimute.host.ClientBrand;
+import dev.unimute.host.HostLoaderHandle;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import org.spongepowered.asm.mixin.Mixin;
@@ -79,7 +80,10 @@ public final class WindowTitleHook {
         }
         ENFORCING.set(Boolean.TRUE);
         try {
-            ClassLoader loader = WindowTitleHook.class.getClassLoader();
+            // 处理器链里不许出现「本类当类型用」（X.class 就是一条 SELF_TYPE 引用）：
+            // 合入目标之后那份引用没有对应物，注入器会按 MERGE_SELF_TYPE_REFERENCE 拒掉整条钩子。
+            // 宿主加载器本来就有一个登记处，取它就够了。
+            ClassLoader loader = HostLoaderHandle.get();
             Class<?> client = Class.forName(CLIENT_CLASS, false, loader);
             Object instance = client.getMethod(CLIENT_INSTANCE).invoke(null);
             if (instance == null) {

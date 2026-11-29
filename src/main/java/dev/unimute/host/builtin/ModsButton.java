@@ -30,6 +30,11 @@ public final class ModsButton {
     public static final String DIMENSIONS_UNRESOLVED = "UI_BUTTON_DIMENSIONS_UNRESOLVED";
 
     /** 「Mods」入口的标签：安装与点击两条日志用同一个串，日志里能对得上。 */
+    /**
+     * {@code Screen#children()} 可能的名字：本仓两版映射各用过其中一个，所以两个都试。
+     * 名字依旧可能变——读不到时下面的候选清单会把这一类上真正存在的零参方法打出来。
+     */
+    private static final String[] CHILDREN_NAMES = {"method_2716", "i", "children"};
     private static final String MODS_LABEL = "Mods";
 
     private static final String CLIENT = "net.minecraft.class_310";
@@ -117,9 +122,23 @@ public final class ModsButton {
                 + " children_after=" + childrenCount(screen)
                 + " x=" + fieldValue(button, "field_22758")
                 + " y=" + fieldValue(button, "field_22759")
-                + " h=" + invoke(methodByName(button.getClass(), "h", 0), button)
+                + " h=" + heightOf(button)
                 + " action=" + pressActionOf(button)
                 + " bound=" + boundToUs(button));
+    }
+
+    /** 控件高度：名字可能变（{@code h()} / {@code method_45444()}），读不到就写 {@code ?}，不因此中断安装。 */
+    private static Object heightOf(Object button) {
+        for (String candidate : new String[] {"h", "method_45444", "method_46423"}) {
+            Method method = findByName(button.getClass(), candidate, 0);
+            if (method != null) {
+                Object value = invoke(method, button);
+                if (value instanceof Integer number) {
+                    return number;
+                }
+            }
+        }
+        return "?";
     }
 
     /** 控件身上的 {@code PressAction}（{@code field_22767}）：绑没绑、绑的是谁，一次看清。 */
@@ -133,32 +152,69 @@ public final class ModsButton {
         return action != null && Proxy.isProxyClass(action.getClass());
     }
 
-    /** 屏幕当前挂着的可绘制子控件数（{@code class_437#i()}）。 */
-    private static int childrenCount(Object screen) {
-        Object children = invoke(methodByName(screen.getClass(), "i", 0), screen);
-        if (children instanceof java.util.List<?> list) {
-            return list.size();
+    /**
+     * 屏幕当前挂着的可绘制子控件数。
+     *
+     * <p>为什么按一串候选名找、而不是写死一个：屏幕类的 {@code children()} 在 intermediary 里叫什么，
+     * 取决于这份宿主 jar 是哪一版映射重写出来的。写死一个名字的后果已经发生过一次——
+     * 名字对不上 → 建按钮整条路抛出去 → 按钮从来没装上，而日志里只有一句「找不到成员」。
+     *
+     * <p>读不到时<b>不抛</b>：这一条只是证据，证据读数失败不该把入口废掉；但要说清「按什么名字找的、
+     * 这个类上到底有哪些零参同名候选」，下次一眼能分出「名字体系错」与「真的没有」。
+     */
+    private static Object childrenCount(Object screen) {
+        for (String candidate : CHILDREN_NAMES) {
+            Method method = findByName(screen.getClass(), candidate, 0);
+            if (method == null) {
+                continue;
+            }
+            Object children = invoke(method, screen);
+            if (children instanceof java.util.List<?> list) {
+                return list.size();
+            }
+            System.out.println(BUILD_FAILED + ": " + candidate + " 返回的不是 List，实际 "
+                    + (children == null ? "null" : children.getClass().getName()));
+            return "UNKNOWN";
         }
-        throw new IllegalStateException(BUILD_FAILED + ": 屏幕的 children() 没返回 List，实际 "
-                + (children == null ? "null" : children.getClass().getName()));
+        System.out.println(BUILD_FAILED + ": 屏幕 " + screen.getClass().getName() + " 上按 "
+                + CHILDREN_NAMES + " 都找不到 children()，候选=" + zeroArgCandidates(screen.getClass()));
+        return "UNKNOWN";
     }
 
-    /** 按名字 + 参数个数取方法，先本类后父类（{@code children()} 与 {@code h()} 都不在控件自己的类上）。 */
-    private static Method methodByName(Class<?> owner, String name, int arity) {
+    /** 本类与父类上的零参方法名（最多三条）：读不到目标时把「这儿有什么」一并打出来。 */
+    private static String zeroArgCandidates(Class<?> owner) {
+        java.util.List<String> hits = new java.util.ArrayList<>();
+        for (Class<?> type = owner; type != null && hits.size() < 3; type = type.getSuperclass()) {
+            for (Method method : type.getDeclaredMethods()) {
+                if (method.getParameterCount() == 0 && !haltsAdd(method) && hits.size() < 3) {
+                    hits.add(type.getSimpleName() + "#" + method.getName() + method.getReturnType().getSimpleName());
+                }
+            }
+        }
+        return hits.isEmpty() ? "无" : String.join(",", hits);
+    }
+
+    /** 候选表里已经试过的名字不重复列进候选清单。 */
+    private static boolean haltsAdd(Method method) {
+        return java.util.Arrays.asList(CHILDREN_NAMES).contains(method.getName());
+    }
+
+    /** 按名字 + 参数个数取方法，先本类后父类；找不到返回 {@code null}。 */
+    private static Method findByName(Class<?> owner, String name, int arity) {
         for (Class<?> type = owner; type != null; type = type.getSuperclass()) {
             for (Method method : type.getDeclaredMethods()) {
                 if (name.equals(method.getName()) && method.getParameterCount() == arity) {
                     try {
                         method.setAccessible(true);
                     } catch (RuntimeException blocked) {
-                        throw new IllegalStateException(BUILD_FAILED + ": " + name + " 不可访问", blocked);
+                        System.out.println(BUILD_FAILED + ": " + name + " 不可访问: " + blocked);
+                        return null;
                     }
                     return method;
                 }
             }
         }
-        throw new IllegalStateException(BUILD_FAILED + ": 找不到成员 " + owner.getName() + "#" + name
-                + "（参数个数 " + arity + "）");
+        return null;
     }
 
     /** 「Mods」按下后的动作：打开模组屏。 */

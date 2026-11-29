@@ -1,5 +1,6 @@
 package dev.unimute.host.builtin;
 
+import dev.unimute.host.HostLoaderHandle;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import org.spongepowered.asm.mixin.Mixin;
@@ -63,7 +64,8 @@ public final class LoadingOverlayHook {
         }
         REPLACING.set(Boolean.TRUE);
         try {
-            ClassLoader host = LoadingOverlayHook.class.getClassLoader();
+            // 同上：X.class 是一条 SELF_TYPE 引用，合入后没有对应物；宿主加载器从登记处取。
+            ClassLoader host = HostLoaderHandle.get();
             Class<?> clientType = Class.forName(TARGET_CLASS, false, host);
             Object client = clientType.getMethod(CLIENT_INSTANCE).invoke(null);
             if (client == null) {

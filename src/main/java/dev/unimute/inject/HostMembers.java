@@ -89,6 +89,9 @@ final class HostMembers {
      * @param member       {@code name+descriptor}
      */
     Lookup declaringClass(String internalName, String member) {
+        if (!member.contains("(")) {
+            return fieldDeclaringClass(internalName, member);
+        }
         Set<String> unreadable = new TreeSet<>();
         java.util.List<String> level = new java.util.ArrayList<>();
         java.util.List<String> next = new java.util.ArrayList<>();
@@ -131,6 +134,56 @@ final class HostMembers {
                     + "；缺链条目就无法证明声明者，不能改成按名字猜");
         }
         return new Lookup.Missing("类 " + internalName + " 及其可见父类型都没有声明 " + member);
+    }
+
+    /**
+     * 字段声明者：<b>只沿超类链走，不走接口</b>。
+     *
+     * <p>接口没有实例字段。沿着 {@code interfaces} 找出一个「声明了这个字段」的接口，看着像找到了归属，
+     * 实际是把注入点挂到了一个装不下它的地方——{@code @Shadow} 实例字段落上去必然找不到，
+     * 而记录下来的理由会被读成「模组声明不存在」。sodium 的 5 条就是这么来的：字段在
+     * {@code class_1095} 的字节里明明存在，归位却顺着 {@code implements class_1087} 走到了接口。
+     *
+     * <p>所以字段只看本类与超类链；接口上确实有同名同描述符的字段时，把这件事写进拒绝理由——
+     * 让下一个人一眼看出「字段在实现类上，是 {@code @Mixin} 的目标指错了类」，而不是去翻我们的索引。
+     */
+    private Lookup fieldDeclaringClass(String internalName, String member) {
+        Set<String> unreadable = new TreeSet<>();
+        java.util.List<String> interfaceDeclarers = new java.util.ArrayList<>();
+        String current = internalName;
+        while (current != null) {
+            ClassInfo info = classes.get(current);
+            if (info == null) {
+                unreadable.add(current);
+                break;
+            }
+            if (info.methods().contains(member)) {
+                return new Lookup.Found(current, member);
+            }
+            for (String implemented : info.interfaces()) {
+                if (declaresMemberAt(implemented, member)) {
+                    interfaceDeclarers.add(implemented);
+                }
+            }
+            current = info.superName();
+        }
+        if (!unreadable.isEmpty()) {
+            return new Lookup.Missing("字段声明者要沿 " + internalName + " 的超类链核对，但链条上这些类不在本次输入里："
+                    + unreadable + "；缺链条目就无法证明声明者，不猜");
+        }
+        if (!interfaceDeclarers.isEmpty()) {
+            return new Lookup.Missing("字段 " + member + " 在 " + internalName
+                    + " 的超类链上没有声明，只在接口 " + interfaceDeclarers
+                    + " 上出现过：接口不承载实例字段，影子字段无处可挂；若该字段声明在实现类上，"
+                    + "@Mixin 的目标应指向那个实现类");
+        }
+        return new Lookup.Missing("类 " + internalName + " 及其超类链都没有声明字段 " + member);
+    }
+
+    /** 这个类自己（不看父类）声明了这个成员吗。 */
+    private boolean declaresMemberAt(String internalName, String member) {
+        ClassInfo info = classes.get(internalName);
+        return info != null && info.methods().contains(member);
     }
 
     /**

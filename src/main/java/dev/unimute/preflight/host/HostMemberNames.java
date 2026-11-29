@@ -91,9 +91,15 @@ public final class HostMemberNames {
         // 只有「能被覆盖的成员」才谈得上沿链取名：本成员自己是 private/static 时它不是任何人的覆盖，
         // 给它安上接口/父类的名字会把两个不同的成员合成一个（静默的错误改名，比不改名贵得多）。
         Optional<HostClassIndex.ClassFacts> ownerFacts = index.facts(owner);
-        if (ownerFacts.isEmpty()
-                || !declares(ownerFacts.get(), name, descriptor, kind)
-                || !inheritable(ownerFacts.get(), name, descriptor, kind)) {
+        Boolean ownerStatic = null;
+        if (ownerFacts.isPresent() && declares(ownerFacts.get(), name, descriptor, kind)) {
+            Integer ownerAccess = access(ownerFacts.get(), name, descriptor, kind);
+            if (ownerAccess == null || (ownerAccess & Opcodes.ACC_PRIVATE) != 0) {
+                // private 成员不可能被别处引用：它没有覆盖关系，给它安上别人的名字会把两个成员合成一个。
+                return new Resolution.Unmapped();
+            }
+            ownerStatic = (ownerAccess & Opcodes.ACC_STATIC) != 0;
+        } else if (ownerFacts.isEmpty()) {
             return new Resolution.Unmapped();
         }
 
@@ -120,7 +126,12 @@ public final class HostMemberNames {
                 if (!declares(facts.get(), name, descriptor, kind)) {
                     continue;
                 }
-                if (!inheritable(facts.get(), name, descriptor, kind)) {
+                Integer superAccess = access(facts.get(), name, descriptor, kind);
+                if (superAccess == null || (superAccess & Opcodes.ACC_PRIVATE) != 0) {
+                    continue;
+                }
+                if (ownerStatic != null && ((superAccess & Opcodes.ACC_STATIC) != 0) != ownerStatic) {
+                    // static 与实例不是同一个成员族：同一条链上不可能既静态又实例，串过去就是把两个成员合成一个。
                     continue;
                 }
                 String mappedHere = mapped(type, name, descriptor, kind);
@@ -168,15 +179,10 @@ public final class HostMemberNames {
      * <p>访问位读不到时按「不能继承」处理：宁可这条链暂时取不到名字，也不要把一个私有声明的名字
      * 摊到子类成员头上——那会把一个可诊断的「没改名」变成一次静默的错误改名。
      */
-    private static boolean inheritable(
+    private static Integer access(
             HostClassIndex.ClassFacts facts, String name, String descriptor, HostNameMappings.MemberKind kind) {
-        boolean method = kind == HostNameMappings.MemberKind.METHOD;
-        Integer access = method
+        return kind == HostNameMappings.MemberKind.METHOD
                 ? facts.methodAccess().get(name + descriptor)
                 : facts.fieldAccess().get(name + ":" + descriptor);
-        if (access == null) {
-            return false;
-        }
-        return (access & (Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC)) == 0;
     }
 }

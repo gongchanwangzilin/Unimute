@@ -756,5 +756,15 @@
     "parentCommit" : "ec0b511b5ad76bd30cb48fa06f17a0cb31bd6cd0",
     "changed" : [ "src/test/java/dev/unimute/host/HostIndexSourceTest.java", "src/test/java/dev/unimute/host/HostNamespaceOwnershipTest.java", "src/test/java/dev/unimute/host/ReportWriteFailureTest.java", "src/test/java/dev/unimute/host/ReportWriteInvariantTest.java", "src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java" ],
     "reason" : "契约冻结重算：合入 L5-host 49b2e02d 后新增 5 变更 0 移除 0——src/test/java/dev/unimute/host/HostIndexSourceTest.java, src/test/java/dev/unimute/host/HostNamespaceOwnershipTest.java, src/test/java/dev/unimute/host/ReportWriteFailureTest.java, src/test/java/dev/unimute/host/ReportWriteInvariantTest.java, src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java，涉及 CLS-005"
+  }, {
+    "seq" : 76,
+    "version" : "1.2.103",
+    "manifestSha256" : "64b1449e7bdc49c284e8654ff35207581584c333f764dad072ba3e6b40d9a155",
+    "anchorSha256" : "9490ac7a4849c425afc3b3876388dc37be5583c9a8026be8bc5dfd3b06b865d3",
+    "previousEntrySha256" : "a9d94ffd7064ab065742e604e171cc6d2982269a33026f6c7ba72d579329e1ee",
+    "commit" : "1f7fbf9b8fc1e426ca0cac5aab4383d900c2739f",
+    "parentCommit" : "d2f33e5414c958111141e9d365ff2cb247748ad0",
+    "changed" : [ "src/test/java/dev/unimute/preflight/HostInjectionTargetTest.java", "src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java" ],
+    "reason" : "契约冻结重算：按 JarInjectionTargetBareNameTest 冻结口径改判裸名语义，新增 0 变更 2 移除 0——src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java, src/test/java/dev/unimute/preflight/HostInjectionTargetTest.java，涉及 CLS-005"
   } ]
 }

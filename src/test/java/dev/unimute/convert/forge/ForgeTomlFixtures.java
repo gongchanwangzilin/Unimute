@@ -88,6 +88,33 @@ public final class ForgeTomlFixtures {
             return this;
         }
 
+        /**
+         * 写一份由调用方给出的 MANIFEST 主节：每个元素是一条物理行（可以是 {@code MixinConfigs} 的续行，
+         * 即以单个空格开头的行）。空行元素表示主节结束。
+         */
+        public Spec manifestLines(String... mainSectionLines) {
+            String[] lines = new String[mainSectionLines.length + 1];
+            lines[0] = "Manifest-Version: 1.0";
+            System.arraycopy(mainSectionLines, 0, lines, 1, mainSectionLines.length);
+            return manifestRaw(lines);
+        }
+
+        /**
+         * 逐字节写主节：不补任何隐式属性行，用于构造畸形 MANIFEST。
+         *
+         * <p>「续行出现在任何属性之前」这种形态必须没有前置属性行才成立——补一行
+         * {@code Manifest-Version} 会让那条续行变成它的续行，样本就不是要考的东西了。
+         */
+        public Spec manifestRaw(String... mainSectionLines) {
+            StringBuilder manifest = new StringBuilder();
+            for (String line : mainSectionLines) {
+                manifest.append(line.replace("\n", "\r\n")).append("\r\n");
+            }
+            manifest.append("\r\n");
+            entries.put(MANIFEST_PATH, utf8(manifest.toString()));
+            return this;
+        }
+
         /** 放一个带 {@code @Mod("modId")} 与指定构造器的类。 */
         public Spec modClass(String className, String annotationValue, List<ConstructorSpec> constructors) {
             entries.put(className.replace('.', '/') + ".class", annotatedModClass(className, annotationValue, constructors));

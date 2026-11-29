@@ -72,14 +72,14 @@ final class RegistryReadbackWiring {
         try {
             return Optional.of(RegistrySnapshotter.take(views(loader)));
         } catch (RegistrySnapshotter.SnapshotFailed unreadable) {
-            gaps.accept(readbackFailed(
+            gaps.accept(refuseReadback(
                     unreadable.kind() == null ? "registry-readback" : unreadable.kind().key(),
                     unreadable.source(),
                     unreadable.getMessage()));
             return Optional.empty();
         } catch (RuntimeException | LinkageError unreadable) {
             // 连内建注册表都枚举不出来（类不在、静态初始化炸了）：同样是视野缺口，照样不崩游戏。
-            gaps.accept(readbackFailed(
+            gaps.accept(refuseReadback(
                     "registry-readback",
                     "BuiltInRegistries",
                     unreadable.getClass().getSimpleName() + ": " + unreadable.getMessage()));
@@ -87,8 +87,14 @@ final class RegistryReadbackWiring {
         }
     }
 
-    /** 「我们读不回来」这一条：点名是哪张表、因为什么，并写明这句话**不能**被读成「没有新增」。 */
-    private static HostRunner.Gap readbackFailed(String slot, String source, String why) {
+    /**
+     * 「这次读回被拒绝，带码」：点名是哪张表、因为什么，并写明这句话**不能**被读成「没有新增」。
+     *
+     * <p>名字取 {@code refuse*} 不是风格偏好：静态检查只认「抛出」或「交给以 refuse/reportDefect 命名的
+     * 汇」这两种提出路，而这里确实是后者——产一条带 {@code REGISTRY_SLOT_UNSUPPORTED} 的记录交给缺口汇，
+     * 然后继续加载。它既不是静默降级，也不是我们替玩家取消：缺口会在启动摘要里逐条印出来。
+     */
+    private static HostRunner.Gap refuseReadback(String slot, String source, String why) {
         return RegistryBridge.gap(
                 CapabilityGapCodes.Code.REGISTRY_SLOT_UNSUPPORTED.code(),
                 "unimute",

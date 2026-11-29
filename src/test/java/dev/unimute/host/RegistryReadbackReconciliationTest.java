@@ -38,7 +38,7 @@ class RegistryReadbackReconciliationTest {
         assertEquals(1, reconciliation.ledgerOnly().size());
         assertTrue(reconciliation.readbackOnly().isEmpty());
         assertEquals(1, reconciliation.gaps().size());
-        String gap = reconciliation.gaps().get(0);
+        HostRunner.Gap gap = reconciliation.gaps().get(0);
         assertEquals("REGISTRY_SLOT_UNSUPPORTED", gap.code());
         assertEquals("fixture", gap.modId());
         assertTrue(gap.declaration().contains("静默少做"), "归因必须写明是我们做了没落地: " + gap.declaration());
@@ -51,7 +51,7 @@ class RegistryReadbackReconciliationTest {
 
         assertEquals(1, reconciliation.readbackOnly().size());
         assertTrue(reconciliation.ledgerOnly().isEmpty());
-        String gap = reconciliation.gaps().get(0);
+        HostRunner.Gap gap = reconciliation.gaps().get(0);
         assertEquals("REGISTRY_UNMAPPED", gap.code());
         assertTrue(gap.declaration().contains("覆盖面缺口"), gap.declaration());
         assertTrue(gap.declaration().contains("不是模组写错"), gap.declaration());

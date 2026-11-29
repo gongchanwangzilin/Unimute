@@ -1,12 +1,12 @@
 {
-  "frozenVersion" : "1.2.145",
+  "frozenVersion" : "1.2.146",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 2 项、变更 0 项、移除 1 项——新增 src/test/java/dev/unimute/host/ScreenViewBytesTest.java（承接原 LoadReportScreenBytesTest 的覆盖，被测对象由 LoadReportScreen 改名为 ScreenSupport）与 records/round19/removal-1902.json；移除 src/test/java/dev/unimute/host/LoadReportScreenBytesTest.java，原文与哈希在该移除记录里；依据 CLS-005",
-    "added" : [ "records/round19/removal-1902.json", "src/test/java/dev/unimute/host/ScreenViewBytesTest.java" ],
+    "reason" : "新增 1 项、变更 0 项、移除 0 项——src/test/java/dev/unimute/convert/ClassificationSourcesTest.java 随 classification/sources c1b40967 带入；依据 CLS-005",
+    "added" : [ "src/test/java/dev/unimute/convert/ClassificationSourcesTest.java" ],
     "changed" : [ ],
-    "removed" : [ "src/test/java/dev/unimute/host/LoadReportScreenBytesTest.java" ]
+    "removed" : [ ]
   },
   "changes" : [ {
     "reason" : "CLS-016 归档：新增 9 项、变更 9 项、移除 0 项——新增 records/round6/monitoring-6001.json（第六轮监测记录）与 5 个静态检查样本、3 个测试类（LoaderMainTest / CommandCatalogTest 等），变更 ContractIntegrityTest.java（重算链校验、理由-vs-diff、方法级删除检测）、SealedFailureBranchTest.java、NeoForgeConverterTest.java、EntrypointArgumentPreflightTest.java、RealArtifactTest.java、StaticCheckRulesTest.java、ProductionPathCodesTest.java 与对应样本，全部是本轮门禁硬化与静态规则修复的实测。",
@@ -638,6 +638,11 @@
     "added" : [ "records/round19/removal-1902.json", "src/test/java/dev/unimute/host/ScreenViewBytesTest.java" ],
     "changed" : [ ],
     "removed" : [ "src/test/java/dev/unimute/host/LoadReportScreenBytesTest.java" ]
+  }, {
+    "reason" : "新增 1 项、变更 0 项、移除 0 项——src/test/java/dev/unimute/convert/ClassificationSourcesTest.java 随 classification/sources c1b40967 带入；依据 CLS-005",
+    "added" : [ "src/test/java/dev/unimute/convert/ClassificationSourcesTest.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -682,6 +687,7 @@
     "src/test/java/dev/unimute/contract/GateSelfProofTest.java" : [ "amendment", "amendmentCannotExemptEvidenceParsing", "chainEntryMayNotSmuggleUndeclaredChanges", "commit", "deletingAProtectedFileNeedsARemovalRecord", "forgedChainEntryIsRejectedBecauseItsCommitIsNotInHistory", "gateImplementationItselfIsFrozen", "hashOfManifestEntry", "reason", "sampleCase", "traceVersionDifferenceIsReportedFirst", "write" ],
     "src/test/java/dev/unimute/contract/RecordImmutabilityTest.java" : [ "appendingANewRecordIsStillAllowed", "assertArrayEqualsBytes", "buildRepository", "reason", "rewritingAHistoryRecordAndAppendingAnAmendmentInstructionIsRejected", "rewritingWithoutAnyInstructionIsRejectedToo", "sampleCase" ],
     "src/test/java/dev/unimute/contract/VersionIdentityTableTest.java" : [ "descriptorIsChosenByFormatNotByPresence", "everyAnswerIsAConcreteComparableVersion", "everyIdentityWeAnswerForIsDeclaredExactlyOnce", "everyInputFormatHasANumberingSignalThatReachesOurMinecraftVersion", "everyNumberCarriesABasisAndBothFailureDirections", "neoforgeAnswersTheForgeLineNotTheTwentyOneLine", "neoforgeModidSignalKeepsItsScopeAndCounterexample", "theObservedRangeFormsCoverAllThreeOutcomes", "unverifiedNumbersAreMarkedAsSuch" ],
+    "src/test/java/dev/unimute/convert/ClassificationSourcesTest.java" : [ "instanceIsFoundFromTheIsolatedVersionDirectory", "launcherEvidenceDecidesWhenTheArtifactItselfOffersBothSides", "launcherEvidenceNeverCreatesAClaimTheArtifactDoesNotMake", "pcl2VariableIsNotAPath", "sameEvidenceLevelIsBrokenByFixedOrderAndLeavesTieNote", "threeDescriptorsWithOnlyFabricCodeIsFabric", "uploadExportIsEmptyUntilTheUserSaysYes", "userChoiceWinsAndIsReusedFromTheCache", "versionJsonDecidesByLoaderMarkerAndIgnoresVanillaParents", "writeVersion" ],
     "src/test/java/dev/unimute/convert/ConversionCacheGapsTest.java" : [ "cacheHitCarriesExactlyTheSameGapsAsAFreshConversion" ],
     "src/test/java/dev/unimute/convert/ConversionCacheTest.java" : [ "artifactIsNeverModifiedByCaching", "assertArrayEqualsBytes", "changedByteInTheArtifactMissesWithDigestReason", "changedConverterVersionMissesWithConverterReason", "changedSchemaOrMappingVersionMisses", "corruptedCacheIsDiscardedAndReconvertedWithoutFailingTheLoad", "evictionKeepsTheCacheUnderItsEntryBudget", "metaThatFailsToMatchTheIrIsDiscardedInsteadOfTrusted", "secondLoadComesFromTheCache", "storeQuietly", "twoWritersOnTheSameArtifactNeverLeaveHalfAnEntry" ],
     "src/test/java/dev/unimute/convert/ConverterContractTest.java" : [ "artifactsAreReproducibleFixtureBytes", "convertsMinimalFabricModToSchemaCompliantIr", "descriptorlessSelectorIsCarriedVerbatimForPreflightToJudge", "everyDerivedElementCarriesProvenance", "modDefectForMissingRequiredMetadata", "modDefectForMixinClassAbsentFromArtifact", "outputIsByteIdenticalAcrossRuns", "registeredGapYieldsADegradedPassInsteadOfWholeArtifactRefusal", "sha256" ],
@@ -1202,6 +1208,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/contract/VersionIdentityTableTest.java",
     "sha256" : "b6005ded720d3f5fec89d5bc9dde9052917437f8b4e91a5ee067f4ec56173f98"
+  }, {
+    "path" : "src/test/java/dev/unimute/convert/ClassificationSourcesTest.java",
+    "sha256" : "19fe745bb6c924d7fb0067f3b54be9ee9472b984b78e17ad6cf35c43d7f2c81d"
   }, {
     "path" : "src/test/java/dev/unimute/convert/ConversionCacheGapsTest.java",
     "sha256" : "00c1439b5ec90e4d7fc906d7863f74a1ca43d38380f542022701a1f76f063144"

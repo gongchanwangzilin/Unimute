@@ -1192,5 +1192,15 @@
     "parentCommit" : "583fe70e061765b8119c6c17d0b201d2078f9350",
     "changed" : [ "records/round19/removal-1902.json", "src/test/java/dev/unimute/host/LoadReportScreenBytesTest.java", "src/test/java/dev/unimute/host/ScreenViewBytesTest.java" ],
     "reason" : "新增 2 项、变更 0 项、移除 1 项——新增 src/test/java/dev/unimute/host/ScreenViewBytesTest.java（承接原 LoadReportScreenBytesTest 的覆盖，被测对象由 LoadReportScreen 改名为 ScreenSupport）与 records/round19/removal-1902.json；移除 src/test/java/dev/unimute/host/LoadReportScreenBytesTest.java，原文与哈希在该移除记录里；依据 CLS-005"
+  }, {
+    "seq" : 119,
+    "version" : "1.2.146",
+    "manifestSha256" : "b79439805e22c30a9d3f21a469bd37f6ab0bd18d240e2cfd13cdf761f0a45fb8",
+    "anchorSha256" : "5b22a71e1e375cc29c6403436db02701904eac3686481b2fc83b8cb35cfa3e10",
+    "previousEntrySha256" : "5fe6e2d6c1dc693372bf626853124db36a58e135a7a2b66c56e7006cfdd9fa69",
+    "commit" : "2c663262b86edea3bebb98f2420cb437d5e2de09",
+    "parentCommit" : "05c672f964029dd7b3cd05ff5575f183c8cf33d9",
+    "changed" : [ "src/test/java/dev/unimute/convert/ClassificationSourcesTest.java" ],
+    "reason" : "新增 1 项、变更 0 项、移除 0 项——src/test/java/dev/unimute/convert/ClassificationSourcesTest.java 随 classification/sources c1b40967 带入；依据 CLS-005"
   } ]
 }

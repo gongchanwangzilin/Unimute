@@ -379,6 +379,9 @@ public final class LoaderMain {
     /** 加载器自身的版本：模组列表第一行显示它，与 {@link ModList#LOADER_ID} 一起构成「加载器也是一个模组」。 */
     static final String LOADER_VERSION = "0.1.0";
 
+    /** 目标游戏版本：品牌串与模组列表都用它，不在两处各写一遍。 */
+    static final String GAME_VERSION = "1.20.1";
+
     /**
      * 放行之后真的跑一遍：装载模组类 → 入口点 → 注册/事件/钩子，并把没承载的声明逐条打出来。
      *
@@ -404,6 +407,8 @@ public final class LoaderMain {
         RemappedGameClasses game = names == null
                 ? null
                 : RemappedGameClasses.prepare(HostClassLoader.readClasses(hostJar), names);
+        // 门面第一行：窗口标题与左下角身份都读这一行，绝不回落到 forge/fabric 字样。
+        out.println("brand " + ClientBrand.brand(GAME_VERSION));
         out.println(names == null
                 ? "host-namespace jar-native"
                 : "host-namespace official->intermediary mapped=" + names.classCount());

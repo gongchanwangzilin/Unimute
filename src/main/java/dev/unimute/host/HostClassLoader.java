@@ -23,8 +23,15 @@ import java.util.zip.ZipFile;
  *
  * <p>为什么需要它：注入改的是宿主类（{@code net.minecraft.*}），这些类不能从 JVM 的 classpath 上先被
  * 加载掉——一旦先加载，变换后的字节就永远没机会上场。所以宿主类只由本加载器定义，父加载器是平台加载器
- * （{@code java.*} 仍在平台之上），模组类由各自的 {@link ModClassLoader} 定义，它们的父是本加载器，
- * 于是模组看得见宿主类、反之不然。
+ * （{@code java.*} 仍在平台之上），模组类由各自的 {@link ModClassLoader} 定义，它们的父是本加载器。
+ *
+ * <p><b>可见性是双向的</b>（2026-11-30 修，起因是 Sodium 的真崩溃）：注入会把模组的代码合进宿主类
+ * （{@code @Overwrite} 进 {@code class_8251}），那段字节在运行期由**本加载器**解析它的引用，所以
+ * 「模组看得见宿主类」不够——宿主类里的注入代码引用模组自己的类时，也必须解析得到。做法是
+ * {@link #exposeModClasses(Map)}：本加载器在按名解析时，非独占、非平台、非我们自己的类交给模组加载器，
+ * 拿到的是**模组加载器定义的那个 {@code Class} 实例**（不是复制字节、不是第二份定义）——
+ * 复制字节会让同一个类有两个类型身份，{@code instanceof}/强转会静默失败，比现在的失败难查得多。
+ * 类查找入口只有 {@link #loadClass(String, boolean)} 一个，不存在第二条同样拼名字的路。
  *
  * <p><b>三个解析域，判据写死在这里</b>（真启动实测：{@code class "net.minecraft.client.main.Main$2"'s
  * signer information does not match}——同一 package 里一半的类来自签名 jar、一半来自我们的定义，
@@ -168,6 +175,11 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
     private final Path jarPath;
     /** 宿主 jar 的全部类字节：懒读一次，之后从内存取——绝不让 {@code URLClassLoader} 自己去 jar 里 define。 */
     private Map<String, byte[]> hostJarClasses;
+    /**
+     * 模组类加载器（模组 id → 加载器）。宿主类里的注入代码引用模组类时，由它们在 {@link #loadClass} 里被问到，
+     * 拿回来的是模组加载器定义的那个实例，因此类型身份只有一个。
+     */
+    private final Map<String, ModClassLoader> modLoaders = new java.util.LinkedHashMap<>();
 
     private HostClassLoader(
             Path hostJar,
@@ -424,6 +436,61 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
     }
 
     /**
+     * 把模组类加载器暴露给本加载器：此后本加载器按名解析到模组类时，返回的是**模组加载器定义的那个实例**。
+     *
+     * <p>为什么需要双向：注入把模组代码合进宿主类（Sodium 的 {@code @Overwrite} 进 {@code class_8251}），
+     * 那段字节在运行期由本加载器解析引用；只有「模组看得见宿主类」时，注入体里 `new` 一个模组自己的类
+     * 就是链接期 {@code NoClassDefFoundError}（真机：{@code class_8251.<clinit>} →
+     * {@code ExceptionInInitializerError} → {@code NoClassDefFoundError: .../VertexSorters}）。
+     *
+     * <p>为什么不复制字节：同一个类两份定义会让 {@code instanceof} 与强转静默失败，而失败点离注入点很远。
+     * 这里只转发「谁定义了它」，类型身份因此始终只有一个。
+     *
+     * <p>可以调用多次（分阶段打开加载器的路径），每次都是并入；同一份名单重复并入不会产生第二份状态。
+     */
+    public void exposeModClasses(Map<String, ModClassLoader> loaders) {
+        Objects.requireNonNull(loaders, "loaders");
+        synchronized (modLoaders) {
+            for (Map.Entry<String, ModClassLoader> entry : loaders.entrySet()) {
+                modLoaders.putIfAbsent(entry.getKey(), entry.getValue());
+            }
+        }
+    }
+
+    /** 目前暴露给本加载器的模组 id，按并入顺序：摘要行与诊断行都读这一处。 */
+    public List<String> exposedModIds() {
+        synchronized (modLoaders) {
+            return List.copyOf(modLoaders.keySet());
+        }
+    }
+
+    /**
+     * 按名在模组加载器里找这个类。
+     *
+     * <p>几个模组声明同一个类名是冲突，不是「先到者胜」：先到者胜会让另一个模组的 {@code instanceof}
+     * 静默失效，而日志上什么都看不出来。所以这里带名字与两个模组 id 直接抛。
+     */
+    private Class<?> modClass(String binaryName) {
+        List<ModClassLoader> owners = new java.util.ArrayList<>(2);
+        synchronized (modLoaders) {
+            for (ModClassLoader loader : modLoaders.values()) {
+                if (loader.contains(binaryName)) {
+                    owners.add(loader);
+                }
+            }
+        }
+        if (owners.isEmpty()) {
+            return null;
+        }
+        if (owners.size() > 1) {
+            throw new IllegalStateException("类名冲突：" + binaryName + " 同时出现在模组 "
+                    + owners.stream().map(ModClassLoader::modId).toList()
+                    + " 的制品里；冲突不降级——先到者胜会让另一个模组的 instanceof 静默失效");
+        }
+        return owners.get(0).load(binaryName);
+    }
+
+    /**
      * 三个解析域的分流点（判据见类注释，改这里等于改「谁定义了这个类」）。
      *
      * <ol>
@@ -449,7 +516,35 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         if (startsWith(internal, PLATFORM_PREFIXES)) {
             return getParent().loadClass(name);
         }
+        // 宿主类里的注入代码引用模组自己的类（Sodium 就死在这一步）：交给模组加载器，拿回它定义的那个实例。
+        // 这里不 resolveClass——那个类由它的定义者负责链接，我们只回答「它是什么」。
+        Class<?> fromMod = modClass(name);
+        if (fromMod != null) {
+            return fromMod;
+        }
+        // 入口 jar 里 bundled 的真库（nightconfig、jackson、asm、mixin、tiny-remapper、mapping-io）：
+        // 模组的描述符里带着它们（Forge 的 registerConfig 就带 com.electronwill.nightconfig.*），
+        // 可见集合里没有真库就是链接期 NoClassDefFoundError（真机：ponder 的入口点）。
+        // 给真库，不为这些名字另写「只声明类型」的垫片——同一个名字两份语义是更贵的错。
+        Class<?> bundled = bundledClass(name, internal);
+        if (bundled != null) {
+            return bundled;
+        }
         return super.loadClass(name, resolve);
+    }
+
+    /**
+     * 这个类是不是入口 jar 里 bundled 的真库提供的：是就交给创建本加载器的那个加载器解析（那里有真库）。
+     *
+     * <p>判据是「那边有这份资源」，而不是维护一张 bundled 清单：清单会与 `scripts/runtime-libs.sh`
+     * 的真实打包集合漂移，而资源探测问的就是同一份东西。资源在却装不上是真失败，抛出去；
+     * 资源不在才回答「不归 bundled 管」。
+     */
+    private Class<?> bundledClass(String binaryName, String internal) throws ClassNotFoundException {
+        if (OUR_CLASSES.getResource(internal + ".class") == null) {
+            return null;
+        }
+        return OUR_CLASSES.loadClass(binaryName);
     }
 
     /**
@@ -512,6 +607,10 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         probe(text, "宿主jar", jarBytes(internal).isPresent());
         probe(text, "垫片包", builtinBytes(internal).isPresent());
         probe(text, "独占库字节", libraryClasses.containsKey(internal));
+        String mods = String.join(",", exposedModIds());
+        append(text, "模组类", mods.isEmpty()
+                ? "没有（本加载器还没接模组加载器）"
+                : "查过模组 " + mods + "，都不含这个条目");
         ClassLoader parent = getParent();
         if (parent == null) {
             append(text, "父加载器", "无（platform 之上）");

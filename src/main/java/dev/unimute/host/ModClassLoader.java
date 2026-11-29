@@ -173,8 +173,7 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
                     CLAUSE,
                     modId,
                     what + "：我们提供的垫片类型上缺成员 " + member
-                            + "（这个类型由宿主作答，成员没实现是加载器的债，不是模组写错）");
-        }
+                            + "（这个类型由宿主作答，成员没实现是加载器的债，不是模组写错）");        }
         String absent = absentType(broken);
         if (!absent.isBlank() && !inArtifact(jar, absent) && !visibleTo(parent, absent)) {
             return HostFailure.refuseLoaderGap(
@@ -194,12 +193,16 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
     }
 
     /**
-     * 链接错误里被点名、且属于我们垫片包的成员（{@code owner#member}）；不属于垫片或不点名时返回空串。
+     * 链接错误里被点名、且属于我们垫片包的成员，形态 {@code owner#member(描述符) raw=<JVM 原文>}；
+     * 不属于垫片或不点名时返回空串。
      *
      * <p>上游的报错文本形如
      * {@code 'void net.minecraftforge.fml.ModLoadingContext.registerExtensionPoint(java.lang.Class, java.util.function.Supplier)'}
-     * 或 {@code net.minecraftforge.X.y}，所以先截掉返回类型与参数表，再按最后一个点分成 owner 与成员。
-     * 只认垫片包前缀：模块自己类上的 {@code NoSuchMethodError} 仍然归模组缺陷。
+     * 或 {@code net.minecraftforge.X.y}（字段）。所以先截掉返回类型，再把参数表从源码形态折成 JVM 描述符——
+     * **只报「缺成员」而不写描述符，读的人还得去猜是哪个重载**（真机上 flywheel 那条就是这么被猜的）。
+     * 参数表折不出来时，把 JVM 原文整段贴出来，不编一个像样的形状。
+     *
+     * <p>只认垫片包前缀：模组自己类上的 {@code NoSuchMethodError} 仍然归模组缺陷。
      */
     private static String absentShimMember(LinkageError broken) {
         boolean memberShaped = broken instanceof NoSuchMethodError
@@ -208,29 +211,81 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
         if (!memberShaped) {
             return "";
         }
-        String text = java.util.Optional.ofNullable(broken.getMessage()).orElse("").trim();
-        if (text.isEmpty()) {
+        String raw = java.util.Optional.ofNullable(broken.getMessage()).orElse("").trim();
+        if (raw.isEmpty()) {
             return "";
         }
-        int arguments = text.indexOf('(');
-        if (arguments >= 0) {
-            text = text.substring(0, arguments);
-            int space = text.lastIndexOf(' ');
-            if (space >= 0) {
-                text = text.substring(space + 1);
+        String descriptor = "";
+        String head = raw;
+        int open = raw.indexOf('(');
+        if (open >= 0) {
+            int close = raw.lastIndexOf(')');
+            if (close > open) {
+                descriptor = "(" + descriptorOf(raw.substring(open + 1, close)) + ")";
+                head = raw.substring(0, open);
+            } else {
+                // 括号不成对：不猜参数，保留原文让读者自己看
+                descriptor = "";
+                head = raw.substring(0, open);
             }
         }
-        int dot = text.lastIndexOf('.');
+        int space = head.lastIndexOf(' ');
+        if (space >= 0) {
+            head = head.substring(space + 1);
+        }
+        int dot = head.lastIndexOf('.');
         if (dot <= 0) {
             return "";
         }
-        String owner = text.substring(0, dot);
+        String owner = head.substring(0, dot);
         for (String prefix : SHIM_PACKAGES) {
             if (owner.startsWith(prefix)) {
-                return owner + "#" + text.substring(dot + 1);
+                return owner + "#" + head.substring(dot + 1) + descriptor + " raw=" + raw;
             }
         }
         return "";
+    }
+
+    /**
+     * 把 JVM 报错里源码形态的参数表折成 JVM 描述符：{@code java.lang.Class, int} → {@code Ljava/lang/Class;I}。
+     *
+     * <p>折不出来（出现我们不认的形态）时返回 {@code <?>} 并把原文留在调用方的 {@code raw=} 里——
+     * 写一个猜出来的描述符比不写更糟：它会让人去找一个根本不存在的重载。
+     */
+    private static String descriptorOf(String parameters) {
+        String trimmed = parameters.trim();
+        if (trimmed.isEmpty()) {
+            return "";
+        }
+        StringBuilder descriptor = new StringBuilder();
+        for (String parameter : trimmed.split(",")) {
+            String type = parameter.trim();
+            if (type.startsWith("?")) {
+                return "<?>";
+            }
+            int arrays = 0;
+            while (type.endsWith("[]")) {
+                type = type.substring(0, type.length() - 2).trim();
+                arrays++;
+            }
+            String base = switch (type) {
+                case "void" -> "V";
+                case "int" -> "I";
+                case "long" -> "J";
+                case "boolean" -> "Z";
+                case "byte" -> "B";
+                case "char" -> "C";
+                case "short" -> "S";
+                case "float" -> "F";
+                case "double" -> "D";
+                default -> type.contains(".") ? "L" + type.replace('.', '/') + ";" : "";
+            };
+            if (base.isEmpty()) {
+                return "<?>";
+            }
+            descriptor.append("[".repeat(arrays)).append(base);
+        }
+        return descriptor.toString();
     }
 
     /** 由我们作答的上游包前缀：这些类型里的成员缺失是我们的债。 */

@@ -400,6 +400,14 @@ public final class HostRunner implements AutoCloseable {
             reportModClass(mod, jar, classes, loader);
             opened.put(mod.mod().id(), loader);
         }
+        // 双向可见：宿主类里的注入代码引用模组类时必须解析得到（Sodium 的真崩溃）。
+        // 只在这里接一次，因为宿主加载器只有一个入口（loadClass），没有第二条拼名字的路。
+        if (parent instanceof HostClassLoader host) {
+            host.exposeModClasses(opened);
+        } else {
+            System.out.println("modclass-visibility host-loader=" + (parent == null ? "无" : parent.getName())
+                    + " exposed=0：父加载器不是 HostClassLoader，宿主类里的注入代码解析不到模组类");
+        }
         return opened;
     }
 

@@ -263,12 +263,12 @@ public final class InjectionEngine {
                             hosts.get(found.declaredBy())));
                 } else if (lookup instanceof HostMembers.Lookup.Ambiguous ambiguous) {
                     ledger.add(new LedgerEntry(planned.mixinClass(), plan.annotation(), plan.kind().name(),
-                            plan.targetClass(), plan.targetSelector(), plan.at().describe(), plan.slice().describe(),
+                            plan.targetClass(), plan.targetSelector(), plan.at().describe(), sliceOf(plan),
                             Status.REFUSED, "TARGET_MEMBER_AMBIGUOUS", "",
                             "成员 " + plan.targetSelector() + " 在不同父类型里有多份声明：" + ambiguous.declaredBy()));
                 } else {
                     ledger.add(new LedgerEntry(planned.mixinClass(), plan.annotation(), plan.kind().name(),
-                            plan.targetClass(), plan.targetSelector(), plan.at().describe(), plan.slice().describe(),
+                            plan.targetClass(), plan.targetSelector(), plan.at().describe(), sliceOf(plan),
                             Status.REFUSED, "TARGET_MEMBER_UNRESOLVED", "",
                             ((HostMembers.Lookup.Missing) lookup).detail()));
                 }
@@ -372,7 +372,7 @@ public final class InjectionEngine {
         return new ArgPlan(plan.kind(), declaringInternal.replace('/', '.'), plan.targetMethod(),
                 plan.targetDescriptor(), plan.at(), plan.slice(), plan.argumentIndex(), plan.variableIndex(),
                 plan.variableOrdinal(), plan.variableNames(), plan.argsOnly(), plan.handler(), plan.mixinClass(),
-                plan.annotation());
+                plan.annotation(), plan.sliceWritten());
     }
 
     /** 同一份计划换到声明者身上：目标类改成声明者，成员与注入点原样保留。 */
@@ -505,8 +505,9 @@ public final class InjectionEngine {
                     .findFirst()
                     .orElse(null);
             if (match == null) {
-                out.add(refused(plan, "TRANSFORM_REFUSAL_UNATTRIBUTED",
-                        "改写期给出了拒绝，但没点名这条计划（member+handler 配对不上），按未落地记账"));
+                TransformRejection first = rejected.rejections().get(0);
+                out.add(refused(plan, first.code().name(),
+                        "改写期拒绝了这条计划（明细未带 member+handler）：" + first.reason()));
             } else {
                 out.add(new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
                         plan.kind().name(), plan.targetClass(), plan.targetSelector(),
@@ -521,7 +522,7 @@ public final class InjectionEngine {
     private LedgerEntry resolveArgPlan(PlannedArg planned, byte[] host) {
         ArgPlan plan = planned.plan();
         String at = plan.at().describe();
-        String slice = plan.slice().describe();
+        String slice = sliceOf(plan);
         if (host == null) {
             return new LedgerEntry(planned.mixinClass(), plan.annotation(), plan.kind().name(), plan.targetClass(),
                     plan.targetSelector(), at, slice, Status.REFUSED, "TARGET_CLASS_ABSENT", "",
@@ -574,6 +575,16 @@ public final class InjectionEngine {
     /**
      * 拒绝码归属的契约条款：目标/成员找不到的证据归 CLS-005，其余能力与形态缺口归 CLS-004（不确定时默认拒绝）。
      */
+    /**
+     * 台账里的 slice 一栏：只在注解真的写了 slice 时才写描述。
+     *
+     * <p>"没写 slice"与"写了但读不懂"必须分开：前者是全方法，后者是拒绝。把前者的默认区间
+     * （HEAD..TAIL）印成 slice，读者会以为模组限定了范围而我们求值成功——那是最容易误伤的那种谎。
+     */
+    static String sliceOf(ArgPlan plan) {
+        return plan.sliceWritten() ? plan.slice().describe() : "";
+    }
+
     static String clauseTag(String code) {
         boolean targetMissing = code.contains("TARGET_") || code.contains("SHADOW_MEMBER_ABSENT");
         return targetMissing ? "[CLS-005]" : "[CLS-004]";

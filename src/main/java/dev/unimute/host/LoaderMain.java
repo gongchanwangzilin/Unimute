@@ -315,6 +315,28 @@ public final class LoaderMain {
         }
         LoaderPipeline pipeline = new LoaderPipeline();
         LoaderPipeline.Verdict verdict = pipeline.load(modJars, index);
+        // 逐件判决先行：组模式下每件制品都要有一行，被拒的那件只记它自己。
+        // 此前聚合处遇到第一件拒绝就整批结束，45 件语料那次只有 1 件有判决行、44 件连转换都没做——
+        // 没有逐件判决就没有通过率。
+        for (LoaderPipeline.ArtifactOutcome outcome : pipeline.artifactOutcomes()) {
+            if (outcome.refused()) {
+                for (LoadRefusal refusal : outcome.refusals()) {
+                    out.println("REFUSED " + outcome.artifact() + " code=" + refusal.code()
+                            + " detail=" + refusal.detail());
+                }
+            } else {
+                out.println("PASS " + outcome.artifact() + " mods=" + String.join(",", outcome.modIds()));
+            }
+        }
+        for (String debt : pipeline.unmappedDebts()) {
+            out.println("DEBT " + debt);
+        }
+        if (strict && !pipeline.unmappedDebts().isEmpty()) {
+            // 严格模式是我们自己验收时「有债就停」的开关，不是默认行为：默认带着缺口继续加载、逐条打印，
+            // 玩家自己决定要不要冒险，但知情权不能省。
+            out.println("REFUSED strict: " + pipeline.unmappedDebts().size() + " 条能力缺口（--strict）");
+            return EXIT_REFUSED;
+        }
         int dumpResult = dumpUnmapped(verdict, dumpUnmapped, out, err);
         if (dumpResult != EXIT_PLANNED) {
             return dumpResult;
@@ -364,6 +386,12 @@ public final class LoaderMain {
             }
             case LoaderPipeline.Verdict.Refused refused -> {
                 printRefused(refused, out);
+                yield EXIT_REFUSED;
+            }
+            case LoaderPipeline.Verdict.PartiallyRefused partial -> {
+                // 首行判决仍只有两个值：有任意制品被拒 → REFUSED。逐件明细行已经在本方法前面逐条打过，
+                // 真相在那里；组级的「部分放行」不进通过率，通过率永远按制品算。
+                printRefused(partial.refusals(), partial.modIds(), out);
                 yield EXIT_REFUSED;
             }
         };
@@ -781,6 +809,11 @@ public final class LoaderMain {
         }
         // 摘要行与它的缺口逐条相邻打印：四项同一次取出，unmatched 与「按缺口记录处理的规则」紧跟其后。
         out.println(report.registry().line());
+        // 声明分量没接线时把这句话说在摘要旁边：registered 那一栏此刻是 UNKNOWN，不是 0——
+        // 不然读的人会把「我们没量」读成「模组没注册」。
+        if (!report.registry().declarationsWired()) {
+            out.println("registry-readback not-wired: 本次未启用注册读回，registered 未量");
+        }
         for (String landed : report.registry().ledger()) {
             out.println(landed);
         }
@@ -1162,6 +1195,25 @@ public final class LoaderMain {
                     + " declaredBy=" + skipped.declaredBy() + " origin=" + skipped.origin().path() + " "
                     + skipped.origin().pointer());
         }
+    }
+
+    /**
+     * 部分放行的拒绝段落：首行仍然是 {@code REFUSED}（有制品被拒就是这个值），下面逐条拒绝记录 + tally，
+     * 并明说还有哪些模组进了装材集——审查员读明细行，玩家读这一行能看出「谁被拒、谁还在」。
+     */
+    private static void printRefused(List<LoadRefusal> refusals, List<String> survivingModIds, PrintStream out) {
+        out.println("REFUSED");
+        for (LoadRefusal refusal : refusals) {
+            out.println("refusal " + refusal);
+        }
+        RefusalTally tally = RefusalTally.of(refusals);
+        Map<RefusalTally.Bucket, Integer> byBucket = tally.byBucket();
+        out.println("tally CAPABILITY_GAP=" + byBucket.get(RefusalTally.Bucket.CAPABILITY_GAP)
+                + " LOADER_DEFECT=" + byBucket.get(RefusalTally.Bucket.LOADER_DEFECT)
+                + " MOD_DEFECT=" + byBucket.get(RefusalTally.Bucket.MOD_DEFECT)
+                + " MOD_CONFLICT=" + byBucket.get(RefusalTally.Bucket.MOD_CONFLICT)
+                + " total=" + tally.total());
+        out.println("surviving mods=" + String.join(",", survivingModIds));
     }
 
     private static void printRefused(LoaderPipeline.Verdict.Refused refused, PrintStream out) {

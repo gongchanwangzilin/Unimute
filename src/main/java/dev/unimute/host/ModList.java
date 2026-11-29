@@ -37,12 +37,45 @@ public final class ModList {
         REFUSED
     }
 
-    /** 运行台账：入口点个数来自 UMIR，其余来自加载报告，注入三态是整次运行的计数。 */
+    /**
+     * 运行台账：入口点个数来自 UMIR，其余来自加载报告，注入三态是整次运行的计数。
+     *
+     * @param countsMeasured 那三个计数是否量过。{@code false} 时它们是「没量过」，界面印 {@code UNKNOWN}
+     *                       而不是 0——装配点没接线时，0 的来处是「没有输入」，不是「没有落地」
+     */
     public record RuntimeLedger(
-            int entrypoints, int registrations, int subscriptions, int clientHooks, InjectionTally injection) {
+            int entrypoints,
+            int registrations,
+            int subscriptions,
+            int clientHooks,
+            InjectionTally injection,
+            boolean countsMeasured) {
 
         public RuntimeLedger {
             Objects.requireNonNull(injection, "ledger.injection");
+        }
+
+        /** 三个计数确实量过时的调用点。 */
+        public RuntimeLedger(
+                int entrypoints, int registrations, int subscriptions, int clientHooks, InjectionTally injection) {
+            this(entrypoints, registrations, subscriptions, clientHooks, injection, true);
+        }
+
+        /** 一个有量过的数，或者 {@code UNKNOWN}：两者在日志里必须长得不一样。 */
+        private static String count(int value, boolean measured) {
+            return measured ? Integer.toString(value) : "UNKNOWN";
+        }
+
+        public String registrationsText() {
+            return count(registrations, countsMeasured);
+        }
+
+        public String subscriptionsText() {
+            return count(subscriptions, countsMeasured);
+        }
+
+        public String clientHooksText() {
+            return count(clientHooks, countsMeasured);
         }
     }
 
@@ -129,8 +162,8 @@ public final class ModList {
         /** 详情页的运行台账一行：{@code ledger entrypoints=E registrations=R subscriptions=S clientHooks=C injection ...}。 */
         public String ledgerLine() {
             return "ledger " + id + " entrypoints=" + ledger.entrypoints() + " registrations="
-                    + ledger.registrations() + " subscriptions=" + ledger.subscriptions() + " clientHooks="
-                    + ledger.clientHooks() + " injection " + ledger.injection().label();
+                    + ledger.registrationsText() + " subscriptions=" + ledger.subscriptionsText() + " clientHooks="
+                    + ledger.clientHooksText() + " injection " + ledger.injection().label();
         }
     }
 
@@ -170,7 +203,7 @@ public final class ModList {
                 null,
                 List.of(),
                 new RuntimeLedger(0, report.registered().size(), report.subscribed().size(),
-                        report.clientHooks().size(), injection)));
+                        report.clientHooks().size(), injection, report.allCountsMeasured())));
 
         Map<String, List<HostRunner.Gap>> gapsByMod = new LinkedHashMap<>();
         for (HostRunner.Gap gap : report.gaps()) {
@@ -204,7 +237,8 @@ public final class ModList {
                             report.registrationsOf(id),
                             report.subscriptionsOf(id),
                             report.clientHooksOf(id),
-                            injection)));
+                            injection,
+                            report.countsMeasured(id))));
         }
         return List.copyOf(entries);
     }

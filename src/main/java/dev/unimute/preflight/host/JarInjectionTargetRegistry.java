@@ -249,7 +249,9 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
 
     /** 带命名空间限定的解析；不带限定时等价于 {@link #resolve(String, String)}。 */
     public Resolution resolveIn(String targetClass, String member, Namespace namespace) {
-        String className = requireText(targetClass, "targetClass").replace('/', '.');
+        // 目标类名先换到索引的命名空间：换一次名之后，继承链、成员文本、全部既有判据都在同一套名字里工作。
+        // 不换的后果是「索引里没有这个类」去冒充「这个类不存在」——假缺口的第二种形态。
+        String className = intoIndexNamespace(requireText(targetClass, "targetClass").replace('/', '.'));
         String memberText = requireText(member, "member");
         Objects.requireNonNull(namespace, "成员命名空间不得为空");
 
@@ -337,59 +339,32 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             return resolveStaticInitializer(className);
         }
 
-        Optional<HostClassIndex.ClassFacts> declared = index.facts(className);
-        if (declared.isEmpty()) {
+        if (factsOf(className).isEmpty()) {
             return unresolved(refuseClassUnresolved(className, memberText));
         }
-        HostClassIndex.ClassFacts facts = declared.get();
-        if (facts.methods().contains(memberText)) {
-            return new Resolution.Resolved(className, memberText, className);
-        }
-
-        Set<String> candidates = sameNameCandidates(facts.methods(), methodName);
-        if (!candidates.isEmpty()) {
-            return unresolved(refuseSignatureMismatch(className, memberText, candidates));
-        }
-
-        // 继承链**含接口且传递**：类 → 全部直接接口 → 父类的全部接口 …… → java.lang.Object。
-        // 只走直接父类会把接口 default 方法判成「成员确实不存在」，而那句措辞只有在整条链都探过时才成立。
-        Set<String> explored = new TreeSet<>();
-        Set<String> unindexed = new TreeSet<>();
-        java.util.Deque<String> pending = new java.util.ArrayDeque<>();
-        pending.add(className);
-        while (!pending.isEmpty()) {
-            String current = pending.poll();
-            if (visited(explored, current)) {
-                continue;
+        // 整条链（含接口、传递）先找**逐字符相同**的成员。同名不同描述符只是线索，
+        // 不能先于继承链就当作「真实签名的否定证据」：那个签名可能就声明在父类上。
+        // 描述符里的类型名可能仍在另一套命名空间里（真实制品大量如此：类名已经翻过、描述符没翻）。
+        // 只按原文比对会把它判成「描述符不一致」，而那句话在这里是与事实相反的结论。
+        Set<String> wanted = memberTextVariants(memberText);
+        ChainWalk walk = walkChain(
+                className,
+                wanted::contains,
+                text -> text.startsWith(methodName + "("));
+        for (String variant : wanted) {
+            if (walk.declarers().containsKey(variant)) {
+                return new Resolution.Resolved(className, variant, walk.declarers().get(variant));
             }
-            Optional<HostClassIndex.ClassFacts> currentFacts = index.facts(current);
-            if (currentFacts.isEmpty()) {
-                unindexed.add(current);
-                continue;
-            }
-            if (!current.equals(className) && currentFacts.get().methods().contains(memberText)) {
-                return new Resolution.Resolved(className, memberText, current);
-            }
-            index.superTypes(current).ifPresent(pending::addAll);
         }
-        if (!unindexed.isEmpty()) {
-            return unresolved(refuseHierarchyIncomplete(className, memberText, explored, unindexed));
+        if (!walk.broken().isEmpty()) {
+            return unresolved(refuseHierarchyIncomplete(className, memberText, walk));
         }
-        return unresolved(refuseMemberUnresolved(className, memberText, explored, facts.methods()));
+        if (!walk.sameName().isEmpty()) {
+            return unresolved(refuseSignatureMismatch(className, memberText, walk.sameName()));
+        }
+        return unresolved(refuseMemberUnresolved(className, memberText, walk.explored(), factsAt(className)));
     }
 
-    /**
-     * 只有成员名的目标（Mixin 允许这么写）：沿**含接口的传递继承链**找同名成员。
-     *
-     * <p>三态，没有第四态：
-     * <ol>
-     *   <li>全链去重后<b>唯一</b>一个同名成员 → 解析成功，把它真实的 {@code name+descriptor} 带出去；</li>
-     *   <li>同名多载 → 拒绝并要求补描述符，<b>候选全列</b>，绝不取第一个；</li>
-     *   <li>一个都没有 → 链上有未索引类型就报 {@code INHERITED_UNSUPPORTED}，全探过才报 {@code MEMBER_UNRESOLVED}。</li>
-     * </ol>
-     *
-     * <p>去重按成员文本做：同一个 {@code tick()V} 同时由接口与实现类声明，它是<b>一个</b>成员，不是一个歧义。
-     */
     /**
      * 通配选择器（{@code setupAnim*}）的全部落点，按成员文本排序。
      *
@@ -401,42 +376,23 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         return expandPrefix(targetClass, pattern).matches();
     }
 
-    /** 通配展开连同「探过哪些类型」一起带出——零命中时要靠它说清我们探了哪儿。 */
+    /** 通配展开连同继承链遍历的事实一起带出——零命中时要靠它说清我们探了哪儿、断在谁身上。 */
     private PrefixExpansion expandPrefix(String targetClass, String pattern) {
-        String className = requireText(targetClass, "targetClass").replace('/', '.');
+        String className = intoIndexNamespace(requireText(targetClass, "targetClass").replace('/', '.'));
         String prefix = wildcardPrefix(requireText(pattern, "pattern"));
-        Set<String> explored = new TreeSet<>();
-        Set<String> unindexed = new TreeSet<>();
-        Map<String, String> declarers = new TreeMap<>();
-        java.util.Deque<String> pending = new java.util.ArrayDeque<>();
-        pending.add(className);
-        while (!pending.isEmpty()) {
-            String current = pending.poll();
-            if (visited(explored, current)) {
-                continue;
-            }
-            Optional<HostClassIndex.ClassFacts> facts = index.facts(current);
-            if (facts.isPresent()) {
-                for (String member : facts.get().methods()) {
-                    if (member.startsWith(prefix + "(")) {
-                        declarers.putIfAbsent(member, current);
-                    }
-                }
-                index.superTypes(current).ifPresent(pending::addAll);
-            } else {
-                unindexed.add(current);
-            }
-        }
+        ChainWalk walk = walkChain(
+                className,
+                member -> member.startsWith(prefix + "("),
+                member -> false);
         List<Resolution.Resolved> matches = new java.util.ArrayList<>();
-        for (Map.Entry<String, String> entry : declarers.entrySet()) {
+        for (Map.Entry<String, String> entry : walk.declarers().entrySet()) {
             matches.add(new Resolution.Resolved(className, entry.getKey(), entry.getValue()));
         }
-        return new PrefixExpansion(List.copyOf(matches), Set.copyOf(explored), Set.copyOf(unindexed));
+        return new PrefixExpansion(List.copyOf(matches), walk);
     }
 
-    /** 通配展开的结果：命中集合 + 探过的类型 + 其中没有索引的类型。 */
-    private record PrefixExpansion(
-            List<Resolution.Resolved> matches, Set<String> probed, Set<String> unindexed) {}
+    /** 通配展开的结果：命中集合 + 那一趟继承链遍历的全部事实。 */
+    private record PrefixExpansion(List<Resolution.Resolved> matches, ChainWalk walk) {}
 
     /**
      * 单值入口遇到通配时的去向：恰好一个就当成单值解析，其余两档各自明说。
@@ -452,8 +408,11 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             return matches.get(0);
         }
         if (matches.isEmpty()) {
-            return unresolved(
-                    refuseMemberUnresolved(className, memberText, expansion.probed(), factsAt(className)));
+            if (!expansion.walk().broken().isEmpty()) {
+                return unresolved(refuseHierarchyIncomplete(className, memberText, expansion.walk()));
+            }
+            return unresolved(refuseMemberUnresolved(
+                    className, memberText, expansion.walk().explored(), factsAt(className)));
         }
         Set<String> names = new TreeSet<>();
         for (Resolution.Resolved match : matches) {
@@ -476,50 +435,44 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         return pattern.substring(0, star).trim();
     }
 
+    /**
+     * 只有成员名的目标（Mixin 允许这么写）：沿**含接口的传递继承链**找同名成员。
+     *
+     * <p>三态，没有第四态：
+     * <ol>
+     *   <li>全链去重后<b>唯一</b>一个同名成员 → 解析成功，把它真实的 {@code name+descriptor} 带出去；</li>
+     *   <li>同名多载 → 拒绝并要求补描述符，<b>候选全列</b>，绝不取第一个；</li>
+     *   <li>一个都没有 → 链上有未索引类型就报 {@code INHERITED_UNSUPPORTED}，全探过才报 {@code MEMBER_UNRESOLVED}。</li>
+     * </ol>
+     *
+     * <p>去重按成员文本做：同一个 {@code tick()V} 同时由接口与实现类声明，它是<b>一个</b>成员，不是一个歧义。
+     */
     private Resolution resolveBareName(String className, String memberText, Namespace namespace) {
         if (CONSTRUCTOR.equals(memberText) || STATIC_INITIALIZER.equals(memberText)) {
             return unresolved(refuseOutOfScopeMember(className, memberText, memberText));
         }
-        Set<String> explored = new TreeSet<>();
-        Set<String> unindexed = new TreeSet<>();
-        Map<String, Set<String>> declarers = new TreeMap<>();
-        java.util.Deque<String> pending = new java.util.ArrayDeque<>();
-        pending.add(className);
-        while (!pending.isEmpty()) {
-            String current = pending.poll();
-            if (visited(explored, current)) {
-                continue;
-            }
-            Optional<HostClassIndex.ClassFacts> facts = index.facts(current);
-            if (facts.isEmpty()) {
-                unindexed.add(current);
-                continue;
-            }
-            for (String member : namedMembers(facts.get(), memberText, namespace)) {
-                declarers.computeIfAbsent(member, ignored -> new TreeSet<>()).add(current);
-            }
-            index.superTypes(current).ifPresent(pending::addAll);
+        if (factsOf(className).isEmpty()) {
+            // 目标类自己不在索引里，是「我们没这个类」，不是「继承链探不到」。
+            // 两种混在一起会让读日志的人先去查继承推断，方向从一开始就错了。
+            return unresolved(refuseClassUnresolved(className, memberText));
         }
-        if (declarers.size() == 1) {
-            String member = declarers.keySet().iterator().next();
-            String declaring = declarers.get(member).contains(className)
-                    ? className
-                    : declarers.get(member).iterator().next();
-            return new Resolution.Resolved(className, member, declaring);
+        ChainWalk walk = walkChain(
+                className,
+                member -> isNamed(member, memberText, namespace),
+                member -> false);
+        if (walk.declarers().size() == 1) {
+            Map.Entry<String, String> only = walk.declarers().entrySet().iterator().next();
+            return new Resolution.Resolved(className, only.getKey(), only.getValue());
         }
-        if (declarers.size() > 1) {
+        if (walk.declarers().size() > 1) {
             Set<String> candidates = new TreeSet<>();
-            for (Map.Entry<String, Set<String>> entry : declarers.entrySet()) {
-                for (String declaring : entry.getValue()) {
-                    candidates.add(entry.getKey() + " @" + declaring);
-                }
-            }
+            walk.declarers().forEach((member, declaring) -> candidates.add(member + " @" + declaring));
             return unresolved(refuseBareNameAmbiguous(className, memberText, candidates));
         }
-        if (!unindexed.isEmpty()) {
-            return unresolved(refuseHierarchyIncomplete(className, memberText, explored, unindexed));
+        if (!walk.broken().isEmpty()) {
+            return unresolved(refuseHierarchyIncomplete(className, memberText, walk));
         }
-        return unresolved(refuseMemberUnresolved(className, memberText, explored, factsAt(className)));
+        return unresolved(refuseMemberUnresolved(className, memberText, walk.explored(), factsAt(className)));
     }
 
     private static final java.util.regex.Pattern BARE_NAME =
@@ -547,37 +500,8 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         return BARE_NAME.matcher(candidate).matches() ? Optional.of(candidate) : Optional.empty();
     }
 
-    /**
-     * 继承链去重，同时充当环检测：同一个类型第二次出现就不再展开。
-     *
-     * <p>这是**去重与环检测**，不是静默丢弃：链上每个类型都会被访问一次，缺成员时的结论
-     * （{@code INHERITED_UNSUPPORTED} / {@code MEMBER_UNRESOLVED}）正是基于这份「已探过的类型集合」
-     * 给出的，跳过第二次出现不减少任何信息。
-     */
-    private static boolean visited(Set<String> explored, String current) {
-        return !explored.add(current);
-    }
-
-    /** 继承链上一个类型里名字相同的全部成员（方法按 {@code name(} 前缀，字段按 {@code name:} 前缀）。 */
-    private static Set<String> namedMembers(
-            HostClassIndex.ClassFacts facts, String memberName, Namespace namespace) {
-        Set<String> members = new TreeSet<>();
-        if (namespace != Namespace.FIELD) {
-            members.addAll(sameNameCandidates(facts.methods(), memberName));
-        }
-        String fieldPrefix = memberName + ":";
-        if (namespace != Namespace.METHOD) {
-            for (String field : facts.fields()) {
-                if (field.startsWith(fieldPrefix)) {
-                    members.add(field);
-                }
-            }
-        }
-        return members;
-    }
-
     private Set<String> factsAt(String className) {
-        return index.facts(className).map(HostClassIndex.ClassFacts::methods).orElseGet(TreeSet::new);
+        return factsOf(className).map(HostClassIndex.ClassFacts::methods).orElseGet(TreeSet::new);
     }
 
     /** 裸名多候选：候选全列，要求补描述符。 */
@@ -629,8 +553,9 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 CLAUSE,
                 CapabilityGapCodes.Code.MIXIN_TARGET_CLASS_UNRESOLVED.code(),
                 className + "#" + member,
-                "宿主字节码索引中不存在类 " + className + "（索引共 " + index.classCount() + " 个类），"
+                "宿主字节码索引里没有类 " + className + "（索引共 " + index.classCount() + " 个类），"
                         + "注入目标 " + member + " 无法解析"
+                        + classAbsenceReason(className)
                         + namespaceMismatchHint(className));
     }
 
@@ -656,6 +581,219 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     }
 
     /**
+     * 「这个类不在索引里」有几种完全不同的原因，读日志的人必须能当场分清：
+     * <ol>
+     *   <li>映射表认得它、索引里也真有它的另一种写法 → 缺的是把索引建到那套命名（接线问题）；</li>
+     *   <li>映射表给不出这个 Minecraft 名的对照 → 不是本版本宿主的类名；</li>
+     *   <li>映射表里根本没有 → 宿主之外的类（模组自己的类，或本层没纳入索引的库）。</li>
+     * </ol>
+     *
+     * <p>把这三条压成一句「类不存在」，读的人第一件事就是去查一个不存在的类——那正是假缺口最贵的代价。
+     */
+    private String classAbsenceReason(String className) {
+        Optional<String> otherSpelling = otherNamespaceSpelling(className);
+        if (otherSpelling.isPresent()) {
+            return "；映射表认得这个类，它在索引的命名空间里写作 " + otherSpelling.get()
+                    + "——这属于接线问题（索引没建到选择器那套命名），不是类不存在";
+        }
+        if (projection.isPresent() && isMinecraftName(className)) {
+            return "；这是 Minecraft 命名空间里的名字，但映射表给不出它的对照：不是本版本宿主的类名";
+        }
+        return "；映射表里也没有这个类型，判定为宿主之外的类（模组自己的类，或本层没纳入索引的库）";
+    }
+
+    private static boolean isMinecraftName(String className) {
+        return className.startsWith("net.minecraft.") || className.startsWith("com.mojang.");
+    }
+
+    /** 同一个类在另一套命名空间里的写法，且那个写法在索引里确实存在。 */
+    private Optional<String> otherNamespaceSpelling(String className) {
+        return projection.flatMap(names -> {
+            for (String target : List.of(names.mojmapNamespace(), names.intermediaryNamespace())) {
+                String candidate = names.projectClassTo(target, className).replace('/', '.');
+                if (!candidate.equals(className) && index.facts(candidate).isPresent()) {
+                    return Optional.of(candidate);
+                }
+            }
+            return Optional.empty();
+        });
+    }
+
+    /**
+     * 把目标类名换到索引的命名空间里再查。
+     *
+     * <p>换名只改拼写不改事实：换一次之后，类查找、继承链、成员文本比对全在同一套名字里工作。
+     * 不换就得每处翻一次，而漏翻的那一处会输出「索引里没有这个类」——一句与事实相反的结论。
+     */
+    private String intoIndexNamespace(String className) {
+        if (index.facts(className).isPresent()) {
+            return className;
+        }
+        return otherNamespaceSpelling(className).orElse(className);
+    }
+
+    /**
+     * 一趟继承链遍历的全部事实：探过哪些类型（含层级）、命中的成员与声明者、同名但描述符不同的候选、断点。
+     *
+     * @param levels          类型 → 距离目标类的层数（目标类自己是 0）
+     * @param declarers       命中的成员文本 → 声明它的类型
+     * @param sameName        同名但描述符不同的成员文本
+     * @param broken          没索引到的类型 → 它在第几层
+     * @param brokenReasons   没索引到的类型 → 为什么断在这里
+     */
+    private record ChainWalk(
+            Map<String, Integer> levels,
+            Map<String, String> declarers,
+            Set<String> sameName,
+            Map<String, Integer> broken,
+            Map<String, String> brokenReasons) {
+
+        Set<String> explored() {
+            return levels.keySet();
+        }
+
+        int deepest() {
+            return levels.values().stream().mapToInt(Integer::intValue).max().orElse(0);
+        }
+    }
+
+    /**
+     * 沿**含接口、传递**的继承链遍历：类 → 全部直接接口 → 父类的全部接口 …… → {@code java.lang.Object}。
+     *
+     * <p>三个必须写死的判据：
+     * <ol>
+     *   <li><b>整条链，不是一层</b>：只走直接父类会把接口 default 方法与祖父类成员判成「确实不存在」，
+     *       而那句措辞只有在整条链都探过时才成立。</li>
+     *   <li><b>链上的类型先换名再判</b>：链上某个类型写成另一套命名空间时，它在索引里是有的，
+     *       只是键不叫那个名字；不换名就会把它算成断点，于是「假缺口」从类级搬到继承级。</li>
+     *   <li><b>断点带层级与原因</b>：一条「继承不支持」要能回答断在第几层、断在谁身上、为什么断，
+     *       否则读日志的人只能重跑一遍才知道该去查索引、查映射表，还是查那个模组自己。</li>
+     * </ol>
+     *
+     * <p>每个类型只访问一次（去重同时充当环检测）：重复出现不减少任何信息，缺成员时的结论
+     * 正是基于这份「已探过的类型集合」给出的。
+     *
+     * @param hit      成员文本是否就是我们要找的落点
+     * @param sameName 成员文本是否只是「同名候选」（用于区分「描述符不匹配」与「根本没有」）
+     */
+    private ChainWalk walkChain(
+            String className,
+            java.util.function.Predicate<String> hit,
+            java.util.function.Predicate<String> sameName) {
+        Map<String, Integer> levels = new TreeMap<>();
+        Map<String, String> declarers = new TreeMap<>();
+        Set<String> sameNameHits = new TreeSet<>();
+        Map<String, Integer> broken = new TreeMap<>();
+        Map<String, String> brokenReasons = new TreeMap<>();
+        java.util.Deque<String> pending = new java.util.ArrayDeque<>();
+        String root = intoIndexNamespace(className);
+        levels.put(root, 0);
+        pending.add(root);
+        while (!pending.isEmpty()) {
+            String current = pending.pollFirst();
+            int level = levels.get(current);
+            Optional<HostClassIndex.ClassFacts> facts = factsOf(current);
+            if (facts.isEmpty()) {
+                broken.put(current, level);
+                brokenReasons.put(current, breakReason(current));
+                continue;
+            }
+            for (String member : facts.get().methods()) {
+                if (hit.test(member)) {
+                    declarers.putIfAbsent(member, current);
+                } else if (sameName.test(member)) {
+                    sameNameHits.add(member);
+                }
+            }
+            for (String superType : superTypesOf(current)) {
+                String next = intoIndexNamespace(superType);
+                levels.putIfAbsent(next, level + 1);
+                pending.addLast(next);
+            }
+        }
+        return new ChainWalk(levels, declarers, sameNameHits, broken, brokenReasons);
+    }
+
+    /**
+     * 一个类型的事实：宿主索引优先，索引里没有的平台类（JDK）从运行我们自己的那个 JVM 读。
+     *
+     * <p>为什么平台类也要有事实：继承链从每个 MC 类都会走到它们，链断在平台类上会把
+     * 「这个成员确实不存在」误报成「继承推断不支持」——一句指向错误方向的结论。
+     * 平台类不属于宿主 jar 的清单，所以不进索引；但它的形状是运行期事实，可以现取。
+     */
+    private Optional<HostClassIndex.ClassFacts> factsOf(String type) {
+        Optional<HostClassIndex.ClassFacts> indexed = index.facts(type);
+        if (indexed.isPresent()) {
+            return indexed;
+        }
+        return PlatformFacts.type(type).map(PlatformFacts.Type::facts);
+    }
+
+    /** 一个类型的全部直接父类型（父类 + 接口）：宿主索引优先，平台类同样现取。 */
+    private Set<String> superTypesOf(String type) {
+        Optional<Set<String>> indexed = index.superTypes(type);
+        if (indexed.isPresent()) {
+            return indexed.get();
+        }
+        return PlatformFacts.type(type).map(PlatformFacts.Type::superTypes).orElse(Set.of());
+    }
+
+    /**
+     * 同一段成员文本在索引命名空间里的等价写法：原文 + 描述符按两套映射各翻一次的版本。
+     *
+     * <p>为什么必要：真实制品里「类名已经换成官方名、描述符里的类型还是 intermediary」极常见，
+     * 反过来也有。只按原文比对，这种目标会被判成「描述符不一致」——明明是同一个签名。
+     *
+     * <p>返回集合里第一个在宿主字节码里命中的写法才算数：这里是**候选**，不是猜测。
+     */
+    private Set<String> memberTextVariants(String memberText) {
+        Set<String> variants = new java.util.LinkedHashSet<>();
+        variants.add(memberText);
+        int paren = memberText.indexOf('(');
+        if (paren <= 0) {
+            return variants;
+        }
+        String head = memberText.substring(0, paren);
+        String descriptor = memberText.substring(paren);
+        projection.ifPresent(names -> {
+            for (String target : List.of(names.mojmapNamespace(), names.intermediaryNamespace())) {
+                String projected = names.remapDescriptorTo(target, descriptor);
+                if (projected != null && !projected.isBlank()) {
+                    variants.add(head + projected);
+                }
+            }
+        });
+        return variants;
+    }
+
+    /** 链上一个类型为什么没能探进去——三种原因必须分得开，否则「断在第几层」没有可操作性。 */
+    private String breakReason(String type) {
+        if (otherNamespaceSpelling(type).isPresent()) {
+            return "映射表里有对照、索引里也有，但这个名字换不过去（索引的命名空间与映射表不一致）";
+        }
+        if (isPlatformType(type)) {
+            return "平台类（JDK）：这个类型按需从运行我们自己的 JVM 读，但这次没读到它的 class 资源";
+        }
+        if (projection.isPresent() && isMinecraftName(type)) {
+            return "映射表给不出这个 Minecraft 名的对照，不是本版本宿主的类";
+        }
+        return "映射表里没有这个类型：宿主之外的类（模组自己的类，或本层没纳入索引的库）";
+    }
+
+    private static boolean isPlatformType(String type) {
+        return type.startsWith("java.") || type.startsWith("javax.") || type.startsWith("jdk.")
+                || type.startsWith("sun.") || type.startsWith("com.sun.");
+    }
+
+    /** 成员文本是否与「只有名字」的目标同名（方法按 {@code name(} 前缀，字段按 {@code name:} 前缀）。 */
+    private static boolean isNamed(String member, String name, Namespace namespace) {
+        if (namespace != Namespace.FIELD && member.startsWith(name + "(")) {
+            return true;
+        }
+        return namespace != Namespace.METHOD && member.startsWith(name + ":");
+    }
+
+    /**
      * 整条继承链（含接口、传递）都探查过、仍然没有这个成员——这才是「确实不存在」的强证据。
      *
      * <p>措辞里带上探过的类型清单：拒绝理由要能被审阅者复核，而不是让他相信一句「已完整探查」。
@@ -678,17 +816,28 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      *
      * <p>这条边界比修 bug 本身重要：把未探到的层级写成「确实不存在」，会让拒绝理由失去被信任的资格。
      */
-    private LoadRefusal refuseHierarchyIncomplete(
-            String className, String member, Set<String> explored, Set<String> unindexed) {
+    private LoadRefusal refuseHierarchyIncomplete(String className, String member, ChainWalk walk) {
+        StringBuilder breakText = new StringBuilder();
+        for (Map.Entry<String, Integer> broken : walk.broken().entrySet()) {
+            if (breakText.length() > 0) {
+                breakText.append("；");
+            }
+            breakText.append("第 ").append(broken.getValue()).append(" 层 ").append(broken.getKey())
+                    .append(" —— ").append(walk.brokenReasons().get(broken.getKey()));
+        }
         return Refusals.capabilityGap(
                 COMPONENT,
                 INVARIANT,
                 CLAUSE,
                 CapabilityGapCodes.Code.MIXIN_TARGET_INHERITED_UNSUPPORTED.code(),
                 className + "#" + member,
-                "宿主类 " + className + " 未声明 " + member + "，继承链上有 " + unindexed.size()
-                        + " 个类型不在宿主索引内（" + describe(unindexed) + "），无法判定该成员是声明在更上层还是确实不存在；"
-                        + "已探查 " + explored.size() + " 个类型: " + describe(explored));
+                "宿主类 " + className + " 未声明 " + member + "；继承链探了 " + walk.explored().size()
+                        + " 个类型、最深处第 " + walk.deepest() + " 层，断在 " + breakText
+                        + "；断点之前的类型都已探过（" + describe(walk.explored()) + "）"
+                        + (walk.sameName().isEmpty()
+                                ? ""
+                                : "；断点之前看到同名但描述符不同的成员: " + describe(walk.sameName()))
+                        + "；要判定这个成员是否存在，得先把断点上的类型纳入索引");
     }
 
     private LoadRefusal refuseSignatureMismatch(String className, String member, Set<String> candidates) {
@@ -710,7 +859,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      * @param descriptor 空表示选择器没写描述符
      */
     private Resolution resolveConstructor(String className, String descriptor) {
-        Optional<HostClassIndex.ClassFacts> facts = index.facts(className);
+        Optional<HostClassIndex.ClassFacts> facts = factsOf(className);
         if (facts.isEmpty()) {
             return unresolved(refuseClassUnresolved(className, CONSTRUCTOR));
         }
@@ -728,8 +877,10 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         // 这不是模组写错：Mixin 的构造器选择器本来就这么写（refmap 也照抄）。不换成本就不能比。
         int close = descriptor.indexOf(')');
         String text = CONSTRUCTOR + (close > 0 ? descriptor.substring(0, close + 1) + "V" : descriptor);
-        if (constructors.contains(text)) {
-            return new Resolution.Resolved(className, text, className);
+        for (String variant : memberTextVariants(text)) {
+            if (constructors.contains(variant)) {
+                return new Resolution.Resolved(className, variant, className);
+            }
         }
         return unresolved(refuseSignatureMismatch(className, text, constructors));
     }
@@ -742,7 +893,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      * 「我们不做」可以带码说，但不能说成「它没有意义」。
      */
     private Resolution resolveStaticInitializer(String className) {
-        Optional<HostClassIndex.ClassFacts> facts = index.facts(className);
+        Optional<HostClassIndex.ClassFacts> facts = factsOf(className);
         if (facts.isEmpty()) {
             return unresolved(refuseClassUnresolved(className, STATIC_INITIALIZER));
         }

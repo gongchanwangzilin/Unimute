@@ -658,6 +658,16 @@ public final class MixinMerge {
                 }
 
                 @Override
+                public void visitInvokeDynamicInsn(
+                        String dynName, String descriptor, org.objectweb.asm.Handle bsm, Object... bsmArgs) {
+                    for (Object argument : bsmArgs) {
+                        if (argument instanceof org.objectweb.asm.Handle handle && handle.getOwner().equals(name)) {
+                            found.add(Reference.method(handle.getName() + handle.getDesc()));
+                        }
+                    }
+                }
+
+                @Override
                 public void visitTypeInsn(int opcode, String type) {
                     if (type.equals(name)) {
                         found.add(Reference.selfType("type instruction opcode " + opcode));
@@ -764,6 +774,34 @@ public final class MixinMerge {
                 rewritten = rewritten.replace("L" + owner + ";", "L" + hostInternal + ";");
             }
             return rewritten;
+        }
+
+        /**
+         * 引导方法句柄：owner 是本族的换成宿主，被指向的成员名字按合并后的名字走。
+         *
+         * <p>lambda 的实现方法在本族里是 {@code private static} 合成方法，合入宿主时可能被改名（撞名加前缀），
+         * 所以句柄里的名字必须查同一张 {@code methodNames}，否则运行期会去找一个宿主上不存在的成员。
+         */
+        private org.objectweb.asm.Handle handle(org.objectweb.asm.Handle handle) {
+            String key = handle.getName() + handle.getDesc();
+            boolean own = owners.contains(handle.getOwner());
+            return new org.objectweb.asm.Handle(handle.getTag(),
+                    own ? hostInternal : handle.getOwner(),
+                    own && methodNames.containsKey(key) ? methodNames.get(key) : handle.getName(),
+                    descriptor(handle.getDesc()),
+                    handle.isInterface());
+        }
+
+        /** 引导实参里的类型也要跟着改：捕获位类型、{@code instantiatedMethodType} 都可能写着 Mixin 自己。 */
+        private Object bootstrapArgument(Object argument) {
+            if (argument instanceof org.objectweb.asm.Handle handle) {
+                return handle(handle);
+            }
+            if (argument instanceof Type type) {
+                String text = descriptor(type.getDescriptor());
+                return type.getSort() == Type.METHOD ? Type.getMethodType(text) : Type.getType(text);
+            }
+            return argument;
         }
 
         private Object frameEntry(Object entry) {
@@ -875,6 +913,21 @@ public final class MixinMerge {
                 return;
             }
             super.visitMethodInsn(opcode, owner, name, remap.descriptor(descriptor), isInterface);
+        }
+
+        /**
+         * {@code INVOKEDYNAMIC}：调用点描述符里携带着捕获位类型，引导句柄指向同一族里的合成 lambda，
+         * 引导实参里还有 {@code instantiatedMethodType}。这三处任意一处漏改，合入后的方法就会拿宿主 {@code this}
+         * 去满足「形参要求 Mixin 自己」的签名——校验器直接判不通过，而台账上那条还写着 APPLIED。
+         */
+        @Override
+        public void visitInvokeDynamicInsn(
+                String name, String descriptor, org.objectweb.asm.Handle bsm, Object... bsmArgs) {
+            Object[] rewritten = new Object[bsmArgs.length];
+            for (int i = 0; i < bsmArgs.length; i++) {
+                rewritten[i] = remap.bootstrapArgument(bsmArgs[i]);
+            }
+            super.visitInvokeDynamicInsn(name, remap.descriptor(descriptor), remap.handle(bsm), rewritten);
         }
 
         @Override

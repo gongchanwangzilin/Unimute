@@ -89,10 +89,11 @@ public final class RedirectTransform {
             return refuseUnreadableHost(malformed);
         }
         HostScan scan = HostScan.of(reader, watchedTargets(plans));
+        Map<String, Integer> locals = HostScan.maxLocals(reader);
         List<TransformRejection> rejections = new ArrayList<>();
         List<PlannedSite> planned = new ArrayList<>();
         for (InjectionPlan plan : plans) {
-            resolvePlan(scan, plan, handlers, planned, rejections);
+            resolvePlan(scan, plan, handlers, locals, planned, rejections);
         }
         if (!rejections.isEmpty()) {
             return new TransformResult.Rejected(rejections);
@@ -114,6 +115,7 @@ public final class RedirectTransform {
             HostScan scan,
             InjectionPlan plan,
             HandlerLookup handlers,
+            Map<String, Integer> locals,
             List<PlannedSite> planned,
             List<TransformRejection> sink) {
         if (plan.kind() != InjectionKind.REDIRECT) {
@@ -160,7 +162,7 @@ public final class RedirectTransform {
             Optional<HandlerMethod> readHandler =
                     HandlerLookup.resolve(handlers, plan, scan.className(), true, sink);
             if (readHandler.isPresent()) {
-                replaceField(plan, at.get(), facts.get(), field.get(), readHandler.get(), planned, sink);
+                replaceField(plan, at.get(), facts.get(), field.get(), readHandler.get(), locals, planned, sink);
             }
             return;
         }
@@ -179,7 +181,7 @@ public final class RedirectTransform {
         }
         Optional<HandlerMethod> handler = HandlerLookup.resolve(handlers, plan, scan.className(), true, sink);
         if (handler.isPresent()) {
-            replace(plan, at.get(), facts.get(), callTarget, handler.get(), planned, sink);
+            replace(plan, at.get(), facts.get(), callTarget, handler.get(), locals, planned, sink);
         }
     }
 
@@ -189,6 +191,7 @@ public final class RedirectTransform {
             HostScan.MethodFacts facts,
             AtTarget callTarget,
             HandlerMethod handler,
+            Map<String, Integer> locals,
             List<PlannedSite> planned,
             List<TransformRejection> sink) {
         List<HostScan.Instruction> sites = new ArrayList<>();
@@ -233,7 +236,9 @@ public final class RedirectTransform {
                             plan.targetSelector(), at.target(), instruction.index()),
                     handler,
                     operandTypes(opcode, callTarget),
-                    captured.slots()));
+                    captured.slots(),
+                    StackSpill.firstFreeSlot(plan.targetDescriptor(), facts.isStatic(),
+                            locals.getOrDefault(plan.targetSelector(), 0))));
         }
     }
 
@@ -251,6 +256,7 @@ public final class RedirectTransform {
             HostScan.MethodFacts facts,
             FieldTarget field,
             HandlerMethod handler,
+            Map<String, Integer> locals,
             List<PlannedSite> planned,
             List<TransformRejection> sink) {
         String key = field.describe();
@@ -296,7 +302,9 @@ public final class RedirectTransform {
                             plan.targetSelector(), at.target(), instruction.index()),
                     handler,
                     fieldOperands(instruction.opcode(), field),
-                    captured.slots()));
+                    captured.slots(),
+                    StackSpill.firstFreeSlot(plan.targetDescriptor(), facts.isStatic(),
+                            locals.getOrDefault(plan.targetSelector(), 0))));
         }
     }
 
@@ -572,9 +580,17 @@ public final class RedirectTransform {
                 code, plan.targetClass(), plan.targetSelector(), plan.handler(), reason);
     }
 
-    /** 一处已判定可换的调用：写入点记录 + 处理器 + 被替换调用在栈上的操作数形状 + 按位捕获的目标形参。 */
+    /**
+     * 一处已判定可换的调用：写入点记录 + 处理器 + 被替换调用在栈上的操作数形状 + 按位捕获的目标形参。
+     *
+     * @param spillBase 实例处理器搬运操作数时的第一个临时槽，排在目标方法自己的 {@code max_locals} 之后
+     */
     private record PlannedSite(
-            TransformSite site, HandlerMethod handler, List<Type> operands, List<CaptureLoad> captures) {}
+            TransformSite site,
+            HandlerMethod handler,
+            List<Type> operands,
+            List<CaptureLoad> captures,
+            int spillBase) {}
 
     /** 一个捕获位：目标方法某个形参的类型与它的局部变量槽。 */
     private record CaptureLoad(Type type, int slot) {}
@@ -651,8 +667,7 @@ public final class RedirectTransform {
          */
         private void emitReplacement(PlannedSite site) {
             if (site.handler().needsReceiver()) {
-                StackSpill spill =
-                        StackSpill.of(site.operands(), StackSpill.firstFreeSlot(methodDescriptor, staticMethod));
+                StackSpill spill = StackSpill.of(site.operands(), site.spillBase());
                 spill.store(mv);
                 mv.visitVarInsn(Opcodes.ALOAD, 0);
                 spill.load(mv);

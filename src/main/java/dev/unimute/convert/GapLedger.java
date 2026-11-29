@@ -145,8 +145,37 @@ public final class GapLedger {
                 || declaration.startsWith("[mods.");
     }
 
+    /**
+     * 一个制品的注入能力：{@code plugin} 存在时是 {@link #UNKNOWN}。
+     *
+     * <p>Mixin 配置的 {@code plugin} 能在运行时改注入集合（选哪些 mixin 生效、追不追加目标），
+     * 我们没解释它的语义，因此「静态计划里的注入目标」不等于「运行时真正生效的注入集合」。
+     * 这种制品不许报 {@code PASS(clean)}，注入能力一栏必须写 UNKNOWN——
+     * 把「我们看不懂」当「满足」是最贵的一种假通过。
+     */
+    public enum InjectionCapability {
+        /** 注入集合完全由静态计划决定。 */
+        KNOWN,
+        /** 有 Mixin plugin：运行时注入集合可能与静态计划不同。 */
+        UNKNOWN
+    }
+
+    /** 按缺口台账判定注入能力：出现 plugin 缺口即 UNKNOWN，其余一律 KNOWN。 */
+    public static InjectionCapability injectionCapability(List<CapabilityGap> gaps) {
+        for (CapabilityGap gap : gaps) {
+            if (CapabilityGapCodes.Code.MIXIN_PLUGIN_UNSUPPORTED.code().equals(gap.code())) {
+                return InjectionCapability.UNKNOWN;
+            }
+        }
+        return InjectionCapability.KNOWN;
+    }
+
     /** 缺口理由：把原始理由带上，并写清「制品仍加载，这条声明我们没做到」。 */
     private static String reasonFor(UmIr.UnmappedDeclaration item) {
+        if (item.declaration().startsWith("mixinConfig.plugin")) {
+            return "声明了 Mixin 配置 plugin，它能改注入集合，本加载器未解释其插件语义："
+                    + "该制品的注入能力标 UNKNOWN，不按通过处理。原始证据：" + item.reason();
+        }
         return "该声明未承载，制品降级加载：" + item.reason();
     }
 

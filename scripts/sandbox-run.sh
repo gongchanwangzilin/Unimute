@@ -271,29 +271,19 @@ tick_first=$(grep -a -o -E "ticks=[0-9]+" "$LOG" | head -1 | cut -d= -f2)
 tick_last=$(grep -a -o -E "ticks=[0-9]+" "$LOG" | tail -1 | cut -d= -f2)
 tick_lines=$(grep -a -c "TICKPROBE" "$LOG")
 crashes=$(grep -a -c 'Exception in thread "main"' "$LOG")
-# 只查游戏进程自己输出的行：脚本回显的 RUN_COMMAND 里本来就有 unimute 字样，不能算泄漏。
-# 品牌泄漏只看**品牌文本**：客户端日志行里（`[hh:mm:ss] [线程/级别]:` 起头），去掉文件与路径之后，
-# 还剩 Forge / FML / earlydisplay / KnotClient 这几个词，才算门面不是我们的。
-# 实测假阳性：这条判据曾把 `mod=cloth-config-…-forge.jar` 里的 `forge` 数成泄漏，于是这个数永远是 1，
-# 谁也没法用它判断「门面是不是我们的」。所以排除规则写死成两层：① 只认客户端日志行；② 先剥掉
-# 制品文件名、URL、绝对路径，再在剩下的文字里数品牌词——文件名与路径不是品牌。
-brand_scan=$(awk '
-  {
-    if ($0 !~ /^\[[0-9][0-9]:[0-9][0-9]:[0-9][0-9]\]/) next          # 只认客户端日志行
-    line = $0
-    gsub(/[A-Za-z0-9_.@+~\/-]*\.jar/, "", line)                    # 制品文件名
-    gsub(/[a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^ ]+/, "", line)             # URL
-    gsub(/[A-Za-z]:[\\\/][^ ]+/, "", line)                          # Windows 绝对路径
-    gsub(/\/[A-Za-z0-9_.@+~\/-]{2,}/, "", line)                      # 仓内/沙箱路径
-    if (tolower(line) ~ /(forge|fml|earlydisplay|knotclient)/) {
-      hits++
-      print "brand_leaks_line=" substr($0, 1, 200)
-    }
-  }
-  END { printf "count=%d\n", hits + 0 }
-' "$LOG")
-brand=$(printf '%s\n' "$brand_scan" | sed -n 's/^count=//p')
-printf '%s\n' "$brand_scan" | grep -v '^count=' >&2
+# 品牌泄漏只看**品牌面**：窗口标题（UNIMUTE_TITLE）、我们注入的资源包（UNIMUTE_UI）、失败页文案
+# （UNIMUTE_FAILURE）。报表行（`abandoned create（FORGE）…`）、模组类名（`FlywheelForge#<init>`）、
+# 游戏与模组自己的行一律不进来——旧口径把这几类都数成泄漏，于是我们越诚实交代这个数越大
+# （实测 create-selftest.log 是 1499，而品牌面里一条都没有）。尺子本身在 scripts/brand-leaks.sh，
+# 那边有正反两条用例；这里只取它的两个数。
+brand=$(bash "$HERE/brand-leaks.sh" --count "$LOG")
+brand_surface=$(bash "$HERE/brand-leaks.sh" --surface "$LOG")
+bash "$HERE/brand-leaks.sh" "$LOG" | grep -E '^(BRAND_LEAK_LINE|BRAND_LEAKS_NOTE) ' >&2 || true
+# surface=0 时那个 0 不是证据：这一轮没有任何品牌面行可查（例如根本没走到设标题那一步）。
+brand_note=""
+if [ "${brand_surface:-0}" -eq 0 ]; then
+    brand_note="   （surface=0：这一轮没有品牌面行可查，0 不算证据）"
+fi
 
 # 三项同看，缺一项就把「崩了」和「拒绝了」混成一个数。
 refusal_code=$(grep -a -o -m1 -E 'UNIMUTE_LAUNCH_REFUSED code=[A-Z_]+' "$LOG" | cut -d= -f2)
@@ -339,9 +329,9 @@ echo "atlas:        $atlas"
 echo "spawn area:   $spawn_lines lines  first=${spawn_first:-none} last=${spawn_last:-none}"
 echo "tick lines:   $tick_lines   first=${tick_first:-none} last=${tick_last:-none}"
 echo "main loop:    $lag_lines line(s) matching \"Can't keep up | 后运行了\"（主循环判据）"
-echo "brand leaks:  $brand   (Forge/FML/earlydisplay/KnotClient, 必须为 0)"
+echo "brand leaks:  $brand / surface=$brand_surface   (品牌面里的 Forge/FML/earlydisplay/KnotClient，必须为 0)$brand_note"
 echo 'main exceptions: '"$crashes"
-echo "SANDBOX_VERDICT verdict=$VERDICT crash_source=${crash_source:-none} exit=$CODE child_exit=${child_exit:-none} progress_steps=$progress_steps main_exceptions=$crashes refusal=${refusal_code:-none} atlas=$atlas spawn=$spawn_lines tick_lines=$tick_lines brand_leaks=$brand"
+echo "SANDBOX_VERDICT verdict=$VERDICT crash_source=${crash_source:-none} exit=$CODE child_exit=${child_exit:-none} progress_steps=$progress_steps main_exceptions=$crashes refusal=${refusal_code:-none} atlas=$atlas spawn=$spawn_lines tick_lines=$tick_lines brand_leaks=$brand brand_surface=${brand_surface:-0}"
 
 # `last-success.sh` 这个名字只配给 RAN：退出码 0/4 但一条进度行都没有的启动不是成功，照着它复现只会复现一次没跑起来。
 if [ "$VERDICT" = "RAN" ]; then

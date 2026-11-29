@@ -129,7 +129,7 @@ class HostMemberOverloadProjectionTest {
                         "tiny\t2\t0\tofficial\tintermediary",
                         "c\te\tnet/minecraft/class_442",
                         "\tm\t(II)V\tb\tmethod_2251",
-                        "f\tnet/minecraft/class_9",
+                        "c\tf\tnet/minecraft/class_9",
                         "\tm\t()V\ta\tmethod_7",
                         "\tm\t(I)V\tb\tmethod_8"),
                 StandardCharsets.UTF_8);

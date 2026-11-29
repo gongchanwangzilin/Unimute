@@ -127,6 +127,22 @@ public final class UmIr {
     }
 
     /**
+     * 一条别名供货声明（{@code fabric.mod.json} 的 {@code provides}）。
+     *
+     * <p>这是**生效字段**，不是台账：依赖解析用它在装配阶段判「某个 {@code REQUIRED} 是否被满足」——
+     * fabric-api 就是靠 {@code provides: [fabric]} 给整个 Fabric 生态供货的。所以它必须进 IR、
+     * 必须被装配层读到；只记进缺口记录等于没实现。
+     *
+     * @param modId  本制品声明自己提供的模组标识，形状与 {@link Identity#id()} 相同
+     * @param origin 溯源；来源文件没写来源信息时为 null
+     */
+    public record Provided(String modId, Origin origin) {
+        public Provided {
+            requireText(modId, "mod.provides.modId");
+        }
+    }
+
+    /**
      * 模组标识与模组级声明。
      *
      * @param accessWideners 生效的访问放宽声明，按 {@code entry} 排序
@@ -136,18 +152,30 @@ public final class UmIr {
             String id,
             String version,
             String name,
+            List<Provided> provides,
             List<AccessWidener> accessWideners,
             List<String> ignoredKeys) {
         public Identity {
             requireText(id, "mod.id");
             requireText(version, "mod.version");
+            provides = sortedProvides(Objects.requireNonNull(provides, "mod.provides"));
             accessWideners = sortedWideners(Objects.requireNonNull(accessWideners, "mod.accessWideners"));
             ignoredKeys = sortedKeys(Objects.requireNonNull(ignoredKeys, "mod.ignoredKeys"), "mod.ignoredKeys");
         }
 
-        /** 不带模组级放宽与留痕键的便捷构造。 */
+        /** 不带别名供货声明的便捷构造：老调用点不用改，{@code provides} 记为空列表。 */
+        public Identity(
+                String id,
+                String version,
+                String name,
+                List<AccessWidener> accessWideners,
+                List<String> ignoredKeys) {
+            this(id, version, name, List.of(), accessWideners, ignoredKeys);
+        }
+
+        /** 不带模组级放宽、留痕键与供货声明的便捷构造。 */
         public Identity(String id, String version, String name) {
-            this(id, version, name, List.of(), List.of());
+            this(id, version, name, List.of(), List.of(), List.of());
         }
     }
 
@@ -238,18 +266,48 @@ public final class UmIr {
      * @param slice {@code @Slice} 窗口；为 null 表示没写 slice（按注解缺省全方法范围）。
      *              写了但含不解释的 {@code @At} 形态时非空且 {@link Slice#hasUnrecognized()} 为真，调用方必须拒绝
      */
+    /**
+     * 成员名所属的命名空间。
+     *
+     * <p>为什么必须有这一列：Fabric 侧 refmap 产出 intermediary，Forge 侧产出 SRG（{@code m_267606_}），
+     * 宿主索引是 mojmap。**投影要先知道名字属于谁**，靠形态猜会把 {@code create$foo} 这种模组自有前缀
+     * 误当成宿主成员去查。
+     *
+     * <p>{@link #UNKNOWN} 是合法值：写了名字、但我们判不出它的命名空间。它与「没写」不是一回事——
+     * 后者在我们这里根本不存在这个槽位，前者是明确记录了「判不出来」这个事实。
+     */
+    public enum MemberNamespace {
+        INTERMEDIARY,
+        SRG,
+        MOJMAP,
+        MOD_OWN,
+        UNKNOWN
+    }
+
     public record InjectionTarget(
-            String targetClass, String member, InjectionStrategy strategy, Origin origin, Slice slice) {
+            String targetClass,
+            String member,
+            InjectionStrategy strategy,
+            Origin origin,
+            Slice slice,
+            MemberNamespace memberNamespace) {
         public InjectionTarget {
             requireText(targetClass, "injectionTarget.targetClass");
             requireText(member, "injectionTarget.member");
             Objects.requireNonNull(strategy, "injectionTarget.strategy");
             Objects.requireNonNull(origin, "injectionTarget.origin");
+            Objects.requireNonNull(memberNamespace, "injectionTarget.memberNamespace");
         }
 
-        /** 不带 {@code @Slice} 的便捷构造。 */
+        /** 不带 {@code @Slice} 的便捷构造；命名空间未判时落 {@link MemberNamespace#UNKNOWN}，不是「没有这个信息」。 */
         public InjectionTarget(String targetClass, String member, InjectionStrategy strategy, Origin origin) {
-            this(targetClass, member, strategy, origin, null);
+            this(targetClass, member, strategy, origin, null, MemberNamespace.UNKNOWN);
+        }
+
+        /** 带 {@code @Slice}、未判命名空间的便捷构造。 */
+        public InjectionTarget(
+                String targetClass, String member, InjectionStrategy strategy, Origin origin, Slice slice) {
+            this(targetClass, member, strategy, origin, slice, MemberNamespace.UNKNOWN);
         }
     }
 
@@ -416,6 +474,17 @@ public final class UmIr {
                         .thenComparing(AccessWidenerDeclaration::target)
                         .thenComparing(AccessWidenerDeclaration::modifier));
         sorted.addAll(declarations);
+        return List.copyOf(sorted);
+    }
+
+    /**
+     * 别名供货声明按 {@code modId} 字典序固定排序；同一个 {@code modId} 由两个来源声明时再按溯源排，
+     * 保证同样的声明换个输入顺序也产出同一份字节。
+     */
+    private static List<Provided> sortedProvides(List<Provided> provides) {
+        List<Provided> sorted = new java.util.ArrayList<>(provides);
+        sorted.sort(java.util.Comparator.comparing(Provided::modId)
+                .thenComparing(provided -> String.valueOf(provided.origin())));
         return List.copyOf(sorted);
     }
 

@@ -97,7 +97,9 @@ class MixinRefusalCodesTest {
 
         assertRequiredCode(refusal, "MIXIN_TARGET_INHERITED_UNSUPPORTED");
         assertTrue(refusal.detail().contains(MISSING), "detail 必须写出不在索引内的父类名");
-        assertTrue(refusal.detail().contains("继承推断只做一层"), "detail 必须写出能力边界");
+        // 断言从「写了一句能力边界」换成「写出了断在哪个类型上」：继承推断现在走完整条链，
+        // 一句概括不再说明问题在哪，能复查的是断点。码与 MISSING 的断言一条不动。
+        assertTrue(refusal.detail().contains("断在"), "detail 必须写出继承链断在哪个类型上");
     }
 
     @Test
@@ -106,7 +108,7 @@ class MixinRefusalCodesTest {
 
         assertRequiredCode(refusal, "MIXIN_TARGET_INHERITED_UNSUPPORTED");
         assertTrue(refusal.detail().contains(MID), "detail 必须写出已索引却未声明该成员的父类名");
-        assertTrue(refusal.detail().contains("继承推断只做一层"), "detail 必须写出能力边界");
+        assertTrue(refusal.detail().contains("断在"), "detail 必须写出继承链断在哪个类型上");
     }
 
     @Test

@@ -583,7 +583,7 @@ public final class FabricConverter {
                                 + " 需要单独的方法引用插槽（静态/实例、描述符），UMIR v1 的入口点只有"
                                 + "「实现某个初始化接口」这一种形态，没有等价表达",
                         List.of(MOD_JSON_ENTRY + "#" + pointer),
-                        "ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED");
+                        dev.unimute.failure.Refusals.ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED);
                 return;
             }
             String classEntry = className.replace('.', '/') + ".class";
@@ -1094,7 +1094,7 @@ public final class FabricConverter {
                             + "）声明了 " + where + " 的 @At(\"" + raw + "\")，本加载器不支持该注入点种类："
                             + "拒绝而不是按全方法注入，因为那会把注入范围放大到整个方法",
                     List.of(configEntry, classEntry),
-                    "MIXIN_SLICE_UNSUPPORTED");
+                    dev.unimute.failure.Refusals.MIXIN_SLICE_UNSUPPORTED);
         }
 
         private void convertDependencies() {

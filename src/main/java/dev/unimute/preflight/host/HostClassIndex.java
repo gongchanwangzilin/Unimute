@@ -58,13 +58,6 @@ public final class HostClassIndex {
     private static final int FLAGS = ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES;
 
     /**
-     * 一个宿主类在字节码里的事实：直接父类（点分；{@code java.lang.Object} 或无父类时为空）、声明的方法、
-     * 声明的字段。
-     *
-     * <p>方法集与字段集都是 {@code name+descriptor} 字面量，来自字节码声明表本身；两者分开放是因为
-     * 同一个名字可以同时是方法和字段（{@code foo()V} 与 {@code foo:I}），合并会丢掉「这是哪一种成员」。
-     */
-    /**
      * 一个宿主类在字节码里的事实：直接父类、声明的方法、声明的字段，以及**成员与类的访问位**。
      *
      * <p>访问位是给访问裁决用的（{@code public} / {@code private} / {@code protected} / 包私有，以及
@@ -242,6 +235,37 @@ public final class HostClassIndex {
         return new HostClassIndex(index, origins, kinds, interfaces);
     }
 
+    /**
+     * 读「库清单」：一行一个 jar 的绝对路径，空行与 {@code #} 开头的注释行忽略。
+     *
+     * <p>为什么清单由外部给、我们不解析版本 json：版本 json 的库解析归宿主加载器，两处各解析一遍
+     * 就是两套判据，迟早对不上——对不上的表现是「某个库类型不在索引里」，看起来像索引的错。
+     * 这里只认路径列表这一种形态；清单里少一个 jar 就直接抛，不跳过，
+     * 因为「索引少了一个 jar」等于「一堆注入目标被判成声明在宿主之外」。
+     */
+    public static List<IndexSource> readLibraryList(Path listFile) throws IOException {
+        Path file = requirePath(listFile, "libraryList");
+        if (!Files.isRegularFile(file)) {
+            throw new IllegalArgumentException("库清单不是文件: " + file.getFileName());
+        }
+        List<IndexSource> sources = new ArrayList<>();
+        for (String raw : Files.readAllLines(file, java.nio.charset.StandardCharsets.UTF_8)) {
+            String line = raw.trim();
+            if (line.isEmpty() || line.startsWith("#")) {
+                continue;
+            }
+            Path jar = Path.of(line);
+            if (!Files.isRegularFile(jar)) {
+                throw new IllegalArgumentException("库清单里的 jar 不存在: " + line);
+            }
+            sources.add(IndexSource.host(jar));
+        }
+        if (sources.isEmpty()) {
+            throw new IllegalArgumentException("库清单是空的: " + file.getFileName());
+        }
+        return sources;
+    }
+
     /** 从宿主 classes 目录（例如 {@code build/classes/java/test}）建索引；遍历顺序不影响结果。 */
     public static HostClassIndex ofClassesDirectory(Path classesRoot) throws IOException {
         Path root = requirePath(classesRoot, "classesRoot");
@@ -264,7 +288,73 @@ public final class HostClassIndex {
         return new HostClassIndex(index, origins, kinds, interfaces);
     }
 
-    /** 已索引的宿主类名（点分二进制名），升序。 */
+    /**
+     * 把整份索引换到另一套命名空间（例如宿主 jar 是混淆名、选择器写的是 intermediary）。
+     *
+     * <p>为什么不是「查的时候再翻译一次」：解析器要沿继承链走、要按成员文本比对，
+     * 每一处都翻译一次意味着每处都可能漏翻一次——而漏翻的表现正是「索引里没有这个类」，
+     * 一句与事实相反的结论。**把命名换一次，之后所有判据都在同一套名字里工作。**
+     *
+     * <p>换名只改名字，不改事实：方法/字段集合、访问位、父类、接口、来源全部照旧，只是拼写换成本命名空间。
+     * 映射表里没有对照的类保留原名（JDK、libraries 与本来就未混淆的类）。
+     */
+    public HostClassIndex inNamespace(HostNameMappings naming) {
+        Objects.requireNonNull(naming, "映射表不得为空");
+        Map<String, ClassFacts> renamed = new LinkedHashMap<>();
+        Map<String, String> renamedOrigins = new LinkedHashMap<>();
+        Map<String, SourceKind> renamedKinds = new LinkedHashMap<>();
+        Map<String, Set<String>> renamedInterfaces = new LinkedHashMap<>();
+        for (Map.Entry<String, ClassFacts> entry : classes.entrySet()) {
+            String source = entry.getKey();
+            String sourceInternal = source.replace('.', '/');
+            String target = normalizeClassName(naming.classNameOrSame(sourceInternal));
+            renamed.put(target, factsIn(naming, sourceInternal, entry.getValue()));
+            renamedOrigins.put(target, origins.getOrDefault(source, target));
+            Optional.ofNullable(kinds.get(source)).ifPresent(kind -> renamedKinds.put(target, kind));
+            Set<String> declared = interfaces.get(source);
+            if (declared != null) {
+                Set<String> mapped = new TreeSet<>();
+                for (String declaredInterface : declared) {
+                    mapped.add(normalizeClassName(naming.classNameOrSame(declaredInterface.replace('.', '/'))));
+                }
+                renamedInterfaces.put(target, mapped);
+            }
+        }
+        return new HostClassIndex(renamed, renamedOrigins, renamedKinds, renamedInterfaces);
+    }
+
+    private static ClassFacts factsIn(HostNameMappings naming, String source, ClassFacts facts) {
+        Set<String> methods = new TreeSet<>();
+        Map<String, Integer> methodAccess = new TreeMap<>();
+        for (String method : facts.methods()) {
+            int paren = method.indexOf('(');
+            String name = paren > 0 ? method.substring(0, paren) : method;
+            String descriptor = paren > 0 ? method.substring(paren) : "";
+            String renamed = naming.methodName(source, name, descriptor) + naming.remapDescriptor(descriptor);
+            methods.add(renamed);
+            Optional.ofNullable(facts.methodAccess().get(method))
+                    .ifPresent(access -> methodAccess.put(renamed, access));
+        }
+        Set<String> fields = new TreeSet<>();
+        Map<String, Integer> fieldAccess = new TreeMap<>();
+        for (String field : facts.fields()) {
+            int colon = field.indexOf(':');
+            String name = colon > 0 ? field.substring(0, colon) : field;
+            String descriptor = colon > 0 ? field.substring(colon + 1) : "";
+            String renamed = naming.fieldName(source, name, descriptor) + ":" + naming.remapDescriptor(descriptor);
+            fields.add(renamed);
+            Optional.ofNullable(facts.fieldAccess().get(field))
+                    .ifPresent(access -> fieldAccess.put(renamed, access));
+        }
+        return new ClassFacts(
+                facts.superClassName().map(name -> normalizeClassName(naming.classNameOrSame(name.replace('.', '/')))),
+                methods,
+                fields,
+                facts.classAccess(),
+                methodAccess,
+                fieldAccess);
+    }
+
     public Set<String> classNames() {
         return Collections.unmodifiableSet(new TreeSet<>(classes.keySet()));
     }

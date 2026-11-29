@@ -24,10 +24,6 @@ import org.objectweb.asm.Opcodes;
  * 因此不会在仓库里凭空多出一个 {@code net.minecraftforge} 源码目录——垫片属于我们，但它们的字节由我们
  * 在运行时给出，边界清楚。
  */
-@dev.unimute.check.ExplicitAbstain(
-        clause = "CLS-004",
-        reason = "本类的 install 以 ClassNotFoundException 作为探测手段：类缺席是我们要定义它的理由，"
-                + "不是要上报的失败；定义失败会抛 LinkageError 由调用方按装配故障处理，因此这里不产生拒绝记录")
 public final class ForgeCompat {
 
     private static final String IEVENT_BUS = "net/minecraftforge/eventbus/api/IEventBus";

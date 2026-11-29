@@ -372,6 +372,14 @@ public final class UmIr {
      *                      负数一律拒绝：上游用它表示「用默认值」，那是转换器在解析注解时该折掉的，到了 IR 说明填错了。
      *                      这里只承载与序列化，<b>不做判定</b>：判「够不够」的是强制点，填它的是转换器。
      * @param ignoredKeys   已识别但对 v1 语义无影响的配置键，按字典序留痕，避免静默丢弃
+     * @param priority      配置级优先级，上游是 mixin 配置 json 的 {@code priority} 键，缺省 1000
+     *                      （{@code MixinEnvironment.DEFAULT_PRIORITY}）。语义是「谁先应用」：
+     *                      数值大的先应用，两个 mixin 打到同一处时，后应用的那份在动手指令上更靠外。
+     *                      这里只承载与序列化，<b>不做判定</b>：排序与冲突由消费方 inject 层负责。
+     * @param mixinPriority 本配置内所有 mixin 的缺省优先级，上游是 {@code mixinPriority} 键，缺省同
+     *                      {@link #DEFAULT_PRIORITY}；某个 mixin 自己声明了优先级时以它自己的为准，
+     *                      这个值只在它没声明时生效。两个字段都与 {@code priority} 分开保留：
+     *                      折成一个数会让「配置要求 A、类要求 B」这种组合失去区分。
      */
     public record MixinConfig(
             String configId,
@@ -381,7 +389,13 @@ public final class UmIr {
             int requiredCount,
             List<String> ignoredKeys,
             List<MixinClass> mixins,
-            Origin origin) {
+            Origin origin,
+            int priority,
+            int mixinPriority) {
+
+        /** 上游 {@code MixinEnvironment.DEFAULT_PRIORITY}：配置与 mixin 都没写优先级时用它。 */
+        public static final int DEFAULT_PRIORITY = 1000;
+
         public MixinConfig {
             requireText(configId, "mixin.configId");
             requireText(configEntry, "mixin.configEntry");
@@ -394,9 +408,19 @@ public final class UmIr {
                 throw new IllegalArgumentException(
                         "mixin.requiredCount 不得为负（上游用它表示「用默认值」，应由转换器解析注解时折掉）: " + requiredCount);
             }
+            if (priority < 0) {
+                throw new IllegalArgumentException(
+                        "mixin.priority 不得为负（上游用 -1 表示「未声明、用默认值」，应由转换器读配置时折成 "
+                                + DEFAULT_PRIORITY + "）: " + priority);
+            }
+            if (mixinPriority < 0) {
+                throw new IllegalArgumentException(
+                        "mixin.mixinPriority 不得为负（上游用 -1 表示「未声明、用默认值」，应由转换器读配置时折成 "
+                                + DEFAULT_PRIORITY + "）: " + mixinPriority);
+            }
         }
 
-        /** 不带 {@code requiredCount} 声明的便捷构造：等价于缺省 1（「至少匹配一处」）。 */
+        /** 不带 {@code requiredCount} 声明、也不带优先级声明的便捷构造：等价于 {@code requiredCount=1} 与上游缺省优先级。 */
         public MixinConfig(
                 String configId,
                 String configEntry,
@@ -406,6 +430,20 @@ public final class UmIr {
                 List<MixinClass> mixins,
                 Origin origin) {
             this(configId, configEntry, packageName, required, 1, ignoredKeys, mixins, origin);
+        }
+
+        /** 只带 {@code requiredCount}、不带优先级声明的便捷构造：两个优先级都取上游缺省值。 */
+        public MixinConfig(
+                String configId,
+                String configEntry,
+                String packageName,
+                boolean required,
+                int requiredCount,
+                List<String> ignoredKeys,
+                List<MixinClass> mixins,
+                Origin origin) {
+            this(configId, configEntry, packageName, required, requiredCount, ignoredKeys, mixins, origin,
+                    DEFAULT_PRIORITY, DEFAULT_PRIORITY);
         }
     }
 

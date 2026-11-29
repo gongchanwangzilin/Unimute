@@ -501,7 +501,14 @@ public final class HostNameMappings {
         return remapType(Type.getType(sourceDescriptor));
     }
 
-    private String remapType(Type type) {
+    /**
+     * 单个类型（含数组）的混淆 → 目标命名空间翻译：对象类型换类名，数组按维度保留。
+     *
+     * <p>公开给宿主层（L5）：{@code host/IntermediaryNames.mapType} 自己实现了一份、而且剥掉了数组维度，
+     * 同一个描述符翻译两处各写一份，分歧只会在运行期以 {@code VerifyError} 的形式出现（{@code [[I} 读成 {@code [I}）。
+     * 手里是描述符字符串的，用 {@link #remapDescriptor(String)}（它同时接受单类型描述符与方法描述符）。
+     */
+    public String remapType(Type type) {
         if (type.getSort() == Type.OBJECT) {
             return "L" + classNameOrSame(type.getInternalName()) + ";";
         }

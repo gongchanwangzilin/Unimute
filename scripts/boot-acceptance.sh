@@ -11,6 +11,7 @@ set -uo pipefail
 
 SHOT=${1:-$HOME/.capy/drive/captain-mawspw/renders/UNIM-34/title-screen.png}
 WORLD=${WORLD:-unimute-probe}
+LOCAL_SHOT=${LOCAL_SHOT:-$HOME/.capy/work/mc-sandbox/out/title-screen.png}
 SANDBOX=${SANDBOX:-$HOME/.capy/work/mc-sandbox}
 LOG=${LOG:-$SANDBOX/out/acceptance.log}
 GAMEDIR=${GAMEDIR:-$SANDBOX/run-pcl2}
@@ -52,7 +53,7 @@ fi
 rm -f "$LOG"
 
 echo "== 3/5 起游戏（一次）"
-EXTRA_GAME_ARGS="--quickplay-singleplayer $WORLD" TIMEOUT="$WAIT_WORLD" LOG="$LOG" \
+EXTRA_GAME_ARGS="--quickPlaySingleplayer $WORLD" TIMEOUT="$WAIT_WORLD" LOG="$LOG" \
     bash "$HERE/pcl2-launch.sh" > /tmp/pcl2-acceptance.out 2>&1 &
 launcher=$!
 

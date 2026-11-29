@@ -115,8 +115,13 @@ public final class HostMemberProjection {
                 implements Resolution {}
     }
 
-    private static final String MOJMAP = "mojmap";
-    private static final String INTERMEDIARY = "intermediary";
+    /**
+     * 两套命名空间的规范拼写。{@link MappingProfile} 的 {@code artifactNamespace}／{@code runtimeNamespace}
+     * 落地后由档案给值，装配点不再从这里取；在那之前这里是唯一的一份。
+     */
+    public static final String MOJMAP = "mojmap";
+
+    public static final String INTERMEDIARY = "intermediary";
     private static final String ROOT_CLASS = "java.lang.Object";
     private static final int MAX_LISTED_CANDIDATES = 8;
     private static final java.util.regex.Pattern BARE_NAME = java.util.regex.Pattern.compile("[A-Za-z0-9_$<>]+");

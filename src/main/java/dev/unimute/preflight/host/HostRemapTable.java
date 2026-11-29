@@ -228,16 +228,16 @@ public final class HostRemapTable {
     public List<String> unmappedImplementations(HostClassIndex officialIndex) {
         Objects.requireNonNull(officialIndex, "原版索引不得为空");
         TreeSet<String> violations = new TreeSet<>();
-        for (String className : officialIndex.classNames()) {
-            Optional<HostClassIndex.ClassFacts> facts = officialIndex.facts(className);
-            if (facts.isEmpty()) {
-                continue;
-            }
+        // 用快照遍历而不是 classNames() + facts()：快照里每个类都有事实，省掉「查了又查不到」的空分支，
+        // 那种空分支写出来只能靠弃权注解解释，不写就成了一条谁也不明白的静默 continue。
+        for (Map.Entry<String, HostClassIndex.ClassFacts> declared : officialIndex.snapshot().entrySet()) {
+            String className = declared.getKey();
+            HostClassIndex.ClassFacts facts = declared.getValue();
             String obfOwner = className.replace('.', '/');
             List<String> interfaces = new ArrayList<>();
             for (String superType : officialIndex.superTypes(className).orElse(new TreeSet<>())) {
                 Optional<HostClassIndex.ClassFacts> superFacts = officialIndex.facts(superType);
-                if (superFacts.isPresent() && !superType.equals(facts.get().superClassName().orElse(""))) {
+                if (superFacts.isPresent() && !superType.equals(facts.superClassName().orElse(""))) {
                     interfaces.add(superType);
                 }
             }
@@ -245,7 +245,7 @@ public final class HostRemapTable {
                 for (String interfaceMethod : officialIndex
                         .declaredMethods(declaredInterface)
                         .orElse(new TreeSet<>())) {
-                    if (!facts.get().methods().contains(interfaceMethod)) {
+                    if (!facts.methods().contains(interfaceMethod)) {
                         continue;
                     }
                     int split = splitMember(interfaceMethod);

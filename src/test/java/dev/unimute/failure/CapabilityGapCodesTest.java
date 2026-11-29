@@ -42,6 +42,7 @@ class CapabilityGapCodesTest {
             "SOURCE_LOADER_UNSUPPORTED",
             "ENTRYPOINT_ARGUMENT_UNSUPPORTED",
             "MIXIN_INJECTOR_UNSUPPORTED",
+            "MIXIN_REQUIRE_COUNT_UNSUPPORTED",
             "AT_KIND_UNKNOWN",
             "AT_SHIFT_BY_UNSUPPORTED",
             "AT_ELEMENT_UNSUPPORTED",

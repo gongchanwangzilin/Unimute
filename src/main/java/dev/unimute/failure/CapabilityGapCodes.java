@@ -81,6 +81,15 @@ public final class CapabilityGapCodes {
         /** MixinExtras 注入族（WrapOperation / ModifyExpressionValue / ModifyReturnValue / WrapMethod 等）：v1 只做五类原版注解。 */
         MIXIN_INJECTOR_UNSUPPORTED,
         /**
+         * 配置写的是「每条注入至少匹配 N 处」（{@code injectors.defaultRequire > 1}），v1 的 {@code required}
+         * 布尔槽装不下计数。
+         *
+         * <p>它不能记成 {@code UNMAPPED_DECLARATIONS}：那个码的意思是「有声明我们没承载」，会把
+         * 「模型缺一个整数字段」说成「这份制品有声明没被转换」，性质从我们的债变成制品的账。
+         * 强制点（按匹配数核对 {@code require}）上线后这个码退役，届时 {@code requiredCount} 直接承载。
+         */
+        MIXIN_REQUIRE_COUNT_UNSUPPORTED,
+        /**
          * 注入点种类是合法 Mixin 语义，但不在我们的词表里（{@code CONSTANT}/{@code JUMP}/{@code STORE} 等）。
          *
          * <p>以下七个码来自 {@code inject/arg/ArgRefusalCode}，语义都是「模组写的是合法 Mixin 语义，
@@ -163,6 +172,7 @@ public final class CapabilityGapCodes {
             Code.SOURCE_LOADER_UNSUPPORTED.code(),
             Code.ENTRYPOINT_ARGUMENT_UNSUPPORTED.code(),
             Code.MIXIN_INJECTOR_UNSUPPORTED.code(),
+            Code.MIXIN_REQUIRE_COUNT_UNSUPPORTED.code(),
             Code.AT_KIND_UNKNOWN.code(),
             Code.AT_SHIFT_BY_UNSUPPORTED.code(),
             Code.AT_ELEMENT_UNSUPPORTED.code(),

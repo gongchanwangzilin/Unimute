@@ -200,5 +200,15 @@
     "parentCommit" : "2ba0731875198f4a9a14a9e1237b586c34b88d40",
     "changed" : [ "schema/umir-v1.schema.json" ],
     "reason" : "CLS-006 归档：新增 0 项、变更 1 项、移除 0 项——变更 schema/umir-v1.schema.json：把 Mod.accessWideners 从「只记账的 entry 列表」改成生效字段（逐条 declarations 带 modifier ACCESSIBLE/EXTENDABLE/MUTABLE、kind CLASS/METHOD/FIELD、target），理由是按 L3 实测 1.20.1 语料 12 个 AW 文件 258 行全部可消化，AW 属映射问题而非能力缺口；其余四个槽位（MixinClass.optional、MixinClass.shadowMembers、Mod.ignoredKeys、Entrypoint.methodReference）是承载字段，带下去给 L4/L5 使用，不自行生效。docs/ir-spec-v1.md 字段表同步。"
+  }, {
+    "seq" : 21,
+    "version" : "1.2.48",
+    "manifestSha256" : "61b6611dad2c2e7fb372b6d4153e075c49ce848932cfee45068b4a8f0f694fd7",
+    "anchorSha256" : "ac43b653794a4e07814a43b8b69d0b8fe608ad598a32bca0c7b7b483854fffc5",
+    "previousEntrySha256" : "61a6ed84ea7fd5640d6c4095ed5767d0678babbdb5c699b19b1cf54fa8da1394",
+    "commit" : "e20f970bf65afb064eed1fddf19f005ac090caea",
+    "parentCommit" : "784df0b67e477d9877a5c2898bcfae8894193eea",
+    "changed" : [ "src/test/java/dev/unimute/preflight/host/HostIndexJarBuilderTest.java", "src/test/java/dev/unimute/preflight/host/HostMemberProjectionTest.java", "src/test/java/dev/unimute/preflight/host/HostStructureIndexTest.java", "src/test/java/dev/unimute/preflight/host/JarInjectionTargetProjectionTest.java", "src/test/java/dev/unimute/preflight/host/RealHostIndexTest.java" ],
+    "reason" : "CLS-006 归档：新增 5 项、变更 0 项、移除 0 项——合并 L3（layer/L3-host-index @ 18bd9037）：新增 src/test/java/dev/unimute/preflight/host/HostIndexJarBuilderTest.java、src/test/java/dev/unimute/preflight/host/HostMemberProjectionTest.java、src/test/java/dev/unimute/preflight/host/HostStructureIndexTest.java、src/test/java/dev/unimute/preflight/host/JarInjectionTargetProjectionTest.java、src/test/java/dev/unimute/preflight/host/RealHostIndexTest.java；宿主索引与 mojmap?intermediary 投影的产品代码不在冻结清单管辖，docs/host-index.md 亦不在。"
   } ]
 }

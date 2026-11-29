@@ -94,17 +94,6 @@ public final class FabricConverter {
      */
     private static final Set<String> MIXIN_CONFIG_IGNORED_KEYS =
             Set.of("verbose", "setSourceFile");
-    /**
-     * 有语义但我们没有槽位的 Mixin 配置排序键：{@code priority}（配置级权重）与 {@code mixinPriority}
-     * （同一目标类上多个 mixin 的应用顺序），上游缺省都是 1000。
-     *
-     * <p>口径：**读它并校验取值**（不是整数就是配置写坏，拒绝），但**不写进 {@code ignoredKeys}**——
-     * 那栏的语义是「我们没认、丢了」，把读了的键写进去等于在台账里留一句假话。
-     * 排序真正生效要等 IR 加槽位（L3 在做：`MixinConfig.priority` / `mixinPriority`，缺省 1000），
-     * 槽位落地后这里把值填进去，读取点已经在。
-     */
-    private static final Set<String> MIXIN_CONFIG_ORDERING_KEYS = Set.of("priority", "mixinPriority");
-
 
     private record SlotContract(UmIr.Slot slot, String methodName, String descriptor, String sourceInterface) {}
 
@@ -957,7 +946,9 @@ public final class FabricConverter {
                     requiredCount,
                     ignoredKeys(config),
                     List.copyOf(mixinClasses),
-                    new UmIr.Origin(SOURCE_LOADER, jar.qualify(configEntry), originPointer)));
+                    new UmIr.Origin(SOURCE_LOADER, jar.qualify(configEntry), originPointer),
+                    MixinOrdering.weight(config, "priority"),
+                    MixinOrdering.weight(config, "mixinPriority")));
         }
 
         /**
@@ -1346,27 +1337,17 @@ public final class FabricConverter {
         }
 
         private void rejectUnsupportedMixinKeys(com.fasterxml.jackson.databind.JsonNode config, String configEntry) {
-            for (String orderingKey : MIXIN_CONFIG_ORDERING_KEYS) {
-                if (config.has(orderingKey) && !config.get(orderingKey).isIntegralNumber()) {
-                    refuseModDefect("Mixin 配置 " + configEntry + " 的 " + orderingKey + " 必须是整数（上游缺省 1000），实际 \""
-                                    + config.get(orderingKey).asText() + "\"：读不出来就没法按上游顺序应用",
+            // 排序键的取值校验与折默认值的规则只有一份（{@link MixinOrdering}）：三个转换器读同一份格式，
+            // 默认值各写一份就会出现「Fabric 折 1000、Forge 折别的」这种只看注入顺序才发现的错配。
+            for (String orderingKey : MixinOrdering.KEYS) {
+                String problem = MixinOrdering.problem(config, orderingKey);
+                if (problem != null) {
+                    refuseModDefect(
+                            "Mixin 配置 " + configEntry + " 的 " + orderingKey + " " + problem,
                             List.of(configEntry + "#/" + orderingKey),
                             "MIXIN_CONFIG_INVALID");
                 }
             }
-
-            // 排序键：值读出来校验过，但 IR 还没有槽位 → 记缺口（我方债）。槽位落地后这里换成读值，
-            // 同时删掉这条产出点；在那之前不许把它塞进 ignoredKeys（那一栏是「没认出来、丢了」）。
-            for (String orderingKey : MIXIN_CONFIG_ORDERING_KEYS) {
-                if (config.has(orderingKey) && config.get(orderingKey).isIntegralNumber()) {
-                    unsupportedMetadataKey(
-                            "mixinConfig." + orderingKey + " (=" + config.get(orderingKey).asInt() + ") ("
-                                    + configEntry + ")",
-                            configEntry + "#/" + orderingKey,
-                            "配置排序权重：UMIR v1 的 MixinConfig 还没有该槽位，本次按上游缺省 1000 处理（能力缺口）");
-                }
-            }
-
 
             for (String key : new TreeMap<>(asMap(config)).keySet()) {
                 if (MIXIN_CONFIG_SUPPORTED_KEYS.contains(key) || MIXIN_CONFIG_IGNORED_KEYS.contains(key)) {

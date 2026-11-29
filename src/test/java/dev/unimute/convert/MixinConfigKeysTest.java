@@ -1,5 +1,6 @@
 package dev.unimute.convert;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -23,16 +24,16 @@ class MixinConfigKeysTest {
     private static final String CONFIG = "keys.mixins.json";
 
     /**
-     * 排序键被校验、且不写进 {@code ignoredKeys}。
+     * 排序键被校验、按值承载、且不写进 {@code ignoredKeys}。
      *
-     * <p>`ignoredKeys` 的语义是「这个键我们没认、丢了」。`priority`/`mixinPriority` 我们校验了取值，
-     * 把值写进去等于在台账里留一句假话——报表读那一栏是为了知道「放弃了什么」，写进去会让读者以为它被处理过。
+     * <p>`ignoredKeys` 的语义是「这个键我们没认、丢了」。`priority`/`mixinPriority` 我们读了值，
+     * 把名字写进去等于在台账里留一句假话——报表读那一栏是为了知道「放弃了什么」，写进去会让读者以为它被处理过。
      *
-     * <p>排序生效要等 {@code UmIr.MixinConfig} 加 {@code priority}/{@code mixinPriority} 槽位（L3）。
-     * 在那之前它们的正确归宿是**缺口**（我方债，写清「没承载」），既不是静默放行也不是忽略键。
+     * <p>槽位（{@code UmIr.MixinConfig.priority}/{@code mixinPriority}）落地前，它们的归宿是缺口；
+     * 落地后必须有值承载且**不再产生缺口**——「校验过就按缺省处理」等于把上游的应用顺序换成我们自己的。
      */
     @Test
-    void orderingKeysAreValidatedAndRecordedAsGapsUntilIrHasTheSlot(@TempDir Path directory) throws IOException {
+    void orderingKeysAreValidatedAndCarriedWithoutGaps(@TempDir Path directory) throws IOException {
         Path jar = jar(directory, """
                 {
                   "package": "com.example.mixin",
@@ -50,10 +51,13 @@ class MixinConfigKeysTest {
         assertTrue(
                 ignored.stream().noneMatch(key -> key.startsWith("priority") || key.startsWith("mixinPriority")),
                 "读了的键不许出现在「我们放弃了什么」里：" + ignored);
+        assertEquals(1100, converted.ir().mixins().get(0).priority(), "配置级优先级要按值承载");
+        assertEquals(1500, converted.ir().mixins().get(0).mixinPriority(), "类级缺省优先级要按值承载");
         assertTrue(
-                converted.gaps().stream().anyMatch(gap -> gap.declaration().startsWith("mixinConfig.priority")
-                        && gap.code().equals(CapabilityGapCodes.Code.METADATA_KEY_UNSUPPORTED.code())),
-                "槽位没到之前，排序键必须是缺口（我方债），不许静默放行：" + converted.gaps());
+                converted.gaps().stream()
+                        .noneMatch(gap -> gap.declaration().startsWith("mixinConfig.priority")
+                                || gap.declaration().startsWith("mixinConfig.mixinPriority")),
+                "槽位落地后排序键不再是缺口，否则正常制品会背着一条永不清零的债：" + converted.gaps());
     }
 
     /** 取值读不出来（不是整数）就是配置写坏：拒绝，并指出是哪个键。 */

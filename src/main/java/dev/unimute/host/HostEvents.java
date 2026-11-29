@@ -106,7 +106,24 @@ public final class HostEvents {
     }
 
     private final Map<EventKind, Set<Subscription>> subscriptions = new EnumMap<>(EventKind.class);
+    /** live 通道：运行期交进来的监听器对象本身，键是 {@link Subscription#key()}。 */
+    private final Map<String, LiveListener> live = new java.util.LinkedHashMap<>();
     private final ListenerResolver resolver;
+
+    /**
+     * 运行期订阅：不靠「回调类 + 回调方法」这种源码级描述，直接存模组交进来的对象。
+     *
+     * <p>真实制品里 lambda 与匿名类的形状千变万化，靠字符串描述只能猜；订阅登记发生在模组调用
+     * {@code register(listener)} 的那一刻，那就把那个对象本身留下来，派发时直接调用。
+     */
+    public record LiveListener(String handle, String method, Object listener) {
+
+        public LiveListener {
+            requireText(handle, "live.handle");
+            requireText(method, "live.method");
+            Objects.requireNonNull(listener, "live.listener");
+        }
+    }
 
     public HostEvents(ListenerResolver resolver) {
         this.resolver = Objects.requireNonNull(resolver, "resolver");
@@ -134,6 +151,62 @@ public final class HostEvents {
     }
 
     /**
+     * 运行期订阅一条：登记成与声明式订阅同一种 {@link Subscription}，因此报告与计数口径完全一致。
+     *
+     * @param listener 模组交进来的监听器对象；识别不出可调用方法的形状时按缺口拒绝，不假装登记成功
+     */
+    public Result subscribeLive(EventKind kind, String modId, Object listener) {
+        Objects.requireNonNull(modId, "modId");
+        Objects.requireNonNull(listener, "listener");
+        if (kind == null) {
+            return new Result.Rejected(HostFailure.refuseLoaderGap(
+                    "host-events",
+                    "EVENT_TYPE_UNSUPPORTED",
+                    "CLS-004",
+                    modId,
+                    "模组 " + modId + " 订阅了宿主没有的事件类型：宿主只有 " + EventKind.byKey().keySet() + " 六种"));
+        }
+        java.lang.reflect.Method callable = callableMethodOf(listener);
+        if (callable == null) {
+            return new Result.Rejected(HostFailure.refuseLoaderGap(
+                    "host-events",
+                    "EVENT_LISTENER_UNRESOLVED",
+                    "CLS-004",
+                    modId,
+                    "模组 " + modId + " 交给事件的监听器 " + listener.getClass().getName()
+                            + " 没有可调用的单参方法，宿主无法派发"));
+        }
+        Result subscribed = subscribe(modId, kind, listener.getClass().getName(), callable.getName());
+        if (subscribed instanceof Result.Subscribed subscribedOne) {
+            live.put(
+                    subscribedOne.subscription().key(),
+                    new LiveListener(listener.getClass().getName(), callable.getName(), listener));
+        }
+        return subscribed;
+    }
+
+    /**
+     * 监听器对象上唯一的单参方法：lambda 与匿名类都只有一个，接口的默认方法不算。
+     *
+     * @return 找不到时返回 {@code null}，由调用方按缺口拒绝
+     */
+    static java.lang.reflect.Method callableMethodOf(Object listener) {
+        for (java.lang.reflect.Method method : listener.getClass().getDeclaredMethods()) {
+            if (method.getParameterCount() == 1 && !method.isSynthetic()) {
+                method.trySetAccessible();
+                return method;
+            }
+        }
+        for (java.lang.reflect.Method method : listener.getClass().getMethods()) {
+            if (method.getParameterCount() == 1 && method.getDeclaringClass() != Object.class) {
+                method.trySetAccessible();
+                return method;
+            }
+        }
+        return null;
+    }
+
+    /**
      * 派发一次事件。
      *
      * @param event 事件对象；监听器拿到的是同一个对象，宿主不加工也不复制
@@ -148,6 +221,23 @@ public final class HostEvents {
         List<Subscription> unresolved = new ArrayList<>();
         List<HostFailure> failures = new ArrayList<>();
         for (Subscription subscription : ordered) {
+            LiveListener liveListener = live.get(subscription.key());
+            if (liveListener != null) {
+                try {
+                    callLive(liveListener, event);
+                    delivered.add(subscription);
+                } catch (RuntimeException | LinkageError thrown) {
+                    failures.add(HostFailure.refuseModDefect(
+                            subscription.modId(),
+                            "EVENT_DISPATCH_FAILED",
+                            "CLS-022",
+                            "监听器 " + liveListener.handle() + "#" + liveListener.method() + " 处理 "
+                                    + kind.key() + " 时抛出 " + thrown.getClass().getName() + ": "
+                                    + thrown.getMessage(),
+                            List.of("event/" + kind.key() + "#" + liveListener.handle())));
+                }
+                continue;
+            }
             Resolution resolution = resolver.resolve(
                     subscription.modId(), subscription.callbackClass(), subscription.callbackMethod());
             if (resolution instanceof Resolution.Unresolved) {
@@ -179,6 +269,28 @@ public final class HostEvents {
             }
         }
         return new Dispatch(delivered, unresolved, failures);
+    }
+
+    /** 调用运行期监听器：一个参数，事件对象原样传进去。 */
+    private static void callLive(LiveListener liveListener, Object event) {
+        java.lang.reflect.Method callable = callableMethodOf(liveListener.listener());
+        if (callable == null) {
+            throw new IllegalStateException("运行期监听器 " + liveListener.handle() + " 在派发时已没有可调用方法");
+        }
+        try {
+            callable.invoke(liveListener.listener(), event);
+        } catch (java.lang.reflect.InvocationTargetException thrown) {
+            Throwable cause = thrown.getCause();
+            if (cause instanceof RuntimeException runtime) {
+                throw runtime;
+            }
+            if (cause instanceof LinkageError broken) {
+                throw broken;
+            }
+            throw new IllegalStateException(cause == null ? "监听器抛出未知异常" : cause.getMessage(), cause);
+        } catch (IllegalAccessException refused) {
+            throw new IllegalStateException("运行期监听器无法反射调用: " + refused.getMessage(), refused);
+        }
     }
 
     /** 某一事件类型上的全部订阅，按固定顺序。 */

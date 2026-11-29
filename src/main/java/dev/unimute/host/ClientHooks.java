@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -55,6 +56,8 @@ public final class ClientHooks {
     }
 
     private final Set<Binding> bindings = new LinkedHashSet<>();
+    /** live 通道：运行期交进来的 tick 监听器对象本身，键是 {@link Binding#key()}。 */
+    private final Map<String, Object> live = new java.util.LinkedHashMap<>();
     private final ListenerResolver resolver;
     private final boolean headless;
 
@@ -98,6 +101,22 @@ public final class ClientHooks {
         }
         bindings.add(binding);
         return new Result.Bound(binding);
+    }
+
+    /**
+     * 运行期绑定一条 tick 钩子：监听器对象本身留在表上，派发时直接调用。
+     *
+     * @param listener 模组交进来的对象；描述用它的类名，供日志与记账定位
+     */
+    public Result bindLive(String modId, String point, Object listener) {
+        Objects.requireNonNull(modId, "modId");
+        Objects.requireNonNull(listener, "listener");
+        ClientHook hook = ClientHook.TICK;
+        Result bound = bind(modId, hook, point, listener.getClass().getName());
+        if (bound instanceof Result.Bound done) {
+            live.put(done.binding().key(), listener);
+        }
+        return bound;
     }
 
     /** 一次 tick 派发的三栏结果：调用成功、声明了但接不到监听器、监听器抛异常。 */

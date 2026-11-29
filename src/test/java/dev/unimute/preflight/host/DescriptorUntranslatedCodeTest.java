@@ -28,7 +28,7 @@ class DescriptorUntranslatedCodeTest {
     @Test
     void descriptorTypeWeCannotTranslateIsOurDebtNotTheMods(@TempDir Path directory) throws IOException {
         JarInjectionTargetRegistry registry = registry(directory)
-                .defining(HOST, "java/lang/Object", new String[] {"tick(Lnet/minecraft/class_1234;)V"}, new String[0])
+                .defining(HOST, "java/lang/Object", new String[] {"tick:(Lnet/minecraft/class_1234;)V"}, new String[0])
                 .build();
 
         // class_1234 既不在索引里，也没有映射表可查：拿它去比宿主成员表得出的「不一致」不成立。
@@ -48,7 +48,7 @@ class DescriptorUntranslatedCodeTest {
     @Test
     void translatableDescriptorThatHostDoesNotDeclareStaysAModDefect(@TempDir Path directory) throws IOException {
         JarInjectionTargetRegistry registry = registry(directory)
-                .defining(HOST, "java/lang/Object", new String[] {"tick(Ljava/lang/String;)V"}, new String[0])
+                .defining(HOST, "java/lang/Object", new String[] {"tick:(Ljava/lang/String;)V"}, new String[0])
                 .build();
 
         // 描述符里只有平台类：换算必然成功，宿主确实没有 (J)V 这个签名 → 模组写错了。

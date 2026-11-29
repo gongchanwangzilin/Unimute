@@ -1066,5 +1066,15 @@
     "parentCommit" : "3bd98890f33d7b7a047e2d9d988a3408514a7dab",
     "changed" : [ "src/test/java/dev/unimute/failure/EventCodesTest.java" ],
     "reason" : "新增 0 项、变更 1 项、移除 0 项——登记四个分类链路事件码（CLASSIFY_CHOICE / CLASSIFY_TIE / CLASSIFY_UNKNOWN / LAUNCHER_CONTRADICTS_ARTIFACT），变更的是 src/test/java/dev/unimute/failure/EventCodesTest.java 的清单断言，只动事件码表、不动 CLS-005 的契约内容"
+  }, {
+    "seq" : 107,
+    "version" : "1.2.134",
+    "manifestSha256" : "cf3154a53a94752c7aa2c11455ff69b1edee03a8d8b55acf4dea77c8984c3396",
+    "anchorSha256" : "03750ea415a75e79ce6f33d578865e753b2c779550f844f375b786cd094e6dac",
+    "previousEntrySha256" : "68bc8d979caffd78496a911784345bc51c1ee676e20d727ac725da1c172ba293",
+    "commit" : "20d53d0df268aefa2e1a1ed9d0af3da79b46d16d",
+    "parentCommit" : "6fe50fc2feed851f5aa8ad9def0fdaffb463ca75",
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/inject/AccessorInvokerEngineTest.java", "src/test/java/dev/unimute/inject/AccessorInvokerPlanTest.java", "src/test/java/dev/unimute/inject/InjectionPlanParserTest.java", "src/test/java/dev/unimute/preflight/host/DescriptorUntranslatedCodeTest.java" ],
+    "reason" : "新增 2 项、变更 3 项、移除 0 项——合入 L4 e08ff4a6 带来的两件新用例（AccessorInvokerEngineTest / AccessorInvokerPlanTest），并改 src/test/java/dev/unimute/inject/InjectionPlanParserTest.java 的 accessor 前缀推导规格、CapabilityGapCodesTest 的码表清单，涉及 CLS-005"
   } ]
 }

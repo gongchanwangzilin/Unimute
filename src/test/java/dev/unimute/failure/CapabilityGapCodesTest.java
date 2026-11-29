@@ -73,7 +73,11 @@ class CapabilityGapCodesTest {
             "MIXIN_TARGET_COVERAGE_UNPROVEN",
             "MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN",
             "LAUNCH_PLUGIN_UNSUPPORTED",
-            "HOST_INDEX_PROVENANCE_MISMATCH");
+            "HOST_INDEX_PROVENANCE_MISMATCH",
+            "CLAUSE_REGISTRY_UNAVAILABLE",
+            "MOD_IDENTITY_UNKNOWN",
+            "UI_BRAND_TITLE_FAILED",
+            "UI_BRAND_TITLE_THREAD_UNPROVEN");
 
     /** 转换侧缺口码族：元数据与制品形态我们还没做到的，与宿主侧缺口分开登记。 */
     private static final Set<String> SOURCE_SIDE_GAPS = Set.of(
@@ -99,6 +103,18 @@ class CapabilityGapCodesTest {
 
     /** 中间产物自证缺口：我们读到的索引与被消费的语义不合（过期索引/指纹不符）。 */
     private static final Set<String> INDEX_SIDE_GAPS = Set.of("HOST_INDEX_PROVENANCE_MISMATCH");
+
+    /**
+     * L1 自己的缺口码族：条款表取不到、模组身份判不出、界面品牌没换成我们的。
+     *
+     * <p>它们不以 {@code MIXIN_TARGET_} 开头，所以必须在家族清单里点名——否则「缺口码只许来自已声明的家族」
+     * 这条用例会把一个**真实登记过**的码判成野码，而那正是它存在的理由的反面。
+     */
+    private static final Set<String> DIAGNOSTIC_SIDE_GAPS = Set.of(
+            "CLAUSE_REGISTRY_UNAVAILABLE",
+            "MOD_IDENTITY_UNKNOWN",
+            "UI_BRAND_TITLE_FAILED",
+            "UI_BRAND_TITLE_THREAD_UNPROVEN");
 
     @Test
     void registeredSetMatchesDeclaredCodesExactly() {
@@ -143,6 +159,7 @@ class CapabilityGapCodesTest {
                             || SOURCE_SIDE_GAPS.contains(code)
                             || LAUNCH_SIDE_GAPS.contains(code)
                             || INDEX_SIDE_GAPS.contains(code)
+                            || DIAGNOSTIC_SIDE_GAPS.contains(code)
                             || code.equals("SOURCE_LOADER_UNSUPPORTED")
                             || code.equals("ENTRYPOINT_ARGUMENT_UNSUPPORTED")
                             || code.equals("MIXIN_INJECTOR_UNSUPPORTED")

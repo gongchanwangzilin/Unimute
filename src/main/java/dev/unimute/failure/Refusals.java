@@ -15,6 +15,15 @@ public final class Refusals {
      */
     public static final String MOD_ID_DUPLICATE = "MOD_ID_DUPLICATE";
 
+    /**
+     * 两份加载器元数据同时存在（{@code fabric.mod.json} 与 {@code mods.toml}/{@code neoforge.mods.toml}）：
+     * 两条转换路径都会把对方的声明当成不存在，按哪一条都会丢掉另一半声明，所以不猜。
+     *
+     * <p>登记在这里的理由不是好看：按码聚合的报表只认码表里的名字，裸字符串会被算成「未登记码」，
+     * 于是这条真实拒绝在统计里既不在 {@code MOD_DEFECT} 也不算缺口，凭空消失一栏。
+     */
+    public static final String MOD_METADATA_AMBIGUOUS = "MOD_METADATA_AMBIGUOUS";
+
     private Refusals() {}
 
     public static LoadRefusal refuse(FailureClassifier.Draft draft) {

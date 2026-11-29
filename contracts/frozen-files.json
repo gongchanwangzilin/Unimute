@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.66",
+  "frozenVersion" : "1.2.67",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "CLS-006 归档：新增 1 项、变更 2 项、移除 0 项——新增 src/test/java/dev/unimute/failure/RefusalHeaderConsistencyTest.java（行头桶名必须等于 tally 统计栏的不变式）；变更 src/test/java/dev/unimute/failure/FailureTrichotomyTest.java（缺目标的内层码是能力缺口时外层拒绝改用内层码）与 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（通配码入册）。",
-    "added" : [ "src/test/java/dev/unimute/failure/RefusalHeaderConsistencyTest.java" ],
-    "changed" : [ "build.gradle（928f7bf4991900fa09aad47dcee4a6a2ce99c31b02ef05b32906aabdaf5fdec9 → 1f69b5d6353f1b574bba23f44c0a70811927bd070131d1a2eda6ac4778e44a44）", "src/test/java/dev/unimute/failure/FailureTrichotomyTest.java（d6fbd22b99cc0a89ace75d5506a54c2142c3b1d6d62462d499a62d38b1c3df26 → 2d75b4b3b97f6c027674a3561acc39fbbd3b9fe7addb3cee10e605c116588ec6）" ],
+    "reason" : "CLS-006 归档：新增 2 项、变更 1 项、移除 0 项——新增 src/test/java/dev/unimute/preflight/host/RegistryAccessVerdictTest.java 与 RegistryMemberNamespaceTest.java（L3 的访问裁决与命名空间槽位用例）；变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（登记 SLICE_ENDPOINT_UNSUPPORTED 为端点形态缺口的唯一码）。",
+    "added" : [ "src/test/java/dev/unimute/preflight/host/RegistryAccessVerdictTest.java", "src/test/java/dev/unimute/preflight/host/RegistryMemberNamespaceTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（75df8608cbed10fde60f54a7a82a2846a2a8fd749bb5dbbbd7686da2fd42d6d9 → 29a03dcd18c6a45a8c30735045ae3839ff01697b8d4b363d0d0a7cfdd5361e6e）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -243,6 +243,11 @@
     "added" : [ "src/test/java/dev/unimute/failure/RefusalHeaderConsistencyTest.java" ],
     "changed" : [ "build.gradle（928f7bf4991900fa09aad47dcee4a6a2ce99c31b02ef05b32906aabdaf5fdec9 → 1f69b5d6353f1b574bba23f44c0a70811927bd070131d1a2eda6ac4778e44a44）", "src/test/java/dev/unimute/failure/FailureTrichotomyTest.java（d6fbd22b99cc0a89ace75d5506a54c2142c3b1d6d62462d499a62d38b1c3df26 → 2d75b4b3b97f6c027674a3561acc39fbbd3b9fe7addb3cee10e605c116588ec6）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "CLS-006 归档：新增 2 项、变更 1 项、移除 0 项——新增 src/test/java/dev/unimute/preflight/host/RegistryAccessVerdictTest.java 与 RegistryMemberNamespaceTest.java（L3 的访问裁决与命名空间槽位用例）；变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（登记 SLICE_ENDPOINT_UNSUPPORTED 为端点形态缺口的唯一码）。",
+    "added" : [ "src/test/java/dev/unimute/preflight/host/RegistryAccessVerdictTest.java", "src/test/java/dev/unimute/preflight/host/RegistryMemberNamespaceTest.java" ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（75df8608cbed10fde60f54a7a82a2846a2a8fd749bb5dbbbd7686da2fd42d6d9 → 29a03dcd18c6a45a8c30735045ae3839ff01697b8d4b363d0d0a7cfdd5361e6e）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -356,6 +361,8 @@
     "src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java" : [ "bareFieldNameResolvesToo", "bareNameOnAnInterfaceDefaultMethodResolves", "bareNameThatMatchesExactlyOneMemberResolvesWithItsRealDescriptor", "bareNameThatMatchesNothingIsNotReportedAsMalformed", "bareNameWithTwoOverloadsIsRefusedListingEveryCandidate", "descriptorlessShapesFromRefmapAreNotMalformed", "interfaceDefaultAndImplementorOverrideCountAsOneMemberNotTwo", "rewriteWithInterface", "writeClass" ],
     "src/test/java/dev/unimute/preflight/host/JarInjectionTargetProjectionTest.java" : [ "productionPreflightAcceptsWhatItRefusedWithoutTheProjection", "projectionNeverInventsAMemberThatTheHostDoesNotDeclare", "registryWithProjectionResolvesToMojmapCoordinates", "registryWithoutProjectionRefusesTheIntermediaryTarget", "tick" ],
     "src/test/java/dev/unimute/preflight/host/RealHostIndexTest.java" : [ "classOf", "describe", "isVanilla", "namespaceOf", "realClientJarIsIndexedInBothNamespaces", "realHostIndexClearsClassUnresolvedForRealArtifacts", "requireInputs", "unmappedClassesAreWhyOneIndexServesOneNamespace" ],
+    "src/test/java/dev/unimute/preflight/host/RegistryAccessVerdictTest.java" : [ "method", "privateMemberIsNotAccessibleWithoutAnyWidener", "sameMemberBecomesWidenedOnceTheWidenerIsInTheRegistry", "unresolvableTargetGetsNoAccessVerdictAtAll" ],
+    "src/test/java/dev/unimute/preflight/host/RegistryMemberNamespaceTest.java" : [ "fieldNamespaceResolvesTheFieldOnly", "methodNamespaceResolvesTheMethodAndIgnoresTheField", "sameNameFieldAndMethodIsAmbiguousWithoutANamespace" ],
     "src/test/java/dev/unimute/preflight/selector/SelectorResolverTest.java" : [ "explicitDescriptorPassesThroughAndRegexStaysUnexplained", "methodDeclaredByTheDirectParentResolves", "nameMissingFromTheExploredHierarchyIsUnresolved", "overloadedNameIsAmbiguousAndListsEveryCandidate", "uniquelyNamedMethodResolvesToTheHostDescriptor" ],
     "src/test/java/dev/unimute/preflight/selector/SelectorWildcardTest.java" : [ "wildcardPrefixIsALegalFormWeDoNotInterpret", "wildcardStaysDistinctFromRegexAndFromMissingMembers" ],
     "src/test/java/dev/unimute/spec/IrSpecDocTest.java" : [ "addProperties", "fieldTableMatchesSchemaBothWays", "specDeclaresCapabilityBoundaryAndRefusals" ],
@@ -686,7 +693,7 @@
     "sha256" : "7a6a96d0390871072582bbc4010b6085b08936df4e87ae6db1a5302174f227ae"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java",
-    "sha256" : "75df8608cbed10fde60f54a7a82a2846a2a8fd749bb5dbbbd7686da2fd42d6d9"
+    "sha256" : "29a03dcd18c6a45a8c30735045ae3839ff01697b8d4b363d0d0a7cfdd5361e6e"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapTest.java",
     "sha256" : "858268e62461b5474e1603628bb41c4ac02024b7f5f0555e6932f252d4461661"
@@ -846,6 +853,12 @@
   }, {
     "path" : "src/test/java/dev/unimute/preflight/host/RealHostIndexTest.java",
     "sha256" : "3c662ddccefbf5a3542382b8751aaf987aa9f6ef6c61657c47a08cf8fb7ad96b"
+  }, {
+    "path" : "src/test/java/dev/unimute/preflight/host/RegistryAccessVerdictTest.java",
+    "sha256" : "b682af73eccfb1e3d4d3bd157a17da8a710b6abbaf95b56ec80367545937a042"
+  }, {
+    "path" : "src/test/java/dev/unimute/preflight/host/RegistryMemberNamespaceTest.java",
+    "sha256" : "88dc031de6af78f068941b450c4ac1a171d2cdfa1f75576c06e89a3046e885f1"
   }, {
     "path" : "src/test/java/dev/unimute/preflight/selector/SelectorResolverTest.java",
     "sha256" : "475637417019de2edc8f2766cca29752a28084dacbc0d298e4d74fefa0531508"

@@ -53,6 +53,14 @@ public final class CapabilityGapCodes {
          * 与「通配多命中」记成一个数，而两者的修法完全不同。
          */
         MIXIN_TARGET_WILDCARD_UNSUPPORTED,
+        /**
+         * 注入点 / slice 端点用了我们不解释的 {@code @At} 形态（{@code @At("STORE")} 这类）。
+         *
+         * <p><b>这是唯一的名字</b>：转换期与注入期说的是同一件事（「我们不解释这个端点形态」），
+         * 此前转换器写 {@code MIXIN_SLICE_UNSUPPORTED}、注入器写 {@code SLICE_ENDPOINT_UNSUPPORTED}，
+         * 同一种失败两种记法——审计时会被读成两类问题，报表口径也就对不上。
+         */
+        SLICE_ENDPOINT_UNSUPPORTED,
         /** 方法不存在，且继承链已完整探查后仍不存在。 */
         MIXIN_TARGET_MEMBER_UNRESOLVED,
         /** 无法推断：父类不在索引内，或更上层仍存在未探查的层级（继承推断只做一层）。 */
@@ -139,6 +147,7 @@ public final class CapabilityGapCodes {
             Code.MIXIN_TARGET_MEMBER_AMBIGUOUS.code(),
             Code.MIXIN_TARGET_NOT_ACCESSIBLE.code(),
             Code.MIXIN_TARGET_WILDCARD_UNSUPPORTED.code(),
+            Code.SLICE_ENDPOINT_UNSUPPORTED.code(),
             Code.MIXIN_TARGET_MEMBER_UNRESOLVED.code(),
             Code.MIXIN_TARGET_INHERITED_UNSUPPORTED.code(),
             Code.SOURCE_LOADER_UNSUPPORTED.code(),

@@ -390,5 +390,15 @@
     "parentCommit" : "07d7c0540c32f9d0433b5eedf05fe0b1494024b0",
     "changed" : [ "build.gradle", "src/test/java/dev/unimute/failure/FailureTrichotomyTest.java", "src/test/java/dev/unimute/failure/RefusalHeaderConsistencyTest.java" ],
     "reason" : "CLS-006 归档：新增 1 项、变更 2 项、移除 0 项——新增 src/test/java/dev/unimute/failure/RefusalHeaderConsistencyTest.java（行头桶名必须等于 tally 统计栏的不变式）；变更 src/test/java/dev/unimute/failure/FailureTrichotomyTest.java（缺目标的内层码是能力缺口时外层拒绝改用内层码）与 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（通配码入册）。"
+  }, {
+    "seq" : 40,
+    "version" : "1.2.67",
+    "manifestSha256" : "6acae2e34906f003e03577afe2c18ba9ac51bb1d9563141d859203e11eacb0cb",
+    "anchorSha256" : "5254b545ea2f75416efb4c3504803f0bccc293330f67279a2dd189903f755e10",
+    "previousEntrySha256" : "e4e696ad3e01a40e7e233aa3baf7440a1273dad0a6b7a2a00c834ee394fdef34",
+    "commit" : "831fae2f8554af7db926bdd25ba0cd1f12fe3d44",
+    "parentCommit" : "5796a2c622509718ed2fb0cdf07eccc9b02da22a",
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/preflight/host/RegistryAccessVerdictTest.java", "src/test/java/dev/unimute/preflight/host/RegistryMemberNamespaceTest.java" ],
+    "reason" : "CLS-006 归档：新增 2 项、变更 1 项、移除 0 项——新增 src/test/java/dev/unimute/preflight/host/RegistryAccessVerdictTest.java 与 RegistryMemberNamespaceTest.java（L3 的访问裁决与命名空间槽位用例）；变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（登记 SLICE_ENDPOINT_UNSUPPORTED 为端点形态缺口的唯一码）。"
   } ]
 }

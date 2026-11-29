@@ -28,6 +28,7 @@ class CapabilityGapCodesTest {
             "SELECTOR_TARGET_ARRAY_UNSUPPORTED");
 
     private static final Set<String> EXPECTED = Set.of(
+            "MIXIN_TARGET_MEMBER_MALFORMED",
             "MIXIN_TARGET_SCOPE_UNSUPPORTED",
             "MIXIN_TARGET_CLASS_UNRESOLVED",
             "MIXIN_TARGET_SIGNATURE_MISMATCH",

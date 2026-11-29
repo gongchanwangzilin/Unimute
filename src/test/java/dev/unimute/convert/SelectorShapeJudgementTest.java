@@ -61,9 +61,9 @@ class SelectorShapeJudgementTest {
                         .noneMatch(gap -> gap.declaration().startsWith("mixinSelector.named-without-refmap")),
                 "intermediary 形不是形态问题，不该在这里出缺口：" + converted.gaps());
         assertTrue(
-                converted.ir().mixins().get(0).targets().get(0).member().startsWith("method_1234"),
+                converted.ir().mixins().get(0).mixins().get(0).injectionTargets().get(0).member().startsWith("method_1234"),
                 "选择器原样交给预检：名字不许在转换期被改写，实际 "
-                        + converted.ir().mixins().get(0).targets().get(0).member());
+                        + converted.ir().mixins().get(0).mixins().get(0).injectionTargets().get(0).member());
     }
 
     /** 模组自有类上的命名空间成员名：本来就不重映射，这是正确形态，一条缺口都不该有。 */
@@ -74,7 +74,7 @@ class SelectorShapeJudgementTest {
         FabricConverter.Outcome.Converted converted = assertInstanceOf(
                 FabricConverter.Outcome.Converted.class, new FabricConverter().convert(jar));
 
-        String targetClass = converted.ir().mixins().get(0).targets().get(0).targetClass();
+        String targetClass = converted.ir().mixins().get(0).mixins().get(0).injectionTargets().get(0).targetClass();
         assertTrue(targetClass.startsWith("com.example."), "目标是模组自己的类，实际 " + targetClass);
         assertFalse(
                 converted.gaps().stream().anyMatch(gap -> gap.declaration().startsWith("mixinSelector")),

@@ -21,13 +21,17 @@ public final class CapabilityGapCodes {
     /**
      * 能力缺口码：插槽解析码（CLS-005）+ 来源加载器缺口码（CLS-006）+ 入口点参数缺口码（CLS-004）。
      *
-     * <p><b>{@link Code#MIXIN_TARGET_MEMBER_MALFORMED} 不在这张表里</b>，虽然它仍在 {@link Code} 中：
-     * 选择器文本本身不成形是模组写坏了，不是我们没做到。此前它被登记成缺口，后果是
-     * 「模组把选择器写错」被判成我方债——两边都失真：读报表的人替我们认了错，模组作者也不会去改。
+     * <p><b>{@link Code#MIXIN_TARGET_MEMBER_MALFORMED} 暂时仍在这张表里，这是刻意的时序</b>：
+     * 按判据「文本不成形 = 模组的事」，它该移到 {@code MOD_DEFECT} 桶；但 L2 眼下正借用它表达
+     * 「名字成形、我们认不出属于哪个命名空间」（{@code convert/GapLedger:193}，{@code named-without-refmap}），
+     * 那是<b>我方债</b>。先移出表，那一批拒绝就会在报表上被记成模组缺陷——本仓库最贵的一类错。
+     *
+     * <p>移出条件（缺一不可）：① {@link #MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN} 已登记（已满足）；
+     * ② {@code GapLedger#kindOf} 那一处改指新码。两步齐了才把这条移出。
      * 三桶的分工写在 {@link #MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN} 的注释里。
      */
     public enum Code {
-        /** 成员声明不是合法的 name+descriptor。<b>不是缺口</b>（模组的事），见类注释。 */
+        /** 成员声明不是合法的 name+descriptor。按判据不是缺口，因 L2 借用暂留表内，见类注释。 */
         MIXIN_TARGET_MEMBER_MALFORMED,
         /** 构造器 / 静态初始化器：v1 不做语义推断。 */
         MIXIN_TARGET_SCOPE_UNSUPPORTED,
@@ -211,6 +215,7 @@ public final class CapabilityGapCodes {
     }
 
     private static final List<String> REGISTERED = List.of(
+            Code.MIXIN_TARGET_MEMBER_MALFORMED.code(),
             Code.MIXIN_TARGET_SCOPE_UNSUPPORTED.code(),
             Code.MIXIN_TARGET_CLASS_UNRESOLVED.code(),
             Code.MIXIN_TARGET_SIGNATURE_MISMATCH.code(),

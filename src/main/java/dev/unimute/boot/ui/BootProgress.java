@@ -323,12 +323,33 @@ public final class BootProgress implements AutoCloseable {
                     + " jar=" + name
                     + " loader=" + reported.map(SplashMods.Mod::loader).orElse("")
                     + " state=" + reported.map(mod -> mod.state().name()).orElse(SplashMods.State.UNKNOWN.name())
-                    + " code=" + reported.map(SplashMods.Mod::code).orElse(reportOfThisRun ? "REPORT_ENTRY_MISSING" : "REPORT_STALE")
+                    + " code=" + reported.map(SplashMods.Mod::code).orElse(freshnessCode(reportOfThisRun, gameDirectory))
                     + " gaps=" + reported.map(mod -> String.join(",", mod.gaps())).orElse("")
                     + " report=" + (reportOfThisRun ? "this-run" : "stale"));
         }
         out.println("UNIMUTE_PROGRESS mods-summary=" + modSummary);
         render();
+    }
+
+    /**
+     * 报告没给出这一件的结论时的那一格码：三种情况是**三件事**，不许合成一个。
+     *
+     * <ul>
+     *   <li>{@code REPORT_ENTRY_MISSING}——本次报告确实写了，但里面没有这一件；</li>
+     *   <li>{@code REPORT_PENDING}——本次还没生成报告（启动早期，盘上那份压根不存在）；</li>
+     *   <li>{@code REPORT_STALE}——盘上那份存在，但它是上一次启动留下的。</li>
+     * </ul>
+     *
+     * <p>后两者原来合成 {@code REPORT_STALE}，于是启动早期的正常状态被读成「读到了旧账」——
+     * 同一进程里先判「旧」再写「新」，读者会以为出错。**「还没生成」与「读到旧的」后果完全不同：
+     * 前者等一会就好，后者说明这一轮的结论没写下来。**
+     */
+    private static String freshnessCode(boolean reportOfThisRun, Path gameDirectory) {
+        if (reportOfThisRun) {
+            return "REPORT_ENTRY_MISSING";
+        }
+        Path report = gameDirectory.resolve(SplashMods.REPORT_FILE);
+        return Files.isRegularFile(report) ? "REPORT_STALE" : "REPORT_PENDING";
     }
 
     /** 盘上那份报告是不是本次启动写的：修改时间不早于本次启动时刻才算。 */

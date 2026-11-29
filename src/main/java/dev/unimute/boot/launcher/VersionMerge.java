@@ -245,7 +245,7 @@ public final class VersionMerge {
         values.put("user_properties", "{}");
         values.put("user_type", "legacy");
         values.put("launcher_name", "unimute-boot");
-        values.put("launcher_version", "0.1.0");
+        values.put("launcher_version", dev.unimute.boot.CommandPlanner.LAUNCHER_VERSION);
         values.put("launcher_profiles_name", "unimute");
         values.put("resolution_width", "854");
         values.put("resolution_height", "480");

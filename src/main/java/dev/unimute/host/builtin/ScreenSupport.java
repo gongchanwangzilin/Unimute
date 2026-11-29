@@ -132,7 +132,30 @@ final class ScreenSupport {
                 method(builder.getClass(), "method_46434", int.class, int.class, int.class, int.class),
                 builder, x, y, width, height);
         Object button = invoke(method(sized.getClass(), "method_46431"), sized);
-        invoke(method(screen.getClass(), "method_37063", load(host, DRAWABLE)), screen, button);
+        invoke(declaredMethod(screen.getClass(), "method_37063", load(host, DRAWABLE)), screen, button);
+    }
+
+    /**
+     * 沿类链按「名字 + 形参」取成员，**含 protected/private，并放开访问**。
+     *
+     * <p>为什么不能用 {@link Class#getMethod}：原版把 {@code addDrawableChild}（{@code method_37063}）声明成
+     * {@code protected}，{@code getMethod} 只认 public，于是「我们按名+形参去反射一个父类的受保护方法」必然失败。
+     * 真实事故：点 {@code + Mods} → {@code method_37063 不存在（形参 1 个）} → 异常穿过 {@code mouseClicked}
+     * 打死客户端（玩家看到的是「点一下就保存世界然后退出」）。
+     */
+    static Method declaredMethod(Class<?> owner, String name, Class<?>... parameters) {
+        for (Class<?> type = owner; type != null; type = type.getSuperclass()) {
+            for (Method candidate : type.getDeclaredMethods()) {
+                if (!name.equals(candidate.getName())
+                        || !java.util.Arrays.equals(candidate.getParameterTypes(), parameters)) {
+                    continue;
+                }
+                candidate.setAccessible(true);
+                return candidate;
+            }
+        }
+        throw new IllegalStateException(SCREEN_UNRESOLVED + ": " + owner.getName() + "." + name
+                + " 不存在（形参 " + parameters.length + " 个）");
     }
 
     /** 退回标题屏：原版默认会退到「没有任何屏幕」，玩家只看到黑屏。 */
@@ -143,6 +166,12 @@ final class ScreenSupport {
         invoke(method(client.getClass(), "method_1507", load(host, SCREEN)), client, title);
     }
 
+    /** 失败的可读汇：一条带码台账 + 一行 stdout。闸门认这个名字，保证「按了没反应」不是静默降级。 */
+    static void reportDefect(String detail) {
+        dev.unimute.host.HostBridge.recordGap(SCREEN_UNRESOLVED, detail);
+        System.out.println(detail);
+    }
+
     /**
      * 按钮动作：调 {@code action}；失败时打一行码再抛出去——按下按钮什么都没发生是最坏的形态。
      */
@@ -151,9 +180,10 @@ final class ScreenSupport {
             if (method.getDeclaringClass() != Object.class) {
                 try {
                     action.run();
-                } catch (RuntimeException failed) {
-                    System.out.println(SCREEN_UNRESOLVED + ": 按钮动作失败 " + failed);
-                    throw failed;
+                } catch (RuntimeException | LinkageError failed) {
+                    // 这里不许抛：调用栈上面就是原版的 render/input 回调，一抛就是整个客户端死在玩家一次正常点击上。
+                    // 但「按了没反应」不能静默：留码、进台账（启动摘要能看到）。
+                    reportDefect(SCREEN_UNRESOLVED + ": 按钮动作失败（已记缺口，不往上抛）" + failed);
                 }
                 return method.getReturnType() == void.class ? null : Boolean.TRUE;
             }

@@ -284,10 +284,8 @@ public record LoadOutcomeModel(String headline, List<Row> rows, int gaps, int re
 
     /** 这一条明细算不算「我们放弃了」：负例、定位到却没落下、有意跳过、算不出来，四种都算。 */
     private static boolean lost(LoadReport.Detail detail) {
-        return detail.status().negative()
-                || detail.status() == LoadReport.StepStatus.LOCATED
-                || detail.status() == LoadReport.StepStatus.SKIPPED
-                || detail.status() == LoadReport.StepStatus.UNKNOWN;
+        // 判据只有一处：{@link dev.unimute.host.LoadReportHandle#lost}。界面与日志上的判决行必须是同一个数。
+        return dev.unimute.host.LoadReportHandle.lost(detail);
     }
 
     /** 一条损失的人话：{@code 码：subject → 理由}，码与理由都来自报告，本类不补任何字。 */

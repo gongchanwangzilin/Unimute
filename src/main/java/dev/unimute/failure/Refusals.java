@@ -131,6 +131,57 @@ public final class Refusals {
      */
     public static final String PROVIDES_IMPERSONATES = "PROVIDES_IMPERSONATES";
 
+    /**
+     * 制品声明了入口点，本次启动却没跑到它。
+     *
+     * <p><b>这条码只陈述事实，不猜原因。</b>「入口点没跑」的真实原因可能有很多（类链接失败、投影缺表、
+     * 异常被吞、我们自己的调度漏了），把它们压进一个码里就是替读者下结论。所以这条的 detail 只写
+     * 「声明了哪个入口点、本次没跑到」，原因由同一制品上更具体的那条明细（如果存在）去说。
+     */
+    public static final String ENTRYPOINT_NOT_REACHED = "ENTRYPOINT_NOT_REACHED";
+
+    /**
+     * 通配选择器被送进了只能表达单个落点的入口。
+     *
+     * <p><b>这是我们的接线错，不是能力缺口。</b>上游 {@code foo*} / {@code foo+} 的语义是「全部命中都注入」，
+     * {@code MIXIN_TARGET_WILDCARD_UNSUPPORTED} 记的是「我们还没有多值入口」——那是欠的功能；而这一条记的是
+     * 「已经有多值入口，调用方却把通配送进了单值入口」，性质是我方接线错，修法是把调用点改到多值入口，
+     * 不是补功能。两者混记会让报表分不清「要写代码」和「要改调用点」。
+     *
+     * <p>detail 必须写出调用点与通配原文，否则读的人不知道该改哪一处。
+     */
+    public static final String MIXIN_WILDCARD_NOT_EXPANDED = "MIXIN_WILDCARD_NOT_EXPANDED";
+
+    /**
+     * 本类里声明的全部拒绝码。
+     *
+     * <p>存在的理由是一处重复了两次的漂移：归因表的键必须「有声明处」，而那条判据原先由用例<b>手抄</b>一份
+     * 常量清单来比对——每加一个码就要人记得去改那份清单，忘了就红（`AT_SLICE_ID_UNKNOWN` 与
+     * `MIXIN_WILDCARD_NOT_EXPANDED` 各撞过一次）。现在清单由常量本身生成，用例只认这一个来源：
+     * **同一个事实只许有一份声明**。
+     */
+    public static java.util.Set<String> declaredCodes() {
+        return DECLARED_CODES;
+    }
+
+    private static final java.util.Set<String> DECLARED_CODES = java.util.Set.of(
+            MOD_ID_DUPLICATE,
+            REGISTRY_IDENTIFIER_DUPLICATE,
+            REGISTRY_IDENTIFIER_REDECLARED,
+            UNMAPPED_DECLARATIONS,
+            TRACE_INVALID,
+            REGISTRY_DUPLICATE_ENTRY,
+            MOD_METADATA_AMBIGUOUS,
+            MOD_METADATA_MISSING,
+            ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED,
+            MOD_ARCHIVE_UNREADABLE,
+            MIXIN_SLICE_UNSUPPORTED,
+            AT_SLICE_ID_UNKNOWN,
+            DEPENDENCY_CYCLE,
+            PROVIDES_IMPERSONATES,
+            MIXIN_WILDCARD_NOT_EXPANDED,
+            ENTRYPOINT_NOT_REACHED);
+
     private Refusals() {}
 
     public static LoadRefusal refuse(FailureClassifier.Draft draft) {

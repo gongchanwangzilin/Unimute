@@ -33,7 +33,7 @@ public final class TitleScreenHook {
      * <p>真实动作交给 {@link ModsButton}：本方法只证明注入到达了这个点，并让按钮把自己落地之后读回来的
      * 事实（children 数、坐标、绑的是谁）打出来。失败一律带码抛出，不静默。
      */
-    @Inject(method = "method_25426()V", at = @At("HEAD"))
+    @Inject(method = "method_25426()V", at = @At("TAIL"))
     public void inject(CallbackInfo ci) {
         ModsButton.install();
     }

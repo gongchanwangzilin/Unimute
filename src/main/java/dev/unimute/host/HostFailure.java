@@ -58,6 +58,11 @@ public record HostFailure(String code, String subject, String clause, String det
      */
     public static final String MOD_SHIM_MEMBER_ABSENT = "MOD_SHIM_MEMBER_ABSENT";
     /**
+     * 注入处理器调用的成员不是 public：处理器被合进原版类，调用点就住在那个类里，
+     * 跨包访问非 public 成员得到 {@code IllegalAccessError}——那是加载器自己的缺陷，不是模组的。
+     */
+    public static final String HOOK_MEMBER_NOT_PUBLIC = "HOOK_MEMBER_NOT_PUBLIC";
+    /**
      * 我们自己写出来的字节（重映射产物 / 注入产物）在 {@code defineClass} 之前没过数据流校验：
      * 缺陷在加载器写回这一侧，与模组无关。
      *

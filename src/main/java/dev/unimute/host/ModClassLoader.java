@@ -319,9 +319,10 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
         if (original == null) {
             throw new ClassNotFoundException("模组 " + modId + " 的类集合里没有 " + name);
         }
-        byte[] bytecode = RegistryCallRedirect.mentionsVanillaRegister(original)
-                ? RegistryCallRedirect.rewrite(original)
-                : original;
+        byte[] projected = ModByteProjection.project(original, name, modId);
+        byte[] bytecode = RegistryCallRedirect.mentionsVanillaRegister(projected)
+                ? RegistryCallRedirect.rewrite(projected)
+                : projected;
         return defineClass(name, bytecode, 0, bytecode.length);
     }
 

@@ -129,15 +129,49 @@ public final class LoadReportWriter {
         for (UmIr.Mod mod : mods) {
             String name = artifactNameOf(mod);
             List<LoadReport.Detail> details = new ArrayList<>();
+            int declaredMixinClasses = 0;
+            for (UmIr.MixinConfig config : mod.mixins()) {
+                declaredMixinClasses += config.mixins().size();
+            }
             details.addAll(InjectionDetails.of(
-                    new InjectionEngine.Outcome(Map.of(), injectionByArtifact.getOrDefault(name, List.of()))));
-            for (String executed : entrypointsByMod.getOrDefault(mod.mod().id(), List.of())) {
+                    new InjectionEngine.Outcome(Map.of(), injectionByArtifact.getOrDefault(name, List.of())),
+                    declaredMixinClasses));
+            // 入口点这一维：声明的逐个落账——执行过是正例，没声明是「不适用」（正面事实），
+            // 声明了却没执行必须带码记成负例。三档分开的理由与注入那一维完全相同：
+            // 「没声明」与「我们没跑到」混一个值，读者会去查一个并不存在的缺口。
+            List<String> declaredEntrypoints = mod.entrypoints().stream()
+                    .map(entrypoint -> entrypoint.className() + "#" + entrypoint.methodName())
+                    .toList();
+            List<String> executedEntrypoints = entrypointsByMod.getOrDefault(mod.mod().id(), List.of());
+            if (declaredEntrypoints.isEmpty()) {
                 details.add(new LoadReport.Detail(
-                        LoadReport.Kind.ARTIFACT,
+                        LoadReport.Kind.ENTRYPOINT,
+                        "（本制品未声明入口点）",
+                        LoadReport.StepStatus.NOT_APPLICABLE,
+                        null,
+                        "本制品没有声明任何入口点，这一维对它不适用（不是「我们没跑到」）"));
+            }
+            for (String executed : executedEntrypoints) {
+                details.add(new LoadReport.Detail(
+                        LoadReport.Kind.ENTRYPOINT,
                         "入口点 " + executed,
                         LoadReport.StepStatus.APPLIED,
                         null,
                         "登记后由原版引导的返回点触发，真的执行过"));
+            }
+            for (String declared : declaredEntrypoints) {
+                if (executedEntrypoints.contains(declared)) {
+                    continue;
+                }
+                if (declared.isEmpty()) {
+                    continue;
+                }
+                details.add(new LoadReport.Detail(
+                        LoadReport.Kind.ENTRYPOINT,
+                        "入口点 " + declared,
+                        LoadReport.StepStatus.NOT_DISPATCHED,
+                        dev.unimute.failure.Refusals.ENTRYPOINT_NOT_REACHED,
+                        "这件制品声明了这个入口点，本次启动没有跑到它；码只陈述这个事实，原因由同一制品上更具体的明细去说"));
             }
             for (HostRunner.Gap gap : gaps) {
                 if (gap.modId().equals(mod.mod().id())) {
@@ -352,13 +386,13 @@ public final class LoadReportWriter {
     /**
      * 已经进运行期的制品的结论：<b>这里不可能出现 {@code REFUSED}</b>。
      *
-     * <p>用 L1 的推导（{@link LoadReport.Artifact#deriveVerdict}）拿到结论；推导出 {@code REFUSED}
-     * 只可能是「明细里全是「有意跳过」」——已交给加载器的制品不能写 {@code REFUSED}，
-     * 于是按「算不出来」处理，并补上 L1 要求的那行理由（{@code UNKNOWN} 必须在明细里交代为什么判定不了）。
+     * <p>用 L1 的「已交付」推导（{@link LoadReport.Artifact#deriveDelivered}）拿到结论。
+     * 这里曾经是「推导出 REFUSED 就折成 UNKNOWN」：那个折法的代价是实测里 cloth_config 那种
+     * 「入口点因缺垫片失败、游戏继续」被报表说成「算不清」——**它算得清，是把轴记错了**：
+     * 进了运行期又有缺口是 {@code PARTIALLY_EFFECTIVE}，不是 {@code UNKNOWN}。
      */
     static LoadReport.Verdict verdictFor(List<LoadReport.Detail> details) {
-        LoadReport.Verdict derived = LoadReport.Artifact.deriveVerdict(details);
-        return derived == LoadReport.Verdict.REFUSED ? LoadReport.Verdict.UNKNOWN : derived;
+        return LoadReport.Artifact.deriveDelivered(details);
     }
 
     /** 按已进运行期的语义建一行：{@code REFUSED} 永远不出现在这里，出现就补一行理由判成未知。 */

@@ -916,5 +916,15 @@
     "parentCommit" : "d1362fe855ce8d529254cbdf22761ad2c0cc0932",
     "changed" : [ "src/test/java/dev/unimute/failure/AttributionTableTest.java", "src/test/java/dev/unimute/failure/LoadReportSkippedVerdictTest.java", "src/test/java/dev/unimute/failure/RefusalTallyMatchesVerdictTest.java", "src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java" ],
     "reason" : "契约冻结重算：归因表接线、SKIPPED 判非满效、两条不变式断言改写；新增 1 变更 3 移除 0——src/test/java/dev/unimute/failure/LoadReportSkippedVerdictTest.java, src/test/java/dev/unimute/failure/AttributionTableTest.java, src/test/java/dev/unimute/preflight/MixinRefusalCodesTest.java，涉及 CLS-005"
+  }, {
+    "seq" : 92,
+    "version" : "1.2.119",
+    "manifestSha256" : "1cc48912ecda3010e480a3b75bfeb73afa72c290dea8180292611fb3b311e37e",
+    "anchorSha256" : "b75ecf3e908eb1b2093be77a768770aebf83da6db8b5ac1038c87638a5b100c4",
+    "previousEntrySha256" : "7958e0f1d5980ca1d3ddc54e0a5cc9244cd37ab0d503993004f209fbf71bea4e",
+    "commit" : "9ce7bdb7fc811c541e72cf0fd2cdf3bdfd115aba",
+    "parentCommit" : "ead245a018ab39516320cdae99ecd732cac769a8",
+    "changed" : [ "schema/umir-v1.schema.json", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
+    "reason" : "契约冻结重算：schema 补 priority/mixinPriority、文档字段表对齐、登记 HOST_INDEX_PROVENANCE_MISMATCH；新增 0 变更 2 移除 0——schema/umir-v1.schema.json, docs/ir-spec-v1.md, src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java，涉及 CLS-006"
   } ]
 }

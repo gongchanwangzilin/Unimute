@@ -37,6 +37,16 @@ final class HostMembers {
 
         /** 多个父类型各声明了一份；调用方必须拒绝，不能挑第一个。 */
         record Ambiguous(java.util.List<String> declaredBy) implements Lookup {}
+
+        /**
+         * 目标类自己没有同名声明，但按<b>覆写关系</b>能唯一确定实现：{@code member} 是目标类里那个
+         * 同描述符的方法，{@code viaName} 是选择器写的那份名字（声明在某个父类型上）。
+         *
+         * <p>这不是猜：JVM 解析方法调用用的就是这条关系（父类型声明的名字 + 实现类按同描述符覆写），
+         * 两个字节事实都在我们手里。{@code @Shadow} 实例字段尤其需要它——字段挂在实现类上，
+         * 而选择器写的是接口那边的名字。
+         */
+        record Override(String declaredBy, String member, String viaName) implements Lookup {}
     }
 
     /** 一条类的结构事实。 */
@@ -178,6 +188,83 @@ final class HostMembers {
                     + "@Mixin 的目标应指向那个实现类");
         }
         return new Lookup.Missing("类 " + internalName + " 及其超类链都没有声明字段 " + member);
+    }
+
+    /**
+     * 按覆写关系找实现：目标类自己没有同名声明的成员时，看它有没有<b>恰好一个</b>同描述符的方法，
+     * 而这个描述符在某个父类型上确实以选择器写的名字声明过。
+     *
+     * <p>三条判据缺一不可：①目标类自己恰好一个同描述符方法；②该描述符在父类型上以那个名字存在
+     * （否则只是同签名巧合，不是覆写）；③多于一个候选不挑，交回调用方拒绝。
+     */
+    Lookup overridingDeclarer(String internalName, String member) {
+        if (!member.contains("(")) {
+            return new Lookup.Missing("字段 " + member + " 不走覆写关系：字段没有覆写语义");
+        }
+        String name = member.substring(0, member.indexOf('('));
+        String descriptor = member.substring(member.indexOf('('));
+        ClassInfo target = classes.get(internalName);
+        if (target == null) {
+            return new Lookup.Missing("目标类 " + internalName + " 的字节码不在本次输入里，无法核对覆写关系");
+        }
+        java.util.List<String> candidates = new java.util.ArrayList<>();
+        for (String declared : target.methods()) {
+            if (declared.endsWith(descriptor) && declared.indexOf('(') == declared.length() - descriptor.length()) {
+                candidates.add(declared);
+            }
+        }
+        if (candidates.isEmpty()) {
+            return new Lookup.Missing("目标类 " + internalName + " 没有描述符为 " + descriptor + " 的方法");
+        }
+        if (candidates.size() > 1) {
+            java.util.List<String> sorted = new java.util.ArrayList<>(candidates);
+            sorted.sort(String::compareTo);
+            return new Lookup.Ambiguous(java.util.List.copyOf(sorted));
+        }
+        String overridden = name + descriptor;
+        if (!declaredBySupertype(internalName, overridden)) {
+            return new Lookup.Missing("描述符 " + descriptor + " 在 " + internalName
+                    + " 的父类型上没有以 " + name + " 声明过，不属于覆写关系");
+        }
+        return new Lookup.Override(internalName, candidates.get(0), name);
+    }
+
+    /** 这个类在本次输入里是不是接口。 */
+    boolean isInterface(String internalName) {
+        ClassInfo info = classes.get(internalName);
+        return info != null && info.isInterface();
+    }
+
+    /** 父类型链（含接口）里有没有以这个名字 + 描述符声明的成员。 */
+    private boolean declaredBySupertype(String internalName, String member) {
+        Deque<String> queue = new ArrayDeque<>();
+        ClassInfo start = classes.get(internalName);
+        if (start == null) {
+            return false;
+        }
+        if (start.superName() != null) {
+            queue.add(start.superName());
+        }
+        queue.addAll(start.interfaces());
+        Set<String> seen = new TreeSet<>();
+        while (!queue.isEmpty()) {
+            String current = queue.poll();
+            if (!seen.add(current)) {
+                continue;
+            }
+            ClassInfo info = classes.get(current);
+            if (info == null) {
+                continue;
+            }
+            if (info.methods().contains(member)) {
+                return true;
+            }
+            if (info.superName() != null) {
+                queue.add(info.superName());
+            }
+            queue.addAll(info.interfaces());
+        }
+        return false;
     }
 
     /** 这个类自己（不看父类）声明了这个成员吗。 */

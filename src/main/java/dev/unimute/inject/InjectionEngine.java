@@ -538,15 +538,34 @@ public final class InjectionEngine {
             for (InjectionPlan plan : entry.getValue()) {
                 HostMembers.Lookup lookup = members.declaringClass(entry.getKey(), plan.targetSelector());
                 if (lookup instanceof HostMembers.Lookup.Found found) {
-                    relocated.computeIfAbsent(found.declaredBy(), unused -> new ArrayList<>())
-                            .add(retarget(plan, found.declaredBy()));
+                    HostMembers.Lookup override = overrideRelocationUsable(plan, members, found)
+                            ? members.overridingDeclarer(entry.getKey(), plan.targetSelector())
+                            : new HostMembers.Lookup.Missing("不适用覆写关系归位，按声明者落地");
+                    if (override instanceof HostMembers.Lookup.Override implemented) {
+                        relocated.computeIfAbsent(implemented.declaredBy(), unused -> new ArrayList<>())
+                                .add(retargetMember(plan, implemented.declaredBy(), implemented.member()));
+                    } else {
+                        relocated.computeIfAbsent(found.declaredBy(), unused -> new ArrayList<>())
+                                .add(retarget(plan, found.declaredBy()));
+                    }
                 } else if (lookup instanceof HostMembers.Lookup.Ambiguous ambiguous) {
                     ledger.add(refused(plan, "TARGET_MEMBER_AMBIGUOUS",
                             "成员 " + plan.targetSelector() + " 在不同父类型里有多份声明：" + ambiguous.declaredBy()
                                     + "；多候选必须由上游给出唯一声明者，本层不挑一个用"));
                 } else {
-                    ledger.add(refused(plan, "TARGET_MEMBER_UNRESOLVED",
-                            ((HostMembers.Lookup.Missing) lookup).detail()));
+                    HostMembers.Lookup override = members.overridingDeclarer(entry.getKey(), plan.targetSelector());
+                    if (override instanceof HostMembers.Lookup.Override found) {
+                        relocated.computeIfAbsent(found.declaredBy(), unused -> new ArrayList<>())
+                                .add(retargetMember(plan, found.declaredBy(), found.member()));
+                    } else if (override instanceof HostMembers.Lookup.Ambiguous ambiguous) {
+                        ledger.add(refused(plan, "TARGET_OVERRIDE_AMBIGUOUS",
+                                "目标类按覆写关系有多个同描述符方法 " + ambiguous.declaredBy()
+                                        + "，不挑一个用"));
+                    } else {
+                        ledger.add(refused(plan, "TARGET_MEMBER_UNRESOLVED",
+                                ((HostMembers.Lookup.Missing) lookup).detail() + "；"
+                                        + ((HostMembers.Lookup.Missing) override).detail()));
+                    }
                 }
             }
         }
@@ -560,6 +579,31 @@ public final class InjectionEngine {
                 plan.targetDescriptor(), plan.at(), plan.slice(), plan.argumentIndex(), plan.variableIndex(),
                 plan.variableOrdinal(), plan.variableNames(), plan.argsOnly(), plan.handler(), plan.mixinClass(),
                 plan.annotation(), plan.sliceWritten());
+    }
+
+    /**
+     * 什么时候可以按覆写关系归位：声明者接口、且这条计划不是 {@code @Overwrite}。
+     *
+     * <p>{@code @Overwrite} 的处理器<b>就是目标方法本身</b>（名义与描述符都要一致），把目标换成覆写后的
+     * 名字只会让处理器对不上——sodium 的 {@code MultipartBakedModelMixin} 就是这么被换错过的：
+     * 处理器叫 {@code method_4707}、实现类里的覆写体叫 {@code a}，换过去只会得到 {@code HANDLER_ABSENT}。
+     */
+    private static boolean overrideRelocationUsable(
+            InjectionPlan plan, HostMembers members, HostMembers.Lookup.Found found) {
+        return members.isInterface(found.declaredBy()) && plan.kind() != InjectionKind.OVERWRITE;
+    }
+
+    /**
+     * 按覆写关系换到实现类身上：目标类与成员名都换，<b>制品原文的选择器保留在 {@code selector} 里</b>。
+     *
+     * <p>保留原文是为了让台账能写出「选择器写的是 method_4707，落到了 a(...)」——我们做了选择，
+     * 就必须在台账里看得见，静默按覆写关系落地和静默跳过一样不合法。
+     */
+    private static InjectionPlan retargetMember(InjectionPlan plan, String declaringInternal, String member) {
+        int paren = member.indexOf('(');
+        return new InjectionPlan(declaringInternal.replace('/', '.'), member.substring(0, paren),
+                member.substring(paren), plan.kind(), plan.handler(), plan.at(), plan.slice(), plan.sourceRef(),
+                plan.cancellable(), plan.selector(), Optional.of(declaringInternal), plan.require(), plan.expect());
     }
 
     /** 同一份计划换到声明者身上：目标类改成声明者，成员与注入点原样保留。 */
@@ -709,7 +753,8 @@ public final class InjectionEngine {
                         plan.kind().name(), plan.targetClass(), plan.targetSelector(),
                         plan.at().map(InjectionPoint::describe).orElse(""),
                         plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
-                        Status.APPLIED, "", site, phase + " 写入 " + landingOf(plan)));
+                        Status.APPLIED, "", site, phase + " 写入 " + landingOf(plan)
+                                + overrideNote(plan)));
             }
             return out;
         }
@@ -790,6 +835,20 @@ public final class InjectionEngine {
         return new LedgerEntry(planned.mixinClass(), plan.annotation(), plan.kind().name(), plan.targetClass(),
                 plan.targetSelector(), at, slice, Status.LOCATED, "ARG_TRANSFORM_UNIMPLEMENTED", site,
                 "@" + plan.annotation() + " 的注入点已定位，但本层还没有对应的字节码改写；不许当成已应用");
+    }
+
+    /**
+     * 台账上的「经覆写关系落地」一行：只在计划的选择器与落地成员不是同一个名字时出现。
+     *
+     * <p>这是本项目口径里「我们做了一个选择就必须写出来」的直接实现——按覆写关系把注入落到实现类上
+     * 不是静默少做，但它同样是我们的判断，玩家与下一个维护者都该在台账里看到它。
+     */
+    private static String overrideNote(InjectionPlan plan) {
+        if (plan.selector().equals(plan.targetSelector())) {
+            return "";
+        }
+        return "；via override relation selector=" + plan.selector() + " -> " + plan.targetSelector()
+                + " in " + plan.targetClass();
     }
 
     private LedgerEntry parseRefusal(

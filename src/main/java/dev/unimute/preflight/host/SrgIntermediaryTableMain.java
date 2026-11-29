@@ -63,12 +63,20 @@ public final class SrgIntermediaryTableMain {
                 interClassOfObf.put(cells[1], cells[2]);
                 continue;
             }
-            if (current == null || !line.startsWith("\t")) {
+            if (line.startsWith("tiny\t")) {
                 continue;
+            }
+            if (!line.startsWith("\t")) {
+                throw new IllegalStateException("intermediary 表里出现既不是头行、也不是 c 行、也不是成员行的内容："
+                        + line);
+            }
+            if (current == null) {
+                throw new IllegalStateException("intermediary 表的成员行出现在任何 c 行之前，源文件坏了：" + line);
             }
             String[] cells = line.split("\t", -1);
             if (cells.length < 5) {
-                continue;
+                throw new IllegalStateException("intermediary 表的成员行字段不足（应为 tag/desc/两列名字）："
+                        + line);
             }
             boolean field = "f".equals(cells[1]);
             String key = field ? cells[3] : cells[3] + "\t" + cells[2];
@@ -89,7 +97,10 @@ public final class SrgIntermediaryTableMain {
             }
             String[] cells = line.trim().split("\s+");
             if (line.startsWith("\t")) {
-                if (current == null || cells.length < 3) {
+                if (current == null) {
+                    throw new IllegalStateException("tsrg 的成员行出现在任何类行之前，源文件坏了：" + line);
+                }
+                if (cells.length < 3) {
                     continue;
                 }
                 String srgName = cells[cells.length - 2];
@@ -122,7 +133,7 @@ public final class SrgIntermediaryTableMain {
         }
 
         TreeMap<String, TreeMap<String, MemberRow>> members = new TreeMap<>();
-        int[] counts = new int[4];
+        int[] counts = new int[5];
         join("f", srgFields, interFields, srgClassOfObf, interClassOfObf, members, counts);
         join("m", srgMethods, interMethods, srgClassOfObf, interClassOfObf, members, counts);
         write(out, classPairs, members, tsrg, tiny, counts);
@@ -139,6 +150,7 @@ public final class SrgIntermediaryTableMain {
         for (Map.Entry<String, Map<String, TreeSet<String>>> entry : srgSide.entrySet()) {
             String srgClass = srgClassOfObf.get(entry.getKey());
             if (srgClass == null) {
+                counts[4]++;
                 continue;
             }
             Map<String, TreeSet<String>> candidates = interSide.getOrDefault(entry.getKey(), Map.of());
@@ -212,6 +224,7 @@ public final class SrgIntermediaryTableMain {
                 "table.methods=" + counts[1],
                 "skipped.ambiguous.fields=" + counts[2],
                 "skipped.ambiguous=" + counts[3],
+                "skipped.classes.no.intermediary=" + counts[4],
                 "");
         Files.write(
                 out.resolve(tablePath.getFileName().toString().replace(".tiny", ".properties")),
@@ -242,13 +255,20 @@ public final class SrgIntermediaryTableMain {
                 srgClassOfInter.put(cells[2], cells[1]);
                 continue;
             }
-            if (current == null || !line.startsWith("\t")) {
+            if (line.startsWith("tiny\t")) {
                 continue;
             }
-            String[] cells = line.split("\t", -1);
-            if (cells.length >= 5) {
-                srgMembers.computeIfAbsent(current, ignored -> new TreeSet<>()).add(cells[3]);
+            if (!line.startsWith("\t")) {
+                throw new IllegalStateException("表里出现既不是头行、也不是 c 行、也不是成员行的内容：" + line);
             }
+            if (current == null) {
+                throw new IllegalStateException("表的成员行出现在任何 c 行之前：" + line);
+            }
+            String[] cells = line.split("\t", -1);
+            if (cells.length < 5) {
+                throw new IllegalStateException("表的成员行字段不足：" + line);
+            }
+            srgMembers.computeIfAbsent(current, ignored -> new TreeSet<>()).add(cells[3]);
         }
         TreeSet<String> upstreamSrgNames = new TreeSet<>();
         Map<String, TreeSet<String>> srgNamesAnywhere = new TreeMap<>();

@@ -144,8 +144,14 @@ public final class MojmapIntermediaryTableMain {
                 classes.put(cells[1], cells[2]);
                 continue;
             }
-            if (currentOwner == null || !line.startsWith("\t")) {
+            if (line.startsWith("tiny\t")) {
                 continue;
+            }
+            if (!line.startsWith("\t")) {
+                throw new IllegalStateException("表里出现既不是头行、也不是 c 行、也不是成员行的内容：" + line);
+            }
+            if (currentOwner == null) {
+                throw new IllegalStateException("表的成员行出现在任何 c 行之前：" + line);
             }
             String[] cells = line.split("\t", -1);
             if (cells.length >= 5 && (cells[1].equals("m") || cells[1].equals("f"))) {
@@ -326,7 +332,7 @@ public final class MojmapIntermediaryTableMain {
 
         private void addDescriptor(String descriptor) {
             if (descriptor == null) {
-                return;
+                throw new IllegalStateException("ASM 给了 null 描述符：这是我们自己的归属逻辑算错了，不是制品的问题");
             }
             if (descriptor.startsWith("(")) {
                 org.objectweb.asm.Type method = org.objectweb.asm.Type.getMethodType(descriptor);
@@ -341,7 +347,7 @@ public final class MojmapIntermediaryTableMain {
 
         private void addType(org.objectweb.asm.Type type) {
             if (type == null) {
-                return;
+                throw new IllegalStateException("归属逻辑算出了 null Type：空值只能是我们自己的错，不能当「这个类型不存在」");
             }
             while (type.getSort() == org.objectweb.asm.Type.ARRAY) {
                 type = type.getElementType();

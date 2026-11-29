@@ -103,6 +103,13 @@ public final class CapabilityGapCodes {
          * <p>为此它在 {@link #NOT_A_CAPABILITY_GAP} 里：登记照旧、「算不算债」另说。
          */
         MIXIN_REQUIRED_TARGET_UNRESOLVED,
+        /**
+         * 条款登记表本身取不到（打包启动里没有仓库根、也没有随包带条款表）。
+         *
+         * <p>我们的债，不是制品的：它只影响「这条拒绝引用哪条条款」这一件事，不许把一次真实的制品级拒绝
+         * 换成一条「找不到仓库根目录」的错——那会把模组的失败永久吞掉，比崩溃更贵。
+         */
+        CLAUSE_REGISTRY_UNAVAILABLE,
         /** 制品属于没有转换器的来源加载器（当前是 Forge）：我们没实现，不是模组缺陷。 */
         SOURCE_LOADER_UNSUPPORTED,
         /** 入口点描述符里的某个参数类型不在宿主可提供清单内：宿主没实现该类型的实参来源，不是模组缺陷。 */
@@ -294,7 +301,8 @@ public final class CapabilityGapCodes {
             // 枚举里有、按判据不算我方债的码也登记在这里：登记表要与枚举一一对应（稳定性检查不变），
             // 是不是缺口由 NOT_A_CAPABILITY_GAP 排除。这样「存在」与「算不算债」是两个可分别核对的事实。
             Code.MIXIN_TARGET_MEMBER_MALFORMED.code(),
-            Code.MIXIN_REQUIRED_TARGET_UNRESOLVED.code());
+            Code.MIXIN_REQUIRED_TARGET_UNRESOLVED.code(),
+            Code.CLAUSE_REGISTRY_UNAVAILABLE.code());
 
     /**
      * 枚举里有、但<b>不算我方债</b>的码：判据上它们讲的是模组自己的事。

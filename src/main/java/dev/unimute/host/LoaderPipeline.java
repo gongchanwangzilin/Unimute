@@ -1,6 +1,7 @@
 package dev.unimute.host;
 
 import dev.unimute.convert.FabricConverter;
+import dev.unimute.depend.DependencyGraph;
 import dev.unimute.convert.NeoForgeConverter;
 import dev.unimute.convert.SourceJar;
 import dev.unimute.convert.forge.ForgeConverter;
@@ -43,6 +44,10 @@ public final class LoaderPipeline {
     static final String NEOFORGE_METADATA = NeoForgeModsToml.PATH;
     /** 旧 Forge（mods.toml）的元数据入口：走 {@link ForgeConverter}，与另外两种元数据并列。 */
     static final String FORGE_METADATA = "META-INF/mods.toml";
+    /** 宿主按来源格式作答、因此不在「本次加载集合」里的身份。 */
+    private static final java.util.Set<String> HOST_PROVIDED =
+            java.util.Set.of("minecraft", "fabricloader", "forge", "neoforge", "quilt_loader", "unimute");
+
     private static final String METADATA_SPEC =
             "fabric.mod.json、META-INF/neoforge.mods.toml 与 META-INF/mods.toml（按内容三选一）";
 
@@ -97,6 +102,41 @@ public final class LoaderPipeline {
 
     public static Verdict loadAgainstHostJar(List<Path> modJars, Path hostJar) throws IOException {
         return new LoaderPipeline().load(modJars, JarInjectionTargetRegistry.fromHostJar(hostJar));
+    }
+
+    /**
+     * 扣掉「宿主自带的身份」：{@code minecraft} 与我们按来源格式作答的三个加载器身份。
+     *
+     * <p>每个真实 Fabric 制品都把 {@code minecraft} / {@code fabricloader} 声明成必需依赖，而它们不是
+     * 「本次加载的模组集合」里的成员——直接送进依赖图会把每一件正常模组判成 {@code DEPENDENCY_MISSING}，
+     * 那是假缺口，比真缺口更贵。扣掉的是**身份**，不是校验：其余依赖照常判定。
+     */
+    static List<UmIr.Mod> withoutHostProvided(List<UmIr.Mod> mods) {
+        List<UmIr.Mod> kept = new ArrayList<>();
+        for (UmIr.Mod mod : mods) {
+            List<UmIr.Dependency> dependencies = new ArrayList<>();
+            for (UmIr.Dependency dependency : mod.dependencies()) {
+                if (HOST_PROVIDED.contains(dependency.modId())) {
+                    continue;
+                }
+                dependencies.add(dependency);
+            }
+            if (dependencies.size() == mod.dependencies().size()) {
+                kept.add(mod);
+                continue;
+            }
+            kept.add(new UmIr.Mod(
+                    mod.umirVersion(),
+                    mod.sourceLoader(),
+                    mod.side(),
+                    mod.artifact(),
+                    mod.mod(),
+                    mod.entrypoints(),
+                    mod.mixins(),
+                    List.copyOf(dependencies),
+                    mod.unmappedDeclarations()));
+        }
+        return List.copyOf(kept);
     }
 
     /** 制品处理顺序：按文件名排序，空集合直接拒绝——顺序本身是确定性的一部分。 */
@@ -208,6 +248,14 @@ public final class LoaderPipeline {
         }
         if (!(converted instanceof Stage.Converted convertedMods)) {
             return new Verdict.Refused(List.of(refuseUnknownOutcome("load", converted)));
+        }
+        // 依赖校验在预检之前，但必须先扣掉「宿主自带的身份」：每个真实 Fabric 制品都声明
+        // minecraft / fabricloader 为必需依赖，而它们是宿主按来源格式作答的（唯一主导原则第 3 条），
+        // 不在「本次加载的模组集合」里。不扣掉就会把每一件正常的模组判成 DEPENDENCY_MISSING ——
+        // 那是假缺口，比真缺口更贵。
+        DependencyGraph.Verdict dependencies = DependencyGraph.evaluate(withoutHostProvided(convertedMods.mods()));
+        if (dependencies instanceof DependencyGraph.Verdict.Refused refusedDependencies) {
+            return new Verdict.Refused(refusedDependencies.refusals());
         }
         Stage planned = preflight(convertedMods.mods(), host);
         if (planned instanceof Stage.Refused refused) {

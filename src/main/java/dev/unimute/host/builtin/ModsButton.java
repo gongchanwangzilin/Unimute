@@ -138,13 +138,6 @@ public final class ModsButton {
         Object before = childrenCount(screen);
         System.out.println("unimute ui install screen=" + screen.getClass().getName()
                 + " children_before=" + before);
-        // 控件表还是空的 = 我们看早了（原版 init 还没建按钮），不是「这屏没有按钮」。
-        // 这两种形态必须一眼分得开：装早了不许报 BUILD_FAILED，否则下次又会对着「一个按钮都没有」去查控件表。
-        if (Integer.valueOf(0).equals(before)) {
-            System.out.println("unimute ui mods button=skipped reason=children-empty");
-            return;
-        }
-
         Anchor anchor = anchorRow(screen);
         int x = intField(anchor.widget(), X_FIELD);
         int y = intField(anchor.widget(), Y_FIELD);
@@ -179,7 +172,11 @@ public final class ModsButton {
             return new Anchor(thirdRow, "row3");
         }
         throw new IllegalStateException(BUILD_FAILED + ": 标题屏上没有文案含 Realms 的按钮，"
-                + "也没有可用的第三行按钮；这一屏的按钮是 " + describeButtons(buttons));
+                + "也没有可用的第三行按钮；这一屏的按钮是 " + describeButtons(buttons)
+                + (buttons.isEmpty()
+                        ? "。控件表为空有两种可能：我们看早了（注入点在原版建按钮之前，应当在 init 的 TAIL），"
+                                + "或者这一屏本来就没有按钮（夹具就是这样）——两者的证据都在这条消息里"
+                        : ""));
     }
 
     /** 屏幕子控件表里的全部按钮（保留子控件顺序）。 */

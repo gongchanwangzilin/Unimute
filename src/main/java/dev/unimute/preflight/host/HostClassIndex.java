@@ -678,7 +678,9 @@ public final class HostClassIndex {
      * @return 空 Optional 表示宿主里没有这个类
      */
     public Optional<Set<String>> superTypes(String className) {
-        String name = normalizeClassName(className);
+        // 必须先过别名：调用方常常拿另一命名空间的写法来问（mojmap / official），
+        // 只做 normalize 会让「有别名但查不到父类型」——继承链在那里被静默截断。
+        String name = canonicalOf(normalizeClassName(className));
         if (!classes.containsKey(name)) {
             return Optional.empty();
         }

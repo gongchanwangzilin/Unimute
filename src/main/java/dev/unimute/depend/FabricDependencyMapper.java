@@ -106,11 +106,22 @@ public final class FabricDependencyMapper {
                             new UmIr.Origin(
                                     SOURCE_LOADER, METADATA_PATH, "/" + sectionKey + "/" + modId + "/0")));
                 } else if (nonStringIndex < 0) {
-                    unmapped.add(new Unmapped(
-                            sectionKey + "." + modId,
-                            pointer,
-                            "版本范围写成 " + range.size() + " 条子句的数组形式，v1 只搬运单个字符串，合并子句会改变区间语义",
-                            FailureKind.LOADER_DEFECT));
+                    // 数组语义是「任一子句成立」，与 {@code ||} 同义：拼成一条可求值的析取，语义无损。
+                    StringBuilder joined = new StringBuilder();
+                    for (int index = 0; index < range.size(); index++) {
+                        if (index > 0) {
+                            joined.append(" || ");
+                        }
+                        joined.append(range.get(index).asText());
+                    }
+                    mapped.add(new DependencyDeclaration(
+                            modId,
+                            kind,
+                            joined.toString(),
+                            new UmIr.Origin(
+                                    SOURCE_LOADER,
+                                    METADATA_PATH,
+                                    "/" + sectionKey + "/" + modId)));
                 } else {
                     unmapped.add(new Unmapped(
                             sectionKey + "." + modId,

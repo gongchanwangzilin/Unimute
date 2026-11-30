@@ -7,9 +7,10 @@ import java.util.Set;
 /**
  * {@code @Inject}：在目标方法的普通注入点插入一次回调。
  *
- * <p>v1 支持 {@code HEAD / RETURN / TAIL / INVOKE} 四个注入点；{@code JUMP}、{@code CONSTANT}、
- * {@code INVOKE_ASSIGN} 等会改变"在哪条指令上命中"的种类不在词表内，按
- * {@link InjectionRejectionCode#AT_KIND_UNSUPPORTED} 拒绝。{@code cancellable} 现在是真能力：读进计划，
+ * <p>支持 {@code HEAD / RETURN / TAIL / INVOKE / FIELD / NEW / CONSTANT} 七个注入点。{@code CONSTANT}
+ * 是后加的：`InjectTransform.candidates` 早就按 {@code @At("CONSTANT")} 的判别式挑指令，而解析器白名单里
+ * 没有它，于是能力在变换侧、拒绝在解析侧——「收下不判定」的反面：**做得到却不许写**。
+ * {@code STORE}/{@code LOAD} 仍拒：变换器那一支还没实现，拒绝理由是 {@code AT_KIND_UNSUPPORTED}。{@code cancellable} 现在是真能力：读进计划，
  * 由 {@code InjectTransform} 生成 {@code CallbackInfo} 并以 {@code isCancelled()} 短路剩余原逻辑。
  * {@code require}/{@code expect}/{@code locals}/{@code id} 进白名单：它们是上游 {@code @Inject} 的合法元素，
  * 认不出来就判「未知元素」，等于把上游的宽容与断言判成模组的错（{@code require} 上游缺省 0，
@@ -40,7 +41,8 @@ final class InjectParser extends SelectorParser {
                 DESCRIPTOR,
                 InjectionKind.INJECT,
                 Set.of("method", "at", "slice", "remap", "cancellable", "require", "expect", "allow", "id"),
-                Set.of(AtKind.HEAD, AtKind.RETURN, AtKind.TAIL, AtKind.INVOKE, AtKind.FIELD, AtKind.NEW));
+                Set.of(AtKind.HEAD, AtKind.RETURN, AtKind.TAIL, AtKind.INVOKE, AtKind.FIELD, AtKind.NEW,
+                        AtKind.CONSTANT));
     }
 
     @Override

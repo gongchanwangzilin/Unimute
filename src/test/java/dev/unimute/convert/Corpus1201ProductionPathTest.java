@@ -19,14 +19,14 @@ import org.junit.jupiter.api.Test;
  *
  * <h2>为什么是基线而不是「全部零缺口」</h2>
  *
- * <p>这条用例的第一版断言「每一件都缺口为零」，那条口径是错的：45 件里有 41 件能转换、其中
- * 只有 5 件真正零缺口，其余是带着已登记的能力缺口转换（缺口是债、不是通过，但它们确实是当前事实）。
+ * <p>这条用例的第一版断言「每一件都缺口为零」，那条口径是错的：45 件里绝大多数能转换、其中
+ * 只有少数真正零缺口，其余是带着已登记的能力缺口转换（缺口是债、不是通过，但它们确实是当前事实）。
  * 用「零缺口」当规格，结果只能是长期红着——红久了的闸门等于没有闸门。
  *
  * <p>所以规格改成<b>逐件基线</b>：{@link #GAP_BASELINE} 记下每件当前条数，任何一件变多即失败
  * （那是回归），变少也失败并要求同步更新基线（那是修复，必须留痕，不许静默漂移）。
- * 被拒绝的 4 件单列在 {@link #REFUSED_BASELINE}，断言的是「同一个制品、同一个码」——
- * 拒绝件最怕的不是数量变化，而是码变了却没人发现。
+ * 转换期被拒绝的件单列在 {@link #REFUSED_BASELINE}，断言的是「同一个制品、同一个码」——
+ * 拒绝件最怕的不是数量变化，而是码变了却没人发现。当前该表为空（原先被拒的四件已转成「能转换」）。
  *
  * <h2>三条口径</h2>
  *
@@ -53,12 +53,16 @@ class Corpus1201ProductionPathTest {
      */
     private static final Map<String, Integer> GAP_BASELINE = baseline();
 
-    /** 转换期就拒绝的 4 件：制品名 → 拒绝码。码变了是性质变了，比条数变化更重要。 */
-    private static final Map<String, String> REFUSED_BASELINE = Map.of(
-            "architectury-9.2.14-fabric.jar", "UNMAPPED_DECLARATIONS",
-            "continuity-3.0.0+1.20.1.forge.jar", "FORGE_ENTRYPOINT_ABSENT",
-            "embeddium-0.3.31+mc1.20.1.jar", "MULTI_MOD_ARTIFACT_UNSUPPORTED",
-            "yet_another_config_lib_v3-3.6.6+1.20.1-fabric.jar", "FORGE_ENTRYPOINT_ABSENT");
+    /**
+     * 转换期就拒绝的件：制品名 → 拒绝码。码变了是性质变了，比条数变化更重要。
+     *
+     * <p><b>现在是空的</b>，而且这是变好：`architectury-9.2.14-fabric`（UNMAPPED_DECLARATIONS）、
+     * `continuity-3.0.0+1.20.1.forge`（FORGE_ENTRYPOINT_ABSENT）、`embeddium-0.3.31+mc1.20.1`
+     * （MULTI_MOD_ARTIFACT_UNSUPPORTED）、`yet_another_config_lib_v3-3.6.6+1.20.1-fabric`
+     * （FORGE_ENTRYPOINT_ABSENT）四件以前整件被拒，现在都能转换、缺口如实记在
+     * {@link #GAP_BASELINE} 里。留着这个空表是为了下一次有件退回「整件拒绝」时不必新建结构。
+     */
+    private static final Map<String, String> REFUSED_BASELINE = Map.of();
 
     private static final Path LEDGER = Path.of(
             System.getProperty(
@@ -210,46 +214,50 @@ class Corpus1201ProductionPathTest {
     private static Map<String, Integer> baseline() {
         Map<String, Integer> values = new LinkedHashMap<>();
         register(values, "BadOptimizations-3.0.1-1.20.1.jar", 5);
-        register(values, "Botania-1.20.1-456-FABRIC.jar", 11);
+        register(values, "Botania-1.20.1-456-FABRIC.jar", 16);
         register(values, "FarmersDelight-1.20.1-1.3.4.jar", 1);
         register(values, "Jade-1.20.1-Forge-11.13.3.jar", 0);
         register(values, "Patchouli-1.20.1-85-FABRIC.jar", 1);
         register(values, "Patchouli-1.20.1-85-FORGE.jar", 1);
-        register(values, "Placebo-1.20.1-8.6.3.jar", 1);
+        register(values, "Placebo-1.20.1-8.6.3.jar", 4);
         register(values, "PuzzlesLib-v8.1.36-1.20.1-Forge.jar", 4);
-        register(values, "Steam_Rails-1.7.3+forge-mc1.20.1.jar", 104);
+        register(values, "Steam_Rails-1.7.3+forge-mc1.20.1.jar", 110);
         register(values, "True_POWER_of_Maid-1.20.1-1.2.3.jar", 3);
         register(values, "appleskin-fabric-mc1.20.1-2.5.2.jar", 3);
+        register(values, "architectury-9.2.14-fabric.jar", 272);
         register(values, "architectury-9.2.14-forge.jar", 2);
         register(values, "balm-forge-1.20.1-7.3.44.jar", 1);
         register(values, "c2me-fabric-mc1.20.1-0.2.0+alpha.11.18.jar", 1);
         register(values, "cloth-config-11.1.136-forge.jar", 0);
-        register(values, "create-1.20.1-6.0.8.jar", 17);
-        register(values, "create-fabric-6.0.8.1+build.1744-mc1.20.1.jar", 30);
+        register(values, "continuity-3.0.0+1.20.1.forge.jar", 3);
+        register(values, "create-1.20.1-6.0.8.jar", 19);
+        register(values, "create-fabric-6.0.8.1+build.1744-mc1.20.1.jar", 32);
         register(values, "createaddition-fabric+1.20.1-1.3.4.jar", 3);
         register(values, "curios-forge-5.14.1+1.20.1.jar", 3);
-        register(values, "entityculling-forge-1.12.2-mc1.20.1.jar", 2);
+        register(values, "embeddium-0.3.31+mc1.20.1.jar", 3);
+        register(values, "entityculling-forge-1.12.2-mc1.20.1.jar", 4);
         register(values, "fabric-api-0.92.12+1.20.1.jar", 0);
         register(values, "fabric-language-kotlin-1.14.2+kotlin.2.4.21.jar", 1);
         register(values, "geckolib-fabric-1.20.1-4.8.6.jar", 10);
         register(values, "geckolib-forge-1.20.1-4.8.6.jar", 0);
         register(values, "indium-1.0.36+mc1.20.1.jar", 2);
-        register(values, "iris-1.7.6+mc1.20.1.jar", 23);
+        register(values, "iris-1.7.6+mc1.20.1.jar", 30);
         register(values, "jei-1.20.1-fabric-15.75.0.243.jar", 4);
-        register(values, "journeymap-forge-1.20.1-6.0.8.jar", 2);
+        register(values, "journeymap-forge-1.20.1-6.0.8.jar", 3);
         register(values, "krypton-0.2.3.jar", 3);
-        register(values, "lithium-fabric-mc1.20.1-0.11.4.jar", 14);
-        register(values, "modernfix-forge-5.28.9+mc1.20.1.jar", 59);
+        register(values, "lithium-fabric-mc1.20.1-0.11.4.jar", 19);
+        register(values, "modernfix-forge-5.28.9+mc1.20.1.jar", 74);
         register(values, "modmenu-7.2.2.jar", 2);
-        register(values, "oculus-mc1.20.1-1.8.0.jar", 32);
+        register(values, "oculus-mc1.20.1-1.8.0.jar", 39);
         register(values, "sodium-extra-0.5.9+mc1.20.1.jar", 3);
-        register(values, "sodium-fabric-0.5.13+mc1.20.1.jar", 5);
+        register(values, "sodium-fabric-0.5.13+mc1.20.1.jar", 6);
         register(values, "solmaid-1.1.1-1.20.1.jar", 0);
         register(values, "supplementaries-1.20-3.1.45-fabric.jar", 46);
         register(values, "touhoulittlemaid-1.5.3-forge+mc1.20.1.jar", 2);
         register(values, "trinkets-3.7.2.jar", 5);
         register(values, "waystones-forge-1.20.1-14.1.21.jar", 1);
         register(values, "xaerominimap-forge-1.20.1-26.6.0.jar", 4);
+        register(values, "yet_another_config_lib_v3-3.6.6+1.20.1-fabric.jar", 1);
         return Map.copyOf(values);
     }
 

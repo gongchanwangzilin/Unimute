@@ -81,7 +81,8 @@ class RedirectFieldPointTest {
         TransformResult.Transformed transformed = assertInstanceOf(TransformResult.Transformed.class, transform(CLOCK_FIELD));
 
         assertEquals(
-                List.of("call " + TransformFixtures.HANDLER + " onField ()I", "insn " + Opcodes.POP,
+                List.of("call " + TransformFixtures.HANDLER.replace('.', '/') + " onField ()I",
+                        "insn " + Opcodes.POP,
                         "insn " + Opcodes.RETURN),
                 instructions(transformed.bytes()),
                 "字段读要被换掉，处理器的返回值接着喂原来那条 POP");

@@ -1,6 +1,7 @@
 package dev.unimute.host.builtin;
 
 import dev.unimute.failure.HostCodes;
+import dev.unimute.failure.LoadReport;
 import dev.unimute.host.HostLoaderHandle;
 import dev.unimute.host.LoadReportHandle;
 import java.util.List;
@@ -207,6 +208,12 @@ public final class ModsScreen {
                 widest = Math.max(widest, api.fontWidth(font, full));
             }
         }
+        listOverflow = rows.size() - count;
+        if (listOverflow > 0) {
+            System.out.println("unimute ui mods list overflow shown=" + count + " total=" + rows.size()
+                    + " not_listed=" + listOverflow
+                    + " reason=左列一屏只放得下 " + room + " 行且本版列表不可滚动；界面上会写出未列出的件数");
+        }
         System.out.println("unimute ui mods screen init rows=" + rows.size() + " shown=" + count
                 + " selected=" + selected + " elided=" + countElided()
                 + " rowWidth=" + rowLabelWidth() + " maxRowLabelWidth=" + widest);
@@ -239,8 +246,16 @@ public final class ModsScreen {
         api.draw(graphics, font, detailHeadline(rows, detailLayout(api, font, rows, detailTextWidth).size()),
                 detailTextLeft, PADDING, HEADLINE_COLOR);
         if (rows.isEmpty()) {
-            api.draw(graphics, font, "本次没有放行任何制品（见加载报告）", listPanelLeft() + PADDING,
+            api.draw(graphics, font, "Nothing was loaded (see report)", listPanelLeft() + PADDING,
                     rowsTop(api, font), TEXT_COLOR);
+        }
+        if (listOverflow > 0) {
+            // 看得见才算不静默：玩家必须知道左列不是全部。
+            int shownRows = rows.size() - listOverflow;
+            int noticeY = Math.min(bottom - PADDING - api.fontHeight(font),
+                    rowsTop(api, font) + shownRows * ROW_HEIGHT);
+            api.draw(graphics, font, "+" + listOverflow + " more not listed", listPanelLeft() + PADDING,
+                    noticeY, FOOTER_COLOR);
         }
 
         // 详情区：有下界。底栏那行「自己叠字」的真因就是这里没有下界——缺口多了以后，
@@ -250,6 +265,7 @@ public final class ModsScreen {
         int detailBottom = bottom - PADDING;
         visibleRows = Math.max(1, (detailBottom - detailTop) / pitch);
         clampScroll(detail.size());
+        reportDetailOverflow(rows, detail.size(), pitch);
         // 自测动作在这里跑：跳节要 sectionStarts，翻页要 visibleRows 与总行数，三者此刻都已是本帧的值。
         runSelfTestActions();
         api.scissorOn(graphics, detailTextLeft, detailTop, detailRight - PADDING, detailBottom);
@@ -273,6 +289,39 @@ public final class ModsScreen {
 
         tooltip(api, font, graphics, width, height, mouseX, mouseY, pitch);
     }
+
+    /**
+     * 详情一屏放不下时的一行码：**看得见 + 数得清**。
+     *
+     * <p>详情区是带裁剪盒的可滚动区，代码里没有「截断」这个动作，所以此前这一栏一个痕迹都没有：
+     * 玩家一次只能看到一段，日志里和「全部显示完了」长得一样。这里在「放不下」时产出
+     * {@link HostCodes#UI_MODS_DETAIL_OVERFLOW}，`LoadOutcomeModel.Row` 的标题里也写着当前是哪一段
+     * （{@code lines a-b of N}），按 PageUp/PageDown 可继续读——缺口是「一屏看不全」，不是「丢了」。
+     *
+     * <p>每个 (制品, 行数, 一屏行数) 只打一次：每帧重排时重复打等于没有信息。
+     */
+    private static void reportDetailOverflow(List<LoadOutcomeModel.Row> rows, int lines, int pitch) {
+        if (lines <= visibleRows || rows.isEmpty()) {
+            return;
+        }
+        LoadOutcomeModel.Row row = rows.get(Math.min(selected, rows.size() - 1));
+        String key = row.artifact() + "|" + lines + "|" + visibleRows;
+        if (!reportedOverflow.add(key)) {
+            return;
+        }
+        int first = scroll + 1;
+        int last = Math.min(lines, scroll + visibleRows);
+        System.out.println(HostCodes.UI_MODS_DETAIL_OVERFLOW + ": artifact=" + row.artifact()
+                + " lines=" + lines + " visible=" + visibleRows + " pitch=" + pitch
+                + " showing=" + first + "-" + last + " scroll=" + scroll
+                + " keys=PageUp/PageDown；界面上标题写着这一段的行号区间");
+    }
+
+    /** 每个 (制品, 行数, 一屏行数) 只报一次。 */
+    private static final java.util.Set<String> reportedOverflow = new java.util.HashSet<>();
+
+    /** 左列一屏装不下、未被列出的件数（initScreen 写，render 画）。 */
+    private static int listOverflow;
 
     /**
      * 版面几何的机器可读一行：**把「只能看图」的那部分换成能算的数**。
@@ -442,9 +491,12 @@ public final class ModsScreen {
         }
         LoadOutcomeModel.Row row = rows.get(Math.min(selected, rows.size() - 1));
         String headline = row.artifact() + " — " + row.status();
-        return totalLines > visibleRows
-                ? headline + "  (" + (scroll + 1) + "/" + totalLines + ")"
-                : headline;
+        if (totalLines <= visibleRows) {
+            return headline;
+        }
+        int first = scroll + 1;
+        int last = Math.min(totalLines, scroll + visibleRows);
+        return headline + "  (lines " + first + "-" + last + " of " + totalLines + ", PageUp/PageDown)";
     }
 
     /**
@@ -494,10 +546,15 @@ public final class ModsScreen {
     }
 
     /**
-     * 右侧详情：名、加载器、状态、缺口逐条。
+     * 右侧详情：名、加载器、状态、身份三栏、缺口逐条。
      *
-     * <p>作者 / 模组 id / 模组版本这几样 {@code LoadReport} 现在不携带，这里照实写出来并打码，
-     * 不拿制品文件名冒充模组名，也不留空让玩家以为「没有」。
+     * <p><b>身份三栏（Mod id / Version / Authors）逐栏判断，不写死。</b>`LoadReport.Identity` 里三样各带
+     * 自己的状态：有值就显示原值；没有（空串、{@code UNKNOWN}、或作者列表为空）就写「报告未携带」，
+     * 并且**逐 (制品, 字段) 打一次** {@link HostCodes#UI_MODS_FIELD_UNKNOWN}——一个字段一行，
+     * 日志里能直接数出「哪件制品的哪一栏没拿到」。
+     *
+     * <p>此前这一行是常量字符串：报告明明带了 id/版本/作者，屏幕也照写「未携带」，码还是无条件打的。
+     * 既漏报（该显示的没显示）也误报（该打码的字段没分辨）。
      */
     private static List<String> detailLines(
             List<LoadOutcomeModel.Row> rows, ScreenSupport.Api api, Object font, int maxWidth) {
@@ -506,11 +563,10 @@ public final class ModsScreen {
         }
         LoadOutcomeModel.Row row = rows.get(Math.min(selected, rows.size() - 1));
         List<String> lines = new java.util.ArrayList<>();
-        lines.addAll(LoadOutcomeModel.wrap("制品: " + row.artifact(), api.measurer(font), maxWidth));
-        lines.addAll(LoadOutcomeModel.wrap("加载器: " + row.loader(), api.measurer(font), maxWidth));
-        lines.addAll(LoadOutcomeModel.wrap("状态: " + row.status(), api.measurer(font), maxWidth));
-        lines.addAll(LoadOutcomeModel.wrap("作者/模组id/版本: 报告未携带（" + HostCodes.UI_MODS_FIELD_UNKNOWN + "）",
-                api.measurer(font), maxWidth));
+        lines.addAll(LoadOutcomeModel.wrap("Artifact: " + row.artifact(), api.measurer(font), maxWidth));
+        lines.addAll(LoadOutcomeModel.wrap("Loader: " + row.loader(), api.measurer(font), maxWidth));
+        lines.addAll(LoadOutcomeModel.wrap("Status: " + row.status(), api.measurer(font), maxWidth));
+        lines.addAll(identityLines(row, api, font, maxWidth));
         if (row.losses().isEmpty()) {
             return lines;
         }
@@ -543,6 +599,45 @@ public final class ModsScreen {
         sectionLines = counts.stream().mapToInt(Integer::intValue).toArray();
         return lines;
     }
+
+    /**
+     * 身份三栏逐栏展开：有值显示原值，没有写「报告未携带」，并给每个缺失字段打一次码。
+     *
+     * <p>三栏的值只有一个来源：报告里的 {@code LoadReport.Identity}（由转换层给出）。
+     * 本屏**不**去制品里解析——两处解析必然漂移，而且玩家看到的是屏幕，不是日志。
+     */
+    private static List<String> identityLines(
+            LoadOutcomeModel.Row row, ScreenSupport.Api api, Object font, int maxWidth) {
+        List<String> lines = new java.util.ArrayList<>();
+        LoadReport.Identity identity = row.identity();
+        lines.addAll(LoadOutcomeModel.wrap(
+                "Mod id: " + orUncarried(identity.modId()), api.measurer(font), maxWidth));
+        lines.addAll(LoadOutcomeModel.wrap(
+                "Version: " + orUncarried(identity.modVersion()), api.measurer(font), maxWidth));
+        lines.addAll(LoadOutcomeModel.wrap(
+                "Authors: " + (identity.authors().isEmpty()
+                        ? LoadOutcomeModel.UNCARRIED
+                        : String.join(", ", identity.authors())), api.measurer(font), maxWidth));
+        for (String field : row.unknownIdentityFields()) {
+            String key = row.artifact() + "|" + field;
+            if (reportedUnknownFields.add(key)) {
+                System.out.println(HostCodes.UI_MODS_FIELD_UNKNOWN + ": artifact=" + row.artifact()
+                        + " field=" + field + " identity=" + identity.describe()
+                        + " code=" + identity.code() + "；屏幕上该栏写「" + LoadOutcomeModel.UNCARRIED + "」");
+            }
+        }
+        return lines;
+    }
+
+    /** 身份字段没有值时的显示：一个明确的词，不是空白。 */
+    private static String orUncarried(String value) {
+        return value == null || value.isBlank() || LoadReport.Identity.UNKNOWN.equals(value)
+                ? LoadOutcomeModel.UNCARRIED
+                : value;
+    }
+
+    /** 每个 (制品, 字段) 只打一次：详情每帧重排，逐帧打等于没有信息。 */
+    private static final java.util.Set<String> reportedUnknownFields = new java.util.HashSet<>();
 
     /** 一节的归属：码前缀命中哪一族就是哪一族，命中不了进「其它」（含「无码」）。 */
     static String sectionOf(String entry) {

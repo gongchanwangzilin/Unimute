@@ -55,8 +55,8 @@ public final class ArgInjectionParser {
 
     private static final Set<AtKind> INVOKE_ONLY = Set.of(AtKind.INVOKE);
     private static final Set<AtKind> VARIABLE_POINTS = Set.of(
-            AtKind.HEAD, AtKind.RETURN, AtKind.TAIL, AtKind.INVOKE, AtKind.FIELD, AtKind.NEW,
-            AtKind.STORE, AtKind.LOAD, AtKind.CONSTANT);
+            AtKind.HEAD, AtKind.RETURN, AtKind.TAIL, AtKind.INVOKE, AtKind.INVOKE_ASSIGN, AtKind.JUMP,
+            AtKind.FIELD, AtKind.NEW, AtKind.STORE, AtKind.LOAD, AtKind.CONSTANT);
     private static final Set<AtKind> SLICE_ENDPOINT_POINTS = Set.of(
             AtKind.HEAD, AtKind.RETURN, AtKind.TAIL, AtKind.INVOKE, AtKind.FIELD, AtKind.NEW,
             AtKind.CONSTANT);
@@ -521,7 +521,7 @@ public final class ArgInjectionParser {
             List<ArgRefusal> refusals,
             List<ArgGap> gaps) {
         Optional<MemberRef> target = switch (kind) {
-            case INVOKE -> MemberRef.parseMethod(targetText);
+            case INVOKE, INVOKE_ASSIGN -> MemberRef.parseMethod(targetText);
             case FIELD -> MemberRef.parseField(targetText);
             case NEW -> MemberRef.parseType(targetText);
             default -> Optional.empty();

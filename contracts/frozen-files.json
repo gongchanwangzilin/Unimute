@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.197",
+  "frozenVersion" : "1.2.198",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 0 项、变更 1 项、移除 0 项。变更 src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java：补一条跨命名空间歧义的负例（同名既是方法又是字段仍拒绝，detail 列两个候选）。依据 CLS-005。",
-    "added" : [ ],
-    "changed" : [ "src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java（4df5be4022c44b073c432525969319e063b4da67c9c79c536d34e3fb55b65974 → 7659cf97fc984172e43d079ea3bf4d102631604c52a69c26d6bcdcab06aacc2e）" ],
+    "reason" : "新增契约条款 CLS-031（锚点声明必须写清命名套、描述符与相位证据），执行器是 AnchorDeclarationSchemaTest，字段与取值由 schema/anchor-declaration.schema.json 唯一承载：新增 2 项（schema/anchor-declaration.schema.json、src/test/java/dev/unimute/contract/AnchorDeclarationSchemaTest.java）、变更 1 项（contracts/clauses.json 增加该条）、移除 0 项。",
+    "added" : [ "schema/anchor-declaration.schema.json", "src/test/java/dev/unimute/contract/AnchorDeclarationSchemaTest.java" ],
+    "changed" : [ "contracts/clauses.json（862c88754673067664c8dc0cbdb45e7294bca32c43841d0d093a93212c4bd15f → 0d1c0f7fa4c71dcb20fece73583fe658c446d234da99747efde092e3bb46630a）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -898,6 +898,11 @@
     "added" : [ ],
     "changed" : [ "src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java（4df5be4022c44b073c432525969319e063b4da67c9c79c536d34e3fb55b65974 → 7659cf97fc984172e43d079ea3bf4d102631604c52a69c26d6bcdcab06aacc2e）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "新增契约条款 CLS-031（锚点声明必须写清命名套、描述符与相位证据），执行器是 AnchorDeclarationSchemaTest，字段与取值由 schema/anchor-declaration.schema.json 唯一承载：新增 2 项（schema/anchor-declaration.schema.json、src/test/java/dev/unimute/contract/AnchorDeclarationSchemaTest.java）、变更 1 项（contracts/clauses.json 增加该条）、移除 0 项。",
+    "added" : [ "schema/anchor-declaration.schema.json", "src/test/java/dev/unimute/contract/AnchorDeclarationSchemaTest.java" ],
+    "changed" : [ "contracts/clauses.json（862c88754673067664c8dc0cbdb45e7294bca32c43841d0d093a93212c4bd15f → 0d1c0f7fa4c71dcb20fece73583fe658c446d234da99747efde092e3bb46630a）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -944,6 +949,7 @@
     "src/test/java/dev/unimute/check/SealedQualifiedLabelTest.java" : [ "count", "droppingOneQualifiedBranchStillTripsAndNamesTheDroppedType", "first", "judge", "qualifiedNestedLabelsCoveringEveryBranchAreClean", "second" ],
     "src/test/java/dev/unimute/check/StaticCheckRulesTest.java" : [ "abstainAnnotationMustCiteExistingClause", "abstainAnnotationSilencesRules", "cleanFixtureProducesNoFindings", "emptyInputIsNotAPass", "emptyRefusalSinkDeclarationsDoNotCountAsReporting", "mainSourcesProduceZeroFindings", "ruleFixturesProduceExpectedFindings", "ruleIdsAreUniqueAndBoundToClauses", "rulesAreDocumented", "sourceLine", "unparsableSourceFailsInsteadOfBeingSkipped", "x" ],
     "src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java" : [ "aNormalMethodThatPrintsIsNotASink", "printUsage", "reportDefect", "reportFailure", "secondSinkImplementationUnderAnotherNameIsReported", "theOneRecognizedSinkNameIsNotReported" ],
+    "src/test/java/dev/unimute/contract/AnchorDeclarationSchemaTest.java" : [ "anchorRefCarriesNamespaceAndDescriptorAndForbidsUnknownKeys", "everyD7CodeIsRegisteredWithAPlayerFacingSentence", "phaseVocabularyIsExactlyTheFourBoundaryAndCallPhases", "registryWindowCarriesOpenCloseAndLateRegister", "selectorIsRequiredForCallPhasesAndForbiddenForBoundaryPhases", "stableCodesAreLabelledAsRecordsNotDefects", "topLevelRequiredFieldsAreExactlyTheSpecifiedSix", "upstreamDeclaredPhaseRequiresEvidence" ],
     "src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java" : [ "boundaryLineage", "boundaryOnlyExemptsTheEntriesBeforeItAndExplainsWhy", "realChainHasNoProblemsLeftAfterTheBoundary" ],
     "src/test/java/dev/unimute/contract/Clause006CompletenessTest.java" : [ "aStepThatDidNotTakeEffectNeverDerivesAFullyEffectiveVerdict", "schemaAcceptsAnIrThatOnlyCarriesKnownUncarriedDeclarations", "schemaRefusesAnIrThatStillCarriesAnUnmappedDeclaration" ],
     "src/test/java/dev/unimute/contract/ClauseCoverageTest.java" : [ "clauseIdsAreUniqueAndCoverAllRules", "countRuleEnforcers", "editDistance", "everyClauseResolvesToExistingEnforcer", "isTestMethod", "nearestTestMethodHint", "registryIsLoadableFromDisk", "resolve", "resolveRule", "resolveSchema", "resolveTest" ],
@@ -1233,7 +1239,7 @@
     "sha256" : "788df4cb2e843ac26e6f2a4b68497993c2a883da7c0ae00e34a09b92032d1237"
   }, {
     "path" : "contracts/clauses.json",
-    "sha256" : "862c88754673067664c8dc0cbdb45e7294bca32c43841d0d093a93212c4bd15f"
+    "sha256" : "0d1c0f7fa4c71dcb20fece73583fe658c446d234da99747efde092e3bb46630a"
   }, {
     "path" : "contracts/verification-commands.json",
     "sha256" : "1685ed20bb9dc06c4133f3edce9dfd54bfc99a295b53ecb06991b11fd6f1394c"
@@ -1330,6 +1336,9 @@
   }, {
     "path" : "records/round9/removal-9003.json",
     "sha256" : "6cf714c93525b765a2be30d46cc314ceb6b2c600e586eeeeaa1736c33a921c97"
+  }, {
+    "path" : "schema/anchor-declaration.schema.json",
+    "sha256" : "e2d6a30a5da30a2a983930d04f9c8083871a21f60557aabfc08c95751b030f89"
   }, {
     "path" : "schema/decision/amendment.schema.json",
     "sha256" : "826953345e56b47fc0b4257959528664efcab0ddc456220cac55a8901d3ea232"
@@ -1519,6 +1528,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java",
     "sha256" : "ee553568a5f0ced8dc51e4ce873b8c18d510073577c4d94241aec50493c3cf33"
+  }, {
+    "path" : "src/test/java/dev/unimute/contract/AnchorDeclarationSchemaTest.java",
+    "sha256" : "a67d236af26d3a1988b349825e342fd6f347e9277031f82ee04a625a058b2a07"
   }, {
     "path" : "src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java",
     "sha256" : "51c3fabfbfc015c366882ab908ac477d96b22ebeb0937aef104b4c0cd6b266a2"

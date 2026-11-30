@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "5074337f7ac4d3c2e74f68c999d73ddddf85551353bda7f0b53d7e8a3e82685e",
+  "sha256" : "548d2eaa135db9a19714c0445577c9995f547aa642e1f658d5e69dacb9090fbe",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "新增 0 项、变更 1 项、移除 0 项。变更 src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java：补一条跨命名空间歧义的负例（同名既是方法又是字段仍拒绝，detail 列两个候选）。依据 CLS-005。",
-  "chainVersion" : "1.2.197"
+  "lastChangeReason" : "新增契约条款 CLS-031（锚点声明必须写清命名套、描述符与相位证据），执行器是 AnchorDeclarationSchemaTest，字段与取值由 schema/anchor-declaration.schema.json 唯一承载：新增 2 项（schema/anchor-declaration.schema.json、src/test/java/dev/unimute/contract/AnchorDeclarationSchemaTest.java）、变更 1 项（contracts/clauses.json 增加该条）、移除 0 项。",
+  "chainVersion" : "1.2.198"
 }

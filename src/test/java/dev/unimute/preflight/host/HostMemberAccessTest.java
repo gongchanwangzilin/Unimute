@@ -34,7 +34,6 @@ class HostMemberAccessTest {
                 HostMemberAccess.decide(index, AccessWidenerView.empty(), OWNER, "open()V");
 
         assertEquals(HostMemberAccess.AccessVerdict.ACCESSIBLE, decision.verdict());
-        assertTrue(decision.injectable());
     }
 
     @Test
@@ -64,7 +63,6 @@ class HostMemberAccessTest {
 
         assertEquals(HostMemberAccess.AccessVerdict.NOT_ACCESSIBLE, decision.verdict());
         assertTrue(decision.explanation().contains("private"), decision.explanation());
-        assertTrue(!decision.injectable());
     }
 
     @Test

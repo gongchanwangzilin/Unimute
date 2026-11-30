@@ -33,6 +33,24 @@ import java.util.List;
 public final class ModsScreen {
 
     /** 屏打不开时台账行的前缀（验收按这一整行数，别改措辞）。 */
+
+    /**
+     * 「Open Folder」拿不到桌面能力时的码。
+     *
+     * <p><b>待主/ L1 登记进 {@code HostCodes}</b>：本类属于 L5 的 UI 面，{@code failure/**} 不是这一栏。
+     * 登记之前先把常量放在这里、产出点只引用它——不写裸串（裸串在按码聚合的报表里会被算成「未登记码」）。
+     */
+    static final String OPEN_FOLDER_UNAVAILABLE = "UI_MODS_OPEN_FOLDER_UNAVAILABLE";
+
+    /**
+     * 「Config…」这一版不提供的原因（Forge 有 {@code configButton}，只在选中件带配置时可用）。
+     *
+     * <p>我们现在没有「每个模组的配置模型」，所以**不装死按钮**：底栏写一行说明，日志同样一行码。
+     * 待配置模型落地后再换成真按钮。
+     */
+    static final String CONFIG_UNAVAILABLE = "UI_MODS_CONFIG_UNAVAILABLE";
+
+
     static final String UNAVAILABLE_LEDGER = "unimute ui mods-screen unavailable";
 
     private static final String CLIENT = "net.minecraft.class_310";
@@ -64,7 +82,9 @@ public final class ModsScreen {
     private static final int FOOTER_COLOR = 0xA0A0A0;
 
     /** 底栏那句话：一个字都不省，靠折行与裁剪装进框里。 */
-    private static final String FOOTER_TEXT = "数据来源：本次加载报告（与 unimute-report.json 同一份）";
+    private static final String FOOTER_TEXT =
+            "Source: this launch's load report (same object as unimute-report.json) · "
+                    + "Config unavailable: this loader has no per-mod config model yet";
 
     /**
      * 详情的分节规则：按码前缀归桶。一件 create 的详情能排到上千行，整块给玩家等于没给——
@@ -109,6 +129,13 @@ public final class ModsScreen {
     /** 每行的第二行文字（加载器 + 版本）：Forge 的 ModEntry 是两行，第二行就是这个位置。 */
     private static String[] rowSubtitles = new String[0];
 
+    /** Config 不可用只报一次（每次打开屏都可能调 open，但同一句话不需要刷）。 */
+    private static final java.util.concurrent.atomic.AtomicBoolean configReported =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
+    /** 左列排序方向：false = A-Z（报告原序），true = Z-A。 */
+    private static boolean descending;
+
     /** 详情区总行数：滚轮要它和 {@link #visibleRows} 才知道边界（render 里写，mouseScrolled 里读）。 */
     private static int detailLineCount;
 
@@ -149,6 +176,10 @@ public final class ModsScreen {
 
     /** 打开模组屏（「Mods」按钮按下的动作）。 */
     public static void open() {
+        if (configReported.compareAndSet(false, true)) {
+            System.out.println(CONFIG_UNAVAILABLE + ": 本版没有「每个模组的配置模型」，"
+                    + "所以底栏不提供 Config… 按钮（不装死按钮），说明写在底栏那行");
+        }
         try {
             ClassLoader host = HostLoaderHandle.get();
             if (!searchReported) {
@@ -220,8 +251,13 @@ public final class ModsScreen {
         }
         // 底部按钮按 Forge ModListScreen.init() 的排法：Done 在最左那一块（Forge: dimensions(listWidth+6,
         // height-26, 200, 20)），其余动作排在它右边。文案用英文（门面默认英文）。
+        // 排序按钮贴左列表头右上角：文案就是**当前**方向（点一下换向），与 Forge 的排序控件同一语义。
+        ScreenSupport.addButton(screen, descending ? "Z-A" : "A-Z",
+                listPanelRight() - 46, PADDING - 4, 44, 16, ModsScreen::toggleSort);
         ScreenSupport.addButton(screen, "Done", listPanelLeft() + 6, height - 26, 120, 20,
                 ModsScreen::closeScreen);
+        ScreenSupport.addButton(screen, "Open Folder", listPanelLeft() + 132, height - 26, 120, 20,
+                ModsScreen::openModsFolder);
         int widest = 0;
         for (String full : rowLabels) {
             if (full != null) {
@@ -261,7 +297,7 @@ public final class ModsScreen {
 
         api.fill(graphics, listPanelLeft(), PADDING, listPanelRight(), bottom, PANEL_COLOR);
         api.fill(graphics, detailLeft, PADDING, detailRight, bottom, PANEL_COLOR);
-        api.draw(graphics, font, "已加载 " + rows.size() + " 件", listPanelLeft() + PADDING, PADDING,
+        api.draw(graphics, font, "Loaded " + rows.size(), listPanelLeft() + PADDING, PADDING,
                 HEADLINE_COLOR);
         api.draw(graphics, font, detailHeadline(rows, detailLayout(api, font, rows, detailTextWidth).size()),
                 detailTextLeft, PADDING, HEADLINE_COLOR);
@@ -297,6 +333,8 @@ public final class ModsScreen {
             y += pitch;
         }
         api.scissorOff(graphics);
+        // 滚动条（Forge 的 ObjectSelectionList / ScrollPanel 都自带一条）：让「还有下文」在界面上有形状。
+        drawScrollbar(api, graphics, detail.size(), detailTop, detailBottom, detailRight);
         reportGeometry(api, font, width, height, rows.size(), pitch, detailTextLeft, detailTextWidth, detail);
 
         int footerTop = height - FOOTER_HEIGHT;
@@ -310,6 +348,26 @@ public final class ModsScreen {
         api.scissorOff(graphics);
 
         tooltip(api, font, graphics, width, height, mouseX, mouseY, pitch);
+    }
+
+    /**
+     * 详情区右侧的滚动条：轨道 + 滑块，比例按 {@code visibleRows / 总行数}，位置按 {@code scroll}。
+     *
+     * <p>没有它，「一屏看不全」在界面上就没有任何形状，玩家会以为列表就这么点。这不是装饰：
+     * 它与 {@link HostCodes#UI_MODS_DETAIL_OVERFLOW} 那条码是同一件事的两个出口（看得见 / 数得清）。
+     */
+    private static void drawScrollbar(ScreenSupport.Api api, Object graphics, int lines,
+                                      int top, int bottom, int right) {
+        if (lines <= visibleRows || bottom <= top) {
+            return;
+        }
+        int trackX = right - 4;
+        int span = bottom - top;
+        api.fill(graphics, trackX, top, trackX + 4, bottom, 0x40FFFFFF);
+        int thumb = Math.max(8, span * visibleRows / lines);
+        int maxScroll = Math.max(1, lines - visibleRows);
+        int offset = (span - thumb) * Math.min(scroll, maxScroll) / maxScroll;
+        api.fill(graphics, trackX, top + offset, trackX + 4, top + offset + thumb, 0xC0FFFFFF);
     }
 
     /**
@@ -497,8 +555,21 @@ public final class ModsScreen {
         ScreenSupport.returnToTitle();
     }
 
+    /**
+     * 左列的条目：报告里的顺序（按制品名升序），再按本屏当前的排序方向倒过来。
+     *
+     * <p>Forge 的 {@code ModListScreen} 有 {@code SortType}（A-Z / Z-A）与 {@code resortMods}；
+     * 我们只做这两档，因为玩家对「按名字排」的肌肉记忆就是这两档。排序键与报告同源（制品名），
+     * 不另造一份索引。
+     */
     private static List<LoadOutcomeModel.Row> rows() {
-        return LoadOutcomeModel.from(LoadReportHandle.current()).rows();
+        List<LoadOutcomeModel.Row> rows = LoadOutcomeModel.from(LoadReportHandle.current()).rows();
+        if (!descending) {
+            return rows;
+        }
+        List<LoadOutcomeModel.Row> reversed = new java.util.ArrayList<>(rows);
+        java.util.Collections.reverse(reversed);
+        return List.copyOf(reversed);
     }
 
     /** 左列一行的标签：制品名 + 状态。状态列就是「我们只多出来的一栏」。 */
@@ -660,6 +731,57 @@ public final class ModsScreen {
 
     /** 每个 (制品, 字段) 只打一次：详情每帧重排，逐帧打等于没有信息。 */
     private static final java.util.Set<String> reportedUnknownFields = new java.util.HashSet<>();
+
+    /**
+     * 「Open Folder」：打开模组目录（Forge 那一枚是 {@code fml.menu.mods.openmodsfolder}）。
+     *
+     * <p>目录来自 {@code class_310#field_1697}（{@code Minecraft#runDirectory}，编译期 jar 里就是
+     * {@code public final java.io.File}），有 {@code mods/} 就开 mods，没有就开游戏目录本身。
+     *
+     * <p>拿不到桌面能力（无 AWT Desktop、无头环境、被安全管理器挡住）时**带码降级**：一行
+     * {@link #OPEN_FOLDER_UNAVAILABLE} 写清原因，按钮留着但点了只打日志——静默无反应是最坏的形态。
+     */
+    private static void openModsFolder() {
+        try {
+            ClassLoader host = HostLoaderHandle.get();
+            Object client = ScreenSupport.invoke(
+                    ScreenSupport.method(ScreenSupport.load(host, CLIENT), "method_1551"), null);
+            Object directory = ScreenSupport.field(client, "field_1697");
+            if (!(directory instanceof java.io.File gameDir)) {
+                refuseFolder("class_310#field_1697 不是 java.io.File，实际 "
+                        + (directory == null ? "null" : directory.getClass().getName()));
+                return;
+            }
+            java.io.File mods = new java.io.File(gameDir, "mods");
+            java.io.File target = mods.isDirectory() ? mods : gameDir;
+            if (!java.awt.Desktop.isDesktopSupported()
+                    || !java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+                refuseFolder("本机没有可用的桌面 OPEN 能力（headless 或 AWT 不可用）");
+                return;
+            }
+            java.awt.Desktop.getDesktop().open(target);
+            System.out.println("unimute ui mods open-folder path=" + target);
+        } catch (java.io.IOException | RuntimeException failed) {
+            refuseFolder(String.valueOf(failed));
+        }
+    }
+
+    /** 打不开目录时的唯一出口：一行码 + 原因，不静默。 */
+    private static void refuseFolder(String why) {
+        System.out.println(OPEN_FOLDER_UNAVAILABLE + ": " + why + "；按钮仍在，但这次没能打开目录");
+    }
+
+    /**
+     * 排序方向切换：A-Z ⇄ Z-A，换向后重开这一屏（按钮与行是按顺序建的，必须重建）。
+     *
+     * <p>换向要留痕：玩家看到顺序变了、日志里也能查到是哪一次点击改的。
+     */
+    private static void toggleSort() {
+        descending = !descending;
+        System.out.println("unimute ui mods sort=" + (descending ? "Z-A" : "A-Z")
+                + " reason=玩家点了左列表头的排序按钮，本次启动沿用这个方向");
+        open();
+    }
 
     /** 左列第二行：加载器 + 版本（报告没带版本就写「报告未携带」，不拿文件名冒充）。 */
     private static String subtitle(LoadOutcomeModel.Row row) {

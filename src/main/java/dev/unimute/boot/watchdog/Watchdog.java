@@ -93,10 +93,10 @@ public final class Watchdog {
     /**
      * 转储里的两个关键状态位：**它们回答的是「责任在谁」**，所以必须固定存在、缺席也要显式写出来。
      *
-     * <p>{@code registry.active} 的依据是 Forge 源码事实（{@code ForgeRegistries.java:70/71}）：
-     * {@code ITEMS}/{@code BLOCKS} 的静态初始化走 {@code RegistryManager.ACTIVE.getRegistry(...)}，
-     * **未激活前读到 null**。模组若在构造期读它，拿到 null 再自己 NPE——日志会指向模组，而真因是我们激活得太晚。
-     * 有了这一格，「模组 NPE」是我们没激活还是模组自己写错，一眼分开。
+     * <p>{@code registry.active} 的含义是**我们这个实现自己的判据**：注册表的**查询面**（{@code getValue}/{@code getKey}）
+     * 从哪一刻起答得出真值。注意它**不是**「不激活模组就会 NPE」——我们的 {@code ForgeRegistries.ITEMS}/{@code BLOCKS}
+     * 是自报名句柄，构造期读到的是句柄而不是 null（L5 核过），上游 Forge 那条「静态初始化即查注册表」的行为在这里不成立。
+     * 所以这一格回答的是「卡住的时候注册表能不能查」，而不是「谁会因此崩」。
      *
      * <p>{@code mods.constructed} 是 {@code N/M}：卡死时能说出「已经构造完几个、卡在第几个」。
      * 两格都由宿主侧在推进时用 {@link #note(String, String)} 登记；**看门狗不回调任何人**。
@@ -108,8 +108,9 @@ public final class Watchdog {
     /**
      * 启动链的完整阶段顺序。看门狗用它做**顺序校验**：不在表里的 id、或者往回跳的阶段，都要当场打一行。
      *
-     * <p>{@code boot:registry-active} 必须排在 {@code mod:mod-ctor} 之前——注册表激活晚于模组构造时，
-     * 症状是模组构造期拿到 null 然后 NPE，而日志指向模组。这一格就是用来分辨这种「责任错位」的。
+     * <p>{@code boot:registry-active} 排在 {@code mod:mod-ctor} 之前：它标记的是「注册表的查询面从此答得出真值」。
+     * 卡在这一格与卡在 {@code mod:mod-ctor} 的责任人不同——前者是我们的激活还没做完，后者是模组自己的构造，
+     * 而两段在只有「启动超时」的日志里长得一模一样。
      */
     public static final List<String> STAGE_ORDER = List.of(
             STAGE_ARGUMENTS,
@@ -423,7 +424,8 @@ public final class Watchdog {
 
     /**
      * 两个关键状态位：**固定存在**。缺席写「（未登记）」，不许因为没数据就从转储里消失——
-     * 少了它，「模组 NPE」与我们没激活注册表就分不开，而那正是要判的那件事。
+     * 少了它，卡死时既说不出「注册表当时能不能查」，也说不出「已经构造完几个模组」，
+     * 而这两件事正是判断责任归属要用的。
      */
     private void writeKeyState(Writer out) throws IOException {
         out.write("\n## 关键状态位\n");

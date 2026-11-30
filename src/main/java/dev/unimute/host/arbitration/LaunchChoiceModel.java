@@ -142,8 +142,29 @@ public final class LaunchChoiceModel {
         return options.size();
     }
 
+    /**
+     * 选项表。<b>它不是给窗口画的</b>——窗口只拿 {@link #optionCount()} 回一个下标。
+     * 这份表的用途是 L5 的两件事：把下标对回「玩家选了哪个目标」（写进 `conflict-choices.json`），
+     * 以及在被要求显示「这一项会移走什么」时取那串文件名。
+     */
     public List<Option> options() {
         return List.copyOf(options);
+    }
+
+    /**
+     * 下标 → 决定，<b>不改当前高亮</b>。
+     *
+     * <p>这是给 L5 的接缝口：窗口只回 {@code int}，映射在这里完成。
+     * 下标非法当场抛，不许把 {@code -1} 之类的「玩家没选」折成第一个选项——
+     * 那会让一次「关闭窗口」变成一次「选了 A」的文件移动。
+     */
+    public ArbitrationDecision decisionAt(int index) {
+        if (index < 0 || index >= options.size()) {
+            throw new IllegalArgumentException(
+                    "下标 " + index + " 不在 0.." + (options.size() - 1) + "（" + finding.subject()
+                            + "）：「没选」不是一个可落盘的选择");
+        }
+        return decisionOf(options.get(index));
     }
 
     /** 全部候选决定（顺序与选项一致），窗口按下标用。 */

@@ -58,6 +58,19 @@ class LaunchChoiceModelTest {
     }
 
     @Test
+    void indexFromTheWindowMapsToADecisionWithoutMovingTheHighlight() {
+        LaunchChoiceModel model = new LaunchChoiceModel(familyFinding(2));
+
+        ArbitrationDecision second = model.decisionAt(1);
+        assertEquals("b", second.chose());
+        assertEquals(0, model.selectedOption(), "decisionAt 不许移动当前高亮：窗口只回下标");
+
+        assertThrows(IllegalArgumentException.class, () -> model.decisionAt(-1),
+                "「窗口关了」不是一个可落盘的选择，不许被折成第一个选项");
+        assertThrows(IllegalArgumentException.class, () -> model.decisionAt(model.optionCount()));
+    }
+
+    @Test
     void linesCarryNoLayout() {
         LaunchChoiceModel model = new LaunchChoiceModel(familyFinding(2));
 

@@ -620,7 +620,8 @@ public final class InjectionEngine {
         String mixinClass = mixin.className().replace('/', '.');
 
         if (containsArgAnnotation(bytes)) {
-            ArgParseResult parsed = argParser.parse(bytes);
+            // 目标类清单一起交下去：arg 侧的裸名展开要看得到目标类的方法表（含父类与接口）。
+            ArgParseResult parsed = argParser.parse(bytes, inventory);
             if (parsed instanceof ArgParseResult.Rejected rejected) {
                 for (ArgRefusal refusal : rejected.refusals()) {
                     ledger.add(parseRefusal(mixinClass, "（配置级）" + mixinClass, refusal.declaration(), refusal.code().name(),

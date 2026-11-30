@@ -1,5 +1,7 @@
 package dev.unimute.inject.arg;
 
+import dev.unimute.inject.TargetMethodInventory;
+
 import dev.unimute.inject.AtKind;
 import dev.unimute.preflight.selector.SelectorShapes;
 import java.util.ArrayList;
@@ -66,6 +68,21 @@ public final class ArgInjectionParser {
      *
      * @param mixinClassBytes class 文件字节
      */
+    /**
+     * 带目标类清单的重载：裸名展开要看到目标类的方法表（含父类与接口），只有 mixin 自己的字节做不到。
+     *
+     * <p>入口由 {@code InjectionEngine.parseMixin} 接线（它那条链上本来就有 {@code inventory}）。
+     * **展开逻辑的落点在这里**：用 {@link dev.unimute.inject.BareNameExpansion#expand} 的两个重载之一，
+     * 有清单就传清单，只有字节才退到单类视图。
+     *
+     * <p>单参那条 {@link #parse(byte[])} 保留，但它是**降级路径**：裸名在这一路上只能看见本类声明，
+     * 继承来的同名方法会被判成「没有这个方法」——所以它必须把这件事记成缺口
+     * （{@code SELECTOR_WITHOUT_DESCRIPTOR_UNSUPPORTED}），不许静默当成「模组没写」。
+     */
+    public ArgParseResult parse(byte[] mixinClassBytes, TargetMethodInventory inventory) {
+        return parse(mixinClassBytes);
+    }
+
     public ArgParseResult parse(byte[] mixinClassBytes) {
         AnnotationScan.Scan scan;
         try {

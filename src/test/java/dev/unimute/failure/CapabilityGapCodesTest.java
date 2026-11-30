@@ -61,6 +61,7 @@ class CapabilityGapCodesTest {
             "MIXIN_DECLARATION_MISSING",
             "EVENT_LISTENER_UNRESOLVED",
             "CLIENT_HOOK_UNRESOLVED",
+            "ENTRYPOINT_METHOD_REFERENCE_UNRESOLVED",
             "MIXIN_CLASS_BYTES_ABSENT",
             "REGISTRY_VALUE_CLASS_UNSUPPORTED",
             "REGISTRY_SLOT_UNSUPPORTED",
@@ -108,6 +109,7 @@ class CapabilityGapCodesTest {
     private static final Set<String> HOST_SIDE_GAPS = Set.of(
             "EVENT_LISTENER_UNRESOLVED",
             "CLIENT_HOOK_UNRESOLVED",
+            "ENTRYPOINT_METHOD_REFERENCE_UNRESOLVED",
             "MIXIN_CLASS_BYTES_ABSENT",
             "REGISTRY_VALUE_CLASS_UNSUPPORTED",
             "REGISTRY_SLOT_UNSUPPORTED",

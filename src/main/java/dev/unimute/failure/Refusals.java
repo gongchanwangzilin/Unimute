@@ -121,6 +121,22 @@ public final class Refusals {
      * <p>归 {@code MOD_DEFECT}：环是模组自己写出来的依赖形态，环上的 id 序列必须写进 detail，
      * 否则玩家看到的是「加载卡住」，而不是「这两个模组互相依赖」。
      */
+    /**
+     * 依赖范围解析不了（第 6 档）：写法合法但我们的求值器给不出结论，或依赖根本不可解析。
+     *
+     * <p>与 {@code DEPENDENCY_MISSING}（依赖没装）分开：这条说的是「我们看不懂/查不到」，
+     * 拒绝时必须把原文与「本加载器无法解析该范围」一起说出来，不许静默当满足。
+     */
+    public static final String DEPENDENCY_UNRESOLVABLE = "DEPENDENCY_UNRESOLVABLE";
+
+    /**
+     * 制品声明的目标版本不在我们的支持集里（含 26+ 这种高版本声明）。
+     *
+     * <p>归因是<b>我方暂不支持</b>而不是模组坏了：话术要写明「这件是给 X 版本做的，我们现在只跑
+     * 1.20.1 / 1.21.x」。用 {@code MOD_DEFECT} 说它会把玩家的方向指错，也会掩盖我们缺能力这件事。
+     */
+    public static final String TARGET_VERSION_UNSUPPORTED = "TARGET_VERSION_UNSUPPORTED";
+
     public static final String DEPENDENCY_CYCLE = "DEPENDENCY_CYCLE";
 
     /**
@@ -178,6 +194,8 @@ public final class Refusals {
             MIXIN_SLICE_UNSUPPORTED,
             AT_SLICE_ID_UNKNOWN,
             DEPENDENCY_CYCLE,
+            DEPENDENCY_UNRESOLVABLE,
+            TARGET_VERSION_UNSUPPORTED,
             PROVIDES_IMPERSONATES,
             MIXIN_WILDCARD_NOT_EXPANDED,
             ENTRYPOINT_NOT_REACHED);

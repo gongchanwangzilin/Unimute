@@ -51,8 +51,13 @@ import org.objectweb.asm.tree.MethodNode;
  * java -Dunimute.modMappings='mojmap-intermediary.tiny;srg-intermediary.tiny;mojmap-srg.tiny' \
  *      -cp … dev.unimute.host.CompileView \
  *      --source build/…/minecraft-1.20.1-intermediary.jar \
- *      --out    build/at-view/minecraft-1.20.1-intermediary-forge-widened.jar
+ *      --out    build/at-view/minecraft-1.20.1-intermediary-forge-widened.jar \
+ *      --at     src/main/resources/dev/unimute/host/at/forge-47.4.28.cfg
  * </pre>
+ *
+ * <p>{@code --at} 是构建期必须给的那一项：构建用的 source set（例如 `atgen`）往往只编代码、不带
+ * {@code src/main/resources}，靠 classpath 读 AT 会读到 0 条规则，于是产出与源 jar 逐字节相同——
+ * 而它看起来完全正常。给了文件路径，「从哪儿读」就不再取决于打包形状。
  * 映射表也可以走 {@code --mappings}，等价于设那个系统属性（AT 的类名按 mojmap 写，必须翻到 intermediary 才能命中）。
  */
 public final class CompileView {
@@ -65,6 +70,7 @@ public final class CompileView {
         Path source = null;
         Path out = null;
         Path mappingsDir = null;
+        Path atAsset = null;
         Path verify = null;
         for (int index = 0; index < args.length; index++) {
             String argument = args[index];
@@ -86,17 +92,21 @@ public final class CompileView {
                     mappingsDir = Path.of(value);
                     index++;
                 }
+                case "--at" -> {
+                    atAsset = Path.of(value);
+                    index++;
+                }
                 case "--verify" -> {
                     verify = Path.of(value);
                     index++;
                 }
                 default -> throw new IllegalArgumentException(
                         "未知参数: " + argument
-                                + "（只接受 --source / --out / --mappings / --mappings-dir / --verify）");
+                                + "（只接受 --source / --out / --mappings / --mappings-dir / --at / --verify）");
             }
         }
         if (verify != null) {
-            verify(verify, source);
+            verify(verify, source, atAsset);
             return;
         }
         if (source == null || out == null) {
@@ -106,9 +116,11 @@ public final class CompileView {
         if (System.getProperty(ModByteProjection.SETTING_PROPERTY) == null) {
             System.setProperty(ModByteProjection.SETTING_PROPERTY, mappingsFrom(mappingsDir));
         }
-        Report report = generate(source, out);
+        Report report = generate(source, out, atAsset);
         System.out.println("compile-view out=" + out + " entries=" + report.entries() + " classes=" + report.classes()
-                + " widened=" + report.widened() + " rules-sources=" + report.ruleSources()
+                + " widened=" + report.widened() + " at-innerclasses=" + report.innerEntries() + " entries"
+                + " at-skips=" + report.skippedClass() + "(类)/"
+                + report.skippedMember() + "(成员)" + " rules-sources=" + report.ruleSources()
                 + " source.sha256=" + report.sourceSha() + " at.sha256=" + report.rulesSha());
     }
 
@@ -167,7 +179,7 @@ public final class CompileView {
      * 这里不重新生成，只回答「它是不是由当前的源与 AT 产出、有没有真的加宽」——{@code widened=0} 是
      * 「AT 一条都没命中」的直接证据，那种产物必须拒，不能被当成合格的编译视图。
      */
-    private static void verify(Path jar, Path source) throws IOException {
+    private static void verify(Path jar, Path source, Path atAsset) throws IOException {
         if (!Files.isRegularFile(jar)) {
             throw new IllegalStateException("COMPILE_VIEW_ABSENT: 找不到 " + jar);
         }
@@ -182,7 +194,7 @@ public final class CompileView {
                 recorded.load(new java.io.InputStreamReader(input, StandardCharsets.UTF_8));
             }
         }
-        String atSha = AccessTransformers.bundledFingerprint();
+        String atSha = AccessTransformers.bundledFingerprint(atAsset);
         if (!atSha.equals(recorded.getProperty("at.sha256"))) {
             throw new IllegalStateException("COMPILE_VIEW_STALE: " + jar + " 的 AT 指纹是 "
                     + recorded.getProperty("at.sha256") + "，现在是 " + atSha + "——AT 资产变了，重新生成");
@@ -205,15 +217,23 @@ public final class CompileView {
     }
 
     /** 生成一次，返回自证数据（调用方打印；测试可以直接读）。 */
-    static Report generate(Path source, Path out) throws IOException {
-        AccessTransformers transformers = AccessTransformers.parse(List.of());
+    /**
+     * 生成一次。
+     *
+     * @param atAsset 显式 AT 文件；{@code null} 时从 classpath 资源读。构建期必须给文件——
+     *                `atgen` 那个 source set 不带 resources，靠 classpath 会读到 0 条规则
+     */
+    static Report generate(Path source, Path out, Path atAsset) throws IOException {
+        AccessTransformers transformers = AccessTransformers.parse(List.of(), atAsset);
         if (transformers.ruleCount() == 0) {
             throw new IllegalStateException("COMPILE_VIEW_UNWIDENED: AT 表里一条规则都没落到 intermediary 名上"
-                    + "（通常是映射表缺失或不匹配）——那样的产物与源 jar 逐字节相同，却被当成加宽视图，"
-                    + "源码里照样写不出被 AT 放宽的类型（索引到的类数=0）");
+                    + "（at=" + (atAsset == null ? "classpath" : atAsset) + "，映射=" 
+                    + System.getProperty(ModByteProjection.SETTING_PROPERTY) + "）。"
+                    + "两种成因：AT 资产没读到（classpath 上缺 resources），或映射表缺失/不匹配。"
+                    + "无论哪种，产物都与源 jar 逐字节相同却被当成加宽视图——源码里照样写不出被 AT 放宽的类型");
         }
         // 指纹算一次：provenance 里写的和返回给调用方的必须是同一个值，否则两边各算一遍就成了两份判断。
-        String rulesSha = AccessTransformers.bundledFingerprint();
+        String rulesSha = AccessTransformers.bundledFingerprint(atAsset);
         String sourceSha = sha256(source);
         List<String> entryOrder = new ArrayList<>();
         int classes = 0;
@@ -232,7 +252,7 @@ public final class CompileView {
                 byte[] written = bytes;
                 if (entry.getName().endsWith(".class")) {
                     classes++;
-                    if (transformers.covers(internalNameOf(bytes))) {
+                    if (transformers.needsTransform(internalNameOf(bytes), bytes)) {
                         byte[] transformed = transformers.apply(internalNameOf(bytes), bytes);
                         requireOnlyAccessDiffers(entry.getName(), bytes, transformed);
                         if (transformed != bytes) {
@@ -256,11 +276,14 @@ public final class CompileView {
                     .getBytes(StandardCharsets.UTF_8));
             result.closeEntry();
         }
-        return new Report(entryOrder.size() + 1, classes, widened, transformers.summary(), sourceSha, rulesSha);
+        return new Report(entryOrder.size() + 1, classes, widened, transformers.innerEntriesRewritten(),
+                transformers.skippedClassRules(),
+                transformers.skippedMemberRules(), transformers.summary(), sourceSha, rulesSha);
     }
 
     /** 一份自证数据的形状（{@code entries} 含 provenance 文件本身）。 */
-    record Report(int entries, int classes, int widened, String ruleSources, String sourceSha, String rulesSha) {}
+    record Report(int entries, int classes, int widened, int innerEntries, int skippedClass, int skippedMember,
+            String ruleSources, String sourceSha, String rulesSha) {}
 
     private static String provenance(Path source, String sourceSha, String rulesSha, int entries, int classes,
             int widened, AccessTransformers transformers) {
@@ -275,6 +298,7 @@ public final class CompileView {
                 "entries=" + entries,
                 "classes=" + classes,
                 "classes.widened=" + widened,
+                "at.innerclasses=" + transformers.innerEntriesRewritten(),
                 "") + "\n";
     }
 

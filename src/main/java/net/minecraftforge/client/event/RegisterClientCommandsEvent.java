@@ -22,7 +22,7 @@ import net.minecraftforge.eventbus.api.Event;
  * 所以这个类型**必须存在且两个取值器签名一致**——少一个成员就是运行期 {@code NoSuchMethodError}。
  *
  * <p>两个类型在 intermediay 里的名字：{@code CommandSourceStack} = {@code class_2168}，
- * {@code CommandBuildContext} = {@code class_7157}（表 {@code mojmap-intermediary-5e1a8709}）。
+ * {@code CommandBuildContext} = {@code class_7157}（表 {@code mojmap-intermediary-a577a487}）。
  * {@code CommandDispatcher} 是 brigadier 的类，本身就是明文名，不需要投影。
  *
  * <p><b>谁构造它</b>：只有宿主在派发时构造；模组只读。本类不提供「自己造一个事件」的便利构造，

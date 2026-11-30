@@ -176,6 +176,11 @@ final class ModByteProjection {
         return projection.projectCached(classBytes, binaryName, modId);
     }
 
+    /** 原版包前缀：翻译层用它区分「我们的视野没覆盖」与「这不是原版类」。 */
+    static String officialPrefix() {
+        return OFFICIAL_PREFIX;
+    }
+
     /** 已加载的表是否可用（台账与自检用；不触发文件读取）。 */
     static Optional<String> describeLoaded() {
         return loaded().projection().map(ModByteProjection::describe);
@@ -456,12 +461,19 @@ final class ModByteProjection {
     record SrgBridge(List<HostNameMappings> tables, Map<String, String> methodBySrgName,
             Map<String, String> fieldBySrgName) {
 
-        /** 官方类名（内部名形态）→ intermediary；表里没有就空。 */
+        /**
+         * 官方类名（内部名形态）→ intermediary；表里没有就空。
+         *
+         * <p><b>「有行」不等于「名字变了」</b>：从未被混淆的类（{@code MinecraftServer}、{@code Main}、
+         * {@code ClientBrandRetriever} …）在表里有一行，而这一行两侧同名。用「映射结果与原名不同」当存在
+         * 判据，会把这批类判成「表里没有」——{@code forge-47.4.28.cfg:220} 的 {@code f_129726_} 就是这么
+         * 一直落在 {@code at-skips=1(类)} 里的。存在性只由 {@link HostNameMappings#covers} 回答，
+         * 名字取 {@link HostNameMappings#classNameOrSame}（同名行原样返回）。
+         */
         java.util.Optional<String> intermediaryClassOf(String officialInternalName) {
             for (HostNameMappings table : tables) {
-                String mapped = table.classNameOrSame(officialInternalName);
-                if (!mapped.equals(officialInternalName)) {
-                    return java.util.Optional.of(mapped);
+                if (table.covers(officialInternalName)) {
+                    return java.util.Optional.of(table.classNameOrSame(officialInternalName));
                 }
             }
             return java.util.Optional.empty();
@@ -572,10 +584,17 @@ final class ModByteProjection {
         }
     }
 
-    /** 这个名字是不是某张表的源侧名字（表里有它的类级行）。 */
+    /**
+     * 这个名字是不是某张表的源侧名字（表里有它的类级行）。
+     *
+     * <p>与 {@link SrgBridge#intermediaryClassOf} 同一条判据：**「有行」只由
+     * {@link HostNameMappings#covers} 回答**。两边同名的那一行（从未混淆的类）是投影完成的形态，
+     * 不是「漏投影」——按「名字没变」判，这些类会被记成 {@code MOD_CLASS_NOT_PROJECTED}，
+     * 而玩家看到的那句话会把我们自己的视野缺口算到模组头上。
+     */
     private static boolean isSourceName(List<HostNameMappings> tables, String internalName) {
         for (HostNameMappings table : tables) {
-            if (!table.classNameOrSame(internalName).equals(internalName)) {
+            if (table.covers(internalName)) {
                 return true;
             }
         }

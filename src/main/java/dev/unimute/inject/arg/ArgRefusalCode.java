@@ -56,10 +56,7 @@ public enum ArgRefusalCode {
     /** {@code at} 的种类不需要 {@code target}，却给了。 */
     AT_TARGET_UNEXPECTED,
 
-    /** {@code at.target} 没有方法/字段描述符，只给名字无法在不猜的前提下定位成员。 */
-    AT_TARGET_WITHOUT_DESCRIPTOR,
-
-    /** {@code at.target} 的语法无法解析（括号/冒号/类名写法不合法）。 */
+    /** {@code at.target} 的形态本身不成立（括号不闭合、量词不在末尾、空串）。合法而没承载的形态记缺口。 */
     AT_TARGET_MALFORMED,
 
     /** {@code at} 上出现未解释的元素（{@code by}/{@code args}/{@code opcode} 等）。 */

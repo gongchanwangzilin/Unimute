@@ -959,6 +959,9 @@ c	com/mojang/blaze3d/shaders/Uniform	net/minecraft/class_284
 	m	(ILjava/lang/CharSequence;)I	glGetUniformLocation	method_22096
 	m	(Ljava/lang/String;)I	getTypeFromString	method_1299
 c	com/mojang/blaze3d/shaders/package-info	net/minecraft/class_6187
+c	com/mojang/blaze3d/systems/RenderSystem$1	com/mojang/blaze3d/systems/RenderSystem$1
+	f	[I	$SwitchMap$com$mojang$blaze3d$vertex$VertexFormat$IndexType	field_27331
+	f	[I	$SwitchMap$com$mojang$blaze3d$vertex$VertexFormat$Mode	field_38976
 c	com/mojang/blaze3d/systems/RenderSystem$AutoStorageIndexBuffer	com/mojang/blaze3d/systems/RenderSystem$class_5590
 	f	I	indexCount	field_27337
 	f	I	indexStride	field_27333
@@ -5421,6 +5424,8 @@ c	net/minecraft/client/CameraType	net/minecraft/class_5498
 	m	()Z	isFirstPerson	method_31034
 	m	()Z	isMirrored	method_31035
 	m	()[Lnet/minecraft/client/CameraType;	$values	method_36859
+c	net/minecraft/client/ClientBrandRetriever	net/minecraft/client/ClientBrandRetriever
+	f	Ljava/lang/String;	VANILLA_NAME	field_33204
 c	net/minecraft/client/ClientRecipeBook	net/minecraft/class_299
 	f	Ljava/util/List;	allCollections	field_25778
 	f	Ljava/util/Map;	collectionsByTab	field_1638
@@ -12501,6 +12506,17 @@ c	net/minecraft/client/main/GameConfig$UserData	net/minecraft/class_542$class_54
 	f	Lcom/mojang/authlib/properties/PropertyMap;	userProperties	field_3298
 	f	Ljava/net/Proxy;	proxy	field_3296
 	f	Lnet/minecraft/client/User;	user	field_3299
+c	net/minecraft/client/main/Main	net/minecraft/client/main/Main
+	f	Lorg/slf4j/Logger;	LOGGER	field_12138
+	m	(Ljava/lang/Integer;)Ljava/util/OptionalInt;	ofNullable	method_21612
+	m	(Ljava/lang/String;)Ljava/util/Optional;	emptyStringToEmptyOptional	method_38752
+	m	(Ljava/lang/String;)Z	stringHasValue	method_11429
+	m	(Ljoptsimple/OptionSet;Ljoptsimple/OptionSpec;)Ljava/lang/Object;	parseArgument	method_11428
+c	net/minecraft/client/main/Main$1	net/minecraft/client/main/Main$1
+	f	Ljava/lang/String;	val$proxyPass	field_12140
+	f	Ljava/lang/String;	val$proxyUser	field_12139
+c	net/minecraft/client/main/Main$3	net/minecraft/client/main/Main$3
+	f	Lnet/minecraft/client/Minecraft;	val$minecraft	field_20601
 c	net/minecraft/client/main/SilentInitException	net/minecraft/class_4718
 c	net/minecraft/client/main/package-info	net/minecraft/class_6226
 c	net/minecraft/client/model/AbstractZombieModel	net/minecraft/class_3968
@@ -24470,6 +24486,15 @@ c	net/minecraft/data/HashCache$UpdateResult	net/minecraft/class_2408$class_7860
 	m	()I	writes	comp_1126
 	m	()Ljava/lang/String;	providerId	comp_1124
 	m	()Lnet/minecraft/data/HashCache$ProviderCache;	cache	comp_1125
+c	net/minecraft/data/Main	net/minecraft/data/Main
+	m	(Ljava/lang/String;)Ljava/nio/file/Path;	lambda$main$0	method_4967
+	m	(Ljava/nio/file/Path;Ljava/util/Collection;ZZZZZLnet/minecraft/WorldVersion;Z)Lnet/minecraft/data/DataGenerator;	createStandardGenerator	method_4968
+	m	(Ljava/util/Collection;Lnet/minecraft/data/PackOutput;)Lnet/minecraft/data/structures/NbtToSnbt;	lambda$createStandardGenerator$4	method_46595
+	m	(Ljava/util/Collection;Lnet/minecraft/data/PackOutput;)Lnet/minecraft/data/structures/SnbtToNbt;	lambda$createStandardGenerator$2	method_46598
+	m	(Ljava/util/concurrent/CompletableFuture;Lnet/minecraft/data/tags/TagsProvider;Lnet/minecraft/data/PackOutput;)Lnet/minecraft/data/tags/VanillaItemTagsProvider;	lambda$createStandardGenerator$3	method_46599
+	m	(Ljava/util/function/BiFunction;Ljava/util/concurrent/CompletableFuture;)Lnet/minecraft/data/DataProvider$Factory;	bindRegistries	method_46839
+	m	(Ljava/util/function/BiFunction;Ljava/util/concurrent/CompletableFuture;Lnet/minecraft/data/PackOutput;)Lnet/minecraft/data/DataProvider;	lambda$bindRegistries$1	method_46840
+	m	(Lnet/minecraft/data/PackOutput;)Lnet/minecraft/data/metadata/PackMetadataGenerator;	lambda$createStandardGenerator$5	method_46597
 c	net/minecraft/data/PackOutput	net/minecraft/class_7784
 	f	Ljava/nio/file/Path;	outputFolder	field_40597
 	m	()Ljava/nio/file/Path;	getOutputFolder	method_45971
@@ -32003,6 +32028,298 @@ c	net/minecraft/server/LoggedPrintStream	net/minecraft/class_2983
 	f	Ljava/lang/String;	name	field_13383
 	f	Lorg/slf4j/Logger;	LOGGER	field_13384
 	m	(Ljava/lang/String;)V	logLine	method_12870
+c	net/minecraft/server/Main	net/minecraft/server/Main
+	f	Lorg/slf4j/Logger;	LOGGER	field_24625
+	m	()Z	lambda$main$2	method_28126
+	m	(Ljava/nio/file/Path;)V	writePidFile	method_49066
+	m	(Lnet/minecraft/server/WorldLoader$InitConfig;Lnet/minecraft/world/level/storage/LevelStorageSource$LevelStorageAccess;Ljoptsimple/OptionSet;Ljoptsimple/OptionSpec;Lnet/minecraft/server/dedicated/DedicatedServerSettings;Ljoptsimple/OptionSpec;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletableFuture;	lambda$main$1	method_43612
+	m	(Lnet/minecraft/server/dedicated/DedicatedServerProperties;Lnet/minecraft/world/level/storage/LevelStorageSource$LevelStorageAccess;ZLnet/minecraft/server/packs/repository/PackRepository;)Lnet/minecraft/server/WorldLoader$InitConfig;	loadOrCreateConfig	method_46219
+	m	(Lnet/minecraft/world/level/storage/LevelStorageSource$LevelStorageAccess;Lcom/mojang/datafixers/DataFixer;ZLjava/util/function/BooleanSupplier;Lnet/minecraft/core/Registry;)V	forceUpgrade	method_29173
+	m	(Lnet/minecraft/world/level/storage/LevelStorageSource$LevelStorageAccess;Ljoptsimple/OptionSet;Ljoptsimple/OptionSpec;Lnet/minecraft/server/dedicated/DedicatedServerSettings;Ljoptsimple/OptionSpec;Lnet/minecraft/server/WorldLoader$DataLoadContext;)Lnet/minecraft/server/WorldLoader$DataLoadOutput;	lambda$main$0	method_43613
+	m	(Lnet/minecraft/world/level/storage/LevelStorageSource$LevelStorageAccess;Lnet/minecraft/server/packs/repository/PackRepository;Lnet/minecraft/server/WorldStem;Lnet/minecraft/server/dedicated/DedicatedServerSettings;Lnet/minecraft/server/Services;Ljoptsimple/OptionSet;Ljoptsimple/OptionSpec;Ljoptsimple/OptionSpec;Ljoptsimple/OptionSpec;Ljoptsimple/OptionSpec;Ljoptsimple/OptionSpec;Ljoptsimple/OptionSpec;Ljava/lang/Thread;)Lnet/minecraft/server/dedicated/DedicatedServer;	lambda$main$3	method_29734
+c	net/minecraft/server/Main$1	net/minecraft/server/Main$1
+	f	Lnet/minecraft/server/dedicated/DedicatedServer;	val$dedicatedServer	field_4611
+c	net/minecraft/server/MinecraftServer	net/minecraft/server/MinecraftServer
+	f	F	AVERAGE_TICK_TIME_SMOOTHING	field_33212
+	f	F	averageTickTime	field_4592
+	f	I	ABSOLUTE_MAX_WORLD_SIZE	field_33211
+	f	I	AUTOSAVE_INTERVAL	field_33220
+	f	I	MAX_STATUS_PLAYER_SAMPLE	field_33218
+	f	I	MAX_TICK_LATENCY	field_33221
+	f	I	MS_PER_TICK	field_33206
+	f	I	OVERLOADED_THRESHOLD	field_33215
+	f	I	OVERLOADED_WARNING_INTERVAL	field_33216
+	f	I	START_CHUNK_RADIUS	field_33210
+	f	I	START_TICKING_CHUNK_COUNT	field_33219
+	f	I	TICK_STATS_SPAN	field_33213
+	f	I	playerIdleTimeout	field_4596
+	f	I	port	field_4555
+	f	I	tickCount	field_4572
+	f	J	DELAYED_TASKS_TICK_EXTENSION	field_33205
+	f	J	STATUS_EXPIRE_TIME_NS	field_33217
+	f	J	delayedTasksMaxNextTickTime	field_19248
+	f	J	lastOverloadWarning	field_4557
+	f	J	lastServerStatus	field_4551
+	f	J	nextTickTime	field_4571
+	f	Lcom/mojang/authlib/GameProfile;	ANONYMOUS_PLAYER_PROFILE	field_35641
+	f	Lcom/mojang/authlib/GameProfile;	singleplayerProfile	field_39214
+	f	Lcom/mojang/datafixers/DataFixer;	fixerUpper	field_4587
+	f	Ljava/lang/String;	VANILLA_BRAND	field_34982
+	f	Ljava/lang/String;	localIp	field_4585
+	f	Ljava/lang/String;	motd	field_4564
+	f	Ljava/lang/String;	serverId	field_17601
+	f	Ljava/lang/Thread;	serverThread	field_16257
+	f	Ljava/net/Proxy;	proxy	field_4599
+	f	Ljava/security/KeyPair;	keyPair	field_4552
+	f	Ljava/util/List;	tickables	field_4568
+	f	Ljava/util/Map;	levels	field_4589
+	f	Ljava/util/concurrent/Executor;	executor	field_17200
+	f	Ljava/util/function/Consumer;	onMetricsRecordingFinished	field_33976
+	f	Ljava/util/function/Consumer;	onMetricsRecordingStopped	field_33975
+	f	Lnet/minecraft/core/LayeredRegistryAccess;	registries	field_25132
+	f	Lnet/minecraft/network/protocol/status/ServerStatus$Favicon;	statusIcon	field_42958
+	f	Lnet/minecraft/network/protocol/status/ServerStatus;	status	field_4593
+	f	Lnet/minecraft/server/MinecraftServer$ReloadableResources;	resources	field_25318
+	f	Lnet/minecraft/server/MinecraftServer$TimeProfiler;	debugCommandProfiler	field_33978
+	f	Lnet/minecraft/server/ServerFunctionManager;	functionManager	field_4591
+	f	Lnet/minecraft/server/ServerScoreboard;	scoreboard	field_4558
+	f	Lnet/minecraft/server/Services;	services	field_39440
+	f	Lnet/minecraft/server/bossevents/CustomBossEvents;	customBossEvents	field_4548
+	f	Lnet/minecraft/server/level/progress/ChunkProgressListenerFactory;	progressListenerFactory	field_17439
+	f	Lnet/minecraft/server/network/ServerConnectionListener;	connection	field_4563
+	f	Lnet/minecraft/server/packs/repository/PackRepository;	packRepository	field_4595
+	f	Lnet/minecraft/server/players/PlayerList;	playerList	field_4550
+	f	Lnet/minecraft/util/FrameTimer;	frameTimer	field_16205
+	f	Lnet/minecraft/util/RandomSource;	random	field_4602
+	f	Lnet/minecraft/util/profiling/ProfilerFiller;	profiler	field_16258
+	f	Lnet/minecraft/util/profiling/metrics/profiling/MetricsRecorder;	metricsRecorder	field_22250
+	f	Lnet/minecraft/world/level/LevelSettings;	DEMO_SETTINGS	field_17704
+	f	Lnet/minecraft/world/level/levelgen/structure/templatesystem/StructureTemplateManager;	structureTemplateManager	field_24370
+	f	Lnet/minecraft/world/level/storage/CommandStorage;	commandStorage	field_20850
+	f	Lnet/minecraft/world/level/storage/LevelStorageSource$LevelStorageAccess;	storageSource	field_23784
+	f	Lnet/minecraft/world/level/storage/PlayerDataStorage;	playerDataStorage	field_24371
+	f	Lnet/minecraft/world/level/storage/WorldData;	worldData	field_24372
+	f	Lorg/slf4j/Logger;	LOGGER	field_4546
+	f	Z	allowFlight	field_4554
+	f	Z	debugCommandProfilerDelayStart	field_33979
+	f	Z	enforceWhitelist	field_4570
+	f	Z	isDemo	field_4549
+	f	Z	isReady	field_4547
+	f	Z	isSaving	field_35437
+	f	Z	mayHaveDelayedTasks	field_19249
+	f	Z	onlineMode	field_4543
+	f	Z	preventProxyConnections	field_4560
+	f	Z	pvp	field_4604
+	f	Z	running	field_4544
+	f	Z	stopped	field_4561
+	f	Z	willStartRecordingMetrics	field_33977
+	f	[J	tickTimes	field_4573
+	m	()F	getAverageTickTime	method_3830
+	m	()I	getAbsoluteMaxWorldSize	method_3749
+	m	()I	getCompressionThreshold	method_3773
+	m	()I	getFunctionCompilationLevel	method_21714
+	m	()I	getMaxChainedNeighborUpdates	method_41239
+	m	()I	getMaxPlayers	method_3802
+	m	()I	getOperatorUserPermissionLevel	method_3798
+	m	()I	getPlayerCount	method_3788
+	m	()I	getPlayerIdleTimeout	method_3862
+	m	()I	getPort	method_3756
+	m	()I	getRateLimitPacketsPerSecond	method_30612
+	m	()I	getSpawnProtectionRadius	method_3841
+	m	()I	getTickCount	method_3780
+	m	()J	getNextTickTime	method_3826
+	m	()Lcom/mojang/authlib/GameProfile;	getSingleplayerProfile	method_43824
+	m	()Lcom/mojang/authlib/GameProfileRepository;	getProfileRepository	method_3719
+	m	()Lcom/mojang/authlib/minecraft/MinecraftSessionService;	getSessionService	method_3844
+	m	()Lcom/mojang/datafixers/DataFixer;	getFixerUpper	method_3855
+	m	()Ljava/io/File;	getServerDirectory	method_3831
+	m	()Ljava/lang/Iterable;	getAllLevels	method_3738
+	m	()Ljava/lang/String;	getLocalIp	method_3819
+	m	()Ljava/lang/String;	getMotd	method_3818
+	m	()Ljava/lang/String;	getServerVersion	method_3827
+	m	()Ljava/lang/String;	lambda$fillSystemReport$14	method_39965
+	m	()Ljava/lang/String;	lambda$fillSystemReport$15	method_37327
+	m	()Ljava/lang/String;	lambda$fillSystemReport$17	method_46223
+	m	()Ljava/lang/String;	lambda$fillSystemReport$18	method_46222
+	m	()Ljava/lang/String;	lambda$fillSystemReport$19	method_41237
+	m	()Ljava/lang/String;	lambda$fillSystemReport$20	method_37325
+	m	()Ljava/net/Proxy;	getProxy	method_36113
+	m	()Ljava/security/KeyPair;	getKeyPair	method_3716
+	m	()Ljava/util/Optional;	getServerResourcePack	method_43659
+	m	()Ljava/util/Optional;	getWorldScreenshotFile	method_3725
+	m	()Ljava/util/Optional;	lambda$loadStatusIcon$11	method_49383
+	m	()Ljava/util/Optional;	loadStatusIcon	method_49384
+	m	()Ljava/util/Set;	levelKeys	method_29435
+	m	()Lnet/minecraft/commands/CommandSourceStack;	createCommandSourceStack	method_3739
+	m	()Lnet/minecraft/commands/Commands;	getCommands	method_3734
+	m	()Lnet/minecraft/core/LayeredRegistryAccess;	registries	method_46221
+	m	()Lnet/minecraft/core/RegistryAccess$Frozen;	registryAccess	method_30611
+	m	()Lnet/minecraft/network/chat/ChatDecorator;	getChatDecorator	method_43929
+	m	()Lnet/minecraft/network/protocol/status/ServerStatus$Players;	buildPlayerStatus	method_49386
+	m	()Lnet/minecraft/network/protocol/status/ServerStatus;	buildServerStatus	method_49385
+	m	()Lnet/minecraft/network/protocol/status/ServerStatus;	getStatus	method_3765
+	m	()Lnet/minecraft/server/ServerAdvancementManager;	getAdvancements	method_3851
+	m	()Lnet/minecraft/server/ServerFunctionManager;	getFunctions	method_3740
+	m	()Lnet/minecraft/server/ServerScoreboard;	getScoreboard	method_3845
+	m	()Lnet/minecraft/server/bossevents/CustomBossEvents;	getCustomBossEvents	method_3837
+	m	()Lnet/minecraft/server/level/ServerLevel;	overworld	method_30002
+	m	()Lnet/minecraft/server/network/ServerConnectionListener;	getConnection	method_3787
+	m	()Lnet/minecraft/server/packs/repository/PackRepository;	getPackRepository	method_3836
+	m	()Lnet/minecraft/server/packs/resources/ResourceManager;	getResourceManager	method_34864
+	m	()Lnet/minecraft/server/players/GameProfileCache;	getProfileCache	method_3793
+	m	()Lnet/minecraft/server/players/PlayerList;	getPlayerList	method_3760
+	m	()Lnet/minecraft/util/FrameTimer;	getFrameTimer	method_15876
+	m	()Lnet/minecraft/util/ModCheck;	getModdedStatus	method_24307
+	m	()Lnet/minecraft/util/SignatureValidator;	getProfileKeySignatureValidator	method_44301
+	m	()Lnet/minecraft/util/profiling/ProfileResults;	stopTimeProfiler	method_24489
+	m	()Lnet/minecraft/util/profiling/ProfilerFiller;	getProfiler	method_16044
+	m	()Lnet/minecraft/world/item/crafting/RecipeManager;	getRecipeManager	method_3772
+	m	()Lnet/minecraft/world/level/GameRules;	getGameRules	method_3767
+	m	()Lnet/minecraft/world/level/GameType;	getDefaultGameType	method_3790
+	m	()Lnet/minecraft/world/level/GameType;	getForcedGameType	method_3761
+	m	()Lnet/minecraft/world/level/levelgen/structure/templatesystem/StructureTemplateManager;	getStructureManager	method_27727
+	m	()Lnet/minecraft/world/level/storage/CommandStorage;	getCommandStorage	method_22827
+	m	()Lnet/minecraft/world/level/storage/WorldData;	getWorldData	method_27728
+	m	()Lnet/minecraft/world/level/storage/loot/LootDataManager;	getLootData	method_3857
+	m	()V	cancelRecordingMetrics	method_42062
+	m	()V	endMetricsRecordingTick	method_24490
+	m	()V	finishRecordingMetrics	method_37323
+	m	()V	forceDifficulty	method_27731
+	m	()V	forceTimeSynchronization	method_49749
+	m	()V	initializeKeyPair	method_31400
+	m	()V	invalidateStatus	method_3856
+	m	()V	loadLevel	method_3735
+	m	()V	onServerExit	method_3821
+	m	()V	runServer	method_29741
+	m	()V	startMetricsRecordingTick	method_24487
+	m	()V	startTimeProfiler	method_3832
+	m	()V	stopRecordingMetrics	method_37322
+	m	()V	stopServer	method_3782
+	m	()V	updateMobSpawningFlags	method_27729
+	m	()V	waitUntilNextTick	method_16208
+	m	()Z	areNpcsEnabled	method_3736
+	m	()Z	enforceSecureProfile	method_43500
+	m	()Z	forceSynchronousWrites	method_27051
+	m	()Z	getPreventProxyConnections	method_3775
+	m	()Z	hasGui	method_3727
+	m	()Z	haveTime	method_3866
+	m	()Z	hidesOnlinePlayers	method_39424
+	m	()Z	initServer	method_3823
+	m	()Z	isCommandBlockEnabled	method_3812
+	m	()Z	isCurrentlySaving	method_39219
+	m	()Z	isDedicatedServer	method_3816
+	m	()Z	isDemo	method_3799
+	m	()Z	isEnforceWhitelist	method_3729
+	m	()Z	isEpollEnabled	method_3759
+	m	()Z	isFlightAllowed	method_3718
+	m	()Z	isHardcore	method_3754
+	m	()Z	isNetherEnabled	method_3839
+	m	()Z	isPublished	method_3860
+	m	()Z	isPvpAllowed	method_3852
+	m	()Z	isReady	method_3820
+	m	()Z	isRecordingMetrics	method_37321
+	m	()Z	isResourcePackRequired	method_32303
+	m	()Z	isRunning	method_3806
+	m	()Z	isShutdown	method_16043
+	m	()Z	isSingleplayer	method_3724
+	m	()Z	isSpawningAnimals	method_3796
+	m	()Z	isSpawningMonsters	method_3783
+	m	()Z	isStopped	method_3750
+	m	()Z	isTimeProfilerRunning	method_24488
+	m	()Z	lambda$stopServer$7	method_40055
+	m	()Z	lambda$waitUntilNextTick$8	method_5387
+	m	()Z	pollTaskInternal	method_20415
+	m	()Z	repliesToStatus	method_27902
+	m	()Z	shouldRconBroadcast	method_3732
+	m	()Z	usesAuthentication	method_3828
+	m	()[Ljava/lang/String;	getPlayerNames	method_3858
+	m	(I)I	getScaledTrackingDistance	method_27903
+	m	(I)V	setPlayerIdleTimeout	method_3803
+	m	(I)V	setPort	method_3779
+	m	(Lcom/mojang/authlib/GameProfile;)I	getProfilePermissions	method_3835
+	m	(Lcom/mojang/authlib/GameProfile;)V	setSingleplayerProfile	method_43825
+	m	(Lcom/mojang/authlib/GameProfile;)Z	isSingleplayerOwner	method_19466
+	m	(Ljava/lang/Runnable;)Lnet/minecraft/server/TickTask;	wrapRunnable	method_16209
+	m	(Ljava/lang/Runnable;)V	addTickable	method_3742
+	m	(Ljava/lang/String;)Ljava/io/File;	getFile	method_3758
+	m	(Ljava/lang/String;)V	setId	method_17819
+	m	(Ljava/lang/String;)V	setLocalIp	method_3842
+	m	(Ljava/lang/String;)V	setMotd	method_3834
+	m	(Ljava/lang/Thread;Ljava/lang/Throwable;)V	lambda$spin$3	method_3854
+	m	(Ljava/lang/Throwable;)Lnet/minecraft/CrashReport;	constructOrExtractCrashReport	method_40376
+	m	(Ljava/nio/file/Path;)Ljava/util/Optional;	lambda$loadStatusIcon$12	method_49387
+	m	(Ljava/nio/file/Path;)V	dumpClasspath	method_21616
+	m	(Ljava/nio/file/Path;)V	dumpGameRules	method_21615
+	m	(Ljava/nio/file/Path;)V	dumpMiscStats	method_21692
+	m	(Ljava/nio/file/Path;)V	dumpNativeModules	method_38584
+	m	(Ljava/nio/file/Path;)V	dumpServerProperties	method_37113
+	m	(Ljava/nio/file/Path;)V	dumpThreads	method_21713
+	m	(Ljava/nio/file/Path;)V	lambda$new$1	method_37329
+	m	(Ljava/nio/file/Path;)V	lambda$startMetricsRecordingTick$28	method_37328
+	m	(Ljava/nio/file/Path;)V	lambda$startMetricsRecordingTick$29	method_37370
+	m	(Ljava/nio/file/Path;)V	saveDebugReport	method_21613
+	m	(Ljava/nio/file/Path;)Z	lambda$loadStatusIcon$10	method_49388
+	m	(Ljava/nio/file/Path;)Z	lambda$loadStatusIcon$9	method_49389
+	m	(Ljava/util/Collection;)Lcom/google/common/collect/ImmutableList;	lambda$reloadResources$21	method_29442
+	m	(Ljava/util/Collection;)Ljava/util/concurrent/CompletableFuture;	reloadResources	method_29439
+	m	(Ljava/util/Collection;Ljava/lang/String;)Z	lambda$getSelectedPacks$26	method_29738
+	m	(Ljava/util/Collection;Lnet/minecraft/server/MinecraftServer$ReloadableResources;)V	lambda$reloadResources$25	method_29440
+	m	(Ljava/util/concurrent/atomic/AtomicReference;)V	lambda$spin$2	method_29739
+	m	(Ljava/util/function/BooleanSupplier;)V	tickChildren	method_3813
+	m	(Ljava/util/function/BooleanSupplier;)V	tickServer	method_3748
+	m	(Ljava/util/function/Consumer;Ljava/util/function/Consumer;)V	startRecordingMetrics	method_37320
+	m	(Ljava/util/function/Consumer;Lnet/minecraft/util/profiling/ProfileResults;)V	lambda$startRecordingMetrics$30	method_37319
+	m	(Ljava/util/function/Function;)Lnet/minecraft/server/MinecraftServer;	spin	method_29740
+	m	(Lnet/minecraft/CrashReport;)V	onServerCrash	method_3744
+	m	(Lnet/minecraft/SystemReport;)Lnet/minecraft/SystemReport;	fillServerSystemReport	method_3859
+	m	(Lnet/minecraft/SystemReport;)Lnet/minecraft/SystemReport;	fillSystemReport	method_37324
+	m	(Lnet/minecraft/commands/CommandSourceStack;)V	kickUnlistedPlayers	method_3728
+	m	(Lnet/minecraft/core/Registry;)Ljava/util/Optional;	lambda$setInitialSpawn$4	method_46842
+	m	(Lnet/minecraft/core/RegistryAccess$Frozen;Lcom/google/common/collect/ImmutableList;)Ljava/util/concurrent/CompletionStage;	lambda$reloadResources$24	method_29437
+	m	(Lnet/minecraft/network/chat/Component;Lnet/minecraft/network/chat/ChatType$Bound;Ljava/lang/String;)V	logChatMessage	method_43614
+	m	(Lnet/minecraft/resources/ResourceKey;)Lnet/minecraft/server/level/ServerLevel;	getLevel	method_3847
+	m	(Lnet/minecraft/server/TickTask;)V	doRunTask	method_24306
+	m	(Lnet/minecraft/server/TickTask;)Z	shouldRun	method_19464
+	m	(Lnet/minecraft/server/level/ServerLevel;)I	getSpawnRadius	method_3829
+	m	(Lnet/minecraft/server/level/ServerLevel;)Ljava/lang/String;	lambda$tickChildren$13	method_3733
+	m	(Lnet/minecraft/server/level/ServerLevel;)V	synchronizeTime	method_49750
+	m	(Lnet/minecraft/server/level/ServerLevel;)Z	lambda$stopServer$6	method_40056
+	m	(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/entity/player/Player;)Z	isUnderSpawnProtection	method_3785
+	m	(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/server/level/ServerChunkCache;Lnet/minecraft/world/level/storage/ServerLevelData;Lnet/minecraft/core/Holder$Reference;)V	lambda$setInitialSpawn$5	method_46841
+	m	(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/level/storage/ServerLevelData;ZZ)V	setInitialSpawn	method_27901
+	m	(Lnet/minecraft/server/level/ServerPlayer;)Lnet/minecraft/server/level/ServerPlayerGameMode;	createGameModeForPlayer	method_32816
+	m	(Lnet/minecraft/server/level/ServerPlayer;)Lnet/minecraft/server/network/TextFilter;	createTextFilterForPlayer	method_31371
+	m	(Lnet/minecraft/server/level/ServerPlayer;)V	sendDifficultyUpdate	method_19465
+	m	(Lnet/minecraft/server/level/progress/ChunkProgressListener;)V	createLevels	method_3786
+	m	(Lnet/minecraft/server/level/progress/ChunkProgressListener;)V	prepareLevels	method_3774
+	m	(Lnet/minecraft/server/packs/repository/Pack;)Ljava/lang/String;	lambda$fillSystemReport$16	method_46220
+	m	(Lnet/minecraft/server/packs/repository/PackRepository;)Lnet/minecraft/world/level/DataPackConfig;	getSelectedPacks	method_29735
+	m	(Lnet/minecraft/server/packs/repository/PackRepository;Lnet/minecraft/world/level/DataPackConfig;ZLnet/minecraft/world/flag/FeatureFlagSet;)Lnet/minecraft/world/level/WorldDataConfiguration;	configurePackRepository	method_29736
+	m	(Lnet/minecraft/server/packs/resources/CloseableResourceManager;Lnet/minecraft/server/ReloadableServerResources;)Lnet/minecraft/server/MinecraftServer$ReloadableResources;	lambda$reloadResources$23	method_40374
+	m	(Lnet/minecraft/server/packs/resources/CloseableResourceManager;Lnet/minecraft/server/ReloadableServerResources;Ljava/lang/Throwable;)V	lambda$reloadResources$22	method_40375
+	m	(Lnet/minecraft/server/players/PlayerList;)V	setPlayerList	method_3846
+	m	(Lnet/minecraft/util/NativeModuleLister$NativeModuleInfo;)Ljava/lang/String;	lambda$dumpNativeModules$27	method_38580
+	m	(Lnet/minecraft/util/profiling/ProfileResults;)V	lambda$new$0	method_37318
+	m	(Lnet/minecraft/world/Difficulty;Z)V	setDifficulty	method_3776
+	m	(Lnet/minecraft/world/level/GameType;)V	setDefaultGameType	method_3838
+	m	(Lnet/minecraft/world/level/GameType;ZI)Z	publishServer	method_3763
+	m	(Lnet/minecraft/world/level/storage/DimensionDataStorage;)V	readScoreboard	method_17976
+	m	(Lnet/minecraft/world/level/storage/LevelResource;)Ljava/nio/file/Path;	getWorldPath	method_27050
+	m	(Lnet/minecraft/world/level/storage/WorldData;)V	setupDebugLevel	method_17977
+	m	(Z)V	halt	method_3747
+	m	(Z)V	setDemo	method_3730
+	m	(Z)V	setDifficultyLocked	method_19467
+	m	(Z)V	setEnforceWhitelist	method_3731
+	m	(Z)V	setFlightAllowed	method_3745
+	m	(Z)V	setPreventProxyConnections	method_3764
+	m	(Z)V	setPvpAllowed	method_3815
+	m	(Z)V	setUsesAuthentication	method_3864
+	m	(ZZZ)Z	saveAllChunks	method_3723
+	m	(ZZZ)Z	saveEverything	method_39218
+c	net/minecraft/server/MinecraftServer$1	net/minecraft/server/MinecraftServer$1
+	f	Ljava/util/List;	val$entries	field_34851
+	f	Lnet/minecraft/server/MinecraftServer;	this$0	field_34853
+	f	Lnet/minecraft/world/level/GameRules;	val$gameRules	field_34852
 c	net/minecraft/server/MinecraftServer$ReloadableResources	net/minecraft/server/MinecraftServer$class_6897
 	f	Lnet/minecraft/server/ReloadableServerResources;	managers	comp_353
 	f	Lnet/minecraft/server/packs/resources/CloseableResourceManager;	resourceManager	comp_352

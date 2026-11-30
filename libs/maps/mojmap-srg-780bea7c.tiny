@@ -356,6 +356,126 @@ c	com/mojang/blaze3d/platform/DisplayData	net/minecraft/src/C_3109_
 	f	Ljava/util/OptionalInt;	fullscreenWidth	f_84007_
 	f	Z	isFullscreen	f_84009_
 	m	(IILjava/util/OptionalInt;Ljava/util/OptionalInt;Z)V	<init>	<init>
+c	com/mojang/blaze3d/platform/GLX	com/mojang/blaze3d/platform/GLX
+	f	Ljava/lang/String;	cpuInfo	cpuInfo
+	f	Lorg/slf4j/Logger;	LOGGER	LOGGER
+	m	()J	lambda$_initGlfw$2	lambda$_initGlfw$2
+	m	()Ljava/lang/String;	_getCpuInfo	_getCpuInfo
+	m	()Ljava/lang/String;	_getLWJGLVersion	_getLWJGLVersion
+	m	()Ljava/lang/String;	getOpenGLVersionString	getOpenGLVersionString
+	m	()Ljava/util/function/LongSupplier;	_initGlfw	_initGlfw
+	m	()V	<clinit>	<clinit>
+	m	()V	<init>	<init>
+	m	(IZ)V	_init	_init
+	m	(IZZZ)V	_renderCrosshair	_renderCrosshair
+	m	(Lcom/mojang/blaze3d/platform/Window;)I	_getRefreshRate	_getRefreshRate
+	m	(Lcom/mojang/blaze3d/platform/Window;)Z	_shouldClose	_shouldClose
+	m	(Ljava/lang/Integer;Ljava/lang/String;)V	lambda$_initGlfw$0	lambda$_initGlfw$0
+	m	(Ljava/lang/Object;Ljava/util/function/Consumer;)Ljava/lang/Object;	make	make
+	m	(Ljava/util/List;IJ)V	lambda$_initGlfw$1	lambda$_initGlfw$1
+	m	(Ljava/util/function/Supplier;)Ljava/lang/Object;	make	make
+	m	(Lorg/lwjgl/glfw/GLFWErrorCallbackI;)V	_setGlfwErrorCallback	_setGlfwErrorCallback
+c	com/mojang/blaze3d/platform/GlConst	com/mojang/blaze3d/platform/GlConst
+	f	I	GL_ALPHA_BIAS	GL_ALPHA_BIAS
+	f	I	GL_ALWAYS	GL_ALWAYS
+	f	I	GL_ARRAY_BUFFER	GL_ARRAY_BUFFER
+	f	I	GL_BGR	GL_BGR
+	f	I	GL_BYTE	GL_BYTE
+	f	I	GL_CLAMP_TO_EDGE	GL_CLAMP_TO_EDGE
+	f	I	GL_COLOR_ATTACHMENT0	GL_COLOR_ATTACHMENT0
+	f	I	GL_COLOR_BUFFER_BIT	GL_COLOR_BUFFER_BIT
+	f	I	GL_COMPILE_STATUS	GL_COMPILE_STATUS
+	f	I	GL_DEPTH_ATTACHMENT	GL_DEPTH_ATTACHMENT
+	f	I	GL_DEPTH_BUFFER_BIT	GL_DEPTH_BUFFER_BIT
+	f	I	GL_DEPTH_COMPONENT	GL_DEPTH_COMPONENT
+	f	I	GL_DEPTH_COMPONENT24	GL_DEPTH_COMPONENT24
+	f	I	GL_DEPTH_COMPONENT32	GL_DEPTH_COMPONENT32
+	f	I	GL_DEPTH_TEXTURE_MODE	GL_DEPTH_TEXTURE_MODE
+	f	I	GL_DRAW_FRAMEBUFFER	GL_DRAW_FRAMEBUFFER
+	f	I	GL_DST_ALPHA	GL_DST_ALPHA
+	f	I	GL_DST_COLOR	GL_DST_COLOR
+	f	I	GL_DYNAMIC_DRAW	GL_DYNAMIC_DRAW
+	f	I	GL_ELEMENT_ARRAY_BUFFER	GL_ELEMENT_ARRAY_BUFFER
+	f	I	GL_EQUAL	GL_EQUAL
+	f	I	GL_FALSE	GL_FALSE
+	f	I	GL_FILL	GL_FILL
+	f	I	GL_FLOAT	GL_FLOAT
+	f	I	GL_FRAGMENT_SHADER	GL_FRAGMENT_SHADER
+	f	I	GL_FRAMEBUFFER	GL_FRAMEBUFFER
+	f	I	GL_FRAMEBUFFER_COMPLETE	GL_FRAMEBUFFER_COMPLETE
+	f	I	GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT	GL_FRAMEBUFFER_INCOMPLETE_ATTACHMENT
+	f	I	GL_FRAMEBUFFER_INCOMPLETE_DRAW_BUFFER	GL_FRAMEBUFFER_INCOMPLETE_DRAW_BUFFER
+	f	I	GL_FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT	GL_FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT
+	f	I	GL_FRAMEBUFFER_INCOMPLETE_READ_BUFFER	GL_FRAMEBUFFER_INCOMPLETE_READ_BUFFER
+	f	I	GL_FRAMEBUFFER_UNSUPPORTED	GL_FRAMEBUFFER_UNSUPPORTED
+	f	I	GL_FRONT	GL_FRONT
+	f	I	GL_FRONT_AND_BACK	GL_FRONT_AND_BACK
+	f	I	GL_FUNC_ADD	GL_FUNC_ADD
+	f	I	GL_FUNC_REVERSE_SUBTRACT	GL_FUNC_REVERSE_SUBTRACT
+	f	I	GL_FUNC_SUBTRACT	GL_FUNC_SUBTRACT
+	f	I	GL_GEQUAL	GL_GEQUAL
+	f	I	GL_GREATER	GL_GREATER
+	f	I	GL_INT	GL_INT
+	f	I	GL_LEQUAL	GL_LEQUAL
+	f	I	GL_LINE	GL_LINE
+	f	I	GL_LINEAR	GL_LINEAR
+	f	I	GL_LINEAR_MIPMAP_LINEAR	GL_LINEAR_MIPMAP_LINEAR
+	f	I	GL_LINES	GL_LINES
+	f	I	GL_LINE_STRIP	GL_LINE_STRIP
+	f	I	GL_LINK_STATUS	GL_LINK_STATUS
+	f	I	GL_MAX	GL_MAX
+	f	I	GL_MAX_TEXTURE_SIZE	GL_MAX_TEXTURE_SIZE
+	f	I	GL_MIN	GL_MIN
+	f	I	GL_NEAREST	GL_NEAREST
+	f	I	GL_NEAREST_MIPMAP_LINEAR	GL_NEAREST_MIPMAP_LINEAR
+	f	I	GL_NONE	GL_NONE
+	f	I	GL_ONE	GL_ONE
+	f	I	GL_ONE_MINUS_DST_ALPHA	GL_ONE_MINUS_DST_ALPHA
+	f	I	GL_ONE_MINUS_DST_COLOR	GL_ONE_MINUS_DST_COLOR
+	f	I	GL_ONE_MINUS_SRC_ALPHA	GL_ONE_MINUS_SRC_ALPHA
+	f	I	GL_ONE_MINUS_SRC_COLOR	GL_ONE_MINUS_SRC_COLOR
+	f	I	GL_OUT_OF_MEMORY	GL_OUT_OF_MEMORY
+	f	I	GL_PACK_ALIGNMENT	GL_PACK_ALIGNMENT
+	f	I	GL_PROXY_TEXTURE_2D	GL_PROXY_TEXTURE_2D
+	f	I	GL_READ_FRAMEBUFFER	GL_READ_FRAMEBUFFER
+	f	I	GL_RED	GL_RED
+	f	I	GL_RENDERBUFFER	GL_RENDERBUFFER
+	f	I	GL_REPLACE	GL_REPLACE
+	f	I	GL_RG	GL_RG
+	f	I	GL_RGB	GL_RGB
+	f	I	GL_RGBA	GL_RGBA
+	f	I	GL_RGBA8	GL_RGBA8
+	f	I	GL_SHORT	GL_SHORT
+	f	I	GL_SRC_ALPHA	GL_SRC_ALPHA
+	f	I	GL_SRC_COLOR	GL_SRC_COLOR
+	f	I	GL_STATIC_DRAW	GL_STATIC_DRAW
+	f	I	GL_TEXTURE0	GL_TEXTURE0
+	f	I	GL_TEXTURE1	GL_TEXTURE1
+	f	I	GL_TEXTURE2	GL_TEXTURE2
+	f	I	GL_TEXTURE_2D	GL_TEXTURE_2D
+	f	I	GL_TEXTURE_COMPARE_MODE	GL_TEXTURE_COMPARE_MODE
+	f	I	GL_TEXTURE_MAG_FILTER	GL_TEXTURE_MAG_FILTER
+	f	I	GL_TEXTURE_MIN_FILTER	GL_TEXTURE_MIN_FILTER
+	f	I	GL_TEXTURE_WIDTH	GL_TEXTURE_WIDTH
+	f	I	GL_TEXTURE_WRAP_S	GL_TEXTURE_WRAP_S
+	f	I	GL_TEXTURE_WRAP_T	GL_TEXTURE_WRAP_T
+	f	I	GL_TRIANGLES	GL_TRIANGLES
+	f	I	GL_TRIANGLE_FAN	GL_TRIANGLE_FAN
+	f	I	GL_TRIANGLE_STRIP	GL_TRIANGLE_STRIP
+	f	I	GL_TRUE	GL_TRUE
+	f	I	GL_UNPACK_ALIGNMENT	GL_UNPACK_ALIGNMENT
+	f	I	GL_UNPACK_LSB_FIRST	GL_UNPACK_LSB_FIRST
+	f	I	GL_UNPACK_ROW_LENGTH	GL_UNPACK_ROW_LENGTH
+	f	I	GL_UNPACK_SKIP_PIXELS	GL_UNPACK_SKIP_PIXELS
+	f	I	GL_UNPACK_SKIP_ROWS	GL_UNPACK_SKIP_ROWS
+	f	I	GL_UNPACK_SWAP_BYTES	GL_UNPACK_SWAP_BYTES
+	f	I	GL_UNSIGNED_BYTE	GL_UNSIGNED_BYTE
+	f	I	GL_UNSIGNED_INT	GL_UNSIGNED_INT
+	f	I	GL_UNSIGNED_SHORT	GL_UNSIGNED_SHORT
+	f	I	GL_VERTEX_SHADER	GL_VERTEX_SHADER
+	f	I	GL_WRITE_ONLY	GL_WRITE_ONLY
+	f	I	GL_ZERO	GL_ZERO
+	m	()V	<init>	<init>
 c	com/mojang/blaze3d/platform/GlDebug	net/minecraft/src/C_3111_
 	f	I	CIRCULAR_LOG_SIZE	f_166220_
 	f	Lcom/mojang/blaze3d/platform/GlDebug$LogEntry;	lastEntry	f_166222_
@@ -384,6 +504,137 @@ c	com/mojang/blaze3d/platform/GlDebug$LogEntry	net/minecraft/src/C_3111_$C_14153
 	m	()Ljava/lang/String;	toString	toString
 	m	(IIIILjava/lang/String;)V	<init>	<init>
 	m	(IIIILjava/lang/String;)Z	isSame	m_166239_
+c	com/mojang/blaze3d/platform/GlStateManager	com/mojang/blaze3d/platform/GlStateManager
+	f	I	TEXTURE_COUNT	TEXTURE_COUNT
+	f	I	activeTexture	activeTexture
+	f	Lcom/mojang/blaze3d/platform/GlStateManager$BlendState;	BLEND	BLEND
+	f	Lcom/mojang/blaze3d/platform/GlStateManager$ColorLogicState;	COLOR_LOGIC	COLOR_LOGIC
+	f	Lcom/mojang/blaze3d/platform/GlStateManager$ColorMask;	COLOR_MASK	COLOR_MASK
+	f	Lcom/mojang/blaze3d/platform/GlStateManager$CullState;	CULL	CULL
+	f	Lcom/mojang/blaze3d/platform/GlStateManager$DepthState;	DEPTH	DEPTH
+	f	Lcom/mojang/blaze3d/platform/GlStateManager$PolygonOffsetState;	POLY_OFFSET	POLY_OFFSET
+	f	Lcom/mojang/blaze3d/platform/GlStateManager$ScissorState;	SCISSOR	SCISSOR
+	f	Lcom/mojang/blaze3d/platform/GlStateManager$StencilState;	STENCIL	STENCIL
+	f	Z	ON_LINUX	ON_LINUX
+	f	[Lcom/mojang/blaze3d/platform/GlStateManager$TextureState;	TEXTURES	TEXTURES
+	m	()I	_genTexture	_genTexture
+	m	()I	_getActiveTexture	_getActiveTexture
+	m	()I	_getError	_getError
+	m	()I	_glGenBuffers	_glGenBuffers
+	m	()I	_glGenVertexArrays	_glGenVertexArrays
+	m	()I	getBoundFramebuffer	getBoundFramebuffer
+	m	()I	glCreateProgram	glCreateProgram
+	m	()I	glGenFramebuffers	glGenFramebuffers
+	m	()I	glGenRenderbuffers	glGenRenderbuffers
+	m	()V	<clinit>	<clinit>
+	m	()V	<init>	<init>
+	m	()V	_disableBlend	_disableBlend
+	m	()V	_disableColorLogicOp	_disableColorLogicOp
+	m	()V	_disableCull	_disableCull
+	m	()V	_disableDepthTest	_disableDepthTest
+	m	()V	_disablePolygonOffset	_disablePolygonOffset
+	m	()V	_disableScissorTest	_disableScissorTest
+	m	()V	_enableBlend	_enableBlend
+	m	()V	_enableColorLogicOp	_enableColorLogicOp
+	m	()V	_enableCull	_enableCull
+	m	()V	_enableDepthTest	_enableDepthTest
+	m	()V	_enablePolygonOffset	_enablePolygonOffset
+	m	()V	_enableScissorTest	_enableScissorTest
+	m	(D)V	_clearDepth	_clearDepth
+	m	(FF)V	_polygonOffset	_polygonOffset
+	m	(FFFF)V	_clearColor	_clearColor
+	m	(I)I	_getInteger	_getInteger
+	m	(I)I	glCheckFramebufferStatus	glCheckFramebufferStatus
+	m	(I)I	glCreateShader	glCreateShader
+	m	(I)Lcom/mojang/blaze3d/platform/GlStateManager$TextureState;	lambda$static$0	lambda$static$0
+	m	(I)Ljava/lang/String;	_getString	_getString
+	m	(I)V	_activeTexture	_activeTexture
+	m	(I)V	_bindTexture	_bindTexture
+	m	(I)V	_blendEquation	_blendEquation
+	m	(I)V	_clearStencil	_clearStencil
+	m	(I)V	_deleteTexture	_deleteTexture
+	m	(I)V	_depthFunc	_depthFunc
+	m	(I)V	_disableVertexAttribArray	_disableVertexAttribArray
+	m	(I)V	_enableVertexAttribArray	_enableVertexAttribArray
+	m	(I)V	_glBindVertexArray	_glBindVertexArray
+	m	(I)V	_glDeleteBuffers	_glDeleteBuffers
+	m	(I)V	_glDeleteFramebuffers	_glDeleteFramebuffers
+	m	(I)V	_glDeleteRenderbuffers	_glDeleteRenderbuffers
+	m	(I)V	_glDeleteVertexArrays	_glDeleteVertexArrays
+	m	(I)V	_glUnmapBuffer	_glUnmapBuffer
+	m	(I)V	_glUseProgram	_glUseProgram
+	m	(I)V	_logicOp	_logicOp
+	m	(I)V	_stencilMask	_stencilMask
+	m	(I)V	glActiveTexture	glActiveTexture
+	m	(I)V	glCompileShader	glCompileShader
+	m	(I)V	glDeleteProgram	glDeleteProgram
+	m	(I)V	glDeleteShader	glDeleteShader
+	m	(I)V	glLinkProgram	glLinkProgram
+	m	(I)[Lcom/mojang/blaze3d/platform/GlStateManager$TextureState;	lambda$static$1	lambda$static$1
+	m	(II)I	glGetProgrami	glGetProgrami
+	m	(II)I	glGetShaderi	glGetShaderi
+	m	(II)Ljava/lang/String;	glGetProgramInfoLog	glGetProgramInfoLog
+	m	(II)Ljava/lang/String;	glGetShaderInfoLog	glGetShaderInfoLog
+	m	(II)Ljava/nio/ByteBuffer;	_glMapBuffer	_glMapBuffer
+	m	(II)V	_blendFunc	_blendFunc
+	m	(II)V	_glBindBuffer	_glBindBuffer
+	m	(II)V	_glBindFramebuffer	_glBindFramebuffer
+	m	(II)V	_glBindRenderbuffer	_glBindRenderbuffer
+	m	(II)V	_glUniform1i	_glUniform1i
+	m	(II)V	_pixelStore	_pixelStore
+	m	(II)V	_polygonMode	_polygonMode
+	m	(II)V	glAttachShader	glAttachShader
+	m	(IIF)V	_texParameter	_texParameter
+	m	(III)I	_getTexLevelParameter	_getTexLevelParameter
+	m	(III)V	_stencilFunc	_stencilFunc
+	m	(III)V	_stencilOp	_stencilOp
+	m	(III)V	_texParameter	_texParameter
+	m	(IIII)V	_blendFuncSeparate	_blendFuncSeparate
+	m	(IIII)V	_glFramebufferRenderbuffer	_glFramebufferRenderbuffer
+	m	(IIII)V	_glRenderbufferStorage	_glRenderbufferStorage
+	m	(IIII)V	_scissorBox	_scissorBox
+	m	(IIII)V	_viewport	_viewport
+	m	(IIII)V	glBlendFuncSeparate	glBlendFuncSeparate
+	m	(IIIII)V	_glFramebufferTexture2D	_glFramebufferTexture2D
+	m	(IIIIIIII)V	_glCopyTexSubImage2D	_glCopyTexSubImage2D
+	m	(IIIIIIIIII)V	_glBlitFrameBuffer	_glBlitFrameBuffer
+	m	(IIIIIIIIJ)V	_texSubImage2D	_texSubImage2D
+	m	(IIIIIIIILjava/nio/IntBuffer;)V	_texImage2D	_texImage2D
+	m	(IIIIIIJ)V	_readPixels	_readPixels
+	m	(IIIIIILjava/nio/ByteBuffer;)V	_readPixels	_readPixels
+	m	(IIIIILcom/mojang/blaze3d/platform/NativeImage$Format;Ljava/nio/IntBuffer;Ljava/util/function/Consumer;)V	_upload	_upload
+	m	(IIIIILcom/mojang/blaze3d/platform/NativeImage$Format;Ljava/nio/IntBuffer;Ljava/util/function/Consumer;)V	lambda$upload$2	lambda$upload$2
+	m	(IIIIILcom/mojang/blaze3d/platform/NativeImage$Format;Ljava/nio/IntBuffer;Ljava/util/function/Consumer;)V	upload	upload
+	m	(IIIIJ)V	_getTexImage	_getTexImage
+	m	(IIIIJ)V	_glDrawPixels	_glDrawPixels
+	m	(IIIIJ)V	_vertexAttribIPointer	_vertexAttribIPointer
+	m	(IIIJ)V	_drawElements	_drawElements
+	m	(IIIZIJ)V	_vertexAttribPointer	_vertexAttribPointer
+	m	(IILjava/lang/CharSequence;)V	_glBindAttribLocation	_glBindAttribLocation
+	m	(IJI)V	_glBufferData	_glBufferData
+	m	(ILjava/lang/CharSequence;)I	_glGetAttribLocation	_glGetAttribLocation
+	m	(ILjava/lang/CharSequence;)I	_glGetUniformLocation	_glGetUniformLocation
+	m	(ILjava/nio/ByteBuffer;I)V	_glBufferData	_glBufferData
+	m	(ILjava/nio/FloatBuffer;)V	_glUniform1	_glUniform1
+	m	(ILjava/nio/FloatBuffer;)V	_glUniform2	_glUniform2
+	m	(ILjava/nio/FloatBuffer;)V	_glUniform3	_glUniform3
+	m	(ILjava/nio/FloatBuffer;)V	_glUniform4	_glUniform4
+	m	(ILjava/nio/IntBuffer;)V	_glUniform1	_glUniform1
+	m	(ILjava/nio/IntBuffer;)V	_glUniform2	_glUniform2
+	m	(ILjava/nio/IntBuffer;)V	_glUniform3	_glUniform3
+	m	(ILjava/nio/IntBuffer;)V	_glUniform4	_glUniform4
+	m	(ILjava/util/List;)V	glShaderSource	glShaderSource
+	m	(IZ)V	_clear	_clear
+	m	(IZLjava/nio/FloatBuffer;)V	_glUniformMatrix2	_glUniformMatrix2
+	m	(IZLjava/nio/FloatBuffer;)V	_glUniformMatrix3	_glUniformMatrix3
+	m	(IZLjava/nio/FloatBuffer;)V	_glUniformMatrix4	_glUniformMatrix4
+	m	(Lorg/joml/Vector3f;Lorg/joml/Vector3f;)V	setupGui3DDiffuseLighting	setupGui3DDiffuseLighting
+	m	(Lorg/joml/Vector3f;Lorg/joml/Vector3f;)V	setupGuiFlatDiffuseLighting	setupGuiFlatDiffuseLighting
+	m	(Lorg/joml/Vector3f;Lorg/joml/Vector3f;Lorg/joml/Matrix4f;)V	setupLevelDiffuseLighting	setupLevelDiffuseLighting
+	m	(Z)V	_depthMask	_depthMask
+	m	(ZZZZ)V	_colorMask	_colorMask
+	m	([I)V	_deleteTextures	_deleteTextures
+	m	([I)V	_genTextures	_genTextures
 c	com/mojang/blaze3d/platform/GlStateManager$BlendState	com/mojang/blaze3d/platform/GlStateManager$C_3115_
 	f	I	dstAlpha	f_84581_
 	f	I	dstRgb	f_84579_
@@ -417,6 +668,28 @@ c	com/mojang/blaze3d/platform/GlStateManager$DepthState	com/mojang/blaze3d/platf
 	f	Lcom/mojang/blaze3d/platform/GlStateManager$BooleanState;	mode	f_84626_
 	f	Z	mask	f_84627_
 	m	()V	<init>	<init>
+c	com/mojang/blaze3d/platform/GlStateManager$DestFactor	com/mojang/blaze3d/platform/GlStateManager$DestFactor
+	f	I	value	value
+	f	Lcom/mojang/blaze3d/platform/GlStateManager$DestFactor;	CONSTANT_ALPHA	CONSTANT_ALPHA
+	f	Lcom/mojang/blaze3d/platform/GlStateManager$DestFactor;	CONSTANT_COLOR	CONSTANT_COLOR
+	f	Lcom/mojang/blaze3d/platform/GlStateManager$DestFactor;	DST_ALPHA	DST_ALPHA
+	f	Lcom/mojang/blaze3d/platform/GlStateManager$DestFactor;	DST_COLOR	DST_COLOR
+	f	Lcom/mojang/blaze3d/platform/GlStateManager$DestFactor;	ONE	ONE
+	f	Lcom/mojang/blaze3d/platform/GlStateManager$DestFactor;	ONE_MINUS_CONSTANT_ALPHA	ONE_MINUS_CONSTANT_ALPHA
+	f	Lcom/mojang/blaze3d/platform/GlStateManager$DestFactor;	ONE_MINUS_CONSTANT_COLOR	ONE_MINUS_CONSTANT_COLOR
+	f	Lcom/mojang/blaze3d/platform/GlStateManager$DestFactor;	ONE_MINUS_DST_ALPHA	ONE_MINUS_DST_ALPHA
+	f	Lcom/mojang/blaze3d/platform/GlStateManager$DestFactor;	ONE_MINUS_DST_COLOR	ONE_MINUS_DST_COLOR
+	f	Lcom/mojang/blaze3d/platform/GlStateManager$DestFactor;	ONE_MINUS_SRC_ALPHA	ONE_MINUS_SRC_ALPHA
+	f	Lcom/mojang/blaze3d/platform/GlStateManager$DestFactor;	ONE_MINUS_SRC_COLOR	ONE_MINUS_SRC_COLOR
+	f	Lcom/mojang/blaze3d/platform/GlStateManager$DestFactor;	SRC_ALPHA	SRC_ALPHA
+	f	Lcom/mojang/blaze3d/platform/GlStateManager$DestFactor;	SRC_COLOR	SRC_COLOR
+	f	Lcom/mojang/blaze3d/platform/GlStateManager$DestFactor;	ZERO	ZERO
+	f	[Lcom/mojang/blaze3d/platform/GlStateManager$DestFactor;	$VALUES	$VALUES
+	m	()V	<clinit>	<clinit>
+	m	()[Lcom/mojang/blaze3d/platform/GlStateManager$DestFactor;	$values	$values
+	m	()[Lcom/mojang/blaze3d/platform/GlStateManager$DestFactor;	values	values
+	m	(Ljava/lang/String;)Lcom/mojang/blaze3d/platform/GlStateManager$DestFactor;	valueOf	valueOf
+	m	(Ljava/lang/String;II)V	<init>	<init>
 c	com/mojang/blaze3d/platform/GlStateManager$LogicOp	com/mojang/blaze3d/platform/GlStateManager$C_3128_
 	f	I	value	f_84715_
 	f	Lcom/mojang/blaze3d/platform/GlStateManager$LogicOp;	AND	AND
@@ -450,6 +723,29 @@ c	com/mojang/blaze3d/platform/GlStateManager$PolygonOffsetState	com/mojang/blaze
 c	com/mojang/blaze3d/platform/GlStateManager$ScissorState	com/mojang/blaze3d/platform/GlStateManager$C_3130_
 	f	Lcom/mojang/blaze3d/platform/GlStateManager$BooleanState;	mode	f_84732_
 	m	()V	<init>	<init>
+c	com/mojang/blaze3d/platform/GlStateManager$SourceFactor	com/mojang/blaze3d/platform/GlStateManager$SourceFactor
+	f	I	value	value
+	f	Lcom/mojang/blaze3d/platform/GlStateManager$SourceFactor;	CONSTANT_ALPHA	CONSTANT_ALPHA
+	f	Lcom/mojang/blaze3d/platform/GlStateManager$SourceFactor;	CONSTANT_COLOR	CONSTANT_COLOR
+	f	Lcom/mojang/blaze3d/platform/GlStateManager$SourceFactor;	DST_ALPHA	DST_ALPHA
+	f	Lcom/mojang/blaze3d/platform/GlStateManager$SourceFactor;	DST_COLOR	DST_COLOR
+	f	Lcom/mojang/blaze3d/platform/GlStateManager$SourceFactor;	ONE	ONE
+	f	Lcom/mojang/blaze3d/platform/GlStateManager$SourceFactor;	ONE_MINUS_CONSTANT_ALPHA	ONE_MINUS_CONSTANT_ALPHA
+	f	Lcom/mojang/blaze3d/platform/GlStateManager$SourceFactor;	ONE_MINUS_CONSTANT_COLOR	ONE_MINUS_CONSTANT_COLOR
+	f	Lcom/mojang/blaze3d/platform/GlStateManager$SourceFactor;	ONE_MINUS_DST_ALPHA	ONE_MINUS_DST_ALPHA
+	f	Lcom/mojang/blaze3d/platform/GlStateManager$SourceFactor;	ONE_MINUS_DST_COLOR	ONE_MINUS_DST_COLOR
+	f	Lcom/mojang/blaze3d/platform/GlStateManager$SourceFactor;	ONE_MINUS_SRC_ALPHA	ONE_MINUS_SRC_ALPHA
+	f	Lcom/mojang/blaze3d/platform/GlStateManager$SourceFactor;	ONE_MINUS_SRC_COLOR	ONE_MINUS_SRC_COLOR
+	f	Lcom/mojang/blaze3d/platform/GlStateManager$SourceFactor;	SRC_ALPHA	SRC_ALPHA
+	f	Lcom/mojang/blaze3d/platform/GlStateManager$SourceFactor;	SRC_ALPHA_SATURATE	SRC_ALPHA_SATURATE
+	f	Lcom/mojang/blaze3d/platform/GlStateManager$SourceFactor;	SRC_COLOR	SRC_COLOR
+	f	Lcom/mojang/blaze3d/platform/GlStateManager$SourceFactor;	ZERO	ZERO
+	f	[Lcom/mojang/blaze3d/platform/GlStateManager$SourceFactor;	$VALUES	$VALUES
+	m	()V	<clinit>	<clinit>
+	m	()[Lcom/mojang/blaze3d/platform/GlStateManager$SourceFactor;	$values	$values
+	m	()[Lcom/mojang/blaze3d/platform/GlStateManager$SourceFactor;	values	values
+	m	(Ljava/lang/String;)Lcom/mojang/blaze3d/platform/GlStateManager$SourceFactor;	valueOf	valueOf
+	m	(Ljava/lang/String;II)V	<init>	<init>
 c	com/mojang/blaze3d/platform/GlStateManager$StencilFunc	com/mojang/blaze3d/platform/GlStateManager$C_3132_
 	f	I	func	f_84761_
 	f	I	mask	f_84763_
@@ -861,6 +1157,25 @@ c	com/mojang/blaze3d/platform/ScreenManager	net/minecraft/src/C_3158_
 	m	(JI)V	onMonitorChange	m_85273_
 	m	(Lcom/mojang/blaze3d/platform/MonitorCreator;)V	<init>	<init>
 	m	(Lcom/mojang/blaze3d/platform/Window;)Lcom/mojang/blaze3d/platform/Monitor;	findBestMonitor	m_85276_
+c	com/mojang/blaze3d/platform/TextureUtil	com/mojang/blaze3d/platform/TextureUtil
+	f	I	DEFAULT_IMAGE_BUFFER_SIZE	DEFAULT_IMAGE_BUFFER_SIZE
+	f	I	MIN_MIPMAP_LEVEL	MIN_MIPMAP_LEVEL
+	f	Lorg/slf4j/Logger;	LOGGER	LOGGER
+	m	()I	generateTextureId	generateTextureId
+	m	()Ljava/nio/file/Path;	getDebugTexturePath	getDebugTexturePath
+	m	()V	<clinit>	<clinit>
+	m	()V	<init>	<init>
+	m	(I)V	bind	bind
+	m	(I)V	releaseTextureId	releaseTextureId
+	m	(III)V	prepareImage	prepareImage
+	m	(IIII)V	prepareImage	prepareImage
+	m	(Lcom/mojang/blaze3d/platform/NativeImage$InternalGlFormat;III)V	prepareImage	prepareImage
+	m	(Lcom/mojang/blaze3d/platform/NativeImage$InternalGlFormat;IIII)V	prepareImage	prepareImage
+	m	(Ljava/io/InputStream;)Ljava/nio/ByteBuffer;	readResource	readResource
+	m	(Ljava/nio/channels/ReadableByteChannel;I)Ljava/nio/ByteBuffer;	readResource	readResource
+	m	(Ljava/nio/file/Path;)Ljava/nio/file/Path;	getDebugTexturePath	getDebugTexturePath
+	m	(Ljava/nio/file/Path;Ljava/lang/String;IIII)V	writeAsPNG	writeAsPNG
+	m	(Ljava/nio/file/Path;Ljava/lang/String;IIIILjava/util/function/IntUnaryOperator;)V	writeAsPNG	writeAsPNG
 c	com/mojang/blaze3d/platform/VideoMode	net/minecraft/src/C_3160_
 	f	I	blueBits	f_85317_
 	f	I	greenBits	f_85316_
@@ -1163,6 +1478,263 @@ c	com/mojang/blaze3d/shaders/Uniform	net/minecraft/src/C_3172_
 	m	(Lorg/joml/Vector4f;)V	set	m_142558_
 	m	([F)V	set	m_5941_
 c	com/mojang/blaze3d/shaders/package-info	net/minecraft/src/C_141544_
+c	com/mojang/blaze3d/systems/RenderSystem	com/mojang/blaze3d/systems/RenderSystem
+	f	D	lastDrawTime	lastDrawTime
+	f	F	shaderFogEnd	shaderFogEnd
+	f	F	shaderFogStart	shaderFogStart
+	f	F	shaderGameTime	shaderGameTime
+	f	F	shaderGlintAlpha	shaderGlintAlpha
+	f	F	shaderLineWidth	shaderLineWidth
+	f	I	MAX_SUPPORTED_TEXTURE_SIZE	MAX_SUPPORTED_TEXTURE_SIZE
+	f	I	MINIMUM_ATLAS_TEXTURE_SIZE	MINIMUM_ATLAS_TEXTURE_SIZE
+	f	Lcom/mojang/blaze3d/shaders/FogShape;	shaderFogShape	shaderFogShape
+	f	Lcom/mojang/blaze3d/systems/RenderSystem$AutoStorageIndexBuffer;	sharedSequential	sharedSequential
+	f	Lcom/mojang/blaze3d/systems/RenderSystem$AutoStorageIndexBuffer;	sharedSequentialLines	sharedSequentialLines
+	f	Lcom/mojang/blaze3d/systems/RenderSystem$AutoStorageIndexBuffer;	sharedSequentialQuad	sharedSequentialQuad
+	f	Lcom/mojang/blaze3d/vertex/PoseStack;	modelViewStack	modelViewStack
+	f	Lcom/mojang/blaze3d/vertex/Tesselator;	RENDER_THREAD_TESSELATOR	RENDER_THREAD_TESSELATOR
+	f	Lcom/mojang/blaze3d/vertex/VertexSorting;	savedVertexSorting	savedVertexSorting
+	f	Lcom/mojang/blaze3d/vertex/VertexSorting;	vertexSorting	vertexSorting
+	f	Ljava/lang/String;	apiDescription	apiDescription
+	f	Ljava/lang/Thread;	gameThread	gameThread
+	f	Ljava/lang/Thread;	renderThread	renderThread
+	f	Ljava/util/concurrent/ConcurrentLinkedQueue;	recordingQueue	recordingQueue
+	f	Ljava/util/concurrent/atomic/AtomicBoolean;	pollingEvents	pollingEvents
+	f	Ljava/util/concurrent/atomic/AtomicLong;	pollEventsWaitStart	pollEventsWaitStart
+	f	Lnet/minecraft/client/renderer/ShaderInstance;	shader	shader
+	f	Lorg/joml/Matrix3f;	inverseViewRotationMatrix	inverseViewRotationMatrix
+	f	Lorg/joml/Matrix4f;	modelViewMatrix	modelViewMatrix
+	f	Lorg/joml/Matrix4f;	projectionMatrix	projectionMatrix
+	f	Lorg/joml/Matrix4f;	savedProjectionMatrix	savedProjectionMatrix
+	f	Lorg/joml/Matrix4f;	textureMatrix	textureMatrix
+	f	Lorg/slf4j/Logger;	LOGGER	LOGGER
+	f	Z	isInInit	isInInit
+	f	Z	isReplayingQueue	isReplayingQueue
+	f	[F	shaderColor	shaderColor
+	f	[F	shaderFogColor	shaderFogColor
+	f	[I	shaderTextures	shaderTextures
+	f	[Lorg/joml/Vector3f;	shaderLightDirections	shaderLightDirections
+	m	()F	getShaderFogEnd	getShaderFogEnd
+	m	()F	getShaderFogStart	getShaderFogStart
+	m	()F	getShaderGameTime	getShaderGameTime
+	m	()F	getShaderGlintAlpha	getShaderGlintAlpha
+	m	()F	getShaderLineWidth	getShaderLineWidth
+	m	()I	maxSupportedTextureSize	maxSupportedTextureSize
+	m	()Lcom/mojang/blaze3d/shaders/FogShape;	getShaderFogShape	getShaderFogShape
+	m	()Lcom/mojang/blaze3d/vertex/PoseStack;	getModelViewStack	getModelViewStack
+	m	()Lcom/mojang/blaze3d/vertex/Tesselator;	renderThreadTesselator	renderThreadTesselator
+	m	()Lcom/mojang/blaze3d/vertex/VertexSorting;	getVertexSorting	getVertexSorting
+	m	()Ljava/lang/IllegalStateException;	constructThreadException	constructThreadException
+	m	()Ljava/lang/String;	getApiDescription	getApiDescription
+	m	()Ljava/lang/String;	getBackendDescription	getBackendDescription
+	m	()Ljava/lang/String;	getCapsString	getCapsString
+	m	()Lnet/minecraft/client/renderer/ShaderInstance;	getShader	getShader
+	m	()Lnet/minecraft/util/TimeSource$NanoTimeSource;	initBackendSystem	initBackendSystem
+	m	()Lorg/joml/Matrix3f;	getInverseViewRotationMatrix	getInverseViewRotationMatrix
+	m	()Lorg/joml/Matrix4f;	getModelViewMatrix	getModelViewMatrix
+	m	()Lorg/joml/Matrix4f;	getProjectionMatrix	getProjectionMatrix
+	m	()Lorg/joml/Matrix4f;	getTextureMatrix	getTextureMatrix
+	m	()V	<clinit>	<clinit>
+	m	()V	<init>	<init>
+	m	()V	_backupProjectionMatrix	_backupProjectionMatrix
+	m	()V	_restoreProjectionMatrix	_restoreProjectionMatrix
+	m	()V	applyModelViewMatrix	applyModelViewMatrix
+	m	()V	assertInInitPhase	assertInInitPhase
+	m	()V	assertOnGameThread	assertOnGameThread
+	m	()V	assertOnGameThreadOrInit	assertOnGameThreadOrInit
+	m	()V	assertOnRenderThread	assertOnRenderThread
+	m	()V	assertOnRenderThreadOrInit	assertOnRenderThreadOrInit
+	m	()V	backupProjectionMatrix	backupProjectionMatrix
+	m	()V	beginInitialization	beginInitialization
+	m	()V	defaultBlendFunc	defaultBlendFunc
+	m	()V	disableBlend	disableBlend
+	m	()V	disableColorLogicOp	disableColorLogicOp
+	m	()V	disableCull	disableCull
+	m	()V	disableDepthTest	disableDepthTest
+	m	()V	disablePolygonOffset	disablePolygonOffset
+	m	()V	disableScissor	disableScissor
+	m	()V	enableBlend	enableBlend
+	m	()V	enableColorLogicOp	enableColorLogicOp
+	m	()V	enableCull	enableCull
+	m	()V	enableDepthTest	enableDepthTest
+	m	()V	enablePolygonOffset	enablePolygonOffset
+	m	()V	finishInitialization	finishInitialization
+	m	()V	initRenderThread	initRenderThread
+	m	()V	lambda$backupProjectionMatrix$70	lambda$backupProjectionMatrix$70
+	m	()V	lambda$resetTextureMatrix$68	lambda$resetTextureMatrix$68
+	m	()V	lambda$restoreProjectionMatrix$71	lambda$restoreProjectionMatrix$71
+	m	()V	lambda$teardownOverlayColor$56	lambda$teardownOverlayColor$56
+	m	()V	pollEvents	pollEvents
+	m	()V	replayQueue	replayQueue
+	m	()V	resetTextureMatrix	resetTextureMatrix
+	m	()V	restoreProjectionMatrix	restoreProjectionMatrix
+	m	()V	teardownOverlayColor	teardownOverlayColor
+	m	()Z	isFrozenAtPollEvents	isFrozenAtPollEvents
+	m	()Z	isInInitPhase	isInInitPhase
+	m	()Z	isOnGameThread	isOnGameThread
+	m	()Z	isOnRenderThread	isOnRenderThread
+	m	()Z	isOnRenderThreadOrInit	isOnRenderThreadOrInit
+	m	()[F	getShaderColor	getShaderColor
+	m	()[F	getShaderFogColor	getShaderFogColor
+	m	(D)V	clearDepth	clearDepth
+	m	(D)V	lambda$clearDepth$22	lambda$clearDepth$22
+	m	(D)V	setShaderGlintAlpha	setShaderGlintAlpha
+	m	(F)V	_setShaderFogEnd	_setShaderFogEnd
+	m	(F)V	_setShaderFogStart	_setShaderFogStart
+	m	(F)V	_setShaderGlintAlpha	_setShaderGlintAlpha
+	m	(F)V	lambda$lineWidth$34	lambda$lineWidth$34
+	m	(F)V	lambda$setShaderFogEnd$28	lambda$setShaderFogEnd$28
+	m	(F)V	lambda$setShaderFogStart$26	lambda$setShaderFogStart$26
+	m	(F)V	lambda$setShaderGameTime$72	lambda$setShaderGameTime$72
+	m	(F)V	lambda$setShaderGlintAlpha$27	lambda$setShaderGlintAlpha$27
+	m	(F)V	lineWidth	lineWidth
+	m	(F)V	setShaderFogEnd	setShaderFogEnd
+	m	(F)V	setShaderFogStart	setShaderFogStart
+	m	(F)V	setShaderGlintAlpha	setShaderGlintAlpha
+	m	(FF)V	lambda$polygonOffset$11	lambda$polygonOffset$11
+	m	(FF)V	polygonOffset	polygonOffset
+	m	(FFF)V	setShaderFogColor	setShaderFogColor
+	m	(FFFF)V	_setShaderColor	_setShaderColor
+	m	(FFFF)V	_setShaderFogColor	_setShaderFogColor
+	m	(FFFF)V	clearColor	clearColor
+	m	(FFFF)V	lambda$clearColor$23	lambda$clearColor$23
+	m	(FFFF)V	lambda$setShaderColor$32	lambda$setShaderColor$32
+	m	(FFFF)V	lambda$setShaderFogColor$29	lambda$setShaderFogColor$29
+	m	(FFFF)V	setShaderColor	setShaderColor
+	m	(FFFF)V	setShaderFogColor	setShaderFogColor
+	m	(I)I	getShaderTexture	getShaderTexture
+	m	(I)V	activeTexture	activeTexture
+	m	(I)V	bindTexture	bindTexture
+	m	(I)V	bindTextureForSetup	bindTextureForSetup
+	m	(I)V	blendEquation	blendEquation
+	m	(I)V	clearStencil	clearStencil
+	m	(I)V	deleteTexture	deleteTexture
+	m	(I)V	depthFunc	depthFunc
+	m	(I)V	glDeleteBuffers	glDeleteBuffers
+	m	(I)V	glDeleteVertexArrays	glDeleteVertexArrays
+	m	(I)V	lambda$activeTexture$13	lambda$activeTexture$13
+	m	(I)V	lambda$bindTexture$16	lambda$bindTexture$16
+	m	(I)V	lambda$blendEquation$9	lambda$blendEquation$9
+	m	(I)V	lambda$clearStencil$24	lambda$clearStencil$24
+	m	(I)V	lambda$deleteTexture$15	lambda$deleteTexture$15
+	m	(I)V	lambda$depthFunc$3	lambda$depthFunc$3
+	m	(I)V	lambda$glDeleteBuffers$41	lambda$glDeleteBuffers$41
+	m	(I)V	lambda$glDeleteVertexArrays$42	lambda$glDeleteVertexArrays$42
+	m	(I)V	lambda$renderCrosshair$38	lambda$renderCrosshair$38
+	m	(I)V	lambda$stencilMask$20	lambda$stencilMask$20
+	m	(I)V	limitDisplayFPS	limitDisplayFPS
+	m	(I)V	renderCrosshair	renderCrosshair
+	m	(I)V	stencilMask	stencilMask
+	m	(II)V	_setShaderTexture	_setShaderTexture
+	m	(II)V	blendFunc	blendFunc
+	m	(II)V	glUniform1i	glUniform1i
+	m	(II)V	lambda$blendFunc$6	lambda$blendFunc$6
+	m	(II)V	lambda$glUniform1i$43	lambda$glUniform1i$43
+	m	(II)V	lambda$pixelStore$35	lambda$pixelStore$35
+	m	(II)V	lambda$polygonMode$10	lambda$polygonMode$10
+	m	(II)V	lambda$setShaderTexture$64	lambda$setShaderTexture$64
+	m	(II)V	pixelStore	pixelStore
+	m	(II)V	polygonMode	polygonMode
+	m	(II)V	setShaderTexture	setShaderTexture
+	m	(III)V	drawElements	drawElements
+	m	(III)V	lambda$drawElements$33	lambda$drawElements$33
+	m	(III)V	lambda$stencilFunc$19	lambda$stencilFunc$19
+	m	(III)V	lambda$stencilOp$21	lambda$stencilOp$21
+	m	(III)V	lambda$texParameter$14	lambda$texParameter$14
+	m	(III)V	stencilFunc	stencilFunc
+	m	(III)V	stencilOp	stencilOp
+	m	(III)V	texParameter	texParameter
+	m	(IIII)V	blendFuncSeparate	blendFuncSeparate
+	m	(IIII)V	enableScissor	enableScissor
+	m	(IIII)V	lambda$blendFuncSeparate$8	lambda$blendFuncSeparate$8
+	m	(IIII)V	lambda$enableScissor$2	lambda$enableScissor$2
+	m	(IIII)V	lambda$viewport$17	lambda$viewport$17
+	m	(IIII)V	setupDefaultState	setupDefaultState
+	m	(IIII)V	viewport	viewport
+	m	(IIIIIILjava/nio/ByteBuffer;)V	lambda$readPixels$36	lambda$readPixels$36
+	m	(IIIIIILjava/nio/ByteBuffer;)V	readPixels	readPixels
+	m	(ILjava/nio/ByteBuffer;I)V	glBufferData	glBufferData
+	m	(ILjava/nio/FloatBuffer;)V	glUniform1	glUniform1
+	m	(ILjava/nio/FloatBuffer;)V	glUniform2	glUniform2
+	m	(ILjava/nio/FloatBuffer;)V	glUniform3	glUniform3
+	m	(ILjava/nio/FloatBuffer;)V	glUniform4	glUniform4
+	m	(ILjava/nio/FloatBuffer;)V	lambda$glUniform1$48	lambda$glUniform1$48
+	m	(ILjava/nio/FloatBuffer;)V	lambda$glUniform2$49	lambda$glUniform2$49
+	m	(ILjava/nio/FloatBuffer;)V	lambda$glUniform3$50	lambda$glUniform3$50
+	m	(ILjava/nio/FloatBuffer;)V	lambda$glUniform4$51	lambda$glUniform4$51
+	m	(ILjava/nio/IntBuffer;)V	glUniform1	glUniform1
+	m	(ILjava/nio/IntBuffer;)V	glUniform2	glUniform2
+	m	(ILjava/nio/IntBuffer;)V	glUniform3	glUniform3
+	m	(ILjava/nio/IntBuffer;)V	glUniform4	glUniform4
+	m	(ILjava/nio/IntBuffer;)V	lambda$glUniform1$44	lambda$glUniform1$44
+	m	(ILjava/nio/IntBuffer;)V	lambda$glUniform2$45	lambda$glUniform2$45
+	m	(ILjava/nio/IntBuffer;)V	lambda$glUniform3$46	lambda$glUniform3$46
+	m	(ILjava/nio/IntBuffer;)V	lambda$glUniform4$47	lambda$glUniform4$47
+	m	(ILjava/util/function/Consumer;)V	getString	getString
+	m	(ILjava/util/function/Consumer;)V	lambda$getString$37	lambda$getString$37
+	m	(ILjava/util/function/IntSupplier;)V	glBindBuffer	glBindBuffer
+	m	(ILjava/util/function/IntSupplier;)V	lambda$glBindBuffer$39	lambda$glBindBuffer$39
+	m	(ILnet/minecraft/resources/ResourceLocation;)V	_setShaderTexture	_setShaderTexture
+	m	(ILnet/minecraft/resources/ResourceLocation;)V	lambda$setShaderTexture$63	lambda$setShaderTexture$63
+	m	(ILnet/minecraft/resources/ResourceLocation;)V	setShaderTexture	setShaderTexture
+	m	(IZ)V	clear	clear
+	m	(IZ)V	initRenderer	initRenderer
+	m	(IZ)V	lambda$clear$25	lambda$clear$25
+	m	(IZLjava/nio/FloatBuffer;)V	glUniformMatrix2	glUniformMatrix2
+	m	(IZLjava/nio/FloatBuffer;)V	glUniformMatrix3	glUniformMatrix3
+	m	(IZLjava/nio/FloatBuffer;)V	glUniformMatrix4	glUniformMatrix4
+	m	(IZLjava/nio/FloatBuffer;)V	lambda$glUniformMatrix2$52	lambda$glUniformMatrix2$52
+	m	(IZLjava/nio/FloatBuffer;)V	lambda$glUniformMatrix3$53	lambda$glUniformMatrix3$53
+	m	(IZLjava/nio/FloatBuffer;)V	lambda$glUniformMatrix4$54	lambda$glUniformMatrix4$54
+	m	(J)V	flipFrame	flipFrame
+	m	(JF)V	setShaderGameTime	setShaderGameTime
+	m	(Lcom/mojang/blaze3d/pipeline/RenderCall;)V	recordRenderCall	recordRenderCall
+	m	(Lcom/mojang/blaze3d/platform/GlStateManager$LogicOp;)V	lambda$logicOp$12	lambda$logicOp$12
+	m	(Lcom/mojang/blaze3d/platform/GlStateManager$LogicOp;)V	logicOp	logicOp
+	m	(Lcom/mojang/blaze3d/platform/GlStateManager$SourceFactor;Lcom/mojang/blaze3d/platform/GlStateManager$DestFactor;)V	blendFunc	blendFunc
+	m	(Lcom/mojang/blaze3d/platform/GlStateManager$SourceFactor;Lcom/mojang/blaze3d/platform/GlStateManager$DestFactor;)V	lambda$blendFunc$5	lambda$blendFunc$5
+	m	(Lcom/mojang/blaze3d/platform/GlStateManager$SourceFactor;Lcom/mojang/blaze3d/platform/GlStateManager$DestFactor;Lcom/mojang/blaze3d/platform/GlStateManager$SourceFactor;Lcom/mojang/blaze3d/platform/GlStateManager$DestFactor;)V	blendFuncSeparate	blendFuncSeparate
+	m	(Lcom/mojang/blaze3d/platform/GlStateManager$SourceFactor;Lcom/mojang/blaze3d/platform/GlStateManager$DestFactor;Lcom/mojang/blaze3d/platform/GlStateManager$SourceFactor;Lcom/mojang/blaze3d/platform/GlStateManager$DestFactor;)V	lambda$blendFuncSeparate$7	lambda$blendFuncSeparate$7
+	m	(Lcom/mojang/blaze3d/shaders/FogShape;)V	_setShaderFogShape	_setShaderFogShape
+	m	(Lcom/mojang/blaze3d/shaders/FogShape;)V	lambda$setShaderFogShape$30	lambda$setShaderFogShape$30
+	m	(Lcom/mojang/blaze3d/shaders/FogShape;)V	setShaderFogShape	setShaderFogShape
+	m	(Lcom/mojang/blaze3d/vertex/VertexFormat$Mode;)Lcom/mojang/blaze3d/systems/RenderSystem$AutoStorageIndexBuffer;	getSequentialBuffer	getSequentialBuffer
+	m	(Lit/unimi/dsi/fastutil/ints/IntConsumer;I)V	lambda$static$0	lambda$static$0
+	m	(Lit/unimi/dsi/fastutil/ints/IntConsumer;I)V	lambda$static$1	lambda$static$1
+	m	(Ljava/lang/Runnable;)V	runAsFancy	runAsFancy
+	m	(Ljava/util/function/Consumer;)V	glGenBuffers	glGenBuffers
+	m	(Ljava/util/function/Consumer;)V	glGenVertexArrays	glGenVertexArrays
+	m	(Ljava/util/function/Consumer;)V	lambda$glGenBuffers$60	lambda$glGenBuffers$60
+	m	(Ljava/util/function/Consumer;)V	lambda$glGenVertexArrays$61	lambda$glGenVertexArrays$61
+	m	(Ljava/util/function/IntSupplier;)V	lambda$setupOverlayColor$55	lambda$setupOverlayColor$55
+	m	(Ljava/util/function/IntSupplier;I)V	setupOverlayColor	setupOverlayColor
+	m	(Ljava/util/function/Supplier;)V	glBindVertexArray	glBindVertexArray
+	m	(Ljava/util/function/Supplier;)V	lambda$glBindVertexArray$40	lambda$glBindVertexArray$40
+	m	(Ljava/util/function/Supplier;)V	lambda$setShader$62	lambda$setShader$62
+	m	(Ljava/util/function/Supplier;)V	setShader	setShader
+	m	(Lnet/minecraft/client/renderer/ShaderInstance;)V	setupShaderLights	setupShaderLights
+	m	(Lorg/joml/Matrix3f;)V	lambda$setInverseViewRotationMatrix$66	lambda$setInverseViewRotationMatrix$66
+	m	(Lorg/joml/Matrix3f;)V	setInverseViewRotationMatrix	setInverseViewRotationMatrix
+	m	(Lorg/joml/Matrix4f;)V	lambda$applyModelViewMatrix$69	lambda$applyModelViewMatrix$69
+	m	(Lorg/joml/Matrix4f;)V	lambda$setTextureMatrix$67	lambda$setTextureMatrix$67
+	m	(Lorg/joml/Matrix4f;)V	setTextureMatrix	setTextureMatrix
+	m	(Lorg/joml/Matrix4f;Lcom/mojang/blaze3d/vertex/VertexSorting;)V	lambda$setProjectionMatrix$65	lambda$setProjectionMatrix$65
+	m	(Lorg/joml/Matrix4f;Lcom/mojang/blaze3d/vertex/VertexSorting;)V	setProjectionMatrix	setProjectionMatrix
+	m	(Lorg/joml/Vector3f;Lorg/joml/Vector3f;)V	_setShaderLights	_setShaderLights
+	m	(Lorg/joml/Vector3f;Lorg/joml/Vector3f;)V	lambda$setShaderLights$31	lambda$setShaderLights$31
+	m	(Lorg/joml/Vector3f;Lorg/joml/Vector3f;)V	lambda$setupGui3DDiffuseLighting$59	lambda$setupGui3DDiffuseLighting$59
+	m	(Lorg/joml/Vector3f;Lorg/joml/Vector3f;)V	lambda$setupGuiFlatDiffuseLighting$58	lambda$setupGuiFlatDiffuseLighting$58
+	m	(Lorg/joml/Vector3f;Lorg/joml/Vector3f;)V	setShaderLights	setShaderLights
+	m	(Lorg/joml/Vector3f;Lorg/joml/Vector3f;)V	setupGui3DDiffuseLighting	setupGui3DDiffuseLighting
+	m	(Lorg/joml/Vector3f;Lorg/joml/Vector3f;)V	setupGuiFlatDiffuseLighting	setupGuiFlatDiffuseLighting
+	m	(Lorg/joml/Vector3f;Lorg/joml/Vector3f;Lorg/joml/Matrix4f;)V	lambda$setupLevelDiffuseLighting$57	lambda$setupLevelDiffuseLighting$57
+	m	(Lorg/joml/Vector3f;Lorg/joml/Vector3f;Lorg/joml/Matrix4f;)V	setupLevelDiffuseLighting	setupLevelDiffuseLighting
+	m	(Lorg/lwjgl/glfw/GLFWErrorCallbackI;)V	setErrorCallback	setErrorCallback
+	m	(Z)V	depthMask	depthMask
+	m	(Z)V	initGameThread	initGameThread
+	m	(Z)V	lambda$depthMask$4	lambda$depthMask$4
+	m	(ZZZZ)V	colorMask	colorMask
+	m	(ZZZZ)V	lambda$colorMask$18	lambda$colorMask$18
 c	com/mojang/blaze3d/systems/RenderSystem$1	com/mojang/blaze3d/systems/RenderSystem$C_141292_
 	f	[I	$SwitchMap$com$mojang$blaze3d$vertex$VertexFormat$IndexType	f_157463_
 	f	[I	$SwitchMap$com$mojang$blaze3d$vertex$VertexFormat$Mode	f_221943_
@@ -6799,6 +7371,10 @@ c	net/minecraft/client/CameraType	net/minecraft/src/C_3374_
 	m	()[Lnet/minecraft/client/CameraType;	values	values
 	m	(Ljava/lang/String;)Lnet/minecraft/client/CameraType;	valueOf	valueOf
 	m	(Ljava/lang/String;IZZ)V	<init>	<init>
+c	net/minecraft/client/ClientBrandRetriever	net/minecraft/client/ClientBrandRetriever
+	f	Ljava/lang/String;	VANILLA_NAME	f_177870_
+	m	()Ljava/lang/String;	getClientModName	getClientModName
+	m	()V	<init>	<init>
 c	net/minecraft/client/ClientRecipeBook	net/minecraft/src/C_3375_
 	f	Ljava/util/List;	allCollections	f_90620_
 	f	Ljava/util/Map;	collectionsByTab	f_90619_
@@ -16078,6 +16654,15 @@ c	net/minecraft/client/main/GameConfig$UserData	net/minecraft/src/C_3787_$C_3791
 	f	Ljava/net/Proxy;	proxy	f_101945_
 	f	Lnet/minecraft/client/User;	user	f_101942_
 	m	(Lnet/minecraft/client/User;Lcom/mojang/authlib/properties/PropertyMap;Lcom/mojang/authlib/properties/PropertyMap;Ljava/net/Proxy;)V	<init>	<init>
+c	net/minecraft/client/main/Main	net/minecraft/client/main/Main
+	f	Lorg/slf4j/Logger;	LOGGER	f_129630_
+	m	()V	<clinit>	<clinit>
+	m	()V	<init>	<init>
+	m	(Ljava/lang/Integer;)Ljava/util/OptionalInt;	ofNullable	m_129634_
+	m	(Ljava/lang/String;)Ljava/util/Optional;	emptyStringToEmptyOptional	m_195486_
+	m	(Ljava/lang/String;)Z	stringHasValue	m_129636_
+	m	(Ljoptsimple/OptionSet;Ljoptsimple/OptionSpec;)Ljava/lang/Object;	parseArgument	m_129638_
+	m	([Ljava/lang/String;)V	main	main
 c	net/minecraft/client/main/Main$1	net/minecraft/client/main/Main$C_4971_
 	f	Ljava/lang/String;	val$proxyPass	f_129644_
 	f	Ljava/lang/String;	val$proxyUser	f_129643_
@@ -32236,6 +32821,17 @@ c	net/minecraft/data/HashCache$UpdateResult	net/minecraft/src/C_4766_$C_252367_
 	m	()Lnet/minecraft/data/HashCache$ProviderCache;	cache	f_252528_
 	m	(Ljava/lang/Object;)Z	equals	equals
 	m	(Ljava/lang/String;Lnet/minecraft/data/HashCache$ProviderCache;I)V	<init>	<init>
+c	net/minecraft/data/Main	net/minecraft/data/Main
+	m	()V	<init>	<init>
+	m	(Ljava/lang/String;)Ljava/nio/file/Path;	lambda$main$0	m_129658_
+	m	(Ljava/nio/file/Path;Ljava/util/Collection;ZZZZZLnet/minecraft/WorldVersion;Z)Lnet/minecraft/data/DataGenerator;	createStandardGenerator	m_236679_
+	m	(Ljava/util/Collection;Lnet/minecraft/data/PackOutput;)Lnet/minecraft/data/structures/NbtToSnbt;	lambda$createStandardGenerator$4	m_252612_
+	m	(Ljava/util/Collection;Lnet/minecraft/data/PackOutput;)Lnet/minecraft/data/structures/SnbtToNbt;	lambda$createStandardGenerator$2	m_252613_
+	m	(Ljava/util/concurrent/CompletableFuture;Lnet/minecraft/data/tags/TagsProvider;Lnet/minecraft/data/PackOutput;)Lnet/minecraft/data/tags/VanillaItemTagsProvider;	lambda$createStandardGenerator$3	m_274033_
+	m	(Ljava/util/function/BiFunction;Ljava/util/concurrent/CompletableFuture;)Lnet/minecraft/data/DataProvider$Factory;	bindRegistries	m_255400_
+	m	(Ljava/util/function/BiFunction;Ljava/util/concurrent/CompletableFuture;Lnet/minecraft/data/PackOutput;)Lnet/minecraft/data/DataProvider;	lambda$bindRegistries$1	m_254772_
+	m	(Lnet/minecraft/data/PackOutput;)Lnet/minecraft/data/metadata/PackMetadataGenerator;	lambda$createStandardGenerator$5	m_252616_
+	m	([Ljava/lang/String;)V	main	main
 c	net/minecraft/data/PackOutput	net/minecraft/src/C_243603_
 	f	Ljava/nio/file/Path;	outputFolder	f_243723_
 	m	()Ljava/nio/file/Path;	getOutputFolder	m_245114_
@@ -42489,10 +43085,314 @@ c	net/minecraft/server/LoggedPrintStream	net/minecraft/src/C_5275_
 	m	(Ljava/lang/String;)V	logLine	m_6812_
 	m	(Ljava/lang/String;)V	println	println
 	m	(Ljava/lang/String;Ljava/io/OutputStream;)V	<init>	<init>
+c	net/minecraft/server/Main	net/minecraft/server/Main
+	f	Lorg/slf4j/Logger;	LOGGER	f_129670_
+	m	()V	<clinit>	<clinit>
+	m	()V	<init>	<init>
+	m	()Z	lambda$main$2	m_206518_
+	m	(Ljava/nio/file/Path;)V	writePidFile	m_269308_
+	m	(Lnet/minecraft/server/WorldLoader$InitConfig;Lnet/minecraft/world/level/storage/LevelStorageSource$LevelStorageAccess;Ljoptsimple/OptionSet;Ljoptsimple/OptionSpec;Lnet/minecraft/server/dedicated/DedicatedServerSettings;Ljoptsimple/OptionSpec;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletableFuture;	lambda$main$1	m_244800_
+	m	(Lnet/minecraft/server/dedicated/DedicatedServerProperties;Lnet/minecraft/world/level/storage/LevelStorageSource$LevelStorageAccess;ZLnet/minecraft/server/packs/repository/PackRepository;)Lnet/minecraft/server/WorldLoader$InitConfig;	loadOrCreateConfig	m_245383_
+	m	(Lnet/minecraft/world/level/storage/LevelStorageSource$LevelStorageAccess;Lcom/mojang/datafixers/DataFixer;ZLjava/util/function/BooleanSupplier;Lnet/minecraft/core/Registry;)V	forceUpgrade	m_195488_
+	m	(Lnet/minecraft/world/level/storage/LevelStorageSource$LevelStorageAccess;Ljoptsimple/OptionSet;Ljoptsimple/OptionSpec;Lnet/minecraft/server/dedicated/DedicatedServerSettings;Ljoptsimple/OptionSpec;Lnet/minecraft/server/WorldLoader$DataLoadContext;)Lnet/minecraft/server/WorldLoader$DataLoadOutput;	lambda$main$0	m_244799_
+	m	(Lnet/minecraft/world/level/storage/LevelStorageSource$LevelStorageAccess;Lnet/minecraft/server/packs/repository/PackRepository;Lnet/minecraft/server/WorldStem;Lnet/minecraft/server/dedicated/DedicatedServerSettings;Lnet/minecraft/server/Services;Ljoptsimple/OptionSet;Ljoptsimple/OptionSpec;Ljoptsimple/OptionSpec;Ljoptsimple/OptionSpec;Ljoptsimple/OptionSpec;Ljoptsimple/OptionSpec;Ljoptsimple/OptionSpec;Ljava/lang/Thread;)Lnet/minecraft/server/dedicated/DedicatedServer;	lambda$main$3	m_236697_
+	m	([Ljava/lang/String;)V	main	main
 c	net/minecraft/server/Main$1	net/minecraft/server/Main$C_4976_
 	f	Lnet/minecraft/server/dedicated/DedicatedServer;	val$dedicatedServer	f_129700_
 	m	()V	run	run
 	m	(Ljava/lang/String;Lnet/minecraft/server/dedicated/DedicatedServer;)V	<init>	<init>
+c	net/minecraft/server/MinecraftServer	net/minecraft/server/MinecraftServer
+	f	F	AVERAGE_TICK_TIME_SMOOTHING	f_177884_
+	f	F	averageTickTime	f_129737_
+	f	I	ABSOLUTE_MAX_WORLD_SIZE	f_177883_
+	f	I	AUTOSAVE_INTERVAL	f_177892_
+	f	I	MAX_STATUS_PLAYER_SAMPLE	f_177890_
+	f	I	MAX_TICK_LATENCY	f_177893_
+	f	I	MS_PER_TICK	f_177878_
+	f	I	OVERLOADED_THRESHOLD	f_177887_
+	f	I	OVERLOADED_WARNING_INTERVAL	f_177888_
+	f	I	START_CHUNK_RADIUS	f_177882_
+	f	I	START_TICKING_CHUNK_COUNT	f_177891_
+	f	I	TICK_STATS_SPAN	f_177885_
+	f	I	playerIdleTimeout	f_129711_
+	f	I	port	f_129761_
+	f	I	tickCount	f_129766_
+	f	J	DELAYED_TASKS_TICK_EXTENSION	f_177871_
+	f	J	STATUS_EXPIRE_TIME_NS	f_177889_
+	f	J	delayedTasksMaxNextTickTime	f_129727_
+	f	J	lastOverloadWarning	f_129718_
+	f	J	lastServerStatus	f_129724_
+	f	J	nextTickTime	f_129726_
+	f	Lcom/mojang/authlib/GameProfile;	ANONYMOUS_PLAYER_PROFILE	f_195496_
+	f	Lcom/mojang/authlib/GameProfile;	singleplayerProfile	f_236719_
+	f	Lcom/mojang/datafixers/DataFixer;	fixerUpper	f_129759_
+	f	Ljava/lang/String;	VANILLA_BRAND	f_195495_
+	f	Ljava/lang/String;	localIp	f_129760_
+	f	Ljava/lang/String;	motd	f_129709_
+	f	Ljava/lang/String;	serverId	f_129739_
+	f	Ljava/lang/Thread;	serverThread	f_129725_
+	f	Ljava/net/Proxy;	proxy	f_129747_
+	f	Ljava/security/KeyPair;	keyPair	f_129712_
+	f	Ljava/util/List;	tickables	f_129752_
+	f	Ljava/util/Map;	levels	f_129762_
+	f	Ljava/util/concurrent/Executor;	executor	f_129738_
+	f	Ljava/util/function/Consumer;	onMetricsRecordingFinished	f_177874_
+	f	Ljava/util/function/Consumer;	onMetricsRecordingStopped	f_177873_
+	f	Lnet/minecraft/core/LayeredRegistryAccess;	registries	f_244176_
+	f	Lnet/minecraft/network/protocol/status/ServerStatus$Favicon;	statusIcon	f_271173_
+	f	Lnet/minecraft/network/protocol/status/ServerStatus;	status	f_129757_
+	f	Lnet/minecraft/server/MinecraftServer$ReloadableResources;	resources	f_129740_
+	f	Lnet/minecraft/server/MinecraftServer$TimeProfiler;	debugCommandProfiler	f_177876_
+	f	Lnet/minecraft/server/ServerFunctionManager;	functionManager	f_129734_
+	f	Lnet/minecraft/server/ServerScoreboard;	scoreboard	f_129731_
+	f	Lnet/minecraft/server/Services;	services	f_236721_
+	f	Lnet/minecraft/server/bossevents/CustomBossEvents;	customBossEvents	f_129733_
+	f	Lnet/minecraft/server/level/progress/ChunkProgressListenerFactory;	progressListenerFactory	f_129756_
+	f	Lnet/minecraft/server/network/ServerConnectionListener;	connection	f_129755_
+	f	Lnet/minecraft/server/packs/repository/PackRepository;	packRepository	f_129730_
+	f	Lnet/minecraft/server/players/PlayerList;	playerList	f_129763_
+	f	Lnet/minecraft/util/FrameTimer;	frameTimer	f_129735_
+	f	Lnet/minecraft/util/RandomSource;	random	f_129758_
+	f	Lnet/minecraft/util/profiling/ProfilerFiller;	profiler	f_129754_
+	f	Lnet/minecraft/util/profiling/metrics/profiling/MetricsRecorder;	metricsRecorder	f_177872_
+	f	Lnet/minecraft/world/level/LevelSettings;	DEMO_SETTINGS	f_129743_
+	f	Lnet/minecraft/world/level/levelgen/structure/templatesystem/StructureTemplateManager;	structureTemplateManager	f_236720_
+	f	Lnet/minecraft/world/level/storage/CommandStorage;	commandStorage	f_129732_
+	f	Lnet/minecraft/world/level/storage/LevelStorageSource$LevelStorageAccess;	storageSource	f_129744_
+	f	Lnet/minecraft/world/level/storage/PlayerDataStorage;	playerDataStorage	f_129745_
+	f	Lnet/minecraft/world/level/storage/WorldData;	worldData	f_129749_
+	f	Lorg/slf4j/Logger;	LOGGER	f_129750_
+	f	Z	allowFlight	f_129708_
+	f	Z	debugCommandProfilerDelayStart	f_177877_
+	f	Z	enforceWhitelist	f_129736_
+	f	Z	isDemo	f_129714_
+	f	Z	isReady	f_129717_
+	f	Z	isSaving	f_195494_
+	f	Z	mayHaveDelayedTasks	f_129728_
+	f	Z	onlineMode	f_129705_
+	f	Z	preventProxyConnections	f_129706_
+	f	Z	pvp	f_129707_
+	f	Z	running	f_129764_
+	f	Z	stopped	f_129765_
+	f	Z	willStartRecordingMetrics	f_177875_
+	f	[J	tickTimes	f_129748_
+	m	()F	getAverageTickTime	m_129903_
+	m	()I	getAbsoluteMaxWorldSize	m_6329_
+	m	()I	getCompressionThreshold	m_6328_
+	m	()I	getFunctionCompilationLevel	m_7034_
+	m	()I	getMaxChainedNeighborUpdates	m_213994_
+	m	()I	getMaxPlayers	m_7418_
+	m	()I	getOperatorUserPermissionLevel	m_7022_
+	m	()I	getPlayerCount	m_7416_
+	m	()I	getPlayerIdleTimeout	m_129924_
+	m	()I	getPort	m_7010_
+	m	()I	getRateLimitPacketsPerSecond	m_7032_
+	m	()I	getSpawnProtectionRadius	m_6396_
+	m	()I	getTickCount	m_129921_
+	m	()J	getNextTickTime	m_129932_
+	m	()Lcom/mojang/authlib/GameProfile;	getSingleplayerProfile	m_236731_
+	m	()Lcom/mojang/authlib/GameProfileRepository;	getProfileRepository	m_129926_
+	m	()Lcom/mojang/authlib/minecraft/MinecraftSessionService;	getSessionService	m_129925_
+	m	()Lcom/mojang/datafixers/DataFixer;	getFixerUpper	m_129933_
+	m	()Ljava/io/File;	getServerDirectory	m_6237_
+	m	()Ljava/lang/Iterable;	getAllLevels	m_129785_
+	m	()Ljava/lang/String;	getLocalIp	m_130009_
+	m	()Ljava/lang/String;	getMotd	m_129916_
+	m	()Ljava/lang/String;	getServerModName	getServerModName
+	m	()Ljava/lang/String;	getServerVersion	m_7630_
+	m	()Ljava/lang/String;	lambda$fillSystemReport$14	m_177947_
+	m	()Ljava/lang/String;	lambda$fillSystemReport$15	m_200002_
+	m	()Ljava/lang/String;	lambda$fillSystemReport$17	m_244802_
+	m	()Ljava/lang/String;	lambda$fillSystemReport$18	m_244806_
+	m	()Ljava/lang/String;	lambda$fillSystemReport$19	m_202475_
+	m	()Ljava/lang/String;	lambda$fillSystemReport$20	m_212925_
+	m	()Ljava/lang/Thread;	getRunningThread	m_6304_
+	m	()Ljava/net/Proxy;	getProxy	m_177930_
+	m	()Ljava/security/KeyPair;	getKeyPair	m_129790_
+	m	()Ljava/util/Optional;	getServerResourcePack	m_214042_
+	m	()Ljava/util/Optional;	getWorldScreenshotFile	m_182649_
+	m	()Ljava/util/Optional;	lambda$loadStatusIcon$11	m_271595_
+	m	()Ljava/util/Optional;	loadStatusIcon	m_272273_
+	m	()Ljava/util/Set;	levelKeys	m_129784_
+	m	()Lnet/minecraft/commands/CommandSourceStack;	createCommandSourceStack	m_129893_
+	m	()Lnet/minecraft/commands/Commands;	getCommands	m_129892_
+	m	()Lnet/minecraft/core/LayeredRegistryAccess;	registries	m_247573_
+	m	()Lnet/minecraft/core/RegistryAccess$Frozen;	registryAccess	m_206579_
+	m	()Lnet/minecraft/network/chat/ChatDecorator;	getChatDecorator	m_236742_
+	m	()Lnet/minecraft/network/protocol/status/ServerStatus$Players;	buildPlayerStatus	m_271961_
+	m	()Lnet/minecraft/network/protocol/status/ServerStatus;	buildServerStatus	m_271988_
+	m	()Lnet/minecraft/network/protocol/status/ServerStatus;	getStatus	m_129928_
+	m	()Lnet/minecraft/server/ServerAdvancementManager;	getAdvancements	m_129889_
+	m	()Lnet/minecraft/server/ServerFunctionManager;	getFunctions	m_129890_
+	m	()Lnet/minecraft/server/ServerScoreboard;	getScoreboard	m_129896_
+	m	()Lnet/minecraft/server/bossevents/CustomBossEvents;	getCustomBossEvents	m_129901_
+	m	()Lnet/minecraft/server/level/ServerLevel;	overworld	m_129783_
+	m	()Lnet/minecraft/server/network/ServerConnectionListener;	getConnection	m_129919_
+	m	()Lnet/minecraft/server/packs/repository/PackRepository;	getPackRepository	m_129891_
+	m	()Lnet/minecraft/server/packs/resources/ResourceManager;	getResourceManager	m_177941_
+	m	()Lnet/minecraft/server/players/GameProfileCache;	getProfileCache	m_129927_
+	m	()Lnet/minecraft/server/players/PlayerList;	getPlayerList	m_6846_
+	m	()Lnet/minecraft/util/FrameTimer;	getFrameTimer	m_129904_
+	m	()Lnet/minecraft/util/ModCheck;	getModdedStatus	m_183471_
+	m	()Lnet/minecraft/util/SignatureValidator;	getProfileKeySignatureValidator	m_284385_
+	m	()Lnet/minecraft/util/profiling/ProfileResults;	stopTimeProfiler	m_177944_
+	m	()Lnet/minecraft/util/profiling/ProfilerFiller;	getProfiler	m_129905_
+	m	()Lnet/minecraft/world/item/crafting/RecipeManager;	getRecipeManager	m_129894_
+	m	()Lnet/minecraft/world/level/GameRules;	getGameRules	m_129900_
+	m	()Lnet/minecraft/world/level/GameType;	getDefaultGameType	m_130008_
+	m	()Lnet/minecraft/world/level/GameType;	getForcedGameType	m_142359_
+	m	()Lnet/minecraft/world/level/levelgen/structure/templatesystem/StructureTemplateManager;	getStructureManager	m_236738_
+	m	()Lnet/minecraft/world/level/storage/CommandStorage;	getCommandStorage	m_129897_
+	m	()Lnet/minecraft/world/level/storage/WorldData;	getWorldData	m_129910_
+	m	()Lnet/minecraft/world/level/storage/loot/LootDataManager;	getLootData	m_278653_
+	m	()V	<clinit>	<clinit>
+	m	()V	cancelRecordingMetrics	m_236737_
+	m	()V	close	close
+	m	()V	endMetricsRecordingTick	m_177946_
+	m	()V	finishRecordingMetrics	m_177929_
+	m	()V	forceDifficulty	m_7044_
+	m	()V	forceTimeSynchronization	m_276350_
+	m	()V	initializeKeyPair	m_129793_
+	m	()V	invalidateStatus	m_129929_
+	m	()V	loadLevel	m_130006_
+	m	()V	onServerExit	m_6988_
+	m	()V	runServer	m_130011_
+	m	()V	startMetricsRecordingTick	m_177945_
+	m	()V	startTimeProfiler	m_177943_
+	m	()V	stopRecordingMetrics	m_177928_
+	m	()V	stopServer	m_7041_
+	m	()V	updateMobSpawningFlags	m_129962_
+	m	()V	waitUntilNextTick	m_130012_
+	m	()Z	acceptsFailure	m_7028_
+	m	()Z	acceptsSuccess	m_6999_
+	m	()Z	areNpcsEnabled	m_6997_
+	m	()Z	enforceSecureProfile	m_214005_
+	m	()Z	forceSynchronousWrites	m_6365_
+	m	()Z	getPreventProxyConnections	m_129798_
+	m	()Z	hasGui	m_6370_
+	m	()Z	haveTime	m_129960_
+	m	()Z	hidesOnlinePlayers	m_183306_
+	m	()Z	initServer	m_7038_
+	m	()Z	isCommandBlockEnabled	m_6993_
+	m	()Z	isCurrentlySaving	m_195518_
+	m	()Z	isDedicatedServer	m_6982_
+	m	()Z	isDemo	m_129794_
+	m	()Z	isEnforceWhitelist	m_129902_
+	m	()Z	isEpollEnabled	m_6994_
+	m	()Z	isFlightAllowed	m_129915_
+	m	()Z	isHardcore	m_7035_
+	m	()Z	isNetherEnabled	m_7079_
+	m	()Z	isPublished	m_6992_
+	m	()Z	isPvpAllowed	m_129799_
+	m	()Z	isReady	m_129920_
+	m	()Z	isRecordingMetrics	m_177927_
+	m	()Z	isResourcePackRequired	m_142205_
+	m	()Z	isRunning	m_130010_
+	m	()Z	isShutdown	m_129782_
+	m	()Z	isSingleplayer	m_129792_
+	m	()Z	isSpawningAnimals	m_6998_
+	m	()Z	isSpawningMonsters	m_7004_
+	m	()Z	isStopped	m_129918_
+	m	()Z	isTimeProfilerRunning	m_177942_
+	m	()Z	lambda$stopServer$7	m_202471_
+	m	()Z	lambda$waitUntilNextTick$8	m_238924_
+	m	()Z	pollTask	m_7245_
+	m	()Z	pollTaskInternal	m_129961_
+	m	()Z	repliesToStatus	m_6373_
+	m	()Z	scheduleExecutables	m_5660_
+	m	()Z	shouldInformAdmins	m_6102_
+	m	()Z	shouldRconBroadcast	m_6983_
+	m	()Z	usesAuthentication	m_129797_
+	m	()[Ljava/lang/String;	getPlayerNames	m_7641_
+	m	(I)I	getScaledTrackingDistance	m_7186_
+	m	(I)V	setPlayerIdleTimeout	m_7196_
+	m	(I)V	setPort	m_129801_
+	m	(Lcom/mojang/authlib/GameProfile;)I	getProfilePermissions	m_129944_
+	m	(Lcom/mojang/authlib/GameProfile;)V	setSingleplayerProfile	m_236740_
+	m	(Lcom/mojang/authlib/GameProfile;)Z	isSingleplayerOwner	m_7779_
+	m	(Ljava/lang/Runnable;)Ljava/lang/Runnable;	wrapRunnable	m_6681_
+	m	(Ljava/lang/Runnable;)Lnet/minecraft/server/TickTask;	wrapRunnable	m_6681_
+	m	(Ljava/lang/Runnable;)V	addTickable	m_129946_
+	m	(Ljava/lang/Runnable;)V	doRunTask	m_6367_
+	m	(Ljava/lang/Runnable;)V	executeIfPossible	m_201446_
+	m	(Ljava/lang/Runnable;)Z	shouldRun	m_6362_
+	m	(Ljava/lang/String;)Ljava/io/File;	getFile	m_129971_
+	m	(Ljava/lang/String;)V	setId	m_129948_
+	m	(Ljava/lang/String;)V	setLocalIp	m_129913_
+	m	(Ljava/lang/String;)V	setMotd	m_129989_
+	m	(Ljava/lang/Thread;Ljava/lang/Throwable;)V	lambda$spin$3	m_177908_
+	m	(Ljava/lang/Thread;Lnet/minecraft/world/level/storage/LevelStorageSource$LevelStorageAccess;Lnet/minecraft/server/packs/repository/PackRepository;Lnet/minecraft/server/WorldStem;Ljava/net/Proxy;Lcom/mojang/datafixers/DataFixer;Lnet/minecraft/server/Services;Lnet/minecraft/server/level/progress/ChunkProgressListenerFactory;)V	<init>	<init>
+	m	(Ljava/lang/Throwable;)Lnet/minecraft/CrashReport;	constructOrExtractCrashReport	m_206568_
+	m	(Ljava/nio/file/Path;)Ljava/util/Optional;	lambda$loadStatusIcon$12	m_271593_
+	m	(Ljava/nio/file/Path;)V	dumpClasspath	m_129991_
+	m	(Ljava/nio/file/Path;)V	dumpGameRules	m_129983_
+	m	(Ljava/nio/file/Path;)V	dumpMiscStats	m_129950_
+	m	(Ljava/nio/file/Path;)V	dumpNativeModules	m_195521_
+	m	(Ljava/nio/file/Path;)V	dumpServerProperties	m_142116_
+	m	(Ljava/nio/file/Path;)V	dumpThreads	m_129995_
+	m	(Ljava/nio/file/Path;)V	lambda$new$1	m_177953_
+	m	(Ljava/nio/file/Path;)V	lambda$startMetricsRecordingTick$28	m_212926_
+	m	(Ljava/nio/file/Path;)V	lambda$startMetricsRecordingTick$29	m_202479_
+	m	(Ljava/nio/file/Path;)V	saveDebugReport	m_129859_
+	m	(Ljava/nio/file/Path;)Z	lambda$loadStatusIcon$10	m_271592_
+	m	(Ljava/nio/file/Path;)Z	lambda$loadStatusIcon$9	m_271594_
+	m	(Ljava/util/Collection;)Lcom/google/common/collect/ImmutableList;	lambda$reloadResources$21	m_212905_
+	m	(Ljava/util/Collection;)Ljava/util/concurrent/CompletableFuture;	reloadResources	m_129861_
+	m	(Ljava/util/Collection;Ljava/lang/String;)Z	lambda$getSelectedPacks$26	m_212914_
+	m	(Ljava/util/Collection;Lnet/minecraft/server/MinecraftServer$ReloadableResources;)V	lambda$reloadResources$25	m_244804_
+	m	(Ljava/util/concurrent/atomic/AtomicReference;)V	lambda$spin$2	m_206580_
+	m	(Ljava/util/function/BooleanSupplier;)V	tickChildren	m_5703_
+	m	(Ljava/util/function/BooleanSupplier;)V	tickServer	m_5705_
+	m	(Ljava/util/function/Consumer;Ljava/util/function/Consumer;)V	startRecordingMetrics	m_177923_
+	m	(Ljava/util/function/Consumer;Lnet/minecraft/util/profiling/ProfileResults;)V	lambda$startRecordingMetrics$30	m_212920_
+	m	(Ljava/util/function/Function;)Lnet/minecraft/server/MinecraftServer;	spin	m_129872_
+	m	(Lnet/minecraft/CrashReport;)V	onServerCrash	m_7268_
+	m	(Lnet/minecraft/SystemReport;)Lnet/minecraft/SystemReport;	fillServerSystemReport	m_142424_
+	m	(Lnet/minecraft/SystemReport;)Lnet/minecraft/SystemReport;	fillSystemReport	m_177935_
+	m	(Lnet/minecraft/commands/CommandSourceStack;)V	kickUnlistedPlayers	m_129849_
+	m	(Lnet/minecraft/core/Registry;)Ljava/util/Optional;	lambda$setInitialSpawn$4	m_257134_
+	m	(Lnet/minecraft/core/RegistryAccess$Frozen;Lcom/google/common/collect/ImmutableList;)Ljava/util/concurrent/CompletionStage;	lambda$reloadResources$24	m_244805_
+	m	(Lnet/minecraft/network/chat/Component;)V	sendSystemMessage	m_213846_
+	m	(Lnet/minecraft/network/chat/Component;Lnet/minecraft/network/chat/ChatType$Bound;Ljava/lang/String;)V	logChatMessage	m_241158_
+	m	(Lnet/minecraft/resources/ResourceKey;)Lnet/minecraft/server/level/ServerLevel;	getLevel	m_129880_
+	m	(Lnet/minecraft/server/TickTask;)V	doRunTask	m_6367_
+	m	(Lnet/minecraft/server/TickTask;)Z	shouldRun	m_6362_
+	m	(Lnet/minecraft/server/level/ServerLevel;)I	getSpawnRadius	m_129803_
+	m	(Lnet/minecraft/server/level/ServerLevel;)Ljava/lang/String;	lambda$tickChildren$13	m_287809_
+	m	(Lnet/minecraft/server/level/ServerLevel;)V	synchronizeTime	m_276346_
+	m	(Lnet/minecraft/server/level/ServerLevel;)Z	lambda$stopServer$6	m_202478_
+	m	(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/entity/player/Player;)Z	isUnderSpawnProtection	m_7762_
+	m	(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/server/level/ServerChunkCache;Lnet/minecraft/world/level/storage/ServerLevelData;Lnet/minecraft/core/Holder$Reference;)V	lambda$setInitialSpawn$5	m_263900_
+	m	(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/level/storage/ServerLevelData;ZZ)V	setInitialSpawn	m_177896_
+	m	(Lnet/minecraft/server/level/ServerPlayer;)Lnet/minecraft/server/level/ServerPlayerGameMode;	createGameModeForPlayer	m_177933_
+	m	(Lnet/minecraft/server/level/ServerPlayer;)Lnet/minecraft/server/network/TextFilter;	createTextFilterForPlayer	m_7950_
+	m	(Lnet/minecraft/server/level/ServerPlayer;)V	sendDifficultyUpdate	m_129938_
+	m	(Lnet/minecraft/server/level/progress/ChunkProgressListener;)V	createLevels	m_129815_
+	m	(Lnet/minecraft/server/level/progress/ChunkProgressListener;)V	prepareLevels	m_129940_
+	m	(Lnet/minecraft/server/packs/repository/Pack;)Ljava/lang/String;	lambda$fillSystemReport$16	m_244801_
+	m	(Lnet/minecraft/server/packs/repository/PackRepository;)Lnet/minecraft/world/level/DataPackConfig;	getSelectedPacks	m_129817_
+	m	(Lnet/minecraft/server/packs/repository/PackRepository;Lnet/minecraft/world/level/DataPackConfig;ZLnet/minecraft/world/flag/FeatureFlagSet;)Lnet/minecraft/world/level/WorldDataConfiguration;	configurePackRepository	m_246048_
+	m	(Lnet/minecraft/server/packs/resources/CloseableResourceManager;Lnet/minecraft/server/ReloadableServerResources;)Lnet/minecraft/server/MinecraftServer$ReloadableResources;	lambda$reloadResources$23	m_212902_
+	m	(Lnet/minecraft/server/packs/resources/CloseableResourceManager;Lnet/minecraft/server/ReloadableServerResources;Ljava/lang/Throwable;)V	lambda$reloadResources$22	m_212917_
+	m	(Lnet/minecraft/server/players/PlayerList;)V	setPlayerList	m_129823_
+	m	(Lnet/minecraft/util/NativeModuleLister$NativeModuleInfo;)Ljava/lang/String;	lambda$dumpNativeModules$27	m_212909_
+	m	(Lnet/minecraft/util/profiling/ProfileResults;)V	lambda$new$0	m_212923_
+	m	(Lnet/minecraft/world/Difficulty;Z)V	setDifficulty	m_129827_
+	m	(Lnet/minecraft/world/level/GameType;)V	setDefaultGameType	m_7835_
+	m	(Lnet/minecraft/world/level/GameType;ZI)Z	publishServer	m_7386_
+	m	(Lnet/minecraft/world/level/storage/DimensionDataStorage;)V	readScoreboard	m_129841_
+	m	(Lnet/minecraft/world/level/storage/LevelResource;)Ljava/nio/file/Path;	getWorldPath	m_129843_
+	m	(Lnet/minecraft/world/level/storage/WorldData;)V	setupDebugLevel	m_129847_
+	m	(Z)V	halt	m_7570_
+	m	(Z)V	setDemo	m_129975_
+	m	(Z)V	setDifficultyLocked	m_129958_
+	m	(Z)V	setEnforceWhitelist	m_130004_
+	m	(Z)V	setFlightAllowed	m_129999_
+	m	(Z)V	setPreventProxyConnections	m_129993_
+	m	(Z)V	setPvpAllowed	m_129997_
+	m	(Z)V	setUsesAuthentication	m_129985_
+	m	(ZZZ)Z	saveAllChunks	m_129885_
+	m	(ZZZ)Z	saveEverything	m_195514_
 c	net/minecraft/server/MinecraftServer$1	net/minecraft/server/MinecraftServer$C_4978_
 	f	Ljava/util/List;	val$entries	f_195523_
 	f	Lnet/minecraft/server/MinecraftServer;	this$0	f_195525_
@@ -55000,6 +55900,17 @@ c	net/minecraft/util/profiling/jfr/SummaryReporter	net/minecraft/src/C_182811_
 c	net/minecraft/util/profiling/jfr/callback/ProfiledDuration	net/minecraft/src/C_182812_
 	m	()V	finish	m_185413_
 c	net/minecraft/util/profiling/jfr/callback/package-info	net/minecraft/src/C_182813_
+c	net/minecraft/util/profiling/jfr/event/ChunkGenerationEvent	net/minecraft/util/profiling/jfr/event/ChunkGenerationEvent
+	f	I	chunkPosX	chunkPosX
+	f	I	chunkPosZ	chunkPosZ
+	f	I	worldPosX	worldPosX
+	f	I	worldPosZ	worldPosZ
+	f	Ljava/lang/String;	EVENT_NAME	EVENT_NAME
+	f	Ljava/lang/String;	level	level
+	f	Ljava/lang/String;	targetStatus	targetStatus
+	f	Ljdk/jfr/EventType;	TYPE	TYPE
+	m	()V	<clinit>	<clinit>
+	m	(Lnet/minecraft/world/level/ChunkPos;Lnet/minecraft/resources/ResourceKey;Ljava/lang/String;)V	<init>	<init>
 c	net/minecraft/util/profiling/jfr/event/ChunkGenerationEvent$Fields	net/minecraft/util/profiling/jfr/event/ChunkGenerationEvent$C_183108_
 	f	Ljava/lang/String;	CHUNK_POS_X	f_195548_
 	f	Ljava/lang/String;	CHUNK_POS_Z	f_195549_
@@ -55008,6 +55919,16 @@ c	net/minecraft/util/profiling/jfr/event/ChunkGenerationEvent$Fields	net/minecra
 	f	Ljava/lang/String;	WORLD_POS_X	f_195546_
 	f	Ljava/lang/String;	WORLD_POS_Z	f_195547_
 	m	()V	<init>	<init>
+c	net/minecraft/util/profiling/jfr/event/NetworkSummaryEvent	net/minecraft/util/profiling/jfr/event/NetworkSummaryEvent
+	f	I	receivedPackets	receivedPackets
+	f	I	sentPackets	sentPackets
+	f	J	receivedBytes	receivedBytes
+	f	J	sentBytes	sentBytes
+	f	Ljava/lang/String;	EVENT_NAME	EVENT_NAME
+	f	Ljava/lang/String;	remoteAddress	remoteAddress
+	f	Ljdk/jfr/EventType;	TYPE	TYPE
+	m	()V	<clinit>	<clinit>
+	m	(Ljava/lang/String;)V	<init>	<init>
 c	net/minecraft/util/profiling/jfr/event/NetworkSummaryEvent$Fields	net/minecraft/util/profiling/jfr/event/NetworkSummaryEvent$C_183110_
 	f	Ljava/lang/String;	RECEIVED_BYTES	f_195565_
 	f	Ljava/lang/String;	RECEIVED_PACKETS	f_195567_
@@ -55037,8 +55958,29 @@ c	net/minecraft/util/profiling/jfr/event/PacketEvent$Fields	net/minecraft/src/C_
 	f	Ljava/lang/String;	PROTOCOL_ID	f_185424_
 	f	Ljava/lang/String;	REMOTE_ADDRESS	f_185423_
 	m	()V	<init>	<init>
+c	net/minecraft/util/profiling/jfr/event/PacketReceivedEvent	net/minecraft/util/profiling/jfr/event/PacketReceivedEvent
+	f	Ljava/lang/String;	NAME	NAME
+	f	Ljdk/jfr/EventType;	TYPE	TYPE
+	m	()V	<clinit>	<clinit>
+	m	(IILjava/net/SocketAddress;I)V	<init>	<init>
+c	net/minecraft/util/profiling/jfr/event/PacketSentEvent	net/minecraft/util/profiling/jfr/event/PacketSentEvent
+	f	Ljava/lang/String;	NAME	NAME
+	f	Ljdk/jfr/EventType;	TYPE	TYPE
+	m	()V	<clinit>	<clinit>
+	m	(IILjava/net/SocketAddress;I)V	<init>	<init>
+c	net/minecraft/util/profiling/jfr/event/ServerTickTimeEvent	net/minecraft/util/profiling/jfr/event/ServerTickTimeEvent
+	f	J	averageTickDurationNanos	averageTickDurationNanos
+	f	Ljava/lang/String;	EVENT_NAME	EVENT_NAME
+	f	Ljdk/jfr/EventType;	TYPE	TYPE
+	m	()V	<clinit>	<clinit>
+	m	(F)V	<init>	<init>
 c	net/minecraft/util/profiling/jfr/event/ServerTickTimeEvent$Fields	net/minecraft/util/profiling/jfr/event/ServerTickTimeEvent$C_183115_
 	f	Ljava/lang/String;	AVERAGE_TICK_DURATION	f_195603_
+	m	()V	<init>	<init>
+c	net/minecraft/util/profiling/jfr/event/WorldLoadFinishedEvent	net/minecraft/util/profiling/jfr/event/WorldLoadFinishedEvent
+	f	Ljava/lang/String;	EVENT_NAME	EVENT_NAME
+	f	Ljdk/jfr/EventType;	TYPE	TYPE
+	m	()V	<clinit>	<clinit>
 	m	()V	<init>	<init>
 c	net/minecraft/util/profiling/jfr/event/package-info	net/minecraft/src/C_182816_
 c	net/minecraft/util/profiling/jfr/package-info	net/minecraft/src/C_182817_

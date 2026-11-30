@@ -46,11 +46,6 @@ public final class HostMemberAccess {
             Objects.requireNonNull(declaredBy, "declaredBy");
             Objects.requireNonNull(explanation, "explanation");
         }
-
-        /** 能不能碰：{@code ACCESSIBLE}/{@code WIDENED} 都算能，{@code NOT_ACCESSIBLE} 不算。 */
-        public boolean injectable() {
-            return verdict != AccessVerdict.NOT_ACCESSIBLE;
-        }
     }
 
     private HostMemberAccess() {}

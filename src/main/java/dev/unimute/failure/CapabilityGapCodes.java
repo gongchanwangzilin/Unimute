@@ -259,6 +259,15 @@ public final class CapabilityGapCodes {
         EVENT_LISTENER_UNRESOLVED,
         /** 客户端钩子解析不到：渲染/输入钩子没有落点。 */
         CLIENT_HOOK_UNRESOLVED,
+        /**
+         * 入口点方法引用（{@code Class::method}）在类里找不到对应方法：类在、写法我们不认识。
+         *
+         * <p><b>为什么是缺口而不是拒绝</b>：拒绝族的 {@code ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED}
+         * 讲的是「v1 只支持无参入口点这一种形态」——那是我们没实现。若最终把「类在、方法写法不认识」
+         * 也按模组缺陷拒，等于把我们的没实现算到模组头上；玩家会看到「这件模组坏了」而其实是我们不会读。
+         * 归我方债：记进缺口台账、默认继续加载、启动摘要里说清哪一件、哪个符号、我们查了什么。
+         */
+        ENTRYPOINT_METHOD_REFERENCE_UNRESOLVED,
         /** Mixin 类在制品里没有字节码：类声明在配置里，但 jar 内不存在该 .class。 */
         MIXIN_CLASS_BYTES_ABSENT,
         /** 注册值的类型我们还不支持（非 item/block/entity 等已知族）。 */
@@ -458,6 +467,7 @@ public final class CapabilityGapCodes {
             Code.NESTED_LIBRARY_SKIPPED.code(),
             Code.EVENT_LISTENER_UNRESOLVED.code(),
             Code.CLIENT_HOOK_UNRESOLVED.code(),
+            Code.ENTRYPOINT_METHOD_REFERENCE_UNRESOLVED.code(),
             Code.MIXIN_CLASS_BYTES_ABSENT.code(),
             Code.REGISTRY_VALUE_CLASS_UNSUPPORTED.code(),
             Code.REGISTRY_SLOT_UNSUPPORTED.code(),

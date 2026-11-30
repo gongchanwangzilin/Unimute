@@ -442,7 +442,7 @@ public final class HostRunner implements AutoCloseable {
                         + " artifact=" + artifactName + "：类集合里没有容器 " + containers + "，本次不建加载器");
                 continue;
             }
-            ModClassLoader loader = ModClassLoader.open(mod.mod().id(), jar, parent, own.get());
+            ModClassLoader loader = ModClassLoader.open(mod.mod().id(), mod.sourceLoader(), jar, parent, own.get());
             // 宿主 API 面必须在模组类装载之前可见：垫片装进这个模组自己的加载器，
             // 于是「执行模组」这件事从任何入口进来都先有同一套 API，而不是只有 CLI 那条路径装得上。
             FabricCompat.install();

@@ -66,9 +66,11 @@ public final class MojmapSrgTableMain {
             }
             String mojmapName = toMojmap.classNameOrSame(obf);
             String srgName = toSrg.classNameOrSame(obf);
+            // 同名也要写一行：上游从未混淆的那批类（`X -> X:`，1.20.1 上是 10 个：两端 `Main`、
+            // `MinecraftServer` 及其匿名内部类）在两个命名空间里同名。跳过它等于让消费方「查不到这一行」，
+            // 而查不到只能被当成「不需要映射」——顺带把它整批成员行也丢掉（成员名两侧并不相同）。
             if (mojmapName.equals(srgName)) {
                 classesAlreadySame++;
-                continue;
             }
             classes.put(mojmapName, srgName);
         }
@@ -131,12 +133,12 @@ public final class MojmapSrgTableMain {
                 "generator=" + MojmapSrgTableMain.class.getName(),
                 "generator.class.sha256=" + generatorSha(),
                 "table.classes=" + classes.size(),
+                "table.classes.identity=" + classesAlreadySame,
                 "table.fields=" + fieldLines,
                 "table.methods=" + methodLines,
                 "members.joined=" + joinedMembers,
                 "members.without.srg.name=" + membersWithoutSrg,
                 "classes.without.mojmap.name=" + classesWithoutMojmap,
-                "classes.already.same=" + classesAlreadySame,
                 "");
         Path properties = out.resolve(table.getFileName().toString().replace(".tiny", ".properties"));
         Files.write(properties, provenance.getBytes(StandardCharsets.UTF_8));

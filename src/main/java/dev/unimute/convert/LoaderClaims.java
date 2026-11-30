@@ -314,15 +314,15 @@ public final class LoaderClaims {
             return new Unsubstantiated(
                     claims, "有描述符，但没有任何一份被 jar 里的代码实质化：" + describeAll(claims), List.of());
         }
-        List<String> notes = new ArrayList<>();
+        Notes notes = new Notes();
         Set<String> ids = new TreeSet<>();
         substantive.forEach(claim -> ids.add(claim.declaredId()));
         if (ids.size() > 1) {
             if (instance.present()) {
-                notes.add(CODE_LAUNCHER_CONTRADICTS + " " + instance.basis()
+                notes.contradiction(CODE_LAUNCHER_CONTRADICTS + " " + instance.basis()
                         + " reason=two-mod-ids ids=" + ids + "：实例回答的是加载器，不裁决两个模组的声明");
             }
-            return new Ambiguous(claims, ambiguousDetail(substantive), notes);
+            return new Ambiguous(claims, ambiguousDetail(substantive), notes.contradictions);
         }
         List<Claim> candidates = narrowed(substantive, instance, notes);
         Optional<Tag> tag = formatTag(jar);
@@ -472,7 +472,7 @@ public final class LoaderClaims {
      * （NeoForge 实例优先 {@code neoforge.mods.toml}）。筛完一条不剩 = 制品与实例矛盾，记一行并放弃这一级，
      * <b>绝不给制品补一个它没写的声明</b>。
      */
-    private static List<Claim> narrowed(List<Claim> substantive, InstanceEvidence instance, List<String> notes) {
+    private static List<Claim> narrowed(List<Claim> substantive, InstanceEvidence instance, Notes notes) {
         if (!instance.present()) {
             return substantive;
         }
@@ -483,7 +483,7 @@ public final class LoaderClaims {
         List<Claim> sameFamily =
                 substantive.stream().filter(claim -> claim.format().inFamily(family)).toList();
         if (sameFamily.isEmpty()) {
-            notes.add(CODE_LAUNCHER_CONTRADICTS + " " + instance.basis() + " jar-descriptors="
+            notes.contradiction(CODE_LAUNCHER_CONTRADICTS + " " + instance.basis() + " jar-descriptors="
                     + descriptors(substantive) + "：实例只能筛掉制品没做的声明，不许把它补成实例加载器");
             return substantive;
         }
@@ -533,16 +533,16 @@ public final class LoaderClaims {
             SourceJar jar,
             ClassificationCache cache,
             Prompt.LoaderAsker asker,
-            List<String> notes,
+            Notes notes,
             Optional<Tag> tag) {
         EvidenceLevel top = candidates.get(0).level();
         List<Claim> leaders = candidates.stream().filter(claim -> claim.level() == top).toList();
         if (leaders.size() == 1) {
             Claim claim = leaders.get(0);
-            notes.add(CODE_CLASSIFY_CHOICE + " format=" + claim.format().label() + " by=" + By.EVIDENCE.label()
+            notes.decision(CODE_CLASSIFY_CHOICE + " format=" + claim.format().label() + " by=" + By.EVIDENCE.label()
                     + " level=" + top + " evidence=" + claim.evidence());
             if (tag.isPresent() && tag.get().format() != claim.format()) {
-                notes.add(CODE_CLASSIFY_TAG_CONTRADICTS + " format=" + claim.format().label() + " level=" + top
+                notes.contradiction(CODE_CLASSIFY_TAG_CONTRADICTS + " format=" + claim.format().label() + " level=" + top
                         + " tag=" + tag.get().format().label() + " tag-text=\"" + tag.get().text()
                         + "\"：编号串说的是出版渠道，证据说的是制品的 API 面，这里按证据（更强的判据）走，"
                         + "两条依据都留在这里");
@@ -555,7 +555,7 @@ public final class LoaderClaims {
                 .findFirst());
         if (tagged.isPresent()) {
             Claim claim = tagged.get();
-            notes.add(CODE_CLASSIFY_TAG + " format=" + claim.format().label() + " by=" + By.VERSION_TAG.label()
+            notes.decision(CODE_CLASSIFY_TAG + " format=" + claim.format().label() + " by=" + By.VERSION_TAG.label()
                     + " level=" + top + " tag-text=\"" + tag.get().text() + "\"：证据级平票时由编号串判开");
             return new Decision(claim.format(), By.VERSION_TAG,
                     "version-tag \"" + tag.get().text() + "\" level=" + top + " tie-with=" + formats(leaders));
@@ -565,20 +565,42 @@ public final class LoaderClaims {
                         .filter(claim -> claim.format() == answer)
                         .findFirst())
                 .map(claim -> {
-                    notes.add(CODE_CLASSIFY_CHOICE + " format=" + claim.format().label() + " by="
+                    notes.decision(CODE_CLASSIFY_CHOICE + " format=" + claim.format().label() + " by="
                             + By.USER_CHOICE.label() + " level=" + top + "：玩家选的");
                     return new Decision(claim.format(), By.USER_CHOICE, "level=" + top + " user=" + claim.format().label());
                 })
                 .orElseGet(() -> {
                     Claim fallback = leaders.get(0);
-                    notes.add(CODE_CLASSIFY_TIE + " level=" + top + " candidates=" + formats(leaders)
+                    notes.decision(CODE_CLASSIFY_TIE + " level=" + top + " candidates=" + formats(leaders)
                             + " chosen=" + fallback.format().label() + " order=" + labels(TIE_ORDER)
                             + "：固定序是策略不是证据，玩家未确认");
-                    notes.add(CODE_CLASSIFY_UNKNOWN + " decided=" + fallback.format().label()
+                    notes.decision(CODE_CLASSIFY_UNKNOWN + " decided=" + fallback.format().label()
                             + " reason=no-launcher-no-cache-tie " + why);
                     return new Decision(
                             fallback.format(), By.TIE, "tie level=" + top + " order=" + labels(TIE_ORDER));
                 });
+    }
+
+    /**
+     * 一路上的留痕，按<b>去向</b>分两栏，不按码名分。
+     *
+     * <p>为什么必须分：只有一份实质化声明时，摘要里带「矛盾」那一栏——两份证据互相矛盾必须可见；
+     * 而「我们按证据级选了这个」在只有一个候选的制品上是噪声（{@code LoaderClaimsTest} 两条用例钉的就是这个）。
+     * 此前这里是「码名白名单」，于是新加的留痕码在这一路上静默消失：{@code LAUNCHER_CONTRADICTS_ARTIFACT}
+     * 就是这么丢的（两条用例在整合尖上红）。白名单与丢弃是同一种错——它要求每个新码都记得回来改这一处。
+     */
+    private static final class Notes {
+
+        private final List<String> decisions = new ArrayList<>();
+        private final List<String> contradictions = new ArrayList<>();
+
+        void decision(String line) {
+            decisions.add(line);
+        }
+
+        void contradiction(String line) {
+            contradictions.add(line);
+        }
     }
 
     private static Selection chosen(
@@ -586,27 +608,22 @@ public final class LoaderClaims {
             List<Claim> substantive,
             List<Claim> candidates,
             Decision decision,
-            List<String> notes) {
+            Notes notes) {
         Claim chosen = candidates.stream()
                 .filter(claim -> claim.format() == decision.format())
                 .findFirst()
                 .orElse(candidates.get(0));
         if (substantive.size() == 1) {
-            List<String> stubNotes = new ArrayList<>();
+            // 只有一份实质化声明时，摘要里带「矛盾」那一栏与桩那一行：两份证据互相矛盾必须可见，
+            // 而「我们按证据级选了这个」在只有一个候选时是噪声。
+            List<String> singleNotes = new ArrayList<>(notes.contradictions);
             for (Claim other : claims) {
                 if (!other.equals(chosen)) {
-                    stubNotes.add("METADATA_STUB_IGNORED stub=" + other.format().label() + " id=" + other.declaredId()
+                    singleNotes.add("METADATA_STUB_IGNORED stub=" + other.format().label() + " id=" + other.declaredId()
                             + " descriptor=" + other.descriptor() + " reason=" + other.evidence());
                 }
             }
-            // 单份实质化声明时只有桩那一行留痕，但「编号串与证据相反」必须照样可见——
-            // 那是这条规则唯一的可审计点，不能因为另一个方向没实质化就被吞掉。
-            for (String note : notes) {
-                if (note.startsWith(CODE_CLASSIFY_TAG_CONTRADICTS)) {
-                    stubNotes.add(note);
-                }
-            }
-            return new Chosen(chosen.format(), claims, false, stubNotes, decision.by(), decision.basis());
+            return new Chosen(chosen.format(), claims, false, singleNotes, decision.by(), decision.basis());
         }
         List<String> hybridNotes = new ArrayList<>();
         List<String> notLoaded = substantive.stream()
@@ -615,7 +632,8 @@ public final class LoaderClaims {
                 .toList();
         hybridNotes.add("HYBRID_FORMAT_CHOSEN format=" + chosen.format().label() + " id=" + chosen.declaredId()
                 + " notLoaded=" + notLoaded + " entrypoints=" + chosen.entrypoints());
-        hybridNotes.addAll(notes);
+        hybridNotes.addAll(notes.decisions);
+        hybridNotes.addAll(notes.contradictions);
         return new Chosen(chosen.format(), claims, true, hybridNotes, decision.by(), decision.basis());
     }
 

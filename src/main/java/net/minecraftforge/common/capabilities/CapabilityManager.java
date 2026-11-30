@@ -32,6 +32,36 @@ public enum CapabilityManager {
         return INSTANCE.find(token);
     }
 
+    /**
+     * 按**类型名**取能力，缺席时按上游语义可创建（{@code RegisterCapabilitiesEvent} 就走这条）。
+     *
+     * <p>名字的规范化只有这一处：上游传的是 JVM 内部名（{@code net/minecraftforge/items/IItemHandler}），
+     * 而 token 给出的是点分名。**两边必须在同一个函数里折成同一个键**，否则「登记了却取不到」会出现两次，
+     * 而两次都会被记成模组的错。
+     *
+     * @param typeName 类型名，内部名或点分名都可以
+     * @param create 缺席时是否登记一份新的（{@code true} 就是 {@code RegisterCapabilitiesEvent} 的语义）
+     */
+    @SuppressWarnings("unchecked")
+    public Capability<Object> get(String typeName, boolean create) {
+        String key = canonical(typeName);
+        Capability<?> found = byType.get(key);
+        if (found != null) {
+            return (Capability<Object>) found;
+        }
+        if (!create) {
+            throw new UnsupportedOperationException("能力类型 " + typeName + " 不在已登记的族里（现有 "
+                    + byType.keySet() + "），且调用方要求不自动登记");
+        }
+        String shortName = key.substring(key.lastIndexOf('.') + 1);
+        return (Capability<Object>) put(new Capability<>(shortName), key);
+    }
+
+    /** 内部名与点分名折成同一个键：这是「同一件事两种写法」的唯一入口。 */
+    private static String canonical(String typeName) {
+        return typeName.replace('/', '.');
+    }
+
     /** 登记一族能力：命名与类型名都要给，缺一个就无法被 token 找到。 */
     static <T> Capability<T> register(Capability<T> capability, String typeName) {
         return INSTANCE.put(capability, typeName);

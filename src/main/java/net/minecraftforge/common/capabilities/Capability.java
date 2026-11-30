@@ -49,9 +49,16 @@ public class Capability<T> {
         return registered;
     }
 
-    /** 登记之前挂监听（已经登记的能力不再接受监听：那一次通知已经过去了）。 */
+    /**
+     * 挂一个「登记那一刻」的监听者。
+     *
+     * <p>上游语义：能力**已经登记**时当场回调，而不是把监听者丢进一个永远不会再触发的表里。
+     * 这两种写法在日志上长得一样，区别只在模组自己的初始化代码跑没跑——所以这里照上游语义来。
+     */
     public synchronized Capability<T> addListener(Consumer<Capability<T>> listener) {
-        if (!registered) {
+        if (registered) {
+            listener.accept(this);
+        } else {
             listeners.add(listener);
         }
         return this;

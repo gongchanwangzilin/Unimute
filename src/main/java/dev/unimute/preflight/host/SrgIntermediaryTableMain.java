@@ -406,7 +406,7 @@ public final class SrgIntermediaryTableMain {
      * 把没翻的 obf 名字留在描述符栏里，产出的就是一张错的表，而错表与对的表形态一模一样。库类和 JDK 类在 obf
      * 命名空间里本身就带 {@code /}，原样保留。
      */
-    private static String translate(String descriptor, Map<String, String> classOfObf) {
+    static String translate(String descriptor, Map<String, String> classOfObf) {
         StringBuilder translated = new StringBuilder(descriptor.length() + 16);
         int index = 0;
         while (index < descriptor.length()) {

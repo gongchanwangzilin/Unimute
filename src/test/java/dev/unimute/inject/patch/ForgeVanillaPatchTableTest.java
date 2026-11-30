@@ -76,6 +76,22 @@ class ForgeVanillaPatchTableTest {
     }
 
     @Test
+    void interfaceDefaultEntriesNameTheirDeclaringInterface() {
+        for (ForgeVanillaPatchTable.Entry entry : ForgeVanillaPatchTable.entries()) {
+            if (entry.kind() != ForgeVanillaPatchTable.Kind.INTERFACE_DEFAULT) {
+                assertTrue(entry.declaredBy().equals(entry.targetClass()),
+                        entry.targetClass() + " 标成类上补丁，却把声明方写成 " + entry.declaredBy());
+                continue;
+            }
+            assertTrue(entry.declaredBy().startsWith("net/minecraftforge/"),
+                    entry.targetClass() + " 标成接口 default，声明方必须是 Forge 的那个接口，实际写的是 "
+                            + entry.declaredBy() + "——写成目标类本身就是把「接口 default」记成「类上补丁」");
+            assertFalse(entry.declaredBy().equals(entry.targetClass()),
+                    entry.targetClass() + " 标成接口 default，声明方却就是它自己");
+        }
+    }
+
+    @Test
     void everyEntryCarriesBothEvidenceLines() {
         for (ForgeVanillaPatchTable.Entry entry : ForgeVanillaPatchTable.entries()) {
             assertFalse(entry.upstreamEvidence().isBlank(), entry.targetClass() + " 缺上游补丁段证据");
@@ -102,17 +118,20 @@ class ForgeVanillaPatchTableTest {
         ClassPatchAppender.Member member = new ClassPatchAppender.Member("x", "()V");
         IllegalArgumentException blankUpstream = assertThrows(IllegalArgumentException.class,
                 () -> new ForgeVanillaPatchTable.Entry("net/minecraft/class_1", "x", "dev/unimute/patch/donor/X",
-                        List.of(member), " ", "证据"));
+                        List.of(member), ForgeVanillaPatchTable.Kind.INTERFACE_DEFAULT,
+                        "net/minecraftforge/common/extensions/IForgeItem", " ", "证据"));
         assertTrue(blankUpstream.getMessage().contains("upstreamEvidence"), blankUpstream.getMessage());
 
         IllegalArgumentException noMembers = assertThrows(IllegalArgumentException.class,
                 () -> new ForgeVanillaPatchTable.Entry("net/minecraft/class_1", "x", "dev/unimute/patch/donor/X",
-                        List.of(), "证据", "证据"));
+                        List.of(), ForgeVanillaPatchTable.Kind.INTERFACE_DEFAULT,
+                        "net/minecraftforge/common/extensions/IForgeItem", "证据", "证据"));
         assertTrue(noMembers.getMessage().contains("没有任何成员"), noMembers.getMessage());
 
         IllegalArgumentException duplicate = assertThrows(IllegalArgumentException.class,
                 () -> new ForgeVanillaPatchTable.Entry("net/minecraft/class_1", "x", "dev/unimute/patch/donor/X",
-                        List.of(member, member), "证据", "证据"));
+                        List.of(member, member), ForgeVanillaPatchTable.Kind.INTERFACE_DEFAULT,
+                        "net/minecraftforge/common/extensions/IForgeItem", "证据", "证据"));
         assertTrue(duplicate.getMessage().contains("ClassFormatError"), duplicate.getMessage());
     }
 

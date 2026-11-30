@@ -32,12 +32,30 @@ import java.util.Objects;
 public final class ForgeVanillaPatchTable {
 
     /**
+     * 这条成员在原版字节之外原本是什么形态——两种结局在宿主侧不一样，混成一种会落错。
+     *
+     * <p>真实 Forge 47.4.28 里这两种都有，而且**同一个「Forge 补了成员」的说法会把它们混成一件**：
+     * {@code Brain#copyFromBuilder} 是真的补在类上的方法（反汇编能读到体），
+     * {@code Item#getEntityLifespan} 却是 {@code IForgeItem} 的 default 方法、{@code Item} 里根本没有这一行。
+     * 两者的共同点是「模组按 Forge 的接口写调用了」，所以都要让调用链得上；差别在于
+     * 前者必须照抄那一份体，后者必须照抄接口 default 的那一份体，**都不能按「语义差不多」自己写**。
+     */
+    public enum Kind {
+        /** 真补在原版类上的方法：体来自补丁后的原版字节。 */
+        PATCHED_MEMBER,
+        /** 上游以接口 default 提供、原版类里没有这一行：体必须照接口 default 抄。 */
+        INTERFACE_DEFAULT
+    }
+
+    /**
      * 一行补丁：哪个原版类、要长上哪些成员、这些成员的实现在哪个来源类、以及两条证据。
      *
      * @param targetClass      目标原版类的内部名（{@code net/minecraft/class_1792} 这种形态）
      * @param officialName     同一份映射里的官方名，只给人读；判据一律认 {@code targetClass}
      * @param donorClass       来源类内部名：成员体从它搬过来，编译时用的是同一套宿主命名
      * @param members          要落的成员；同一行里名字+描述符不许重复
+     * @param kind             原版字节之外这条成员的形态（类上补丁 / 接口 default）
+     * @param declaredBy       它真正声明在哪（目标类本身，或那个接口的内部名）——donor 的体从这里抄
      * @param upstreamEvidence 上游补丁段：哪一版 Forge、哪个成员、哪个签名
      * @param vanillaEvidence  原版确实没有这个成员的核对形态（同一份 jar、同一份 sha）
      */
@@ -46,6 +64,8 @@ public final class ForgeVanillaPatchTable {
             String officialName,
             String donorClass,
             List<ClassPatchAppender.Member> members,
+            Kind kind,
+            String declaredBy,
             String upstreamEvidence,
             String vanillaEvidence) {
 
@@ -68,6 +88,8 @@ public final class ForgeVanillaPatchTable {
                 }
             }
             members = copy;
+            Objects.requireNonNull(kind, "patch.entry.kind");
+            declaredBy = requireText(declaredBy, "patch.entry.declaredBy");
             upstreamEvidence = requireText(upstreamEvidence, "patch.entry.upstreamEvidence");
             vanillaEvidence = requireText(vanillaEvidence, "patch.entry.vanillaEvidence");
         }
@@ -137,17 +159,21 @@ public final class ForgeVanillaPatchTable {
                         "net.minecraft.world.level.block.state.BlockBehaviour$BlockStateBase",
                         "dev/unimute/patch/donor/BlockStateBasePatchDonor",
                         List.of(expDrop),
-                        "Forge 47.4.28 在 BlockBehaviour$BlockStateBase 上补 "
-                                + "getExpDrop(LevelReader,RandomSource,BlockPos,int,int)，体为 "
-                                + "getBlock().getExpDrop(this.asState(), level, random, pos, fortuneLevel, silkTouchLevel)",
+                        Kind.INTERFACE_DEFAULT,
+                        "net/minecraftforge/common/extensions/IForgeBlock",
+                        "Forge 47.4.28 的 IForgeBlock 里 getExpDrop 是 default 方法，"
+                                + "BlockBehaviour$BlockStateBase 与 Block 的原版字节里都没有这一行；"
+                                + "模组按 Forge 接口编译，调用落在原版类上，所以必须补一份与 default 同体的具体方法",
                         vanillaJar + " 里 class_4970$class_4971 的方法表按名字+描述符搜 getExpDrop 命中 0 条"),
                 new Entry(
                         "net/minecraft/class_2248",
                         "net.minecraft.world.level.block.Block",
                         "dev/unimute/patch/donor/BlockPatchDonor",
                         List.of(blockExpDrop),
-                        "Forge 47.4.28 在 Block 上补 getExpDrop(BlockState,LevelReader,RandomSource,BlockPos,int,int)，"
-                                + "缺省体 return 0；BlockStateBase 那条转发到它",
+                        Kind.INTERFACE_DEFAULT,
+                        "net/minecraftforge/common/extensions/IForgeBlock",
+                        "同上：IForgeBlock#getExpDrop 的 default 形态，Block 原版字节里没有；"
+                                + "真字节里只有 DropExperienceBlock/RedStoneOreBlock 这些子类 override 它",
                         vanillaJar + " 里 class_2248 的方法表按名字+描述符搜 "
                                 + "getExpDrop(Lnet/minecraft/class_2680;…) 命中 0 条"),
                 new Entry(
@@ -155,16 +181,20 @@ public final class ForgeVanillaPatchTable {
                         "net.minecraft.world.item.Item",
                         "dev/unimute/patch/donor/ItemPatchDonor",
                         List.of(entityLifespan),
-                        "Forge 47.4.28 在 Item 上补 getEntityLifespan(ItemStack,Level)，缺省体 return 6000"
-                                + "（掉落物存活 tick）；ForgeEventFactory#onItemExpire 以它为基准",
+                        Kind.INTERFACE_DEFAULT,
+                        "net/minecraftforge/common/extensions/IForgeItem",
+                        "Forge 47.4.28 的 IForgeItem 里 getEntityLifespan(ItemStack,Level) 是 default 方法，"
+                                + "Item 原版字节里没有；ItemEntity 的常量池里能看到对它的调用",
                         vanillaJar + " 里 class_1792 的方法表按名字+描述符搜 getEntityLifespan 命中 0 条"),
                 new Entry(
                         "net/minecraft/class_29",
                         "net.minecraft.world.level.storage.PlayerDataStorage",
                         "dev/unimute/patch/donor/PlayerDataStoragePatchDonor",
                         List.of(playerDataFolder),
-                        "Forge 47.4.28 在 PlayerDataStorage 上补 getPlayerDataFolder()，体为 return this.playerDir"
-                                + "（原版那份私有字段是 field_144 Ljava/io/File;）",
+                        Kind.PATCHED_MEMBER,
+                        "net/minecraft/class_29",
+                        "Forge 47.4.28 的补丁把 getPlayerDataFolder() 直接加在 PlayerDataStorage 上（不是接口 default），"
+                                + "体为 return this.field_144（java.io.File 私有字段）",
                         vanillaJar + " 里 class_29 的方法表只有构造器与 method_262/method_261/method_263，"
                                 + "getPlayerDataFolder 命中 0 条"),
                 new Entry(
@@ -172,8 +202,11 @@ public final class ForgeVanillaPatchTable {
                         "net.minecraft.world.entity.ai.Brain",
                         "dev/unimute/patch/donor/BrainPatchDonor",
                         List.of(copyFromBuilder),
-                        "Forge 47.4.28 在 Brain 上补 copyFromBuilder(BrainBuilder)，是 makeBrain 的第三步："
-                                + "把 builder 累积的 memories/activityRequirements/coreActivities/schedule 灌进新建的 Brain",
+                        Kind.PATCHED_MEMBER,
+                        "net/minecraft/class_4095",
+                        "Forge 47.4.28 的补丁把 copyFromBuilder(BrainBuilder) 加在 Brain 上，体在字节里可反汇编："
+                                + "builder.addAvailableBehaviorsByPriorityTo(memories)、setSchedule(builder.getSchedule())、"
+                                + "灌 activeActivities/activityRequirements/coreActivities/defaultActivity",
                         vanillaJar + " 里 class_4095 的方法表按名字+描述符搜 copyFromBuilder 命中 0 条"));
     }
 

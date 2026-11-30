@@ -1672,5 +1672,15 @@
     "parentCommit" : "79a12e069ca749b2f933c630d41f1da0de9c84a8",
     "changed" : [ "src/test/java/dev/unimute/ir/MixinClassPriorityTest.java" ],
     "reason" : "新增 0 项、变更 1 项、移除 0 项。变更 src/test/java/dev/unimute/ir/MixinClassPriorityTest.java：priority 从 OptionalInt 改成 Integer 后断言载体跟着换（isEmpty 改 assertNull），语义没变。依据 CLS-016 与 CLS-028。"
+  }, {
+    "seq" : 167,
+    "version" : "1.2.194",
+    "manifestSha256" : "43eac89e2f6e81463bce0033d005b8fbfada93db9d4d12fabd0e251313324607",
+    "anchorSha256" : "aa198ece3021a10ee5cfa9f6cecd7fb8c86846b44b72f5639a2aa17057f1b75e",
+    "previousEntrySha256" : "12cdbc520978f4ee87e2ef733ab602bc08325cecd86a3e09e189e66bfc7e74f8",
+    "commit" : "95d9d728e6e26457ee18e81fbd942fdd978dfdc4",
+    "parentCommit" : "4ee27c81b047fef897cfff3a68bfdd5db275273e",
+    "changed" : [ "src/test/java/com/example/mixin/UnrecognizedSelectorShapeMixin.java", "src/test/java/dev/unimute/boot/BootVersionStringTest.java", "src/test/java/dev/unimute/boot/PlayerVisibleVersionTest.java", "src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java", "src/test/java/dev/unimute/convert/SelectorShapeJudgementTest.java", "src/test/java/dev/unimute/depend/DependencyGraphTest.java", "src/test/java/dev/unimute/depend/DependencyMappingTest.java", "src/test/java/dev/unimute/inject/arg/ArgAtTargetCarriedTest.java" ],
+    "reason" : "新增 2 项、变更 6 项、移除 0 项。新增 src/test/java/com/example/mixin/UnrecognizedSelectorShapeMixin.java 与 src/test/java/dev/unimute/inject/arg/ArgAtTargetCarriedTest.java；变更 src/test/java/dev/unimute/boot/BootVersionStringTest.java、src/test/java/dev/unimute/boot/PlayerVisibleVersionTest.java、src/test/java/dev/unimute/inject/MixinSliceFamilyTest.java、src/test/java/dev/unimute/inject/SelectorShapeJudgementTest.java、src/test/java/dev/unimute/depend/DependencyGraphTest.java 与 src/test/java/dev/unimute/depend/DependencyMappingTest.java（各层口径与能力变化后的断言）。依据 CLS-016 与 CLS-004。"
   } ]
 }

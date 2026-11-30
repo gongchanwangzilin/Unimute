@@ -103,6 +103,19 @@ entry_jar_stage_resources "$STAGE" "$REPO" || exit $?
 
 echo "入口 jar 依赖清单：$(tr '\n' ' ' < "$STAGE/unimute-boot-libs.properties")"
 
+# 构建戳：写进 jar 根目录，启动侧（dev.unimute.boot.BuildStamp）读它回答「这是哪一版」。
+# 没有它，两个相隔几十个提交的 jar 在屏幕上一模一样——用户说「东西根本没变」时谁也证实不了。
+# 三个字段必须齐全：启动侧缺一个就整条作废并报 unknown，只写一半的戳会让人以为另一半是可选的。
+BUILD_SHA=$(git -C "$REPO" rev-parse --short=8 HEAD 2>/dev/null || echo unknown)
+BUILD_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+BUILD_TREE=$(git -C "$REPO" symbolic-ref --short -q HEAD || echo detached)
+{
+    printf 'sha=%s\n' "$BUILD_SHA"
+    printf 'time=%s\n' "$BUILD_TIME"
+    printf 'tree=%s\n' "$BUILD_TREE"
+} > "$STAGE/unimute-build.properties"
+echo "入口 jar 构建戳：build=$BUILD_SHA time=$BUILD_TIME tree=$BUILD_TREE"
+
 mkdir -p "$(dirname "$OUT")"
 # 核对要读的两样都在转成 Windows 路径之前留住：unzip 与 properties 都按 Git Bash 路径用。
 PROPS="$STAGE/unimute-boot-libs.properties"

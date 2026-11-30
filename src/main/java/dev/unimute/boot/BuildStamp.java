@@ -1,0 +1,143 @@
+package dev.unimute.boot;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.Properties;
+
+/**
+ * 这一份可执行产物是<b>哪一次构建</b>打的：短 sha、构建时刻、所在分支。
+ *
+ * <p>存在的理由是一次真实的争执：用户看着屏幕说「东西根本没变」，而我们无法回答他看的是哪一版——
+ * 标题只有 {@code Unimute dev (1.20.1)}，两个相隔三十个提交的 jar 长得一模一样。**没有构建戳，
+ * 「你看到的是旧版」这句话就既无法证实也无法证伪**，于是双方各自相信自己那一半。
+ *
+ * <p>三条来源，按优先级：
+ * <ol>
+ *   <li>包内资源 {@value #RESOURCE}：{@code scripts/entry-jar.sh} 打包时写进去的，这是发行形态；</li>
+ *   <li>系统属性 {@value #STAMP_PROPERTY}：给「不经入口 jar 直接跑」的调试用；</li>
+ *   <li>都没有：报 {@value #UNKNOWN}，**不编一个看起来像 sha 的串**。</li>
+ * </ol>
+ *
+ * <p>构建戳只出现在启动日志与窗口标题里，不进任何转换输出——那一边要求确定性，同一份输入必须给出同一个结果。
+ */
+public final class BuildStamp {
+
+    /** 入口 jar 里那份构建清单的资源名（与 {@code scripts/entry-jar.sh} 写的是同一个）。 */
+    public static final String RESOURCE = "/unimute-build.properties";
+
+    /** 调试用的覆盖属性，形如 {@code sha=abc1234 time=… tree=…}；发行形态不依赖它。 */
+    public static final String STAMP_PROPERTY = "unimute.build.stamp";
+
+    /** 拿不到构建戳时的取值：明确的「不知道」，不是空串。 */
+    public static final String UNKNOWN = "unknown";
+
+    private static final String KEY_SHA = "sha";
+    private static final String KEY_TIME = "time";
+    private static final String KEY_TREE = "tree";
+
+    private static volatile BuildStamp cached;
+
+    private final String sha;
+    private final String time;
+    private final String tree;
+
+    private BuildStamp(String sha, String time, String tree) {
+        this.sha = sha;
+        this.time = time;
+        this.tree = tree;
+    }
+
+    /** 当前进程的构建戳（进程内只解析一次：它在启动路径上，不重复读盘）。 */
+    public static BuildStamp current() {
+        BuildStamp local = cached;
+        if (local == null) {
+            synchronized (BuildStamp.class) {
+                local = cached;
+                if (local == null) {
+                    local = resolve();
+                    cached = local;
+                }
+            }
+        }
+        return local;
+    }
+
+    /**
+     * 窗口标题上的后缀：{@code " · 55a81f89"}；拿不到构建戳时是 {@code " · unknown"}。
+     *
+     * <p>拿不到也照样显示 {@code unknown}，不留空：空后缀与「这一版没有构建戳」看起来一样，
+     * 而后者恰恰是我们要让人看见的那件事。
+     */
+    public static String titleSuffix() {
+        return " · " + current().sha;
+    }
+
+    /** 启动日志首行：{@code build=<sha> time=<ISO-8601> tree=<branch>}，与标题同源。 */
+    public static String line() {
+        BuildStamp stamp = current();
+        return "UNIMUTE_BUILD build=" + stamp.sha + " time=" + stamp.time + " tree=" + stamp.tree;
+    }
+
+    /** 短 sha；未打包时为 {@link #UNKNOWN}。 */
+    public String sha() {
+        return sha;
+    }
+
+    public String time() {
+        return time;
+    }
+
+    public String tree() {
+        return tree;
+    }
+
+    private static BuildStamp resolve() {
+        Properties properties = packaged();
+        if (properties != null) {
+            return of(properties.getProperty(KEY_SHA), properties.getProperty(KEY_TIME),
+                    properties.getProperty(KEY_TREE));
+        }
+        String overridden = System.getProperty(STAMP_PROPERTY, "");
+        if (!overridden.isBlank()) {
+            Properties parsed = new Properties();
+            for (String pair : overridden.trim().split("\\s+")) {
+                int equals = pair.indexOf('=');
+                if (equals > 0) {
+                    parsed.setProperty(pair.substring(0, equals), pair.substring(equals + 1));
+                }
+            }
+            return of(parsed.getProperty(KEY_SHA), parsed.getProperty(KEY_TIME), parsed.getProperty(KEY_TREE));
+        }
+        return new BuildStamp(UNKNOWN, UNKNOWN, UNKNOWN);
+    }
+
+    /** 三个字段缺一个就是「不知道」：只写一半的戳比没有更糟——它会让人以为另一半个字段是可选的。 */
+    private static BuildStamp of(String sha, String time, String tree) {
+        boolean complete = sha != null && !sha.isBlank()
+                && time != null && !time.isBlank()
+                && tree != null && !tree.isBlank();
+        return complete ? new BuildStamp(sha.trim(), time.trim(), tree.trim())
+                : new BuildStamp(UNKNOWN, UNKNOWN, UNKNOWN);
+    }
+
+    private static Properties packaged() {
+        try (InputStream stream = BuildStamp.class.getResourceAsStream(RESOURCE)) {
+            if (stream == null) {
+                return null;
+            }
+            Properties properties = new Properties();
+            properties.load(stream);
+            return properties;
+        } catch (IOException unreadable) {
+            // 读不出来是一种缺陷，但**不许拿启动来报**：这一行是「我在哪一版上」的注解，
+            // 它坏了不该让游戏起不来。抛到调用方那里没有能处理的人，所以在这里落成缺陷行。
+            reportDefect(unreadable);
+            return null;
+        }
+    }
+
+    /** 构建戳读不出来：打一行带码的缺陷，然后按「没有戳」继续。 */
+    private static void reportDefect(IOException unreadable) {
+        System.err.println("UNIMUTE_BUILD_DEFECT reason=" + RESOURCE + " 读不出来: " + unreadable);
+    }
+}

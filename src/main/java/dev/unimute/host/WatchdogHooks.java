@@ -110,12 +110,10 @@ final class WatchdogHooks {
                     owner.getMethod("note", String.class, String.class),
                     stageOrderOf(owner)));
         } catch (ClassNotFoundException absent) {
-            absentReason = "类不在本类加载器可见范围：" + absent.getMessage();
+            reportDefect("resolve-absent", absent);
         } catch (NoSuchMethodException changed) {
-            absentReason = "类在，但签名对不上（看门狗改了 API？）：" + changed.getMessage();
+            reportDefect("resolve-changed", changed);
         }
-        System.out.println("watchdog absent component=" + COMPONENT + " reason=" + absentReason
-                + "（没有看门狗时阶段心跳不存在，本次启动的「卡在哪一段」只能从别的行推）");
         return Optional.empty();
     }
 
@@ -128,8 +126,7 @@ final class WatchdogHooks {
                 return order.stream().filter(String.class::isInstance).map(String.class::cast).toList();
             }
         } catch (NoSuchFieldException | IllegalAccessException | RuntimeException unreadable) {
-            System.out.println("WATCHDOG_STAGE_UNMATCHED: 读不到看门狗的 STAGE_ORDER（" + unreadable
-                    + "），所有阶段心跳都不发送");
+            reportDefect("stage-order-unreadable", unreadable);
         }
         return List.of();
     }
@@ -146,11 +143,23 @@ final class WatchdogHooks {
         }
     }
 
+    /**
+     * 本类唯一的失败汇：观测侧的每一次失败都从这里出去，**不静默**（静态检查 SC002 抓的就是只赋值/只打印的 catch）。
+     *
+     * <p>{@code resolve-absent} / {@code resolve-changed} 是「这一次没有看门狗」的两档——它们不是加载失败，
+     * 所以措辞里写明「本次启动继续」，但仍然是可计数的一行，而不是一句被吞掉的日志。
+     */
     private static void reportDefect(String what, Throwable broken) {
         Throwable cause = broken instanceof InvocationTargetException && broken.getCause() != null
                 ? broken.getCause()
                 : broken;
-        System.out.println("WATCHDOG_BRIDGE_FAILED: 看门狗的 " + what + " 调用失败，本次启动继续（观测缺失，不是加载失败）："
+        if ("resolve-absent".equals(what) || "resolve-changed".equals(what)) {
+            absentReason = cause.toString();
+            System.out.println("watchdog absent component=" + COMPONENT + " what=" + what + " reason=" + cause
+                    + "（没有看门狗时阶段心跳不存在，本次启动的「卡在哪一段」只能从别的行推）");
+            return;
+        }
+        System.out.println("WATCHDOG_BRIDGE_FAILED: 看门狗的 " + what + " 失败，本次启动继续（观测缺失，不是加载失败）："
                 + cause);
     }
 
@@ -170,6 +179,7 @@ final class WatchdogHooks {
                 Object value = field.get(null);
                 return value instanceof String text ? Optional.of(text) : Optional.empty();
             } catch (ReflectiveOperationException | RuntimeException absent) {
+                reportDefect("constant-absent " + fieldName, absent);
                 return Optional.empty();
             }
         }

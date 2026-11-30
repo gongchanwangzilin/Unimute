@@ -35,10 +35,16 @@ import org.objectweb.asm.Type;
  *       <b>抬到不低于目标成员</b>：生成的桥若比它桥接的成员还窄，调用点会在运行期抛
  *       {@code IllegalAccessError}，而那个错在日志里长得像模组的错。</li>
  *   <li><b>{@code final} 字段的写</b>：上游 {@code AccessorGeneratorFieldSetter.validate} 只在处理器带
- *       {@code @Mutable} 时把目标字段的 {@code ACC_FINAL} 摘掉；不带 {@code @Mutable} 时只打印一条警告，
- *       随后运行期的 {@code PUTFIELD} 必然抛 {@code IllegalAccessError}（JVM 规范：非 {@code <init>}/
- *       {@code <clinit>} 里写 {@code final} 字段非法）。本实现把这一步提前到加载期并带码拒绝，
- *       让玩家看见的是「这条写入没做成」，而不是运行期一个指向模组的崩溃。</li>
+ *       {@code @Mutable} 时把目标字段的 {@code ACC_FINAL} 摘掉；不带 {@code @Mutable} 时<b>照样生成</b>，
+ *       只打一条 DEBUG_VERBOSE 警告，随后运行期的 {@code PUTFIELD} 必然抛 {@code IllegalAccessError}
+ *       （JVM 规范：非 {@code <init>}/{@code <clinit>} 里写 {@code final} 字段非法）。本实现与上游同形：
+ *       照样生成，但把这句后果写进台账那一行（{@code site}/{@code detail}）——拒绝会误杀「声明了 setter
+ *       但从不调用它」的模组，静默又会把一个运行期指向模组的崩溃藏起来，两者都不可取。
+ *       {@code @Mutable} 只从处理器方法上读（上游 {@code ClassInfo.Method#isDecoratedMutable}）；处理器上的
+ *       {@code @Final} 与字段的 finalness 无关，不参与这个判断。</li>
+ *   <li><b>抽象目标</b>：上游 {@code AccessorGeneratorMethodProxy} 对目标方法的 {@code ACC_ABSTRACT} <b>不做任何检查</b>
+ *       ——生成的桥是一次虚调用，落到运行期实现类上即可。所以「目标方法是 abstract」不是拒绝条件：
+ *       接口目标（其方法按定义全是 abstract）与抽象类目标都必须能生成，接口走 {@code INVOKEINTERFACE}。</li>
  * </ol>
  *
  * <p>生成的方法不带 {@code StackMapTable}：方法体没有分支，JVM 只要求跳转目标处有帧；其余方法的既有帧
@@ -170,8 +176,9 @@ public final class GeneratedMemberTransform {
                 + (getter ? "GET" : "PUT") + (field.isStatic() ? "STATIC " : "FIELD ") + field.describe()
                 + (stripFinal ? "（@Mutable：ACC_FINAL 已摘）" : "");
         String finalNote = !getter && field.isFinal() && !stripFinal
-                ? "；目标字段是 final 且处理器没有 @Mutable：上游同样生成这条写入（只打一条警告），"
-                        + "调用它会抛 IllegalAccessError"
+                ? "；注意：目标字段是 final 且处理器没有 @Mutable——上游同样生成这条写入（只打一条警告），"
+                        + "我们照做，因此这条写入一旦被调用就会抛 IllegalAccessError；"
+                        + "要让它真正生效，在处理器上加 @Mutable（上游会据此摘掉目标字段的 ACC_FINAL）"
                 : "";
         return Result.applied(bytes, site,
                 "生成桥方法 " + handler.name() + handler.descriptor() + " 读写字段 " + field.describe()
@@ -209,11 +216,6 @@ public final class GeneratedMemberTransform {
                 return Result.refused(LedgerCodes.INVOKER_STATIC_MISMATCH,
                         "处理器 " + plan.handler() + " 是 static，而目标方法 " + method.describe()
                                 + " 是实例方法；上游对「static 转发实例方法」是硬失败（没有接收者）");
-            }
-            if (method.isAbstract()) {
-                return Result.refused(LedgerCodes.INVOKER_TARGET_ABSTRACT,
-                        "目标方法 " + method.describe() + " 是 abstract（没有方法体）；"
-                                + "转发到抽象方法只能靠运行期的实现类，目标类自己不会给出可调用的落点");
             }
         }
         Optional<Result> duplicate = alreadyGenerated(generated, plan);
@@ -365,10 +367,6 @@ public final class GeneratedMemberTransform {
 
         boolean isFinal() {
             return (access & Opcodes.ACC_FINAL) != 0;
-        }
-
-        boolean isAbstract() {
-            return (access & Opcodes.ACC_ABSTRACT) != 0;
         }
 
         String describe() {

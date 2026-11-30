@@ -213,9 +213,6 @@ public final class LedgerCodes {
     /** {@code @Invoker} 的处理器是 static，而目标方法是实例方法（上游 {@code checkModifiers} 硬失败）。 */
     public static final String INVOKER_STATIC_MISMATCH = dev.unimute.failure.LedgerCodes.INVOKER_STATIC_MISMATCH;
 
-    /** {@code @Invoker} 的目标方法是 abstract：目标类自己不提供可调用的落点。 */
-    public static final String INVOKER_TARGET_ABSTRACT = dev.unimute.failure.LedgerCodes.INVOKER_TARGET_ABSTRACT;
-
     /** {@code @Invoker} 指向构造器，但处理器不是 static，或返回值不是目标类类型。 */
     public static final String INVOKER_FACTORY_SHAPE_UNSUPPORTED = dev.unimute.failure.LedgerCodes.INVOKER_FACTORY_SHAPE_UNSUPPORTED;
 

@@ -192,8 +192,34 @@ public sealed interface VersionRange {
             case "forge", "neoforge", "fabric", "quilt", "dev", "release" -> true;
             default -> lower.startsWith("mc")
                     || lower.startsWith("minecraft")
+                    || isPlatformVersionTag(lower)
                     || (lower.startsWith("hotfix") && digitsOnly(lower.substring("hotfix".length())));
         };
+    }
+
+    /**
+     * 点分数字形态的限定符：{@code 1.0.6-1.20.1}、{@code 2.0.0-1.20.1} 里那一段。
+     *
+     * <p>为什么它是构建标记而不是「判不了的限定符」：Forge/NeoForge 出版的制品普遍把<b>所编的游戏版本</b>
+     * 直接缀在自身版本后面（{@code <模组版本>-<MC 版本>}），maven 坐标与描述符里到处都是。
+     * 拒绝理由原本写「限定符既不是构建标记也不在预发布清单里」，但这一段就是「给哪个游戏编的」，
+     * 与 {@code -mc1.20.1} 同义，只是省了前缀。**把它判成判不了，等于把最常见的写法判成不可判定**：
+     * 真实制品 {@code journeymap} 的必需依赖 {@code [1.0.5,)} 会因此整件被拒。
+     *
+     * <p>只认「至少两段、全数字」：{@code -2}、{@code -beta1} 这类单段写法维持原判（前者 Maven 语义上
+     * 高于发行版、后者是预发布），不在这里被吞掉。
+     */
+    private static boolean isPlatformVersionTag(String token) {
+        if (token.indexOf('.') < 0) {
+            return false;
+        }
+        for (int index = 0; index < token.length(); index++) {
+            char character = token.charAt(index);
+            if (character != '.' && (character < '0' || character > '9')) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

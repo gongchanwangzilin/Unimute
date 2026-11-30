@@ -54,13 +54,30 @@ public final class ForgeRegistryHandle implements IForgeRegistry<Object> {
     /** 标签管理面：懒建、按句柄缓存（见 {@link #tags()}）。 */
     private net.minecraftforge.registries.tags.ITagManager<Object> tagManager;
 
+    /**
+     * 按表名发的唯一实例表：{@code ForgeRegistries.ITEMS}、{@code RegistryManager#getRegistry(...)}
+     * 与任何别处问同一张表，必须拿到**同一个对象**。
+     *
+     * <p>为什么必须同实例：上游 {@code ForgeRegistries.ITEMS == RegistryManager.getRegistry(stage, ITEMS)} 成立，
+     * 模组会拿它做身份比较或当 Map 键。每次 new 一个，比较就静默为假——不崩、不报错，模组走错分支，
+     * 最后记到模组头上。这也是「同名不是缺席」的同族：同一个东西在两个地方答出两个身份。
+     */
+    private static final java.util.concurrent.ConcurrentHashMap<String, ForgeRegistryHandle> CANONICAL =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
     private ForgeRegistryHandle(String registryName) {
         this.registryName = Objects.requireNonNull(registryName, "registryName");
     }
 
-    /** 建一张表句柄；名字形如 {@code minecraft:item}。 */
+    /**
+     * 取一张表的句柄；名字形如 {@code minecraft:item}。
+     *
+     * <p>同一名字永远返回同一实例（见 {@link #CANONICAL}）。实例本身不缓存注册数据：
+     * 每次查询都问这一次运行的原版注册表，所以跨运行复用同一个实例不会读到上一次的账面。
+     */
     public static ForgeRegistryHandle of(String registryName) {
-        return new ForgeRegistryHandle(registryName);
+        Objects.requireNonNull(registryName, "registryName");
+        return CANONICAL.computeIfAbsent(registryName, ForgeRegistryHandle::new);
     }
 
     /**

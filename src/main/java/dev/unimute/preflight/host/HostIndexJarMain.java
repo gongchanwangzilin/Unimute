@@ -32,17 +32,36 @@ public final class HostIndexJarMain {
     private static final String MOJMAP = "mojmap";
     private static final String INTERMEDIARY = "intermediary";
     private static final String ALIAS_FLAG = "--alias";
+    private static final String EXTRA_FLAG = "--extra";
+    private static final String SRG_FLAG = "--srg";
+    private static final String MOJMAP_FLAG = "--mojmap";
 
     private HostIndexJarMain() {}
 
     public static void main(String[] args) throws IOException {
-        if (args.length != 4 && args.length != 6) {
+        if (args.length < 4) {
             usage();
             return;
         }
-        if (args.length == 6 && !ALIAS_FLAG.equals(args[4])) {
-            usage();
-            return;
+        java.util.List<Path> extras = new java.util.ArrayList<>();
+        Path alias = null;
+        Path srgTable = null;
+        Path mojmapTable = null;
+        for (int index = 4; index < args.length; index += 2) {
+            if (index + 1 >= args.length) {
+                usage();
+                return;
+            }
+            switch (args[index]) {
+                case ALIAS_FLAG -> alias = Path.of(args[index + 1]);
+                case EXTRA_FLAG -> extras.add(Path.of(args[index + 1]));
+                case SRG_FLAG -> srgTable = Path.of(args[index + 1]);
+                case MOJMAP_FLAG -> mojmapTable = Path.of(args[index + 1]);
+                default -> {
+                    usage();
+                    return;
+                }
+            }
         }
         HostNameMappings naming = switch (args[1]) {
             case MOJMAP -> HostNameMappings.fromProguardText(MOJMAP, Path.of(args[2]));
@@ -50,25 +69,31 @@ public final class HostIndexJarMain {
             default -> throw new IllegalArgumentException(
                     "命名空间只能是 " + MOJMAP + " 或 " + INTERMEDIARY + "，收到: " + args[1]);
         };
+        if ((srgTable == null) != (mojmapTable == null)) {
+            throw new IllegalArgumentException("--srg 与 --mojmap 必须同时给：只有一边就答不出 SRG 成员的官方名");
+        }
+        HostSrgMappings officialNames =
+                srgTable == null ? null : HostSrgMappings.withOfficialNames(srgTable, mojmapTable);
         Path output = Path.of(args[3]);
         HostIndexJarBuilder.Projection projection = java.nio.file.Files.isDirectory(output)
-                ? HostIndexJarBuilder.projectAddressed(Path.of(args[0]), output, naming)
-                : HostIndexJarBuilder.project(Path.of(args[0]), output, naming);
+                ? HostIndexJarBuilder.projectAddressed(Path.of(args[0]), output, naming, extras, officialNames)
+                : HostIndexJarBuilder.project(Path.of(args[0]), output, naming, extras, officialNames);
         PrintStream out = new PrintStream(System.out, true, StandardCharsets.UTF_8);
         out.println("namespace=" + projection.namespace());
         out.println("source.classes=" + projection.sourceClasses());
         out.println("mapping.table.classes=" + naming.classCount());
         out.println("mapping.table.methods=" + naming.methodCount());
         out.println("mapped.classes=" + projection.mappedClasses());
-        out.println("index.classes=" + projection.sourceClasses());
+        out.println("index.classes=" + (projection.sourceClasses() + projection.extraClasses()));
+        out.println("index.classes.from.overlay=" + projection.extraClasses());
         out.println("mapped.members=" + projection.members().mapped());
         out.println("total.members=" + projection.members().total());
         out.println("mapped.member.ratio=" + String.format(java.util.Locale.ROOT, "%.4f", projection.members().ratio()));
         out.println("classes.with.zero.mapped.members=" + projection.members().zeroMappedClasses().size());
         out.println("jar=" + projection.jar());
         out.println("sha256=" + projection.sha256());
-        if (args.length == 6) {
-            writeAlias(projection, Path.of(args[5]), out);
+        if (alias != null) {
+            writeAlias(projection, alias, out);
         }
     }
 
@@ -106,7 +131,9 @@ public final class HostIndexJarMain {
     private static void usage() {
         PrintStream err = new PrintStream(System.err, true, StandardCharsets.UTF_8);
         err.println("用法: HostIndexJarMain <client.jar> <" + MOJMAP + "|" + INTERMEDIARY
-                + "> <mapping-file> <out.jar|目录> [--alias <固定名文件>]");
+                + "> <mapping-file> <out.jar|目录> [--alias <固定名文件>] [--extra <运行时补进来的 jar>]…"
+                + " [--srg <tsrg2> --mojmap <client.txt>]");
+        err.println("  --extra 的类按 mojmap 原名写入；给 --srg/--mojmap 时它们的成员名一并从 SRG 换成 mojmap");
         System.exit(EXIT_USAGE);
     }
 }

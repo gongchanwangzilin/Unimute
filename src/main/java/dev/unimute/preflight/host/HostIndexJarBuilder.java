@@ -101,19 +101,30 @@ public final class HostIndexJarBuilder {
     }
 
     /** 投影结果：产物路径、内容 sha256、命名空间、源 jar 里的类数、该命名空间投影出的类数、成员名覆盖。 */
+    /**
+     * @param sourceClasses 基础客户端 jar 里的类数（不含 overlay）
+     * @param extraClasses  overlay 带进来的类数：那些「运行时存在、客户端 jar 里没有」的类
+     */
     public record Projection(
             Path jar,
             String sha256,
             String namespace,
             int sourceClasses,
             int mappedClasses,
-            MemberCoverage members) {
+            MemberCoverage members,
+            int extraClasses) {
 
         public Projection {
             Objects.requireNonNull(jar, "产物路径不得为空");
             Objects.requireNonNull(sha256, "产物 sha256 不得为空");
             Objects.requireNonNull(namespace, "命名空间不得为空");
             Objects.requireNonNull(members, "成员名覆盖不得为空");
+        }
+
+        /** 不带 overlay 的产物：{@code extraClasses} 为 0。 */
+        public Projection(
+                Path jar, String sha256, String namespace, int sourceClasses, int mappedClasses, MemberCoverage members) {
+            this(jar, sha256, namespace, sourceClasses, mappedClasses, members, 0);
         }
     }
 
@@ -156,9 +167,43 @@ public final class HostIndexJarBuilder {
             NestedFacts nested) {}
 
     public static Projection project(Path clientJar, Path outputJar, HostNameMappings naming) throws IOException {
+        return project(clientJar, outputJar, naming, List.of());
+    }
+
+    /**
+     * 投影，并额外汇入 overlay jar 里「运行时存在、客户端 jar 里没有」的类。
+     *
+     * <p>为什么需要 overlay：{@code com.mojang.math.Transformation} 在 1.20.1 的<b>客户端 jar 里根本不存在</b>
+     * （实测客户端 jar 的 {@code com/mojang/**} 只有 23 条、全是 blaze3d），它由 Forge 的补丁 jar 带进来。
+     * 不看 overlay 的索引对这类类只会答「查不到」，而下游要拿它当编译期与注入的宿主类型。
+     *
+     * <p>overlay 的判据只有一条：<b>按产物条目名去重</b>。基础 jar 已有的条目一律以基础 jar 为准，
+     * overlay 只补它没有的；同一个条目在两个 overlay 里出现，取排序靠前的那个并计入 skipped。
+     * 这样「补哪些类」由两边的类名决定，不由谁先谁后、也不由路径里带什么字符串决定。
+     *
+     * <p>没有映射行的 overlay 类按 <b>identity</b> 写入（原样类名）：它们能进 overlay，本身就说明
+     * 它们不在被混淆的那一侧——Mojang 的映射覆盖整个客户端 jar，所以「不在表里」等于「不在客户端 jar 里」，
+     * 也就是从未被混淆过。这是推导，不是猜测，{@code resolveClass} 的 {@code Absent} 因此在 overlay 上不适用。
+     */
+    public static Projection project(Path clientJar, Path outputJar, HostNameMappings naming, List<Path> extraJars)
+            throws IOException {
+        return project(clientJar, outputJar, naming, extraJars, null);
+    }
+
+    /**
+     * 同上，并按 {@code officialNames} 把 overlay 成员的 SRG 名换成 mojmap 名。
+     *
+     * <p>为什么 overlay 要单独一条命名路径：overlay 里的类名已经是 mojmap（补丁 jar 解过混淆），
+     * 而成员名还是 SRG（{@code m_85836_}）。基础 jar 的成员走 intermediary 表，两者不在一个命名空间里，
+     * 用同一张表去查只会双双落空。自证行因此分开写：{@code source.extra.namespace=mojmap-identity}。
+     */
+    public static Projection project(
+            Path clientJar, Path outputJar, HostNameMappings naming, List<Path> extraJars, HostSrgMappings officialNames)
+            throws IOException {
         Path source = requireFile(clientJar, "clientJar");
         Path target = requireTarget(outputJar, "outputJar");
         Objects.requireNonNull(naming, "命名空间对照不得为空");
+        Objects.requireNonNull(extraJars, "overlay 列表不得为空，没有就传 List.of()");
 
         Map<String, SourceClass> sources = readClasses(source);
         Map<String, byte[]> entries = new TreeMap<>();
@@ -173,11 +218,42 @@ public final class HostIndexJarBuilder {
             }
             entries.put(entryName, emit(naming, sourceClass, mappedName));
         }
+        List<Path> overlays = new ArrayList<>();
+        int[] extraAdded = new int[1];
+        int[] extraSkipped = new int[1];
+        int[] srgUnresolved = new int[1];
+        for (Path extraJar : extraJars) {
+            Path extra = requireFile(extraJar, "extraJar");
+            overlays.add(extra);
+            for (SourceClass sourceClass : readClasses(extra).values()) {
+                String mappedName = naming.classNameOrSame(sourceClass.name());
+                String entryName = mappedName + CLASS_SUFFIX;
+                if (ownerByEntry.putIfAbsent(entryName, sourceClass.name()) != null) {
+                    // 基础 jar 或其他 overlay 已经有了这个条目：以先到者为准，计入 skipped 而不是静默丢弃。
+                    extraSkipped[0]++;
+                    continue;
+                }
+                entries.put(entryName, emit(naming, sourceClass, mappedName, officialNames, srgUnresolved));
+                extraAdded[0]++;
+            }
+        }
+        int extraClasses = extraAdded[0];
         MemberCoverage members = memberCoverage(sources, naming);
         // 先数清产物里到底有几个方法带 Code，再把结论写进 provenance：这份 jar 骨架还是全量，
         // 必须是**数出来的**，不是生成器自己声明「我只写签名」。数的是即将落盘的同一批字节。
         int methodsWithCode = methodsWithCode(entries.values());
-        entries.put(PROVENANCE_ENTRY, provenance(source, sources, naming, members, methodsWithCode));
+        entries.put(PROVENANCE_ENTRY,
+                provenance(
+                        source,
+                        overlays,
+                        extraClasses,
+                        extraSkipped[0],
+                        srgUnresolved[0],
+                        officialNames != null,
+                        sources,
+                        naming,
+                        members,
+                        methodsWithCode));
 
         writeJar(target, entries);
         // 再按读者视角复核一次：从落盘文件重新数，与 provenance 自称的数不一致就抛。
@@ -196,7 +272,8 @@ public final class HostIndexJarBuilder {
                 mappedClasses++;
             }
         }
-        return new Projection(target, sha256(target), naming.namespace(), sources.size(), mappedClasses, members);
+        return new Projection(
+                target, sha256(target), naming.namespace(), sources.size(), mappedClasses, members, extraClasses);
     }
 
     /**
@@ -208,11 +285,28 @@ public final class HostIndexJarBuilder {
      */
     public static Projection projectAddressed(Path clientJar, Path outputDirectory, HostNameMappings naming)
             throws IOException {
+        return projectAddressed(clientJar, outputDirectory, naming, List.of());
+    }
+
+    /** 按内容寻址产出，并把 overlay 一起汇入（{@link #project(Path, Path, HostNameMappings, List)}）。 */
+    public static Projection projectAddressed(
+            Path clientJar, Path outputDirectory, HostNameMappings naming, List<Path> extraJars) throws IOException {
+        return projectAddressed(clientJar, outputDirectory, naming, extraJars, null);
+    }
+
+    /** 按内容寻址产出，overlay 成员走 {@code officialNames}（SRG→mojmap）。 */
+    public static Projection projectAddressed(
+            Path clientJar,
+            Path outputDirectory,
+            HostNameMappings naming,
+            List<Path> extraJars,
+            HostSrgMappings officialNames)
+            throws IOException {
         Path directory = requireDirectory(outputDirectory, "outputDirectory");
         Path temporary = Files.createTempFile(directory, "host-index-", ".tmp.jar");
         Projection written;
         try {
-            written = project(clientJar, temporary, naming);
+            written = project(clientJar, temporary, naming, extraJars, officialNames);
             Path addressed = directory.resolve(contentAddressedName(clientJar, naming, written.sha256()));
             if (Files.exists(addressed)) {
                 Files.delete(temporary);
@@ -226,7 +320,8 @@ public final class HostIndexJarBuilder {
                     written.namespace(),
                     written.sourceClasses(),
                     written.mappedClasses(),
-                    written.members());
+                    written.members(),
+                    written.extraClasses());
         } finally {
             Files.deleteIfExists(temporary);
         }
@@ -435,6 +530,24 @@ public final class HostIndexJarBuilder {
     }
 
     private static byte[] emit(HostNameMappings naming, SourceClass sourceClass, String mappedName) {
+        return emit(naming, sourceClass, mappedName, null, new int[1]);
+    }
+
+    /**
+     * 产出单个类的骨架字节。
+     *
+     * @param officialNames 非 null 时，overlay 类按 **mojmap 原名 + SRG→mojmap 成员名** 写入：
+     *     Forge 的补丁 jar 里类名已经是 mojmap（补丁过程解了混淆），成员名却还是 SRG
+     *     （实测 {@code PoseStack#m_85836_}）。{@code naming} 对这类成员查不到行，
+     *     原样写出去就是一个「类名对、成员名谁都不认识」的骨架——编译期能看见类、看不见方法。
+     * @param srgUnresolved 累计「SRG 名换不成 mojmap」的成员数，必须报出来，不许静默
+     */
+    private static byte[] emit(
+            HostNameMappings naming,
+            SourceClass sourceClass,
+            String mappedName,
+            HostSrgMappings officialNames,
+            int[] srgUnresolved) {
         ClassWriter writer = new ClassWriter(0);
         // 类级访问位同样按源字节码原样带过去，不许一律 ACC_PUBLIC：`class_702$class_4091` 在原版里是
         // 外层的 private 成员（InnerClasses 写 `private static`，类自身 flags 是 INTERFACE|ABSTRACT），
@@ -450,8 +563,10 @@ public final class HostIndexJarBuilder {
         for (SourceMember method : sourceClass.methods()) {
             String text = method.text();
             int paren = text.indexOf('(');
-            String name = naming.methodName(sourceClass.name(), text.substring(0, paren), text.substring(paren));
-            String descriptor = naming.remapDescriptor(text.substring(paren));
+            String name = officialNames == null
+                    ? naming.methodName(sourceClass.name(), text.substring(0, paren), text.substring(paren))
+                    : officialName(officialNames, sourceClass.name(), text, srgUnresolved);
+            String descriptor = officialNames == null ? naming.remapDescriptor(text.substring(paren)) : text.substring(paren);
             // 访问位按源字节码原样带过去：产物里一律 ACC_PUBLIC 时，下游访问裁决恒 ACCESSIBLE，
             // 那道闸就成了摆设（它从没拦过任何东西，而报表上一点异常都看不出来）。
             MethodVisitor visitor = writer.visitMethod(method.access(), name, descriptor, null, null);
@@ -460,12 +575,44 @@ public final class HostIndexJarBuilder {
         for (SourceMember field : sourceClass.fields()) {
             String text = field.text();
             int colon = text.indexOf(':');
-            String name = naming.fieldName(sourceClass.name(), text.substring(0, colon), text.substring(colon + 1));
-            String descriptor = naming.remapDescriptor(text.substring(colon + 1));
+            String name = officialNames == null
+                    ? naming.fieldName(sourceClass.name(), text.substring(0, colon), text.substring(colon + 1))
+                    : officialName(officialNames, sourceClass.name(), text, srgUnresolved);
+            String descriptor = officialNames == null ? naming.remapDescriptor(text.substring(colon + 1)) : text.substring(colon + 1);
             writer.visitField(field.access(), name, descriptor, null, null).visitEnd();
         }
         writer.visitEnd();
         return writer.toByteArray();
+    }
+
+    /**
+     * 成员的正式名：SRG 名换成 mojmap，换不出来就<b>报数</b>并保留原名。
+     *
+     * <p>保留原名而不是丢弃，是因为丢弃会让产物里少一个成员、下游以为它不存在；
+     * 保留原名至少让「这里有个成员、名字没换过来」这件事可见，而计数进 provenance 由自证行说明。
+     */
+    private static String officialName(
+            HostSrgMappings officialNames, String owner, String memberText, int[] srgUnresolved) {
+        if (memberText.startsWith("<")) {
+            return memberText.substring(0, memberText.indexOf('('));
+        }
+        java.util.Optional<String> official = officialNames.officialMember(owner, memberText);
+        if (official.isPresent()) {
+            String translated = official.get();
+            int stop = translated.indexOf('(');
+            if (stop < 0) {
+                stop = translated.indexOf(':');
+            }
+            return stop < 0 ? translated : translated.substring(0, stop);
+        }
+        if (HostSrgMappings.looksSrg(memberText)) {
+            srgUnresolved[0]++;
+        }
+        int stop = memberText.indexOf('(');
+        if (stop < 0) {
+            stop = memberText.indexOf(':');
+        }
+        return stop < 0 ? memberText : memberText.substring(0, stop);
     }
 
     /**
@@ -609,6 +756,12 @@ public final class HostIndexJarBuilder {
 
     private static byte[] provenance(
             Path clientJar,
+            List<Path> overlays,
+            int extraClasses,
+            int extraSkipped,
+            int srgUnresolved,
+            boolean overlayOfficial,
+
             Map<String, SourceClass> sources,
             HostNameMappings naming,
             MemberCoverage members,
@@ -627,6 +780,21 @@ public final class HostIndexJarBuilder {
         text.append("source.classes=").append(sources.size()).append('\n');
         // 接口在 class 文件里的 super_class 就是 java/lang/Object，字段表通常为空。这两个数写在这里，
         // 读的人一眼就能分清「这批类本来就没有父类与字段（接口）」和「我们写漏了父类与字段」。
+        // overlay：运行时存在、客户端 jar 里没有的类。每个 jar 写名字与 sha，总数与跳过数分开写——
+        // 「补进来几个」与「因为已有所以没补几个」是两件事，合成一个数就分不清覆盖是否完整。
+        text.append("source.extra.jars=").append(overlays.size()).append('\n');
+        text.append("source.extra.classes.added=").append(extraClasses).append('\n');
+        text.append("source.extra.classes.skipped.duplicate=").append(extraSkipped).append('\n');
+        text.append("source.extra.namespace=").append(overlayOfficial ? "mojmap-identity" : "as-is").append('\n');
+        text.append("source.extra.members.srg.unresolved=").append(srgUnresolved).append('\n');
+        for (int index = 0; index < overlays.size(); index++) {
+            Path overlay = overlays.get(index);
+            text.append("source.extra.jar.").append(index).append('=')
+                    .append(overlay.getFileName())
+                    .append(" sha256=")
+                    .append(sha256(overlay))
+                    .append('\n');
+        }
         text.append("source.interfaces=")
                 .append(sources.values().stream().filter(SourceClass::declaredInterface).count())
                 .append('\n');

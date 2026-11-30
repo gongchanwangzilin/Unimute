@@ -69,24 +69,20 @@ public final class MixinPreflight {
     }
 
     /**
-     * 可选配置被跳过这件事的码：目标不在宿主，而配置写了 {@code required=false}，于是这条配置整体不生效。
-     *
-     * <p><b>它不是缺口债</b>：模组没写错，我们也没缺能力，是目标类确实不在这一版里（或成员确实不在那个类上）。
-     * 但「跳过」必须带码落在台账上——此前这条路径只往 {@code Plan.optionalInapplicable} 里塞一个记录、
-     * 报告侧不认它，于是玩家少一次注入、日志里一个字都没有。
-     *
-     * <p>登记点由 L1 落在码表里；落地后本常量换成那张表的引用（与
-     * {@code CLIENT_RENDER_TYPE_PATCH_ABSENT} 同一处置：名字一字不差，登记方是唯一出处）。
-     */
-    public static final String MIXIN_OPTIONAL_TARGET_ABSENT = "MIXIN_OPTIONAL_TARGET_ABSENT";
-
-    /**
      * CLS-001 的冲突码：同一个插槽被多个模组以排他策略占用。
      *
      * <p>此前它在产出点是一枚裸串——报表按码聚合时那一条会被算成「未登记码」，一条真实冲突就这么消失了。
      * 登记点同样在 L1 的码表里，落地后本常量换成那张表的引用。
      */
     public static final String MIXIN_SLOT_EXCLUSIVE_CONFLICT = "MIXIN_SLOT_EXCLUSIVE_CONFLICT";
+
+    /**
+     * 跳过发生在哪一段：预检期整条配置不生效（配置级），还是注入期单条计划没落地（计划级）。
+     *
+     * <p>两个阶段共用一个码，差别必须写进理由——否则读台账的人分不清「这份配置整体没加载」与
+     * 「这份配置里有一条没落地」，而前者意味着这个模组的一大块功能整个不存在。
+     */
+    public static final String OPTIONAL_SKIP_STAGE_CONFIG = "阶段=配置级";
 
     /**
      * required=false 的配置在目标无法从宿主解析时不拒绝加载，而是记入静态计划，指明哪一份注入被跳过。
@@ -111,9 +107,14 @@ public final class MixinPreflight {
             }
         }
 
-        /** 台账码：这一条属于「本次放弃了什么」，不进任何拒绝桶。 */
+        /**
+         * 台账码：这一条属于「本次放弃了什么」，不进任何拒绝桶。
+         *
+         * <p>与注入阶段那条「可选目标缺席」共用同一枚码（{@code SKIPPED_OPTIONAL_TARGET}）：同一件事分成两个码，
+         * 报表按码聚合时会被读成两种缺陷。两个阶段靠 {@link #STAGE} 那一栏区分，不靠码名。
+         */
         public String code() {
-            return MIXIN_OPTIONAL_TARGET_ABSENT;
+            return dev.unimute.failure.LedgerCodes.SKIPPED_OPTIONAL_TARGET;
         }
     }
 
@@ -406,7 +407,8 @@ public final class MixinPreflight {
                                 target.targetClass() + "#" + target.member(),
                                 mod.mod().id(),
                                 target.origin(),
-                                "可选配置里的注入目标不在宿主：" + unresolved.refusal().detail()
+                                OPTIONAL_SKIP_STAGE_CONFIG + "；可选配置里的注入目标不在宿主："
+                                        + unresolved.refusal().detail()
                                         + "（具体解析码 " + unresolved.refusal().code() + "）；"
                                         + registry.coverageEvidence(target.targetClass()).describe()
                                         + "；配置写了 required=false，按上游语义这条配置整体跳过，"

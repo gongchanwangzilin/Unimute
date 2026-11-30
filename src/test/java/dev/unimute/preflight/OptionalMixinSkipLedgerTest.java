@@ -37,12 +37,15 @@ class OptionalMixinSkipLedgerTest {
 
         assertEquals(1, accepted.plan().optionalInapplicable().size());
         MixinPreflight.OptionalMixinInapplicable skipped = accepted.plan().optionalInapplicable().get(0);
-        assertEquals(MixinPreflight.MIXIN_OPTIONAL_TARGET_ABSENT, skipped.code(),
-                "跳过要带码，否则报表按码聚合时这一条落进「其它」，等于没记");
+        assertEquals(dev.unimute.failure.LedgerCodes.SKIPPED_OPTIONAL_TARGET, skipped.code(),
+                "跳过要带码，否则报表按码聚合时这一条落进「其它」，等于没记；"
+                        + "而且必须与注入阶段那条共用同一枚码——同一件事两个码会被读成两种缺陷");
         assertEquals(TARGET, skipped.target());
         assertEquals("examplemod", skipped.declaredBy());
 
         String reason = skipped.reason();
+        assertTrue(reason.startsWith(MixinPreflight.OPTIONAL_SKIP_STAGE_CONFIG),
+                "两个阶段共用一个码，靠「阶段=配置级」这一栏区分，读台账的人才知道整条配置没生效：" + reason);
         assertTrue(reason.contains("required=false"), "理由要写出是 required=false 才允许跳过：" + reason);
         assertTrue(reason.contains("MIXIN_TARGET_MEMBER_UNRESOLVED"),
                 "理由要带注册表给出的具体解析码，读的人才能独立复核：" + reason);
@@ -54,7 +57,7 @@ class OptionalMixinSkipLedgerTest {
     void optionalSkipAndRequiredRefusalNeverShareACode() {
         MixinPreflight.Result.Refused refused = assertInstanceOf(MixinPreflight.Result.Refused.class, run(true));
 
-        assertNotEquals(MixinPreflight.MIXIN_OPTIONAL_TARGET_ABSENT, refused.refusals().get(0).code(),
+        assertNotEquals(dev.unimute.failure.LedgerCodes.SKIPPED_OPTIONAL_TARGET, refused.refusals().get(0).code(),
                 "required=true 是模组声明落空，required=false 是上游允许的缺席：两者混成一个码，"
                         + "报表上就分不出「模组写错了」与「这条本来可以没有」");
         assertInstanceOf(MixinPreflight.Result.Accepted.class, run(false),

@@ -13,29 +13,33 @@ package dev.unimute.inject;
  */
 public final class LedgerCodes {
 
+    // 这些常量一律引用 dev.unimute.failure.LedgerCodes：码表只许有一份定义。
+    // 两个类各写一次字面量，改名一次就会静默分叉（同名不同义在报表里看不出来），
+    // 而人类可读标签只在 failure 那一处，两边分裂后标签会指向另一个码。
+
     /** 目标类在宿主、参评集制品与平台类里都不存在。 */
-    public static final String TARGET_CLASS_ABSENT = "TARGET_CLASS_ABSENT";
+    public static final String TARGET_CLASS_ABSENT = dev.unimute.failure.LedgerCodes.TARGET_CLASS_ABSENT;
 
     /** 目标类由平台（JDK）提供，不属于本加载器可注入的范围。 */
-    public static final String TARGET_PROVIDED_BY_PLATFORM = "TARGET_PROVIDED_BY_PLATFORM";
+    public static final String TARGET_PROVIDED_BY_PLATFORM = dev.unimute.failure.LedgerCodes.TARGET_PROVIDED_BY_PLATFORM;
 
     /** {@code @Pseudo} 声明目标可以不存在，而目标确实在任何来源里都没有。 */
-    public static final String SKIPPED_OPTIONAL_TARGET = "SKIPPED_OPTIONAL_TARGET";
+    public static final String SKIPPED_OPTIONAL_TARGET = dev.unimute.failure.LedgerCodes.SKIPPED_OPTIONAL_TARGET;
 
     /** 目标成员在请求的类与它的父类型里都找不到。 */
-    public static final String TARGET_MEMBER_UNRESOLVED = "TARGET_MEMBER_UNRESOLVED";
+    public static final String TARGET_MEMBER_UNRESOLVED = dev.unimute.failure.LedgerCodes.TARGET_MEMBER_UNRESOLVED;
 
     /** 目标成员在不同父类型里有多份声明，名字与描述符都相同，无法判定打哪一份。 */
-    public static final String TARGET_MEMBER_AMBIGUOUS = "TARGET_MEMBER_AMBIGUOUS";
+    public static final String TARGET_MEMBER_AMBIGUOUS = dev.unimute.failure.LedgerCodes.TARGET_MEMBER_AMBIGUOUS;
 
     /** 覆写归位时在多条父链上找到多份可覆写声明。 */
-    public static final String TARGET_OVERRIDE_AMBIGUOUS = "TARGET_OVERRIDE_AMBIGUOUS";
+    public static final String TARGET_OVERRIDE_AMBIGUOUS = dev.unimute.failure.LedgerCodes.TARGET_OVERRIDE_AMBIGUOUS;
 
     /** {@code @Shadow} 声明的成员在目标类里不存在（上游对此是硬失败，不许宽容）。 */
-    public static final String SHADOW_MEMBER_ABSENT = "SHADOW_MEMBER_ABSENT";
+    public static final String SHADOW_MEMBER_ABSENT = dev.unimute.failure.LedgerCodes.SHADOW_MEMBER_ABSENT;
 
     /** {@code @Overwrite} 的目标已经被另一条 {@code @Overwrite} 替换过。 */
-    public static final String OVERWRITE_TARGET_ALREADY_REPLACED = "OVERWRITE_TARGET_ALREADY_REPLACED";
+    public static final String OVERWRITE_TARGET_ALREADY_REPLACED = dev.unimute.failure.LedgerCodes.OVERWRITE_TARGET_ALREADY_REPLACED;
 
     /**
      * 两条 {@code @Redirect} 落在**同一个落点**上（身份键全同）。
@@ -46,7 +50,7 @@ public final class LedgerCodes {
      * 所以**显式拒绝后来者**——两条都记 APPLIED 而字节码里只剩一份，是「静默少做」，比失败更贵。
      * <b>有意不一致</b>：等优先级接进引擎后换成三段式。
      */
-    public static final String INJECT_LANDING_CONFLICT = "INJECT_LANDING_CONFLICT";
+    public static final String INJECT_LANDING_CONFLICT = dev.unimute.failure.LedgerCodes.INJECT_LANDING_CONFLICT;
 
     /**
      * 成员选择器是 SRG 名，而成员级投影没给出宿主命名空间里的对照。
@@ -54,7 +58,7 @@ public final class LedgerCodes {
      * <p>归因在我们这边：投影表没接到注入路径上，不是模组写错了名字。此前这种情形会落到
      * {@code TARGET_MEMBER_UNRESOLVED}，读的人会去查模组的 {@code @Shadow}/{@code @Inject}。
      */
-    public static final String MEMBER_PROJECTION_UNAVAILABLE = "MEMBER_PROJECTION_UNAVAILABLE";
+    public static final String MEMBER_PROJECTION_UNAVAILABLE = dev.unimute.failure.LedgerCodes.MEMBER_PROJECTION_UNAVAILABLE;
 
     /**
      * 目标类的字节是「索引骨架」：只保签名与成员表，方法没有 Code 属性。
@@ -64,7 +68,7 @@ public final class LedgerCodes {
      * 配 mojmap 索引 jar 就被校验器判「Execution can fall off the end of the code」，而那条报错挂在宿主
      * 自己的 {@code <init>} 上。混成一个码，读的人会去查我们的改写，查一辈子也查不到。
      */
-    public static final String HOST_BYTES_INDEX_SKELETON = "HOST_BYTES_INDEX_SKELETON";
+    public static final String HOST_BYTES_INDEX_SKELETON = dev.unimute.failure.LedgerCodes.HOST_BYTES_INDEX_SKELETON;
 
     /**
      * 校验器判不了这份改写：它拿到的类表里没有这条方法引用到的类型。
@@ -88,16 +92,16 @@ public final class LedgerCodes {
      * 它替掉的是 {@code targetSelector()} 抛 {@code UnresolvedDescriptorException} 的那条路：异常会把决定
      * 推给运行期，栈上还只有我们自己的类名；带码拒绝则写得清是哪一条声明。
      */
-    public static final String INJECT_PLAN_UNRESOLVED_AT_ARBITRATION = "INJECT_PLAN_UNRESOLVED_AT_ARBITRATION";
+    public static final String INJECT_PLAN_UNRESOLVED_AT_ARBITRATION = dev.unimute.failure.LedgerCodes.INJECT_PLAN_UNRESOLVED_AT_ARBITRATION;
 
     /** 处理器方法在 mixin 类里找不到（名字、描述符或 static 形状不符）。 */
-    public static final String HANDLER_ABSENT = "HANDLER_ABSENT";
+    public static final String HANDLER_ABSENT = dev.unimute.failure.LedgerCodes.HANDLER_ABSENT;
 
     /** 处理器方法所在的类既不在宿主表也不在模组表里，无法生成调用点的 owner。 */
-    public static final String HANDLER_OWNER_UNAVAILABLE = "HANDLER_OWNER_UNAVAILABLE";
+    public static final String HANDLER_OWNER_UNAVAILABLE = dev.unimute.failure.LedgerCodes.HANDLER_OWNER_UNAVAILABLE;
 
     /** 注解上的 {@code require} 要求至少 N 处匹配，实际落到的处数不足。 */
-    public static final String INJECTION_REQUIRE_COUNT_UNMET = "INJECTION_REQUIRE_COUNT_UNMET";
+    public static final String INJECTION_REQUIRE_COUNT_UNMET = dev.unimute.failure.LedgerCodes.INJECTION_REQUIRE_COUNT_UNMET;
 
     /**
      * 这一条本来已经写出字节，但同一个类里另一条注入的要求没满足，整类回退，字节被丢弃。
@@ -106,14 +110,14 @@ public final class LedgerCodes {
      * / {@code INJECTION_ALLOW_COUNT_EXCEEDED} / {@code GROUP_MIN_UNMET} …）承担。撤回行如果沿用原因的码，
      * 报表按码聚合时会把「原因」与「被连累」算成一类的数量。
      */
-    public static final String INJECTION_CLASS_ROLLED_BACK = "INJECTION_CLASS_ROLLED_BACK";
+    public static final String INJECTION_CLASS_ROLLED_BACK = dev.unimute.failure.LedgerCodes.INJECTION_CLASS_ROLLED_BACK;
 
     /**
      * 注解用 {@code allow} 允许的匹配处数被超过（上游 javadoc：「至多这么多处注入点」）。
      *
      * <p>比「不足」更危险：不足是功能缺失，超过意味着我们在同一个方法里多改了几条指令。
      */
-    public static final String INJECTION_ALLOW_COUNT_EXCEEDED = "INJECTION_ALLOW_COUNT_EXCEEDED";
+    public static final String INJECTION_ALLOW_COUNT_EXCEEDED = dev.unimute.failure.LedgerCodes.INJECTION_ALLOW_COUNT_EXCEEDED;
 
     /**
      * 注解用 {@code expect} 断言的匹配处数对不上（上游 javadoc：「断言此处应当有几次匹配」）。
@@ -121,7 +125,7 @@ public final class LedgerCodes {
      * <p>与 {@code require}/{@code allow} 分开：那两者是作者给的宽容度，{@code expect} 是作者对世界的判断，
      * 对不上说明我们看到的注入点与作者写这条注解时看到的不一样。
      */
-    public static final String INJECTION_EXPECT_COUNT_MISMATCH = "INJECTION_EXPECT_COUNT_MISMATCH";
+    public static final String INJECTION_EXPECT_COUNT_MISMATCH = dev.unimute.failure.LedgerCodes.INJECTION_EXPECT_COUNT_MISMATCH;
 
     /**
      * Forge 补丁形态的静态成员没能追加到原版类上。
@@ -133,10 +137,10 @@ public final class LedgerCodes {
      * <p>与 {@code TARGET_MEMBER_UNRESOLVED} 分开：那一条是「模组要注入的成员找不到」，这一条是
      * 「我们该补的成员没补上」——归因在两侧，修复动作也不同。
      */
-    public static final String CLIENT_RENDER_TYPE_PATCH_ABSENT = "CLIENT_RENDER_TYPE_PATCH_ABSENT";
+    public static final String CLIENT_RENDER_TYPE_PATCH_ABSENT = dev.unimute.failure.LedgerCodes.CLIENT_RENDER_TYPE_PATCH_ABSENT;
 
     /** 参数族变换（{@code @ModifyArg} 一类）的落点解析出来了，但字节码改写还没有实现。 */
-    public static final String ARG_TRANSFORM_UNIMPLEMENTED = "ARG_TRANSFORM_UNIMPLEMENTED";
+    public static final String ARG_TRANSFORM_UNIMPLEMENTED = dev.unimute.failure.LedgerCodes.ARG_TRANSFORM_UNIMPLEMENTED;
 
     /**
      * 实参族注解的选择器是合法形态（带量词或正则，{@code name*}、{@code /pattern/}），
@@ -145,7 +149,7 @@ public final class LedgerCodes {
      * <p>与 {@code ArgGapCode.SELECTOR_SHAPE_UNIMPLEMENTED} 一一对应。码名带 {@code ARG_} 前缀，
      * 报表按台账码聚合时不必回头查注解属于哪一族。
      */
-    public static final String ARG_SELECTOR_SHAPE_UNIMPLEMENTED = "ARG_SELECTOR_SHAPE_UNIMPLEMENTED";
+    public static final String ARG_SELECTOR_SHAPE_UNIMPLEMENTED = dev.unimute.failure.LedgerCodes.ARG_SELECTOR_SHAPE_UNIMPLEMENTED;
 
     /**
      * 实参族注解的选择器是合法的不带描述符形态（{@code tick}、{@code <init>}、{@code Owner.tick}）：
@@ -153,7 +157,7 @@ public final class LedgerCodes {
      *
      * <p>与 {@code ArgGapCode.SELECTOR_WITHOUT_DESCRIPTOR_UNSUPPORTED} 一一对应。
      */
-    public static final String ARG_SELECTOR_WITHOUT_DESCRIPTOR = "ARG_SELECTOR_WITHOUT_DESCRIPTOR";
+    public static final String ARG_SELECTOR_WITHOUT_DESCRIPTOR = dev.unimute.failure.LedgerCodes.ARG_SELECTOR_WITHOUT_DESCRIPTOR;
 
     /**
      * 实参族注解的 {@code @At(target=…)} 是合法形态（带量词或正则，{@code name*}、{@code /pattern/}），
@@ -163,7 +167,7 @@ public final class LedgerCodes {
      * {@code ARG_SELECTOR_SHAPE_UNIMPLEMENTED} 分开，是因为两者修的不是同一处：前者缺的是 {@code @At.target}
      * 的匹配器，后者缺的是方法选择器的匹配器——混成一个码，修掉一种之后另一种就从数字里消失了。
      */
-    public static final String ARG_AT_TARGET_SHAPE_UNIMPLEMENTED = "ARG_AT_TARGET_SHAPE_UNIMPLEMENTED";
+    public static final String ARG_AT_TARGET_SHAPE_UNIMPLEMENTED = dev.unimute.failure.LedgerCodes.ARG_AT_TARGET_SHAPE_UNIMPLEMENTED;
 
     /**
      * 实参族注解的 {@code @At(target=…)} 是合法的不带描述符形态（{@code mix}、{@code Sink.mix}）：
@@ -171,7 +175,7 @@ public final class LedgerCodes {
      *
      * <p>与 {@code ArgGapCode.AT_TARGET_WITHOUT_DESCRIPTOR_UNSUPPORTED} 一一对应。
      */
-    public static final String ARG_AT_TARGET_WITHOUT_DESCRIPTOR = "ARG_AT_TARGET_WITHOUT_DESCRIPTOR";
+    public static final String ARG_AT_TARGET_WITHOUT_DESCRIPTOR = dev.unimute.failure.LedgerCodes.ARG_AT_TARGET_WITHOUT_DESCRIPTOR;
 
     /**
      * 选择器是合法的量词/正则形态（{@code name*}、{@code name+}、{@code *}、{@code /pattern/}），
@@ -180,16 +184,16 @@ public final class LedgerCodes {
      * <p>{@code @Inject} 一族的缺口；{@code @ModifyArg} 一族的同形缺口走 {@code ARG_SELECTOR_SHAPE_UNIMPLEMENTED}，
      * 两张码各自的产出点分开，报表才分得清是哪个解析器没承载。
      */
-    public static final String SELECTOR_SHAPE_UNIMPLEMENTED = "SELECTOR_SHAPE_UNIMPLEMENTED";
+    public static final String SELECTOR_SHAPE_UNIMPLEMENTED = dev.unimute.failure.LedgerCodes.SELECTOR_SHAPE_UNIMPLEMENTED;
 
     /** {@code @Accessor} 的目标类自己没有声明这个字段（上游只在目标类自身的成员表里找）。 */
-    public static final String ACCESSOR_FIELD_ABSENT = "ACCESSOR_FIELD_ABSENT";
+    public static final String ACCESSOR_FIELD_ABSENT = dev.unimute.failure.LedgerCodes.ACCESSOR_FIELD_ABSENT;
 
     /** {@code @Accessor} 的目标字段名字在、描述符不同；定位口径是名字 + 描述符，不按名字单独匹配。 */
-    public static final String ACCESSOR_FIELD_DESCRIPTOR_MISMATCH = "ACCESSOR_FIELD_DESCRIPTOR_MISMATCH";
+    public static final String ACCESSOR_FIELD_DESCRIPTOR_MISMATCH = dev.unimute.failure.LedgerCodes.ACCESSOR_FIELD_DESCRIPTOR_MISMATCH;
 
     /** {@code @Accessor} 的处理器是 static，而目标字段是实例字段（上游 {@code checkModifiers} 硬失败）。 */
-    public static final String ACCESSOR_STATIC_MISMATCH = "ACCESSOR_STATIC_MISMATCH";
+    public static final String ACCESSOR_STATIC_MISMATCH = dev.unimute.failure.LedgerCodes.ACCESSOR_STATIC_MISMATCH;
 
     /**
      * 生成式成员的桥方法没有写入：目标类已经声明了同名同描述符的方法，接口已被既有成员满足。
@@ -198,34 +202,34 @@ public final class LedgerCodes {
      * （{@code AccessorInfo.locate}），另一个 Mixin 合入的同签名方法同样会让它落空——此时再加一份字节
      * 只会在类文件里出现两个同名同描述符的方法。
      */
-    public static final String GENERATED_MEMBER_SKIPPED = "GENERATED_MEMBER_SKIPPED";
+    public static final String GENERATED_MEMBER_SKIPPED = dev.unimute.failure.LedgerCodes.GENERATED_MEMBER_SKIPPED;
 
     /** {@code @Invoker} 的目标类自己没有声明这个目标方法。 */
-    public static final String INVOKER_METHOD_ABSENT = "INVOKER_METHOD_ABSENT";
+    public static final String INVOKER_METHOD_ABSENT = dev.unimute.failure.LedgerCodes.INVOKER_METHOD_ABSENT;
 
     /** {@code @Invoker} 的目标方法名字在、描述符不同；转发要求描述符逐字一致。 */
-    public static final String INVOKER_METHOD_DESCRIPTOR_MISMATCH = "INVOKER_METHOD_DESCRIPTOR_MISMATCH";
+    public static final String INVOKER_METHOD_DESCRIPTOR_MISMATCH = dev.unimute.failure.LedgerCodes.INVOKER_METHOD_DESCRIPTOR_MISMATCH;
 
     /** {@code @Invoker} 的处理器是 static，而目标方法是实例方法（上游 {@code checkModifiers} 硬失败）。 */
-    public static final String INVOKER_STATIC_MISMATCH = "INVOKER_STATIC_MISMATCH";
+    public static final String INVOKER_STATIC_MISMATCH = dev.unimute.failure.LedgerCodes.INVOKER_STATIC_MISMATCH;
 
     /** {@code @Invoker} 的目标方法是 abstract：目标类自己不提供可调用的落点。 */
-    public static final String INVOKER_TARGET_ABSTRACT = "INVOKER_TARGET_ABSTRACT";
+    public static final String INVOKER_TARGET_ABSTRACT = dev.unimute.failure.LedgerCodes.INVOKER_TARGET_ABSTRACT;
 
     /** {@code @Invoker} 指向构造器，但处理器不是 static，或返回值不是目标类类型。 */
-    public static final String INVOKER_FACTORY_SHAPE_UNSUPPORTED = "INVOKER_FACTORY_SHAPE_UNSUPPORTED";
+    public static final String INVOKER_FACTORY_SHAPE_UNSUPPORTED = dev.unimute.failure.LedgerCodes.INVOKER_FACTORY_SHAPE_UNSUPPORTED;
 
     /** 要生成的桥方法与目标类既有成员同名同描述符：不覆盖既有成员。 */
-    public static final String GENERATED_MEMBER_EXISTS = "GENERATED_MEMBER_EXISTS";
+    public static final String GENERATED_MEMBER_EXISTS = dev.unimute.failure.LedgerCodes.GENERATED_MEMBER_EXISTS;
 
     /**
      * {@code @Group} 要求组内至少落成 N 处，实际不足（上游 {@code InjectorGroupInfo.validate()} 的
      * {@code total < min} 分支）。
      */
-    public static final String GROUP_MIN_UNMET = "GROUP_MIN_UNMET";
+    public static final String GROUP_MIN_UNMET = dev.unimute.failure.LedgerCodes.GROUP_MIN_UNMET;
 
     /** {@code @Group} 允许组内至多落成 N 处，实际超出（上游同方法的 {@code total > max} 分支）。 */
-    public static final String GROUP_MAX_EXCEEDED = "GROUP_MAX_EXCEEDED";
+    public static final String GROUP_MAX_EXCEEDED = dev.unimute.failure.LedgerCodes.GROUP_MAX_EXCEEDED;
 
     private LedgerCodes() {
     }

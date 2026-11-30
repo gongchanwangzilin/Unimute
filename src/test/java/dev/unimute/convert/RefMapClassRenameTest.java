@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.unimute.preflight.host.MappingProfile;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
 
@@ -30,7 +31,7 @@ class RefMapClassRenameTest {
                     }
                   }
                 }
-                """.formatted(MIXIN)));
+                """.formatted(MIXIN)), SrgMapping.shared(), MappingProfile.minecraft1201());
 
         assertTrue(refMap.hasClassRenames(), "裸类名条目必须被认成类映射，不是被丢掉");
         assertEquals(
@@ -48,7 +49,7 @@ class RefMapClassRenameTest {
                     }
                   }
                 }
-                """.formatted(MIXIN)));
+                """.formatted(MIXIN)), SrgMapping.shared(), MappingProfile.minecraft1201());
 
         assertFalse(refMap.hasClassRenames(), "成员条目的值是 L<class>;member，不是类映射");
         assertEquals(
@@ -70,7 +71,7 @@ class RefMapClassRenameTest {
                     }
                   }
                 }
-                """));
+                """), SrgMapping.shared(), MappingProfile.minecraft1201());
 
         assertTrue(refMap.hasClassRenames());
         assertEquals(
@@ -88,7 +89,7 @@ class RefMapClassRenameTest {
                     }
                   }
                 }
-                """.formatted(MIXIN)));
+                """.formatted(MIXIN)), SrgMapping.shared(), MappingProfile.minecraft1201());
 
         assertEquals(
                 "net.minecraft.other.Thing",

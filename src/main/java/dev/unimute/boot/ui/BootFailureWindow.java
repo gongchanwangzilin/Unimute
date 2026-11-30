@@ -68,7 +68,6 @@ public final class BootFailureWindow {
     private static final int FRAME_ROWS = 6;
 
     /** 判定界面上能不能画中文的探针串：覆盖本页用到的字。 */
-    private static final String CJK_PROBE = "启动失败加载器崩溃关闭复制已复制码崩溃文件报告首帧未写出模组宿主完整内容见";
 
     private static final Color SHELL = new Color(0x1E1E1E);
     private static final Color FIELD = new Color(0x252526);
@@ -116,7 +115,10 @@ public final class BootFailureWindow {
 
     private static void present(BootFailure.Page page, CountDownLatch closed) {
         Font font = BootProgress.pickFont();
-        SplashText text = SplashText.forGlyphs(font.canDisplayUpTo(CJK_PROBE) == -1);
+        // 与启动屏同一条规矩：失败页也是早期界面，**一律英文**。这里曾经按 AWT 字体的 CJK 能力选中文表，
+        // 而屏幕上那几行不一定由这个字体画（MC 的字体资源就绪前没有 CJK 字形）——判据问错了读者。
+        SplashText.requireAsciiEarly();
+        SplashText text = SplashText.EARLY;
         Map<String, Field> blocks = new LinkedHashMap<>();
 
         JFrame frame = new JFrame(text.get("title") + " · " + page.code());

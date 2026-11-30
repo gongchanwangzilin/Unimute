@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
 
 /**
  * 启动界面「模组」那一格的数据：读 {@code <gameDir>/unimute-report.json}，<b>报告里写什么就显示什么</b>。
@@ -94,24 +95,48 @@ final class SplashMods {
 
     private SplashMods() {}
 
-    /** 盘上那份报告是谁写的：这是三件事，不许合成一个布尔。 */
+    /** 盘上那份报告是谁写的：这是四件事，不许合成一个布尔，也不许折成一个「不是本轮」。 */
     enum Origin {
         /** 盘上没有报告（本次启动还没写到那一步）。 */
         NONE,
         /** 当前这个进程写的。 */
         THIS_RUN,
         /** 别的进程写的（上一次启动留下的，或者任何一步把旧文件碰新了）。 */
-        OTHER_RUN
+        OTHER_RUN,
+        /**
+         * 文件在，但读不出来。
+         *
+         * <p>独立成一档的理由是两头的后果都不可接受：折进 {@link #OTHER_RUN} 会让一份坏掉的报告
+         * 看起来只是过期；往外抛则用一次修饰性读出把整次启动打死。而这个形态**本来就会出现**——
+         * 盘上那份是上一个进程写的，写方当时用的 {@code Files.writeString} 不是原子的，被强杀时留下的就是半截 JSON。
+         *
+         * <p><b>这一档的前提是「写方原子」</b>（{@code host/LoadReportWriter} 改成写临时文件再
+         * {@code ATOMIC_MOVE}），<b>不是</b>「随便读不出都忽略」。两者差着一个很贵的后果：写方原子之后，
+         * 读不出来只可能是真坏了（磁盘、权限、别人手工改过），值得有人去看；写方一旦退回非原子，
+         * 「读不出来」就会既来自「另一个进程正在写」也来自「写坏了」，而这里对两者是同一种处理——
+         * 那个「忽略」会把写方的回归藏起来，症状是报告偶尔缺一次，谁也不会当回事。
+         *
+         * <p>所以：<b>谁把写方改回非原子，就要同时回来改这一档</b>——至少把它降成「本次跳过并带码，
+         * 下一次仍视为缺陷」，而不是永远忽略。这条写在这里而不是只写在提交信息里，因为要改的是这个枚举。
+         */
+        UNREADABLE
     }
+
+    /** 报告读不出来时界面与日志里的码：缺陷照旧要响，只是不再拿启动来响。 */
+    static final String REPORT_UNREADABLE = "UI_LOAD_REPORT_UNREADABLE";
 
     /**
      * 报告来源：按报告里的 {@code run} 身份判，不看文件修改时间。
      *
      * <p>原因见 {@link dev.unimute.failure.LoadReport#putRunIdentity}：文件时间答的是「新不新」，
-     * 而这里问的是「谁写的」。读不出来属于缺陷，抛出去而不是当成「不是本轮」——把读不出当成旧账，
-     * 会让一份坏掉的报告看起来只是过期。
+     * 而这里问的是「谁写的」。
+     *
+     * <p><b>读不出来不往外抛</b>，而是记成 {@link Origin#UNREADABLE} 并当场打码与原因。抛的代价实测过：
+     * 这一步是启动侧的**修饰性**读出（启动屏那一格），而它读的文件是上一个进程写的——被强杀时那份就是半截
+     * JSON。异常从 {@code progress.begin(...)} 冒出去没有任何人接，进程以「未捕获异常」收场：
+     * 加载器连模组都没开始看就没了，而真因只是启动屏少一格字。缺陷照旧是响的，只是不再拿启动来响。
      */
-    static Origin originOf(Path gameDirectory) {
+    static Origin originOf(Path gameDirectory, Consumer<String> out) {
         Path report = gameDirectory.resolve(REPORT_FILE);
         if (!Files.isRegularFile(report)) {
             return Origin.NONE;
@@ -119,9 +144,15 @@ final class SplashMods {
         try {
             var root = new com.fasterxml.jackson.databind.ObjectMapper().readTree(report.toFile());
             return dev.unimute.failure.LoadReport.writtenByThisRun(root) ? Origin.THIS_RUN : Origin.OTHER_RUN;
-        } catch (java.io.IOException unreadable) {
-            throw new java.io.UncheckedIOException("报告读不出来，判不出它是哪一轮写的: " + report, unreadable);
+        } catch (IOException unreadable) {
+            return reportDefect("报告读不出来，判不出它是哪一轮写的: " + report + " · " + unreadable, out);
         }
+    }
+
+    /** 读失败的唯一出口：码与原因打进台账，状态记 {@link Origin#UNREADABLE}（不折成过期、不静默）。 */
+    private static Origin reportDefect(String reason, Consumer<String> out) {
+        out.accept("UNIMUTE_PROGRESS report=unreadable code=" + REPORT_UNREADABLE + " reason=" + reason);
+        return Origin.UNREADABLE;
     }
 
     /** 读报告：不存在、读不出、形状不认识、一条模组都没有，都回「不可用」并写明为什么。 */

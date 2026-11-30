@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "ca56c89bfa713397409b4575cc11f450f5fedb4f71d3a331a421d4237ca87267",
+  "sha256" : "79c98a4ee1b35d9b481a409a331c7fbc9985e36f116c58f89306485c980da4de",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "新增 1 项、变更 2 项、移除 1 项——新增 records/round19/removal-1905.json；变更 build.gradle、src/test/java/dev/unimute/failure/LoadReportTest.java；移除 src/test/java/dev/unimute/failure/CapabilityGapCarryTest.java；依据 CLS-003：CapabilityGap 的 partial-carry 层与 LoadReport#writeJson 在产品里零消费点（审计器 test-only、全树无调用），按「没有消费者不许造调用点」删除，测试随被测对象移除",
-  "chainVersion" : "1.2.176"
+  "lastChangeReason" : "新增 2 项、变更 5 项、移除 1 项——新增 records/round19/removal-1906.json、src/test/java/dev/unimute/host/ModsButtonForgeGeometryTest.java；变更 contracts/version-identity.json、src/test/java/dev/unimute/convert/RefMapClassRenameTest.java、RefMapFieldEntryTest.java、RefMapMemberNameTest.java、RefMapSrgProjectionTest.java；移除 src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java；依据 CLS-003：按钮几何按 Forge 上游原文改固定坐标并换用例，RefMap 四个用例改显式传 profile（断言未动），version-identity 补 1.21.1 线",
+  "chainVersion" : "1.2.180"
 }

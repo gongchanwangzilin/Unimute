@@ -1502,5 +1502,45 @@
     "parentCommit" : "b1e1ed0821840b2922c2052d27167e57349ae3ea",
     "changed" : [ "build.gradle", "records/round19/removal-1905.json", "src/test/java/dev/unimute/failure/CapabilityGapCarryTest.java", "src/test/java/dev/unimute/failure/LoadReportTest.java" ],
     "reason" : "新增 1 项、变更 2 项、移除 1 项——新增 records/round19/removal-1905.json；变更 build.gradle、src/test/java/dev/unimute/failure/LoadReportTest.java；移除 src/test/java/dev/unimute/failure/CapabilityGapCarryTest.java；依据 CLS-003：CapabilityGap 的 partial-carry 层与 LoadReport#writeJson 在产品里零消费点（审计器 test-only、全树无调用），按「没有消费者不许造调用点」删除，测试随被测对象移除"
+  }, {
+    "seq" : 150,
+    "version" : "1.2.177",
+    "manifestSha256" : "09682ec1ed5742e04bbea35a7517c78b4052ce025fa9a51aaae9e6269ca8b7fd",
+    "anchorSha256" : "29c8d1d98322a1a1e7596253cb883f424be2c8d807d55b606c845a538cc16308",
+    "previousEntrySha256" : "1b53ecd5096c3b6999a51a79c4e70e01879144da2e5fa7744342d595f4a921ac",
+    "commit" : "a829ac50e979c32e6d1c2c07faefdbc109b99ca7",
+    "parentCommit" : "19aa7f1c196d2d648aa10b7c34db7b030907b53f",
+    "changed" : [ "build.gradle", "src/test/java/dev/unimute/convert/InstanceEvidencePassThroughTest.java", "src/test/java/dev/unimute/convert/TinyNamespaceGuardTest.java", "src/test/java/dev/unimute/preflight/host/HostMemberAccessTest.java", "src/test/java/dev/unimute/preflight/host/IdentityClassNameStillNeedsRowTest.java" ],
+    "reason" : "新增 3 项、变更 2 项、移除 0 项——新增 src/test/java/dev/unimute/convert/InstanceEvidencePassThroughTest.java、src/test/java/dev/unimute/convert/TinyNamespaceGuardTest.java、src/test/java/dev/unimute/preflight/host/IdentityClassNameStillNeedsRowTest.java；变更 build.gradle、src/test/java/dev/unimute/preflight/host/HostMemberAccessTest.java；依据 CLS-006：L2 把实例证据做成实质化判定的第一级并新增三条用例，L3 删掉重复的 AccessDecision#injectable 并同步其用例"
+  }, {
+    "seq" : 151,
+    "version" : "1.2.178",
+    "manifestSha256" : "59256ea757f5f7e22df5a33397397beff9c0097b68b1cf18ae68f9a557e3dd73",
+    "anchorSha256" : "c74f4664e40366255eb93f910e953b17d415e8dc8aa59087ce5df2db3100e776",
+    "previousEntrySha256" : "6d61d187a4048d7426e95ce60e602216b8e8ac387f67794dd41de53d049221b9",
+    "commit" : "0774c4701b3d22a0ec73c90929bff050e25e0c24",
+    "parentCommit" : "a829ac50e979c32e6d1c2c07faefdbc109b99ca7",
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java；依据 CLS-006：登记三个码（缺口族 ENTRYPOINT_METHOD_REFERENCE_UNRESOLVED，拒绝族 DEPENDENCY_UNRESOLVABLE 与 TARGET_VERSION_UNSUPPORTED），码表与用例同批"
+  }, {
+    "seq" : 152,
+    "version" : "1.2.179",
+    "manifestSha256" : "078c02d71f918f38bb015279d98e889de6836f1f1424a2dd3bcea263665eb462",
+    "anchorSha256" : "60bfba7f642f47b7d80d657e3a8077eb1d3aeda2e967dd32dccc2b44c2fdbdaf",
+    "previousEntrySha256" : "868db43120c4f63668c3161bc05acf18ac7bbe67a1355803a2958aa741304f8f",
+    "commit" : "8e956784a132a447a95800cb414b8cb0d57fe0d5",
+    "parentCommit" : "afac69a443c7d2dea59bae0d82cfb42fe65c182c",
+    "changed" : [ "build.gradle", "src/test/java/dev/unimute/inject/arg/ArgSelectorGapTest.java", "src/test/java/dev/unimute/inject/arg/ModifyArgTest.java" ],
+    "reason" : "新增 0 项、变更 3 项、移除 0 项——build.gradle、src/test/java/dev/unimute/inject/arg/ArgSelectorGapTest.java、src/test/java/dev/unimute/inject/arg/ModifyArgTest.java；依据 CLS-006：登记 CROSS_PLATFORM_API_CONFLICT 与 CRITICAL_DEPENDENCY_CONFLICT（命中判据写在 javadoc），并把 L4 合并带进的空守卫改成 Optional 链后重算记账链"
+  }, {
+    "seq" : 153,
+    "version" : "1.2.180",
+    "manifestSha256" : "79c98a4ee1b35d9b481a409a331c7fbc9985e36f116c58f89306485c980da4de",
+    "anchorSha256" : "b839e1deb7a6d832bd5276e1251e3b7b3715eeab91a4f2966f8cf7793fd1c76d",
+    "previousEntrySha256" : "6bc4bd6bf93518fa95e8a14696cf2e996fa618131513b9c1d793a432ef0cdee5",
+    "commit" : "6beaa7924c05166eaa2c8273d0b72e91c6ee2057",
+    "parentCommit" : "33d07acc7a7f172ee364f2661879c19b88293631",
+    "changed" : [ "contracts/version-identity.json", "records/round19/removal-1906.json", "src/test/java/dev/unimute/convert/RefMapClassRenameTest.java", "src/test/java/dev/unimute/convert/RefMapFieldEntryTest.java", "src/test/java/dev/unimute/convert/RefMapMemberNameTest.java", "src/test/java/dev/unimute/convert/RefMapSrgProjectionTest.java", "src/test/java/dev/unimute/host/ModsButtonForgeGeometryTest.java", "src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java" ],
+    "reason" : "新增 2 项、变更 5 项、移除 1 项——新增 records/round19/removal-1906.json、src/test/java/dev/unimute/host/ModsButtonForgeGeometryTest.java；变更 contracts/version-identity.json、src/test/java/dev/unimute/convert/RefMapClassRenameTest.java、RefMapFieldEntryTest.java、RefMapMemberNameTest.java、RefMapSrgProjectionTest.java；移除 src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java；依据 CLS-003：按钮几何按 Forge 上游原文改固定坐标并换用例，RefMap 四个用例改显式传 profile（断言未动），version-identity 补 1.21.1 线"
   } ]
 }

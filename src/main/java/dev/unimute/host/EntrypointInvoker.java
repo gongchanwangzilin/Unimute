@@ -331,25 +331,20 @@ public final class EntrypointInvoker {
         if (!hasKotlinMetadata(type)) {
             return Optional.empty();
         }
-        // 「没有这个字段」「不是静态」「类型不符」都是这种形态的正常回答，不是错误，所以它们全部落在
-        // 一条流上：既不用 catch 把缺席译成空值（SC002/SC004），也不留 isEmpty 守卫提前 return（SC006）。
+        // 用「取字段表再筛」而不是 `getField` + catch：没有这个字段是**这个类不是 object 形态**的正常回答，
+        // 不该靠异常表达；catch 里再返回默认值正是 SC002/SC004 要拦的形态（把「没读到」写成「没有」）。
         return java.util.Arrays.stream(type.getFields())
                 .filter(candidate -> candidate.getName().equals(INSTANCE_FIELD))
                 .filter(candidate -> Modifier.isStatic(candidate.getModifiers()))
                 .filter(candidate -> type.isAssignableFrom(candidate.getType()))
                 .findFirst()
-                .map(EntrypointInvoker::singletonOf);
+                .flatMap(EntrypointInvoker::singletonValue);
     }
 
-    /**
-     * 读 {@code INSTANCE} 字段的值：读得到就返回实例，读不到（值本身是 null）由 {@link Optional#map} 折成空。
-     *
-     * <p>不可访问是**错误**（上游一定能读到那个字段），所以这里抛出而不是折成空值——
-     * 折成空会让「Kotlin object 取不到实例」看起来像「这个类不是 object 形态」，两种结局完全不同。
-     */
-    private static Object singletonOf(Field field) {
+    /** 取静态单例字段的值；取不到（不可访问）是加载器视角的错误，必须抛而不是回落。 */
+    private static Optional<Object> singletonValue(Field field) {
         try {
-            return field.get(null);
+            return Optional.ofNullable(field.get(null));
         } catch (IllegalAccessException denied) {
             throw new IllegalStateException("Kotlin object 的 " + field.getDeclaringClass().getName() + "."
                     + INSTANCE_FIELD + " 不可访问（模块或可见性限制）：入口点无法取到那个唯一实例", denied);

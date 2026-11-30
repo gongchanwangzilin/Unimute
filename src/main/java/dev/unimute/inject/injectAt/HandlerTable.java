@@ -76,7 +76,7 @@ public final class HandlerTable implements HandlerLookup {
     }
 
     private static ClassEntry refuseUnreadableOwner(RuntimeException malformed) {
-        String detail = malformed.getClass().getSimpleName() + ": " + malformed.getMessage();
+        String detail = malformed.getClass().getSimpleName() + ": " + Failures.messageOf(malformed);
         return new ClassEntry(Map.of(), Optional.of("字节码无法解析（" + detail + "）"));
     }
 

@@ -1,7 +1,5 @@
 package dev.unimute.host;
 
-import dev.unimute.host.arbitration.ArbitrationDecision;
-import dev.unimute.host.arbitration.ArbitrationFinding;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -36,20 +34,15 @@ public interface LaunchChoice {
     /**
      * 问玩家一处冲突怎么处理。
      *
-     * @param finding 要裁决的那条结论（选项由它给，界面不许自己编选项）
-     * @return 玩家的决定；空表示关窗或 Esc——调用方必须按「不挑边」处理，而不是取默认值
+     * <p>只收三个参数（标题 / 正文 / 选项个数）：界面不 import 仲裁模型，也不自己编选项——
+     * 选项由 {@code host/arbitration/LaunchChoiceModel} 造，下标由它校验、决定由它确认。
+     *
+     * @param title       窗口标题
+     * @param lines       正文（已是 ASCII，排版字符由界面自己加）
+     * @param optionCount 选项个数，下标 {@code 0..optionCount-1}
+     * @return 玩家选中的下标；{@code -1} 表示关窗或 Esc——调用方必须按「不挑边」处理
      */
-    Optional<ArbitrationDecision> choose(ArbitrationFinding finding);
-
-    /** 界面上要显示的标题（两边共用一句，免得界面和日志各写一种说法）。 */
-    static String title(ArbitrationFinding finding) {
-        return "Unimute: " + finding.kind().name() + " · " + finding.subject();
-    }
-
-    /** 界面上要显示的正文：用结论自己的日志行，不另写一段话。 */
-    static List<String> lines(ArbitrationFinding finding) {
-        return List.of(finding.logLine());
-    }
+    int ask(String title, List<String> lines, int optionCount);
 
     /** 装配点：启动早期由界面侧装一次，之后只读。 */
     static void install(LaunchChoice choice) {

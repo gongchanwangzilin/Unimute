@@ -564,16 +564,19 @@ public final class LoaderMain {
                         + "我们不替你挑边 detail=" + finding.logLine());
                 return EXIT_REFUSED;
             }
-            java.util.Optional<dev.unimute.host.arbitration.ArbitrationDecision> decision =
-                    ui.get().choose(finding);
-            if (decision.isEmpty()) {
+            dev.unimute.host.arbitration.LaunchChoiceModel model =
+                    new dev.unimute.host.arbitration.LaunchChoiceModel(finding);
+            int picked = ui.get().ask(model.title(), model.lines(), model.optionCount());
+            if (picked < 0) {
                 out.println("REFUSED code=" + LaunchChoice.UNAVAILABLE + " subject=" + finding.subject()
                         + " reason=玩家关窗或没有选择；我们不替你挑边 detail=" + finding.logLine());
                 return EXIT_REFUSED;
             }
+            model.selectOption(picked);
             dev.unimute.host.arbitration.LaunchArbitration.Applied applied =
                     dev.unimute.host.arbitration.LaunchArbitration.decide(
-                            inputs, finding, decision.get(), rulesFingerprint, artifacts, java.time.Instant.now());
+                            inputs, finding, model.confirm(), rulesFingerprint, artifacts,
+                            java.time.Instant.now());
             out.println("arbitration applied subject=" + applied.finding().subject()
                     + " chose=" + applied.choice().chose() + " " + applied.outcome().summaryLine());
         }

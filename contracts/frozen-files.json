@@ -1,12 +1,12 @@
 {
-  "frozenVersion" : "1.2.175",
+  "frozenVersion" : "1.2.176",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 0 项、变更 1 项、移除 0 项——build.gradle；依据 CLS-006（承载面完整）：补 guava 31.1-jre 到编译期可见性，版本照 1.20.1 version json 的 libraries 段原文（com.google.guava:guava:31.1-jre），落地 libs/guava-31.1-jre.jar 并记 sha256，只 compileOnly；上游 GuiOverlayManager#getOverlays() 的 ImmutableList 返回类型不在编译 classpath 上就声明不出来",
-    "added" : [ ],
-    "changed" : [ "build.gradle（9d397c83309686e8467496b5fbee15b6fd73ad2f2619c50ec45043d7bc5f7f11 → 530164b0304293184d939e3f227895101278c30a786ad3ca15716b75cc1333a8）" ],
-    "removed" : [ ]
+    "reason" : "新增 1 项、变更 2 项、移除 1 项——新增 records/round19/removal-1905.json；变更 build.gradle、src/test/java/dev/unimute/failure/LoadReportTest.java；移除 src/test/java/dev/unimute/failure/CapabilityGapCarryTest.java；依据 CLS-003：CapabilityGap 的 partial-carry 层与 LoadReport#writeJson 在产品里零消费点（审计器 test-only、全树无调用），按「没有消费者不许造调用点」删除，测试随被测对象移除",
+    "added" : [ "records/round19/removal-1905.json" ],
+    "changed" : [ "build.gradle（530164b0304293184d939e3f227895101278c30a786ad3ca15716b75cc1333a8 → c28019b844ae87495f8b2a47a889ad21de4f67d5cd74607dfc49a2dac5f0e717）", "src/test/java/dev/unimute/failure/LoadReportTest.java（35e3c167d610d55cc4e8df185fc5990c110299f14a81371b8706f89dc61a5fc8 → 922b1fcd37dc24502c884bbe2fd7891f872fdbb3df75fe911d5b49abd5eeaedf）" ],
+    "removed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCarryTest.java" ]
   },
   "changes" : [ {
     "reason" : "CLS-016 归档：新增 9 项、变更 9 项、移除 0 项——新增 records/round6/monitoring-6001.json（第六轮监测记录）与 5 个静态检查样本、3 个测试类（LoaderMainTest / CommandCatalogTest 等），变更 ContractIntegrityTest.java（重算链校验、理由-vs-diff、方法级删除检测）、SealedFailureBranchTest.java、NeoForgeConverterTest.java、EntrypointArgumentPreflightTest.java、RealArtifactTest.java、StaticCheckRulesTest.java、ProductionPathCodesTest.java 与对应样本，全部是本轮门禁硬化与静态规则修复的实测。",
@@ -788,6 +788,11 @@
     "added" : [ ],
     "changed" : [ "build.gradle（9d397c83309686e8467496b5fbee15b6fd73ad2f2619c50ec45043d7bc5f7f11 → 530164b0304293184d939e3f227895101278c30a786ad3ca15716b75cc1333a8）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "新增 1 项、变更 2 项、移除 1 项——新增 records/round19/removal-1905.json；变更 build.gradle、src/test/java/dev/unimute/failure/LoadReportTest.java；移除 src/test/java/dev/unimute/failure/CapabilityGapCarryTest.java；依据 CLS-003：CapabilityGap 的 partial-carry 层与 LoadReport#writeJson 在产品里零消费点（审计器 test-only、全树无调用），按「没有消费者不许造调用点」删除，测试随被测对象移除",
+    "added" : [ "records/round19/removal-1905.json" ],
+    "changed" : [ "build.gradle（530164b0304293184d939e3f227895101278c30a786ad3ca15716b75cc1333a8 → c28019b844ae87495f8b2a47a889ad21de4f67d5cd74607dfc49a2dac5f0e717）", "src/test/java/dev/unimute/failure/LoadReportTest.java（35e3c167d610d55cc4e8df185fc5990c110299f14a81371b8706f89dc61a5fc8 → 922b1fcd37dc24502c884bbe2fd7891f872fdbb3df75fe911d5b49abd5eeaedf）" ],
+    "removed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCarryTest.java" ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -910,7 +915,6 @@
     "src/test/java/dev/unimute/depend/PlatformIdentityDependencyTest.java" : [ "callerCanDeclareExtraProvidedIdsWithoutChangingThePlatformTable", "genuinelyMissingRequiredDependencyIsStillRefusedWithNames", "ordinaryFabricArtifactDeclaringMinecraftAndLoaderPasses" ],
     "src/test/java/dev/unimute/depend/VersionRangePredicateSyntaxTest.java" : [ "brokenSyntaxIsReportedAsUnparseableNotAsMismatch", "emptyPrereleaseMarkerKeepsTheBoundExclusive", "endpointKeepsPrereleaseRank", "newMinorLineDoesNotAcceptOurTarget", "openLowerBoundMavenRangeMatchesAnythingAbove", "prereleaseEndpointComparesByRank", "wildcardsAreEvaluable" ],
     "src/test/java/dev/unimute/failure/AttributionTableTest.java" : [ "duplicateRegistrationSplitsByWhetherTheSourceIsTheSameArtifact", "everyRegisteredGapCodeHasAnAnswer", "malformedSelectorIsTheModsFaultEvenThoughItStaysInTheEnum", "memberUnresolvedDependsOnCoverageAndNothingElse", "tableKeysAreAllBackedByDeclaredCodes", "unknownCodeThrowsInsteadOfDefaulting" ],
-    "src/test/java/dev/unimute/failure/CapabilityGapCarryTest.java" : [ "carryDoesNotChangePerCodeCounting", "countsMustBeConsistent", "fullyCarriedIsNotAGapAtAll", "partiallyCarriedGapSaysHowMuchItCarried", "unchangedGapMeansNothingWasCarried" ],
     "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" : [ "enumAndRegisteredStringsAgree", "everyCodeComesFromADeclaredGapFamily", "registeredSetMatchesDeclaredCodesExactly", "unknownCodesAreNotTreatedAsCapabilityGaps" ],
     "src/test/java/dev/unimute/failure/CapabilityGapTest.java" : [ "blankFieldsAreRefused", "countsAreGroupedByCodeWithoutDroppingEntries", "registeredCodeIsAcceptedAndCarriesItsEvidence", "unregisteredCodeIsRefusedAtConstruction", "vagueReasonsAreRefused" ],
     "src/test/java/dev/unimute/failure/EventCodesTest.java" : [ "eventCodesAreNotCapabilityGaps", "eventCodesAreNotRefusalCodes", "eventCodesAreStableAndListedOnce" ],
@@ -1100,7 +1104,7 @@
   },
   "files" : [ {
     "path" : "build.gradle",
-    "sha256" : "530164b0304293184d939e3f227895101278c30a786ad3ca15716b75cc1333a8"
+    "sha256" : "c28019b844ae87495f8b2a47a889ad21de4f67d5cd74607dfc49a2dac5f0e717"
   }, {
     "path" : "contracts/clauses.json",
     "sha256" : "d2e4d5489db57290fae201ab3f705800a3a6161e59f7c1a1b2d7703625ec8dd0"
@@ -1125,6 +1129,9 @@
   }, {
     "path" : "records/round19/removal-1904.json",
     "sha256" : "e37552e598f012ef4d2febe7c3c6f48131e505de0518e771792f6c48128d3e01"
+  }, {
+    "path" : "records/round19/removal-1905.json",
+    "sha256" : "f618c9f811601a1ea7615a0ceaa9371e886b8e4575f942eac332386cae5237b4"
   }, {
     "path" : "records/round2/monitoring-2001.json",
     "sha256" : "4dbcf1f017c0cac3aecb4ab7631a7d8fd67ec8d2dedf300cc57f523b00c27819"
@@ -1612,9 +1619,6 @@
     "path" : "src/test/java/dev/unimute/failure/AttributionTableTest.java",
     "sha256" : "2f2e595e6f87d5a1f316ec27f8857b8f2b6aaa174171e36d4f17ff51a1a50b55"
   }, {
-    "path" : "src/test/java/dev/unimute/failure/CapabilityGapCarryTest.java",
-    "sha256" : "070ffde547ee14da24c1c095baa891d7f458171623df3f718f6bbf5f9f058f95"
-  }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java",
     "sha256" : "6cc6dec3b5822018e89d2c10042af93b39fc15a16dd302ad5005adb60e2ce8c7"
   }, {
@@ -1640,7 +1644,7 @@
     "sha256" : "b19d11dbdea5c0b63e40d66266936831127889d8d99bef2fdae45639c8962b96"
   }, {
     "path" : "src/test/java/dev/unimute/failure/LoadReportTest.java",
-    "sha256" : "35e3c167d610d55cc4e8df185fc5990c110299f14a81371b8706f89dc61a5fc8"
+    "sha256" : "922b1fcd37dc24502c884bbe2fd7891f872fdbb3df75fe911d5b49abd5eeaedf"
   }, {
     "path" : "src/test/java/dev/unimute/failure/RefusalCycleAndImpersonationBucketTest.java",
     "sha256" : "b54d0df36ea34399da4b8f2ed8df5f7c3e0c1efe7889d5d90a8ce9168670b60c"

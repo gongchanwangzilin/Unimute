@@ -151,7 +151,8 @@ public final class LoaderPipeline {
      * 而真实启动走的是装配路径（宿主索引 + 成员投影），那条路必须显式传进来。
      * 没有表时装配层会印一行自述，不会静默地「什么都没投影」。
      */
-    private TargetProjection targetProjection = TargetProjection.shared();
+    // 运行期命名空间按**目标版本**的档案给（这是装配前的默认值；制品自己的版本声明由转换器逐件判）。
+    private TargetProjection targetProjection = TargetProjection.shared(MappingProfile.minecraft1201());
 
     private FabricConverter fabricConverter = new FabricConverter(MappingProfile.minecraft1201(), targetProjection);
 

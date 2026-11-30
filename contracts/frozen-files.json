@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.186",
+  "frozenVersion" : "1.2.187",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/inject/arg/ArgSelectorGapTest.java（:114 的承载方法断言由 mix 改回 call，@At.target 是注入点不是承载方法）；依据 CLS-030 同族的「判据必须与上游语义一致」，条款 CLS-005（注入目标缺失不许降级）。",
-    "added" : [ ],
-    "changed" : [ "src/test/java/dev/unimute/inject/arg/ArgSelectorGapTest.java（b2ff055dc0d6f5fc4fe139136329a39e6fbdcc39db31920a12032ad064f31384 → bfad77f7f572cccf55a848a45aa4b06f02749294e9bfd8b11c9e4364ff0d985e）" ],
+    "reason" : "新增 1 项、变更 1 项、移除 0 项。新增 src/test/java/dev/unimute/depend/VersionRangePrereleaseSuffixTest.java；变更 src/main/java/dev/unimute/contract/ContractFreezer.java（理由校验里的英文空话词改成整词匹配，否则真实路径中 Suffix 一类的词会被误判成空话）。依据 CLS-016 与 CLS-024。",
+    "added" : [ "src/test/java/dev/unimute/depend/VersionRangePrereleaseSuffixTest.java" ],
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java（910dee0579c4726e786809a48cfa4b0c3454fdbdfd76ae68896eaf8c6ff2e739 → 78d94594d173d1b7d14c6720e1e1b280998eba50c42a8a8cae3edafbd08e1d74）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -843,6 +843,11 @@
     "added" : [ ],
     "changed" : [ "src/test/java/dev/unimute/inject/arg/ArgSelectorGapTest.java（b2ff055dc0d6f5fc4fe139136329a39e6fbdcc39db31920a12032ad064f31384 → bfad77f7f572cccf55a848a45aa4b06f02749294e9bfd8b11c9e4364ff0d985e）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "新增 1 项、变更 1 项、移除 0 项。新增 src/test/java/dev/unimute/depend/VersionRangePrereleaseSuffixTest.java；变更 src/main/java/dev/unimute/contract/ContractFreezer.java（理由校验里的英文空话词改成整词匹配，否则真实路径中 Suffix 一类的词会被误判成空话）。依据 CLS-016 与 CLS-024。",
+    "added" : [ "src/test/java/dev/unimute/depend/VersionRangePrereleaseSuffixTest.java" ],
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java（910dee0579c4726e786809a48cfa4b0c3454fdbdfd76ae68896eaf8c6ff2e739 → 78d94594d173d1b7d14c6720e1e1b280998eba50c42a8a8cae3edafbd08e1d74）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -968,6 +973,7 @@
     "src/test/java/dev/unimute/depend/NeoForgeArrayLiteralTest.java" : [ "contentAfterTheArrayIsAMalformedValue", "emptyArrayIsRead", "emptyElementIsAMalformedValue", "missingClosingBracketIsAMalformedValue", "missingCommaBetweenElementsIsAMalformedValue", "multilineArrayConsumesEveryPhysicalLine", "multilineArrayWithTrailingCommaAndCommentsIsRead", "nestedArrayAndInlineTableElementsAreRead", "singleLineArrayIsReadAsAnArrayLiteral" ],
     "src/test/java/dev/unimute/depend/PlatformIdentityDependencyTest.java" : [ "callerCanDeclareExtraProvidedIdsWithoutChangingThePlatformTable", "genuinelyMissingRequiredDependencyIsStillRefusedWithNames", "ordinaryFabricArtifactDeclaringMinecraftAndLoaderPasses" ],
     "src/test/java/dev/unimute/depend/VersionRangePredicateSyntaxTest.java" : [ "brokenSyntaxIsReportedAsUnparseableNotAsMismatch", "emptyPrereleaseMarkerKeepsTheBoundExclusive", "endpointKeepsPrereleaseRank", "newMinorLineDoesNotAcceptOurTarget", "openLowerBoundMavenRangeMatchesAnythingAbove", "prereleaseEndpointComparesByRank", "wildcardsAreEvaluable" ],
+    "src/test/java/dev/unimute/depend/VersionRangePrereleaseSuffixTest.java" : [ "coreSegmentsAreNeverTruncated", "segmentedPrereleaseEndpointIsEvaluable" ],
     "src/test/java/dev/unimute/failure/AttributionTableTest.java" : [ "duplicateRegistrationSplitsByWhetherTheSourceIsTheSameArtifact", "everyRegisteredGapCodeHasAnAnswer", "malformedSelectorIsTheModsFaultEvenThoughItStaysInTheEnum", "memberUnresolvedDependsOnCoverageAndNothingElse", "tableKeysAreAllBackedByDeclaredCodes", "unknownCodeThrowsInsteadOfDefaulting" ],
     "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" : [ "enumAndRegisteredStringsAgree", "everyCodeComesFromADeclaredGapFamily", "registeredSetMatchesDeclaredCodesExactly", "unknownCodesAreNotTreatedAsCapabilityGaps" ],
     "src/test/java/dev/unimute/failure/CapabilityGapTest.java" : [ "blankFieldsAreRefused", "countsAreGroupedByCodeWithoutDroppingEntries", "registeredCodeIsAcceptedAndCarriesItsEvidence", "unregisteredCodeIsRefusedAtConstruction", "vagueReasonsAreRefused" ],
@@ -1314,7 +1320,7 @@
     "sha256" : "7223b26464e498c6775131ccab00f1b2574ca667a576402b0cb78c512f720732"
   }, {
     "path" : "src/main/java/dev/unimute/contract/ContractFreezer.java",
-    "sha256" : "910dee0579c4726e786809a48cfa4b0c3454fdbdfd76ae68896eaf8c6ff2e739"
+    "sha256" : "78d94594d173d1b7d14c6720e1e1b280998eba50c42a8a8cae3edafbd08e1d74"
   }, {
     "path" : "src/main/java/dev/unimute/contract/ContractFreezerMain.java",
     "sha256" : "c201a22dd3aca490b7ebdad8a15d29d608083740d3a92648b654b49c640e7cec"
@@ -1693,6 +1699,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/depend/VersionRangePredicateSyntaxTest.java",
     "sha256" : "139541c7f417c0a471ffd929c02f1207a82fa60b9648adb77af379cf8089bb11"
+  }, {
+    "path" : "src/test/java/dev/unimute/depend/VersionRangePrereleaseSuffixTest.java",
+    "sha256" : "9fd462360b18dac7a540af051123b175332d19399c1aa70aaa48b8a3f1cb02c9"
   }, {
     "path" : "src/test/java/dev/unimute/failure/AttributionTableTest.java",
     "sha256" : "2f2e595e6f87d5a1f316ec27f8857b8f2b6aaa174171e36d4f17ff51a1a50b55"

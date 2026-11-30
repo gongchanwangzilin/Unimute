@@ -1602,5 +1602,15 @@
     "parentCommit" : "306a8c23ae01d31d5907701c07bedc0498c8112b",
     "changed" : [ "src/test/java/dev/unimute/inject/arg/ArgSelectorGapTest.java" ],
     "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/inject/arg/ArgSelectorGapTest.java（:114 的承载方法断言由 mix 改回 call，@At.target 是注入点不是承载方法）；依据 CLS-030 同族的「判据必须与上游语义一致」，条款 CLS-005（注入目标缺失不许降级）。"
+  }, {
+    "seq" : 160,
+    "version" : "1.2.187",
+    "manifestSha256" : "e4d4170ba3f89623cf6474ee57817c1f55319364986553cdfd241459a0c73bb3",
+    "anchorSha256" : "76ed668d07ac94161d8fd3e9d5c3c26445adaf5f5e11f532b6bae22e798f3ed2",
+    "previousEntrySha256" : "00f9f53465bd5bbc7a2072cfc380a611cc118f62bcd6eaa64ad9c49d04c166d0",
+    "commit" : "856c48dbdb14a8132374e754d6acfbcb797ef368",
+    "parentCommit" : "b74a867933c2f4c8d9894310a3e8bbe8eae88369",
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java", "src/test/java/dev/unimute/depend/VersionRangePrereleaseSuffixTest.java" ],
+    "reason" : "新增 1 项、变更 1 项、移除 0 项。新增 src/test/java/dev/unimute/depend/VersionRangePrereleaseSuffixTest.java；变更 src/main/java/dev/unimute/contract/ContractFreezer.java（理由校验里的英文空话词改成整词匹配，否则真实路径中 Suffix 一类的词会被误判成空话）。依据 CLS-016 与 CLS-024。"
   } ]
 }

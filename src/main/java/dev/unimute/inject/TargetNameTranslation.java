@@ -29,16 +29,41 @@ public interface TargetNameTranslation {
     TargetNameTranslation IDENTITY = requestedInternalName -> new Outcome.Translated(requestedInternalName);
 
     /**
-     * 成员选择器的翻译：类名对上以后，选择器里写的成员名可能仍在另一套命名空间里。
+     * 成员名的翻译：类名对上以后，选择器里写的成员名可能仍在另一套命名空间里。
      *
      * <p>默认不翻（空），此时成员名按字面量核对，行为与没有这个入口时逐字相同。返回空表示
      * 「这一处我不翻」，不是失败——调用方必须继续用原文核对，也不许把它当成「成员不存在」。
      *
+     * <p><b>为什么按名字进、按名字出</b>：描述符是调用方自己算出来的（{@code @Accessor} 取处理器
+     * 返回类型、{@code @Invoker} 取处理器描述符），翻译只该换名字。让接口回一个整串，调用方就得再把
+     * 它拆开——而真实 refmap 的键有「裸名」「名字+描述符」「名字:描述符」三种写法，拆回来这一步
+     * 已经在语料上踩过一次（左侧字段 {@code leftPos} 被拆成 {@code leftPosI}）。
+     *
+     * <p><b>为什么要 mixin 类</b>：refmap 的键是<b>混合类</b>，不是目标类（同一份 refmap 里两个 mixer
+     * 对同一目标类写同一个名字，映射可以不同）。
+     *
+     * @param mixinClassInternal      混合类的内部名（refmap 的键）
      * @param translatedClassInternal 已经翻译过的目标类（内部名），成员名要按这个类的坐标系翻
-     * @param requestedMember         制品里写的成员选择器，{@code name+descriptor}
+     * @param name                    制品里写的成员名
+     * @param descriptor              调用方算出的成员描述符，翻译只按它校验，不改它
      */
-    default Optional<String> translateMember(String translatedClassInternal, String requestedMember) {
+    default Optional<String> translateMemberName(
+            String mixinClassInternal, String translatedClassInternal, String name, String descriptor) {
         return Optional.empty();
+    }
+
+    /**
+     * 整个选择器的翻译（{@code name+descriptor} 一起给）：能拆开就换名、描述符原样带回，
+     * 拆不开（量词、正则、裸名）就说不翻。
+     */
+    default Optional<String> translateMember(
+            String mixinClassInternal, String translatedClassInternal, String requestedSelector) {
+        // 「选择器拆不开」（量词、正则、裸名）是这一层的正常回答，用 flatMap 表达而不是 isEmpty 守卫：
+        // 守卫分支会让读代码的人以为这里吞了什么（SC006 拦的就是这个形态）。
+        return MemberSelectorText.parse(requestedSelector)
+                .flatMap(parsed -> translateMemberName(mixinClassInternal, translatedClassInternal,
+                                parsed.name(), parsed.descriptor())
+                        .map(name -> MemberSelectorText.selectorOf(name, parsed.descriptor())));
     }
 
     /** 一次翻译的结局。 */

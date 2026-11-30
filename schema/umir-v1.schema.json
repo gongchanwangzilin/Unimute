@@ -109,6 +109,31 @@
           "description": "制品字节数。",
           "type": "integer",
           "minimum": 1
+        },
+        "breaks": {
+          "description": "本制品声明的「不兼容」条目（Fabric breaks / Forge 的等价键）。可不出现，也可为 null——null 与空表同义，表示没有这类声明。这一栏不参与拒绝判决，只由冲突仲裁消费。",
+          "type": ["array", "null"],
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["modId", "versionRange", "source"],
+            "properties": {
+              "modId": {
+                "description": "被声明为不兼容的模组 id。",
+                "type": "string",
+                "minLength": 1
+              },
+              "versionRange": {
+                "description": "不兼容的版本区间，原文照抄声明（不做求值）。",
+                "type": "string"
+              },
+              "source": {
+                "description": "这条声明出自哪个文件的哪个键（报关用）。",
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
         }
       }
     },

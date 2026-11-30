@@ -12,13 +12,17 @@ import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Enumeration;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 import org.objectweb.asm.ClassReader;
@@ -57,7 +61,37 @@ public final class HostIndexJarBuilder {
     private static final String CLASS_SUFFIX = ".class";
     private static final String JAR_SUFFIX = ".jar";
     private static final String JAR_METADATA_PREFIX = "META-INF/";
-    private static final String PROVENANCE_ENTRY = "META-INF/unimute-host-index.properties";
+    public static final String PROVENANCE_ENTRY = "META-INF/unimute-host-index.properties";
+
+    /**
+     * 同一类型的两个名字：{@code mojmap<TAB>intermediary}，逐行升序。
+     *
+     * <p>为什么必须是产物内部的一张表：overlay 带进来的类（{@code com/mojang/blaze3d/vertex/PoseStack}）
+     * 与基础侧的 {@code net/minecraft/class_4587} 是**同一个类型**，两张成员表分属 mojmap / intermediary。
+     * 消费方拿着一个名字时要知道另一个叫什么，否则「跨侧比成员」会得出「成员不存在」这种假缺口。
+     *
+     * <p>只有两边名字**不同**的类才有一行；同名（identity）不写行——这是本文件里唯一一处
+     * 「同名 ⇒ 不写」成立的地方，因为它写的就是「两个名字」这张对照，同名的类没有第二个名字可写。
+     */
+    public static final String TYPE_ALIAS_ENTRY = "META-INF/unimute-type-alias.tsv";
+
+    /**
+     * yarn ↔ intermediary 的对照，**单独一张**，不与 {@link #TYPE_ALIAS_ENTRY} 混。
+     *
+     * <p>混起来就成了「三个名字」的表：mojmap↔intermediary 是同一类型的两个名字，
+     * yarn↔intermediary 是另一族命名体系的两个名字，读者会分不清哪一对在同一侧。
+     * 每行 {@code yarn 内部名	yarn 对应的 intermediary 内部名}，升序，无表头，同名不写行。
+     */
+    public static final String YARN_ALIAS_ENTRY = "META-INF/unimute-yarn-alias.tsv";
+
+    /**
+     * 「一个类的全部已知名字 → 规范键」的名字表。
+     *
+     * <p>与 {@link #TYPE_ALIAS_ENTRY} 的区别不是格式，是<b>谁保证完整</b>：旧表是「拿条目名去表里问一次」的产物，
+     * 问不到就没有行（实测 7413 个有条目的类里 5992 个没有行）；这张表在建索引时由同一批映射源<b>生成</b>，
+     * 每个规范键的全部已知写法一次写完，完整性由构造保证，不靠谁记得补。
+     */
+    public static final String NAME_INDEX_ENTRY = "META-INF/unimute-name-index.tsv";
 
     /** provenance 必须齐全的项。少了一项，消费方分辨不出「接口本来没字段」与「我们写漏了」。 */
     private static final List<String> PROVENANCE_KEYS = List.of(
@@ -99,19 +133,30 @@ public final class HostIndexJarBuilder {
     }
 
     /** 投影结果：产物路径、内容 sha256、命名空间、源 jar 里的类数、该命名空间投影出的类数、成员名覆盖。 */
+    /**
+     * @param sourceClasses 基础客户端 jar 里的类数（不含 overlay）
+     * @param extraClasses  overlay 带进来的类数：那些「运行时存在、客户端 jar 里没有」的类
+     */
     public record Projection(
             Path jar,
             String sha256,
             String namespace,
             int sourceClasses,
             int mappedClasses,
-            MemberCoverage members) {
+            MemberCoverage members,
+            int extraClasses) {
 
         public Projection {
             Objects.requireNonNull(jar, "产物路径不得为空");
             Objects.requireNonNull(sha256, "产物 sha256 不得为空");
             Objects.requireNonNull(namespace, "命名空间不得为空");
             Objects.requireNonNull(members, "成员名覆盖不得为空");
+        }
+
+        /** 不带 overlay 的产物：{@code extraClasses} 为 0。 */
+        public Projection(
+                Path jar, String sha256, String namespace, int sourceClasses, int mappedClasses, MemberCoverage members) {
+            this(jar, sha256, namespace, sourceClasses, mappedClasses, members, 0);
         }
     }
 
@@ -125,19 +170,112 @@ public final class HostIndexJarBuilder {
      */
     private record SourceMember(String text, int access) {}
 
+    /**
+     * 「我是嵌套类」这件事的四个属性：{@code InnerClasses}、{@code NestHost}、{@code NestMembers}、
+     * {@code EnclosingMethod}。
+     *
+     * <p>它们不影响我们按名字查表，但决定产物能不能当<b>编译期 classpath</b>：缺了 {@code InnerClasses}，
+     * javac 解析 {@code A$B} 时报「找不到符号」，而两个类文件明明都在 jar 里——错的是属性，不是条目。
+     */
+    private record NestedFacts(
+            List<InnerClassFacts> innerClasses,
+            String nestHost,
+            List<String> nestMembers,
+            String enclosingOwner,
+            String enclosingMethod,
+            String enclosingDescriptor) {}
+
+    private record InnerClassFacts(String name, String outerName, String innerName, int access) {}
+
     /** 一个客户端类在建索引时要的事实；{@code superName} 为 null 表示没有父类（模块描述符）。 */
     private record SourceClass(
             String name,
+            int access,
             String superName,
             boolean declaredInterface,
             List<SourceMember> methods,
             List<SourceMember> fields,
-            List<String> interfaces) {}
+            List<String> interfaces,
+            NestedFacts nested) {}
 
     public static Projection project(Path clientJar, Path outputJar, HostNameMappings naming) throws IOException {
+        return project(clientJar, outputJar, naming, List.of());
+    }
+
+    /**
+     * 投影，并额外汇入 overlay jar 里「运行时存在、客户端 jar 里没有」的类。
+     *
+     * <p>为什么需要 overlay：{@code com.mojang.math.Transformation} 在 1.20.1 的<b>客户端 jar 里根本不存在</b>
+     * （实测客户端 jar 的 {@code com/mojang/**} 只有 23 条、全是 blaze3d），它由 Forge 的补丁 jar 带进来。
+     * 不看 overlay 的索引对这类类只会答「查不到」，而下游要拿它当编译期与注入的宿主类型。
+     *
+     * <p>overlay 的判据只有一条：<b>按产物条目名去重</b>。基础 jar 已有的条目一律以基础 jar 为准，
+     * overlay 只补它没有的；同一个条目在两个 overlay 里出现，取排序靠前的那个并计入 skipped。
+     * 这样「补哪些类」由两边的类名决定，不由谁先谁后、也不由路径里带什么字符串决定。
+     *
+     * <p>没有映射行的 overlay 类按 <b>identity</b> 写入（原样类名）：它们能进 overlay，本身就说明
+     * 它们不在被混淆的那一侧——Mojang 的映射覆盖整个客户端 jar，所以「不在表里」等于「不在客户端 jar 里」，
+     * 也就是从未被混淆过。这是推导，不是猜测，{@code resolveClass} 的 {@code Absent} 因此在 overlay 上不适用。
+     */
+    public static Projection project(Path clientJar, Path outputJar, HostNameMappings naming, List<Path> extraJars)
+            throws IOException {
+        return project(clientJar, outputJar, naming, extraJars, null);
+    }
+
+    /**
+     * 同上，并按 {@code officialNames} 把 overlay 成员的 SRG 名换成 mojmap 名。
+     *
+     * <p>为什么 overlay 要单独一条命名路径：overlay 里的类名已经是 mojmap（补丁 jar 解过混淆），
+     * 而成员名还是 SRG（{@code m_85836_}）。基础 jar 的成员走 intermediary 表，两者不在一个命名空间里，
+     * 用同一张表去查只会双双落空。自证行因此分开写：{@code source.extra.namespace=mojmap-identity}。
+     */
+    public static Projection project(
+            Path clientJar,
+            Path outputJar,
+            HostNameMappings naming,
+            List<Path> extraJars,
+            HostSrgMappings officialNames)
+            throws IOException {
+        return project(clientJar, outputJar, naming, extraJars, officialNames, null);
+    }
+
+    /**
+     * 同上，并把「同一类型的两个名字」写成 {@link #TYPE_ALIAS_ENTRY}。
+     *
+     * @param mojmapToIntermediary mojmap→intermediary 对照；为 null 时不产出对照表（老行为），
+     *                             provenance 里记 {@code type.alias.rows=none}
+     */
+    public static Projection project(
+            Path clientJar,
+            Path outputJar,
+            HostNameMappings naming,
+            List<Path> extraJars,
+            HostSrgMappings officialNames,
+            HostNameMappings mojmapToIntermediary)
+            throws IOException {
+        return project(clientJar, outputJar, naming, extraJars, officialNames, mojmapToIntermediary, null);
+    }
+
+    /**
+     * 同上，并把 yarn 别名表原样并入产物。
+     *
+     * @param yarnAliasTable {@code yarn-alias-<sha8>.tsv}（{@code YarnAliasTableMain} 的产物）；
+     *     为 null 时不产出该条目，provenance 记 {@code type.alias.yarn.rows=none}。
+     *     表按内容寻址，sha 写进 provenance，消费方据此判断「读的是哪一份 yarn」
+     */
+    public static Projection project(
+            Path clientJar,
+            Path outputJar,
+            HostNameMappings naming,
+            List<Path> extraJars,
+            HostSrgMappings officialNames,
+            HostNameMappings mojmapToIntermediary,
+            Path yarnAliasTable)
+            throws IOException {
         Path source = requireFile(clientJar, "clientJar");
         Path target = requireTarget(outputJar, "outputJar");
         Objects.requireNonNull(naming, "命名空间对照不得为空");
+        Objects.requireNonNull(extraJars, "overlay 列表不得为空，没有就传 List.of()");
 
         Map<String, SourceClass> sources = readClasses(source);
         Map<String, byte[]> entries = new TreeMap<>();
@@ -152,10 +290,85 @@ public final class HostIndexJarBuilder {
             }
             entries.put(entryName, emit(naming, sourceClass, mappedName));
         }
+        List<Path> overlays = new ArrayList<>();
+        int[] extraAdded = new int[1];
+        int[] extraSkipped = new int[1];
+        int[] srgUnresolved = new int[1];
+        for (Path extraJar : extraJars) {
+            Path extra = requireFile(extraJar, "extraJar");
+            overlays.add(extra);
+            for (SourceClass sourceClass : readClasses(extra).values()) {
+                String mappedName = overlayCanonicalName(sourceClass.name(), naming, mojmapToIntermediary);
+                String entryName = mappedName + CLASS_SUFFIX;
+                if (ownerByEntry.putIfAbsent(entryName, sourceClass.name()) != null) {
+                    // 基础 jar 或其他 overlay 已经有了这个条目：以先到者为准，计入 skipped 而不是静默丢弃。
+                    extraSkipped[0]++;
+                    continue;
+                }
+                entries.put(entryName, emit(naming, sourceClass, mappedName, officialNames, srgUnresolved));
+                extraAdded[0]++;
+            }
+        }
+        int extraClasses = extraAdded[0];
         MemberCoverage members = memberCoverage(sources, naming);
-        entries.put(PROVENANCE_ENTRY, provenance(source, sources, naming, members));
+        // 先数清产物里到底有几个方法带 Code，再把结论写进 provenance：这份 jar 骨架还是全量，
+        // 必须是**数出来的**，不是生成器自己声明「我只写签名」。数的是即将落盘的同一批字节。
+        List<String> aliasRows = mojmapToIntermediary == null
+                ? List.of()
+                : typeAliasRows(entries.keySet(), mojmapToIntermediary);
+        int yarnAliasRows = 0;
+        String yarnAliasSha = "none";
+        if (yarnAliasTable != null) {
+            Path yarnTable = requireFile(yarnAliasTable, "yarnAliasTable");
+            byte[] yarnBytes = Files.readAllBytes(yarnTable);
+            entries.put(YARN_ALIAS_ENTRY, yarnBytes);
+            yarnAliasSha = sha256(yarnTable);
+            for (String line : new String(yarnBytes, StandardCharsets.UTF_8).split("\n")) {
+                if (!line.isBlank()) {
+                    yarnAliasRows++;
+                }
+            }
+        }
+        if (!aliasRows.isEmpty()) {
+            entries.put(TYPE_ALIAS_ENTRY, (String.join("\n", aliasRows) + "\n")
+                    .getBytes(StandardCharsets.UTF_8));
+        }
+        NameIndexRows nameIndex = mojmapToIntermediary == null
+                ? NameIndexRows.none()
+                : nameIndexRows(entries.keySet(), mojmapToIntermediary, yarnInverse(entries));
+        if (!nameIndex.rows().isEmpty()) {
+            entries.put(NAME_INDEX_ENTRY, (String.join("\n", nameIndex.rows()) + "\n")
+                    .getBytes(StandardCharsets.UTF_8));
+        }
+        // 只数 .class 条目：这时 entries 里已经混进了对照表（TSV），把它丢进 ClassReader 会直接炸。
+        int methodsWithCode = methodsWithCode(classOnly(entries));
+        entries.put(PROVENANCE_ENTRY,
+                provenance(
+                        source,
+                        overlays,
+                        extraClasses,
+                        extraSkipped[0],
+                        srgUnresolved[0],
+                        officialNames != null,
+                        aliasRows.size(),
+                        mojmapToIntermediary != null,
+                        nameIndex,
+                        yarnAliasRows,
+                        yarnAliasSha,
+                        sources,
+                        naming,
+                        members,
+                        methodsWithCode));
 
         writeJar(target, entries);
+        // 再按读者视角复核一次：从落盘文件重新数，与 provenance 自称的数不一致就抛。
+        // （L4 实测过拿骨架当可改写字节 → 13 条 INJECT_OUTPUT_BYTECODE_INVALID；自证行若自己说谎，
+        //  下游那道闸就只能靠猜。）
+        int reread = methodsWithCodeInJar(target);
+        if (reread != methodsWithCode) {
+            throw new IllegalStateException("索引 jar 的 index.methods.with.code 自称 " + methodsWithCode
+                    + "，从落盘文件读出 " + reread + "，自证与产物不一致: " + target);
+        }
         // 「投影出的类数」只能是「类名真的换过的类数」：取 sources.size() 会让这一栏与源类数完全相同，
         // 而下游拿它当覆盖率的分母时会算出一个漂亮的假数。
         int mappedClasses = 0;
@@ -164,7 +377,8 @@ public final class HostIndexJarBuilder {
                 mappedClasses++;
             }
         }
-        return new Projection(target, sha256(target), naming.namespace(), sources.size(), mappedClasses, members);
+        return new Projection(
+                target, sha256(target), naming.namespace(), sources.size(), mappedClasses, members, extraClasses);
     }
 
     /**
@@ -176,11 +390,55 @@ public final class HostIndexJarBuilder {
      */
     public static Projection projectAddressed(Path clientJar, Path outputDirectory, HostNameMappings naming)
             throws IOException {
+        return projectAddressed(clientJar, outputDirectory, naming, List.of());
+    }
+
+    /** 按内容寻址产出，并把 overlay 一起汇入（{@link #project(Path, Path, HostNameMappings, List)}）。 */
+    public static Projection projectAddressed(
+            Path clientJar, Path outputDirectory, HostNameMappings naming, List<Path> extraJars) throws IOException {
+        return projectAddressed(clientJar, outputDirectory, naming, extraJars, null);
+    }
+
+    /** 按内容寻址产出，overlay 成员走 {@code officialNames}（SRG→mojmap）。 */
+    public static Projection projectAddressed(
+            Path clientJar,
+            Path outputDirectory,
+            HostNameMappings naming,
+            List<Path> extraJars,
+            HostSrgMappings officialNames)
+            throws IOException {
+        return projectAddressed(clientJar, outputDirectory, naming, extraJars, officialNames, null);
+    }
+
+    /** 按内容寻址产出，并写「同一类型的两个名字」对照表（见 {@link #TYPE_ALIAS_ENTRY}）。 */
+    public static Projection projectAddressed(
+            Path clientJar,
+            Path outputDirectory,
+            HostNameMappings naming,
+            List<Path> extraJars,
+            HostSrgMappings officialNames,
+            HostNameMappings mojmapToIntermediary)
+            throws IOException {
+        return projectAddressed(
+                clientJar, outputDirectory, naming, extraJars, officialNames, mojmapToIntermediary, null);
+    }
+
+    /** 按内容寻址产出，并把 yarn 别名表一并并入（见 {@link #YARN_ALIAS_ENTRY}）。 */
+    public static Projection projectAddressed(
+            Path clientJar,
+            Path outputDirectory,
+            HostNameMappings naming,
+            List<Path> extraJars,
+            HostSrgMappings officialNames,
+            HostNameMappings mojmapToIntermediary,
+            Path yarnAliasTable)
+            throws IOException {
         Path directory = requireDirectory(outputDirectory, "outputDirectory");
         Path temporary = Files.createTempFile(directory, "host-index-", ".tmp.jar");
         Projection written;
         try {
-            written = project(clientJar, temporary, naming);
+            written = project(
+                    clientJar, temporary, naming, extraJars, officialNames, mojmapToIntermediary, yarnAliasTable);
             Path addressed = directory.resolve(contentAddressedName(clientJar, naming, written.sha256()));
             if (Files.exists(addressed)) {
                 Files.delete(temporary);
@@ -194,7 +452,8 @@ public final class HostIndexJarBuilder {
                     written.namespace(),
                     written.sourceClasses(),
                     written.mappedClasses(),
-                    written.members());
+                    written.members(),
+                    written.extraClasses());
         } finally {
             Files.deleteIfExists(temporary);
         }
@@ -366,11 +625,13 @@ public final class HostIndexJarBuilder {
                                 reader.className(),
                                 new SourceClass(
                                         reader.className(),
+                                        reader.access(),
                                         reader.superName(),
                                         reader.isInterface(),
                                         reader.methods(),
                                         reader.fields(),
-                                        reader.interfaces()));
+                                        reader.interfaces(),
+                                        reader.nested()));
                     }
                 }
                 zip.closeEntry();
@@ -401,21 +662,43 @@ public final class HostIndexJarBuilder {
     }
 
     private static byte[] emit(HostNameMappings naming, SourceClass sourceClass, String mappedName) {
+        return emit(naming, sourceClass, mappedName, null, new int[1]);
+    }
+
+    /**
+     * 产出单个类的骨架字节。
+     *
+     * @param officialNames 非 null 时，overlay 类按 **mojmap 原名 + SRG→mojmap 成员名** 写入：
+     *     Forge 的补丁 jar 里类名已经是 mojmap（补丁过程解了混淆），成员名却还是 SRG
+     *     （实测 {@code PoseStack#m_85836_}）。{@code naming} 对这类成员查不到行，
+     *     原样写出去就是一个「类名对、成员名谁都不认识」的骨架——编译期能看见类、看不见方法。
+     * @param srgUnresolved 累计「SRG 名换不成 mojmap」的成员数，必须报出来，不许静默
+     */
+    private static byte[] emit(
+            HostNameMappings naming,
+            SourceClass sourceClass,
+            String mappedName,
+            HostSrgMappings officialNames,
+            int[] srgUnresolved) {
         ClassWriter writer = new ClassWriter(0);
-        int classAccess = sourceClass.declaredInterface()
-                ? Opcodes.ACC_PUBLIC | Opcodes.ACC_INTERFACE | Opcodes.ACC_ABSTRACT
-                : Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER;
+        // 类级访问位同样按源字节码原样带过去，不许一律 ACC_PUBLIC：`class_702$class_4091` 在原版里是
+        // 外层的 private 成员（InnerClasses 写 `private static`，类自身 flags 是 INTERFACE|ABSTRACT），
+        // 写成 public 会让「引用它当编译期类型」看起来可行，而真实公开面根本不是它。
+        int classAccess = sourceClass.access();
         String superName = sourceClass.superName() == null ? null : naming.classNameOrSame(sourceClass.superName());
         String[] mappedInterfaces = sourceClass.interfaces().stream()
                 .map(naming::classNameOrSame)
                 .sorted()
                 .toArray(String[]::new);
         writer.visit(Opcodes.V21, classAccess, mappedName, null, superName, mappedInterfaces);
+        emitNested(writer, sourceClass.nested(), naming);
         for (SourceMember method : sourceClass.methods()) {
             String text = method.text();
             int paren = text.indexOf('(');
-            String name = naming.methodName(sourceClass.name(), text.substring(0, paren), text.substring(paren));
-            String descriptor = naming.remapDescriptor(text.substring(paren));
+            String name = officialNames == null
+                    ? naming.methodName(sourceClass.name(), text.substring(0, paren), text.substring(paren))
+                    : officialName(officialNames, sourceClass.name(), text, srgUnresolved);
+            String descriptor = officialNames == null ? naming.remapDescriptor(text.substring(paren)) : text.substring(paren);
             // 访问位按源字节码原样带过去：产物里一律 ACC_PUBLIC 时，下游访问裁决恒 ACCESSIBLE，
             // 那道闸就成了摆设（它从没拦过任何东西，而报表上一点异常都看不出来）。
             MethodVisitor visitor = writer.visitMethod(method.access(), name, descriptor, null, null);
@@ -424,12 +707,214 @@ public final class HostIndexJarBuilder {
         for (SourceMember field : sourceClass.fields()) {
             String text = field.text();
             int colon = text.indexOf(':');
-            String name = naming.fieldName(sourceClass.name(), text.substring(0, colon), text.substring(colon + 1));
-            String descriptor = naming.remapDescriptor(text.substring(colon + 1));
+            String name = officialNames == null
+                    ? naming.fieldName(sourceClass.name(), text.substring(0, colon), text.substring(colon + 1))
+                    : officialName(officialNames, sourceClass.name(), text, srgUnresolved);
+            String descriptor = officialNames == null ? naming.remapDescriptor(text.substring(colon + 1)) : text.substring(colon + 1);
             writer.visitField(field.access(), name, descriptor, null, null).visitEnd();
         }
         writer.visitEnd();
         return writer.toByteArray();
+    }
+
+    /**
+     * 「同一类型的两个名字」的行，逐行升序。
+     *
+     * <p>输入是产物里的全部条目名（{@code *.class}）；每一条都拿去 mojmap→intermediary 表里问一次：
+     * 有对照且与原名不同就写一行，同名（identity）与表里没有（absent）都不写。
+     *
+     * <p>absent 不写行是对的：它表示这个类在 mojmap 侧没有登记，也就是它本来就只有这一个名字。
+     * 但**数出来**——provenance 的 {@code type.alias.rows} 就是写了多少行，读的人能据此判断有没有漏。
+     */
+    /**
+     * overlay 类的规范键：有 mojmap→intermediary 行就按它落到规范键，没有行就按原名。
+     *
+     * <p>为什么必须投影：overlay jar 的类名是 mojmap（{@code com/mojang/blaze3d/pipeline/RenderTarget}），
+     * 基础客户端 jar 的类名是 intermediary（{@code net/minecraft/class_276}）——同一个类。按条目名去重时
+     * 两张名字对不上，产物里就出现<b>同一个类的两条条目</b>，下游按哪个名字命中都对，但成员判定会随
+     * 「先命中哪一份」漂移，且 {@code index.classes} 把同一批类数了两遍（实测 1421 类双键）。
+     *
+     * <p>没有映射行的 overlay 类按原名：Mojang 的映射覆盖整个客户端 jar，「表里没有」等于「从未被混淆」，
+     * 这一点与 {@code resolveClass} 的 {@code Absent} 在基础 jar 上的含义正好相反，所以这里不用 Absent 判丢。
+     */
+    private static String overlayCanonicalName(
+            String className, HostNameMappings naming, HostNameMappings mojmapToIntermediary) {
+        if (mojmapToIntermediary == null) {
+            return naming.classNameOrSame(className);
+        }
+        HostNameMappings.ClassResolution resolution = mojmapToIntermediary.resolveClass(className);
+        if (resolution instanceof HostNameMappings.ClassResolution.Mapped mapped) {
+            return mapped.target();
+        }
+        return className;
+    }
+
+    /** yarn 表反向索引：intermediary → 全部 yarn 写法（一个类可以有多个 yarn 名，都是同一靶子）。 */
+    private static Map<String, List<String>> yarnInverse(Map<String, byte[]> entries) {
+        Map<String, List<String>> byTarget = new TreeMap<>();
+        // 没有 yarn 表是合法形态（没给 --yarn-alias）：用 Optional 链表达「这一项不存在」，
+        // 而不是一个 null 守卫——守卫分支与「表在但为空」在形式上再也分不开。
+        java.util.Optional.ofNullable(entries.get(YARN_ALIAS_ENTRY))
+                .ifPresent(bytes -> parseYarnInverse(bytes, byTarget));
+        return byTarget;
+    }
+
+    private static void parseYarnInverse(byte[] bytes, Map<String, List<String>> byTarget) {
+        for (String line : new String(bytes, StandardCharsets.UTF_8).split("\n")) {
+            if (line.isBlank()) {
+                continue;
+            }
+            int tab = line.indexOf('\t');
+            if (tab <= 0 || tab == line.length() - 1) {
+                continue;
+            }
+            byTarget.computeIfAbsent(line.substring(tab + 1), ignored -> new ArrayList<>())
+                    .add(line.substring(0, tab));
+        }
+    }
+
+    /** 名字表的一次产出：行（{@code 写法\t规范键}，升序）与被跳过的写法数。 */
+    private record NameIndexRows(List<String> rows, int shadowed, boolean built) {
+
+        static NameIndexRows none() {
+            return new NameIndexRows(List.of(), 0, false);
+        }
+    }
+
+    /**
+     * 生成名字表：每个规范键的全部已知写法（mojmap + yarn）→ 规范键。
+     *
+     * <p>与 {@link #typeAliasRows} 的方向相反：那张表是「拿产物里的条目名去映射表里问一次」，
+     * 这张表是「拿映射本身反过来问每个条目有哪些写法」，所以完整性由构造保证——实测旧表在 7413 个
+     * 有条目的类里漏了 5992 个。
+     *
+     * <p>写法如果本身就是条目键，不写行（真名优先，写了也只是把同一个字符串映射到自己），计入 shadowed。
+     */
+    private static NameIndexRows nameIndexRows(
+            java.util.Set<String> entryNames,
+            HostNameMappings mojmapToIntermediary,
+            Map<String, List<String>> yarnByTarget) {
+        Set<String> canonical = new TreeSet<>();
+        for (String entry : entryNames) {
+            if (entry.endsWith(CLASS_SUFFIX)) {
+                canonical.add(entry.substring(0, entry.length() - CLASS_SUFFIX.length()));
+            }
+        }
+        Map<String, String> rows = new TreeMap<>();
+        int shadowed = 0;
+        for (String key : canonical) {
+            String mojmap = mojmapToIntermediary.sourceClassNameOrSame(key);
+            if (mojmap != null && !mojmap.equals(key)) {
+                if (canonical.contains(mojmap)) {
+                    shadowed++;
+                } else {
+                    rows.putIfAbsent(mojmap, key);
+                }
+            }
+            for (String yarn : yarnByTarget.getOrDefault(key, List.of())) {
+                if (yarn.equals(key)) {
+                    continue;
+                }
+                if (canonical.contains(yarn)) {
+                    shadowed++;
+                    continue;
+                }
+                rows.putIfAbsent(yarn, key);
+            }
+        }
+        List<String> lines = new ArrayList<>(rows.size());
+        for (Map.Entry<String, String> row : rows.entrySet()) {
+            lines.add(row.getKey() + "\t" + row.getValue());
+        }
+        return new NameIndexRows(List.copyOf(lines), shadowed, true);
+    }
+
+    private static List<String> typeAliasRows(java.util.Set<String> entryNames, HostNameMappings mojmapToIntermediary) {
+        List<String> rows = new ArrayList<>();
+        for (String entry : entryNames) {
+            if (!entry.endsWith(CLASS_SUFFIX)) {
+                continue;
+            }
+            String mojmapName = entry.substring(0, entry.length() - CLASS_SUFFIX.length());
+            HostNameMappings.ClassResolution resolution = mojmapToIntermediary.resolveClass(mojmapName);
+            if (resolution instanceof HostNameMappings.ClassResolution.Mapped mapped) {
+                rows.add(mojmapName + "	" + mapped.target());
+            }
+        }
+        Collections.sort(rows);
+        return rows;
+    }
+
+    /**
+     * 成员的正式名：SRG 名换成 mojmap，换不出来就<b>报数</b>并保留原名。
+     *
+     * <p>保留原名而不是丢弃，是因为丢弃会让产物里少一个成员、下游以为它不存在；
+     * 保留原名至少让「这里有个成员、名字没换过来」这件事可见，而计数进 provenance 由自证行说明。
+     */
+    private static String officialName(
+            HostSrgMappings officialNames, String owner, String memberText, int[] srgUnresolved) {
+        if (memberText.startsWith("<")) {
+            return memberText.substring(0, memberText.indexOf('('));
+        }
+        java.util.Optional<String> official = officialNames.officialMember(owner, memberText);
+        if (official.isPresent()) {
+            String translated = official.get();
+            int stop = translated.indexOf('(');
+            if (stop < 0) {
+                stop = translated.indexOf(':');
+            }
+            return stop < 0 ? translated : translated.substring(0, stop);
+        }
+        if (HostSrgMappings.looksSrg(memberText)) {
+            srgUnresolved[0]++;
+        }
+        int stop = memberText.indexOf('(');
+        if (stop < 0) {
+            stop = memberText.indexOf(':');
+        }
+        return stop < 0 ? memberText : memberText.substring(0, stop);
+    }
+
+    /**
+     * 把「我是嵌套类」的四个属性按映射后的类名写回产物。
+     *
+     * <p>类名一律过 {@code classNameOrSame}：这些属性里写的是内部名，产物整体换了命名空间，
+     * 原样抄过去会指向一个不存在的类——那种产物既能生成、也能读名字，唯独当不了编译期 classpath。
+     * {@code EnclosingMethod} 的方法名与描述符同成员一样走映射，否则编译器在外层类上找不到那个方法。
+     */
+    private static void emitNested(ClassWriter writer, NestedFacts nested, HostNameMappings naming) {
+        // 顺序按 ClassVisitor 的约定：visitNestHost → visitOuterClass → visitNestMember → visitInnerClass。
+        // ClassWriter 本身不挑顺序，但 CheckClassAdapter 挑；照约定写，以后有人挂校验时不会突然红。
+        if (nested.nestHost() != null) {
+            writer.visitNestHost(naming.classNameOrSame(nested.nestHost()));
+        }
+        if (nested.enclosingOwner() != null) {
+            String method = nested.enclosingMethod() == null
+                    ? null
+                    : naming.methodName(
+                            nested.enclosingOwner(), nested.enclosingMethod(), nested.enclosingDescriptor());
+            String descriptor = nested.enclosingDescriptor() == null
+                    ? null
+                    : naming.remapDescriptor(nested.enclosingDescriptor());
+            writer.visitOuterClass(naming.classNameOrSame(nested.enclosingOwner()), method, descriptor);
+        }
+        for (String member : nested.nestMembers()) {
+            writer.visitNestMember(naming.classNameOrSame(member));
+        }
+        for (InnerClassFacts inner : nested.innerClasses()) {
+            String mapped = naming.classNameOrSame(inner.name());
+            // 简单名必须跟着映射后的类名走：类名换成 class_2556$class_7602 而简单名还留着混淆的 a，
+            // javac 就认「class_2556 里有个叫 a 的成员类」，源码里的 class_2556.class_7602 报找不到——
+            // 而类文件就在那里、名字也对得上。匿名类的 simpleName 是 null，本来就没有简单名，保持 null。
+            int dollar = mapped.lastIndexOf('$');
+            String simple = inner.innerName() == null || dollar < 0
+                    ? inner.innerName() : mapped.substring(dollar + 1);
+            writer.visitInnerClass(
+                    mapped,
+                    inner.outerName() == null ? null : naming.classNameOrSame(inner.outerName()),
+                    simple,
+                    inner.access());
+        }
     }
 
     /**
@@ -479,20 +964,124 @@ public final class HostIndexJarBuilder {
         return new MemberCoverage(mapped, total, zero);
     }
 
+    /**
+     * 数一份产物里有多少个方法带 {@code Code} 属性——按<b>字节</b>数，不看生成器怎么想。
+     *
+     * <p>这是 {@code index.kind} 的唯一来源：一条 {@code Code} 都没有才是骨架。将来真出全量索引时，
+     * 这里会自己数出非零值，{@code index.kind} 随之变成 {@code FULL}，不需要另改一行判断。
+     */
+    /** 产物条目里的 {@code .class} 字节，按条目名升序，供"数方法体"这类按字节的自证使用。 */
+    private static List<byte[]> classOnly(Map<String, byte[]> entries) {
+        List<byte[]> classes = new ArrayList<>();
+        for (Map.Entry<String, byte[]> entry : entries.entrySet()) {
+            if (entry.getKey().endsWith(CLASS_SUFFIX)) {
+                classes.add(entry.getValue());
+            }
+        }
+        return classes;
+    }
+
+    private static int methodsWithCode(Iterable<byte[]> classes) {
+        int[] count = new int[1];
+        for (byte[] bytes : classes) {
+            // 列表来自我们自己的条目表，元素不可能是 null；真为 null 就是建表时漏了值，
+            // 跳过它会把「这个类没有 Code」写成事实——那是把缺陷记成结论。
+            java.util.Objects.requireNonNull(bytes, "类字节列表里不允许出现 null：静默跳过会把缺陷算成「没有方法体」");
+            new ClassReader(bytes).accept(new ClassVisitor(Opcodes.ASM9) {
+                @Override
+                public MethodVisitor visitMethod(int access, String name, String descriptor, String signature,
+                        String[] exceptions) {
+                    return new MethodVisitor(Opcodes.ASM9) {
+                        @Override
+                        public void visitCode() {
+                            count[0]++;
+                        }
+                    };
+                }
+            }, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        }
+        return count[0];
+    }
+
+    /**
+     * 同一套数法，但读的是<b>落盘文件</b>：这是消费方看到的那份字节，不是我们手里的那份。
+     *
+     * <p>包内可见，是为了让反向对照能走<b>同一份代码</b>：拿一份真带方法体的 jar 数出非零，
+     * 才能证明 {@code index.kind=SKELETON} 不是「这个数法永远返回 0」。
+     */
+    static int methodsWithCodeInJar(Path jar) throws IOException {
+        List<byte[]> classes = new ArrayList<>();
+        try (ZipFile zip = new ZipFile(jar.toFile())) {
+            Enumeration<? extends ZipEntry> items = zip.entries();
+            while (items.hasMoreElements()) {
+                ZipEntry entry = items.nextElement();
+                if (!entry.isDirectory() && entry.getName().endsWith(CLASS_SUFFIX)) {
+                    try (InputStream stream = zip.getInputStream(entry)) {
+                        classes.add(stream.readAllBytes());
+                    }
+                }
+            }
+        }
+        return methodsWithCode(classes);
+    }
+
     private static byte[] provenance(
             Path clientJar,
+            List<Path> overlays,
+            int extraClasses,
+            int extraSkipped,
+            int srgUnresolved,
+            boolean overlayOfficial,
+            int aliasRows,
+            boolean aliasTableSupplied,
+            NameIndexRows nameIndex,
+            int yarnAliasRows,
+            String yarnAliasSha,
+
             Map<String, SourceClass> sources,
             HostNameMappings naming,
-            MemberCoverage members)
+            MemberCoverage members,
+            int methodsWithCode)
             throws IOException {
         StringBuilder text = new StringBuilder();
         text.append("# 宿主类结构索引投影：只含类名、父类、声明方法/字段 name+descriptor，不是可运行宿主 jar\n");
         text.append("format=unimute-host-index/1\n");
+        // 这份 jar 是什么形态，由产物自身回答：`SKELETON` = 只有签名与成员表、方法体一个字节都没有，
+        // 拿它当「可改写字节」必然造出无 Code 的类。`index.methods.with.code` 是数出来的实测值，
+        // 两者由同一个数推出，不许各写一份。
+        text.append("index.kind=").append(methodsWithCode == 0 ? "SKELETON" : "FULL").append('\n');
+        text.append("index.methods.with.code=").append(methodsWithCode).append('\n');
         text.append("source.jar=").append(clientJar.getFileName()).append('\n');
         text.append("source.jar.sha256=").append(sha256(clientJar)).append('\n');
         text.append("source.classes=").append(sources.size()).append('\n');
         // 接口在 class 文件里的 super_class 就是 java/lang/Object，字段表通常为空。这两个数写在这里，
         // 读的人一眼就能分清「这批类本来就没有父类与字段（接口）」和「我们写漏了父类与字段」。
+        // overlay：运行时存在、客户端 jar 里没有的类。每个 jar 写名字与 sha，总数与跳过数分开写——
+        // 「补进来几个」与「因为已有所以没补几个」是两件事，合成一个数就分不清覆盖是否完整。
+        text.append("source.extra.jars=").append(overlays.size()).append('\n');
+        text.append("source.extra.classes.added=").append(extraClasses).append('\n');
+        text.append("source.extra.classes.skipped.duplicate=").append(extraSkipped).append('\n');
+        text.append("type.alias.yarn.rows=")
+                .append(yarnAliasRows == 0 ? "none" : Integer.toString(yarnAliasRows))
+                .append('\n');
+        text.append("type.alias.yarn.table.sha256=").append(yarnAliasSha).append('\n');
+        text.append("type.alias.rows=").append(aliasTableSupplied ? Integer.toString(aliasRows) : "none").append('\n');
+        // 名字表：0 行与「没生成」是两个值。生成过但 0 行说明这份源数据里所有类都只有一个名字，
+        // 那是事实；没生成说明这次根本没给它映射源，是另一件事。
+        text.append("name.index.rows=")
+                .append(nameIndex.built() ? Integer.toString(nameIndex.rows().size()) : "none")
+                .append('\n');
+        text.append("name.index.shadowed=").append(nameIndex.shadowed()).append('\n');
+        text.append("source.extra.namespace=").append(overlayOfficial ? "mojmap-identity" : "as-is").append('\n');
+        text.append("source.extra.members.srg.unresolved=").append(srgUnresolved).append('\n');
+        for (int index = 0; index < overlays.size(); index++) {
+            Path overlay = overlays.get(index);
+            text.append("source.extra.jar.").append(index).append('=')
+                    .append(overlay.getFileName())
+                    .append(" sha256=")
+                    .append(sha256(overlay))
+                    .append('\n');
+        }
         text.append("source.interfaces=")
                 .append(sources.values().stream().filter(SourceClass::declaredInterface).count())
                 .append('\n');
@@ -518,26 +1107,71 @@ public final class HostIndexJarBuilder {
     }
 
     /**
-     * 生成器自己的指纹：本类 {@code .class} 字节的 sha256。
+     * 生成器自己的指纹：本类 class 的**规范化** sha256。
      *
      * <p>只写 {@code source.jar.sha256} 时，产物只能自证「从哪份客户端 jar 来」，不能自证「由哪一版生成器产出」——
-     * 生成器改过（例如字段投影修好之后）却拿到旧产物时，sha 对不上源 jar 这件事根本不会出现，
-     * 于是大家继续拿着过期索引当基准。指纹读不到就抛，不写一行「未知」蒙过去。
+     * 生成器改过却拿到旧产物时，这条不一致根本不会出现，于是大家继续拿过期索引当基准。
+     *
+     * <p><b>为什么不是 class 字节的原样 sha256</b>：同一个源文件，`javac -g` 与 `javac -parameters` 编出来的
+     * class 字节不同（实测同一份 `HostIndexJarBuilder` 两种 flags 分别是 {@code 8541cadc…} 与 {@code 7ae8881a…}）。
+     * 指纹若是原样字节，**同一棵树在不同编译参数下会互相判成「过期索引」**——UNIM-70 与 UNIM-39 撞的
+     * {@code HOST_INDEX_PROVENANCE_MISMATCH} 就是这个：不是索引陈旧，是比较的那把尺子随编译器变。
+     *
+     * <p>所以先规范化再取指纹：丢掉只影响调试的属性（SourceFile、行号、局部变量表、MethodParameters），
+     * 保留语义面（类名/父类/接口/成员签名/注解/指令）。两边用同一份源编出来的规范化字节相同，
+     * 只有代码真的改了才会变。指纹读不到就抛，不写一行「未知」蒙过去。
      */
     public static String generatorFingerprint() throws IOException {
         try (InputStream raw = HostIndexJarBuilder.class.getResourceAsStream("HostIndexJarBuilder.class")) {
             if (raw == null) {
                 throw new IllegalStateException("读不到生成器自身的 class 字节，产物无法自证由哪一版产出: " + GENERATOR);
             }
-            byte[] bytes = raw.readAllBytes();
+            byte[] normalized = normalizedClassBytes(raw.readAllBytes());
             MessageDigest digest;
             try {
                 digest = MessageDigest.getInstance("SHA-256");
             } catch (NoSuchAlgorithmException unsupported) {
                 throw new IllegalStateException("JVM 必须提供 SHA-256", unsupported);
             }
-            return HexFormat.of().formatHex(digest.digest(bytes));
+            return HexFormat.of().formatHex(digest.digest(normalized));
         }
+    }
+
+    /** 去掉调试面之后重新写一遍 class：编译参数变了，规范化字节不变。 */
+    private static byte[] normalizedClassBytes(byte[] original) {
+        org.objectweb.asm.ClassReader reader = new org.objectweb.asm.ClassReader(original);
+        org.objectweb.asm.ClassWriter writer = new org.objectweb.asm.ClassWriter(0);
+        reader.accept(new org.objectweb.asm.ClassVisitor(org.objectweb.asm.Opcodes.ASM9, writer) {
+            @Override
+            public void visitSource(String source, String debug) {
+                // 源文件名与 SMAP 属于调试面：不进指纹。
+            }
+
+            @Override
+            public org.objectweb.asm.MethodVisitor visitMethod(
+                    int access, String name, String descriptor, String signature, String[] exceptions) {
+                return new org.objectweb.asm.MethodVisitor(org.objectweb.asm.Opcodes.ASM9,
+                        super.visitMethod(access, name, descriptor, signature, exceptions)) {
+                    @Override
+                    public void visitParameter(String parameterName, int parameterAccess) {
+                        // -parameters 的产物：不进指纹。
+                    }
+
+                    @Override
+                    public void visitLineNumber(int line, org.objectweb.asm.Label start) {
+                        // 行号：不进指纹。
+                    }
+
+                    @Override
+                    public void visitLocalVariable(
+                            String localName, String localDescriptor, String localSignature,
+                            org.objectweb.asm.Label start, org.objectweb.asm.Label end, int index) {
+                        // 局部变量表：不进指纹。
+                    }
+                };
+            }
+        }, 0);
+        return writer.toByteArray();
     }
 
     private static void writeJar(Path target, Map<String, byte[]> entries) throws IOException {
@@ -605,9 +1239,16 @@ public final class HostIndexJarBuilder {
         private final List<SourceMember> methods = new ArrayList<>();
         private final List<SourceMember> fields = new ArrayList<>();
         private final List<String> interfaces = new ArrayList<>();
+        private final List<InnerClassFacts> innerClasses = new ArrayList<>();
+        private final List<String> nestMembers = new ArrayList<>();
         private String className;
         private String superName;
         private boolean declaredInterface;
+        private int access;
+        private String nestHost;
+        private String enclosingOwner;
+        private String enclosingMethod;
+        private String enclosingDescriptor;
 
         ClassFactsReader() {
             super(Opcodes.ASM9);
@@ -619,6 +1260,7 @@ public final class HostIndexJarBuilder {
             this.className = name;
             this.superName = superName;
             this.declaredInterface = (access & Opcodes.ACC_INTERFACE) != 0;
+            this.access = access;
             if (interfaces != null) {
                 this.interfaces.addAll(List.of(interfaces));
             }
@@ -629,6 +1271,42 @@ public final class HostIndexJarBuilder {
                 int access, String name, String descriptor, String signature, String[] exceptions) {
             methods.add(new SourceMember(name + descriptor, access));
             return null;
+        }
+
+        @Override
+        public void visitInnerClass(String name, String outerName, String innerName, int access) {
+            innerClasses.add(new InnerClassFacts(name, outerName, innerName, access));
+        }
+
+        @Override
+        public void visitNestHost(String nestHost) {
+            this.nestHost = nestHost;
+        }
+
+        @Override
+        public void visitNestMember(String nestMember) {
+            nestMembers.add(nestMember);
+        }
+
+        @Override
+        public void visitOuterClass(String owner, String name, String descriptor) {
+            this.enclosingOwner = owner;
+            this.enclosingMethod = name;
+            this.enclosingDescriptor = descriptor;
+        }
+
+        NestedFacts nested() {
+            return new NestedFacts(
+                    List.copyOf(innerClasses),
+                    nestHost,
+                    List.copyOf(nestMembers),
+                    enclosingOwner,
+                    enclosingMethod,
+                    enclosingDescriptor);
+        }
+
+        int access() {
+            return access;
         }
 
         String className() {

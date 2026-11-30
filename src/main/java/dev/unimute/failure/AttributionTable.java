@@ -59,6 +59,10 @@ public final class AttributionTable {
         // 模组侧：文本不成形、元数据缺失/歧义、同一制品重复注册。
         table.put(CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_MALFORMED.code(), Debt.MOD_DEFECT);
         table.put(Refusals.MOD_METADATA_MISSING, Debt.MOD_DEFECT);
+        table.put(Refusals.MOD_METADATA_UNREADABLE, Debt.MOD_DEFECT);
+        table.put(Refusals.NOT_A_FORGE_MOD_ARTIFACT, Debt.MOD_DEFECT);
+        table.put(Refusals.NOT_A_NEOFORGE_MOD_ARTIFACT, Debt.MOD_DEFECT);
+        table.put(Refusals.STAGE_OUTCOME_UNKNOWN, Debt.OUR_DEBT);
         table.put(Refusals.MOD_METADATA_AMBIGUOUS, Debt.MOD_DEFECT);
         table.put(Refusals.MOD_ARCHIVE_UNREADABLE, Debt.MOD_DEFECT);
         table.put(Refusals.DEPENDENCY_CYCLE, Debt.MOD_DEFECT);
@@ -69,6 +73,9 @@ public final class AttributionTable {
         table.put(Refusals.MOD_ID_DUPLICATE, Debt.MOD_CONFLICT);
         table.put(Refusals.REGISTRY_IDENTIFIER_DUPLICATE, Debt.MOD_CONFLICT);
         table.put(Refusals.PROVIDES_IMPERSONATES, Debt.MOD_CONFLICT);
+        // 跨平台双开与关键依赖冲突：都是「两个东西撞车」，归冲突档；取证要求见各自 javadoc 的命中判据。
+        table.put(Refusals.CROSS_PLATFORM_API_CONFLICT, Debt.MOD_CONFLICT);
+        table.put(Refusals.CRITICAL_DEPENDENCY_CONFLICT, Debt.MOD_CONFLICT);
         // 我们自己记的东西出错：trace 自检未通过、注入台账记重。两者都是加载器缺陷。
         table.put(Refusals.TRACE_INVALID, Debt.OUR_DEBT);
         // 「有声明我们没承载」是我们没接住合法声明，不是模组写错。

@@ -21,6 +21,16 @@
 bash scripts/entry-jar.sh      # 发行用入口 jar：dist/unimute-boot-0.1.0.jar
 ```
 
+**打入口 jar 之前必须有一次真的成功的构建。** 理由不是洁癖：`scripts/unimute-build.sh` 即使 gradle 红了也返回 0（它只 tail 输出、不看 gradle 的退出码），所以命令行上的 `build && entry-jar` 的 `&&` **挡不住**——实测那一轮 `staticCheck` 因 SC003 失败，打包照旧跑了一遍，`dist/` 里那只 jar 的 sha 从 `02c58257…` 变成 `01ff844e…`，而那是一次「半编译字节被封进发行件」的产物，看起来完全正常。
+
+闸门（`scripts/build-gate.sh`，由 `entry-jar.sh` 在打包前自己调用，不依赖调用方）查三条，缺任何一条都以退出码 **5** 拒绝并打码：
+
+1. `build/.unimute-build-ok` 存在（成功构建后由 `scripts/build-mark-ok.sh` 写）；
+2. 标记里有可读的 `finished=<epoch 秒>`（`[BUILD_MARKER_INVALID]`）；
+3. `finished` 不早于 `build/classes` 里最新的 `.class`（`[BUILD_STALE]`，拒绝时两个时间戳原样打出来）。
+
+没有标记是 `[BUILD_NOT_VERIFIED]`。**这条闸门只管「不再产出新的坏件」，不负责清理已经存在的旧件**——`dist/` 里以前留下的 jar 需要自己重打或删掉。
+
 `entry-jar.sh` 会调 `scripts/runtime-libs.sh` 从 Gradle 缓存里取运行时库（jackson×3、全部 `org.ow2.asm` 构件，以及 Forge 随包的 `com.electronwill.night-config` 坐标）并打成一个自包含 jar，manifest 写死 `Main-Class: dev.unimute.boot.UnimuteEntry`。**它要求 Gradle 缓存存在**，缓存缺件时直接失败并点名，不降级。
 
 入口 jar 里**不含**客户端 jar、不含库清单、不含 Tiny v2 映射——这三样由启动器提供（见下）。
@@ -42,11 +52,33 @@ java -Dunimute.mappings=<官方→intermediary 的 Tiny v2 映射文件> \
   这是实测过的真事故：45 件那次 PASS 40 就是一次只喂了一张表的运行。同一参数名重复给出会**覆盖**而不是累加
   （L6 正在改成累加；落地前请一次给全）。
 - 客户端 jar 由原版启动参数提供；模组放在游戏目录的 `mods/` 下；
-- `-Dunimute.repoRoot` 让拒绝路径能读到条款表（缺它会以内部错停下）。
+- `-Dunimute.repoRoot` 只给开发形态用：运行期要读的 `contracts/clauses.json` 与 `contracts/version-identity.json`
+  现在随入口 jar 发布（`processResources` 从 `contracts/` 复制进去，单一来源仍是那两份冻结文件），
+  **读法是类路径优先**，日志里的 `loader-identity source=classpath:…` 就是它生效的证据。
+  玩家机器上没有仓库根，`source=repo:` 出现即说明仍在靠开发机兜底。
+
+### 看门狗（卡死时先看它）
+
+启动期有一只看门狗（`boot/watchdog/Watchdog.java`），它只做一件事：**把「卡住了」变成一份能读的现场**。
+
+```
+<gameDir>/unimute-watchdog.log              阶段心跳，一行一个 stage=，最后一行就是卡住的位置
+<gameDir>/unimute-watchdog-dump-<epoch>.txt 转储：全部线程栈 + 阶段 + registry.active + mods.constructed=N/M + 日志尾 100 行
+默认预算：每段 max(20s, 类数 × 3s)，逐段算（不给总超时，否则只能说「启动超时」说不出「卡在 mod:items」）
+内存刹车：堆占用连续 10s > 85% → 转储后退出 90（主动退出可诊断，让 OS swap 会整机卡死）
+硬上限：-Dunimute.watchdog.deadlineSec=900 → 转储后退出 90
+退出码 90 单列，不与 EXIT_REFUSED=1 / 崩溃 3 撞
+```
+
+默认值不是拍的：**逐段预算**是因为总超时只能告诉你「超了」，说不出「卡在哪个阶段」；
+**内存刹车**是因为我们实测过一次 16 GB 机器被拖到整机无响应——那时操作系统在 swap，进程还「活着」，
+而现场早就没救了。**退出码 90 的含义是「我们主动停机」，不是崩溃**，报表按这个读。
 
 ## 判定与报表
 
-- 退出码：`0` 计划、`1` 拒绝、`2` 参数错、`3` 加载器崩溃；
+- 退出码：`0` 计划、`1` 拒绝、`2` 参数错、`3` 加载器崩溃、`5` 打包闸门拒绝（`scripts/build-gate.sh`）、
+  **`90` 看门狗主动停机**（`Watchdog.EXIT_WATCHDOG`：阶段超时、内存刹车、硬上限三种都走它）。
+  `90` 单列的理由：它是「我们主动退出、并留下了现场」的唯一外显信号，混进崩溃码会让「主动停机」看起来像「我们炸了」；
 - 判决行在 **stdout**（`PASS` / `REFUSED` 及其下的逐条 `refusal`）；
 - **「没有判决行」= 没跑起来，不是被拒绝**；`exit=1` 同时是拒绝与 JVM 崩溃，必须三项同看（退出码 + 判决行 + 有没有 `Exception in thread "main"`）；
 - 每件制品的结论由同一个 `LoadReport` 对象同时喂**三处出口**：启动摘要里的「本次加载我们放弃了什么」那一节、游戏目录下的 `unimute-report.json`、游戏内的 `Mods` 屏。

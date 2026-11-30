@@ -42,6 +42,31 @@ public enum MemberNamespace {
     private static final Pattern SRG_NAME = Pattern.compile("[mfp]_\\d+_");
 
     /**
+     * MCP 的「SRG + 类型后缀」形态：{@code f_92940_F}、{@code f_1234_I}。
+     *
+     * <p>它是 Forge 生产制品里的真实写法（{@code Jade-1.20.1-Forge-11.13.3} 的
+     * {@code StringRenderOutputMixin} 五个 {@code @Shadow} 全是 {@code f_92940_F} … {@code f_92944_F}，
+     * refmap 里没有这五条的键）：SRG 名再缀一个 MCP 基本类型码。只认 {@code [mfp]_<数字>_<单个类型码>}，
+     * 不认别的尾巴——多认一格就是把普通名字吞进 SRG 桶。
+     *
+     * <p>不认它的直接后果：这五个 {@code @Shadow} 会带着 SRG 原文进合入阶段，宿主索引里当然没有
+     * {@code f_92940_F}，于是报 {@code MERGE_SHADOW_MEMBER_ABSENT}——看起来像「成员不存在」，
+     * 其实是我们没投影。
+     */
+    private static final Pattern SRG_TYPED_NAME = Pattern.compile("[mfp]_\\d+_[BCDFIJSZV]");
+
+    /**
+     * 去掉 MCP 的类型后缀：{@code f_92940_F} → {@code f_92940_}。其它形态原样返回。
+     *
+     * <p>映射表里没有带后缀的键（那一段是 MCP 的显示约定，不是成员名的一部分），查表前必须剥掉。
+     */
+    public static String srgBase(String member) {
+        return member != null && SRG_TYPED_NAME.matcher(member).matches()
+                ? member.substring(0, member.length() - 2) + "_"
+                : member;
+    }
+
+    /**
      * 判一个选择器的命名空间：只看名字形态，不猜它指向谁。
      *
      * @param selector      {@code name} 或 {@code name(descriptor)} 或 {@code Lclass;name(...)}
@@ -151,7 +176,7 @@ public enum MemberNamespace {
         }
         // SRG 一定是 <字母>_<数字>_ 三段式，且被下划线包住；先判它再判普通命名名，
         // 否则 m_267606_ 会被当成「带下划线的普通方法名」。
-        if (SRG_NAME.matcher(name).matches()) {
+        if (SRG_NAME.matcher(name).matches() || SRG_TYPED_NAME.matcher(name).matches()) {
             return SRG;
         }
         if (name.chars().anyMatch(c -> Character.isUpperCase(c)) || name.contains("_")) {

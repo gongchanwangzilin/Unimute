@@ -3,6 +3,7 @@ package dev.unimute.convert;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.unimute.preflight.host.MappingProfile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -30,7 +31,7 @@ class RefMapSrgProjectionTest {
     @Test
     void projectableEntriesBecomeOfficialNames(@TempDir Path directory) throws Exception {
         SrgMapping mapping = SrgMapping.parse(table(directory));
-        RefMap map = RefMap.parse(refmap("m_20191_"), Optional.of(mapping));
+        RefMap map = RefMap.parse(refmap("m_20191_"), Optional.of(mapping), MappingProfile.minecraft1201());
 
         RefMap.Resolved resolved = map.resolve("com/example/mixin/EntityMixin", "getBoundingBox");
         assertEquals("getBoundingBox()Lnet/minecraft/world/phys/AABB;", resolved.member(),
@@ -42,7 +43,7 @@ class RefMapSrgProjectionTest {
     @Test
     void unprojectableEntriesAreListedOneByOne(@TempDir Path directory) throws Exception {
         SrgMapping mapping = SrgMapping.parse(table(directory));
-        RefMap map = RefMap.parse(refmap("m_999999_"), Optional.of(mapping));
+        RefMap map = RefMap.parse(refmap("m_999999_"), Optional.of(mapping), MappingProfile.minecraft1201());
 
         assertTrue(map.unprojectedSrg().size() == 1, () -> "投不出来的那条要单独列出: " + map.unprojectedSrg());
         String listed = map.unprojectedSrg().get(0);
@@ -52,7 +53,8 @@ class RefMapSrgProjectionTest {
 
     @Test
     void withoutAMappingTableNothingIsInvented(@TempDir Path directory) throws Exception {
-        RefMap map = RefMap.parse(refmap("m_20191_"), Optional.empty());
+        RefMap map = RefMap.parse(
+                refmap("m_20191_"), Optional.empty(), MappingProfile.minecraft1201());
 
         RefMap.Resolved resolved = map.resolve("com/example/mixin/EntityMixin", "getBoundingBox");
         assertEquals("m_20191_()Lnet/minecraft/world/phys/AABB;", resolved.member(),

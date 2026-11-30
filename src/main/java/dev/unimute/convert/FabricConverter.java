@@ -38,7 +38,6 @@ public final class FabricConverter {
     /** {@code provides} 里的 id 与 modId 同一套规则：小写字母、数字、下划线、连字符，2–64 位。 */
     private static final java.util.regex.Pattern PROVIDED_ID =
             java.util.regex.Pattern.compile("^[a-z0-9_-]{2,64}$");
-    private static final String MIXIN_SPEC = "Mixin 配置规范 (v1 支持子集)";
 
     /** 入口点键 → 我们在 IR 中定义的插槽契约。 */
     private static final Map<String, SlotContract> SLOTS = Map.of(
@@ -182,7 +181,7 @@ public final class FabricConverter {
     }
 
     public FabricConverter(MappingProfile profile) {
-        this(profile, TargetProjection.shared());
+        this(profile, TargetProjection.shared(profile));
     }
 
     /** 装配层传表的入口：与属性来源共用同一份判据，本层只把表往下传。 */
@@ -205,7 +204,7 @@ public final class FabricConverter {
             session = new Session(jar, profile);
         } catch (IOException e) {
             return refuseOutcome(Refusals.refuse(new FailureClassifier.Draft(
-                    "MOD_METADATA_UNREADABLE",
+                    Refusals.MOD_METADATA_UNREADABLE,
                     jar.fileName(),
                     "CLS-006",
                     "fabric.mod.json 无法解析为 JSON 文档: " + e.getMessage(),
@@ -332,7 +331,9 @@ public final class FabricConverter {
 
             GapLedger.Split split = GapLedger.split(unmapped, metadataKeys);
             if (!split.blocked().isEmpty()) {
-                UmIr.Mod audit = assemble(unmapped);
+                // 审核 IR 只装「导致这次拒绝的声明」（blocked），不装观察项：观测不是制品声明，
+                // 塞进 unmappedDeclarations 等于替制品伪造一条它没写的东西（见 AGENTS「观测不许挤进声明通道」）。
+                UmIr.Mod audit = assemble(split.blocked());
                 String blockedEvidence = split.blocked().size() + " 条，首个是 \""
                         + split.blocked().get(0).declaration() + "\"";
                 LoadRefusal refusal = Refusals.capabilityGap(
@@ -956,15 +957,16 @@ public final class FabricConverter {
             String packageName = packageNode.asText();
             loadRefMap(config, configEntry);
             boolean required = resolveRequired(config, configEntry);
+            int requiredCount = resolveRequiredCount(config, configEntry);
             List<UmIr.MixinClass> mixinClasses = new ArrayList<>();
             Map<String, String> declaredIn = new TreeMap<>();
             for (String listKey : MIXIN_CLASS_LISTS) {
                 readMixinList(
-                        configEntry, packageName, listKey, config, declaredIn, mixinClasses, entryEnvironment);
+                        configEntry, packageName, listKey, config, declaredIn, mixinClasses, entryEnvironment,
+                        requiredCount);
             }
             mixinClasses.sort(Comparator.comparing(UmIr.MixinClass::className)
                     .thenComparing(UmIr.MixinClass::classEntry));
-            int requiredCount = resolveRequiredCount(config, configEntry);
             mixins.add(new UmIr.MixinConfig(
                     configEntry,
                     configEntry,
@@ -1146,7 +1148,8 @@ public final class FabricConverter {
                 com.fasterxml.jackson.databind.JsonNode config,
                 Map<String, String> declaredIn,
                 List<UmIr.MixinClass> sink,
-                UmIr.Side entryEnvironment) {
+                UmIr.Side entryEnvironment,
+                int requiredCount) {
             com.fasterxml.jackson.databind.JsonNode list = config.path(listKey);
             if (!list.isArray()) {
                 if (!list.isMissingNode()) {
@@ -1193,7 +1196,7 @@ public final class FabricConverter {
                             "MIXIN_CONFIG_INVALID");
                 }
                 Optional<UmIr.MixinClass> declared = readMixinClass(
-                        configEntry, packageName, simpleName, "/" + listKey + "/" + index, classSide);
+                        configEntry, packageName, simpleName, "/" + listKey + "/" + index, classSide, requiredCount);
                 declared.ifPresent(sink::add);
             }
         }
@@ -1218,16 +1221,17 @@ public final class FabricConverter {
             int separator = reference.indexOf("::");
             String declaringClass = reference.substring(0, separator).trim();
             String methodName = reference.substring(separator + 2).trim();
-            if (declaringClass.isEmpty() || methodName.isEmpty()) {
+            if (declaringClass.isEmpty()) {
+                // 类这一侧是空的：连「这个入口点属于谁」都没有，模组确实写坏了。
                 refuseModDefect(
-                        "入口点 " + reference + " 的「类::方法」引用有一侧是空的：左边是类、右边是静态方法名，"
-                                + "缺任何一侧都无法定位入口点",
+                        "入口点 " + reference + " 的「类::方法」引用左边是空的：方法引用必须写成 包.类::静态方法名",
                         List.of(MOD_JSON_ENTRY + "#" + pointer),
                         dev.unimute.failure.Refusals.ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED);
                 return;
             }
             String classEntry = declaringClass.replace('.', '/') + ".class";
             if (!jar.has(classEntry)) {
+                // ③ 类都不存在：这是模组的错——方法引用只能指向本制品自己的类。
                 refuseModDefect(
                         "入口点 " + reference + " 引用的类 " + declaringClass + " 不在制品里（" + classEntry + "）："
                                 + "方法引用只能指向本制品自己的类",
@@ -1235,8 +1239,20 @@ public final class FabricConverter {
                         dev.unimute.failure.Refusals.ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED);
                 return;
             }
+            if (!isPlainMethodName(methodName)) {
+                // ② 类在、方法那一侧不是我们能解释的写法（::new、带参数表的 ::a(I)V、带空白的怪串）：
+                // 我们没实现这种形态，记我方债、继续，不许记成模组缺陷——那会把我们的没实现算给模组。
+                unmapped.add(new UmIr.UnmappedDeclaration(
+                        "entrypoint.method-reference (" + key + ")",
+                        MOD_JSON_ENTRY + "#" + pointer,
+                        "入口点 " + reference + " 的方法侧是 \"" + methodName + "\"：本加载器只承载"
+                                + "「类::静态方法名」这一种写法（构造器引用、带参数表的引用尚未实现，我方债），"
+                                + "这一类入口点本次不落地，其余入口点照常"));
+                return;
+            }
             List<String> staticDescriptors = staticMethodDescriptors(classEntry, methodName);
             if (staticDescriptors.isEmpty()) {
+                // 类在、名字也成形，但这个类里没有同名静态方法：模组指了一个不存在的成员，是模组缺陷。
                 refuseModDefect(
                         "入口点 " + reference + " 在 " + declaringClass + " 里找不到名为 " + methodName
                                 + " 的静态方法：宿主按静态方法直调，同名但非静态的方法不算",
@@ -1248,12 +1264,13 @@ public final class FabricConverter {
                     ? contract.descriptor()
                     : staticDescriptors.get(0);
             if (staticDescriptors.size() > 1 && !staticDescriptors.contains(contract.descriptor())) {
-                refuseModDefect(
+                // 多个同名静态方法、没有一个匹配插槽契约：这是我们挑不出来，记我方债并吃掉这一条入口点。
+                unmapped.add(new UmIr.UnmappedDeclaration(
+                        "entrypoint.method-reference (" + key + ")",
+                        MOD_JSON_ENTRY + "#" + pointer,
                         "入口点 " + reference + " 的同名静态方法有 " + staticDescriptors.size() + " 个（"
                                 + staticDescriptors + "），没有一个匹配插槽 " + key + " 要求的 "
-                                + contract.descriptor() + "：多个候选时不许猜",
-                        List.of(MOD_JSON_ENTRY + "#" + pointer, classEntry + "#" + methodName),
-                        dev.unimute.failure.Refusals.ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED);
+                                + contract.descriptor() + "：多个候选时不许猜，本次不落地（我方债）"));
                 return;
             }
             entrypoints.add(new UmIr.Entrypoint(
@@ -1265,6 +1282,27 @@ public final class FabricConverter {
                     classEntry,
                     new UmIr.Origin(SOURCE_LOADER, jar.qualify(MOD_JSON_ENTRY), pointer),
                     new UmIr.MethodReference(UmIr.MethodReferenceKind.STATIC, descriptor)));
+        }
+
+        /**
+         * 方法侧是不是「一个裸方法名」：上游 {@code Class::method} 的常规写法。
+         *
+         * <p>其余写法（{@code ::new} 构造器引用、带参数表的 {@code ::a(I)V}）都是合法 Java 但不在我们承载的
+         * 词表里——那是我们的缺口，不是模组写错，所以调用方记债而不是拒绝。
+         */
+        private static boolean isPlainMethodName(String methodName) {
+            if (methodName.isEmpty()) {
+                return false;
+            }
+            if (!Character.isJavaIdentifierStart(methodName.charAt(0))) {
+                return false;
+            }
+            for (int index = 1; index < methodName.length(); index++) {
+                if (!Character.isJavaIdentifierPart(methodName.charAt(index))) {
+                    return false;
+                }
+            }
+            return true;
         }
 
         /** 一个类里某个名字的全部静态方法描述符（按描述符排序，结果与字节码顺序无关）。 */
@@ -1435,11 +1473,15 @@ public final class FabricConverter {
          */
         private void loadRefMapFile(String entry, String configEntry) {
             if (!jar.has(entry)) {
-                refuseModDefect(
-                        "Mixin 配置 " + configEntry + " 声明的 refmap 文件 \"" + entry + "\" 不在制品里："
-                        + "写明了映射表却不带，选择器会落到没有映射的名字上，这里拒绝而不是带着错目标继续",
-                        List.of(configEntry + "#/refmap", entry),
-                        Refusals.MOD_METADATA_MISSING);
+                // 主导者 2026-11-30 裁：声明了 refmap 而不带，上游 ReferenceMapper 缺表时退到 DEFAULT_MAPPER
+                // 继续跑，我们硬拒比上游更严，是误杀而非「模组打包遗漏」。所以记能力缺口 + 继续转换，
+                // 缺口行点名制品与条目；--strict 由入口按 unmappedDebts 拒绝（LoaderMain:342）。
+                unmapped.add(new UmIr.UnmappedDeclaration(
+                        "mixinConfig.refmap-absent",
+                        configEntry + "#/refmap",
+                        "制品 " + jar.fileName() + " 的 Mixin 配置 " + configEntry
+                                + " 声明了 refmap \"" + entry + "\"，制品里没有这个文件："
+                                + "选择器会落到没有映射的名字上（我方能力缺口）"));
                 return;
             }
             // 先取 SRG 投影表：它读不出来要归加载器缺陷，不能被下面这个「refmap 读不出来 = 制品缺陷」的
@@ -1474,7 +1516,8 @@ public final class FabricConverter {
                 String packageName,
                 String simpleName,
                 String pointer,
-                UmIr.Side classSide) {
+                UmIr.Side classSide,
+                int requiredCount) {
             String className = packageName + "." + simpleName;
             String classEntry = className.replace('.', '/') + ".class";
             if (!jar.has(classEntry)) {
@@ -1508,6 +1551,18 @@ public final class FabricConverter {
                         .map(projected -> projected.replace('/', '.'))
                         .orElse(targetClass);
                 for (MixinClassReader.Injection injection : declared.injections()) {
+                    Integer declaredRequire = injection.requireCount();
+                    if (declaredRequire != null && declaredRequire != requiredCount) {
+                        // 上游 @Inject(require = N) 是逐注解的计数要求，而 IR v1 每条注入没有独立槽位，
+                        // 只有配置级 requiredCount：两者不一致时我们做不到「这条按 N、那条按 M」，
+                        // 只能按配置值执行——差一处就是通过/失败之别，所以记我方债并点名，不静默少做。
+                        unmapped.add(new UmIr.UnmappedDeclaration(
+                                "mixinRequire.override (" + configEntry + ")",
+                                classEntry,
+                                "注入 " + injection.targetMember() + " 声明了 require = " + declaredRequire
+                                        + "，配置的 injectors.defaultRequire = " + requiredCount
+                                        + "：IR v1 没有逐注入的计数槽位，这条按配置值执行（能力缺口）"));
+                    }
                     if (injection.slice() != null && injection.slice().hasUnrecognized()) {
                         refuseModSlice(className, classEntry, injection, configEntry);
                         return Optional.empty();

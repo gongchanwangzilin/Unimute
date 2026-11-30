@@ -500,22 +500,6 @@ public record LoadReport(List<Artifact> artifacts) {
         }
     }
 
-    /**
-     * 出口二：写进游戏目录，供玩家反馈时直接附上。
-     *
-     * <p>写文件失败必须抛出去：一份「以为写了其实没写」的报表比没有更糟，而它正是
-     * 「不用去玩模组就知道少了什么」这条要求的兜底。
-     */
-    public Path writeJson(Path target) throws IOException {
-        Objects.requireNonNull(target, "report.target");
-        Path parent = target.getParent();
-        if (parent != null) {
-            Files.createDirectories(parent);
-        }
-        Files.writeString(target, toJson().toPrettyString(), StandardCharsets.UTF_8);
-        return target;
-    }
-
     /** 把一份 JSON 解析回模型，供 Mods 屏与验收脚本共用同一套读法。 */
     public static LoadReport fromJson(String json) throws IOException {
         ObjectMapper mapper = new ObjectMapper();

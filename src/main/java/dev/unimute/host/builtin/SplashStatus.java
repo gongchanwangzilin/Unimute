@@ -1,5 +1,6 @@
 package dev.unimute.host.builtin;
 
+import dev.unimute.failure.HostCodes;
 import dev.unimute.host.ClientBrand;
 import dev.unimute.host.HostBridge;
 import dev.unimute.host.HostLoaderHandle;
@@ -27,12 +28,6 @@ import java.util.Optional;
  * 登记簿，缺口数来自 {@code LoadReport}。拿不到的写 {@code UNKNOWN}，**不许用 {@code 0/0} 冒充**。
  */
 public final class SplashStatus {
-
-    /** 这几行画不出来：带码，只报一次。绘制失败不影响加载，也不影响原版那一屏。 */
-    public static final String DRAW_FAILED = "UI_SPLASH_STATUS_FAILED";
-
-    /** 契约里的目标版本读不到：品牌行写 UNKNOWN 并记一条缺口（这不是「1.20.1」的替身）。 */
-    public static final String VERSION_UNKNOWN = "UI_SPLASH_VERSION_UNKNOWN";
 
     private static final String CLIENT = "net.minecraft.class_310";
     private static final String GRAPHICS = "net.minecraft.class_332";
@@ -113,20 +108,17 @@ public final class SplashStatus {
     }
 
     /**
-     * 原版换了 overlay（{@code class_310#method_18502} 的 RETURN）。
+     * 原版换了 overlay（{@code class_310#method_18502} 的 RETURN；由 {@code LoadingPhaseHook} 的注入处理器调用）。
      *
      * <p>原版加载屏自己在收工时把 overlay 换成 {@code null}，所以这一步是「原版收工」的原始信号：
      * 换成别的（含 {@code null}）就是**我们从此不再绘制**，此刻打一行台账，
      * 让日志能证明时序——截图只能看到一瞬间，日志能证明「音乐响的时候我们没在写正在加载」。
      *
-     * @param overlay 新的 overlay；{@code null} 表示原版清空了它
-     */
-    /**
-     * 原版换了 overlay（由 {@code LoadingPhaseHook} 的注入处理器调用）。
-     *
      * <p><b>必须 public</b>：处理器被合进 {@code net.minecraft.class_310}，调用点就住在那个类里，
      * 跨包访问非 public 成员得到的是 {@code IllegalAccessError}（真实事故：游戏死在
      * {@code Initializing game}）。这条不是风格要求，是「被别人的字节码调用」的固有条件。
+     *
+     * @param overlay 新的 overlay；{@code null} 表示原版清空了它
      */
     public static void overlayReplaced(Object overlay) {
         boolean loading = overlay != null && LOADING_OVERLAY.equals(overlay.getClass().getName());
@@ -188,7 +180,7 @@ public final class SplashStatus {
         try {
             return LoaderIdentity.minecraft();
         } catch (RuntimeException absent) {
-            reportDefect(VERSION_UNKNOWN, String.valueOf(absent.getMessage()));
+            reportDefect(HostCodes.UI_SPLASH_VERSION_UNKNOWN, String.valueOf(absent.getMessage()));
             return "UNKNOWN";
         }
     }
@@ -201,9 +193,11 @@ public final class SplashStatus {
         LoadOutcomeModel model = LoadOutcomeModel.from(LoadReportHandle.current());
         String gaps = model.unknownCode() == null ? Integer.toString(model.gaps()) : "UNKNOWN";
         String entrypoints = pending < 0 || ran < 0 ? "UNKNOWN" : ran + "/" + pending;
-        return "模组 " + (mods < 0 ? "UNKNOWN" : mods + " 个")
-                + " · 入口点 " + entrypoints
-                + " · 缺口 " + gaps;
+        // 早期屏幕只用 ASCII：这一刻字库还没加载，CJK 画出来必然是豆腐块（UNIM-34 实测）。
+        // 门面默认英文、中文作为本地化，且只在语言管理器就绪后才显示。
+        return "Mods " + (mods < 0 ? "UNKNOWN" : Integer.toString(mods))
+                + " | Entrypoints " + entrypoints
+                + " | Gaps " + gaps;
     }
 
     /**
@@ -214,12 +208,12 @@ public final class SplashStatus {
         var failures = PendingEntrypoints.failuresSnapshot();
         if (!failures.isEmpty()) {
             var first = failures.get(0);
-            return "当前：" + first.subject() + "（" + first.code() + "，已跳过）";
+            return "Now: " + first.subject() + " (" + first.code() + ", skipped)";
         }
         LoadOutcomeModel model = LoadOutcomeModel.from(LoadReportHandle.current());
         for (LoadOutcomeModel.Row row : model.rows()) {
             if (!row.missing().isEmpty()) {
-                return "当前：" + row.artifact() + "（" + row.status() + "）";
+                return "Now: " + row.artifact() + " (" + row.status() + ")";
             }
         }
         return null;
@@ -240,8 +234,8 @@ public final class SplashStatus {
         }
         reportedFailure = true;
         String detail = failed + "；启动画面上的状态字这次没画出来（原版那一屏不受影响）";
-        HostBridge.recordGap(DRAW_FAILED, detail);
-        System.out.println(DRAW_FAILED + ": " + detail);
+        HostBridge.recordGap(HostCodes.UI_SPLASH_STATUS_FAILED, detail);
+        System.out.println(HostCodes.UI_SPLASH_STATUS_FAILED + ": " + detail);
     }
 
     /** 记一条缺口码并印一行：契约与绘制两处的失败都走这一个汇。 */
@@ -302,7 +296,7 @@ public final class SplashStatus {
                         client.getMethod("method_1551"),
                         screenField);
             } catch (NoSuchMethodException | NoSuchFieldException absent) {
-                throw new IllegalStateException(DRAW_FAILED + ": 宿主加载器里缺成员: " + absent, absent);
+                throw new IllegalStateException(HostCodes.UI_SPLASH_STATUS_FAILED + ": 宿主加载器里缺成员: " + absent, absent);
             }
         }
 
@@ -320,7 +314,7 @@ public final class SplashStatus {
             try {
                 return Optional.ofNullable(screen.get(client));
             } catch (IllegalAccessException blocked) {
-                throw new IllegalStateException(DRAW_FAILED + ": 当前屏字段 " + SCREEN_FIELD + " 不可访问", blocked);
+                throw new IllegalStateException(HostCodes.UI_SPLASH_STATUS_FAILED + ": 当前屏字段 " + SCREEN_FIELD + " 不可访问", blocked);
             }
         }
 
@@ -328,7 +322,7 @@ public final class SplashStatus {
             try {
                 return font.get(client);
             } catch (IllegalAccessException blocked) {
-                throw new IllegalStateException(DRAW_FAILED + ": 字体字段 field_1772 不可访问", blocked);
+                throw new IllegalStateException(HostCodes.UI_SPLASH_STATUS_FAILED + ": 字体字段 field_1772 不可访问", blocked);
             }
         }
 
@@ -337,9 +331,9 @@ public final class SplashStatus {
                 method.setAccessible(true);
                 return method.invoke(target, arguments);
             } catch (IllegalAccessException blocked) {
-                throw new IllegalStateException(DRAW_FAILED + ": " + method.getName() + " 不可访问", blocked);
+                throw new IllegalStateException(HostCodes.UI_SPLASH_STATUS_FAILED + ": " + method.getName() + " 不可访问", blocked);
             } catch (InvocationTargetException threw) {
-                throw new IllegalStateException(DRAW_FAILED + ": " + method.getName() + " 抛出 "
+                throw new IllegalStateException(HostCodes.UI_SPLASH_STATUS_FAILED + ": " + method.getName() + " 抛出 "
                         + threw.getCause(), threw.getCause());
             }
         }
@@ -349,7 +343,7 @@ public final class SplashStatus {
         try {
             return Class.forName(binaryName, false, host);
         } catch (ClassNotFoundException absent) {
-            throw new IllegalStateException(DRAW_FAILED + ": 宿主加载器里没有 " + binaryName + "（映射名对不上）",
+            throw new IllegalStateException(HostCodes.UI_SPLASH_STATUS_FAILED + ": 宿主加载器里没有 " + binaryName + "（映射名对不上）",
                     absent);
         }
     }

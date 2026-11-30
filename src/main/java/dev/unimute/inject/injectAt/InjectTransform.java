@@ -117,7 +117,8 @@ public final class InjectTransform {
             reader.accept(new InjectingClassVisitor(writer, byMember, locals),
                     needsFrames ? ClassReader.EXPAND_FRAMES : 0);
         } catch (IllegalStateException unresolved) {
-            return refuseUnresolvedHierarchy(planned, unresolved);
+            return refuseUnresolvedHierarchy(planned,
+                    unresolved.getMessage() == null ? unresolved.toString() : unresolved.getMessage());
         }
         // 算不出层级走值通道，与 ArgTransform/RedirectTransform/OverwriteTransform 同一条处置：
         // 非空即丢掉这一份字节码并带 FRAME_HIERARCHY_UNRESOLVED 拒绝。
@@ -234,7 +235,9 @@ public final class InjectTransform {
         for (int position = 0; position < selected.size(); position++) {
             HostScan.Instruction instruction = selected.get(position);
             int ordinal = candidates.indexOf(instruction);
-            int landing = instruction.index() + at.shiftDelta();
+            int landing = at.kind() == AtKind.INVOKE_ASSIGN
+                    ? assignmentLanding(facts, instruction.index()) + at.shiftDelta()
+                    : instruction.index() + at.shiftDelta();
             if (landing < 0 || landing >= facts.instructionCount()) {
                 // 上游 InjectionPoint.java:526-534：shift 把落点移出方法时**移除该落点并记一条消息**，
                 // 不抛错。所以这里不许用硬拒绝码，只能记成「这一轮没落点」交给 require 判。
@@ -252,12 +255,16 @@ public final class InjectTransform {
                     continue;
                 }
             }
-            planned.add(new PlannedSite(
-                    new TransformSite(InjectionKind.INJECT, at.kind(), plan.targetClass(), plan.targetSelector(),
-                            at.target(), ordinal, window.selection()),
-                    handler, landing, callbackInfo, capture, targetArgs, facts.isStatic(),
+            // capturedLocals 读不出来时已把拒绝记进 sink；用 map 表达「读到才产出落点」，
+            // 不再写一个 continue 形状的静默退出。
+            java.util.Optional<PlannedSite> site = capturedLocals(plan, facts, handler, landing, classTable, sink)
+                    .map(captured -> new PlannedSite(
+                            new TransformSite(InjectionKind.INJECT, at.kind(), plan.targetClass(),
+                                    plan.targetSelector(), at.target(), ordinal, window.selection()),
+                            handler, landing, callbackInfo, capture, targetArgs, facts.isStatic(),
                             plan.cancellable(), shape.returnable(), shape.explicitReceiver(),
-                            shape.receiverCast()));
+                            shape.receiverCast(), captured));
+            site.ifPresent(planned::add);
         }
     }
 
@@ -282,6 +289,14 @@ public final class InjectTransform {
         if (!returnType.equals(Type.VOID_TYPE)) {
             return reject(plan, "处理器 " + plan.handler() + " 的返回值是 " + returnType.getClassName()
                     + "；@Inject 处理器必须是 void");
+        }
+        if (plan.locals().prints()) {
+            // PRINT 只打印局部变量表、根本不调处理器（CallbackInjector.java:456-460 在 checkDescriptor 之前就返回），
+            // 所以这里不判签名，交给 capturedLocals 产出 PRINT_ONLY 并把表内容写进理由。
+            return new Shape(true, false, false, false, null, Optional.empty());
+        }
+        if (plan.locals().captures()) {
+            return captureShape(plan, handler, classTable);
         }
         Type[] declared = Type.getArgumentTypes(handler.descriptor());
         boolean returnable = declared.length > 0
@@ -360,6 +375,62 @@ public final class InjectTransform {
                     + "或目标形参是 int 而处理器写的是 byte/short/char/boolean");
         }
         return new Shape(true, true, returnable, explicitReceiver, receiverCast, Optional.empty());
+    }
+
+    /**
+     * 捕获局部变量时的处理器形状：{@code (目标形参…) + CallbackInfo + (帧里的前 N 个局部变量)}。
+     *
+     * <p>三处源码决定这个形状：捕获到的局部变量排在 CallbackInfo <b>之后</b>（{@code Target.java:546-566}
+     * 把它们的描述符接在 {@code (形参…L<CallbackInfo>;} 后面）；目标形参必须全列捕获（{@code CallbackInjector.java:257-262}
+     * 比对的 {@code descl} 由目标方法描述符原样拼出，少一个就长度不等）；CallbackInfo 在这里是必需的，
+     * 因为局部变量要排在它后面才定位得到。
+     *
+     * <p>接收者形参那套（静态处理器把 {@code this} 写在第一个形参上）在捕获模式下不参与判定：
+     * 帧从第一个非形参槽算起，前面已有的形参位全是形参或 ci，再挤一个接收者就没有可靠的位置了。
+     */
+    private static Shape captureShape(
+            InjectionPlan plan, HandlerMethod handler, Map<String, byte[]> classTable) {
+        Type returnType = Type.getReturnType(handler.descriptor());
+        if (!returnType.equals(Type.VOID_TYPE)) {
+            return reject(plan, "处理器 " + plan.handler() + " 的返回值是 " + returnType.getClassName()
+                    + "；@Inject 处理器必须是 void");
+        }
+        Type[] declared = Type.getArgumentTypes(handler.descriptor());
+        Type[] targetArgs = Type.getArgumentTypes(plan.targetDescriptor());
+        if (declared.length <= targetArgs.length) {
+            return reject(plan, "处理器 " + plan.handler() + " 只有 " + declared.length + " 个形参，而捕获模式下"
+                    + "至少要有 " + targetArgs.length + " 个目标形参 + 1 个 CallbackInfo：目标方法 "
+                    + plan.targetSelector() + " 的 " + targetArgs.length + " 个形参必须全列捕获，"
+                    + "局部变量排在 CallbackInfo 之后");
+        }
+        Type callbackInfoArg = declared[targetArgs.length];
+        boolean returnable = CALLBACK_INFO_RETURNABLE_TYPE.equals(callbackInfoArg);
+        if (!returnable && !CALLBACK_INFO_TYPE.equals(callbackInfoArg)) {
+            return reject(plan, "处理器 " + plan.handler() + " 的第 " + (targetArgs.length + 1) + " 个形参是 "
+                    + callbackInfoArg.getClassName() + "，捕获模式下这里必须是 CallbackInfo/CallbackInfoReturnable："
+                    + "捕获到的局部变量排在它后面");
+        }
+        if (returnable && Type.getReturnType(plan.targetDescriptor()).equals(Type.VOID_TYPE)) {
+            return reject(plan, "处理器 " + plan.handler() + " 收 CallbackInfoReturnable，而目标方法 "
+                    + plan.targetSelector() + " 返回 void：没有返回值可读可写，改收 CallbackInfo");
+        }
+        for (int i = 0; i < targetArgs.length; i++) {
+            if (declared[i].equals(targetArgs[i])) {
+                continue;
+            }
+            boolean coerced = handler.isCoerced(i);
+            FrameHierarchy.Assignability assignability = coerced
+                    ? coercible(declared[i], targetArgs[i], classTable)
+                    : FrameHierarchy.Assignability.NO;
+            if (assignability == FrameHierarchy.Assignability.YES) {
+                continue;
+            }
+            return mismatch(plan, "处理器 " + plan.handler() + " 的第 " + (i + 1) + " 个形参是 "
+                    + declared[i].getClassName() + "，目标方法 " + plan.targetSelector() + " 的对应形参是 "
+                    + targetArgs[i].getClassName()
+                    + "；捕获模式下目标形参必须全列且逐位相等（@Coerce 的两种放宽照旧）");
+        }
+        return new Shape(true, true, returnable, false, null, Optional.empty());
     }
 
     /**
@@ -482,12 +553,61 @@ public final class InjectTransform {
             }
             return matched;
         }
-        if (at.kind() == AtKind.INVOKE) {
+        if (at.kind() == AtKind.INVOKE || at.kind() == AtKind.INVOKE_ASSIGN) {
             List<HostScan.Instruction> matched = new ArrayList<>();
+            boolean returnsValue = at.kind() == AtKind.INVOKE_ASSIGN;
             at.target().flatMap(AtTarget::parse).ifPresent(target -> {
                 String key = target.describe();
                 for (HostScan.Instruction instruction : inWindow) {
-                    if (instruction.key().equals(key) && matchesOpcode(at, instruction)) {
+                    if (!instruction.key().equals(key) || !matchesOpcode(at, instruction)) {
+                        continue;
+                    }
+                    if (returnsValue && !hasReturnValue(instruction.key())) {
+                        continue;
+                    }
+                    matched.add(instruction);
+                }
+            });
+            return matched;
+        }
+        if (at.kind() == AtKind.JUMP) {
+            // 上游 JumpInsnPoint（points/JumpInsnPoint.java:66-76）：只认跳转指令，opcode 未写则全部跳转。
+            List<HostScan.Instruction> matched = new ArrayList<>();
+            for (HostScan.Instruction instruction : inWindow) {
+                if (isJump(instruction.opcode()) && matchesOpcode(at, instruction)) {
+                    matched.add(instruction);
+                }
+            }
+            return matched;
+        }
+        if (at.kind() == AtKind.INVOKE_STRING) {
+            // 上游 BeforeStringInvoke（points/BeforeStringInvoke.java:122-160）：匹配的调用之前那条指令
+            // 必须是压着同一个字符串的 LDC；判别式在 AtReader 里已保证存在。
+            List<HostScan.Instruction> matched = new ArrayList<>();
+            Optional<String> ldc = at.constant()
+                    .flatMap(dev.unimute.inject.ConstantArgs::value)
+                    .filter(value -> value instanceof String)
+                    .map(value -> (String) value);
+            if (ldc.isEmpty()) {
+                return matched;
+            }
+            at.target().flatMap(AtTarget::parse).ifPresent(target -> {
+                String key = target.describe();
+                List<HostScan.Instruction> instructions = facts.instructions();
+                for (HostScan.Instruction instruction : inWindow) {
+                    if (!instruction.key().equals(key) || !matchesOpcode(at, instruction)) {
+                        continue;
+                    }
+                    int previous = instruction.index() - 1;
+                    if (previous < 0 || previous >= instructions.size()) {
+                        continue;
+                    }
+                    boolean pushed = instructions.get(previous).constant()
+                            .filter(value -> value.kind() == dev.unimute.inject.ConstantMatch.Kind.STRING)
+                            .flatMap(dev.unimute.inject.ConstantValue::value)
+                            .filter(value -> ldc.get().equals(value))
+                            .isPresent();
+                    if (pushed) {
                         matched.add(instruction);
                     }
                 }
@@ -514,6 +634,159 @@ public final class InjectTransform {
      * 读出来的是别的值，而且栈帧完全合法——校验器不会报，玩家只会看到功能悄悄错。所以取不到就带码拒绝，
      * 理由写清"哪一格、槽号多少、被第几条指令覆盖"。
      */
+    /**
+     * 落点处的局部变量帧 + 处理器末段形参核对，产出要压进调用点的槽位清单。
+     *
+     * <p>语义按上游 {@code LocalCapture}：帧从第一个非形参槽起、按槽位升序、只取此刻在作用域的条目
+     * （{@code CallbackInjector.java:709-723} 的 {@code Locals.loadLocals(localTypes, …, frameSize, extraArgs)}），
+     * 处理器能收几个由它自己声明：{@code extraArgs = 形参个数 - 目标形参个数 - 1}
+     * （{@code CallbackInjector.java:193-194}）。多收是签名不合法，<b>少收允许</b>——LVT 在不同环境下会变，
+     * 这正是 {@code CAPTURE_FAILSOFT} 存在的理由。
+     *
+     * <p>四件事按顺序判，各有独立结局码，因为归因不同：
+     *
+     * <ol>
+     *   <li>目标方法没有局部变量表 → <b>我们读不到调试信息</b>（生产 jar 常不带 {@code -g}），
+     *       {@link TransformRejectionCode#INJECT_LOCALS_WITHOUT_LVT}；</li>
+     *   <li>{@code PRINT} → 上游只打印不注入，{@link TransformRejectionCode#INJECT_LOCALS_PRINT_ONLY}，
+     *       理由里带上表内容；</li>
+     *   <li>帧为空 → {@link TransformRejectionCode#INJECT_LOCALS_EMPTY_FRAME}；</li>
+     *   <li>处理器末段形参与帧的前 N 项不符 → {@link TransformRejectionCode#INJECT_LOCALS_SIGNATURE_UNMATCHED}，
+     *       不做截断/加宽转型：那会让处理器对着一份被悄悄改过类型的值跑。</li>
+     * </ol>
+     *
+     * <p>落点用<b>注入点自己的序号</b>（{@code landing}）而不是匹配到的指令序号：捕获说的是「注入发生的那一刻
+     * 帧里有什么」。
+     */
+    private static Optional<java.util.List<CapturedLocal>> capturedLocals(
+            InjectionPlan plan,
+            HostScan.MethodFacts facts,
+            HandlerMethod handler,
+            int landing,
+            Map<String, byte[]> classTable,
+            List<TransformRejection> sink) {
+        if (!plan.locals().captures() && !plan.locals().prints()) {
+            return Optional.of(java.util.List.of());
+        }
+        if (!facts.hasLocalVariableTable()) {
+            sink.add(refuse(plan, TransformRejectionCode.INJECT_LOCALS_WITHOUT_LVT,
+                    "计划声明 locals=" + plan.locals() + "，而方法 " + plan.targetSelector()
+                            + " 没有局部变量表：制品编译多半没带 -g，这是我们读不到调试信息，不是模组写错了；"
+                            + "上游在这种情形下同样无从捕获，CAPTURE_FAILSOFT 会跳过该注入点"));
+            return Optional.empty();
+        }
+        Type[] args = Type.getArgumentTypes(plan.targetDescriptor());
+        int frameSize = facts.isStatic() ? 0 : 1;
+        for (Type arg : args) {
+            frameSize += arg.getSize();
+        }
+        java.util.List<HostScan.LocalVar> frame = facts.localsFrom(frameSize, landing);
+        if (plan.locals().prints()) {
+            sink.add(refuse(plan, TransformRejectionCode.INJECT_LOCALS_PRINT_ONLY,
+                    "locals=PRINT 是上游的开发期诊断模式：只把落点处的局部变量表打印出来、不注入回调"
+                            + "（CallbackInjector.java:456-460）。落点第 " + landing + " 条处帧里的变量是 "
+                            + frameText(frame) + "；这是我们的能力边界，不是模组写错，两边不要互相记债"));
+            return Optional.empty();
+        }
+        if (frame.isEmpty()) {
+            sink.add(refuse(plan, TransformRejectionCode.INJECT_LOCALS_EMPTY_FRAME,
+                    "计划声明 locals=" + plan.locals() + "，而方法 " + plan.targetSelector() + " 的第 "
+                            + frameSize + " 个槽之后、第 " + landing + " 条指令处没有任何在作用域内的局部变量"));
+            return Optional.empty();
+        }
+        Type[] declared = Type.getArgumentTypes(handler.descriptor());
+        int tail = declared.length - args.length - 1;
+        if (tail > frame.size()) {
+            sink.add(refuse(plan, TransformRejectionCode.INJECT_LOCALS_SIGNATURE_UNMATCHED,
+                    "处理器 " + plan.handler() + " 在 CallbackInfo 之后还要 " + tail + " 个局部变量，而落点第 "
+                            + landing + " 条处帧里只有 " + frame.size() + " 个：" + frameText(frame)
+                            + "；上游 CAPTURE_FAILHARD 在这里直接报错，CAPTURE_FAILSOFT 会跳过该注入点"));
+            return Optional.empty();
+        }
+        java.util.List<CapturedLocal> captured = new ArrayList<>();
+        for (int i = 0; i < tail; i++) {
+            HostScan.LocalVar local = frame.get(i);
+            Type declaredType = declared[args.length + 1 + i];
+            int handlerIndex = args.length + 1 + i;
+            if (declaredType.getDescriptor().equals(local.descriptor())) {
+                captured.add(new CapturedLocal(local.slot(), local.descriptor()));
+                continue;
+            }
+            FrameHierarchy.Assignability assignability = handler.isCoerced(handlerIndex)
+                    ? coercible(declaredType, Type.getType(local.descriptor()), classTable)
+                    : FrameHierarchy.Assignability.NO;
+            if (assignability == FrameHierarchy.Assignability.UNKNOWN) {
+                sink.add(refuse(plan, TransformRejectionCode.FRAME_HIERARCHY_UNRESOLVED,
+                        "处理器 " + plan.handler() + " 第 " + (handlerIndex + 1) + " 个形参 "
+                                + declaredType.getClassName() + " 标了 @Coerce，而落点处那个局部变量是 "
+                                + Type.getType(local.descriptor()).getClassName()
+                                + "，两者层级关系在我们能读到的范围内解析不到：判不了就不写成「模组签名写错」"));
+                return Optional.empty();
+            }
+            if (assignability == FrameHierarchy.Assignability.YES) {
+                captured.add(new CapturedLocal(local.slot(), local.descriptor()));
+                continue;
+            }
+            sink.add(refuse(plan, TransformRejectionCode.INJECT_LOCALS_SIGNATURE_UNMATCHED,
+                    "处理器 " + plan.handler() + " 第 " + (handlerIndex + 1) + " 个形参是 "
+                            + declaredType.getClassName() + "，而落点第 " + landing + " 条处帧里的第 " + (i + 1)
+                            + " 个变量（\"" + local.name() + "\"、槽 " + local.slot() + "）是 "
+                            + Type.getType(local.descriptor()).getClassName()
+                            + "；不做截断/加宽转型，否则处理器会对着被悄悄改过类型的值跑"));
+            return Optional.empty();
+        }
+        return Optional.of(java.util.List.copyOf(captured));
+    }
+
+    /** 帧的可读形态「名字:槽:描述符」，拒绝理由里用来告诉作者我们看到了什么。 */
+    private static String frameText(java.util.List<HostScan.LocalVar> frame) {
+        StringBuilder joined = new StringBuilder("[");
+        for (HostScan.LocalVar local : frame) {
+            if (joined.length() > 1) {
+                joined.append(", ");
+            }
+            joined.append(local.name()).append(':').append(local.slot()).append(':').append(local.descriptor());
+        }
+        return joined.append(']').toString();
+    }
+
+    /**
+     * {@code @At("INVOKE_ASSIGN")} 的落点：那次调用<b>之后</b>，紧跟的 store 再往后一条。
+     *
+     * <p>上游 {@code AfterInvoke.addInsn}（{@code points/AfterInvoke.java:47-60}）先丢掉返回 void 的调用，
+     * 取 {@code nextNode}，若那条是 {@code opcode >= ISTORE} 的局部变量指令再 {@code nextNode} 一次——
+     * 所以落点在赋值完成之后，栈上是干净的。不照搬这一步的后果是：回调插在返回值还压在栈上的位置，
+     * 生成代码本身合法（值是压在回调压的那些值下面），但回调一短路就留下一个没人收的值。
+     *
+     * @return 落点指令序号；调用之后没有指令（畸形字节码）时返回 -1，由调用方按越界拒绝
+     */
+    private static int assignmentLanding(HostScan.MethodFacts facts, int callIndex) {
+        int landing = callIndex + 1;
+        if (landing >= facts.instructionCount()) {
+            return -1;
+        }
+        HostScan.Instruction next = facts.instructions().get(landing);
+        boolean store = next.opcode() >= org.objectweb.asm.Opcodes.ISTORE
+                && next.opcode() <= org.objectweb.asm.Opcodes.ASTORE;
+        return store ? landing + 1 : landing;
+    }
+
+    /** 跳转指令（{@code JumpInsnNode} 那一族，不含 switch）。 */
+    private static boolean isJump(int opcode) {
+        return (opcode >= org.objectweb.asm.Opcodes.IFEQ && opcode <= org.objectweb.asm.Opcodes.JSR)
+                || opcode == org.objectweb.asm.Opcodes.IFNULL
+                || opcode == org.objectweb.asm.Opcodes.IFNONNULL;
+    }
+
+    /** 调用键 {@code L<owner>;<name>(…)T} 是否返回非 void：{@code INVOKE_ASSIGN} 只认有返回值的调用。 */
+    private static boolean hasReturnValue(String key) {
+        int paren = key.lastIndexOf(')');
+        if (paren < 0 || paren + 1 >= key.length()) {
+            return false;
+        }
+        return key.charAt(paren + 1) != 'V';
+    }
+
     private static Optional<TransformRejection> slotRewritten(
             InjectionPlan plan,
             HostScan.MethodFacts facts,
@@ -656,25 +929,17 @@ public final class InjectTransform {
                 "<unreadable>",
                 "<class>",
                 "<none>",
-                "class 字节码无法解析: " + malformed.getMessage())));
+                "class 字节码无法解析: " + Failures.messageOf(malformed))));
     }
 
     /** 值通道（`frameFailure()`）与异常通道共用一处拒绝构造：两条路给出的码必须相同。 */
-    private static TransformResult refuseUnresolvedHierarchy(List<PlannedSite> planned, String failure) {
-        return refuseWithDetail(planned, failure);
-    }
 
-    private static TransformResult refuseUnresolvedHierarchy(
-            List<PlannedSite> planned, RuntimeException unresolved) {
-        return refuseWithDetail(planned, unresolved.getMessage());
-    }
-
-    private static TransformResult refuseWithDetail(List<PlannedSite> planned, String failure) {
+    private static TransformResult refuseUnresolvedHierarchy(List<PlannedSite> planned, String reason) {
         List<TransformRejection> rejections = new ArrayList<>();
         for (PlannedSite site : planned) {
             rejections.add(new TransformRejection(TransformRejectionCode.FRAME_HIERARCHY_UNRESOLVED,
                     site.site().targetClass(), site.site().member(), "<handler>",
-                    "这条注入要重算栈帧（要传 CallbackInfo 或按取消状态短路），但类型解析失败：" + failure
+                    "这条注入要重算栈帧（要传 CallbackInfo 或按取消状态短路），但类型解析失败：" + reason
                             + "；不猜父类，宁可拒绝"));
         }
         return new TransformResult.Rejected(rejections);
@@ -693,6 +958,14 @@ public final class InjectTransform {
      * <p>两件事分开：真实模组的处理器绝大多数要 ci（哪怕不取消，也要读 {@code getReturnValue()} 之类），
      * 而只有 {@code cancellable=true} 才需要短路。把"要 ci"当成"要短路"会让一大批注入被误拒。
      */
+    /**
+     * 一条要压栈的局部变量捕获。
+     *
+     * @param slot       槽号（LVT 给的，不是我们推的）
+     * @param descriptor 类型描述符，决定用 ILOAD/LLOAD/ALOAD 哪条
+     */
+    private record CapturedLocal(int slot, String descriptor) {}
+
     private record PlannedSite(
             TransformSite site,
             HandlerMethod handler,
@@ -704,7 +977,8 @@ public final class InjectTransform {
             boolean cancellable,
             boolean returnable,
             boolean explicitReceiver,
-            String receiverCast) {
+            String receiverCast,
+            java.util.List<CapturedLocal> capturedLocals) {
 
         /** 这条落点要不要先压一个 {@code this}：实例处理器要，静态处理器把接收者写成形参时也要。 */
         private boolean needsReceiver() {
@@ -815,6 +1089,11 @@ public final class InjectTransform {
                 loadTargetArguments(site.targetArgs(), site.targetIsStatic());
             }
             mv.visitVarInsn(Opcodes.ALOAD, ciSlot);
+            // 捕获的局部变量排在 CallbackInfo 之后：上游 CallbackInjector.java:709-723 的压栈顺序是
+            // this → 形参 → ci → 局部变量，Target.java:546-566 的回调描述符也是这个次序。
+            for (CapturedLocal local : site.capturedLocals()) {
+                mv.visitVarInsn(loadOpcode(local.descriptor()), local.slot());
+            }
             if (handler.isStatic()) {
                 mv.visitMethodInsn(Opcodes.INVOKESTATIC, handler.owner(), handler.name(),
                         handler.descriptor(), handler.ownerIsInterface());
@@ -831,6 +1110,17 @@ public final class InjectTransform {
             mv.visitJumpInsn(Opcodes.IFEQ, continueLabel);
             emitReturnFromCallbackInfo(site, ciClass);
             mv.visitLabel(continueLabel);
+        }
+
+        /** 按描述符选装载指令：捕获变量的类型决定了压栈用哪条，猜错会生成栈形状不对的字节码。 */
+        private static int loadOpcode(String descriptor) {
+            return switch (descriptor.charAt(0)) {
+                case 'J' -> Opcodes.LLOAD;
+                case 'F' -> Opcodes.FLOAD;
+                case 'D' -> Opcodes.DLOAD;
+                case 'L', '[' -> Opcodes.ALOAD;
+                default -> Opcodes.ILOAD;
+            };
         }
 
         /**

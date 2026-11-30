@@ -76,6 +76,34 @@ public final class EventCodes {
      */
     public static final String LAUNCHER_CONTRADICTS_ARTIFACT = "LAUNCHER_CONTRADICTS_ARTIFACT";
 
+    /**
+     * 本次报告确实写了，但里面没有这一件制品。
+     *
+     * <p>三态之一，与 {@link #REPORT_PENDING}、{@link #REPORT_STALE} 是**三件事**，不许合成一个：
+     * 这一条说明「报告是我们的，但这一件没进报告」——那是我们少写了，不是文件旧了。
+     */
+    public static final String REPORT_ENTRY_MISSING = "REPORT_ENTRY_MISSING";
+
+    /**
+     * 本次启动还没产出报告（启动早期，盘上压根没有）。
+     *
+     * <p>正常状态，不是缺陷：等一会就好。把它与 {@link #REPORT_STALE} 合成一个码，启动早期的正常
+     * 状态就会被读成「读到了旧账」，而读者会以为这一轮的结论没写下来。
+     */
+    public static final String REPORT_PENDING = "REPORT_PENDING";
+
+    /**
+     * 盘上那份报告是**别的进程**写的（上一次启动留下的），已忽略。
+     *
+     * <p>判「本轮」的依据是报告里的 {@code run} 身份（pid + JVM 启动时刻），不是文件修改时间：
+     * 后者答的是「文件新不新」，而这里问的是「谁写的」。实测四次启动三次读上一轮的逐件状态，
+     * 就因为中间有一步把旧文件碰新了。
+     *
+     * <p>为什么算事件而不是拒绝：没加载任何东西失败，制品照常处理；它只说明**界面这一格**的结论
+     * 暂时取不到，且原因可复算。
+     */
+    public static final String REPORT_STALE = "REPORT_STALE";
+
     /** 全部事件码，供摘要与审计遍历；顺序固定。 */
     private static final List<String> ALL = List.of(
             METADATA_STUB_IGNORED,
@@ -83,7 +111,10 @@ public final class EventCodes {
             CLASSIFY_CHOICE,
             CLASSIFY_TIE,
             CLASSIFY_UNKNOWN,
-            LAUNCHER_CONTRADICTS_ARTIFACT);
+            LAUNCHER_CONTRADICTS_ARTIFACT,
+            REPORT_ENTRY_MISSING,
+            REPORT_PENDING,
+            REPORT_STALE);
 
     private EventCodes() {}
 

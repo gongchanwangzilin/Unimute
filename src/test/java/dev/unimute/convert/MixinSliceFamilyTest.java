@@ -56,18 +56,16 @@ class MixinSliceFamilyTest {
                 .filter(target -> target.slice() != null)
                 .count();
         assertEquals(1, slices, "@" + annotation + " 上的合法 @Slice 必须进 IR，而不是被当成没写");
-        // 原断言是 gaps().isEmpty()，太宽：这条样本本身不带 refmap、选择器是命名名，
-        // 「形态认不出」那条缺口在 slice 分支之前就按每条注入各记一次——slice 本身无辜。
-        // 收紧成「唯一允许的缺口是命名空间认不出」，既不放过 slice 相关缺口，也不把已知的
-        // 那条债算到 slice 头上。这是第三桶（形态认不出）第一次被真实触发。
-        List<String> codes = converted.gaps().stream()
-                .map(dev.unimute.failure.CapabilityGap::code)
-                .toList();
+        // 官方名（mojmap）选择器不再记「形态认不出」：预检的注册表实测能把 MC 类上的官方名解析到
+        // 真实声明，照旧记账是把正常模组的落点记成我们的债。所以这条样本现在一条缺口都不该有，
+        // 而且承载的证据要落在**新的位置**上——memberNamespace 必须是 MOJMAP，
+        // 否则「没缺口」可能只是因为这条注入被整条丢掉了。
+        assertEquals(List.of(), converted.gaps(),
+                "@" + annotation + " 的官方名选择器已按承载处理，不该再有形态缺口: " + converted.gaps());
         assertEquals(
-                List.of("MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN"),
-                codes,
-                "@" + annotation + " 的样本不带 refmap，选择器是命名名：唯一允许的缺口是「形态认不出」，"
-                        + "不许有 slice 相关缺口");
+                dev.unimute.ir.UmIr.MemberNamespace.MOJMAP,
+                converted.ir().mixins().get(0).mixins().get(0).injectionTargets().get(0).memberNamespace(),
+                "@" + annotation + " 的官方名选择器必须带着 MOJMAP 命名空间进 IR，而不是被当成没写");
     }
 
     @ParameterizedTest

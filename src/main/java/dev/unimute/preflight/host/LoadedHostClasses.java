@@ -89,7 +89,9 @@ public final class LoadedHostClasses implements HostClassView {
         if (index.classCount() == 0) {
             return new Lookup.Uncovered(anyName, "索引一条条目都没有：这次加载没建出类视图，查不到不等于没有");
         }
-        if (projection.isEmpty() && isMinecraftName(dotted)) {
+        if (projection.isEmpty() && isMinecraftName(dotted) && !isIntermediaryClassName(dotted)) {
+            // 只有**官方名**才判「判不了」：intermediary 名（{@code net.minecraft.class_123}）本来就在索引的
+            // 命名空间里，它查不到就是真的没有——把这种也丢进「没有投影」会把模组的目标缺失写成我们的债。
             return new Lookup.Uncovered(anyName, "没有 mojmap↔intermediary 映射表，这个名字无法投影到索引的拼写里查");
         }
         return new Lookup.Absent(anyName);
@@ -169,8 +171,28 @@ public final class LoadedHostClasses implements HostClassView {
         return "runtime";
     }
 
-    private static boolean isMinecraftName(String className) {
+    /** 「这个名字是不是 Minecraft 自己的类名」（{@code net.minecraft.} / {@code com.mojang.}）。包内共用这一份。 */
+    static boolean isMinecraftName(String className) {
         return className.startsWith("net.minecraft.") || className.startsWith("com.mojang.");
+    }
+
+    /**
+     * 这个名字是不是<b>中介（intermediary）</b>拼写：{@code net.minecraft.class_437}、
+     * {@code net.minecraft.class_437$class_21}、{@code net.minecraft.package_1}。
+     *
+     * <p>为什么必须分开：{@code isMinecraftName} 对两套命名空间都成立（intermediary 的类也叫
+     * {@code net.minecraft.*}），于是「索引是 intermediary、目标也写 intermediary、查不到」会被判成
+     * 「目标写的是官方名、我们没有投影表」——**把模组的目标缺失记成我们的债**，再往下就翻成
+     * {@code LOADER_DEFECT}，玩家看到的是加载器的错。中介拼写本身就是索引里可能的键，
+     * 它查不到只能是「真的没有」。
+     */
+    static boolean isIntermediaryClassName(String className) {
+        String dotted = className.replace('/', '.');
+        int dot = dotted.lastIndexOf('.');
+        String simple = dot < 0 ? dotted : dotted.substring(dot + 1);
+        int dollar = simple.indexOf('$');
+        String outer = dollar < 0 ? simple : simple.substring(0, dollar);
+        return outer.startsWith("class_") || outer.startsWith("package_");
     }
 
     /**

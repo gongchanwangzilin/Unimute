@@ -21,6 +21,9 @@ import java.util.Set;
  */
 public final class TraceValidator {
 
+    /** JiJ 嵌套制品的名字分隔符；{@link ArtifactSources#NESTED_SEPARATOR} 命名同一形态。 */
+    private static final String NESTED_SEPARATOR = "!/";
+
     private TraceValidator() {}
 
     /** 返回问题列表；空表示这份 trace 自洽。 */
@@ -64,14 +67,60 @@ public final class TraceValidator {
             if (input.sizeBytes() <= 0) {
                 problems.add("inputs 的 sizeBytes 必须为正数: " + input.fileName());
             }
-            if (input.fileName().contains("/") || input.fileName().contains("\\")) {
-                problems.add("inputs 的 fileName 只能是文件名，不得含路径: " + input.fileName());
-            }
+            requireFileNameOnly(input.fileName(), problems);
             if (!previous.isEmpty() && previous.compareTo(input.modId()) > 0) {
                 problems.add("inputs 必须按 modId 升序: " + previous + " > " + input.modId());
             }
             previous = input.modId();
         }
+    }
+
+    /**
+     * {@code inputs.fileName} 只允许「文件名」与「{@code 外层!/内层}」这一种嵌套形态。
+     *
+     * <p>为什么不能一律禁 {@code /}：JiJ 嵌套制品天生叫 {@code outer.jar!/inner.jar}
+     * （{@code convert/NestedModules} 就是这么命名的），而它是**正常制品**。旧判据把 11 件真实制品
+     * 判成 {@code INTERNAL_DEFECT} 并 {@code EXIT=3}——转换与预检全 PASS、{@code gaps=0} 之后被我们自己的
+     * 校验器打死，这是最贵的那一类误杀（玩家看到的是「加载器崩了」）。
+     *
+     * <p>仍然要拦的：绝对路径、盘符、反斜杠、任何一段是 {@code .} / {@code ..}、以及 {@code !/} 之外的 {@code /}。
+     * 拦的理由不变——这三个形态说明名字来自路径而不是制品条目，而路径会让 trace 不可比。
+     */
+    private static void requireFileNameOnly(String fileName, List<String> problems) {
+        boolean absolute = fileName.startsWith("/") || fileName.startsWith("\\")
+                || fileName.matches("^[A-Za-z]:.*");
+        if (absolute || fileName.contains("\\") || fileName.isBlank()) {
+            problems.add("inputs 的 fileName 不得是路径（绝对路径、盘符、反斜杠都不许）: " + fileName);
+            return;
+        }
+        String[] segments = fileName.split(NESTED_SEPARATOR, -1);
+        // 最外层必须是**一个文件名**：制品条目名不会是 `sub/dir/x.jar`，带 `sub/` 说明这个名字来自路径。
+        if (segments.length == 0 || !plainEntry(segments[0]) || segments[0].contains("/")) {
+            problems.add("inputs 的 fileName 最外层只能是一个文件名: " + fileName);
+            return;
+        }
+        // 往里的每一段是**嵌套 jar 里的条目路径**（`META-INF/jarjar/kotlin-stdlib.jar`），
+        // 所以 `/` 合法；不合法的是空段、`.`、`..` 与绝对形态。
+        for (int index = 1; index < segments.length; index++) {
+            String entry = segments[index];
+            if (entry.startsWith("/") || !plainEntry(entry)) {
+                problems.add("inputs 的 fileName 第 " + (index + 1) + " 段不是制品内的条目路径: " + fileName);
+                return;
+            }
+        }
+    }
+
+    /** 这一段是不是「制品内的条目路径」：非空、不以 {@code .} / {@code ..} 段开头、没有 {@code ..} 段。 */
+    private static boolean plainEntry(String segment) {
+        if (segment.isEmpty()) {
+            return false;
+        }
+        for (String piece : segment.split("/", -1)) {
+            if (piece.isEmpty() || piece.equals(".") || piece.equals("..")) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static void checkPhases(LoadTrace trace, List<String> problems) {

@@ -231,6 +231,24 @@ public final class GapLedger {
         if (declaration.startsWith("mixinConfig.parent")) {
             return CapabilityGapCodes.Code.MIXIN_CONFIG_PARENT_UNSUPPORTED.code();
         }
+        if (declaration.startsWith("entrypoint.method-reference")) {
+            // 「类在、方法那一侧不是我们认识的写法」（::new、带参数表的引用、多候选挑不出来）：
+            // 合法的 Java 写法，我们没承载 —— 我方债，不是模组写错。
+            return CapabilityGapCodes.Code.ENTRYPOINT_METHOD_REFERENCE_UNRESOLVED.code();
+        }
+        if (declaration.equals("Unique")) {
+            // 类级 @Unique 是合法上游用法（Unique.java:69 的 @Target 含 TYPE，MixinInfo 也接受），我们没承载它：
+            // 记我方债、继续加载。真实输入：architectury-9.2.14-fabric.jar 的 MixinEffectInstance / MixinMinecraft。
+            return CapabilityGapCodes.Code.UNIQUE_CLASS_LEVEL_UNSUPPORTED.code();
+        }
+        if (declaration.startsWith("mixinConfig.refmap-absent")) {
+            // 声明了 refmap 却不带：上游 ReferenceMapper 缺表时退到 DEFAULT_MAPPER 继续，我们硬拒是「更严 = 误杀」。
+            return CapabilityGapCodes.Code.REFMAP_DECLARED_BUT_ABSENT.code();
+        }
+        if (declaration.startsWith("mixinRequire.override")) {
+            // 逐注解 require 与配置级 defaultRequire 不一致：IR v1 没有逐注入的计数槽位，按配置值执行是能力缺口。
+            return CapabilityGapCodes.Code.MIXIN_REQUIRE_COUNT_UNSUPPORTED.code();
+        }
         if (metadataKeys.contains(declaration)) {
             return CapabilityGapCodes.Code.METADATA_KEY_UNSUPPORTED.code();
         }

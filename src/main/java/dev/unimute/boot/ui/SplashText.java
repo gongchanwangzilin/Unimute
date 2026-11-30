@@ -1,5 +1,6 @@
 package dev.unimute.boot.ui;
 
+import dev.unimute.failure.HostCodes;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -19,9 +20,6 @@ import java.util.Map;
  * （{@code UNIMUTE_UI_TEXT … cjk=…}），**不用它决定早期用哪张表**：早期永远是英文。
  */
 public final class SplashText {
-
-    /** 早期文案里混进非 ASCII 时的码：它是缺陷，不是「等字库」的问题。 */
-    public static final String EARLY_TEXT_NOT_ASCII = "UI_EARLY_TEXT_NOT_ASCII";
 
     /**
      * 中文表：**今天没有生产调用者**（早期一律 {@link #EARLY}，中文只等「我们自己捆一份带 CJK 的字体」那一天）。
@@ -142,7 +140,7 @@ public final class SplashText {
             }
         }
         if (nonAscii > 0) {
-            throw new IllegalStateException(EARLY_TEXT_NOT_ASCII + ": 早期文案表里有 " + nonAscii
+            throw new IllegalStateException(HostCodes.UI_EARLY_TEXT_NOT_ASCII + ": 早期文案表里有 " + nonAscii
                     + " 条非 ASCII（首条键 " + first + "）；早期界面只许 ASCII，中文要走捆带 CJK 的字体这条路");
         }
     }
@@ -158,7 +156,7 @@ public final class SplashText {
      */
     public static void requireAscii(String what, String value) {
         if (!isAscii(value)) {
-            throw new IllegalStateException(EARLY_TEXT_NOT_ASCII + ": 早期上屏文案出现非 ASCII（" + what
+            throw new IllegalStateException(HostCodes.UI_EARLY_TEXT_NOT_ASCII + ": 早期上屏文案出现非 ASCII（" + what
                     + "）：「" + value + "」；早期界面只许 ASCII，中文要走捆带 CJK 的字体这条路");
         }
     }

@@ -101,6 +101,30 @@ public final class NeoForgeModsToml {
     private static final Map<String, Set<String>> INERT_FIELD_VALUES =
             Map.of("ordering", Set.of("NONE"), "side", Set.of("BOTH"));
 
+    /**
+     * 本类真正读的依赖字段：不在这个集合里的键，NeoForge 的读取器也一律忽略（它只读
+     * modId / type / mandatory / versionRange / ordering / side），拼错的键（例如 {@code mandator}）
+     * 与作者自定义键都属于这一类。
+     */
+    /**
+     * 转换器自己消费的数组表：{@code [[mods]]}（modId/version/展示键）与 {@code [[mixins]]}（config）。
+     *
+     * <p>与 {@link ForgeModsToml} 同一口径：这两类表的键值由 {@code convert/NeoForgeConverter} 读，
+     * 本类只管依赖声明，所以在这里既不算未映射、也不重复定责。别的数组表（{@code [[accessTransformers]]}
+     * 等）当前没有消费方，仍按未映射拒绝——静默丢弃声明比拒绝更糟。
+     */
+    private static final Set<String> CONVERTER_TABLES = Set.of("mods", "mixins");
+
+    private static final Set<String> READ_KEYS;
+
+    static {
+        Set<String> keys = new HashSet<>(MAPPED_KEYS);
+        keys.add("mandatory");
+        keys.addAll(UNMAPPED_FIELD_SEMANTICS.keySet());
+        keys.addAll(INERT_FIELD_VALUES.keySet());
+        READ_KEYS = Set.copyOf(keys);
+    }
+
     private static final String BASIC = "\"\"\"";
     private static final String LITERAL = "'''";
 
@@ -186,13 +210,14 @@ public final class NeoForgeModsToml {
     public DependencyMappingResult parse(String toml) {
         List<DependencyDeclaration> mapped = new ArrayList<>();
         List<Unmapped> unmapped = new ArrayList<>();
+        List<DependencyMappingResult.Ignored> ignored = new ArrayList<>();
         Zone zone = Zone.TOP_LEVEL;
         Block block = null;
         int nextIndex = 0;
         for (Statement statement : scan(toml)) {
             switch (statement) {
                 case dev.unimute.depend.NeoForgeModsToml.Statement.BrokenHeader broken -> {
-                    block = closeBlock(block, mapped, unmapped);
+                    block = closeBlock(block, mapped, unmapped, ignored);
                     zone = Zone.UNSUPPORTED;
                     unmapped.add(new Unmapped(
                             broken.raw(),
@@ -201,7 +226,7 @@ public final class NeoForgeModsToml {
                             FailureKind.MOD_DEFECT));
                 }
                 case dev.unimute.depend.NeoForgeModsToml.Statement.Table table -> {
-                    block = closeBlock(block, mapped, unmapped);
+                    block = closeBlock(block, mapped, unmapped, ignored);
                     if (table.arrayOfTables()) {
                         nextIndex++;
                         block = openBlock(table, nextIndex, unmapped);
@@ -218,7 +243,7 @@ public final class NeoForgeModsToml {
                 }
                 case dev.unimute.depend.NeoForgeModsToml.Statement.Field field -> {
                     if (zone == Zone.DEPENDENCIES) {
-                        assignField(block, field, unmapped);
+                        assignField(block, field, unmapped, ignored);
                     } else if (zone == Zone.TOP_LEVEL) {
                         assignTopLevel(field, unmapped);
                     }
@@ -227,9 +252,9 @@ public final class NeoForgeModsToml {
             }
         }
         if (block != null) {
-            flush(block, mapped, unmapped);
+            flush(block, mapped, unmapped, ignored);
         }
-        return new DependencyMappingResult(COMPONENT, PLATFORM_SPEC, mapped, unmapped);
+        return new DependencyMappingResult(COMPONENT, PLATFORM_SPEC, mapped, unmapped, ignored, List.of());
     }
 
     /** 当前所处的文档区域。 */
@@ -242,6 +267,9 @@ public final class NeoForgeModsToml {
     /** 打开一个 {@code [[...]]} 表；非依赖表把问题记进拒绝汇，并让后续键值脱离依赖域。 */
     private Block openBlock(Statement.Table table, int index, List<Unmapped> unmapped) {
         String name = table.name();
+        if (CONVERTER_TABLES.contains(name)) {
+            return null;
+        }
         if (!name.startsWith(HEADER_PREFIX)) {
             unmapped.add(new Unmapped(
                     name,
@@ -263,9 +291,13 @@ public final class NeoForgeModsToml {
         return new Block(modId, index, table.lineNumber());
     }
 
-    private Block closeBlock(Block block, List<DependencyDeclaration> mapped, List<Unmapped> unmapped) {
+    private Block closeBlock(
+            Block block,
+            List<DependencyDeclaration> mapped,
+            List<Unmapped> unmapped,
+            List<DependencyMappingResult.Ignored> ignored) {
         if (block != null) {
-            flush(block, mapped, unmapped);
+            flush(block, mapped, unmapped, ignored);
         }
         return null;
     }
@@ -315,7 +347,8 @@ public final class NeoForgeModsToml {
     }
 
     /** 依赖块内的一条键值。 */
-    private void assignField(Block block, Statement.Field field, List<Unmapped> unmapped) {
+    private void assignField(
+            Block block, Statement.Field field, List<Unmapped> unmapped, List<DependencyMappingResult.Ignored> ignored) {
         block.lastContentLine = field.lastLine();
         String pointer = PATH + "#line " + field.firstLine();
         switch (field.assignment()) {
@@ -329,7 +362,8 @@ public final class NeoForgeModsToml {
                     unmapped.add(new Unmapped(declaration(block, values.key()), pointer, problem, FailureKind.MOD_DEFECT));
                     return;
                 }
-                assignLiteral(block, declaration(block, values.key()), pointer, values.key(), values.value(), unmapped);
+                assignLiteral(block, declaration(block, values.key()), pointer, values.key(), values.value(),
+                        unmapped, ignored);
             }
             case Assignment.NonText nonText -> {
                 if (!registerKey(block, nonText.key(), pointer, unmapped)) {
@@ -337,6 +371,17 @@ public final class NeoForgeModsToml {
                 }
                 if ("mandatory".equals(nonText.key()) && nonText.type() == Assignment.ScalarType.BOOLEAN) {
                     assignMandatoryBoolean(block, nonText.literal(), pointer);
+                    return;
+                }
+                if (!READ_KEYS.contains(nonText.key())) {
+                    // 我们不读这个键（拼错的 / 作者自定义的）：上游只读 modId/type/mandatory/versionRange/
+                    // ordering/side，其余键一律忽略，与取值类型无关。把它判成块结构违规的直接后果是
+                    // 整件制品被拒——journeymap 夹带的 commonnetworking 就是这么消失的（mandator=false）。
+                    block.ignored.add(new DependencyMappingResult.Ignored(
+                            declaration(block, nonText.key()),
+                            pointer,
+                            nonText.key() + "=" + nonText.literal() + "：上游只读 modId/type/mandatory/versionRange/"
+                                    + "ordering/side，未知键按上游语义忽略，不改变本宿主上这条依赖的判定"));
                     return;
                 }
                 String problem = "字段 " + nonText.key() + " 的取值 " + nonText.literal() + " 是 TOML "
@@ -380,7 +425,8 @@ public final class NeoForgeModsToml {
             String pointer,
             String key,
             String value,
-            List<Unmapped> unmapped) {
+            List<Unmapped> unmapped,
+            List<DependencyMappingResult.Ignored> ignored) {
         if (MAPPED_KEYS.contains(key)) {
             switch (key) {
                 case "modId" -> block.modId = value;
@@ -391,6 +437,15 @@ public final class NeoForgeModsToml {
             return;
         }
         if (INERT_FIELD_VALUES.getOrDefault(key, Set.of()).contains(value)) {
+            return;
+        }
+        if (!READ_KEYS.contains(key)) {
+            // 同一条口径的字符串侧：拼错的键就该忽略，否则一个 typo 就是一个 MOD_DEFECT。
+            ignored.add(new DependencyMappingResult.Ignored(
+                    declaration,
+                    pointer,
+                    key + "=\"" + value + "\"：上游只读 modId/type/mandatory/versionRange/ordering/side，"
+                            + "未知键按上游语义忽略，不改变本宿主上这条依赖的判定"));
             return;
         }
         unmapped.add(new Unmapped(
@@ -423,7 +478,12 @@ public final class NeoForgeModsToml {
         return kind == UmIr.DependencyKind.REQUIRED || kind == UmIr.DependencyKind.BREAKS;
     }
 
-    private void flush(Block block, List<DependencyDeclaration> mapped, List<Unmapped> unmapped) {
+    private void flush(
+            Block block,
+            List<DependencyDeclaration> mapped,
+            List<Unmapped> unmapped,
+            List<DependencyMappingResult.Ignored> ignored) {
+        ignored.addAll(block.ignored);
         String decl = "[[" + HEADER_PREFIX + block.header + "]] #" + block.index;
         String pointer = PATH + "#lines " + block.startLine + "-" + block.lastContentLine;
         List<String> defects = new ArrayList<>(block.fieldDefects);
@@ -454,7 +514,8 @@ public final class NeoForgeModsToml {
                     kind,
                     block.versionRange,
                     new UmIr.Origin(
-                            SOURCE_LOADER, PATH, "#[[dependencies." + block.header + "]] line " + block.startLine)));
+                            SOURCE_LOADER, PATH, "#[[dependencies." + block.header + "]] line " + block.startLine),
+                    block.header));
         } else {
             unmapped.add(new Unmapped(decl, pointer, String.join("；", defects), FailureKind.MOD_DEFECT));
         }
@@ -477,6 +538,14 @@ public final class NeoForgeModsToml {
                     lineNumber);
         }
         String name = line.substring(opening.length(), line.length() - closing.length()).strip();
+        // 真实制品会把整条点号路径整体加引号：`[["dependencies.examplemod"]]`（yacl-3.6.6 的
+        // neoforge.mods.toml 就是这样）。引号在 TOML 里只是键名的书写形式，表名本身不变，
+        // 所以这里剥掉一层引号再判——否则一份标准写法的制品会被判成「表名不是 v1 子集」。
+        if (name.length() >= 2
+                && ((name.startsWith("\"") && name.endsWith("\""))
+                        || (name.startsWith("'") && name.endsWith("'")))) {
+            name = name.substring(1, name.length() - 1);
+        }
         if (name.isEmpty() || name.startsWith("[") || name.indexOf(']') >= 0) {
             return new Statement.BrokenHeader(
                     line,
@@ -968,6 +1037,7 @@ public final class NeoForgeModsToml {
         private final int startLine;
         private final Set<String> seen = new HashSet<>();
         private final List<String> fieldDefects = new ArrayList<>();
+        private final List<DependencyMappingResult.Ignored> ignored = new ArrayList<>();
         private int lastContentLine;
         private String modId;
         private String type;

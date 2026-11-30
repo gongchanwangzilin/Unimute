@@ -234,7 +234,7 @@ class DependencyMappingTest {
 
     @Test
     void nonDependencyBlockRefusesInsteadOfBeingIgnored() {
-        String toml = """
+        String consumedTable = """
                 modLoader="javafml"
 
                 [[dependencies.examplemod]]
@@ -246,18 +246,38 @@ class DependencyMappingTest {
                 config="examplemod.mixins.json"
                 """;
 
-        DependencyMappingResult result = new NeoForgeModsToml().parse(toml);
+        DependencyMappingResult carried = new NeoForgeModsToml().parse(consumedTable);
 
-        assertEquals(1, result.unmapped().size(), "mixins 块必须记一条未映射，其键值不得混入依赖块");
+        // [[mixins]] 由转换器自己消费（NeoForgeModsToml.CONVERTER_TABLES），不再是「本子集没有语义」。
+        // 把它记成未映射会把一件正常制品判成加载器缺陷。
+        assertEquals(List.of(), carried.unmapped(), "[[mixins]] 有消费方，不该进未映射栏");
+        assertEquals(1, carried.mapped().size(), "依赖块照旧映射");
+        assertTrue(carried.refusal("examplemod.jar").isEmpty(), "没有未映射声明就不该产出拒绝");
+
+        String unconsumedTable = """
+                modLoader="javafml"
+
+                [[dependencies.examplemod]]
+                modId="neoforge"
+                type="required"
+                versionRange="[21.1,22)"
+
+                [[accessTransformers]]
+                file="META-INF/accesstransformer.cfg"
+                """;
+
+        DependencyMappingResult result = new NeoForgeModsToml().parse(unconsumedTable);
+
+        assertEquals(1, result.unmapped().size(), "没有消费方的块必须记一条未映射，不得静默丢弃");
         Unmapped block = result.unmapped().get(0);
-        assertEquals("mixins", block.declaration());
+        assertEquals("accessTransformers", block.declaration());
         assertEquals(NEOFORGE + "#line 8", block.pointer());
         assertEquals(FailureKind.LOADER_DEFECT, block.kind());
         assertEquals(1, result.mapped().size());
 
         LoadRefusal refusal = result.refusal("examplemod.jar").orElseThrow();
         assertEquals("UNMAPPED_DECLARATIONS", refusal.code());
-        assertTrue(refusal.detail().contains("mixins"), refusal.detail());
+        assertTrue(refusal.detail().contains("accessTransformers"), refusal.detail());
     }
 
     @Test

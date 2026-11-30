@@ -147,6 +147,31 @@ public final class MixinMerge {
             Set<String> keptOut,
             Map<String, byte[]> classTable,
             java.util.function.Consumer<String> renameSink) {
+        return merge(hostBytes, hostInternal, mixinBytes, plans, relatives, keptOut, classTable,
+                java.util.function.UnaryOperator.identity(), renameSink);
+    }
+
+    /**
+     * 同上，并先把成员键换到宿主命名空间再比对与改名。
+     *
+     * <p>为什么必须有这一维：Forge 制品的 {@code @Shadow} 写的是 SRG 名（{@code f_118468_}），而宿主索引用的是
+     * 另一套名字（{@code byPath}）。不做投影时，这里会报「@Shadow 声明的 f_118468_ 在宿主里不存在」——
+     * 那是把我们的命名空间问题记成模组的声明错误（假缺口）。投影同时用在<b>存在性核对</b>与
+     * <b>引用改名</b>上：只做前一半会放过核对，却把处理器字节里对 {@code f_118468_} 的引用留给一个不存在的字段，
+     * 那是「核过了、写出来是坏的」，比直接拒更贵。
+     *
+     * @param memberProjection 成员键 → 宿主命名空间的键；翻不了时原样返回，{@code null} 退回原键
+     */
+    public static Result merge(
+            byte[] hostBytes,
+            String hostInternal,
+            byte[] mixinBytes,
+            List<InjectionPlan> plans,
+            Map<String, byte[]> relatives,
+            Set<String> keptOut,
+            Map<String, byte[]> classTable,
+            java.util.function.UnaryOperator<String> memberProjection,
+            java.util.function.Consumer<String> renameSink) {
         MemberScan host;
         MemberScan mixin;
         try {
@@ -192,8 +217,14 @@ public final class MixinMerge {
         }
         Map<String, String> methodNames = new TreeMap<>();
         Map<String, String> fieldNames = new TreeMap<>();
+        // 成员键换到宿主命名空间：翻不了（或翻回自己）就用原键，绝不把 null 传下去。
+        java.util.function.UnaryOperator<String> projectKey = key -> {
+            String projected = memberProjection.apply(key);
+            return projected == null || projected.isBlank() ? key : projected;
+        };
         for (String key : emittedMethods) {
-            String emitted = emittedName(host, tree, key);
+            String projectedKey = projectKey.apply(key);
+            String emitted = host.members().containsKey(projectedKey) ? projectedKey : emittedName(host, tree, key);
             if (!emitted.equals(tree.member(key).name())) {
                 renameSink.accept("merged member renamed " + key + " -> " + emitted + " (declaredBy="
                         + tree.declarerOf(key) + ")");
@@ -201,7 +232,8 @@ public final class MixinMerge {
             methodNames.put(key, emitted);
         }
         for (String key : closure.fields()) {
-            String emitted = emittedName(host, tree, key);
+            String projectedKey = projectKey.apply(key);
+            String emitted = host.members().containsKey(projectedKey) ? projectedKey : emittedName(host, tree, key);
             if (!emitted.equals(tree.member(key).name())) {
                 renameSink.accept("merged member renamed " + key + " -> " + emitted + " (declaredBy="
                         + tree.declarerOf(key) + ")");
@@ -220,7 +252,8 @@ public final class MixinMerge {
                 }
             }
         }
-        for (String key : declaredShadows) {
+        for (String declared : declaredShadows) {
+            String key = projectKey.apply(declared);
             if (host.members().containsKey(key)) {
                 continue;
             }
@@ -329,7 +362,7 @@ public final class MixinMerge {
         try {
             scan = MemberScan.of(bytes);
         } catch (RuntimeException malformed) {
-            return refuseChainEntry("类表里的 " + internalName + " 读不出结构: " + malformed.getMessage());
+            return refuseChainEntry("类表里的 " + internalName + " 读不出结构: " + Failures.messageOf(malformed));
         }
         if (scan.members().containsKey(key)) {
             return new ChainLookup.Found(internalName);
@@ -1011,12 +1044,12 @@ public final class MixinMerge {
 
     private static Refused refuseHostUnreadable(RuntimeException malformed) {
         return new Refused(TransformRejectionCode.HOST_UNREADABLE,
-                "宿主类字节码无法解析: " + malformed.getMessage());
+                "宿主类字节码无法解析: " + Failures.messageOf(malformed));
     }
 
     private static Refused refuseMixinUnreadable(RuntimeException malformed) {
         return new Refused(TransformRejectionCode.MERGE_MIXIN_UNREADABLE,
-                "Mixin 类字节码无法解析: " + malformed.getMessage());
+                "Mixin 类字节码无法解析: " + Failures.messageOf(malformed));
     }
 
     private static Refused refuseMergeWriteFailure(RuntimeException malformed) {

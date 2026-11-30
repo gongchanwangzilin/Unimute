@@ -57,7 +57,13 @@ public record ArgPlan(
         OptionalInt expect,
         OptionalInt allow) {
 
-    /** 便捷构造：没有记录"注解里到底写没写 slice"时走这里（老调用点保持不变）。 */
+    /**
+     * 便捷构造：<b>丢掉</b> {@code require}/{@code expect}/{@code allow} 与「注解里写没写 slice」两维。
+     *
+     * <p>只给「这三样本来就不存在」的构造路径用。带计数的声明**不许**走这里——作者写在注解上的
+     * {@code require=N} 一旦被折成空，装配层就再也不会判 {@code POINT_REQUIRE_UNMET}，
+     * 那条断言在我们这里等于不存在。要换目标而保留计数请用 {@link #withTarget(String)}。
+     */
     public ArgPlan(
             ArgKind kind,
             String targetClass,
@@ -79,10 +85,12 @@ public record ArgPlan(
     }
 
     /**
-     * 便捷构造：只有 slice 是否被写过这一维，三个计数元素都没有（装配层重定目标时用）。
+     * 便捷构造：只有 slice 是否被写过这一维，<b>三个计数元素被折成空</b>。
      *
-     * <p>loader 侧重定目标（{@code InjectionEngine#retargetArg}）不改变计数要求，所以从这里进来时三个计数为空；
-     * 真正的 parse 路径走 18 参数的那个构造。
+     * <p>此前这里的注释写「重定目标不改变计数要求，所以三个计数为空」——那句话是把丢弃说成合理：
+     * 计数恰恰是重定目标必须原样带过去的东西，折成空之后装配层就永远不会判
+     * {@code POINT_REQUIRE_UNMET}（该码在语料里从没跑到过，原因就在这里）。
+     * 换目标请用 {@link #withTarget(String)}；这个构造只留给「本来就没有计数」的镜像/测试路径。
      */
     public ArgPlan(
             ArgKind kind,
@@ -103,6 +111,18 @@ public record ArgPlan(
         this(kind, targetClass, targetMethod, targetDescriptor, at, slice, argumentIndex, variableIndex,
                 variableOrdinal, variableNames, argsOnly, handler, mixinClass, annotation, sliceWritten,
                 OptionalInt.empty(), OptionalInt.empty(), OptionalInt.empty());
+    }
+
+    /**
+     * 换目标类、其余每一维原样保留（含 {@code require}/{@code expect}/{@code allow} 与 slice 是否被写过）。
+     *
+     * <p>装配层把计划挪到「成员的真实声明者」身上时走这里：换的只有目标类，
+     * 作者写在注解上的计数断言必须跟着走，否则那条断言在我们这里等于被删掉。
+     */
+    public ArgPlan withTarget(String declaringTargetClass) {
+        return new ArgPlan(kind, declaringTargetClass, targetMethod, targetDescriptor, at, slice, argumentIndex,
+                variableIndex, variableOrdinal, variableNames, argsOnly, handler, mixinClass, annotation,
+                sliceWritten, require, expect, allow);
     }
 
     public ArgPlan {

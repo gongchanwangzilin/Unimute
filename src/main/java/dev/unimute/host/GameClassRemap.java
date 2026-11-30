@@ -33,14 +33,57 @@ final class GameClassRemap {
     private GameClassRemap() {}
 
     /** 输入 jar 里的类条目数：与输出项数一起打，才知道有没有少输出。 */
-    private static int classEntries(Path jar) {
+    private static java.util.List<String> classEntries(Path jar) {
         try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(jar.toFile())) {
-            return (int) zip.stream()
-                    .filter(entry -> entry.getName().endsWith(".class") && !entry.getName().startsWith("META-INF/"))
-                    .count();
+            return zip.stream()
+                    .map(java.util.zip.ZipEntry::getName)
+                    .filter(name -> name.endsWith(".class") && !name.startsWith("META-INF/"))
+                    .map(name -> name.substring(0, name.length() - ".class".length()))
+                    .sorted()
+                    .toList();
         } catch (java.io.IOException failed) {
-            throw new IllegalStateException("数不出输入 jar 的类条目数: " + jar + " → " + failed, failed);
+            throw new IllegalStateException("读不出输入 jar 的类条目: " + jar + " → " + failed, failed);
         }
+    }
+
+    /**
+     * jar 的内容指纹前八位：两个「重写视图类条数不同」的调用只要把这一位并排打出来，
+     * 「两份 jar」与「同一份 jar 重写不稳定」就当场分开，不用再猜（真机为这两个数猜了两轮）。
+     */
+    private static String jarSuffix(Path jar) {
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(java.nio.file.Files.readAllBytes(jar));
+            StringBuilder text = new StringBuilder();
+            for (int index = 0; index < 4; index++) {
+                text.append(String.format("%02x", digest[index]));
+            }
+            return text.toString();
+        } catch (java.io.IOException | java.security.NoSuchAlgorithmException failed) {
+            throw new IllegalStateException("算不出宿主 jar 的指纹: " + jar + " → " + failed, failed);
+        }
+    }
+
+    /**
+     * 映射表里的「官方名 → intermediary 名」，只取 {@code c} 行（类级）。
+     *
+     * <p>为什么要在诊断里自己读一遍：{@code remapper.apply} 回调只给新名字，「哪个输入没被整份重写产出」
+     * 只能拿输入名换成期望的产出名再查。少算这一层，报表上就只剩一句「少的那些走单类兜底」——
+     * 而真机日志里一条 {@code REMAP_CLASS_FALLBACK} 都没有，那句话既不准确也无从核对。
+     */
+    private static java.util.Map<String, String> readClassMap(Path mappings) {
+        java.util.Map<String, String> table = new java.util.HashMap<>();
+        try {
+            for (String line : java.nio.file.Files.readAllLines(mappings, java.nio.charset.StandardCharsets.UTF_8)) {
+                String[] cells = line.split("	");
+                if (cells.length >= 3 && "c".equals(cells[0])) {
+                    table.put(cells[1], cells[2]);
+                }
+            }
+        } catch (java.io.IOException failed) {
+            throw new IllegalStateException("读不出映射表的类级条目: " + mappings + " → " + failed, failed);
+        }
+        return table;
     }
 
     /**
@@ -62,8 +105,11 @@ final class GameClassRemap {
                 // AbstractMethodError，而那时证据已经没了。
                 .ignoreConflicts(false)
                 .build();
-        int inputs = classEntries(vanillaJar);
-        Map<String, byte[]> remapped = new HashMap<>();
+        java.util.List<String> inputs = classEntries(vanillaJar);
+        // tiny-remapper 的 apply 回调**由它自己的 worker 线程调用**（.threads(2)），所以这张表必须并发安全：
+        // 普通 HashMap 被两个线程同时 put 会撞出 `HashMap$Node cannot be cast to HashMap$TreeNode`
+        // （真机在夹具里抛过），也会静默丢条目——表现正是「同一份 jar 两次重写出不同的数」。
+        Map<String, byte[]> remapped = new java.util.concurrent.ConcurrentHashMap<>();
         try {
             remapper.readClassPath(vanillaJar);
             for (Path library : libraries) {
@@ -71,8 +117,23 @@ final class GameClassRemap {
             }
             remapper.readInputs(vanillaJar);
             remapper.apply((name, bytes) -> remapped.put(name, bytes));
-            System.out.println("remap classes in=" + inputs + " out=" + remapped.size()
-                    + (inputs == remapped.size() ? "" : " 少的那些走单类兜底（见 REMAP_CLASS_FALLBACK）"));
+            // 逐类核对，而不是只报两个数：整份重写少产出的类必须点名，并说清它的期望产出名。
+            // 真机代价：上一版只写「少的那些走单类兜底」，而整份日志一条 REMAP_CLASS_FALLBACK 都没有 ——
+            // 那句话既不准确，也无法核对到底少了谁。
+            // 判据必须是「这个输入**以任何一种名字**都不在产出里」，而不是「按映射表翻出来的那个名字不在」：
+            // 映射表的第 1 列可能不是这份 jar 的命名（mojmap 表对 official jar），只比翻出来的名字会把
+            // 正常产出大量误报成 missing（真机：7436 输入、out=7431，却报 missing=2874）。
+            java.util.Map<String, String> classMap = readClassMap(mappings);
+            java.util.List<String> missing = inputs.stream()
+                    .filter(name -> !remapped.containsKey(name) && !remapped.containsKey(classMap.getOrDefault(name, name)))
+                    .toList();
+            System.out.println("remap classes jar=" + vanillaJar.getFileName() + " sha256=" + jarSuffix(vanillaJar)
+                    + " in=" + inputs.size() + " out=" + remapped.size() + " missing=" + missing.size());
+            for (String name : missing) {
+                System.out.println("remap class missing input=" + name
+                        + " expected=" + classMap.getOrDefault(name, name)
+                        + " reason=整份重写没有产出该条目（单类兜底若接手会另报 REMAP_CLASS_FALLBACK）");
+            }
         } catch (RuntimeException failed) {
             throw new IllegalStateException("原版 jar 重写失败（映射表 " + mappings.getFileName() + "）: " + failed, failed);
         } finally {

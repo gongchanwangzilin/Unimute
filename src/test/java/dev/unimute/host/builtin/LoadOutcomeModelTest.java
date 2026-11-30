@@ -1,5 +1,6 @@
 package dev.unimute.host.builtin;
 
+import dev.unimute.failure.HostCodes;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -107,12 +108,12 @@ class LoadOutcomeModelTest {
     @Test
     void reportThatCannotBeComputedShowsUnknownInsteadOfZero() {
         LoadOutcomeModel model = LoadOutcomeModel.from(Optional.empty());
-        assertTrue(model.unknownCode().startsWith(LoadOutcomeModel.REPORT_UNAVAILABLE), model.unknownCode());
+        assertTrue(model.unknownCode().startsWith(HostCodes.UI_LOAD_REPORT_UNAVAILABLE), model.unknownCode());
         assertTrue(model.headline().contains("UNKNOWN"), model.headline());
         assertTrue(model.buttonLabel().contains("UNKNOWN"), model.buttonLabel());
         assertTrue(model.rows().isEmpty());
         assertFalse(model.lines().isEmpty(), "算不出来也要有一行码，不许留空屏");
-        assertTrue(model.lines().get(0).startsWith(LoadOutcomeModel.REPORT_UNAVAILABLE), model.lines().get(0));
+        assertTrue(model.lines().get(0).startsWith(HostCodes.UI_LOAD_REPORT_UNAVAILABLE), model.lines().get(0));
     }
 
     @Test

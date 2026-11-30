@@ -63,8 +63,7 @@ class ArgSelectorGapTest {
     }
 
     @Test
-    void malformedSelectorIsStillARefusal() {
-        ArgParseResult.Rejected rejected = assertInstanceOf(ArgParseResult.Rejected.class,
+    void malformedSelectorIsStillARefusal() {        ArgParseResult.Rejected rejected = assertInstanceOf(ArgParseResult.Rejected.class,
                 new ArgInjectionParser().parse(ArgFixture.mixin("com.example.mixin.BrokenMixin")
                         .targets(HOST)
                         .handler("onBroken", "(I)I", ArgFixture.MODIFY_ARG, elements -> elements
@@ -75,5 +74,46 @@ class ArgSelectorGapTest {
 
         assertEquals(List.of(ArgRefusalCode.SELECTOR_MALFORMED),
                 rejected.refusals().stream().map(ArgRefusal::code).toList());
+    }
+
+    /**
+     * 形态表的洞：{@code Sink.mix}（owner 用点号分隔、描述符缺席）是上游 {@code MemberInfo.parse} 认的写法
+     * （{@code MemberInfo.java:896-902} 按最后一个点拆 owner 与 name），但 {@link dev.unimute.preflight.selector.SelectorShapes}
+     * 没有这一行，把它判成 {@code MALFORMED}/{@code REFUSE}。这条归 L3 补行；补上之前这里保持拒绝，
+     * 本层不另写一份「这个写法其实合法」的判断——两处各判一次就是漂移的来源。
+     *
+     * <p>带描述符的点号写法（{@code Sink.mix()V}）不受影响：承载在前、问表在后，我们装得下的就不问表。
+     */
+    @Test
+    void dottedOwnerWithoutDescriptorFollowsTheShapeTableAndIsRefused() {
+        ArgParseResult.Rejected rejected = assertInstanceOf(ArgParseResult.Rejected.class,
+                new ArgInjectionParser().parse(ArgFixture.mixin("com.example.mixin.DottedMixin")
+                        .targets(HOST)
+                        .handler("onDotted", "(I)I", ArgFixture.MODIFY_ARG, elements -> elements
+                                .selectors("call()V")
+                                .at("INVOKE", "Sink.mix")
+                                .index(0))
+                        .build()));
+
+        assertEquals(List.of(ArgRefusalCode.AT_TARGET_MALFORMED),
+                rejected.refusals().stream().map(ArgRefusal::code).toList());
+    }
+
+    @Test
+    void dottedOwnerWithDescriptorIsCarriedBecauseWeCanCarryIt() {
+        ArgParseResult.Accepted accepted = assertInstanceOf(ArgParseResult.Accepted.class,
+                new ArgInjectionParser().parse(ArgFixture.mixin("com.example.mixin.DottedExactMixin")
+                        .targets(HOST)
+                        .handler("onDottedExact", "(I)I", ArgFixture.MODIFY_ARG, elements -> elements
+                                .selectors("call()V")
+                                .at("INVOKE", "Sink.mix()V")
+                                .index(0))
+                        .build()));
+
+        assertEquals(1, accepted.plans().size(), accepted.plans().toString());
+        // @At.target 是**注入点**，不是承载方法：注入发生在宿主方法 call 内部，被改的是那次 Sink.mix() 调用
+        // 传过去的那一格。Sink.mix()V 由计划的注入点字段承载，由另一条断言守着——这里不许把它当成 targetMethod。
+        assertEquals("call", accepted.plans().get(0).targetMethod());
+        assertEquals("()V", accepted.plans().get(0).targetDescriptor());
     }
 }

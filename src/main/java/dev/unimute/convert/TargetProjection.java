@@ -47,15 +47,20 @@ public final class TargetProjection {
         this.runtimeNamespace = runtimeNamespace;
     }
 
-    /** 没有表时：什么都不投影，也不猜。 */
-    public static TargetProjection absent() {
-        return new TargetProjection(null, MappingProfile.minecraft1201().runtimeNamespace());
+    /**
+     * 没有表时：什么都不投影，也不猜。
+     *
+     * <p>运行期命名空间必须由调用方按**制品的版本声明**给（{@link MappingProfile}），不在这里取默认版本——
+     * 取默认会让「这个制品按哪个版本写的」在缺席时被悄悄替换成我们的目标版本。
+     */
+    public static TargetProjection absent(MappingProfile profile) {
+        return new TargetProjection(null, profile.runtimeNamespace());
     }
 
     /** 装配层传进来的表（产品路径应当走这个）。 */
     public static TargetProjection of(HostMemberProjection projection, MappingProfile profile) {
         if (projection == null) {
-            return absent();
+            return absent(profile);
         }
         return new TargetProjection(projection, profile.runtimeNamespace());
     }
@@ -66,16 +71,16 @@ public final class TargetProjection {
      * <p>为什么必须两张：mojmap→intermediary 是两个命名空间之间的投影，只有一张表时不知道另一侧叫什么。
      * 返回空让调用方保持今天的形态，而不是拿 mojmap 名当运行期名用。
      */
-    public static TargetProjection shared() {
+    public static TargetProjection shared(MappingProfile profile) {
         String mojmap = System.getProperty(MOJMAP_PROPERTY, "").trim();
         String intermediary = System.getProperty(INTERMEDIARY_PROPERTY, "").trim();
         if (mojmap.isEmpty() || intermediary.isEmpty()) {
-            return absent();
+            return absent(profile);
         }
         Path mojmapPath = Path.of(mojmap);
         Path intermediaryPath = Path.of(intermediary);
         if (!Files.isRegularFile(mojmapPath) || !Files.isRegularFile(intermediaryPath)) {
-            return absent();
+            return absent(profile);
         }
         try {
             return of(
@@ -84,7 +89,7 @@ public final class TargetProjection {
                                     HostMemberProjection.MOJMAP, mojmapPath),
                             HostNameMappings.fromTinyV2(
                                     HostMemberProjection.INTERMEDIARY, intermediaryPath)),
-                    MappingProfile.minecraft1201());
+                    profile);
         } catch (IOException unreadable) {
             // 属性给了路径说明有人明确要求投影；表读不出来是**运算符侧的配置错误**，
             // 静默退回「不投影」会让整批目标名重新落回「宿主里没有这个类」——那是今天最贵的一种错。

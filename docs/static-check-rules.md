@@ -15,6 +15,7 @@
 | `SC006` | `Optional.isEmpty()` / `Optional.isPresent()` 守卫分支静默退出或返回默认值 | CLS-003 | 同上 |
 | `SC007` | sealed 结果类型的失败分支未消费（default 不抛、叶子覆盖不全、case 空体或仅 break、混合形态下失败分支被兜底常量顶替） | CLS-015 | `src/test/resources/staticcheck/gap/SealedViolations.java`、`SealedNestedLeafGaps.java`、`SealedMixedFallback.java` |
 | `SC008` | 同一个「记码 + 印一行」的失败汇出现第二个名字（别名就是第二个入口，重写时必然分叉） | `CLS-002` | `src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java` |
+| `SC009` | 已登记的诊断码在 `HostCodes` 之外还有第二份同值字面量定义：`static final String X = "已登记码值"` 的任何副本都报，两处定义迟早分出两个字面值，按码聚合的报表对不上 | `CLS-030` | `src/test/java/dev/unimute/check/HostCodeDuplicateConstantTest.java` |
 
 第一轮声明的两个缺口里，`Objects.isNull/nonNull` 与 `Optional` 空值守卫在第二轮补上（SC005 / SC006），
 各自的命中样本、合规样本与范围边界样本都在 `src/test/resources/staticcheck/gap/` 下，由

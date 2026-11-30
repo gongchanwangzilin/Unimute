@@ -724,7 +724,14 @@ public final class HostMemberProjection {
             HostClassIndex index, String mojmapClass, String memberNamespace, MemberText text) {
         List<Candidate> candidates = new ArrayList<>();
         if (memberNamespace.equals(intermediaryNamespace)) {
+            // 两个方向都要走，因为「成员写在哪套命名空间」不由类名决定：
+            // 制品常把类写成 intermediary、成员写成 mojmap（refmap 产物），也常反过来。
+            // 只走 forward 时，输入是 intermediary 成员名就永远查不到——而那一格会被 IDENTITY 兜住，
+            // 于是「表里明明有这一行」被报成 MEMBER_NOT_MAPPED（假缺口，责任还翻给模组）。
             Key mapped = lookupWithAncestors(index, mojmapClass, text);
+            if (mapped == null) {
+                mapped = lookupIntermediaryWithAncestors(index, mojmapClass, text);
+            }
             if (mapped != null) {
                 candidates.add(new Candidate(
                         memberOf(mapped.name(), mapped.descriptor(), text.kind()), Projection.MAPPED));
@@ -780,6 +787,43 @@ public final class HostMemberProjection {
             index.superTypes(projectClassTo(intermediaryNamespace, current))
                     .ifPresent(parents -> parents.forEach(parent ->
                             pending.add(projectClassTo(mojmapNamespace, parent))));
+        }
+        return null;
+    }
+
+    /**
+     * 反向走链：输入是 <b>intermediary</b> 成员名时，查 {@code intermediaryToMojmap} 换回 mojmap 写法。
+     *
+     * <p>为什么键要换成 intermediary 类名：这张表的键是「intermediary 类 + intermediary 名 + intermediary 描述符」，
+     * 而链上的 {@code index.superTypes} 本来就按条目自己的写法（intermediary）给父类型——两者同源，
+     * 不需要再投影一次。混用会在第二层开始查错类，和 forward 那条注释里说的是同一个坑。
+     */
+    private Key lookupIntermediaryWithAncestors(HostClassIndex index, String mojmapClass, MemberText text) {
+        // 键的拼写必须是**内部名**（斜杠）：两张成员表都由映射表的名字建成，
+        // 而映射表里类名是 `net/minecraft/class_1` 这种形式。用点分名去查会永远落空，
+        // 主查询路径再落回 IDENTITY——那正是「表里明明有这一行」被报成未映射的原因。
+        // 链要在**索引的写法**上爬（`index.superTypes` 按条目自己的拼写给父类型，这里索引是 mojmap 名），
+        // 每一跳再换成中介写法去查反向表——反过来做（从中介名开始爬）在第一步就断了：
+        // `superTypes(net/minecraft/class_3)` 在 mojmap 键的索引里一条父类型也找不到，
+        // 于是「映射挂在父类上」的那一档永远解不出来（LocalPlayer#method_1 就是这一档）。
+        Set<String> pending = new LinkedHashSet<>(List.of(mojmapClass.replace('/', '.')));
+        Set<String> visited = new LinkedHashSet<>();
+        while (!pending.isEmpty()) {
+            String current = pending.iterator().next();
+            pending.remove(current);
+            if (!visited.add(current)) {
+                continue;
+            }
+            // 键的拼写必须是**内部名**（斜杠）：两张成员表都由映射表的名字建成，
+            // 映射表里类名是 `net/minecraft/class_1` 这种形式；用点分名去查会永远落空，
+            // 主查询路径再落回 IDENTITY——那正是「表里明明有这一行」被报成未映射的原因。
+            Key hit = intermediaryToMojmap.get(new Key(
+                    projectClassTo(intermediaryNamespace, current), text.name(), text.descriptor()));
+            if (hit != null) {
+                return hit;
+            }
+            index.superTypes(current.replace('.', '/'))
+                    .ifPresent(parents -> parents.forEach(parent -> pending.add(parent.replace('/', '.'))));
         }
         return null;
     }

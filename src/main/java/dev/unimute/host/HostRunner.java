@@ -379,6 +379,24 @@ public final class HostRunner implements AutoCloseable {
     static Map<String, ModClassLoader> openModLoaders(
             List<UmIr.Mod> mods, Map<String, Path> jarsByFileName, ClassLoader parent, LoadClassSet classes)
             throws IOException {
+        // 一次装载的容器身份从这里开始：上表若不清，同一 JVM 里同 id 装载两次会撞「元数据已经声明过了」。
+        dev.unimute.host.shims.ForgeModContainers.reset();
+        // 每个制品里**哪些容器是模组自己的**：先收齐再开加载器，因为「随包依赖库」正是补集——
+        // 同一个制品里没有自己模组身份的那几层嵌套 jar（真机是 create…jar!/META-INF/jarjar/
+        // Registrate-MC1.20-1.3.3.jar）不属于任何模组，但它们必须对**打包它的那个模组**可见，
+        // 否则 create 会以 MOD_CLASS_UNRESOLVED: com.tterrag.registrate.AbstractRegistrate 失败。
+        Map<String, java.util.Set<String>> modContainersByArtifact = new LinkedHashMap<>();
+        for (UmIr.Mod mod : mods) {
+            String artifact = mod.artifact().fileName();
+            // 键必须是**外层文件名**：内嵌模组的 artifact() 是复合名（a.jar!/inner.jar），
+            // 用复合名做键就把同一制品的模块分到不同组里，打包方会把它们全看成「库」并挂进自己的集合——
+            // 真机后果是 create 的集合里多了 ponder/flywheel/mixinextras，冲突判据报「同一个类出现在两个模组里」。
+            modContainersByArtifact
+                    .computeIfAbsent(ArtifactSources.outerFileName(artifact), unused -> new java.util.LinkedHashSet<>())
+                    .add(artifact.contains(ArtifactSources.NESTED_SEPARATOR)
+                            ? artifact
+                            : ArtifactSources.outerFileName(artifact));
+        }
         Map<String, ModClassLoader> opened = new LinkedHashMap<>();
         for (UmIr.Mod mod : mods) {
             Optional<Path> resolved = ArtifactSources.outerPath(jarsByFileName, mod.artifact().fileName());
@@ -390,15 +408,58 @@ public final class HostRunner implements AutoCloseable {
                 continue;
             }
             Path jar = resolved.get();
-            ModClassLoader loader = classes == null
-                    ? ModClassLoader.open(mod.mod().id(), jar, parent)
-                    : ModClassLoader.open(mod.mod().id(), jar, parent, classes);
+            // **每个制品只装自己的容器**（外层 jar 或它里面那一层内嵌 jar）：真机证据是四个模组的
+            // modclass 行里 classes 全是 3762（= 外层整只 create.jar 的规模），于是 ponder 的加载器也
+            // 「含有」com.simibubi.create.Create，冲突判据只好报「同一个类出现在四个模组里」。
+            // 判据是对的，喂进去的输入是错的：整集是按**制品**合起来的，不是按模组分的。
+            // 跨制品引用不走类集合，走宿主加载器的 modClass() 那一条（按名问到定义它的模组加载器）。
+            String artifactName = mod.artifact().fileName();
+            String container = artifactName.contains(ArtifactSources.NESTED_SEPARATOR)
+                    ? artifactName
+                    : ArtifactSources.outerFileName(artifactName);
+            LoadClassSet base = classes == null ? LoadClassSet.ofJar(jar) : classes;
+            // 打包方（自己就是外层容器的那件）额外带上同一制品里没有模组身份的嵌套容器；
+            // 内嵌模组只拿自己那一层，不拿别人的，也不拿同一制品里其它模组的。
+            java.util.List<String> containers = new java.util.ArrayList<>();
+            containers.add(container);
+            if (container.equals(ArtifactSources.outerFileName(artifactName))) {
+                java.util.Set<String> modules = modContainersByArtifact.getOrDefault(
+                        ArtifactSources.outerFileName(artifactName), java.util.Set.of());
+                for (String candidate : base.containers()) {
+                    if (candidate.startsWith(ArtifactSources.outerFileName(artifactName)
+                            + ArtifactSources.NESTED_SEPARATOR) && !modules.contains(candidate)) {
+                        containers.add(candidate);
+                    }
+                }
+            }
+            // 固定排序：同一次加载的输出不许随容器枚举顺序漂移。
+            java.util.Collections.sort(containers);
+            java.util.Optional<LoadClassSet> own = base.onlyContainers(containers);
+            if (own.isEmpty()) {
+                // 名字在 UMIR 里、集合里却没有这个容器：这件的类我们一份都没拿进来。不回落整集
+                // （回落就是把别人的类当成自己的），也不静默跳过（跳过等于「这件没声明」）。
+                System.out.println(InjectionWiring.ARTIFACT_UNRESOLVED + " mod=" + mod.mod().id()
+                        + " artifact=" + artifactName + "：类集合里没有容器 " + containers + "，本次不建加载器");
+                continue;
+            }
+            ModClassLoader loader = ModClassLoader.open(mod.mod().id(), mod.sourceLoader(), jar, parent, own.get());
             // 宿主 API 面必须在模组类装载之前可见：垫片装进这个模组自己的加载器，
             // 于是「执行模组」这件事从任何入口进来都先有同一套 API，而不是只有 CLI 那条路径装得上。
             FabricCompat.install();
             ForgeCompat.install();
-            reportModClass(mod, jar, classes, loader);
+            reportModClass(mod, artifactName, containers, loader);
+            // 容器回答 IModInfo 的四项真数据从这里来（flywheel 用 getVersion() 比版本）。
+            dev.unimute.host.shims.ForgeModContainers.forMod(mod.mod().id())
+                    .declareMetadata(mod.mod().name(), mod.mod().version());
             opened.put(mod.mod().id(), loader);
+        }
+        // 双向可见：宿主类里的注入代码引用模组类时必须解析得到（Sodium 的真崩溃）。
+        // 只在这里接一次，因为宿主加载器只有一个入口（loadClass），没有第二条拼名字的路。
+        if (parent instanceof HostClassLoader host) {
+            host.exposeModClasses(opened);
+        } else {
+            System.out.println("modclass-visibility host-loader=" + (parent == null ? "无" : parent.getName())
+                    + " exposed=0：父加载器不是 HostClassLoader，宿主类里的注入代码解析不到模组类");
         }
         return opened;
     }
@@ -412,15 +473,20 @@ public final class HostRunner implements AutoCloseable {
      *
      * <p>{@code present} 三档：{@code true} / {@code false}（集合里确实没有）/ {@code none}（这件没声明入口点）。
      */
-    private static void reportModClass(UmIr.Mod mod, Path jar, LoadClassSet classes, ModClassLoader loader) {
-        LoadClassSet set = classes == null ? loader.classSet() : classes;
+    private static void reportModClass(
+            UmIr.Mod mod, String artifactName, java.util.List<String> containers, ModClassLoader loader) {
+        // 报的是**这个加载器自己的容器**：共享并集曾经让四件的 classes 全等于外层 jar 的规模，
+        // 报出来看不出「这件的集合里到底有没有它自己的类」；而 jar= 只打外层文件名时，
+        // 内嵌模块看起来也像在装外层，日志自己就把事实抹掉了。所以两样都印全名。
+        LoadClassSet set = loader.classSet();
         String entrypoint = mod.entrypoints().isEmpty() ? "" : mod.entrypoints().get(0).className();
         String present = entrypoint.isEmpty()
                 ? "none"
                 : Boolean.toString(loader.contains(entrypoint));
         System.out.println("modclass mod=" + mod.mod().id()
-                + " jar=" + jar.getFileName()
-                + " set=" + (classes == null ? "own" : "pipeline")
+                + " artifact=" + artifactName
+                + " container=" + String.join("+", containers)
+                + " set=own"
                 + " classes=" + set.size()
                 + " entrypoint=" + (entrypoint.isEmpty() ? "-" : entrypoint)
                 + " present=" + present);
@@ -470,6 +536,7 @@ public final class HostRunner implements AutoCloseable {
         HostBridge.install(registry, events, clientHooks, registered, subscribed, clientHookLines);
         // 注册桥的账换成这一次运行的新一套：上一次的延迟项与缺口不带过来。
         RegistryBridge.install();
+        ModByteProjection.resetGaps();
         failures.addAll(bind(mods, declarations, registered, subscribed, clientHookLines, gaps));
         // 扫描面在绑定之后取：它读的是适配层交上来的字节扫描结果，与注册表绑定不共享状态。
         // 认出来却没有执行路径的入口、以及我们认不出的形如注册的调用，在这里逐条变成带码缺口。
@@ -500,6 +567,8 @@ public final class HostRunner implements AutoCloseable {
         // 落地时刻：模组在入口点里登记的延迟项到这里才进原版注册表；真的调用成功一条才记一条台账。
         RegistryBridge.Result landing = RegistryBridge.land(parent);
         gaps.addAll(landing.gaps());
+        // 模组类加载时因缺表而未投影的那些类：在报告成型之前并进来，缺口头条数因此可核。
+        gaps.addAll(ModByteProjection.takeGaps());
         summary = scan.summary(landing.landed());
         RegistryBridge.remember(summary);
         if (!pending.failures().isEmpty()) {
@@ -567,6 +636,7 @@ public final class HostRunner implements AutoCloseable {
         List<String> clientHookLines = new ArrayList<>();
         HostBridge.install(runner.registry, runner.events, runner.clientHooks, registered, subscribed, clientHookLines);
         RegistryBridge.install();
+        ModByteProjection.resetGaps();
         List<Gap> gaps = new ArrayList<>();
         List<LoadRefusal> failures = runner.bind(mods, declarations, registered, subscribed, clientHookLines, gaps);
         RegistryScan scan = scanRegistrations(
@@ -701,11 +771,9 @@ public final class HostRunner implements AutoCloseable {
         List<RegistrySiteScanner.Scan> scans = new ArrayList<>();
         List<Gap> gaps = new ArrayList<>();
         for (UmIr.Mod mod : mods) {
-            RegistrySiteScanner.Scan sites = declarations
-                    .getOrDefault(mod.mod().id(), ModDeclarations.none())
-                    .sites();
-            scans.add(sites);
-            gaps.addAll(siteGaps(mod.mod().id(), sites));
+            ModDeclarations declared = declarations.getOrDefault(mod.mod().id(), ModDeclarations.none());
+            scans.add(declared.sites());
+            gaps.addAll(siteGaps(mod.mod().id(), declared));
         }
         // 计数只有一处实现：与游戏内路径共用 RegistryBridge.survey。
         RegistryBridge.Summary counted = RegistryBridge.survey(scans, List.of(), route, landing);
@@ -860,8 +928,15 @@ public final class HostRunner implements AutoCloseable {
      * {@link #registryScansOf} 产成 {@link UnmappedRegistryCall}，再由 {@code RegistryBinder} 折成
      * {@code REGISTRY_UNMAPPED} 缺口：**同一个事实只有一个产出点**，两处各产一次就会在启动摘要里数两遍。
      */
-    private static List<Gap> siteGaps(String modId, RegistrySiteScanner.Scan sites) {
+    private static List<Gap> siteGaps(String modId, ModDeclarations declared) {
+        RegistrySiteScanner.Scan sites = declared.sites();
         if (sites.scannedSites()) {
+            return List.of();
+        }
+        // 「没扫过」有两种来处，必须分开：**声明本来就不是从类字节扫出来的**（源码级声明、L2 读回的
+        // 声明面）时，没有扫描面是我们的路径选择，不是「类都在嵌套 jar 里」这个事实。把后者盖到前者头上，
+        // 就是给一件正常的制品记一条假缺口——而假缺口按「缺口是债」的口径会把它从通过里扣掉。
+        if (declared.source() == ModDeclarations.Source.MOD_DECLARED) {
             return List.of();
         }
         // 顶层一个类字节都没有（fabric-api 这类全在嵌套 jar 里的制品）：这不是「没有注册」，是我们
@@ -1024,6 +1099,9 @@ public final class HostRunner implements AutoCloseable {
         HostBridge.reset();
         RegistryBridge.reset();
         FabricModIndex.reset();
+        // 容器身份与上面四个同属「一次加载」：装载开始时清一次（openModLoaders），结束时再清一次，
+        // 于是同一 JVM 里同 id 装载两次不会撞「元数据已经声明过了」；两处调的是同一个函数，不各写一份。
+        dev.unimute.host.shims.ForgeModContainers.reset();
         IOException first = null;
         for (ModClassLoader loader : loaders.values()) {
             try {

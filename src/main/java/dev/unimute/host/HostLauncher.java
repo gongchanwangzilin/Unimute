@@ -162,6 +162,9 @@ public final class HostLauncher {
         LoadReportHandle.reset();
         ReportSource reportSource = new ReportSource(modJars);
         LoadReportHandle.publish(reportSource);
+        // 看门狗先起：它要的是「从这一步之后每一步都留心跳」。游戏目录只从透传参数里取，
+        // 拿不到就不起（看门狗没有目录就无处落盘，编一个默认目录等于往别人的盘上写东西）。
+        LoadReportWriter.gameDirOf(gameArgs).ifPresent(WatchdogHooks::start);
         // 先判映射表在不在，再去读它：缺失时给出带码的拒绝，而不是让下一条语句抛裸 NPE。
         if (mappings == null) {
             throw new LaunchRefused(MAPPINGS_ABSENT,
@@ -198,6 +201,9 @@ public final class HostLauncher {
                     indexLines.add(line);
                     out.accept(line);
                 });
+        // 看门狗：模组扫描（转换 + 预检装配）这一段。classCount 用制品数——这一段的工作量本来就按制品算，
+        // 而按类算的预算在这里拿不到（还没读字节）。
+        WatchdogHooks.stage("STAGE_MODS_SCAN", "jars=" + modJars.size(), modJars.size());
         LoaderPipeline pipeline = new LoaderPipeline();
         LoaderPipeline.Verdict verdict = pipeline.load(modJars, index);
         // 装配返回值的**每一档都要有归宿**，写成一个穷尽的 switch：sealed 接口多出一档时这里编译不过，
@@ -233,10 +239,26 @@ public final class HostLauncher {
         for (Path modJar : modJars) {
             jarsByFileName.put(modJar.getFileName().toString(), modJar);
         }
+        // Access Transformer：必须在任何原版类被定义之前就位（模组假设自己的 AT **和 Forge 那批 widening**
+        // 都已生效）。Forge 那份是我们随加载器发布的数据资产，parse 从 classpath 读，不碰玩家磁盘上的上游 jar。
+        // 装配的自证（files=/classes=/rules=/sources=）由 HostClassLoader 打开时无条件打印——
+        // 曾经这一行只挂在 LoaderMain 这条入口上，而产品走 HostLauncher.launch，于是日志里连「AT 读了 0 个文件」
+        // 都看不见，与「AT 根本没被装配」长得一模一样。
+        HostClassLoader.installAccessTransformers(
+                AccessTransformers.parse(List.copyOf(jarsByFileName.values())));
+        // 身份来源自证：我们答的版本读的是哪一份契约。`absent` 也要打——那时模组问版本会在它自己那一步抛，
+        // 而日志里先有一行说明「我们连自己的身份声明都没找到」，比事后从栈里猜便宜得多。
+        out.accept("loader-identity source=" + dev.unimute.host.shims.LoaderIdentity.where());
+        // mod 类重映射的默认来源：宿主索引自带的别名表（mojmap → intermediary）；
+        // -Dunimute.modMappings 降级为覆盖项——玩家与启动器都不会传那个属性。
+        ModByteProjection.useIndexAliasesFromJar(hostJar);
         InjectionWiring.Applied injection = InjectionWiring.apply(planned.mods(), jarsByFileName, classTable);
         HostClassLoader.reportNamespaceOwnership(out);
         reportInjection(injection, classTable.size(), hostClasses.size(), libraries.size(), out);
 
+        // 看门狗：打开客户端 jar 这一段——它是整个引导链里最可能卡住的一段（几万条类级行 + AT 解析）。
+        WatchdogHooks.stage("STAGE_CLIENT_JAR",
+                "hostJar=" + hostJar.getFileName() + " libraries=" + libraries.size(), classTable.size());
         HostClassLoader loader;
         try {
             loader = HostClassLoader.openRemapped(hostJar, injection.transformedClasses(), names, libraries);
@@ -313,6 +335,10 @@ public final class HostLauncher {
         RegistryBridge.armAfterEntrypoints(() -> {
             RegistryBridge.Summary landed = HostRunner.landNow(binding, loader, out);
             registry.set(landed);
+            // 落地之后再投 FMLCommonSetupEvent：上游的次序是 RegisterEvent（落地）→ COMMON_SETUP，
+            // 而模组的 setup 回调里常常就在用刚落地的东西，反过来会让它们读到空表。
+            // 回调自己抛异常不吞：上游同样让模组的初始化异常冒到启动失败，吞掉才是把「模组坏了」写成「一切正常」。
+            System.out.println(RegistryBridge.postCommonSetup(armedModIds));
             // 落盘这一步跑在注入钩子里：这里抛受检异常等于把玩家的初始化打断，所以报告取不到时
             // 只带码留一行、游戏继续（报告缺席是债，不是停机的理由）。
             optionalReport(out).ifPresent(armedReport -> {
@@ -322,6 +348,10 @@ public final class HostLauncher {
                 reportAbandoned(armedReport, out);
             });
         });
+        // 注册表在这一刻之后才「已激活」：模组构造期读 ForgeRegistries.ITEMS 拿到的是句柄（我们不给 null），
+        // 但真正能落地的注册表是这一刻装好的。状态位与阶段心跳一起给，缺一个就说不出「卡在激活前还是激活后」。
+        WatchdogHooks.note("NOTE_REGISTRY_ACTIVE", "true");
+        WatchdogHooks.stage("STAGE_REGISTRY_ACTIVE", "registry bridge installed", 0);
         RegistryBridge.Summary survey = announceRegistrySurvey(binding, out);
         GameCrashReport.Context crashContext = new GameCrashReport.Context(
                 String.join(",", planned.modIds()),

@@ -24,6 +24,8 @@ import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
+import dev.unimute.failure.EventCodes;
+import dev.unimute.failure.HostCodes;
 
 /**
  * 我们自己的启动界面：MC 起来之前那一段由我们画，MC 窗口一出现就退场。
@@ -365,10 +367,12 @@ public final class BootProgress implements AutoCloseable {
      */
     private static String freshnessCode(SplashMods.Origin origin) {
         return switch (origin) {
-            case THIS_RUN -> "REPORT_ENTRY_MISSING";
-            case NONE -> "REPORT_PENDING";
-            case OTHER_RUN -> "REPORT_STALE";
-            case UNREADABLE -> SplashMods.REPORT_UNREADABLE;
+            // 常量而不是裸串（码表是唯一入口）：L6 那一侧写的是裸串，合进来时按我们的规矩换回常量。
+            case THIS_RUN -> EventCodes.REPORT_ENTRY_MISSING;
+            case NONE -> EventCodes.REPORT_PENDING;
+            case OTHER_RUN -> EventCodes.REPORT_STALE;
+            // 第四档是 L6 新加的那一档：半截报告读不出来单独成档，码登记在 HostCodes 里（本处才是这一档的产出方）。
+            case UNREADABLE -> HostCodes.UI_LOAD_REPORT_UNREADABLE;
         };
     }
 

@@ -101,10 +101,10 @@ public final class NestedModules {
         record Refused(LoadRefusal refusal) implements Result {}
     }
 
-    /** 单层转换的一步：要么拿到一条清单项，要么拿到一条拒绝。 */
+    /** 单层转换的结局：要么给一组清单项（多模组的制品一层出多条），要么给拒绝记录。 */
     private sealed interface Step {
 
-        record One(Entry entry) implements Step {}
+        record One(List<Entry> entries) implements Step {}
 
         record Stop(LoadRefusal refusal) implements Step {}
     }
@@ -202,7 +202,7 @@ public final class NestedModules {
     }
 
     /**
-     * 装配层传映射表的入口：与属性来源（{@link TargetProjection#shared()}）共用同一份判据。
+     * 装配层传映射表的入口：与属性来源（{@link TargetProjection#shared(MappingProfile)}）共用同一份判据。
      *
      * <p>两种来源只决定「表从哪来」，判断只有 {@link TargetProjection} 一份。
      */
@@ -221,7 +221,7 @@ public final class NestedModules {
             ClassificationCache cache,
             List<String> notes)
             throws IOException {
-        return collect(jarPath, profile, TargetProjection.shared(), instance, cache, notes);
+        return collect(jarPath, profile, TargetProjection.shared(profile), instance, cache, notes);
     }
 
     private static Result collect(
@@ -239,7 +239,7 @@ public final class NestedModules {
             if (outer instanceof Step.Stop stop) {
                 return new Result.Refused(stop.refusal());
             }
-            entries.add(((Step.One) outer).entry());
+            entries.addAll(((Step.One) outer).entries());
         }
         for (String nestedPath : jar.nestedJars()) {
             SourceJar view = jar.sub(nestedPath).orElseThrow(() -> new IllegalStateException(
@@ -267,7 +267,7 @@ public final class NestedModules {
                         stop.refusal().detail()));
                 continue;
             }
-            entries.add(((Step.One) nested).entry());
+            entries.addAll(((Step.One) nested).entries());
         }
         return new Result.Collected(entries, notes);
     }
@@ -341,22 +341,33 @@ public final class NestedModules {
         if (outcome instanceof LayerOutcome.Rejected rejected) {
             return new Step.Stop(rejected.refusal());
         }
-        UmIr.Mod ir = ((LayerOutcome.Mod) outcome).ir();
+        List<UmIr.Mod> irs = ((LayerOutcome.Mods) outcome).irs();
         String descriptorEntry = descriptorOf(jar).orElseThrow(() -> new IllegalStateException(
                 "已判定为实质化的制品必须有描述符条目：" + origin(outerArtifact, innerPath)));
         String descriptorText = new String(jar.requireEntry(descriptorEntry), StandardCharsets.UTF_8);
-        return new Step.One(new Entry(
-                outerArtifact, innerPath, descriptorEntry, descriptorText, chosen.format(), ir));
+        List<Entry> entries = new ArrayList<>();
+        for (UmIr.Mod ir : irs) {
+            if (ir.entrypoints().isEmpty()) {
+                // metadata-only stub（Forge 的 rubidium 这类兼容 modId）：身份照常进来，但它没有代码可执行。
+                // 这不是我们的缺口，也不该安静——报告里要能读到这一层为什么没有入口点。
+                notes.add("制品 " + origin(outerArtifact, innerPath) + " 声明的模组 " + ir.mod().id()
+                        + " 没有可执行入口（" + chosen.format() + " 的元数据 stub 模组，只为让其他制品看见这个 modId），"
+                        + "本次按「只有身份、没有入口点」装载");
+            }
+            entries.add(new Entry(
+                    outerArtifact, innerPath, descriptorEntry, descriptorText, chosen.format(), ir));
+        }
+        return new Step.One(entries);
     }
 
     private static String origin(String outerArtifact, String innerPath) {
         return innerPath.isEmpty() ? outerArtifact : outerArtifact + "!/" + innerPath;
     }
 
-    /** 单层转换的结局：要么给 IR，要么给拒绝记录——拒绝不许折成空值。 */
+    /** 单层转换的结局：要么给 IR（一个模组一份），要么给拒绝记录——拒绝不许折成空值。 */
     private sealed interface LayerOutcome {
 
-        record Mod(UmIr.Mod ir) implements LayerOutcome {}
+        record Mods(List<UmIr.Mod> irs) implements LayerOutcome {}
 
         record Rejected(LoadRefusal refusal) implements LayerOutcome {}
     }
@@ -369,19 +380,19 @@ public final class NestedModules {
      */
     private static LayerOutcome converted(Object outcome) {
         if (outcome instanceof FabricConverter.Outcome.Converted converted) {
-            return new LayerOutcome.Mod(converted.ir());
+            return new LayerOutcome.Mods(List.of(converted.ir()));
         }
         if (outcome instanceof FabricConverter.Outcome.Refused refused) {
             return new LayerOutcome.Rejected(refused.refusal());
         }
         if (outcome instanceof NeoForgeConverter.Outcome.Converted converted) {
-            return new LayerOutcome.Mod(converted.ir());
+            return new LayerOutcome.Mods(List.of(converted.ir()));
         }
         if (outcome instanceof NeoForgeConverter.Outcome.Refused refused) {
             return new LayerOutcome.Rejected(refused.refusal());
         }
         if (outcome instanceof ForgeConverter.Outcome.Converted converted) {
-            return new LayerOutcome.Mod(converted.ir());
+            return new LayerOutcome.Mods(converted.irs());
         }
         if (outcome instanceof ForgeConverter.Outcome.Refused refused) {
             return new LayerOutcome.Rejected(refused.refusal());

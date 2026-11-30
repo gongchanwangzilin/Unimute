@@ -59,15 +59,23 @@ public final class MojmapIntermediaryTableMain {
         HostNameMappings toIntermediary = HostNameMappings.fromTinyV2("intermediary", tiny);
 
         TreeMap<String, String> classes = new TreeMap<>();
+        TreeSet<String> identityClasses = new TreeSet<>();
         for (String official : toIntermediary.sourceClassNames()) {
             String mojmapName = toMojmap.classNameOrSame(official);
             String intermediaryName = toIntermediary.classNameOrSame(official);
-            // 未混淆的类（proguard 里 `X -> X:`）照样要进表：它的 mojmap 名等于官方名，但 intermediary 名不同，
-            // 少了这一行，制品对它的每一次类引用都会落在「表里查不到」。真实例：net.minecraft.server.MinecraftServer。
+            // 同名也要写一行：上游有一批类从未被混淆（`X -> X:`，10 个：客户端/服务端 `Main`、
+            // `MinecraftServer` 及其匿名内部类等），它们在两个命名空间里同名。
+            // 「同名 = 不需要一行」是错的判据——消费方查不到这一行，只能把「查不到」当成「不需要映射」，
+            // 于是这类类的**成员行整批丢失**（MinecraftServer 就丢了 276 条，`nextTickTime` 因此加宽不了）。
+            // 现在 identity 照样进表，并且计数写进 provenance，让「同名」与「表里没有」在数据上分得开。
             if (mojmapName.equals(intermediaryName)) {
-                continue;
+                identityClasses.add(mojmapName);
             }
             classes.put(mojmapName, intermediaryName);
+        }
+        if (identityClasses.isEmpty()) {
+            throw new IllegalStateException(
+                    "两源里一条同名类都没有：这不正常（1.20.1 上是 10 个），先查两份源是不是同一版");
         }
         TreeMap<String, TreeSet<String>> members = new TreeMap<>();
         int mappedMembers = 0;
@@ -108,6 +116,9 @@ public final class MojmapIntermediaryTableMain {
                 "table=" + table.getFileName(),
                 "table.sha256=" + sha,
                 "format=" + "tiny-v2",
+                "namespaces=" + TinyTableShape.of(TINY_HEADER).namespaceList(),
+                "member.descriptor.namespace=" + TinyTableShape.of(TINY_HEADER).memberDescriptorNamespace(),
+                "member.columns=mojmap-desc+mojmap-name+intermediary-name",
                 "source.mojmap.path=" + proguard.toAbsolutePath(),
                 "source.mojmap.sha256=" + sha256(Files.readAllBytes(proguard)),
                 "source.mojmap.classes=" + toMojmap.classCount(),
@@ -117,6 +128,12 @@ public final class MojmapIntermediaryTableMain {
                 "generator=" + MojmapIntermediaryTableMain.class.getName(),
                 "generator.class.sha256=" + generatorSha(),
                 "table.classes=" + classes.size(),
+                "table.classes.renamed=" + (classes.size() - identityClasses.size()),
+                "table.classes.identity=" + identityClasses.size(),
+                "table.members.identity.classes=" + identityClasses.stream()
+                        .mapToInt(name -> members.getOrDefault(name, new TreeSet<>()).size())
+                        .sum(),
+                "identity.classes.names=" + String.join(",", identityClasses),
                 "table.members=" + memberLines,
                 "members.without.mojmap.name=" + unmappedMembers,
                 "members.joined=" + mappedMembers,

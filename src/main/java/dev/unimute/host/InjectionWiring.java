@@ -186,6 +186,8 @@ public final class InjectionWiring {
             mixins.add(new InjectionEngine.MixinSource(builtin, builtinHookBytes(builtin)));
         }
         List<HostRunner.Gap> gaps = new ArrayList<>();
+        // 制品自有类按「一件制品一个包」交出去，并表规则在 {@link #applyForBatch} 里，不在这里再写一遍。
+        List<ArtifactClasses> artifacts = new ArrayList<>();
         for (UmIr.Mod mod : mods) {
             java.util.Optional<ArtifactSources.Source> artifact =
                     ArtifactSources.resolve(jarsByFileName, mod.artifact().fileName());
@@ -197,6 +199,10 @@ public final class InjectionWiring {
                         mod.mod().id(),
                         mod.artifact().fileName()));
                 continue;
+            }
+            ArtifactClasses own = new ArtifactClasses(mod.artifact().fileName(), artifact.get().classes());
+            if (artifacts.stream().noneMatch(known -> known.name().equals(own.name()))) {
+                artifacts.add(own);
             }
             for (UmIr.MixinConfig config : mod.mixins()) {
                 for (UmIr.MixinClass mixin : config.mixins()) {
@@ -212,8 +218,84 @@ public final class InjectionWiring {
                 }
             }
         }
-        InjectionEngine.Outcome outcome = InjectionEngine.apply(mixins, hostClasses);
+        // 同一段装配：并表、翻译、引擎调用、台账行全在 applyForBatch 里，这里只把制品读取阶段的缺口并回去。
+        Applied batch = applyForBatch(mixins, hostClasses, artifacts);
+        List<HostRunner.Gap> allGaps = new ArrayList<>(batch.gaps());
+        allGaps.addAll(gaps);
+        return new Applied(batch.transformedClasses(), batch.ledgerLines(), batch.ledger(), batch.applied(),
+                batch.located(), batch.refused(), allGaps, batch.bootstrapHook());
+    }
+
+    /**
+     * 一批制品的自有类。**这是 harness 与产品唯一共用的装配入口的入参形态**：
+     * 调用方只交出「制品名 + 它的全部类字节」，怎么并进目标类表由 {@link InjectionWiring} 一处决定。
+     *
+     * @param name    制品文件名（或任何能指回它的标识）
+     * @param classes 内部名 → 字节
+     */
+    public record ArtifactClasses(String name, Map<String, byte[]> classes) {
+        public ArtifactClasses {
+            Objects.requireNonNull(name, "name");
+            Objects.requireNonNull(classes, "classes");
+        }
+    }
+
+    /**
+     * 批处理入口：**产品与评测 harness 走同一段装配**。
+     *
+     * <p>为什么要有它：语料 harness 曾经自己拼 {@code new Targets(hosts, modClasses)}，于是「测的那条路
+     * 不是运行走的那条」——它验的是 harness 自己那套合并规则，产品里那套（含重复类的记账与自证行）
+     * 一次都没被验过。现在两条路都从这里进，别处不许再拼 {@code Targets}。
+     *
+     * @param mixins      本批要跑的注入源（由调用方按自己手里有的制品读出来）
+     * @param hostClasses 宿主类字节（内部名 → 字节）
+     * @param artifacts   本批制品的自有类；**并表规则在这里，不在调用方**
+     * @throws IOException 宿主自有注入源的字节读不出来（那是构建缺文件，不是模组的问题）
+     */
+    public static Applied applyForBatch(List<InjectionEngine.MixinSource> mixins, Map<String, byte[]> hostClasses,
+            List<ArtifactClasses> artifacts) throws IOException {
+        Objects.requireNonNull(mixins, "mixins");
+        Objects.requireNonNull(hostClasses, "hostClasses");
+        Objects.requireNonNull(artifacts, "artifacts");
+        Map<String, byte[]> modClasses = new TreeMap<>();
+        List<String> classTableNotes = new ArrayList<>();
+        for (ArtifactClasses artifact : artifacts) {
+            for (Map.Entry<String, byte[]> own : artifact.classes().entrySet()) {
+                byte[] previous = modClasses.putIfAbsent(own.getKey(), own.getValue());
+                if (previous != null && !java.util.Arrays.equals(previous, own.getValue())) {
+                    classTableNotes.add("injection-class-table duplicate class=" + own.getKey()
+                            + " from=" + artifact.name()
+                            + "（同名两份字节不同；类归属的裁决在装载那一步，这里保留先读到的那份参与注入）");
+                }
+            }
+        }
+        List<InjectionEngine.MixinSource> all = new ArrayList<>();
+        for (String builtin : BUILTIN_HOOK_CLASSES) {
+            all.add(new InjectionEngine.MixinSource(builtin, builtinHookBytes(builtin)));
+        }
+        all.addAll(mixins);
+        return run(all, hostClasses, modClasses, classTableNotes, artifacts.size(), new ArrayList<>());
+    }
+
+    /**
+     * 装配内核：两张类表 + 一次引擎调用 + 台账行。{@link #apply} 与 {@link #applyForBatch} 都只经由它，
+     * 「同一段代码」这句话由这里兑现，而不是两份长得像的实现。
+     */
+    private static Applied run(List<InjectionEngine.MixinSource> mixins, Map<String, byte[]> hostClasses,
+            Map<String, byte[]> modClasses, List<String> classTableNotes, int artifactsRead,
+            List<HostRunner.Gap> gaps) {
+        // 注入目标名一律过同一套翻译：我们自己的内置钩子写的是 intermediary 名，而 Forge 族的宿主索引是
+        // mojmap 名（UNIM-70：5 个钩子在 mojmap 路径上 TARGET_CLASS_ABSENT 25 条）。翻译只在「宿主类表里
+        // 有没有这个名字」上判，不改变任何包对模组的可见性。
+        // 宿主表 + 制品表一起进 Targets：引擎按 owner=HOST|MOD 记账，缺哪一半都是我们的视野缺口。
+        InjectionEngine.Outcome outcome = InjectionEngine.apply(mixins,
+                new InjectionEngine.Targets(hostClasses, modClasses, null)
+                        .withTranslation(HostNamespaceTranslation.forHost(hostClasses)));
         List<String> lines = new ArrayList<>();
+        // 自证行：两张表各多少类、读了几件制品。0 也照打——「表没装配上」与「装配了但没类」必须区分得开。
+        lines.add("injection-class-table host=" + hostClasses.size() + " mod=" + modClasses.size()
+                + " artifacts=" + artifactsRead + " duplicates=" + classTableNotes.size());
+        lines.addAll(classTableNotes);
         for (InjectionEngine.LedgerEntry entry : outcome.ledger()) {
             String described = entry.describe();
             // 归属由引擎按目标类算（owner=HOST|MOD），来源只有我们知道：宿主的自建注入标 BUILTIN。

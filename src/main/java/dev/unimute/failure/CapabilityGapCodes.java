@@ -193,6 +193,26 @@ public final class CapabilityGapCodes {
         /** {@code [[accessTransformers]]} 声明：v1 不消费访问转换器，访问面无法与模组预期对齐。 */
         ACCESS_TRANSFORMER_UNSUPPORTED,
         /**
+         * 我们**应用**访问转换器时，某条规则的目标类/成员/修饰符解析不到。
+         *
+         * <p>归我方债，不是模组缺陷：规则原文是模组给的上游写法的声明，解析不到通常是我们的
+         * 命名空间投影或修饰符语法没接上（真实案例：Forge AT 的 {@code public-f} / {@code private+f}
+         * 后缀，17 条在解析器修正前全部落空）。所以它进缺口桶、判决 PARTIALLY_EFFECTIVE，
+         * {@code --strict} 才中止。
+         *
+         * <p>理由文本必须写清：哪件制品、原文那一行、断在哪一跳（找类 / 找成员 / 认修饰符）。
+         */
+        ACCESS_TRANSFORMER_UNRESOLVED,
+        /**
+         * 随加载器发布的 Forge AT 数据资产没读到：本次只剩模组自带的那几条，默认加载器的放宽面缺失。
+         *
+         * <p>真实形态：入口 jar 长期没有打包 {@code build/resources/main}，于是
+         * {@code dev/unimute/host/at/forge-47.4.28.cfg} 里 456 条 widening 一条都不生效，
+         * 日志上只看到 {@code rules=35}（模组自己那份）。这类「我们以为发了、其实没发」必须出码，
+         * 否则它会安静地缩小放宽面，然后把后果记成模组的 {@code IllegalAccessError}。
+         */
+        ACCESS_TRANSFORMER_SOURCE_MISSING,
+        /**
          * 制品声明了 Mixin 配置，我们却一个 mixin 类都没承载到：声明面与承载面对账不上。
          *
          * <p>这类缺口是「没读到」，不是「读到了不支持」。它必须出码，否则制品会以零声明的样子
@@ -239,6 +259,15 @@ public final class CapabilityGapCodes {
         EVENT_LISTENER_UNRESOLVED,
         /** 客户端钩子解析不到：渲染/输入钩子没有落点。 */
         CLIENT_HOOK_UNRESOLVED,
+        /**
+         * 入口点方法引用（{@code Class::method}）在类里找不到对应方法：类在、写法我们不认识。
+         *
+         * <p><b>为什么是缺口而不是拒绝</b>：拒绝族的 {@code ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED}
+         * 讲的是「v1 只支持无参入口点这一种形态」——那是我们没实现。若最终把「类在、方法写法不认识」
+         * 也按模组缺陷拒，等于把我们的没实现算到模组头上；玩家会看到「这件模组坏了」而其实是我们不会读。
+         * 归我方债：记进缺口台账、默认继续加载、启动摘要里说清哪一件、哪个符号、我们查了什么。
+         */
+        ENTRYPOINT_METHOD_REFERENCE_UNRESOLVED,
         /** Mixin 类在制品里没有字节码：类声明在配置里，但 jar 内不存在该 .class。 */
         MIXIN_CLASS_BYTES_ABSENT,
         /** 注册值的类型我们还不支持（非 item/block/entity 等已知族）。 */
@@ -253,12 +282,17 @@ public final class CapabilityGapCodes {
         CLIENT_UNMAPPED,
         /** 模组主类解析不到：元数据指向的类不在制品里。 */
         MOD_CLASS_UNRESOLVED,
+        /**
+         * 制品字节没有可用的映射表做投影（缺表时不再整件拒绝，改成带着缺口继续装载）。
+         *
+         * <p><b>归我方债</b>：缺的是我们的表，不是模组的问题；这条必须出现在启动摘要
+         * 「本次放弃了什么」里，否则「我们没投影」看起来和「模组装载成功」一模一样。
+         */
+        MOD_BYTES_NOT_PROJECTED,
         /** 元数据里可识别但 v1 无语义的键（custom / showAsResourcePack / modproperties / ordering 等）。 */
         METADATA_KEY_UNSUPPORTED,
         /** 制品没有声明它面向的 MC 版本：不拒，但必须留痕，否则「为哪个版本写的」无从追溯。 */
         MC_VERSION_UNDECLARED,
-        /** 一个制品里出现多个 [[mods]]（一份 jar 装了多个模组）：v1 不做多模组拆分。 */
-        MULTI_MOD_ARTIFACT_UNSUPPORTED,
         /**
          * 依赖声明的版本区间我们解析不了（Maven 区间语法：{@code [1,)}、{@code [1.20.1,1.21)} 这类）。
          *
@@ -429,6 +463,8 @@ public final class CapabilityGapCodes {
             Code.NESTED_JAR_UNSUPPORTED.code(),
             Code.LANGUAGE_ADAPTER_UNSUPPORTED.code(),
             Code.ACCESS_TRANSFORMER_UNSUPPORTED.code(),
+            Code.ACCESS_TRANSFORMER_UNRESOLVED.code(),
+            Code.ACCESS_TRANSFORMER_SOURCE_MISSING.code(),
             Code.MIXIN_DECLARATION_MISSING.code(),
             Code.REFMAP_DECLARED_BUT_ABSENT.code(),
             Code.MIXIN_TARGET_NAME_NOT_PROJECTED.code(),
@@ -436,6 +472,7 @@ public final class CapabilityGapCodes {
             Code.NESTED_LIBRARY_SKIPPED.code(),
             Code.EVENT_LISTENER_UNRESOLVED.code(),
             Code.CLIENT_HOOK_UNRESOLVED.code(),
+            Code.ENTRYPOINT_METHOD_REFERENCE_UNRESOLVED.code(),
             Code.MIXIN_CLASS_BYTES_ABSENT.code(),
             Code.REGISTRY_VALUE_CLASS_UNSUPPORTED.code(),
             Code.REGISTRY_SLOT_UNSUPPORTED.code(),
@@ -443,9 +480,9 @@ public final class CapabilityGapCodes {
             Code.EVENT_UNMAPPED.code(),
             Code.CLIENT_UNMAPPED.code(),
             Code.MOD_CLASS_UNRESOLVED.code(),
+            Code.MOD_BYTES_NOT_PROJECTED.code(),
             Code.METADATA_KEY_UNSUPPORTED.code(),
             Code.MC_VERSION_UNDECLARED.code(),
-            Code.MULTI_MOD_ARTIFACT_UNSUPPORTED.code(),
             Code.DEPENDENCY_RANGE_UNPARSEABLE.code(),
             Code.FORGE_ENTRYPOINT_ABSENT.code(),
             Code.NEOFORGE_ENTRYPOINT_ABSENT.code(),

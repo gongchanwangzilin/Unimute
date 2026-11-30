@@ -265,7 +265,9 @@ public final class InstructionRange {
             case CONSTANT -> at.constant()
                     .flatMap(probe -> instruction.constant().filter(probe::matches))
                     .isPresent();
-            case STORE, LOAD -> false;
+            // 上游这三种注入点这条求解器还没有对应语义：匹配不到，由解析层带
+            // AT_KIND_UNSUPPORTED 说明「我们没实现」，不在这里悄悄当成命中。
+            case STORE, LOAD, INVOKE_STRING, JUMP, INVOKE_ASSIGN -> false;
         };
     }
 

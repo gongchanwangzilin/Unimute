@@ -96,14 +96,34 @@ public final class MixinClassReader {
      *              写了但我们不解释的 {@code @At} 形态不会塌成 {@code null}——
      *              它带着 {@link UmIr.SliceAtKind#UNRECOGNIZED} 出来，由下游显式拒绝
      */
+    /**
+     * 一条注入目标。
+     *
+     * @param requireCount 注解里写明的 {@code require = N}；<b>没写是 {@code null}</b>，不是 0。
+     *                     「没写」表示沿用配置的 {@code injectors.defaultRequire}，「写了 0」表示这一条
+     *                     自己要求「零匹配也不算失败」——两者在上游是两个事实，用同一个数字会把
+     *                     「模组没提要求」与「模组明说这里可以没有」折成一条。
+     *                     负数（上游 {@code Inject.java:248} {@code public int require() default -1;}，
+     *                     javadoc「default specified by the containing config」）与「没写」同义，
+     *                     解析期折成 {@code null}，不让负数往下走。
+     */
     public record Injection(
             String targetMember,
             dev.unimute.ir.UmIr.InjectionStrategy strategy,
             String location,
-            dev.unimute.ir.UmIr.Slice slice) {
+            dev.unimute.ir.UmIr.Slice slice,
+            Integer requireCount) {
 
         public Injection(String targetMember, dev.unimute.ir.UmIr.InjectionStrategy strategy, String location) {
-            this(targetMember, strategy, location, null);
+            this(targetMember, strategy, location, null, null);
+        }
+
+        public Injection(
+                String targetMember,
+                dev.unimute.ir.UmIr.InjectionStrategy strategy,
+                String location,
+                dev.unimute.ir.UmIr.Slice slice) {
+            this(targetMember, strategy, location, slice, null);
         }
     }
 
@@ -320,7 +340,8 @@ public final class MixinClassReader {
                                         selector,
                                         selectorDriven,
                                         location + "@" + simpleName(annotationDescriptor),
-                                        selectors.slice));
+                                        selectors.slice,
+                                        selectors.requireCount));
                             }
                         });
                     }
@@ -507,6 +528,7 @@ public final class MixinClassReader {
         private final List<String> methods = new ArrayList<>();
         private UmIr.SliceAt sliceFrom;
         private UmIr.SliceAt sliceTo;
+        private Integer requireCount;
 
         SelectorCollector(Consumer<Selectors> sink) {
             super(Opcodes.ASM9);
@@ -517,6 +539,11 @@ public final class MixinClassReader {
         public void visit(String name, Object value) {
             if ("method".equals(name) && value instanceof String selector) {
                 methods.add(selector);
+            }
+            // require 是整数元素（上游 Inject.java:248 的 int require()），缺省不出现——不出现与写着 0 是两件事。
+            // 负数即「用配置的 defaultRequire」，与不出现同义，所以在解析期折成 null，不把负数带下去。
+            if ("require".equals(name) && value instanceof Integer declared) {
+                requireCount = declared < 0 ? null : declared;
             }
         }
 
@@ -559,7 +586,7 @@ public final class MixinClassReader {
 
         @Override
         public void visitEnd() {
-            sink.accept(new Selectors(methods, slice(sliceFrom, sliceTo)));
+            sink.accept(new Selectors(methods, slice(sliceFrom, sliceTo), requireCount));
         }
     }
 
@@ -641,7 +668,7 @@ public final class MixinClassReader {
         }
     }
 
-    private record Selectors(List<String> methods, UmIr.Slice slice) {}
+    private record Selectors(List<String> methods, UmIr.Slice slice, Integer requireCount) {}
 
     private static String simpleName(String annotationDescriptor) {
         String withoutPackage = annotationDescriptor.substring(annotationDescriptor.lastIndexOf('/') + 1);

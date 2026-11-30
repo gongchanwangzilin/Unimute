@@ -318,6 +318,53 @@ class AccessorInvokerFormsTest {
         assertTrue(outcome.transformedClasses().isEmpty());
     }
 
+    // ---------------------------------------------------------------- 缺字段/缺方法的拒绝理由
+
+    @Test
+    void absentFieldRefusalListsFieldsWithTheSameDescriptor() {
+        // 真实形态：mojmap 名（renderables）打到 intermediary 宿主（field_22786）上，名字投影一断就长得像「字段不存在」。
+        // 拒绝理由必须把同描述符的候选贴出来，读的人才知道该查映射表而不是查模组。
+        byte[] hostBytes = TransformFixtures.classFile(HOST_INTERNAL, "java/lang/Object",
+                List.of(new FieldSpec("field_22786", "Ljava/util/List;", Opcodes.ACC_PRIVATE)), List.of());
+        InjectionEngine.Outcome outcome = transform(hostBytes, List.of(handler(
+                "getRenderables", "()Ljava/util/List;", Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT, ACCESSOR)));
+
+        InjectionEngine.LedgerEntry entry = single(outcome, InjectionEngine.Status.REFUSED);
+        assertEquals("ACCESSOR_FIELD_ABSENT", entry.code());
+        assertTrue(entry.detail().contains("field_22786"), entry.detail());
+        assertTrue(entry.detail().contains("映射"), entry.detail());
+        assertTrue(entry.detail().contains("renderables"), entry.detail());
+    }
+
+    @Test
+    void absentFieldRefusalSaysSoWhenNoFieldHasThatShape() {
+        // 反例：连描述符都对不上时，理由必须说「形状本身就不对」，不许把「名字这一维」的提示照样贴一遍。
+        byte[] hostBytes = TransformFixtures.classFile(HOST_INTERNAL, "java/lang/Object",
+                List.of(new FieldSpec("other", "I", Opcodes.ACC_PRIVATE)), List.of());
+        InjectionEngine.Outcome outcome = transform(hostBytes, List.of(handler(
+                "getRenderables", "()Ljava/util/List;", Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT, ACCESSOR)));
+
+        InjectionEngine.LedgerEntry entry = single(outcome, InjectionEngine.Status.REFUSED);
+        assertEquals("ACCESSOR_FIELD_ABSENT", entry.code());
+        assertTrue(entry.detail().contains("形状本身就对不上"), entry.detail());
+        assertFalse(entry.detail().contains("field_22786"), entry.detail());
+    }
+
+    @Test
+    void absentInvokerTargetListsMethodsWithTheSameDescriptor() {
+        byte[] hostBytes = TransformFixtures.classFile(HOST_INTERNAL, "java/lang/Object", List.of(),
+                List.of(new MethodSpec("method_1234", "(I)I", Opcodes.ACC_PRIVATE, visitor -> {
+                    visitor.visitInsn(Opcodes.ICONST_0);
+                    visitor.visitInsn(Opcodes.IRETURN);
+                })));
+        InjectionEngine.Outcome outcome = transform(hostBytes, List.of(handler(
+                "callConsume", "(I)I", Opcodes.ACC_PUBLIC, INVOKER)));
+
+        InjectionEngine.LedgerEntry entry = single(outcome, InjectionEngine.Status.REFUSED);
+        assertEquals("INVOKER_METHOD_ABSENT", entry.code());
+        assertTrue(entry.detail().contains("method_1234"), entry.detail());
+    }
+
     // ---------------------------------------------------------------- @Mutable / @Final
 
     @Test

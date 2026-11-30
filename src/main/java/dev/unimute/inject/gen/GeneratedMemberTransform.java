@@ -76,6 +76,9 @@ public final class GeneratedMemberTransform {
     }
 
     private static final String MUTABLE = "Lorg/spongepowered/asm/mixin/Mutable;";
+
+    /** 拒绝理由里最多贴几个同形状候选：够读的人看出「是名字这一维」，又不至于把台账撑爆。 */
+    private static final int MAX_SHAPE_CANDIDATES = 8;
     private static final String CONSTRUCTOR = "<init>";
 
     private GeneratedMemberTransform() {}
@@ -319,7 +322,7 @@ public final class GeneratedMemberTransform {
         return members.stream().filter(member -> member.name().equals(name)).findFirst();
     }
 
-    /** 字段找不到时把「名字在、描述符不同」与「名字都不在」分开；前者贴出我们看到的描述符。 */
+    /** 字段找不到时把「名字在、描述符不同」与「名字都不在」分开；后者列出同描述符的字段名。 */
     private static String absentFieldDetail(Facts facts, InjectionPlan plan, Member sameNameMember) {
         Optional<Member> sameName = Optional.ofNullable(sameNameMember);
         if (sameName.isPresent()) {
@@ -329,7 +332,33 @@ public final class GeneratedMemberTransform {
         }
         return "目标类 " + facts.internalName().replace('/', '.') + " 自己没有声明字段 "
                 + plan.targetMethod() + ":" + plan.targetDescriptor()
-                + "（上游只在目标类自身的成员表里找字段，继承来的字段同样找不到）";
+                + "（上游只在目标类自身的成员表里找字段，继承来的字段同样找不到）"
+                + sameShapeHint(facts.fields(), plan.targetDescriptor(), "字段");
+    }
+
+    /**
+     * 同描述符、不同名字的候选：<b>用来区分「字段真的没有」与「名字这一维没投影过来」</b>。
+     *
+     * <p>真实教训：mojmap 名（{@code renderables}）打到 intermediary 宿主（{@code field_22786}）上时，
+     * 名字投影一断就表现为「这个字段不存在」，读的人只会去改模组。把同形状的候选名贴出来之后，
+     * 一眼就能看出该查映射表而不是查模组——这也正是上游 {@code AccessorInfo.locate} 之后我们多给的一格证据。
+     */
+    private static String sameShapeHint(List<Member> members, String descriptor, String what) {
+        List<String> candidates = new ArrayList<>();
+        for (Member member : members) {
+            if (member.descriptor().equals(descriptor)) {
+                candidates.add(member.name());
+            }
+        }
+        if (candidates.isEmpty()) {
+            return "；该类的" + what + "表里也没有描述符为 " + descriptor + " 的成员——形状本身就对不上，"
+                    + "先查注解里写的类型";
+        }
+        int shown = Math.min(candidates.size(), MAX_SHAPE_CANDIDATES);
+        String listing = String.join(", ", candidates.subList(0, shown));
+        return "；但该类的" + what + "表里有 " + candidates.size() + " 个描述符为 " + descriptor
+                + " 的成员（" + listing + (shown < candidates.size() ? ", …" : "") + "），"
+                + "名字不同时先查成员名投影/映射表，不要直接判成「模组写错了」";
     }
 
     private static String absentMethodDetail(
@@ -343,7 +372,8 @@ public final class GeneratedMemberTransform {
         }
         return "目标类 " + facts.internalName().replace('/', '.') + " 自己没有声明" + what
                 + plan.targetMethod() + plan.targetDescriptor()
-                + "（上游只在目标类自身的成员表里找目标，继承来的成员同样找不到）";
+                + "（上游只在目标类自身的成员表里找目标，继承来的成员同样找不到）"
+                + sameShapeHint(facts.methods(), plan.targetDescriptor(), "方法");
     }
 
     /** 一个成员的声明事实：名字、描述符、访问标志。 */

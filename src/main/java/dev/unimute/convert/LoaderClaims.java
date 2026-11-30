@@ -135,8 +135,14 @@ public final class LoaderClaims {
             .reversed()
             .thenComparingInt(claim -> TIE_ORDER.indexOf(claim.format()));
 
-    /** 事件码：有结论，但按的是固定序（证据级完全相同）。 */
+    /** 事件码：有结论，但按的是固定序（证据级完全相同，且编号串没给答案）。 */
     public static final String CODE_CLASSIFY_TIE = "CLASSIFY_TIE";
+
+    /** 事件码：证据级平票，由编号串判开。 */
+    public static final String CODE_CLASSIFY_TAG = "CLASSIFY_VERSION_TAG";
+
+    /** 事件码：编号串与更高级的证据相反。两条依据都打出来，不静默择一。 */
+    public static final String CODE_CLASSIFY_TAG_CONTRADICTS = "VERSION_TAG_CONTRADICTS_EVIDENCE";
 
     /** 事件码：有结论，来源是启动器实例、缓存或用户之一。 */
     public static final String CODE_CLASSIFY_CHOICE = "CLASSIFY_CHOICE";
@@ -176,6 +182,8 @@ public final class LoaderClaims {
         LAUNCHER,
         CACHE,
         EVIDENCE,
+        /** 编号串（声明版本 / 文件名里的 {@code forge}、{@code fabric}…）判的；只在证据级平票时启用。 */
+        VERSION_TAG,
         TIE;
 
         public String label() {
@@ -317,9 +325,10 @@ public final class LoaderClaims {
             return new Ambiguous(claims, ambiguousDetail(substantive), notes);
         }
         List<Claim> candidates = narrowed(substantive, instance, notes);
+        Optional<Tag> tag = formatTag(jar);
         Decision decision = launcherDecision(candidates, substantive, instance)
                 .or(() -> cacheDecision(candidates, jar, cache))
-                .orElseGet(() -> evidenceDecision(candidates, jar, cache, asker, notes));
+                .orElseGet(() -> evidenceDecision(candidates, jar, cache, asker, notes, tag));
         cache.record(jar.sha256(), decision.format(), decision.by().name(), levelOf(candidates, decision.format()),
                 descriptors(substantive));
         return chosen(claims, substantive, candidates, decision, notes);
@@ -378,6 +387,75 @@ public final class LoaderClaims {
             claims.add(toml(jar, Format.FORGE, FORGE_DESCRIPTOR));
         }
         return claims;
+    }
+
+    /**
+     * 编号串信号：制品自己写的版本字符串（以及文件名）里出现的来源格式词。
+     *
+     * <p>它不是「换一套证据」，而是<b>描述符之外的第二种独立依据</b>：出版方在版本号上标
+     * {@code 3.0.0+1.20.1.forge}、{@code 3.6.6+1.20.1-fabric}，与「哪个入口点类在制品里」是两条互不相干的线。
+     * 两条一致时判定更可靠；不一致时说明这个制品横跨两种发行渠道（Sinytra Connector 就是这么打包的：
+     * {@code mods.toml} 是给 Connector 的占位，代码仍是 Fabric 的），此时<b>按证据走并印出两条依据</b>，
+     * 不许静默择一。
+     *
+     * <p>只在<b>证据级平票</b>时用它判开：平票意味着「布尔证据到了同一级」，编号串是那时唯一还没用上的数字。
+     *
+     * @param format 编号串指向的格式
+     * @param text   命中的原文（写进依据行，供人核对）
+     */
+    private record Tag(Format format, String text) {}
+
+    /**
+     * 读编号串：只看描述符的 {@code version} 字段与制品文件名，不看描述与其它自由文本。
+     *
+     * <p>三类词只认一个（{@code neoforge} 先于 {@code forge}）：两个以上不同格式同时出现时编号串没有信号，
+     * 返回空——那种制品确实不该靠名字判。
+     */
+    private static Optional<Tag> formatTag(SourceJar jar) throws IOException {
+        List<String> texts = new ArrayList<>();
+        texts.add(jar.fileName());
+        if (jar.has(FABRIC_DESCRIPTOR)) {
+            texts.add(JSON.readTree(jar.requireEntry(FABRIC_DESCRIPTOR)).path("version").asText(""));
+        }
+        if (jar.has(NEOFORGE_DESCRIPTOR)) {
+            texts.add(firstModsTableValue(
+                            new String(jar.requireEntry(NEOFORGE_DESCRIPTOR), StandardCharsets.UTF_8), "version")
+                    .orElse(""));
+        }
+        if (jar.has(FORGE_DESCRIPTOR)) {
+            texts.add(firstModsTableValue(
+                            new String(jar.requireEntry(FORGE_DESCRIPTOR), StandardCharsets.UTF_8), "version")
+                    .orElse(""));
+        }
+        Set<Format> found = new TreeSet<>();
+        String matched = "";
+        for (String text : texts) {
+            Format format = tagFormatOf(text.toLowerCase(java.util.Locale.ROOT));
+            if (format != null) {
+                found.add(format);
+                if (matched.isEmpty()) {
+                    matched = text;
+                }
+            }
+        }
+        if (found.size() != 1) {
+            return Optional.empty();
+        }
+        return Optional.of(new Tag(found.iterator().next(), matched));
+    }
+
+    /** 一段文本里的来源格式词，{@code neoforge} 先判（它含 {@code forge}）。 */
+    private static Format tagFormatOf(String text) {
+        if (text.contains("neoforge")) {
+            return Format.NEOFORGE;
+        }
+        if (text.contains("forge")) {
+            return Format.FORGE;
+        }
+        if (text.contains("fabric")) {
+            return Format.FABRIC;
+        }
+        return null;
     }
 
     /**
@@ -448,16 +526,33 @@ public final class LoaderClaims {
             SourceJar jar,
             ClassificationCache cache,
             Prompt.LoaderAsker asker,
-            List<String> notes) {
+            List<String> notes,
+            Optional<Tag> tag) {
         EvidenceLevel top = candidates.get(0).level();
         List<Claim> leaders = candidates.stream().filter(claim -> claim.level() == top).toList();
         if (leaders.size() == 1) {
             Claim claim = leaders.get(0);
             notes.add(CODE_CLASSIFY_CHOICE + " format=" + claim.format().label() + " by=" + By.EVIDENCE.label()
                     + " level=" + top + " evidence=" + claim.evidence());
+            if (tag.isPresent() && tag.get().format() != claim.format()) {
+                notes.add(CODE_CLASSIFY_TAG_CONTRADICTS + " format=" + claim.format().label() + " level=" + top
+                        + " tag=" + tag.get().format().label() + " tag-text=\"" + tag.get().text()
+                        + "\"：编号串说的是出版渠道，证据说的是制品的 API 面，这里按证据（更强的判据）走，"
+                        + "两条依据都留在这里");
+            }
             return new Decision(claim.format(), By.EVIDENCE, "level=" + top + " " + claim.evidence());
         }
         String why = "证据级完全相同（" + top + "），参与比较的是 " + formats(leaders) + "，没有任何数字能分开";
+        Optional<Claim> tagged = tag.flatMap(found -> leaders.stream()
+                .filter(claim -> claim.format() == found.format())
+                .findFirst());
+        if (tagged.isPresent()) {
+            Claim claim = tagged.get();
+            notes.add(CODE_CLASSIFY_TAG + " format=" + claim.format().label() + " by=" + By.VERSION_TAG.label()
+                    + " level=" + top + " tag-text=\"" + tag.get().text() + "\"：证据级平票时由编号串判开");
+            return new Decision(claim.format(), By.VERSION_TAG,
+                    "version-tag \"" + tag.get().text() + "\" level=" + top + " tie-with=" + formats(leaders));
+        }
         return asker.ask(prompt(jar, leaders, why))
                 .flatMap(answer -> leaders.stream()
                         .filter(claim -> claim.format() == answer)

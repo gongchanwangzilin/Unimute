@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.174",
+  "frozenVersion" : "1.2.175",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 0 项、变更 1 项、移除 0 项——build.gradle；依据 CLS-006（承载面完整）：补 joml 1.10.5 到编译期可见性，来源照 1.20.1 version json 的 libraries 段原文（org.joml:joml:1.10.5），落地为 libs/joml-1.10.5.jar 并在注释里记 sha256——离线构建拿不到它的 POM，与 minecraft-intermediary jar 同一种做法；只 compileOnly，运行期由 version json 提供",
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——build.gradle；依据 CLS-006（承载面完整）：补 guava 31.1-jre 到编译期可见性，版本照 1.20.1 version json 的 libraries 段原文（com.google.guava:guava:31.1-jre），落地 libs/guava-31.1-jre.jar 并记 sha256，只 compileOnly；上游 GuiOverlayManager#getOverlays() 的 ImmutableList 返回类型不在编译 classpath 上就声明不出来",
     "added" : [ ],
-    "changed" : [ "build.gradle（435e4b501776d39fcfdd83c32ff60594cc4b1cf461cc5d2a8cc6760c54671270 → 9d397c83309686e8467496b5fbee15b6fd73ad2f2619c50ec45043d7bc5f7f11）" ],
+    "changed" : [ "build.gradle（9d397c83309686e8467496b5fbee15b6fd73ad2f2619c50ec45043d7bc5f7f11 → 530164b0304293184d939e3f227895101278c30a786ad3ca15716b75cc1333a8）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -783,6 +783,11 @@
     "added" : [ ],
     "changed" : [ "build.gradle（435e4b501776d39fcfdd83c32ff60594cc4b1cf461cc5d2a8cc6760c54671270 → 9d397c83309686e8467496b5fbee15b6fd73ad2f2619c50ec45043d7bc5f7f11）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——build.gradle；依据 CLS-006（承载面完整）：补 guava 31.1-jre 到编译期可见性，版本照 1.20.1 version json 的 libraries 段原文（com.google.guava:guava:31.1-jre），落地 libs/guava-31.1-jre.jar 并记 sha256，只 compileOnly；上游 GuiOverlayManager#getOverlays() 的 ImmutableList 返回类型不在编译 classpath 上就声明不出来",
+    "added" : [ ],
+    "changed" : [ "build.gradle（9d397c83309686e8467496b5fbee15b6fd73ad2f2619c50ec45043d7bc5f7f11 → 530164b0304293184d939e3f227895101278c30a786ad3ca15716b75cc1333a8）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -1095,7 +1100,7 @@
   },
   "files" : [ {
     "path" : "build.gradle",
-    "sha256" : "9d397c83309686e8467496b5fbee15b6fd73ad2f2619c50ec45043d7bc5f7f11"
+    "sha256" : "530164b0304293184d939e3f227895101278c30a786ad3ca15716b75cc1333a8"
   }, {
     "path" : "contracts/clauses.json",
     "sha256" : "d2e4d5489db57290fae201ab3f705800a3a6161e59f7c1a1b2d7703625ec8dd0"

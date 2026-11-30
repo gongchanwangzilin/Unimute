@@ -41,6 +41,14 @@ final class SliceReader {
             String annotationName,
             AnnotationElements annotation,
             List<InjectionRejection> sink) {
+        if (annotation.nested("slice").isEmpty() && annotation.raw("slice").isPresent()) {
+            // @Inject.slice()/@ModifyConstant.slice() 在上游是 Slice[]（Inject.java:141）：写成数组时
+            // nested("slice") 读不到，往下走就会「没有 slice」——那是把注入范围悄悄放大到整个方法。
+            sink.add(refuse(context, InjectionRejectionCode.SLICE_ARRAY_UNSUPPORTED,
+                    "@" + annotationName + " 的 slice 写成了数组：上游允许声明多条、按 @At.slice 的 id 选一条，"
+                            + "我们只承载单条。按第一条算会把注入封到作者没指定的那段代码里，所以拒绝"));
+            return Optional.empty();
+        }
         return annotation.nested("slice").flatMap(elements -> parse(context, annotationName, elements, sink));
     }
 

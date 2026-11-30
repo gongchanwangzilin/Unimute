@@ -76,6 +76,17 @@ public final class HostCodes {
     public static final String UI_MODS_LIST_OVERFLOW = "UI_MODS_LIST_OVERFLOW";
 
     /**
+     * 模组屏上「打开文件夹」按钮按下了却没有可用的打开路径（无桌面环境，或系统打开器没装上）。
+     *
+     * <p>归环境还是归我们，看证据：无桌面环境是环境（玩家自己启动成无头），打开器没装上是我方债。
+     * 两句话都写进 detail，不合并——合并后那一行读起来是一句无法行动的道歉。
+     */
+    public static final String UI_MODS_OPEN_FOLDER_UNAVAILABLE = "UI_MODS_OPEN_FOLDER_UNAVAILABLE";
+
+    /** 模组声明了配置界面（{@code IConfigScreenFactory} 一类），我们这一版不建那扇屏。玩家看到的是：点了没反应。 */
+    public static final String UI_MODS_CONFIG_UNAVAILABLE = "UI_MODS_CONFIG_UNAVAILABLE";
+
+    /**
      * 数据生成（datagen）世代器本期没有实现：模组调用 {@code DataGenerator} / {@code *Provider} 这条链路时，
      * 我们在调用点抛出并带这个码，而不是交出一个空生成器假装写完了。
      *
@@ -155,6 +166,8 @@ public final class HostCodes {
         table.put(UI_MODS_LIST_OVERFLOW, new String[] {"模组列表显示不下，有行被挤出可视区", "显示限制（我方债）"});
         table.put(DATAGEN_PROVIDERS_UNSUPPORTED, new String[] {"模组要生成数据文件（datagen），这一版我们没有生成链路",
                 "能力缺口（我方债）"});
+        table.put(UI_MODS_OPEN_FOLDER_UNAVAILABLE, new String[] {"打不开模组所在的文件夹", "环境或我方债（按证据分）"});
+        table.put(UI_MODS_CONFIG_UNAVAILABLE, new String[] {"这个模组的配置界面我们还没建", "能力缺口（我方债）"});
         table.put(UI_LOAD_REPORT_UNAVAILABLE, new String[] {"本次加载的报告还没生成，只能显示未知", "能力缺口（我方债）"});
         table.put(UI_LOAD_REPORT_UNREADABLE, new String[] {"盘上那份加载报告读不出来，这一格只好写不可用",
                 "环境问题（磁盘、权限或文件被外部改动；写方原子化后不再来自并发写）"});

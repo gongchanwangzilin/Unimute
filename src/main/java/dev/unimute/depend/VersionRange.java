@@ -166,6 +166,18 @@ public sealed interface VersionRange {
                 return new VersionText.Known(
                         new Version(segments, prereleaseRank(keyword), ordinal(ordinalDigits)));
             }
+            // 关键字后面还跟着更多点分记号：`1.15-alpha.19.38.b`、`1.19-alpha.22.11.a`（fabric-api 的
+            // 真实写法）。这些记号是预发布构建的流水号分段，次序判据只依赖「任何预发布都早于同核心的
+            // 发行版」这一条，所以这里取首段数字当序号、其余分段丢弃——判成「读不懂」会让 fabric-api
+            // 的六个内嵌模块整块跳过（NESTED_JAR_UNSUPPORTED），那是误杀不是能力缺口。
+            int digits = 0;
+            while (digits < ordinalDigits.length() && Character.isDigit(ordinalDigits.charAt(digits))) {
+                digits++;
+            }
+            if (digits > 0) {
+                return new VersionText.Known(new Version(
+                        segments, prereleaseRank(keyword), ordinal(ordinalDigits.substring(0, digits))));
+            }
         }
         return new VersionText.Unknown(qualifier);
     }
@@ -192,8 +204,34 @@ public sealed interface VersionRange {
             case "forge", "neoforge", "fabric", "quilt", "dev", "release" -> true;
             default -> lower.startsWith("mc")
                     || lower.startsWith("minecraft")
+                    || isPlatformVersionTag(lower)
                     || (lower.startsWith("hotfix") && digitsOnly(lower.substring("hotfix".length())));
         };
+    }
+
+    /**
+     * 点分数字形态的限定符：{@code 1.0.6-1.20.1}、{@code 2.0.0-1.20.1} 里那一段。
+     *
+     * <p>为什么它是构建标记而不是「判不了的限定符」：Forge/NeoForge 出版的制品普遍把<b>所编的游戏版本</b>
+     * 直接缀在自身版本后面（{@code <模组版本>-<MC 版本>}），maven 坐标与描述符里到处都是。
+     * 拒绝理由原本写「限定符既不是构建标记也不在预发布清单里」，但这一段就是「给哪个游戏编的」，
+     * 与 {@code -mc1.20.1} 同义，只是省了前缀。**把它判成判不了，等于把最常见的写法判成不可判定**：
+     * 真实制品 {@code journeymap} 的必需依赖 {@code [1.0.5,)} 会因此整件被拒。
+     *
+     * <p>只认「至少两段、全数字」：{@code -2}、{@code -beta1} 这类单段写法维持原判（前者 Maven 语义上
+     * 高于发行版、后者是预发布），不在这里被吞掉。
+     */
+    private static boolean isPlatformVersionTag(String token) {
+        if (token.indexOf('.') < 0) {
+            return false;
+        }
+        for (int index = 0; index < token.length(); index++) {
+            char character = token.charAt(index);
+            if (character != '.' && (character < '0' || character > '9')) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

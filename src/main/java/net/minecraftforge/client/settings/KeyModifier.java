@@ -124,6 +124,14 @@ public enum KeyModifier {
     private static final int GLFW_KEY_RIGHT_SUPER = 347;
 
     private static final KeyModifier[] VALUES = {SHIFT, CONTROL, ALT};
+
+    /**
+     * 键名解析失败时的留痕码。
+     *
+     * <p>它不是拒绝码：上游在 {@code valueFromString} 里就是「读不懂折成 {@code NONE}」——配置文件里写坏
+     * 一个键名不许让整个加载失败。我们只把这件事**记成一行**，不改语义，所以它进的是观测通道而不是拒绝通道。
+     */
+    private static final String KEYMODIFIER_NAME_INVALID = "KEYMODIFIER_NAME_INVALID";
     private static final List<KeyModifier> VALUES_LIST = List.of(SHIFT, CONTROL, ALT);
     private static final List<KeyModifier> ALL = List.of(SHIFT, CONTROL, ALT, NONE);
 
@@ -167,13 +175,29 @@ public enum KeyModifier {
         return false;
     }
 
-    /** 上游：解析不了的字符串一律折成 {@code NONE}（配置文件里写坏了不许让加载失败）。 */
+    /**
+     * 上游：解析不了的字符串一律折成 {@code NONE}（配置文件里写坏了不许让加载失败）。
+     *
+     * <p>**这条 {@code catch} 的上游形态与 {@code return NONE} 都不许改。** 把「读不懂」改成抛异常是
+     * 改上游语义——比静默更糟：一份写错了一个键名的配置会让整个加载失败，而上游在这里明确选择不这么做。
+     * 我们与上游的唯一差别是**留痕**：读不懂时印一行 {@link #KEYMODIFIER_NAME_INVALID}，说明哪个值、
+     * 谁在读它、按什么口径折成了 {@code NONE}。别把这一行「优化」掉——它会是我们唯一能回答
+     * 「玩家说某个键位不生效」的东西。
+     */
     public static KeyModifier valueFromString(String stringValue) {
         try {
             return valueOf(stringValue);
-        } catch (NullPointerException | IllegalArgumentException ignored) {
+        } catch (NullPointerException | IllegalArgumentException unreadable) {
+            reportDefect(stringValue, unreadable);
             return NONE;
         }
+    }
+
+    /** 失败汇：本类里「记码 + 印一行」只许有这一个名字（{@code SC008} 的判据）。 */
+    private static void reportDefect(String stringValue, RuntimeException unreadable) {
+        System.out.println(KEYMODIFIER_NAME_INVALID + ": KeyModifier#valueFromString(\"" + stringValue
+                + "\") 读不懂（" + unreadable.getClass().getSimpleName()
+                + "）—— 读它的是键位配置解析与绑定注册，按上游口径折成 NONE 继续（不改语义，只留痕）");
     }
 
     public abstract boolean matches(class_3675.class_306 key);

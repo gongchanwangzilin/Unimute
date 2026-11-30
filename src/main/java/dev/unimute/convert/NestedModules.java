@@ -272,9 +272,16 @@ public final class NestedModules {
         if (entries.isEmpty()) {
             // 「零条目 + 零说明」是静默少算：调用方拿到空清单时无法区分「这件不是模组」和
             // 「我们把它丢了」。外层与内嵌都没有描述符时必须有这一行，且在条数上自证扫过哪几层。
-            notes.add("NOT_A_MOD artifact=" + jar.fileName()
+            //
+            // 注意这一行的**判决含义**：「什么都没找到」不等于「不是模组」。按 2026-11-30 收窄的口径，
+            // 「不是模组」只在有正面证据时成立（MANIFEST 的 FMLModType ∈ LIBRARY/GAMELIBRARY/LANGPROVIDER，
+            // 或外层无描述符但装着内嵌 jar），纯缺席仍是 `MOD_METADATA_MISSING` 拒绝——把「我们不认识它」
+            // 写成「它不存在」是更坏的错。所以这里只留观测，不改判决。
+            notes.add("NO_DESCRIPTOR_FOUND artifact=" + jar.fileName()
+                    + " nestedJars=" + jar.nestedJars().size()
                     + " reason=外层没有模组描述符，内嵌的 " + jar.nestedJars().size()
-                    + " 层里也没有带描述符的模组：判「不是模组（库 jar）」，不按制品缺陷计、不进缺口台账");
+                    + " 层里也没有带描述符的模组：这是「我们没找到」，不是「它不存在」，"
+                    + "判决仍按制品级元数据缺失拒绝");
         }
         return new Result.Collected(entries, notes);
     }

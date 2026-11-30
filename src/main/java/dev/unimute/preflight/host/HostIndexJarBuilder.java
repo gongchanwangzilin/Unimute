@@ -145,6 +145,7 @@ public final class HostIndexJarBuilder {
     /** 一个客户端类在建索引时要的事实；{@code superName} 为 null 表示没有父类（模块描述符）。 */
     private record SourceClass(
             String name,
+            int access,
             String superName,
             boolean declaredInterface,
             List<SourceMember> methods,
@@ -384,6 +385,7 @@ public final class HostIndexJarBuilder {
                                 reader.className(),
                                 new SourceClass(
                                         reader.className(),
+                                        reader.access(),
                                         reader.superName(),
                                         reader.isInterface(),
                                         reader.methods(),
@@ -421,9 +423,10 @@ public final class HostIndexJarBuilder {
 
     private static byte[] emit(HostNameMappings naming, SourceClass sourceClass, String mappedName) {
         ClassWriter writer = new ClassWriter(0);
-        int classAccess = sourceClass.declaredInterface()
-                ? Opcodes.ACC_PUBLIC | Opcodes.ACC_INTERFACE | Opcodes.ACC_ABSTRACT
-                : Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER;
+        // 类级访问位同样按源字节码原样带过去，不许一律 ACC_PUBLIC：`class_702$class_4091` 在原版里是
+        // 外层的 private 成员（InnerClasses 写 `private static`，类自身 flags 是 INTERFACE|ABSTRACT），
+        // 写成 public 会让「引用它当编译期类型」看起来可行，而真实公开面根本不是它。
+        int classAccess = sourceClass.access();
         String superName = sourceClass.superName() == null ? null : naming.classNameOrSame(sourceClass.superName());
         String[] mappedInterfaces = sourceClass.interfaces().stream()
                 .map(naming::classNameOrSame)
@@ -672,6 +675,7 @@ public final class HostIndexJarBuilder {
         private String className;
         private String superName;
         private boolean declaredInterface;
+        private int access;
         private String nestHost;
         private String enclosingOwner;
         private String enclosingMethod;
@@ -687,6 +691,7 @@ public final class HostIndexJarBuilder {
             this.className = name;
             this.superName = superName;
             this.declaredInterface = (access & Opcodes.ACC_INTERFACE) != 0;
+            this.access = access;
             if (interfaces != null) {
                 this.interfaces.addAll(List.of(interfaces));
             }
@@ -729,6 +734,10 @@ public final class HostIndexJarBuilder {
                     enclosingOwner,
                     enclosingMethod,
                     enclosingDescriptor);
+        }
+
+        int access() {
+            return access;
         }
 
         String className() {

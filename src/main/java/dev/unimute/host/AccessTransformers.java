@@ -2,6 +2,8 @@ package dev.unimute.host;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -344,6 +346,49 @@ final class AccessTransformers {
     }
 
     /** 一句话说明读过多少处、多少条、多少类（0 也要带自证：`files=` 就是「真的读了」）。 */
+    /**
+     * 随加载器发布的 AT 数据资产的内容指纹（index.txt + 它点名的每一份 cfg，按清单顺序拼接后 sha256）。
+     *
+     * <p>用途只有一个：编译视图的 provenance 要能回答「这份加宽按哪一版规则生成的」。
+     * 拿文件名当判据不行——同一份文件名在两次生成之间可能内容不同，而那正是「编译面与运行期读的不是同一批规则」
+     * 的成因。
+     */
+    static String bundledFingerprint() {
+        MessageDigest digest;
+        try {
+            digest = MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException absent) {
+            throw new IllegalStateException("这个 JVM 没有 SHA-256：AT 指纹无法生成", absent);
+        }
+        ClassLoader loader = AccessTransformers.class.getClassLoader();
+        byte[] index = resource(loader, BUNDLED_INDEX);
+        digest.update(index);
+        for (String line : new String(index, StandardCharsets.UTF_8).lines().toList()) {
+            String name = strip(line);
+            if (!name.isEmpty()) {
+                digest.update(resource(loader, BUNDLED_DIR + name));
+            }
+        }
+        StringBuilder text = new StringBuilder();
+        for (byte value : digest.digest()) {
+            text.append(Character.forDigit((value >> 4) & 0xF, 16)).append(Character.forDigit(value & 0xF, 16));
+        }
+        return text.toString();
+    }
+
+    /** 一份 classpath 资源的内容；缺失就是能力缺口，不返回空数组冒充「读到了 0 字节」。 */
+    private static byte[] resource(ClassLoader loader, String name) {
+        try (InputStream input = loader.getResourceAsStream(name)) {
+            if (input == null) {
+                throw new IllegalStateException("AT 数据资产不在 classpath 上：" + name
+                        + "（指纹与加宽编译视图都需要它；缺它就是入口 jar 漏打了 resources）");
+            }
+            return input.readAllBytes();
+        } catch (IOException unreadable) {
+            throw new IllegalStateException("AT 数据资产读不出来：" + name + " → " + unreadable, unreadable);
+        }
+    }
+
     String summary() {
         // bundled= 与 mod= 分开报：合成一个 rules= 时，下次少了那 457 条也只体现成「数字变小」，
         // 而今天这一发正是「机制全对、随加载器发布的那份没进来」——它在合并计数里最不容易被看见。
@@ -386,7 +431,7 @@ final class AccessTransformers {
      * @return 放宽了可见性的字节；没有规则命中时原样返回**同一个数组**
      */
     byte[] apply(String intermediaryClass, byte[] bytes) {
-        List<Rule> rules = byClass.get(intermediaryClass);
+        List<Rule> rules = byClass.getOrDefault(intermediaryClass, List.of());
         boolean[] changed = {false};
         ClassReader reader = new ClassReader(bytes);
         ClassWriter writer = new ClassWriter(0);
@@ -394,7 +439,22 @@ final class AccessTransformers {
             @Override
             public void visit(int version, int access, String name, String signature, String superName,
                     String[] interfaces) {
-                super.visit(version, widenClass(access, rules), name, signature, superName, interfaces);
+                int widened = widenClass(access, rules);
+                changed[0] |= widened != access;
+                super.visit(version, widened, name, signature, superName, interfaces);
+            }
+
+            /**
+             * 嵌套类的可见性有两处：类自己的 {@code access_flags}，以及外层与本类里的
+             * {@code InnerClasses} 条目。javac 判「能不能引用这个嵌套类」读的是后者——只改前者时
+             * {@code javap} 会显示 public，而源码里照样「不可见」，症状与「AT 没生效」一模一样。
+             * 表按类名索引，因此这里按条目自己的名字另查一次（查不到规则的内层条目原样传递）。
+             */
+            @Override
+            public void visitInnerClass(String name, String outerName, String innerName, int access) {
+                int widened = widenClass(access, byClass.getOrDefault(name, List.of()));
+                changed[0] |= widened != access;
+                super.visitInnerClass(name, outerName, innerName, widened);
             }
 
             @Override

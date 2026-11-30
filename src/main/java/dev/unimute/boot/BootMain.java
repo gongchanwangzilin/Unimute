@@ -47,10 +47,10 @@ public final class BootMain {
     /**
      * 第三方加载器的入口类：它们的 profile 只能当 libraries 清单的数据源，永远不许当启动入口。
      * 选中它们等于把加载这一步外包给 Forge / Fabric，日志里连我们的接管行都不会出现。
+     *
+     * <p>名单本体在 {@link LoaderBootstraps}：`UnimuteEntry` 拒的是同一个事实的另一半，
+     * 两处各写一份就会只加一半（1.21 的 `ForgeBootstrap` 漏过一次）。
      */
-    private static final List<String> LOADER_BOOTSTRAPS =
-            List.of("cpw.mods.bootstraplauncher.BootstrapLauncher",
-                    "net.fabricmc.loader.impl.launch.knot.KnotClient");
 
     private static final String USAGE = """
             用法: java -cp <classpath> dev.unimute.boot.BootMain <plan|swap|probe|entry-check|run|classpath> --meta <dir> --game-dir <dir> [选项]
@@ -231,10 +231,11 @@ public final class BootMain {
      * 客户端起得来，但日志里只有 Forge 的 early display 与 FML，`UnimuteEntry` 从头到尾没被调用。
      */
     private static void requireVanillaProfile(VersionManifest manifest, String versionId) {
-        if (LOADER_BOOTSTRAPS.contains(manifest.mainClass())) {
+        if (LoaderBootstraps.isLoaderBootstrap(manifest.mainClass())) {
             throw BootRefusal.refuse(BootCode.BOOT_LOADER_PROFILE_REFUSED,
                     "版本 " + versionId + " 的 mainClass 是第三方加载器的 bootstrap: " + manifest.mainClass()
-                            + "；它的 profile 只能当 libraries 清单的数据源，启动入口必须是原版 profile（如 1.20.1）");
+                            + "；它的 profile 只能当 libraries 清单的数据源，启动入口必须是原版 profile（如 1.20.1）。"
+                            + "已认定的加载器入口: " + LoaderBootstraps.all());
         }
     }
 

@@ -108,7 +108,9 @@ class ReaderAnnotationFamilyTest {
         List<String> declarations = declared.unmappable().stream()
                 .map(MixinClassReader.Unmapped::declaration)
                 .toList();
-        assertEquals(List.of("Pseudo", "WrapOperation"), declarations, "声明名必须是简短稳定名");
+        // @Pseudo 已被承载（`fb227396cc`/`2c85db0c2e`：它只是把目标类标成可缺席，UMIR 有对应插槽），
+        // 所以它不再出现在这份「v1 未实现」清单里；留在清单里的只有真正没实现语义的 WrapOperation。
+        assertEquals(List.of("WrapOperation"), declarations, "声明名必须是简短稳定名");
         for (MixinClassReader.Unmapped item : declared.unmappable()) {
             assertTrue(
                     item.reason().contains("Mixin 家族注解，v1 未实现"),
@@ -159,22 +161,27 @@ class ReaderAnnotationFamilyTest {
     }
 
     @Test
-    void artifactWithUnimplementedMixinFamilyAnnotationIsStillRefused(@TempDir Path directory) throws IOException {
+    void artifactWithUnimplementedMixinFamilyAnnotationIsACodedGap(@TempDir Path directory) throws IOException {
         Path jar = modJar(directory, mixinBytes(List.of(PSEUDO), List.of(), List.of(), List.of(WRAP_OPERATION)));
 
-        FabricConverter.Outcome.Refused refused = assertInstanceOf(
-                FabricConverter.Outcome.Refused.class,
+        // Mixin 家族的未实现注解是「我们没做到」而不是「模组写错」：按既定口径记缺口、继续加载、
+        // 在启动摘要里点名，`--strict` 才中止。整件拒绝会把我们的欠账印到制品头上。
+        FabricConverter.Outcome.Converted converted = assertInstanceOf(
+                FabricConverter.Outcome.Converted.class,
                 new FabricConverter().convert(jar),
-                "Mixin 家族的未实现注解必须仍然整件拒绝");
+                "未实现的 Mixin 家族注解是能力缺口，不是制品缺陷");
 
-        assertEquals("UNMAPPED_DECLARATIONS", refused.refusal().code());
         assertTrue(
-                refused.refusal().detail().contains("Pseudo"),
-                () -> "拒绝理由必须点名具体注解: " + refused.refusal().detail());
-        List<String> declarations = refused.auditIr().orElseThrow().unmappedDeclarations().stream()
-                .map(UmIr.UnmappedDeclaration::declaration)
-                .toList();
-        assertEquals(List.of("Pseudo", "WrapOperation"), declarations, "类级与方法级的未实现注解都要拒绝");
+                converted.gaps().stream()
+                        .anyMatch(gap -> gap.declaration().equals("WrapOperation")
+                                && gap.code().equals("MIXIN_INJECTOR_UNSUPPORTED")),
+                "缺口必须点名具体注解并带已登记的注入器码：" + converted.gaps());
+        assertTrue(
+                converted.gaps().stream().noneMatch(gap -> gap.declaration().equals("Pseudo")),
+                "@Pseudo 已被承载，不该留缺口：" + converted.gaps());
+        assertTrue(
+                converted.ir().unmappedDeclarations().isEmpty(),
+                "缺口不进 unmappedDeclarations：进了那栏就等于按 CLS-006 拒绝整件制品");
     }
 
     private static Path modJar(Path directory, byte[] mixinBytes) throws IOException {

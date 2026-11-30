@@ -232,7 +232,7 @@ class RealArtifactTest {
                         [[dependencies.neomod]]
                         modId="neoforge"
                         type="required" #mandatory
-                        versionRange="[21.1,22)" #mandatory
+                        versionRange="[47.1,48)" #mandatory
                         ordering="NONE"
                         side="BOTH"
                         """)

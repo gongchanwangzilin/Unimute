@@ -69,15 +69,54 @@ public final class MixinPreflight {
     }
 
     /**
+     * CLS-001 的冲突码：同一个插槽被多个模组以排他策略占用。
+     *
+     * <p>此前它在产出点是一枚裸串——报表按码聚合时那一条会被算成「未登记码」，一条真实冲突就这么消失了。
+     * 登记点同样在 L1 的码表里，落地后本常量换成那张表的引用。
+     */
+    public static final String MIXIN_SLOT_EXCLUSIVE_CONFLICT = "MIXIN_SLOT_EXCLUSIVE_CONFLICT";
+
+    /**
+     * 跳过发生在哪一段：预检期整条配置不生效（配置级），还是注入期单条计划没落地（计划级）。
+     *
+     * <p>两个阶段共用一个码，差别必须写进理由——否则读台账的人分不清「这份配置整体没加载」与
+     * 「这份配置里有一条没落地」，而前者意味着这个模组的一大块功能整个不存在。
+     */
+    public static final String OPTIONAL_SKIP_STAGE_CONFIG = "阶段=配置级";
+
+    /**
      * required=false 的配置在目标无法从宿主解析时不拒绝加载，而是记入静态计划，指明哪一份注入被跳过。
+     *
+     * <p>{@link #reason()} 是给人看的那一行：为什么跳过（目标类不在／成员不在）、我们查到哪一层、
+     * 以及它属于「本次放弃了什么」而不是「模组写错了」。只记「跳过了一条」等于把结论和证据分开，
+     * 读的人无从复核。
      *
      * @param mixinClass 声明注入的 Mixin 类全限定名
      * @param target     无法解析的目标（{@code 类#成员}）
      * @param declaredBy 声明该 Mixin 的模组标识
      * @param origin     声明位置
+     * @param reason     跳过理由：具体解析码、覆盖度证据、上游语义与人话解释
      */
     public record OptionalMixinInapplicable(
-            String mixinClass, String target, String declaredBy, UmIr.Origin origin) {}
+            String mixinClass, String target, String declaredBy, UmIr.Origin origin, String reason) {
+
+        public OptionalMixinInapplicable {
+            if (reason == null || reason.isBlank()) {
+                throw new IllegalArgumentException(
+                        "optionalMixinInapplicable.reason 不得为空：跳过必须写清为什么，否则就是静默少做");
+            }
+        }
+
+        /**
+         * 台账码：这一条属于「本次放弃了什么」，不进任何拒绝桶。
+         *
+         * <p>与注入阶段那条「可选目标缺席」共用同一枚码（{@code SKIPPED_OPTIONAL_TARGET}）：同一件事分成两个码，
+         * 报表按码聚合时会被读成两种缺陷。两个阶段靠 {@link #STAGE} 那一栏区分，不靠码名。
+         */
+        public String code() {
+            return dev.unimute.failure.LedgerCodes.SKIPPED_OPTIONAL_TARGET;
+        }
+    }
 
     /**
      * 声明的侧别与宿主侧别不兼容、因此不进入静态计划的注入。
@@ -367,7 +406,14 @@ public final class MixinPreflight {
                                 mixinClass.className(),
                                 target.targetClass() + "#" + target.member(),
                                 mod.mod().id(),
-                                target.origin()));
+                                target.origin(),
+                                OPTIONAL_SKIP_STAGE_CONFIG + "；可选配置里的注入目标不在宿主："
+                                        + unresolved.refusal().detail()
+                                        + "（具体解析码 " + unresolved.refusal().code() + "）；"
+                                        + registry.coverageEvidence(target.targetClass()).describe()
+                                        + "；配置写了 required=false，按上游语义这条配置整体跳过，"
+                                        + "模组其余部分照常加载——所以这不是拒绝，也不是我们的缺口债，"
+                                        + "但功能确实少了这一条，必须让玩家看见"));
                     }
                 }
             }
@@ -398,7 +444,7 @@ public final class MixinPreflight {
                 singletonVerdicts.put(modId, true);
             }
             refusals.add(Refusals.refuse(new FailureClassifier.Draft(
-                    "MIXIN_SLOT_EXCLUSIVE_CONFLICT",
+                    MIXIN_SLOT_EXCLUSIVE_CONFLICT,
                     String.join(",", minimalSet),
                     "CLS-001",
                     "插槽 " + slot.getKey() + " 被多个模组以排他策略 OVERWRITE 占用: " + minimalSet

@@ -124,7 +124,7 @@ abstract class SelectorParser implements InjectionAnnotationParser {
                 if (SelectorShapes.classOf(selector) == SelectorShapes.Shape.BARE_NAME) {
                     if (at.isPresent()) {
                         collectBareName(context, selector, at.get(), slice, cancellable(annotation), locals,
-                                require, expect, allow, constants, plans, rejections, gaps);
+                                require, expect, allow, constants, plans, rejections);
                     }
                     continue;
                 }
@@ -221,9 +221,9 @@ abstract class SelectorParser implements InjectionAnnotationParser {
      * <b>全部重载</b>（{@code Configure.SELECT_MEMBER}）。所以这里按宿主方法清单把每一个同名重载各展开成
      * 一条计划——挑一个重载就是替模组少注入，而 AGENTS.md 写死「注入点默认 = 全部匹配、全部注入」。
      *
-     * <p>清单里连一条同名方法都没有时<b>不硬拒</b>：我们分不清「这个名字来自另一套命名空间、我们没做成员级
-     * 投影」（我方债）与「目标类真的没有这个方法」（模组声明错），而两种归因的修复动作完全相反。硬拒会把前者
-     * 记成模组缺陷——那正是「假缺口比真缺口更贵」要防的方向，所以记缺口、继续加载。
+     * <p>展开规则本身在 {@link BareNameExpansion}（与实参族共用一份）；这里只负责把三种结局落进台账：
+     * 类不在清单记 {@code TARGET_CLASS_ABSENT}（归 L3）、类在但没有这个名字记 {@code TARGET_METHOD_ABSENT}
+     * （归模组，理由里写出我们查过多少条方法）、展开成 N 条就产出 N 条计划。
      */
     private void collectBareName(
             ParseContext context,
@@ -237,16 +237,9 @@ abstract class SelectorParser implements InjectionAnnotationParser {
             OptionalInt allow,
             List<ConstantMatch> constants,
             List<InjectionPlan> plans,
-            List<InjectionRejection> rejections,
-            List<SelectorGap> gaps) {
+            List<InjectionRejection> rejections) {
         String bare = selector.trim();
         for (String targetClass : context.targetClasses()) {
-            Optional<Set<String>> declared = context.inventory().declaredMethods(targetClass);
-            if (declared.isEmpty()) {
-                rejections.add(refuse(context, InjectionRejectionCode.TARGET_CLASS_ABSENT,
-                        "宿主清单里没有目标类 " + targetClass + "，无法核对裸名选择器 " + bare));
-                continue;
-            }
             // 翻译器若能为这个裸名给出完整选择器（refmap 里有这一条），那就是最准的落点，直接用。
             Optional<Member> translated = Member.parse(context.memberSelector(targetClass, bare));
             if (translated.isPresent()) {
@@ -254,26 +247,31 @@ abstract class SelectorParser implements InjectionAnnotationParser {
                         constants, plans, rejections);
                 continue;
             }
-            List<String> matched = declared.get().stream()
-                    .filter(member -> member.startsWith(bare + "("))
-                    .sorted()
-                    .toList();
-            if (matched.isEmpty()) {
-                gaps.add(new SelectorGap(LedgerCodes.SELECTOR_BARE_NAME_UNRESOLVED, context.mixinClass(),
-                        context.handlerMember(), targetClass, selector,
-                        "@" + annotationName() + " 的裸名选择器 " + bare + " 在 " + targetClass + " 的方法表（"
-                                + declared.get().size() + " 条）里没有任何同名方法。上游按名字匹配全部重载；"
-                                + "我们分不清这是名字来自另一套命名空间（成员级投影是我们的债）还是该类真没有这个方法，"
-                                + "因此记缺口而不是记模组缺陷"));
-                continue;
-            }
-            for (String resolved : matched) {
-                Optional<Member> parsed = Member.parse(resolved);
-                if (parsed.isPresent()) {
-                    // 计划里的 selector 保留制品原文（裸名），落点写解析出来的重载：台账上一眼能看出
-                    // 「这条是按名字展开的」，而不是以为模组写了一个带描述符的选择器。
-                    collect(context, selector, parsed.get(), at, slice, cancellable, locals, require, expect, allow,
-                            constants, plans, rejections);
+            switch (BareNameExpansion.expand(context.inventory(), targetClass, bare)) {
+                case BareNameExpansion.Result.Unresolvable unresolvable -> rejections.add(refuse(context,
+                        InjectionRejectionCode.TARGET_CLASS_ABSENT,
+                        "宿主清单里没有目标类 " + unresolvable.targetClass() + "，无法核对裸名选择器 " + bare
+                                + "；" + unresolvable.reason()));
+                case BareNameExpansion.Result.Absent absent -> rejections.add(refuse(context,
+                        InjectionRejectionCode.TARGET_METHOD_ABSENT,
+                        "@" + annotationName() + " 的裸名选择器 " + absent.name() + " 在 " + absent.targetClass()
+                                + " 的成员表（含父类与接口，" + absent.declaredMethods() + " 条方法）里没有任何同名方法。"
+                                + "上游按名字匹配全部重载；该类的成员表在我们手里，查过全表都没有这个名字，"
+                                + "所以这是成员真的不存在，不是我们没看见"));
+                case BareNameExpansion.Result.Expanded expanded -> {
+                    for (String resolved : expanded.methods()) {
+                        // 计划里的 selector 保留制品原文（裸名），落点写解析出来的重载：台账上一眼能看出
+                        // 「这条是按名字展开的」，而不是以为模组写了一个带描述符的选择器。
+                        Optional<Member> parsed = Member.parse(resolved);
+                        if (parsed.isEmpty()) {
+                            rejections.add(refuse(context, InjectionRejectionCode.SELECTOR_MALFORMED,
+                                    "成员表里的 " + resolved + " 解析不出 name+descriptor：清单本身有病，"
+                                            + "不能静默丢掉这个重载"));
+                            continue;
+                        }
+                        collect(context, selector, parsed.get(), at, slice, cancellable, locals, require, expect,
+                                allow, constants, plans, rejections);
+                    }
                 }
             }
         }

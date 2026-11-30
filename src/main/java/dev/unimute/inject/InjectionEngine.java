@@ -1056,7 +1056,8 @@ public final class InjectionEngine {
                         Status.SKIPPED, "", "",
                         "零匹配，按上游宽容放行：这条注入没有声明 require（上游缺省 0 = 没有计数要求），"
                                 + "注入点在 " + plan.targetSelector() + " 里一处都没匹配；"
-                                + "功能缺席这件事记在这一行上，不静默"));
+                                + "功能缺席这件事记在这一行上，不静默。定位期算出来的理由："
+                                + zeroMatchReasons(result)));
                 continue;
             }
             List<LedgerEntry> written = ledgerFor(List.of(plan), result, transformName(plan), mergeRenames);
@@ -1281,6 +1282,21 @@ public final class InjectionEngine {
                 + "|shift=" + at.shift().map(Enum::name).orElse("NONE")
                 + "|by=" + (at.shiftAmount().isPresent() ? String.valueOf(at.shiftAmount().getAsInt()) : "0")
                 + "|opcode=" + (at.opcode().isPresent() ? String.valueOf(at.opcode().getAsInt()) : "any");
+    }
+
+    /**
+     * 零匹配那条跳过记录要把定位期算出来的数字带上：命中几处、声明的 ordinal 是几。
+     *
+     * <p>只写「一处都没匹配」的话，读台账的人无法区分「这个方法里本来就没有这个常量」与「有 2 处、
+     * 但 ordinal=5 越过它们」——后者是模组写错，前者可能是我们的判据偏了，修复动作完全相反。
+     */
+    private static String zeroMatchReasons(TransformResult result) {
+        if (!(result instanceof TransformResult.Rejected rejected)) {
+            throw new IllegalStateException("只有「定位期拒绝」才谈得上零匹配，收到 " + result);
+        }
+        return rejected.rejections().stream()
+                .map(rejection -> rejection.reason())
+                .collect(java.util.stream.Collectors.joining("；"));
     }
 
     private static boolean zeroMatchTolerated(InjectionPlan plan, int defaultRequire, TransformResult result) {

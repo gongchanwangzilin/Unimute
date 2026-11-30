@@ -87,6 +87,11 @@ public final class ForgePatchSurfaceMain {
         boolean partial = options.getOrDefault("mode", "partial").equals("partial");
         Path out = Path.of(single(options, "out"));
 
+        // 两侧源的 sha 早算一次：note 栏里每一条「新增/改可见性」都要指得出是哪两份字节，
+        // 复核的人拿同一个 jar 就能重算出同一行。properties 里复用同一份，不重复读盘。
+        String vanillaSha = sha256(Files.readAllBytes(vanillaJar));
+        String patchedSha = sha256(Files.readAllBytes(patchedJar));
+
         HostNameMappings toIntermediary = HostNameMappings.fromTinyV2("intermediary", mappings);
         // 补丁 jar 的类名是 mojmap、成员名是 SRG（实测 `Minecraft` 里是 `f_90981_` 这类），
         // 所以类与描述符走 mojmap→intermediary，成员名还要再走一跳 SRG→intermediary。
@@ -138,7 +143,10 @@ public final class ForgePatchSurfaceMain {
                     continue;
                 }
                 rows.computeIfAbsent(patchedFacts.name(), ignored -> new ArrayList<>())
-                        .add(row(Kind.CLASS_ADDED, patchedFacts.name(), "", "", "", patchedFacts.access(), ""));
+                        .add(row(Kind.CLASS_ADDED, patchedFacts.name(), "", "",
+                                "added-by-patch: vanilla=" + sha8(vanillaSha) + " 里没有这个类，patched="
+                                        + sha8(patchedSha) + " 里有；patched access=" + accessText(patchedFacts.access()),
+                                0, Integer.toString(patchedFacts.access())));
                 classAdded++;
                 continue;
             }
@@ -149,7 +157,7 @@ public final class ForgePatchSurfaceMain {
                         patchedFacts.name(),
                         "",
                         "",
-                        "",
+                        "access: " + accessText(original.access()) + " -> " + accessText(patchedFacts.access()),
                         original.access(),
                         Integer.toString(patchedFacts.access())));
                 classAccess++;
@@ -157,6 +165,12 @@ public final class ForgePatchSurfaceMain {
             for (Member member : patchedFacts.members().values()) {
                 if (member.unresolvedReason() != null) {
                     // 名字没投影成功就不能当成「补丁新增」——那是我们自己没对上，不许算进差集。
+                    if (member.unresolvedReason().isBlank()) {
+                        // 空原因会让消费方只能记「面看见但证明不了」，而读的人拿不到任何可复核的线索；
+                        // 这种行比不写更糟：它看起来像已经解释过了。
+                        throw new IllegalStateException("MEMBER_UNRESOLVED 必须带原因，却拿到空串："
+                                + patchedFacts.name() + "#" + member.name() + member.descriptor());
+                    }
                     classRows.add(row(
                             Kind.MEMBER_UNRESOLVED,
                             patchedFacts.name(),
@@ -175,7 +189,10 @@ public final class ForgePatchSurfaceMain {
                             patchedFacts.name(),
                             member.name(),
                             member.descriptor(),
-                            "",
+                            "added-by-patch: vanilla=" + sha8(vanillaSha) + " 的 " + patchedFacts.name() + " 声明了 "
+                                    + original.members().size() + " 个成员，其中没有 " + member.name()
+                                    + member.descriptor() + "（按名字+描述符逐个比过，不是按名字猜）；patched="
+                                    + sha8(patchedSha) + " 里有，access=" + accessText(member.access()),
                             0,
                             Integer.toString(member.access())));
                     memberAdded++;
@@ -188,7 +205,7 @@ public final class ForgePatchSurfaceMain {
                             patchedFacts.name(),
                             member.name(),
                             member.descriptor(),
-                            "",
+                            "access: " + accessText(before.access()) + " -> " + accessText(member.access()),
                             before.access(),
                             Integer.toString(member.access())));
                     memberAccess++;
@@ -253,10 +270,10 @@ public final class ForgePatchSurfaceMain {
                 "access.encoding=asm-opcodes-decimal",
                 "namespace=intermediary",
                 "source.vanilla.path=" + vanillaJar.toAbsolutePath(),
-                "source.vanilla.sha256=" + sha256(Files.readAllBytes(vanillaJar)),
+                "source.vanilla.sha256=" + vanillaSha,
                 "source.vanilla.classes=" + vanilla.size(),
                 "source.patched.path=" + patchedJar.toAbsolutePath(),
-                "source.patched.sha256=" + sha256(Files.readAllBytes(patchedJar)),
+                "source.patched.sha256=" + patchedSha,
                 "source.patched.classes=" + patched.size(),
                 "source.patched.namespace=official->intermediary",
                 "source.mappings.path=" + mappings.toAbsolutePath(),
@@ -527,6 +544,48 @@ public final class ForgePatchSurfaceMain {
             throw new IllegalArgumentException("--" + key + " 必须给");
         }
         return value;
+    }
+
+    /** 短 sha，写进 note 栏：复核的人拿同一个 jar 重算一次就能对上。 */
+    private static String sha8(String sha256) {
+        return sha256.length() < 8 ? sha256 : sha256.substring(0, 8);
+    }
+
+    /**
+     * access 位的可读形态：十进制数字对复核不友好，note 里写出位名，读的人不用去查 ASM 常量表。
+     *
+     * <p>只列会出现在补丁面上的那几位：缺省（package-private）写成 {@code package}。
+     */
+    private static String accessText(int access) {
+        StringBuilder text = new StringBuilder();
+        if ((access & Opcodes.ACC_PUBLIC) != 0) {
+            text.append("public ");
+        }
+        if ((access & Opcodes.ACC_PROTECTED) != 0) {
+            text.append("protected ");
+        }
+        if ((access & Opcodes.ACC_PRIVATE) != 0) {
+            text.append("private ");
+        }
+        if (text.isEmpty()) {
+            text.append("package ");
+        }
+        if ((access & Opcodes.ACC_STATIC) != 0) {
+            text.append("static ");
+        }
+        if ((access & Opcodes.ACC_FINAL) != 0) {
+            text.append("final ");
+        }
+        if ((access & Opcodes.ACC_ABSTRACT) != 0) {
+            text.append("abstract ");
+        }
+        if ((access & Opcodes.ACC_INTERFACE) != 0) {
+            text.append("interface ");
+        }
+        if ((access & Opcodes.ACC_SYNTHETIC) != 0) {
+            text.append("synthetic ");
+        }
+        return text.toString().trim();
     }
 
     private static String sha256(byte[] bytes) {

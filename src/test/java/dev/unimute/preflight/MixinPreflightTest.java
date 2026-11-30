@@ -6,8 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.unimute.failure.Attribution;
+import dev.unimute.failure.CapabilityGapCodes;
 import dev.unimute.failure.FailureKind;
 import dev.unimute.failure.LoadRefusal;
+import dev.unimute.failure.Refusals;
 import dev.unimute.ir.UmIr;
 import dev.unimute.testsupport.IrFixtures;
 import java.util.List;
@@ -20,27 +22,69 @@ import org.junit.jupiter.api.Test;
  */
 class MixinPreflightTest {
 
-    /** 契约登记表把 CLS-005 挂在这个名字上；行为已按 B2 分流为 required=true → MOD_DEFECT。 */
+    /**
+     * 目标类查不到时，归因由**索引完整度**决定：完整才归模组，不完整就是我们没看清。
+     *
+     * <p>两条用例的唯一变量是 {@code classCoverage}——只做一条，那条判据等于常量：
+     * 要么永远把责任推给模组（漏掉「我们的索引没覆盖」这一大片），要么永远归我方（正常模组被记成我们的债，
+     * 玩家去找模组作者，作者说不是他的问题，两边都输）。
+     */
     @Test
-    void missingInjectionTargetRefusesLoadAsLoaderDefect() {
-        UmIr.Mod mod = IrFixtures.mod("examplemod", List.of(IrFixtures.overwriteTick()));
+    void missingTargetClassWithIncompleteIndexIsOurDebt() {
+        MixinPreflight.Result result = new MixinPreflight()
+                .check(List.of(requiredMod()), registryResolvingToClassAbsent(InjectionTargetRegistry.ClassCoverage.INCOMPLETE));
 
-        MixinPreflight.Result result = new MixinPreflight().check(List.of(mod), IrFixtures.registryContaining(Set.of()));
+        LoadRefusal refusal = assertInstanceOf(MixinPreflight.Result.Refused.class, result).refusals().get(0);
+        assertEquals(FailureKind.LOADER_DEFECT, refusal.kind(),
+                "索引没覆盖到那个命名空间，判不了「本版本没有这个类」，举证责任在我们这边");
+        assertEquals("MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT", refusal.code());
+        assertTrue(refusal.detail().contains("MIXIN_TARGET_CLASS_UNRESOLVED"), refusal.detail());
+        assertTrue(refusal.detail().contains("coverage=INCOMPLETE"), "理由要带覆盖度证据：" + refusal.detail());
+        assertInstanceOf(Attribution.LoaderInternal.class, refusal.attribution());
+    }
 
-        MixinPreflight.Result.Refused refused = assertInstanceOf(MixinPreflight.Result.Refused.class, result);
-        assertEquals(1, refused.refusals().size());
-        LoadRefusal refusal = refused.refusals().get(0);
-        // a03c90423 之后：注册表里没有投影表、目标是官方名，这一档记「名字没投过去」（我方债），
-        // 不是「模组声明的目标落空」（模组缺陷）——旧断言写的是后者，比代码旧。
-        assertEquals(FailureKind.LOADER_DEFECT, refusal.kind(), "名字没投过去是我们的事");
-        assertEquals("MIXIN_TARGET_NAME_NOT_PROJECTED", refusal.code());
+    @Test
+    void missingTargetClassWithCompleteIndexIsTheModsDeclarationsFault() {
+        MixinPreflight.Result result = new MixinPreflight()
+                .check(List.of(requiredMod()), registryResolvingToClassAbsent(InjectionTargetRegistry.ClassCoverage.COMPLETE));
+
+        LoadRefusal refusal = assertInstanceOf(MixinPreflight.Result.Refused.class, result).refusals().get(0);
+        assertEquals(FailureKind.MOD_DEFECT, refusal.kind(),
+                "索引在该命名空间上完整，类不在这里就是本版本没有——模组声明落空");
+        assertEquals("MIXIN_REQUIRED_TARGET_UNRESOLVED", refusal.code());
         assertEquals("examplemod", refusal.subject(), "subject 保持为 mod id");
         assertEquals("CLS-005", refusal.clause());
-        assertTrue(refusal.detail().contains("net.minecraft.client.MinecraftClient#tick()V"));
-        assertTrue(refusal.detail().contains("class#member"), "detail 保留目标声明的 path");
-        assertTrue(refusal.detail().contains("策略 OVERWRITE"), "detail 保留目标声明的策略");
-        assertTrue(refusal.detail().contains("MIXIN_TARGET_MEMBER_UNRESOLVED"), "detail 保留注册表给出的具体解析码");
+        assertTrue(refusal.detail().contains("net.minecraft.client.MinecraftClient#tick()V"), refusal.detail());
+        assertTrue(refusal.detail().contains("策略 OVERWRITE"), "detail 保留目标声明的策略：" + refusal.detail());
+        assertTrue(refusal.detail().contains("coverage=COMPLETE"), "理由要带覆盖度证据：" + refusal.detail());
         assertInstanceOf(Attribution.SingleModArtifact.class, refusal.attribution());
+    }
+
+    private static UmIr.Mod requiredMod() {
+        return IrFixtures.mod("examplemod", List.of(IrFixtures.overwriteTick()));
+    }
+
+    /** 解析一律以「目标类不存在」拒绝的注册表，覆盖度由调用方规定：只改这一个变量。 */
+    private static InjectionTargetRegistry registryResolvingToClassAbsent(
+            InjectionTargetRegistry.ClassCoverage coverage) {
+        return new InjectionTargetRegistry() {
+            @Override
+            public InjectionTargetRegistry.Resolution resolve(String targetClass, String member) {
+                String slot = targetClass + "#" + member;
+                return new InjectionTargetRegistry.Resolution.Unresolved(Refusals.capabilityGap(
+                        "mixin-preflight",
+                        "夹具注册表：按调用方指定的覆盖度判「类是否存在」",
+                        "CLS-005",
+                        CapabilityGapCodes.Code.MIXIN_TARGET_CLASS_UNRESOLVED.code(),
+                        slot,
+                        "夹具注册表把 " + slot + " 判成目标类不在宿主"));
+            }
+
+            @Override
+            public ClassCoverage classCoverage(String targetClass) {
+                return coverage;
+            }
+        };
     }
 
     @Test

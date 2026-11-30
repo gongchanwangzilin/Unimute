@@ -19,7 +19,8 @@ import org.objectweb.asm.Opcodes;
  */
 class SliceEndpointRefusalTest {
 
-    private static final String HOST_CLASS = "bench.SliceHost";
+    /** 与 {@link TransformFixtures#host} 合成的类名保持一致：字节里声明的名字才是类的事实。 */
+    private static final String HOST_CLASS = "bench.Host";
     private static final String MIXIN_CLASS = "com.example.mixin.SliceMixin";
 
     private static InjectionEngine.Outcome run(String fromKind, String fromTarget, String toKind) {

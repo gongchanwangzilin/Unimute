@@ -732,6 +732,10 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
                 }
                 bytes = widened;
             }
+            // 上游给原版类补的静态成员（{@code class_4696#getRenderLayers} 这一类）必须在这里长上去：
+            // 模组是直接 {@code invokestatic} 打到原版类上的，类一旦定义字节就定死，这里是最后一次机会。
+            // 放在写回校验之前：校验器看到的就是最终会进 JVM 的那份字节。
+            bytes = StaticMemberPatch.apply(internal, bytes);
             // 写回校验：变换字节与重映射字节都是我们自己写出来的，坏了必须在这里带码拒绝，
             // 而不是等 JVM 在链接期抛一个指不回「谁写坏了」的 VerifyError。
             if (transformed.containsKey(internal) || (game != null && game.covers(internal))) {

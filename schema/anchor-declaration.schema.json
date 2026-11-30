@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://unimute.dev/schema/anchor-declaration.schema.json",
+  "title": "AnchorDeclaration —— 我们的某个行为锚在原版某个方法的某个相位上",
+  "description": "一条声明 = 一条「我们在原版哪里动作」。字段规格来自 reports/UNIM-71-d7-anchor-spec.md §2/§2.2；判据在 §3（selector 可解析，不是下标相同）。只读方：L5 落数据、L3 做跨版本投影、L1 出码。缺任何一段都视为契约不完整，不做默认值补齐。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "kind", "anchor", "phase", "required", "source"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^(event|tick|registry):[a-z0-9_.]+$",
+      "description": "稳定标识，例如 event:player_join / tick:client_head / registry:window_close。判据、日志、台账三处要能对上同一个东西。"
+    },
+    "kind": {
+      "enum": ["EVENT", "TICK", "REGISTRY_WINDOW"],
+      "description": "门类：D7-1/2/4 的分栏。"
+    },
+    "anchor": { "$ref": "#/$defs/anchorRef" },
+    "phase": {
+      "enum": ["AT_HEAD", "BEFORE_CALL", "AFTER_CALL", "AT_RETURN"],
+      "description": "我们在这个方法的什么位置动作。相位词汇表只此四个：AT_HEAD/AT_RETURN 是方法边界，BEFORE_CALL/AFTER_CALL 是相对某一次调用。"
+    },
+    "selector": {
+      "$ref": "#/$defs/selectorRef",
+      "description": "相位相对的那一次调用。BEFORE_CALL/AFTER_CALL 必填；AT_HEAD/AT_RETURN 不许填——边界语义不该被写成某次调用的语义。"
+    },
+    "required": {
+      "enum": ["REQUIRED", "OPTIONAL"],
+      "description": "锚点解析不到时：拒（REQUIRED）/ 只报警（OPTIONAL）。对应上游 require 与 required 的区分，不许折成一个。"
+    },
+    "source": {
+      "enum": ["DECLARED_BY_US", "DECLARED_BY_UPSTREAM"],
+      "description": "相位语义是谁定的。DECLARED_BY_UPSTREAM 只许报警不许拒。"
+    },
+    "evidence": {
+      "type": "string",
+      "minLength": 16,
+      "description": "source=DECLARED_BY_UPSTREAM 时必填：上游哪份源码/文档定的这个相位。没有证据的相位不许当成判据。"
+    },
+    "dispatchOrder": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "同一锚点上多条声明时的稳定次序。今天只有一条，先留 0；排序键必须确定，与线程调度无关。"
+    },
+    "window": { "$ref": "#/$defs/window" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "phase": { "enum": ["BEFORE_CALL", "AFTER_CALL"] } }, "required": ["phase"] },
+      "then": { "required": ["selector"] },
+      "else": { "not": { "required": ["selector"] } }
+    },
+    {
+      "if": { "properties": { "source": { "const": "DECLARED_BY_UPSTREAM" } }, "required": ["source"] },
+      "then": { "required": ["evidence"] }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "REGISTRY_WINDOW" } }, "required": ["kind"] },
+      "then": { "required": ["window"] }
+    }
+  ],
+  "$defs": {
+    "anchorRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["owner", "namespace", "method", "descriptor"],
+      "properties": {
+        "owner": {
+          "type": "string",
+          "minLength": 1,
+          "description": "锚点类。写 intermediary 名（class_…）还是 mojmap 名，由 namespace 声明，不许含糊。"
+        },
+        "namespace": {
+          "enum": ["intermediary", "mojmap"],
+          "description": "owner/method/descriptor 属于哪套命名。「名字属于哪套命名」是本仓反复出错的一格，所以它是必填字段而不是注释。"
+        },
+        "method": { "type": "string", "minLength": 1 },
+        "descriptor": {
+          "type": "string",
+          "minLength": 3,
+          "description": "必须显式写描述符。定位成员必须是「名字 + 描述符」：同描述符两个成员是常态（class_634 的 public a / private b），只按名字会命中另一条。"
+        }
+      }
+    },
+    "selectorRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["owner", "method", "descriptor"],
+      "properties": {
+        "owner": {
+          "type": "string",
+          "minLength": 1,
+          "description": "被调用方的类。与锚点的命名套一致（同一条声明里不许混两套命名）。"
+        },
+        "method": { "type": "string", "minLength": 1 },
+        "descriptor": { "type": "string", "minLength": 3 }
+      }
+    },
+    "window": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["openPhase", "close", "lateRegister"],
+      "description": "REGISTRY_WINDOW 专用：我们从哪一步开始接受注册、关闭对齐到哪一次原版调用、关闭后仍来注册怎么办。",
+      "properties": {
+        "openPhase": { "enum": ["HOST_START", "AFTER_MOD_SCAN", "AFTER_MOD_INIT"] },
+        "close": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["anchor", "phase"],
+          "properties": {
+            "anchor": { "$ref": "#/$defs/anchorRef" },
+            "phase": { "enum": ["AT_HEAD", "BEFORE_CALL", "AFTER_CALL"] }
+          }
+        },
+        "lateRegister": {
+          "enum": ["REJECT", "WARN"],
+          "description": "关闭后仍来注册时怎么办。按既定口径：冲突类显式拒绝 + 停止 + 显示，不做先到者胜。"
+        }
+      }
+    }
+  }
+}

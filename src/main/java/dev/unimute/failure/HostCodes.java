@@ -86,6 +86,62 @@ public final class HostCodes {
     /** 模组声明了配置界面（{@code IConfigScreenFactory} 一类），我们这一版不建那扇屏。玩家看到的是：点了没反应。 */
     public static final String UI_MODS_CONFIG_UNAVAILABLE = "UI_MODS_CONFIG_UNAVAILABLE";
 
+    // ───────────────────────── D7 锚点判据（跨版本） ─────────────────────────
+    //
+    // 这几枚不是「这一步没做成」的运行期事件，是**跨版本判据**的结论：我们把某个行为锚在原版某个方法的某个
+    // 相位上，两版一比就有了结论（规格 reports/UNIM-71-d7-anchor-spec.md §4）。它们仍然登记在这里而不是
+    // 缺口码表，理由与 DATAGEN_PROVIDERS_UNSUPPORTED 同一条：缺口码在预检期对**制品**下判决，而这些码讲的是
+    // 「我们的锚点在新版还在不在」这件加载器自己的事——制品已经照常加载，只是某个功能点我们没挂上。
+
+    /**
+     * 锚点方法在目标版本不存在。归属看 {@code source}：{@code DECLARED_BY_US} 是我方债（我们挂错了地方，
+     * 重选锚点）；{@code DECLARED_BY_UPSTREAM} 只报警，相位语义是上游定的，我们改不了。
+     */
+    public static final String ANCHOR_ABSENT = "ANCHOR_ABSENT";
+
+    /**
+     * 锚点签名（名字+描述符）变了。**不归因**：转 D2 判模组声明是否还成立——锚点表只负责把这件事记下来，
+     * 在这里判「模组坏了」会把我们的版本升级记成模组的错。
+     */
+    public static final String ANCHOR_RESHAPED = "ANCHOR_RESHAPED";
+
+    /**
+     * 我们依赖的那一次调用在目标版本没有了（selector 解析不到）。**我方债**，且必须进启动摘要
+     * 「本次加载我们放弃了什么」——相位没了就是功能没了，只写日志等于让玩家少一个功能却查不到原因。
+     */
+    public static final String ANCHOR_PHASE_DRIFT = "ANCHOR_PHASE_DRIFT";
+
+    /** 锚点未漂：记录行，含位次从 k 变到 m（0 变化也要输出一行，「0 命中也要 reason」）。不算缺陷。 */
+    public static final String ANCHOR_STABLE = "ANCHOR_STABLE";
+
+    /**
+     * 注册窗口的关闭点相对原版 {@code MappedRegistry#freeze} 的位次变了。
+     *
+     * <p>后果不是「索引错了」，是「我们在冻结之后还在收注册」——那类模组会以为注册成功，游戏里却没有。
+     */
+    public static final String REGISTRY_WINDOW_DRIFT = "REGISTRY_WINDOW_DRIFT";
+
+    /** 窗口关闭后仍有注册到来：按声明 REJECT（显式拒绝，冲突类口径）或 WARN（只报警并进摘要）。 */
+    public static final String REGISTRY_WINDOW_LATE_REGISTER = "REGISTRY_WINDOW_LATE_REGISTER";
+
+    /**
+     * 模组字节码里的符号样字符串（{@code method_…}/{@code field_…} LDC 常量）在目标版本已不存在。
+     *
+     * <p>intermediary 里成员名全局唯一，所以「这个名字不存在」是可判定的，不是猜的。
+     */
+    public static final String REFLECTIVE_SYMBOL_GONE = "REFLECTIVE_SYMBOL_GONE";
+
+    /**
+     * 符号样字符串在两版里都不存在：不是跨版本项，是模组自己写错了符号。
+     *
+     * <p>与 {@link #REFLECTIVE_SYMBOL_GONE} 分开：那一条是我们的版本面变了，这一条是模组的缺陷；
+     * 混成一枚会把模组的错记在我们的账上，反过来也会把我们该做的兼容面藏进模组缺陷。
+     */
+    public static final String REFLECTIVE_SYMBOL_UNRESOLVED = "REFLECTIVE_SYMBOL_UNRESOLVED";
+
+    /** 符号样字符串两版都在：记录行，写明扫了几条。不算缺陷。 */
+    public static final String REFLECTIVE_SYMBOL_STABLE = "REFLECTIVE_SYMBOL_STABLE";
+
     /**
      * 数据生成（datagen）世代器本期没有实现：模组调用 {@code DataGenerator} / {@code *Provider} 这条链路时，
      * 我们在调用点抛出并带这个码，而不是交出一个空生成器假装写完了。
@@ -168,6 +224,23 @@ public final class HostCodes {
                 "能力缺口（我方债）"});
         table.put(UI_MODS_OPEN_FOLDER_UNAVAILABLE, new String[] {"打不开模组所在的文件夹", "环境或我方债（按证据分）"});
         table.put(UI_MODS_CONFIG_UNAVAILABLE, new String[] {"这个模组的配置界面我们还没建", "能力缺口（我方债）"});
+        table.put(ANCHOR_ABSENT, new String[] {"这个钩子对应的游戏入口在新版没有了，相关功能不会生效",
+                "归属看 source：DECLARED_BY_US=我方债；DECLARED_BY_UPSTREAM=只报警"});
+        table.put(ANCHOR_RESHAPED, new String[] {"这个钩子的游戏入口签名变了，常用它做注入的模组会失效",
+                "不归因，转 D2 判模组声明"});
+        table.put(ANCHOR_PHASE_DRIFT, new String[] {"这个功能点在新版被挪走或删掉，我们暂时无法在上面生效",
+                "我方债（进启动摘要）"});
+        table.put(ANCHOR_STABLE, new String[] {"钩子位置没变（位次若有变化一并记录）", "记录行，不算缺陷"});
+        table.put(REGISTRY_WINDOW_DRIFT, new String[] {"注册窗口的关闭点相对新版原版的冻结位置变了",
+                "我方债（可能收下冻结之后的注册）"});
+        table.put(REGISTRY_WINDOW_LATE_REGISTER, new String[] {"有模组在注册关闭之后才来注册",
+                "冲突类：显式拒绝；声明为 WARN 时只报警"});
+        table.put(REFLECTIVE_SYMBOL_GONE, new String[] {"这个模组通过名字反射调用的某个游戏成员在新版没有了",
+                "我方债（兼容面）"});
+        table.put(REFLECTIVE_SYMBOL_UNRESOLVED, new String[] {"这个模组反射引用的名字在我们支持的两个版本里都不存在",
+                "模组缺陷"});
+        table.put(REFLECTIVE_SYMBOL_STABLE, new String[] {"模组反射引用的名字两版都在", "记录行，不算缺陷"});
+
         table.put(UI_LOAD_REPORT_UNAVAILABLE, new String[] {"本次加载的报告还没生成，只能显示未知", "能力缺口（我方债）"});
         table.put(UI_LOAD_REPORT_UNREADABLE, new String[] {"盘上那份加载报告读不出来，这一格只好写不可用",
                 "环境问题（磁盘、权限或文件被外部改动；写方原子化后不再来自并发写）"});

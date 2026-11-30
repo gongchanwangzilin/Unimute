@@ -1572,5 +1572,15 @@
     "parentCommit" : "24f99d680d62c4c7c000c4d9a77c50e0fde5b3d1",
     "changed" : [ "src/test/java/dev/unimute/preflight/host/ClassCoverageTest.java", "src/test/java/dev/unimute/preflight/host/HostMemberAccessTest.java", "src/test/java/dev/unimute/preflight/host/MappingProfileForVersionTest.java" ],
     "reason" : "新增 1 项、变更 0 项、移除 0 项——src/test/java/dev/unimute/preflight/host/MappingProfileForVersionTest.java（L3 的「按版本取档案、查不到返回空」用例）；依据 CLS-016（契约冻结：新增测试文件进清单）。"
+  }, {
+    "seq" : 157,
+    "version" : "1.2.184",
+    "manifestSha256" : "485659ea6e6bc9e41e7a4b953ad0a1899c5292c609df8123597604547a4d9c8a",
+    "anchorSha256" : "1b4a178da0b591ccf2875ccf5e9f781d071665a0fdfb236eb77577cc74b0e389",
+    "previousEntrySha256" : "3a9877421b5792c51f915dbab0c28d2ea24c42f4e0da7b602354777d7cae6f1a",
+    "commit" : "1acf58ac7145e656cbd0dce0ac740d5beeef592d",
+    "parentCommit" : "92b9e9486565037766ce8f4f5e35b5163f33a03a",
+    "changed" : [ "build.gradle" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——build.gradle 新增 gameTest 源集（src/gameTest/java 接加宽编译视图与索引 jar，既有 src/test 的 classpath 一个字节未动，另起 gameTest task）；依据 CLS-016（契约冻结）。"
   } ]
 }

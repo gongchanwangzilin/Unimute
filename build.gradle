@@ -318,6 +318,48 @@ tasks.named('check') {
     dependsOn 'staticCheck'
 }
 
+// 游戏类型可见的测试源集（2026-12-01 定）
+//
+// 既有 `src/test` 的 classpath 按约定**不带游戏 jar**（塞进去会改掉夹具语义），所以任何要引用
+// `net.minecraft.class_2960` 这类宿主类型的用例在那里编译都过不去，反射也救不了（运行期同样没有）。
+// 需要真类型的用例写进 `src/gameTest/java`，由独立的 `gameTest` task 跑；**既有 src/test 的 classpath
+// 一个字节都不动**，两边互不影响。
+sourceSets {
+    gameTest {
+        java.srcDirs = ['src/gameTest/java']
+        resources.srcDirs = ['src/gameTest/resources']
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+}
+configurations {
+    gameTestImplementation.extendsFrom implementation, testImplementation
+    gameTestRuntimeOnly.extendsFrom runtimeOnly, testRuntimeOnly
+}
+dependencies {
+    // 与 main 的 compileOnly 同一份来源：加宽后的编译视图 + 索引 jar。这里用 implementation，
+    // 因为 gameTest 是**跑**的用例，运行期就得能加载这些类型（不是只编译看得见）。
+    gameTestImplementation files(atViewJarFile, 'libs/minecraft-1.20.1-intermediary.jar')
+    gameTestImplementation files('libs/gson-2.10.1.jar', 'libs/fastutil-8.5.9.jar',
+            'libs/authlib-4.0.43.jar', 'libs/datafixerupper-6.0.8.jar',
+            'libs/mojang-math-1.20.1.jar', 'libs/joml-1.10.5.jar', 'libs/guava-31.1-jre.jar')
+    gameTestImplementation 'com.electronwill.night-config:core:3.6.4'
+    gameTestImplementation 'com.electronwill.night-config:toml:3.6.4'
+    gameTestImplementation 'com.mojang:brigadier:1.1.8'
+}
+
+tasks.register('gameTest', Test) {
+    group = 'verification'
+    description = '需要游戏类型可见的用例（src/gameTest）；与 src/test 分开跑，classpath 互不影响'
+    dependsOn 'widenCompileView'
+    useJUnitPlatform()
+    testClassesDirs = sourceSets.gameTest.output.classesDirs
+    classpath = sourceSets.gameTest.runtimeClasspath
+    // 与 src/test 同一条纪律：不 clean、不并跑，内存压住。
+    maxHeapSize = '1g'
+    maxParallelForks = 1
+}
+
 // 整合验收用：把运行时 classpath 打印成一行，供逐件跑 LoaderMain 的脚本使用。
 tasks.register("printRuntimeClasspath") {
     doLast {

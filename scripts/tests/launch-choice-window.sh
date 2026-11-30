@@ -5,9 +5,10 @@
 #   1. 回车 = 交出当前高亮的下标，且**窗上画的那一行真的就是交出去那一行**（读者视角，不是产物自述）；
 #   2. 关窗 / Esc = `-1`（玩家没选），调用方据此拒装并停——不许返回一个「看起来像选了」的 0；
 #   3. 没有图形环境 = 带码抛出 `UI_LAUNCH_CHOICE_UNAVAILABLE`，同样不返回默认值。
-# 另外两条闸门：非 ASCII 的行不许上屏（早期界面只许 ASCII）；选项行认不出来就抛，不按猜的位置高亮。
+# 另外三条闸门：非 ASCII 的行不许上屏（早期界面只许 ASCII）；选项数超过内容行数就抛；
+# 内容行里夹带排版（' > ' 前缀/一整行分隔线）就抛——排版只有窗口一个来源，不叠两套。
 #
-# 三个模式都要真实 AWT：`enter / up,enter / down,enter / cancel` 走的是**真实键绑定**
+# 键模式都要真实 AWT：`enter / up,enter / down,enter / cancel` 走的是**真实键绑定**
 # （`processKeyBinding` → InputMap → ActionMap），不是直接调动作方法——后者只能证明方法能跑，
 # 证明不了「按这个键会到那个方法」，而后者才是玩家按下的东西。
 #
@@ -22,6 +23,7 @@ JAVA="$JAVA_HOME/bin/java"
 FAILED=0
 PASSED=0
 WORK=$(mktemp -d)
+NL=$'\n'
 
 pass() { echo "PASS  $1"; PASSED=$((PASSED + 1)); }
 fail() { echo "FAIL  $1"; FAILED=$((FAILED + 1)); }
@@ -43,44 +45,46 @@ public final class LaunchChoiceWindowProbe {
     private static final String TITLE = "Unimute - conflict check before launch";
 
     /**
-     * 按模型的**排版形态**造一屏：两栏、空行、三条选项（首条高亮）、提示行、分隔线。
+     * 内容行（模型那一半：标题、说明、两栏树、三条选项标签），**不带任何排版**：
+     * `> ` 前缀、分隔线、提示行都归窗口加。最后三行是选项，与 optionCount=3 对齐。
      *
-     * <p><b>这是手写的排版样例，不是任何一次真实判定。</b>内容用 example-a / example-b 这种一眼假的占位名，
-     * 并自带一行 SAMPLE，正是因为上一版用了真实模组名，被当成「仲裁层判 sodium 与 iris 互斥」的证据读——
-     * 排版样例被当成判定结论，比没图更糟。真实判定只从 `rules/compat-families.json` 经 `Arbitrator` 出来。
+     * <p>**这是手写的排版样例，不是任何一次真实判定。** 用 example-a / example-b 这种一眼假的占位名，
+     * 并自带一行 SAMPLE，正是因为上一版用了真实模组名，被当成「仲裁层判这两者互斥」的证据读。
      */
-    private static List<String> rows(String firstOption) {
+    private static List<String> content() {
         List<String> lines = new ArrayList<>();
-        lines.add("=".repeat(96));
         lines.add(" INFO  conflict  example-a vs example-b");
         lines.add(" SAMPLE DATA - layout example, not a real verdict");
         lines.add(" both declare the same domain");
-        lines.add("");
         lines.add("[A] ExampleA  (3 jar) | [B] ExampleB  (2 jar)");
         lines.add("  - example-a-0.jar            |   - example-b-0.jar");
-        lines.add("");
-        lines.add(firstOption);
-        lines.add("    Keep ExampleB   (moves 3 jar)");
-        lines.add("    Disable all of them   (moves 5 jar)");
-        lines.add("");
-        lines.add(" Up/Down select   PgUp/PgDn depth=2   Enter confirm   Esc quit");
-        lines.add("=".repeat(96));
+        lines.add(" Keep ExampleA   (moves 2 jar)");
+        lines.add(" Keep ExampleB   (moves 3 jar)");
+        lines.add(" Disable all of them   (moves 5 jar)");
         return lines;
     }
 
     private static List<String> withCjk() {
-        List<String> lines = new ArrayList<>(rows(" > Keep ExampleA   (moves 2 jar)"));
+        List<String> lines = new ArrayList<>(content());
         lines.add(1, " 中");
+        return lines;
+    }
+
+    /** 排版被留在内容行里（模型那一半越界）：'> ' 前缀该被窗口当场回。 */
+    private static List<String> withLayout() {
+        List<String> lines = new ArrayList<>(content());
+        lines.set(lines.size() - 3, " > Keep ExampleA   (moves 2 jar)");
         return lines;
     }
 
     public static void main(String[] args) {
         String mode = args.length > 0 ? args[0] : "select";
-        List<String> lines = rows(" > Keep ExampleA   (moves 2 jar)");
+        List<String> lines = content();
         switch (mode) {
             case "headless" -> report("headless", () -> LaunchChoiceWindow.ask(TITLE, lines, 3));
             case "ascii" -> report("ascii", () -> LaunchChoiceWindow.ask(TITLE, withCjk(), 3));
-            case "shape" -> report("shape", () -> LaunchChoiceWindow.ask(TITLE, lines, 2));
+            case "shape" -> report("shape", () -> LaunchChoiceWindow.ask(TITLE, lines, 9));
+            case "layout" -> report("layout", () -> LaunchChoiceWindow.ask(TITLE, withLayout(), 3));
             case "select" -> selected(lines);
             default -> throw new IllegalArgumentException("探针不认识的模式：" + mode);
         }
@@ -143,15 +147,23 @@ NON_ASCII=$("$JAVA" -Dstdout.encoding=UTF-8 -cp "$CP" LaunchChoiceWindowProbe as
 if grep -q "code=UI_EARLY_TEXT_NOT_ASCII" <<<"$NON_ASCII"; then
     pass "非 ASCII 行被闸门拦下（UI_EARLY_TEXT_NOT_ASCII），没有画成方框"
 else
-    fail "非 ASCII 行没有被拦："$'\n'"$NON_ASCII"
+    fail "非 ASCII 行没有被拦：${NL}$NON_ASCII"
 fi
 
-# 选项行认不出来就抛，不按猜的位置高亮。
+# 选项数超过内容行数就抛，不按猜的位置高亮。
 WRONG_SHAPE=$("$JAVA" -Dstdout.encoding=UTF-8 -cp "$CP" LaunchChoiceWindowProbe shape 2>&1)
-if grep -q "选项行数对不上" <<<"$WRONG_SHAPE"; then
-    pass "选项行条数与 optionCount 不符时抛错，不猜高亮位置"
+if grep -q "内容行只有" <<<"$WRONG_SHAPE"; then
+    pass "选项数超过内容行数时抛错，不猜高亮位置"
 else
-    fail "选项行条数不符时没有抛："$'\n'"$WRONG_SHAPE"
+    fail "选项数超过内容行数时没有抛：${NL}$WRONG_SHAPE"
+fi
+
+# 排版归窗口：内容行里带着 ' > ' 前缀，当场回模型，不叠两套排版。
+LAYOUT_BLEED=$("$JAVA" -Dstdout.encoding=UTF-8 -cp "$CP" LaunchChoiceWindowProbe layout 2>&1)
+if grep -q "带着排版" <<<"$LAYOUT_BLEED"; then
+    pass "内容行里夹带排版（'> ' 前缀）时抛错——排版只有窗口一个来源"
+else
+    fail "内容行夹带排版时没有回：${NL}$LAYOUT_BLEED"
 fi
 
 # 真实的键 → 下标，三个方向各一条；dump 是「窗上画的那一行」的读者证据。
@@ -161,7 +173,7 @@ press_case() {
     local out
     out=$("$JAVA" -Dunimute.launchchoice.script="$script" \
             -D"unimute.launchchoice.dump=$(cygpath -w "$dump")" \
-            -cp "$CP" LaunchChoiceWindowProbe select 2>&1)
+            -Dstdout.encoding=UTF-8 -cp "$CP" LaunchChoiceWindowProbe select 2>&1)
     local result
     result=$(sed -n 's/^RESULT=//p' <<<"$out" | tail -1)
     if [ "$result" != "$expected" ]; then
@@ -176,7 +188,7 @@ press_case() {
     local painted
     painted=$(sed -n 's/^options: [0-9]* selected=\(-\{0,1\}[0-9]*\).*/\1/p' "$page")
     if [ "$expected" = "-1" ]; then
-        # 没做选择：能证的是「窗有内容可看、而交出去的是 -1」——不许把这个时候的高亮当成玩家的选择。
+        # 没做选择：能证的是「窗有内容可看、而交出去的是 -1」——不许把这时的高亮当成玩家的选择。
         pass "键序 [$script] → RESULT=-1（玩家没选），窗上有内容可看但没有任何选项被交出"
         return
     fi

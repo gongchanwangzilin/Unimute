@@ -32,35 +32,36 @@ import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 
 /**
- * 启动前的选择窗：把模型排好的 ASCII 行摆到玩家面前，把按键换成一个<b>下标</b>。
+ * 启动前的选择窗：把模型给的内容行摆到玩家面前，把按键换成一个<b>下标</b>。
  *
- * <h2>为什么这里一个仲裁类型都不 import</h2>
+ * <h2>分工（主导者 2026-11-30 裁定）</h2>
  *
- * <p>这一层只认识三样东西——<b>标题、已经排好的行、选项个数</b>。判定、闭包、指纹全在
- * {@code host/arbitration/**} 里，它们进不来这里：界面代码一旦吃模型，界面就能替模型做决定，
- * 「玩家没选就停在那儿等」那条规矩就守不住了。它返回的是一个纯整数，<b>自己不产生任何决定</b>。
+ * <table border="1">
+ *   <caption>谁负责哪一半</caption>
+ *   <tr><th>内容</th><th>归属</th></tr>
+ *   <tr><td>{@code title()} / {@code lines()} / {@code optionCount()}</td><td>模型（{@code host/arbitration}）</td></tr>
+ *   <tr><td>{@code "> "} 前缀、分隔线、提示行、窗口、键</td><td>本窗</td></tr>
+ *   <tr><td>判定与决定怎么写进存档</td><td>L5 的调用点</td></tr>
+ * </table>
  *
- * <h2>为什么是 AWT/Swing，不是游戏内界面</h2>
- *
- * <p>这一问出现在装载之前——GL 上下文与资源包都还没有，游戏内界面那时画不出来。AWT 由 JVM 自带，
- * 是这个时刻唯一保证画得出来的画布，与失败页（{@code BootFailureWindow}）同一条理由。
+ * <p>所以这里<b>一个仲裁类型都不 import</b>，也<b>一个字都不剥</b>：内容行原样显示，排版由本窗加。
+ * 模型如果把排版留在 {@code lines()} 里（{@code " > "} 前缀或一整行 {@code ===}），本窗当场回它——
+ * 那种情形下再排一次就是两套排版叠在一起，玩家看到的是错行，而错行会被当成「另一个选项」。
  *
  * <h2>返回值的三种形态，一个默认值都没有</h2>
  *
  * <ul>
  *   <li>{@code 0..optionCount-1}：玩家按了回车，这是选中的下标；</li>
- *   <li>{@link #NO_DECISION}：玩家关窗或按 Esc —— <b>调用方必须按「没选」拒绝装载并停</b>；
+ *   <li>{@link #NO_DECISION}：玩家关窗或按 Esc —— <b>调用方必须按「没选」拒绝装载并停</b>，
  *       这里绝不替他挑一边，也不返回一个「看起来像选了」的 0；</li>
  *   <li>抛 {@link IllegalStateException}（带 {@link #UI_LAUNCH_CHOICE_UNAVAILABLE}）：
  *       没有图形环境、窗建不出来、等人时被中断 —— 同样是「问不了玩家」，同样拒绝装载。</li>
  * </ul>
  *
- * <h2>选项行怎么认出来的</h2>
+ * <h2>为什么是 AWT/Swing，不是游戏内界面</h2>
  *
- * <p>模型 {@code LaunchChoiceScreen#render(int)} 给每个选项行加三字符前缀：选中的是 {@code " > "}，
- * 其余是 {@code "   "}。这个窗按这两条前缀找出选项行（条数必须与 {@code optionCount} 一致），
- * 移动时只<b>换前缀</b>、不动标签文字——所以屏幕上每一个字都来自模型，这里一个字都没编。
- * 前缀改了要一起改这里；认不出正好 {@code optionCount} 行就当场抛，<b>不猜</b>。
+ * <p>这一问出现在装载之前——GL 上下文与资源包都还没有，游戏内界面那时画不出来。AWT 由 JVM 自带，
+ * 是这个时刻唯一保证画得出来的画布，与失败页（{@code BootFailureWindow}）同一条理由。
  *
  * <h2>自证</h2>
  *
@@ -82,10 +83,7 @@ public final class LaunchChoiceWindow {
     /** 玩家没做选择（关窗 / Esc）。不是失败，是「停在那儿等」的那个状态本身。 */
     public static final int NO_DECISION = -1;
 
-    /**
-     * 建议的排字宽度：与模型的窄栏退化阈值（60）留足余量，两栏并排在这个宽度里不会挤。
-     * 调用方按这个宽度调 {@code render(width)}，这里按行宽配窗口。
-     */
+    /** 本窗自己的排版宽度（字符数）。模型只给内容行，宽度不许它操心。 */
     public static final int RENDER_WIDTH = 96;
 
     /** 按键脚本（自证用）：逗号分隔的 {@code up/down/enter/cancel}。 */
@@ -94,8 +92,14 @@ public final class LaunchChoiceWindow {
     /** 窗口证据目录（自证用）：写出 {@code launchchoice-page.png} 与 {@code launchchoice-page.txt}。 */
     public static final String DUMP_PROPERTY = "unimute.launchchoice.dump";
 
+    /** 选中行前缀（本窗的排版，不是模型的内容）。 */
     private static final String SELECTED_MARKER = " > ";
+
+    /** 未选中行前缀：与选中行等宽，摆位不会跳。 */
     private static final String PLAIN_MARKER = "   ";
+
+    /** 底部提示行：键是玩家看的，属于排版。 */
+    private static final String HINT = " Up/Down select   Enter confirm   Esc = do not load";
 
     private static final Color SHELL = new Color(0x1E1E1E);
     private static final Color BRAND = new Color(0xE6E6E6);
@@ -104,32 +108,36 @@ public final class LaunchChoiceWindow {
 
     private static final int PADDING = 18;
     private static final int SCRIPT_STEP_MILLIS = 60;
+    private static final int SEPARATOR_MIN = 20;
 
     private LaunchChoiceWindow() {}
 
     /**
      * 摆出选择窗并<b>阻塞</b>到玩家给出结果或关窗。
      *
-     * @param title      窗口标题（由调用方给，这里不拼）
-     * @param lines      已经排好的 ASCII 行，{@code LaunchChoiceScreen#render(int)} 的原样输出
-     * @param optionCount 选项个数，必须与行里的选项行条数一致
+     * @param title       窗口标题（模型给的，这里不拼）
+     * @param lines       内容行，{@code LaunchChoiceModel#lines()} 的原样输出，<b>最后 {@code optionCount} 行是选项</b>
+     * @param optionCount 选项个数
      * @return 选中的下标，或 {@link #NO_DECISION}（玩家没选）
      * @throws IllegalStateException 没有图形环境 / 窗建不出来 / 被中断，带 {@link #UI_LAUNCH_CHOICE_UNAVAILABLE}
-     * @throws IllegalArgumentException 行是空的、选项个数 < 1、或认不出正好 {@code optionCount} 条选项行
+     * @throws IllegalArgumentException 内容行不够、选项个数 &lt; 1、或内容行里带着本该归本窗的排版
      */
     public static int ask(String title, List<String> lines, int optionCount) {
         List<String> rows = List.copyOf(lines);
         if (optionCount < 1) {
             throw new IllegalArgumentException("选项个数必须 ≥ 1，收到 " + optionCount + "（" + title + "）");
         }
-        if (rows.isEmpty()) {
-            throw new IllegalArgumentException("选择界面的行是空的（" + title + "）：没有任何东西可显示，不许画个空窗让玩家按回车");
+        if (rows.size() < optionCount) {
+            throw new IllegalArgumentException("内容行只有 " + rows.size() + " 行，却有 " + optionCount
+                    + " 个选项（" + title + "）：最后 optionCount 行必须是选项行");
         }
+        requireContentOnly(rows);
         SplashText.requireAscii("launch-choice 标题", title);
         for (int index = 0; index < rows.size(); index++) {
             SplashText.requireAscii("launch-choice 第 " + (index + 1) + " 行", rows.get(index));
         }
-        List<Integer> optionRows = optionRows(rows, optionCount);
+        List<String> content = List.copyOf(rows.subList(0, rows.size() - optionCount));
+        List<String> options = List.copyOf(rows.subList(rows.size() - optionCount, rows.size()));
         if (GraphicsEnvironment.isHeadless()) {
             throw unavailable("没有图形环境（headless）", null);
         }
@@ -137,7 +145,7 @@ public final class LaunchChoiceWindow {
         AtomicInteger chosen = new AtomicInteger(NO_DECISION);
         CountDownLatch closed = new CountDownLatch(1);
         try {
-            SwingUtilities.invokeAndWait(() -> present(title, rows, optionRows, chosen, closed));
+            SwingUtilities.invokeAndWait(() -> present(title, content, options, chosen, closed));
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw unavailable("等玩家做选择时被中断", interrupted);
@@ -157,28 +165,25 @@ public final class LaunchChoiceWindow {
     }
 
     /**
-     * 按模型的三字符前缀找出选项行。
+     * 内容行里不许出现本该归本窗的排版：{@code " > "} 前缀、一整行分隔线。
      *
-     * <p>条数不符就抛：这说明调用方给我的行不是 {@code LaunchChoiceScreen#render(int)} 的形态
-     * （或那个格式变了）。宁可不画，也不许按猜出来的位置高亮——高亮错了，玩家按回车选的是另一个选项。
+     * <p>这两种形态都会让「哪一行是选项、哪一行被选中」出现两个来源。撞上就抛，不去猜、不去剥——
+     * 剥掉之后模型以为自己在排版、本窗以为自己在排版，玩家看到的是两套叠在一起的错行。
      */
-    private static List<Integer> optionRows(List<String> rows, int optionCount) {
-        List<Integer> found = new ArrayList<>();
+    private static void requireContentOnly(List<String> rows) {
         for (int index = 0; index < rows.size(); index++) {
             String row = rows.get(index);
-            if (row.startsWith(SELECTED_MARKER) || row.startsWith(PLAIN_MARKER)) {
-                found.add(index);
+            boolean marked = row.startsWith(SELECTED_MARKER);
+            boolean separator = row.length() >= SEPARATOR_MIN && row.chars().allMatch(sign -> sign == '=');
+            if (marked || separator) {
+                throw new IllegalArgumentException("内容行第 " + (index + 1) + " 行带着排版：「" + row
+                        + "」。'>' 前缀与分隔线归 LaunchChoiceWindow，lines() 只许内容行——"
+                        + "请把排版留在本窗，别在模型里排一次再让本窗排第二次。");
             }
         }
-        if (found.size() != optionCount) {
-            throw new IllegalArgumentException("选项行数对不上：按前缀「" + SELECTED_MARKER + "」「" + PLAIN_MARKER
-                    + "」找到 " + found.size() + " 行，调用方说 " + optionCount + " 个选项。"
-                    + "这两条前缀是 LaunchChoiceScreen#render 的格式，改格式要一起改这里。");
-        }
-        return List.copyOf(found);
     }
 
-    private static void present(String title, List<String> rows, List<Integer> optionRows,
+    private static void present(String title, List<String> content, List<String> options,
                                 AtomicInteger chosen, CountDownLatch closed) {
         Font font = new Font(Font.MONOSPACED, Font.PLAIN, 13);
         ChoiceFrame frame = new ChoiceFrame(title);
@@ -186,42 +191,44 @@ public final class LaunchChoiceWindow {
         frame.setAlwaysOnTop(true);
         frame.setResizable(false);
 
-        JPanel content = new JPanel();
-        content.setLayout(new BoxLayout(content, BoxLayout.Y_AXIS));
-        content.setBackground(SHELL);
-        content.setBorder(BorderFactory.createEmptyBorder(PADDING, PADDING, PADDING, PADDING));
+        List<String> display = compose(content, options, 0);
+        JPanel panel = new JPanel();
+        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
+        panel.setBackground(SHELL);
+        panel.setBorder(BorderFactory.createEmptyBorder(PADDING, PADDING, PADDING, PADDING));
         List<JLabel> labels = new ArrayList<>();
-        for (String row : rows) {
+        for (String row : display) {
             JLabel label = new JLabel(row);
             label.setFont(font);
             label.setForeground(BRAND);
             label.setOpaque(true);
             label.setBackground(SHELL);
             labels.add(label);
-            content.add(label);
+            panel.add(label);
         }
 
-        JScrollPane scroll = new JScrollPane(content);
+        JScrollPane scroll = new JScrollPane(panel);
         scroll.setBorder(BorderFactory.createEmptyBorder());
         scroll.getViewport().setBackground(SHELL);
         frame.setContentPane(scroll);
 
+        int optionStart = 1 + content.size();
         int[] selected = {0};
-        paintSelection(labels, optionRows, selected[0]);
-        Runnable snapshot = () -> dump(title, rows, optionRows, selected[0], frame, content);
+        paintSelection(labels, optionStart, options, selected[0]);
+        Runnable snapshot = () -> dump(title, display, optionStart, options, selected[0], frame, panel);
 
         bind(frame, "unimute-choice-up", KeyEvent.VK_UP, new AbstractAction() {
             @Override
             public void actionPerformed(java.awt.event.ActionEvent event) {
-                selected[0] = Math.floorMod(selected[0] - 1, optionRows.size());
-                paintSelection(labels, optionRows, selected[0]);
+                selected[0] = Math.floorMod(selected[0] - 1, options.size());
+                paintSelection(labels, optionStart, options, selected[0]);
             }
         });
         bind(frame, "unimute-choice-down", KeyEvent.VK_DOWN, new AbstractAction() {
             @Override
             public void actionPerformed(java.awt.event.ActionEvent event) {
-                selected[0] = Math.floorMod(selected[0] + 1, optionRows.size());
-                paintSelection(labels, optionRows, selected[0]);
+                selected[0] = Math.floorMod(selected[0] + 1, options.size());
+                paintSelection(labels, optionStart, options, selected[0]);
             }
         });
         bind(frame, "unimute-choice-confirm", KeyEvent.VK_ENTER, new AbstractAction() {
@@ -248,20 +255,36 @@ public final class LaunchChoiceWindow {
         frame.setLocationRelativeTo(null);
         frame.setVisible(true);
         frame.toFront();
-
         playScript(frame.keys());
     }
 
-    /** 把选中行的前缀换成 {@code " > "}、其余换回 {@code "   "}；标签文字一个字不动。 */
-    private static void paintSelection(List<JLabel> labels, List<Integer> optionRows, int selected) {
-        for (int index = 0; index < optionRows.size(); index++) {
-            JLabel label = labels.get(optionRows.get(index));
-            String text = label.getText();
-            String body = text.substring(3);
+    /**
+     * 本窗的排版：上下分隔线、内容行原样、空行、选项行（带前缀）、空行、提示行。
+     *
+     * <p>选项行的文字来自模型，前缀是本窗加的——所以「哪一行被高亮」只有一个来源，就是这里的下标。
+     */
+    private static List<String> compose(List<String> content, List<String> options, int selected) {
+        List<String> rows = new ArrayList<>();
+        rows.add("=".repeat(RENDER_WIDTH));
+        rows.addAll(content);
+        rows.add("");
+        for (int index = 0; index < options.size(); index++) {
+            rows.add((index == selected ? SELECTED_MARKER : PLAIN_MARKER) + options.get(index));
+        }
+        rows.add("");
+        rows.add(HINT);
+        rows.add("=".repeat(RENDER_WIDTH));
+        return List.copyOf(rows);
+    }
+
+    /** 把选中行的前缀换成 {@code " > "}、其余换回 {@code "   "}；选项文字一个字不动。 */
+    private static void paintSelection(List<JLabel> labels, int optionStart, List<String> options, int selected) {
+        for (int index = 0; index < options.size(); index++) {
             boolean picked = index == selected;
-            label.setText((picked ? SELECTED_MARKER : PLAIN_MARKER) + body);
-            label.setBackground(picked ? PICKED : SHELL);
-            label.setForeground(picked ? PICKED_TEXT : BRAND);
+            labels.get(optionStart + index)
+                    .setText((picked ? SELECTED_MARKER : PLAIN_MARKER) + options.get(index));
+            labels.get(optionStart + index).setBackground(picked ? PICKED : SHELL);
+            labels.get(optionStart + index).setForeground(picked ? PICKED_TEXT : BRAND);
         }
     }
 
@@ -273,8 +296,7 @@ public final class LaunchChoiceWindow {
 
     /** 高过屏幕谁都读不全：按屏幕可用高度的八成封顶，多出来的靠滚动，不切字。 */
     private static void capHeight(JFrame frame) {
-        int available = GraphicsEnvironment.getLocalGraphicsEnvironment()
-                .getMaximumWindowBounds().height;
+        int available = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds().height;
         int limit = Math.max(240, (int) (available * 0.8));
         if (frame.getHeight() > limit) {
             frame.setPreferredSize(new Dimension(frame.getWidth(), limit));
@@ -294,7 +316,7 @@ public final class LaunchChoiceWindow {
     /**
      * 一次选择只认第一次：脚本连点时，回车之后那个 Esc 不许把已经交出去的下标改成「没选」。
      *
-     * <p>{@code compareAndSet} 同时承担了「判重」与「定值」，所以「谁赢」不取决于按键到达的时机。
+     * <p>{@code compareAndSet} 同时承担「判重」与「定值」，所以「谁赢」不取决于按键到达的时机。
      */
     private static void decide(AtomicInteger chosen, int value, JFrame frame, CountDownLatch closed,
                                Runnable snapshot) {
@@ -355,7 +377,8 @@ public final class LaunchChoiceWindow {
             case "down" -> KeyEvent.VK_DOWN;
             case "enter" -> KeyEvent.VK_ENTER;
             case "cancel", "esc" -> KeyEvent.VK_ESCAPE;
-            default -> throw new IllegalArgumentException("按键脚本里不认识的动作：" + name + "（只认 up/down/enter/cancel）");
+            default -> throw new IllegalArgumentException(
+                    "按键脚本里不认识的动作：" + name + "（只认 up/down/enter/cancel）");
         };
     }
 
@@ -401,8 +424,8 @@ public final class LaunchChoiceWindow {
     }
 
     /** 窗口证据：png 给人看，txt 给脚本判（逐行 + 选中下标）。 */
-    private static void dump(String title, List<String> rows, List<Integer> optionRows, int selected,
-                             JFrame frame, JPanel content) {
+    private static void dump(String title, List<String> display, int optionStart, List<String> options,
+                             int selected, JFrame frame, JPanel panel) {
         String configured = System.getProperty(DUMP_PROPERTY, "");
         if (configured.isBlank()) {
             return;
@@ -412,17 +435,18 @@ public final class LaunchChoiceWindow {
             Files.createDirectories(directory);
             StringBuilder mirror = new StringBuilder();
             mirror.append("title: ").append(title).append('\n');
-            mirror.append("options: ").append(optionRows.size()).append(" selected=").append(selected).append('\n');
-            for (int index = 0; index < rows.size(); index++) {
-                mirror.append("row ").append(index).append(": ").append(rows.get(index)).append('\n');
+            mirror.append("options: ").append(options.size()).append(" selected=").append(selected)
+                    .append(" optionStart=").append(optionStart).append('\n');
+            for (int index = 0; index < display.size(); index++) {
+                mirror.append("row ").append(index).append(": ").append(display.get(index)).append('\n');
             }
             Path textFile = directory.resolve("launchchoice-page.txt");
             Files.writeString(textFile, mirror.toString(), StandardCharsets.UTF_8);
             Path imageFile = directory.resolve("launchchoice-page.png");
-            BufferedImage image = new BufferedImage(Math.max(1, content.getWidth()), Math.max(1, content.getHeight()),
+            BufferedImage image = new BufferedImage(Math.max(1, panel.getWidth()), Math.max(1, panel.getHeight()),
                     BufferedImage.TYPE_INT_RGB);
             Graphics2D graphics = image.createGraphics();
-            content.paint(graphics);
+            panel.paint(graphics);
             graphics.dispose();
             ImageIO.write(image, "png", imageFile.toFile());
             System.out.println("UNIMUTE_LAUNCH_CHOICE dump=" + textFile + " image=" + imageFile

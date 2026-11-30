@@ -1752,5 +1752,15 @@
     "parentCommit" : "86737be41199ec06f92032dec661c629f53cddab",
     "changed" : [ "schema/umir-v1.schema.json" ],
     "reason" : "CLS-007 与 CLS-008 相关的 IR 字段入册：schema/umir-v1.schema.json 的 injectionTarget 增加 requiredCount（integer，0 表示没有计数要求，缺键表示声明未写 require）与 priority（integer，缺键表示上游缺省 1000，不许写 null），docs/ir-spec-v1.md 字段表同步两行；新增 0 项、变更 1 项（schema/umir-v1.schema.json）、移除 0 项。"
+  }, {
+    "seq" : 175,
+    "version" : "1.2.201",
+    "manifestSha256" : "092a469369fbfe193c971dfd6404d60a8c64bb2801199c7dcc483db9e6294043",
+    "anchorSha256" : "f826a4fb3e56e35d8742cfa1eb7be097186e9509fa6411eaeac22e7d883c7fae",
+    "previousEntrySha256" : "94884bc85e3937998d7e1b37448673cfe4327582ff71caf987623124925135f7",
+    "commit" : "b1e332936573379896ed92646b6da888464dc6e8",
+    "parentCommit" : "86737be41199ec06f92032dec661c629f53cddab",
+    "changed" : [ "schema/umir-v1.schema.json" ],
+    "reason" : "CLS-007 与 CLS-008 相关的 IR 字段入册：schema/umir-v1.schema.json 的 injectionTarget 增加 requiredCount（integer，0 表示没有计数要求，缺键表示声明未写 require）与 priority（integer，缺键表示上游缺省 1000，不许写 null），docs/ir-spec-v1.md 字段表同步两行；新增 0 项、变更 1 项（schema/umir-v1.schema.json）、移除 0 项。"
   } ]
 }

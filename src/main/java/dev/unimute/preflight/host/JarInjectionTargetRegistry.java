@@ -1074,14 +1074,20 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 .thenComparing(Map.Entry::getKey));
         Map.Entry<String, String> chosen = ordered.get(0);
         List<String> skipped = new ArrayList<>();
-        for (int index = 1; index < ordered.size(); index++) {
-            skipped.add(ordered.get(index).getKey() + " @" + ordered.get(index).getValue());
+        List<String> expanded = new ArrayList<>();
+        for (int index = 0; index < ordered.size(); index++) {
+            String member = ordered.get(index).getKey() + " @" + ordered.get(index).getValue();
+            expanded.add(member);
+            if (index > 0) {
+                skipped.add(member);
+            }
         }
         choices.add(new Choice(
                 className + "#" + memberText,
                 chosen.getKey() + " @" + chosen.getValue(),
                 skipped,
-                ordered.size()));
+                ordered.size(),
+                expanded));
         return new Resolution.Resolved(className, chosen.getKey(), chosen.getValue());
     }
 
@@ -1131,6 +1137,8 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                     + " candidates=" + choice.candidates()
                     + " chosen=" + choice.chosen()
                     + " order=index-text-ascending"
+                    + " expanded=" + choice.expandCount()
+                    + " members=" + String.join("; ", choice.expanded())
                     + " skipped=" + choice.skipped().size()
                     + (choice.skipped().isEmpty() ? "" : " (" + String.join("; ", choice.skipped()) + ")"));
         }
@@ -1143,12 +1151,25 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      * <p>{@code skipped} 写的是 {@code name+descriptor @声明类}：只有名字+描述符才是定位键，
      * 单写名字或单写描述符都会让人以为「同一个成员」。
      */
-    public record Choice(String target, String chosen, List<String> skipped, int candidates) {
+    public record Choice(String target, String chosen, List<String> skipped, int candidates, List<String> expanded) {
 
         public Choice {
             Objects.requireNonNull(target, "目标不得为空");
             Objects.requireNonNull(chosen, "选中的成员不得为空");
             skipped = List.copyOf(skipped);
+            expanded = List.copyOf(expanded);
+        }
+
+        /**
+         * 这条选择要展开成几处注入。
+         *
+         * <p><b>静态计划与实际注入必须报同一个数</b>：上游在裸名多候选时按 {@code Quantifier.DEFAULT}
+         * 取第一条即停，而 L4 真写字节码那侧是<b>全部展开</b>（探针 {@code @Inject(method="tick")} 对两个重载
+         * {@code applied=2}）。计划只报一个插槽、实际注入 N 处，就是自述与事实不一致。
+         * 本字段给出 N 与全部成员文本，由计划装配方逐条展开——{@link #chosen()} 保留第一条只为向后兼容。
+         */
+        public int expandCount() {
+            return expanded.size();
         }
     }
 

@@ -140,10 +140,13 @@ class HostInjectionTargetTest {
         // 索引里只有模组自己的类，没有任何证据说明「MC 的类我们看全了」，所以只能记我们的债
         // （MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT）；拿不到完整覆盖就当模组缺陷，等于把「我们没看清」
         // 写成「模组坏了」——那正是 CLS-004 默认拒绝要挡的方向。
+        // 旧期望（MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT / CLASS_UNRESOLVED）早于 L3 的 a03c90423：
+        // 那之后「目标是官方名、而我们手上没有投影表」这一档有专门的码——它说的是「我们没把名字投过去」，
+        // 不是「这个类不存在」，也不是「模组写错了」。归因仍是 LOADER_DEFECT。
         assertEquals(
-                "MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT",
+                "MIXIN_TARGET_NAME_NOT_PROJECTED",
                 refusal.code(),
-                "覆盖度未证明时，目标缺失记我方债");
+                "官方名 + 无投影：归我方债（名字没投过去），不是目标缺失");
         assertEquals(FailureKind.LOADER_DEFECT, refusal.kind());
         assertTrue(refusal.detail().contains("MIXIN_TARGET_CLASS_UNRESOLVED"), "detail 保留类缺失码");
         assertEquals("examplemod", refusal.subject(), "subject 是模组标识");
@@ -182,7 +185,8 @@ class HostInjectionTargetTest {
             assertFalse(resolved(registry, MINECRAFT, TICK));
             Resolution.Unresolved unresolved =
                     assertInstanceOf(Resolution.Unresolved.class, registry.resolve(MINECRAFT, TICK));
-            assertEquals("MIXIN_TARGET_CLASS_UNRESOLVED", unresolved.refusal().code());
+            // 空索引 + 官方名：证据只够说「这个名字我们没有投影表」，不够说「这个类不存在」。
+            assertEquals("MIXIN_TARGET_NAME_NOT_PROJECTED", unresolved.refusal().code());
         }
     }
 

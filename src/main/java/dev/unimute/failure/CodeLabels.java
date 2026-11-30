@@ -567,13 +567,6 @@ public final class CodeLabels {
                 "模组作者可以补上对游戏版本的声明；玩家不需要做任何事。",
                 "CLS-028"));
 
-        // evidence: 多模组声明条数 + id 列表
-        register(map, new Label(
-                CapabilityGapCodes.Code.MULTI_MOD_ARTIFACT_UNSUPPORTED.code(), Owner.LOADER_DEBT,
-                "这个包里装了几个模组，我们还不拆分；游戏可以继续，只会按一个模组装载。",
-                "debt=<待分配>；模组作者无需改动。",
-                "CLS-006"));
-
         // evidence: 区间原文 + 我们支持的语法表
         register(map, new Label(
                 CapabilityGapCodes.Code.DEPENDENCY_RANGE_UNPARSEABLE.code(), Owner.LOADER_DEBT,

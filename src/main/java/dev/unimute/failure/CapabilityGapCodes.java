@@ -286,8 +286,6 @@ public final class CapabilityGapCodes {
         METADATA_KEY_UNSUPPORTED,
         /** 制品没有声明它面向的 MC 版本：不拒，但必须留痕，否则「为哪个版本写的」无从追溯。 */
         MC_VERSION_UNDECLARED,
-        /** 一个制品里出现多个 [[mods]]（一份 jar 装了多个模组）：v1 不做多模组拆分。 */
-        MULTI_MOD_ARTIFACT_UNSUPPORTED,
         /**
          * 依赖声明的版本区间我们解析不了（Maven 区间语法：{@code [1,)}、{@code [1.20.1,1.21)} 这类）。
          *
@@ -477,7 +475,6 @@ public final class CapabilityGapCodes {
             Code.MOD_CLASS_UNRESOLVED.code(),
             Code.METADATA_KEY_UNSUPPORTED.code(),
             Code.MC_VERSION_UNDECLARED.code(),
-            Code.MULTI_MOD_ARTIFACT_UNSUPPORTED.code(),
             Code.DEPENDENCY_RANGE_UNPARSEABLE.code(),
             Code.FORGE_ENTRYPOINT_ABSENT.code(),
             Code.NEOFORGE_ENTRYPOINT_ABSENT.code(),

@@ -143,7 +143,9 @@ class ForgeConverterTest {
     }
 
     @Test
-    void multiModArtifactIsACapabilityGapNotAModDefect(@TempDir Path directory) throws IOException {
+    void aJarDeclaringTwoModsYieldsOneIrPerModId(@TempDir Path directory) throws IOException {
+        // 一份 jar 声明两个 [[mods]] 是**合法元数据**：以前我们整件拒（MULTI_MOD_ARTIFACT_UNSUPPORTED），
+        // 现在按 modId 各出一份 IR。这条用例钉三件事：份数、顺序与身份、以及两份 IR 指向同一个制品。
         Path jar = ForgeTomlFixtures.withToml("multi-1.0.0.jar", """
                         modLoader="javafml"
                         loaderVersion="[47,)"
@@ -159,11 +161,15 @@ class ForgeConverterTest {
                 .modClass(ForgeTomlFixtures.MOD_CLASS, "exampleforge", List.of(new ForgeTomlFixtures.ConstructorSpec(true, "()V")))
                 .write(directory);
 
-        LoadRefusal refusal = refusal(jar);
-        assertEquals("MULTI_MOD_ARTIFACT_UNSUPPORTED", refusal.code(), "多模组 jar 是合法元数据，缺的是我们的表达力");
-        assertEquals(FailureKind.LOADER_DEFECT, refusal.kind(), "表达能力缺口属于加载器一侧");
-        RefusalTally tally = RefusalTally.of(List.of(refusal));
-        assertEquals(0, tally.count(RefusalTally.Bucket.MOD_DEFECT), "表达能力缺口不得记到模组头上");
+        List<UmIr.Mod> irs = assertInstanceOf(ForgeConverter.Outcome.Converted.class, converter.convert(jar))
+                .irs();
+
+        assertEquals(2, irs.size(), () -> "两个 [[mods]] 必须出两份 IR: " + irs);
+        assertEquals(List.of("exampleforge", "examplestub"),
+                irs.stream().map(ir -> ir.mod().id()).toList(), "身份按声明顺序，不重排");
+        assertEquals(irs.get(0).artifact(), irs.get(1).artifact(), "同一个 jar 的两份 IR 必须指向同一个制品");
+        assertTrue(irs.get(1).entrypoints().isEmpty(), "第二个 modId 没声明 @Mod 类，它的入口点必须是空的——"
+                + "不许把第一个模组的入口点复制过去");
     }
 
     // ---------------------------------------------------------------- 入口点

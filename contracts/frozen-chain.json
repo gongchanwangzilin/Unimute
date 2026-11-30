@@ -1612,5 +1612,25 @@
     "parentCommit" : "b74a867933c2f4c8d9894310a3e8bbe8eae88369",
     "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java", "src/test/java/dev/unimute/depend/VersionRangePrereleaseSuffixTest.java" ],
     "reason" : "新增 1 项、变更 1 项、移除 0 项。新增 src/test/java/dev/unimute/depend/VersionRangePrereleaseSuffixTest.java；变更 src/main/java/dev/unimute/contract/ContractFreezer.java（理由校验里的英文空话词改成整词匹配，否则真实路径中 Suffix 一类的词会被误判成空话）。依据 CLS-016 与 CLS-024。"
+  }, {
+    "seq" : 161,
+    "version" : "1.2.188",
+    "manifestSha256" : "a18277ec5384014f723e2b791f066e89dc18e52f59a1d3fac2ca1e6b669ada95",
+    "anchorSha256" : "65ed6a08c203099e74c01a7038fba77fc9894f0aca63da9ff692d4a370bacb5d",
+    "previousEntrySha256" : "246ba68c2481546fde779eab43fb3e1a606c8e041d532d38dae212cf8dacdceb",
+    "commit" : "ad6689ec8032c16916a84a2036da14855102399b",
+    "parentCommit" : "856c48dbdb14a8132374e754d6acfbcb797ef368",
+    "changed" : [ "schema/umir-v1.schema.json" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项。变更 schema/umir-v1.schema.json：artifact.breaks 的形状（L3 已把 breaks 落进 IR，schema 落后，用例报的正是「artifact 不允许出现未声明字段 breaks」）。另在本批里登记 HostCodes.MIXIN_OPTIONAL_TARGET_ABSENT。依据 CLS-001（码表唯一入口）与 CLS-016。"
+  }, {
+    "seq" : 162,
+    "version" : "1.2.189",
+    "manifestSha256" : "2cdae355a89efb27daec8e5d30cccbbbaad1be442fff25f51374e6251b58253e",
+    "anchorSha256" : "f4826c84a3b0bcbd15b6739ecdae32ed4ca4c42d425393ef168fbf96f409bb5d",
+    "previousEntrySha256" : "a9d926054c5eb6687a9f330830911c8b7c2ad1c04d6ed5a62c3d8e80759d460e",
+    "commit" : "c89e5f137e1a83a6cf39cf1120e21b92ddbf0855",
+    "parentCommit" : "ad6689ec8032c16916a84a2036da14855102399b",
+    "changed" : [ "src/test/java/dev/unimute/convert/forge/ForgeConverterTest.java", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/host/ForgeAttributionTest.java", "src/test/java/dev/unimute/preflight/HostInjectionTargetTest.java", "src/test/java/dev/unimute/preflight/MixinPreflightTest.java" ],
+    "reason" : "新增 0 项、变更 5 项、移除 0 项。变更 src/test/java/dev/unimute/convert/forge/ForgeConverterTest.java、src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java、src/test/java/dev/unimute/host/ForgeAttributionTest.java、src/test/java/dev/unimute/preflight/HostInjectionTargetTest.java 与 src/test/java/dev/unimute/preflight/MixinPreflightTest.java：删码后与 L3 改判后的期望跟着改。依据 CLS-001 与 CLS-004。"
   } ]
 }

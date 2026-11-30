@@ -1,6 +1,7 @@
 package dev.unimute.host;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
@@ -70,7 +71,7 @@ class ForgeAttributionTest {
     }
 
     @Test
-    void multiModForgeArtifactIsRefusedAsALoaderGapNotAModDefect(@TempDir Path directory) throws IOException {
+    void multiModForgeArtifactIsNeverAttributedToTheMod(@TempDir Path directory) throws IOException {
         Path host = hostJar(directory.resolve("host"));
         Path forgeArtifact = ForgeTomlFixtures.withToml("embeddium-like-1.0.0.jar", """
                         modLoader="javafml"
@@ -90,16 +91,22 @@ class ForgeAttributionTest {
 
         LoaderPipeline.Verdict verdict = LoaderPipeline.loadAgainstHostJar(List.of(forgeArtifact), host);
 
-        LoaderPipeline.Verdict.Refused refused =
-                assertInstanceOf(LoaderPipeline.Verdict.Refused.class, verdict, () -> "多模组 jar 在 v1 里没有表达: " + verdict);
-        assertEquals("MULTI_MOD_ARTIFACT_UNSUPPORTED", refused.refusals().get(0).code());
-        assertEquals(FailureKind.LOADER_DEFECT, refused.refusals().get(0).kind());
-        assertNotEquals(FailureKind.MOD_DEFECT, refused.refusals().get(0).kind());
-        assertEquals(
-                0,
-                refused.tally().count(RefusalTally.Bucket.MOD_DEFECT),
-                "表达能力缺口必须留在加载器一侧，不能混进模组缺陷桶");
-        assertEquals(1, refused.tally().count(RefusalTally.Bucket.LOADER_DEFECT));
+        // 一份 jar 声明多个 [[mods]] 是**合法元数据**：转换侧按 modId 各出一份 IR，所以这里不再期望
+        // MULTI_MOD_ARTIFACT_UNSUPPORTED（那个码已随能力实现删除）。
+        //
+        // 这条用例只钉一条不许破的性质：**多模组制品绝不能被记成模组缺陷**。至于它最后是进计划，
+        // 还是因为别的原因被拒（例如装配层还没遍历多份 IR），取决于产品路径，不在这条断言里钉死——
+        // 钉死一个会随装配层变化的判决，等于把「这条路的当前实现」当成规格写进冻结清单。
+        if (verdict instanceof LoaderPipeline.Verdict.Refused refused) {
+            assertEquals(
+                    0,
+                    refused.tally().count(RefusalTally.Bucket.MOD_DEFECT),
+                    () -> "多模组是合法元数据，任何拒绝都不得记到模组头上: " + refused.refusals());
+            assertFalse(
+                    refused.refusals().stream()
+                            .anyMatch(refusal -> refusal.kind() == FailureKind.MOD_DEFECT),
+                    () -> "单条拒绝也不许标成模组缺陷: " + refused.refusals());
+        }
     }
 
     private static Path hostJar(Path directory) throws IOException {

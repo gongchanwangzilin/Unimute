@@ -30,8 +30,10 @@ class MixinPreflightTest {
         MixinPreflight.Result.Refused refused = assertInstanceOf(MixinPreflight.Result.Refused.class, result);
         assertEquals(1, refused.refusals().size());
         LoadRefusal refusal = refused.refusals().get(0);
-        assertEquals(FailureKind.MOD_DEFECT, refusal.kind(), "required=true 的目标缺失是模组声明落空");
-        assertEquals("MIXIN_REQUIRED_TARGET_UNRESOLVED", refusal.code());
+        // a03c90423 之后：注册表里没有投影表、目标是官方名，这一档记「名字没投过去」（我方债），
+        // 不是「模组声明的目标落空」（模组缺陷）——旧断言写的是后者，比代码旧。
+        assertEquals(FailureKind.LOADER_DEFECT, refusal.kind(), "名字没投过去是我们的事");
+        assertEquals("MIXIN_TARGET_NAME_NOT_PROJECTED", refusal.code());
         assertEquals("examplemod", refusal.subject(), "subject 保持为 mod id");
         assertEquals("CLS-005", refusal.clause());
         assertTrue(refusal.detail().contains("net.minecraft.client.MinecraftClient#tick()V"));

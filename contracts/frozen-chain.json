@@ -1562,5 +1562,15 @@
     "parentCommit" : "5cf75dc851c3f2bcc35ae3bfd898d325a3d81406",
     "changed" : [ "src/test/java/dev/unimute/boot/launchchoice/LaunchChoiceScreenTest.java", "src/test/java/dev/unimute/host/HudOverlayDispatchTest.java", "src/test/java/dev/unimute/host/arbitration/ArbitrationChoicesTest.java", "src/test/java/dev/unimute/host/arbitration/ArbitratorTest.java", "src/test/java/dev/unimute/host/arbitration/CompatFamiliesTest.java", "src/test/java/dev/unimute/host/arbitration/DependencyClosureTest.java", "src/test/java/dev/unimute/host/arbitration/DisabledModsTest.java", "src/test/java/dev/unimute/host/arbitration/LaunchArbitrationTest.java", "src/test/java/dev/unimute/inject/BytecodeEvidence.java" ],
     "reason" : "新增 8 项、变更 0 项、移除 0 项——L4-inject 的 src/test/java/dev/unimute/inject/BytecodeEvidence.java 与 L5-host 的 src/test/java/dev/unimute/host/arbitration/*.java 六件、src/test/java/dev/unimute/boot/launchchoice/LaunchChoiceScreenTest.java；依据 CLS-016（契约冻结：新增测试文件进清单）。"
+  }, {
+    "seq" : 156,
+    "version" : "1.2.183",
+    "manifestSha256" : "df7a5cd436898d7ddfd3ab8121c13c93dde1c31b6e792eb644e69593288e33c6",
+    "anchorSha256" : "e8fe0e49369c12cef8df7b9350dbc388c4bc5ea63886b12bddbd5d6329fb0f13",
+    "previousEntrySha256" : "ad9f6cf7a502546cd5ca149bc1090e2b8f5860a0468ea30355c4038a47d93953",
+    "commit" : "47ec07b72a0f80de3576183be27202340cb3b63d",
+    "parentCommit" : "24f99d680d62c4c7c000c4d9a77c50e0fde5b3d1",
+    "changed" : [ "src/test/java/dev/unimute/preflight/host/ClassCoverageTest.java", "src/test/java/dev/unimute/preflight/host/HostMemberAccessTest.java", "src/test/java/dev/unimute/preflight/host/MappingProfileForVersionTest.java" ],
+    "reason" : "新增 1 项、变更 0 项、移除 0 项——src/test/java/dev/unimute/preflight/host/MappingProfileForVersionTest.java（L3 的「按版本取档案、查不到返回空」用例）；依据 CLS-016（契约冻结：新增测试文件进清单）。"
   } ]
 }

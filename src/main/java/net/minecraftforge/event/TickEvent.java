@@ -5,6 +5,7 @@ import java.util.function.BooleanSupplier;
 import net.minecraft.class_1132;
 import net.minecraft.class_1657;
 import net.minecraft.class_1937;
+import net.minecraft.class_3222;
 import net.minecraftforge.eventbus.api.Event;
 import net.minecraftforge.fml.LogicalSide;
 
@@ -17,7 +18,10 @@ import net.minecraftforge.fml.LogicalSide;
  *       构造器 {@code (Type, LogicalSide, Phase)}；</li>
  *   <li>子类 {@code ServerTickEvent(Phase, BooleanSupplier, MinecraftServer)}、
  *       {@code ClientTickEvent(Phase)}、{@code PlayerTickEvent(Phase, Player)}、
- *       {@code LevelTickEvent(LogicalSide, Phase, Level, BooleanSupplier)}；</li>
+ *       {@code LevelTickEvent(LogicalSide, Phase, Level, BooleanSupplier)}、
+ *       {@code RenderTickEvent(Phase, float)}；</li>
+ *   <li>{@code PlayerTickEvent} 的 side **按玩家实例判**（{@code ServerPlayer ? SERVER : CLIENT}），
+ *       不是按构造器写死——写死会让客户端玩家的监听器被当成服务端侧，静默错。</li>
  *   <li>{@code haveTime()} 在服务端/关卡那两个子类上存在，语义是「这个 tick 还剩不到 50ms」——
  *       上游就是问 {@code BooleanSupplier}，所以这里把那个 supplier 原样存着并直接问它，
  *       不自己另算一份时间。</li>
@@ -88,8 +92,19 @@ public class TickEvent extends Event {
         public final class_1657 player;
 
         public PlayerTickEvent(Phase phase, class_1657 player) {
-            super(Type.PLAYER, LogicalSide.SERVER, phase);
+            super(Type.PLAYER, player instanceof class_3222 ? LogicalSide.SERVER : LogicalSide.CLIENT, phase);
             this.player = Objects.requireNonNull(player, "player");
+        }
+    }
+
+    /** 渲染帧 tick：{@code renderTickTime} 是本帧的插值进度，上游同样原样存着。 */
+    public static class RenderTickEvent extends TickEvent {
+
+        public final float renderTickTime;
+
+        public RenderTickEvent(Phase phase, float renderTickTime) {
+            super(Type.RENDER, LogicalSide.CLIENT, phase);
+            this.renderTickTime = renderTickTime;
         }
     }
 

@@ -525,6 +525,25 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         }
     }
 
+    /** 二进制名 ↔ 内部名只差分隔符；两处都出现，写一次。 */
+    private static String internalOf(String binaryName) {
+        return binaryName.replace('.', '/');
+    }
+
+    /** 字节的前 8 位 sha256：诊断行里要能分辨「同一份」与「不同份」，又不必贴整段十六进制。 */
+    private static String sha8(byte[] bytes) {
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes);
+            StringBuilder text = new StringBuilder(8);
+            for (int index = 0; index < 4; index++) {
+                text.append(String.format("%02x", digest[index]));
+            }
+            return text.toString();
+        } catch (java.security.NoSuchAlgorithmException absent) {
+            throw new IllegalStateException("JDK 没有 SHA-256，无法给出字节指纹", absent);
+        }
+    }
+
     /** 某只加载器握不握着这份字节：只看资源表，不装类——装类就有副作用，而这里只做观测。 */
     private static boolean holdsClass(ClassLoader loader, String internal) {
         return loader != null && loader.getResource(internal + ".class") != null;
@@ -543,10 +562,19 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
     }
 
     /**
-     * 按名在模组加载器里找这个类。
+     * 按名在模组加载器里找这个类，同名出现在多个制品时按**来源格式与字节**三分。
      *
-     * <p>几个模组声明同一个类名是冲突，不是「先到者胜」：先到者胜会让另一个模组的 {@code instanceof}
-     * 静默失效，而日志上什么都看不出来。所以这里带名字与两个模组 id 直接抛。
+     * <p>三种结局，缺一条都会把一种真实情形当成另一种：
+     * <ol>
+     *   <li><b>同一来源格式的两件都声明同名类</b> → 拒绝。这是模组之间打架，先到者胜会让另一个模组的
+     *       {@code instanceof} 静默失效。</li>
+     *   <li><b>不同来源格式、字节逐字节相同</b> → 合并。那是同一份库被打进两个制品（自带的
+     *       {@code kotlin-stdlib}、{@code joml} 这类），两份字节是同一个类，只装一份，类型身份只有一个。</li>
+     *   <li><b>不同来源格式、字节不同</b> → 拒绝，并点名两侧制品与各自字节的 sha。同名的两份不同字节
+     *       是两个不同的类，挑哪一份都会让另一侧的调用拿到错的方法表。</li>
+     * </ol>
+     *
+     * <p>合并选哪一份必须**确定性**：按模组 id 字典序取第一个，否则两次启动可能装进不同的那一份。
      */
     private Class<?> modClass(String binaryName) {
         List<ModClassLoader> owners = new java.util.ArrayList<>(2);
@@ -560,14 +588,39 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         if (owners.isEmpty()) {
             return null;
         }
-        if (owners.size() > 1) {
-            throw new IllegalStateException("类名冲突：" + binaryName + " 同时出现在模组 "
-                    + owners.stream().map(ModClassLoader::modId).toList()
-                    + " 的制品里；冲突不降级——先到者胜会让另一个模组的 instanceof 静默失效");
-        }
         // 用 loadOwn 而不是 load：load 会先委托父加载器（就是本加载器），本加载器又回头问模组，
         // 同一个名字来回委托直到栈耗尽。这里直接由那只加载器定义自己的字节，单向。
-        return owners.get(0).loadOwn(binaryName);
+        if (owners.size() == 1) {
+            return owners.get(0).loadOwn(binaryName);
+        }
+        owners.sort(java.util.Comparator.comparing(ModClassLoader::modId));
+        java.util.Set<String> families = new java.util.LinkedHashSet<>();
+        for (ModClassLoader owner : owners) {
+            families.add(owner.sourceLoader());
+        }
+        String described = owners.stream()
+                .map(owner -> owner.modId() + "(" + owner.sourceLoader() + ", " + owner.jar().getFileName() + ")")
+                .collect(java.util.stream.Collectors.joining(" 与 "));
+        if (families.size() < owners.size()) {
+            throw new IllegalStateException("类名冲突：" + binaryName + " 同时出现在 " + described
+                    + " 的制品里，且其中两件是同一来源格式；冲突不降级——先到者胜会让另一个模组的 instanceof 静默失效");
+        }
+        ModClassLoader first = owners.get(0);
+        byte[] reference = first.classBytesOf(internalOf(binaryName));
+        for (ModClassLoader other : owners.subList(1, owners.size())) {
+            byte[] bytes = other.classBytesOf(internalOf(binaryName));
+            if (!java.util.Arrays.equals(reference, bytes)) {
+                throw new IllegalStateException("类名冲突：" + binaryName + " 在 " + described
+                        + " 里字节不同（" + sha8(reference) + " vs " + sha8(bytes)
+                        + "）；跨来源格式的同名类只允许逐字节相同（同一份库被打进两个制品），"
+                        + "不同就是两个类，装哪一份都会让另一侧拿到错的方法表");
+            }
+        }
+        // 合并：只装一份，但必须说出来——「两个制品里都有这个类、我们用了一份」是观测，不许静默。
+        System.out.println("modclass-merge name=" + binaryName + " mods=" + owners.stream()
+                .map(ModClassLoader::modId).toList() + " families=" + families
+                + " bytes.sha256=" + sha8(reference) + " 决定=取 " + first.modId());
+        return first.loadOwn(binaryName);
     }
 
     /**

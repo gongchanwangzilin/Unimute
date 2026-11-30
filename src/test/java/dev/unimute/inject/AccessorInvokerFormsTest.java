@@ -318,6 +318,135 @@ class AccessorInvokerFormsTest {
         assertTrue(outcome.transformedClasses().isEmpty());
     }
 
+    @Test
+    void invokerToAVoidTargetEndsWithReturn() throws Exception {
+        // 返回 void 的桥必须以 RETURN 收尾：IRETURN 在栈上没有值时是非法字节码（VerifyError）。
+        byte[] hostBytes = TransformFixtures.classFile(HOST_INTERNAL, "java/lang/Object",
+                List.of(new FieldSpec("seen", "I", Opcodes.ACC_PRIVATE)),
+                List.of(new MethodSpec("accept", "(I)V", Opcodes.ACC_PRIVATE, visitor -> {
+                    visitor.visitVarInsn(Opcodes.ALOAD, 0);
+                    visitor.visitVarInsn(Opcodes.ILOAD, 1);
+                    visitor.visitFieldInsn(Opcodes.PUTFIELD, HOST_INTERNAL, "seen", "I");
+                    visitor.visitInsn(Opcodes.RETURN);
+                }),
+                        new MethodSpec("<init>", "()V", Opcodes.ACC_PUBLIC, visitor -> {
+                            visitor.visitVarInsn(Opcodes.ALOAD, 0);
+                            visitor.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V",
+                                    false);
+                            visitor.visitInsn(Opcodes.RETURN);
+                        })));
+        InjectionEngine.Outcome outcome = transform(hostBytes, List.of(handler(
+                "callAccept", "(I)V", Opcodes.ACC_PUBLIC, INVOKER)));
+
+        single(outcome, InjectionEngine.Status.APPLIED);
+        Class<?> type = define(Map.of(HOST_INTERNAL, outcome.transformedClasses().get(HOST_INTERNAL)), HOST_INTERNAL);
+        Object instance = instantiate(type);
+        call(instance, "callAccept", new Class<?>[] {int.class}, 5);
+        Field field = type.getDeclaredField("seen");
+        field.setAccessible(true);
+        assertEquals(5, field.getInt(instance));
+    }
+
+    @Test
+    void staticInvokerWithMixedWideArgumentsOffsetsEverySlot() throws Exception {
+        // (JI)I：long 占两格，第二个形参在槽位 2。槽位算错就是读到一半的 long。
+        byte[] hostBytes = TransformFixtures.classFile(HOST_INTERNAL, "java/lang/Object", List.of(),
+                List.of(new MethodSpec("add", "(JI)I", Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC, visitor -> {
+                    visitor.visitVarInsn(Opcodes.LLOAD, 0);
+                    visitor.visitInsn(Opcodes.L2I);
+                    visitor.visitVarInsn(Opcodes.ILOAD, 2);
+                    visitor.visitInsn(Opcodes.IADD);
+                    visitor.visitInsn(Opcodes.IRETURN);
+                })));
+        InjectionEngine.Outcome outcome = transform(hostBytes, List.of(handler(
+                "callAdd", "(JI)I", Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC | Opcodes.ACC_ABSTRACT, INVOKER)));
+
+        single(outcome, InjectionEngine.Status.APPLIED);
+        Class<?> type = define(Map.of(HOST_INTERNAL, outcome.transformedClasses().get(HOST_INTERNAL)), HOST_INTERNAL);
+        assertEquals(10, callStatic(type, "callAdd", new Class<?>[] {long.class, int.class}, 7L, 3));
+    }
+
+    @Test
+    void instanceInvokerWithWideArgumentsAndWideReturnKeepsSlots() throws Exception {
+        // (JII)J：this 占槽位 0，形参从 1 起，long 再占两格。
+        byte[] hostBytes = TransformFixtures.classFile(HOST_INTERNAL, "java/lang/Object", List.of(),
+                List.of(new MethodSpec("sum", "(JII)J", Opcodes.ACC_PRIVATE, visitor -> {
+                    visitor.visitVarInsn(Opcodes.LLOAD, 1);
+                    visitor.visitVarInsn(Opcodes.ILOAD, 3);
+                    visitor.visitInsn(Opcodes.I2L);
+                    visitor.visitInsn(Opcodes.LADD);
+                    visitor.visitVarInsn(Opcodes.ILOAD, 4);
+                    visitor.visitInsn(Opcodes.I2L);
+                    visitor.visitInsn(Opcodes.LADD);
+                    visitor.visitInsn(Opcodes.LRETURN);
+                }),
+                        new MethodSpec("<init>", "()V", Opcodes.ACC_PUBLIC, visitor -> {
+                            visitor.visitVarInsn(Opcodes.ALOAD, 0);
+                            visitor.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V",
+                                    false);
+                            visitor.visitInsn(Opcodes.RETURN);
+                        })));
+        InjectionEngine.Outcome outcome = transform(hostBytes, List.of(handler(
+                "callSum", "(JII)J", Opcodes.ACC_PUBLIC, INVOKER)));
+
+        single(outcome, InjectionEngine.Status.APPLIED);
+        Class<?> type = define(Map.of(HOST_INTERNAL, outcome.transformedClasses().get(HOST_INTERNAL)), HOST_INTERNAL);
+        Object instance = instantiate(type);
+        assertEquals(60L, call(instance, "callSum", new Class<?>[] {long.class, int.class, int.class},
+                50L, 7, 3));
+    }
+
+    @Test
+    void instanceInvokerForwardsWideArgumentsToAStaticVoidTarget() throws Exception {
+        // 实例处理器 → 静态 void 目标：不压 this、形参从槽位 1 起、long 占两格、以 RETURN 收尾，四件事一起对。
+        byte[] hostBytes = TransformFixtures.classFile(HOST_INTERNAL, "java/lang/Object",
+                List.of(new FieldSpec("seen", "J", Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC)),
+                List.of(new MethodSpec("record", "(JI)V", Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC, visitor -> {
+                    visitor.visitVarInsn(Opcodes.LLOAD, 0);
+                    visitor.visitVarInsn(Opcodes.ILOAD, 2);
+                    visitor.visitInsn(Opcodes.I2L);
+                    visitor.visitInsn(Opcodes.LADD);
+                    visitor.visitFieldInsn(Opcodes.PUTSTATIC, HOST_INTERNAL, "seen", "J");
+                    visitor.visitInsn(Opcodes.RETURN);
+                }),
+                        new MethodSpec("<init>", "()V", Opcodes.ACC_PUBLIC, visitor -> {
+                            visitor.visitVarInsn(Opcodes.ALOAD, 0);
+                            visitor.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V",
+                                    false);
+                            visitor.visitInsn(Opcodes.RETURN);
+                        })));
+        InjectionEngine.Outcome outcome = transform(hostBytes, List.of(handler(
+                "callRecord", "(JI)V", Opcodes.ACC_PUBLIC, INVOKER)));
+
+        single(outcome, InjectionEngine.Status.APPLIED);
+        Class<?> type = define(Map.of(HOST_INTERNAL, outcome.transformedClasses().get(HOST_INTERNAL)), HOST_INTERNAL);
+        Object instance = instantiate(type);
+        call(instance, "callRecord", new Class<?>[] {long.class, int.class}, 40L, 2);
+        Field field = type.getDeclaredField("seen");
+        field.setAccessible(true);
+        assertEquals(42L, field.getLong(null));
+    }
+
+    @Test
+    void staticInvokerForwardsToAStaticVoidTarget() throws Exception {
+        byte[] hostBytes = TransformFixtures.classFile(HOST_INTERNAL, "java/lang/Object",
+                List.of(new FieldSpec("seen", "I", Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC)),
+                List.of(new MethodSpec("record", "(I)V", Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC, visitor -> {
+                    visitor.visitVarInsn(Opcodes.ILOAD, 0);
+                    visitor.visitFieldInsn(Opcodes.PUTSTATIC, HOST_INTERNAL, "seen", "I");
+                    visitor.visitInsn(Opcodes.RETURN);
+                })));
+        InjectionEngine.Outcome outcome = transform(hostBytes, List.of(handler(
+                "callRecord", "(I)V", Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC | Opcodes.ACC_ABSTRACT, INVOKER)));
+
+        single(outcome, InjectionEngine.Status.APPLIED);
+        Class<?> type = define(Map.of(HOST_INTERNAL, outcome.transformedClasses().get(HOST_INTERNAL)), HOST_INTERNAL);
+        callStatic(type, "callRecord", new Class<?>[] {int.class}, 9);
+        Field field = type.getDeclaredField("seen");
+        field.setAccessible(true);
+        assertEquals(9, field.getInt(null));
+    }
+
     // ---------------------------------------------------------------- 缺字段/缺方法的拒绝理由
 
     @Test

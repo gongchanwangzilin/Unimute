@@ -73,6 +73,15 @@ public final class HostIndexJarBuilder {
      */
     private static final String TYPE_ALIAS_ENTRY = "META-INF/unimute-type-alias.tsv";
 
+    /**
+     * yarn ↔ intermediary 的对照，**单独一张**，不与 {@link #TYPE_ALIAS_ENTRY} 混。
+     *
+     * <p>混起来就成了「三个名字」的表：mojmap↔intermediary 是同一类型的两个名字，
+     * yarn↔intermediary 是另一族命名体系的两个名字，读者会分不清哪一对在同一侧。
+     * 每行 {@code yarn 内部名	yarn 对应的 intermediary 内部名}，升序，无表头，同名不写行。
+     */
+    private static final String YARN_ALIAS_ENTRY = "META-INF/unimute-yarn-alias.tsv";
+
     /** provenance 必须齐全的项。少了一项，消费方分辨不出「接口本来没字段」与「我们写漏了」。 */
     private static final List<String> PROVENANCE_KEYS = List.of(
             "source.classes",
@@ -233,6 +242,25 @@ public final class HostIndexJarBuilder {
             HostSrgMappings officialNames,
             HostNameMappings mojmapToIntermediary)
             throws IOException {
+        return project(clientJar, outputJar, naming, extraJars, officialNames, mojmapToIntermediary, null);
+    }
+
+    /**
+     * 同上，并把 yarn 别名表原样并入产物。
+     *
+     * @param yarnAliasTable {@code yarn-alias-<sha8>.tsv}（{@code YarnAliasTableMain} 的产物）；
+     *     为 null 时不产出该条目，provenance 记 {@code type.alias.yarn.rows=none}。
+     *     表按内容寻址，sha 写进 provenance，消费方据此判断「读的是哪一份 yarn」
+     */
+    public static Projection project(
+            Path clientJar,
+            Path outputJar,
+            HostNameMappings naming,
+            List<Path> extraJars,
+            HostSrgMappings officialNames,
+            HostNameMappings mojmapToIntermediary,
+            Path yarnAliasTable)
+            throws IOException {
         Path source = requireFile(clientJar, "clientJar");
         Path target = requireTarget(outputJar, "outputJar");
         Objects.requireNonNull(naming, "命名空间对照不得为空");
@@ -277,6 +305,19 @@ public final class HostIndexJarBuilder {
         List<String> aliasRows = mojmapToIntermediary == null
                 ? List.of()
                 : typeAliasRows(entries.keySet(), mojmapToIntermediary);
+        int yarnAliasRows = 0;
+        String yarnAliasSha = "none";
+        if (yarnAliasTable != null) {
+            Path yarnTable = requireFile(yarnAliasTable, "yarnAliasTable");
+            byte[] yarnBytes = Files.readAllBytes(yarnTable);
+            entries.put(YARN_ALIAS_ENTRY, yarnBytes);
+            yarnAliasSha = sha256(yarnTable);
+            for (String line : new String(yarnBytes, StandardCharsets.UTF_8).split("\n")) {
+                if (!line.isBlank()) {
+                    yarnAliasRows++;
+                }
+            }
+        }
         if (!aliasRows.isEmpty()) {
             entries.put(TYPE_ALIAS_ENTRY, (String.join("\n", aliasRows) + "\n")
                     .getBytes(StandardCharsets.UTF_8));
@@ -293,6 +334,8 @@ public final class HostIndexJarBuilder {
                         officialNames != null,
                         aliasRows.size(),
                         mojmapToIntermediary != null,
+                        yarnAliasRows,
+                        yarnAliasSha,
                         sources,
                         naming,
                         members,
@@ -357,11 +400,26 @@ public final class HostIndexJarBuilder {
             HostSrgMappings officialNames,
             HostNameMappings mojmapToIntermediary)
             throws IOException {
+        return projectAddressed(
+                clientJar, outputDirectory, naming, extraJars, officialNames, mojmapToIntermediary, null);
+    }
+
+    /** 按内容寻址产出，并把 yarn 别名表一并并入（见 {@link #YARN_ALIAS_ENTRY}）。 */
+    public static Projection projectAddressed(
+            Path clientJar,
+            Path outputDirectory,
+            HostNameMappings naming,
+            List<Path> extraJars,
+            HostSrgMappings officialNames,
+            HostNameMappings mojmapToIntermediary,
+            Path yarnAliasTable)
+            throws IOException {
         Path directory = requireDirectory(outputDirectory, "outputDirectory");
         Path temporary = Files.createTempFile(directory, "host-index-", ".tmp.jar");
         Projection written;
         try {
-            written = project(clientJar, temporary, naming, extraJars, officialNames, mojmapToIntermediary);
+            written = project(
+                    clientJar, temporary, naming, extraJars, officialNames, mojmapToIntermediary, yarnAliasTable);
             Path addressed = directory.resolve(contentAddressedName(clientJar, naming, written.sha256()));
             if (Files.exists(addressed)) {
                 Files.delete(temporary);
@@ -854,6 +912,8 @@ public final class HostIndexJarBuilder {
             boolean overlayOfficial,
             int aliasRows,
             boolean aliasTableSupplied,
+            int yarnAliasRows,
+            String yarnAliasSha,
 
             Map<String, SourceClass> sources,
             HostNameMappings naming,
@@ -878,6 +938,10 @@ public final class HostIndexJarBuilder {
         text.append("source.extra.jars=").append(overlays.size()).append('\n');
         text.append("source.extra.classes.added=").append(extraClasses).append('\n');
         text.append("source.extra.classes.skipped.duplicate=").append(extraSkipped).append('\n');
+        text.append("type.alias.yarn.rows=")
+                .append(yarnAliasRows == 0 ? "none" : Integer.toString(yarnAliasRows))
+                .append('\n');
+        text.append("type.alias.yarn.table.sha256=").append(yarnAliasSha).append('\n');
         text.append("type.alias.rows=").append(aliasTableSupplied ? Integer.toString(aliasRows) : "none").append('\n');
         text.append("source.extra.namespace=").append(overlayOfficial ? "mojmap-identity" : "as-is").append('\n');
         text.append("source.extra.members.srg.unresolved=").append(srgUnresolved).append('\n');

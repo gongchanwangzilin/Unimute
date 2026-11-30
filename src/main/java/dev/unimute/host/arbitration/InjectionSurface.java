@@ -20,8 +20,14 @@ import java.util.TreeSet;
  *
  * <h2>数据来源与「不许自己再解析一遍」</h2>
  *
- * <p>按主导者 2026-11-30 的裁定，注入面由 L4 按制品产出 {@code injection-surface.json}，
- * 这里只读，<b>不重新解析 mixin 配置</b>——同一件事两份解析早晚分叉，而分叉出来的结论会指向模组。
+ * <p>按主导者 2026-11-30 的裁定，注入面由 L4 按制品产出（当前交付在
+ * {@code handoffs/injection-surface-r13/}，一件制品一个 {@code <jar>.json}），这里只读，
+ * <b>不重新解析 mixin 配置</b>——同一件事两份解析早晚分叉，而分叉出来的结论会指向模组。
+ *
+ * <p>读的 schema 就是 L4 那一份：
+ * {@code {artifact, naming, classesChanged, overwrites, unresolved, entries[{target, kind, count}]}}。
+ * {@code naming} 不是 {@code intermediary} 的、以及 {@code unresolved>0} 的，都必须留痕——
+ * 前者比出来的一定是零重叠，后者说明我们的视野有洞；两种都<b>不许</b>被读成「这件制品不碰任何地方」。
  *
  * <h2>两种证据面必须分开报</h2>
  *
@@ -36,13 +42,19 @@ import java.util.TreeSet;
  */
 public final class InjectionSurface {
 
-    /** 改写种类。判据来自注解原样，不由我们二次推断。 */
+    /**
+     * 改写种类，取值域就是 L4 产出的 {@code kind} 原串，不由我们二次推断。
+     *
+     * <p>L4 的对照表：{@code OVERWRITE} 是 {@code @Overwrite}；{@code REDIRECT} 是 {@code @Redirect}；
+     * {@code INJECT} 是 {@code @Inject}；{@code ACCESSOR} 是 {@code @Accessor}/{@code @Invoker}；
+     * {@code OTHERS} 是 {@code @ModifyArg}/{@code @ModifyVariable}/{@code @ModifyConstant}。
+     */
     public enum RewriteKind {
         OVERWRITE,
         REDIRECT,
         INJECT,
-        MODIFY_ARG,
-        MODIFY_VARIABLE,
+        ACCESSOR,
+        OTHERS,
         /** 文件里写了我们不认识的种类：保留原串，按「算重叠但记一行」处理，不许静默丢。 */
         UNRECOGNIZED
     }
@@ -60,12 +72,40 @@ public final class InjectionSurface {
      * 一件制品的注入面。
      *
      * @param hasReferences 文件里是否真的带了引用面。{@code false} 时「被波及的模组」不可计算，必须说出来
+     * @param naming        {@code entries} 里的目标名是哪套命名（L4 目前只产 {@code intermediary}）
+     * @param unresolved    本制品<b>没落成的声明条数</b>（{@code REFUSED + LOCATED + SKIPPED}）。
+     *                      {@code entries} 为空不等于「它什么都不改」——可能只是目标名解析不到，
+     *                      所以这一栏必须读、必须印
      */
-    public record Surface(String artifact, List<String> mods, List<Ref> rewrites, List<Ref> references, boolean hasReferences) {
+    public record Surface(
+            String artifact,
+            List<Ref> rewrites,
+            List<Ref> references,
+            boolean hasReferences,
+            String naming,
+            int unresolved) {
         public Surface {
-            mods = List.copyOf(mods);
             rewrites = List.copyOf(rewrites);
             references = List.copyOf(references);
+            naming = naming == null || naming.isBlank() ? "intermediary" : naming;
+            if (unresolved < 0) {
+                throw new IllegalArgumentException("surface.unresolved 不得为负：" + unresolved);
+            }
+        }
+
+        /** 只带改写面与「引用面在不在」的老形态（合成用例，以及还没有 unresolved 栏的旧文件）。 */
+        public Surface(String artifact, List<Ref> rewrites, List<Ref> references, boolean hasReferences) {
+            this(artifact, rewrites, references, hasReferences, "intermediary", 0);
+        }
+
+        /** 目标名是不是与宿主表同一套命名。不同命名之间比出来的一定是「零重叠」，那种零不许当结论。 */
+        public boolean comparableWithHost() {
+            return "intermediary".equalsIgnoreCase(naming);
+        }
+
+        /** 视野是否完整：{@code unresolved>0} 说明还有我们没解析到的声明，不能拿它证明「没碰过」。 */
+        public boolean visionComplete() {
+            return unresolved == 0 && comparableWithHost();
         }
 
         public Set<String> rewriteTargets() {
@@ -221,9 +261,14 @@ public final class InjectionSurface {
 
     private static Surface surfaceOf(JsonNode node, Path file, List<String> notes) {
         String artifact = node.path("artifact").asText("");
-        List<String> mods = new ArrayList<>();
-        node.path("mods").forEach(mod -> mods.add(mod.asText()));
-        List<Ref> rewrites = refsOf(node.path("rewrites"), notes, artifact);
+        String naming = node.path("naming").asText("intermediary");
+        int unresolved = node.path("unresolved").asInt(0);
+        JsonNode entries = node.path("entries");
+        if (!entries.isArray()) {
+            throw new IllegalStateException("注入面文件里没有 entries 数组（" + file + "，artifact=" + artifact
+                    + "）：L4 的 schema 是 {artifact, naming, classesChanged, overwrites, unresolved, entries[]}");
+        }
+        List<Ref> rewrites = refsOf(entries, notes, artifact);
         JsonNode referenceNode = node.path("references");
         boolean hasReferences = referenceNode.isArray();
         List<Ref> references = hasReferences ? refsOf(referenceNode, notes, artifact) : List.of();
@@ -231,7 +276,16 @@ public final class InjectionSurface {
             notes.add("injection-surface-no-references artifact=" + artifact + " file=" + file.getFileName()
                     + "：没有引用面，「被波及的模组」这一栏本次算不出来");
         }
-        return new Surface(artifact, mods, rewrites, references, hasReferences);
+        if (!"intermediary".equalsIgnoreCase(naming)) {
+            notes.add("injection-surface-naming artifact=" + artifact + " naming=" + naming
+                    + "：与宿主表（intermediary）不是同一套命名，本件的重叠面不可比，跳过");
+        }
+        if (unresolved > 0) {
+            notes.add("injection-surface-vision-gap artifact=" + artifact + " unresolved=" + unresolved
+                    + " entries=" + rewrites.size()
+                    + "：这些声明我们没解析到目标，entries 少不代表它不动别处");
+        }
+        return new Surface(artifact, rewrites, references, hasReferences, naming, unresolved);
     }
 
     private static java.util.Optional<RewriteKind> kindOf(String text) {
@@ -278,7 +332,15 @@ public final class InjectionSurface {
             referencesAvailable = referencesAvailable && surface.hasReferences();
         }
         List<String> notes = new ArrayList<>();
+        long visionGaps = surfaces.values().stream().filter(surface -> !surface.visionComplete()).count();
+        if (visionGaps > 0) {
+            notes.add("overlap-vision-gap artifacts=" + visionGaps + " of " + surfaces.size()
+                    + "：这些制品有没解析到的声明，下面的重叠数只会偏小，不会偏大");
+        }
         for (Surface owner : surfaces.values()) {
+            if (!owner.comparableWithHost()) {
+                continue;
+            }
             Set<String> targets = new TreeSet<>();
             for (String target : owner.rewriteTargets()) {
                 if (scope.excluded(target)) {
@@ -292,7 +354,7 @@ public final class InjectionSurface {
             }
             Set<String> victims = new TreeSet<>();
             for (Surface other : surfaces.values()) {
-                if (other.artifact().equals(owner.artifact())) {
+                if (other.artifact().equals(owner.artifact()) || !other.comparableWithHost()) {
                     continue;
                 }
                 if (!java.util.Collections.disjoint(targets, filtered(other.rewriteTargets(), scope))) {

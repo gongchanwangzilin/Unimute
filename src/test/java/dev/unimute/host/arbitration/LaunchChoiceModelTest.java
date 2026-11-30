@@ -222,7 +222,7 @@ class LaunchChoiceModelTest {
         List<String> lines = model.lines();
         List<String> tail = lines.subList(lines.size() - model.optionCount(), lines.size());
 
-        assertEquals(model.options().stream().map(LaunchChoiceModel.Option::label).toList(), tail,
+        assertEquals(model.options().stream().map(model::optionLine).toList(), tail,
                 "窗口按下标取的是尾部 optionCount 行：尾部不是选项，选项就会错位到说明行上");
     }
 

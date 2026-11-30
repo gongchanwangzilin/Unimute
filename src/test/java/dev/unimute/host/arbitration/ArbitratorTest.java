@@ -157,7 +157,6 @@ class ArbitratorTest {
         Map<String, InjectionSurface.Surface> surfaces = new LinkedHashMap<>();
         surfaces.put("sodium.jar", new InjectionSurface.Surface(
                 "sodium.jar",
-                List.of("sodium"),
                 List.of(new InjectionSurface.Ref(shared, InjectionSurface.RewriteKind.OVERWRITE, "OVERWRITE"),
                         new InjectionSurface.Ref(vendored, InjectionSurface.RewriteKind.OVERWRITE, "OVERWRITE")),
                 List.of(),
@@ -165,7 +164,6 @@ class ArbitratorTest {
         for (String other : List.of("a.jar", "b.jar", "c.jar")) {
             surfaces.put(other, new InjectionSurface.Surface(
                     other,
-                    List.of(other.replace(".jar", "")),
                     List.of(new InjectionSurface.Ref(shared, InjectionSurface.RewriteKind.INJECT, "INJECT")),
                     List.of(),
                     false));
@@ -193,11 +191,11 @@ class ArbitratorTest {
         String shared = "net/minecraft/class_761#method_3252()V";
         Map<String, InjectionSurface.Surface> surfaces = new LinkedHashMap<>();
         surfaces.put("sodium.jar", new InjectionSurface.Surface(
-                "sodium.jar", List.of("sodium"),
+                "sodium.jar",
                 List.of(new InjectionSurface.Ref(shared, InjectionSurface.RewriteKind.OVERWRITE, "OVERWRITE")),
                 List.of(), false));
         surfaces.put("a.jar", new InjectionSurface.Surface(
-                "a.jar", List.of("alpha"),
+                "a.jar",
                 List.of(new InjectionSurface.Ref(shared, InjectionSurface.RewriteKind.INJECT, "INJECT")),
                 List.of(), false));
 

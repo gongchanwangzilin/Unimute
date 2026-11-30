@@ -4,12 +4,17 @@ import dev.unimute.depend.DependencyGraph;
 import dev.unimute.failure.Attribution;
 import dev.unimute.failure.AttributionTable;
 import dev.unimute.failure.LoadRefusal;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -391,7 +396,8 @@ public final class Arbitrator {
         String condition = declared.versionRange().isBlank() ? "none" : declared.versionRange();
         List<String> evidence = List.of(
                 "declared_by=" + artifact.fileName(),
-                "declares_breaks=" + declared.modId() + " range=" + condition,
+                "declares_breaks=" + declared.modId() + " range=" + condition
+                        + (declared.source().isEmpty() ? "" : " source=" + declared.source()),
                 "present=" + String.join(",", targets),
                 "version-condition-unchecked range=" + condition
                         + "：版本求值器未接进仲裁，本行只陈述「谁声明了和谁不兼容」");
@@ -426,19 +432,111 @@ public final class Arbitrator {
             observations.add("global-impact-basis=rewrites-only：引用面缺失，「被波及的模组」只覆盖互相改写同一处的情形");
         }
         int threshold = input.rules().globalImpact().threshold();
+        Set<String> inBatch = new TreeSet<>();
+        input.artifacts().forEach(artifact -> inBatch.add(artifact.fileName()));
         List<ArbitrationFinding> findings = new ArrayList<>();
         List<String> artifacts = new ArrayList<>(overlap.affectedByArtifact().keySet());
         artifacts.sort(Comparator.naturalOrder());
         for (String artifact : artifacts) {
-            Set<String> affected = overlap.affectedBy(artifact);
-            if (affected.size() < threshold) {
+            if (!inBatch.contains(artifact)) {
+                observations.add("global-impact-outside-batch artifact=" + artifact
+                        + "：注入面里有它，本次启动没装它——移不走的制品不进这一问");
                 continue;
             }
-            findings.add(globalImpactFinding(artifact, affected, overlap, input));
-            observations.add("global-impact artifact=" + artifact + " affected=" + affected.size()
+            Set<String> affected = new TreeSet<>();
+            for (String other : overlap.affectedBy(artifact)) {
+                if (inBatch.contains(other)) {
+                    affected.add(other);
+                } else {
+                    observations.add("global-impact-outside-batch artifact=" + other + " victim-of=" + artifact
+                            + "：本次没装它，不计入弹片数");
+                }
+            }
+            if (affected.isEmpty()) {
+                continue;
+            }
+            Set<String> blast = new TreeSet<>();
+            for (String other : affected) {
+                Optional<String> pairing = expectedPairing(artifact, other, input);
+                if (pairing.isPresent()) {
+                    observations.add("global-impact-expected-pairing artifact=" + artifact + " other=" + other
+                            + " reason=" + pairing.get()
+                            + "：这一对本来就是配着用的（依赖或同族），共享目标不是「弹片」");
+                    continue;
+                }
+                blast.add(other);
+            }
+            observations.add("global-impact artifact=" + artifact + " blast=" + blast.size()
+                    + " shared=" + affected.size() + " excluded=" + (affected.size() - blast.size())
                     + " threshold=" + threshold + " basis=" + overlap.basis());
+            if (blast.size() < threshold) {
+                continue;
+            }
+            findings.add(globalImpactFinding(artifact, blast, overlap, input));
         }
         return findings;
+    }
+
+    /**
+     * 「这一对本来就是配着用的」：依赖（任一方向，经本批制品可达）或同一互斥家族。
+     *
+     * <p>为什么要剔掉：iris 按设计就会往 sodium 的类里注入（{@code iris} 还硬依赖 {@code sodium}），
+     * 两者共享 26 个目标是<b>设计如此</b>，不是弹片。把这种也算进「留它 / 留玩法」，
+     * 玩家会看到一句「在 sodium 和 iris 里选一个」——而那正是唯一正确的装法。
+     *
+     * <p>同族同理：互斥家族的成员共享目标早就由家族规则判过，再判一次就是同一件事两个结论。
+     */
+    private static Optional<String> expectedPairing(String ownerFile, String otherFile, Case input) {
+        Set<String> ownerMods = findArtifact(ownerFile, input.artifacts()).modIds();
+        Set<String> otherMods = findArtifact(otherFile, input.artifacts()).modIds();
+        if (dependsOnAny(ownerMods, otherMods, input.artifacts())) {
+            return Optional.of("dependency");
+        }
+        if (dependsOnAny(otherMods, ownerMods, input.artifacts())) {
+            return Optional.of("dependency-reverse");
+        }
+        for (CompatFamilies.Rule rule : input.rules().families()) {
+            if (rule.kind() != CompatFamilies.Kind.CONFLICT || !rule.exclusive()) {
+                continue;
+            }
+            if (intersects(ownerMods, rule.members()) && intersects(otherMods, rule.members())) {
+                return Optional.of("same-family:" + rule.family());
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** {@code from} 里有没有哪个 mod（沿本批制品的 {@code requires} 边、可传递）最终依赖到 {@code targets}。 */
+    private static boolean dependsOnAny(Set<String> from, Set<String> targets, List<ArbitrationArtifact> artifacts) {
+        Map<String, Set<String>> edges = new HashMap<>();
+        for (ArbitrationArtifact artifact : artifacts) {
+            for (ArbitrationArtifact.Member member : artifact.members()) {
+                edges.computeIfAbsent(member.modId(), key -> new TreeSet<>()).addAll(member.requires());
+            }
+        }
+        Deque<String> queue = new ArrayDeque<>(from);
+        Set<String> seen = new HashSet<>(from);
+        while (!queue.isEmpty()) {
+            String current = queue.poll();
+            for (String next : edges.getOrDefault(current, Set.of())) {
+                if (targets.contains(next)) {
+                    return true;
+                }
+                if (seen.add(next)) {
+                    queue.add(next);
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean intersects(Set<String> one, List<String> other) {
+        for (String candidate : other) {
+            if (one.contains(candidate)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static ArbitrationFinding globalImpactFinding(

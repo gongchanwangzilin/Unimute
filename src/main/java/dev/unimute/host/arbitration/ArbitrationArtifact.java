@@ -55,8 +55,8 @@ public record ArbitrationArtifact(
      *
      * <p>{@code breaks} 是<b>制品自己写下的证据</b>（描述符里的 {@code breaks} / {@code CONFLICTS}），
      * 优先级最高：这不是我们猜的兼容性，是模组作者的原话。版本条件跟声明一起带出来。
-     * 取数只有一条路：{@link BreaksSource#sourceOf}（现在读 L2 转换结果的依赖表，IR 的
-     * {@code Artifact.breaks[]} 落地后在那里换实现）。
+     * 取数只有一条路：{@link BreaksSource#sourceOf}（读 IR 的 {@code Artifact.breaks[]}，
+     * 由 L2 在转换时把三份描述符折进去；仲裁层自己不解析描述符）。
      */
     public record Member(String modId, String version, List<String> requires, List<Break> breaks) {
         public Member {
@@ -73,13 +73,24 @@ public record ArbitrationArtifact(
         }
     }
 
-    /** 一条「我和它不兼容」的声明：目标 id + 版本范围原文（可能为空 = 没有条件）。 */
-    public record Break(String modId, String versionRange) {
+    /**
+     * 一条「我和它不兼容」的声明：目标 id + 版本范围原文（可能为空 = 没有条件）+ 它写在制品内哪份描述符里。
+     *
+     * <p>{@code source} 是给开发者复核用的证据：同一批制品里三份描述符可能各写一条，
+     * 只说「某模组声明不兼容」而不说是哪份文件写的，复核的人就得重新把 jar 拆一遍。
+     */
+    public record Break(String modId, String versionRange, String source) {
         public Break {
             if (modId == null || modId.isBlank()) {
                 throw new IllegalArgumentException("break.modId 不得为空");
             }
             versionRange = versionRange == null ? "" : versionRange;
+            source = source == null || source.isBlank() ? "" : source;
+        }
+
+        /** 描述符来源不明的形态（老调用点与合成用例用）。 */
+        public Break(String modId, String versionRange) {
+            this(modId, versionRange, "");
         }
     }
 

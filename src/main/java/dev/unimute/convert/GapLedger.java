@@ -231,6 +231,11 @@ public final class GapLedger {
         if (declaration.startsWith("mixinConfig.parent")) {
             return CapabilityGapCodes.Code.MIXIN_CONFIG_PARENT_UNSUPPORTED.code();
         }
+        if (declaration.startsWith("entrypoint.method-reference")) {
+            // 「类在、方法那一侧不是我们认识的写法」（::new、带参数表的引用、多候选挑不出来）：
+            // 合法的 Java 写法，我们没承载 —— 我方债，不是模组写错。
+            return CapabilityGapCodes.Code.ENTRYPOINT_METHOD_REFERENCE_UNRESOLVED.code();
+        }
         if (declaration.equals("Unique")) {
             // 类级 @Unique 是合法上游用法（Unique.java:69 的 @Target 含 TYPE，MixinInfo 也接受），我们没承载它：
             // 记我方债、继续加载。真实输入：architectury-9.2.14-fabric.jar 的 MixinEffectInstance / MixinMinecraft。

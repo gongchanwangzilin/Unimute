@@ -53,6 +53,63 @@ public final class DependencyGraph {
     /** 一条求值后的边：谁声明、指向谁、什么类型、写了什么范围。 */
     public record Edge(String fromModId, String toModId, UmIr.DependencyKind kind, String versionRange, UmIr.Origin origin) {}
 
+    /**
+     * 一条依赖是用哪一档解析到的。六档的顺序就是枚举顺序，命中即停。
+     *
+     * <p>为什么要留这一列：同一个依赖可以由四种来源满足（同加载器、制品自带、跨加载器、垫片），
+     * 它们的可信度不同——跨加载器那条<b>语义可能不一致</b>，垫片那条<b>是我们的债</b>。不给这一列，
+     * 报表上四种结局长得一模一样。
+     */
+    public enum Tier {
+        /** 第 0 档：平台身份（{@code minecraft}/{@code forge}/…），由加载器作答，不是依赖。 */
+        PLATFORM("platform"),
+        /** 第 1 档：同加载器、同版本（声明恰好指到装载的这一件）。 */
+        EXACT("exact"),
+        /** 第 2 档：同加载器、落在声明区间内。 */
+        RANGE("range"),
+        /** 第 3 档：制品自带（JiJ / nested）。 */
+        NESTED("nested"),
+        /** 第 4 档：跨加载器、同 modid。**必须打印**：API 面可能有差异。 */
+        CROSS_LOADER("cross-loader"),
+        /** 第 5 档：我们的 API 面等价物（垫片）。**必须落缺口台账**，它是我们的债。 */
+        SHIM("shim"),
+        /** 第 6 档：六档都不行。 */
+        UNRESOLVED("unresolved");
+
+        private final String label;
+
+        Tier(String label) {
+            this.label = label;
+        }
+
+        /** 报表里写的 {@code resolved-by=…} 取值。 */
+        public String label() {
+            return label;
+        }
+    }
+
+    /**
+     * 一条依赖解析记录。
+     *
+     * @param logged 要不要打印。第 1 档（同加载器同版本）是常态，不打印；其余档必须打印
+     */
+    public record Resolution(
+            String fromModId,
+            String dependencyId,
+            UmIr.DependencyKind kind,
+            Tier tier,
+            String resolvedBy,
+            String basis,
+            boolean logged) {}
+
+    /** 一次求值的完整结果：判决 + 逐条解析记录。判决本身仍是 {@link Verdict}，记录只是解释。 */
+    public record Outcome(Verdict verdict, List<Resolution> resolutions) {
+
+        public Outcome {
+            resolutions = List.copyOf(resolutions);
+        }
+    }
+
     /** 一次求值的结果：要么全部满足（带回规范化后的边表），要么带一组拒绝记录。 */
     public sealed interface Verdict {
 
@@ -78,13 +135,28 @@ public final class DependencyGraph {
     private final Map<String, LoadedMod> byModId;
     private final List<Edge> edges = new ArrayList<>();
 
-    private DependencyGraph(Map<String, LoadedMod> byModId, java.util.Set<String> providedIds) {
+    private DependencyGraph(
+            Map<String, LoadedMod> byModId, java.util.Set<String> providedIds, DependencySources sources) {
         this.byModId = byModId;
         this.providedIds = java.util.Set.copyOf(providedIds);
+        this.sources = sources;
     }
 
-    /** 一个参与求值的模组：身份 + 版本 + 它声明的依赖。 */
-    private record LoadedMod(String modId, String version, List<UmIr.Dependency> declarations) {}
+    /** 解析素材：本次装载的模组 + 夹带载荷 + 垫片覆盖。第 3–5 档只从这里取。 */
+    private final DependencySources sources;
+
+    /** 逐条解析记录（按（来源，依赖，档位）排序）。 */
+    private final List<Resolution> resolutions = new ArrayList<>();
+
+    /** 本次求值累积的拒绝记录（原先是方法局部变量，改成字段是为了让 six-tier 解析与判决共用一条通道）。 */
+    private final List<LoadRefusal> refusals = new ArrayList<>();
+
+    /** 由 {@code provides} 顶上的 id → 提供者；报表据此回答「是谁顶的」。 */
+    private final Map<String, String> providedBy = new TreeMap<>();
+
+    /** 一个参与求值的模组：身份 + 来源格式 + 版本 + 它声明的依赖。 */
+    private record LoadedMod(
+            String modId, String format, String version, List<UmIr.Dependency> declarations) {}
 
     /** 由加载器作答的 id：{@code REQUIRED} 指向它们时视为已满足（它们不在模组集合里是正常的）。 */
     private final java.util.Set<String> providedIds;
@@ -154,32 +226,79 @@ public final class DependencyGraph {
      */
     public static Verdict evaluate(
             List<UmIr.Mod> mods, java.util.Set<String> providedIds, Map<String, String> provides) {
+        return evaluate(mods, DependencySources.loadedOnly(mods), providedIds, provides);
+    }
+
+    /**
+     * 六档解析：调用方给出「手上有哪些制品（含夹带）与哪些垫片」，解析结果连记录一起回来。
+     *
+     * <p>判决仍是 {@link Verdict}，与 {@link #evaluate(List)} 同一套判据、同一条拒绝通道；
+     * 记录只解释「这条依赖是谁满足的」。
+     */
+    public static Outcome resolve(List<UmIr.Mod> mods, DependencySources sources) {
+        return resolve(mods, sources, platformProvidedIds(), Map.of());
+    }
+
+    /** 同上，带平台身份与 {@code provides}。 */
+    public static Outcome resolve(
+            List<UmIr.Mod> mods,
+            DependencySources sources,
+            java.util.Set<String> providedIds,
+            Map<String, String> provides) {
+        DependencyGraph graph = evaluateInternal(mods, sources, providedIds, provides);
+        return new Outcome(graph.verdictOf(), graph.sortedResolutions());
+    }
+
+    private Verdict verdictOf() {
+        if (refusals.isEmpty()) {
+            return new Verdict.Accepted(sortedEdges(), providedBy);
+        }
+        return new Verdict.Refused(refusals, sortedEdges());
+    }
+
+    private static Verdict evaluate(
+            List<UmIr.Mod> mods,
+            DependencySources sources,
+            java.util.Set<String> providedIds,
+            Map<String, String> provides) {
+        return evaluateInternal(mods, sources, providedIds, provides).verdictOf();
+    }
+
+    private static DependencyGraph evaluateInternal(
+            List<UmIr.Mod> mods,
+            DependencySources sources,
+            java.util.Set<String> providedIds,
+            Map<String, String> provides) {
         Map<String, LoadedMod> byModId = new LinkedHashMap<>();
         for (UmIr.Mod mod : mods) {
             String modId = mod.mod().id();
             if (byModId.containsKey(modId)) {
                 continue;
             }
-            byModId.put(modId, new LoadedMod(modId, mod.mod().version(), dependenciesOf(mod)));
+            byModId.put(modId, new LoadedMod(
+                    modId, DependencySources.formatOf(mod), mod.mod().version(), dependenciesOf(mod)));
         }
-        DependencyGraph graph = new DependencyGraph(byModId, providedIds);
-        List<LoadRefusal> refusals = new ArrayList<>();
+        DependencyGraph graph = new DependencyGraph(byModId, providedIds, sources);
         for (LoadedMod mod : byModId.values()) {
-            graph.evaluateMod(mod, refusals);
+            graph.evaluateMod(mod, graph.refusals);
         }
-        graph.rejectImpersonatingProvides(provides, refusals);
-        graph.rejectCycles(refusals);
-        List<Edge> sorted = graph.sortedEdges();
-        Map<String, String> providedBy = new TreeMap<>();
+        graph.rejectImpersonatingProvides(provides, graph.refusals);
+        graph.rejectCycles(graph.refusals);
         for (Map.Entry<String, String> entry : provides.entrySet()) {
             if (!byModId.containsKey(entry.getKey())) {
-                providedBy.put(entry.getKey(), entry.getValue());
+                graph.providedBy.put(entry.getKey(), entry.getValue());
             }
         }
-        if (refusals.isEmpty()) {
-            return new Verdict.Accepted(sorted, providedBy);
-        }
-        return new Verdict.Refused(refusals, sorted);
+        return graph;
+    }
+
+    private List<Resolution> sortedResolutions() {
+        List<Resolution> sorted = new ArrayList<>(resolutions);
+        sorted.sort(java.util.Comparator
+                .comparing(Resolution::fromModId)
+                .thenComparing(Resolution::dependencyId)
+                .thenComparing(Resolution::tier));
+        return List.copyOf(sorted);
     }
 
     /**
@@ -305,34 +424,151 @@ public final class DependencyGraph {
         }
     }
 
+    /**
+     * 一条依赖怎么解析：六档按顺序试、命中即停，每个非第 1 档的命中都要留一行记录。
+     *
+     * <p>为什么顺序不许跳：同端同加载器永远是首选，跨加载器是<b>兜底</b>而不是更通用的路径——
+     * 同一份代码按两种加载器各打一份包，API 面可以不同，先试跨端会把「语义可能不一致」的那一份优先装上。
+     *
+     * <p>第 5 档（垫片顶上）落的是<b>我方债</b>：能力没做到，用等价物顶，不算通过。
+     */
     private void requireSatisfied(LoadedMod mod, UmIr.Dependency declaration, List<LoadRefusal> refusals) {
         edges.add(edgeOf(mod, declaration));
-        if (providedIds.contains(declaration.modId())) {
+        String id = declaration.modId();
+        String range = declaration.versionRange();
+        if (providedIds.contains(id)) {
             // 平台身份 / 宿主提供的 id：由我们作答，不在模组集合里是正常形态，不是缺依赖。
+            resolutions.add(new Resolution(mod.modId(), id, declaration.kind(), Tier.PLATFORM,
+                    "platform", "平台身份由加载器作答（" + PLATFORM_IDENTITIES.getOrDefault(id, id) + "）", false));
             return;
         }
-        LoadedMod target = byModId.get(declaration.modId());
-        if (target == null) {
-            refusals.add(missing(
-                    mod,
-                    declaration,
-                    "本次加载集合里没有 " + declaration.modId() + "；它要求的版本范围是 \""
-                            + declaration.versionRange() + "\"，该依赖未被提供，无法判定其版本"));
+        // 第 1、2 档：同加载器同版本 / 同加载器落在区间内。
+        for (DependencySources.Candidate candidate : sources.sameFormat(id, mod.format())) {
+            VersionRange.Match match = VersionRange.evaluate(range, candidate.version());
+            if (match == VersionRange.Match.UNCERTAIN) {
+                refusals.add(uncertain(mod, declaration, candidate.version()));
+                return;
+            }
+            if (match == VersionRange.Match.DOES_NOT_MATCH) {
+                continue;
+            }
+            // 载荷自己也是本次装载集合里的一员，但它的来源是「外层制品夹带」：档位记 NESTED，
+            // 报表里点名 外层!/内层路径。不这么记，同一个依赖在「夹带」与「同端同名」下长得一样，
+            // 而这两件事的可信度不同——夹带的那一份可能被外层改过版本。
+            Tier tier = candidate.nested()
+                    ? Tier.NESTED
+                    : (isExactVersionText(range) ? Tier.EXACT : Tier.RANGE);
+            String basis = candidate.nested()
+                    ? "制品自带：" + candidate.origin() + " 携带的 " + id + "@" + candidate.version()
+                            + " 落在范围 \"" + range + "\" 内"
+                    : "同加载器 " + DependencySources.describe(candidate) + " 落在范围 \"" + range + "\" 内";
+            resolutions.add(new Resolution(mod.modId(), id, declaration.kind(), tier, candidate.origin(), basis,
+                    tier != Tier.EXACT));
             return;
         }
-        VersionRange.Match match =
-                VersionRange.evaluate(declaration.versionRange(), target.version());
-        if (match == VersionRange.Match.UNCERTAIN) {
-            refusals.add(uncertain(mod, declaration, target.version()));
+        // 第 3 档：制品自带的载荷（JiJ / nested）。
+        for (DependencySources.Bundled bundled : sources.bundled(id)) {
+            VersionRange.Match match = VersionRange.evaluate(range, bundled.version());
+            if (match == VersionRange.Match.UNCERTAIN) {
+                refusals.add(uncertain(mod, declaration, bundled.version()));
+                return;
+            }
+            if (match == VersionRange.Match.DOES_NOT_MATCH) {
+                continue;
+            }
+            resolutions.add(new Resolution(mod.modId(), id, declaration.kind(), Tier.NESTED,
+                    bundled.holder().origin(),
+                    "制品自带：由 " + bundled.holder().fileName() + " 夹带的 " + id + "@" + bundled.version()
+                            + " 提供，落在范围 \"" + range + "\" 内",
+                    true));
             return;
         }
-        if (match == VersionRange.Match.DOES_NOT_MATCH) {
-            refusals.add(missing(
-                    mod,
-                    declaration,
-                    "依赖 " + declaration.modId() + " 的版本是 " + target.version() + "，不落在声明的范围 \""
-                            + declaration.versionRange() + "\" 内"));
+        // 第 4 档：跨加载器、同 modid。必须打印：两个制品名都写出来，语义可能不一致。
+        for (DependencySources.Candidate candidate : sources.otherFormats(id, mod.format())) {
+            VersionRange.Match match = VersionRange.evaluate(range, candidate.version());
+            if (match == VersionRange.Match.UNCERTAIN) {
+                refusals.add(uncertain(mod, declaration, candidate.version()));
+                return;
+            }
+            if (match == VersionRange.Match.DOES_NOT_MATCH) {
+                continue;
+            }
+            resolutions.add(new Resolution(mod.modId(), id, declaration.kind(), Tier.CROSS_LOADER,
+                    candidate.origin(),
+                    "跨加载器：来自 " + mod.format() + " 侧的 " + mod.modId() + " 由 "
+                            + DependencySources.describe(candidate) + " 满足（另一来源格式，API 面可能不同）",
+                    true));
+            return;
         }
+        // 第 5 档：我们的 API 面等价物（垫片）。它是我们的债，消费方必须落缺口台账。
+        String shim = sources.shims().get(id);
+        if (shim != null) {
+            resolutions.add(new Resolution(mod.modId(), id, declaration.kind(), Tier.SHIM, shim,
+                    "由我们的垫片 " + shim + " 顶上 " + id + "（我方债：能力没做到，用等价物承托）", true));
+            return;
+        }
+        // 第 6 档：都不行。REQUIRED 拒，其余只记一行（建议性依赖缺失不阻断加载）。
+        String attribution = attributionOf(id);
+        if (declaration.kind() == UmIr.DependencyKind.REQUIRED) {
+            refusals.add(unresolvable(mod, declaration, attribution));
+            return;
+        }
+        resolutions.add(new Resolution(mod.modId(), id, declaration.kind(), Tier.UNRESOLVED, "",
+                "没有可用的提供者（" + attribution + "），" + declaration.kind() + " 缺失不阻断加载，仅记一行", true));
+    }
+
+    /** 声明文本是不是一个精确版本（不带区间符号）：第 1 档与第 2 档的区别只在这里。 */
+    private static boolean isExactVersionText(String range) {
+        String text = range == null ? "" : range.trim();
+        if (text.isEmpty()
+                || text.startsWith("[")
+                || text.startsWith("(")
+                || text.contains(",")
+                || text.contains("+")
+                || text.contains("*")
+                || text.contains(">")
+                || text.contains("<")
+                || text.contains("=")
+                || text.contains(" ")) {
+            return false;
+        }
+        return Character.isDigit(text.charAt(0));
+    }
+
+    /**
+     * 第 6 档的归属判定：三种话术完全不同，不许混成一句「缺依赖」。
+     *
+     * <p>判据只用我们手上有的东西：有同名制品（任何格式/版本）→ 玩家装了不匹配的那一份；
+     * 没有同名制品但 id 是平台自带模块 → 我方还没提供；都不是 → 模组没打包。
+     */
+    private String attributionOf(String id) {
+        java.util.Optional<DependencySources.Candidate> present = sources.anyWithId(id);
+        if (present.isPresent()) {
+            return "手上有一份 " + DependencySources.describe(present.get())
+                    + "，但它的版本/来源格式不落在声明范围里：这是环境侧（装错了版本或格式），不是模组没打包";
+        }
+        if (DependencySources.platformModule(id)) {
+            return "没有任何制品提供 " + id + "，它属于平台自带模块：本加载器还没提供这一块（我方债）";
+        }
+        // 「声明了必需依赖、而它不在本次装载集合里」是**安装侧**的事实，不是模组写错：
+        // 把 sodium 声明成必需依赖是正常写法，缺的是玩家没把它放进同一个加载集合。
+        // 把它记成模组缺陷会让玩家去找模组作者，而作者是对的。
+        return "没有任何制品提供 " + id + "：本次加载集合里没有这件必需依赖，需要把它一起装进同一个集合（安装侧）；"
+                + "它不是模组写错——声明必需依赖是正常写法";
+    }
+
+    /** 六档都不行的拒绝：明细要写清缺哪个 id、要求什么范围、我们查过哪些来源。 */
+    private LoadRefusal unresolvable(LoadedMod mod, UmIr.Dependency declaration, String attribution) {
+        return Refusals.refuse(new FailureClassifier.Draft(
+                Refusals.DEPENDENCY_UNRESOLVABLE,
+                mod.modId() + " -> " + declaration.modId(),
+                "CLS-006",
+                "模组 " + mod.modId() + " 声明必需依赖 " + declaration.modId() + "（范围 \""
+                        + declaration.versionRange() + "\"），六档解析全部落空：" + attribution,
+                new Attribution.SingleModArtifact(
+                        mod.modId(),
+                        declaration.kind() + " 依赖声明 " + declaration.modId(),
+                        List.of(pointerOf(declaration)))));
     }
 
     private void rejectWhenPresent(LoadedMod mod, UmIr.Dependency declaration, List<LoadRefusal> refusals) {

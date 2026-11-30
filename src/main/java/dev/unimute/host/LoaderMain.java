@@ -320,6 +320,9 @@ public final class LoaderMain {
             index = intermediaryIndex(hostJar, mappings,
                     resolveLibraries(versionJson, libraryPaths, out, false), out::println);
         }
+        // 名字表自证：alias 表装没装、回答了多少个名字。它与上面那行 provenance 回答的是同一个问题——
+        // 「我们凭什么说某个名字不存在」。没装时打 none 而不是 0：0 是「表在但空」。
+        out.println("host-index alias " + index.aliasAudit().orElse("none"));
         LoaderPipeline pipeline = new LoaderPipeline();
         // 转换器的目标类名归位表来自同一次宿主投影：Jade 这类制品的 refmap 只有成员键、没有类级映射，
         // renameClass 无从下手，只能由装配层把这张表递进去（{@code TargetProjection.shared()} 在没有属性时恒空）。

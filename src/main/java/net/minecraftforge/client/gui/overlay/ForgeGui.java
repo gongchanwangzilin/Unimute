@@ -1,15 +1,22 @@
 package net.minecraftforge.client.gui.overlay;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.class_1041;
 import net.minecraft.class_1316;
+import net.minecraft.class_1324;
+import net.minecraft.class_156;
 import net.minecraft.class_1657;
+import net.minecraft.class_1702;
+import net.minecraft.class_1294;
 import net.minecraft.class_2960;
 import net.minecraft.class_310;
 import net.minecraft.class_329;
 import net.minecraft.class_332;
+import net.minecraft.class_3532;
+import net.minecraft.class_5134;
 import net.minecraft.class_757;
 
 /**
@@ -33,6 +40,9 @@ import net.minecraft.class_757;
  *   <li>{@code setupOverlayRenderState(Z,Z)}：上游七步全是 {@code RenderSystem} 的现成调用，逐条照抄；</li>
  *   <li>{@code shouldDrawSurvivalElements()}：上游 {@code mc.gameMode.canHurtPlayer() && mc.getCameraEntity()
  *       instanceof Player}，同样是现成调用。</li>
+ *   <li>{@code renderHealth}/{@code renderArmor}/{@code renderFood}：按上游原文逐行移植（血条调原版
+ *       {@code renderHearts}，该方法由 Forge 的 AT 从 private 提权成 protected，加宽视图里是
+ *       {@code method_37298}），常量贴图坐标照抄，未做换算。</li>
  * </ul>
  *
  * <p>{@code Gui#render} 的覆写（{@code method_1753}）是唯一的例外：它留一次痕后调 {@code super}，
@@ -94,6 +104,10 @@ public class ForgeGui extends class_329 {
     @Override
     public void method_1753(class_332 guiGraphics, float partialTick) {
         super.method_1753(guiGraphics, partialTick);
+        // 上游每帧把两栏高度复位成 39：血条 / 护甲 / 饥饿与模组叠加层都读这两个字段，
+        // 不复位就会一帧比一帧往下掉——那是「画歪」，不抛异常，只能靠这一行防住。
+        leftHeight = 39;
+        rightHeight = 39;
         GuiOverlayManager.init();
         java.util.List<NamedGuiOverlay> modOverlays = GuiOverlayManager.modOverlays();
         if (modOverlays.isEmpty()) {
@@ -103,11 +117,51 @@ public class ForgeGui extends class_329 {
             return;
         }
         class_1041 window = minecraft.method_22683();
+        int screenWidth = window.method_4486();
+        int screenHeight = window.method_4502();
+        // 已移植的三条原版元素：super 已经画过一遍，所以只在模组把它们取消时由我们补画——
+        // 否则「取消成功」在玩家眼里就是血条凭空消失，他会以为是加载器坏了。
+        int redrawn = redrawCancelledPorted(window, guiGraphics, partialTick, screenWidth, screenHeight);
         Dispatch result = dispatchOverlays(this, modOverlays, window, guiGraphics, partialTick,
-                window.method_4486(), window.method_4502());
+                screenWidth, screenHeight);
         note("method_1753(render)",
                 "gui-overlay-dispatch overlays=" + modOverlays.size() + " drawn=" + result.drawn()
-                        + " canceled=" + result.canceled() + "（原版 HUD 仍由 super 绘制）");
+                        + " canceled=" + result.canceled() + " ported-redrawn=" + redrawn
+                        + "（原版 HUD 仍由 super 绘制）");
+    }
+
+    /** 已移植的三条原版元素（它们现在有真实现，可以从 overlay 表里被调用）。 */
+    private static final List<VanillaGuiOverlay> PORTED = List.of(
+            VanillaGuiOverlay.PLAYER_HEALTH, VanillaGuiOverlay.ARMOR_LEVEL, VanillaGuiOverlay.FOOD_LEVEL);
+
+    /**
+     * 模组取消掉原版某条元素时，用我们自己的那条实现把它补画回来。
+     *
+     * @return 补画了几条（0 也要能报 0）
+     */
+    private int redrawCancelledPorted(class_1041 window, class_332 guiGraphics, float partialTick,
+            int screenWidth, int screenHeight) {
+        int redrawn = 0;
+        for (VanillaGuiOverlay ported : PORTED) {
+            NamedGuiOverlay named = GuiOverlayManager.findOverlay(ported.id());
+            if (named == null) {
+                note("ported@" + ported.id(), "CLIENT_HUD_OVERLAY_TABLE_ABSENT: " + ported.id()
+                        + " 不在叠加层表里（登记阶段就该在），这一条无法被取消，也不会被补画");
+                continue;
+            }
+            net.minecraftforge.client.event.RenderGuiOverlayEvent.Pre pre =
+                    new net.minecraftforge.client.event.RenderGuiOverlayEvent.Pre(
+                            window, guiGraphics, partialTick, named);
+            dev.unimute.host.EventDispatch.post(pre);
+            if (!pre.isCanceled()) {
+                continue;
+            }
+            draw(this, named, guiGraphics, partialTick, screenWidth, screenHeight);
+            dev.unimute.host.EventDispatch.post(new net.minecraftforge.client.event.RenderGuiOverlayEvent.Post(
+                    window, guiGraphics, partialTick, named));
+            redrawn++;
+        }
+        return redrawn;
     }
 
     /** 一次派发的记账：画了几条、被取消了几条。0 也要能报 0。 */
@@ -190,15 +244,118 @@ public class ForgeGui extends class_329 {
     }
 
     public void renderHealth(int width, int height, class_332 guiGraphics) {
-        unimplemented("renderHealth");
+        minecraft.method_16011().method_15396("health");
+        RenderSystem.enableBlend();
+
+        class_1657 player = (class_1657) minecraft.method_1560();
+        int health = class_3532.method_15386(player.method_6032());
+        boolean highlight = field_2032 > (long) field_2042 && (field_2032 - (long) field_2042) / 3L % 2L == 1L;
+
+        if (health < this.field_2014 && player.field_6008 > 0) {
+            this.field_2012 = class_156.method_658();
+            this.field_2032 = (long) (this.field_2042 + 20);
+        } else if (health > this.field_2014 && player.field_6008 > 0) {
+            this.field_2012 = class_156.method_658();
+            this.field_2032 = (long) (this.field_2042 + 10);
+        }
+
+        if (class_156.method_658() - this.field_2012 > 1000L) {
+            this.field_2014 = health;
+            this.field_2033 = health;
+            this.field_2012 = class_156.method_658();
+        }
+
+        this.field_2014 = health;
+        int healthLast = this.field_2033;
+
+        class_1324 attrMaxHealth = player.method_5996(class_5134.field_23716);
+        float healthMax = Math.max((float) attrMaxHealth.method_6194(), Math.max(healthLast, health));
+        int absorb = class_3532.method_15386(player.method_6067());
+
+        int healthRows = class_3532.method_15386((healthMax + absorb) / 2.0F / 10.0F);
+        int rowHeight = Math.max(10 - (healthRows - 2), 3);
+
+        this.field_2034.method_43052((long) (this.field_2042 * 312871));
+
+        int left = width / 2 - 91;
+        int top = height - leftHeight;
+        leftHeight += (healthRows * rowHeight);
+        if (rowHeight != 10) leftHeight += 10 - rowHeight;
+
+        int regen = -1;
+        if (player.method_6059(class_1294.field_5924)) {
+            regen = this.field_2042 % class_3532.method_15386(healthMax + 5.0F);
+        }
+
+        this.method_37298(guiGraphics, player, left, top, rowHeight, regen, healthMax, health, healthLast, absorb, highlight);
+
+        RenderSystem.disableBlend();
+        minecraft.method_16011().method_15407();
     }
 
     protected void renderArmor(class_332 guiGraphics, int width, int height) {
-        unimplemented("renderArmor");
+        minecraft.method_16011().method_15396("armor");
+
+        RenderSystem.enableBlend();
+        int left = width / 2 - 91;
+        int top = height - leftHeight;
+
+        int level = minecraft.field_1724.method_6096();
+        for (int i = 1; level > 0 && i < 20; i += 2) {
+            if (i < level) {
+                guiGraphics.method_25302(class_329.field_44654, left, top, 34, 9, 9, 9);
+            } else if (i == level) {
+                guiGraphics.method_25302(class_329.field_44654, left, top, 25, 9, 9, 9);
+            } else if (i > level) {
+                guiGraphics.method_25302(class_329.field_44654, left, top, 16, 9, 9, 9);
+            }
+            left += 8;
+        }
+        leftHeight += 10;
+
+        RenderSystem.disableBlend();
+        minecraft.method_16011().method_15407();
     }
 
     public void renderFood(int width, int height, class_332 guiGraphics) {
-        unimplemented("renderFood");
+        minecraft.method_16011().method_15396("food");
+
+        class_1657 player = (class_1657) minecraft.method_1560();
+        RenderSystem.enableBlend();
+        int left = width / 2 + 91;
+        int top = height - rightHeight;
+        rightHeight += 10;
+        boolean unused = false;
+
+        class_1702 stats = minecraft.field_1724.method_7344();
+        int level = stats.method_7586();
+
+        for (int i = 0; i < 10; ++i) {
+            int idx = i * 2 + 1;
+            int x = left - i * 8 - 9;
+            int y = top;
+            int icon = 16;
+            byte background = 0;
+
+            if (minecraft.field_1724.method_6059(class_1294.field_5903)) {
+                icon += 36;
+                background = 13;
+            }
+            if (unused) background = 1;
+
+            if (player.method_7344().method_7589() <= 0.0F && field_2042 % (level * 3 + 1) == 0) {
+                y = top + (field_2034.method_43048(3) - 1);
+            }
+
+            guiGraphics.method_25302(class_329.field_44654, x, y, 16 + background * 9, 27, 9, 9);
+
+            if (idx < level)
+                guiGraphics.method_25302(class_329.field_44654, x, y, icon + 36, 27, 9, 9);
+            else if (idx == level)
+                guiGraphics.method_25302(class_329.field_44654, x, y, icon + 45, 27, 9, 9);
+        }
+        RenderSystem.disableBlend();
+        minecraft.method_16011().method_15407();
     }
 
     protected void renderAir(int width, int height, class_332 guiGraphics) {

@@ -99,6 +99,11 @@ final class AccessTransformers {
     /** intermediary 类名 → 该类上的规则（文件顺序）。 */
     private final Map<String, List<Rule>> byClass;
 
+    /** 被跳过的类级规则数 / 成员级规则数：只用于自证，不参与判定。 */
+    private final int skippedClass;
+
+    private final int skippedMember;
+
     private final List<String> sources;
 
     /** 随加载器发布的那份资产读到了几个文件、几条规则；模组那侧同理。分开报才看得出「少了哪一类」。 */
@@ -111,13 +116,31 @@ final class AccessTransformers {
     private final int modRules;
 
     private AccessTransformers(Map<String, List<Rule>> byClass, List<String> sources, int bundledFiles,
-            int bundledRules, int modFiles, int modRules) {
+            int bundledRules, int modFiles, int modRules, int skippedClass, int skippedMember) {
         this.byClass = byClass;
         this.sources = List.copyOf(sources);
         this.bundledFiles = bundledFiles;
         this.bundledRules = bundledRules;
         this.modFiles = modFiles;
         this.modRules = modRules;
+        this.skippedClass = skippedClass;
+        this.skippedMember = skippedMember;
+    }
+
+    /**
+     * 被跳过的规则数（类定位不到 / 成员翻译不到），生成时随自证行一起印出来。
+     *
+     * <p>为什么必须有这两个数：AT「一条规则都没落地」的唯一症状是产出的 jar 里那几个类型仍然窄，
+     * 而那种 jar 在 javac 眼里完全正常——上一轮就是这样隔了整整一轮才被发现。把跳过数印出来，
+     * 「rules=456 widened=0 at-skips=456」当场就能看出是整批跳，而不是零散缺口。
+     */
+    int skippedClassRules() {
+        return skippedClass;
+    }
+
+    /** 成员翻译不到的规则数（见 {@link #skippedClassRules()}）。 */
+    int skippedMemberRules() {
+        return skippedMember;
     }
 
     /**
@@ -128,17 +151,36 @@ final class AccessTransformers {
      * @return 声明表；一件都没有时是一张空表（{@link #summary()} 会把「0 条」与「读过几处」一起报出来）
      */
     static AccessTransformers parse(List<Path> jars) {
+        return parse(jars, null);
+    }
+
+    /**
+     * 与 {@link #parse(List)} 同一件事，但 widening 集可以从**文件**读（构建期的加宽视图就是这样用的）。
+     *
+     * <p>为什么需要这条：构建期 `atgen` 那个 source set 只编代码、不带 {@code src/main/resources}，
+     * classpath 上就没有 AT 资产，于是整批规则一条都不命中——产出的 jar 与源 jar 逐字节相同，
+     * 而它看起来完全正常（条目数、类数都对，只有 {@code widened=0}）。构建期显式给文件路径，
+     * 「从哪儿读」就不依赖 classpath 的打包形状。
+     *
+     * @param bundledAt 显式 AT 文件；{@code null} 时从 classpath 资源读（运行期路径）
+     */
+    static AccessTransformers parse(List<Path> jars, Path bundledAt) {
         Map<String, List<Rule>> byClass = new LinkedHashMap<>();
         List<String> sources = new ArrayList<>();
         int[] modRules = {0};
+        int[] skipped = {0, 0};
         for (Path jar : jars) {
-            readConfig(jar, byClass, sources, modRules);
+            readConfig(jar, byClass, sources, modRules, skipped);
         }
         int modFiles = sources.size();
         int[] bundledRules = {0};
-        readBundled(byClass, sources, bundledRules, modRules[0]);
+        if (bundledAt != null) {
+            readBundledFile(bundledAt, byClass, sources, bundledRules, skipped);
+        } else {
+            readBundled(byClass, sources, bundledRules, modRules[0], skipped);
+        }
         return new AccessTransformers(byClass, sources, sources.size() - modFiles, bundledRules[0], modFiles,
-                modRules[0]);
+                modRules[0], skipped[0], skipped[1]);
     }
 
     /**
@@ -151,7 +193,7 @@ final class AccessTransformers {
      * 所以不枚举目录（jar 里的目录枚举在两只加载器之间不通），也不把文件名写死在代码里（写死就成第二份真值）。
      */
     private static void readBundled(Map<String, List<Rule>> byClass, List<String> sources, int[] bundledRules,
-            int modRules) {
+            int modRules, int[] skipped) {
         ClassLoader loader = AccessTransformers.class.getClassLoader();
         byte[] index;
         try (InputStream input = loader.getResourceAsStream(BUNDLED_INDEX)) {
@@ -184,18 +226,40 @@ final class AccessTransformers {
                 throw new IllegalStateException("AT 文件读不出来（classpath 资源）：" + resource + " → " + unreadable,
                         unreadable);
             }
-            parseLines(content, "classpath!" + resource, byClass, sources, bundledRules);
+            parseLines(content, "classpath!" + resource, byClass, sources, bundledRules, skipped);
         }
     }
 
-    private static void readConfig(Path jar, Map<String, List<Rule>> byClass, List<String> sources, int[] modRules) {
+    /**
+     * 从文件读 widening 集：构建期用这条（{@code atgen} 的 classpath 上没有 resources）。
+     *
+     * <p>读不到就抛，不记缺口——构建期没有「带着缺口继续」这回事：少读一份 AT，产出的加宽视图就是窄的，
+     * 而窄的视图在 javac 眼里完全正常。
+     */
+    private static void readBundledFile(Path bundledAt, Map<String, List<Rule>> byClass, List<String> sources,
+            int[] bundledRules, int[] skipped) {
+        if (!Files.isRegularFile(bundledAt)) {
+            throw new IllegalStateException("AT 资产不存在：" + bundledAt
+                    + "（构建期的加宽视图必须显式指向那份 cfg，不做「找不到就当作没有」）");
+        }
+        byte[] content;
+        try {
+            content = Files.readAllBytes(bundledAt);
+        } catch (IOException unreadable) {
+            throw new IllegalStateException("AT 资产读不出来：" + bundledAt + " → " + unreadable, unreadable);
+        }
+        parseLines(content, bundledAt.toString(), byClass, sources, bundledRules, skipped);
+    }
+
+    private static void readConfig(Path jar, Map<String, List<Rule>> byClass, List<String> sources, int[] modRules,
+            int[] skipped) {
         try (ZipFile zip = new ZipFile(jar.toFile())) {
             if (zip.getEntry(CONFIG) != null) {
-                parseLines(readAll(zip, CONFIG), jar.getFileName() + "!" + CONFIG, byClass, sources, modRules);
+                parseLines(readAll(zip, CONFIG), jar.getFileName() + "!" + CONFIG, byClass, sources, modRules, skipped);
             }
             for (String name : zipNames(zip)) {
                 if (name.startsWith(NESTED_PREFIX) && name.endsWith(JAR_SUFFIX)) {
-                    readNested(jar, zip, name, byClass, sources, modRules);
+                    readNested(jar, zip, name, byClass, sources, modRules, skipped);
                 }
             }
         } catch (IOException unreadable) {
@@ -205,7 +269,7 @@ final class AccessTransformers {
 
     /** JiJ 嵌套 jar 里自己的 AT：嵌套要按 ZipFile 打开，先落临时文件（ZipInputStream 不支持整包枚举）。 */
     private static void readNested(Path jar, ZipFile zip, String entry, Map<String, List<Rule>> byClass,
-            List<String> sources, int[] modRules) {
+            List<String> sources, int[] modRules, int[] skipped) {
         Path temp;
         try {
             temp = Files.createTempFile("unimute-at-", ".jar");
@@ -217,7 +281,7 @@ final class AccessTransformers {
         try (ZipFile inner = new ZipFile(temp.toFile())) {
             if (inner.getEntry(CONFIG) != null) {
                 parseLines(readAll(inner, CONFIG), jar.getFileName() + "!" + entry + "!" + CONFIG, byClass, sources,
-                        modRules);
+                        modRules, skipped);
             }
         } catch (IOException unreadable) {
             throw new IllegalStateException("嵌套制品解析失败（AT）：" + jar + "!" + entry, unreadable);
@@ -241,7 +305,7 @@ final class AccessTransformers {
     }
 
     private static void parseLines(byte[] content, String source, Map<String, List<Rule>> byClass,
-            List<String> sources, int[] rules) {
+            List<String> sources, int[] rules, int[] skipped) {
         sources.add(source);
         Optional<ModByteProjection.SrgBridge> bridge = ModByteProjection.srgBridge();
         for (String line : new String(content, StandardCharsets.UTF_8).split("\n")) {
@@ -258,13 +322,14 @@ final class AccessTransformers {
             String officialClass = parts[1].replace('.', '/');
             Optional<String> intermediaryClass = bridge.flatMap(index -> index.intermediaryClassOf(officialClass));
             if (intermediaryClass.isEmpty()) {
+                skipped[0]++;
                 HostBridge.recordGap(UNRESOLVED, "AT 目标类定位不到：" + stripped + "（来自 " + source
                         + "，官方类名 " + officialClass + "；" + (bridge.isEmpty()
                                 ? "本次启动没有映射表" : "投影表里没有这一行") + "）");
                 continue;
             }
             String target = intermediaryClass.get();
-            Optional<Rule> ruled = ruleOf(parts.length >= 3 ? parts[2] : "", access, stripped, bridge.get());
+            Optional<Rule> ruled = ruleOf(parts.length >= 3 ? parts[2] : "", access, stripped, bridge.get(), skipped);
             ruled.ifPresent(rule -> {
                 byClass.computeIfAbsent(target, unused -> new ArrayList<>()).add(rule);
                 rules[0]++;
@@ -292,7 +357,7 @@ final class AccessTransformers {
      * 真要精确化，就在 here 填上 {@code Rule#descriptor()} 并让 {@link #widenMember} 的比对生效。
      */
     private static java.util.Optional<Rule> ruleOf(String member, String access, String raw,
-            ModByteProjection.SrgBridge bridge) {
+            ModByteProjection.SrgBridge bridge, int[] skipped) {
         java.util.Optional<Rule> modifier = withModifier(access, raw);
         if (modifier.isEmpty()) {
             return java.util.Optional.empty();
@@ -311,6 +376,7 @@ final class AccessTransformers {
         boolean method = paren >= 0 || name.startsWith("m_");
         String translated = method ? bridge.methodName(name) : bridge.fieldName(name);
         if (translated.isEmpty()) {
+            skipped[1]++;
             HostBridge.recordGap(UNRESOLVED, "AT 成员定位不到：" + raw + "（" + (method ? "方法" : "字段")
                     + " " + name + "）");
             return java.util.Optional.empty();
@@ -354,6 +420,42 @@ final class AccessTransformers {
      * 的成因。
      */
     static String bundledFingerprint() {
+        return bundledFingerprint(null);
+    }
+
+    /**
+     * widening 集的内容指纹：显式文件就按文件算，{@code null} 则按 classpath 资源算。
+     *
+     * <p>为什么必须是同一个入口：provenance 里写的指纹与校验时算的指纹若各走一条路，
+     * 就会出现「同一份 AT、两个指纹」，那种不一致比没有指纹更糟——它看起来像个证据。
+     */
+    static String bundledFingerprint(Path bundledAt) {
+        if (bundledAt != null) {
+            try {
+                return sha256(Files.readAllBytes(bundledAt));
+            } catch (IOException unreadable) {
+                throw new IllegalStateException("AT 资产读不出来：" + bundledAt + " → " + unreadable, unreadable);
+            }
+        }
+        return classpathFingerprint();
+    }
+
+    /** 字节的 SHA-256（十六进制小写）：指纹只从一个地方算，provenance 与校验共用它。 */
+    private static String sha256(byte[] content) {
+        MessageDigest digest;
+        try {
+            digest = MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException absent) {
+            throw new IllegalStateException("这个 JVM 没有 SHA-256：AT 指纹无法生成", absent);
+        }
+        StringBuilder text = new StringBuilder();
+        for (byte value : digest.digest(content)) {
+            text.append(Character.forDigit((value >> 4) & 0xF, 16)).append(Character.forDigit(value & 0xF, 16));
+        }
+        return text.toString();
+    }
+
+    private static String classpathFingerprint() {
         MessageDigest digest;
         try {
             digest = MessageDigest.getInstance("SHA-256");

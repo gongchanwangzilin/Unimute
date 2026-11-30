@@ -349,6 +349,15 @@ public final class HostIndexJarBuilder {
             }
         }
         int extraClasses = extraAdded[0];
+        // 数出来而不是写死：这条事实（原版客户端 jar 里 `net/minecraft/data/**` 只有 Main）曾经让人
+        // 派过一轮「补 data 包」的活。写成数出来的栏位，下一个人一眼就能看到根因是上游就没有，
+        // 而不是我们漏了——datagen 世代器本期不支持（主导者裁定）。
+        int dataPackageClasses = 0;
+        for (String entry : entries.keySet()) {
+            if (entry.startsWith("net/minecraft/data/")) {
+                dataPackageClasses++;
+            }
+        }
         MemberCoverage members = memberCoverage(sources, naming);
         // 先数清产物里到底有几个方法带 Code，再把结论写进 provenance：这份 jar 骨架还是全量，
         // 必须是**数出来的**，不是生成器自己声明「我只写签名」。数的是即将落盘的同一批字节。
@@ -386,6 +395,7 @@ public final class HostIndexJarBuilder {
                         source,
                         overlays,
                         extraClasses,
+                        dataPackageClasses,
                         mergedMembers[0],
                         mergedAccess[0],
                         mergeUnresolved[0],
@@ -1215,6 +1225,7 @@ public final class HostIndexJarBuilder {
             Path clientJar,
             List<Path> overlays,
             int extraClasses,
+            int dataPackageClasses,
             int mergedMembersAdded,
             int mergedAccessChanged,
             int mergeUnresolved,
@@ -1243,6 +1254,14 @@ public final class HostIndexJarBuilder {
         text.append("source.jar=").append(clientJar.getFileName()).append('\n');
         text.append("source.jar.sha256=").append(sha256(clientJar)).append('\n');
         text.append("source.classes=").append(sources.size()).append('\n');
+        // datagen：原版客户端 jar 里这个前缀**只有 Main.class**（PackOutput / PathProvider 那些
+        // 只存在于 dev / Forge patched 环境）。所以「索引缺 data 包」不是我们的缺口，
+        // 是上游就没有——datagen 世代器本期不支持（主导者裁定）。
+        text.append("source.namespace.data.package.classes=").append(dataPackageClasses)
+                .append(dataPackageClasses <= 1
+                        ? "（原版客户端 jar 里 net/minecraft/data/** 只有 Main.class：datagen 世代器本期不支持，不是索引缺口）"
+                        : "（原版客户端 jar 里确有 data 包，datagen 是否支持另行裁定）")
+                .append('\n');
         // 接口在 class 文件里的 super_class 就是 java/lang/Object，字段表通常为空。这两个数写在这里，
         // 读的人一眼就能分清「这批类本来就没有父类与字段（接口）」和「我们写漏了父类与字段」。
         // overlay：运行时存在、客户端 jar 里没有的类。每个 jar 写名字与 sha，总数与跳过数分开写——

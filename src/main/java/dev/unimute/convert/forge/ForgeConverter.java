@@ -310,7 +310,7 @@ public final class ForgeConverter {
     public Outcome convert(SourceJar jar) {
         if (!jar.has(MODS_TOML)) {
             LoadRefusal refusal = Refusals.refuse(new FailureClassifier.Draft(
-                    "NOT_A_FORGE_MOD_ARTIFACT",
+                    Refusals.NOT_A_FORGE_MOD_ARTIFACT,
                     jar.fileName(),
                     "CLS-006",
                     "制品缺少 " + MODS_TOML + "：没有可判定的 Forge 模组元数据",

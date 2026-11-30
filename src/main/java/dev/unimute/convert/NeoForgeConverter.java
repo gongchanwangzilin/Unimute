@@ -257,7 +257,7 @@ public final class NeoForgeConverter {
     public Outcome convert(SourceJar jar) {
         if (!jar.has(MODS_TOML)) {
             LoadRefusal refusal = Refusals.refuse(new FailureClassifier.Draft(
-                    "NOT_A_NEOFORGE_MOD_ARTIFACT",
+                    Refusals.NOT_A_NEOFORGE_MOD_ARTIFACT,
                     jar.fileName(),
                     "CLS-006",
                     "制品缺少 " + MODS_TOML + "：没有可判定的 NeoForge 模组元数据",
@@ -296,7 +296,7 @@ public final class NeoForgeConverter {
             return List.copyOf(outcomes);
         }
         LoadRefusal refusal = Refusals.refuse(new FailureClassifier.Draft(
-                "NOT_A_NEOFORGE_MOD_ARTIFACT",
+                Refusals.NOT_A_NEOFORGE_MOD_ARTIFACT,
                 jar.fileName(),
                 "CLS-006",
                 "外层与 " + nested.size() + " 个嵌套 jar 都没有 " + MODS_TOML + "：没有可判定的 NeoForge 模组元数据",

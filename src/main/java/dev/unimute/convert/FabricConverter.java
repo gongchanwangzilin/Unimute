@@ -204,7 +204,7 @@ public final class FabricConverter {
             session = new Session(jar, profile);
         } catch (IOException e) {
             return refuseOutcome(Refusals.refuse(new FailureClassifier.Draft(
-                    "MOD_METADATA_UNREADABLE",
+                    Refusals.MOD_METADATA_UNREADABLE,
                     jar.fileName(),
                     "CLS-006",
                     "fabric.mod.json 无法解析为 JSON 文档: " + e.getMessage(),

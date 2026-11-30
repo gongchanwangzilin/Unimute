@@ -80,6 +80,27 @@ public final class Refusals {
     public static final String MOD_METADATA_MISSING = "MOD_METADATA_MISSING";
 
     /**
+     * 描述符文件在制品里，但读不出来（半截 JSON / TOML 语法坏 / 编码错）。
+     *
+     * <p>与 {@link #MOD_METADATA_MISSING} 分开：「没声明」是模组没写，「写了但读不了」是文件坏了，
+     * 玩家要做的事也不同（前者补文件，后者重新下载）。归模组侧。
+     */
+    public static final String MOD_METADATA_UNREADABLE = "MOD_METADATA_UNREADABLE";
+
+    /** 制品自称按 Forge 装载（有 mods.toml 之外的 Forge 痕迹），但找不到可判定的 Forge 描述。 */
+    public static final String NOT_A_FORGE_MOD_ARTIFACT = "NOT_A_FORGE_MOD_ARTIFACT";
+
+    /** 同上，NeoForge 一侧。两个码分开：玩家看到的「这是什么格式的包」不同。 */
+    public static final String NOT_A_NEOFORGE_MOD_ARTIFACT = "NOT_A_NEOFORGE_MOD_ARTIFACT";
+
+    /**
+     * 阶段机走完一圈却没给出可判定的结局（既没有计划也没有拒绝记录）。
+     *
+     * <p><b>归我方</b>：阶段机的每一种出口都该写出一个值，写出「不知道」说明我们自己漏了一档。
+     */
+    public static final String STAGE_OUTCOME_UNKNOWN = "STAGE_OUTCOME_UNKNOWN";
+
+    /**
      * 入口点写了方法引用（{@code Class::method}）形态，而 v1 只有无参入口点这一种调用形态。
      *
      * <p>这不是模组写错：Fabric 的 {@code entrypoints} 允许方法引用，是我们没实现它的调用形态，
@@ -128,14 +149,6 @@ public final class Refusals {
      * 拒绝时必须把原文与「本加载器无法解析该范围」一起说出来，不许静默当满足。
      */
     public static final String DEPENDENCY_UNRESOLVABLE = "DEPENDENCY_UNRESOLVABLE";
-
-    /**
-     * 制品声明的目标版本不在我们的支持集里（含 26+ 这种高版本声明）。
-     *
-     * <p>归因是<b>我方暂不支持</b>而不是模组坏了：话术要写明「这件是给 X 版本做的，我们现在只跑
-     * 1.20.1 / 1.21.x」。用 {@code MOD_DEFECT} 说它会把玩家的方向指错，也会掩盖我们缺能力这件事。
-     */
-    public static final String TARGET_VERSION_UNSUPPORTED = "TARGET_VERSION_UNSUPPORTED";
 
     /**
      * 同一制品在**同一个资源领域**里同时用了两族 API，且我们证不出它的运行期分支是互斥的。
@@ -217,6 +230,10 @@ public final class Refusals {
             REGISTRY_DUPLICATE_ENTRY,
             MOD_METADATA_AMBIGUOUS,
             MOD_METADATA_MISSING,
+            MOD_METADATA_UNREADABLE,
+            NOT_A_FORGE_MOD_ARTIFACT,
+            NOT_A_NEOFORGE_MOD_ARTIFACT,
+            STAGE_OUTCOME_UNKNOWN,
             ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED,
             MOD_ARCHIVE_UNREADABLE,
             MIXIN_SLICE_UNSUPPORTED,
@@ -225,7 +242,6 @@ public final class Refusals {
             CROSS_PLATFORM_API_CONFLICT,
             CRITICAL_DEPENDENCY_CONFLICT,
             DEPENDENCY_UNRESOLVABLE,
-            TARGET_VERSION_UNSUPPORTED,
             PROVIDES_IMPERSONATES,
             MIXIN_WILDCARD_NOT_EXPANDED,
             ENTRYPOINT_NOT_REACHED);

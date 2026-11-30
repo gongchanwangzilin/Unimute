@@ -888,7 +888,7 @@ public final class LoaderPipeline {
      */
     private LoadRefusal refuseUnknownOutcome(Object subject, Object outcome) {
         return Refusals.refuse(new FailureClassifier.Draft(
-                "STAGE_OUTCOME_UNKNOWN",
+                Refusals.STAGE_OUTCOME_UNKNOWN,
                 "loader-pipeline",
                 "CLS-018",
                 "装配层收到未登记的阶段结果类型 " + outcome.getClass().getName()

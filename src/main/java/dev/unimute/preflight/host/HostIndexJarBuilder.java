@@ -125,6 +125,23 @@ public final class HostIndexJarBuilder {
      */
     private record SourceMember(String text, int access) {}
 
+    /**
+     * 「我是嵌套类」这件事的四个属性：{@code InnerClasses}、{@code NestHost}、{@code NestMembers}、
+     * {@code EnclosingMethod}。
+     *
+     * <p>它们不影响我们按名字查表，但决定产物能不能当<b>编译期 classpath</b>：缺了 {@code InnerClasses}，
+     * javac 解析 {@code A$B} 时报「找不到符号」，而两个类文件明明都在 jar 里——错的是属性，不是条目。
+     */
+    private record NestedFacts(
+            List<InnerClassFacts> innerClasses,
+            String nestHost,
+            List<String> nestMembers,
+            String enclosingOwner,
+            String enclosingMethod,
+            String enclosingDescriptor) {}
+
+    private record InnerClassFacts(String name, String outerName, String innerName, int access) {}
+
     /** 一个客户端类在建索引时要的事实；{@code superName} 为 null 表示没有父类（模块描述符）。 */
     private record SourceClass(
             String name,
@@ -132,7 +149,8 @@ public final class HostIndexJarBuilder {
             boolean declaredInterface,
             List<SourceMember> methods,
             List<SourceMember> fields,
-            List<String> interfaces) {}
+            List<String> interfaces,
+            NestedFacts nested) {}
 
     public static Projection project(Path clientJar, Path outputJar, HostNameMappings naming) throws IOException {
         Path source = requireFile(clientJar, "clientJar");
@@ -370,7 +388,8 @@ public final class HostIndexJarBuilder {
                                         reader.isInterface(),
                                         reader.methods(),
                                         reader.fields(),
-                                        reader.interfaces()));
+                                        reader.interfaces(),
+                                        reader.nested()));
                     }
                 }
                 zip.closeEntry();
@@ -411,6 +430,7 @@ public final class HostIndexJarBuilder {
                 .sorted()
                 .toArray(String[]::new);
         writer.visit(Opcodes.V21, classAccess, mappedName, null, superName, mappedInterfaces);
+        emitNested(writer, sourceClass.nested(), naming);
         for (SourceMember method : sourceClass.methods()) {
             String text = method.text();
             int paren = text.indexOf('(');
@@ -430,6 +450,48 @@ public final class HostIndexJarBuilder {
         }
         writer.visitEnd();
         return writer.toByteArray();
+    }
+
+    /**
+     * 把「我是嵌套类」的四个属性按映射后的类名写回产物。
+     *
+     * <p>类名一律过 {@code classNameOrSame}：这些属性里写的是内部名，产物整体换了命名空间，
+     * 原样抄过去会指向一个不存在的类——那种产物既能生成、也能读名字，唯独当不了编译期 classpath。
+     * {@code EnclosingMethod} 的方法名与描述符同成员一样走映射，否则编译器在外层类上找不到那个方法。
+     */
+    private static void emitNested(ClassWriter writer, NestedFacts nested, HostNameMappings naming) {
+        // 顺序按 ClassVisitor 的约定：visitNestHost → visitOuterClass → visitNestMember → visitInnerClass。
+        // ClassWriter 本身不挑顺序，但 CheckClassAdapter 挑；照约定写，以后有人挂校验时不会突然红。
+        if (nested.nestHost() != null) {
+            writer.visitNestHost(naming.classNameOrSame(nested.nestHost()));
+        }
+        if (nested.enclosingOwner() != null) {
+            String method = nested.enclosingMethod() == null
+                    ? null
+                    : naming.methodName(
+                            nested.enclosingOwner(), nested.enclosingMethod(), nested.enclosingDescriptor());
+            String descriptor = nested.enclosingDescriptor() == null
+                    ? null
+                    : naming.remapDescriptor(nested.enclosingDescriptor());
+            writer.visitOuterClass(naming.classNameOrSame(nested.enclosingOwner()), method, descriptor);
+        }
+        for (String member : nested.nestMembers()) {
+            writer.visitNestMember(naming.classNameOrSame(member));
+        }
+        for (InnerClassFacts inner : nested.innerClasses()) {
+            String mapped = naming.classNameOrSame(inner.name());
+            // 简单名必须跟着映射后的类名走：类名换成 class_2556$class_7602 而简单名还留着混淆的 a，
+            // javac 就认「class_2556 里有个叫 a 的成员类」，源码里的 class_2556.class_7602 报找不到——
+            // 而类文件就在那里、名字也对得上。匿名类的 simpleName 是 null，本来就没有简单名，保持 null。
+            int dollar = mapped.lastIndexOf('$');
+            String simple = inner.innerName() == null || dollar < 0
+                    ? inner.innerName() : mapped.substring(dollar + 1);
+            writer.visitInnerClass(
+                    mapped,
+                    inner.outerName() == null ? null : naming.classNameOrSame(inner.outerName()),
+                    simple,
+                    inner.access());
+        }
     }
 
     /**
@@ -605,9 +667,15 @@ public final class HostIndexJarBuilder {
         private final List<SourceMember> methods = new ArrayList<>();
         private final List<SourceMember> fields = new ArrayList<>();
         private final List<String> interfaces = new ArrayList<>();
+        private final List<InnerClassFacts> innerClasses = new ArrayList<>();
+        private final List<String> nestMembers = new ArrayList<>();
         private String className;
         private String superName;
         private boolean declaredInterface;
+        private String nestHost;
+        private String enclosingOwner;
+        private String enclosingMethod;
+        private String enclosingDescriptor;
 
         ClassFactsReader() {
             super(Opcodes.ASM9);
@@ -629,6 +697,38 @@ public final class HostIndexJarBuilder {
                 int access, String name, String descriptor, String signature, String[] exceptions) {
             methods.add(new SourceMember(name + descriptor, access));
             return null;
+        }
+
+        @Override
+        public void visitInnerClass(String name, String outerName, String innerName, int access) {
+            innerClasses.add(new InnerClassFacts(name, outerName, innerName, access));
+        }
+
+        @Override
+        public void visitNestHost(String nestHost) {
+            this.nestHost = nestHost;
+        }
+
+        @Override
+        public void visitNestMember(String nestMember) {
+            nestMembers.add(nestMember);
+        }
+
+        @Override
+        public void visitOuterClass(String owner, String name, String descriptor) {
+            this.enclosingOwner = owner;
+            this.enclosingMethod = name;
+            this.enclosingDescriptor = descriptor;
+        }
+
+        NestedFacts nested() {
+            return new NestedFacts(
+                    List.copyOf(innerClasses),
+                    nestHost,
+                    List.copyOf(nestMembers),
+                    enclosingOwner,
+                    enclosingMethod,
+                    enclosingDescriptor);
         }
 
         String className() {

@@ -1,6 +1,10 @@
 package org.spongepowered.asm.mixin.injection.struct;
 
 import java.lang.annotation.Annotation;
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
 import java.util.Collection;
 import java.util.Set;
 import org.objectweb.asm.tree.AnnotationNode;
@@ -161,5 +165,20 @@ public abstract class InjectionInfo {
     /** 上游: 目标类上下文。 */
     public TargetClassContext getTarget() {
         throw unimplemented("getTarget()", "目标类上下文");
+    }
+
+    /**
+     * 机械移植自 Mixin 0.8.5 的 {@code InjectionInfo.AnnotationType}：打在自定义注入器类上，
+     * 声明「这个注入器对应哪条注入注解」（{@code @Inject} / {@code @Redirect} / 模组自己的）。
+     *
+     * <p>语料 25 个制品引用 {@code value()}——自定义注入器注册时它就是键。保留期上游是 {@code RUNTIME}：
+     * 注入器在运行期按注解读登记表，写成 CLASS 就注册不上。
+     */
+    @Retention(RetentionPolicy.RUNTIME)
+    @Target(ElementType.TYPE)
+    public @interface AnnotationType {
+
+        /** 上游: 这个注入器处理的注解类型。 */
+        Class<? extends Annotation> value();
     }
 }

@@ -122,6 +122,7 @@ public final class SourceJar {
     private final String fileName;
     private final long sizeBytes;
     private final String sha256;
+    private final String sha1;
     private final Map<String, byte[]> entries;
 
     /** 视图的条目名前缀：根视图为空串，嵌套视图为 {@code 外层!/内层!/}。 */
@@ -134,12 +135,14 @@ public final class SourceJar {
             String fileName,
             long sizeBytes,
             String sha256,
+            String sha1,
             Map<String, byte[]> entries,
             String base,
             Map<String, ContainerIdentity> containers) {
         this.fileName = fileName;
         this.sizeBytes = sizeBytes;
         this.sha256 = sha256;
+        this.sha1 = sha1;
         this.entries = entries;
         this.base = base;
         this.containers = containers;
@@ -209,14 +212,16 @@ public final class SourceJar {
             if (budget.isPresent()) {
                 return new Outcome.Refused(budget.get());
             }
-            String sha256 = sha256OfFile(jarPath);
+            Digests digests = digestsOfFile(jarPath);
+            String sha256 = digests.sha256();
             Map<String, byte[]> contents = new LinkedHashMap<>();
             OpenBudget open = new OpenBudget();
             Optional<LoadRefusal> refusal = unpackEntries(fileName, zip, "", stored, contents, open);
             if (refusal.isPresent()) {
                 return new Outcome.Refused(refusal.get());
             }
-            return new Outcome.Opened(new SourceJar(fileName, sizeBytes, sha256, contents, "", open.containers));
+            return new Outcome.Opened(
+                    new SourceJar(fileName, sizeBytes, sha256, digests.sha1(), contents, "", open.containers));
         }
     }
 
@@ -233,7 +238,7 @@ public final class SourceJar {
     }
 
     /** 嵌套容器的身份：视图要用它报 sizeBytes / sha256。 */
-    private record ContainerIdentity(long sizeBytes, String sha256) {}
+    private record ContainerIdentity(long sizeBytes, String sha256, String sha1) {}
 
     /** 展开一层容器的条目；遇到嵌套 jar 时递归展开，预算与路径前缀一起带下去。 */
     private static Optional<LoadRefusal> unpackEntries(
@@ -288,7 +293,7 @@ public final class SourceJar {
             }
             contents.put(prefix + entry.getName(), content);
             if (isNestedJar(entry.getName())) {
-                open.containers.put(prefix + entry.getName(), new ContainerIdentity(content.length, sha256Of(content)));
+                open.containers.put(prefix + entry.getName(), new ContainerIdentity(content.length, sha256Of(content), sha1Of(content)));
                 Optional<LoadRefusal> nested =
                         unpackNestedJar(fileName, prefix + entry.getName(), content, contents, open, 1);
                 if (nested.isPresent()) {
@@ -380,7 +385,7 @@ public final class SourceJar {
                                 prefix + name,
                                 "嵌套 jar 已展开到第 " + (depth + 1) + " 层，超过本加载器限额 " + MAX_NESTED_DEPTH + " 层"));
                     }
-                    open.containers.put(prefix + name, new ContainerIdentity(content.length, sha256Of(content)));
+                    open.containers.put(prefix + name, new ContainerIdentity(content.length, sha256Of(content), sha1Of(content)));
                     Optional<LoadRefusal> deeper =
                             unpackNestedJar(fileName, prefix + name, content, contents, open, depth + 1);
                     if (deeper.isPresent()) {
@@ -578,18 +583,42 @@ public final class SourceJar {
         return HexFormat.of().formatHex(digest.digest(bytes));
     }
 
-    /** 摘要按流计算，不把整包读进内存。 */
-    private static String sha256OfFile(Path jarPath) throws IOException {
+    /** 嵌套容器的 SHA-1：与外层同一份字节，只是另一种摘要。 */
+    private static String sha1Of(byte[] bytes) {
         MessageDigest digest;
         try {
-            digest = MessageDigest.getInstance("SHA-256");
+            digest = MessageDigest.getInstance("SHA-1");
         } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("运行环境缺少 SHA-256 实现", e);
+            throw new IllegalStateException("运行环境缺少 SHA-1 实现", e);
         }
-        try (InputStream in = new DigestInputStream(Files.newInputStream(jarPath), digest)) {
-            in.transferTo(OutputStream.nullOutputStream());
+        return HexFormat.of().formatHex(digest.digest(bytes));
+    }
+
+    /** 一份字节的两种摘要。 */
+    private record Digests(String sha256, String sha1) {}
+
+    /** 摘要按流计算，不把整包读进内存；一趟读同时算两种，避免为了 sha1 再读一遍文件。 */
+    private static Digests digestsOfFile(Path jarPath) throws IOException {
+        MessageDigest sha256;
+        MessageDigest sha1;
+        try {
+            sha256 = MessageDigest.getInstance("SHA-256");
+            sha1 = MessageDigest.getInstance("SHA-1");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("运行环境缺少 SHA-256/SHA-1 实现", e);
         }
-        return HexFormat.of().formatHex(digest.digest());
+        try (InputStream in = Files.newInputStream(jarPath)) {
+            byte[] buffer = new byte[READ_CHUNK];
+            int read;
+            while ((read = in.read(buffer)) >= 0) {
+                if (read == 0) {
+                    continue;
+                }
+                sha256.update(buffer, 0, read);
+                sha1.update(buffer, 0, read);
+            }
+        }
+        return new Digests(HexFormat.of().formatHex(sha256.digest()), HexFormat.of().formatHex(sha1.digest()));
     }
 
     public String fileName() {
@@ -602,6 +631,17 @@ public final class SourceJar {
 
     public String sha256() {
         return sha256;
+    }
+
+    /**
+     * 同一份字节的 SHA-1。
+     *
+     * <p>为什么必须两个都有：Modrinth 的反查接口只收 {@code sha1}/{@code sha512}，CS 与 MrPack 清单里
+     * 也只放 sha1。只算 sha256 的后果不是「少一个字段」，而是每件都查不到——而「查不到」与「社区里没有
+     * 这一件」在报表上是同一个样子，这类说不清的债比缺口更贵。
+     */
+    public String sha1() {
+        return sha1;
     }
 
     public boolean has(String entry) {
@@ -678,8 +718,15 @@ public final class SourceJar {
         ContainerIdentity identity = containers.get(base + nestedJarPath);
         long nestedSize = identity == null ? sizeBytes : identity.sizeBytes();
         String nestedSha = identity == null ? sha256 : identity.sha256();
+        String nestedSha1 = identity == null ? sha1 : identity.sha1();
         return Optional.of(new SourceJar(
-                fileName + NESTED_SEPARATOR + nestedJarPath, nestedSize, nestedSha, entries, container, containers));
+                fileName + NESTED_SEPARATOR + nestedJarPath,
+                nestedSize,
+                nestedSha,
+                nestedSha1,
+                entries,
+                container,
+                containers));
     }
 
     /** 视图内条目名 → 制品内完整路径（嵌套层用 {@code !/} 连接）。 */

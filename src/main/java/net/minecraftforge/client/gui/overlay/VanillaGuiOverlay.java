@@ -3,19 +3,23 @@ package net.minecraftforge.client.gui.overlay;
 import net.minecraft.class_2960;
 
 /**
- * 原版 HUD 的各段（对标 Forge 1.20.1 / 47.4.x 的
- * {@code net.minecraftforge.client.gui.overlay.VanillaGuiOverlay}）。
+ * 原版 HUD 叠加层（对标 Forge 1.20.1 / 47.4.28 的
+ * {@code net.minecraftforge.client.gui.overlay.VanillaGuiOverlay}），顺序与上游逐个一致。
  *
- * <p>它是<b>枚举</b>，而且常量与 {@code id()} 的字符串是从上游 {@code javap -c} 的静态初始化里
- * 逐个抄出来的（{@code VIGNETTE}→{@code minecraft:vignette} … {@code PLAYER_LIST}→{@code minecraft:player_list}）。
- * 顺序照抄上游的 {@code <clinit>}，因为模组会用 {@code ordinal()} 或者 {@code switch} 排序 HUD。
+ * <p><b>哪些是真值</b>：26 个常量、它们各自的名字（{@code minecraft:xxx}）、{@code id()}、{@code type()}、
+ * 以及枚举顺序——语料在**方法体**里取了其中 11 个常量（{@code CROSSHAIR} 4、{@code HOTBAR} 2、
+ * {@code BOSS_EVENT_PROGRESS} 2、{@code POTION_ICONS} 2，其余各 1），它们被当集合键、被 {@code ==} 比、
+ * 被拿去 {@code id()}。所以常量必须是真实例、id 必须与上游逐字相同（差一个字，模组按 id 找叠加层就找不到）。
  *
- * <p>为什么 id 要在 {@link #id()} 里现造而不是在 {@code <clinit>} 里存一份：模组常在它自己的
- * {@code <clinit>} 里读 {@code VanillaGuiOverlay.HOTBAR.id()}，那一刻我们还没走到客户端装配。
- * 现造只要求 {@code ResourceLocation} 能加载，不要求注册表已就绪。代价是每次调用一个新实例——
- * {@code ResourceLocation} 按值比较，模组用 {@code equals} 或当 map 键都照常工作。
+ * <p><b>哪些不是</b>：{@code overlay} 一到被派发就抛（{@link ForgeGui#unimplementedOverlay}）。原因是本宿主
+ * 没有 HUD 派发路径——{@code GuiOverlayManager.init()} 没有调用点，{@code RenderGuiOverlayEvent} 也还没落地，
+ * 所以这些 lambda 从来没有执行时机；而它们的上游方法体是 1000+ 行绘制代码（原版 HUD 重绘），
+ * 我们没有图形环境去核对。这里选择「结构照上游、执行即响亮失败」，不写看起来像实现却没人验过的绘制代码。
+ *
+ * <p>因此 lambda 里<b>不写</b>上游那些 {@code hideGui}/{@code shouldDrawSurvivalElements} 之类的守卫：
+ * 守卫只决定「要不要画」，而画的那一步一定会抛；把守卫写死在这里只会让人以为这条路径通了。
  */
-public enum VanillaGuiOverlay implements NamedGuiOverlay {
+public enum VanillaGuiOverlay {
 
     VIGNETTE("vignette"),
     SPYGLASS("spyglass"),
@@ -44,21 +48,22 @@ public enum VanillaGuiOverlay implements NamedGuiOverlay {
     CHAT_PANEL("chat_panel"),
     PLAYER_LIST("player_list");
 
-    private static final String NAMESPACE = "minecraft";
+    private final class_2960 id;
+    final IGuiOverlay overlay;
+    NamedGuiOverlay type;
 
-    private final String path;
-
-    VanillaGuiOverlay(String path) {
-        this.path = path;
+    VanillaGuiOverlay(String id) {
+        this.id = new class_2960("minecraft", id);
+        this.overlay = (gui, guiGraphics, partialTick, screenWidth, screenHeight) -> ForgeGui.unimplementedOverlay(this.id);
     }
 
-    @Override
+    /** 上游：{@code new ResourceLocation("minecraft", id)}。 */
     public class_2960 id() {
-        return new class_2960(NAMESPACE, path);
+        return id;
     }
 
-    /** 上游的 {@code type()}：枚举常量本身就是那个「有名字的叠加层」。 */
+    /** 上游：注册完成后由 {@code GuiOverlayManager} 回填；未回填前是 {@code null}（上游同样 {@code @Nullable}）。 */
     public NamedGuiOverlay type() {
-        return this;
+        return type;
     }
 }

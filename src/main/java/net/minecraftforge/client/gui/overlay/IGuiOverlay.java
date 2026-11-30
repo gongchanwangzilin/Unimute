@@ -3,15 +3,21 @@ package net.minecraftforge.client.gui.overlay;
 import net.minecraft.class_332;
 
 /**
- * 一段 HUD 叠加层的绘制体（对标 Forge 1.20.1 / 47.4.x 的
- * {@code net.minecraftforge.client.gui.overlay.IGuiOverlay}）。
+ * 一条 HUD 叠加层（对标 Forge 1.20.1 / 47.4.28 的 {@code net.minecraftforge.client.gui.overlay.IGuiOverlay}）。
  *
- * <p>模组实现它、交给我们（{@code RegisterGuiOverlaysEvent.registerAbove(...)}），
- * 由加载器在每个帧里调 {@link #render}。参数与上游一致：{@code GuiGraphics}、部分刻、屏宽、屏高。
+ * <p>上游原文（{@code forge-1.20.1-47.4.28-sources.jar}）：
+ * <pre>
+ * &#64;FunctionalInterface
+ * public interface IGuiOverlay {
+ *     void render(ForgeGui gui, GuiGraphics guiGraphics, float partialTick, int screenWidth, int screenHeight);
+ * }
+ * </pre>
+ *
+ * <p>语料在类级摸了它 14 次（模组把自己的 lambda 登记进 {@code RegisterGuiOverlaysEvent}），所以类型本身必须是
+ * 真接口、必须带 {@code @FunctionalInterface}——模组写的是 lambda，少一条抽象方法就编不出字节码。
  */
 @FunctionalInterface
 public interface IGuiOverlay {
 
-    /** 画自己。上游签名就是这四个参数、返回 {@code void}。 */
-    void render(class_332 guiGraphics, float partialTick, int screenWidth, int screenHeight);
+    void render(ForgeGui gui, class_332 guiGraphics, float partialTick, int screenWidth, int screenHeight);
 }

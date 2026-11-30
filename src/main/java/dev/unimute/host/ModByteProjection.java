@@ -704,32 +704,38 @@ final class ModByteProjection {
         }
 
         /**
-         * 断在哪一步，三档（L3 的四桶表定的口径）：
+         * 断在哪一步，三档（L3 的四桶表 + 2026-11-30 的更正定的口径）：
          * <ul>
          *   <li>{@code desc-not-spelled-srg} —— 描述符第一跳没动（srg 拼写里仍是原类名）：**我们的归一化债**；</li>
-         *   <li>{@code descriptor-row-missing} —— 表里**有**这个名字的行，但没有一条的描述符对得上：
-         *       正是「join 在同描述符多成员处整批跳过」那 17716 条的形态，**我们的 join 债**；</li>
-         *   <li>{@code member-absent-in-table} —— 这个名字在表里一行都没有：**映射覆盖债**（要扩表，不是修 join）。</li>
+         *   <li>{@code member-not-named-upstream} —— 这个名字在表里一行都没有：**上游从未给它起名**（覆盖天花板）。
+         *       它**不影响运行**——模组字节用的是官方名/SRG 名，第一跳就翻掉了；记进「债」会让报表长期挂一个
+         *       永远还不上的数；</li>
+         *   <li>{@code member-lost-by-us} —— 表里**有**这个名字的行，却没有一条描述符对得上：那是我们的 join 丢了
+         *       该成员，**真 bug**。实测当前为 0（L3 按 {@code (类, 混淆名, 描述符)} 对账：唯一对唯一 68666、
+         *       表里没这个键 27946、同键多条 0），留这一档是为了将来真出问题时能被抓住，而不是与上一档混成一片。</li>
          * </ul>
          *
-         * <p>分这三档的理由：三种债的处置完全不同（改归一化 / 改 join / 扩表），而它们在运行期
-         * 表现得一模一样（都是 {@code NoSuchMethodError}）。合成一句「没查到」等于把处置也合成一个。
+         * <p>分开的理由：把「上游的天花板」记成「我们的失误」是性质翻转，反过来把我们的 bug 记成上游缺口更糟。
+         * 两档的处置完全不同，而它们在运行期表现得一模一样（都是 {@code NoSuchMethodError}）。
          */
         private static String missStage(String owner, String asSrg, long sameName) {
             String spelled = owner.replace('.', '/');
             if (asSrg.contains(spelled)) {
                 return "desc-not-spelled-srg";
             }
-            return sameName == 0 ? "member-absent-in-table" : "descriptor-row-missing";
+            return sameName == 0 ? "member-not-named-upstream" : "member-lost-by-us";
         }
 
-        /** 归因：前两档是我们的（归一化 / join），第三档是表覆盖不足（扩表），不是模组写错。 */
+        /**
+         * 归因：归一化与 join 丢成员是我们的；上游从未起名的算覆盖天花板（{@code coverage-cap}），
+         * **不进「我方债」**——那一档的目标不是归零，而是「知道它在哪」。
+         */
         private static String missBlame(String owner, String asSrg, long sameName) {
             String spelled = owner.replace('.', '/');
-            if (asSrg.contains(spelled) || sameName > 0) {
+            if (asSrg.contains(spelled)) {
                 return "ours";
             }
-            return "mapping-coverage";
+            return sameName == 0 ? "coverage-cap" : "ours";
         }
 
         @Override

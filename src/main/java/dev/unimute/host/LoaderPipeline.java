@@ -7,6 +7,8 @@ import dev.unimute.convert.NestedModules;
 import dev.unimute.depend.DependencyGraph;
 import dev.unimute.convert.NeoForgeConverter;
 import dev.unimute.convert.SourceJar;
+import dev.unimute.convert.TargetProjection;
+import dev.unimute.preflight.host.MappingProfile;
 import dev.unimute.convert.forge.ForgeConverter;
 import dev.unimute.depend.NeoForgeModsToml;
 import dev.unimute.failure.Attribution;
@@ -142,9 +144,40 @@ public final class LoaderPipeline {
         return List.copyOf(unmappedDebts);
     }
 
-    private final FabricConverter fabricConverter = new FabricConverter();
-    private final NeoForgeConverter neoForgeConverter = new NeoForgeConverter();
-    private final ForgeConverter forgeConverter = new ForgeConverter();
+    /**
+     * 目标类名的命名空间归位表：装配层（{@code LoaderMain}）拿到宿主投影表之后装进来。
+     *
+     * <p>为什么默认是「没有表」：{@code TargetProjection.shared()} 只在两个属性都给齐时才建表，
+     * 而真实启动走的是装配路径（宿主索引 + 成员投影），那条路必须显式传进来。
+     * 没有表时装配层会印一行自述，不会静默地「什么都没投影」。
+     */
+    private TargetProjection targetProjection = TargetProjection.shared();
+
+    private FabricConverter fabricConverter = new FabricConverter(MappingProfile.minecraft1201(), targetProjection);
+
+    private NeoForgeConverter neoForgeConverter =
+            new NeoForgeConverter(MappingProfile.minecraft1201(), targetProjection);
+
+    private ForgeConverter forgeConverter = new ForgeConverter(MappingProfile.minecraft1201(), targetProjection);
+
+    /**
+     * 装配层传宿主投影表：三个转换器一起换，避免出现「一族有表、另一族没有」的半接线。
+     *
+     * <p>必须在 {@link #load} 之前调用；转换器是无状态的，重建它们不丢任何已转换结果。
+     */
+    public LoaderPipeline useTargetProjection(TargetProjection projection) {
+        TargetProjection installed = java.util.Objects.requireNonNull(projection, "projection");
+        this.targetProjection = installed;
+        this.fabricConverter = new FabricConverter(MappingProfile.minecraft1201(), installed);
+        this.neoForgeConverter = new NeoForgeConverter(MappingProfile.minecraft1201(), installed);
+        this.forgeConverter = new ForgeConverter(MappingProfile.minecraft1201(), installed);
+        return this;
+    }
+
+    /** 本次装配进来的投影表有没有真表（没有时转换器按「不投影」走，摘要里要说明这一点）。 */
+    public boolean hasTargetProjection() {
+        return targetProjection.present();
+    }
     private final EntrypointArgumentPreflight entrypointArguments = new EntrypointArgumentPreflight();
     private final EntrypointArgumentProvider entrypointArgumentProvider = NeoForgeEntrypointArguments.declared();
     private final MixinPreflight preflight = new MixinPreflight();

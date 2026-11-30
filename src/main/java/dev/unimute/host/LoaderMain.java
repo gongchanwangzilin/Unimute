@@ -303,10 +303,17 @@ public final class LoaderMain {
         // 没给时才是原版原名。两边命名空间错位会让选择器查不到类，而报出来的却是「这个类不存在」——
         // 那是一条会把结论说反的假缺口。
         JarInjectionTargetRegistry index;
+        // 宿主投影表只建一次：注入索引与转换器用的是同一份（两处各建一份就会出现
+        // 「索引说这个类叫 A、转换器说它叫 B」这种谁都想不到的错配）。
+        dev.unimute.preflight.host.HostMemberProjection hostProjection = null;
         if (mojmap != null) {
             // 真客户端 jar + mojmap 命名索引 + intermediary 成员投影：这是投影接线的那条路。
             // 它替代「把宿主类改写成 intermediary 再索引」——后者只有一个命名空间，成员级判定答不上来。
-            index = mojmapIndex(hostJar, mappings, mojmap, resolveLibraries(versionJson, libraryPaths, out, false), out);
+            hostProjection = dev.unimute.preflight.host.HostMemberProjection.join(
+                    dev.unimute.preflight.host.HostNameMappings.fromProguardText("mojmap", mojmap),
+                    dev.unimute.preflight.host.HostNameMappings.fromTinyV2("intermediary", mappings));
+            index = mojmapIndex(hostJar, mappings, mojmap,
+                    resolveLibraries(versionJson, libraryPaths, out, false), out, hostProjection);
         } else if (mappings == null) {
             index = JarInjectionTargetRegistry.fromHostJar(hostJar);
         } else {
@@ -314,6 +321,15 @@ public final class LoaderMain {
                     resolveLibraries(versionJson, libraryPaths, out, false), out::println);
         }
         LoaderPipeline pipeline = new LoaderPipeline();
+        // 转换器的目标类名归位表来自同一次宿主投影：Jade 这类制品的 refmap 只有成员键、没有类级映射，
+        // renameClass 无从下手，只能由装配层把这张表递进去（{@code TargetProjection.shared()} 在没有属性时恒空）。
+        if (hostProjection != null) {
+            pipeline.useTargetProjection(dev.unimute.convert.TargetProjection.of(
+                    hostProjection, dev.unimute.preflight.host.MappingProfile.minecraft1201()));
+        }
+        out.println("target-projection present=" + pipeline.hasTargetProjection()
+                + (hostProjection == null ? " source=absent（没有 --mojmap：目标类名不做命名空间归位）"
+                        : " source=host-index"));
         LoaderPipeline.Verdict verdict = pipeline.load(modJars, index);
         // 逐件判决先行：组模式下每件制品都要有一行，被拒的那件只记它自己。
         // 此前聚合处遇到第一件拒绝就整批结束，45 件语料那次只有 1 件有判决行、44 件连转换都没做——
@@ -1018,7 +1034,8 @@ public final class LoaderMain {
      * {@code ConflictingClassException}，因为「宿主提供了它」与「库提供了它」不是可以就近取舍的两份副本。
      */
     private static JarInjectionTargetRegistry mojmapIndex(
-            Path hostJar, Path mappings, Path mojmap, List<Path> libraries, PrintStream out) throws IOException {
+            Path hostJar, Path mappings, Path mojmap, List<Path> libraries, PrintStream out,
+            dev.unimute.preflight.host.HostMemberProjection projection) throws IOException {
         List<Path> kept = deduplicatedLibraries(hostJar, libraries, out::println);
         List<dev.unimute.preflight.host.HostClassIndex.IndexSource> sources = new ArrayList<>();
         sources.add(dev.unimute.preflight.host.HostClassIndex.IndexSource.host(hostJar));
@@ -1029,8 +1046,6 @@ public final class LoaderMain {
                 dev.unimute.preflight.host.HostNameMappings.fromProguardText("mojmap", mojmap);
         dev.unimute.preflight.host.HostClassIndex index =
                 dev.unimute.preflight.host.HostClassIndex.ofSources(sources).inNamespace(mojmapSide);
-        dev.unimute.preflight.host.HostMemberProjection projection = dev.unimute.preflight.host.HostMemberProjection.join(
-                mojmapSide, dev.unimute.preflight.host.HostNameMappings.fromTinyV2("intermediary", mappings));
         out.println("host-index mojmap classes=" + index.classCount() + " sources=" + sources.size());
         reportIndexProvenance(kept, index.classCount(), out::println);
         return JarInjectionTargetRegistry.withIndex(index, projection);

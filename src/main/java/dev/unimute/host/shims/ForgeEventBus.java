@@ -1,5 +1,6 @@
 package dev.unimute.host.shims;
 
+import dev.unimute.host.EventDispatch;
 import dev.unimute.host.ForgeBusBridge;
 import java.util.function.Consumer;
 import net.minecraftforge.eventbus.api.Event;
@@ -20,9 +21,12 @@ import net.minecraftforge.eventbus.api.IEventBusInvokeDispatcher;
  * <ul>
  *   <li>{@code register}/{@code unregister}/{@code addListener} 的全部重载都是真的：登记进
  *       {@link ForgeBusBridge}，逐条进入加载报告（谁登记了、什么形态、为什么派发不到）。</li>
- *   <li>{@code post} 两个重载<b>未实现</b>：我们没有 Forge 事件的派发时机与事件族。抛
- *       {@link UnsupportedOperationException} 并说清原因，而不是返回 {@code false}——
- *       {@code false} 会被模组读成「投递成功、没人取消」。</li>
+ *   <li>{@code post(Event)} 是真的：交给 {@link EventDispatch}，按 {@code EventPriority} 顺序调用已登记的
+ *       监听器，返回值是上游语义「事件可取消且已被取消」。模组自己的事件类（继承我们这份 {@code Event}）
+ *       同样能被派发——这正是 {@code MinecraftForge.EVENT_BUS.post(new MyEvent(...))} 的用法。</li>
+ *   <li>{@code post(Event, IEventBusInvokeDispatcher)} <b>未实现</b>：那个重载要求按调用方给的调度器逐条
+ *       包装调用，而 {@code IEventListener} 实例我们没有（派发机持有的是反射方法与 {@code Consumer}）。
+ *       抛 {@link UnsupportedOperationException} 并说清原因，而不是静默忽略传入的调度器。</li>
  *   <li>{@code start}/{@code shutdown} 是空实现且不抛：我们没有队列与派发线程，它们没有可做的事；
  *       这一点写在方法注释里，不是静默跳过。</li>
  * </ul>
@@ -57,7 +61,7 @@ public final class ForgeEventBus implements IEventBus {
 
     @Override
     public <T extends Event> void addListener(Consumer<T> listener) {
-        ForgeBusBridge.addListener(listener);
+        ForgeBusBridge.addListenerConsumer(listener, EventPriority.NORMAL.name());
     }
 
     @Override
@@ -107,14 +111,16 @@ public final class ForgeEventBus implements IEventBus {
 
     @Override
     public boolean post(Event event) {
-        throw new UnsupportedOperationException(
-                "本加载器尚未实现 Forge 事件派发（没有对应的事件族与派发时机）：post(" + event + ") 无法执行");
+        return EventDispatch.post(event);
     }
 
     @Override
     public boolean post(Event event, IEventBusInvokeDispatcher dispatcher) {
         throw new UnsupportedOperationException(
-                "本加载器尚未实现 Forge 事件派发，带调度器的 post(" + event + ", " + dispatcher + ") 无法执行");
+                "带调度器的 post(Event, IEventBusInvokeDispatcher) 未实现：上游按调用方给的调度器逐条包装调用，"
+                        + "而我们的派发机持有的是反射方法与 Consumer，不是 IEventListener 实例。"
+                        + "忽略传入的调度器去派发会让调用方的包装逻辑静默失效，所以这里明确拒绝："
+                        + "post(" + event + ", " + dispatcher + ")");
     }
 
     /** 空实现：我们没有派发线程与事件队列，没有可启的东西。 */

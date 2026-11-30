@@ -576,10 +576,15 @@ def bucket_of(kind, how, text, mixin):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="反射可见性扫描：字符串常量 × 符号表")
-    ap.add_argument("--corpus", required=True, help="语料目录（递归找 *.jar，含嵌套 jar 由调用方先摊平）")
+    ap.add_argument("--corpus", default="", help="语料目录（递归找 *.jar，含嵌套 jar 由调用方先摊平）")
     ap.add_argument("--mapping", default="", help="索引 jar，逗号分隔；它们只带类表与成员表，正好当符号表")
-    ap.add_argument("--out", required=True, help="输出目录")
+    ap.add_argument("--out", default="", help="输出目录（--selfcheck 时不需要）")
+    ap.add_argument("--selfcheck", action="store_true", help="只跑纯函数自证，不扫语料")
     args = ap.parse_args(argv)
+    if args.selfcheck:
+        return selfcheck()
+    if not args.corpus or not args.out:
+        ap.error("除了 --selfcheck，必须给 --corpus 与 --out")
 
     mapping = [p for p in args.mapping.split(",") if p]
     if not mapping:
@@ -647,6 +652,50 @@ def main(argv=None):
               f"{biggest['bytes']} 字节，分区 {biggest['buckets']}）")
     print(f"TSV：{tsv_path}")
     return 0
+
+
+def selfcheck() -> int:
+    """纯函数自证：分类与解析的两条判据各给正反两面。不联网、不读语料。"""
+    cases = [
+        ("net.minecraft.client.Minecraft", "official-class", "class"),
+        ("class_310", "intermediary-class", "none"),
+        ("method_1551", "intermediary-member", "none"),
+        ("m_12345_", "srg-member", "unmapped-namespace"),
+        ("(Lnet/minecraft/class_310;)V", "descriptor", "class"),
+        ("(Lnet/minecraft/class_310;Lfoo/Bar;)V", "descriptor", "partial"),
+        ("(Lfoo/Bar;Lfoo/Baz;)V", "descriptor", "none"),
+        ("hello world", None, None),
+    ]
+    classes = {"net/minecraft/client/Minecraft", "net/minecraft/client/Minecraft".replace("/", "."),
+               "net/minecraft/class_310"}
+    members = set()
+    ok = bad = 0
+    for text, want_kind, want_res in cases:
+        kind = classify(text)
+        if kind != want_kind:
+            print(f"  [FAIL] classify({text!r}) → {kind}，期望 {want_kind}")
+            bad += 1
+            continue
+        if want_res is None:
+            ok += 1
+            continue
+        got = resolve(text, kind, classes, members)
+        if got != want_res:
+            print(f"  [FAIL] resolve({text!r}) → {got}，期望 {want_res}")
+            bad += 1
+        else:
+            ok += 1
+    rows = [{"cls": "A", "bucket": "b", "text": "x", "count": 1},
+            {"cls": "A", "bucket": "b", "text": "x", "count": 1},
+            {"cls": "A", "bucket": "c", "text": "x", "count": 1}]
+    merged = dedupe(rows)
+    if len(merged) == 2 and any(r["count"] == 2 for r in merged):
+        ok += 1
+    else:
+        print("  [FAIL] dedupe 没有把同制品同形态的重复压成一行（count 应累加）")
+        bad += 1
+    print(f"自证：{ok} 条成立，{bad} 条失败")
+    return 0 if bad == 0 else 1
 
 
 if __name__ == "__main__":

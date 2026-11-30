@@ -42,9 +42,15 @@ class PlayerVisibleVersionTest {
             System.setProperty("minecraft.launcher.version", CommandPlanner.LAUNCHER_VERSION);
             String text = UnimuteEntry.versionString(new String[] {
                     "--username", "Player", "--version", "1.20.1", "--gameDir", "run"});
-            assertEquals("Unimute " + CommandPlanner.LAUNCHER_VERSION + " (1.20.1)", text);
+            // 构建戳跟在同一处（` · 55a81f89`）：`e92ab4c93` 之后版本串尾部多这一截，
+            // 这条断言停在加戳之前，比代码旧，所以按「基础串 + 同一个后缀」重写。
+            assertEquals("Unimute " + CommandPlanner.LAUNCHER_VERSION + " (1.20.1)" + BuildStamp.titleSuffix(), text);
             assertFalse(text.toLowerCase(Locale.ROOT).contains("round"),
                     "渲染出来的版本串里出现了内部轮次：" + text);
+            // 戳只许是短 sha：分支名（`round19/integration` 这类）一旦跟上去，
+            // 内部轮次就又从尾部漏回玩家眼皮底下。
+            assertFalse(BuildStamp.titleSuffix().contains("/"),
+                    "构建戳里带了分支名，内部轮次会漏进玩家可见串：" + BuildStamp.titleSuffix());
         } finally {
             if (previous == null) {
                 System.clearProperty("minecraft.launcher.version");

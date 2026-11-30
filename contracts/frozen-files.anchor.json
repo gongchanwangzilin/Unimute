@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "e4d4170ba3f89623cf6474ee57817c1f55319364986553cdfd241459a0c73bb3",
+  "sha256" : "a18277ec5384014f723e2b791f066e89dc18e52f59a1d3fac2ca1e6b669ada95",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "新增 1 项、变更 1 项、移除 0 项。新增 src/test/java/dev/unimute/depend/VersionRangePrereleaseSuffixTest.java；变更 src/main/java/dev/unimute/contract/ContractFreezer.java（理由校验里的英文空话词改成整词匹配，否则真实路径中 Suffix 一类的词会被误判成空话）。依据 CLS-016 与 CLS-024。",
-  "chainVersion" : "1.2.187"
+  "lastChangeReason" : "新增 0 项、变更 1 项、移除 0 项。变更 schema/umir-v1.schema.json：artifact.breaks 的形状（L3 已把 breaks 落进 IR，schema 落后，用例报的正是「artifact 不允许出现未声明字段 breaks」）。另在本批里登记 HostCodes.MIXIN_OPTIONAL_TARGET_ABSENT。依据 CLS-001（码表唯一入口）与 CLS-016。",
+  "chainVersion" : "1.2.188"
 }

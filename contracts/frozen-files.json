@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.187",
+  "frozenVersion" : "1.2.188",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 1 项、变更 1 项、移除 0 项。新增 src/test/java/dev/unimute/depend/VersionRangePrereleaseSuffixTest.java；变更 src/main/java/dev/unimute/contract/ContractFreezer.java（理由校验里的英文空话词改成整词匹配，否则真实路径中 Suffix 一类的词会被误判成空话）。依据 CLS-016 与 CLS-024。",
-    "added" : [ "src/test/java/dev/unimute/depend/VersionRangePrereleaseSuffixTest.java" ],
-    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java（910dee0579c4726e786809a48cfa4b0c3454fdbdfd76ae68896eaf8c6ff2e739 → 78d94594d173d1b7d14c6720e1e1b280998eba50c42a8a8cae3edafbd08e1d74）" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项。变更 schema/umir-v1.schema.json：artifact.breaks 的形状（L3 已把 breaks 落进 IR，schema 落后，用例报的正是「artifact 不允许出现未声明字段 breaks」）。另在本批里登记 HostCodes.MIXIN_OPTIONAL_TARGET_ABSENT。依据 CLS-001（码表唯一入口）与 CLS-016。",
+    "added" : [ ],
+    "changed" : [ "schema/umir-v1.schema.json（c3dd8fcc00285d8fffbc1761cb3a5a12aec626d2b293f6324f124d723626ca9b → 19885cb747a477966d8697658aec551465299077065ca9d0f09eccebb6a4ba83）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -848,6 +848,11 @@
     "added" : [ "src/test/java/dev/unimute/depend/VersionRangePrereleaseSuffixTest.java" ],
     "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezer.java（910dee0579c4726e786809a48cfa4b0c3454fdbdfd76ae68896eaf8c6ff2e739 → 78d94594d173d1b7d14c6720e1e1b280998eba50c42a8a8cae3edafbd08e1d74）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "新增 0 项、变更 1 项、移除 0 项。变更 schema/umir-v1.schema.json：artifact.breaks 的形状（L3 已把 breaks 落进 IR，schema 落后，用例报的正是「artifact 不允许出现未声明字段 breaks」）。另在本批里登记 HostCodes.MIXIN_OPTIONAL_TARGET_ABSENT。依据 CLS-001（码表唯一入口）与 CLS-016。",
+    "added" : [ ],
+    "changed" : [ "schema/umir-v1.schema.json（c3dd8fcc00285d8fffbc1761cb3a5a12aec626d2b293f6324f124d723626ca9b → 19885cb747a477966d8697658aec551465299077065ca9d0f09eccebb6a4ba83）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -1311,7 +1316,7 @@
     "sha256" : "6d27715bbdce8bf665883445bde7a0f35a10a0f74baf9a63b4bbb3f4f26b7ebd"
   }, {
     "path" : "schema/umir-v1.schema.json",
-    "sha256" : "c3dd8fcc00285d8fffbc1761cb3a5a12aec626d2b293f6324f124d723626ca9b"
+    "sha256" : "19885cb747a477966d8697658aec551465299077065ca9d0f09eccebb6a4ba83"
   }, {
     "path" : "src/main/java/dev/unimute/contract/Clause.java",
     "sha256" : "50ebe2e6c9b5be209386928a3f1c9cf44fbebe40f7eadf05ed4c385e38fdf1dd"

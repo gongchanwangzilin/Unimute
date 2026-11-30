@@ -1102,6 +1102,12 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 // 链上有类型没索引到：候选之间的连带关系确认不了，这时连「第一条」都取不了。
                 return unresolved(refuseBareNameAmbiguous(className, memberText, candidates));
             }
+            if (spansBothKinds(walk.declarers().keySet())) {
+                // 同一个名字既是方法又是字段：上游的「取第一条」只针对**同名重载**（都是方法），
+                // 跨命名空间的同名不是重载。`@Inject(method=)` 只能是方法、`@Shadow` 只能是字段，
+                // 拿 ANY 来问的时候我们并不知道调用方要哪种，替它挑一个等于替它决定语义。
+                return unresolved(refuseBareNameAmbiguous(className, memberText, candidates));
+            }
             return chooseFirst(className, memberText, walk.declarers());
         }
         if (!walk.broken().isEmpty()) {
@@ -1110,6 +1116,20 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         // 裸名（成员选择器只写名字，Mixin 上游允许）：唯一命中即定，多义列候选，一处都没命中才谈得上不存在。
         // 零命中不判 MALFORMED——那是语法真坏的串（"tick(" / "tick()Vx"）才用的码。
         return concludeMemberAbsent(className, memberText, walk.explored(), factsAt(className));
+    }
+
+    /**
+     * 候选里方法与字段同名并存。判据看的是成员文本自己的形态（{@code name(} / {@code name:}），
+     * 不看命名空间参数——正因为命名空间是 ANY 才会走到这里。
+     */
+    private static boolean spansBothKinds(Set<String> members) {
+        boolean method = false;
+        boolean field = false;
+        for (String member : members) {
+            method |= member.indexOf('(') >= 0;
+            field |= member.indexOf(':') >= 0;
+        }
+        return method && field;
     }
 
     private static final java.util.regex.Pattern BARE_NAME =

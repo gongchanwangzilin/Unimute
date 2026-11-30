@@ -58,13 +58,12 @@ public interface TargetNameTranslation {
      */
     default Optional<String> translateMember(
             String mixinClassInternal, String translatedClassInternal, String requestedSelector) {
-        Optional<MemberSelectorText> parsed = MemberSelectorText.parse(requestedSelector);
-        if (parsed.isEmpty()) {
-            return Optional.empty();
-        }
-        return translateMemberName(mixinClassInternal, translatedClassInternal,
-                        parsed.get().name(), parsed.get().descriptor())
-                .map(name -> MemberSelectorText.selectorOf(name, parsed.get().descriptor()));
+        // 「选择器拆不开」（量词、正则、裸名）是这一层的正常回答，用 flatMap 表达而不是 isEmpty 守卫：
+        // 守卫分支会让读代码的人以为这里吞了什么（SC006 拦的就是这个形态）。
+        return MemberSelectorText.parse(requestedSelector)
+                .flatMap(parsed -> translateMemberName(mixinClassInternal, translatedClassInternal,
+                                parsed.name(), parsed.descriptor())
+                        .map(name -> MemberSelectorText.selectorOf(name, parsed.descriptor())));
     }
 
     /** 一次翻译的结局。 */

@@ -54,21 +54,15 @@ public final class RefMapTranslation implements TargetNameTranslation {
     @Override
     public Optional<String> translateMemberName(
             String mixinClassInternal, String translatedClassInternal, String name, String descriptor) {
-        RefMap refMap = byMixinClassInternal.get(mixinClassInternal);
-        if (refMap == null) {
-            return Optional.empty();
-        }
-        for (String key : keysOf(name, descriptor)) {
-            Optional<String> mapped = refMap.renameMemberExact(mixinClassInternal, key);
-            if (mapped.isEmpty()) {
-                continue;
-            }
-            Optional<String> memberName = nameOfMapped(mapped.get(), descriptor);
-            if (memberName.isPresent()) {
-                return memberName;
-            }
-        }
-        return Optional.empty();
+        // 「这个混合类没有 refmap」是正常缺席（不是每件制品都带），用 Optional 链表达；内层逐键尝试同理，
+        // 一律 flatMap 而不写 continue——空分支在这一层必须能一眼看出是「跳过」，不是「吞掉」。
+        return Optional.ofNullable(byMixinClassInternal.get(mixinClassInternal))
+                .flatMap(refMap -> keysOf(name, descriptor).stream()
+                        .map(key -> refMap.renameMemberExact(mixinClassInternal, key))
+                        .flatMap(Optional::stream)
+                        .map(mapped -> nameOfMapped(mapped, descriptor))
+                        .flatMap(Optional::stream)
+                        .findFirst());
     }
 
     /** 同一件事的三种键写法，按「最具体」到「最宽松」排；重复的不重复试。 */

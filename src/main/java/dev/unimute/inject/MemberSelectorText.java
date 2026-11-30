@@ -21,9 +21,14 @@ import java.util.Optional;
 record MemberSelectorText(String name, String descriptor) {
 
     static Optional<MemberSelectorText> parse(String text) {
-        if (text == null || text.isBlank()) {
-            return Optional.empty();
-        }
+        // 空/空白文本是「调用方没给选择器」的合法缺席，用 Optional 表达而不是 null 守卫：
+        // 空分支一旦存在，读代码的人分不清它是「本来没有」还是「读到了但吞了」（SC003 拦的就是这个）。
+        return Optional.ofNullable(text)
+                .filter(candidate -> !candidate.isBlank())
+                .flatMap(MemberSelectorText::split);
+    }
+
+    private static Optional<MemberSelectorText> split(String text) {
         int paren = text.indexOf('(');
         if (paren > 0) {
             return Optional.of(new MemberSelectorText(text.substring(0, paren), text.substring(paren)));
@@ -40,15 +45,13 @@ record MemberSelectorText(String name, String descriptor) {
      * 描述符对不上返回空——那是「这条映射指向的是另一个成员」，不许拿名字去凑。
      */
     static Optional<String> nameOf(String text, String descriptor) {
-        if (text == null || text.isBlank() || descriptor == null || descriptor.isBlank()) {
-            return Optional.empty();
-        }
-        String body = text.endsWith(descriptor) ? text.substring(0, text.length() - descriptor.length()) : null;
-        if (body == null) {
-            return Optional.empty();
-        }
-        String name = body.endsWith(":") ? body.substring(0, body.length() - 1) : body;
-        return name.isBlank() ? Optional.empty() : Optional.of(name);
+        // 描述符对不上就是「这条映射指向另一个成员」——同样用链表达，不写三处 null 守卫。
+        return Optional.ofNullable(text)
+                .filter(candidate -> !candidate.isBlank() && descriptor != null && !descriptor.isBlank())
+                .filter(candidate -> candidate.endsWith(descriptor))
+                .map(candidate -> candidate.substring(0, candidate.length() - descriptor.length()))
+                .map(body -> body.endsWith(":") ? body.substring(0, body.length() - 1) : body)
+                .filter(body -> !body.isBlank());
     }
 
     /** 名字与描述符拼回 canonical 写法：方法 {@code name(desc)}，字段 {@code name:desc}。 */

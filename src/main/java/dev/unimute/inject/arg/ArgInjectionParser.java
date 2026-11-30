@@ -231,14 +231,42 @@ public final class ArgInjectionParser {
         if (refusals.size() != before) {
             return List.of();
         }
-        // 注入点或 slice 为空而不是拒绝，只可能是缺口（合法形态我们没承载）：那一条声明缺席，
-        // 整类照常承载。走到这里的空集合不许被当成 "at 缺失"，所以在这里就地返回，不去取。
-        if (at.isEmpty() || slice.isEmpty()) {
-            return List.of();
-        }
-        ArgAt queryAt = at.get();
-        Slice querySlice = slice.get();
+        // 注入点或 slice 为空而不是拒绝，只可能是缺口（合法形态我们没承载）：那一条声明缺席，整类照常承载。
+        // 用 flatMap 组合两个 Optional 表达这件事，而不是「空了就提前 return」——
+        // 空分支在这一层分不清「合法缺席」与「吞错」，而 SC006 拦的正是后者被写成前者的样子。
+        // 这几格在上面的分支里被就地改写过，所以先定住成 final 再进 lambda：
+        // 是「取值后不再变」，不是为了让编译通过的别名。
+        final int plannedArgumentIndex = argumentIndex;
+        final int plannedVariableIndex = variableIndex;
+        final int plannedVariableOrdinal = variableOrdinal;
+        final List<String> plannedVariableNames = variableNames;
+        final boolean plannedArgsOnly = argsOnly;
+        return at.flatMap(queryAt -> slice.map(querySlice -> plansFor(
+                        queryAt, querySlice, method, selectors, scan, kind, plannedArgumentIndex,
+                        plannedVariableIndex, plannedVariableOrdinal, plannedVariableNames, plannedArgsOnly,
+                        subject, name, sliceWritten, require, expect, allow)))
+                .orElseGet(List::of);
+    }
 
+    @SuppressWarnings("checkstyle:ParameterNumber")
+    private List<ArgPlan> plansFor(
+            ArgAt queryAt,
+            Slice querySlice,
+            AnnotationScan.AnnotatedMethod method,
+            List<MemberRef> selectors,
+            AnnotationScan.Scan scan,
+            ArgKind kind,
+            int argumentIndex,
+            int variableIndex,
+            int variableOrdinal,
+            List<String> variableNames,
+            boolean argsOnly,
+            String subject,
+            String name,
+            boolean sliceWritten,
+            OptionalInt require,
+            OptionalInt expect,
+            OptionalInt allow) {
         HandlerRef handler = new HandlerRef(method.name(), method.descriptor());
         List<ArgPlan> plans = new ArrayList<>();
         for (MemberRef selector : selectors) {

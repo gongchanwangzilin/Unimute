@@ -45,7 +45,7 @@ public final class UnimuteEntry {
     public static final String SELF_CHECK = "--unimute-selfcheck";
 
     /** 版本 json 当前的 {@code mainClass}（原版 profile 是 {@code net.minecraft.client.main.Main}）。 */
-    public static final String BOOTSTRAP_LAUNCHER = "cpw.mods.bootstraplauncher.BootstrapLauncher";
+    public static final String BOOTSTRAP_LAUNCHER = LoaderBootstraps.FORGE_BOOTSTRAP_LAUNCHER;
 
     /**
      * 引导链把「原版 profile 的 mainClass 是谁」用这个系统属性传进来。
@@ -320,7 +320,7 @@ public final class UnimuteEntry {
      */
     private static void assertVanillaTargetDeclared() {
         String declared = System.getProperty(BOOTSTRAP_MAIN_PROPERTY, "net.minecraft.client.main.Main");
-        if (declared.equals(BOOTSTRAP_LAUNCHER) || declared.startsWith("net.fabricmc.")) {
+        if (LoaderBootstraps.isLoaderBootstrap(declared)) {
             throw BootRefusal.refuse(BootCode.BOOT_LOADER_PROFILE_REFUSED,
                     "被换掉的 mainClass 是第三方加载器启动器: " + declared);
         }

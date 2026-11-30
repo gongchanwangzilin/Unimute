@@ -3,6 +3,8 @@ package net.minecraftforge.event.level;
 import net.minecraft.class_1936;
 import net.minecraft.class_1937;
 import net.minecraft.class_1937;
+import net.minecraft.class_1937;
+import net.minecraft.class_1937;
 import net.minecraft.class_2791;
 
 /**

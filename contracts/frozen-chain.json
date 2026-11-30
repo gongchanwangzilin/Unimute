@@ -1522,5 +1522,15 @@
     "parentCommit" : "a829ac50e979c32e6d1c2c07faefdbc109b99ca7",
     "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
     "reason" : "新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java；依据 CLS-006：登记三个码（缺口族 ENTRYPOINT_METHOD_REFERENCE_UNRESOLVED，拒绝族 DEPENDENCY_UNRESOLVABLE 与 TARGET_VERSION_UNSUPPORTED），码表与用例同批"
+  }, {
+    "seq" : 152,
+    "version" : "1.2.179",
+    "manifestSha256" : "078c02d71f918f38bb015279d98e889de6836f1f1424a2dd3bcea263665eb462",
+    "anchorSha256" : "60bfba7f642f47b7d80d657e3a8077eb1d3aeda2e967dd32dccc2b44c2fdbdaf",
+    "previousEntrySha256" : "868db43120c4f63668c3161bc05acf18ac7bbe67a1355803a2958aa741304f8f",
+    "commit" : "8e956784a132a447a95800cb414b8cb0d57fe0d5",
+    "parentCommit" : "afac69a443c7d2dea59bae0d82cfb42fe65c182c",
+    "changed" : [ "build.gradle", "src/test/java/dev/unimute/inject/arg/ArgSelectorGapTest.java", "src/test/java/dev/unimute/inject/arg/ModifyArgTest.java" ],
+    "reason" : "新增 0 项、变更 3 项、移除 0 项——build.gradle、src/test/java/dev/unimute/inject/arg/ArgSelectorGapTest.java、src/test/java/dev/unimute/inject/arg/ModifyArgTest.java；依据 CLS-006：登记 CROSS_PLATFORM_API_CONFLICT 与 CRITICAL_DEPENDENCY_CONFLICT（命中判据写在 javadoc），并把 L4 合并带进的空守卫改成 Optional 链后重算记账链"
   } ]
 }

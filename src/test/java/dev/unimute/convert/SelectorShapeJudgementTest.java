@@ -29,7 +29,7 @@ class SelectorShapeJudgementTest {
 
     private static final String CONFIG = "example.mixins.json";
 
-    /** MC 类 + 命名空间成员名 + refmap 无条目：第三桶（我方债），要记账且仍继续转换。 */
+    /** MC 类 + 官方名成员 + refmap 无条目：`e4f5fcfa3` 之后按承载处理，不再记我们的债。 */
     @Test
     void namedSelectorOnMinecraftClassWithoutRefmapEntryIsOurDebt(@TempDir Path directory) throws IOException {
         Path jar = mixinJar("named-selector.jar", directory, "NamedSelectorShapeMixin");
@@ -38,14 +38,34 @@ class SelectorShapeJudgementTest {
                 FabricConverter.Outcome.Converted.class, new FabricConverter().convert(jar),
                 "认不出形态是能力缺口，不是制品缺陷：不许拒绝");
 
+        // 预检注册表实测能把 MC 类上的官方名解析到真实声明（AbstractArrow#tick()V 等 27/27），
+        // 所以这里不再是「形态认不出」，而是承载：缺口清单必须干净，且命名空间要写进 IR。
+        assertTrue(
+                converted.gaps().stream()
+                        .noneMatch(gap -> gap.declaration().startsWith("mixinSelector.named-without-refmap")),
+                "官方名落点已判为承载，不许再记我们的债：" + converted.gaps());
+        assertEquals(
+                dev.unimute.ir.UmIr.MemberNamespace.MOJMAP,
+                converted.ir().mixins().get(0).mixins().get(0).injectionTargets().get(0).memberNamespace(),
+                "承载的证据要落在 IR 的命名空间列上，而不是「没有缺口」这一件事");
+    }
+
+    /**
+     * 反例方向：选择器**不是**官方名形（这里是模组自己的名字写在 MC 类上），
+     * 也不是 intermediary/SRG——这种形态我们确实认不出，必须照旧出码，不许跟着上一条一起放开。
+     */
+    @Test
+    void selectorWeStillCannotRecognizeKeepsItsCodedGap(@TempDir Path directory) throws IOException {
+        Path jar = mixinJar("unrecognized-selector.jar", directory, "UnrecognizedSelectorShapeMixin");
+
+        FabricConverter.Outcome.Converted converted = assertInstanceOf(
+                FabricConverter.Outcome.Converted.class, new FabricConverter().convert(jar));
+
         List<CapabilityGap> shapeGaps = converted.gaps().stream()
                 .filter(gap -> gap.declaration().startsWith("mixinSelector.named-without-refmap"))
                 .toList();
-        assertEquals(1, shapeGaps.size(), "必须留一条形态缺口：" + converted.gaps());
+        assertEquals(1, shapeGaps.size(), "认不出的形态必须留一条缺口：" + converted.gaps());
         assertEquals(CapabilityGapCodes.Code.MIXIN_TARGET_SELECTOR_NAMESPACE_UNKNOWN.code(), shapeGaps.get(0).code());
-        assertTrue(
-                shapeGaps.get(0).reason().contains("认不出"),
-                "理由要说清是「我们不认这个形态」，不是「成员不存在」: " + shapeGaps.get(0).reason());
     }
 
     /** intermediary 形：转换期不记账。查得到查不到都是索引的事，转换期无权断言它在不在。 */

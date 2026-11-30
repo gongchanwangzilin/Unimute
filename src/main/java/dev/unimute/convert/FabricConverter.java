@@ -331,7 +331,9 @@ public final class FabricConverter {
 
             GapLedger.Split split = GapLedger.split(unmapped, metadataKeys);
             if (!split.blocked().isEmpty()) {
-                UmIr.Mod audit = assemble(unmapped);
+                // 审核 IR 只装「导致这次拒绝的声明」（blocked），不装观察项：观测不是制品声明，
+                // 塞进 unmappedDeclarations 等于替制品伪造一条它没写的东西（见 AGENTS「观测不许挤进声明通道」）。
+                UmIr.Mod audit = assemble(split.blocked());
                 String blockedEvidence = split.blocked().size() + " 条，首个是 \""
                         + split.blocked().get(0).declaration() + "\"";
                 LoadRefusal refusal = Refusals.capabilityGap(

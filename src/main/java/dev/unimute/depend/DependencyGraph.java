@@ -510,7 +510,7 @@ public final class DependencyGraph {
         // 第 6 档：都不行。REQUIRED 拒，其余只记一行（建议性依赖缺失不阻断加载）。
         String attribution = attributionOf(id);
         if (declaration.kind() == UmIr.DependencyKind.REQUIRED) {
-            refusals.add(unresolvable(mod, declaration, attribution));
+            refusals.add(unresolved(mod, declaration));
             return;
         }
         resolutions.add(new Resolution(mod.modId(), id, declaration.kind(), Tier.UNRESOLVED, "",
@@ -555,6 +555,31 @@ public final class DependencyGraph {
         // 把它记成模组缺陷会让玩家去找模组作者，而作者是对的。
         return "没有任何制品提供 " + id + "：本次加载集合里没有这件必需依赖，需要把它一起装进同一个集合（安装侧）；"
                 + "它不是模组写错——声明必需依赖是正常写法";
+    }
+
+    /**
+     * 第 6 档的拒绝：<b>归属决定码</b>，不许一律记成我们的债。
+     *
+     * <p>{@code DEPENDENCY_UNRESOLVABLE} 的定义是「我们看不懂/查不到」，它进的是能力缺口台账；
+     * 而「依赖没装」与「装错了版本」是安装侧的事实（四类非我方问题里的「不正常依赖」）。
+     * 把这两类记成 {@code DEPENDENCY_UNRESOLVABLE}，等于把玩家的安装问题算成我们的能力缺口：
+     * 条数不变，性质从「模组/环境」翻成「我方债」，是回归。真正属于我方债的只有
+     * 「平台自带模块我们还没提供」这一种。
+     */
+    private LoadRefusal unresolved(LoadedMod mod, UmIr.Dependency declaration) {
+        java.util.Optional<DependencySources.Candidate> present = sources.anyWithId(declaration.modId());
+        if (present.isPresent()) {
+            return missing(mod, declaration, "手上有一份 " + DependencySources.describe(present.get())
+                    + "，但它的版本不落在声明范围 \"" + declaration.versionRange()
+                    + "\" 里（安装侧：装错了版本或来源格式）");
+        }
+        if (DependencySources.platformModule(declaration.modId())) {
+            return unresolvable(mod, declaration, "没有任何制品提供 " + declaration.modId()
+                    + "，它属于平台自带模块：本加载器还没提供这一块（我方债）");
+        }
+        return missing(mod, declaration, "本次加载集合里没有任何制品提供 " + declaration.modId()
+                + "（安装侧：它必须和这个模组装进同一个加载集合），声明范围 \""
+                + declaration.versionRange() + "\"");
     }
 
     /** 六档都不行的拒绝：明细要写清缺哪个 id、要求什么范围、我们查过哪些来源。 */

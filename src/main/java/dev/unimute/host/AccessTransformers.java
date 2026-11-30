@@ -99,6 +99,13 @@ final class AccessTransformers {
     /** intermediary 类名 → 该类上的规则（文件顺序）。 */
     private final Map<String, List<Rule>> byClass;
 
+    /** 被改写的 {@code InnerClasses} 条目数：自证用（改的是「引用方那张表」，不是目标类自己的 access）。 */
+    private final java.util.concurrent.atomic.AtomicInteger innerEntries =
+            new java.util.concurrent.atomic.AtomicInteger();
+
+    /** 被加宽的嵌套类名（规则表里带 {@code $} 的那些）：{@link #needsTransform} 用它做字节预筛。 */
+    private final List<String> innerTargets;
+
     /** 被跳过的类级规则数 / 成员级规则数：只用于自证，不参与判定。 */
     private final int skippedClass;
 
@@ -125,6 +132,14 @@ final class AccessTransformers {
         this.modRules = modRules;
         this.skippedClass = skippedClass;
         this.skippedMember = skippedMember;
+        List<String> nested = new ArrayList<>();
+        for (String name : byClass.keySet()) {
+            if (name.indexOf('$') >= 0) {
+                nested.add(name);
+            }
+        }
+        nested.sort(java.util.Comparator.naturalOrder());
+        this.innerTargets = List.copyOf(nested);
     }
 
     /**
@@ -520,6 +535,17 @@ final class AccessTransformers {
                 + "（首次真正改写字节；此后同类不再逐条打印，总数见装配行）");
     }
 
+    /**
+     * 被改写的 {@code InnerClasses} 条目数。
+     *
+     * <p>为什么要单独报这个数：{@code widened} 只说明「多少个类的 access 变了」，而 javac 判能不能引用
+     * 一个嵌套类读的是**引用方那张 {@code InnerClasses} 表**。只改目标类自身时 {@code widened} 照样 264，
+     * 编译面却一格没变——今天就是被那个数字骗过去的。0 条也要报 0，不留给读者猜。
+     */
+    int innerEntriesRewritten() {
+        return innerEntries.get();
+    }
+
     /** 索引到 intermediary 名上的规则条数：0 表示一条都没命中（映射表缺失或不匹配）。 */
     int ruleCount() {
         return byClass.values().stream().mapToInt(List::size).sum();
@@ -528,6 +554,52 @@ final class AccessTransformers {
     /** 类名（intermediary 内部名）→ 是否有规则；没有就跳过 ASM。 */
     boolean covers(String intermediaryClass) {
         return byClass.containsKey(intermediaryClass);
+    }
+
+    /**
+     * 这个类的字节要不要过 {@link #apply}：自己有规则，**或者**它的 {@code InnerClasses} 表里点到了
+     * 某个被加宽的嵌套类。
+     *
+     * <p>为什么后者必须算进来：javac 判「能不能引用这个嵌套类」读的是**引用方那张 {@code InnerClasses} 表**，
+     * 不是目标类自己的 {@code access}。`class_1761$class_7705` 自己已经是 public 了，而外层 `class_1761`
+     * 里那条还写着 {@code protected static final}，于是「源码里引用不到」照样成立——症状与「AT 没接线」
+     * 一模一样，而外层类可能根本没有自己的规则（`class_1761` 就是），于是它从来不会被送进 {@code apply}。
+     *
+     * <p>判据不靠猜：被加宽的嵌套类名（含 {@code $} 的那几条）在类文件的常量池里就是原样的 UTF-8 串，
+     * 直接按字节找。265 条规则里带 {@code $} 的只有个位数，每个类上几次 {@code indexOf}，代价可以忽略。
+     */
+    boolean needsTransform(String intermediaryClass, byte[] bytes) {
+        if (covers(intermediaryClass)) {
+            return true;
+        }
+        for (String covered : innerTargets) {
+            if (indexOf(bytes, covered)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 字节里有没有这个 ASCII 串（内部名只会以 ASCII 形式出现在常量池里）。 */
+    private static boolean indexOf(byte[] haystack, String needle) {
+        if (needle.isEmpty() || needle.length() > haystack.length) {
+            return false;
+        }
+        byte[] pattern = needle.getBytes(StandardCharsets.UTF_8);
+        int last = haystack.length - pattern.length;
+        for (int start = 0; start <= last; start++) {
+            if (haystack[start] != pattern[0]) {
+                continue;
+            }
+            int offset = 1;
+            while (offset < pattern.length && haystack[start + offset] == pattern[offset]) {
+                offset++;
+            }
+            if (offset == pattern.length) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -561,6 +633,9 @@ final class AccessTransformers {
             public void visitInnerClass(String name, String outerName, String innerName, int access) {
                 int widened = widenClass(access, byClass.getOrDefault(name, List.of()));
                 changed[0] |= widened != access;
+                if (widened != access) {
+                    innerEntries.incrementAndGet();
+                }
                 super.visitInnerClass(name, outerName, innerName, widened);
             }
 

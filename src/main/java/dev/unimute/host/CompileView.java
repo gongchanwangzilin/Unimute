@@ -118,7 +118,8 @@ public final class CompileView {
         }
         Report report = generate(source, out, atAsset);
         System.out.println("compile-view out=" + out + " entries=" + report.entries() + " classes=" + report.classes()
-                + " widened=" + report.widened() + " at-skips=" + report.skippedClass() + "(类)/"
+                + " widened=" + report.widened() + " at-innerclasses=" + report.innerEntries() + " entries"
+                + " at-skips=" + report.skippedClass() + "(类)/"
                 + report.skippedMember() + "(成员)" + " rules-sources=" + report.ruleSources()
                 + " source.sha256=" + report.sourceSha() + " at.sha256=" + report.rulesSha());
     }
@@ -251,7 +252,7 @@ public final class CompileView {
                 byte[] written = bytes;
                 if (entry.getName().endsWith(".class")) {
                     classes++;
-                    if (transformers.covers(internalNameOf(bytes))) {
+                    if (transformers.needsTransform(internalNameOf(bytes), bytes)) {
                         byte[] transformed = transformers.apply(internalNameOf(bytes), bytes);
                         requireOnlyAccessDiffers(entry.getName(), bytes, transformed);
                         if (transformed != bytes) {
@@ -275,13 +276,14 @@ public final class CompileView {
                     .getBytes(StandardCharsets.UTF_8));
             result.closeEntry();
         }
-        return new Report(entryOrder.size() + 1, classes, widened, transformers.skippedClassRules(),
+        return new Report(entryOrder.size() + 1, classes, widened, transformers.innerEntriesRewritten(),
+                transformers.skippedClassRules(),
                 transformers.skippedMemberRules(), transformers.summary(), sourceSha, rulesSha);
     }
 
     /** 一份自证数据的形状（{@code entries} 含 provenance 文件本身）。 */
-    record Report(int entries, int classes, int widened, int skippedClass, int skippedMember, String ruleSources,
-            String sourceSha, String rulesSha) {}
+    record Report(int entries, int classes, int widened, int innerEntries, int skippedClass, int skippedMember,
+            String ruleSources, String sourceSha, String rulesSha) {}
 
     private static String provenance(Path source, String sourceSha, String rulesSha, int entries, int classes,
             int widened, AccessTransformers transformers) {
@@ -296,6 +298,7 @@ public final class CompileView {
                 "entries=" + entries,
                 "classes=" + classes,
                 "classes.widened=" + widened,
+                "at.innerclasses=" + transformers.innerEntriesRewritten(),
                 "") + "\n";
     }
 

@@ -331,6 +331,14 @@ public final class LoaderMain {
         for (String debt : pipeline.unmappedDebts()) {
             out.println("DEBT " + debt);
         }
+        // 逐件一行：缺口必须能分到件上，否则「缺口件不进分子」这条口径在整组的 stdout 上执行不了
+        // （此前只有 tally 里的总数 11，谁带着那 11 条要再猜一次）。
+        for (LoaderPipeline.ArtifactOutcome outcome : pipeline.artifactOutcomes()) {
+            out.println("artifact mod=" + (outcome.modIds().isEmpty() ? "-" : String.join(",", outcome.modIds()))
+                    + " gaps=" + outcome.debts().size()
+                    + " refused=" + outcome.refusals().size()
+                    + " file=" + outcome.artifact());
+        }
         if (strict && !pipeline.unmappedDebts().isEmpty()) {
             // 严格模式是我们自己验收时「有债就停」的开关，不是默认行为：默认带着缺口继续加载、逐条打印，
             // 玩家自己决定要不要冒险，但知情权不能省。
@@ -708,9 +716,6 @@ public final class LoaderMain {
         }
         // 宿主类只由我们的加载器定义（父加载器是平台加载器）：注入层返回的变换后字节由此上场。
         IntermediaryNames names = mappings == null ? null : IntermediaryNames.load(mappings, hostJar);
-        RemappedGameClasses game = names == null
-                ? null
-                : RemappedGameClasses.prepare(HostClassLoader.readClasses(hostJar), names);
         // 门面第一行：窗口标题与左下角身份都读这一行，绝不回落到 forge/fabric 字样。
         out.println("brand " + ClientBrand.brand(GAME_VERSION));
         out.println(names == null
@@ -733,6 +738,12 @@ public final class LoaderMain {
             out.println("library-source version-json=" + versionJson.getFileName() + " resolved=" + libraries.size());
         }
         out.println("host-libraries " + libraries.size());
+        // 重写视图必须在库表算完之后建，并且用**这一份** libraries：不带库的重写会在 netty/brigadier
+        // 这些库边界上断链，产出少一大截（真机：7436 输入只重写出 4562），下游表现为
+        // TARGET_METHOD_ABSENT 与 NoSuchMethodException——两个报错都不指向真正的因。
+        RemappedGameClasses game = names == null
+                ? null
+                : RemappedGameClasses.prepare(HostClassLoader.readClasses(hostJar), names, libraries);
         if (versionJson == null) {
             // 库清单只解析一次、只写一次：L3 的索引构建读同一个文件，两处不各解析一遍版本 json。
             // 形态按 L3 的约定：UTF-8，一行一个 jar 的绝对路径，空行与 # 开头的行忽略。
@@ -763,6 +774,13 @@ public final class LoaderMain {
         HostClassLoader.reportNamespaceOwnership(out::println);
         out.println("injection-class-table " + classTable.size() + " (host=" + hostClasses.size()
                 + " libraries=" + libraries.size() + ")");
+        // Access Transformer：模组声明的可见性放宽要在**任何原版类被定义之前**就位，
+        // 所以在这里装配（此时制品清单已齐），由 HostClassLoader 在定义原版类时应用。
+        // 制品自己的 AT 由 parse 逐件读（含 JiJ 嵌套 jar）；Forge 那 468 条 widening 是**我们自己的数据资产**，
+        // 随加载器发布在 classpath 上（dev/unimute/host/at/），不读玩家磁盘上的 forge-*-universal.jar。
+        AccessTransformers accessTransformers =
+                AccessTransformers.parse(new java.util.ArrayList<>(new java.util.LinkedHashSet<>(jarsByFileName.values())));
+        HostClassLoader.installAccessTransformers(accessTransformers);
         InjectionWiring.Applied injection = InjectionWiring.apply(mods, jarsByFileName, classTable);
         out.println(injection.summary());
         for (String line : injection.ledgerLines()) {

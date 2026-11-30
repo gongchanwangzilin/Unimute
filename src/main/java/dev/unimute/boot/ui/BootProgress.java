@@ -24,6 +24,7 @@ import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
+import dev.unimute.failure.EventCodes;
 
 /**
  * 我们自己的启动界面：MC 起来之前那一段由我们画，MC 窗口一出现就退场。
@@ -136,9 +137,6 @@ public final class BootProgress implements AutoCloseable {
 
     /** 已经打过「界面置顶」那行没有（只打一次，日志里不刷屏）。 */
     private volatile boolean overlayAnnounced;
-
-    /** 本次启动的时刻：判「盘上那份报告是不是上一次留下的」就靠它。 */
-    private final long launchedAt = System.currentTimeMillis();
 
     private final SplashText text;
     private final PrintStream out;
@@ -307,12 +305,19 @@ public final class BootProgress implements AutoCloseable {
         }
         // 这一行必须说「本次跑的是谁」。盘上那份 unimute-report.json 是**上一次**启动写的，
         // 直接读它会把上一件的结论贴到这一件上（实测：跑 solmaid 报 mod=jade，跑 Jade 报 mod=krypton）。
-        // 所以 `mod=` 逐件取自本次的 jar 列表，报告只在这份报告确实由本次启动写出来时才算数。
-        boolean reportOfThisRun = reportWrittenAfterLaunch(gameDirectory);
+        // 所以 `mod=` 逐件取自本次的 jar 列表，报告只在它确实由**这个进程**写出来时才算数——
+        // 判据是报告里的 run 身份（pid + JVM 启动时刻），不是文件修改时间：后者答「新不新」，
+        // 我们要的是「谁写的」（实测四次启动三次读到上一轮，就因为中间有一步把旧文件碰新了）。
+        SplashMods.Origin origin = SplashMods.originOf(gameDirectory);
+        boolean reportOfThisRun = origin == SplashMods.Origin.THIS_RUN;
+        // 这句话说的是「本次统计还没写完」，不是「这份报告不是我们的」。启动早期盘上那份必然是
+        // 上一次的，把它说成「不是我写的」会让玩家读成我们的 bug——两件事的后果完全不同：
+        // 前者等一会就好，后者说明这一轮的结论没写下来。
         mods = reportOfThisRun
                 ? SplashMods.read(gameDirectory)
-                : SplashMods.unavailable("报告是上一次启动留下的（" + SplashMods.REPORT_FILE
-                        + " 的修改时间早于本次启动），本次尚未产出");
+                : SplashMods.unavailable(origin == SplashMods.Origin.OTHER_RUN
+                        ? "本次统计还没写完（" + SplashMods.REPORT_FILE + " 上还留着上一次启动的报告，已忽略）"
+                        : "本次统计还没开始写（本次启动还没产出报告）");
         modSummary = summaryLine(mods);
         for (Path jar : modJars) {
             String name = jar.getFileName().toString();
@@ -323,9 +328,13 @@ public final class BootProgress implements AutoCloseable {
                     + " jar=" + name
                     + " loader=" + reported.map(SplashMods.Mod::loader).orElse("")
                     + " state=" + reported.map(mod -> mod.state().name()).orElse(SplashMods.State.UNKNOWN.name())
-                    + " code=" + reported.map(SplashMods.Mod::code).orElse(freshnessCode(reportOfThisRun, gameDirectory))
+                    + " code=" + reported.map(SplashMods.Mod::code).orElse(freshnessCode(origin))
                     + " gaps=" + reported.map(mod -> String.join(",", mod.gaps())).orElse("")
-                    + " report=" + (reportOfThisRun ? "this-run" : "stale"));
+                    + " report=" + switch (origin) {
+                        case THIS_RUN -> "this-run";
+                        case NONE -> "none";
+                        case OTHER_RUN -> "stale";
+                    });
         }
         out.println("UNIMUTE_PROGRESS mods-summary=" + modSummary);
         render();
@@ -344,25 +353,12 @@ public final class BootProgress implements AutoCloseable {
      * 同一进程里先判「旧」再写「新」，读者会以为出错。**「还没生成」与「读到旧的」后果完全不同：
      * 前者等一会就好，后者说明这一轮的结论没写下来。**
      */
-    private static String freshnessCode(boolean reportOfThisRun, Path gameDirectory) {
-        if (reportOfThisRun) {
-            return "REPORT_ENTRY_MISSING";
-        }
-        Path report = gameDirectory.resolve(SplashMods.REPORT_FILE);
-        return Files.isRegularFile(report) ? "REPORT_STALE" : "REPORT_PENDING";
-    }
-
-    /** 盘上那份报告是不是本次启动写的：修改时间不早于本次启动时刻才算。 */
-    private boolean reportWrittenAfterLaunch(Path gameDirectory) {
-        Path report = gameDirectory.resolve(SplashMods.REPORT_FILE);
-        if (!Files.isRegularFile(report)) {
-            return false;
-        }
-        try {
-            return Files.getLastModifiedTime(report).toMillis() >= launchedAt;
-        } catch (IOException unreadable) {
-            throw new java.io.UncheckedIOException("读不出报告的修改时间: " + report, unreadable);
-        }
+    private static String freshnessCode(SplashMods.Origin origin) {
+        return switch (origin) {
+            case THIS_RUN -> EventCodes.REPORT_ENTRY_MISSING;
+            case NONE -> EventCodes.REPORT_PENDING;
+            case OTHER_RUN -> EventCodes.REPORT_STALE;
+        };
     }
 
     /** 一行汇总：各状态各几件，总数取报告里的真实件数。 */
@@ -559,8 +555,17 @@ public final class BootProgress implements AutoCloseable {
                         observe(candidate);
                     }
                 }
+                java.util.Optional<String> ready = titleReady(log, startOffset);
+                // 标题屏就绪 = 游戏主循环已经在跑，MC 的静态初始化已经成功。
+                // 这是给 WindowTitle 开门的唯一信号：那之前它一次都不许碰 MC 的类（代价见 WindowTitle#MAIN_LOOP）。
+                // 主循环开始：看门狗到这里收工（它守的是启动期），并把这一格写进心跳文件。
+                ready.ifPresent(marker -> {
+                    WindowTitle.mainLoopStarted("latest.log:" + marker);
+                    dev.unimute.boot.watchdog.Watchdog.stage(
+                            dev.unimute.boot.watchdog.Watchdog.STAGE_MAIN_LOOP, "latest.log:" + marker, 0);
+                    dev.unimute.boot.watchdog.Watchdog.complete();
+                });
                 if (step == SplashStep.WINDOW) {
-                    java.util.Optional<String> ready = titleReady(log, startOffset);
                     if (ready.isPresent()) {
                         succeeded("title-screen");
                         return;

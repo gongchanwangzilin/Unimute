@@ -64,11 +64,33 @@ public enum InjectionRejectionCode {
     /** 注解上出现未解释的元素（例如 {@code @Inject.require}、{@code @ModifyVariable.index}）。 */
     ELEMENT_UNSUPPORTED,
 
+    /**
+     * {@code @Inject(locals = ...)}：捕获面尚未实现。
+     *
+     * <p>为什么给它一个专码而不是并进 {@code ELEMENT_UNSUPPORTED}：{@code locals} 曾经在
+     * {@code InjectParser} 的白名单里，于是 113 条 {@code CAPTURE_FAILHARD}/{@code CAPTURE_SOFT} 被**接受**、
+     * 台账写 {@code APPLIED}、实际按 {@code NO_CAPTURE} 跑——**假生效**。它比带码拒绝更糟：
+     * 拒绝在报表上看得见，假 APPLIED 看不见，玩家少功能而日志干干净净。
+     *
+     * <p><b>放开条件：与捕获实现同一批放开，不许分两批。</b>
+     */
+    INJECT_LOCALS_UNSUPPORTED,
+
     /** {@code @Accessor} 没有给出显式字段名。 */
     ACCESSOR_FIELD_MISSING,
 
     /** {@code @Accessor} 的方法形状既不是 getter 也不是 setter。 */
     ACCESSOR_SHAPE_UNSUPPORTED,
+
+    /**
+     * {@code @At("CONSTANT")} 没有给出常量判别式（{@code args} 里一个都没写）。
+     *
+     * <p>与 {@code @Constant} 宽容的那一侧相反：{@code @Constant} 缺席时按处理器返回类型匹配，
+     * 而 {@code @At("CONSTANT")} 路径上游 {@code validateDiscriminator(..., "V", ...)} 传的是
+     * {@code "V"}，{@code count == 0} 时保留 {@code "V"} 并直接抛
+     * {@code No constant discriminator could be parsed in @At("CONSTANT") args}（{@code BeforeConstant.java:190-194}）。
+     */
+    AT_CONSTANT_DISCRIMINATOR_MISSING,
 
     /** {@code @Constant} 同时写了多个判别式：上游 {@code validateDiscriminator} 对此是硬失败。 */
     CONSTANT_DISCRIMINATOR_CONFLICT,

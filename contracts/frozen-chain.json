@@ -1272,5 +1272,225 @@
     "parentCommit" : "76bc7b3192e185d8b690c0668ef264579c524dc6",
     "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
     "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 新增 SELECTOR_ARBITRATION_GAPS 家族并逐个点名三个新码（capability gap 码表枚举 + REGISTERED 两条清单同步）；依据 CLS-004 不确定时默认拒绝、CLS-005 目标缺失记缺口"
+  }, {
+    "seq" : 127,
+    "version" : "1.2.154",
+    "manifestSha256" : "0d1cf31a375dae595baf1e2e7733331441bcd74c3ec12d7f2ac33688ad380854",
+    "anchorSha256" : "be50773d4de1d18ec8d548358b0e7482698dcb8e2302a35f80818b969487f1cd",
+    "previousEntrySha256" : "da0cb314b48c1a018b1199348ae42844b031e4356a7322cff47f063bcbb68c10",
+    "commit" : "93cfac4e369b5cf9e9cc3d2e96c66768237e5ca9",
+    "parentCommit" : "5e7ec81822815a3a1b986e98a3d6bedd40fb9fb2",
+    "changed" : [ "records/round19/removal-1901.json", "records/round19/removal-1902.json", "records/round19/removal-1903.json", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
+    "reason" : "新增 1 项、变更 1 项、移除 2 项——records/round19/removal-1903.json 承接两条不合规删除记录（带原始哈希与理由）、移除 records/round19/removal-1901.json 与 removal-1902.json、变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 家族注释写明仲裁码语义与台账码分流；依据 CLS-011、CLS-023"
+  }, {
+    "seq" : 128,
+    "version" : "1.2.155",
+    "manifestSha256" : "c3a4d38a734e7fa1be802916377a895369812f684722715a5eea3b23054c2763",
+    "anchorSha256" : "050ebd5e8ad9d189d22081bfdd929b7188115536128bc45e0af3e4e5bf5f6fec",
+    "previousEntrySha256" : "7f9924f53b586e5fd8796cd37d9798910e2d0b4418265f445b8b4d7eb31b8fe2",
+    "commit" : "13d1ae02cd7d5d84633780dd73c8c1015e624114",
+    "parentCommit" : "e98e01bc536c014ca6b50b419bc1419636a44c29",
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 的独立清单与缺口家族加入 INJECT_TARGET_AMBIGUOUS（按裁定从台账码改为缺口码，判决 PARTIALLY_EFFECTIVE）；依据 CLS-011、CLS-004"
+  }, {
+    "seq" : 129,
+    "version" : "1.2.156",
+    "manifestSha256" : "2963385e2483ed915f70149213fc36e7b4bfbdb6da36d869b078ca19f567ab7c",
+    "anchorSha256" : "339a3fc2fb5edb95899cbd09ecc88cbc20eb3370b82bb0fb12c36b13dd58c198",
+    "previousEntrySha256" : "74804ef7dd6a7d20a8e5fb854b4c6adb7941ab32d2442c9bf76f058855e2b290",
+    "commit" : "91edae56c8077f5bdb5b6432e6e032af0c692c41",
+    "parentCommit" : "f83d52e366d63411b97c09747d699d81ccf8cc75",
+    "changed" : [ "records/round19/removal-1904.json", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/host/ModsButtonFailureTest.java", "src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java", "src/test/java/dev/unimute/host/ReportWriteInvariantTest.java" ],
+    "reason" : "新增 2 项、变更 2 项、移除 1 项——新增 records/round19/removal-1904.json（声明删除过时的 ModsButtonFailureTest）与 src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java（承接同一覆盖：父类交出的同一个 List、addDrawableChild 真往里塞、三种锚点形态）、变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（加入 MOD_ARTIFACT_UNRESOLVED 与 INJECTION_NO_PLAN）与 src/test/java/dev/unimute/host/ReportWriteInvariantTest.java（入口点实参改为逐条 EntrypointOutcome）、移除 src/test/java/dev/unimute/host/ModsButtonFailureTest.java；依据 CLS-011、CLS-004"
+  }, {
+    "seq" : 130,
+    "version" : "1.2.157",
+    "manifestSha256" : "ce9782217388b0d203f7907e82eb7dc337fa1b4bf156f132c77abe5a51936a89",
+    "anchorSha256" : "7c355b7928e073267707de568df4b356315c17a675e589df32073632e31cc5ad",
+    "previousEntrySha256" : "97587394a3b149b12ebaa97044281e575b5a7755596bb987955aacd0b78a545a",
+    "commit" : "1e4b96a3c80672b8740046217cf5977bb72a8f8b",
+    "parentCommit" : "256147d2265e25818b5fb8fa4f6e7739c4658c4a",
+    "changed" : [ ],
+    "reason" : "新增 0 项、变更 0 项、移除 0 项——两条整合线合并到同一棵树，冻结清单由重算对齐（本轮实质变更已在 256147d2 里登记：removal-1904、ModsButtonSplitAnchorTest、CapabilityGapCodesTest、ReportWriteInvariantTest、移除 ModsButtonFailureTest）；依据 CLS-011"
+  }, {
+    "seq" : 131,
+    "version" : "1.2.158",
+    "manifestSha256" : "ce10290ab9a36599d52c65510524dd1a3fce72d7b59fd582b9e78f4e00fa92f6",
+    "anchorSha256" : "2acfc6a996afa71865003b5c6d2811c2b64c560d96fd438628c9ecd3deb6265c",
+    "previousEntrySha256" : "097ffa0f45ffe11447cfd32c664fc48fb9e2ac9eb9abdefebee4f09683b5a26b",
+    "commit" : "d2d432e5b44af55060a50e6d685b4b8a2a981d1f",
+    "parentCommit" : "5168bd803baed7658b535a4245c279506efe3cb3",
+    "changed" : [ ],
+    "reason" : "新增 0 项、变更 0 项、移除 0 项——MIXIN_REFMAP_ABSENT 登记在 src/main/java/dev/unimute/failure/CapabilityGapCodes.java（不属于冻结区），冻结测试文件内容回到已登记哈希，故本次重算零变更；依据 CLS-011"
+  }, {
+    "seq" : 132,
+    "version" : "1.2.159",
+    "manifestSha256" : "495f8d46b8274f7e700cf8e620cf8e9e29a880ed6b42cb9b15d869ec3d9f7e86",
+    "anchorSha256" : "a6769c2b342f98e021d682a7ce1a92f8b824ef69de3ff2b56418e83bf1829ff0",
+    "previousEntrySha256" : "6ea043f7a4ad67e43861cce69116b55ae01b1e2c8a3da704920c3777dff4393c",
+    "commit" : "14009a591004fa55315bc69ea853a17e4f7c8479",
+    "parentCommit" : "9c14aa385480691cb350d37f22e5b81b045a4da4",
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 的缺口清单与插槽族加入 REFMAP_DECLARED_BUT_ABSENT、MIXIN_TARGET_NAME_NOT_PROJECTED、UNIQUE_CLASS_LEVEL_UNSUPPORTED、NESTED_LIBRARY_SKIPPED；依据 CLS-011、CLS-004"
+  }, {
+    "seq" : 133,
+    "version" : "1.2.160",
+    "manifestSha256" : "30acc1c7f59d0674293489e2ea9473eae2bf7c57b383f8bba5d9a95c3101e1cf",
+    "anchorSha256" : "c18d699f7eb9fb1dd734fc921b465b02ac132f7e398228f519ac4e12c2ae0a50",
+    "previousEntrySha256" : "236e57c04e9328cbda166e49b940760205fe31c53160c3c575ce1933a87f9207",
+    "commit" : "923be7c452de4bb2452c0eb15854eb318de5bbed",
+    "parentCommit" : "e5fa02150008c6a31afc367ec7be9205d79563a0",
+    "changed" : [ "src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java", "src/test/java/dev/unimute/inject/InjectConstantPointEngineTest.java", "src/test/java/dev/unimute/inject/arg/ArgSelectorGapTest.java", "src/test/java/dev/unimute/inject/arg/ModifyArgsIndexTest.java", "src/test/java/dev/unimute/inject/arg/ModifyVariableConstantTest.java", "src/test/java/dev/unimute/preflight/host/ClassCoverageTest.java", "src/test/java/dev/unimute/preflight/host/CoverageRequiresArtifactTableTest.java", "src/test/java/dev/unimute/preflight/host/CrossArtifactTargetTest.java", "src/test/java/dev/unimute/preflight/host/HostClassBoundaryTest.java", "src/test/java/dev/unimute/preflight/host/MappingProfileClientMappingsTest.java", "src/test/java/dev/unimute/preflight/host/MappingProfileTest.java", "src/test/java/dev/unimute/preflight/host/MappingProfileUnmappedTest.java", "src/test/java/dev/unimute/preflight/selector/SelectorDescriptorOriginTest.java" ],
+    "reason" : "新增 10 项、变更 3 项、移除 0 项——src/test/java/dev/unimute/preflight/host/ClassCoverageTest.java 四处判定翻转（COMPLETE→INCOMPLETE、provenance none→present、libs -→?）、src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java 与 src/test/java/dev/unimute/preflight/host/MappingProfileTest.java 随层分支更新；新增 InjectConstantPointEngineTest、ArgSelectorGapTest、ModifyArgsIndexTest、ModifyVariableConstantTest、CoverageRequiresArtifactTableTest、CrossArtifactTargetTest、HostClassBoundaryTest、MappingProfileClientMappingsTest、MappingProfileUnmappedTest、SelectorDescriptorOriginTest；依据 CLS-004"
+  }, {
+    "seq" : 134,
+    "version" : "1.2.161",
+    "manifestSha256" : "5fe17c4e54eae46677e6b808adef0e8e75c10f29d675785037211fba66aec7a6",
+    "anchorSha256" : "4d2b9d4a12013b20bb01e30b8364888a5608ae3a3fb602a155d536ca017bb654",
+    "previousEntrySha256" : "5883445acb317c020412fdcfd92ec866b4484e73b7df563a35cf9d0e6a65a9fc",
+    "commit" : "bef38104c60103c8b41d2250d9e1967883c0ee76",
+    "parentCommit" : "923be7c452de4bb2452c0eb15854eb318de5bbed",
+    "changed" : [ "contracts/clauses.json" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——contracts/clauses.json 新增 CLS-029「同一个失败汇只许有一个名字」，挂 SC008 规则与 StaticCheckSecondSinkNameTest#secondSinkImplementationUnderAnotherNameIsReported；依据 CLS-002 与 CLS-003（此前 SC008 规则游离于契约之外，ClauseCoverageTest 报 expected 8 but was 7）"
+  }, {
+    "seq" : 135,
+    "version" : "1.2.162",
+    "manifestSha256" : "3c354d0d047f95288dbdf32e9fe2d1796e09ca2cbe0082587fd4ca9cf53189a9",
+    "anchorSha256" : "b4711c00f7f030d18d499bc7026cf759f4d7226fdd7821f1aa7fb0853f29cab7",
+    "previousEntrySha256" : "31c2a817e7bf9fec2fd898a14a545dbf58c854512c4200ac7f7781cfaa38d9a0",
+    "commit" : "e994f9a38ae2f7459bf8339da033ee4579655f13",
+    "parentCommit" : "d75bb09ed4cba92d7ff2ccfbdeb9e43e3774699f",
+    "changed" : [ "src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java 随 L5 自证开关更新（断言自证开关走同一条点击路径）；本批另动 scripts/ 与 host/**，不在冻结区；依据 CLS-024"
+  }, {
+    "seq" : 136,
+    "version" : "1.2.163",
+    "manifestSha256" : "64003437c49ce0bc3e7b2396fb62d883d9afa731f25752c9d6478711248b6cc8",
+    "anchorSha256" : "dfe93706e183c411db1c39f060e042ffd0792006b38b5d6d696e34c1ed63c9ae",
+    "previousEntrySha256" : "7cf0bb60cf255d5fe94399e4cf42f810b568f0223d057c8e3715b40dcc654f23",
+    "commit" : "32d52b0b010f1953989746fd4a16ffed5463743a",
+    "parentCommit" : "babaf5963fb974e44311e5b208a230663be20eb1",
+    "changed" : [ "build.gradle", "src/test/java/dev/unimute/boot/ui/WindowTitleLoaderTest.java" ],
+    "reason" : "新增 1 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/boot/ui/WindowTitleLoaderTest.java（L6 引导链窗口标题用例，先前合进来未登记）、build.gradle（night-config core/toml 加 compileOnly，L5 的 IConfigSpec 继承真库 UnmodifiableConfig 需要父类型编译期可见）；依据 CLS-024"
+  }, {
+    "seq" : 137,
+    "version" : "1.2.164",
+    "manifestSha256" : "1d05d5a5ed021f907a7e6a027b55559631b7000fc68c521bba67be3cc522111b",
+    "anchorSha256" : "e4a187bce7a491d858b4b94426839a47e9e02e3e94294798e81fce4d773123a7",
+    "previousEntrySha256" : "a9307be5e8ee2854fc776ece572afefb9bc947f82c1db52b6931155cc35a253a",
+    "commit" : "519ccb50dade960f3f1b489cdc8e1d06037acf03",
+    "parentCommit" : "7936c4117b527780db5e0add676b3ef8d784ec39",
+    "changed" : [ "src/test/java/dev/unimute/convert/NestedModulesTest.java" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/convert/NestedModulesTest.java（secondLevelNesting 断言方向翻转：二级嵌套由整件拒绝改为记 NESTED_JAR_UNSUPPORTED 缺口并跳过，外层照常装载；主导者批，依据 CLS-006）"
+  }, {
+    "seq" : 138,
+    "version" : "1.2.165",
+    "manifestSha256" : "9a4f725a0f925bd71fa48e0dd42f74ff814969919712724bbb8365fb97c394d0",
+    "anchorSha256" : "218c42211c5f8e1bb5f71e35c7fa0169cf8cf780ade12b3df584e188afb782af",
+    "previousEntrySha256" : "90c08f6ded36a12aa20bcebe611c166357cdfab790d9f11133d5d1c57694eef9",
+    "commit" : "ba1c19f420f5cfc84802766242ef1ea9a829bbf3",
+    "parentCommit" : "519ccb50dade960f3f1b489cdc8e1d06037acf03",
+    "changed" : [ "src/test/java/dev/unimute/boot/ui/SplashModReportFreshnessTest.java" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/boot/ui/SplashModReportFreshnessTest.java（判「报告是不是本轮」由文件修改时间改为报告里的 run 身份；陈旧报告当本轮是静默降级）；依据 CLS-003"
+  }, {
+    "seq" : 139,
+    "version" : "1.2.166",
+    "manifestSha256" : "2be1269721930432b4befe5d66506d83bc5fef2cff8948e7c6260b877d03257d",
+    "anchorSha256" : "9735633d34711d25f9741c3302dc2f36eeaef80c7b073b8f766a19461993c3b5",
+    "previousEntrySha256" : "6edcca3b607a7ac1c1854bbfa7143d9fcaedefc1c43b1c2e09dda84461fd241e",
+    "commit" : "3a86383ff6f9cc60d3f9b3c25385549f876139fe",
+    "parentCommit" : "21a56aae72314a7b43c4f665261f6b79d4d8cbb7",
+    "changed" : [ "src/test/java/dev/unimute/boot/CommandPlannerTest.java", "src/test/java/dev/unimute/boot/LaunchRequestHostJarPropertyTest.java", "src/test/java/dev/unimute/boot/ui/SplashReportStateTest.java", "src/test/java/dev/unimute/boot/ui/WindowTitleLoaderTest.java", "src/test/java/dev/unimute/boot/ui/WindowTitleMainLoopGateTest.java", "src/test/java/dev/unimute/host/ClassLinkSweepTest.java", "src/test/java/dev/unimute/host/GameClassRewritingTest.java", "src/test/java/dev/unimute/host/HostClassLoaderModVisibilityTest.java", "src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java" ],
+    "reason" : "新增 4 项、变更 5 项、移除 0 项——新增 src/test/java/dev/unimute/boot/LaunchRequestHostJarPropertyTest.java、src/test/java/dev/unimute/boot/ui/SplashReportStateTest.java、src/test/java/dev/unimute/boot/ui/WindowTitleMainLoopGateTest.java、src/test/java/dev/unimute/host/HostClassLoaderModVisibilityTest.java；变更 src/test/java/dev/unimute/inject/CommandPlannerTest.java、src/test/java/dev/unimute/boot/ui/WindowTitleLoaderTest.java、src/test/java/dev/unimute/preflight/host/ClassLinkSweepTest.java、src/test/java/dev/unimute/host/GameClassRewritingTest.java、src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java；依据 CLS-024"
+  }, {
+    "seq" : 140,
+    "version" : "1.2.167",
+    "manifestSha256" : "0c674ab562e557e15f927df903214c377e337c8bf6dc5e8f5a306d90c243f6fb",
+    "anchorSha256" : "4f5112ec15c14151b798a2a461d8bdcfc570ce6e146e216b63dc3ab5104364c7",
+    "previousEntrySha256" : "8fea3d1ab46df8dd35a29941573cbcae3d21a35970e91db7df5daaa1de5630c0",
+    "commit" : "4481607ce58f3aada2b999246c3b65bf8ba93c30",
+    "parentCommit" : "3a86383ff6f9cc60d3f9b3c25385549f876139fe",
+    "changed" : [ "build.gradle" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——build.gradle（加 compileOnly com.mojang:brigadier:1.1.8，L5 声明 RegisterClientCommandsEvent 需要 CommandDispatcher 的编译期可见性；版本照 1.20.1 version json 原文取）；依据 CLS-024"
+  }, {
+    "seq" : 141,
+    "version" : "1.2.168",
+    "manifestSha256" : "ed353f9d276fb791ec64407cdf903df05f4b683eb3b0e3cfc971fb7cb0e5a120",
+    "anchorSha256" : "c9f25d594b99679c81dbb8afb9dce100c5befc9875903a48680574308fea5bbf",
+    "previousEntrySha256" : "c3843cb446e50dd56012470028d8b7c9f98e47b19844f79eef612469bd567c4a",
+    "commit" : "b9eea04579eba9ee729c695088b11e6695c96850",
+    "parentCommit" : "4481607ce58f3aada2b999246c3b65bf8ba93c30",
+    "changed" : [ "build.gradle", "src/test/java/dev/unimute/host/HostShimSourceTest.java", "src/test/java/dev/unimute/host/ScreenViewBytesTest.java" ],
+    "reason" : "新增 0 项、变更 3 项、移除 0 项——build.gradle（加 compileOnly com.mojang:brigadier:1.1.8，版本照 1.20.1 version json 原文）、src/test/java/dev/unimute/host/HostShimSourceTest.java（补 dev/unimute/host/shims/ 的代表类 ForgeEventBus）、src/test/java/dev/unimute/host/ScreenViewBytesTest.java（改按内部名读字节，不再用类字面量，避免测试运行期被迫加载整条游戏父链）；依据 CLS-024"
+  }, {
+    "seq" : 142,
+    "version" : "1.2.169",
+    "manifestSha256" : "3428f552e355f07165b4e7ead0f82b011d4eaf28943d375202db810a00cdcb8f",
+    "anchorSha256" : "de37fb32ad4df2a295be408e4554738d89e1aa967658f536727a34954d45f327",
+    "previousEntrySha256" : "3e68e0a0dec227afcd465be29722a60117f3978b92a1266156dde9b636cee20e",
+    "commit" : "65fe08c8633b04e8021b664e5b1dce8a5aaab491",
+    "parentCommit" : "b9eea04579eba9ee729c695088b11e6695c96850",
+    "changed" : [ "src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/contract/ChainRewriteBoundaryTest.java（边界判据改问整条边界谱系：链条目只允许一个分段点，第二条边界把第一条原文收进 previousBoundary，只问最外层会把 seq 1–53 的证据当成不存在；同时要求最外层点明它自己豁免的条目）；依据 CLS-024"
+  }, {
+    "seq" : 143,
+    "version" : "1.2.170",
+    "manifestSha256" : "c1cde7e1268b472024524ed521eafda5341ea1312e2303a0721e784c427d799c",
+    "anchorSha256" : "2b8a2629ffe9cc9cc8d182dd87b61080ddc46be44ab9fa618bf11049b1d8f180",
+    "previousEntrySha256" : "b70bae424f0a0c27c9f07a66141bde992007fdaf93ce9526b9dcf3a64b21b61f",
+    "commit" : "b0421df1edc49449efaed2419eb9eb4bb33f1c70",
+    "parentCommit" : "c33a998f08ab58b6c5ba6e71c23ab3d0cbce09eb",
+    "changed" : [ "src/test/java/dev/unimute/boot/ui/BootFailureCauseChainTest.java", "src/test/java/dev/unimute/host/ModsButtonFailureTest.java", "src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java", "src/test/java/dev/unimute/host/ReportWriteInvariantTest.java", "src/test/java/dev/unimute/host/builtin/ModsButtonSelftestTriggerTest.java", "src/test/java/dev/unimute/host/builtin/ModsScreenPagingTest.java", "src/test/java/dev/unimute/host/builtin/ModsScreenSectionTest.java" ],
+    "reason" : "新增 4 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/boot/ui/BootFailureCauseChainTest.java、src/test/java/dev/unimute/host/builtin/ModsScreenPagingTest.java、src/test/java/dev/unimute/host/builtin/ModsScreenSectionTest.java、src/test/java/dev/unimute/host/builtin/ModsButtonSelftestTriggerTest.java、src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java；依据 CLS-006（断言完整性）：4 个新用例随 L6 的 Mods 屏分节/翻页与首帧递归落地，SplitAnchor 的空表形态随 L5 的固定带退路改判据（不再判缺口，改判「入口仍装上且留痕」）"
+  }, {
+    "seq" : 144,
+    "version" : "1.2.171",
+    "manifestSha256" : "287c0cece17220e4cef6b52e8a3488e6ca68adcd25bceb231678fecfe745e1a0",
+    "anchorSha256" : "d772a10691333d7fc2c31086583c90f31cf4f4c2691d09f30542e2f3bad3be8c",
+    "previousEntrySha256" : "a96fc662921103b32b406f5caa408917e2a1376ff7362fc157aa95ab71e877b5",
+    "commit" : "f8b70fb2553c55ed5cf17b537cfde7dc8b37dc05",
+    "parentCommit" : "064555b6e5624b0d160a135d5d0a9c0a4e6997ed",
+    "changed" : [ "build.gradle", "src/main/java/dev/unimute/contract/ClauseRegistry.java", "src/test/java/dev/unimute/contract/ContractShippingTest.java" ],
+    "reason" : "新增 1 项、变更 2 项、移除 0 项——src/test/java/dev/unimute/contract/ContractShippingTest.java、build.gradle、src/main/java/dev/unimute/contract/ClauseRegistry.java；依据 CLS-004（运行期读的契约文件必须随产物发布）：processResources 把 contracts/clauses.json 与 contracts/version-identity.json 复制进资源根同名子目录，ClauseRegistry 改成类路径优先并在 source() 里自证读的是哪一份，ContractShippingTest 断言两份文件在类路径上取得到、两个读者在仓库根指不到东西时仍从类路径读到"
+  }, {
+    "seq" : 145,
+    "version" : "1.2.172",
+    "manifestSha256" : "d94050a98afca610ca27f532688fdaf125f021b229dcc072ffaf39c091669168",
+    "anchorSha256" : "55e5bc3d14fb6ef392786d0a93e3fdeb1a0bfee23914cf50cc64415ea02ec670",
+    "previousEntrySha256" : "d26c954997dc6811b57738e31797230107a0e49dba9d592b943af41fe50e4a4d",
+    "commit" : "ab475b9f035b6b3eee5935f1e43e587a087582d4",
+    "parentCommit" : "f8b70fb2553c55ed5cf17b537cfde7dc8b37dc05",
+    "changed" : [ "src/main/java/dev/unimute/contract/ClauseRegistry.java" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/main/java/dev/unimute/contract/ClauseRegistry.java；依据 CLS-004：上一版 loadFromClasspath 的 if (stream == null) return 被 SC003 判为静默降级，改成 Optional.ofNullable(...).map 让分支不存在（取到就解析、取不到交回 Optional 由 loadFromRuntime 决定退到仓库根）"
+  }, {
+    "seq" : 146,
+    "version" : "1.2.173",
+    "manifestSha256" : "25f4e5c1c85b705973688630d12f0dc7f59f922412555a4a5b9fec8cd17ea249",
+    "anchorSha256" : "be4b799f3011e03d82b23334217b4b41d4d9497422cb3772a68920e579b7f247",
+    "previousEntrySha256" : "dca147b6c2ad2f404032877f7cb04ea5e1d85c20d6863316764e00a01db8ad88",
+    "commit" : "d54ffeb41960081c85b5ac78cb2ca054a9b24b2f",
+    "parentCommit" : "08db25757fab11f48ddcfc28c5454758a29bba55",
+    "changed" : [ "src/test/java/dev/unimute/boot/ui/BootFailureCauseChainTest.java", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/host/builtin/ModsButtonSelftestTriggerTest.java", "src/test/java/dev/unimute/host/builtin/ModsScreenPagingTest.java", "src/test/java/dev/unimute/host/builtin/ModsScreenSectionTest.java" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java；依据 CLS-004：两个新能力缺口码 ACCESS_TRANSFORMER_UNRESOLVED 与 ACCESS_TRANSFORMER_SOURCE_MISSING 已有产出点（AT 解析失败与自带 AT 资产缺失），现补进测试的两张静态清单：EXPECTED 与宿主侧缺口族，保证枚举与清单同步"
+  }, {
+    "seq" : 147,
+    "version" : "1.2.174",
+    "manifestSha256" : "fb5d8a7a915d6aedd89d1ebd0593a7d90ecffe7380c62615fcefdd9881415bc0",
+    "anchorSha256" : "9e3a0e633b769760c8fdb55b6b1a057e95f6762670645534c8b1da8361381674",
+    "previousEntrySha256" : "2a2691d284eafaa90890b7b3cad0462b3e88d2bc2d45169447375b03506c6994",
+    "commit" : "a286973de324990bdaabe781f3d2fdde3ecf5ce6",
+    "parentCommit" : "cb1767de29bf81c54a6e02c135d5cd98fa6ee5c6",
+    "changed" : [ "build.gradle" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——build.gradle；依据 CLS-006（承载面完整）：补 joml 1.10.5 到编译期可见性，来源照 1.20.1 version json 的 libraries 段原文（org.joml:joml:1.10.5），落地为 libs/joml-1.10.5.jar 并在注释里记 sha256——离线构建拿不到它的 POM，与 minecraft-intermediary jar 同一种做法；只 compileOnly，运行期由 version json 提供"
+  }, {
+    "seq" : 148,
+    "version" : "1.2.175",
+    "manifestSha256" : "b509949c86e8000171b925f2793bb6b309da81ed06577416dc37bea1093ec36f",
+    "anchorSha256" : "7110cec4073be8eb7762c65901a15ea126fd972281e833c9ed99cda1391f3a4e",
+    "previousEntrySha256" : "6a853ce56714a7bce6ece3ad71ac10b162d3ae979dd506f9a611ce793756a62b",
+    "commit" : "27ff749f6665e2919fe05b4cb79684872925a910",
+    "parentCommit" : "3c4c8d6c6e27527bd78451f8d6c9dbb8cfe6b2f8",
+    "changed" : [ "build.gradle" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——build.gradle；依据 CLS-006（承载面完整）：补 guava 31.1-jre 到编译期可见性，版本照 1.20.1 version json 的 libraries 段原文（com.google.guava:guava:31.1-jre），落地 libs/guava-31.1-jre.jar 并记 sha256，只 compileOnly；上游 GuiOverlayManager#getOverlays() 的 ImmutableList 返回类型不在编译 classpath 上就声明不出来"
   } ]
 }

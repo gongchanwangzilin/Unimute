@@ -83,6 +83,8 @@ public final class LoaderPipeline {
 
     /** 来源格式判定留下的观测量（选了哪一侧、忽略了哪份描述符桩），由入口写进启动摘要。 */
     private final List<String> formatNotes = new ArrayList<>();
+    /** 嵌套展开留下的观测，按**产出它的那件制品**（jar 文件名）归组：报表要挂到那一行上。 */
+    private final Map<String, List<String>> nestedNotes = new LinkedHashMap<>();
 
     /** 判不出来时问谁。默认「不问」：命令行、无人值守、无界面都靠它，且它绝不阻塞。 */
     private ModLoaderPrompt prompt = ModLoaderPrompt.none();
@@ -250,6 +252,19 @@ public final class LoaderPipeline {
      */
     public List<String> formatNotes() {
         return List.copyOf(formatNotes);
+    }
+
+    /**
+     * 嵌套展开留下的观测：{@code NestedModules.Result.Collected#notes()} 里那些行，按 jar 文件名归组。
+     *
+     * <p>此前它们<b>整段被丢掉</b>（只有测试读过），于是「这一个内嵌 jar 我们没装」在日志、报表、
+     * Mods 屏三处出口里一个字都没有——玩家的模组少了一块功能，而三处都说「没有放弃任何东西」。
+     * 每条都以码开头（{@code NESTED_LIBRARY_SKIPPED …}），归属由 {@code NestedModules} 写在行内。
+     */
+    public Map<String, List<String>> nestedNotes() {
+        Map<String, List<String>> copy = new LinkedHashMap<>();
+        nestedNotes.forEach((artifact, notes) -> copy.put(artifact, List.copyOf(notes)));
+        return java.util.Collections.unmodifiableMap(copy);
     }
 
     /**
@@ -538,6 +553,11 @@ public final class LoaderPipeline {
         }
         if (!(nested instanceof NestedModules.Result.Collected collected)) {
             throw new IllegalStateException("嵌套展开只能返回 Collected 或 Refused，实际 " + nested);
+        }
+        if (!collected.notes().isEmpty()) {
+            nestedNotes
+                    .computeIfAbsent(path.getFileName().toString(), unused -> new ArrayList<>())
+                    .addAll(collected.notes());
         }
         java.util.Set<String> present = new java.util.LinkedHashSet<>();
         for (UmIr.Mod mod : convertedStage.mods()) {

@@ -1,6 +1,7 @@
 package dev.unimute.convert;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -73,8 +74,15 @@ class NestedModulesTest {
                 () -> "跳过的库要留一行，不许静默: " + collected.notes());
     }
 
+    /**
+     * 二级嵌套记债、跳过这一层，外层照常装载。
+     *
+     * <p>这条断言方向翻转过一次：当初定的是「二级嵌套整件拒绝（{@code NESTED_JAR_UNSUPPORTED}）」，
+     * 后来按「能力缺口是债、不是模组的缺陷」改成记债 + 跳过——拒绝会让外层本来能跑的模组一起消失，
+     * 而玩家看到的是「加载器拒了我的模组」。所以这里断言的是 Collected + 一行缺口说明。
+     */
     @Test
-    void secondLevelNestingIsRefusedWithTheDepthCode(@TempDir Path directory) throws Exception {
+    void secondLevelNestingIsRecordedAsDebtAndSkipped(@TempDir Path directory) throws Exception {
         Path deeper = ModJarBuilder.write(
                 directory.resolve("deep"),
                 "deep.jar",
@@ -96,12 +104,15 @@ class NestedModulesTest {
         Path outer = modWithEmbedded(directory, fabricJson("top-mod", "1.0.0", "\"main\": [\"com.example.Top\"]"),
                 "com/example/Top.class", implementing("com/example/Top"), "META-INF/jars/middle.jar", middle);
 
-        NestedModules.Result.Refused refused = assertInstanceOf(
-                NestedModules.Result.Refused.class, NestedModules.collect(outer));
+        NestedModules.Result.Collected collected = assertInstanceOf(
+                NestedModules.Result.Collected.class, NestedModules.collect(outer));
 
-        assertEquals("NESTED_JAR_UNSUPPORTED", refused.refusal().code());
-        assertTrue(refused.refusal().detail().contains("META-INF/jars/middle.jar"), refused.refusal().detail());
-        assertTrue(refused.refusal().detail().contains("META-INF/jars/deep.jar"), refused.refusal().detail());
+        assertTrue(
+                collected.notes().stream().anyMatch(note -> note.startsWith("NESTED_JAR_UNSUPPORTED")
+                        && note.contains("META-INF/jars/middle.jar")
+                        && note.contains("META-INF/jars/deep.jar")),
+                () -> "二级嵌套要留一行缺口说明（外层内嵌路径 + 更深那层路径），不许静默跳过: " + collected.notes());
+        assertFalse(collected.entries().isEmpty(), () -> "外层与中间层仍要进清单，缺债不等于不装载: " + collected.notes());
     }
 
     // ---- 制品构造 ----

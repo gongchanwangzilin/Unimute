@@ -63,6 +63,43 @@ dependencies {
     compileOnly 'org.apache.commons:commons-lang3:3.12.0'
     compileOnly 'org.apache.maven:maven-artifact:3.8.5'
 
+    // night-config 与上面两个同理，但多一条理由：它**在入口 jar 的 bundled 坐标里**（scripts/runtime-libs.sh:104、
+    // entry-jar-libs-check.sh:32-33 都有锚点），模组引用它时我们要暴露那份真库，不在 src/main/java 下另写最小面。
+    // 所以这里只给编译期可见性：IConfigSpec 继承真库的 UnmodifiableConfig，没有它连签名都声明不出来。
+    // **必须 compileOnly，不许 implementation**——我们不打 nightconfig 进产物，打进去就是同一个 FQN 两份定义，
+    // 与 IEventBus 那次父子加载器各一份是同一种错。版本照 1.20.1 的 version json 取，不另挑。
+    compileOnly 'com.electronwill.night-config:core:3.6.4'
+    compileOnly 'com.electronwill.night-config:toml:3.6.4'
+
+    // brigadier：`net.minecraftforge.client.event.RegisterClientCommandsEvent` 的签名里有
+    // `com.mojang.brigadier.CommandDispatcher`，而 `libs/minecraft-1.20.1-intermediary.jar` 里没有它。
+    // 版本**照 1.20.1 的 version json 原文取**（`com.mojang:brigadier:1.1.8`，
+    // 见 `D:/Minecraft/meta/versions/1.20.1-47.4.28/1.20.1-47.4.28.json` 的 libraries 段），不按记忆写。
+    // 同样 compileOnly：运行期由 version json 的 libraries 提供，打进产物就是同一个 FQN 两份定义。
+    compileOnly 'com.mojang:brigadier:1.1.8'
+    // joml：`net.minecraftforge.client.event.RenderLevelStageEvent` 一类签名的参数是
+    // `org.joml.Matrix4f`（MatrixStack 的底层类型），而 `libs/minecraft-1.20.1-intermediary.jar`
+    // 里没有这个包。版本**照 1.20.1 version json 原文取**（`org.joml:joml:1.10.5`，见
+    // `D:/Minecraft/meta/versions/1.20.1-47.4.28/1.20.1-47.4.28.json` 的 libraries 段），不按记忆写。
+    // 同样 compileOnly：运行期由 version json 的 libraries 提供，打进产物就是同一个 FQN 两份定义。
+    // 不走坐标是因为离线构建拿不到它的 POM（jar 在 gradle 缓存里但没有描述符），
+    // 与 `libs/minecraft-1.20.1-intermediary.jar` 同一种做法：放一份可核对来源的 jar 进 libs。
+    // 来源：`D:/Minecraft/meta/libraries/org/joml/joml/1.10.5/joml-1.10.5.jar`，
+    // sha256=cac9f22f83a7aa33eebda73c16ff5261e3cb4911b6bafcf4c79ea486099d0c9a；版本取自 `D:/Minecraft/meta/versions/1.20.1-47.4.28/1.20.1-47.4.28.json` 的 libraries 段原文。
+    compileOnly files('libs/joml-1.10.5.jar')
+
+    // guava：`net.minecraftforge.client.gui.overlay.GuiOverlayManager#getOverlays()` 上游返回
+    // `ImmutableList<NamedGuiOverlay>`，声明成 `List` 描述符就不一样——模组按上游签名调用是 NoSuchMethodError，
+    // 看起来和「我们没实现」一模一样。`libs/minecraft-1.20.1-intermediary.jar` 里没有这个包。
+    // 版本**照 1.20.1 version json 原文取**：`com.google.guava:guava:31.1-jre`
+    // （见 `D:/Minecraft/meta/versions/1.20.1-47.4.28/1.20.1-47.4.28.json` 的 libraries 段；
+    // 同一段里还有一条更旧的 25.1-jre，不是目标版本）。来源同 joml：
+    // `D:/Minecraft/meta/libraries/com/google/guava/guava/31.1-jre/guava-31.1-jre.jar`，
+    // sha256=a42edc9cab792e39fe39bb94f3fca655ed157ff87a8af78e1d6ba5b07c4a00ab
+    // 同样 compileOnly：运行期由 version json 的 libraries 提供，打进产物就是同一个 FQN 两份定义。
+    compileOnly files('libs/guava-31.1-jre.jar')
+
+
     testImplementation platform('org.junit:junit-bom:6.1.3')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
@@ -78,6 +115,17 @@ tasks.withType(JavaCompile).configureEach {
     options.release = 21
     options.encoding = 'UTF-8'
     options.compilerArgs << '-Xlint:all'
+}
+
+// 运行期要读的契约文件必须随产物发布，而不是只在仓库里存在。
+// 之前入口 jar 不含 contracts/**，于是「我们答自己是什么版本」这件事在玩家机器上直接抛
+// VERSION_IDENTITY_ABSENT——开发机的 -Dunimute.repoRoot 把这个问题挡住了，挡了十几发启动。
+// 单一来源仍是 contracts/**（冻结清单管它），这里只是把它复制进资源根部的同名子目录。
+tasks.named('processResources') {
+    from('contracts') {
+        include 'clauses.json', 'version-identity.json'
+        into 'contracts'
+    }
 }
 
 tasks.named('test') {

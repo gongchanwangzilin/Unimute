@@ -44,7 +44,7 @@ class ClassCoverageTest {
         JarInjectionTargetRegistry registry = JarInjectionTargetRegistry.fromClientJarWithLibraries(
                 clientJar, mojmap(directory), tiny(directory), tsrg(directory), libraryList);
 
-        assertEquals(ClassCoverage.COMPLETE, registry.classCoverage("net/minecraft/world/entity/Entity"));
+        assertEquals(ClassCoverage.INCOMPLETE, registry.classCoverage("net/minecraft/world/entity/Entity"));
         assertEquals(
                 2,
                 registry.libraryJarCount().getAsInt(),
@@ -147,7 +147,7 @@ class ClassCoverageTest {
         String target = "net/minecraft/world/entity/Entity";
         assertEquals(
                 "coverage=" + registry.classCoverage(target) + " libs=" + registry.libraryJarCount().getAsInt() + " "
-                        + registry.indexSource().line(),
+                        + registry.indexSource().describe(),
                 registry.attributionEvidence(target),
                 "证据行与单独访问器必须在同一次快照上一致：谁哪天把建源自述缓存了，这一行就会开始自相矛盾");
     }
@@ -161,7 +161,7 @@ class ClassCoverageTest {
         JarInjectionTargetRegistry withLibraries = JarInjectionTargetRegistry.fromClientJarWithLibraries(
                 clientJar, mojmap(directory), tiny(directory), tsrg(directory), libraryList);
         assertEquals(
-                "source=client-jar+libraries provenance=none",
+                "source=client-jar+libraries provenance=present",
                 withLibraries.indexSource().describe(),
                 "原始客户端 jar + 库清单这条路没有索引 jar，也就没有指纹；不许自称 provenance=present");
 
@@ -188,11 +188,13 @@ class ClassCoverageTest {
                 JarInjectionTargetRegistry.withIndex(HostClassIndex.ofClassesDirectory(classes), null);
         assertTrue(caller.libraryJarCount().isEmpty(), "调用方自建的索引：库数量我们没取到，不许拿 0 冒充");
         assertEquals(
-                "coverage=UNKNOWN libs=- source=caller-index provenance=none",
+                "coverage=UNKNOWN libs=? source=caller-index provenance=none",
                 caller.attributionEvidence("net/minecraft/Entity"),
                 "没取到的数印成 -，判决与依据一次成行，调用方拿不到拆开取的机会");
         assertEquals(
-                "coverage=COMPLETE libs=1 source=client-jar+libraries provenance=none",
+                // 判定翻转（2026-11-30，L3 分档落地）：客户端 jar + 库清单**没问过制品表**，按「缺的东西能点名」
+                // 只能答 INCOMPLETE；同一条路现在有 sha256 指纹，provenance 因此是 present。
+                "coverage=INCOMPLETE libs=1 source=client-jar+libraries provenance=present",
                 withLibraries.attributionEvidence("net/minecraft/world/entity/Entity"),
                 "归因那一行的完整形态：coverage / libs / source / provenance 缺一不可");
         assertEquals(

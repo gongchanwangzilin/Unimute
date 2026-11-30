@@ -88,6 +88,9 @@ public final class ArgPointResolver {
             return refused(plan, refusals);
         }
 
+        if (!countsAgree(plan, matched.get().size(), refusals)) {
+            return refused(plan, refusals);
+        }
         List<ArgPoint> points =
                 buildPoints(plan, method, matched.get(), variable, refusals, range.get().selection());
         if (!refusals.isEmpty()) {
@@ -102,6 +105,35 @@ public final class ArgPointResolver {
                             + " 区间内没有匹配到任何指令"));
         }
         return new ArgResolveResult.Resolved(plan, points);
+    }
+
+    /**
+     * {@code require} 与 {@code expect} 的计数核对。
+     *
+     * <p>为什么要断言这两条：此前 arg 族只判「一条都没匹配到」，于是 {@code require=2} 实际只匹配 1 处时
+     * <b>照样落地并记 APPLIED</b>——作者写下的「这里必须有两处」被静默删掉了。上游对 {@code require} 是硬失败
+     * （{@code InjectionInfo.java:466-471} 抛 {@code InjectionError}），对 {@code expect} 只在
+     * {@code DEBUG_INJECTORS} 下才是硬断言；我们沿用 {@code @Redirect} 一侧的口径：{@code expect > 0} 且不符即拒绝，
+     * {@code expect = 0} 当作许可。
+     *
+     * <p>{@code allow} 不在这里判：上游它是 {@code InjectionInfo} 基类元素，上限与 {@code require} 在同一处核对
+     * （{@code :466-478}），判定落在装配层。
+     */
+    private boolean countsAgree(ArgPlan plan, int matches, List<ArgRefusal> sink) {
+        if (plan.require().isPresent() && matches < plan.require().getAsInt()) {
+            sink.add(refuse(plan, ArgRefusalCode.POINT_REQUIRE_UNMET,
+                    "@" + plan.annotation() + " 的 at=" + plan.at().describe() + " 只匹配到 " + matches
+                            + " 处，注解要求至少 " + plan.require().getAsInt()
+                            + " 处；不足即失败是上游语义（InjectionInfo.java:466-471），不降级"));
+            return false;
+        }
+        if (plan.expect().isPresent() && plan.expect().getAsInt() > 0 && matches != plan.expect().getAsInt()) {
+            sink.add(refuse(plan, ArgRefusalCode.POINT_EXPECT_MISMATCH,
+                    "@" + plan.annotation() + " 的 at=" + plan.at().describe() + " 实际匹配 " + matches
+                            + " 处，注解断言 expect=" + plan.expect().getAsInt() + "；落点与作者预期不符时不改写"));
+            return false;
+        }
+        return true;
     }
 
     private Optional<Range> resolveSlice(ArgPlan plan, MethodCode.Method method, List<ArgRefusal> sink) {
@@ -257,7 +289,9 @@ public final class ArgPointResolver {
                             instruction.descriptor())).orElse(false);
             case NEW -> instruction.isNew()
                     && at.target().map(target -> target.descriptor().equals(instruction.descriptor())).orElse(false);
-            case CONSTANT -> false;
+            case CONSTANT -> at.constant()
+                    .flatMap(probe -> instruction.constant().filter(probe::matches))
+                    .isPresent();
             case STORE -> instruction.isStore() && variableSlot.isPresent()
                     && instruction.varIndex() == variableSlot.getAsInt();
             case LOAD -> instruction.isLoad() && variableSlot.isPresent()

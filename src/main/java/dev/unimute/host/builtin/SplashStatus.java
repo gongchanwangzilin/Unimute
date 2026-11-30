@@ -167,8 +167,24 @@ public final class SplashStatus {
         return lines;
     }
 
-    /** 目标版本来自契约表；读不到就答 UNKNOWN 并记缺口，绝不在这里写死一个版本号。 */
+    /** 目标版本第一次问出来的结果（成功或失败都记住）：绘制每帧都读它，但同一件事只报一次。 */
+    private static String targetVersionCache;
+
+    /**
+     * 目标版本来自契约表；读不到就答 UNKNOWN 并记缺口，绝不在这里写死一个版本号。
+     *
+     * <p><b>只问一次</b>：这一行每帧都要画，从前每帧都去问一次契约表、失败就每帧打一条码，
+     * 几十行同一句会把真正的信号埋掉（与 {@code UI_MODS_FIELD_UNREADABLE} 是同一族）。
+     * 结果（含失败）缓存在这里，之后每帧拿同一个值。
+     */
     static String targetVersion() {
+        if (targetVersionCache == null) {
+            targetVersionCache = resolveTargetVersion();
+        }
+        return targetVersionCache;
+    }
+
+    private static String resolveTargetVersion() {
         try {
             return LoaderIdentity.minecraft();
         } catch (RuntimeException absent) {

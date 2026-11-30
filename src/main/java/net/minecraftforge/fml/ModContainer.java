@@ -1,5 +1,8 @@
 package net.minecraftforge.fml;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
 import java.util.function.Supplier;
 
 /**
@@ -31,6 +34,10 @@ public abstract class ModContainer {
 
     private final String modId;
     private final String namespace;
+    private final List<net.minecraftforge.fml.config.ModConfig> configs = new ArrayList<>();
+    /** 由 {@link #declareMetadata} 写入的显示名与版本；{@code null} 表示还没声明（不是「空元数据」）。 */
+    private String declaredDisplayName;
+    private String declaredVersion;
 
     /**
      * 我们自己的构造器。
@@ -58,6 +65,58 @@ public abstract class ModContainer {
     public <T extends Record & IExtensionPoint<T>> void registerExtensionPoint(
             Class<? extends IExtensionPoint<T>> point, Supplier<T> extension) {
         dev.unimute.host.shims.ExtensionPoints.register(getModId(), point, extension);
+    }
+
+    /**
+     * 登记这个模组的配置文件（上游 {@code addConfig(ModConfig)} 是包私有的，由 FML 在
+     * {@code ModLoadingContext#registerConfig} 里调用；我们的 {@code registerConfig} 与它同包，所以直接用它）。
+     *
+     * <p>登记是**真记账**：类型、文件名、模组 id 都能从 {@link #getConfigs()} 读回。配置文件本身还没有落盘，
+     * 这一点写在 {@code ModConfig} 的 javadoc 里。
+     */
+    public void registerConfig(net.minecraftforge.fml.config.ModConfig config) {
+        configs.add(Objects.requireNonNull(config, "config"));
+    }
+
+    /** 本容器登记过的配置文件，按登记顺序。 */
+    public java.util.List<net.minecraftforge.fml.config.ModConfig> getConfigs() {
+        return List.copyOf(configs);
+    }
+
+    /**
+     * 上游 {@code public IModInfo getModInfo()}：模组的元数据视图。
+     *
+     * <p>只答我们真有的四问（id、显示名、命名空间、版本），其余成员在 {@code ModInfoView} 里逐条抛并说明缺哪类元数据。
+     * 元数据由打开模组加载器时按 UMIR 的 {@code mod.id / name / version} 声明一次（{@link #declareMetadata}）；
+     * 没声明就来要，是「没有元数据」，不是「元数据为空」，所以这里抛而不是给一个默认版本。
+     */
+    public net.minecraftforge.forgespi.language.IModInfo getModInfo() {
+        if (declaredVersion == null || declaredDisplayName == null) {
+            throw new IllegalStateException("模组 " + getModId()
+                    + " 的元数据还没有声明（declareMetadata 未调用），不返回一个编出来的版本");
+        }
+        return dev.unimute.host.shims.ForgeModContainers.info(
+                getModId(), declaredDisplayName, getNamespace(), declaredVersion);
+    }
+
+    /**
+     * 声明这个模组的显示名与版本：由打开模组加载器的那一处按 UMIR 元数据调用，只声明一次。
+     *
+     * <p>为什么在这里声明而不是从制品里随取随读：{@code IModInfo} 会被模组反复问（flywheel 用
+     * {@code getVersion()} 比版本），读一次、存一次，答案在整次加载里稳定。
+     */
+    public void declareMetadata(String displayName, String version) {
+        if (declaredDisplayName != null || declaredVersion != null) {
+            throw new IllegalStateException("模组 " + getModId() + " 的元数据已经声明过了，不覆盖");
+        }
+        if (version == null || version.isBlank()) {
+            throw new IllegalArgumentException("模组 " + getModId()
+                    + " 没有版本：无版本的容器会让模组读到假身份（getVersion 必须答得出真值）");
+        }
+        // displayName 缺省回落成 id：这不是编一个名字，是上游 mods.toml 的语义
+        // （不写 displayName 时上游就用 modId 作为显示名），照抄而不是另立一套。
+        this.declaredDisplayName = displayName == null || displayName.isBlank() ? getModId() : displayName;
+        this.declaredVersion = version;
     }
 
     /** 上游抽象方法：这个容器是否持有某个模组实例。 */

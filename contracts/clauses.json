@@ -545,6 +545,21 @@
           "ref": "contracts/version-identity.json#/signals/modidSignal/scope"
         }
       ]
+    },
+    {
+      "id": "CLS-029",
+      "title": "同一个失败汇只许有一个名字",
+      "statement": "一个类里只许存在一个失败汇（拒绝/缺口/缺陷的统一出口）。出现第二个名字（reportFailure 之类）时，编译挡不住、语义相同，一整条失败出路会被静默带走——真实事故两次：shim 管线与 reportFailure 别名各留下一份实现，其中一份从不被调用。由 SC008 拦截：同一编译单元里「记一条码 + 印一行」的私有方法只许有一个名字。",
+      "enforcedBy": [
+        {
+          "kind": "RULE",
+          "ref": "SC008"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.check.StaticCheckSecondSinkNameTest#secondSinkImplementationUnderAnotherNameIsReported"
+        }
+      ]
     }
   ]
 }

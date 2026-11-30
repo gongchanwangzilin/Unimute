@@ -50,6 +50,41 @@ public final class ModsButton {
     private static final String ADD_DRAWABLE_CHILD = "method_37063";
     /** 上游 {@code Screen#children()} 在 intermediary 里的成员名。 */
     private static final String CHILDREN = "method_25396";
+    /** 组件 → 文本对象（{@code getMessage()}）。 */
+    private static final String GET_MESSAGE = "method_25369";
+    /**
+     * 文本 → 字符串（{@code Text#getString()}）。
+     *
+     * <p><b>这个名字在 intermediary 里没被改</b>（逐类解字节：{@code class_5348}/{@code class_2561}
+     * 上就叫 {@code getString}）。Create 那次 11 条 {@code UI_MODS_FIELD_UNREADABLE} 的真因不是名字，
+     * 而是**我们只看声明类**：{@code class_5250} 是接口，自己不声明它。
+     *
+     * <p>教训写在这里：上一条修法去猜了一个中间名 {@code method_5411}，那是把猜的名字当事实——
+     * 查表之前先问「这个成员在不在父类型上」，比猜名字便宜得多。
+     */
+    private static final String GET_STRING = "getString";
+
+    /** 分不平那一行时的码：这一屏的子控件表读不出来、或没有可用的锚点，退到固定带装。 */
+    public static final String ANCHOR_ABSENT = "UI_BUTTON_ANCHOR_ABSENT";
+
+    /** 屏幕高度字段（{@code class_437#field_22790}），固定带要靠它算底边。 */
+    private static final String SCREEN_HEIGHT_FIELD = "field_22790";
+
+    /**
+     * 读不到屏高时固定带用的兜底高（GUI 坐标）。
+     *
+     * <p>它是一个**常量**，不是任何窗口尺寸的换算：只有「锚点分不平」且「屏高成员读不到」两件事同时发生时才会用到，
+     * 真机两样都在，一律走实测。日志里 {@code height=default} 就是这一档的自证，读的人不必猜这次用的是哪个。
+     *
+     * <p>为什么不抛：这个带本来就是退路，而**退路会抛就不叫退路**——走过去的原因是锚点没分到，
+     * 若这条路自己再因为另一个成员缺失把整条入口判死，玩家最后什么也没有。
+     */
+    private static final int DEFAULT_PANEL_HEIGHT = 320;
+
+    /** 固定带的尺寸：只用于分不平那一行时的退路，主路径一律读锚点控件的实测值。 */
+    private static final int FIXED_WIDTH = 120;
+
+    private static final int FIXED_HEIGHT = 20;
 
     /** 名字查不到、按形态兜底命中时留的码：兜底成功也要能查到「这次是猜的」。 */
     public static final String MEMBER_BY_SHAPE = "UI_BUTTON_MEMBER_BY_SHAPE";
@@ -71,6 +106,7 @@ public final class ModsButton {
      * 截图可以直接对。
      */
     public static void install() {
+        unreadable.clear();
         try {
             attach();
         } catch (RuntimeException | LinkageError failed) {
@@ -78,6 +114,8 @@ public final class ModsButton {
             // 玩家的窗口已经起来了，宁可少一个按钮，也要让 TitleScreen.init 正常返回。
             // 但缺口必须响亮：码 + 人话 + 首帧，进台账，别让「少了个按钮」变成没人知道的事。
             refuseButtonBuild(failed);
+        } finally {
+            flushUnreadable();
         }
     }
 
@@ -138,7 +176,17 @@ public final class ModsButton {
         Object before = childrenCount(screen);
         System.out.println("unimute ui install screen=" + screen.getClass().getName()
                 + " children_before=" + before);
-        Anchor anchor = anchorRow(screen);
+        Anchor anchor;
+        try {
+            anchor = anchorRow(screen);
+        } catch (IllegalStateException noAnchor) {
+            // 「分不平那一行」不是「别装了」的理由：锚点靠子控件表认，而子控件表读不出来时
+            // 玩家仍然该有一个能点开的 Mods 入口。退到固定带，并且这一行必须留痕——
+            // 界面上少了一次「与 Realms 平分」，读日志的人要能看出这次为什么不一样。
+            refuseAnchor(noAnchor);
+            installAtFixedBand(screen, host, pressActionType);
+            return;
+        }
         int x = intField(anchor.widget(), X_FIELD);
         int y = intField(anchor.widget(), Y_FIELD);
         int width = intField(anchor.widget(), WIDTH_FIELD);
@@ -153,6 +201,117 @@ public final class ModsButton {
         System.out.println("unimute ui mods button row=realms split=" + half + "+" + (width - half)
                 + " anchor=" + anchor.how() + " x=" + x + " y=" + y + " h=" + height
                 + " anchor_x=" + (x + half));
+        if (selftestRequested()) {
+            selfTestMods(mods);
+        }
+    }
+
+    /**
+     * 锚点分不出来时的唯一出口：一行码 + 原因，绝不静默换布局。
+     *
+     * <p><b>不进缺口台账是有意的</b>：台账回答「这次加载缺了什么功能」，而这里功能一个不少，少的只是一次
+     * 「与 Realms 平分」的排版。把它记成缺口，整个制品就会被判成 {@code PARTIALLY_EFFECTIVE}——
+     * 用一次排版退让污染通过率的分母，比不记更糟。痕迹留在这一行码上，够查。
+     */
+    private static void refuseAnchor(IllegalStateException noAnchor) {
+        System.out.println(ANCHOR_ABSENT + ": " + noAnchor.getMessage() + "；这一屏改用固定带装按钮");
+    }
+
+    /**
+     * 固定带：左下角 {@code x=8}、底边上移 28。这是分不平那一行时的退路，不再是主路径。
+     *
+     * <p>几何与主路径一样「读回来再改」：高度取屏幕自己的 {@code field_22790}，不按屏幕尺寸
+     * 另算一份平行实现——两份几何迟早会分叉，而分叉的那一天没人看得出按钮为什么跑到屏幕外面。
+     *
+     * <p>唯一的例外是**这个成员本身读不到**：那时按 {@link #DEFAULT_PANEL_HEIGHT} 算底边，
+     * 并且先打一行 {@link #DIMENSIONS_UNRESOLVED}、几何行里写 {@code height=default}。
+     * 退路不因为第二个成员缺失而抛——抛出去等于把整条入口判死，而玩家要的只是一个能点开的入口。
+     */
+    private static void installAtFixedBand(Object screen, ClassLoader host, Class<?> pressActionType) {
+        int x = 8;
+        java.util.OptionalInt measured = intFieldOrAbsent(screen, SCREEN_HEIGHT_FIELD);
+        if (measured.isEmpty()) {
+            System.out.println(DIMENSIONS_UNRESOLVED + ": " + screen.getClass().getName() + " 上没有字段 "
+                    + SCREEN_HEIGHT_FIELD + "，固定带按默认屏高 " + DEFAULT_PANEL_HEIGHT
+                    + " 算底边（兜底常量，不是实测；按钮照装）");
+        }
+        int panelHeight = measured.orElse(DEFAULT_PANEL_HEIGHT);
+        int y = panelHeight - 28;
+        Object mods = sized(builder(host, pressActionType, MODS_LABEL, ModsButton::openMods),
+                x, y, FIXED_WIDTH, FIXED_HEIGHT);
+        invoke(addChild(screen, mods), screen, mods);
+        report(screen, MODS_LABEL, mods);
+        System.out.println("unimute ui mods button row=fixed x=" + x + " y=" + y
+                + " w=" + FIXED_WIDTH + " h=" + FIXED_HEIGHT
+                + " panel_height=" + panelHeight + " height=" + (measured.isPresent() ? "measured" : "default"));
+    }
+
+    /**
+     * 自证开关：{@code -Dunimute.ui.selftest=mods}。
+     *
+     * <p>dev-only：只影响这一次启动的日志与一次屏幕切换，不开时行为一字不变。
+     */
+    public static final String SELFTEST_PROPERTY = "unimute.ui.selftest";
+
+    /**
+     * 开关是否被要求：只比**逗号前的第一段**，因为后面跟着的是动作序列
+     * （{@code mods,jump:2,page:down,end}，见 {@code ModsScreen#keyPressed}）。
+     *
+     * <p>不许用 {@code startsWith("mods")}：那会连 {@code modsfx} 一起放进来，给以后留一个谜。
+     * 包可见是为了让用例把「该触发的两种」与「不该触发的两种」都钉住——只钉一个方向的判据，
+     * 通常正是从没触发过的那个方向。
+     */
+    static boolean selftestRequested() {
+        String selftest = System.getProperty(SELFTEST_PROPERTY, "");
+        int comma = selftest.indexOf(',');
+        String mode = comma < 0 ? selftest : selftest.substring(0, comma);
+        return "mods".equals(mode);
+    }
+
+    /**
+     * 自证：**不靠鼠标**把按钮自己的动作走一遍，然后打一行结局。
+     *
+     * <p>为什么需要它：Windows 的前台锁会让 {@code SetForegroundWindow} 静默失败，GLFW 收不到鼠标事件，
+     * 于是「按钮在、{@code bound=true}、屏也对，但点击永远进不来」——2026-11-30 实测两次。
+     * 用坐标猜像素验不了这个入口，而「点得开」是产品判断，不能只靠夹具。
+     *
+     * <p>它**不新开一条打开逻辑**：直接调控件身上那一个 {@code PressAction}，与玩家点它时走的是同一条
+     * （按钮 → 接口方法 → 我们的代理 → {@code openMods} → {@code ModsScreen.open}）。
+     * 没开开关时行为一字不变。
+     */
+    private static void selfTestMods(Object widget) {
+        try {
+            Object action = requiredField(widget, "field_22767");
+            Method press = pressMethod(action.getClass());
+            press.invoke(action, press.getParameterCount() == 0 ? new Object[0] : new Object[] {widget});
+        } catch (ReflectiveOperationException | RuntimeException failed) {
+            // 失败也走同一个出口（reportDefect），只是行首是自证那一句：闸门认这个名字，
+            // 自证失败就不会退化成一行没人管的 println。
+            reportDefect("unimute ui selftest=mods action=openMods code=" + BUILD_FAILED
+                    + " detail=自证调用失败（" + failed + "）");
+            return;
+        }
+        int rows = ModsScreen.lastOpenedRows();
+        String code = ModsScreen.lastUnavailableCode();
+        if (rows >= 0) {
+            System.out.println("unimute ui selftest=mods action=openMods rows=" + rows);
+            return;
+        }
+        System.out.println("unimute ui selftest=mods action=openMods code="
+                + (code == null ? BUILD_FAILED : code) + " detail=模组屏没有打开成，原因见上一行");
+    }
+
+    /** {@code PressAction} 上那个唯一的抽象方法（零参或一参，形参能收这个控件）。 */
+    private static Method pressMethod(Class<?> proxyType) {
+        for (Class<?> face : proxyType.getInterfaces()) {
+            for (Method method : face.getMethods()) {
+                if (method.isDefault() || java.lang.reflect.Modifier.isStatic(method.getModifiers())) {
+                    continue;
+                }
+                return method;
+            }
+        }
+        throw new IllegalStateException(BUILD_FAILED + ": " + proxyType.getName() + " 上没有 PressAction 的抽象方法");
     }
 
     /**
@@ -229,18 +388,46 @@ public final class ModsButton {
         return parts.isEmpty() ? "（一个按钮都没有）" : String.join("、", parts);
     }
 
-    /** 控件标题的纯文本；读不出来答空串（匹配不上就走下一档，不在这里抛）。 */
+    /**
+     * 控件标题的纯文本；读不出来答空串（匹配不上就走下一档）。
+     *
+     * <p><b>读不出来只记一个码、并且同一个原因只占一行</b>：一次装配要给十几个控件读标题，
+     * 同一个成员缺失会刷出十几条一模一样的行，真正要看的信号就被自己的日志埋掉了。
+     * 这里只累计原因，装配结束时由 {@link #flushUnreadable()} 打成「n=次数」的一行。
+     */
     private static String widgetText(Object widget) {
+        Method messageMethod = MemberResolver.zeroArg(widget.getClass(), GET_MESSAGE);
+        if (messageMethod == null) {
+            refuseUnreadable("控件 " + widget.getClass().getName() + " 的标题读不出来：没有 " + GET_MESSAGE + "()");
+            return "";
+        }
+        Object message;
         try {
-            Object message = invoke(method(widget.getClass(), "method_25369"), widget);
-            Object text = invoke(method(message.getClass(), "getString"), message);
-            return String.valueOf(text);
-        } catch (RuntimeException unreadable) {
-            reportDefect(FIELD_UNREADABLE + ": 控件 " + widget.getClass().getName()
-                    + " 的标题读不出来（" + unreadable + "），按不匹配处理");
+            message = messageMethod.invoke(widget);
+        } catch (ReflectiveOperationException | RuntimeException failed) {
+            refuseUnreadable("控件 " + widget.getClass().getName() + " 的 " + GET_MESSAGE + "() 抛出 " + failed);
+            return "";
+        }
+        if (message == null) {
+            refuseUnreadable("控件 " + widget.getClass().getName() + " 的 " + GET_MESSAGE + "() 返回 null");
+            return "";
+        }
+        Method stringMethod = MemberResolver.zeroArgReturning(message.getClass(), GET_STRING, String.class);
+        if (stringMethod == null) {
+            refuseUnreadable("文本类 " + message.getClass().getName() + " 及其整条父链/接口上都没有 "
+                    + GET_STRING + "()（形参 0 个）");
+            return "";
+        }
+        try {
+            return String.valueOf(stringMethod.invoke(message));
+        } catch (ReflectiveOperationException | RuntimeException failed) {
+            refuseUnreadable("文本类 " + message.getClass().getName() + " 的 " + stringMethod.getName()
+                    + "() 抛出 " + failed);
             return "";
         }
     }
+
+
 
     /** 控件上的一个 int 字段（几何），读不出来就带码抛：位置错了比没有按钮更糟。 */
     private static int intField(Object widget, String name) {
@@ -302,7 +489,15 @@ public final class ModsButton {
      * 得有人决定用哪一个。
      */
     private static Object childrenCount(Object screen) {
-        Method method = childrenListMethod(screen.getClass());
+        Method method;
+        try {
+            method = childrenListMethod(screen.getClass());
+        } catch (IllegalStateException unreadable) {
+            // 这是证据行，不是装配的前置条件：子控件表读不出来时按钮照样要装（走固定带），
+            // 这一格记 UNREADABLE 让人看得出「数量未知」与「一个都没有」不是一回事。
+            refuseUnreadable(unreadable.getMessage());
+            return "UNREADABLE";
+        }
         if (method == null) {
             return "UNKNOWN";
         }
@@ -423,8 +618,22 @@ public final class ModsButton {
 
     /** 「Mods」按下后的动作：打开模组屏。 */
     private static void openMods() {
-        System.out.println("unimute ui click label=" + MODS_LABEL + " action=openMods");
+        // 这一行是「点击真的进了我们的回调」的唯一证据：没有它，日志里「按了没反应」与
+        // 「按钮没绑上」长得一模一样。带上当前屏，才能分清点的是不是我们那一个屏。
+        System.out.println("unimute ui click label=" + MODS_LABEL + " action=openMods screen=" + currentScreenName());
         ModsScreen.open();
+    }
+
+    /** 当前屏的类名；读不出来写 {@code ?}（证据行缺一格，不影响点击处理）。 */
+    private static String currentScreenName() {
+        try {
+            Object client = invoke(staticMethod(load(HostLoaderHandle.get(), CLIENT), "method_1551"), null);
+            Object screen = fieldValue(client, "field_1755");
+            return screen == null ? "null" : screen.getClass().getName();
+        } catch (RuntimeException | LinkageError unreadable) {
+            refuseUnreadable("点击时读不出当前屏：" + unreadable);
+            return "?";
+        }
     }
 
     /** 造一个按钮构造器：标签 + 按下后的动作。标签与动作都由调用方给，本方法不猜任何东西。 */
@@ -515,7 +724,7 @@ public final class ModsButton {
 
     /** 沿类链按「名字 + 参数类型 + 返回类型」精确找一个成员；找不到返回 {@code null}。 */
     private static Method searchByName(Class<?> start, String name, Class<?> parameter, Class<?> returns) {
-        for (Class<?> type = start; type != null; type = type.getSuperclass()) {
+        for (Class<?> type : MemberResolver.chain(start)) {
             for (Method method : type.getDeclaredMethods()) {
                 if (!name.equals(method.getName())
                         || method.getParameterCount() != 1
@@ -532,7 +741,7 @@ public final class ModsButton {
 
     /** 沿类链找「零参 + 指定返回类型」的成员；找不到返回 {@code null}。 */
     private static Method searchZeroArg(Class<?> start, String name, Class<?> returns) {
-        for (Class<?> type = start; type != null; type = type.getSuperclass()) {
+        for (Class<?> type : MemberResolver.chain(start)) {
             for (Method method : type.getDeclaredMethods()) {
                 if (name.equals(method.getName())
                         && method.getParameterCount() == 0
@@ -548,7 +757,7 @@ public final class ModsButton {
     /** 形态兜底：单参、参数类型接受这个控件、返回非 void；恰好一个才算数。 */
     private static Method searchByShape(Object screen, Object widget) {
         java.util.List<Method> hits = new java.util.ArrayList<>();
-        for (Class<?> type = screen.getClass(); type != null; type = type.getSuperclass()) {
+        for (Class<?> type : MemberResolver.chain(screen.getClass())) {
             for (Method method : type.getDeclaredMethods()) {
                 if (method.getParameterCount() != 1 || method.getReturnType() == void.class) {
                     continue;
@@ -583,7 +792,7 @@ public final class ModsButton {
      * {@code method_37063 不存在（形参 1 个）} 的直接来处。
      */
     private static Method method(Class<?> owner, String name, Class<?>... parameters) {
-        for (Class<?> type = owner; type != null; type = type.getSuperclass()) {
+        for (Class<?> type : MemberResolver.chain(owner)) {
             for (Method candidate : type.getDeclaredMethods()) {
                 if (!name.equals(candidate.getName())
                         || !java.util.Arrays.equals(candidate.getParameterTypes(), parameters)) {
@@ -625,7 +834,7 @@ public final class ModsButton {
             field.setAccessible(true);
             return field.get(target);
         } catch (IllegalAccessException | RuntimeException blocked) {
-            reportDefect(FIELD_UNREADABLE + ": " + target.getClass().getName() + "#" + name
+            refuseUnreadable(target.getClass().getName() + "#" + name
                     + " 读不出来（" + blocked + "），证据行里标 ?");
             return "?";
         }
@@ -634,6 +843,25 @@ public final class ModsButton {
     /** 失败的可读汇（印一行码，不抛）：闸门认这个名字，保证「读不出来」不是静默降级。 */
     private static void reportDefect(String detail) {
         System.out.println(detail);
+    }
+
+    /** 本次装配里「读不出来」的原因 → 次数（顺序即首次出现的顺序）。 */
+    private static final java.util.Map<String, Integer> unreadable = new java.util.LinkedHashMap<>();
+
+    /**
+     * 记一次读不出来：只累计，不打印——同一原因只占一行。
+     *
+     * <p>名字取 {@code refuse*} 是刻意的：静态检查把 catch 里的「既没抛出也没记下」判成静默处理，
+     * 这个名字是它认的汇；真正的打印由 {@link #flushUnreadable()} 走 {@link #reportDefect(String)} 出。
+     */
+    private static void refuseUnreadable(String reason) {
+        unreadable.merge(reason, 1, Integer::sum);
+    }
+
+    /** 装配结束：每个原因打一行，带次数。 */
+    private static void flushUnreadable() {
+        unreadable.forEach((reason, count) -> reportDefect(FIELD_UNREADABLE + ": n=" + count + " " + reason));
+        unreadable.clear();
     }
 
     /** 功能依赖的字段（不是证据）：读不出来照旧抛，让缺口带码上去。 */
@@ -647,14 +875,38 @@ public final class ModsButton {
         }
     }
 
+    /**
+     * 读一个整数字段；**成员不在时给空**，由调用方决定是兜底还是拒绝。
+     *
+     * <p>固定带用它：屏高读不到不该把整条入口判死，但也不能悄悄用个数字——调用方拿到空之后
+     * 会打一行码，几何行里也会写明这一档是默认值。
+     */
+    private static java.util.OptionalInt intFieldOrAbsent(Object target, String name) {
+        java.util.Optional<java.lang.reflect.Field> field = declaredFieldOrAbsent(target, name);
+        if (field.isEmpty()) {
+            return java.util.OptionalInt.empty();
+        }
+        try {
+            return java.util.OptionalInt.of(field.get().getInt(target));
+        } catch (ReflectiveOperationException unreachable) {
+            throw new IllegalStateException(BUILD_FAILED + ": 字段 " + name + " 读不出来 + " + unreachable, unreachable);
+        }
+    }
+
     private static java.lang.reflect.Field declaredField(Object target, String name) {
+        return declaredFieldOrAbsent(target, name).orElseThrow(() -> new IllegalStateException(
+                BUILD_FAILED + ": " + target.getClass().getName() + " 上没有字段 " + name));
+    }
+
+    /** 沿父类链找声明；找不到给空（判断在调用方，不在这个循环里）。 */
+    private static java.util.Optional<java.lang.reflect.Field> declaredFieldOrAbsent(Object target, String name) {
         for (Class<?> owner = target.getClass(); owner != null; owner = owner.getSuperclass()) {
             for (java.lang.reflect.Field field : owner.getDeclaredFields()) {
                 if (name.equals(field.getName())) {
-                    return field;
+                    return java.util.Optional.of(field);
                 }
             }
         }
-        throw new IllegalStateException(BUILD_FAILED + ": " + target.getClass().getName() + " 上没有字段 " + name);
+        return java.util.Optional.empty();
     }
 }

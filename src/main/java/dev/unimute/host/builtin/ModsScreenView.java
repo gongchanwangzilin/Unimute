@@ -27,10 +27,25 @@ public final class ModsScreenView extends class_437 {
         ModsScreen.initScreen(this);
     }
 
+    /**
+     * 键盘：详情区的数字键跳节与翻页由 {@link ModsScreen#keyPressed} 处理，其余按键原样交回原版
+     * （{@code ESC} 走 {@link #method_25419}，不在这里）。
+     *
+     * <p>两个判断之间用按位或而不是 {@code ||}：{@link ModsScreenView} 的字节里不许出现任何跳转指令
+     * （这一格是注入落点，转发器一旦有条件分支，注入进去的代码就落在某条分支里），而 {@code ||} 会编译成
+     * {@code ifeq/ifne}。按位或不短路，原版那条路对每个按键都走一遍：本屏不挂子控件，原版实现在我们处理的
+     * 数字键与 266–269 上一路落到 {@code Element} 的 {@code iconst_0/ireturn}，没有副作用。
+     */
+    @Override
+    public boolean method_25404(int keyCode, int scanCode, int modifiers) {
+        return ModsScreen.keyPressed(keyCode) | super.method_25404(keyCode, scanCode, modifiers);
+    }
+
     @Override
     public void method_25394(class_332 graphics, int mouseX, int mouseY, float delta) {
         super.method_25394(graphics, mouseX, mouseY, delta);
-        ModsScreen.render(this, graphics);
+        // 鼠标坐标要传下去：行内被省略的标签靠悬停把全文摊开，没有坐标就没有那条路。
+        ModsScreen.render(this, graphics, mouseX, mouseY);
     }
 
     @Override

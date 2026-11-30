@@ -134,6 +134,47 @@ public final class LoadClassSet {
         return of(entries, Map.of(), uncoveredReason);
     }
 
+    /**
+     * 只留一个容器的子集：键是 {@link #byContainer()} 里的容器位置（顶层是 jar 文件名，
+     * 嵌套层是 {@code 外层!/层内路径}）。
+     *
+     * <p>为什么需要它：一个制品可以把别的模组放在 {@code META-INF/jarjar/} 里，而集合是**按制品合起来的**。
+     * 整集交给模组加载器，等于让每个模组都「含有」别人的类——真机后果是四个 JiJ 模块的
+     * {@code modclass classes=} 全等于外层整只 jar 的规模，冲突判据只好报「同一个类出现在四个模组里」。
+     * 判据是对的，喂进去的输入是错的。
+     *
+     * <p>容器不在集合里时返回空，由调用方记一行缺口——**不回落整集**，那正是要修的东西。
+     */
+    java.util.Optional<LoadClassSet> onlyContainer(String containerName) {
+        return onlyContainers(java.util.List.of(containerName));
+    }
+
+    /**
+     * 只留其中几个容器（同 {@link #onlyContainer(String)}，但要「自己那层 + 随包依赖库」时用）。
+     *
+     * <p>任何一个名字不在集合里就整体返回空：少一层就这样悄悄过去，等于让一个制品的类一半有、一半没有，
+     * 而那种残缺要到运行期才炸，且炸在模组身上。
+     */
+    java.util.Optional<LoadClassSet> onlyContainers(java.util.List<String> containerNames) {
+        Objects.requireNonNull(containerNames, "containerNames");
+        if (!byContainer.keySet().containsAll(containerNames)) {
+            return java.util.Optional.empty();
+        }
+        Map<String, Map<String, Entry>> containers = new LinkedHashMap<>();
+        Map<String, Entry> merged = new LinkedHashMap<>();
+        // 读取口跟着容器一起搬：只留条目就成了「有名字、没读取口」的残废集合，
+        // 而它要到读某个模组的第一个类时才炸，且炸在启动路径上。
+        Map<String, java.util.function.Function<String, byte[]>> onlyReaders = new LinkedHashMap<>();
+        for (String containerName : containerNames) {
+            Map<String, Entry> only = byContainer.get(containerName);
+            containers.put(containerName, only);
+            merged.putAll(only);
+            java.util.Optional.ofNullable(readers.get(containerName))
+                    .ifPresent(reader -> onlyReaders.put(containerName, reader));
+        }
+        return java.util.Optional.of(new LoadClassSet(merged, containers, onlyReaders, uncoveredReason));
+    }
+
     /** 有容器读不开时的原因；全部读开则为空。 */
     Optional<String> uncoveredReason() {
         return uncoveredReason;

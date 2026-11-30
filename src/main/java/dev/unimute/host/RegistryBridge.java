@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Supplier;
 
@@ -65,6 +66,35 @@ public final class RegistryBridge {
     /** {@code Registry#getKey()} 的 intermediary 名：返回这张表自己的 ResourceKey。 */
     static final String REGISTRY_KEY_METHOD = "method_30517";
 
+    /**
+     * {@code Registry#get(ResourceLocation)} 的 intermediary 名（取自索引 jar 的 {@code javap -p} 原样：
+     * {@code public abstract java.lang.Object method_10223(net.minecraft.class_2960)}）。
+     * 模组侧对应 {@code ForgeRegistries.X.getValue(id)}。
+     */
+    static final String REGISTRY_GET_METHOD = "method_10223";
+
+    /**
+     * {@code Registry#getKey(Object)} 的 intermediary 名（同上原样：
+     * {@code public abstract net.minecraft.class_2960 method_10221(java.lang.Object)}）。
+     * 模组侧对应 {@code ForgeRegistries.X.getKey(value)}。
+     */
+    static final String REGISTRY_GET_KEY_METHOD = "method_10221";
+
+    /**
+     * {@code Registry#entrySet()} 的 intermediary 名：{@code public abstract java.util.Set method_29722()}
+     * （派生表 {@code mojmap-intermediary} 的 {@code net/minecraft/core/Registry} 行：
+     * {@code entrySet} → {@code method_29722}，描述符 {@code ()Ljava/util/Set;}）。
+     */
+    static final String REGISTRY_ENTRIES_METHOD = "method_29722";
+
+    /**
+     * {@code ResourceKey.create(ResourceKey, ResourceLocation)} 的 intermediary 名：派生表里
+     * {@code ResourceKey} 的 {@code create} 有两行，这一行描述符是
+     * {@code (Lnet/minecraft/resources/ResourceKey;Lnet/minecraft/resources/ResourceLocation;)Lnet/minecraft/resources/ResourceKey;}
+     * → {@code method_29179}；另一行（两个 {@code ResourceLocation}）是 {@code method_29181}，按形参类型区分。
+     */
+    static final String RESOURCE_KEY_CREATE_METHOD = "method_29179";
+
     /** {@code ResourceKey#location()} 的 intermediary 名。 */
     static final String KEY_LOCATION_METHOD = "method_29177";
 
@@ -74,7 +104,7 @@ public final class RegistryBridge {
      * <p>为什么要有这条退路：我们还没有 {@code ForgeRegistries}，夹具与将来的实现类用它把一个实例
      * 与自己那张表对上；只有它读不出、原版键也读不出时，才按能力缺口拒绝这一条（不猜表）。
      */
-    static final String REGISTRY_NAME_METHOD = "getRegistryName";
+    static final String REGISTRY_NAME_METHOD = "registryKeyName";
 
     /** 落地失败（原版入口找不到 / 调用抛）的缺口码：属于「这个注册插槽我们还没接上」。 */
     static final String LANDING_GAP_CODE = CapabilityGapCodes.Code.REGISTRY_SLOT_UNSUPPORTED.code();
@@ -93,6 +123,11 @@ public final class RegistryBridge {
     /** 最近一次算出的摘要行：崩溃页与界面读它，不另算。 */
     private static Summary lastSummary;
     private static Map<Long, Object> landedValues = new HashMap<>();
+
+    /** 「键 → 注册表实例」索引与产出它的加载器：同一个判断只算一次，换加载器才重算。 */
+    private static volatile Map<String, Object> vanillaIndex;
+
+    private static volatile ClassLoader vanillaIndexLoader;
     private static long nextHandle = 1L;
 
     private RegistryBridge() {}
@@ -429,6 +464,44 @@ public final class RegistryBridge {
     }
 
     /**
+     * 立刻落一条（由垫片 {@code net.minecraftforge.registries.RegisterEvent} 调用）：走 {@link #landOne}
+     * 同一条落地路，不另写一份注册逻辑。
+     *
+     * <p>为什么需要它：{@code RegisterEvent#register} 的语义就是「现在写进这张表」，而延迟项那条路是「先记账、
+     * 等落地时刻」。两者共用同一个落地实现与同一条缺口出口，只是触发时点不同。
+     * 落不成时缺口进 {@code recordedGaps}，随报告逐条打印——不吞、不 no-op。
+     */
+    public static void registerNow(Object registry, String namespace, String path, Supplier<?> factory) {
+        Objects.requireNonNull(registry, "registry");
+        Objects.requireNonNull(namespace, "namespace");
+        Objects.requireNonNull(path, "path");
+        Objects.requireNonNull(factory, "factory");
+        ClassLoader loader = Thread.currentThread().getContextClassLoader();
+        if (loader == null) {
+            throw new IllegalStateException("registerNow 时 TCCL 为空：原版类型只能在宿主加载器里解析，"
+                    + "拿应用加载器去解析会把游戏类装成第二份");
+        }
+        String declaration = "RegisterEvent#" + namespace + ":" + path;
+        Pending pending = new Pending(0L, modIdOf(namespace), namespace, path, registry, factory, declaration);
+        List<Landed> landed = new ArrayList<>();
+        List<HostRunner.Gap> gaps = new ArrayList<>();
+        try {
+            landOne(loader, registerMethod(loader), vanillaRegistries(loader), pending, landed, gaps);
+        } catch (Absent absent) {
+            refuseLanding(gaps, pending, absent.code, absent.detail);
+        }
+        if (landed.isEmpty() && gaps.isEmpty()) {
+            throw new IllegalStateException("registerNow 既没落地也没记缺口：" + declaration
+                    + " —— 这条注册会凭空消失");
+        }
+        if (!gaps.isEmpty()) {
+            synchronized (LOCK) {
+                recordedGaps.addAll(gaps);
+            }
+        }
+    }
+
+    /**
      * 延迟项落地时刻（由 {@code DeferredRegister.register(IEventBus)} 调用）：我们的事件总线还没接进启动路径，
      * 这一路产出带码的缺口并点名 {@code DeferredRegister@<modId>}，绝不 no-op 静默通过。
      */
@@ -452,6 +525,158 @@ public final class RegistryBridge {
     public static Optional<Object> landedValue(long handle) {
         synchronized (LOCK) {
             return Optional.ofNullable(landedValues.get(handle));
+        }
+    }
+
+    /**
+     * 按注册表键（{@code minecraft:item}）取这一次运行的原版注册表实例。
+     *
+     * <p>这是 <b>读</b> 的那一面：{@code ForgeRegistries.ITEMS.getValue(id)} 这类调用要的是一张真表，
+     * 不是空表也不是 null。索引与落地用的是同一份 {@link #vanillaRegistries(ClassLoader)}——
+     * 「哪个字段是哪张表」只许有一份判断，两处各算一遍必然在某天分叉。
+     *
+     * @return 表实例；这张表不存在（或是本版本没有的注册表）时为空
+     */
+    public static Optional<Object> registryByName(String registryName) {
+        Objects.requireNonNull(registryName, "registryName");
+        return Optional.ofNullable(registryIndex().get(registryName));
+    }
+
+    /**
+     * 表里按标识符取值。
+     *
+     * @return 注册到那个标识符的值；**表里没有这一条时为空**（上游 {@code getValue} 此时给 null，
+     *         「没有」是真实答案，不是我们的缺口）
+     */
+    public static Optional<Object> valueOf(String registryName, String namespace, String path) {
+        Object registry = registryByName(registryName).orElseThrow(() -> new Absent(
+                LANDING_GAP_CODE, "本版本没有注册表 " + registryName + "，取不了值"));
+        ClassLoader loader = requireLoader();
+        Object identifier = vanillaIdentifier(loader, namespace, path);
+        Method get = method(load(loader, VANILLA_REGISTRY), REGISTRY_GET_METHOD,
+                load(loader, VANILLA_IDENTIFIER));
+        return Optional.ofNullable(invoke(get, registry, identifier));
+    }
+
+    /**
+     * 一个值在某张表里的键。
+     *
+     * @return 那条值的标识符；值不在这张表里时为空（上游 {@code getKey} 此时给 null）
+     */
+    public static Optional<Object> keyOf(String registryName, Object value) {
+        Objects.requireNonNull(value, "value");
+        Object registry = registryByName(registryName).orElseThrow(() -> new Absent(
+                LANDING_GAP_CODE, "本版本没有注册表 " + registryName + "，取不了键"));
+        ClassLoader loader = requireLoader();
+        Method key = method(load(loader, VANILLA_REGISTRY), REGISTRY_GET_KEY_METHOD, Object.class);
+        return Optional.ofNullable(invoke(key, registry, value));
+    }
+
+    /**
+     * 模板入口的另一种形态：句柄要「全部键 / 全部值 / 全部条目」时读这张表的 {@code entrySet()}。
+     *
+     * <p>为什么三样都从 {@code entrySet} 一处取：{@code getKeys} / {@code getValues} / {@code getEntries} 三者
+     * 必须描述**同一份内容**，分三条反射路径去读就会出现「键表里有它、值表里没有」这种自相矛盾的行。
+     * 这也符合上游 {@code IForgeRegistry}:48-50 的语义——它们本来就是同一张表的三面。
+     *
+     * @return 这一次运行里那张表的 {@code entrySet()}（**活视图**，调用方要复制成不可变集合再交出去）；
+     *         表不存在或宿主没挂上时带码抛（与 {@link #valueOf} 同一口径）
+     */
+    public static Set<?> entriesOf(String registryName) {
+        Objects.requireNonNull(registryName, "registryName");
+        Object registry = registryByName(registryName).orElseThrow(() -> new Absent(
+                LANDING_GAP_CODE, "本版本没有注册表 " + registryName + "，取不了条目"));
+        ClassLoader loader = requireLoader();
+        Method entries = method(load(loader, VANILLA_REGISTRY), REGISTRY_ENTRIES_METHOD);
+        Object raw = invoke(entries, registry);
+        if (!(raw instanceof Set<?> set)) {
+            throw new Absent(LANDING_GAP_CODE, "注册表 " + registryName + " 的 " + REGISTRY_ENTRIES_METHOD
+                    + "() 返回的不是 Set（拿到 " + (raw == null ? "null" : raw.getClass().getName())
+                    + "）：我们的 intermediary 名与这一份客户端 jar 对不上");
+        }
+        return set;
+    }
+
+    /** 这张表自身的注册表键（{@code ResourceKey}）；表不存在或读不到时带码抛。 */
+    public static Object registryKeyOf(String registryName) {
+        Objects.requireNonNull(registryName, "registryName");
+        Object registry = registryByName(registryName).orElseThrow(() -> new Absent(
+                LANDING_GAP_CODE, "本版本没有注册表 " + registryName + "，取不了它的注册表键"));
+        ClassLoader loader = requireLoader();
+        return invoke(method(load(loader, VANILLA_REGISTRY), REGISTRY_KEY_METHOD), registry);
+    }
+
+    /**
+     * 把一个标识符包成这张表的 {@code ResourceKey}（上游 {@code Registry#getResourceKey} 用的就是这个形态）。
+     *
+     * <p>按「形参类型」找静态入口，不按名字猜：{@code ResourceKey} 里有两个同名 {@code create}，
+     * 只按名字找会命中「两个 ResourceLocation」那一条，编出来的键指向错误的表。
+     */
+    public static Object resourceKeyOf(String registryName, Object identifier) {
+        Objects.requireNonNull(identifier, "identifier");
+        Object registryKey = registryKeyOf(registryName);
+        ClassLoader loader = requireLoader();
+        Class<?> resourceKeyType = load(loader, VANILLA_RESOURCE_KEY);
+        Class<?> identifierType = load(loader, VANILLA_IDENTIFIER);
+        for (Method candidate : resourceKeyType.getMethods()) {
+            Class<?>[] parameters = candidate.getParameterTypes();
+            if (candidate.getName().equals(RESOURCE_KEY_CREATE_METHOD)
+                    && Modifier.isStatic(candidate.getModifiers())
+                    && parameters.length == 2
+                    && parameters[0] == resourceKeyType
+                    && parameters[1] == identifierType) {
+                return invoke(candidate, null, registryKey, identifier);
+            }
+        }
+        throw new Absent(LANDING_GAP_CODE, "宿主加载器里的 " + VANILLA_RESOURCE_KEY
+                + " 没有静态入口 " + RESOURCE_KEY_CREATE_METHOD
+                + "(ResourceKey, ResourceLocation)，包不出 ResourceKey");
+    }
+
+    /** 造一个原版标识符实例（{@code namespace:path}）；句柄返回 {@code ResourceLocation} 时用它，避免自己拼字段。 */
+    public static Object identifierOf(String namespace, String path) {
+        return vanillaIdentifier(requireLoader(), namespace, path);
+    }
+
+    /** 「键 → 注册表实例」索引，按加载器缓存：同一进程换加载器才重建（换加载器意味着换了一次装载）。 */
+    private static Map<String, Object> registryIndex() {
+        ClassLoader loader = requireLoader();
+        Map<String, Object> cached = vanillaIndex;
+        if (cached != null && vanillaIndexLoader == loader) {
+            return cached;
+        }
+        Map<String, Object> built = vanillaRegistries(loader);
+        vanillaIndex = built;
+        vanillaIndexLoader = loader;
+        return built;
+    }
+
+    private static ClassLoader requireLoader() {
+        ClassLoader loader = HostLoaderHandle.get();
+        if (loader == null) {
+            throw new Absent(LANDING_GAP_CODE,
+                    "宿主加载器还没挂上（HostLoaderHandle 为空），取不到原版注册表——这是一次过早的查询，不是模组的错");
+        }
+        return loader;
+    }
+
+    /** 零形参版的 {@link #method(Class, String, Class)}：{@code getMethod(name)} 只认零元，不会命中重载。 */
+    private static Method method(Class<?> owner, String name) {
+        try {
+            return owner.getMethod(name);
+        } catch (NoSuchMethodException absent) {
+            throw new Absent(LANDING_GAP_CODE, owner.getName() + " 里没有零形参的 " + name + "()："
+                    + "我们的 intermediary 名与这一份客户端 jar 对不上");
+        }
+    }
+
+    /** 按「名字 + 形参类型」取方法：只按名字取会命中同名的重载（同描述符两个成员在这个版本里是常态）。 */
+    private static Method method(Class<?> owner, String name, Class<?> parameterType) {
+        try {
+            return owner.getMethod(name, parameterType);
+        } catch (NoSuchMethodException absent) {
+            throw new Absent(LANDING_GAP_CODE, owner.getName() + " 里没有 " + name + "(" + parameterType.getName()
+                    + ")：我们的 intermediary 名与这一份客户端 jar 对不上");
         }
     }
 
@@ -515,7 +740,7 @@ public final class RegistryBridge {
                             "宿主里没有键为 " + registryId + " 的原版注册表（现有 "
                                     + registries.keySet() + "），这条注册没有落点"));
             Object identifier = vanillaIdentifier(loader, pending.namespace(), pending.path());
-            Object value = pending.factory().get();
+            Object value = factoryValue(pending);
             register.invoke(null, registry, identifier, value);
             synchronized (LOCK) {
                 landedValues.put(pending.handle(), value);
@@ -528,6 +753,54 @@ public final class RegistryBridge {
                     "原版注册入口 " + REGISTER_METHOD + " 抛了异常: " + thrown.getCause());
         } catch (IllegalAccessException denied) {
             refuseLanding(gaps, pending, LANDING_GAP_CODE, "原版注册入口不可访问: " + denied);
+        } catch (FactoryFailed failed) {
+            // 模组自己的工厂失败：折成这条注册的缺口，其余条目继续落，绝不穿到 Main.main。
+            refuseLanding(gaps, pending, LANDING_GAP_CODE, failed.getMessage());
+        } catch (LinkageError broken) {
+            refuseLanding(gaps, pending, LANDING_GAP_CODE,
+                    "落地时链接失败: " + broken.getClass().getName() + ": " + broken.getMessage());
+        } catch (RuntimeException broken) {
+            refuseLanding(gaps, pending, LANDING_GAP_CODE,
+                    "这条注册在取值或落地时抛了异常: " + broken);
+        }
+    }
+
+    /**
+     * 取一条延迟项的值：**模组自己的工厂抛异常不许穿到 {@code Main.main}**。
+     *
+     * <p>真机：ponder 的 {@code ForgePonder.lambda$static$0} 在 {@code <clinit>} 里抛
+     * {@code NoSuchMethodError}，从 {@code factory.get()} 一路冒到 {@code Main.main}，于是「一个模组的静态块失败」
+     * 被记成「加载器崩溃 {@code GAME_MAIN_THREW}」并带走了整局——比那件制品自己失败严重得多，而且归因是错的：
+     * 失败的是模组，被记成崩溃的是我们。
+     *
+     * <p>所以取不到值折成 {@link FactoryFailed}，由 {@link #landOne} 的那条 catch 记成这条注册自己的缺口
+     * （带码、点名到声明与 modId）。**绝不用 {@code null} 去碰注册表**——那会把「没落地」变成
+     * 「落地了一个空对象」，两种事实就分不开了。
+     *
+     * <p>三条来源各自带自己的措辞，互不合并：工厂抛链接错误、工厂抛运行时异常、工厂返回 {@code null}。
+     */
+    private static Object factoryValue(Pending pending) {
+        Object value;
+        try {
+            value = pending.factory().get();
+        } catch (LinkageError broken) {
+            throw new FactoryFailed("模组自己的工厂在链接期失败（" + broken.getClass().getName() + ": "
+                    + broken.getMessage() + "）；这条注册没有落地，但不再是加载器崩溃");
+        } catch (RuntimeException broken) {
+            throw new FactoryFailed("模组自己的工厂抛了异常（" + broken + "）；这条注册没有落地，但不再是加载器崩溃");
+        }
+        if (value == null) {
+            throw new FactoryFailed("模组自己的工厂返回了 null：没有值可落，这条注册没有落地");
+        }
+        return value;
+    }
+
+    /** 「这条延迟项的值取不到」：只为把异常路径换成一条带证据的缺口，不出本类。 */
+    private static final class FactoryFailed extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        FactoryFailed(String detail) {
+            super(detail, null, false, false);
         }
     }
 
@@ -659,6 +932,27 @@ public final class RegistryBridge {
     private static Object invoke(Method method, Object target) {
         try {
             return method.invoke(target);
+        } catch (IllegalAccessException denied) {
+            throw new Absent(LANDING_GAP_CODE, "调不到 " + method + "：" + denied);
+        } catch (InvocationTargetException thrown) {
+            throw new Absent(LANDING_GAP_CODE, method + " 抛了：" + thrown.getCause());
+        }
+    }
+
+    /** 调用一个单参方法；抛了或不可访问都是带码缺口，不吞。 */
+    private static Object invoke(Method method, Object target, Object first, Object second) {
+        try {
+            return method.invoke(target, first, second);
+        } catch (IllegalAccessException denied) {
+            throw new Absent(LANDING_GAP_CODE, "调不到 " + method + "：" + denied);
+        } catch (InvocationTargetException thrown) {
+            throw new Absent(LANDING_GAP_CODE, method + " 抛了：" + thrown.getCause());
+        }
+    }
+
+    private static Object invoke(Method method, Object target, Object argument) {
+        try {
+            return method.invoke(target, argument);
         } catch (IllegalAccessException denied) {
             throw new Absent(LANDING_GAP_CODE, "调不到 " + method + "：" + denied);
         } catch (InvocationTargetException thrown) {

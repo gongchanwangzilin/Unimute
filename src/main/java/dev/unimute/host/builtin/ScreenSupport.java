@@ -51,25 +51,35 @@ final class ScreenSupport {
         private final Method drawText;
         private final Method textOf;
         private final Method width;
+        private final Method scissorOn;
+        private final Method scissorOff;
 
-        private Api(Class<?> fontType, Method fill, Method drawText, Method textOf, Method width) {
+        private Api(Class<?> fontType, Method fill, Method drawText, Method textOf, Method width,
+                    Method scissorOn, Method scissorOff) {
             this.fontType = fontType;
             this.fill = fill;
             this.drawText = drawText;
             this.textOf = textOf;
             this.width = width;
+            this.scissorOn = scissorOn;
+            this.scissorOff = scissorOff;
         }
 
         static Api of(ClassLoader host) {
             Class<?> graphics = load(host, GRAPHICS);
             Class<?> font = load(host, FONT);
             Class<?> text = load(host, TEXT);
+            // 裁剪：1.20.1 的 DrawContext 自带一对 enableScissor(IIII)/disableScissor()。
+            // intermediary 名取自映射表原文（mojmap-intermediary-*.tiny：enableScissor→method_44379、
+            // disableScissor→method_44380），不是凭记忆。
             return new Api(
                     font,
                     method(graphics, "method_25294", int.class, int.class, int.class, int.class, int.class),
                     method(graphics, "method_27535", font, text, int.class, int.class, int.class),
                     method(text, "method_43470", String.class),
-                    method(font, "method_1727", String.class));
+                    method(font, "method_1727", String.class),
+                    method(graphics, "method_44379", int.class, int.class, int.class, int.class),
+                    method(graphics, "method_44380"));
         }
 
         void fill(Object graphics, int x1, int y1, int x2, int y2, int color) {
@@ -85,11 +95,71 @@ final class ScreenSupport {
         }
 
         int fontWidth(Object font, String text) {
+            requireFont(font);
+            return (Integer) invoke(width, font, text);
+        }
+
+        /** 字体行高（{@code class_327#field_2000}，1.20.1 是 9）。行距必须由它来算，不能写死。 */
+        int fontHeight(Object font) {
+            requireFont(font);
+            return intField(font, "field_2000");
+        }
+
+        /** 开裁剪盒：之后画的字不许越出这个矩形，直到 {@link #scissorOff}。 */
+        void scissorOn(Object graphics, int x1, int y1, int x2, int y2) {
+            invoke(scissorOn, graphics, x1, y1, x2, y2);
+        }
+
+        void scissorOff(Object graphics) {
+            invoke(scissorOff, graphics);
+        }
+
+        /**
+         * 折行用的「一段文字有多宽」。
+         *
+         * <p>折行本身**不在这里实现**：折行只有 {@code LoadOutcomeModel#wrap} 那一份（按字符下刀、
+         * 一个字符都不丢）。这里只提供量尺，所以「屏幕上的折行」与「报告里的折行」是同一套算法。
+         */
+        java.util.function.ToIntFunction<String> measurer(Object font) {
+            requireFont(font);
+            return candidate -> fontWidth(font, candidate);
+        }
+
+        /**
+         * 行内省略：放不下就砍到放得下再补 {@code …}。只给**列表行**这种有宽度上限的格子用；
+         * 详情面板不许走这里（那里一个字都不许省）。
+         */
+        String fit(Object font, String text, int maxWidth) {
+            requireFont(font);
+            if (fontWidth(font, text) <= maxWidth) {
+                return text;
+            }
+            String ellipsis = "…";
+            int room = maxWidth - fontWidth(font, ellipsis);
+            if (room <= 0) {
+                return "";
+            }
+            return text.substring(0, fitLength(font, text, room)) + ellipsis;
+        }
+
+        /** 从开头能画出几个字（按码点走，别把一个字符劈成两半）。 */
+        private int fitLength(Object font, String text, int maxWidth) {
+            int index = 0;
+            while (index < text.length()) {
+                int next = text.offsetByCodePoints(index, 1);
+                if (fontWidth(font, text.substring(0, next)) > maxWidth) {
+                    break;
+                }
+                index = next;
+            }
+            return index;
+        }
+
+        private void requireFont(Object font) {
             if (!fontType.isInstance(font)) {
                 throw new IllegalStateException(SCREEN_UNRESOLVED + ": 屏幕的字体字段 field_22793 是 "
                         + (font == null ? "null" : font.getClass().getName()) + "，不是 " + fontType.getName());
             }
-            return (Integer) invoke(width, font, text);
         }
     }
 
@@ -144,7 +214,7 @@ final class ScreenSupport {
      * 打死客户端（玩家看到的是「点一下就保存世界然后退出」）。
      */
     static Method declaredMethod(Class<?> owner, String name, Class<?>... parameters) {
-        for (Class<?> type = owner; type != null; type = type.getSuperclass()) {
+        for (Class<?> type : MemberResolver.chain(owner)) {
             for (Method candidate : type.getDeclaredMethods()) {
                 if (!name.equals(candidate.getName())
                         || !java.util.Arrays.equals(candidate.getParameterTypes(), parameters)) {

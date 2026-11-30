@@ -97,16 +97,19 @@ public final class LoadReportWriter {
      * @param injectionLedger  注入台账原样：宿主自有注入源（{@code TitleScreenHook}/{@code BootstrapHook}）
      *                         不属于任何模组，不占制品行，它们的状态在启动摘要的 {@code injection} 行里
      * @param entrypointsByMod 模组 id → 真的执行过的入口点（{@code 类#方法描述符}）
+     * @param entrypoints      每个入口点的结局（{@link PendingEntrypoints#outcomesSnapshot()}）：
+     *                         跑过、跑败带它自己的码、登记了没跑三档由登记簿定，
+     *                         报表不另算一遍
      * @param gaps             宿主没有承载的声明
      */
     public static LoadReport delivered(
             List<UmIr.Mod> mods,
             List<InjectionEngine.LedgerEntry> injectionLedger,
-            Map<String, List<String>> entrypointsByMod,
+            List<PendingEntrypoints.EntrypointOutcome> entrypoints,
             List<HostRunner.Gap> gaps) {
         Objects.requireNonNull(mods, "mods");
         Objects.requireNonNull(injectionLedger, "injectionLedger");
-        Objects.requireNonNull(entrypointsByMod, "entrypointsByMod");
+        Objects.requireNonNull(entrypoints, "entrypoints");
         Objects.requireNonNull(gaps, "gaps");
         Map<String, String> artifactOfMixin = new LinkedHashMap<>();
         for (UmIr.Mod mod : mods) {
@@ -129,6 +132,28 @@ public final class LoadReportWriter {
         for (UmIr.Mod mod : mods) {
             String name = artifactNameOf(mod);
             List<LoadReport.Detail> details = new ArrayList<>();
+            try {
+                addDetailsOf(mod, name, injectionByArtifact, entrypoints, gaps, details);
+                artifacts.add(artifactOf(name, loaderOf(mod.sourceLoader()), details, identityOf(mod)));
+            } catch (RuntimeException broken) {
+                // 「描述这次加载」失败，不许等于「这次加载不发生」。
+                // 真实事故：台账里一条配置级拒绝（`targetClass` 为空）让 Detail 的不变式抛出来，
+                // 于是整次启动被归成 INTERNAL_DEFECT，玩家看到游戏起不来——真因是一行报表没拼出来。
+                // 这一件留下自证，其余制品照旧出报表；台账本身不合规由产出侧修，两边都要有。
+                artifacts.add(unassembledArtifact(mod, reportDefect(name, broken)));
+            }
+        }
+        return new LoadReport(artifacts);
+    }
+
+    /** 一件制品的明细：注入台账、入口点结局、宿主缺口，三档分开落账。 */
+    private static void addDetailsOf(
+            UmIr.Mod mod,
+            String name,
+            Map<String, List<InjectionEngine.LedgerEntry>> injectionByArtifact,
+            List<PendingEntrypoints.EntrypointOutcome> entrypoints,
+            List<HostRunner.Gap> gaps,
+            List<LoadReport.Detail> details) {
             int declaredMixinClasses = 0;
             for (UmIr.MixinConfig config : mod.mixins()) {
                 declaredMixinClasses += config.mixins().size();
@@ -139,39 +164,40 @@ public final class LoadReportWriter {
             // 入口点这一维：声明的逐个落账——执行过是正例，没声明是「不适用」（正面事实），
             // 声明了却没执行必须带码记成负例。三档分开的理由与注入那一维完全相同：
             // 「没声明」与「我们没跑到」混一个值，读者会去查一个并不存在的缺口。
-            List<String> declaredEntrypoints = mod.entrypoints().stream()
-                    .map(entrypoint -> entrypoint.className() + "#" + entrypoint.methodName())
-                    .toList();
-            List<String> executedEntrypoints = entrypointsByMod.getOrDefault(mod.mod().id(), List.of());
-            if (declaredEntrypoints.isEmpty()) {
+            // 对齐用的键两侧必须是同一个拼法：这里早先按「类#方法」建声明键、结局那边带着描述符，
+            // 于是跑成功的入口点同时落一条 APPLIED 与一条「没跑到」的假债，健康制品被判成部分生效。
+            List<PendingEntrypoints.EntrypointOutcome> modOutcomes = new ArrayList<>();
+            for (PendingEntrypoints.EntrypointOutcome outcome : entrypoints) {
+                if (outcome.modId().equals(mod.mod().id())) {
+                    modOutcomes.add(outcome);
+                }
+            }
+            Set<String> declaredEntrypoints = new LinkedHashSet<>();
+            for (UmIr.Entrypoint entrypoint : mod.entrypoints()) {
+                declaredEntrypoints.add(entrypointKey(entrypoint));
+            }
+            Set<String> reportedEntrypoints = new LinkedHashSet<>();
+            for (PendingEntrypoints.EntrypointOutcome outcome : modOutcomes) {
+                reportedEntrypoints.add(outcome.entrypoint());
+                details.add(entrypointDetail(outcome));
+            }
+            for (String declared : declaredEntrypoints) {
+                if (!reportedEntrypoints.contains(declared)) {
+                    details.add(new LoadReport.Detail(
+                            LoadReport.Kind.ENTRYPOINT,
+                            "入口点 " + declared,
+                            LoadReport.StepStatus.NOT_DISPATCHED,
+                            dev.unimute.failure.Refusals.ENTRYPOINT_NOT_REACHED,
+                            "这件制品声明了这个入口点，本次启动连登记都没到它；码只陈述这个事实，原因由同一制品上更具体的明细去说"));
+                }
+            }
+            if (declaredEntrypoints.isEmpty() && modOutcomes.isEmpty()) {
                 details.add(new LoadReport.Detail(
                         LoadReport.Kind.ENTRYPOINT,
                         "（本制品未声明入口点）",
                         LoadReport.StepStatus.NOT_APPLICABLE,
                         null,
                         "本制品没有声明任何入口点，这一维对它不适用（不是「我们没跑到」）"));
-            }
-            for (String executed : executedEntrypoints) {
-                details.add(new LoadReport.Detail(
-                        LoadReport.Kind.ENTRYPOINT,
-                        "入口点 " + executed,
-                        LoadReport.StepStatus.APPLIED,
-                        null,
-                        "登记后由原版引导的返回点触发，真的执行过"));
-            }
-            for (String declared : declaredEntrypoints) {
-                if (executedEntrypoints.contains(declared)) {
-                    continue;
-                }
-                if (declared.isEmpty()) {
-                    continue;
-                }
-                details.add(new LoadReport.Detail(
-                        LoadReport.Kind.ENTRYPOINT,
-                        "入口点 " + declared,
-                        LoadReport.StepStatus.NOT_DISPATCHED,
-                        dev.unimute.failure.Refusals.ENTRYPOINT_NOT_REACHED,
-                        "这件制品声明了这个入口点，本次启动没有跑到它；码只陈述这个事实，原因由同一制品上更具体的明细去说"));
             }
             for (HostRunner.Gap gap : gaps) {
                 if (gap.modId().equals(mod.mod().id())) {
@@ -183,9 +209,88 @@ public final class LoadReportWriter {
                             "宿主没有承载这条声明，它对这个模组的那部分功能没有生效"));
                 }
             }
-            artifacts.add(artifactOf(name, loaderOf(mod.sourceLoader()), details, identityOf(mod)));
+    }
+
+    /**
+     * 报表装配自身失败的那一行：归**加载器缺陷**，并且必须自己出现在报表与「放弃了什么」那一节里。
+     *
+     * <p>名字取 {@code reportDefect} 是刻意的：它是静态检查认的失败汇，所以这里既不是空 catch、
+     * 也不是「降级为默认值」——失败留下了一条带码的明细。
+     */
+    private static LoadReport.Detail reportDefect(String artifact, RuntimeException broken) {
+        StackTraceElement[] frames = broken.getStackTrace();
+        return new LoadReport.Detail(
+                LoadReport.Kind.INJECTION,
+                "（报表装配失败）",
+                LoadReport.StepStatus.GAP,
+                dev.unimute.failure.CrashDiagnostic.CODE,
+                artifact + " 的报表行拼不出来：" + broken + "；首帧 "
+                        + (frames.length == 0 ? "?" : frames[0])
+                        + "。台账已经产出、加载照常进行，失败的只是把它写成一行报表");
+    }
+
+    /**
+     * 一件制品的报表行拼不出来时它占的那一行：制品仍在报表里，不许缺席。
+     *
+     * <p>结论写死 {@code PARTIALLY_EFFECTIVE}，不许由明细推：这一件**已经进了运行期**（它在
+     * {@code delivered} 名单里），只是账算不出来。推出来的结论会是 {@code REFUSED}，而
+     * {@code REFUSED} 严格等于「没进运行期」——那样写盘那一步的不变式会立刻抛，等于换个地方把启动打死。
+     */
+    private static LoadReport.Artifact unassembledArtifact(UmIr.Mod mod, LoadReport.Detail defect) {
+        return new LoadReport.Artifact(
+                artifactNameOf(mod),
+                loaderOf(mod.sourceLoader()),
+                LoadReport.Verdict.PARTIALLY_EFFECTIVE,
+                List.of(defect));
+    }
+
+    /**
+     * 整份报表都装配不出来时的托底：**每件制品仍占一行**，各带一条报表侧自证。
+     *
+     * <p>只在 {@code delivered} 的逐件兜底也失效时才会走到这里（例如报表模型构造本身拒绝）。
+     * 它存在的理由只有一个：报告拼不出来是我们自己的缺陷，不该让玩家连游戏都进不去。
+     */
+    public static LoadReport reportDefect(RuntimeException broken, List<UmIr.Mod> mods) {
+        List<LoadReport.Artifact> artifacts = new ArrayList<>();
+        for (UmIr.Mod mod : mods) {
+            artifacts.add(unassembledArtifact(mod, reportDefect(artifactNameOf(mod), broken)));
         }
         return new LoadReport(artifacts);
+    }
+
+    /** 入口点的唯一键：{@code 类名#方法名+描述符}。两侧照这一个拼法，才不会一半带描述符、一半不带。 */
+    static String entrypointKey(UmIr.Entrypoint entrypoint) {
+        return entrypoint.className() + "#" + entrypoint.methodName() + entrypoint.descriptor();
+    }
+
+    /**
+     * 一条入口点结局 → 一行明细。
+     *
+     * <p>失败那一档带的是<b>它自己的码</b>（{@code ENTRYPOINT_UNEXPECTED_FAILURE} 之类），不是笼统的
+     * 「没跑到」：码是玩家与我们唯一能据以判断「为什么少了功能」的东西，报表里把它换成一句通用话，
+     * 等于把那次失败的原因丢在日志里、报表上留个坑。
+     */
+    private static LoadReport.Detail entrypointDetail(PendingEntrypoints.EntrypointOutcome outcome) {
+        return switch (outcome.state()) {
+            case RAN -> new LoadReport.Detail(
+                    LoadReport.Kind.ENTRYPOINT,
+                    "入口点 " + outcome.entrypoint(),
+                    LoadReport.StepStatus.APPLIED,
+                    null,
+                    "登记后由原版引导的返回点触发，真的执行过（slot=" + outcome.slot() + "）");
+            case FAILED -> new LoadReport.Detail(
+                    LoadReport.Kind.ENTRYPOINT,
+                    "入口点 " + outcome.entrypoint(),
+                    LoadReport.StepStatus.NOT_DISPATCHED,
+                    outcome.code(),
+                    "这个入口点执行时失败，码是它自己的失败形态（slot=" + outcome.slot() + "）");
+            case DEFERRED -> new LoadReport.Detail(
+                    LoadReport.Kind.ENTRYPOINT,
+                    "入口点 " + outcome.entrypoint(),
+                    LoadReport.StepStatus.NOT_DISPATCHED,
+                    dev.unimute.failure.Refusals.ENTRYPOINT_NOT_REACHED,
+                    "登记了但本次没有执行（同一制品前面有入口点失败就停下来了，slot=" + outcome.slot() + "）");
+        };
     }
 
     /**

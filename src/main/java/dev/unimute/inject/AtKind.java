@@ -26,6 +26,17 @@ public enum AtKind {
     NEW,
     STORE,
     LOAD,
+    /**
+     * 上游 {@code BeforeStringInvoke}：按方法名 + 字符串常量双重命中。我们还没有这条变换。
+     *
+     * <p>登记它是为了让归因正确：{@code @At("INVOKE_STRING")} 是上游的内置注入点，
+     * 我们没实现属于<b>我们的债</b>，不是模组写了个我们不认识的东西。
+     */
+    INVOKE_STRING,
+    /** 上游 {@code JumpInsnPoint}：按跳转指令与 opcode 命中（配合 {@code @At.opcode}）。 */
+    JUMP,
+    /** 上游 {@code AfterInvoke}:把 {@code INVOKE} 的落点移到赋值指令上（{@code shift} 的兄弟语义）。 */
+    INVOKE_ASSIGN,
     /** 常量指令（{@code ICONST_*}/{@code LDC}/{@code INSTANCEOF} 等）；判别式见 {@link ConstantMatch}。 */
     CONSTANT;
 

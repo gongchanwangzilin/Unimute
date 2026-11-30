@@ -296,6 +296,9 @@ public final class ArgPointResolver {
                     && instruction.varIndex() == variableSlot.getAsInt();
             case LOAD -> instruction.isLoad() && variableSlot.isPresent()
                     && instruction.varIndex() == variableSlot.getAsInt();
+            // 下面三种上游有、这条求解器还没有对应语义：落到「匹配不到」，由解析层带着
+            // AT_KIND_UNSUPPORTED 说明「我们没实现」，不在这里悄悄当成命中。
+            case INVOKE_STRING, JUMP, INVOKE_ASSIGN -> false;
         };
     }
 

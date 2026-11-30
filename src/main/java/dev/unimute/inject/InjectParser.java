@@ -17,7 +17,9 @@ import java.util.Set;
  * 见 {@code InjectionEngine#apply(List, Targets, int)}）。{@code require}/{@code expect} 由
  * {@link SelectorParser} 读成计划字段；{@code locals} 是上游的 {@code LocalCapture} 枚举，读成
  * {@link LocalsCapture} 并真落地捕获（捕获面 = 落点处的整个局部变量帧，顺序见 {@link LocalsCapture}），
- * {@code id} 只是注入器的名字、对字节码没有影响。
+ * {@code id} 是注入器的名字，上游把它（连同 {@code @At.id}）拼成 {@code CallbackInfo} 的 name，
+ * 模组用 {@code CallbackInfo#getId()} 读回来（{@code CallbackInjector.java:736-740}）。
+ * 我们目前一律把目标成员名当 name 传进去：这是<b>已知能力缺口</b>，不是「对字节码没有影响」。
  *
  * <p>{@code allow}/{@code constraints} 仍会让注入结果与模组意图不同，出现即拒绝。
  *

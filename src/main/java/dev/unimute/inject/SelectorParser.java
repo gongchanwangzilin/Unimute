@@ -69,7 +69,9 @@ abstract class SelectorParser implements InjectionAnnotationParser {
         // 上游 MethodSlice 在端点失败时 return failValue：**整段 slice 失效**，不存在「读到 slice 却按整个方法做」。
         // 少了这道短路，一条端点写坏的注入会照常落地，只是落点从「那一段开头」悄悄退化成「整个方法开头」——
         // 台账上同时有 APPLIED 和拒绝，字节码却是错的那一份。改了错误的字节码还报成功，比拒绝贵得多。
-        if (slice.isEmpty() && annotation.nested("slice").isPresent()) {
+        if (slice.isEmpty() && annotation.raw("slice").isPresent()) {
+            // raw 而不是 nested：slice 写成数组时 nested 读不到（@Inject.slice 在上游是 Slice[]），
+            // 只看 nested 会把「写了 slice 但没承载」当成「没写 slice」，计划照建、注入范围悄悄放大。
             return new AnnotationParse(List.of(), rejections);
         }
         OptionalInt require = intElement(context, annotation, "require", rejections);

@@ -25,7 +25,7 @@ import java.util.stream.Collectors;
 final class AtReader {
 
     private static final Set<String> AT_ELEMENTS =
-            Set.of("value", "target", "ordinal", "remap", "shift", "by", "opcode", "args");
+            Set.of("value", "target", "ordinal", "remap", "shift", "by", "opcode", "args", "id", "slice");
 
     private AtReader() {}
 
@@ -57,8 +57,14 @@ final class AtReader {
         }
         Optional<AtKind> kind = AtKind.byName(literal.get());
         if (kind.isEmpty()) {
-            sink.add(refuse(context, InjectionRejectionCode.AT_KIND_UNKNOWN,
-                    origin + " 的 value=\"" + literal.get() + "\" 不在骨架的注入点词表内"));
+            sink.add(refuse(context, customKindCode(literal.get()),
+                    origin + " 的 value=\"" + literal.get() + "\" 是自定义注入点：上游把这里当作"
+                            + "「Mixin 配置 plugin 里注册的注入点 id」或「InjectionPoint 实现的全限定类名」，"
+                            + "由那个类自己决定落在哪条指令上。我们不执行模组的注入点实现，也拿不到它的语义，"
+                            + "所以这条注入我们做不了——这是我方缺口，模组没写错；"
+                            + "若这其实是拼写错误，在上游同样会失败。内置的注入点是 "
+                            + joinNames(java.util.EnumSet.allOf(AtKind.class)) + " 这些；"
+                            + "若只想注入普通调用点，把 value 改成 INVOKE/FIELD/NEW 并给 target"));
             return Optional.empty();
         }
         if (!supportedKinds.contains(kind.get())) {
@@ -138,7 +144,30 @@ final class AtReader {
                             + "不像 @Constant 可以按方法返回类型匹配"));
             return Optional.empty();
         }
+        Optional<String> sliceName = at.text("slice");
+        if (sliceName.isPresent()) {
+            Optional<String> carried = annotation.nested("slice").flatMap(elements -> elements.text("id"));
+            if (carried.isEmpty() || !carried.get().equals(sliceName.get())) {
+                sink.add(refuse(context, InjectionRejectionCode.AT_SLICE_SELECTION_UNSUPPORTED,
+                        origin + " 的 slice=\"" + sliceName.get() + "\" 要在多条 @Slice 里按 id 挑一条，"
+                                + "而这条注解在当前形态下只有 "
+                                + (carried.isEmpty() ? "一条没有 id 的 slice" : "id 为 \"" + carried.get() + "\" 的那一条")
+                                + "：挑不中就只能拒绝——按现有那一条算会把注入封到另一段代码里，"
+                                + "这是我们的能力边界（单 slice 承载），不是模组写错"));
+                return Optional.empty();
+            }
+        }
         return Optional.of(new InjectionPoint(kind.get(), target, ordinal, shift, shiftAmount, opcode, constant));
+    }
+
+    /**
+     * 自定义 {@code at.value} 的两档归因，分成两个码是因为修复动作不同：
+     * 类名形态是「上游允许写注入点实现的全限定类名」，裸 id 形态是「配置 plugin 注册的 id」。
+     */
+    private static InjectionRejectionCode customKindCode(String literal) {
+        return literal.indexOf('.') >= 0 || literal.indexOf('/') >= 0
+                ? InjectionRejectionCode.AT_CUSTOM_INJECTION_POINT_UNSUPPORTED
+                : InjectionRejectionCode.AT_KIND_UNKNOWN;
     }
 
     /** 判别式读不出来的原因对应哪个拒绝码：四种修复动作不同，不许并成一条。 */

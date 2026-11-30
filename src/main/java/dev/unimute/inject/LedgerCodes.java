@@ -17,6 +17,9 @@ public final class LedgerCodes {
     // 两个类各写一次字面量，改名一次就会静默分叉（同名不同义在报表里看不出来），
     // 而人类可读标签只在 failure 那一处，两边分裂后标签会指向另一个码。
 
+    /** 裸名展开时目标类在、连同名方法都没有：模组写的名字对不上。 */
+    public static final String TARGET_METHOD_ABSENT = dev.unimute.failure.LedgerCodes.TARGET_METHOD_ABSENT;
+
     /** 目标类在宿主、参评集制品与平台类里都不存在。 */
     public static final String TARGET_CLASS_ABSENT = dev.unimute.failure.LedgerCodes.TARGET_CLASS_ABSENT;
 

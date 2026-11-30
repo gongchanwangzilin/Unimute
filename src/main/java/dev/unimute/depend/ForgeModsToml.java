@@ -478,7 +478,8 @@ public final class ForgeModsToml {
                     kind,
                     block.versionRange,
                     new UmIr.Origin(
-                            SOURCE_LOADER, PATH, "#[[dependencies." + block.header + "]] line " + block.startLine)));
+                            SOURCE_LOADER, PATH, "#[[dependencies." + block.header + "]] line " + block.startLine),
+                    block.header));
         } else {
             unmapped.add(new Unmapped(decl, pointer, String.join("；", defects), FailureKind.MOD_DEFECT));
         }

@@ -555,9 +555,39 @@ public final class InjectionEngine {
         if (failure == null) {
             return entry;
         }
+        String reason = failure.describe();
+        Optional<String> missingType = missingTypeOf(reason);
+        if (missingType.isPresent()) {
+            // 判不了 ≠ 写坏了：这是喂给校验器的类表缺一类字节，改造换是修不好的。
+            return entry.withStatus(Status.REFUSED, LedgerCodes.INJECTION_OUTPUT_UNVERIFIABLE_TYPE_ABSENT,
+                    "校验器判不了这份改写：它的类表里没有类型 " + missingType.get()
+                            + "。不是字节写坏了，是喂给校验器的类表缺这一类字节"
+                            + "（制品自有类走 Targets.modClasses，库走调用方的库清单）；判不了就不放行：" + reason);
+        }
         return entry.withStatus(Status.REFUSED,
                 TransformRejectionCode.INJECT_OUTPUT_BYTECODE_INVALID.name(),
-                "改写后的字节码没过 ASM 校验器，不交给 JVM 让它抛 VerifyError：" + failure.describe());
+                "改写后的字节码没过 ASM 校验器，不交给 JVM 让它抛 VerifyError：" + reason);
+    }
+
+    /**
+     * 校验器报「类型取不到」时把缺失的类型名取出来；不是这一类失败时为空。
+     *
+     * <p>{@code SimpleVerifier} 的原文形如 {@code Error at instruction 29: Type java.lang.ClassNotFoundException:
+     * me.jellysquid…ModelCuboid not present}——缺的是类型解析，不是栈形状。
+     */
+    private static Optional<String> missingTypeOf(String reason) {
+        String marker = "ClassNotFoundException: ";
+        int start = reason.indexOf(marker);
+        if (start < 0) {
+            return Optional.empty();
+        }
+        int begin = start + marker.length();
+        int end = reason.indexOf(" not present", begin);
+        if (end < 0) {
+            end = reason.length();
+        }
+        String name = reason.substring(begin, end).trim();
+        return name.isEmpty() ? Optional.empty() : Optional.of(name);
     }
 
     private void parseMixin(

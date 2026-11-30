@@ -67,6 +67,21 @@ public final class LedgerCodes {
     public static final String HOST_BYTES_INDEX_SKELETON = "HOST_BYTES_INDEX_SKELETON";
 
     /**
+     * 校验器判不了这份改写：它拿到的类表里没有这条方法引用到的类型。
+     *
+     * <p>与 {@code INJECT_OUTPUT_BYTECODE_INVALID} 分开放，理由与 {@link #HOST_BYTES_INDEX_SKELETON} 同一条：
+     * 那个码说「我们的改写把字节写坏了」，这条说「我们没把类型交给校验器」。修复动作不同（改变换 vs 补类表），
+     * 读的人也不同——照前者去查变换，查一辈子也查不到。
+     *
+     * <p>实测（sodium 0.5.13+mc1.20.1，真实客户端字节 + 全量运行时库）：宿主 + 库的类表下 14 条
+     * {@code INJECT_OUTPUT_BYTECODE_INVALID} 全部是 {@code ClassNotFoundException} 指着制品<b>自己的</b>类
+     * （{@code ModelCuboid}、{@code ModelQuadView}、{@code ExtendedBufferBuilder}…）；把制品自有类经
+     * {@code Targets.modClasses} 交进引擎后，这 14 条全部 APPLIED、零条验不过——字节从来没坏过。
+     */
+    public static final String INJECTION_OUTPUT_UNVERIFIABLE_TYPE_ABSENT =
+            "INJECTION_OUTPUT_UNVERIFIABLE_TYPE_ABSENT";
+
+    /**
      * 走到落点仲裁时，这条计划还没有目标描述符。
      *
      * <p>裸名（{@code method = "tick"}）应当在解析期按名字展开成具体重载，因此这条只在「上一跳没做成」时出现。

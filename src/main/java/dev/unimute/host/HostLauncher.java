@@ -249,6 +249,9 @@ public final class HostLauncher {
         // 身份来源自证：我们答的版本读的是哪一份契约。`absent` 也要打——那时模组问版本会在它自己那一步抛，
         // 而日志里先有一行说明「我们连自己的身份声明都没找到」，比事后从栈里猜便宜得多。
         out.accept("loader-identity source=" + dev.unimute.host.shims.LoaderIdentity.where());
+        // mod 类重映射的默认来源：宿主索引自带的别名表（mojmap → intermediary）；
+        // -Dunimute.modMappings 降级为覆盖项——玩家与启动器都不会传那个属性。
+        ModByteProjection.useIndexAliasesFromJar(hostJar);
         InjectionWiring.Applied injection = InjectionWiring.apply(planned.mods(), jarsByFileName, classTable);
         HostClassLoader.reportNamespaceOwnership(out);
         reportInjection(injection, classTable.size(), hostClasses.size(), libraries.size(), out);

@@ -78,6 +78,52 @@ final class ModByteProjection {
 
     static final String SETTING_ENVIRONMENT = "UNIMUTE_MOD_MAPPINGS";
 
+    /**
+     * 索引自带的类别名表（L3 产物 {@code META-INF/unimute-type-alias.tsv} 与名字表）：**默认来源**。
+     *
+     * <p>为什么默认来源必须是它：{@code -Dunimute.modMappings} 是给调试与对照用的，玩家与启动器都不会传；
+     * 把「没有那个属性」当成「没有映射表」，等于宣布「官方名制品永远进不了运行期」——那正是 1.21 与
+     * 未混淆版本的制成品会成片撞上的那堵墙。
+     *
+     * <p>覆盖语义：{@code -D} 给的表**先查**，查不到才落到这张别名表；两边都没有的名字仍然是
+     * {@link #MOD_MAPPINGS_ABSENT}，但理由里要写清「索引里也没有这个名字」，而不是「玩家没配」。
+     */
+    private static volatile Map<String, String> indexAliases = Map.of();
+
+    /** 装配层把宿主索引里的别名表装进来：官方名 → 规范键（intermediary）。 */
+    static void useIndexAliases(Map<String, String> aliases) {
+        indexAliases = Map.copyOf(aliases);
+        // 换了一批别名就得重新求值：{@link Loaded} 是懒加载的一次性缓存。
+        loaded = null;
+    }
+
+    /**
+     * 从宿主索引 jar 里读别名表并装成默认来源（一次读取，两条表合并）。
+     *
+     * <p>合并顺序：旧表的 {@code type.alias} 在前、名字表 {@code name.index} 在后覆盖同名项——
+     * 名字表在建索引时生成、完整性由构造保证，而旧别名表有洞（7413 个有条目的类里 5992 个没有行）。
+     * 两条都缺就是空表：那时投影仍不可用，拒绝消息会写「索引里也是 0 行」。
+     */
+    static void useIndexAliasesFromJar(Path indexJar) throws IOException {
+        dev.unimute.preflight.host.HostTypeAliases aliases =
+                dev.unimute.preflight.host.HostTypeAliases.ofJar(indexJar);
+        Map<String, String> merged = new java.util.LinkedHashMap<>(aliases.mojmap());
+        merged.putAll(aliases.nameIndex());
+        useIndexAliases(merged);
+    }
+
+    /** 索引别名表认识这个源名，并且它确实要变成另一个名字（同名 = 未混淆，属于投影完成）。 */
+    private static boolean aliasMaps(String internalName) {
+        String mapped = indexAliases.get(internalName);
+        return mapped != null && !mapped.equals(internalName);
+    }
+
+    /** 索引别名表给这个源名的规范键；没有就原样返回。 */
+    private static String aliasOf(String internalName) {
+        String mapped = indexAliases.get(internalName);
+        return mapped == null || mapped.equals(internalName) ? internalName : mapped;
+    }
+
     private static final String COMPONENT = "class-loading";
 
     private static final String CLAUSE = "CLS-004";
@@ -194,6 +240,7 @@ final class ModByteProjection {
             members += table.methodCount() + table.fieldCount();
         }
         return "tables=" + tables.size() + " classes=" + classes + " members=" + members
+                + " index-aliases=" + indexAliases.size()
                 + " spelling=" + (spellingTable == null ? "none" : "mojmap->srg")
                 + " member-obf=" + (memberObf == null
                         ? "absent"
@@ -272,8 +319,14 @@ final class ModByteProjection {
     private static Loaded load() {
         String setting = setting();
         if (setting.isBlank()) {
-            return new Loaded(Optional.empty(), "系统属性 -D" + SETTING_PROPERTY + " 与环境变量 "
-                    + SETTING_ENVIRONMENT + " 都没有给");
+            // 没有 -D/环境变量不算「没有表」：默认来源是宿主索引自带的别名表。
+            if (indexAliases.isEmpty()) {
+                return new Loaded(Optional.empty(), "系统属性 -D" + SETTING_PROPERTY + " 与环境变量 "
+                        + SETTING_ENVIRONMENT + " 都没有给，宿主索引里的别名表也是 0 行");
+            }
+            ModByteProjection indexed = new ModByteProjection(List.of(), Map.of(), Map.of(), null, null, null);
+            System.out.println("mod-mappings source=host-index " + indexed.describe());
+            return new Loaded(Optional.of(indexed), "");
         }
         List<HostNameMappings> tables = new ArrayList<>();
         List<HostNameMappings> spelling = new ArrayList<>();
@@ -593,6 +646,9 @@ final class ModByteProjection {
      * 而玩家看到的那句话会把我们自己的视野缺口算到模组头上。
      */
     private static boolean isSourceName(List<HostNameMappings> tables, String internalName) {
+        if (aliasMaps(internalName)) {
+            return true;
+        }
         for (HostNameMappings table : tables) {
             if (table.covers(internalName)) {
                 return true;
@@ -690,7 +746,8 @@ final class ModByteProjection {
                     return mapped;
                 }
             }
-            return internalName;
+            // 覆盖语义：-D 给的表先查，查不到才落到索引别名表。
+            return aliasOf(internalName);
         }
 
         @Override

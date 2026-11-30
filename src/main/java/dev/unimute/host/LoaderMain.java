@@ -889,6 +889,9 @@ public final class LoaderMain {
         AccessTransformers accessTransformers =
                 AccessTransformers.parse(new java.util.ArrayList<>(new java.util.LinkedHashSet<>(jarsByFileName.values())));
         HostClassLoader.installAccessTransformers(accessTransformers);
+        // mod 类重映射的默认来源：宿主索引自带的别名表（mojmap → intermediary）；
+        // -Dunimute.modMappings 降级为覆盖项——玩家与启动器都不会传那个属性。
+        ModByteProjection.useIndexAliasesFromJar(hostJar);
         InjectionWiring.Applied injection = InjectionWiring.apply(mods, jarsByFileName, classTable);
         out.println(injection.summary());
         for (String line : injection.ledgerLines()) {

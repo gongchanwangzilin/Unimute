@@ -87,6 +87,15 @@ final class ModByteProjection {
     /** 拼写表的目标命名空间：只用来把描述符翻成 srg 拼写，不参与模组类名投影。 */
     private static final String SRG = "srg";
 
+    /**
+     * 第四跳（{@code srg → obf}）表的目标命名空间。
+     *
+     * <p>它救的是「上游没给 intermediary 名、但客户端类里以混淆名存在」的那一万四千个方法：
+     * 模组字节用官方名，第一跳翻成 srg 名，而 intermediary 表里**没有**这个成员——
+     * 只有回到客户端类里那个混淆名（{@code a} / {@code b}）才解析得到。
+     */
+    private static final String OBF = "obf";
+
     private static final String OFFICIAL_PREFIX = "net/minecraft/";
 
     private static final String INTERMEDIARY_PREFIX = "net/minecraft/class_";
@@ -119,13 +128,22 @@ final class ModByteProjection {
 
     private final Map<String, byte[]> projected = new ConcurrentHashMap<>();
 
+    /**
+     * 第四跳的表（{@code srg → obf}），可以是 {@code null}：L3 没产出这张表时它就不在，
+     * 那条跳自然不命中，而缺口行上会写 {@code member-obf=absent}——「没有这张表」与
+     * 「有表但没这个成员」在报表上必须是两句话。
+     */
+    private final HostNameMappings memberObf;
+
     private ModByteProjection(List<HostNameMappings> tables, Map<String, String> srgMethods,
-            Map<String, String> srgFields, HostNameMappings srgTable, HostNameMappings spellingTable) {
+            Map<String, String> srgFields, HostNameMappings srgTable, HostNameMappings spellingTable,
+            HostNameMappings memberObf) {
         this.tables = List.copyOf(tables);
         this.srgMethods = Map.copyOf(srgMethods);
         this.srgFields = Map.copyOf(srgFields);
         this.srgTable = srgTable;
         this.spellingTable = spellingTable;
+        this.memberObf = memberObf;
     }
 
     /**
@@ -171,7 +189,11 @@ final class ModByteProjection {
             members += table.methodCount() + table.fieldCount();
         }
         return "tables=" + tables.size() + " classes=" + classes + " members=" + members
-                + " spelling=" + (spellingTable == null ? "none" : "mojmap->srg");
+                + " spelling=" + (spellingTable == null ? "none" : "mojmap->srg")
+                + " member-obf=" + (memberObf == null
+                        ? "absent"
+                        : "classes=" + memberObf.classCount() + " methods=" + memberObf.methodCount()
+                                + " fields=" + memberObf.fieldCount());
     }
 
     private byte[] projectCached(byte[] classBytes, String binaryName, String modId) {
@@ -182,7 +204,8 @@ final class ModByteProjection {
         ClassReader reader = new ClassReader(classBytes);
         ClassWriter writer = new ClassWriter(0);
         reader.accept(
-                new ClassRemapper(writer, new OfficialNames(tables, srgMethods, srgFields, srgTable, spellingTable)),
+                new ClassRemapper(writer, new OfficialNames(
+                        tables, srgMethods, srgFields, srgTable, spellingTable, memberObf)),
                 0);
         byte[] projectedBytes = writer.toByteArray();
         // 投影之后再问一次「还有没有**本该被换掉**的名字」——判据是查表，不是包名前缀：
@@ -227,7 +250,9 @@ final class ModByteProjection {
         /** 投影表：源 -> intermediary，参与模组类名与成员名投影。 */
         PROJECTION("投影"),
         /** 拼写表：源 -> srg，只用于把描述符翻成 srg 拼写，不参与投影。 */
-        SPELLING("拼写");
+        SPELLING("拼写"),
+        /** 第四跳表：srg -> obf，只在前面几跳全都没中时才用（命中记 matched-by=member-obf）。 */
+        MEMBER_OBF("成员混淆");
 
         private final String chinese;
 
@@ -247,6 +272,7 @@ final class ModByteProjection {
         }
         List<HostNameMappings> tables = new ArrayList<>();
         List<HostNameMappings> spelling = new ArrayList<>();
+        List<HostNameMappings> memberObf = new ArrayList<>();
         List<String> sources = new ArrayList<>();
         for (String piece : setting.split(java.util.regex.Pattern.quote(java.io.File.pathSeparator))) {
             if (piece.isBlank()) {
@@ -258,8 +284,10 @@ final class ModByteProjection {
             sources.add(piece + "(" + file.role().chinese + ")");
             if (file.role() == Role.PROJECTION) {
                 tables.add(file.table());
-            } else {
+            } else if (file.role() == Role.SPELLING) {
                 spelling.add(file.table());
+            } else {
+                memberObf.add(file.table());
             }
         }
         if (tables.isEmpty()) {
@@ -293,8 +321,20 @@ final class ModByteProjection {
                 }
             }
         }
+        if (memberObf.size() > 1) {
+            // 两张第四跳表 = 这一次启动用的到底是哪一份说不清，而它决定成员解析到哪个混淆名。
+            // 猜一份的后果是「一部分成员翻对了、一部分翻到同签名的另一条」，运行期不报错、只走错分支。
+            throw new ModClassLoader.HostFailureException(HostFailure.refuseLoaderGap(
+                    COMPONENT,
+                    MOD_MAPPINGS_ABSENT,
+                    CLAUSE,
+                    "host",
+                    "第四跳表（" + SRG + " -> " + OBF + "）给了 " + memberObf.size()
+                            + " 张，无法确定用哪一张；请只留一张（按内容寻址的那张）"));
+        }
         ModByteProjection projection = new ModByteProjection(tables, srgMethods, srgFields, srgTable,
-                spelling.isEmpty() ? null : spelling.get(0));
+                spelling.isEmpty() ? null : spelling.get(0),
+                memberObf.isEmpty() ? null : memberObf.get(0));
         System.out.println("mod-mappings loaded files=" + sources.size() + " " + projection.describe()
                 + " sources=" + String.join(",", sources));
         return new Loaded(Optional.of(projection), "");
@@ -311,7 +351,11 @@ final class ModByteProjection {
      * <p>表坏了就带码拒，不带着半张表继续加载：半张表会让一部分类翻过去、一部分不翻，症状散在运行期。
      */
     private static HostNameMappings parseTable(Path path, Role role) {
-        String namespace = role == Role.PROJECTION ? INTERMEDIARY : SRG;
+        String namespace = switch (role) {
+            case PROJECTION -> INTERMEDIARY;
+            case SPELLING -> SRG;
+            case MEMBER_OBF -> OBF;
+        };
         try {
             return HostNameMappings.fromTinyV2(namespace, path);
         } catch (IOException | RuntimeException unusable) {
@@ -375,7 +419,9 @@ final class ModByteProjection {
         // 映射成另一套，而那种错启动时不表现——所以只认这两种写法，别的一律拒。
         Optional<Role> role = tinyV2 && !source.equals(target)
                 ? (INTERMEDIARY.equals(target) ? Optional.of(Role.PROJECTION)
-                        : SRG.equals(target) ? Optional.of(Role.SPELLING) : Optional.empty())
+                        : SRG.equals(target) ? Optional.of(Role.SPELLING)
+                                : SRG.equals(source) && OBF.equals(target) ? Optional.of(Role.MEMBER_OBF)
+                                        : Optional.empty())
                 : Optional.empty();
         if (role.isEmpty()) {
             // 拒绝的措辞要回答三件读的人一定会问的事：这一张、被当成哪种角色、期望的表头是什么。
@@ -390,7 +436,9 @@ final class ModByteProjection {
                             + "。我们认两种角色——投影表（目标必须是 " + INTERMEDIARY + "，形如 "
                             + TINY_HEADER + "\t" + TINY_VERSION + "\t0\tmojmap\t" + INTERMEDIARY
                             + " 或 …\t" + SRG + "\t" + INTERMEDIARY + "），拼写表（目标必须是 " + SRG
-                            + "，形如 …\tmojmap\t" + SRG + "，只用于 desc-srg 那一格）"));
+                            + "，形如 …\tmojmap\t" + SRG + "，只用于 desc-srg 那一格），"
+                            + "第四跳表（源必须是 " + SRG + "、目标必须是 " + OBF + "，形如 …\t" + SRG
+                            + "\t" + OBF + "，只在前面几跳都没中时用）"));
         }
         return new TableFile(path, role.get(), parseTable(path, role.get()));
     }
@@ -554,6 +602,9 @@ final class ModByteProjection {
         /** 拼写表（{@code 源 → srg}）：srg 投影表缺这条类级行时，用它补 srg 拼写。 */
         private final HostNameMappings spellingTable;
 
+        /** 第四跳表（{@code srg → obf}）：只在前面几跳全都没中时才查，见 mapMethodName 的顺序说明。 */
+        private final HostNameMappings memberObf;
+
         /**
          * 把描述符里的类名换成 srg 拼写的映射器：先按 mojmap→intermediary 表翻一格，再用 srg 表的逆映射翻到 srg。
          * L3 把成员行描述符写回源（srg）命名空间之后，查值必须能到这个命名空间，否则新表上必然 0 命中。
@@ -566,12 +617,14 @@ final class ModByteProjection {
         };
 
         private OfficialNames(List<HostNameMappings> tables, Map<String, String> srgMethods,
-                Map<String, String> srgFields, HostNameMappings srgTable, HostNameMappings spellingTable) {
+                Map<String, String> srgFields, HostNameMappings srgTable, HostNameMappings spellingTable,
+                HostNameMappings memberObf) {
             this.tables = tables;
             this.srgMethods = srgMethods;
             this.srgFields = srgFields;
             this.srgTable = srgTable;
             this.spellingTable = spellingTable;
+            this.memberObf = memberObf;
         }
 
         /**
@@ -660,6 +713,17 @@ final class ModByteProjection {
                     return byRemapped;
                 }
             }
+            // 第四跳（srg -> obf）：前面三跳问的都是「这个成员在 intermediary 里叫什么」，而有一批成员上游
+            // 从来没给 intermediary 名——它在客户端类里就叫 a/b。这一跳只在上面全都没中之后走：顺序写死三跳在前，
+            // 因为把「有 intermediary 名」的成员翻成混淆名会打到同签名的另一条成员上：不报错、只走错分支。
+            if (memberObf != null) {
+                Optional<String> byObf = memberObf.mappedMember(
+                        srgTypeOf(owner), name, asSrg, HostNameMappings.MemberKind.METHOD);
+                if (byObf.isPresent()) {
+                    reportSrgMemberHit(name, owner, descriptor, "member-obf");
+                    return byObf.get();
+                }
+            }
             reportSrgMemberMiss(name, owner, descriptor, asSrg, asIntermediary);
             return name;
         }
@@ -700,6 +764,7 @@ final class ModByteProjection {
                     + " desc-intermediary=" + asIntermediary
                     + " stage=" + missStage(owner, asSrg, sameName)
                     + " blame=" + missBlame(owner, asSrg, sameName)
+                    + " hops=4 member-obf=" + (memberObf == null ? "absent" : "miss")
                     + " table-rows-with-this-name=" + sameName);
         }
 

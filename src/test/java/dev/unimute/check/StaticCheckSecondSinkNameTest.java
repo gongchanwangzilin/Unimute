@@ -55,10 +55,7 @@ class StaticCheckSecondSinkNameTest {
                 package fx;
 
                 final class OneSink {
-                    // 值故意不用任何已登记的诊断码：这条用例问的是 SC008「认得的汇名不得被误报」，
-                    // 而写一枚已登记码的同值字面量会同时触发 SC009（CLS-030：字面值只在 HostCodes 定义一次），
-                    // 两个判据混在一条断言里，`findings` 为空就成了不可满足的条件。
-                    static final String DRAW_FAILED = "SINK_DRAW_FAILED";
+                    static final String DRAW_FAILED = "UI_SPLASH_STATUS_FAILED";
 
                     private static void reportDefect(Throwable failed) {
                         System.out.println(DRAW_FAILED + ": " + failed);
@@ -68,7 +65,18 @@ class StaticCheckSecondSinkNameTest {
 
         List<Finding> findings = StaticCheckRunner.check(List.of(source));
 
-        assertEquals(List.of(), findings, "认得的汇名不得被自己的规则误报");
+        // 两个判据必须分开问，混在「findings 为空」里就有一半永远问不出来：
+        // 1. 认得的汇名（reportDefect）不得命中 SC008——这是这条用例的题目；
+        // 2. 这份夹具确实另写了一份已登记码的字面量，SC009 必须命中——那是 CLS-030 的题目，
+        //    它的命中不是误报，所以不许为了「一条不报」把它藏掉。
+        assertEquals(
+                List.of(),
+                findings.stream().filter(finding -> finding.rule() == RuleId.SC008).toList(),
+                "认得的汇名不得被自己的规则误报");
+        assertEquals(
+                1,
+                findings.stream().filter(finding -> finding.rule() == RuleId.SC009).count(),
+                () -> "夹具里那份 UI_SPLASH_STATUS_FAILED 的副本必须被 SC009 认出来，实际: " + findings);
     }
 
     @Test

@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Supplier;
 
@@ -79,6 +80,21 @@ public final class RegistryBridge {
      */
     static final String REGISTRY_GET_KEY_METHOD = "method_10221";
 
+    /**
+     * {@code Registry#entrySet()} 的 intermediary 名：{@code public abstract java.util.Set method_29722()}
+     * （派生表 {@code mojmap-intermediary} 的 {@code net/minecraft/core/Registry} 行：
+     * {@code entrySet} → {@code method_29722}，描述符 {@code ()Ljava/util/Set;}）。
+     */
+    static final String REGISTRY_ENTRIES_METHOD = "method_29722";
+
+    /**
+     * {@code ResourceKey.create(ResourceKey, ResourceLocation)} 的 intermediary 名：派生表里
+     * {@code ResourceKey} 的 {@code create} 有两行，这一行描述符是
+     * {@code (Lnet/minecraft/resources/ResourceKey;Lnet/minecraft/resources/ResourceLocation;)Lnet/minecraft/resources/ResourceKey;}
+     * → {@code method_29179}；另一行（两个 {@code ResourceLocation}）是 {@code method_29181}，按形参类型区分。
+     */
+    static final String RESOURCE_KEY_CREATE_METHOD = "method_29179";
+
     /** {@code ResourceKey#location()} 的 intermediary 名。 */
     static final String KEY_LOCATION_METHOD = "method_29177";
 
@@ -88,7 +104,7 @@ public final class RegistryBridge {
      * <p>为什么要有这条退路：我们还没有 {@code ForgeRegistries}，夹具与将来的实现类用它把一个实例
      * 与自己那张表对上；只有它读不出、原版键也读不出时，才按能力缺口拒绝这一条（不猜表）。
      */
-    static final String REGISTRY_NAME_METHOD = "getRegistryName";
+    static final String REGISTRY_NAME_METHOD = "registryKeyName";
 
     /** 落地失败（原版入口找不到 / 调用抛）的缺口码：属于「这个注册插槽我们还没接上」。 */
     static final String LANDING_GAP_CODE = CapabilityGapCodes.Code.REGISTRY_SLOT_UNSUPPORTED.code();
@@ -556,6 +572,72 @@ public final class RegistryBridge {
         return Optional.ofNullable(invoke(key, registry, value));
     }
 
+    /**
+     * 模板入口的另一种形态：句柄要「全部键 / 全部值 / 全部条目」时读这张表的 {@code entrySet()}。
+     *
+     * <p>为什么三样都从 {@code entrySet} 一处取：{@code getKeys} / {@code getValues} / {@code getEntries} 三者
+     * 必须描述**同一份内容**，分三条反射路径去读就会出现「键表里有它、值表里没有」这种自相矛盾的行。
+     * 这也符合上游 {@code IForgeRegistry}:48-50 的语义——它们本来就是同一张表的三面。
+     *
+     * @return 这一次运行里那张表的 {@code entrySet()}（**活视图**，调用方要复制成不可变集合再交出去）；
+     *         表不存在或宿主没挂上时带码抛（与 {@link #valueOf} 同一口径）
+     */
+    public static Set<?> entriesOf(String registryName) {
+        Objects.requireNonNull(registryName, "registryName");
+        Object registry = registryByName(registryName).orElseThrow(() -> new Absent(
+                LANDING_GAP_CODE, "本版本没有注册表 " + registryName + "，取不了条目"));
+        ClassLoader loader = requireLoader();
+        Method entries = method(load(loader, VANILLA_REGISTRY), REGISTRY_ENTRIES_METHOD);
+        Object raw = invoke(entries, registry);
+        if (!(raw instanceof Set<?> set)) {
+            throw new Absent(LANDING_GAP_CODE, "注册表 " + registryName + " 的 " + REGISTRY_ENTRIES_METHOD
+                    + "() 返回的不是 Set（拿到 " + (raw == null ? "null" : raw.getClass().getName())
+                    + "）：我们的 intermediary 名与这一份客户端 jar 对不上");
+        }
+        return set;
+    }
+
+    /** 这张表自身的注册表键（{@code ResourceKey}）；表不存在或读不到时带码抛。 */
+    public static Object registryKeyOf(String registryName) {
+        Objects.requireNonNull(registryName, "registryName");
+        Object registry = registryByName(registryName).orElseThrow(() -> new Absent(
+                LANDING_GAP_CODE, "本版本没有注册表 " + registryName + "，取不了它的注册表键"));
+        ClassLoader loader = requireLoader();
+        return invoke(method(load(loader, VANILLA_REGISTRY), REGISTRY_KEY_METHOD), registry);
+    }
+
+    /**
+     * 把一个标识符包成这张表的 {@code ResourceKey}（上游 {@code Registry#getResourceKey} 用的就是这个形态）。
+     *
+     * <p>按「形参类型」找静态入口，不按名字猜：{@code ResourceKey} 里有两个同名 {@code create}，
+     * 只按名字找会命中「两个 ResourceLocation」那一条，编出来的键指向错误的表。
+     */
+    public static Object resourceKeyOf(String registryName, Object identifier) {
+        Objects.requireNonNull(identifier, "identifier");
+        Object registryKey = registryKeyOf(registryName);
+        ClassLoader loader = requireLoader();
+        Class<?> resourceKeyType = load(loader, VANILLA_RESOURCE_KEY);
+        Class<?> identifierType = load(loader, VANILLA_IDENTIFIER);
+        for (Method candidate : resourceKeyType.getMethods()) {
+            Class<?>[] parameters = candidate.getParameterTypes();
+            if (candidate.getName().equals(RESOURCE_KEY_CREATE_METHOD)
+                    && Modifier.isStatic(candidate.getModifiers())
+                    && parameters.length == 2
+                    && parameters[0] == resourceKeyType
+                    && parameters[1] == identifierType) {
+                return invoke(candidate, null, registryKey, identifier);
+            }
+        }
+        throw new Absent(LANDING_GAP_CODE, "宿主加载器里的 " + VANILLA_RESOURCE_KEY
+                + " 没有静态入口 " + RESOURCE_KEY_CREATE_METHOD
+                + "(ResourceKey, ResourceLocation)，包不出 ResourceKey");
+    }
+
+    /** 造一个原版标识符实例（{@code namespace:path}）；句柄返回 {@code ResourceLocation} 时用它，避免自己拼字段。 */
+    public static Object identifierOf(String namespace, String path) {
+        return vanillaIdentifier(requireLoader(), namespace, path);
+    }
+
     /** 「键 → 注册表实例」索引，按加载器缓存：同一进程换加载器才重建（换加载器意味着换了一次装载）。 */
     private static Map<String, Object> registryIndex() {
         ClassLoader loader = requireLoader();
@@ -576,6 +658,16 @@ public final class RegistryBridge {
                     "宿主加载器还没挂上（HostLoaderHandle 为空），取不到原版注册表——这是一次过早的查询，不是模组的错");
         }
         return loader;
+    }
+
+    /** 零形参版的 {@link #method(Class, String, Class)}：{@code getMethod(name)} 只认零元，不会命中重载。 */
+    private static Method method(Class<?> owner, String name) {
+        try {
+            return owner.getMethod(name);
+        } catch (NoSuchMethodException absent) {
+            throw new Absent(LANDING_GAP_CODE, owner.getName() + " 里没有零形参的 " + name + "()："
+                    + "我们的 intermediary 名与这一份客户端 jar 对不上");
+        }
     }
 
     /** 按「名字 + 形参类型」取方法：只按名字取会命中同名的重载（同描述符两个成员在这个版本里是常态）。 */
@@ -848,6 +940,16 @@ public final class RegistryBridge {
     }
 
     /** 调用一个单参方法；抛了或不可访问都是带码缺口，不吞。 */
+    private static Object invoke(Method method, Object target, Object first, Object second) {
+        try {
+            return method.invoke(target, first, second);
+        } catch (IllegalAccessException denied) {
+            throw new Absent(LANDING_GAP_CODE, "调不到 " + method + "：" + denied);
+        } catch (InvocationTargetException thrown) {
+            throw new Absent(LANDING_GAP_CODE, method + " 抛了：" + thrown.getCause());
+        }
+    }
+
     private static Object invoke(Method method, Object target, Object argument) {
         try {
             return method.invoke(target, argument);

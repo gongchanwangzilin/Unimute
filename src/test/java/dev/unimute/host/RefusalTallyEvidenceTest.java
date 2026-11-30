@@ -70,21 +70,44 @@ class RefusalTallyEvidenceTest {
                 () -> "可选配置缺席不许记成模组缺陷: " + pipeline.unmappedDebts());
     }
 
+    /**
+     * 未映射的 access widener 记**我方能力缺口**，不是加载器缺陷。
+     *
+     * <p>这条是「我们没实现 ≠ 转换不完整硬拒」的直接落地：v1 不支持 access widener，
+     * 那是我们的债，所以它进 {@code CAPABILITY_GAP} 桶、不进 {@code LOADER_DEFECT}。
+     *
+     * <p>反向观测在同一方法里守着：**不声明 access widener 的同一切片不得出现这条缺口**。
+     * 只断言「现在是 CAPABILITY_GAP」而不管反向，这条判据迟早会被写成「任何制品都记一条缺口」也能过。
+     */
     @Test
-    void incompleteMappingCountsAsLoaderDefectNotGap() throws IOException {
+    void accessWidenerCountsAsOurCapabilityGapNotALoaderDefect() throws IOException {
         Path directory = Path.of("build/tmp/tally-evidence/loader");
         Path host = hostJar(directory.resolve("host"), false);
-        Path mod = ModJarBuilder.fabricModWithAccessWidener(directory.resolve("mods"));
+        Path withWidener = ModJarBuilder.fabricModWithAccessWidener(directory.resolve("mods"));
 
-        Map<RefusalTally.Bucket, Integer> counts = countsOf(LoaderPipeline.loadAgainstHostJar(List.of(mod), host));
+        Map<RefusalTally.Bucket, Integer> counts =
+                countsOf(LoaderPipeline.loadAgainstHostJar(List.of(withWidener), host));
 
         assertEquals(Map.of(
-                        RefusalTally.Bucket.CAPABILITY_GAP, 0,
-                        RefusalTally.Bucket.LOADER_DEFECT, 1,
+                        RefusalTally.Bucket.CAPABILITY_GAP, 1,
+                        RefusalTally.Bucket.LOADER_DEFECT, 0,
                         RefusalTally.Bucket.MOD_DEFECT, 0,
                         RefusalTally.Bucket.MOD_CONFLICT, 0),
                 counts,
-                "未映射声明是加载器侧的搬运缺口（UNMAPPED_DECLARATIONS），不在能力缺口桶里");
+                "未实现的 access widener 是我方债：进能力缺口桶，不许记成加载器缺陷");
+
+        Path plain = ModJarBuilder.minimalFabricMod(directory.resolve("mods-plain"));
+        LoaderPipeline plainPipeline = new LoaderPipeline();
+        LoaderPipeline.Verdict plainVerdict =
+                plainPipeline.load(List.of(plain), JarInjectionTargetRegistry.fromHostJar(host));
+
+        assertInstanceOf(
+                LoaderPipeline.Verdict.Planned.class,
+                plainVerdict,
+                () -> "不声明 access widener 的同一切片不该有任何拒绝: " + plainVerdict);
+        assertTrue(
+                plainPipeline.unmappedDebts().stream().noneMatch(debt -> debt.contains("WIDENER")),
+                () -> "没声明 access widener 的制品不许被记一条 widener 缺口: " + plainPipeline.unmappedDebts());
     }
 
     @Test
@@ -127,8 +150,15 @@ class RefusalTallyEvidenceTest {
      * Forge 制品里搬不动的声明：合法的 Forge 模组，声明里有 v1 无法表达的语义（{@code [[accessTransformers]]}），
      * 必须计入加载器缺陷桶——缺的是我们的搬运能力，不是模组坏了。
      */
+    /**
+     * 未映射的 {@code [[accessTransformers]]}：**不硬拒，但必须记账**。
+     *
+     * <p>「缺口是债，不是通过」——制品照常进运行期（{@code Planned}），而它欠的那条必须出现在
+     * 「本次放弃了什么」里并且**点名到具体声明**（{@code [[accessTransformers]]}）。
+     * 只断言「不是 Refused」会退化成「什么都不记也算过」：把那条登记撤掉，这里立刻红。
+     */
     @Test
-    void forgeArtifactWithAnUnmappedDeclarationCountsAsLoaderDefect() throws IOException {
+    void forgeAccessTransformerDeclarationIsRecordedAsOurDebtNotAHardRefusal() throws IOException {
         Path directory = Path.of("build/tmp/tally-evidence/forge-unmapped");
         Path host = hostJar(directory.resolve("host"), false);
         Path forgeMod = ForgeTomlFixtures.withToml("forgemod-unmapped-1.0.0.jar", """
@@ -145,21 +175,18 @@ class RefusalTallyEvidenceTest {
                         List.of(new ForgeTomlFixtures.ConstructorSpec(true, "()V")))
                 .write(directory.resolve("mods"));
 
-        Map<RefusalTally.Bucket, Integer> counts =
-                countsOf(LoaderPipeline.loadAgainstHostJar(List.of(forgeMod), host));
-        LoaderPipeline.Verdict.Refused refused = assertInstanceOf(
-                LoaderPipeline.Verdict.Refused.class, LoaderPipeline.loadAgainstHostJar(List.of(forgeMod), host));
+        LoaderPipeline pipeline = new LoaderPipeline();
+        LoaderPipeline.Verdict verdict = pipeline.load(List.of(forgeMod), JarInjectionTargetRegistry.fromHostJar(host));
 
-        assertEquals("UNMAPPED_DECLARATIONS", refused.refusals().get(0).code());
-        assertEquals(dev.unimute.failure.FailureKind.LOADER_DEFECT, refused.refusals().get(0).kind(),
-                "制品合法、缺的是搬运能力，归因必须是加载器缺陷");
-        assertEquals(Map.of(
-                        RefusalTally.Bucket.CAPABILITY_GAP, 0,
-                        RefusalTally.Bucket.LOADER_DEFECT, 1,
-                        RefusalTally.Bucket.MOD_DEFECT, 0,
-                        RefusalTally.Bucket.MOD_CONFLICT, 0),
-                counts,
-                "未映射声明是加载器侧的搬运缺口（与 Fabric 同口径），不在能力缺口桶里");
+        assertInstanceOf(
+                LoaderPipeline.Verdict.Planned.class,
+                verdict,
+                () -> "未映射的 access transformer 是我方债，不该把整件拒掉: " + verdict);
+        List<String> debts = pipeline.unmappedDebts();
+        assertTrue(
+                debts.stream().anyMatch(debt -> debt.contains("[[accessTransformers]]")),
+                () -> "欠的那条必须点名到 [[accessTransformers]]，不许只记一句「有缺口」: " + debts);
+        assertEquals(List.of("forgemod"), ((LoaderPipeline.Verdict.Planned) verdict).modIds());
     }
 
     /**

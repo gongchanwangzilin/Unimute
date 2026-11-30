@@ -642,7 +642,7 @@ public final class LoaderPipeline {
                 ForgeConverter.Outcome outcome = forgeConverter.convert(jar);
                 if (outcome instanceof ForgeConverter.Outcome.Converted converted) {
                     for (UmIr.Mod ir : converted.irs()) {
-                        collector.converted(ir, GapLedger.reconcile(ir, converted.gaps()));
+                        collector.converted(ir, GapLedger.reconcile(ir, converted.gaps()), converted.gaps());
                     }
                 } else if (outcome instanceof ForgeConverter.Outcome.Refused refused) {
                     collector.refused(refused.refusal());
@@ -722,6 +722,21 @@ public final class LoaderPipeline {
         }
 
         void converted(UmIr.Mod ir, GapLedger.Reconciliation reconciliation) {
+        converted(ir, reconciliation, List.of());
+    }
+
+    /**
+     * 转换期的能力缺口逐条进「本次放弃了什么」。
+     *
+     * <p>只把 {@code reconciliation} 的**条数**传下去是不够的：条数只说明「欠了几条」，说不出欠的是哪一条，
+     * 而玩家与模组作者要的是「哪个声明没承载、为什么」。这里把缺口本体一起收下，逐条落成一行。
+     */
+    void converted(UmIr.Mod ir, GapLedger.Reconciliation reconciliation,
+            List<dev.unimute.failure.CapabilityGap> gaps) {
+        for (dev.unimute.failure.CapabilityGap gap : gaps) {
+            unmappedDebts.add("放弃：" + gap.code() + " 模组=" + ir.mod().id()
+                    + " 声明=" + gap.declaration() + " 位置=" + gap.location() + " 原因=" + gap.reason());
+        }
             mods.add(ir);
             reconciliations.putAll(reconciliationOf(ir, reconciliation));
         }

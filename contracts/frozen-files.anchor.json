@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "f4f2e5ce975f16a9d112eb7578ad3b99d38bdf2bf88e06b09ac3edf0be3bffc9",
+  "sha256" : "092a469369fbfe193c971dfd6404d60a8c64bb2801199c7dcc483db9e6294043",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "CLS-030 的执行器夹具与门禁自身的资源边界同批入册：src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java 的断言按两个判据拆开（SC008 必须不报认得的汇名、SC009 必须报那份已登记码的副本），build.gradle 给 test 任务设有界堆与 forkEvery，避免测试 JVM 被 native 内存挤死后被当成红：新增 0 项、变更 2 项（build.gradle、src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java）、移除 0 项。",
-  "chainVersion" : "1.2.200"
+  "lastChangeReason" : "CLS-007 与 CLS-008 相关的 IR 字段入册：schema/umir-v1.schema.json 的 injectionTarget 增加 requiredCount（integer，0 表示没有计数要求，缺键表示声明未写 require）与 priority（integer，缺键表示上游缺省 1000，不许写 null），docs/ir-spec-v1.md 字段表同步两行；新增 0 项、变更 1 项（schema/umir-v1.schema.json）、移除 0 项。",
+  "chainVersion" : "1.2.201"
 }

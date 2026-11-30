@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.200",
+  "frozenVersion" : "1.2.201",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "CLS-030 的执行器夹具与门禁自身的资源边界同批入册：src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java 的断言按两个判据拆开（SC008 必须不报认得的汇名、SC009 必须报那份已登记码的副本），build.gradle 给 test 任务设有界堆与 forkEvery，避免测试 JVM 被 native 内存挤死后被当成红：新增 0 项、变更 2 项（build.gradle、src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java）、移除 0 项。",
+    "reason" : "CLS-007 与 CLS-008 相关的 IR 字段入册：schema/umir-v1.schema.json 的 injectionTarget 增加 requiredCount（integer，0 表示没有计数要求，缺键表示声明未写 require）与 priority（integer，缺键表示上游缺省 1000，不许写 null），docs/ir-spec-v1.md 字段表同步两行；新增 0 项、变更 1 项（schema/umir-v1.schema.json）、移除 0 项。",
     "added" : [ ],
-    "changed" : [ "build.gradle（788df4cb2e843ac26e6f2a4b68497993c2a883da7c0ae00e34a09b92032d1237 → eb4bc85a009fe9b070fed4c188df5c767d30d6c580a3e3f7c7212aa8fa3d3260）", "src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java（ff2e80714156c574ca5d94e49839cbd905279f06f04058b862738af2f6d67bf2 → aef12162b9e0a1c324b87e9c436121f6862916b08223cd200a7a228f1c3c6991）" ],
+    "changed" : [ "schema/umir-v1.schema.json（19885cb747a477966d8697658aec551465299077065ca9d0f09eccebb6a4ba83 → c7a2221585c1bcd95feeb107ac0a3a208631cae71005ea01054d09306c8f8618）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -913,6 +913,11 @@
     "added" : [ ],
     "changed" : [ "build.gradle（788df4cb2e843ac26e6f2a4b68497993c2a883da7c0ae00e34a09b92032d1237 → eb4bc85a009fe9b070fed4c188df5c767d30d6c580a3e3f7c7212aa8fa3d3260）", "src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java（ff2e80714156c574ca5d94e49839cbd905279f06f04058b862738af2f6d67bf2 → aef12162b9e0a1c324b87e9c436121f6862916b08223cd200a7a228f1c3c6991）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "CLS-007 与 CLS-008 相关的 IR 字段入册：schema/umir-v1.schema.json 的 injectionTarget 增加 requiredCount（integer，0 表示没有计数要求，缺键表示声明未写 require）与 priority（integer，缺键表示上游缺省 1000，不许写 null），docs/ir-spec-v1.md 字段表同步两行；新增 0 项、变更 1 项（schema/umir-v1.schema.json）、移除 0 项。",
+    "added" : [ ],
+    "changed" : [ "schema/umir-v1.schema.json（19885cb747a477966d8697658aec551465299077065ca9d0f09eccebb6a4ba83 → c7a2221585c1bcd95feeb107ac0a3a208631cae71005ea01054d09306c8f8618）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -1387,7 +1392,7 @@
     "sha256" : "6d27715bbdce8bf665883445bde7a0f35a10a0f74baf9a63b4bbb3f4f26b7ebd"
   }, {
     "path" : "schema/umir-v1.schema.json",
-    "sha256" : "19885cb747a477966d8697658aec551465299077065ca9d0f09eccebb6a4ba83"
+    "sha256" : "c7a2221585c1bcd95feeb107ac0a3a208631cae71005ea01054d09306c8f8618"
   }, {
     "path" : "src/main/java/dev/unimute/contract/Clause.java",
     "sha256" : "50ebe2e6c9b5be209386928a3f1c9cf44fbebe40f7eadf05ed4c385e38fdf1dd"

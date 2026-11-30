@@ -1742,5 +1742,15 @@
     "parentCommit" : "8c041a36542af10f4ee85628c7c0a6c78188531d",
     "changed" : [ "build.gradle", "src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java" ],
     "reason" : "CLS-030 的执行器夹具与门禁自身的资源边界同批入册：src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java 的断言按两个判据拆开（SC008 必须不报认得的汇名、SC009 必须报那份已登记码的副本），build.gradle 给 test 任务设有界堆与 forkEvery，避免测试 JVM 被 native 内存挤死后被当成红：新增 0 项、变更 2 项（build.gradle、src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java）、移除 0 项。"
+  }, {
+    "seq" : 174,
+    "version" : "1.2.201",
+    "manifestSha256" : "092a469369fbfe193c971dfd6404d60a8c64bb2801199c7dcc483db9e6294043",
+    "anchorSha256" : "f826a4fb3e56e35d8742cfa1eb7be097186e9509fa6411eaeac22e7d883c7fae",
+    "previousEntrySha256" : "09e24b24d2e533a064f84ac672bd4d672b3ccb5c41a20b2ff1ba9d0b9174690a",
+    "commit" : "b1e332936573379896ed92646b6da888464dc6e8",
+    "parentCommit" : "86737be41199ec06f92032dec661c629f53cddab",
+    "changed" : [ "schema/umir-v1.schema.json" ],
+    "reason" : "CLS-007 与 CLS-008 相关的 IR 字段入册：schema/umir-v1.schema.json 的 injectionTarget 增加 requiredCount（integer，0 表示没有计数要求，缺键表示声明未写 require）与 priority（integer，缺键表示上游缺省 1000，不许写 null），docs/ir-spec-v1.md 字段表同步两行；新增 0 项、变更 1 项（schema/umir-v1.schema.json）、移除 0 项。"
   } ]
 }

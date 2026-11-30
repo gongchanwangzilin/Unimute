@@ -210,7 +210,14 @@ public final class BootProgress implements AutoCloseable {
 
     private static BootProgress openWindow(String version, Path gameDirectory, PrintStream out) {
         Font font = pickFont();
-        SplashText text = SplashText.forGlyphs(font.canDisplayUpTo(CJK_PROBE) == -1);
+        // 早期一律英文（ASCII），**不**因为 AWT 这个字体能画 CJK 就切中文：屏幕上那几行不一定由它画，
+        // 而 MC 的字体在资源就绪之前没有 CJK 字形（用户实测：早期是方框，临近加载完成才变正常）。
+        // 探测结果只进自检行，供将来「要不要捆一份 CJK 字体」这个决定用。
+        SplashText text = SplashText.EARLY;
+        SplashText.requireAsciiEarly();
+        boolean cjk = font.canDisplayUpTo(CJK_PROBE) == -1;
+        out.println("UNIMUTE_UI_TEXT stage=early renderer=awt-splash font=" + font.getFamily()
+                + " cjk=" + cjk + " table=en rule=ascii-only " + SplashText.asciiAudit());
 
         // 标题只由一处产出：`version` 本身就是完整的品牌串（UnimuteEntry.versionString /
         // ClientBrand 同一个形态）。这里再拼一次 SplashText 的 "title" 就会得到

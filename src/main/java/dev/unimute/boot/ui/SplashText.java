@@ -4,12 +4,24 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * 界面文案表：{@code zh_CN} 为主、{@code en_US} 兜底。
+ * 界面文案表：早期界面**只走英文表**（{@link #EARLY}），中文表留待确有 CJK 字形时再用。
  *
- * <p>文案集中在这里，是为了「中文缺字形就自动换英文」这条能被一个函数做到——
+ * <p>文案集中在这里，是为了「缺字形就整份换英文」这条能被一个函数做到——
  * 散在界面代码里的中文字面量没法在运行期整体回退，结果是用户看到一排方块字（tofu）。
+ *
+ * <p><b>为什么早期一律英文（用户 2026-11-30 实测定）</b>：MC 的字体与语言资源比我们的界面加载得晚，
+ * 资源就绪之前渲染 CJK 必然是豆腐块，临近加载完成才会变回正常文字——「能变回来」说明字库没问题，
+ * 是时序。既然早期这一刻字库不保证有 CJK，就不许在这时要求它；等真要在早期显示中文，
+ * 唯一合法路径是我们自己捆一份带 CJK 的字体（需先核许可与体积），依赖 MC 尚未加载的字库不算。
+ *
+ * <p>注意判据的**读者**：{@code java.awt.Font#canDisplayUpTo} 回答的是「AWT 这个字体能不能画」，
+ * 而屏幕上那几行可能由 MC 的 {@code class_327} 画——两个读者，两个答案。所以这条探测结果只进自检
+ * （{@code UNIMUTE_UI_TEXT … cjk=…}），**不用它决定早期用哪张表**：早期永远是英文。
  */
 public final class SplashText {
+
+    /** 早期文案里混进非 ASCII 时的码：它是缺陷，不是「等字库」的问题。 */
+    public static final String EARLY_TEXT_NOT_ASCII = "UI_EARLY_TEXT_NOT_ASCII";
 
     private static final Map<String, String> ZH = new LinkedHashMap<>();
     private static final Map<String, String> EN = new LinkedHashMap<>();
@@ -84,9 +96,58 @@ public final class SplashText {
         this.chinese = chinese;
     }
 
+    /** 早期界面唯一的文案表：纯英文（ASCII）。启动期一切自绘都用它，不用「探测到 CJK 就中文」。 */
+    public static final SplashText EARLY = new SplashText(false);
+
     /** 有中文字形就用中文，否则整份表换成英文——绝不中英混排。 */
     public static SplashText forGlyphs(boolean chineseGlyphsAvailable) {
         return new SplashText(chineseGlyphsAvailable);
+    }
+
+    /**
+     * 早期文案的 ASCII 自证，一行：{@code labels=N non_ascii=M}。
+     *
+     * <p>要报的数就得带分母：只说「都是 ASCII」而不说查了几条，和没查一样——加一条中文进去仍然会显示通过。
+     */
+    public static String asciiAudit() {
+        int nonAscii = 0;
+        for (String value : EN.values()) {
+            if (!isAscii(value)) {
+                nonAscii++;
+            }
+        }
+        return "labels=" + EN.size() + " non_ascii=" + nonAscii;
+    }
+
+    /**
+     * 早期表里出现非 ASCII 就是缺陷，当场抛：它会在没有 CJK 字形的字体上变成豆腐块，
+     * 而那正是用户报上来的形态。宁可启动就报错，也不要屏幕上出现方框而日志里一个字都没有。
+     */
+    public static void requireAsciiEarly() {
+        int nonAscii = 0;
+        String first = "";
+        for (Map.Entry<String, String> entry : EN.entrySet()) {
+            if (!isAscii(entry.getValue())) {
+                nonAscii++;
+                if (first.isEmpty()) {
+                    first = entry.getKey();
+                }
+            }
+        }
+        if (nonAscii > 0) {
+            throw new IllegalStateException(EARLY_TEXT_NOT_ASCII + ": 早期文案表里有 " + nonAscii
+                    + " 条非 ASCII（首条键 " + first + "）；早期界面只许 ASCII，中文要走捆带 CJK 的字体这条路");
+        }
+    }
+
+    /** 一条字符串是不是纯 ASCII（早期界面能画出来的条件）。 */
+    private static boolean isAscii(String value) {
+        for (int index = 0; index < value.length(); index++) {
+            if (value.charAt(index) > 0x7F) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** 取一条文案；未知键直接暴露成 {@code <key>}，不做「悄悄用默认值」的降级。 */

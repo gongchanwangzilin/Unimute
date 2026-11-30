@@ -59,7 +59,7 @@ public final class HostIndexJarBuilder {
     private static final String CLASS_SUFFIX = ".class";
     private static final String JAR_SUFFIX = ".jar";
     private static final String JAR_METADATA_PREFIX = "META-INF/";
-    private static final String PROVENANCE_ENTRY = "META-INF/unimute-host-index.properties";
+    public static final String PROVENANCE_ENTRY = "META-INF/unimute-host-index.properties";
 
     /**
      * 同一类型的两个名字：{@code mojmap<TAB>intermediary}，逐行升序。
@@ -71,7 +71,7 @@ public final class HostIndexJarBuilder {
      * <p>只有两边名字**不同**的类才有一行；同名（identity）不写行——这是本文件里唯一一处
      * 「同名 ⇒ 不写」成立的地方，因为它写的就是「两个名字」这张对照，同名的类没有第二个名字可写。
      */
-    private static final String TYPE_ALIAS_ENTRY = "META-INF/unimute-type-alias.tsv";
+    public static final String TYPE_ALIAS_ENTRY = "META-INF/unimute-type-alias.tsv";
 
     /**
      * yarn ↔ intermediary 的对照，**单独一张**，不与 {@link #TYPE_ALIAS_ENTRY} 混。
@@ -80,7 +80,7 @@ public final class HostIndexJarBuilder {
      * yarn↔intermediary 是另一族命名体系的两个名字，读者会分不清哪一对在同一侧。
      * 每行 {@code yarn 内部名	yarn 对应的 intermediary 内部名}，升序，无表头，同名不写行。
      */
-    private static final String YARN_ALIAS_ENTRY = "META-INF/unimute-yarn-alias.tsv";
+    public static final String YARN_ALIAS_ENTRY = "META-INF/unimute-yarn-alias.tsv";
 
     /** provenance 必须齐全的项。少了一项，消费方分辨不出「接口本来没字段」与「我们写漏了」。 */
     private static final List<String> PROVENANCE_KEYS = List.of(

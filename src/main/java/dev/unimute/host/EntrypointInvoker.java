@@ -331,20 +331,28 @@ public final class EntrypointInvoker {
         if (!hasKotlinMetadata(type)) {
             return Optional.empty();
         }
-        Field field;
+        // 「没有这个字段」「不是静态」「类型不符」都是这种形态的正常回答，不是错误，所以它们全部落在
+        // 一条流上：既不用 catch 把缺席译成空值（SC002/SC004），也不留 isEmpty 守卫提前 return（SC006）。
+        return java.util.Arrays.stream(type.getFields())
+                .filter(candidate -> candidate.getName().equals(INSTANCE_FIELD))
+                .filter(candidate -> Modifier.isStatic(candidate.getModifiers()))
+                .filter(candidate -> type.isAssignableFrom(candidate.getType()))
+                .findFirst()
+                .map(EntrypointInvoker::singletonOf);
+    }
+
+    /**
+     * 读 {@code INSTANCE} 字段的值：读得到就返回实例，读不到（值本身是 null）由 {@link Optional#map} 折成空。
+     *
+     * <p>不可访问是**错误**（上游一定能读到那个字段），所以这里抛出而不是折成空值——
+     * 折成空会让「Kotlin object 取不到实例」看起来像「这个类不是 object 形态」，两种结局完全不同。
+     */
+    private static Object singletonOf(Field field) {
         try {
-            field = type.getField(INSTANCE_FIELD);
-        } catch (NoSuchFieldException absent) {
-            return Optional.empty();
-        }
-        if (!Modifier.isStatic(field.getModifiers()) || !type.isAssignableFrom(field.getType())) {
-            return Optional.empty();
-        }
-        try {
-            return Optional.ofNullable(field.get(null));
+            return field.get(null);
         } catch (IllegalAccessException denied) {
-            throw new IllegalStateException("Kotlin object 的 " + type.getName() + "." + INSTANCE_FIELD
-                    + " 不可访问（模块或可见性限制）：入口点无法取到那个唯一实例", denied);
+            throw new IllegalStateException("Kotlin object 的 " + field.getDeclaringClass().getName() + "."
+                    + INSTANCE_FIELD + " 不可访问（模块或可见性限制）：入口点无法取到那个唯一实例", denied);
         }
     }
 

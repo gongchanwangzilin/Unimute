@@ -751,22 +751,20 @@ public final class HostIndexJarBuilder {
 
     /** yarn 表反向索引：intermediary → 全部 yarn 写法（一个类可以有多个 yarn 名，都是同一靶子）。 */
     private static Map<String, List<String>> yarnInverse(Map<String, byte[]> entries) {
-        byte[] bytes = entries.get(YARN_ALIAS_ENTRY);
-        if (bytes == null) {
-            return Map.of();
-        }
         Map<String, List<String>> byTarget = new TreeMap<>();
-        for (String line : new String(bytes, StandardCharsets.UTF_8).split("\n")) {
-            if (line.isBlank()) {
-                continue;
-            }
-            int tab = line.indexOf('\t');
-            if (tab <= 0 || tab == line.length() - 1) {
-                continue;
-            }
-            byTarget.computeIfAbsent(line.substring(tab + 1), ignored -> new ArrayList<>())
-                    .add(line.substring(0, tab));
-        }
+        // 产物里没有 yarn 对照条目时，「没有表」与「表里一行都没有」给出同一个结果：反查表为空。
+        java.util.Optional.ofNullable(entries.get(YARN_ALIAS_ENTRY))
+                .map(bytes -> new String(bytes, StandardCharsets.UTF_8))
+                .ifPresent(text -> {
+                    for (String line : text.split("\n")) {
+                        int tab = line.isBlank() ? -1 : line.indexOf('\t');
+                        if (tab <= 0 || tab == line.length() - 1) {
+                            continue;
+                        }
+                        byTarget.computeIfAbsent(line.substring(tab + 1), ignored -> new ArrayList<>())
+                                .add(line.substring(0, tab));
+                    }
+                });
         return byTarget;
     }
 

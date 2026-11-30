@@ -43,6 +43,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -109,6 +110,11 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
     private final Set<String> emptySinkDeclarations;
     /** 本编译单元是否就是 {@link HostCodes} 本身——码表自己当然要写下每一个已登记的字面量。 */
     private final boolean hostCodeRegistry;
+    /**
+     * 本编译单元里<b>接口</b>内声明的 String 常量字段名：接口字段隐含 {@code public static final}，
+     * 一个字都不写也是常量——`LaunchChoice.UNAVAILABLE = "UI_LAUNCH_CHOICE_UNAVAILABLE"` 就是这么漏过去的。
+     */
+    private final Set<String> interfaceStringConstants;
 
     private RuleScanner(
             CompilationUnitTree unit, Trees trees, String file, List<Finding> findings, SealedIndex sealedIndex) {
@@ -120,6 +126,7 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
         this.optionalVariables = optionalVariables(unit);
         this.emptySinkDeclarations = collectEmptySinkDeclarations(unit);
         this.hostCodeRegistry = isHostCodeRegistry(unit);
+        this.interfaceStringConstants = interfaceStringConstantNames(unit);
     }
 
     static List<Finding> scan(CompilationUnitTree unit, Trees trees, String file) {
@@ -199,7 +206,7 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
     @Override
     public Void visitVariable(VariableTree node, Void unused) {
         if (!hostCodeRegistry) {
-            stringConstantValue(node)
+            constantValue(node)
                     .filter(REGISTERED_HOST_CODES::contains)
                     .ifPresent(code -> report(
                             RuleId.SC009,
@@ -208,6 +215,56 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
                                     + "\"——登记与产出分处两地，报表按码聚合时对不上号；改为引用 HostCodes 里的同名常量"));
         }
         return super.visitVariable(node, unused);
+    }
+
+    /**
+     * SC009 认的常量形态：显式的 {@code static final String}，或接口里那个隐含 static final 的字段。
+     */
+    private Optional<String> constantValue(VariableTree node) {
+        Optional<String> explicit = stringConstantValue(node);
+        if (explicit.isPresent()) {
+            return explicit;
+        }
+        if (!interfaceStringConstants.contains(node.getName().toString())) {
+            return Optional.empty();
+        }
+        return literalString(node);
+    }
+
+    /** 本编译单元里接口内的 String 常量字段名（接口字段的修饰符是隐含的，语法树上读不到）。 */
+    private static Set<String> interfaceStringConstantNames(CompilationUnitTree unit) {
+        Set<String> names = new LinkedHashSet<>();
+        for (Tree type : unit.getTypeDecls()) {
+            collectInterfaceConstants(type, names);
+        }
+        return names;
+    }
+
+    private static void collectInterfaceConstants(Tree type, Set<String> names) {
+        if (!(type instanceof ClassTree clazz) || clazz.getKind() != Tree.Kind.INTERFACE) {
+            return;
+        }
+        for (Tree member : clazz.getMembers()) {
+            if (member instanceof VariableTree variable) {
+                String declared = variable.getType() == null ? "" : variable.getType().toString();
+                if (("String".equals(declared) || "java.lang.String".equals(declared))
+                        && literalString(variable).isPresent()) {
+                    names.add(variable.getName().toString());
+                }
+            } else if (member instanceof ClassTree nested) {
+                collectInterfaceConstants(nested, names);
+            }
+        }
+    }
+
+    /** 初始化式是不是字符串字面量；是就返回它的值。 */
+    private static Optional<String> literalString(VariableTree node) {
+        if (node.getInitializer() instanceof LiteralTree literal
+                && literal.getKind() == Tree.Kind.STRING_LITERAL
+                && literal.getValue() instanceof String value) {
+            return Optional.of(value);
+        }
+        return Optional.empty();
     }
 
     /**
@@ -223,12 +280,7 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
         if (!"String".equals(type) && !"java.lang.String".equals(type)) {
             return Optional.empty();
         }
-        if (node.getInitializer() instanceof LiteralTree literal
-                && literal.getKind() == Tree.Kind.STRING_LITERAL
-                && literal.getValue() instanceof String value) {
-            return Optional.of(value);
-        }
-        return Optional.empty();
+        return literalString(node);
     }
 
     /** 本编译单元是不是 {@code package dev.unimute.failure;} 下的顶层类型 {@code HostCodes}。 */

@@ -27,9 +27,10 @@ public interface LaunchChoice {
     /**
      * 需要玩家裁决、但当前没有可用界面时的码。
      *
-     * <p>由 L6 登记在 {@code failure/HostCodes}；这里持常量是为了让产出点与登记逐字一致。
+     * <p>字符串值只在 {@code failure/HostCodes} 定义一次（登记表带归因），这里只引用——
+     * 同一个串两处定义，按码聚合的报表就会把它们算成两个码。
      */
-    String UNAVAILABLE = "UI_LAUNCH_CHOICE_UNAVAILABLE";
+    String UNAVAILABLE = dev.unimute.failure.HostCodes.UI_LAUNCH_CHOICE_UNAVAILABLE;
 
     /**
      * 问玩家一处冲突怎么处理。

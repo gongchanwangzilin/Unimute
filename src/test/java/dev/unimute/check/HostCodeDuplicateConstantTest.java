@@ -56,6 +56,25 @@ class HostCodeDuplicateConstantTest {
     }
 
     @Test
+    void anInterfaceConstantIsAConstantEvenWithoutModifiers(@TempDir Path directory) throws IOException {
+        // 接口字段隐含 public static final：一个字不写也是常量。LaunchChoice.UNAVAILABLE 就是这么漏过第一版判据的。
+        Path source = write(directory, "Seam.java", """
+                package fx;
+
+                interface Seam {
+                    String UNAVAILABLE = "%s";
+
+                    int ask(String title, int count);
+                }
+                """.formatted(REGISTERED));
+
+        List<Finding> findings = StaticCheckRunner.check(List.of(source));
+
+        assertEquals(1, findings.size(), () -> "接口里的同值常量必须命中一条: " + findings);
+        assertEquals(RuleId.SC009, findings.get(0).rule(), "命中规则必须是 SC009");
+    }
+
+    @Test
     void theRegistryItselfMayDeclareItsOwnCodes(@TempDir Path directory) throws IOException {
         Path source = write(directory, "HostCodes.java", """
                 package dev.unimute.failure;

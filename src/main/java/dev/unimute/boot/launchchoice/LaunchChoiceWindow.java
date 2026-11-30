@@ -54,7 +54,7 @@ import javax.swing.SwingUtilities;
  *   <li>{@code 0..optionCount-1}：玩家按了回车，这是选中的下标；</li>
  *   <li>{@link #NO_DECISION}：玩家关窗或按 Esc —— <b>调用方必须按「没选」拒绝装载并停</b>，
  *       这里绝不替他挑一边，也不返回一个「看起来像选了」的 0；</li>
- *   <li>抛 {@link IllegalStateException}（带 {@link #UI_LAUNCH_CHOICE_UNAVAILABLE}）：
+ *   <li>抛 {@link IllegalStateException}（带 {@link dev.unimute.failure.HostCodes#UI_LAUNCH_CHOICE_UNAVAILABLE}）：
  *       没有图形环境、窗建不出来、等人时被中断 —— 同样是「问不了玩家」，同样拒绝装载。</li>
  * </ul>
  *
@@ -70,15 +70,6 @@ import javax.swing.SwingUtilities;
  * 两项都只为验收服务，产品路径不依赖它们。
  */
 public final class LaunchChoiceWindow {
-
-    /**
-     * 没有图形环境 / 窗建不出来 / 等人时被中断：<b>问不了玩家</b>，调用方按「没选」拒绝装载。
-     *
-     * <p>待登记：主导者已派 主 把它和 {@code UI_LOAD_REPORT_UNREADABLE}、{@code UI_EARLY_TEXT_NOT_ASCII}
-     * 同批登记进 {@code failure/HostCodes}。落地之后这里改成引用 {@code HostCodes} 的那个常量并删掉本地定义，
-     * 否则同一个串会有两处定义——今天已经在 {@code UI_LOAD_REPORT_UNAVAILABLE} 上栽过一次。
-     */
-    public static final String UI_LAUNCH_CHOICE_UNAVAILABLE = "UI_LAUNCH_CHOICE_UNAVAILABLE";
 
     /** 玩家没做选择（关窗 / Esc）。不是失败，是「停在那儿等」的那个状态本身。 */
     public static final int NO_DECISION = -1;
@@ -119,7 +110,7 @@ public final class LaunchChoiceWindow {
      * @param lines       内容行，{@code LaunchChoiceModel#lines()} 的原样输出，<b>最后 {@code optionCount} 行是选项</b>
      * @param optionCount 选项个数
      * @return 选中的下标，或 {@link #NO_DECISION}（玩家没选）
-     * @throws IllegalStateException 没有图形环境 / 窗建不出来 / 被中断，带 {@link #UI_LAUNCH_CHOICE_UNAVAILABLE}
+     * @throws IllegalStateException 没有图形环境 / 窗建不出来 / 被中断，带 {@link dev.unimute.failure.HostCodes#UI_LAUNCH_CHOICE_UNAVAILABLE}
      * @throws IllegalArgumentException 内容行不够、选项个数 &lt; 1、或内容行里带着本该归本窗的排版
      */
     public static int ask(String title, List<String> lines, int optionCount) {
@@ -335,12 +326,12 @@ public final class LaunchChoiceWindow {
 
     /** 问不了玩家的唯一出口：带码抛出，绝不返回一个「看起来像选了」的值。 */
     private static IllegalStateException unavailable(String reason, Throwable cause) {
-        System.out.println("UNIMUTE_LAUNCH_CHOICE result=unavailable code=" + UI_LAUNCH_CHOICE_UNAVAILABLE
+        System.out.println("UNIMUTE_LAUNCH_CHOICE result=unavailable code=" + dev.unimute.failure.HostCodes.UI_LAUNCH_CHOICE_UNAVAILABLE
                 + " reason=" + reason + (cause == null ? "" : " · " + cause));
         System.out.flush();
         return cause == null
-                ? new IllegalStateException(UI_LAUNCH_CHOICE_UNAVAILABLE + ": " + reason)
-                : new IllegalStateException(UI_LAUNCH_CHOICE_UNAVAILABLE + ": " + reason, cause);
+                ? new IllegalStateException(dev.unimute.failure.HostCodes.UI_LAUNCH_CHOICE_UNAVAILABLE + ": " + reason)
+                : new IllegalStateException(dev.unimute.failure.HostCodes.UI_LAUNCH_CHOICE_UNAVAILABLE + ": " + reason, cause);
     }
 
     /**

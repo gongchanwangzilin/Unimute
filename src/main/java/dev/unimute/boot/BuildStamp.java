@@ -2,6 +2,7 @@ package dev.unimute.boot;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Optional;
 import java.util.Properties;
 
 /**
@@ -92,8 +93,9 @@ public final class BuildStamp {
     }
 
     private static BuildStamp resolve() {
-        Properties properties = packaged();
-        if (properties != null) {
+        Optional<Properties> packaged = packaged();
+        if (packaged.isPresent()) {
+            Properties properties = packaged.get();
             return of(properties.getProperty(KEY_SHA), properties.getProperty(KEY_TIME),
                     properties.getProperty(KEY_TREE));
         }
@@ -120,24 +122,30 @@ public final class BuildStamp {
                 : new BuildStamp(UNKNOWN, UNKNOWN, UNKNOWN);
     }
 
-    private static Properties packaged() {
-        try (InputStream stream = BuildStamp.class.getResourceAsStream(RESOURCE)) {
-            if (stream == null) {
-                return null;
-            }
+    /**
+     * 包内那份清单；不存在时是 {@link Optional#empty()}。
+     *
+     * <p>「资源不存在」不是错误，而是一个**可分辨的状态**：说明这次不是入口 jar（Gradle 直跑），
+     * 所以走 Optional 而不是 null 守卫——空值是缺席，不是失败，两者的下游行为不同。
+     */
+    private static Optional<Properties> packaged() {
+        return Optional.ofNullable(BuildStamp.class.getResourceAsStream(RESOURCE)).map(BuildStamp::load);
+    }
+
+    /** 读包内清单；读不出来走缺陷汇（这一行坏了不该让游戏起不来，但必须留痕）。 */
+    private static Properties load(InputStream stream) {
+        try (InputStream closing = stream) {
             Properties properties = new Properties();
-            properties.load(stream);
+            properties.load(closing);
             return properties;
         } catch (IOException unreadable) {
-            // 读不出来是一种缺陷，但**不许拿启动来报**：这一行是「我在哪一版上」的注解，
-            // 它坏了不该让游戏起不来。抛到调用方那里没有能处理的人，所以在这里落成缺陷行。
-            reportDefect(unreadable);
-            return null;
+            return reportDefect(unreadable);
         }
     }
 
     /** 构建戳读不出来：打一行带码的缺陷，然后按「没有戳」继续。 */
-    private static void reportDefect(IOException unreadable) {
+    private static Properties reportDefect(IOException unreadable) {
         System.err.println("UNIMUTE_BUILD_DEFECT reason=" + RESOURCE + " 读不出来: " + unreadable);
+        return new Properties();
     }
 }

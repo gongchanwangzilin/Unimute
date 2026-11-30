@@ -335,6 +335,46 @@ public final class HostNameMappings {
     }
 
     /**
+     * 一次类查询的三种结局。
+     *
+     * <p>{@link #classNameOrSame} 把后两种折成同一根字符串，消费方于是分不清「这个类本来就叫这个名」
+     * 和「我们的表里根本没有这个类」——两者的后续动作完全相反（前者照常，后者说明这一格是我们的视野缺口，
+     * 不许当成「不需要映射」放过去）。真实事故：{@code net.minecraft.server.MinecraftServer} 在生成器里被
+     * 「同名 = 不用一行」的判据跳过，于是它的 276 条成员行整批不进表，而消费方只看到「查不到」。
+     */
+    public sealed interface ClassResolution
+            permits ClassResolution.Mapped, ClassResolution.Identity, ClassResolution.Absent {
+
+        /** 有对照：目标命名空间里它叫 {@code target}。 */
+        record Mapped(String target) implements ClassResolution {}
+
+        /** 表里登记过，但两个命名空间同名（上游从未混淆的入口类就是这样）。 */
+        record Identity() implements ClassResolution {}
+
+        /** 表里没有这一行，{@code reason} 说明查的是哪张表、多少行、这个名字缺的是哪一侧。 */
+        record Absent(String reason) implements ClassResolution {}
+    }
+
+    /**
+     * 查一个类名在<b>本表</b>里的地位：有对照 / 同名 / 表里没有。
+     *
+     * <p>「表里没有」必须能被说清是哪一种缺席，所以 {@link ClassResolution.Absent#reason()} 带上表的名字与行数，
+     * 由消费方原样打出来——这一格出问题时，最先要知道的是「我们查了几行」。
+     */
+    public ClassResolution resolveClass(String sourceInternalName) {
+        java.util.Objects.requireNonNull(sourceInternalName, "sourceInternalName");
+        if (!targetBySource.containsKey(sourceInternalName)) {
+            return new ClassResolution.Absent(
+                    "映射表(namespace=" + namespace + "，登记 " + targetBySource.size() + " 个类)里没有 "
+                            + sourceInternalName + "；这是「我们没生成这一行」，不是「不需要映射」");
+        }
+        String target = targetBySource.get(sourceInternalName);
+        return target.equals(sourceInternalName)
+                ? new ClassResolution.Identity()
+                : new ClassResolution.Mapped(target);
+    }
+
+    /**
      * 映射表里登记过的全部混淆类名（升序）。
      *
      * <p>为什么需要它：只靠成员条目反推「有哪些类」会漏掉<b>有类级映射但没有成员条目</b>的类

@@ -69,15 +69,45 @@ public final class MixinPreflight {
     }
 
     /**
+     * 可选配置被跳过这件事的码：目标不在宿主，而配置写了 {@code required=false}，于是这条配置整体不生效。
+     *
+     * <p><b>它不是缺口债</b>：模组没写错，我们也没缺能力，是目标类确实不在这一版里（或成员确实不在那个类上）。
+     * 但「跳过」必须带码落在台账上——此前这条路径只往 {@code Plan.optionalInapplicable} 里塞一个记录、
+     * 报告侧不认它，于是玩家少一次注入、日志里一个字都没有。
+     *
+     * <p>登记点由 L1 落在码表里；落地后本常量换成那张表的引用（与
+     * {@code CLIENT_RENDER_TYPE_PATCH_ABSENT} 同一处置：名字一字不差，登记方是唯一出处）。
+     */
+    public static final String MIXIN_OPTIONAL_TARGET_ABSENT = "MIXIN_OPTIONAL_TARGET_ABSENT";
+
+    /**
      * required=false 的配置在目标无法从宿主解析时不拒绝加载，而是记入静态计划，指明哪一份注入被跳过。
+     *
+     * <p>{@link #reason()} 是给人看的那一行：为什么跳过（目标类不在／成员不在）、我们查到哪一层、
+     * 以及它属于「本次放弃了什么」而不是「模组写错了」。只记「跳过了一条」等于把结论和证据分开，
+     * 读的人无从复核。
      *
      * @param mixinClass 声明注入的 Mixin 类全限定名
      * @param target     无法解析的目标（{@code 类#成员}）
      * @param declaredBy 声明该 Mixin 的模组标识
      * @param origin     声明位置
+     * @param reason     跳过理由：具体解析码、覆盖度证据、上游语义与人话解释
      */
     public record OptionalMixinInapplicable(
-            String mixinClass, String target, String declaredBy, UmIr.Origin origin) {}
+            String mixinClass, String target, String declaredBy, UmIr.Origin origin, String reason) {
+
+        public OptionalMixinInapplicable {
+            if (reason == null || reason.isBlank()) {
+                throw new IllegalArgumentException(
+                        "optionalMixinInapplicable.reason 不得为空：跳过必须写清为什么，否则就是静默少做");
+            }
+        }
+
+        /** 台账码：这一条属于「本次放弃了什么」，不进任何拒绝桶。 */
+        public String code() {
+            return MIXIN_OPTIONAL_TARGET_ABSENT;
+        }
+    }
 
     /**
      * 声明的侧别与宿主侧别不兼容、因此不进入静态计划的注入。
@@ -367,7 +397,13 @@ public final class MixinPreflight {
                                 mixinClass.className(),
                                 target.targetClass() + "#" + target.member(),
                                 mod.mod().id(),
-                                target.origin()));
+                                target.origin(),
+                                "可选配置里的注入目标不在宿主：" + unresolved.refusal().detail()
+                                        + "（具体解析码 " + unresolved.refusal().code() + "）；"
+                                        + registry.coverageEvidence(target.targetClass()).describe()
+                                        + "；配置写了 required=false，按上游语义这条配置整体跳过，"
+                                        + "模组其余部分照常加载——所以这不是拒绝，也不是我们的缺口债，"
+                                        + "但功能确实少了这一条，必须让玩家看见"));
                     }
                 }
             }

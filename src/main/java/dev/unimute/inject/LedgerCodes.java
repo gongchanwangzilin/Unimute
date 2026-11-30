@@ -233,4 +233,14 @@ public final class LedgerCodes {
 
     private LedgerCodes() {
     }
+
+    /**
+     * 读取端核对：这个码是否登记在 {@code dev.unimute.failure.LedgerCodes} 那张唯一的表里。
+     *
+     * <p>存在的理由只有一个——报表读端要能回答「这条台账的码我们认识吗」。不认识的码在按码聚合里
+     * 会落进「其它」，一条真实的放弃就这么消失；所以读端宁可当场失败，也不把它当成一条普通记录。
+     */
+    public static boolean isRegistered(String code) {
+        return dev.unimute.failure.LedgerCodes.isLedgerCode(code);
+    }
 }

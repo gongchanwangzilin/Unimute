@@ -549,7 +549,8 @@ public final class Arbitrator {
                 refusal.subject(),
                 what,
                 "Loading anyway would hand the mod a missing or wrong version; it would fail later, far from the cause.",
-                List.of("code=" + refusal.code() + " clause=" + refusal.clause() + " detail=" + refusal.detail()),
+                List.of(dev.unimute.failure.RefusalLine.fields()
+                        .code(refusal.code()).clause(refusal.clause()).detail(refusal.detail()).render()),
                 remedy,
                 AttributionTable.Debt.MOD_CONFLICT,
                 sides,

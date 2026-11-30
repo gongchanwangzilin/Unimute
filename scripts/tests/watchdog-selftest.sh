@@ -40,7 +40,7 @@ public final class WatchdogProbe {
         Watchdog.start(gameDir);
         Watchdog.note("mods", "3 个：a.jar, b.jar, c.jar");
         Watchdog.note("mappings", "mojmap-intermediary-5e1a8709.tiny");
-        Watchdog.stage("boot:args", "gameDir=" + gameDir, 0);
+        Watchdog.stage(Watchdog.STAGE_ARGUMENTS, "gameDir=" + gameDir, 0);
         switch (mode) {
             case "advance" -> advance();
             case "stall" -> stall();
@@ -52,10 +52,13 @@ public final class WatchdogProbe {
     }
 
     private static void advance() throws Exception {
-        String[] stages = {"boot:host-loader", "boot:client-jar", "boot:mods-scan", "boot:registry-active",
-            "mod:mod-ctor", "mod:side-dist", "mod:config", "mod:eventbus", "mod:registry", "mod:items",
-            "mod:fluids", "mod:capabilities", "mod:network", "mod:client", "mod:util", "mod:fml-misc",
-            "mod:misc", "boot:main-loop"};
+        // 用常量发阶段：常量值写错时，下面按字面量做的 grep 立刻红——验的是真值，不是「两处一致」的自说。
+        String[] stages = {Watchdog.STAGE_HOST_LOADER, Watchdog.STAGE_CLIENT_JAR, Watchdog.STAGE_MODS_SCAN,
+            Watchdog.STAGE_REGISTRY_ACTIVE, Watchdog.STAGE_MOD_CTOR, Watchdog.STAGE_MOD_SIDE_DIST,
+            Watchdog.STAGE_MOD_CONFIG, Watchdog.STAGE_MOD_EVENTBUS, Watchdog.STAGE_MOD_REGISTRY,
+            Watchdog.STAGE_MOD_ITEMS, Watchdog.STAGE_MOD_FLUIDS, Watchdog.STAGE_MOD_CAPABILITIES,
+            Watchdog.STAGE_MOD_NETWORK, Watchdog.STAGE_MOD_CLIENT, Watchdog.STAGE_MOD_UTIL,
+            Watchdog.STAGE_MOD_FML_MISC, Watchdog.STAGE_MOD_MISC, Watchdog.STAGE_MAIN_LOOP};
         int[] classes = {0, 0, 0, 0, 5, 2, 3, 5, 5, 4, 5, 2, 3, 6, 3, 3, 13, 0};
         for (int index = 0; index < stages.length; index++) {
             if (stages[index].equals("boot:registry-active")) {
@@ -75,13 +78,13 @@ public final class WatchdogProbe {
         // 卡在注册表激活**之前**的模组构造：转储必须能说出 registry.active=false
         Watchdog.note(Watchdog.NOTE_REGISTRY_ACTIVE, "false");
         Watchdog.note(Watchdog.NOTE_MODS_CONSTRUCTED, "1/4");
-        Watchdog.stage("boot:registry-active", "还没激活", 0);
-        Watchdog.stage("mod:items", "卡在这一段", 4);
+        Watchdog.stage(Watchdog.STAGE_REGISTRY_ACTIVE, "还没激活", 0);
+        Watchdog.stage(Watchdog.STAGE_MOD_ITEMS, "卡在这一段", 4);
         Thread.sleep(9_000L);
     }
 
     private static void deadline() throws Exception {
-        Watchdog.stage("mod:registry", "等硬上限", 5);
+        Watchdog.stage(Watchdog.STAGE_MOD_REGISTRY, "等硬上限", 5);
         Thread.sleep(60_000L);
     }
 
@@ -95,9 +98,9 @@ public final class WatchdogProbe {
     }
 
     private static void backwards() throws Exception {
-        Watchdog.stage("boot:mods-scan", "先扫模组", 0);
-        Watchdog.stage("mod:mod-ctor", "开始构造", 5);
-        Watchdog.stage("boot:client-jar", "往回跳（接线错）", 0);
+        Watchdog.stage(Watchdog.STAGE_MODS_SCAN, "先扫模组", 0);
+        Watchdog.stage(Watchdog.STAGE_MOD_CTOR, "开始构造", 5);
+        Watchdog.stage(Watchdog.STAGE_CLIENT_JAR, "往回跳（接线错）", 0);
         Thread.sleep(500L);
     }
 }

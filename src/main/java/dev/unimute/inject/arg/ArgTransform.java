@@ -156,9 +156,25 @@ public final class ArgTransform {
     private static Attempt rewriteOf(ArgPlan plan, ArgPoint point, Instruction instruction, HandlerMethod handler) {
         Type rewritten;
         if (plan.kind() == ArgKind.MODIFY_VARIABLE) {
-            if (!instruction.isStore() && !instruction.isLoad()) {
-                return fail(plan, "槽位语义只落在 STORE/LOAD 上，而第 " + point.instructionIndex()
-                        + " 条指令是 " + instruction.describe());
+            // INVOKE_ASSIGN / JUMP 这两类注入点上没有「被存的那一格」可比对：落点可能正好落在一条
+            // ILOAD 上，按 LOAD 的语义改就成了「读出来改一改又丢掉」，局部变量本身没更新。所以这两类
+            // 一律走 LOCAL（读槽—过处理器—写回），判据是注入点种类而不是落点指令的操作码。
+            boolean localPoint = plan.at().kind() == dev.unimute.inject.AtKind.INVOKE_ASSIGN
+                    || plan.at().kind() == dev.unimute.inject.AtKind.JUMP;
+            if (localPoint || (!instruction.isStore() && !instruction.isLoad())) {
+                // 非 STORE/LOAD 的注入点（INVOKE_ASSIGN / JUMP）：变量由 LocalVariableTable 定位，
+                // 值不在栈上，按槽位读—过处理器—写回。上游 ModifyVariableInjector 正是这样：它靠
+                // LocalVariableDiscriminator 读注入点处的 LVT 快照找变量，不靠那一条 store。
+                if (point.variableSlot().isEmpty()) {
+                    return fail(plan, "@ModifyVariable 在非 STORE/LOAD 注入点上没有定位到槽位："
+                            + point.describe());
+                }
+                Type capture = plan.handler().parameters()[0];
+                if (!capture.equals(Type.getType("V")) && plan.handler().parameters().length > 0) {
+                    return shape(plan, point, instruction, handler, capture, Placement.LOCAL,
+                            point.variableSlot().getAsInt());
+                }
+                return fail(plan, "@ModifyVariable 的处理器没有捕获类型：" + plan.handler().member());
             }
             if (point.variableSlot().isEmpty() || point.variableSlot().getAsInt() != instruction.varIndex()) {
                 return fail(plan, "@ModifyVariable 的槽位与第 " + point.instructionIndex() + " 条指令对不上："
@@ -209,8 +225,10 @@ public final class ArgTransform {
             return fail(plan, "处理器 " + handler.name() + handler.descriptor() + " 与被改写的那一格类型不符："
                     + "第 " + point.instructionIndex() + " 条指令上需要 " + expected);
         }
+        int localSlot = placement == Placement.LOCAL ? operandIndex : -1;
         return new Attempt(
-                Optional.of(new Rewrite(instruction, rewritten, handler, placement, operandIndex)),
+                Optional.of(new Rewrite(instruction, rewritten, handler, placement,
+                        placement == Placement.LOCAL ? -1 : operandIndex, localSlot)),
                 Optional.empty());
     }
 
@@ -258,7 +276,15 @@ public final class ArgTransform {
     }
 
     /** 处理器插在原指令的哪一侧。 */
-    private enum Placement { BEFORE, AFTER, INVOKE }
+    /**
+     * 处理器插在哪里，以及那一刻被改的值在哪。
+     *
+     * <p>{@code BEFORE}/{@code AFTER} 是 {@code STORE}/{@code LOAD} 的两种：值还在栈顶、或刚出槽；
+     * {@code INVOKE} 是实参（值夹在整条调用的操作数里）；{@code LOCAL} 是「值既不在栈上也不在这一次
+     * 存取上」——{@code @ModifyVariable(at=INVOKE_ASSIGN|JUMP)} 落在赋值之后或跳转指令上，那里要按槽位
+     * 读一次、过处理器、写回去。
+     */
+    private enum Placement { BEFORE, AFTER, INVOKE, LOCAL }
 
     /**
      * 一处改写：原指令、被改写那一格的类型、处理器、插入位置、以及那一格在操作数里的序号。
@@ -266,7 +292,8 @@ public final class ArgTransform {
      * <p>{@code operandIndex} 只对 {@code INVOKE} 有意义（实参在栈上的第几格），STORE/LOAD 上记 -1。
      */
     private record Rewrite(
-            Instruction instruction, Type type, HandlerMethod handler, Placement placement, int operandIndex) {}
+            Instruction instruction, Type type, HandlerMethod handler, Placement placement, int operandIndex,
+            int localSlot) {}
 
     /** 目标方法里的一条指令（只留本变换用得着的字段）。 */
     private record Instruction(int index, int opcode, String owner, String name, String descriptor, int varIndex) {
@@ -483,6 +510,17 @@ public final class ArgTransform {
          * {@code STORE}/{@code LOAD} 只搬那一格。两种形态共用同一段搬运，槽位分配也共用一条规则。
          */
         private void emitThroughHandler(Rewrite rewrite) {
+            if (rewrite.placement() == Placement.LOCAL) {
+                // 值不在栈上：按槽位读一次、过处理器、写回同一个槽。
+                mv.visitVarInsn(rewrite.type().getOpcode(Opcodes.ILOAD), rewrite.localSlot());
+                if (rewrite.handler().needsReceiver()) {
+                    throw new IllegalStateException("LOCAL 形态的处理器还没实现接收者形参："
+                            + rewrite.handler().name() + rewrite.handler().descriptor());
+                }
+                emitHandler(rewrite);
+                mv.visitVarInsn(rewrite.type().getOpcode(Opcodes.ISTORE), rewrite.localSlot());
+                return;
+            }
             List<Type> transported = rewrite.placement() == Placement.INVOKE
                     ? operandsOf(rewrite.instruction())
                     : List.of(rewrite.type());

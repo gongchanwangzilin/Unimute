@@ -65,6 +65,20 @@ public final class RegistryBridge {
     /** {@code Registry#getKey()} 的 intermediary 名：返回这张表自己的 ResourceKey。 */
     static final String REGISTRY_KEY_METHOD = "method_30517";
 
+    /**
+     * {@code Registry#get(ResourceLocation)} 的 intermediary 名（取自索引 jar 的 {@code javap -p} 原样：
+     * {@code public abstract java.lang.Object method_10223(net.minecraft.class_2960)}）。
+     * 模组侧对应 {@code ForgeRegistries.X.getValue(id)}。
+     */
+    static final String REGISTRY_GET_METHOD = "method_10223";
+
+    /**
+     * {@code Registry#getKey(Object)} 的 intermediary 名（同上原样：
+     * {@code public abstract net.minecraft.class_2960 method_10221(java.lang.Object)}）。
+     * 模组侧对应 {@code ForgeRegistries.X.getKey(value)}。
+     */
+    static final String REGISTRY_GET_KEY_METHOD = "method_10221";
+
     /** {@code ResourceKey#location()} 的 intermediary 名。 */
     static final String KEY_LOCATION_METHOD = "method_29177";
 
@@ -93,6 +107,11 @@ public final class RegistryBridge {
     /** 最近一次算出的摘要行：崩溃页与界面读它，不另算。 */
     private static Summary lastSummary;
     private static Map<Long, Object> landedValues = new HashMap<>();
+
+    /** 「键 → 注册表实例」索引与产出它的加载器：同一个判断只算一次，换加载器才重算。 */
+    private static volatile Map<String, Object> vanillaIndex;
+
+    private static volatile ClassLoader vanillaIndexLoader;
     private static long nextHandle = 1L;
 
     private RegistryBridge() {}
@@ -494,6 +513,82 @@ public final class RegistryBridge {
     }
 
     /**
+     * 按注册表键（{@code minecraft:item}）取这一次运行的原版注册表实例。
+     *
+     * <p>这是 <b>读</b> 的那一面：{@code ForgeRegistries.ITEMS.getValue(id)} 这类调用要的是一张真表，
+     * 不是空表也不是 null。索引与落地用的是同一份 {@link #vanillaRegistries(ClassLoader)}——
+     * 「哪个字段是哪张表」只许有一份判断，两处各算一遍必然在某天分叉。
+     *
+     * @return 表实例；这张表不存在（或是本版本没有的注册表）时为空
+     */
+    public static Optional<Object> registryByName(String registryName) {
+        Objects.requireNonNull(registryName, "registryName");
+        return Optional.ofNullable(registryIndex().get(registryName));
+    }
+
+    /**
+     * 表里按标识符取值。
+     *
+     * @return 注册到那个标识符的值；**表里没有这一条时为空**（上游 {@code getValue} 此时给 null，
+     *         「没有」是真实答案，不是我们的缺口）
+     */
+    public static Optional<Object> valueOf(String registryName, String namespace, String path) {
+        Object registry = registryByName(registryName).orElseThrow(() -> new Absent(
+                LANDING_GAP_CODE, "本版本没有注册表 " + registryName + "，取不了值"));
+        ClassLoader loader = requireLoader();
+        Object identifier = vanillaIdentifier(loader, namespace, path);
+        Method get = method(load(loader, VANILLA_REGISTRY), REGISTRY_GET_METHOD,
+                load(loader, VANILLA_IDENTIFIER));
+        return Optional.ofNullable(invoke(get, registry, identifier));
+    }
+
+    /**
+     * 一个值在某张表里的键。
+     *
+     * @return 那条值的标识符；值不在这张表里时为空（上游 {@code getKey} 此时给 null）
+     */
+    public static Optional<Object> keyOf(String registryName, Object value) {
+        Objects.requireNonNull(value, "value");
+        Object registry = registryByName(registryName).orElseThrow(() -> new Absent(
+                LANDING_GAP_CODE, "本版本没有注册表 " + registryName + "，取不了键"));
+        ClassLoader loader = requireLoader();
+        Method key = method(load(loader, VANILLA_REGISTRY), REGISTRY_GET_KEY_METHOD, Object.class);
+        return Optional.ofNullable(invoke(key, registry, value));
+    }
+
+    /** 「键 → 注册表实例」索引，按加载器缓存：同一进程换加载器才重建（换加载器意味着换了一次装载）。 */
+    private static Map<String, Object> registryIndex() {
+        ClassLoader loader = requireLoader();
+        Map<String, Object> cached = vanillaIndex;
+        if (cached != null && vanillaIndexLoader == loader) {
+            return cached;
+        }
+        Map<String, Object> built = vanillaRegistries(loader);
+        vanillaIndex = built;
+        vanillaIndexLoader = loader;
+        return built;
+    }
+
+    private static ClassLoader requireLoader() {
+        ClassLoader loader = HostLoaderHandle.get();
+        if (loader == null) {
+            throw new Absent(LANDING_GAP_CODE,
+                    "宿主加载器还没挂上（HostLoaderHandle 为空），取不到原版注册表——这是一次过早的查询，不是模组的错");
+        }
+        return loader;
+    }
+
+    /** 按「名字 + 形参类型」取方法：只按名字取会命中同名的重载（同描述符两个成员在这个版本里是常态）。 */
+    private static Method method(Class<?> owner, String name, Class<?> parameterType) {
+        try {
+            return owner.getMethod(name, parameterType);
+        } catch (NoSuchMethodException absent) {
+            throw new Absent(LANDING_GAP_CODE, owner.getName() + " 里没有 " + name + "(" + parameterType.getName()
+                    + ")：我们的 intermediary 名与这一份客户端 jar 对不上");
+        }
+    }
+
+    /**
      * 把账上的延迟项真的塞进原版注册表。
      *
      * @param loader 宿主加载器：原版类型只能在这里解析，不允许出现在应用加载器的常量池里
@@ -745,6 +840,17 @@ public final class RegistryBridge {
     private static Object invoke(Method method, Object target) {
         try {
             return method.invoke(target);
+        } catch (IllegalAccessException denied) {
+            throw new Absent(LANDING_GAP_CODE, "调不到 " + method + "：" + denied);
+        } catch (InvocationTargetException thrown) {
+            throw new Absent(LANDING_GAP_CODE, method + " 抛了：" + thrown.getCause());
+        }
+    }
+
+    /** 调用一个单参方法；抛了或不可访问都是带码缺口，不吞。 */
+    private static Object invoke(Method method, Object target, Object argument) {
+        try {
+            return method.invoke(target, argument);
         } catch (IllegalAccessException denied) {
             throw new Absent(LANDING_GAP_CODE, "调不到 " + method + "：" + denied);
         } catch (InvocationTargetException thrown) {

@@ -19,9 +19,10 @@ import net.minecraftforge.registries.IForgeRegistry;
  *   <li>{@code register(String, T)}：上游是立即注册。我们把它转成同一条延迟落地路径
  *       （{@code RegistryBridge.deferred}），落地结果同样逐条进报告——语义差别只在「立即/随总线」，
  *       而我们有总线之前只能走后者。这条差别写在 {@link #register} 的注释里，不藏。</li>
- *   <li>{@code getValue}/{@code getKey}：需要「按标识符查已落地的注册表」，宿主目前没有这个查询口
- *       （落地点只回写 {@code RegistryObject} 句柄）。抛 {@link UnsupportedOperationException} 并说清原因，
- *       不返回 null 假装「没有这一条」。</li>
+ *   <li>{@code getValue}/{@code getKey}：**真值**，来自这一次运行的原版注册表
+ *       （{@code RegistryBridge} 按表自身的注册键定位，与落地共用同一份索引）。
+ *       表里没有这一条时按上游语义给 {@code null}；表本身缺失或宿主还没挂上则带码抛——
+ *       那两种情形下的 {@code null} 会把我们的视野缺失算成模组数据缺失。</li>
  * </ul>
  */
 public final class ForgeRegistryHandle implements IForgeRegistry<Object> {
@@ -62,19 +63,26 @@ public final class ForgeRegistryHandle implements IForgeRegistry<Object> {
         RegistryBridge.deferred(namespace, path, this, () -> value);
     }
 
-    /** 未实现：宿主没有「按标识符查已落地注册表」的查询口（见类注释）。 */
+    /**
+     * 按标识符查这张表里的值。
+     *
+     * <p>真值来自**这一次运行的原版注册表**（{@code RegistryBridge.registryByName} 按表自身的注册键定位，
+     * 与落地用的是同一份索引）。上游在这里找不到时返回 {@code null}，模组也照此判空——
+     * 所以「表里没有这一条」给 {@code null} 是**真实答案**，不是我们的降级；
+     * 只有「这张表本身不存在」或「宿主还没挂上」才带码抛，因为那两种情形下的 {@code null}
+     * 会被模组读成「这个方块/物品不存在」，把 OUR 的视野缺失算成模组数据缺失。
+     */
     @Override
     public Object getValue(class_2960 key) {
-        throw new UnsupportedOperationException(
-                "本加载器还没有「按标识符查注册表」的查询口：" + registryName + "#getValue(" + key + ") 无法执行"
-                        + "（上游此时返回注册值或 null；我们返回 null 会被读成「这条不存在」）");
+        Objects.requireNonNull(key, "key");
+        return RegistryBridge.valueOf(registryName, key.method_12832(), key.method_12836()).orElse(null);
     }
 
-    /** 未实现：同上，反查标识符需要同一个查询口。 */
+    /** 按值反查标识符；值不在这张表里时给 {@code null}（上游同样如此）。缺失的两种情形见 {@link #getValue}。 */
     @Override
     public class_2960 getKey(Object value) {
-        throw new UnsupportedOperationException(
-                "本加载器还没有「按注册值反查标识符」的查询口：" + registryName + "#getKey(" + value + ") 无法执行");
+        Objects.requireNonNull(value, "value");
+        return RegistryBridge.keyOf(registryName, value).map(key -> (class_2960) key).orElse(null);
     }
 
     @Override

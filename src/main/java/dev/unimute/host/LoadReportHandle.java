@@ -1,5 +1,6 @@
 package dev.unimute.host;
 
+import dev.unimute.failure.HostCodes;
 import dev.unimute.failure.LoadReport;
 import java.util.Objects;
 import java.util.Optional;
@@ -24,16 +25,13 @@ import java.util.function.Supplier;
  * 不会出现两份内容相近、字段不同的报表。
  *
  * <p>未发布时 {@link #current()} 返回空，由调用方翻成界面上的 {@code UNKNOWN} 并带码
- * （{@value #UNAVAILABLE}）——不返回空报告冒充「什么都没放弃」。
+ * （{@link HostCodes#UI_LOAD_REPORT_UNAVAILABLE}）——不返回空报告冒充「什么都没放弃」。
  *
  * <p><b>为什么放在这个包而不是 {@code host.builtin}。</b>与 {@link HostLoaderHandle} 同一个理由：
  * {@code host.builtin} 被宿主加载器 child-first 独占定义，里面每个类都有两份；静态状态放那里，
  * 写进去的那份与读出来的那份不是同一个对象，界面就永远拿到「未发布」。
  */
 public final class LoadReportHandle {
-
-    /** 未发布时的码：界面与日志里必须出现它，而不是留白或猜一个「0 项」。 */
-    public static final String UNAVAILABLE = "UI_LOAD_REPORT_UNAVAILABLE";
 
     /** 重复发布时的码：一次启动只有一个来源，第二次发布说明有人把两批事实混在了一起。 */
     public static final String ALREADY_PUBLISHED = "UI_LOAD_REPORT_ALREADY_PUBLISHED";
@@ -63,14 +61,6 @@ public final class LoadReportHandle {
     }
 
     /**
-     * 取本次加载的报告：第一次读时求值并留住那一个实例。
-     *
-     * <p>求值失败（装配报表时真的抛了）直接往外抛，不折成空——把「装配坏了」显示成「算不出来」，
-     * 会让一次加载器缺陷看起来像模组没声明任何东西。
-     *
-     * @return 报告；来源从未登记时为空
-     */
-    /**
      * 清掉已发布的来源与已求值的那份：一次运行结束时调用。
      *
      * <p>{@code ALREADY_PUBLISHED} 防的是「一次启动发布两次」，不是「这个进程一辈子只能发布一次」；
@@ -82,6 +72,14 @@ public final class LoadReportHandle {
         verdictsReported = false;
     }
 
+    /**
+     * 取本次加载的报告：第一次读时求值并留住那一个实例。
+     *
+     * <p>求值失败（装配报表时真的抛了）直接往外抛，不折成空——把「装配坏了」显示成「算不出来」，
+     * 会让一次加载器缺陷看起来像模组没声明任何东西。
+     *
+     * @return 报告；来源从未登记时为空
+     */
     public static synchronized Optional<LoadReport> current() {
         if (resolved == null && source != null) {
             resolved = Objects.requireNonNull(source.get(), "reportSource 返回了 null，报表不许缺席");

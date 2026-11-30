@@ -560,6 +560,25 @@
           "ref": "dev.unimute.check.StaticCheckSecondSinkNameTest#secondSinkImplementationUnderAnotherNameIsReported"
         }
       ]
+    },
+    {
+      "id": "CLS-030",
+      "title": "诊断码只有一个定义处",
+      "statement": "已登记的宿主诊断码，其字符串值只允许在 dev.unimute.failure.HostCodes 里定义一次；其它类只许引用常量，不许再写一份同值字面量。两份定义迟早分出两个字面值，按码聚合的报表会把其中一半算成未登记码，一条真实降级凭空消失。由 SC009 执行。",
+      "enforcedBy": [
+        {
+          "kind": "RULE",
+          "ref": "SC009"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.check.HostCodeDuplicateConstantTest#aCopyOfARegisteredCodeOutsideHostCodesIsReported"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.check.HostCodeDuplicateConstantTest#theRegistryItselfMayDeclareItsOwnCodes"
+        }
+      ]
     }
   ]
 }

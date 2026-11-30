@@ -1,12 +1,12 @@
 {
-  "frozenVersion" : "1.2.180",
+  "frozenVersion" : "1.2.181",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 2 项、变更 5 项、移除 1 项——新增 records/round19/removal-1906.json、src/test/java/dev/unimute/host/ModsButtonForgeGeometryTest.java；变更 contracts/version-identity.json、src/test/java/dev/unimute/convert/RefMapClassRenameTest.java、RefMapFieldEntryTest.java、RefMapMemberNameTest.java、RefMapSrgProjectionTest.java；移除 src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java；依据 CLS-003：按钮几何按 Forge 上游原文改固定坐标并换用例，RefMap 四个用例改显式传 profile（断言未动），version-identity 补 1.21.1 线",
-    "added" : [ "records/round19/removal-1906.json", "src/test/java/dev/unimute/host/ModsButtonForgeGeometryTest.java" ],
-    "changed" : [ "contracts/version-identity.json（39bc55d59ebdf6ca8fc5f60e00ea4036e68ef4963709581f46f16dc490ef057e → 9ef296378c734dcd5d66ddaebeb32e1630503f011809ea9b711b33459d4f4207）", "src/test/java/dev/unimute/convert/RefMapClassRenameTest.java（5d1fef51796fb547a49e287ead739b4e27b90ce39d856911442492d50067b8c0 → 931f1c4db08c3176838a91818e96da306a8a4da49ff041ee47c86dea86e8570f）", "src/test/java/dev/unimute/convert/RefMapFieldEntryTest.java（1afbb9cad8d44866e4d47456bcc871434015b56a51c253696cb0f655d1fae8f7 → a78e15b8252d6d49e9cffeb6bf55a94f3e05fb2a189a8e8af2c116ff7c85a2fd）", "src/test/java/dev/unimute/convert/RefMapMemberNameTest.java（80aa8e69df2da67151f3d321358022ec8ba950e04ae3527f1c175a2e95355952 → 7d8659a94f3721aa2c69032fedeba77f48d4bf56e267ed82e3e4a758c6b2821f）", "src/test/java/dev/unimute/convert/RefMapSrgProjectionTest.java（a8e9cc644be42e0e9aae40e10d5c613397368bea5e20a6da76412f12aa7e3d2c → 9e255b53cde1ebb3d4e0100d441e357e083ba0727a0796a311b26d7c7b4e6a1b）" ],
-    "removed" : [ "src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java" ]
+    "reason" : "新增 1 项、变更 3 项、移除 0 项——新增 src/test/java/dev/unimute/check/HostCodeDuplicateConstantTest.java（SC009 的四条用例）；变更 contracts/clauses.json（新增条款 CLS-030「诊断码只有一个定义处」，执行器 RULE:SC009 + 上面两条用例）、src/test/java/dev/unimute/host/builtin/LoadOutcomeModelTest.java（两处断言换成 HostCodes.UI_LOAD_REPORT_UNAVAILABLE，断言与期望值一字未改）、build.gradle（补冻结：22e5af5e8 抽 com.mojang.math 进 libs/ 时漏了重算，此清单自那笔起对不上，属记账红补记，不是本次改动）；依据 CLS-030、CLS-016（契约冻结）与 CLS-001（码表唯一入口）。",
+    "added" : [ "src/test/java/dev/unimute/check/HostCodeDuplicateConstantTest.java" ],
+    "changed" : [ "build.gradle（70cff17a75e53efd320245be48bf63751dcfe26e84f72f5d269a87612452407f → b6c99faeec41aa9fbd5da9877b9336800437be80729a0fe4cedea6c1479df3c0）", "contracts/clauses.json（d2e4d5489db57290fae201ab3f705800a3a6161e59f7c1a1b2d7703625ec8dd0 → 61c7f3196e730dff6907c5f2c8036ed61395d92a616a900b9106fd54d6d42da3）", "src/test/java/dev/unimute/host/builtin/LoadOutcomeModelTest.java（5fd8be863a972fef1023ffdb26c95f9d12ac187b15da42ad582df9bb9895f8a4 → 7b19ff93a714d0d40c419b3f0f2c07eab00e367e6ed74fdedb4ba0b833cdb9dd）" ],
+    "removed" : [ ]
   },
   "changes" : [ {
     "reason" : "CLS-016 归档：新增 9 项、变更 9 项、移除 0 项——新增 records/round6/monitoring-6001.json（第六轮监测记录）与 5 个静态检查样本、3 个测试类（LoaderMainTest / CommandCatalogTest 等），变更 ContractIntegrityTest.java（重算链校验、理由-vs-diff、方法级删除检测）、SealedFailureBranchTest.java、NeoForgeConverterTest.java、EntrypointArgumentPreflightTest.java、RealArtifactTest.java、StaticCheckRulesTest.java、ProductionPathCodesTest.java 与对应样本，全部是本轮门禁硬化与静态规则修复的实测。",
@@ -813,6 +813,11 @@
     "added" : [ "records/round19/removal-1906.json", "src/test/java/dev/unimute/host/ModsButtonForgeGeometryTest.java" ],
     "changed" : [ "contracts/version-identity.json（39bc55d59ebdf6ca8fc5f60e00ea4036e68ef4963709581f46f16dc490ef057e → 9ef296378c734dcd5d66ddaebeb32e1630503f011809ea9b711b33459d4f4207）", "src/test/java/dev/unimute/convert/RefMapClassRenameTest.java（5d1fef51796fb547a49e287ead739b4e27b90ce39d856911442492d50067b8c0 → 931f1c4db08c3176838a91818e96da306a8a4da49ff041ee47c86dea86e8570f）", "src/test/java/dev/unimute/convert/RefMapFieldEntryTest.java（1afbb9cad8d44866e4d47456bcc871434015b56a51c253696cb0f655d1fae8f7 → a78e15b8252d6d49e9cffeb6bf55a94f3e05fb2a189a8e8af2c116ff7c85a2fd）", "src/test/java/dev/unimute/convert/RefMapMemberNameTest.java（80aa8e69df2da67151f3d321358022ec8ba950e04ae3527f1c175a2e95355952 → 7d8659a94f3721aa2c69032fedeba77f48d4bf56e267ed82e3e4a758c6b2821f）", "src/test/java/dev/unimute/convert/RefMapSrgProjectionTest.java（a8e9cc644be42e0e9aae40e10d5c613397368bea5e20a6da76412f12aa7e3d2c → 9e255b53cde1ebb3d4e0100d441e357e083ba0727a0796a311b26d7c7b4e6a1b）" ],
     "removed" : [ "src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java" ]
+  }, {
+    "reason" : "新增 1 项、变更 3 项、移除 0 项——新增 src/test/java/dev/unimute/check/HostCodeDuplicateConstantTest.java（SC009 的四条用例）；变更 contracts/clauses.json（新增条款 CLS-030「诊断码只有一个定义处」，执行器 RULE:SC009 + 上面两条用例）、src/test/java/dev/unimute/host/builtin/LoadOutcomeModelTest.java（两处断言换成 HostCodes.UI_LOAD_REPORT_UNAVAILABLE，断言与期望值一字未改）、build.gradle（补冻结：22e5af5e8 抽 com.mojang.math 进 libs/ 时漏了重算，此清单自那笔起对不上，属记账红补记，不是本次改动）；依据 CLS-030、CLS-016（契约冻结）与 CLS-001（码表唯一入口）。",
+    "added" : [ "src/test/java/dev/unimute/check/HostCodeDuplicateConstantTest.java" ],
+    "changed" : [ "build.gradle（70cff17a75e53efd320245be48bf63751dcfe26e84f72f5d269a87612452407f → b6c99faeec41aa9fbd5da9877b9336800437be80729a0fe4cedea6c1479df3c0）", "contracts/clauses.json（d2e4d5489db57290fae201ab3f705800a3a6161e59f7c1a1b2d7703625ec8dd0 → 61c7f3196e730dff6907c5f2c8036ed61395d92a616a900b9106fd54d6d42da3）", "src/test/java/dev/unimute/host/builtin/LoadOutcomeModelTest.java（5fd8be863a972fef1023ffdb26c95f9d12ac187b15da42ad582df9bb9895f8a4 → 7b19ff93a714d0d40c419b3f0f2c07eab00e367e6ed74fdedb4ba0b833cdb9dd）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -852,6 +857,7 @@
     "src/test/java/dev/unimute/boot/ui/WindowTitleLogPolicyTest.java" : [ "aChangedReasonIsPrintedAgain", "identicalFailuresArePrintedOnceAndCounted", "successKeepsTheSetLineWheneverItHappens" ],
     "src/test/java/dev/unimute/boot/ui/WindowTitleMainLoopGateTest.java" : [ "awaitContains", "nothingIsTouchedUntilTheMainLoopStarts", "resetClosesTheGateAgain", "theGateOpensOnlyOnce" ],
     "src/test/java/dev/unimute/check/GapRulesTest.java" : [ "compliantGuardsProduceNoFindings", "count", "existingViolationFixtureGainsNoNewFindings", "gapFindingsAreOrderedByFileLineAndColumn", "gapFindingsPointAtTheGuardCondition", "gapViolationsHitExactlyTheMarkedLines", "newRulesAreBoundToTheSilentDegradationClause", "nonOptionalReceiversAreOutOfScope", "sourceLine" ],
+    "src/test/java/dev/unimute/check/HostCodeDuplicateConstantTest.java" : [ "aCopyOfARegisteredCodeOutsideHostCodesIsReported", "constantsOfOtherValuesAreNotReported", "describe", "theRegistryItselfMayDeclareItsOwnCodes", "theSameValueOutsideAStaticFinalConstantIsOutOfScope" ],
     "src/test/java/dev/unimute/check/SealedFailureBranchTest.java" : [ "compliantSealedSwitchesProduceNoFindings", "constantFallbackIsReportedOnTheCaseLine", "count", "existingViolationFixtureGainsNoNewFindings", "missingCoverageIsReportedAsLeavesNotIntermediateNodes", "mixedFallbackOfFieldAccessAndBareCallIsReported", "nestedSealedLeafCoverageIsExhaustive", "outOfScopeSelectorsAreNotJudged", "parentTypeFallbackCountsAsCoveringEveryPermittedSubtype", "ruleIsBoundToTheSealedConsumptionClause", "scanningTheWholeGapDirectoryYieldsTheSameFindingsAsEachFileAlone", "sealedFindingsAreOrderedByLine", "sealedFindingsPointAtSwitchOrCaseLine", "sealedViolationsHitExactlyTheMarkedLines", "sourceLine", "wholeTableConstantsAreNotPlaceholderFallbacks" ],
     "src/test/java/dev/unimute/check/SealedQualifiedLabelTest.java" : [ "count", "droppingOneQualifiedBranchStillTripsAndNamesTheDroppedType", "first", "judge", "qualifiedNestedLabelsCoveringEveryBranchAreClean", "second" ],
     "src/test/java/dev/unimute/check/StaticCheckRulesTest.java" : [ "abstainAnnotationMustCiteExistingClause", "abstainAnnotationSilencesRules", "cleanFixtureProducesNoFindings", "emptyInputIsNotAPass", "emptyRefusalSinkDeclarationsDoNotCountAsReporting", "mainSourcesProduceZeroFindings", "ruleFixturesProduceExpectedFindings", "ruleIdsAreUniqueAndBoundToClauses", "rulesAreDocumented", "sourceLine", "unparsableSourceFailsInsteadOfBeingSkipped", "x" ],
@@ -1127,10 +1133,10 @@
   },
   "files" : [ {
     "path" : "build.gradle",
-    "sha256" : "70cff17a75e53efd320245be48bf63751dcfe26e84f72f5d269a87612452407f"
+    "sha256" : "b6c99faeec41aa9fbd5da9877b9336800437be80729a0fe4cedea6c1479df3c0"
   }, {
     "path" : "contracts/clauses.json",
-    "sha256" : "d2e4d5489db57290fae201ab3f705800a3a6161e59f7c1a1b2d7703625ec8dd0"
+    "sha256" : "61c7f3196e730dff6907c5f2c8036ed61395d92a616a900b9106fd54d6d42da3"
   }, {
     "path" : "contracts/verification-commands.json",
     "sha256" : "1685ed20bb9dc06c4133f3edce9dfd54bfc99a295b53ecb06991b11fd6f1394c"
@@ -1395,6 +1401,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/check/GapRulesTest.java",
     "sha256" : "c35f8c044ed3c3f6063d14a67227990b59a79a3b501600ee70f267ed2dec7ddd"
+  }, {
+    "path" : "src/test/java/dev/unimute/check/HostCodeDuplicateConstantTest.java",
+    "sha256" : "dc45c9eb64a6c91f6f41f70323bb196df87dfd216116e1e9a9b868bcac222596"
   }, {
     "path" : "src/test/java/dev/unimute/check/SealedFailureBranchTest.java",
     "sha256" : "77023342dc3447437d80ad8898083846739a2d97c43573864fdba317401e48e6"
@@ -1895,7 +1904,7 @@
     "sha256" : "1fd7b7365474573829c6308e1af320957681c4568603c596de402a8c7f32aa2f"
   }, {
     "path" : "src/test/java/dev/unimute/host/builtin/LoadOutcomeModelTest.java",
-    "sha256" : "5fd8be863a972fef1023ffdb26c95f9d12ac187b15da42ad582df9bb9895f8a4"
+    "sha256" : "7b19ff93a714d0d40c419b3f0f2c07eab00e367e6ed74fdedb4ba0b833cdb9dd"
   }, {
     "path" : "src/test/java/dev/unimute/host/builtin/ModsButtonSelftestTriggerTest.java",
     "sha256" : "4bfc951b05c5f4fecb0caa008149c5b3ef2101da0f27784e9d1773a08de32d14"

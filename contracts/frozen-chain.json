@@ -1542,5 +1542,15 @@
     "parentCommit" : "33d07acc7a7f172ee364f2661879c19b88293631",
     "changed" : [ "contracts/version-identity.json", "records/round19/removal-1906.json", "src/test/java/dev/unimute/convert/RefMapClassRenameTest.java", "src/test/java/dev/unimute/convert/RefMapFieldEntryTest.java", "src/test/java/dev/unimute/convert/RefMapMemberNameTest.java", "src/test/java/dev/unimute/convert/RefMapSrgProjectionTest.java", "src/test/java/dev/unimute/host/ModsButtonForgeGeometryTest.java", "src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java" ],
     "reason" : "新增 2 项、变更 5 项、移除 1 项——新增 records/round19/removal-1906.json、src/test/java/dev/unimute/host/ModsButtonForgeGeometryTest.java；变更 contracts/version-identity.json、src/test/java/dev/unimute/convert/RefMapClassRenameTest.java、RefMapFieldEntryTest.java、RefMapMemberNameTest.java、RefMapSrgProjectionTest.java；移除 src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java；依据 CLS-003：按钮几何按 Forge 上游原文改固定坐标并换用例，RefMap 四个用例改显式传 profile（断言未动），version-identity 补 1.21.1 线"
+  }, {
+    "seq" : 154,
+    "version" : "1.2.181",
+    "manifestSha256" : "144f36f8a8aba0ed540a2af917dc019eb83980559cc8137bb541a5b9c2913a71",
+    "anchorSha256" : "555c932e5d99f0a0f8f835f6cadf1d7f57678870fbe34aa171e24a2b2badfd11",
+    "previousEntrySha256" : "7f11c11f546cf746a388c496652f6cbb867fb530eaaf8bad051c6f1740d156be",
+    "commit" : "0388e75034d160ce8ffe0ebebcc4e0d423ff5599",
+    "parentCommit" : "22e5af5e8dde8e715d8cb455a1543f26b640cd6d",
+    "changed" : [ "build.gradle", "contracts/clauses.json", "src/test/java/dev/unimute/check/HostCodeDuplicateConstantTest.java", "src/test/java/dev/unimute/host/builtin/LoadOutcomeModelTest.java" ],
+    "reason" : "新增 1 项、变更 3 项、移除 0 项——新增 src/test/java/dev/unimute/check/HostCodeDuplicateConstantTest.java（SC009 的四条用例）；变更 contracts/clauses.json（新增条款 CLS-030「诊断码只有一个定义处」，执行器 RULE:SC009 + 上面两条用例）、src/test/java/dev/unimute/host/builtin/LoadOutcomeModelTest.java（两处断言换成 HostCodes.UI_LOAD_REPORT_UNAVAILABLE，断言与期望值一字未改）、build.gradle（补冻结：22e5af5e8 抽 com.mojang.math 进 libs/ 时漏了重算，此清单自那笔起对不上，属记账红补记，不是本次改动）；依据 CLS-030、CLS-016（契约冻结）与 CLS-001（码表唯一入口）。"
   } ]
 }

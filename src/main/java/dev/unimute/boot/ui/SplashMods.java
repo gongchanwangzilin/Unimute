@@ -1,5 +1,6 @@
 package dev.unimute.boot.ui;
 
+import dev.unimute.failure.HostCodes;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -122,9 +123,6 @@ final class SplashMods {
         UNREADABLE
     }
 
-    /** 报告读不出来时界面与日志里的码：缺陷照旧要响，只是不再拿启动来响。 */
-    static final String REPORT_UNREADABLE = "UI_LOAD_REPORT_UNREADABLE";
-
     /**
      * 报告来源：按报告里的 {@code run} 身份判，不看文件修改时间。
      *
@@ -151,7 +149,8 @@ final class SplashMods {
 
     /** 读失败的唯一出口：码与原因打进台账，状态记 {@link Origin#UNREADABLE}（不折成过期、不静默）。 */
     private static Origin reportDefect(String reason, Consumer<String> out) {
-        out.accept("UNIMUTE_PROGRESS report=unreadable code=" + REPORT_UNREADABLE + " reason=" + reason);
+        out.accept("UNIMUTE_PROGRESS report=unreadable code=" + HostCodes.UI_LOAD_REPORT_UNREADABLE
+                + " reason=" + reason);
         return Origin.UNREADABLE;
     }
 

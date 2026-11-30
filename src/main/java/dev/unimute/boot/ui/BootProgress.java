@@ -25,6 +25,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 import dev.unimute.failure.EventCodes;
+import dev.unimute.failure.HostCodes;
 
 /**
  * 我们自己的启动界面：MC 起来之前那一段由我们画，MC 窗口一出现就退场。
@@ -370,8 +371,8 @@ public final class BootProgress implements AutoCloseable {
             case THIS_RUN -> EventCodes.REPORT_ENTRY_MISSING;
             case NONE -> EventCodes.REPORT_PENDING;
             case OTHER_RUN -> EventCodes.REPORT_STALE;
-            // 第四档是 L6 新加的那一档：半截报告读不出来单独成档，码在 SplashMods 里（它才是这一档的产出方）。
-            case UNREADABLE -> SplashMods.REPORT_UNREADABLE;
+            // 第四档是 L6 新加的那一档：半截报告读不出来单独成档，码登记在 HostCodes 里（本处才是这一档的产出方）。
+            case UNREADABLE -> HostCodes.UI_LOAD_REPORT_UNREADABLE;
         };
     }
 

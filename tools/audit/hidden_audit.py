@@ -671,17 +671,45 @@ def is_registration(unit: Unit, tok_index: int) -> bool:
     return False
 
 
-def enum_usage(name: str, unit_rel: str, rels, indexes, unit_by_rel):
-    """枚举常量：(真正被用的次数, 只被登记的次数)。"""
-    used = registered = 0
-    for rel in rels:
+def is_direct_element(unit: Unit, tok_index: int) -> bool:
+    """常量是容器实参本身（`Set.of(KIND)`、`facts.add(KIND)`），而不是被拿去算东西。
+
+    `notes.add(CODE.code() + " " + …)` 里常量后面跟着 `.code()`：那是拿它拼字符串，是产出点。
+    少了这条判断，最典型的产出点会被算成「登记」，真有产出点的码就被报成 HIGH（假缺口）。
+    """
+    toks = unit.toks
+    nxt = toks[tok_index + 1].text if tok_index + 1 < len(toks) else ""
+    return nxt in (",", ")", "}", "]")
+
+
+def enum_usage(name: str, decl_rel: str, main_rels, test_rels, indexes, unit_by_rel):
+    """枚举常量：(真正的产出点次数, 只被登记的次数, 只出现在注释里的次数, 测试里出现次数)。
+
+    三种形态必须分开，只有第一种算产出（2026-11-30 主导者定）：
+
+    ① javadoc / 行注释里的 `{@code X}` —— 注释不是判据，注释里写一万遍也不会有人抛这个码；
+    ② 码表文件内部的自注册列表（`Code.X.code()` 摆在 `List.of(...)` 里）—— 登记不等于产出；
+    ③ 码表文件之外的调用/抛出点（`NestedModules.java:248` 拼字符串那一处）—— 这才是产出。
+
+    ② 的判法有两个条件，缺一个就漏：出现点在**声明文件之外**，且**不是**往容器里摆一个元素
+    （`notes.add(CODE.code() + " …")` 里的常量后面还跟着 `.code()`，那是拿它算字符串，不是登记）。
+    """
+    used = registered = in_tests = 0
+    for rel in main_rels:
         unit = unit_by_rel[rel]
-        for (line, rk, _q, idx) in indexes[rel].positions.get(name, []):
-            if is_registration(unit, idx):
+        for (_line, _rk, _q, idx) in indexes[rel].positions.get(name, []):
+            if is_registration(unit, idx) and (rel == decl_rel or is_direct_element(unit, idx)):
                 registered += 1
             else:
                 used += 1
-    return used, registered
+    for rel in test_rels:
+        in_tests += len(indexes[rel].positions.get(name, []))
+    # 整词匹配：`POTION` 不能被 `POTION_ICONS` / `POTIONS` 算成「注释里提到过」，
+    # 子串匹配会让一批白名单常量凭空多出「注释里的产出点」，把它们扣在债里。
+    word = re.compile(r"(?<![A-Za-z0-9_$])" + re.escape(name) + r"(?![A-Za-z0-9_$])")
+    commented = sum(1 for rel in main_rels if rel != decl_rel
+                    for (_k, _l, text) in unit_by_rel[rel].comments if word.search(text))
+    return used, registered, commented, in_tests
 
 
 def count_refs(name: str, kind: str, rels, indexes, owner_simple: str = ""):
@@ -889,11 +917,22 @@ def shape1(units: list[Unit], indexes: dict):
                 reads, writes = field_read_write(m.name, main_rels + test_rels, indexes, unit_by_rel)
             enum_used = enum_registered = -1
             if m.kind == "enum_const":
-                enum_used, enum_registered = enum_usage(
-                    m.name, unit.rel, outside_rels + [unit.rel] + test_rels, indexes, unit_by_rel)
-                if enum_used == 0 and enum_registered > 0:
+                enum_used, enum_registered, enum_commented, enum_in_tests = enum_usage(
+                    m.name, unit.rel, main_rels, test_rels, indexes, unit_by_rel)
+                # 测试里用过、产品里没有产出点：那是 test-only 的账，交给通用分支判，
+                # 不许在这里混成「只在表里登记」——两栏的处置不一样。
+                if (enum_used == 0 and enum_in_tests == 0
+                        and (enum_registered > 0 or enum_commented > 0)):
                     literal_sites = [site for site in strings.get(m.name, [])
                                      if site[0] != unit.rel and not site[0].startswith("src/test/")]
+                    where = []
+                    if enum_registered:
+                        where.append(f"登记 {enum_registered} 次（码表自注册列表/容器）")
+                    if enum_commented:
+                        where.append(f"注释 {enum_commented} 处（javadoc 的 {{@code}} 不算产出）")
+                    if enum_in_tests:
+                        where.append(f"测试 {enum_in_tests} 处")
+                    where_text = "、".join(where) or "无"
                     counter += 1
                     if literal_sites:
                         first = literal_sites[0]
@@ -912,9 +951,11 @@ def shape1(units: list[Unit], indexes: dict):
                             hid=f"HE1-{counter:04d}", shape=1, category="registered-only", severity="HIGH",
                             confidence="HIGH", file=unit.rel, line=m.line,
                             member=f"{m.owner.split('.')[-1]}#{m.name}", kind="enum_const", owner=m.owner,
-                            evidence=f"只在这些位置出现 {enum_registered} 次（数组/容器登记），全仓无同名字符串",
-                            why_hidden=("这个常量只被登记进一张表，没有任何 throw / switch / 判断真的用到它，"
-                                        "也没有字符串形式的产出点：码存在、表里有，但没人会抛出它。"),
+                            evidence=(f"src/main 以内没有任何产出点，只有：{where_text}；全仓无同名字符串。"
+                                      "三种形态里只有「码表文件之外的调用/抛出点」算产出"),
+                            why_hidden=("这个码只被登记进一张表（或只在注释里被提到），没有任何 throw / "
+                                        "switch / 判断真的用到它，也没有字符串形式的产出点："
+                                        "码存在、表里有，但没人会抛出它。"),
                             uncertainty="若通过反射按名字查表并抛出，本工具看不到。",
                             snippet=snippet(unit, m.line, 3)))
                     continue
@@ -1873,7 +1914,8 @@ def code_ledger(units: list[Unit], indexes: dict, strings) -> dict:
     for code, entry in ledger.items():
         if entry["decl"] is None:
             continue
-        used, registered = enum_usage(code, entry["decl"][0], main_rels, indexes, unit_by_rel)
+        used, registered, _commented, _in_tests = enum_usage(
+            code, entry["decl"][0], main_rels, [], indexes, unit_by_rel)
         entry["enum_used"], entry["enum_registered"] = used, registered
 
     for unit in units:
@@ -2212,6 +2254,7 @@ SHIM_API_ORIGINS = ("unconsumed", "placeholder-throw", "weak-ref-only")
 
 SHIM_ROUTED_CATEGORIES = (
     "unconsumed", "test-only", "placeholder-throw", "stub-return", "stub-empty-collection",
+    "registered-only",
     "unsupported-throw", "empty-collection-field", "class-unused", "class-test-only",
     "annotation-constant", "template-default",
 )

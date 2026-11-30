@@ -42,19 +42,25 @@ public final class LaunchChoiceWindowProbe {
 
     private static final String TITLE = "Unimute - conflict check before launch";
 
-    /** 按模型的真实形态造一屏：两栏、空行、三条选项（首条高亮）、提示行、分隔线。 */
+    /**
+     * 按模型的**排版形态**造一屏：两栏、空行、三条选项（首条高亮）、提示行、分隔线。
+     *
+     * <p><b>这是手写的排版样例，不是任何一次真实判定。</b>内容用 example-a / example-b 这种一眼假的占位名，
+     * 并自带一行 SAMPLE，正是因为上一版用了真实模组名，被当成「仲裁层判 sodium 与 iris 互斥」的证据读——
+     * 排版样例被当成判定结论，比没图更糟。真实判定只从 `rules/compat-families.json` 经 `Arbitrator` 出来。
+     */
     private static List<String> rows(String firstOption) {
         List<String> lines = new ArrayList<>();
         lines.add("=".repeat(96));
-        lines.add(" INFO  conflict  sodium vs iris");
-        lines.add(" both ship a renderer");
-        lines.add(" they inject into the same hook");
+        lines.add(" INFO  conflict  example-a vs example-b");
+        lines.add(" SAMPLE DATA - layout example, not a real verdict");
+        lines.add(" both declare the same domain");
         lines.add("");
-        lines.add("[A] Sodium  (3 jar) | [B] Iris  (2 jar)");
-        lines.add("  - sodium-0.jar               |   - iris-0.jar");
+        lines.add("[A] ExampleA  (3 jar) | [B] ExampleB  (2 jar)");
+        lines.add("  - example-a-0.jar            |   - example-b-0.jar");
         lines.add("");
         lines.add(firstOption);
-        lines.add("    Keep Iris   (moves 3 jar)");
+        lines.add("    Keep ExampleB   (moves 3 jar)");
         lines.add("    Disable all of them   (moves 5 jar)");
         lines.add("");
         lines.add(" Up/Down select   PgUp/PgDn depth=2   Enter confirm   Esc quit");
@@ -63,14 +69,14 @@ public final class LaunchChoiceWindowProbe {
     }
 
     private static List<String> withCjk() {
-        List<String> lines = new ArrayList<>(rows(" > Keep Sodium   (moves 2 jar)"));
+        List<String> lines = new ArrayList<>(rows(" > Keep ExampleA   (moves 2 jar)"));
         lines.add(1, " 中");
         return lines;
     }
 
     public static void main(String[] args) {
         String mode = args.length > 0 ? args[0] : "select";
-        List<String> lines = rows(" > Keep Sodium   (moves 2 jar)");
+        List<String> lines = rows(" > Keep ExampleA   (moves 2 jar)");
         switch (mode) {
             case "headless" -> report("headless", () -> LaunchChoiceWindow.ask(TITLE, lines, 3));
             case "ascii" -> report("ascii", () -> LaunchChoiceWindow.ask(TITLE, withCjk(), 3));

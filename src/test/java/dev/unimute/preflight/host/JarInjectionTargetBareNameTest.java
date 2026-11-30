@@ -3,6 +3,7 @@ package dev.unimute.preflight.host;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.unimute.failure.CapabilityGapCodes;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -111,6 +112,27 @@ class JarInjectionTargetBareNameTest {
         assertTrue(
                 choice.expanded().contains("tick()V") && choice.expanded().contains("tick(I)V"),
                 "两个重载都要在展开表里：实际注入是全部展开: " + choice);
+    }
+
+    @Test
+    void sameNameAsMethodAndFieldStaysAmbiguous(@TempDir Path directory) throws IOException {
+        // 5cfbefc11 之后「同种成员多候选」与「跨命名空间歧义」是两个方向的分支：
+        // 前者取第一条（上游 Quantifier.DEFAULT 夹成 1），后者仍然拒绝——`@Inject(method=)` 只能落方法、
+        // `@Shadow` 只能落字段，而拿 ANY 来问的时候我们不知道调用方要哪一种，替它挑等于替它决定语义。
+        // 这条负例的存在意义是让那个分支至少分过一次类，而不是只写在注释里。
+        JarInjectionTargetRegistry registry = registry(directory, classWith(
+                directory, "net/minecraft/Both", "java/lang/Object", new String[] {"tick:()V"}, new String[] {"tick:Z"}));
+
+        JarInjectionTargetRegistry.Resolution.Unresolved unresolved =
+                unresolved(registry.resolve("net/minecraft/Both", "tick"));
+
+        assertEquals(
+                CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_AMBIGUOUS.code(),
+                unresolved.refusal().code(),
+                "同名既是方法又是字段：跨命名空间歧义必须拒绝，不取第一条");
+        assertTrue(
+                unresolved.refusal().detail().contains("tick()V") && unresolved.refusal().detail().contains("tick:Z"),
+                "detail 要把两个候选都列出来: " + unresolved.refusal().detail());
     }
 
     @Test

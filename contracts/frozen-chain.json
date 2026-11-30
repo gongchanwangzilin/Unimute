@@ -1702,5 +1702,15 @@
     "parentCommit" : "43545fdb9ad9493b6951627fe57d0d81f2835267",
     "changed" : [ "src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java" ],
     "reason" : "新增 0 项、变更 1 项、移除 0 项。变更 src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java：裸名多候选按上游 Quantifier.DEFAULT取第一条并记台账（断言过期，L3 5cfbefc11 有意改判）。依据 CLS-004 与 CLS-005。"
+  }, {
+    "seq" : 170,
+    "version" : "1.2.197",
+    "manifestSha256" : "5074337f7ac4d3c2e74f68c999d73ddddf85551353bda7f0b53d7e8a3e82685e",
+    "anchorSha256" : "6f13c2602069cecce13222e3eaf106cb893980dbd612d3e186edd3071a62dbd6",
+    "previousEntrySha256" : "4ec26eb419b01e5e29202277a2560e7c01c3268827f124327db67f8ff9a5d87c",
+    "commit" : "c5a89887c15260d8ef51b8adb9ad12e118cf22e9",
+    "parentCommit" : "bb1dcdcb7d7e25efd3ea340509b812d0e2f4fb05",
+    "changed" : [ "src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项。变更 src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java：补一条跨命名空间歧义的负例（同名既是方法又是字段仍拒绝，detail 列两个候选）。依据 CLS-005。"
   } ]
 }

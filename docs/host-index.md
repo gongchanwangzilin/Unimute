@@ -20,14 +20,15 @@
 
 | 产物 | 命名空间 | 类数 | SHA-256 |
 | --- | --- | --- | --- |
-| `~/.capy/work/host-jar/minecraft-1.20.1-mojmap.jar` | mojmap（NeoForge 制品 + 本仓库预检用） | 7436 | `c64705f83fb072b0f0efe5e249b451618da43f5255daa0a8927a94ae108945c8` |
-| `~/.capy/work/host-jar/minecraft-1.20.1-intermediary.jar` | intermediary（Fabric 制品） | 7436 | `cef6d7197ca1ece891cf16f4ea38c4576596196bd1917d402d995ed979ebb84c` |
+| `~/.capy/work/host-jar/minecraft-1.20.1-mojmap.jar` | mojmap（NeoForge 制品 + 本仓库预检用） | 7436 | `ef5c1369d47e1984c0b1df5894f2e30f37e38e948ae091ddbe43d2304f30bfe7` |
+| `~/.capy/work/host-jar/minecraft-1.20.1-intermediary.jar` | intermediary（Fabric 制品） | 7436 | `eef61d48ef2adead6811f73e9be3cfeef708a5bc88bd7a4a4ee634d3ee35f029` |
 
 早先的 `~/.capy/work/l3/minecraft-1.20.1-{mojmap,intermediary}.jar`（`b94284da…` / `f1ffd856…`）是同一份输入的旧一代产物，
-已不再使用：现行产物在 `~/.capy/work/host-jar/`，并且**属性为增量、查表语义未变**——`656d03a70` 起额外保留
-`InnerClasses`/`NestHost`/`NestMembers`/`EnclosingMethod` 四项结构属性（旧产物里是 0，见
-`handoffs/l3-index-shapes.md` 形态 8）。这四项只在这份 jar 被当**编译期 classpath** 时有意义，
-运行期查询不看它们；引用本文件里的 sha 时必须是上表这两个。
+已不再使用：现行产物在 `~/.capy/work/host-jar/`，并且**属性与访问位为增量、查表语义未变**——`656d03a70` 起额外保留
+`InnerClasses`/`NestHost`/`NestMembers`/`EnclosingMethod` 四项结构属性（旧产物里是 0），
+`2c44a62b4` 起类级访问位按源字节码保留（此前一律写成 `ACC_PUBLIC`，800 个映射类里 292 类与真 jar 不一致，
+现在 0 条）。这两项都只在这份 jar 被当**编译期 classpath** 时有意义，运行期查询不看它们；
+引用本文件里的 sha 时必须是上表这两个。详见 `handoffs/l3-index-shapes.md` 形态 8。
 
 索引里每类保留的事实是四样，不是三样：**类名、直接父类、直接接口、声明的方法与字段的
 `name+descriptor`**。字段与接口是第十九轮加的，理由分别是渲染组的 `field_3649` / `field_40539`

@@ -1,12 +1,12 @@
 {
-  "frozenVersion" : "1.2.179",
+  "frozenVersion" : "1.2.180",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 0 项、变更 3 项、移除 0 项——build.gradle、src/test/java/dev/unimute/inject/arg/ArgSelectorGapTest.java、src/test/java/dev/unimute/inject/arg/ModifyArgTest.java；依据 CLS-006：登记 CROSS_PLATFORM_API_CONFLICT 与 CRITICAL_DEPENDENCY_CONFLICT（命中判据写在 javadoc），并把 L4 合并带进的空守卫改成 Optional 链后重算记账链",
-    "added" : [ ],
-    "changed" : [ "build.gradle（c1c1fdb65159ca07e465a55afe3cafdfdf7f3348f9e1886dfa1bb9eaaa1cb173 → 70cff17a75e53efd320245be48bf63751dcfe26e84f72f5d269a87612452407f）", "src/test/java/dev/unimute/inject/arg/ArgSelectorGapTest.java（036070bbd88cbfe74c4b323c3d8a507c340c819890a8d2ef277fa1f9de7309fb → b2ff055dc0d6f5fc4fe139136329a39e6fbdcc39db31920a12032ad064f31384）", "src/test/java/dev/unimute/inject/arg/ModifyArgTest.java（2363efb4c634290278013dc2823fcf9dc8b21bbc0c59a344da5a6f34216bdef4 → d28fb3a9ba24644d0d018ba575a15066586c68d42a002db8ebecdc7c4fc48081）" ],
-    "removed" : [ ]
+    "reason" : "新增 2 项、变更 5 项、移除 1 项——新增 records/round19/removal-1906.json、src/test/java/dev/unimute/host/ModsButtonForgeGeometryTest.java；变更 contracts/version-identity.json、src/test/java/dev/unimute/convert/RefMapClassRenameTest.java、RefMapFieldEntryTest.java、RefMapMemberNameTest.java、RefMapSrgProjectionTest.java；移除 src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java；依据 CLS-003：按钮几何按 Forge 上游原文改固定坐标并换用例，RefMap 四个用例改显式传 profile（断言未动），version-identity 补 1.21.1 线",
+    "added" : [ "records/round19/removal-1906.json", "src/test/java/dev/unimute/host/ModsButtonForgeGeometryTest.java" ],
+    "changed" : [ "contracts/version-identity.json（39bc55d59ebdf6ca8fc5f60e00ea4036e68ef4963709581f46f16dc490ef057e → 9ef296378c734dcd5d66ddaebeb32e1630503f011809ea9b711b33459d4f4207）", "src/test/java/dev/unimute/convert/RefMapClassRenameTest.java（5d1fef51796fb547a49e287ead739b4e27b90ce39d856911442492d50067b8c0 → 931f1c4db08c3176838a91818e96da306a8a4da49ff041ee47c86dea86e8570f）", "src/test/java/dev/unimute/convert/RefMapFieldEntryTest.java（1afbb9cad8d44866e4d47456bcc871434015b56a51c253696cb0f655d1fae8f7 → a78e15b8252d6d49e9cffeb6bf55a94f3e05fb2a189a8e8af2c116ff7c85a2fd）", "src/test/java/dev/unimute/convert/RefMapMemberNameTest.java（80aa8e69df2da67151f3d321358022ec8ba950e04ae3527f1c175a2e95355952 → 7d8659a94f3721aa2c69032fedeba77f48d4bf56e267ed82e3e4a758c6b2821f）", "src/test/java/dev/unimute/convert/RefMapSrgProjectionTest.java（a8e9cc644be42e0e9aae40e10d5c613397368bea5e20a6da76412f12aa7e3d2c → 9e255b53cde1ebb3d4e0100d441e357e083ba0727a0796a311b26d7c7b4e6a1b）" ],
+    "removed" : [ "src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java" ]
   },
   "changes" : [ {
     "reason" : "CLS-016 归档：新增 9 项、变更 9 项、移除 0 项——新增 records/round6/monitoring-6001.json（第六轮监测记录）与 5 个静态检查样本、3 个测试类（LoaderMainTest / CommandCatalogTest 等），变更 ContractIntegrityTest.java（重算链校验、理由-vs-diff、方法级删除检测）、SealedFailureBranchTest.java、NeoForgeConverterTest.java、EntrypointArgumentPreflightTest.java、RealArtifactTest.java、StaticCheckRulesTest.java、ProductionPathCodesTest.java 与对应样本，全部是本轮门禁硬化与静态规则修复的实测。",
@@ -808,6 +808,11 @@
     "added" : [ ],
     "changed" : [ "build.gradle（c1c1fdb65159ca07e465a55afe3cafdfdf7f3348f9e1886dfa1bb9eaaa1cb173 → 70cff17a75e53efd320245be48bf63751dcfe26e84f72f5d269a87612452407f）", "src/test/java/dev/unimute/inject/arg/ArgSelectorGapTest.java（036070bbd88cbfe74c4b323c3d8a507c340c819890a8d2ef277fa1f9de7309fb → b2ff055dc0d6f5fc4fe139136329a39e6fbdcc39db31920a12032ad064f31384）", "src/test/java/dev/unimute/inject/arg/ModifyArgTest.java（2363efb4c634290278013dc2823fcf9dc8b21bbc0c59a344da5a6f34216bdef4 → d28fb3a9ba24644d0d018ba575a15066586c68d42a002db8ebecdc7c4fc48081）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "新增 2 项、变更 5 项、移除 1 项——新增 records/round19/removal-1906.json、src/test/java/dev/unimute/host/ModsButtonForgeGeometryTest.java；变更 contracts/version-identity.json、src/test/java/dev/unimute/convert/RefMapClassRenameTest.java、RefMapFieldEntryTest.java、RefMapMemberNameTest.java、RefMapSrgProjectionTest.java；移除 src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java；依据 CLS-003：按钮几何按 Forge 上游原文改固定坐标并换用例，RefMap 四个用例改显式传 profile（断言未动），version-identity 补 1.21.1 线",
+    "added" : [ "records/round19/removal-1906.json", "src/test/java/dev/unimute/host/ModsButtonForgeGeometryTest.java" ],
+    "changed" : [ "contracts/version-identity.json（39bc55d59ebdf6ca8fc5f60e00ea4036e68ef4963709581f46f16dc490ef057e → 9ef296378c734dcd5d66ddaebeb32e1630503f011809ea9b711b33459d4f4207）", "src/test/java/dev/unimute/convert/RefMapClassRenameTest.java（5d1fef51796fb547a49e287ead739b4e27b90ce39d856911442492d50067b8c0 → 931f1c4db08c3176838a91818e96da306a8a4da49ff041ee47c86dea86e8570f）", "src/test/java/dev/unimute/convert/RefMapFieldEntryTest.java（1afbb9cad8d44866e4d47456bcc871434015b56a51c253696cb0f655d1fae8f7 → a78e15b8252d6d49e9cffeb6bf55a94f3e05fb2a189a8e8af2c116ff7c85a2fd）", "src/test/java/dev/unimute/convert/RefMapMemberNameTest.java（80aa8e69df2da67151f3d321358022ec8ba950e04ae3527f1c175a2e95355952 → 7d8659a94f3721aa2c69032fedeba77f48d4bf56e267ed82e3e4a758c6b2821f）", "src/test/java/dev/unimute/convert/RefMapSrgProjectionTest.java（a8e9cc644be42e0e9aae40e10d5c613397368bea5e20a6da76412f12aa7e3d2c → 9e255b53cde1ebb3d4e0100d441e357e083ba0727a0796a311b26d7c7b4e6a1b）" ],
+    "removed" : [ "src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java" ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -984,7 +989,7 @@
     "src/test/java/dev/unimute/host/LoaderPipelineTest.java" : [ "gapRefusalsAreCountedSeparatelyFromLoaderDefects", "modSideRefusalsDoNotEnterTheGapBucket", "planningIsDeterministic", "plansAModAgainstARealHostJar", "plansARealNeoForgeModThroughTheNeoForgePath", "plansNeoForgeModDeterministically", "refusesBeforePreflightWhenConversionIsIncomplete", "refusesThroughTheNeoForgeDependencyMappingWhenDeclarationsAreUnmapped", "refusesWhenArtifactCarriesNoLoaderMetadata", "refusesWhenTwoModsFightOverTheSameExclusiveSlot", "refusesWholeLoadWhenHostLacksTheInjectionTarget", "stubMetadataIsIgnoredAndTheSubstantiatedLoaderIsChosen" ],
     "src/test/java/dev/unimute/host/MappingsAbsentRefusalTest.java" : [ "launchRefusesWithoutMappingsInsteadOfThrowingNullPointer", "loaderItselfGuardsAgainstNullPaths", "refusedAssemblyStillHasAReportSource" ],
     "src/test/java/dev/unimute/host/ModClassLoaderExposureTest.java" : [ "loadedClassNamesIsTheWholeSetAndBytesComeFromTheSameJar", "unreadableArtifactFailsLoudlyInsteadOfReturningAnEmptySet" ],
-    "src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java" : [ "clearState", "emptyWidgetTableStillInstallsAtTheFixedBand", "install", "realmsTextDecidesTheAnchor", "selftestSwitchWalksTheSameAction", "thirdRowIsTheAnchorWhenNoTextMatches", "unreadableTextIsAggregatedIntoOneLine", "write" ],
+    "src/test/java/dev/unimute/host/ModsButtonForgeGeometryTest.java" : [ "heightStaysTwentyOnEveryScreenSizeSoItCanNeverBecomeAVerticalBar", "matchesForgeTitleScreenRowSlot", "refusesNonPositiveScreenSizeInsteadOfProducingGeometryOffscreen", "sitsInTheLeftSlotOfTheRowVanillaRealmsOccupies" ],
     "src/test/java/dev/unimute/host/NestedModuleDependencyTest.java" : [ "genuinelyMissingDependencyIsStillRefusedAndNamed", "getCommonSuperClass", "nestedModuleSatisfiesTheOuterModsDependency" ],
     "src/test/java/dev/unimute/host/RealArtifactTraceTest.java" : [ "contractRelevantChangeMovesTheDivergenceIntoEvents", "forgeArtifactIsRefusedInsideTheTraceAtConvert", "goldenTracesMatchAFreshRun", "harmlessMetadataChangeKeepsTheTraceIdentical", "matchesAt", "sameArtifactTwiceIsByteIdentical", "sha256" ],
     "src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java" : [ "brokenMetadataCountsAsModDefectNotGap", "exclusiveSlotFightCountsAsConflictNotGap", "forgeArtifactWithAnUnmappedDeclarationCountsAsLoaderDefect", "forgeArtifactWithoutAModClassCountsAsModDefect", "healthyModIsPlannedAndProducesNoRefusal", "hostMissingTheTargetForARequiredMixinCountsAsModDefect", "incompleteMappingCountsAsLoaderDefectNotGap" ],
@@ -1131,7 +1136,7 @@
     "sha256" : "1685ed20bb9dc06c4133f3edce9dfd54bfc99a295b53ecb06991b11fd6f1394c"
   }, {
     "path" : "contracts/version-identity.json",
-    "sha256" : "39bc55d59ebdf6ca8fc5f60e00ea4036e68ef4963709581f46f16dc490ef057e"
+    "sha256" : "9ef296378c734dcd5d66ddaebeb32e1630503f011809ea9b711b33459d4f4207"
   }, {
     "path" : "records/round1/monitoring-1001.json",
     "sha256" : "a123e33e2fd9a0a381d2071572a269c6818f751640ec22bd8d3e258004f3b6c1"
@@ -1150,6 +1155,9 @@
   }, {
     "path" : "records/round19/removal-1905.json",
     "sha256" : "f618c9f811601a1ea7615a0ceaa9371e886b8e4575f942eac332386cae5237b4"
+  }, {
+    "path" : "records/round19/removal-1906.json",
+    "sha256" : "d36b5e136d67197f7a5c18b0bfb8bdcf7f838ec3ddf19a23c0bc954629eea675"
   }, {
     "path" : "records/round2/monitoring-2001.json",
     "sha256" : "4dbcf1f017c0cac3aecb4ab7631a7d8fd67ec8d2dedf300cc57f523b00c27819"
@@ -1539,16 +1547,16 @@
     "sha256" : "92de092ff60f5b4e60e81d9204c5f2ca72bfa7fd7b0dc9316dc38d99b42d3fb8"
   }, {
     "path" : "src/test/java/dev/unimute/convert/RefMapClassRenameTest.java",
-    "sha256" : "5d1fef51796fb547a49e287ead739b4e27b90ce39d856911442492d50067b8c0"
+    "sha256" : "931f1c4db08c3176838a91818e96da306a8a4da49ff041ee47c86dea86e8570f"
   }, {
     "path" : "src/test/java/dev/unimute/convert/RefMapFieldEntryTest.java",
-    "sha256" : "1afbb9cad8d44866e4d47456bcc871434015b56a51c253696cb0f655d1fae8f7"
+    "sha256" : "a78e15b8252d6d49e9cffeb6bf55a94f3e05fb2a189a8e8af2c116ff7c85a2fd"
   }, {
     "path" : "src/test/java/dev/unimute/convert/RefMapMemberNameTest.java",
-    "sha256" : "80aa8e69df2da67151f3d321358022ec8ba950e04ae3527f1c175a2e95355952"
+    "sha256" : "7d8659a94f3721aa2c69032fedeba77f48d4bf56e267ed82e3e4a758c6b2821f"
   }, {
     "path" : "src/test/java/dev/unimute/convert/RefMapSrgProjectionTest.java",
-    "sha256" : "a8e9cc644be42e0e9aae40e10d5c613397368bea5e20a6da76412f12aa7e3d2c"
+    "sha256" : "9e255b53cde1ebb3d4e0100d441e357e083ba0727a0796a311b26d7c7b4e6a1b"
   }, {
     "path" : "src/test/java/dev/unimute/convert/RefMapTargetApplicationTest.java",
     "sha256" : "39043a159e3d502ce9f5f615a18e1e873d4e16cb4840e91c9e356cfd5ddd6b87"
@@ -1799,8 +1807,8 @@
     "path" : "src/test/java/dev/unimute/host/ModClassLoaderExposureTest.java",
     "sha256" : "a8201fccbc03e8a54f730f7b7ecf11811142937b4e04befad407c0b566eafc9a"
   }, {
-    "path" : "src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java",
-    "sha256" : "92c8d0f38f6b7c4fed03da8e92bc4e0d391a308ce9697f7604a0406126f99480"
+    "path" : "src/test/java/dev/unimute/host/ModsButtonForgeGeometryTest.java",
+    "sha256" : "cbd351f60ad772cfdeb44615cb34c0ac62a01ecdcef7380b052ebc0a975ef762"
   }, {
     "path" : "src/test/java/dev/unimute/host/NestedModuleDependencyTest.java",
     "sha256" : "22be3cd23b5639d414ec4277b8eee724f9e37ae157c9779819b843033abf6cb8"

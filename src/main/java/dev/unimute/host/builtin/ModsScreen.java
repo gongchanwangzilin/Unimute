@@ -39,7 +39,16 @@ public final class ModsScreen {
     private static final String SCREEN = "net.minecraft.class_437";
     private static final String TEXT = "net.minecraft.class_2561";
 
-    private static final int ROW_HEIGHT = 22;
+    /**
+     * 左列一行的高度：两行文字（名字 + 版本/加载器）。
+     *
+     * <p>Forge 的 {@code ModListWidget$ModEntry} 就是两行（displayName 一行、版本/描述一行），
+     * 单行 22 会把两行糊在一起；这里 30 = 字体行高(9) * 2 + 上下各 6。
+     */
+    private static final int ROW_HEIGHT = 30;
+
+    /** 滚动一步几行（滚轮一格）。 */
+    private static final int SCROLL_LINES = 3;
     private static final int LIST_WIDTH = 210;
     private static final int FOOTER_HEIGHT = 46;
     /** 面板内边距：底色不许顶到窗口边，字也不许贴着面板边起笔。 */
@@ -96,6 +105,12 @@ public final class ModsScreen {
     /** 行内省略前的全文与「这一行被省略了没有」：悬停提示读它们。 */
     private static String[] rowLabels = new String[0];
     private static boolean[] rowLabelsElided = new boolean[0];
+
+    /** 每行的第二行文字（加载器 + 版本）：Forge 的 ModEntry 是两行，第二行就是这个位置。 */
+    private static String[] rowSubtitles = new String[0];
+
+    /** 详情区总行数：滚轮要它和 {@link #visibleRows} 才知道边界（render 里写，mouseScrolled 里读）。 */
+    private static int detailLineCount;
 
     /**
      * 详情行的排版缓存：选中项、可用宽度或**内容**变了才重算。
@@ -192,16 +207,21 @@ public final class ModsScreen {
         int count = Math.min(rows.size(), room);
         rowLabels = new String[rows.size()];
         rowLabelsElided = new boolean[rows.size()];
+        rowSubtitles = new String[rows.size()];
         for (int index = 0; index < count; index++) {
             final int row = index;
             LoadOutcomeModel.Row entry = rows.get(index);
-            rowLabels[index] = label(entry);
+            rowLabels[index] = entry.artifact();
+            rowSubtitles[index] = subtitle(entry);
             String fitted = api.fit(font, rowLabels[index], rowLabelWidth());
             rowLabelsElided[index] = !fitted.equals(rowLabels[index]);
             ScreenSupport.addButton(screen, fitted, rowsLeft(), top + index * ROW_HEIGHT,
-                    rowLabelWidth(), ROW_HEIGHT - 2, () -> select(row));
+                    rowLabelWidth(), ROW_HEIGHT - 4, () -> select(row));
         }
-        ScreenSupport.addButton(screen, "完成", listPanelLeft(), height - 30, 120, 20, ModsScreen::closeScreen);
+        // 底部按钮按 Forge ModListScreen.init() 的排法：Done 在最左那一块（Forge: dimensions(listWidth+6,
+        // height-26, 200, 20)），其余动作排在它右边。文案用英文（门面默认英文）。
+        ScreenSupport.addButton(screen, "Done", listPanelLeft() + 6, height - 26, 120, 20,
+                ModsScreen::closeScreen);
         int widest = 0;
         for (String full : rowLabels) {
             if (full != null) {
@@ -249,6 +269,7 @@ public final class ModsScreen {
             api.draw(graphics, font, "Nothing was loaded (see report)", listPanelLeft() + PADDING,
                     rowsTop(api, font), TEXT_COLOR);
         }
+        drawSubtitles(api, font, graphics, rows, height, bottom);
         if (listOverflow > 0) {
             // 看得见才算不静默：玩家必须知道左列不是全部。
             int shownRows = rows.size() - listOverflow;
@@ -265,6 +286,7 @@ public final class ModsScreen {
         int detailBottom = bottom - PADDING;
         visibleRows = Math.max(1, (detailBottom - detailTop) / pitch);
         clampScroll(detail.size());
+        detailLineCount = detail.size();
         reportDetailOverflow(rows, detail.size(), pitch);
         // 自测动作在这里跑：跳节要 sectionStarts，翻页要 visibleRows 与总行数，三者此刻都已是本帧的值。
         runSelfTestActions();
@@ -638,6 +660,65 @@ public final class ModsScreen {
 
     /** 每个 (制品, 字段) 只打一次：详情每帧重排，逐帧打等于没有信息。 */
     private static final java.util.Set<String> reportedUnknownFields = new java.util.HashSet<>();
+
+    /** 左列第二行：加载器 + 版本（报告没带版本就写「报告未携带」，不拿文件名冒充）。 */
+    private static String subtitle(LoadOutcomeModel.Row row) {
+        String version = row.identity().modVersion();
+        String shown = version == null || version.isBlank() || LoadReport.Identity.UNKNOWN.equals(version)
+                ? LoadOutcomeModel.UNCARRIED
+                : version;
+        return row.loader() + " · " + shown;
+    }
+
+    /**
+     * 画左列每行的第二行文字（Forge 的 ModEntry 两行）。
+     *
+     * <p>为什么不把它塞进按钮文案：原版按钮只画一行、居中、不折行。第二行由我们画在同一个矩形里
+     * （按钮 26 高、字 9 高），位置固定在第 16 像素，与按钮自己的居中标签错开。
+     */
+    private static void drawSubtitles(ScreenSupport.Api api, Object font, Object graphics,
+                                      List<LoadOutcomeModel.Row> rows, int height, int bottom) {
+        if (rowSubtitles.length == 0) {
+            return;
+        }
+        int top = rowsTop(api, font);
+        int room = Math.max(0, (contentBottom(height) - top) / ROW_HEIGHT);
+        int count = Math.min(rowSubtitles.length, room);
+        api.scissorOn(graphics, listPanelLeft() + PADDING, top, listPanelRight() - PADDING, bottom);
+        for (int index = 0; index < count; index++) {
+            String subtitle = rowSubtitles[index];
+            if (subtitle == null) {
+                continue;
+            }
+            api.draw(graphics, font, api.fit(font, subtitle, rowLabelWidth()),
+                    rowsLeft(), top + index * ROW_HEIGHT + 16, FOOTER_COLOR);
+        }
+        api.scissorOff(graphics);
+    }
+
+    /**
+     * 滚轮：一格滚 {@link #SCROLL_LINES} 行。
+     *
+     * <p>Forge 的列表是 {@code ObjectSelectionList}，滚轮由原版处理；我们的详情与列表都在这一屏里自己画，
+     * 所以必须自己接 {@code Element#method_25401}（{@code mouseScrolled}）——不接的话玩家滚不动，
+     * 界面看起来就是「卡住了」，而日志里什么都没有。
+     *
+     * @return 这一次滚动是否被本屏消费
+     */
+    static boolean mouseScrolled(double amount) {
+        if (amount == 0.0) {
+            return false;
+        }
+        int max = Math.max(0, detailLineCount - visibleRows);
+        int step = amount > 0 ? -SCROLL_LINES : SCROLL_LINES;
+        int before = scroll;
+        scroll = Math.max(0, Math.min(max, scroll + step));
+        if (scroll != before) {
+            System.out.println("unimute ui mods scroll amount=" + amount + " from=" + before + " to=" + scroll
+                    + " max=" + max + " visible=" + visibleRows + " lines=" + detailLineCount);
+        }
+        return scroll != before;
+    }
 
     /** 一节的归属：码前缀命中哪一族就是哪一族，命中不了进「其它」（含「无码」）。 */
     static String sectionOf(String entry) {

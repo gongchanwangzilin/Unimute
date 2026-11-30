@@ -733,7 +733,14 @@ public final class LoaderPipeline {
                     // 归不到具体模组的依赖拒绝不许就地吞掉：整组按拒绝处理，理由原样带出去。
                     return new Verdict.Refused(refusedDependencies.refusals(), convertedMods.mods());
                 }
+                // 被拒的若是**外层制品**，它的嵌套件一律不进运行期：外层被拒而嵌套件照跑入口点，
+                // 是「半加载」——玩家看到的是「装了，功能没有」，报表里却写成 REFUSED。整件拒绝是判决，
+                // 半加载是事故，两者不能混。嵌套件自己的 id 与外层不同，光按 modId 摘不掉它们。
+                java.util.Optional<UmIr.Mod> victim = survivors.stream()
+                        .filter(mod -> mod.mod().id().equals(blamed.get()))
+                        .findFirst();
                 survivors.removeIf(mod -> mod.mod().id().equals(blamed.get()));
+                victim.ifPresent(dropped -> dropNestedOf(dropped, survivors, refusal));
                 preflightRefusals.add(refusal);
                 blameArtifact(blamed.get(), refusal);
             }
@@ -808,6 +815,37 @@ public final class LoaderPipeline {
         return new Verdict.PartiallyRefused(
                 modIds, accepted.plan(), survivors, convertedMods.reconciliations(),
                 convertedMods.classSet(), preflightRefusals);
+    }
+
+    /**
+     * 外层制品被拒时，把它子树里的嵌套件从放行清单里摘掉，并把「因外层被拒而未装载」记成一行。
+     *
+     * <p>只在外层自己（非嵌套名）被拒时摘：像 {@code fabric-api} 这种「外层是个壳、真正的模组在内层」的
+     * 制品里，内层各件是彼此独立的模组，摘掉一个内层的不能连坐兄弟。
+     */
+    private void dropNestedOf(UmIr.Mod victim, List<UmIr.Mod> survivors, LoadRefusal refusal) {
+        String victimArtifact = victim.artifact().fileName();
+        if (victimArtifact.contains(ArtifactSources.NESTED_SEPARATOR)) {
+            return;
+        }
+        String outer = ArtifactSources.outerFileName(victimArtifact);
+        List<String> dropped = new ArrayList<>();
+        survivors.removeIf(mod -> {
+            boolean nestedOfVictim = mod.artifact().fileName().contains(ArtifactSources.NESTED_SEPARATOR)
+                    && ArtifactSources.outerFileName(mod.artifact().fileName()).equals(outer);
+            if (nestedOfVictim) {
+                dropped.add(mod.mod().id() + " (" + mod.artifact().fileName() + ")");
+            }
+            return nestedOfVictim;
+        });
+        if (dropped.isEmpty()) {
+            return;
+        }
+        java.util.Collections.sort(dropped);
+        String line = "因外层被拒，未装载其嵌套件 " + dropped.size() + " 件: " + dropped
+                + "（外层 " + outer + " 的拒绝码 " + refusal.code() + "）";
+        nestedNotes.computeIfAbsent(outer, unused -> new ArrayList<>()).add(line);
+        System.out.println("nested-of-refused-outer " + line);
     }
 
     /**

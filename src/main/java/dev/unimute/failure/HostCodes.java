@@ -68,6 +68,35 @@ public final class HostCodes {
     public static final String UI_MODS_DETAIL_OVERFLOW = "UI_MODS_DETAIL_OVERFLOW";
 
     /**
+     * 左列（模组名那一栏）显示不下，有行被挤出可视区。玩家看到的是：装了的模组在列表里不见了。
+     *
+     * <p>与 {@link #UI_MODS_DETAIL_OVERFLOW} 分开记：那个是「这一件模组的理由没写完」，这个是「整行都没显示」。
+     * 两件事的补救动作不同（前者放宽详情行数，后者要滚动或分页），合成一个码就看不出该修哪一边。
+     */
+    public static final String UI_MODS_LIST_OVERFLOW = "UI_MODS_LIST_OVERFLOW";
+
+    /**
+     * 模组屏上「打开文件夹」按钮按下了却没有可用的打开路径（无桌面环境，或系统打开器没装上）。
+     *
+     * <p>归环境还是归我们，看证据：无桌面环境是环境（玩家自己启动成无头），打开器没装上是我方债。
+     * 两句话都写进 detail，不合并——合并后那一行读起来是一句无法行动的道歉。
+     */
+    public static final String UI_MODS_OPEN_FOLDER_UNAVAILABLE = "UI_MODS_OPEN_FOLDER_UNAVAILABLE";
+
+    /** 模组声明了配置界面（{@code IConfigScreenFactory} 一类），我们这一版不建那扇屏。玩家看到的是：点了没反应。 */
+    public static final String UI_MODS_CONFIG_UNAVAILABLE = "UI_MODS_CONFIG_UNAVAILABLE";
+
+    /**
+     * 数据生成（datagen）世代器本期没有实现：模组调用 {@code DataGenerator} / {@code *Provider} 这条链路时，
+     * 我们在调用点抛出并带这个码，而不是交出一个空生成器假装写完了。
+     *
+     * <p>为什么是宿主码而不是 {@link CapabilityGapCodes}：缺口码在预检期对制品下判决，而这个码是<b>运行期</b>
+     * 在模组字节码调用到垫片时才产生的事件——那件制品已经进运行期了，只是这一步没做成。把它登记成缺口，
+     * 会把这件制品在统计里判成「没进运行期」，与事实相反。
+     */
+    public static final String DATAGEN_PROVIDERS_UNSUPPORTED = "DATAGEN_PROVIDERS_UNSUPPORTED";
+
+    /**
      * 本次加载的报告对象还没发布，界面与日志只能写 UNKNOWN。玩家看到的是：模组那一格没有数字，只有「未知」。
      *
      * <p>归我们（能力缺口）：报告是我们自己在游戏起之前登记的，没登记上说明我们这一步没走到，
@@ -134,6 +163,11 @@ public final class HostCodes {
         table.put(UI_MODS_FIELD_UNKNOWN, new String[] {"报告未携带身份三栏", "报表缺口（我方债）"});
         table.put(UI_MODS_SEARCH_UNSUPPORTED, new String[] {"模组屏搜索未实现", "能力缺口（我方债）"});
         table.put(UI_MODS_DETAIL_OVERFLOW, new String[] {"详情被截断", "显示限制（我方债）"});
+        table.put(UI_MODS_LIST_OVERFLOW, new String[] {"模组列表显示不下，有行被挤出可视区", "显示限制（我方债）"});
+        table.put(DATAGEN_PROVIDERS_UNSUPPORTED, new String[] {"模组要生成数据文件（datagen），这一版我们没有生成链路",
+                "能力缺口（我方债）"});
+        table.put(UI_MODS_OPEN_FOLDER_UNAVAILABLE, new String[] {"打不开模组所在的文件夹", "环境或我方债（按证据分）"});
+        table.put(UI_MODS_CONFIG_UNAVAILABLE, new String[] {"这个模组的配置界面我们还没建", "能力缺口（我方债）"});
         table.put(UI_LOAD_REPORT_UNAVAILABLE, new String[] {"本次加载的报告还没生成，只能显示未知", "能力缺口（我方债）"});
         table.put(UI_LOAD_REPORT_UNREADABLE, new String[] {"盘上那份加载报告读不出来，这一格只好写不可用",
                 "环境问题（磁盘、权限或文件被外部改动；写方原子化后不再来自并发写）"});

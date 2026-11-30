@@ -833,15 +833,15 @@ public final class LoaderPipeline {
             java.util.Set<String> blamed = new java.util.TreeSet<>();
             for (LoadRefusal gap : gaps) {
                 blamedModOf(gap).ifPresent(blamed::add);
-                unmappedDebts.add("放弃：" + gap.code() + " clause=" + gap.clause()
-                        + " subject=" + gap.subject() + " detail=" + gap.detail());
+                unmappedDebts.add("放弃：" + gap.code() + " " + dev.unimute.failure.RefusalLine.fields()
+                        .clause(gap.clause()).subject(gap.subject()).detail(gap.detail()).render());
             }
             if (blamed.isEmpty()) {
                 // 归不到具体模组：说明拒绝来自注入面之外（或我们算不出归属）。最后一招是把所有模组的
                 // 注入声明一起摘掉再判一次——游戏能起来、缺口逐条在账上，比整组拒绝强。
                 for (LoadRefusal gap : gaps) {
-                    unmappedDebts.add("放弃：" + gap.code() + " clause=" + gap.clause()
-                            + " subject=" + gap.subject() + " detail=" + gap.detail());
+                    unmappedDebts.add("放弃：" + gap.code() + " " + dev.unimute.failure.RefusalLine.fields()
+                            .clause(gap.clause()).subject(gap.subject()).detail(gap.detail()).render());
                 }
                 survivors.replaceAll(LoaderPipeline::withoutMixins);
                 planned = preflight(survivors, host);

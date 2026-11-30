@@ -263,6 +263,12 @@ public final class ModsScreen {
             ScreenSupport.addButton(screen, fitted, rowsLeft(), top + index * ROW_HEIGHT,
                     rowLabelWidth(), ROW_HEIGHT - 4, () -> select(row));
         }
+        // 第二行与按钮无关：报告里每一件都有（缺值也写成「报告未携带」），所以整列一次填满。
+        // 画的时候就不存在「这一格还没填」这个状态——那是 init 与 draw 各自算一遍可见行数留下的缝，
+        // 缝里一旦有两个算法不同步，屏幕上是随机少半行，而不是一条能读的码。
+        for (int index = 0; index < rows.size(); index++) {
+            rowSubtitles[index] = subtitle(rows.get(index));
+        }
         // 底部按钮按 Forge ModListScreen.init() 的排法：Done 在最左那一块（Forge: dimensions(listWidth+6,
         // height-26, 200, 20)），其余动作排在它右边。文案用英文（门面默认英文）。
         // 排序按钮贴左列表头右上角：文案就是**当前**方向（点一下换向），与 Forge 的排序控件同一语义。
@@ -874,11 +880,7 @@ public final class ModsScreen {
         int count = Math.min(rowSubtitles.length, room);
         api.scissorOn(graphics, listPanelLeft() + PADDING, top, listPanelRight() - PADDING, bottom);
         for (int index = 0; index < count; index++) {
-            String subtitle = rowSubtitles[index];
-            if (subtitle == null) {
-                continue;
-            }
-            api.draw(graphics, font, api.fit(font, subtitle, rowLabelWidth()),
+            api.draw(graphics, font, api.fit(font, rowSubtitles[index], rowLabelWidth()),
                     rowsLeft(), top + index * ROW_HEIGHT + 16, FOOTER_COLOR);
         }
         api.scissorOff(graphics);

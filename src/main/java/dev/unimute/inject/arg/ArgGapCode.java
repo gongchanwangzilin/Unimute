@@ -24,6 +24,10 @@ public enum ArgGapCode {
      * {@code TargetSelector.java:398-404} 把 {@code /…/} 交给正则匹配器），本骨架只解释精确选择器。
      */
     SELECTOR_SHAPE_UNIMPLEMENTED,
+    /** 裸名展开后目标类里连同名方法都没有：这是模组写错了名字，不是我们的缺口。 */
+    TARGET_METHOD_ABSENT,
+    /** 裸名展开时目标类的成员表取不到（类本身在我们眼里不存在）：归类表那一层。 */
+    TARGET_CLASS_ABSENT,
 
     /**
      * 选择器是合法的不带描述符形态（{@code tick}、{@code <init>}、{@code Owner.tick}）。

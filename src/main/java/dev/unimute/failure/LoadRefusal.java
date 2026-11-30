@@ -77,8 +77,8 @@ public record LoadRefusal(
      */
     @Override
     public String toString() {
-        return RefusalTally.bucketOf(this) + "/" + code + " clause=" + clause + " subject=" + subject
-                + " detail=" + detail;
+        return RefusalLine.head(RefusalTally.bucketOf(this).name(), code) + " "
+                + RefusalLine.fields().clause(clause).subject(subject).detail(detail).render();
     }
 
     /**

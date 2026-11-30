@@ -350,7 +350,8 @@ public final class LoadReportWriter {
                         .computeIfAbsent(row, unused -> new ArrayList<>())
                         .add(new LoadReport.Detail(
                                 LoadReport.Kind.ARTIFACT,
-                                "clause=" + refusal.clause() + " subject=" + refusal.subject(),
+                                dev.unimute.failure.RefusalLine.fields()
+                                        .clause(refusal.clause()).subject(refusal.subject()).render(),
                                 LoadReport.StepStatus.REFUSED,
                                 refusal.code(),
                                 refusal.detail()));

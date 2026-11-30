@@ -4,6 +4,7 @@ import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import dev.unimute.host.RegistryBridge;
+import net.minecraft.class_2378;
 import net.minecraft.class_2960;
 import net.minecraft.class_5321;
 import net.minecraftforge.eventbus.api.Event;
@@ -28,8 +29,9 @@ import net.minecraftforge.fml.event.IModBusEvent;
  *       （{@code Registry} 的 {@code Keyable} 父接口在 datafixerupper 里，那个包不在编译期可见范围）。
  *       模组用到的两个 {@code register(ResourceKey, …)} 重载描述符里只有 {@code ResourceKey} 与
  *       {@code Supplier}/{@code Consumer}，与上游逐字一致；</li>
- *   <li>{@code getVanillaRegistry()} <b>不声明</b>：它的描述符要求 {@code net.minecraft.class_2378} 出现在
- *       我们的编译期，模组调它会得到 {@code NoSuchMethodError}（明确），而不是一个编造的返回值；</li>
+ *   <li>{@code getVanillaRegistry()} 现在<b>已声明</b>（早期版本因为编译期看不到 {@code class_2378} 而省略）：
+ *       返回这条事件真正落地的原版注册表实例。它由构造器 {@code Objects.requireNonNull} 保证非空，
+ *       与上游「有事件就一定有表」一致；</li>
  *   <li>{@code getForgeRegistry()} 返回我们的表句柄。</li>
  * </ul>
  */
@@ -38,6 +40,17 @@ public class RegisterEvent extends Event implements IModBusEvent {
     private final class_5321<?> registryKey;
     private final IForgeRegistry<Object> forgeRegistry;
     private final Object vanillaRegistry;
+
+    /**
+     * 这条事件指向的原版注册表（上游 {@code getVanillaRegistry()}）。
+     *
+     * <p>返回的就是落地用的那一份实例：{@link #register} 的每一种重载最终都写到它上面，
+     * 因此模组拿它去查已有内容时看到的是同一张表，不是副本。
+     */
+    @SuppressWarnings("unchecked")
+    public class_2378<Object> getVanillaRegistry() {
+        return (class_2378<Object>) vanillaRegistry;
+    }
 
     /**
      * @param registryKey 这张注册表的键（{@code Registries.ITEM} 这类）

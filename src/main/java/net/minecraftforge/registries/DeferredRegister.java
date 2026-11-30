@@ -5,6 +5,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Supplier;
+import java.util.Set;
+import net.minecraft.class_2378;
+import net.minecraft.class_2960;
+import net.minecraft.class_5321;
+import net.minecraft.class_6862;
 import net.minecraftforge.eventbus.api.IEventBus;
 
 /**
@@ -62,7 +67,9 @@ public final class DeferredRegister<T> {
     public RegistryObject<T> register(String path, Supplier<T> supplier) {
         Objects.requireNonNull(path, "path");
         Objects.requireNonNull(supplier, "supplier");
-        RegistryObject<T> object = new RegistryObject<>(namespace, path, RegistryBridge.deferred(namespace, path, registry, supplier));
+        String registryName = registry == null ? null : registry.getRegistryName();
+        RegistryObject<T> object = new RegistryObject<>(namespace, path, registryName,
+                RegistryBridge.deferred(namespace, path, registry, supplier));
         entries.add(object);
         return object;
     }
@@ -77,6 +84,72 @@ public final class DeferredRegister<T> {
      */
     public void register(IEventBus eventBus) {
         RegistryBridge.deferredToBus(namespace, entries.size());
+    }
+
+    /**
+     * 目标注册表的标识符（上游 {@code getRegistryName()}）。
+     *
+     * @throws IllegalStateException 建表时没有给出可识别的表句柄（{@code registry == null}）——
+     *         上游此时会 NPE；我们不返回 {@code null} 冒充「表名就是空」。
+     */
+    public class_2960 getRegistryName() {
+        String name = registry == null ? null : registry.getRegistryName();
+        if (name == null) {
+            throw new IllegalStateException("DeferredRegister@" + namespace
+                    + " 没有可识别的目标注册表（建表时给了 null 或表句柄不提供表名），上游此时同样无法回答表名");
+        }
+        return new class_2960(name);
+    }
+
+    /** 目标注册表的键（上游 {@code getRegistryKey()}），供 {@link #createTagKey} 一类使用。 */
+    @SuppressWarnings("unchecked")
+    public class_5321<? extends class_2378<T>> getRegistryKey() {
+        return (class_5321<? extends class_2378<T>>) (class_5321<?>) class_5321
+                .method_29180(getRegistryName());
+    }
+
+    /**
+     * 以本模组的命名空间造一个标签键（上游 {@code createTagKey(String)}）。
+     *
+     * <p>形参是路径，拼成 {@code <modid>:path}；与上游逐字一致。
+     */
+    public class_6862<T> createTagKey(String path) {
+        Objects.requireNonNull(path, "path");
+        return createTagKey(new class_2960(namespace, path));
+    }
+
+    /** 用完整标识符造标签键（上游 {@code createTagKey(ResourceLocation)}）。 */
+    public class_6862<T> createTagKey(class_2960 location) {
+        Objects.requireNonNull(location, "location");
+        return class_6862.method_40092(getRegistryKey(), location);
+    }
+
+    /**
+     * <b>未实现，调用即抛</b>：上游 {@code createOptionalTagKey(String, Set)} 会把「这些延迟项默认属于该标签」
+     * 记进内部的 {@code optionalTags} 多重映射，等标签管理器加载时喂给它。
+     *
+     * <p>我们没有标签管理器那条路径（原版 {@code TagManager} 的 optional 注入口还没接），在这里记下来只会成为
+     * 一份没人读的清单——而「记了但没人读」正是本项目最贵的失败形态。所以这里不吞、不假装：
+     * 抛带码异常，让调用点立刻可见。
+     */
+    public class_6862<T> createOptionalTagKey(String path, Set<? extends Supplier<T>> defaults) {
+        throw new UnsupportedOperationException(
+                "DEFERRED_REGISTER_OPTIONAL_TAGS_UNSUPPORTED: createOptionalTagKey(" + path + ")"
+                        + " —— 标签管理器的 optional 注入口未接入，记下来无人消费，不静默丢弃 " + defaults.size() + " 条默认项");
+    }
+
+    /** 同 {@link #createOptionalTagKey(String, Set)}：未实现，调用即抛。 */
+    public class_6862<T> createOptionalTagKey(class_2960 location, Set<? extends Supplier<T>> defaults) {
+        throw new UnsupportedOperationException(
+                "DEFERRED_REGISTER_OPTIONAL_TAGS_UNSUPPORTED: createOptionalTagKey(" + location + ")"
+                        + " —— 标签管理器的 optional 注入口未接入，静默丢弃 " + defaults.size() + " 条默认项比抛更糟");
+    }
+
+    /** 同 {@link #createOptionalTagKey(String, Set)}：未实现，调用即抛。 */
+    public void addOptionalTagDefaults(class_6862<T> name, Set<? extends Supplier<T>> defaults) {
+        throw new UnsupportedOperationException(
+                "DEFERRED_REGISTER_OPTIONAL_TAGS_UNSUPPORTED: addOptionalTagDefaults(" + name
+                        + ") —— 标签管理器的 optional 注入口未接入");
     }
 
     /**

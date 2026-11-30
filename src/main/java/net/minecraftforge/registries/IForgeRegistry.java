@@ -39,4 +39,15 @@ public interface IForgeRegistry<T> {
 
     /** 反查注册值的标识符；上游在没有这条注册时返回 {@code null}。 */
     class_2960 getKey(T value);
+
+    /**
+     * 这张注册表的标识符（例如 {@code minecraft:item}）。
+     *
+     * <p><b>与上游描述符不同</b>：上游是 {@code ResourceLocation getRegistryName()}，这里返回 {@code String}，
+     * 因为仓库里既有的表句柄 {@code dev.unimute.host.shims.ForgeRegistryHandle} 就是这么实现的，
+     * 而那条路径不归本线程改。差别只在「谁调用它、用什么类型接」，不影响 {@link RegistryObject} 用它拼键。
+     * 这一条记为已知边界：真要有模组按 {@code ()Lnet/minecraft/class_2960;} 链接，会得到
+     * {@code NoSuchMethodError}（明确失败），而不是一个错的表名。
+     */
+    String getRegistryName();
 }

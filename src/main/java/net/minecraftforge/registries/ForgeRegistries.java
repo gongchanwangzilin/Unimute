@@ -1,6 +1,42 @@
 package net.minecraftforge.registries;
 
 import dev.unimute.host.shims.ForgeRegistryHandle;
+import net.minecraft.class_1291;
+import net.minecraft.class_1299;
+import net.minecraft.class_1320;
+import net.minecraft.class_1535;
+import net.minecraft.class_1792;
+import net.minecraft.class_1842;
+import net.minecraft.class_1865;
+import net.minecraft.class_1887;
+import net.minecraft.class_1959;
+import net.minecraft.class_2248;
+import net.minecraft.class_2314;
+import net.minecraft.class_2378;
+import net.minecraft.class_2396;
+import net.minecraft.class_2591;
+import net.minecraft.class_2806;
+import net.minecraft.class_2939;
+import net.minecraft.class_2941;
+import net.minecraft.class_2960;
+import net.minecraft.class_3031;
+import net.minecraft.class_3414;
+import net.minecraft.class_3448;
+import net.minecraft.class_3611;
+import net.minecraft.class_3852;
+import net.minecraft.class_3917;
+import net.minecraft.class_3956;
+import net.minecraft.class_4140;
+import net.minecraft.class_4149;
+import net.minecraft.class_4158;
+import net.minecraft.class_4168;
+import net.minecraft.class_4170;
+import net.minecraft.class_4648;
+import net.minecraft.class_4652;
+import net.minecraft.class_4663;
+import net.minecraft.class_5321;
+import net.minecraft.class_811;
+import net.minecraftforge.fluids.FluidType;
 
 /**
  * 原版注册表的入口（对标 Forge 1.20.1 / 47.4.x 的 {@code net.minecraftforge.registries.ForgeRegistries}）。
@@ -60,6 +96,63 @@ public final class ForgeRegistries {
     public static final IForgeRegistry<Object> STRUCTURES = handle("minecraft:worldgen/structure");
 
     private ForgeRegistries() {}
+
+    /**
+     * 原版与 Forge 注册表的键（对标上游 {@code ForgeRegistries.Keys}）。
+     *
+     * <p>描述符里是 intermediary 名（{@code class_5321}/{@code class_2378}），与仓库其它垫片同一命名空间：
+     * 模组字节在转换层被投影到同一套名字上，因此 {@code RegistryObject#getKey()} 与这里的键是同一类对象。
+     *
+     * <p><b>六个键没有提供</b>：{@code GLOBAL_LOOT_MODIFIER_SERIALIZERS}、{@code BIOME_MODIFIER_SERIALIZERS}、
+     * {@code STRUCTURE_MODIFIER_SERIALIZERS}、{@code HOLDER_SET_TYPES}、{@code BIOME_MODIFIERS}、
+     * {@code STRUCTURE_MODIFIERS}。它们的泛型实参是 {@code IGlobalLootModifier}、{@code BiomeModifier}、
+     * {@code StructureModifier}、{@code HolderSetType}——这四个 Forge 类型本仓还没有。在这里少写一个字段会变成
+     * {@code NoSuchFieldError}（明确），乱写一个占位类型则会编译过、运行期错位，所以选择前者并在此写明。
+     */
+    public static final class Keys {
+
+
+        public static final class_5321<class_2378<class_2248>>  BLOCKS  = key("block");
+        public static final class_5321<class_2378<class_3611>>  FLUIDS  = key("fluid");
+        public static final class_5321<class_2378<class_1792>>   ITEMS   = key("item");
+        public static final class_5321<class_2378<class_1291>> MOB_EFFECTS = key("mob_effect");
+        public static final class_5321<class_2378<class_1842>> POTIONS = key("potion");
+        public static final class_5321<class_2378<class_1320>> ATTRIBUTES = key("attribute");
+        public static final class_5321<class_2378<class_3448<?>>> STAT_TYPES = key("stat_type");
+        public static final class_5321<class_2378<class_2314<?, ?>>> COMMAND_ARGUMENT_TYPES = key("command_argument_type");
+        public static final class_5321<class_2378<class_3414>> SOUND_EVENTS = key("sound_event");
+        public static final class_5321<class_2378<class_1887>> ENCHANTMENTS = key("enchantment");
+        public static final class_5321<class_2378<class_1299<?>>> ENTITY_TYPES = key("entity_type");
+        public static final class_5321<class_2378<class_1535>> PAINTING_VARIANTS = key("painting_variant");
+        public static final class_5321<class_2378<class_2396<?>>> PARTICLE_TYPES = key("particle_type");
+        public static final class_5321<class_2378<class_3917<?>>> MENU_TYPES = key("menu");
+        public static final class_5321<class_2378<class_2591<?>>> BLOCK_ENTITY_TYPES = key("block_entity_type");
+        public static final class_5321<class_2378<class_3956<?>>> RECIPE_TYPES = key("recipe_type");
+        public static final class_5321<class_2378<class_1865<?>>> RECIPE_SERIALIZERS = key("recipe_serializer");
+        public static final class_5321<class_2378<class_3852>> VILLAGER_PROFESSIONS = key("villager_profession");
+        public static final class_5321<class_2378<class_4158>> POI_TYPES = key("point_of_interest_type");
+        public static final class_5321<class_2378<class_4140<?>>> MEMORY_MODULE_TYPES = key("memory_module_type");
+        public static final class_5321<class_2378<class_4149<?>>> SENSOR_TYPES = key("sensor_type");
+        public static final class_5321<class_2378<class_4170>> SCHEDULES = key("schedule");
+        public static final class_5321<class_2378<class_4168>> ACTIVITIES = key("activity");
+        public static final class_5321<class_2378<class_2939<?>>> WORLD_CARVERS = key("worldgen/carver");
+        public static final class_5321<class_2378<class_3031<?>>> FEATURES = key("worldgen/feature");
+        public static final class_5321<class_2378<class_2806>> CHUNK_STATUS = key("chunk_status");
+        public static final class_5321<class_2378<class_4652<?>>> BLOCK_STATE_PROVIDER_TYPES = key("worldgen/block_state_provider_type");
+        public static final class_5321<class_2378<class_4648<?>>> FOLIAGE_PLACER_TYPES = key("worldgen/foliage_placer_type");
+        public static final class_5321<class_2378<class_4663<?>>> TREE_DECORATOR_TYPES = key("worldgen/tree_decorator_type");
+
+        public static final class_5321<class_2378<class_1959>> BIOMES = key("worldgen/biome");
+
+        public static final class_5321<class_2378<class_2941<?>>> ENTITY_DATA_SERIALIZERS = key("forge:entity_data_serializers");
+        public static final class_5321<class_2378<FluidType>> FLUID_TYPES = key("forge:fluid_type");
+        public static final class_5321<class_2378<class_811>> DISPLAY_CONTEXTS = key("forge:display_contexts");
+
+
+        private static <T> class_5321<class_2378<T>> key(String name) {
+            return class_5321.method_29180(new class_2960(name));
+        }
+    }
 
     private static IForgeRegistry<Object> handle(String registryName) {
         return ForgeRegistryHandle.of(registryName);

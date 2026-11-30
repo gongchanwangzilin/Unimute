@@ -557,7 +557,13 @@ public final class BootProgress implements AutoCloseable {
                 java.util.Optional<String> ready = titleReady(log, startOffset);
                 // 标题屏就绪 = 游戏主循环已经在跑，MC 的静态初始化已经成功。
                 // 这是给 WindowTitle 开门的唯一信号：那之前它一次都不许碰 MC 的类（代价见 WindowTitle#MAIN_LOOP）。
-                ready.ifPresent(marker -> WindowTitle.mainLoopStarted("latest.log:" + marker));
+                // 主循环开始：看门狗到这里收工（它守的是启动期），并把这一格写进心跳文件。
+                ready.ifPresent(marker -> {
+                    WindowTitle.mainLoopStarted("latest.log:" + marker);
+                    dev.unimute.boot.watchdog.Watchdog.stage(
+                            dev.unimute.boot.watchdog.Watchdog.STAGE_MAIN_LOOP, "latest.log:" + marker, 0);
+                    dev.unimute.boot.watchdog.Watchdog.complete();
+                });
                 if (step == SplashStep.WINDOW) {
                     if (ready.isPresent()) {
                         succeeded("title-screen");

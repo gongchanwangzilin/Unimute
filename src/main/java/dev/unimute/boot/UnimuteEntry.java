@@ -5,6 +5,7 @@ import dev.unimute.boot.ui.BootFailureWindow;
 import dev.unimute.boot.ui.BootProgress;
 import dev.unimute.boot.ui.BrandPack;
 import dev.unimute.boot.ui.WindowTitle;
+import dev.unimute.boot.watchdog.Watchdog;
 import java.io.IOException;
 import java.nio.file.Path;
 import dev.unimute.host.HostLauncher;
@@ -81,6 +82,9 @@ public final class UnimuteEntry {
             return;
         }
         Path gameDirectory = Path.of(valueAfter(args, "--gameDir"));
+        // 看门狗第一件事就起来：卡死发生在任何一步，而这一行之前我们已经没有别的线程能留证据了。
+        Watchdog.start(gameDirectory);
+        Watchdog.stage(Watchdog.STAGE_ARGUMENTS, "gameDir=" + gameDirectory, 0);
         LaunchRequest request;
         try {
             assertVanillaTargetDeclared();
@@ -99,6 +103,11 @@ public final class UnimuteEntry {
                     BootFailure.detailOf(broken, "gameDir=" + gameDirectory), broken, Optional.empty()));
             return;
         }
+        Watchdog.stage(Watchdog.STAGE_ARGUMENTS, request.describe(), 0);
+        Watchdog.note("mods", request.modJars().size() + " 个");
+        Watchdog.note("hostJar", String.valueOf(request.hostJar()));
+        Watchdog.note("mappings", String.valueOf(request.mappings()));
+        Watchdog.note("libraries", request.libraries().size() + " 个");
         int exit;
         try (BootProgress progress = BootProgress.open(versionString(args), gameDirectory)) {
             progress.begin(gameDirectory, request.modJars());
@@ -219,6 +228,9 @@ public final class UnimuteEntry {
      */
     private static int launch(LaunchRequest request, String[] args, BootProgress progress, Path gameDirectory) {
         try {
+            // 接缝之后的阶段由宿主自己推进（建加载器 / 打开客户端 jar / 装载模组 / AT / 注入 / 入口点），
+            // 它们各自调用 Watchdog.stage(...)；这里只标「已交给接缝」这一格。
+            Watchdog.stage(Watchdog.STAGE_HOST_LOADER, "HostLauncher.launch hostJar=" + request.hostJar(), 0);
             HostLauncher.launch(LaunchRequest.passThrough(args), request.hostJar(), request.mappings(),
                     request.libraries(), request.modJars());
             progress.succeeded();

@@ -2,7 +2,6 @@ package net.minecraftforge.event.entity.player;
 
 import java.io.File;
 import java.util.Optional;
-import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.entity.living.LivingEvent;
 import net.minecraftforge.eventbus.api.Cancelable;
 import net.minecraft.class_1263;

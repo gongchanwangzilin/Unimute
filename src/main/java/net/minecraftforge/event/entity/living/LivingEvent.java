@@ -1,9 +1,7 @@
 package net.minecraftforge.event.entity.living;
 
-import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.entity.EntityEvent;
 import net.minecraftforge.eventbus.api.Cancelable;
-import net.minecraftforge.eventbus.api.Event;
 import net.minecraft.class_1297;
 import net.minecraft.class_1309;
 

@@ -212,7 +212,12 @@ public final class InjectionWiring {
                 }
             }
         }
-        InjectionEngine.Outcome outcome = InjectionEngine.apply(mixins, hostClasses);
+        // 注入目标名一律过同一套翻译：我们自己的内置钩子写的是 intermediary 名，而 Forge 族的宿主索引是
+        // mojmap 名（UNIM-70：5 个钩子在 mojmap 路径上 TARGET_CLASS_ABSENT 25 条）。翻译只在「宿主类表里
+        // 有没有这个名字」上判，不改变任何包对模组的可见性。
+        InjectionEngine.Outcome outcome = InjectionEngine.apply(mixins,
+                InjectionEngine.Targets.ofHosts(hostClasses)
+                        .withTranslation(HostNamespaceTranslation.forHost(hostClasses)));
         List<String> lines = new ArrayList<>();
         for (InjectionEngine.LedgerEntry entry : outcome.ledger()) {
             String described = entry.describe();

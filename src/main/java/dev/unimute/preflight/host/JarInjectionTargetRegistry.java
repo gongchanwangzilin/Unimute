@@ -203,6 +203,14 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      * 一次加载建一份、解析是单线程的，列表不加同步。
      */
     private final List<Choice> choices = new ArrayList<>();
+    /**
+     * 别名表的落地账（{@code alias.applied mojmap=… yarn=… skipped …}）。
+     *
+     * <p>只有一个写入点：{@link #answeringEveryName(HostClassIndex, HostMemberProjection, Path)} 在返回前
+     * 设置一次，之后只读。放在这里而不是返回一个包装类型，是因为调用方要的就是注册表本身；
+     * 而「装了几行别名」必须能被启动摘要打印出来，否则别名表就是又一次「定义了但没人看」。
+     */
+    private Optional<String> aliasAudit = Optional.empty();
 
     public JarInjectionTargetRegistry(HostClassIndex index) {
         this(index, null, null, AccessWidenerView.empty());
@@ -520,10 +528,32 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 detail);
     }
 
+    /**
+     * 用产物自带的索引建注册表，并把名字表接上。
+     *
+     * <p>为什么接在这里而不是让调用方接：索引改成**单键**存同一类之后（一个类只留一条条目），
+     * 按另一个命名空间查类的写法只能靠名字表换回规范键。调用方拿到的是「一份索引」，它没有理由知道
+     * 这个类的条目是用哪个名字存的，所以这一步必须由建注册表的人做，漏一个调用点就漏一批命中。
+     *
+     * <p>不是索引的普通 jar（没有名字表）读出来是空表，行为与之前逐字相同。
+     */
+    private record AliasedIndex(HostClassIndex index, Optional<String> audit) {}
+
+    private static AliasedIndex aliasedIndex(Path jarPath) throws IOException {
+        HostClassIndex base = HostClassIndex.ofJar(jarPath);
+        HostTypeAliases aliases = HostTypeAliases.ofJar(jarPath);
+        if (aliases.isEmpty()) {
+            return new AliasedIndex(base, Optional.empty());
+        }
+        HostClassIndex.AliasOutcome outcome = base.answeringWithAudit(aliases);
+        return new AliasedIndex(outcome.index(), Optional.of(outcome.describe()));
+    }
+
     public static JarInjectionTargetRegistry fromHostJar(Path jarPath) throws IOException {
         requireVerifiedIndex(jarPath);
-        return new JarInjectionTargetRegistry(
-                HostClassIndex.ofJar(jarPath),
+        AliasedIndex aliased = aliasedIndex(jarPath);
+        JarInjectionTargetRegistry registry = new JarInjectionTargetRegistry(
+                aliased.index(),
                 Optional.empty(),
                 null,
                 null,
@@ -531,6 +561,8 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 OptionalInt.of(0),
                 ClassCoverage.INCOMPLETE,
                 new IndexProvenance(BuildSource.HOST_JAR, provenanceStateOf(jarPath)));
+        registry.aliasAudit = aliased.audit();
+        return registry;
     }
 
     /**
@@ -542,8 +574,9 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     public static JarInjectionTargetRegistry fromHostJarWithProjection(
             Path hostJar, Path mojmapMappings, Path intermediaryMappings) throws IOException {
         requireVerifiedIndex(hostJar);
-        return new JarInjectionTargetRegistry(
-                HostClassIndex.ofJar(hostJar),
+        AliasedIndex aliased = aliasedIndex(hostJar);
+        JarInjectionTargetRegistry registry = new JarInjectionTargetRegistry(
+                aliased.index(),
                 Optional.empty(),
                 HostMemberProjection.fromMappings(mojmapMappings, intermediaryMappings),
                 null,
@@ -551,6 +584,8 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 OptionalInt.of(0),
                 ClassCoverage.INCOMPLETE,
                 new IndexProvenance(BuildSource.HOST_JAR, provenanceStateOf(hostJar)));
+        registry.aliasAudit = aliased.audit();
+        return registry;
     }
 
     /**
@@ -564,8 +599,9 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         requireVerifiedIndex(hostJar);
         // 三侧联结：SRG 既进注册表（类级 SRG 选择器），也进投影（成员级的第三种拼写）。
         // 只给注册表不给投影时，Forge 制品的成员选择器仍会被记成缺口——那是半接线。
-        return new JarInjectionTargetRegistry(
-                HostClassIndex.ofJar(hostJar),
+        AliasedIndex aliased = aliasedIndex(hostJar);
+        JarInjectionTargetRegistry registry = new JarInjectionTargetRegistry(
+                aliased.index(),
                 Optional.empty(),
                 HostMemberProjection.fromMappings(mojmapMappings, intermediaryMappings, srgMappings),
                 HostSrgMappings.fromTsrg(srgMappings),
@@ -573,6 +609,8 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 OptionalInt.of(0),
                 ClassCoverage.INCOMPLETE,
                 new IndexProvenance(BuildSource.HOST_JAR, provenanceStateOf(hostJar)));
+        registry.aliasAudit = aliased.audit();
+        return registry;
     }
 
     /**
@@ -584,6 +622,17 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      * 调用方用 {@link HostClassIndex#ofSources} 把宿主源与参评集里的制品源一起建索引，再从这里传进来；
      * 归因靠 {@link HostClassIndex#kindOf} 分清「宿主提供」与「某个制品提供」。
      */
+    /** 别名表的落地账；没有别名表时为空。 */
+    public Optional<String> aliasAudit() {
+        return aliasAudit;
+    }
+
+    private JarInjectionTargetRegistry withAliasAudit(String audit) {
+        JarInjectionTargetRegistry copy = withIndex(index, projection.orElse(null));
+        copy.aliasAudit = Optional.of(audit);
+        return copy;
+    }
+
     public static JarInjectionTargetRegistry withIndex(
             HostClassIndex index, HostMemberProjection projection) {
         Objects.requireNonNull(index, "索引不得为空");
@@ -604,6 +653,30 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             HostClassIndex index, HostMemberProjection projection) {
         Objects.requireNonNull(projection, "投影不得为空");
         return withIndex(index.answering(projection), projection);
+    }
+
+    /**
+     * 生产入口：三答 + 索引 jar 自带的别名表。
+     *
+     * <p>为什么只能从产物里读、不能现场重算：别名表是产物的一部分（按内容寻址，与索引同一份 sha），
+     * 现场重算要再拿一次 mojmap 映射与 yarn jar，两处版本一错位，「同一份索引」就有了两套别名。
+     * 读出来之后与产物自述的 {@code type.alias.rows} 对账，不相等直接抛（见 {@link HostTypeAliases#declaresMismatch()}）。
+     *
+     * <p>缺这张表的旧产物不报错：读到 0 行，账里写明 {@code mojmap=0 yarn=0 declared=-1/-1}，
+     * 于是「查不到」仍有一个可读的原因，而不是悄悄退化成「类不存在」。
+     */
+    public static JarInjectionTargetRegistry answeringEveryName(
+            HostClassIndex index, HostMemberProjection projection, Path indexJar) throws IOException {
+        Objects.requireNonNull(index, "索引不得为空");
+        Objects.requireNonNull(projection, "投影不得为空");
+        Objects.requireNonNull(indexJar, "索引 jar 路径不得为空");
+        HostTypeAliases aliases = HostTypeAliases.ofJar(indexJar);
+        if (aliases.declaresMismatch()) {
+            throw new IllegalStateException(
+                    "别名表与产物自述不一致，拒绝用这张表答名字：" + aliases.describe());
+        }
+        HostClassIndex.AliasOutcome outcome = index.answering(projection).answeringWithAudit(aliases);
+        return withIndex(outcome.index(), projection).withAliasAudit(outcome.describe());
     }
 
     /**
@@ -1074,14 +1147,20 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 .thenComparing(Map.Entry::getKey));
         Map.Entry<String, String> chosen = ordered.get(0);
         List<String> skipped = new ArrayList<>();
-        for (int index = 1; index < ordered.size(); index++) {
-            skipped.add(ordered.get(index).getKey() + " @" + ordered.get(index).getValue());
+        List<String> expanded = new ArrayList<>();
+        for (int index = 0; index < ordered.size(); index++) {
+            String member = ordered.get(index).getKey() + " @" + ordered.get(index).getValue();
+            expanded.add(member);
+            if (index > 0) {
+                skipped.add(member);
+            }
         }
         choices.add(new Choice(
                 className + "#" + memberText,
                 chosen.getKey() + " @" + chosen.getValue(),
                 skipped,
-                ordered.size()));
+                ordered.size(),
+                expanded));
         return new Resolution.Resolved(className, chosen.getKey(), chosen.getValue());
     }
 
@@ -1131,6 +1210,8 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                     + " candidates=" + choice.candidates()
                     + " chosen=" + choice.chosen()
                     + " order=index-text-ascending"
+                    + " expanded=" + choice.expandCount()
+                    + " members=" + String.join("; ", choice.expanded())
                     + " skipped=" + choice.skipped().size()
                     + (choice.skipped().isEmpty() ? "" : " (" + String.join("; ", choice.skipped()) + ")"));
         }
@@ -1143,12 +1224,25 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      * <p>{@code skipped} 写的是 {@code name+descriptor @声明类}：只有名字+描述符才是定位键，
      * 单写名字或单写描述符都会让人以为「同一个成员」。
      */
-    public record Choice(String target, String chosen, List<String> skipped, int candidates) {
+    public record Choice(String target, String chosen, List<String> skipped, int candidates, List<String> expanded) {
 
         public Choice {
             Objects.requireNonNull(target, "目标不得为空");
             Objects.requireNonNull(chosen, "选中的成员不得为空");
             skipped = List.copyOf(skipped);
+            expanded = List.copyOf(expanded);
+        }
+
+        /**
+         * 这条选择要展开成几处注入。
+         *
+         * <p><b>静态计划与实际注入必须报同一个数</b>：上游在裸名多候选时按 {@code Quantifier.DEFAULT}
+         * 取第一条即停，而 L4 真写字节码那侧是<b>全部展开</b>（探针 {@code @Inject(method="tick")} 对两个重载
+         * {@code applied=2}）。计划只报一个插槽、实际注入 N 处，就是自述与事实不一致。
+         * 本字段给出 N 与全部成员文本，由计划装配方逐条展开——{@link #chosen()} 保留第一条只为向后兼容。
+         */
+        public int expandCount() {
+            return expanded.size();
         }
     }
 

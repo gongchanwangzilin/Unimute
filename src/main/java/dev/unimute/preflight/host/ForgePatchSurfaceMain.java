@@ -49,9 +49,32 @@ public final class ForgePatchSurfaceMain {
     }
 
     /** 一个成员：名字 + 描述符（两侧都投影到 intermediary 之后再比）。 */
-    private record Member(String name, String descriptor, int access, boolean nameResolved) {}
+    private record Member(String name, String descriptor, int access, String unresolvedReason) {}
 
     private record ClassFacts(String name, int access, String superName, Map<String, Member> members) {}
+
+    /**
+     * Forge 给原版成员分配的 SRG 名：{@code m_118228_} / {@code f_90981_}。
+     *
+     * <p>看到这个形态就不能再猜「原名就是目标名」：它天然属于「映射表本该有一行」的那一类。
+     * 用字符判断而不是正则，只是为了让这段判据在读的时候一眼能看完。
+     */
+    private static boolean isSrgName(String name) {
+        if (name.length() < 4 || (name.charAt(0) != 'm' && name.charAt(0) != 'f') || name.charAt(1) != '_') {
+            return false;
+        }
+        if (name.charAt(name.length() - 1) != '_') {
+            return false;
+        }
+        for (int index = 2; index < name.length() - 1; index++) {
+            if (!Character.isDigit(name.charAt(index))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Forge 给原版成员分配的 SRG 名：`m_118228_` / `f_90981_`。看到它就不能再猜「原名就是目标名」。 */
 
     private ForgePatchSurfaceMain() {}
 
@@ -131,14 +154,14 @@ public final class ForgePatchSurfaceMain {
                 classAccess++;
             }
             for (Member member : patchedFacts.members().values()) {
-                if (!member.nameResolved()) {
+                if (member.unresolvedReason() != null) {
                     // 名字没投影成功就不能当成「补丁新增」——那是我们自己没对上，不许算进差集。
                     classRows.add(row(
                             Kind.MEMBER_UNRESOLVED,
                             patchedFacts.name(),
                             member.name(),
                             member.descriptor(),
-                            "",
+                            member.unresolvedReason(),
                             0,
                             Integer.toString(member.access())));
                     memberUnresolved++;
@@ -374,19 +397,65 @@ public final class ForgePatchSurfaceMain {
         }
 
         private void add(String name, String descriptor, int access, HostNameMappings.MemberKind kind) {
-            boolean resolved = isResolvable(name, descriptor, kind);
+            String reason = unresolvedReason(name, descriptor, kind);
             String projected = projectMember(name, descriptor, kind);
             String projectedDescriptor = project(descriptor);
-            members.put(projected + projectedDescriptor, new Member(projected, projectedDescriptor, access, resolved));
+            members.put(projected + projectedDescriptor, new Member(projected, projectedDescriptor, access, reason));
         }
 
-        private boolean isResolvable(String name, String descriptor, HostNameMappings.MemberKind kind) {
+        /**
+         * 名字投影失败时，说清缺的是哪一跳、缺哪张表——这一栏不进差集，但必须能回答
+         * 「这些里面有没有真的新增成员藏在里面」。
+         */
+        private String unresolvedReason(String name, String descriptor, HostNameMappings.MemberKind kind) {
             if (toTarget == null || memberNames == null || rawName == null || name.startsWith("<")) {
-                return true;
+                return null;
             }
+            if (toSrg != null && !toSrg.covers(rawName)) {
+                return "owner-not-in-mojmap-srg";
+            }
+            // owner 必须先投到成员表的源命名空间再查行数：`srg-intermediary` 的键是 SRG 类名，
+            // 拿 mojmap 原名去数永远得 0，于是每个类都被判成 identity、差集里凭空多出几千条「新增」。
             String ownerKey = toSrg == null ? rawName : toSrg.classNameOrSame(rawName);
             String descriptorKey = toSrg == null ? descriptor : toSrg.remapDescriptor(descriptor);
-            return memberNames.mappedMember(ownerKey, name, descriptorKey, kind).isPresent();
+            if (memberNames.memberRowCount(ownerKey) == 0) {
+                // 这个类在成员表里一条行都没有 ⇒ 上游没改过它的成员名 ⇒ 原名就是目标名。
+                // 这是 identity，不是「我们没对上」：`com/mojang/blaze3d/**` 整包都是这个形态。
+                //
+                // 但 identity 只对**非 SRG 名**成立：`m_118228_` / `f_90981_` 是 Forge 给原版成员起的
+                // SRG 名，它天然属于「本该有行」的那一类。表里没行时不能推成 identity——上一版这么推，
+                // 差集里凭空多出 160 条「新增」（实测 added 91→251，全是桥接/合成成员）。
+                return isSrgName(name)
+                        ? "srg-name-without-intermediary-row（SRG 名却查不到行：桥接/合成成员，计入我方缺口）"
+                        : null;
+            }
+            if (memberNames.mappedMember(ownerKey, name, descriptorKey, kind).isPresent()) {
+                return null;
+            }
+            if (toSrg != null && descriptorTypesUncovered(descriptor)) {
+                return "descriptor-type-not-in-mojmap-srg";
+            }
+            return "name-not-in-srg（SRG 只登记原版成员，所以这一档只能是补丁自己加的名字）";
+        }
+
+        private boolean descriptorTypesUncovered(String descriptor) {
+            int index = 0;
+            while (index < descriptor.length()) {
+                char c = descriptor.charAt(index);
+                if (c == 'L') {
+                    int end = descriptor.indexOf(';', index);
+                    if (end < 0) {
+                        return true;
+                    }
+                    if (!toSrg.covers(descriptor.substring(index + 1, end))) {
+                        return true;
+                    }
+                    index = end + 1;
+                    continue;
+                }
+                index++;
+            }
+            return false;
         }
 
         /**

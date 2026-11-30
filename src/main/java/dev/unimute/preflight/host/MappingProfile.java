@@ -448,6 +448,37 @@ public record MappingProfile(
         return value;
     }
 
+    /**
+     * 我们手上真有档案的 MC 版本。
+     *
+     * <p><b>加一个版本 = 在这里加一行</b>；将来这一行由 {@link #load(Path)} 从版本档案 JSON 填，
+     * 「加一个版本 = 加一份 JSON」才有落点。今天只有 1.20.1——1.21.x 尚未做出档案，
+     * 所以它**查不到**，这不是遗漏，是诚实的现状。
+     *
+     * <p>这张表与 {@code contracts/version-identity.json} 的 {@code knownVersions} 不是一回事：
+     * 那边是「我们能答什么版本」的身份声明，这边是「我们真的有一份档案」的实现清单。
+     * 两者的关系由用例钉住（每个 key 都必须是声明过的版本），谁也别想偷偷多出或少掉一格。
+     */
+    private static final Map<String, MappingProfile> BY_VERSION = Map.of("1.20.1", minecraft1201());
+
+    /**
+     * 按 MC 版本取一份档案。
+     *
+     * <p><b>查不到返回空，绝不兜底成 1.20.1。</b>兜底就是「猜一份」——猜错的那次，症状是
+     * 一套命名空间套在另一版符号上，且从日志上看不出是猜的。
+     *
+     * @param minecraftVersion 制品声明的目标 MC 版本（点分，例如 {@code 1.20.1}）
+     */
+    public static Optional<MappingProfile> forVersion(String minecraftVersion) {
+        String key = requireText(minecraftVersion, "minecraftVersion").trim();
+        return Optional.ofNullable(BY_VERSION.get(key));
+    }
+
+    /** 真有档案的版本清单（升序）。消费方拿它做「不支持」的拒绝文案，不许自己另写一份。 */
+    public static Set<String> supportedVersions() {
+        return java.util.Collections.unmodifiableSet(new java.util.TreeSet<>(BY_VERSION.keySet()));
+    }
+
     /** 1.20.1 的真实档案：制品侧按格式分（Forge／NeoForge 是 mojmap，Fabric 是 intermediary），我们侧 intermediary。 */
     public static MappingProfile minecraft1201() {
         Map<String, String> artifactNamespaces = new LinkedHashMap<>();

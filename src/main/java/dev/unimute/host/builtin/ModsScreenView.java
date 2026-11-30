@@ -47,9 +47,20 @@ public final class ModsScreenView extends class_437 {
      * <p>与键盘那条同样用按位或：本屏字节里不许出现跳转指令，且 {@code super} 对滚轮没有副作用。
      * 不接这一条，玩家滚不动，界面看起来就是「卡住了」，而日志里什么都没有。
      */
+    /**
+     * 字符输入：{@code Element#method_25400}（{@code charTyped}，形参 (CI)Z）转发进 {@link ModsScreen}。
+     *
+     * <p>搜索框是我们自绘的（不用 {@code class_350}，理由见 {@link ModsScreen} 里 {@code filter} 的注释），
+     * 所以字符必须由这一条收进来。用按位或保持无分支。
+     */
+    @Override
+    public boolean method_25400(char typed, int modifiers) {
+        return ModsScreen.charTyped(typed) | super.method_25400(typed, modifiers);
+    }
+
     @Override
     public boolean method_25401(double mouseX, double mouseY, double amount) {
-        return ModsScreen.mouseScrolled(amount) | super.method_25401(mouseX, mouseY, amount);
+        return ModsScreen.mouseScrolled(mouseX, mouseY, amount) | super.method_25401(mouseX, mouseY, amount);
     }
 
     @Override

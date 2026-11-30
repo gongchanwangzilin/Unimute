@@ -33,6 +33,8 @@ import java.util.List;
 public final class ModsScreen {
 
     /** 屏打不开时台账行的前缀（验收按这一整行数，别改措辞）。 */
+
+
     static final String UNAVAILABLE_LEDGER = "unimute ui mods-screen unavailable";
 
     private static final String CLIENT = "net.minecraft.class_310";
@@ -64,7 +66,9 @@ public final class ModsScreen {
     private static final int FOOTER_COLOR = 0xA0A0A0;
 
     /** 底栏那句话：一个字都不省，靠折行与裁剪装进框里。 */
-    private static final String FOOTER_TEXT = "数据来源：本次加载报告（与 unimute-report.json 同一份）";
+    private static final String FOOTER_TEXT =
+            "Source: this launch's load report (same object as unimute-report.json) · "
+                    + "Config unavailable: this loader has no per-mod config model yet";
 
     /**
      * 详情的分节规则：按码前缀归桶。一件 create 的详情能排到上千行，整块给玩家等于没给——
@@ -81,10 +85,25 @@ public final class ModsScreen {
     private static final String OTHER_SECTION = "其它";
 
     /** 当前选中的条目（屏幕关闭后保留，重新打开还在原来那一行）。 */
-    private static int selected;
+    /** 当前选中项：{@code -1} = 报告摘要（左列第一项），{@code >=0} = 第几件制品。 */
+    private static int selected = -1;
 
     /** 详情的第一行可见行（分页用）与该屏能显示几行。 */
     private static int scroll;
+
+    /**
+     * 左列滚到第几件（0 = 第一件在最上面）。
+     *
+     * <p>Forge 的列表是 {@code ObjectSelectionList}，装不下时自己滚；我们左列是真按钮（点击由原版派发），
+     * 所以滚一步就把那一屏的行重建一遍。{@code ROW_HEIGHT} 是 30，一屏十几行，45 件制品必然要滚。
+     */
+    private static int listOffset;
+
+    /** 左列一屏放得下几件（{@code initScreen} 算，滚轮与绘制都要它）。 */
+    private static int listWindow;
+
+    /** 当前这一屏的实例：滚轮要重建控件，而 {@code mouseScrolled} 手里只有坐标。 */
+    private static Object openScreen;
     private static int visibleRows = 1;
 
     /** 当前选中项的分节起点、节名与节行数（分节跳转与证据行读它们）。 */
@@ -108,6 +127,27 @@ public final class ModsScreen {
 
     /** 每行的第二行文字（加载器 + 版本）：Forge 的 ModEntry 是两行，第二行就是这个位置。 */
     private static String[] rowSubtitles = new String[0];
+
+    /** Config 不可用只报一次（每次打开屏都可能调 open，但同一句话不需要刷）。 */
+    private static final java.util.concurrent.atomic.AtomicBoolean configReported =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
+    /**
+     * 搜索框里的文字（自绘，不用原版 {@code class_350}）。
+     *
+     * <p><b>为什么不用 {@code EditBox}</b>：这份编译期 jar 里 {@code class_350} 的取值成员被泛型擦成
+     * {@code class_350$class_351}（{@code javap -s method_25334 → ()Lnet/minecraft/class_350$class_351;}），
+     * 拿不到一个能坐实的「返回 String」的名字。猜名字的后果是运行期 {@code NoSuchMethodError}，
+     * 而它发生在我们看不到的玩家机器上。所以这里自己收字符：{@code Element#method_25400}（{@code charTyped}）
+     * → 本字段；过滤在 {@link #rows()} 一处生效。
+     */
+    private static String filter = "";
+
+    /** 上一次真正重排时用的过滤串（变了才重建，与 Forge 的 {@code lastFilterText} 同一语义）。 */
+    private static String lastFilterText = "";
+
+    /** 左列排序方向：false = A-Z（报告原序），true = Z-A。 */
+    private static boolean descending;
 
     /** 详情区总行数：滚轮要它和 {@link #visibleRows} 才知道边界（render 里写，mouseScrolled 里读）。 */
     private static int detailLineCount;
@@ -149,12 +189,12 @@ public final class ModsScreen {
 
     /** 打开模组屏（「Mods」按钮按下的动作）。 */
     public static void open() {
+        if (configReported.compareAndSet(false, true)) {
+            System.out.println(HostCodes.UI_MODS_CONFIG_UNAVAILABLE + ": 本版没有「每个模组的配置模型」，"
+                    + "所以底栏不提供 Config… 按钮（不装死按钮），说明写在底栏那行");
+        }
         try {
             ClassLoader host = HostLoaderHandle.get();
-            if (!searchReported) {
-                searchReported = true;
-                System.out.println(HostCodes.UI_MODS_SEARCH_UNSUPPORTED + ": 模组屏这一版没有搜索框，条目按报告顺序全列出来");
-            }
             Object screen = ScreenSupport.instantiate(host, VIEW, "模组");
             Object client = ScreenSupport.invoke(
                     ScreenSupport.method(ScreenSupport.load(host, CLIENT), "method_1551"), null);
@@ -198,47 +238,67 @@ public final class ModsScreen {
 
     /** 生成类的 {@code init}：左列每件制品一个按钮，底部「完成」。标签按按钮宽度省略，全文留给悬停与详情。 */
     static void initScreen(Object screen) {
+        openScreen = screen;
+        buildWidgets(screen, true);
+    }
+
+    /**
+     * 建这一屏的控件：摘要一行 + 制品一屏（从 {@link #listOffset} 起）+ 底栏三枚。
+     *
+     * <p>滚动时整批重建（先 {@code Screen#clearChildren}，中介名 {@code method_37067}），因为左列是真按钮：
+     * 位置写在按钮自己的边界里，不重建就只能显示第一屏、而那几枚按钮还在原地——点了会打开错的制品，
+     * 这比滚不动更坏。
+     *
+     * @param trace 是否打自证行；滚动重建不打，否则每滚一格刷一屏日志
+     */
+    private static void buildWidgets(Object screen, boolean trace) {
         List<LoadOutcomeModel.Row> rows = rows();
         ScreenSupport.Api api = ScreenSupport.api();
         Object font = ScreenSupport.field(screen, "field_22793");
         int height = ScreenSupport.intField(screen, "field_22790");
         int top = rowsTop(api, font);
-        int room = Math.max(0, (contentBottom(height) - top) / ROW_HEIGHT);
+        int room = Math.max(0, (contentBottom(height) - top) / ROW_HEIGHT - 1);
+        listWindow = room;
         int count = Math.min(rows.size(), room);
+        listOffset = Math.max(0, Math.min(listOffset, rows.size() - count));
+        ScreenSupport.invoke(ScreenSupport.declaredMethod(screen.getClass(), "method_37067"), screen);
+        // 第一行是报告摘要（进入这一屏先看到「进了多少 / 带缺口多少 / 拒了多少」），制品从第二行起。
+        ScreenSupport.addButton(screen, SUMMARY_LABEL, rowsLeft(), top, rowLabelWidth(), ROW_HEIGHT - 4,
+                ModsScreen::selectSummary);
         rowLabels = new String[rows.size()];
         rowLabelsElided = new boolean[rows.size()];
         rowSubtitles = new String[rows.size()];
-        for (int index = 0; index < count; index++) {
-            final int row = index;
+        for (int index = 0; index < rows.size(); index++) {
             LoadOutcomeModel.Row entry = rows.get(index);
             rowLabels[index] = entry.artifact();
             rowSubtitles[index] = subtitle(entry);
+        }
+        int widest = 0;
+        for (int index = listOffset; index < listOffset + count; index++) {
+            final int row = index;
             String fitted = api.fit(font, rowLabels[index], rowLabelWidth());
             rowLabelsElided[index] = !fitted.equals(rowLabels[index]);
-            ScreenSupport.addButton(screen, fitted, rowsLeft(), top + index * ROW_HEIGHT,
+            widest = Math.max(widest, api.fontWidth(font, rowLabels[index]));
+            ScreenSupport.addButton(screen, fitted, rowsLeft(), top + (index - listOffset + 1) * ROW_HEIGHT,
                     rowLabelWidth(), ROW_HEIGHT - 4, () -> select(row));
-        }
-        // 第二行与按钮无关：报告里每一件都有（缺值也写成「报告未携带」），所以整列一次填满。
-        // 画的时候就不存在「这一格还没填」这个状态——那是 init 与 draw 各自算一遍可见行数留下的缝，
-        // 缝里一旦有两个算法不同步，屏幕上是随机少半行，而不是一条能读的码。
-        for (int index = 0; index < rows.size(); index++) {
-            rowSubtitles[index] = subtitle(rows.get(index));
         }
         // 底部按钮按 Forge ModListScreen.init() 的排法：Done 在最左那一块（Forge: dimensions(listWidth+6,
         // height-26, 200, 20)），其余动作排在它右边。文案用英文（门面默认英文）。
+        // 排序按钮贴左列表头右上角：文案就是**当前**方向（点一下换向），与 Forge 的排序控件同一语义。
+        ScreenSupport.addButton(screen, descending ? "Z-A" : "A-Z",
+                listPanelRight() - 46, PADDING - 4, 44, 16, ModsScreen::toggleSort);
         ScreenSupport.addButton(screen, "Done", listPanelLeft() + 6, height - 26, 120, 20,
                 ModsScreen::closeScreen);
-        int widest = 0;
-        for (String full : rowLabels) {
-            if (full != null) {
-                widest = Math.max(widest, api.fontWidth(font, full));
-            }
-        }
+        ScreenSupport.addButton(screen, "Open Folder", listPanelLeft() + 132, height - 26, 120, 20,
+                ModsScreen::openModsFolder);
         listOverflow = rows.size() - count;
+        if (!trace) {
+            return;
+        }
         if (listOverflow > 0) {
-            System.out.println("unimute ui mods list overflow shown=" + count + " total=" + rows.size()
-                    + " not_listed=" + listOverflow
-                    + " reason=左列一屏只放得下 " + room + " 行且本版列表不可滚动；界面上会写出未列出的件数");
+            System.out.println(HostCodes.UI_MODS_LIST_OVERFLOW + ": shown=" + count + " total=" + rows.size()
+                    + " not_listed=" + listOverflow + " window=" + room
+                    + " reason=左列一屏只放得下 " + room + " 行；滚轮可继续往下看");
         }
         System.out.println("unimute ui mods screen init rows=" + rows.size() + " shown=" + count
                 + " selected=" + selected + " elided=" + countElided()
@@ -267,7 +327,8 @@ public final class ModsScreen {
 
         api.fill(graphics, listPanelLeft(), PADDING, listPanelRight(), bottom, PANEL_COLOR);
         api.fill(graphics, detailLeft, PADDING, detailRight, bottom, PANEL_COLOR);
-        api.draw(graphics, font, "已加载 " + rows.size() + " 件", listPanelLeft() + PADDING, PADDING,
+        api.draw(graphics, font, filter.isEmpty() ? "Search… (type to filter)" : "Search: " + filter + "_",
+                listPanelLeft() + PADDING, PADDING,
                 HEADLINE_COLOR);
         api.draw(graphics, font, detailHeadline(rows, detailLayout(api, font, rows, detailTextWidth).size()),
                 detailTextLeft, PADDING, HEADLINE_COLOR);
@@ -276,13 +337,23 @@ public final class ModsScreen {
                     rowsTop(api, font), TEXT_COLOR);
         }
         drawSubtitles(api, font, graphics, rows, height, bottom);
-        if (listOverflow > 0) {
-            // 看得见才算不静默：玩家必须知道左列不是全部。
-            int shownRows = rows.size() - listOverflow;
+        drawListScrollbar(api, graphics, rows.size(), rowsTop(api, font), bottom);
+        int below = Math.max(0, rows.size() - listOffset - listWindow);
+        if (below > 0 || listOffset > 0) {
+            // 看得见才算不静默：玩家必须知道左列不是全部，也要知道上面还有。
+            StringBuilder notice = new StringBuilder();
+            if (listOffset > 0) {
+                notice.append('^').append(listOffset).append(" above");
+            }
+            if (below > 0) {
+                if (notice.length() > 0) {
+                    notice.append("  ");
+                }
+                notice.append('v').append(below).append(" below");
+            }
             int noticeY = Math.min(bottom - PADDING - api.fontHeight(font),
-                    rowsTop(api, font) + shownRows * ROW_HEIGHT);
-            api.draw(graphics, font, "+" + listOverflow + " more not listed", listPanelLeft() + PADDING,
-                    noticeY, FOOTER_COLOR);
+                    rowsTop(api, font) + (listWindow + 1) * ROW_HEIGHT);
+            api.draw(graphics, font, notice.toString(), listPanelLeft() + PADDING, noticeY, FOOTER_COLOR);
         }
 
         // 详情区：有下界。底栏那行「自己叠字」的真因就是这里没有下界——缺口多了以后，
@@ -303,6 +374,8 @@ public final class ModsScreen {
             y += pitch;
         }
         api.scissorOff(graphics);
+        // 滚动条（Forge 的 ObjectSelectionList / ScrollPanel 都自带一条）：让「还有下文」在界面上有形状。
+        drawScrollbar(api, graphics, detail.size(), detailTop, detailBottom, detailRight);
         reportGeometry(api, font, width, height, rows.size(), pitch, detailTextLeft, detailTextWidth, detail);
 
         int footerTop = height - FOOTER_HEIGHT;
@@ -316,6 +389,46 @@ public final class ModsScreen {
         api.scissorOff(graphics);
 
         tooltip(api, font, graphics, width, height, mouseX, mouseY, pitch);
+    }
+
+    /**
+     * 详情区右侧的滚动条：轨道 + 滑块，比例按 {@code visibleRows / 总行数}，位置按 {@code scroll}。
+     *
+     * <p>没有它，「一屏看不全」在界面上就没有任何形状，玩家会以为列表就这么点。这不是装饰：
+     * 它与 {@link HostCodes#UI_MODS_DETAIL_OVERFLOW} 那条码是同一件事的两个出口（看得见 / 数得清）。
+     */
+    private static void drawScrollbar(ScreenSupport.Api api, Object graphics, int lines,
+                                      int top, int bottom, int right) {
+        if (lines <= visibleRows || bottom <= top) {
+            return;
+        }
+        int trackX = right - 4;
+        int span = bottom - top;
+        api.fill(graphics, trackX, top, trackX + 4, bottom, 0x40FFFFFF);
+        int thumb = Math.max(8, span * visibleRows / lines);
+        int maxScroll = Math.max(1, lines - visibleRows);
+        int offset = (span - thumb) * Math.min(scroll, maxScroll) / maxScroll;
+        api.fill(graphics, trackX, top + offset, trackX + 4, top + offset + thumb, 0xC0FFFFFF);
+    }
+
+    /**
+     * 左列自己的滚动条：一屏放不下时，「还有几件」在界面上要有形状（Forge 的列表也带一条）。
+     *
+     * <p>与详情那条分开写，是因为两者的位置与比例来源不同：详情按行数与 {@link #visibleRows}，
+     * 左列按制品件数与 {@link #listWindow}。
+     */
+    private static void drawListScrollbar(ScreenSupport.Api api, Object graphics, int total,
+                                          int top, int bottom) {
+        if (total <= listWindow || bottom <= top) {
+            return;
+        }
+        int trackX = listPanelRight() - 4;
+        int span = bottom - top;
+        api.fill(graphics, trackX, top, trackX + 4, bottom, 0x40FFFFFF);
+        int thumb = Math.max(8, span * listWindow / total);
+        int maxOffset = Math.max(1, total - listWindow);
+        int offset = (span - thumb) * Math.min(listOffset, maxOffset) / maxOffset;
+        api.fill(graphics, trackX, top + offset, trackX + 4, top + offset + thumb, 0xC0FFFFFF);
     }
 
     /**
@@ -490,6 +603,15 @@ public final class ModsScreen {
 
     // ---- 状态与数据 ----
 
+    /** 左列第一项：报告摘要。 */
+    private static void selectSummary() {
+        selected = -1;
+        System.out.println("unimute ui mods select summary " + LoadOutcomeModel.from(LoadReportHandle.current()).headline());
+    }
+
+    /** 一行报告摘要的文案：进了多少 / 带缺口多少 / 拒了多少（数字与详情同源）。 */
+    private static final String SUMMARY_LABEL = "Report summary";
+
     private static void select(int row) {
         selected = row;
         scroll = 0;
@@ -503,8 +625,27 @@ public final class ModsScreen {
         ScreenSupport.returnToTitle();
     }
 
+    /**
+     * 左列的条目：报告里的顺序（按制品名升序），再按本屏当前的排序方向倒过来。
+     *
+     * <p>Forge 的 {@code ModListScreen} 有 {@code SortType}（A-Z / Z-A）与 {@code resortMods}；
+     * 我们只做这两档，因为玩家对「按名字排」的肌肉记忆就是这两档。排序键与报告同源（制品名），
+     * 不另造一份索引。
+     */
     private static List<LoadOutcomeModel.Row> rows() {
-        return LoadOutcomeModel.from(LoadReportHandle.current()).rows();
+        List<LoadOutcomeModel.Row> rows = new java.util.ArrayList<>();
+        String needle = filter.toLowerCase(java.util.Locale.ROOT);
+        for (LoadOutcomeModel.Row row : LoadOutcomeModel.from(LoadReportHandle.current()).rows()) {
+            if (needle.isEmpty() || row.artifact().toLowerCase(java.util.Locale.ROOT).contains(needle)) {
+                rows.add(row);
+            }
+        }
+        if (!descending) {
+            return List.copyOf(rows);
+        }
+        List<LoadOutcomeModel.Row> reversed = new java.util.ArrayList<>(rows);
+        java.util.Collections.reverse(reversed);
+        return List.copyOf(reversed);
     }
 
     /** 左列一行的标签：制品名 + 状态。状态列就是「我们只多出来的一栏」。 */
@@ -515,7 +656,10 @@ public final class ModsScreen {
     /** 详情标题：制品 + 状态，必要时带上「第几行 / 共几行」，玩家至少知道自己在哪一段。 */
     private static String detailHeadline(List<LoadOutcomeModel.Row> rows, int totalLines) {
         if (rows.isEmpty()) {
-            return "详情";
+            return "Load report";
+        }
+        if (selected < 0 || rows.isEmpty()) {
+            return "Load report — summary";
         }
         LoadOutcomeModel.Row row = rows.get(Math.min(selected, rows.size() - 1));
         String headline = row.artifact() + " — " + row.status();
@@ -586,8 +730,11 @@ public final class ModsScreen {
      */
     private static List<String> detailLines(
             List<LoadOutcomeModel.Row> rows, ScreenSupport.Api api, Object font, int maxWidth) {
+        if (selected < 0) {
+            return summaryLines(api, font, maxWidth);
+        }
         if (rows.isEmpty()) {
-            return LoadOutcomeModel.wrap("没有可显示的制品。详见界面下方的加载报告入口。", api.measurer(font), maxWidth);
+            return LoadOutcomeModel.wrap("Nothing was loaded for this launch.", api.measurer(font), maxWidth);
         }
         LoadOutcomeModel.Row row = rows.get(Math.min(selected, rows.size() - 1));
         List<String> lines = new java.util.ArrayList<>();
@@ -625,6 +772,40 @@ public final class ModsScreen {
         sectionNames = names.toArray(new String[0]);
         sectionStarts = starts.stream().mapToInt(Integer::intValue).toArray();
         sectionLines = counts.stream().mapToInt(Integer::intValue).toArray();
+        return lines;
+    }
+
+    /**
+     * 报告摘要（左列第一项）：进了多少件、带缺口多少、拒了多少，以及**逐条拒的理由码**。
+     *
+     * <p>与制品详情读的是同一个对象（{@link LoadOutcomeModel} ← {@code LoadReportHandle} ← 落盘那份），
+     * 所以「屏幕说 3 件、文件里 5 件」这类分叉在这里不可能发生。被拒的每件都带码——只有名字等于让人
+     * 自己去翻 json。
+     */
+    private static List<String> summaryLines(ScreenSupport.Api api, Object font, int maxWidth) {
+        LoadOutcomeModel model = LoadOutcomeModel.from(LoadReportHandle.current());
+        List<String> lines = new java.util.ArrayList<>();
+        lines.addAll(LoadOutcomeModel.wrap("Loaded: " + model.rows().size() + " artifact(s)",
+                api.measurer(font), maxWidth));
+        lines.addAll(LoadOutcomeModel.wrap("Capabilities we gave up: " + model.gaps(),
+                api.measurer(font), maxWidth));
+        lines.addAll(LoadOutcomeModel.wrap("Refused artifacts: " + model.refused(),
+                api.measurer(font), maxWidth));
+        if (model.unknown() > 0) {
+            lines.addAll(LoadOutcomeModel.wrap("Could not be judged: " + model.unknown(),
+                    api.measurer(font), maxWidth));
+        }
+        for (LoadOutcomeModel.Row row : model.rows()) {
+            if (row.losses().isEmpty()) {
+                continue;
+            }
+            String head = row.status().startsWith("REFUSED") ? "Refused: " : "Gaps: ";
+            lines.addAll(LoadOutcomeModel.wrap(head + row.artifact() + " — " + row.losses().size() + " item(s)",
+                    api.measurer(font), maxWidth));
+            for (String loss : row.losses()) {
+                lines.addAll(LoadOutcomeModel.wrap("    " + loss, api.measurer(font), maxWidth));
+            }
+        }
         return lines;
     }
 
@@ -667,6 +848,111 @@ public final class ModsScreen {
     /** 每个 (制品, 字段) 只打一次：详情每帧重排，逐帧打等于没有信息。 */
     private static final java.util.Set<String> reportedUnknownFields = new java.util.HashSet<>();
 
+    /**
+     * 「Open Folder」：打开模组目录（Forge 那一枚是 {@code fml.menu.mods.openmodsfolder}）。
+     *
+     * <p>目录来自 {@code class_310#field_1697}（{@code Minecraft#runDirectory}，编译期 jar 里就是
+     * {@code public final java.io.File}），有 {@code mods/} 就开 mods，没有就开游戏目录本身。
+     *
+     * <p>拿不到桌面能力（无 AWT Desktop、无头环境、被安全管理器挡住）时**带码降级**：一行
+     * {@link #HostCodes.UI_MODS_OPEN_FOLDER_UNAVAILABLE} 写清原因，按钮留着但点了只打日志——静默无反应是最坏的形态。
+     */
+    private static void openModsFolder() {
+        try {
+            ClassLoader host = HostLoaderHandle.get();
+            Object client = ScreenSupport.invoke(
+                    ScreenSupport.method(ScreenSupport.load(host, CLIENT), "method_1551"), null);
+            Object directory = ScreenSupport.field(client, "field_1697");
+            if (!(directory instanceof java.io.File gameDir)) {
+                refuseFolder("class_310#field_1697 不是 java.io.File，实际 "
+                        + (directory == null ? "null" : directory.getClass().getName()));
+                return;
+            }
+            java.io.File mods = new java.io.File(gameDir, "mods");
+            java.io.File target = mods.isDirectory() ? mods : gameDir;
+            if (!java.awt.Desktop.isDesktopSupported()
+                    || !java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+                refuseFolder("本机没有可用的桌面 OPEN 能力（headless 或 AWT 不可用）");
+                return;
+            }
+            java.awt.Desktop.getDesktop().open(target);
+            System.out.println("unimute ui mods open-folder path=" + target);
+        } catch (java.io.IOException | RuntimeException failed) {
+            refuseFolder(String.valueOf(failed));
+        }
+    }
+
+    /** 打不开目录时的唯一出口：一行码 + 原因，不静默。 */
+    private static void refuseFolder(String why) {
+        System.out.println(HostCodes.UI_MODS_OPEN_FOLDER_UNAVAILABLE + ": " + why + "；按钮仍在，但这次没能打开目录");
+    }
+
+    /**
+     * 排序方向切换：A-Z ⇄ Z-A，换向后重开这一屏（按钮与行是按顺序建的，必须重建）。
+     *
+     * <p>换向要留痕：玩家看到顺序变了、日志里也能查到是哪一次点击改的。
+     */
+    private static void toggleSort() {
+        descending = !descending;
+        System.out.println("unimute ui mods sort=" + (descending ? "Z-A" : "A-Z")
+                + " reason=玩家点了左列表头的排序按钮，本次启动沿用这个方向");
+        open();
+    }
+
+    /**
+     * 字符输入：{@code Element#method_25400}（{@code charTyped}）转发进来。
+     *
+     * <p>可打印字符追加、退格删除；过滤串真的变了才重建这一屏（按钮是按过滤后的行建的），
+     * 并打一行 {@code unimute ui mods filter=… matches=N}——「打了字却没反应」与「过滤后没有一行」
+     * 在界面上长得一样，只有这一行能分开。
+     *
+     * @return 这一次输入是否被本屏消费
+     */
+    static boolean charTyped(char typed) {
+        if (typed < ' ' || typed == 127) {
+            return false;
+        }
+        if (typed > 127 && !searchReported) {
+            // 这一版唯一真的收不到的形态：非 ASCII 字符。字库/语言资源未就绪，屏幕上它会成方框，
+            // 匹配也只能按「字节包含」去比制品名——两种结果对玩家都是「打了字但没反应」，
+            // 所以在这里说一次，而不是在打开屏时说「本版没有搜索框」（那是旧事实，会误导读日志的人）。
+            searchReported = true;
+            System.out.println(HostCodes.UI_MODS_SEARCH_UNSUPPORTED + ": 过滤串含非 ASCII 字符（U+"
+                    + Integer.toHexString(typed).toUpperCase(java.util.Locale.ROOT)
+                    + "），本版字库未就绪，屏幕上是方框、匹配只按字节包含");
+        }
+        String next = filter + typed;
+        if (next.equalsIgnoreCase(filter)) {
+            return false;
+        }
+        filter = next;
+        applyFilter("typed");
+        return true;
+    }
+
+    /** 退格：过滤串非空时删掉最后一个字符并重排。 */
+    static boolean backspace() {
+        if (filter.isEmpty()) {
+            return false;
+        }
+        filter = filter.substring(0, filter.length() - 1);
+        applyFilter("backspace");
+        return true;
+    }
+
+    /** 过滤串变了：重建这一屏（行与按钮按新过滤建）并留一行可见的自证。 */
+    private static void applyFilter(String how) {
+        if (filter.equals(lastFilterText)) {
+            return;
+        }
+        lastFilterText = filter;
+        int matches = rows().size();
+        System.out.println("unimute ui mods filter=" + (filter.isEmpty() ? "<empty>" : filter)
+                + " matches=" + matches + " how=" + how
+                + (matches == 0 ? " reason=没有任何制品的名字包含这个串" : ""));
+        open();
+    }
+
     /** 左列第二行：加载器 + 版本（报告没带版本就写「报告未携带」，不拿文件名冒充）。 */
     private static String subtitle(LoadOutcomeModel.Row row) {
         String version = row.identity().modVersion();
@@ -688,12 +974,12 @@ public final class ModsScreen {
             return;
         }
         int top = rowsTop(api, font);
-        int room = Math.max(0, (contentBottom(height) - top) / ROW_HEIGHT);
-        int count = Math.min(rowSubtitles.length, room);
+        int room = Math.max(0, (contentBottom(height) - top) / ROW_HEIGHT - 1);
+        int count = Math.max(0, Math.min(rowSubtitles.length - listOffset, room));
         api.scissorOn(graphics, listPanelLeft() + PADDING, top, listPanelRight() - PADDING, bottom);
-        for (int index = 0; index < count; index++) {
+        for (int index = listOffset; index < listOffset + count; index++) {
             api.draw(graphics, font, api.fit(font, rowSubtitles[index], rowLabelWidth()),
-                    rowsLeft(), top + index * ROW_HEIGHT + 16, FOOTER_COLOR);
+                    rowsLeft(), top + (index - listOffset + 1) * ROW_HEIGHT + 16, FOOTER_COLOR);
         }
         api.scissorOff(graphics);
     }
@@ -707,9 +993,12 @@ public final class ModsScreen {
      *
      * @return 这一次滚动是否被本屏消费
      */
-    static boolean mouseScrolled(double amount) {
+    static boolean mouseScrolled(double mouseX, double mouseY, double amount) {
         if (amount == 0.0) {
             return false;
+        }
+        if (inList(mouseX)) {
+            return scrollList(amount);
         }
         int max = Math.max(0, detailLineCount - visibleRows);
         int step = amount > 0 ? -SCROLL_LINES : SCROLL_LINES;
@@ -720,6 +1009,34 @@ public final class ModsScreen {
                     + " max=" + max + " visible=" + visibleRows + " lines=" + detailLineCount);
         }
         return scroll != before;
+    }
+
+    /** 光标是否落在左列：滚轮据此决定滚列表还是滚详情。 */
+    private static boolean inList(double mouseX) {
+        return mouseX >= listPanelLeft() && mouseX <= listPanelRight();
+    }
+
+    /**
+     * 左列滚动：滚一格换 {@link #SCROLL_LINES} 件，然后整批重建控件。
+     *
+     * <p>重建而不是「只换文案」：左列的行是真按钮，位置写在按钮自己的边界里，
+     * 不重建就只能显示第一屏的那几件——除此之外点的都是错的东西。
+     */
+    private static boolean scrollList(double amount) {
+        int total = rows().size();
+        int max = Math.max(0, total - listWindow);
+        int step = amount > 0 ? -SCROLL_LINES : SCROLL_LINES;
+        int before = listOffset;
+        listOffset = Math.max(0, Math.min(max, listOffset + step));
+        if (listOffset == before) {
+            return false;
+        }
+        System.out.println("unimute ui mods list-scroll amount=" + amount + " from=" + before
+                + " to=" + listOffset + " max=" + max + " total=" + total);
+        if (openScreen != null) {
+            buildWidgets(openScreen, false);
+        }
+        return true;
     }
 
     /** 一节的归属：码前缀命中哪一族就是哪一族，命中不了进「其它」（含「无码」）。 */
@@ -860,6 +1177,9 @@ public final class ModsScreen {
      * {@code HOME = 268}、{@code END = 269}）——不引入任何原版常量类，屏幕类在被加载时不许再拉依赖。
      */
     static boolean keyPressed(int keyCode) {
+        if (keyCode == 259) {
+            return backspace();
+        }
         if (keyCode >= 49 && keyCode <= 57) {
             int index = keyCode - 49;
             if (index < sectionStarts.length) {

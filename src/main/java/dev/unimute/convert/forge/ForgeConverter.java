@@ -263,7 +263,7 @@ public final class ForgeConverter {
     }
 
     public ForgeConverter(MappingProfile profile) {
-        this(profile, TargetProjection.shared());
+        this(profile, TargetProjection.shared(profile));
     }
 
     /** 装配层传表的入口：与属性来源共用同一份判据，本层只把表往下传。 */

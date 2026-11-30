@@ -202,7 +202,7 @@ public final class NestedModules {
     }
 
     /**
-     * 装配层传映射表的入口：与属性来源（{@link TargetProjection#shared()}）共用同一份判据。
+     * 装配层传映射表的入口：与属性来源（{@link TargetProjection#shared(MappingProfile)}）共用同一份判据。
      *
      * <p>两种来源只决定「表从哪来」，判断只有 {@link TargetProjection} 一份。
      */
@@ -221,7 +221,7 @@ public final class NestedModules {
             ClassificationCache cache,
             List<String> notes)
             throws IOException {
-        return collect(jarPath, profile, TargetProjection.shared(), instance, cache, notes);
+        return collect(jarPath, profile, TargetProjection.shared(profile), instance, cache, notes);
     }
 
     private static Result collect(

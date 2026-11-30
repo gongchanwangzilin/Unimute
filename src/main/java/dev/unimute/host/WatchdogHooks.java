@@ -53,22 +53,22 @@ final class WatchdogHooks {
     /**
      * 一段开始了。
      *
-     * @param tail 段名（完整 id 冒号后面那一段，例如 {@code client-jar}）；完整 id 从看门狗的
-     *             {@code STAGE_ORDER} 里匹配
+     * @param constantName 看门狗的公开阶段常量名（例如 {@code STAGE_CLIENT_JAR}）——**按字段名取，不按下标**：
+     *                 顺序是看门狗自己的事，L6 以后调整下标不该让我们失配
      * @param detail 人读的一句话（不含 id，id 看门狗自己会写）
      * @param classCount 该段预计处理的类数（看门狗用它算预算），不知道就给 0
      */
-    static void stage(String tail, String detail, int classCount) {
+    static void stage(String constantName, String detail, int classCount) {
         Optional<Bridge> ready = bridge();
         if (ready.isEmpty()) {
             return;
         }
-        Optional<String> id = ready.get().stageId(tail);
+        Optional<String> id = ready.get().constant(constantName);
         if (id.isEmpty()) {
-            if (unmatchedReported.add(tail)) {
-                System.out.println("WATCHDOG_STAGE_UNMATCHED: 看门狗的 STAGE_ORDER 里没有以 \" :" + tail
-                        + "\" 结尾的段，这一段的心跳不发送（发一个它不认识的 id 只会换来更难读的告警）；"
-                        + "阶段表=" + ready.get().stageOrder());
+            if (unmatchedReported.add(constantName)) {
+                System.out.println("WATCHDOG_STAGE_UNMATCHED: 看门狗没有公开常量 " + constantName
+                        + "，这一段的心跳不发送（发一个它不认识的 id 只会换来更难读的告警）；阶段表="
+                        + ready.get().stageOrder());
             }
             return;
         }
@@ -104,11 +104,17 @@ final class WatchdogHooks {
     private static Optional<Bridge> resolve() {
         try {
             Class<?> owner = Class.forName(OWNER, false, WatchdogHooks.class.getClassLoader());
+            List<String> order = stageOrderOf(owner);
+            // 本侧自证：解析到了看门狗、也读到了它的阶段表。「心跳通道打通」的最终证据是看门狗自己那行
+            // （L6 的 `watchdog stages=19 first=… last=…`），但这行先把「我们这边通不通」分开——
+            // 两行都没有就说明一个阶段都没发出去，那比某一段没心跳严重得多。
+            System.out.println("watchdog bridge ready stages=" + order.size()
+                    + (order.isEmpty() ? "（阶段表为空：所有 stage 都不会发送）" : ""));
             return Optional.of(new Bridge(
                     owner.getMethod("start", Path.class),
                     owner.getMethod("stage", String.class, String.class, int.class),
                     owner.getMethod("note", String.class, String.class),
-                    stageOrderOf(owner)));
+                    order));
         } catch (ClassNotFoundException absent) {
             absentReason = "类不在本类加载器可见范围：" + absent.getMessage();
             // 「看门狗不在」是合法形态（boot/** 与本批不同源时就会这样），但它必须走本类的失败汇，
@@ -161,11 +167,6 @@ final class WatchdogHooks {
     /** 解析到的入口 + 看门狗公开的阶段表；{@code STAGE_ORDER} 是阶段名的唯一来源。 */
     private record Bridge(Method start, Method stage, Method note, List<String> stageOrder) {
 
-        /** 段名 → 完整阶段 id：恰好在表里出现一次才算匹配（两次以上说明看门狗自己重名，不猜）。 */
-        Optional<String> stageId(String tail) {
-            return unique(stageOrder.stream().filter(id -> id.endsWith(":" + tail)).toList());
-        }
-
         /** 公开 String 常量的值（{@code NOTE_REGISTRY_ACTIVE} 这类）。 */
         Optional<String> constant(String fieldName) {
             try {
@@ -176,10 +177,6 @@ final class WatchdogHooks {
             } catch (ReflectiveOperationException | RuntimeException absent) {
                 return Optional.empty();
             }
-        }
-
-        private static Optional<String> unique(List<String> candidates) {
-            return candidates.size() == 1 ? Optional.of(candidates.get(0)) : Optional.empty();
         }
     }
 }

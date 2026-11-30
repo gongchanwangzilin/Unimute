@@ -203,7 +203,7 @@ public final class HostLauncher {
                 });
         // 看门狗：模组扫描（转换 + 预检装配）这一段。classCount 用制品数——这一段的工作量本来就按制品算，
         // 而按类算的预算在这里拿不到（还没读字节）。
-        WatchdogHooks.stage("mods-scan", "jars=" + modJars.size(), modJars.size());
+        WatchdogHooks.stage("STAGE_MODS_SCAN", "jars=" + modJars.size(), modJars.size());
         LoaderPipeline pipeline = new LoaderPipeline();
         LoaderPipeline.Verdict verdict = pipeline.load(modJars, index);
         // 装配返回值的**每一档都要有归宿**，写成一个穷尽的 switch：sealed 接口多出一档时这里编译不过，
@@ -254,7 +254,7 @@ public final class HostLauncher {
         reportInjection(injection, classTable.size(), hostClasses.size(), libraries.size(), out);
 
         // 看门狗：打开客户端 jar 这一段——它是整个引导链里最可能卡住的一段（几万条类级行 + AT 解析）。
-        WatchdogHooks.stage("client-jar",
+        WatchdogHooks.stage("STAGE_CLIENT_JAR",
                 "hostJar=" + hostJar.getFileName() + " libraries=" + libraries.size(), classTable.size());
         HostClassLoader loader;
         try {
@@ -344,7 +344,7 @@ public final class HostLauncher {
         // 注册表在这一刻之后才「已激活」：模组构造期读 ForgeRegistries.ITEMS 拿到的是句柄（我们不给 null），
         // 但真正能落地的注册表是这一刻装好的。状态位与阶段心跳一起给，缺一个就说不出「卡在激活前还是激活后」。
         WatchdogHooks.note("NOTE_REGISTRY_ACTIVE", "true");
-        WatchdogHooks.stage("registry-active", "registry bridge installed", 0);
+        WatchdogHooks.stage("STAGE_REGISTRY_ACTIVE", "registry bridge installed", 0);
         RegistryBridge.Summary survey = announceRegistrySurvey(binding, out);
         GameCrashReport.Context crashContext = new GameCrashReport.Context(
                 String.join(",", planned.modIds()),

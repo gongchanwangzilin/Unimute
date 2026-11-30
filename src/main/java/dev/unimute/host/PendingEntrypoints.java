@@ -158,7 +158,7 @@ public final class PendingEntrypoints {
             if (stopped.contains(item.modId())) {
                 continue;
             }
-            WatchdogHooks.stage("mod-ctor", item.modId(), 1);
+            WatchdogHooks.stage("STAGE_MOD_CTOR", item.modId(), 1);
             try {
                 executed.add(invoker.invoke(item.loader(), item.modId(), item.entrypoint()).describe());
                 executedIndexes.add(index);

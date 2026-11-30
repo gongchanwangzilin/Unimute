@@ -31,15 +31,23 @@ public class RegisterParticleProvidersEvent extends Event implements IModBusEven
     }
 
     /** 用单张贴图的工厂。 */
-    public <T extends net.minecraft.class_2394> void registerSprite(class_2396 type, net.minecraft.class_707$class_8187 provider) {
+    public <T extends net.minecraft.class_2394> void registerSprite(class_2396 type,
+            net.minecraft.class_707.class_8187 provider) {
         registerProvider(type, provider, "registerSprite");
     }
 
-    /** 用贴图集的工厂（1.20.1 最常见的一档）。 */
-    public <T extends net.minecraft.class_2394> void registerSpriteSet(class_2396 type,
-            net.minecraft.class_702$class_4091 provider) {
-        registerProvider(type, provider, "registerSpriteSet");
-    }
+    /*
+     * 缺一档：registerSpriteSet(ParticleType, ParticleEngine$SpriteParticleRegistration)（语料里 8 处引用）。
+     * 不声明的原因是**编译期拿不到那个类型**：构建用的 libs/minecraft-1.20.1-intermediary.jar 里
+     * class_702$class_4091 的访问标志是包内可见（javap 原文 `interface net.minecraft.class_702$class_4091`
+     * 没有 public），而真值上游它是 public（另一份同源索引 jar 里就是 `public interface`，forge 的
+     * RegisterParticleProvidersEvent 也把它写在公开签名上）。所以这是**索引 jar 丢了 ACC_PUBLIC**，
+     * 不是我们写错——已按「先贴字节再下结论」报给 L3。
+     *
+     * 不用 Object 顶替：Object 会改描述符，模组按 `(ParticleType, SpriteParticleRegistration)V` 调用时
+     * 一样是 NoSuchMethodError，而我们的公开面却宣称支持了它——那是自述与事实不一致。等那边访问标志补好，
+     * 这一档一行就加回来。
+     */
 
     private void registerProvider(class_2396 type, Object provider, String slot) {
         Objects.requireNonNull(type, "粒子类型");

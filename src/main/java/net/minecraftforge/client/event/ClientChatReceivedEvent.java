@@ -2,7 +2,7 @@ package net.minecraftforge.client.event;
 
 import java.util.Objects;
 import java.util.UUID;
-import net.minecraft.class_2556$class_7602;
+import net.minecraft.class_2556.class_7602;
 import net.minecraft.class_2561;
 import net.minecraftforge.eventbus.api.Cancelable;
 import net.minecraftforge.eventbus.api.Event;
@@ -19,13 +19,13 @@ import net.minecraftforge.eventbus.api.Event;
 @Cancelable
 public class ClientChatReceivedEvent extends Event {
 
-    private final class_2556$class_7602 boundChatType;
+    private final class_7602 boundChatType;
 
     private class_2561 message;
 
     private final UUID sender;
 
-    public ClientChatReceivedEvent(class_2556$class_7602 boundChatType, class_2561 message, UUID sender) {
+    public ClientChatReceivedEvent(class_7602 boundChatType, class_2561 message, UUID sender) {
         this.boundChatType = boundChatType;
         this.message = Objects.requireNonNull(message, "聊天内容");
         this.sender = sender;
@@ -41,7 +41,7 @@ public class ClientChatReceivedEvent extends Event {
     }
 
     /** 这条聊天的来源类型（聊天 / 系统消息 / 快捷栏提示）。 */
-    public class_2556$class_7602 getBoundChatType() {
+    public class_7602 getBoundChatType() {
         return boundChatType;
     }
 

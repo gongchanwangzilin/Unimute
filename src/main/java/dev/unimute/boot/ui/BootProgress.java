@@ -307,16 +307,18 @@ public final class BootProgress implements AutoCloseable {
         // 所以 `mod=` 逐件取自本次的 jar 列表，报告只在它确实由**这个进程**写出来时才算数——
         // 判据是报告里的 run 身份（pid + JVM 启动时刻），不是文件修改时间：后者答「新不新」，
         // 我们要的是「谁写的」（实测四次启动三次读到上一轮，就因为中间有一步把旧文件碰新了）。
-        SplashMods.Origin origin = SplashMods.originOf(gameDirectory);
+        SplashMods.Origin origin = SplashMods.originOf(gameDirectory, out::println);
         boolean reportOfThisRun = origin == SplashMods.Origin.THIS_RUN;
-        // 这句话说的是「本次统计还没写完」，不是「这份报告不是我们的」。启动早期盘上那份必然是
-        // 上一次的，把它说成「不是我写的」会让玩家读成我们的 bug——两件事的后果完全不同：
-        // 前者等一会就好，后者说明这一轮的结论没写下来。
-        mods = reportOfThisRun
-                ? SplashMods.read(gameDirectory)
-                : SplashMods.unavailable(origin == SplashMods.Origin.OTHER_RUN
-                        ? "本次统计还没写完（" + SplashMods.REPORT_FILE + " 上还留着上一次启动的报告，已忽略）"
-                        : "本次统计还没开始写（本次启动还没产出报告）");
+        // 三句说的是三件事，各自后果不同：还没开始写（等一会就好）、读到上一次的（这一轮的结论还没落下）、
+        // 盘上那份是坏的（上一个进程被强杀时写了一半）。合成一句「报告不可用」会让读者以为我们的 bug 只有一种。
+        mods = switch (origin) {
+            case THIS_RUN -> SplashMods.read(gameDirectory);
+            case OTHER_RUN -> SplashMods.unavailable(
+                    "本次统计还没写完（" + SplashMods.REPORT_FILE + " 上还留着上一次启动的报告，已忽略）");
+            case NONE -> SplashMods.unavailable("本次统计还没开始写（本次启动还没产出报告）");
+            case UNREADABLE -> SplashMods.unavailable("盘上那份 " + SplashMods.REPORT_FILE
+                    + " 读不出来（多半是上一次启动被强杀时只写了一半），已忽略");
+        };
         modSummary = summaryLine(mods);
         for (Path jar : modJars) {
             String name = jar.getFileName().toString();
@@ -333,6 +335,7 @@ public final class BootProgress implements AutoCloseable {
                         case THIS_RUN -> "this-run";
                         case NONE -> "none";
                         case OTHER_RUN -> "stale";
+                        case UNREADABLE -> "unreadable";
                     });
         }
         out.println("UNIMUTE_PROGRESS mods-summary=" + modSummary);
@@ -345,7 +348,8 @@ public final class BootProgress implements AutoCloseable {
      * <ul>
      *   <li>{@code REPORT_ENTRY_MISSING}——本次报告确实写了，但里面没有这一件；</li>
      *   <li>{@code REPORT_PENDING}——本次还没生成报告（启动早期，盘上那份压根不存在）；</li>
-     *   <li>{@code REPORT_STALE}——盘上那份存在，但它是上一次启动留下的。</li>
+     *   <li>{@code REPORT_STALE}——盘上那份存在，但它是上一次启动留下的；</li>
+     *   <li>{@code UI_LOAD_REPORT_UNREADABLE}——盘上那份存在但读不出来（半截 JSON 之类）。</li>
      * </ul>
      *
      * <p>后两者原来合成 {@code REPORT_STALE}，于是启动早期的正常状态被读成「读到了旧账」——
@@ -357,6 +361,7 @@ public final class BootProgress implements AutoCloseable {
             case THIS_RUN -> "REPORT_ENTRY_MISSING";
             case NONE -> "REPORT_PENDING";
             case OTHER_RUN -> "REPORT_STALE";
+            case UNREADABLE -> SplashMods.REPORT_UNREADABLE;
         };
     }
 

@@ -64,6 +64,8 @@ public final class CompileView {
     public static void main(String[] args) throws IOException {
         Path source = null;
         Path out = null;
+        Path mappingsDir = null;
+        Path verify = null;
         for (int index = 0; index < args.length; index++) {
             String argument = args[index];
             String value = index + 1 < args.length ? args[index + 1] : "";
@@ -80,12 +82,29 @@ public final class CompileView {
                     System.setProperty(ModByteProjection.SETTING_PROPERTY, value);
                     index++;
                 }
+                case "--mappings-dir" -> {
+                    mappingsDir = Path.of(value);
+                    index++;
+                }
+                case "--verify" -> {
+                    verify = Path.of(value);
+                    index++;
+                }
                 default -> throw new IllegalArgumentException(
-                        "未知参数: " + argument + "（只接受 --source / --out / --mappings）");
+                        "未知参数: " + argument
+                                + "（只接受 --source / --out / --mappings / --mappings-dir / --verify）");
             }
         }
+        if (verify != null) {
+            verify(verify, source);
+            return;
+        }
         if (source == null || out == null) {
-            throw new IllegalArgumentException("用法: CompileView --source <原版索引 jar> --out <输出 jar> [--mappings <a;b;c>]");
+            throw new IllegalArgumentException("用法: CompileView --source <原版索引 jar> --out <输出 jar>"
+                    + " [--mappings <a;b;c> | --mappings-dir <目录>]；核对既有产物用 --verify <widened jar>");
+        }
+        if (System.getProperty(ModByteProjection.SETTING_PROPERTY) == null) {
+            System.setProperty(ModByteProjection.SETTING_PROPERTY, mappingsFrom(mappingsDir));
         }
         Report report = generate(source, out);
         System.out.println("compile-view out=" + out + " entries=" + report.entries() + " classes=" + report.classes()
@@ -93,9 +112,106 @@ public final class CompileView {
                 + " source.sha256=" + report.sourceSha() + " at.sha256=" + report.rulesSha());
     }
 
+    /**
+     * 映射表从哪儿来：AT 文件的类名是 mojmap（{@code net.minecraft.client.particle.ParticleEngine}），
+     * jar 里是 intermediary（{@code net/minecraft/class_702}），没有映射表就一条规则都命不中——
+     * 产出的 jar 与源 jar 一模一样，而**它看起来完全正常**（条目数、类数都对，只有 {@code widened=0}）。
+     * 所以这里缺失就带码拒，绝不静默产出「没加宽的加宽视图」。
+     *
+     * @param dir 显式目录（{@code --mappings-dir}）；{@code null} 时取系统属性 {@code unimute.mappingsDir}，
+     *            再退到 {@code ~/.capy/work/host-jar/maps/derived}
+     */
+    private static String mappingsFrom(Path dir) throws IOException {
+        Path resolved = dir;
+        if (resolved == null) {
+            String configured = System.getProperty("unimute.mappingsDir");
+            resolved = configured == null
+                    ? Path.of(System.getProperty("user.home"), ".capy", "work", "host-jar", "maps", "derived")
+                    : Path.of(configured);
+        }
+        if (!Files.isDirectory(resolved)) {
+            throw new IllegalStateException("COMPILE_VIEW_MAPPINGS_ABSENT: 映射表目录不存在 " + resolved
+                    + "（AT 的类名是 mojmap、jar 里是 intermediary，没有映射表就一条规则都命不中；"
+                    + "用 --mappings 或 --mappings-dir 指定）");
+        }
+        List<String> chosen = new ArrayList<>();
+        for (String prefix : List.of("mojmap-intermediary-", "srg-intermediary-", "mojmap-srg-")) {
+            List<Path> matches = new ArrayList<>();
+            try (var listing = Files.list(resolved)) {
+                for (Path candidate : (Iterable<Path>) listing::iterator) {
+                    String name = candidate.getFileName().toString();
+                    if (name.startsWith(prefix) && name.endsWith(".tiny")) {
+                        matches.add(candidate);
+                    }
+                }
+            }
+            matches.sort(java.util.Comparator.comparing(Path::toString));
+            if (matches.isEmpty()) {
+                throw new IllegalStateException("COMPILE_VIEW_MAPPINGS_ABSENT: " + resolved + " 里没有 " + prefix
+                        + "*.tiny —— 缺这一张表，AT 里那部分规则会整批命不中");
+            }
+            if (matches.size() > 1) {
+                throw new IllegalStateException("COMPILE_VIEW_MAPPINGS_AMBIGUOUS: " + resolved + " 里有 " + matches.size()
+                        + " 份 " + prefix + "*.tiny（" + matches + "）：映射表按内容寻址，"
+                        + "「取最新那一份」在这个位置没有意义，请用 --mappings 明确指定");
+            }
+            chosen.add(matches.get(0).toString());
+        }
+        return String.join(java.io.File.pathSeparator, chosen);
+    }
+
+    /**
+     * 核对一份既有产物：provenance 里的源 jar 与 AT 指纹必须与**现在**这一份对得上，且它确实加宽过。
+     *
+     * <p>为什么需要它：{@code build.gradle} 里那份 jar 是生成物，稍有 stale 就会让源码引用到一份旧的访问标志。
+     * 这里不重新生成，只回答「它是不是由当前的源与 AT 产出、有没有真的加宽」——{@code widened=0} 是
+     * 「AT 一条都没命中」的直接证据，那种产物必须拒，不能被当成合格的编译视图。
+     */
+    private static void verify(Path jar, Path source) throws IOException {
+        if (!Files.isRegularFile(jar)) {
+            throw new IllegalStateException("COMPILE_VIEW_ABSENT: 找不到 " + jar);
+        }
+        java.util.Properties recorded = new java.util.Properties();
+        try (ZipFile zip = new ZipFile(jar.toFile())) {
+            ZipEntry entry = zip.getEntry(PROVENANCE);
+            if (entry == null) {
+                throw new IllegalStateException("COMPILE_VIEW_UNPROVENANCED: " + jar + " 里没有 " + PROVENANCE
+                        + "，它不是 CompileView 的产物");
+            }
+            try (InputStream input = zip.getInputStream(entry)) {
+                recorded.load(new java.io.InputStreamReader(input, StandardCharsets.UTF_8));
+            }
+        }
+        String atSha = AccessTransformers.bundledFingerprint();
+        if (!atSha.equals(recorded.getProperty("at.sha256"))) {
+            throw new IllegalStateException("COMPILE_VIEW_STALE: " + jar + " 的 AT 指纹是 "
+                    + recorded.getProperty("at.sha256") + "，现在是 " + atSha + "——AT 资产变了，重新生成");
+        }
+        if (source != null) {
+            String sourceSha = sha256(source);
+            if (!sourceSha.equals(recorded.getProperty("source.sha256"))) {
+                throw new IllegalStateException("COMPILE_VIEW_STALE: " + jar + " 的源 jar 指纹是 "
+                        + recorded.getProperty("source.sha256") + "，现在是 " + sourceSha + "——源 jar 变了，重新生成");
+            }
+        }
+        int widened = Integer.parseInt(recorded.getProperty("classes.widened", "0"));
+        if (widened == 0) {
+            throw new IllegalStateException("COMPILE_VIEW_UNWIDENED: " + jar + " 的 classes.widened=0，"
+                    + "说明生成时 AT 一条都没命中（通常是缺映射表）——它不能当编译视图用");
+        }
+        System.out.println("compile-view verify=ok jar=" + jar + " widened=" + widened
+                + " at.sha256=" + recorded.getProperty("at.sha256")
+                + " source.sha256=" + recorded.getProperty("source.sha256"));
+    }
+
     /** 生成一次，返回自证数据（调用方打印；测试可以直接读）。 */
     static Report generate(Path source, Path out) throws IOException {
         AccessTransformers transformers = AccessTransformers.parse(List.of());
+        if (transformers.ruleCount() == 0) {
+            throw new IllegalStateException("COMPILE_VIEW_UNWIDENED: AT 表里一条规则都没落到 intermediary 名上"
+                    + "（通常是映射表缺失或不匹配）——那样的产物与源 jar 逐字节相同，却被当成加宽视图，"
+                    + "源码里照样写不出被 AT 放宽的类型（索引到的类数=0）");
+        }
         // 指纹算一次：provenance 里写的和返回给调用方的必须是同一个值，否则两边各算一遍就成了两份判断。
         String rulesSha = AccessTransformers.bundledFingerprint();
         String sourceSha = sha256(source);
@@ -131,7 +247,11 @@ public final class CompileView {
                 result.write(written);
                 result.closeEntry();
             }
-            result.putNextEntry(new ZipEntry(PROVENANCE));
+            // 时间戳也是确定性的一部分：其余条目都写了 setTime(0)，provenance 这一条也必须写，
+            // 否则同一份输入两次生成的 jar 只有这一条的时间不同——sha 变了，看起来像「产物不稳定」。
+            ZipEntry provenanceEntry = new ZipEntry(PROVENANCE);
+            provenanceEntry.setTime(0L);
+            result.putNextEntry(provenanceEntry);
             result.write(provenance(source, sourceSha, rulesSha, entryOrder.size(), classes, widened, transformers)
                     .getBytes(StandardCharsets.UTF_8));
             result.closeEntry();

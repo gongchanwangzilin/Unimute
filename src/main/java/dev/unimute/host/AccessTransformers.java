@@ -418,6 +418,11 @@ final class AccessTransformers {
                 + "（首次真正改写字节；此后同类不再逐条打印，总数见装配行）");
     }
 
+    /** 索引到 intermediary 名上的规则条数：0 表示一条都没命中（映射表缺失或不匹配）。 */
+    int ruleCount() {
+        return byClass.values().stream().mapToInt(List::size).sum();
+    }
+
     /** 类名（intermediary 内部名）→ 是否有规则；没有就跳过 ASM。 */
     boolean covers(String intermediaryClass) {
         return byClass.containsKey(intermediaryClass);

@@ -918,6 +918,12 @@ public final class LoaderMain {
             outcome = HostRunner.run(
                     mods, jarsByFileName, hostLoader, arguments, declarations(mods, jarsByFileName), TRACE_TICKS,
                     classes, out::println);
+        } finally {
+            // 加载器随 try-with-resources 关掉，句柄必须跟着清：留着它，同进程的第二次运行会撞
+            // UI_HOST_LOADER_ALREADY_SET，而更糟的是拿到一个**已关掉的**加载器——界面注入会以一个
+            // 看不出根因的 NoClassDefFoundError 收场。reset() 的 javadoc 早就写着「一次运行结束时调用」，
+            // 但此前没有任何调用点（这正是「定义了清理却没人清理」那一类）。
+            HostLoaderHandle.reset();
         }
         for (ForgeBusBridge.Listener listener : ForgeBusBridge.listeners()) {
             out.println(listener.line());

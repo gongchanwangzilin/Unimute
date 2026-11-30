@@ -49,6 +49,14 @@ public final class LedgerCodes {
     public static final String INJECT_LANDING_CONFLICT = "INJECT_LANDING_CONFLICT";
 
     /**
+     * 成员选择器是 SRG 名，而成员级投影没给出宿主命名空间里的对照。
+     *
+     * <p>归因在我们这边：投影表没接到注入路径上，不是模组写错了名字。此前这种情形会落到
+     * {@code TARGET_MEMBER_UNRESOLVED}，读的人会去查模组的 {@code @Shadow}/{@code @Inject}。
+     */
+    public static final String MEMBER_PROJECTION_UNAVAILABLE = "MEMBER_PROJECTION_UNAVAILABLE";
+
+    /**
      * 目标类的字节是「索引骨架」：只保签名与成员表，方法没有 Code 属性。
      *
      * <p>与 {@code INJECT_OUTPUT_BYTECODE_INVALID} 分开放：那条说「我们的改写把字节写坏了」，这一条说

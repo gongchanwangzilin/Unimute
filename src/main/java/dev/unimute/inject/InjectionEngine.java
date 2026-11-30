@@ -24,6 +24,7 @@ import dev.unimute.inject.constant.ConstantTransform;
 import dev.unimute.inject.gen.GeneratedMemberTransform;
 import dev.unimute.inject.overwrite.OverwriteTransform;
 import dev.unimute.inject.redirect.RedirectTransform;
+import dev.unimute.preflight.host.HostSrgMappings;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -464,7 +465,7 @@ public final class InjectionEngine {
         for (MixinSource mixin : mixins) {
             parseMixin(mixin, inventory, targets.translation(), ledger, injectPlansByClass, argPlansByClass);
         }
-        relocate(injectPlansByClass, hosts, members, mixinBytes, ledger);
+        relocate(injectPlansByClass, hosts, members, mixinBytes, targets.translation(), ledger);
 
         Map<String, byte[]> carried = new TreeMap<>();
         for (Map.Entry<String, List<PlannedArg>> entry : argPlansByClass.entrySet()) {
@@ -499,7 +500,7 @@ public final class InjectionEngine {
             ClassTransform outcome = transformClass(
                     entry.getKey(), entry.getValue(),
                     carried.getOrDefault(entry.getKey(), hosts.get(entry.getKey())),
-                    handlers, mixinBytes, optionalMixins, hosts, requiredCount);
+                    handlers, mixinBytes, optionalMixins, hosts, targets.translation(), requiredCount);
             ledger.addAll(outcome.ledger());
             if (outcome.bytes() != null) {
                 transformed.put(entry.getKey(), outcome.bytes());
@@ -629,10 +630,14 @@ public final class InjectionEngine {
             Map<String, byte[]> hosts,
             HostMembers members,
             Map<String, byte[]> mixinBytes,
+            TargetNameTranslation translation,
             List<LedgerEntry> ledger) {
         Map<String, List<InjectionPlan>> relocated = new TreeMap<>();
         for (Map.Entry<String, List<InjectionPlan>> entry : injectPlansByClass.entrySet()) {
-            for (InjectionPlan plan : entry.getValue()) {
+            for (InjectionPlan original : entry.getValue()) {
+                // 投影给 0 条还是 1 条：给 0 条时拒绝行已经在 projectMember 里写过，
+                // 这里用值组合而不是「查空就 continue」（SC006）。
+                for (InjectionPlan plan : projectMember(translation, entry.getKey(), original, ledger)) {
                 if (plan.declaredDescriptor().isEmpty()) {
                     // 裸名应当在解析期按名字展开成具体重载；走到仲裁还空着，说明上一跳没做成。
                     // 不许让 targetSelector() 抛 UnresolvedDescriptorException——那是把决定推给运行期，
@@ -708,6 +713,7 @@ public final class InjectionEngine {
                                 ((HostMembers.Lookup.Missing) lookup).detail() + "；"
                                         + ((HostMembers.Lookup.Missing) override).detail()));
                     }
+                }
                 }
             }
         }
@@ -826,6 +832,7 @@ public final class InjectionEngine {
             Map<String, byte[]> mixinBytes,
             Set<String> optionalMixins,
             Map<String, byte[]> classTable,
+            TargetNameTranslation translation,
             int requiredCount) {
         List<LedgerEntry> ledger = new ArrayList<>();
         if (host == null) {
@@ -904,7 +911,8 @@ public final class InjectionEngine {
             }
             List<String> renames = new ArrayList<>();
             MixinMerge.Result merged = MixinMerge.merge(
-                    current, hostInternal, mixin, mergeable, mixinBytes, keptOut, classTable, renames::add);
+                    current, hostInternal, mixin, mergeable, mixinBytes, keptOut, classTable,
+                    key -> translation.translateMember(hostInternal, key).orElse(key), renames::add);
             mergeRenames.computeIfAbsent(entry.getKey(), unused -> new ArrayList<>()).addAll(renames);
             if (merged instanceof MixinMerge.Applied applied) {
                 current = applied.hostBytes();
@@ -1384,6 +1392,11 @@ public final class InjectionEngine {
         if (plan.selector().equals(plan.targetSelector())) {
             return "";
         }
+        if (SrgMemberProjection.hasSrgPrefix(plan.selector())) {
+            // SRG 名（Forge 制品的常态）：差值来自成员级投影，不是覆写归位，也不是裸名展开。
+            return "；member-projection selector=" + plan.selector() + " -> " + plan.targetSelector()
+                    + " in " + plan.targetClass();
+        }
         if (plan.selector().indexOf('(') < 0) {
             // 裸名（不带描述符）：这个差值来自「按名字展开成具体重载」，不是覆写归位。
             // 台账上必须分得开——前者是模组没写描述符、我们挑了哪个；后者是我们把落点挪到了声明者。
@@ -1407,6 +1420,32 @@ public final class InjectionEngine {
             case SELECTOR_SHAPE_UNIMPLEMENTED -> LedgerCodes.ARG_SELECTOR_SHAPE_UNIMPLEMENTED;
             case SELECTOR_WITHOUT_DESCRIPTOR_UNSUPPORTED -> LedgerCodes.ARG_SELECTOR_WITHOUT_DESCRIPTOR;
         };
+    }
+
+    /**
+     * 成员选择器换到宿主命名空间：Forge 制品的选择器写的是 SRG 名（{@code m_12345_} / {@code f_118468_}），
+     * 而宿主索引用的是另一套名字。投影入口由装配方注入（{@link TargetNameTranslation#translateMember}），
+     * 数据来自 L3 的 {@link HostSrgMappings}——**本包不读第二份映射表**。
+     *
+     * <p>翻不了就带码拒绝，不许接着按字面量查：那会把「我们的对照表没覆盖」记成「模组声明的成员不存在」，
+     * 而那正是 AGENTS.md 里「假缺口比真缺口更贵」要防的方向。
+     */
+    private List<InjectionPlan> projectMember(
+            TargetNameTranslation translation, String hostInternal, InjectionPlan plan, List<LedgerEntry> ledger) {
+        Optional<String> projected = translation.translateMember(hostInternal, plan.targetSelector());
+        if (projected.isPresent()) {
+            return List.of(projected.get().equals(plan.targetSelector())
+                    ? plan
+                    : retargetMember(plan, hostInternal, projected.get()));
+        }
+        if (SrgMemberProjection.hasSrgPrefix(plan.targetSelector())) {
+            ledger.add(refused(plan, LedgerCodes.MEMBER_PROJECTION_UNAVAILABLE,
+                    "成员选择器 " + plan.targetSelector() + " 是 SRG 名，而宿主索引用的是另一套名字；"
+                            + "成员级投影没有给出对照，因此没法定这个成员在宿主里存不存在。"
+                            + "这不属于模组缺陷：是我们没把这张对照表接到注入路径上"));
+            return List.of();
+        }
+        return List.of(plan);
     }
 
     private LedgerEntry parseRefusal(

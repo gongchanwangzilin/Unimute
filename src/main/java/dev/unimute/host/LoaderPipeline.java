@@ -497,6 +497,18 @@ public final class LoaderPipeline {
     }
 
     /** 摘掉一个模组的注入声明：入口点、注册、依赖都留着，只放弃我们这一代还不支持的注入。 */
+    /**
+     * 冲突类判定：模组与模组之间的形态（同 id 两处来源、同一个独占插槽被两个模组占、依赖冲突）。
+     *
+     * <p>这类必须整组拒绝，不许「摘掉一个继续走」。区别在归因而非严重性：能力缺口是我们没做到
+     * （默认继续加载、逐条记账、--strict 才中止），冲突是模组之间自己打架（主流加载器同样是显式停下
+     * 并显示两个来源）。把冲突按缺口处理，玩家看到的是「装上了、功能少一半」，报表里写着「部分加载」，
+     * 两边都不对。
+     */
+    private static boolean isConflict(LoadRefusal refusal) {
+        return refusal.kind() == dev.unimute.failure.FailureKind.MOD_CONFLICT;
+    }
+
     private static UmIr.Mod withoutMixins(UmIr.Mod mod) {
         return new UmIr.Mod(mod.umirVersion(), mod.sourceLoader(), mod.side(), mod.artifact(), mod.mod(),
                 mod.entrypoints(), List.of(), mod.dependencies(), mod.unmappedDeclarations());
@@ -765,6 +777,10 @@ public final class LoaderPipeline {
         // 因此成立；单件隔离才会产生「A 缺 B」那种假拒。收齐之后按 modId 归因，被拒的剔出去、其余继续。
         DependencyGraph.Verdict dependencies = DependencyGraph.evaluate(withoutHostProvided(survivors));
         if (dependencies instanceof DependencyGraph.Verdict.Refused refusedDependencies) {
+            // 冲突类（依赖冲突）一律整组拒绝：不做「先到者胜、后者摘掉」，那等于替玩家挑一个模组。
+            if (refusedDependencies.refusals().stream().anyMatch(LoaderPipeline::isConflict)) {
+                return new Verdict.Refused(refusedDependencies.refusals(), convertedMods.mods());
+            }
             for (LoadRefusal refusal : refusedDependencies.refusals()) {
                 java.util.Optional<String> blamed = blamedModOf(refusal);
                 if (blamed.isEmpty()) {
@@ -819,6 +835,11 @@ public final class LoaderPipeline {
             planned = preflight(survivors, host);
         }
         if (planned instanceof Stage.Refused refused) {
+            // 冲突类（同一个独占插槽被两个模组占）不许「摘掉一个继续走」：主流加载器遇到重名/独占冲突是
+            // 直接停下并显示，我们也一样。摘掉后者会让玩家以为装上了、功能却缺一半，而报表里写着部分加载。
+            if (refused.refusals().stream().anyMatch(LoaderPipeline::isConflict)) {
+                return new Verdict.Refused(refused.refusals(), convertedMods.mods());
+            }
             List<LoadRefusal> unattributed = new ArrayList<>();
             for (LoadRefusal refusal : refused.refusals()) {
                 java.util.Optional<String> blamed = blamedModOf(refusal);

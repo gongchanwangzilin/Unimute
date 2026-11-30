@@ -18,7 +18,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipInputStream;
@@ -81,6 +83,15 @@ public final class HostIndexJarBuilder {
      * 每行 {@code yarn 内部名	yarn 对应的 intermediary 内部名}，升序，无表头，同名不写行。
      */
     public static final String YARN_ALIAS_ENTRY = "META-INF/unimute-yarn-alias.tsv";
+
+    /**
+     * 「一个类的全部已知名字 → 规范键」的名字表。
+     *
+     * <p>与 {@link #TYPE_ALIAS_ENTRY} 的区别不是格式，是<b>谁保证完整</b>：旧表是「拿条目名去表里问一次」的产物，
+     * 问不到就没有行（实测 7413 个有条目的类里 5992 个没有行）；这张表在建索引时由同一批映射源<b>生成</b>，
+     * 每个规范键的全部已知写法一次写完，完整性由构造保证，不靠谁记得补。
+     */
+    public static final String NAME_INDEX_ENTRY = "META-INF/unimute-name-index.tsv";
 
     /** provenance 必须齐全的项。少了一项，消费方分辨不出「接口本来没字段」与「我们写漏了」。 */
     private static final List<String> PROVENANCE_KEYS = List.of(
@@ -287,7 +298,7 @@ public final class HostIndexJarBuilder {
             Path extra = requireFile(extraJar, "extraJar");
             overlays.add(extra);
             for (SourceClass sourceClass : readClasses(extra).values()) {
-                String mappedName = naming.classNameOrSame(sourceClass.name());
+                String mappedName = overlayCanonicalName(sourceClass.name(), naming, mojmapToIntermediary);
                 String entryName = mappedName + CLASS_SUFFIX;
                 if (ownerByEntry.putIfAbsent(entryName, sourceClass.name()) != null) {
                     // 基础 jar 或其他 overlay 已经有了这个条目：以先到者为准，计入 skipped 而不是静默丢弃。
@@ -322,6 +333,13 @@ public final class HostIndexJarBuilder {
             entries.put(TYPE_ALIAS_ENTRY, (String.join("\n", aliasRows) + "\n")
                     .getBytes(StandardCharsets.UTF_8));
         }
+        NameIndexRows nameIndex = mojmapToIntermediary == null
+                ? NameIndexRows.none()
+                : nameIndexRows(entries.keySet(), mojmapToIntermediary, yarnInverse(entries));
+        if (!nameIndex.rows().isEmpty()) {
+            entries.put(NAME_INDEX_ENTRY, (String.join("\n", nameIndex.rows()) + "\n")
+                    .getBytes(StandardCharsets.UTF_8));
+        }
         // 只数 .class 条目：这时 entries 里已经混进了对照表（TSV），把它丢进 ClassReader 会直接炸。
         int methodsWithCode = methodsWithCode(classOnly(entries));
         entries.put(PROVENANCE_ENTRY,
@@ -334,6 +352,7 @@ public final class HostIndexJarBuilder {
                         officialNames != null,
                         aliasRows.size(),
                         mojmapToIntermediary != null,
+                        nameIndex,
                         yarnAliasRows,
                         yarnAliasSha,
                         sources,
@@ -707,6 +726,106 @@ public final class HostIndexJarBuilder {
      * <p>absent 不写行是对的：它表示这个类在 mojmap 侧没有登记，也就是它本来就只有这一个名字。
      * 但**数出来**——provenance 的 {@code type.alias.rows} 就是写了多少行，读的人能据此判断有没有漏。
      */
+    /**
+     * overlay 类的规范键：有 mojmap→intermediary 行就按它落到规范键，没有行就按原名。
+     *
+     * <p>为什么必须投影：overlay jar 的类名是 mojmap（{@code com/mojang/blaze3d/pipeline/RenderTarget}），
+     * 基础客户端 jar 的类名是 intermediary（{@code net/minecraft/class_276}）——同一个类。按条目名去重时
+     * 两张名字对不上，产物里就出现<b>同一个类的两条条目</b>，下游按哪个名字命中都对，但成员判定会随
+     * 「先命中哪一份」漂移，且 {@code index.classes} 把同一批类数了两遍（实测 1421 类双键）。
+     *
+     * <p>没有映射行的 overlay 类按原名：Mojang 的映射覆盖整个客户端 jar，「表里没有」等于「从未被混淆」，
+     * 这一点与 {@code resolveClass} 的 {@code Absent} 在基础 jar 上的含义正好相反，所以这里不用 Absent 判丢。
+     */
+    private static String overlayCanonicalName(
+            String className, HostNameMappings naming, HostNameMappings mojmapToIntermediary) {
+        if (mojmapToIntermediary == null) {
+            return naming.classNameOrSame(className);
+        }
+        HostNameMappings.ClassResolution resolution = mojmapToIntermediary.resolveClass(className);
+        if (resolution instanceof HostNameMappings.ClassResolution.Mapped mapped) {
+            return mapped.target();
+        }
+        return className;
+    }
+
+    /** yarn 表反向索引：intermediary → 全部 yarn 写法（一个类可以有多个 yarn 名，都是同一靶子）。 */
+    private static Map<String, List<String>> yarnInverse(Map<String, byte[]> entries) {
+        byte[] bytes = entries.get(YARN_ALIAS_ENTRY);
+        if (bytes == null) {
+            return Map.of();
+        }
+        Map<String, List<String>> byTarget = new TreeMap<>();
+        for (String line : new String(bytes, StandardCharsets.UTF_8).split("\n")) {
+            if (line.isBlank()) {
+                continue;
+            }
+            int tab = line.indexOf('\t');
+            if (tab <= 0 || tab == line.length() - 1) {
+                continue;
+            }
+            byTarget.computeIfAbsent(line.substring(tab + 1), ignored -> new ArrayList<>())
+                    .add(line.substring(0, tab));
+        }
+        return byTarget;
+    }
+
+    /** 名字表的一次产出：行（{@code 写法\t规范键}，升序）与被跳过的写法数。 */
+    private record NameIndexRows(List<String> rows, int shadowed, boolean built) {
+
+        static NameIndexRows none() {
+            return new NameIndexRows(List.of(), 0, false);
+        }
+    }
+
+    /**
+     * 生成名字表：每个规范键的全部已知写法（mojmap + yarn）→ 规范键。
+     *
+     * <p>与 {@link #typeAliasRows} 的方向相反：那张表是「拿产物里的条目名去映射表里问一次」，
+     * 这张表是「拿映射本身反过来问每个条目有哪些写法」，所以完整性由构造保证——实测旧表在 7413 个
+     * 有条目的类里漏了 5992 个。
+     *
+     * <p>写法如果本身就是条目键，不写行（真名优先，写了也只是把同一个字符串映射到自己），计入 shadowed。
+     */
+    private static NameIndexRows nameIndexRows(
+            java.util.Set<String> entryNames,
+            HostNameMappings mojmapToIntermediary,
+            Map<String, List<String>> yarnByTarget) {
+        Set<String> canonical = new TreeSet<>();
+        for (String entry : entryNames) {
+            if (entry.endsWith(CLASS_SUFFIX)) {
+                canonical.add(entry.substring(0, entry.length() - CLASS_SUFFIX.length()));
+            }
+        }
+        Map<String, String> rows = new TreeMap<>();
+        int shadowed = 0;
+        for (String key : canonical) {
+            String mojmap = mojmapToIntermediary.sourceClassNameOrSame(key);
+            if (mojmap != null && !mojmap.equals(key)) {
+                if (canonical.contains(mojmap)) {
+                    shadowed++;
+                } else {
+                    rows.putIfAbsent(mojmap, key);
+                }
+            }
+            for (String yarn : yarnByTarget.getOrDefault(key, List.of())) {
+                if (yarn.equals(key)) {
+                    continue;
+                }
+                if (canonical.contains(yarn)) {
+                    shadowed++;
+                    continue;
+                }
+                rows.putIfAbsent(yarn, key);
+            }
+        }
+        List<String> lines = new ArrayList<>(rows.size());
+        for (Map.Entry<String, String> row : rows.entrySet()) {
+            lines.add(row.getKey() + "\t" + row.getValue());
+        }
+        return new NameIndexRows(List.copyOf(lines), shadowed, true);
+    }
+
     private static List<String> typeAliasRows(java.util.Set<String> entryNames, HostNameMappings mojmapToIntermediary) {
         List<String> rows = new ArrayList<>();
         for (String entry : entryNames) {
@@ -912,6 +1031,7 @@ public final class HostIndexJarBuilder {
             boolean overlayOfficial,
             int aliasRows,
             boolean aliasTableSupplied,
+            NameIndexRows nameIndex,
             int yarnAliasRows,
             String yarnAliasSha,
 
@@ -943,6 +1063,12 @@ public final class HostIndexJarBuilder {
                 .append('\n');
         text.append("type.alias.yarn.table.sha256=").append(yarnAliasSha).append('\n');
         text.append("type.alias.rows=").append(aliasTableSupplied ? Integer.toString(aliasRows) : "none").append('\n');
+        // 名字表：0 行与「没生成」是两个值。生成过但 0 行说明这份源数据里所有类都只有一个名字，
+        // 那是事实；没生成说明这次根本没给它映射源，是另一件事。
+        text.append("name.index.rows=")
+                .append(nameIndex.built() ? Integer.toString(nameIndex.rows().size()) : "none")
+                .append('\n');
+        text.append("name.index.shadowed=").append(nameIndex.shadowed()).append('\n');
         text.append("source.extra.namespace=").append(overlayOfficial ? "mojmap-identity" : "as-is").append('\n');
         text.append("source.extra.members.srg.unresolved=").append(srgUnresolved).append('\n');
         for (int index = 0; index < overlays.size(); index++) {

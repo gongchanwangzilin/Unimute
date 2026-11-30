@@ -269,10 +269,24 @@ public final class HostClassIndex {
     public AliasOutcome answeringWithAudit(HostTypeAliases aliases) {
         Objects.requireNonNull(aliases, "别名表不得为空");
         Map<String, String> built = new TreeMap<>(this.aliases);
+        // 顺序就是优先级：名字表（生成式、完整）→ 旧 mojmap 表 → yarn 表。
+        // 先落的先赢，后面的遇到同一个写法只计数不覆盖，所以「三张表各建了几条」能分开报。
+        int[] name = applyTable(built, aliases.nameIndex());
+        int[] mojmap = applyTable(built, aliases.mojmap());
+        int[] yarn = applyTable(built, aliases.yarn());
+        return new AliasOutcome(
+                new HostClassIndex(classes, origins, kinds, interfaces, shadowed, built),
+                name[0], name[1], name[2],
+                mojmap[0], mojmap[1], mojmap[2],
+                yarn[0], yarn[1], yarn[2]);
+    }
+
+    /** 把一张表落进别名：返回 {建成, 靶子不在索引, 被真名或已有别名挡住}。 */
+    private int[] applyTable(Map<String, String> built, Map<String, String> table) {
         int applied = 0;
         int targetAbsent = 0;
-        int literalShadowed = 0;
-        for (Map.Entry<String, String> row : aliases.mojmap().entrySet()) {
+        int shadowed = 0;
+        for (Map.Entry<String, String> row : table.entrySet()) {
             String spelling = normalizeClassName(row.getKey());
             String canonical = normalizeClassName(row.getValue());
             if (!classes.containsKey(canonical)) {
@@ -280,57 +294,33 @@ public final class HostClassIndex {
                 continue;
             }
             if (classes.containsKey(spelling)) {
-                literalShadowed++;
+                shadowed++;
                 continue;
             }
             String previous = built.get(spelling);
             if (previous != null) {
                 if (!previous.equals(canonical)) {
-                    literalShadowed++;
+                    shadowed++;
                 }
                 continue;
             }
             built.put(spelling, canonical);
             applied++;
         }
-        int yarnApplied = 0;
-        int yarnTargetAbsent = 0;
-        int yarnLiteralShadowed = 0;
-        for (Map.Entry<String, String> row : aliases.yarn().entrySet()) {
-            String spelling = normalizeClassName(row.getKey());
-            String canonical = normalizeClassName(row.getValue());
-            if (!classes.containsKey(canonical)) {
-                yarnTargetAbsent++;
-                continue;
-            }
-            if (classes.containsKey(spelling)) {
-                yarnLiteralShadowed++;
-                continue;
-            }
-            String previous = built.get(spelling);
-            if (previous != null) {
-                if (!previous.equals(canonical)) {
-                    yarnLiteralShadowed++;
-                }
-                continue;
-            }
-            built.put(spelling, canonical);
-            yarnApplied++;
-        }
-        return new AliasOutcome(
-                new HostClassIndex(classes, origins, kinds, interfaces, shadowed, built),
-                applied, targetAbsent, literalShadowed,
-                yarnApplied, yarnTargetAbsent, yarnLiteralShadowed);
+        return new int[] {applied, targetAbsent, shadowed};
     }
 
     /**
-     * 一次别名落地的账：建了几条、因为靶子不在索引里跳过几条、因为真名已经在那而没覆盖几条。
+     * 一次别名落地的账：每张表各建了几条、因为靶子不在索引里跳过几条、因为真名或已有别名挡住几条。
      *
      * <p>{@code target.absent} 不是「忽略」而是「我们的索引里没有这个类的条目」——它是下一层缺口，
-     * 必须显式带出来，否则「别名表装了 N 行」会被误读成「N 个名字都能查到」。
+     * 必须显式带出来，否则「名字表装了 N 行」会被误读成「N 个名字都能查到」。
      */
     public record AliasOutcome(
             HostClassIndex index,
+            int nameIndexApplied,
+            int nameIndexTargetAbsent,
+            int nameIndexShadowed,
             int applied,
             int targetAbsent,
             int literalShadowed,
@@ -339,9 +329,10 @@ public final class HostClassIndex {
             int yarnLiteralShadowed) {
 
         public String describe() {
-            return "alias.applied mojmap=" + applied + " yarn=" + yarnApplied
-                    + " skipped target.absent=" + (targetAbsent + yarnTargetAbsent)
-                    + " literal.shadowed=" + (literalShadowed + yarnLiteralShadowed);
+            return "alias.applied nameIndex=" + nameIndexApplied
+                    + " mojmap=" + applied + " yarn=" + yarnApplied
+                    + " skipped target.absent=" + (nameIndexTargetAbsent + targetAbsent + yarnTargetAbsent)
+                    + " literal.shadowed=" + (nameIndexShadowed + literalShadowed + yarnLiteralShadowed);
         }
     }
 

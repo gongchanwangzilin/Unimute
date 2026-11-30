@@ -69,6 +69,7 @@ public final class TypeAliasLookupMain {
 
         int poolspellings = 0;
         int projectionOnly = 0;
+        int oldTableOnly = 0;
         int identical = 0;
         for (String canonical : plain.classNames()) {
             Map<String, String> spellings = projection.namespaceSpellings(canonical.replace('.', '/'));
@@ -77,15 +78,28 @@ public final class TypeAliasLookupMain {
                 identical++;
                 continue;
             }
-            poolspellings++;
             if (!aliases.mojmap().containsKey(mojmap.replace('.', '/'))) {
+                oldTableOnly++;
+            }
+            poolspellings++;
+            if (!aliases.nameIndex().containsKey(mojmap.replace('.', '/'))
+                    && !aliases.mojmap().containsKey(mojmap.replace('.', '/'))) {
                 projectionOnly++;
             }
         }
         System.out.println("projection.mojmap.spellings=" + poolspellings
-                + " tsv.missing=" + projectionOnly
+                + " nameIndex.missing=" + projectionOnly
+                + " oldTable.missing=" + oldTableOnly
                 + " identity.or.none=" + identical
-                + " tsv.rows=" + aliases.mojmap().size());
+                + " nameIndex.rows=" + aliases.nameIndex().size()
+                + " oldTable.rows=" + aliases.mojmap().size());
+
+        // 第五段：产品入口自己接没接上名字表。判据是「同一个 mojmap 写法经过 fromHostJar 后能不能查到」，
+        // 不是「表里有几行」——表有行而入口没接，等于没做。
+        JarInjectionTargetRegistry wired = JarInjectionTargetRegistry.fromHostJar(indexJar);
+        String wiredAxis = wired.index().canonicalName("com.mojang.math.Axis");
+        System.out.println("registry.fromHostJar axis=" + wiredAxis
+                + " audit=" + wired.aliasAudit().orElse("none"));
 
         Path scratch = Files.createTempFile("unimute-alias-control", ".tsv");
         try {

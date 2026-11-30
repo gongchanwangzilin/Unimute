@@ -528,10 +528,32 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 detail);
     }
 
+    /**
+     * 用产物自带的索引建注册表，并把名字表接上。
+     *
+     * <p>为什么接在这里而不是让调用方接：索引改成**单键**存同一类之后（一个类只留一条条目），
+     * 按另一个命名空间查类的写法只能靠名字表换回规范键。调用方拿到的是「一份索引」，它没有理由知道
+     * 这个类的条目是用哪个名字存的，所以这一步必须由建注册表的人做，漏一个调用点就漏一批命中。
+     *
+     * <p>不是索引的普通 jar（没有名字表）读出来是空表，行为与之前逐字相同。
+     */
+    private record AliasedIndex(HostClassIndex index, Optional<String> audit) {}
+
+    private static AliasedIndex aliasedIndex(Path jarPath) throws IOException {
+        HostClassIndex base = HostClassIndex.ofJar(jarPath);
+        HostTypeAliases aliases = HostTypeAliases.ofJar(jarPath);
+        if (aliases.isEmpty()) {
+            return new AliasedIndex(base, Optional.empty());
+        }
+        HostClassIndex.AliasOutcome outcome = base.answeringWithAudit(aliases);
+        return new AliasedIndex(outcome.index(), Optional.of(outcome.describe()));
+    }
+
     public static JarInjectionTargetRegistry fromHostJar(Path jarPath) throws IOException {
         requireVerifiedIndex(jarPath);
-        return new JarInjectionTargetRegistry(
-                HostClassIndex.ofJar(jarPath),
+        AliasedIndex aliased = aliasedIndex(jarPath);
+        JarInjectionTargetRegistry registry = new JarInjectionTargetRegistry(
+                aliased.index(),
                 Optional.empty(),
                 null,
                 null,
@@ -539,6 +561,8 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 OptionalInt.of(0),
                 ClassCoverage.INCOMPLETE,
                 new IndexProvenance(BuildSource.HOST_JAR, provenanceStateOf(jarPath)));
+        registry.aliasAudit = aliased.audit();
+        return registry;
     }
 
     /**
@@ -550,8 +574,9 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     public static JarInjectionTargetRegistry fromHostJarWithProjection(
             Path hostJar, Path mojmapMappings, Path intermediaryMappings) throws IOException {
         requireVerifiedIndex(hostJar);
-        return new JarInjectionTargetRegistry(
-                HostClassIndex.ofJar(hostJar),
+        AliasedIndex aliased = aliasedIndex(hostJar);
+        JarInjectionTargetRegistry registry = new JarInjectionTargetRegistry(
+                aliased.index(),
                 Optional.empty(),
                 HostMemberProjection.fromMappings(mojmapMappings, intermediaryMappings),
                 null,
@@ -559,6 +584,8 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 OptionalInt.of(0),
                 ClassCoverage.INCOMPLETE,
                 new IndexProvenance(BuildSource.HOST_JAR, provenanceStateOf(hostJar)));
+        registry.aliasAudit = aliased.audit();
+        return registry;
     }
 
     /**
@@ -572,8 +599,9 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         requireVerifiedIndex(hostJar);
         // 三侧联结：SRG 既进注册表（类级 SRG 选择器），也进投影（成员级的第三种拼写）。
         // 只给注册表不给投影时，Forge 制品的成员选择器仍会被记成缺口——那是半接线。
-        return new JarInjectionTargetRegistry(
-                HostClassIndex.ofJar(hostJar),
+        AliasedIndex aliased = aliasedIndex(hostJar);
+        JarInjectionTargetRegistry registry = new JarInjectionTargetRegistry(
+                aliased.index(),
                 Optional.empty(),
                 HostMemberProjection.fromMappings(mojmapMappings, intermediaryMappings, srgMappings),
                 HostSrgMappings.fromTsrg(srgMappings),
@@ -581,6 +609,8 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 OptionalInt.of(0),
                 ClassCoverage.INCOMPLETE,
                 new IndexProvenance(BuildSource.HOST_JAR, provenanceStateOf(hostJar)));
+        registry.aliasAudit = aliased.audit();
+        return registry;
     }
 
     /**

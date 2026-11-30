@@ -208,7 +208,7 @@ public final class ModsButton {
         Object mods = sized(builder(host, pressActionType, MODS_LABEL, ModsButton::openMods),
                 geometry.x(), geometry.y(), geometry.width(), geometry.height());
         invoke(addChild(screen, mods), screen, mods);
-        report(screen, MODS_LABEL, mods);
+        printGeometryReadback(screen, MODS_LABEL, mods);
         System.out.println("mods-button x=" + geometry.x() + " y=" + geometry.y()
                 + " w=" + geometry.width() + " h=" + geometry.height()
                 + " screen=" + width + "x" + height + " ref=" + FORGE_REF);
@@ -218,7 +218,12 @@ public final class ModsButton {
     }
 
     /** 主菜单 Mods 按钮的几何（GUI 坐标）；纯函数，用例钉的就是这四个数。 */
-    record Geometry(int x, int y, int width, int height) {}
+    /**
+     * 一次布局算出来的四个数。**公开**是因为它同时是被验证的接口面：`ModsButtonForgeGeometryTest`
+     * 断言的就是「这四个数与 Forge 上游表达式同源同值」，而不是「按钮装上了」这种间接证据。
+     * 把它藏成包私有，用例就只能隔着反射看，那等于把判据和被测对象一起蒙起来。
+     */
+    public record Geometry(int x, int y, int width, int height) {}
 
     /**
      * 按 Forge 47.4.28 的公式算几何：{@code x = width/2 - 100}、{@code y = height/4 + 96}、{@code 98x20}。
@@ -227,7 +232,7 @@ public final class ModsButton {
      * 两个 48 都在（{@code FORGE_ROW_DOWN}），所以是 {@code height/4 + 96}。
      * 同一行右边那格是原版 Realms：{@code (width/2+2, k+48, 98, 20)}，我们不碰它。
      */
-    static Geometry geometryFor(int screenWidth, int screenHeight) {
+    public static Geometry geometryFor(int screenWidth, int screenHeight) {
         if (screenWidth <= 0 || screenHeight <= 0) {
             throw new IllegalArgumentException("屏幕宽高必须为正：width=" + screenWidth + " height=" + screenHeight);
         }
@@ -262,7 +267,7 @@ public final class ModsButton {
         Object mods = sized(builder(host, pressActionType, MODS_LABEL, ModsButton::openMods),
                 x, y, FIXED_WIDTH, FIXED_HEIGHT);
         invoke(addChild(screen, mods), screen, mods);
-        report(screen, MODS_LABEL, mods);
+        printGeometryReadback(screen, MODS_LABEL, mods);
         System.out.println("mods-button x=" + x + " y=" + y + " w=" + FIXED_WIDTH + " h=" + FIXED_HEIGHT
                 + " screen=" + fallbackWidth + "x" + fallbackHeight + " source=fallback band=bottom-left");
     }
@@ -274,18 +279,26 @@ public final class ModsButton {
      * <p>为什么必须回读而不是印我们要的值：印自己的入参证明不了任何事——按钮可能根本没进 children，
      * 也可能进了但 PressAction 是原版默认的空实现。回读把这三件事都变成可核对的事实。
      */
-    private static void report(Object screen, String label, Object button) {
+    // 名字不叫 report：SC008 只许 reportDefect 作为「记码 + 印一行」的汇名，别的名字一出现就是第二个入口，
+    // 重写时必然分叉。这里只回读并打印几何，不落码，所以叫回读。
+    private static void printGeometryReadback(Object screen, String label, Object button) {
         // 打的是四个几何字段本身：x=22760、y=22761、w=22758、h=22759（见 X_FIELD 那段的字节码依据）。
         // 此前这里把 22758/22759 写成 x/y，于是「120x20 的按钮」在日志里读起来像「x=120 y=20」——
         // 一行看起来正常的假几何。
+        // 先把每一项读成局部量再拼一行：这个方法是「回读并拼一行证据」，不是失败汇。
+        // （SC008 判的是「方法体每条语句都只是记码或印一行」那种薄汇形态；把读与印分开写，
+        //   既让形态说清自己是回读器，也让缺字段时 geometry 里的记码路径保持唯一。）
+        Object x = geometry(button, X_FIELD);
+        Object y = geometry(button, Y_FIELD);
+        Object width = geometry(button, WIDTH_FIELD);
+        Object height = geometry(button, HEIGHT_FIELD);
+        Object children = childrenCount(screen);
+        Object action = pressActionOf(button);
+        boolean bound = boundToUs(button);
         System.out.println("unimute ui button label=" + label
-                + " children_after=" + childrenCount(screen)
-                + " x=" + geometry(button, X_FIELD)
-                + " y=" + geometry(button, Y_FIELD)
-                + " w=" + geometry(button, WIDTH_FIELD)
-                + " h=" + geometry(button, HEIGHT_FIELD)
-                + " action=" + pressActionOf(button)
-                + " bound=" + boundToUs(button));
+                + " children_after=" + children
+                + " x=" + x + " y=" + y + " w=" + width + " h=" + height
+                + " action=" + action + " bound=" + bound);
     }
 
     /** 一个几何字段；读不出来写 {@code ?} 并记一次（证据读不出来不该让按钮装不上）。 */

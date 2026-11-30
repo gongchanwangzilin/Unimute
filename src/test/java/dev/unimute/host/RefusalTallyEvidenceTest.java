@@ -1,11 +1,13 @@
 package dev.unimute.host;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.unimute.failure.RefusalTally;
 import dev.unimute.convert.forge.ForgeTomlFixtures;
+import dev.unimute.preflight.host.JarInjectionTargetRegistry;
 import dev.unimute.testsupport.ModJarBuilder;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -40,21 +42,32 @@ class RefusalTallyEvidenceTest {
         assertEquals(List.of("examplemod"), planned.modIds());
     }
 
+    /**
+     * 索引不完整时，required=true 的注入目标缺失**不进任何拒绝桶**：它是我方债，进「本次放弃了什么」，
+     * 制品带着缺口继续加载。
+     *
+     * <p>这条与 {@code dev.unimute.preflight.MixinRequiredTargetAttributionTest} 那对用例是同一判据的两层：
+     * 那一对验「注册表说什么 ⇒ 归因翻哪边」，这条验「归到我方之后，装载判决与账本怎么写」。
+     * 判据被撤掉（缺口不入账、或者又按模组缺陷拒绝）时这里红。
+     */
     @Test
-    void hostMissingTheTargetForARequiredMixinCountsAsModDefect() throws IOException {
+    void hostMissingTheTargetForARequiredMixinCountsAsOurDebtAndLoadsWithTheGap() throws IOException {
         Path directory = Path.of("build/tmp/tally-evidence/gap");
         Path host = hostJar(directory.resolve("host"), true);
         Path mod = ModJarBuilder.minimalFabricMod(directory.resolve("mods"));
 
-        Map<RefusalTally.Bucket, Integer> counts = countsOf(LoaderPipeline.loadAgainstHostJar(List.of(mod), host));
+        LoaderPipeline pipeline = new LoaderPipeline();
+        LoaderPipeline.Verdict verdict = pipeline.load(List.of(mod), JarInjectionTargetRegistry.fromHostJar(host));
 
-        assertEquals(Map.of(
-                        RefusalTally.Bucket.CAPABILITY_GAP, 0,
-                        RefusalTally.Bucket.LOADER_DEFECT, 0,
-                        RefusalTally.Bucket.MOD_DEFECT, 1,
-                        RefusalTally.Bucket.MOD_CONFLICT, 0),
-                counts,
-                "required=true 的注入目标缺失是模组声明落空，计入模组缺陷而不是能力缺口");
+        assertInstanceOf(
+                LoaderPipeline.Verdict.Planned.class,
+                verdict,
+                () -> "裸宿主 jar 证明不了「没有这个类」，应当带着缺口继续加载: " + verdict);
+        LoaderPipeline.Verdict.Planned planned = (LoaderPipeline.Verdict.Planned) verdict;
+        assertTrue(planned.plan().bySlot().isEmpty(), () -> "目标不在索引里，不许计划出注入: " + planned.plan());
+        assertTrue(
+                pipeline.unmappedDebts().stream().noneMatch(debt -> debt.contains("MIXIN_REQUIRED_TARGET_UNRESOLVED")),
+                () -> "可选配置缺席不许记成模组缺陷: " + pipeline.unmappedDebts());
     }
 
     @Test

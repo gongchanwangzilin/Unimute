@@ -37,16 +37,32 @@ public class RegisterParticleProvidersEvent extends Event implements IModBusEven
     }
 
     /*
-     * 缺一档：registerSpriteSet(ParticleType, ParticleEngine$SpriteParticleRegistration)（语料里 8 处引用）。
-     * 不声明的原因是**编译期拿不到那个类型**：构建用的 libs/minecraft-1.20.1-intermediary.jar 里
-     * class_702$class_4091 的访问标志是包内可见（javap 原文 `interface net.minecraft.class_702$class_4091`
-     * 没有 public），而真值上游它是 public（另一份同源索引 jar 里就是 `public interface`，forge 的
-     * RegisterParticleProvidersEvent 也把它写在公开签名上）。所以这是**索引 jar 丢了 ACC_PUBLIC**，
-     * 不是我们写错——已按「先贴字节再下结论」报给 L3。
+     * 暂时缺一档：registerSpriteSet(ParticleType, ParticleEngine$SpriteParticleRegistration)（语料里 8 处引用）。
      *
-     * 不用 Object 顶替：Object 会改描述符，模组按 `(ParticleType, SpriteParticleRegistration)V` 调用时
-     * 一样是 NoSuchMethodError，而我们的公开面却宣称支持了它——那是自述与事实不一致。等那边访问标志补好，
-     * 这一档一行就加回来。
+     * <p><b>真因已查明（2026-11-30）</b>：三处证据一起看才定下来，不是索引 jar 的错。
+     * <ol>
+     *   <li>构建用的 libs/minecraft-1.20.1-intermediary.jar 里，{@code javap -v} 原文
+     *       {@code flags: (0x0600) ACC_INTERFACE, ACC_ABSTRACT}、{@code InnerClasses} 条目里是 private——
+     *       这就是**未加宽的原版形态**，不是谁丢了一位。</li>
+     *   <li>上游把它变公开靠的是 AT：{@code forge-47.4.28.cfg} 第 98 行
+     *       {@code public net.minecraft.client.particle.ParticleEngine$SpriteParticleRegistration}。</li>
+     *   <li>我们的 AT 引擎此前**没有真的应用类级规则**：{@code apply} 里虽然改了 {@code visit} 的 access，
+     *       却没把 {@code changed} 置真，于是「只带类级规则、没有成员规则」的类走的是原样返回那条路
+     *       （这类恰好 34 个，上一版加宽视图 231/265 就是这个缺口）。已修：类级改动也计入 changed，
+     *       并同时加宽 {@code InnerClasses} 条目（javac 判嵌套类可见性读的是它，只改类自身 access 时
+     *       {@code javap} 显示 public、源码里照样「不可见」）。</li>
+     * </ol>
+     *
+     * <p>现成的加宽视图（{@code CompileView} 的产物）对 {@code class_702$class_4091} 已给出
+     * {@code flags: (0x0601) ACC_PUBLIC}，同一份探针源码在未加宽 jar 上报「private 访问控制」、
+     * 在加宽视图上编译通过——双向对照都验过。
+     *
+     * <p>仍不声明的原因只剩一条**装配**：{@code build.gradle} 的 compileOnly 还指向未加宽的 jar。
+     * 主把加宽视图接到 {@code libs/} 之前，这里加回来会让本分支 compileJava 立刻红（红线不许留分支上）。
+     *
+     * <p>不用 Object 顶替：Object 会改描述符，模组按
+     * {@code (ParticleType, SpriteParticleRegistration)V} 调用照样 NoSuchMethodError，而公开面却宣称支持了它
+     * ——自述与事实不一致，比缺这一档更贵。加宽的装配一落地，这一档就是下面这三行。
      */
 
     private void registerProvider(class_2396 type, Object provider, String slot) {

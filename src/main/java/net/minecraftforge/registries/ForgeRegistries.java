@@ -10,11 +10,13 @@ import dev.unimute.host.shims.ForgeRegistryHandle;
  * {@code GETSTATIC} 取，所以这里必须是 {@code public static final} 字段。
  *
  * <p>每个字段都是一张<b>自报名字</b>的表句柄（{@link ForgeRegistryHandle}）：宿主的落地台账按
- * {@code getRegistryName()} 认出「这是 {@code minecraft:item}」，于是延迟注册项能真的落进原版注册表。
+ * {@code registryKeyName()} 认出「这是 {@code minecraft:item}」，于是延迟注册项能真的落进原版注册表
+ * （名字查询走宿主侧方法；模组面看到的 {@code getRegistryName()} 仍按上游返回 {@code ResourceLocation}）。
  * 名字按原版 1.20.1 的注册表键写死在这里——那是原版数据，不是我们编的。
  *
  * <p><b>实现范围</b>：字段全部提供（覆盖 1.20.1 的主要注册表）；{@code IForgeRegistry#register(String,T)}
- * 转成同一条延迟落地路径；{@code getValue}/{@code getKey} 在宿主补上查询口之前抛（见实现类注释）。
+ * 转成同一条延迟落地路径；{@code getValue}/{@code getKey}/{@code containsKey}/{@code getKeys}/
+ * {@code getValues}/{@code getEntries} 读这一次运行的原版注册表（真值）。
  * 上游的 {@code Keys} 内部类（{@code ResourceKey} 字段）<b>不在这里声明</b>：它的描述符里是 mojmap 的
  * {@code net.minecraft.resources.ResourceKey}，我们运行期是 intermediary 名，等映射投影落地后再补。
  */

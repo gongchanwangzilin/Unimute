@@ -166,6 +166,18 @@ public sealed interface VersionRange {
                 return new VersionText.Known(
                         new Version(segments, prereleaseRank(keyword), ordinal(ordinalDigits)));
             }
+            // 关键字后面还跟着更多点分记号：`1.15-alpha.19.38.b`、`1.19-alpha.22.11.a`（fabric-api 的
+            // 真实写法）。这些记号是预发布构建的流水号分段，次序判据只依赖「任何预发布都早于同核心的
+            // 发行版」这一条，所以这里取首段数字当序号、其余分段丢弃——判成「读不懂」会让 fabric-api
+            // 的六个内嵌模块整块跳过（NESTED_JAR_UNSUPPORTED），那是误杀不是能力缺口。
+            int digits = 0;
+            while (digits < ordinalDigits.length() && Character.isDigit(ordinalDigits.charAt(digits))) {
+                digits++;
+            }
+            if (digits > 0) {
+                return new VersionText.Known(new Version(
+                        segments, prereleaseRank(keyword), ordinal(ordinalDigits.substring(0, digits))));
+            }
         }
         return new VersionText.Unknown(qualifier);
     }

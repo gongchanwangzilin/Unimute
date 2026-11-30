@@ -72,7 +72,31 @@ public final class UmIr {
         }
     }
 
-    public record Artifact(String fileName, String sha256, long sizeBytes) {
+    /**
+     * 一条「本制品声明自己不兼容谁」：制品元数据，不是判决。
+     *
+     * <p>三种描述符把这个信息写在三个不同的键上（Fabric 的 {@code breaks}、Forge 的
+     * {@code type="incompatible"}、NeoForge 的 {@code incompatible}），转换层把它们都折成
+     * {@code DependencyKind.BREAKS}，再由转换方按 kind 筛出来填在这里，**带上它来自哪份描述符文件**。
+     *
+     * <p>它为什么在 IR 而不是在 {@code convert/**}：这是制品元数据，冲突仲裁（UNIM-74）要读它，
+     * 而仲裁方不该依赖转换层的内部类型。
+     *
+     * @param modId        被声明为不兼容的 mod id
+     * @param versionRange 版本区间原文；<b>可为 null</b>，null 表示该声明没写版本（＝不限定版本），
+     *                     不表示「我们没解析出来」——读不懂的区间不会变成 null，它会在转换层带码拒绝
+     * @param source       这条声明来自制品内的哪份描述符文件（例如 {@code fabric.mod.json}）
+     */
+    public record Break(String modId, String versionRange, String source) {}
+
+    /**
+     * 制品本身。
+     *
+     * @param breaks 本制品声明的「不兼容」条目，按 {@code (modId, versionRange, source)} 固定排序；
+     *               <b>可为 null</b>，null 与空表同义（＝没有此类声明）。这一栏不参与拒绝判决，
+     *               只由冲突仲裁消费
+     */
+    public record Artifact(String fileName, String sha256, long sizeBytes, List<Break> breaks) {
         public Artifact {
             requireText(fileName, "artifact.fileName");
             requireText(sha256, "artifact.sha256");
@@ -82,6 +106,11 @@ public final class UmIr {
             if (sizeBytes <= 0) {
                 throw new IllegalArgumentException("artifact.sizeBytes 必须为正数: " + sizeBytes);
             }
+        }
+
+        /** 老的四参形态：{@code breaks} 缺省为 null（＝没有此类声明）。 */
+        public Artifact(String fileName, String sha256, long sizeBytes) {
+            this(fileName, sha256, sizeBytes, null);
         }
     }
 

@@ -60,7 +60,7 @@ final class TinyNamespaceGuardTest {
         Files.writeString(clean, String.join("\n",
                 "tiny\t2\t0\tsrg\tintermediary",
                 "c\tnet/minecraft/src/C_197_\tnet/minecraft/class_1906",
-                "\tm\t(Lnet/minecraft/src/C_197_)V\tm_216439_\tmethod_28140",
+                "\tm\t(Lnet/minecraft/src/C_197_;)V\tm_216439_\tmethod_28140",
                 "\tf\tLnet/minecraft/src/C_197_;\tf_1234_\tfield_5678"), StandardCharsets.UTF_8);
         Scan cleanScan = scan(clean);
         assertEquals(0, cleanScan.violations().size(), cleanScan.violations().toString());

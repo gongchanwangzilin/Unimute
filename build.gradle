@@ -51,6 +51,12 @@ dependencies {
     // 1.20.1 客户端的 intermediary 视图，只给编译期用：宿主与适配层要写 Screen / 注册 API 的子类，
     // 没有 MC 类型就编不出来。**绝不进运行时 classpath**——运行时那份由引导链按原版 jar + 我们的重映射提供，
     // 架构上运行时与编译期统一用 intermediary 命名空间（与 Fabric 模组一致，原版 jar 是混淆名）。
+    // 编译视图（加宽后的索引 jar）已能生成（任务 `compileView`，fail-closed，见文件末尾），但**还没接到这里**。
+    // 卡点是一处结构问题而不是缺东西：`AccessTransformers` 直接静态调 `HostBridge.recordGap(...)`，而
+    // HostBridge 又连着 HostRegistry / HostEvents / ClientHooks，于是生成器没法脱离整棵产品树单独编译——
+    // 而 `compileJava` 不能依赖「用 main 自己的产物生成出来的输入」。
+    // 解法在 L5 那一栏：把 AT 解析改成「缺口走注入进来的 sink」，生成器就不再拖产品树。接上之后这一行的顺序是
+    // 加宽视图在前、索引 jar 在后（两份同名类并存时 javac 取先出现的那份）。
     compileOnly files('libs/minecraft-1.20.1-intermediary.jar')
 
     // 这两个包**运行期本来就在**：1.20.1 官方 version json 的 libraries 里列着它们，HostLauncher 把 libraries
@@ -166,6 +172,100 @@ tasks.register('decisionRecords') {
     group = 'verification'
     description = '解析并校验 records/ 下的决策记录文件'
     dependsOn test
+}
+
+// ── 编译视图：把捆在仓里的 Forge AT 应用到编译期索引 jar 上 ────────────────────────────────
+// 为什么要有它：原版索引 jar 里有些类型是包内可见，而 Forge 的 AT 在**运行期**把它们放宽成 public。
+// 只改运行期时，垫片在源码里根本写不出那个类型，于是被迫用 Object 改描述符——那是上游签名对不上的
+// NoSuchMethodError 温床。正确做法是让运行期与编译面消费同一份 AT、同一个函数（生成器就是 host/CompileView）。
+//
+// 生成器只依赖 ASM，不碰 MC 类型，所以单独编译这四个文件：否则 `compileJava` 会依赖自己的产物。
+def atViewJarFile = layout.buildDirectory.file('at-view/minecraft-1.20.1-intermediary-forge-widened.jar')
+def mapSnapshotDir = file('libs/maps')
+
+// 映射表是**内容寻址快照**：文件名带的 sha8 必须等于内容 sha256 的前 8 位。
+// 没有这条，一张被换掉的表会以合法文件名躺在 libs/maps/ 里，加宽条数悄悄变了而闸门还是绿。
+tasks.register('verifyMapSnapshots') {
+    group = 'verification'
+    description = 'libs/maps/*.tiny 的文件名 sha8 必须与内容 sha256 前缀一致'
+    def snapshotDir = mapSnapshotDir
+    inputs.dir(snapshotDir)
+    doLast {
+        def problems = []
+        def files = snapshotDir.listFiles({ f -> f.name.endsWith('.tiny') } as FileFilter) ?: new File[0]
+        if (files.length == 0) {
+            problems << 'libs/maps/ 里一份映射表都没有'
+        }
+        files.each { File f ->
+            def matcher = (f.name =~ /^(.+)-([0-9a-f]{8})\.tiny$/)
+            if (!matcher.matches()) {
+                problems << "${f.name}: 文件名不带 -<sha8>.tiny 后缀"
+                return
+            }
+            def digest = java.security.MessageDigest.getInstance('SHA-256')
+            f.withInputStream { input ->
+                byte[] buffer = new byte[1 << 16]
+                int read
+                while ((read = input.read(buffer)) > 0) {
+                    digest.update(buffer, 0, read)
+                }
+            }
+            def actual = digest.digest().encodeHex().toString()
+            if (!actual.startsWith(matcher.group(2))) {
+                problems << "${f.name}: 文件名说 ${matcher.group(2)}，内容是 ${actual.substring(0, 8)}"
+            }
+        }
+        if (!problems.isEmpty()) {
+            throw new GradleException('映射表快照自证失败：\n  ' + problems.join('\n  '))
+        }
+        println 'OK: 映射表快照自证通过 — ' + files.collect { it.name }.sort().join(', ')
+    }
+}
+
+tasks.register('compileView', JavaExec) {
+    group = 'build'
+    description = '把 Forge AT 应用到索引 jar，产出加宽后的编译视图（fail-closed；尚未接进 compileOnly）'
+    dependsOn 'classes', 'verifyMapSnapshots'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'dev.unimute.host.CompileView'
+    inputs.file(file('libs/minecraft-1.20.1-intermediary.jar'))
+    inputs.dir(mapSnapshotDir)
+    inputs.dir(file('src/main/resources/dev/unimute/host/at'))
+    outputs.file(atViewJarFile)
+    doFirst {
+        // fail-closed：取不到映射快照就让构建停在原地。退回「未加宽的索引 jar」会让同一份源码在不同机器上
+        // 编译通过性不同——半接的构建比没接更坏。
+        if (!file('libs/minecraft-1.20.1-intermediary.jar').exists()) {
+            throw new GradleException('缺少 libs/minecraft-1.20.1-intermediary.jar：编译视图没有源 jar')
+        }
+        String mappings
+        def override = project.findProperty('unimute.mappings')
+        if (override) {
+            mappings = override.toString()
+            println "compile-view source=override mappings=${mappings}"
+        } else {
+            def pick = { String prefix ->
+                def hits = mapSnapshotDir.listFiles(
+                        { f -> f.name.startsWith(prefix) && f.name.endsWith('.tiny') } as FileFilter) ?: new File[0]
+                if (hits.length != 1) {
+                    throw new GradleException(
+                            "libs/maps/ 里 ${prefix}*.tiny 命中 ${hits.length} 份，必须有且只有一份（fail-closed，不退回未加宽）")
+                }
+                hits[0].absolutePath
+            }
+            mappings = pick('mojmap-intermediary-') + ';' + pick('srg-intermediary-')
+            println "compile-view source=snapshot mappings=${mappings}"
+        }
+        args = [
+                '--source', file('libs/minecraft-1.20.1-intermediary.jar').absolutePath,
+                '--out', atViewJarFile.get().asFile.absolutePath,
+                '--mappings', mappings,
+        ]
+    }
+}
+
+tasks.named('staticCheck') {
+    dependsOn 'verifyMapSnapshots'
 }
 
 tasks.named('check') {

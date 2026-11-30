@@ -69,14 +69,6 @@ public final class ArgInjectionParser {
      *
      * @param mixinClassBytes class 文件字节
      */
-    /**
-     * 目标类成员清单：裸名选择器要靠它展开成「名字+描述符」。
-     *
-     * <p>为空表示调用方没给清单——那时裸名只能记缺口（带码、写明原因），不许静默展开成空计划，
-     * 也不许按「只有一个重载」去猜。
-     */
-    private TargetMethodInventory inventory;
-
     public ArgParseResult parse(byte[] mixinClassBytes) {
         return parse(mixinClassBytes, null);
     }
@@ -88,7 +80,8 @@ public final class ArgInjectionParser {
      * @param inventory       目标类成员清单；为空时裸名按缺口记，原因写进台账
      */
     public ArgParseResult parse(byte[] mixinClassBytes, TargetMethodInventory inventory) {
-        this.inventory = inventory;
+        // inventory 只作为参数往下传，不存成实例字段：同一个解析器实例被并发复用时，
+        // 实例字段会让两次解析互相覆盖（AGENTS.md 第 6 条确定性）。
         AnnotationScan.Scan scan;
         try {
             scan = AnnotationScan.scan(mixinClassBytes);
@@ -119,7 +112,7 @@ public final class ArgInjectionParser {
                 for (AnnotationScan.Annotated annotation : method.annotations()) {
                     Optional<ArgKind> kind = kindOf(annotation.descriptor());
                     if (kind.isPresent()) {
-                        plans.addAll(parseAnnotation(scan, method, annotation, kind.get(), refusals, gaps));
+                        plans.addAll(parseAnnotation(scan, method, annotation, kind.get(), inventory, refusals, gaps));
                     }
                 }
             }
@@ -136,6 +129,7 @@ public final class ArgInjectionParser {
             AnnotationScan.AnnotatedMethod method,
             AnnotationScan.Annotated annotation,
             ArgKind kind,
+            TargetMethodInventory inventory,
             List<ArgRefusal> refusals,
             List<ArgGap> gaps) {
         String subject = scan.className();
@@ -271,7 +265,8 @@ public final class ArgInjectionParser {
         final List<String> plannedVariableNames = variableNames;
         final boolean plannedArgsOnly = argsOnly;
         return at.flatMap(queryAt -> slice.map(querySlice -> plansFor(
-                        queryAt, querySlice, method, selectors, bareNames, gaps, scan, kind, plannedArgumentIndex,
+                        queryAt, querySlice, method, selectors, bareNames, gaps, scan, kind, inventory,
+                        plannedArgumentIndex,
                         plannedVariableIndex, plannedVariableOrdinal, plannedVariableNames, plannedArgsOnly,
                         subject, name, sliceWritten, require, expect, allow)))
                 .orElseGet(List::of);
@@ -287,6 +282,7 @@ public final class ArgInjectionParser {
             List<ArgGap> gaps,
             AnnotationScan.Scan scan,
             ArgKind kind,
+            TargetMethodInventory inventory,
             int argumentIndex,
             int variableIndex,
             int variableOrdinal,

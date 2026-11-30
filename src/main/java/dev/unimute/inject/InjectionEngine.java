@@ -1490,7 +1490,9 @@ public final class InjectionEngine {
             case SELECTOR_WITHOUT_DESCRIPTOR_UNSUPPORTED -> LedgerCodes.ARG_SELECTOR_WITHOUT_DESCRIPTOR;
             case AT_TARGET_SHAPE_UNIMPLEMENTED -> LedgerCodes.ARG_AT_TARGET_SHAPE_UNIMPLEMENTED;
             case AT_TARGET_WITHOUT_DESCRIPTOR_UNSUPPORTED -> LedgerCodes.ARG_AT_TARGET_WITHOUT_DESCRIPTOR;
-            case TARGET_METHOD_ABSENT -> LedgerCodes.TARGET_METHOD_ABSENT;
+            // 「裸名展开后目标类里没有同名方法」与「名字+描述符在宿主里不命中」是同一件事：
+            // 一枚事实只给一个码，报表按码聚合时才不会把一份缺失拆成两栏。
+            case TARGET_METHOD_ABSENT -> LedgerCodes.TARGET_MEMBER_UNRESOLVED;
             case TARGET_CLASS_ABSENT -> LedgerCodes.TARGET_CLASS_ABSENT;
         };
     }

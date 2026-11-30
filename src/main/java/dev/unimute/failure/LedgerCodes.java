@@ -42,9 +42,6 @@ public final class LedgerCodes {
     public static final String TARGET_OVERRIDE_AMBIGUOUS = "TARGET_OVERRIDE_AMBIGUOUS";
 
 
-    /** 裸名展开时目标类在、连同名方法都没有：模组写的名字对不上，归模组侧。 */
-    public static final String TARGET_METHOD_ABSENT = "TARGET_METHOD_ABSENT";
-
     /** 目标类本身不在宿主里，这条计划不执行。 */
     public static final String TARGET_CLASS_ABSENT = "TARGET_CLASS_ABSENT";
 
@@ -117,7 +114,6 @@ public final class LedgerCodes {
         map.put(TARGET_MEMBER_AMBIGUOUS, "目标成员命中多条，无法判定落点");
         map.put(TARGET_MEMBER_UNRESOLVED, "目标成员在宿主里找不到");
         map.put(TARGET_OVERRIDE_AMBIGUOUS, "覆写归位命中多条父实现");
-        map.put(TARGET_METHOD_ABSENT, "裸名展开后目标类里没有这个方法");
         map.put(TARGET_CLASS_ABSENT, "目标类不在宿主里");
         map.put(TARGET_PROVIDED_BY_PLATFORM, "目标由平台提供，我们不注入");
         map.put(SKIPPED_OPTIONAL_TARGET, "可选目标缺席，按上游语义跳过");

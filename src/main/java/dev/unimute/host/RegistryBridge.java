@@ -633,6 +633,85 @@ public final class RegistryBridge {
                 + "(ResourceKey, ResourceLocation)，包不出 ResourceKey");
     }
 
+    /**
+     * 投递 {@code FMLCommonSetupEvent}：模组的 {@code event.enqueueWork(...)} 与通用初始化回调在这里真正被执行。
+     *
+     * <p><b>为什么由本类发起</b>：事件类型 {@code net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent} 由
+     * 宿主加载器独占定义，父加载器引用它就是两个不同的 {@code Class}。本类早就是那条边界的唯一反射入口
+     * （{@code load}/{@code method}/{@code invoke}），所以投递也挂在这里，不另造一个反射帮工。
+     *
+     * <p><b>与上游的差异（两处，都是缺件而不是选择）</b>：
+     * <ol>
+     *   <li>上游<b>按模组各投一次</b>（每个模组一条自己的 mod bus）。我们全进程只有一条总线
+     *       （{@code ForgeEventBus.INSTANCE}），所以投一次、所有 {@code @SubscribeEvent} 监听器各收到一次；
+     *       按模组投 N 次会让每个监听器收到 N 次，那更糟。</li>
+     *   <li>事件里的 {@code ModContainer} 取「当前活动容器」：我们还没有逐模组的容器切换时机，
+     *       收到它的监听器若读 {@code getContainer()} 会看到同一个容器。</li>
+     * </ol>
+     * 两处都写进返回值的那一行，随启动摘要出去。
+     *
+     * @return 一行自证（投递了几次、有几个监听器可收、当时阶段名），供启动摘要打印
+     */
+    public static String postCommonSetup() {
+        ClassLoader loader = requireLoader();
+        Class<?> eventType = load(loader, "net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent");
+        Class<?> stageType = load(loader, "net.minecraftforge.fml.ModLoadingStage");
+        Class<?> containerType = load(loader, "net.minecraftforge.fml.ModContainer");
+        Object container = invoke(method(load(loader, "net.minecraftforge.fml.ModLoadingContext"), "getActiveContainer"),
+                invoke(method(load(loader, "net.minecraftforge.fml.ModLoadingContext"), "get"), null));
+        if (container == null) {
+            throw new Absent(LANDING_GAP_CODE,
+                    "投递 FMLCommonSetupEvent 时没有活动容器：模组的 setup 回调需要一个 ModContainer，"
+                            + "而没有容器说明这次装配里模组上下文没被置上");
+        }
+        Object stage = stageOf(stageType, "COMMON_SETUP");
+        Object event = construct(eventType, containerType, container, stage);
+        boolean canceled = EventDispatch.post(event);
+        return "forge-lifecycle stage=COMMON_SETUP posted=1 canceled=" + canceled
+                + " listeners=" + EventDispatch.subscribers().size()
+                + " container=" + modIdOfContainer(container)
+                + " divergence=上游按模组各投一次/容器逐模组切换，我们只有一条总线";
+    }
+
+    /** {@code ModLoadingStage} 的常量按名字取：按序号取会在上游插入常量时静默错位。 */
+    private static Object stageOf(Class<?> stageType, String name) {
+        Object[] constants = stageType.getEnumConstants();
+        if (constants == null) {
+            throw new Absent(LANDING_GAP_CODE, stageType.getName() + " 不是枚举，取不到 " + name);
+        }
+        for (Object constant : constants) {
+            if (constant instanceof Enum<?> value && value.name().equals(name)) {
+                return constant;
+            }
+        }
+        throw new Absent(LANDING_GAP_CODE,
+                "ModLoadingStage 里没有常量 " + name + "：我们的垫片与这一份 Forge API 面对不上");
+    }
+
+    /** 按「容器 + 阶段」构造生命周期事件：形参类型精确匹配，避免命中同名的其它构造器。 */
+    private static Object construct(Class<?> eventType, Class<?> containerType, Object container, Object stage) {
+        for (Constructor<?> candidate : eventType.getConstructors()) {
+            Class<?>[] parameters = candidate.getParameterTypes();
+            if (parameters.length == 2 && parameters[0] == containerType
+                    && parameters[1] == stage.getClass()) {
+                try {
+                    return candidate.newInstance(container, stage);
+                } catch (InstantiationException | IllegalAccessException | InvocationTargetException failed) {
+                    throw new Absent(LANDING_GAP_CODE, "构造 " + eventType.getName() + " 失败：" + failed);
+                }
+            }
+        }
+        throw new Absent(LANDING_GAP_CODE, eventType.getName() + " 没有 (ModContainer, ModLoadingStage) 构造器："
+                + "我们的垫片与上游形状不一致");
+    }
+
+    /** 容器自报的模组 id，进自证行用；读不出来就写 {@code UNKNOWN}，不编一个。 */
+    private static String modIdOfContainer(Object container) {
+        return publicMethod(container.getClass(), "getModId", 0)
+                .map(method -> String.valueOf(invoke(method, container)))
+                .orElse(UNKNOWN);
+    }
+
     /** 造一个原版标识符实例（{@code namespace:path}）；句柄返回 {@code ResourceLocation} 时用它，避免自己拼字段。 */
     public static Object identifierOf(String namespace, String path) {
         return vanillaIdentifier(requireLoader(), namespace, path);

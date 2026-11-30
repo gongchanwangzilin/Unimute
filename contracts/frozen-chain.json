@@ -1582,5 +1582,15 @@
     "parentCommit" : "92b9e9486565037766ce8f4f5e35b5163f33a03a",
     "changed" : [ "build.gradle" ],
     "reason" : "新增 0 项、变更 1 项、移除 0 项——build.gradle 新增 gameTest 源集（src/gameTest/java 接加宽编译视图与索引 jar，既有 src/test 的 classpath 一个字节未动，另起 gameTest task）；依据 CLS-016（契约冻结）。"
+  }, {
+    "seq" : 158,
+    "version" : "1.2.185",
+    "manifestSha256" : "704507a93e7e57808a1cb88f2d62ee1ef4feadae6cf9a786f1f18a03683c75a1",
+    "anchorSha256" : "39d7d622e1560aab71ff5e4e8a9e9c2e5a3a70169eff55cfae26fa2f247f597e",
+    "previousEntrySha256" : "3a204aa0ed9c231f19d5b23f4673ba24349612b7efc91a37c0698a80192c67f2",
+    "commit" : "4ae950e8f029da3f3d70313f4403061f3de00d08",
+    "parentCommit" : "0f495c7250238d97e59f43def3561c31033795f6",
+    "changed" : [ "src/test/java/dev/unimute/check/HostCodeDuplicateConstantTest.java", "src/test/java/dev/unimute/host/HudOverlayDispatchTest.java" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/check/HostCodeDuplicateConstantTest.java（新增接口常量形态的用例）；依据 CLS-030（诊断码只有一处定义）。"
   } ]
 }

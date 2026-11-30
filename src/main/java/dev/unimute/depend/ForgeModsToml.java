@@ -115,6 +115,19 @@ public final class ForgeModsToml {
     /** Forge 1.20.1 {@code IModInfo$DependencySide} 的全部取值；表外取值是格式违规。 */
     private static final Set<String> SIDES = Set.of("BOTH", "CLIENT", "SERVER");
 
+    /**
+     * 依赖块里<b>我们会读</b>的键：只有它们的取值类型错了才算块结构违规。
+     *
+     * <p>其余的键（拼错的 {@code mandator}、作者自定义的键）我们本来就不读，上游 Forge 的
+     * {@code ModInfo$ModVersion} 读取也只取它认识的那几个字段，未知键一律忽略。对这类键的取值类型
+     * 施加「必须是字符串」的要求，就是把我们的读法当成格式规定——journeymap 随包的
+     * common-networking 写了一行 {@code mandator = false}（拼错的 unknown key），
+     * 于是整份载荷被判 {@code DEPENDENCY_METADATA_INVALID}、它提供的 commonnetworking 消失，
+     * 外层 journeymap 的必需依赖随之报缺——一条拼写错误把两件制品判死。
+     */
+    private static final Set<String> READ_KEYS =
+            Set.of("modId", "mandatory", "versionRange", "type", "ordering", "side", "referralUrl");
+
     /** 已识别、不承载、也不拒绝的字段：留痕理由。 */
     private static final Map<String, String> IGNORED_FIELD_SEMANTICS = Map.of(
             "ordering",
@@ -317,6 +330,17 @@ public final class ForgeModsToml {
                 }
                 if ("mandatory".equals(nonText.key()) && nonText.type() == NeoForgeModsToml.Assignment.ScalarType.BOOLEAN) {
                     block.mandatory = Boolean.valueOf(nonText.literal());
+                    return;
+                }
+                if (!READ_KEYS.contains(nonText.key())) {
+                    // 我们不读这个键（拼错的 / 作者自定义的）：上游 ModInfo$ModVersion 也只读
+                    // modId / mandatory / versionRange / ordering / side，其余键一律忽略，取值类型与格式无关。
+                    // 所以它既不构成块结构违规，也不该进「未承载声明」那条硬拒通道——落 ignored 栏留痕即可。
+                    block.ignored.add(new Ignored(
+                            declaration(block, nonText.key()),
+                            pointer,
+                            nonText.key() + "=" + nonText.literal() + "：上游只读 modId/mandatory/versionRange/"
+                                    + "ordering/side，未知键按上游语义忽略，不改变本宿主上这条依赖的判定"));
                     return;
                 }
                 String problem = "字段 " + nonText.key() + " 的取值 " + nonText.literal() + " 是 TOML "

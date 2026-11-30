@@ -70,8 +70,15 @@ class ForgeAttributionTest {
         assertEquals(0, tally.count(RefusalTally.Bucket.MOD_DEFECT), "不得把宿主能力不足记成模组缺陷");
     }
 
+    /**
+     * 一个 Forge jar 声明多个 {@code [[mods]]} 时，**每一个 modId 都要进装载集**，不是只取第一份。
+     *
+     * <p>取第一份的后果不是「少一个模组」，而是「依赖它的制品被判没装」——那是我们的少算记到别人头上。
+     * L2 为此刻意让单份读取（{@code Converted#ir()}）在多模组上抛，所以这里逐份断言：
+     * 两份都在、顺序稳定、两份指向同一个制品文件、第二段没有被编出入口点。
+     */
     @Test
-    void multiModForgeArtifactIsNeverAttributedToTheMod(@TempDir Path directory) throws IOException {
+    void multiModForgeArtifactLoadsEveryDeclaredModId(@TempDir Path directory) throws IOException {
         Path host = hostJar(directory.resolve("host"));
         Path forgeArtifact = ForgeTomlFixtures.withToml("embeddium-like-1.0.0.jar", """
                         modLoader="javafml"
@@ -91,22 +98,28 @@ class ForgeAttributionTest {
 
         LoaderPipeline.Verdict verdict = LoaderPipeline.loadAgainstHostJar(List.of(forgeArtifact), host);
 
-        // 一份 jar 声明多个 [[mods]] 是**合法元数据**：转换侧按 modId 各出一份 IR，所以这里不再期望
-        // MULTI_MOD_ARTIFACT_UNSUPPORTED（那个码已随能力实现删除）。
-        //
-        // 这条用例只钉一条不许破的性质：**多模组制品绝不能被记成模组缺陷**。至于它最后是进计划，
-        // 还是因为别的原因被拒（例如装配层还没遍历多份 IR），取决于产品路径，不在这条断言里钉死——
-        // 钉死一个会随装配层变化的判决，等于把「这条路的当前实现」当成规格写进冻结清单。
-        if (verdict instanceof LoaderPipeline.Verdict.Refused refused) {
-            assertEquals(
-                    0,
-                    refused.tally().count(RefusalTally.Bucket.MOD_DEFECT),
-                    () -> "多模组是合法元数据，任何拒绝都不得记到模组头上: " + refused.refusals());
-            assertFalse(
-                    refused.refusals().stream()
-                            .anyMatch(refusal -> refusal.kind() == FailureKind.MOD_DEFECT),
-                    () -> "单条拒绝也不许标成模组缺陷: " + refused.refusals());
-        }
+        LoaderPipeline.Verdict.Planned planned = assertInstanceOf(
+                LoaderPipeline.Verdict.Planned.class, verdict, () -> "多模组 Forge 制品应当逐份装载: " + verdict);
+        assertEquals(
+                List.of("exampleforge", "examplestub"),
+                planned.modIds(),
+                "两段 [[mods]] 都要进装载集，顺序按元数据里的声明顺序");
+
+        dev.unimute.ir.UmIr.Mod forge = planned.mods().stream()
+                .filter(mod -> mod.mod().id().equals("exampleforge"))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("exampleforge 必须有一份 IR: " + planned));
+        dev.unimute.ir.UmIr.Mod stub = planned.mods().stream()
+                .filter(mod -> mod.mod().id().equals("examplestub"))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("examplestub 必须有一份 IR（不许被第一份挤掉）: " + planned));
+
+        assertEquals(
+                forge.artifact().fileName(),
+                stub.artifact().fileName(),
+                "两份 IR 指向同一个制品文件：多模组不等于多文件");
+        assertFalse(forge.entrypoints().isEmpty(), "第一段声明了带构造器的主类，必须有入口点");
+        assertEquals(0, stub.entrypoints().size(), "第二段没有声明入口点，不许替它编一个出来");
     }
 
     private static Path hostJar(Path directory) throws IOException {

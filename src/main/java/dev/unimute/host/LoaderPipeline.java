@@ -498,6 +498,18 @@ public final class LoaderPipeline {
     }
 
     /** 摘掉一个模组的注入声明：入口点、注册、依赖都留着，只放弃我们这一代还不支持的注入。 */
+    /**
+     * 冲突类判定：模组与模组之间的形态（同 id 两处来源、同一个独占插槽被两个模组占、依赖冲突）。
+     *
+     * <p>这类必须整组拒绝，不许「摘掉一个继续走」。区别在归因而非严重性：能力缺口是我们没做到
+     * （默认继续加载、逐条记账、--strict 才中止），冲突是模组之间自己打架（主流加载器同样是显式停下
+     * 并显示两个来源）。把冲突按缺口处理，玩家看到的是「装上了、功能少一半」，报表里写着「部分加载」，
+     * 两边都不对。
+     */
+    private static boolean isConflict(LoadRefusal refusal) {
+        return refusal.kind() == dev.unimute.failure.FailureKind.MOD_CONFLICT;
+    }
+
     private static UmIr.Mod withoutMixins(UmIr.Mod mod) {
         return new UmIr.Mod(mod.umirVersion(), mod.sourceLoader(), mod.side(), mod.artifact(), mod.mod(),
                 mod.entrypoints(), List.of(), mod.dependencies(), mod.unmappedDeclarations());
@@ -623,11 +635,16 @@ public final class LoaderPipeline {
         Collector collector = new Collector(jar);
         switch (format) {
             case FORGE -> {
-                // Forge 制品没有「一个 jar 装多个模组」的约定（它的嵌套走 jar-in-jar 依赖，元数据仍在
-                // 外层 mods.toml），所以这一格就是一个结果，套用 convertAll 只会多一层壳。
+                // 一个 jar 可以声明多个模组：`mods.toml` 里多段 `[[mods]]`（实测 `embeddium` 的 jar 同时声明
+                // `embeddium` 与 `rubidium`），转换器按 modId 各出一份 IR，全部指向同一个制品文件。
+                // 所以这里必须遍历 `irs()`——`Converted#ir()` 在多模组上直接抛（L2 故意这么设计），
+                // 而「只取第一份」会让 `rubidium` 在我们的装载集里静默消失，依赖它的制品被判「没装」。
+                // 对账也逐份做：`reconciliation()` 内部同样走 `ir()`，多模组下会从另一处再抛一次。
                 ForgeConverter.Outcome outcome = forgeConverter.convert(jar);
                 if (outcome instanceof ForgeConverter.Outcome.Converted converted) {
-                    collector.converted(converted.ir(), converted.reconciliation());
+                    for (UmIr.Mod ir : converted.irs()) {
+                        collector.converted(ir, GapLedger.reconcile(ir, converted.gaps()), converted.gaps());
+                    }
                 } else if (outcome instanceof ForgeConverter.Outcome.Refused refused) {
                     collector.refused(refused.refusal());
                 } else {
@@ -706,6 +723,21 @@ public final class LoaderPipeline {
         }
 
         void converted(UmIr.Mod ir, GapLedger.Reconciliation reconciliation) {
+        converted(ir, reconciliation, List.of());
+    }
+
+    /**
+     * 转换期的能力缺口逐条进「本次放弃了什么」。
+     *
+     * <p>只把 {@code reconciliation} 的**条数**传下去是不够的：条数只说明「欠了几条」，说不出欠的是哪一条，
+     * 而玩家与模组作者要的是「哪个声明没承载、为什么」。这里把缺口本体一起收下，逐条落成一行。
+     */
+    void converted(UmIr.Mod ir, GapLedger.Reconciliation reconciliation,
+            List<dev.unimute.failure.CapabilityGap> gaps) {
+        for (dev.unimute.failure.CapabilityGap gap : gaps) {
+            unmappedDebts.add("放弃：" + gap.code() + " 模组=" + ir.mod().id()
+                    + " 声明=" + gap.declaration() + " 位置=" + gap.location() + " 原因=" + gap.reason());
+        }
             mods.add(ir);
             reconciliations.putAll(reconciliationOf(ir, reconciliation));
         }
@@ -761,6 +793,10 @@ public final class LoaderPipeline {
         // 因此成立；单件隔离才会产生「A 缺 B」那种假拒。收齐之后按 modId 归因，被拒的剔出去、其余继续。
         DependencyGraph.Verdict dependencies = DependencyGraph.evaluate(withoutHostProvided(survivors));
         if (dependencies instanceof DependencyGraph.Verdict.Refused refusedDependencies) {
+            // 冲突类（依赖冲突）一律整组拒绝：不做「先到者胜、后者摘掉」，那等于替玩家挑一个模组。
+            if (refusedDependencies.refusals().stream().anyMatch(LoaderPipeline::isConflict)) {
+                return new Verdict.Refused(refusedDependencies.refusals(), convertedMods.mods());
+            }
             for (LoadRefusal refusal : refusedDependencies.refusals()) {
                 java.util.Optional<String> blamed = blamedModOf(refusal);
                 if (blamed.isEmpty()) {
@@ -815,6 +851,11 @@ public final class LoaderPipeline {
             planned = preflight(survivors, host);
         }
         if (planned instanceof Stage.Refused refused) {
+            // 冲突类（同一个独占插槽被两个模组占）不许「摘掉一个继续走」：主流加载器遇到重名/独占冲突是
+            // 直接停下并显示，我们也一样。摘掉后者会让玩家以为装上了、功能却缺一半，而报表里写着部分加载。
+            if (refused.refusals().stream().anyMatch(LoaderPipeline::isConflict)) {
+                return new Verdict.Refused(refused.refusals(), convertedMods.mods());
+            }
             List<LoadRefusal> unattributed = new ArrayList<>();
             for (LoadRefusal refusal : refused.refusals()) {
                 java.util.Optional<String> blamed = blamedModOf(refusal);

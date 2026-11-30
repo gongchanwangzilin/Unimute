@@ -78,6 +78,52 @@ final class ModByteProjection {
 
     static final String SETTING_ENVIRONMENT = "UNIMUTE_MOD_MAPPINGS";
 
+    /**
+     * 索引自带的类别名表（L3 产物 {@code META-INF/unimute-type-alias.tsv} 与名字表）：**默认来源**。
+     *
+     * <p>为什么默认来源必须是它：{@code -Dunimute.modMappings} 是给调试与对照用的，玩家与启动器都不会传；
+     * 把「没有那个属性」当成「没有映射表」，等于宣布「官方名制品永远进不了运行期」——那正是 1.21 与
+     * 未混淆版本的制成品会成片撞上的那堵墙。
+     *
+     * <p>覆盖语义：{@code -D} 给的表**先查**，查不到才落到这张别名表；两边都没有的名字仍然是
+     * {@link #MOD_MAPPINGS_ABSENT}，但理由里要写清「索引里也没有这个名字」，而不是「玩家没配」。
+     */
+    private static volatile Map<String, String> indexAliases = Map.of();
+
+    /** 装配层把宿主索引里的别名表装进来：官方名 → 规范键（intermediary）。 */
+    static void useIndexAliases(Map<String, String> aliases) {
+        indexAliases = Map.copyOf(aliases);
+        // 换了一批别名就得重新求值：{@link Loaded} 是懒加载的一次性缓存。
+        loaded = null;
+    }
+
+    /**
+     * 从宿主索引 jar 里读别名表并装成默认来源（一次读取，两条表合并）。
+     *
+     * <p>合并顺序：旧表的 {@code type.alias} 在前、名字表 {@code name.index} 在后覆盖同名项——
+     * 名字表在建索引时生成、完整性由构造保证，而旧别名表有洞（7413 个有条目的类里 5992 个没有行）。
+     * 两条都缺就是空表：那时投影仍不可用，拒绝消息会写「索引里也是 0 行」。
+     */
+    static void useIndexAliasesFromJar(Path indexJar) throws IOException {
+        dev.unimute.preflight.host.HostTypeAliases aliases =
+                dev.unimute.preflight.host.HostTypeAliases.ofJar(indexJar);
+        Map<String, String> merged = new java.util.LinkedHashMap<>(aliases.mojmap());
+        merged.putAll(aliases.nameIndex());
+        useIndexAliases(merged);
+    }
+
+    /** 索引别名表认识这个源名，并且它确实要变成另一个名字（同名 = 未混淆，属于投影完成）。 */
+    private static boolean aliasMaps(String internalName) {
+        String mapped = indexAliases.get(internalName);
+        return mapped != null && !mapped.equals(internalName);
+    }
+
+    /** 索引别名表给这个源名的规范键；没有就原样返回。 */
+    private static String aliasOf(String internalName) {
+        String mapped = indexAliases.get(internalName);
+        return mapped == null || mapped.equals(internalName) ? internalName : mapped;
+    }
+
     private static final String COMPONENT = "class-loading";
 
     private static final String CLAUSE = "CLS-004";
@@ -153,7 +199,6 @@ final class ModByteProjection {
      * @param binaryName 点分二进制名，只用于证据与缓存键
      * @param modId 归属模组 id，只用于证据
      * @return 可以直接 {@code defineClass} 的字节；不需要投影的类原样返回（同一个数组）
-     * @throws HostFailureException 字节引用了官方名，而本次启动没有可用映射表（{@link #MOD_MAPPINGS_ABSENT}）
      */
     static byte[] project(byte[] classBytes, String binaryName, String modId) {
         Loaded current = loaded();
@@ -161,14 +206,13 @@ final class ModByteProjection {
         if (ready.isEmpty()) {
             Optional<String> official = firstOfficialName(classBytes);
             if (official.isPresent()) {
-                throw new ModClassLoader.HostFailureException(HostFailure.refuseLoaderGap(
-                        COMPONENT,
-                        MOD_MAPPINGS_ABSENT,
-                        CLAUSE,
-                        modId,
+                // 没有表不是模组的错：表是我们产出的，缺表就是我们的债。按缺口继续加载并留一行，
+                // 让「原样带着官方名进了运行期」这件事在启动摘要里可见；--strict 下这条债会中止加载。
+                recordUnprojected(MOD_BYTES_NOT_PROJECTED, modId, binaryName, official.get(),
                         "模组 " + modId + " 的类 " + binaryName + " 引用按官方名拼的 " + official.get()
-                                + "，而本次启动没有可用的 mod 映射表（" + current.detail()
-                                + "）：带着官方名硬加载会让每一处引用都解析不到，报错却指向模组"));
+                                + "，本次没有可用的 mod 映射表（" + current.detail()
+                                + "，码 " + MOD_MAPPINGS_ABSENT + "）：该类按原样加载，"
+                                + "运行期走到那处引用时会以 NoClassDefFoundError 暴露，归因是我们缺表");
             }
             return classBytes;
         }
@@ -194,6 +238,7 @@ final class ModByteProjection {
             members += table.methodCount() + table.fieldCount();
         }
         return "tables=" + tables.size() + " classes=" + classes + " members=" + members
+                + " index-aliases=" + indexAliases.size()
                 + " spelling=" + (spellingTable == null ? "none" : "mojmap->srg")
                 + " member-obf=" + (memberObf == null
                         ? "absent"
@@ -221,7 +266,7 @@ final class ModByteProjection {
         if (leftover.isPresent()) {
             String key = modId + "|" + leftover.get();
             if (reportedLeftovers.add(key)) {
-                HostBridge.recordGap(MOD_CLASS_NOT_PROJECTED,
+                recordUnprojected(MOD_CLASS_NOT_PROJECTED, modId, binaryName, leftover.get(),
                         "模组 " + modId + " 的类 " + binaryName + " 里 " + leftover.get()
                                 + " 仍在源命名空间（表里有它的类级行，却没被换掉）；本条按「制品+类」聚合，只报一次");
             }
@@ -231,6 +276,56 @@ final class ModByteProjection {
 
     /** 已经报过的「制品 + 官方名」：同一件事只占用一行，不按类刷屏。 */
     private final java.util.Set<String> reportedLeftovers = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
+     * 「没投影成」的缺口码：本次运行里模组字节引用了官方名，而映射表缺失或表里没有这一类。
+     *
+     * <p>码还没进 {@link dev.unimute.failure.CapabilityGapCodes}——那张表归 主（L1）。登记后
+     * 这一行要换成常量引用，报告口径不变。
+     */
+    static final String MOD_BYTES_NOT_PROJECTED = "MOD_BYTES_NOT_PROJECTED";
+
+    /** 本次运行尚未进报告的未投影缺口。按「制品 + 官方名」去重，一条声明只占一行。 */
+    private static volatile List<HostRunner.Gap> unprojectedGaps = List.of();
+
+    private static final java.util.Set<String> unprojectedKeys = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
+     * 记一条「这个类没能投影」。
+     *
+     * <p>为什么它是缺口而不是拒绝：表是我们产出的，缺表是我们的债；按既定口径默认继续加载、
+     * 留一行带码的证据，{@code --strict} 才中止。拒绝会把一件正常模组判死，而且日志会把原因
+     * 指向模组——那是归因反了方向。
+     */
+    private static void recordUnprojected(
+            String code, String modId, String binaryName, String official, String detail) {
+        if (!unprojectedKeys.add(modId + "|" + official)) {
+            return;
+        }
+        synchronized (ModByteProjection.class) {
+            List<HostRunner.Gap> lines = new java.util.ArrayList<>(unprojectedGaps);
+            lines.add(new HostRunner.Gap(code, modId, binaryName + ": " + detail));
+            unprojectedGaps = List.copyOf(lines);
+        }
+    }
+
+    /** 本次运行开始：清掉上一次运行的账。 */
+    static void resetGaps() {
+        synchronized (ModByteProjection.class) {
+            unprojectedGaps = List.of();
+            unprojectedKeys.clear();
+        }
+    }
+
+    /** 取走本次运行记下的未投影缺口（取走即清空，报告只印一次）。 */
+    static List<HostRunner.Gap> takeGaps() {
+        synchronized (ModByteProjection.class) {
+            List<HostRunner.Gap> lines = unprojectedGaps;
+            unprojectedGaps = List.of();
+            unprojectedKeys.clear();
+            return lines;
+        }
+    }
 
     // ---- 加载 ----
 
@@ -272,8 +367,14 @@ final class ModByteProjection {
     private static Loaded load() {
         String setting = setting();
         if (setting.isBlank()) {
-            return new Loaded(Optional.empty(), "系统属性 -D" + SETTING_PROPERTY + " 与环境变量 "
-                    + SETTING_ENVIRONMENT + " 都没有给");
+            // 没有 -D/环境变量不算「没有表」：默认来源是宿主索引自带的别名表。
+            if (indexAliases.isEmpty()) {
+                return new Loaded(Optional.empty(), "系统属性 -D" + SETTING_PROPERTY + " 与环境变量 "
+                        + SETTING_ENVIRONMENT + " 都没有给，宿主索引里的别名表也是 0 行");
+            }
+            ModByteProjection indexed = new ModByteProjection(List.of(), Map.of(), Map.of(), null, null, null);
+            System.out.println("mod-mappings source=host-index " + indexed.describe());
+            return new Loaded(Optional.of(indexed), "");
         }
         List<HostNameMappings> tables = new ArrayList<>();
         List<HostNameMappings> spelling = new ArrayList<>();
@@ -593,6 +694,9 @@ final class ModByteProjection {
      * 而玩家看到的那句话会把我们自己的视野缺口算到模组头上。
      */
     private static boolean isSourceName(List<HostNameMappings> tables, String internalName) {
+        if (aliasMaps(internalName)) {
+            return true;
+        }
         for (HostNameMappings table : tables) {
             if (table.covers(internalName)) {
                 return true;
@@ -690,7 +794,8 @@ final class ModByteProjection {
                     return mapped;
                 }
             }
-            return internalName;
+            // 覆盖语义：-D 给的表先查，查不到才落到索引别名表。
+            return aliasOf(internalName);
         }
 
         @Override

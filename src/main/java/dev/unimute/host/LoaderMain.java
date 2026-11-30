@@ -889,6 +889,9 @@ public final class LoaderMain {
         AccessTransformers accessTransformers =
                 AccessTransformers.parse(new java.util.ArrayList<>(new java.util.LinkedHashSet<>(jarsByFileName.values())));
         HostClassLoader.installAccessTransformers(accessTransformers);
+        // mod 类重映射的默认来源：宿主索引自带的别名表（mojmap → intermediary）；
+        // -Dunimute.modMappings 降级为覆盖项——玩家与启动器都不会传那个属性。
+        ModByteProjection.useIndexAliasesFromJar(hostJar);
         InjectionWiring.Applied injection = InjectionWiring.apply(mods, jarsByFileName, classTable);
         out.println(injection.summary());
         for (String line : injection.ledgerLines()) {
@@ -918,6 +921,12 @@ public final class LoaderMain {
             outcome = HostRunner.run(
                     mods, jarsByFileName, hostLoader, arguments, declarations(mods, jarsByFileName), TRACE_TICKS,
                     classes, out::println);
+        } finally {
+            // 加载器随 try-with-resources 关掉，句柄必须跟着清：留着它，同进程的第二次运行会撞
+            // UI_HOST_LOADER_ALREADY_SET，而更糟的是拿到一个**已关掉的**加载器——界面注入会以一个
+            // 看不出根因的 NoClassDefFoundError 收场。reset() 的 javadoc 早就写着「一次运行结束时调用」，
+            // 但此前没有任何调用点（这正是「定义了清理却没人清理」那一类）。
+            HostLoaderHandle.reset();
         }
         for (ForgeBusBridge.Listener listener : ForgeBusBridge.listeners()) {
             out.println(listener.line());
@@ -956,6 +965,10 @@ public final class LoaderMain {
                 out.println("gap-count " + count.getKey() + " x" + count.getValue());
             }
         }
+        // 落地程度三态与通过率判决是两条轴：这一行只说「进没进运行期、有没有缺口」。
+        // 缺口件在这里是 PARTIALLY_EFFECTIVE，而在通过率那一栏记的是「我方债」，不算通过。
+        out.println("verdict " + (report.gaps().isEmpty() ? "FULLY_EFFECTIVE" : "PARTIALLY_EFFECTIVE")
+                + " gaps=" + report.gaps().size());
         out.println(report.degradedSummary());
         printGaveUp(report, injection, mods, out);
         List<LoadRefusal> refusalList = outcome instanceof HostRunner.Outcome.Refused refused

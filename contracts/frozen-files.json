@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.177",
+  "frozenVersion" : "1.2.178",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 3 项、变更 2 项、移除 0 项——新增 src/test/java/dev/unimute/convert/InstanceEvidencePassThroughTest.java、src/test/java/dev/unimute/convert/TinyNamespaceGuardTest.java、src/test/java/dev/unimute/preflight/host/IdentityClassNameStillNeedsRowTest.java；变更 build.gradle、src/test/java/dev/unimute/preflight/host/HostMemberAccessTest.java；依据 CLS-006：L2 把实例证据做成实质化判定的第一级并新增三条用例，L3 删掉重复的 AccessDecision#injectable 并同步其用例",
-    "added" : [ "src/test/java/dev/unimute/convert/InstanceEvidencePassThroughTest.java", "src/test/java/dev/unimute/convert/TinyNamespaceGuardTest.java", "src/test/java/dev/unimute/preflight/host/IdentityClassNameStillNeedsRowTest.java" ],
-    "changed" : [ "build.gradle（c28019b844ae87495f8b2a47a889ad21de4f67d5cd74607dfc49a2dac5f0e717 → c1c1fdb65159ca07e465a55afe3cafdfdf7f3348f9e1886dfa1bb9eaaa1cb173）", "src/test/java/dev/unimute/preflight/host/HostMemberAccessTest.java（2165ec6d85a93b52f331311a7387e34d5c56bb2af6b57ac879b95a4896c06dda → 4a91369940b8637c2da278818f4ef10b5a52480a1e1e87659252f3252c6e35dd）" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java；依据 CLS-006：登记三个码（缺口族 ENTRYPOINT_METHOD_REFERENCE_UNRESOLVED，拒绝族 DEPENDENCY_UNRESOLVABLE 与 TARGET_VERSION_UNSUPPORTED），码表与用例同批",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（6cc6dec3b5822018e89d2c10042af93b39fc15a16dd302ad5005adb60e2ce8c7 → 2f4dd147628237584b9b8a7e13bfefd0c078003652ea567fb5c252a8df29f9a5）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -797,6 +797,11 @@
     "reason" : "新增 3 项、变更 2 项、移除 0 项——新增 src/test/java/dev/unimute/convert/InstanceEvidencePassThroughTest.java、src/test/java/dev/unimute/convert/TinyNamespaceGuardTest.java、src/test/java/dev/unimute/preflight/host/IdentityClassNameStillNeedsRowTest.java；变更 build.gradle、src/test/java/dev/unimute/preflight/host/HostMemberAccessTest.java；依据 CLS-006：L2 把实例证据做成实质化判定的第一级并新增三条用例，L3 删掉重复的 AccessDecision#injectable 并同步其用例",
     "added" : [ "src/test/java/dev/unimute/convert/InstanceEvidencePassThroughTest.java", "src/test/java/dev/unimute/convert/TinyNamespaceGuardTest.java", "src/test/java/dev/unimute/preflight/host/IdentityClassNameStillNeedsRowTest.java" ],
     "changed" : [ "build.gradle（c28019b844ae87495f8b2a47a889ad21de4f67d5cd74607dfc49a2dac5f0e717 → c1c1fdb65159ca07e465a55afe3cafdfdf7f3348f9e1886dfa1bb9eaaa1cb173）", "src/test/java/dev/unimute/preflight/host/HostMemberAccessTest.java（2165ec6d85a93b52f331311a7387e34d5c56bb2af6b57ac879b95a4896c06dda → 4a91369940b8637c2da278818f4ef10b5a52480a1e1e87659252f3252c6e35dd）" ],
+    "removed" : [ ]
+  }, {
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java；依据 CLS-006：登记三个码（缺口族 ENTRYPOINT_METHOD_REFERENCE_UNRESOLVED，拒绝族 DEPENDENCY_UNRESOLVABLE 与 TARGET_VERSION_UNSUPPORTED），码表与用例同批",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（6cc6dec3b5822018e89d2c10042af93b39fc15a16dd302ad5005adb60e2ce8c7 → 2f4dd147628237584b9b8a7e13bfefd0c078003652ea567fb5c252a8df29f9a5）" ],
     "removed" : [ ]
   } ],
   "testMethods" : {
@@ -1634,7 +1639,7 @@
     "sha256" : "2f2e595e6f87d5a1f316ec27f8857b8f2b6aaa174171e36d4f17ff51a1a50b55"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java",
-    "sha256" : "6cc6dec3b5822018e89d2c10042af93b39fc15a16dd302ad5005adb60e2ce8c7"
+    "sha256" : "2f4dd147628237584b9b8a7e13bfefd0c078003652ea567fb5c252a8df29f9a5"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapTest.java",
     "sha256" : "858268e62461b5474e1603628bb41c4ac02024b7f5f0555e6932f252d4461661"

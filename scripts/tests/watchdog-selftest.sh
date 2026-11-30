@@ -6,7 +6,8 @@
 #   2. 某一段超预算时**按时转储**，转储里有 stage=、预算、线程栈、宿主快照、日志尾巴；
 #   3. 段超预算**不退出**（慢但正常的机器不该被杀）；
 #   4. 硬上限到点 → 转储 + 退出码 90（单列，不与 1/3 撞）；
-#   5. 内存刹车 → 转储 + 退出码 90；关掉开关时不产生任何文件。
+#   5. 内存刹车 → 转储 + 退出码 90；关掉开关时不产生任何文件；
+#   6. 启动即公布阶段表（宿主侧按字段名反射读常量，拼错只会让某格心跳缺席，所以表要能当场对照）。
 #
 # 用法：bash scripts/tests/watchdog-selftest.sh
 set -uo pipefail
@@ -17,9 +18,10 @@ JAVA_HOME=${JAVA_HOME:-/d/Minecraft/meta/java_versions/mojang-java-runtime-epsil
 JAVAC="$JAVA_HOME/bin/javac"
 JAVA="$JAVA_HOME/bin/java"
 FAILED=0
+PASSED=0
 WORK=$(mktemp -d)
 
-pass() { echo "PASS  $1"; }
+pass() { echo "PASS  $1"; PASSED=$((PASSED + 1)); }
 fail() { echo "FAIL  $1"; FAILED=$((FAILED + 1)); }
 cleanup() { rm -rf "$WORK"; }
 trap cleanup EXIT
@@ -216,9 +218,17 @@ else
     fail "阶段往回跳没有留痕（$HB6）"
 fi
 
+# 7) 启动即公布阶段表：宿主侧按字段名反射读常量，拼错了不会崩、只会让某格心跳永远缺席，
+#    所以表必须在启动第一秒就写下来，且逐条带下标——两种读法（按字段名 / 按下标）都能对照原文。
+if [ -f "$HB1" ]     && grep -q 'WATCHDOG_STAGES count=19 first=boot:args last=boot:main-loop' "$HB1"     && grep -q '0=boot:args ' "$HB1"     && grep -q '18=boot:main-loop' "$HB1"     && grep -q '5=mod:mod-ctor' "$HB1"; then
+    pass "启动即公布阶段表（19 段，首尾与下标都对得上）"
+else
+    fail "阶段表没有公布或下标不对（$HB1）"
+fi
+
 echo
 if [ "$FAILED" -eq 0 ]; then
-    echo "全部通过（7 条）"
+    echo "全部通过（$PASSED 条）"
 else
     echo "$FAILED 条失败"
 fi

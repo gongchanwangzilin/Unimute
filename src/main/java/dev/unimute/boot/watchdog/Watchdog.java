@@ -306,9 +306,31 @@ public final class Watchdog {
             System.err.println("WATCHDOG_OFF reason=" + OFF_PROPERTY + "（心跳与转储都不会产生）");
             return;
         }
+        publishStageTable();
         Thread thread = new Thread(this::guard, "unimute-watchdog");
         thread.setDaemon(true);
         thread.start();
+    }
+
+    /**
+     * 启动即公布阶段表：**把「读错阶段清单」从「真机卡死时才发现某个 {@code stage=} 从没出现过」变成当场看得见**。
+     *
+     * <p>宿主侧用反射按字段名读常量（零顺序耦合，但字段名本身是它那侧的一行字面量）。拼错不会崩，只会让某一格
+     * 心跳永远缺席——而缺席和「那一段确实没跑到」在日志里长得一样。两行补齐了这个不对称：
+     * 第一行给规模与首尾（够粗看，一眼扫出被截断或换名），第二行逐条 {@code 下标=id}，
+     * 让「按下标取」和「按字段名取」两种读法都有可对照的原文。
+     */
+    private void publishStageTable() {
+        announce("watchdog stages", "count=" + STAGE_ORDER.size()
+                + " first=" + STAGE_ORDER.get(0) + " last=" + STAGE_ORDER.get(STAGE_ORDER.size() - 1));
+        StringBuilder order = new StringBuilder();
+        for (int index = 0; index < STAGE_ORDER.size(); index++) {
+            if (index > 0) {
+                order.append(' ');
+            }
+            order.append(index).append('=').append(STAGE_ORDER.get(index));
+        }
+        announce("watchdog stage-order", order.toString());
     }
 
     private void markStage(String next, String detail, int classCount) {

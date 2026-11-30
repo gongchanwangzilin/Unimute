@@ -997,8 +997,9 @@ public final class InjectionEngine {
         List<LedgerEntry> groupFailure = groupShortfall(ordered, appliedSites);
         if (!groupFailure.isEmpty()) {
             List<LedgerEntry> withdrawn = new ArrayList<>(ledger.size() + groupFailure.size());
+            String cause = groupFailure.get(0).code();
             for (LedgerEntry entry : ledger) {
-                withdrawn.add(entry.status() == Status.APPLIED ? withdrawnEntry(entry) : entry);
+                withdrawn.add(entry.status() == Status.APPLIED ? withdrawnEntry(entry, cause) : entry);
             }
             withdrawn.addAll(groupFailure);
             ledger.clear();
@@ -1008,29 +1009,19 @@ public final class InjectionEngine {
         if (appliedPlans == 0) {
             return new ClassTransform(null, ledger);
         }
-        List<InjectionPlan> shortfall = new ArrayList<>();
+        List<LedgerEntry> countFailures = new ArrayList<>();
         for (Map.Entry<InjectionPlan, Integer> entry : appliedSites.entrySet()) {
-            if (entry.getValue() < requirementOf(entry.getKey(), requiredCount)) {
-                shortfall.add(entry.getKey());
-            }
+            countViolation(entry.getKey(), entry.getValue(), requiredCount).ifPresent(countFailures::add);
         }
-        if (!shortfall.isEmpty()) {
-            List<LedgerEntry> withdrawn = new ArrayList<>(ledger.size() + shortfall.size());
+        if (!countFailures.isEmpty()) {
+            // 与 @Group 同一条处置：计数要求是上游的硬失败，本类这次一条都不写入，
+            // 已写的 APPLIED 行必须撤回——字节丢了而台账留着「已落地」，下一个人会拿它当证据。
+            List<LedgerEntry> withdrawn = new ArrayList<>(ledger.size() + countFailures.size());
+            String cause = countFailures.get(0).code();
             for (LedgerEntry entry : ledger) {
-                withdrawn.add(entry.status() == Status.APPLIED ? withdrawnEntry(entry) : entry);
+                withdrawn.add(entry.status() == Status.APPLIED ? withdrawnEntry(entry, cause) : entry);
             }
-            for (InjectionPlan plan : shortfall) {
-                int landed = appliedSites.get(plan);
-                withdrawn.add(new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
-                        plan.kind().name(), plan.targetClass(), plan.targetSelector(),
-                        plan.at().map(InjectionPoint::describe).orElse(""),
-                        plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
-                        Status.REFUSED, LedgerCodes.INJECTION_REQUIRE_COUNT_UNMET,
-                        landed + "/" + requirementOf(plan, requiredCount),
-                        plan.sourceRef().annotation() + " 要求至少 " + requirementOf(plan, requiredCount)
-                                + " 处匹配，实际落到 " + landed
-                                + " 处；不足不许部分落地，本类这次一条都没有写入"));
-            }
+            withdrawn.addAll(countFailures);
             ledger.clear();
             ledger.addAll(withdrawn);
             return new ClassTransform(null, ledger);
@@ -1101,18 +1092,78 @@ public final class InjectionEngine {
      * <p>留着那行的后果比丢字节更糟——报表会显示这条路走通了，而下一次读它的人（验收、误杀判定、
      * 启动摘要）会拿这条记录当证据。
      */
-    private static LedgerEntry withdrawnEntry(LedgerEntry applied) {
+    private static LedgerEntry withdrawnEntry(LedgerEntry applied, String causeCode) {
         return new LedgerEntry(applied.mixinClass(), applied.annotation(), applied.kind(),
                 applied.targetClass(), applied.targetMember(), applied.at(), applied.slice(),
-                Status.REFUSED, LedgerCodes.INJECTION_REQUIRE_COUNT_UNMET, applied.site(),
-                "这条已匹配 " + applied.site() + " 并写出候选字节，但同一个类里另一条注入的计数要求没满足，"
-                        + "本类整类回退，因此这一条也没有写入；回退理由见同一目标类下那条计数不足的行",
+                Status.REFUSED, LedgerCodes.INJECTION_CLASS_ROLLED_BACK, applied.site(),
+                "这条已匹配 " + applied.site() + " 并写出候选字节，但同一个类里另一条注入的要求没满足（"
+                        + causeCode + "），本类整类回退，因此这一条也没有写入",
                 applied.owner());
     }
 
-    /** 这条计划实际要求匹配几处：注解上的 {@code require} 优先，没写就用配置里的 {@code defaultRequire}。 */
+    /**
+     * 这条计划要求<b>至少</b>匹配几处：{@code require} 优先；没写 {@code require} 而写了 {@code expect} 时用
+     * {@code expect}（正匹配下界）；两者都没有就用配置里的 {@code defaultRequire}（上游缺省 0）。
+     *
+     * <p>此前 {@code expect} 只进计划、不参与判定，于是作者写 {@code expect = 2} 而我们落 1 处甚至 0 处
+     * 都不报错——「注解上的断言被我们静默丢掉」，正是「不唯一不许静默」要防的那一类。
+     */
     private static int requirementOf(InjectionPlan plan, int defaultRequire) {
-        return plan.require().isPresent() ? plan.require().getAsInt() : defaultRequire;
+        if (plan.require().isPresent()) {
+            return plan.require().getAsInt();
+        }
+        if (!plan.expect().isEmpty()) {
+            return plan.expect().getAsInt();
+        }
+        return defaultRequire;
+    }
+
+    /**
+     * 这条计划允许<b>至多</b>匹配几处：{@code allow >= 0} 取它；否则，写了 {@code expect} 而没写
+     * {@code require} 时取 {@code expect}（javadoc：expect 断言「这里应当有几次匹配」，写了 require/allow
+     * 就以它们为准）；两者都没有就是不限，返回 {@code -1}。
+     */
+    private static int maximumOf(InjectionPlan plan) {
+        if (!plan.allow().isEmpty() && plan.allow().getAsInt() >= 0) {
+            return plan.allow().getAsInt();
+        }
+        if (plan.require().isEmpty() && !plan.expect().isEmpty() && plan.expect().getAsInt() >= 0) {
+            return plan.expect().getAsInt();
+        }
+        return -1;
+    }
+
+    /**
+     * 计数要求核对：{@code require} 是下界、{@code allow} 是上界、{@code expect} 是「正好这么多处」。
+     *
+     * <p>三者在注解上是三条<b>独立断言</b>（{@code @Inject}/{@code @Redirect}/{@code @ModifyConstant} 的
+     * javadoc 分别写成「至少」「至多」「断言此处应当有几次匹配」），所以三种越界给三个码：
+     * 「少于作者要的」与「多于作者允许的」在报表上必须分得开——前者功能缺失，后者是我们在同一个方法里
+     * 多改了指令，后者更危险。
+     */
+    private static Optional<LedgerEntry> countViolation(InjectionPlan plan, int landed, int defaultRequire) {
+        int least = requirementOf(plan, defaultRequire);
+        int most = maximumOf(plan);
+        boolean below = landed < least;
+        boolean above = most >= 0 && landed > most;
+        if (!below && !above) {
+            return Optional.empty();
+        }
+        String code = below
+                ? (plan.require().isPresent()
+                        ? LedgerCodes.INJECTION_REQUIRE_COUNT_UNMET
+                        : LedgerCodes.INJECTION_EXPECT_COUNT_MISMATCH)
+                : (plan.allow().isPresent()
+                        ? LedgerCodes.INJECTION_ALLOW_COUNT_EXCEEDED
+                        : LedgerCodes.INJECTION_EXPECT_COUNT_MISMATCH);
+        String bound = below ? "至少 " + least + " 处" : "至多 " + most + " 处";
+        return Optional.of(new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
+                plan.kind().name(), plan.targetClass(), plan.targetSelector(),
+                plan.at().map(InjectionPoint::describe).orElse(""),
+                plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
+                Status.REFUSED, code, landed + "/" + (below ? least : most),
+                plan.sourceRef().annotation() + " 要求" + bound + "匹配，实际落到 " + landed
+                        + " 处；上游对计数不符是硬失败，本类这次一条都没有写入"));
     }
 
     /**

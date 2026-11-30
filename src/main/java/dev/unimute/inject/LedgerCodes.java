@@ -66,6 +66,30 @@ public final class LedgerCodes {
     /** 注解上的 {@code require} 要求至少 N 处匹配，实际落到的处数不足。 */
     public static final String INJECTION_REQUIRE_COUNT_UNMET = "INJECTION_REQUIRE_COUNT_UNMET";
 
+    /**
+     * 这一条本来已经写出字节，但同一个类里另一条注入的要求没满足，整类回退，字节被丢弃。
+     *
+     * <p>它自己的码不是「为什么整类回退」——那件事由同一目标类下那条具体的失败行（{@code INJECTION_REQUIRE_COUNT_UNMET}
+     * / {@code INJECTION_ALLOW_COUNT_EXCEEDED} / {@code GROUP_MIN_UNMET} …）承担。撤回行如果沿用原因的码，
+     * 报表按码聚合时会把「原因」与「被连累」算成一类的数量。
+     */
+    public static final String INJECTION_CLASS_ROLLED_BACK = "INJECTION_CLASS_ROLLED_BACK";
+
+    /**
+     * 注解用 {@code allow} 允许的匹配处数被超过（上游 javadoc：「至多这么多处注入点」）。
+     *
+     * <p>比「不足」更危险：不足是功能缺失，超过意味着我们在同一个方法里多改了几条指令。
+     */
+    public static final String INJECTION_ALLOW_COUNT_EXCEEDED = "INJECTION_ALLOW_COUNT_EXCEEDED";
+
+    /**
+     * 注解用 {@code expect} 断言的匹配处数对不上（上游 javadoc：「断言此处应当有几次匹配」）。
+     *
+     * <p>与 {@code require}/{@code allow} 分开：那两者是作者给的宽容度，{@code expect} 是作者对世界的判断，
+     * 对不上说明我们看到的注入点与作者写这条注解时看到的不一样。
+     */
+    public static final String INJECTION_EXPECT_COUNT_MISMATCH = "INJECTION_EXPECT_COUNT_MISMATCH";
+
     /** 参数族变换（{@code @ModifyArg} 一类）的落点解析出来了，但字节码改写还没有实现。 */
     public static final String ARG_TRANSFORM_UNIMPLEMENTED = "ARG_TRANSFORM_UNIMPLEMENTED";
 

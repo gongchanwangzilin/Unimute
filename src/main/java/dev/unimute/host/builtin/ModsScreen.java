@@ -195,10 +195,6 @@ public final class ModsScreen {
         }
         try {
             ClassLoader host = HostLoaderHandle.get();
-            if (!searchReported) {
-                searchReported = true;
-                System.out.println(HostCodes.UI_MODS_SEARCH_UNSUPPORTED + ": 模组屏这一版没有搜索框，条目按报告顺序全列出来");
-            }
             Object screen = ScreenSupport.instantiate(host, VIEW, "模组");
             Object client = ScreenSupport.invoke(
                     ScreenSupport.method(ScreenSupport.load(host, CLIENT), "method_1551"), null);
@@ -915,6 +911,15 @@ public final class ModsScreen {
     static boolean charTyped(char typed) {
         if (typed < ' ' || typed == 127) {
             return false;
+        }
+        if (typed > 127 && !searchReported) {
+            // 这一版唯一真的收不到的形态：非 ASCII 字符。字库/语言资源未就绪，屏幕上它会成方框，
+            // 匹配也只能按「字节包含」去比制品名——两种结果对玩家都是「打了字但没反应」，
+            // 所以在这里说一次，而不是在打开屏时说「本版没有搜索框」（那是旧事实，会误导读日志的人）。
+            searchReported = true;
+            System.out.println(HostCodes.UI_MODS_SEARCH_UNSUPPORTED + ": 过滤串含非 ASCII 字符（U+"
+                    + Integer.toHexString(typed).toUpperCase(java.util.Locale.ROOT)
+                    + "），本版字库未就绪，屏幕上是方框、匹配只按字节包含");
         }
         String next = filter + typed;
         if (next.equalsIgnoreCase(filter)) {

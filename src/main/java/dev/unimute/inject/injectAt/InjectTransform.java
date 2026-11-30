@@ -234,7 +234,9 @@ public final class InjectTransform {
         for (int position = 0; position < selected.size(); position++) {
             HostScan.Instruction instruction = selected.get(position);
             int ordinal = candidates.indexOf(instruction);
-            int landing = instruction.index() + at.shiftDelta();
+            int landing = at.kind() == AtKind.INVOKE_ASSIGN
+                    ? assignmentLanding(facts, instruction.index()) + at.shiftDelta()
+                    : instruction.index() + at.shiftDelta();
             if (landing < 0 || landing >= facts.instructionCount()) {
                 sink.add(refuse(plan, TransformRejectionCode.AT_SHIFT_OUT_OF_RANGE,
                         "匹配到的指令在第 " + instruction.index() + " 条，按 " + at.describe() + " 移动后是第 "
@@ -549,14 +551,19 @@ public final class InjectTransform {
             }
             return matched;
         }
-        if (at.kind() == AtKind.INVOKE) {
+        if (at.kind() == AtKind.INVOKE || at.kind() == AtKind.INVOKE_ASSIGN) {
             List<HostScan.Instruction> matched = new ArrayList<>();
+            boolean returnsValue = at.kind() == AtKind.INVOKE_ASSIGN;
             at.target().flatMap(AtTarget::parse).ifPresent(target -> {
                 String key = target.describe();
                 for (HostScan.Instruction instruction : inWindow) {
-                    if (instruction.key().equals(key) && matchesOpcode(at, instruction)) {
-                        matched.add(instruction);
+                    if (!instruction.key().equals(key) || !matchesOpcode(at, instruction)) {
+                        continue;
                     }
+                    if (returnsValue && !hasReturnValue(instruction.key())) {
+                        continue;
+                    }
+                    matched.add(instruction);
                 }
             });
             return matched;
@@ -695,6 +702,36 @@ public final class InjectTransform {
             joined.append(local.name()).append(':').append(local.slot()).append(':').append(local.descriptor());
         }
         return joined.append(']').toString();
+    }
+
+    /**
+     * {@code @At("INVOKE_ASSIGN")} 的落点：那次调用<b>之后</b>，紧跟的 store 再往后一条。
+     *
+     * <p>上游 {@code AfterInvoke.addInsn}（{@code points/AfterInvoke.java:47-60}）先丢掉返回 void 的调用，
+     * 取 {@code nextNode}，若那条是 {@code opcode >= ISTORE} 的局部变量指令再 {@code nextNode} 一次——
+     * 所以落点在赋值完成之后，栈上是干净的。不照搬这一步的后果是：回调插在返回值还压在栈上的位置，
+     * 生成代码本身合法（值是压在回调压的那些值下面），但回调一短路就留下一个没人收的值。
+     *
+     * @return 落点指令序号；调用之后没有指令（畸形字节码）时返回 -1，由调用方按越界拒绝
+     */
+    private static int assignmentLanding(HostScan.MethodFacts facts, int callIndex) {
+        int landing = callIndex + 1;
+        if (landing >= facts.instructionCount()) {
+            return -1;
+        }
+        HostScan.Instruction next = facts.instructions().get(landing);
+        boolean store = next.opcode() >= org.objectweb.asm.Opcodes.ISTORE
+                && next.opcode() <= org.objectweb.asm.Opcodes.ASTORE;
+        return store ? landing + 1 : landing;
+    }
+
+    /** 调用键 {@code L<owner>;<name>(…)T} 是否返回非 void：{@code INVOKE_ASSIGN} 只认有返回值的调用。 */
+    private static boolean hasReturnValue(String key) {
+        int paren = key.lastIndexOf(')');
+        if (paren < 0 || paren + 1 >= key.length()) {
+            return false;
+        }
+        return key.charAt(paren + 1) != 'V';
     }
 
     private static Optional<TransformRejection> slotRewritten(

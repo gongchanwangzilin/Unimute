@@ -77,8 +77,9 @@ final class InvokerParser implements InjectionAnnotationParser {
                 continue;
             }
             Optional<String> method = specified
-                    .map(name -> context.memberSelector(targetClass, name))
-                    .or(() -> GeneratedNames.inflect(context.handlerName(), PREFIXES));
+                    .map(name -> translatedName(context, targetClass, name))
+                    .or(() -> GeneratedNames.inflect(context.handlerName(), PREFIXES)
+                            .map(name -> translatedName(context, targetClass, name)));
             if (method.isEmpty()) {
                 rejections.add(new InjectionRejection(
                         InjectionRejectionCode.INVOKER_TARGET_NAME_MISSING,
@@ -91,6 +92,14 @@ final class InvokerParser implements InjectionAnnotationParser {
             plans.add(plan(context, targetClass, method.get(), context.handlerDescriptor()));
         }
         return new AnnotationParse(plans, rejections);
+    }
+
+    /**
+     * 目标方法名的翻译：refmap 的键是 {@code name+descriptor}，描述符取处理器的（{@code @Invoker} 的转发
+     * 要求描述符逐字一致），所以必须先把两者拼起来翻，再拆回名字。
+     */
+    private static String translatedName(ParseContext context, String targetClass, String name) {
+        return context.memberName(targetClass, name, context.handlerDescriptor());
     }
 
     private InjectionPlan plan(ParseContext context, String targetClass, String member, String descriptor) {

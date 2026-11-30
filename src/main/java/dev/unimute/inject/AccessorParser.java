@@ -97,9 +97,11 @@ final class AccessorParser implements InjectionAnnotationParser {
         }
         List<InjectionPlan> plans = new ArrayList<>();
         for (String targetClass : context.targetClasses()) {
+            // 字段名走成员翻译：制品里写的常是 mojmap 名（`babyHeadScale`），宿主索引是 intermediary
+            // （`field_20918:F`），refmap 就是这两者之间的那张表。不翻就会把存在的字段报成不存在。
             plans.add(new InjectionPlan(
                     targetClass,
-                    field.get(),
+                    context.memberName(targetClass, field.get(), fieldDescriptor.get()),
                     fieldDescriptor.get(),
                     kind(),
                     context.handlerMember(),

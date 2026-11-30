@@ -2,6 +2,7 @@ package dev.unimute.convert.forge;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import dev.unimute.convert.BreaksDeclaration;
 import dev.unimute.convert.ConversionCache;
 import dev.unimute.convert.DescriptorVersion;
 import dev.unimute.convert.GapLedger;
@@ -1653,7 +1654,8 @@ public final class ForgeConverter {
                     UmIr.VERSION,
                     SOURCE_LOADER,
                     side,
-                    new UmIr.Artifact(jar.fileName(), jar.sha256(), jar.sizeBytes()),
+                    new UmIr.Artifact(
+                            jar.fileName(), jar.sha256(), jar.sizeBytes(), BreaksDeclaration.irBreaks(sortedDependencies)),
                     identity,
                     entrypoints,
                     List.copyOf(sortedMixins),

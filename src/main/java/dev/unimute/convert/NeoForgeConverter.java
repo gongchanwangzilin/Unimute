@@ -1303,7 +1303,8 @@ public final class NeoForgeConverter {
                     UmIr.VERSION,
                     SOURCE_LOADER,
                     side,
-                    new UmIr.Artifact(jar.fileName(), jar.sha256(), jar.sizeBytes()),
+                    new UmIr.Artifact(
+                            jar.fileName(), jar.sha256(), jar.sizeBytes(), BreaksDeclaration.irBreaks(sortedDependencies)),
                     identity,
                     List.of(entrypoint),
                     List.copyOf(sortedMixins),

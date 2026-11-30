@@ -1719,7 +1719,8 @@ public final class FabricConverter {
                     UmIr.VERSION,
                     SOURCE_LOADER,
                     side,
-                    new UmIr.Artifact(jar.fileName(), jar.sha256(), jar.sizeBytes()),
+                    new UmIr.Artifact(
+                            jar.fileName(), jar.sha256(), jar.sizeBytes(), BreaksDeclaration.irBreaks(sortedDependencies)),
                     new UmIr.Identity(
                             textual("id").orElseThrow(),
                             textual("version").orElseThrow(),

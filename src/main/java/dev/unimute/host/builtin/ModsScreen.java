@@ -1,0 +1,748 @@
+package dev.unimute.host.builtin;
+
+import dev.unimute.host.HostLoaderHandle;
+import dev.unimute.host.LoadReportHandle;
+import java.util.List;
+
+/**
+ * 游戏内的模组屏：左列是本次加载的制品，右列是选中那件的详情，底部是「完成」。
+ *
+ * <p>布局照上游（Fabric / Forge 的 Mods 屏）的字面形态走：左边一列可选条目、右边详情、底部一个完成按钮；
+ * 我们**只多一栏**——状态与缺口。用户说过这一屏可以照抄布局，所以这里不发明新交互。
+ *
+ * <p>数据只有一个来源：{@link LoadReportHandle} 发布的 {@code LoadReport}，与
+ * {@link ScreenSupport}、启动摘要、{@code unimute-report.json} 读的是同一份对象。三处各算一遍就会
+ * 出现「屏幕说 3 条、文件里 5 条」而谁都没错的情形。
+ *
+ * <p>报告里没有的字段（作者、模组 id、模组版本）**不编**：屏幕照实写「报告未携带」并打一行码
+ * {@link #FIELD_UNKNOWN}。这些字段要进屏幕，先得进 {@code LoadReport} 的模型，那是 L1 的路径。
+ *
+ * <p>屏幕类运行时生成（编译期没有可继承的原版类型时这也是本仓既有做法，见 {@link ScreenSupport}）：
+ * 生成的类只有四个直线方法，全部转发回本类，排版与文案都在普通 Java 里。
+ *
+ * <p><b>排版的三条判据</b>（用户截图那一轮定死，改这里之前先读）：
+ * <ol>
+ *   <li>列表行的任何字形不越出按钮宽度——原版按钮不裁剪文字，溢出的部分会跑到详情列下面，
+ *       看着像「详情面板压住了列表」，其实是别人的字跑过来；行内省略 + 悬停全文，全文在详情面板；</li>
+ *   <li>详情面板每一行都在内容宽度内换行，**不省略一个字**（用户要读到「哪件制品、缺什么、为什么」）；</li>
+ *   <li>详情区与底栏各有一个裁剪盒，任何字形不落在盒外——底栏「自己叠字」的真因是详情行没有下界。</li>
+ * </ol>
+ */
+public final class ModsScreen {
+
+    /** 宿主加载器给不了我们要的原版成员：写出是哪个，绝不静默少画一行。 */
+    public static final String SCREEN_UNRESOLVED = "UI_MODS_SCREEN_UNRESOLVED";
+
+    /** 报告里没有的字段：屏幕写「报告未携带」，不猜。 */
+    public static final String FIELD_UNKNOWN = "UI_MODS_FIELD_UNKNOWN";
+
+    /** 搜索框还没做：一次启动打一行，别让用户以为「找不到就是没有」。 */
+    public static final String SEARCH_UNSUPPORTED = "UI_MODS_SEARCH_UNSUPPORTED";
+
+    /** 屏打不开时台账行的前缀（验收按这一整行数，别改措辞）。 */
+    static final String UNAVAILABLE_LEDGER = "unimute ui mods-screen unavailable";
+
+    private static final String CLIENT = "net.minecraft.class_310";
+    private static final String SCREEN = "net.minecraft.class_437";
+    private static final String TEXT = "net.minecraft.class_2561";
+
+    private static final int ROW_HEIGHT = 22;
+    private static final int LIST_WIDTH = 210;
+    private static final int FOOTER_HEIGHT = 46;
+    /** 面板内边距：底色不许顶到窗口边，字也不许贴着面板边起笔。 */
+    private static final int PADDING = 8;
+    /** 两块面板之间的缝：左侧列表与右侧详情各占一块，谁也不压谁。 */
+    private static final int GAP = 8;
+    /** 行距的额外留白；行距本身由字体行高算（{@code class_327#field_2000}），不写死。 */
+    private static final int LINE_GAP = 3;
+    private static final int PANEL_COLOR = 0xE0101010;
+    private static final int TOOLTIP_COLOR = 0xF0100010;
+    private static final int TEXT_COLOR = 0xFFFFFF;
+    private static final int HEADLINE_COLOR = 0xFFFF80;
+    private static final int FOOTER_COLOR = 0xA0A0A0;
+
+    /** 底栏那句话：一个字都不省，靠折行与裁剪装进框里。 */
+    private static final String FOOTER_TEXT = "数据来源：本次加载报告（与 unimute-report.json 同一份）";
+
+    /**
+     * 详情的分节规则：按码前缀归桶。一件 create 的详情能排到上千行，整块给玩家等于没给——
+     * 玩家要的是「先看入口点那一段」。
+     */
+    private static final String[][] SECTION_RULES = {
+        {"入口点", "ENTRYPOINT_", "ENTRYPOINTS_"},
+        {"注入", "MIXIN_", "INJECT_", "SLICE_"},
+        {"注册与事件", "REGISTRY_", "REGISTER_", "EVENT_"},
+        {"能力缺口", "GAP_", "UNSUPPORTED_", "UNMAPPED_", "CAPABILITY_"},
+    };
+
+    /** 兜底那一节：码不在上面的族里（含「无码」）。 */
+    private static final String OTHER_SECTION = "其它";
+
+    /** 当前选中的条目（屏幕关闭后保留，重新打开还在原来那一行）。 */
+    private static int selected;
+
+    /** 详情的第一行可见行（分页用）与该屏能显示几行。 */
+    private static int scroll;
+    private static int visibleRows = 1;
+
+    /** 当前选中项的分节起点、节名与节行数（分节跳转与证据行读它们）。 */
+    private static int[] sectionStarts = new int[0];
+    private static String[] sectionNames = new String[0];
+    private static int[] sectionLines = new int[0];
+
+    private static boolean searchReported;
+
+    private ModsScreen() {}
+
+    /** 上一次打开的行数：{@code -1} 表示没打开成（自证开关与点击日志读它，不另算一遍）。 */
+    private static int lastOpenedRows = -1;
+
+    /** 上一次打不开时的码：没失败时为 null。 */
+    private static String lastUnavailableCode;
+
+    /** 行内省略前的全文与「这一行被省略了没有」：悬停提示读它们。 */
+    private static String[] rowLabels = new String[0];
+    private static boolean[] rowLabelsElided = new boolean[0];
+
+    /**
+     * 详情行的排版缓存：选中项、可用宽度或**内容**变了才重算。
+     *
+     * <p>缓存键不许带「报告对象身份」——{@code LoadReportHandle.current()} 每帧可能给出不同的包装对象，
+     * 那样缓存永远失效，于是每帧重折一次、每帧打一条日志（实测 90 秒 103 条同因）。键取内容。
+     */
+    private static int layoutRow = Integer.MIN_VALUE;
+    private static int layoutWidth = -1;
+    private static int layoutRows = -1;
+    private static String layoutContent = "-";
+    private static List<String> layoutLines = List.of();
+
+    /** 同因日志的聚合状态：同一份排版整局只打一条，行尾 {@code repeat=N} 自证被压掉了多少条。 */
+    private static String detailLoggedKey = "-";
+    private static int detailRepeats;
+
+    /** 版面几何那一行同样去重：几何没变就不再打。 */
+    private static String geometryLoggedKey = "-";
+    private static int geometryRepeats;
+
+    /** 去重是否真在跑的自证计数：被压掉的条数只在关闭时汇总一行，不逐条刷。 */
+    private static int detailSuppressed;
+    private static int geometrySuppressed;
+    private static int geometryPrinted;
+
+    /** 上一次打开的行数；{@code -1} 表示这一次没打开成。 */
+    static int lastOpenedRows() {
+        return lastOpenedRows;
+    }
+
+    /** 上一次打不开的码；这一次打开成功时为 {@code null}。 */
+    static String lastUnavailableCode() {
+        return lastUnavailableCode;
+    }
+
+    /** 打开模组屏（「Mods」按钮按下的动作）。 */
+    public static void open() {
+        try {
+            ClassLoader host = HostLoaderHandle.get();
+            if (!searchReported) {
+                searchReported = true;
+                System.out.println(SEARCH_UNSUPPORTED + ": 模组屏这一版没有搜索框，条目按报告顺序全列出来");
+            }
+            Object screen = ScreenSupport.instantiate(host, VIEW, "模组");
+            Object client = ScreenSupport.invoke(
+                    ScreenSupport.method(ScreenSupport.load(host, CLIENT), "method_1551"), null);
+            ScreenSupport.invoke(ScreenSupport.method(client.getClass(), "method_1507",
+                    ScreenSupport.load(host, SCREEN)), client, screen);
+            lastOpenedRows = rows().size();
+            lastUnavailableCode = null;
+            System.out.println("unimute ui mods screen opened rows=" + lastOpenedRows);
+        } catch (RuntimeException | LinkageError failed) {
+            // 玩家点一下按钮就把进程打死，是最坏的形态：他在做一件正常操作，而且崩在输入回调里
+            // （原版崩溃前还会先「保存世界」，玩家会以为自己把存档搞坏了）。
+            // 所以这条路径只许「报出来 + 保持当前屏不变」，绝不把异常放回 render/input 线程。
+            refuseOpen(failed);
+        }
+    }
+
+    /**
+     * 打不开屏的唯一出口：一行码 + 一条缺口记录（进启动摘要的那一节），屏不变。
+     *
+     * @param failed 打不开的原因；消息里的码是我们自己打的（{@code UI_SCREEN_UNRESOLVED} 一类）
+     */
+    private static void refuseOpen(Throwable failed) {
+        String detail = String.valueOf(failed.getMessage());
+        String code = codeOf(detail);
+        lastOpenedRows = -1;
+        lastUnavailableCode = code;
+        dev.unimute.host.HostBridge.recordGap(code, detail);
+        System.out.println(UNAVAILABLE_LEDGER + " code=" + code + " detail=" + detail);
+    }
+
+    /** 从我们自己的异常消息里取码（消息形如 {@code 码: 人话}）；没有码形就答 {@link #SCREEN_UNRESOLVED}。 */
+    private static String codeOf(String detail) {
+        int colon = detail.indexOf(':');
+        String head = colon > 0 ? detail.substring(0, colon) : "";
+        boolean shaped = !head.isBlank() && head.length() <= 48
+                && head.chars().allMatch(value -> value == '_' || (value >= 'A' && value <= 'Z'));
+        return shaped ? head : SCREEN_UNRESOLVED;
+    }
+
+    // ---- 生成类调用的三个入口（每个都只是一行转发） ----
+
+    /** 生成类的 {@code init}：左列每件制品一个按钮，底部「完成」。标签按按钮宽度省略，全文留给悬停与详情。 */
+    static void initScreen(Object screen) {
+        List<LoadOutcomeModel.Row> rows = rows();
+        ScreenSupport.Api api = ScreenSupport.api();
+        Object font = ScreenSupport.field(screen, "field_22793");
+        int height = ScreenSupport.intField(screen, "field_22790");
+        int top = rowsTop(api, font);
+        int room = Math.max(0, (contentBottom(height) - top) / ROW_HEIGHT);
+        int count = Math.min(rows.size(), room);
+        rowLabels = new String[rows.size()];
+        rowLabelsElided = new boolean[rows.size()];
+        for (int index = 0; index < count; index++) {
+            final int row = index;
+            LoadOutcomeModel.Row entry = rows.get(index);
+            rowLabels[index] = label(entry);
+            String fitted = api.fit(font, rowLabels[index], rowLabelWidth());
+            rowLabelsElided[index] = !fitted.equals(rowLabels[index]);
+            ScreenSupport.addButton(screen, fitted, rowsLeft(), top + index * ROW_HEIGHT,
+                    rowLabelWidth(), ROW_HEIGHT - 2, () -> select(row));
+        }
+        ScreenSupport.addButton(screen, "完成", listPanelLeft(), height - 30, 120, 20, ModsScreen::closeScreen);
+        int widest = 0;
+        for (String full : rowLabels) {
+            if (full != null) {
+                widest = Math.max(widest, api.fontWidth(font, full));
+            }
+        }
+        System.out.println("unimute ui mods screen init rows=" + rows.size() + " shown=" + count
+                + " selected=" + selected + " elided=" + countElided()
+                + " rowWidth=" + rowLabelWidth() + " maxRowLabelWidth=" + widest);
+    }
+
+    /**
+     * 生成类的 {@code renderWithTooltip}：先让原版画背景与按钮，再铺两块面板。
+     *
+     * <p>行距由字体行高算（只留 1px 的 10px 行距会把上下两行糊在一起）；详情区与底栏各有裁剪盒；
+     * 面板各有内边距。
+     */
+    static void render(Object screen, Object graphics, int mouseX, int mouseY) {
+        int width = ScreenSupport.intField(screen, "field_22789");
+        int height = ScreenSupport.intField(screen, "field_22790");
+        Object font = ScreenSupport.field(screen, "field_22793");
+        ScreenSupport.Api api = ScreenSupport.api();
+        int pitch = api.fontHeight(font) + LINE_GAP;
+
+        List<LoadOutcomeModel.Row> rows = rows();
+        int bottom = contentBottom(height);
+        int detailLeft = detailPanelLeft();
+        int detailRight = width - PADDING;
+        int detailTextLeft = detailLeft + PADDING;
+        int detailTextWidth = Math.max(40, detailRight - PADDING - detailTextLeft);
+
+        api.fill(graphics, listPanelLeft(), PADDING, listPanelRight(), bottom, PANEL_COLOR);
+        api.fill(graphics, detailLeft, PADDING, detailRight, bottom, PANEL_COLOR);
+        api.draw(graphics, font, "已加载 " + rows.size() + " 件", listPanelLeft() + PADDING, PADDING,
+                HEADLINE_COLOR);
+        api.draw(graphics, font, detailHeadline(rows, detailLayout(api, font, rows, detailTextWidth).size()),
+                detailTextLeft, PADDING, HEADLINE_COLOR);
+        if (rows.isEmpty()) {
+            api.draw(graphics, font, "本次没有放行任何制品（见加载报告）", listPanelLeft() + PADDING,
+                    rowsTop(api, font), TEXT_COLOR);
+        }
+
+        // 详情区：有下界。底栏那行「自己叠字」的真因就是这里没有下界——缺口多了以后，
+        // 详情行一路画到窗口底部，正好落在底栏那句上。
+        List<String> detail = detailLayout(api, font, rows, detailTextWidth);
+        int detailTop = rowsTop(api, font);
+        int detailBottom = bottom - PADDING;
+        visibleRows = Math.max(1, (detailBottom - detailTop) / pitch);
+        clampScroll(detail.size());
+        // 自测动作在这里跑：跳节要 sectionStarts，翻页要 visibleRows 与总行数，三者此刻都已是本帧的值。
+        runSelfTestActions();
+        api.scissorOn(graphics, detailTextLeft, detailTop, detailRight - PADDING, detailBottom);
+        int y = detailTop;
+        for (int index = scroll; index < detail.size() && index < scroll + visibleRows; index++) {
+            api.draw(graphics, font, detail.get(index), detailTextLeft, y, TEXT_COLOR);
+            y += pitch;
+        }
+        api.scissorOff(graphics);
+        reportGeometry(api, font, width, height, rows.size(), pitch, detailTextLeft, detailTextWidth, detail);
+
+        int footerTop = height - FOOTER_HEIGHT;
+        api.fill(graphics, listPanelLeft(), footerTop, detailRight, height - PADDING, PANEL_COLOR);
+        api.scissorOn(graphics, listPanelLeft() + PADDING, footerTop + 2, detailRight - PADDING, height - PADDING);
+        int footerY = footerTop + 6;
+        for (String line : LoadOutcomeModel.wrap(FOOTER_TEXT, api.measurer(font), detailRight - listPanelLeft() - PADDING * 2)) {
+            api.draw(graphics, font, line, listPanelLeft() + PADDING, footerY, FOOTER_COLOR);
+            footerY += pitch;
+        }
+        api.scissorOff(graphics);
+
+        tooltip(api, font, graphics, width, height, mouseX, mouseY, pitch);
+    }
+
+    /**
+     * 版面几何的机器可读一行：**把「只能看图」的那部分换成能算的数**。
+     *
+     * <p>为什么要有它：验收人和实现者所在的模型路由都读不了图片，而版面缺陷恰恰只能看出来。
+     * 这一行给出每块矩形、行距、以及详情每行的像素宽，于是三条判据都能算：
+     * ①列表行宽上限（{@code rowWidth} 与 {@code maxRowLabelWidth}）；②详情每行宽都 ≤ {@code detailTextWidth}；
+     * ③两个裁剪盒存在且不重叠（{@code scissorDetail} 在 {@code scissorFooter} 之上）。
+     *
+     * <p>几何没变就不再打；行尾 {@code repeat=N} 是「同一份几何被排过 N 次、只打了这一条」的自证。
+     */
+    private static void reportGeometry(ScreenSupport.Api api, Object font, int width, int height, int rows,
+                                       int pitch, int detailTextLeft, int detailTextWidth, List<String> detail) {
+        // 先去重再量宽度：量宽度是逐行反射调用，没变化时一帧都不该做。
+        String key = width + "x" + height + "|rows=" + rows + "|pitch=" + pitch + "|detail=" + detail.size()
+                + "|" + layoutContent;
+        if (key.equals(geometryLoggedKey)) {
+            geometryRepeats++;
+            geometrySuppressed++;
+            return;
+        }
+        int detailMax = 0;
+        for (String line : detail) {
+            detailMax = Math.max(detailMax, api.fontWidth(font, line));
+        }
+        int bottom = contentBottom(height);
+        int footerTop = height - FOOTER_HEIGHT;
+        int rowMax = 0;
+        for (String label : rowLabels) {
+            if (label != null) {
+                rowMax = Math.max(rowMax, api.fontWidth(font, label));
+            }
+        }
+        geometryPrinted++;
+        System.out.println("unimute ui mods layout"
+                + " list=[" + listPanelLeft() + "," + PADDING + "," + listPanelRight() + "," + bottom + "]"
+                + " detail=[" + detailPanelLeft() + "," + PADDING + "," + (width - PADDING) + "," + bottom + "]"
+                + " detailText=[" + detailTextLeft + "," + rowsTop(api, font) + "," + detailTextWidth + "]"
+                + " rowsTop=" + rowsTop(api, font)
+                + " rowWidth=" + rowLabelWidth()
+                + " maxRowLabelWidth=" + rowMax
+                + " lineHeight=" + pitch
+                + " footer=[" + listPanelLeft() + "," + footerTop + "," + (width - PADDING) + ","
+                + (height - PADDING) + "]"
+                + " scissor=detail[" + detailTextLeft + "," + rowsTop(api, font) + ","
+                + (width - PADDING * 2) + "," + (bottom - PADDING) + "]"
+                + ",footer[" + (listPanelLeft() + PADDING) + "," + (footerTop + 2) + ","
+                + (width - PADDING * 2) + "," + (height - PADDING) + "]"
+                + " detailLines=" + detail.size()
+                + " detailMaxLineWidth=" + detailMax
+                + " visibleRows=" + visibleRows
+                + " sectionLines=[" + sectionEvidence() + "]"
+                + " repeat=" + (geometryRepeats + 1));
+        geometryLoggedKey = key;
+        geometryRepeats = 0;
+    }
+
+    /** 列表面板的左边界（唯一来源：建按钮、画面板、悬停判定都用它）。 */
+    private static int listPanelLeft() {
+        return PADDING;
+    }
+
+    private static int listPanelRight() {
+        return PADDING + LIST_WIDTH;
+    }
+
+    private static int detailPanelLeft() {
+        return listPanelRight() + GAP;
+    }
+
+    /** 面板内容的下界：底栏之上、留出内边距。 */
+    private static int contentBottom(int height) {
+        return height - FOOTER_HEIGHT - PADDING;
+    }
+
+    /** 列表行的起点：标题那一行之下。 */
+    private static int rowsTop(ScreenSupport.Api api, Object font) {
+        return PADDING + api.fontHeight(font) + 6;
+    }
+
+    private static int rowsLeft() {
+        return listPanelLeft() + 4;
+    }
+
+    /** 行按钮的宽度：标签最多占这么宽，再长就省略。 */
+    private static int rowLabelWidth() {
+        return LIST_WIDTH - 8;
+    }
+
+    private static int countElided() {
+        int count = 0;
+        for (boolean elided : rowLabelsElided) {
+            if (elided) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /**
+     * 悬停提示：行内被省略的那一条，鼠标停上去时把全文摊开。
+     *
+     * <p>这是「行内可以省略」这条规矩的配套——省略不许等于藏信息，全文必须能读到；提示框自己也折行、
+     * 也夹在窗口内，绝不越界。
+     */
+    private static void tooltip(ScreenSupport.Api api, Object font, Object graphics, int width, int height,
+                                int mouseX, int mouseY, int pitch) {
+        int top = rowsTop(api, font);
+        if (mouseX < rowsLeft() || mouseX > rowsLeft() + rowLabelWidth() || mouseY < top) {
+            return;
+        }
+        int index = (mouseY - top) / ROW_HEIGHT;
+        if (index < 0 || index >= rowLabels.length || index >= rowLabelsElided.length
+                || !rowLabelsElided[index]) {
+            return;
+        }
+        List<String> lines = LoadOutcomeModel.wrap(rowLabels[index], api.measurer(font), Math.max(40, width - PADDING * 4));
+        int boxWidth = 0;
+        for (String line : lines) {
+            boxWidth = Math.max(boxWidth, api.fontWidth(font, line));
+        }
+        boxWidth = Math.min(width - PADDING * 2, boxWidth + PADDING * 2);
+        int boxHeight = lines.size() * pitch + PADDING;
+        int x = Math.max(PADDING, Math.min(mouseX + 10, width - PADDING - boxWidth));
+        int y = Math.max(PADDING, Math.min(mouseY + 12, height - PADDING - boxHeight));
+        api.fill(graphics, x, y, x + boxWidth, y + boxHeight, TOOLTIP_COLOR);
+        int lineY = y + 4;
+        for (String line : lines) {
+            api.draw(graphics, font, line, x + PADDING, lineY, TEXT_COLOR);
+            lineY += pitch;
+        }
+    }
+
+    /** 生成类的 {@code close}：退回标题屏。 */
+    static void close(Object screen) {
+        closeScreen();
+    }
+
+    // ---- 状态与数据 ----
+
+    private static void select(int row) {
+        selected = row;
+        scroll = 0;
+        System.out.println("unimute ui mods select row=" + row + " artifact=" + rows().get(row).artifact());
+    }
+
+    private static void closeScreen() {
+        // 同因聚合的自证：整局被打过几条、被压掉几条。没有这一行，「去重在跑」就只是自述。
+        System.out.println("unimute ui mods log aggregate detailRepeats=" + detailSuppressed
+                + " geometryRepeats=" + geometrySuppressed + " geometryPrinted=" + geometryPrinted);
+        ScreenSupport.returnToTitle();
+    }
+
+    private static List<LoadOutcomeModel.Row> rows() {
+        return LoadOutcomeModel.from(LoadReportHandle.current()).rows();
+    }
+
+    /** 左列一行的标签：制品名 + 状态。状态列就是「我们只多出来的一栏」。 */
+    private static String label(LoadOutcomeModel.Row row) {
+        return row.artifact() + "  [" + row.status() + "]";
+    }
+
+    /** 详情标题：制品 + 状态，必要时带上「第几行 / 共几行」，玩家至少知道自己在哪一段。 */
+    private static String detailHeadline(List<LoadOutcomeModel.Row> rows, int totalLines) {
+        if (rows.isEmpty()) {
+            return "详情";
+        }
+        LoadOutcomeModel.Row row = rows.get(Math.min(selected, rows.size() - 1));
+        String headline = row.artifact() + " — " + row.status();
+        return totalLines > visibleRows
+                ? headline + "  (" + (scroll + 1) + "/" + totalLines + ")"
+                : headline;
+    }
+
+    /**
+     * 详情行的排版（按选中项与可用宽度缓存）。
+     *
+     * <p>这里**一个字都不许省**：用户要读到「哪件制品、缺什么、为什么」。宽度不够就折行，
+     * 折行由 {@link ScreenSupport.Api#wrap} 一处实现（空格优先、切不开按字符硬断）。
+     */
+    private static List<String> detailLayout(
+            ScreenSupport.Api api, Object font, List<LoadOutcomeModel.Row> rows, int maxWidth) {
+        int row = rows.isEmpty() ? -1 : Math.min(selected, rows.size() - 1);
+        String content = contentKey(rows, row, maxWidth);
+        if (row == layoutRow && maxWidth == layoutWidth && rows.size() == layoutRows
+                && content.equals(layoutContent)) {
+            detailRepeats++;
+            detailSuppressed++;
+            return layoutLines;
+        }
+        resetSections();
+        List<String> lines = detailLines(rows, api, font, maxWidth);
+        clampScroll(lines.size());
+        layoutRow = row;
+        layoutWidth = maxWidth;
+        layoutRows = rows.size();
+        layoutContent = content;
+        layoutLines = lines;
+        if (!content.equals(detailLoggedKey)) {
+            LoadOutcomeModel.Row entry = row < 0 ? null : rows.get(row);
+            System.out.println("unimute ui mods detail artifact=" + (entry == null ? "-" : entry.artifact())
+                    + " status=" + (entry == null ? "-" : entry.status())
+                    + " missing=" + (entry == null ? "-" : entry.missing())
+                    + " lines=" + lines.size() + " repeat=" + (detailRepeats + 1));
+            detailLoggedKey = content;
+            detailRepeats = 0;
+        }
+        return lines;
+    }
+
+    /** 排版内容键：内容一样就不再重算、不再重打日志。 */
+    private static String contentKey(List<LoadOutcomeModel.Row> rows, int row, int maxWidth) {
+        if (row < 0) {
+            return "empty|" + maxWidth + "|" + rows.size();
+        }
+        LoadOutcomeModel.Row entry = rows.get(row);
+        return entry.artifact() + "|" + entry.loader() + "|" + entry.status() + "|" + entry.missing()
+                + "|" + maxWidth + "|" + rows.size();
+    }
+
+    /**
+     * 右侧详情：名、加载器、状态、缺口逐条。
+     *
+     * <p>作者 / 模组 id / 模组版本这几样 {@code LoadReport} 现在不携带，这里照实写出来并打码，
+     * 不拿制品文件名冒充模组名，也不留空让玩家以为「没有」。
+     */
+    private static List<String> detailLines(
+            List<LoadOutcomeModel.Row> rows, ScreenSupport.Api api, Object font, int maxWidth) {
+        if (rows.isEmpty()) {
+            return LoadOutcomeModel.wrap("没有可显示的制品。详见界面下方的加载报告入口。", api.measurer(font), maxWidth);
+        }
+        LoadOutcomeModel.Row row = rows.get(Math.min(selected, rows.size() - 1));
+        List<String> lines = new java.util.ArrayList<>();
+        lines.addAll(LoadOutcomeModel.wrap("制品: " + row.artifact(), api.measurer(font), maxWidth));
+        lines.addAll(LoadOutcomeModel.wrap("加载器: " + row.loader(), api.measurer(font), maxWidth));
+        lines.addAll(LoadOutcomeModel.wrap("状态: " + row.status(), api.measurer(font), maxWidth));
+        lines.addAll(LoadOutcomeModel.wrap("作者/模组id/版本: 报告未携带（" + FIELD_UNKNOWN + "）",
+                api.measurer(font), maxWidth));
+        if (row.losses().isEmpty()) {
+            return lines;
+        }
+        // 分节：一件 create 的详情能有上千行，整块摊开等于没有详情。按码前缀归桶，每节带条数与小标题；
+        // 玩家可以用数字键跳到第 N 节（见 keyPressed），PageUp/PageDown 翻页。
+        List<String> names = new java.util.ArrayList<>();
+        List<Integer> starts = new java.util.ArrayList<>();
+        List<Integer> counts = new java.util.ArrayList<>();
+        List<String> loss = new java.util.ArrayList<>();
+        for (String name : sectionOrder(row.losses())) {
+            List<String> ofSection = new java.util.ArrayList<>();
+            for (String entry : row.losses()) {
+                if (sectionOf(entry).equals(name)) {
+                    ofSection.add(entry);
+                }
+            }
+            names.add(name);
+            counts.add(ofSection.size());
+            starts.add(lines.size());
+            lines.addAll(LoadOutcomeModel.wrap("== " + name + "（" + ofSection.size() + " 条）==",
+                    api.measurer(font), maxWidth));
+            for (String entry : ofSection) {
+                loss.clear();
+                loss.addAll(LoadOutcomeModel.wrap("  " + entry, api.measurer(font), maxWidth));
+                lines.addAll(loss);
+            }
+        }
+        sectionNames = names.toArray(new String[0]);
+        sectionStarts = starts.stream().mapToInt(Integer::intValue).toArray();
+        sectionLines = counts.stream().mapToInt(Integer::intValue).toArray();
+        return lines;
+    }
+
+    /** 一节的归属：码前缀命中哪一族就是哪一族，命中不了进「其它」（含「无码」）。 */
+    static String sectionOf(String entry) {
+        for (String[] rule : SECTION_RULES) {
+            for (int index = 1; index < rule.length; index++) {
+                if (entry.startsWith(rule[index])) {
+                    return rule[0];
+                }
+            }
+        }
+        return OTHER_SECTION;
+    }
+
+    /**
+     * 分节的显示顺序：按规则表，末尾接「其它」——**顺序固定**，两次打开同一件制品看到同一个顺序。
+     *
+     * <p>包可见是为了让用例能直接钉住段序与确定性；空输入给空列表（「没有缺口就不出节」也是判据）。
+     */
+    static List<String> sectionOrder(List<String> losses) {
+        List<String> names = new java.util.ArrayList<>();
+        for (String[] rule : SECTION_RULES) {
+            for (String entry : losses) {
+                if (rule[0].equals(sectionOf(entry)) && !names.contains(rule[0])) {
+                    names.add(rule[0]);
+                }
+            }
+        }
+        for (String entry : losses) {
+            if (OTHER_SECTION.equals(sectionOf(entry)) && !names.contains(OTHER_SECTION)) {
+                names.add(OTHER_SECTION);
+            }
+        }
+        return names;
+    }
+
+    /** 分节证据：{@code 入口点:312,注入:900}，验收按它核「分节真的切开了」。 */
+    private static String sectionEvidence() {
+        StringBuilder text = new StringBuilder();
+        for (int index = 0; index < sectionNames.length; index++) {
+            if (index > 0) {
+                text.append(',');
+            }
+            text.append(sectionNames[index]).append(':').append(sectionLines[index])
+                    .append('@').append(sectionStarts[index]);
+        }
+        return text.toString();
+    }
+
+    private static void resetSections() {
+        sectionStarts = new int[0];
+        sectionNames = new String[0];
+        sectionLines = new int[0];
+    }
+
+    /** 滚动位置必须夹在 [0, 总行数-1]：内容变短（换选中项、换宽度）时不许停在半空。 */
+    private static void clampScroll(int total) {
+        scroll = Math.max(0, Math.min(scroll, lastPage(total, visibleRows)));
+    }
+
+    /** 自测动作队列：`-Dunimute.ui.selftest=mods,jump:2,page:down,end` 里 `mods` 之后的部分。 */
+    private static String[] pendingActions;
+    private static boolean actionsParsed;
+    private static int actionsApplied;
+
+    /**
+     * 自测动作：把开关里 `mods,` 后面的动作逐个交给 {@link #keyPressed} ——**与玩家按同一个入口**。
+     *
+     * <p>为什么需要它：Windows 的前台锁让 `SetForegroundWindow` 静默失败，GLFW 收不到键盘事件，
+     * 于是「分节能跳、翻页能翻」在启动里永远验不到。这里不伪造事件、不另写一份跳转逻辑，只调同一个函数。
+     *
+     * <p>在布局算好之后才跑（跳节要用到 `sectionStarts`），且整局只跑一次。
+     */
+    private static void runSelfTestActions() {
+        if (actionsParsed) {
+            return;
+        }
+        actionsParsed = true;
+        String spec = System.getProperty(ModsButton.SELFTEST_PROPERTY, "");
+        if (!spec.startsWith("mods")) {
+            return;
+        }
+        String[] tokens = spec.split(",");
+        java.util.List<String> actions = new java.util.ArrayList<>();
+        for (int index = 1; index < tokens.length; index++) {
+            String token = tokens[index].strip();
+            if (!token.isEmpty()) {
+                actions.add(token);
+            }
+        }
+        if (actions.isEmpty()) {
+            return;
+        }
+        pendingActions = actions.toArray(new String[0]);
+        for (String action : pendingActions) {
+            int keyCode = actionKeyCode(action);
+            if (keyCode < 0) {
+                // 认不出的动作必须点名，不许静默跳过——否则「自测跑过了」是一句没有内容的话。
+                System.out.println("unimute ui mods selftest unknown-action=" + action);
+                continue;
+            }
+            if (keyPressed(keyCode)) {
+                actionsApplied++;
+            }
+        }
+        System.out.println("unimute ui mods selftest actions=" + pendingActions.length
+                + " applied=" + actionsApplied);
+    }
+
+    /** 动作名 → 键码（GLFW 数值）。认不出给 -1，由调用方点名。 */
+    private static int actionKeyCode(String action) {
+        if (action.startsWith("jump:")) {
+            int section = singleDigit(action.substring("jump:".length()).strip());
+            return section > 0 ? 48 + section : -1;
+        }
+        return switch (action) {
+            case "page:down" -> 267;
+            case "page:up" -> 266;
+            case "home" -> 268;
+            case "end" -> 269;
+            default -> -1;
+        };
+    }
+
+    /** 一位数字（1..9）→ 数值；别的形态给 -1。不抛异常，所以不需要一个沉默的 catch。 */
+    private static int singleDigit(String text) {
+        if (text.length() != 1) {
+            return -1;
+        }
+        char digit = text.charAt(0);
+        return digit >= '1' && digit <= '9' ? digit - '0' : -1;
+    }
+
+    /**
+     * 详情区的按键：数字键跳节、PageUp/PageDown/Home/End 翻页。返回 {@code true} 表示这次按键我们吃掉了。
+     *
+     * <p>键码用 GLFW 的数值（{@code '1'..'9' = 49..57}、{@code PAGE_UP = 266}、{@code PAGE_DOWN = 267}、
+     * {@code HOME = 268}、{@code END = 269}）——不引入任何原版常量类，屏幕类在被加载时不许再拉依赖。
+     */
+    static boolean keyPressed(int keyCode) {
+        if (keyCode >= 49 && keyCode <= 57) {
+            int index = keyCode - 49;
+            if (index < sectionStarts.length) {
+                scroll = Math.max(0, Math.min(sectionStarts[index], lastPage(layoutLines.size(), visibleRows)));
+                System.out.println("unimute ui mods jump section=" + sectionNames[index]
+                        + " line=" + scroll + " total=" + layoutLines.size());
+                return true;
+            }
+            return false;
+        }
+        int total = layoutLines.size();
+        int next = scrollFor(keyCode, scroll, visibleRows, total);
+        if (next < 0) {
+            return false;
+        }
+        scroll = next;
+        System.out.println("unimute ui mods scroll first=" + scroll + " total=" + total
+                + " visible=" + visibleRows + " lastPage=" + lastPage(total, visibleRows)
+                + " key=" + keyCode);
+        return true;
+    }
+
+    /** 最后一页的首行：{@code total - visible}（不足一屏就是 0）。 */
+    static int lastPage(int total, int visible) {
+        return Math.max(0, total - Math.max(1, visible));
+    }
+
+    /**
+     * 翻页算术（纯函数，用例直接钉）：返回新的**首行下标**，认不出的键返回 {@code -1}。
+     *
+     * <p>首行永远夹在 {@code [0, lastPage]} 里——翻到「最后一页」而不是「最后一行」，
+     * 否则末页只剩一行字，屏幕看着像坏了。
+     *
+     * @param keyCode 266=PageUp、267=PageDown、268=Home、269=End
+     * @param current 当前首行
+     * @param visible 一屏能放几行
+     * @param total   总行数
+     */
+    static int scrollFor(int keyCode, int current, int visible, int total) {
+        int last = lastPage(total, visible);
+        int page = Math.max(1, visible - 1);
+        // 「不认识的键」与「算出来是负的首行」是两件事：前者交回原版，后者夹到 0。
+        // 共用一个负数当哨兵，PageUp 到头那次就会被当成「这个键我们不处理」。
+        int next = switch (keyCode) {
+            case 266 -> current - page;
+            case 267 -> current + page;
+            case 268 -> 0;
+            case 269 -> last;
+            default -> Integer.MIN_VALUE;
+        };
+        return next == Integer.MIN_VALUE ? -1 : Math.max(0, Math.min(next, last));
+    }
+
+    /** 预编译屏幕类的全名：在宿主 jar 里，点击时只 findClass + new。 */
+    private static final String VIEW = "dev.unimute.host.builtin.ModsScreenView";
+}

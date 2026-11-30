@@ -18,6 +18,8 @@ import dev.unimute.inject.injectAt.TransformRejection;
 import dev.unimute.inject.injectAt.TransformRejectionCode;
 import dev.unimute.inject.injectAt.TransformResult;
 import dev.unimute.inject.arg.ArgTransform;
+import dev.unimute.inject.constant.ConstantTransform;
+import dev.unimute.inject.gen.GeneratedMemberTransform;
 import dev.unimute.inject.overwrite.OverwriteTransform;
 import dev.unimute.inject.redirect.RedirectTransform;
 import java.nio.charset.StandardCharsets;
@@ -75,15 +77,13 @@ public final class InjectionEngine {
      */
     private static final int DEFAULT_REQUIRE = 0;
 
-    /** 两个 {@code @Overwrite} 打同一成员：后一个会把前一个的方法体换掉，两条账却都记已生效。 */
-    private static final String OVERWRITE_TARGET_ALREADY_REPLACED = "OVERWRITE_TARGET_ALREADY_REPLACED";
-
     private static final InjectionEngine SHARED = new InjectionEngine();
 
     private final ArgInjectionParser argParser = new ArgInjectionParser();
     private final ArgPointResolver argResolver = new ArgPointResolver();
     private final InjectionPlanParser injectParser = new InjectionPlanParser(
-            List.of(new InjectParser(), new RedirectParser(), new OverwriteParser()),
+            List.of(new InjectParser(), new RedirectParser(), new OverwriteParser(),
+                    new AccessorParser(), new InvokerParser(), new ModifyConstantParser()),
             Set.of("Lorg/spongepowered/asm/mixin/injection/ModifyArg;",
                     "Lorg/spongepowered/asm/mixin/injection/ModifyArgs;",
                     "Lorg/spongepowered/asm/mixin/injection/ModifyVariable;"));
@@ -473,12 +473,12 @@ public final class InjectionEngine {
                 } else if (lookup instanceof HostMembers.Lookup.Ambiguous ambiguous) {
                     ledger.add(new LedgerEntry(planned.mixinClass(), plan.annotation(), plan.kind().name(),
                             plan.targetClass(), plan.targetSelector(), plan.at().describe(), sliceOf(plan),
-                            Status.REFUSED, "TARGET_MEMBER_AMBIGUOUS", "",
+                            Status.REFUSED, LedgerCodes.TARGET_MEMBER_AMBIGUOUS, "",
                             "成员 " + plan.targetSelector() + " 在不同父类型里有多份声明：" + ambiguous.declaredBy()));
                 } else {
                     ledger.add(new LedgerEntry(planned.mixinClass(), plan.annotation(), plan.kind().name(),
                             plan.targetClass(), plan.targetSelector(), plan.at().describe(), sliceOf(plan),
-                            Status.REFUSED, "TARGET_MEMBER_UNRESOLVED", "",
+                            Status.REFUSED, LedgerCodes.TARGET_MEMBER_UNRESOLVED, "",
                             ((HostMembers.Lookup.Missing) lookup).detail()));
                 }
             }
@@ -563,7 +563,7 @@ public final class InjectionEngine {
             ArgParseResult parsed = argParser.parse(bytes);
             if (parsed instanceof ArgParseResult.Rejected rejected) {
                 for (ArgRefusal refusal : rejected.refusals()) {
-                    ledger.add(parseRefusal(mixinClass, "", refusal.declaration(), refusal.code().name(),
+                    ledger.add(parseRefusal(mixinClass, "（配置级）" + mixinClass, refusal.declaration(), refusal.code().name(),
                             refusal.reason()));
                 }
             } else if (parsed instanceof ArgParseResult.Accepted accepted) {
@@ -610,6 +610,12 @@ public final class InjectionEngine {
         Map<String, List<InjectionPlan>> relocated = new TreeMap<>();
         for (Map.Entry<String, List<InjectionPlan>> entry : injectPlansByClass.entrySet()) {
             for (InjectionPlan plan : entry.getValue()) {
+                if (plan.kind() == InjectionKind.ACCESSOR || plan.kind() == InjectionKind.INVOKER) {
+                    // 生成式成员不按「成员的真实声明者」搬家：桥方法必须落在 @Mixin 声明的那个目标类上，
+                    // 而它的目标字段/方法只在该类自己的成员表里找（与上游 AccessorInfo.locate 一致）。
+                    relocated.computeIfAbsent(entry.getKey(), unused -> new ArrayList<>()).add(plan);
+                    continue;
+                }
                 HostMembers.Lookup lookup = members.declaringClass(entry.getKey(), plan.targetSelector());
                 if (lookup instanceof HostMembers.Lookup.Found found) {
                     HostMembers.Lookup override = members.isInterface(found.declaredBy())
@@ -640,7 +646,7 @@ public final class InjectionEngine {
                         // 第二道闸：声明者上那一份是 abstract（没有方法体）时，注入与 @Overwrite 都没有落点。
                         // 这不是「宿主是接口就拒」：静态接口方法与 default 方法有方法体，照样承载改写
                         // （class_8251#method_49906 就是静态接口方法上的 @Overwrite）。判据只看这一份声明有没有体。
-                        ledger.add(refused(plan, "TARGET_MEMBER_UNRESOLVED",
+                        ledger.add(refused(plan, LedgerCodes.TARGET_MEMBER_UNRESOLVED,
                                 "成员 " + plan.targetSelector() + " 在 " + found.declaredBy()
                                         + " 上只有声明（abstract，没有方法体），请求的类 " + entry.getKey()
                                         + " 上又没有可识别的公共实例覆写；没有方法体就没有可改写的字节码，所以不落"));
@@ -649,7 +655,7 @@ public final class InjectionEngine {
                                 .add(retarget(plan, found.declaredBy()));
                     }
                 } else if (lookup instanceof HostMembers.Lookup.Ambiguous ambiguous) {
-                    ledger.add(refused(plan, "TARGET_MEMBER_AMBIGUOUS",
+                    ledger.add(refused(plan, LedgerCodes.TARGET_MEMBER_AMBIGUOUS,
                             "成员 " + plan.targetSelector() + " 在不同父类型里有多份声明：" + ambiguous.declaredBy()
                                     + "；多候选必须由上游给出唯一声明者，本层不挑一个用"));
                 } else {
@@ -658,11 +664,11 @@ public final class InjectionEngine {
                         relocated.computeIfAbsent(found.declaredBy(), unused -> new ArrayList<>())
                                 .add(retargetMember(plan, found.declaredBy(), found.member()));
                     } else if (override instanceof HostMembers.Lookup.Ambiguous ambiguous) {
-                        ledger.add(refused(plan, "TARGET_OVERRIDE_AMBIGUOUS",
+                        ledger.add(refused(plan, LedgerCodes.TARGET_OVERRIDE_AMBIGUOUS,
                                 "目标类按覆写关系有多个同描述符方法 " + ambiguous.declaredBy()
                                         + "，不挑一个用"));
                     } else {
-                        ledger.add(refused(plan, "TARGET_MEMBER_UNRESOLVED",
+                        ledger.add(refused(plan, LedgerCodes.TARGET_MEMBER_UNRESOLVED,
                                 ((HostMembers.Lookup.Missing) lookup).detail() + "；"
                                         + ((HostMembers.Lookup.Missing) override).detail()));
                     }
@@ -717,8 +723,9 @@ public final class InjectionEngine {
     private static InjectionPlan retargetMember(InjectionPlan plan, String declaringInternal, String member) {
         int paren = member.indexOf('(');
         return new InjectionPlan(declaringInternal.replace('/', '.'), member.substring(0, paren),
-                member.substring(paren), plan.kind(), plan.handler(), plan.at(), plan.slice(), plan.sourceRef(),
-                plan.cancellable(), plan.selector(), Optional.of(declaringInternal), plan.require(), plan.expect());
+                Optional.of(member.substring(paren)), plan.kind(), plan.handler(), plan.at(), plan.slice(), plan.sourceRef(),
+                plan.cancellable(), plan.selector(), Optional.of(declaringInternal), plan.require(), plan.expect(),
+                plan.constant(), plan.allow(), plan.group());
     }
 
     /**
@@ -747,12 +754,22 @@ public final class InjectionEngine {
         };
     }
 
+    /** 这条计划由哪个变换器承担：台账的 detail 里写出来，报表据此分辨「谁没写进去」。 */
+    private static String transformName(InjectionPlan plan) {
+        return switch (plan.kind()) {
+            case REDIRECT -> "RedirectTransform";
+            case MODIFY_CONSTANT -> "ConstantTransform";
+            default -> "InjectTransform";
+        };
+    }
+
     /** 同一份计划换到声明者身上：目标类改成声明者，成员与注入点原样保留。 */
     private static InjectionPlan retarget(InjectionPlan plan, String declaringInternal) {
         return new InjectionPlan(plan.targetClass().equals(declaringInternal.replace('/', '.')) ? plan.targetClass()
-                : declaringInternal.replace('/', '.'), plan.targetMethod(), plan.targetDescriptor(), plan.kind(),
+                : declaringInternal.replace('/', '.'), plan.targetMethod(), plan.declaredDescriptor(), plan.kind(),
                 plan.handler(), plan.at(), plan.slice(), plan.sourceRef(), plan.cancellable(), plan.selector(),
-                Optional.of(declaringInternal), plan.require(), plan.expect());
+                Optional.of(declaringInternal), plan.require(), plan.expect(), plan.constant(), plan.allow(),
+                plan.group());
     }
 
     /**
@@ -776,15 +793,15 @@ public final class InjectionEngine {
         if (host == null) {
             for (InjectionPlan plan : plans) {
                 if (isPlatformClass(hostInternal)) {
-                    ledger.add(skipped(plan, "TARGET_PROVIDED_BY_PLATFORM",
+                    ledger.add(skipped(plan, LedgerCodes.TARGET_PROVIDED_BY_PLATFORM,
                             "目标 " + hostInternal.replace('/', '.')
                                     + " 由平台（JDK）提供，不由宿主或任何参评集制品提供；不属于本加载器可注入的范围"));
                 } else if (optionalMixins.contains(plan.sourceRef().mixinClass())) {
-                    ledger.add(skipped(plan, "SKIPPED_OPTIONAL_TARGET",
+                    ledger.add(skipped(plan, LedgerCodes.SKIPPED_OPTIONAL_TARGET,
                             "Mixin 用 @Pseudo 声明目标可以不存在，而目标 " + hostInternal.replace('/', '.')
                                     + " 在宿主与参评集制品里都没有；按可选目标跳过"));
                 } else {
-                    ledger.add(refused(plan, "TARGET_CLASS_ABSENT",
+                    ledger.add(refused(plan, LedgerCodes.TARGET_CLASS_ABSENT,
                             "宿主与参评集制品的字节码里都没有 " + hostInternal.replace('/', '.')));
                 }
             }
@@ -811,6 +828,11 @@ public final class InjectionEngine {
             List<InjectionPlan> mergeable = new ArrayList<>();
             Set<String> keptOut = new TreeSet<>();
             for (InjectionPlan plan : entry.getValue()) {
+                if (plan.kind() == InjectionKind.ACCESSOR || plan.kind() == InjectionKind.INVOKER) {
+                    // 生成式成员的处理器通常就是接口里的抽象声明：它不该被合入宿主（合进去等于多一个
+                    // 没有方法体的方法），方法体由 GeneratedMemberTransform 按上游生成。
+                    continue;
+                }
                 boolean overwrite = plan.kind() == InjectionKind.OVERWRITE;
                 if (handlers.find(entry.getKey(), plan.handler()).isPresent()) {
                     mergeable.add(plan);
@@ -826,7 +848,7 @@ public final class InjectionEngine {
             byte[] mixin = mixinBytes.get(entry.getKey());
             if (mixin == null) {
                 for (InjectionPlan plan : mergeable) {
-                    mergeFailures.put(plan, new String[] {"HANDLER_OWNER_UNAVAILABLE",
+                    mergeFailures.put(plan, new String[] {LedgerCodes.HANDLER_OWNER_UNAVAILABLE,
                             "处理器表里没有 Mixin 类 " + entry.getKey() + " 的字节码，实例处理器无法合入宿主"});
                 }
                 continue;
@@ -849,6 +871,8 @@ public final class InjectionEngine {
                 ? handlers
                 : new MergedHandlerLookup(handlers, mergedHandlers);
         Set<String> replacedMembers = new TreeSet<>();
+        Set<String> redirectLandings = new TreeSet<>();
+        Map<String, String> generatedMembers = new TreeMap<>();
         for (InjectionPlan plan : ordered) {
             String[] mergeFailure = mergeFailures.get(plan);
             if (mergeFailure != null) {
@@ -860,14 +884,14 @@ public final class InjectionEngine {
                     // 两个 @Overwrite 打同一个宿主的同一个成员：后一个会把前一个的整个方法体再换一次，
                     // 前者的字节码静默消失而两条账都记 APPLIED。这是模组之间的冲突，按本项目口径显式拒绝，
                     // 不做「按 priority 挑一个继续」的软化。
-                    ledger.add(refused(plan, OVERWRITE_TARGET_ALREADY_REPLACED,
+                    ledger.add(refused(plan, LedgerCodes.OVERWRITE_TARGET_ALREADY_REPLACED,
                             "宿主 " + hostInternal + "#" + plan.targetSelector() + " 的方法体已经被另一个 @Overwrite"
                                     + " 整块替换过；这一个再替换会把前者的整个方法体换掉，而两条账都会记成已生效"));
                     continue;
                 }
                 byte[] mixin = mixinBytes.get(plan.sourceRef().mixinClass());
                 if (mixin == null) {
-                    ledger.add(refused(plan, "HANDLER_OWNER_UNAVAILABLE",
+                    ledger.add(refused(plan, LedgerCodes.HANDLER_OWNER_UNAVAILABLE,
                             "处理器表里没有 Mixin 类 " + plan.sourceRef().mixinClass() + " 的字节码，"
                                     + "@Overwrite 的方法体无从取得"));
                     continue;
@@ -881,9 +905,41 @@ public final class InjectionEngine {
                 }
                 continue;
             }
-            TransformResult result = plan.kind() == InjectionKind.REDIRECT
-                    ? RedirectTransform.apply(current, List.of(plan), lookup, classTable)
-                    : InjectTransform.apply(current, List.of(plan), lookup, classTable);
+            if (plan.kind() == InjectionKind.ACCESSOR || plan.kind() == InjectionKind.INVOKER) {
+                GeneratedMemberTransform.Result generated = GeneratedMemberTransform.apply(
+                        current, plan, mixinBytes.get(plan.sourceRef().mixinClass()), generatedMembers);
+                if (generated.skipped()) {
+                    ledger.add(skipped(plan, LedgerCodes.GENERATED_MEMBER_SKIPPED, generated.detail()));
+                    continue;
+                }
+                if (!generated.applied()) {
+                    ledger.add(refused(plan, generated.code(), generated.detail()));
+                    continue;
+                }
+                current = generated.bytes();
+                appliedPlans++;
+                ledger.add(new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
+                        plan.kind().name(), plan.targetClass(), plan.targetSelector(), "", "",
+                        Status.APPLIED, "", generated.site(),
+                        "GeneratedMemberTransform 写入 " + generated.detail()));
+                continue;
+            }
+            if (plan.kind() == InjectionKind.REDIRECT) {
+                String landing = redirectLandingKey(plan);
+                if (!redirectLandings.add(landing)) {
+                    ledger.add(refused(plan, LedgerCodes.INJECT_LANDING_CONFLICT,
+                            "落点 " + landing + " 已经被另一个 @Redirect 占过。上游按 @Mixin 优先级处理"
+                                    + "（优先级不高于对方就跳过并打日志、对方落点标了 final 才抛），"
+                                    + "我们暂未承载优先级，所以显式拒绝后来者："
+                                    + "两条都记 APPLIED 而字节码里只剩一份，属「静默少做」"));
+                    continue;
+                }
+            }
+            TransformResult result = switch (plan.kind()) {
+                case REDIRECT -> RedirectTransform.apply(current, List.of(plan), lookup, classTable);
+                case MODIFY_CONSTANT -> ConstantTransform.apply(current, plan, lookup);
+                default -> InjectTransform.apply(current, List.of(plan), lookup, classTable);
+            };
             if (zeroMatchTolerated(plan, requiredCount, result)) {
                 ledger.add(new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
                         plan.kind().name(), plan.targetClass(), plan.targetSelector(),
@@ -895,14 +951,24 @@ public final class InjectionEngine {
                                 + "功能缺席这件事记在这一行上，不静默"));
                 continue;
             }
-            List<LedgerEntry> written = ledgerFor(List.of(plan), result,
-                    plan.kind() == InjectionKind.REDIRECT ? "RedirectTransform" : "InjectTransform", mergeRenames);
+            List<LedgerEntry> written = ledgerFor(List.of(plan), result, transformName(plan), mergeRenames);
             ledger.addAll(written);
             if (result instanceof TransformResult.Transformed transformed) {
                 current = transformed.bytes();
                 appliedPlans++;
                 appliedSites.put(plan, transformed.sites().size());
             }
+        }
+        List<LedgerEntry> groupFailure = groupShortfall(ordered, appliedSites);
+        if (!groupFailure.isEmpty()) {
+            List<LedgerEntry> withdrawn = new ArrayList<>(ledger.size() + groupFailure.size());
+            for (LedgerEntry entry : ledger) {
+                withdrawn.add(entry.status() == Status.APPLIED ? withdrawnEntry(entry) : entry);
+            }
+            withdrawn.addAll(groupFailure);
+            ledger.clear();
+            ledger.addAll(withdrawn);
+            return new ClassTransform(null, ledger);
         }
         if (appliedPlans == 0) {
             return new ClassTransform(null, ledger);
@@ -914,21 +980,99 @@ public final class InjectionEngine {
             }
         }
         if (!shortfall.isEmpty()) {
+            List<LedgerEntry> withdrawn = new ArrayList<>(ledger.size() + shortfall.size());
+            for (LedgerEntry entry : ledger) {
+                withdrawn.add(entry.status() == Status.APPLIED ? withdrawnEntry(entry) : entry);
+            }
             for (InjectionPlan plan : shortfall) {
                 int landed = appliedSites.get(plan);
-                ledger.add(new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
+                withdrawn.add(new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
                         plan.kind().name(), plan.targetClass(), plan.targetSelector(),
                         plan.at().map(InjectionPoint::describe).orElse(""),
                         plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
-                        Status.REFUSED, "INJECTION_REQUIRE_COUNT_UNMET",
+                        Status.REFUSED, LedgerCodes.INJECTION_REQUIRE_COUNT_UNMET,
                         landed + "/" + requirementOf(plan, requiredCount),
                         plan.sourceRef().annotation() + " 要求至少 " + requirementOf(plan, requiredCount)
                                 + " 处匹配，实际落到 " + landed
                                 + " 处；不足不许部分落地，本类这次一条都没有写入"));
             }
+            ledger.clear();
+            ledger.addAll(withdrawn);
             return new ClassTransform(null, ledger);
         }
         return new ClassTransform(current, ledger);
+    }
+
+    /**
+     * {@code @Group} 的计数核对：同一个组里的注入合起来至少 {@code min} 处、至多 {@code max} 处。
+     *
+     * <p>口径取自上游 {@code InjectorGroupInfo.validate()}：{@code total} 是组内各成员<b>实际落成的回调数</b>
+     * 之和，{@code min} 取组内声明值的最大值（未声明时上游 {@code getMinRequired()} 给 1，即「有组就至少落一处」），
+     * {@code max} 取最小值（未声明时无上限）。上游在 {@code MixinTargetContext.postApply} 校验，失败即
+     * {@code InvalidInjectionException}——整类不成立，所以这里和 {@code require} 不足同一条处置：
+     * 撤回本类全部 {@code APPLIED} 行并不返回字节码，不做「部分落地」。
+     *
+     * @return 空表示全部成立；非空是每个失败成员的台账行
+     */
+    private static List<LedgerEntry> groupShortfall(
+            List<InjectionPlan> ordered, Map<InjectionPlan, Integer> appliedSites) {
+        Map<String, List<InjectionPlan>> byGroup = new TreeMap<>();
+        for (InjectionPlan plan : ordered) {
+            plan.group().ifPresent(group -> byGroup
+                    .computeIfAbsent(plan.sourceRef().mixinClass() + "#" + group.name(), unused -> new ArrayList<>())
+                    .add(plan));
+        }
+        List<LedgerEntry> failures = new ArrayList<>();
+        for (Map.Entry<String, List<InjectionPlan>> entry : byGroup.entrySet()) {
+            List<InjectionPlan> members = entry.getValue();
+            InjectionGroup group = members.get(0).group().orElseThrow();
+            int total = 0;
+            for (InjectionPlan member : members) {
+                total += appliedSites.getOrDefault(member, 0);
+            }
+            int minimum = members.stream().mapToInt(member -> member.group().orElseThrow().requiredMin()).max()
+                    .orElse(group.requiredMin());
+            int maximum = members.stream().mapToInt(member -> member.group().orElseThrow().allowedMax()).min()
+                    .orElse(group.allowedMax());
+            // 计数在区间内就没有失败——用 Optional 让「没有失败」这条分支不存在，
+            // 而不是「检查为空就 continue」（SC006：守卫分支直接退出会把缺席当正常）。
+            Optional<String> failure = total < minimum
+                    ? Optional.of(LedgerCodes.GROUP_MIN_UNMET)
+                    : total > maximum ? Optional.of(LedgerCodes.GROUP_MAX_EXCEEDED) : Optional.empty();
+            // total 在上面的循环里累加过，进 lambda 前先取成 final：捕获可变局部变量编译不过，
+            // 也不能为了编过把 ifPresent 换回 isEmpty()+continue（那等于把刚消掉的空分支请回来）。
+            final int landed = total;
+            final int least = minimum;
+            final int most = maximum;
+            for (InjectionPlan member : members) {
+                failure.ifPresent(code -> failures.add(new LedgerEntry(member.sourceRef().mixinClass(),
+                        member.sourceRef().annotation(),
+                        member.kind().name(), member.targetClass(), member.targetSelector(),
+                        member.at().map(InjectionPoint::describe).orElse(""),
+                        member.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
+                        Status.REFUSED, code, Integer.toString(appliedSites.getOrDefault(member, 0)),
+                        "组 " + group.describe() + " 在 " + member.targetClass() + " 上共落成 " + landed
+                                + " 处（本成员 " + appliedSites.getOrDefault(member, 0) + " 处），要求至少 "
+                                + least + " 处、至多 " + (most == Integer.MAX_VALUE ? "不限" : most)
+                                + " 处；上游对组计数不足是硬失败，本类这次一条都没有写入")));
+            }
+        }
+        return failures;
+    }
+
+    /**
+     * 整类回退时把已经写过的 {@code APPLIED} 行撤回：字节被丢弃，台账不许还留着「已落地」。
+     *
+     * <p>留着那行的后果比丢字节更糟——报表会显示这条路走通了，而下一次读它的人（验收、误杀判定、
+     * 启动摘要）会拿这条记录当证据。
+     */
+    private static LedgerEntry withdrawnEntry(LedgerEntry applied) {
+        return new LedgerEntry(applied.mixinClass(), applied.annotation(), applied.kind(),
+                applied.targetClass(), applied.targetMember(), applied.at(), applied.slice(),
+                Status.REFUSED, LedgerCodes.INJECTION_REQUIRE_COUNT_UNMET, applied.site(),
+                "这条已匹配 " + applied.site() + " 并写出候选字节，但同一个类里另一条注入的计数要求没满足，"
+                        + "本类整类回退，因此这一条也没有写入；回退理由见同一目标类下那条计数不足的行",
+                applied.owner());
     }
 
     /** 这条计划实际要求匹配几处：注解上的 {@code require} 优先，没写就用配置里的 {@code defaultRequire}。 */
@@ -942,6 +1086,32 @@ public final class InjectionEngine {
      * <p>只认这一个码。处理器不存在、描述符不对、形状不支持这些都不是「匹配数不够」，
      * 把它们一起放行等于用一个宽容名额盖住真实缺陷。
      */
+    /**
+     * {@code @Redirect} 的落点身份。**全同才算冲突**——只要有一项不同，就是两条合法的不同注入。
+     *
+     * <p>为什么键里必须带 {@code slice}、{@code ordinal}、{@code shift}/{@code by}、{@code opcode}：
+     * 两条 redirect 各自限定在不同 slice 里、或用不同 ordinal 打不同落点，都是合法写法；
+     * 少带一项就会把合法注入判成冲突，那是误杀。
+     *
+     * <p>为什么不用指令序号：注入是逐条计划顺序改字节的，第二条计划拿到的是第一条改过的指令表，
+     * 绝对序号跨计划不可比——用序号比会得出「不同落点」的假结论，比不判更糟。
+     */
+    private static String redirectLandingKey(InjectionPlan plan) {
+        String body = plan.targetClass() + "#" + plan.targetSelector();
+        InjectionPoint at = plan.at().orElse(null);
+        if (at == null) {
+            return body + "|无注入点";
+        }
+        return body
+                + "|" + at.kind()
+                + "|" + at.target().orElse("")
+                + "|" + plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse("整方法")
+                + "|ordinal=" + (at.ordinal().isPresent() ? String.valueOf(at.ordinal().getAsInt()) : "any")
+                + "|shift=" + at.shift().map(Enum::name).orElse("NONE")
+                + "|by=" + (at.shiftAmount().isPresent() ? String.valueOf(at.shiftAmount().getAsInt()) : "0")
+                + "|opcode=" + (at.opcode().isPresent() ? String.valueOf(at.opcode().getAsInt()) : "any");
+    }
+
     private static boolean zeroMatchTolerated(InjectionPlan plan, int defaultRequire, TransformResult result) {
         if (requirementOf(plan, defaultRequire) != 0 || !(result instanceof TransformResult.Rejected rejected)) {
             return false;
@@ -1013,7 +1183,7 @@ public final class InjectionEngine {
         if (handler.isEmpty()) {
             return new ClassTransform(null, List.of(new LedgerEntry(planned.mixinClass(), plan.annotation(),
                     plan.kind().name(), plan.targetClass(), plan.targetSelector(), plan.at().describe(),
-                    sliceOf(plan), Status.REFUSED, "HANDLER_ABSENT", "",
+                    sliceOf(plan), Status.REFUSED, LedgerCodes.HANDLER_ABSENT, "",
                     "Mixin 类 " + planned.mixinClass() + " 里没有处理器 " + plan.handler().member())));
         }
         ArgResolveResult resolved = argResolver.resolve(plan, host);
@@ -1038,7 +1208,7 @@ public final class InjectionEngine {
         String slice = sliceOf(plan);
         if (host == null) {
             return new LedgerEntry(planned.mixinClass(), plan.annotation(), plan.kind().name(), plan.targetClass(),
-                    plan.targetSelector(), at, slice, Status.REFUSED, "TARGET_CLASS_ABSENT", "",
+                    plan.targetSelector(), at, slice, Status.REFUSED, LedgerCodes.TARGET_CLASS_ABSENT, "",
                     "宿主字节码里没有 " + plan.targetClass());
         }
         ArgResolveResult resolved = argResolver.resolve(plan, host);
@@ -1050,7 +1220,7 @@ public final class InjectionEngine {
         List<ArgPoint> points = ((ArgResolveResult.Resolved) resolved).points();
         String site = points.isEmpty() ? "" : points.get(0).describe();
         return new LedgerEntry(planned.mixinClass(), plan.annotation(), plan.kind().name(), plan.targetClass(),
-                plan.targetSelector(), at, slice, Status.LOCATED, "ARG_TRANSFORM_UNIMPLEMENTED", site,
+                plan.targetSelector(), at, slice, Status.LOCATED, LedgerCodes.ARG_TRANSFORM_UNIMPLEMENTED, site,
                 "@" + plan.annotation() + " 的注入点已定位，但本层还没有对应的字节码改写；不许当成已应用");
     }
 
@@ -1075,6 +1245,13 @@ public final class InjectionEngine {
 
     private LedgerEntry parseRefusal(
             String mixinClass, String targetClass, String declaration, String code, String reason) {
+        if (isPlatformClass(targetClass.replace('.', '/'))) {
+            return new LedgerEntry(mixinClass, annotationOf(reason), "", targetClass, "", "", "",
+                    Status.SKIPPED, LedgerCodes.TARGET_PROVIDED_BY_PLATFORM, "",
+                    "目标 " + targetClass + " 由平台（JDK）提供，本加载器不改写 JDK 类，"
+                            + "因此没有对这条声明做判定；解析期的 " + code + " 记在这里，不记成拒绝："
+                            + declaration + ": " + reason);
+        }
         return new LedgerEntry(mixinClass, annotationOf(reason), "", targetClass, "", "", "",
                 Status.REFUSED, code, "", clauseTag(code) + " " + declaration + ": " + reason);
     }
@@ -1098,15 +1275,15 @@ public final class InjectionEngine {
      * 与目标类的包前缀把两种<b>合理跳过</b>分出来：平台类不是我们的缺口，可选目标本来就是可选的。
      */
     private static LedgerEntry reclassifyAbsentClass(LedgerEntry entry, Set<String> optionalMixins) {
-        if (entry.status() != Status.REFUSED || !"TARGET_CLASS_ABSENT".equals(entry.code())) {
+        if (entry.status() != Status.REFUSED || !LedgerCodes.TARGET_CLASS_ABSENT.equals(entry.code())) {
             return entry;
         }
         if (isPlatformClass(entry.targetClass().replace('.', '/'))) {
-            return entry.withStatus(Status.SKIPPED, "TARGET_PROVIDED_BY_PLATFORM",
+            return entry.withStatus(Status.SKIPPED, LedgerCodes.TARGET_PROVIDED_BY_PLATFORM,
                     "目标 " + entry.targetClass() + " 由平台（JDK）提供，不由宿主或任何参评集制品提供");
         }
         if (optionalMixins.contains(entry.mixinClass())) {
-            return entry.withStatus(Status.SKIPPED, "SKIPPED_OPTIONAL_TARGET",
+            return entry.withStatus(Status.SKIPPED, LedgerCodes.SKIPPED_OPTIONAL_TARGET,
                     "Mixin 用 @Pseudo 声明目标可以不存在，而目标 " + entry.targetClass()
                             + " 在宿主与参评集制品里都没有");
         }
@@ -1186,7 +1363,7 @@ public final class InjectionEngine {
      * 拒绝码归属的契约条款：目标/成员找不到的证据归 CLS-005，其余能力与形态缺口归 CLS-004（不确定时默认拒绝）。
      */
     static String clauseTag(String code) {
-        boolean targetMissing = code.contains("TARGET_") || code.contains("SHADOW_MEMBER_ABSENT");
+        boolean targetMissing = code.contains("TARGET_") || code.contains(LedgerCodes.SHADOW_MEMBER_ABSENT);
         return targetMissing ? "[CLS-005]" : "[CLS-004]";
     }
 

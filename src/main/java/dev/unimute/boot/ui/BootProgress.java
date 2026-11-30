@@ -24,6 +24,7 @@ import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
+import dev.unimute.failure.EventCodes;
 
 /**
  * 我们自己的启动界面：MC 起来之前那一段由我们画，MC 窗口一出现就退场。
@@ -48,6 +49,57 @@ public final class BootProgress implements AutoCloseable {
     /** 模组一栏显示几行；多的收成一行「还有 N 件，见报告」。 */
     private static final int MOD_ROWS = 6;
 
+    /**
+     * 版面：左边界、版面宽、每行高度与行间距。所有坐标都从这张表推出来，不许再写「大概在这个高度」的数。
+     *
+     * <p>实测踩过：统计行钉在 {@code y=162}、模组第一行从 {@code y=164} 开始，两者叠在一起，
+     * 用户看到的是「已确认」和第一件模组的名字糊成一团。行高与间距只能有一份。
+     */
+    private static final int MARGIN_X = 32;
+    private static final int CONTENT_WIDTH = 496;
+    private static final int TITLE_HEIGHT = 32;
+    private static final int LINE_HEIGHT = 20;
+    private static final int MOD_LINE_HEIGHT = 17;
+    private static final int ROW_GAP = 4;
+
+    /** 进度条与转圈：都在版面底部，不再和任何一行文字抢位置。 */
+    private static final int BAR_HEIGHT = 10;
+    private static final int BAR_FROM_BOTTOM = 30;
+
+    /** 行序：标题 / 阶段 / 模组汇总 / 模组逐行 / 状态 / 统计。 */
+    private static final int TITLE_ROW = 0;
+    private static final int STEP_ROW = 1;
+    private static final int MOD_SUMMARY_ROW = 2;
+    private static final int FIRST_MOD_ROW = 3;
+    private static final int STATUS_ROW = FIRST_MOD_ROW + MOD_ROWS;
+    private static final int COUNT_ROW = STATUS_ROW + 1;
+
+    /**
+     * 版面自上而下每一行的矩形——<b>摆放和验收共用这一份</b>。
+     *
+     * <p>界面按它摆，用例按它验「本行不压着上一行」：两处各算一份的话，压字这种缺陷在一次坐标调整之后
+     * 还会回来，而且回来的时候没有任何东西会红。
+     */
+    static List<java.awt.Rectangle> rows() {
+        List<java.awt.Rectangle> rows = new java.util.ArrayList<>();
+        int y = 26;
+        rows.add(new java.awt.Rectangle(MARGIN_X, y, CONTENT_WIDTH, TITLE_HEIGHT));
+        y += TITLE_HEIGHT + ROW_GAP + 8;
+        rows.add(new java.awt.Rectangle(MARGIN_X, y, CONTENT_WIDTH, LINE_HEIGHT + 2));
+        y += LINE_HEIGHT + 2 + ROW_GAP;
+        rows.add(new java.awt.Rectangle(MARGIN_X, y, CONTENT_WIDTH, LINE_HEIGHT));
+        y += LINE_HEIGHT + ROW_GAP;
+        for (int index = 0; index < MOD_ROWS; index++) {
+            rows.add(new java.awt.Rectangle(MARGIN_X + 12, y, CONTENT_WIDTH - 12, MOD_LINE_HEIGHT));
+            y += MOD_LINE_HEIGHT + 1;
+        }
+        y += ROW_GAP;
+        rows.add(new java.awt.Rectangle(MARGIN_X, y, CONTENT_WIDTH, LINE_HEIGHT));
+        y += LINE_HEIGHT + ROW_GAP;
+        rows.add(new java.awt.Rectangle(MARGIN_X, y, CONTENT_WIDTH, LINE_HEIGHT));
+        return List.copyOf(rows);
+    }
+
     /** 行分隔符：控制台按它切行，旁听 stdout 时也按它切。 */
     private static final String NEWLINE = Character.toString(10);
 
@@ -65,7 +117,26 @@ public final class BootProgress implements AutoCloseable {
     public static final String DUMP_PROPERTY = "unimute.splash.dump";
 
     /** 默认硬超时秒数：过渡窗口不该比这更久地占着屏幕。 */
-    private static final long DEFAULT_TIMEOUT_SECONDS = 30L;
+    /**
+     * 硬上限：这是我们<b>自己的</b>窗口的最长存活时间，不是「游戏起来没起来」的判据。
+     *
+     * <p>窗口现在要陪到标题屏就绪为止（资源加载实测 20~40 秒），30 秒会把还在加载的界面判成超时；
+     * 120 秒只兜「永远等不到」这一种形态，超时也会留一行 {@code splash_closed reason=timeout}。
+     */
+    private static final long DEFAULT_TIMEOUT_SECONDS = 120L;
+
+    /**
+     * 「标题屏就绪」的证据，按优先级。
+     *
+     * <p>第一条是我们自己在标题屏 {@code init} 上打的（L5 的 {@code TitleScreenHook}）：它出现的时刻
+     * 就是标题屏真的建好了。第二条是原版的兜底（声音系统在资源读完时起），用于我们的钩子没装上时
+     * 窗口不至于一直挂着。两条都在 {@code latest.log} 里，都只认本次启动新增的内容。
+     */
+    private static final java.util.List<String> TITLE_READY_MARKERS = java.util.List.of(
+            "unimute ui button", "Sound engine started");
+
+    /** 已经打过「界面置顶」那行没有（只打一次，日志里不刷屏）。 */
+    private volatile boolean overlayAnnounced;
 
     private final SplashText text;
     private final PrintStream out;
@@ -126,48 +197,66 @@ public final class BootProgress implements AutoCloseable {
         out.flush();
     }
 
+    /**
+     * 窗口标题：**只由这一处产出**，输入就是完整的品牌串。
+     *
+     * <p>不加任何前缀——`version` 本身已经是 `Unimute <launcherVersion> (<mcVersion>)`
+     * （{@code UnimuteEntry.versionString} 与 {@code ClientBrand} 同一个形态）。这里再拼一次
+     * {@code SplashText} 的 "title" 就会得到「Unimute Unimute 0.1.0-… (1.20.1)」，
+     * 而那正是 2026-11-29 用户截图里的那串。
+     */
+    static String windowTitle(String version) {
+        return version;
+    }
+
     private static BootProgress openWindow(String version, Path gameDirectory, PrintStream out) {
         Font font = pickFont();
         SplashText text = SplashText.forGlyphs(font.canDisplayUpTo(CJK_PROBE) == -1);
 
-        JFrame frame = new JFrame(text.get("title") + " " + version);
+        // 标题只由一处产出：`version` 本身就是完整的品牌串（UnimuteEntry.versionString /
+        // ClientBrand 同一个形态）。这里再拼一次 SplashText 的 "title" 就会得到
+        // 「Unimute Unimute 0.1.0-… (1.20.1)」——一个事实两个产出方，今天已经栽过一次。
+        JFrame frame = new JFrame(windowTitle(version));
         frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
         frame.setResizable(false);
         PaintPanel panel = new PaintPanel();
         panel.setLayout(null);
         frame.setContentPane(panel);
-        frame.setSize(560, 164 + MOD_ROWS * 17 + 96);
+        List<java.awt.Rectangle> rows = rows();
+        frame.setSize(MARGIN_X * 2 + CONTENT_WIDTH, rows.get(rows.size() - 1).y
+                + rows.get(rows.size() - 1).height + BAR_FROM_BOTTOM + 10);
         frame.setLocationRelativeTo(null);
 
         JLabel title = new JLabel(version);
         title.setFont(font.deriveFont(Font.BOLD, 22f));
         title.setForeground(new Color(0xE6E6E6));
-        title.setBounds(32, 26, 500, 32);
+        title.setBounds(rows.get(TITLE_ROW));
         JLabel stepLabel = new JLabel();
         stepLabel.setFont(font.deriveFont(Font.PLAIN, 16f));
         stepLabel.setForeground(new Color(0x9AD1FF));
-        stepLabel.setBounds(32, 118, 500, 22);
+        stepLabel.setBounds(rows.get(STEP_ROW));
         JLabel modLabel = new JLabel();
         modLabel.setFont(font.deriveFont(Font.PLAIN, 13f));
         modLabel.setForeground(new Color(0xB0B0B0));
-        modLabel.setBounds(32, 142, 500, 20);
+        modLabel.setBounds(rows.get(MOD_SUMMARY_ROW));
         java.util.List<JLabel> modRows = new java.util.ArrayList<>();
         for (int index = 0; index < MOD_ROWS; index++) {
             JLabel row = new JLabel();
             row.setFont(font.deriveFont(Font.PLAIN, 12f));
             row.setForeground(new Color(0xB0B0B0));
-            row.setBounds(44, 164 + index * 17, 490, 16);
+            row.setBounds(rows.get(FIRST_MOD_ROW + index).x, rows.get(FIRST_MOD_ROW + index).y,
+                    rows.get(FIRST_MOD_ROW + index).width, rows.get(FIRST_MOD_ROW + index).height);
             modRows.add(row);
             panel.add(row);
         }
         JLabel countLabel = new JLabel();
         countLabel.setFont(font.deriveFont(Font.PLAIN, 13f));
         countLabel.setForeground(new Color(0xB0B0B0));
-        countLabel.setBounds(32, 162, 500, 20);
+        countLabel.setBounds(rows.get(COUNT_ROW));
         JLabel statusLabel = new JLabel();
         statusLabel.setFont(font.deriveFont(Font.PLAIN, 13f));
         statusLabel.setForeground(new Color(0xFF9A9A));
-        statusLabel.setBounds(32, 164 + MOD_ROWS * 17 + 6, 500, 20);
+        statusLabel.setBounds(rows.get(STATUS_ROW));
         for (JLabel label : List.of(title, stepLabel, modLabel, countLabel, statusLabel)) {
             panel.add(label);
         }
@@ -183,9 +272,12 @@ public final class BootProgress implements AutoCloseable {
         Runtime.getRuntime().addShutdownHook(new Thread(() -> progress.shutdown("jvm-exit", null)));
         progress.observe(SplashStep.ARGUMENTS);
         SwingUtilities.invokeLater(() -> {
-            frame.setAlwaysOnTop(false);
+            frame.setAlwaysOnTop(true);
             frame.setVisible(true);
         });
+        out.println("UNIMUTE_PROGRESS splash_frame title=" + frame.getTitle()
+                + " size=" + frame.getWidth() + "x" + frame.getHeight()
+                + " overlay=always-on-top closes=title-screen");
         // 接缝的台账打在同一个进程的 stdout 上：旁听它，阶段就不必靠猜。
         progress.tap.ifPresent(System::setOut);
         progress.watch(gameDirectory);
@@ -211,15 +303,62 @@ public final class BootProgress implements AutoCloseable {
             render();
             return;
         }
-        mods = SplashMods.read(gameDirectory);
+        // 这一行必须说「本次跑的是谁」。盘上那份 unimute-report.json 是**上一次**启动写的，
+        // 直接读它会把上一件的结论贴到这一件上（实测：跑 solmaid 报 mod=jade，跑 Jade 报 mod=krypton）。
+        // 所以 `mod=` 逐件取自本次的 jar 列表，报告只在它确实由**这个进程**写出来时才算数——
+        // 判据是报告里的 run 身份（pid + JVM 启动时刻），不是文件修改时间：后者答「新不新」，
+        // 我们要的是「谁写的」（实测四次启动三次读到上一轮，就因为中间有一步把旧文件碰新了）。
+        SplashMods.Origin origin = SplashMods.originOf(gameDirectory);
+        boolean reportOfThisRun = origin == SplashMods.Origin.THIS_RUN;
+        // 这句话说的是「本次统计还没写完」，不是「这份报告不是我们的」。启动早期盘上那份必然是
+        // 上一次的，把它说成「不是我写的」会让玩家读成我们的 bug——两件事的后果完全不同：
+        // 前者等一会就好，后者说明这一轮的结论没写下来。
+        mods = reportOfThisRun
+                ? SplashMods.read(gameDirectory)
+                : SplashMods.unavailable(origin == SplashMods.Origin.OTHER_RUN
+                        ? "本次统计还没写完（" + SplashMods.REPORT_FILE + " 上还留着上一次启动的报告，已忽略）"
+                        : "本次统计还没开始写（本次启动还没产出报告）");
         modSummary = summaryLine(mods);
-        for (SplashMods.Mod mod : mods.mods()) {
-            out.println("UNIMUTE_PROGRESS mod=" + mod.id() + " loader=" + mod.loader()
-                    + " state=" + mod.state().name() + " code=" + mod.code()
-                    + " gaps=" + String.join(",", mod.gaps()));
+        for (Path jar : modJars) {
+            String name = jar.getFileName().toString();
+            Optional<SplashMods.Mod> reported = reportOfThisRun
+                    ? mods.mods().stream().filter(mod -> mod.id().equalsIgnoreCase(name)).findFirst()
+                    : Optional.empty();
+            out.println("UNIMUTE_PROGRESS mod=" + reported.map(SplashMods.Mod::id).orElse(name)
+                    + " jar=" + name
+                    + " loader=" + reported.map(SplashMods.Mod::loader).orElse("")
+                    + " state=" + reported.map(mod -> mod.state().name()).orElse(SplashMods.State.UNKNOWN.name())
+                    + " code=" + reported.map(SplashMods.Mod::code).orElse(freshnessCode(origin))
+                    + " gaps=" + reported.map(mod -> String.join(",", mod.gaps())).orElse("")
+                    + " report=" + switch (origin) {
+                        case THIS_RUN -> "this-run";
+                        case NONE -> "none";
+                        case OTHER_RUN -> "stale";
+                    });
         }
         out.println("UNIMUTE_PROGRESS mods-summary=" + modSummary);
         render();
+    }
+
+    /**
+     * 报告没给出这一件的结论时的那一格码：三种情况是**三件事**，不许合成一个。
+     *
+     * <ul>
+     *   <li>{@code REPORT_ENTRY_MISSING}——本次报告确实写了，但里面没有这一件；</li>
+     *   <li>{@code REPORT_PENDING}——本次还没生成报告（启动早期，盘上那份压根不存在）；</li>
+     *   <li>{@code REPORT_STALE}——盘上那份存在，但它是上一次启动留下的。</li>
+     * </ul>
+     *
+     * <p>后两者原来合成 {@code REPORT_STALE}，于是启动早期的正常状态被读成「读到了旧账」——
+     * 同一进程里先判「旧」再写「新」，读者会以为出错。**「还没生成」与「读到旧的」后果完全不同：
+     * 前者等一会就好，后者说明这一轮的结论没写下来。**
+     */
+    private static String freshnessCode(SplashMods.Origin origin) {
+        return switch (origin) {
+            case THIS_RUN -> EventCodes.REPORT_ENTRY_MISSING;
+            case NONE -> EventCodes.REPORT_PENDING;
+            case OTHER_RUN -> EventCodes.REPORT_STALE;
+        };
     }
 
     /** 一行汇总：各状态各几件，总数取报告里的真实件数。 */
@@ -258,10 +397,19 @@ public final class BootProgress implements AutoCloseable {
         return text.chinese() ? value.zhLabel() : value.enLabel();
     }
 
-    /** 成功：交棒给游戏，立刻关窗。 */
+    /**
+     * 成功：交棒给游戏，立刻关窗。
+     *
+     * <p>{@code handover} 那格写清是<b>什么</b>把我们换下来的：{@code title-screen} 表示标题屏已经建好，
+     * 用户看到的是我们的界面一直陪到那一步；{@code client-window} 是兜底（我们的钩子没打印，窗口只是出现）。
+     */
     public void succeeded() {
+        succeeded("client-window");
+    }
+
+    private void succeeded(String handover) {
         out.println("UNIMUTE_PROGRESS outcome=success step=" + step.name()
-                + " confirmed=" + seen.size() + " total=" + SplashStep.count());
+                + " confirmed=" + seen.size() + " total=" + SplashStep.count() + " handover=" + handover);
         terminal.success();
     }
 
@@ -407,9 +555,25 @@ public final class BootProgress implements AutoCloseable {
                         observe(candidate);
                     }
                 }
+                java.util.Optional<String> ready = titleReady(log, startOffset);
+                // 标题屏就绪 = 游戏主循环已经在跑，MC 的静态初始化已经成功。
+                // 这是给 WindowTitle 开门的唯一信号：那之前它一次都不许碰 MC 的类（代价见 WindowTitle#MAIN_LOOP）。
+                // 主循环开始：看门狗到这里收工（它守的是启动期），并把这一格写进心跳文件。
+                ready.ifPresent(marker -> {
+                    WindowTitle.mainLoopStarted("latest.log:" + marker);
+                    dev.unimute.boot.watchdog.Watchdog.stage(
+                            dev.unimute.boot.watchdog.Watchdog.STAGE_MAIN_LOOP, "latest.log:" + marker, 0);
+                    dev.unimute.boot.watchdog.Watchdog.complete();
+                });
                 if (step == SplashStep.WINDOW) {
-                    succeeded();
-                    return;
+                    if (ready.isPresent()) {
+                        succeeded("title-screen");
+                        return;
+                    }
+                    if (!overlayAnnounced) {
+                        overlayAnnounced = true;
+                        showStatus(text.get("overlay"));
+                    }
                 }
                 if (System.currentTimeMillis() - started > timeoutSeconds * 1000L) {
                     shutdown("timeout", "超过 " + timeoutSeconds + " 秒硬上限");
@@ -421,6 +585,19 @@ public final class BootProgress implements AutoCloseable {
         watcher.setUncaughtExceptionHandler((thread, error) -> shutdown("watcher-failed", String.valueOf(error)));
         watcher.setDaemon(true);
         watcher.start();
+    }
+
+    /**
+     * 标题屏就绪了没有：只在这几行<b>本次新增</b>的日志里找。
+     *
+     * <p>窗口出现不等于加载完了。实测用户看到的形态是：我们的界面在 {@code Backend library} 那一行就退场，
+     * 之后原版的红底加载屏独占屏幕二十多秒——播放器会认为「我们的加载器只是跑了一段，然后就把原版放出来了」。
+     * 所以收窗的条件改成「标题屏建好了」，从窗口出现到那一步之间，我们的界面一直压在上面。
+     */
+    static java.util.Optional<String> titleReady(Path log, long offset) {
+        return TITLE_READY_MARKERS.stream()
+                .filter(marker -> logContainsSince(log, offset, marker))
+                .findFirst();
     }
 
     /** 兜底路径的唯一出口：打一行证据，然后销毁窗口，并把 stdout 交还原主。 */
@@ -605,10 +782,12 @@ public final class BootProgress implements AutoCloseable {
             Graphics2D g = (Graphics2D) graphics.create();
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 
+            int barTop = getHeight() - BAR_FROM_BOTTOM;
+            int barWidth = getWidth() - MARGIN_X * 2;
             g.setColor(new Color(0x1E252D));
-            g.fillRoundRect(28, 212, getWidth() - 56, 10, 8, 8);
+            g.fillRoundRect(MARGIN_X, barTop, barWidth, BAR_HEIGHT, 8, 8);
             g.setColor(new Color(0x5FB2F5));
-            g.fillRoundRect(28, 212, (int) ((getWidth() - 56) * progress), 10, 8, 8);
+            g.fillRoundRect(MARGIN_X, barTop, (int) (barWidth * progress), BAR_HEIGHT, 8, 8);
 
             g.setStroke(new BasicStroke(3f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             g.setColor(new Color(0x5FB2F5));

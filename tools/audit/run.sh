@@ -22,7 +22,18 @@ root="$(native "${1:-$here/../..}")"
 out="$(native "${2:-$here/../../build/audit}")"
 selfcheck="$(native "$here/selfcheck.py")"
 scanner="$(native "$here/hidden_audit.py")"
-baseline_file="$here/baseline/hidden-audit-baseline.json"
+# 基线：选版本号最大的那一份，且**从不覆盖**——不同口径的数不许并成一个，
+# 所以口径变了就新建一个文件，旧文件原样留着。
+baseline_file=""
+for candidate in "$here/baseline/hidden-audit-baseline-v8.json" \
+                 "$here/baseline/hidden-audit-baseline-v7.json" \
+                 "$here/baseline/hidden-audit-baseline-v6.json" \
+                 "$here/baseline/hidden-audit-baseline-v5.json" \
+                 "$here/baseline/hidden-audit-baseline-v4.json" \
+                 "$here/baseline/hidden-audit-baseline-v3.json" \
+                 "$here/baseline/hidden-audit-baseline.json"; do
+  [ -f "$candidate" ] && { baseline_file="$candidate"; break; }
+done
 PY="${PYTHON:-python}"
 
 export PYTHONIOENCODING=utf-8
@@ -38,10 +49,13 @@ if [ "${SKIP_SELFCHECK:-0}" != "1" ]; then
 fi
 
 echo "== 扫描：$root =="
-args=(--root "$root" --out "$out" --shape 1,2)
+args=(--root "$root" --out "$out" --shape 1,2,4,5,8)
+# 扫 git archive 导出的目录时没有 .git，用 AUDIT_TREE_SHA 写明被测树的 sha，
+# 否则报告与基线都记成 unknown，跨树比对就说不清「比的是哪两棵树」。
+[ -n "${AUDIT_TREE_SHA:-}" ] && args+=(--tree-sha "$AUDIT_TREE_SHA")
 if [ -f "$baseline_file" ] && [ "${NO_BASELINE:-0}" != "1" ]; then
   args+=(--baseline "$(native "$baseline_file")")
-  echo "（与 tools/audit/baseline/hidden-audit-baseline.json 比对：新增 HIGH = 回归）"
+  echo "（与 $(basename "$baseline_file") 比对：新增 HIGH = 回归；口径不同的两份数不许直接相减）"
 fi
 "$PY" "$scanner" "${args[@]}"
 rc=$?

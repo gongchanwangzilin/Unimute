@@ -77,14 +77,17 @@ class MixinRefusalCodesTest {
     }
 
     @Test
-    void constructorReportsScopeUnsupported(@TempDir Path temp) throws IOException {
+    void absentConstructorIsReportedAsAnAbsentMember(@TempDir Path temp) throws IOException {
         LoadRefusal refusal = singleRefusal(temp, PLAIN, "<init>()V");
 
-        // 仍期望 SCOPE_UNSUPPORTED：构造器目标的范围限制是可诊断的形态，同上不该被折。
-        // 归因改过：上游 `@Inject(method="<init>")` 是主流写法，我们不做它是**我们的债**，
-        // 此前这里写 MOD_DEFECT 是单码时代的口径（所有 required 失败都是同一个码）。
-        assertRequiredCode(refusal, "MIXIN_TARGET_SCOPE_UNSUPPORTED", FailureKind.LOADER_DEFECT);
-        assertTrue(refusal.detail().contains("构造函数"));
+        // 旧断言记的是「构造器一律 SCOPE_UNSUPPORTED，归我方债」，该口径已被 L3 的构造器承载实现取代：
+        // 上游把 <init> 当普通方法解析，所以「桩类没声明无参构造器」现在是有证据的否定——
+        // 成员表读得到、继承链探完了、确实没有，归模组缺陷。承载这一能力之后仍归我方的那一档
+        // （描述符换算不成功、覆盖度不足）由各自的码承走，不靠这里兜。
+        // 归因这一档是「覆盖相关」的：没有正面证据说明视野完整时，「成员不存在」只能记我们的债。
+        // 这条桩类索引里只有它自己，覆盖度不是 COMPLETE，所以 LOADER_DEFECT 才是与判据一致的那个答案；
+        // 覆盖完整时同一个码会翻成 MOD_DEFECT，两个方向各有一条用例（见 AttributionTableTest）。
+        assertRequiredCode(refusal, "MIXIN_TARGET_MEMBER_UNRESOLVED", FailureKind.LOADER_DEFECT);
     }
 
     @Test
@@ -101,9 +104,10 @@ class MixinRefusalCodesTest {
         LoadRefusal refusal = singleRefusal(temp, SIG, "tick(I)V");
 
         // 我们看到了这个类、也看到了同名成员，只有描述符不一致 → 视野完整，归模组缺陷。
-        // 同上：同名不同描述符是**我们的解析器说不清这算不算命中**（选择器未带描述符时的多候选），
-        // 按归因表归我方债；模组那一档要有「视野完整」的正面证据才成立。
-        assertRequiredCode(refusal, "MIXIN_TARGET_SIGNATURE_MISMATCH", FailureKind.LOADER_DEFECT);
+        // 分档的判据在 `JarInjectionTargetRegistry#untranslatedDescriptorType`：这里描述符全是原始类型，
+        // 换算必然成功，所以落在「描述符已翻译、宿主确实没有这个签名」这一档 = 模组写错了签名。
+        // 我们换算不过去的那一档另有一个码（MIXIN_TARGET_DESCRIPTOR_UNTRANSLATED），归我方债。
+        assertRequiredCode(refusal, "MIXIN_TARGET_SIGNATURE_MISMATCH", FailureKind.MOD_DEFECT);
         assertTrue(refusal.detail().contains("tick()V"), "detail 必须列出同名候选");
         assertTrue(refusal.detail().contains("tick(J)V"), "detail 必须列出同名候选");
         assertTrue(refusal.detail().contains("描述符不一致"));
@@ -187,9 +191,13 @@ class MixinRefusalCodesTest {
         assertEquals(specificCode, refusal.code());
         assertEquals(expectedKind, refusal.kind());
         assertTrue(refusal.detail().contains(specificCode), "detail 必须保留具体解析码: " + specificCode);
+        // 旧断言写的是「具体解析码一定在缺口表里」——那时解析失败只有一种性质。现在两栏都有：
+        // 描述符换算成功后签名确实不存在（SIGNATURE_MISMATCH）、选择器文本不成立（MEMBER_MALFORMED）
+        // 都是模组缺陷，登记在排除表里。要求变成「必须登记在码表里，两栏之一」，而不是「必须是缺口」。
         assertTrue(
-                CapabilityGapCodes.isCapabilityGap(specificCode),
-                "具体解析码仍登记在能力缺口码表里，便于审计解析失败形态: " + specificCode);
+                CapabilityGapCodes.isCapabilityGap(specificCode)
+                        || CapabilityGapCodes.notCapabilityGaps().contains(specificCode),
+                "具体解析码必须登记在码表里（缺口或模组缺陷两栏之一）: " + specificCode);
         // 归因形态必须与类别一致：归我方即 LoaderInternal，归模组即单制品。
         Class<?> expectedAttribution = expectedKind == FailureKind.LOADER_DEFECT
                 ? Attribution.LoaderInternal.class

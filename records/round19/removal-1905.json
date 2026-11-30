@@ -1,0 +1,12 @@
+{
+  "recordType": "REMOVAL",
+  "recordId": "REM-1905",
+  "round": 19,
+  "removed": [
+    {
+      "path": "src/test/java/dev/unimute/failure/CapabilityGapCarryTest.java",
+      "sha256": "070ffde547ee14da24c1c095baa891d7f458171623df3f718f6bbf5f9f058f95",
+      "reason": "被测对象已删：CapabilityGap 的 partial-carry 层（carryReport / partiallyCarried / CapabilityGap.partial / Carry.partial）在产品里零消费点——tools/audit 报 test-only，全树 grep 除声明外无调用，缺口台账今天没有任何一层在读「承载了几项」。按主导者 2026-11-30 的裁定「产品里谁在什么时机读它，判不出就删」删除；这份测试断言的是那一层自身的算术（16 项里承载 1 项 → partiallyCarried=true、carryReport 文本），随被测对象一起移除不损失断言强度：真正要守的「缺口必须有码、必须带声明与位置、理由不得空泛」由 CapabilityGapTest 继续守着，未动。"
+    }
+  ]
+}

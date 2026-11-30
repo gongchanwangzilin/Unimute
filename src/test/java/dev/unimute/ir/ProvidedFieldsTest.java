@@ -38,6 +38,7 @@ class ProvidedFieldsTest {
                 "examplemod",
                 "1.0.0",
                 "Example",
+                List.of("Ada"),
                 List.of(new Provided("zeta", ORIGIN), new Provided("fabric", ORIGIN)),
                 List.of(),
                 List.of());

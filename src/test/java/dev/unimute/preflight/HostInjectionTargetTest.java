@@ -136,8 +136,15 @@ class HostInjectionTargetTest {
                 MixinPreflight.Result.Refused.class, new MixinPreflight().check(List.of(mod), registry));
 
         LoadRefusal refusal = refused.refusals().get(0);
-        assertEquals("MIXIN_REQUIRED_TARGET_UNRESOLVED", refusal.code(), "required=true 时统一按目标缺失拒绝");
-        assertEquals(FailureKind.MOD_DEFECT, refusal.kind());
+        // 旧断言写的是「required=true 统一按目标缺失拒绝、记模组缺陷」。现在这一档归因跟着覆盖证据走：
+        // 索引里只有模组自己的类，没有任何证据说明「MC 的类我们看全了」，所以只能记我们的债
+        // （MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT）；拿不到完整覆盖就当模组缺陷，等于把「我们没看清」
+        // 写成「模组坏了」——那正是 CLS-004 默认拒绝要挡的方向。
+        assertEquals(
+                "MIXIN_REQUIRED_TARGET_NOT_PROVEN_ABSENT",
+                refusal.code(),
+                "覆盖度未证明时，目标缺失记我方债");
+        assertEquals(FailureKind.LOADER_DEFECT, refusal.kind());
         assertTrue(refusal.detail().contains("MIXIN_TARGET_CLASS_UNRESOLVED"), "detail 保留类缺失码");
         assertEquals("examplemod", refusal.subject(), "subject 是模组标识");
         assertTrue(refusal.detail().contains(MINECRAFT + "#" + TICK));
@@ -180,24 +187,24 @@ class HostInjectionTargetTest {
     }
 
     @Test
-    void constructorsAndStaticInitializersAreOutOfScope(@TempDir Path temp) throws IOException {
+    void constructorsAndStaticInitializersAreResolvedFromTheMemberTable(@TempDir Path temp) throws IOException {
         JarInjectionTargetRegistry registry = JarInjectionTargetRegistry.fromHostJar(hostJar(temp, MINECRAFT));
 
         assertTrue(
                 registry.index().declaredMethods(MINECRAFT).orElseThrow().contains("<init>()V"),
                 "宿主类确实声明了构造器：拒绝必须来自范围限制，而不是“看不见它”");
 
-        assertFalse(resolved(registry, MINECRAFT, "<init>()V"));
-        assertFalse(resolved(registry, MINECRAFT, "<clinit>()V"));
+        // 旧断言记的是「构造器与静态初始化器一律 SCOPE_UNSUPPORTED」，该口径已被 L3 的构造器承载实现取代：
+        // 上游把 <init>/<clinit> 当普通方法解析（语料里 53 条 initializer 目标在原版 Fabric 上都能跑），
+        // 所以类里声明了就命中；没声明才落到「成员不存在」。
+        assertTrue(resolved(registry, MINECRAFT, "<init>()V"), "类里声明了构造器，就必须解析成它");
 
-        Resolution.Unresolved constructor =
-                assertInstanceOf(Resolution.Unresolved.class, registry.resolve(MINECRAFT, "<init>()V"));
-        assertEquals("MIXIN_TARGET_SCOPE_UNSUPPORTED", constructor.refusal().code());
         assertEquals(
-                "MIXIN_TARGET_SCOPE_UNSUPPORTED",
+                "MIXIN_TARGET_MEMBER_UNRESOLVED",
                 assertInstanceOf(Resolution.Unresolved.class, registry.resolve(MINECRAFT, "<clinit>()V"))
                         .refusal()
-                        .code());
+                        .code(),
+                "桩类没有声明 <clinit>()V：这一档现在是「成员不存在」，不再是「范围不支持」");
     }
 
     @Test

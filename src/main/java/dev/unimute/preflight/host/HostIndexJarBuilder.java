@@ -115,14 +115,43 @@ public final class HostIndexJarBuilder {
         }
     }
 
+    /**
+     * 一个成员在建索引时要的两件事：索引键（方法 {@code name(desc)}、字段 {@code name:desc}）与
+     * <b>真实访问位</b>。
+     *
+     * <p>访问位必须从源字节码读出来、写进产物：产物里所有成员一律 {@code ACC_PUBLIC} 时，
+     * 下游的访问裁决（{@code HostMemberAccess}）拿到的永远是 public，于是那道闸恒
+     * {@code ACCESSIBLE} ——它从来没拦过任何东西，而报表看起来一切正常。
+     */
+    private record SourceMember(String text, int access) {}
+
+    /**
+     * 「我是嵌套类」这件事的四个属性：{@code InnerClasses}、{@code NestHost}、{@code NestMembers}、
+     * {@code EnclosingMethod}。
+     *
+     * <p>它们不影响我们按名字查表，但决定产物能不能当<b>编译期 classpath</b>：缺了 {@code InnerClasses}，
+     * javac 解析 {@code A$B} 时报「找不到符号」，而两个类文件明明都在 jar 里——错的是属性，不是条目。
+     */
+    private record NestedFacts(
+            List<InnerClassFacts> innerClasses,
+            String nestHost,
+            List<String> nestMembers,
+            String enclosingOwner,
+            String enclosingMethod,
+            String enclosingDescriptor) {}
+
+    private record InnerClassFacts(String name, String outerName, String innerName, int access) {}
+
     /** 一个客户端类在建索引时要的事实；{@code superName} 为 null 表示没有父类（模块描述符）。 */
     private record SourceClass(
             String name,
+            int access,
             String superName,
             boolean declaredInterface,
-            List<String> methods,
-            List<String> fields,
-            List<String> interfaces) {}
+            List<SourceMember> methods,
+            List<SourceMember> fields,
+            List<String> interfaces,
+            NestedFacts nested) {}
 
     public static Projection project(Path clientJar, Path outputJar, HostNameMappings naming) throws IOException {
         Path source = requireFile(clientJar, "clientJar");
@@ -146,8 +175,15 @@ public final class HostIndexJarBuilder {
         entries.put(PROVENANCE_ENTRY, provenance(source, sources, naming, members));
 
         writeJar(target, entries);
-        return new Projection(
-                target, sha256(target), naming.namespace(), sources.size(), sources.size(), members);
+        // 「投影出的类数」只能是「类名真的换过的类数」：取 sources.size() 会让这一栏与源类数完全相同，
+        // 而下游拿它当覆盖率的分母时会算出一个漂亮的假数。
+        int mappedClasses = 0;
+        for (SourceClass sourceClass : sources.values()) {
+            if (!naming.classNameOrSame(sourceClass.name()).equals(sourceClass.name())) {
+                mappedClasses++;
+            }
+        }
+        return new Projection(target, sha256(target), naming.namespace(), sources.size(), mappedClasses, members);
     }
 
     /**
@@ -349,11 +385,13 @@ public final class HostIndexJarBuilder {
                                 reader.className(),
                                 new SourceClass(
                                         reader.className(),
+                                        reader.access(),
                                         reader.superName(),
                                         reader.isInterface(),
                                         reader.methods(),
                                         reader.fields(),
-                                        reader.interfaces()));
+                                        reader.interfaces(),
+                                        reader.nested()));
                     }
                 }
                 zip.closeEntry();
@@ -385,33 +423,78 @@ public final class HostIndexJarBuilder {
 
     private static byte[] emit(HostNameMappings naming, SourceClass sourceClass, String mappedName) {
         ClassWriter writer = new ClassWriter(0);
-        int classAccess = sourceClass.declaredInterface()
-                ? Opcodes.ACC_PUBLIC | Opcodes.ACC_INTERFACE | Opcodes.ACC_ABSTRACT
-                : Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER;
+        // 类级访问位同样按源字节码原样带过去，不许一律 ACC_PUBLIC：`class_702$class_4091` 在原版里是
+        // 外层的 private 成员（InnerClasses 写 `private static`，类自身 flags 是 INTERFACE|ABSTRACT），
+        // 写成 public 会让「引用它当编译期类型」看起来可行，而真实公开面根本不是它。
+        int classAccess = sourceClass.access();
         String superName = sourceClass.superName() == null ? null : naming.classNameOrSame(sourceClass.superName());
         String[] mappedInterfaces = sourceClass.interfaces().stream()
                 .map(naming::classNameOrSame)
                 .sorted()
                 .toArray(String[]::new);
         writer.visit(Opcodes.V21, classAccess, mappedName, null, superName, mappedInterfaces);
-        for (String method : sourceClass.methods()) {
-            int paren = method.indexOf('(');
-            String name = naming.methodName(sourceClass.name(), method.substring(0, paren), method.substring(paren));
-            String descriptor = naming.remapDescriptor(method.substring(paren));
-            int methodAccess = sourceClass.declaredInterface()
-                    ? Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT
-                    : Opcodes.ACC_PUBLIC;
-            MethodVisitor visitor = writer.visitMethod(methodAccess, name, descriptor, null, null);
+        emitNested(writer, sourceClass.nested(), naming);
+        for (SourceMember method : sourceClass.methods()) {
+            String text = method.text();
+            int paren = text.indexOf('(');
+            String name = naming.methodName(sourceClass.name(), text.substring(0, paren), text.substring(paren));
+            String descriptor = naming.remapDescriptor(text.substring(paren));
+            // 访问位按源字节码原样带过去：产物里一律 ACC_PUBLIC 时，下游访问裁决恒 ACCESSIBLE，
+            // 那道闸就成了摆设（它从没拦过任何东西，而报表上一点异常都看不出来）。
+            MethodVisitor visitor = writer.visitMethod(method.access(), name, descriptor, null, null);
             visitor.visitEnd();
         }
-        for (String field : sourceClass.fields()) {
-            int colon = field.indexOf(':');
-            String name = naming.fieldName(sourceClass.name(), field.substring(0, colon), field.substring(colon + 1));
-            String descriptor = naming.remapDescriptor(field.substring(colon + 1));
-            writer.visitField(Opcodes.ACC_PUBLIC, name, descriptor, null, null).visitEnd();
+        for (SourceMember field : sourceClass.fields()) {
+            String text = field.text();
+            int colon = text.indexOf(':');
+            String name = naming.fieldName(sourceClass.name(), text.substring(0, colon), text.substring(colon + 1));
+            String descriptor = naming.remapDescriptor(text.substring(colon + 1));
+            writer.visitField(field.access(), name, descriptor, null, null).visitEnd();
         }
         writer.visitEnd();
         return writer.toByteArray();
+    }
+
+    /**
+     * 把「我是嵌套类」的四个属性按映射后的类名写回产物。
+     *
+     * <p>类名一律过 {@code classNameOrSame}：这些属性里写的是内部名，产物整体换了命名空间，
+     * 原样抄过去会指向一个不存在的类——那种产物既能生成、也能读名字，唯独当不了编译期 classpath。
+     * {@code EnclosingMethod} 的方法名与描述符同成员一样走映射，否则编译器在外层类上找不到那个方法。
+     */
+    private static void emitNested(ClassWriter writer, NestedFacts nested, HostNameMappings naming) {
+        // 顺序按 ClassVisitor 的约定：visitNestHost → visitOuterClass → visitNestMember → visitInnerClass。
+        // ClassWriter 本身不挑顺序，但 CheckClassAdapter 挑；照约定写，以后有人挂校验时不会突然红。
+        if (nested.nestHost() != null) {
+            writer.visitNestHost(naming.classNameOrSame(nested.nestHost()));
+        }
+        if (nested.enclosingOwner() != null) {
+            String method = nested.enclosingMethod() == null
+                    ? null
+                    : naming.methodName(
+                            nested.enclosingOwner(), nested.enclosingMethod(), nested.enclosingDescriptor());
+            String descriptor = nested.enclosingDescriptor() == null
+                    ? null
+                    : naming.remapDescriptor(nested.enclosingDescriptor());
+            writer.visitOuterClass(naming.classNameOrSame(nested.enclosingOwner()), method, descriptor);
+        }
+        for (String member : nested.nestMembers()) {
+            writer.visitNestMember(naming.classNameOrSame(member));
+        }
+        for (InnerClassFacts inner : nested.innerClasses()) {
+            String mapped = naming.classNameOrSame(inner.name());
+            // 简单名必须跟着映射后的类名走：类名换成 class_2556$class_7602 而简单名还留着混淆的 a，
+            // javac 就认「class_2556 里有个叫 a 的成员类」，源码里的 class_2556.class_7602 报找不到——
+            // 而类文件就在那里、名字也对得上。匿名类的 simpleName 是 null，本来就没有简单名，保持 null。
+            int dollar = mapped.lastIndexOf('$');
+            String simple = inner.innerName() == null || dollar < 0
+                    ? inner.innerName() : mapped.substring(dollar + 1);
+            writer.visitInnerClass(
+                    mapped,
+                    inner.outerName() == null ? null : naming.classNameOrSame(inner.outerName()),
+                    simple,
+                    inner.access());
+        }
     }
 
     /**
@@ -432,19 +515,21 @@ public final class HostIndexJarBuilder {
             }
             boolean ownerMapped = !naming.classNameOrSame(sourceClass.name()).equals(sourceClass.name());
             int classMapped = 0;
-            for (String method : sourceClass.methods()) {
-                int paren = method.indexOf('(');
-                String source = method.substring(0, paren);
-                String name = naming.methodName(sourceClass.name(), source, method.substring(paren));
+            for (SourceMember method : sourceClass.methods()) {
+                String text = method.text();
+                int paren = text.indexOf('(');
+                String source = text.substring(0, paren);
+                String name = naming.methodName(sourceClass.name(), source, text.substring(paren));
                 total++;
                 if (!name.equals(source)) {
                     classMapped++;
                 }
             }
-            for (String field : sourceClass.fields()) {
-                int colon = field.indexOf(':');
-                String source = field.substring(0, colon);
-                String name = naming.fieldName(sourceClass.name(), source, field.substring(colon + 1));
+            for (SourceMember field : sourceClass.fields()) {
+                String text = field.text();
+                int colon = text.indexOf(':');
+                String source = text.substring(0, colon);
+                String name = naming.fieldName(sourceClass.name(), source, text.substring(colon + 1));
                 total++;
                 if (!name.equals(source)) {
                     classMapped++;
@@ -582,12 +667,19 @@ public final class HostIndexJarBuilder {
 
     private static final class ClassFactsReader extends ClassVisitor {
 
-        private final List<String> methods = new ArrayList<>();
-        private final List<String> fields = new ArrayList<>();
+        private final List<SourceMember> methods = new ArrayList<>();
+        private final List<SourceMember> fields = new ArrayList<>();
         private final List<String> interfaces = new ArrayList<>();
+        private final List<InnerClassFacts> innerClasses = new ArrayList<>();
+        private final List<String> nestMembers = new ArrayList<>();
         private String className;
         private String superName;
         private boolean declaredInterface;
+        private int access;
+        private String nestHost;
+        private String enclosingOwner;
+        private String enclosingMethod;
+        private String enclosingDescriptor;
 
         ClassFactsReader() {
             super(Opcodes.ASM9);
@@ -599,6 +691,7 @@ public final class HostIndexJarBuilder {
             this.className = name;
             this.superName = superName;
             this.declaredInterface = (access & Opcodes.ACC_INTERFACE) != 0;
+            this.access = access;
             if (interfaces != null) {
                 this.interfaces.addAll(List.of(interfaces));
             }
@@ -607,8 +700,44 @@ public final class HostIndexJarBuilder {
         @Override
         public MethodVisitor visitMethod(
                 int access, String name, String descriptor, String signature, String[] exceptions) {
-            methods.add(name + descriptor);
+            methods.add(new SourceMember(name + descriptor, access));
             return null;
+        }
+
+        @Override
+        public void visitInnerClass(String name, String outerName, String innerName, int access) {
+            innerClasses.add(new InnerClassFacts(name, outerName, innerName, access));
+        }
+
+        @Override
+        public void visitNestHost(String nestHost) {
+            this.nestHost = nestHost;
+        }
+
+        @Override
+        public void visitNestMember(String nestMember) {
+            nestMembers.add(nestMember);
+        }
+
+        @Override
+        public void visitOuterClass(String owner, String name, String descriptor) {
+            this.enclosingOwner = owner;
+            this.enclosingMethod = name;
+            this.enclosingDescriptor = descriptor;
+        }
+
+        NestedFacts nested() {
+            return new NestedFacts(
+                    List.copyOf(innerClasses),
+                    nestHost,
+                    List.copyOf(nestMembers),
+                    enclosingOwner,
+                    enclosingMethod,
+                    enclosingDescriptor);
+        }
+
+        int access() {
+            return access;
         }
 
         String className() {
@@ -626,15 +755,15 @@ public final class HostIndexJarBuilder {
         @Override
         public org.objectweb.asm.FieldVisitor visitField(
                 int access, String name, String descriptor, String signature, Object value) {
-            fields.add(name + ":" + descriptor);
+            fields.add(new SourceMember(name + ":" + descriptor, access));
             return null;
         }
 
-        List<String> methods() {
+        List<SourceMember> methods() {
             return methods;
         }
 
-        List<String> fields() {
+        List<SourceMember> fields() {
             return fields;
         }
 

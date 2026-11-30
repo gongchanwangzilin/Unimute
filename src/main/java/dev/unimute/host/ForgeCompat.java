@@ -1,28 +1,23 @@
 package dev.unimute.host;
 
 import java.util.List;
-import org.objectweb.asm.AnnotationVisitor;
-import org.objectweb.asm.ClassWriter;
-import org.objectweb.asm.MethodVisitor;
-import org.objectweb.asm.Opcodes;
 
 /**
- * Forge 侧兼容垫片：模组以为自己在对 FML 说话，实际对话对象是我们。
+ * Forge 侧的垫片清单与自检：模组以为自己在对 FML 说话，实际对话对象是我们。
  *
- * <p>只生成模组构造器/初始化期真正需要的类型，按「身份按来源格式作答」的原则：
+ * <p>按「身份按来源格式作答」的原则，这些类型由我们提供：
+ * {@code net.minecraftforge.eventbus.api.IEventBus}（总线接口）、
+ * {@code net.minecraftforge.fml.ModContainer} / {@code ModLoadingContext} /
+ * {@code javafmlmod.FMLJavaModLoadingContext}（容器与上下文）、
+ * {@code net.minecraftforge.fml.common.Mod}（注解，含 {@code EventBusSubscriber}）。
  *
- * <ul>
- *   <li>{@code net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext}：{@code get().getModEventBus()}
- *       返回<b>我们自己的</b>事件总线垫片（{@link ForgeBusBridge}），不启动 FML；</li>
- *   <li>{@code net.minecraftforge.fml.ModLoadingContext} / {@code net.minecraftforge.fml.ModContainer}：
- *       给出宿主自己的容器句柄，{@code getModId()} 回答 {@code unimute}；</li>
- *   <li>{@code net.minecraftforge.eventbus.api.IEventBus}：总线接口；</li>
- *   <li>{@code net.minecraftforge.fml.common.Mod}：注解类型，供反射读取（不是实现）。</li>
- * </ul>
+ * <p><b>为什么这里不再生成字节</b>：它们现在全是源码垫片（{@code src/main/java/net/minecraftforge/**}），
+ * 由 {@link HostClassLoader} 的垫片前缀路径供字节。此前本类用 ASM 生成 {@code ModContainer} 等类型，
+ * 与源码垫片<b>同名两份</b>——谁先定义谁说话，而两份的形状还不一样（生成的是类、源码当时写成接口），
+ * 模组的 {@code invokevirtual} 撞上接口会直接 {@code IncompatibleClassChangeError}。
+ * 同一个名字只允许一份定义，这是硬规矩。
  *
- * <p>这些类型由本类用 ASM 生成、定义在模组能看见的宿主加载器里（{@link HostClassLoader}），
- * 因此不会在仓库里凭空多出一个 {@code net.minecraftforge} 源码目录——垫片属于我们，但它们的字节由我们
- * 在运行时给出，边界清楚。
+ * <p>{@link #install()} 只核对「宣布的都真的有字节」，取不到就抛 {@code HOST_SHIM_BYTES_ABSENT}。
  */
 public final class ForgeCompat {
 
@@ -31,256 +26,36 @@ public final class ForgeCompat {
     private static final String MOD_LOADING_CONTEXT = "net/minecraftforge/fml/ModLoadingContext";
     private static final String FML_CONTEXT = "net/minecraftforge/fml/javafmlmod/FMLJavaModLoadingContext";
     private static final String MOD_ANNOTATION = "net/minecraftforge/fml/common/Mod";
-    private static final String BUS_SHIM = "dev/unimute/host/shims/ForgeEventBus";
 
-    /** 宿主为 Forge 制品提供的类型清单（二进制名），顺序固定，供报告与预检共用。 */
+    /** 宿主为 Forge 制品提供的类型清单（内部名），顺序固定，供报告与预检共用。 */
     public static final List<String> SUPPLIED_TYPES =
             List.of(IEVENT_BUS, MOD_CONTAINER, MOD_LOADING_CONTEXT, FML_CONTEXT);
+
+    /** 注解类型的清单：与 {@link #SUPPLIED_TYPES} 分开列，因为它们不作为入口点实参出现，但同样必须存在。 */
+    public static final List<String> SUPPLIED_ANNOTATIONS = List.of(MOD_ANNOTATION);
 
     private ForgeCompat() {}
 
     /**
-     * 把垫片全部定义进宿主加载器；已经定义过的同名类直接复用（同一个加载器里不能定义两次）。
+     * 核对垫片是否都有字节。
      *
-     * @return 实际定义的类数
+     * @return 核过的类型数（{@link #SUPPLIED_TYPES} 与 {@link #SUPPLIED_ANNOTATIONS} 的条数之和）
+     * @throws IllegalStateException 某个对外宣布的类型在编译产物里取不到字节
      */
-    public static int install(ClassDefiner loader) {
-        int defined = 0;
-        defined += install(loader, IEVENT_BUS, eventBusInterface());
-        defined += install(loader, BUS_SHIM, eventBusShim());
-        defined += install(loader, MOD_CONTAINER, modContainer());
-        defined += install(loader, MOD_LOADING_CONTEXT, modLoadingContext());
-        defined += install(loader, FML_CONTEXT, fmlContext());
-        defined += install(loader, MOD_ANNOTATION, modAnnotation());
-        return defined;
-    }
-
-    private static int install(ClassDefiner loader, String internalName, byte[] bytecode) {
-        // 同名类已定义时 define 返回已加载的那个，因此重复安装是幂等的，不需要「试装载再看是否缺席」。
-        loader.define(internalName.replace('/', '.'), bytecode);
-        return 1;
-    }
-
-    private static byte[] eventBusInterface() {
-        // 从零生成的垫片类：方法体全是直线代码（无跳转、无帧表），COMPUTE_MAXS 够用——
-        // 这里没有会改变栈形的改写，也没有需要重算的 StackMapTable。
-        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
-        writer.visit(
-                Opcodes.V1_8,
-                Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT | Opcodes.ACC_INTERFACE,
-                IEVENT_BUS,
-                null,
-                "java/lang/Object",
-                null);
-        writer.visitMethod(
-                        Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT,
-                        "addListener",
-                        "(Ljava/lang/Object;)V",
-                        null,
-                        null)
-                .visitEnd();
-        writer.visitMethod(
-                        Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT,
-                        "addListener",
-                        "([Ljava/lang/Object;)V",
-                        null,
-                        null)
-                .visitEnd();
-        writer.visitEnd();
-        return writer.toByteArray();
-    }
-
-    /** 总线垫片：静态单例 + 两个 {@code addListener} 重载，全部落到 {@link ForgeBusBridge}。 */
-    private static byte[] eventBusShim() {
-        // 从零生成的垫片类：方法体全是直线代码（无跳转、无帧表），COMPUTE_MAXS 够用——
-        // 这里没有会改变栈形的改写，也没有需要重算的 StackMapTable。
-        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
-        writer.visit(
-                Opcodes.V1_8,
-                Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER,
-                BUS_SHIM,
-                null,
-                "java/lang/Object",
-                new String[] {IEVENT_BUS});
-        writer.visitField(
-                        Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC | Opcodes.ACC_FINAL,
-                        "INSTANCE",
-                        "L" + BUS_SHIM + ";",
-                        null,
-                        null)
-                .visitEnd();
-        staticSingleton(writer, BUS_SHIM);
-        privateConstructor(writer);
-        MethodVisitor single = writer.visitMethod(
-                Opcodes.ACC_PUBLIC, "addListener", "(Ljava/lang/Object;)V", null, null);
-        single.visitCode();
-        single.visitVarInsn(Opcodes.ALOAD, 1);
-        single.visitMethodInsn(
-                Opcodes.INVOKESTATIC, "dev/unimute/host/ForgeBusBridge", "addListener", "(Ljava/lang/Object;)V", false);
-        single.visitInsn(Opcodes.RETURN);
-        single.visitMaxs(0, 0);
-        single.visitEnd();
-        MethodVisitor many = writer.visitMethod(
-                Opcodes.ACC_PUBLIC, "addListener", "([Ljava/lang/Object;)V", null, null);
-        many.visitCode();
-        many.visitVarInsn(Opcodes.ALOAD, 1);
-        many.visitMethodInsn(
-                Opcodes.INVOKESTATIC, "dev/unimute/host/ForgeBusBridge", "addListener", "(Ljava/lang/Object;)V", false);
-        many.visitInsn(Opcodes.RETURN);
-        many.visitMaxs(0, 0);
-        many.visitEnd();
-        writer.visitEnd();
-        return writer.toByteArray();
-    }
-
-    /** 容器句柄：{@code getModId()} 回答 {@code unimute}——加载器自己也是一个模组。 */
-    private static byte[] modContainer() {
-        // 从零生成的垫片类：方法体全是直线代码（无跳转、无帧表），COMPUTE_MAXS 够用——
-        // 这里没有会改变栈形的改写，也没有需要重算的 StackMapTable。
-        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
-        writer.visit(
-                Opcodes.V1_8,
-                Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER,
-                MOD_CONTAINER,
-                null,
-                "java/lang/Object",
-                null);
-        writer.visitField(
-                        Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC | Opcodes.ACC_FINAL,
-                        "INSTANCE",
-                        "L" + MOD_CONTAINER + ";",
-                        null,
-                        null)
-                .visitEnd();
-        staticSingleton(writer, MOD_CONTAINER);
-        privateConstructor(writer);
-        MethodVisitor modId =
-                writer.visitMethod(Opcodes.ACC_PUBLIC, "getModId", "()Ljava/lang/String;", null, null);
-        modId.visitCode();
-        modId.visitLdcInsn(ModList.LOADER_ID);
-        modId.visitInsn(Opcodes.ARETURN);
-        modId.visitMaxs(0, 0);
-        modId.visitEnd();
-        writer.visitEnd();
-        return writer.toByteArray();
-    }
-
-    /** {@code ModLoadingContext.get()} 返回宿主自己的加载上下文。 */
-    private static byte[] modLoadingContext() {
-        // 从零生成的垫片类：方法体全是直线代码（无跳转、无帧表），COMPUTE_MAXS 够用——
-        // 这里没有会改变栈形的改写，也没有需要重算的 StackMapTable。
-        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
-        writer.visit(
-                Opcodes.V1_8,
-                Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER,
-                MOD_LOADING_CONTEXT,
-                null,
-                "java/lang/Object",
-                null);
-        writer.visitField(
-                        Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC | Opcodes.ACC_FINAL,
-                        "INSTANCE",
-                        "L" + MOD_LOADING_CONTEXT + ";",
-                        null,
-                        null)
-                .visitEnd();
-        staticSingleton(writer, MOD_LOADING_CONTEXT);
-        privateConstructor(writer);
-        for (String name : List.of("getContainer", "getActiveContainer")) {
-            MethodVisitor container = writer.visitMethod(
-                    Opcodes.ACC_PUBLIC, name, "()L" + MOD_CONTAINER + ";", null, null);
-            container.visitCode();
-            container.visitFieldInsn(Opcodes.GETSTATIC, MOD_CONTAINER, "INSTANCE", "L" + MOD_CONTAINER + ";");
-            container.visitInsn(Opcodes.ARETURN);
-            container.visitMaxs(0, 0);
-            container.visitEnd();
+    public static int install() {
+        for (String internal : SUPPLIED_TYPES) {
+            requireShimBytes(internal);
         }
-        writer.visitEnd();
-        return writer.toByteArray();
+        for (String internal : SUPPLIED_ANNOTATIONS) {
+            requireShimBytes(internal);
+        }
+        return SUPPLIED_TYPES.size() + SUPPLIED_ANNOTATIONS.size();
     }
 
-    /** {@code FMLJavaModLoadingContext.get().getModEventBus()} 返回我们自己的总线。 */
-    private static byte[] fmlContext() {
-        // 从零生成的垫片类：方法体全是直线代码（无跳转、无帧表），COMPUTE_MAXS 够用——
-        // 这里没有会改变栈形的改写，也没有需要重算的 StackMapTable。
-        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
-        writer.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER, FML_CONTEXT, null, "java/lang/Object", null);
-        writer.visitField(
-                        Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC | Opcodes.ACC_FINAL,
-                        "INSTANCE",
-                        "L" + FML_CONTEXT + ";",
-                        null,
-                        null)
-                .visitEnd();
-        staticSingleton(writer, FML_CONTEXT);
-        privateConstructor(writer);
-        MethodVisitor bus = writer.visitMethod(
-                Opcodes.ACC_PUBLIC, "getModEventBus", "()L" + IEVENT_BUS + ";", null, null);
-        bus.visitCode();
-        bus.visitFieldInsn(Opcodes.GETSTATIC, BUS_SHIM, "INSTANCE", "L" + BUS_SHIM + ";");
-        bus.visitInsn(Opcodes.ARETURN);
-        bus.visitMaxs(0, 0);
-        bus.visitEnd();
-        writer.visitEnd();
-        return writer.toByteArray();
-    }
-
-    /** {@code @Mod} 注解类型：只供反射读取，不走实现。 */
-    private static byte[] modAnnotation() {
-        // 从零生成的垫片类：方法体全是直线代码（无跳转、无帧表），COMPUTE_MAXS 够用——
-        // 这里没有会改变栈形的改写，也没有需要重算的 StackMapTable。
-        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
-        writer.visit(
-                Opcodes.V1_8,
-                Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT | Opcodes.ACC_INTERFACE | Opcodes.ACC_ANNOTATION,
-                MOD_ANNOTATION,
-                null,
-                "java/lang/Object",
-                new String[] {"java/lang/annotation/Annotation"});
-        AnnotationVisitor retention =
-                writer.visitAnnotation("Ljava/lang/annotation/Retention;", true);
-        retention.visitEnum("value", "Ljava/lang/annotation/RetentionPolicy;", "RUNTIME");
-        retention.visitEnd();
-        AnnotationVisitor target = writer.visitAnnotation("Ljava/lang/annotation/Target;", true);
-        AnnotationVisitor targets = target.visitArray("value");
-        targets.visitEnum(null, "Ljava/lang/annotation/ElementType;", "TYPE");
-        targets.visitEnd();
-        target.visitEnd();
-        MethodVisitor value = writer.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT, "value", "()Ljava/lang/String;", null, null);
-        value.visitAnnotationDefault().visit(null, "");
-        value.visitEnd();
-        writer.visitEnd();
-        return writer.toByteArray();
-    }
-
-    /** 私有构造器必须有真实的空实现体：缺 Code 属性的具体方法会让 JVM 直接抛 {@code ClassFormatError}。 */
-    private static void privateConstructor(ClassWriter writer) {
-        MethodVisitor constructor = writer.visitMethod(Opcodes.ACC_PRIVATE, "<init>", "()V", null, null);
-        constructor.visitCode();
-        constructor.visitVarInsn(Opcodes.ALOAD, 0);
-        constructor.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false);
-        constructor.visitInsn(Opcodes.RETURN);
-        constructor.visitMaxs(0, 0);
-        constructor.visitEnd();
-    }
-
-    /** 公共部分：{@code <clinit>} 造单例，{@code static get()} 取单例。 */
-    private static void staticSingleton(ClassWriter writer, String internalName) {
-        MethodVisitor clinit = writer.visitMethod(Opcodes.ACC_STATIC, "<clinit>", "()V", null, null);
-        clinit.visitCode();
-        clinit.visitTypeInsn(Opcodes.NEW, internalName);
-        clinit.visitInsn(Opcodes.DUP);
-        clinit.visitMethodInsn(Opcodes.INVOKESPECIAL, internalName, "<init>", "()V", false);
-        clinit.visitFieldInsn(Opcodes.PUTSTATIC, internalName, "INSTANCE", "L" + internalName + ";");
-        clinit.visitInsn(Opcodes.RETURN);
-        clinit.visitMaxs(0, 0);
-        clinit.visitEnd();
-        MethodVisitor get = writer.visitMethod(
-                Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "get", "()L" + internalName + ";", null, null);
-        get.visitCode();
-        get.visitFieldInsn(Opcodes.GETSTATIC, internalName, "INSTANCE", "L" + internalName + ";");
-        get.visitInsn(Opcodes.ARETURN);
-        get.visitMaxs(0, 0);
-        get.visitEnd();
+    private static void requireShimBytes(String internal) {
+        if (HostClassLoader.shimBytes(internal).isEmpty()) {
+            throw new IllegalStateException("HOST_SHIM_BYTES_ABSENT: 我们对外宣布提供 " + internal
+                    + "，编译产物里却取不到它的字节——这是构建缺文件，不是模组缺陷");
+        }
     }
 }

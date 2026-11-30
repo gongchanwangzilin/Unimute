@@ -11,8 +11,10 @@ import java.util.TreeSet;
 /**
  * 宿主侧"这个类声明了哪些方法"的只读清单，供计划解析核对目标成员是否存在。
  *
- * <p>刻意只有方法表：{@code @Accessor} 指向的字段存在性在骨架里不被校验，这条边界写在
- * {@code package-info} 与 {@link AccessorParser} 上，而不是用"类存在 ⇒ 字段存在"糊过去。
+ * <p>刻意只有方法表：解析期需要的是「这个类有没有这个方法」。{@code @Accessor} 的目标是字段、
+ * {@code @Invoker} 的目标还要求描述符逐字一致，两者的核对都放在改写期
+ * （{@link dev.unimute.inject.gen.GeneratedMemberTransform}）——那一刻才拿得到目标类字节，
+ * 也才不会把「类存在」当成「字段存在」。
  *
  * <p>返回 {@link Optional} 而不是空集合，是为了把"宿主没有这个类"与"这个类没有这个方法"分成两种拒绝码：
  * 前者的修复动作是补插槽代数或改 {@code @Mixin} 目标，后者是核对选择器。

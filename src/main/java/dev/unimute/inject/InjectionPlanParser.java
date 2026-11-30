@@ -6,6 +6,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 
 /**
@@ -41,6 +43,9 @@ public final class InjectionPlanParser {
     /** {@code @Overwrite} 不在 injection 包里，但它同样是一条注入声明。 */
     private static final String OVERWRITE_DESCRIPTOR = "Lorg/spongepowered/asm/mixin/Overwrite;";
 
+    /** 处理器方法上的 {@code @Group}：它不声明注入，只给一组注入加计数要求。 */
+    private static final String GROUP_DESCRIPTOR = "Lorg/spongepowered/asm/mixin/injection/Group;";
+
     /**
      * injection 包里不是注入注解、只能作为别的注解元素的类型：{@code @At} 与 {@code @Slice} 描述注入点，
      * {@code @Desc}、{@code @Coerce}、{@code @Local}、{@code @Constant} 是选择器/局部变量说明。
@@ -55,6 +60,7 @@ public final class InjectionPlanParser {
             INJECTION_NAMESPACE + "Coerce;",
             INJECTION_NAMESPACE + "Local;",
             INJECTION_NAMESPACE + "Constant;",
+            INJECTION_NAMESPACE + "Group;",
             INJECTION_NAMESPACE + "Unresolved;");
 
     private final Map<String, InjectionAnnotationParser> parsers;
@@ -62,8 +68,8 @@ public final class InjectionPlanParser {
     /** 由别的通道承担的注入注解：不解析也不拒绝。 */
     private final Set<String> delegated;
 
-    /** 骨架自带的六个解析器：{@code @Inject}、{@code @Redirect}、{@code @Overwrite}、
-     * {@code @ModifyArg}、{@code @ModifyVariable}、{@code @Accessor}。 */
+    /** 八个解析器：{@code @Inject}、{@code @Redirect}、{@code @Overwrite}、{@code @ModifyArg}、
+     * {@code @ModifyVariable}、{@code @Accessor}、{@code @Invoker}、{@code @ModifyConstant}。 */
     public InjectionPlanParser() {
         this(List.of(
                 new InjectParser(),
@@ -71,7 +77,9 @@ public final class InjectionPlanParser {
                 new OverwriteParser(),
                 new ModifyArgParser(),
                 new ModifyVariableParser(),
-                new AccessorParser()),
+                new AccessorParser(),
+                new InvokerParser(),
+                new ModifyConstantParser()),
                 Set.of());
     }
 
@@ -197,6 +205,8 @@ public final class InjectionPlanParser {
                         resolvedTargets,
                         inventory,
                         translation);
+                GroupOutcome group = groupOf(scan, handler, rejections);
+                int plansBefore = plans.size();
                 for (MixinScanner.Annotated annotation : handler.annotations()) {
                     if (!isInjectionDeclaration(annotation.descriptor())
                             || delegated.contains(annotation.descriptor())) {
@@ -210,6 +220,13 @@ public final class InjectionPlanParser {
                         plans.addAll(parsed.plans());
                         rejections.addAll(parsed.rejections());
                     }
+                }
+                if (group.rejected()) {
+                    // 上游 InjectionInfo.parseRequirements 在 setMinRequired/setMaxAllowed 抛异常，
+                    // 结果是这个 Mixin 类应用失败——不是「少一条计数要求，其余照旧落地」。
+                    plans.subList(plansBefore, plans.size()).clear();
+                } else {
+                    attachGroup(plans, plansBefore, group.group());
                 }
             }
         }
@@ -239,6 +256,90 @@ public final class InjectionPlanParser {
             return true;
         }
         return descriptor.startsWith(INJECTION_NAMESPACE) && !INJECTION_HELPERS.contains(descriptor);
+    }
+
+    /**
+     * 处理器方法上的 {@code @Group}，按上游 {@code InjectorGroupInfo.Map.parseGroup} 的口径读：
+     * {@code name} 为空时用配置缺省 {@code "default"}，{@code min}/{@code max} 未声明是 {@code -1}，
+     * 写了 0 或别的负值上游直接抛，这里记 {@code GROUP_CONSTRAINT_INVALID} 并当作没有要求。
+     *
+     * <p>没有 {@code @Group} 的处理器不属于任何组：上游对它们返回 {@code NO_GROUP}，那张表不进校验循环，
+     * 所以「没写 @Group」不是「组名叫默认值的组」。
+     */
+    private static GroupOutcome groupOf(
+            MixinScanner.Scan scan, MixinScanner.Handler handler, List<InjectionRejection> rejections) {
+        for (MixinScanner.Annotated annotation : handler.annotations()) {
+            if (!GROUP_DESCRIPTOR.equals(annotation.descriptor())) {
+                continue;
+            }
+            String name = annotation.elements().text("name").orElse(InjectionGroup.DEFAULT_NAME);
+            int min = groupBound(scan, handler, annotation, "min", rejections);
+            int max = groupBound(scan, handler, annotation, "max", rejections);
+            if (min == INVALID_BOUND || max == INVALID_BOUND) {
+                return new GroupOutcome(Optional.empty(), true);
+            }
+            return new GroupOutcome(Optional.of(new InjectionGroup(name, min, max)), false);
+        }
+        return new GroupOutcome(Optional.empty(), false);
+    }
+
+    /**
+     * 一个处理器上的 {@code @Group} 读取结果。
+     *
+     * <p>{@code rejected} 与「没有 @Group」必须分开：前者是作者写了个上游会抛的值，这个处理器的注入一条都不许落地；
+     * 后者只是不属于任何组。
+     */
+    private record GroupOutcome(Optional<InjectionGroup> group, boolean rejected) {}
+
+    /** {@code min}/{@code max} 读不成立时的哨兵：与合法的 {@code -1}（未声明）区分开。 */
+    private static final int INVALID_BOUND = Integer.MIN_VALUE;
+
+    private static int groupBound(
+            MixinScanner.Scan scan,
+            MixinScanner.Handler handler,
+            MixinScanner.Annotated annotation,
+            String element,
+            List<InjectionRejection> rejections) {
+        Optional<AnnotationValue> raw = annotation.elements().raw(element);
+        if (raw.isEmpty()) {
+            return InjectionGroup.UNSET;
+        }
+        OptionalLong value = annotation.elements().number(element);
+        if (value.isEmpty()) {
+            rejections.add(new InjectionRejection(
+                    InjectionRejectionCode.GROUP_CONSTRAINT_INVALID,
+                    scan.className(),
+                    handler.name() + handler.descriptor(),
+                    "@Group 的 " + element + " 元素不是整数（读到的形态是 "
+                            + raw.get().getClass().getSimpleName() + "）：上游只接受 int"));
+            return INVALID_BOUND;
+        }
+        long number = value.getAsLong();
+        if (number != InjectionGroup.UNSET && (number < 1 || number > Integer.MAX_VALUE)) {
+            rejections.add(new InjectionRejection(
+                    InjectionRejectionCode.GROUP_CONSTRAINT_INVALID,
+                    scan.className(),
+                    handler.name() + handler.descriptor(),
+                    "@Group 的 " + element + "=" + number
+                            + "：上游 InjectorGroupInfo 对 0 与负数直接抛"
+                            + "（Cannot set zero or negative value），只把 -1 当作「没声明」"));
+            return INVALID_BOUND;
+        }
+        return (int) number;
+    }
+
+    /** 把 {@code @Group} 挂到这条处理器产出的注入器计划上；生成式成员没有这一维，上游也不给它们建组。 */
+    private static void attachGroup(List<InjectionPlan> plans, int from, Optional<InjectionGroup> group) {
+        // 没声明 @Group 时不做任何事——用 ifPresent 让「无组」这条分支不存在，
+        // 而不是「检查为空就提前 return」（SC006：守卫分支直接退出等于把缺席当正常）。
+        group.ifPresent(present -> {
+            for (int index = from; index < plans.size(); index++) {
+                InjectionPlan plan = plans.get(index);
+                if (plan.kind().isInjector()) {
+                    plans.set(index, plan.withGroup(group));
+                }
+            }
+        });
     }
 
     private static InjectionRejection refuseUnmapped(

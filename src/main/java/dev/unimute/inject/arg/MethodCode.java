@@ -23,8 +23,18 @@ import org.objectweb.asm.Type;
  */
 final class MethodCode {
 
-    /** 一条指令：序号、操作码、成员信息（方法/字段/类型）或局部变量槽位。 */
-    record Instruction(int index, int opcode, String owner, String name, String descriptor, int varIndex) {
+    /**
+     * 一条指令：序号、操作码、成员信息（方法/字段/类型）或局部变量槽位，以及常量指令的取值。
+     *
+     * <p>{@code constant} 是 {@code @At("CONSTANT")} 唯一的匹配依据：它不是"操作码看起来像常量"，
+     * 而是上游 {@code Bytecode.isConstant} 认定的那几种常量指令所承载的值。
+     */
+    record Instruction(int index, int opcode, String owner, String name, String descriptor, int varIndex,
+            java.util.Optional<dev.unimute.inject.ConstantValue> constant) {
+
+        Instruction(int index, int opcode, String owner, String name, String descriptor, int varIndex) {
+            this(index, opcode, owner, name, descriptor, varIndex, java.util.Optional.empty());
+        }
 
         boolean isMethodCall() {
             return opcode == Opcodes.INVOKEVIRTUAL
@@ -352,12 +362,14 @@ final class MethodCode {
 
         @Override
         public void visitInsn(int opcode) {
-            add(new Instruction(instructions.size(), opcode, "", "", "", -1));
+            add(new Instruction(instructions.size(), opcode, "", "", "", -1,
+                    dev.unimute.inject.ConstantValue.of(opcode, null, 0)));
         }
 
         @Override
         public void visitIntInsn(int opcode, int operand) {
-            add(new Instruction(instructions.size(), opcode, "", "", "", -1));
+            add(new Instruction(instructions.size(), opcode, "", "", "", -1,
+                    dev.unimute.inject.ConstantValue.of(opcode, null, operand)));
         }
 
         @Override
@@ -393,7 +405,8 @@ final class MethodCode {
 
         @Override
         public void visitLdcInsn(Object value) {
-            add(new Instruction(instructions.size(), Opcodes.LDC, "", "", "", -1));
+            add(new Instruction(instructions.size(), Opcodes.LDC, "", "", "", -1,
+                    dev.unimute.inject.ConstantValue.of(Opcodes.LDC, value, 0)));
         }
 
         @Override

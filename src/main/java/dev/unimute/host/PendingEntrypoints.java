@@ -44,13 +44,8 @@ public final class PendingEntrypoints {
     /** 原版引导是否已经发生过（{@code Bootstrap.bootStrap()} 返回过）：兜底的唯一判据。 */
     private static boolean bootstrapped;
 
-    /**
-     * 上一次加载的执行记录：{@link #reset()} 之后仍然可读。
-     *
-     * <p>为什么留这一份：报表是在游戏退出、登记簿作废之后才装配的（接缝落盘那一步在 {@code Main} 返回之后），
-     * 而「这一件真的跑起来了」的正例证据只在这里。作废了就丢，等于报表把执行过的入口点算成没执行。
-     */
-    private static Map<String, List<String>> lastExecuted = Map.of();
+    /** 上一次加载的入口点结局：{@link #reset()} 之后仍然可读，报表在游戏退出后才装配。 */
+    private static List<EntrypointOutcome> lastOutcomes = List.of();
 
     private final EntrypointInvoker invoker;
     private final Consumer<String> ledger;
@@ -59,6 +54,9 @@ public final class PendingEntrypoints {
     /** 真的执行过的登记项序号：{@link #unexecuted()} 据此指出「差的是哪几条」，不靠字符串反查。 */
     private final Set<Integer> executedIndexes = new LinkedHashSet<>();
     private final List<LoadRefusal> failures = new ArrayList<>();
+
+    /** 失败的登记项：索引 → 码。报表按制品记一维「入口点结局」时用的就是它。 */
+    private final Map<Integer, String> failedIndexes = new LinkedHashMap<>();
     /** 触发守卫：第一次 {@link #runPending()} 拿到它，之后所有触发都返回 {@code false}。 */
     private final AtomicBoolean fired = new AtomicBoolean();
 
@@ -90,27 +88,38 @@ public final class PendingEntrypoints {
     /**
      * 本次加载结束：登记簿与引导事实一起作废，下一次加载从干净状态开始。
      *
-     * <p>执行记录在作废前留一份（{@link #lastExecuted}）：报表要等游戏退出之后才装配，那一份是它唯一的正例来源。
+     * <p>结局在作废前留一份（{@link #lastOutcomes}）：报表要等游戏退出之后才装配，那一份是它唯一的正例来源——
+     * 留的是<b>结局</b>而不是「执行过的类名表」：后者不带失败码，报表里跑败的入口点会只剩一句「没跑到」。
      */
     static synchronized void reset() {
         if (current != null) {
-            lastExecuted = current.executedByMod();
+            lastOutcomes = current.outcomes();
         }
         current = null;
         bootstrapped = false;
     }
 
     /**
-     * 本次（或刚刚结束的那一次）加载里每个模组真的执行过的入口点。
+     * 本次登记的入口点条数；还没有登记簿时返回 {@code -1}。
      *
-     * <p>读它的两方是同一个：界面上的「加载报告」与 {@code unimute-report.json} 落盘。
-     * 两边各自问一次、拿到同一张表，才谈得上同源；按模组自己再数一遍就是第二份判据。
+     * <p>返回 {@code -1} 而不是 {@code 0}：界面上的 {@code 0/0} 会被读成「这次没有入口点」，
+     * 而真实情况是「登记簿还没建起来」，这是两件事，必须能分开。
      */
-    public static synchronized Map<String, List<String>> executedByModSnapshot() {
-        if (current != null) {
-            return current.executedByMod();
-        }
-        return lastExecuted;
+    public static synchronized int pendingCountSnapshot() {
+        PendingEntrypoints session = current;
+        return session == null ? -1 : session.deferred.size();
+    }
+
+    /** 本次真的执行过的入口点条数；还没有登记簿时返回 {@code -1}（理由同 {@link #pendingCountSnapshot()}）。 */
+    public static synchronized int ranCountSnapshot() {
+        PendingEntrypoints session = current;
+        return session == null ? -1 : session.executed.size();
+    }
+
+    /** 本次的入口点级失败（只读快照，顺序即发生顺序）；还没有登记簿时为空。 */
+    public static synchronized List<LoadRefusal> failuresSnapshot() {
+        PendingEntrypoints session = current;
+        return session == null ? List.of() : session.failures();
     }
 
     /** 登记一个模组的全部入口点（不执行、不打印：一行 total 台账由 {@link #announceDeferred()} 打）。 */
@@ -121,6 +130,11 @@ public final class PendingEntrypoints {
     }
 
     /** 登记台账：{@code entrypoints deferred pending=N}。 */
+    /** 这一次登记的模组数（去重）：看门狗写 {@code mods.constructed} 的分母。 */
+    private int deferringModCount() {
+        return (int) deferred.stream().map(Deferred::modId).distinct().count();
+    }
+
     void announceDeferred() {
         ledger.accept("entrypoints deferred pending=" + deferred.size());
     }
@@ -135,48 +149,123 @@ public final class PendingEntrypoints {
             return false;
         }
         Set<String> stopped = new LinkedHashSet<>();
+        // 构造到第几个模组：看门狗要的就是这个数——「刚加载到哪个模组」是卡死时唯一答不出来的那件事。
+        // 数的是**真的进去构造过的模组**，不是入口点条数：一个模组多个入口点时条数会把进度说得比实际靠前。
+        int modsConstructed = 0;
         for (int index = 0; index < deferred.size(); index++) {
             Deferred item = deferred.get(index);
             // 失败模组不再执行后续入口点（半个模组跑起来比停在这里更糟），其余模组继续收集证据。
             if (stopped.contains(item.modId())) {
                 continue;
             }
+            WatchdogHooks.stage("STAGE_MOD_CTOR", item.modId(), 1);
             try {
                 executed.add(invoker.invoke(item.loader(), item.modId(), item.entrypoint()).describe());
                 executedIndexes.add(index);
+                modsConstructed++;
+                WatchdogHooks.note("NOTE_MODS_CONSTRUCTED", modsConstructed + "/" + deferringModCount());
             } catch (ModClassLoader.HostFailureException failure) {
-                failures.add(refuseFailure(failure.failure()));
-                stopped.add(item.modId());
+                recordFailure(index, item, stopped, refuseFailure(failure.failure()));
+            } catch (RuntimeException | LinkageError unclassified) {
+                // 模组级失败的边界就在这一层：任何从这个模组的装载/入口点里逃出来的异常都只停它自己，
+                // 其余模组继续跑。整场启动只有「宿主自己（加载器、主类）失败」才允许中止——
+                // 此前一条类读取的裸 IllegalStateException 就是从这里穿出去，把启动记成了 GAME_MAIN_THREW。
+                recordFailure(index, item, stopped, refuseFailure(HostFailure.refuseLoaderGap(
+                        EntrypointInvoker.COMPONENT,
+                        HostFailure.ENTRYPOINT_UNEXPECTED_FAILURE,
+                        "CLS-022",
+                        item.modId(),
+                        "模组 " + item.modId() + " 的入口点 " + item.entrypoint().slot() + " 执行时逃出一条未分类异常："
+                                + unclassified)));
             }
         }
+        // 入口点全部跑完（含失败的）：把「跑完」与「跑到一半」在看门狗那一侧分开。跑完就写满格的分母，
+        // 否则卡死与跑完在转储里都是同一个残数。
+        WatchdogHooks.note("NOTE_MODS_CONSTRUCTED", modsConstructed + "/" + deferringModCount());
+        // 这一行的格式被既有用例逐字断言，不许改；deferred 的条数由上面那行 `entrypoints deferred pending=N` 给出，
+        // 失败原因由紧跟的 `entrypoints failed …` 行给出——三者合起来才分得清「没登记」与「登记了没跑成」。
         ledger.accept("entrypoints ran=" + executed.size());
+        // 一件制品一行：报表按制品记一维「入口点结局」读的就是这些行（ran / failed(code) / deferred）。
+        for (EntrypointOutcome outcome : outcomes()) {
+            ledger.accept(outcome.line());
+        }
+        // 模组在入口点里登记的扩展点（Forge 侧 registerExtensionPoint）：条数 + 类型名。
+        // 只报条数的时候，「模组登记了 1 条」与「我们的垫片把登记吞了」在日志里长得一样。
+        ledger.accept("extension-points registered=" + dev.unimute.host.shims.ExtensionPoints.size()
+                + " types=" + dev.unimute.host.shims.ExtensionPoints.describe());
         // 入口点跑完了，延迟项都登记了，引导也过了：该落地了。它只属于这一次加载，跑完即清。
         RegistryBridge.runAfterEntrypoints();
         return true;
     }
 
-    /** 真的执行过的入口点（执行记录，顺序即登记顺序）；未触发时为空。 */
-    List<String> executed() {
-        return List.copyOf(executed);
+    /** 一条入口点的结局。三态必须分开：没跑与跑败在报表上是两件事。 */
+    public record EntrypointOutcome(String modId, String slot, String entrypoint, State state, String code) {
+
+        /** 入口点的三种结局。 */
+        public enum State {
+            /** 真的跑过了。 */
+            RAN,
+            /** 跑了但失败；码在 {@link #code} 里。 */
+            FAILED,
+            /** 登记了却没执行（例如同一模组前面的入口点失败后停掉了）。 */
+            DEFERRED
+        }
+
+        public EntrypointOutcome {
+            Objects.requireNonNull(modId, "outcome.modId");
+            Objects.requireNonNull(slot, "outcome.slot");
+            Objects.requireNonNull(entrypoint, "outcome.entrypoint");
+            Objects.requireNonNull(state, "outcome.state");
+            if (state == State.FAILED && (code == null || code.isBlank())) {
+                throw new IllegalArgumentException(
+                        "失败的入口点必须带码: " + modId + " " + entrypoint);
+            }
+        }
+
+        /** 一行台账：按制品记一维的表格直接读它，不用再从聚合数字里推。 */
+        public String line() {
+            return "entrypoints outcome mod=" + modId + " slot=" + slot + " state=" + state
+                    + " code=" + (code == null ? "-" : code) + " entrypoint=" + entrypoint;
+        }
+    }
+
+    /** 本次（或刚刚结束的那一次）每一条入口点的结局，顺序即登记顺序。 */
+    List<EntrypointOutcome> outcomes() {
+        List<EntrypointOutcome> outcomes = new ArrayList<>();
+        for (int index = 0; index < deferred.size(); index++) {
+            Deferred item = deferred.get(index);
+            String entrypoint = item.entrypoint().className() + "#" + item.entrypoint().methodName()
+                    + item.entrypoint().descriptor();
+            if (executedIndexes.contains(index)) {
+                outcomes.add(new EntrypointOutcome(item.modId(), item.entrypoint().slot().name(), entrypoint,
+                        EntrypointOutcome.State.RAN, null));
+                continue;
+            }
+            String code = failedIndexes.get(index);
+            outcomes.add(code == null
+                    ? new EntrypointOutcome(item.modId(), item.entrypoint().slot().name(), entrypoint,
+                            EntrypointOutcome.State.DEFERRED, null)
+                    : new EntrypointOutcome(item.modId(), item.entrypoint().slot().name(), entrypoint,
+                            EntrypointOutcome.State.FAILED, code));
+        }
+        return List.copyOf(outcomes);
     }
 
     /**
-     * 每个模组真的执行过的入口点（{@code 类#方法描述符}，顺序即登记顺序）。
+     * 一件制品一行的入口点结局：本次没有登记簿时为空。
      *
-     * <p>报表按制品分行要用它给出「这一件真的跑起来了」的正例证据；调用方不许再按模组自己数一遍——
-     * 数第二遍就是第二份判据，格式一动两处就对不上。未触发时为空映射。
+     * <p>报表模型里没有「入口点」这一维时，「入口点跑成功、没有 mixin」的制品会被记成 UNKNOWN——
+     * 把成绩抹掉和把债藏起来一样糟。所以这里把已有的记录原样交出去：
+     * 判据只有一套（{@link #runPending()} 里的执行与失败），报表不另算一遍。
      */
-    Map<String, List<String>> executedByMod() {
-        Map<String, List<String>> byMod = new LinkedHashMap<>();
-        for (int index : executedIndexes) {
-            Deferred item = deferred.get(index);
-            byMod.computeIfAbsent(item.modId(), unused -> new ArrayList<>())
-                    .add(item.entrypoint().className() + "#" + item.entrypoint().methodName()
-                            + item.entrypoint().descriptor());
-        }
-        Map<String, List<String>> copy = new LinkedHashMap<>();
-        byMod.forEach((modId, entrypoints) -> copy.put(modId, List.copyOf(entrypoints)));
-        return java.util.Collections.unmodifiableMap(copy);
+    public static synchronized List<EntrypointOutcome> outcomesSnapshot() {
+        PendingEntrypoints session = current;
+        return session == null ? lastOutcomes : session.outcomes();
+    }
+
+    /** 真的执行过的入口点（执行记录，顺序即登记顺序）；未触发时为空。 */
+    List<String> executed() {
+        return List.copyOf(executed);
     }
 
     /** 登记条数：与 {@link #announceDeferred()} 打出的 {@code pending=N} 同一个数。 */
@@ -257,5 +346,20 @@ public final class PendingEntrypoints {
     /** 一条执行期失败折算成拒绝记录；catch 块里的合法出路（静态检查认可的 refuse* 汇）。 */
     private static LoadRefusal refuseFailure(HostFailure failure) {
         return failure.asRefusal();
+    }
+
+    /**
+     * 落一条模组级失败：记拒绝记录、停掉这个模组后续入口点、并当场打出一行带码的台账。
+     *
+     * <p>为什么当场打：只在退出时由 {@code requireEntrypointsRan} 报的话，游戏跑到一半就看不到原因，
+     * 而「{@code ran=0} 且没有任何一行解释」与「模组根本没有入口点」在日志里长得一模一样。
+     */
+    private void recordFailure(int index, Deferred item, Set<String> stopped, LoadRefusal refusal) {
+        failures.add(refusal);
+        failedIndexes.put(index, refusal.code());
+        stopped.add(item.modId());
+        ledger.accept("entrypoints failed mod=" + item.modId() + " slot=" + item.entrypoint().slot()
+                + " code=" + refusal.code() + " subject=" + refusal.subject()
+                + " detail=" + refusal.detail());
     }
 }

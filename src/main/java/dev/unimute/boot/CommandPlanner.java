@@ -24,8 +24,17 @@ public final class CommandPlanner {
     /** 写进 {@code -Dminecraft.launcher.brand} 的名字。 */
     public static final String LAUNCHER_NAME = "unimute";
 
-    /** 写进 {@code -Dminecraft.launcher.version} 的版本。 */
-    public static final String LAUNCHER_VERSION = "0.1.0-round13";
+    /**
+     * 写进 {@code -Dminecraft.launcher.version} 的版本，也是主菜单左下角与窗口标题里玩家唯一能看见的版本串。
+     *
+     * <p><b>玩家能看见的标识必须能解释自己</b>：{@code 0.1.0} 是我们的构建版本，{@code -dev} 说明这是未发布构建。
+     * 这里原来写的是 {@code 0.1.0-round13}——{@code round13} 是我们自己的迭代轮次，玩家既读不懂它、
+     * 也无法据此判断拿到的是哪一版，只会以为我们在发测试版。内部轮次留在记录里（{@code records/roundN/}），
+     * 不进玩家可见的字符串。
+     *
+     * <p>这是版本串的<b>唯一来源</b>：{@code VersionMerge} 的占位值也取它，两处写两个字面量迟早会对不上。
+     */
+    public static final String LAUNCHER_VERSION = "0.1.0-dev";
 
     /**
      * 第三方加载器的库文件名标记：这些 jar 只当数据源（读 libraries 清单、读 API 签名），绝不进运行时 classpath。
@@ -122,6 +131,10 @@ public final class CommandPlanner {
 
         List<String> jvmArguments = substitute(
                 VersionManifest.valuesOf(manifest.jvmArguments(), target, Map.of()), placeholders);
+        // 客户端 jar 的路径当**数据**传下去，而不是让它躺在启动 classpath 上等谁去解析。
+        // 接缝的定义是「游戏类只由宿主加载器从文件里打开」，`-cp` 上还留着它等于接缝有两半：
+        // 启动路径上任何一次解析都可能顺手把 MC 的静态初始化拉起来（实测代价见 WindowTitle#run 的 javadoc）。
+        jvmArguments.add("-D" + LaunchRequest.HOST_JAR_PROPERTY + "=" + versionJar);
         jvmArguments.addAll(entrypoint.extraJvmArguments());
         List<String> gameArguments = substitute(
                 VersionManifest.valuesOf(manifest.gameArguments(), target, Map.of()), placeholders);
@@ -136,8 +149,11 @@ public final class CommandPlanner {
     }
 
     /**
-     * 入 classpath 的条目：放行的库（json 顺序，installer 专用库被排除）+ 版本 jar + 入口 jar。
+     * 入 classpath 的条目：放行的库（json 顺序，installer 专用库被排除）+ 入口 jar。
      * 缺失的库一次性全部点名，而不是第一个就停——一次修完，少跑一轮。
+     *
+     * <p><b>客户端 jar 不在其中</b>：游戏类只由宿主加载器从文件里打开，启动侧不该看得见它们。
+     * 接缝需要的那条路径由 {@link #plan} 以 {@code -D} 属性传下去。
      */
     private static List<String> classpath(
             VersionManifest manifest, LaunchLayout layout, LaunchTarget target, List<Path> extraEntries) {
@@ -159,7 +175,6 @@ public final class CommandPlanner {
             throw BootRefusal.refuse(BootCode.LIBRARY_JAR_MISSING,
                     "在 " + layout.libraries() + " 下缺 " + missing.size() + " 个库 jar: " + missing);
         }
-        entries.add(layout.versionDirectory(manifest.id()).resolve(manifest.id() + ".jar").toString());
         for (Path extra : extraEntries) {
             entries.add(extra.toString());
         }

@@ -3,11 +3,22 @@ plugins {
 }
 
 group = 'dev.unimute'
-version = '0.1.0-round1'
+version = '0.1.0'
 
 repositories {
     mavenCentral()
+    // 核心件的上游实现只在这里：tiny-remapper / mapping-io / Fabric 维护的 Mixin 构建。
+    maven {
+        url = 'https://maven.fabricmc.net/'
+    }
+    // Mixin 0.8.5 的原始坐标只在上游自己的仓库里（fabric 那边只有 0.8.7 起的 sponge-mixin 构建）。
+    maven {
+        url = 'https://repo.spongepowered.org/repository/maven-public/'
+    }
 }
+
+def atViewJarFile = layout.buildDirectory.file('at-view/minecraft-1.20.1-intermediary-forge-widened.jar')
+def mapSnapshotDir = file('libs/maps')
 
 dependencies {
     implementation 'com.fasterxml.jackson.core:jackson-databind:2.23.0'
@@ -20,11 +31,82 @@ dependencies {
     // 同一族版本必须与上面的 asm 一致：tree/analysis 直接构造 asm 的类型。
     implementation 'org.ow2.asm:asm-tree:9.11.1'
     implementation 'org.ow2.asm:asm-analysis:9.11.1'
+    implementation 'org.ow2.asm:asm-commons:9.11.1'
+
+    // 成员重映射交给上游成熟实现（tiny-remapper），不再自己算「声明者 vs 引用者」——
+    // 我们自写那一层在 1.20.1 上产出过 class_2680 的 NoSuchMethodError 与 class_1059 的
+    // AbstractMethodError，两条都是「同一个成员在链上被算成两个名字」。
+    // asm 组排除掉：统一用上面 9.11.1 那一套，避免同一族混两个版本（tree/analysis 直接构造 asm 类型）。
+    implementation('net.fabricmc:tiny-remapper:0.15.0') {
+        exclude group: 'org.ow2.asm'
+    }
+    // tiny-remapper 的映射模型依赖 mapping-io：缺它会 NoClassDefFoundError，不是可选件。
+    implementation('net.fabricmc:mapping-io:0.7.1') {
+        exclude group: 'org.ow2.asm'
+    }
+
+    // Mixin 只作为**库**用它的 transformer（注入引擎），不用它的 loader：唯一主导原则管的是加载器，
+    // 不是库。上游那份把边界踩了多年，我们自写只覆盖注解的一个子集且判据会漂移。
+    implementation('org.spongepowered:mixin:0.8.5') {
+        exclude group: 'org.ow2.asm'
+    }
 
     // 1.20.1 客户端的 intermediary 视图，只给编译期用：宿主与适配层要写 Screen / 注册 API 的子类，
     // 没有 MC 类型就编不出来。**绝不进运行时 classpath**——运行时那份由引导链按原版 jar + 我们的重映射提供，
     // 架构上运行时与编译期统一用 intermediary 命名空间（与 Fabric 模组一致，原版 jar 是混淆名）。
-    compileOnly files('libs/minecraft-1.20.1-intermediary.jar')
+    // 编译视图（加宽后的索引 jar）必须排在索引 jar **之前**：两份同名类同时在 classpath 上时 javac 取先命中的
+    // 那一份，顺序写反等于没接线，而产物照样「编译通过」——那种绿是最贵的一种。加宽视图只进编译期，绝不进运行期：
+    // 它与索引 jar 是同一批 FQN，两份定义同时进运行期就是 LinkageError 那一类事故。
+    // 顺序说明：加宽视图必须排在索引 jar **之前**——两份同名类并存时 javac 取先命中的那份，顺序写反等于没接线，
+    // 而产物照样「编译通过」。加宽视图只进编译期：它与索引 jar 是同一批 FQN，两份定义同时进运行期就是 LinkageError。
+    compileOnly files(atViewJarFile, 'libs/minecraft-1.20.1-intermediary.jar')
+
+    // 这两个包**运行期本来就在**：1.20.1 官方 version json 的 libraries 里列着它们，HostLauncher 把 libraries
+    // 当宿主加载器的父链，所以模组与我们自己的垫片在运行期都能看见真包。缺的只是编译期可见性——没有它们，
+    // IModInfo / IModFileInfo / ForgeConfigSpec$Builder#configure(Function)->Pair 这些签名就声明不出来，
+    // 链接期是断的。版本照 version json 原文取，不另挑。
+    //
+    // 红线：**绝不给这两个包写垫片**。运行期已有真包，再垫一份就是同一个 FQN 两份定义——正是 IEventBus
+    // 那个错的翻版（父子加载器各一份，跨模组登记直接 IllegalAccessError）。
+    compileOnly 'org.apache.commons:commons-lang3:3.12.0'
+    compileOnly 'org.apache.maven:maven-artifact:3.8.5'
+
+    // night-config 与上面两个同理，但多一条理由：它**在入口 jar 的 bundled 坐标里**（scripts/runtime-libs.sh:104、
+    // entry-jar-libs-check.sh:32-33 都有锚点），模组引用它时我们要暴露那份真库，不在 src/main/java 下另写最小面。
+    // 所以这里只给编译期可见性：IConfigSpec 继承真库的 UnmodifiableConfig，没有它连签名都声明不出来。
+    // **必须 compileOnly，不许 implementation**——我们不打 nightconfig 进产物，打进去就是同一个 FQN 两份定义，
+    // 与 IEventBus 那次父子加载器各一份是同一种错。版本照 1.20.1 的 version json 取，不另挑。
+    compileOnly 'com.electronwill.night-config:core:3.6.4'
+    compileOnly 'com.electronwill.night-config:toml:3.6.4'
+
+    // brigadier：`net.minecraftforge.client.event.RegisterClientCommandsEvent` 的签名里有
+    // `com.mojang.brigadier.CommandDispatcher`，而 `libs/minecraft-1.20.1-intermediary.jar` 里没有它。
+    // 版本**照 1.20.1 的 version json 原文取**（`com.mojang:brigadier:1.1.8`，
+    // 见 `D:/Minecraft/meta/versions/1.20.1-47.4.28/1.20.1-47.4.28.json` 的 libraries 段），不按记忆写。
+    // 同样 compileOnly：运行期由 version json 的 libraries 提供，打进产物就是同一个 FQN 两份定义。
+    compileOnly 'com.mojang:brigadier:1.1.8'
+    // joml：`net.minecraftforge.client.event.RenderLevelStageEvent` 一类签名的参数是
+    // `org.joml.Matrix4f`（MatrixStack 的底层类型），而 `libs/minecraft-1.20.1-intermediary.jar`
+    // 里没有这个包。版本**照 1.20.1 version json 原文取**（`org.joml:joml:1.10.5`，见
+    // `D:/Minecraft/meta/versions/1.20.1-47.4.28/1.20.1-47.4.28.json` 的 libraries 段），不按记忆写。
+    // 同样 compileOnly：运行期由 version json 的 libraries 提供，打进产物就是同一个 FQN 两份定义。
+    // 不走坐标是因为离线构建拿不到它的 POM（jar 在 gradle 缓存里但没有描述符），
+    // 与 `libs/minecraft-1.20.1-intermediary.jar` 同一种做法：放一份可核对来源的 jar 进 libs。
+    // 来源：`D:/Minecraft/meta/libraries/org/joml/joml/1.10.5/joml-1.10.5.jar`，
+    // sha256=cac9f22f83a7aa33eebda73c16ff5261e3cb4911b6bafcf4c79ea486099d0c9a；版本取自 `D:/Minecraft/meta/versions/1.20.1-47.4.28/1.20.1-47.4.28.json` 的 libraries 段原文。
+    compileOnly files('libs/joml-1.10.5.jar')
+
+    // guava：`net.minecraftforge.client.gui.overlay.GuiOverlayManager#getOverlays()` 上游返回
+    // `ImmutableList<NamedGuiOverlay>`，声明成 `List` 描述符就不一样——模组按上游签名调用是 NoSuchMethodError，
+    // 看起来和「我们没实现」一模一样。`libs/minecraft-1.20.1-intermediary.jar` 里没有这个包。
+    // 版本**照 1.20.1 version json 原文取**：`com.google.guava:guava:31.1-jre`
+    // （见 `D:/Minecraft/meta/versions/1.20.1-47.4.28/1.20.1-47.4.28.json` 的 libraries 段；
+    // 同一段里还有一条更旧的 25.1-jre，不是目标版本）。来源同 joml：
+    // `D:/Minecraft/meta/libraries/com/google/guava/guava/31.1-jre/guava-31.1-jre.jar`，
+    // sha256=a42edc9cab792e39fe39bb94f3fca655ed157ff87a8af78e1d6ba5b07c4a00ab
+    // 同样 compileOnly：运行期由 version json 的 libraries 提供，打进产物就是同一个 FQN 两份定义。
+    compileOnly files('libs/guava-31.1-jre.jar')
+
 
     testImplementation platform('org.junit:junit-bom:6.1.3')
     testImplementation 'org.junit.jupiter:junit-jupiter'
@@ -41,6 +123,17 @@ tasks.withType(JavaCompile).configureEach {
     options.release = 21
     options.encoding = 'UTF-8'
     options.compilerArgs << '-Xlint:all'
+}
+
+// 运行期要读的契约文件必须随产物发布，而不是只在仓库里存在。
+// 之前入口 jar 不含 contracts/**，于是「我们答自己是什么版本」这件事在玩家机器上直接抛
+// VERSION_IDENTITY_ABSENT——开发机的 -Dunimute.repoRoot 把这个问题挡住了，挡了十几发启动。
+// 单一来源仍是 contracts/**（冻结清单管它），这里只是把它复制进资源根部的同名子目录。
+tasks.named('processResources') {
+    from('contracts') {
+        include 'clauses.json', 'version-identity.json'
+        into 'contracts'
+    }
 }
 
 tasks.named('test') {
@@ -81,6 +174,127 @@ tasks.register('decisionRecords') {
     group = 'verification'
     description = '解析并校验 records/ 下的决策记录文件'
     dependsOn test
+}
+
+// ── 编译视图：把捆在仓里的 Forge AT 应用到编译期索引 jar 上 ────────────────────────────────
+// 为什么要有它：原版索引 jar 里有些类型是包内可见，而 Forge 的 AT 在**运行期**把它们放宽成 public。
+// 只改运行期时，垫片在源码里根本写不出那个类型，于是被迫用 Object 改描述符——那是上游签名对不上的
+// NoSuchMethodError 温床。正确做法是让运行期与编译面消费同一份 AT、同一个函数（生成器就是 host/CompileView）。
+//
+// 生成器只依赖 ASM，不碰 MC 类型，所以单独编译这四个文件：否则 `compileJava` 会依赖自己的产物。
+// 映射表是**内容寻址快照**：文件名带的 sha8 必须等于内容 sha256 的前 8 位。
+// 没有这条，一张被换掉的表会以合法文件名躺在 libs/maps/ 里，加宽条数悄悄变了而闸门还是绿。
+tasks.register('verifyMapSnapshots') {
+    group = 'verification'
+    description = 'libs/maps/*.tiny 的文件名 sha8 必须与内容 sha256 前缀一致'
+    def snapshotDir = mapSnapshotDir
+    inputs.dir(snapshotDir)
+    doLast {
+        def problems = []
+        def files = snapshotDir.listFiles({ f -> f.name.endsWith('.tiny') } as FileFilter) ?: new File[0]
+        if (files.length == 0) {
+            problems << 'libs/maps/ 里一份映射表都没有'
+        }
+        files.each { File f ->
+            def matcher = (f.name =~ /^(.+)-([0-9a-f]{8})\.tiny$/)
+            if (!matcher.matches()) {
+                problems << "${f.name}: 文件名不带 -<sha8>.tiny 后缀"
+                return
+            }
+            def digest = java.security.MessageDigest.getInstance('SHA-256')
+            f.withInputStream { input ->
+                byte[] buffer = new byte[1 << 16]
+                int read
+                while ((read = input.read(buffer)) > 0) {
+                    digest.update(buffer, 0, read)
+                }
+            }
+            def actual = digest.digest().encodeHex().toString()
+            if (!actual.startsWith(matcher.group(2))) {
+                problems << "${f.name}: 文件名说 ${matcher.group(2)}，内容是 ${actual.substring(0, 8)}"
+            }
+        }
+        if (!problems.isEmpty()) {
+            throw new GradleException('映射表快照自证失败：\n  ' + problems.join('\n  '))
+        }
+        println 'OK: 映射表快照自证通过 — ' + files.collect { it.name }.sort().join(', ')
+    }
+}
+
+// 生成器只 include 一个文件，闭包靠 javac 的 -sourcepath 自己拉：那些闭包文件不碰 MC 类型，
+// 所以这个 source set 的 classpath 里没有 libs/ 的索引 jar，也就不存在「编译自己的产物」的环。
+sourceSets {
+    atgen {
+        java {
+            srcDirs = ['src/main/java']
+            include 'dev/unimute/host/CompileView.java'
+        }
+    }
+}
+// 生成器的 classpath 继承 main 的库依赖（asm / jackson / tiny-remapper / mixin …），但**不含** main 的
+// compileOnly 文件依赖——也就是不含索引 jar。这就是「生成器不依赖自己的产物」的全部含义。
+configurations {
+    atgenImplementation.extendsFrom implementation
+}
+dependencies {
+    // night-config 在 main 里是 compileOnly（不打进产物），但生成器的闭包里有人引用它，得单独给一份。
+    atgenImplementation 'com.electronwill.night-config:core:3.6.4'
+    atgenImplementation 'com.electronwill.night-config:toml:3.6.4'
+}
+
+tasks.named('compileAtgenJava', JavaCompile) {
+    // include 过滤只决定「显式编哪些」；闭包要靠 -sourcepath 自己拉（AccessTransformers / ModByteProjection 这些）。
+    options.sourcepath = files('src/main/java')
+    options.encoding = 'UTF-8'
+}
+
+tasks.register('widenCompileView', JavaExec) {
+    group = 'build'
+    description = '把仓里的 Forge AT 应用到索引 jar，产出加宽后的编译视图（缺表即失败，不退回未加宽）'
+    dependsOn 'atgenClasses', 'verifyMapSnapshots'
+    // `AccessTransformers.readBundled` 从 **classpath 资源** 读 `dev/unimute/host/at/index.txt` 与各份 cfg，
+    // 而 `atgen` 只有编译产物、没有资源目录——不挂这一行就是「规则数 0 → 产物与源 jar 逐字节相同」。
+    classpath = sourceSets.atgen.runtimeClasspath + files('src/main/resources')
+    mainClass = 'dev.unimute.host.CompileView'
+    inputs.files(file('libs/minecraft-1.20.1-intermediary.jar'),
+            file('src/main/resources/dev/unimute/host/at/forge-47.4.28.cfg'))
+    inputs.dir(mapSnapshotDir)
+    outputs.file(atViewJarFile)
+    def override = project.findProperty('unimute.mappings')
+    def mappingsArg = override ? ['--mappings', override.toString()] : ['--mappings-dir', mapSnapshotDir.absolutePath]
+    doFirst {
+        if (override) {
+            // 覆盖路径必须自己报出来：这条日志是「这次用的不是入库快照」的唯一证据。
+            println "compile-view source=override mappings=${override}"
+        } else {
+            println "compile-view source=snapshot dir=${mapSnapshotDir.absolutePath}"
+        }
+        if (!file('libs/minecraft-1.20.1-intermediary.jar').exists()) {
+            throw new GradleException('缺少 libs/minecraft-1.20.1-intermediary.jar：编译视图没有源 jar')
+        }
+    }
+    args = ['--source', file('libs/minecraft-1.20.1-intermediary.jar').absolutePath,
+            '--out', atViewJarFile.get().asFile.absolutePath] + mappingsArg
+}
+
+tasks.register('verifyCompileView', JavaExec) {
+    group = 'verification'
+    description = '核对加宽视图确实由当前源 jar 与当前 AT 产出、且真的加宽过（widened=0 即拒）'
+    dependsOn 'widenCompileView'
+    // 核对时也要读 AT 的指纹（同一份 classpath 资源），所以资源目录同样要挂上。
+    classpath = sourceSets.atgen.runtimeClasspath + files('src/main/resources')
+    mainClass = 'dev.unimute.host.CompileView'
+    outputs.upToDateWhen { false }
+    args = ['--verify', atViewJarFile.get().asFile.absolutePath,
+            '--source', file('libs/minecraft-1.20.1-intermediary.jar').absolutePath]
+}
+
+tasks.named('compileJava') {
+    dependsOn 'widenCompileView'
+}
+
+tasks.named('staticCheck') {
+    dependsOn 'verifyMapSnapshots'
 }
 
 tasks.named('check') {

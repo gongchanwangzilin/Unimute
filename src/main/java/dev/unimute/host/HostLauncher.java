@@ -162,6 +162,9 @@ public final class HostLauncher {
         LoadReportHandle.reset();
         ReportSource reportSource = new ReportSource(modJars);
         LoadReportHandle.publish(reportSource);
+        // 看门狗先起：它要的是「从这一步之后每一步都留心跳」。游戏目录只从透传参数里取，
+        // 拿不到就不起（看门狗没有目录就无处落盘，编一个默认目录等于往别人的盘上写东西）。
+        LoadReportWriter.gameDirOf(gameArgs).ifPresent(WatchdogHooks::start);
         // 先判映射表在不在，再去读它：缺失时给出带码的拒绝，而不是让下一条语句抛裸 NPE。
         if (mappings == null) {
             throw new LaunchRefused(MAPPINGS_ABSENT,
@@ -170,7 +173,17 @@ public final class HostLauncher {
                     null);
         }
         IntermediaryNames names = IntermediaryNames.load(mappings, hostJar);
-        Map<String, byte[]> hostClasses = RemappedGameClasses.prepare(HostClassLoader.readClasses(hostJar), names).allBytes();
+        Map<String, byte[]> hostClasses = RemappedGameClasses.prepare(HostClassLoader.readClasses(hostJar), names, libraries)
+                .allBytes();
+        // 这一行现在读的是**我们自己的解析器**对同一张映射表的看法，不是重写的依据：字节由 tiny-remapper
+        // 整份重写（GameClassRemap），歧义在我们这边保留原名、在上游那边由它自己裁决。留这行是因为
+        // 它是唯一能把「映射表本身对这类成员有多个答案」与上游的安静结果对上号的证据；
+        // 双份名字一旦在运行期变成 AbstractMethodError，这里就是第一现场。
+        List<String> ambiguities = names.ambiguities();
+        out.accept("intermediary ambiguities=" + ambiguities.size());
+        for (String ambiguity : ambiguities) {
+            out.accept("intermediary ambiguous " + ambiguity);
+        }
         // 注入的类表 = 宿主字节 + 库字节：帧计算要解析父链，而 netty、brigadier、datafixerupper
         // 这些父类只在库里。少了它们，注入会以 FRAME_HIERARCHY_UNRESOLVED 收场——那是我们的类表不全。
         Map<String, byte[]> classTable = new LinkedHashMap<>(hostClasses);
@@ -188,28 +201,61 @@ public final class HostLauncher {
                     indexLines.add(line);
                     out.accept(line);
                 });
-        LoaderPipeline.Verdict verdict = new LoaderPipeline().load(modJars, index);
-        if (verdict instanceof LoaderPipeline.Verdict.Refused refused) {
-            // 拒绝也要落一份报表：被拒的制品不出现在 artifacts[] 里，就等于把拒绝藏起来——
-            // REFUSED 严格等于「没进运行期」，正是 L6 的 Mods 屏最该显示的一行。
-            reportSource.refused(refused.refusals(), refused.converted());
-            writeReport(gameArgs, reportSource.get(), Set.of(), out, LoadReportWriter.Phase.LOADED);
-            throw new LaunchRefused(
-                    refused.refusals().isEmpty() ? HOST_LOADER_UNRESOLVED : refused.refusals().get(0).code(),
-                    refused.refusals().isEmpty() ? "预检拒绝但没有给出拒绝记录" : refused.refusals().get(0).detail(),
-                    null);
-        }
-        if (!(verdict instanceof LoaderPipeline.Verdict.Planned planned)) {
-            throw new LaunchRefused(HOST_LOADER_UNRESOLVED, "装配层返回了未登记的判决形态: " + verdict, null);
-        }
+        // 看门狗：模组扫描（转换 + 预检装配）这一段。classCount 用制品数——这一段的工作量本来就按制品算，
+        // 而按类算的预算在这里拿不到（还没读字节）。
+        WatchdogHooks.stage("STAGE_MODS_SCAN", "jars=" + modJars.size(), modJars.size());
+        LoaderPipeline pipeline = new LoaderPipeline();
+        LoaderPipeline.Verdict verdict = pipeline.load(modJars, index);
+        // 装配返回值的**每一档都要有归宿**，写成一个穷尽的 switch：sealed 接口多出一档时这里编译不过，
+        // 而不是静默落到一条「未登记的判决形态」把整次启动打死。真实事故：iris 打出 PartiallyRefused，
+        // 那一档此前没有消费者，于是 `HOST_LOADER_UNRESOLVED`——任何走到「部分拒绝」的制品都会撞同一扇门。
+        List<LoadRefusal> partialRefusals = new ArrayList<>();
+        LoaderPipeline.Verdict.Planned planned = switch (verdict) {
+            case LoaderPipeline.Verdict.Refused refused -> {
+                // 拒绝也要落一份报表：被拒的制品不出现在 artifacts[] 里，就等于把拒绝藏起来——
+                // REFUSED 严格等于「没进运行期」，正是 L6 的 Mods 屏最该显示的一行。
+                reportSource.refused(refused.refusals(), refused.converted());
+                writeReport(gameArgs, reportSource.get(), Set.of(), out, LoadReportWriter.Phase.LOADED);
+                reportAbandoned(reportSource.get(), out);
+                throw new LaunchRefused(
+                        refused.refusals().isEmpty() ? HOST_LOADER_UNRESOLVED : refused.refusals().get(0).code(),
+                        refused.refusals().isEmpty() ? "预检拒绝但没有给出拒绝记录" : refused.refusals().get(0).detail(),
+                        null);
+            }
+            case LoaderPipeline.Verdict.PartiallyRefused partial -> {
+                // 既定口径：缺口与局部拒绝**默认继续加载**，被拒的那几件各自一行 REFUSED 进报表，
+                // 其余照常进运行期。组级判决不进通过率——通过率永远按制品算。
+                partialRefusals.addAll(partial.refusals());
+                out.accept("assembly partial accepted=" + partial.mods().size()
+                        + " refused=" + partial.refusals().size()
+                        + "（被拒的那几件各自一行，其余照常进运行期）");
+                yield new LoaderPipeline.Verdict.Planned(
+                        partial.modIds(), partial.plan(), partial.mods(),
+                        partial.reconciliations(), partial.classSet());
+            }
+            case LoaderPipeline.Verdict.Planned accepted -> accepted;
+        };
         Map<String, Path> jarsByFileName = new LinkedHashMap<>();
         for (Path modJar : modJars) {
             jarsByFileName.put(modJar.getFileName().toString(), modJar);
         }
+        // Access Transformer：必须在任何原版类被定义之前就位（模组假设自己的 AT **和 Forge 那批 widening**
+        // 都已生效）。Forge 那份是我们随加载器发布的数据资产，parse 从 classpath 读，不碰玩家磁盘上的上游 jar。
+        // 装配的自证（files=/classes=/rules=/sources=）由 HostClassLoader 打开时无条件打印——
+        // 曾经这一行只挂在 LoaderMain 这条入口上，而产品走 HostLauncher.launch，于是日志里连「AT 读了 0 个文件」
+        // 都看不见，与「AT 根本没被装配」长得一模一样。
+        HostClassLoader.installAccessTransformers(
+                AccessTransformers.parse(List.copyOf(jarsByFileName.values())));
+        // 身份来源自证：我们答的版本读的是哪一份契约。`absent` 也要打——那时模组问版本会在它自己那一步抛，
+        // 而日志里先有一行说明「我们连自己的身份声明都没找到」，比事后从栈里猜便宜得多。
+        out.accept("loader-identity source=" + dev.unimute.host.shims.LoaderIdentity.where());
         InjectionWiring.Applied injection = InjectionWiring.apply(planned.mods(), jarsByFileName, classTable);
         HostClassLoader.reportNamespaceOwnership(out);
         reportInjection(injection, classTable.size(), hostClasses.size(), libraries.size(), out);
 
+        // 看门狗：打开客户端 jar 这一段——它是整个引导链里最可能卡住的一段（几万条类级行 + AT 解析）。
+        WatchdogHooks.stage("STAGE_CLIENT_JAR",
+                "hostJar=" + hostJar.getFileName() + " libraries=" + libraries.size(), classTable.size());
         HostClassLoader loader;
         try {
             loader = HostClassLoader.openRemapped(hostJar, injection.transformedClasses(), names, libraries);
@@ -221,8 +267,8 @@ public final class HostLauncher {
         Thread.currentThread().setContextClassLoader(loader);
         HostLoaderHandle.set(loader);
         try {
-            ForgeCompat.install(loader);
-            FabricCompat.install(loader);
+            ForgeCompat.install();
+            FabricCompat.install();
         } catch (RuntimeException | LinkageError unusable) {
             throw new LaunchRefused(HOST_LOADER_UNRESOLVED, "兼容垫片装不进宿主加载器: " + unusable, unusable);
         }
@@ -272,23 +318,33 @@ public final class HostLauncher {
         // 适配面的缺口（认不出的注册/订阅/钩子形态）与注入面的缺口进同一份报告：
         // 「缺口是债」这条要求只认一个地方能查到全部债，分两个来源就没人能数清。
         List<HostRunner.Gap> adapterGaps = binding.gaps();
+        reportSource.partialRefusals(partialRefusals);
         reportSource.facts(
-                planned.mods(), injection.ledger(), PendingEntrypoints.executedByModSnapshot(),
-                combine(injection.gaps(), adapterGaps));
+                planned.mods(), injection.ledger(), PendingEntrypoints.outcomesSnapshot(),
+                combine(injection.gaps(), adapterGaps, nestedGaps(pipeline.nestedNotes(), planned.mods())));
         // 落地挂在这里而不是 launch 末尾：入口点刚跑完、引导已过，正是延迟项能落进原版注册表的那一格。
         java.util.concurrent.atomic.AtomicReference<RegistryBridge.Summary> registry =
                 new java.util.concurrent.atomic.AtomicReference<>(binding.survey());
-        // 报告对象先取出来（此时已求值并缓存）：落地那一步要再落一份，而它发生在注入钩子内部，
-        // 那里抛受检异常等于把玩家的初始化打断。
-        LoadReport armedReport = resolvedReport();
+        // **报表在入口点跑完之后才第一次求值**：入口点那一维的结局是那时候才有的。
+        // 先前这里提前求值并缓存（LoadReportHandle 只求值一次），于是真启动的 unimute-report.json 里
+        // kind 只有 ARTIFACT、没有 ENTRYPOINT——模型里有、单测里有，唯独运行路径上没有。
         Set<String> armedModIds = Set.copyOf(planned.modIds());
         RegistryBridge.armAfterEntrypoints(() -> {
             RegistryBridge.Summary landed = HostRunner.landNow(binding, loader, out);
             registry.set(landed);
-            // 落地之后再落一份 phase=loaded：落地之前的快照必然 registered=0，
-            // 没有这一份，「落地到底发生没发生」在文件里与日志里都没有证据。
-            writeReport(gameArgs, armedReport, armedModIds, out, LoadReportWriter.Phase.LOADED, landed);
+            // 落盘这一步跑在注入钩子里：这里抛受检异常等于把玩家的初始化打断，所以报告取不到时
+            // 只带码留一行、游戏继续（报告缺席是债，不是停机的理由）。
+            optionalReport(out).ifPresent(armedReport -> {
+                // 落地之后再落一份 phase=loaded：落地之前的快照必然 registered=0，
+                // 没有这一份，「落地到底发生没发生」在文件里与日志里都没有证据。
+                writeReport(gameArgs, armedReport, armedModIds, out, LoadReportWriter.Phase.LOADED, landed);
+                reportAbandoned(armedReport, out);
+            });
         });
+        // 注册表在这一刻之后才「已激活」：模组构造期读 ForgeRegistries.ITEMS 拿到的是句柄（我们不给 null），
+        // 但真正能落地的注册表是这一刻装好的。状态位与阶段心跳一起给，缺一个就说不出「卡在激活前还是激活后」。
+        WatchdogHooks.note("NOTE_REGISTRY_ACTIVE", "true");
+        WatchdogHooks.stage("STAGE_REGISTRY_ACTIVE", "registry bridge installed", 0);
         RegistryBridge.Summary survey = announceRegistrySurvey(binding, out);
         GameCrashReport.Context crashContext = new GameCrashReport.Context(
                 String.join(",", planned.modIds()),
@@ -375,13 +431,44 @@ public final class HostLauncher {
     }
 
     /** 两份缺口合成一份，按模组与码排序：报告里同一件事只出现一次。 */
-    private static List<HostRunner.Gap> combine(List<HostRunner.Gap> injected, List<HostRunner.Gap> adapter) {
+    private static List<HostRunner.Gap> combine(
+            List<HostRunner.Gap> injected, List<HostRunner.Gap> adapter, List<HostRunner.Gap> conversion) {
         List<HostRunner.Gap> all = new ArrayList<>(injected);
         all.addAll(adapter);
+        all.addAll(conversion);
         all.sort(java.util.Comparator.comparing(HostRunner.Gap::modId)
                 .thenComparing(HostRunner.Gap::code)
                 .thenComparing(HostRunner.Gap::declaration));
         return List.copyOf(all);
+    }
+
+    /**
+     * 转换侧留下的嵌套观测 → 报表缺口。
+     *
+     * <p>此前这一整段丢在 {@code NestedModules.Result.Collected#notes()} 里：只有测试读过它，于是
+     * 「这一个内嵌 jar 我们没装」在启动摘要、{@code unimute-report.json}、Mods 屏三处出口里一个字都没有——
+     * 玩家的模组少了一块功能，而三处都说「没有任何放弃」。归属由 {@code NestedModules} 写在行内（按 jar 文件名），
+     * 这里只把它挂到产出它的那件制品上，**不解析正文**：码是行首那一段（L2 的格式约定），其余整段当证据。
+     */
+    static List<HostRunner.Gap> nestedGaps(Map<String, List<String>> notesByArtifact, List<UmIr.Mod> mods) {
+        Map<String, String> modIdOfArtifact = new LinkedHashMap<>();
+        for (UmIr.Mod mod : mods) {
+            modIdOfArtifact.putIfAbsent(mod.artifact().fileName(), mod.mod().id());
+        }
+        List<HostRunner.Gap> gaps = new ArrayList<>();
+        for (Map.Entry<String, List<String>> entry : notesByArtifact.entrySet()) {
+            String modId = modIdOfArtifact.getOrDefault(entry.getKey(), LoadReportWriter.undeclaredId(entry.getKey()));
+            for (String note : entry.getValue()) {
+                // 这里**不抛**：报表这一步抛出去就是又一处「描述加载失败 → 加载不发生」。
+                // 没有分隔符（L2 的格式破了）时整行当码、整行当证据——行在报表里会出现两遍，
+                // 一眼看得出格式不对，而这比崩掉或静默丢掉都便宜。
+                int split = note.indexOf(' ');
+                String code = split <= 0 ? note : note.substring(0, split);
+                String body = split <= 0 ? note : note.substring(split + 1);
+                gaps.add(new HostRunner.Gap(code, modId, body));
+            }
+        }
+        return List.copyOf(gaps);
     }
 
     /**
@@ -399,8 +486,9 @@ public final class HostLauncher {
         private volatile boolean filled;
         private volatile List<UmIr.Mod> mods = List.of();
         private volatile List<InjectionEngine.LedgerEntry> ledger = List.of();
-        private volatile Map<String, List<String>> executed = Map.of();
+        private volatile List<PendingEntrypoints.EntrypointOutcome> entrypoints = List.of();
         private volatile List<HostRunner.Gap> gaps = List.of();
+        private volatile List<LoadRefusal> partialRefusals = List.of();
 
         ReportSource(List<Path> modJars) {
             this.modJars = List.copyOf(modJars);
@@ -411,15 +499,20 @@ public final class HostLauncher {
             this.fixed = LoadReportWriter.refused(refusals, converted, modJars);
         }
 
+        /** 组模式里有几件被拒、其余放行：被拒的那几件在报表里各自一行，不许因为整组装上了就消失。 */
+        void partialRefusals(List<LoadRefusal> refusals) {
+            this.partialRefusals = List.copyOf(refusals);
+        }
+
         /** 装配完成：把事实交进来。 */
         void facts(
                 List<UmIr.Mod> mods,
                 List<InjectionEngine.LedgerEntry> ledger,
-                Map<String, List<String>> executed,
+                List<PendingEntrypoints.EntrypointOutcome> entrypoints,
                 List<HostRunner.Gap> gaps) {
             this.mods = List.copyOf(mods);
             this.ledger = List.copyOf(ledger);
-            this.executed = Map.copyOf(executed);
+            this.entrypoints = List.copyOf(entrypoints);
             this.gaps = List.copyOf(gaps);
             this.filled = true;
         }
@@ -434,8 +527,36 @@ public final class HostLauncher {
                 // 还没走到装配完成：零制品是事实，不是缺省值——报告里一件制品都没有，正是因为一件都没装配出来。
                 return LoadReportWriter.refused(List.of(), List.of(), modJars);
             }
-            return LoadReportWriter.delivered(mods, ledger, executed, gaps);
+            try {
+                LoadReport delivered = LoadReportWriter.delivered(mods, ledger, entrypoints, gaps);
+                if (partialRefusals.isEmpty()) {
+                    return delivered;
+                }
+                // 组模式：放行的那几件与拒绝的那几行必须出现在**同一份报表**里，否则「部分拒绝」
+                // 在文件里只剩半边事实——被拒的制品缺席等于把拒绝藏起来。
+                List<LoadReport.Artifact> artifacts = new ArrayList<>(delivered.artifacts());
+                artifacts.addAll(LoadReportWriter.refused(partialRefusals, mods, modJars).artifacts());
+                return new LoadReport(artifacts);
+            } catch (RuntimeException broken) {
+                // 最后一道：连逐件兜底都失效时，报表仍要出来（每件一行自证），加载不许因此停下。
+                return LoadReportWriter.reportDefect(broken, mods);
+            }
         }
+    }
+
+    /** 报告可用时取出来；取不到带码留一行就返回空——这一步在注入钩子里，不许抛。 */
+    private static java.util.Optional<LoadReport> optionalReport(Consumer<String> out) {
+        try {
+            return java.util.Optional.of(resolvedReport());
+        } catch (LaunchRefused unavailable) {
+            refuseReportSkipped(unavailable, out);
+            return java.util.Optional.empty();
+        }
+    }
+
+    /** 「这次没有报表」的唯一出口：码与人话一起打，不抛。 */
+    private static void refuseReportSkipped(LaunchRefused unavailable, Consumer<String> out) {
+        out.accept("report-write skipped code=" + unavailable.code() + " reason=" + unavailable.getMessage());
     }
 
     /** 落盘要的那份对象：来源没登记就带码拒绝，绝不在这里另算一份。 */
@@ -554,6 +675,34 @@ public final class HostLauncher {
         }
         for (HostRunner.Gap gap : injection.gaps()) {
             out.accept(gap.line());
+        }
+    }
+
+    /**
+     * 启动摘要里「本次加载我们放弃了什么」这一节。
+     *
+     * <p>数据只有一份：{@link LoadReport#abandonedLines()}——与 {@code unimute-report.json}、Mods 屏
+     * 读的是同一个 {@link LoadReport} 对象。在这里另算一遍放弃清单，迟早出现「摘要说 13 条、文件里 11 条」，
+     * 而两份不一致的报表比没有报表更贵：读的人不知道该信哪一份。
+     *
+     * <p>干净件只占**一行**「全部生效」：{@code abandonedLines()} 已经是这个口径（逐条只列没生效的），
+     * 所以这里只加一节头与前缀，不二次聚合、不再数一遍。
+     *
+     * <p>为什么它必须在摘要里而不只在文件里：{@code LoadReport.abandonedLines()} 此前全仓只有测试在调，
+     * 于是「本次加载我们放弃了什么」这一屏在真实启动里从没出现过——台账算出 1887 条缺口也没人看得见。
+     */
+    static void reportAbandoned(LoadReport report, Consumer<String> out) {
+        for (LoadReport.Artifact artifact : report.artifacts()) {
+            long gaps = artifact.details().stream()
+                    .filter(detail -> detail.kind() == LoadReport.Kind.GAP)
+                    .count();
+            out.accept("artifact mod=" + artifact.name() + " gaps=" + gaps
+                    + " verdict=" + artifact.verdict());
+        }
+        List<String> lines = report.abandonedLines();
+        out.accept("abandoned-section artifacts=" + report.artifacts().size() + " lines=" + lines.size());
+        for (String line : lines) {
+            out.accept("abandoned " + line);
         }
     }
 

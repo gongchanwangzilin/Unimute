@@ -8,6 +8,7 @@ import dev.unimute.failure.FailureClassifier;
 import dev.unimute.failure.Attribution;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.failure.Refusals;
+import dev.unimute.preflight.host.MappingProfile;
 import dev.unimute.ir.UmIr;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -170,6 +171,26 @@ public final class FabricConverter {
         return outcome;
     }
 
+    private final MappingProfile profile;
+
+    /** 目标类名的命名空间归位（refmap 之后的第二条来源）；判据只在 TargetProjection 一处。 */
+    private final TargetProjection targetProjection;
+
+    /** 用 1.20.1 的真实档案：命名空间与 refmap 表名都由它给，转换器不自己决定「哪个版本」。 */
+    public FabricConverter() {
+        this(MappingProfile.minecraft1201());
+    }
+
+    public FabricConverter(MappingProfile profile) {
+        this(profile, TargetProjection.shared());
+    }
+
+    /** 装配层传表的入口：与属性来源共用同一份判据，本层只把表往下传。 */
+    public FabricConverter(MappingProfile profile, TargetProjection targetProjection) {
+        this.profile = java.util.Objects.requireNonNull(profile, "profile");
+        this.targetProjection = java.util.Objects.requireNonNull(targetProjection, "targetProjection");
+    }
+
     public Outcome convert(Path jarPath) throws IOException {
         return convert(SourceJar.open(jarPath));
     }
@@ -181,7 +202,7 @@ public final class FabricConverter {
         }
         Session session;
         try {
-            session = new Session(jar);
+            session = new Session(jar, profile);
         } catch (IOException e) {
             return refuseOutcome(Refusals.refuse(new FailureClassifier.Draft(
                     "MOD_METADATA_UNREADABLE",
@@ -267,7 +288,7 @@ public final class FabricConverter {
         private final List<UmIr.Provided> provides = new ArrayList<>();
         private UmIr.Side side = UmIr.Side.BOTH;
 
-        Session(SourceJar jar) throws IOException {
+        Session(SourceJar jar, MappingProfile profile) throws IOException {
             this.jar = jar;
             this.root = new com.fasterxml.jackson.databind.ObjectMapper().readTree(jar.requireEntry(MOD_JSON_ENTRY));
         }
@@ -675,13 +696,14 @@ public final class FabricConverter {
                     entry,
                     new UmIr.Origin(SOURCE_LOADER, jar.qualify(entry), entry + "#declarations"),
                     ok.declarations()));
-            if (!ok.namespace().isEmpty() && !ok.namespace().equals("intermediary")) {
-                // 命名空间不是 intermediary：宿主索引按 intermediary 建，这份 AW 的目标名在索引里不存在。
+            if (!ok.namespace().isEmpty() && !runtimeNamespace(ok.namespace())) {
+                // 命名空间不是运行期那一套：宿主索引按运行期命名空间建，这份 AW 的目标名在索引里不存在。
                 // 记成未承载声明（同一条也进缺口台账），而不是当成已经承载——那是把「应用不上」说成「应用了」。
                 unmapped.add(new UmIr.UnmappedDeclaration(
                         "accessWidener.namespace=" + ok.namespace(),
                         entry + "#namespace",
-                        "访问放宽的命名空间是 \"" + ok.namespace() + "\"，而宿主索引是 intermediary："
+                        "访问放宽的命名空间是 \"" + ok.namespace() + "\"，而宿主索引是 "
+                                + profile.runtimeNamespace() + "："
                                 + "该文件里的目标名在本加载器的索引里不存在，访问放宽无法应用"));
             }
             for (String unsupported : ok.unsupportedLines()) {
@@ -690,6 +712,11 @@ public final class FabricConverter {
                         entry + "#" + unsupported,
                         "该 access widener 行使用了本加载器未实现的修饰符，语义不明，按能力缺口记账而不是猜"));
             }
+        }
+
+        /** 这个命名空间是不是「运行期那一套」：本档案的运行期命名空间，或档案声明过的恒等别名。 */
+        private boolean runtimeNamespace(String namespace) {
+            return namespace.equals(profile.runtimeNamespace()) || profile.identityAliases().contains(namespace);
         }
 
         private void convertEntrypoints() {
@@ -1419,7 +1446,7 @@ public final class FabricConverter {
             // catch 接走——我们的映射表坏了，不是这个模组写错了任何一行。
             java.util.Optional<SrgMapping> srgMapping = SrgMapping.shared();
             try {
-                activeRefMap = RefMap.parse(jar.requireEntry(entry), srgMapping);
+                activeRefMap = RefMap.parse(jar.requireEntry(entry), srgMapping, profile);
                 // SRG 条目现在逐条走投影（{@link SrgMapping}）：投出来的变成官方名、由索引侧的投影接手，
                 // 投不出来的才留在这里，而且逐条点名——「整张表我们都不认」与「这 3 条在表里查不到」是两种债。
                 java.util.List<String> unprojected = activeRefMap.unprojectedSrg();
@@ -1473,6 +1500,13 @@ public final class FabricConverter {
                 // 宿主索引只有 intermediary 名，不贴就会报成「vanilla 类解析不到」——那是我们的转换没做，
                 // 不是索引缺类。没命中映射时原样保留，由预检按缺口报。
                 String targetClass = activeRefMap.renameClass(className, rawTarget);
+                // refmap 贴不上时还有一条来源：@Mixin 的 targets 常写 mojmap 名（Forge 制品没有 refmap），
+                // 而宿主索引是运行期命名空间。判据只有 TargetProjection 一处；表从哪来（属性或装配层）
+                // 不改变判断。换不出来保持原样，由预检按缺口报——绝不在这里自造债行。
+                targetClass = targetProjection
+                        .toRuntime(targetClass)
+                        .map(projected -> projected.replace('/', '.'))
+                        .orElse(targetClass);
                 for (MixinClassReader.Injection injection : declared.injections()) {
                     if (injection.slice() != null && injection.slice().hasUnrecognized()) {
                         refuseModSlice(className, classEntry, injection, configEntry);
@@ -1557,7 +1591,9 @@ public final class FabricConverter {
                     // 找不到就报 MERGE_SHADOW_MEMBER_ABSENT——看起来像「成员不存在」，其实是我们没换名。
                     activeRefMap.renameMembersExact(
                             classEntry.substring(0, classEntry.length() - ".class".length()),
-                            enrichment.shadowMembers())));
+                            enrichment.shadowMembers()),
+                    enrichment.finalMembers(),
+                    declared.priority()));
         }
 
         /**

@@ -41,8 +41,80 @@ public final class EventCodes {
      */
     public static final String HYBRID_FORMAT_CHOSEN = "HYBRID_FORMAT_CHOSEN";
 
+    /**
+     * 我们判出了制品的来源格式（用哪家的描述符装载它），依据写在同一行里。
+     *
+     * <p>为什么算事件而不是拒绝：这是**分类成功**的记账。它给「这件制品按哪种格式装载」留下可复核的
+     * 一行（{@code by=evidence} 还是 {@code by=tie}），而判决本身照旧由后面的阶段决定。
+     * 少了它，报表只剩结果、没有判据，出了错只能重跑一遍才知道当时凭什么这么判。
+     */
+    public static final String CLASSIFY_CHOICE = "CLASSIFY_CHOICE";
+
+    /**
+     * 两种格式的证据**打平**，我们按固定次序兜底选了一种。
+     *
+     * <p>平票不是失败，但它必须留痕：兜底选错的话，后面的拒绝理由会指错方向，而日志里看不出
+     * 「这一步本来就没判出来」。所以它单独成码，与 {@link #CLASSIFY_CHOICE} 分开——一条是判出来了，
+     * 一条是没判出来但按规则落地。
+     */
+    public static final String CLASSIFY_TIE = "CLASSIFY_TIE";
+
+    /**
+     * 一件制品按哪种格式装载**判不出来**（两种描述符都没有，或都没有被代码实质化）。
+     *
+     * <p>归我方视野不足、不是模组缺陷：判不出来时按既定口径带缺口继续加载（判决
+     * {@code PARTIALLY_EFFECTIVE}），不是整件拒绝。这个码是那件事唯一的痕迹。
+     */
+    public static final String CLASSIFY_UNKNOWN = "CLASSIFY_UNKNOWN";
+
+    /**
+     * 启动器给出的证据与制品自己的声明**互相矛盾**（例如启动器说这是 Fabric 制品，而 jar 里只有
+     * Forge 描述符被实质化）。
+     *
+     * <p>矛盾不是谁错，而是「我们按哪一个装」必须选一个并说明。所以它记事件、进启动摘要的
+     * 「我们看见了什么」那一节，由读取的人看到分歧在哪两条证据之间。
+     */
+    public static final String LAUNCHER_CONTRADICTS_ARTIFACT = "LAUNCHER_CONTRADICTS_ARTIFACT";
+
+    /**
+     * 本次报告确实写了，但里面没有这一件制品。
+     *
+     * <p>三态之一，与 {@link #REPORT_PENDING}、{@link #REPORT_STALE} 是**三件事**，不许合成一个：
+     * 这一条说明「报告是我们的，但这一件没进报告」——那是我们少写了，不是文件旧了。
+     */
+    public static final String REPORT_ENTRY_MISSING = "REPORT_ENTRY_MISSING";
+
+    /**
+     * 本次启动还没产出报告（启动早期，盘上压根没有）。
+     *
+     * <p>正常状态，不是缺陷：等一会就好。把它与 {@link #REPORT_STALE} 合成一个码，启动早期的正常
+     * 状态就会被读成「读到了旧账」，而读者会以为这一轮的结论没写下来。
+     */
+    public static final String REPORT_PENDING = "REPORT_PENDING";
+
+    /**
+     * 盘上那份报告是**别的进程**写的（上一次启动留下的），已忽略。
+     *
+     * <p>判「本轮」的依据是报告里的 {@code run} 身份（pid + JVM 启动时刻），不是文件修改时间：
+     * 后者答的是「文件新不新」，而这里问的是「谁写的」。实测四次启动三次读上一轮的逐件状态，
+     * 就因为中间有一步把旧文件碰新了。
+     *
+     * <p>为什么算事件而不是拒绝：没加载任何东西失败，制品照常处理；它只说明**界面这一格**的结论
+     * 暂时取不到，且原因可复算。
+     */
+    public static final String REPORT_STALE = "REPORT_STALE";
+
     /** 全部事件码，供摘要与审计遍历；顺序固定。 */
-    private static final List<String> ALL = List.of(METADATA_STUB_IGNORED, HYBRID_FORMAT_CHOSEN);
+    private static final List<String> ALL = List.of(
+            METADATA_STUB_IGNORED,
+            HYBRID_FORMAT_CHOSEN,
+            CLASSIFY_CHOICE,
+            CLASSIFY_TIE,
+            CLASSIFY_UNKNOWN,
+            LAUNCHER_CONTRADICTS_ARTIFACT,
+            REPORT_ENTRY_MISSING,
+            REPORT_PENDING,
+            REPORT_STALE);
 
     private EventCodes() {}
 

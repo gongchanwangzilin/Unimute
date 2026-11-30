@@ -9,6 +9,9 @@
 # 对它们返回 null，启动日志只能写 unknown。所以解析出来的版本在这里落成包内资源
 # `unimute-boot-libs.properties`（每个 asm 构件一条），启动侧读它，日志里就有确切版本可查。
 #
+# 打包之前先过「构建成功闸」（scripts/build-gate.sh）：失败构建之后 packaging 会把半编译字节封进
+# 发行件，而那个 jar 看起来完全正常（实测 sha 变过一次，见 build-gate.sh 的事故记录）。
+#
 # asm 构件不写清单：注入路径用到的 asm 构件的集合由 Gradle 的 runtimeClasspath 决定
 # （核心 + tree + analysis，将来还可能多）。写死就一定会漏，而漏了的表现是启动时
 # NoClassDefFoundError，看起来像「注入坏了」。**同一族版本必须一致**——tree/analysis 直接构造
@@ -22,14 +25,28 @@ HERE=$(dirname "$0")
 
 [ -d "$CLASSES/dev/unimute" ] || { echo "先编译：./gradlew compileJava" >&2; exit 1; }
 
+# 闸门在打包脚本自己里，不依赖调用方（构建脚本即使 gradle 红了也可能返回 0）：
+# 没有「构建成功」标记、标记读不出时间、或标记比最新 .class 旧，都拒绝打包。
+. "$HERE/build-gate.sh"
+require_successful_build "$REPO" || exit 5
+
+. "$HERE/entry-jar-libs-check.sh"
+. "$HERE/entry-jar-resources.sh"
+
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
 cp -r "$CLASSES"/. "$STAGE"/
+# 资源目录（src/main/resources 的构建产物）的搬运放在解库之后：中间的 `rm -rf "$STAGE/META-INF"`
+# 只该删库自带的 manifest，资源里的 META-INF/services 是我们要发的东西。
 
 ASM_CORE=
 LIBS_FILE=$(mktemp)
-trap 'rm -rf "$STAGE" "$LIBS_FILE"' EXIT
-bash "$HERE/runtime-libs.sh" "$REPO" > "$LIBS_FILE"
+ANCHORS_FILE=$(mktemp)
+trap 'rm -rf "$STAGE" "$LIBS_FILE" "$ANCHORS_FILE"' EXIT
+bash "$HERE/runtime-libs.sh" "$REPO" > "$LIBS_FILE" || {
+    echo "运行时 classpath 解析失败：入口 jar 的打包集合不能靠猜（见上面的报错行）" >&2
+    exit 1
+}
 
 while IFS=$'\t' read -r coordinate jar; do
     [ -n "${jar:-}" ] || continue
@@ -37,11 +54,27 @@ while IFS=$'\t' read -r coordinate jar; do
     case "$coordinate" in
         org.ow2.asm:asm:*) ASM_CORE=${coordinate##*:} ;;
     esac
+    # 每个坐标都在它自己的 jar 里挑一个**只可能由它提供**的锚点条目。核对器只认这条精确路径：
+    # 按 group 前缀判会撞上同前缀的别的坐标（实测 net.fabricmc 撞上我们自己的垫片）。
+    anchor=$(entry_jar_anchor_of "$jar")
+    if [ -z "$anchor" ]; then
+        echo "依赖 $coordinate 里挑不出锚点类（纯资源 jar？）：无法证明它被打进产物，不能写进 bundled" >&2
+        exit 1
+    fi
+    printf 'anchor.%s=%s\n' "$coordinate" "$anchor" >> "$ANCHORS_FILE"
     # 整个解包再删 META-INF：Git Bash 的 unzip 对星号模式匹配不到 org/ 下的条目
     # （实测 `unzip ... 'org/*'` 退出码 0 却一个文件都不出），那就不要依赖模式。
-    unzip -o -q "$jar" -d "$STAGE" 2>/dev/null || true
+    # 但**失败不许吞**：吞掉之后清单照旧写坐标，产物就会「宣称带 jackson、实际一个类都没有」，
+    # 玩家那边才 NoClassDefFoundError。打包后的核对在最后一步，这条是它的第一道闸。
+    if ! unzip -o -q "$jar" -d "$STAGE"; then
+        echo "解包失败：$jar（入口 jar 会缺它的类，而 bundled= 仍会写它——不静默跳过）" >&2
+        exit 1
+    fi
 done < "$LIBS_FILE"
 rm -rf "$STAGE/META-INF"
+# 资源目录必须一起进 jar（三态判定见 entry-jar-resources.sh）：源码树有、构建输出为空时直接拒绝打包，
+# 那种 jar 一定缺 AT 配置这类数据。放在删 META-INF 之后，资源自带的 services 才不会被一起删掉。
+entry_jar_stage_resources "$STAGE" "$REPO" || exit $?
 
 [ -n "${ASM_CORE:-}" ] || { echo "解析不到 asm 核心（org.ow2.asm:asm），入口 jar 的 asm 版本会写成 unknown" >&2; ASM_CORE=unknown; }
 
@@ -61,22 +94,47 @@ rm -rf "$STAGE/META-INF"
         fi
         printf 'asm.%s=%s\n' "${artifact#asm-}" "$version"
     done < "$LIBS_FILE"
+    # 这一行是别名 json 的排除依据：入口 jar 已经带着的库，别名里一律不再列同坐标。
+    # 少了它，`Pcl2VersionJson` 只能按 asm 三个键还原，别的库就会在 classpath 上出现两份。
+    printf 'bundled=%s\n' "$(cut -f1 "$LIBS_FILE" | paste -sd, -)"
+    # 每个坐标的锚点类：核对器按它判「这个坐标真的在」，不按 group 前缀。
+    cat "$ANCHORS_FILE"
 } > "$STAGE/unimute-boot-libs.properties"
 
 echo "入口 jar 依赖清单：$(tr '\n' ' ' < "$STAGE/unimute-boot-libs.properties")"
 
 mkdir -p "$(dirname "$OUT")"
-STAGE="$(cygpath -w "$STAGE")" OUT="$(cygpath -w "$OUT")" python - <<'PY'
-import os, zipfile
+# 核对要读的两样都在转成 Windows 路径之前留住：unzip 与 properties 都按 Git Bash 路径用。
+PROPS="$STAGE/unimute-boot-libs.properties"
+OUT_UNIX="$OUT"
+# 调用方偶尔会给一个 Windows 路径（`C:\…`）：sha256sum 认不出它，回读 sha 就空，
+# 于是产物明明打好了却按「落盘与打包字节不一致」退出 4。这里统一折成 Git Bash 路径。
+case "$OUT" in
+    [A-Za-z]:*) OUT_UNIX=$(cygpath -u "$OUT") ;;
+esac
+# 打包交给 entry-jar-pack.py：它会让落盘失败抛出去，并打印落盘产物的 sha256。
+PACK_LOG=$(python "$(cygpath -w "$HERE/entry-jar-pack.py")" --stage "$(cygpath -w "$STAGE")" --out "$(cygpath -w "$OUT")" 2>&1) || {
+    printf '%s\n' "$PACK_LOG" >&2
+    echo "入口 jar 打包失败：$OUT_UNIX 没有更新（盘上可能还是上一次的旧产物）" >&2
+    exit 3
+}
+printf '%s\n' "$PACK_LOG"
+PACKED_SHA=$(printf '%s\n' "$PACK_LOG" | sed -n 's/^ENTRY_JAR_SHA256=//p' | head -1)
+[ -n "${PACKED_SHA:-}" ] || { echo "打包器没有打印产物 sha256：核对的输入无法与刚打出来的字节对齐" >&2; exit 3; }
 
-stage, out = os.environ["STAGE"], os.environ["OUT"]
-manifest = "Manifest-Version: 1.0\r\nMain-Class: dev.unimute.boot.UnimuteEntry\r\n\r\n"
-entries = sorted(os.path.relpath(os.path.join(root, name), stage).replace(os.sep, "/")
-                 for root, _, names in os.walk(stage) for name in names)
-with zipfile.ZipFile(out + ".tmp", "w", zipfile.ZIP_DEFLATED) as jar:
-    jar.writestr("META-INF/MANIFEST.MF", manifest)
-    for entry in entries:
-        jar.write(os.path.join(stage, entry), entry)
-os.replace(out + ".tmp", out)
-print("entry jar: %s (%d 字节, %d 个条目)" % (out, os.path.getsize(out), len(entries) + 1))
-PY
+# 核对的对象只能是**落盘后的最终路径**：先证明盘上这份就是刚打出来的那一份。
+ON_DISK_SHA=$(sha256sum "$OUT_UNIX" | cut -d' ' -f1)
+if [ "$ON_DISK_SHA" != "$PACKED_SHA" ]; then
+    echo "落盘产物与打包器写出的字节不一致：盘上 $ON_DISK_SHA ≠ 打包器 $PACKED_SHA" >&2
+    echo "（目标 jar 被占用时 os.replace 可能整段没生效——这时盘上是旧产物，核对它会给出假的通过）" >&2
+    exit 4
+fi
+
+# 「宣称打包了」必须由产物自己回答：bundled= 里每个坐标都要在 jar 里找得到类。
+# 这一步是发行件的闸门——缺一个就失败退出，绝不产出一个看着正常、跑起来 NoClassDefFoundError 的 jar。
+entry_jar_verify_bundled "$OUT_UNIX" "$PROPS"
+
+# 资源同理：staging 里带着的每一个资源条目都要在产物里读回来。
+# 少了 AT 配置这类数据，jar 照样能启动，症状是「access-transformers 一条都没生效」——
+# 那看起来像功能没做，实际是没发出去。
+entry_jar_verify_resources "$OUT_UNIX" "$REPO/build/resources/main" || exit $?

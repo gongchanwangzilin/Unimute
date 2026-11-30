@@ -23,6 +23,71 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hidden_audit as ha  # noqa: E402
 
 FIXTURES = {
+    # ================= 形态 8：输入形态对不上就静默跳过 =================
+    # 正面样本照抄 IrSpecDocTest 的形状：正则只认「必填|可选」，文档里写的「选填」永远匹配不上，
+    # 而匹配不上的行直接 continue —— 两边永远相等，因为对不上的那部分从没参与比较。
+    # 字段上的正则 + 没有 else 的 if：IrSpecDocTest 的真身（没有 continue，只是把命中的行放进 map）。
+    "src/test/java/fx8/FieldPatternDoc.java": """package fx8;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+final class FieldPatternDoc {
+
+    private static final Pattern ROW = Pattern.compile("^\|\s*(必填|可选)\s*\|$");
+
+    static Map<String, String> read(Path doc) throws Exception {
+        Map<String, String> rows = new LinkedHashMap<>();
+        for (String line : Files.readAllLines(doc)) {
+            Matcher matcher = ROW.matcher(line);
+            if (matcher.matches()) { // EXPECT: silent-skip/MED
+                rows.put(matcher.group(1), matcher.group(1));
+            }
+        }
+        return rows;
+    }
+}
+""",
+    "src/test/java/fx8/NarrowDocTable.java": """package fx8;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+final class NarrowDocTable {
+
+    private static final Pattern ROW = Pattern.compile("^(必填|可选)$");
+
+    static int countRecognised(Path doc) throws Exception {
+        int seen = 0;
+        for (String line : Files.readAllLines(doc)) {
+            Matcher matcher = ROW.matcher(line);
+            if (!matcher.matches()) {
+                continue; // EXPECT: silent-skip/MED
+            }
+            seen++;
+        }
+        return seen;
+    }
+
+    /** 反证：认不出的行必须报错，不许跳过。 */
+    static int countStrict(Path doc) throws Exception {
+        int seen = 0;
+        for (String line : Files.readAllLines(doc)) {
+            if (!line.isBlank()) {
+                seen++;
+            }
+        }
+        return seen; // EXPECT: none
+    }
+}
+""",
+
     # ================= 形态 1：已定义但无人消费 =================
     # ---- 正方向 ----
     "src/main/java/fx/Positives.java": '''package fx;
@@ -62,6 +127,49 @@ public final class Positives {
 enum Code {
     USED,
     NEVER_USED // EXPECT: unconsumed/HIGH
+}
+''',
+    # ============ 形态 1：registered-only 的三种形态必须分清（2026-11-30 主导者定） ============
+    # ① 注释里提到 ② 码表文件内部的自注册列表 —— 都不是产出；③ 码表文件之外的调用/抛出点 —— 才算。
+    # 少了这条反证，`notes.add(CODE.code() + " …")` 这种最典型的产出点会被算成「登记」，
+    # 于是真有产出点的码被报成 HIGH（假缺口）；而纯注释提过的码又可能被当成有人用过（假通过）。
+    "src/main/java/fx/gap/GapCode.java": '''package fx.gap;
+
+/** 码表：登记与产出分处两地。 */
+public enum GapCode {
+    PRODUCED_OUTSIDE("A"), // EXPECT: none
+    COMMENTED_ONLY("B"), // EXPECT: registered-only/HIGH
+    TABLE_ONLY("C"),     // EXPECT: registered-only/HIGH
+
+    private final String text;
+
+    GapCode(String text) {
+        this.text = text;
+    }
+
+    public String code() {
+        return text;
+    }
+
+    /** 本文件内的自注册列表：只登记，不算产出。 */
+    public static java.util.List<String> registered() {
+        return java.util.List.of(PRODUCED_OUTSIDE.code(), COMMENTED_ONLY.code(), TABLE_ONLY.code());
+    }
+}
+''',
+    "src/main/java/fx/gap/Producer.java": '''package fx.gap;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** 产出点在码表文件之外。注释里提到的 {@code GapCode.COMMENTED_ONLY} 不算产出。 */
+final class Producer {
+
+    List<String> notes() {
+        List<String> notes = new ArrayList<>();
+        notes.add(GapCode.PRODUCED_OUTSIDE.code() + " 一个内嵌库被跳过");
+        return notes;
+    }
 }
 ''',
     "src/main/java/fx/Shape.java": '''package fx;
@@ -257,10 +365,311 @@ final class Caller2 {
 public final class FakeEntrypoint {
 
     public void onInitialize() {
-        throw new UnsupportedOperationException("上游 ModInitializer 没有这个能力"); // EXPECT: none
+        throw new UnsupportedOperationException("上游 ModInitializer 没有这个能力"); // EXPECT: shim-api/LOW
     }
 }
 ''',
+    # ================= 形态 2 新增：注解元素常量 / 模板默认值 / 垫片 =================
+    "src/main/java/fx2/AnnotationElements.java": '''package fx2;
+
+import java.util.Optional;
+
+record AnnotationElements() {
+
+    Optional<Boolean> flag(String name) {
+        return Optional.empty();
+    }
+}
+''',
+    "src/main/java/fx2/AnnotationReaders.java": '''package fx2;
+
+/** 反证样本：注解元素容器被收下，读不读是两回事。 */
+public final class AnnotationReaders {
+
+    /** 收了却从不读，直接给常量。 */
+    public boolean cancellable(AnnotationElements annotation) {
+        return false; // EXPECT: annotation-constant/HIGH
+    }
+
+    /** 真读了注解元素，常量只是缺省值。 */
+    public boolean readsFlag(AnnotationElements annotation) {
+        return annotation.flag("cancellable").orElse(false); // EXPECT: none
+    }
+}
+''',
+    "src/main/java/fx2/TemplateBase.java": '''package fx2;
+
+/** 反证样本：模板默认值不是桩——子类会覆写它。 */
+abstract class TemplateBase {
+
+    boolean cancellable(AnnotationElements annotation) {
+        return false; // EXPECT: template-default/LOW
+    }
+}
+''',
+    "src/main/java/fx2/TemplateChild.java": '''package fx2;
+
+/** 真读注解元素的覆写，不是桩。 */
+final class TemplateChild extends TemplateBase {
+
+    @Override
+    boolean cancellable(AnnotationElements annotation) {
+        return annotation.flag("cancellable").orElse(false); // EXPECT: none
+    }
+}
+''',
+    "src/main/java/net/neoforged/bus/api/NeoEvent.java": '''package net.neoforged.bus.api;
+
+/** 反证：NeoForge 把 bus 搬到 net.neoforged，前缀表漏了它这 9 条就会被算成回归。 */
+public final class NeoEvent {
+
+    public boolean isCancelable() { // EXPECT: shim-api/LOW
+        return false;
+    }
+}
+''',
+    "src/main/java/net/fabricmc/api/FakeSupport.java": '''package net.fabricmc.api;
+
+/** 反证：垫片的公开成员由模组字节码调用，我们自己不调用属正常，单列不剔除。 */
+public final class FakeSupport {
+
+    public static boolean isDevelopmentEnvironment() { // EXPECT: shim-api/LOW
+        return false;
+    }
+}
+''',
+    # ================= 形态 4：测试假绿 =================
+    "src/test/java/fx4/FakeGreenTest.java": '''package fx4;
+
+import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+class FakeGreenTest {
+
+    @Disabled("先关掉")
+    @Test
+    void disabledCase() { // EXPECT: disabled-test/MED
+        assertEquals(1, 1);
+    }
+
+    @Test
+    void noAssertion() { // EXPECT: no-assertion/HIGH
+        "x".length();
+    }
+
+    @Test
+    void literalTrue() { // EXPECT: assert-true-literal/HIGH
+        assertTrue(true);
+    }
+
+    @Test
+    void onlyNotNull() { // EXPECT: null-only-assert/MED
+        assertNotNull("x");
+    }
+
+    @Test
+    void skipsWithoutReason() { // EXPECT: assume-skip/MED
+        assumeTrue(false);
+        assertEquals(1, 1);
+    }
+
+    @Test
+    void skipsWithReason() { // EXPECT: assume-skip/LOW
+        assumeTrue(false, "环境不在本机");
+        assertEquals(1, 1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {})
+    void emptySource(String value) { // EXPECT: empty-parameter-source/HIGH
+        assertEquals("x", value);
+    }
+
+    @Test
+    void honestCase() { // EXPECT: none
+        assertEquals(2, 1 + 1);
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    void junit4Style() { // EXPECT: none
+        throw new IllegalArgumentException("x");
+    }
+}
+''',
+    # ============ 形态 1 新增：注册表不算消费 / 整类未被调用 ============
+    "src/main/java/fx5/Code.java": '''package fx5;
+
+import java.util.List;
+
+/** 反证样本：码只登记进表，没有任何 throw / switch 用到它。 */
+enum Code {
+    NEVER_THROWN, // EXPECT: registered-only/HIGH
+    THROWN_BY_STRING; // EXPECT: registered-only/MED
+
+    static final List<Code> REGISTERED = List.of(
+            NEVER_THROWN,
+            THROWN_BY_STRING);
+}
+''',
+    "src/main/java/fx5/StringProducer.java": '''package fx5;
+
+/** 这个码以字符串形式产出，枚举常量本身没人用。 */
+public final class StringProducer {
+
+    static final String CODE = "THROWN_BY_STRING";
+}
+''',
+    "src/main/java/fx5/Orphan.java": '''package fx5;
+
+/** 反证样本：整个类都没人用。 */
+public final class Orphan { // EXPECT: class-unused/HIGH
+
+    public int value() {
+        return 1;
+    }
+}
+''',
+    "src/main/java/fx5/TestOnlyHelper.java": '''package fx5;
+
+/** 反证样本：只在测试里出现的类，产品链路没接。 */
+public final class TestOnlyHelper { // EXPECT: class-test-only/HIGH
+
+    public int value() {
+        return 2;
+    }
+}
+''',
+    "src/test/java/fx5/HelperTest.java": '''package fx5;
+
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+class HelperTest {
+
+    @Test
+    void usesHelper() {
+        assertEquals(2, new TestOnlyHelper().value());
+    }
+}
+''',
+    # ============ 形态 5：拒绝码台账 / 弃权密度 ============
+    "src/main/java/fx6/ExplicitAbstain.java": '''package fx6;
+
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
+
+@Retention(RetentionPolicy.SOURCE)
+@Target({ElementType.METHOD, ElementType.TYPE})
+public @interface ExplicitAbstain {
+    String clause();
+
+    String reason();
+}
+''',
+    "src/main/java/fx6/Refuse.java": '''package fx6;
+
+/** 反证样本：产品会抛一个码，但码表里没有它。 */
+public final class Refuse {
+
+    static void refuseModDefect(String code, String why) {
+    }
+
+    public void check(String name) {
+        if (name.isEmpty()) {
+            refuseModDefect("FX_UNREGISTERED_CODE", "名字为空"); // EXPECT: unregistered-code/MED
+        }
+    }
+}
+''',
+    "src/main/java/fx6/OptionalReason.java": '''package fx6;
+
+/** 反证样本：被 `Optional.of(...)` 装进返回值的枚举常量是**在用**，不是「只登记」。 */
+public enum OptionalReason {
+    USED_IN_OPTIONAL, // EXPECT: none
+}
+''',
+    "src/main/java/fx6/OptionalSite.java": '''package fx6;
+
+import java.util.Optional;
+
+public final class OptionalSite {
+
+    public Optional<OptionalReason> pick(boolean flag) {
+        if (flag) {
+            return Optional.of(OptionalReason.USED_IN_OPTIONAL);
+        }
+        return Optional.empty();
+    }
+}
+''',
+    "src/main/java/fx6/DraftSite.java": '''package fx6;
+
+import java.util.List;
+
+/** 反证样本：码是构造器的第一个实参，调用名里没有拒绝语义（`new Draft(\"CODE\", …)`）。 */
+public final class DraftSite {
+
+    record Draft(String code, String subject, String clause, String detail) {
+    }
+
+    record Issue(String code, String detail, List<String> locations) {
+    }
+
+    public void check(String name) {
+        new Draft("FX_DRAFT_SITE_CODE", name, "CLS-006", "两条转换路径都会把对方的声明当成不存在"); // EXPECT: unregistered-code/MED
+        new Issue("FX_ISSUE_SITE_CODE", "描述符不可解析", List.of()); // EXPECT: unregistered-code/MED
+        List.of("FX_OPCODE_A", "FX_OPCODE_B"); // EXPECT: none
+    }
+}
+''',
+    "src/main/java/fx6/Abstained.java": '''package fx6;
+
+/** 反证样本：一处弃权没写理由。 */
+public final class Abstained {
+
+    @ExplicitAbstain(clause = "CLS-003", reason = "") // EXPECT: abstain-without-reason/HIGH
+    private String missingReason() {
+        return "";
+    }
+
+    @ExplicitAbstain(clause = "CLS-003", reason = "ASM 回调约定：返回 null 表示调用方不需要回调")
+    private String hasReason() {
+        return null;
+    }
+}
+''',
+    "src/main/java/fx6/Dense.java": '''package fx6;
+
+/** 反证样本：同一个文件里弃权过多，闸门对它是信任而不是检查。 */
+public final class Dense {
+
+    @ExplicitAbstain(clause = "CLS-005", reason = "ClassLoader 的 parent 为 null 是 bootstrap 的合法表示") // EXPECT: abstain-density/MED
+    private String first() {
+        return null;
+    }
+
+    @ExplicitAbstain(clause = "CLS-005", reason = "上游 visitFrame 的 entries 约定")
+    private String second() {
+        return null;
+    }
+
+    @ExplicitAbstain(clause = "CLS-003", reason = "ASM visitField 返回 null 表示调用方不需要回调")
+    private String third() {
+        return null;
+    }
+}
+''',
+
 }
 
 
@@ -275,12 +684,21 @@ def write_fixtures(root: str) -> None:
 def scan(root: str):
     units, skipped_files = ha.collect_units(root)
     indexes = {u.rel: ha.classify_refs(u) for u in units}
+    ha.annotate_types(units)
+    by_simple, by_fqn = ha.build_hierarchy(units)
+    children = ha.build_children(by_fqn, by_simple)
     findings, skipped = [], {}
     f1, s1, _ = ha.shape1(units, indexes)
-    f2, s2, _ = ha.shape2(units)
-    findings += f1 + f2
+    f2, s2, _ = ha.shape2(units, children, by_fqn)
+    f4, s4, _stats = ha.shape4(units)
+    f5, s5, _stats5 = ha.shape5(units, indexes, ha.string_literal_index(units))
+    f8, s8 = ha.shape8(units)
+    findings += f1 + f2 + f4 + f5 + f8
     skipped.update(s1)
     skipped.update(s2)
+    skipped.update(s4)
+    skipped.update(s5)
+    skipped.update(s8)
     return units, findings, skipped, skipped_files
 
 
@@ -300,7 +718,7 @@ def gate_selfproof(root: str) -> int:
     """基线闸门自证：0 回归要认，新增 HIGH 要报回归，消失的 HIGH 要报修复。"""
     _u, f0, _s, _sf = scan(root)
     baseline = ha.build_baseline(f0, {"sha": "selfproof", "branch": "selfproof",
-                                      "scanned_at": "selfproof", "shapes": [1, 2]})
+                                      "scanned_at": "selfproof", "shapes": [1, 2, 4, 5]})
     diff_same = ha.compare_baseline(f0, baseline)
 
     extra = os.path.join(root, "src", "main", "java", "fx3")

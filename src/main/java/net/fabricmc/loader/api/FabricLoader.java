@@ -24,8 +24,10 @@ import net.fabricmc.loader.api.entrypoint.EntrypointContainer;
  *   <li>{@link #getEntrypoints(String, Class)} 一族：抛 {@link UnsupportedOperationException}——
  *       入口点由宿主的台账驱动，从这里再取一遍会让模组初始化跑第二遍；</li>
  *   <li>{@link #getObjectShare()}：答，内存表；</li>
- *   <li>{@link #getMappingResolver()}、{@link #getLaunchArguments(boolean)}、{@link #getGameInstance()}、
- *       {@link #getRawGameVersion()}：抛——我们还没有承载这些东西的答案。</li>
+ *   <li>{@link #getRawGameVersion()}：答，取自契约表 {@code contracts/version-identity.json}
+ *       （{@code LoaderIdentity}）——版本数字只能有一处来源；</li>
+ *   <li>{@link #getMappingResolver()}、{@link #getLaunchArguments(boolean)}、{@link #getGameInstance()}：
+ *       抛——我们还没有承载这些东西的答案。</li>
  * </ul>
  */
 public interface FabricLoader {
@@ -133,9 +135,17 @@ public interface FabricLoader {
             return EnvType.CLIENT;
         }
 
+        /**
+         * 原版版本号：读契约表 {@code contracts/version-identity.json} 的 {@code minecraft} 一条
+         * （{@code LoaderIdentity}），不在这里写常量。
+         *
+         * <p>为什么这次是「答」而不是抛：以前抛 UOE 的理由是「没有答案的来源」，现在契约表就是来源。
+         * 表读不到时 {@code LoaderIdentity} 会抛 {@code VERSION_IDENTITY_ABSENT} 并点名找过哪些位置——
+         * 那是**我们缺契约文件**，不是这个 API 没实现，两种结局的码不同、归属也不同。
+         */
         @Override
         public String getRawGameVersion() {
-            throw new UnsupportedOperationException("原版版本号还没有接到加载器 API（我们用自己的版本表）");
+            return dev.unimute.host.shims.LoaderIdentity.minecraft();
         }
 
         @Override

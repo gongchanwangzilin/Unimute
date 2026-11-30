@@ -236,7 +236,9 @@ public final class InjectTransform {
             int ordinal = candidates.indexOf(instruction);
             int landing = instruction.index() + at.shiftDelta();
             if (landing < 0 || landing >= facts.instructionCount()) {
-                sink.add(refuse(plan, TransformRejectionCode.AT_SHIFT_OUT_OF_RANGE,
+                // 上游 InjectionPoint.java:526-534：shift 把落点移出方法时**移除该落点并记一条消息**，
+                // 不抛错。所以这里不许用硬拒绝码，只能记成「这一轮没落点」交给 require 判。
+                sink.add(refuse(plan, TransformRejectionCode.AT_TARGET_ABSENT_IN_METHOD,
                         "匹配到的指令在第 " + instruction.index() + " 条，按 " + at.describe() + " 移动后是第 "
                                 + landing + " 条，而方法 " + plan.targetSelector() + " 只有 "
                                 + facts.instructionCount() + " 条指令"));
@@ -459,6 +461,18 @@ public final class InjectTransform {
             }
             return inWindow.isEmpty() ? List.of() : List.of(inWindow.get(inWindow.size() - 1));
         }
+        if (at.kind() == AtKind.CONSTANT) {
+            // 落在常量指令上：判别式来自 @At("CONSTANT") 的 args（AtReader 已保证它存在）。
+            List<HostScan.Instruction> matched = new ArrayList<>();
+            at.constant().ifPresent(probe -> {
+                for (HostScan.Instruction instruction : inWindow) {
+                    if (instruction.constant().filter(probe::matches).isPresent()) {
+                        matched.add(instruction);
+                    }
+                }
+            });
+            return matched;
+        }
         if (at.kind() == AtKind.RETURN) {
             List<HostScan.Instruction> matched = new ArrayList<>();
             for (HostScan.Instruction instruction : inWindow) {
@@ -591,10 +605,10 @@ public final class InjectTransform {
             return candidates;
         }
         if (wanted < -1) {
-            sink.add(refuse(plan, TransformRejectionCode.ORDINAL_OUT_OF_RANGE,
-                    at.kind() + " 注入点的 ordinal=" + wanted + " 既不是 -1（全部匹配），也不是 0.."
-                            + (candidates.size() - 1) + " 里的序号"));
-            return List.of();
+            // 上游 InjectionPointData.java:122 `this.ordinal = Math.max(-1, ordinal);`：
+            // 任何小于 -1 的值一律夹成 -1（= 全部匹配），上游从不因此报错。
+            // 此前我们按「既不是 -1 也不是序号」拒，是把上游的宽容翻成了我们的错误码。
+            return candidates;
         }
         if (wanted >= candidates.size()) {
             // 「这一轮没找到这个目标」，交给 require/expect 的计数规则；绝不挪到相邻指令上。
@@ -829,9 +843,12 @@ public final class InjectTransform {
         private void emitReturnFromCallbackInfo(PlannedSite site, String ciClass) {
             String member = site.site().member();
             Type returnType = Type.getReturnType(member.substring(member.indexOf('(')));
+            if (returnType.getSort() == Type.VOID) {
+                mv.visitInsn(Opcodes.RETURN);
+                return;
+            }
             mv.visitVarInsn(Opcodes.ALOAD, ciSlot);
             switch (returnType.getSort()) {
-                case Type.VOID -> mv.visitInsn(Opcodes.RETURN);
                 case Type.BOOLEAN -> readPrimitive(ciClass, "getReturnValueZ", "()Z", Opcodes.IRETURN);
                 case Type.BYTE -> readPrimitive(ciClass, "getReturnValueB", "()B", Opcodes.IRETURN);
                 case Type.CHAR -> readPrimitive(ciClass, "getReturnValueC", "()C", Opcodes.IRETURN);

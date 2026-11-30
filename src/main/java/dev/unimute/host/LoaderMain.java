@@ -331,6 +331,14 @@ public final class LoaderMain {
         for (String debt : pipeline.unmappedDebts()) {
             out.println("DEBT " + debt);
         }
+        // 逐件一行：缺口必须能分到件上，否则「缺口件不进分子」这条口径在整组的 stdout 上执行不了
+        // （此前只有 tally 里的总数 11，谁带着那 11 条要再猜一次）。
+        for (LoaderPipeline.ArtifactOutcome outcome : pipeline.artifactOutcomes()) {
+            out.println("artifact mod=" + (outcome.modIds().isEmpty() ? "-" : String.join(",", outcome.modIds()))
+                    + " gaps=" + outcome.debts().size()
+                    + " refused=" + outcome.refusals().size()
+                    + " file=" + outcome.artifact());
+        }
         if (strict && !pipeline.unmappedDebts().isEmpty()) {
             // 严格模式是我们自己验收时「有债就停」的开关，不是默认行为：默认带着缺口继续加载、逐条打印，
             // 玩家自己决定要不要冒险，但知情权不能省。
@@ -708,9 +716,6 @@ public final class LoaderMain {
         }
         // 宿主类只由我们的加载器定义（父加载器是平台加载器）：注入层返回的变换后字节由此上场。
         IntermediaryNames names = mappings == null ? null : IntermediaryNames.load(mappings, hostJar);
-        RemappedGameClasses game = names == null
-                ? null
-                : RemappedGameClasses.prepare(HostClassLoader.readClasses(hostJar), names);
         // 门面第一行：窗口标题与左下角身份都读这一行，绝不回落到 forge/fabric 字样。
         out.println("brand " + ClientBrand.brand(GAME_VERSION));
         out.println(names == null
@@ -733,6 +738,12 @@ public final class LoaderMain {
             out.println("library-source version-json=" + versionJson.getFileName() + " resolved=" + libraries.size());
         }
         out.println("host-libraries " + libraries.size());
+        // 重写视图必须在库表算完之后建，并且用**这一份** libraries：不带库的重写会在 netty/brigadier
+        // 这些库边界上断链，产出少一大截（真机：7436 输入只重写出 4562），下游表现为
+        // TARGET_METHOD_ABSENT 与 NoSuchMethodException——两个报错都不指向真正的因。
+        RemappedGameClasses game = names == null
+                ? null
+                : RemappedGameClasses.prepare(HostClassLoader.readClasses(hostJar), names, libraries);
         if (versionJson == null) {
             // 库清单只解析一次、只写一次：L3 的索引构建读同一个文件，两处不各解析一遍版本 json。
             // 形态按 L3 的约定：UTF-8，一行一个 jar 的绝对路径，空行与 # 开头的行忽略。
@@ -763,6 +774,13 @@ public final class LoaderMain {
         HostClassLoader.reportNamespaceOwnership(out::println);
         out.println("injection-class-table " + classTable.size() + " (host=" + hostClasses.size()
                 + " libraries=" + libraries.size() + ")");
+        // Access Transformer：模组声明的可见性放宽要在**任何原版类被定义之前**就位，
+        // 所以在这里装配（此时制品清单已齐），由 HostClassLoader 在定义原版类时应用。
+        // 制品自己的 AT 由 parse 逐件读（含 JiJ 嵌套 jar）；Forge 那 468 条 widening 是**我们自己的数据资产**，
+        // 随加载器发布在 classpath 上（dev/unimute/host/at/），不读玩家磁盘上的 forge-*-universal.jar。
+        AccessTransformers accessTransformers =
+                AccessTransformers.parse(new java.util.ArrayList<>(new java.util.LinkedHashSet<>(jarsByFileName.values())));
+        HostClassLoader.installAccessTransformers(accessTransformers);
         InjectionWiring.Applied injection = InjectionWiring.apply(mods, jarsByFileName, classTable);
         out.println(injection.summary());
         for (String line : injection.ledgerLines()) {
@@ -778,16 +796,20 @@ public final class LoaderMain {
                 : HostClassLoader.openRemapped(hostJar, injection.transformedClasses(), names, libraries)) {
             // 界面注入要用同一个加载器解析游戏类：登记在这里，注入处理器在游戏运行时会读它。
             HostLoaderHandle.set(hostLoader);
+            // 自证：宿主加载器里到底能不能取到 ASM。过去这一条只能靠「没报错」推断，
+            // 而真失败形态是点击/装配时的 NoClassDefFoundError，日志里看不到「查过」的证据。
+            out.println(HostClassLoader.asmProbe(hostLoader));
             // Forge 侧兼容垫片：FMLJavaModLoadingContext.get().getModEventBus() 拿到的是我们自己的总线。
-            int shims = ForgeCompat.install(hostLoader);
-            out.println("forge-shims defined=" + shims);
+            int shims = ForgeCompat.install();
+            out.println("forge-shims verified=" + shims);
             // Fabric 侧同理：ModInitializer 这类类型是我们给的，fabric-loader 不进运行时。
-            out.println("fabric-shims defined=" + FabricCompat.install(hostLoader));
+            out.println("fabric-shims verified=" + FabricCompat.install());
             EntrypointArgumentProvider arguments = ForgeEntrypointArguments.combined(
                     NeoForgeEntrypointArguments.declared(), ForgeEntrypointArguments.on(hostLoader));
+            // 出口传进去：入口点台账与落地台账走同一条流，不在这里写死 System.out。
             outcome = HostRunner.run(
                     mods, jarsByFileName, hostLoader, arguments, declarations(mods, jarsByFileName), TRACE_TICKS,
-                    classes);
+                    classes, out::println);
         }
         for (ForgeBusBridge.Listener listener : ForgeBusBridge.listeners()) {
             out.println(listener.line());
@@ -1167,14 +1189,16 @@ public final class LoaderMain {
             GapLedger.Reconciliation reconciliation = planned.reconciliationOf(modId);
             if (reconciliation == null) {
                 // 明细行不再以 PASS/REFUSED 开头：判决已在首行给出，明细只报事实，避免被误读成判决。
-                out.println("mod " + modId + " declaredMixins=unaccounted carriedMixins=unaccounted gaps=unaccounted"
-                        + " (对账缺失，按我方债计入分母)");
+                out.println("mod " + modId + " registeredMixins=unaccounted carriedMixins=unaccounted"
+                        + " gaps=unaccounted (对账缺失，按我方债计入分母)");
                 continue;
             }
             // 缺口是债不是通过：gaps>0 的制品在我们的明细里明确标成我方债，首行判决也随之变 REFUSED。
+            // registeredMixins 说的是「进了对账面的条数」（carried + gaps 恰好等于它），不是「制品声明了多少」——
+            // 一个字段答两个问题的那种错，读的人会把这一栏当分母。
             boolean clean = reconciliation.gaps() == 0;
             out.println("mod " + modId + (clean ? "" : " [我方债]")
-                    + " declaredMixins=" + reconciliation.declarations()
+                    + " registeredMixins=" + reconciliation.declarations()
                     + " carriedMixins=" + reconciliation.carried() + " gaps=" + reconciliation.gaps()
                     + (clean ? "" : " (我方债：缺口未承载，按 REFUSED 计入通过率分母，不进分子)"));
         }

@@ -97,7 +97,7 @@ class CarriedDeclarationsRoundTripTest {
                 "FABRIC",
                 UmIr.Side.BOTH,
                 new UmIr.Artifact("example.jar", "a".repeat(64), 1024L),
-                new UmIr.Identity("example", "1.0.0", "Example", List.of(), List.of(), List.of()),
+                new UmIr.Identity("example", "1.0.0", "Example", List.of(), List.of(), List.of(), List.of()),
                 List.of(),
                 List.of(config),
                 List.of(),

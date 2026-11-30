@@ -40,14 +40,22 @@ class ChainRewriteBoundaryTest {
         var rewrite = root.path("historyRewrite");
         int boundary = rewrite.path("atEntrySeq").asInt(0);
         String reason = rewrite.path("reason").asText("");
+        String lineage = boundaryLineage(rewrite);
 
         assertTrue(reason.strip().length() >= 30, () -> "边界必须写明为什么，实际理由是: " + reason);
+        // 链条目格式只允许一个分段点：新边界会把上一条原文收进 `previousBoundary`。
+        // 所以「点名被豁免的链条目与提交」这条判据必须问**整条边界谱系**，只问最外层等于
+        // 把前一条边界写下的证据当成不存在——而那条证据恰恰是后来者复核 seq 1–53 的唯一入口。
         assertTrue(
-                reason.contains("9586a4b8") && reason.contains("53"),
-                () -> "边界理由必须点名被豁免的链条目与提交，否则后来者无法复核: " + reason);
+                lineage.contains("9586a4b8") && lineage.contains("53"),
+                () -> "边界谱系必须点名被豁免的链条目与提交，否则后来者无法复核: " + lineage);
         assertTrue(
-                reason.contains("53") && reason.contains("锚"),
-                () -> "边界理由必须写清 seq 53 是与 seq 31 不同的病（清单改动之后才锚定）: " + reason);
+                lineage.contains("53") && lineage.contains("锚"),
+                () -> "边界谱系必须写清 seq 53 是与 seq 31 不同的病（清单改动之后才锚定）: " + lineage);
+        // 最外层那条也要点名它自己豁免的条目：谱系判据不能被上一条的原文顺带满足。
+        assertTrue(
+                reason.contains("105") || reason.contains("112") || reason.contains("31"),
+                () -> "最外层边界必须点名它自己豁免的链条目: " + reason);
         assertTrue(boundary >= 1, () -> "边界序号必须为正，实际: " + boundary);
         assertTrue(
                 boundary < count,
@@ -58,6 +66,17 @@ class ChainRewriteBoundaryTest {
                 lastEntry.path("seq").asInt(0) >= boundary,
                 "最后一条链条目必须在边界之后，否则边界之后没有任何条目需要校验");
         assertFalse(lastEntry.path("commit").asText("").isEmpty(), "最后一条链条目必须带 commit");
+    }
+
+    /** 边界谱系：本条的 reason + 逐层 `previousBoundary` 的 reason，按从新到旧拼接。 */
+    private static String boundaryLineage(com.fasterxml.jackson.databind.JsonNode boundaryNode) {
+        StringBuilder text = new StringBuilder();
+        var current = boundaryNode;
+        while (current.isObject() && !current.isEmpty()) {
+            text.append(current.path("reason").asText("")).append(System.lineSeparator());
+            current = current.path("previousBoundary");
+        }
+        return text.toString();
     }
 
     @Test

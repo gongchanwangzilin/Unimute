@@ -1,6 +1,7 @@
 package dev.unimute.convert;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import dev.unimute.preflight.host.MappingProfile;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -24,7 +25,6 @@ import java.util.Optional;
  */
 public final class RefMap {
 
-    private static final String DEFAULT_TABLE = "named:intermediary";
 
     /** 一个混合类自己的映射表：原名选择器 → {@code L<class>;member}。 */
     private record Entry(String targetClass, String member) {}
@@ -108,6 +108,22 @@ public final class RefMap {
      * 不能让它落进制品缺陷那条通道。
      */
     public static RefMap parse(byte[] json, java.util.Optional<SrgMapping> srgMapping) throws IOException {
+        return parse(json, srgMapping, MappingProfile.minecraft1201());
+    }
+
+    /**
+     * 同 {@link #parse(byte[], java.util.Optional)}，但「哪张表是运行期那张」由版本档案给出。
+     *
+     * <p>为什么不能写死一张表名：{@code data} 的键是「源:运行期」两个命名空间，运行期那一侧随版本变
+     * （1.20.1 是 intermediary，去混淆期就是 official 真名）。写死 {@code named:intermediary} 等于把
+     * 「哪个版本」钉在转换层里，加一个版本就得改这里。
+     *
+     * <p>多张表都声称产出运行期名时，先用档案声明的<b>制品侧命名空间</b>收窄（{@code named} 是 Mixin
+     * 自己的标签，不在档案里）；收窄后仍不唯一就抛——猜一个的后果是整批目标名按另一套空间解析，
+     * 而报错会指向模组。
+     */
+    public static RefMap parse(byte[] json, java.util.Optional<SrgMapping> srgMapping, MappingProfile profile)
+            throws IOException {
         JsonNode root = new ObjectMapper().readTree(json);
         RefMap refMap = new RefMap();
         refMap.srgMapping = srgMapping;
@@ -115,8 +131,9 @@ public final class RefMap {
         if (!mappings.isObject()) {
             return refMap;
         }
-        JsonNode table = root.path("data").path(DEFAULT_TABLE);
-        boolean hasNamedTable = table.isObject();
+        java.util.Optional<JsonNode> runtimeTable = runtimeTable(root.path("data"), profile);
+        boolean hasNamedTable = runtimeTable.isPresent();
+        JsonNode table = hasNamedTable ? runtimeTable.get() : root.path("data");
         for (Map.Entry<String, JsonNode> mixin : sorted(mappings)) {
             Map<String, Entry> entries = new LinkedHashMap<>();
             JsonNode named = hasNamedTable ? table.path(mixin.getKey()) : null;
@@ -148,6 +165,46 @@ public final class RefMap {
             }
         }
         return refMap;
+    }
+
+    /**
+     * {@code data} 里「运行期那一侧等于本档案」的那张表。
+     *
+     * <p>三种结局分明：没有 {@code data} → 空（退回顶层 {@code mappings}，那是真实 refmap 的常规形态）；
+     * 恰好一张 → 用它；两张以上都声称产出运行期名 → 先用档案声明的制品侧命名空间收窄，
+     * 仍不唯一就<b>抛</b>，不猜。
+     */
+    private static java.util.Optional<JsonNode> runtimeTable(JsonNode data, MappingProfile profile) {
+        if (!data.isObject()) {
+            return java.util.Optional.empty();
+        }
+        java.util.List<String> matching = new java.util.ArrayList<>();
+        java.util.Iterator<String> names = data.fieldNames();
+        while (names.hasNext()) {
+            String key = names.next();
+            int colon = key.lastIndexOf(':');
+            if (colon > 0 && key.substring(colon + 1).equals(profile.runtimeNamespace())) {
+                matching.add(key);
+            }
+        }
+        java.util.Collections.sort(matching);
+        if (matching.size() > 1) {
+            java.util.Set<String> artifactSides = new java.util.HashSet<>(profile.artifactNamespaces().values());
+            java.util.List<String> narrowed = new java.util.ArrayList<>();
+            for (String key : matching) {
+                if (artifactSides.contains(key.substring(0, key.lastIndexOf(':')))) {
+                    narrowed.add(key);
+                }
+            }
+            if (narrowed.size() == 1) {
+                return java.util.Optional.of(data.path(narrowed.get(0)));
+            }
+            throw new IllegalStateException("refmap 里有 " + matching.size() + " 张表都产出运行期命名空间 \""
+                    + profile.runtimeNamespace() + "\"：" + matching
+                    + "，按档案声明的制品命名空间 " + artifactSides + " 收窄后仍是 "
+                    + narrowed.size() + " 张：不知道哪张该用，不做选择");
+        }
+        return matching.isEmpty() ? java.util.Optional.empty() : java.util.Optional.of(data.path(matching.get(0)));
     }
 
     /**

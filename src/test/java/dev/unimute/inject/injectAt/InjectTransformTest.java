@@ -156,15 +156,20 @@ class InjectTransformTest {
     }
 
     @Test
-    void negativeOrdinalIsRefusedWithCode() {
+    void explicitMinusOneOrdinalMeansAllMatchesRatherThanARefusal() {
         byte[] host = TransformFixtures.host("run", "(Z)I", TransformFixtures.TWO_RETURNS);
 
+        // 旧断言记的是「显式 ordinal = -1 一律拒绝」。解析层现在把 -1 折成「缺席 = 全部匹配」——
+        // 这正是上游语义（`@At` 的 ordinal 默认就是 -1，含义是全部命中，不是取第一条）。
+        // 结果是：`ORDINAL_NEGATIVE_UNSUPPORTED` 此后只剩 `ordinal < -1` 可达，别把这个码当成没人产出。
         TransformResult result = InjectTransform.apply(
                 host,
                 List.of(TransformFixtures.injectPlan("run", "(Z)I", "onReturn()V", AtKind.RETURN, null, -1)),
                 handler("onReturn()V"));
 
-        assertEquals(List.of(TransformRejectionCode.ORDINAL_NEGATIVE_UNSUPPORTED), codes(result));
+        TransformResult.Transformed transformed =
+                assertInstanceOf(TransformResult.Transformed.class, result, "-1 是「全部匹配」，不是超出范围");
+        assertEquals(2, transformed.sites().size(), "两处 RETURN 都要注入，-1 不许被当成「取第一条」或「拒绝」");
     }
 
     @Test
@@ -176,7 +181,10 @@ class InjectTransformTest {
                 List.of(TransformFixtures.injectPlan("run", "(Z)I", "onReturn()V", AtKind.RETURN, null, 5)),
                 handler("onReturn()V"));
 
-        assertEquals(List.of(TransformRejectionCode.ORDINAL_OUT_OF_RANGE), codes(result));
+        // 旧断言记的是「ordinal 越界即拒」。上游 InjectionPointData.java:122 是
+        // this.ordinal = Math.max(-1, ordinal)（小于 -1 一律夹成 -1），越界只是「这一轮零命中」，
+        // 后果交给 require；shift 把落点移出方法也只是移除落点。所以这一档现在是「目标在本方法里没有」。
+        assertEquals(List.of(TransformRejectionCode.AT_TARGET_ABSENT_IN_METHOD), codes(result));
         assertTrue(rejections(result).get(0).reason().contains("2"), rejections(result).get(0).reason());
     }
 
@@ -189,7 +197,10 @@ class InjectTransformTest {
                 List.of(TransformFixtures.injectPlan("run", "()V", "onHead()V", AtKind.HEAD, null, 1)),
                 handler("onHead()V"));
 
-        assertEquals(List.of(TransformRejectionCode.ORDINAL_OUT_OF_RANGE), codes(result));
+        // 旧断言记的是「ordinal 越界即拒」。上游 InjectionPointData.java:122 是
+        // this.ordinal = Math.max(-1, ordinal)（小于 -1 一律夹成 -1），越界只是「这一轮零命中」，
+        // 后果交给 require；shift 把落点移出方法也只是移除落点。所以这一档现在是「目标在本方法里没有」。
+        assertEquals(List.of(TransformRejectionCode.AT_TARGET_ABSENT_IN_METHOD), codes(result));
     }
 
     @Test

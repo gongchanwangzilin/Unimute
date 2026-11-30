@@ -20,7 +20,7 @@ final class RedirectParser extends SelectorParser {
         super(
                 DESCRIPTOR,
                 InjectionKind.REDIRECT,
-                Set.of("method", "at", "remap", "require", "expect"),
+                Set.of("method", "at", "remap", "require", "expect", "allow", "slice"),
                 Set.of(AtKind.INVOKE, AtKind.FIELD, AtKind.NEW));
     }
 }

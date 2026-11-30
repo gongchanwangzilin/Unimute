@@ -1,0 +1,528 @@
+package dev.unimute.host;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.FieldVisitor;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
+
+/**
+ * Access Transformer（{@code META-INF/accesstransformer.cfg}）：把模组声明的可见性放宽**真的应用到宿主侧原版类**。
+ *
+ * <h2>为什么这是机制级的债</h2>
+ *
+ * <p>Forge 生态里模组**假设** AT 已经生效：它声明 {@code public net.minecraft.client.gui.Font m_92863_}，
+ * 然后直接 {@code getfield}。我们不应用 AT，运行期就是
+ * {@code IllegalAccessError: tried to access private field net.minecraft.class_7706.field_40200}——
+ * **报错指向模组，真相是我们少做了一步**。所以「解析不到」必须留痕（{@link #UNRESOLVED}）。
+ *
+ * <h2>命名是混的</h2>
+ *
+ * <p>真机原文（create 的 {@code accesstransformer.cfg}）：
+ * <pre>
+ * public net.minecraft.client.gui.Font m_92863_(Lnet/minecraft/resources/ResourceLocation;)… # getFontSet
+ * public net.minecraft.client.gui.screens.TitleScreen f_96729_ # panorama
+ * </pre>
+ * 类名是**官方拼写**、成员名是 **SRG**。所以解析时翻两次：官方类名 → intermediary（投影表正向），
+ * SRG 成员名 → intermediary（srg 表；SRG 名全工程唯一，这是名字级查找成立的依据）。
+ * **翻译在装配期做完**，运行期 {@link #apply} 只做一次名字比对——热路径上不再查表。
+ *
+ * <h2>来源有两处，缺一处就会漏规则</h2>
+ *
+ * <p>① 制品自己的 {@code META-INF/accesstransformer.cfg}（含 JiJ 嵌套 jar 各自一份）。
+ * ② **我们随加载器发布的 Forge widening 集**（{@code dev/unimute/host/at/}，见 {@link #BUNDLED_INDEX}）。
+ *
+ * <p>模组不仅假设自己的 AT 生效，还假设 Forge 那 468 条 widening 已经生效：真机上
+ * {@code com.tterrag.registrate.AbstractRegistrate} 直接 {@code getfield} {@code CreativeModeTabs} 的私有字段，
+ * 而那条在 **Forge 的 AT** 里，不在 create 自己的 39 条里。只读制品 AT 会继续报同一个错、症状一模一样。
+ *
+ * <p>为什么 ② 是我们的数据资产而不是运行期读上游 jar：那批 widening 定义的是我们对外声称实现的 API 面
+ * （我们答 {@code forge 47.4.28}），必须跟着我们自己的版本走；而玩家机器上不一定有
+ * {@code forge-*-universal.jar}（我们不是 Forge 环境）。所以生成时读一次、把来源与 jar sha 写进文件头，
+ * 运行期只从 classpath 读自己那份。
+ *
+ * <h2>作用面</h2>
+ *
+ * <p>只作用于**宿主侧原版类**。模组自己的类不经过这里：AT 放宽的是原版的可见性。
+ */
+final class AccessTransformers {
+
+    /** AT 目标解析不到：写明哪件制品、哪一行原文、断在哪一跳。 */
+    static final String UNRESOLVED = "ACCESS_TRANSFORMER_UNRESOLVED";
+
+    /**
+     * 随加载器发布的那份 widening 集没读到（资源不在 classpath 上、或它点名的文件不在）。
+     *
+     * <p>这一条必须响亮：症状是「AT 机制全对、规则也应用了，但只有模组自己那几十条」，
+     * 在日志里与「我们没实现 AT」长得一样。真机实测过一次：入口 jar 只打 {@code build/classes}、
+     * 没打 {@code build/resources}，于是 457 条 Forge widening 一条都没进来。
+     */
+    static final String SOURCE_MISSING = "ACCESS_TRANSFORMER_SOURCE_MISSING";
+
+    /** 配置文件在制品里的位置（JiJ 嵌套 jar 各自同名的一份也算）。 */
+    private static final String CONFIG = "META-INF/accesstransformer.cfg";
+
+    /** 随加载器发布的 AT 清单（{@code src/main/resources/} 下的资源）：一行一个文件名，{@code #} 开头是注释。 */
+    private static final String BUNDLED_INDEX = "dev/unimute/host/at/index.txt";
+
+    /** 那份清单里的文件名相对这个目录。 */
+    private static final String BUNDLED_DIR = "dev/unimute/host/at/";
+
+    private static final String NESTED_PREFIX = "META-INF/jarjar/";
+
+    private static final String JAR_SUFFIX = ".jar";
+
+    /**
+     * 已翻译到 intermediary 的一条规则：成员名也是 intermediary（整类规则时 {@code member} 为空）。
+     *
+     * @param access 归一后的可见性：{@code public}/{@code protected}/{@code private}/{@code default}
+     * @param finalMode {@code -} 去 final、{@code +} 加 final、空串表示不动 final
+     */
+    private record Rule(String member, String descriptor, boolean method, String access, String finalMode, String raw) {}
+
+    /** intermediary 类名 → 该类上的规则（文件顺序）。 */
+    private final Map<String, List<Rule>> byClass;
+
+    private final List<String> sources;
+
+    /** 随加载器发布的那份资产读到了几个文件、几条规则；模组那侧同理。分开报才看得出「少了哪一类」。 */
+    private final int bundledFiles;
+
+    private final int bundledRules;
+
+    private final int modFiles;
+
+    private final int modRules;
+
+    private AccessTransformers(Map<String, List<Rule>> byClass, List<String> sources, int bundledFiles,
+            int bundledRules, int modFiles, int modRules) {
+        this.byClass = byClass;
+        this.sources = List.copyOf(sources);
+        this.bundledFiles = bundledFiles;
+        this.bundledRules = bundledRules;
+        this.modFiles = modFiles;
+        this.modRules = modRules;
+    }
+
+    /**
+     * 收集这些制品（含 JiJ 嵌套 jar）里的 AT 声明，加上我们随加载器发布的那份 widening 集，
+     * 一起翻译到 intermediary。
+     *
+     * @param jars 制品路径
+     * @return 声明表；一件都没有时是一张空表（{@link #summary()} 会把「0 条」与「读过几处」一起报出来）
+     */
+    static AccessTransformers parse(List<Path> jars) {
+        Map<String, List<Rule>> byClass = new LinkedHashMap<>();
+        List<String> sources = new ArrayList<>();
+        int[] modRules = {0};
+        for (Path jar : jars) {
+            readConfig(jar, byClass, sources, modRules);
+        }
+        int modFiles = sources.size();
+        int[] bundledRules = {0};
+        readBundled(byClass, sources, bundledRules, modRules[0]);
+        return new AccessTransformers(byClass, sources, sources.size() - modFiles, bundledRules[0], modFiles,
+                modRules[0]);
+    }
+
+    /**
+     * 读我们自己的那份 widening 集（classpath 资源，不碰玩家磁盘上的上游 jar）。
+     *
+     * <p>缺清单是**能力缺口**而不是正常形态：那批 widening 是 API 面的一部分，缺了它模组会在运行期
+     * {@code IllegalAccessError}，而报错指向模组。所以这里记 {@link #SOURCE_MISSING} 而不是静默返回。
+     *
+     * <p>清单（{@code index.txt}）同时是**读取入口**与**校验清单**：它是唯一知道「这一版带哪几份 cfg」的地方，
+     * 所以不枚举目录（jar 里的目录枚举在两只加载器之间不通），也不把文件名写死在代码里（写死就成第二份真值）。
+     */
+    private static void readBundled(Map<String, List<Rule>> byClass, List<String> sources, int[] bundledRules,
+            int modRules) {
+        ClassLoader loader = AccessTransformers.class.getClassLoader();
+        byte[] index;
+        try (InputStream input = loader.getResourceAsStream(BUNDLED_INDEX)) {
+            if (input == null) {
+                HostBridge.recordGap(SOURCE_MISSING, "随加载器发布的 Forge AT 数据资产没读到（" + BUNDLED_INDEX
+                        + "，加载器 " + loader + "）：本次 AT 只剩模组自己声明的 " + modRules
+                        + " 条，Forge 面 widening（457 条）不会生效——那批模组会 IllegalAccessError，而报错指向模组");
+                return;
+            }
+            index = input.readAllBytes();
+        } catch (IOException unreadable) {
+            throw new IllegalStateException("AT 清单读不出来（classpath 资源）：" + BUNDLED_INDEX + " → " + unreadable,
+                    unreadable);
+        }
+        for (String line : new String(index, StandardCharsets.UTF_8).lines().toList()) {
+            String name = strip(line);
+            if (name.isEmpty()) {
+                continue;
+            }
+            String resource = BUNDLED_DIR + name;
+            byte[] content;
+            try (InputStream input = loader.getResourceAsStream(resource)) {
+                if (input == null) {
+                    HostBridge.recordGap(SOURCE_MISSING, "AT 清单点名的文件不在 classpath 上：" + resource
+                            + "（清单在，文件缺——入口 jar 只打了 classes、漏了 resources 就是这个形状）");
+                    continue;
+                }
+                content = input.readAllBytes();
+            } catch (IOException unreadable) {
+                throw new IllegalStateException("AT 文件读不出来（classpath 资源）：" + resource + " → " + unreadable,
+                        unreadable);
+            }
+            parseLines(content, "classpath!" + resource, byClass, sources, bundledRules);
+        }
+    }
+
+    private static void readConfig(Path jar, Map<String, List<Rule>> byClass, List<String> sources, int[] modRules) {
+        try (ZipFile zip = new ZipFile(jar.toFile())) {
+            if (zip.getEntry(CONFIG) != null) {
+                parseLines(readAll(zip, CONFIG), jar.getFileName() + "!" + CONFIG, byClass, sources, modRules);
+            }
+            for (String name : zipNames(zip)) {
+                if (name.startsWith(NESTED_PREFIX) && name.endsWith(JAR_SUFFIX)) {
+                    readNested(jar, zip, name, byClass, sources, modRules);
+                }
+            }
+        } catch (IOException unreadable) {
+            throw new IllegalStateException("制品读不出来（AT 解析）：" + jar + " → " + unreadable, unreadable);
+        }
+    }
+
+    /** JiJ 嵌套 jar 里自己的 AT：嵌套要按 ZipFile 打开，先落临时文件（ZipInputStream 不支持整包枚举）。 */
+    private static void readNested(Path jar, ZipFile zip, String entry, Map<String, List<Rule>> byClass,
+            List<String> sources, int[] modRules) {
+        Path temp;
+        try {
+            temp = Files.createTempFile("unimute-at-", ".jar");
+            temp.toFile().deleteOnExit();
+            Files.write(temp, readAll(zip, entry));
+        } catch (IOException failed) {
+            throw new IllegalStateException("嵌套制品落盘失败（AT）：" + jar + "!" + entry, failed);
+        }
+        try (ZipFile inner = new ZipFile(temp.toFile())) {
+            if (inner.getEntry(CONFIG) != null) {
+                parseLines(readAll(inner, CONFIG), jar.getFileName() + "!" + entry + "!" + CONFIG, byClass, sources,
+                        modRules);
+            }
+        } catch (IOException unreadable) {
+            throw new IllegalStateException("嵌套制品解析失败（AT）：" + jar + "!" + entry, unreadable);
+        }
+    }
+
+    private static List<String> zipNames(ZipFile zip) {
+        List<String> names = new ArrayList<>();
+        var entries = zip.entries();
+        while (entries.hasMoreElements()) {
+            names.add(entries.nextElement().getName());
+        }
+        return names;
+    }
+
+    private static byte[] readAll(ZipFile zip, String name) throws IOException {
+        ZipEntry entry = zip.getEntry(name);
+        try (InputStream input = zip.getInputStream(entry)) {
+            return input.readAllBytes();
+        }
+    }
+
+    private static void parseLines(byte[] content, String source, Map<String, List<Rule>> byClass,
+            List<String> sources, int[] rules) {
+        sources.add(source);
+        Optional<ModByteProjection.SrgBridge> bridge = ModByteProjection.srgBridge();
+        for (String line : new String(content, StandardCharsets.UTF_8).split("\n")) {
+            String stripped = strip(line);
+            if (stripped.isEmpty()) {
+                continue;
+            }
+            String[] parts = stripped.split("\\s+");
+            if (parts.length < 2) {
+                HostBridge.recordGap(UNRESOLVED, "AT 行语法不认识（来自 " + source + "）：" + stripped);
+                continue;
+            }
+            String access = parts[0];
+            String officialClass = parts[1].replace('.', '/');
+            Optional<String> intermediaryClass = bridge.flatMap(index -> index.intermediaryClassOf(officialClass));
+            if (intermediaryClass.isEmpty()) {
+                HostBridge.recordGap(UNRESOLVED, "AT 目标类定位不到：" + stripped + "（来自 " + source
+                        + "，官方类名 " + officialClass + "；" + (bridge.isEmpty()
+                                ? "本次启动没有映射表" : "投影表里没有这一行") + "）");
+                continue;
+            }
+            String target = intermediaryClass.get();
+            Optional<Rule> ruled = ruleOf(parts.length >= 3 ? parts[2] : "", access, stripped, bridge.get());
+            ruled.ifPresent(rule -> {
+                byClass.computeIfAbsent(target, unused -> new ArrayList<>()).add(rule);
+                rules[0]++;
+            });
+        }
+    }
+
+    /** {@code #} 之后是注释（真机那份文件每行都带一句原文注释）。 */
+    private static String strip(String line) {
+        int hash = line.indexOf('#');
+        String head = hash < 0 ? line : line.substring(0, hash);
+        return head.trim();
+    }
+
+    /**
+     * 成员名翻译成 intermediary；翻不出来记一条缺口并返回 null（这条规则不应用，但必须留痕）。
+     *
+     * <p><b>只按名字翻，不按描述符</b>：AT 文件里的描述符是官方拼写、字节里是 intermediary 拼写，
+     * 而 SRG 名全工程唯一——名字已经定得下这个成员，描述符这一跳只会多一个归一化点。
+     * 原文（含描述符）仍写进 {@link Rule#raw()}，出问题时要贴的就是它。
+     *
+     * <p><b>边界（别以为我们做了精确匹配）</b>：{@link Rule#descriptor()} 现在是空的，所以同一个类里
+     * **同名重载会被一起放宽**。对 {@code public} 无害（两条都该公开），对 {@code default} 会把本不该收窄的
+     * 那条也收窄。收窄形态在上游 AT 里极少（见 {@link #widen} 的写法），暂不为此加描述符精确化那一跳；
+     * 真要精确化，就在 here 填上 {@code Rule#descriptor()} 并让 {@link #widenMember} 的比对生效。
+     */
+    private static java.util.Optional<Rule> ruleOf(String member, String access, String raw,
+            ModByteProjection.SrgBridge bridge) {
+        java.util.Optional<Rule> modifier = withModifier(access, raw);
+        if (modifier.isEmpty()) {
+            return java.util.Optional.empty();
+        }
+        Rule head = modifier.get();
+        if (member.isEmpty()) {
+            return java.util.Optional.of(head);
+        }
+        int paren = member.indexOf('(');
+        String name = paren < 0 ? member : member.substring(0, paren);
+        if (name.equals("<init>")) {
+            // 构造器在字节码里就叫 <init>，映射表不重命名它。真机 Forge 的 468 条里有 136 条是这个形态，
+            // 若拿它去查 SRG 表会全部落空、产出 136 条假缺口——那比不应用更贵（台账从此不可读）。
+            return java.util.Optional.of(new Rule(name, "", true, head.access(), head.finalMode(), raw));
+        }
+        boolean method = paren >= 0 || name.startsWith("m_");
+        String translated = method ? bridge.methodName(name) : bridge.fieldName(name);
+        if (translated.isEmpty()) {
+            HostBridge.recordGap(UNRESOLVED, "AT 成员定位不到：" + raw + "（" + (method ? "方法" : "字段")
+                    + " " + name + "）");
+            return java.util.Optional.empty();
+        }
+        return java.util.Optional.of(new Rule(translated, "", method, head.access(), head.finalMode(), raw));
+    }
+
+    /**
+     * 拆上游的修饰符写法：基准四种（{@code public}/{@code protected}/{@code private}/{@code default}），
+     * 可带后缀 {@code -f}（去 final）或 {@code +f}（加 final）。
+     *
+     * <p>真机证据（我们随加载器发布的那份 468 条里有 17 条）：{@code public-f …f_92059_ # keyMappings}、
+     * {@code private-f …f_112441_}、{@code public+f}。**后缀必须在归一之前剥掉**：把 {@code public-f}
+     * 当未知修饰符处理会让那条规则落到「改成包私有」——放宽退化成收窄，症状是原本能访问的变成不能。
+     * 认不出来就记缺口，不许拿一个兜底值糊过去。
+     */
+    private static java.util.Optional<Rule> withModifier(String token, String raw) {
+        String level = token;
+        String finalMode = "";
+        if (level.endsWith("-f")) {
+            level = level.substring(0, level.length() - 2);
+            finalMode = "-";
+        } else if (level.endsWith("+f")) {
+            level = level.substring(0, level.length() - 2);
+            finalMode = "+";
+        }
+        if (!level.equals("public") && !level.equals("protected") && !level.equals("private")
+                && !level.equals("default")) {
+            HostBridge.recordGap(UNRESOLVED, "AT 修饰符不认识：" + raw + "（修饰符 " + token + "）");
+            return java.util.Optional.empty();
+        }
+        return java.util.Optional.of(new Rule("", "", false, level, finalMode, raw));
+    }
+
+    /** 一句话说明读过多少处、多少条、多少类（0 也要带自证：`files=` 就是「真的读了」）。 */
+    /**
+     * 随加载器发布的 AT 数据资产的内容指纹（index.txt + 它点名的每一份 cfg，按清单顺序拼接后 sha256）。
+     *
+     * <p>用途只有一个：编译视图的 provenance 要能回答「这份加宽按哪一版规则生成的」。
+     * 拿文件名当判据不行——同一份文件名在两次生成之间可能内容不同，而那正是「编译面与运行期读的不是同一批规则」
+     * 的成因。
+     */
+    static String bundledFingerprint() {
+        MessageDigest digest;
+        try {
+            digest = MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException absent) {
+            throw new IllegalStateException("这个 JVM 没有 SHA-256：AT 指纹无法生成", absent);
+        }
+        ClassLoader loader = AccessTransformers.class.getClassLoader();
+        byte[] index = resource(loader, BUNDLED_INDEX);
+        digest.update(index);
+        for (String line : new String(index, StandardCharsets.UTF_8).lines().toList()) {
+            String name = strip(line);
+            if (!name.isEmpty()) {
+                digest.update(resource(loader, BUNDLED_DIR + name));
+            }
+        }
+        StringBuilder text = new StringBuilder();
+        for (byte value : digest.digest()) {
+            text.append(Character.forDigit((value >> 4) & 0xF, 16)).append(Character.forDigit(value & 0xF, 16));
+        }
+        return text.toString();
+    }
+
+    /** 一份 classpath 资源的内容；缺失就是能力缺口，不返回空数组冒充「读到了 0 字节」。 */
+    private static byte[] resource(ClassLoader loader, String name) {
+        try (InputStream input = loader.getResourceAsStream(name)) {
+            if (input == null) {
+                throw new IllegalStateException("AT 数据资产不在 classpath 上：" + name
+                        + "（指纹与加宽编译视图都需要它；缺它就是入口 jar 漏打了 resources）");
+            }
+            return input.readAllBytes();
+        } catch (IOException unreadable) {
+            throw new IllegalStateException("AT 数据资产读不出来：" + name + " → " + unreadable, unreadable);
+        }
+    }
+
+    String summary() {
+        // bundled= 与 mod= 分开报：合成一个 rules= 时，下次少了那 457 条也只体现成「数字变小」，
+        // 而今天这一发正是「机制全对、随加载器发布的那份没进来」——它在合并计数里最不容易被看见。
+        return "access-transformers files=" + sources.size() + " bundled=" + bundledFiles + "(rules=" + bundledRules
+                + ") mod=" + modFiles + "(rules=" + modRules + ")"
+                + " classes=" + byClass.size()
+                + " rules=" + byClass.values().stream().mapToInt(List::size).sum()
+                + " sources=" + String.join(",", sources);
+    }
+
+    /** 已经在日志里报过「应用」了吗：一行足够，逐类打印会把启动日志刷满。 */
+    private volatile boolean appliedReported;
+
+    /**
+     * 应用自证：首次真正改写字节时打一行。
+     *
+     * <p>装配行回答「表里有什么」，这一行回答「表真的命中并改了字节」——两者分开，是因为
+     * 「装配了 456 条却没一条命中」在过去会表现成完全正常（日志里只有装配行，看不出应用没发生）。
+     */
+    void reportApplied(String intermediaryClass) {
+        if (appliedReported) {
+            return;
+        }
+        appliedReported = true;
+        List<Rule> rules = byClass.getOrDefault(intermediaryClass, List.of());
+        System.out.println("access-transformers applied class=" + intermediaryClass + " rules=" + rules.size()
+                + "（首次真正改写字节；此后同类不再逐条打印，总数见装配行）");
+    }
+
+    /** 索引到 intermediary 名上的规则条数：0 表示一条都没命中（映射表缺失或不匹配）。 */
+    int ruleCount() {
+        return byClass.values().stream().mapToInt(List::size).sum();
+    }
+
+    /** 类名（intermediary 内部名）→ 是否有规则；没有就跳过 ASM。 */
+    boolean covers(String intermediaryClass) {
+        return byClass.containsKey(intermediaryClass);
+    }
+
+    /**
+     * 对一份宿主侧原版字节应用 AT。
+     *
+     * @param intermediaryClass 目标类的 intermediary 内部名（规则表按它索引）
+     * @param bytes 原版字节
+     * @return 放宽了可见性的字节；没有规则命中时原样返回**同一个数组**
+     */
+    byte[] apply(String intermediaryClass, byte[] bytes) {
+        List<Rule> rules = byClass.getOrDefault(intermediaryClass, List.of());
+        boolean[] changed = {false};
+        ClassReader reader = new ClassReader(bytes);
+        ClassWriter writer = new ClassWriter(0);
+        reader.accept(new ClassVisitor(Opcodes.ASM9, writer) {
+            @Override
+            public void visit(int version, int access, String name, String signature, String superName,
+                    String[] interfaces) {
+                int widened = widenClass(access, rules);
+                changed[0] |= widened != access;
+                super.visit(version, widened, name, signature, superName, interfaces);
+            }
+
+            /**
+             * 嵌套类的可见性有两处：类自己的 {@code access_flags}，以及外层与本类里的
+             * {@code InnerClasses} 条目。javac 判「能不能引用这个嵌套类」读的是后者——只改前者时
+             * {@code javap} 会显示 public，而源码里照样「不可见」，症状与「AT 没生效」一模一样。
+             * 表按类名索引，因此这里按条目自己的名字另查一次（查不到规则的内层条目原样传递）。
+             */
+            @Override
+            public void visitInnerClass(String name, String outerName, String innerName, int access) {
+                int widened = widenClass(access, byClass.getOrDefault(name, List.of()));
+                changed[0] |= widened != access;
+                super.visitInnerClass(name, outerName, innerName, widened);
+            }
+
+            @Override
+            public FieldVisitor visitField(int access, String name, String descriptor, String signature, Object value) {
+                int widened = widenMember(access, rules, name, descriptor, false);
+                changed[0] |= widened != access;
+                return super.visitField(widened, name, descriptor, signature, value);
+            }
+
+            @Override
+            public MethodVisitor visitMethod(int access, String name, String descriptor, String signature,
+                    String[] exceptions) {
+                int widened = widenMember(access, rules, name, descriptor, true);
+                changed[0] |= widened != access;
+                return super.visitMethod(widened, name, descriptor, signature, exceptions);
+            }
+        }, 0);
+        return changed[0] ? writer.toByteArray() : bytes;
+    }
+
+    private static int widenClass(int access, List<Rule> rules) {
+        int widened = access;
+        for (Rule rule : rules) {
+            if (rule.member().isEmpty()) {
+                widened = widen(widened, rule.access(), rule.finalMode());
+            }
+        }
+        return widened;
+    }
+
+    private static int widenMember(int access, List<Rule> rules, String name, String descriptor, boolean method) {
+        int widened = access;
+        for (Rule rule : rules) {
+            if (rule.member().isEmpty() || !rule.member().equals(name) || rule.method() != method) {
+                continue;
+            }
+            if (!rule.descriptor().isEmpty() && !rule.descriptor().equals(descriptor)) {
+                continue;
+            }
+            widened = widen(widened, rule.access(), rule.finalMode());
+        }
+        return widened;
+    }
+
+    /**
+     * 可见性按基准四种改写，{@code final} 只按后缀动（{@code -f} 去、{@code +f} 加、无后缀不动）。
+     *
+     * <p>上游就是这么分的两件事：{@code public} 只改可见性，要松开 {@code final} 必须写 {@code public-f}。
+     * 我们此前把「{@code public} 一律顺带清 final」写死，既不是上游语义，也会让 {@code public+f} 这类
+     * 明文要求「加 final」的规则反过来被清掉。
+     */
+    private static int widen(int access, String level, String finalMode) {
+        int cleared = access & ~(Opcodes.ACC_PUBLIC | Opcodes.ACC_PROTECTED | Opcodes.ACC_PRIVATE);
+        int visible = switch (level) {
+            case "public" -> cleared | Opcodes.ACC_PUBLIC;
+            case "protected" -> cleared | Opcodes.ACC_PROTECTED;
+            case "private" -> cleared | Opcodes.ACC_PRIVATE;
+            default -> cleared;
+        };
+        return switch (finalMode) {
+            case "-" -> visible & ~Opcodes.ACC_FINAL;
+            case "+" -> visible | Opcodes.ACC_FINAL;
+            default -> visible;
+        };
+    }
+}

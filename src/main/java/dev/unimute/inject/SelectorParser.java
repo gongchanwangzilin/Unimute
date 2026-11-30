@@ -74,6 +74,15 @@ abstract class SelectorParser implements InjectionAnnotationParser {
         }
         OptionalInt require = intElement(context, annotation, "require", rejections);
         OptionalInt expect = intElement(context, annotation, "expect", rejections);
+        OptionalInt allow = intElement(context, annotation, "allow", rejections);
+        List<ConstantMatch> constants = constantMatches(context, annotation, rejections);
+        if (!allow.isEmpty() && allow.getAsInt() < 0) {
+            // 上游 allow 的缺省值是 -1（没有上限），显式写负数与缺省等价；但写别的负数没有定义，
+            // 按「不确定就拒绝」处理，不把它当成「没有上限」糊过去。
+            rejections.add(refuse(context, InjectionRejectionCode.ELEMENT_UNSUPPORTED,
+                    "allow=" + allow.getAsInt() + " 是负数：上游只把 -1 当作「没有上限」"));
+            return new AnnotationParse(List.of(), rejections);
+        }
         if (!require.isEmpty() && require.getAsInt() < 0) {
             rejections.add(refuse(context, InjectionRejectionCode.ELEMENT_UNSUPPORTED,
                     "require=" + require.getAsInt() + " 是负数：上游只用非负整数表示「至少要几处匹配」，负值没有定义"));
@@ -92,7 +101,7 @@ abstract class SelectorParser implements InjectionAnnotationParser {
                 if (special.isPresent()) {
                     if (at.isPresent()) {
                         collectSpecial(context, special.get(), at.get(), slice, cancellable(annotation), require, expect,
-                                plans, rejections);
+                                allow, constants, plans, rejections);
                     }
                     continue;
                 }
@@ -105,7 +114,7 @@ abstract class SelectorParser implements InjectionAnnotationParser {
             }
             if (at.isPresent()) {
                 collect(context, selector, member.get(), at.get(), slice, cancellable(annotation), require, expect,
-                        plans, rejections);
+                        allow, constants, plans, rejections);
             }
         }
         return new AnnotationParse(plans, rejections);
@@ -183,6 +192,8 @@ abstract class SelectorParser implements InjectionAnnotationParser {
             boolean cancellable,
             OptionalInt require,
             OptionalInt expect,
+            OptionalInt allow,
+            List<ConstantMatch> constants,
             List<InjectionPlan> plans,
             List<InjectionRejection> rejections) {
         for (String targetClass : context.targetClasses()) {
@@ -205,8 +216,8 @@ abstract class SelectorParser implements InjectionAnnotationParser {
             for (String selector : matched) {
                 Optional<Member> member = Member.parse(selector);
                 if (member.isPresent()) {
-                    collect(context, selector, member.get(), at, slice, cancellable, require, expect, plans,
-                            rejections);
+                    collect(context, selector, member.get(), at, slice, cancellable, require, expect, allow, constants,
+                            plans, rejections);
                 }
             }
         }
@@ -222,6 +233,8 @@ abstract class SelectorParser implements InjectionAnnotationParser {
             boolean cancellable,
             OptionalInt require,
             OptionalInt expect,
+            OptionalInt allow,
+            List<ConstantMatch> constants,
             List<InjectionPlan> plans,
             List<InjectionRejection> rejections) {
         for (String targetClass : context.targetClasses()) {
@@ -236,17 +249,58 @@ abstract class SelectorParser implements InjectionAnnotationParser {
             if (!TargetChecks.requireDeclared(context, targetClass, resolved.get().selector(), rejections)) {
                 continue;
             }
-            plans.add(new InjectionPlan(
-                    targetClass,
-                    resolved.get().name(),
-                    resolved.get().descriptor(),
-                    kind,
-                    context.handlerMember(),
-                    Optional.of(at),
-                    slice,
-                    new SourceRef(context.mixinClass(), "@" + annotationName(), context.handlerMember()),
-                    cancellable, selector, Optional.empty(), require, expect));
+            if (constants.isEmpty()) {
+                if (kind.requiresConstant()) {
+                    // 判别式一个都没读出来（全被拒）：此时既不能按「没有判别式」放行，也不能造一条
+                    // 不带判别式的 MODIFY_CONSTANT 计划——那条计划在 InjectionPlan 里根本不合法。
+                    continue;
+                }
+                plans.add(new InjectionPlan(
+                        targetClass,
+                        resolved.get().name(),
+                        Optional.of(resolved.get().descriptor()),
+                        kind,
+                        context.handlerMember(),
+                        Optional.of(at),
+                        slice,
+                        new SourceRef(context.mixinClass(), "@" + annotationName(), context.handlerMember()),
+                        cancellable, selector, Optional.empty(), require, expect, Optional.empty(), allow,
+                        Optional.empty()));
+                continue;
+            }
+            for (ConstantMatch constant : constants) {
+                plans.add(new InjectionPlan(
+                        targetClass,
+                        resolved.get().name(),
+                        Optional.of(resolved.get().descriptor()),
+                        kind,
+                        context.handlerMember(),
+                        Optional.of(at),
+                        slice,
+                        new SourceRef(context.mixinClass(), "@" + annotationName(), context.handlerMember()),
+                        cancellable, selector, Optional.empty(), require, expect, Optional.of(constant), allow,
+                        Optional.empty()));
+            }
         }
+    }
+
+    /**
+     * 注解给出的 {@code @Constant} 判别式；只有 {@code @ModifyConstant} 有这一维。
+     *
+     * <p>返回<b>列表</b>而不是单个：上游 {@code constant = {@Constant(...), @Constant(...)}} 的每一份都是
+     * 一条独立的注入点，少展开一份就少一处注入。其余注解返回空，注入点由 {@code at} 描述。
+     */
+    List<ConstantMatch> constantMatches(
+            ParseContext context, AnnotationElements annotation, List<InjectionRejection> rejections) {
+        return List.of();
+    }
+
+
+    /**
+     * 白名单之外的元素里，有些拒绝时要给**专码**（码与理由都不一样）。默认没有，交给通用拒绝。
+     */
+    protected Optional<InjectionRejection> specialElementRefusal(ParseContext context, String name) {
+        return Optional.empty();
     }
 
     /** 白名单之外的元素一律拒绝：宁可要求模组侧删掉，也不假装解释了一个会改变语义的元素。 */
@@ -254,8 +308,9 @@ abstract class SelectorParser implements InjectionAnnotationParser {
             ParseContext context, AnnotationElements annotation, List<InjectionRejection> sink) {
         for (String name : annotation.names()) {
             if (!elements.contains(name)) {
-                sink.add(refuse(context, InjectionRejectionCode.ELEMENT_UNSUPPORTED,
-                        "@" + annotationName() + " 的元素 " + name + " 在本骨架里未被解释，忽略会改变注入语义"));
+                sink.add(specialElementRefusal(context, name).orElseGet(() -> refuse(context,
+                        InjectionRejectionCode.ELEMENT_UNSUPPORTED,
+                        "@" + annotationName() + " 的元素 " + name + " 在本骨架里未被解释，忽略会改变注入语义")));
             }
         }
     }
@@ -286,7 +341,8 @@ abstract class SelectorParser implements InjectionAnnotationParser {
 
     private static InjectionRejection refuse(
             ParseContext context, InjectionRejectionCode code, String reason) {
-        return new InjectionRejection(code, context.mixinClass(), context.handlerMember(), reason);
+        return new InjectionRejection(code, context.mixinClass(), context.handlerMember(), reason,
+                context.soleTargetOrEmpty());
     }
 
     /** 已拆分并校验过的目标成员。 */

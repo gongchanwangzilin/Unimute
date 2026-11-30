@@ -63,9 +63,6 @@ public enum TransformRejectionCode {
     /** {@code @Slice} 的区间下界落在上界之后（区间大小为负）。 */
     SLICE_REVERSED,
 
-    /** {@code ordinal} 超出实际命中数。 */
-    ORDINAL_OUT_OF_RANGE,
-
     /**
      * 改写后的字节码没过 ASM 的分析式校验器：栈形状、局部变量槽或帧与改写后的指令不符。
      *
@@ -106,9 +103,6 @@ public enum TransformRejectionCode {
     /** 重算栈帧时需要公共父类，但这批类型里有解析不到的（不在本 JVM 的类路径上）：宁可拒绝也不编一个父类。 */
     FRAME_HIERARCHY_UNRESOLVED,
 
-    /** {@code @At.shift} 把注入点移出了方法体：匹配到了，但移动后的位置没有指令。 */
-    AT_SHIFT_OUT_OF_RANGE,
-
     /** {@code cancellable} 用在了有返回值的方法上：短路要返回 {@code CallbackInfoReturnable} 的默认值，本变换器还没做。 */
     CANCELLABLE_RETURN_VALUE_UNSUPPORTED,
 
@@ -117,6 +111,24 @@ public enum TransformRejectionCode {
 
     /** 实例处理器落在静态目标方法上：槽 0 不是 {@code this}，没有接收者可以压进栈。 */
     INSTANCE_HANDLER_IN_STATIC_TARGET,
+
+    /** {@code @ModifyConstant} 的处理器形状与常量不匹配（形参/返回类型不是那个常量类型）。 */
+    CONSTANT_HANDLER_SHAPE_UNSUPPORTED,
+
+    /** {@code @ModifyConstant} 处理器多出的形参不是目标方法形参的前缀。 */
+    CONSTANT_HANDLER_CAPTURE_MISMATCH,
+
+    /**
+     * {@code @ModifyConstant} 打的是 {@code INSTANCEOF} 指令，而处理器返回类型不是 {@code boolean}。
+     *
+     * <p>上游 {@code RedirectInjector.injectAtInstanceOf} 支持 {@code Z} 与 {@code Ljava/lang/Class;}
+     * 两种；后者要额外发一个 null 检查与 {@code isAssignableFrom}，本层不实现，带码拒绝而不是退回成
+     * 静态布尔形态——那会改变 {@code instanceof} 的语义。
+     */
+    CONSTANT_INSTANCEOF_HANDLER_UNSUPPORTED,
+
+    /** {@code @ModifyConstant} 的判别式与命中到的指令形态不符（例如 classValue 命中了 CHECKCAST）。 */
+    CONSTANT_POINT_UNSUPPORTED,
 
     /** {@code @Redirect} 指向构造器（{@code <init>}/{@code <clinit>}）：改写需要工厂式语义，本变换器不实现。 */
     REDIRECT_INIT_UNSUPPORTED,
@@ -129,6 +141,7 @@ public enum TransformRejectionCode {
 
     /** 注解写了 {@code expect = N}（作者对「这里应该有几处」的断言），实测匹配数与之不符。 */
     REDIRECT_EXPECT_MISMATCH,
+
 
     /**
      * {@code @Redirect} 处理器多出的形参与目标方法形参对不上：上游约定是「多出的形参按顺序逐个接收目标方法的

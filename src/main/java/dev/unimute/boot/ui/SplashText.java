@@ -22,6 +22,8 @@ public final class SplashText {
         ZH.put("total", "共");
         ZH.put("mod", "模组");
         ZH.put("waiting", "等待主循环");
+        ZH.put("overlay", "加载中：界面置顶，资源读完就交棒给标题屏");
+        ZH.put("ready", "标题屏已就绪，交棒");
         ZH.put("observed", "已确认");
         ZH.put("noMods", "无模组（仅原版）");
         ZH.put("refused", "启动被拒绝");
@@ -36,6 +38,10 @@ public final class SplashText {
         ZH.put("crashFile", "崩溃文件");
         ZH.put("reportFile", "报告");
         ZH.put("firstFrame", "首帧");
+        ZH.put("code", "码");
+        ZH.put("reason", "理由（读不完可滚，完整内容见崩溃文件）");
+        ZH.put("copy", "复制");
+        ZH.put("copied", "已复制");
         ZH.put("close", "关闭");
         ZH.put("unwritten", "未写出");
         ZH.put("notYet", "（尚未生成，加载未到落盘阶段）");
@@ -47,6 +53,8 @@ public final class SplashText {
         EN.put("total", "of");
         EN.put("mod", "mod");
         EN.put("waiting", "waiting for the client");
+        EN.put("overlay", "loading: our panel stays on top until resources finish");
+        EN.put("ready", "title screen ready, handing over");
         EN.put("observed", "confirmed");
         EN.put("noMods", "no mods (vanilla only)");
         EN.put("refused", "launch refused");
@@ -61,6 +69,10 @@ public final class SplashText {
         EN.put("crashFile", "crash file");
         EN.put("reportFile", "report");
         EN.put("firstFrame", "first frame");
+        EN.put("code", "code");
+        EN.put("reason", "reason (scrolls; full text is in the crash file)");
+        EN.put("copy", "copy");
+        EN.put("copied", "copied");
         EN.put("close", "close");
         EN.put("unwritten", "not written");
         EN.put("notYet", " (not generated yet: loading never reached the point that writes it)");

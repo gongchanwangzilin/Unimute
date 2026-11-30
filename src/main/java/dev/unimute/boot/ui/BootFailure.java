@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.Optional;
+import dev.unimute.failure.LoadReport;
 
 /**
  * 启动前失败的证据（XKX-18）：<b>先落到盘上，再让人看见</b>。
@@ -95,8 +96,8 @@ public final class BootFailure {
     /** 落盘结果：两个文件各自的状态。 */
     public record Evidence(Written crash, Written report) {}
 
-    /** 失败页上的全部内容。 */
-    public record Page(String conclusion, String firstFrame, Evidence evidence) {
+    /** 失败页上的全部内容。{@code code} 单独一格：码是结论里最该先被看到的部分，不许只藏在长文里。 */
+    public record Page(String code, String conclusion, String firstFrame, Evidence evidence) {
 
         /** stdout 上的一行：证据落在哪、结论是什么，脚本按它判有没有落盘。 */
         public String statusLine() {
@@ -116,6 +117,7 @@ public final class BootFailure {
     public static Page page(Kind kind, String code, String detail, Throwable original, Path gameDirectory) {
         SplashText text = screenText();
         return new Page(
+                code,
                 conclusion(text, kind, code, detail),
                 firstFrame(original, detail),
                 write(gameDirectory, code, detail, original));
@@ -232,6 +234,8 @@ public final class BootFailure {
         ObjectMapper mapper = new ObjectMapper();
         ObjectNode root = mapper.createObjectNode();
         root.put("reportVersion", 1);
+        // 最小报告也要带 run 身份：读方按「哪个进程写的」判本轮，缺这个字段的报告会被读成上一轮的。
+        LoadReport.putRunIdentity(root);
         root.put("producer", "boot");
         root.put("verdict", "REFUSED");
         root.put("code", code);
@@ -268,30 +272,91 @@ public final class BootFailure {
     }
 
     /**
-     * 首帧：有原始异常就取它的前三帧；只有文字明细时取前几行的开头。
+     * 整条原因链，外层在前、<b>最内层在最后</b>。整个类里只有这一处走 cause 链。
      *
-     * <p>整段栈不进界面——界面上放三段以内，整段在崩溃记录里。这不是丢证据，是把证据放到该在的地方。
+     * <p>循环引用（自定义 {@code initCause} 能造出来）在这里截断并留痕，不靠调用方各自设防。
+     */
+    static java.util.List<Throwable> causeChain(Throwable original) {
+        java.util.List<Throwable> chain = new java.util.ArrayList<>();
+        java.util.Set<Throwable> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        Throwable layer = original;
+        while (layer != null && seen.add(layer)) {
+            chain.add(layer);
+            layer = layer.getCause();
+        }
+        return chain;
+    }
+
+    /**
+     * 首帧：<b>整条原因链一层都不许省</b>（外层 → 最内层），每层至多 {@link #FRAME_ROWS} 帧。
+     *
+     * <p>为什么必须走到最深：主导者裁定「模组的类初始化失败不许穿到 {@code Main.main}，只能记成能力缺口」，
+     * 而这条裁定要能执行，前提是日志能分清两种失败——外层 {@code ExceptionInInitializerError: 某某初始化失败}
+     * 与最内层 {@code NoClassDefFoundError: …/VertexSorters}。只印一层时，这两种在日志上长得一模一样：
+     * 同一个现象、两种归因，一条记缺口、一条记崩溃，裁定就成了空话。
+     *
+     * <p>整段栈仍不进界面：每层三段，够看出「炸在哪」；完整栈在崩溃记录里。这不是丢证据，是把证据放到该在的地方。
      */
     static String firstFrame(Throwable original, String detail) {
-        if (original != null) {
-            StringBuilder frame = new StringBuilder(original.toString());
-            StackTraceElement[] trace = original.getStackTrace();
+        if (original == null) {
+            String[] rows = detail == null ? new String[0] : detail.split("\\R");
+            StringBuilder frame = new StringBuilder();
+            for (int index = 0; index < Math.min(FRAME_ROWS, rows.length); index++) {
+                String row = rows[index].strip();
+                if (index > 0) {
+                    frame.append(NEWLINE);
+                }
+                frame.append(row.length() > FRAME_LENGTH ? row.substring(0, FRAME_LENGTH) + "…" : row);
+            }
+            return frame.length() == 0 ? "(明细为空：这一条没有携带证据，需要复查产出点)" : frame.toString();
+        }
+        java.util.List<Throwable> chain = causeChain(original);
+        // 最后一层的 cause 非空却没被跟下去，只可能是它已经在这条链上出现过（循环引用）。
+        boolean cycles = chain.get(chain.size() - 1).getCause() != null;
+        StringBuilder frame = new StringBuilder();
+        for (int depth = 0; depth < chain.size(); depth++) {
+            if (depth > 0) {
+                frame.append(NEWLINE).append("Caused by: ");
+            }
+            Throwable layer = chain.get(depth);
+            frame.append(layer);
+            StackTraceElement[] trace = layer.getStackTrace();
             for (int index = 0; index < Math.min(FRAME_ROWS, trace.length); index++) {
                 frame.append(NEWLINE).append("    at ").append(trace[index]);
             }
-            return frame.toString();
         }
-        String[] rows = detail == null ? new String[0] : detail.split("\\R");
-        StringBuilder frame = new StringBuilder();
-        for (int index = 0; index < Math.min(FRAME_ROWS, rows.length); index++) {
-            String row = rows[index].strip();
-            if (index > 0) {
-                frame.append(NEWLINE);
-            }
-            frame.append(row.length() > FRAME_LENGTH ? row.substring(0, FRAME_LENGTH) + "…" : row);
+        if (cycles) {
+            frame.append(NEWLINE).append("(原因链在此处循环引用，已在第 ").append(chain.size()).append(" 层停下)");
         }
-        return frame.length() == 0 ? "(明细为空：这一条没有携带证据，需要复查产出点)" : frame.toString();
+        return frame.toString();
     }
+
+    /**
+     * 最内层那一行——给机器读的 {@code UNIMUTE_CRASH … first-frame=} 用。
+     *
+     * <p>它必须是<b>最深</b>那一层（例如 {@code NoClassDefFoundError: …/VertexSorters}），不是外层那个
+     * 「某某初始化失败」：外层那行两种失败共用，拿它归因等于没归因。取的是 {@link #causeChain} 的最后一个，
+     * 与界面上那条链同一份判断，不另算一份。
+     */
+    public static String deepestLine(Throwable original, String detail) {
+        if (original == null) {
+            String text = detail == null ? "" : detail.strip();
+            int breakAt = text.indexOf('\n');
+            if (breakAt >= 0) {
+                text = text.substring(0, breakAt).strip();
+            }
+            return text.isEmpty() ? "(明细为空：这一条没有携带证据，需要复查产出点)" : flatten(text);
+        }
+        java.util.List<Throwable> chain = causeChain(original);
+        return flatten(chain.get(chain.size() - 1).toString());
+    }
+
+    /** 机器读的那一行必须是**一行**：原因里的换行折成空格，长度按首帧的同一把尺子截。 */
+    private static String flatten(String line) {
+        String single = line.replace('\r', ' ').replace('\n', ' ');
+        return single.length() > FRAME_LENGTH ? single.substring(0, FRAME_LENGTH) + "…" : single;
+    }
+
 
     /** 「这一格没写成」的唯一出口：原因原样打到 stdout 并带回页面，不做静默兜底。 */
     private static Written reportDefect(String reason) {

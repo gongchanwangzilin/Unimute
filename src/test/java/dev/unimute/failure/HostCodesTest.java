@@ -52,7 +52,11 @@ class HostCodesTest {
         assertTrue(HostCodes.describe("SOMETHING_ELSE").isEmpty(), "未登记的码不许猜人话");
         assertTrue(HostCodes.attribution("SOMETHING_ELSE").isEmpty());
         assertFalse(HostCodes.isRegistered(null));
-        assertEquals(6, HostCodes.all().size(), "六个宿主诊断码，删一个就要同时改产出点");
+        // 计数从 14 回到 10：UI_NOTICE_* 四个码随「通知浮层」一起删除（用户口径「UI 在游戏本体上改得有些过」，
+        // 游戏本体只留窗口标题品牌与标题屏的 + Mods，报告回到启动摘要 / unimute-report.json / Mods 屏三处出口）。
+        // 计数的作用没变：删一个码必须同时改产出点，加一个码必须同时有产出点——
+        // 所以这条数只该跟着「表与产出点同改」一起动。
+        assertEquals(10, HostCodes.all().size(), "宿主诊断码表与产出点必须一一对应，加一个就要同时加产出点");
     }
 
     /** 在源码里找「宿主侧」的常量产出点：{@code "..._UNSUPPORTED"} 这类大写串，取本表家族。 */

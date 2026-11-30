@@ -6,6 +6,7 @@ import dev.unimute.convert.ConversionCache;
 import dev.unimute.convert.DescriptorVersion;
 import dev.unimute.convert.GapLedger;
 import dev.unimute.convert.MemberNamespace;
+import dev.unimute.convert.TargetProjection;
 import dev.unimute.convert.MixinClassReader;
 import dev.unimute.convert.MixinOrdering;
 import dev.unimute.convert.ModAuthors;
@@ -22,6 +23,7 @@ import dev.unimute.failure.FailureClassifier;
 import dev.unimute.failure.FailureKind;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.failure.Refusals;
+import dev.unimute.preflight.host.MappingProfile;
 import dev.unimute.ir.UmIr;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -251,6 +253,26 @@ public final class ForgeConverter {
         return outcome;
     }
 
+    private final MappingProfile profile;
+
+    /** 目标类名的命名空间归位（refmap 之后的第二条来源）；判据只在 TargetProjection 一处。 */
+    private final TargetProjection targetProjection;
+
+    /** 用 1.20.1 的真实档案：命名空间与 refmap 表名都由它给，转换器不自己决定「哪个版本」。 */
+    public ForgeConverter() {
+        this(MappingProfile.minecraft1201());
+    }
+
+    public ForgeConverter(MappingProfile profile) {
+        this(profile, TargetProjection.shared());
+    }
+
+    /** 装配层传表的入口：与属性来源共用同一份判据，本层只把表往下传。 */
+    public ForgeConverter(MappingProfile profile, TargetProjection targetProjection) {
+        this.profile = java.util.Objects.requireNonNull(profile, "profile");
+        this.targetProjection = java.util.Objects.requireNonNull(targetProjection, "targetProjection");
+    }
+
     public Outcome convert(Path jarPath) throws IOException {
         return convert(SourceJar.open(jarPath));
     }
@@ -266,7 +288,7 @@ public final class ForgeConverter {
             return new Outcome.Refused(refusal, Optional.empty(), List.of());
         }
         try {
-            return new Session(jar).run();
+            return new Session(jar, profile).run();
         } catch (ForgeRefusalSignal signal) {
             return refuseOutcome(signal);
         }
@@ -293,7 +315,7 @@ public final class ForgeConverter {
 
         private final String toml;
 
-        Session(SourceJar jar) {
+        Session(SourceJar jar, MappingProfile profile) {
             this.jar = jar;
             this.toml = new String(jar.requireEntry(MODS_TOML), StandardCharsets.UTF_8);
             this.scan = ModsTomlScan.Scanned.of(toml);
@@ -1167,7 +1189,7 @@ public final class ForgeConverter {
             // catch 接走——我们的映射表坏了，不是这个模组写错了任何一行。
             java.util.Optional<SrgMapping> srgMapping = SrgMapping.shared();
             try {
-                activeRefMap = RefMap.parse(jar.requireEntry(entry), srgMapping);
+                activeRefMap = RefMap.parse(jar.requireEntry(entry), srgMapping, profile);
                 // SRG 条目现在逐条走投影（{@link SrgMapping}）：投出来的变成官方名、由索引侧的投影接手，
                 // 投不出来的才留在这里，而且逐条点名——「整张表我们都不认」与「这 3 条在表里查不到」是两种债。
                 java.util.List<String> unprojected = activeRefMap.unprojectedSrg();
@@ -1240,6 +1262,13 @@ public final class ForgeConverter {
                 // 宿主索引只有 intermediary 名，不贴就会报成「vanilla 类解析不到」——那是我们的转换没做，
                 // 不是索引缺类。没命中映射时原样保留，由预检按缺口报。
                 String targetClass = activeRefMap.renameClass(className, rawTarget);
+                // refmap 贴不上时还有一条来源：@Mixin 的 targets 常写 mojmap 名（Forge 制品没有 refmap），
+                // 而宿主索引是运行期命名空间。判据只有 TargetProjection 一处；表从哪来（属性或装配层）
+                // 不改变判断。换不出来保持原样，由预检按缺口报——绝不在这里自造债行。
+                targetClass = targetProjection
+                        .toRuntime(targetClass)
+                        .map(projected -> projected.replace('/', '.'))
+                        .orElse(targetClass);
                 for (MixinClassReader.Injection injection : declared.injections()) {
                     if (injection.slice() != null && injection.slice().hasUnrecognized()) {
                         refuseModSlice(className, classEntry, injection, configEntry);
@@ -1324,7 +1353,9 @@ public final class ForgeConverter {
                     List.copyOf(targets),
                     new UmIr.Origin(SOURCE_LOADER, classEntry, pointer),
                     enrichment.declared().optional(),
-                    enrichment.shadowMembers()));
+                    enrichment.shadowMembers(),
+                    enrichment.finalMembers(),
+                    enrichment.declared().priority()));
         }
 
         /**

@@ -57,9 +57,10 @@ public final class HostIndexJarMain {
         PrintStream out = new PrintStream(System.out, true, StandardCharsets.UTF_8);
         out.println("namespace=" + projection.namespace());
         out.println("source.classes=" + projection.sourceClasses());
-        out.println("mapped.classes=" + naming.classCount());
-        out.println("mapped.methods=" + naming.methodCount());
-        out.println("index.classes=" + projection.mappedClasses());
+        out.println("mapping.table.classes=" + naming.classCount());
+        out.println("mapping.table.methods=" + naming.methodCount());
+        out.println("mapped.classes=" + projection.mappedClasses());
+        out.println("index.classes=" + projection.sourceClasses());
         out.println("mapped.members=" + projection.members().mapped());
         out.println("total.members=" + projection.members().total());
         out.println("mapped.member.ratio=" + String.format(java.util.Locale.ROOT, "%.4f", projection.members().ratio()));

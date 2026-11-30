@@ -3,6 +3,9 @@ package dev.unimute.boot;
 import dev.unimute.boot.ui.BootFailure;
 import dev.unimute.boot.ui.BootFailureWindow;
 import dev.unimute.boot.ui.BootProgress;
+import dev.unimute.boot.ui.BrandPack;
+import dev.unimute.boot.ui.WindowTitle;
+import dev.unimute.boot.watchdog.Watchdog;
 import java.io.IOException;
 import java.nio.file.Path;
 import dev.unimute.host.HostLauncher;
@@ -79,6 +82,9 @@ public final class UnimuteEntry {
             return;
         }
         Path gameDirectory = Path.of(valueAfter(args, "--gameDir"));
+        // 看门狗第一件事就起来：卡死发生在任何一步，而这一行之前我们已经没有别的线程能留证据了。
+        Watchdog.start(gameDirectory);
+        Watchdog.stage(Watchdog.STAGE_ARGUMENTS, "gameDir=" + gameDirectory, 0);
         LaunchRequest request;
         try {
             assertVanillaTargetDeclared();
@@ -97,14 +103,37 @@ public final class UnimuteEntry {
                     BootFailure.detailOf(broken, "gameDir=" + gameDirectory), broken, Optional.empty()));
             return;
         }
+        Watchdog.stage(Watchdog.STAGE_ARGUMENTS, request.describe(), 0);
+        Watchdog.note("mods", request.modJars().size() + " 个");
+        Watchdog.note("hostJar", String.valueOf(request.hostJar()));
+        Watchdog.note("mappings", String.valueOf(request.mappings()));
+        Watchdog.note("libraries", request.libraries().size() + " 个");
         int exit;
         try (BootProgress progress = BootProgress.open(versionString(args), gameDirectory)) {
             progress.begin(gameDirectory, request.modJars());
             System.out.println(request.describe());
             System.out.println("UNIMUTE_LAUNCH asm version=" + asmVersion());
+            brandTheClient(versionString(args), gameDirectory);
             exit = launch(request, args, progress, gameDirectory);
         }
         System.exit(exit);
+    }
+
+    /**
+     * 门面是我们的：窗口标题 + 加载屏那张图。
+     *
+     * <p>两件事都必须在游戏起来<b>之前</b>挂上：标题那一件是等窗口出现（守护线程，找到就改，找不到就留一行证据），
+     * 换皮包那一件是往游戏目录里落文件并在 {@code options.txt} 里启用——晚一步原版已经把那张红屏画完了。
+     *
+     * <p>无头环境没有 AWT 字体可用，换皮包写不出来；这时明说一行，不静默跳过。
+     */
+    private static void brandTheClient(String brand, Path gameDirectory) throws IOException {
+        WindowTitle.watch(brand, System.out);
+        if (!BrandPack.drawable()) {
+            System.out.println("UNIMUTE_UI skipped reason=headless 没有图形环境，画不出加载屏纹理");
+            return;
+        }
+        BrandPack.install(gameDirectory, brand, System.out);
     }
 
     /** 入口 jar 里冻结的依赖版本，见 {@link #packagedVersion}。 */
@@ -199,6 +228,9 @@ public final class UnimuteEntry {
      */
     private static int launch(LaunchRequest request, String[] args, BootProgress progress, Path gameDirectory) {
         try {
+            // 接缝之后的阶段由宿主自己推进（建加载器 / 打开客户端 jar / 装载模组 / AT / 注入 / 入口点），
+            // 它们各自调用 Watchdog.stage(...)；这里只标「已交给接缝」这一格。
+            Watchdog.stage(Watchdog.STAGE_HOST_LOADER, "HostLauncher.launch hostJar=" + request.hostJar(), 0);
             HostLauncher.launch(LaunchRequest.passThrough(args), request.hostJar(), request.mappings(),
                     request.libraries(), request.modJars());
             progress.succeeded();
@@ -237,11 +269,17 @@ public final class UnimuteEntry {
     private static int refuse(Path gameDirectory, BootFailure.Kind kind, String code, String detail,
                             Throwable original, Optional<BootProgress> progress) {
         System.out.println("UNIMUTE_LAUNCH_REFUSED code=" + code + " detail=" + detail);
+        BootFailure.Page page = BootFailure.page(kind, code, detail, original, gameDirectory);
         if (kind == BootFailure.Kind.CRASHED) {
             original.printStackTrace(System.out);
+            // 崩溃也要有一条机器可读的行。验收脚本 grep 的是 `Exception in thread "main"`，
+            // 而走我们自己的失败页时异常打在 stdout、没有那一行——Sodium 那次就会被读成「没崩」。
+            // 这条行与失败页无关，验「崩没崩」的人有它就不用去解析界面文案。
+            // first-frame 取**最内层**那一层：外层的「某某初始化失败」两种失败共用，拿它归因等于没归因。
+            System.out.println("UNIMUTE_CRASH source=" + crashSource(code) + " code=" + code
+                    + " first-frame=" + BootFailure.deepestLine(original, detail));
         }
         System.out.flush();
-        BootFailure.Page page = BootFailure.page(kind, code, detail, original, gameDirectory);
         System.out.println(page.statusLine());
         System.out.flush();
         if (BootFailureWindow.showable()) {
@@ -251,6 +289,16 @@ public final class UnimuteEntry {
             progress.ifPresent(screen -> holdOnSplash(screen, kind, code, detail));
         }
         return EXIT_REFUSED;
+    }
+
+    /**
+     * {@code UNIMUTE_CRASH} 那行的来源标签：发生在游戏主类的第一帧里，还是宿主类加载器根本没建起来。
+     *
+     * <p>两个来源的排查入口完全不同（前者看模组/注入，后者看引导链与 jar 清单），
+     * 所以行里必须写清是哪一个，不许只写「崩了」。
+     */
+    private static String crashSource(String code) {
+        return code.equals(HostLauncher.GAME_MAIN_THREW) ? "game-main" : "host-loader";
     }
 
     /** 无头模式下的等价动作：启动窗口上停一行「码 + 理由」，与失败页说的是同一句话。 */
@@ -285,18 +333,6 @@ public final class UnimuteEntry {
     static String versionString(String mcVersion) {
         String launcherVersion = System.getProperty("minecraft.launcher.version", "dev");
         return "Unimute " + launcherVersion + " (" + mcVersion + ")";
-    }
-
-    /**
-     * 目标类在 classpath 上还是启动层里，事先问资源，不用「先 try 再 catch」——两条路都是显式的：
-     * 原版 profile 的类在 classpath 上（系统类加载器能找到它的 .class），
-     * Forge 的 bootstrap 只存在于 {@code -p} 解析出来的命名模块里。
-     */
-    private static Class<?> resolve(String className) throws ClassNotFoundException {
-        if (ClassLoader.getSystemResource(className.replace('.', '/') + ".class") != null) {
-            return Class.forName(className, false, ClassLoader.getSystemClassLoader());
-        }
-        return BootLayerClasses.load(className);
     }
 
     private static void report(String[] args) {

@@ -42,6 +42,17 @@ record ParseContext(
         return translation.translateMember(translatedTargetClass, requestedMember).orElse(requestedMember);
     }
 
+    /**
+     * 拒绝里该带的目标类，<b>只在目标唯一时</b>。
+     *
+     * <p>不带目标类的拒绝到台账里就是一栏空串，读的人无法判断这条是「模组在自己的类上写坏了选择器」
+     * 还是「这条压根打在 JDK 类上、我们本来就不改写」——后者该按平台目标跳过，而不是记成拒绝。
+     * 多目标时留空：随便挑一个会让读的人以为是全部。
+     */
+    String soleTargetOrEmpty() {
+        return targetClasses.size() == 1 ? targetClasses.get(0) : "";
+    }
+
     /** 处理器方法成员，{@code name+descriptor}。 */
     String handlerMember() {
         return handlerName + handlerDescriptor;

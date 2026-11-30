@@ -283,6 +283,14 @@ public final class UmIr {
      *
      * @param slice {@code @Slice} 窗口；为 null 表示没写 slice（按注解缺省全方法范围）。
      *              写了但含不解释的 {@code @At} 形态时非空且 {@link Slice#hasUnrecognized()} 为真，调用方必须拒绝
+     * @param requiredCount 本注入点自己的 {@code @Inject(require = N)} 计数要求；<b>{@code null} 表示没写</b>，
+     *              由消费方沿用配置级 {@link MixinConfig#requiredCount()}。用可空数而不是 {@code int} + 哨兵值：
+     *              {@code -1} 在上游是「用默认值」的合法写法，已经被转换器折掉，拿它当哨兵就会与合法值撞车，
+     *              而 0 是「不做计数要求」的合法值——三者必须能在类型上分开。
+     *              <p>为什么逐注入点必须有：同一份配置里两级的值会真的冲突（sodium 的
+     *              {@code sodium.mixins.json} 写 {@code defaultRequire=1}，而
+     *              {@code WindowMixin#wrapGlfwCreateWindow} 写 {@code require=0}）。按配置级执行等于把软注入
+     *              变必注入，零匹配就硬失败——那是误杀，不是能力缺口。
      */
     public record InjectionTarget(
             String targetClass,
@@ -290,24 +298,46 @@ public final class UmIr {
             InjectionStrategy strategy,
             Origin origin,
             Slice slice,
-            MemberNamespace memberNamespace) {
+            MemberNamespace memberNamespace,
+            Integer requiredCount) {
         public InjectionTarget {
             requireText(targetClass, "injectionTarget.targetClass");
             requireText(member, "injectionTarget.member");
             Objects.requireNonNull(strategy, "injectionTarget.strategy");
             Objects.requireNonNull(origin, "injectionTarget.origin");
             Objects.requireNonNull(memberNamespace, "injectionTarget.memberNamespace");
+            if (requiredCount != null && requiredCount < 0) {
+                throw new IllegalArgumentException(
+                        "injectionTarget.requiredCount 不得为负（上游用它表示「用默认值」，应由转换器解析注解时折掉）: "
+                                + requiredCount);
+            }
         }
 
         /** 不带 {@code @Slice} 的便捷构造；命名空间未判时落 {@link MemberNamespace#UNKNOWN}，不是「没有这个信息」。 */
         public InjectionTarget(String targetClass, String member, InjectionStrategy strategy, Origin origin) {
-            this(targetClass, member, strategy, origin, null, MemberNamespace.UNKNOWN);
+            this(targetClass, member, strategy, origin, null, MemberNamespace.UNKNOWN, null);
         }
 
         /** 带 {@code @Slice}、未判命名空间的便捷构造。 */
         public InjectionTarget(
                 String targetClass, String member, InjectionStrategy strategy, Origin origin, Slice slice) {
-            this(targetClass, member, strategy, origin, slice, MemberNamespace.UNKNOWN);
+            this(targetClass, member, strategy, origin, slice, MemberNamespace.UNKNOWN, null);
+        }
+
+        /** 带 {@code @Slice}、命名空间已判、但没有逐注入点的计数要求。 */
+        public InjectionTarget(
+                String targetClass,
+                String member,
+                InjectionStrategy strategy,
+                Origin origin,
+                Slice slice,
+                MemberNamespace memberNamespace) {
+            this(targetClass, member, strategy, origin, slice, memberNamespace, null);
+        }
+
+        /** 本注入点实际生效的计数要求：自己写了用自己的，没写才落配置级。 */
+        public int requiredCountOr(int configRequiredCount) {
+            return requiredCount == null ? configRequiredCount : requiredCount;
         }
     }
 

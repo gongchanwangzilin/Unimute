@@ -62,7 +62,7 @@ public final class YarnMemberAliasTableMain {
         TreeSet<String> rows = new TreeSet<>();
         int classes = 0;
         int skippedAnonymous = 0;
-        String namedOwner = null;
+        String namedOwner = "";
         for (String line : lines) {
             if (line.startsWith("#") || line.isBlank()) {
                 continue;
@@ -71,11 +71,15 @@ public final class YarnMemberAliasTableMain {
             if ("c".equals(columns[0])) {
                 // c <intermediary> <named>
                 classes++;
-                namedOwner = columns.length > 2 ? columns[2] : null;
+                namedOwner = columns.length > 2 ? columns[2] : "";
                 continue;
             }
-            if (!line.startsWith("\t") || namedOwner == null) {
+            if (!line.startsWith("\t")) {
                 continue;
+            }
+            if (namedOwner.isEmpty()) {
+                // tiny v2 里成员行一定跟在类行后面；出现这种情况说明表本身坏了，不是「跳过就行」。
+                throw new IllegalStateException("成员行出现在任何类行之前: " + line);
             }
             // 成员行：\t<m|f>\t<descriptor>\t<intermediaryName>\t<namedName>
             String[] member = line.substring(1).split("\t", -1);

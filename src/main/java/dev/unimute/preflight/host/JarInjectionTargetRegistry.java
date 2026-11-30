@@ -1272,7 +1272,9 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     }
 
     private LoadRefusal refuseClassUnresolved(String className, String member) {
-        if (projection.isEmpty() && LoadedHostClasses.isMinecraftName(className)) {
+        if (projection.isEmpty()
+                && LoadedHostClasses.isMinecraftName(className)
+                && !LoadedHostClasses.isIntermediaryClassName(className)) {
             // 官方名 + 没有 mojmap↔intermediary 投影：我们连「它在不在」都判不了。
             // 记成 CLASS_UNRESOLVED 会把「我们少了一整张投影表」说成「模组指向的类不存在」——归因翻向模组，最贵的一类。
             return Refusals.capabilityGap(

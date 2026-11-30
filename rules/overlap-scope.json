@@ -1,0 +1,16 @@
+{
+  "_note": "重叠面计算要先剔掉制品各自捆进来的库（vendored）。不剔的话，每个自带 MixinExtras / Fabric API 的模组都会被判成和邻件冲突——普查实测 c2me×embeddium 108、c2me×modernfix 107 条全是这类假重叠。",
+  "_reading": "excluded_package_prefixes 里的前缀按「target 的类名部分」匹配；#{member} 与描述符不参与匹配。前缀用内部名（斜杠分隔）。",
+  "excluded_package_prefixes": [
+    "org/spongepowered/asm/",
+    "io/github/llamalad7/mixinextras/",
+    "com/llamalad7/mixinextras/",
+    "net/fabricmc/fabric/",
+    "net/fabricmc/api/",
+    "org/jetbrains/annotations/",
+    "org/intellij/lang/annotations/",
+    "com/electronwill/nightconfig/",
+    "org/apache/logging/"
+  ],
+  "why": "这些是库，不是某一族的实现：两个模组各自捆一份同样的库类是正常形态，不构成「同一处被两个实现改写」。"
+}

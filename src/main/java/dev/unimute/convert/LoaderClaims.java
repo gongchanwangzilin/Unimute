@@ -418,14 +418,10 @@ public final class LoaderClaims {
             texts.add(JSON.readTree(jar.requireEntry(FABRIC_DESCRIPTOR)).path("version").asText(""));
         }
         if (jar.has(NEOFORGE_DESCRIPTOR)) {
-            texts.add(firstModsTableValue(
-                            new String(jar.requireEntry(NEOFORGE_DESCRIPTOR), StandardCharsets.UTF_8), "version")
-                    .orElse(""));
+            texts.add(versionOf(NEOFORGE_DESCRIPTOR, jar));
         }
         if (jar.has(FORGE_DESCRIPTOR)) {
-            texts.add(firstModsTableValue(
-                            new String(jar.requireEntry(FORGE_DESCRIPTOR), StandardCharsets.UTF_8), "version")
-                    .orElse(""));
+            texts.add(versionOf(FORGE_DESCRIPTOR, jar));
         }
         Set<Format> found = new TreeSet<>();
         String matched = "";
@@ -442,6 +438,17 @@ public final class LoaderClaims {
             return Optional.empty();
         }
         return Optional.of(new Tag(found.iterator().next(), matched));
+    }
+
+    /**
+     * 一份 toml 的 {@code version} 字段，占位描述符除外——占位描述符是包装渠道的说明，不能当格式依据。
+     */
+    private static String versionOf(String descriptor, SourceJar jar) throws IOException {
+        String text = new String(jar.requireEntry(descriptor), StandardCharsets.UTF_8);
+        if (isPlaceholderDescriptor(text)) {
+            return "";
+        }
+        return firstModsTableValue(text, "version").orElse("");
     }
 
     /** 一段文本里的来源格式词，{@code neoforge} 先判（它含 {@code forge}）。 */
@@ -590,6 +597,13 @@ public final class LoaderClaims {
                 if (!other.equals(chosen)) {
                     stubNotes.add("METADATA_STUB_IGNORED stub=" + other.format().label() + " id=" + other.declaredId()
                             + " descriptor=" + other.descriptor() + " reason=" + other.evidence());
+                }
+            }
+            // 单份实质化声明时只有桩那一行留痕，但「编号串与证据相反」必须照样可见——
+            // 那是这条规则唯一的可审计点，不能因为另一个方向没实质化就被吞掉。
+            for (String note : notes) {
+                if (note.startsWith(CODE_CLASSIFY_TAG_CONTRADICTS)) {
+                    stubNotes.add(note);
                 }
             }
             return new Chosen(chosen.format(), claims, false, stubNotes, decision.by(), decision.basis());
@@ -773,9 +787,43 @@ public final class LoaderClaims {
         evidence.add(annotated.isEmpty() ? "制品里没有本族的 @Mod 类" : "制品里有 " + annotated.size() + " 个本族 @Mod 类");
         evidence.add(references == 0 ? "jar 内零 " + apiPackage + " 引用" : "jar 内 " + references + " 个类引用 " + apiPackage);
         EvidenceLevel level = !annotated.isEmpty() ? EvidenceLevel.E3 : (references > 0 ? EvidenceLevel.E2 : EvidenceLevel.E0);
+        if (isPlaceholderDescriptor(text)) {
+            // 占位描述符（Sinytra Connector 的 `[properties] connector:placeholder = true`）声明的是
+            // 「这个 jar 由谁打包发到这个渠道」，不是「代码针对哪套 API」。它既不能算实质化证据，
+            // 也不能当格式依据——continuity 的 mods.toml 正是这种：代码全是 Fabric 的。
+            evidence.add("占位描述符（connector:placeholder=true）：只声明包装/发行渠道，不构成实质化证据");
+            level = EvidenceLevel.E0;
+            return new Claim(format, descriptor, id.orElse(""), false, level, String.join("，", evidence), List.of());
+        }
         // 描述符真的声明了 modId 才算「这条声明成立」；@Mod 只在证据级里区分强弱。
         return new Claim(
                 format, descriptor, id.orElse(""), id.isPresent(), level, String.join("，", evidence), List.of());
+    }
+
+    /**
+     * 这份 toml 是不是占位描述符：`[properties]` 里写着 {@code connector:placeholder = true}。
+     *
+     * <p>Sinytra Connector 用它把一份 Fabric 制品挂到 Forge 渠道上：`mods.toml` 只为了「能被 Forge 侧读到」，
+     * 真正的代码、入口点、mixin 全在 Fabric 描述符里。把它当成实质化证据，等于用包装纸给制品判身份。
+     *
+     * <p>只认这一个键，不推而广之：别的 `[properties]` 键（例如 `connector:ignoreDeprecated`）不影响身份。
+     */
+    private static boolean isPlaceholderDescriptor(String toml) {
+        for (String line : toml.lines().toList()) {
+            String bare = line.strip();
+            int comment = bare.indexOf('#');
+            String content = (comment < 0 ? bare : bare.substring(0, comment)).strip();
+            int separator = content.indexOf('=');
+            if (separator < 0) {
+                continue;
+            }
+            String key = content.substring(0, separator).strip().replace("\"", "");
+            String value = content.substring(separator + 1).strip();
+            if (key.equals("connector:placeholder") && value.equalsIgnoreCase("true")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.192",
+  "frozenVersion" : "1.2.193",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 0 项、变更 4 项、移除 0 项。变更 src/test/java/dev/unimute/host/ForgeAttributionTest.java、src/test/java/dev/unimute/host/LoaderPipelineTest.java、src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java（L5 合入带来的口径变化）与 src/test/java/dev/unimute/preflight/host/DescriptorUntranslatedCodeTest.java（字面命中优先 + 对子）。依据 CLS-004 与 CLS-016。",
+    "reason" : "新增 0 项、变更 1 项、移除 0 项。变更 src/test/java/dev/unimute/ir/MixinClassPriorityTest.java：priority 从 OptionalInt 改成 Integer 后断言载体跟着换（isEmpty 改 assertNull），语义没变。依据 CLS-016 与 CLS-028。",
     "added" : [ ],
-    "changed" : [ "src/test/java/dev/unimute/host/ForgeAttributionTest.java（671afd686bddc4afb7c29bb1390a850cefc5d84adf181387217c1963e56d64df → ba8b7a147092c764da73b441feaa4de45f63969066bd665a4f449c8a28f068b8）", "src/test/java/dev/unimute/host/LoaderPipelineTest.java（e9d34c80814edc16117215c3b4d50d923853513063ca3797ff824db1b864adff → 96772a0cb4d5310bfc4a79ba6436cf23816532c6f7feeff3177f18b40ebecf4f）", "src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java（1e0702eda9542b7358dd39b2bc656e570e19709921f86d841c77b3c944b73b87 → e98b0e34257eb5eb2755a98f180f2d81f203ec65e077a5762f9e0fba2d10dfdb）", "src/test/java/dev/unimute/preflight/host/DescriptorUntranslatedCodeTest.java（cd9b3f5a9af7dbe9548e6c861f68987ebd55ae5285ea1bf96799b4422284b95a → 0e7eea2cd79e48d9c2ef9f17753f3bf26e8b76ad16eacff5705e04fa71629357）" ],
+    "changed" : [ "src/test/java/dev/unimute/ir/MixinClassPriorityTest.java（9b65acad833a0e9b2f8243d603e508f790853e5e5b25bdd3157d8c81d0f33851 → 5f73689a76c89b4f00118647eea369cd370c89192f3e501d5f640dfcc3597f2f）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -872,6 +872,11 @@
     "reason" : "新增 0 项、变更 4 项、移除 0 项。变更 src/test/java/dev/unimute/host/ForgeAttributionTest.java、src/test/java/dev/unimute/host/LoaderPipelineTest.java、src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java（L5 合入带来的口径变化）与 src/test/java/dev/unimute/preflight/host/DescriptorUntranslatedCodeTest.java（字面命中优先 + 对子）。依据 CLS-004 与 CLS-016。",
     "added" : [ ],
     "changed" : [ "src/test/java/dev/unimute/host/ForgeAttributionTest.java（671afd686bddc4afb7c29bb1390a850cefc5d84adf181387217c1963e56d64df → ba8b7a147092c764da73b441feaa4de45f63969066bd665a4f449c8a28f068b8）", "src/test/java/dev/unimute/host/LoaderPipelineTest.java（e9d34c80814edc16117215c3b4d50d923853513063ca3797ff824db1b864adff → 96772a0cb4d5310bfc4a79ba6436cf23816532c6f7feeff3177f18b40ebecf4f）", "src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java（1e0702eda9542b7358dd39b2bc656e570e19709921f86d841c77b3c944b73b87 → e98b0e34257eb5eb2755a98f180f2d81f203ec65e077a5762f9e0fba2d10dfdb）", "src/test/java/dev/unimute/preflight/host/DescriptorUntranslatedCodeTest.java（cd9b3f5a9af7dbe9548e6c861f68987ebd55ae5285ea1bf96799b4422284b95a → 0e7eea2cd79e48d9c2ef9f17753f3bf26e8b76ad16eacff5705e04fa71629357）" ],
+    "removed" : [ ]
+  }, {
+    "reason" : "新增 0 项、变更 1 项、移除 0 项。变更 src/test/java/dev/unimute/ir/MixinClassPriorityTest.java：priority 从 OptionalInt 改成 Integer 后断言载体跟着换（isEmpty 改 assertNull），语义没变。依据 CLS-016 与 CLS-028。",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/ir/MixinClassPriorityTest.java（9b65acad833a0e9b2f8243d603e508f790853e5e5b25bdd3157d8c81d0f33851 → 5f73689a76c89b4f00118647eea369cd370c89192f3e501d5f640dfcc3597f2f）" ],
     "removed" : [ ]
   } ],
   "testMethods" : {
@@ -2136,7 +2141,7 @@
     "sha256" : "e1a6c62c50e93f3c221cc6681b8319371c5787738b5a3cffc77a1b804ecdf99b"
   }, {
     "path" : "src/test/java/dev/unimute/ir/MixinClassPriorityTest.java",
-    "sha256" : "9b65acad833a0e9b2f8243d603e508f790853e5e5b25bdd3157d8c81d0f33851"
+    "sha256" : "5f73689a76c89b4f00118647eea369cd370c89192f3e501d5f640dfcc3597f2f"
   }, {
     "path" : "src/test/java/dev/unimute/ir/MixinConfigPriorityTest.java",
     "sha256" : "922a156d7d57a31cb08f68a03b441c61175598bd0a6b5736c57935e1614a24dc"

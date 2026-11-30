@@ -1662,5 +1662,15 @@
     "parentCommit" : "3886090afca71c72d50f05dd318111dddab5c47c",
     "changed" : [ "src/test/java/dev/unimute/host/ForgeAttributionTest.java", "src/test/java/dev/unimute/host/LoaderPipelineTest.java", "src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java", "src/test/java/dev/unimute/preflight/host/DescriptorUntranslatedCodeTest.java" ],
     "reason" : "新增 0 项、变更 4 项、移除 0 项。变更 src/test/java/dev/unimute/host/ForgeAttributionTest.java、src/test/java/dev/unimute/host/LoaderPipelineTest.java、src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java（L5 合入带来的口径变化）与 src/test/java/dev/unimute/preflight/host/DescriptorUntranslatedCodeTest.java（字面命中优先 + 对子）。依据 CLS-004 与 CLS-016。"
+  }, {
+    "seq" : 166,
+    "version" : "1.2.193",
+    "manifestSha256" : "f7e5565f851f8c29caac0c6180e7850dc235f77d34d2d03fc43d6797d4a32f23",
+    "anchorSha256" : "c8097f70874207cc2b6cca97f932d59adbac30119499c375089e5596bd1f477a",
+    "previousEntrySha256" : "68f2b3c14c5f5550d1799562467d55ef4eb1672dbed9dfc389829fe00043bebd",
+    "commit" : "91f6ce98c8d055ff4e11ae8420491908f9eff603",
+    "parentCommit" : "79a12e069ca749b2f933c630d41f1da0de9c84a8",
+    "changed" : [ "src/test/java/dev/unimute/ir/MixinClassPriorityTest.java" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项。变更 src/test/java/dev/unimute/ir/MixinClassPriorityTest.java：priority 从 OptionalInt 改成 Integer 后断言载体跟着换（isEmpty 改 assertNull），语义没变。依据 CLS-016 与 CLS-028。"
   } ]
 }

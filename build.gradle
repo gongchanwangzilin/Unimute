@@ -71,6 +71,12 @@ dependencies {
     // datafixerupper：同上，`com.mojang:datafixerupper:6.0.8` 在 1.20.1-47.4.28.json 的 libraries 里；
     // SaplingGrowTreeEvent 走的 method_40264 签名带 com.mojang.serialization.Keyable。
     compileOnly files('libs/datafixerupper-6.0.8.jar')   // sha256 6e38e9fc5404be7e45189aa14ca6058bc85df20d6760a212b6d48e666abf0fef
+    // com.mojang.math（Axis / Transformation 等 12 个类）：**不在**我们的索引 jar 里，也**不在**原版客户端 jar 里
+    // （1.20.1-47.4.28.jar 共 20953 条目，`com/mojang/math/` 命中 0）。它只在 Forge 的 SRG 客户端 jar
+    // `net/minecraft/client/1.20.1-20230612.114412/client-…-srg.jar`（sha256 e2e940fe…）里，所以我们只把那一棵子树
+    // 抽出来放进 libs/（不入库整只 40MB jar，也不把 SRG 名空间的类带进编译面）。
+    // 长期解在 L3：索引并入 `com/mojang/**` 整棵包树。
+    compileOnly files('libs/mojang-math-1.20.1.jar')   // sha256 0c09ba2bebc7c5bf8b2b4918150df93846cacb339b4741f2b448b0ddecc8b26b
 
     // 这两个包**运行期本来就在**：1.20.1 官方 version json 的 libraries 里列着它们，HostLauncher 把 libraries
     // 当宿主加载器的父链，所以模组与我们自己的垫片在运行期都能看见真包。缺的只是编译期可见性——没有它们，

@@ -23,6 +23,13 @@ public final class SplashText {
     /** 早期文案里混进非 ASCII 时的码：它是缺陷，不是「等字库」的问题。 */
     public static final String EARLY_TEXT_NOT_ASCII = "UI_EARLY_TEXT_NOT_ASCII";
 
+    /**
+     * 中文表：**今天没有生产调用者**（早期一律 {@link #EARLY}，中文只等「我们自己捆一份带 CJK 的字体」那一天）。
+     *
+     * <p>留着它是因为它是本地化资产，不是逻辑：删掉等于将来重写一遍，而重写的内容与今天这份逐字相同。
+     * 审计器会把它记成「只有测试在用」——这不是缺陷，是**登记在案的债**，启用条件写在
+     * {@link #forGlyphs(boolean)} 的说明里：那一天必须同时做到「早期也能拿到 CJK 字形」。
+     */
     private static final Map<String, String> ZH = new LinkedHashMap<>();
     private static final Map<String, String> EN = new LinkedHashMap<>();
 
@@ -137,6 +144,22 @@ public final class SplashText {
         if (nonAscii > 0) {
             throw new IllegalStateException(EARLY_TEXT_NOT_ASCII + ": 早期文案表里有 " + nonAscii
                     + " 条非 ASCII（首条键 " + first + "）；早期界面只许 ASCII，中文要走捆带 CJK 的字体这条路");
+        }
+    }
+
+    /**
+     * 对任意一条**早期要上屏**的字符串做同样的闸门。
+     *
+     * <p>为什么不止一张表：文案还会以「烤进纹理」的形式上屏（{@code BrandPack} 把副标题画成像素）。
+     * 那种形态一旦混进中文，字库缺失时就是**永久**的方块——图片已经落盘，后面字库到位也变不回来。
+     *
+     * @param what  这一条在屏幕上的位置（写进报错，好定位）
+     * @param value 即将上屏的字符串
+     */
+    public static void requireAscii(String what, String value) {
+        if (!isAscii(value)) {
+            throw new IllegalStateException(EARLY_TEXT_NOT_ASCII + ": 早期上屏文案出现非 ASCII（" + what
+                    + "）：「" + value + "」；早期界面只许 ASCII，中文要走捆带 CJK 的字体这条路");
         }
     }
 

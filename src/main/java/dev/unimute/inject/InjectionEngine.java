@@ -603,6 +603,12 @@ public final class InjectionEngine {
             ledger.add(parseRefusal(mixinClass, rejection.targetClass(), rejection.declaration(),
                     rejection.code().name(), rejection.reason()));
         }
+        // 缺口不是拒绝：这条声明缺席，同一类的其余计划照常落地。码与理由一起进台账，
+        // 报表按码聚合时能直接数出「我们没承载多少条」，而不必去读日志。
+        for (SelectorGap gap : ((InjectionPlanResult.Accepted) parsed).gaps()) {
+            ledger.add(new LedgerEntry(gap.mixinClass(), annotationOf(gap.reason()), "", gap.targetClass(), "", "", "",
+                    Status.SKIPPED, gap.code(), "", clauseTag(gap.code()) + " " + gap.summary()));
+        }
         for (InjectionPlan plan : ((InjectionPlanResult.Accepted) parsed).plans()) {
             injectPlansByClass
                     .computeIfAbsent(plan.targetClass().replace('.', '/'), unused -> new ArrayList<>())
@@ -626,6 +632,19 @@ public final class InjectionEngine {
         Map<String, List<InjectionPlan>> relocated = new TreeMap<>();
         for (Map.Entry<String, List<InjectionPlan>> entry : injectPlansByClass.entrySet()) {
             for (InjectionPlan plan : entry.getValue()) {
+                if (plan.declaredDescriptor().isEmpty()) {
+                    // 裸名应当在解析期按名字展开成具体重载；走到仲裁还空着，说明上一跳没做成。
+                    // 不许让 targetSelector() 抛 UnresolvedDescriptorException——那是把决定推给运行期，
+                    // 栈上只有我们自己的类名。带码拒绝，文字写明是哪一条声明。
+                    ledger.add(new LedgerEntry(plan.sourceRef().mixinClass(), plan.sourceRef().annotation(),
+                            plan.kind().name(), plan.targetClass(), plan.targetMethod(),
+                            plan.at().map(InjectionPoint::describe).orElse(""), "",
+                            Status.REFUSED, LedgerCodes.INJECT_PLAN_UNRESOLVED_AT_ARBITRATION, "",
+                            clauseTag(LedgerCodes.INJECT_PLAN_UNRESOLVED_AT_ARBITRATION)
+                                    + " 进仲裁时这条计划还没有目标描述符（制品选择器 " + plan.selector()
+                                    + "）：裸名应当在解析期按名字展开成具体重载，这里说明上一跳没做成"));
+                    continue;
+                }
                 if (plan.kind() == InjectionKind.ACCESSOR || plan.kind() == InjectionKind.INVOKER) {
                     // 生成式成员不按「成员的真实声明者」搬家：桥方法必须落在 @Mixin 声明的那个目标类上，
                     // 而它的目标字段/方法只在该类自己的成员表里找（与上游 AccessorInfo.locate 一致）。
@@ -1254,6 +1273,12 @@ public final class InjectionEngine {
     private static String overrideNote(InjectionPlan plan) {
         if (plan.selector().equals(plan.targetSelector())) {
             return "";
+        }
+        if (plan.selector().indexOf('(') < 0) {
+            // 裸名（不带描述符）：这个差值来自「按名字展开成具体重载」，不是覆写归位。
+            // 台账上必须分得开——前者是模组没写描述符、我们挑了哪个；后者是我们把落点挪到了声明者。
+            return "；bare-name selector=" + plan.selector() + " -> " + plan.targetSelector()
+                    + " in " + plan.targetClass();
         }
         return "；via override relation selector=" + plan.selector() + " -> " + plan.targetSelector()
                 + " in " + plan.targetClass();

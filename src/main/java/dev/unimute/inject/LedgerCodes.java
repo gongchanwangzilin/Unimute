@@ -48,6 +48,15 @@ public final class LedgerCodes {
      */
     public static final String INJECT_LANDING_CONFLICT = "INJECT_LANDING_CONFLICT";
 
+    /**
+     * 走到落点仲裁时，这条计划还没有目标描述符。
+     *
+     * <p>裸名（{@code method = "tick"}）应当在解析期按名字展开成具体重载，因此这条只在「上一跳没做成」时出现。
+     * 它替掉的是 {@code targetSelector()} 抛 {@code UnresolvedDescriptorException} 的那条路：异常会把决定
+     * 推给运行期，栈上还只有我们自己的类名；带码拒绝则写得清是哪一条声明。
+     */
+    public static final String INJECT_PLAN_UNRESOLVED_AT_ARBITRATION = "INJECT_PLAN_UNRESOLVED_AT_ARBITRATION";
+
     /** 处理器方法在 mixin 类里找不到（名字、描述符或 static 形状不符）。 */
     public static final String HANDLER_ABSENT = "HANDLER_ABSENT";
 
@@ -76,6 +85,23 @@ public final class LedgerCodes {
      * <p>与 {@code ArgGapCode.SELECTOR_WITHOUT_DESCRIPTOR_UNSUPPORTED} 一一对应。
      */
     public static final String ARG_SELECTOR_WITHOUT_DESCRIPTOR = "ARG_SELECTOR_WITHOUT_DESCRIPTOR";
+
+    /**
+     * 裸名选择器（{@code method = "tick"}）按名字在目标类的方法表里一条同名方法都没找到。
+     *
+     * <p>上游按名字匹配全部重载；我们分不清「名字来自另一套命名空间、我们没做成员级投影」（我方债）与
+     * 「目标类真的没有这个方法」（模组声明错），两种归因相反，所以记缺口不记拒绝。
+     */
+    public static final String SELECTOR_BARE_NAME_UNRESOLVED = "SELECTOR_BARE_NAME_UNRESOLVED";
+
+    /**
+     * 选择器是合法的量词/正则形态（{@code name*}、{@code name+}、{@code *}、{@code /pattern/}），
+     * 而本骨架只解释精确选择器与裸名。
+     *
+     * <p>{@code @Inject} 一族的缺口；{@code @ModifyArg} 一族的同形缺口走 {@code ARG_SELECTOR_SHAPE_UNIMPLEMENTED}，
+     * 两张码各自的产出点分开，报表才分得清是哪个解析器没承载。
+     */
+    public static final String SELECTOR_SHAPE_UNIMPLEMENTED = "SELECTOR_SHAPE_UNIMPLEMENTED";
 
     /** {@code @Accessor} 的目标类自己没有声明这个字段（上游只在目标类自身的成员表里找）。 */
     public static final String ACCESSOR_FIELD_ABSENT = "ACCESSOR_FIELD_ABSENT";

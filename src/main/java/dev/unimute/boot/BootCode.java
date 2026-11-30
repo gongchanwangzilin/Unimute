@@ -32,6 +32,17 @@ public enum BootCode {
     /** 入口类在启动层的已解析模块里找不到，或没有 {@code public static void main(String[])}。 */
     ENTRYPOINT_UNREACHABLE,
 
+    /**
+     * profile 提供不了我们能解析的形态：既没有模块提供入口的包（1.20.1 的 {@code -p} 形态），
+     * classpath 上也没有这个类（1.21/26 的 {@code -cp} 形态）。detail 写明启动层已解析的模块、
+     * classpath 条目数与它属于哪一种形态。
+     *
+     * <p>与 {@link #ENTRYPOINT_UNREACHABLE} 分开：那一枚的意思是「模块在、类不在」（要人去改 jar），
+     * 这一枚的意思是「这条 profile 的入口放法我们没解析到」（要人去看 profile）。共用一枚码时，
+     * 排查会照着错的证据改。
+     */
+    ENTRYPOINT_RESOLUTION_SHAPE_UNSUPPORTED,
+
     /** 游戏目录不存在：命令行的 {@code --gameDir} 不允许由我们代建。 */
     GAME_DIRECTORY_MISSING,
 

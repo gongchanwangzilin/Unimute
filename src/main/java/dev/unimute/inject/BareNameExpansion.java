@@ -103,7 +103,7 @@ public final class BareNameExpansion {
      *
      * @param targetClass 目标类（点分或内部名都行，清单实现自己规范化）
      */
-    static Result expand(TargetMethodInventory inventory, String targetClass, String name) {
+    public static Result expand(TargetMethodInventory inventory, String targetClass, String name) {
         Optional<Set<String>> declared = inventory.declaredMethods(targetClass);
         if (declared.isEmpty()) {
             return new Result.Unresolvable(targetClass,

@@ -92,6 +92,19 @@ public class ModLoadingContext {
         container().registerConfig(new net.minecraftforge.fml.config.ModConfig(type, spec, container(), fileName));
     }
 
+    /**
+     * 上游 {@code setActiveContainer(ModContainer)}：把「此刻正在初始化的模组」换成这一个。
+     *
+     * <p>上游的实现就是改一个静态字段；我们这边的「当前模组」由 {@code HostBridge} 按线程标着
+     * （{@code enter}/{@code leave}），所以这里等价地进到那个模组的上下文。
+     * 语义差别写清：上游是全局的，我们的是一条线程的——并行派发（{@code ParallelDispatchEvent}）
+     * 下这反而更准，但模组若在 A 线程 set、再到 B 线程读 {@code getActiveNamespace()}，
+     * 上游会读到刚设的那个、我们读到 B 线程自己的上下文。
+     */
+    public void setActiveContainer(ModContainer container) {
+        dev.unimute.host.HostBridge.enter(container.getModId());
+    }
+
     private static ModContainer container() {
         return dev.unimute.host.shims.ForgeModContainers.current();
     }

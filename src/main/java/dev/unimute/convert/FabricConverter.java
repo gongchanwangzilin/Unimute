@@ -1219,16 +1219,17 @@ public final class FabricConverter {
             int separator = reference.indexOf("::");
             String declaringClass = reference.substring(0, separator).trim();
             String methodName = reference.substring(separator + 2).trim();
-            if (declaringClass.isEmpty() || methodName.isEmpty()) {
+            if (declaringClass.isEmpty()) {
+                // 类这一侧是空的：连「这个入口点属于谁」都没有，模组确实写坏了。
                 refuseModDefect(
-                        "入口点 " + reference + " 的「类::方法」引用有一侧是空的：左边是类、右边是静态方法名，"
-                                + "缺任何一侧都无法定位入口点",
+                        "入口点 " + reference + " 的「类::方法」引用左边是空的：方法引用必须写成 包.类::静态方法名",
                         List.of(MOD_JSON_ENTRY + "#" + pointer),
                         dev.unimute.failure.Refusals.ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED);
                 return;
             }
             String classEntry = declaringClass.replace('.', '/') + ".class";
             if (!jar.has(classEntry)) {
+                // ③ 类都不存在：这是模组的错——方法引用只能指向本制品自己的类。
                 refuseModDefect(
                         "入口点 " + reference + " 引用的类 " + declaringClass + " 不在制品里（" + classEntry + "）："
                                 + "方法引用只能指向本制品自己的类",
@@ -1236,8 +1237,20 @@ public final class FabricConverter {
                         dev.unimute.failure.Refusals.ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED);
                 return;
             }
+            if (!isPlainMethodName(methodName)) {
+                // ② 类在、方法那一侧不是我们能解释的写法（::new、带参数表的 ::a(I)V、带空白的怪串）：
+                // 我们没实现这种形态，记我方债、继续，不许记成模组缺陷——那会把我们的没实现算给模组。
+                unmapped.add(new UmIr.UnmappedDeclaration(
+                        "entrypoint.method-reference (" + key + ")",
+                        MOD_JSON_ENTRY + "#" + pointer,
+                        "入口点 " + reference + " 的方法侧是 \"" + methodName + "\"：本加载器只承载"
+                                + "「类::静态方法名」这一种写法（构造器引用、带参数表的引用尚未实现，我方债），"
+                                + "这一类入口点本次不落地，其余入口点照常"));
+                return;
+            }
             List<String> staticDescriptors = staticMethodDescriptors(classEntry, methodName);
             if (staticDescriptors.isEmpty()) {
+                // 类在、名字也成形，但这个类里没有同名静态方法：模组指了一个不存在的成员，是模组缺陷。
                 refuseModDefect(
                         "入口点 " + reference + " 在 " + declaringClass + " 里找不到名为 " + methodName
                                 + " 的静态方法：宿主按静态方法直调，同名但非静态的方法不算",
@@ -1249,12 +1262,13 @@ public final class FabricConverter {
                     ? contract.descriptor()
                     : staticDescriptors.get(0);
             if (staticDescriptors.size() > 1 && !staticDescriptors.contains(contract.descriptor())) {
-                refuseModDefect(
+                // 多个同名静态方法、没有一个匹配插槽契约：这是我们挑不出来，记我方债并吃掉这一条入口点。
+                unmapped.add(new UmIr.UnmappedDeclaration(
+                        "entrypoint.method-reference (" + key + ")",
+                        MOD_JSON_ENTRY + "#" + pointer,
                         "入口点 " + reference + " 的同名静态方法有 " + staticDescriptors.size() + " 个（"
                                 + staticDescriptors + "），没有一个匹配插槽 " + key + " 要求的 "
-                                + contract.descriptor() + "：多个候选时不许猜",
-                        List.of(MOD_JSON_ENTRY + "#" + pointer, classEntry + "#" + methodName),
-                        dev.unimute.failure.Refusals.ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED);
+                                + contract.descriptor() + "：多个候选时不许猜，本次不落地（我方债）"));
                 return;
             }
             entrypoints.add(new UmIr.Entrypoint(
@@ -1266,6 +1280,27 @@ public final class FabricConverter {
                     classEntry,
                     new UmIr.Origin(SOURCE_LOADER, jar.qualify(MOD_JSON_ENTRY), pointer),
                     new UmIr.MethodReference(UmIr.MethodReferenceKind.STATIC, descriptor)));
+        }
+
+        /**
+         * 方法侧是不是「一个裸方法名」：上游 {@code Class::method} 的常规写法。
+         *
+         * <p>其余写法（{@code ::new} 构造器引用、带参数表的 {@code ::a(I)V}）都是合法 Java 但不在我们承载的
+         * 词表里——那是我们的缺口，不是模组写错，所以调用方记债而不是拒绝。
+         */
+        private static boolean isPlainMethodName(String methodName) {
+            if (methodName.isEmpty()) {
+                return false;
+            }
+            if (!Character.isJavaIdentifierStart(methodName.charAt(0))) {
+                return false;
+            }
+            for (int index = 1; index < methodName.length(); index++) {
+                if (!Character.isJavaIdentifierPart(methodName.charAt(index))) {
+                    return false;
+                }
+            }
+            return true;
         }
 
         /** 一个类里某个名字的全部静态方法描述符（按描述符排序，结果与字节码顺序无关）。 */

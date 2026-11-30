@@ -1,5 +1,6 @@
 package dev.unimute.inject;
 
+import dev.unimute.preflight.selector.SelectorShapes;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -96,6 +97,7 @@ abstract class SelectorParser implements InjectionAnnotationParser {
             return new AnnotationParse(List.of(), rejections);
         }
         List<InjectionPlan> plans = new ArrayList<>();
+        List<SelectorGap> gaps = new ArrayList<>();
         LocalsCapture locals = localsOf(context, annotation, rejections);
         for (String selector : selectors) {
             Optional<Member> member = Member.parse(selector);
@@ -108,10 +110,26 @@ abstract class SelectorParser implements InjectionAnnotationParser {
                     }
                     continue;
                 }
-                // 裸名（只写方法名、不带描述符）在上游是合法写法，但那是**目标解析层**的事：
-                // 我们这一层产出的是消歧之后的 InjectionPlan，带着一个没有描述符的选择器，
-                // 只可能意味着上一跳没做成（宿主清单里那个名字有几个重载、唯一命中是谁）。
-                // 在这里替它挑一个重载，就是替模组猜了一个它没写的东西。
+                // 形态判据只有一份：SelectorShapes（裸名照解析结果往下走、量词/正则记缺口、畸形才拒）。
+                // 每个解析点自己写一份「有没有描述符」，就是同一份期望在两个地方漂。
+                SelectorShapes.Disposition disposition = SelectorShapes.dispositionOf(selector);
+                if (disposition == SelectorShapes.Disposition.REFUSE) {
+                    rejections.add(refuseSelector(context, selector));
+                    continue;
+                }
+                if (disposition == SelectorShapes.Disposition.GAP) {
+                    gaps.add(shapeGap(context, selector));
+                    continue;
+                }
+                if (SelectorShapes.classOf(selector) == SelectorShapes.Shape.BARE_NAME) {
+                    if (at.isPresent()) {
+                        collectBareName(context, selector, at.get(), slice, cancellable(annotation), locals,
+                                require, expect, allow, constants, plans, rejections, gaps);
+                    }
+                    continue;
+                }
+                // 剩下的形态合法、但不是本解析器负责的写法（例如把字段选择器写进方法注解）：要拒，
+                // 但理由不能借用裸名那一栏，所以仍走形态拒绝。
                 rejections.add(refuseSelector(context, selector));
                 continue;
             }
@@ -120,7 +138,7 @@ abstract class SelectorParser implements InjectionAnnotationParser {
                         require, expect, allow, constants, plans, rejections);
             }
         }
-        return new AnnotationParse(plans, rejections);
+        return new AnnotationParse(plans, rejections, gaps);
     }
 
     /**
@@ -196,6 +214,78 @@ abstract class SelectorParser implements InjectionAnnotationParser {
             return Optional.of(text);
         }
         return Optional.empty();
+    }
+
+    /**
+     * 裸名（{@code method = "tick"}）：上游 {@code MemberInfo} 在没有括号时保留空描述符，注入时按名字匹配
+     * <b>全部重载</b>（{@code Configure.SELECT_MEMBER}）。所以这里按宿主方法清单把每一个同名重载各展开成
+     * 一条计划——挑一个重载就是替模组少注入，而 AGENTS.md 写死「注入点默认 = 全部匹配、全部注入」。
+     *
+     * <p>清单里连一条同名方法都没有时<b>不硬拒</b>：我们分不清「这个名字来自另一套命名空间、我们没做成员级
+     * 投影」（我方债）与「目标类真的没有这个方法」（模组声明错），而两种归因的修复动作完全相反。硬拒会把前者
+     * 记成模组缺陷——那正是「假缺口比真缺口更贵」要防的方向，所以记缺口、继续加载。
+     */
+    private void collectBareName(
+            ParseContext context,
+            String selector,
+            InjectionPoint at,
+            Optional<dev.unimute.inject.arg.Slice> slice,
+            boolean cancellable,
+            LocalsCapture locals,
+            OptionalInt require,
+            OptionalInt expect,
+            OptionalInt allow,
+            List<ConstantMatch> constants,
+            List<InjectionPlan> plans,
+            List<InjectionRejection> rejections,
+            List<SelectorGap> gaps) {
+        String bare = selector.trim();
+        for (String targetClass : context.targetClasses()) {
+            Optional<Set<String>> declared = context.inventory().declaredMethods(targetClass);
+            if (declared.isEmpty()) {
+                rejections.add(refuse(context, InjectionRejectionCode.TARGET_CLASS_ABSENT,
+                        "宿主清单里没有目标类 " + targetClass + "，无法核对裸名选择器 " + bare));
+                continue;
+            }
+            // 翻译器若能为这个裸名给出完整选择器（refmap 里有这一条），那就是最准的落点，直接用。
+            Optional<Member> translated = Member.parse(context.memberSelector(targetClass, bare));
+            if (translated.isPresent()) {
+                collect(context, selector, translated.get(), at, slice, cancellable, locals, require, expect, allow,
+                        constants, plans, rejections);
+                continue;
+            }
+            List<String> matched = declared.get().stream()
+                    .filter(member -> member.startsWith(bare + "("))
+                    .sorted()
+                    .toList();
+            if (matched.isEmpty()) {
+                gaps.add(new SelectorGap(LedgerCodes.SELECTOR_BARE_NAME_UNRESOLVED, context.mixinClass(),
+                        context.handlerMember(), targetClass, selector,
+                        "@" + annotationName() + " 的裸名选择器 " + bare + " 在 " + targetClass + " 的方法表（"
+                                + declared.get().size() + " 条）里没有任何同名方法。上游按名字匹配全部重载；"
+                                + "我们分不清这是名字来自另一套命名空间（成员级投影是我们的债）还是该类真没有这个方法，"
+                                + "因此记缺口而不是记模组缺陷"));
+                continue;
+            }
+            for (String resolved : matched) {
+                Optional<Member> parsed = Member.parse(resolved);
+                if (parsed.isPresent()) {
+                    // 计划里的 selector 保留制品原文（裸名），落点写解析出来的重载：台账上一眼能看出
+                    // 「这条是按名字展开的」，而不是以为模组写了一个带描述符的选择器。
+                    collect(context, selector, parsed.get(), at, slice, cancellable, locals, require, expect, allow,
+                            constants, plans, rejections);
+                }
+            }
+        }
+    }
+
+    /** 量词/正则形态（{@link SelectorShapes.Disposition#GAP}）：合法，但我们只解释精确选择器与裸名。 */
+    private SelectorGap shapeGap(ParseContext context, String selector) {
+        return new SelectorGap(LedgerCodes.SELECTOR_SHAPE_UNIMPLEMENTED, context.mixinClass(),
+                context.handlerMember(), context.soleTargetOrEmpty(), selector,
+                "@" + annotationName() + " 的选择器 " + selector + " 是 " + SelectorShapes.classOf(selector)
+                        + " 形态：上游按量词/正则匹配全部成员，本骨架只解释精确选择器与裸名，"
+                        + "因此这条声明不注入，同一类的其余声明照常加载");
     }
 
     /** 把 {@code "<init>"}/{@code "<clinit>"} 展开成清单里真实存在的每一个描述符。 */

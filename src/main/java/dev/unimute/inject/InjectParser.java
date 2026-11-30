@@ -9,8 +9,10 @@ import java.util.Set;
  * {@code @Inject}：在目标方法的普通注入点插入一次回调。
  *
  * <p>注入点种类：{@code HEAD / RETURN / TAIL / INVOKE / INVOKE_ASSIGN / INVOKE_STRING / JUMP} 与
- * 必须带 {@code target} 的 {@code FIELD / NEW} 都在词表内并各自有变换；{@code CONSTANT} 由
- * {@code @ModifyConstant} 与其 {@code @Constant} 判别式承担。词表之外的取值不猜成 {@code HEAD}，
+ * 必须带 {@code target} 的 {@code FIELD / NEW} 都在词表内并各自有变换；{@code CONSTANT} 既由
+ * {@code @ModifyConstant} 与其 {@code @Constant} 判别式承担，也接受 {@code @Inject} 上的
+ * {@code @At("CONSTANT")}——{@code InjectTransform.candidates} 早就按判别式挑指令，解析器白名单里没有它时，
+ * 能力在变换侧、拒绝在解析侧，那是「做得到却不许写」。词表之外的取值不猜成 {@code HEAD}，
  * 按 {@link InjectionRejectionCode#AT_KIND_UNKNOWN} 拒绝。{@code cancellable} 现在是真能力：读进计划，
  * 由 {@code InjectTransform} 生成 {@code CallbackInfo} 并以 {@code isCancelled()} 短路剩余原逻辑。
  * {@code require}/{@code expect}/{@code locals}/{@code id} 进白名单：它们是上游 {@code @Inject} 的合法元素，
@@ -22,7 +24,13 @@ import java.util.Set;
  * 模组用 {@code CallbackInfo#getId()} 读回来（{@code CallbackInjector.java:736-740}）。
  * 我们目前一律把目标成员名当 name 传进去：这是<b>已知能力缺口</b>，不是「对字节码没有影响」。
  *
- * <p>{@code allow}/{@code constraints} 仍会让注入结果与模组意图不同，出现即拒绝。
+ * <p>{@code allow} 现在也是真能力：它进计划字段，由
+ * {@code InjectionEngine#countViolation} 与 {@code require} 成对核对（下界 / 上界），超过就带
+ * {@code INJECTION_ALLOW_COUNT_EXCEEDED} 拒绝。{@code expect} 同理：写了 {@code require}/{@code allow}
+ * 时以它们为准，否则它同时当上下界（javadoc 的「断言此处应当有几次匹配」）。此前这两个元素「收下但不参与
+ * 判定」——注解上的断言被静默丢掉，比拒绝难查得多。
+ *
+ * <p>{@code constraints} 仍拒绝：约束表达式不参与判定，忽略它会放过作者要求拦下的形态。
  *
  * <p>缺省 {@code at} 按 Mixin 的语义取 {@code @At("HEAD")}：这不是猜测，而是注解自己声明的默认值。
  * {@code slice} 由 {@link SliceReader} 读成闭区间并在变换阶段真求值；读不懂就带码拒绝。
@@ -38,7 +46,8 @@ final class InjectParser extends SelectorParser {
         super(
                 DESCRIPTOR,
                 InjectionKind.INJECT,
-                Set.of("method", "at", "slice", "remap", "cancellable", "require", "expect", "locals", "id"),
+                Set.of("method", "at", "slice", "remap", "cancellable", "require", "expect", "allow", "locals",
+                        "id"),
                 Set.of(AtKind.HEAD, AtKind.RETURN, AtKind.TAIL, AtKind.INVOKE, AtKind.INVOKE_ASSIGN,
                         AtKind.INVOKE_STRING, AtKind.JUMP, AtKind.FIELD, AtKind.NEW, AtKind.CONSTANT));
     }

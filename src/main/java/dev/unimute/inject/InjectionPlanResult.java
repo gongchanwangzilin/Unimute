@@ -20,18 +20,26 @@ public sealed interface InjectionPlanResult {
      *
      * @param plans     成立的计划（没有注入注解的类返回空列表）
      * @param rejections 没能成立的那几条注解；它们同样会进台账，不是"被忽略"
+     * @param gaps      形态合法、我们没承载、因而没有注入的声明（{@link SelectorGap}）；
+     *                  它们进台账记「跳过」，不让整类不成立
      */
-    record Accepted(List<InjectionPlan> plans, List<InjectionRejection> rejections)
+    record Accepted(List<InjectionPlan> plans, List<InjectionRejection> rejections, List<SelectorGap> gaps)
             implements InjectionPlanResult {
 
         public Accepted {
             plans = List.copyOf(plans);
             rejections = List.copyOf(rejections);
+            gaps = List.copyOf(gaps);
+        }
+
+        /** 没有缺口的常见形态。 */
+        public Accepted(List<InjectionPlan> plans, List<InjectionRejection> rejections) {
+            this(plans, rejections, List.of());
         }
 
         /** 全部成立、没有任何没承载的注解。 */
         public Accepted(List<InjectionPlan> plans) {
-            this(plans, List.of());
+            this(plans, List.of(), List.of());
         }
     }
 

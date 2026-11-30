@@ -3,6 +3,7 @@ package net.minecraftforge.client.gui.overlay;
 import com.mojang.blaze3d.systems.RenderSystem;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.class_1041;
 import net.minecraft.class_1316;
 import net.minecraft.class_1657;
 import net.minecraft.class_2960;
@@ -81,13 +82,80 @@ public class ForgeGui extends class_329 {
         return minecraft.field_1761.method_2908() && minecraft.method_1560() instanceof class_1657;
     }
 
-    /** 上游 {@code m_280421_}：开 {@code RenderGuiEvent.Pre}，然后逐条派发 overlay。我们只画原版那一份。 */
+    /**
+     * 上游 {@code m_280421_}：画 HUD，并对每条叠加层发 {@code RenderGuiOverlayEvent.Pre/Post}。
+     *
+     * <p>本宿主两段：<b>原版 HUD 照画</b>（{@code super}，我们没有重绘原版那些元素的实现），
+     * <b>模组登记的叠加层按序派发</b>（{@code RenderGuiOverlayEvent.Pre → 没被取消才画 → Post}）。
+     *
+     * <p>为什么只派发模组那一列：原版 26 条的绘制体是我们的占位实现（调它必抛），把它们一起派发等于
+     * 每帧抛一次；而「原版那些不由我们重绘」这件事已经由 {@link #note} 一次性说清，不是静默。
+     */
     @Override
     public void method_1753(class_332 guiGraphics, float partialTick) {
-        note("method_1753(render)",
-                "CLIENT_HUD_OVERLAYS_ABSENT: ForgeGui#render —— 本宿主画原版 HUD（super），不下发 "
-                        + "RenderGuiEvent/RenderGuiOverlayEvent，也不派发 IGuiOverlay");
         super.method_1753(guiGraphics, partialTick);
+        GuiOverlayManager.init();
+        java.util.List<NamedGuiOverlay> modOverlays = GuiOverlayManager.modOverlays();
+        if (modOverlays.isEmpty()) {
+            note("method_1753(render)",
+                    "CLIENT_HUD_OVERLAYS_ABSENT: ForgeGui#render —— 原版 HUD 照画（super）；模组叠加层 0 条，"
+                            + "RenderGuiOverlayEvent 一次都不发（没有订阅者就不造事件对象）");
+            return;
+        }
+        class_1041 window = minecraft.method_22683();
+        Dispatch result = dispatchOverlays(this, modOverlays, window, guiGraphics, partialTick,
+                window.method_4486(), window.method_4502());
+        note("method_1753(render)",
+                "gui-overlay-dispatch overlays=" + modOverlays.size() + " drawn=" + result.drawn()
+                        + " canceled=" + result.canceled() + "（原版 HUD 仍由 super 绘制）");
+    }
+
+    /** 一次派发的记账：画了几条、被取消了几条。0 也要能报 0。 */
+    public record Dispatch(int drawn, int canceled) {}
+
+    /**
+     * 逐条派发模组叠加层：{@code Pre → 没被取消才画 → Post}。
+     *
+     * <p>抽成静态方法是为了让「取消就不画」这条判据能**在不建窗口的情况下被测到**（窗口与绘制上下文
+     * 是 GL 侧的东西，测试里给 null，模组的绘制体按契约不会碰它们）。
+     *
+     * @param gui 交给绘制体的 {@code ForgeGui} 实例（测试里可以是 null）
+     */
+    public static Dispatch dispatchOverlays(ForgeGui gui, java.util.List<NamedGuiOverlay> overlays,
+            class_1041 window, class_332 guiGraphics, float partialTick, int screenWidth, int screenHeight) {
+        int drawn = 0;
+        int canceled = 0;
+        for (NamedGuiOverlay overlay : overlays) {
+            net.minecraftforge.client.event.RenderGuiOverlayEvent.Pre pre =
+                    new net.minecraftforge.client.event.RenderGuiOverlayEvent.Pre(
+                            window, guiGraphics, partialTick, overlay);
+            dev.unimute.host.EventDispatch.post(pre);
+            if (pre.isCanceled()) {
+                canceled++;
+                continue;
+            }
+            draw(gui, overlay, guiGraphics, partialTick, screenWidth, screenHeight);
+            dev.unimute.host.EventDispatch.post(new net.minecraftforge.client.event.RenderGuiOverlayEvent.Post(
+                    window, guiGraphics, partialTick, overlay));
+            drawn++;
+        }
+        return new Dispatch(drawn, canceled);
+    }
+
+    /**
+     * 真正调用一条叠加层的绘制体。
+     *
+     * <p>模组的绘制体抛出时**不许静默**：包成带码的失败再抛，并在消息里点名是哪一条 overlay——
+     * 否则玩家看到的是「HUD 少了一块」，日志里什么都没有。
+     */
+    private static void draw(ForgeGui gui, NamedGuiOverlay overlay, class_332 guiGraphics, float partialTick,
+            int screenWidth, int screenHeight) {
+        try {
+            overlay.overlay().render(gui, guiGraphics, partialTick, screenWidth, screenHeight);
+        } catch (RuntimeException thrown) {
+            throw new IllegalStateException("CLIENT_HUD_OVERLAY_THREW: 叠加层 " + overlay.id()
+                    + " 的绘制体抛出 " + thrown, thrown);
+        }
     }
 
     /** 上游 {@code m_280379_}：传送门紫幕叠加。 */

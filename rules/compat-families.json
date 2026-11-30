@@ -1,0 +1,388 @@
+{
+ "generated_by": "~/capy/work/depfam/compat_build.py",
+ "scope": "Minecraft 1.20.1 / Fabric+Forge+NeoForge 制品（我们的多加载器宿主）",
+ "rules": {
+  "exclusive_true": "两件装在一起必然有一份实现被覆盖或同名类冲突 → CRITICAL",
+  "exclusive_false": "能共存，只是功能重复或屏幕重复 → WARNING，不得拦",
+  "version_gated": "上游用版本门表达的不兼容（如 sodium breaks iris<1.7.6）不是永久互斥，判据必须带版本",
+  "unverified": "mod id 或包前缀落不出 → 标 待自证，不进白名单"
+ },
+ "crash_evidence": "本轮**没有任何运行期崩溃证据**：停跑令有效，未启动 MC。全部依据是上游声明的 `breaks`、真实 jar 的字节与本语料命中，不含崩溃日志。",
+ "families": [
+  {
+   "family": "render-backend",
+   "kind": "conflict",
+   "label": "渲染后端（整个客户端渲染管线被替换）",
+   "exclusive": true,
+   "severity": "CRITICAL",
+   "why": "四个后端各自整份替换渲染管线，其中任意两个装在一起就会有两套同名类抢同一个入口，必崩或必有一份静默失效。",
+   "members": [
+    {
+     "mod_id": "sodium",
+     "package_prefix": "net/caffeinemc/mods/sodium/; me/jellysquid/mods/sodium/",
+     "prefix_verified": "待自证",
+     "corpus_ref_jars": 0,
+     "evidence": "真实 jar sodium mc1.20.1-0.5.13：modId=sodium，418 个 me/jellysquid/mods 类 + 93 个 net/caffeinemc/mods 类（两个包根都用）",
+     "note": ""
+    },
+    {
+     "mod_id": "embeddium",
+     "package_prefix": "org/embeddedt/embeddium/",
+     "prefix_verified": "样本自证",
+     "corpus_ref_jars": 2,
+     "evidence": "真实 jar embeddium 0.3.31：**一个 jar 同时声明 modId=embeddium 与 rubidium**",
+     "note": ""
+    },
+    {
+     "mod_id": "rubidium",
+     "package_prefix": "me/jellysquid/mods/sodium/",
+     "prefix_verified": "样本自证",
+     "corpus_ref_jars": 9,
+     "evidence": "真实 jar rubidium 0.7.1：**一个 jar 同时声明 modId=rubidium 与 sodium**",
+     "note": ""
+    },
+    {
+     "mod_id": "magnesium",
+     "package_prefix": "",
+     "prefix_verified": "待自证",
+     "corpus_ref_jars": 0,
+     "evidence": "Modrinth 的 magnesium slug 下载到 3.5 KB、无任何 class（不是那个 Forge 移植）",
+     "note": "未能取到真实制品；按规矩不进白名单，判它必须凭 jar 里的包名而不是名字像"
+    },
+    {
+     "mod_id": "optifine",
+     "package_prefix": "net/optifine/",
+     "prefix_verified": "待自证",
+     "corpus_ref_jars": 1,
+     "evidence": "OptiFine 在两种描述符体系里**都没有 modId**；OptiFabric README 原文：`This project does not contain Optifine, you must download it separately!`",
+     "note": "没有 modId 可判 → 只能按 jar 内的 net/optifine/ 类或 OptiFineVersion 标记识别；本轮无 OptiFine 制品可自证前缀"
+    }
+   ],
+   "evidence": [
+    "**sodium × embeddium 自家包内同名类 410 个**（`me/jellysquid/mods/sodium/**` 384 + `net/caffeinemc/mods/sodium/**` 26），首个即 `me/jellysquid/mods/sodium/client/SodiumClientMod` —— 同一入口类两份",
+    "**rubidium 的 jar 自己声明 modId 含 `sodium`；embeddium 的 jar 自己声明 modId 含 `rubidium`** —— 同 id 两个来源，按项目铁律即冲突",
+    "其余 76 对渲染/优化件两两**零**自家包重合（见 §4 矩阵），所以「同族」不是靠感觉分的"
+   ]
+  },
+  {
+   "family": "shader-loader",
+   "kind": "conflict",
+   "label": "光影加载器",
+   "exclusive": true,
+   "severity": "CRITICAL",
+   "why": "Iris 与 Oculus 是同一份代码的两个打包，装在一起等于 817 个同名类互相覆盖；上游永远碰不到这件事，因为它们分属 Fabric/Forge 两个加载器——**我们的多加载器宿主第一次让这件事可能发生**。",
+   "members": [
+    {
+     "mod_id": "iris",
+     "package_prefix": "net/irisshaders/iris/",
+     "prefix_verified": "样本自证",
+     "corpus_ref_jars": 4,
+     "evidence": "真实 jar iris 1.7.6：modId=iris，`depends: sodium 0.5.x`",
+     "note": ""
+    },
+    {
+     "mod_id": "oculus",
+     "package_prefix": "net/irisshaders/iris/",
+     "prefix_verified": "样本自证",
+     "corpus_ref_jars": 4,
+     "evidence": "真实 jar oculus 1.20.1-1.8.0：modId=oculus，`optional depends: embeddium (1.6.15,)`",
+     "note": ""
+    }
+   ],
+   "evidence": [
+    "**iris × oculus 自家包内同名类 817 个**（`net/irisshaders/iris/**` 776 + `batchedentityrendering/**` 41），dot-android 一批第三方也同源",
+    "两侧声明的后端不同（iris→sodium，oculus→embeddium），所以「光影加载器 + 后端」是**配对**，不是冲突：见 `shader-backend-pairing`"
+   ]
+  },
+  {
+   "family": "optifine-stack",
+   "kind": "conflict",
+   "label": "OptiFine 栈（OptiFine 本体 + OptiFabric 包装）",
+   "exclusive": true,
+   "severity": "CRITICAL",
+   "why": "OptiFine 自己改写渲染管线，OptiFabric 只是让它能挂在 Fabric 上；Sodium/Iris/Canvas/C2ME/Lithium/Architectury 都在描述符里显式声明踢掉它。",
+   "members": [
+    {
+     "mod_id": "optifabric",
+     "package_prefix": "me/modmuss50/optifabric/",
+     "prefix_verified": "modId 自证(6 条 breaks 声明)，前缀待自证",
+     "corpus_ref_jars": 0,
+     "evidence": "**6 件语料制品在自己的描述符里声明 breaks optifabric**（sodium、iris、c2me、lithium、architectury<1.13.0、create-fabric），这是上游自己写的机器可读声明",
+     "note": ""
+    },
+    {
+     "mod_id": "optifine",
+     "package_prefix": "net/optifine/",
+     "prefix_verified": "待自证",
+     "corpus_ref_jars": 1,
+     "evidence": "无 modId；OptiFabric README 原文要求单独安装 OptiFine",
+     "note": ""
+    },
+    {
+     "mod_id": "canvas",
+     "package_prefix": "io/github/canvasmc/canvas/",
+     "prefix_verified": "modId 自证(2 条 breaks 声明)，前缀待自证",
+     "corpus_ref_jars": 0,
+     "evidence": "sodium 与 iris 的描述符都声明 `breaks canvas: *`",
+     "note": ""
+    }
+   ],
+   "evidence": [
+    "sodium 描述符：`breaks: {optifabric: '*', canvas: '*'}`",
+    "iris 描述符：`breaks: {optifabric: '*', canvas: '*', colormatic: '<=3.0.0', batchedentityrendering: '*'}`",
+    "c2me／lithium／architectury(<1.13.0)／create-fabric 各自的 `breaks` 里也都有 optifabric"
+   ]
+  },
+  {
+   "family": "shader-backend-pairing",
+   "kind": "dependency",
+   "label": "光影加载器 ↔ 渲染后端（配对，不是互斥）",
+   "exclusive": false,
+   "severity": "WARNING",
+   "why": "Iris 必须要 Sodium、Oculus 可选配 Embeddium；缺后端是「依赖未满足」，不是「两件冲突」，别让它走冲突码。",
+   "members": [
+    {
+     "mod_id": "iris",
+     "package_prefix": "net/irisshaders/iris/",
+     "prefix_verified": "样本自证",
+     "corpus_ref_jars": 4,
+     "evidence": "`depends: {sodium: 0.5.x}`（真实 jar 原文）→ 缺 sodium 是**依赖未满足**",
+     "note": ""
+    },
+    {
+     "mod_id": "sodium",
+     "package_prefix": "net/caffeinemc/mods/sodium/",
+     "prefix_verified": "样本自证",
+     "corpus_ref_jars": 9,
+     "evidence": "iris 声明的后端依赖",
+     "note": ""
+    },
+    {
+     "mod_id": "oculus",
+     "package_prefix": "net/irisshaders/iris/",
+     "prefix_verified": "样本自证",
+     "corpus_ref_jars": 4,
+     "evidence": "`dependencies.oculus`: `embeddium (1.6.15,) mandatory=false`（真实 jar 原文）",
+     "note": ""
+    },
+    {
+     "mod_id": "embeddium",
+     "package_prefix": "org/embeddedt/embeddium/",
+     "prefix_verified": "样本自证",
+     "corpus_ref_jars": 2,
+     "evidence": "oculus 声明的后端依赖（可选）",
+     "note": ""
+    }
+   ],
+   "evidence": [
+    "Iris FAQ 原文：`Iris already requires Sodium`（https://raw.githubusercontent.com/IrisShaders/Iris/multiloader-new/docs/faq.md，抓取 2026-11-30T16:41Z）"
+   ]
+  },
+  {
+   "family": "light-engine",
+   "kind": "conflict",
+   "label": "光照引擎重写",
+   "exclusive": true,
+   "severity": "CRITICAL",
+   "why": "Starlight 与 Phosphor 重写的是同一套光照引擎，Starlight 的描述符自己就把 Phosphor 列进 breaks。",
+   "members": [
+    {
+     "mod_id": "starlight",
+     "package_prefix": "ca/spottedleaf/starlight/",
+     "prefix_verified": "待自证",
+     "corpus_ref_jars": 0,
+     "evidence": "真实 jar starlight 1.1.2：modId=starlight，`breaks: {phosphor: '*'}`",
+     "note": ""
+    },
+    {
+     "mod_id": "phosphor",
+     "package_prefix": "me/jellysquid/mods/phosphor/",
+     "prefix_verified": "待自证",
+     "corpus_ref_jars": 0,
+     "evidence": "由 starlight 的 breaks 声明自证 modId；本语料无该制品",
+     "note": ""
+    }
+   ],
+   "evidence": [
+    "starlight 1.1.2+1.20 真实 jar 的 `fabric.mod.json#breaks` 原文：`{\"phosphor\": \"*\"}`"
+   ]
+  },
+  {
+   "family": "chunkgen-optimizer",
+   "kind": "coexist-hint",
+   "label": "区块生成/加载优化",
+   "exclusive": false,
+   "severity": "WARNING",
+   "why": "C2ME 只改区块生成、Lithium 只改 tick 逻辑，两者不替换彼此的实现，能和 Sodium 类渲染后端共存；C2ME 自己声明踢掉 dynview / betterchunkloading / tic_tacs 这些**同层竞争者**（那是它写的，不是我们猜的）。",
+   "members": [
+    {
+     "mod_id": "c2me-base",
+     "package_prefix": "com/ishland/c2me/",
+     "prefix_verified": "样本自证",
+     "corpus_ref_jars": 1,
+     "evidence": "语料 jar c2me：modIds 含 c2me-base，328 个自家类；`breaks: {tic_tacs, optifabric}`、`conflicts: {dynview, betterchunkloading}`",
+     "note": ""
+    },
+    {
+     "mod_id": "lithium",
+     "package_prefix": "me/jellysquid/mods/lithium/",
+     "prefix_verified": "样本自证",
+     "corpus_ref_jars": 1,
+     "evidence": "真实 jar lithium 0.11.4：modId=lithium，`breaks: {optifabric}`",
+     "note": ""
+    }
+   ],
+   "evidence": [
+    "语料 76 对渲染/优化件两两自家包零重合 → 它们不替换彼此的实现，冲突只可能来自 mixin 抢同一目标",
+    "c2me 的 breaks/conflicts 是上游自己写的同层竞争者名单，可直接照它做提示"
+   ]
+  },
+  {
+   "family": "misc-optimizer",
+   "kind": "coexist-hint",
+   "label": "杂项优化（加载期/剔除/网络）",
+   "exclusive": false,
+   "severity": "WARNING",
+   "why": "这些各自只改一小块，能共存；同一功能装两个只是重复劳动，提示一句就够。",
+   "members": [
+    {
+     "mod_id": "modernfix",
+     "package_prefix": "org/embeddedt/modernfix/",
+     "prefix_verified": "样本自证",
+     "corpus_ref_jars": 2,
+     "evidence": "真实 jar modernfix 5.28.9：modId=modernfix",
+     "note": ""
+    },
+    {
+     "mod_id": "badoptimizations",
+     "package_prefix": "me/thosea/badoptimizations/",
+     "prefix_verified": "样本自证",
+     "corpus_ref_jars": 1,
+     "evidence": "语料 jar：自家包 85 类，无 breaks",
+     "note": ""
+    },
+    {
+     "mod_id": "entityculling",
+     "package_prefix": "dev/tr7zw/entityculling/",
+     "prefix_verified": "样本自证",
+     "corpus_ref_jars": 1,
+     "evidence": "语料 jar：自家包 dev/tr7zw/**，无 breaks",
+     "note": ""
+    },
+    {
+     "mod_id": "indium",
+     "package_prefix": "link/infra/indium/",
+     "prefix_verified": "样本自证",
+     "corpus_ref_jars": 3,
+     "evidence": "真实 jar indium 1.0.36：modId=indium，`depends: sodium ~0.5.11`（缺 sodium 是依赖不满足）",
+     "note": ""
+    },
+    {
+     "mod_id": "krypton",
+     "package_prefix": "me/steinborn/krypton/",
+     "prefix_verified": "样本自证",
+     "corpus_ref_jars": 1,
+     "evidence": "真实 jar krypton 0.2.3：modId=krypton，无任何 breaks（只改网络栈）",
+     "note": ""
+    }
+   ],
+   "evidence": [
+    "两两零自家包重合；sodium 描述符里对 indium 的 breaks 是**版本门**（`indium <1.0.36`），当前版本已不冲突——版本门不可以写成永久互斥"
+   ]
+  },
+  {
+   "family": "recipe-viewer",
+   "kind": "coexist-hint",
+   "label": "配方查看器",
+   "exclusive": false,
+   "severity": "WARNING",
+   "why": "JEI / REI / EMI 是三个独立实现，能同时装（面板各占一角）；重复只提示去重，绝不拦。",
+   "members": [
+    {
+     "mod_id": "jei",
+     "package_prefix": "mezz/jei/",
+     "prefix_verified": "样本自证",
+     "corpus_ref_jars": 16,
+     "evidence": "真实 jar jei 15.75.0.244：modId=jei；语料 15 件引用",
+     "note": ""
+    },
+    {
+     "mod_id": "roughlyenoughitems",
+     "package_prefix": "me/shedaniel/rei/",
+     "prefix_verified": "样本自证",
+     "corpus_ref_jars": 9,
+     "evidence": "modId 由语料 appleskin 的 `breaks: {roughlyenoughitems: <6.0.306-alpha}` 自证；前缀由语料 9 件引用自证",
+     "note": ""
+    },
+    {
+     "mod_id": "emi",
+     "package_prefix": "dev/emi/emi/",
+     "prefix_verified": "样本自证",
+     "corpus_ref_jars": 7,
+     "evidence": "真实 jar emi 1.1.24：modId=emi；语料 7 件引用",
+     "note": ""
+    }
+   ],
+   "evidence": [
+    "三个 jar 各自独立，无一在 breaks 里点名另一个；语料里三件同时被引用的制品（create-fabric、botania）也说明它们可共存"
+   ]
+  },
+  {
+   "family": "minimap",
+   "kind": "coexist-hint",
+   "label": "小地图 / 世界地图",
+   "exclusive": false,
+   "severity": "WARNING",
+   "why": "XAERO 小地图+世界地图是同一作者的一对，JourneyMap 是另一套；能共存，只是屏幕被占两次。",
+   "members": [
+    {
+     "mod_id": "xaerominimap",
+     "package_prefix": "xaero/hud/minimap/",
+     "prefix_verified": "样本自证",
+     "corpus_ref_jars": 1,
+     "evidence": "真实 jar xaeros-minimap：modId=xaerominimap",
+     "note": ""
+    },
+    {
+     "mod_id": "xaeroworldmap",
+     "package_prefix": "xaero/",
+     "prefix_verified": "样本自证",
+     "corpus_ref_jars": 4,
+     "evidence": "真实 jar xaeros-world-map：modId=xaeroworldmap",
+     "note": ""
+    },
+    {
+     "mod_id": "journeymap",
+     "package_prefix": "journeymap/",
+     "prefix_verified": "样本自证",
+     "corpus_ref_jars": 4,
+     "evidence": "真实 jar journeymap：modId=journeymap（另声明 journeymap-* 变体 id）",
+     "note": ""
+    },
+    {
+     "mod_id": "voxelmap",
+     "package_prefix": "com/mamiyaotaru/voxelmap/",
+     "prefix_verified": "待自证",
+     "corpus_ref_jars": 0,
+     "evidence": "本语料 0 命中、Modrinth 无对应 slug",
+     "note": "mod id 与包前缀都未自证；要判它必须先拿到真实 jar"
+    }
+   ],
+   "evidence": [
+    "三者互不在 breaks 名单里；语料里 xaero 与 journeymap 各一件，均为自身可独立运行"
+   ]
+  }
+ ],
+ "overlap_matrix": [
+  {
+   "a": "iris-1.7.6+mc1.20.1.jar",
+   "b": "oculus-mc1.20.1-1.8.0.jar",
+   "own_class_overlap": 817
+  },
+  {
+   "a": "embeddium-0.3.31+mc1.20.1.jar",
+   "b": "sodium-fabric-0.5.13+mc1.20.1.jar",
+   "own_class_overlap": 410
+  }
+ ]
+}

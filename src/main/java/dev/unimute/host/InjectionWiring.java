@@ -186,6 +186,12 @@ public final class InjectionWiring {
             mixins.add(new InjectionEngine.MixinSource(builtin, builtinHookBytes(builtin)));
         }
         List<HostRunner.Gap> gaps = new ArrayList<>();
+        // 制品自有类的字节也要进注入的目标类表：模组把 Mixin 打在自己类上是常见写法（sodium 的
+        // ModelCuboid/ModelQuadView/ExtendedBufferBuilder），校验器只拿宿主表时看不见它们，
+        // 第一条验不过的方法就会让整类连坐成 REFUSED——那是我们少给了一半类表，不是制品的问题。
+        Map<String, byte[]> modClasses = new TreeMap<>();
+        List<String> classTableNotes = new ArrayList<>();
+        int artifactsRead = 0;
         for (UmIr.Mod mod : mods) {
             java.util.Optional<ArtifactSources.Source> artifact =
                     ArtifactSources.resolve(jarsByFileName, mod.artifact().fileName());
@@ -197,6 +203,15 @@ public final class InjectionWiring {
                         mod.mod().id(),
                         mod.artifact().fileName()));
                 continue;
+            }
+            artifactsRead++;
+            for (Map.Entry<String, byte[]> own : artifact.get().classes().entrySet()) {
+                byte[] previous = modClasses.putIfAbsent(own.getKey(), own.getValue());
+                if (previous != null && !java.util.Arrays.equals(previous, own.getValue())) {
+                    classTableNotes.add("injection-class-table duplicate class=" + own.getKey()
+                            + " from=" + mod.artifact().fileName()
+                            + "（同名两份字节不同；类归属的裁决在装载那一步，这里保留先读到的第二份不参与注入）");
+                }
             }
             for (UmIr.MixinConfig config : mod.mixins()) {
                 for (UmIr.MixinClass mixin : config.mixins()) {
@@ -215,10 +230,15 @@ public final class InjectionWiring {
         // 注入目标名一律过同一套翻译：我们自己的内置钩子写的是 intermediary 名，而 Forge 族的宿主索引是
         // mojmap 名（UNIM-70：5 个钩子在 mojmap 路径上 TARGET_CLASS_ABSENT 25 条）。翻译只在「宿主类表里
         // 有没有这个名字」上判，不改变任何包对模组的可见性。
+        // 宿主表 + 制品表一起进 Targets：引擎按 owner=HOST|MOD 记账，缺哪一半都是我们的视野缺口。
         InjectionEngine.Outcome outcome = InjectionEngine.apply(mixins,
-                InjectionEngine.Targets.ofHosts(hostClasses)
+                new InjectionEngine.Targets(hostClasses, modClasses, null)
                         .withTranslation(HostNamespaceTranslation.forHost(hostClasses)));
         List<String> lines = new ArrayList<>();
+        // 自证行：两张表各多少类、读了几件制品。0 也照打——「表没装配上」与「装配了但没类」必须区分得开。
+        lines.add("injection-class-table host=" + hostClasses.size() + " mod=" + modClasses.size()
+                + " artifacts=" + artifactsRead + " duplicates=" + classTableNotes.size());
+        lines.addAll(classTableNotes);
         for (InjectionEngine.LedgerEntry entry : outcome.ledger()) {
             String described = entry.describe();
             // 归属由引擎按目标类算（owner=HOST|MOD），来源只有我们知道：宿主的自建注入标 BUILTIN。

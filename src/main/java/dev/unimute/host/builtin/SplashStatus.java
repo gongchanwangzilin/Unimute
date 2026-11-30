@@ -193,9 +193,11 @@ public final class SplashStatus {
         LoadOutcomeModel model = LoadOutcomeModel.from(LoadReportHandle.current());
         String gaps = model.unknownCode() == null ? Integer.toString(model.gaps()) : "UNKNOWN";
         String entrypoints = pending < 0 || ran < 0 ? "UNKNOWN" : ran + "/" + pending;
-        return "模组 " + (mods < 0 ? "UNKNOWN" : mods + " 个")
-                + " · 入口点 " + entrypoints
-                + " · 缺口 " + gaps;
+        // 早期屏幕只用 ASCII：这一刻字库还没加载，CJK 画出来必然是豆腐块（UNIM-34 实测）。
+        // 门面默认英文、中文作为本地化，且只在语言管理器就绪后才显示。
+        return "Mods " + (mods < 0 ? "UNKNOWN" : Integer.toString(mods))
+                + " | Entrypoints " + entrypoints
+                + " | Gaps " + gaps;
     }
 
     /**
@@ -206,12 +208,12 @@ public final class SplashStatus {
         var failures = PendingEntrypoints.failuresSnapshot();
         if (!failures.isEmpty()) {
             var first = failures.get(0);
-            return "当前：" + first.subject() + "（" + first.code() + "，已跳过）";
+            return "Now: " + first.subject() + " (" + first.code() + ", skipped)";
         }
         LoadOutcomeModel model = LoadOutcomeModel.from(LoadReportHandle.current());
         for (LoadOutcomeModel.Row row : model.rows()) {
             if (!row.missing().isEmpty()) {
-                return "当前：" + row.artifact() + "（" + row.status() + "）";
+                return "Now: " + row.artifact() + " (" + row.status() + ")";
             }
         }
         return null;

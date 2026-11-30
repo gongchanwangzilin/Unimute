@@ -363,7 +363,8 @@ public final class NeoForgeConverter {
                     .thenComparing(UmIr.UnmappedDeclaration::pointer));
             GapLedger.Split split = GapLedger.split(unmapped, metadataKeys);
             if (!split.blocked().isEmpty()) {
-                UmIr.Mod audit = assemble(identity, entrypoint.entrypoint(), entrypoint.side(), unmapped);
+                // 审核 IR 只装「导致这次拒绝的声明」（blocked），不装观察项：观测不是制品声明。
+                UmIr.Mod audit = assemble(identity, entrypoint.entrypoint(), entrypoint.side(), split.blocked());
                 LoadRefusal refusal = Refusals.capabilityGap(
                         "neoforge-converter",
                         "还有未登记能力缺口码的声明：不许编码，也不许静默跳过，只能拒绝",

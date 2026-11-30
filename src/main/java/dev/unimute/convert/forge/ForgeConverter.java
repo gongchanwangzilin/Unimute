@@ -383,13 +383,14 @@ public final class ForgeConverter {
                     .thenComparing(IgnoredDeclaration::pointer));
             GapLedger.Split split = GapLedger.split(unmapped, metadataKeys);
             if (!split.blocked().isEmpty()) {
+                // 审核 IR 只装「导致这次拒绝的声明」（blocked），不装观察项：观测不是制品声明。
                 UmIr.Mod audit = assemble(
                         identities.get(0),
                         entrypoints.get(0),
                         resolveSide(identities.get(0).id()),
                         mixins,
                         dependencyMapping.dependencies(),
-                        unmapped);
+                        split.blocked());
                 LoadRefusal refusal = Refusals.capabilityGap(
                         "forge-converter",
                         "还有未登记能力缺口码的声明：不许编码，也不许静默跳过，只能拒绝",

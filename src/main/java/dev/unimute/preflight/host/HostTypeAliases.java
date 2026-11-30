@@ -204,12 +204,18 @@ public final class HostTypeAliases {
      * <p>不用 {@code OptionalInt}：这是数据模型的一部分，进不进序列化边界都不该依赖 JDK 的 Optional 系列。
      */
     private static Integer declared(Properties provenance, String key) {
-        String raw = provenance.getProperty(key);
-        if (raw == null || raw.isBlank() || "none".equals(raw.trim())) {
-            return null;
-        }
+        // 缺席（缺键 / none / 空串）用 Optional 链表达成空，而不是一个 null 守卫：
+        // 守卫会把「产物没自述」与「解析失败」写成同一个出口，前者是事实，后者是缺陷。
+        return java.util.Optional.ofNullable(provenance.getProperty(key))
+                .map(String::trim)
+                .filter(raw -> !raw.isEmpty() && !"none".equals(raw))
+                .map(raw -> parseDeclaredRows(raw, key))
+                .orElse(null);
+    }
+
+    private static Integer parseDeclaredRows(String raw, String key) {
         try {
-            return Integer.valueOf(raw.trim());
+            return Integer.valueOf(raw);
         } catch (NumberFormatException notANumber) {
             throw new IllegalStateException(
                     "索引入口的 " + key + " 不是整数：" + raw + "；产物的自述行不可解析，拒绝把它当 0", notANumber);

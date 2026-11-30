@@ -469,6 +469,52 @@ class AccessorInvokerFormsTest {
         assertEquals(8, call(instance, "callScale", new Class<?>[] {int.class}, 7));
     }
 
+    @Test
+    void setterAndGetterCarryWideValuesThroughBothSlots() throws Exception {
+        // long/double 占两个槽位：setter 的形参在槽位 1 起、getter 的返回值也是两格，写错一处就是静默错值。
+        byte[] hostBytes = TransformFixtures.classFile(HOST_INTERNAL, "java/lang/Object",
+                List.of(new FieldSpec("total", "J", Opcodes.ACC_PRIVATE)),
+                List.of(new MethodSpec("<init>", "()V", Opcodes.ACC_PUBLIC, visitor -> {
+                    visitor.visitVarInsn(Opcodes.ALOAD, 0);
+                    visitor.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false);
+                    visitor.visitInsn(Opcodes.RETURN);
+                })));
+        InjectionEngine.Outcome outcome = transform(hostBytes, List.of(
+                handler("getTotal", "()J", Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT, ACCESSOR),
+                handler("setTotal", "(J)V", Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT, ACCESSOR)));
+
+        assertEquals(2, outcome.of(InjectionEngine.Status.APPLIED).size(), outcome.ledger().toString());
+        Class<?> type = define(Map.of(HOST_INTERNAL, outcome.transformedClasses().get(HOST_INTERNAL)), HOST_INTERNAL);
+        Object instance = instantiate(type);
+        call(instance, "setTotal", new Class<?>[] {long.class}, 1L << 40);
+        assertEquals(1L << 40, call(instance, "getTotal", new Class<?>[] {}),
+                "两槽位的值必须原样往返，缺一格就是高位被截掉");
+    }
+
+    @Test
+    void mutableSetterOnAStaticFinalFieldMakesTheWriteLegal() throws Exception {
+        // 静态 final 字段与实例 final 字段在上游同一处置：@Mutable 摘 ACC_FINAL，写走 PUTSTATIC。
+        byte[] hostBytes = TransformFixtures.classFile(HOST_INTERNAL, "java/lang/Object",
+                List.of(new FieldSpec("limit", "I", Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC | Opcodes.ACC_FINAL)),
+                List.of(new MethodSpec("<clinit>", "()V", Opcodes.ACC_STATIC, visitor -> {
+                    visitor.visitInsn(Opcodes.ICONST_3);
+                    visitor.visitFieldInsn(Opcodes.PUTSTATIC, HOST_INTERNAL, "limit", "I");
+                    visitor.visitInsn(Opcodes.RETURN);
+                })));
+        InjectionEngine.Outcome outcome = transform(hostBytes, List.of(new Handler(
+                "setLimit", "(I)V", Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC | Opcodes.ACC_ABSTRACT,
+                List.of(ACCESSOR, MUTABLE), null)));
+
+        assertTrue(single(outcome, InjectionEngine.Status.APPLIED).site().contains("PUTSTATIC"));
+        byte[] rewritten = outcome.transformedClasses().get(HOST_INTERNAL);
+        assertEquals(0, fieldAccess(rewritten, "limit") & Opcodes.ACC_FINAL);
+        Class<?> type = define(Map.of(HOST_INTERNAL, rewritten), HOST_INTERNAL);
+        callStatic(type, "setLimit", new Class<?>[] {int.class}, 9);
+        Field field = type.getDeclaredField("limit");
+        field.setAccessible(true);
+        assertEquals(9, field.getInt(null));
+    }
+
     // ---------------------------------------------------------------- 对象工厂
 
     @Test

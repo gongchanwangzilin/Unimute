@@ -583,26 +583,71 @@ public final class HostIndexJarBuilder {
     }
 
     /**
-     * 生成器自己的指纹：本类 {@code .class} 字节的 sha256。
+     * 生成器自己的指纹：本类 class 的**规范化** sha256。
      *
      * <p>只写 {@code source.jar.sha256} 时，产物只能自证「从哪份客户端 jar 来」，不能自证「由哪一版生成器产出」——
-     * 生成器改过（例如字段投影修好之后）却拿到旧产物时，sha 对不上源 jar 这件事根本不会出现，
-     * 于是大家继续拿着过期索引当基准。指纹读不到就抛，不写一行「未知」蒙过去。
+     * 生成器改过却拿到旧产物时，这条不一致根本不会出现，于是大家继续拿过期索引当基准。
+     *
+     * <p><b>为什么不是 class 字节的原样 sha256</b>：同一个源文件，`javac -g` 与 `javac -parameters` 编出来的
+     * class 字节不同（实测同一份 `HostIndexJarBuilder` 两种 flags 分别是 {@code 8541cadc…} 与 {@code 7ae8881a…}）。
+     * 指纹若是原样字节，**同一棵树在不同编译参数下会互相判成「过期索引」**——UNIM-70 与 UNIM-39 撞的
+     * {@code HOST_INDEX_PROVENANCE_MISMATCH} 就是这个：不是索引陈旧，是比较的那把尺子随编译器变。
+     *
+     * <p>所以先规范化再取指纹：丢掉只影响调试的属性（SourceFile、行号、局部变量表、MethodParameters），
+     * 保留语义面（类名/父类/接口/成员签名/注解/指令）。两边用同一份源编出来的规范化字节相同，
+     * 只有代码真的改了才会变。指纹读不到就抛，不写一行「未知」蒙过去。
      */
     public static String generatorFingerprint() throws IOException {
         try (InputStream raw = HostIndexJarBuilder.class.getResourceAsStream("HostIndexJarBuilder.class")) {
             if (raw == null) {
                 throw new IllegalStateException("读不到生成器自身的 class 字节，产物无法自证由哪一版产出: " + GENERATOR);
             }
-            byte[] bytes = raw.readAllBytes();
+            byte[] normalized = normalizedClassBytes(raw.readAllBytes());
             MessageDigest digest;
             try {
                 digest = MessageDigest.getInstance("SHA-256");
             } catch (NoSuchAlgorithmException unsupported) {
                 throw new IllegalStateException("JVM 必须提供 SHA-256", unsupported);
             }
-            return HexFormat.of().formatHex(digest.digest(bytes));
+            return HexFormat.of().formatHex(digest.digest(normalized));
         }
+    }
+
+    /** 去掉调试面之后重新写一遍 class：编译参数变了，规范化字节不变。 */
+    private static byte[] normalizedClassBytes(byte[] original) {
+        org.objectweb.asm.ClassReader reader = new org.objectweb.asm.ClassReader(original);
+        org.objectweb.asm.ClassWriter writer = new org.objectweb.asm.ClassWriter(0);
+        reader.accept(new org.objectweb.asm.ClassVisitor(org.objectweb.asm.Opcodes.ASM9, writer) {
+            @Override
+            public void visitSource(String source, String debug) {
+                // 源文件名与 SMAP 属于调试面：不进指纹。
+            }
+
+            @Override
+            public org.objectweb.asm.MethodVisitor visitMethod(
+                    int access, String name, String descriptor, String signature, String[] exceptions) {
+                return new org.objectweb.asm.MethodVisitor(org.objectweb.asm.Opcodes.ASM9,
+                        super.visitMethod(access, name, descriptor, signature, exceptions)) {
+                    @Override
+                    public void visitParameter(String parameterName, int parameterAccess) {
+                        // -parameters 的产物：不进指纹。
+                    }
+
+                    @Override
+                    public void visitLineNumber(int line, org.objectweb.asm.Label start) {
+                        // 行号：不进指纹。
+                    }
+
+                    @Override
+                    public void visitLocalVariable(
+                            String localName, String localDescriptor, String localSignature,
+                            org.objectweb.asm.Label start, org.objectweb.asm.Label end, int index) {
+                        // 局部变量表：不进指纹。
+                    }
+                };
+            }
+        }, 0);
+        return writer.toByteArray();
     }
 
     private static void writeJar(Path target, Map<String, byte[]> entries) throws IOException {

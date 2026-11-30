@@ -1592,5 +1592,15 @@
     "parentCommit" : "0f495c7250238d97e59f43def3561c31033795f6",
     "changed" : [ "src/test/java/dev/unimute/check/HostCodeDuplicateConstantTest.java", "src/test/java/dev/unimute/host/HudOverlayDispatchTest.java" ],
     "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/check/HostCodeDuplicateConstantTest.java（新增接口常量形态的用例）；依据 CLS-030（诊断码只有一处定义）。"
+  }, {
+    "seq" : 159,
+    "version" : "1.2.186",
+    "manifestSha256" : "30cda901e875b69c499628e62bfff075338a0001e4c2ef5827a1d42b991be31d",
+    "anchorSha256" : "0c57d1ab7768e1d0e3703f55bc5493446fb4cc55e62900f3792c55c84218f545",
+    "previousEntrySha256" : "0bf43233105f4cc8b1f9a77a10abdab2d5c5c1f58a4652d351922032abc12702",
+    "commit" : "fdd968699a850f8ac57a206ef118e6219820c754",
+    "parentCommit" : "306a8c23ae01d31d5907701c07bedc0498c8112b",
+    "changed" : [ "src/test/java/dev/unimute/inject/arg/ArgSelectorGapTest.java" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/inject/arg/ArgSelectorGapTest.java（:114 的承载方法断言由 mix 改回 call，@At.target 是注入点不是承载方法）；依据 CLS-030 同族的「判据必须与上游语义一致」，条款 CLS-005（注入目标缺失不许降级）。"
   } ]
 }

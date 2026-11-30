@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.185",
+  "frozenVersion" : "1.2.186",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/check/HostCodeDuplicateConstantTest.java（新增接口常量形态的用例）；依据 CLS-030（诊断码只有一处定义）。",
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/inject/arg/ArgSelectorGapTest.java（:114 的承载方法断言由 mix 改回 call，@At.target 是注入点不是承载方法）；依据 CLS-030 同族的「判据必须与上游语义一致」，条款 CLS-005（注入目标缺失不许降级）。",
     "added" : [ ],
-    "changed" : [ "src/test/java/dev/unimute/check/HostCodeDuplicateConstantTest.java（dc45c9eb64a6c91f6f41f70323bb196df87dfd216116e1e9a9b868bcac222596 → 138b340650461c8bee57b6b55b60dae6e8c1866a43b026e72fe789a0ef74327f）" ],
+    "changed" : [ "src/test/java/dev/unimute/inject/arg/ArgSelectorGapTest.java（b2ff055dc0d6f5fc4fe139136329a39e6fbdcc39db31920a12032ad064f31384 → bfad77f7f572cccf55a848a45aa4b06f02749294e9bfd8b11c9e4364ff0d985e）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -837,6 +837,11 @@
     "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/check/HostCodeDuplicateConstantTest.java（新增接口常量形态的用例）；依据 CLS-030（诊断码只有一处定义）。",
     "added" : [ ],
     "changed" : [ "src/test/java/dev/unimute/check/HostCodeDuplicateConstantTest.java（dc45c9eb64a6c91f6f41f70323bb196df87dfd216116e1e9a9b868bcac222596 → 138b340650461c8bee57b6b55b60dae6e8c1866a43b026e72fe789a0ef74327f）" ],
+    "removed" : [ ]
+  }, {
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/inject/arg/ArgSelectorGapTest.java（:114 的承载方法断言由 mix 改回 call，@At.target 是注入点不是承载方法）；依据 CLS-030 同族的「判据必须与上游语义一致」，条款 CLS-005（注入目标缺失不许降级）。",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/inject/arg/ArgSelectorGapTest.java（b2ff055dc0d6f5fc4fe139136329a39e6fbdcc39db31920a12032ad064f31384 → bfad77f7f572cccf55a848a45aa4b06f02749294e9bfd8b11c9e4364ff0d985e）" ],
     "removed" : [ ]
   } ],
   "testMethods" : {
@@ -2017,7 +2022,7 @@
     "sha256" : "0875362ec26202538be793a1997b6ca8ffd51bac321ccc2dba863546a0ed4cf5"
   }, {
     "path" : "src/test/java/dev/unimute/inject/arg/ArgSelectorGapTest.java",
-    "sha256" : "b2ff055dc0d6f5fc4fe139136329a39e6fbdcc39db31920a12032ad064f31384"
+    "sha256" : "bfad77f7f572cccf55a848a45aa4b06f02749294e9bfd8b11c9e4364ff0d985e"
   }, {
     "path" : "src/test/java/dev/unimute/inject/arg/ModifyArgTest.java",
     "sha256" : "d28fb3a9ba24644d0d018ba575a15066586c68d42a002db8ebecdc7c4fc48081"

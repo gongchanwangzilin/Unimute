@@ -111,7 +111,9 @@ class ArgSelectorGapTest {
                         .build()));
 
         assertEquals(1, accepted.plans().size(), accepted.plans().toString());
-        assertEquals("mix", accepted.plans().get(0).targetMethod());
+        // @At.target 是**注入点**，不是承载方法：注入发生在宿主方法 call 内部，被改的是那次 Sink.mix() 调用
+        // 传过去的那一格。Sink.mix()V 由计划的注入点字段承载，由另一条断言守着——这里不许把它当成 targetMethod。
+        assertEquals("call", accepted.plans().get(0).targetMethod());
         assertEquals("()V", accepted.plans().get(0).targetDescriptor());
     }
 }

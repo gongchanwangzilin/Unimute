@@ -113,16 +113,29 @@ public interface InjectionTargetRegistry {
      * <p>为什么四栏必须一次取出：分两次查会印出自相矛盾的行（{@code coverage=COMPLETE} 配一份别的索引的
      * 来源），而那种行比没有更糟——它看起来像个证据。
      */
-    record CoverageEvidence(ClassCoverage coverage, OptionalInt libraryJarCount, IndexSource source) {
+    record CoverageEvidence(ClassCoverage coverage, Integer libraryJarCount, IndexSource source) {
 
         public CoverageEvidence {
             Objects.requireNonNull(coverage, "coverageEvidence.coverage");
             Objects.requireNonNull(source, "coverageEvidence.source");
-            Objects.requireNonNull(libraryJarCount, "coverageEvidence.libraryJarCount");
-            if (libraryJarCount.isPresent() && libraryJarCount.getAsInt() < 0) {
+            if (libraryJarCount != null && libraryJarCount < 0) {
                 throw new IllegalArgumentException(
-                        "coverageEvidence.libraryJarCount 不能为负: " + libraryJarCount.getAsInt());
+                        "coverageEvidence.libraryJarCount 不能为负: " + libraryJarCount);
             }
+        }
+
+        /**
+         * 兼容入口：接收 {@code OptionalInt}，转调规范构造器。**仅为既有调用点保留。**
+         *
+         * <p>为什么这条必须存在：{@code OptionalInt} 进 Jackson 会直接抛
+         * 「Java 8 optional type java.util.OptionalInt not supported」，而这条记录会被序列化进报告。
+         * 规范构造器收 {@code Integer}（{@code null} = 没取到库条数），序列化边界上就只剩 JDK 基础类型。
+         */
+        public CoverageEvidence(ClassCoverage coverage, OptionalInt libraryJarCount, IndexSource source) {
+            this(
+                    coverage,
+                    libraryJarCount.isPresent() ? Integer.valueOf(libraryJarCount.getAsInt()) : null,
+                    source);
         }
 
         /**
@@ -134,7 +147,7 @@ public interface InjectionTargetRegistry {
          * 两个相反的结论。问号让人回去补证据，0 让人直接下判断。
          */
         public String describe() {
-            String libs = libraryJarCount.isPresent() ? Integer.toString(libraryJarCount.getAsInt()) : "?";
+            String libs = libraryJarCount != null ? Integer.toString(libraryJarCount) : "?";
             return "coverage=" + coverage + " libs=" + libs + " " + source.describe();
         }
     }

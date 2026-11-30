@@ -370,8 +370,11 @@ public final class ForgePatchSurfaceMain {
 
         Collector(HostNameMappings toTarget, HostNameMappings memberNames, HostNameMappings toSrg) {
             super(Opcodes.ASM9);
-            this.toTarget = toTarget;
-            this.memberNames = memberNames;
+            // 这两张表由 main 从必填参数加载，缺一就根本走不到这里；用 requireNonNull 把「它们可能是 null」
+            // 这件事从分支里消掉——留着 `== null` 守卫时，缺表会被静默读成「这一条没有未解析原因」，
+            // 于是差集里凭空多出「新增」。{@code toSrg} 仍然可为 null（只有 mojmap 表时那一跳不存在）。
+            this.toTarget = java.util.Objects.requireNonNull(toTarget, "目标命名空间表不得为空（缺表就没有投影可言）");
+            this.memberNames = java.util.Objects.requireNonNull(memberNames, "成员表不得为空（缺表就分不清 identity 与没对上）");
             this.toSrg = toSrg;
         }
 
@@ -408,7 +411,8 @@ public final class ForgePatchSurfaceMain {
          * 「这些里面有没有真的新增成员藏在里面」。
          */
         private String unresolvedReason(String name, String descriptor, HostNameMappings.MemberKind kind) {
-            if (toTarget == null || memberNames == null || rawName == null || name.startsWith("<")) {
+            if (name.startsWith("<")) {
+                // `<init>` / `<clinit>` 在上游成员表里没有行，这不是「没对上」。
                 return null;
             }
             if (toSrg != null && !toSrg.covers(rawName)) {

@@ -751,11 +751,15 @@ public final class HostIndexJarBuilder {
 
     /** yarn 表反向索引：intermediary → 全部 yarn 写法（一个类可以有多个 yarn 名，都是同一靶子）。 */
     private static Map<String, List<String>> yarnInverse(Map<String, byte[]> entries) {
-        byte[] bytes = entries.get(YARN_ALIAS_ENTRY);
-        if (bytes == null) {
-            return Map.of();
-        }
         Map<String, List<String>> byTarget = new TreeMap<>();
+        // 没有 yarn 表是合法形态（没给 --yarn-alias）：用 Optional 链表达「这一项不存在」，
+        // 而不是一个 null 守卫——守卫分支与「表在但为空」在形式上再也分不开。
+        java.util.Optional.ofNullable(entries.get(YARN_ALIAS_ENTRY))
+                .ifPresent(bytes -> parseYarnInverse(bytes, byTarget));
+        return byTarget;
+    }
+
+    private static void parseYarnInverse(byte[] bytes, Map<String, List<String>> byTarget) {
         for (String line : new String(bytes, StandardCharsets.UTF_8).split("\n")) {
             if (line.isBlank()) {
                 continue;
@@ -767,7 +771,6 @@ public final class HostIndexJarBuilder {
             byTarget.computeIfAbsent(line.substring(tab + 1), ignored -> new ArrayList<>())
                     .add(line.substring(0, tab));
         }
-        return byTarget;
     }
 
     /** 名字表的一次产出：行（{@code 写法\t规范键}，升序）与被跳过的写法数。 */
@@ -981,9 +984,9 @@ public final class HostIndexJarBuilder {
     private static int methodsWithCode(Iterable<byte[]> classes) {
         int[] count = new int[1];
         for (byte[] bytes : classes) {
-            if (bytes == null) {
-                continue;
-            }
+            // 列表来自我们自己的条目表，元素不可能是 null；真为 null 就是建表时漏了值，
+            // 跳过它会把「这个类没有 Code」写成事实——那是把缺陷记成结论。
+            java.util.Objects.requireNonNull(bytes, "类字节列表里不允许出现 null：静默跳过会把缺陷算成「没有方法体」");
             new ClassReader(bytes).accept(new ClassVisitor(Opcodes.ASM9) {
                 @Override
                 public MethodVisitor visitMethod(int access, String name, String descriptor, String signature,

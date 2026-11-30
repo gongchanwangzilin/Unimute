@@ -77,10 +77,12 @@ public final class HostSrgMappings {
 
     /** 两跳解析：mojmap owner + SRG 成员 → mojmap 成员。没有官方表时返回空（不是「不存在」）。 */
     private Optional<String> twoHopOfficial(String className, String memberText) {
-        if (official.isEmpty()) {
-            return Optional.empty();
-        }
-        HostNameMappings proguard = official.get();
+        // 「没有官方表」不是一个需要守卫的异常态，而是这一跳本来就不存在：用 map 链把它表达成
+        // Optional 的短接，于是「没有表」与「有表但查不到」都落在同一个空值上，分支不再需要 null 判。
+        return official.flatMap(proguard -> twoHopOfficial(proguard, className, memberText));
+    }
+
+    private Optional<String> twoHopOfficial(HostNameMappings proguard, String className, String memberText) {
         String mojmapOwner = className.replace('/', '.').replace('.', '/');
         String obfOwner = proguard.sourceClassNameOrSame(mojmapOwner);
         String name = nameOf(memberText);

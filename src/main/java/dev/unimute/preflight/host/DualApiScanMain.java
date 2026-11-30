@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Objects;
 import java.util.Enumeration;
 import java.util.HexFormat;
 import java.util.List;
@@ -351,9 +352,9 @@ public final class DualApiScanMain {
             Map<String, Integer> flat,
             String where,
             String state) {
-        if (internalName == null) {
-            return;
-        }
+        // ASM 的 MethodInsnNode.owner 按约定不会是 null；真为 null 说明调用方的归属算错了。
+        // 这里抛而不是 return：静默跳过会让扫描少计一条引用，「这一类没有调用方」就成了假结论。
+        Objects.requireNonNull(internalName, "被调用方的内部名不得为空：ASM 的 owner 不会是 null，空值只可能是归属算错");
         for (Domain domain : DOMAINS) {
             for (Family family : domain.families()) {
                 if (!internalName.startsWith(family.prefix())) {

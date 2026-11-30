@@ -10,7 +10,6 @@ import java.nio.file.Path;
 import java.util.Collections;
 import java.util.Map;
 import java.util.Objects;
-import java.util.OptionalInt;
 import java.util.Properties;
 import java.util.TreeMap;
 import java.util.zip.ZipEntry;
@@ -41,7 +40,7 @@ public final class HostTypeAliases {
     /** 一条都没读到的空表：索引 jar 是旧版（三张表都没有）时用它，不当作错误。 */
     private static final HostTypeAliases EMPTY = new HostTypeAliases(
             Map.of(), Map.of(), Map.of(), 0, 0, 0, 0, 0, 0, 0, 0, 0,
-            OptionalInt.empty(), OptionalInt.empty(), OptionalInt.empty());
+            null, null, null);
 
     private final Map<String, String> mojmap;
     private final Map<String, String> yarn;
@@ -55,9 +54,9 @@ public final class HostTypeAliases {
     private final int nameMalformed;
     private final int nameIdentity;
     private final int nameDuplicateSource;
-    private final OptionalInt declaredMojmapRows;
-    private final OptionalInt declaredYarnRows;
-    private final OptionalInt declaredNameRows;
+    private final Integer declaredMojmapRows;
+    private final Integer declaredYarnRows;
+    private final Integer declaredNameRows;
 
     private HostTypeAliases(
             Map<String, String> mojmap,
@@ -72,9 +71,9 @@ public final class HostTypeAliases {
             int nameMalformed,
             int nameIdentity,
             int nameDuplicateSource,
-            OptionalInt declaredMojmapRows,
-            OptionalInt declaredYarnRows,
-            OptionalInt declaredNameRows) {
+            Integer declaredMojmapRows,
+            Integer declaredYarnRows,
+            Integer declaredNameRows) {
         this.mojmap = mojmap;
         this.yarn = yarn;
         this.nameIndex = nameIndex;
@@ -138,7 +137,7 @@ public final class HostTypeAliases {
                 table.malformed(), table.identity(), table.duplicateSource(),
                 0, 0, 0,
                 0, 0, 0,
-                OptionalInt.empty(), OptionalInt.empty(), OptionalInt.empty());
+                null, null, null);
     }
 
     /** mojmap 写法（内部名）→ 规范键（内部名）。旧表。 */
@@ -172,9 +171,9 @@ public final class HostTypeAliases {
 
     /** 产物自述的行数与本方读到的行数不一致：写方统计或读方解析有一方错，必须先查这里。 */
     public boolean declaresMismatch() {
-        return declaredMojmapRows.isPresent() && declaredMojmapRows.getAsInt() != mojmap.size()
-                || declaredYarnRows.isPresent() && declaredYarnRows.getAsInt() != yarn.size()
-                || declaredNameRows.isPresent() && declaredNameRows.getAsInt() != nameIndex.size();
+        return declaredMojmapRows != null && declaredMojmapRows != mojmap.size()
+                || declaredYarnRows != null && declaredYarnRows != yarn.size()
+                || declaredNameRows != null && declaredNameRows != nameIndex.size();
     }
 
     /**
@@ -186,21 +185,31 @@ public final class HostTypeAliases {
         return "type.alias.read mojmap=" + mojmap.size()
                 + " yarn=" + yarn.size()
                 + " nameIndex=" + nameIndex.size()
-                + " declared=" + declaredMojmapRows.orElse(-1)
-                + "/" + declaredYarnRows.orElse(-1)
-                + "/" + declaredNameRows.orElse(-1)
+                + " declared=" + declareOrAbsent(declaredMojmapRows)
+                + "/" + declareOrAbsent(declaredYarnRows)
+                + "/" + declareOrAbsent(declaredNameRows)
                 + " skipped malformed=" + malformed()
                 + " identity=" + (identity + yarnIdentity + nameIdentity)
                 + " duplicate.source=" + (duplicateSource + yarnDuplicateSource + nameDuplicateSource);
     }
 
-    private static OptionalInt declared(Properties provenance, String key) {
+    /** 产物没自述这个数时印 {@code ?}，与「自述为 0」分开。 */
+    private static String declareOrAbsent(Integer declared) {
+        return declared == null ? "?" : declared.toString();
+    }
+
+    /**
+     * 读产物自述的行数：{@code null} = 产物没写这一项（{@code none} 或缺键），与「写了 0 行」不同。
+     *
+     * <p>不用 {@code OptionalInt}：这是数据模型的一部分，进不进序列化边界都不该依赖 JDK 的 Optional 系列。
+     */
+    private static Integer declared(Properties provenance, String key) {
         String raw = provenance.getProperty(key);
         if (raw == null || raw.isBlank() || "none".equals(raw.trim())) {
-            return OptionalInt.empty();
+            return null;
         }
         try {
-            return OptionalInt.of(Integer.parseInt(raw.trim()));
+            return Integer.valueOf(raw.trim());
         } catch (NumberFormatException notANumber) {
             throw new IllegalStateException(
                     "索引入口的 " + key + " 不是整数：" + raw + "；产物的自述行不可解析，拒绝把它当 0", notANumber);

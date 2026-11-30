@@ -151,7 +151,7 @@ public final class LoaderPipeline {
      * 而真实启动走的是装配路径（宿主索引 + 成员投影），那条路必须显式传进来。
      * 没有表时装配层会印一行自述，不会静默地「什么都没投影」。
      */
-    private TargetProjection targetProjection = TargetProjection.shared();
+    private TargetProjection targetProjection = TargetProjection.shared(MappingProfile.minecraft1201());
 
     private FabricConverter fabricConverter = new FabricConverter(MappingProfile.minecraft1201(), targetProjection);
 
@@ -622,11 +622,16 @@ public final class LoaderPipeline {
         Collector collector = new Collector(jar);
         switch (format) {
             case FORGE -> {
-                // Forge 制品没有「一个 jar 装多个模组」的约定（它的嵌套走 jar-in-jar 依赖，元数据仍在
-                // 外层 mods.toml），所以这一格就是一个结果，套用 convertAll 只会多一层壳。
+                // 一个 jar 可以声明多个模组：`mods.toml` 里多段 `[[mods]]`（实测 `embeddium` 的 jar 同时声明
+                // `embeddium` 与 `rubidium`），转换器按 modId 各出一份 IR，全部指向同一个制品文件。
+                // 所以这里必须遍历 `irs()`——`Converted#ir()` 在多模组上直接抛（L2 故意这么设计），
+                // 而「只取第一份」会让 `rubidium` 在我们的装载集里静默消失，依赖它的制品被判「没装」。
+                // 对账也逐份做：`reconciliation()` 内部同样走 `ir()`，多模组下会从另一处再抛一次。
                 ForgeConverter.Outcome outcome = forgeConverter.convert(jar);
                 if (outcome instanceof ForgeConverter.Outcome.Converted converted) {
-                    collector.converted(converted.ir(), converted.reconciliation());
+                    for (UmIr.Mod ir : converted.irs()) {
+                        collector.converted(ir, GapLedger.reconcile(ir, converted.gaps()));
+                    }
                 } else if (outcome instanceof ForgeConverter.Outcome.Refused refused) {
                     collector.refused(refused.refusal());
                 } else {

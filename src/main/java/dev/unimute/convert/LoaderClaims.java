@@ -139,10 +139,11 @@ public final class LoaderClaims {
     public static final String CODE_CLASSIFY_TIE = "CLASSIFY_TIE";
 
     /** 事件码：证据级平票，由编号串判开。 */
-    public static final String CODE_CLASSIFY_TAG = "CLASSIFY_VERSION_TAG";
+    public static final String CODE_CLASSIFY_TAG = dev.unimute.failure.EventCodes.CLASSIFY_VERSION_TAG;
 
     /** 事件码：编号串与更高级的证据相反。两条依据都打出来，不静默择一。 */
-    public static final String CODE_CLASSIFY_TAG_CONTRADICTS = "VERSION_TAG_CONTRADICTS_EVIDENCE";
+    public static final String CODE_CLASSIFY_TAG_CONTRADICTS =
+            dev.unimute.failure.EventCodes.VERSION_TAG_CONTRADICTS_EVIDENCE;
 
     /** 事件码：有结论，来源是启动器实例、缓存或用户之一。 */
     public static final String CODE_CLASSIFY_CHOICE = "CLASSIFY_CHOICE";

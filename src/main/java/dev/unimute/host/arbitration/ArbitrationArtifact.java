@@ -55,6 +55,8 @@ public record ArbitrationArtifact(
      *
      * <p>{@code breaks} 是<b>制品自己写下的证据</b>（描述符里的 {@code breaks} / {@code CONFLICTS}），
      * 优先级最高：这不是我们猜的兼容性，是模组作者的原话。版本条件跟声明一起带出来。
+     * 取数只有一条路：{@link BreaksSource#sourceOf}（现在读 L2 转换结果的依赖表，IR 的
+     * {@code Artifact.breaks[]} 落地后在那里换实现）。
      */
     public record Member(String modId, String version, List<String> requires, List<Break> breaks) {
         public Member {
@@ -119,21 +121,14 @@ public record ArbitrationArtifact(
             for (UmIr.Mod mod : entry.getValue()) {
                 sha256 = sha256 == null ? mod.artifact().sha256() : sha256;
                 List<String> requires = new ArrayList<>();
-                List<ArbitrationArtifact.Break> breaks = new ArrayList<>();
                 for (UmIr.Dependency dependency : mod.dependencies()) {
-                    boolean platform = DependencyGraph.platformProvidedIds().contains(dependency.modId());
-                    if (dependency.kind() == UmIr.DependencyKind.REQUIRED && !platform) {
+                    if (dependency.kind() == UmIr.DependencyKind.REQUIRED
+                            && !DependencyGraph.platformProvidedIds().contains(dependency.modId())) {
                         requires.add(dependency.modId());
-                    }
-                    if ((dependency.kind() == UmIr.DependencyKind.BREAKS
-                                    || dependency.kind() == UmIr.DependencyKind.CONFLICTS)
-                            && !platform) {
-                        breaks.add(new ArbitrationArtifact.Break(
-                                dependency.modId(), dependency.versionRange() == null ? "" : dependency.versionRange()));
                     }
                 }
                 members.add(new ArbitrationArtifact.Member(
-                        mod.mod().id(), mod.mod().version(), requires, breaks));
+                        mod.mod().id(), mod.mod().version(), requires, BreaksSource.sourceOf(mod)));
             }
             result.add(new ArbitrationArtifact(
                     entry.getKey(),

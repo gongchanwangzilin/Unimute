@@ -244,6 +244,12 @@ public record LoadTrace(
     /**
      * 从 trace JSON 还原：读回落盘的 trace（例如 records 里的真实制品 trace）后可以直接用 {@link TraceDiffer} 对照。
      * 字段缺失不是「空值」而是结构错误，直接拒绝——读进来却不能比对的 trace 没有意义。
+     *
+     * <p><b>谁在读它</b>：{@code src/test/java/dev/unimute/host/RealArtifactTraceTest.java:66}
+     * （{@code LoadTrace recorded = LoadTrace.fromJson(golden.path("trace"));}）——审查员跑真实语料时，
+     * 把这一次的 trace 与 {@code records/} 里的 golden trace 逐字段对照。审计器把它记成 {@code [test-only]}
+     * 是对的：产品里没有读者。但它不是「为了消审计条目造的假读者」，而是**验收路径**的唯一入口。
+     * 要删它，得同时改那条既有测试文件（冻结），所以这件事不在本层手里：删/留由主统一决定。
      */
     public static LoadTrace fromJson(JsonNode json) {
         List<TraceInputs> inputs = new ArrayList<>();

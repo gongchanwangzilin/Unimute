@@ -633,6 +633,86 @@ public final class RegistryBridge {
                 + "(ResourceKey, ResourceLocation)，包不出 ResourceKey");
     }
 
+    /**
+     * 投递 {@code FMLCommonSetupEvent}：模组的 {@code event.enqueueWork(...)} 与通用初始化回调在这里真正被执行。
+     *
+     * <p><b>为什么由本类发起</b>：事件类型 {@code net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent} 由
+     * 宿主加载器独占定义，父加载器引用它就是两个不同的 {@code Class}。本类早就是那条边界的唯一反射入口
+     * （{@code load}/{@code method}/{@code invoke}），所以投递也挂在这里，不另造一个反射帮工。
+     *
+     * <p><b>投递方式</b>（与上游一致的那部分）：<b>按模组各投一次</b>，每次事件的
+     * {@code ModContainer} 就是那个模组的容器——监听器里写
+     * {@code if (event.getContainer().getModId().equals("mymod"))} 的模组能在自己那一次命中。
+     * 单总线上做到这一点靠 {@code EventDispatch.postModBus}：投 N 次，但每次只派发给「登记时模组上下文
+     * 就是这个 id」的监听器，所以没有监听器会收到重复投递。
+     *
+     * <p><b>仍然与上游不同的两处，写进返回值那一行</b>：
+     * <ol>
+     *   <li>上游每个模组有自己的 mod bus 对象；我们全进程一个 {@code ForgeEventBus.INSTANCE}，
+     *       {@code bus == otherBus} 这类身份比较在两模组之间会成立（上游为假）；</li>
+     *   <li>{@code owner} 为空的登记项（宿主/集成自己登记、当时没有模组上下文）收不到按模组投递的事件，
+     *       条数单独报出来（{@code ownerless=}），不静默。</li>
+     * </ol>
+     *
+     * @param modIds 这一次要为其投递的模组 id（按启动计划给出，顺序即投递顺序）
+     * @return 一行自证（投了几个模组、可收的监听器总数、多少条没有归属），供启动摘要打印
+     */
+    public static String postCommonSetup(java.util.Collection<String> modIds) {
+        ClassLoader loader = requireLoader();
+        Class<?> eventType = load(loader, "net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent");
+        Class<?> stageType = load(loader, "net.minecraftforge.fml.ModLoadingStage");
+        Class<?> containerType = load(loader, "net.minecraftforge.fml.ModContainer");
+        Class<?> containers = load(loader, "dev.unimute.host.shims.ForgeModContainers");
+        Method forMod = method(containers, "forMod", String.class);
+        Object stage = stageOf(stageType, "COMMON_SETUP");
+        int posted = 0;
+        int canceled = 0;
+        for (String modId : modIds) {
+            Object container = invoke(forMod, null, modId);
+            Object event = construct(eventType, containerType, container, stage);
+            if (EventDispatch.postModBus(modId, event)) {
+                canceled++;
+            }
+            posted++;
+        }
+        return "forge-lifecycle stage=COMMON_SETUP mods=" + modIds.size() + " posted=" + posted
+                + " canceled=" + canceled + " listeners=" + EventDispatch.subscribers().size()
+                + " ownerless=" + EventDispatch.ownerless()
+                + " divergence=上游每模组一条 mod bus（身份不等），我们单总线按 owner 过滤投递";
+    }
+
+    /** {@code ModLoadingStage} 的常量按名字取：按序号取会在上游插入常量时静默错位。 */
+    private static Object stageOf(Class<?> stageType, String name) {
+        Object[] constants = stageType.getEnumConstants();
+        if (constants == null) {
+            throw new Absent(LANDING_GAP_CODE, stageType.getName() + " 不是枚举，取不到 " + name);
+        }
+        for (Object constant : constants) {
+            if (constant instanceof Enum<?> value && value.name().equals(name)) {
+                return constant;
+            }
+        }
+        throw new Absent(LANDING_GAP_CODE,
+                "ModLoadingStage 里没有常量 " + name + "：我们的垫片与这一份 Forge API 面对不上");
+    }
+
+    /** 按「容器 + 阶段」构造生命周期事件：形参类型精确匹配，避免命中同名的其它构造器。 */
+    private static Object construct(Class<?> eventType, Class<?> containerType, Object container, Object stage) {
+        for (Constructor<?> candidate : eventType.getConstructors()) {
+            Class<?>[] parameters = candidate.getParameterTypes();
+            if (parameters.length == 2 && parameters[0] == containerType
+                    && parameters[1] == stage.getClass()) {
+                try {
+                    return candidate.newInstance(container, stage);
+                } catch (InstantiationException | IllegalAccessException | InvocationTargetException failed) {
+                    throw new Absent(LANDING_GAP_CODE, "构造 " + eventType.getName() + " 失败：" + failed);
+                }
+            }
+        }
+        throw new Absent(LANDING_GAP_CODE, eventType.getName() + " 没有 (ModContainer, ModLoadingStage) 构造器："
+                + "我们的垫片与上游形状不一致");
+    }
+
     /** 造一个原版标识符实例（{@code namespace:path}）；句柄返回 {@code ResourceLocation} 时用它，避免自己拼字段。 */
     public static Object identifierOf(String namespace, String path) {
         return vanillaIdentifier(requireLoader(), namespace, path);

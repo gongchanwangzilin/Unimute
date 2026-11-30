@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -471,10 +472,18 @@ public final class LoadReportWriter {
             root.put("path", survey.route().text());
             root.put("landing", survey.landing().text());
         }
-        Files.writeString(
-                target,
-                new com.fasterxml.jackson.databind.ObjectMapper().writerWithDefaultPrettyPrinter().writeValueAsString(root),
-                StandardCharsets.UTF_8);
+        String body = new com.fasterxml.jackson.databind.ObjectMapper()
+                .writerWithDefaultPrettyPrinter().writeValueAsString(root);
+        // 先写同目录的临时文件再原子替换：`Files.writeString` 直接写目标，进程被强杀（点关闭、强杀、崩溃）
+        // 就会在盘上留下半截 JSON，而读方（L6 的启动屏）只能在「读不出来」那一侧容忍——每次强杀都再生产一个坏文件，
+        // 容忍永远追不上。临时文件必须在 finally 里删掉：失败路径不该把 .tmp 留在玩家的游戏目录里。
+        Path temporary = target.resolveSibling(target.getFileName() + ".tmp");
+        try {
+            Files.writeString(temporary, body, StandardCharsets.UTF_8);
+            Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(temporary);
+        }
     }
 
     /** 不变式：写了 {@code REFUSED} 的制品必须确实没被交给加载器。 */

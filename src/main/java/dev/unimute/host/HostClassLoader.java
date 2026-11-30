@@ -670,7 +670,7 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
             // AT 只作用在**宿主侧原版类**上：模组自己的类不经过这里（那是「放宽原版的可见性」，
             // 对模组类没有语义）。放在写回校验之前，校验器看到的就是最终会进 JVM 的那份字节。
             if (accessTransformers != null && game != null && game.covers(internal)
-                    && accessTransformers.covers(internal)) {
+                    && accessTransformers.needsTransform(internal, bytes)) {
                 byte[] widened = accessTransformers.apply(internal, bytes);
                 // 应用自证：装配打印的是「读了什么」，这一行是「真的改了字节」。一条就够——
                 // 每次启动至少一条这样的行，才能把「表装配了」和「表真的命中并改写」分开。

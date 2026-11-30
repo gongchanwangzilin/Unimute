@@ -39,7 +39,7 @@ public class RegisterEvent extends Event implements IModBusEvent {
 
     private final class_5321<?> registryKey;
     private final IForgeRegistry<Object> forgeRegistry;
-    private final Object vanillaRegistry;
+    private final class_2378<Object> vanillaRegistry;
 
     /**
      * 这条事件指向的原版注册表（上游 {@code getVanillaRegistry()}）。
@@ -49,15 +49,16 @@ public class RegisterEvent extends Event implements IModBusEvent {
      */
     @SuppressWarnings("unchecked")
     public class_2378<Object> getVanillaRegistry() {
-        return (class_2378<Object>) vanillaRegistry;
+        return vanillaRegistry;
     }
 
     /**
      * @param registryKey 这张注册表的键（{@code Registries.ITEM} 这类）
      * @param forgeRegistry 我们的表句柄（与 {@code vanillaRegistry} 是同一张表）
-     * @param vanillaRegistry 原版注册表实例：落地就落在它上面，类型只能是 {@code Object}（见类注释）
+     * @param vanillaRegistry 原版注册表实例：上游形参是 {@code Registry<Object>}，本仓编译期看得到 {@code class_2378}，
+     *                        所以按上游描述符声明（早期写成 {@code Object} 会让构造器描述符对不上）
      */
-    public RegisterEvent(class_5321<?> registryKey, IForgeRegistry<Object> forgeRegistry, Object vanillaRegistry) {
+    public RegisterEvent(class_5321<?> registryKey, ForgeRegistry<Object> forgeRegistry, class_2378<Object> vanillaRegistry) {
         this.registryKey = Objects.requireNonNull(registryKey, "registryKey");
         this.forgeRegistry = Objects.requireNonNull(forgeRegistry, "forgeRegistry");
         this.vanillaRegistry = Objects.requireNonNull(vanillaRegistry, "vanillaRegistry");

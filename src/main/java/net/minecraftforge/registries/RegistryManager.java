@@ -1,6 +1,9 @@
 package net.minecraftforge.registries;
 
+import java.util.Set;
+import net.minecraft.class_2378;
 import net.minecraft.class_2960;
+import net.minecraft.class_5321;
 
 /**
  * 注册表阶段管理器（对标 Forge 1.20.1 / 47.4.28 的
@@ -20,9 +23,10 @@ import net.minecraft.class_2960;
  *
  * <p><b>未声明</b>（形参/返回值是上游另外几个我们没有的类型）：
  * {@code getRegistry(ResourceKey)}、{@code getRegistry(ResourceLocation, RegistryManager)}（返回 {@code ForgeRegistry}）、
- * {@code postNewRegistryEvent()}、{@code takeSnapshot(boolean)}（{@code Map<ResourceLocation, Snapshot>}）、
- * {@code generateRegistryPackets(boolean)}（{@code HandshakeMessages.S2CRegistry}）、
- * {@code getRegistryNamesForSyncToClient()}、{@code getVanillaRegistryKeys()}。
+ * {@code takeSnapshot(boolean)}（{@code Map<ResourceLocation, Snapshot>}）、
+ * {@code generateRegistryPackets(boolean)}（{@code HandshakeMessages.S2CRegistry}）——这三个的返回类型
+ * 本树没有对应类。其余公开成员（含 {@code getRegistry} 两个重载、{@code getVanillaRegistryKeys}、
+ * {@code getRegistryNamesForSyncToClient}、{@code postNewRegistryEvent}）都已声明并在调用时抛。
  * 调用它们会得到 {@code NoSuchMethodError}（明确），而不是一个编造的结果。
  */
 public class RegistryManager {
@@ -53,11 +57,70 @@ public class RegistryManager {
      *
      * @throws UnsupportedOperationException 本仓没有注册表引擎（见类注释）
      */
-    public <V> IForgeRegistry<V> getRegistry(class_2960 key) {
+    public <V> ForgeRegistry<V> getRegistry(class_2960 key) {
         throw new UnsupportedOperationException(
                 "REGISTRY_MANAGER_NOT_IMPLEMENTED: RegistryManager#" + name + ".getRegistry(" + key
                         + ") —— 本仓只声明该类型以便与上游签名对齐，没有注册表引擎；不返回空表冒充「表是空的」");
     }
+
+    /**
+     * 上游 {@code getRegistry(ResourceKey)}：按注册表键取引擎实例。
+     *
+     * @throws UnsupportedOperationException 本仓没有注册表引擎（见类注释）
+     */
+    public <V> ForgeRegistry<V> getRegistry(class_5321<? extends class_2378<V>> key) {
+        throw new UnsupportedOperationException(
+                "REGISTRY_MANAGER_NOT_IMPLEMENTED: RegistryManager#" + name + ".getRegistry(" + key
+                        + ") —— 没有注册表引擎；不返回空表冒充「表是空的」");
+    }
+
+    /**
+     * 上游 {@code getRegistry(ResourceLocation, RegistryManager)}：跨阶段取同一张表。
+     *
+     * @throws UnsupportedOperationException 同上
+     */
+    public <V> ForgeRegistry<V> getRegistry(class_2960 key, RegistryManager other) {
+        throw new UnsupportedOperationException(
+                "REGISTRY_MANAGER_NOT_IMPLEMENTED: RegistryManager#" + name + ".getRegistry(" + key
+                        + ", " + other.name + ") —— 没有注册表引擎；不返回空表");
+    }
+
+    /**
+     * 上游 {@code getVanillaRegistryKeys()}：原版注册表键的全集，上游在启动时由引擎填。
+     *
+     * @throws UnsupportedOperationException 同上（空集合会被读成「原版没有注册表」，比抛更糟）
+     */
+    public Set<class_2960> getVanillaRegistryKeys() {
+        throw new UnsupportedOperationException(
+                "REGISTRY_MANAGER_NOT_IMPLEMENTED: RegistryManager#" + name
+                        + ".getVanillaRegistryKeys() —— 没有引擎就没有这份清单");
+    }
+
+    /**
+     * 上游 {@code getRegistryNamesForSyncToClient()}：需要同步给客户端的表名。
+     *
+     * @throws UnsupportedOperationException 同上
+     */
+    public Set<class_2960> getRegistryNamesForSyncToClient() {
+        throw new UnsupportedOperationException(
+                "REGISTRY_MANAGER_NOT_IMPLEMENTED: RegistryManager#" + name
+                        + ".getRegistryNamesForSyncToClient() —— 没有引擎就没有同步清单");
+    }
+
+    /**
+     * 上游 {@code postNewRegistryEvent()}。
+     *
+     * @throws UnsupportedOperationException 同上
+     */
+    public void postNewRegistryEvent() {
+        throw new UnsupportedOperationException(
+                "REGISTRY_MANAGER_NOT_IMPLEMENTED: RegistryManager#" + name
+                        + ".postNewRegistryEvent() —— 新表事件由引擎派发，我们没有引擎");
+    }
+
+    // 不声明 takeSnapshot(boolean)：返回 Map<ResourceLocation, Snapshot>，Snapshot 是引擎内部类型，本树没有。
+    // 不声明 generateRegistryPackets(boolean)：返回 HandshakeMessages.S2CRegistry，本树没有。
+    // 调用它们会得到 NoSuchMethodError（明确），而不是一个编造的结果。
 
     /**
      * 反查一张表的名字。

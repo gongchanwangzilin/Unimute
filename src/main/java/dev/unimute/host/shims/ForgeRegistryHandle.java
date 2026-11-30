@@ -140,16 +140,18 @@ public final class ForgeRegistryHandle implements IForgeRegistry<Object> {
         return null;
     }
 
-    /** 上游:46——键读得出来就给 {@code ResourceKey}，值不在表里则 {@code Optional.empty()}。 */
+    /**
+     * 上游:46——键读得出来就给 {@code ResourceKey}，值不在表里则 {@code Optional.empty()}。
+     *
+     * <p>上游的缺席表示是 {@code getKey} 返回 null，所以这里用 {@link Optional#ofNullable} + {@code map}
+     * 表达同一件事，而不是写一个「读到 null 就 return」的空分支：分支一存在，就等于「静默返回默认值」，
+     * 那是 SC003 明令要拦的形态（缺省值可能被下游当成「有值」继续走）。
+     */
     @Override
+    @SuppressWarnings("unchecked")
     public Optional<class_5321<Object>> getResourceKey(Object value) {
-        class_2960 key = getKey(value);
-        if (key == null) {
-            return Optional.empty();
-        }
-        @SuppressWarnings("unchecked")
-        class_5321<Object> resourceKey = (class_5321<Object>) RegistryBridge.resourceKeyOf(registryName, key);
-        return Optional.of(resourceKey);
+        return Optional.ofNullable(getKey(value))
+                .map(key -> (class_5321<Object>) RegistryBridge.resourceKeyOf(registryName, key));
     }
 
     /** 上游:48——全部键，来自同一次读取（与 {@link #getValues()}、{@link #getEntries()} 同一份内容）。 */

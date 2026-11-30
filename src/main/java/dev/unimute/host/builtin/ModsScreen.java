@@ -133,6 +133,20 @@ public final class ModsScreen {
     private static final java.util.concurrent.atomic.AtomicBoolean configReported =
             new java.util.concurrent.atomic.AtomicBoolean();
 
+    /**
+     * 搜索框里的文字（自绘，不用原版 {@code class_350}）。
+     *
+     * <p><b>为什么不用 {@code EditBox}</b>：这份编译期 jar 里 {@code class_350} 的取值成员被泛型擦成
+     * {@code class_350$class_351}（{@code javap -s method_25334 → ()Lnet/minecraft/class_350$class_351;}），
+     * 拿不到一个能坐实的「返回 String」的名字。猜名字的后果是运行期 {@code NoSuchMethodError}，
+     * 而它发生在我们看不到的玩家机器上。所以这里自己收字符：{@code Element#method_25400}（{@code charTyped}）
+     * → 本字段；过滤在 {@link #rows()} 一处生效。
+     */
+    private static String filter = "";
+
+    /** 上一次真正重排时用的过滤串（变了才重建，与 Forge 的 {@code lastFilterText} 同一语义）。 */
+    private static String lastFilterText = "";
+
     /** 左列排序方向：false = A-Z（报告原序），true = Z-A。 */
     private static boolean descending;
 
@@ -297,7 +311,8 @@ public final class ModsScreen {
 
         api.fill(graphics, listPanelLeft(), PADDING, listPanelRight(), bottom, PANEL_COLOR);
         api.fill(graphics, detailLeft, PADDING, detailRight, bottom, PANEL_COLOR);
-        api.draw(graphics, font, "Loaded " + rows.size(), listPanelLeft() + PADDING, PADDING,
+        api.draw(graphics, font, filter.isEmpty() ? "Search… (type to filter)" : "Search: " + filter + "_",
+                listPanelLeft() + PADDING, PADDING,
                 HEADLINE_COLOR);
         api.draw(graphics, font, detailHeadline(rows, detailLayout(api, font, rows, detailTextWidth).size()),
                 detailTextLeft, PADDING, HEADLINE_COLOR);
@@ -563,9 +578,15 @@ public final class ModsScreen {
      * 不另造一份索引。
      */
     private static List<LoadOutcomeModel.Row> rows() {
-        List<LoadOutcomeModel.Row> rows = LoadOutcomeModel.from(LoadReportHandle.current()).rows();
+        List<LoadOutcomeModel.Row> rows = new java.util.ArrayList<>();
+        String needle = filter.toLowerCase(java.util.Locale.ROOT);
+        for (LoadOutcomeModel.Row row : LoadOutcomeModel.from(LoadReportHandle.current()).rows()) {
+            if (needle.isEmpty() || row.artifact().toLowerCase(java.util.Locale.ROOT).contains(needle)) {
+                rows.add(row);
+            }
+        }
         if (!descending) {
-            return rows;
+            return List.copyOf(rows);
         }
         List<LoadOutcomeModel.Row> reversed = new java.util.ArrayList<>(rows);
         java.util.Collections.reverse(reversed);
@@ -783,6 +804,51 @@ public final class ModsScreen {
         open();
     }
 
+    /**
+     * 字符输入：{@code Element#method_25400}（{@code charTyped}）转发进来。
+     *
+     * <p>可打印字符追加、退格删除；过滤串真的变了才重建这一屏（按钮是按过滤后的行建的），
+     * 并打一行 {@code unimute ui mods filter=… matches=N}——「打了字却没反应」与「过滤后没有一行」
+     * 在界面上长得一样，只有这一行能分开。
+     *
+     * @return 这一次输入是否被本屏消费
+     */
+    static boolean charTyped(char typed) {
+        if (typed < ' ' || typed == 127) {
+            return false;
+        }
+        String next = filter + typed;
+        if (next.equalsIgnoreCase(filter)) {
+            return false;
+        }
+        filter = next;
+        applyFilter("typed");
+        return true;
+    }
+
+    /** 退格：过滤串非空时删掉最后一个字符并重排。 */
+    static boolean backspace() {
+        if (filter.isEmpty()) {
+            return false;
+        }
+        filter = filter.substring(0, filter.length() - 1);
+        applyFilter("backspace");
+        return true;
+    }
+
+    /** 过滤串变了：重建这一屏（行与按钮按新过滤建）并留一行可见的自证。 */
+    private static void applyFilter(String how) {
+        if (filter.equals(lastFilterText)) {
+            return;
+        }
+        lastFilterText = filter;
+        int matches = rows().size();
+        System.out.println("unimute ui mods filter=" + (filter.isEmpty() ? "<empty>" : filter)
+                + " matches=" + matches + " how=" + how
+                + (matches == 0 ? " reason=没有任何制品的名字包含这个串" : ""));
+        open();
+    }
+
     /** 左列第二行：加载器 + 版本（报告没带版本就写「报告未携带」，不拿文件名冒充）。 */
     private static String subtitle(LoadOutcomeModel.Row row) {
         String version = row.identity().modVersion();
@@ -980,6 +1046,9 @@ public final class ModsScreen {
      * {@code HOME = 268}、{@code END = 269}）——不引入任何原版常量类，屏幕类在被加载时不许再拉依赖。
      */
     static boolean keyPressed(int keyCode) {
+        if (keyCode == 259) {
+            return backspace();
+        }
         if (keyCode >= 49 && keyCode <= 57) {
             int index = keyCode - 49;
             if (index < sectionStarts.length) {

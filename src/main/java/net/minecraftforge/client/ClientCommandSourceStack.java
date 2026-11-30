@@ -1,6 +1,10 @@
 package net.minecraftforge.client;
 
+import java.util.Collection;
+import java.util.Set;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import net.minecraft.class_1297;
 import net.minecraft.class_161;
 import net.minecraft.class_1657;
@@ -14,6 +18,9 @@ import net.minecraft.class_2561;
 import net.minecraft.class_269;
 import net.minecraft.class_2960;
 import net.minecraft.class_310;
+import net.minecraft.class_5321;
+import net.minecraft.class_5455;
+import net.minecraft.class_634;
 import net.minecraft.class_3218;
 import net.minecraft.class_638;
 import net.minecraft.server.MinecraftServer;
@@ -68,6 +75,38 @@ public class ClientCommandSourceStack extends class_2168 {
     public class_1863 getRecipeManager() {
         class_638 level = class_310.method_1551().field_1687;
         return level == null ? null : level.method_8433();
+    }
+
+    /** 上游 {@code m_5983_}：{@code Minecraft.level.getScoreboard().getPlayerTeams()}，客户端队伍名集合。 */
+    @Override
+    public Collection<String> method_9267() {
+        return class_310.method_1551().field_1687.method_8428().method_1196();
+    }
+
+    /** 上游 {@code m_5982_}：{@code Minecraft.getConnection().getOnlinePlayers()} 逐个取 {@code getProfile().getName()}。 */
+    @Override
+    public Collection<String> method_9262() {
+        return class_310.method_1551().method_1562().method_2880().stream()
+                .map(player -> player.method_2966().getName())
+                .collect(Collectors.toList());
+    }
+
+    /** 上游 {@code m_6860_}：客户端配方表里的配方 id（{@code getRecipeManager().getRecipeIds()}）。 */
+    @Override
+    public Stream<class_2960> method_9273() {
+        return class_310.method_1551().method_1562().method_2877().method_8127();
+    }
+
+    /** 上游 {@code m_6553_}：客户端连接里的维度键集合。 */
+    @Override
+    public Set<class_5321<class_1937>> method_29310() {
+        return class_310.method_1551().method_1562().method_29356();
+    }
+
+    /** 上游 {@code m_5894_}：客户端连接的 {@code RegistryAccess}。 */
+    @Override
+    public class_5455 method_30497() {
+        return class_310.method_1551().method_1562().method_29091();
     }
 
     /**

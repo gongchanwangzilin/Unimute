@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.unimute.preflight.host.MappingProfile;
 import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.Test;
 
@@ -25,7 +26,8 @@ class RefMapFieldEntryTest {
     private static final String MIXIN = "com/ishland/c2me/base/mixin/access/IAtomicSimpleRandomDeriver";
 
     private static RefMap parse(String json) throws Exception {
-        return RefMap.parse(json.getBytes(StandardCharsets.UTF_8));
+        return RefMap.parse(
+                json.getBytes(StandardCharsets.UTF_8), SrgMapping.shared(), MappingProfile.minecraft1201());
     }
 
     /** 字段条目（{@code name:descriptor}）必须能解析成 intermediary 字段名 + 描述符。 */

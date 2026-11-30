@@ -961,7 +961,9 @@ public final class InjectionEngine {
             List<String> renames = new ArrayList<>();
             MixinMerge.Result merged = MixinMerge.merge(
                     current, hostInternal, mixin, mergeable, mixinBytes, keptOut, classTable,
-                    key -> translation.translateMember(hostInternal, key).orElse(key), renames::add);
+                    key -> translation.translateMember(entry.getKey().replace('.', '/'), hostInternal, key)
+                            .orElse(key),
+                    renames::add);
             mergeRenames.computeIfAbsent(entry.getKey(), unused -> new ArrayList<>()).addAll(renames);
             if (merged instanceof MixinMerge.Applied applied) {
                 current = applied.hostBytes();
@@ -1459,8 +1461,9 @@ public final class InjectionEngine {
     /**
      * 实参族缺口码 → 台账码。
      *
-     * <p>两枚 {@link ArgGapCode} 各给自己的台账码，报表按码聚合时才分得出「量词/正则没实现」与
-     * 「不带描述符没实现」是两种债；混成一个码，修掉一种之后剩下的那种就从数字里消失了。
+     * <p>{@link ArgGapCode} 的每一枚各给自己的台账码（选择器与 {@code @At.target} 两处、各两枚），
+     * 报表按码聚合时才分得出「量词/正则没实现」与「不带描述符没实现」、以及「缺的是哪一侧的匹配器」；
+     * 混成一个码，修掉一种之后剩下的那种就从数字里消失了。
      * 这里用 switch 而不是查表：将来 {@link ArgGapCode} 加一枚，编译期就会逼着我们给它一个台账码，
      * 而不是让新缺口静默落进「其它」栏（AGENTS.md「码表是唯一入口」）。
      */
@@ -1468,6 +1471,8 @@ public final class InjectionEngine {
         return switch (code) {
             case SELECTOR_SHAPE_UNIMPLEMENTED -> LedgerCodes.ARG_SELECTOR_SHAPE_UNIMPLEMENTED;
             case SELECTOR_WITHOUT_DESCRIPTOR_UNSUPPORTED -> LedgerCodes.ARG_SELECTOR_WITHOUT_DESCRIPTOR;
+            case AT_TARGET_SHAPE_UNIMPLEMENTED -> LedgerCodes.ARG_AT_TARGET_SHAPE_UNIMPLEMENTED;
+            case AT_TARGET_WITHOUT_DESCRIPTOR_UNSUPPORTED -> LedgerCodes.ARG_AT_TARGET_WITHOUT_DESCRIPTOR;
         };
     }
 
@@ -1481,7 +1486,8 @@ public final class InjectionEngine {
      */
     private List<InjectionPlan> projectMember(
             TargetNameTranslation translation, String hostInternal, InjectionPlan plan, List<LedgerEntry> ledger) {
-        Optional<String> projected = translation.translateMember(hostInternal, plan.targetSelector());
+        Optional<String> projected = translation.translateMember(
+                plan.sourceRef().mixinClass().replace('.', '/'), hostInternal, plan.targetSelector());
         if (projected.isPresent()) {
             return List.of(projected.get().equals(plan.targetSelector())
                     ? plan

@@ -5,6 +5,7 @@ import dev.unimute.boot.ui.BootFailureWindow;
 import dev.unimute.boot.ui.BootProgress;
 import dev.unimute.boot.ui.BrandPack;
 import dev.unimute.boot.ui.WindowTitle;
+import dev.unimute.boot.watchdog.Watchdog;
 import java.io.IOException;
 import java.nio.file.Path;
 import dev.unimute.host.HostLauncher;
@@ -81,6 +82,9 @@ public final class UnimuteEntry {
             return;
         }
         Path gameDirectory = Path.of(valueAfter(args, "--gameDir"));
+        // 看门狗第一件事就起来：卡死发生在任何一步，而这一行之前我们已经没有别的线程能留证据了。
+        Watchdog.start(gameDirectory);
+        Watchdog.stage(Watchdog.STAGE_ARGUMENTS, "gameDir=" + gameDirectory, 0);
         LaunchRequest request;
         try {
             assertVanillaTargetDeclared();
@@ -99,6 +103,13 @@ public final class UnimuteEntry {
                     BootFailure.detailOf(broken, "gameDir=" + gameDirectory), broken, Optional.empty()));
             return;
         }
+        // 首屏第一行就答「这是哪一版」：标题里的构建戳与这一行同源，二者对不上就是有人改了其一。
+        System.out.println(BuildStamp.line());
+        Watchdog.stage(Watchdog.STAGE_ARGUMENTS, request.describe(), 0);
+        Watchdog.note("mods", request.modJars().size() + " 个");
+        Watchdog.note("hostJar", String.valueOf(request.hostJar()));
+        Watchdog.note("mappings", String.valueOf(request.mappings()));
+        Watchdog.note("libraries", request.libraries().size() + " 个");
         int exit;
         try (BootProgress progress = BootProgress.open(versionString(args), gameDirectory)) {
             progress.begin(gameDirectory, request.modJars());
@@ -219,6 +230,9 @@ public final class UnimuteEntry {
      */
     private static int launch(LaunchRequest request, String[] args, BootProgress progress, Path gameDirectory) {
         try {
+            // 接缝之后的阶段由宿主自己推进（建加载器 / 打开客户端 jar / 装载模组 / AT / 注入 / 入口点），
+            // 它们各自调用 Watchdog.stage(...)；这里只标「已交给接缝」这一格。
+            Watchdog.stage(Watchdog.STAGE_HOST_LOADER, "HostLauncher.launch hostJar=" + request.hostJar(), 0);
             HostLauncher.launch(LaunchRequest.passThrough(args), request.hostJar(), request.mappings(),
                     request.libraries(), request.modJars());
             progress.succeeded();
@@ -257,11 +271,17 @@ public final class UnimuteEntry {
     private static int refuse(Path gameDirectory, BootFailure.Kind kind, String code, String detail,
                             Throwable original, Optional<BootProgress> progress) {
         System.out.println("UNIMUTE_LAUNCH_REFUSED code=" + code + " detail=" + detail);
+        BootFailure.Page page = BootFailure.page(kind, code, detail, original, gameDirectory);
         if (kind == BootFailure.Kind.CRASHED) {
             original.printStackTrace(System.out);
+            // 崩溃也要有一条机器可读的行。验收脚本 grep 的是 `Exception in thread "main"`，
+            // 而走我们自己的失败页时异常打在 stdout、没有那一行——Sodium 那次就会被读成「没崩」。
+            // 这条行与失败页无关，验「崩没崩」的人有它就不用去解析界面文案。
+            // first-frame 取**最内层**那一层：外层的「某某初始化失败」两种失败共用，拿它归因等于没归因。
+            System.out.println("UNIMUTE_CRASH source=" + crashSource(code) + " code=" + code
+                    + " first-frame=" + BootFailure.deepestLine(original, detail));
         }
         System.out.flush();
-        BootFailure.Page page = BootFailure.page(kind, code, detail, original, gameDirectory);
         System.out.println(page.statusLine());
         System.out.flush();
         if (BootFailureWindow.showable()) {
@@ -271,6 +291,16 @@ public final class UnimuteEntry {
             progress.ifPresent(screen -> holdOnSplash(screen, kind, code, detail));
         }
         return EXIT_REFUSED;
+    }
+
+    /**
+     * {@code UNIMUTE_CRASH} 那行的来源标签：发生在游戏主类的第一帧里，还是宿主类加载器根本没建起来。
+     *
+     * <p>两个来源的排查入口完全不同（前者看模组/注入，后者看引导链与 jar 清单），
+     * 所以行里必须写清是哪一个，不许只写「崩了」。
+     */
+    private static String crashSource(String code) {
+        return code.equals(HostLauncher.GAME_MAIN_THREW) ? "game-main" : "host-loader";
     }
 
     /** 无头模式下的等价动作：启动窗口上停一行「码 + 理由」，与失败页说的是同一句话。 */
@@ -301,10 +331,16 @@ public final class UnimuteEntry {
         return versionString(valueAfter(args, "--version"));
     }
 
-    /** 只要原版版本号的形态：{@code Unimute <launcherVersion> (<mcVersion>)}。 */
+    /**
+     * 只要原版版本号的形态：{@code Unimute <launcherVersion> (<mcVersion>) · <短 sha>}。
+     *
+     * <p>末尾那段构建戳（{@link BuildStamp}）是这一串里唯一回答「你看到的是哪一版」的东西。
+     * 没有它，两个相隔几十个提交的 jar 在屏幕上一模一样——用户说「东西根本没变」时，
+     * 我们既不能证实也不能证伪。窗口标题、主菜单左下角读的都是这一串，所以一处拼好就全都带上了。
+     */
     static String versionString(String mcVersion) {
         String launcherVersion = System.getProperty("minecraft.launcher.version", "dev");
-        return "Unimute " + launcherVersion + " (" + mcVersion + ")";
+        return "Unimute " + launcherVersion + " (" + mcVersion + ")" + BuildStamp.titleSuffix();
     }
 
     private static void report(String[] args) {

@@ -120,7 +120,10 @@ class LoadReportTest {
                                 injection("t.t()V", LoadReport.StepStatus.APPLIED),
                                 injection("u.u()V", LoadReport.StepStatus.REFUSED))),
                 LoadReport.Artifact.unknown("c.jar", LoadReport.Loader.UNKNOWN, "来源格式判不出来")));
-        Path written = report.writeJson(directory.resolve("unimute-report.json"));
+        // 这里只验 toJson/fromJson 的往返，不再经过任何「写文件」的入口：产品里唯一的写方是
+        // LoadReportWriter.writeWithPhase（它还要带 phase/path/landing），LoadReport 自己那份写口已删。
+        Path written = directory.resolve("unimute-report.json");
+        Files.writeString(written, report.toJson().toPrettyString());
         assertTrue(Files.isRegularFile(written));
         LoadReport parsed = LoadReport.fromJson(Files.readString(written));
         assertEquals(report.toJson(), parsed.toJson(), "写出去的与读回来的是同一份");

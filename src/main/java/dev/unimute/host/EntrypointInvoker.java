@@ -3,6 +3,7 @@ package dev.unimute.host;
 import dev.unimute.failure.CapabilityGapCodes;
 import dev.unimute.ir.UmIr;
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -34,6 +35,12 @@ import org.objectweb.asm.Type;
 public final class EntrypointInvoker {
 
     static final String COMPONENT = "entrypoint-executor";
+
+    /** Kotlin 给每个类都打的注解（RUNTIME 保留）：按全名认，不在编译期依赖 Kotlin 运行时。 */
+    private static final String KOTLIN_METADATA = "kotlin.Metadata";
+
+    /** Kotlin {@code object} 的单例字段名（上游 kotlin 适配器取的就是它）。 */
+    private static final String INSTANCE_FIELD = "INSTANCE";
     private static final String CONSTRUCTOR = "<init>";
     private static final String STATIC_INITIALIZER = "<clinit>";
 
@@ -246,13 +253,39 @@ public final class EntrypointInvoker {
         }
     }
 
-    /** 实例入口点：无参构造器实例化；构造器自己抛异常按模组缺陷定责。 */
+    /**
+     * 实例入口点：先认 {@code object} 单例，再走无参构造器；构造器自己抛异常按模组缺陷定责。
+     *
+     * <p><b>为什么先认单例</b>：Kotlin 的 {@code object Foo : ModInitializer} 编译出来是「私有构造器 +
+     * 公开静态 {@code INSTANCE} 字段」。只按 {@code getDeclaredConstructor()} 走，会有两种坏结果：
+     * 私有构造器可访问时我们造出**第二个实例**（模组写在 object 里的状态从此分叉，乐观分支全错），
+     * 不可访问时直接以 {@code ENTRYPOINT_CONSTRUCTOR_ABSENT}（MOD_DEFECT）失败——**那是我们的债记在模组头上**。
+     * 上游 Fabric 的 kotlin 语言适配器就是取 {@code INSTANCE}，我们按同一形态判定，不猜。
+     *
+     * <p><b>判据（可证伪）</b>：类上有 {@code kotlin.Metadata} 注解**且**有一个公开静态、
+     * 类型可赋给自己的 {@code INSTANCE} 字段。两个条件同时成立才当 Kotlin object——只看字段名会把普通单例
+     * 类的构造路径换成取字段，那是把上游 Java 适配器的语义改掉了。
+     */
     private static Object instantiate(
             Class<?> type, ModClassLoader loader, String modId, UmIr.Entrypoint entrypoint) {
+        Optional<Object> singleton = kotlinObject(type);
+        if (singleton.isPresent()) {
+            return singleton.get();
+        }
+        boolean kotlinClass = hasKotlinMetadata(type);
         Constructor<?> constructor;
         try {
             constructor = type.getDeclaredConstructor();
         } catch (NoSuchMethodException absent) {
+            if (kotlinClass) {
+                throw new ModClassLoader.HostFailureException(HostFailure.refuseLoaderGap(
+                        COMPONENT,
+                        CapabilityGapCodes.Code.LANGUAGE_ADAPTER_UNSUPPORTED.code(),
+                        "CLS-022",
+                        modId,
+                        "Kotlin 入口点 " + type.getName() + " 既没有无参构造器，也没有可用的 INSTANCE 单例字段："
+                                + "上游靠 kotlin 语言适配器实例化的形态我们还没做完（这是能力缺口，不是模组写错）"));
+            }
             throw new ModClassLoader.HostFailureException(HostFailure.refuseModDefect(
                     modId,
                     HostFailure.ENTRYPOINT_CONSTRUCTOR_ABSENT,
@@ -275,6 +308,46 @@ public final class EntrypointInvoker {
             throw aware(loader, modId, entrypoint, "入口点类的构造器抛出异常", thrown.getCause());
         } catch (ReflectiveOperationException | LinkageError broken) {
             throw aware(loader, modId, entrypoint, "入口点类无法实例化", broken);
+        }
+    }
+
+    /** 类上有没有 {@code kotlin.Metadata}：按注解全名认，不在编译期依赖 Kotlin 运行时。 */
+    static boolean hasKotlinMetadata(Class<?> type) {
+        for (java.lang.annotation.Annotation annotation : type.getDeclaredAnnotations()) {
+            if (annotation.annotationType().getName().equals(KOTLIN_METADATA)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Kotlin {@code object} 的单例：公开静态 {@code INSTANCE} 字段，且类型可赋给入口点类本身。
+     *
+     * <p>读不到（没有这个字段、不是静态、不可访问、类型不符）就返回空——由调用方回落到构造器路径。
+     * 这里不抛：它只是「这个类不是 object 形态」的一种回答，不是错误。
+     */
+    static Optional<Object> kotlinObject(Class<?> type) {
+        if (!hasKotlinMetadata(type)) {
+            return Optional.empty();
+        }
+        // 用「取字段表再筛」而不是 `getField` + catch：没有这个字段是**这个类不是 object 形态**的正常回答，
+        // 不该靠异常表达；catch 里再返回默认值正是 SC002/SC004 要拦的形态（把「没读到」写成「没有」）。
+        return java.util.Arrays.stream(type.getFields())
+                .filter(candidate -> candidate.getName().equals(INSTANCE_FIELD))
+                .filter(candidate -> Modifier.isStatic(candidate.getModifiers()))
+                .filter(candidate -> type.isAssignableFrom(candidate.getType()))
+                .findFirst()
+                .flatMap(EntrypointInvoker::singletonValue);
+    }
+
+    /** 取静态单例字段的值；取不到（不可访问）是加载器视角的错误，必须抛而不是回落。 */
+    private static Optional<Object> singletonValue(Field field) {
+        try {
+            return Optional.ofNullable(field.get(null));
+        } catch (IllegalAccessException denied) {
+            throw new IllegalStateException("Kotlin object 的 " + field.getDeclaringClass().getName() + "."
+                    + INSTANCE_FIELD + " 不可访问（模块或可见性限制）：入口点无法取到那个唯一实例", denied);
         }
     }
 

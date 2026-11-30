@@ -6,7 +6,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -23,12 +22,21 @@ import java.util.Map;
  * {@link IllegalStateException} 并点名找过哪些位置。返回一个「大概是 1.20.1」的默认值等于编造版本号——
  * 那会让模组按错误版本分支，而日志里什么都没有。
  *
- * <p><b>查找顺序</b>（第一处命中即用）：
+ * <p><b>查找顺序</b>（第一处命中即用）：**classpath 在最前，仓库路径在后**。
  * <ol>
  *   <li>系统属性 {@code unimute.versionIdentity} 指定的路径（启动器可显式指定）；</li>
- *   <li>当前工作目录下的 {@code contracts/version-identity.json}；</li>
- *   <li>类路径上的 {@code contracts/version-identity.json}（有人把它打进产物时）。</li>
+ *   <li>类路径上的 {@code contracts/version-identity.json}——**玩家机器上唯一的来源**，跟着入口 jar 走；</li>
+ *   <li>{@code -Dunimute.repoRoot} 下的 {@code contracts/version-identity.json}（开发机形态）；</li>
+ *   <li>当前工作目录下的同名文件。</li>
  * </ol>
+ *
+ * <p><b>为什么 classpath 必须排在仓库前面</b>：反过来写（先仓库、后 classpath）在开发机上**永远绿**、
+ * 在玩家机上**永远红**——开发机的命令行一直带着 {@code -Dunimute.repoRoot}，于是「玩家机器上没有那个目录」
+ * 这件事在开发形态下根本不会显形，而它显形的方式是启动即 {@code VERSION_IDENTITY_ABSENT}。
+ * 实际发生过一次：入口 jar 从来没打 {@code build/resources}，契约文件不在 jar 里，全部启动测试却都过了。
+ *
+ * <p>读到的位置一律记进 {@link #source()}，日志里写成 {@code source=classpath:…} 或 {@code source=repo:<路径>}
+ * ——不分来源的话，下一次没人能判断「这一发用的是哪一份契约」。
  */
 public final class LoaderIdentity {
 
@@ -138,40 +146,73 @@ public final class LoaderIdentity {
         }
     }
 
-    private static JsonNode readContract() {
-        List<String> searched = new ArrayList<>();
+    /**
+     * 这一次契约会从哪儿读（**纯查找，不解析、不抛**）。
+     *
+     * <p>存在的理由只有一个：启动日志要能写 {@code loader-identity source=classpath:…}。
+     * 这个信息不能用 {@link #source()} 拿——那个会解析并在缺席时抛，
+     * 为了打一行日志而把「读不到契约」变成「启动失败」是本末倒置。
+     *
+     * @return {@code classpath:contracts/version-identity.json}、{@code repo:<路径>}、{@code <工作目录路径>}
+     *         或 {@code absent}
+     */
+    public static String where() {
+        return locate().map(Located::label).orElse("absent");
+    }
+
+    /** 找到的一处契约：日志里写的标签 + 取字节的方式（不在查找阶段就读，避免查找带副作用）。 */
+    private record Located(String label, java.util.function.Supplier<byte[]> bytes) {}
+
+    /** 按 {@link #where()} 的顺序找第一处存在的契约；一处都没有时给空（抛的时机由调用方决定）。 */
+    private static java.util.Optional<Located> locate() {
         String explicit = System.getProperty(PROPERTY);
         if (explicit != null && !explicit.isBlank()) {
-            searched.add(PROPERTY + "=" + explicit);
             Path path = Path.of(explicit);
             if (Files.isRegularFile(path)) {
-                source = path.toString();
-                return parse(path);
+                return java.util.Optional.of(new Located(path.toString(), () -> readBytes(path)));
             }
         }
-        Path relative = Path.of(CONTRACT);
-        searched.add(relative.toAbsolutePath().toString());
-        if (Files.isRegularFile(relative)) {
-            source = relative.toAbsolutePath().toString();
-            return parse(relative);
-        }
-        searched.add("classpath:" + CONTRACT);
-        try (InputStream stream = LoaderIdentity.class.getClassLoader().getResourceAsStream(CONTRACT)) {
+        // 运行期的工作目录是沙箱（--gameDir），与仓库没有关系；而这张契约表跟着仓库/入口 jar 走。
+        // **类路径排在最前**：玩家机器上只有这一份（契约随入口 jar 发出去），而 -Dunimute.repoRoot 只有
+        // 开发机才有——把它排在前面，等于让「玩家机上读不到」这件事在开发形态下永远不显形。
+        ClassLoader loader = LoaderIdentity.class.getClassLoader();
+        try (InputStream stream = loader.getResourceAsStream(CONTRACT)) {
             if (stream != null) {
-                source = "classpath:" + CONTRACT;
-                return parse(stream.readAllBytes());
+                byte[] bytes = stream.readAllBytes();
+                return java.util.Optional.of(new Located("classpath:" + CONTRACT, () -> bytes));
             }
         } catch (IOException unreadable) {
             throw new IllegalStateException("VERSION_IDENTITY_UNREADABLE: 类路径上的 " + CONTRACT
                     + " 读不出来（" + unreadable + "）", unreadable);
         }
-        throw new IllegalStateException("VERSION_IDENTITY_ABSENT: 找不到版本声明表 " + CONTRACT
-                + "；找过 " + searched + "。不返回默认版本号——编出来的版本会让模组按错误版本分支");
+        String repoRoot = System.getProperty("unimute.repoRoot", "");
+        if (!repoRoot.isBlank()) {
+            Path fromRepo = Path.of(repoRoot).resolve(CONTRACT);
+            if (Files.isRegularFile(fromRepo)) {
+                return java.util.Optional.of(
+                        new Located("repo:" + fromRepo.toAbsolutePath().normalize(), () -> readBytes(fromRepo)));
+            }
+        }
+        Path relative = Path.of(CONTRACT);
+        if (Files.isRegularFile(relative)) {
+            return java.util.Optional.of(
+                    new Located(relative.toAbsolutePath().toString(), () -> readBytes(relative)));
+        }
+        return java.util.Optional.empty();
     }
 
-    private static JsonNode parse(Path path) {
+    private static JsonNode readContract() {
+        Located found = locate().orElseThrow(() -> new IllegalStateException(
+                "VERSION_IDENTITY_ABSENT: 找不到版本声明表 " + CONTRACT + "；找过 classpath:" + CONTRACT
+                        + "、" + PROPERTY + "、" + "unimute.repoRoot/…、" + Path.of(CONTRACT).toAbsolutePath()
+                        + "。不返回默认版本号——编出来的版本会让模组按错误版本分支"));
+        source = found.label();
+        return parse(found.bytes().get());
+    }
+
+    private static byte[] readBytes(Path path) {
         try {
-            return parse(Files.readAllBytes(path));
+            return Files.readAllBytes(path);
         } catch (IOException unreadable) {
             throw new IllegalStateException(
                     "VERSION_IDENTITY_UNREADABLE: " + path + " 读不出来（" + unreadable + "）", unreadable);

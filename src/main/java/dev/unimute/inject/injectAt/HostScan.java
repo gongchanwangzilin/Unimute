@@ -67,18 +67,82 @@ public final class HostScan {
     }
 
     /**
+     * 局部变量表里的一条记录。
+     *
+     * <p>{@code startIndex}/{@code endIndex} 是<b>指令序号</b>而不是字节码偏移：LVT 在 class 文件里记的是
+     * label 的偏移，而「这个名字在某个落点处还在不在作用域内」是按指令序号问的。换算只在这里做一次，
+     * 别让消费方各自把偏移当序号用——那会在区间边界上错一格，而且看不出来。
+     *
+     * @param name       制品编译时留下的变量名（生产 jar 常常整段没有，见 {@link MethodFacts#hasLocalVariableTable()}）
+     * @param descriptor 类型描述符
+     * @param slot       槽号
+     * @param startIndex 作用域起始指令序号（含）
+     * @param endIndex   作用域结束指令序号（不含）
+     */
+    public record LocalVar(String name, String descriptor, int slot, int startIndex, int endIndex) {
+
+        public LocalVar {
+            Objects.requireNonNull(name, "localVar.name");
+            Objects.requireNonNull(descriptor, "localVar.descriptor");
+            if (startIndex > endIndex) {
+                throw new IllegalArgumentException("localVar 作用域起点晚于终点: " + name);
+            }
+        }
+
+        /** 这个序号落在这条记录的作用域里吗。 */
+        public boolean covers(int instructionIndex) {
+            return instructionIndex >= startIndex && instructionIndex < endIndex;
+        }
+    }
+
+    /**
      * 一个方法的事实。
      *
      * @param returnCount  {@code IRETURN..RETURN} 的条数
      * @param invocations  被盯住的调用 → 各次命中的 opcode（按指令顺序）
      * @param instructions 全部指令的绝对序号与成员键，slice 区间就在这上面求值
+     * @param localVars    局部变量表（按起点、槽号、名字排序）；没有 LVT 的方法这里是空表
      */
     public record MethodFacts(int access, int returnCount, Map<String, List<Integer>> invocations,
-            List<Instruction> instructions) {
+            List<Instruction> instructions, List<LocalVar> localVars) {
 
         public MethodFacts {
             invocations = Map.copyOf(invocations);
             instructions = List.copyOf(instructions);
+            localVars = List.copyOf(localVars);
+        }
+
+        /**
+         * 有没有调试信息。空表有两种成因：方法真的没有局部变量（静态方法纯计算），或者制品编译没带 {@code -g}。
+         * 后者是<b>我们读不到</b>，不是模组写错——归因在消费方，这里只如实回答表空不空。
+         */
+        public boolean hasLocalVariableTable() {
+            return !localVars.isEmpty();
+        }
+
+        /**
+         * 落点处从第 {@code firstSlot} 个槽起仍在作用域的局部变量，按槽位升序，每槽取起点最大的那条。
+         *
+         * <p>这是 {@code @Inject(locals = CAPTURE_*)} 的捕获面：上游 {@code Locals.getLocalsAt} 给出一份
+         * 按下标排布的局部变量数组，{@code CallbackInjector} 从 {@code frameSize}（第一个非形参槽）起逐个非空项
+         * 传进处理器（{@code CallbackInjector.java:709-723} 的 {@code Locals.loadLocals(localTypes, …)}）。
+         * 同槽多次声明（作用域重叠、变量复用槽）取起点最大的那条——那是此刻真正活着的那个。
+         *
+         * @param firstSlot        第一个非形参槽（形参占用的槽数：实例方法 +1，long/double 各占两格）
+         * @param instructionIndex 落点指令序号
+         */
+        public List<LocalVar> localsFrom(int firstSlot, int instructionIndex) {
+            Map<Integer, LocalVar> bySlot = new TreeMap<>();
+            for (LocalVar candidate : localVars) {
+                if (candidate.slot() < firstSlot || !candidate.covers(instructionIndex)) {
+                    continue;
+                }
+                LocalVar prior = bySlot.get(candidate.slot());
+                if (prior == null || candidate.startIndex() > prior.startIndex()) {
+                    bySlot.put(candidate.slot(), candidate);
+                }
+            }
+            return List.copyOf(bySlot.values());
         }
 
         /** 这个方法能不能被 {@code ALOAD 0} 拿到接收者。 */
@@ -159,7 +223,7 @@ public final class HostScan {
         Map<String, MethodFacts> methods = new TreeMap<>();
         reader.accept(
                 new ClassScanner(Set.copyOf(invokeTargets), methods),
-                ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+                ClassReader.SKIP_FRAMES);
         return new HostScan(reader.getClassName(), methods);
     }
 
@@ -204,6 +268,8 @@ public final class HostScan {
         private final String member;
         private final Map<String, List<Integer>> invocations = new TreeMap<>();
         private final List<Instruction> instructions = new ArrayList<>();
+        private final Map<Label, Integer> labelIndex = new java.util.HashMap<>();
+        private final List<LocalVar> localVars = new ArrayList<>();
         private int returnCount;
 
         private MethodScanner(
@@ -288,6 +354,20 @@ public final class HostScan {
             add(Opcodes.MULTIANEWARRAY, "");
         }
 
+        @Override
+        public void visitLabel(Label label) {
+            // label 是伪指令，不占序号：它的「所在位置」就是下一条真实指令的序号。
+            labelIndex.put(label, instructions.size());
+        }
+
+        @Override
+        public void visitLocalVariable(
+                String name, String descriptor, String signature, Label start, Label end, int index) {
+            // 结束时才解析：end 常常指向方法末尾那个 label，visitEnd 之前还没出现过。
+            localVars.add(new LocalVar(name, descriptor, index,
+                    labelIndex.getOrDefault(start, -1), labelIndex.getOrDefault(end, -1)));
+        }
+
         private void add(int opcode, String key) {
             add(opcode, key, null);
         }
@@ -307,7 +387,30 @@ public final class HostScan {
             for (Map.Entry<String, List<Integer>> entry : invocations.entrySet()) {
                 copied.put(entry.getKey(), List.copyOf(entry.getValue()));
             }
-            sink.put(member, new MethodFacts(access, returnCount, copied, instructions));
+            sink.put(member, new MethodFacts(access, returnCount, copied, instructions, resolvedLocalVars()));
+        }
+
+        /** 把还没解析到的 label（方法末尾那个）按最后一条指令之后的位置收口，并核对每条记录的顺序。 */
+        private List<LocalVar> resolvedLocalVars() {
+            if (localVars.isEmpty()) {
+                return List.of();
+            }
+            int end = instructions.size();
+            List<LocalVar> resolved = new ArrayList<>();
+            for (LocalVar local : localVars) {
+                int start = local.startIndex() >= 0 ? local.startIndex() : end;
+                int stop = local.endIndex() >= 0 ? local.endIndex() : end;
+                if (start > stop) {
+                    // 起点在后、终点在前只可能出自我们自己换算 label 算错：不许把这种记录拿去判作用域。
+                    throw new IllegalStateException("局部变量 " + local.name() + " 的作用域换算失败: "
+                            + start + " > " + stop + "（LVT label 未解析）");
+                }
+                resolved.add(new LocalVar(local.name(), local.descriptor(), local.slot(), start, stop));
+            }
+            resolved.sort(java.util.Comparator.comparingInt(LocalVar::startIndex)
+                    .thenComparingInt(LocalVar::slot)
+                    .thenComparing(LocalVar::name));
+            return resolved;
         }
     }
 }

@@ -76,14 +76,27 @@ final class ArtifactSources {
 
     static Optional<Source> resolve(Map<String, Path> jarsByFileName, String artifactName) {
         Optional<Path> outer = outerPath(jarsByFileName, artifactName);
+        boolean scanned = false;
         if (outer.isEmpty()) {
-            return requirePresent(artifactName, "顶层 jar 不在路径表里");
+            // 复合名里的外层 jar 不在表里时按条目反查：JiJ 的内层 jar 一定躺在某个外层 jar 的
+            // META-INF/jars/ 或 META-INF/jarjar/ 下，这两个前缀是整个生态的两种写法，都要扫。
+            outer = findOuterContaining(jarsByFileName, artifactName, artifactName);
+            scanned = outer.isPresent();
+        }
+        if (outer.isEmpty()) {
+            return requirePresent(artifactName, "顶层 jar 不在路径表里（按文件名与 META-INF/jars|jarjar 两种前缀各扫过一遍）");
         }
         byte[] jar;
         try {
             jar = Files.readAllBytes(outer.get());
         } catch (IOException unreadable) {
             return requirePresent(artifactName, "顶层 jar 读不出来: " + unreadable.getMessage());
+        }
+        if (scanned) {
+            // 自证行：这一件的路径是**扫出来的**，不是调用方给的。没有这一行时「嵌套件能读」与
+            // 「调用方偷偷补了表」在日志里分不开，而后者正是我们要消掉的形态。
+            System.out.println("nested-outer-resolved artifact=" + artifactName
+                    + " outer=" + outer.get().getFileName());
         }
         List<byte[]> layers = new ArrayList<>();
         layers.add(jar);
@@ -106,6 +119,48 @@ final class ArtifactSources {
     /**
      * \u4e00\u4ef6\u5236\u54c1\u7684\u5c42\u94fe\uff1a\u7b2c 0 \u5c42\u662f\u9876\u5c42 jar\uff0c\u4e4b\u540e\u6bcf\u4e00\u5c42\u662f\u4e0a\u4e00\u5c42\u91cc\u7684\u5d4c\u5957 jar\u3002
      */
+    private static Optional<Path> findOuterContaining(Map<String, Path> jarsByFileName, String artifactName,
+            String forLog) {
+        int cut = artifactName.lastIndexOf(NESTED_SEPARATOR);
+        if (cut < 0) {
+            return Optional.empty();
+        }
+        String leaf = artifactName.substring(cut + NESTED_SEPARATOR.length());
+        List<String> candidates = List.of("META-INF/jars/" + leaf, "META-INF/jarjar/" + leaf);
+        // 「扫过但读不出来」的外层 jar 单独记账：有这种 jar 在，我们就**不能**说「哪儿都没有」。
+        for (Path jar : new java.util.TreeMap<>(jarsByFileName).values()) {
+            for (String entry : candidates) {
+                if (containsEntry(jar, entry, forLog)) {
+                    return Optional.of(jar);
+                }
+            }
+        }
+        System.out.println(InjectionWiring.ARTIFACT_UNRESOLVED + " nested-outer-scan-miss artifact=" + forLog
+                + "：按 META-INF/jars|jarjar 两种前缀扫过全部 " + jarsByFileName.size() + " 个顶层 jar，都没有 " + leaf);
+        return Optional.empty();
+    }
+
+    /**
+     * 外层 jar 里有没有这个条目。
+     *
+     * <p>读不出来**不算「没有」**：把文件名记进 {@code unreadable}，由调用方在「一处都没找到」时
+     * 升级成带码失败——「查不到」与「我们根本没读到」必须分开，否则我们会拿自己的读取缺陷去断言制品缺件。
+     */
+    /**
+     * 外层 jar 里有没有这个条目。
+     *
+     * <p>读不出来时**抛**而不是当「没有」：把「我们没读到」折成「制品缺件」，就是拿自己的读取缺陷
+     * 去给制品定罪。消息里点名 jar 与制品，调用方拿到的是带码的失败而不是一句「找不到」。
+     */
+    private static boolean containsEntry(Path jar, String entry, String forLog) {
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(jar.toFile())) {
+            return zip.getEntry(entry) != null;
+        } catch (IOException failed) {
+            throw new IllegalStateException("HOST_OUTER_JAR_UNREADABLE: 反查 " + forLog + " 时 "
+                    + jar.getFileName() + " 读不出来（" + failed + "）：读不了源就不能断言「哪儿都没有」", failed);
+        }
+    }
+
     record Source(String name, List<byte[]> layers) {
 
         Source {

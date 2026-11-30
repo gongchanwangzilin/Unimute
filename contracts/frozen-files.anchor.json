@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "ce9782217388b0d203f7907e82eb7dc337fa1b4bf156f132c77abe5a51936a89",
+  "sha256" : "485659ea6e6bc9e41e7a4b953ad0a1899c5292c609df8123597604547a4d9c8a",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "新增 0 项、变更 0 项、移除 0 项——两条整合线合并到同一棵树，冻结清单由重算对齐（本轮实质变更已在 256147d2 里登记：removal-1904、ModsButtonSplitAnchorTest、CapabilityGapCodesTest、ReportWriteInvariantTest、移除 ModsButtonFailureTest）；依据 CLS-011",
-  "chainVersion" : "1.2.157"
+  "lastChangeReason" : "新增 0 项、变更 1 项、移除 0 项——build.gradle 新增 gameTest 源集（src/gameTest/java 接加宽编译视图与索引 jar，既有 src/test 的 classpath 一个字节未动，另起 gameTest task）；依据 CLS-016（契约冻结）。",
+  "chainVersion" : "1.2.184"
 }

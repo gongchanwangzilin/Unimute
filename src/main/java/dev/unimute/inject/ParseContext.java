@@ -33,13 +33,32 @@ record ParseContext(
         this(mixinClass, handlerName, handlerDescriptor, targetClasses, inventory, TargetNameTranslation.IDENTITY);
     }
 
+    /** 混合类的内部名：refmap 的键就是它。 */
+    String mixinClassInternal() {
+        return mixinClass.replace('.', '/');
+    }
+
     /**
      * 一个成员选择器在 {@code translatedTargetClass} 这个坐标系里的写法。
      *
      * <p>翻译器说不翻（空）时用原文——那是「这个名字两边同名」，不是「成员不存在」。
      */
     String memberSelector(String translatedTargetClass, String requestedMember) {
-        return translation.translateMember(translatedTargetClass, requestedMember).orElse(requestedMember);
+        return translation.translateMember(mixinClassInternal(), translatedTargetClass, requestedMember)
+                .orElse(requestedMember);
+    }
+
+    /**
+     * 成员名的翻译：命中就换名，未命中保留原文。描述符始终由调用方保留，翻译只换名字。
+     */
+    String memberName(String translatedTargetClass, String name, String descriptor) {
+        return translation.translateMemberName(mixinClassInternal(), translatedTargetClass, name, descriptor)
+                .orElse(name);
+    }
+
+    /** 名字与描述符分开给时的整串形态：{@code @Accessor} 是字段（{@code name:desc}），{@code @Invoker} 是方法。 */
+    String memberSelector(String translatedTargetClass, String name, String descriptor) {
+        return MemberSelectorText.selectorOf(memberName(translatedTargetClass, name, descriptor), descriptor);
     }
 
     /**

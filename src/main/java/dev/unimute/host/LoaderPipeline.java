@@ -7,6 +7,8 @@ import dev.unimute.convert.NestedModules;
 import dev.unimute.depend.DependencyGraph;
 import dev.unimute.convert.NeoForgeConverter;
 import dev.unimute.convert.SourceJar;
+import dev.unimute.convert.TargetProjection;
+import dev.unimute.preflight.host.MappingProfile;
 import dev.unimute.convert.forge.ForgeConverter;
 import dev.unimute.depend.NeoForgeModsToml;
 import dev.unimute.failure.Attribution;
@@ -83,6 +85,8 @@ public final class LoaderPipeline {
 
     /** 来源格式判定留下的观测量（选了哪一侧、忽略了哪份描述符桩），由入口写进启动摘要。 */
     private final List<String> formatNotes = new ArrayList<>();
+    /** 嵌套展开留下的观测，按**产出它的那件制品**（jar 文件名）归组：报表要挂到那一行上。 */
+    private final Map<String, List<String>> nestedNotes = new LinkedHashMap<>();
 
     /** 判不出来时问谁。默认「不问」：命令行、无人值守、无界面都靠它，且它绝不阻塞。 */
     private ModLoaderPrompt prompt = ModLoaderPrompt.none();
@@ -140,9 +144,40 @@ public final class LoaderPipeline {
         return List.copyOf(unmappedDebts);
     }
 
-    private final FabricConverter fabricConverter = new FabricConverter();
-    private final NeoForgeConverter neoForgeConverter = new NeoForgeConverter();
-    private final ForgeConverter forgeConverter = new ForgeConverter();
+    /**
+     * 目标类名的命名空间归位表：装配层（{@code LoaderMain}）拿到宿主投影表之后装进来。
+     *
+     * <p>为什么默认是「没有表」：{@code TargetProjection.shared()} 只在两个属性都给齐时才建表，
+     * 而真实启动走的是装配路径（宿主索引 + 成员投影），那条路必须显式传进来。
+     * 没有表时装配层会印一行自述，不会静默地「什么都没投影」。
+     */
+    private TargetProjection targetProjection = TargetProjection.shared();
+
+    private FabricConverter fabricConverter = new FabricConverter(MappingProfile.minecraft1201(), targetProjection);
+
+    private NeoForgeConverter neoForgeConverter =
+            new NeoForgeConverter(MappingProfile.minecraft1201(), targetProjection);
+
+    private ForgeConverter forgeConverter = new ForgeConverter(MappingProfile.minecraft1201(), targetProjection);
+
+    /**
+     * 装配层传宿主投影表：三个转换器一起换，避免出现「一族有表、另一族没有」的半接线。
+     *
+     * <p>必须在 {@link #load} 之前调用；转换器是无状态的，重建它们不丢任何已转换结果。
+     */
+    public LoaderPipeline useTargetProjection(TargetProjection projection) {
+        TargetProjection installed = java.util.Objects.requireNonNull(projection, "projection");
+        this.targetProjection = installed;
+        this.fabricConverter = new FabricConverter(MappingProfile.minecraft1201(), installed);
+        this.neoForgeConverter = new NeoForgeConverter(MappingProfile.minecraft1201(), installed);
+        this.forgeConverter = new ForgeConverter(MappingProfile.minecraft1201(), installed);
+        return this;
+    }
+
+    /** 本次装配进来的投影表有没有真表（没有时转换器按「不投影」走，摘要里要说明这一点）。 */
+    public boolean hasTargetProjection() {
+        return targetProjection.present();
+    }
     private final EntrypointArgumentPreflight entrypointArguments = new EntrypointArgumentPreflight();
     private final EntrypointArgumentProvider entrypointArgumentProvider = NeoForgeEntrypointArguments.declared();
     private final MixinPreflight preflight = new MixinPreflight();
@@ -250,6 +285,19 @@ public final class LoaderPipeline {
      */
     public List<String> formatNotes() {
         return List.copyOf(formatNotes);
+    }
+
+    /**
+     * 嵌套展开留下的观测：{@code NestedModules.Result.Collected#notes()} 里那些行，按 jar 文件名归组。
+     *
+     * <p>此前它们<b>整段被丢掉</b>（只有测试读过），于是「这一个内嵌 jar 我们没装」在日志、报表、
+     * Mods 屏三处出口里一个字都没有——玩家的模组少了一块功能，而三处都说「没有放弃任何东西」。
+     * 每条都以码开头（{@code NESTED_LIBRARY_SKIPPED …}），归属由 {@code NestedModules} 写在行内。
+     */
+    public Map<String, List<String>> nestedNotes() {
+        Map<String, List<String>> copy = new LinkedHashMap<>();
+        nestedNotes.forEach((artifact, notes) -> copy.put(artifact, List.copyOf(notes)));
+        return java.util.Collections.unmodifiableMap(copy);
     }
 
     /**
@@ -539,6 +587,11 @@ public final class LoaderPipeline {
         if (!(nested instanceof NestedModules.Result.Collected collected)) {
             throw new IllegalStateException("嵌套展开只能返回 Collected 或 Refused，实际 " + nested);
         }
+        if (!collected.notes().isEmpty()) {
+            nestedNotes
+                    .computeIfAbsent(path.getFileName().toString(), unused -> new ArrayList<>())
+                    .addAll(collected.notes());
+        }
         java.util.Set<String> present = new java.util.LinkedHashSet<>();
         for (UmIr.Mod mod : convertedStage.mods()) {
             present.add(mod.mod().id());
@@ -713,7 +766,14 @@ public final class LoaderPipeline {
                     // 归不到具体模组的依赖拒绝不许就地吞掉：整组按拒绝处理，理由原样带出去。
                     return new Verdict.Refused(refusedDependencies.refusals(), convertedMods.mods());
                 }
+                // 被拒的若是**外层制品**，它的嵌套件一律不进运行期：外层被拒而嵌套件照跑入口点，
+                // 是「半加载」——玩家看到的是「装了，功能没有」，报表里却写成 REFUSED。整件拒绝是判决，
+                // 半加载是事故，两者不能混。嵌套件自己的 id 与外层不同，光按 modId 摘不掉它们。
+                java.util.Optional<UmIr.Mod> victim = survivors.stream()
+                        .filter(mod -> mod.mod().id().equals(blamed.get()))
+                        .findFirst();
                 survivors.removeIf(mod -> mod.mod().id().equals(blamed.get()));
+                victim.ifPresent(dropped -> dropNestedOf(dropped, survivors, refusal));
                 preflightRefusals.add(refusal);
                 blameArtifact(blamed.get(), refusal);
             }
@@ -788,6 +848,37 @@ public final class LoaderPipeline {
         return new Verdict.PartiallyRefused(
                 modIds, accepted.plan(), survivors, convertedMods.reconciliations(),
                 convertedMods.classSet(), preflightRefusals);
+    }
+
+    /**
+     * 外层制品被拒时，把它子树里的嵌套件从放行清单里摘掉，并把「因外层被拒而未装载」记成一行。
+     *
+     * <p>只在外层自己（非嵌套名）被拒时摘：像 {@code fabric-api} 这种「外层是个壳、真正的模组在内层」的
+     * 制品里，内层各件是彼此独立的模组，摘掉一个内层的不能连坐兄弟。
+     */
+    private void dropNestedOf(UmIr.Mod victim, List<UmIr.Mod> survivors, LoadRefusal refusal) {
+        String victimArtifact = victim.artifact().fileName();
+        if (victimArtifact.contains(ArtifactSources.NESTED_SEPARATOR)) {
+            return;
+        }
+        String outer = ArtifactSources.outerFileName(victimArtifact);
+        List<String> dropped = new ArrayList<>();
+        survivors.removeIf(mod -> {
+            boolean nestedOfVictim = mod.artifact().fileName().contains(ArtifactSources.NESTED_SEPARATOR)
+                    && ArtifactSources.outerFileName(mod.artifact().fileName()).equals(outer);
+            if (nestedOfVictim) {
+                dropped.add(mod.mod().id() + " (" + mod.artifact().fileName() + ")");
+            }
+            return nestedOfVictim;
+        });
+        if (dropped.isEmpty()) {
+            return;
+        }
+        java.util.Collections.sort(dropped);
+        String line = "因外层被拒，未装载其嵌套件 " + dropped.size() + " 件: " + dropped
+                + "（外层 " + outer + " 的拒绝码 " + refusal.code() + "）";
+        nestedNotes.computeIfAbsent(outer, unused -> new ArrayList<>()).add(line);
+        System.out.println("nested-of-refused-outer " + line);
     }
 
     /**

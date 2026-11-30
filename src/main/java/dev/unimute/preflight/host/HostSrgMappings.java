@@ -43,14 +43,80 @@ public final class HostSrgMappings {
     private static final Pattern SRG_MEMBER = Pattern.compile("^[mfp]_\\d+_$");
 
     private final HostNameMappings srg;
+    private final Optional<HostNameMappings> official;
 
-    private HostSrgMappings(HostNameMappings srg) {
+    private HostSrgMappings(HostNameMappings srg, Optional<HostNameMappings> official) {
         this.srg = srg;
+        this.official = official;
     }
 
     /** 读 {@code tsrg2} 表（左 SRG、右官方）。 */
     public static HostSrgMappings fromTsrg(Path tsrg) throws IOException {
-        return new HostSrgMappings(HostNameMappings.fromTsrg("srg", tsrg));
+        return new HostSrgMappings(HostNameMappings.fromTsrg("srg", tsrg), Optional.empty());
+    }
+
+    /**
+     * 带官方名的一版：tsrg（obf→srg）再加 proguard（obf→mojmap），两跳走完才答得出
+     * 「这个 SRG 成员在官方命名里叫什么」。
+     *
+     * <p>为什么光有 tsrg 不够：它的头部是 {@code tsrg2 obf srg id}，**里面没有 mojmap 命名空间**，
+     * 类名是 {@code net/minecraft/src/C_252363_} 这种 SRG 类名。拿 mojmap owner + SRG 成员去查必然空——
+     * Forge 全族 {@code @Shadow} 写 SRG 名、宿主索引是 mojmap 名，报「成员不存在」就是这么来的。
+     *
+     * <p>两跳：{@code mojmap owner →(proguard 反向)→ obf owner}，{@code SRG 成员 →(tsrg 反向)→ obf 成员}，
+     * 再 {@code obf →(proguard 正向)→ mojmap 成员}。不新增产物，也不引入「哪张表最新」的问题。
+     *
+     * <p><b>带描述符时绝不退化成按名字命中</b>：描述符翻不回来就是「我方未证」，交回空让调用方拒绝。
+     * 按名字命中会把注入挪到同名的另一个重载上——落点还在、{@code APPLIED} 还涨，实际打在没人走的方法里。
+     */
+    public static HostSrgMappings withOfficialNames(Path tsrg, Path clientMappings) throws IOException {
+        return new HostSrgMappings(
+                HostNameMappings.fromTsrg("srg", tsrg),
+                Optional.of(HostNameMappings.fromProguardText("mojmap", clientMappings)));
+    }
+
+    /** 两跳解析：mojmap owner + SRG 成员 → mojmap 成员。没有官方表时返回空（不是「不存在」）。 */
+    private Optional<String> twoHopOfficial(String className, String memberText) {
+        return official.flatMap(proguard -> twoHopWith(proguard, className, memberText));
+    }
+
+    /** 两跳里真正要官方表的那一段：没有表就不调用它（{@cite Optional#flatMap} 已经表达过）。 */
+    private Optional<String> twoHopWith(HostNameMappings proguard, String className, String memberText) {
+        String mojmapOwner = className.replace('/', '.').replace('.', '/');
+        String obfOwner = proguard.sourceClassNameOrSame(mojmapOwner);
+        String name = nameOf(memberText);
+        int paren = memberText.indexOf('(');
+        if (paren > 0) {
+            String descriptor = memberText.substring(paren);
+            String obfDescriptor = proguard.unmapDescriptor(descriptor);
+            Optional<String> obfName = srg.sourceMemberName(
+                    obfOwner, name, obfDescriptor, HostNameMappings.MemberKind.METHOD);
+            return obfName.flatMap(obf -> proguard.mappedMember(
+                            obfOwner, obf, obfDescriptor, HostNameMappings.MemberKind.METHOD)
+                    .map(officialName -> officialName + descriptor));
+        }
+        int colon = memberText.indexOf(':');
+        if (colon > 0) {
+            String descriptor = memberText.substring(colon + 1);
+            String obfDescriptor = proguard.unmapDescriptor(descriptor);
+            Optional<String> obfName = srg.sourceMemberName(
+                    obfOwner, name, obfDescriptor, HostNameMappings.MemberKind.FIELD);
+            return obfName.flatMap(obf -> proguard.mappedMember(
+                            obfOwner, obf, obfDescriptor, HostNameMappings.MemberKind.FIELD)
+                    .map(officialName -> officialName + ":" + descriptor));
+        }
+        // 没有描述符：名字反向也必须唯一，否则不猜（重载无法区分）。
+        java.util.Set<String> obfMethods =
+                srg.sourceMemberNames(obfOwner, name, HostNameMappings.MemberKind.METHOD);
+        if (obfMethods.size() == 1) {
+            return proguard.mappedMemberByName(obfOwner, obfMethods.iterator().next(), HostNameMappings.MemberKind.METHOD);
+        }
+        java.util.Set<String> obfFields =
+                srg.sourceMemberNames(obfOwner, name, HostNameMappings.MemberKind.FIELD);
+        if (obfMethods.isEmpty() && obfFields.size() == 1) {
+            return proguard.mappedMemberByName(obfOwner, obfFields.iterator().next(), HostNameMappings.MemberKind.FIELD);
+        }
+        return Optional.empty();
     }
 
     /** 这张表覆盖多少个类（拿去写报告，不用于判定）。 */
@@ -72,6 +138,11 @@ public final class HostSrgMappings {
      * @return 空表示「翻译不了」：要么不是 SRG 名，要么这张表里没有它
      */
     public List<String> officialCandidates(String className, String memberText) {
+        if (official.isPresent()) {
+            // 有官方表就走两跳；两跳答不出来就是「我方未证」，**不许**回落到下面按名字查的那几条路，
+            // 那会把带描述符的选择器静默改成按名字命中（重载错位）。
+            return twoHopOfficial(className, memberText).map(List::of).orElse(List.of());
+        }
         String name = nameOf(memberText);
         if (!SRG_MEMBER.matcher(name).matches()) {
             return List.of();
@@ -114,6 +185,9 @@ public final class HostSrgMappings {
     }
 
     public Optional<String> officialMember(String className, String memberText) {
+        if (official.isPresent()) {
+            return twoHopOfficial(className, memberText);
+        }
         String name = nameOf(memberText);
         if (!SRG_MEMBER.matcher(name).matches()) {
             return Optional.empty();

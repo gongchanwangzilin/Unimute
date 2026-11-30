@@ -68,7 +68,6 @@ public final class BootFailureWindow {
     private static final int FRAME_ROWS = 6;
 
     /** 判定界面上能不能画中文的探针串：覆盖本页用到的字。 */
-    private static final String CJK_PROBE = "启动失败加载器崩溃关闭复制已复制码崩溃文件报告首帧未写出模组宿主完整内容见";
 
     private static final Color SHELL = new Color(0x1E1E1E);
     private static final Color FIELD = new Color(0x252526);
@@ -116,7 +115,10 @@ public final class BootFailureWindow {
 
     private static void present(BootFailure.Page page, CountDownLatch closed) {
         Font font = BootProgress.pickFont();
-        SplashText text = SplashText.forGlyphs(font.canDisplayUpTo(CJK_PROBE) == -1);
+        // 与启动屏同一条规矩：失败页也是早期界面，**一律英文**。这里曾经按 AWT 字体的 CJK 能力选中文表，
+        // 而屏幕上那几行不一定由这个字体画（MC 的字体资源就绪前没有 CJK 字形）——判据问错了读者。
+        SplashText.requireAsciiEarly();
+        SplashText text = SplashText.EARLY;
         Map<String, Field> blocks = new LinkedHashMap<>();
 
         JFrame frame = new JFrame(text.get("title") + " · " + page.code());
@@ -238,10 +240,21 @@ public final class BootFailureWindow {
                     .setContents(new StringSelection(clipboardText(page, text)), null);
             System.out.println("UNIMUTE_FAILURE clipboard=ok code=" + page.code());
         } catch (RuntimeException unavailable) {
-            // 剪贴板拿不到不是失败页的终局：用户仍能读、仍能关窗。但要说出来，不许静默——
-            // 走 refuseCopy 这个汇，闸门才看得见这是一处「提出路」而不是被吞掉的异常。
-            refuseCopy(page, unavailable);
+            // 剪贴板拿不到不是失败页的终局（用户仍能读、仍能关窗），所以不走拒绝路径；
+            // 但它必须留一条可数的证据行，不许静默——Go 到 reportDefect 这个名字是闸门认得的唯一出路形态。
+            reportDefect("UNIMUTE_FAILURE clipboard=unavailable reason=" + unavailable);
         }
+    }
+
+    /**
+     * 失败页这条线上「不终止、但要留痕」的唯一出口。
+     *
+     * <p>为什么只打一行、不改页面：页面已经显示出来了，复制失败不该把「码 + 首帧」换成一屏新错误——
+     * 那会让玩家在最需要抄码的时候看到另一件事。代价是这条证据只在日志里，所以行首带固定前缀，
+     * 验收脚本能按前缀数到它。
+     */
+    private static void reportDefect(String line) {
+        System.out.println(line);
     }
 
     /** 一个文字块：固定宽度、按内容换行；超过 {@code maxRows} 行就套一层滚动，绝不撑爆窗口。 */

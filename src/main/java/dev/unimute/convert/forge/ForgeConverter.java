@@ -6,6 +6,7 @@ import dev.unimute.convert.ConversionCache;
 import dev.unimute.convert.DescriptorVersion;
 import dev.unimute.convert.GapLedger;
 import dev.unimute.convert.MemberNamespace;
+import dev.unimute.convert.TargetProjection;
 import dev.unimute.convert.MixinClassReader;
 import dev.unimute.convert.MixinOrdering;
 import dev.unimute.convert.ModAuthors;
@@ -119,7 +120,6 @@ public final class ForgeConverter {
             "(Lnet/minecraftforge/fml/javafmlmod/FMLJavaModLoadingContext;)V";
 
     private static final String NO_ARG_DESCRIPTOR = "()V";
-    private static final String MIXIN_SPEC = "Mixin 配置规范 (v1 支持子集)";
     private static final String INIT_METHOD = "<init>";
 
     private static final Pattern MOD_ID = Pattern.compile("^[a-z0-9_-]{2,64}$");
@@ -254,13 +254,22 @@ public final class ForgeConverter {
 
     private final MappingProfile profile;
 
+    /** 目标类名的命名空间归位（refmap 之后的第二条来源）；判据只在 TargetProjection 一处。 */
+    private final TargetProjection targetProjection;
+
     /** 用 1.20.1 的真实档案：命名空间与 refmap 表名都由它给，转换器不自己决定「哪个版本」。 */
     public ForgeConverter() {
         this(MappingProfile.minecraft1201());
     }
 
     public ForgeConverter(MappingProfile profile) {
+        this(profile, TargetProjection.shared());
+    }
+
+    /** 装配层传表的入口：与属性来源共用同一份判据，本层只把表往下传。 */
+    public ForgeConverter(MappingProfile profile, TargetProjection targetProjection) {
         this.profile = java.util.Objects.requireNonNull(profile, "profile");
+        this.targetProjection = java.util.Objects.requireNonNull(targetProjection, "targetProjection");
     }
 
     public Outcome convert(Path jarPath) throws IOException {
@@ -867,14 +876,15 @@ public final class ForgeConverter {
             String packageName = packageNode.asText();
             loadRefMap(config, configEntry);
             boolean required = resolveRequired(config, configEntry);
+            int requiredCount = resolveRequiredCount(config, configEntry);
             List<UmIr.MixinClass> mixinClasses = new ArrayList<>();
             Map<String, String> declaredIn = new TreeMap<>();
             for (String listKey : MIXIN_CLASS_LISTS) {
-                readMixinList(configEntry, packageName, listKey, config, declaredIn, mixinClasses);
+                readMixinList(
+                        configEntry, packageName, listKey, config, declaredIn, mixinClasses, requiredCount);
             }
             mixinClasses.sort(Comparator.comparing(UmIr.MixinClass::className)
                     .thenComparing(UmIr.MixinClass::classEntry));
-            int requiredCount = resolveRequiredCount(config, configEntry);
             mixins.add(new UmIr.MixinConfig(
                     configEntry,
                     configEntry,
@@ -1068,7 +1078,8 @@ public final class ForgeConverter {
                 String listKey,
                 JsonNode config,
                 Map<String, String> declaredIn,
-                List<UmIr.MixinClass> sink) {
+                List<UmIr.MixinClass> sink,
+                int requiredCount) {
             JsonNode list = config.path(listKey);
             if (!list.isArray()) {
                 if (!list.isMissingNode()) {
@@ -1096,7 +1107,7 @@ public final class ForgeConverter {
                                     + index + "] 中重复声明：同一份注入被两条清单同时声明，无法判定该按哪一清单生效",
                             List.of(configEntry + "#/" + previous, configEntry + "#/" + listKey + "/" + index));
                 }
-                readMixinClass(configEntry, packageName, simpleName, "/" + listKey + "/" + index)
+                readMixinClass(configEntry, packageName, simpleName, "/" + listKey + "/" + index, requiredCount)
                         .ifPresent(sink::add);
             }
         }
@@ -1168,11 +1179,15 @@ public final class ForgeConverter {
         /** 装载一份 refmap；写明了却不带要留痕，约定找到的不带就跳过。 */
         private void loadRefMapFile(String entry, String configEntry) {
             if (!jar.has(entry)) {
-                refuseModDefect(
-                        Refusals.MOD_METADATA_MISSING,
-                        "Mixin 配置 " + configEntry + " 声明的 refmap 文件 \"" + entry + "\" 不在制品里："
-                        + "写明了映射表却不带，选择器会落到没有映射的名字上，这里拒绝而不是带着错目标继续",
-                        List.of(configEntry + "#/refmap", entry));
+                // 主导者 2026-11-30 裁：声明了 refmap 而不带，上游 ReferenceMapper 缺表时退到 DEFAULT_MAPPER
+                // 继续跑，我们硬拒比上游更严，是误杀而非「模组打包遗漏」。所以记能力缺口 + 继续转换，
+                // 缺口行点名制品与条目；--strict 由入口按 unmappedDebts 拒绝（LoaderMain:342）。
+                unmapped.add(new UmIr.UnmappedDeclaration(
+                        "mixinConfig.refmap-absent",
+                        configEntry + "#/refmap",
+                        "制品 " + jar.fileName() + " 的 Mixin 配置 " + configEntry
+                                + " 声明了 refmap \"" + entry + "\"，制品里没有这个文件："
+                                + "选择器会落到没有映射的名字上（我方能力缺口）"));
                 return;
             }
             // 先取 SRG 投影表：它读不出来要归加载器缺陷，不能被下面这个「refmap 读不出来 = 制品缺陷」的
@@ -1225,7 +1240,7 @@ public final class ForgeConverter {
         }
 
         private Optional<UmIr.MixinClass> readMixinClass(
-                String configEntry, String packageName, String simpleName, String pointer) {
+                String configEntry, String packageName, String simpleName, String pointer, int requiredCount) {
             String className = packageName + "." + simpleName;
             String classEntry = className.replace('.', '/') + ".class";
             if (!jar.has(classEntry)) {
@@ -1252,7 +1267,26 @@ public final class ForgeConverter {
                 // 宿主索引只有 intermediary 名，不贴就会报成「vanilla 类解析不到」——那是我们的转换没做，
                 // 不是索引缺类。没命中映射时原样保留，由预检按缺口报。
                 String targetClass = activeRefMap.renameClass(className, rawTarget);
+                // refmap 贴不上时还有一条来源：@Mixin 的 targets 常写 mojmap 名（Forge 制品没有 refmap），
+                // 而宿主索引是运行期命名空间。判据只有 TargetProjection 一处；表从哪来（属性或装配层）
+                // 不改变判断。换不出来保持原样，由预检按缺口报——绝不在这里自造债行。
+                targetClass = targetProjection
+                        .toRuntime(targetClass)
+                        .map(projected -> projected.replace('/', '.'))
+                        .orElse(targetClass);
                 for (MixinClassReader.Injection injection : declared.injections()) {
+                    Integer declaredRequire = injection.requireCount();
+                    if (declaredRequire != null && declaredRequire != requiredCount) {
+                        // 上游 @Inject(require = N) 是逐注解的计数要求，而 IR v1 每条注入没有独立槽位，
+                        // 只有配置级 requiredCount：两者不一致时我们做不到「这条按 N、那条按 M」，
+                        // 只能按配置值执行——差一处就是通过/失败之别，所以记我方债并点名，不静默少做。
+                        unmapped.add(new UmIr.UnmappedDeclaration(
+                                "mixinRequire.override (" + configEntry + ")",
+                                classEntry,
+                                "注入 " + injection.targetMember() + " 声明了 require = " + declaredRequire
+                                        + "，配置的 injectors.defaultRequire = " + requiredCount
+                                        + "：IR v1 没有逐注入的计数槽位，这条按配置值执行（能力缺口）"));
+                    }
                     if (injection.slice() != null && injection.slice().hasUnrecognized()) {
                         refuseModSlice(className, classEntry, injection, configEntry);
                         return Optional.empty();

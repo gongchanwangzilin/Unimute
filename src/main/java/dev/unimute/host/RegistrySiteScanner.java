@@ -54,8 +54,14 @@ final class RegistrySiteScanner {
         FORGE_REGISTER_EVENT_SUPPLIER(false, "RegisterEvent 的三参重载同样依赖事件派发，我们没有派发点"),
         /** Forge {@code RegisterEvent$RegisterHelper.register(ResourceLocation, Object)}：事件回调里才拿得到的句柄。 */
         FORGE_REGISTER_HELPER(false, "RegisterHelper 是事件回调里才拿得到的句柄，我们没有派发点"),
-        /** Forge {@code IForgeRegistry.register(String, Object)}：对注册表句柄立即注册。 */
-        FORGE_REGISTRY_REGISTER(false, "IForgeRegistry 实例由 ForgeRegistries 提供，我们还没提供它，这条调用没有落点");
+        /**
+         * Forge {@code IForgeRegistry.register(String, Object)}：对注册表句柄立即注册。
+         *
+         * <p>可执行：句柄是 {@code dev.unimute.host.shims.ForgeRegistryHandle}（{@code ForgeRegistries} 的静态字段
+         * 就是它的实例），它的 {@code register} 走 {@code RegistryBridge.deferred}——与 {@link #FORGE_DEFERRED}
+         * 同一条落地路径，落地结果逐条进报告。此前这里记成「不可执行」是因为句柄还不存在，那条理由已经过期。
+         */
+        FORGE_REGISTRY_REGISTER(true, "");
 
         private final boolean executable;
         private final String gapReason;

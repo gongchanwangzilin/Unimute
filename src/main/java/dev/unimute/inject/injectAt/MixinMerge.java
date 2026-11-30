@@ -362,7 +362,7 @@ public final class MixinMerge {
         try {
             scan = MemberScan.of(bytes);
         } catch (RuntimeException malformed) {
-            return refuseChainEntry("类表里的 " + internalName + " 读不出结构: " + malformed.getMessage());
+            return refuseChainEntry("类表里的 " + internalName + " 读不出结构: " + Failures.messageOf(malformed));
         }
         if (scan.members().containsKey(key)) {
             return new ChainLookup.Found(internalName);
@@ -1044,12 +1044,12 @@ public final class MixinMerge {
 
     private static Refused refuseHostUnreadable(RuntimeException malformed) {
         return new Refused(TransformRejectionCode.HOST_UNREADABLE,
-                "宿主类字节码无法解析: " + malformed.getMessage());
+                "宿主类字节码无法解析: " + Failures.messageOf(malformed));
     }
 
     private static Refused refuseMixinUnreadable(RuntimeException malformed) {
         return new Refused(TransformRejectionCode.MERGE_MIXIN_UNREADABLE,
-                "Mixin 类字节码无法解析: " + malformed.getMessage());
+                "Mixin 类字节码无法解析: " + Failures.messageOf(malformed));
     }
 
     private static Refused refuseMergeWriteFailure(RuntimeException malformed) {

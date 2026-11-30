@@ -72,7 +72,31 @@ public final class UmIr {
         }
     }
 
-    public record Artifact(String fileName, String sha256, long sizeBytes) {
+    /**
+     * 一条「本制品声明自己不兼容谁」：制品元数据，不是判决。
+     *
+     * <p>三种描述符把这个信息写在三个不同的键上（Fabric 的 {@code breaks}、Forge 的
+     * {@code type="incompatible"}、NeoForge 的 {@code incompatible}），转换层把它们都折成
+     * {@code DependencyKind.BREAKS}，再由转换方按 kind 筛出来填在这里，**带上它来自哪份描述符文件**。
+     *
+     * <p>它为什么在 IR 而不是在 {@code convert/**}：这是制品元数据，冲突仲裁（UNIM-74）要读它，
+     * 而仲裁方不该依赖转换层的内部类型。
+     *
+     * @param modId        被声明为不兼容的 mod id
+     * @param versionRange 版本区间原文；<b>可为 null</b>，null 表示该声明没写版本（＝不限定版本），
+     *                     不表示「我们没解析出来」——读不懂的区间不会变成 null，它会在转换层带码拒绝
+     * @param source       这条声明来自制品内的哪份描述符文件（例如 {@code fabric.mod.json}）
+     */
+    public record Break(String modId, String versionRange, String source) {}
+
+    /**
+     * 制品本身。
+     *
+     * @param breaks 本制品声明的「不兼容」条目，按 {@code (modId, versionRange, source)} 固定排序；
+     *               <b>可为 null</b>，null 与空表同义（＝没有此类声明）。这一栏不参与拒绝判决，
+     *               只由冲突仲裁消费
+     */
+    public record Artifact(String fileName, String sha256, long sizeBytes, List<Break> breaks) {
         public Artifact {
             requireText(fileName, "artifact.fileName");
             requireText(sha256, "artifact.sha256");
@@ -82,6 +106,11 @@ public final class UmIr {
             if (sizeBytes <= 0) {
                 throw new IllegalArgumentException("artifact.sizeBytes 必须为正数: " + sizeBytes);
             }
+        }
+
+        /** 老的四参形态：{@code breaks} 缺省为 null（＝没有此类声明）。 */
+        public Artifact(String fileName, String sha256, long sizeBytes) {
+            this(fileName, sha256, sizeBytes, null);
         }
     }
 
@@ -292,6 +321,14 @@ public final class UmIr {
      *
      * @param slice {@code @Slice} 窗口；为 null 表示没写 slice（按注解缺省全方法范围）。
      *              写了但含不解释的 {@code @At} 形态时非空且 {@link Slice#hasUnrecognized()} 为真，调用方必须拒绝
+     * @param requiredCount 本注入点自己的 {@code @Inject(require = N)} 计数要求；<b>{@code null} 表示没写</b>，
+     *              由消费方沿用配置级 {@link MixinConfig#requiredCount()}。用可空数而不是 {@code int} + 哨兵值：
+     *              {@code -1} 在上游是「用默认值」的合法写法，已经被转换器折掉，拿它当哨兵就会与合法值撞车，
+     *              而 0 是「不做计数要求」的合法值——三者必须能在类型上分开。
+     *              <p>为什么逐注入点必须有：同一份配置里两级的值会真的冲突（sodium 的
+     *              {@code sodium.mixins.json} 写 {@code defaultRequire=1}，而
+     *              {@code WindowMixin#wrapGlfwCreateWindow} 写 {@code require=0}）。按配置级执行等于把软注入
+     *              变必注入，零匹配就硬失败——那是误杀，不是能力缺口。
      */
     public record InjectionTarget(
             String targetClass,
@@ -299,24 +336,46 @@ public final class UmIr {
             InjectionStrategy strategy,
             Origin origin,
             Slice slice,
-            MemberNamespace memberNamespace) {
+            MemberNamespace memberNamespace,
+            Integer requiredCount) {
         public InjectionTarget {
             requireText(targetClass, "injectionTarget.targetClass");
             requireText(member, "injectionTarget.member");
             Objects.requireNonNull(strategy, "injectionTarget.strategy");
             Objects.requireNonNull(origin, "injectionTarget.origin");
             Objects.requireNonNull(memberNamespace, "injectionTarget.memberNamespace");
+            if (requiredCount != null && requiredCount < 0) {
+                throw new IllegalArgumentException(
+                        "injectionTarget.requiredCount 不得为负（上游用它表示「用默认值」，应由转换器解析注解时折掉）: "
+                                + requiredCount);
+            }
         }
 
         /** 不带 {@code @Slice} 的便捷构造；命名空间未判时落 {@link MemberNamespace#UNKNOWN}，不是「没有这个信息」。 */
         public InjectionTarget(String targetClass, String member, InjectionStrategy strategy, Origin origin) {
-            this(targetClass, member, strategy, origin, null, MemberNamespace.UNKNOWN);
+            this(targetClass, member, strategy, origin, null, MemberNamespace.UNKNOWN, null);
         }
 
         /** 带 {@code @Slice}、未判命名空间的便捷构造。 */
         public InjectionTarget(
                 String targetClass, String member, InjectionStrategy strategy, Origin origin, Slice slice) {
-            this(targetClass, member, strategy, origin, slice, MemberNamespace.UNKNOWN);
+            this(targetClass, member, strategy, origin, slice, MemberNamespace.UNKNOWN, null);
+        }
+
+        /** 带 {@code @Slice}、命名空间已判、但没有逐注入点的计数要求。 */
+        public InjectionTarget(
+                String targetClass,
+                String member,
+                InjectionStrategy strategy,
+                Origin origin,
+                Slice slice,
+                MemberNamespace memberNamespace) {
+            this(targetClass, member, strategy, origin, slice, memberNamespace, null);
+        }
+
+        /** 本注入点实际生效的计数要求：自己写了用自己的，没写才落配置级。 */
+        public int requiredCountOr(int configRequiredCount) {
+            return requiredCount == null ? configRequiredCount : requiredCount;
         }
     }
 
@@ -472,15 +531,17 @@ public final class UmIr {
      * @param required      配置自身的 required 声明；false 表示目标缺失时允许跳过该配置的注入
      *                      （取值优先级：config.required &gt; injectors.defaultRequire &gt; true）
      * @param requiredCount 每条注入至少匹配多少处（上游 {@code @Inject(require = N)} / {@code injectors.defaultRequire}
-     *                      的计数形态，缺省 1）。<b>与 {@code required} 不是一回事</b>：布尔只说「目标不在了要不要跳过该配置」，
-     *                      计数说「目标在、注入点匹配得够不够」。折起来会把「找不到就别管」判成注入失败。
+     *                      的计数形态，**缺省 0**：上游 {@code MixinConfig#injectors.defaultRequire} 的缺省值是 0，
+     *                      即不写 {@code require} 的注入点零匹配也不报错）。<b>与 {@code required} 不是一回事</b>：
+     *                      布尔只说「目标不在了要不要跳过该配置」，计数说「目标在、注入点匹配得够不够」。
+     *                      折起来会把「找不到就别管」判成注入失败。
      *                      <table>
      *                        <caption>取值语义</caption>
      *                        <tr><th>值</th><th>含义</th><th>能否因匹配数失败</th></tr>
      *                        <tr><td>0</td><td>不做计数要求</td><td><b>永不</b></td></tr>
      *                        <tr><td>1</td><td>至少匹配一处</td><td>零匹配即失败</td></tr>
-     *                        <tr><td>&gt;1</td><td>至少匹配 N 处</td><td>不足 N 失败（强制点上线前以
-     *                            {@code MIXIN_REQUIRE_COUNT_UNSUPPORTED} 拒绝，不静默少做）</td></tr>
+     *                        <tr><td>&gt;1</td><td>至少匹配 N 处</td><td>不足 N 失败（强制点按这个值判，
+     *                            不静默少做）</td></tr>
      *                      </table>
      *                      负数一律拒绝：上游用它表示「用默认值」，那是转换器在解析注解时该折掉的，到了 IR 说明填错了。
      *                      这里只承载与序列化，<b>不做判定</b>：判「够不够」的是强制点，填它的是转换器。

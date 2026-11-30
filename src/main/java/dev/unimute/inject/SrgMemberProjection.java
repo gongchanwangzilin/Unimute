@@ -50,7 +50,8 @@ public final class SrgMemberProjection implements TargetNameTranslation {
     }
 
     @Override
-    public Optional<String> translateMember(String translatedClassInternal, String requestedMember) {
+    public Optional<String> translateMember(
+            String mixinClassInternal, String translatedClassInternal, String requestedMember) {
         if (!hasSrgPrefix(requestedMember)) {
             return Optional.empty();
         }

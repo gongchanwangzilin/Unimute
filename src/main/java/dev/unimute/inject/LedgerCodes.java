@@ -156,6 +156,24 @@ public final class LedgerCodes {
     public static final String ARG_SELECTOR_WITHOUT_DESCRIPTOR = "ARG_SELECTOR_WITHOUT_DESCRIPTOR";
 
     /**
+     * 实参族注解的 {@code @At(target=…)} 是合法形态（带量词或正则，{@code name*}、{@code /pattern/}），
+     * 而这一维只装得下「名字 + 描述符」：这条声明不注入，同类的其余声明照常加载。
+     *
+     * <p>与 {@code ArgGapCode.AT_TARGET_SHAPE_UNIMPLEMENTED} 一一对应。与
+     * {@code ARG_SELECTOR_SHAPE_UNIMPLEMENTED} 分开，是因为两者修的不是同一处：前者缺的是 {@code @At.target}
+     * 的匹配器，后者缺的是方法选择器的匹配器——混成一个码，修掉一种之后另一种就从数字里消失了。
+     */
+    public static final String ARG_AT_TARGET_SHAPE_UNIMPLEMENTED = "ARG_AT_TARGET_SHAPE_UNIMPLEMENTED";
+
+    /**
+     * 实参族注解的 {@code @At(target=…)} 是合法的不带描述符形态（{@code mix}、{@code Sink.mix}）：
+     * 上游退到 permissive 二次搜索按名字匹配全部候选，我们的落点只有一维，装不下，这条声明放弃。
+     *
+     * <p>与 {@code ArgGapCode.AT_TARGET_WITHOUT_DESCRIPTOR_UNSUPPORTED} 一一对应。
+     */
+    public static final String ARG_AT_TARGET_WITHOUT_DESCRIPTOR = "ARG_AT_TARGET_WITHOUT_DESCRIPTOR";
+
+    /**
      * 裸名选择器（{@code method = "tick"}）按名字在目标类的方法表里一条同名方法都没找到。
      *
      * <p>上游按名字匹配全部重载；我们分不清「名字来自另一套命名空间、我们没做成员级投影」（我方债）与

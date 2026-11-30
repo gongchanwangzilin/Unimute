@@ -303,17 +303,36 @@ public final class LoaderMain {
         // 没给时才是原版原名。两边命名空间错位会让选择器查不到类，而报出来的却是「这个类不存在」——
         // 那是一条会把结论说反的假缺口。
         JarInjectionTargetRegistry index;
+        // 宿主投影表只建一次：注入索引与转换器用的是同一份（两处各建一份就会出现
+        // 「索引说这个类叫 A、转换器说它叫 B」这种谁都想不到的错配）。
+        dev.unimute.preflight.host.HostMemberProjection hostProjection = null;
         if (mojmap != null) {
             // 真客户端 jar + mojmap 命名索引 + intermediary 成员投影：这是投影接线的那条路。
             // 它替代「把宿主类改写成 intermediary 再索引」——后者只有一个命名空间，成员级判定答不上来。
-            index = mojmapIndex(hostJar, mappings, mojmap, resolveLibraries(versionJson, libraryPaths, out, false), out);
+            hostProjection = dev.unimute.preflight.host.HostMemberProjection.join(
+                    dev.unimute.preflight.host.HostNameMappings.fromProguardText("mojmap", mojmap),
+                    dev.unimute.preflight.host.HostNameMappings.fromTinyV2("intermediary", mappings));
+            index = mojmapIndex(hostJar, mappings, mojmap,
+                    resolveLibraries(versionJson, libraryPaths, out, false), out, hostProjection);
         } else if (mappings == null) {
             index = JarInjectionTargetRegistry.fromHostJar(hostJar);
         } else {
             index = intermediaryIndex(hostJar, mappings,
                     resolveLibraries(versionJson, libraryPaths, out, false), out::println);
         }
+        // 名字表自证：alias 表装没装、回答了多少个名字。它与上面那行 provenance 回答的是同一个问题——
+        // 「我们凭什么说某个名字不存在」。没装时打 none 而不是 0：0 是「表在但空」。
+        out.println("host-index alias " + index.aliasAudit().orElse("none"));
         LoaderPipeline pipeline = new LoaderPipeline();
+        // 转换器的目标类名归位表来自同一次宿主投影：Jade 这类制品的 refmap 只有成员键、没有类级映射，
+        // renameClass 无从下手，只能由装配层把这张表递进去（{@code TargetProjection.shared()} 在没有属性时恒空）。
+        if (hostProjection != null) {
+            pipeline.useTargetProjection(dev.unimute.convert.TargetProjection.of(
+                    hostProjection, dev.unimute.preflight.host.MappingProfile.minecraft1201()));
+        }
+        out.println("target-projection present=" + pipeline.hasTargetProjection()
+                + (hostProjection == null ? " source=absent（没有 --mojmap：目标类名不做命名空间归位）"
+                        : " source=host-index"));
         LoaderPipeline.Verdict verdict = pipeline.load(modJars, index);
         // 逐件判决先行：组模式下每件制品都要有一行，被拒的那件只记它自己。
         // 此前聚合处遇到第一件拒绝就整批结束，45 件语料那次只有 1 件有判决行、44 件连转换都没做——
@@ -331,6 +350,14 @@ public final class LoaderMain {
         for (String debt : pipeline.unmappedDebts()) {
             out.println("DEBT " + debt);
         }
+        // 逐件一行：缺口必须能分到件上，否则「缺口件不进分子」这条口径在整组的 stdout 上执行不了
+        // （此前只有 tally 里的总数 11，谁带着那 11 条要再猜一次）。
+        for (LoaderPipeline.ArtifactOutcome outcome : pipeline.artifactOutcomes()) {
+            out.println("artifact mod=" + (outcome.modIds().isEmpty() ? "-" : String.join(",", outcome.modIds()))
+                    + " gaps=" + outcome.debts().size()
+                    + " refused=" + outcome.refusals().size()
+                    + " file=" + outcome.artifact());
+        }
         if (strict && !pipeline.unmappedDebts().isEmpty()) {
             // 严格模式是我们自己验收时「有债就停」的开关，不是默认行为：默认带着缺口继续加载、逐条打印，
             // 玩家自己决定要不要冒险，但知情权不能省。
@@ -343,6 +370,12 @@ public final class LoaderMain {
         }
         return switch (verdict) {
             case LoaderPipeline.Verdict.Planned planned -> {
+                // 冲突仲裁的位置是钉死的：转换与依赖求值之后（verdict 已经算出来）、装载之前
+                // （RuntimeKernel 还没起）。拦下就到此为止，绝不「先跑起来再说」。
+                Integer arbitrationExit = arbitrate(planned, modJars, out);
+                if (arbitrationExit != null) {
+                    yield arbitrationExit;
+                }
                 // 内核必须复用这份索引（按注入层真正收到的宿主类建），不许自己再建一份——
                 // 两份索引分叉过一次，方向是把正常模组判死。
                 RuntimeKernel.Outcome kernel = RuntimeKernel.run(modJars, index, TRACE_TICKS);
@@ -470,6 +503,89 @@ public final class LoaderMain {
      *
      * @return 写出成功返回 {@value #EXIT_PLANNED}；写不出来返回 {@value #EXIT_ERROR}（IO 故障不是判决）
      */
+    /**
+     * 启动前冲突仲裁。
+     *
+     * <p>数据位置：规则在仓库根的 {@code rules/}（{@code compat-families.json}、{@code overlap-scope.json}），
+     * 玩家的选择写在 {@code <mods 根的上一级>/config/unimute/conflict-choices.json}；{@code domain-ledgers.json}
+     * 与注入面目录缺席是正常形态（{@code LaunchArbitration} 自己会记 {@code note}）。
+     *
+     * <p>三种结局都合法且必须区分：没结论放行（返回空）、有结论且玩家选了（应用后放行）、
+     * 有结论但问不到玩家（拒绝装载，{@link LaunchChoice#UNAVAILABLE}）。**不许替玩家挑边**。
+     *
+     * @return 需要中止时的退出码；放行时为空
+     */
+    private static Integer arbitrate(LoaderPipeline.Verdict.Planned planned, List<Path> modJars, PrintStream out)
+            throws IOException {
+        Map<String, Path> byFileName = new TreeMap<>();
+        for (Path jar : modJars) {
+            byFileName.put(jar.getFileName().toString(), jar);
+        }
+        Path modsRoot = modJars.isEmpty()
+                ? Path.of("mods").toAbsolutePath()
+                : modJars.get(0).toAbsolutePath().getParent();
+        dev.unimute.host.arbitration.LaunchArbitration.Inputs inputs =
+                new dev.unimute.host.arbitration.LaunchArbitration.Inputs(
+                        modsRoot,
+                        Path.of("rules/compat-families.json"),
+                        Path.of("rules/overlap-scope.json"),
+                        Path.of("preflight/injection-surface"),
+                        Path.of("contracts/domain-ledgers.json"),
+                        modsRoot.resolve("..").normalize().resolve("config/unimute")
+                                .resolve(dev.unimute.host.arbitration.LaunchArbitration.CHOICES_FILE));
+        List<dev.unimute.host.arbitration.ArbitrationArtifact> artifacts =
+                dev.unimute.host.arbitration.ArbitrationArtifact.fromIr(planned.mods(), byFileName);
+        java.time.Instant now = java.time.Instant.now();
+        dev.unimute.host.arbitration.LaunchArbitration.Prepared prepared =
+                dev.unimute.host.arbitration.LaunchArbitration.prepare(inputs, artifacts, List.of(), now);
+        // 观测行照印，且「印了就不折成 0」：这批行是玩家与开发者判断「到底有没有冲突」的唯一依据。
+        for (String line : dev.unimute.host.arbitration.LaunchArbitration.reportLines(prepared)) {
+            out.println("arbitration " + line);
+        }
+        if (!prepared.blocked()) {
+            return null;
+        }
+        // 无法选择的结论（全局影响这一类）不能问「选哪边」，只能拒绝并把理由印全。
+        for (dev.unimute.host.arbitration.ArbitrationFinding finding : prepared.result().blockingFindings()) {
+            if (finding.options() == dev.unimute.host.arbitration.ArbitrationFinding.Options.BLOCKED) {
+                out.println("REFUSED code=" + LaunchChoice.UNAVAILABLE + " subject=" + finding.subject()
+                        + " reason=这条结论没有可选项（不是玩家能选的冲突） detail=" + finding.logLine());
+                return EXIT_REFUSED;
+            }
+        }
+        // 规则指纹与 prepare 用的是同一份文件：缺文件时 fingerprint 为空串、problems 记下原因，
+        // 这里照打不留白——「没有规则」与「规则读坏了」在玩家那里长得一样，在日志里必须分开。
+        dev.unimute.host.arbitration.CompatFamilies.Rules rules =
+                dev.unimute.host.arbitration.CompatFamilies.load(inputs.rules());
+        rules.problems().forEach(problem -> out.println("arbitration note rules: " + problem));
+        String rulesFingerprint = rules.fingerprint();
+        for (dev.unimute.host.arbitration.ArbitrationFinding finding : prepared.toAsk()) {
+            java.util.Optional<LaunchChoice> ui = LaunchChoice.installed();
+            if (ui.isEmpty()) {
+                out.println("REFUSED code=" + LaunchChoice.UNAVAILABLE + " subject=" + finding.subject()
+                        + " reason=有冲突需要玩家裁决，但当前没有可用的选择界面（无头启动或界面未装上）；"
+                        + "我们不替你挑边 detail=" + finding.logLine());
+                return EXIT_REFUSED;
+            }
+            dev.unimute.host.arbitration.LaunchChoiceModel model =
+                    new dev.unimute.host.arbitration.LaunchChoiceModel(finding);
+            int picked = ui.get().ask(model.title(), model.lines(), model.optionCount());
+            if (picked < 0) {
+                out.println("REFUSED code=" + LaunchChoice.UNAVAILABLE + " subject=" + finding.subject()
+                        + " reason=玩家关窗或没有选择；我们不替你挑边 detail=" + finding.logLine());
+                return EXIT_REFUSED;
+            }
+            model.selectOption(picked);
+            dev.unimute.host.arbitration.LaunchArbitration.Applied applied =
+                    dev.unimute.host.arbitration.LaunchArbitration.decide(
+                            inputs, finding, model.confirm(), rulesFingerprint, artifacts,
+                            java.time.Instant.now());
+            out.println("arbitration applied subject=" + applied.finding().subject()
+                    + " chose=" + applied.choice().chose() + " " + applied.outcome().summaryLine());
+        }
+        return null;
+    }
+
     private static int dumpUnmapped(
             LoaderPipeline.Verdict verdict, Path target, PrintStream out, PrintStream err) throws IOException {
         if (target == null) {
@@ -708,9 +824,6 @@ public final class LoaderMain {
         }
         // 宿主类只由我们的加载器定义（父加载器是平台加载器）：注入层返回的变换后字节由此上场。
         IntermediaryNames names = mappings == null ? null : IntermediaryNames.load(mappings, hostJar);
-        RemappedGameClasses game = names == null
-                ? null
-                : RemappedGameClasses.prepare(HostClassLoader.readClasses(hostJar), names);
         // 门面第一行：窗口标题与左下角身份都读这一行，绝不回落到 forge/fabric 字样。
         out.println("brand " + ClientBrand.brand(GAME_VERSION));
         out.println(names == null
@@ -733,6 +846,12 @@ public final class LoaderMain {
             out.println("library-source version-json=" + versionJson.getFileName() + " resolved=" + libraries.size());
         }
         out.println("host-libraries " + libraries.size());
+        // 重写视图必须在库表算完之后建，并且用**这一份** libraries：不带库的重写会在 netty/brigadier
+        // 这些库边界上断链，产出少一大截（真机：7436 输入只重写出 4562），下游表现为
+        // TARGET_METHOD_ABSENT 与 NoSuchMethodException——两个报错都不指向真正的因。
+        RemappedGameClasses game = names == null
+                ? null
+                : RemappedGameClasses.prepare(HostClassLoader.readClasses(hostJar), names, libraries);
         if (versionJson == null) {
             // 库清单只解析一次、只写一次：L3 的索引构建读同一个文件，两处不各解析一遍版本 json。
             // 形态按 L3 的约定：UTF-8，一行一个 jar 的绝对路径，空行与 # 开头的行忽略。
@@ -763,6 +882,13 @@ public final class LoaderMain {
         HostClassLoader.reportNamespaceOwnership(out::println);
         out.println("injection-class-table " + classTable.size() + " (host=" + hostClasses.size()
                 + " libraries=" + libraries.size() + ")");
+        // Access Transformer：模组声明的可见性放宽要在**任何原版类被定义之前**就位，
+        // 所以在这里装配（此时制品清单已齐），由 HostClassLoader 在定义原版类时应用。
+        // 制品自己的 AT 由 parse 逐件读（含 JiJ 嵌套 jar）；Forge 那 468 条 widening 是**我们自己的数据资产**，
+        // 随加载器发布在 classpath 上（dev/unimute/host/at/），不读玩家磁盘上的 forge-*-universal.jar。
+        AccessTransformers accessTransformers =
+                AccessTransformers.parse(new java.util.ArrayList<>(new java.util.LinkedHashSet<>(jarsByFileName.values())));
+        HostClassLoader.installAccessTransformers(accessTransformers);
         InjectionWiring.Applied injection = InjectionWiring.apply(mods, jarsByFileName, classTable);
         out.println(injection.summary());
         for (String line : injection.ledgerLines()) {
@@ -1000,7 +1126,8 @@ public final class LoaderMain {
      * {@code ConflictingClassException}，因为「宿主提供了它」与「库提供了它」不是可以就近取舍的两份副本。
      */
     private static JarInjectionTargetRegistry mojmapIndex(
-            Path hostJar, Path mappings, Path mojmap, List<Path> libraries, PrintStream out) throws IOException {
+            Path hostJar, Path mappings, Path mojmap, List<Path> libraries, PrintStream out,
+            dev.unimute.preflight.host.HostMemberProjection projection) throws IOException {
         List<Path> kept = deduplicatedLibraries(hostJar, libraries, out::println);
         List<dev.unimute.preflight.host.HostClassIndex.IndexSource> sources = new ArrayList<>();
         sources.add(dev.unimute.preflight.host.HostClassIndex.IndexSource.host(hostJar));
@@ -1011,8 +1138,6 @@ public final class LoaderMain {
                 dev.unimute.preflight.host.HostNameMappings.fromProguardText("mojmap", mojmap);
         dev.unimute.preflight.host.HostClassIndex index =
                 dev.unimute.preflight.host.HostClassIndex.ofSources(sources).inNamespace(mojmapSide);
-        dev.unimute.preflight.host.HostMemberProjection projection = dev.unimute.preflight.host.HostMemberProjection.join(
-                mojmapSide, dev.unimute.preflight.host.HostNameMappings.fromTinyV2("intermediary", mappings));
         out.println("host-index mojmap classes=" + index.classCount() + " sources=" + sources.size());
         reportIndexProvenance(kept, index.classCount(), out::println);
         return JarInjectionTargetRegistry.withIndex(index, projection);

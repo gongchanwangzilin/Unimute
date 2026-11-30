@@ -23,8 +23,15 @@ import java.util.zip.ZipFile;
  *
  * <p>为什么需要它：注入改的是宿主类（{@code net.minecraft.*}），这些类不能从 JVM 的 classpath 上先被
  * 加载掉——一旦先加载，变换后的字节就永远没机会上场。所以宿主类只由本加载器定义，父加载器是平台加载器
- * （{@code java.*} 仍在平台之上），模组类由各自的 {@link ModClassLoader} 定义，它们的父是本加载器，
- * 于是模组看得见宿主类、反之不然。
+ * （{@code java.*} 仍在平台之上），模组类由各自的 {@link ModClassLoader} 定义，它们的父是本加载器。
+ *
+ * <p><b>可见性是双向的</b>（2026-11-30 修，起因是 Sodium 的真崩溃）：注入会把模组的代码合进宿主类
+ * （{@code @Overwrite} 进 {@code class_8251}），那段字节在运行期由**本加载器**解析它的引用，所以
+ * 「模组看得见宿主类」不够——宿主类里的注入代码引用模组自己的类时，也必须解析得到。做法是
+ * {@link #exposeModClasses(Map)}：本加载器在按名解析时，非独占、非平台、非我们自己的类交给模组加载器，
+ * 拿到的是**模组加载器定义的那个 {@code Class} 实例**（不是复制字节、不是第二份定义）——
+ * 复制字节会让同一个类有两个类型身份，{@code instanceof}/强转会静默失败，比现在的失败难查得多。
+ * 类查找入口只有 {@link #loadClass(String, boolean)} 一个，不存在第二条同样拼名字的路。
  *
  * <p><b>三个解析域，判据写死在这里</b>（真启动实测：{@code class "net.minecraft.client.main.Main$2"'s
  * signer information does not match}——同一 package 里一半的类来自签名 jar、一半来自我们的定义，
@@ -39,8 +46,9 @@ import java.util.zip.ZipFile;
  *       我们既没有也不该有它们的字节；把 {@code java.*} 也做成 child-first，第一个 {@code String} 就会
  *       因为「本该由我们提供却找不到」被拒，等于从混源问题变成什么都加载不了。带码失败只用于
  *       「本该由我们提供字节却找不到」的类。</li>
- *   <li><b>其余第三方库</b>（netty、gson、log4j…）：父加载器优先（{@code -cp}/{@code libraries} 上的库路径），
- *       都不给才失败。</li>
+ *   <li><b>其余第三方库</b>（netty、gson、log4j…）：<b>只有一个主人</b>——父加载器，也就是 JVM 的 app
+ *       加载器（启动 classpath 上那批库 jar）。本加载器不为它们另建加载器：同一批 jar 在两条链上各有一份，
+ *       同一个名字就有两个 Class（真机 {@code org/slf4j/MarkerFactory}）。父层给不出才失败。</li>
  * </ol>
  *
  * <p>另有一条不变量让 signer 问题在源头消失：本加载器<b>只定义自己读出来的字节</b>
@@ -129,6 +137,20 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
     static final List<String> UNSUPPORTED_SHIM_PREFIXES = List.of("org/spongepowered/asm/launch/");
 
     /**
+     * 本次启动的 Access Transformer 表（模组声明的可见性放宽）。
+     *
+     * <p>为什么是静态安装点：AT 作用的是**宿主侧原版类**，而那批类由本加载器定义——表必须在第一个
+     * 原版类被定义之前就位，而「拿到制品清单」这件事发生在装载入口（{@code LoaderMain}），
+     * 与本加载器的构造时机不同。安装一次、只读，不用构造器参数穿三层面包。
+     */
+    private static volatile AccessTransformers accessTransformers;
+
+    /** 装载入口在打开本加载器之前调用。 */
+    static void installAccessTransformers(AccessTransformers transformers) {
+        accessTransformers = transformers;
+    }
+
+    /**
      * 只存在于库 jar 的 {@code com.mojang} 前缀（内部名形态）：启动摘要里逐条报出「归宿主命名空间」的那四个。
      *
      * <p>为什么单独列出来而不是只留 {@code com/mojang/}：客户端 jar 自带 {@code com.mojang.blaze3d}、
@@ -148,6 +170,18 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
     /** 归属行的 {@code reason=} 取值：一句话说清为什么必须独占。 */
     static final String HOST_NAMESPACE_REASON = "单一定义避免同包混源";
 
+    /**
+     * 桥接包：接口与它的实现必须由**同一只加载器**回答，否则 {@code ServiceLoader} 的
+     * {@code isAssignableFrom} 失败，报 {@code ServiceConfigurationError: … not a subtype}
+     * （真机：{@code org.slf4j.spi.SLF4JServiceProvider} 由两只加载器各答一份，{@code LogUtils} 的
+     * {@code <clinit>} 因此 {@code ExceptionInInitializerError}，之后所有线程 {@code NoClassDefFoundError}）。
+     *
+     * <p>所以这一族**只走父加载器（app）那一级**：不进 bundled（入口 jar），也不进模组。
+     * 这是「一个名字一只加载器」的判据，不是版本偏好。
+     */
+    static final List<String> BRIDGE_PREFIXES = List.of(
+            "org/slf4j/", "org/apache/logging/", "org/apache/log4j/");
+
     /** 平台包：JDK 自己的类，必须委派父加载器，不参与「须由我们定义」那一栏。 */
     static final List<String> PLATFORM_PREFIXES = List.of("java/", "javax/", "jdk/", "sun/", "com/sun/");
 
@@ -161,25 +195,28 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
     private final Map<String, byte[]> transformed;
     /** 原版 jar 的运行期途径：{@code null} 表示这次加载的宿主 jar 本身就是 intermediary 命名的。 */
     private final RemappedGameClasses game;
-    /** 第三方库的加载器：游戏类引用 brigadier、datafixerupper 这类非 MC 依赖时必须看得见。 */
-    private final URLClassLoader libraries;
     /** 独占包里那些只存在于库 jar 的类的字节（{@code com.mojang.brigadier} 这类），由我们自己读、自己定义。 */
     private final Map<String, byte[]> libraryClasses;
     private final Path jarPath;
     /** 宿主 jar 的全部类字节：懒读一次，之后从内存取——绝不让 {@code URLClassLoader} 自己去 jar 里 define。 */
     private Map<String, byte[]> hostJarClasses;
+    /**
+     * 模组类加载器（模组 id → 加载器）。宿主类里的注入代码引用模组类时，由它们在 {@link #loadClass} 里被问到，
+     * 拿回来的是模组加载器定义的那个实例，因此类型身份只有一个。
+     */
+    private final Map<String, ModClassLoader> modLoaders = new java.util.LinkedHashMap<>();
+    /** 桥接包已经打过「谁定义它」的类（内部名）：一行一次，不刷屏。 */
+    private final java.util.Set<String> bridgeReported = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     private HostClassLoader(
             Path hostJar,
             Map<String, byte[]> transformed,
             RemappedGameClasses game,
-            URLClassLoader libraries,
             Map<String, byte[]> libraryClasses,
             ClassLoader parent)
             throws IOException {
         super("host:" + hostJar.getFileName(), new java.net.URL[] {hostJar.toUri().toURL()}, parent);
         this.game = game;
-        this.libraries = libraries;
         Map<String, byte[]> copy = new TreeMap<>();
         for (Map.Entry<String, byte[]> entry : transformed.entrySet()) {
             copy.put(entry.getKey().replace('.', '/'), entry.getValue().clone());
@@ -187,6 +224,49 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         this.transformed = copy;
         this.libraryClasses = new TreeMap<>(libraryClasses);
         this.jarPath = hostJar;
+        reportHeldBridgeNames(hostJar);
+        // 装配自证：无条件打印，`files=0` 也打。没有这一行时「AT 读了 0 个文件」与「装配根本没被调用」
+        // 在日志里长得一模一样，而两者的修法完全不同（前者是数据没发出去，后者是接线漏了）。
+        System.out.println(accessTransformers == null
+                ? "access-transformers files=0 classes=0 rules=0 sources=none（本次启动没有装配 AT："
+                        + "所有 AT 声明都不会生效）"
+                : accessTransformers.summary());
+    }
+
+    /**
+     * 宿主手里握着、但**不许由宿主作答**的桥接类有多少个：真机一行 {@code bridge-split … holds-class=yes
+     * same-owner=no} 说明宿主 jar 里也有 {@code org/slf4j/**} 的字节（索引为了注入类表把库并了进去）。
+     *
+     * <p>现在 {@link #BRIDGE_PREFIXES} 让父层独答，所以不会炸；但「宿主持有而不答」这件事本身要能数出来，
+     * 否则哪天有路径让宿主 child-first 定义这些名字，「实现不是子类型」会原样回来，而且没人知道有多少个。
+     * 只数条目名，不读字节——这条只在建加载器时印一次。
+     */
+    private static void reportHeldBridgeNames(Path hostJar) {
+        java.util.List<String> held = new java.util.ArrayList<>();
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(hostJar.toFile())) {
+            java.util.Enumeration<? extends java.util.zip.ZipEntry> entries = zip.entries();
+            while (entries.hasMoreElements()) {
+                String name = entries.nextElement().getName();
+                if (!name.endsWith(".class")) {
+                    continue;
+                }
+                for (String prefix : BRIDGE_PREFIXES) {
+                    if (name.startsWith(prefix)) {
+                        held.add(name);
+                        break;
+                    }
+                }
+            }
+        } catch (IOException unreadable) {
+            reportDefect("host-held-bridge count=unreadable jar=" + hostJar.getFileName()
+                    + " reason=" + unreadable + "（这条只影响观测；宿主类解析自身有各自的码）");
+        }
+        if (!held.isEmpty()) {
+            java.util.Collections.sort(held);
+            System.out.println("host-held-bridge names=" + held.size()
+                    + " rule=parent-only jar=" + hostJar.getFileName()
+                    + " first=" + held.get(0));
+        }
     }
 
     /**
@@ -201,7 +281,7 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
             throw new IOException("宿主 jar 不存在或不是普通文件: " + hostJar.getFileName());
         }
         ClassLoader platform = ClassLoader.getPlatformClassLoader();
-        return new HostClassLoader(hostJar, transformed, null, null, Map.of(), platform);
+        return new HostClassLoader(hostJar, transformed, null, Map.of(), platform);
     }
 
     /**
@@ -225,17 +305,20 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         }
         List<Path> jars = libraryJars == null ? List.of() : libraryJars;
         RemappedGameClasses game = RemappedGameClasses.prepare(readClasses(vanillaJar), names, jars);
-        URLClassLoader libraryLoader = libraryLoader(jars);
-        ClassLoader parent = libraryLoader == null ? ClassLoader.getPlatformClassLoader() : libraryLoader;
+        // 库类只有一个主人：JVM 的 app 加载器（启动 classpath 上那 64 个 jar）。这里**不再自建库加载器**——
+        // 同一批 jar 在 -cp 上已有一份，再建一只就有两个同名 Class：真机 org/slf4j/MarkerFactory 两个身份
+        // → SLF4JServiceProvider not a subtype → ClassCircularityError → HOST_LOADER_UNRESOLVED。
+        // 这不是 slf4j 一家的事，netty/brigadier/guava 全在那一批里，只是还没撞到 instanceof。
+        ClassLoader parent = OUR_CLASSES;
         return new HostClassLoader(
-                vanillaJar, transformed, game, libraryLoader, readExclusiveLibraryClasses(jars), parent);
+                vanillaJar, transformed, game, readExclusiveLibraryClasses(jars), parent);
     }
 
     /**
      * 夹具入口：把父加载器换成记账代理，验「宿主独占包一次都没问父加载器」。
      *
      * <p>生产路径只走 {@link #open}/{@link #openRemapped}；父加载器在生产里只有两种形态（平台加载器、
-     * 库加载器），没有第三种可选，因此不把这个参数暴露给公开 API。包内可见与
+     * app 加载器），没有第三种可选，因此不把这个参数暴露给公开 API。包内可见与
      * {@code HostLauncher.seamedRun} 同一个理由：夹具要能不起游戏就验事实。
      */
     static HostClassLoader openWithParent(
@@ -248,38 +331,7 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
             throw new IOException("宿主 jar 不存在或不是普通文件: " + hostJar.getFileName());
         }
         return new HostClassLoader(
-                hostJar, transformed, null, null, libraryClasses == null ? Map.of() : libraryClasses, parent);
-    }
-
-    /**
-     * 第三方库的父层：{@code libraries/} 下那些<b>非</b> MC 依赖（brigadier、datafixerupper、guava…）。
-     *
-     * <p>游戏类引用它们，而它们不该被我们改名——只把「JDK + 这些库」放进父层，MC 本体只从本加载器出。
-     * 传进来的加载器一律打开即用；空清单时退回平台加载器，不做「尽力而为」的静默放宽。
-     */
-    @dev.unimute.check.ExplicitAbstain(clause = "CLS-004", reason = "没有第三方库时父层就是平台加载器，这是完整形态而不是缺失：库清单在 LoaderMain 的 host-libraries 行可见，\n     * 因此这里返回 null 不丢任何信息")
-    private static URLClassLoader libraryLoader(List<Path> libraryJars) throws IOException {
-        // 入口 jar 自己也要进父层：本加载器会定义 {@code dev/unimute/host/builtin/**}（独占包），
-        // 而这些类的字节里引用了 {@code org.objectweb.asm.**}、jackson 一类的库。它们打在入口 jar 里，
-        // 但入口 jar 不在父链上（父链是 libraries/ 的原版依赖 + 平台加载器），于是链接期得到
-        // NoClassDefFoundError: org/objectweb/asm/ClassWriter —— 真实事故：模组屏点击即崩，
-        // HOST_CLASS_ABSENT 那句还说「父加载器也没有提供」。把入口 jar 加进来，库就在父层可见。
-        java.util.LinkedHashSet<java.net.URL> urls = new java.util.LinkedHashSet<>();
-        Path entry = entryJar();
-        if (entry != null) {
-            urls.add(entry.toUri().toURL());
-        }
-        for (Path jar : libraryJars) {
-            if (!Files.isRegularFile(jar)) {
-                throw new IOException("库文件不存在或不是普通文件: " + jar);
-            }
-            urls.add(jar.toUri().toURL());
-        }
-        if (urls.isEmpty()) {
-            return null;
-        }
-        return new URLClassLoader("host:libraries", urls.toArray(new java.net.URL[0]),
-                ClassLoader.getPlatformClassLoader());
+                hostJar, transformed, null, libraryClasses == null ? Map.of() : libraryClasses, parent);
     }
 
     /**
@@ -406,21 +458,169 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         }
     }
 
-    /**
-     * 关掉库加载器与自身句柄。两次关闭都不吞失败：关不掉就是环境故障，抛给调用方折成诊断，
-     * 不做「关了一半就当成功」的降级。
-     */
+    /** 关掉自身句柄。关不掉就是环境故障，抛给调用方折成诊断，不做「关了一半就当成功」的降级。 */
     @Override
     public void close() throws IOException {
-        if (libraries != null) {
-            libraries.close();
-        }
         super.close();
     }
 
     /** 本次用上了多少条变换后的字节。 */
     public int transformedCount() {
         return transformed.size();
+    }
+
+    /**
+     * 把模组类加载器暴露给本加载器：此后本加载器按名解析到模组类时，返回的是**模组加载器定义的那个实例**。
+     *
+     * <p>为什么需要双向：注入把模组代码合进宿主类（Sodium 的 {@code @Overwrite} 进 {@code class_8251}），
+     * 那段字节在运行期由本加载器解析引用；只有「模组看得见宿主类」时，注入体里 `new` 一个模组自己的类
+     * 就是链接期 {@code NoClassDefFoundError}（真机：{@code class_8251.<clinit>} →
+     * {@code ExceptionInInitializerError} → {@code NoClassDefFoundError: .../VertexSorters}）。
+     *
+     * <p>为什么不复制字节：同一个类两份定义会让 {@code instanceof} 与强转静默失败，而失败点离注入点很远。
+     * 这里只转发「谁定义了它」，类型身份因此始终只有一个。
+     *
+     * <p>可以调用多次（分阶段打开加载器的路径），每次都是并入；同一份名单重复并入不会产生第二份状态。
+     */
+    public void exposeModClasses(Map<String, ModClassLoader> loaders) {
+        Objects.requireNonNull(loaders, "loaders");
+        synchronized (modLoaders) {
+            for (Map.Entry<String, ModClassLoader> entry : loaders.entrySet()) {
+                modLoaders.putIfAbsent(entry.getKey(), entry.getValue());
+            }
+        }
+    }
+
+    /**
+     * 桥接包第一次解析就把「谁定义它」打出来，并且**同一次打印里**说明链上还有谁握着这份字节。
+     *
+     * <p>为什么要提前打：等到 {@code not a subtype} 再查时，日志里只剩「实现自己的 {@code <clinit>} 失败」，
+     * 真正的因（两份同名类）已经被淹没。
+     *
+     * <p><b>观测不许有加载副作用</b>：这里只用 {@code getResource} 问「那边有没有这份字节」，
+     * <b>绝不</b> {@code Class.forName}。真机上 {@code LogUtils.<clinit>} 正要这个类时我们进来报告，
+     * 若在同一个名字上再发一次加载，JVM 判为 {@code ClassCircularityError}——观测把游戏弄崩了，
+     * 而栈指向 {@code LogUtils}，看起来像游戏的问题。而这个类此刻已经解析完了：
+     * 「谁定义它」由传进来的 {@code resolved} 直接给出，不需要再加载任何东西。
+     */
+    private void reportBridgeOnce(String binaryName, String internal, Class<?> resolved) {
+        if (!bridgeReported.add(internal)) {
+            return;
+        }
+        ClassLoader definer = resolved.getClassLoader();
+        System.out.println("bridge-api name=" + internal
+                + " answered-by=" + label(definer)
+                + " creator-copy=" + (holdsClass(OUR_CLASSES, internal) ? "yes" : "no")
+                + " rule=parent-only");
+        // 同一个名字只要被两只加载器各握一份字节，ServiceLoader 的 isAssignableFrom 就会失败，
+        // 而报错写的是「实现不是子类型」——那行不指向真正的因。所以这里把**链上每一只加载器**
+        // 是否握着这份字节并排打出来：一眼能看出是漏了某个前缀还是有人绕过了 findClass。
+        java.util.Set<ClassLoader> candidates = new java.util.LinkedHashSet<>(
+                java.util.Arrays.asList(getParent(), OUR_CLASSES, this));
+        for (ClassLoader candidate : candidates) {
+            System.out.println("bridge-split iface=" + internal + " iface-loader=" + label(definer)
+                    + " candidate=" + label(candidate)
+                    + " holds-class=" + (holdsClass(candidate, internal) ? "yes" : "no")
+                    + " same-owner=" + (candidate == definer ? "yes" : "no"));
+        }
+    }
+
+    /** 二进制名 ↔ 内部名只差分隔符；两处都出现，写一次。 */
+    private static String internalOf(String binaryName) {
+        return binaryName.replace('.', '/');
+    }
+
+    /** 字节的前 8 位 sha256：诊断行里要能分辨「同一份」与「不同份」，又不必贴整段十六进制。 */
+    private static String sha8(byte[] bytes) {
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes);
+            StringBuilder text = new StringBuilder(8);
+            for (int index = 0; index < 4; index++) {
+                text.append(String.format("%02x", digest[index]));
+            }
+            return text.toString();
+        } catch (java.security.NoSuchAlgorithmException absent) {
+            throw new IllegalStateException("JDK 没有 SHA-256，无法给出字节指纹", absent);
+        }
+    }
+
+    /** 某只加载器握不握着这份字节：只看资源表，不装类——装类就有副作用，而这里只做观测。 */
+    private static boolean holdsClass(ClassLoader loader, String internal) {
+        return loader != null && loader.getResource(internal + ".class") != null;
+    }
+
+    /** 加载器名@身份哈希：两只同名加载器只能靠身份哈希区分，名字本身会完全一样。 */
+    private static String label(ClassLoader loader) {
+        return loader == null ? "bootstrap" : loader.getName() + "@" + Integer.toHexString(System.identityHashCode(loader));
+    }
+
+    /** 目前暴露给本加载器的模组 id，按并入顺序：摘要行与诊断行都读这一处。 */
+    public List<String> exposedModIds() {
+        synchronized (modLoaders) {
+            return List.copyOf(modLoaders.keySet());
+        }
+    }
+
+    /**
+     * 按名在模组加载器里找这个类，同名出现在多个制品时按**来源格式与字节**三分。
+     *
+     * <p>三种结局，缺一条都会把一种真实情形当成另一种：
+     * <ol>
+     *   <li><b>同一来源格式的两件都声明同名类</b> → 拒绝。这是模组之间打架，先到者胜会让另一个模组的
+     *       {@code instanceof} 静默失效。</li>
+     *   <li><b>不同来源格式、字节逐字节相同</b> → 合并。那是同一份库被打进两个制品（自带的
+     *       {@code kotlin-stdlib}、{@code joml} 这类），两份字节是同一个类，只装一份，类型身份只有一个。</li>
+     *   <li><b>不同来源格式、字节不同</b> → 拒绝，并点名两侧制品与各自字节的 sha。同名的两份不同字节
+     *       是两个不同的类，挑哪一份都会让另一侧的调用拿到错的方法表。</li>
+     * </ol>
+     *
+     * <p>合并选哪一份必须**确定性**：按模组 id 字典序取第一个，否则两次启动可能装进不同的那一份。
+     */
+    private Class<?> modClass(String binaryName) {
+        List<ModClassLoader> owners = new java.util.ArrayList<>(2);
+        synchronized (modLoaders) {
+            for (ModClassLoader loader : modLoaders.values()) {
+                if (loader.contains(binaryName)) {
+                    owners.add(loader);
+                }
+            }
+        }
+        if (owners.isEmpty()) {
+            return null;
+        }
+        // 用 loadOwn 而不是 load：load 会先委托父加载器（就是本加载器），本加载器又回头问模组，
+        // 同一个名字来回委托直到栈耗尽。这里直接由那只加载器定义自己的字节，单向。
+        if (owners.size() == 1) {
+            return owners.get(0).loadOwn(binaryName);
+        }
+        owners.sort(java.util.Comparator.comparing(ModClassLoader::modId));
+        java.util.Set<String> families = new java.util.LinkedHashSet<>();
+        for (ModClassLoader owner : owners) {
+            families.add(owner.sourceLoader());
+        }
+        String described = owners.stream()
+                .map(owner -> owner.modId() + "(" + owner.sourceLoader() + ", " + owner.jar().getFileName() + ")")
+                .collect(java.util.stream.Collectors.joining(" 与 "));
+        if (families.size() < owners.size()) {
+            throw new IllegalStateException("类名冲突：" + binaryName + " 同时出现在 " + described
+                    + " 的制品里，且其中两件是同一来源格式；冲突不降级——先到者胜会让另一个模组的 instanceof 静默失效");
+        }
+        ModClassLoader first = owners.get(0);
+        byte[] reference = first.classBytesOf(internalOf(binaryName));
+        for (ModClassLoader other : owners.subList(1, owners.size())) {
+            byte[] bytes = other.classBytesOf(internalOf(binaryName));
+            if (!java.util.Arrays.equals(reference, bytes)) {
+                throw new IllegalStateException("类名冲突：" + binaryName + " 在 " + described
+                        + " 里字节不同（" + sha8(reference) + " vs " + sha8(bytes)
+                        + "）；跨来源格式的同名类只允许逐字节相同（同一份库被打进两个制品），"
+                        + "不同就是两个类，装哪一份都会让另一侧拿到错的方法表");
+            }
+        }
+        // 合并：只装一份，但必须说出来——「两个制品里都有这个类、我们用了一份」是观测，不许静默。
+        System.out.println("modclass-merge name=" + binaryName + " mods=" + owners.stream()
+                .map(ModClassLoader::modId).toList() + " families=" + families
+                + " bytes.sha256=" + sha8(reference) + " 决定=取 " + first.modId());
+        return first.loadOwn(binaryName);
     }
 
     /**
@@ -449,7 +649,42 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         if (startsWith(internal, PLATFORM_PREFIXES)) {
             return getParent().loadClass(name);
         }
-        return super.loadClass(name, resolve);
+        if (startsWith(internal, BRIDGE_PREFIXES)) {
+            // 桥接包只有一条路：父加载器（app，即启动 classpath 上的那批库）。不走 bundled、不走模组——
+            // 否则同一个接口会被两只加载器各答一份，ServiceLoader 的 instanceof 当场失败，
+            // 而报错指向的是「实现不是子类型」。
+            Class<?> resolved = super.loadClass(name, resolve);
+            reportBridgeOnce(name, internal, resolved);
+            return resolved;
+        }
+        // 宿主/游戏类加载器的查找链，次序写死在这里：**自己的 jar → 父层（app 的库）→ 模组装载器最后**。
+        //   · 自己那一级由上面三个分支（独占包 / 我们自己的类 / 平台包）负责，`net/minecraft/**` 永远由本加载器答，
+        //     不会被模组抢走——类归属不许换手；
+        //   · 第三方库（netty、brigadier、log4j…）只有一个主人：父层那只 app 加载器。库**不再**由本加载器另建
+        //     一只 URLClassLoader 去答——同一批 jar 在 -cp 上已有一份，两只加载器答同一个名字就有两个 Class；
+        //   · 模组装载器**最后**：宿主类里的注入调用点指向模组自己的类时（Sodium 的 VertexSorters）才轮到这里，
+        //     而它只回答「谁定义了它」，不复制字节。
+        try {
+            return super.loadClass(name, resolve);
+        } catch (ClassNotFoundException absent) {
+            return requirePresent(name, absent);
+        }
+    }
+
+    /**
+     * 最后一级来源：模组装载器。父加载器就是 app（库的唯一主人），所以这里只剩这一级；
+     * 答不上时把父加载器那条未找到异常原样抛回，不新造一个「我们也没找到」的说法。
+     *
+     * <p>模组放在最后，是因为「类归属不许换手」：一个名字只要父层（app，即库与入口 jar 的真库）能答，
+     * 就不该由模组的字节回答；反之宿主类里注入代码引用模组自己的类时，父层答不上，自然落到这里。
+     */
+    private Class<?> requirePresent(String binaryName, ClassNotFoundException absent)
+            throws ClassNotFoundException {
+        Class<?> fromMod = modClass(binaryName);
+        if (fromMod != null) {
+            return fromMod;
+        }
+        throw absent;
     }
 
     /**
@@ -474,9 +709,33 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
     @Override
     protected Class<?> findClass(String name) throws ClassNotFoundException {
         String internal = name.replace('.', '/');
+        if (startsWith(internal, UNSUPPORTED_SHIM_PREFIXES)) {
+            // 这一子树引用的类型在 1.20.1 根本不存在（1.12 的 launchwrapper），端上来必然在链接期炸。
+            // 判据必须写在**字节的唯一入口**上：上一版只写进 readExclusiveLibraryClasses，于是另一条来源
+            // 照旧供字节，模组得到的不是「点名类名的拒绝」，而是 resolveClass 时一句
+            // NoClassDefFoundError——读的人只看到「链接失败」，看不出这是我们有意不支持。
+            throw new ClassNotFoundException(CLASS_ABSENT + ": " + name
+                    + " 属于我们明确不支持的垫片子树（它引用 1.12 时代已不存在的类型），本加载器不提供它的字节");
+        }
         Optional<byte[]> own = ownBytes(internal);
         if (own.isPresent()) {
             byte[] bytes = own.get();
+            // AT 只作用在**宿主侧原版类**上：模组自己的类不经过这里（那是「放宽原版的可见性」，
+            // 对模组类没有语义）。放在写回校验之前，校验器看到的就是最终会进 JVM 的那份字节。
+            if (accessTransformers != null && game != null && game.covers(internal)
+                    && accessTransformers.needsTransform(internal, bytes)) {
+                byte[] widened = accessTransformers.apply(internal, bytes);
+                // 应用自证：装配打印的是「读了什么」，这一行是「真的改了字节」。一条就够——
+                // 每次启动至少一条这样的行，才能把「表装配了」和「表真的命中并改写」分开。
+                if (widened != bytes) {
+                    accessTransformers.reportApplied(internal);
+                }
+                bytes = widened;
+            }
+            // 上游给原版类补的静态成员（{@code class_4696#getRenderLayers} 这一类）必须在这里长上去：
+            // 模组是直接 {@code invokestatic} 打到原版类上的，类一旦定义字节就定死，这里是最后一次机会。
+            // 放在写回校验之前：校验器看到的就是最终会进 JVM 的那份字节。
+            bytes = StaticMemberPatch.apply(internal, bytes);
             // 写回校验：变换字节与重映射字节都是我们自己写出来的，坏了必须在这里带码拒绝，
             // 而不是等 JVM 在链接期抛一个指不回「谁写坏了」的 VerifyError。
             if (transformed.containsKey(internal) || (game != null && game.covers(internal))) {
@@ -512,6 +771,10 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         probe(text, "宿主jar", jarBytes(internal).isPresent());
         probe(text, "垫片包", builtinBytes(internal).isPresent());
         probe(text, "独占库字节", libraryClasses.containsKey(internal));
+        String mods = String.join(",", exposedModIds());
+        append(text, "模组类", mods.isEmpty()
+                ? "没有（本加载器还没接模组加载器）"
+                : "查过模组 " + mods + "，都不含这个条目");
         ClassLoader parent = getParent();
         if (parent == null) {
             append(text, "父加载器", "无（platform 之上）");

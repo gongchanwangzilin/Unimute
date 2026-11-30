@@ -58,7 +58,7 @@ class WrittenBytecodeVerificationTest {
         assertTrue(Files.isRegularFile(CLIENT_JAR), "未验：客户端 jar 不存在 " + CLIENT_JAR);
         assertTrue(Files.isRegularFile(TINY), "未验：intermediary 映射不存在 " + TINY);
         IntermediaryNames names = IntermediaryNames.load(TINY, CLIENT_JAR);
-        RemappedGameClasses game = RemappedGameClasses.prepare(readClasses(CLIENT_JAR), names);
+        RemappedGameClasses game = RemappedGameClasses.prepare(readClasses(CLIENT_JAR), names, java.util.List.of());
 
         byte[] rewritten = game.bytes(FAILED_CLASS);
         assertTrue(rewritten != null, "改写路径没有给出 " + FAILED_CLASS + " 的字节");

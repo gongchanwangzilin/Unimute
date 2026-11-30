@@ -129,6 +129,49 @@ enum Code {
     NEVER_USED // EXPECT: unconsumed/HIGH
 }
 ''',
+    # ============ 形态 1：registered-only 的三种形态必须分清（2026-11-30 主导者定） ============
+    # ① 注释里提到 ② 码表文件内部的自注册列表 —— 都不是产出；③ 码表文件之外的调用/抛出点 —— 才算。
+    # 少了这条反证，`notes.add(CODE.code() + " …")` 这种最典型的产出点会被算成「登记」，
+    # 于是真有产出点的码被报成 HIGH（假缺口）；而纯注释提过的码又可能被当成有人用过（假通过）。
+    "src/main/java/fx/gap/GapCode.java": '''package fx.gap;
+
+/** 码表：登记与产出分处两地。 */
+public enum GapCode {
+    PRODUCED_OUTSIDE("A"), // EXPECT: none
+    COMMENTED_ONLY("B"), // EXPECT: registered-only/HIGH
+    TABLE_ONLY("C"),     // EXPECT: registered-only/HIGH
+
+    private final String text;
+
+    GapCode(String text) {
+        this.text = text;
+    }
+
+    public String code() {
+        return text;
+    }
+
+    /** 本文件内的自注册列表：只登记，不算产出。 */
+    public static java.util.List<String> registered() {
+        return java.util.List.of(PRODUCED_OUTSIDE.code(), COMMENTED_ONLY.code(), TABLE_ONLY.code());
+    }
+}
+''',
+    "src/main/java/fx/gap/Producer.java": '''package fx.gap;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** 产出点在码表文件之外。注释里提到的 {@code GapCode.COMMENTED_ONLY} 不算产出。 */
+final class Producer {
+
+    List<String> notes() {
+        List<String> notes = new ArrayList<>();
+        notes.add(GapCode.PRODUCED_OUTSIDE.code() + " 一个内嵌库被跳过");
+        return notes;
+    }
+}
+''',
     "src/main/java/fx/Shape.java": '''package fx;
 
 public interface Shape {

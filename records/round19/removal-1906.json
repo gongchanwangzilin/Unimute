@@ -1,0 +1,12 @@
+{
+  "recordType": "REMOVAL",
+  "recordId": "REM-1906",
+  "round": 19,
+  "removed": [
+    {
+      "path": "src/test/java/dev/unimute/host/ModsButtonSplitAnchorTest.java",
+      "sha256": "92c8d0f38f6b7c4fed03da8e92bc4e0d391a308ce9697f7604a0406126f99480",
+      "reason": "被测行为已被删除：这一轮按 Forge 47.4.28 上游原文（TitleScreen#m_7856_ 里 Mods 是 pos(width/2-100, k+48).size(98,20)，Realms 是 dimensions(width/2+2, k+48, 98, 20)——它不劈按钮）把「劈锚点控件一半」整条路删掉，改成与上游同源同值的固定坐标。这份用例断言的正是被删掉的那条路（ANCHOR_ABSENT 码 + 「控件表为空」的分半日志行 + row=fixed x=8 y=292 w=120 h=20 的旧退路）。覆盖不是变薄而是换成更强的一组：新增 src/test/java/dev/unimute/host/ModsButtonForgeGeometryTest.java 直接钉 Forge 原始的四个数（x=113 / y=156 / w=98 / h=20 与 Realms 同行同高），并断言几何来自上游坐标表达式而不是某个 drawable 的一半。删的是过时的被测对象，不是断言强度；理由是上游原文，不是为了让闸门变绿。"
+    }
+  ]
+}

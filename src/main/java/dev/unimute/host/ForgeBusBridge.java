@@ -28,24 +28,26 @@ public final class ForgeBusBridge {
         }
     }
 
-    private static final String UNDISPATCHED =
-            "Forge 事件类型尚未在宿主内实现，监听器已登记但派发不到（能力缺口）";
+    /** 已接入真实派发的登记项在台账里的理由栏。 */
+    private static final String DISPATCHED = "已接入派发（派发机按 EventPriority 顺序调用）";
 
     private ForgeBusBridge() {}
 
+    /**
+     * {@code Consumer} 形态的登记入口。
+     *
+     * <p>为什么它与对象形态分开：{@code Consumer} 的事件类型要单独解析（泛型/合成方法/派发时探测），
+     * 而「按注解扫方法」的对象形态没有这一步。曾经这里两条路合并成 {@code addListener(Object)}，
+     * 结果 {@code bus.addListener(this::onSetup)} 被当成「一个没有 @SubscribeEvent 方法的对象」——
+     * 台账上写着「读到了 0 个注解」，看起来像模组的写法有问题，实际是我们把路走错了。
+     */
+    public static void addListenerConsumer(Object listener, String priority) {
+        record(EventDispatch.registerConsumer(listener, priority));
+    }
+
     /** 由垫片字节码调用：所有 {@code addListener}/{@code register} 的重载都汇总到这里。 */
     public static void addListener(Object listener) {
-        if (listener == null) {
-            LISTENERS.add(new Listener("object", "<null>", "listen=null：模组把 null 交给了事件总线"));
-            return;
-        }
-        if (listener instanceof Object[] many) {
-            for (Object each : many) {
-                addListener(each);
-            }
-            return;
-        }
-        LISTENERS.add(new Listener(formOf(listener), listener.getClass().getName(), UNDISPATCHED));
+        record(EventDispatch.register(listener));
     }
 
     /**
@@ -56,12 +58,7 @@ public final class ForgeBusBridge {
      * 运行期就是一个 {@code NoSuchMethodError}；递名字则永远成立，报告里也一样看得懂。
      */
     public static void addListener(String priority, Object listener) {
-        if (listener == null) {
-            LISTENERS.add(new Listener("consumer@" + priority, "<null>", "listen=null：模组把 null 交给了事件总线"));
-            return;
-        }
-        LISTENERS.add(new Listener(
-                "consumer@" + priority, listener.getClass().getName(), UNDISPATCHED));
+        record(EventDispatch.registerConsumer(listener, priority));
     }
 
     /** 注销：按对象身份摘掉与它相关的登记项（{@code Consumer} 的 lambda 与注解对象走同一张表）。 */
@@ -70,16 +67,8 @@ public final class ForgeBusBridge {
             LISTENERS.add(new Listener("object", "<null>", "unregister(null)：模组把 null 交给了事件总线"));
             return;
         }
+        EventDispatch.unregister(listener);
         LISTENERS.removeIf(entry -> entry.className().equals(listener.getClass().getName()));
-    }
-
-    private static String formOf(Object listener) {
-        for (Class<?> implemented : listener.getClass().getInterfaces()) {
-            if ("java.util.function.Consumer".equals(implemented.getName())) {
-                return "consumer";
-            }
-        }
-        return "object";
     }
 
     /** 已登记但派发不到的监听器，按登记顺序。 */
@@ -90,5 +79,19 @@ public final class ForgeBusBridge {
     /** 一次加载开始前清空，避免上一个模组/上一次运行的监听器混进这一次的报告。 */
     public static void reset() {
         LISTENERS.clear();
+        EventDispatch.reset();
+    }
+
+    /**
+     * 把派发机新建的登记项折成台账行。
+     *
+     * <p>可派发的那些也进台账（理由写成「已接入派发 + 事件类型 + 优先级」）：这条台账要能回答
+     * 「我登记的监听器到底接上了没有」，只记坏的那一半会让整份报告看起来像「全部没接」。
+     */
+    private static void record(List<EventDispatch.Subscriber> created) {
+        for (EventDispatch.Subscriber entry : created) {
+            LISTENERS.add(new Listener(entry.form(), entry.className(),
+                    entry.reason().isEmpty() ? DISPATCHED : entry.reason()));
+        }
     }
 }

@@ -37,6 +37,7 @@ import com.sun.source.util.TreePath;
 import com.sun.source.util.TreePathScanner;
 import com.sun.source.util.TreeScanner;
 import com.sun.source.util.Trees;
+import dev.unimute.failure.HostCodes;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -63,6 +64,14 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
     /** 码常量的形态：全大写下划线标识符（{@code DRAW_FAILED}、{@code UI_NOTICE_SHOWN} 这类）。 */
     private static final java.util.regex.Pattern CODE_CONSTANT =
             java.util.regex.Pattern.compile("^[A-Z][A-Z0-9_]{3,}$");
+
+    /**
+     * {@link HostCodes} 登记表的全部码值。SC009 拿它比对字面量：与登记值逐字相同、而声明又不在登记表本身的常量，
+     * 就是「登记与产出分处两地」——报表按码聚合时，两份定义里总有一份对不上号。
+     *
+     * <p>取的是登记表自己的公开查询入口，规则侧不再维护第二份码表（两份码表本身就是这条规则要拦的形态）。
+     */
+    private static final Set<String> REGISTERED_HOST_CODES = HostCodes.all();
 
     private static final Set<String> SINK_NAMES =
             Set.of("refuse", "emitRefusal", "reportDefect", "requirePresent", "failWith");
@@ -98,6 +107,8 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
     private final Set<String> optionalVariables;
     /** 本编译单元内「拒绝汇名 + 声明全是空体」的方法名：调用它们等于什么都没做，不构成提出路。 */
     private final Set<String> emptySinkDeclarations;
+    /** 本编译单元是否就是 {@link HostCodes} 本身——码表自己当然要写下每一个已登记的字面量。 */
+    private final boolean hostCodeRegistry;
 
     private RuleScanner(
             CompilationUnitTree unit, Trees trees, String file, List<Finding> findings, SealedIndex sealedIndex) {
@@ -108,6 +119,7 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
         this.sealedIndex = sealedIndex;
         this.optionalVariables = optionalVariables(unit);
         this.emptySinkDeclarations = collectEmptySinkDeclarations(unit);
+        this.hostCodeRegistry = isHostCodeRegistry(unit);
     }
 
     static List<Finding> scan(CompilationUnitTree unit, Trees trees, String file) {
@@ -165,6 +177,67 @@ final class RuleScanner extends TreePathScanner<Void, Void> {
                             + "别名就是第二个入口，重写时必然分叉");
         }
         return super.visitMethod(node, unused);
+    }
+
+    /**
+     * SC009：已登记诊断码只许有一份字面量定义，而且必须就在 {@link HostCodes} 里。
+     *
+     * <p>这条规则的由来是一次真实断裂：{@code UI_LOAD_REPORT_UNAVAILABLE} 在两个宿主类里各写了一遍字面量，
+     * 报表按码聚合时那张表里没有它——两份定义谁都认不下号，一条真实降级就这么从统计里消失。
+     * 它之前那一版约定是「产出点各自持一份同名常量」（{@code ModsButton.BUILD_FAILED} 这类），
+     * 于是「登记一个码就要有产出点、长出产出点就要登记」全靠人眼复核；这条规则把那一半降成机器判据。
+     *
+     * <p>判据是语法 + 登记表比对的合取，三个条件同时成立才报：
+     * <ol>
+     *   <li>声明是 {@code static final String X = "字面量"}（实例字段、局部变量、非字面量初始化式都不在范围内）；</li>
+     *   <li>字面量的值逐字等于登记表里的某个码（{@link HostCodes#all()}，不另立码表）；</li>
+     *   <li>声明不在 {@link HostCodes} 这个编译单元本身里——码表当然要写下每一个登记值。</li>
+     * </ol>
+     *
+     * <p>正确的写法是引用 {@code HostCodes.<同名常量>}：值只有一个来源，重命名时编译期就会一起报错。
+     */
+    @Override
+    public Void visitVariable(VariableTree node, Void unused) {
+        if (!hostCodeRegistry) {
+            stringConstantValue(node)
+                    .filter(REGISTERED_HOST_CODES::contains)
+                    .ifPresent(code -> report(
+                            RuleId.SC009,
+                            node,
+                            "已登记诊断码的第二份字面量定义：" + node.getName() + " = \"" + code
+                                    + "\"——登记与产出分处两地，报表按码聚合时对不上号；改为引用 HostCodes 里的同名常量"));
+        }
+        return super.visitVariable(node, unused);
+    }
+
+    /**
+     * {@code static final String X = "字面量"} 里的那个字面量；其余形态一律视为「不在本规则范围内」，
+     * 返回空而不是某个哨兵值——哨兵值会让「不是常量」与「常量值是空串」在调用点上长得一样。
+     */
+    private static Optional<String> stringConstantValue(VariableTree node) {
+        Set<Modifier> flags = node.getModifiers().getFlags();
+        if (!flags.contains(Modifier.STATIC) || !flags.contains(Modifier.FINAL)) {
+            return Optional.empty();
+        }
+        String type = node.getType() == null ? "" : node.getType().toString();
+        if (!"String".equals(type) && !"java.lang.String".equals(type)) {
+            return Optional.empty();
+        }
+        if (node.getInitializer() instanceof LiteralTree literal
+                && literal.getKind() == Tree.Kind.STRING_LITERAL
+                && literal.getValue() instanceof String value) {
+            return Optional.of(value);
+        }
+        return Optional.empty();
+    }
+
+    /** 本编译单元是不是 {@code package dev.unimute.failure;} 下的顶层类型 {@code HostCodes}。 */
+    private static boolean isHostCodeRegistry(CompilationUnitTree unit) {
+        String packageName = unit.getPackageName() == null ? "" : unit.getPackageName().toString();
+        return "dev.unimute.failure".equals(packageName)
+                && unit.getTypeDecls().stream()
+                        .anyMatch(declaration -> declaration instanceof ClassTree clazz
+                                && "HostCodes".contentEquals(clazz.getSimpleName()));
     }
 
     /**

@@ -242,8 +242,16 @@ public final class HostNameMappings {
             }
             String[] header = line.trim().split("\\s+");
             if ("tsrg2".equals(header[0])) {
-                // 头里写明了两侧名字：认得出我方命名空间就用它的列，认不出用右列。
-                targetColumn = header.length > 2 && namespace.equals(header[2]) ? 2 : 1;
+                // 头是 `tsrg2 <第0列名> <第1列名> …`：头里第 i 个名字对应数据行第 i-1 列（第 0 列永远是混淆名）。
+                // 认得出我方命名空间就用它那一列；认不出用右列。MCP 的 joined.tsrg 头是 `tsrg2 obf srg id`，
+                // 类行是 `apr net/minecraft/src/C_197_ 197`——按「头下标 = 列下标」读会把行尾那列静态 id 当名字。
+                targetColumn = 1;
+                for (int column = 1; column < header.length; column++) {
+                    if (namespace.equals(header[column])) {
+                        targetColumn = column - 1;
+                        break;
+                    }
+                }
                 firstDataLine++;
             }
             break;
@@ -278,10 +286,15 @@ public final class HostNameMappings {
             if (owner == null) {
                 throw new IllegalArgumentException("第 " + (index + 1) + " 行的成员不属于任何类: " + line);
             }
-            if (parts.length == 3) {
+            // tsrg2（MCP 的 joined.tsrg）在方法/字段行尾还带一列静态 id，所以列数不是判据：
+            // 判据是「第二列是不是描述符」——方法描述符一定以 '(' 开头，字段描述符永远不是。
+            if (parts.length >= 2 && parts[1].startsWith("(")) {
+                if (parts.length < 3) {
+                    throw new IllegalArgumentException("第 " + (index + 1) + " 行的方法行缺少映射名: " + line);
+                }
                 methods.put(memberKey(owner, parts[0], parts[1]), parts[2]);
                 methodsByNameOnly.put(owner + "|" + parts[0], parts[2]);
-            } else if (parts.length == 2) {
+            } else if (parts.length >= 2) {
                 fields.put(memberKey(owner, parts[0], ""), parts[1]);
                 fieldsByNameOnly.put(owner + "|" + parts[0], parts[1]);
             } else {
@@ -319,6 +332,46 @@ public final class HostNameMappings {
     /** 混淆类名 → 目标命名空间类名；没有对照时原样返回（未混淆的类本来就该同名）。 */
     public String classNameOrSame(String sourceInternalName) {
         return targetBySource.getOrDefault(sourceInternalName, sourceInternalName);
+    }
+
+    /**
+     * 一次类查询的三种结局。
+     *
+     * <p>{@link #classNameOrSame} 把后两种折成同一根字符串，消费方于是分不清「这个类本来就叫这个名」
+     * 和「我们的表里根本没有这个类」——两者的后续动作完全相反（前者照常，后者说明这一格是我们的视野缺口，
+     * 不许当成「不需要映射」放过去）。真实事故：{@code net.minecraft.server.MinecraftServer} 在生成器里被
+     * 「同名 = 不用一行」的判据跳过，于是它的 276 条成员行整批不进表，而消费方只看到「查不到」。
+     */
+    public sealed interface ClassResolution
+            permits ClassResolution.Mapped, ClassResolution.Identity, ClassResolution.Absent {
+
+        /** 有对照：目标命名空间里它叫 {@code target}。 */
+        record Mapped(String target) implements ClassResolution {}
+
+        /** 表里登记过，但两个命名空间同名（上游从未混淆的入口类就是这样）。 */
+        record Identity() implements ClassResolution {}
+
+        /** 表里没有这一行，{@code reason} 说明查的是哪张表、多少行、这个名字缺的是哪一侧。 */
+        record Absent(String reason) implements ClassResolution {}
+    }
+
+    /**
+     * 查一个类名在<b>本表</b>里的地位：有对照 / 同名 / 表里没有。
+     *
+     * <p>「表里没有」必须能被说清是哪一种缺席，所以 {@link ClassResolution.Absent#reason()} 带上表的名字与行数，
+     * 由消费方原样打出来——这一格出问题时，最先要知道的是「我们查了几行」。
+     */
+    public ClassResolution resolveClass(String sourceInternalName) {
+        java.util.Objects.requireNonNull(sourceInternalName, "sourceInternalName");
+        if (!targetBySource.containsKey(sourceInternalName)) {
+            return new ClassResolution.Absent(
+                    "映射表(namespace=" + namespace + "，登记 " + targetBySource.size() + " 个类)里没有 "
+                            + sourceInternalName + "；这是「我们没生成这一行」，不是「不需要映射」");
+        }
+        String target = targetBySource.get(sourceInternalName);
+        return target.equals(sourceInternalName)
+                ? new ClassResolution.Identity()
+                : new ClassResolution.Mapped(target);
     }
 
     /**
@@ -373,6 +426,30 @@ public final class HostNameMappings {
             return Optional.ofNullable(fieldsByNameOnly.get(sourceOwner + "|" + sourceName));
         }
         return mapped;
+    }
+
+    /**
+     * 某个 source 类在表里登记了多少条成员行。
+     *
+     * <p>用途：<b>一条都没有</b>意味着这个类的成员名在本表两个命名空间里相同（上游没改动它，
+     * 例如 {@code com/mojang/blaze3d/**} 这类从未被混淆的包）。消费方据此把「查不到」判成 identity，
+     * 而不是当成「我们没对上」——两者的后续动作相反。
+     */
+    public int memberRowCount(String sourceOwner) {
+        java.util.Objects.requireNonNull(sourceOwner, "sourceOwner");
+        String prefix = sourceOwner + "|";
+        int count = 0;
+        for (String key : methods.keySet()) {
+            if (key.startsWith(prefix)) {
+                count++;
+            }
+        }
+        for (String key : fields.keySet()) {
+            if (key.startsWith(prefix)) {
+                count++;
+            }
+        }
+        return count;
     }
 
     /**
@@ -517,6 +594,86 @@ public final class HostNameMappings {
             Type element = type.getElementType();
             if (element.getSort() == Type.OBJECT) {
                 return prefix + "L" + classNameOrSame(element.getInternalName()) + ";";
+            }
+            return prefix + element.getDescriptor();
+        }
+        return type.getDescriptor();
+    }
+
+    /**
+     * 目标命名空间的成员名 → 混淆成员名（{@link #mappedMember} 的反向）。
+     *
+     * <p>为什么必须有这一跳：影子/选择器里写的是 **SRG 名**（{@code f_118468_}），而宿主索引与我们的表都按
+     * 混淆名/官方名组织。tsrg 的方向是 obf→srg，要回答「这个 SRG 名是哪个混淆成员」就得倒过来查。
+     *
+     * <p><b>同一个目标名倒回多个源名时返回空</b>（歧义），不许挑一个：挑错了就是把注入挪到另一个重载上，
+     * 落点还在、{@code APPLIED} 还涨、看起来修好了，实际打在没人走的方法里。
+     */
+    public Optional<String> sourceMemberName(
+            String sourceOwner, String targetName, String descriptor, MemberKind kind) {
+        Objects.requireNonNull(kind, "kind");
+        Map<String, String> table = kind == MemberKind.METHOD ? methods : fields;
+        String prefix = sourceOwner + "|";
+        java.util.Set<String> found = new java.util.TreeSet<>();
+        for (Map.Entry<String, String> entry : table.entrySet()) {
+            if (!entry.getKey().startsWith(prefix) || !entry.getValue().equals(targetName)) {
+                continue;
+            }
+            String[] parts = entry.getKey().split("\\|", -1);
+            // tsrg 的字段行不带描述符（存储时是空串），所以字段这一档按空串当通配；方法必须精确匹配。
+            if (parts.length == 3 && (parts[2].isEmpty() ? descriptor == null || kind == MemberKind.FIELD : parts[2].equals(descriptor))) {
+                found.add(parts[1]);
+            }
+        }
+        return found.size() == 1 ? Optional.of(found.iterator().next()) : Optional.empty();
+    }
+
+    /** 目标名 → 全部可能的源成员名（只看 owner 与名字，不看描述符）。空集表示这张表里没有。 */
+    public java.util.Set<String> sourceMemberNames(String sourceOwner, String targetName, MemberKind kind) {
+        Objects.requireNonNull(kind, "kind");
+        Map<String, String> table = kind == MemberKind.METHOD ? methods : fields;
+        String prefix = sourceOwner + "|";
+        java.util.Set<String> found = new java.util.TreeSet<>();
+        for (Map.Entry<String, String> entry : table.entrySet()) {
+            if (!entry.getKey().startsWith(prefix) || !entry.getValue().equals(targetName)) {
+                continue;
+            }
+            String[] parts = entry.getKey().split("\\|", -1);
+            if (parts.length == 3) {
+                found.add(parts[1]);
+            }
+        }
+        return found;
+    }
+
+    /**
+     * 目标命名空间描述符 → 混淆描述符（{@link #remapDescriptor} 的反向）。
+     *
+     * <p>带描述符的 SRG 影子必须走这一跳：描述符若翻不回来，结局只能是「我方未证」或拒绝，
+     * <b>绝不退回按名字命中</b>。
+     */
+    public String unmapDescriptor(String targetDescriptor) {
+        if (targetDescriptor.startsWith("(")) {
+            Type method = Type.getMethodType(targetDescriptor);
+            StringBuilder text = new StringBuilder("(");
+            for (Type argument : method.getArgumentTypes()) {
+                text.append(unmapType(argument));
+            }
+            return text.append(')').append(unmapType(method.getReturnType())).toString();
+        }
+        return unmapType(Type.getType(targetDescriptor));
+    }
+
+    /** 单个类型的反向翻译：对象类型换回混淆名，数组按维度保留。 */
+    public String unmapType(Type type) {
+        if (type.getSort() == Type.OBJECT) {
+            return "L" + sourceClassNameOrSame(type.getInternalName()) + ";";
+        }
+        if (type.getSort() == Type.ARRAY) {
+            String prefix = "[".repeat(type.getDimensions());
+            Type element = type.getElementType();
+            if (element.getSort() == Type.OBJECT) {
+                return prefix + "L" + sourceClassNameOrSame(element.getInternalName()) + ";";
             }
             return prefix + element.getDescriptor();
         }

@@ -72,7 +72,7 @@ public final class OutputBytecodeVerifier {
             new ClassReader(classBytes).accept(node, 0);
         } catch (RuntimeException malformed) {
             return Optional.of(refuseOutput("<unreadable>", "<class>", -1,
-                    "改写后的字节码连解析都过不去: " + malformed.getMessage()));
+                    "改写后的字节码连解析都过不去: " + Failures.messageOf(malformed)));
         }
         Type currentType = Type.getObjectType(node.name);
         Type superType = node.superName == null ? null : Type.getObjectType(node.superName);
@@ -87,7 +87,7 @@ public final class OutputBytecodeVerifier {
             try {
                 new Analyzer<>(interpreter).analyze(node.name, method);
             } catch (AnalyzerException failed) {
-                String message = String.valueOf(failed.getMessage());
+                String message = Failures.messageOf(failed);
                 return Optional.of(refuseOutput(node.name, method.name + method.desc,
                         instructionOf(message), firstLine(message)));
             } catch (RuntimeException | LinkageError unresolved) {

@@ -130,6 +130,11 @@ public final class PendingEntrypoints {
     }
 
     /** 登记台账：{@code entrypoints deferred pending=N}。 */
+    /** 这一次登记的模组数（去重）：看门狗写 {@code mods.constructed} 的分母。 */
+    private int deferringModCount() {
+        return (int) deferred.stream().map(Deferred::modId).distinct().count();
+    }
+
     void announceDeferred() {
         ledger.accept("entrypoints deferred pending=" + deferred.size());
     }
@@ -144,15 +149,21 @@ public final class PendingEntrypoints {
             return false;
         }
         Set<String> stopped = new LinkedHashSet<>();
+        // 构造到第几个模组：看门狗要的就是这个数——「刚加载到哪个模组」是卡死时唯一答不出来的那件事。
+        // 数的是**真的进去构造过的模组**，不是入口点条数：一个模组多个入口点时条数会把进度说得比实际靠前。
+        int modsConstructed = 0;
         for (int index = 0; index < deferred.size(); index++) {
             Deferred item = deferred.get(index);
             // 失败模组不再执行后续入口点（半个模组跑起来比停在这里更糟），其余模组继续收集证据。
             if (stopped.contains(item.modId())) {
                 continue;
             }
+            WatchdogHooks.stage("STAGE_MOD_CTOR", item.modId(), 1);
             try {
                 executed.add(invoker.invoke(item.loader(), item.modId(), item.entrypoint()).describe());
                 executedIndexes.add(index);
+                modsConstructed++;
+                WatchdogHooks.note("NOTE_MODS_CONSTRUCTED", modsConstructed + "/" + deferringModCount());
             } catch (ModClassLoader.HostFailureException failure) {
                 recordFailure(index, item, stopped, refuseFailure(failure.failure()));
             } catch (RuntimeException | LinkageError unclassified) {
@@ -168,6 +179,9 @@ public final class PendingEntrypoints {
                                 + unclassified)));
             }
         }
+        // 入口点全部跑完（含失败的）：把「跑完」与「跑到一半」在看门狗那一侧分开。跑完就写满格的分母，
+        // 否则卡死与跑完在转储里都是同一个残数。
+        WatchdogHooks.note("NOTE_MODS_CONSTRUCTED", modsConstructed + "/" + deferringModCount());
         // 这一行的格式被既有用例逐字断言，不许改；deferred 的条数由上面那行 `entrypoints deferred pending=N` 给出，
         // 失败原因由紧跟的 `entrypoints failed …` 行给出——三者合起来才分得清「没登记」与「登记了没跑成」。
         ledger.accept("entrypoints ran=" + executed.size());

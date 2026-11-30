@@ -193,6 +193,26 @@ public final class CapabilityGapCodes {
         /** {@code [[accessTransformers]]} 声明：v1 不消费访问转换器，访问面无法与模组预期对齐。 */
         ACCESS_TRANSFORMER_UNSUPPORTED,
         /**
+         * 我们**应用**访问转换器时，某条规则的目标类/成员/修饰符解析不到。
+         *
+         * <p>归我方债，不是模组缺陷：规则原文是模组给的上游写法的声明，解析不到通常是我们的
+         * 命名空间投影或修饰符语法没接上（真实案例：Forge AT 的 {@code public-f} / {@code private+f}
+         * 后缀，17 条在解析器修正前全部落空）。所以它进缺口桶、判决 PARTIALLY_EFFECTIVE，
+         * {@code --strict} 才中止。
+         *
+         * <p>理由文本必须写清：哪件制品、原文那一行、断在哪一跳（找类 / 找成员 / 认修饰符）。
+         */
+        ACCESS_TRANSFORMER_UNRESOLVED,
+        /**
+         * 随加载器发布的 Forge AT 数据资产没读到：本次只剩模组自带的那几条，默认加载器的放宽面缺失。
+         *
+         * <p>真实形态：入口 jar 长期没有打包 {@code build/resources/main}，于是
+         * {@code dev/unimute/host/at/forge-47.4.28.cfg} 里 456 条 widening 一条都不生效，
+         * 日志上只看到 {@code rules=35}（模组自己那份）。这类「我们以为发了、其实没发」必须出码，
+         * 否则它会安静地缩小放宽面，然后把后果记成模组的 {@code IllegalAccessError}。
+         */
+        ACCESS_TRANSFORMER_SOURCE_MISSING,
+        /**
          * 制品声明了 Mixin 配置，我们却一个 mixin 类都没承载到：声明面与承载面对账不上。
          *
          * <p>这类缺口是「没读到」，不是「读到了不支持」。它必须出码，否则制品会以零声明的样子
@@ -200,10 +220,54 @@ public final class CapabilityGapCodes {
          * {@code MixinConfigs} 就是这样被整批丢掉的。
          */
         MIXIN_DECLARATION_MISSING,
+        /**
+         * 制品声明了一份 refmap 文件，而那个文件**不在制品里**。
+         *
+         * <p>**归我方债**：上游 {@code ReferenceMapper:258-279} 在缺表时返回 {@code DEFAULT_MAPPER} 并继续，
+         * 不报错。我们硬拒比上游更严——那是误杀，不是「模组打包遗漏」。按缺口处理：记一条、默认继续
+         * 加载、{@code --strict} 才中止。
+         *
+         * <p>真实案例：{@code PuzzlesLib-v8.1.36-1.20.1-Forge.jar!/META-INF/jarjar/puzzlesaccessapi-forge-20.1.1.jar}
+         * 声明 {@code puzzlesaccessapi.common.refmap.json} 而该载荷里没有这个文件；生产点在
+         * {@code FabricConverter:1428} / {@code NeoForgeConverter:1041} / {@code forge/ForgeConverter:1172}。
+         */
+        REFMAP_DECLARED_BUT_ABSENT,
+        /**
+         * {@code @Mixin(targets=…)} 点名了一个官方名（例如
+         * {@code net.minecraft.world.entity.projectile.AbstractArrow}），而我们没有 mojmap→intermediary
+         * 的类级投影可查。
+         *
+         * <p>归我方债：模组按官方名写是对的（Forge/NeoForge 生态就那样写），缺的是我们那张投影表。
+         * 真实案例：{@code touhoulittlemaid-1.5.3-forge+mc1.20.1.jar}。
+         */
+        MIXIN_TARGET_NAME_NOT_PROJECTED,
+        /**
+         * 类级 {@code @Unique}：上游 {@code Unique.java:69} 的 {@code @Target({METHOD, FIELD, TYPE})}
+         * 与 {@code MixinInfo:330} 都证明类级是合法用法，我们不承载。
+         *
+         * <p>归我方债。真实案例：{@code architectury-9.2.14-fabric.jar} 的 2 条类级 {@code @Unique}。
+         */
+        UNIQUE_CLASS_LEVEL_UNSUPPORTED,
+        /**
+         * 嵌套载荷（JiJ 里的库）我们跳过了：它转不过，外层其余照常装载。
+         *
+         * <p>归我方债，不是模组缺陷——载荷自己的失败原因抄进台账的 {@code reason}，由那一条案子定性。
+         * 产出链：{@code convert/NestedModules} → {@code LoaderPipeline#nestedNotes} → {@code HostLauncher#nestedGaps}。
+         */
+        NESTED_LIBRARY_SKIPPED,
         /** 事件监听器解析不到：我们认不出该订阅点，事件不会被派发。 */
         EVENT_LISTENER_UNRESOLVED,
         /** 客户端钩子解析不到：渲染/输入钩子没有落点。 */
         CLIENT_HOOK_UNRESOLVED,
+        /**
+         * 入口点方法引用（{@code Class::method}）在类里找不到对应方法：类在、写法我们不认识。
+         *
+         * <p><b>为什么是缺口而不是拒绝</b>：拒绝族的 {@code ENTRYPOINT_METHOD_REFERENCE_UNSUPPORTED}
+         * 讲的是「v1 只支持无参入口点这一种形态」——那是我们没实现。若最终把「类在、方法写法不认识」
+         * 也按模组缺陷拒，等于把我们的没实现算到模组头上；玩家会看到「这件模组坏了」而其实是我们不会读。
+         * 归我方债：记进缺口台账、默认继续加载、启动摘要里说清哪一件、哪个符号、我们查了什么。
+         */
+        ENTRYPOINT_METHOD_REFERENCE_UNRESOLVED,
         /** Mixin 类在制品里没有字节码：类声明在配置里，但 jar 内不存在该 .class。 */
         MIXIN_CLASS_BYTES_ABSENT,
         /** 注册值的类型我们还不支持（非 item/block/entity 等已知族）。 */
@@ -394,9 +458,16 @@ public final class CapabilityGapCodes {
             Code.NESTED_JAR_UNSUPPORTED.code(),
             Code.LANGUAGE_ADAPTER_UNSUPPORTED.code(),
             Code.ACCESS_TRANSFORMER_UNSUPPORTED.code(),
+            Code.ACCESS_TRANSFORMER_UNRESOLVED.code(),
+            Code.ACCESS_TRANSFORMER_SOURCE_MISSING.code(),
             Code.MIXIN_DECLARATION_MISSING.code(),
+            Code.REFMAP_DECLARED_BUT_ABSENT.code(),
+            Code.MIXIN_TARGET_NAME_NOT_PROJECTED.code(),
+            Code.UNIQUE_CLASS_LEVEL_UNSUPPORTED.code(),
+            Code.NESTED_LIBRARY_SKIPPED.code(),
             Code.EVENT_LISTENER_UNRESOLVED.code(),
             Code.CLIENT_HOOK_UNRESOLVED.code(),
+            Code.ENTRYPOINT_METHOD_REFERENCE_UNRESOLVED.code(),
             Code.MIXIN_CLASS_BYTES_ABSENT.code(),
             Code.REGISTRY_VALUE_CLASS_UNSUPPORTED.code(),
             Code.REGISTRY_SLOT_UNSUPPORTED.code(),

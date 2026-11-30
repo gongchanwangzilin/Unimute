@@ -47,6 +47,55 @@
       "tooHighMeans": "模组认为 Fabric API 在、实际没有那个类，迟早在 NoClassDefFoundError 上崩"
     }
   ],
+  "versionLines": {
+    "note": "非目标版本线。identities 只答「我们现在是哪个版本」——一个身份一行，那是唯一答案；这里记的是别的 MC 版本线上真实档案里查到什么，不改变任何回答：区间求值与垫片仍只读 identities。写法：version 为空串表示「在真实文件里查不到」，查了哪些文件写在 basis 里——空串与编出来的号必须分得开，前者可以复查，后者不能。字段与 identities 里对应的一条完全一致（有 versionLine 的身份才有那一栏）。knownVersions 仍只在 identities[id=minecraft] 里存一份，这里不重复。",
+    "rows": [
+      {
+        "version": "1.21.1",
+        "identities": [
+          {
+            "id": "minecraft",
+            "version": "1.21.1",
+            "basis": "来自 D:/Minecraft/meta/versions/1.21.1-52.1.20/1.21.1-52.1.20.json 的 id 字段原文 \"1.21.1-52.1.20\"（前缀即 MC 版本），以及 D:/Minecraft/meta/versions/1.21.1-0.20.1/1.21.1-0.20.1.json 的 libraries 里坐标 net.fabricmc:intermediary:1.21.1——两处互相独立的档案给出同一个 MC 版本号。本机没有 1.21.1 的原版 version json、客户端 jar 与映射表，所以只登记号：这一版没有实测过任何东西。",
+            "tooLowMeans": "1.21.1 线的制品被我们判成不兼容（误杀）",
+            "tooHighMeans": "1.21.2+ 的制品被放上我们没实现的 API 面（后置崩溃）"
+          },
+          {
+            "id": "forge",
+            "version": "52.1.20",
+            "versionLine": "52.x",
+            "basis": "来自 D:/Minecraft/meta/versions/1.21.1-52.1.20/1.21.1-52.1.20.json 的 libraries 坐标 net.minecraftforge:forge:1.21.1-52.1.20:universal（同一份文件里另有 :client 与 :shim 两条同版本坐标）；该文件 mainClass 为 net.minecraftforge.bootstrap.ForgeBootstrap，top-level 键里没有 inheritsFrom（自包含的合并档案，不是继承式）。**未实测**：我们没有任何 1.21.1 Forge 产物在跑。",
+            "tooLowMeans": "声明 [52,) 的 1.21.1 制品被误杀",
+            "tooHighMeans": "放行要求更高 Forge 版本的制品，而它调的 API 我们没实现"
+          },
+          {
+            "id": "neoforge",
+            "version": "",
+            "versionLine": "",
+            "basis": "查不到，留空不编。查过的文件与目录：D:/Minecraft/meta/versions/ 下只有 1.20.1-47.4.10、1.20.1-47.4.16、1.20.1-47.4.28、1.21.1-0.20.1、1.21.1-52.1.20、26.3-66.1.9、26.3-snapshot-2 七个档案，没有 neoforge 档案；D:/Minecraft/meta/libraries/ 下没有 net/neoforged 目录；对整个 D:/Minecraft/meta 做 grep -ril neoforge 零命中。D:/Minecraft/profiles/** 不可触碰，没有查。",
+            "tooLowMeans": "暂无数字：依赖 neoforge 身份的区间求值拿不到可比版本，只能判「不可比」；先补真实档案再填",
+            "tooHighMeans": "同上——没有数字就没有「答高了」这回事，风险落在「判不出目标版本」那一侧"
+          },
+          {
+            "id": "fabricloader",
+            "version": "0.20.1",
+            "versionLine": "0.20.x",
+            "basis": "来自 D:/Minecraft/meta/versions/1.21.1-0.20.1/1.21.1-0.20.1.json 的 libraries 坐标 net.fabricmc:fabric-loader:0.20.1（同一份文件里另有 net.fabricmc:intermediary:1.21.1 与 net.fabricmc:sponge-mixin:0.17.5+mixin.0.8.7）；该文件 mainClass 为 net.fabricmc.loader.impl.launch.knot.KnotClient。仅作身份回答，不含 API 承诺，**未实测**。",
+            "tooLowMeans": "声明 >=0.20.x 的 1.21.1 模组被拒",
+            "tooHighMeans": "模组按更高版本的 loader API 分支，而我们没有那些成员"
+          },
+          {
+            "id": "fabric",
+            "version": "",
+            "versionLine": "",
+            "basis": "查不到，留空不编。查过的文件与目录：上述两份 1.21.1 版本档案的 libraries 里都没有 fabric-api 条目（fabric-api 是模组、不是库，启动器档案的 libraries 本来就不含它）；D:/Minecraft/meta/libraries/net/fabricmc/ 只有 fabric-loader、intermediary、sponge-mixin 三个目录；对整个 D:/Minecraft/meta 做 grep -ril fabric-api 零命中。D:/Minecraft/profiles/** 不可触碰，没有查。",
+            "tooLowMeans": "暂无数字：依赖 fabric-api 版本的查询拿不到可比版本；先找到真实 fabric-api 制品再填",
+            "tooHighMeans": "同上——若将来随手填一个偏高值，模组会认为那些类在、实际不在，迟早在 NoClassDefFoundError 上崩"
+          }
+        ]
+      }
+    ]
+  },
   "minecraftVersions": {
     "note": "多版本档案：这张表只回答「哪些 MC 版本我们知道长什么样」，不参与区间求值——求值仍只按 identities[id=minecraft] 那一个目标版本。knownVersions 与这里的行必须一一对应，版本号只许有一个来源。clientMappings 的 absent 是合法态（去混淆版本本该没有表），与「表丢了」（present 却没有内容）必须是两个值，不许折起来；remap 只许 required|identity 两个值，第三个值在 L3 那栏没有分支，加了就是「定义了没人消费」。",
     "rows": [

@@ -3,7 +3,6 @@ package dev.unimute.host;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dev.unimute.host.builtin.ModsScreenView;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -31,7 +30,7 @@ class ScreenViewBytesTest {
 
     @Test
     void modsScreenExtendsVanillaScreenAndOverridesTheMembersTheGameCalls() {
-        List<String> methods = classOf(ModsScreenView.class).methods();
+        List<String> methods = classOf("dev/unimute/host/builtin/ModsScreenView").methods();
         assertTrue(methods.contains("<init>(Lnet/minecraft/class_2561;)V"), methods.toString());
         assertTrue(methods.contains("method_25426()V"), methods.toString());
         assertTrue(methods.contains("method_25394(Lnet/minecraft/class_332;IIF)V"), methods.toString());
@@ -41,12 +40,22 @@ class ScreenViewBytesTest {
     /** 渲染方法必须是直线代码：转发一行，任何分支都说明有人又把逻辑塞回屏幕类里了。 */
     @Test
     void renderForwarderHasNoBranches() {
-        assertEquals(List.of(), classOf(ModsScreenView.class).branches(), "模组屏的渲染里出现了分支");
+        assertEquals(List.of(), classOf("dev/unimute/host/builtin/ModsScreenView").branches(), "模组屏的渲染里出现了分支");
     }
 
     /** 屏幕类自己的字节：从 classpath 读，读不到就是打包漏了这个类（那这一屏永远打不开）。 */
-    private static Shape classOf(Class<?> view) {
-        String resource = "/" + view.getName().replace('.', '/') + ".class";
+    /**
+     * 按**内部名**读字节，不拿类字面量。
+     *
+     * <p>为什么不是 {@code classOf(ModsScreenView.class)}：类字面量会让 JVM 真的去加载它，于是测试运行期
+     * 必须先有它整条父链——{@code net.minecraft.class_437}、以及那之上的 brigadier / authlib。给测试
+     * classpath 补游戏库是一条走不完的路（补了 brigadier 又要 authlib），而且补进去之后，靠夹具构造
+     * `class_364` 的用例会改去解析真类型，把「夹具」验成「真环境」。
+     *
+     * <p>本用例问的是**字节长什么样**，不是「它能不能被加载」——后者只有实机启动能证。
+     */
+    private static Shape classOf(String internalName) {
+        String resource = "/" + internalName + ".class";
         byte[] bytes;
         try (InputStream stream = ScreenViewBytesTest.class.getResourceAsStream(resource)) {
             if (stream == null) {

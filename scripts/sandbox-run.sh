@@ -26,13 +26,22 @@
 #   --probe           构建并装上 tick 探针（scripts/tickprobe）
 #   --log <file>      日志文件（默认 <sandbox>/out/run-<时间戳>.log）
 #   --no-run          只把命令行打印出来，不启动
-#   --mod-mappings <tiny>  模组字节 mojmap→intermediary 投影表（等价于 UNIMUTE_MOD_MAPPINGS）
+#   --entry-jar <jar> 要验的那只入口 jar（等价于 UNIMUTE_ENTRY_JAR）。**不给就失败**（ENTRY_JAR_UNSPECIFIED）：
+#                     出厂那只带 12 个 bundled 真库，现场自打那只不带，拿后者验出来的结论不能代表发布物。
+#   --self-build-entry-jar
+#                     明确要求「拿 build/classes + tools 现打一只」——只有想单独验源码树时才用；
+#                     每次都会打出 ENTRY_JAR source=self-built 那一行（path/bytes/sha256 齐全）。
+#   --mod-mappings <tiny>  模组字节 mojmap→intermediary 投影表，**可重复**（多张表按路径分隔符拼成一个值）
+#   --extra-jvm-arg <arg>  追加一个 JVM 参数（可重复；等价于 UNIMUTE_EXTRA_JVM_ARGS，那条按空格拆多个）
 #
 # 环境变量：UNIMUTE_VERSION（默认 1.20.1）、UNIMUTE_MAX_HEAP（默认 2G）、UNIMUTE_METASPACE（默认 512m）、
 #           UNIMUTE_MAPPINGS（intermediary mappings.tiny 路径；不给则接缝按 MAPPINGS_ABSENT 拒绝，这是设计不是缺陷）、
 #           UNIMUTE_ENTRY_JAR（外部入口 jar，等价于 --entry-jar）、
-#           UNIMUTE_MOD_MAPPINGS（模组字节 mojmap→intermediary 投影表；**没有默认值、不猜路径**。不给就不传，
+#           UNIMUTE_MOD_MAPPINGS（模组字节 mojmap→intermediary 投影表，可给多张、按路径分隔符分隔
+#           （Windows `;`、其它 `:`）；**没有默认值、不猜路径**。不给就不传，
 #           由宿主按 MOD_MAPPINGS_ABSENT 拒绝——拿别的表顶上只会让 Forge 模组的类名错位，而错位发生在运行期）、
+#           UNIMUTE_EXTRA_JVM_ARGS（空格分隔的额外 JVM 参数，逐个 --jvm-arg 追加，例如
+#           "-Dunimute.ui.selftest=mods"；**我们自己不拼 BootMain 命令行**，每个自证开关都走这一条）、
 #           UNIMUTE_REPO_ROOT（产物所在源码树；驱动脚本与产物分处两棵树时必须给，默认本脚本所在的树）
 #
 # 退出码：0 正常结束 / 1 引导链拒绝 / 3 子 JVM 非零退出 / 4 超时仍在跑；2 是本脚本自己的用法与安全检查错误。
@@ -43,10 +52,29 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 WORKTREE=$(cd "$HERE/.." && pwd)
 
 SANDBOX=${HOME}/.capy/work/mc-sandbox
-# 外部指定的入口 jar（也可以走同名环境变量）：指定了就不再自打。
+# 外部指定的入口 jar（也可以走同名环境变量）。**没有默认值**：不给就失败。
 ENTRY_JAR_OVERRIDE=${UNIMUTE_ENTRY_JAR:-}
+# 现打入口 jar 是**显式**选项，不是缺省：自打那只的装配路径（build/classes + tools）与出厂那只不同，
+# 用它验出来的结论不能代表发布物——实测代价：ponder/flywheel 报「缺少类型
+# com.electronwill.nightconfig.core.UnmodifiableConfig」，而那个类只存在于出厂那只（dist/…，带 12 个 bundled
+# 真库），薄 jar 里 0 个。整轮验收因此验的是一只不会出厂的 jar。
+SELF_BUILD_ENTRY_JAR=0
 # 模组字节的 mojmap→intermediary 投影表。没有默认值：猜一个路径等于替宿主决定用哪张表。
-MOD_MAPPINGS=${UNIMUTE_MOD_MAPPINGS:-}
+# 它是**多张**：mojmap→intermediary 与 srg→intermediary 是两张不同的表，宿主按路径分隔符切开逐个用。
+# 实测脚枪：脚本原来只留最后一个 --mod-mappings，于是产品只拿到一张表，Create 的四件制品全体入口点
+# NoClassDefFoundError: net/minecraft/...（官方名）——错的是我们的命令行，报错却指向模组。
+MOD_MAPPINGS_LIST=()
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) MOD_MAPPINGS_SEP=';' ;;
+    *) MOD_MAPPINGS_SEP=':' ;;
+esac
+if [ -n "${UNIMUTE_MOD_MAPPINGS:-}" ]; then
+    IFS="$MOD_MAPPINGS_SEP" read -r -a _mm_from_env <<< "${UNIMUTE_MOD_MAPPINGS}"
+    MOD_MAPPINGS_LIST+=("${_mm_from_env[@]}")
+fi
+# 额外 JVM 参数：环境变量按空格拆，--extra-jvm-arg 可重复。默认空 ⇒ 命令行一字不变。
+EXTRA_JVM_ARGS=${UNIMUTE_EXTRA_JVM_ARGS:-}
+EXTRA_JVM_ARG_LIST=()
 TIMEOUT=240
 PROBE=0
 LOG=""
@@ -78,9 +106,11 @@ while [ $# -gt 0 ]; do
         --probe) PROBE=1; shift ;;
         --log) LOG=$2; shift 2 ;;
         --entry-jar) ENTRY_JAR_OVERRIDE=$2; shift 2 ;;
-        --mod-mappings) MOD_MAPPINGS=$2; shift 2 ;;
+        --self-build-entry-jar) SELF_BUILD_ENTRY_JAR=1; shift ;;
+        --mod-mappings) MOD_MAPPINGS_LIST+=("$2"); shift 2 ;;
+        --extra-jvm-arg) EXTRA_JVM_ARG_LIST+=("$2"); shift 2 ;;
         --no-run) RUN=0; shift ;;
-        -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,36p' "$0"; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit $USAGE_EXIT ;;
     esac
 done
@@ -111,19 +141,25 @@ for jar in "$SANDBOX"/tools/*.jar; do
 done
 [ -n "$TOOL_JARS" ] || fail "沙箱 tools/ 下缺 tool jar（jackson）：$SANDBOX/tools"
 
-# 入口 jar 的来源有两种，**外部指定优先**：
-#   1. UNIMUTE_ENTRY_JAR / --entry-jar 指定一份打过并核对过的产物 —— 直接用，绝不自打。
-#      自打会把调用方刚核对过的那份覆盖掉（实测：连吃四次 NoClassDefFoundError: ObjectMapper，
-#      因为现场打的 classes-only jar 没有 jackson，而它顶掉了核对通过的产物）。
-#   2. 没指定时现场打：classes + $SANDBOX/tools/*.jar 一起塞进去（classes-only 的 jar 缺 jackson，
-#      真启动会在 SplashMods 里 NoClassDefFoundError）。
+# 入口 jar 必须**显式**指明来源，脚本不再替调用方猜：
+#   1. UNIMUTE_ENTRY_JAR / --entry-jar 指定一份打过并核对过的产物 —— 这就是要验的发布物。
+#   2. --self-build-entry-jar 要求现场打：classes + $SANDBOX/tools/*.jar 一起塞进去
+#      （classes-only 的 jar 缺 jackson，真启动会在 SplashMods 里 NoClassDefFoundError）。
+#   3. 两个都没给 → [ENTRY_JAR_UNSPECIFIED] 失败。
+# 为什么不再默认自打：产品走 A（dist 胖 jar，带 12 个 bundled 真库）、验收走 B（脚本现打薄 jar），
+# 两边都在、都绿，但**验的不是要发的东西**——ponder/flywheel 那条「缺少类型 UnmodifiableConfig」
+# 就是这么来的：那个类在出厂那只里，在现打这只里一个都没有。
+if [ -n "${ENTRY_JAR_OVERRIDE:-}" ] && [ "$SELF_BUILD_ENTRY_JAR" = "1" ]; then
+    fail "[ENTRY_JAR_CONFLICT] 同时给了 --entry-jar/UNIMUTE_ENTRY_JAR 与 --self-build-entry-jar：要验哪一只说清楚，别让脚本替你选"
+fi
 if [ -n "${ENTRY_JAR_OVERRIDE:-}" ]; then
     ENTRY_JAR=$ENTRY_JAR_OVERRIDE
     [ -f "$ENTRY_JAR" ] || fail "指定的入口 jar 不存在: $ENTRY_JAR"
     ENTRY_SOURCE=external
-else
+elif [ "$SELF_BUILD_ENTRY_JAR" = "1" ]; then
     ENTRY_JAR="$SANDBOX/unimute-boot-$$.jar"
     ENTRY_SOURCE=self-built
+    echo "ENTRY_JAR_WARN source=self-built 这是现场打的那只（build/classes + tools），装配路径与出厂 dist/ 不同，结论不代表发布物" >&2
     STAGE=$(mktemp -d)
     cp -r "$WORKTREE/build/classes/java/main"/. "$STAGE"/ || fail "拷贝 build/classes 失败"
     for tool in "$SANDBOX"/tools/*.jar; do
@@ -136,6 +172,8 @@ else
         "$JAVA_HOME/bin/jar" --create --file "$(cygpath -w "$ENTRY_JAR")" --date=2026-01-01T00:00:00Z . >/dev/null
     ) || fail "无法从 build/classes + tools 打出入口 jar: $ENTRY_JAR"
     rm -rf "$STAGE"
+else
+    fail "[ENTRY_JAR_UNSPECIFIED] 没给 --entry-jar / UNIMUTE_ENTRY_JAR：要验的是出厂那只入口 jar（带 bundled 库）；现场自打那只（build/classes + tools）的装配路径与发布物不同，拿它验出来的结论不代表发布物。要验发布物就 --entry-jar <dist/unimute-boot-*.jar>，确实要打源码树那只再加 --self-build-entry-jar。"
 fi
 echo "ENTRY_JAR source=$ENTRY_SOURCE path=$ENTRY_JAR bytes=$(stat -c %s "$ENTRY_JAR") sha256=$(sha256sum "$ENTRY_JAR" | cut -d' ' -f1)"
 
@@ -166,14 +204,52 @@ BOOT_CMD+=(--jvm-arg "-Dunimute.repoRoot=$(cygpath -w "${UNIMUTE_REPO_ROOT:-$WOR
 # （class_*），没有这张表 Forge 模组一个都装不上。规矩同 UNIMUTE_MAPPINGS：给了就必须存在且可读，
 # **启动前失败并点名**（带病启动的表现是模组内 NoClassDefFoundError，账会记到模组头上）；
 # 不给就不传，由宿主按 MOD_MAPPINGS_ABSENT 拒绝，这是设计不是缺陷。
-if [ -n "$MOD_MAPPINGS" ]; then
-    [ -e "$MOD_MAPPINGS" ] || fail "mod mappings 文件不存在: $MOD_MAPPINGS"
-    [ -f "$MOD_MAPPINGS" ] || fail "mod mappings 不是普通文件: $MOD_MAPPINGS"
-    [ -r "$MOD_MAPPINGS" ] || fail "mod mappings 读不了: $MOD_MAPPINGS"
-    BOOT_CMD+=(--jvm-arg "-Dunimute.modMappings=$(cygpath -w "$MOD_MAPPINGS")")
-    echo "MOD_MAPPINGS path=$MOD_MAPPINGS bytes=$(stat -c %s "$MOD_MAPPINGS") sha256=$(sha256sum "$MOD_MAPPINGS" | cut -d' ' -f1)"
+if [ "${#MOD_MAPPINGS_LIST[@]}" -gt 0 ]; then
+    # 逐张校验、逐张自证：只校验拼好的那一串，等于「缺一张也过得去」，而缺一张正是今晚的故障形态。
+    mod_mappings_joined=""
+    mod_mappings_index=0
+    for mod_mappings_table in "${MOD_MAPPINGS_LIST[@]}"; do
+        mod_mappings_index=$((mod_mappings_index + 1))
+        [ -n "$mod_mappings_table" ] || fail "[MOD_MAPPINGS_INVALID] 第 $mod_mappings_index 张表是空值（分隔符连写或首尾多余）"
+        [ -e "$mod_mappings_table" ] || fail "[MOD_MAPPINGS_INVALID] 第 $mod_mappings_index 张表不存在: $mod_mappings_table"
+        [ -f "$mod_mappings_table" ] || fail "[MOD_MAPPINGS_INVALID] 第 $mod_mappings_index 张表不是普通文件: $mod_mappings_table"
+        [ -r "$mod_mappings_table" ] || fail "[MOD_MAPPINGS_INVALID] 第 $mod_mappings_index 张表读不了: $mod_mappings_table"
+        echo "MOD_MAPPINGS table=$mod_mappings_index path=$mod_mappings_table bytes=$(stat -c %s "$mod_mappings_table") sha256=$(sha256sum "$mod_mappings_table" | cut -d' ' -f1)"
+        mod_mappings_joined="$mod_mappings_joined$( [ -n "$mod_mappings_joined" ] && printf '%s' "$MOD_MAPPINGS_SEP" )$(cygpath -w "$mod_mappings_table")"
+    done
+    BOOT_CMD+=(--jvm-arg "-Dunimute.modMappings=$mod_mappings_joined")
+    echo "MOD_MAPPINGS tables=$mod_mappings_index joined=$mod_mappings_joined"
 else
     echo "MOD_MAPPINGS absent（未传 --mod-mappings/UNIMUTE_MOD_MAPPINGS：Forge 制品的类名投影没有表，宿主将按 MOD_MAPPINGS_ABSENT 拒绝 Forge 模组）"
+fi
+
+# 额外 JVM 参数的直通道。为什么不许每次去手拼 BootMain 命令行：那等于绕开我们唯一的启动入口，
+# 每加一个自证开关（如 -Dunimute.ui.selftest=mods）都要重来一次，而且手拼的那条命令不会进 recipe、
+# 不会进日志，下次没人知道「这一轮到底带了哪些开关」。
+#
+# 格式错的三种形态一律**启动前就拒**，不许悄悄变成空的 --jvm-arg：
+#   ① 引号：我们按空格拆，不实现 shell 引号；带引号的值会被原样塞进去，java 会把它当成类名的一部分；
+#   ② 连续/首尾空白：那是空项，按空格拆会静默丢掉它——恰恰是「不许吞」的那种；
+#   ③ 不以 - 开头的 token：java 会把第一个非 - 开头的实参当成主类名，游戏根本起不来。
+if [ -n "$EXTRA_JVM_ARGS" ]; then
+    case "$EXTRA_JVM_ARGS" in
+        *'"'*|*"'"*) fail "[EXTRA_JVM_ARGS_INVALID] 值里带引号：$EXTRA_JVM_ARGS（按空格拆，不实现 shell 引号）" ;;
+    esac
+    if [[ "$EXTRA_JVM_ARGS" =~ ^[[:space:]]|[[:space:]]\$|[[:space:]][[:space:]] ]]; then
+        fail "[EXTRA_JVM_ARGS_INVALID] 值里有空项（首/尾或连续空白）：$EXTRA_JVM_ARGS"
+    fi
+    read -r -a _extra_from_env <<< "$EXTRA_JVM_ARGS"
+    EXTRA_JVM_ARG_LIST+=("${_extra_from_env[@]}")
+fi
+for _extra in ${EXTRA_JVM_ARG_LIST[@]+"${EXTRA_JVM_ARG_LIST[@]}"}; do
+    case "$_extra" in
+        -*) ;;
+        *) fail "[EXTRA_JVM_ARGS_INVALID] 这一个不以 - 开头，会被 java 当成主类名：$_extra" ;;
+    esac
+    BOOT_CMD+=(--jvm-arg "$_extra")
+done
+if [ "${#EXTRA_JVM_ARG_LIST[@]}" -gt 0 ]; then
+    echo "EXTRA_JVM_ARGS count=${#EXTRA_JVM_ARG_LIST[@]} args=${EXTRA_JVM_ARG_LIST[*]}"
 fi
 
 if [ -n "${UNIMUTE_SPLASH_DUMP:-}" ]; then
@@ -235,29 +311,19 @@ tick_first=$(grep -a -o -E "ticks=[0-9]+" "$LOG" | head -1 | cut -d= -f2)
 tick_last=$(grep -a -o -E "ticks=[0-9]+" "$LOG" | tail -1 | cut -d= -f2)
 tick_lines=$(grep -a -c "TICKPROBE" "$LOG")
 crashes=$(grep -a -c 'Exception in thread "main"' "$LOG")
-# 只查游戏进程自己输出的行：脚本回显的 RUN_COMMAND 里本来就有 unimute 字样，不能算泄漏。
-# 品牌泄漏只看**品牌文本**：客户端日志行里（`[hh:mm:ss] [线程/级别]:` 起头），去掉文件与路径之后，
-# 还剩 Forge / FML / earlydisplay / KnotClient 这几个词，才算门面不是我们的。
-# 实测假阳性：这条判据曾把 `mod=cloth-config-…-forge.jar` 里的 `forge` 数成泄漏，于是这个数永远是 1，
-# 谁也没法用它判断「门面是不是我们的」。所以排除规则写死成两层：① 只认客户端日志行；② 先剥掉
-# 制品文件名、URL、绝对路径，再在剩下的文字里数品牌词——文件名与路径不是品牌。
-brand_scan=$(awk '
-  {
-    if ($0 !~ /^\[[0-9][0-9]:[0-9][0-9]:[0-9][0-9]\]/) next          # 只认客户端日志行
-    line = $0
-    gsub(/[A-Za-z0-9_.@+~\/-]*\.jar/, "", line)                    # 制品文件名
-    gsub(/[a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^ ]+/, "", line)             # URL
-    gsub(/[A-Za-z]:[\\\/][^ ]+/, "", line)                          # Windows 绝对路径
-    gsub(/\/[A-Za-z0-9_.@+~\/-]{2,}/, "", line)                      # 仓内/沙箱路径
-    if (tolower(line) ~ /(forge|fml|earlydisplay|knotclient)/) {
-      hits++
-      print "brand_leaks_line=" substr($0, 1, 200)
-    }
-  }
-  END { printf "count=%d\n", hits + 0 }
-' "$LOG")
-brand=$(printf '%s\n' "$brand_scan" | sed -n 's/^count=//p')
-printf '%s\n' "$brand_scan" | grep -v '^count=' >&2
+# 品牌泄漏只看**品牌面**：窗口标题（UNIMUTE_TITLE）、我们注入的资源包（UNIMUTE_UI）、失败页文案
+# （UNIMUTE_FAILURE）。报表行（`abandoned create（FORGE）…`）、模组类名（`FlywheelForge#<init>`）、
+# 游戏与模组自己的行一律不进来——旧口径把这几类都数成泄漏，于是我们越诚实交代这个数越大
+# （实测 create-selftest.log 是 1499，而品牌面里一条都没有）。尺子本身在 scripts/brand-leaks.sh，
+# 那边有正反两条用例；这里只取它的两个数。
+brand=$(bash "$HERE/brand-leaks.sh" --count "$LOG")
+brand_surface=$(bash "$HERE/brand-leaks.sh" --surface "$LOG")
+bash "$HERE/brand-leaks.sh" "$LOG" | grep -E '^(BRAND_LEAK_LINE|BRAND_LEAKS_NOTE) ' >&2 || true
+# surface=0 时那个 0 不是证据：这一轮没有任何品牌面行可查（例如根本没走到设标题那一步）。
+brand_note=""
+if [ "${brand_surface:-0}" -eq 0 ]; then
+    brand_note="   （本次没有品牌面可查：surface=0，这个 0 不算证据）"
+fi
 
 # 三项同看，缺一项就把「崩了」和「拒绝了」混成一个数。
 refusal_code=$(grep -a -o -m1 -E 'UNIMUTE_LAUNCH_REFUSED code=[A-Z_]+' "$LOG" | cut -d= -f2)
@@ -303,9 +369,9 @@ echo "atlas:        $atlas"
 echo "spawn area:   $spawn_lines lines  first=${spawn_first:-none} last=${spawn_last:-none}"
 echo "tick lines:   $tick_lines   first=${tick_first:-none} last=${tick_last:-none}"
 echo "main loop:    $lag_lines line(s) matching \"Can't keep up | 后运行了\"（主循环判据）"
-echo "brand leaks:  $brand   (Forge/FML/earlydisplay/KnotClient, 必须为 0)"
+echo "brand leaks:  $brand / surface=$brand_surface   (品牌面里的 Forge/FML/earlydisplay/KnotClient，必须为 0)$brand_note"
 echo 'main exceptions: '"$crashes"
-echo "SANDBOX_VERDICT verdict=$VERDICT crash_source=${crash_source:-none} exit=$CODE child_exit=${child_exit:-none} progress_steps=$progress_steps main_exceptions=$crashes refusal=${refusal_code:-none} atlas=$atlas spawn=$spawn_lines tick_lines=$tick_lines brand_leaks=$brand"
+echo "SANDBOX_VERDICT verdict=$VERDICT crash_source=${crash_source:-none} exit=$CODE child_exit=${child_exit:-none} progress_steps=$progress_steps main_exceptions=$crashes refusal=${refusal_code:-none} atlas=$atlas spawn=$spawn_lines tick_lines=$tick_lines brand_leaks=$brand brand_surface=${brand_surface:-0}"
 
 # `last-success.sh` 这个名字只配给 RAN：退出码 0/4 但一条进度行都没有的启动不是成功，照着它复现只会复现一次没跑起来。
 if [ "$VERDICT" = "RAN" ]; then

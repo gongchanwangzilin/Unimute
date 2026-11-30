@@ -159,17 +159,24 @@ class ModifyArgTest {
                 resolveRefusals(plan, pingHost).stream().map(ArgRefusal::code).toList());
     }
 
+    /**
+     * 裸名 target 是上游合法的成员选择器（{@code MemberInfo.parse} 在缺 {@code (} 与 {@code :} 时把描述符
+     * 留成 {@code null}，{@code BeforeInvoke.java:170} 据此退到 permissive 二次搜索），因此这条声明缺席、
+     * 同一类的其余声明照常承载，而不是把整类判成模组缺陷。
+     */
     @Test
-    void targetWithoutDescriptorIsRefusedInsteadOfMatchingByName() {
-        List<ArgRefusal> refusals = parseRefusals(ArgFixture.mixin("com.example.mixin.RenderMixin")
+    void targetWithoutDescriptorIsAGapInsteadOfARefusal() {
+        ArgParseResult result = new ArgInjectionParser().parse(ArgFixture.mixin("com.example.mixin.RenderMixin")
                 .targets(HOST)
                 .handler("onArg", "(I)I", ArgFixture.MODIFY_ARG, elements -> elements
                         .selectors("call()V")
-                        .at("INVOKE", "Sink.mix")
+                        .at("INVOKE", "mix")
                         .index(0))
                 .build());
 
-        assertEquals(List.of(ArgRefusalCode.AT_TARGET_WITHOUT_DESCRIPTOR),
-                refusals.stream().map(ArgRefusal::code).toList());
+        ArgParseResult.Accepted accepted = assertInstanceOf(ArgParseResult.Accepted.class, result);
+        assertEquals(List.of(), accepted.plans());
+        assertEquals(List.of(ArgGapCode.AT_TARGET_WITHOUT_DESCRIPTOR_UNSUPPORTED),
+                accepted.gaps().stream().map(ArgGap::code).toList());
     }
 }

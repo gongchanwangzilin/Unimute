@@ -32,8 +32,37 @@ public enum InjectionRejectionCode {
     /** 选择器驱动型注解没有给出 {@code at}。 */
     AT_MISSING,
 
-    /** {@code at.value} 不在 {@link AtKind} 词表内。 */
+    /**
+     * {@code at.value} 既不在 {@link AtKind} 词表内，也不像类名：它只可能是模组自己在 Mixin 配置
+     * 的 {@code plugin} 里注册的注入点 id（也可能就是拼写错了）。
+     *
+     * <p>我们不执行模组的 Mixin 插件，所以拿不到那个注入点的语义——这是<b>我们的能力边界</b>，
+     * 理由行必须写清这一点，不许记成「模组写了个不存在的注入点」。
+     */
     AT_KIND_UNKNOWN,
+
+    /**
+     * {@code at.value} 是一个类名形态的自定义 {@code InjectionPoint}（上游 {@code At.value} 允许直接写
+     * 注入点实现的全限定类名，见 {@code At.java} 的 {@code value()} javadoc）。
+     *
+     * <p>要跑它得上游那样把那个类实例化、交给它做 {@code find}，我们不执行模组的注入点实现：
+     * 这是我们的缺口，模组本身合法。
+     */
+    AT_CUSTOM_INJECTION_POINT_UNSUPPORTED,
+
+    /**
+     * {@code at.slice="name"} 指向的命名 slice 我们给不出来（只承载了一条 slice，或者 id 对不上）。
+     *
+     * <p>上游 {@code At.slice()} 是按 id 从多条 {@code @Slice} 里选一条（{@code At.java:124}）；
+     * 我们只承载单条，选不中就得拒绝——按第一条算会把注入点悄悄挪到另一段代码里。
+     */
+    AT_SLICE_SELECTION_UNSUPPORTED,
+
+    /**
+     * 注解上的 {@code slice} 写成了数组（{@code @Inject.slice()} 在上游是 {@code Slice[]}，
+     * {@code Inject.java:141}）。我们只承载一条，多条就分不清按哪段搜索。
+     */
+    SLICE_ARRAY_UNSUPPORTED,
 
     /** {@code at.value} 是已知种类，但该注解不接受这个注入点。 */
     AT_KIND_UNSUPPORTED,

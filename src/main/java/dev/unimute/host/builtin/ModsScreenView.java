@@ -41,6 +41,17 @@ public final class ModsScreenView extends class_437 {
         return ModsScreen.keyPressed(keyCode) | super.method_25404(keyCode, scanCode, modifiers);
     }
 
+    /**
+     * 滚轮：{@code Element#method_25401}（{@code mouseScrolled}，形参 (DDD)Z）转发进 {@link ModsScreen}。
+     *
+     * <p>与键盘那条同样用按位或：本屏字节里不许出现跳转指令，且 {@code super} 对滚轮没有副作用。
+     * 不接这一条，玩家滚不动，界面看起来就是「卡住了」，而日志里什么都没有。
+     */
+    @Override
+    public boolean method_25401(double mouseX, double mouseY, double amount) {
+        return ModsScreen.mouseScrolled(amount) | super.method_25401(mouseX, mouseY, amount);
+    }
+
     @Override
     public void method_25394(class_332 graphics, int mouseX, int mouseY, float delta) {
         super.method_25394(graphics, mouseX, mouseY, delta);

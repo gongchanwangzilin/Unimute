@@ -2,9 +2,9 @@ package net.minecraftforge.event;
 
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
-import net.minecraft.class_1132;
 import net.minecraft.class_1657;
 import net.minecraft.class_1937;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.class_3222;
 import net.minecraftforge.eventbus.api.Event;
 import net.minecraftforge.fml.LogicalSide;
@@ -61,9 +61,9 @@ public class TickEvent extends Event {
     public static class ServerTickEvent extends TickEvent {
 
         private final BooleanSupplier haveTime;
-        private final class_1132 server;
+        private final MinecraftServer server;
 
-        public ServerTickEvent(Phase phase, BooleanSupplier haveTime, class_1132 server) {
+        public ServerTickEvent(Phase phase, BooleanSupplier haveTime, MinecraftServer server) {
             super(Type.SERVER, LogicalSide.SERVER, phase);
             this.haveTime = Objects.requireNonNull(haveTime, "haveTime");
             this.server = server;
@@ -73,7 +73,7 @@ public class TickEvent extends Event {
             return haveTime.getAsBoolean();
         }
 
-        public class_1132 getServer() {
+        public MinecraftServer getServer() {
             return server;
         }
     }

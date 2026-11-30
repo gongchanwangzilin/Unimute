@@ -199,7 +199,6 @@ final class ModByteProjection {
      * @param binaryName 点分二进制名，只用于证据与缓存键
      * @param modId 归属模组 id，只用于证据
      * @return 可以直接 {@code defineClass} 的字节；不需要投影的类原样返回（同一个数组）
-     * @throws HostFailureException 字节引用了官方名，而本次启动没有可用映射表（{@link #MOD_MAPPINGS_ABSENT}）
      */
     static byte[] project(byte[] classBytes, String binaryName, String modId) {
         Loaded current = loaded();
@@ -207,14 +206,13 @@ final class ModByteProjection {
         if (ready.isEmpty()) {
             Optional<String> official = firstOfficialName(classBytes);
             if (official.isPresent()) {
-                throw new ModClassLoader.HostFailureException(HostFailure.refuseLoaderGap(
-                        COMPONENT,
-                        MOD_MAPPINGS_ABSENT,
-                        CLAUSE,
-                        modId,
+                // 没有表不是模组的错：表是我们产出的，缺表就是我们的债。按缺口继续加载并留一行，
+                // 让「原样带着官方名进了运行期」这件事在启动摘要里可见；--strict 下这条债会中止加载。
+                recordUnprojected(MOD_BYTES_NOT_PROJECTED, modId, binaryName, official.get(),
                         "模组 " + modId + " 的类 " + binaryName + " 引用按官方名拼的 " + official.get()
-                                + "，而本次启动没有可用的 mod 映射表（" + current.detail()
-                                + "）：带着官方名硬加载会让每一处引用都解析不到，报错却指向模组"));
+                                + "，本次没有可用的 mod 映射表（" + current.detail()
+                                + "，码 " + MOD_MAPPINGS_ABSENT + "）：该类按原样加载，"
+                                + "运行期走到那处引用时会以 NoClassDefFoundError 暴露，归因是我们缺表");
             }
             return classBytes;
         }
@@ -268,7 +266,7 @@ final class ModByteProjection {
         if (leftover.isPresent()) {
             String key = modId + "|" + leftover.get();
             if (reportedLeftovers.add(key)) {
-                HostBridge.recordGap(MOD_CLASS_NOT_PROJECTED,
+                recordUnprojected(MOD_CLASS_NOT_PROJECTED, modId, binaryName, leftover.get(),
                         "模组 " + modId + " 的类 " + binaryName + " 里 " + leftover.get()
                                 + " 仍在源命名空间（表里有它的类级行，却没被换掉）；本条按「制品+类」聚合，只报一次");
             }
@@ -278,6 +276,56 @@ final class ModByteProjection {
 
     /** 已经报过的「制品 + 官方名」：同一件事只占用一行，不按类刷屏。 */
     private final java.util.Set<String> reportedLeftovers = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
+     * 「没投影成」的缺口码：本次运行里模组字节引用了官方名，而映射表缺失或表里没有这一类。
+     *
+     * <p>码还没进 {@link dev.unimute.failure.CapabilityGapCodes}——那张表归 主（L1）。登记后
+     * 这一行要换成常量引用，报告口径不变。
+     */
+    static final String MOD_BYTES_NOT_PROJECTED = "MOD_BYTES_NOT_PROJECTED";
+
+    /** 本次运行尚未进报告的未投影缺口。按「制品 + 官方名」去重，一条声明只占一行。 */
+    private static volatile List<HostRunner.Gap> unprojectedGaps = List.of();
+
+    private static final java.util.Set<String> unprojectedKeys = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
+     * 记一条「这个类没能投影」。
+     *
+     * <p>为什么它是缺口而不是拒绝：表是我们产出的，缺表是我们的债；按既定口径默认继续加载、
+     * 留一行带码的证据，{@code --strict} 才中止。拒绝会把一件正常模组判死，而且日志会把原因
+     * 指向模组——那是归因反了方向。
+     */
+    private static void recordUnprojected(
+            String code, String modId, String binaryName, String official, String detail) {
+        if (!unprojectedKeys.add(modId + "|" + official)) {
+            return;
+        }
+        synchronized (ModByteProjection.class) {
+            List<HostRunner.Gap> lines = new java.util.ArrayList<>(unprojectedGaps);
+            lines.add(new HostRunner.Gap(code, modId, binaryName + ": " + detail));
+            unprojectedGaps = List.copyOf(lines);
+        }
+    }
+
+    /** 本次运行开始：清掉上一次运行的账。 */
+    static void resetGaps() {
+        synchronized (ModByteProjection.class) {
+            unprojectedGaps = List.of();
+            unprojectedKeys.clear();
+        }
+    }
+
+    /** 取走本次运行记下的未投影缺口（取走即清空，报告只印一次）。 */
+    static List<HostRunner.Gap> takeGaps() {
+        synchronized (ModByteProjection.class) {
+            List<HostRunner.Gap> lines = unprojectedGaps;
+            unprojectedGaps = List.of();
+            unprojectedKeys.clear();
+            return lines;
+        }
+    }
 
     // ---- 加载 ----
 

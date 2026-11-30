@@ -965,6 +965,10 @@ public final class LoaderMain {
                 out.println("gap-count " + count.getKey() + " x" + count.getValue());
             }
         }
+        // 落地程度三态与通过率判决是两条轴：这一行只说「进没进运行期、有没有缺口」。
+        // 缺口件在这里是 PARTIALLY_EFFECTIVE，而在通过率那一栏记的是「我方债」，不算通过。
+        out.println("verdict " + (report.gaps().isEmpty() ? "FULLY_EFFECTIVE" : "PARTIALLY_EFFECTIVE")
+                + " gaps=" + report.gaps().size());
         out.println(report.degradedSummary());
         printGaveUp(report, injection, mods, out);
         List<LoadRefusal> refusalList = outcome instanceof HostRunner.Outcome.Refused refused

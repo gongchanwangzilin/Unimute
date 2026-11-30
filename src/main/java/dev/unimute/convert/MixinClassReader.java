@@ -428,7 +428,7 @@ public final class MixinClassReader {
         @Override
         public void visit(String name, Object value) {
             if ("targets".equals(name) && value instanceof String target) {
-                rawTargets.add(target);
+                rawTargets.add(targetName(target));
             }
             if ("value".equals(name) && value instanceof Type type) {
                 classNames.add(type.getClassName());
@@ -460,7 +460,7 @@ public final class MixinClassReader {
                     @Override
                     public void visit(String elementName, Object elementValue) {
                         if (elementValue instanceof String target) {
-                            rawTargets.add(target);
+                            rawTargets.add(targetName(target));
                         }
                     }
                 };
@@ -475,6 +475,23 @@ public final class MixinClassReader {
     }
 
     private record Targets(List<String> classNames, List<String> rawTargets, OptionalInt priority) {}
+
+    /**
+     * {@code @Mixin(targets = ...)} 的字符串写法有两种，都要落到点分名。
+     *
+     * <p>上游 {@code @Mixin.targets} 是 {@code String[]}，模组常写内部名 {@code a/b/C}（sodium 0.5.13 的
+     * {@code OutlineVertexConsumerMixin} 就写 {@code net/minecraft/class_4618$class_4586}），也有人写描述符
+     * {@code La/b/C;}。UMIR 的 {@code InjectionTarget.targetClass} 是点分名，留着斜杠或 {@code L…;} 时
+     * 下游按类名查索引永远查不到——那会被报成「目标类解析不到」，看起来像索引缺类，其实是我们的转换没归一。
+     * 这里只做形态归一，不做任何映射：换名仍然只由 refmap 与 {@code TargetProjection} 决定。
+     */
+    private static String targetName(String target) {
+        String text = target.trim();
+        if (text.length() > 2 && text.startsWith("L") && text.endsWith(";")) {
+            text = text.substring(1, text.length() - 1);
+        }
+        return text.replace('/', '.');
+    }
 
     /** 收集 {@code method = {...}} 选择器。 */
     /**

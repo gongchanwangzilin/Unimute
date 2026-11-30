@@ -1502,5 +1502,15 @@
     "parentCommit" : "b1e1ed0821840b2922c2052d27167e57349ae3ea",
     "changed" : [ "build.gradle", "records/round19/removal-1905.json", "src/test/java/dev/unimute/failure/CapabilityGapCarryTest.java", "src/test/java/dev/unimute/failure/LoadReportTest.java" ],
     "reason" : "新增 1 项、变更 2 项、移除 1 项——新增 records/round19/removal-1905.json；变更 build.gradle、src/test/java/dev/unimute/failure/LoadReportTest.java；移除 src/test/java/dev/unimute/failure/CapabilityGapCarryTest.java；依据 CLS-003：CapabilityGap 的 partial-carry 层与 LoadReport#writeJson 在产品里零消费点（审计器 test-only、全树无调用），按「没有消费者不许造调用点」删除，测试随被测对象移除"
+  }, {
+    "seq" : 150,
+    "version" : "1.2.177",
+    "manifestSha256" : "09682ec1ed5742e04bbea35a7517c78b4052ce025fa9a51aaae9e6269ca8b7fd",
+    "anchorSha256" : "29c8d1d98322a1a1e7596253cb883f424be2c8d807d55b606c845a538cc16308",
+    "previousEntrySha256" : "1b53ecd5096c3b6999a51a79c4e70e01879144da2e5fa7744342d595f4a921ac",
+    "commit" : "a829ac50e979c32e6d1c2c07faefdbc109b99ca7",
+    "parentCommit" : "19aa7f1c196d2d648aa10b7c34db7b030907b53f",
+    "changed" : [ "build.gradle", "src/test/java/dev/unimute/convert/InstanceEvidencePassThroughTest.java", "src/test/java/dev/unimute/convert/TinyNamespaceGuardTest.java", "src/test/java/dev/unimute/preflight/host/HostMemberAccessTest.java", "src/test/java/dev/unimute/preflight/host/IdentityClassNameStillNeedsRowTest.java" ],
+    "reason" : "新增 3 项、变更 2 项、移除 0 项——新增 src/test/java/dev/unimute/convert/InstanceEvidencePassThroughTest.java、src/test/java/dev/unimute/convert/TinyNamespaceGuardTest.java、src/test/java/dev/unimute/preflight/host/IdentityClassNameStillNeedsRowTest.java；变更 build.gradle、src/test/java/dev/unimute/preflight/host/HostMemberAccessTest.java；依据 CLS-006：L2 把实例证据做成实质化判定的第一级并新增三条用例，L3 删掉重复的 AccessDecision#injectable 并同步其用例"
   } ]
 }

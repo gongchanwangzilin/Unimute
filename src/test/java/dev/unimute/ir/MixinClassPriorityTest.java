@@ -2,6 +2,7 @@ package dev.unimute.ir;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.unimute.ir.UmIr.MixinClass;
@@ -63,9 +64,11 @@ class MixinClassPriorityTest {
         MixinClass mixin = new MixinClass(
                 "a.b.Mixin", "a/b/Mixin.class", Side.BOTH, List.of(), ORIGIN, true, List.of());
 
-        assertTrue(
-                mixin.priority().isEmpty(),
-                "没读到就是空：用 1000 顶上会让「模组声明了 1000」与「我们没读」在数据上分不开");
+        // priority 从 OptionalInt 改成 Integer 之后，「没读到」的值是 null——语义没变
+        // （空与 1000 必须分得开），只是载体换了：序列化边界不吃 OptionalInt。
+        assertNull(
+                mixin.priority(),
+                "没读到就是 null：用 1000 顶上会让「模组声明了 1000」与「我们没读」在数据上分不开");
     }
 
     @Test

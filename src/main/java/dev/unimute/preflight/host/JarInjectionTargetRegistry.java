@@ -211,6 +211,13 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      * 而「装了几行别名」必须能被启动摘要打印出来，否则别名表就是又一次「定义了但没人看」。
      */
     private Optional<String> aliasAudit = Optional.empty();
+    /**
+     * 「声明者前缀用的是哪种写法」的台账行（{@code MIXIN_TARGET_QUALIFIER_FORM …}）。
+     *
+     * <p>两种写法语义相同、来源不同；不记的话，将来只能回答「我们认得」，答不出「按哪种理解的」。
+     * 一次加载建一份、解析是单线程的，列表不加同步。
+     */
+    private final List<String> qualifierForms = new ArrayList<>();
 
     public JarInjectionTargetRegistry(HostClassIndex index) {
         this(index, null, null, AccessWidenerView.empty());
@@ -913,6 +920,10 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 return unresolved(refuseMemberShape(className, memberText, "只有声明者前缀、没有成员名"));
             }
             // 前缀是更强的主张：成员声明在 owner 上。查找范围随之收窄到那个类型，而不是丢掉前缀。
+            // 留痕：两种前缀写法语义相同但来源不同，台账里必须能看出这次用的是哪一种。
+            qualifierForms.add("MIXIN_TARGET_QUALIFIER_FORM target=" + className + "#" + memberText
+                    + " form=" + qualified.form().name().toLowerCase(java.util.Locale.ROOT)
+                    + " owner=" + qualified.owner() + " member=" + qualified.member());
             return resolveIn(qualified.owner(), qualified.member(), namespace);
         }
         if (parsed instanceof SelectorResolver.Parsed.Descriptorless descriptorless) {
@@ -1091,6 +1102,12 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 // 链上有类型没索引到：候选之间的连带关系确认不了，这时连「第一条」都取不了。
                 return unresolved(refuseBareNameAmbiguous(className, memberText, candidates));
             }
+            if (spansBothKinds(walk.declarers().keySet())) {
+                // 同一个名字既是方法又是字段：上游的「取第一条」只针对**同名重载**（都是方法），
+                // 跨命名空间的同名不是重载。`@Inject(method=)` 只能是方法、`@Shadow` 只能是字段，
+                // 拿 ANY 来问的时候我们并不知道调用方要哪种，替它挑一个等于替它决定语义。
+                return unresolved(refuseBareNameAmbiguous(className, memberText, candidates));
+            }
             return chooseFirst(className, memberText, walk.declarers());
         }
         if (!walk.broken().isEmpty()) {
@@ -1099,6 +1116,20 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
         // 裸名（成员选择器只写名字，Mixin 上游允许）：唯一命中即定，多义列候选，一处都没命中才谈得上不存在。
         // 零命中不判 MALFORMED——那是语法真坏的串（"tick(" / "tick()Vx"）才用的码。
         return concludeMemberAbsent(className, memberText, walk.explored(), factsAt(className));
+    }
+
+    /**
+     * 候选里方法与字段同名并存。判据看的是成员文本自己的形态（{@code name(} / {@code name:}），
+     * 不看命名空间参数——正因为命名空间是 ANY 才会走到这里。
+     */
+    private static boolean spansBothKinds(Set<String> members) {
+        boolean method = false;
+        boolean field = false;
+        for (String member : members) {
+            method |= member.indexOf('(') >= 0;
+            field |= member.indexOf(':') >= 0;
+        }
+        return method && field;
     }
 
     private static final java.util.regex.Pattern BARE_NAME =
@@ -1203,6 +1234,11 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     }
 
     /** 观测行：{@code MIXIN_TARGET_FIRST_CANDIDATE_CHOSEN target=<t>#<m> chosen=<name+desc> skipped=N}。 */
+    /** 声明者前缀写法的台账行（见 {@link #qualifierForms}）。 */
+    public List<String> qualifierFormLines() {
+        return List.copyOf(qualifierForms);
+    }
+
     public List<String> choiceLines() {
         List<String> lines = new ArrayList<>();
         for (Choice choice : choices) {
@@ -1272,7 +1308,9 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     }
 
     private LoadRefusal refuseClassUnresolved(String className, String member) {
-        if (projection.isEmpty() && LoadedHostClasses.isMinecraftName(className)) {
+        if (projection.isEmpty()
+                && LoadedHostClasses.isMinecraftName(className)
+                && !LoadedHostClasses.isIntermediaryClassName(className)) {
             // 官方名 + 没有 mojmap↔intermediary 投影：我们连「它在不在」都判不了。
             // 记成 CLASS_UNRESOLVED 会把「我们少了一整张投影表」说成「模组指向的类不存在」——归因翻向模组，最贵的一类。
             return Refusals.capabilityGap(

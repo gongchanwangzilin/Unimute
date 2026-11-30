@@ -38,6 +38,44 @@ import org.objectweb.asm.Opcodes;
  */
 public final class ForgePatchSurfaceMain {
 
+    /**
+     * 名字对照走过的档位。查不到就按原名放行会让差集里凭空多出「新增」——所以每一档都要计数，
+     * 报表才能回答「这些新增里有多少其实是我们没对上」。
+     */
+    private enum Tier {
+        /** 本类 + 描述符，精确命中：表里就是这个类声明的名字。 */
+        SCOPED,
+        /** 全表同名 + 描述符：继承来的成员挂在**声明者**名下，选择器给的是子类。 */
+        GLOBAL_DESCRIPTOR,
+        /** 全表同名且只有一个对照：唯一解。 */
+        GLOBAL_NAME_ONLY,
+        /** 没有对照。 */
+        NONE
+    }
+
+    /**
+     * 一侧的读法：原版侧按原样读（它本来就是 intermediary），补丁侧要投两跳。
+     *
+     * <p>用 {@code projecting} 这个原始布尔区分，而不是让三张表为 {@code null}——上一版用
+     * {@code requireNonNull} 把 null 判据挪进构造器，结果原版侧一读就 NPE（本类当时根本跑不起来）：
+     * 「这一侧不需要投影」和「表本该有却没有」是两件事，前者是正常形态，后者要炸。
+     */
+    private record Projection(
+            boolean projecting, HostNameMappings toTarget, HostNameMappings memberNames, HostNameMappings toSrg) {
+
+        static Projection raw() {
+            return new Projection(false, null, null, null);
+        }
+
+        static Projection projecting(HostNameMappings toTarget, HostNameMappings memberNames, HostNameMappings toSrg) {
+            return new Projection(
+                    true,
+                    java.util.Objects.requireNonNull(toTarget, "目标命名空间表不得为空（缺表就没有投影可言）"),
+                    java.util.Objects.requireNonNull(memberNames, "成员表不得为空（缺表就分不清 identity 与没对上）"),
+                    toSrg);
+        }
+    }
+
     private enum Kind {
         CLASS_ADDED,
         CLASS_REMOVED,
@@ -99,9 +137,11 @@ public final class ForgePatchSurfaceMain {
                 ? HostNameMappings.fromTinyV2("srg", Path.of(single(options, "to-srg")))
                 : null;
 
-        Map<String, ClassFacts> vanilla = read(vanillaJar, null, null, null, null);
+        Map<String, ClassFacts> vanilla = read(vanillaJar, Projection.raw(), null, null);
         int[] unmappedMembers = new int[1];
-        Map<String, ClassFacts> patched = read(patchedJar, toIntermediary, memberNames, toSrg, unmappedMembers);
+        int[] tiers = new int[Tier.values().length];
+        Map<String, ClassFacts> patched = read(
+                patchedJar, Projection.projecting(toIntermediary, memberNames, toSrg), unmappedMembers, tiers);
 
         TreeSet<String> skipped = new TreeSet<>();
         TreeSet<String> forgeOwn = new TreeSet<>();
@@ -278,6 +318,9 @@ public final class ForgePatchSurfaceMain {
                 "surface.members.unresolved.name=" + memberUnresolved,
                 "surface.rows=" + written,
                 "surface.members.unmapped.names=" + unmappedMembers[0],
+                "surface.members.resolved.scoped=" + tiers[Tier.SCOPED.ordinal()],
+                "surface.members.resolved.global.descriptor=" + tiers[Tier.GLOBAL_DESCRIPTOR.ordinal()],
+                "surface.members.resolved.global.name.only=" + tiers[Tier.GLOBAL_NAME_ONLY.ordinal()],
                 "surface.mode=" + (partial ? "patch-subset" : "full"),
                 "surface.forge.own.classes=" + forgeOwn.size(),
                 "surface.not.compared=" + (partial ? "removed 类与成员在子集模式下不比" : "none"),
@@ -287,6 +330,9 @@ public final class ForgePatchSurfaceMain {
         Path properties = out.resolve(table.getFileName().toString().replace(".tsv", ".properties"));
         Files.write(properties, provenance.getBytes(StandardCharsets.UTF_8));
 
+        System.out.println("surface resolved scoped=" + tiers[Tier.SCOPED.ordinal()]
+                + " globalDesc=" + tiers[Tier.GLOBAL_DESCRIPTOR.ordinal()]
+                + " globalNameOnly=" + tiers[Tier.GLOBAL_NAME_ONLY.ordinal()]);
         System.out.println("surface classes+" + classAdded + " members+" + memberAdded + " unresolved=" + memberUnresolved
                 + " changed=" + classesChanged
                 + " removed=" + (classRemoved + memberRemoved) + " skipped=" + skipped.size()
@@ -325,10 +371,9 @@ public final class ForgePatchSurfaceMain {
      */
     private static Map<String, ClassFacts> read(
             Path jar,
-            HostNameMappings toTarget,
-            HostNameMappings memberNames,
-            HostNameMappings toSrg,
-            int[] unmappedOut)
+            Projection projection,
+            int[] unmappedOut,
+            int[] tierOut)
             throws IOException {
         Map<String, ClassFacts> classes = new TreeMap<>();
         int unmapped = 0;
@@ -340,7 +385,7 @@ public final class ForgePatchSurfaceMain {
                     continue;
                 }
                 byte[] bytes = zip.getInputStream(entry).readAllBytes();
-                Collector collector = new Collector(toTarget, memberNames, toSrg);
+                Collector collector = new Collector(projection, tierOut);
                 new ClassReader(bytes).accept(
                         collector,
                         ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
@@ -358,9 +403,11 @@ public final class ForgePatchSurfaceMain {
     }
 
     private static final class Collector extends ClassVisitor {
+        private final boolean projecting;
         private final HostNameMappings toTarget;
         private final HostNameMappings memberNames;
         private final HostNameMappings toSrg;
+        private final int[] tierOut;
         private String rawName;
         private String name;
         private int access;
@@ -368,14 +415,13 @@ public final class ForgePatchSurfaceMain {
         private final Map<String, Member> members = new TreeMap<>();
         private int unmappedMembers;
 
-        Collector(HostNameMappings toTarget, HostNameMappings memberNames, HostNameMappings toSrg) {
+        Collector(Projection projection, int[] tierOut) {
             super(Opcodes.ASM9);
-            // 这两张表由 main 从必填参数加载，缺一就根本走不到这里；用 requireNonNull 把「它们可能是 null」
-            // 这件事从分支里消掉——留着 `== null` 守卫时，缺表会被静默读成「这一条没有未解析原因」，
-            // 于是差集里凭空多出「新增」。{@code toSrg} 仍然可为 null（只有 mojmap 表时那一跳不存在）。
-            this.toTarget = java.util.Objects.requireNonNull(toTarget, "目标命名空间表不得为空（缺表就没有投影可言）");
-            this.memberNames = java.util.Objects.requireNonNull(memberNames, "成员表不得为空（缺表就分不清 identity 与没对上）");
-            this.toSrg = toSrg;
+            this.projecting = projection.projecting();
+            this.toTarget = projection.toTarget();
+            this.memberNames = projection.memberNames();
+            this.toSrg = projection.toSrg();
+            this.tierOut = tierOut;
         }
 
         @Override
@@ -415,6 +461,10 @@ public final class ForgePatchSurfaceMain {
                 // `<init>` / `<clinit>` 在上游成员表里没有行，这不是「没对上」。
                 return null;
             }
+            if (!projecting) {
+                // 原版侧本来就是目标命名空间，没有「对不上」这回事。
+                return null;
+            }
             if (toSrg != null && !toSrg.covers(rawName)) {
                 return "owner-not-in-mojmap-srg";
             }
@@ -433,8 +483,11 @@ public final class ForgePatchSurfaceMain {
                         ? "srg-name-without-intermediary-row（SRG 名却查不到行：桥接/合成成员，计入我方缺口）"
                         : null;
             }
-            if (memberNames.mappedMember(ownerKey, name, descriptorKey, kind).isPresent()) {
+            if (resolve(name, descriptor, kind) != Tier.NONE) {
                 return null;
+            }
+            if (ambiguousGlobally(name, kind)) {
+                return "name-ambiguous-globally（全表同名多个对照，不猜：放大 owner 范围会让注入落错成员）";
             }
             if (toSrg != null && descriptorTypesUncovered(descriptor)) {
                 return "descriptor-type-not-in-mojmap-srg";
@@ -462,18 +515,62 @@ public final class ForgePatchSurfaceMain {
             return false;
         }
 
+        private java.util.Optional<String> lookup(String name, String descriptor, HostNameMappings.MemberKind kind) {
+            if (!projecting) {
+                return java.util.Optional.empty();
+            }
+            HostNameMappings table = memberNames;
+            String ownerKey = toSrg == null ? rawName : toSrg.classNameOrSame(rawName);
+            String descriptorKey = toSrg == null ? descriptor : toSrg.remapDescriptor(descriptor);
+            java.util.Optional<String> scoped = table.mappedMember(ownerKey, name, descriptorKey, kind);
+            if (scoped.isPresent()) {
+                return scoped;
+            }
+            java.util.Optional<String> globalDescriptor = table.mappedMemberGlobally(name, descriptorKey, kind);
+            if (globalDescriptor.isPresent()) {
+                return globalDescriptor;
+            }
+            java.util.List<String> byName = table.mappedMembersGlobally(name, kind);
+            return byName.size() == 1 ? java.util.Optional.of(byName.get(0)) : java.util.Optional.empty();
+        }
+
+        private Tier tierOf(String name, String descriptor, HostNameMappings.MemberKind kind) {
+            if (!projecting) {
+                return Tier.NONE;
+            }
+            HostNameMappings table = memberNames;
+            String ownerKey = toSrg == null ? rawName : toSrg.classNameOrSame(rawName);
+            String descriptorKey = toSrg == null ? descriptor : toSrg.remapDescriptor(descriptor);
+            if (table.mappedMember(ownerKey, name, descriptorKey, kind).isPresent()) {
+                return Tier.SCOPED;
+            }
+            if (table.mappedMemberGlobally(name, descriptorKey, kind).isPresent()) {
+                return Tier.GLOBAL_DESCRIPTOR;
+            }
+            return table.mappedMembersGlobally(name, kind).size() == 1 ? Tier.GLOBAL_NAME_ONLY : Tier.NONE;
+        }
+
+        private Tier resolve(String name, String descriptor, HostNameMappings.MemberKind kind) {
+            Tier tier = tierOf(name, descriptor, kind);
+            if (tier != Tier.NONE && tierOut != null) {
+                tierOut[tier.ordinal()]++;
+            }
+            return tier;
+        }
+
+        private boolean ambiguousGlobally(String name, HostNameMappings.MemberKind kind) {
+            return projecting && memberNames.mappedMembersGlobally(name, kind).size() > 1;
+        }
+
         /**
          * 成员名也要投影：混淆侧的方法名是 {@code a}/{@code b} 这种，只投影描述符等于什么都没对齐。
          * 查不到对照就按原名放行并计数——静默按原名放行正是「两侧都对不上而看起来都对」的来源。
          */
         private String projectMember(String name, String descriptor, HostNameMappings.MemberKind kind) {
-            if (toTarget == null || rawName == null || name.startsWith("<")) {
+            if (!projecting || name.startsWith("<")) {
                 return name;
             }
-            HostNameMappings table = memberNames == null ? toTarget : memberNames;
-            String ownerKey = toSrg == null ? rawName : toSrg.classNameOrSame(rawName);
-            String descriptorKey = toSrg == null ? descriptor : toSrg.remapDescriptor(descriptor);
-            java.util.Optional<String> mapped = table.mappedMember(ownerKey, name, descriptorKey, kind);
+            java.util.Optional<String> mapped = lookup(name, descriptor, kind);
             if (mapped.isEmpty()) {
                 unmappedMembers++;
                 return name;
@@ -490,7 +587,7 @@ public final class ForgePatchSurfaceMain {
         }
 
         private String project(String text) {
-            if (toTarget == null || text == null) {
+            if (!projecting) {
                 return text;
             }
             return text.startsWith("(") || text.startsWith("L") || text.contains(";")

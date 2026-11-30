@@ -64,7 +64,10 @@ public class RegisterGuiOverlaysEvent extends Event implements IModBusEvent {
                         + " 已经登记过；重名会让「挂在它上面」指向不确定的那一个");
             }
         }
-        registrations.add(new Registration(relativeTo, name, overlay, above, relativeTo));
+        // id 由名字造（上游 {@code new NamedGuiOverlay(new ResourceLocation(name), overlay)}）。
+        // 此前这里传的是 relativeTo —— 于是 id 等于「它挂在谁旁边」，relativeTo 为 null 时 id 直接是 null，
+        // 装配层按 id 查表永远查不到，而登记本身看起来是成功的。
+        registrations.add(new Registration(new class_2960(name), name, overlay, above, relativeTo));
     }
 
     /** 本次登记的全部叠加层（按登记顺序；装配点用它排序）。 */

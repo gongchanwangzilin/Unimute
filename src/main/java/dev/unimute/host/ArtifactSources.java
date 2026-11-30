@@ -127,9 +127,10 @@ final class ArtifactSources {
         }
         String leaf = artifactName.substring(cut + NESTED_SEPARATOR.length());
         List<String> candidates = List.of("META-INF/jars/" + leaf, "META-INF/jarjar/" + leaf);
+        // 「扫过但读不出来」的外层 jar 单独记账：有这种 jar 在，我们就**不能**说「哪儿都没有」。
         for (Path jar : new java.util.TreeMap<>(jarsByFileName).values()) {
             for (String entry : candidates) {
-                if (containsEntry(jar, entry)) {
+                if (containsEntry(jar, entry, forLog)) {
                     return Optional.of(jar);
                 }
             }
@@ -139,14 +140,24 @@ final class ArtifactSources {
         return Optional.empty();
     }
 
-    /** 外层 jar 里有没有这个条目；读不出来时**打一行**再继续扫（返回 false 不等于「没有」）。 */
-    private static boolean containsEntry(Path jar, String entry) {
+    /**
+     * 外层 jar 里有没有这个条目。
+     *
+     * <p>读不出来**不算「没有」**：把文件名记进 {@code unreadable}，由调用方在「一处都没找到」时
+     * 升级成带码失败——「查不到」与「我们根本没读到」必须分开，否则我们会拿自己的读取缺陷去断言制品缺件。
+     */
+    /**
+     * 外层 jar 里有没有这个条目。
+     *
+     * <p>读不出来时**抛**而不是当「没有」：把「我们没读到」折成「制品缺件」，就是拿自己的读取缺陷
+     * 去给制品定罪。消息里点名 jar 与制品，调用方拿到的是带码的失败而不是一句「找不到」。
+     */
+    private static boolean containsEntry(Path jar, String entry, String forLog) {
         try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(jar.toFile())) {
             return zip.getEntry(entry) != null;
-        } catch (IOException unreadable) {
-            System.out.println(InjectionWiring.ARTIFACT_UNRESOLVED + " outer-scan unreadable=" + jar.getFileName()
-                    + "：" + unreadable.getMessage() + "（这一份扫不了，其余照扫）");
-            return false;
+        } catch (IOException failed) {
+            throw new IllegalStateException("HOST_OUTER_JAR_UNREADABLE: 反查 " + forLog + " 时 "
+                    + jar.getFileName() + " 读不出来（" + failed + "）：读不了源就不能断言「哪儿都没有」", failed);
         }
     }
 

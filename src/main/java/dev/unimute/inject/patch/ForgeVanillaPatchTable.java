@@ -121,6 +121,39 @@ public final class ForgeVanillaPatchTable {
         return List.of();
     }
 
+    /**
+     * 给一个原版类按表补上它的成员——宿主侧唯一的调用形态。
+     *
+     * <p><b>donor 取不到时不许「跳过但算成功」</b>：那会让类照常定义、模组的调用在运行期变成
+     * {@code NoSuchMethodError}，而账算到模组头上。取不到就带码拒绝，说清缺的是哪个来源类。
+     *
+     * @param targetInternalName 即将被定义的原版类内部名
+     * @param vanillaBytes       定义前的原始字节
+     * @param donors             来源类字节的提供方（表里那一行写着要哪一个内部名）；取不到返回 null
+     * @return 补完的字节或带码拒绝；表里没有这个类时原样返回 {@code vanillaBytes}
+     */
+    public static ClassPatchAppender.Result applyTo(
+            String targetInternalName, byte[] vanillaBytes, java.util.function.Function<String, byte[]> donors) {
+        Objects.requireNonNull(targetInternalName, "patch.apply.internalName");
+        Objects.requireNonNull(vanillaBytes, "patch.apply.vanillaBytes");
+        Objects.requireNonNull(donors, "patch.apply.donors");
+        for (Entry entry : ENTRIES) {
+            if (!entry.targetClass().equals(targetInternalName)) {
+                continue;
+            }
+            byte[] donor = donors.apply(entry.donorClass());
+            if (donor == null) {
+                return ClassPatchAppender.Result.refused(dev.unimute.inject.LedgerCodes.CLIENT_RENDER_TYPE_PATCH_ABSENT,
+                        entry.officialName() + " 这一行要补 " + entry.members().size() + " 个成员，"
+                                + "但来源类 " + entry.donorClass() + " 没装配进来；"
+                                + "不补的话模组对它的调用会在运行期变成 NoSuchMethodError，"
+                                + "而日志里长得像模组的错");
+            }
+            return ClassPatchAppender.apply(vanillaBytes, donor, entry.members());
+        }
+        return new ClassPatchAppender.Result(vanillaBytes, "", "", "表里没有 " + targetInternalName + "，不改这份字节", true);
+    }
+
     /** 表里所有目标类内部名，顺序稳定。 */
     public static List<String> targetClasses() {
         List<String> names = new ArrayList<>();

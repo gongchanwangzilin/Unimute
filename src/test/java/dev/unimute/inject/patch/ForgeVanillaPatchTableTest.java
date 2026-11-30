@@ -135,6 +135,24 @@ class ForgeVanillaPatchTableTest {
         assertTrue(duplicate.getMessage().contains("ClassFormatError"), duplicate.getMessage());
     }
 
+    @Test
+    void missingDonorIsRefusedRatherThanSilentlySkipped() throws IOException {
+        byte[] vanilla;
+        try (ZipFile jar = new ZipFile(VANILLA_JAR)) {
+            try (InputStream stream = jar.getInputStream(jar.getEntry("net/minecraft/class_29.class"))) {
+                vanilla = stream.readAllBytes();
+            }
+        }
+        ClassPatchAppender.Result refused = ForgeVanillaPatchTable.applyTo(
+                "net/minecraft/class_29", vanilla, donor -> null);
+        assertFalse(refused.applied(), "来源类没装配时不许当成「不用补」");
+        assertTrue(refused.detail().contains("PlayerDataStoragePatchDonor"), refused.detail());
+
+        ClassPatchAppender.Result untouched =
+                ForgeVanillaPatchTable.applyTo("net/minecraft/class_999999", vanilla, donor -> null);
+        assertTrue(untouched.skipped(), "表里没有这个类时原样返回，且是一次显式跳过而不是成功");
+    }
+
     private static ClassNode readEntry(ZipFile jar, ForgeVanillaPatchTable.Entry entry, List<String> problems)
             throws IOException {
         ZipEntry classFile = jar.getEntry(entry.targetClass() + ".class");

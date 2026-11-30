@@ -37,12 +37,22 @@ import net.minecraftforge.registries.IForgeRegistry;
  *       原版注册表（{@code RegistryBridge} 按表自身的注册键定位，与落地共用同一份索引）。
  *       表里没有那一条时按上游语义给 {@code null} / {@code false} / 空集合；表本身缺失或宿主还没挂上则带码抛——
  *       那两种情形下的「空」会把我们的视野缺失算成模组数据缺失。</li>
+ *   <li>{@code tags}：真实现（{@link ForgeTagManager}）。标签与标签内容都来自这一次运行的原版注册表
+ *       （{@code Registry#getTagNames} / {@code Registry#getTag}），未绑定时给空标签并如实报
+ *       {@code isBound()==false}——上游行为相同。</li>
  *   <li>{@code getDefaultKey}：给 {@code null}（上游「没设默认项」时的取值），因为我们不持有那个状态。</li>
  * </ul>
+ *
+ * <p>查询答不出时（这张表不存在、宿主还没挂上、intermediary 名与这份客户端 jar 对不上）：
+ * {@code RegistryBridge} 抛一个**带码**的异常，消息里写着「哪张表、查的哪个键、为什么没有」，
+ * 同一次运行里同一组只往缺口台账记一条。不返回空值——那会被模组读成「这个东西不存在」。
  */
 public final class ForgeRegistryHandle implements IForgeRegistry<Object> {
 
     private final String registryName;
+
+    /** 标签管理面：懒建、按句柄缓存（见 {@link #tags()}）。 */
+    private net.minecraftforge.registries.tags.ITagManager<Object> tagManager;
 
     private ForgeRegistryHandle(String registryName) {
         this.registryName = Objects.requireNonNull(registryName, "registryName");
@@ -61,6 +71,17 @@ public final class ForgeRegistryHandle implements IForgeRegistry<Object> {
      */
     public String registryKeyName() {
         return registryName;
+    }
+
+    /** 这张表的标签管理器；同一个句柄永远给同一个实例（上游「同一键同一实例」的保证靠它）。 */
+    @Override
+    public net.minecraftforge.registries.tags.ITagManager<Object> tags() {
+        net.minecraftforge.registries.tags.ITagManager<Object> manager = this.tagManager;
+        if (manager == null) {
+            manager = ForgeTagManager.of(registryName);
+            this.tagManager = manager;
+        }
+        return manager;
     }
 
     @Override

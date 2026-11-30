@@ -1632,5 +1632,15 @@
     "parentCommit" : "ad6689ec8032c16916a84a2036da14855102399b",
     "changed" : [ "src/test/java/dev/unimute/convert/forge/ForgeConverterTest.java", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/host/ForgeAttributionTest.java", "src/test/java/dev/unimute/preflight/HostInjectionTargetTest.java", "src/test/java/dev/unimute/preflight/MixinPreflightTest.java" ],
     "reason" : "新增 0 项、变更 5 项、移除 0 项。变更 src/test/java/dev/unimute/convert/forge/ForgeConverterTest.java、src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java、src/test/java/dev/unimute/host/ForgeAttributionTest.java、src/test/java/dev/unimute/preflight/HostInjectionTargetTest.java 与 src/test/java/dev/unimute/preflight/MixinPreflightTest.java：删码后与 L3 改判后的期望跟着改。依据 CLS-001 与 CLS-004。"
+  }, {
+    "seq" : 163,
+    "version" : "1.2.190",
+    "manifestSha256" : "88715f309dd74068032e78b7a461a4337660a6d0991dea3520e0486ffdf38dcb",
+    "anchorSha256" : "30398abe4996b68badb32f5dccc1e5185ed923395a17a4164ff4cee27a5c4d09",
+    "previousEntrySha256" : "34321d14dbbb59e608adcfa74c5303fddb011113a63a8329e936734567e3ab6e",
+    "commit" : "5c54fd38ab2b84cf9a89738fa23188e4c565c4a7",
+    "parentCommit" : "a3c3c0ac9c7a4c3e0948b8f6f4cf46db226eb588",
+    "changed" : [ "src/test/java/dev/unimute/inject/patch/ClassPatchAppenderTest.java", "src/test/java/dev/unimute/inject/redirect/RedirectFieldPointTest.java", "src/test/java/dev/unimute/preflight/host/PlatformFactsVersionGuardTest.java" ],
+    "reason" : "新增 2 项、变更 0 项、移除 0 项。新增 src/test/java/dev/unimute/inject/patch/ClassPatchAppenderTest.java 与 src/test/java/dev/unimute/inject/redirect/RedirectFieldPointTest.java。依据 CLS-016。"
   } ]
 }

@@ -242,8 +242,16 @@ public final class HostNameMappings {
             }
             String[] header = line.trim().split("\\s+");
             if ("tsrg2".equals(header[0])) {
-                // 头里写明了两侧名字：认得出我方命名空间就用它的列，认不出用右列。
-                targetColumn = header.length > 2 && namespace.equals(header[2]) ? 2 : 1;
+                // 头是 `tsrg2 <第0列名> <第1列名> …`：头里第 i 个名字对应数据行第 i-1 列（第 0 列永远是混淆名）。
+                // 认得出我方命名空间就用它那一列；认不出用右列。MCP 的 joined.tsrg 头是 `tsrg2 obf srg id`，
+                // 类行是 `apr net/minecraft/src/C_197_ 197`——按「头下标 = 列下标」读会把行尾那列静态 id 当名字。
+                targetColumn = 1;
+                for (int column = 1; column < header.length; column++) {
+                    if (namespace.equals(header[column])) {
+                        targetColumn = column - 1;
+                        break;
+                    }
+                }
                 firstDataLine++;
             }
             break;
@@ -278,10 +286,15 @@ public final class HostNameMappings {
             if (owner == null) {
                 throw new IllegalArgumentException("第 " + (index + 1) + " 行的成员不属于任何类: " + line);
             }
-            if (parts.length == 3) {
+            // tsrg2（MCP 的 joined.tsrg）在方法/字段行尾还带一列静态 id，所以列数不是判据：
+            // 判据是「第二列是不是描述符」——方法描述符一定以 '(' 开头，字段描述符永远不是。
+            if (parts.length >= 2 && parts[1].startsWith("(")) {
+                if (parts.length < 3) {
+                    throw new IllegalArgumentException("第 " + (index + 1) + " 行的方法行缺少映射名: " + line);
+                }
                 methods.put(memberKey(owner, parts[0], parts[1]), parts[2]);
                 methodsByNameOnly.put(owner + "|" + parts[0], parts[2]);
-            } else if (parts.length == 2) {
+            } else if (parts.length >= 2) {
                 fields.put(memberKey(owner, parts[0], ""), parts[1]);
                 fieldsByNameOnly.put(owner + "|" + parts[0], parts[1]);
             } else {

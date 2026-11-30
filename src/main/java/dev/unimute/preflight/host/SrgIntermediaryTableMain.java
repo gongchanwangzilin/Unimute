@@ -22,6 +22,15 @@ import java.util.TreeSet;
  * 而 {@code mojmap → intermediary} 表只认 mojmap 名。SRG 名由 MCP 侧分配，<b>与 mojmap 名没有可推导关系</b>，
  * 必须有上游 tsrg 才能建。
  *
+ * <p><b>成员行按 tiny v2 的语法写：一个描述符（属于命名空间 a，也就是 srg）+ 两个名字</b>：
+ * {@code \t<tag> <srg 描述符> <srg 名> <intermediary 名>}。
+ *
+ * <p>为什么描述符必须是 <b>srg</b> 那一份：tiny v2 的语法里成员只有 {@code field-desc-a}/{@code method-desc-a}
+ * 一个描述符栏（{@code mapping-io} 的 {@code Tiny2FileReader} 先读一个描述符、再读 dstNsCount 个名字），
+ * 写两个描述符会把名字整体右移一列——实测第二列描述符会被当成源名字。而写单个 intermediary 描述符时，
+ * 消费方按「srg 名 + srg 描述符」查成员永远查不到（模组字节码引用的是 srg 描述符），名字映射整条丢失，
+ * 运行期报 {@code NoSuchMethodError}（flywheel 的 {@code class_3542.m_216439_(Supplier)}）。
+ *
  * <p><b>join 规则：同一个 obf 名在两侧都唯一时才收，不按声明顺序配对。</b>
  * tsrg2 是 joined（client+server 合并）、我们的 toolchain 是 client，实测每类成员数普遍不等，
  * 顺序配对会静默产出错名字。方法额外用描述符做键：描述符两侧都是<b>上游给的</b>，不是我们猜的——
@@ -29,6 +38,8 @@ import java.util.TreeSet;
  * 字段在字节码里不按描述符重载，按名字即唯一，两侧都不带多余的比较条件。
  */
 public final class SrgIntermediaryTableMain {
+
+    private static final String TINY_HEADER = "tiny\t2\t0\tsrg\tintermediary";
 
     private SrgIntermediaryTableMain() {}
 
@@ -95,6 +106,11 @@ public final class SrgIntermediaryTableMain {
             if (line.isBlank()) {
                 continue;
             }
+            if (line.startsWith("\t\t")) {
+                // 参数/局部变量子段（\t\tstatic、\t\t0 <左> <右>）：三个格子，按列数会被当成字段行，
+                // 于是每个参数都变成一条「tiny 里没有」的假跳过，把跳过计数灌成真值的四倍多。
+                continue;
+            }
             String[] cells = line.trim().split("\s+");
             if (line.startsWith("\t")) {
                 if (current == null) {
@@ -133,9 +149,9 @@ public final class SrgIntermediaryTableMain {
         }
 
         TreeMap<String, TreeMap<String, MemberRow>> members = new TreeMap<>();
-        int[] counts = new int[5];
-        join("f", srgFields, interFields, srgClassOfObf, interClassOfObf, members, counts);
-        join("m", srgMethods, interMethods, srgClassOfObf, interClassOfObf, members, counts);
+        int[] counts = new int[6];
+        join("f", srgFields, interFields, srgClassOfObf, members, counts);
+        join("m", srgMethods, interMethods, srgClassOfObf, members, counts);
         write(out, classPairs, members, tsrg, tiny, counts);
     }
 
@@ -144,7 +160,6 @@ public final class SrgIntermediaryTableMain {
             Map<String, Map<String, TreeSet<String>>> srgSide,
             Map<String, Map<String, TreeSet<String>>> interSide,
             Map<String, String> srgClassOfObf,
-            Map<String, String> interClassOfObf,
             TreeMap<String, TreeMap<String, MemberRow>> members,
             int[] counts) {
         for (Map.Entry<String, Map<String, TreeSet<String>>> entry : srgSide.entrySet()) {
@@ -157,8 +172,14 @@ public final class SrgIntermediaryTableMain {
             for (Map.Entry<String, TreeSet<String>> key : entry.getValue().entrySet()) {
                 TreeSet<String> srgNames = key.getValue();
                 TreeSet<String> targets = candidates.getOrDefault(key.getKey(), new TreeSet<>());
+                // 两种跳过必须分开计：上游根本没给这个名字起 intermediary 名（它的形态，不是我们的债），
+                // 与两侧都给了但同键多条、我们不敢配（我们的债）。混成一个数会让前者看起来像后者。
+                if (targets.isEmpty()) {
+                    counts[5] += srgNames.size();
+                    continue;
+                }
                 if (srgNames.size() != 1 || targets.size() != 1) {
-                    counts[3]++;
+                    counts[3] += srgNames.size();
                     continue;
                 }
                 String obfDescriptor;
@@ -171,8 +192,12 @@ public final class SrgIntermediaryTableMain {
                     obfDescriptor = key.getKey().substring(key.getKey().indexOf('\t') + 1);
                     interName = targets.first();
                 }
-                MemberRow row = new MemberRow(tag, toIntermediary(obfDescriptor, interClassOfObf),
-                        srgNames.first(), interName);
+                String srgDescriptor = translate(obfDescriptor, srgClassOfObf);
+                if (srgDescriptor == null) {
+                    counts[2]++;
+                    continue;
+                }
+                MemberRow row = new MemberRow(tag, srgDescriptor, srgNames.first(), interName);
                 members.computeIfAbsent(srgClass, ignored -> new TreeMap<>()).put(row.lineKey(), row);
                 counts["f".equals(tag) ? 0 : 1]++;
             }
@@ -193,12 +218,14 @@ public final class SrgIntermediaryTableMain {
             Path tiny,
             int[] counts)
             throws IOException {
-        StringBuilder text = new StringBuilder("tiny\t2\t0\tsrg\tintermediary\n");
+        StringBuilder text = new StringBuilder(TINY_HEADER).append('\n');
         for (Map.Entry<String, String> entry : classPairs.entrySet()) {
             text.append("c\t").append(entry.getKey()).append('\t').append(entry.getValue()).append('\n');
             for (MemberRow row : members.getOrDefault(entry.getKey(), new TreeMap<>()).values()) {
-                text.append('\t').append(row.tag()).append('\t').append(row.descriptor())
-                        .append('\t').append(row.srgName()).append('\t').append(row.intermediaryName())
+                text.append('\t').append(row.tag())
+                        .append('\t').append(row.descriptor())
+                        .append('\t').append(row.srgName())
+                        .append('\t').append(row.intermediaryName())
                         .append('\n');
             }
         }
@@ -219,12 +246,16 @@ public final class SrgIntermediaryTableMain {
                 "generator=" + SrgIntermediaryTableMain.class.getName(),
                 "generator.class.sha256=" + generatorSha(),
                 "join.rule=obf-name-and-descriptor-unique-on-both-sides",
+                "namespaces=" + TinyTableShape.of(TINY_HEADER).namespaceList(),
+                "member.descriptor.namespace=" + TinyTableShape.of(TINY_HEADER).memberDescriptorNamespace(),
+                "member.columns=srg-desc+srg-name+intermediary-name",
                 "table.classes=" + classPairs.size(),
                 "table.fields=" + counts[0],
                 "table.methods=" + counts[1],
-                "skipped.ambiguous.fields=" + counts[2],
-                "skipped.ambiguous=" + counts[3],
+                "skipped.member.no.intermediary.name=" + counts[5],
+                "skipped.member.ambiguous=" + counts[3],
                 "skipped.classes.no.intermediary=" + counts[4],
+                "skipped.descriptor.srg-untranslated=" + counts[2],
                 "");
         Files.write(
                 out.resolve(tablePath.getFileName().toString().replace(".tiny", ".properties")),
@@ -266,7 +297,7 @@ public final class SrgIntermediaryTableMain {
             }
             String[] cells = line.split("\t", -1);
             if (cells.length < 5) {
-                throw new IllegalStateException("表的成员行字段不足：" + line);
+                throw new IllegalStateException("表的成员行字段不足（应为 tag/描述符/两列名字）：" + line);
             }
             srgMembers.computeIfAbsent(current, ignored -> new TreeSet<>()).add(cells[3]);
         }
@@ -368,7 +399,14 @@ public final class SrgIntermediaryTableMain {
         }
     }
 
-    private static String toIntermediary(String descriptor, Map<String, String> interClassOfObf) {
+    /**
+     * 把 obf 描述符里的类型翻到给定命名空间。
+     *
+     * <p>翻不出来、又看着就是 obf 名字（不含 {@code /}）的整行返回 {@code null}，由调用方记一笔再跳过：
+     * 把没翻的 obf 名字留在描述符栏里，产出的就是一张错的表，而错表与对的表形态一模一样。库类和 JDK 类在 obf
+     * 命名空间里本身就带 {@code /}，原样保留。
+     */
+    static String translate(String descriptor, Map<String, String> classOfObf) {
         StringBuilder translated = new StringBuilder(descriptor.length() + 16);
         int index = 0;
         while (index < descriptor.length()) {
@@ -383,7 +421,14 @@ public final class SrgIntermediaryTableMain {
                 throw new IllegalStateException("描述符没有闭合的类型: " + descriptor);
             }
             String obf = descriptor.substring(index + 1, end);
-            translated.append('L').append(interClassOfObf.getOrDefault(obf, obf)).append(';');
+            String mapped = classOfObf.get(obf);
+            if (mapped == null) {
+                if (!obf.contains("/")) {
+                    return null;
+                }
+                mapped = obf;
+            }
+            translated.append('L').append(mapped).append(';');
             index = end + 1;
         }
         return translated.toString();

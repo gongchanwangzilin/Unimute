@@ -44,11 +44,12 @@ public final class ForgePatchSurfaceMain {
         CLASS_ACCESS_CHANGED,
         MEMBER_ADDED,
         MEMBER_REMOVED,
-        MEMBER_ACCESS_CHANGED
+        MEMBER_ACCESS_CHANGED,
+        MEMBER_UNRESOLVED
     }
 
     /** 一个成员：名字 + 描述符（两侧都投影到 intermediary 之后再比）。 */
-    private record Member(String name, String descriptor, int access) {}
+    private record Member(String name, String descriptor, int access, boolean nameResolved) {}
 
     private record ClassFacts(String name, int access, String superName, Map<String, Member> members) {}
 
@@ -59,19 +60,41 @@ public final class ForgePatchSurfaceMain {
         Path vanillaJar = Path.of(single(options, "vanilla"));
         Path patchedJar = Path.of(single(options, "patched"));
         Path mappings = Path.of(single(options, "mappings"));
+        boolean partial = options.getOrDefault("mode", "partial").equals("partial");
         Path out = Path.of(single(options, "out"));
 
         HostNameMappings toIntermediary = HostNameMappings.fromTinyV2("intermediary", mappings);
+        // 补丁 jar 的类名是 mojmap、成员名是 SRG（实测 `Minecraft` 里是 `f_90981_` 这类），
+        // 所以类与描述符走 mojmap→intermediary，成员名还要再走一跳 SRG→intermediary。
+        // 只给一张表 = 九成成员按原名放行，差集看起来「全加全删」。
+        HostNameMappings memberNames = options.containsKey("member-mappings")
+                ? HostNameMappings.fromTinyV2("intermediary", Path.of(single(options, "member-mappings")))
+                : null;
+        // SRG 表里成员描述符用的是 SRG 自己的类名（`Lnet/minecraft/src/C_3391_;`，不是 mojmap），
+        // 所以按成员名查之前还要把 owner 与描述符先投到 SRG——这三跳缺一跳就全落空（实测 Optional.empty）。
+        HostNameMappings toSrg = options.containsKey("to-srg")
+                ? HostNameMappings.fromTinyV2("srg", Path.of(single(options, "to-srg")))
+                : null;
 
-        Map<String, ClassFacts> vanilla = read(vanillaJar, null, null);
+        Map<String, ClassFacts> vanilla = read(vanillaJar, null, null, null, null);
         int[] unmappedMembers = new int[1];
-        Map<String, ClassFacts> patched = read(patchedJar, toIntermediary, unmappedMembers);
+        Map<String, ClassFacts> patched = read(patchedJar, toIntermediary, memberNames, toSrg, unmappedMembers);
 
         TreeSet<String> skipped = new TreeSet<>();
+        TreeSet<String> forgeOwn = new TreeSet<>();
         for (String name : patched.keySet()) {
-            if (name.contains("/") && !vanilla.containsKey(name) && !toIntermediary.covers(name)) {
-                skipped.add(name);
+            if (vanilla.containsKey(name)) {
+                continue;
             }
+            if (toIntermediary.covers(name)) {
+                continue;
+            }
+            // 补丁 jar 是个子集：里面既有「补丁改过的原版类」，也有 Forge 自己的 API 类。
+            // 后者（net/minecraftforge/**）不是 patch 面，单列一桶，不许混进「新增类」。
+            (name.startsWith("net/minecraftforge/") || name.startsWith("net/neoforged/")
+                            ? forgeOwn
+                            : skipped)
+                    .add(name);
         }
 
         TreeMap<String, List<String>> rows = new TreeMap<>();
@@ -82,11 +105,12 @@ public final class ForgePatchSurfaceMain {
         int memberRemoved = 0;
         int memberAccess = 0;
         int memberCompared = 0;
+        int memberUnresolved = 0;
 
         for (ClassFacts patchedFacts : patched.values()) {
             ClassFacts original = vanilla.get(patchedFacts.name());
             if (original == null) {
-                if (skipped.contains(patchedFacts.name())) {
+                if (skipped.contains(patchedFacts.name()) || forgeOwn.contains(patchedFacts.name())) {
                     continue;
                 }
                 rows.computeIfAbsent(patchedFacts.name(), ignored -> new ArrayList<>())
@@ -107,6 +131,19 @@ public final class ForgePatchSurfaceMain {
                 classAccess++;
             }
             for (Member member : patchedFacts.members().values()) {
+                if (!member.nameResolved()) {
+                    // 名字没投影成功就不能当成「补丁新增」——那是我们自己没对上，不许算进差集。
+                    classRows.add(row(
+                            Kind.MEMBER_UNRESOLVED,
+                            patchedFacts.name(),
+                            member.name(),
+                            member.descriptor(),
+                            "",
+                            0,
+                            Integer.toString(member.access())));
+                    memberUnresolved++;
+                    continue;
+                }
                 Member before = original.members().get(member.name() + member.descriptor());
                 if (before == null) {
                     classRows.add(row(
@@ -134,6 +171,10 @@ public final class ForgePatchSurfaceMain {
                 }
             }
             for (Member member : original.members().values()) {
+                if (partial) {
+                    // 子集 jar 里「没有」不等于「被删」——这条判据只有在拿到完整 patched jar 时才成立。
+                    continue;
+                }
                 if (!patchedFacts.members().containsKey(member.name() + member.descriptor())) {
                     classRows.add(row(
                             Kind.MEMBER_REMOVED,
@@ -151,6 +192,9 @@ public final class ForgePatchSurfaceMain {
             }
         }
         for (ClassFacts original : vanilla.values()) {
+            if (partial) {
+                break;
+            }
             if (!patched.containsKey(original.name())) {
                 rows.computeIfAbsent(original.name(), ignored -> new ArrayList<>())
                         .add(row(Kind.CLASS_REMOVED, original.name(), "", "", "", original.access(), ""));
@@ -193,6 +237,11 @@ public final class ForgePatchSurfaceMain {
                 "source.patched.namespace=official->intermediary",
                 "source.mappings.path=" + mappings.toAbsolutePath(),
                 "source.mappings.sha256=" + sha256(Files.readAllBytes(mappings)),
+                "source.to.srg=" + (options.containsKey("to-srg") ? options.get("to-srg") : "none"),
+                "source.member.mappings=" + (options.containsKey("member-mappings")
+                        ? options.get("member-mappings") + " (sha256="
+                                + sha256(Files.readAllBytes(Path.of(single(options, "member-mappings")))) + ")"
+                        : "none（成员名按原名比）"),
                 "generator=" + ForgePatchSurfaceMain.class.getName(),
                 "generator.class.sha256=" + generatorSha(),
                 "surface.classes.added=" + classAdded,
@@ -203,15 +252,20 @@ public final class ForgePatchSurfaceMain {
                 "surface.members.removed=" + memberRemoved,
                 "surface.members.access.changed=" + memberAccess,
                 "surface.members.compared=" + memberCompared,
+                "surface.members.unresolved.name=" + memberUnresolved,
                 "surface.rows=" + written,
                 "surface.members.unmapped.names=" + unmappedMembers[0],
+                "surface.mode=" + (partial ? "patch-subset" : "full"),
+                "surface.forge.own.classes=" + forgeOwn.size(),
+                "surface.not.compared=" + (partial ? "removed 类与成员在子集模式下不比" : "none"),
                 "surface.skipped=" + skipped.size(),
                 "skipped.reason=" + (skipped.isEmpty() ? "none" : "补丁侧的类名投影不成 intermediary（无对照）"),
                 "");
         Path properties = out.resolve(table.getFileName().toString().replace(".tsv", ".properties"));
         Files.write(properties, provenance.getBytes(StandardCharsets.UTF_8));
 
-        System.out.println("surface classes+" + classAdded + " members+" + memberAdded + " changed=" + classesChanged
+        System.out.println("surface classes+" + classAdded + " members+" + memberAdded + " unresolved=" + memberUnresolved
+                + " changed=" + classesChanged
                 + " removed=" + (classRemoved + memberRemoved) + " skipped=" + skipped.size()
                 + " reasons:" + (skipped.isEmpty() ? "none" : "unmapped-class-name"));
         for (String line : provenance.split("\n")) {
@@ -246,7 +300,12 @@ public final class ForgePatchSurfaceMain {
      *
      * @param toTarget 为 {@code null} 时按原样读（原版侧已经是 intermediary）；否则把类名与描述符投影到目标命名空间
      */
-    private static Map<String, ClassFacts> read(Path jar, HostNameMappings toTarget, int[] unmappedOut)
+    private static Map<String, ClassFacts> read(
+            Path jar,
+            HostNameMappings toTarget,
+            HostNameMappings memberNames,
+            HostNameMappings toSrg,
+            int[] unmappedOut)
             throws IOException {
         Map<String, ClassFacts> classes = new TreeMap<>();
         int unmapped = 0;
@@ -258,7 +317,7 @@ public final class ForgePatchSurfaceMain {
                     continue;
                 }
                 byte[] bytes = zip.getInputStream(entry).readAllBytes();
-                Collector collector = new Collector(toTarget);
+                Collector collector = new Collector(toTarget, memberNames, toSrg);
                 new ClassReader(bytes).accept(
                         collector,
                         ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
@@ -277,6 +336,8 @@ public final class ForgePatchSurfaceMain {
 
     private static final class Collector extends ClassVisitor {
         private final HostNameMappings toTarget;
+        private final HostNameMappings memberNames;
+        private final HostNameMappings toSrg;
         private String rawName;
         private String name;
         private int access;
@@ -284,9 +345,11 @@ public final class ForgePatchSurfaceMain {
         private final Map<String, Member> members = new TreeMap<>();
         private int unmappedMembers;
 
-        Collector(HostNameMappings toTarget) {
+        Collector(HostNameMappings toTarget, HostNameMappings memberNames, HostNameMappings toSrg) {
             super(Opcodes.ASM9);
             this.toTarget = toTarget;
+            this.memberNames = memberNames;
+            this.toSrg = toSrg;
         }
 
         @Override
@@ -311,9 +374,19 @@ public final class ForgePatchSurfaceMain {
         }
 
         private void add(String name, String descriptor, int access, HostNameMappings.MemberKind kind) {
+            boolean resolved = isResolvable(name, descriptor, kind);
             String projected = projectMember(name, descriptor, kind);
             String projectedDescriptor = project(descriptor);
-            members.put(projected + projectedDescriptor, new Member(projected, projectedDescriptor, access));
+            members.put(projected + projectedDescriptor, new Member(projected, projectedDescriptor, access, resolved));
+        }
+
+        private boolean isResolvable(String name, String descriptor, HostNameMappings.MemberKind kind) {
+            if (toTarget == null || memberNames == null || rawName == null || name.startsWith("<")) {
+                return true;
+            }
+            String ownerKey = toSrg == null ? rawName : toSrg.classNameOrSame(rawName);
+            String descriptorKey = toSrg == null ? descriptor : toSrg.remapDescriptor(descriptor);
+            return memberNames.mappedMember(ownerKey, name, descriptorKey, kind).isPresent();
         }
 
         /**
@@ -324,7 +397,10 @@ public final class ForgePatchSurfaceMain {
             if (toTarget == null || rawName == null || name.startsWith("<")) {
                 return name;
             }
-            java.util.Optional<String> mapped = toTarget.mappedMember(rawName, name, descriptor, kind);
+            HostNameMappings table = memberNames == null ? toTarget : memberNames;
+            String ownerKey = toSrg == null ? rawName : toSrg.classNameOrSame(rawName);
+            String descriptorKey = toSrg == null ? descriptor : toSrg.remapDescriptor(descriptor);
+            java.util.Optional<String> mapped = table.mappedMember(ownerKey, name, descriptorKey, kind);
             if (mapped.isEmpty()) {
                 unmappedMembers++;
                 return name;

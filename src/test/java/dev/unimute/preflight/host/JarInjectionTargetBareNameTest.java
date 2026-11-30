@@ -91,19 +91,26 @@ class JarInjectionTargetBareNameTest {
     }
 
     @Test
-    void bareNameWithTwoOverloadsIsRefusedListingEveryCandidate(@TempDir Path directory) throws IOException {
+    void bareNameWithTwoOverloadsTakesTheFirstAndRecordsEveryCandidate(@TempDir Path directory) throws IOException {
+        // 上游 @Inject 的 Quantifier.DEFAULT 夹成 1：裸名命中多个**同种**成员时取第一条即停，
+        // 不是拒绝。拒绝只留给跨命名空间歧义（同名既是方法又是字段）——那种情况我们不知道调用方要哪一种。
+        // 取第一条不等于「其余候选不要了」：它们必须出现在 choices() 里，由计划装配方全部展开，
+        // 否则静态计划报一个插槽、实际注入 N 处，自述与事实不一致。
         JarInjectionTargetRegistry registry = registry(directory, classWith(
                 directory, "net/minecraft/Dup", "java/lang/Object", new String[] {"tick:()V", "tick:(I)V"}, new String[0]));
 
-        JarInjectionTargetRegistry.Resolution.Unresolved unresolved =
-                unresolved(registry.resolve("net/minecraft/Dup", "tick"));
+        JarInjectionTargetRegistry.Resolution.Resolved resolved =
+                resolved(registry.resolve("net/minecraft/Dup", "tick"));
 
+        assertEquals("tick()V", resolved.member(), "同种成员多候选：按上游语义取第一条");
+        JarInjectionTargetRegistry.Choice choice = registry.choices().stream()
+                .filter(candidate -> candidate.target().contains("tick"))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("取第一条必须记一行台账: " + registry.choices()));
+        assertEquals(2, choice.candidates(), "候选条数要写出来，才看得出这是「多候选取了第一条」而不是「只有一个」: " + choice);
         assertTrue(
-                unresolved.refusal().detail().contains("tick()V") && unresolved.refusal().detail().contains("tick(I)V"),
-                "同名多载必须候选全列，不许取第一个: " + unresolved.refusal().detail());
-        assertTrue(
-                unresolved.refusal().detail().contains("2"),
-                "要写出候选条数，才看得出这是歧义而不是缺失: " + unresolved.refusal().detail());
+                choice.expanded().contains("tick()V") && choice.expanded().contains("tick(I)V"),
+                "两个重载都要在展开表里：实际注入是全部展开: " + choice);
     }
 
     @Test

@@ -1692,5 +1692,15 @@
     "parentCommit" : "95d9d728e6e26457ee18e81fbd942fdd978dfdc4",
     "changed" : [ "contracts/clauses.json" ],
     "reason" : "新增 0 项、变更 1 项、移除 0 项。变更 contracts/clauses.json：CLS-005 挂的两条执行器里有两条已被 L4 改写成覆盖度对子（missingInjectionTargetRefusesLoadAsLoaderDefect 已不存在），改指到新的两条用例。另在同批里给 docs/ir-spec-v1.md 的 artifact 表补 breaks 行（schema 已有，规格文档落后）。依据 CLS-005 与 CLS-013。"
+  }, {
+    "seq" : 169,
+    "version" : "1.2.196",
+    "manifestSha256" : "619c2a267c60e0183f6a86a690843fbd21742deead232793ffa1f67e775cf935",
+    "anchorSha256" : "c981c02d09be25e4980a17dd452079794d1a49ba32e3d1ee3e362531400ccb87",
+    "previousEntrySha256" : "9a42487ddbc536c81ad58d898e66d1987686aef85b7f02437a5f2d96b8dd2afc",
+    "commit" : "bb1dcdcb7d7e25efd3ea340509b812d0e2f4fb05",
+    "parentCommit" : "43545fdb9ad9493b6951627fe57d0d81f2835267",
+    "changed" : [ "src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项。变更 src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java：裸名多候选按上游 Quantifier.DEFAULT取第一条并记台账（断言过期，L3 5cfbefc11 有意改判）。依据 CLS-004 与 CLS-005。"
   } ]
 }

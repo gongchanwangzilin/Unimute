@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.173",
+  "frozenVersion" : "1.2.174",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java；依据 CLS-004：两个新能力缺口码 ACCESS_TRANSFORMER_UNRESOLVED 与 ACCESS_TRANSFORMER_SOURCE_MISSING 已有产出点（AT 解析失败与自带 AT 资产缺失），现补进测试的两张静态清单：EXPECTED 与宿主侧缺口族，保证枚举与清单同步",
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——build.gradle；依据 CLS-006（承载面完整）：补 joml 1.10.5 到编译期可见性，来源照 1.20.1 version json 的 libraries 段原文（org.joml:joml:1.10.5），落地为 libs/joml-1.10.5.jar 并在注释里记 sha256——离线构建拿不到它的 POM，与 minecraft-intermediary jar 同一种做法；只 compileOnly，运行期由 version json 提供",
     "added" : [ ],
-    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（b3fa7396e3a200c5f569e9177030c22b38ee01585f244e3ae0b26c3f04ab8e76 → 6cc6dec3b5822018e89d2c10042af93b39fc15a16dd302ad5005adb60e2ce8c7）" ],
+    "changed" : [ "build.gradle（435e4b501776d39fcfdd83c32ff60594cc4b1cf461cc5d2a8cc6760c54671270 → 9d397c83309686e8467496b5fbee15b6fd73ad2f2619c50ec45043d7bc5f7f11）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -778,6 +778,11 @@
     "added" : [ ],
     "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（b3fa7396e3a200c5f569e9177030c22b38ee01585f244e3ae0b26c3f04ab8e76 → 6cc6dec3b5822018e89d2c10042af93b39fc15a16dd302ad5005adb60e2ce8c7）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——build.gradle；依据 CLS-006（承载面完整）：补 joml 1.10.5 到编译期可见性，来源照 1.20.1 version json 的 libraries 段原文（org.joml:joml:1.10.5），落地为 libs/joml-1.10.5.jar 并在注释里记 sha256——离线构建拿不到它的 POM，与 minecraft-intermediary jar 同一种做法；只 compileOnly，运行期由 version json 提供",
+    "added" : [ ],
+    "changed" : [ "build.gradle（435e4b501776d39fcfdd83c32ff60594cc4b1cf461cc5d2a8cc6760c54671270 → 9d397c83309686e8467496b5fbee15b6fd73ad2f2619c50ec45043d7bc5f7f11）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -1090,7 +1095,7 @@
   },
   "files" : [ {
     "path" : "build.gradle",
-    "sha256" : "435e4b501776d39fcfdd83c32ff60594cc4b1cf461cc5d2a8cc6760c54671270"
+    "sha256" : "9d397c83309686e8467496b5fbee15b6fd73ad2f2619c50ec45043d7bc5f7f11"
   }, {
     "path" : "contracts/clauses.json",
     "sha256" : "d2e4d5489db57290fae201ab3f705800a3a6161e59f7c1a1b2d7703625ec8dd0"

@@ -1472,5 +1472,15 @@
     "parentCommit" : "08db25757fab11f48ddcfc28c5454758a29bba55",
     "changed" : [ "src/test/java/dev/unimute/boot/ui/BootFailureCauseChainTest.java", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java", "src/test/java/dev/unimute/host/builtin/ModsButtonSelftestTriggerTest.java", "src/test/java/dev/unimute/host/builtin/ModsScreenPagingTest.java", "src/test/java/dev/unimute/host/builtin/ModsScreenSectionTest.java" ],
     "reason" : "新增 0 项、变更 1 项、移除 0 项——src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java；依据 CLS-004：两个新能力缺口码 ACCESS_TRANSFORMER_UNRESOLVED 与 ACCESS_TRANSFORMER_SOURCE_MISSING 已有产出点（AT 解析失败与自带 AT 资产缺失），现补进测试的两张静态清单：EXPECTED 与宿主侧缺口族，保证枚举与清单同步"
+  }, {
+    "seq" : 147,
+    "version" : "1.2.174",
+    "manifestSha256" : "fb5d8a7a915d6aedd89d1ebd0593a7d90ecffe7380c62615fcefdd9881415bc0",
+    "anchorSha256" : "9e3a0e633b769760c8fdb55b6b1a057e95f6762670645534c8b1da8361381674",
+    "previousEntrySha256" : "2a2691d284eafaa90890b7b3cad0462b3e88d2bc2d45169447375b03506c6994",
+    "commit" : "a286973de324990bdaabe781f3d2fdde3ecf5ce6",
+    "parentCommit" : "cb1767de29bf81c54a6e02c135d5cd98fa6ee5c6",
+    "changed" : [ "build.gradle" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项——build.gradle；依据 CLS-006（承载面完整）：补 joml 1.10.5 到编译期可见性，来源照 1.20.1 version json 的 libraries 段原文（org.joml:joml:1.10.5），落地为 libs/joml-1.10.5.jar 并在注释里记 sha256——离线构建拿不到它的 POM，与 minecraft-intermediary jar 同一种做法；只 compileOnly，运行期由 version json 提供"
   } ]
 }

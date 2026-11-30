@@ -1,0 +1,151 @@
+package dev.unimute.inject.patch;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+import org.junit.jupiter.api.Test;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldNode;
+import org.objectweb.asm.tree.MethodNode;
+
+/**
+ * {@link ForgeVanillaPatchTable}：每一行的「原版字节里确实没有这个成员」必须在真实原版字节上重核一遍。
+ *
+ * <p>这条用例存在的理由只有一个：**表里的宿主名写错、或者成员其实原版就有，都不会在写表的时候报错。**
+ * 前者取到不相干的类（交接文档里 {@code class_1797} 就是 {@code ItemCooldowns$CooldownInstance}，
+ * 真正的 {@code Item} 是 {@code class_1792}），后者会让补丁往类里塞重复成员、JVM 直接
+ * {@code ClassFormatError}。两种都只有拿真字节逐行问才会显形。
+ */
+class ForgeVanillaPatchTableTest {
+
+    /** 与表里证据行写死的同一份字节：换 jar 就得重核整张表。 */
+    private static final String VANILLA_JAR = "libs/minecraft-1.20.1-intermediary.jar";
+
+    @Test
+    void everyMemberIsAbsentFromTheRealVanillaBytes() throws IOException {
+        List<String> problems = new ArrayList<>();
+        try (ZipFile jar = new ZipFile(VANILLA_JAR)) {
+            for (ForgeVanillaPatchTable.Entry entry : ForgeVanillaPatchTable.entries()) {
+                ClassNode target = readEntry(jar, entry, problems);
+                if (target == null) {
+                    continue;
+                }
+                for (ClassPatchAppender.Member member : entry.members()) {
+                    String key = member.name() + member.descriptor();
+                    if (declares(target, member)) {
+                        problems.add(entry.targetClass() + " 原版里已经有 " + key
+                                + "：这一行补上去就是重复成员，JVM 会以 ClassFormatError 拒绝整份字节");
+                    }
+                }
+            }
+        }
+        assertTrue(problems.isEmpty(), String.join("\n", problems));
+    }
+
+    @Test
+    void vanillaJarIsTheOneTheEvidenceLinesCite() throws IOException {
+        // 证据行里写的 sha 前缀必须还对得上：换了字节却留着旧证据，等于拿别人的结论当自己的。
+        try (InputStream stream = java.nio.file.Files.newInputStream(java.nio.file.Path.of(VANILLA_JAR))) {
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] buffer = new byte[1 << 16];
+            int read;
+            while ((read = stream.read(buffer)) > 0) {
+                digest.update(buffer, 0, read);
+            }
+            StringBuilder hex = new StringBuilder();
+            for (byte b : digest.digest()) {
+                hex.append(String.format("%02x", b));
+            }
+            assertTrue(hex.toString().startsWith("34d604be01282a22"),
+                    "原版 jar 的 sha256 变了（现在 " + hex.substring(0, 16) + "…），"
+                            + "表里四条证据行的核对结论全部作废，必须重跑一遍再改证据行");
+        } catch (java.security.NoSuchAlgorithmException missing) {
+            throw new AssertionError("JDK 必须提供 SHA-256", missing);
+        }
+    }
+
+    @Test
+    void everyEntryCarriesBothEvidenceLines() {
+        for (ForgeVanillaPatchTable.Entry entry : ForgeVanillaPatchTable.entries()) {
+            assertFalse(entry.upstreamEvidence().isBlank(), entry.targetClass() + " 缺上游补丁段证据");
+            assertFalse(entry.vanillaEvidence().isBlank(), entry.targetClass() + " 缺原版缺席证据");
+        }
+    }
+
+    @Test
+    void entriesAreSortedAndTargetsAreUnique() {
+        List<String> targets = ForgeVanillaPatchTable.targetClasses();
+        List<String> sorted = new ArrayList<>(new LinkedHashSet<>(targets));
+        sorted.sort(String::compareTo);
+        assertEquals(sorted, targets, "表按目标类内部名排序，且一个目标类只能有一行");
+    }
+
+    @Test
+    void lookupOfAnUnlistedClassReturnsEmptyRatherThanGuessing() {
+        assertTrue(ForgeVanillaPatchTable.membersOf("net/minecraft/class_999999").isEmpty());
+        assertEquals(1, ForgeVanillaPatchTable.membersOf("net/minecraft/class_1792").size());
+    }
+
+    @Test
+    void blankEvidenceIsRefusedAtConstruction() {
+        ClassPatchAppender.Member member = new ClassPatchAppender.Member("x", "()V");
+        IllegalArgumentException blankUpstream = assertThrows(IllegalArgumentException.class,
+                () -> new ForgeVanillaPatchTable.Entry("net/minecraft/class_1", "x", "dev/unimute/patch/donor/X",
+                        List.of(member), " ", "证据"));
+        assertTrue(blankUpstream.getMessage().contains("upstreamEvidence"), blankUpstream.getMessage());
+
+        IllegalArgumentException noMembers = assertThrows(IllegalArgumentException.class,
+                () -> new ForgeVanillaPatchTable.Entry("net/minecraft/class_1", "x", "dev/unimute/patch/donor/X",
+                        List.of(), "证据", "证据"));
+        assertTrue(noMembers.getMessage().contains("没有任何成员"), noMembers.getMessage());
+
+        IllegalArgumentException duplicate = assertThrows(IllegalArgumentException.class,
+                () -> new ForgeVanillaPatchTable.Entry("net/minecraft/class_1", "x", "dev/unimute/patch/donor/X",
+                        List.of(member, member), "证据", "证据"));
+        assertTrue(duplicate.getMessage().contains("ClassFormatError"), duplicate.getMessage());
+    }
+
+    private static ClassNode readEntry(ZipFile jar, ForgeVanillaPatchTable.Entry entry, List<String> problems)
+            throws IOException {
+        ZipEntry classFile = jar.getEntry(entry.targetClass() + ".class");
+        if (classFile == null) {
+            problems.add("原版 jar 里没有 " + entry.targetClass()
+                    + "（" + entry.officialName() + "）：这一行的宿主内部名写错了，"
+                    + "按它取字节只会取到空或者别的类");
+            return null;
+        }
+        ClassNode node = new ClassNode();
+        try (InputStream stream = jar.getInputStream(classFile)) {
+            new ClassReader(stream.readAllBytes()).accept(node, 0);
+        }
+        return node;
+    }
+
+    private static boolean declares(ClassNode node, ClassPatchAppender.Member member) {
+        if (member.isMethod()) {
+            for (MethodNode method : node.methods) {
+                if (method.name.equals(member.name()) && method.desc.equals(member.descriptor())) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        for (FieldNode field : node.fields) {
+            if (field.name.equals(member.name()) && field.desc.equals(member.descriptor())) {
+                return true;
+            }
+        }
+        return false;
+    }
+}

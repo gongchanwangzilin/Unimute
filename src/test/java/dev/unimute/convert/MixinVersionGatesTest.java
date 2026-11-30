@@ -36,7 +36,7 @@ class MixinVersionGatesTest {
 
         assertTrue(
                 converted.gaps().stream()
-                        .anyMatch(gap -> gap.declaration().startsWith("mixinConfig.minVersion (=\"0.9.0\")")
+                        .anyMatch(gap -> gap.declaration().startsWith("mixinConfig.minVersion (=0.9.0)")
                                 && gap.code().equals(CapabilityGapCodes.Code.METADATA_KEY_UNSUPPORTED.code())),
                 "上游会跳过这个配置，我们照旧应用：必须是缺口，不许静默放行：" + converted.gaps());
         assertTrue(
@@ -91,7 +91,8 @@ class MixinVersionGatesTest {
 
         assertTrue(
                 converted.gaps().stream()
-                        .anyMatch(gap -> gap.declaration().startsWith("mixinConfig.compatibilityLevel (=\"JAVA_21\")")),
+                        .anyMatch(gap -> gap.declaration().startsWith("mixinConfig.compatibilityLevel (=JAVA_21)")
+                                && gap.code().equals(CapabilityGapCodes.Code.METADATA_KEY_UNSUPPORTED.code())),
                 "高于目标级别的兼容级别我们不施加，属于能力缺口：" + converted.gaps());
     }
 

@@ -1370,9 +1370,43 @@ public final class ForgeConverter {
                     List.copyOf(targets),
                     new UmIr.Origin(SOURCE_LOADER, classEntry, pointer),
                     enrichment.declared().optional(),
-                    enrichment.shadowMembers(),
+                    // @Shadow 的成员名同样写在源码命名空间里，Forge 制品的生产形态是 SRG（Jade 的五个
+                    // @Shadow 是 `f_92940_F` … `f_92944_F`：SRG 名 + MCP 类型后缀）。不贴映射，合入阶段会拿
+                    // SRG 原文去宿主索引里找，找不到就报 MERGE_SHADOW_MEMBER_ABSENT——看起来像「成员不存在」，
+                    // 其实是我们没投影。三条来源依次贴：refmap 精确键 → SRG 表（剥类型后缀）→ 原样保留。
+                    projectShadowMembers(
+                            enrichment.shadowMembers(),
+                            classEntry,
+                            packageName,
+                            declared.targetClasses().isEmpty() ? "" : declared.targetClasses().get(0)),
                     enrichment.finalMembers(),
                     enrichment.declared().priority()));
+        }
+
+        /**
+         * {@code @Shadow} 成员换名：refmap 精确键优先，其次 SRG 表（{@code f_92940_F} 这类带类型后缀的写法
+         * 先剥后缀再查），都查不到就原样保留——查不到是「表里没有」，不是「成员不存在」，由下游按缺口报。
+         *
+         * <p>为什么必须在这里做而不是留给合入阶段：合入阶段拿到的只有成员名，没有 {@code @Mixin} 的目标类，
+         * 而 SRG 表是按「声明类 + 成员」查的。漏了这一格，正常 Forge 制品的 {@code @Shadow} 会被判成
+         * 「宿主里没有这个成员」。
+         */
+        private java.util.List<String> projectShadowMembers(
+                java.util.List<String> shadows, String classEntry, String packageName, String targetClass) {
+            String mixinInternal = classEntry.substring(0, classEntry.length() - ".class".length());
+            java.util.TreeSet<String> projected = new java.util.TreeSet<>();
+            for (String shadow : shadows) {
+                String renamed = activeRefMap.renameMemberExact(mixinInternal, shadow).orElse(shadow);
+                if (MemberNamespace.classify(renamed, java.util.List.of(packageName)) == MemberNamespace.SRG
+                        && !targetClass.isBlank()) {
+                    String srgSelector = renamed;
+                    renamed = SrgMapping.shared()
+                            .flatMap(mapping -> mapping.projectMember(targetClass, srgSelector))
+                            .orElse(srgSelector);
+                }
+                projected.add(renamed);
+            }
+            return java.util.List.copyOf(projected);
         }
 
         /**

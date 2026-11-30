@@ -38,7 +38,6 @@ public final class FabricConverter {
     /** {@code provides} 里的 id 与 modId 同一套规则：小写字母、数字、下划线、连字符，2–64 位。 */
     private static final java.util.regex.Pattern PROVIDED_ID =
             java.util.regex.Pattern.compile("^[a-z0-9_-]{2,64}$");
-    private static final String MIXIN_SPEC = "Mixin 配置规范 (v1 支持子集)";
 
     /** 入口点键 → 我们在 IR 中定义的插槽契约。 */
     private static final Map<String, SlotContract> SLOTS = Map.of(
@@ -956,15 +955,16 @@ public final class FabricConverter {
             String packageName = packageNode.asText();
             loadRefMap(config, configEntry);
             boolean required = resolveRequired(config, configEntry);
+            int requiredCount = resolveRequiredCount(config, configEntry);
             List<UmIr.MixinClass> mixinClasses = new ArrayList<>();
             Map<String, String> declaredIn = new TreeMap<>();
             for (String listKey : MIXIN_CLASS_LISTS) {
                 readMixinList(
-                        configEntry, packageName, listKey, config, declaredIn, mixinClasses, entryEnvironment);
+                        configEntry, packageName, listKey, config, declaredIn, mixinClasses, entryEnvironment,
+                        requiredCount);
             }
             mixinClasses.sort(Comparator.comparing(UmIr.MixinClass::className)
                     .thenComparing(UmIr.MixinClass::classEntry));
-            int requiredCount = resolveRequiredCount(config, configEntry);
             mixins.add(new UmIr.MixinConfig(
                     configEntry,
                     configEntry,
@@ -1146,7 +1146,8 @@ public final class FabricConverter {
                 com.fasterxml.jackson.databind.JsonNode config,
                 Map<String, String> declaredIn,
                 List<UmIr.MixinClass> sink,
-                UmIr.Side entryEnvironment) {
+                UmIr.Side entryEnvironment,
+                int requiredCount) {
             com.fasterxml.jackson.databind.JsonNode list = config.path(listKey);
             if (!list.isArray()) {
                 if (!list.isMissingNode()) {
@@ -1193,7 +1194,7 @@ public final class FabricConverter {
                             "MIXIN_CONFIG_INVALID");
                 }
                 Optional<UmIr.MixinClass> declared = readMixinClass(
-                        configEntry, packageName, simpleName, "/" + listKey + "/" + index, classSide);
+                        configEntry, packageName, simpleName, "/" + listKey + "/" + index, classSide, requiredCount);
                 declared.ifPresent(sink::add);
             }
         }
@@ -1435,11 +1436,15 @@ public final class FabricConverter {
          */
         private void loadRefMapFile(String entry, String configEntry) {
             if (!jar.has(entry)) {
-                refuseModDefect(
-                        "Mixin 配置 " + configEntry + " 声明的 refmap 文件 \"" + entry + "\" 不在制品里："
-                        + "写明了映射表却不带，选择器会落到没有映射的名字上，这里拒绝而不是带着错目标继续",
-                        List.of(configEntry + "#/refmap", entry),
-                        Refusals.MOD_METADATA_MISSING);
+                // 主导者 2026-11-30 裁：声明了 refmap 而不带，上游 ReferenceMapper 缺表时退到 DEFAULT_MAPPER
+                // 继续跑，我们硬拒比上游更严，是误杀而非「模组打包遗漏」。所以记能力缺口 + 继续转换，
+                // 缺口行点名制品与条目；--strict 由入口按 unmappedDebts 拒绝（LoaderMain:342）。
+                unmapped.add(new UmIr.UnmappedDeclaration(
+                        "mixinConfig.refmap-absent",
+                        configEntry + "#/refmap",
+                        "制品 " + jar.fileName() + " 的 Mixin 配置 " + configEntry
+                                + " 声明了 refmap \"" + entry + "\"，制品里没有这个文件："
+                                + "选择器会落到没有映射的名字上（我方能力缺口）"));
                 return;
             }
             // 先取 SRG 投影表：它读不出来要归加载器缺陷，不能被下面这个「refmap 读不出来 = 制品缺陷」的
@@ -1474,7 +1479,8 @@ public final class FabricConverter {
                 String packageName,
                 String simpleName,
                 String pointer,
-                UmIr.Side classSide) {
+                UmIr.Side classSide,
+                int requiredCount) {
             String className = packageName + "." + simpleName;
             String classEntry = className.replace('.', '/') + ".class";
             if (!jar.has(classEntry)) {
@@ -1508,6 +1514,18 @@ public final class FabricConverter {
                         .map(projected -> projected.replace('/', '.'))
                         .orElse(targetClass);
                 for (MixinClassReader.Injection injection : declared.injections()) {
+                    Integer declaredRequire = injection.requireCount();
+                    if (declaredRequire != null && declaredRequire != requiredCount) {
+                        // 上游 @Inject(require = N) 是逐注解的计数要求，而 IR v1 每条注入没有独立槽位，
+                        // 只有配置级 requiredCount：两者不一致时我们做不到「这条按 N、那条按 M」，
+                        // 只能按配置值执行——差一处就是通过/失败之别，所以记我方债并点名，不静默少做。
+                        unmapped.add(new UmIr.UnmappedDeclaration(
+                                "mixinRequire.override (" + configEntry + ")",
+                                classEntry,
+                                "注入 " + injection.targetMember() + " 声明了 require = " + declaredRequire
+                                        + "，配置的 injectors.defaultRequire = " + requiredCount
+                                        + "：IR v1 没有逐注入的计数槽位，这条按配置值执行（能力缺口）"));
+                    }
                     if (injection.slice() != null && injection.slice().hasUnrecognized()) {
                         refuseModSlice(className, classEntry, injection, configEntry);
                         return Optional.empty();

@@ -231,6 +231,14 @@ public final class GapLedger {
         if (declaration.startsWith("mixinConfig.parent")) {
             return CapabilityGapCodes.Code.MIXIN_CONFIG_PARENT_UNSUPPORTED.code();
         }
+        if (declaration.startsWith("mixinConfig.refmap-absent")) {
+            // 声明了 refmap 却不带：上游 ReferenceMapper 缺表时退到 DEFAULT_MAPPER 继续，我们硬拒是「更严 = 误杀」。
+            return CapabilityGapCodes.Code.REFMAP_DECLARED_BUT_ABSENT.code();
+        }
+        if (declaration.startsWith("mixinRequire.override")) {
+            // 逐注解 require 与配置级 defaultRequire 不一致：IR v1 没有逐注入的计数槽位，按配置值执行是能力缺口。
+            return CapabilityGapCodes.Code.MIXIN_REQUIRE_COUNT_UNSUPPORTED.code();
+        }
         if (metadataKeys.contains(declaration)) {
             return CapabilityGapCodes.Code.METADATA_KEY_UNSUPPORTED.code();
         }

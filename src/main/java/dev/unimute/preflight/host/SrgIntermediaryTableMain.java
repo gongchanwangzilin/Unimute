@@ -106,6 +106,11 @@ public final class SrgIntermediaryTableMain {
             if (line.isBlank()) {
                 continue;
             }
+            if (line.startsWith("\t\t")) {
+                // 参数/局部变量子段（\t\tstatic、\t\t0 <左> <右>）：三个格子，按列数会被当成字段行，
+                // 于是每个参数都变成一条「tiny 里没有」的假跳过，把跳过计数灌成真值的四倍多。
+                continue;
+            }
             String[] cells = line.trim().split("\s+");
             if (line.startsWith("\t")) {
                 if (current == null) {
@@ -144,7 +149,7 @@ public final class SrgIntermediaryTableMain {
         }
 
         TreeMap<String, TreeMap<String, MemberRow>> members = new TreeMap<>();
-        int[] counts = new int[5];
+        int[] counts = new int[6];
         join("f", srgFields, interFields, srgClassOfObf, members, counts);
         join("m", srgMethods, interMethods, srgClassOfObf, members, counts);
         write(out, classPairs, members, tsrg, tiny, counts);
@@ -167,8 +172,14 @@ public final class SrgIntermediaryTableMain {
             for (Map.Entry<String, TreeSet<String>> key : entry.getValue().entrySet()) {
                 TreeSet<String> srgNames = key.getValue();
                 TreeSet<String> targets = candidates.getOrDefault(key.getKey(), new TreeSet<>());
+                // 两种跳过必须分开计：上游根本没给这个名字起 intermediary 名（它的形态，不是我们的债），
+                // 与两侧都给了但同键多条、我们不敢配（我们的债）。混成一个数会让前者看起来像后者。
+                if (targets.isEmpty()) {
+                    counts[5] += srgNames.size();
+                    continue;
+                }
                 if (srgNames.size() != 1 || targets.size() != 1) {
-                    counts[3]++;
+                    counts[3] += srgNames.size();
                     continue;
                 }
                 String obfDescriptor;
@@ -241,7 +252,8 @@ public final class SrgIntermediaryTableMain {
                 "table.classes=" + classPairs.size(),
                 "table.fields=" + counts[0],
                 "table.methods=" + counts[1],
-                "skipped.ambiguous=" + counts[3],
+                "skipped.member.no.intermediary.name=" + counts[5],
+                "skipped.member.ambiguous=" + counts[3],
                 "skipped.classes.no.intermediary=" + counts[4],
                 "skipped.descriptor.srg-untranslated=" + counts[2],
                 "");

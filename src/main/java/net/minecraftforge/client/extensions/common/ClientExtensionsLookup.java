@@ -8,11 +8,13 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import net.minecraft.class_756;
 import net.minecraft.class_918;
+import net.minecraftforge.client.ClientMemberProbes;
 
 /**
  * 客户端扩展（{@code IClientItemExtensions} / {@code IClientBlockExtensions} /
@@ -50,28 +52,17 @@ final class ClientExtensionsLookup {
 
     private ClientExtensionsLookup() {}
 
-    /** 模组自己声明的那条注册钩子；{@code null} 表示这个类没有（缓存按类）。 */
-    private static final ClassValue<Method> HOOKS = new ClassValue<>() {
+    /** 模组自己声明的那条注册钩子；{@code empty} 表示这个类没有（缓存按类）。 */
+    private static final ClassValue<Optional<Method>> HOOKS = new ClassValue<>() {
         @Override
-        protected Method computeValue(Class<?> type) {
-            for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
-                Method hook;
-                try {
-                    hook = c.getDeclaredMethod("initializeClient", Consumer.class);
-                } catch (NoSuchMethodException absent) {
-                    continue;
-                }
-                if (hook.getReturnType() != void.class) {
-                    return null;
-                }
-                try {
-                    hook.setAccessible(true);
-                } catch (RuntimeException inaccessible) {
-                    return null;
-                }
-                return hook;
-            }
-            return null;
+        protected Optional<Method> computeValue(Class<?> type) {
+            return ClientMemberProbes.declaredUp(
+                    type,
+                    Object.class,
+                    candidate -> candidate.getName().equals("initializeClient")
+                            && candidate.getParameterCount() == 1
+                            && candidate.getParameterTypes()[0] == Consumer.class
+                            && candidate.getReturnType() == void.class);
         }
     };
 
@@ -104,23 +95,27 @@ final class ClientExtensionsLookup {
             if (type.isInstance(direct)) {
                 return direct;
             }
-            Method hook = HOOKS.get(ownerClass);
-            if (hook == null) {
-                return null;
-            }
-            Collector collector = new Collector(type);
-            try {
-                hook.invoke(owner, collector);
-            } catch (IllegalAccessException | InvocationTargetException failed) {
-                throw new IllegalStateException(
-                        "客户端扩展注册失败：" + ownerClass.getName()
-                                + "#initializeClient(Consumer) 抛出（上游会在构造该对象时把同一个异常抛给注册方）",
-                        failed instanceof InvocationTargetException ite ? ite.getCause() : failed);
-            }
-            return collector.value;
+            return HOOKS.get(ownerClass)
+                    .map(hook -> registered(owner, hook, type))
+                    .orElse(null);
         } finally {
             resolving.remove(ownerClass);
         }
+    }
+
+    /** 跑一次模组的注册钩子，收回它交给 {@code Consumer} 的那个实例。 */
+    private static Object registered(Object owner, Method hook, Class<?> type) {
+        Collector collector = new Collector(type);
+        try {
+            hook.trySetAccessible();
+            hook.invoke(owner, collector);
+        } catch (IllegalAccessException | InvocationTargetException failed) {
+            throw new IllegalStateException(
+                    "客户端扩展注册失败：" + owner.getClass().getName()
+                            + "#initializeClient(Consumer) 抛出（上游会在构造该对象时把同一个异常抛给注册方）",
+                    failed instanceof InvocationTargetException ite ? ite.getCause() : failed);
+        }
+        return collector.value;
     }
 
     /** 模组的注册钩子的收集器：只收一个，最后交来的那个生效（上游填的是一个字段，语义相同）。 */
@@ -147,21 +142,23 @@ final class ClientExtensionsLookup {
         }
     }
 
-    /** 无参方法调用；没有这条方法回 {@code null}（不抛、不留痕：这是「模组没声明」的常态）。 */
+    /**
+     * 无参方法调用；没有这条方法回 {@code null}（不抛、不留痕：这是「模组没声明」的常态，
+     * 与上游「字段为空」逐字节等价）。找到了却调不通则带码抛——那是真的失败，不许折成 null。
+     */
     static Object invokeNoArg(Object target, String methodName) {
-        Method method;
+        return ClientMemberProbes.publicMethod(target.getClass(), methodName)
+                .map(method -> invokeNoArg(target, method))
+                .orElse(null);
+    }
+
+    private static Object invokeNoArg(Object target, Method method) {
         try {
-            method = target.getClass().getMethod(methodName);
-        } catch (NoSuchMethodException absent) {
-            return null;
-        }
-        if (method.getParameterCount() != 0) {
-            return null;
-        }
-        try {
+            method.trySetAccessible();
             return method.invoke(target);
         } catch (IllegalAccessException | InvocationTargetException failed) {
-            throw new IllegalStateException(target.getClass().getName() + "#" + methodName + "() 抛出",
+            throw new IllegalStateException(
+                    target.getClass().getName() + "#" + method.getName() + "() 抛出",
                     failed instanceof InvocationTargetException ite ? ite.getCause() : failed);
         }
     }

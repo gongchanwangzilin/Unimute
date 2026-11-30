@@ -8,8 +8,10 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import net.minecraft.class_304;
 import net.minecraft.class_3675;
+import net.minecraftforge.client.ClientMemberProbes;
 
 /**
  * 「键码 → 按键绑定」的多值表（对标 Forge 1.20.1 / 47.4.28 的
@@ -124,15 +126,23 @@ public class KeyMappingLookup {
         MAP.values().forEach(Map::clear);
     }
 
-    /** 该绑定声明的修饰键；原版 {@code class_304} 没有 {@code getKeyModifier()}，取不到按 {@code NONE}。 */
+    /**
+     * 该绑定声明的修饰键。
+     *
+     * <p>「这个类没有 {@code getKeyModifier()}」不是一个缺口：上游那个字段的默认值就是 {@code NONE}，
+     * 不覆写的绑定在上游同样拿到 {@code NONE}，两种形态逐字节等价。所以缺席按 {@code NONE} 走，
+     * 而找到了却调不通仍然带码抛（真的失败不许折成默认值）。
+     */
     private static KeyModifier modifierOf(class_304 keyBinding) {
-        Method getter = MODIFIER_GETTERS.get(keyBinding.getClass());
-        if (getter == null) {
-            return KeyModifier.NONE;
-        }
+        return MODIFIER_GETTERS.get(keyBinding.getClass())
+                .map(getter -> invokeModifier(keyBinding, getter))
+                .orElse(KeyModifier.NONE);
+    }
+
+    private static KeyModifier invokeModifier(class_304 keyBinding, Method getter) {
         try {
-            Object value = getter.invoke(keyBinding);
-            return value instanceof KeyModifier modifier ? modifier : KeyModifier.NONE;
+            getter.trySetAccessible();
+            return getter.invoke(keyBinding) instanceof KeyModifier modifier ? modifier : KeyModifier.NONE;
         } catch (IllegalAccessException | InvocationTargetException failed) {
             throw new IllegalStateException(
                     "KeyMappingLookup: " + keyBinding.getClass().getName() + "#getKeyModifier() 抛出",
@@ -140,29 +150,23 @@ public class KeyMappingLookup {
         }
     }
 
-    private static final ClassValue<Method> MODIFIER_GETTERS = new ClassValue<>() {
+    private static final ClassValue<Optional<Method>> MODIFIER_GETTERS = new ClassValue<>() {
         @Override
-        protected Method computeValue(Class<?> type) {
-            try {
-                Method getter = type.getMethod("getKeyModifier");
-                getter.setAccessible(true);
-                return getter;
-            } catch (NoSuchMethodException | RuntimeException absent) {
-                return null;
-            }
+        protected Optional<Method> computeValue(Class<?> type) {
+            return ClientMemberProbes.publicMethod(type, "getKeyModifier");
         }
     };
 
     /** {@code KeyMapping#isActiveAndMatches}（Forge 加到原版类上的方法）；没有就带码抛。 */
     private static boolean activeAndMatches(class_304 binding, class_3675.class_306 keyCode) {
-        Method method = MATCHERS.get(binding.getClass());
-        if (method == null) {
-            throw new UnsupportedOperationException(
-                    "CLIENT_KEYMAP_UNIMPLEMENTED: KeyMapping#isActiveAndMatches(Key) —— " + binding.getClass().getName()
-                            + " 上没有这条方法（原版 class_304 只有 isDown()/matches(int,int)，"
-                            + "拼不出「当前上下文生效且键码匹配」），不拿 isDown() 冒充");
-        }
+        Method method = MATCHERS.get(binding.getClass())
+                .orElseThrow(() -> new UnsupportedOperationException(
+                        "CLIENT_KEYMAP_UNIMPLEMENTED: KeyMapping#isActiveAndMatches(Key) —— "
+                                + binding.getClass().getName()
+                                + " 上没有这条方法（原版 class_304 只有 isDown()/matches(int,int)，"
+                                + "拼不出「当前上下文生效且键码匹配」），不拿 isDown() 冒充"));
         try {
+            method.trySetAccessible();
             return (Boolean) method.invoke(binding, keyCode);
         } catch (IllegalAccessException | InvocationTargetException failed) {
             throw new IllegalStateException(
@@ -171,16 +175,10 @@ public class KeyMappingLookup {
         }
     }
 
-    private static final ClassValue<Method> MATCHERS = new ClassValue<>() {
+    private static final ClassValue<Optional<Method>> MATCHERS = new ClassValue<>() {
         @Override
-        protected Method computeValue(Class<?> type) {
-            try {
-                Method method = type.getMethod("isActiveAndMatches", class_3675.class_306.class);
-                method.setAccessible(true);
-                return method;
-            } catch (NoSuchMethodException | RuntimeException absent) {
-                return null;
-            }
+        protected Optional<Method> computeValue(Class<?> type) {
+            return ClientMemberProbes.publicMethod(type, "isActiveAndMatches", class_3675.class_306.class);
         }
     };
 }

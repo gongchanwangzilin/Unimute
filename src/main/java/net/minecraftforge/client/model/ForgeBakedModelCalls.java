@@ -2,9 +2,11 @@ package net.minecraftforge.client.model;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import net.minecraftforge.client.ClientMemberProbes;
 
 /**
  * 把「Forge 加到 {@code BakedModel} 接口上的那几条方法」转交给内部模型，缺方法时让调用方走默认行为。
@@ -29,12 +31,13 @@ final class ForgeBakedModelCalls {
     private ForgeBakedModelCalls() {}
 
     static Object call(Object target, String name, Class<?>[] parameters, Object... arguments) {
-        String key = target.getClass().getName() + '#' + name + java.util.Arrays.toString(parameters);
+        String key = target.getClass().getName() + '#' + name + Arrays.toString(parameters);
         Optional<Method> cached = METHODS.computeIfAbsent(key, k -> find(target.getClass(), name, parameters));
         if (cached.isEmpty()) {
             return ABSENT;
         }
         try {
+            cached.get().trySetAccessible();
             return cached.get().invoke(target, arguments);
         } catch (IllegalAccessException failed) {
             throw new IllegalStateException(
@@ -53,17 +56,10 @@ final class ForgeBakedModelCalls {
     }
 
     private static Optional<Method> find(Class<?> type, String name, Class<?>[] parameters) {
-        for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
-            try {
-                Method method = c.getDeclaredMethod(name, parameters);
-                method.setAccessible(true);
-                return Optional.of(method);
-            } catch (NoSuchMethodException absent) {
-                continue;
-            } catch (RuntimeException inaccessible) {
-                return Optional.empty();
-            }
-        }
-        return Optional.empty();
+        return ClientMemberProbes.declaredUp(
+                type,
+                Object.class,
+                candidate -> candidate.getName().equals(name)
+                        && Arrays.equals(candidate.getParameterTypes(), parameters));
     }
 }

@@ -4,12 +4,14 @@ import java.lang.reflect.Method;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.class_1923;
 import net.minecraft.class_1937;
 import net.minecraft.class_2338;
 import net.minecraft.class_2586;
+import net.minecraftforge.client.ClientMemberProbes;
 
 /**
  * 一个 {@code Level} 上所有 {@link ModelData} 的生命周期管理（对标 Forge 1.20.1 / 47.4.28 的
@@ -70,19 +72,17 @@ public class ModelDataManager {
     }
 
     private void refreshAt(class_1923 chunk) {
-        Set<class_2338> needUpdate = needModelDataRefresh.remove(chunk);
-        if (needUpdate == null) {
-            return;
-        }
-        Map<class_2338, ModelData> data = modelDataCache.computeIfAbsent(chunk, c -> new ConcurrentHashMap<>());
-        for (class_2338 pos : needUpdate) {
-            class_2586 toUpdate = level.method_8321(pos);
-            if (toUpdate != null && !toUpdate.method_11015()) {
-                data.put(pos, modelDataOf(toUpdate));
-            } else {
-                data.remove(pos);
+        Optional.ofNullable(needModelDataRefresh.remove(chunk)).ifPresent(needUpdate -> {
+            Map<class_2338, ModelData> data = modelDataCache.computeIfAbsent(chunk, c -> new ConcurrentHashMap<>());
+            for (class_2338 pos : needUpdate) {
+                class_2586 toUpdate = level.method_8321(pos);
+                if (toUpdate != null && !toUpdate.method_11015()) {
+                    data.put(pos, modelDataOf(toUpdate));
+                } else {
+                    data.remove(pos);
+                }
             }
-        }
+        });
     }
 
     /** 该位置当前的模型数据；没有返回 {@code null}（上游 {@code @Nullable}，不是 {@code EMPTY}）。 */
@@ -99,37 +99,28 @@ public class ModelDataManager {
         return modelDataCache.getOrDefault(pos, Collections.emptyMap());
     }
 
-    /** 模组自己声明的那条 {@code getModelData()}；没有就是 {@code null}（缓存按类，一次查找）。 */
-    private static final ClassValue<Method> MODEL_DATA_GETTER = new ClassValue<>() {
+    /** 模组自己声明的那条 {@code getModelData()}；{@code empty} 表示这个类没有（缓存按类，一次查找）。 */
+    private static final ClassValue<Optional<Method>> MODEL_DATA_GETTER = new ClassValue<>() {
         @Override
-        protected Method computeValue(Class<?> type) {
-            for (Class<?> c = type; c != null && c != class_2586.class && c != Object.class; c = c.getSuperclass()) {
-                Method found;
-                try {
-                    found = c.getDeclaredMethod("getModelData");
-                } catch (NoSuchMethodException absent) {
-                    continue;
-                }
-                if (!ModelData.class.isAssignableFrom(found.getReturnType()) || found.getParameterCount() != 0) {
-                    return null;
-                }
-                try {
-                    found.setAccessible(true);
-                } catch (RuntimeException inaccessible) {
-                    return null;
-                }
-                return found;
-            }
-            return null;
+        protected Optional<Method> computeValue(Class<?> type) {
+            return ClientMemberProbes.declaredUp(
+                    type,
+                    class_2586.class,
+                    candidate -> candidate.getName().equals("getModelData")
+                            && candidate.getParameterCount() == 0
+                            && ModelData.class.isAssignableFrom(candidate.getReturnType()));
         }
     };
 
     private static ModelData modelDataOf(class_2586 blockEntity) {
-        Method getter = MODEL_DATA_GETTER.get(blockEntity.getClass());
-        if (getter == null) {
-            return ModelData.EMPTY;
-        }
+        return MODEL_DATA_GETTER.get(blockEntity.getClass())
+                .map(getter -> invokeModelData(blockEntity, getter))
+                .orElse(ModelData.EMPTY);
+    }
+
+    private static ModelData invokeModelData(class_2586 blockEntity, Method getter) {
         try {
+            getter.trySetAccessible();
             return (ModelData) getter.invoke(blockEntity);
         } catch (ReflectiveOperationException failed) {
             throw new IllegalStateException(

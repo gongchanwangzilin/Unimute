@@ -90,6 +90,20 @@ public final class ModsScreen {
 
     /** 详情的第一行可见行（分页用）与该屏能显示几行。 */
     private static int scroll;
+
+    /**
+     * 左列滚到第几件（0 = 第一件在最上面）。
+     *
+     * <p>Forge 的列表是 {@code ObjectSelectionList}，装不下时自己滚；我们左列是真按钮（点击由原版派发），
+     * 所以滚一步就把那一屏的行重建一遍。{@code ROW_HEIGHT} 是 30，一屏十几行，45 件制品必然要滚。
+     */
+    private static int listOffset;
+
+    /** 左列一屏放得下几件（{@code initScreen} 算，滚轮与绘制都要它）。 */
+    private static int listWindow;
+
+    /** 当前这一屏的实例：滚轮要重建控件，而 {@code mouseScrolled} 手里只有坐标。 */
+    private static Object openScreen;
     private static int visibleRows = 1;
 
     /** 当前选中项的分节起点、节名与节行数（分节跳转与证据行读它们）。 */
@@ -228,34 +242,49 @@ public final class ModsScreen {
 
     /** 生成类的 {@code init}：左列每件制品一个按钮，底部「完成」。标签按按钮宽度省略，全文留给悬停与详情。 */
     static void initScreen(Object screen) {
+        openScreen = screen;
+        buildWidgets(screen, true);
+    }
+
+    /**
+     * 建这一屏的控件：摘要一行 + 制品一屏（从 {@link #listOffset} 起）+ 底栏三枚。
+     *
+     * <p>滚动时整批重建（先 {@code Screen#clearChildren}，中介名 {@code method_37067}），因为左列是真按钮：
+     * 位置写在按钮自己的边界里，不重建就只能显示第一屏、而那几枚按钮还在原地——点了会打开错的制品，
+     * 这比滚不动更坏。
+     *
+     * @param trace 是否打自证行；滚动重建不打，否则每滚一格刷一屏日志
+     */
+    private static void buildWidgets(Object screen, boolean trace) {
         List<LoadOutcomeModel.Row> rows = rows();
         ScreenSupport.Api api = ScreenSupport.api();
         Object font = ScreenSupport.field(screen, "field_22793");
         int height = ScreenSupport.intField(screen, "field_22790");
         int top = rowsTop(api, font);
+        int room = Math.max(0, (contentBottom(height) - top) / ROW_HEIGHT - 1);
+        listWindow = room;
+        int count = Math.min(rows.size(), room);
+        listOffset = Math.max(0, Math.min(listOffset, rows.size() - count));
+        ScreenSupport.invoke(ScreenSupport.declaredMethod(screen.getClass(), "method_37067"), screen);
         // 第一行是报告摘要（进入这一屏先看到「进了多少 / 带缺口多少 / 拒了多少」），制品从第二行起。
         ScreenSupport.addButton(screen, SUMMARY_LABEL, rowsLeft(), top, rowLabelWidth(), ROW_HEIGHT - 4,
                 ModsScreen::selectSummary);
-        int room = Math.max(0, (contentBottom(height) - top) / ROW_HEIGHT - 1);
-        int count = Math.min(rows.size(), room);
         rowLabels = new String[rows.size()];
         rowLabelsElided = new boolean[rows.size()];
         rowSubtitles = new String[rows.size()];
-        for (int index = 0; index < count; index++) {
-            final int row = index;
+        for (int index = 0; index < rows.size(); index++) {
             LoadOutcomeModel.Row entry = rows.get(index);
             rowLabels[index] = entry.artifact();
             rowSubtitles[index] = subtitle(entry);
+        }
+        int widest = 0;
+        for (int index = listOffset; index < listOffset + count; index++) {
+            final int row = index;
             String fitted = api.fit(font, rowLabels[index], rowLabelWidth());
             rowLabelsElided[index] = !fitted.equals(rowLabels[index]);
-            ScreenSupport.addButton(screen, fitted, rowsLeft(), top + (index + 1) * ROW_HEIGHT,
+            widest = Math.max(widest, api.fontWidth(font, rowLabels[index]));
+            ScreenSupport.addButton(screen, fitted, rowsLeft(), top + (index - listOffset + 1) * ROW_HEIGHT,
                     rowLabelWidth(), ROW_HEIGHT - 4, () -> select(row));
-        }
-        // 第二行与按钮无关：报告里每一件都有（缺值也写成「报告未携带」），所以整列一次填满。
-        // 画的时候就不存在「这一格还没填」这个状态——那是 init 与 draw 各自算一遍可见行数留下的缝，
-        // 缝里一旦有两个算法不同步，屏幕上是随机少半行，而不是一条能读的码。
-        for (int index = 0; index < rows.size(); index++) {
-            rowSubtitles[index] = subtitle(rows.get(index));
         }
         // 底部按钮按 Forge ModListScreen.init() 的排法：Done 在最左那一块（Forge: dimensions(listWidth+6,
         // height-26, 200, 20)），其余动作排在它右边。文案用英文（门面默认英文）。
@@ -266,17 +295,14 @@ public final class ModsScreen {
                 ModsScreen::closeScreen);
         ScreenSupport.addButton(screen, "Open Folder", listPanelLeft() + 132, height - 26, 120, 20,
                 ModsScreen::openModsFolder);
-        int widest = 0;
-        for (String full : rowLabels) {
-            if (full != null) {
-                widest = Math.max(widest, api.fontWidth(font, full));
-            }
-        }
         listOverflow = rows.size() - count;
+        if (!trace) {
+            return;
+        }
         if (listOverflow > 0) {
             System.out.println(HostCodes.UI_MODS_LIST_OVERFLOW + ": shown=" + count + " total=" + rows.size()
-                    + " not_listed=" + listOverflow
-                    + " reason=左列一屏只放得下 " + room + " 行且本版列表不可滚动；界面上会写出未列出的件数");
+                    + " not_listed=" + listOverflow + " window=" + room
+                    + " reason=左列一屏只放得下 " + room + " 行；滚轮可继续往下看");
         }
         System.out.println("unimute ui mods screen init rows=" + rows.size() + " shown=" + count
                 + " selected=" + selected + " elided=" + countElided()
@@ -315,13 +341,23 @@ public final class ModsScreen {
                     rowsTop(api, font), TEXT_COLOR);
         }
         drawSubtitles(api, font, graphics, rows, height, bottom);
-        if (listOverflow > 0) {
-            // 看得见才算不静默：玩家必须知道左列不是全部。
-            int shownRows = rows.size() - listOverflow;
+        drawListScrollbar(api, graphics, rows.size(), rowsTop(api, font), bottom);
+        int below = Math.max(0, rows.size() - listOffset - listWindow);
+        if (below > 0 || listOffset > 0) {
+            // 看得见才算不静默：玩家必须知道左列不是全部，也要知道上面还有。
+            StringBuilder notice = new StringBuilder();
+            if (listOffset > 0) {
+                notice.append('^').append(listOffset).append(" above");
+            }
+            if (below > 0) {
+                if (notice.length() > 0) {
+                    notice.append("  ");
+                }
+                notice.append('v').append(below).append(" below");
+            }
             int noticeY = Math.min(bottom - PADDING - api.fontHeight(font),
-                    rowsTop(api, font) + shownRows * ROW_HEIGHT);
-            api.draw(graphics, font, "+" + listOverflow + " more not listed", listPanelLeft() + PADDING,
-                    noticeY, FOOTER_COLOR);
+                    rowsTop(api, font) + (listWindow + 1) * ROW_HEIGHT);
+            api.draw(graphics, font, notice.toString(), listPanelLeft() + PADDING, noticeY, FOOTER_COLOR);
         }
 
         // 详情区：有下界。底栏那行「自己叠字」的真因就是这里没有下界——缺口多了以后，
@@ -376,6 +412,26 @@ public final class ModsScreen {
         int thumb = Math.max(8, span * visibleRows / lines);
         int maxScroll = Math.max(1, lines - visibleRows);
         int offset = (span - thumb) * Math.min(scroll, maxScroll) / maxScroll;
+        api.fill(graphics, trackX, top + offset, trackX + 4, top + offset + thumb, 0xC0FFFFFF);
+    }
+
+    /**
+     * 左列自己的滚动条：一屏放不下时，「还有几件」在界面上要有形状（Forge 的列表也带一条）。
+     *
+     * <p>与详情那条分开写，是因为两者的位置与比例来源不同：详情按行数与 {@link #visibleRows}，
+     * 左列按制品件数与 {@link #listWindow}。
+     */
+    private static void drawListScrollbar(ScreenSupport.Api api, Object graphics, int total,
+                                          int top, int bottom) {
+        if (total <= listWindow || bottom <= top) {
+            return;
+        }
+        int trackX = listPanelRight() - 4;
+        int span = bottom - top;
+        api.fill(graphics, trackX, top, trackX + 4, bottom, 0x40FFFFFF);
+        int thumb = Math.max(8, span * listWindow / total);
+        int maxOffset = Math.max(1, total - listWindow);
+        int offset = (span - thumb) * Math.min(listOffset, maxOffset) / maxOffset;
         api.fill(graphics, trackX, top + offset, trackX + 4, top + offset + thumb, 0xC0FFFFFF);
     }
 
@@ -604,7 +660,7 @@ public final class ModsScreen {
     /** 详情标题：制品 + 状态，必要时带上「第几行 / 共几行」，玩家至少知道自己在哪一段。 */
     private static String detailHeadline(List<LoadOutcomeModel.Row> rows, int totalLines) {
         if (rows.isEmpty()) {
-            return "详情";
+            return "Load report";
         }
         if (selected < 0 || rows.isEmpty()) {
             return "Load report — summary";
@@ -913,12 +969,12 @@ public final class ModsScreen {
             return;
         }
         int top = rowsTop(api, font);
-        int room = Math.max(0, (contentBottom(height) - top) / ROW_HEIGHT);
-        int count = Math.min(rowSubtitles.length, room);
+        int room = Math.max(0, (contentBottom(height) - top) / ROW_HEIGHT - 1);
+        int count = Math.max(0, Math.min(rowSubtitles.length - listOffset, room));
         api.scissorOn(graphics, listPanelLeft() + PADDING, top, listPanelRight() - PADDING, bottom);
-        for (int index = 0; index < count; index++) {
+        for (int index = listOffset; index < listOffset + count; index++) {
             api.draw(graphics, font, api.fit(font, rowSubtitles[index], rowLabelWidth()),
-                    rowsLeft(), top + (index + 1) * ROW_HEIGHT + 16, FOOTER_COLOR);
+                    rowsLeft(), top + (index - listOffset + 1) * ROW_HEIGHT + 16, FOOTER_COLOR);
         }
         api.scissorOff(graphics);
     }
@@ -932,9 +988,12 @@ public final class ModsScreen {
      *
      * @return 这一次滚动是否被本屏消费
      */
-    static boolean mouseScrolled(double amount) {
+    static boolean mouseScrolled(double mouseX, double mouseY, double amount) {
         if (amount == 0.0) {
             return false;
+        }
+        if (inList(mouseX)) {
+            return scrollList(amount);
         }
         int max = Math.max(0, detailLineCount - visibleRows);
         int step = amount > 0 ? -SCROLL_LINES : SCROLL_LINES;
@@ -945,6 +1004,34 @@ public final class ModsScreen {
                     + " max=" + max + " visible=" + visibleRows + " lines=" + detailLineCount);
         }
         return scroll != before;
+    }
+
+    /** 光标是否落在左列：滚轮据此决定滚列表还是滚详情。 */
+    private static boolean inList(double mouseX) {
+        return mouseX >= listPanelLeft() && mouseX <= listPanelRight();
+    }
+
+    /**
+     * 左列滚动：滚一格换 {@link #SCROLL_LINES} 件，然后整批重建控件。
+     *
+     * <p>重建而不是「只换文案」：左列的行是真按钮，位置写在按钮自己的边界里，
+     * 不重建就只能显示第一屏的那几件——除此之外点的都是错的东西。
+     */
+    private static boolean scrollList(double amount) {
+        int total = rows().size();
+        int max = Math.max(0, total - listWindow);
+        int step = amount > 0 ? -SCROLL_LINES : SCROLL_LINES;
+        int before = listOffset;
+        listOffset = Math.max(0, Math.min(max, listOffset + step));
+        if (listOffset == before) {
+            return false;
+        }
+        System.out.println("unimute ui mods list-scroll amount=" + amount + " from=" + before
+                + " to=" + listOffset + " max=" + max + " total=" + total);
+        if (openScreen != null) {
+            buildWidgets(openScreen, false);
+        }
+        return true;
     }
 
     /** 一节的归属：码前缀命中哪一族就是哪一族，命中不了进「其它」（含「无码」）。 */

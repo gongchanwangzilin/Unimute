@@ -60,7 +60,7 @@ public final class ModsScreenView extends class_437 {
 
     @Override
     public boolean method_25401(double mouseX, double mouseY, double amount) {
-        return ModsScreen.mouseScrolled(amount) | super.method_25401(mouseX, mouseY, amount);
+        return ModsScreen.mouseScrolled(mouseX, mouseY, amount) | super.method_25401(mouseX, mouseY, amount);
     }
 
     @Override

@@ -1,5 +1,7 @@
 package net.minecraftforge.registries;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 import net.minecraft.class_2378;
 import net.minecraft.class_2960;
@@ -28,6 +30,10 @@ import net.minecraft.class_5321;
  * 本树没有对应类。其余公开成员（含 {@code getRegistry} 两个重载、{@code getVanillaRegistryKeys}、
  * {@code getRegistryNamesForSyncToClient}、{@code postNewRegistryEvent}）都已声明并在调用时抛。
  * 调用它们会得到 {@code NoSuchMethodError}（明确），而不是一个编造的结果。
+ *
+ * <p><b>{@code getRegistry} 两个重载现在有真路径</b>（主导者 2026-11-30 批）：查阶段内「表名 → 表」的登记处，
+ * 查到返回**同一个实例**，查不到抛且说清阶段名与登记了哪些表。登记由宿主的 {@link #putRegistry} 完成
+ * （<b>非上游成员</b>，上游由引擎自己登记）。
  */
 public class RegistryManager {
 
@@ -42,9 +48,36 @@ public class RegistryManager {
 
     private final String name;
 
+    /**
+     * 阶段内「表名 → 表」的登记处。
+     *
+     * <p>上游这张表由 {@code ForgeRegistry} 引擎自己维护；我们没有引擎，所以它由宿主的注册路径灌进来
+     * （L5 侧往 {@link #putRegistry} 放实例）。**查不到就抛，不返回 {@code null}**——
+     * 一个 {@code null} 会让模组把「这张表没有」与「我们没有这张表」当成同一件事。
+     */
+    private final Map<String, ForgeRegistry<?>> registries = new HashMap<>();
+
     /** 建一个命名阶段。上游允许任意名字；阶段语义由调用方按名字约定。 */
     public RegistryManager(String name) {
         this.name = name;
+    }
+
+    /**
+     * 宿主的登记入口（<b>非上游成员</b>）：把一张已经建好的表挂到这个阶段。
+     *
+     * <p>上游由引擎在 {@code NewRegistryEvent} 之后自己登记；我们没有那台引擎，所以这一步显式交出去。
+     * 同一张表名重复登记时抛 {@link IllegalStateException}——注册项冲突按冲突处理，不做先到者胜。
+     *
+     * @return 传进来的这一张，便于调用点串联
+     */
+    public <V> ForgeRegistry<V> putRegistry(ForgeRegistry<V> registry) {
+        String key = registry.getRegistryName().toString();
+        ForgeRegistry<?> existing = registries.putIfAbsent(key, registry);
+        if (existing != null && existing != registry) {
+            throw new IllegalStateException("RegistryManager#" + name + " 里表名 " + key
+                    + " 已被另一张表占用（两个不同实例用同一个表名）");
+        }
+        return registry;
     }
 
     /** 阶段名（{@code ACTIVE}/{@code VANILLA}/{@code FROZEN}）。 */
@@ -57,10 +90,14 @@ public class RegistryManager {
      *
      * @throws UnsupportedOperationException 本仓没有注册表引擎（见类注释）
      */
+    @SuppressWarnings("unchecked")
     public <V> ForgeRegistry<V> getRegistry(class_2960 key) {
-        throw new UnsupportedOperationException(
-                "REGISTRY_MANAGER_NOT_IMPLEMENTED: RegistryManager#" + name + ".getRegistry(" + key
-                        + ") —— 本仓只声明该类型以便与上游签名对齐，没有注册表引擎；不返回空表冒充「表是空的」");
+        ForgeRegistry<?> found = registries.get(key.toString());
+        if (found == null) {
+            throw new IllegalStateException("RegistryManager#" + name + " 里没有表 " + key
+                    + "（这个阶段登记了 " + registries.size() + " 张表：" + registries.keySet() + "）");
+        }
+        return (ForgeRegistry<V>) found;
     }
 
     /**
@@ -69,9 +106,7 @@ public class RegistryManager {
      * @throws UnsupportedOperationException 本仓没有注册表引擎（见类注释）
      */
     public <V> ForgeRegistry<V> getRegistry(class_5321<? extends class_2378<V>> key) {
-        throw new UnsupportedOperationException(
-                "REGISTRY_MANAGER_NOT_IMPLEMENTED: RegistryManager#" + name + ".getRegistry(" + key
-                        + ") —— 没有注册表引擎；不返回空表冒充「表是空的」");
+        return getRegistry(key.method_29177());
     }
 
     /**
@@ -80,9 +115,16 @@ public class RegistryManager {
      * @throws UnsupportedOperationException 同上
      */
     public <V> ForgeRegistry<V> getRegistry(class_2960 key, RegistryManager other) {
-        throw new UnsupportedOperationException(
-                "REGISTRY_MANAGER_NOT_IMPLEMENTED: RegistryManager#" + name + ".getRegistry(" + key
-                        + ", " + other.name + ") —— 没有注册表引擎；不返回空表");
+        ForgeRegistry<?> found = registries.get(key.toString());
+        if (found != null) {
+            return cast(found);
+        }
+        return other.getRegistry(key);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <V> ForgeRegistry<V> cast(ForgeRegistry<?> registry) {
+        return (ForgeRegistry<V>) registry;
     }
 
     /**
@@ -128,9 +170,13 @@ public class RegistryManager {
      * @throws UnsupportedOperationException 同上
      */
     public <V> class_2960 getName(IForgeRegistry<V> registry) {
-        throw new UnsupportedOperationException(
-                "REGISTRY_MANAGER_NOT_IMPLEMENTED: RegistryManager#" + name + ".getName(IForgeRegistry)"
-                        + " —— 本仓没有注册表引擎，不返回编造的表名");
+        for (Map.Entry<String, ForgeRegistry<?>> e : registries.entrySet()) {
+            if (e.getValue() == registry) {
+                return new class_2960(e.getKey());
+            }
+        }
+        throw new IllegalStateException("RegistryManager#" + name + " 里没有这张表（按实例身份比对）："
+                + registry);
     }
 
     /**
@@ -144,13 +190,8 @@ public class RegistryManager {
                         + ") —— 没有引擎就没有改名表；原样返回 legacyName 会让调用方以为改过了");
     }
 
-    /**
-     * 清空这个阶段（上游在重载时调用）。
-     *
-     * <p>这是唯一<b>不抛</b>的方法：我们没有引擎，也就没有可清的东西，空操作在这里是**真的做完了**，
-     * 不是「假装做了」。上游对空阶段调用它同样是零效果。
-     */
+    /** 清空这个阶段（上游在重载时调用）：把登记的表全部摘掉。 */
     public void clean() {
-        // 无引擎 = 无状态可清；这不是降级，是事实。
+        registries.clear();
     }
 }

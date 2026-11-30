@@ -63,7 +63,7 @@ class LaunchChoiceModelTest {
 
         ArbitrationDecision second = model.decisionAt(1);
         assertEquals("b", second.chose());
-        assertEquals(0, model.selectedOption(), "decisionAt 不许移动当前高亮：窗口只回下标");
+        assertEquals(-1, model.selectedOption(), "decisionAt 不许移动当前高亮，也不许预先高亮某项：窗口只回下标");
 
         assertThrows(IllegalArgumentException.class, () -> model.decisionAt(-1),
                 "「窗口关了」不是一个可落盘的选择，不许被折成第一个选项");
@@ -79,7 +79,7 @@ class LaunchChoiceModelTest {
             assertFalse(line.startsWith(">"), "光标是显示层的事：" + line);
             assertFalse(line.contains(" | "), "两栏排版是显示层的事：" + line);
         }
-        assertTrue(model.lines().get(0).startsWith("CRITICAL - "), model.lines().get(0));
+        assertTrue(model.lines().get(0).startsWith("Unimute: CRITICAL - "), model.lines().get(0));
     }
 
     @Test
@@ -213,5 +213,24 @@ class LaunchChoiceModelTest {
         assertEquals("Unimute - conflict check before launch", lines.get(0));
         assertTrue(lines.stream().anyMatch(line -> line.contains("No conflicts detected")), lines.toString());
         assertEquals("Nothing is loaded until you decide.", lines.get(lines.size() - 1));
+    }
+
+    @Test
+    void theLastOptionCountLinesAreTheOptions() {
+        LaunchChoiceModel model = new LaunchChoiceModel(familyFinding(2));
+
+        List<String> lines = model.lines();
+        List<String> tail = lines.subList(lines.size() - model.optionCount(), lines.size());
+
+        assertEquals(model.options().stream().map(LaunchChoiceModel.Option::label).toList(), tail,
+                "窗口按下标取的是尾部 optionCount 行：尾部不是选项，选项就会错位到说明行上");
+    }
+
+    @Test
+    void confirmBeforeChoosingIsRefusedNotFoldedIntoTheFirstOption() {
+        LaunchChoiceModel model = new LaunchChoiceModel(familyFinding(2));
+
+        assertThrows(IllegalStateException.class, model::confirm,
+                "默认高亮 0 会把一次「没选」变成「选了第一项」，那是替玩家挑边");
     }
 }

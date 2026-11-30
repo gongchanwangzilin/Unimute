@@ -80,7 +80,19 @@ class DependencyGraphTest {
 
     @Test
     void unparseableRangeIsRefusedAsACapabilityGapInsteadOfBeingTreatedAsSatisfied() {
-        UmIr.Mod mod = mod("weird", "1.0.0", "FABRIC", required("lib", ">=1.2.0-beta <2"));
+        // 预发布端点（-beta）现在可求值：这条范围解析得开、1.5.0 也确实落在里面，
+        // 所以它不再是「我们看不懂」的样本——留着它就是拿一条已实现的能力钉一条失败期望。
+        UmIr.Mod prerelease = mod("prerel", "1.0.0", "FABRIC", required("lib", ">=1.2.0-beta <2"));
+        assertEquals(
+                List.of(),
+                refusals(List.of(prerelease, mod("lib", "1.5.0", "FABRIC"))),
+                "预发布端点可求值之后，满足范围的制品必须放行");
+        assertFalse(
+                refusals(List.of(prerelease, mod("lib", "1.1.9", "FABRIC"))).isEmpty(),
+                "可求值不等于恒真：低于下界的版本仍要拒");
+
+        // 真正解析不了的写法才走能力缺口那一档。
+        UmIr.Mod mod = mod("weird", "1.0.0", "FABRIC", required("lib", "1.2.beta"));
         UmIr.Mod lib = mod("lib", "1.5.0", "FABRIC");
 
         LoadRefusal refusal = singleRefusal(List.of(mod, lib));

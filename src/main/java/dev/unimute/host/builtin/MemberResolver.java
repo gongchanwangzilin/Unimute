@@ -1,5 +1,6 @@
 package dev.unimute.host.builtin;
 
+import dev.unimute.failure.HostCodes;
 import java.lang.reflect.Method;
 
 /**
@@ -12,7 +13,7 @@ import java.lang.reflect.Method;
  * <p>为什么必须只有这一份：每个钩子各写一套「按名字扫方法 + 遍历父类」的循环，就会各自在某个版本上
  * 差一个继承层，表现为「这个屏幕上找不到那个方法」——而真正的原因是查找实现写歪了。
  *
- * <p>找不到时抛 {@link ModsButton#BUILD_FAILED}：这是**我们解析错了**，不是「这个版本没有」。
+ * <p>找不到时抛 {@link HostCodes#UI_BUTTON_BUILD_FAILED}：这是**我们解析错了**，不是「这个版本没有」。
  * 真要区分两者，判据是「该类及其整条父链都没有」，此时错误消息里会带上走过的链路。
  */
 final class MemberResolver {
@@ -29,7 +30,7 @@ final class MemberResolver {
                 }
             }
         }
-        throw new IllegalStateException(ModsButton.BUILD_FAILED + ": " + owner.getName() + "." + name
+        throw new IllegalStateException(HostCodes.UI_BUTTON_BUILD_FAILED + ": " + owner.getName() + "." + name
                 + "（形参 " + parameterTypes.length + " 个）在整条继承链上都不存在，走过的链路: " + chainOf(owner));
     }
 
@@ -43,7 +44,7 @@ final class MemberResolver {
                 }
             }
         }
-        throw new IllegalStateException(ModsButton.BUILD_FAILED + ": " + owner.getName() + "." + name
+        throw new IllegalStateException(HostCodes.UI_BUTTON_BUILD_FAILED + ": " + owner.getName() + "." + name
                 + "（" + parameterCount + " 个形参）在整条继承链上都不存在，走过的链路: " + chainOf(owner));
     }
 

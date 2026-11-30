@@ -8,7 +8,7 @@ import java.util.Optional;
  * 宿主侧诊断码的登记表：产出点已经在产品里长出来了，但码表里没有它们。
  *
  * <p>为什么单独一张表，而不是塞进 {@link Refusals} 或 {@link CapabilityGapCodes}：
- * 这六个码<b>不是加载判决</b>——它们不进「拒绝 / 通过」的分母，也不会让某件制品被判 REFUSED。
+ * 这几个码<b>不是加载判决</b>——它们不进「拒绝 / 通过」的分母，也不会让某件制品被判 REFUSED。
  * 它们是<b>运行期告诉自己「这一步没做成」</b>的诊断事件：
  * 客户端钩子挂不上、注册标识不合法、按钮尺寸算不出、崩溃页接不上。
  * 混进拒绝码表会把通过率的分母判死（同一个错在 {@link EventCodes} 上已经踩过一次）。
@@ -23,8 +23,8 @@ import java.util.Optional;
  * </ul>
  *
  * <p>每个码登记时必须写出<b>产出点</b>与<b>玩家会看到什么</b>，否则它只是注释。
- * 产出点目前由各宿主类自己持常量（{@code ModsButton.BUILD_FAILED} 这类），
- * 字符串与这里逐字一致；规约是「登记一个码就要有产出点」的反向一半——
+ * 码的字符串只在本类定义一次，产出点一律引用这里的常量（{@code HostCodes.CLIENT_HOOK_UNSUPPORTED} 这类），
+ * 各宿主类不再自己持一份同名常量——两份定义迟早会分出两个字面值；规约是「登记一个码就要有产出点」的反向一半——
  * <b>长出产出点就要登记</b>，否则按码聚合的报表会把它们算成「未登记码」，一条真实降级凭空消失。
  */
 public final class HostCodes {
@@ -67,6 +67,57 @@ public final class HostCodes {
     /** 详情文字超过可用行数，被截断。玩家看到的是：理由没写完。 */
     public static final String UI_MODS_DETAIL_OVERFLOW = "UI_MODS_DETAIL_OVERFLOW";
 
+    /**
+     * 本次加载的报告对象还没发布，界面与日志只能写 UNKNOWN。玩家看到的是：模组那一格没有数字，只有「未知」。
+     *
+     * <p>归我们（能力缺口）：报告是我们自己在游戏起之前登记的，没登记上说明我们这一步没走到，
+     * 不是模组做了什么。
+     */
+    public static final String UI_LOAD_REPORT_UNAVAILABLE = "UI_LOAD_REPORT_UNAVAILABLE";
+
+    /**
+     * 盘上那份报告存在，但读不出来（半截 JSON、权限、文件被人手改过）。
+     * 玩家看到的是：模组那一格写「报告不可用」，不给旧数据也不给空白。
+     *
+     * <p><b>归环境，不归能力缺口</b>：写方已经改成「写临时文件再原子移动」，所以读不出来不再是
+     * 「另一个进程正在写」，只可能是磁盘、权限或文件被外部改动——这三样都不是我们少实现了什么，
+     * 记成我们的债会让「磁盘坏了」看起来像「加载器功能没做完」。写方一旦退回非原子写，
+     * 这条归因就不成立了，要同时回来改 {@code boot/ui/SplashMods} 的 UNREADABLE 一档。
+     */
+    public static final String UI_LOAD_REPORT_UNREADABLE = "UI_LOAD_REPORT_UNREADABLE";
+
+    /**
+     * 早期启动画面要上屏的文字里混进了非 ASCII（中文等），这一版还画不出来。
+     * 玩家看到的是：那几行字变成方块（烤进纹理的那种还是永久的）。
+     *
+     * <p>归我们（能力缺口）：我们还没给自己捆一份带中文字形的早期字体，所以只能先拦住不让它上屏。
+     */
+    public static final String UI_EARLY_TEXT_NOT_ASCII = "UI_EARLY_TEXT_NOT_ASCII";
+
+    /**
+     * 启动画面上我们那几行状态字这次没画出来。玩家看到的是：原版加载画面照常在，但少了我们的字。
+     *
+     * <p>归我们（能力缺口）：画它们要靠反射拿到原版加载屏的成员，拿不到就是我们的映射或索引没对上。
+     */
+    public static final String UI_SPLASH_STATUS_FAILED = "UI_SPLASH_STATUS_FAILED";
+
+    /**
+     * 契约里的目标游戏版本读不到，启动画面的版本那一行只能写 UNKNOWN。
+     * 玩家看到的是：版本那一格写着「未知」。
+     *
+     * <p>归我们（能力缺口）：版本号由我们自己答，读不到说明版本表那一步没接上，不许在这里写死一个数。
+     */
+    public static final String UI_SPLASH_VERSION_UNKNOWN = "UI_SPLASH_VERSION_UNKNOWN";
+
+    /**
+     * 玩家选择界面问不出选择（无窗口环境，或我们的窗口建不起来），于是这次装载没有选项可用。
+     * 玩家看到的是：起动停在选择这一步，报一行码，装进去的那几件模组一个都没跑。
+     *
+     * <p><b>不许给默认选择</b>：替他选一个等于我们替他决定了玩哪一组模组，而日志里看不出来。
+     * 这一档归环境（无窗口）或我方（建窗失败）两种成因，表里都写出来，不折成一档。
+     */
+    public static final String UI_LAUNCH_CHOICE_UNAVAILABLE = "UI_LAUNCH_CHOICE_UNAVAILABLE";
+
     private static final Map<String, String[]> REGISTRY = registry();
 
     private HostCodes() {}
@@ -83,6 +134,17 @@ public final class HostCodes {
         table.put(UI_MODS_FIELD_UNKNOWN, new String[] {"报告未携带身份三栏", "报表缺口（我方债）"});
         table.put(UI_MODS_SEARCH_UNSUPPORTED, new String[] {"模组屏搜索未实现", "能力缺口（我方债）"});
         table.put(UI_MODS_DETAIL_OVERFLOW, new String[] {"详情被截断", "显示限制（我方债）"});
+        table.put(UI_LOAD_REPORT_UNAVAILABLE, new String[] {"本次加载的报告还没生成，只能显示未知", "能力缺口（我方债）"});
+        table.put(UI_LOAD_REPORT_UNREADABLE, new String[] {"盘上那份加载报告读不出来，这一格只好写不可用",
+                "环境问题（磁盘、权限或文件被外部改动；写方原子化后不再来自并发写）"});
+        table.put(UI_EARLY_TEXT_NOT_ASCII, new String[] {"启动画面要显示的文字里有中文等非英文字符，这一版画不出来",
+                "能力缺口（我方债）"});
+        table.put(UI_SPLASH_STATUS_FAILED, new String[] {"启动画面上那几行状态字这次没画出来，原版加载画面不受影响",
+                "能力缺口（我方债）"});
+        table.put(UI_SPLASH_VERSION_UNKNOWN, new String[] {"读不到目标游戏版本，版本那一行显示未知",
+                "能力缺口（我方债）"});
+        table.put(UI_LAUNCH_CHOICE_UNAVAILABLE, new String[] {"问不出启动选项，这次装载停在选择这一步",
+                "环境（无窗口）或能力缺口（我方建窗失败），不给默认选择"});
         return Map.copyOf(table);
     }
 

@@ -78,6 +78,32 @@ public enum TransformRejectionCode {
     /** 形参捕获的槽在注入点之前被别的指令覆盖过：那一刻槽里已经不是形参了，读出来是错值。 */
     INJECT_CAPTURE_SLOT_REWRITTEN,
 
+    /**
+     * {@code @Inject(locals = …)} 要捕获局部变量，但目标方法没有局部变量表。
+     *
+     * <p>生产 jar 常常没有 {@code -g}，LVT 整段缺失。这是<b>我们读不到调试信息</b>，不是模组写错——
+     * 归因在我方，理由行必须说清这一点，不许记成「模组的声明不存在」。
+     */
+    INJECT_LOCALS_WITHOUT_LVT,
+
+    /**
+     * 处理器形参对不上落点处的局部变量帧：形参比帧多，或某一位的类型不同。
+     *
+     * <p>上游在 {@code CAPTURE_FAILHARD} 下抛 {@code InjectionError}，{@code CAPTURE_FAILSOFT} 下打印警告并
+     * 跳过该注入点（{@code CallbackInjector.java:470-500}）。我们在变换阶段直接拒绝并写明哪一位对不上：
+     * 跳过就是静默少做，拒绝能立刻看见。
+     */
+    INJECT_LOCALS_SIGNATURE_UNMATCHED,
+
+    /** 声明的 {@code CAPTURE_*} 要捕获局部变量，而落点处第一个非形参槽之后没有任何活着的变量。 */
+    INJECT_LOCALS_EMPTY_FRAME,
+
+    /**
+     * {@code locals = LocalCapture.PRINT}：上游只把局部变量表打印出来、<b>不注入</b>
+     * （{@code CallbackInjector.java:456-460}）。我们照同一语义不注入，并把表内容写进理由行。
+     */
+    INJECT_LOCALS_PRINT_ONLY,
+
     /** 处理器表里没有这个 Mixin 类，或它的字节码读不了。 */
     HANDLER_OWNER_UNAVAILABLE,
 

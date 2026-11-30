@@ -1,5 +1,6 @@
 package dev.unimute.inject;
 
+import dev.unimute.preflight.selector.SelectorShapes;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -69,7 +70,9 @@ abstract class SelectorParser implements InjectionAnnotationParser {
         // 上游 MethodSlice 在端点失败时 return failValue：**整段 slice 失效**，不存在「读到 slice 却按整个方法做」。
         // 少了这道短路，一条端点写坏的注入会照常落地，只是落点从「那一段开头」悄悄退化成「整个方法开头」——
         // 台账上同时有 APPLIED 和拒绝，字节码却是错的那一份。改了错误的字节码还报成功，比拒绝贵得多。
-        if (slice.isEmpty() && annotation.nested("slice").isPresent()) {
+        if (slice.isEmpty() && annotation.raw("slice").isPresent()) {
+            // raw 而不是 nested：slice 写成数组时 nested 读不到（@Inject.slice 在上游是 Slice[]），
+            // 只看 nested 会把「写了 slice 但没承载」当成「没写 slice」，计划照建、注入范围悄悄放大。
             return new AnnotationParse(List.of(), rejections);
         }
         OptionalInt require = intElement(context, annotation, "require", rejections);
@@ -94,30 +97,48 @@ abstract class SelectorParser implements InjectionAnnotationParser {
             return new AnnotationParse(List.of(), rejections);
         }
         List<InjectionPlan> plans = new ArrayList<>();
+        List<SelectorGap> gaps = new ArrayList<>();
+        LocalsCapture locals = localsOf(context, annotation, rejections);
         for (String selector : selectors) {
             Optional<Member> member = Member.parse(selector);
             if (member.isEmpty()) {
                 Optional<String> special = specialName(selector);
                 if (special.isPresent()) {
                     if (at.isPresent()) {
-                        collectSpecial(context, special.get(), at.get(), slice, cancellable(annotation), require, expect,
-                                allow, constants, plans, rejections);
+                        collectSpecial(context, special.get(), at.get(), slice, cancellable(annotation), locals,
+                                require, expect, allow, constants, plans, rejections);
                     }
                     continue;
                 }
-                // 裸名（只写方法名、不带描述符）在上游是合法写法，但那是**目标解析层**的事：
-                // 我们这一层产出的是消歧之后的 InjectionPlan，带着一个没有描述符的选择器，
-                // 只可能意味着上一跳没做成（宿主清单里那个名字有几个重载、唯一命中是谁）。
-                // 在这里替它挑一个重载，就是替模组猜了一个它没写的东西。
+                // 形态判据只有一份：SelectorShapes（裸名照解析结果往下走、量词/正则记缺口、畸形才拒）。
+                // 每个解析点自己写一份「有没有描述符」，就是同一份期望在两个地方漂。
+                SelectorShapes.Disposition disposition = SelectorShapes.dispositionOf(selector);
+                if (disposition == SelectorShapes.Disposition.REFUSE) {
+                    rejections.add(refuseSelector(context, selector));
+                    continue;
+                }
+                if (disposition == SelectorShapes.Disposition.GAP) {
+                    gaps.add(shapeGap(context, selector));
+                    continue;
+                }
+                if (SelectorShapes.classOf(selector) == SelectorShapes.Shape.BARE_NAME) {
+                    if (at.isPresent()) {
+                        collectBareName(context, selector, at.get(), slice, cancellable(annotation), locals,
+                                require, expect, allow, constants, plans, rejections);
+                    }
+                    continue;
+                }
+                // 剩下的形态合法、但不是本解析器负责的写法（例如把字段选择器写进方法注解）：要拒，
+                // 但理由不能借用裸名那一栏，所以仍走形态拒绝。
                 rejections.add(refuseSelector(context, selector));
                 continue;
             }
             if (at.isPresent()) {
-                collect(context, selector, member.get(), at.get(), slice, cancellable(annotation), require, expect,
-                        allow, constants, plans, rejections);
+                collect(context, selector, member.get(), at.get(), slice, cancellable(annotation), locals,
+                        require, expect, allow, constants, plans, rejections);
             }
         }
-        return new AnnotationParse(plans, rejections);
+        return new AnnotationParse(plans, rejections, gaps);
     }
 
     /**
@@ -153,6 +174,18 @@ abstract class SelectorParser implements InjectionAnnotationParser {
     }
 
     /**
+     * 注解上的 {@code locals} 捕获模式（{@code @Inject(locals = LocalCapture.CAPTURE_FAILHARD)}）；
+     * 默认注解没有这个元素。
+     *
+     * <p>读不懂的常量由实现方记 {@link InjectionRejectionCode#ELEMENT_UNSUPPORTED}：上游这个元素只接受
+     * {@link LocalsCapture} 的五项，写成别的名字同样读不出来。
+     */
+    LocalsCapture localsOf(ParseContext context, AnnotationElements annotation,
+            List<InjectionRejection> rejections) {
+        return LocalsCapture.NO_CAPTURE;
+    }
+
+    /**
      * 注解上的 {@code cancellable} 开关；默认注解没有这个元素。
      *
      * <p>有它就是真语义：注入之后要按 {@code CallbackInfo.isCancelled()} 决定是否短路剩余原逻辑，
@@ -183,6 +216,76 @@ abstract class SelectorParser implements InjectionAnnotationParser {
         return Optional.empty();
     }
 
+    /**
+     * 裸名（{@code method = "tick"}）：上游 {@code MemberInfo} 在没有括号时保留空描述符，注入时按名字匹配
+     * <b>全部重载</b>（{@code Configure.SELECT_MEMBER}）。所以这里按宿主方法清单把每一个同名重载各展开成
+     * 一条计划——挑一个重载就是替模组少注入，而 AGENTS.md 写死「注入点默认 = 全部匹配、全部注入」。
+     *
+     * <p>展开规则本身在 {@link BareNameExpansion}（与实参族共用一份）；这里只负责把三种结局落进台账：
+     * 类不在清单记 {@code TARGET_CLASS_ABSENT}（归 L3）、类在但没有这个名字记 {@code TARGET_METHOD_ABSENT}
+     * （归模组，理由里写出我们查过多少条方法）、展开成 N 条就产出 N 条计划。
+     */
+    private void collectBareName(
+            ParseContext context,
+            String selector,
+            InjectionPoint at,
+            Optional<dev.unimute.inject.arg.Slice> slice,
+            boolean cancellable,
+            LocalsCapture locals,
+            OptionalInt require,
+            OptionalInt expect,
+            OptionalInt allow,
+            List<ConstantMatch> constants,
+            List<InjectionPlan> plans,
+            List<InjectionRejection> rejections) {
+        String bare = selector.trim();
+        for (String targetClass : context.targetClasses()) {
+            // 翻译器若能为这个裸名给出完整选择器（refmap 里有这一条），那就是最准的落点，直接用。
+            Optional<Member> translated = Member.parse(context.memberSelector(targetClass, bare));
+            if (translated.isPresent()) {
+                collect(context, selector, translated.get(), at, slice, cancellable, locals, require, expect, allow,
+                        constants, plans, rejections);
+                continue;
+            }
+            switch (BareNameExpansion.expand(context.inventory(), targetClass, bare)) {
+                case BareNameExpansion.Result.Unresolvable unresolvable -> rejections.add(refuse(context,
+                        InjectionRejectionCode.TARGET_CLASS_ABSENT,
+                        "宿主清单里没有目标类 " + unresolvable.targetClass() + "，无法核对裸名选择器 " + bare
+                                + "；" + unresolvable.reason()));
+                case BareNameExpansion.Result.Absent absent -> rejections.add(refuse(context,
+                        InjectionRejectionCode.TARGET_METHOD_ABSENT,
+                        "@" + annotationName() + " 的裸名选择器 " + absent.name() + " 在 " + absent.targetClass()
+                                + " 的成员表（含父类与接口，" + absent.declaredMethods() + " 条方法）里没有任何同名方法。"
+                                + "上游按名字匹配全部重载；该类的成员表在我们手里，查过全表都没有这个名字，"
+                                + "所以这是成员真的不存在，不是我们没看见"));
+                case BareNameExpansion.Result.Expanded expanded -> {
+                    for (String resolved : expanded.methods()) {
+                        // 计划里的 selector 保留制品原文（裸名），落点写解析出来的重载：台账上一眼能看出
+                        // 「这条是按名字展开的」，而不是以为模组写了一个带描述符的选择器。
+                        Optional<Member> parsed = Member.parse(resolved);
+                        if (parsed.isEmpty()) {
+                            rejections.add(refuse(context, InjectionRejectionCode.SELECTOR_MALFORMED,
+                                    "成员表里的 " + resolved + " 解析不出 name+descriptor：清单本身有病，"
+                                            + "不能静默丢掉这个重载"));
+                            continue;
+                        }
+                        collect(context, selector, parsed.get(), at, slice, cancellable, locals, require, expect,
+                                allow, constants, plans, rejections);
+                    }
+                }
+            }
+        }
+    }
+
+    /** 量词/正则形态（{@link SelectorShapes.Disposition#GAP}）：合法，但我们只解释精确选择器与裸名。 */
+    private SelectorGap shapeGap(ParseContext context, String selector) {
+        return new SelectorGap(LedgerCodes.SELECTOR_SHAPE_UNIMPLEMENTED, context.mixinClass(),
+                context.handlerMember(), context.soleTargetOrEmpty(), selector,
+                "@" + annotationName() + " 的选择器 " + selector + " 是 " + SelectorShapes.classOf(selector)
+                        + " 形态：上游按量词/正则匹配全部成员，本骨架只解释精确选择器与裸名，"
+                        + "因此这条声明不注入，同一类的其余声明照常加载");
+    }
+
     /** 把 {@code "<init>"}/{@code "<clinit>"} 展开成清单里真实存在的每一个描述符。 */
     private void collectSpecial(
             ParseContext context,
@@ -190,6 +293,7 @@ abstract class SelectorParser implements InjectionAnnotationParser {
             InjectionPoint at,
             Optional<dev.unimute.inject.arg.Slice> slice,
             boolean cancellable,
+            LocalsCapture locals,
             OptionalInt require,
             OptionalInt expect,
             OptionalInt allow,
@@ -216,8 +320,8 @@ abstract class SelectorParser implements InjectionAnnotationParser {
             for (String selector : matched) {
                 Optional<Member> member = Member.parse(selector);
                 if (member.isPresent()) {
-                    collect(context, selector, member.get(), at, slice, cancellable, require, expect, allow, constants,
-                            plans, rejections);
+                    collect(context, selector, member.get(), at, slice, cancellable, locals, require, expect, allow,
+                            constants, plans, rejections);
                 }
             }
         }
@@ -231,6 +335,7 @@ abstract class SelectorParser implements InjectionAnnotationParser {
             InjectionPoint at,
             Optional<dev.unimute.inject.arg.Slice> slice,
             boolean cancellable,
+            LocalsCapture locals,
             OptionalInt require,
             OptionalInt expect,
             OptionalInt allow,
@@ -265,7 +370,7 @@ abstract class SelectorParser implements InjectionAnnotationParser {
                         slice,
                         new SourceRef(context.mixinClass(), "@" + annotationName(), context.handlerMember()),
                         cancellable, selector, Optional.empty(), require, expect, Optional.empty(), allow,
-                        Optional.empty()));
+                        Optional.empty(), locals));
                 continue;
             }
             for (ConstantMatch constant : constants) {
@@ -279,7 +384,7 @@ abstract class SelectorParser implements InjectionAnnotationParser {
                         slice,
                         new SourceRef(context.mixinClass(), "@" + annotationName(), context.handlerMember()),
                         cancellable, selector, Optional.empty(), require, expect, Optional.of(constant), allow,
-                        Optional.empty()));
+                        Optional.empty(), locals));
             }
         }
     }
@@ -340,6 +445,16 @@ abstract class SelectorParser implements InjectionAnnotationParser {
     }
 
     private static InjectionRejection refuse(
+            ParseContext context, InjectionRejectionCode code, String reason) {
+        return new InjectionRejection(code, context.mixinClass(), context.handlerMember(), reason,
+                context.soleTargetOrEmpty());
+    }
+
+    /**
+     * 元素值层面的拒绝记录：子类解析器（{@code @Inject} 的 {@code locals}）用同一种形态，
+     * 免得同一条拒绝在两处各拼一份字段。
+     */
+    static InjectionRejection elementRefusal(
             ParseContext context, InjectionRejectionCode code, String reason) {
         return new InjectionRejection(code, context.mixinClass(), context.handlerMember(), reason,
                 context.soleTargetOrEmpty());

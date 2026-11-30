@@ -34,6 +34,7 @@ Java 侧的类型化模型是 `dev.unimute.ir.UmIr`，构造即校验必填字�
 | `/artifact/fileName` | string | 必填 | 制品文件名，不含目录（杜绝绝对路径） |
 | `/artifact/sha256` | string | 必填 | 制品内容 SHA-256，64 位小写十六进制 |
 | `/artifact/sizeBytes` | integer | 必填 | 制品字节数，正整数 |
+| `/artifact/breaks` | array\<object\>?（可空） | 可选 | 「不兼容」声明，元素为 `{modId, versionRange, source}`。缺省或 null 与空表同义（＝没有这类声明）；**不参与拒绝判决**，只由冲突仲裁消费——它不是我们的判据，是模组自己说的「别和谁一起装」 |
 
 ### identity —— 模组身份
 

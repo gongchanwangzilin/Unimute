@@ -217,6 +217,16 @@ public sealed class ChunkRenderTypeSet implements Iterable<class_1921> {
         }
 
         @Override
+        public boolean isEmpty() {
+            return false;
+        }
+
+        @Override
+        public Iterator<class_1921> iterator() {
+            return CHUNK_RENDER_TYPES_LIST.iterator();
+        }
+
+        @Override
         public List<class_1921> asList() {
             return CHUNK_RENDER_TYPES_LIST;
         }

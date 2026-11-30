@@ -429,6 +429,30 @@ public final class HostNameMappings {
     }
 
     /**
+     * 某个 source 类在表里登记了多少条成员行。
+     *
+     * <p>用途：<b>一条都没有</b>意味着这个类的成员名在本表两个命名空间里相同（上游没改动它，
+     * 例如 {@code com/mojang/blaze3d/**} 这类从未被混淆的包）。消费方据此把「查不到」判成 identity，
+     * 而不是当成「我们没对上」——两者的后续动作相反。
+     */
+    public int memberRowCount(String sourceOwner) {
+        java.util.Objects.requireNonNull(sourceOwner, "sourceOwner");
+        String prefix = sourceOwner + "|";
+        int count = 0;
+        for (String key : methods.keySet()) {
+            if (key.startsWith(prefix)) {
+                count++;
+            }
+        }
+        for (String key : fields.keySet()) {
+            if (key.startsWith(prefix)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /**
      * 全表按成员名查对照（不看 owner）。
      *
      * <p>用途只有一个：继承来的成员在 SRG 表里挂在**声明者**名下，而选择器给的是子类。
@@ -570,6 +594,86 @@ public final class HostNameMappings {
             Type element = type.getElementType();
             if (element.getSort() == Type.OBJECT) {
                 return prefix + "L" + classNameOrSame(element.getInternalName()) + ";";
+            }
+            return prefix + element.getDescriptor();
+        }
+        return type.getDescriptor();
+    }
+
+    /**
+     * 目标命名空间的成员名 → 混淆成员名（{@link #mappedMember} 的反向）。
+     *
+     * <p>为什么必须有这一跳：影子/选择器里写的是 **SRG 名**（{@code f_118468_}），而宿主索引与我们的表都按
+     * 混淆名/官方名组织。tsrg 的方向是 obf→srg，要回答「这个 SRG 名是哪个混淆成员」就得倒过来查。
+     *
+     * <p><b>同一个目标名倒回多个源名时返回空</b>（歧义），不许挑一个：挑错了就是把注入挪到另一个重载上，
+     * 落点还在、{@code APPLIED} 还涨、看起来修好了，实际打在没人走的方法里。
+     */
+    public Optional<String> sourceMemberName(
+            String sourceOwner, String targetName, String descriptor, MemberKind kind) {
+        Objects.requireNonNull(kind, "kind");
+        Map<String, String> table = kind == MemberKind.METHOD ? methods : fields;
+        String prefix = sourceOwner + "|";
+        java.util.Set<String> found = new java.util.TreeSet<>();
+        for (Map.Entry<String, String> entry : table.entrySet()) {
+            if (!entry.getKey().startsWith(prefix) || !entry.getValue().equals(targetName)) {
+                continue;
+            }
+            String[] parts = entry.getKey().split("\\|", -1);
+            // tsrg 的字段行不带描述符（存储时是空串），所以字段这一档按空串当通配；方法必须精确匹配。
+            if (parts.length == 3 && (parts[2].isEmpty() ? descriptor == null || kind == MemberKind.FIELD : parts[2].equals(descriptor))) {
+                found.add(parts[1]);
+            }
+        }
+        return found.size() == 1 ? Optional.of(found.iterator().next()) : Optional.empty();
+    }
+
+    /** 目标名 → 全部可能的源成员名（只看 owner 与名字，不看描述符）。空集表示这张表里没有。 */
+    public java.util.Set<String> sourceMemberNames(String sourceOwner, String targetName, MemberKind kind) {
+        Objects.requireNonNull(kind, "kind");
+        Map<String, String> table = kind == MemberKind.METHOD ? methods : fields;
+        String prefix = sourceOwner + "|";
+        java.util.Set<String> found = new java.util.TreeSet<>();
+        for (Map.Entry<String, String> entry : table.entrySet()) {
+            if (!entry.getKey().startsWith(prefix) || !entry.getValue().equals(targetName)) {
+                continue;
+            }
+            String[] parts = entry.getKey().split("\\|", -1);
+            if (parts.length == 3) {
+                found.add(parts[1]);
+            }
+        }
+        return found;
+    }
+
+    /**
+     * 目标命名空间描述符 → 混淆描述符（{@link #remapDescriptor} 的反向）。
+     *
+     * <p>带描述符的 SRG 影子必须走这一跳：描述符若翻不回来，结局只能是「我方未证」或拒绝，
+     * <b>绝不退回按名字命中</b>。
+     */
+    public String unmapDescriptor(String targetDescriptor) {
+        if (targetDescriptor.startsWith("(")) {
+            Type method = Type.getMethodType(targetDescriptor);
+            StringBuilder text = new StringBuilder("(");
+            for (Type argument : method.getArgumentTypes()) {
+                text.append(unmapType(argument));
+            }
+            return text.append(')').append(unmapType(method.getReturnType())).toString();
+        }
+        return unmapType(Type.getType(targetDescriptor));
+    }
+
+    /** 单个类型的反向翻译：对象类型换回混淆名，数组按维度保留。 */
+    public String unmapType(Type type) {
+        if (type.getSort() == Type.OBJECT) {
+            return "L" + sourceClassNameOrSame(type.getInternalName()) + ";";
+        }
+        if (type.getSort() == Type.ARRAY) {
+            String prefix = "[".repeat(type.getDimensions());
+            Type element = type.getElementType();
+            if (element.getSort() == Type.OBJECT) {
+                return prefix + "L" + sourceClassNameOrSame(element.getInternalName()) + ";";
             }
             return prefix + element.getDescriptor();
         }

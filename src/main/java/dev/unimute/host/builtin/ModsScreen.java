@@ -1,5 +1,6 @@
 package dev.unimute.host.builtin;
 
+import dev.unimute.failure.HostCodes;
 import dev.unimute.host.HostLoaderHandle;
 import dev.unimute.host.LoadReportHandle;
 import java.util.List;
@@ -15,7 +16,7 @@ import java.util.List;
  * 出现「屏幕说 3 条、文件里 5 条」而谁都没错的情形。
  *
  * <p>报告里没有的字段（作者、模组 id、模组版本）**不编**：屏幕照实写「报告未携带」并打一行码
- * {@link #FIELD_UNKNOWN}。这些字段要进屏幕，先得进 {@code LoadReport} 的模型，那是 L1 的路径。
+ * {@link HostCodes#UI_MODS_FIELD_UNKNOWN}。这些字段要进屏幕，先得进 {@code LoadReport} 的模型，那是 L1 的路径。
  *
  * <p>屏幕类运行时生成（编译期没有可继承的原版类型时这也是本仓既有做法，见 {@link ScreenSupport}）：
  * 生成的类只有四个直线方法，全部转发回本类，排版与文案都在普通 Java 里。
@@ -29,15 +30,6 @@ import java.util.List;
  * </ol>
  */
 public final class ModsScreen {
-
-    /** 宿主加载器给不了我们要的原版成员：写出是哪个，绝不静默少画一行。 */
-    public static final String SCREEN_UNRESOLVED = "UI_MODS_SCREEN_UNRESOLVED";
-
-    /** 报告里没有的字段：屏幕写「报告未携带」，不猜。 */
-    public static final String FIELD_UNKNOWN = "UI_MODS_FIELD_UNKNOWN";
-
-    /** 搜索框还没做：一次启动打一行，别让用户以为「找不到就是没有」。 */
-    public static final String SEARCH_UNSUPPORTED = "UI_MODS_SEARCH_UNSUPPORTED";
 
     /** 屏打不开时台账行的前缀（验收按这一整行数，别改措辞）。 */
     static final String UNAVAILABLE_LEDGER = "unimute ui mods-screen unavailable";
@@ -145,7 +137,7 @@ public final class ModsScreen {
             ClassLoader host = HostLoaderHandle.get();
             if (!searchReported) {
                 searchReported = true;
-                System.out.println(SEARCH_UNSUPPORTED + ": 模组屏这一版没有搜索框，条目按报告顺序全列出来");
+                System.out.println(HostCodes.UI_MODS_SEARCH_UNSUPPORTED + ": 模组屏这一版没有搜索框，条目按报告顺序全列出来");
             }
             Object screen = ScreenSupport.instantiate(host, VIEW, "模组");
             Object client = ScreenSupport.invoke(
@@ -177,13 +169,13 @@ public final class ModsScreen {
         System.out.println(UNAVAILABLE_LEDGER + " code=" + code + " detail=" + detail);
     }
 
-    /** 从我们自己的异常消息里取码（消息形如 {@code 码: 人话}）；没有码形就答 {@link #SCREEN_UNRESOLVED}。 */
+    /** 从我们自己的异常消息里取码（消息形如 {@code 码: 人话}）；没有码形就答 {@link HostCodes#UI_MODS_SCREEN_UNRESOLVED}。 */
     private static String codeOf(String detail) {
         int colon = detail.indexOf(':');
         String head = colon > 0 ? detail.substring(0, colon) : "";
         boolean shaped = !head.isBlank() && head.length() <= 48
                 && head.chars().allMatch(value -> value == '_' || (value >= 'A' && value <= 'Z'));
-        return shaped ? head : SCREEN_UNRESOLVED;
+        return shaped ? head : HostCodes.UI_MODS_SCREEN_UNRESOLVED;
     }
 
     // ---- 生成类调用的三个入口（每个都只是一行转发） ----
@@ -517,7 +509,7 @@ public final class ModsScreen {
         lines.addAll(LoadOutcomeModel.wrap("制品: " + row.artifact(), api.measurer(font), maxWidth));
         lines.addAll(LoadOutcomeModel.wrap("加载器: " + row.loader(), api.measurer(font), maxWidth));
         lines.addAll(LoadOutcomeModel.wrap("状态: " + row.status(), api.measurer(font), maxWidth));
-        lines.addAll(LoadOutcomeModel.wrap("作者/模组id/版本: 报告未携带（" + FIELD_UNKNOWN + "）",
+        lines.addAll(LoadOutcomeModel.wrap("作者/模组id/版本: 报告未携带（" + HostCodes.UI_MODS_FIELD_UNKNOWN + "）",
                 api.measurer(font), maxWidth));
         if (row.losses().isEmpty()) {
             return lines;

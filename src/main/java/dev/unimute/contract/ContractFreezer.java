@@ -845,7 +845,12 @@ public final class ContractFreezer {
             }
         }
         for (String vague : VAGUE_REASON_PHRASES) {
-            if (text.contains(vague)) {
+            // 中文词按子串判（中文没有词边界）；ASCII 词按**整词**判——否则 `...SuffixTest.java` 这种真实路径
+            // 会因为含有 fix 三个字母被判成「无信息措辞」，那是把路径当成空话，属于判据误报。
+            boolean hit = vague.codePoints().allMatch(cp -> cp < 128)
+                    ? java.util.regex.Pattern.compile("(?i)(?<![A-Za-z])" + vague + "(?![A-Za-z])").matcher(text).find()
+                    : text.contains(vague);
+            if (hit) {
                 problems.add("重算理由含无信息措辞「" + vague + "」，属于「例行更新」式的空理由: \"" + text + "\"");
             }
         }

@@ -267,9 +267,18 @@ public final class ArgPointResolver {
         }
         for (int index = from; index <= to; index++) {
             MethodCode.Instruction instruction = method.instructions().get(index);
-            if (matches(instruction, at, variableSlot)) {
-                matched.add(index);
+            if (!matches(instruction, at, variableSlot)) {
+                continue;
             }
+            if (at.kind() == AtKind.INVOKE_ASSIGN) {
+                // 上游 AfterInvoke 的落点：调用之后，紧跟的 store 再往后一条。
+                int landing = assignmentLanding(method.instructions(), index);
+                if (landing >= 0) {
+                    matched.add(landing);
+                }
+                continue;
+            }
+            matched.add(index);
         }
         if (at.kind() == AtKind.TAIL && !matched.isEmpty()) {
             return List.of(matched.get(matched.size() - 1));
@@ -296,7 +305,40 @@ public final class ArgPointResolver {
                     && instruction.varIndex() == variableSlot.getAsInt();
             case LOAD -> instruction.isLoad() && variableSlot.isPresent()
                     && instruction.varIndex() == variableSlot.getAsInt();
+            // ArgAt 不承载 opcode 元素（实参族的 @At 白名单没有它，写了会在解析层被拒），所以这里只按跳转匹配。
+            case JUMP -> isJump(instruction.opcode());
+            case INVOKE_ASSIGN -> instruction.isMethodCall()
+                    && returnsValue(instruction.descriptor())
+                    && at.target().map(target -> matchesMember(target, instruction.owner(), instruction.name(),
+                            instruction.descriptor())).orElse(false);
+            // INVOKE_STRING 需要「前一条是同一个字符串的 LDC」，实参族还没有这条判据。
+            case INVOKE_STRING -> false;
         };
+    }
+
+    /** 上游 AfterInvoke 的落点：那次调用之后；紧跟的 store 再往后一条。无后续指令时给 -1。 */
+    private static int assignmentLanding(List<MethodCode.Instruction> instructions, int callIndex) {
+        int landing = callIndex + 1;
+        if (landing >= instructions.size()) {
+            return -1;
+        }
+        int opcode = instructions.get(landing).opcode();
+        boolean store = opcode >= org.objectweb.asm.Opcodes.ISTORE
+                && opcode <= org.objectweb.asm.Opcodes.ASTORE;
+        return store ? landing + 1 : landing;
+    }
+
+    /** 返回类型非 void 的调用才可能被赋值：上游 AfterInvoke 直接丢掉 void 调用。 */
+    private static boolean returnsValue(String descriptor) {
+        int paren = descriptor.lastIndexOf(')');
+        return paren >= 0 && paren + 1 < descriptor.length() && descriptor.charAt(paren + 1) != 'V';
+    }
+
+    /** 跳转指令（{@code JumpInsnNode} 那一族，不含 switch）。 */
+    private static boolean isJump(int opcode) {
+        return (opcode >= org.objectweb.asm.Opcodes.IFEQ && opcode <= org.objectweb.asm.Opcodes.JSR)
+                || opcode == org.objectweb.asm.Opcodes.IFNULL
+                || opcode == org.objectweb.asm.Opcodes.IFNONNULL;
     }
 
     private boolean matchesMember(MemberRef target, String owner, String name, String descriptor) {

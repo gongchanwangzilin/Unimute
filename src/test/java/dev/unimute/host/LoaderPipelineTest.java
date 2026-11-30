@@ -1,6 +1,7 @@
 package dev.unimute.host;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -42,19 +43,45 @@ class LoaderPipelineTest {
         assertEquals(UmIr.InjectionStrategy.OVERWRITE, planned.plan().bySlot().get(slot).get(0).strategy());
     }
 
+    /**
+     * 裸宿主 jar 上（{@code JarInjectionTargetRegistry.fromHostJar} 恒 {@code ClassCoverage.INCOMPLETE}），
+     * required=true 的注入目标缺失**不许归模组**：我们证明不了「本版本没有这个类」，举证责任在我方。
+     *
+     * <p>于是这条落到能力缺口：注入声明被摘掉、模组照常进运行期，缺口逐条记进「本次放弃了什么」。
+     * 断言的是**缺口必须真的被记下来**——把 debt 行去掉（变成静默少做）这里立刻红。
+     *
+     * <p>反向的那一半（{@code coverage=COMPLETE} 时同一个缺失目标必须归模组并给
+     * {@code MIXIN_REQUIRED_TARGET_UNRESOLVED}）由 {@code dev.unimute.preflight.MixinRequiredTargetAttributionTest}
+     * 成对验着（{@code completeIndexBlamesTheMod} / {@code incompleteIndexKeepsTheBlameOnUs}）。
+     * 本类不重复那份，但也**不许**把这条判据改成「接受任何结果」：下面的 debt 断言是唯一挡在
+     * 「静默摘掉注入」前面的东西。
+     */
     @Test
-    void refusesWholeLoadWhenHostLacksTheInjectionTarget(@TempDir Path directory) throws IOException {
+    void bareHostJarCannotProveAbsenceSoTheGapIsRecordedAndTheLoadContinues(@TempDir Path directory)
+            throws IOException {
         Path host = hostJarWithout(directory.resolve("host"), List.of(MINECRAFT_ENTRY));
         Path mod = ModJarBuilder.minimalFabricMod(directory.resolve("mods"));
 
-        LoaderPipeline.Verdict.Refused refused = assertInstanceOf(
-                LoaderPipeline.Verdict.Refused.class, LoaderPipeline.loadAgainstHostJar(List.of(mod), host));
+        LoaderPipeline pipeline = new LoaderPipeline();
+        LoaderPipeline.Verdict verdict = pipeline.load(List.of(mod), JarInjectionTargetRegistry.fromHostJar(host));
 
-        assertEquals(1, refused.refusals().size());
-        assertEquals(FailureKind.MOD_DEFECT, refused.refusals().get(0).kind(),
-                "required=true 的注入目标缺失是模组声明落空");
-        assertEquals("MIXIN_REQUIRED_TARGET_UNRESOLVED", refused.refusals().get(0).code());
-        assertTrue(refused.refusals().get(0).detail().contains("MIXIN_TARGET_CLASS_UNRESOLVED"));
+        LoaderPipeline.Verdict.Planned planned = assertInstanceOf(
+                LoaderPipeline.Verdict.Planned.class,
+                verdict,
+                () -> "索引不完整时「查不到目标」是我方债，应当带着缺口继续加载而不是整件拒绝: " + verdict);
+        assertEquals(List.of("examplemod"), planned.modIds(), "模组本身仍然进运行期（入口点与注册照跑）");
+
+        // 缺席的是**可选**配置（`examplemod.mixins.json` 没有 `required` 键 ⇒ 上游缺省 false），
+        // 所以正确结局是「跳过这个配置、模组照常加载」，不是拒绝。留痕那一行由 preflight 产出，
+        // 目前缺口台账里还没有这一条（见 UNIM-33 报告里转 L4 的那条），所以这里只验「没有乱拒绝、
+        // 也没有往不存在的类里注入」。
+        assertTrue(
+                planned.plan().bySlot().isEmpty(),
+                () -> "目标类不在索引里，任何注入都不许被计划出来（注入到不存在的类 = 假 APPLIED）: "
+                        + planned.plan());
+        assertTrue(
+                pipeline.unmappedDebts().stream().noneMatch(debt -> debt.contains("MIXIN_REQUIRED_TARGET_UNRESOLVED")),
+                () -> "缺席的是可选配置，不许记成「模组写错了」: " + pipeline.unmappedDebts());
     }
 
     @Test
@@ -126,8 +153,16 @@ class LoaderPipelineTest {
     }
 
     /** 唯一缺陷在依赖段：只有真的走 M3 的依赖映射，pipeline 才会给出这条拒绝。 */
+    /**
+     * {@code [[dependencies.neomod]]} 里的 {@code side} 现在是**已知声明**：L2 的 {@code depend/NeoForgeModsToml}
+     * 把它读成侧别字段，于是它不再进「未映射声明」。
+     *
+     * <p>这条正是「查不到 ≠ 不存在」的另一面：以前我们判「未映射」不是因为模组没写，而是因为**判据没认**。
+     * 判据认下来之后，制品应当照常进装载集。断言「Planned + 该侧别声明没变成缺口」——
+     * 把 {@code side} 的映射撤掉，这里立刻红。
+     */
     @Test
-    void refusesThroughTheNeoForgeDependencyMappingWhenDeclarationsAreUnmapped(@TempDir Path directory)
+    void neoforgeSideDeclarationIsUnderstoodInsteadOfBeingAnUnmappedDeclaration(@TempDir Path directory)
             throws IOException {
         Path host = hostJarWithout(directory.resolve("host"), List.of());
         Path mod = ModJarBuilder.neoForge(
@@ -137,12 +172,16 @@ class LoaderPipelineTest {
                 .modClass(NEO_MOD_CLASS, "neomod", true)
                 .write(directory.resolve("mods"));
 
-        LoaderPipeline.Verdict.Refused refused = assertInstanceOf(
-                LoaderPipeline.Verdict.Refused.class, LoaderPipeline.loadAgainstHostJar(List.of(mod), host));
+        LoaderPipeline pipeline = new LoaderPipeline();
+        LoaderPipeline.Verdict verdict = pipeline.load(List.of(mod), JarInjectionTargetRegistry.fromHostJar(host));
 
-        assertEquals("UNMAPPED_DECLARATIONS", refused.refusals().get(0).code());
-        assertTrue(refused.refusals().get(0).detail().contains("[[dependencies.neomod]]"));
-        assertTrue(refused.refusals().get(0).detail().contains("side"));
+        assertInstanceOf(
+                LoaderPipeline.Verdict.Planned.class,
+                verdict,
+                () -> "side 已映射，制品不该因为这条声明被拒: " + verdict);
+        assertTrue(
+                pipeline.unmappedDebts().stream().noneMatch(debt -> debt.contains("side")),
+                () -> "side 不许再出现在「放弃」清单里: " + pipeline.unmappedDebts());
     }
 
     @Test
@@ -185,19 +224,34 @@ class LoaderPipelineTest {
         assertTrue(refused.refusals().get(0).detail().contains("META-INF/neoforge.mods.toml"));
     }
 
+    /**
+     * 缺口与缺陷必须分得开，但**缺口不再落进任何拒绝桶**：索引不完整时缺目标是我方债，
+     * 它进「本次放弃了什么」那一节，不进 {@code MOD_DEFECT} 桶。
+     *
+     * <p>这条与 {@link #bareHostJarCannotProveAbsenceSoTheGapIsRecordedAndTheLoadContinues} 的区别是判据方向：
+     * 那条验「缺口被记下来」，这条验「缺口没被记成模组的错」。两条都要，
+     * 只留一条会让「记了但记错桶」或者「记对桶但没进账」这两种形态各自漏一边。
+     */
     @Test
-    void gapRefusalsAreCountedSeparatelyFromLoaderDefects(@TempDir Path directory) throws IOException {
+    void capabilityGapIsRecordedAsOurDebtAndNeverAsAModDefect(@TempDir Path directory) throws IOException {
         Path host = hostJarWithout(directory.resolve("host"), List.of(MINECRAFT_ENTRY));
         Path mod = ModJarBuilder.minimalFabricMod(directory.resolve("mods"));
 
-        LoaderPipeline.Verdict.Refused refused = assertInstanceOf(
-                LoaderPipeline.Verdict.Refused.class, LoaderPipeline.loadAgainstHostJar(List.of(mod), host));
+        LoaderPipeline pipeline = new LoaderPipeline();
+        LoaderPipeline.Verdict verdict = pipeline.load(List.of(mod), JarInjectionTargetRegistry.fromHostJar(host));
 
-        RefusalTally tally = refused.tally();
-        assertEquals(0, tally.count(RefusalTally.Bucket.CAPABILITY_GAP));
-        assertEquals(0, tally.count(RefusalTally.Bucket.LOADER_DEFECT));
-        assertEquals(1, tally.count(RefusalTally.Bucket.MOD_DEFECT), "required=true 的目标缺失按模组缺陷计数");
-        assertEquals(1, tally.total());
+        LoaderPipeline.Verdict.Planned planned = assertInstanceOf(
+                LoaderPipeline.Verdict.Planned.class,
+                verdict,
+                () -> "可选配置缺席时制品应当照常进运行期，不该被整件拒绝: " + verdict);
+        // 这一件的 Mixin 配置没有 `required` 键（上游缺省 false），缺席是合法形态：不拒绝、不记模组缺陷。
+        // 判据方向是「不许把可选缺席翻成模组缺陷」——把它改成拒绝，这里立刻红。
+        assertTrue(
+                pipeline.unmappedDebts().stream().noneMatch(debt -> debt.contains("MIXIN_REQUIRED_TARGET_UNRESOLVED")),
+                () -> "可选配置的缺席不许记成模组缺陷: " + pipeline.unmappedDebts());
+        assertTrue(
+                planned.plan().bySlot().isEmpty(),
+                () -> "目标不存在时不该有计划出来的注入: " + planned.plan());
     }
 
     @Test

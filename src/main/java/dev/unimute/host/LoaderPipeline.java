@@ -7,6 +7,8 @@ import dev.unimute.convert.NestedModules;
 import dev.unimute.depend.DependencyGraph;
 import dev.unimute.convert.NeoForgeConverter;
 import dev.unimute.convert.SourceJar;
+import dev.unimute.convert.TargetProjection;
+import dev.unimute.preflight.host.MappingProfile;
 import dev.unimute.convert.forge.ForgeConverter;
 import dev.unimute.depend.NeoForgeModsToml;
 import dev.unimute.failure.Attribution;
@@ -142,9 +144,41 @@ public final class LoaderPipeline {
         return List.copyOf(unmappedDebts);
     }
 
-    private final FabricConverter fabricConverter = new FabricConverter();
-    private final NeoForgeConverter neoForgeConverter = new NeoForgeConverter();
-    private final ForgeConverter forgeConverter = new ForgeConverter();
+    /**
+     * 目标类名的命名空间归位表：装配层（{@code LoaderMain}）拿到宿主投影表之后装进来。
+     *
+     * <p>为什么默认是「没有表」：{@code TargetProjection.shared()} 只在两个属性都给齐时才建表，
+     * 而真实启动走的是装配路径（宿主索引 + 成员投影），那条路必须显式传进来。
+     * 没有表时装配层会印一行自述，不会静默地「什么都没投影」。
+     */
+    // 运行期命名空间按**目标版本**的档案给（这是装配前的默认值；制品自己的版本声明由转换器逐件判）。
+    private TargetProjection targetProjection = TargetProjection.shared(MappingProfile.minecraft1201());
+
+    private FabricConverter fabricConverter = new FabricConverter(MappingProfile.minecraft1201(), targetProjection);
+
+    private NeoForgeConverter neoForgeConverter =
+            new NeoForgeConverter(MappingProfile.minecraft1201(), targetProjection);
+
+    private ForgeConverter forgeConverter = new ForgeConverter(MappingProfile.minecraft1201(), targetProjection);
+
+    /**
+     * 装配层传宿主投影表：三个转换器一起换，避免出现「一族有表、另一族没有」的半接线。
+     *
+     * <p>必须在 {@link #load} 之前调用；转换器是无状态的，重建它们不丢任何已转换结果。
+     */
+    public LoaderPipeline useTargetProjection(TargetProjection projection) {
+        TargetProjection installed = java.util.Objects.requireNonNull(projection, "projection");
+        this.targetProjection = installed;
+        this.fabricConverter = new FabricConverter(MappingProfile.minecraft1201(), installed);
+        this.neoForgeConverter = new NeoForgeConverter(MappingProfile.minecraft1201(), installed);
+        this.forgeConverter = new ForgeConverter(MappingProfile.minecraft1201(), installed);
+        return this;
+    }
+
+    /** 本次装配进来的投影表有没有真表（没有时转换器按「不投影」走，摘要里要说明这一点）。 */
+    public boolean hasTargetProjection() {
+        return targetProjection.present();
+    }
     private final EntrypointArgumentPreflight entrypointArguments = new EntrypointArgumentPreflight();
     private final EntrypointArgumentProvider entrypointArgumentProvider = NeoForgeEntrypointArguments.declared();
     private final MixinPreflight preflight = new MixinPreflight();
@@ -464,6 +498,18 @@ public final class LoaderPipeline {
     }
 
     /** 摘掉一个模组的注入声明：入口点、注册、依赖都留着，只放弃我们这一代还不支持的注入。 */
+    /**
+     * 冲突类判定：模组与模组之间的形态（同 id 两处来源、同一个独占插槽被两个模组占、依赖冲突）。
+     *
+     * <p>这类必须整组拒绝，不许「摘掉一个继续走」。区别在归因而非严重性：能力缺口是我们没做到
+     * （默认继续加载、逐条记账、--strict 才中止），冲突是模组之间自己打架（主流加载器同样是显式停下
+     * 并显示两个来源）。把冲突按缺口处理，玩家看到的是「装上了、功能少一半」，报表里写着「部分加载」，
+     * 两边都不对。
+     */
+    private static boolean isConflict(LoadRefusal refusal) {
+        return refusal.kind() == dev.unimute.failure.FailureKind.MOD_CONFLICT;
+    }
+
     private static UmIr.Mod withoutMixins(UmIr.Mod mod) {
         return new UmIr.Mod(mod.umirVersion(), mod.sourceLoader(), mod.side(), mod.artifact(), mod.mod(),
                 mod.entrypoints(), List.of(), mod.dependencies(), mod.unmappedDeclarations());
@@ -589,11 +635,16 @@ public final class LoaderPipeline {
         Collector collector = new Collector(jar);
         switch (format) {
             case FORGE -> {
-                // Forge 制品没有「一个 jar 装多个模组」的约定（它的嵌套走 jar-in-jar 依赖，元数据仍在
-                // 外层 mods.toml），所以这一格就是一个结果，套用 convertAll 只会多一层壳。
+                // 一个 jar 可以声明多个模组：`mods.toml` 里多段 `[[mods]]`（实测 `embeddium` 的 jar 同时声明
+                // `embeddium` 与 `rubidium`），转换器按 modId 各出一份 IR，全部指向同一个制品文件。
+                // 所以这里必须遍历 `irs()`——`Converted#ir()` 在多模组上直接抛（L2 故意这么设计），
+                // 而「只取第一份」会让 `rubidium` 在我们的装载集里静默消失，依赖它的制品被判「没装」。
+                // 对账也逐份做：`reconciliation()` 内部同样走 `ir()`，多模组下会从另一处再抛一次。
                 ForgeConverter.Outcome outcome = forgeConverter.convert(jar);
                 if (outcome instanceof ForgeConverter.Outcome.Converted converted) {
-                    collector.converted(converted.ir(), converted.reconciliation());
+                    for (UmIr.Mod ir : converted.irs()) {
+                        collector.converted(ir, GapLedger.reconcile(ir, converted.gaps()), converted.gaps());
+                    }
                 } else if (outcome instanceof ForgeConverter.Outcome.Refused refused) {
                     collector.refused(refused.refusal());
                 } else {
@@ -672,6 +723,21 @@ public final class LoaderPipeline {
         }
 
         void converted(UmIr.Mod ir, GapLedger.Reconciliation reconciliation) {
+        converted(ir, reconciliation, List.of());
+    }
+
+    /**
+     * 转换期的能力缺口逐条进「本次放弃了什么」。
+     *
+     * <p>只把 {@code reconciliation} 的**条数**传下去是不够的：条数只说明「欠了几条」，说不出欠的是哪一条，
+     * 而玩家与模组作者要的是「哪个声明没承载、为什么」。这里把缺口本体一起收下，逐条落成一行。
+     */
+    void converted(UmIr.Mod ir, GapLedger.Reconciliation reconciliation,
+            List<dev.unimute.failure.CapabilityGap> gaps) {
+        for (dev.unimute.failure.CapabilityGap gap : gaps) {
+            unmappedDebts.add("放弃：" + gap.code() + " 模组=" + ir.mod().id()
+                    + " 声明=" + gap.declaration() + " 位置=" + gap.location() + " 原因=" + gap.reason());
+        }
             mods.add(ir);
             reconciliations.putAll(reconciliationOf(ir, reconciliation));
         }
@@ -727,13 +793,24 @@ public final class LoaderPipeline {
         // 因此成立；单件隔离才会产生「A 缺 B」那种假拒。收齐之后按 modId 归因，被拒的剔出去、其余继续。
         DependencyGraph.Verdict dependencies = DependencyGraph.evaluate(withoutHostProvided(survivors));
         if (dependencies instanceof DependencyGraph.Verdict.Refused refusedDependencies) {
+            // 冲突类（依赖冲突）一律整组拒绝：不做「先到者胜、后者摘掉」，那等于替玩家挑一个模组。
+            if (refusedDependencies.refusals().stream().anyMatch(LoaderPipeline::isConflict)) {
+                return new Verdict.Refused(refusedDependencies.refusals(), convertedMods.mods());
+            }
             for (LoadRefusal refusal : refusedDependencies.refusals()) {
                 java.util.Optional<String> blamed = blamedModOf(refusal);
                 if (blamed.isEmpty()) {
                     // 归不到具体模组的依赖拒绝不许就地吞掉：整组按拒绝处理，理由原样带出去。
                     return new Verdict.Refused(refusedDependencies.refusals(), convertedMods.mods());
                 }
+                // 被拒的若是**外层制品**，它的嵌套件一律不进运行期：外层被拒而嵌套件照跑入口点，
+                // 是「半加载」——玩家看到的是「装了，功能没有」，报表里却写成 REFUSED。整件拒绝是判决，
+                // 半加载是事故，两者不能混。嵌套件自己的 id 与外层不同，光按 modId 摘不掉它们。
+                java.util.Optional<UmIr.Mod> victim = survivors.stream()
+                        .filter(mod -> mod.mod().id().equals(blamed.get()))
+                        .findFirst();
                 survivors.removeIf(mod -> mod.mod().id().equals(blamed.get()));
+                victim.ifPresent(dropped -> dropNestedOf(dropped, survivors, refusal));
                 preflightRefusals.add(refusal);
                 blameArtifact(blamed.get(), refusal);
             }
@@ -774,6 +851,11 @@ public final class LoaderPipeline {
             planned = preflight(survivors, host);
         }
         if (planned instanceof Stage.Refused refused) {
+            // 冲突类（同一个独占插槽被两个模组占）不许「摘掉一个继续走」：主流加载器遇到重名/独占冲突是
+            // 直接停下并显示，我们也一样。摘掉后者会让玩家以为装上了、功能却缺一半，而报表里写着部分加载。
+            if (refused.refusals().stream().anyMatch(LoaderPipeline::isConflict)) {
+                return new Verdict.Refused(refused.refusals(), convertedMods.mods());
+            }
             List<LoadRefusal> unattributed = new ArrayList<>();
             for (LoadRefusal refusal : refused.refusals()) {
                 java.util.Optional<String> blamed = blamedModOf(refusal);
@@ -811,12 +893,43 @@ public final class LoaderPipeline {
     }
 
     /**
+     * 外层制品被拒时，把它子树里的嵌套件从放行清单里摘掉，并把「因外层被拒而未装载」记成一行。
+     *
+     * <p>只在外层自己（非嵌套名）被拒时摘：像 {@code fabric-api} 这种「外层是个壳、真正的模组在内层」的
+     * 制品里，内层各件是彼此独立的模组，摘掉一个内层的不能连坐兄弟。
+     */
+    private void dropNestedOf(UmIr.Mod victim, List<UmIr.Mod> survivors, LoadRefusal refusal) {
+        String victimArtifact = victim.artifact().fileName();
+        if (victimArtifact.contains(ArtifactSources.NESTED_SEPARATOR)) {
+            return;
+        }
+        String outer = ArtifactSources.outerFileName(victimArtifact);
+        List<String> dropped = new ArrayList<>();
+        survivors.removeIf(mod -> {
+            boolean nestedOfVictim = mod.artifact().fileName().contains(ArtifactSources.NESTED_SEPARATOR)
+                    && ArtifactSources.outerFileName(mod.artifact().fileName()).equals(outer);
+            if (nestedOfVictim) {
+                dropped.add(mod.mod().id() + " (" + mod.artifact().fileName() + ")");
+            }
+            return nestedOfVictim;
+        });
+        if (dropped.isEmpty()) {
+            return;
+        }
+        java.util.Collections.sort(dropped);
+        String line = "因外层被拒，未装载其嵌套件 " + dropped.size() + " 件: " + dropped
+                + "（外层 " + outer + " 的拒绝码 " + refusal.code() + "）";
+        nestedNotes.computeIfAbsent(outer, unused -> new ArrayList<>()).add(line);
+        System.out.println("nested-of-refused-outer " + line);
+    }
+
+    /**
      * 结果类型的未知分支：CONVERT / PREFLIGHT 的实现被替换却忘了登记新分支时，
      * 必须在装配层响亮失败，而不是让某个默认值继续跑。
      */
     private LoadRefusal refuseUnknownOutcome(Object subject, Object outcome) {
         return Refusals.refuse(new FailureClassifier.Draft(
-                "STAGE_OUTCOME_UNKNOWN",
+                Refusals.STAGE_OUTCOME_UNKNOWN,
                 "loader-pipeline",
                 "CLS-018",
                 "装配层收到未登记的阶段结果类型 " + outcome.getClass().getName()

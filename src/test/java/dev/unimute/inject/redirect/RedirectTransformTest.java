@@ -126,17 +126,18 @@ class RedirectTransformTest {
     }
 
     @Test
-    void fieldInjectionPointIsRefusedWithCode() {
+    void constructorInjectionPointIsRefusedWithCode() {
         byte[] host = TransformFixtures.host("run", "()V", TransformFixtures.EMPTY_VOID);
 
         TransformResult result = RedirectTransform.apply(
                 host,
                 List.of(TransformFixtures.redirectPlan(
-                        "run", "()V", "onField()V", AtKind.FIELD, "Lbench/Clock;TICKS:I", null)),
-                handler("onField()V"));
+                        "run", "()V", "onNew()V", AtKind.NEW, "Lbench/Clock;", null)),
+                handler("onNew()V"));
 
-        assertEquals(List.of(TransformRejectionCode.REDIRECT_AT_KIND_UNSUPPORTED), codes(result));
-        assertTrue(rejections(result).get(0).reason().contains("FIELD"), rejections(result).get(0).reason());
+        assertEquals(List.of(TransformRejectionCode.REDIRECT_AT_KIND_UNSUPPORTED), codes(result),
+                "v1 的 @Redirect 只换方法调用与字段读写；对象构造要走另一套指令改写，必须带码拒绝");
+        assertTrue(rejections(result).get(0).reason().contains("NEW"), rejections(result).get(0).reason());
     }
 
     @Test

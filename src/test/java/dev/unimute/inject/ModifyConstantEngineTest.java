@@ -309,13 +309,28 @@ class ModifyConstantEngineTest {
     }
 
     @Test
-    void ordinalOutOfRangeIsRefusedInsteadOfSilentlyLandingNowhere() {
-        byte[] mixinBytes = mixin(List.of(new Handler_("third", "(I)I",
-                returningInt(0), modifyConstant("computeTwice(I)I", ordinalOf(5)))));
+    void ordinalOutOfRangeIsSkippedWithItsReasonAndTheOtherHandlersStillLand() {
+        byte[] mixinBytes = mixin(List.of(
+                new Handler_("third", "(I)I", returningInt(0), modifyConstant("computeTwice(I)I", ordinalOf(5))),
+                new Handler_("single", "(I)I", returningInt(7), modifyConstant("compute(I)I", intValue(41)))));
 
         InjectionEngine.Outcome outcome = apply(mixinBytes);
-        assertEquals(List.of("ORDINAL_OUT_OF_RANGE"), codes(outcome), outcome.ledger().toString());
-        assertTrue(outcome.transformedClasses().isEmpty());
+
+        List<InjectionEngine.LedgerEntry> skipped = outcome.of(InjectionEngine.Status.SKIPPED).stream()
+                .filter(entry -> entry.targetMember().contains("computeTwice"))
+                .toList();
+        assertEquals(1, skipped.size(), "ordinal 越界这一轮零命中，必须落一条 SKIPPED，不许静默消失："
+                + outcome.ledger());
+        String detail = skipped.get(0).detail();
+        assertTrue(detail.contains("命中 2 处"), "理由要写出这条方法里实际有几处匹配：" + detail);
+        assertTrue(detail.contains("ordinal=5"), "理由要写出声明的 ordinal：" + detail);
+        assertEquals(List.of(), codes(outcome),
+                "上游 InjectionPointData 把 ordinal 越界当成「这一轮零命中」，由 require/expect 决定后果"
+                        + "（require 缺省 0 = 放行），所以这不是拒绝：" + outcome.ledger());
+        assertEquals(1, outcome.of(InjectionEngine.Status.APPLIED).size(),
+                "同一份 Mixin 里另一条合法的 @ModifyConstant 必须照常落地，不许被越界那条连坐："
+                        + outcome.ledger());
+        assertEquals(0, outcome.of(InjectionEngine.Status.REFUSED).size(), outcome.ledger().toString());
     }
 
     @Test

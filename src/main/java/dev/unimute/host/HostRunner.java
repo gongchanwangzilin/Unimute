@@ -536,6 +536,7 @@ public final class HostRunner implements AutoCloseable {
         HostBridge.install(registry, events, clientHooks, registered, subscribed, clientHookLines);
         // 注册桥的账换成这一次运行的新一套：上一次的延迟项与缺口不带过来。
         RegistryBridge.install();
+        ModByteProjection.resetGaps();
         failures.addAll(bind(mods, declarations, registered, subscribed, clientHookLines, gaps));
         // 扫描面在绑定之后取：它读的是适配层交上来的字节扫描结果，与注册表绑定不共享状态。
         // 认出来却没有执行路径的入口、以及我们认不出的形如注册的调用，在这里逐条变成带码缺口。
@@ -566,6 +567,8 @@ public final class HostRunner implements AutoCloseable {
         // 落地时刻：模组在入口点里登记的延迟项到这里才进原版注册表；真的调用成功一条才记一条台账。
         RegistryBridge.Result landing = RegistryBridge.land(parent);
         gaps.addAll(landing.gaps());
+        // 模组类加载时因缺表而未投影的那些类：在报告成型之前并进来，缺口头条数因此可核。
+        gaps.addAll(ModByteProjection.takeGaps());
         summary = scan.summary(landing.landed());
         RegistryBridge.remember(summary);
         if (!pending.failures().isEmpty()) {
@@ -633,6 +636,7 @@ public final class HostRunner implements AutoCloseable {
         List<String> clientHookLines = new ArrayList<>();
         HostBridge.install(runner.registry, runner.events, runner.clientHooks, registered, subscribed, clientHookLines);
         RegistryBridge.install();
+        ModByteProjection.resetGaps();
         List<Gap> gaps = new ArrayList<>();
         List<LoadRefusal> failures = runner.bind(mods, declarations, registered, subscribed, clientHookLines, gaps);
         RegistryScan scan = scanRegistrations(

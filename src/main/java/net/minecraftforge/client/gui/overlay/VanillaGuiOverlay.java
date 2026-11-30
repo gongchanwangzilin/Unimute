@@ -54,7 +54,18 @@ public enum VanillaGuiOverlay {
 
     VanillaGuiOverlay(String id) {
         this.id = new class_2960("minecraft", id);
-        this.overlay = (gui, guiGraphics, partialTick, screenWidth, screenHeight) -> ForgeGui.unimplementedOverlay(this.id);
+        // 已移植的那三条走真实现；其余 23 条仍是占位（调它必抛并留一行痕）。
+        // 判据按 id 写死而不是按枚举名：顺序或命名变了也仍然指到同一条叠加层。
+        this.overlay = switch (id) {
+            case "player_health" -> (gui, guiGraphics, partialTick, screenWidth, screenHeight) ->
+                    gui.renderHealth(screenWidth, screenHeight, guiGraphics);
+            case "armor_level" -> (gui, guiGraphics, partialTick, screenWidth, screenHeight) ->
+                    gui.renderArmor(guiGraphics, screenWidth, screenHeight);
+            case "food_level" -> (gui, guiGraphics, partialTick, screenWidth, screenHeight) ->
+                    gui.renderFood(screenWidth, screenHeight, guiGraphics);
+            default -> (gui, guiGraphics, partialTick, screenWidth, screenHeight) ->
+                    ForgeGui.unimplementedOverlay(this.id);
+        };
     }
 
     /** 上游：{@code new ResourceLocation("minecraft", id)}。 */

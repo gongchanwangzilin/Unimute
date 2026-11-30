@@ -35,6 +35,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -100,13 +101,18 @@ import java.util.regex.Pattern;
  *
  * <h2>多模组制品</h2>
  *
- * <p>Forge 允许一个 jar 用多个 {@code [[mods]]} 声明多个模组（例如 Voice Chat 里带一个兼容 stub 模组）。
- * 我们的转换与宿主都是「一个制品一个模组」：UMIR v1 的一次转换表达一个身份，拆开或合并都会改变这些模组
- * 被识别的方式，宿主也没有多身份制品的装配路径。因此这类制品按<b>能力缺口</b>拒绝
- * （{@link Refusals#capabilityGap}，码 {@code MULTI_MOD_ARTIFACT_UNSUPPORTED}），拒绝理由里逐个列出
- * 制品的全部 modId：这是我们的支持范围限制，不是制品缺陷。该码尚未登记进 {@code CapabilityGapCodes} 的能力缺口表（登记表在别处维护），因此在
- * {@code RefusalTally} 里按 {@link FailureKind#LOADER_DEFECT} 落进加载器缺陷桶，而不是单独的能力缺口桶——
- * 归因方向是对的（不记到模组头上），分桶粒度留待登记表扩充时一起收敛。
+ * <p>Forge 允许一个 jar 用多个 {@code [[mods]]} 声明多个模组：{@code embeddium} 就同时声明了
+ * {@code embeddium} 与 {@code rubidium}（后者是只为让 {@code IsModLoaded("rubidium")} 为真的 stub，
+ * 整个制品里没有第二个 {@code @Mod} 类）。这类制品<b>照常接受</b>，一个 modId 一份
+ * {@link UmIr.Mod}，全部指向同一个制品文件（{@link Outcome.Converted#irs()}）。
+ *
+ * <p>三条判据：{@code @Mod} 注解取值决定入口类归哪个 modId（取值不在 {@code [[mods]]} 里、或多模组制品里
+ * 出现不声明取值的 {@code @Mod} 类，都无法归属，拒绝）；没有 {@code @Mod} 类的模组只在多模组制品里被当作
+ * metadata-only stub 装载（入口点为空），单模组制品缺入口点仍是制品缺陷；Mixin 配置与缺口台账属于整个
+ * jar，只挂到「首个带入口点的模组」那一份 IR 上，避免同一份配置在注入层被应用多次。
+ *
+ * <p>同一个 modId 在一个制品里声明两次是身份不唯一（元数据缺陷）；两个<b>不同制品</b>声明同一个 modId
+ * 属于冲突判定，由装载集一侧负责，不在本类。
  */
 public final class ForgeConverter {
 
@@ -192,8 +198,15 @@ public final class ForgeConverter {
          * <p>缺口与观察不进 {@code ir.unmappedDeclarations()}（schema 里该字段 {@code maxItems: 0}，
          * 装配层见到非空就整件拒绝）：缺口是债，判决 REFUSED 但默认继续加载；观察是制品没声明。
          */
+        /**
+         * 转换成功：制品里每个模组一份 IR（{@link #irs()}），加缺口台账、观察项与被忽略的声明。
+         *
+         * <p>一个 jar 声明多个模组时（{@code embeddium} 里同时有 {@code embeddium} 与 {@code rubidium}）
+         * 每个 modId 各自一份 {@link UmIr.Mod}，它们指向同一个制品文件：拆成一份 IR 会把身份合并，
+         * 只产出第一份会让其余 modId 在我们的装载集里消失（依赖它们的人被判「没装」）。
+         */
         record Converted(
-                UmIr.Mod ir,
+                List<UmIr.Mod> irs,
                 List<dev.unimute.failure.CapabilityGap> gaps,
                 List<UmIr.UnmappedDeclaration> observations,
                 List<IgnoredDeclaration> ignoredDeclarations,
@@ -202,13 +215,14 @@ public final class ForgeConverter {
             public Converted {
                 source = source == null || source.isBlank() ? "FRESH" : source;
                 observations = List.copyOf(observations == null ? List.of() : observations);
+                irs = List.copyOf(irs);
             }
 
             public Converted(
                     UmIr.Mod ir,
                     List<dev.unimute.failure.CapabilityGap> gaps,
                     List<IgnoredDeclaration> ignoredDeclarations) {
-                this(ir, gaps, List.of(), ignoredDeclarations, "FRESH");
+                this(List.of(ir), gaps, List.of(), ignoredDeclarations, "FRESH");
             }
 
             public Converted(
@@ -216,17 +230,33 @@ public final class ForgeConverter {
                     List<dev.unimute.failure.CapabilityGap> gaps,
                     List<UmIr.UnmappedDeclaration> observations,
                     List<IgnoredDeclaration> ignoredDeclarations) {
-                this(ir, gaps, observations, ignoredDeclarations, "FRESH");
+                this(List.of(ir), gaps, observations, ignoredDeclarations, "FRESH");
+            }
+
+            /**
+             * 单模组制品的唯一中间表示。
+             *
+             * <p>多模组制品读这里直接抛而不是取第一份：取第一份会让其余 modId 静默消失，
+             * 依赖它们的人被我们判成「没装」——那是把我们的少算算到别的制品头上。
+             * 消费方要全部模组就读 {@link #irs()}。
+             */
+            public UmIr.Mod ir() {
+                if (irs.size() != 1) {
+                    throw new IllegalStateException("该制品转换出 " + irs.size()
+                            + " 个模组（" + irs.stream().map(ir -> ir.mod().id()).toList()
+                            + "），不能当作单模组结果读取，请消费 Converted.irs()");
+                }
+                return irs.get(0);
             }
 
             /** 声明面对账：声明 N 条 / 承载 M 个 / gaps K 条，供 PASS 行自证。 */
             public GapLedger.Reconciliation reconciliation() {
-                return GapLedger.reconcile(ir, gaps);
+                return GapLedger.reconcile(ir(), gaps);
             }
 
             /** 被忽略的 Mixin 配置键（{@code <配置>#<键>}），供 PASS 行逐条列出。 */
             public List<String> ignoredConfigKeys() {
-                return GapLedger.ignoredConfigKeys(ir);
+                return GapLedger.ignoredConfigKeys(ir());
             }
         }
 
@@ -243,10 +273,11 @@ public final class ForgeConverter {
     public Outcome convertCached(Path jarPath, ConversionCache cache) throws IOException {
         ConversionCache.Decision decision = cache.lookup(jarPath);
         if (decision instanceof ConversionCache.Decision.Hit hit) {
-            return new Outcome.Converted(hit.ir(), hit.gaps(), List.of(), List.of(), "CACHE");
+            return new Outcome.Converted(List.of(hit.ir()), hit.gaps(), List.of(), List.of(), "CACHE");
         }
         Outcome outcome = convert(jarPath);
-        if (outcome instanceof Outcome.Converted converted) {
+        // 缓存的一份 umir.json 只装得下一个模组：多模组制品不进缓存（进的话读回来会少掉其余 modId）。
+        if (outcome instanceof Outcome.Converted converted && converted.irs().size() == 1) {
             cache.store(jarPath, converted.ir(), converted.gaps());
         }
         return outcome;
@@ -263,7 +294,7 @@ public final class ForgeConverter {
     }
 
     public ForgeConverter(MappingProfile profile) {
-        this(profile, TargetProjection.shared());
+        this(profile, TargetProjection.shared(profile));
     }
 
     /** 装配层传表的入口：与属性来源共用同一份判据，本层只把表往下传。 */
@@ -279,7 +310,7 @@ public final class ForgeConverter {
     public Outcome convert(SourceJar jar) {
         if (!jar.has(MODS_TOML)) {
             LoadRefusal refusal = Refusals.refuse(new FailureClassifier.Draft(
-                    "NOT_A_FORGE_MOD_ARTIFACT",
+                    Refusals.NOT_A_FORGE_MOD_ARTIFACT,
                     jar.fileName(),
                     "CLS-006",
                     "制品缺少 " + MODS_TOML + "：没有可判定的 Forge 模组元数据",
@@ -303,7 +334,12 @@ public final class ForgeConverter {
         private final SourceJar jar;
         private final ModsTomlScan.Scanned scan;
         private final List<UmIr.MixinConfig> mixins = new ArrayList<>();
-        private final List<UmIr.Dependency> dependencies = new ArrayList<>();
+        /** 依赖声明按 {@code [[dependencies.<modid>]]} 的表头归属保存，供每个模组只取自己那几条。 */
+        private DependencyMappingResult dependencyMapping = new DependencyMappingResult(
+                "forge-converter", METADATA_SPEC, List.of(), List.of());
+
+        /** 入口点扫描覆盖的类条目数，缺入口点时原样报出来（否则「没找到」与「没扫描」分不清）。 */
+        private int scannedClassEntries;
         private final List<UmIr.UnmappedDeclaration> unmapped = new ArrayList<>();
         /** 我们没映射的元数据键的声明名；键走缺口台账，不走 CLS-006 硬拒（见 {@link GapLedger#split(List, Set)}）。 */
         private final Set<String> metadataKeys = new java.util.LinkedHashSet<>();
@@ -328,28 +364,9 @@ public final class ForgeConverter {
                                 + "没有它就无法确定模组身份",
                         List.of(MODS_TOML + "#[[mods]]"));
             }
-            if (scan.modTables().size() > 1) {
-                List<String> locations = scan.modTables().stream()
-                        .map(table -> MODS_TOML + "#line " + table.startLine())
-                        .toList();
-                refuseCapabilityGap(
-                        "MULTI_MOD_ARTIFACT_UNSUPPORTED",
-                        "制品声明了 " + scan.modTables().size() + " 个模组（"
-                                + scan.modTables().stream()
-                                        .map(table -> table.fields().containsKey("modId")
-                                                ? table.fields().get("modId").value()
-                                                : "(modId 缺失)")
-                                        .toList()
-                                + "，起始行 " + scan.modTables().stream()
-                                        .map(ModsTomlScan.ParsedTable::startLine).toList()
-                                + "）：我们的转换与宿主都是「一个制品一个模组」——UMIR v1 的一次转换表达一个身份，"
-                                + "拆开或合并都会改变这些模组被识别的方式，宿主也没有多身份制品的装配路径。"
-                                + "这是我们的支持范围限制，不是制品缺陷",
-                        locations);
-            }
             refuseOnIssues();
-            UmIr.Identity identity = identityOf(scan.modTables().get(0));
-            UmIr.Entrypoint entrypoint = readEntrypoint(identity);
+            List<UmIr.Identity> identities = identitiesOf();
+            List<List<UmIr.Entrypoint>> entrypoints = resolveEntrypoints(identities);
             // 版本闸门必须早于任何内容转换，见 DescriptorVersion 的类注释。
             enforceTargetVersion();
             convertMixins();
@@ -366,7 +383,14 @@ public final class ForgeConverter {
                     .thenComparing(IgnoredDeclaration::pointer));
             GapLedger.Split split = GapLedger.split(unmapped, metadataKeys);
             if (!split.blocked().isEmpty()) {
-                UmIr.Mod audit = assemble(identity, entrypoint, resolveSide(identity.id()), unmapped);
+                // 审核 IR 只装「导致这次拒绝的声明」（blocked），不装观察项：观测不是制品声明。
+                UmIr.Mod audit = assemble(
+                        identities.get(0),
+                        entrypoints.get(0),
+                        resolveSide(identities.get(0).id()),
+                        mixins,
+                        dependencyMapping.dependencies(),
+                        split.blocked());
                 LoadRefusal refusal = Refusals.capabilityGap(
                         "forge-converter",
                         "还有未登记能力缺口码的声明：不许编码，也不许静默跳过，只能拒绝",
@@ -384,10 +408,82 @@ public final class ForgeConverter {
                 return new Outcome.Refused(refusal, Optional.of(audit), List.copyOf(ignored));
             }
             return new Outcome.Converted(
-                    assemble(identity, entrypoint, resolveSide(identity.id()), List.of()),
+                    assembleMods(identities, entrypoints),
                     split.gaps(),
                     split.notes(),
-                    List.copyOf(ignored));
+                    List.copyOf(ignored),
+                    "FRESH");
+        }
+
+        /** 每个 {@code [[mods]]} 表一条身份；同一个 modId 在同一制品里出现两次是元数据缺陷（身份不唯一）。 */
+        private List<UmIr.Identity> identitiesOf() {
+            List<UmIr.Identity> identities = new ArrayList<>();
+            Map<String, Integer> declared = new TreeMap<>();
+            for (ModsTomlScan.ParsedTable table : scan.modTables()) {
+                UmIr.Identity identity = identityOf(table);
+                Integer previous = declared.putIfAbsent(identity.id(), table.startLine());
+                if (previous != null) {
+                    refuseModDefect(
+                            "FORGE_MOD_METADATA_INVALID",
+                            "[[mods]] 在第 " + previous + " 行与第 " + table.startLine() + " 行都声明了 modId="
+                                    + identity.id() + "：同一制品内两个模组身份相同，无法判定哪一个是该模组",
+                            List.of(MODS_TOML + "#line " + previous, MODS_TOML + "#line " + table.startLine()));
+                }
+                identities.add(identity);
+            }
+            return List.copyOf(identities);
+        }
+
+        /**
+         * 每个模组一份 IR，全部指向同一个制品文件。
+         *
+         * <p>制品的 Mixin 配置属于<b>整个 jar</b>（FML 按配置文件路径加载一次，不按 modId 加载），
+         * 所以只挂到「首个带入口点的模组」那一份 IR 上：每份都挂会让同一份配置在注入层被应用多次。
+         * 其余模组只带自己的身份、入口点与依赖。
+         */
+        private List<UmIr.Mod> assembleMods(
+                List<UmIr.Identity> identities, List<List<UmIr.Entrypoint>> entrypoints) {
+            int carrier = 0;
+            for (int index = 0; index < identities.size(); index++) {
+                if (!entrypoints.get(index).isEmpty()) {
+                    carrier = index;
+                    break;
+                }
+            }
+            Set<String> declaredIds = identities.stream()
+                    .map(UmIr.Identity::id)
+                    .collect(java.util.stream.Collectors.toCollection(TreeSet::new));
+            List<UmIr.Mod> mods = new ArrayList<>();
+            for (int index = 0; index < identities.size(); index++) {
+                boolean carriesArtifactScope = index == carrier;
+                mods.add(assemble(
+                        identities.get(index),
+                        entrypoints.get(index),
+                        resolveSide(identities.get(index).id()),
+                        carriesArtifactScope ? mixins : List.of(),
+                        dependenciesFor(identities.get(index).id(), declaredIds, carriesArtifactScope),
+                        List.of()));
+            }
+            return List.copyOf(mods);
+        }
+
+        /**
+         * 属于这个模组的依赖：表头写着它的那些。
+         *
+         * <p>表头写的 modId 不在本制品 {@code [[mods]]} 里（真实制品 xaerominimap 就这么写）或格式不携带归属时，
+         * 按声明原样承载到主模组上——与单模组制品一直以来的口径一致，不因为变成多模组就丢掉这几条。
+         */
+        private List<UmIr.Dependency> dependenciesFor(String modId, Set<String> declaredIds, boolean carrier) {
+            List<UmIr.Dependency> owned = new ArrayList<>();
+            for (dev.unimute.depend.DependencyDeclaration declaration : dependencyMapping.mapped()) {
+                boolean own = modId.equals(declaration.declaredBy());
+                boolean unattributed = declaration.declaredBy() == null
+                        || !declaredIds.contains(declaration.declaredBy());
+                if (own || (carrier && unattributed)) {
+                    owned.add(declaration.toIrDependency());
+                }
+            }
+            return owned;
         }
 
 
@@ -670,11 +766,13 @@ public final class ForgeConverter {
         }
 
         /**
-         * 扫描制品内全部主条目（跳过 {@code META-INF/}），找出唯一带 {@code @Mod} 的类，
-         * 并把它的唯一 public 构造器映射成 {@link UmIr.Slot#INIT} 上的 {@code <init>}，
-         * 描述符取字节码里实测的那个。
+         * 扫描制品内全部主条目（跳过 {@code META-INF/}），找出带 {@code @Mod} 的类。
+         *
+         * <p>入口点按每个模组分派，不假设整份制品只有一个 {@code @Mod} 类：Forge 用注解取值把类归到
+         * modId，一个 jar 里多个模组时每个模组各有自己的 {@code @Mod} 类（或者干脆没有，见
+         * {@link #resolveEntrypoints(List)}）。
          */
-        private UmIr.Entrypoint readEntrypoint(UmIr.Identity identity) {
+        private List<ForgeModClass> scanModClasses() {
             List<ForgeModClass> annotated = new ArrayList<>();
             int scanned = 0;
             for (String entry : jar.entryNames()) {
@@ -693,25 +791,104 @@ public final class ForgeConverter {
                     annotated.add(candidate);
                 }
             }
-            if (annotated.isEmpty()) {
-                refuseModDefect(
-                        "FORGE_ENTRYPOINT_ABSENT",
-                        "扫描了 " + scanned + " 个类条目（共 " + jar.entryNames().size()
-                                + " 个条目；META-INF/ 下的模块描述符与多版本目录不参与扫描）都没有找到带 @"
-                                + ForgeModClass.MOD_ANNOTATION_NAME + " 的类；Forge 的模组入口就是这个注解的类，"
-                                + "缺失时没有可加载的入口点",
-                        List.of(MODS_TOML));
+            this.scannedClassEntries = scanned;
+            return annotated;
+        }
+
+        /**
+         * 每个 {@code [[mods]]} 表各自的入口点，与 {@code identities} 一一对应。
+         *
+         * <p>三种形态分开处理，因为它们在我们的判据里意味完全不同的东西：
+         *
+         * <ul>
+         *   <li><b>单模组制品</b>：与既有口径完全一致——没有 {@code @Mod} 类即 {@code FORGE_ENTRYPOINT_ABSENT}
+         *       （制品里没有可执行的模组代码），多个即歧义；</li>
+         *   <li><b>多模组制品里没有 {@code @Mod} 类的那个模组</b>：这是 Forge 的 metadata-only stub
+         *       （{@code embeddium} 里的 {@code rubidium} 只为让 {@code IsModLoaded("rubidium")} 为真）。
+         *       身份照常装载，入口点为空——把这类制品判成元数据缺陷是把正常制品判死；</li>
+         *   <li>其余形态（同一 modId 两个 {@code @Mod} 类、注解取值不在 {@code [[mods]]} 里、
+         *       多模组制品里出现不声明 modId 的 {@code @Mod} 类）判不出归属，拒绝。</li>
+         * </ul>
+         */
+        private List<List<UmIr.Entrypoint>> resolveEntrypoints(List<UmIr.Identity> identities) {
+            List<ForgeModClass> annotated = scanModClasses();
+            if (identities.size() == 1) {
+                UmIr.Identity only = identities.get(0);
+                if (annotated.isEmpty()) {
+                    refuseModDefect(
+                            "FORGE_ENTRYPOINT_ABSENT",
+                            "扫描了 " + scannedClassEntries + " 个类条目（共 " + jar.entryNames().size()
+                                    + " 个条目；META-INF/ 下的模块描述符与多版本目录不参与扫描）都没有找到带 @"
+                                    + ForgeModClass.MOD_ANNOTATION_NAME + " 的类；Forge 的模组入口就是这个注解的类，"
+                                    + "缺失时没有可加载的入口点",
+                            List.of(MODS_TOML));
+                }
+                if (annotated.size() > 1) {
+                    refuseModDefect(
+                            "FORGE_ENTRYPOINT_AMBIGUOUS",
+                            "找到 " + annotated.size() + " 个 @" + ForgeModClass.MOD_ANNOTATION_NAME + " 类（"
+                                    + annotated.stream().map(ForgeModClass::describe).toList()
+                                    + "）：Forge 的 @Mod 没有侧别元素可分派，多重入口在 v1 里没有表达，"
+                                    + "无法在不猜测的前提下选出唯一入口点",
+                            annotated.stream().map(ForgeModClass::entry).toList());
+                }
+                return List.of(List.of(entrypointOf(only, annotated.get(0))));
             }
-            if (annotated.size() > 1) {
+            Map<String, List<ForgeModClass>> byDeclaredId = new TreeMap<>();
+            List<ForgeModClass> unattributed = new ArrayList<>();
+            for (ForgeModClass candidate : annotated) {
+                String declaredId = candidate.annotationValue();
+                if (declaredId == null || declaredId.isBlank()) {
+                    unattributed.add(candidate);
+                    continue;
+                }
+                byDeclaredId.computeIfAbsent(declaredId, unused -> new ArrayList<>()).add(candidate);
+            }
+            Set<String> declared = identities.stream().map(UmIr.Identity::id).collect(java.util.stream.Collectors.toCollection(TreeSet::new));
+            for (Map.Entry<String, List<ForgeModClass>> entry : byDeclaredId.entrySet()) {
+                if (!declared.contains(entry.getKey())) {
+                    refuseModDefect(
+                            "FORGE_ENTRYPOINT_MOD_ID_MISMATCH",
+                            "@Mod(\"" + entry.getKey() + "\") 声明的模组标识不在本制品的 [[mods]] 里（"
+                                    + declared + "）：两份身份声明互相矛盾，无法判定哪一个是该模组的真实标识",
+                            entry.getValue().stream()
+                                    .map(candidate -> candidate.entry() + "#@Mod")
+                                    .collect(java.util.stream.Collectors.toCollection(ArrayList::new)));
+                }
+            }
+            if (!unattributed.isEmpty()) {
                 refuseModDefect(
                         "FORGE_ENTRYPOINT_AMBIGUOUS",
-                        "找到 " + annotated.size() + " 个 @" + ForgeModClass.MOD_ANNOTATION_NAME + " 类（"
-                                + annotated.stream().map(ForgeModClass::describe).toList()
-                                + "）：Forge 的 @Mod 没有侧别元素可分派，多重入口在 v1 里没有表达，"
-                                + "无法在不猜测的前提下选出唯一入口点",
-                        annotated.stream().map(ForgeModClass::entry).toList());
+                        "制品声明了 " + identities.size() + " 个模组（" + declared + "），而这些 @"
+                                + ForgeModClass.MOD_ANNOTATION_NAME + " 类没有声明取值（"
+                                + unattributed.stream().map(ForgeModClass::describe).toList()
+                                + "）：无法判定它们属于哪个模组",
+                        unattributed.stream().map(ForgeModClass::entry).toList());
             }
-            ForgeModClass only = annotated.get(0);
+            List<List<UmIr.Entrypoint>> perMod = new ArrayList<>();
+            for (UmIr.Identity identity : identities) {
+                List<ForgeModClass> candidates = byDeclaredId.getOrDefault(identity.id(), List.of());
+                if (candidates.size() > 1) {
+                    refuseModDefect(
+                            "FORGE_ENTRYPOINT_AMBIGUOUS",
+                            "modId=\"" + identity.id() + "\" 有 " + candidates.size() + " 个 @"
+                                    + ForgeModClass.MOD_ANNOTATION_NAME + " 类（"
+                                    + candidates.stream().map(ForgeModClass::describe).toList()
+                                    + "）：一个模组只能有一个入口类，无法在不猜测的前提下选出唯一入口点",
+                            candidates.stream().map(ForgeModClass::entry).toList());
+                }
+                perMod.add(candidates.isEmpty()
+                        ? List.of()
+                        : List.of(entrypointOf(identity, candidates.get(0))));
+            }
+            return List.copyOf(perMod);
+        }
+
+        /**
+         * 把这个模组的 {@code @Mod} 类映射成 {@link UmIr.Slot#INIT} 上的 {@code <init>}，
+         * 描述符取字节码里实测的那个。
+         */
+        private UmIr.Entrypoint entrypointOf(UmIr.Identity identity, ForgeModClass only) {
             String declaredId = only.annotationValue();
             if (declaredId != null && !declaredId.isBlank() && !declaredId.equals(identity.id())) {
                 refuseModDefect(
@@ -1370,9 +1547,43 @@ public final class ForgeConverter {
                     List.copyOf(targets),
                     new UmIr.Origin(SOURCE_LOADER, classEntry, pointer),
                     enrichment.declared().optional(),
-                    enrichment.shadowMembers(),
+                    // @Shadow 的成员名同样写在源码命名空间里，Forge 制品的生产形态是 SRG（Jade 的五个
+                    // @Shadow 是 `f_92940_F` … `f_92944_F`：SRG 名 + MCP 类型后缀）。不贴映射，合入阶段会拿
+                    // SRG 原文去宿主索引里找，找不到就报 MERGE_SHADOW_MEMBER_ABSENT——看起来像「成员不存在」，
+                    // 其实是我们没投影。三条来源依次贴：refmap 精确键 → SRG 表（剥类型后缀）→ 原样保留。
+                    projectShadowMembers(
+                            enrichment.shadowMembers(),
+                            classEntry,
+                            packageName,
+                            declared.targetClasses().isEmpty() ? "" : declared.targetClasses().get(0)),
                     enrichment.finalMembers(),
                     enrichment.declared().priority()));
+        }
+
+        /**
+         * {@code @Shadow} 成员换名：refmap 精确键优先，其次 SRG 表（{@code f_92940_F} 这类带类型后缀的写法
+         * 先剥后缀再查），都查不到就原样保留——查不到是「表里没有」，不是「成员不存在」，由下游按缺口报。
+         *
+         * <p>为什么必须在这里做而不是留给合入阶段：合入阶段拿到的只有成员名，没有 {@code @Mixin} 的目标类，
+         * 而 SRG 表是按「声明类 + 成员」查的。漏了这一格，正常 Forge 制品的 {@code @Shadow} 会被判成
+         * 「宿主里没有这个成员」。
+         */
+        private java.util.List<String> projectShadowMembers(
+                java.util.List<String> shadows, String classEntry, String packageName, String targetClass) {
+            String mixinInternal = classEntry.substring(0, classEntry.length() - ".class".length());
+            java.util.TreeSet<String> projected = new java.util.TreeSet<>();
+            for (String shadow : shadows) {
+                String renamed = activeRefMap.renameMemberExact(mixinInternal, shadow).orElse(shadow);
+                if (MemberNamespace.classify(renamed, java.util.List.of(packageName)) == MemberNamespace.SRG
+                        && !targetClass.isBlank()) {
+                    String srgSelector = renamed;
+                    renamed = SrgMapping.shared()
+                            .flatMap(mapping -> mapping.projectMember(targetClass, srgSelector))
+                            .orElse(srgSelector);
+                }
+                projected.add(renamed);
+            }
+            return java.util.List.copyOf(projected);
         }
 
         /**
@@ -1406,25 +1617,33 @@ public final class ForgeConverter {
                                 + "UMIR v1 的 dependency 没有 side 字段；本宿主是客户端与服务端同进程的整合宿主，"
                                 + "两侧都装同一批模组，因此这条限定不改变加载判定，只作为模组侧别的旁证参与判定"));
             }
-            dependencies.addAll(mapped.dependencies());
-            String ownId = scan.modTables().get(0).require("modId").value();
+            dependencyMapping = mapped;
+            Set<String> ownIds = scan.modTables().stream()
+                    .map(table -> table.require("modId").value())
+                    .collect(java.util.stream.Collectors.toCollection(TreeSet::new));
             for (Map.Entry<String, Integer> owner : scan.dependencyOwners().entrySet()) {
-                if (!owner.getKey().equals(ownId)) {
+                if (!ownIds.contains(owner.getKey())) {
                     ignored.add(new IgnoredDeclaration(
                             "[[" + DEPENDENCIES_PREFIX + owner.getKey() + "]]",
                             MODS_TOML + "#line " + owner.getValue(),
-                            "该依赖块的表头声明方是 " + owner.getKey() + "，而本制品 [[mods]] 只声明了 " + ownId
-                                    + "（真实制品 xaerominimap 就这么写）；块内条目按声明原样承载为依赖条目，"
-                                    + "不对 " + owner.getKey() + " 是否存在做任何假设，归属差异在此留痕"));
+                            "该依赖块的表头声明方是 " + owner.getKey() + "，而本制品 [[mods]] 只声明了 " + ownIds
+                                    + "（真实制品 xaerominimap 就这么写）；块内条目按声明原样承载为依赖条目"
+                                    + "（多模组制品里由主模组承接），不对 " + owner.getKey() + " 是否存在做任何假设，"
+                                    + "归属差异在此留痕"));
                 }
             }
         }
 
         private UmIr.Mod assemble(
-                UmIr.Identity identity, UmIr.Entrypoint entrypoint, UmIr.Side side, List<UmIr.UnmappedDeclaration> leftover) {
-            List<UmIr.MixinConfig> sortedMixins = new ArrayList<>(mixins);
+                UmIr.Identity identity,
+                List<UmIr.Entrypoint> entrypoints,
+                UmIr.Side side,
+                List<UmIr.MixinConfig> attachedMixins,
+                List<UmIr.Dependency> attachedDependencies,
+                List<UmIr.UnmappedDeclaration> leftover) {
+            List<UmIr.MixinConfig> sortedMixins = new ArrayList<>(attachedMixins);
             sortedMixins.sort(Comparator.comparing(UmIr.MixinConfig::configId));
-            List<UmIr.Dependency> sortedDependencies = new ArrayList<>(dependencies);
+            List<UmIr.Dependency> sortedDependencies = new ArrayList<>(attachedDependencies);
             sortedDependencies.sort(Comparator.comparing(UmIr.Dependency::modId)
                     .thenComparing(dependency -> dependency.kind().name()));
             List<UmIr.UnmappedDeclaration> sortedUnmapped = new ArrayList<>(leftover);
@@ -1436,7 +1655,7 @@ public final class ForgeConverter {
                     side,
                     new UmIr.Artifact(jar.fileName(), jar.sha256(), jar.sizeBytes()),
                     identity,
-                    List.of(entrypoint),
+                    entrypoints,
                     List.copyOf(sortedMixins),
                     List.copyOf(sortedDependencies),
                     List.copyOf(sortedUnmapped));

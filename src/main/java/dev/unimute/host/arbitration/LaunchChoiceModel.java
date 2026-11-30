@@ -37,7 +37,7 @@ public final class LaunchChoiceModel {
 
     private final ArbitrationFinding finding;
     private final List<Option> options = new ArrayList<>();
-    private int selectedOption;
+    private int selectedOption = -1;
     private int expandedDepth = DEFAULT_EXPANDED_DEPTH;
 
     /**
@@ -88,13 +88,16 @@ public final class LaunchChoiceModel {
 
     /** 标题行：严重度 + 一句人话。窗口自己决定放哪、用什么字号。 */
     public String title() {
-        return finding.severity().name() + " - " + finding.what();
+        return "Unimute: " + finding.severity().name() + " - " + finding.what();
     }
 
     /**
-     * 全部内容行，按显示顺序：标题、为什么、两侧各一段、每个选项一段。
+     * 全部内容行，按显示顺序：标题、为什么、两侧各一段、恢复入口提示、每个选项一段。
      *
      * <p>不含任何排版字符（分隔线、缩进、光标），也不做列宽补齐——那是显示层的事。
+     *
+     * <p><b>最后 {@link #optionCount()} 行必须是选项行</b>：{@code LaunchChoiceWindow} 按下标取的是
+     * 尾部 {@code optionCount} 行，中间插进去的任何说明都会让「哪一行是选项」错位。
      */
     public List<String> lines() {
         List<String> lines = new ArrayList<>();
@@ -105,11 +108,11 @@ public final class LaunchChoiceModel {
                     + (side.closure().affected() == 0 ? "" : ", " + side.closure().affected() + " mod(s) depend on it"));
             lines.addAll(treeRows(side));
         }
+        lines.add("Moved files go under mods/" + DisabledMods.DISABLED_DIR
+                + "/<yyyyMMdd-HHmmss>/ and are listed in manifest.json there; restore from that manifest");
         for (Option option : options) {
             lines.add(optionLine(option));
         }
-        lines.add("Moved files go to mods/" + DisabledMods.DISABLED_DIR
-                + "/<yyyyMMdd-HHmmss>/ and are listed in manifest.json there");
         ArbitrationSummary.requireAscii(lines);
         return List.copyOf(lines);
     }
@@ -206,8 +209,17 @@ public final class LaunchChoiceModel {
         expandedDepth = Math.max(1, expandedDepth - 1);
     }
 
-    /** 回车：把当前高亮的选项变成决定。 */
+    /**
+     * 回车：把当前高亮的选项变成决定。
+     *
+     * @throws IllegalStateException 还没选过（调用方必须先 {@link #selectOption(int)}）——
+     *                               默认高亮 0 会把一次「没选」变成「选了第一项」
+     */
     public ArbitrationDecision confirm() {
+        if (selectedOption < 0) {
+            throw new IllegalStateException("还没有选过任何一项（" + finding.kind() + " " + finding.subject()
+                    + "）：先 selectOption(i) 再 confirm()");
+        }
         return decisionOf(options.get(selectedOption));
     }
 

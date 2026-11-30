@@ -55,8 +55,8 @@ public final class ArgInjectionParser {
 
     private static final Set<AtKind> INVOKE_ONLY = Set.of(AtKind.INVOKE);
     private static final Set<AtKind> VARIABLE_POINTS = Set.of(
-            AtKind.HEAD, AtKind.RETURN, AtKind.TAIL, AtKind.INVOKE, AtKind.FIELD, AtKind.NEW,
-            AtKind.STORE, AtKind.LOAD, AtKind.CONSTANT);
+            AtKind.HEAD, AtKind.RETURN, AtKind.TAIL, AtKind.INVOKE, AtKind.INVOKE_ASSIGN, AtKind.JUMP,
+            AtKind.FIELD, AtKind.NEW, AtKind.STORE, AtKind.LOAD, AtKind.CONSTANT);
     private static final Set<AtKind> SLICE_ENDPOINT_POINTS = Set.of(
             AtKind.HEAD, AtKind.RETURN, AtKind.TAIL, AtKind.INVOKE, AtKind.FIELD, AtKind.NEW,
             AtKind.CONSTANT);
@@ -236,9 +236,12 @@ public final class ArgInjectionParser {
         // 空分支在这一层分不清「合法缺席」与「吞错」，而 SC006 拦的正是后者被写成前者的样子。
         // 这几格在上面的分支里被就地改写过，所以先定住成 final 再进 lambda：
         // 是「取值后不再变」，不是为了让编译通过的别名。
-        final int plannedArgumentIndex = argumentIndex;
-        final int plannedVariableIndex = variableIndex;
-        final int plannedVariableOrdinal = variableOrdinal;
+        // 保持可空形态一路传到底：argumentIndex/variableIndex/variableOrdinal 为 null 表示「注解里没写」，
+        // 与显式 0（第 0 个实参 / 第 0 槽）是两回事。在这里拆成 int 就把「没写」变成了「第 0 个」，
+        // 不是编译问题而是静默选错变量——所以这里定住的是 Integer，不是 int。
+        final Integer plannedArgumentIndex = argumentIndex;
+        final Integer plannedVariableIndex = variableIndex;
+        final Integer plannedVariableOrdinal = variableOrdinal;
         final List<String> plannedVariableNames = variableNames;
         final boolean plannedArgsOnly = argsOnly;
         return at.flatMap(queryAt -> slice.map(querySlice -> plansFor(
@@ -256,9 +259,9 @@ public final class ArgInjectionParser {
             List<MemberRef> selectors,
             AnnotationScan.Scan scan,
             ArgKind kind,
-            int argumentIndex,
-            int variableIndex,
-            int variableOrdinal,
+            Integer argumentIndex,
+            Integer variableIndex,
+            Integer variableOrdinal,
             List<String> variableNames,
             boolean argsOnly,
             String subject,
@@ -521,7 +524,7 @@ public final class ArgInjectionParser {
             List<ArgRefusal> refusals,
             List<ArgGap> gaps) {
         Optional<MemberRef> target = switch (kind) {
-            case INVOKE -> MemberRef.parseMethod(targetText);
+            case INVOKE, INVOKE_ASSIGN -> MemberRef.parseMethod(targetText);
             case FIELD -> MemberRef.parseField(targetText);
             case NEW -> MemberRef.parseType(targetText);
             default -> Optional.empty();

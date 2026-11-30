@@ -1,5 +1,6 @@
 package dev.unimute.host.builtin;
 
+import dev.unimute.failure.HostCodes;
 import dev.unimute.failure.LoadReport;
 import java.util.ArrayList;
 import java.util.List;
@@ -28,9 +29,6 @@ import java.util.function.ToIntFunction;
  * @param unknownCode 算不出整屏时的码；能算出来时为 {@code null}
  */
 public record LoadOutcomeModel(String headline, List<Row> rows, int gaps, int refused, int unknown, String unknownCode) {
-
-    /** 报告取不到时的码：屏幕与按钮上都要出现它，而不是留白。 */
-    public static final String REPORT_UNAVAILABLE = "UI_LOAD_REPORT_UNAVAILABLE";
 
     /** 续行缩进：折行后的第二行起，让人看得出它属于上一行。 */
     private static final String CONTINUATION_INDENT = "    ";
@@ -148,7 +146,8 @@ public record LoadOutcomeModel(String headline, List<Row> rows, int gaps, int re
                     0,
                     0,
                     0,
-                    REPORT_UNAVAILABLE + "（本次加载的 LoadReport 还没发布，所以算不出放弃了多少）");
+                    HostCodes.UI_LOAD_REPORT_UNAVAILABLE
+                            + "（本次加载的 LoadReport 还没发布，所以算不出放弃了多少）");
         }
         LoadReport loaded = report.get();
         List<Row> rows = new ArrayList<>();

@@ -30,7 +30,13 @@ import net.minecraft.class_2960;
 public final class GuiOverlayManager {
 
     private static final Map<class_2960, NamedGuiOverlay> BY_NAME = new LinkedHashMap<>();
-    private static final ImmutableList<NamedGuiOverlay> OVERLAYS = preRegisterVanillaOverlays();
+
+    private static volatile ImmutableList<NamedGuiOverlay> overlays = preRegisterVanillaOverlays();
+
+    /** 模组登记的叠加层（按排好的顺序）。原版那 26 条的绘制体是我们的「未实现」占位，不进这一列。 */
+    private static final java.util.List<NamedGuiOverlay> MOD_OVERLAYS = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    private static volatile boolean initialized;
 
     private static ImmutableList<NamedGuiOverlay> preRegisterVanillaOverlays() {
         ImmutableList.Builder<NamedGuiOverlay> ordered = ImmutableList.builder();
@@ -45,9 +51,19 @@ public final class GuiOverlayManager {
 
     private GuiOverlayManager() {}
 
-    /** 按上游顺序的全部 overlay（当前只含原版那些：模组的要靠 {@link #init()} 收）。 */
+    /** 按上游顺序的全部 overlay：原版 26 条 + {@link #init()} 收到的模组那些。 */
     public static ImmutableList<NamedGuiOverlay> getOverlays() {
-        return OVERLAYS;
+        return overlays;
+    }
+
+    /** 模组登记的叠加层（按排好的顺序）。装配层只派发这一列——原版那些的绘制体是占位，调它必抛。 */
+    public static java.util.List<NamedGuiOverlay> modOverlays() {
+        return java.util.List.copyOf(MOD_OVERLAYS);
+    }
+
+    /** {@link #init()} 是否已经跑过（只跑一次：重复发登记事件会让模组把同一段叠两次）。 */
+    public static boolean initialized() {
+        return initialized;
     }
 
     /** 按 id 找一条；没有返回 {@code null}（上游 {@code @Nullable}）。 */
@@ -56,15 +72,60 @@ public final class GuiOverlayManager {
     }
 
     /**
-     * 上游在这里发 {@code RegisterGuiOverlaysEvent} 并排定模组的 overlay。
+     * 发 {@code RegisterGuiOverlaysEvent} 并把模组登记的叠加层按「挂在谁上/下」插进有序表。只跑一次。
      *
-     * @throws UnsupportedOperationException 我们没有这条事件（{@code client/event/**} 缺 {@code RegisterGuiOverlaysEvent}），
-     *                                       也没有调用它的启动点
+     * <p>幂等由 {@link #initialized()} 守：这条事件对模组来说是「登记一次」，重复投递会让同一段被叠两次，
+     * 而两次的差别只有画面更亮一点——那种缺陷没人能从日志里看出来。
+     *
+     * <p>排序规则照上游：{@code registerAbove(id)} 插在该段**之前**，{@code registerBelow(id)} 插在**之后**，
+     * {@code registerAboveAll} 追加到末尾，{@code registerBelowAll} 插到开头。锚点不存在或 id 与已有叠加层
+     * 重名时不静默丢：逐条记 {@code skipped} 并印在自证行里。
      */
     public static void init() {
-        throw new UnsupportedOperationException(
-                "CLIENT_HUD_UNIMPLEMENTED: GuiOverlayManager#init —— 需要 RegisterGuiOverlaysEvent 与 "
-                        + "ModLoader#postEventWrapContainerInModOrder，两者都不在本仓；模组的 overlay 目前不会进表"
-                        + "（原版 26 条已预登记，见 getOverlays()）");
+        if (initialized) {
+            return;
+        }
+        initialized = true;
+        net.minecraftforge.client.event.RegisterGuiOverlaysEvent event =
+                new net.minecraftforge.client.event.RegisterGuiOverlaysEvent();
+        dev.unimute.host.EventDispatch.post(event);
+        java.util.List<net.minecraftforge.client.event.RegisterGuiOverlaysEvent.Registration> registrations =
+                event.registrations();
+        java.util.List<NamedGuiOverlay> ordered = new java.util.ArrayList<>(overlays);
+        java.util.List<String> skipped = new java.util.ArrayList<>();
+        for (net.minecraftforge.client.event.RegisterGuiOverlaysEvent.Registration registration
+                : registrations) {
+            if (BY_NAME.containsKey(registration.id())) {
+                skipped.add(registration.name() + "@id-duplicate=" + registration.id());
+                continue;
+            }
+            NamedGuiOverlay named = new NamedGuiOverlay(registration.id(), registration.overlay());
+            int anchor = -1;
+            for (int index = 0; index < ordered.size(); index++) {
+                if (ordered.get(index).id().equals(registration.relativeTo())) {
+                    anchor = index;
+                    break;
+                }
+            }
+            if (registration.relativeTo() != null && anchor < 0) {
+                skipped.add(registration.name() + "@anchor-absent=" + registration.relativeTo());
+                continue;
+            }
+            int at;
+            if (registration.relativeTo() == null) {
+                at = registration.above() ? ordered.size() : 0;
+            } else {
+                at = registration.above() ? anchor : anchor + 1;
+            }
+            ordered.add(at, named);
+            BY_NAME.put(named.id(), named);
+            MOD_OVERLAYS.add(named);
+        }
+        overlays = ImmutableList.copyOf(ordered);
+        // 自证行：0 也要打。没有这一行时「模组没登记」与「登记事件根本没发」在日志里长得一模一样。
+        System.out.println("gui-overlays vanilla=" + (overlays.size() - MOD_OVERLAYS.size())
+                + " mod=" + MOD_OVERLAYS.size() + " ordered=" + overlays.size()
+                + " skipped=" + skipped.size()
+                + (skipped.isEmpty() ? " reasons: none" : " reasons: " + String.join(", ", skipped)));
     }
 }

@@ -71,6 +71,12 @@ dependencies {
     // datafixerupper：同上，`com.mojang:datafixerupper:6.0.8` 在 1.20.1-47.4.28.json 的 libraries 里；
     // SaplingGrowTreeEvent 走的 method_40264 签名带 com.mojang.serialization.Keyable。
     compileOnly files('libs/datafixerupper-6.0.8.jar')   // sha256 6e38e9fc5404be7e45189aa14ca6058bc85df20d6760a212b6d48e666abf0fef
+    // com.mojang.math（Axis / Transformation 等 12 个类）：**不在**我们的索引 jar 里，也**不在**原版客户端 jar 里
+    // （1.20.1-47.4.28.jar 共 20953 条目，`com/mojang/math/` 命中 0）。它只在 Forge 的 SRG 客户端 jar
+    // `net/minecraft/client/1.20.1-20230612.114412/client-…-srg.jar`（sha256 e2e940fe…）里，所以我们只把那一棵子树
+    // 抽出来放进 libs/（不入库整只 40MB jar，也不把 SRG 名空间的类带进编译面）。
+    // 长期解在 L3：索引并入 `com/mojang/**` 整棵包树。
+    compileOnly files('libs/mojang-math-1.20.1.jar')   // sha256 0c09ba2bebc7c5bf8b2b4918150df93846cacb339b4741f2b448b0ddecc8b26b
 
     // 这两个包**运行期本来就在**：1.20.1 官方 version json 的 libraries 里列着它们，HostLauncher 把 libraries
     // 当宿主加载器的父链，所以模组与我们自己的垫片在运行期都能看见真包。缺的只是编译期可见性——没有它们，
@@ -310,6 +316,48 @@ tasks.named('staticCheck') {
 
 tasks.named('check') {
     dependsOn 'staticCheck'
+}
+
+// 游戏类型可见的测试源集（2026-12-01 定）
+//
+// 既有 `src/test` 的 classpath 按约定**不带游戏 jar**（塞进去会改掉夹具语义），所以任何要引用
+// `net.minecraft.class_2960` 这类宿主类型的用例在那里编译都过不去，反射也救不了（运行期同样没有）。
+// 需要真类型的用例写进 `src/gameTest/java`，由独立的 `gameTest` task 跑；**既有 src/test 的 classpath
+// 一个字节都不动**，两边互不影响。
+sourceSets {
+    gameTest {
+        java.srcDirs = ['src/gameTest/java']
+        resources.srcDirs = ['src/gameTest/resources']
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+}
+configurations {
+    gameTestImplementation.extendsFrom implementation, testImplementation
+    gameTestRuntimeOnly.extendsFrom runtimeOnly, testRuntimeOnly
+}
+dependencies {
+    // 与 main 的 compileOnly 同一份来源：加宽后的编译视图 + 索引 jar。这里用 implementation，
+    // 因为 gameTest 是**跑**的用例，运行期就得能加载这些类型（不是只编译看得见）。
+    gameTestImplementation files(atViewJarFile, 'libs/minecraft-1.20.1-intermediary.jar')
+    gameTestImplementation files('libs/gson-2.10.1.jar', 'libs/fastutil-8.5.9.jar',
+            'libs/authlib-4.0.43.jar', 'libs/datafixerupper-6.0.8.jar',
+            'libs/mojang-math-1.20.1.jar', 'libs/joml-1.10.5.jar', 'libs/guava-31.1-jre.jar')
+    gameTestImplementation 'com.electronwill.night-config:core:3.6.4'
+    gameTestImplementation 'com.electronwill.night-config:toml:3.6.4'
+    gameTestImplementation 'com.mojang:brigadier:1.1.8'
+}
+
+tasks.register('gameTest', Test) {
+    group = 'verification'
+    description = '需要游戏类型可见的用例（src/gameTest）；与 src/test 分开跑，classpath 互不影响'
+    dependsOn 'widenCompileView'
+    useJUnitPlatform()
+    testClassesDirs = sourceSets.gameTest.output.classesDirs
+    classpath = sourceSets.gameTest.runtimeClasspath
+    // 与 src/test 同一条纪律：不 clean、不并跑，内存压住。
+    maxHeapSize = '1g'
+    maxParallelForks = 1
 }
 
 // 整合验收用：把运行时 classpath 打印成一行，供逐件跑 LoaderMain 的脚本使用。

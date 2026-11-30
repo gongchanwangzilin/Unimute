@@ -135,8 +135,14 @@ public final class LoaderClaims {
             .reversed()
             .thenComparingInt(claim -> TIE_ORDER.indexOf(claim.format()));
 
-    /** 事件码：有结论，但按的是固定序（证据级完全相同）。 */
+    /** 事件码：有结论，但按的是固定序（证据级完全相同，且编号串没给答案）。 */
     public static final String CODE_CLASSIFY_TIE = "CLASSIFY_TIE";
+
+    /** 事件码：证据级平票，由编号串判开。 */
+    public static final String CODE_CLASSIFY_TAG = "CLASSIFY_VERSION_TAG";
+
+    /** 事件码：编号串与更高级的证据相反。两条依据都打出来，不静默择一。 */
+    public static final String CODE_CLASSIFY_TAG_CONTRADICTS = "VERSION_TAG_CONTRADICTS_EVIDENCE";
 
     /** 事件码：有结论，来源是启动器实例、缓存或用户之一。 */
     public static final String CODE_CLASSIFY_CHOICE = "CLASSIFY_CHOICE";
@@ -176,6 +182,8 @@ public final class LoaderClaims {
         LAUNCHER,
         CACHE,
         EVIDENCE,
+        /** 编号串（声明版本 / 文件名里的 {@code forge}、{@code fabric}…）判的；只在证据级平票时启用。 */
+        VERSION_TAG,
         TIE;
 
         public String label() {
@@ -306,20 +314,21 @@ public final class LoaderClaims {
             return new Unsubstantiated(
                     claims, "有描述符，但没有任何一份被 jar 里的代码实质化：" + describeAll(claims), List.of());
         }
-        List<String> notes = new ArrayList<>();
+        Notes notes = new Notes();
         Set<String> ids = new TreeSet<>();
         substantive.forEach(claim -> ids.add(claim.declaredId()));
         if (ids.size() > 1) {
             if (instance.present()) {
-                notes.add(CODE_LAUNCHER_CONTRADICTS + " " + instance.basis()
+                notes.contradiction(CODE_LAUNCHER_CONTRADICTS + " " + instance.basis()
                         + " reason=two-mod-ids ids=" + ids + "：实例回答的是加载器，不裁决两个模组的声明");
             }
-            return new Ambiguous(claims, ambiguousDetail(substantive), notes);
+            return new Ambiguous(claims, ambiguousDetail(substantive), notes.contradictions);
         }
         List<Claim> candidates = narrowed(substantive, instance, notes);
+        Optional<Tag> tag = formatTag(jar);
         Decision decision = launcherDecision(candidates, substantive, instance)
                 .or(() -> cacheDecision(candidates, jar, cache))
-                .orElseGet(() -> evidenceDecision(candidates, jar, cache, asker, notes));
+                .orElseGet(() -> evidenceDecision(candidates, jar, cache, asker, notes, tag));
         cache.record(jar.sha256(), decision.format(), decision.by().name(), levelOf(candidates, decision.format()),
                 descriptors(substantive));
         return chosen(claims, substantive, candidates, decision, notes);
@@ -381,13 +390,89 @@ public final class LoaderClaims {
     }
 
     /**
+     * 编号串信号：制品自己写的版本字符串（以及文件名）里出现的来源格式词。
+     *
+     * <p>它不是「换一套证据」，而是<b>描述符之外的第二种独立依据</b>：出版方在版本号上标
+     * {@code 3.0.0+1.20.1.forge}、{@code 3.6.6+1.20.1-fabric}，与「哪个入口点类在制品里」是两条互不相干的线。
+     * 两条一致时判定更可靠；不一致时说明这个制品横跨两种发行渠道（Sinytra Connector 就是这么打包的：
+     * {@code mods.toml} 是给 Connector 的占位，代码仍是 Fabric 的），此时<b>按证据走并印出两条依据</b>，
+     * 不许静默择一。
+     *
+     * <p>只在<b>证据级平票</b>时用它判开：平票意味着「布尔证据到了同一级」，编号串是那时唯一还没用上的数字。
+     *
+     * @param format 编号串指向的格式
+     * @param text   命中的原文（写进依据行，供人核对）
+     */
+    private record Tag(Format format, String text) {}
+
+    /**
+     * 读编号串：只看描述符的 {@code version} 字段与制品文件名，不看描述与其它自由文本。
+     *
+     * <p>三类词只认一个（{@code neoforge} 先于 {@code forge}）：两个以上不同格式同时出现时编号串没有信号，
+     * 返回空——那种制品确实不该靠名字判。
+     */
+    private static Optional<Tag> formatTag(SourceJar jar) throws IOException {
+        List<String> texts = new ArrayList<>();
+        texts.add(jar.fileName());
+        if (jar.has(FABRIC_DESCRIPTOR)) {
+            texts.add(JSON.readTree(jar.requireEntry(FABRIC_DESCRIPTOR)).path("version").asText(""));
+        }
+        if (jar.has(NEOFORGE_DESCRIPTOR)) {
+            texts.add(versionOf(NEOFORGE_DESCRIPTOR, jar));
+        }
+        if (jar.has(FORGE_DESCRIPTOR)) {
+            texts.add(versionOf(FORGE_DESCRIPTOR, jar));
+        }
+        Set<Format> found = new TreeSet<>();
+        String matched = "";
+        for (String text : texts) {
+            Format format = tagFormatOf(text.toLowerCase(java.util.Locale.ROOT));
+            if (format != null) {
+                found.add(format);
+                if (matched.isEmpty()) {
+                    matched = text;
+                }
+            }
+        }
+        if (found.size() != 1) {
+            return Optional.empty();
+        }
+        return Optional.of(new Tag(found.iterator().next(), matched));
+    }
+
+    /**
+     * 一份 toml 的 {@code version} 字段，占位描述符除外——占位描述符是包装渠道的说明，不能当格式依据。
+     */
+    private static String versionOf(String descriptor, SourceJar jar) throws IOException {
+        String text = new String(jar.requireEntry(descriptor), StandardCharsets.UTF_8);
+        if (isPlaceholderDescriptor(text)) {
+            return "";
+        }
+        return firstModsTableValue(text, "version").orElse("");
+    }
+
+    /** 一段文本里的来源格式词，{@code neoforge} 先判（它含 {@code forge}）。 */
+    private static Format tagFormatOf(String text) {
+        if (text.contains("neoforge")) {
+            return Format.NEOFORGE;
+        }
+        if (text.contains("forge")) {
+            return Format.FORGE;
+        }
+        if (text.contains("fabric")) {
+            return Format.FABRIC;
+        }
+        return null;
+    }
+
+    /**
      * 第一级：只筛不造。
      *
      * <p>实例是 Fabric 家族就只剩 {@code fabric.mod.json} 那条；是 Forge 家族就只剩 toml 那两条
      * （NeoForge 实例优先 {@code neoforge.mods.toml}）。筛完一条不剩 = 制品与实例矛盾，记一行并放弃这一级，
      * <b>绝不给制品补一个它没写的声明</b>。
      */
-    private static List<Claim> narrowed(List<Claim> substantive, InstanceEvidence instance, List<String> notes) {
+    private static List<Claim> narrowed(List<Claim> substantive, InstanceEvidence instance, Notes notes) {
         if (!instance.present()) {
             return substantive;
         }
@@ -398,7 +483,7 @@ public final class LoaderClaims {
         List<Claim> sameFamily =
                 substantive.stream().filter(claim -> claim.format().inFamily(family)).toList();
         if (sameFamily.isEmpty()) {
-            notes.add(CODE_LAUNCHER_CONTRADICTS + " " + instance.basis() + " jar-descriptors="
+            notes.contradiction(CODE_LAUNCHER_CONTRADICTS + " " + instance.basis() + " jar-descriptors="
                     + descriptors(substantive) + "：实例只能筛掉制品没做的声明，不许把它补成实例加载器");
             return substantive;
         }
@@ -448,35 +533,74 @@ public final class LoaderClaims {
             SourceJar jar,
             ClassificationCache cache,
             Prompt.LoaderAsker asker,
-            List<String> notes) {
+            Notes notes,
+            Optional<Tag> tag) {
         EvidenceLevel top = candidates.get(0).level();
         List<Claim> leaders = candidates.stream().filter(claim -> claim.level() == top).toList();
         if (leaders.size() == 1) {
             Claim claim = leaders.get(0);
-            notes.add(CODE_CLASSIFY_CHOICE + " format=" + claim.format().label() + " by=" + By.EVIDENCE.label()
+            notes.decision(CODE_CLASSIFY_CHOICE + " format=" + claim.format().label() + " by=" + By.EVIDENCE.label()
                     + " level=" + top + " evidence=" + claim.evidence());
+            if (tag.isPresent() && tag.get().format() != claim.format()) {
+                notes.contradiction(CODE_CLASSIFY_TAG_CONTRADICTS + " format=" + claim.format().label() + " level=" + top
+                        + " tag=" + tag.get().format().label() + " tag-text=\"" + tag.get().text()
+                        + "\"：编号串说的是出版渠道，证据说的是制品的 API 面，这里按证据（更强的判据）走，"
+                        + "两条依据都留在这里");
+            }
             return new Decision(claim.format(), By.EVIDENCE, "level=" + top + " " + claim.evidence());
         }
         String why = "证据级完全相同（" + top + "），参与比较的是 " + formats(leaders) + "，没有任何数字能分开";
+        Optional<Claim> tagged = tag.flatMap(found -> leaders.stream()
+                .filter(claim -> claim.format() == found.format())
+                .findFirst());
+        if (tagged.isPresent()) {
+            Claim claim = tagged.get();
+            notes.decision(CODE_CLASSIFY_TAG + " format=" + claim.format().label() + " by=" + By.VERSION_TAG.label()
+                    + " level=" + top + " tag-text=\"" + tag.get().text() + "\"：证据级平票时由编号串判开");
+            return new Decision(claim.format(), By.VERSION_TAG,
+                    "version-tag \"" + tag.get().text() + "\" level=" + top + " tie-with=" + formats(leaders));
+        }
         return asker.ask(prompt(jar, leaders, why))
                 .flatMap(answer -> leaders.stream()
                         .filter(claim -> claim.format() == answer)
                         .findFirst())
                 .map(claim -> {
-                    notes.add(CODE_CLASSIFY_CHOICE + " format=" + claim.format().label() + " by="
+                    notes.decision(CODE_CLASSIFY_CHOICE + " format=" + claim.format().label() + " by="
                             + By.USER_CHOICE.label() + " level=" + top + "：玩家选的");
                     return new Decision(claim.format(), By.USER_CHOICE, "level=" + top + " user=" + claim.format().label());
                 })
                 .orElseGet(() -> {
                     Claim fallback = leaders.get(0);
-                    notes.add(CODE_CLASSIFY_TIE + " level=" + top + " candidates=" + formats(leaders)
+                    notes.decision(CODE_CLASSIFY_TIE + " level=" + top + " candidates=" + formats(leaders)
                             + " chosen=" + fallback.format().label() + " order=" + labels(TIE_ORDER)
                             + "：固定序是策略不是证据，玩家未确认");
-                    notes.add(CODE_CLASSIFY_UNKNOWN + " decided=" + fallback.format().label()
+                    notes.decision(CODE_CLASSIFY_UNKNOWN + " decided=" + fallback.format().label()
                             + " reason=no-launcher-no-cache-tie " + why);
                     return new Decision(
                             fallback.format(), By.TIE, "tie level=" + top + " order=" + labels(TIE_ORDER));
                 });
+    }
+
+    /**
+     * 一路上的留痕，按<b>去向</b>分两栏，不按码名分。
+     *
+     * <p>为什么必须分：只有一份实质化声明时，摘要里带「矛盾」那一栏——两份证据互相矛盾必须可见；
+     * 而「我们按证据级选了这个」在只有一个候选的制品上是噪声（{@code LoaderClaimsTest} 两条用例钉的就是这个）。
+     * 此前这里是「码名白名单」，于是新加的留痕码在这一路上静默消失：{@code LAUNCHER_CONTRADICTS_ARTIFACT}
+     * 就是这么丢的（两条用例在整合尖上红）。白名单与丢弃是同一种错——它要求每个新码都记得回来改这一处。
+     */
+    private static final class Notes {
+
+        private final List<String> decisions = new ArrayList<>();
+        private final List<String> contradictions = new ArrayList<>();
+
+        void decision(String line) {
+            decisions.add(line);
+        }
+
+        void contradiction(String line) {
+            contradictions.add(line);
+        }
     }
 
     private static Selection chosen(
@@ -484,20 +608,22 @@ public final class LoaderClaims {
             List<Claim> substantive,
             List<Claim> candidates,
             Decision decision,
-            List<String> notes) {
+            Notes notes) {
         Claim chosen = candidates.stream()
                 .filter(claim -> claim.format() == decision.format())
                 .findFirst()
                 .orElse(candidates.get(0));
         if (substantive.size() == 1) {
-            List<String> stubNotes = new ArrayList<>();
+            // 只有一份实质化声明时，摘要里带「矛盾」那一栏与桩那一行：两份证据互相矛盾必须可见，
+            // 而「我们按证据级选了这个」在只有一个候选时是噪声。
+            List<String> singleNotes = new ArrayList<>(notes.contradictions);
             for (Claim other : claims) {
                 if (!other.equals(chosen)) {
-                    stubNotes.add("METADATA_STUB_IGNORED stub=" + other.format().label() + " id=" + other.declaredId()
+                    singleNotes.add("METADATA_STUB_IGNORED stub=" + other.format().label() + " id=" + other.declaredId()
                             + " descriptor=" + other.descriptor() + " reason=" + other.evidence());
                 }
             }
-            return new Chosen(chosen.format(), claims, false, stubNotes, decision.by(), decision.basis());
+            return new Chosen(chosen.format(), claims, false, singleNotes, decision.by(), decision.basis());
         }
         List<String> hybridNotes = new ArrayList<>();
         List<String> notLoaded = substantive.stream()
@@ -506,7 +632,8 @@ public final class LoaderClaims {
                 .toList();
         hybridNotes.add("HYBRID_FORMAT_CHOSEN format=" + chosen.format().label() + " id=" + chosen.declaredId()
                 + " notLoaded=" + notLoaded + " entrypoints=" + chosen.entrypoints());
-        hybridNotes.addAll(notes);
+        hybridNotes.addAll(notes.decisions);
+        hybridNotes.addAll(notes.contradictions);
         return new Chosen(chosen.format(), claims, true, hybridNotes, decision.by(), decision.basis());
     }
 
@@ -678,9 +805,43 @@ public final class LoaderClaims {
         evidence.add(annotated.isEmpty() ? "制品里没有本族的 @Mod 类" : "制品里有 " + annotated.size() + " 个本族 @Mod 类");
         evidence.add(references == 0 ? "jar 内零 " + apiPackage + " 引用" : "jar 内 " + references + " 个类引用 " + apiPackage);
         EvidenceLevel level = !annotated.isEmpty() ? EvidenceLevel.E3 : (references > 0 ? EvidenceLevel.E2 : EvidenceLevel.E0);
+        if (isPlaceholderDescriptor(text)) {
+            // 占位描述符（Sinytra Connector 的 `[properties] connector:placeholder = true`）声明的是
+            // 「这个 jar 由谁打包发到这个渠道」，不是「代码针对哪套 API」。它既不能算实质化证据，
+            // 也不能当格式依据——continuity 的 mods.toml 正是这种：代码全是 Fabric 的。
+            evidence.add("占位描述符（connector:placeholder=true）：只声明包装/发行渠道，不构成实质化证据");
+            level = EvidenceLevel.E0;
+            return new Claim(format, descriptor, id.orElse(""), false, level, String.join("，", evidence), List.of());
+        }
         // 描述符真的声明了 modId 才算「这条声明成立」；@Mod 只在证据级里区分强弱。
         return new Claim(
                 format, descriptor, id.orElse(""), id.isPresent(), level, String.join("，", evidence), List.of());
+    }
+
+    /**
+     * 这份 toml 是不是占位描述符：`[properties]` 里写着 {@code connector:placeholder = true}。
+     *
+     * <p>Sinytra Connector 用它把一份 Fabric 制品挂到 Forge 渠道上：`mods.toml` 只为了「能被 Forge 侧读到」，
+     * 真正的代码、入口点、mixin 全在 Fabric 描述符里。把它当成实质化证据，等于用包装纸给制品判身份。
+     *
+     * <p>只认这一个键，不推而广之：别的 `[properties]` 键（例如 `connector:ignoreDeprecated`）不影响身份。
+     */
+    private static boolean isPlaceholderDescriptor(String toml) {
+        for (String line : toml.lines().toList()) {
+            String bare = line.strip();
+            int comment = bare.indexOf('#');
+            String content = (comment < 0 ? bare : bare.substring(0, comment)).strip();
+            int separator = content.indexOf('=');
+            if (separator < 0) {
+                continue;
+            }
+            String key = content.substring(0, separator).strip().replace("\"", "");
+            String value = content.substring(separator + 1).strip();
+            if (key.equals("connector:placeholder") && value.equalsIgnoreCase("true")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

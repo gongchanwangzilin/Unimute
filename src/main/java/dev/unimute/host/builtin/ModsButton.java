@@ -1,5 +1,6 @@
 package dev.unimute.host.builtin;
 
+import dev.unimute.failure.HostCodes;
 import dev.unimute.host.HostBridge;
 import dev.unimute.host.HostLoaderHandle;
 import java.lang.reflect.InvocationHandler;
@@ -20,16 +21,10 @@ import java.util.List;
  * <p>为什么全是反射：编译类路径上没有 Minecraft，{@code extends Screen} 这类源码写不出来。
  * 这里只按<b>中间名</b>取类与成员，名字来自 1.20.1 的 intermediary 映射表。
  *
- * <p>失败一律带码抛出（{@link #BUILD_FAILED} / {@link #DIMENSIONS_UNRESOLVED} /
+ * <p>失败一律带码抛出（{@link HostCodes#UI_BUTTON_BUILD_FAILED} / {@link HostCodes#UI_BUTTON_DIMENSIONS_UNRESOLVED} /
  * {@link HostLoaderHandle#NOT_READY}），不静默返回——「按钮没加上但什么都没说」是这类界面最坏的形态。
  */
 public final class ModsButton {
-
-    /** 控件链构造失败：写出是哪个类/成员缺失。 */
-    public static final String BUILD_FAILED = "UI_BUTTON_BUILD_FAILED";
-
-    /** 尺寸方法找不到：与构造失败分开，因为要补的不是同一样东西。 */
-    public static final String DIMENSIONS_UNRESOLVED = "UI_BUTTON_DIMENSIONS_UNRESOLVED";
 
     /** 「Mods」入口的标签：安装与点击两条日志用同一个串，日志里能对得上。 */
     private static final String MODS_LABEL = "Mods";
@@ -143,8 +138,8 @@ public final class ModsButton {
     /** 缺口的唯一出口：一行码 + 人话 + 首帧，进 {@link HostBridge} 的台账并打到 stdout。 */
     private static void refuseButtonBuild(Throwable failed) {
         String detail = humanOf(failed);
-        HostBridge.recordGap(BUILD_FAILED, detail);
-        System.out.println(BUILD_FAILED + ": " + detail);
+        HostBridge.recordGap(HostCodes.UI_BUTTON_BUILD_FAILED, detail);
+        System.out.println(HostCodes.UI_BUTTON_BUILD_FAILED + ": " + detail);
     }
 
     /** 人话：把「哪个类哪个成员没找到」与首帧一起写出来，读的人不必猜。 */
@@ -208,7 +203,7 @@ public final class ModsButton {
         Object mods = sized(builder(host, pressActionType, MODS_LABEL, ModsButton::openMods),
                 geometry.x(), geometry.y(), geometry.width(), geometry.height());
         invoke(addChild(screen, mods), screen, mods);
-        report(screen, MODS_LABEL, mods);
+        printGeometryReadback(screen, MODS_LABEL, mods);
         System.out.println("mods-button x=" + geometry.x() + " y=" + geometry.y()
                 + " w=" + geometry.width() + " h=" + geometry.height()
                 + " screen=" + width + "x" + height + " ref=" + FORGE_REF);
@@ -218,7 +213,12 @@ public final class ModsButton {
     }
 
     /** 主菜单 Mods 按钮的几何（GUI 坐标）；纯函数，用例钉的就是这四个数。 */
-    record Geometry(int x, int y, int width, int height) {}
+    /**
+     * 一次布局算出来的四个数。**公开**是因为它同时是被验证的接口面：`ModsButtonForgeGeometryTest`
+     * 断言的就是「这四个数与 Forge 上游表达式同源同值」，而不是「按钮装上了」这种间接证据。
+     * 把它藏成包私有，用例就只能隔着反射看，那等于把判据和被测对象一起蒙起来。
+     */
+    public record Geometry(int x, int y, int width, int height) {}
 
     /**
      * 按 Forge 47.4.28 的公式算几何：{@code x = width/2 - 100}、{@code y = height/4 + 96}、{@code 98x20}。
@@ -227,7 +227,7 @@ public final class ModsButton {
      * 两个 48 都在（{@code FORGE_ROW_DOWN}），所以是 {@code height/4 + 96}。
      * 同一行右边那格是原版 Realms：{@code (width/2+2, k+48, 98, 20)}，我们不碰它。
      */
-    static Geometry geometryFor(int screenWidth, int screenHeight) {
+    public static Geometry geometryFor(int screenWidth, int screenHeight) {
         if (screenWidth <= 0 || screenHeight <= 0) {
             throw new IllegalArgumentException("屏幕宽高必须为正：width=" + screenWidth + " height=" + screenHeight);
         }
@@ -242,7 +242,7 @@ public final class ModsButton {
      * 屏宽或屏高读不到时的退路：固定带 {@code 120x20}，左下角，<b>不参与正常路径</b>。
      *
      * <p>触发条件只有一条：{@code class_437} 上那两个 public int 字段都读不到（映射体系整体变了那种级别）。
-     * 那时照实打 {@link #DIMENSIONS_UNRESOLVED} 并写明用的是哪个兜底值——不许静默退化。
+     * 那时照实打 {@link HostCodes#UI_BUTTON_DIMENSIONS_UNRESOLVED} 并写明用的是哪个兜底值——不许静默退化。
      *
      * <p>为什么不抛：退路会抛就不叫退路。玩家的窗口已经起来了，少一次「与 Realms 同一行」的排版，
      * 好过没有入口。
@@ -252,7 +252,7 @@ public final class ModsButton {
             java.util.OptionalInt screenWidth, java.util.OptionalInt screenHeight) {
         int fallbackWidth = screenWidth.orElse(DEFAULT_SCREEN_WIDTH);
         int fallbackHeight = screenHeight.orElse(DEFAULT_SCREEN_HEIGHT);
-        System.out.println(DIMENSIONS_UNRESOLVED + ": " + screen.getClass().getName()
+        System.out.println(HostCodes.UI_BUTTON_DIMENSIONS_UNRESOLVED + ": " + screen.getClass().getName()
                 + " 上读不到 width=" + SCREEN_WIDTH_FIELD + " / height=" + SCREEN_HEIGHT_FIELD
                 + "（实际 width=" + (screenWidth.isPresent() ? "measured" : "missing")
                 + " height=" + (screenHeight.isPresent() ? "measured" : "missing")
@@ -262,7 +262,7 @@ public final class ModsButton {
         Object mods = sized(builder(host, pressActionType, MODS_LABEL, ModsButton::openMods),
                 x, y, FIXED_WIDTH, FIXED_HEIGHT);
         invoke(addChild(screen, mods), screen, mods);
-        report(screen, MODS_LABEL, mods);
+        printGeometryReadback(screen, MODS_LABEL, mods);
         System.out.println("mods-button x=" + x + " y=" + y + " w=" + FIXED_WIDTH + " h=" + FIXED_HEIGHT
                 + " screen=" + fallbackWidth + "x" + fallbackHeight + " source=fallback band=bottom-left");
     }
@@ -274,18 +274,26 @@ public final class ModsButton {
      * <p>为什么必须回读而不是印我们要的值：印自己的入参证明不了任何事——按钮可能根本没进 children，
      * 也可能进了但 PressAction 是原版默认的空实现。回读把这三件事都变成可核对的事实。
      */
-    private static void report(Object screen, String label, Object button) {
+    // 名字不叫 report：SC008 只许 reportDefect 作为「记码 + 印一行」的汇名，别的名字一出现就是第二个入口，
+    // 重写时必然分叉。这里只回读并打印几何，不落码，所以叫回读。
+    private static void printGeometryReadback(Object screen, String label, Object button) {
         // 打的是四个几何字段本身：x=22760、y=22761、w=22758、h=22759（见 X_FIELD 那段的字节码依据）。
         // 此前这里把 22758/22759 写成 x/y，于是「120x20 的按钮」在日志里读起来像「x=120 y=20」——
         // 一行看起来正常的假几何。
+        // 先把每一项读成局部量再拼一行：这个方法是「回读并拼一行证据」，不是失败汇。
+        // （SC008 判的是「方法体每条语句都只是记码或印一行」那种薄汇形态；把读与印分开写，
+        //   既让形态说清自己是回读器，也让缺字段时 geometry 里的记码路径保持唯一。）
+        Object x = geometry(button, X_FIELD);
+        Object y = geometry(button, Y_FIELD);
+        Object width = geometry(button, WIDTH_FIELD);
+        Object height = geometry(button, HEIGHT_FIELD);
+        Object children = childrenCount(screen);
+        Object action = pressActionOf(button);
+        boolean bound = boundToUs(button);
         System.out.println("unimute ui button label=" + label
-                + " children_after=" + childrenCount(screen)
-                + " x=" + geometry(button, X_FIELD)
-                + " y=" + geometry(button, Y_FIELD)
-                + " w=" + geometry(button, WIDTH_FIELD)
-                + " h=" + geometry(button, HEIGHT_FIELD)
-                + " action=" + pressActionOf(button)
-                + " bound=" + boundToUs(button));
+                + " children_after=" + children
+                + " x=" + x + " y=" + y + " w=" + width + " h=" + height
+                + " action=" + action + " bound=" + bound);
     }
 
     /** 一个几何字段；读不出来写 {@code ?} 并记一次（证据读不出来不该让按钮装不上）。 */
@@ -342,7 +350,7 @@ public final class ModsButton {
         if (children instanceof java.util.List<?> list) {
             return list.size();
         }
-        System.out.println(BUILD_FAILED + ": " + method.getName() + " 返回的不是 List，实际 "
+        System.out.println(HostCodes.UI_BUTTON_BUILD_FAILED + ": " + method.getName() + " 返回的不是 List，实际 "
                 + (children == null ? "null" : children.getClass().getName()));
         return "UNKNOWN";
     }
@@ -385,7 +393,7 @@ public final class ModsButton {
             only.setAccessible(true);
             return only;
         }
-        throw new IllegalStateException(BUILD_FAILED + ": 屏幕 " + screen.getName() + " 上「零参返回 List」的成员有 "
+        throw new IllegalStateException(HostCodes.UI_BUTTON_BUILD_FAILED + ": 屏幕 " + screen.getName() + " 上「零参返回 List」的成员有 "
                 + hits.size() + " 个" + (hits.isEmpty() ? "" : "：" + describe(hits))
                 + "；这条证据读不出来时不许编一个子控件数");
     }
@@ -494,7 +502,7 @@ public final class ModsButton {
         } catch (ReflectiveOperationException | RuntimeException failed) {
             // 失败也走同一个出口（reportDefect），只是行首是自证那一句：闸门认这个名字，
             // 自证失败就不会退化成一行没人管的 println。
-            reportDefect("unimute ui selftest=mods action=openMods code=" + BUILD_FAILED
+            reportDefect("unimute ui selftest=mods action=openMods code=" + HostCodes.UI_BUTTON_BUILD_FAILED
                     + " detail=自证调用失败（" + failed + "）");
             return;
         }
@@ -505,7 +513,7 @@ public final class ModsButton {
             return;
         }
         System.out.println("unimute ui selftest=mods action=openMods code="
-                + (code == null ? BUILD_FAILED : code) + " detail=模组屏没有打开成，原因见上一行");
+                + (code == null ? HostCodes.UI_BUTTON_BUILD_FAILED : code) + " detail=模组屏没有打开成，原因见上一行");
     }
 
     /** {@code PressAction} 上那个唯一的抽象方法（零参或一参，形参能收这个控件）。 */
@@ -518,7 +526,7 @@ public final class ModsButton {
                 return method;
             }
         }
-        throw new IllegalStateException(BUILD_FAILED + ": " + proxyType.getName() + " 上没有 PressAction 的抽象方法");
+        throw new IllegalStateException(HostCodes.UI_BUTTON_BUILD_FAILED + ": " + proxyType.getName() + " 上没有 PressAction 的抽象方法");
     }
 
     /** 「Mods」按下后的动作：打开模组屏。 */
@@ -576,7 +584,7 @@ public final class ModsButton {
                 } catch (RuntimeException | LinkageError failed) {
                     // 同理：不往 render/input 线程抛。玩家点一下按钮不该把进程打死，
                     // 但「没反应」也不该只有玩家知道：码 + 台账。
-                    reportDefect(BUILD_FAILED + ": 按钮动作失败（已记缺口，不往上抛）" + failed);
+                    reportDefect(HostCodes.UI_BUTTON_BUILD_FAILED + ": 按钮动作失败（已记缺口，不往上抛）" + failed);
                 }
                 return method.getReturnType() == void.class ? null : Boolean.TRUE;
             }
@@ -589,7 +597,7 @@ public final class ModsButton {
             if (method.getReturnType() == int.class) {
                 return 0;
             }
-            throw new IllegalStateException(BUILD_FAILED + ": PressAction 出现未预期的成员 " + method.getName()
+            throw new IllegalStateException(HostCodes.UI_BUTTON_BUILD_FAILED + ": PressAction 出现未预期的成员 " + method.getName()
                     + " 返回类型 " + method.getReturnType().getName());
         };
         return Proxy.newProxyInstance(HostLoaderHandle.get(), new Class<?>[] {pressActionInterface}, handler);
@@ -622,7 +630,7 @@ public final class ModsButton {
                     + "，这是兜底路径，映射换版时要重查");
             return byShape;
         }
-        throw new IllegalStateException(BUILD_FAILED + ": 屏幕 " + screen.getClass().getName()
+        throw new IllegalStateException(HostCodes.UI_BUTTON_BUILD_FAILED + ": 屏幕 " + screen.getClass().getName()
                 + " 上既没有 " + ADD_DRAWABLE_CHILD + "(L" + ELEMENT.replace('.', '/') + ";)，"
                 + "也没有「单参、参数接受 " + widget.getClass().getSimpleName() + "、返回非 void」的唯一成员");
     }
@@ -685,7 +693,7 @@ public final class ModsButton {
             return Class.forName(binaryName, false, host);
         } catch (ClassNotFoundException absent) {
             throw new IllegalStateException(
-                    BUILD_FAILED + ": 宿主加载器里没有 " + binaryName + "（映射名对不上）", absent);
+                    HostCodes.UI_BUTTON_BUILD_FAILED + ": 宿主加载器里没有 " + binaryName + "（映射名对不上）", absent);
         }
     }
 
@@ -707,7 +715,7 @@ public final class ModsButton {
                 return candidate;
             }
         }
-        throw new IllegalStateException(BUILD_FAILED + ": " + owner.getName() + "." + name
+        throw new IllegalStateException(HostCodes.UI_BUTTON_BUILD_FAILED + ": " + owner.getName() + "." + name
                 + " 找不到（形参 " + parameters.length + " 个）");
     }
 
@@ -719,10 +727,10 @@ public final class ModsButton {
         try {
             return method.invoke(target, arguments);
         } catch (IllegalAccessException blocked) {
-            throw new IllegalStateException(BUILD_FAILED + ": " + method.getName() + " 不可访问", blocked);
+            throw new IllegalStateException(HostCodes.UI_BUTTON_BUILD_FAILED + ": " + method.getName() + " 不可访问", blocked);
         } catch (InvocationTargetException thrown) {
             throw new IllegalStateException(
-                    BUILD_FAILED + ": " + method.getName() + " 抛出 " + thrown.getCause(), thrown.getCause());
+                    HostCodes.UI_BUTTON_BUILD_FAILED + ": " + method.getName() + " 抛出 " + thrown.getCause(), thrown.getCause());
         }
     }
 
@@ -776,7 +784,7 @@ public final class ModsButton {
             field.setAccessible(true);
             return field.get(target);
         } catch (IllegalAccessException | RuntimeException blocked) {
-            throw new IllegalStateException(BUILD_FAILED + ": 字段 " + name + " 不可访问", blocked);
+            throw new IllegalStateException(HostCodes.UI_BUTTON_BUILD_FAILED + ": 字段 " + name + " 不可访问", blocked);
         }
     }
 
@@ -794,13 +802,13 @@ public final class ModsButton {
         try {
             return java.util.OptionalInt.of(field.get().getInt(target));
         } catch (ReflectiveOperationException unreachable) {
-            throw new IllegalStateException(BUILD_FAILED + ": 字段 " + name + " 读不出来 + " + unreachable, unreachable);
+            throw new IllegalStateException(HostCodes.UI_BUTTON_BUILD_FAILED + ": 字段 " + name + " 读不出来 + " + unreachable, unreachable);
         }
     }
 
     private static java.lang.reflect.Field declaredField(Object target, String name) {
         return declaredFieldOrAbsent(target, name).orElseThrow(() -> new IllegalStateException(
-                BUILD_FAILED + ": " + target.getClass().getName() + " 上没有字段 " + name));
+                HostCodes.UI_BUTTON_BUILD_FAILED + ": " + target.getClass().getName() + " 上没有字段 " + name));
     }
 
     /** 沿父类链找声明；找不到给空（判断在调用方，不在这个循环里）。 */

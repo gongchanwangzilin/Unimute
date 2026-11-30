@@ -11,7 +11,8 @@ public enum RuleId {
     SC005("Objects.isNull/Objects.nonNull 守卫分支静默退出或返回默认值", "CLS-003"),
     SC006("Optional.isEmpty/Optional.isPresent 守卫分支静默退出或返回默认值", "CLS-003"),
     SC007("sealed 结果类型的失败分支未消费", "CLS-015"),
-    SC008("同一个「记码 + 印一行」的失败汇出现第二个名字（别名就是第二个入口）", "CLS-002");
+    SC008("同一个「记码 + 印一行」的失败汇出现第二个名字（别名就是第二个入口）", "CLS-002"),
+    SC009("已登记诊断码在 HostCodes 之外还有第二份同值字面量定义（登记与产出分处两地）", "CLS-030");
 
     private final String description;
     private final String clause;

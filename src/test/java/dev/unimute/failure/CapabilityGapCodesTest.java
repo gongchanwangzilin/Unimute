@@ -71,7 +71,6 @@ class CapabilityGapCodesTest {
             "MOD_CLASS_UNRESOLVED",
             "METADATA_KEY_UNSUPPORTED",
             "MC_VERSION_UNDECLARED",
-            "MULTI_MOD_ARTIFACT_UNSUPPORTED",
             "DEPENDENCY_RANGE_UNPARSEABLE",
             "MIXIN_CONFIG_PARENT_UNSUPPORTED",
             "MIXIN_TARGET_COVERAGE_UNPROVEN",
@@ -97,7 +96,6 @@ class CapabilityGapCodesTest {
     private static final Set<String> SOURCE_SIDE_GAPS = Set.of(
             "METADATA_KEY_UNSUPPORTED",
             "MC_VERSION_UNDECLARED",
-            "MULTI_MOD_ARTIFACT_UNSUPPORTED",
             // 版本区间是合法 Maven 语法，判不了是「我们没写求值器」——我方债，与「语法坏」分两码。
             "DEPENDENCY_RANGE_UNPARSEABLE",
             "MIXIN_CONFIG_PARENT_UNSUPPORTED",

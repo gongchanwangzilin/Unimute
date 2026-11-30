@@ -202,20 +202,23 @@ public final class SrgMapping {
     }
 
     private Optional<String> lookup(String className, String member) {
-        int colon = member.indexOf(':');
+        // `f_92940_F` 是 MCP 的「SRG + 类型后缀」写法（Jade 的五个 @Shadow 都是这个形态）。
+        // 映射表里没有带后缀的键，所以先剥掉那一段再查；别的形态 `srgBase` 原样返回。
+        String normalized = MemberNamespace.srgBase(member);
+        int colon = normalized.indexOf(':');
         if (colon > 0) {
-            String name = member.substring(0, colon);
+            String name = normalized.substring(0, colon);
             return Optional.ofNullable(fields.get(key(className, name, "")))
-                    .map(official -> official + member.substring(colon));
+                    .map(official -> official + normalized.substring(colon));
         }
-        int paren = member.indexOf('(');
+        int paren = normalized.indexOf('(');
         if (paren > 0) {
-            String name = member.substring(0, paren);
-            String descriptor = member.substring(paren);
+            String name = normalized.substring(0, paren);
+            String descriptor = normalized.substring(paren);
             return Optional.ofNullable(methods.get(key(className, name, descriptor)))
                     .map(official -> official + descriptor);
         }
-        return Optional.ofNullable(fields.get(key(className, member, "")));
+        return Optional.ofNullable(fields.get(key(className, normalized, "")));
     }
 
     private static String key(String className, String name, String descriptor) {

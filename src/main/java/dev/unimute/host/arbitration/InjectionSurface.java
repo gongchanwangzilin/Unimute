@@ -8,7 +8,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -388,9 +387,4 @@ public final class InjectionSurface {
         return surface == null ? 0 : surface.rewriteTargets().size();
     }
 
-    /** 去重后的被波及制品数，GLOBAL_IMPACT 判据直接用它。 */
-    public static int affectedCount(Overlap overlap, String artifact) {
-        Set<String> union = new LinkedHashSet<>(overlap.affectedBy(artifact));
-        return union.size();
-    }
 }

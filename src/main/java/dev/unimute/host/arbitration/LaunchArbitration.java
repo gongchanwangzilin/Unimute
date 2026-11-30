@@ -107,10 +107,9 @@ public final class LaunchArbitration {
         List<ArbitrationFinding> toAsk = new ArrayList<>();
         List<Applied> applied = new ArrayList<>();
         for (ArbitrationFinding finding : result.findings()) {
-            if (!finding.blocking()) {
-                continue;
-            }
-            if (finding.options() == ArbitrationFinding.Options.BLOCKED) {
+            // 「有可选动作」这件事只有一个判据（needsChoice）：没得选的（BLOCKED）与只提示的（WARN_ONLY）
+            // 不进这一问——那两档 LaunchChoiceModel 构造即抛，把它塞进来等于让一次启动崩在选择窗之前。
+            if (!finding.blocking() || !LaunchChoiceModel.needsChoice(finding)) {
                 continue;
             }
             Optional<ArbitrationChoices.Choice> remembered = stored.find(finding.fingerprint());

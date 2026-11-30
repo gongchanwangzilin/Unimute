@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "88715f309dd74068032e78b7a461a4337660a6d0991dea3520e0486ffdf38dcb",
+  "sha256" : "ce1b388ce9c1119732c9d9290c980033c2206282837988c1b5b4d70144cf2f24",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "新增 2 项、变更 0 项、移除 0 项。新增 src/test/java/dev/unimute/inject/patch/ClassPatchAppenderTest.java 与 src/test/java/dev/unimute/inject/redirect/RedirectFieldPointTest.java。依据 CLS-016。",
-  "chainVersion" : "1.2.190"
+  "lastChangeReason" : "新增 3 项、变更 7 项、移除 0 项。新增 src/test/java/dev/unimute/inject/BareNameExpansionTest.java、src/test/java/dev/unimute/failure/CodeTableUniquenessTest.java 与 src/test/java/dev/unimute/inject/OptionalMixinSkipLedgerTest.java；变更 src/test/java/dev/unimute/inject/InjectionPlanParserTest.java、src/test/java/dev/unimute/inject/ModifyConstantEngineTest.java、src/test/java/dev/unimute/inject/SliceEndpointRefusalTest.java、src/test/java/dev/unimute/inject/redirect/RedirectFieldPointTest.java、src/test/java/dev/unimute/inject/redirect/RedirectNonZeroMatchDumpTest.java、src/test/java/dev/unimute/inject/redirect/RedirectTransformTest.java 与 src/test/java/dev/unimute/preflight/MixinPreflightTest.java（裸名展开上线、台账码收敛、可选跳过留痕、覆盖度对子）。依据 CLS-004、CLS-005 与 CLS-016。",
+  "chainVersion" : "1.2.191"
 }

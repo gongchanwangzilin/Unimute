@@ -1642,5 +1642,15 @@
     "parentCommit" : "a3c3c0ac9c7a4c3e0948b8f6f4cf46db226eb588",
     "changed" : [ "src/test/java/dev/unimute/inject/patch/ClassPatchAppenderTest.java", "src/test/java/dev/unimute/inject/redirect/RedirectFieldPointTest.java", "src/test/java/dev/unimute/preflight/host/PlatformFactsVersionGuardTest.java" ],
     "reason" : "新增 2 项、变更 0 项、移除 0 项。新增 src/test/java/dev/unimute/inject/patch/ClassPatchAppenderTest.java 与 src/test/java/dev/unimute/inject/redirect/RedirectFieldPointTest.java。依据 CLS-016。"
+  }, {
+    "seq" : 164,
+    "version" : "1.2.191",
+    "manifestSha256" : "ce1b388ce9c1119732c9d9290c980033c2206282837988c1b5b4d70144cf2f24",
+    "anchorSha256" : "36a738e84a2e0a5efdb980cb1b241436da0b5b9d1604620267df6f003590a7de",
+    "previousEntrySha256" : "aff383491030bd426740a50c73e6672ee56fc9db5c768b737d3eff6a6a96ce5b",
+    "commit" : "a23234d9f77cd3d7039584b7497db352fc24a039",
+    "parentCommit" : "f77191d1f34b18bf732c62e1fc9ee5df91a479ae",
+    "changed" : [ "src/test/java/dev/unimute/inject/BareNameExpansionTest.java", "src/test/java/dev/unimute/inject/CodeTableUniquenessTest.java", "src/test/java/dev/unimute/inject/InjectionPlanParserTest.java", "src/test/java/dev/unimute/inject/ModifyConstantEngineTest.java", "src/test/java/dev/unimute/inject/SliceEndpointRefusalTest.java", "src/test/java/dev/unimute/inject/redirect/RedirectFieldPointTest.java", "src/test/java/dev/unimute/inject/redirect/RedirectNonZeroMatchDumpTest.java", "src/test/java/dev/unimute/inject/redirect/RedirectTransformTest.java", "src/test/java/dev/unimute/preflight/MixinPreflightTest.java", "src/test/java/dev/unimute/preflight/OptionalMixinSkipLedgerTest.java" ],
+    "reason" : "新增 3 项、变更 7 项、移除 0 项。新增 src/test/java/dev/unimute/inject/BareNameExpansionTest.java、src/test/java/dev/unimute/failure/CodeTableUniquenessTest.java 与 src/test/java/dev/unimute/inject/OptionalMixinSkipLedgerTest.java；变更 src/test/java/dev/unimute/inject/InjectionPlanParserTest.java、src/test/java/dev/unimute/inject/ModifyConstantEngineTest.java、src/test/java/dev/unimute/inject/SliceEndpointRefusalTest.java、src/test/java/dev/unimute/inject/redirect/RedirectFieldPointTest.java、src/test/java/dev/unimute/inject/redirect/RedirectNonZeroMatchDumpTest.java、src/test/java/dev/unimute/inject/redirect/RedirectTransformTest.java 与 src/test/java/dev/unimute/preflight/MixinPreflightTest.java（裸名展开上线、台账码收敛、可选跳过留痕、覆盖度对子）。依据 CLS-004、CLS-005 与 CLS-016。"
   } ]
 }

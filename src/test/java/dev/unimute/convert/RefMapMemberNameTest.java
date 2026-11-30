@@ -3,6 +3,7 @@ package dev.unimute.convert;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.unimute.preflight.host.MappingProfile;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -18,7 +19,8 @@ class RefMapMemberNameTest {
     private static final String MIXIN = "com/example/mixin/ExampleMixin";
 
     private static RefMap refMap(String json) throws Exception {
-        return RefMap.parse(json.getBytes(StandardCharsets.UTF_8));
+        return RefMap.parse(
+                json.getBytes(StandardCharsets.UTF_8), SrgMapping.shared(), MappingProfile.minecraft1201());
     }
 
     @Test

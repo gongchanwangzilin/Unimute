@@ -6,7 +6,8 @@
 #   2. 某一段超预算时**按时转储**，转储里有 stage=、预算、线程栈、宿主快照、日志尾巴；
 #   3. 段超预算**不退出**（慢但正常的机器不该被杀）；
 #   4. 硬上限到点 → 转储 + 退出码 90（单列，不与 1/3 撞）；
-#   5. 内存刹车 → 转储 + 退出码 90；关掉开关时不产生任何文件。
+#   5. 内存刹车 → 转储 + 退出码 90；关掉开关时不产生任何文件；
+#   6. 启动即公布阶段表（宿主侧按字段名反射读常量，拼错只会让某格心跳缺席，所以表要能当场对照）。
 #
 # 用法：bash scripts/tests/watchdog-selftest.sh
 set -uo pipefail
@@ -17,9 +18,10 @@ JAVA_HOME=${JAVA_HOME:-/d/Minecraft/meta/java_versions/mojang-java-runtime-epsil
 JAVAC="$JAVA_HOME/bin/javac"
 JAVA="$JAVA_HOME/bin/java"
 FAILED=0
+PASSED=0
 WORK=$(mktemp -d)
 
-pass() { echo "PASS  $1"; }
+pass() { echo "PASS  $1"; PASSED=$((PASSED + 1)); }
 fail() { echo "FAIL  $1"; FAILED=$((FAILED + 1)); }
 cleanup() { rm -rf "$WORK"; }
 trap cleanup EXIT
@@ -40,7 +42,7 @@ public final class WatchdogProbe {
         Watchdog.start(gameDir);
         Watchdog.note("mods", "3 个：a.jar, b.jar, c.jar");
         Watchdog.note("mappings", "mojmap-intermediary-5e1a8709.tiny");
-        Watchdog.stage("boot:args", "gameDir=" + gameDir, 0);
+        Watchdog.stage(Watchdog.STAGE_ARGUMENTS, "gameDir=" + gameDir, 0);
         switch (mode) {
             case "advance" -> advance();
             case "stall" -> stall();
@@ -52,10 +54,13 @@ public final class WatchdogProbe {
     }
 
     private static void advance() throws Exception {
-        String[] stages = {"boot:host-loader", "boot:client-jar", "boot:mods-scan", "boot:registry-active",
-            "mod:mod-ctor", "mod:side-dist", "mod:config", "mod:eventbus", "mod:registry", "mod:items",
-            "mod:fluids", "mod:capabilities", "mod:network", "mod:client", "mod:util", "mod:fml-misc",
-            "mod:misc", "boot:main-loop"};
+        // 用常量发阶段：常量值写错时，下面按字面量做的 grep 立刻红——验的是真值，不是「两处一致」的自说。
+        String[] stages = {Watchdog.STAGE_HOST_LOADER, Watchdog.STAGE_CLIENT_JAR, Watchdog.STAGE_MODS_SCAN,
+            Watchdog.STAGE_REGISTRY_ACTIVE, Watchdog.STAGE_MOD_CTOR, Watchdog.STAGE_MOD_SIDE_DIST,
+            Watchdog.STAGE_MOD_CONFIG, Watchdog.STAGE_MOD_EVENTBUS, Watchdog.STAGE_MOD_REGISTRY,
+            Watchdog.STAGE_MOD_ITEMS, Watchdog.STAGE_MOD_FLUIDS, Watchdog.STAGE_MOD_CAPABILITIES,
+            Watchdog.STAGE_MOD_NETWORK, Watchdog.STAGE_MOD_CLIENT, Watchdog.STAGE_MOD_UTIL,
+            Watchdog.STAGE_MOD_FML_MISC, Watchdog.STAGE_MOD_MISC, Watchdog.STAGE_MAIN_LOOP};
         int[] classes = {0, 0, 0, 0, 5, 2, 3, 5, 5, 4, 5, 2, 3, 6, 3, 3, 13, 0};
         for (int index = 0; index < stages.length; index++) {
             if (stages[index].equals("boot:registry-active")) {
@@ -75,13 +80,13 @@ public final class WatchdogProbe {
         // 卡在注册表激活**之前**的模组构造：转储必须能说出 registry.active=false
         Watchdog.note(Watchdog.NOTE_REGISTRY_ACTIVE, "false");
         Watchdog.note(Watchdog.NOTE_MODS_CONSTRUCTED, "1/4");
-        Watchdog.stage("boot:registry-active", "还没激活", 0);
-        Watchdog.stage("mod:items", "卡在这一段", 4);
+        Watchdog.stage(Watchdog.STAGE_REGISTRY_ACTIVE, "还没激活", 0);
+        Watchdog.stage(Watchdog.STAGE_MOD_ITEMS, "卡在这一段", 4);
         Thread.sleep(9_000L);
     }
 
     private static void deadline() throws Exception {
-        Watchdog.stage("mod:registry", "等硬上限", 5);
+        Watchdog.stage(Watchdog.STAGE_MOD_REGISTRY, "等硬上限", 5);
         Thread.sleep(60_000L);
     }
 
@@ -95,9 +100,9 @@ public final class WatchdogProbe {
     }
 
     private static void backwards() throws Exception {
-        Watchdog.stage("boot:mods-scan", "先扫模组", 0);
-        Watchdog.stage("mod:mod-ctor", "开始构造", 5);
-        Watchdog.stage("boot:client-jar", "往回跳（接线错）", 0);
+        Watchdog.stage(Watchdog.STAGE_MODS_SCAN, "先扫模组", 0);
+        Watchdog.stage(Watchdog.STAGE_MOD_CTOR, "开始构造", 5);
+        Watchdog.stage(Watchdog.STAGE_CLIENT_JAR, "往回跳（接线错）", 0);
         Thread.sleep(500L);
     }
 }
@@ -213,9 +218,17 @@ else
     fail "阶段往回跳没有留痕（$HB6）"
 fi
 
+# 7) 启动即公布阶段表：宿主侧按字段名反射读常量，拼错了不会崩、只会让某格心跳永远缺席，
+#    所以表必须在启动第一秒就写下来，且逐条带下标——两种读法（按字段名 / 按下标）都能对照原文。
+if [ -f "$HB1" ]     && grep -q 'WATCHDOG_STAGES count=19 first=boot:args last=boot:main-loop' "$HB1"     && grep -q '0=boot:args ' "$HB1"     && grep -q '18=boot:main-loop' "$HB1"     && grep -q '5=mod:mod-ctor' "$HB1"; then
+    pass "启动即公布阶段表（19 段，首尾与下标都对得上）"
+else
+    fail "阶段表没有公布或下标不对（$HB1）"
+fi
+
 echo
 if [ "$FAILED" -eq 0 ]; then
-    echo "全部通过（7 条）"
+    echo "全部通过（$PASSED 条）"
 else
     echo "$FAILED 条失败"
 fi

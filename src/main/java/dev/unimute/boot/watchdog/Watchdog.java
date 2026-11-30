@@ -69,6 +69,22 @@ import java.util.concurrent.locks.LockSupport;
  *
  * <p>可调属性：{@code unimute.watchdog.off}、{@code .minStageSec}、{@code .perClassMs}、{@code .deadlineSec}、
  * {@code .heapPercent}、{@code .heapHoldSec}。
+ *
+ * <h2>改动须知：这份清单是跨层契约，不是本类的私有细节</h2>
+ *
+ * <p>宿主侧（`host/**`，L5 的路径）用**反射**读 {@link #STAGE_ORDER} 与 {@link #NOTE_REGISTRY_ACTIVE} /
+ * {@link #NOTE_MODS_CONSTRUCTED} 来发心跳与状态位——它不 import 本类，因为那会让它的分支在没有本批文件时编不过。
+ * 因此下面三条是契约，改之前要想清楚：
+ *
+ * <ol>
+ *   <li>{@link #STAGE_ORDER} **必须是 `public static final List<String>`**，元素顺序就是启动顺序，下标一期一会；
+ *       改成 private、改成别的类型、或者删掉它，宿主侧会打一行 `读不到看门狗的 STAGE_ORDER` 然后
+ *       **停止发送所有心跳**——不静默、也不崩启动，但**看门狗会变成聋子**，卡死时又只剩空白；</li>
+ *   <li>每个阶段 id 都是一个 `public static final String STAGE_*` 常量，**宿主侧按字段名取，不自己拼字符串**。
+ *       增删常量可以，改名要在同一批里通知 L5——同一个 id 出现两份字面量，就是我们那条「一份判断一个实现」的反面；</li>
+ *   <li>两个状态位键名（{@code registry.active} / {@code mods.constructed}）同理：它们出现在转储的固定两格，
+ *       改名会让旧转储与新代码对不上。</li>
+ * </ol>
  */
 public final class Watchdog {
 
@@ -81,22 +97,59 @@ public final class Watchdog {
     /** 转储文件前缀（相对游戏目录）。 */
     public static final String DUMP_FILE_PREFIX = "unimute-watchdog-dump-";
 
-    /** 启动侧阶段：命令行解析（含入口 jar / 库 / 模组清单解析）。 */
+    /**
+     * 全部阶段 id 的**唯一清单**：常量 + 下面的 {@link #STAGE_ORDER} 由同一批字面量拼出来。
+     *
+     * <p>为什么每个 id 都要是一个常量：宿主侧（`host/**`，不是本层的路径）要用反射调本类，
+     * 它多写一份手写字符串，两边就差一个字符——而差一个字符只会得到 `WATCHDOG_STAGE_UNKNOWN`，
+     * 那条告警在真机输出里会被淹没。**一个 id 两份字面量，就是「一份判断两份实现」的反面教材。**
+     * 宿主侧应当读 {@link #STAGE_ORDER}（或按字段名取常量），不要自己拼字符串。
+     */
     public static final String STAGE_ARGUMENTS = "boot:args";
 
-    /** 启动侧阶段：已交给接缝，宿主开始建加载器。 */
     public static final String STAGE_HOST_LOADER = "boot:host-loader";
 
-    /** 启动侧阶段：主循环已开始，看门狗收工。 */
+    public static final String STAGE_CLIENT_JAR = "boot:client-jar";
+
+    public static final String STAGE_MODS_SCAN = "boot:mods-scan";
+
+    public static final String STAGE_REGISTRY_ACTIVE = "boot:registry-active";
+
     public static final String STAGE_MAIN_LOOP = "boot:main-loop";
+
+    public static final String STAGE_MOD_CTOR = "mod:mod-ctor";
+
+    public static final String STAGE_MOD_SIDE_DIST = "mod:side-dist";
+
+    public static final String STAGE_MOD_CONFIG = "mod:config";
+
+    public static final String STAGE_MOD_EVENTBUS = "mod:eventbus";
+
+    public static final String STAGE_MOD_REGISTRY = "mod:registry";
+
+    public static final String STAGE_MOD_ITEMS = "mod:items";
+
+    public static final String STAGE_MOD_FLUIDS = "mod:fluids";
+
+    public static final String STAGE_MOD_CAPABILITIES = "mod:capabilities";
+
+    public static final String STAGE_MOD_NETWORK = "mod:network";
+
+    public static final String STAGE_MOD_CLIENT = "mod:client";
+
+    public static final String STAGE_MOD_UTIL = "mod:util";
+
+    public static final String STAGE_MOD_FML_MISC = "mod:fml-misc";
+
+    public static final String STAGE_MOD_MISC = "mod:misc";
 
     /**
      * 转储里的两个关键状态位：**它们回答的是「责任在谁」**，所以必须固定存在、缺席也要显式写出来。
      *
-     * <p>{@code registry.active} 的依据是 Forge 源码事实（{@code ForgeRegistries.java:70/71}）：
-     * {@code ITEMS}/{@code BLOCKS} 的静态初始化走 {@code RegistryManager.ACTIVE.getRegistry(...)}，
-     * **未激活前读到 null**。模组若在构造期读它，拿到 null 再自己 NPE——日志会指向模组，而真因是我们激活得太晚。
-     * 有了这一格，「模组 NPE」是我们没激活还是模组自己写错，一眼分开。
+     * <p>{@code registry.active} 的含义是**我们这个实现自己的判据**：注册表的**查询面**（{@code getValue}/{@code getKey}）
+     * 从哪一刻起答得出真值。注意它**不是**「不激活模组就会 NPE」——我们的 {@code ForgeRegistries.ITEMS}/{@code BLOCKS}
+     * 是自报名句柄，构造期读到的是句柄而不是 null（L5 核过），上游 Forge 那条「静态初始化即查注册表」的行为在这里不成立。
+     * 所以这一格回答的是「卡住的时候注册表能不能查」，而不是「谁会因此崩」。
      *
      * <p>{@code mods.constructed} 是 {@code N/M}：卡死时能说出「已经构造完几个、卡在第几个」。
      * 两格都由宿主侧在推进时用 {@link #note(String, String)} 登记；**看门狗不回调任何人**。
@@ -106,30 +159,35 @@ public final class Watchdog {
     public static final String NOTE_MODS_CONSTRUCTED = "mods.constructed";
 
     /**
-     * 启动链的完整阶段顺序。看门狗用它做**顺序校验**：不在表里的 id、或者往回跳的阶段，都要当场打一行。
+     * 启动链的完整阶段顺序，**唯一清单**；宿主侧要发阶段就从这里取（按下标或按字段名取常量），不要手写字符串。
      *
-     * <p>{@code boot:registry-active} 必须排在 {@code mod:mod-ctor} 之前——注册表激活晚于模组构造时，
-     * 症状是模组构造期拿到 null 然后 NPE，而日志指向模组。这一格就是用来分辨这种「责任错位」的。
+     * <p>顺序下标（稳定，改动要同步告诉 L5）：0 args / 1 host-loader / 2 client-jar / 3 mods-scan /
+     * 4 registry-active / 5 mod-ctor / 6 side-dist / 7 config / 8 eventbus / 9 registry / 10 items /
+     * 11 fluids / 12 capabilities / 13 network / 14 client / 15 util / 16 fml-misc / 17 misc / 18 main-loop。
+     *
+     * <p>{@code boot:registry-active} 排在 {@code mod:mod-ctor} 之前：它标记的是「注册表的查询面从此答得出真值」。
+     * 卡在这一格与卡在 {@code mod:mod-ctor} 的责任人不同——前者是我们的激活还没做完，后者是模组自己的构造，
+     * 而两段在只有「启动超时」的日志里长得一模一样。
      */
     public static final List<String> STAGE_ORDER = List.of(
             STAGE_ARGUMENTS,
             STAGE_HOST_LOADER,
-            "boot:client-jar",
-            "boot:mods-scan",
-            "boot:registry-active",
-            "mod:mod-ctor",
-            "mod:side-dist",
-            "mod:config",
-            "mod:eventbus",
-            "mod:registry",
-            "mod:items",
-            "mod:fluids",
-            "mod:capabilities",
-            "mod:network",
-            "mod:client",
-            "mod:util",
-            "mod:fml-misc",
-            "mod:misc",
+            STAGE_CLIENT_JAR,
+            STAGE_MODS_SCAN,
+            STAGE_REGISTRY_ACTIVE,
+            STAGE_MOD_CTOR,
+            STAGE_MOD_SIDE_DIST,
+            STAGE_MOD_CONFIG,
+            STAGE_MOD_EVENTBUS,
+            STAGE_MOD_REGISTRY,
+            STAGE_MOD_ITEMS,
+            STAGE_MOD_FLUIDS,
+            STAGE_MOD_CAPABILITIES,
+            STAGE_MOD_NETWORK,
+            STAGE_MOD_CLIENT,
+            STAGE_MOD_UTIL,
+            STAGE_MOD_FML_MISC,
+            STAGE_MOD_MISC,
             STAGE_MAIN_LOOP);
 
     public static final String OFF_PROPERTY = "unimute.watchdog.off";
@@ -248,9 +306,31 @@ public final class Watchdog {
             System.err.println("WATCHDOG_OFF reason=" + OFF_PROPERTY + "（心跳与转储都不会产生）");
             return;
         }
+        publishStageTable();
         Thread thread = new Thread(this::guard, "unimute-watchdog");
         thread.setDaemon(true);
         thread.start();
+    }
+
+    /**
+     * 启动即公布阶段表：**把「读错阶段清单」从「真机卡死时才发现某个 {@code stage=} 从没出现过」变成当场看得见**。
+     *
+     * <p>宿主侧用反射按字段名读常量（零顺序耦合，但字段名本身是它那侧的一行字面量）。拼错不会崩，只会让某一格
+     * 心跳永远缺席——而缺席和「那一段确实没跑到」在日志里长得一样。两行补齐了这个不对称：
+     * 第一行给规模与首尾（够粗看，一眼扫出被截断或换名），第二行逐条 {@code 下标=id}，
+     * 让「按下标取」和「按字段名取」两种读法都有可对照的原文。
+     */
+    private void publishStageTable() {
+        announce("watchdog stages", "count=" + STAGE_ORDER.size()
+                + " first=" + STAGE_ORDER.get(0) + " last=" + STAGE_ORDER.get(STAGE_ORDER.size() - 1));
+        StringBuilder order = new StringBuilder();
+        for (int index = 0; index < STAGE_ORDER.size(); index++) {
+            if (index > 0) {
+                order.append(' ');
+            }
+            order.append(index).append('=').append(STAGE_ORDER.get(index));
+        }
+        announce("watchdog stage-order", order.toString());
     }
 
     private void markStage(String next, String detail, int classCount) {
@@ -423,7 +503,8 @@ public final class Watchdog {
 
     /**
      * 两个关键状态位：**固定存在**。缺席写「（未登记）」，不许因为没数据就从转储里消失——
-     * 少了它，「模组 NPE」与我们没激活注册表就分不开，而那正是要判的那件事。
+     * 少了它，卡死时既说不出「注册表当时能不能查」，也说不出「已经构造完几个模组」，
+     * 而这两件事正是判断责任归属要用的。
      */
     private void writeKeyState(Writer out) throws IOException {
         out.write("\n## 关键状态位\n");

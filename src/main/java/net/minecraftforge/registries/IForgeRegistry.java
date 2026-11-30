@@ -1,6 +1,7 @@
 package net.minecraftforge.registries;
 
 import net.minecraft.class_2960;
+import net.minecraft.class_5321;
 
 /**
  * Forge 注册表句柄（对标 Forge 1.20.1 的 {@code net.minecraftforge.registries.IForgeRegistry}）。
@@ -50,4 +51,45 @@ public interface IForgeRegistry<T> {
      * {@code NoSuchMethodError}（明确失败），而不是一个错的表名。
      */
     String getRegistryName();
+
+    // ---- 上游的回调嵌套接口（六个，签名与上游逐字一致）----
+    // 上游在 addCallback 时把它们挂到引擎上；我们没有引擎（见 RegistryManager 的类注释），
+    // 所以这里只提供**类型**，让模组源码里的 `IForgeRegistry.AddCallback` 这类写法能编译、能链接。
+    // 注意：光有类型不代表回调会被调用——这一点在 RegistryManager 与 addCallback 缺席时已经是显式失败。
+
+    /** 值被加入表时触发（上游 {@code AddCallback}）。 */
+    @FunctionalInterface
+    interface AddCallback<V> {
+        void onAdd(IForgeRegistryInternal<V> owner, RegistryManager stage, int id, class_5321<V> key, V obj, V oldObj);
+    }
+
+    /** 表被清空时触发（上游 {@code ClearCallback}）。 */
+    @FunctionalInterface
+    interface ClearCallback<V> {
+        void onClear(IForgeRegistryInternal<V> owner, RegistryManager stage);
+    }
+
+    /** 表实例被创建时触发（上游 {@code CreateCallback}，用来填从属映射）。 */
+    @FunctionalInterface
+    interface CreateCallback<V> {
+        void onCreate(IForgeRegistryInternal<V> owner, RegistryManager stage);
+    }
+
+    /** 表内容校验时触发（上游 {@code ValidateCallback}）。 */
+    @FunctionalInterface
+    interface ValidateCallback<V> {
+        void onValidate(IForgeRegistryInternal<V> owner, RegistryManager stage, int id, class_2960 key, V obj);
+    }
+
+    /** 表处理完成时触发（上游 {@code BakeCallback}，用来算状态 id 表）。 */
+    @FunctionalInterface
+    interface BakeCallback<V> {
+        void onBake(IForgeRegistryInternal<V> owner, RegistryManager stage);
+    }
+
+    /** 缺项工厂（上游 {@code MissingFactory}）：{@code isNetwork} 表示这次缺项来自网络同步。 */
+    @FunctionalInterface
+    interface MissingFactory<V> {
+        V createMissing(class_2960 key, boolean isNetwork);
+    }
 }

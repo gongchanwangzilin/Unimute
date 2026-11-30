@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.178",
+  "frozenVersion" : "1.2.179",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 0 项、变更 1 项、移除 0 项——变更 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java；依据 CLS-006：登记三个码（缺口族 ENTRYPOINT_METHOD_REFERENCE_UNRESOLVED，拒绝族 DEPENDENCY_UNRESOLVABLE 与 TARGET_VERSION_UNSUPPORTED），码表与用例同批",
+    "reason" : "新增 0 项、变更 3 项、移除 0 项——build.gradle、src/test/java/dev/unimute/inject/arg/ArgSelectorGapTest.java、src/test/java/dev/unimute/inject/arg/ModifyArgTest.java；依据 CLS-006：登记 CROSS_PLATFORM_API_CONFLICT 与 CRITICAL_DEPENDENCY_CONFLICT（命中判据写在 javadoc），并把 L4 合并带进的空守卫改成 Optional 链后重算记账链",
     "added" : [ ],
-    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（6cc6dec3b5822018e89d2c10042af93b39fc15a16dd302ad5005adb60e2ce8c7 → 2f4dd147628237584b9b8a7e13bfefd0c078003652ea567fb5c252a8df29f9a5）" ],
+    "changed" : [ "build.gradle（c1c1fdb65159ca07e465a55afe3cafdfdf7f3348f9e1886dfa1bb9eaaa1cb173 → 70cff17a75e53efd320245be48bf63751dcfe26e84f72f5d269a87612452407f）", "src/test/java/dev/unimute/inject/arg/ArgSelectorGapTest.java（036070bbd88cbfe74c4b323c3d8a507c340c819890a8d2ef277fa1f9de7309fb → b2ff055dc0d6f5fc4fe139136329a39e6fbdcc39db31920a12032ad064f31384）", "src/test/java/dev/unimute/inject/arg/ModifyArgTest.java（2363efb4c634290278013dc2823fcf9dc8b21bbc0c59a344da5a6f34216bdef4 → d28fb3a9ba24644d0d018ba575a15066586c68d42a002db8ebecdc7c4fc48081）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -803,6 +803,11 @@
     "added" : [ ],
     "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（6cc6dec3b5822018e89d2c10042af93b39fc15a16dd302ad5005adb60e2ce8c7 → 2f4dd147628237584b9b8a7e13bfefd0c078003652ea567fb5c252a8df29f9a5）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "新增 0 项、变更 3 项、移除 0 项——build.gradle、src/test/java/dev/unimute/inject/arg/ArgSelectorGapTest.java、src/test/java/dev/unimute/inject/arg/ModifyArgTest.java；依据 CLS-006：登记 CROSS_PLATFORM_API_CONFLICT 与 CRITICAL_DEPENDENCY_CONFLICT（命中判据写在 javadoc），并把 L4 合并带进的空守卫改成 Optional 链后重算记账链",
+    "added" : [ ],
+    "changed" : [ "build.gradle（c1c1fdb65159ca07e465a55afe3cafdfdf7f3348f9e1886dfa1bb9eaaa1cb173 → 70cff17a75e53efd320245be48bf63751dcfe26e84f72f5d269a87612452407f）", "src/test/java/dev/unimute/inject/arg/ArgSelectorGapTest.java（036070bbd88cbfe74c4b323c3d8a507c340c819890a8d2ef277fa1f9de7309fb → b2ff055dc0d6f5fc4fe139136329a39e6fbdcc39db31920a12032ad064f31384）", "src/test/java/dev/unimute/inject/arg/ModifyArgTest.java（2363efb4c634290278013dc2823fcf9dc8b21bbc0c59a344da5a6f34216bdef4 → d28fb3a9ba24644d0d018ba575a15066586c68d42a002db8ebecdc7c4fc48081）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -1028,8 +1033,8 @@
     "src/test/java/dev/unimute/inject/SliceEndpointRefusalTest.java" : [ "recognizedEndpointStillLandsSoTheGuardIsNotOverRefusing", "storeEndpointIsRefusedWithItsOwnCodeInsteadOfWideningToTheWholeMethod" ],
     "src/test/java/dev/unimute/inject/ZeroMatchSkipReachesAbandonedSummaryTest.java" : [ "skipWithoutAReasonCannotReachTheSummary", "zeroMatchSkipBecomesASummaryLineNamingTheTarget" ],
     "src/test/java/dev/unimute/inject/arg/ArgFixture.java" : [ "finish", "writeAt" ],
-    "src/test/java/dev/unimute/inject/arg/ArgSelectorGapTest.java" : [ "bareNameSelectorIsAGapAndTheOtherDeclarationOfTheSameClassStillPlans", "malformedSelectorIsStillARefusal", "quantifiedSelectorIsAGapWithTheShapeCode" ],
-    "src/test/java/dev/unimute/inject/arg/ModifyArgTest.java" : [ "automaticModeRefusesWhenTwoArgumentsShareTheHandlerType", "explicitIndexPinsTheArgumentAndTheInvocationInstruction", "indexBeyondTheInvocationArgumentsIsRefused", "indexWithTheWrongHandlerTypeIsRefused", "invocationWithoutArgumentsIsRefused", "missingIndexUsesMixinsAutomaticModeAndFindsTheUniqueSameTypedArgument", "nonInvokeInjectionPointIsRefusedBecauseThereIsNoArgumentToRewrite", "targetWithoutDescriptorIsRefusedInsteadOfMatchingByName" ],
+    "src/test/java/dev/unimute/inject/arg/ArgSelectorGapTest.java" : [ "bareNameSelectorIsAGapAndTheOtherDeclarationOfTheSameClassStillPlans", "dottedOwnerWithDescriptorIsCarriedBecauseWeCanCarryIt", "dottedOwnerWithoutDescriptorFollowsTheShapeTableAndIsRefused", "malformedSelectorIsStillARefusal", "quantifiedSelectorIsAGapWithTheShapeCode" ],
+    "src/test/java/dev/unimute/inject/arg/ModifyArgTest.java" : [ "automaticModeRefusesWhenTwoArgumentsShareTheHandlerType", "explicitIndexPinsTheArgumentAndTheInvocationInstruction", "indexBeyondTheInvocationArgumentsIsRefused", "indexWithTheWrongHandlerTypeIsRefused", "invocationWithoutArgumentsIsRefused", "missingIndexUsesMixinsAutomaticModeAndFindsTheUniqueSameTypedArgument", "nonInvokeInjectionPointIsRefusedBecauseThereIsNoArgumentToRewrite", "targetWithoutDescriptorIsAGapInsteadOfARefusal" ],
     "src/test/java/dev/unimute/inject/arg/ModifyArgsIndexTest.java" : [ "indexElementIsRefusedBecauseModifyArgsHasNoArgumentDimension", "plainModifyArgsStillProducesAPlan" ],
     "src/test/java/dev/unimute/inject/arg/ModifyArgsTest.java" : [ "nonArgsHandlerShapeIsRefusedWithTheExpectedDescriptorInTheReason", "standardArgsHandlerResolvesTheWholeInvocation" ],
     "src/test/java/dev/unimute/inject/arg/ModifyVariableConstantTest.java" : [ "argsOnHeadAreRefusedInsteadOfBeingIgnored", "expandZeroConditionsIsRefusedInsteadOfBeingIgnored", "floatDiscriminatorCarriesTheConstantAndResolvesToTheLdcInstruction", "missingDiscriminatorIsRefusedInsteadOfMatchingEveryConstant", "ordinalSelectsAmongSeveralMatchingConstants", "sliceEndpointConstantIsCarriedOnTheToEndpoint", "twoDiscriminatorsAreRefusedLikeUpstream" ],
@@ -1117,7 +1122,7 @@
   },
   "files" : [ {
     "path" : "build.gradle",
-    "sha256" : "c1c1fdb65159ca07e465a55afe3cafdfdf7f3348f9e1886dfa1bb9eaaa1cb173"
+    "sha256" : "70cff17a75e53efd320245be48bf63751dcfe26e84f72f5d269a87612452407f"
   }, {
     "path" : "contracts/clauses.json",
     "sha256" : "d2e4d5489db57290fae201ab3f705800a3a6161e59f7c1a1b2d7703625ec8dd0"
@@ -1942,10 +1947,10 @@
     "sha256" : "0875362ec26202538be793a1997b6ca8ffd51bac321ccc2dba863546a0ed4cf5"
   }, {
     "path" : "src/test/java/dev/unimute/inject/arg/ArgSelectorGapTest.java",
-    "sha256" : "036070bbd88cbfe74c4b323c3d8a507c340c819890a8d2ef277fa1f9de7309fb"
+    "sha256" : "b2ff055dc0d6f5fc4fe139136329a39e6fbdcc39db31920a12032ad064f31384"
   }, {
     "path" : "src/test/java/dev/unimute/inject/arg/ModifyArgTest.java",
-    "sha256" : "2363efb4c634290278013dc2823fcf9dc8b21bbc0c59a344da5a6f34216bdef4"
+    "sha256" : "d28fb3a9ba24644d0d018ba575a15066586c68d42a002db8ebecdc7c4fc48081"
   }, {
     "path" : "src/test/java/dev/unimute/inject/arg/ModifyArgsIndexTest.java",
     "sha256" : "c997b01957867d8d98d4a779b7f73f6ccf1e4af55c1954c3dd7c6e8c5594d8e5"

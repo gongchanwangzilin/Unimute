@@ -137,6 +137,34 @@ public final class Refusals {
      */
     public static final String TARGET_VERSION_UNSUPPORTED = "TARGET_VERSION_UNSUPPORTED";
 
+    /**
+     * 同一制品在**同一个资源领域**里同时用了两族 API，且我们证不出它的运行期分支是互斥的。
+     *
+     * <p><b>什么情况才算命中</b>（判据写死，不许靠猜）：扫制品字节码的类型引用，
+     * 同一领域（能量 / 流体 / 物品 / 网络）上同时出现两个家族的类（例如
+     * {@code team/reborn/energy/**} 与 {@code net/minecraftforge/energy/**}），并且**不能**证明
+     * 这两族引用落在互斥的加载器身份判定分支里。证不出来就按命中处理——安全优先：
+     * 宁可拒一件跨平台制品，也不让它把两份账本同时写起来（那种形态不崩、只是静默刷电/吞电）。
+     *
+     * <p>取证时**必须**同时给：制品名、领域名、两族的代表类名（各一个即可）、以及「我们查了什么」——
+     * 只说「冲突」的拒绝行在报表里等于没写。只引用一族、或两族引用可分证明互斥分支的，
+     * 一律放行并记一行佐证（跨平台模组的正常形态，不许一刀切拒绝）。
+     */
+    public static final String CROSS_PLATFORM_API_CONFLICT = "CROSS_PLATFORM_API_CONFLICT";
+
+    /**
+     * 两个制品各持一套同领域的权威实现，而我们的隔离能力不足以让它们安全共存。
+     *
+     * <p><b>什么情况才算命中</b>：领域账本判定的结果是「两套实现都要求自己是唯一权威」，
+     * 且我们没有该领域的 {@code BRIDGED} 视图能把两边落到同一份账本上。此时拒绝并点名**两个制品**、
+     * 领域名、以及「本加载器无法安全隔离」这句玩家能懂的话。
+     *
+     * <p>与 {@link #CROSS_PLATFORM_API_CONFLICT} 的分界：前者在**一件制品内部**双开，后者在**两件制品之间**
+     * 各持一套。两者玩家话术不同（「请移除其中一个」对「此模组包含无法调和的跨平台底层调用」），
+     * 所以不能合成一个码。
+     */
+    public static final String CRITICAL_DEPENDENCY_CONFLICT = "CRITICAL_DEPENDENCY_CONFLICT";
+
     public static final String DEPENDENCY_CYCLE = "DEPENDENCY_CYCLE";
 
     /**
@@ -194,6 +222,8 @@ public final class Refusals {
             MIXIN_SLICE_UNSUPPORTED,
             AT_SLICE_ID_UNKNOWN,
             DEPENDENCY_CYCLE,
+            CROSS_PLATFORM_API_CONFLICT,
+            CRITICAL_DEPENDENCY_CONFLICT,
             DEPENDENCY_UNRESOLVABLE,
             TARGET_VERSION_UNSUPPORTED,
             PROVIDES_IMPERSONATES,

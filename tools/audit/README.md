@@ -261,3 +261,25 @@ stderr 只在崩溃与用法错误时有内容。按退出码+stderr 判「拒�
    按裸名计数会给出 131 条（`TriState#of` 报 1390 处，全是满仓同名调用碰撞）；
    按 owner 限定计数给出 0 条（`TriState.of(...)` 也数不出来）。两种都会让这一栏要么淹掉真债、要么永不触发，
    所以宁可写进盲区清单，也不出交付一个不会响的闸门。要补这条，得先有类型解析。
+
+## 反射可见性（`reflection_scan.py`，2026-11-30 起）
+
+**这一栏不是代码缺陷，是「我们看不到的面有多大」。** 它扫模组字节码里的字符串常量，与符号表（索引 jar 的
+类表/成员表）求交，回答三件事：多少件制品含「像原版符号的字符串」、多少能在映射表里解析、按使用面怎么分区。
+
+```
+python tools/audit/reflection_scan.py --corpus <语料目录> --mapping <mojmap索引jar>,<intermediary索引jar> --out <输出目录>
+```
+
+输出 `reflection-visibility.tsv`（逐条，供 L5 排反射桥的实现顺序）与 `reflection-visibility.json`（汇总）。
+
+三条口径写死在脚本里：
+
+1. **只扫不判**：不出「支持 / 不支持」的结论。
+2. **字符串常量 ≠ 反射调用**：`reflection-arg`（串后两步之内就是 `Class.forName`/成员查找调用）、
+   `method-scope`（同方法内有反射调用但位置对不上）、`未区分`（两者都没有）**三类分开计数，不许合并**。
+3. **解析不了记 `unmapped-namespace` / `none`，不往下推**。SRG 名（`m_123_`）不在我们随附的符号表里，
+   那是「没查」不是「不存在」，所以单列成 `unmapped-namespace`，不许并进 `none` 当缺口。
+
+同时扫到的面（分开计，不并进字节码字符串）：`@Mixin(targets=…)` 的**注解数组**（`mixin-target`）、
+mixin 配置 json（`mixin-config`）。refmap **不算这个面**：它是混淆名映射的辅助数据，不是运行期会被反射的名字。

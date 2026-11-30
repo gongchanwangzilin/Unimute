@@ -1489,6 +1489,11 @@ public final class InjectionEngine {
             case SELECTOR_WITHOUT_DESCRIPTOR_UNSUPPORTED -> LedgerCodes.ARG_SELECTOR_WITHOUT_DESCRIPTOR;
             case AT_TARGET_SHAPE_UNIMPLEMENTED -> LedgerCodes.ARG_AT_TARGET_SHAPE_UNIMPLEMENTED;
             case AT_TARGET_WITHOUT_DESCRIPTOR_UNSUPPORTED -> LedgerCodes.ARG_AT_TARGET_WITHOUT_DESCRIPTOR;
+            // 裸名展开的两个结局不是「我们的形态没实现」，是「落点不存在」：类表里没有类 / 成员表里没有同名方法。
+            // 它们各自就是台账里已有的那件事，所以复用既有码，不为同一件事立第二枚——
+            // 两枚码描述同一事实时，报表按码聚合会把一份缺失拆成两栏，谁都不像是主因。
+            case TARGET_METHOD_ABSENT -> LedgerCodes.TARGET_MEMBER_UNRESOLVED;
+            case TARGET_CLASS_ABSENT -> LedgerCodes.TARGET_CLASS_ABSENT;
         };
     }
 

@@ -21,8 +21,18 @@ import org.objectweb.asm.Type;
  *       或者前缀 {@code new}/{@code create} 推出来的名字正好是目标类简单名。形状要求（{@code static}、
  *       返回目标类）与目标存在性一样在改写期核对。</li>
  *   <li><b>目标存在性在改写期核对</b>：名字 + 描述符在目标类自己的声明里找（上游 {@code locate} 只看
- *       目标类的成员表）。找不到、只有同名但描述符不同、目标是抽象方法，各落一条带码拒绝。</li>
+ *       目标类的成员表）。找不到、只有同名但描述符不同、目标是 abstract 各落一条带码拒绝。</li>
  * </ul>
+ *
+ * <p><b>目标方法是 {@code abstract} 不是拒绝条件</b>：上游 {@code AccessorGeneratorMethodProxy} 不检查
+ * {@code ACC_ABSTRACT}，生成的桥就是一次虚调用，落到运行期实现类即可。接口目标的方法按定义全是抽象方法，
+ * 拒它等于把整族「{@code @Mixin}(接口) 上的 {@code @Invoker}」判死。接口目标走 {@code INVOKEINTERFACE}。
+ *
+ * <p><b>上游有、我们尚未落地的两条判据</b>（{@code MixinPreProcessorStandard#attachAccessorMethod:378-410}）：
+ * ① 非 {@code static} 的 invoker 声明必须是 {@code abstract}；② {@code static} 的 invoker 声明在多目标
+ * {@code @Mixin} 里上游直接判非法（它要按目标给方法改名）。两条都需要解析期读到处理器方法的访问标志，
+ * 落点是 {@code InjectionEngine#parseMixin} 的构造点——L4 共享路径，本线程没有动。
+ * 另外上游对 {@code static} 的生成方法会过一次 {@code getUniqueName} 改名，我们保留声明时的名字。
  */
 final class InvokerParser implements InjectionAnnotationParser {
 

@@ -23,6 +23,14 @@ import org.objectweb.asm.Type;
  *       {@link dev.unimute.inject.gen.GeneratedMemberTransform} 在拿到目标类字节后逐条核对，
  *       失败落成带码的拒绝——上游对这三个形态都是硬失败，不许宽容。</li>
  * </ul>
+ *
+ * <p><b>上游有、我们尚未落地的两条判据</b>（{@code MixinPreProcessorStandard#attachAccessorMethod:378-410}）：
+ * ① 非 {@code static} 的 accessor 声明必须是 {@code abstract}，否则上游抛
+ * {@code InvalidAccessorException}；② {@code static} 的 accessor 声明在<b>多目标</b>
+ * {@code @Mixin} 里上游直接判非法（它要按目标改名，一个名字服务不了两个目标）。两条都需要在解析期
+ * 读到处理器方法的访问标志（{@code ParseContext} 目前只带名字与描述符），落点是
+ * {@code InjectionEngine#parseMixin} 的构造点——那是 L4 共享路径，本线程没有动。语料里没有这两类形态
+ * （接口里的静态 accessor 按 Java 规则必然带方法体，那条上游是放行的）。
  */
 final class AccessorParser implements InjectionAnnotationParser {
 

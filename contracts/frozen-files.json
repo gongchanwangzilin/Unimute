@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.199",
+  "frozenVersion" : "1.2.200",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "SC009 报出的第二份字面量是夹具的问题而不是规则的问题：src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java 的 OneSink 夹具把已登记码 UI_SPLASH_STATUS_FAILED 又写成了一份字面量，正是 CLS-030 要拦的形态；改成非登记值，让这条用例只回答 SC008 的问题：新增 0 项、变更 1 项（src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java）、移除 0 项。",
+    "reason" : "CLS-030 的执行器夹具与门禁自身的资源边界同批入册：src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java 的断言按两个判据拆开（SC008 必须不报认得的汇名、SC009 必须报那份已登记码的副本），build.gradle 给 test 任务设有界堆与 forkEvery，避免测试 JVM 被 native 内存挤死后被当成红：新增 0 项、变更 2 项（build.gradle、src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java）、移除 0 项。",
     "added" : [ ],
-    "changed" : [ "src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java（ee553568a5f0ced8dc51e4ce873b8c18d510073577c4d94241aec50493c3cf33 → ff2e80714156c574ca5d94e49839cbd905279f06f04058b862738af2f6d67bf2）" ],
+    "changed" : [ "build.gradle（788df4cb2e843ac26e6f2a4b68497993c2a883da7c0ae00e34a09b92032d1237 → eb4bc85a009fe9b070fed4c188df5c767d30d6c580a3e3f7c7212aa8fa3d3260）", "src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java（ff2e80714156c574ca5d94e49839cbd905279f06f04058b862738af2f6d67bf2 → aef12162b9e0a1c324b87e9c436121f6862916b08223cd200a7a228f1c3c6991）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -908,6 +908,11 @@
     "added" : [ ],
     "changed" : [ "src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java（ee553568a5f0ced8dc51e4ce873b8c18d510073577c4d94241aec50493c3cf33 → ff2e80714156c574ca5d94e49839cbd905279f06f04058b862738af2f6d67bf2）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "CLS-030 的执行器夹具与门禁自身的资源边界同批入册：src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java 的断言按两个判据拆开（SC008 必须不报认得的汇名、SC009 必须报那份已登记码的副本），build.gradle 给 test 任务设有界堆与 forkEvery，避免测试 JVM 被 native 内存挤死后被当成红：新增 0 项、变更 2 项（build.gradle、src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java）、移除 0 项。",
+    "added" : [ ],
+    "changed" : [ "build.gradle（788df4cb2e843ac26e6f2a4b68497993c2a883da7c0ae00e34a09b92032d1237 → eb4bc85a009fe9b070fed4c188df5c767d30d6c580a3e3f7c7212aa8fa3d3260）", "src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java（ff2e80714156c574ca5d94e49839cbd905279f06f04058b862738af2f6d67bf2 → aef12162b9e0a1c324b87e9c436121f6862916b08223cd200a7a228f1c3c6991）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -1241,7 +1246,7 @@
   },
   "files" : [ {
     "path" : "build.gradle",
-    "sha256" : "788df4cb2e843ac26e6f2a4b68497993c2a883da7c0ae00e34a09b92032d1237"
+    "sha256" : "eb4bc85a009fe9b070fed4c188df5c767d30d6c580a3e3f7c7212aa8fa3d3260"
   }, {
     "path" : "contracts/clauses.json",
     "sha256" : "0d1c0f7fa4c71dcb20fece73583fe658c446d234da99747efde092e3bb46630a"
@@ -1532,7 +1537,7 @@
     "sha256" : "79ebbcde9341d1836072704a0dfa9b37b7968df235c075a77231b024041a4745"
   }, {
     "path" : "src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java",
-    "sha256" : "ff2e80714156c574ca5d94e49839cbd905279f06f04058b862738af2f6d67bf2"
+    "sha256" : "aef12162b9e0a1c324b87e9c436121f6862916b08223cd200a7a228f1c3c6991"
   }, {
     "path" : "src/test/java/dev/unimute/contract/AnchorDeclarationSchemaTest.java",
     "sha256" : "a67d236af26d3a1988b349825e342fd6f347e9277031f82ee04a625a058b2a07"

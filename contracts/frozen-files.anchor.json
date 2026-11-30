@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "b8485f02dbf2e415576951967c7cf6ff5ad8e7678210018411c2460e06528f1c",
+  "sha256" : "f4f2e5ce975f16a9d112eb7578ad3b99d38bdf2bf88e06b09ac3edf0be3bffc9",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "SC009 报出的第二份字面量是夹具的问题而不是规则的问题：src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java 的 OneSink 夹具把已登记码 UI_SPLASH_STATUS_FAILED 又写成了一份字面量，正是 CLS-030 要拦的形态；改成非登记值，让这条用例只回答 SC008 的问题：新增 0 项、变更 1 项（src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java）、移除 0 项。",
-  "chainVersion" : "1.2.199"
+  "lastChangeReason" : "CLS-030 的执行器夹具与门禁自身的资源边界同批入册：src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java 的断言按两个判据拆开（SC008 必须不报认得的汇名、SC009 必须报那份已登记码的副本），build.gradle 给 test 任务设有界堆与 forkEvery，避免测试 JVM 被 native 内存挤死后被当成红：新增 0 项、变更 2 项（build.gradle、src/test/java/dev/unimute/check/StaticCheckSecondSinkNameTest.java）、移除 0 项。",
+  "chainVersion" : "1.2.200"
 }

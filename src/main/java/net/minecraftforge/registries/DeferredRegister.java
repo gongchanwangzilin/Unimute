@@ -27,21 +27,37 @@ import net.minecraftforge.eventbus.api.IEventBus;
  * 启动摘要里逐条打印。静默 no-op 会让模组以为注册成功，然后在第一次 {@code get()} 时以 NPE 收场，
  * 而日志里什么都没有——那是我们最贵的失败形态。
  *
- * <p>已实现：{@link #create(IForgeRegistry, String)}、{@link #register(String, Supplier)}、
- * {@link #register(IEventBus)}（产出缺口记录，见上）。
- * 未实现：上游的 {@code register(IEventBus, Class)}、{@code getRegistryKey()}、{@code register(RegistryBuilder)}、
- * {@code addCallback}、{@code getEntries}。它们不在此类里声明，调用它们会在链接期得到 {@code NoSuchMethodError}。
+ * <p>已实现：五个工厂（{@code create(IForgeRegistry,String)}、{@code create(ResourceKey,String)}、
+ * {@code create(ResourceLocation,String)} 及两个 {@code createOptional}）、{@link #register(String, Supplier)}、
+ * {@link #register(IEventBus)}（产出缺口记录，见上）、{@link #getRegistryName()}、{@link #getRegistryKey()}、
+ * 四个标签键工厂里的两个（另两个见 {@link #createOptionalTagKey} 的抛因）、{@link #getEntries()}。
+ *
+ * <p>未实现：{@code register(IEventBus, Class)}、{@code makeRegistry(Supplier)}（要 {@code RegistryBuilder}，
+ * 本树没有那个类）、{@code addCallback}。它们不在此类里声明，调用会在链接期得到 {@code NoSuchMethodError}——
+ * 不会拿到假值。
+ *
+ * <p>{@code createOptional} 与 {@code create} 在本类里走同一条构造（都不校验表存在）：上游二者的差别是
+ * 选 {@code RegistryObject.create} 还是 {@code RegistryObject.createOptional}，而我们的
+ * {@link RegistryObject} 这两个工厂方法体逐字相同（都不校验），所以这里不另存标志位——行为等价，不是省略。
  *
  * @param <T> 注册值类型
  */
 public final class DeferredRegister<T> {
 
     private final IForgeRegistry<T> registry;
+    private final class_5321<? extends class_2378<T>> declaredKey;
     private final String namespace;
     private final List<RegistryObject<T>> entries = new ArrayList<>();
 
     private DeferredRegister(IForgeRegistry<T> registry, String namespace) {
         this.registry = registry;
+        this.declaredKey = null;
+        this.namespace = Objects.requireNonNull(namespace, "namespace");
+    }
+
+    private DeferredRegister(class_5321<? extends class_2378<T>> declaredKey, String namespace) {
+        this.registry = null;
+        this.declaredKey = Objects.requireNonNull(declaredKey, "registryKey");
         this.namespace = Objects.requireNonNull(namespace, "namespace");
     }
 
@@ -58,6 +74,43 @@ public final class DeferredRegister<T> {
     }
 
     /**
+     * 用注册表的键建延迟注册器（上游 {@code create(ResourceKey, String)}）。
+     *
+     * <p>这是模组最常用的那个重载：引用面 25 个类走 {@code (ResourceKey, String)} 这个描述符。
+     * 它和 {@link #create(IForgeRegistry, String)} 只差「表由键指认还是由句柄指认」——
+     * 键这一路不需要 {@code ForgeRegistries} 实例，所以在我们的树里反而更完整。
+     */
+    public static <T> DeferredRegister<T> create(class_5321<? extends class_2378<T>> registryKey, String namespace) {
+        return new DeferredRegister<>(registryKey, namespace);
+    }
+
+    /** 上游 {@code createOptional(ResourceKey, String)}：表本身允许还不存在。 */
+    public static <T> DeferredRegister<T> createOptional(class_5321<? extends class_2378<T>> registryKey,
+            String namespace) {
+        return new DeferredRegister<>(registryKey, namespace);
+    }
+
+    /** 上游 {@code create(ResourceLocation, String)}：把表名折成注册表键。 */
+    public static <T> DeferredRegister<T> create(class_2960 registryName, String namespace) {
+        return new DeferredRegister<>(DeferredRegister.<T>registryKeyOf(registryName), namespace);
+    }
+
+    /** 上游 {@code createOptional(ResourceLocation, String)}。 */
+    public static <T> DeferredRegister<T> createOptional(class_2960 registryName, String namespace) {
+        return new DeferredRegister<>(DeferredRegister.<T>registryKeyOf(registryName), namespace);
+    }
+
+    /**
+     * {@code ResourceKey.createRegistryKey(ResourceLocation)}——上游这里不校验表存在，
+     * 我们也不校验：表在不在由落地那一刻回答，构造期不做猜测。
+     */
+    @SuppressWarnings("unchecked")
+    private static <T> class_5321<? extends class_2378<T>> registryKeyOf(class_2960 registryName) {
+        Objects.requireNonNull(registryName, "registryName");
+        return (class_5321<? extends class_2378<T>>) (class_5321<?>) class_5321.method_29180(registryName);
+    }
+
+    /**
      * 登记一条延迟项（不落地）。
      *
      * @param path     资源路径，与 {@code namespace} 拼成注册名
@@ -67,7 +120,8 @@ public final class DeferredRegister<T> {
     public RegistryObject<T> register(String path, Supplier<T> supplier) {
         Objects.requireNonNull(path, "path");
         Objects.requireNonNull(supplier, "supplier");
-        class_2960 registryId = registry == null ? null : registry.getRegistryName();
+        class_2960 registryId = declaredKey != null ? declaredKey.method_29177()
+                : registry == null ? null : registry.getRegistryName();
         String registryName = registryId == null ? null : registryId.toString();
         RegistryObject<T> object = new RegistryObject<>(namespace, path, registryName,
                 RegistryBridge.deferred(namespace, path, registry, supplier));
@@ -94,6 +148,9 @@ public final class DeferredRegister<T> {
      *         上游此时会 NPE；我们不返回 {@code null} 冒充「表名就是空」。
      */
     public class_2960 getRegistryName() {
+        if (declaredKey != null) {
+            return declaredKey.method_29177();
+        }
         class_2960 id = registry == null ? null : registry.getRegistryName();
         String name = id == null ? null : id.toString();
         if (name == null) {
@@ -106,6 +163,9 @@ public final class DeferredRegister<T> {
     /** 目标注册表的键（上游 {@code getRegistryKey()}），供 {@link #createTagKey} 一类使用。 */
     @SuppressWarnings("unchecked")
     public class_5321<? extends class_2378<T>> getRegistryKey() {
+        if (declaredKey != null) {
+            return declaredKey;
+        }
         return (class_5321<? extends class_2378<T>>) (class_5321<?>) class_5321
                 .method_29180(getRegistryName());
     }

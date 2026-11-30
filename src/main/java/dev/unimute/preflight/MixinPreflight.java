@@ -81,6 +81,14 @@ public final class MixinPreflight {
     public static final String MIXIN_OPTIONAL_TARGET_ABSENT = "MIXIN_OPTIONAL_TARGET_ABSENT";
 
     /**
+     * CLS-001 的冲突码：同一个插槽被多个模组以排他策略占用。
+     *
+     * <p>此前它在产出点是一枚裸串——报表按码聚合时那一条会被算成「未登记码」，一条真实冲突就这么消失了。
+     * 登记点同样在 L1 的码表里，落地后本常量换成那张表的引用。
+     */
+    public static final String MIXIN_SLOT_EXCLUSIVE_CONFLICT = "MIXIN_SLOT_EXCLUSIVE_CONFLICT";
+
+    /**
      * required=false 的配置在目标无法从宿主解析时不拒绝加载，而是记入静态计划，指明哪一份注入被跳过。
      *
      * <p>{@link #reason()} 是给人看的那一行：为什么跳过（目标类不在／成员不在）、我们查到哪一层、
@@ -434,7 +442,7 @@ public final class MixinPreflight {
                 singletonVerdicts.put(modId, true);
             }
             refusals.add(Refusals.refuse(new FailureClassifier.Draft(
-                    "MIXIN_SLOT_EXCLUSIVE_CONFLICT",
+                    MIXIN_SLOT_EXCLUSIVE_CONFLICT,
                     String.join(",", minimalSet),
                     "CLS-001",
                     "插槽 " + slot.getKey() + " 被多个模组以排他策略 OVERWRITE 占用: " + minimalSet

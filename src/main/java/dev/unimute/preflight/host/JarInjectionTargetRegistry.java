@@ -211,6 +211,13 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      * 而「装了几行别名」必须能被启动摘要打印出来，否则别名表就是又一次「定义了但没人看」。
      */
     private Optional<String> aliasAudit = Optional.empty();
+    /**
+     * 「声明者前缀用的是哪种写法」的台账行（{@code MIXIN_TARGET_QUALIFIER_FORM …}）。
+     *
+     * <p>两种写法语义相同、来源不同；不记的话，将来只能回答「我们认得」，答不出「按哪种理解的」。
+     * 一次加载建一份、解析是单线程的，列表不加同步。
+     */
+    private final List<String> qualifierForms = new ArrayList<>();
 
     public JarInjectionTargetRegistry(HostClassIndex index) {
         this(index, null, null, AccessWidenerView.empty());
@@ -913,6 +920,10 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 return unresolved(refuseMemberShape(className, memberText, "只有声明者前缀、没有成员名"));
             }
             // 前缀是更强的主张：成员声明在 owner 上。查找范围随之收窄到那个类型，而不是丢掉前缀。
+            // 留痕：两种前缀写法语义相同但来源不同，台账里必须能看出这次用的是哪一种。
+            qualifierForms.add("MIXIN_TARGET_QUALIFIER_FORM target=" + className + "#" + memberText
+                    + " form=" + qualified.form().name().toLowerCase(java.util.Locale.ROOT)
+                    + " owner=" + qualified.owner() + " member=" + qualified.member());
             return resolveIn(qualified.owner(), qualified.member(), namespace);
         }
         if (parsed instanceof SelectorResolver.Parsed.Descriptorless descriptorless) {
@@ -1203,6 +1214,11 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     }
 
     /** 观测行：{@code MIXIN_TARGET_FIRST_CANDIDATE_CHOSEN target=<t>#<m> chosen=<name+desc> skipped=N}。 */
+    /** 声明者前缀写法的台账行（见 {@link #qualifierForms}）。 */
+    public List<String> qualifierFormLines() {
+        return List.copyOf(qualifierForms);
+    }
+
     public List<String> choiceLines() {
         List<String> lines = new ArrayList<>();
         for (Choice choice : choices) {

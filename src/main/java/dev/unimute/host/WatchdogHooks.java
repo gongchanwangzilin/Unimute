@@ -84,8 +84,12 @@ final class WatchdogHooks {
                     owner.getMethod("note", String.class, String.class)));
         } catch (ClassNotFoundException absent) {
             absentReason = "类不在本类加载器可见范围：" + absent.getMessage();
+            // 「看门狗不在」是合法形态（boot/** 与本批不同源时就会这样），但它必须走本类的失败汇，
+            // 不能只在 catch 里赋个值就算处理过——那正是 SC002 挡的「静默处理」。
+            reportDefect("resolve-absent", absent);
         } catch (NoSuchMethodException changed) {
             absentReason = "类在，但签名对不上（看门狗改了 API？）：" + changed.getMessage();
+            reportDefect("resolve-signature", changed);
         }
         System.out.println("watchdog absent component=" + COMPONENT + " reason=" + absentReason
                 + "（没有看门狗时阶段心跳不存在，本次启动的「卡在哪一段」只能从别的行推）");

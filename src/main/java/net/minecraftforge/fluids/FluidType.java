@@ -44,9 +44,16 @@ public class FluidType {
         }
     }
 
-    /** 显示名：可覆写（上游默认取翻译键）。 */
+    /**
+     * 显示名：可覆写（上游默认**按翻译键取译文**）。
+     *
+     * <p>{@code method_43469} = {@code Component.translatable(String, Object...)}、
+     * {@code method_43470} = {@code Component.literal(String)}（两个名字取自索引 jar 的 {@code javap} 原文）。
+     * 这里必须是 translatable：用 literal 会把翻译键当成正文直接显示，玩家看到 {@code fluid.mymod.chocolate}
+     * 这样的原始键——**那不是「少了个功能」，是绕过了整层本地化**，而且看起来像我们没做翻译。
+     */
     public class_2561 getDescription() {
-        return class_2561.method_43470(properties.descriptionId);
+        return class_2561.method_43469(properties.descriptionId);
     }
 
     /** 翻译键。 */

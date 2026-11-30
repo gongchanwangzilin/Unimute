@@ -88,6 +88,17 @@ dependencies {
     // sha256=cac9f22f83a7aa33eebda73c16ff5261e3cb4911b6bafcf4c79ea486099d0c9a；版本取自 `D:/Minecraft/meta/versions/1.20.1-47.4.28/1.20.1-47.4.28.json` 的 libraries 段原文。
     compileOnly files('libs/joml-1.10.5.jar')
 
+    // guava：`net.minecraftforge.client.gui.overlay.GuiOverlayManager#getOverlays()` 上游返回
+    // `ImmutableList<NamedGuiOverlay>`，声明成 `List` 描述符就不一样——模组按上游签名调用是 NoSuchMethodError，
+    // 看起来和「我们没实现」一模一样。`libs/minecraft-1.20.1-intermediary.jar` 里没有这个包。
+    // 版本**照 1.20.1 version json 原文取**：`com.google.guava:guava:31.1-jre`
+    // （见 `D:/Minecraft/meta/versions/1.20.1-47.4.28/1.20.1-47.4.28.json` 的 libraries 段；
+    // 同一段里还有一条更旧的 25.1-jre，不是目标版本）。来源同 joml：
+    // `D:/Minecraft/meta/libraries/com/google/guava/guava/31.1-jre/guava-31.1-jre.jar`，
+    // sha256=a42edc9cab792e39fe39bb94f3fca655ed157ff87a8af78e1d6ba5b07c4a00ab
+    // 同样 compileOnly：运行期由 version json 的 libraries 提供，打进产物就是同一个 FQN 两份定义。
+    compileOnly files('libs/guava-31.1-jre.jar')
+
 
     testImplementation platform('org.junit:junit-bom:6.1.3')
     testImplementation 'org.junit.jupiter:junit-jupiter'

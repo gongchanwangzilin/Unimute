@@ -49,6 +49,16 @@ public final class LedgerCodes {
     public static final String INJECT_LANDING_CONFLICT = "INJECT_LANDING_CONFLICT";
 
     /**
+     * 目标类的字节是「索引骨架」：只保签名与成员表，方法没有 Code 属性。
+     *
+     * <p>与 {@code INJECT_OUTPUT_BYTECODE_INVALID} 分开放：那条说「我们的改写把字节写坏了」，这一条说
+     * 「拿进来给改写的字节本来就不能装」。实测两边都出现过——同一份访问器写出器配真实客户端字节是 APPLIED，
+     * 配 mojmap 索引 jar 就被校验器判「Execution can fall off the end of the code」，而那条报错挂在宿主
+     * 自己的 {@code <init>} 上。混成一个码，读的人会去查我们的改写，查一辈子也查不到。
+     */
+    public static final String HOST_BYTES_INDEX_SKELETON = "HOST_BYTES_INDEX_SKELETON";
+
+    /**
      * 走到落点仲裁时，这条计划还没有目标描述符。
      *
      * <p>裸名（{@code method = "tick"}）应当在解析期按名字展开成具体重载，因此这条只在「上一跳没做成」时出现。

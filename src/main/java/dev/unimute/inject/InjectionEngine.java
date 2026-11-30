@@ -846,6 +846,17 @@ public final class InjectionEngine {
             return new ClassTransform(null, ledger);
         }
         List<InjectionPlan> ordered = new ArrayList<>(plans);
+        if (isIndexSkeleton(host)) {
+            // 骨架类写进去也装不了：上报「输入是索引骨架」，不冒充「我们写坏了字节」。
+            List<LedgerEntry> rows = new ArrayList<>();
+            for (InjectionPlan plan : ordered) {
+                rows.add(refused(plan, LedgerCodes.HOST_BYTES_INDEX_SKELETON,
+                        "目标类 " + hostInternal.replace('/', '.') + " 的字节来自索引 jar：它只保签名与成员表，"
+                                + "非 abstract 方法都没有 Code 属性（0 条指令）。往里写注入等于给一份装不了的类"
+                                + "加代码，因此这一条不写；注入需要真实客户端 jar 的字节"));
+            }
+            return new ClassTransform(null, rows);
+        }
         ordered.sort(Comparator.comparingInt((InjectionPlan plan) -> orderRank(plan))
                 .thenComparing((InjectionPlan plan) -> plan.kind().name())
                 .thenComparing(InjectionPlan::targetSelector)
@@ -1276,6 +1287,13 @@ public final class InjectionEngine {
     private ClassTransform applyArgPlan(
             PlannedArg planned, byte[] host, HandlerTable handlers, Map<String, byte[]> classTable) {
         ArgPlan plan = planned.plan();
+        if (isIndexSkeleton(host)) {
+            return new ClassTransform(null, List.of(new LedgerEntry(planned.mixinClass(), plan.annotation(),
+                    plan.kind().name(), plan.targetClass(), plan.targetSelector(), plan.at().describe(),
+                    sliceOf(plan), Status.REFUSED, LedgerCodes.HOST_BYTES_INDEX_SKELETON, "",
+                    "目标类 " + plan.targetClass() + " 的字节来自索引 jar：非 abstract 方法都没有 Code 属性，"
+                            + "往里写注入等于给一份装不了的类加代码；注入需要真实客户端 jar 的字节")));
+        }
         LedgerEntry located = resolveArgPlan(planned, host);
         if (located.status() != Status.LOCATED) {
             return new ClassTransform(null, List.of(located));
@@ -1443,6 +1461,54 @@ public final class InjectionEngine {
                 plan.targetClass(), plan.targetSelector(), plan.at().map(InjectionPoint::describe).orElse(""),
                 plan.slice().map(dev.unimute.inject.arg.Slice::describe).orElse(""),
                 Status.SKIPPED, code, "", clauseTag(code) + " " + detail);
+    }
+
+    /**
+     * 这份宿主字节是不是「索引骨架」：类不是接口、也不是全抽象，却至少有一个非 abstract / 非 native 的方法
+     * **没有 Code 属性**。
+     *
+     * <p>实测（`1.20.1-47.4.28-mojmap-*.jar`）：`SmithingTransformRecipe` 每个方法都是 0 条指令——索引 jar 只保
+     * 签名与成员表。把它当可改写字节的后果是校验器报「Execution can fall off the end of the code」，
+     * 而那条报错挂在宿主**自己的 {@code <init>}** 上，台账却写成 {@code INJECT_OUTPUT_BYTECODE_INVALID}，
+     * 读的人会以为我们把字节写坏了。同一份写出器、同一个校验器，换成真实客户端字节（intermediary jar 的
+     * `class_8060`）就是 APPLIED，所以判据是：**错在输入，不在改写，也不在校验**。
+     */
+    static boolean isIndexSkeleton(byte[] hostBytes) {
+        // 空字节或非 class 文件由调用方在前面就带码拒掉了（TARGET_CLASS_ABSENT）；这里写成值而不是守卫：
+        // 「不是 class」等价于「读不出骨架」，是判据的一部分。
+        boolean readable = hostBytes != null && isClassFile(hostBytes);
+        boolean[] skeleton = {false};
+        if (readable) {
+            scanForMissingCode(hostBytes, skeleton);
+        }
+        return skeleton[0];
+    }
+
+    private static void scanForMissingCode(byte[] hostBytes, boolean[] skeleton) {
+        new ClassReader(hostBytes).accept(new ClassVisitor(Opcodes.ASM9) {
+            @Override
+            public MethodVisitor visitMethod(
+                    int access, String name, String descriptor, String signature, String[] exceptions) {
+                if ((access & (Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE)) != 0) {
+                    return null;
+                }
+                return new MethodVisitor(Opcodes.ASM9) {
+                    private boolean code;
+
+                    @Override
+                    public void visitCode() {
+                        code = true;
+                    }
+
+                    @Override
+                    public void visitEnd() {
+                        if (!code) {
+                            skeleton[0] = true;
+                        }
+                    }
+                };
+            }
+        }, 0);
     }
 
     /** 平台类：JDK 自己的包前缀。这些类的字节码不在宿主与制品里，注入它们不是我们的缺口。 */

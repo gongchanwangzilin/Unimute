@@ -61,6 +61,18 @@ public final class HostIndexJarBuilder {
     private static final String JAR_METADATA_PREFIX = "META-INF/";
     private static final String PROVENANCE_ENTRY = "META-INF/unimute-host-index.properties";
 
+    /**
+     * 同一类型的两个名字：{@code mojmap<TAB>intermediary}，逐行升序。
+     *
+     * <p>为什么必须是产物内部的一张表：overlay 带进来的类（{@code com/mojang/blaze3d/vertex/PoseStack}）
+     * 与基础侧的 {@code net/minecraft/class_4587} 是**同一个类型**，两张成员表分属 mojmap / intermediary。
+     * 消费方拿着一个名字时要知道另一个叫什么，否则「跨侧比成员」会得出「成员不存在」这种假缺口。
+     *
+     * <p>只有两边名字**不同**的类才有一行；同名（identity）不写行——这是本文件里唯一一处
+     * 「同名 ⇒ 不写」成立的地方，因为它写的就是「两个名字」这张对照，同名的类没有第二个名字可写。
+     */
+    private static final String TYPE_ALIAS_ENTRY = "META-INF/unimute-type-alias.tsv";
+
     /** provenance 必须齐全的项。少了一项，消费方分辨不出「接口本来没字段」与「我们写漏了」。 */
     private static final List<String> PROVENANCE_KEYS = List.of(
             "source.classes",
@@ -198,7 +210,28 @@ public final class HostIndexJarBuilder {
      * 用同一张表去查只会双双落空。自证行因此分开写：{@code source.extra.namespace=mojmap-identity}。
      */
     public static Projection project(
-            Path clientJar, Path outputJar, HostNameMappings naming, List<Path> extraJars, HostSrgMappings officialNames)
+            Path clientJar,
+            Path outputJar,
+            HostNameMappings naming,
+            List<Path> extraJars,
+            HostSrgMappings officialNames)
+            throws IOException {
+        return project(clientJar, outputJar, naming, extraJars, officialNames, null);
+    }
+
+    /**
+     * 同上，并把「同一类型的两个名字」写成 {@link #TYPE_ALIAS_ENTRY}。
+     *
+     * @param mojmapToIntermediary mojmap→intermediary 对照；为 null 时不产出对照表（老行为），
+     *                             provenance 里记 {@code type.alias.rows=none}
+     */
+    public static Projection project(
+            Path clientJar,
+            Path outputJar,
+            HostNameMappings naming,
+            List<Path> extraJars,
+            HostSrgMappings officialNames,
+            HostNameMappings mojmapToIntermediary)
             throws IOException {
         Path source = requireFile(clientJar, "clientJar");
         Path target = requireTarget(outputJar, "outputJar");
@@ -241,7 +274,15 @@ public final class HostIndexJarBuilder {
         MemberCoverage members = memberCoverage(sources, naming);
         // 先数清产物里到底有几个方法带 Code，再把结论写进 provenance：这份 jar 骨架还是全量，
         // 必须是**数出来的**，不是生成器自己声明「我只写签名」。数的是即将落盘的同一批字节。
-        int methodsWithCode = methodsWithCode(entries.values());
+        List<String> aliasRows = mojmapToIntermediary == null
+                ? List.of()
+                : typeAliasRows(entries.keySet(), mojmapToIntermediary);
+        if (!aliasRows.isEmpty()) {
+            entries.put(TYPE_ALIAS_ENTRY, (String.join("\n", aliasRows) + "\n")
+                    .getBytes(StandardCharsets.UTF_8));
+        }
+        // 只数 .class 条目：这时 entries 里已经混进了对照表（TSV），把它丢进 ClassReader 会直接炸。
+        int methodsWithCode = methodsWithCode(classOnly(entries));
         entries.put(PROVENANCE_ENTRY,
                 provenance(
                         source,
@@ -250,6 +291,8 @@ public final class HostIndexJarBuilder {
                         extraSkipped[0],
                         srgUnresolved[0],
                         officialNames != null,
+                        aliasRows.size(),
+                        mojmapToIntermediary != null,
                         sources,
                         naming,
                         members,
@@ -302,11 +345,23 @@ public final class HostIndexJarBuilder {
             List<Path> extraJars,
             HostSrgMappings officialNames)
             throws IOException {
+        return projectAddressed(clientJar, outputDirectory, naming, extraJars, officialNames, null);
+    }
+
+    /** 按内容寻址产出，并写「同一类型的两个名字」对照表（见 {@link #TYPE_ALIAS_ENTRY}）。 */
+    public static Projection projectAddressed(
+            Path clientJar,
+            Path outputDirectory,
+            HostNameMappings naming,
+            List<Path> extraJars,
+            HostSrgMappings officialNames,
+            HostNameMappings mojmapToIntermediary)
+            throws IOException {
         Path directory = requireDirectory(outputDirectory, "outputDirectory");
         Path temporary = Files.createTempFile(directory, "host-index-", ".tmp.jar");
         Projection written;
         try {
-            written = project(clientJar, temporary, naming, extraJars, officialNames);
+            written = project(clientJar, temporary, naming, extraJars, officialNames, mojmapToIntermediary);
             Path addressed = directory.resolve(contentAddressedName(clientJar, naming, written.sha256()));
             if (Files.exists(addressed)) {
                 Files.delete(temporary);
@@ -586,6 +641,31 @@ public final class HostIndexJarBuilder {
     }
 
     /**
+     * 「同一类型的两个名字」的行，逐行升序。
+     *
+     * <p>输入是产物里的全部条目名（{@code *.class}）；每一条都拿去 mojmap→intermediary 表里问一次：
+     * 有对照且与原名不同就写一行，同名（identity）与表里没有（absent）都不写。
+     *
+     * <p>absent 不写行是对的：它表示这个类在 mojmap 侧没有登记，也就是它本来就只有这一个名字。
+     * 但**数出来**——provenance 的 {@code type.alias.rows} 就是写了多少行，读的人能据此判断有没有漏。
+     */
+    private static List<String> typeAliasRows(java.util.Set<String> entryNames, HostNameMappings mojmapToIntermediary) {
+        List<String> rows = new ArrayList<>();
+        for (String entry : entryNames) {
+            if (!entry.endsWith(CLASS_SUFFIX)) {
+                continue;
+            }
+            String mojmapName = entry.substring(0, entry.length() - CLASS_SUFFIX.length());
+            HostNameMappings.ClassResolution resolution = mojmapToIntermediary.resolveClass(mojmapName);
+            if (resolution instanceof HostNameMappings.ClassResolution.Mapped mapped) {
+                rows.add(mojmapName + "	" + mapped.target());
+            }
+        }
+        Collections.sort(rows);
+        return rows;
+    }
+
+    /**
      * 成员的正式名：SRG 名换成 mojmap，换不出来就<b>报数</b>并保留原名。
      *
      * <p>保留原名而不是丢弃，是因为丢弃会让产物里少一个成员、下游以为它不存在；
@@ -710,6 +790,17 @@ public final class HostIndexJarBuilder {
      * <p>这是 {@code index.kind} 的唯一来源：一条 {@code Code} 都没有才是骨架。将来真出全量索引时，
      * 这里会自己数出非零值，{@code index.kind} 随之变成 {@code FULL}，不需要另改一行判断。
      */
+    /** 产物条目里的 {@code .class} 字节，按条目名升序，供"数方法体"这类按字节的自证使用。 */
+    private static List<byte[]> classOnly(Map<String, byte[]> entries) {
+        List<byte[]> classes = new ArrayList<>();
+        for (Map.Entry<String, byte[]> entry : entries.entrySet()) {
+            if (entry.getKey().endsWith(CLASS_SUFFIX)) {
+                classes.add(entry.getValue());
+            }
+        }
+        return classes;
+    }
+
     private static int methodsWithCode(Iterable<byte[]> classes) {
         int[] count = new int[1];
         for (byte[] bytes : classes) {
@@ -761,6 +852,8 @@ public final class HostIndexJarBuilder {
             int extraSkipped,
             int srgUnresolved,
             boolean overlayOfficial,
+            int aliasRows,
+            boolean aliasTableSupplied,
 
             Map<String, SourceClass> sources,
             HostNameMappings naming,
@@ -785,6 +878,7 @@ public final class HostIndexJarBuilder {
         text.append("source.extra.jars=").append(overlays.size()).append('\n');
         text.append("source.extra.classes.added=").append(extraClasses).append('\n');
         text.append("source.extra.classes.skipped.duplicate=").append(extraSkipped).append('\n');
+        text.append("type.alias.rows=").append(aliasTableSupplied ? Integer.toString(aliasRows) : "none").append('\n');
         text.append("source.extra.namespace=").append(overlayOfficial ? "mojmap-identity" : "as-is").append('\n');
         text.append("source.extra.members.srg.unresolved=").append(srgUnresolved).append('\n');
         for (int index = 0; index < overlays.size(); index++) {

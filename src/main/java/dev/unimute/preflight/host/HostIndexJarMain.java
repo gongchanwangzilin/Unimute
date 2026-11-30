@@ -35,6 +35,7 @@ public final class HostIndexJarMain {
     private static final String EXTRA_FLAG = "--extra";
     private static final String SRG_FLAG = "--srg";
     private static final String MOJMAP_FLAG = "--mojmap";
+    private static final String ALIAS_FLAG_TSV = "--alias-table";
 
     private HostIndexJarMain() {}
 
@@ -47,6 +48,7 @@ public final class HostIndexJarMain {
         Path alias = null;
         Path srgTable = null;
         Path mojmapTable = null;
+        Path aliasTable = null;
         for (int index = 4; index < args.length; index += 2) {
             if (index + 1 >= args.length) {
                 usage();
@@ -57,6 +59,7 @@ public final class HostIndexJarMain {
                 case EXTRA_FLAG -> extras.add(Path.of(args[index + 1]));
                 case SRG_FLAG -> srgTable = Path.of(args[index + 1]);
                 case MOJMAP_FLAG -> mojmapTable = Path.of(args[index + 1]);
+                case ALIAS_FLAG_TSV -> aliasTable = Path.of(args[index + 1]);
                 default -> {
                     usage();
                     return;
@@ -74,10 +77,15 @@ public final class HostIndexJarMain {
         }
         HostSrgMappings officialNames =
                 srgTable == null ? null : HostSrgMappings.withOfficialNames(srgTable, mojmapTable);
+        HostNameMappings mojmapToIntermediary = aliasTable == null
+                ? null
+                : HostNameMappings.fromTinyV2("intermediary", aliasTable);
         Path output = Path.of(args[3]);
         HostIndexJarBuilder.Projection projection = java.nio.file.Files.isDirectory(output)
-                ? HostIndexJarBuilder.projectAddressed(Path.of(args[0]), output, naming, extras, officialNames)
-                : HostIndexJarBuilder.project(Path.of(args[0]), output, naming, extras, officialNames);
+                ? HostIndexJarBuilder.projectAddressed(
+                        Path.of(args[0]), output, naming, extras, officialNames, mojmapToIntermediary)
+                : HostIndexJarBuilder.project(
+                        Path.of(args[0]), output, naming, extras, officialNames, mojmapToIntermediary);
         PrintStream out = new PrintStream(System.out, true, StandardCharsets.UTF_8);
         out.println("namespace=" + projection.namespace());
         out.println("source.classes=" + projection.sourceClasses());
@@ -86,6 +94,7 @@ public final class HostIndexJarMain {
         out.println("mapped.classes=" + projection.mappedClasses());
         out.println("index.classes=" + (projection.sourceClasses() + projection.extraClasses()));
         out.println("index.classes.from.overlay=" + projection.extraClasses());
+        out.println("type.alias.table=" + (mojmapToIntermediary == null ? "none" : "present"));
         out.println("mapped.members=" + projection.members().mapped());
         out.println("total.members=" + projection.members().total());
         out.println("mapped.member.ratio=" + String.format(java.util.Locale.ROOT, "%.4f", projection.members().ratio()));

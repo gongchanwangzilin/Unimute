@@ -104,6 +104,16 @@ public final class LaunchChoiceWindow {
     private LaunchChoiceWindow() {}
 
     /**
+     * 这台机器能不能摆出选择窗。
+     *
+     * <p>给装配点用：宿主那边的接缝在「装了但问不了」与「压根没装」之间要能选后者——
+     * 后者的拒绝理由写「没有可用的选择界面」，前者会被写成「玩家没选」，归因正好错一格。
+     */
+    public static boolean showable() {
+        return !GraphicsEnvironment.isHeadless();
+    }
+
+    /**
      * 摆出选择窗并<b>阻塞</b>到玩家给出结果或关窗。
      *
      * @param title       窗口标题（模型给的，这里不拼）

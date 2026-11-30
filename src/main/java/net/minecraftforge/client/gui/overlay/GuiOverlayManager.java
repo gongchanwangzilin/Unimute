@@ -1,9 +1,7 @@
 package net.minecraftforge.client.gui.overlay;
 
-import java.util.ArrayList;
-import java.util.Collections;
+import com.google.common.collect.ImmutableList;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import net.minecraft.class_2960;
 
@@ -22,34 +20,33 @@ import net.minecraft.class_2960;
  * <ul>
  *   <li>{@link #init()} 抛带码异常：它要 {@code RegisterGuiOverlaysEvent}（本仓 {@code client/event/**} 目前没有
  *       这个类，归属 L5）与 {@code ModLoader#postEventWrapContainerInModOrder}。我们也没有调用它的启动点。</li>
- *   <li>上游 {@code getOverlays()} 的返回类型是 guava 的 {@code ImmutableList}，这里返回
- *       {@code Collections.unmodifiableList}——<b>描述符因此不同</b>（{@code ()Ljava/util/List;} vs
- *       {@code ()Lcom/google/common/collect/ImmutableList;}）。原因很具体：本项目的编译期 classpath 只有
- *       MC 的 intermediary jar 与 commons-lang3 / maven-artifact，guava 不在里面。语料从未引用本类
- *       （{@code phase=-}），等编译期 classpath 补上 guava 再把返回类型对齐，不在这里造一个假的
- *       {@code ImmutableList} 子类。</li>
  * </ul>
+ *
+ * <p><b>{@code getOverlays()} 的返回类型已对齐上游</b>：{@code ImmutableList<NamedGuiOverlay>}
+ * （描述符 {@code ()Lcom/google/common/collect/ImmutableList;}）。guava 是 1.20.1 自带的库
+ * （{@code 1.20.1-47.4.28.json} 的 libraries 段：{@code com.google.guava:guava:31.1-jre}），运行期本来就在
+ * classpath 上，所以这不是「为了签名好看而拉一个新依赖」。
  */
 public final class GuiOverlayManager {
 
     private static final Map<class_2960, NamedGuiOverlay> BY_NAME = new LinkedHashMap<>();
-    private static final List<NamedGuiOverlay> OVERLAYS;
+    private static final ImmutableList<NamedGuiOverlay> OVERLAYS = preRegisterVanillaOverlays();
 
-    static {
-        List<NamedGuiOverlay> ordered = new ArrayList<>();
+    private static ImmutableList<NamedGuiOverlay> preRegisterVanillaOverlays() {
+        ImmutableList.Builder<NamedGuiOverlay> ordered = ImmutableList.builder();
         for (VanillaGuiOverlay entry : VanillaGuiOverlay.values()) {
             NamedGuiOverlay named = new NamedGuiOverlay(entry.id(), entry.overlay);
             BY_NAME.put(entry.id(), named);
             ordered.add(named);
             entry.type = named;
         }
-        OVERLAYS = Collections.unmodifiableList(ordered);
+        return ordered.build();
     }
 
     private GuiOverlayManager() {}
 
     /** 按上游顺序的全部 overlay（当前只含原版那些：模组的要靠 {@link #init()} 收）。 */
-    public static List<NamedGuiOverlay> getOverlays() {
+    public static ImmutableList<NamedGuiOverlay> getOverlays() {
         return OVERLAYS;
     }
 

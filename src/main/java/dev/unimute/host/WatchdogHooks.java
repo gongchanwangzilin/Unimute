@@ -5,7 +5,10 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -40,6 +43,9 @@ final class WatchdogHooks {
 
     private static final String COMPONENT = "watchdog-bridge";
 
+    /** 看门狗的开关属性（与 L6 的 {@code Watchdog.OFF_PROPERTY} 是同一个键）。关了开关时「没有那两行」是正常的。 */
+    private static final String OFF_PROPERTY = "unimute.watchdog.off";
+
     /** 解析结果：有看门狗就是能用的入口；没有就是 {@link AbsentSink}（每次跳过都计数并留一行）。 */
     private static volatile Optional<Sink> sink;
 
@@ -52,7 +58,7 @@ final class WatchdogHooks {
     private WatchdogHooks() {}
 
     static void start(Path gameDirectory) {
-        sink().ifPresentOrElse(ready -> ready.start(gameDirectory), () -> skipped("start"));
+        sink().ifPresentOrElse(ready -> ready.start(gameDirectory), () -> skipped("start", "absent"));
     }
 
     /**
@@ -65,14 +71,14 @@ final class WatchdogHooks {
     static void stage(String constantName, String detail, int classCount) {
         sink().ifPresentOrElse(
                 ready -> ready.stage(constantName, detail, classCount),
-                () -> skipped(constantName));
+                () -> skipped(constantName, "absent"));
     }
 
     /** 两格状态位。键名同样从看门狗的公开常量读，不在这里写第二份。 */
     static void note(String constantName, String value) {
         sink().ifPresentOrElse(
                 ready -> ready.note(constantName, value),
-                () -> skipped(constantName));
+                () -> skipped(constantName, "absent"));
     }
 
     private static Optional<Sink> sink() {
@@ -85,6 +91,12 @@ final class WatchdogHooks {
     }
 
     private static Optional<Sink> resolve() {
+        String off = System.getProperty(OFF_PROPERTY);
+        if (off != null && ("1".equals(off.trim()) || "true".equalsIgnoreCase(off.trim()))) {
+            System.out.println("watchdog disabled by " + OFF_PROPERTY + "=" + off
+                    + "（开关语义：阶段心跳与那两行自证都不会出现；后续每一次跳过按 disabled 计数）");
+            return Optional.of(AbsentSink.DISABLED);
+        }
         try {
             Class<?> owner = Class.forName(OWNER, false, WatchdogHooks.class.getClassLoader());
             Bridge bridge = new Bridge(
@@ -92,6 +104,7 @@ final class WatchdogHooks {
                     owner.getMethod("stage", String.class, String.class, int.class),
                     owner.getMethod("note", String.class, String.class),
                     stageOrderOf(owner));
+            verifyOrder(owner, bridge.stageOrder());
             System.out.println("watchdog bridge ready stages=" + bridge.stageOrder().size()
                     + (bridge.stageOrder().isEmpty()
                             ? "（阶段表为空：所有 stage 都不会发送）"
@@ -122,12 +135,74 @@ final class WatchdogHooks {
         }
     }
 
+    /**
+     * 阶段表的逐字对照：把我们**按字段名**读到的 {@code STAGE_*} 常量与看门狗 {@code STAGE_ORDER} 的下标逐项比。
+     *
+     * <p>为什么值得写：口头约定「他改下标会通知我」一定会漏，而漏的症状是「某一段永远没有心跳」——
+     * 真机卡死时最需要的那一格。这里不比语义顺序（那要我在这一侧再抄一份顺序表，正是要消灭的第二份），
+     * 只比两件机器可查的事：<b>每个常量在下标里出现且仅出现一次</b>、<b>下标里没有缺常量覆盖的 id</b>。
+     *
+     * <p>输出与 L6 的 {@code WATCHDOG_STAGE_ORDER 0=… 1=…} 同格式，一行 {@code WATCHDOG_STAGE_ORDER_LOCAL}，
+     * 两行可以直接 diff；不一致时额外逐条打 {@code WATCHDOG_STAGE_ORDER_DIFF}。
+     */
+    private static void verifyOrder(Class<?> owner, List<String> order) {
+        Map<String, String> byConstant = new TreeMap<>();
+        for (Field field : owner.getFields()) {
+            if (!field.getName().startsWith("STAGE_") || "STAGE_ORDER".equals(field.getName())) {
+                continue;
+            }
+            if (field.getType() != String.class) {
+                continue;
+            }
+            Object value = staticValueOf(field);
+            if (value instanceof String id) {
+                byConstant.put(field.getName(), id);
+            }
+        }
+        StringBuilder local = new StringBuilder();
+        for (int index = 0; index < order.size(); index++) {
+            if (index > 0) {
+                local.append(' ');
+            }
+            local.append(index).append('=').append(order.get(index));
+        }
+        System.out.println("WATCHDOG_STAGE_ORDER_LOCAL " + local);
+        Set<String> inOrder = new java.util.HashSet<>(order);
+        for (Map.Entry<String, String> entry : byConstant.entrySet()) {
+            int index = order.indexOf(entry.getValue());
+            if (index < 0) {
+                System.out.println("WATCHDOG_STAGE_ORDER_DIFF constant=" + entry.getKey() + " id=" + entry.getValue()
+                        + " 不在 STAGE_ORDER 里（看门狗自己两份不一致，或我们读到的常量不是阶段 id）");
+            } else if (order.subList(index + 1, order.size()).contains(entry.getValue())) {
+                System.out.println("WATCHDOG_STAGE_ORDER_DIFF constant=" + entry.getKey() + " id=" + entry.getValue()
+                        + " 在同一张表里出现多次");
+            }
+        }
+        for (String id : inOrder) {
+            boolean covered = byConstant.containsValue(id);
+            if (!covered) {
+                System.out.println("WATCHDOG_STAGE_ORDER_DIFF id=" + id
+                        + " 在 STAGE_ORDER 的第 " + order.indexOf(id) + " 位，但没有对应的 public STAGE_* 常量"
+                        + "（我们能按字段名发的只有常量，这一位发不出去）");
+            }
+        }
+    }
+
+    private static Object staticValueOf(Field field) {
+        try {
+            return field.get(null);
+        } catch (IllegalAccessException | RuntimeException unreadable) {
+            reportDefect("constant-unreadable " + field.getName(), unreadable);
+            return null;
+        }
+    }
+
     /** 一次「我们没发出去」的计数行：同名的只占一行，带着累计次数。 */
-    private static void skipped(String what) {
+    private static void skipped(String what, String reason) {
         int total = skipped.incrementAndGet();
         if (reported.add(what)) {
-            System.out.println("watchdog skipped what=" + what + " reason=absent total=" + total
-                    + "（本层分支上没有看门狗：阶段心跳不存在，本次启动的「卡在哪一段」只能从别的行推）");
+            System.out.println("watchdog skipped what=" + what + " reason=" + reason + " total=" + total
+                    + "（这一格没有发出去：阶段心跳不存在时，「卡在哪一段」只能从别的行推）");
         }
     }
 
@@ -171,24 +246,29 @@ final class WatchdogHooks {
         void note(String constantName, String value);
     }
 
-    /** 看门狗缺席：每次调用只计数（{@link #skipped} 已按名字去重打行）。 */
+    /** 看门狗缺席（或开关关掉）：每次调用只计数（{@link #skipped} 已按名字去重打行）。 */
     private enum AbsentSink implements Sink {
 
-        INSTANCE;
+        INSTANCE,
+        DISABLED;
 
         @Override
         public void start(Path gameDirectory) {
-            skipped("start");
+            skipped("start", reason());
         }
 
         @Override
         public void stage(String constantName, String detail, int classCount) {
-            skipped(constantName);
+            skipped(constantName, reason());
         }
 
         @Override
         public void note(String constantName, String value) {
-            skipped(constantName);
+            skipped(constantName, reason());
+        }
+
+        private String reason() {
+            return name().toLowerCase(java.util.Locale.ROOT);
         }
     }
 

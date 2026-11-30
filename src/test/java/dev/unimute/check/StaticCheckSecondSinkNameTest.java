@@ -55,7 +55,10 @@ class StaticCheckSecondSinkNameTest {
                 package fx;
 
                 final class OneSink {
-                    static final String DRAW_FAILED = "UI_SPLASH_STATUS_FAILED";
+                    // 值故意不用任何已登记的诊断码：这条用例问的是 SC008「认得的汇名不得被误报」，
+                    // 而写一枚已登记码的同值字面量会同时触发 SC009（CLS-030：字面值只在 HostCodes 定义一次），
+                    // 两个判据混在一条断言里，`findings` 为空就成了不可满足的条件。
+                    static final String DRAW_FAILED = "SINK_DRAW_FAILED";
 
                     private static void reportDefect(Throwable failed) {
                         System.out.println(DRAW_FAILED + ": " + failed);

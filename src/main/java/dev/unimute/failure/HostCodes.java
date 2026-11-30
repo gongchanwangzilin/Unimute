@@ -143,6 +143,22 @@ public final class HostCodes {
     public static final String REFLECTIVE_SYMBOL_STABLE = "REFLECTIVE_SYMBOL_STABLE";
 
     /**
+     * 启动时读 {@code <gameDir>/unimute-arbitration.txt}（裁决摘要）失败。
+     *
+     * <p>归**环境**：文件不在、没权限、盘上损坏——都不是我们算错了判据。与 {@link #UI_LOAD_REPORT_UNREADABLE}
+     * 同档但分开统计：那份是本次加载的报告，这份是裁决摘要，两者的排查路径不同（一个看加载，一个看冲突）。
+     */
+    public static final String UI_ARBITRATION_SUMMARY_UNREADABLE = "UI_ARBITRATION_SUMMARY_UNREADABLE";
+
+    /**
+     * 裁决摘要文件写出来了、但是空的：**写方缺陷**，归我方。
+     *
+     * <p>不许并进「本次没有发现冲突」——「什么都没写」与「写了零条」在屏幕上是同一句，在数据里必须分开；
+     * 合并之后一次写坏的摘要会永久读成「这次很干净」。
+     */
+    public static final String UI_ARBITRATION_SUMMARY_EMPTY = "UI_ARBITRATION_SUMMARY_EMPTY";
+
+    /**
      * 数据生成（datagen）世代器本期没有实现：模组调用 {@code DataGenerator} / {@code *Provider} 这条链路时，
      * 我们在调用点抛出并带这个码，而不是交出一个空生成器假装写完了。
      *
@@ -217,11 +233,16 @@ public final class HostCodes {
         table.put(CRASH_PAGE_UNAVAILABLE, new String[] {"崩溃页接不上", "能力缺口（我方债）"});
         table.put(UI_MODS_SCREEN_UNRESOLVED, new String[] {"模组屏没建成", "能力缺口（我方债）"});
         table.put(UI_MODS_FIELD_UNKNOWN, new String[] {"报告未携带身份三栏", "报表缺口（我方债）"});
-        table.put(UI_MODS_SEARCH_UNSUPPORTED, new String[] {"模组屏搜索未实现", "能力缺口（我方债）"});
+        table.put(UI_MODS_SEARCH_UNSUPPORTED, new String[] {"搜索框里的字有不支持的字符，这一版过滤不了",
+                "能力缺口（我方债）"});
         table.put(UI_MODS_DETAIL_OVERFLOW, new String[] {"详情被截断", "显示限制（我方债）"});
         table.put(UI_MODS_LIST_OVERFLOW, new String[] {"模组列表显示不下，有行被挤出可视区", "显示限制（我方债）"});
         table.put(DATAGEN_PROVIDERS_UNSUPPORTED, new String[] {"模组要生成数据文件（datagen），这一版我们没有生成链路",
                 "能力缺口（我方债）"});
+        table.put(UI_ARBITRATION_SUMMARY_UNREADABLE, new String[] {"启动时那份冲突裁决摘要读不出来（文件不在或读不动）",
+                "环境（与加载报告读不出分开统计）"});
+        table.put(UI_ARBITRATION_SUMMARY_EMPTY, new String[] {"冲突裁决摘要是空的：这次没有任何一条结论被写下来",
+                "我方缺陷（写方没写）"});
         table.put(UI_MODS_OPEN_FOLDER_UNAVAILABLE, new String[] {"打不开模组所在的文件夹", "环境或我方债（按证据分）"});
         table.put(UI_MODS_CONFIG_UNAVAILABLE, new String[] {"这个模组的配置界面我们还没建", "能力缺口（我方债）"});
         table.put(ANCHOR_ABSENT, new String[] {"这个钩子对应的游戏入口在新版没有了，相关功能不会生效",

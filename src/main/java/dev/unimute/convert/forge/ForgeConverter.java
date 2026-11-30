@@ -519,7 +519,7 @@ public final class ForgeConverter {
                     minecraftRange(), "forge", loaderVersionEvidence("forge"), MODS_TOML);
             if (verdict instanceof TargetVersion.Mismatch mismatch) {
                 refuseModDefect(
-                        "TARGET_VERSION_MISMATCH",
+                        dev.unimute.failure.Refusals.TARGET_VERSION_MISMATCH,
                         "目标版本闸门拒绝： " + mismatch.detail(),
                         List.of(MODS_TOML + "#loaderVersion"));
             }

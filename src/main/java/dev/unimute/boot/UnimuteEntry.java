@@ -103,6 +103,8 @@ public final class UnimuteEntry {
                     BootFailure.detailOf(broken, "gameDir=" + gameDirectory), broken, Optional.empty()));
             return;
         }
+        // 首屏第一行就答「这是哪一版」：标题里的构建戳与这一行同源，二者对不上就是有人改了其一。
+        System.out.println(BuildStamp.line());
         Watchdog.stage(Watchdog.STAGE_ARGUMENTS, request.describe(), 0);
         Watchdog.note("mods", request.modJars().size() + " 个");
         Watchdog.note("hostJar", String.valueOf(request.hostJar()));
@@ -329,10 +331,16 @@ public final class UnimuteEntry {
         return versionString(valueAfter(args, "--version"));
     }
 
-    /** 只要原版版本号的形态：{@code Unimute <launcherVersion> (<mcVersion>)}。 */
+    /**
+     * 只要原版版本号的形态：{@code Unimute <launcherVersion> (<mcVersion>) · <短 sha>}。
+     *
+     * <p>末尾那段构建戳（{@link BuildStamp}）是这一串里唯一回答「你看到的是哪一版」的东西。
+     * 没有它，两个相隔几十个提交的 jar 在屏幕上一模一样——用户说「东西根本没变」时，
+     * 我们既不能证实也不能证伪。窗口标题、主菜单左下角读的都是这一串，所以一处拼好就全都带上了。
+     */
     static String versionString(String mcVersion) {
         String launcherVersion = System.getProperty("minecraft.launcher.version", "dev");
-        return "Unimute " + launcherVersion + " (" + mcVersion + ")";
+        return "Unimute " + launcherVersion + " (" + mcVersion + ")" + BuildStamp.titleSuffix();
     }
 
     private static void report(String[] args) {

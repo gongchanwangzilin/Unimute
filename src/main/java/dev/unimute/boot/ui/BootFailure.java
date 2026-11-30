@@ -55,7 +55,6 @@ public final class BootFailure {
     private static final int FRAME_LENGTH = 400;
 
     /** 判定界面上能不能画中文的探针串：覆盖本页与启动窗口用到的字。 */
-    private static final String CJK_PROBE = "启动失败加载器崩溃关闭崩溃文件报告首帧未写出模组宿主";
 
     private static final String NEWLINE = Character.toString(10);
 
@@ -137,13 +136,16 @@ public final class BootFailure {
                 : text.get(kind.textKey()) + " " + code + " · " + flattened;
     }
 
-    /** 这一屏该用哪张文案表：字形探测与启动窗口同一条判据，无头模式用英文表（控制台可能是 GBK）。 */
+    /**
+     * 这一屏该用哪张文案表：**一律英文**，与启动窗口同一条规矩（早期界面只许 ASCII）。
+     *
+     * <p>原先按「AWT 字体能不能画 CJK」在两张表之间选——那是判据问错了读者：屏幕上那几行不一定由这个
+     * AWT 字体画，而 MC 的字体在资源就绪之前根本没有 CJK 字形（用户实测：早期是方框，临近加载完成才正常）。
+     * 无头模式本来就该用英文（控制台可能是 GBK），现在两条路径合成一条，少一个分支就少一种不一致。
+     */
     static SplashText screenText() {
-        if (GraphicsEnvironment.isHeadless()) {
-            return SplashText.forGlyphs(false);
-        }
-        Font font = BootProgress.pickFont();
-        return SplashText.forGlyphs(font.canDisplayUpTo(CJK_PROBE) == -1);
+        SplashText.requireAsciiEarly();
+        return SplashText.EARLY;
     }
 
     /**

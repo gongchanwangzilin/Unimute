@@ -85,6 +85,9 @@ public final class BrandPack {
      * <p>原版这张图是整屏背景（铺满），所以我们画的是<b>一整块背景</b>而不是一个居中小图：
      * 深色底 + 一条品牌色的横线 + 我们的名字与副标题 + 右下角的版本串。
      */
+    /** 烤进加载屏纹理的副标题：**早期上屏**，所以只能是 ASCII（含中文就是永久方块）。 */
+    private static final String BAKED_SUBTITLE = "unified mod host";
+
     static int writeTexture(Path texture, String version) throws IOException {
         BufferedImage image = new BufferedImage(TEXTURE_EDGE, TEXTURE_EDGE, BufferedImage.TYPE_INT_ARGB);
         Graphics2D graphics = image.createGraphics();
@@ -102,9 +105,13 @@ public final class BrandPack {
         graphics.fillRect(96, 262, TEXTURE_EDGE - 192, 5);
         graphics.setColor(new Color(0x9AD1FF));
         graphics.setFont(base.deriveFont(Font.PLAIN, 24f));
-        centre(graphics, "统一模组宿主 · unified mod host", 306);
+        // 这条文案是**烤进 PNG** 的：字库选错就是永久方块（图已落盘，字库到位也变不回来）。
+        // 所以与启动窗口同一条规矩——早期只许 ASCII，中文等我们捆了自己的 CJK 字体再说。
+        SplashText.requireAscii("加载屏纹理副标题", BAKED_SUBTITLE);
+        centre(graphics, BAKED_SUBTITLE, 306);
         graphics.setColor(new Color(0x8A8A8A));
         graphics.setFont(base.deriveFont(Font.PLAIN, 18f));
+        SplashText.requireAscii("加载屏纹理版本串", version);
         centre(graphics, version, 434);
         graphics.dispose();
 

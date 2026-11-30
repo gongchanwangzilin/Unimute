@@ -76,9 +76,10 @@ public final class ArgTransform {
                     "@" + plan.annotation() + " 在 " + plan.targetSelector() + " 里没有定位到注入点");
         }
         if (!handler.isStatic() && !handler.owner().equals(plan.targetClass().replace('.', '/'))) {
-            return rejected(plan, TransformRejectionCode.ARG_HANDLER_NOT_STATIC,
-                    "处理器 " + handler.name() + handler.descriptor() + " 不是 static，也不是宿主 "
-                            + plan.targetClass() + " 自己的成员：实例处理器必须先过 MixinMerge 才有 this 可压");
+            return rejected(plan, TransformRejectionCode.ARG_INSTANCE_HANDLER_UNIMPLEMENTED,
+                    "处理器 " + handler.name() + handler.descriptor() + " 是实例方法：上游靠 MixinMerge 把混合类实例"
+                            + "（this）压进调用，我们没有这一层，因此这条声明不落地。"
+                            + "这是我们没实现的能力，不是模组写错了注解——它按上游写法写是对的");
         }
         MethodFacts facts;
         try {

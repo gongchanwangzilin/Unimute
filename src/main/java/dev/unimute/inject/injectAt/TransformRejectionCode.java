@@ -181,6 +181,18 @@ public enum TransformRejectionCode {
     /** 实参族处理器不是 {@code static}：被改的那一格在栈上，没有位置放接收者。 */
     ARG_HANDLER_NOT_STATIC,
 
+    /**
+     * 实参族注解的处理器是<b>实例方法</b>，而我们把它的调用直接写进宿主的静态路径。
+     *
+     * <p><b>这是我们的债，不是模组写错</b>：上游 {@code @ModifyArg}/{@code @Redirect} 的实例处理器是合法形态，
+     * 它靠 Mixin 自己的 {@code MixinMerge} 拿到 this（混合类实例）再压栈。我们没有这一层，只能拒。
+     *
+     * <p>此前这一类与 {@link #ARG_HANDLER_NOT_STATIC} 共用一枚码，而那个码名读起来像「模组处理器畸形」——
+     * 等于把我们没做到的事挂到模组头上（CREW §6.2）。分成两枚之后，报表里「我们没实现实例处理器」
+     * 与「实例处理器打在 static 目标上（真的不成立）」才分得开。
+     */
+    ARG_INSTANCE_HANDLER_UNIMPLEMENTED,
+
     /** 实参族处理器的形状与被改写的那一格类型不符（要求 {@code (T)T}）。 */
     ARG_HANDLER_DESCRIPTOR_MISMATCH,
 

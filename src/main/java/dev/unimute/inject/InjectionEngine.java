@@ -1,5 +1,7 @@
 package dev.unimute.inject;
 
+import dev.unimute.inject.arg.ArgGap;
+import dev.unimute.inject.arg.ArgGapCode;
 import dev.unimute.inject.arg.ArgInjectionParser;
 import dev.unimute.inject.arg.ArgParseResult;
 import dev.unimute.inject.arg.ArgPlan;
@@ -186,8 +188,15 @@ public final class InjectionEngine {
                     .append(mixinClass)
                     .append(' ')
                     .append(annotation)
-                    .append(' ')
-                    .append(targetClass.isEmpty() ? "-" : targetClass + "#" + targetMember);
+                    .append(' ');
+            // 只有解析期就停下的条目没有目标成员；写「类#」会让人以为成员名丢了，所以省掉那个井号。
+            if (targetClass.isEmpty()) {
+                text.append('-');
+            } else if (targetMember.isEmpty()) {
+                text.append(targetClass);
+            } else {
+                text.append(targetClass).append('#').append(targetMember);
+            }
             if (!at.isEmpty()) {
                 text.append(" at=").append(at);
             }
@@ -567,6 +576,13 @@ public final class InjectionEngine {
                             refusal.reason()));
                 }
             } else if (parsed instanceof ArgParseResult.Accepted accepted) {
+                // 缺口不是拒绝（AGENTS.md「缺口是债，不是通过」）：这条声明放弃、同一类其余声明照常加载，
+                // 但放弃必须落在台账上——否则玩家少了一处功能而无处可查。码分两种，理由带上选择器原文。
+                for (ArgGap gap : accepted.gaps()) {
+                    String code = ledgerCodeOf(gap.code());
+                    ledger.add(new LedgerEntry(mixinClass, annotationOf(gap.reason()), "", mixinClass, "", "", "",
+                            Status.SKIPPED, code, "", clauseTag(code) + " " + gap.summary()));
+                }
                 for (ArgPlan plan : accepted.plans()) {
                     argPlansByClass
                             .computeIfAbsent(plan.targetClass().replace('.', '/'), unused -> new ArrayList<>())
@@ -1241,6 +1257,21 @@ public final class InjectionEngine {
         }
         return "；via override relation selector=" + plan.selector() + " -> " + plan.targetSelector()
                 + " in " + plan.targetClass();
+    }
+
+    /**
+     * 实参族缺口码 → 台账码。
+     *
+     * <p>两枚 {@link ArgGapCode} 各给自己的台账码，报表按码聚合时才分得出「量词/正则没实现」与
+     * 「不带描述符没实现」是两种债；混成一个码，修掉一种之后剩下的那种就从数字里消失了。
+     * 这里用 switch 而不是查表：将来 {@link ArgGapCode} 加一枚，编译期就会逼着我们给它一个台账码，
+     * 而不是让新缺口静默落进「其它」栏（AGENTS.md「码表是唯一入口」）。
+     */
+    private static String ledgerCodeOf(ArgGapCode code) {
+        return switch (code) {
+            case SELECTOR_SHAPE_UNIMPLEMENTED -> LedgerCodes.ARG_SELECTOR_SHAPE_UNIMPLEMENTED;
+            case SELECTOR_WITHOUT_DESCRIPTOR_UNSUPPORTED -> LedgerCodes.ARG_SELECTOR_WITHOUT_DESCRIPTOR;
+        };
     }
 
     private LedgerEntry parseRefusal(

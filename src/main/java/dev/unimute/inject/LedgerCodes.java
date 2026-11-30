@@ -60,6 +60,23 @@ public final class LedgerCodes {
     /** 参数族变换（{@code @ModifyArg} 一类）的落点解析出来了，但字节码改写还没有实现。 */
     public static final String ARG_TRANSFORM_UNIMPLEMENTED = "ARG_TRANSFORM_UNIMPLEMENTED";
 
+    /**
+     * 实参族注解的选择器是合法形态（带量词或正则，{@code name*}、{@code /pattern/}），
+     * 而本骨架只解释精确选择器：这条声明不注入，同类的其余声明照常加载。
+     *
+     * <p>与 {@code ArgGapCode.SELECTOR_SHAPE_UNIMPLEMENTED} 一一对应。码名带 {@code ARG_} 前缀，
+     * 报表按台账码聚合时不必回头查注解属于哪一族。
+     */
+    public static final String ARG_SELECTOR_SHAPE_UNIMPLEMENTED = "ARG_SELECTOR_SHAPE_UNIMPLEMENTED";
+
+    /**
+     * 实参族注解的选择器是合法的不带描述符形态（{@code tick}、{@code <init>}、{@code Owner.tick}）：
+     * 上游按名字匹配全部重载，我们的落点只有「名字 + 描述符」一维，装不下，这条声明放弃。
+     *
+     * <p>与 {@code ArgGapCode.SELECTOR_WITHOUT_DESCRIPTOR_UNSUPPORTED} 一一对应。
+     */
+    public static final String ARG_SELECTOR_WITHOUT_DESCRIPTOR = "ARG_SELECTOR_WITHOUT_DESCRIPTOR";
+
     /** {@code @Accessor} 的目标类自己没有声明这个字段（上游只在目标类自身的成员表里找）。 */
     public static final String ACCESSOR_FIELD_ABSENT = "ACCESSOR_FIELD_ABSENT";
 

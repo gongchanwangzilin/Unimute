@@ -57,10 +57,9 @@ dependencies {
     // 编译视图（加宽后的索引 jar）必须排在索引 jar **之前**：两份同名类同时在 classpath 上时 javac 取先命中的
     // 那一份，顺序写反等于没接线，而产物照样「编译通过」——那种绿是最贵的一种。加宽视图只进编译期，绝不进运行期：
     // 它与索引 jar 是同一批 FQN，两份定义同时进运行期就是 LinkageError 那一类事故。
-    // 顺序说明：加宽视图必须在索引 jar **之前**（两份同名类并存时 javac 取先命中的那份）。这一行现在只挂索引 jar，
-    // 因为加宽视图接不上：`0c1e0ae4a` 之后的生成器在我们的三张快照表上产出 widened=0（COMPILE_VIEW_UNWIDENED），
-    // 而 `e4d33cdc1` 时代同一份源 + 两张表产出 widened=264。接回去的条件写在任务注释里，别在生成器修好前改这一行。
-    compileOnly files('libs/minecraft-1.20.1-intermediary.jar')
+    // 顺序说明：加宽视图必须排在索引 jar **之前**——两份同名类并存时 javac 取先命中的那份，顺序写反等于没接线，
+    // 而产物照样「编译通过」。加宽视图只进编译期：它与索引 jar 是同一批 FQN，两份定义同时进运行期就是 LinkageError。
+    compileOnly files(atViewJarFile, 'libs/minecraft-1.20.1-intermediary.jar')
 
     // 这两个包**运行期本来就在**：1.20.1 官方 version json 的 libraries 里列着它们，HostLauncher 把 libraries
     // 当宿主加载器的父链，所以模组与我们自己的垫片在运行期都能看见真包。缺的只是编译期可见性——没有它们，
@@ -253,7 +252,9 @@ tasks.register('widenCompileView', JavaExec) {
     group = 'build'
     description = '把仓里的 Forge AT 应用到索引 jar，产出加宽后的编译视图（缺表即失败，不退回未加宽）'
     dependsOn 'atgenClasses', 'verifyMapSnapshots'
-    classpath = sourceSets.atgen.runtimeClasspath
+    // `AccessTransformers.readBundled` 从 **classpath 资源** 读 `dev/unimute/host/at/index.txt` 与各份 cfg，
+    // 而 `atgen` 只有编译产物、没有资源目录——不挂这一行就是「规则数 0 → 产物与源 jar 逐字节相同」。
+    classpath = sourceSets.atgen.runtimeClasspath + files('src/main/resources')
     mainClass = 'dev.unimute.host.CompileView'
     inputs.files(file('libs/minecraft-1.20.1-intermediary.jar'),
             file('src/main/resources/dev/unimute/host/at/forge-47.4.28.cfg'))
@@ -280,11 +281,16 @@ tasks.register('verifyCompileView', JavaExec) {
     group = 'verification'
     description = '核对加宽视图确实由当前源 jar 与当前 AT 产出、且真的加宽过（widened=0 即拒）'
     dependsOn 'widenCompileView'
-    classpath = sourceSets.atgen.runtimeClasspath
+    // 核对时也要读 AT 的指纹（同一份 classpath 资源），所以资源目录同样要挂上。
+    classpath = sourceSets.atgen.runtimeClasspath + files('src/main/resources')
     mainClass = 'dev.unimute.host.CompileView'
     outputs.upToDateWhen { false }
     args = ['--verify', atViewJarFile.get().asFile.absolutePath,
             '--source', file('libs/minecraft-1.20.1-intermediary.jar').absolutePath]
+}
+
+tasks.named('compileJava') {
+    dependsOn 'widenCompileView'
 }
 
 tasks.named('staticCheck') {

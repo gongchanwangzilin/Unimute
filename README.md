@@ -52,11 +52,33 @@ java -Dunimute.mappings=<官方→intermediary 的 Tiny v2 映射文件> \
   这是实测过的真事故：45 件那次 PASS 40 就是一次只喂了一张表的运行。同一参数名重复给出会**覆盖**而不是累加
   （L6 正在改成累加；落地前请一次给全）。
 - 客户端 jar 由原版启动参数提供；模组放在游戏目录的 `mods/` 下；
-- `-Dunimute.repoRoot` 让拒绝路径能读到条款表（缺它会以内部错停下）。
+- `-Dunimute.repoRoot` 只给开发形态用：运行期要读的 `contracts/clauses.json` 与 `contracts/version-identity.json`
+  现在随入口 jar 发布（`processResources` 从 `contracts/` 复制进去，单一来源仍是那两份冻结文件），
+  **读法是类路径优先**，日志里的 `loader-identity source=classpath:…` 就是它生效的证据。
+  玩家机器上没有仓库根，`source=repo:` 出现即说明仍在靠开发机兜底。
+
+### 看门狗（卡死时先看它）
+
+启动期有一只看门狗（`boot/watchdog/Watchdog.java`），它只做一件事：**把「卡住了」变成一份能读的现场**。
+
+```
+<gameDir>/unimute-watchdog.log              阶段心跳，一行一个 stage=，最后一行就是卡住的位置
+<gameDir>/unimute-watchdog-dump-<epoch>.txt 转储：全部线程栈 + 阶段 + registry.active + mods.constructed=N/M + 日志尾 100 行
+默认预算：每段 max(20s, 类数 × 3s)，逐段算（不给总超时，否则只能说「启动超时」说不出「卡在 mod:items」）
+内存刹车：堆占用连续 10s > 85% → 转储后退出 90（主动退出可诊断，让 OS swap 会整机卡死）
+硬上限：-Dunimute.watchdog.deadlineSec=900 → 转储后退出 90
+退出码 90 单列，不与 EXIT_REFUSED=1 / 崩溃 3 撞
+```
+
+默认值不是拍的：**逐段预算**是因为总超时只能告诉你「超了」，说不出「卡在哪个阶段」；
+**内存刹车**是因为我们实测过一次 16 GB 机器被拖到整机无响应——那时操作系统在 swap，进程还「活着」，
+而现场早就没救了。**退出码 90 的含义是「我们主动停机」，不是崩溃**，报表按这个读。
 
 ## 判定与报表
 
-- 退出码：`0` 计划、`1` 拒绝、`2` 参数错、`3` 加载器崩溃；
+- 退出码：`0` 计划、`1` 拒绝、`2` 参数错、`3` 加载器崩溃、`5` 打包闸门拒绝（`scripts/build-gate.sh`）、
+  **`90` 看门狗主动停机**（`Watchdog.EXIT_WATCHDOG`：阶段超时、内存刹车、硬上限三种都走它）。
+  `90` 单列的理由：它是「我们主动退出、并留下了现场」的唯一外显信号，混进崩溃码会让「主动停机」看起来像「我们炸了」；
 - 判决行在 **stdout**（`PASS` / `REFUSED` 及其下的逐条 `refusal`）；
 - **「没有判决行」= 没跑起来，不是被拒绝**；`exit=1` 同时是拒绝与 JVM 崩溃，必须三项同看（退出码 + 判决行 + 有没有 `Exception in thread "main"`）；
 - 每件制品的结论由同一个 `LoadReport` 对象同时喂**三处出口**：启动摘要里的「本次加载我们放弃了什么」那一节、游戏目录下的 `unimute-report.json`、游戏内的 `Mods` 屏。

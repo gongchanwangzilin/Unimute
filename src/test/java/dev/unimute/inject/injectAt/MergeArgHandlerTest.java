@@ -42,8 +42,9 @@ class MergeArgHandlerTest {
                     visitor.visitInsn(Opcodes.IRETURN);
                 })));
 
-        MixinMerge.Result result = MixinMerge.merge(host, HOST.replace('.', '/'), mixin,
-                List.of("onArg(I)I"), Map.of(), Set.of(), Map.of(), UnaryOperator.identity(), unused -> { });
+        MixinMerge.Result result = MixinMerge.mergeHandlers(host, HOST.replace('.', '/'), mixin,
+                List.of("onArg(I)I"), Map.<String, byte[]>of(), Set.<String>of(), Map.<String, byte[]>of(),
+                UnaryOperator.identity(), unused -> { });
 
         MixinMerge.Applied applied = assertInstanceOf(MixinMerge.Applied.class, result);
         HandlerMethod handler = applied.handlers().get(MIXIN + "#onArg(I)I");
@@ -62,8 +63,9 @@ class MergeArgHandlerTest {
                 List.of(new TransformFixtures.MethodSpec(
                         "other", "()V", Opcodes.ACC_PUBLIC, TransformFixtures.EMPTY_VOID)));
 
-        MixinMerge.Result result = MixinMerge.merge(host, HOST.replace('.', '/'), mixin,
-                List.of("onArg(I)I"), Map.of(), Set.of(), Map.of(), UnaryOperator.identity(), unused -> { });
+        MixinMerge.Result result = MixinMerge.mergeHandlers(host, HOST.replace('.', '/'), mixin,
+                List.of("onArg(I)I"), Map.<String, byte[]>of(), Set.<String>of(), Map.<String, byte[]>of(),
+                UnaryOperator.identity(), unused -> { });
 
         MixinMerge.Refused refused = assertInstanceOf(MixinMerge.Refused.class, result);
         assertNotNull(refused.code(), "合不进去要给码：静默跳过等于玩家少了一处注入而无处可查");

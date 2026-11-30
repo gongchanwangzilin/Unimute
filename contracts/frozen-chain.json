@@ -1762,5 +1762,15 @@
     "parentCommit" : "86737be41199ec06f92032dec661c629f53cddab",
     "changed" : [ "schema/umir-v1.schema.json" ],
     "reason" : "CLS-007 与 CLS-008 相关的 IR 字段入册：schema/umir-v1.schema.json 的 injectionTarget 增加 requiredCount（integer，0 表示没有计数要求，缺键表示声明未写 require）与 priority（integer，缺键表示上游缺省 1000，不许写 null），docs/ir-spec-v1.md 字段表同步两行；新增 0 项、变更 1 项（schema/umir-v1.schema.json）、移除 0 项。"
+  }, {
+    "seq" : 176,
+    "version" : "1.2.202",
+    "manifestSha256" : "b131c50bfb612921f1802358ce06ff8ffd971077a3b4b6e49cf2db8e50712025",
+    "anchorSha256" : "19754719d8fc95c03b2a8b1a1f5810ed72328217811d9789daf3991ecd1d3602",
+    "previousEntrySha256" : "bf390648f4446bc6d3f51378c139edd81e312cf58eeda1ca428a0507420e9bf5",
+    "commit" : "95feef49a7f5c91711bb98ed44e9bd9dd1cab65f",
+    "parentCommit" : "345e195073348634cd18ad709c03b8207efc115c",
+    "changed" : [ "records/round19/removal-1907.json", "src/test/java/dev/unimute/boot/launchchoice/LaunchChoiceScreenTest.java", "src/test/java/dev/unimute/host/arbitration/LaunchArbitrationTest.java" ],
+    "reason" : "CLS-016 的冻结清单随同批测试调整重算：LaunchChoiceScreenTest 随产品侧 LaunchChoiceScreen 一并删除（有 records/round19/removal-1907.json 声明原始 sha256），LaunchArbitrationTest 的两处构造改指 LaunchChoiceModel，断言不变；新增 1 项（records/round19/removal-1907.json）、变更 1 项（src/test/java/dev/unimute/host/arbitration/LaunchArbitrationTest.java）、移除 1 项（src/test/java/dev/unimute/boot/launchchoice/LaunchChoiceScreenTest.java）。"
   } ]
 }

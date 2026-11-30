@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "144f36f8a8aba0ed540a2af917dc019eb83980559cc8137bb541a5b9c2913a71",
+  "sha256" : "01e1cbc350691d7dac4469c03a47eafbcc8d4b4587273a3a5f7d3c75822db707",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "新增 1 项、变更 3 项、移除 0 项——新增 src/test/java/dev/unimute/check/HostCodeDuplicateConstantTest.java（SC009 的四条用例）；变更 contracts/clauses.json（新增条款 CLS-030「诊断码只有一个定义处」，执行器 RULE:SC009 + 上面两条用例）、src/test/java/dev/unimute/host/builtin/LoadOutcomeModelTest.java（两处断言换成 HostCodes.UI_LOAD_REPORT_UNAVAILABLE，断言与期望值一字未改）、build.gradle（补冻结：22e5af5e8 抽 com.mojang.math 进 libs/ 时漏了重算，此清单自那笔起对不上，属记账红补记，不是本次改动）；依据 CLS-030、CLS-016（契约冻结）与 CLS-001（码表唯一入口）。",
-  "chainVersion" : "1.2.181"
+  "lastChangeReason" : "新增 8 项、变更 0 项、移除 0 项——L4-inject 的 src/test/java/dev/unimute/inject/BytecodeEvidence.java 与 L5-host 的 src/test/java/dev/unimute/host/arbitration/*.java 六件、src/test/java/dev/unimute/boot/launchchoice/LaunchChoiceScreenTest.java；依据 CLS-016（契约冻结：新增测试文件进清单）。",
+  "chainVersion" : "1.2.182"
 }

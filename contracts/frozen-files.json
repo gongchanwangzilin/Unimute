@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.181",
+  "frozenVersion" : "1.2.182",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 1 项、变更 3 项、移除 0 项——新增 src/test/java/dev/unimute/check/HostCodeDuplicateConstantTest.java（SC009 的四条用例）；变更 contracts/clauses.json（新增条款 CLS-030「诊断码只有一个定义处」，执行器 RULE:SC009 + 上面两条用例）、src/test/java/dev/unimute/host/builtin/LoadOutcomeModelTest.java（两处断言换成 HostCodes.UI_LOAD_REPORT_UNAVAILABLE，断言与期望值一字未改）、build.gradle（补冻结：22e5af5e8 抽 com.mojang.math 进 libs/ 时漏了重算，此清单自那笔起对不上，属记账红补记，不是本次改动）；依据 CLS-030、CLS-016（契约冻结）与 CLS-001（码表唯一入口）。",
-    "added" : [ "src/test/java/dev/unimute/check/HostCodeDuplicateConstantTest.java" ],
-    "changed" : [ "build.gradle（70cff17a75e53efd320245be48bf63751dcfe26e84f72f5d269a87612452407f → b6c99faeec41aa9fbd5da9877b9336800437be80729a0fe4cedea6c1479df3c0）", "contracts/clauses.json（d2e4d5489db57290fae201ab3f705800a3a6161e59f7c1a1b2d7703625ec8dd0 → 61c7f3196e730dff6907c5f2c8036ed61395d92a616a900b9106fd54d6d42da3）", "src/test/java/dev/unimute/host/builtin/LoadOutcomeModelTest.java（5fd8be863a972fef1023ffdb26c95f9d12ac187b15da42ad582df9bb9895f8a4 → 7b19ff93a714d0d40c419b3f0f2c07eab00e367e6ed74fdedb4ba0b833cdb9dd）" ],
+    "reason" : "新增 8 项、变更 0 项、移除 0 项——L4-inject 的 src/test/java/dev/unimute/inject/BytecodeEvidence.java 与 L5-host 的 src/test/java/dev/unimute/host/arbitration/*.java 六件、src/test/java/dev/unimute/boot/launchchoice/LaunchChoiceScreenTest.java；依据 CLS-016（契约冻结：新增测试文件进清单）。",
+    "added" : [ "src/test/java/dev/unimute/boot/launchchoice/LaunchChoiceScreenTest.java", "src/test/java/dev/unimute/host/arbitration/ArbitrationChoicesTest.java", "src/test/java/dev/unimute/host/arbitration/ArbitratorTest.java", "src/test/java/dev/unimute/host/arbitration/CompatFamiliesTest.java", "src/test/java/dev/unimute/host/arbitration/DependencyClosureTest.java", "src/test/java/dev/unimute/host/arbitration/DisabledModsTest.java", "src/test/java/dev/unimute/host/arbitration/LaunchArbitrationTest.java", "src/test/java/dev/unimute/inject/BytecodeEvidence.java" ],
+    "changed" : [ ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -818,6 +818,11 @@
     "added" : [ "src/test/java/dev/unimute/check/HostCodeDuplicateConstantTest.java" ],
     "changed" : [ "build.gradle（70cff17a75e53efd320245be48bf63751dcfe26e84f72f5d269a87612452407f → b6c99faeec41aa9fbd5da9877b9336800437be80729a0fe4cedea6c1479df3c0）", "contracts/clauses.json（d2e4d5489db57290fae201ab3f705800a3a6161e59f7c1a1b2d7703625ec8dd0 → 61c7f3196e730dff6907c5f2c8036ed61395d92a616a900b9106fd54d6d42da3）", "src/test/java/dev/unimute/host/builtin/LoadOutcomeModelTest.java（5fd8be863a972fef1023ffdb26c95f9d12ac187b15da42ad582df9bb9895f8a4 → 7b19ff93a714d0d40c419b3f0f2c07eab00e367e6ed74fdedb4ba0b833cdb9dd）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "新增 8 项、变更 0 项、移除 0 项——L4-inject 的 src/test/java/dev/unimute/inject/BytecodeEvidence.java 与 L5-host 的 src/test/java/dev/unimute/host/arbitration/*.java 六件、src/test/java/dev/unimute/boot/launchchoice/LaunchChoiceScreenTest.java；依据 CLS-016（契约冻结：新增测试文件进清单）。",
+    "added" : [ "src/test/java/dev/unimute/boot/launchchoice/LaunchChoiceScreenTest.java", "src/test/java/dev/unimute/host/arbitration/ArbitrationChoicesTest.java", "src/test/java/dev/unimute/host/arbitration/ArbitratorTest.java", "src/test/java/dev/unimute/host/arbitration/CompatFamiliesTest.java", "src/test/java/dev/unimute/host/arbitration/DependencyClosureTest.java", "src/test/java/dev/unimute/host/arbitration/DisabledModsTest.java", "src/test/java/dev/unimute/host/arbitration/LaunchArbitrationTest.java", "src/test/java/dev/unimute/inject/BytecodeEvidence.java" ],
+    "changed" : [ ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -839,6 +844,7 @@
     "src/test/java/dev/unimute/boot/LaunchRequestHostJarPropertyTest.java" : [ "bothRoutesMissingNamesTheProperty", "hostJarComesFromThePropertyWhenItIsNotOnTheClasspath", "propertyJarIsNeverTreatedAsALibraryEvenWhenItIsOnTheClasspath", "propertyPointingAtAMissingFileIsRefusedWithACode", "propertyPointingAtANonGameJarIsRefusedWithACode" ],
     "src/test/java/dev/unimute/boot/LaunchRequestTest.java" : [ "configuredMappingsMustExist", "hostJarIsRecognisedByContentNotByFileName", "missingClientJarIsRefusedWithACodeInsteadOfGuessing", "modJarsAreSortedForDeterminism" ],
     "src/test/java/dev/unimute/boot/PlayerVisibleVersionTest.java" : [ "launcherVersionIsAPlayerReadableVersionNumber", "versionMergeUsesTheSameConstant", "versionStringShowsOnlyTheLauncherVersionAndTheVanillaVersion" ],
+    "src/test/java/dev/unimute/boot/launchchoice/LaunchChoiceScreenTest.java" : [ "chooseOneOffersThreeOptions", "confirmCarriesTheDisabledArtifactsOfTheHighlightedOption", "defaultDepthIsTwoLevels", "keepItOrKeepGameplayHasExactlyTwoOptions", "renderIsAsciiOnly", "summaryLinesListEverythingBeforeChoosing", "warningAndBlockedFindingsDoNotOpenAChoiceScreen" ],
     "src/test/java/dev/unimute/boot/launcher/Pcl2VersionJsonTest.java" : [ "generatedAliasIsReadBackByOurOwnParser", "generatedAliasTakesAssetIndexAndJavaVersionFromSourceOrBase", "inheritedLibrariesAndArgumentsAreNotRepeated", "libraryPath", "missingAssetIndexOnBothSidesIsRefused", "missingBaseIdIsRefused", "versionIdMustBeASinglePathSegment" ],
     "src/test/java/dev/unimute/boot/launcher/VersionMergeTest.java" : [ "auditNamesEveryGapOfAnIncompleteAlias", "auditRefusesAnAliasWithoutInheritanceInsteadOfPassingIt", "bootstrapMainIsOnlyRecognisedWhenThePropertyIsCarried", "classpathKeepsParentJarFirstThenParentLibrariesThenAliasLibraries", "library", "missingLibraryIsNamedInsteadOfSilentlySkipped", "quickplayArgumentsAreAppendedOnceAndRefusedWhenAlreadyPresent", "rulesDropForeignOperatingSystemsAndNativesStayOutOfClasspath", "unboundPlaceholderIsReportedNotSubstitutedWithEmptyString" ],
     "src/test/java/dev/unimute/boot/ui/BootFailureCauseChainTest.java" : [ "aCauseCycleStopsWithEvidenceInsteadOfHanging", "aLongChainLosesNoLayer", "countOccurrences", "deepestLineFallsBackToTheFirstDetailRow", "deepestLineIsTheInnermostAndStaysOneLine", "everyLayerOfTheCauseChainIsPrinted" ],
@@ -1024,12 +1030,19 @@
     "src/test/java/dev/unimute/host/UnsupportedShimBoundaryTest.java" : [ "askingForTheTweakerFailsWithTheClassName", "assumeRealJars", "launchWrapperShimsAreNotServed" ],
     "src/test/java/dev/unimute/host/ViewTargetCoverageUnprovenTest.java" : [ "machineReadablePrefixIsStable", "uncoveredClassKeepsTheRequestedName", "uncoveredClassSaysHowMuchWeCoveredAndWhyWeCannotDecide" ],
     "src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java" : [ "arrayElementOpcodeMismatchIsRejectedWithCodeAndLocation", "methodDescriptor", "realRewriteIsAcceptedAndKeepsArrayDimensions", "validMultiDimensionalArrayLoadIsAccepted" ],
+    "src/test/java/dev/unimute/host/arbitration/ArbitrationChoicesTest.java" : [ "corruptFileThrowsWithARepairInstruction", "decideCapturesTheChosenSideAndDisabledSet", "fingerprintSensitivity", "missingFileIsAnEmptyChoiceSetNotAnError", "recordThenReloadFindsTheChoice", "recordingTheSameFingerprintReplacesInsteadOfAppending", "unknownVersionIsReportedAndIgnored" ],
+    "src/test/java/dev/unimute/host/arbitration/ArbitratorTest.java" : [ "absentLedgerAndSurfacesAreRecordedNotGuessed", "coexistHintOnlyWarns", "declaredBreaksIsAChoiceWithAuthorEvidence", "dependencyKindProducesNoConflictFinding", "dependencyRefusalBecomesBlockedWithoutFakeChoice", "exclusiveFamilyBlocksUntilChosenAndListsEachSide", "fingerprintsAreStableAndSideSensitive", "globalImpactBelowThresholdIsSilent", "globalImpactFiresOverThresholdAndSkipsVendoredLibraries", "oneJarDeclaringTwoModsIsNotADuplicate", "reportLinesCarryCountsAndObservations", "sameModIdFromTwoJarsIsConflict" ],
+    "src/test/java/dev/unimute/host/arbitration/CompatFamiliesTest.java" : [ "conflictWithoutExclusiveIsRejected", "fingerprintChangesWhenMembersChange", "missingTableIsAnObservationNotEmptyRules", "realRulesTableSplitsThreeKinds", "ruleNeedsAtLeastOneMember" ],
+    "src/test/java/dev/unimute/host/arbitration/DependencyClosureTest.java" : [ "cycleStopsAndSaysSo", "depthCapTruncatesAndSaysSo", "disconnectedModsDoNotAppear", "nodeCapTruncatesAndSaysSo", "sha", "threeLevelNestIsLabelledL1L2L3" ],
+    "src/test/java/dev/unimute/host/arbitration/DisabledModsTest.java" : [ "absentFileIsSkippedNotInvented", "forbiddenRootIsRefusedEvenWhenInsideModsRoot", "latestManifestPointsAtNewestDirectory", "movesJarIntoStampedDirectoryAndWritesRestorableManifest", "nestedArtifactIsLoadTimeOnlyAndSaysSo", "pathOutsideModsRootIsRefused", "sameNameTwiceDoesNotOverwrite", "shaMismatchSkipsInsteadOfMovingTheWrongBytes" ],
+    "src/test/java/dev/unimute/host/arbitration/LaunchArbitrationTest.java" : [ "changedRulesAskAgainInsteadOfReusingTheOldChoice", "firstLaunchAsksThenNextLaunchAppliesTheStoredChoice", "restorePutsTheMovedJarBack" ],
     "src/test/java/dev/unimute/host/builtin/LoadOutcomeModelTest.java" : [ "artifactThatCannotBeJudgedIsARowTooAndIsCounted", "narrowScreenWrapsInsteadOfTruncatingTheReason", "numbersComeFromTheSameObjectThatIsWrittenToTheReportFile", "pagesCoverEveryRowAndRefuseToRenderAnEmptyPageInsteadOfDroppingRows", "refusedArtifactOccupiesARowJustLikeTheOnesThatLoaded", "reportThatCannotBeComputedShowsUnknownInsteadOfZero" ],
     "src/test/java/dev/unimute/host/builtin/ModsButtonSelftestTriggerTest.java" : [ "aLookalikeModeDoesNotTrigger", "aLookalikeModeWithActionsDoesNotTrigger", "absentPropertyDoesNotTrigger", "clearProperty", "modsWithAnActionSequenceTriggers", "plainModsTriggers" ],
     "src/test/java/dev/unimute/host/builtin/ModsScreenPagingTest.java" : [ "anEmptyDetailHasOnlyPageZero", "contentShorterThanOneScreenStillSitsOnPageZero", "endGoesToTheLastPagesFirstLine", "keysWeDoNotHandleSaySo", "pageDownFromASectionStartMovesByOnePage", "pageDownNeverPassesTheLastPage", "pageUpAndHomeGoBackwardsAndStopAtZero" ],
     "src/test/java/dev/unimute/host/builtin/ModsScreenSectionTest.java" : [ "aSectionAppearsOnceEvenWithManyEntries", "codesGoToTheirOwnSection", "emptyLossesProduceNoSection", "sectionOrderFollowsTheRuleTableNotTheInputOrder", "theSameInputGivesTheSameOrderEveryTime" ],
     "src/test/java/dev/unimute/inject/AccessorInvokerEngineTest.java" : [ "accessorGetterIsGeneratedAndReadsTheField", "accessorOnAbsentFieldIsRefusedWithItsOwnCode", "accessorOnFieldWithAnotherDescriptorIsRefusedAsMismatch", "accessorSetterIsGeneratedAndWritesTheField", "invokerFactoryCreatesTheTargetClass", "invokerForwardsArgumentsAndReturnValueToThePrivateMethod", "invokerOnAbsentMethodIsRefusedWithItsOwnCode", "invokerOnMethodWithAnotherDescriptorIsRefusedAsMismatch" ],
     "src/test/java/dev/unimute/inject/AccessorInvokerPlanTest.java" : [ "getterWithoutExplicitNameInflectsTheFieldFromItsPrefix", "invokerOnConstructorTargetsTheConstructorWithVoidReturn", "invokerTargetNameAndDescriptorComeFromTheHandlerItself", "invokerWithoutNameAndWithoutInflectablePrefixIsRejected", "setterWithoutExplicitNameInflectsTheFieldFromItsPrefix", "singleArgumentWithReturnValueIsRejectedAsUpstreamDoes" ],
+    "src/test/java/dev/unimute/inject/BytecodeEvidence.java" : [ "instructionCount", "isMixin", "javap", "javapBinary", "main", "require" ],
     "src/test/java/dev/unimute/inject/CancellableElementReadTest.java" : [ "cancellableDefaultsToFalse", "cancellableTrueIsReadIntoThePlan", "missingAtDefaultsToHead" ],
     "src/test/java/dev/unimute/inject/HostLoaderDeliveryTest.java" : [ "absentLoaderIsDeliveredAsNullAndNotReplacedByTheContextLoader", "sinkReceivesTheExactSameLoaderInstance", "targetsWithoutLoaderSaySoInsteadOfPretending" ],
     "src/test/java/dev/unimute/inject/InjectConstantPointEngineTest.java" : [ "argsOnAHeadPointAreRefusedInsteadOfIgnored", "expandZeroConditionsIsRefusedBecauseWeOnlyMatchExplicitConstantInstructions", "indexOfHandler", "landsBeforeTheConstantTheDiscriminatorSelects", "method", "missingDiscriminatorIsRefusedInsteadOfMatchingEverything", "ordinalCountsOnlyMatchingInstructionSoTheSecondConstantIsTheTarget", "shiftBeforeMovesTheLandingOneInstructionEarlier", "sliceEndpointConstantBoundsTheSearchWindow", "twoDiscriminatorsAreRefusedLikeUpstream" ],
@@ -1347,6 +1360,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/boot/PlayerVisibleVersionTest.java",
     "sha256" : "9137b66e942406af90b5ee3527f1b082e1cec8938b3de399c70813c4eeb7300c"
+  }, {
+    "path" : "src/test/java/dev/unimute/boot/launchchoice/LaunchChoiceScreenTest.java",
+    "sha256" : "b688263caa0fc45c1594ace553c0ab42e9bbb818539496f061355bdb57b92cd9"
   }, {
     "path" : "src/test/java/dev/unimute/boot/launcher/Pcl2VersionJsonTest.java",
     "sha256" : "3482183d2ed9e27b42a26bd5f74d0140813702729c9ee83dfe3912224df8e18a"
@@ -1903,6 +1919,24 @@
     "path" : "src/test/java/dev/unimute/host/WrittenBytecodeVerificationTest.java",
     "sha256" : "1fd7b7365474573829c6308e1af320957681c4568603c596de402a8c7f32aa2f"
   }, {
+    "path" : "src/test/java/dev/unimute/host/arbitration/ArbitrationChoicesTest.java",
+    "sha256" : "a29a0f94fd42b3f14c6b5b05ab9293fa17c24b22d1a959a3c9060f79c6a9c506"
+  }, {
+    "path" : "src/test/java/dev/unimute/host/arbitration/ArbitratorTest.java",
+    "sha256" : "0b1e7aec0593131ba40d953764d5b5897540bc92c79a5fbbed877d7eaf28be04"
+  }, {
+    "path" : "src/test/java/dev/unimute/host/arbitration/CompatFamiliesTest.java",
+    "sha256" : "5c096ed01d203994cae6cccbca1e174977b2f66b525bb6fd9a16a53e15e313c1"
+  }, {
+    "path" : "src/test/java/dev/unimute/host/arbitration/DependencyClosureTest.java",
+    "sha256" : "999a179a26b4af41e7b9f5f756c86f30d0274f0d449cbe1c3b3cca30d90775b3"
+  }, {
+    "path" : "src/test/java/dev/unimute/host/arbitration/DisabledModsTest.java",
+    "sha256" : "385db34aadc27a00d4cb4d423e2c2d0a9a99d006c1e47064b0d6af59cbb3a6e6"
+  }, {
+    "path" : "src/test/java/dev/unimute/host/arbitration/LaunchArbitrationTest.java",
+    "sha256" : "bcd0b2a9329216bdca63f145ddd7c3f336f88d1cedb7d27973aa21ed5fa51a40"
+  }, {
     "path" : "src/test/java/dev/unimute/host/builtin/LoadOutcomeModelTest.java",
     "sha256" : "7b19ff93a714d0d40c419b3f0f2c07eab00e367e6ed74fdedb4ba0b833cdb9dd"
   }, {
@@ -1920,6 +1954,9 @@
   }, {
     "path" : "src/test/java/dev/unimute/inject/AccessorInvokerPlanTest.java",
     "sha256" : "bfde3e79577a1cddace957ca53a9376cd15e54f3292dcfdfe6979d73a687669d"
+  }, {
+    "path" : "src/test/java/dev/unimute/inject/BytecodeEvidence.java",
+    "sha256" : "02c518acb38131098ac1a8e39d22ecb21dd023b21d3407f1a00d46725974a7ed"
   }, {
     "path" : "src/test/java/dev/unimute/inject/CancellableElementReadTest.java",
     "sha256" : "9dff709ffc17f53c9138f186c54ad437e7e7b9a5dba5d3762a7d7478d30ba450"

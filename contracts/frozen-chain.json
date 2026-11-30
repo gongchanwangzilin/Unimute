@@ -1552,5 +1552,15 @@
     "parentCommit" : "22e5af5e8dde8e715d8cb455a1543f26b640cd6d",
     "changed" : [ "build.gradle", "contracts/clauses.json", "src/test/java/dev/unimute/check/HostCodeDuplicateConstantTest.java", "src/test/java/dev/unimute/host/builtin/LoadOutcomeModelTest.java" ],
     "reason" : "新增 1 项、变更 3 项、移除 0 项——新增 src/test/java/dev/unimute/check/HostCodeDuplicateConstantTest.java（SC009 的四条用例）；变更 contracts/clauses.json（新增条款 CLS-030「诊断码只有一个定义处」，执行器 RULE:SC009 + 上面两条用例）、src/test/java/dev/unimute/host/builtin/LoadOutcomeModelTest.java（两处断言换成 HostCodes.UI_LOAD_REPORT_UNAVAILABLE，断言与期望值一字未改）、build.gradle（补冻结：22e5af5e8 抽 com.mojang.math 进 libs/ 时漏了重算，此清单自那笔起对不上，属记账红补记，不是本次改动）；依据 CLS-030、CLS-016（契约冻结）与 CLS-001（码表唯一入口）。"
+  }, {
+    "seq" : 155,
+    "version" : "1.2.182",
+    "manifestSha256" : "01e1cbc350691d7dac4469c03a47eafbcc8d4b4587273a3a5f7d3c75822db707",
+    "anchorSha256" : "d0b015bfb79c5200d802787339ba54e579327cab238b93544d9093284ae7c067",
+    "previousEntrySha256" : "14f15340eba75828094f542dcd1bbd9a43947607eee4e5d2ac4e46e6bb377e1f",
+    "commit" : "f03c18bf718ff94699672bd235ffcd35104e4e99",
+    "parentCommit" : "5cf75dc851c3f2bcc35ae3bfd898d325a3d81406",
+    "changed" : [ "src/test/java/dev/unimute/boot/launchchoice/LaunchChoiceScreenTest.java", "src/test/java/dev/unimute/host/HudOverlayDispatchTest.java", "src/test/java/dev/unimute/host/arbitration/ArbitrationChoicesTest.java", "src/test/java/dev/unimute/host/arbitration/ArbitratorTest.java", "src/test/java/dev/unimute/host/arbitration/CompatFamiliesTest.java", "src/test/java/dev/unimute/host/arbitration/DependencyClosureTest.java", "src/test/java/dev/unimute/host/arbitration/DisabledModsTest.java", "src/test/java/dev/unimute/host/arbitration/LaunchArbitrationTest.java", "src/test/java/dev/unimute/inject/BytecodeEvidence.java" ],
+    "reason" : "新增 8 项、变更 0 项、移除 0 项——L4-inject 的 src/test/java/dev/unimute/inject/BytecodeEvidence.java 与 L5-host 的 src/test/java/dev/unimute/host/arbitration/*.java 六件、src/test/java/dev/unimute/boot/launchchoice/LaunchChoiceScreenTest.java；依据 CLS-016（契约冻结：新增测试文件进清单）。"
   } ]
 }

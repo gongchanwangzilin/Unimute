@@ -135,14 +135,6 @@ public final class LedgerCodes {
      */
     public static final String CLIENT_RENDER_TYPE_PATCH_ABSENT = "CLIENT_RENDER_TYPE_PATCH_ABSENT";
 
-    /**
-     * 平台类事实读不了：运行期 JVM 的 class 文件版本比我们链接的 ASM 新。
-     *
-     * <p>归因在我们这边（依赖落后于玩家的 JDK），不是「这个类型不存在」——所以它<b>不并进</b>缺失计数，
-     * 而是单列。合并两者会把「我们读不懂」伪装成「JVM 里没有」，正是假缺口的一种。
-     */
-    public static final String PLATFORM_FACTS_UNREADABLE = "PLATFORM_FACTS_UNREADABLE";
-
     /** 参数族变换（{@code @ModifyArg} 一类）的落点解析出来了，但字节码改写还没有实现。 */
     public static final String ARG_TRANSFORM_UNIMPLEMENTED = "ARG_TRANSFORM_UNIMPLEMENTED";
 

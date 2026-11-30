@@ -40,21 +40,6 @@ final class PlatformFacts {
     private static final java.util.concurrent.atomic.AtomicLong LOOKUPS = new java.util.concurrent.atomic.AtomicLong();
     private static final java.util.concurrent.atomic.AtomicLong LOADED = new java.util.concurrent.atomic.AtomicLong();
     private static final java.util.concurrent.atomic.AtomicLong MISSING = new java.util.concurrent.atomic.AtomicLong();
-    /** 读不了的平台类：class 文件版本比我们链接的 ASM 还新。与 {@link #MISSING} 分开计，见 {@link #supported}。 */
-    private static final java.util.concurrent.atomic.AtomicLong TOO_NEW = new java.util.concurrent.atomic.AtomicLong();
-
-    /**
-     * 我们链接的 ASM 认识的最高 class 文件版本（major）。
-     *
-     * <p>为什么要有这道闸：这里读的是<b>运行我们自己的那个 JVM</b> 的 class 资源，版本由玩家的 JDK 决定，
-     * 不受我们控制。玩家换一个比我们链接的 ASM 还新的 JDK，构造 {@code ClassReader} 会抛
-     * {@code IllegalArgumentException}（{@code Unsupported class file major version N}），那是一个未捕获异常、
-     * 整包崩掉，看起来就是「加载器坏了」——而真相是这条探测读不懂一个更新版本的文件格式。
-     *
-     * <p>不 catch 那个异常：catch 住会把「我们链接的 ASM 落后于运行期」这件事藏起来，同一个原因会以别的形态
-     * 在别处再冒出来。判版本需要在构造之前，才知道该不该构造。换 ASM 版本时这个常量要跟着换。
-     */
-    private static final int MAX_SUPPORTED_MAJOR = Opcodes.V26 & 0xFFFF;
     private static final java.util.concurrent.atomic.AtomicBoolean SUMMARY_HOOK = new java.util.concurrent.atomic.AtomicBoolean();
 
     private PlatformFacts() {}
@@ -90,9 +75,7 @@ final class PlatformFacts {
 
     private static void printSummary() {
         System.out.println("平台类事实（PlatformFacts）：查询 " + LOOKUPS.get() + " 次，从 JVM 读到 "
-                + LOADED.get() + " 个，JVM 里没有 " + MISSING.get() + " 个，class 版本过新 " + TOO_NEW.get()
-                + " 个（code=" + dev.unimute.inject.LedgerCodes.PLATFORM_FACTS_UNREADABLE + "）"
-                + "，缓存 " + CACHE.size() + " 项");
+                + LOADED.get() + " 个，JVM 里没有 " + MISSING.get() + " 个，缓存 " + CACHE.size() + " 项");
     }
 
     private static Optional<Type> read(String dotted) {
@@ -111,13 +94,8 @@ final class PlatformFacts {
      */
     private static Optional<Type> parse(InputStream stream) {
         try (InputStream in = stream) {
-            byte[] bytes = in.readAllBytes();
-            if (!supported(bytes)) {
-                TOO_NEW.incrementAndGet();
-                return Optional.empty();
-            }
             Collector collector = new Collector();
-            new ClassReader(bytes).accept(
+            new ClassReader(in.readAllBytes()).accept(
                     collector, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
             LOADED.incrementAndGet();
             return Optional.of(new Type(collector.facts(), collector.superTypes()));
@@ -125,23 +103,6 @@ final class PlatformFacts {
             throw new java.io.UncheckedIOException(
                     "平台类的 class 资源读不出来（这是环境异常，不是「该类型不存在」）", unreadable);
         }
-    }
-
-    /**
-     * 这份 class 字节的版本，我们链接的 ASM 读不读得了。
-     *
-     * <p>读不了时<b>不构造</b> {@code ClassReader}：那个构造会抛 {@code IllegalArgumentException}，是我们的
-     * 依赖跟不上运行期，不是「这个类型不存在」。所以它既不进 {@code MISSING}（那会是假缺口：把一个读不懂的类
-     * 说成 JVM 里没有），也不该让整次预检崩掉——平台类事实只用来补全继承链，缺了只是推断变窄。
-     *
-     * <p>不是 class 文件的字节原样交给 {@code ClassReader}：那种错是畸形输入，归它自己的报错，不在这里吞。
-     */
-    static boolean supported(byte[] bytes) {
-        if (bytes.length < 8 || (bytes[0] & 0xFF) != 0xCA || (bytes[1] & 0xFF) != 0xFE) {
-            return true;
-        }
-        int major = ((bytes[6] & 0xFF) << 8) | (bytes[7] & 0xFF);
-        return major <= MAX_SUPPORTED_MAJOR;
     }
 
     private static final class Collector extends ClassVisitor {

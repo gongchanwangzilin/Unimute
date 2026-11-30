@@ -69,6 +69,7 @@ public final class TypeAliasLookupMain {
 
         int poolspellings = 0;
         int projectionOnly = 0;
+        int oldTableOnly = 0;
         int identical = 0;
         for (String canonical : plain.classNames()) {
             Map<String, String> spellings = projection.namespaceSpellings(canonical.replace('.', '/'));
@@ -77,15 +78,21 @@ public final class TypeAliasLookupMain {
                 identical++;
                 continue;
             }
-            poolspellings++;
             if (!aliases.mojmap().containsKey(mojmap.replace('.', '/'))) {
+                oldTableOnly++;
+            }
+            poolspellings++;
+            if (!aliases.nameIndex().containsKey(mojmap.replace('.', '/'))
+                    && !aliases.mojmap().containsKey(mojmap.replace('.', '/'))) {
                 projectionOnly++;
             }
         }
         System.out.println("projection.mojmap.spellings=" + poolspellings
-                + " tsv.missing=" + projectionOnly
+                + " nameIndex.missing=" + projectionOnly
+                + " oldTable.missing=" + oldTableOnly
                 + " identity.or.none=" + identical
-                + " tsv.rows=" + aliases.mojmap().size());
+                + " nameIndex.rows=" + aliases.nameIndex().size()
+                + " oldTable.rows=" + aliases.mojmap().size());
 
         Path scratch = Files.createTempFile("unimute-alias-control", ".tsv");
         try {

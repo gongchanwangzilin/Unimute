@@ -576,19 +576,38 @@ public final class InjectionEngine {
      * me.jellysquid…ModelCuboid not present}——缺的是类型解析，不是栈形状。
      */
     private static Optional<String> missingTypeOf(String reason) {
-        String marker = "ClassNotFoundException: ";
-        int start = reason.indexOf(marker);
-        if (start < 0) {
-            return Optional.empty();
+        for (String marker : MISSING_TYPE_MARKERS) {
+            int start = reason.indexOf(marker);
+            if (start < 0) {
+                continue;
+            }
+            int begin = start + marker.length();
+            int end = reason.indexOf(" not present", begin);
+            if (end < 0) {
+                end = reason.length();
+            }
+            String name = reason.substring(begin, end).trim();
+            int extra = name.indexOf('^');
+            if (extra > 0) {
+                name = name.substring(0, extra).trim();
+            }
+            if (!name.isEmpty()) {
+                return Optional.of(name);
+            }
         }
-        int begin = start + marker.length();
-        int end = reason.indexOf(" not present", begin);
-        if (end < 0) {
-            end = reason.length();
-        }
-        String name = reason.substring(begin, end).trim();
-        return name.isEmpty() ? Optional.empty() : Optional.of(name);
+        return Optional.empty();
     }
+
+    /**
+     * 校验器「类型取不到」的两种原文。
+     *
+     * <p>两种都要认，因为它们来自 {@code OutputBytecodeVerifier} 的两个不同分支：逐条指令分析时是
+     * {@code Type ... ClassNotFoundException: X not present}，整段分析在解析父链/接口时抛出的是
+     * {@code NoClassDefFoundError: X}。只认前一种，后一种就会落到「我们的改写把字节写坏了」——同一个
+     * 「我们没给这个类型」被记成两种完全不同的归因，读的人会去查变换。
+     */
+    private static final List<String> MISSING_TYPE_MARKERS =
+            List.of("ClassNotFoundException: ", "NoClassDefFoundError: ");
 
     private void parseMixin(
             MixinSource mixin,

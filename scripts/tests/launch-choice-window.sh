@@ -58,9 +58,9 @@ public final class LaunchChoiceWindowProbe {
         lines.add(" both declare the same domain");
         lines.add("[A] ExampleA  (3 jar) | [B] ExampleB  (2 jar)");
         lines.add("  - example-a-0.jar            |   - example-b-0.jar");
-        lines.add(" Keep ExampleA   (moves 2 jar)");
-        lines.add(" Keep ExampleB   (moves 3 jar)");
-        lines.add(" Disable all of them   (moves 5 jar)");
+        lines.add("Keep ExampleA   (moves 2 jar)");
+        lines.add("Keep ExampleB   (moves 3 jar)");
+        lines.add("Disable all of them   (moves 5 jar)");
         return lines;
     }
 
@@ -196,7 +196,15 @@ press_case() {
         fail "键序 [$script] 窗上画的高亮是 ${painted:-空}，交出去的是 $expected（产物自述与读者视角不一致）"
         return
     fi
-    pass "键序 [$script] → RESULT=$expected，窗上高亮同样是 $expected（png+txt 已留证）"
+    # 读者视角：屏幕上带 ' > ' 前缀的那一行，必须正好是 optionStart + 下标 那一行，且文案是那个选项。
+    local start marked
+    start=$(sed -n 's/^options: [0-9]* selected=[-0-9]* optionStart=\([0-9]*\).*/\1/p' "$page")
+    marked=$(sed -n 's/^row \([0-9]*\):  > .*/\1/p' "$page")
+    if [ -z "$marked" ] || [ "$marked" -ne $((start + expected)) ]; then
+        fail "键序 [$script] 屏幕上带 ' > ' 的行是 ${marked:-没有}，应为 $((start + expected))（optionStart=$start 下标=$expected）"
+        return
+    fi
+    pass "键序 [$script] → RESULT=$expected，屏幕上第 $marked 行带 ' > ' 且文案来自选项 $expected（png+txt 已留证）"
 }
 
 press_case enter "enter" 0

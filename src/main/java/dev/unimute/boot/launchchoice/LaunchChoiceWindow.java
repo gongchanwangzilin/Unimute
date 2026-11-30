@@ -212,10 +212,10 @@ public final class LaunchChoiceWindow {
         scroll.getViewport().setBackground(SHELL);
         frame.setContentPane(scroll);
 
-        int optionStart = 1 + content.size();
+        int optionStart = content.size() + 2;
         int[] selected = {0};
         paintSelection(labels, optionStart, options, selected[0]);
-        Runnable snapshot = () -> dump(title, display, optionStart, options, selected[0], frame, panel);
+        Runnable snapshot = () -> dump(title, labels, optionStart, options, selected[0], frame, panel);
 
         bind(frame, "unimute-choice-up", KeyEvent.VK_UP, new AbstractAction() {
             @Override
@@ -424,7 +424,7 @@ public final class LaunchChoiceWindow {
     }
 
     /** 窗口证据：png 给人看，txt 给脚本判（逐行 + 选中下标）。 */
-    private static void dump(String title, List<String> display, int optionStart, List<String> options,
+    private static void dump(String title, List<JLabel> labels, int optionStart, List<String> options,
                              int selected, JFrame frame, JPanel panel) {
         String configured = System.getProperty(DUMP_PROPERTY, "");
         if (configured.isBlank()) {
@@ -437,8 +437,9 @@ public final class LaunchChoiceWindow {
             mirror.append("title: ").append(title).append('\n');
             mirror.append("options: ").append(options.size()).append(" selected=").append(selected)
                     .append(" optionStart=").append(optionStart).append('\n');
-            for (int index = 0; index < display.size(); index++) {
-                mirror.append("row ").append(index).append(": ").append(display.get(index)).append('\n');
+            // 抄的是控件里**当前**的文字，不是最初那次排版的副本：自述必须等于屏幕。
+            for (int index = 0; index < labels.size(); index++) {
+                mirror.append("row ").append(index).append(": ").append(labels.get(index).getText()).append('\n');
             }
             Path textFile = directory.resolve("launchchoice-page.txt");
             Files.writeString(textFile, mirror.toString(), StandardCharsets.UTF_8);

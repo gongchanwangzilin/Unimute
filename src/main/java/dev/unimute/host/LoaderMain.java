@@ -367,6 +367,12 @@ public final class LoaderMain {
         }
         return switch (verdict) {
             case LoaderPipeline.Verdict.Planned planned -> {
+                // 冲突仲裁的位置是钉死的：转换与依赖求值之后（verdict 已经算出来）、装载之前
+                // （RuntimeKernel 还没起）。拦下就到此为止，绝不「先跑起来再说」。
+                Integer arbitrationExit = arbitrate(planned, modJars, out);
+                if (arbitrationExit != null) {
+                    yield arbitrationExit;
+                }
                 // 内核必须复用这份索引（按注入层真正收到的宿主类建），不许自己再建一份——
                 // 两份索引分叉过一次，方向是把正常模组判死。
                 RuntimeKernel.Outcome kernel = RuntimeKernel.run(modJars, index, TRACE_TICKS);
@@ -494,6 +500,86 @@ public final class LoaderMain {
      *
      * @return 写出成功返回 {@value #EXIT_PLANNED}；写不出来返回 {@value #EXIT_ERROR}（IO 故障不是判决）
      */
+    /**
+     * 启动前冲突仲裁。
+     *
+     * <p>数据位置：规则在仓库根的 {@code rules/}（{@code compat-families.json}、{@code overlap-scope.json}），
+     * 玩家的选择写在 {@code <mods 根的上一级>/config/unimute/conflict-choices.json}；{@code domain-ledgers.json}
+     * 与注入面目录缺席是正常形态（{@code LaunchArbitration} 自己会记 {@code note}）。
+     *
+     * <p>三种结局都合法且必须区分：没结论放行（返回空）、有结论且玩家选了（应用后放行）、
+     * 有结论但问不到玩家（拒绝装载，{@link LaunchChoice#UNAVAILABLE}）。**不许替玩家挑边**。
+     *
+     * @return 需要中止时的退出码；放行时为空
+     */
+    private static Integer arbitrate(LoaderPipeline.Verdict.Planned planned, List<Path> modJars, PrintStream out)
+            throws IOException {
+        Map<String, Path> byFileName = new TreeMap<>();
+        for (Path jar : modJars) {
+            byFileName.put(jar.getFileName().toString(), jar);
+        }
+        Path modsRoot = modJars.isEmpty()
+                ? Path.of("mods").toAbsolutePath()
+                : modJars.get(0).toAbsolutePath().getParent();
+        dev.unimute.host.arbitration.LaunchArbitration.Inputs inputs =
+                new dev.unimute.host.arbitration.LaunchArbitration.Inputs(
+                        modsRoot,
+                        Path.of("rules/compat-families.json"),
+                        Path.of("rules/overlap-scope.json"),
+                        Path.of("preflight/injection-surface"),
+                        Path.of("contracts/domain-ledgers.json"),
+                        modsRoot.resolve("..").normalize().resolve("config/unimute")
+                                .resolve(dev.unimute.host.arbitration.LaunchArbitration.CHOICES_FILE));
+        List<dev.unimute.host.arbitration.ArbitrationArtifact> artifacts =
+                dev.unimute.host.arbitration.ArbitrationArtifact.fromIr(planned.mods(), byFileName);
+        java.time.Instant now = java.time.Instant.now();
+        dev.unimute.host.arbitration.LaunchArbitration.Prepared prepared =
+                dev.unimute.host.arbitration.LaunchArbitration.prepare(inputs, artifacts, List.of(), now);
+        // 观测行照印，且「印了就不折成 0」：这批行是玩家与开发者判断「到底有没有冲突」的唯一依据。
+        for (String line : dev.unimute.host.arbitration.LaunchArbitration.reportLines(prepared)) {
+            out.println("arbitration " + line);
+        }
+        if (!prepared.blocked()) {
+            return null;
+        }
+        // 无法选择的结论（全局影响这一类）不能问「选哪边」，只能拒绝并把理由印全。
+        for (dev.unimute.host.arbitration.ArbitrationFinding finding : prepared.result().blockingFindings()) {
+            if (finding.options() == dev.unimute.host.arbitration.ArbitrationFinding.Options.BLOCKED) {
+                out.println("REFUSED code=" + LaunchChoice.UNAVAILABLE + " subject=" + finding.subject()
+                        + " reason=这条结论没有可选项（不是玩家能选的冲突） detail=" + finding.logLine());
+                return EXIT_REFUSED;
+            }
+        }
+        // 规则指纹与 prepare 用的是同一份文件：缺文件时 fingerprint 为空串、problems 记下原因，
+        // 这里照打不留白——「没有规则」与「规则读坏了」在玩家那里长得一样，在日志里必须分开。
+        dev.unimute.host.arbitration.CompatFamilies.Rules rules =
+                dev.unimute.host.arbitration.CompatFamilies.load(inputs.rules());
+        rules.problems().forEach(problem -> out.println("arbitration note rules: " + problem));
+        String rulesFingerprint = rules.fingerprint();
+        for (dev.unimute.host.arbitration.ArbitrationFinding finding : prepared.toAsk()) {
+            java.util.Optional<LaunchChoice> ui = LaunchChoice.installed();
+            if (ui.isEmpty()) {
+                out.println("REFUSED code=" + LaunchChoice.UNAVAILABLE + " subject=" + finding.subject()
+                        + " reason=有冲突需要玩家裁决，但当前没有可用的选择界面（无头启动或界面未装上）；"
+                        + "我们不替你挑边 detail=" + finding.logLine());
+                return EXIT_REFUSED;
+            }
+            java.util.Optional<dev.unimute.host.arbitration.ArbitrationDecision> decision =
+                    ui.get().choose(finding);
+            if (decision.isEmpty()) {
+                out.println("REFUSED code=" + LaunchChoice.UNAVAILABLE + " subject=" + finding.subject()
+                        + " reason=玩家关窗或没有选择；我们不替你挑边 detail=" + finding.logLine());
+                return EXIT_REFUSED;
+            }
+            dev.unimute.host.arbitration.LaunchArbitration.Applied applied =
+                    dev.unimute.host.arbitration.LaunchArbitration.decide(
+                            inputs, finding, decision.get(), rulesFingerprint, artifacts, java.time.Instant.now());
+            out.println("arbitration applied subject=" + applied.finding().subject()
+                    + " chose=" + applied.choice().chose() + " " + applied.outcome().summaryLine());
+        }
+        return null;
+    }
+
     private static int dumpUnmapped(
             LoaderPipeline.Verdict verdict, Path target, PrintStream out, PrintStream err) throws IOException {
         if (target == null) {

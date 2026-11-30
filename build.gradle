@@ -68,6 +68,9 @@ dependencies {
     compileOnly files('libs/fastutil-8.5.9.jar')   // sha256 9578bf2a1700cf20d21746a2ee89e57ba1abbd37fa9feda68ff5e9a28473a7f9
     // authlib：同上，`com.mojang:authlib:4.0.43` 在 1.20.1-47.4.28.json 的 libraries 里；ServerChatEvent 的签名带 GameProfile。
     compileOnly files('libs/authlib-4.0.43.jar')   // sha256 697043d19e0b84b04f011dbec1bec3d80c04d8c468e7e4c6b221c0183bc1c0ef
+    // datafixerupper：同上，`com.mojang:datafixerupper:6.0.8` 在 1.20.1-47.4.28.json 的 libraries 里；
+    // SaplingGrowTreeEvent 走的 method_40264 签名带 com.mojang.serialization.Keyable。
+    compileOnly files('libs/datafixerupper-6.0.8.jar')   // sha256 6e38e9fc5404be7e45189aa14ca6058bc85df20d6760a212b6d48e666abf0fef
 
     // 这两个包**运行期本来就在**：1.20.1 官方 version json 的 libraries 里列着它们，HostLauncher 把 libraries
     // 当宿主加载器的父链，所以模组与我们自己的垫片在运行期都能看见真包。缺的只是编译期可见性——没有它们，

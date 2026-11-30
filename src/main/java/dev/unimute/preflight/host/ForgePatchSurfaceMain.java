@@ -293,6 +293,11 @@ public final class ForgePatchSurfaceMain {
                 "surface.members.removed=" + memberRemoved,
                 "surface.members.access.changed=" + memberAccess,
                 "surface.members.compared=" + memberCompared,
+                // 表里每一行都是**差集**：两侧都有且 access 相同的成员是 identity，不出行。
+                // 不把这个数写出来，读的人只能看到「表小了」，分不清「少了」与「本来就不该有」。
+                "surface.members.identity=" + (memberCompared - memberAccess),
+                "surface.row.rule=只出一行差集：identity（原版已有且 access 相同）不出行，计数见 surface.members.identity；"
+                        + "未解析的行整条列出并带原因；不存在第三种静默丢弃",
                 "surface.members.unresolved.name=" + memberUnresolved,
                 "surface.rows=" + written,
                 "surface.members.unmapped.names=" + unmappedMembers[0],

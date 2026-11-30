@@ -34,5 +34,21 @@ public enum ArgGapCode {
      * {@code targetMethod + targetDescriptor} 这一维落点，装不下「名字匹配全部重载」，
      * 所以这类声明现在放弃而不是按名字猜一个重载。
      */
-    SELECTOR_WITHOUT_DESCRIPTOR_UNSUPPORTED
+    SELECTOR_WITHOUT_DESCRIPTOR_UNSUPPORTED,
+
+    /**
+     * {@code @At(target=…)} 用了量词或正则：{@code name*}、{@code name+}、{@code /pattern/}。
+     *
+     * <p>上游把 {@code at.target} 当成员选择器解析（{@code TargetSelector.java:394-404} 分派
+     * {@code MemberMatcher}/{@code MemberInfo}），量词合法；本骨架这一维只装得下名字+描述符。
+     */
+    AT_TARGET_SHAPE_UNIMPLEMENTED,
+
+    /**
+     * {@code @At(target=…)} 是合法的不带描述符形态（{@code mix}、{@code Sink.mix}）。
+     *
+     * <p>上游 {@code BeforeInvoke.java:170} 把 {@code getDesc() == null} 的选择器当正常输入，随后退到
+     * permissive 二次搜索；我们装不下「按名字匹配全部候选」，所以这条声明放弃而不是猜一个成员。
+     */
+    AT_TARGET_WITHOUT_DESCRIPTOR_UNSUPPORTED
 }

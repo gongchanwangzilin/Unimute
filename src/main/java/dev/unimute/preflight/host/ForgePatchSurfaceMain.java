@@ -12,6 +12,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.zip.ZipEntry;
@@ -397,7 +398,7 @@ public final class ForgePatchSurfaceMain {
         }
 
         private void add(String name, String descriptor, int access, HostNameMappings.MemberKind kind) {
-            String reason = unresolvedReason(name, descriptor, kind);
+            String reason = unresolvedReason(name, descriptor, kind).orElse(null);
             String projected = projectMember(name, descriptor, kind);
             String projectedDescriptor = project(descriptor);
             members.put(projected + projectedDescriptor, new Member(projected, projectedDescriptor, access, reason));
@@ -407,12 +408,19 @@ public final class ForgePatchSurfaceMain {
          * 名字投影失败时，说清缺的是哪一跳、缺哪张表——这一栏不进差集，但必须能回答
          * 「这些里面有没有真的新增成员藏在里面」。
          */
-        private String unresolvedReason(String name, String descriptor, HostNameMappings.MemberKind kind) {
-            if (toTarget == null || memberNames == null || rawName == null || name.startsWith("<")) {
-                return null;
-            }
+        private Optional<String> unresolvedReason(String name, String descriptor, HostNameMappings.MemberKind kind) {
+            // 三张表缺一张、或名字是 <init>/<clinit> 这类构造名时，这一栏没有「为什么没对上」可言：
+            // 用 Optional 链表达「有表才谈原因」，不留一个 null 守卫直接返回。
+            return Optional.ofNullable(rawName)
+                    .flatMap(owner -> Optional.ofNullable(toTarget)
+                            .flatMap(target -> Optional.ofNullable(memberNames)
+                                    .filter(names -> !name.startsWith("<"))
+                                    .flatMap(names -> reasonAgainst(name, descriptor, kind))));
+        }
+
+        private Optional<String> reasonAgainst(String name, String descriptor, HostNameMappings.MemberKind kind) {
             if (toSrg != null && !toSrg.covers(rawName)) {
-                return "owner-not-in-mojmap-srg";
+                return Optional.of("owner-not-in-mojmap-srg");
             }
             // owner 必须先投到成员表的源命名空间再查行数：`srg-intermediary` 的键是 SRG 类名，
             // 拿 mojmap 原名去数永远得 0，于是每个类都被判成 identity、差集里凭空多出几千条「新增」。
@@ -426,16 +434,16 @@ public final class ForgePatchSurfaceMain {
                 // SRG 名，它天然属于「本该有行」的那一类。表里没行时不能推成 identity——上一版这么推，
                 // 差集里凭空多出 160 条「新增」（实测 added 91→251，全是桥接/合成成员）。
                 return isSrgName(name)
-                        ? "srg-name-without-intermediary-row（SRG 名却查不到行：桥接/合成成员，计入我方缺口）"
-                        : null;
+                        ? Optional.of("srg-name-without-intermediary-row（SRG 名却查不到行：桥接/合成成员，计入我方缺口）")
+                        : Optional.empty();
             }
             if (memberNames.mappedMember(ownerKey, name, descriptorKey, kind).isPresent()) {
-                return null;
+                return Optional.empty();
             }
             if (toSrg != null && descriptorTypesUncovered(descriptor)) {
-                return "descriptor-type-not-in-mojmap-srg";
+                return Optional.of("descriptor-type-not-in-mojmap-srg");
             }
-            return "name-not-in-srg（SRG 只登记原版成员，所以这一档只能是补丁自己加的名字）";
+            return Optional.of("name-not-in-srg（SRG 只登记原版成员，所以这一档只能是补丁自己加的名字）");
         }
 
         private boolean descriptorTypesUncovered(String descriptor) {

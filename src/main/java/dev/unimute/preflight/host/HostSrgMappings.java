@@ -77,10 +77,11 @@ public final class HostSrgMappings {
 
     /** 两跳解析：mojmap owner + SRG 成员 → mojmap 成员。没有官方表时返回空（不是「不存在」）。 */
     private Optional<String> twoHopOfficial(String className, String memberText) {
-        if (official.isEmpty()) {
-            return Optional.empty();
-        }
-        HostNameMappings proguard = official.get();
+        return official.flatMap(proguard -> twoHopWith(proguard, className, memberText));
+    }
+
+    /** 两跳里真正要官方表的那一段：没有表就不调用它（{@cite Optional#flatMap} 已经表达过）。 */
+    private Optional<String> twoHopWith(HostNameMappings proguard, String className, String memberText) {
         String mojmapOwner = className.replace('/', '.').replace('.', '/');
         String obfOwner = proguard.sourceClassNameOrSame(mojmapOwner);
         String name = nameOf(memberText);

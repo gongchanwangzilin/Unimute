@@ -861,10 +861,10 @@ public final class HostIndexJarBuilder {
 
     private static int methodsWithCode(Iterable<byte[]> classes) {
         int[] count = new int[1];
-        for (byte[] bytes : classes) {
-            if (bytes == null) {
-                continue;
-            }
+        // 先筛掉空条目再遍历：null 表示「这份表里没有这一格的字节」，不是一条要跳过的方法体。
+        java.util.List<byte[]> present = new java.util.ArrayList<>();
+        classes.forEach(bytes -> java.util.Optional.ofNullable(bytes).ifPresent(present::add));
+        for (byte[] bytes : present) {
             new ClassReader(bytes).accept(new ClassVisitor(Opcodes.ASM9) {
                 @Override
                 public MethodVisitor visitMethod(int access, String name, String descriptor, String signature,

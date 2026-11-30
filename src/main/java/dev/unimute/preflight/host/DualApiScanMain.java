@@ -351,9 +351,19 @@ public final class DualApiScanMain {
             Map<String, Integer> flat,
             String where,
             String state) {
-        if (internalName == null) {
-            return;
-        }
+        // 没有内部名的记录本就无从归属域：用 Optional 表达「有才记」，不留一个静默 return 分支。
+        java.util.Optional.ofNullable(internalName).ifPresent(name -> recordFor(name, note, byDomain,
+                afterBranch, flat, where, state));
+    }
+
+    private static void recordFor(
+            String internalName,
+            String note,
+            Map<String, TreeSet<String>> byDomain,
+            Map<String, Integer> afterBranch,
+            Map<String, Integer> flat,
+            String where,
+            String state) {
         for (Domain domain : DOMAINS) {
             for (Family family : domain.families()) {
                 if (!internalName.startsWith(family.prefix())) {

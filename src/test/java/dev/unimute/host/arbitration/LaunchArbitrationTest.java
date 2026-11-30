@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dev.unimute.boot.launchchoice.LaunchChoiceScreen;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -76,7 +75,7 @@ class LaunchArbitrationTest {
         assertTrue(LaunchArbitration.reportLines(first).stream().anyMatch(line -> line.startsWith("arbitration ask=1")));
 
         ArbitrationFinding finding = first.toAsk().get(0);
-        LaunchChoiceScreen screen = new LaunchChoiceScreen(finding);
+        LaunchChoiceModel screen = new LaunchChoiceModel(finding);
         int keepSodium = -1;
         for (int index = 0; index < screen.options().size(); index++) {
             if (screen.options().get(index).label().equals("Keep sodium")) {
@@ -121,7 +120,7 @@ class LaunchArbitrationTest {
         LaunchArbitration.Inputs inputs = inputs(modsRoot);
 
         LaunchArbitration.Prepared first = LaunchArbitration.prepare(inputs, artifacts, List.of(), T1);
-        LaunchChoiceScreen screen = new LaunchChoiceScreen(first.toAsk().get(0));
+        LaunchChoiceModel screen = new LaunchChoiceModel(first.toAsk().get(0));
         screen.selectOption(screen.options().size() - 1);
         LaunchArbitration.decide(inputs, first.toAsk().get(0), screen.confirm(), "fp0", artifacts, T1);
 

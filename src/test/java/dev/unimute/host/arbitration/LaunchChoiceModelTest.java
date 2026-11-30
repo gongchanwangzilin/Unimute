@@ -1,28 +1,21 @@
-package dev.unimute.boot.launchchoice;
+package dev.unimute.host.arbitration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dev.unimute.host.arbitration.ArbitrationDecision;
-import dev.unimute.host.arbitration.ArbitrationFinding;
-import dev.unimute.host.arbitration.Arbitrator;
-import dev.unimute.host.arbitration.CompatFamilies;
-import dev.unimute.host.arbitration.DependencyClosure;
-import dev.unimute.host.arbitration.DomainLedger;
-import dev.unimute.host.arbitration.InjectionSurface;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 /**
- * 选择界面模型：两侧并排、默认展开两层、选项数量、只有 ASCII、决定带走的移出清单。
+ * 内容模型：只出内容、不出排版；选项数量、默认展开深度、文件名清单、ASCII 硬闸。
  *
- * <p>这里没有一行 GL 调用，所以停跑令期间也能验证界面逻辑；绘制归 L6，接线只有一处。
+ * <p>模型里不许出现分隔线、光标、列宽补齐——那是 L6 窗口的事。这里断言它<b>没有</b>这些形态，
+ * 因为「谁出内容、谁出显示」这条边界退回去的方式，就是有人图省事把排版又写回模型里。
  */
-class LaunchChoiceScreenTest {
+class LaunchChoiceModelTest {
 
     private static ArbitrationFinding familyFinding(int dependents) {
         List<DependencyClosure.Node> leaves = new java.util.ArrayList<>();
@@ -31,8 +24,7 @@ class LaunchChoiceScreenTest {
                     2,
                     "addon" + index,
                     "addon" + index + ".jar",
-                    List.of(new DependencyClosure.Node(
-                            3, "leaf" + index, "leaf" + index + ".jar", List.of()))));
+                    List.of(new DependencyClosure.Node(3, "leaf" + index, "leaf" + index + ".jar", List.of()))));
         }
         DependencyClosure.Node rootB = new DependencyClosure.Node(1, "embeddium", "embeddium.jar", leaves);
         DependencyClosure.Closure closureB = new DependencyClosure.Closure(
@@ -44,7 +36,7 @@ class LaunchChoiceScreenTest {
                 ArbitrationFinding.Kind.FAMILY_EXCLUSIVE,
                 CompatFamilies.Severity.CRITICAL,
                 "render-backend",
-                "Only one render backend can load: sodium, embeddium.",
+                "Only one render-backend can load: sodium, embeddium.",
                 "Each of them replaces the same part of the game.",
                 List.of("member=sodium", "member=embeddium"),
                 "Choose the one you want to keep.",
@@ -58,42 +50,30 @@ class LaunchChoiceScreenTest {
 
     @Test
     void chooseOneOffersThreeOptions() {
-        LaunchChoiceScreen screen = new LaunchChoiceScreen(familyFinding(3));
+        LaunchChoiceModel model = new LaunchChoiceModel(familyFinding(3));
 
-        assertEquals(3, screen.options().size(), "选 A / 选 B / 两个都不启用");
-        assertEquals(List.of("a", "b", "none"), screen.options().stream().map(LaunchChoiceScreen.Option::id).toList());
+        assertEquals(3, model.optionCount(), "选 A / 选 B / 两个都不启用");
+        assertEquals(List.of("a", "b", "none"), model.options().stream().map(LaunchChoiceModel.Option::id).toList());
+        assertEquals(3, model.decisions().size());
     }
 
     @Test
-    void defaultDepthIsTwoLevels() {
-        LaunchChoiceScreen screen = new LaunchChoiceScreen(familyFinding(2));
-        assertEquals(2, screen.expandedDepth());
+    void linesCarryNoLayout() {
+        LaunchChoiceModel model = new LaunchChoiceModel(familyFinding(2));
 
-        List<String> lines = screen.render(122);
-        assertTrue(lines.stream().anyMatch(line -> line.contains("L1")), lines.toString());
-        assertTrue(lines.stream().anyMatch(line -> line.contains("L2")), lines.toString());
-        assertTrue(lines.stream().anyMatch(line -> line.contains("folded")), "默认只展开两层，第三层折叠");
-        assertTrue(lines.stream().anyMatch(line -> line.contains("(1 file)")),
-                "文件数就说文件数，别写「jar」让玩家以为是模组数：" + lines);
-        int moves = screen.options().get(screen.selectedOption()).disabledArtifacts().size();
-        assertTrue(lines.stream().anyMatch(line -> line.contains("(moves " + moves + " files)")),
-                "移出清单要写清是几个文件：" + lines);
-        assertTrue(lines.stream().anyMatch(line -> line.trim().startsWith("- ")),
-                "要让玩家看见移的是哪几个文件：" + lines);
-        assertTrue(lines.stream().anyMatch(line -> line.contains("manifest.json")),
-                "恢复入口必须出现在界面上：" + lines);
-
-        screen.expand();
-        assertEquals(3, screen.expandedDepth());
-        screen.collapse();
-        assertEquals(2, screen.expandedDepth());
+        for (String line : model.lines()) {
+            assertFalse(line.contains("====="), "分隔线是显示层的事：" + line);
+            assertFalse(line.startsWith(">"), "光标是显示层的事：" + line);
+            assertFalse(line.contains(" | "), "两栏排版是显示层的事：" + line);
+        }
+        assertTrue(model.lines().get(0).startsWith("CRITICAL - "), model.lines().get(0));
     }
 
     @Test
-    void renderIsAsciiOnly() {
-        LaunchChoiceScreen screen = new LaunchChoiceScreen(familyFinding(1));
+    void linesAreAsciiOnly() {
+        LaunchChoiceModel model = new LaunchChoiceModel(familyFinding(1));
 
-        for (String line : screen.render(100)) {
+        for (String line : model.lines()) {
             for (char c : line.toCharArray()) {
                 assertTrue(c <= 0x7E, "早期界面只许 ASCII，出现 " + (int) c + " 就是方框：" + line);
             }
@@ -101,17 +81,58 @@ class LaunchChoiceScreenTest {
     }
 
     @Test
-    void confirmCarriesTheDisabledArtifactsOfTheHighlightedOption() {
-        LaunchChoiceScreen screen = new LaunchChoiceScreen(familyFinding(2));
-        screen.selectOption(0);
+    void defaultDepthIsTwoLevelsAndFoldsTheRest() {
+        LaunchChoiceModel model = new LaunchChoiceModel(familyFinding(2));
+        assertEquals(2, model.expandedDepth());
 
-        ArbitrationDecision decision = screen.confirm();
+        List<String> rows = model.treeRows(model.finding().sides().get(1));
+        assertTrue(rows.stream().anyMatch(row -> row.startsWith("L1")), rows.toString());
+        assertTrue(rows.stream().anyMatch(row -> row.startsWith("L2") && row.contains("more")),
+                "默认只展开两层，第三层折起来要说清还有几个：" + rows);
+        assertFalse(rows.stream().anyMatch(row -> row.startsWith("L3")), "折叠的那层不许出现在行里：" + rows);
+
+        model.expand();
+        assertEquals(3, model.expandedDepth());
+        assertTrue(model.treeRows(model.finding().sides().get(1)).stream()
+                        .anyMatch(row -> row.startsWith("L3")),
+                "展开后第三层可见");
+        model.collapse();
+        assertEquals(2, model.expandedDepth());
+    }
+
+    @Test
+    void optionLineNamesTheFilesItWouldMove() {
+        LaunchChoiceModel model = new LaunchChoiceModel(familyFinding(2));
+        LaunchChoiceModel.Option option = model.options().get(0);
+
+        String line = model.optionLine(option);
+
+        assertTrue(line.startsWith("Keep sodium - moves 5 files: "), line);
+        assertTrue(line.contains("embeddium.jar") && line.contains("addon0.jar"), "要列出文件名：" + line);
+    }
+
+    @Test
+    void longFileListsAreTruncatedWithACount() {
+        ArbitrationFinding finding = familyFinding(8);
+        LaunchChoiceModel model = new LaunchChoiceModel(finding);
+
+        String line = model.optionLine(model.options().get(0));
+
+        assertTrue(line.contains("... and"), "超过 5 个要写清还有多少：" + line);
+    }
+
+    @Test
+    void confirmCarriesTheDisabledArtifactsOfTheHighlightedOption() {
+        LaunchChoiceModel model = new LaunchChoiceModel(familyFinding(2));
+        model.selectOption(0);
+
+        ArbitrationDecision decision = model.confirm();
 
         assertEquals("a", decision.chose());
         assertEquals(List.of("addon0.jar", "addon1.jar", "embeddium.jar", "leaf0.jar", "leaf1.jar"),
-                decision.disabledArtifacts(),
-                "留 A 就要把 B 和依赖 B 的一起移走");
+                decision.disabledArtifacts(), "留 A 就要把 B 和依赖 B 的一起移走");
         assertEquals("fp123", decision.fingerprint());
+        assertEquals(ArbitrationFinding.Kind.FAMILY_EXCLUSIVE, decision.kind());
     }
 
     @Test
@@ -128,7 +149,7 @@ class LaunchChoiceScreenTest {
                 "sodium.jar",
                 "sodium.jar rewrites 6 shared targets.",
                 "Everything that touches those targets is rewritten under its feet.",
-                List.of("affected=1"),
+                List.of("affected_mods=1"),
                 "Keep it or keep your gameplay.",
                 dev.unimute.failure.AttributionTable.Debt.MOD_CONFLICT,
                 List.of(
@@ -137,15 +158,15 @@ class LaunchChoiceScreenTest {
                 ArbitrationFinding.Options.KEEP_IT_OR_GAMEPLAY,
                 "fpImpact");
 
-        LaunchChoiceScreen screen = new LaunchChoiceScreen(impact);
+        LaunchChoiceModel model = new LaunchChoiceModel(impact);
 
-        assertEquals(List.of("it", "gameplay"), screen.options().stream().map(LaunchChoiceScreen.Option::id).toList(),
+        assertEquals(List.of("it", "gameplay"), model.options().stream().map(LaunchChoiceModel.Option::id).toList(),
                 "只有两个选项，没有「都留，先跑跑看」");
-        assertEquals(List.of("sodium.jar"), screen.options().get(1).disabledArtifacts());
+        assertEquals(List.of("sodium.jar"), model.options().get(1).disabledArtifacts());
     }
 
     @Test
-    void warningAndBlockedFindingsDoNotOpenAChoiceScreen() {
+    void warningAndBlockedFindingsDoNotOpenAChoice() {
         ArbitrationFinding warning = new ArbitrationFinding(
                 ArbitrationFinding.Kind.FAMILY_WARNING,
                 CompatFamilies.Severity.WARNING,
@@ -155,14 +176,13 @@ class LaunchChoiceScreenTest {
                 List.of(),
                 "remedy",
                 dev.unimute.failure.AttributionTable.Debt.MOD_CONFLICT,
-                List.of(
-                        new ArbitrationFinding.Side("a", "jei", List.of("jei"), List.of("jei.jar"),
-                                DependencyClosure.dependents(List.of("jei"), List.of()))),
+                List.of(new ArbitrationFinding.Side("a", "jei", List.of("jei"), List.of("jei.jar"),
+                        DependencyClosure.dependents(List.of("jei"), List.of()))),
                 ArbitrationFinding.Options.WARN_ONLY,
                 "fpw");
 
-        assertFalse(LaunchChoiceScreen.needsChoice(warning));
-        assertThrows(IllegalArgumentException.class, () -> new LaunchChoiceScreen(warning));
+        assertFalse(LaunchChoiceModel.needsChoice(warning));
+        assertThrows(IllegalArgumentException.class, () -> new LaunchChoiceModel(warning));
     }
 
     @Test
@@ -175,11 +195,10 @@ class LaunchChoiceScreenTest {
                 DomainLedger.Ledger.absent("x"),
                 List.of()));
 
-        List<String> lines = LaunchChoiceScreen.summaryLines(result);
+        List<String> lines = LaunchChoiceModel.summaryLines(result);
 
         assertEquals("Unimute - conflict check before launch", lines.get(0));
         assertTrue(lines.stream().anyMatch(line -> line.contains("No conflicts detected")), lines.toString());
-        assertTrue(lines.stream().anyMatch(line -> line.equals("Nothing is loaded until you decide.")));
-        assertTrue(Optional.of(lines).isPresent());
+        assertEquals("Nothing is loaded until you decide.", lines.get(lines.size() - 1));
     }
 }

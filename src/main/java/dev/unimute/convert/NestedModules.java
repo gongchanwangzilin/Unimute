@@ -269,6 +269,13 @@ public final class NestedModules {
             }
             entries.addAll(((Step.One) nested).entries());
         }
+        if (entries.isEmpty()) {
+            // 「零条目 + 零说明」是静默少算：调用方拿到空清单时无法区分「这件不是模组」和
+            // 「我们把它丢了」。外层与内嵌都没有描述符时必须有这一行，且在条数上自证扫过哪几层。
+            notes.add("NOT_A_MOD artifact=" + jar.fileName()
+                    + " reason=外层没有模组描述符，内嵌的 " + jar.nestedJars().size()
+                    + " 层里也没有带描述符的模组：判「不是模组（库 jar）」，不按制品缺陷计、不进缺口台账");
+        }
         return new Result.Collected(entries, notes);
     }
 

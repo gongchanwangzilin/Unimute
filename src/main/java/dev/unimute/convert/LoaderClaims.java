@@ -135,23 +135,35 @@ public final class LoaderClaims {
             .reversed()
             .thenComparingInt(claim -> TIE_ORDER.indexOf(claim.format()));
 
-    /** 事件码：有结论，但按的是固定序（证据级完全相同，且编号串没给答案）。 */
-    public static final String CODE_CLASSIFY_TIE = "CLASSIFY_TIE";
+    // 事件码一律引用登记表，不许在这里手抄一遍字面量：抄对了只是今天对，改一处名字不会有编译错误，
+    // 报表按码聚合时会静默分叉（审计器把这种形态叫 const-drift）。
 
-    /** 事件码：证据级平票，由编号串判开。 */
+    /** 事件码：有结论，但按的是固定序（证据级完全相同，且编号串没给答案）。 */
+    public static final String CODE_CLASSIFY_TIE = dev.unimute.failure.EventCodes.CLASSIFY_TIE;
+
+    /**
+     * 事件码：证据级平票，由编号串判开。
+     *
+     * <p><b>这一条还没进 {@code failure/EventCodes}</b>（那是主的路径）。在它登记之前，本码在报表里
+     * 会被算成「未登记事件码」——已在交付报告里单列给主。
+     */
     public static final String CODE_CLASSIFY_TAG = "CLASSIFY_VERSION_TAG";
 
-    /** 事件码：编号串与更高级的证据相反。两条依据都打出来，不静默择一。 */
+    /**
+     * 事件码：编号串与更高级的证据相反。两条依据都打出来，不静默择一。
+     *
+     * <p>同 {@link #CODE_CLASSIFY_TAG}：尚未在 {@code failure/EventCodes} 登记。
+     */
     public static final String CODE_CLASSIFY_TAG_CONTRADICTS = "VERSION_TAG_CONTRADICTS_EVIDENCE";
 
     /** 事件码：有结论，来源是启动器实例、缓存或用户之一。 */
-    public static final String CODE_CLASSIFY_CHOICE = "CLASSIFY_CHOICE";
+    public static final String CODE_CLASSIFY_CHOICE = dev.unimute.failure.EventCodes.CLASSIFY_CHOICE;
 
     /** 事件码：三级都没给证据，按固定序继续。 */
-    public static final String CODE_CLASSIFY_UNKNOWN = "CLASSIFY_UNKNOWN";
+    public static final String CODE_CLASSIFY_UNKNOWN = dev.unimute.failure.EventCodes.CLASSIFY_UNKNOWN;
 
     /** 事件码：实例说的加载器与制品自己的描述符不兼容，实例证据被放弃。 */
-    public static final String CODE_LAUNCHER_CONTRADICTS = "LAUNCHER_CONTRADICTS_ARTIFACT";
+    public static final String CODE_LAUNCHER_CONTRADICTS = dev.unimute.failure.EventCodes.LAUNCHER_CONTRADICTS_ARTIFACT;
 
     /** 来源格式。枚举顺序<b>不参与判定</b>；平票用 {@link #TIE_ORDER}。 */
     public enum Format {

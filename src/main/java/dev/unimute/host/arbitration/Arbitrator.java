@@ -283,16 +283,18 @@ public final class Arbitrator {
         List<String> identities = new ArrayList<>();
         List<String> evidence = new ArrayList<>();
         char id = 'a';
-        for (String modId : present) {
-            List<String> artifacts = artifactsProviding(List.of(modId), input.artifacts());
-            identities.addAll(identitiesOf(artifacts, List.of(modId), input.artifacts()));
+        // 一个 jar 声明多个成员时只算一侧：`embeddium` 的 jar 同时声明 `rubidium`，
+        // 按 modId 分侧会给玩家一个「留 embeddium、去掉 rubidium」的选项，而那是同一个文件，做不出来。
+        for (List<String> group : groupByArtifact(present, input.artifacts())) {
+            List<String> artifacts = artifactsProviding(group, input.artifacts());
+            identities.addAll(identitiesOf(artifacts, group, input.artifacts()));
             sides.add(new ArbitrationFinding.Side(
                     String.valueOf(id++),
-                    modId,
-                    List.of(modId),
+                    String.join("+", group),
+                    group,
                     artifacts,
-                    DependencyClosure.dependents(List.of(modId), input.artifacts())));
-            evidence.add("member=" + modId + " artifacts=" + String.join(",", artifacts));
+                    DependencyClosure.dependents(group, input.artifacts())));
+            evidence.add("member=" + String.join("+", group) + " artifacts=" + String.join(",", artifacts));
         }
         evidence.add("family=" + rule.family() + " kind=" + rule.kind()
                 + " rules=" + input.rules().fingerprint());
@@ -558,6 +560,24 @@ public final class Arbitrator {
     }
 
     // ---------------------------------------------------------------- 共用小工具
+
+    /** 把命中的成员按所在制品归组：同一份文件里的成员合成一侧，顺序确定。 */
+    private static List<List<String>> groupByArtifact(List<String> present, List<ArbitrationArtifact> artifacts) {
+        java.util.LinkedHashMap<String, List<String>> byArtifact = new java.util.LinkedHashMap<>();
+        for (String modId : present) {
+            for (ArbitrationArtifact artifact : artifacts) {
+                if (artifact.modIds().stream().anyMatch(id -> id.equalsIgnoreCase(modId))) {
+                    byArtifact.computeIfAbsent(artifact.fileName(), key -> new ArrayList<>()).add(modId);
+                }
+            }
+        }
+        List<List<String>> groups = new ArrayList<>();
+        for (List<String> group : byArtifact.values()) {
+            group.sort(Comparator.naturalOrder());
+            groups.add(List.copyOf(group));
+        }
+        return List.copyOf(groups);
+    }
 
     private static List<String> artifactsProviding(List<String> modIds, List<ArbitrationArtifact> artifacts) {
         Set<String> wanted = new TreeSet<>();

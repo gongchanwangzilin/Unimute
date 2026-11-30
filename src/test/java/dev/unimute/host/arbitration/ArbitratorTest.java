@@ -224,6 +224,30 @@ class ArbitratorTest {
     }
 
     @Test
+    void twoMemberIdsOfOneJarAreOneSide() {
+        ArbitrationArtifact multi = new ArbitrationArtifact(
+                "embeddium.jar",
+                DependencyClosureTest.sha("embeddium.jar"),
+                false,
+                Optional.empty(),
+                List.of(new ArbitrationArtifact.Member("embeddium", "0.3.31", List.of(), List.of()),
+                        new ArbitrationArtifact.Member("rubidium", "0.3.31", List.of(), List.of())));
+        List<ArbitrationArtifact> artifacts = List.of(simple("sodium.jar", "sodium"), multi);
+
+        Arbitrator.Result result = evaluate(
+                artifacts,
+                rules(family("render-backend", CompatFamilies.Kind.CONFLICT, List.of("sodium", "embeddium", "rubidium"))),
+                Map.of(),
+                List.of());
+
+        ArbitrationFinding finding = result.findings().get(0);
+        assertEquals(2, finding.sides().size(),
+                "一个 jar 声明两个成员只算一侧：按 modId 分会给玩家一个做不到的选项");
+        assertEquals(List.of("embeddium+rubidium"),
+                finding.sides().stream().map(ArbitrationFinding.Side::label).filter(label -> label.contains("+")).toList());
+    }
+
+    @Test
     void oneJarDeclaringTwoModsIsNotADuplicate() {
         ArbitrationArtifact multi = new ArbitrationArtifact(
                 "embeddium.jar",

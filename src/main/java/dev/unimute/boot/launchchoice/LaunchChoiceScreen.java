@@ -157,7 +157,11 @@ public final class LaunchChoiceScreen {
         lines.add("");
         if (width < 60) {
             for (ArbitrationFinding.Side side : finding.sides()) {
-                lines.add("[" + side.id().toUpperCase(java.util.Locale.ROOT) + "] " + side.label());
+                lines.add("[" + side.id().toUpperCase(java.util.Locale.ROOT) + "] " + side.label()
+                        + "  (" + files(side.artifacts().size()) + ")");
+                if (side.closure().affected() > 0) {
+                    lines.add("    " + side.closure().affected() + " mod(s) depend on it");
+                }
                 appendTree(lines, side, "  ");
                 lines.add("");
             }
@@ -167,7 +171,10 @@ public final class LaunchChoiceScreen {
             for (ArbitrationFinding.Side side : finding.sides()) {
                 List<String> pane = new ArrayList<>();
                 pane.add("[" + side.id().toUpperCase(java.util.Locale.ROOT) + "] " + side.label()
-                        + "  (" + side.artifacts().size() + " jar)");
+                        + "  (" + files(side.artifacts().size()) + ")");
+                if (side.closure().affected() > 0) {
+                    pane.add("    " + side.closure().affected() + " mod(s) depend on it");
+                }
                 appendTree(pane, side, "  ");
                 panes.add(pane);
             }
@@ -187,10 +194,17 @@ public final class LaunchChoiceScreen {
         for (int index = 0; index < options.size(); index++) {
             Option option = options.get(index);
             lines.add((index == selectedOption ? " > " : "   ") + option.label()
-                    + "   (moves " + option.disabledArtifacts().size() + " jar)");
+                    + "   (moves " + files(option.disabledArtifacts().size()) + ")");
+            if (index == selectedOption) {
+                for (String name : listed(option.disabledArtifacts())) {
+                    lines.add("       - " + name);
+                }
+            }
         }
         lines.add("");
         lines.add(" Up/Down select   PgUp/PgDn depth=" + expandedDepth + "   Enter confirm   Esc quit");
+        lines.add(" Moved files go to mods/" + dev.unimute.host.arbitration.DisabledMods.DISABLED_DIR
+                + "/<yyyyMMdd-HHmmss>/, listed in manifest.json - restore by moving them back");
         lines.add("=".repeat(Math.max(20, width)));
         ArbitrationSummary.requireAscii(lines);
         return List.copyOf(lines);
@@ -214,6 +228,20 @@ public final class LaunchChoiceScreen {
         for (DependencyClosure.Node child : node.children()) {
             appendNode(lines, child, level + 1, indent + "  ");
         }
+    }
+
+    /** 「几个文件」永远是文件，不是模组：玩家移的是文件，模组数在闭包里另算。 */
+    private static String files(int count) {
+        return count == 1 ? "1 file" : count + " files";
+    }
+
+    /** 列名字：超过 5 个只列前 5 个并说清还有多少——不列名字玩家不知道移的是哪几个。 */
+    private static List<String> listed(List<String> artifacts) {
+        List<String> rows = new ArrayList<>(artifacts.subList(0, Math.min(5, artifacts.size())));
+        if (artifacts.size() > 5) {
+            rows.add("... and " + (artifacts.size() - 5) + " more");
+        }
+        return List.copyOf(rows);
     }
 
     private static String pad(String text, int width) {

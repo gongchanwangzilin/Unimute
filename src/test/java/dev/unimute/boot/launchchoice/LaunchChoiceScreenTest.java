@@ -73,6 +73,15 @@ class LaunchChoiceScreenTest {
         assertTrue(lines.stream().anyMatch(line -> line.contains("L1")), lines.toString());
         assertTrue(lines.stream().anyMatch(line -> line.contains("L2")), lines.toString());
         assertTrue(lines.stream().anyMatch(line -> line.contains("folded")), "默认只展开两层，第三层折叠");
+        assertTrue(lines.stream().anyMatch(line -> line.contains("(1 file)")),
+                "文件数就说文件数，别写「jar」让玩家以为是模组数：" + lines);
+        int moves = screen.options().get(screen.selectedOption()).disabledArtifacts().size();
+        assertTrue(lines.stream().anyMatch(line -> line.contains("(moves " + moves + " files)")),
+                "移出清单要写清是几个文件：" + lines);
+        assertTrue(lines.stream().anyMatch(line -> line.trim().startsWith("- ")),
+                "要让玩家看见移的是哪几个文件：" + lines);
+        assertTrue(lines.stream().anyMatch(line -> line.contains("manifest.json")),
+                "恢复入口必须出现在界面上：" + lines);
 
         screen.expand();
         assertEquals(3, screen.expandedDepth());

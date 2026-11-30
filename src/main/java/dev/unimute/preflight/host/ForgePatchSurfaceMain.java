@@ -1,0 +1,479 @@
+package dev.unimute.preflight.host;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.Enumeration;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.FieldVisitor;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
+
+/**
+ * Forge patch 面差集：原版客户端 vs 打完二进制补丁的客户端，按类与成员三态出表。
+ *
+ * <p>为什么必须有它：Forge 的补丁会给原版类**加成员、改可见性**（`MinecraftServer#nextTickTime` 这类），
+ * 模组按补丁后的签名写着，我们的垫片照原版写就没有那些成员。没有这张差集表，我们只能说
+ * 「垫片缺成员是我们的债」，既没有总量，也分不清「我们没实现」和「这个成员根本不该存在」。
+ *
+ * <p>两侧命名空间不同：原版侧用的是 intermediary（{@code libs/minecraft-1.20.1-intermediary.jar}），
+ * 补丁侧是安装器产出的**混淆名** jar，所以补丁侧的类名与描述符都要先按
+ * official→intermediary 表投影，再按「名字 + 描述符」比较——只按名字比会撞上同描述符的重载。
+ *
+ * <p>产物按内容寻址（文件名带 sha8），旁边 {@code .properties} 写清两侧源的 sha、生成者类指纹、
+ * 三态计数与跳过计数；跳过必须带原因，不许静默。
+ */
+public final class ForgePatchSurfaceMain {
+
+    private enum Kind {
+        CLASS_ADDED,
+        CLASS_REMOVED,
+        CLASS_ACCESS_CHANGED,
+        MEMBER_ADDED,
+        MEMBER_REMOVED,
+        MEMBER_ACCESS_CHANGED,
+        MEMBER_UNRESOLVED
+    }
+
+    /** 一个成员：名字 + 描述符（两侧都投影到 intermediary 之后再比）。 */
+    private record Member(String name, String descriptor, int access, boolean nameResolved) {}
+
+    private record ClassFacts(String name, int access, String superName, Map<String, Member> members) {}
+
+    private ForgePatchSurfaceMain() {}
+
+    public static void main(String[] args) throws IOException {
+        Map<String, String> options = options(args);
+        Path vanillaJar = Path.of(single(options, "vanilla"));
+        Path patchedJar = Path.of(single(options, "patched"));
+        Path mappings = Path.of(single(options, "mappings"));
+        boolean partial = options.getOrDefault("mode", "partial").equals("partial");
+        Path out = Path.of(single(options, "out"));
+
+        HostNameMappings toIntermediary = HostNameMappings.fromTinyV2("intermediary", mappings);
+        // 补丁 jar 的类名是 mojmap、成员名是 SRG（实测 `Minecraft` 里是 `f_90981_` 这类），
+        // 所以类与描述符走 mojmap→intermediary，成员名还要再走一跳 SRG→intermediary。
+        // 只给一张表 = 九成成员按原名放行，差集看起来「全加全删」。
+        HostNameMappings memberNames = options.containsKey("member-mappings")
+                ? HostNameMappings.fromTinyV2("intermediary", Path.of(single(options, "member-mappings")))
+                : null;
+        // SRG 表里成员描述符用的是 SRG 自己的类名（`Lnet/minecraft/src/C_3391_;`，不是 mojmap），
+        // 所以按成员名查之前还要把 owner 与描述符先投到 SRG——这三跳缺一跳就全落空（实测 Optional.empty）。
+        HostNameMappings toSrg = options.containsKey("to-srg")
+                ? HostNameMappings.fromTinyV2("srg", Path.of(single(options, "to-srg")))
+                : null;
+
+        Map<String, ClassFacts> vanilla = read(vanillaJar, null, null, null, null);
+        int[] unmappedMembers = new int[1];
+        Map<String, ClassFacts> patched = read(patchedJar, toIntermediary, memberNames, toSrg, unmappedMembers);
+
+        TreeSet<String> skipped = new TreeSet<>();
+        TreeSet<String> forgeOwn = new TreeSet<>();
+        for (String name : patched.keySet()) {
+            if (vanilla.containsKey(name)) {
+                continue;
+            }
+            if (toIntermediary.covers(name)) {
+                continue;
+            }
+            // 补丁 jar 是个子集：里面既有「补丁改过的原版类」，也有 Forge 自己的 API 类。
+            // 后者（net/minecraftforge/**）不是 patch 面，单列一桶，不许混进「新增类」。
+            (name.startsWith("net/minecraftforge/") || name.startsWith("net/neoforged/")
+                            ? forgeOwn
+                            : skipped)
+                    .add(name);
+        }
+
+        TreeMap<String, List<String>> rows = new TreeMap<>();
+        int classAdded = 0;
+        int classRemoved = 0;
+        int classAccess = 0;
+        int memberAdded = 0;
+        int memberRemoved = 0;
+        int memberAccess = 0;
+        int memberCompared = 0;
+        int memberUnresolved = 0;
+
+        for (ClassFacts patchedFacts : patched.values()) {
+            ClassFacts original = vanilla.get(patchedFacts.name());
+            if (original == null) {
+                if (skipped.contains(patchedFacts.name()) || forgeOwn.contains(patchedFacts.name())) {
+                    continue;
+                }
+                rows.computeIfAbsent(patchedFacts.name(), ignored -> new ArrayList<>())
+                        .add(row(Kind.CLASS_ADDED, patchedFacts.name(), "", "", "", patchedFacts.access(), ""));
+                classAdded++;
+                continue;
+            }
+            List<String> classRows = new ArrayList<>();
+            if (original.access() != patchedFacts.access()) {
+                classRows.add(row(
+                        Kind.CLASS_ACCESS_CHANGED,
+                        patchedFacts.name(),
+                        "",
+                        "",
+                        "",
+                        original.access(),
+                        Integer.toString(patchedFacts.access())));
+                classAccess++;
+            }
+            for (Member member : patchedFacts.members().values()) {
+                if (!member.nameResolved()) {
+                    // 名字没投影成功就不能当成「补丁新增」——那是我们自己没对上，不许算进差集。
+                    classRows.add(row(
+                            Kind.MEMBER_UNRESOLVED,
+                            patchedFacts.name(),
+                            member.name(),
+                            member.descriptor(),
+                            "",
+                            0,
+                            Integer.toString(member.access())));
+                    memberUnresolved++;
+                    continue;
+                }
+                Member before = original.members().get(member.name() + member.descriptor());
+                if (before == null) {
+                    classRows.add(row(
+                            Kind.MEMBER_ADDED,
+                            patchedFacts.name(),
+                            member.name(),
+                            member.descriptor(),
+                            "",
+                            0,
+                            Integer.toString(member.access())));
+                    memberAdded++;
+                    continue;
+                }
+                memberCompared++;
+                if (before.access() != member.access()) {
+                    classRows.add(row(
+                            Kind.MEMBER_ACCESS_CHANGED,
+                            patchedFacts.name(),
+                            member.name(),
+                            member.descriptor(),
+                            "",
+                            before.access(),
+                            Integer.toString(member.access())));
+                    memberAccess++;
+                }
+            }
+            for (Member member : original.members().values()) {
+                if (partial) {
+                    // 子集 jar 里「没有」不等于「被删」——这条判据只有在拿到完整 patched jar 时才成立。
+                    continue;
+                }
+                if (!patchedFacts.members().containsKey(member.name() + member.descriptor())) {
+                    classRows.add(row(
+                            Kind.MEMBER_REMOVED,
+                            patchedFacts.name(),
+                            member.name(),
+                            member.descriptor(),
+                            "",
+                            member.access(),
+                            ""));
+                    memberRemoved++;
+                }
+            }
+            if (!classRows.isEmpty()) {
+                rows.put(patchedFacts.name(), classRows);
+            }
+        }
+        for (ClassFacts original : vanilla.values()) {
+            if (partial) {
+                break;
+            }
+            if (!patched.containsKey(original.name())) {
+                rows.computeIfAbsent(original.name(), ignored -> new ArrayList<>())
+                        .add(row(Kind.CLASS_REMOVED, original.name(), "", "", "", original.access(), ""));
+                classRemoved++;
+            }
+        }
+
+        StringBuilder text = new StringBuilder(
+                "# forge patch surface: vanilla vs patched\n"
+                        + "# columns: kind\tclass\tmember\tdescriptor\tnote\tvanillaAccess\tpatchedAccess\n");
+        int written = 0;
+        for (Map.Entry<String, List<String>> entry : rows.entrySet()) {
+            entry.getValue().sort(String::compareTo);
+            for (String line : entry.getValue()) {
+                text.append(line).append('\n');
+                written++;
+            }
+        }
+        byte[] bytes = text.toString().getBytes(StandardCharsets.UTF_8);
+        String sha = sha256(bytes);
+        Files.createDirectories(out);
+        Path table = out.resolve("forge-47.4.28-surface-" + sha.substring(0, 8) + ".tsv");
+        Files.write(table, bytes);
+
+        int classesChanged = classAccess + countClassesWithMemberChanges(rows);
+        String provenance = String.join(
+                "\n",
+                "surface=" + table.getFileName(),
+                "surface.sha256=" + sha,
+                "format=tsv",
+                "columns=kind,class,member,descriptor,note,vanillaAccess,patchedAccess",
+                "access.encoding=asm-opcodes-decimal",
+                "namespace=intermediary",
+                "source.vanilla.path=" + vanillaJar.toAbsolutePath(),
+                "source.vanilla.sha256=" + sha256(Files.readAllBytes(vanillaJar)),
+                "source.vanilla.classes=" + vanilla.size(),
+                "source.patched.path=" + patchedJar.toAbsolutePath(),
+                "source.patched.sha256=" + sha256(Files.readAllBytes(patchedJar)),
+                "source.patched.classes=" + patched.size(),
+                "source.patched.namespace=official->intermediary",
+                "source.mappings.path=" + mappings.toAbsolutePath(),
+                "source.mappings.sha256=" + sha256(Files.readAllBytes(mappings)),
+                "source.to.srg=" + (options.containsKey("to-srg") ? options.get("to-srg") : "none"),
+                "source.member.mappings=" + (options.containsKey("member-mappings")
+                        ? options.get("member-mappings") + " (sha256="
+                                + sha256(Files.readAllBytes(Path.of(single(options, "member-mappings")))) + ")"
+                        : "none（成员名按原名比）"),
+                "generator=" + ForgePatchSurfaceMain.class.getName(),
+                "generator.class.sha256=" + generatorSha(),
+                "surface.classes.added=" + classAdded,
+                "surface.classes.removed=" + classRemoved,
+                "surface.classes.access.changed=" + classAccess,
+                "surface.classes.changed=" + classesChanged,
+                "surface.members.added=" + memberAdded,
+                "surface.members.removed=" + memberRemoved,
+                "surface.members.access.changed=" + memberAccess,
+                "surface.members.compared=" + memberCompared,
+                "surface.members.unresolved.name=" + memberUnresolved,
+                "surface.rows=" + written,
+                "surface.members.unmapped.names=" + unmappedMembers[0],
+                "surface.mode=" + (partial ? "patch-subset" : "full"),
+                "surface.forge.own.classes=" + forgeOwn.size(),
+                "surface.not.compared=" + (partial ? "removed 类与成员在子集模式下不比" : "none"),
+                "surface.skipped=" + skipped.size(),
+                "skipped.reason=" + (skipped.isEmpty() ? "none" : "补丁侧的类名投影不成 intermediary（无对照）"),
+                "");
+        Path properties = out.resolve(table.getFileName().toString().replace(".tsv", ".properties"));
+        Files.write(properties, provenance.getBytes(StandardCharsets.UTF_8));
+
+        System.out.println("surface classes+" + classAdded + " members+" + memberAdded + " unresolved=" + memberUnresolved
+                + " changed=" + classesChanged
+                + " removed=" + (classRemoved + memberRemoved) + " skipped=" + skipped.size()
+                + " reasons:" + (skipped.isEmpty() ? "none" : "unmapped-class-name"));
+        for (String line : provenance.split("\n")) {
+            if (!line.isBlank()) {
+                System.out.println("  " + line);
+            }
+        }
+        System.out.println("surface " + table);
+        System.out.println("properties " + properties);
+    }
+
+    private static int countClassesWithMemberChanges(TreeMap<String, List<String>> rows) {
+        int count = 0;
+        for (List<String> classRows : rows.values()) {
+            for (String line : classRows) {
+                if (!line.startsWith("CLASS_")) {
+                    count++;
+                    break;
+                }
+            }
+        }
+        return count;
+    }
+
+    private static String row(
+            Kind kind, String owner, String member, String descriptor, String note, int vanilla, String patched) {
+        return kind + "\t" + owner + "\t" + member + "\t" + descriptor + "\t" + note + "\t" + vanilla + "\t" + patched;
+    }
+
+    /**
+     * 读一个 jar 的类事实。
+     *
+     * @param toTarget 为 {@code null} 时按原样读（原版侧已经是 intermediary）；否则把类名与描述符投影到目标命名空间
+     */
+    private static Map<String, ClassFacts> read(
+            Path jar,
+            HostNameMappings toTarget,
+            HostNameMappings memberNames,
+            HostNameMappings toSrg,
+            int[] unmappedOut)
+            throws IOException {
+        Map<String, ClassFacts> classes = new TreeMap<>();
+        int unmapped = 0;
+        try (ZipFile zip = new ZipFile(jar.toFile())) {
+            Enumeration<? extends ZipEntry> entries = zip.entries();
+            while (entries.hasMoreElements()) {
+                ZipEntry entry = entries.nextElement();
+                if (!entry.getName().endsWith(".class")) {
+                    continue;
+                }
+                byte[] bytes = zip.getInputStream(entry).readAllBytes();
+                Collector collector = new Collector(toTarget, memberNames, toSrg);
+                new ClassReader(bytes).accept(
+                        collector,
+                        ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+                ClassFacts facts = collector.facts();
+                if (facts != null) {
+                    classes.put(facts.name(), facts);
+                }
+                unmapped += collector.unmappedMembers();
+            }
+        }
+        if (unmappedOut != null) {
+            unmappedOut[0] = unmapped;
+        }
+        return classes;
+    }
+
+    private static final class Collector extends ClassVisitor {
+        private final HostNameMappings toTarget;
+        private final HostNameMappings memberNames;
+        private final HostNameMappings toSrg;
+        private String rawName;
+        private String name;
+        private int access;
+        private String superName;
+        private final Map<String, Member> members = new TreeMap<>();
+        private int unmappedMembers;
+
+        Collector(HostNameMappings toTarget, HostNameMappings memberNames, HostNameMappings toSrg) {
+            super(Opcodes.ASM9);
+            this.toTarget = toTarget;
+            this.memberNames = memberNames;
+            this.toSrg = toSrg;
+        }
+
+        @Override
+        public void visit(int version, int access, String name, String signature, String superName, String[] interfaces) {
+            this.rawName = name;
+            this.name = project(name);
+            this.access = access;
+            this.superName = superName == null ? null : project(superName);
+        }
+
+        @Override
+        public FieldVisitor visitField(int access, String name, String descriptor, String signature, Object value) {
+            add(name, descriptor, access, HostNameMappings.MemberKind.FIELD);
+            return null;
+        }
+
+        @Override
+        public MethodVisitor visitMethod(
+                int access, String name, String descriptor, String signature, String[] exceptions) {
+            add(name, descriptor, access, HostNameMappings.MemberKind.METHOD);
+            return null;
+        }
+
+        private void add(String name, String descriptor, int access, HostNameMappings.MemberKind kind) {
+            boolean resolved = isResolvable(name, descriptor, kind);
+            String projected = projectMember(name, descriptor, kind);
+            String projectedDescriptor = project(descriptor);
+            members.put(projected + projectedDescriptor, new Member(projected, projectedDescriptor, access, resolved));
+        }
+
+        private boolean isResolvable(String name, String descriptor, HostNameMappings.MemberKind kind) {
+            if (toTarget == null || memberNames == null || rawName == null || name.startsWith("<")) {
+                return true;
+            }
+            String ownerKey = toSrg == null ? rawName : toSrg.classNameOrSame(rawName);
+            String descriptorKey = toSrg == null ? descriptor : toSrg.remapDescriptor(descriptor);
+            return memberNames.mappedMember(ownerKey, name, descriptorKey, kind).isPresent();
+        }
+
+        /**
+         * 成员名也要投影：混淆侧的方法名是 {@code a}/{@code b} 这种，只投影描述符等于什么都没对齐。
+         * 查不到对照就按原名放行并计数——静默按原名放行正是「两侧都对不上而看起来都对」的来源。
+         */
+        private String projectMember(String name, String descriptor, HostNameMappings.MemberKind kind) {
+            if (toTarget == null || rawName == null || name.startsWith("<")) {
+                return name;
+            }
+            HostNameMappings table = memberNames == null ? toTarget : memberNames;
+            String ownerKey = toSrg == null ? rawName : toSrg.classNameOrSame(rawName);
+            String descriptorKey = toSrg == null ? descriptor : toSrg.remapDescriptor(descriptor);
+            java.util.Optional<String> mapped = table.mappedMember(ownerKey, name, descriptorKey, kind);
+            if (mapped.isEmpty()) {
+                unmappedMembers++;
+                return name;
+            }
+            return mapped.get();
+        }
+
+        ClassFacts facts() {
+            return name == null ? null : new ClassFacts(name, access, superName, members);
+        }
+
+        int unmappedMembers() {
+            return unmappedMembers;
+        }
+
+        private String project(String text) {
+            if (toTarget == null || text == null) {
+                return text;
+            }
+            return text.startsWith("(") || text.startsWith("L") || text.contains(";")
+                    ? toTarget.remapDescriptor(text)
+                    : toTarget.classNameOrSame(text);
+        }
+    }
+
+    private static Map<String, String> options(String[] args) {
+        Map<String, String> parsed = new TreeMap<>();
+        String key = null;
+        for (String argument : args) {
+            if (argument.startsWith("--")) {
+                key = argument.substring(2).toLowerCase(Locale.ROOT);
+                continue;
+            }
+            if (key == null) {
+                throw new IllegalArgumentException("参数 " + argument + " 前面没有 --键");
+            }
+            if (parsed.put(key, argument) != null) {
+                throw new IllegalArgumentException("--" + key + " 给了不止一次");
+            }
+        }
+        return parsed;
+    }
+
+    private static String single(Map<String, String> options, String key) {
+        String value = options.get(key);
+        if (value == null) {
+            throw new IllegalArgumentException("--" + key + " 必须给");
+        }
+        return value;
+    }
+
+    private static String sha256(byte[] bytes) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (NoSuchAlgorithmException missing) {
+            throw new IllegalStateException("JVM 没有 SHA-256，产物无法按内容寻址", missing);
+        }
+    }
+
+    /** 生成者本体的指纹：消费方据此分辨「这张表是这一版生成器产的吗」。 */
+    private static String generatorSha() throws IOException {
+        String resource = ForgePatchSurfaceMain.class.getSimpleName() + ".class";
+        java.net.URL location = ForgePatchSurfaceMain.class.getResource(resource);
+        if (location == null) {
+            throw new IllegalStateException("拿不到 " + resource + " 的位置，生成者指纹无从算起");
+        }
+        if (!"file".equals(location.getProtocol())) {
+            throw new IllegalStateException("生成器类文件不在文件系统上（" + location + "），指纹算不了");
+        }
+        try {
+            return sha256(Files.readAllBytes(Path.of(location.toURI())));
+        } catch (java.net.URISyntaxException broken) {
+            throw new IllegalStateException("生成器类文件位置不是合法 URI: " + location, broken);
+        }
+    }
+}

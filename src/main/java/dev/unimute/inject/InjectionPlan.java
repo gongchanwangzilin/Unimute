@@ -1,5 +1,6 @@
 package dev.unimute.inject;
 
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -34,6 +35,7 @@ import java.util.OptionalInt;
  * @param constant         {@code @ModifyConstant} 的 {@code @Constant} 判别式；其余注解为空
  * @param allow            注解的 {@code allow}：匹配数多于它就是硬失败（上游 {@code require} 覆盖 {@code allow}）
  * @param group            处理器方法上的 {@code @Group}：这些注入共同承担的计数要求；生成式成员没有这一维
+ * @param locals           {@code @Inject(locals = …)} 的捕获模式；其余注解只有 {@link LocalsCapture#NO_CAPTURE}
  */
 public record InjectionPlan(
         String targetClass,
@@ -51,7 +53,49 @@ public record InjectionPlan(
         OptionalInt expect,
         Optional<ConstantMatch> constant,
         OptionalInt allow,
-        Optional<InjectionGroup> group) {
+        Optional<InjectionGroup> group,
+        LocalsCapture locals) {
+
+    /**
+     * 兼容构造：不带 {@code @Inject(locals)} 的那一维（其余注解都没有它，本来就没有值可丢）。
+     *
+     * <p>{@code @Inject} 的计划一律走带 {@code locals} 的规范构造——它才是这条维度唯一的载体。
+     */
+    public InjectionPlan(
+            String targetClass,
+            String targetMethod,
+            String targetDescriptor,
+            InjectionKind kind,
+            String handler,
+            Optional<InjectionPoint> at,
+            Optional<dev.unimute.inject.arg.Slice> slice,
+            SourceRef sourceRef,
+            boolean cancellable,
+            String selector,
+            Optional<String> declaredBy,
+            OptionalInt require,
+            OptionalInt expect,
+            Optional<ConstantMatch> constant,
+            OptionalInt allow,
+            Optional<InjectionGroup> group) {
+        this(targetClass, targetMethod, targetDescriptor, kind, handler, at, slice, sourceRef, cancellable,
+                selector, declaredBy, require, expect, constant, allow, group, LocalsCapture.NO_CAPTURE);
+    }
+
+    /**
+     * 换目标类与声明者，其余每一维原样保留（含 {@code locals} 与三个计数）。
+     *
+     * <p>装配层把计划挪到成员的真实声明者身上时走这里：只换「打哪儿」，不许把作者写在注解上的
+     * 捕获模式丢掉——丢一次，处理器就会少收一组局部变量，而字节码照样能生成。
+     */
+    public InjectionPlan withDeclaring(String declaringInternal) {
+        return new InjectionPlan(
+                targetClass.equals(declaringInternal.replace('/', '.'))
+                        ? targetClass
+                        : declaringInternal.replace('/', '.'),
+                targetMethod, targetDescriptor, kind, handler, at, slice, sourceRef, cancellable, selector,
+                Optional.of(declaringInternal), require, expect, constant, allow, group, locals);
+    }
 
     public InjectionPlan {
         targetClass = Texts.require(targetClass, "injectionPlan.targetClass");
@@ -73,6 +117,10 @@ public record InjectionPlan(
         }
         if (constant.isPresent() && kind != InjectionKind.MODIFY_CONSTANT) {
             throw new IllegalArgumentException("只有 @ModifyConstant 计划带 @Constant 判别式: " + kind);
+        }
+        Objects.requireNonNull(locals, "injectionPlan.locals");
+        if (locals != LocalsCapture.NO_CAPTURE && kind != InjectionKind.INJECT) {
+            throw new IllegalArgumentException("只有 @Inject 带 locals 捕获维度: " + kind);
         }
         if (constant.isEmpty() && kind == InjectionKind.MODIFY_CONSTANT) {
             throw new IllegalArgumentException("@ModifyConstant 计划必须带 @Constant 判别式");

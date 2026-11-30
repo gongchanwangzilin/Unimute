@@ -94,14 +94,15 @@ abstract class SelectorParser implements InjectionAnnotationParser {
             return new AnnotationParse(List.of(), rejections);
         }
         List<InjectionPlan> plans = new ArrayList<>();
+        LocalsCapture locals = localsOf(context, annotation, rejections);
         for (String selector : selectors) {
             Optional<Member> member = Member.parse(selector);
             if (member.isEmpty()) {
                 Optional<String> special = specialName(selector);
                 if (special.isPresent()) {
                     if (at.isPresent()) {
-                        collectSpecial(context, special.get(), at.get(), slice, cancellable(annotation), require, expect,
-                                allow, constants, plans, rejections);
+                        collectSpecial(context, special.get(), at.get(), slice, cancellable(annotation), locals,
+                                require, expect, allow, constants, plans, rejections);
                     }
                     continue;
                 }
@@ -113,8 +114,8 @@ abstract class SelectorParser implements InjectionAnnotationParser {
                 continue;
             }
             if (at.isPresent()) {
-                collect(context, selector, member.get(), at.get(), slice, cancellable(annotation), require, expect,
-                        allow, constants, plans, rejections);
+                collect(context, selector, member.get(), at.get(), slice, cancellable(annotation), locals,
+                        require, expect, allow, constants, plans, rejections);
             }
         }
         return new AnnotationParse(plans, rejections);
@@ -150,6 +151,18 @@ abstract class SelectorParser implements InjectionAnnotationParser {
      */
     Optional<InjectionPoint> defaultAt() {
         return Optional.empty();
+    }
+
+    /**
+     * 注解上的 {@code locals} 捕获模式（{@code @Inject(locals = LocalCapture.CAPTURE_FAILHARD)}）；
+     * 默认注解没有这个元素。
+     *
+     * <p>读不懂的常量由实现方记 {@link InjectionRejectionCode#ELEMENT_UNSUPPORTED}：上游这个元素只接受
+     * {@link LocalsCapture} 的五项，写成别的名字同样读不出来。
+     */
+    LocalsCapture localsOf(ParseContext context, AnnotationElements annotation,
+            List<InjectionRejection> rejections) {
+        return LocalsCapture.NO_CAPTURE;
     }
 
     /**
@@ -190,6 +203,7 @@ abstract class SelectorParser implements InjectionAnnotationParser {
             InjectionPoint at,
             Optional<dev.unimute.inject.arg.Slice> slice,
             boolean cancellable,
+            LocalsCapture locals,
             OptionalInt require,
             OptionalInt expect,
             OptionalInt allow,
@@ -216,8 +230,8 @@ abstract class SelectorParser implements InjectionAnnotationParser {
             for (String selector : matched) {
                 Optional<Member> member = Member.parse(selector);
                 if (member.isPresent()) {
-                    collect(context, selector, member.get(), at, slice, cancellable, require, expect, allow, constants,
-                            plans, rejections);
+                    collect(context, selector, member.get(), at, slice, cancellable, locals, require, expect, allow,
+                            constants, plans, rejections);
                 }
             }
         }
@@ -231,6 +245,7 @@ abstract class SelectorParser implements InjectionAnnotationParser {
             InjectionPoint at,
             Optional<dev.unimute.inject.arg.Slice> slice,
             boolean cancellable,
+            LocalsCapture locals,
             OptionalInt require,
             OptionalInt expect,
             OptionalInt allow,
@@ -265,7 +280,7 @@ abstract class SelectorParser implements InjectionAnnotationParser {
                         slice,
                         new SourceRef(context.mixinClass(), "@" + annotationName(), context.handlerMember()),
                         cancellable, selector, Optional.empty(), require, expect, Optional.empty(), allow,
-                        Optional.empty()));
+                        Optional.empty(), locals));
                 continue;
             }
             for (ConstantMatch constant : constants) {
@@ -279,7 +294,7 @@ abstract class SelectorParser implements InjectionAnnotationParser {
                         slice,
                         new SourceRef(context.mixinClass(), "@" + annotationName(), context.handlerMember()),
                         cancellable, selector, Optional.empty(), require, expect, Optional.of(constant), allow,
-                        Optional.empty()));
+                        Optional.empty(), locals));
             }
         }
     }
@@ -332,6 +347,16 @@ abstract class SelectorParser implements InjectionAnnotationParser {
     }
 
     private static InjectionRejection refuse(
+            ParseContext context, InjectionRejectionCode code, String reason) {
+        return new InjectionRejection(code, context.mixinClass(), context.handlerMember(), reason,
+                context.soleTargetOrEmpty());
+    }
+
+    /**
+     * 元素值层面的拒绝记录：子类解析器（{@code @Inject} 的 {@code locals}）用同一种形态，
+     * 免得同一条拒绝在两处各拼一份字段。
+     */
+    static InjectionRejection elementRefusal(
             ParseContext context, InjectionRejectionCode code, String reason) {
         return new InjectionRejection(code, context.mixinClass(), context.handlerMember(), reason,
                 context.soleTargetOrEmpty());

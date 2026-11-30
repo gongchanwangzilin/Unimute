@@ -1,5 +1,6 @@
 package dev.unimute.inject;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
@@ -14,7 +15,8 @@ import java.util.Set;
  * {@code require}/{@code expect}/{@code locals}/{@code id} 进白名单：它们是上游 {@code @Inject} 的合法元素，
  * 认不出来就判「未知元素」，等于把上游的宽容与断言判成模组的错（{@code require} 上游缺省 0，
  * 见 {@code InjectionEngine#apply(List, Targets, int)}）。{@code require}/{@code expect} 由
- * {@link SelectorParser} 读成计划字段，{@code locals} 影响捕获哪些局部变量、目前不解释（捕获面照旧只认目标形参），
+ * {@link SelectorParser} 读成计划字段；{@code locals} 是上游的 {@code LocalCapture} 枚举，读成
+ * {@link LocalsCapture} 并真落地捕获（捕获面 = 落点处的整个局部变量帧，顺序见 {@link LocalsCapture}），
  * {@code id} 只是注入器的名字、对字节码没有影响。
  *
  * <p>{@code allow}/{@code constraints} 仍会让注入结果与模组意图不同，出现即拒绝。
@@ -36,6 +38,27 @@ final class InjectParser extends SelectorParser {
                 Set.of("method", "at", "slice", "remap", "cancellable", "require", "expect", "locals", "id"),
                 Set.of(AtKind.HEAD, AtKind.RETURN, AtKind.TAIL, AtKind.INVOKE, AtKind.FIELD, AtKind.NEW,
                         AtKind.CONSTANT));
+    }
+
+    /**
+     * {@code locals} 是 {@code LocalCapture} 枚举（{@code Inject.java:209}），不是变量名列表；
+     * 读到的常量名逐项映射，认不出来的常量带码拒绝，不猜成「没写」。
+     */
+    @Override
+    LocalsCapture localsOf(ParseContext context, AnnotationElements annotation,
+            List<InjectionRejection> rejections) {
+        Optional<String> constant = annotation.atom("locals");
+        if (constant.isEmpty()) {
+            return LocalsCapture.NO_CAPTURE;
+        }
+        Optional<LocalsCapture> mode = LocalsCapture.of(constant.get());
+        if (mode.isEmpty()) {
+            rejections.add(elementRefusal(context, InjectionRejectionCode.ELEMENT_UNSUPPORTED,
+                    "locals=\"" + constant.get() + "\" 不是 LocalCapture 的取值（上游只有 "
+                            + LocalsCapture.names() + "）：这个元素是枚举，不是变量名列表。"
+                            + "按「不捕获」继续会让处理器的形参整组收不到值，所以这里明确拒绝"));
+        }
+        return mode.orElse(LocalsCapture.NO_CAPTURE);
     }
 
     @Override

@@ -1652,5 +1652,15 @@
     "parentCommit" : "f77191d1f34b18bf732c62e1fc9ee5df91a479ae",
     "changed" : [ "src/test/java/dev/unimute/inject/BareNameExpansionTest.java", "src/test/java/dev/unimute/inject/CodeTableUniquenessTest.java", "src/test/java/dev/unimute/inject/InjectionPlanParserTest.java", "src/test/java/dev/unimute/inject/ModifyConstantEngineTest.java", "src/test/java/dev/unimute/inject/SliceEndpointRefusalTest.java", "src/test/java/dev/unimute/inject/redirect/RedirectFieldPointTest.java", "src/test/java/dev/unimute/inject/redirect/RedirectNonZeroMatchDumpTest.java", "src/test/java/dev/unimute/inject/redirect/RedirectTransformTest.java", "src/test/java/dev/unimute/preflight/MixinPreflightTest.java", "src/test/java/dev/unimute/preflight/OptionalMixinSkipLedgerTest.java" ],
     "reason" : "新增 3 项、变更 7 项、移除 0 项。新增 src/test/java/dev/unimute/inject/BareNameExpansionTest.java、src/test/java/dev/unimute/failure/CodeTableUniquenessTest.java 与 src/test/java/dev/unimute/inject/OptionalMixinSkipLedgerTest.java；变更 src/test/java/dev/unimute/inject/InjectionPlanParserTest.java、src/test/java/dev/unimute/inject/ModifyConstantEngineTest.java、src/test/java/dev/unimute/inject/SliceEndpointRefusalTest.java、src/test/java/dev/unimute/inject/redirect/RedirectFieldPointTest.java、src/test/java/dev/unimute/inject/redirect/RedirectNonZeroMatchDumpTest.java、src/test/java/dev/unimute/inject/redirect/RedirectTransformTest.java 与 src/test/java/dev/unimute/preflight/MixinPreflightTest.java（裸名展开上线、台账码收敛、可选跳过留痕、覆盖度对子）。依据 CLS-004、CLS-005 与 CLS-016。"
+  }, {
+    "seq" : 165,
+    "version" : "1.2.192",
+    "manifestSha256" : "6c220d7f8fc47e95f10700176c8c4608017908e2af9d1df7c8dd8f4f4f6bfdc2",
+    "anchorSha256" : "9c43249a67451074a69283e49d06029e9c8450b26c62e15ae2589fb6f67ae63e",
+    "previousEntrySha256" : "19146e06dc1bd03a6132c3137bc5f6e314743c27a71b380c90a39f79e8789d77",
+    "commit" : "53b1261ec51ea8b3002aefb18423db35742290d5",
+    "parentCommit" : "3886090afca71c72d50f05dd318111dddab5c47c",
+    "changed" : [ "src/test/java/dev/unimute/host/ForgeAttributionTest.java", "src/test/java/dev/unimute/host/LoaderPipelineTest.java", "src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java", "src/test/java/dev/unimute/preflight/host/DescriptorUntranslatedCodeTest.java" ],
+    "reason" : "新增 0 项、变更 4 项、移除 0 项。变更 src/test/java/dev/unimute/host/ForgeAttributionTest.java、src/test/java/dev/unimute/host/LoaderPipelineTest.java、src/test/java/dev/unimute/host/RefusalTallyEvidenceTest.java（L5 合入带来的口径变化）与 src/test/java/dev/unimute/preflight/host/DescriptorUntranslatedCodeTest.java（字面命中优先 + 对子）。依据 CLS-004 与 CLS-016。"
   } ]
 }

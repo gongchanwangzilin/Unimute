@@ -39,8 +39,13 @@ public abstract class ModelProvider<T extends ModelBuilder<T>> implements class_
 
     public static final String ITEM_FOLDER = "item";
 
-    /** 「这个成员我们没实现」的码：与 {@code UI_BUTTON_*} 同族，但属数据生成面。 */
-    public static final String DATAGEN_UNSUPPORTED = "DATAGEN_OUTPUT_UNSUPPORTED";
+    /**
+     * 「这个成员我们没实现」的码：字面值只在 {@code dev.unimute.failure.HostCodes} 定义一次。
+     *
+     * <p>这里一度自己持有一份字面量（{@code DATAGEN_OUTPUT_UNSUPPORTED}），与码表的登记名分叉——报表按码聚合时
+     * 那批抛出会被算成「未登记码」，一条真实的放弃凭空消失。垫片只留引用。
+     */
+    public static final String DATAGEN_UNSUPPORTED = dev.unimute.failure.HostCodes.DATAGEN_PROVIDERS_UNSUPPORTED;
 
     protected final class_7784 output;
 

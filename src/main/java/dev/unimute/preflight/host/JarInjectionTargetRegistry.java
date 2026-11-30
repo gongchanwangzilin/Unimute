@@ -36,9 +36,13 @@ import org.objectweb.asm.Type;
  *
  * <ul>
  *   <li>{@code MIXIN_TARGET_MEMBER_MALFORMED}：成员声明不是合法的 name+descriptor。</li>
- *   <li>{@code MIXIN_TARGET_SCOPE_UNSUPPORTED}：refmap 里的**类型引用**条目（整条类型路径，没有成员名与描述符），
- *       不是成员选择器。构造器 {@code <init>} 与静态初始化器 {@code <clinit>} <b>不在</b>这一档：
- *       它们是合法落点，按目标类真实成员表解析（见 {@link #resolveInitializer}）。</li>
+ *   <li>{@code MIXIN_TARGET_TYPE_REFERENCE_UNSUPPORTED}：refmap 里的**类型引用**条目（整条类型路径，
+ *       没有成员名与描述符），不是成员选择器。</li>
+ *   <li>{@code MIXIN_TARGET_SCOPE_UNSUPPORTED}：选择器形态超出一版承载范围。构造器 {@code <init>} 与
+ *       静态初始化器 {@code <clinit>} <b>不在</b>这一档：它们是合法落点，按目标类真实成员表解析
+ *       （见 {@link #resolveInitializer}）。</li>
+ *   <li>{@code MIXIN_TARGET_NAME_NOT_PROJECTED}：目标写的是官方名，而本次没有 mojmap↔intermediary 投影，
+ *       「在不在」无从判定——归我方债，不记模组缺陷。</li>
  *   <li>{@code MIXIN_TARGET_CLASS_UNRESOLVED}：宿主索引里没有这个类。</li>
  *   <li>{@code MIXIN_TARGET_DESCRIPTOR_UNTRANSLATED}：描述符里的类型我们换不到宿主命名空间，
  *       于是「描述符对不上」这个结论不成立，记我方债；</li>
@@ -1174,6 +1178,19 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     }
 
     private LoadRefusal refuseClassUnresolved(String className, String member) {
+        if (projection.isEmpty() && LoadedHostClasses.isMinecraftName(className)) {
+            // 官方名 + 没有 mojmap↔intermediary 投影：我们连「它在不在」都判不了。
+            // 记成 CLASS_UNRESOLVED 会把「我们少了一整张投影表」说成「模组指向的类不存在」——归因翻向模组，最贵的一类。
+            return Refusals.capabilityGap(
+                    COMPONENT,
+                    INVARIANT,
+                    CLAUSE,
+                    CapabilityGapCodes.Code.MIXIN_TARGET_NAME_NOT_PROJECTED.code(),
+                    className + "#" + member,
+                    "目标写的是官方名 " + className + "，而本次索引是 intermediary 命名且没有 mojmap↔intermediary"
+                            + " 投影可查（索引共 " + index.classCount() + " 个类）：判不了它在不在，"
+                            + "缺的是我们那张投影表，不是模组写错了");
+        }
         return Refusals.capabilityGap(
                 COMPONENT,
                 INVARIANT,
@@ -1894,7 +1911,7 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 COMPONENT,
                 INVARIANT,
                 CLAUSE,
-                CapabilityGapCodes.Code.MIXIN_TARGET_SCOPE_UNSUPPORTED.code(),
+                CapabilityGapCodes.Code.MIXIN_TARGET_TYPE_REFERENCE_UNSUPPORTED.code(),
                 className + "#" + member,
                 "这一条是类型引用（" + member + "），不是成员选择器：refmap 会为目标类自身的类型记录条目，"
                         + "它没有成员名也没有描述符。属我们这一版不处理的形态，不是选择器写错");

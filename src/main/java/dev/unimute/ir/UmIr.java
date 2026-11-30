@@ -472,15 +472,17 @@ public final class UmIr {
      * @param required      配置自身的 required 声明；false 表示目标缺失时允许跳过该配置的注入
      *                      （取值优先级：config.required &gt; injectors.defaultRequire &gt; true）
      * @param requiredCount 每条注入至少匹配多少处（上游 {@code @Inject(require = N)} / {@code injectors.defaultRequire}
-     *                      的计数形态，缺省 1）。<b>与 {@code required} 不是一回事</b>：布尔只说「目标不在了要不要跳过该配置」，
-     *                      计数说「目标在、注入点匹配得够不够」。折起来会把「找不到就别管」判成注入失败。
+     *                      的计数形态，**缺省 0**：上游 {@code MixinConfig#injectors.defaultRequire} 的缺省值是 0，
+     *                      即不写 {@code require} 的注入点零匹配也不报错）。<b>与 {@code required} 不是一回事</b>：
+     *                      布尔只说「目标不在了要不要跳过该配置」，计数说「目标在、注入点匹配得够不够」。
+     *                      折起来会把「找不到就别管」判成注入失败。
      *                      <table>
      *                        <caption>取值语义</caption>
      *                        <tr><th>值</th><th>含义</th><th>能否因匹配数失败</th></tr>
      *                        <tr><td>0</td><td>不做计数要求</td><td><b>永不</b></td></tr>
      *                        <tr><td>1</td><td>至少匹配一处</td><td>零匹配即失败</td></tr>
-     *                        <tr><td>&gt;1</td><td>至少匹配 N 处</td><td>不足 N 失败（强制点上线前以
-     *                            {@code MIXIN_REQUIRE_COUNT_UNSUPPORTED} 拒绝，不静默少做）</td></tr>
+     *                        <tr><td>&gt;1</td><td>至少匹配 N 处</td><td>不足 N 失败（强制点按这个值判，
+     *                            不静默少做）</td></tr>
      *                      </table>
      *                      负数一律拒绝：上游用它表示「用默认值」，那是转换器在解析注解时该折掉的，到了 IR 说明填错了。
      *                      这里只承载与序列化，<b>不做判定</b>：判「够不够」的是强制点，填它的是转换器。

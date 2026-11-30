@@ -67,7 +67,8 @@ public final class DeferredRegister<T> {
     public RegistryObject<T> register(String path, Supplier<T> supplier) {
         Objects.requireNonNull(path, "path");
         Objects.requireNonNull(supplier, "supplier");
-        String registryName = registry == null ? null : registry.getRegistryName();
+        class_2960 registryId = registry == null ? null : registry.getRegistryName();
+        String registryName = registryId == null ? null : registryId.toString();
         RegistryObject<T> object = new RegistryObject<>(namespace, path, registryName,
                 RegistryBridge.deferred(namespace, path, registry, supplier));
         entries.add(object);
@@ -93,7 +94,8 @@ public final class DeferredRegister<T> {
      *         上游此时会 NPE；我们不返回 {@code null} 冒充「表名就是空」。
      */
     public class_2960 getRegistryName() {
-        String name = registry == null ? null : registry.getRegistryName();
+        class_2960 id = registry == null ? null : registry.getRegistryName();
+        String name = id == null ? null : id.toString();
         if (name == null) {
             throw new IllegalStateException("DeferredRegister@" + namespace
                     + " 没有可识别的目标注册表（建表时给了 null 或表句柄不提供表名），上游此时同样无法回答表名");

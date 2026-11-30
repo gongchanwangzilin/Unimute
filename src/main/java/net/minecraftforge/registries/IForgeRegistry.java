@@ -44,13 +44,12 @@ public interface IForgeRegistry<T> {
     /**
      * 这张注册表的标识符（例如 {@code minecraft:item}）。
      *
-     * <p><b>与上游描述符不同</b>：上游是 {@code ResourceLocation getRegistryName()}，这里返回 {@code String}，
-     * 因为仓库里既有的表句柄 {@code dev.unimute.host.shims.ForgeRegistryHandle} 就是这么实现的，
-     * 而那条路径不归本线程改。差别只在「谁调用它、用什么类型接」，不影响 {@link RegistryObject} 用它拼键。
-     * 这一条记为已知边界：真要有模组按 {@code ()Lnet/minecraft/class_2960;} 链接，会得到
-     * {@code NoSuchMethodError}（明确失败），而不是一个错的表名。
+     * <p><b>按上游描述符声明</b>（主导者 2026-11-30 裁定）：上游是
+     * {@code ResourceLocation getRegistryName()}，模组字节码链接的就是这个描述符，声明成 {@code String}
+     * 会让它们运行期 {@code NoSuchMethodError}。实现侧（{@code dev.unimute.host.shims.ForgeRegistryHandle}）
+     * 目前返回 {@code String}，由 L5 同步改成 {@code ResourceLocation}；两边落地之前这一处会有编译红。
      */
-    String getRegistryName();
+    class_2960 getRegistryName();
 
     // ---- 上游的回调嵌套接口（六个，签名与上游逐字一致）----
     // 上游在 addCallback 时把它们挂到引擎上；我们没有引擎（见 RegistryManager 的类注释），

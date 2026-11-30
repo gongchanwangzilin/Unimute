@@ -176,6 +176,11 @@ final class ModByteProjection {
         return projection.projectCached(classBytes, binaryName, modId);
     }
 
+    /** 原版包前缀：翻译层用它区分「我们的视野没覆盖」与「这不是原版类」。 */
+    static String officialPrefix() {
+        return OFFICIAL_PREFIX;
+    }
+
     /** 已加载的表是否可用（台账与自检用；不触发文件读取）。 */
     static Optional<String> describeLoaded() {
         return loaded().projection().map(ModByteProjection::describe);

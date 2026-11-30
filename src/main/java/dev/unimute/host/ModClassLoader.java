@@ -32,14 +32,29 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
     private static final String COMPONENT = "class-loading";
     private static final String CLAUSE = "CLS-004";
 
+    /** 没有登记来源格式（旧工厂、测试里的构造）：判据必须能把它与真实格式区分开。 */
+    static final String UNKNOWN_SOURCE = "unknown";
+
     private final String modId;
+
+    /**
+     * 这个模组制品的**来源格式**（{@code fabric} / {@code forge} / {@code neoforge}，UMIR 的 {@code sourceLoader}）。
+     *
+     * <p>为什么加载器要带着它：同名类同时出现在两个制品里时，「能不能合并」取决于<em>来源格式</em>——
+     * 同一格式的两件各自声明同名类，说明模组之间打架（拒绝）；不同格式的两件带着逐字节相同的类，
+     * 那是同一份库被打进两个制品（可以合并）。没有这一维，「冲突」与「同一份库」分不开。
+     */
+    private final String sourceLoader;
+
     private final Path jar;
     /** 这个加载器服务哪些类、每类字节是什么：**唯一一份**，由 {@link LoadClassSet} 持有。 */
     private final LoadClassSet classes;
 
-    private ModClassLoader(String modId, Path jar, ClassLoader parent, LoadClassSet classes) throws IOException {
+    private ModClassLoader(String modId, String sourceLoader, Path jar, ClassLoader parent, LoadClassSet classes)
+            throws IOException {
         super("mod:" + modId, new URL[] {jar.toUri().toURL()}, parent);
         this.modId = modId;
+        this.sourceLoader = sourceLoader;
         this.jar = jar;
         this.classes = classes;
     }
@@ -56,7 +71,7 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
         if (!jar.toFile().isFile()) {
             throw new IOException("模组制品不存在或不是普通文件: " + jar.getFileName());
         }
-        return new ModClassLoader(modId, jar, parent, LoadClassSet.ofJar(jar));
+        return new ModClassLoader(modId, UNKNOWN_SOURCE, jar, parent, LoadClassSet.ofJar(jar));
     }
 
     /**
@@ -72,7 +87,33 @@ public final class ModClassLoader extends URLClassLoader implements ClassDefiner
         if (!jar.toFile().isFile()) {
             throw new IOException("模组制品不存在或不是普通文件: " + jar.getFileName());
         }
-        return new ModClassLoader(modId, jar, parent, classes);
+        return new ModClassLoader(modId, UNKNOWN_SOURCE, jar, parent, classes);
+    }
+
+    /**
+     * 带上来源格式打开加载器：生产路径用它。
+     *
+     * <p>不填来源格式的旧工厂仍然可用（{@link #UNKNOWN_SOURCE}），那种加载器与别的加载器之间
+     * 只能按字节比较判「能不能合并」——把「不知道」当成「同一格式」会把真正的模组间冲突降级。
+     *
+     * @param sourceLoader UMIR 的 {@code sourceLoader}：{@code fabric} / {@code forge} / {@code neoforge}
+     */
+    public static ModClassLoader open(String modId, String sourceLoader, Path jar, ClassLoader parent,
+            LoadClassSet classes) throws IOException {
+        Objects.requireNonNull(modId, "modId");
+        Objects.requireNonNull(sourceLoader, "sourceLoader");
+        Objects.requireNonNull(jar, "jar");
+        Objects.requireNonNull(parent, "parent");
+        Objects.requireNonNull(classes, "classes");
+        if (!jar.toFile().isFile()) {
+            throw new IOException("模组制品不存在或不是普通文件: " + jar.getFileName());
+        }
+        return new ModClassLoader(modId, sourceLoader, jar, parent, classes);
+    }
+
+    /** 来源格式；没有登记时是 {@link #UNKNOWN_SOURCE}。 */
+    public String sourceLoader() {
+        return sourceLoader;
     }
 
     public String modId() {

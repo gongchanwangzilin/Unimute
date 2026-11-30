@@ -32,10 +32,7 @@ public enum ArgRefusalCode {
     /** 注解没有给出 {@code method} 选择器。 */
     SELECTOR_MISSING,
 
-    /** 选择器不含方法描述符，例如 {@code tick}。 */
-    SELECTOR_WITHOUT_DESCRIPTOR,
-
-    /** 选择器含括号但描述符语法不合法，例如 {@code tick(} 或 {@code tick()}. */
+    /** 选择器形态本身不成立，例如 {@code tick(}、{@code a*b}、空串。合法的不带描述符形态记缺口，不是拒绝。 */
     SELECTOR_MALFORMED,
 
     /** 注解的 {@code target} 元素（{@code @Desc} 数组选择器）本骨架不承载。 */
@@ -154,6 +151,40 @@ public enum ArgRefusalCode {
 
     /** 选中的变量在某个注入点不在作用域内（槽位在该处是另一个变量）。 */
     VARIABLE_OUT_OF_SCOPE,
+
+    /**
+     * {@code at=CONSTANT} 没有给出常量判别式（{@code args} 一个都没写）。
+     *
+     * <p>与 {@code @Constant} 宽容的那一侧相反：{@code @At("CONSTANT")} 路径上游传的返回类型是 {@code "V"}，
+     * 判别式缺席时直接抛 {@code No constant discriminator could be parsed in @At("CONSTANT") args}
+     * （{@code BeforeConstant.java:190-194}）。
+     */
+    AT_CONSTANT_DISCRIMINATOR_MISSING,
+
+    /** {@code at=CONSTANT} 的 {@code args} 同时写了多个判别式：上游 {@code validateDiscriminator} 是硬失败。 */
+    AT_CONSTANT_DISCRIMINATOR_CONFLICT,
+
+    /** {@code args} 里的 {@code expandZeroConditions} 要求把隐式零比较当常量，本层只认显式常量指令。 */
+    AT_CONSTANT_ZERO_CONDITION_UNSUPPORTED,
+
+    /**
+     * 匹配数不足注解要求的 {@code require}。
+     *
+     * <p>上游 {@code InjectionInfo.java:466-471}：{@code injectedCallbackCount < requiredCallbackCount} 时抛
+     * {@code InjectionError("Critical injection failure: … failed injection check, (%d/%d) succeeded…")}。
+     * 缺省 {@code require} 由 mixin 配置的 {@code defaultRequire} 折算（上游缺省 0），所以**没写 require 时
+     * 零匹配不失败**——这是与「写了 require=N 却只匹配到 M<N」完全不同的两种结局。
+     */
+    POINT_REQUIRE_UNMET,
+
+    /**
+     * 匹配数与注解断言的 {@code expect} 不符。
+     *
+     * <p>上游 {@code InjectionInfo.java:461-465} 只在 {@code DEBUG_INJECTORS} 打开时把 expect 当硬断言；
+     * 我们沿用 {@code @Redirect} 一侧已经定下的口径：{@code expect > 0} 且不符即拒绝（作者在断言「这里确实有
+     * N 处」），{@code expect = 0} 当作许可。
+     */
+    POINT_EXPECT_MISMATCH,
 
     /** 注入点查询在方法里一条指令都没匹配到。 */
     POINT_UNMATCHED,

@@ -47,14 +47,6 @@ public record CapabilityGap(String code, String declaration, String location, St
             return new Carry(declared, 0);
         }
 
-        /** 承载了一部分；{@code carried == declared} 不叫缺口，构造时就拒绝。 */
-        public static Carry partial(int declared, int carried) {
-            if (carried == declared) {
-                throw new IllegalArgumentException(
-                        "全部承载不是缺口，不许进缺口台账: declared=" + declared + " carried=" + carried);
-            }
-            return new Carry(declared, carried);
-        }
     }
 
     /** 理由的最小长度：与 {@link LoadRefusal} 的「拒绝理由不得空泛」同一口径。 */
@@ -78,22 +70,6 @@ public record CapabilityGap(String code, String declaration, String location, St
     /** 一条声明完全没承载的缺口（最常见形态）：承载计数是 (1, 0)。 */
     public CapabilityGap(String code, String declaration, String location, String reason) {
         this(code, declaration, location, reason, Carry.none(1));
-    }
-
-    /** 部分承载：做到了 {@code carried} 项、共 {@code declared} 项。 */
-    public static CapabilityGap partial(
-            String code, String declaration, String location, String reason, int declared, int carried) {
-        return new CapabilityGap(code, declaration, location, reason, Carry.partial(declared, carried));
-    }
-
-    /** 承载了一部分（不是全无、也不是全部）：报告里要单独说清，不能与「一条都没做」并列。 */
-    public boolean partiallyCarried() {
-        return carry.carried() > 0;
-    }
-
-    /** 人读的一行承载说明，例如「16 项声明中承载了 1 项」。 */
-    public String carryReport() {
-        return carry.declared() + " 项声明中承载了 " + carry.carried() + " 项";
     }
 
     private static String requireText(String value, String field) {

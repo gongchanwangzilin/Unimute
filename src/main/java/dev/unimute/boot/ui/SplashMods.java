@@ -94,6 +94,36 @@ final class SplashMods {
 
     private SplashMods() {}
 
+    /** 盘上那份报告是谁写的：这是三件事，不许合成一个布尔。 */
+    enum Origin {
+        /** 盘上没有报告（本次启动还没写到那一步）。 */
+        NONE,
+        /** 当前这个进程写的。 */
+        THIS_RUN,
+        /** 别的进程写的（上一次启动留下的，或者任何一步把旧文件碰新了）。 */
+        OTHER_RUN
+    }
+
+    /**
+     * 报告来源：按报告里的 {@code run} 身份判，不看文件修改时间。
+     *
+     * <p>原因见 {@link dev.unimute.failure.LoadReport#putRunIdentity}：文件时间答的是「新不新」，
+     * 而这里问的是「谁写的」。读不出来属于缺陷，抛出去而不是当成「不是本轮」——把读不出当成旧账，
+     * 会让一份坏掉的报告看起来只是过期。
+     */
+    static Origin originOf(Path gameDirectory) {
+        Path report = gameDirectory.resolve(REPORT_FILE);
+        if (!Files.isRegularFile(report)) {
+            return Origin.NONE;
+        }
+        try {
+            var root = new com.fasterxml.jackson.databind.ObjectMapper().readTree(report.toFile());
+            return dev.unimute.failure.LoadReport.writtenByThisRun(root) ? Origin.THIS_RUN : Origin.OTHER_RUN;
+        } catch (java.io.IOException unreadable) {
+            throw new java.io.UncheckedIOException("报告读不出来，判不出它是哪一轮写的: " + report, unreadable);
+        }
+    }
+
     /** 读报告：不存在、读不出、形状不认识、一条模组都没有，都回「不可用」并写明为什么。 */
     static Snapshot read(Path gameDirectory) {
         Path report = gameDirectory.resolve(REPORT_FILE);

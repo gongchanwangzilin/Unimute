@@ -1,6 +1,7 @@
 package dev.unimute.inject;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.OptionalInt;
@@ -16,12 +17,15 @@ import java.util.stream.Collectors;
  *
  * <p>{@code shift}/{@code by} 与 {@code opcode} 会改变"落在哪条指令上"，所以它们必须被<b>解释</b>而不是忽略：
  * 忽略 {@code shift = AFTER} 会把注入放在调用之前，模组行为随之改变而日志里一切正常。解释不了的元素
- * （{@code args}、{@code id} 之类）照样拒绝，理由写清是哪个元素。
+ * （{@code id} 之类）照样拒绝，理由写清是哪个元素。
+ *
+ * <p>{@code args} 只有 {@code @At("CONSTANT")} 有语义（判别式，见 {@link ConstantArgs}）。写在别的注入点上
+ * 上游会忽略它，但那等于「作者写了筛选条件、我们当没看见」，所以这里带码拒绝而不是默默丢掉。
  */
 final class AtReader {
 
     private static final Set<String> AT_ELEMENTS =
-            Set.of("value", "target", "ordinal", "remap", "shift", "by", "opcode");
+            Set.of("value", "target", "ordinal", "remap", "shift", "by", "opcode", "args");
 
     private AtReader() {}
 
@@ -119,7 +123,41 @@ final class AtReader {
             }
             opcode = OptionalInt.of((int) value);
         }
-        return Optional.of(new InjectionPoint(kind.get(), target, ordinal, shift, shiftAmount, opcode));
+        Optional<ConstantArgs> constant = Optional.empty();
+        Optional<Map<String, String>> args = ConstantArgs.argsOf(at);
+        if (args.isPresent() && kind.get() != AtKind.CONSTANT) {
+            sink.add(refuse(context, InjectionRejectionCode.AT_ELEMENT_UNSUPPORTED,
+                    origin + " 写了 args=" + args.get() + "，但只有 CONSTANT 注入点解释 args（常量判别式）；"
+                            + kind.get() + " 上没有它要筛的东西，忽略等于悄悄丢了作者的筛选条件"));
+            return Optional.empty();
+        }
+        if (args.isPresent()) {
+            ConstantArgs.Parse parsed = ConstantArgs.parse(args.get());
+            if (parsed.failed()) {
+                sink.add(refuse(context, codeOf(parsed.reason().orElseThrow()), origin + "=" + kind.get()
+                        + " 的 args 无法成为判别式：" + parsed.detail()));
+                return Optional.empty();
+            }
+            constant = parsed.args();
+        } else if (kind.get() == AtKind.CONSTANT) {
+            // 上游 BeforeConstant(InjectionPointData)：count == 0 时 matchByType 留在 "V" 并直接抛
+            // "No constant discriminator could be parsed in @At(\"CONSTANT\") args"。
+            sink.add(refuse(context, InjectionRejectionCode.AT_CONSTANT_DISCRIMINATOR_MISSING,
+                    origin + "=CONSTANT 没有 args 判别式：它必须指明落在哪一种常量上，"
+                            + "不像 @Constant 可以按方法返回类型匹配"));
+            return Optional.empty();
+        }
+        return Optional.of(new InjectionPoint(kind.get(), target, ordinal, shift, shiftAmount, opcode, constant));
+    }
+
+    /** 判别式读不出来的原因对应哪个拒绝码：四种修复动作不同，不许并成一条。 */
+    private static InjectionRejectionCode codeOf(ConstantArgs.Reason reason) {
+        return switch (reason) {
+            case DISCRIMINATOR_MISSING -> InjectionRejectionCode.AT_CONSTANT_DISCRIMINATOR_MISSING;
+            case DISCRIMINATOR_CONFLICT -> InjectionRejectionCode.CONSTANT_DISCRIMINATOR_CONFLICT;
+            case VALUE_UNREADABLE, ELEMENT_UNKNOWN -> InjectionRejectionCode.AT_ELEMENT_UNSUPPORTED;
+            case ZERO_CONDITION_UNSUPPORTED -> InjectionRejectionCode.CONSTANT_ZERO_CONDITION_UNSUPPORTED;
+        };
     }
 
     /** {@code opcode} 只对这几类注入点有意义：它们天然的匹配键会命中多个操作码。 */

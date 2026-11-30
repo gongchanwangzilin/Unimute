@@ -131,6 +131,10 @@ public final class CommandPlanner {
 
         List<String> jvmArguments = substitute(
                 VersionManifest.valuesOf(manifest.jvmArguments(), target, Map.of()), placeholders);
+        // 客户端 jar 的路径当**数据**传下去，而不是让它躺在启动 classpath 上等谁去解析。
+        // 接缝的定义是「游戏类只由宿主加载器从文件里打开」，`-cp` 上还留着它等于接缝有两半：
+        // 启动路径上任何一次解析都可能顺手把 MC 的静态初始化拉起来（实测代价见 WindowTitle#run 的 javadoc）。
+        jvmArguments.add("-D" + LaunchRequest.HOST_JAR_PROPERTY + "=" + versionJar);
         jvmArguments.addAll(entrypoint.extraJvmArguments());
         List<String> gameArguments = substitute(
                 VersionManifest.valuesOf(manifest.gameArguments(), target, Map.of()), placeholders);
@@ -145,8 +149,11 @@ public final class CommandPlanner {
     }
 
     /**
-     * 入 classpath 的条目：放行的库（json 顺序，installer 专用库被排除）+ 版本 jar + 入口 jar。
+     * 入 classpath 的条目：放行的库（json 顺序，installer 专用库被排除）+ 入口 jar。
      * 缺失的库一次性全部点名，而不是第一个就停——一次修完，少跑一轮。
+     *
+     * <p><b>客户端 jar 不在其中</b>：游戏类只由宿主加载器从文件里打开，启动侧不该看得见它们。
+     * 接缝需要的那条路径由 {@link #plan} 以 {@code -D} 属性传下去。
      */
     private static List<String> classpath(
             VersionManifest manifest, LaunchLayout layout, LaunchTarget target, List<Path> extraEntries) {
@@ -168,7 +175,6 @@ public final class CommandPlanner {
             throw BootRefusal.refuse(BootCode.LIBRARY_JAR_MISSING,
                     "在 " + layout.libraries() + " 下缺 " + missing.size() + " 个库 jar: " + missing);
         }
-        entries.add(layout.versionDirectory(manifest.id()).resolve(manifest.id() + ".jar").toString());
         for (Path extra : extraEntries) {
             entries.add(extra.toString());
         }

@@ -563,7 +563,7 @@ public final class InjectionEngine {
             ArgParseResult parsed = argParser.parse(bytes);
             if (parsed instanceof ArgParseResult.Rejected rejected) {
                 for (ArgRefusal refusal : rejected.refusals()) {
-                    ledger.add(parseRefusal(mixinClass, "", refusal.declaration(), refusal.code().name(),
+                    ledger.add(parseRefusal(mixinClass, "（配置级）" + mixinClass, refusal.declaration(), refusal.code().name(),
                             refusal.reason()));
                 }
             } else if (parsed instanceof ArgParseResult.Accepted accepted) {
@@ -723,7 +723,7 @@ public final class InjectionEngine {
     private static InjectionPlan retargetMember(InjectionPlan plan, String declaringInternal, String member) {
         int paren = member.indexOf('(');
         return new InjectionPlan(declaringInternal.replace('/', '.'), member.substring(0, paren),
-                member.substring(paren), plan.kind(), plan.handler(), plan.at(), plan.slice(), plan.sourceRef(),
+                Optional.of(member.substring(paren)), plan.kind(), plan.handler(), plan.at(), plan.slice(), plan.sourceRef(),
                 plan.cancellable(), plan.selector(), Optional.of(declaringInternal), plan.require(), plan.expect(),
                 plan.constant(), plan.allow(), plan.group());
     }
@@ -766,7 +766,7 @@ public final class InjectionEngine {
     /** 同一份计划换到声明者身上：目标类改成声明者，成员与注入点原样保留。 */
     private static InjectionPlan retarget(InjectionPlan plan, String declaringInternal) {
         return new InjectionPlan(plan.targetClass().equals(declaringInternal.replace('/', '.')) ? plan.targetClass()
-                : declaringInternal.replace('/', '.'), plan.targetMethod(), plan.targetDescriptor(), plan.kind(),
+                : declaringInternal.replace('/', '.'), plan.targetMethod(), plan.declaredDescriptor(), plan.kind(),
                 plan.handler(), plan.at(), plan.slice(), plan.sourceRef(), plan.cancellable(), plan.selector(),
                 Optional.of(declaringInternal), plan.require(), plan.expect(), plan.constant(), plan.allow(),
                 plan.group());

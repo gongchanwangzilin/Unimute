@@ -17,6 +17,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.time.Instant;
 
 /**
  * 一次加载的**单一数据源**：加载了什么、哪一步没生效、为什么。
@@ -429,11 +430,40 @@ public record LoadReport(List<Artifact> artifacts) {
         return counts;
     }
 
+    /**
+     * 报告里「这一次运行」的标识：{@code run.pid} + {@code run.jvmStartedAtMillis}。
+     *
+     * <p><b>为什么不用文件的修改时间。</b>「盘上这份报告是不是本次写的」曾经按 {@code mtime >= 启动时刻} 判，
+     * 实测四次启动里三次读到上一轮的逐件状态——只要有任何一步在本次启动之后碰过那个文件（复制夹具、
+     * 打包脚本、同步盘），判据就翻成「本轮」。那是「文件存在就当本轮」的变体：**它答的是「文件新不新」，
+     * 而问题问的是「谁写的」**。写方与读方同在一个启动进程里，所以进程身份（pid + JVM 启动时刻）
+     * 是这个问题唯一确切的答案，且不需要两边约定任何东西。
+     *
+     * <p>pid 会被系统复用，所以两个字段一起比：同一个 pid 还要同一次 JVM 启动。
+     */
+    public static void putRunIdentity(ObjectNode root) {
+        ObjectNode run = root.putObject("run");
+        run.put("pid", ProcessHandle.current().pid());
+        run.put("jvmStartedAtMillis", jvmStartedAtMillis());
+    }
+
+    /** 这份报告的 {@code run} 是不是当前这个进程写的；没有 {@code run} 字段一律不是。 */
+    public static boolean writtenByThisRun(com.fasterxml.jackson.databind.JsonNode root) {
+        var run = root.path("run");
+        return run.path("pid").asLong(-1L) == ProcessHandle.current().pid()
+                && run.path("jvmStartedAtMillis").asLong(-1L) == jvmStartedAtMillis();
+    }
+
+    private static long jvmStartedAtMillis() {
+        return ProcessHandle.current().info().startInstant().map(Instant::toEpochMilli).orElse(-1L);
+    }
+
     /** 出口二的数据形状：{@code unimute-report.json} 的内容。 */
     public ObjectNode toJson() {
         ObjectMapper mapper = new ObjectMapper();
         ObjectNode root = mapper.createObjectNode();
         root.put("reportVersion", 1);
+        putRunIdentity(root);
         ObjectNode counts = root.putObject("verdictCounts");
         verdictCounts().forEach((verdict, count) -> counts.put(verdict.name(), count));
         ObjectNode codes = root.putObject("codeCounts");
@@ -468,22 +498,6 @@ public record LoadReport(List<Artifact> artifacts) {
         } else {
             node.put(field, value);
         }
-    }
-
-    /**
-     * 出口二：写进游戏目录，供玩家反馈时直接附上。
-     *
-     * <p>写文件失败必须抛出去：一份「以为写了其实没写」的报表比没有更糟，而它正是
-     * 「不用去玩模组就知道少了什么」这条要求的兜底。
-     */
-    public Path writeJson(Path target) throws IOException {
-        Objects.requireNonNull(target, "report.target");
-        Path parent = target.getParent();
-        if (parent != null) {
-            Files.createDirectories(parent);
-        }
-        Files.writeString(target, toJson().toPrettyString(), StandardCharsets.UTF_8);
-        return target;
     }
 
     /** 把一份 JSON 解析回模型，供 Mods 屏与验收脚本共用同一套读法。 */

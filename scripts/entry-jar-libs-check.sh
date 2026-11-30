@@ -10,6 +10,12 @@
 #      错的方向最坏——把正确的产物判成废品，逼人去手拼产物。
 #      所以条目名先用 python 的 `zipfile.namelist()` 写成 LF 临时文件，判据只读文件。
 #
+# **这条判据扫的是哪条路**：只扫 jar 的**条目名**（每个坐标登记一个锚点类，看它在不在产物里），
+# 不扫字节码里的引用面。两者不是一回事：条目名回答「真库有没有被打进去」，
+# 引用面回答「模组要用到的那个成员在不在」——后者必须**常量池条目 + 描述符里的类型两条路都扫**
+# （L5 实测：只扫常量池得 35 个类型，补上描述符是 43 个，少扫一条就会「补一个露下一个」）。
+# 所以本脚本的输出末尾带一行 `LIB_CHECK_SCOPE routes=jar-entries`，读的人不必猜它验到哪一层。
+#
 # 用法（被 entry-jar.sh 与测试共同调用）：
 #   . scripts/entry-jar-libs-check.sh
 #   entry_jar_verify_bundled <入口 jar> <unimute-boot-libs.properties>
@@ -141,5 +147,7 @@ entry_jar_verify_bundled() {
         return 1
     fi
     echo "入口 jar 核对通过：bundled 的 $total 个坐标，各自的锚点类都在 jar 里（$jar）"
+    # 机器可读的口径声明：这条只验「真库在产物里」，不验模组引用面（那要常量池 + 描述符两条路）。
+    echo "LIB_CHECK_SCOPE routes=jar-entries coordinates=$total anchors=registered references=not-scanned"
     return 0
 }

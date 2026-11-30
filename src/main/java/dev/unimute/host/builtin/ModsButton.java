@@ -253,8 +253,19 @@ public final class ModsButton {
      */
     public static final String SELFTEST_PROPERTY = "unimute.ui.selftest";
 
-    private static boolean selftestRequested() {
-        return "mods".equals(System.getProperty(SELFTEST_PROPERTY, ""));
+    /**
+     * 开关是否被要求：只比**逗号前的第一段**，因为后面跟着的是动作序列
+     * （{@code mods,jump:2,page:down,end}，见 {@code ModsScreen#keyPressed}）。
+     *
+     * <p>不许用 {@code startsWith("mods")}：那会连 {@code modsfx} 一起放进来，给以后留一个谜。
+     * 包可见是为了让用例把「该触发的两种」与「不该触发的两种」都钉住——只钉一个方向的判据，
+     * 通常正是从没触发过的那个方向。
+     */
+    static boolean selftestRequested() {
+        String selftest = System.getProperty(SELFTEST_PROPERTY, "");
+        int comma = selftest.indexOf(',');
+        String mode = comma < 0 ? selftest : selftest.substring(0, comma);
+        return "mods".equals(mode);
     }
 
     /**

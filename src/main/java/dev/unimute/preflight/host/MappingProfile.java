@@ -37,7 +37,11 @@ import java.util.TreeSet;
  *       不是版本的一个属性：1.20.1 上 Forge／NeoForge 制品是 mojmap，Fabric 制品是 intermediary。
  *       一个字符串装不下这三条，做成映射就不需要消费方各写一个 if 去挑。</li>
  *   <li>{@code runtimeNamespace} —— 我们侧：宿主索引与注入落点用的那套写法。</li>
- *   <li>{@code runtimeRemap} —— 「制品名 → 运行期名」这一步要不要跑。{@code REQUIRED}／{@code DISABLED}，没有第三种。</li>
+ *   <li>{@code runtimeRemap} —— 「制品名 → 运行期名」这一步要不要跑。{@code REQUIRED}／{@code IDENTITY}，
+ *       取值与契约表的 {@code remap} 是同一套词，没有第三种。</li>
+ *   <li>{@code clientMappings} —— 这个版本<b>本该有没有客户端映射表</b>。{@code PRESENT}／{@code ABSENT}。
+ *       去混淆版本本该没有（上游不再发布 {@code client_mappings}），**这是合法态**；
+ *       把 {@code ABSENT} 当成「表丢了」会把我们的债记到环境头上。</li>
  *   <li>{@code sources} —— 映射表来源，按「从哪侧到哪侧」命名（{@code official->intermediary}），不按文件名。</li>
  *   <li>{@code identityAliases} —— 可以当同一个空间对待的命名空间（靠 {@code sources} 里的表互相归位）。</li>
  *   <li>{@code namespaceTiers} —— 定位目标命名空间的优先级：先问制品自带的 refmap（{@link #TIER_ARTIFACT_REFMAP}），
@@ -52,9 +56,11 @@ import java.util.TreeSet;
  *
  * <ul>
  *   <li>{@code artifactNamespaces} 与 {@code formats} 的键集必须完全相同——有格式没命名空间，消费方无法回答这格式用什么名字；</li>
- *   <li>{@code REQUIRED} 的档案：{@code sources}／{@code loaderVersionLines}／{@code formats}／{@code identityAliases} 不许为空，
- *       且每个目标命名空间（制品侧的值 + 运行期）都要有一张以它为目标的表，否则投影走不到；</li>
- *   <li>{@code DISABLED} 的档案：不许带映射表，制品侧（凡是声明了的）必须与运行期同名；</li>
+ *   <li>{@code clientMappings=present} 的档案：{@code runtimeRemap} 必须是 {@code REQUIRED}，且 {@code sources}／
+ *       {@code loaderVersionLines}／{@code formats}／{@code identityAliases} 不许为空，每个目标命名空间
+ *       （制品侧的值 + 运行期）都要有一张以它为目标的表，否则投影走不到；</li>
+ *   <li>{@code clientMappings=absent} 的档案：{@code runtimeRemap} 必须是 {@code IDENTITY}，不许带映射表，
+ *       制品侧（凡是声明了的）必须与运行期同名——两个事实写在两格里，就不允许他们互相矛盾；</li>
  *   <li>同一个加载器只能有一条版本线，两条就是消费方得替你选。</li>
  * </ul>
  *
@@ -66,6 +72,7 @@ public record MappingProfile(
         Map<String, String> artifactNamespaces,
         String runtimeNamespace,
         RuntimeRemap runtimeRemap,
+        ClientMappings clientMappings,
         Map<String, MappingSource> sources,
         Set<String> identityAliases,
         List<String> namespaceTiers,
@@ -83,12 +90,12 @@ public record MappingProfile(
     /** 契约版本表里「本次运行是哪个 Minecraft」的那一条，{@code REQUIRED} 的档案必须能回答它。 */
     private static final String MINECRAFT_IDENTITY = "minecraft";
 
-    /** 真值与占位的唯一区别：这一步跑不跑。 */
+    /** 重映射这一步要不要跑。取值与契约表的 {@code remap} 同一套词。 */
     public enum RuntimeRemap {
         /** 制品名必须换成运行期名，投影是必需的。 */
         REQUIRED,
-        /** 去混淆期：制品名就是运行期名，整条重映射关掉。 */
-        DISABLED;
+        /** 去混淆版本：制品名就是运行期名，不许重映射。 */
+        IDENTITY;
 
         static RuntimeRemap parse(String text, String where) {
             for (RuntimeRemap value : values()) {
@@ -97,7 +104,31 @@ public record MappingProfile(
                 }
             }
             throw new IllegalArgumentException(
-                    where + ": runtimeRemap 只认 required|disabled，读到的是「" + text + "」");
+                    where + ": runtimeRemap 只认 required|identity，读到的是「" + text + "」");
+        }
+    }
+
+    /**
+     * 这个版本本该有没有客户端映射表。
+     *
+     * <p>{@code ABSENT} 是<b>合法态</b>：自 26.1 起客户端 jar 不再混淆，
+     * 上游不再发布 {@code client_mappings}。把它当成「表丢了」，
+     * 就会把一个正常的去混淆版本报成环境缺陷——而那正是我们自己的账。
+     */
+    public enum ClientMappings {
+        /** 本版本有映射表，且必须用它（否则是把没换当成换完了）。 */
+        PRESENT,
+        /** 本版本本该没有映射表：去混淆版本。 */
+        ABSENT;
+
+        static ClientMappings parse(String text, String where) {
+            for (ClientMappings value : values()) {
+                if (value.name().toLowerCase(Locale.ROOT).equals(text)) {
+                    return value;
+                }
+            }
+            throw new IllegalArgumentException(
+                    where + ": clientMappings 只认 present|absent，读到的是「" + text + "」");
         }
     }
 
@@ -183,6 +214,7 @@ public record MappingProfile(
         minecraftVersion = requireText(minecraftVersion, "minecraftVersion");
         runtimeNamespace = requireText(runtimeNamespace, "runtimeNamespace");
         Objects.requireNonNull(runtimeRemap, "runtimeRemap");
+        Objects.requireNonNull(clientMappings, "clientMappings");
         artifactNamespaces = textMap(artifactNamespaces, "artifactNamespaces");
         sources = sourceMap(sources);
         identityAliases = sortedSet(identityAliases, "identityAliases");
@@ -198,7 +230,12 @@ public record MappingProfile(
                     "artifactNamespaces 与 formats 的键集必须一致：只有命名空间没有格式 " + onlyNamespace
                             + "，只有格式没有命名空间 " + onlyFormat + "——两种都让消费方无法回答「这格式用什么名字」");
         }
-        if (runtimeRemap == RuntimeRemap.REQUIRED) {
+        if (clientMappings == ClientMappings.PRESENT) {
+            if (runtimeRemap != RuntimeRemap.REQUIRED) {
+                throw new IllegalArgumentException(
+                        "clientMappings=present 却把 runtimeRemap 写成 " + runtimeRemap
+                                + "：表在就必须用它，不用就是把「没换」当成「换完了」");
+            }
             requireFilledForRealProfile(
                     minecraftVersion,
                     artifactNamespaces,
@@ -208,7 +245,8 @@ public record MappingProfile(
                     loaderVersionLines,
                     formats);
         } else {
-            requireConsistentForDisabled(artifactNamespaces, runtimeNamespace, sources);
+            requireAbsentMappings(minecraftVersion, artifactNamespaces, runtimeNamespace, runtimeRemap,
+                    sources, loaderVersionLines);
         }
     }
 
@@ -249,6 +287,16 @@ public record MappingProfile(
                     "这些命名空间没有对应的映射表可走到：" + targets + "（sources 的目标侧只有 " + reachable
                             + "）——投影会走到空");
         }
+        requireVersionLinesAnswer("runtimeRemap=required", minecraftVersion, loaderVersionLines);
+    }
+
+    /**
+     * 版本线的两条不变量，不管这个档案要不要重映射都成立：声明了版本线，就必须能回答「本次运行是哪个 Minecraft」，
+     * 且每张编号表里至少有一条落在本档案的 MC 版本上。去混淆版本也一样：编号表落到别的版本= 档案换错了，
+     * 少了身份行 = 版本区间求值拿不到目标版本。两个方向都该报，不许只报有映射的那一侧。
+     */
+    private static void requireVersionLinesAnswer(
+            String where, String minecraftVersion, List<LoaderVersionLine> loaderVersionLines) {
         for (LoaderVersionLine line : loaderVersionLines) {
             if (line.knownLines().isEmpty()) {
                 continue;
@@ -262,7 +310,7 @@ public record MappingProfile(
             }
             if (!mapsOurs) {
                 throw new IllegalArgumentException(
-                        "loaderVersionLines[" + line.loader() + "] 的编号表里没有一条落在本档案的 Minecraft "
+                        where + "＜loaderVersionLines[" + line.loader() + "] 的编号表里没有一条落在本档案的 Minecraft "
                                 + minecraftVersion + "：这张表要么换错了档案，要么漏了这一行");
             }
         }
@@ -272,15 +320,23 @@ public record MappingProfile(
         }
         if (!keys.contains(MINECRAFT_IDENTITY)) {
             throw new IllegalArgumentException(
-                    "runtimeRemap=required 却没有声明 " + MINECRAFT_IDENTITY
-                            + " 这条契约版本：档案答不出「本次运行是哪个 Minecraft」");
+                    where + "：声明了版本线却没有 " + MINECRAFT_IDENTITY
+                            + " 这条契约版本，档案答不出「本次运行是哪个 Minecraft」");
         }
     }
 
-    private static void requireConsistentForDisabled(
+    private static void requireAbsentMappings(
+            String minecraftVersion,
             Map<String, String> artifactNamespaces,
             String runtimeNamespace,
-            Map<String, MappingSource> sources) {
+            RuntimeRemap runtimeRemap,
+            Map<String, MappingSource> sources,
+            List<LoaderVersionLine> loaderVersionLines) {
+        if (runtimeRemap != RuntimeRemap.IDENTITY) {
+            throw new IllegalArgumentException(
+                    "clientMappings=absent 却把 runtimeRemap 写成 " + runtimeRemap
+                            + "：本版本本该没有映射表，就不该要求重映射");
+        }
         if (!sources.isEmpty()) {
             throw new IllegalArgumentException(
                     "runtimeRemap=disabled 却带了 " + sources.size() + " 张映射表：占位档案不许夹带没人会用的数据");
@@ -291,6 +347,9 @@ public record MappingProfile(
                         "runtimeRemap=disabled 却把格式 " + entry.getKey() + " 的制品侧写成 " + entry.getValue()
                                 + "、运行期写成 " + runtimeNamespace + "：关掉重映射就必须两侧同名");
             }
+        }
+        if (!loaderVersionLines.isEmpty()) {
+            requireVersionLinesAnswer("runtimeRemap=disabled", minecraftVersion, loaderVersionLines);
         }
     }
 
@@ -434,6 +493,7 @@ public record MappingProfile(
                 artifactNamespaces,
                 HostMemberProjection.INTERMEDIARY,
                 RuntimeRemap.REQUIRED,
+                ClientMappings.PRESENT,
                 sources,
                 Set.of("mojmap"),
                 List.of(TIER_ARTIFACT_REFMAP, TIER_FORMAT),
@@ -478,7 +538,8 @@ public record MappingProfile(
                 minecraftVersion,
                 Map.of(),
                 HostMemberProjection.MOJMAP,
-                RuntimeRemap.DISABLED,
+                RuntimeRemap.IDENTITY,
+                ClientMappings.ABSENT,
                 Map.of(),
                 Set.of("mojmap"),
                 List.of(TIER_ARTIFACT_REFMAP, TIER_FORMAT),
@@ -580,9 +641,9 @@ public record MappingProfile(
      * @throws IllegalArgumentException 档案声明 {@code disabled}
      */
     public void assertProjectionAllowed() {
-        if (runtimeRemap == RuntimeRemap.DISABLED) {
+        if (clientMappings == ClientMappings.ABSENT) {
             throw new IllegalArgumentException(
-                    "档案 " + id + " 声明 runtimeRemap=disabled（运行期 " + runtimeNamespace
+                    "档案 " + id + " 声明 clientMappings=absent（运行期 " + runtimeNamespace
                             + "），却要建投影：这个版本不需要重映射，建出来的恒等投影会把「没换」当成「换完了」");
         }
     }
@@ -593,6 +654,7 @@ public record MappingProfile(
             "artifactNamespaces",
             "runtimeNamespace",
             "runtimeRemap",
+            "clientMappings",
             "sources",
             "identityAliases",
             "namespaceTiers",
@@ -663,6 +725,7 @@ public record MappingProfile(
                 artifactNamespaces,
                 text(root, "runtimeNamespace", where),
                 RuntimeRemap.parse(text(root, "runtimeRemap", where), where),
+                ClientMappings.parse(text(root, "clientMappings", where), where),
                 sources,
                 stringSet(required(root, "identityAliases", where), where),
                 tiers,

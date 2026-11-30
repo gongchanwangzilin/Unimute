@@ -169,7 +169,8 @@ public final class LoadedHostClasses implements HostClassView {
         return "runtime";
     }
 
-    private static boolean isMinecraftName(String className) {
+    /** 「这个名字是不是 Minecraft 自己的类名」（{@code net.minecraft.} / {@code com.mojang.}）。包内共用这一份。 */
+    static boolean isMinecraftName(String className) {
         return className.startsWith("net.minecraft.") || className.startsWith("com.mojang.");
     }
 

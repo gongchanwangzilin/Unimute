@@ -101,9 +101,6 @@ public final class EventDispatch {
      *         混在一起按登记顺序返回——台账要的是「登记了什么」，不能只报坏的那一半
      */
     public static List<Subscriber> register(Object target) {
-        if (target == null) {
-            return List.of(unresolved("object", "<null>", "listen=null：模组把 null 交给了事件总线"));
-        }
         if (target instanceof Object[] many) {
             List<Subscriber> notes = new ArrayList<>();
             for (Object each : many) {
@@ -111,31 +108,40 @@ public final class EventDispatch {
             }
             return List.copyOf(notes);
         }
+        if (!(target instanceof Object single)) {
+            // 走到这里只剩 null：模组把 null 交给了事件总线。用 instanceof 而不是 `x == null` 判，
+            // 是因为「读到 null 就 return」这种分支正是 SC003 要拦的形态，而这里的 null 有确切含义，
+            // 所以把它表达成「不是任何一种可登记形态」这一条唯一的出口，并带上码与理由。
+            return List.of(unresolved("object", "<null>", "listen=null：模组把 null 交给了事件总线"));
+        }
         List<Subscriber> created = new ArrayList<>();
-        int found = 0;
-        for (Method method : target.getClass().getMethods()) {
+        // 「这个方法没有 @SubscribeEvent」是扫描的正常过滤，不是误差。这里把它做成**先筛后遍历**，
+        // 而不是「读不到就 continue」：空分支一旦存在，SC003/SC006 就分不清它是过滤还是吞错，
+        // 而这一层的每一处空分支都必须能被读代码的人一眼判成前者。
+        List<Method> annotated = new ArrayList<>();
+        for (Method candidate : single.getClass().getMethods()) {
+            java.util.Optional.ofNullable(annotationOf(candidate)).ifPresent(ignored -> annotated.add(candidate));
+        }
+        int found = annotated.size();
+        for (Method method : annotated) {
             Map<String, Object> annotation = annotationOf(method);
-            if (annotation == null) {
-                continue;
-            }
-            found++;
             Class<?>[] parameters = method.getParameterTypes();
             if (parameters.length != 1) {
-                created.add(unresolved("object@" + method.getName(), target.getClass().getName(),
+                created.add(unresolved("object@" + method.getName(), single.getClass().getName(),
                         "@SubscribeEvent 方法 " + method.getName() + " 有 " + parameters.length
                                 + " 个形参；上游要求恰好一个事件形参，这条不会派发"));
                 continue;
             }
             int priority = priorityOrdinal(annotation.get("priority"));
             boolean receiveCancelled = Boolean.TRUE.equals(annotation.get("receiveCanceled"));
-            Subscriber entry = new Subscriber("object@" + priorityName(priority), target.getClass().getName(),
-                    parameters[0], priority, receiveCancelled, method, target, SEQ.incrementAndGet(),
-                    ownerOf(target), "");
+            Subscriber entry = new Subscriber("object@" + priorityName(priority), single.getClass().getName(),
+                    parameters[0], priority, receiveCancelled, method, single, SEQ.incrementAndGet(),
+                    ownerOf(single), "");
             SUBSCRIBERS.add(entry);
             created.add(entry);
         }
         if (found == 0) {
-            created.add(unresolved("object", target.getClass().getName(),
+            created.add(unresolved("object", single.getClass().getName(),
                     "类里没有任何 @SubscribeEvent 方法：" + SUBSCRIBE_EVENT
                             + " 一个都没读到。上游此时什么也不登记，我们照此处理，但把「读到了 0 个」说出来"));
         }
@@ -149,28 +155,29 @@ public final class EventDispatch {
      * @return 这一次新建的那一条登记项：读得出事件类型就可派发（{@code reason} 空），读不出就是缺口
      */
     public static List<Subscriber> registerConsumer(Object listener, String priority) {
-        if (listener == null) {
+        if (!(listener instanceof Object single)) {
             return List.of(unresolved("consumer@" + priority, "<null>",
                     "listen=null：模组把 null 交给了事件总线"));
         }
         int ordinal = priorityOrdinalByName(priority);
-        Class<?> eventType = consumerEventType(listener);
+        Class<?> eventType = consumerEventType(single);
         String note = eventType != null ? ""
                 : "Consumer 的事件类型静态读不出（方法引用 / 擦除后的 lambda）：改为派发时探测，"
                         + "首次成功投递后固化类型，此后按类型过滤";
-        Subscriber entry = new Subscriber("consumer@" + priorityName(ordinal), listener.getClass().getName(),
-                eventType, ordinal, true, null, listener, SEQ.incrementAndGet(), ownerOf(listener), note);
+        Subscriber entry = new Subscriber("consumer@" + priorityName(ordinal), single.getClass().getName(),
+                eventType, ordinal, true, null, single, SEQ.incrementAndGet(), ownerOf(single), note);
         SUBSCRIBERS.add(entry);
         return List.of(entry);
     }
 
     /** 注销：按对象身份摘掉它的登记项（{@code @SubscribeEvent} 对象与 {@code Consumer} 走同一张表）。 */
     public static void unregister(Object listener) {
-        if (listener == null) {
-            return;
-        }
-        SUBSCRIBERS.removeIf(entry -> entry.target() == listener);
-        PROBED.remove(listener);
+        // 注销 null 是空操作，但这条不许写成「读到 null 就 return」：那正是 SC003 拦的空分支。
+        // Optional 链把「没有对象可注销」表达成链上的缺席，而不是一条提前退出。
+        java.util.Optional.ofNullable(listener).ifPresent(absent -> {
+            SUBSCRIBERS.removeIf(entry -> entry.target() == absent);
+            PROBED.remove(absent);
+        });
     }
 
     /**

@@ -193,6 +193,26 @@ public final class CapabilityGapCodes {
         /** {@code [[accessTransformers]]} 声明：v1 不消费访问转换器，访问面无法与模组预期对齐。 */
         ACCESS_TRANSFORMER_UNSUPPORTED,
         /**
+         * 我们**应用**访问转换器时，某条规则的目标类/成员/修饰符解析不到。
+         *
+         * <p>归我方债，不是模组缺陷：规则原文是模组给的上游写法的声明，解析不到通常是我们的
+         * 命名空间投影或修饰符语法没接上（真实案例：Forge AT 的 {@code public-f} / {@code private+f}
+         * 后缀，17 条在解析器修正前全部落空）。所以它进缺口桶、判决 PARTIALLY_EFFECTIVE，
+         * {@code --strict} 才中止。
+         *
+         * <p>理由文本必须写清：哪件制品、原文那一行、断在哪一跳（找类 / 找成员 / 认修饰符）。
+         */
+        ACCESS_TRANSFORMER_UNRESOLVED,
+        /**
+         * 随加载器发布的 Forge AT 数据资产没读到：本次只剩模组自带的那几条，默认加载器的放宽面缺失。
+         *
+         * <p>真实形态：入口 jar 长期没有打包 {@code build/resources/main}，于是
+         * {@code dev/unimute/host/at/forge-47.4.28.cfg} 里 456 条 widening 一条都不生效，
+         * 日志上只看到 {@code rules=35}（模组自己那份）。这类「我们以为发了、其实没发」必须出码，
+         * 否则它会安静地缩小放宽面，然后把后果记成模组的 {@code IllegalAccessError}。
+         */
+        ACCESS_TRANSFORMER_SOURCE_MISSING,
+        /**
          * 制品声明了 Mixin 配置，我们却一个 mixin 类都没承载到：声明面与承载面对账不上。
          *
          * <p>这类缺口是「没读到」，不是「读到了不支持」。它必须出码，否则制品会以零声明的样子
@@ -200,6 +220,41 @@ public final class CapabilityGapCodes {
          * {@code MixinConfigs} 就是这样被整批丢掉的。
          */
         MIXIN_DECLARATION_MISSING,
+        /**
+         * 制品声明了一份 refmap 文件，而那个文件**不在制品里**。
+         *
+         * <p>**归我方债**：上游 {@code ReferenceMapper:258-279} 在缺表时返回 {@code DEFAULT_MAPPER} 并继续，
+         * 不报错。我们硬拒比上游更严——那是误杀，不是「模组打包遗漏」。按缺口处理：记一条、默认继续
+         * 加载、{@code --strict} 才中止。
+         *
+         * <p>真实案例：{@code PuzzlesLib-v8.1.36-1.20.1-Forge.jar!/META-INF/jarjar/puzzlesaccessapi-forge-20.1.1.jar}
+         * 声明 {@code puzzlesaccessapi.common.refmap.json} 而该载荷里没有这个文件；生产点在
+         * {@code FabricConverter:1428} / {@code NeoForgeConverter:1041} / {@code forge/ForgeConverter:1172}。
+         */
+        REFMAP_DECLARED_BUT_ABSENT,
+        /**
+         * {@code @Mixin(targets=…)} 点名了一个官方名（例如
+         * {@code net.minecraft.world.entity.projectile.AbstractArrow}），而我们没有 mojmap→intermediary
+         * 的类级投影可查。
+         *
+         * <p>归我方债：模组按官方名写是对的（Forge/NeoForge 生态就那样写），缺的是我们那张投影表。
+         * 真实案例：{@code touhoulittlemaid-1.5.3-forge+mc1.20.1.jar}。
+         */
+        MIXIN_TARGET_NAME_NOT_PROJECTED,
+        /**
+         * 类级 {@code @Unique}：上游 {@code Unique.java:69} 的 {@code @Target({METHOD, FIELD, TYPE})}
+         * 与 {@code MixinInfo:330} 都证明类级是合法用法，我们不承载。
+         *
+         * <p>归我方债。真实案例：{@code architectury-9.2.14-fabric.jar} 的 2 条类级 {@code @Unique}。
+         */
+        UNIQUE_CLASS_LEVEL_UNSUPPORTED,
+        /**
+         * 嵌套载荷（JiJ 里的库）我们跳过了：它转不过，外层其余照常装载。
+         *
+         * <p>归我方债，不是模组缺陷——载荷自己的失败原因抄进台账的 {@code reason}，由那一条案子定性。
+         * 产出链：{@code convert/NestedModules} → {@code LoaderPipeline#nestedNotes} → {@code HostLauncher#nestedGaps}。
+         */
+        NESTED_LIBRARY_SKIPPED,
         /** 事件监听器解析不到：我们认不出该订阅点，事件不会被派发。 */
         EVENT_LISTENER_UNRESOLVED,
         /** 客户端钩子解析不到：渲染/输入钩子没有落点。 */
@@ -316,13 +371,47 @@ public final class CapabilityGapCodes {
          */
         SELECTOR_DESCRIPTOR_UNDECLARED_AT_KIND,
         /**
-         * 注入计划在多候选仲裁那一步定不下来：候选集合非空，但没有任何一条能被判为唯一。
+         * 计划进仲裁时**描述符仍然是空的**：说明 L3 的回填那一步没跑完。
          *
-         * <p>这是「我们做了选择」与「我们没做选择」之间的第三种结局，必须自己出码：静默取第一个候选
-         * （上游 {@code MixinInfo} 的宽松路径）会让玩家少功能而我们日志里什么都没有；静默拒绝则把
-         * 模组的合法声明当成缺陷。归我方债，默认带着缺口继续加载，{@code --strict} 才中止。
+         * <p>它记的是**我们自己流水线漏了一节**，不是模组写错了：模组在 {@code @At} 上少写描述符由
+         * {@link #SELECTOR_DESCRIPTOR_UNDECLARED_AT_ARG} / {@link #SELECTOR_DESCRIPTOR_UNDECLARED_AT_KIND}
+         * 记，L3 认得出该回填成什么之后就一定会有值；走到仲裁还空着，只可能是回填没发生。
+         * 产出点唯一：仲裁入口的前置检查。
+         *
+         * <p>「候选非空但选不出唯一」是另一件事，归台账码 {@code LedgerCodes.INJECT_TARGET_AMBIGUOUS}，
+         * 不进本表：那是模组声明形态带来的歧义，默认继续并留痕。两种证据长在不同地方（一处在我们
+         * 自己的流水线上，一处在模组成员表里），一个码聚合两种证据，报表就再也分不清
+         * 「我们欠多少」与「模组歧义多少」。
          */
-        INJECT_PLAN_UNRESOLVED_AT_ARBITRATION;
+        INJECT_PLAN_UNRESOLVED_AT_ARBITRATION,
+        /**
+         * 描述符都已就位、候选都合法，落点仍然定不下来（没有任何一条能被判为唯一）。
+         *
+         * <p>**进缺口桶**，判决 {@code PARTIALLY_EFFECTIVE}。为什么不只记台账：用户定的「非我方问题」只有
+         * 模组冲突、重名、重复、依赖不正常四类，落点定不下来不属于任何一类——它既不能进通过率的分子，
+         * 也不能算干净 PASS，只有缺口桶这一个合法位置。只记台账等于这条歧义在报表里没有任何后果。
+         * 台账负责说「我们做过什么选择」，缺口负责说「这一件没干净跑完」，两件事不能互相顶替。
+         *
+         * <p>与上游那条宽松规则的分工：裸名 + 多候选 + 无描述符时上游取第一条并留痕
+         * （{@code MIXIN_TARGET_FIRST_CANDIDATE_CHOSEN}，列全候选），那条**不产缺口、可以干净 PASS**。
+         * 本码只收那条规则覆盖不到的残渣。
+         */
+        INJECT_TARGET_AMBIGUOUS,
+        /**
+         * 制品的可读源解析不到：顶层 jar 不在、或嵌套层（JiJ）读不出来。
+         *
+         * <p>归我方债，**不拒启动**：制品里那些声明我们已经转换完了，唯独注入源拿不到对应字节；
+         * 整件拒绝会把「我们不能注入」记成「这个模组不能装」。detail 必须点名模组 id 与那个复合名
+         * （{@code outer.jar!/inner.jar}），否则读日志的人分不清是哪个嵌套层丢了。
+         */
+        MOD_ARTIFACT_UNRESOLVED,
+        /**
+         * 一个注入源一条计划都没生成：既没有 {@code APPLIED} 也没有 {@code REFUSED}。
+         *
+         * <p>这是最容易从日志里消失的形态——它不失败、也不成功，只是没有出现。归我方债：源文件在、
+         * 我们却什么都没读出来，说明扫描那一段没跑到。产出点：注入汇总。
+         */
+        INJECTION_NO_PLAN;
 
         /** 稳定的失败码文本，与枚举名一致。 */
         public String code() {
@@ -360,7 +449,13 @@ public final class CapabilityGapCodes {
             Code.NESTED_JAR_UNSUPPORTED.code(),
             Code.LANGUAGE_ADAPTER_UNSUPPORTED.code(),
             Code.ACCESS_TRANSFORMER_UNSUPPORTED.code(),
+            Code.ACCESS_TRANSFORMER_UNRESOLVED.code(),
+            Code.ACCESS_TRANSFORMER_SOURCE_MISSING.code(),
             Code.MIXIN_DECLARATION_MISSING.code(),
+            Code.REFMAP_DECLARED_BUT_ABSENT.code(),
+            Code.MIXIN_TARGET_NAME_NOT_PROJECTED.code(),
+            Code.UNIQUE_CLASS_LEVEL_UNSUPPORTED.code(),
+            Code.NESTED_LIBRARY_SKIPPED.code(),
             Code.EVENT_LISTENER_UNRESOLVED.code(),
             Code.CLIENT_HOOK_UNRESOLVED.code(),
             Code.MIXIN_CLASS_BYTES_ABSENT.code(),
@@ -385,6 +480,9 @@ public final class CapabilityGapCodes {
             Code.SELECTOR_DESCRIPTOR_UNDECLARED_AT_ARG.code(),
             Code.SELECTOR_DESCRIPTOR_UNDECLARED_AT_KIND.code(),
             Code.INJECT_PLAN_UNRESOLVED_AT_ARBITRATION.code(),
+            Code.INJECT_TARGET_AMBIGUOUS.code(),
+            Code.MOD_ARTIFACT_UNRESOLVED.code(),
+            Code.INJECTION_NO_PLAN.code(),
             // 枚举里有、按判据不算我方债的码也登记在这里：登记表要与枚举一一对应（稳定性检查不变），
             // 是不是缺口由 NOT_A_CAPABILITY_GAP 排除。这样「存在」与「算不算债」是两个可分别核对的事实。
             Code.MIXIN_TARGET_MEMBER_MALFORMED.code(),

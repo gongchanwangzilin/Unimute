@@ -100,6 +100,9 @@ public final class InjectionDetails {
 
     private static String subject(InjectionEngine.LedgerEntry entry) {
         String target = entry.targetClass();
+        if (target.isEmpty()) {
+            target = "（配置级）" + entry.mixinClass();
+        }
         if (!entry.targetMember().isEmpty()) {
             target = target + "#" + entry.targetMember();
         }

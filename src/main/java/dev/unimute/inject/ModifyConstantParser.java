@@ -76,9 +76,21 @@ final class ModifyConstantParser extends SelectorParser {
         }
         Type returnType = Type.getMethodType(context.handlerDescriptor()).getReturnType();
         List<AnnotationElements> discriminators = annotation.nestedAll("constant");
-        if (discriminators.isEmpty() && annotation.raw("constant").isEmpty()) {
-            // 上游 ModifyConstantInjectionInfo.readInjectionPoints()：constant 数组为空时补一份
-            // new AnnotationNode(Constant) { log = true }，即「按处理器返回类型匹配该类型的所有常量」。
+        if (discriminators.isEmpty()) {
+            boolean emptyConstantArray = annotation.raw("constant")
+                    .filter(value -> value instanceof AnnotationValue.Sequence seq && seq.values().isEmpty())
+                    .isPresent();
+            if (annotation.raw("constant").isPresent() && !emptyConstantArray) {
+                rejections.add(refuse(context, InjectionRejectionCode.ELEMENT_UNSUPPORTED,
+                        "@ModifyConstant 的 constant 元素不是 @Constant（或 @Constant[]）形态：读到的是 "
+                                + annotation.raw("constant").map(value -> value.getClass().getSimpleName())
+                                        .orElse("缺失")));
+                return List.of();
+            }
+            // 上游 ModifyConstantInjectionInfo.readInjectionPoints()（:60-64）：读出来的 @Constant 列表为空时
+            // 补一份 new AnnotationNode(Constant) { log = true }。**空数组 constant = {} 与元素缺席同一条路**，
+            // 语义都是「按处理器返回类型匹配该类型的所有常量」。此前只认缺席，空数组会一条计划都不产、
+            // 也不留拒绝码——那是静默少做。
             return List.of(new ConstantMatch(ConstantMatch.Kind.BY_TYPE, Optional.empty(),
                     returnType.getDescriptor(), -1));
         }

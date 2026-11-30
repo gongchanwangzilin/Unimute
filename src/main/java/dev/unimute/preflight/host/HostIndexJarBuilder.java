@@ -12,6 +12,7 @@ import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Enumeration;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -19,6 +20,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 import org.objectweb.asm.ClassReader;
@@ -172,9 +174,20 @@ public final class HostIndexJarBuilder {
             entries.put(entryName, emit(naming, sourceClass, mappedName));
         }
         MemberCoverage members = memberCoverage(sources, naming);
-        entries.put(PROVENANCE_ENTRY, provenance(source, sources, naming, members));
+        // 先数清产物里到底有几个方法带 Code，再把结论写进 provenance：这份 jar 骨架还是全量，
+        // 必须是**数出来的**，不是生成器自己声明「我只写签名」。数的是即将落盘的同一批字节。
+        int methodsWithCode = methodsWithCode(entries.values());
+        entries.put(PROVENANCE_ENTRY, provenance(source, sources, naming, members, methodsWithCode));
 
         writeJar(target, entries);
+        // 再按读者视角复核一次：从落盘文件重新数，与 provenance 自称的数不一致就抛。
+        // （L4 实测过拿骨架当可改写字节 → 13 条 INJECT_OUTPUT_BYTECODE_INVALID；自证行若自己说谎，
+        //  下游那道闸就只能靠猜。）
+        int reread = methodsWithCodeInJar(target);
+        if (reread != methodsWithCode) {
+            throw new IllegalStateException("索引 jar 的 index.methods.with.code 自称 " + methodsWithCode
+                    + "，从落盘文件读出 " + reread + "，自证与产物不一致: " + target);
+        }
         // 「投影出的类数」只能是「类名真的换过的类数」：取 sources.size() 会让这一栏与源类数完全相同，
         // 而下游拿它当覆盖率的分母时会算出一个漂亮的假数。
         int mappedClasses = 0;
@@ -544,15 +557,71 @@ public final class HostIndexJarBuilder {
         return new MemberCoverage(mapped, total, zero);
     }
 
+    /**
+     * 数一份产物里有多少个方法带 {@code Code} 属性——按<b>字节</b>数，不看生成器怎么想。
+     *
+     * <p>这是 {@code index.kind} 的唯一来源：一条 {@code Code} 都没有才是骨架。将来真出全量索引时，
+     * 这里会自己数出非零值，{@code index.kind} 随之变成 {@code FULL}，不需要另改一行判断。
+     */
+    private static int methodsWithCode(Iterable<byte[]> classes) {
+        int[] count = new int[1];
+        for (byte[] bytes : classes) {
+            if (bytes == null) {
+                continue;
+            }
+            new ClassReader(bytes).accept(new ClassVisitor(Opcodes.ASM9) {
+                @Override
+                public MethodVisitor visitMethod(int access, String name, String descriptor, String signature,
+                        String[] exceptions) {
+                    return new MethodVisitor(Opcodes.ASM9) {
+                        @Override
+                        public void visitCode() {
+                            count[0]++;
+                        }
+                    };
+                }
+            }, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        }
+        return count[0];
+    }
+
+    /**
+     * 同一套数法，但读的是<b>落盘文件</b>：这是消费方看到的那份字节，不是我们手里的那份。
+     *
+     * <p>包内可见，是为了让反向对照能走<b>同一份代码</b>：拿一份真带方法体的 jar 数出非零，
+     * 才能证明 {@code index.kind=SKELETON} 不是「这个数法永远返回 0」。
+     */
+    static int methodsWithCodeInJar(Path jar) throws IOException {
+        List<byte[]> classes = new ArrayList<>();
+        try (ZipFile zip = new ZipFile(jar.toFile())) {
+            Enumeration<? extends ZipEntry> items = zip.entries();
+            while (items.hasMoreElements()) {
+                ZipEntry entry = items.nextElement();
+                if (!entry.isDirectory() && entry.getName().endsWith(CLASS_SUFFIX)) {
+                    try (InputStream stream = zip.getInputStream(entry)) {
+                        classes.add(stream.readAllBytes());
+                    }
+                }
+            }
+        }
+        return methodsWithCode(classes);
+    }
+
     private static byte[] provenance(
             Path clientJar,
             Map<String, SourceClass> sources,
             HostNameMappings naming,
-            MemberCoverage members)
+            MemberCoverage members,
+            int methodsWithCode)
             throws IOException {
         StringBuilder text = new StringBuilder();
         text.append("# 宿主类结构索引投影：只含类名、父类、声明方法/字段 name+descriptor，不是可运行宿主 jar\n");
         text.append("format=unimute-host-index/1\n");
+        // 这份 jar 是什么形态，由产物自身回答：`SKELETON` = 只有签名与成员表、方法体一个字节都没有，
+        // 拿它当「可改写字节」必然造出无 Code 的类。`index.methods.with.code` 是数出来的实测值，
+        // 两者由同一个数推出，不许各写一份。
+        text.append("index.kind=").append(methodsWithCode == 0 ? "SKELETON" : "FULL").append('\n');
+        text.append("index.methods.with.code=").append(methodsWithCode).append('\n');
         text.append("source.jar=").append(clientJar.getFileName()).append('\n');
         text.append("source.jar.sha256=").append(sha256(clientJar)).append('\n');
         text.append("source.classes=").append(sources.size()).append('\n');

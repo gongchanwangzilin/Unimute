@@ -78,15 +78,15 @@ class InjectionPlanParserTest {
     }
 
     @Test
-    void bareNameWithNoOverloadIsAGapNotARejection() {
+    void bareNameWithNoOverloadIsAModFault() {
         InjectionPlanResult result = parse(tickMixin()
                 .handler("onTick", "()V", MixinFixture.INJECT, elements -> elements.selectors("myTick").at("HEAD")));
 
-        InjectionPlanResult.Accepted accepted = assertInstanceOf(InjectionPlanResult.Accepted.class, result);
-        assertTrue(accepted.plans().isEmpty(), "一条同名方法都没有就不产出计划：" + accepted.plans());
-        assertEquals(List.of(LedgerCodes.SELECTOR_BARE_NAME_UNRESOLVED),
-                accepted.gaps().stream().map(SelectorGap::code).toList(),
-                "查不到同名方法时归因不明（可能是我们没做成员级投影），记缺口而不是判模组缺陷");
+        assertEquals(List.of(InjectionRejectionCode.TARGET_METHOD_ABSENT), codes(result),
+                "类在成员表里、全表都没有这个名字：归模组（成员真的不存在），不是我们的缺口——"
+                        + "我们的类表看不全时走的是 TARGET_CLASS_ABSENT 那一档");
+        assertTrue(rejections(result).get(0).reason().contains("2 条方法"),
+                "拒绝理由要写出我们查过多少条方法，读的人才复核得了：" + rejections(result).get(0).reason());
     }
 
     @Test

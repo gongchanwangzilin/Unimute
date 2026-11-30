@@ -174,14 +174,6 @@ public final class LedgerCodes {
     public static final String ARG_AT_TARGET_WITHOUT_DESCRIPTOR = "ARG_AT_TARGET_WITHOUT_DESCRIPTOR";
 
     /**
-     * 裸名选择器（{@code method = "tick"}）按名字在目标类的方法表里一条同名方法都没找到。
-     *
-     * <p>上游按名字匹配全部重载；我们分不清「名字来自另一套命名空间、我们没做成员级投影」（我方债）与
-     * 「目标类真的没有这个方法」（模组声明错），两种归因相反，所以记缺口不记拒绝。
-     */
-    public static final String SELECTOR_BARE_NAME_UNRESOLVED = "SELECTOR_BARE_NAME_UNRESOLVED";
-
-    /**
      * 选择器是合法的量词/正则形态（{@code name*}、{@code name+}、{@code *}、{@code /pattern/}），
      * 而本骨架只解释精确选择器与裸名。
      *

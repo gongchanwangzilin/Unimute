@@ -656,7 +656,7 @@ public final class InjectTransform {
                 "<unreadable>",
                 "<class>",
                 "<none>",
-                "class 字节码无法解析: " + malformed.getMessage())));
+                "class 字节码无法解析: " + Failures.messageOf(malformed))));
     }
 
     /** 值通道（`frameFailure()`）与异常通道共用一处拒绝构造：两条路给出的码必须相同。 */
@@ -666,7 +666,7 @@ public final class InjectTransform {
 
     private static TransformResult refuseUnresolvedHierarchy(
             List<PlannedSite> planned, RuntimeException unresolved) {
-        return refuseWithDetail(planned, unresolved.getMessage());
+        return refuseWithDetail(planned, Failures.messageOf(unresolved));
     }
 
     private static TransformResult refuseWithDetail(List<PlannedSite> planned, String failure) {

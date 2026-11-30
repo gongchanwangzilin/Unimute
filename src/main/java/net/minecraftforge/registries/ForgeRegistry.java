@@ -12,8 +12,12 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import com.mojang.serialization.Codec;
 import com.mojang.serialization.DynamicOps;
+import it.unimi.dsi.fastutil.ints.IntSet;
+import it.unimi.dsi.fastutil.ints.IntRBTreeSet;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
+import it.unimi.dsi.fastutil.objects.Object2IntRBTreeMap;
 import net.minecraft.class_2487;
 import net.minecraft.class_2540;
 import net.minecraft.class_2960;
@@ -280,8 +284,8 @@ public class ForgeRegistry<V> implements IForgeRegistry<V>, Iterator<V> {
 
     // ---- 引擎件：声明并抛（见类注释。）----
 
-    /** 未实现：要一张 codec 表，本树没有。 */
-    public Object getCodec() {
+    /** 未实现：要一张 codec 表。返回类型按上游声明为 {@code Codec<V>}，不写成 {@code Object}。 */
+    public Codec<V> getCodec() {
         throw new UnsupportedOperationException(
                 "ForgeRegistry#getCodec 需要注册表引擎的 codec 表，宿主尚未实现");
     }
@@ -379,14 +383,14 @@ public class ForgeRegistry<V> implements IForgeRegistry<V>, Iterator<V> {
                 "ForgeRegistry#getMissingEvent 需要 MissingMappingsEvent 流程，宿主尚未实现");
     }
 
-    /** 未实现：同步包数据由引擎生成。 */
-    public Object getPacketData() {
+    /** 未实现：同步包数据由引擎生成。返回类型按上游声明为 {@code FriendlyByteBuf}。 */
+    public class_2540 getPacketData() {
         throw new UnsupportedOperationException(
                 "ForgeRegistry#getPacketData 需要同步包引擎（HandshakeMessages.S2CRegistry），宿主尚未实现");
     }
 
-    /** 未实现：快照是引擎内部件。 */
-    public Object makeSnapshot() {
+    /** 未实现：快照是引擎内部件。返回类型按上游声明为 {@link Snapshot}。 */
+    public Snapshot makeSnapshot() {
         throw new UnsupportedOperationException(
                 "ForgeRegistry#makeSnapshot 需要引擎快照（Snapshot），宿主尚未实现");
     }
@@ -421,6 +425,22 @@ public class ForgeRegistry<V> implements IForgeRegistry<V>, Iterator<V> {
     public <T> V decode(DynamicOps<T> ops, T input) {
         throw new UnsupportedOperationException(
                 "ForgeRegistry#decode 需要注册表 codec 表，宿主尚未实现");
+    }
+
+    /**
+     * 上游 {@code ForgeRegistry.Snapshot}：一次注册表快照（id 表 + 别名 + 屏蔽 + 覆盖）。
+     *
+     * <p>这里只声明**类型与它的公开字段**，因为 {@link #makeSnapshot()} 在本仓一律抛——
+     * 模组拿不到实例，所以不存在「拿到一个空快照当真的用」的路径。上游快照的
+     * {@code write}/{@code read}/{@code apply} 等成员一个都不声明，调用得到 {@code NoSuchMethodError}
+     * （明确），而不是一个编造的空结果。
+     */
+    public static class Snapshot {
+
+        public final Object2IntMap<class_2960> ids = new Object2IntRBTreeMap<>();
+        public final Map<class_2960, class_2960> aliases = new TreeMap<>();
+        public final IntSet blocked = new IntRBTreeSet();
+        public final Map<class_2960, String> overrides = new TreeMap<>();
     }
 
     @Override

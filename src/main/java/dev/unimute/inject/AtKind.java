@@ -42,7 +42,7 @@ public enum AtKind {
 
     /** 必须携带 {@code target} 才能定位的注入点种类；其余种类出现 target 视为自相矛盾的声明。 */
     public static final Set<AtKind> TARGET_BEARING =
-            Collections.unmodifiableSet(EnumSet.of(INVOKE, INVOKE_ASSIGN, FIELD, NEW));
+            Collections.unmodifiableSet(EnumSet.of(INVOKE, INVOKE_ASSIGN, INVOKE_STRING, FIELD, NEW));
 
     private static final Map<String, AtKind> BY_NAME = index();
 

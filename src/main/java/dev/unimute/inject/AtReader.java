@@ -111,7 +111,8 @@ final class AtReader {
         OptionalLong rawOpcode = at.number("opcode");
         if (!rawOpcode.isEmpty()) {
             long value = rawOpcode.getAsLong();
-            if (!OPCODE_KINDS.contains(kind.get()) || value <= 0 || value > 255) {
+            boolean jumpOpcode = kind.get() != AtKind.JUMP || JUMP_OPCODES.contains((int) value);
+            if (!OPCODE_KINDS.contains(kind.get()) || !jumpOpcode || value <= 0 || value > 255) {
                 sink.add(refuse(context, InjectionRejectionCode.AT_ELEMENT_UNSUPPORTED,
                         origin + " 的 opcode=" + value + " 不能用在 " + kind.get()
                                 + " 上：它只用来在同族注入点里按操作码收窄（INVOKE/FIELD/LOAD/STORE），"
@@ -122,6 +123,13 @@ final class AtReader {
         }
         Optional<ConstantArgs> constant = Optional.empty();
         Optional<Map<String, String>> args = ConstantArgs.argsOf(at);
+        if (args.isPresent() && kind.get() == AtKind.INVOKE_STRING) {
+            Optional<ConstantArgs> ldc = ldcDiscriminator(context, origin, args.get(), target, sink);
+            if (ldc.isEmpty()) {
+                return Optional.empty();
+            }
+            return Optional.of(new InjectionPoint(kind.get(), target, ordinal, shift, shiftAmount, opcode, ldc));
+        }
         if (args.isPresent() && kind.get() != AtKind.CONSTANT) {
             sink.add(refuse(context, InjectionRejectionCode.AT_ELEMENT_UNSUPPORTED,
                     origin + " 写了 args=" + args.get() + "，但只有 CONSTANT 注入点解释 args（常量判别式）；"
@@ -161,6 +169,39 @@ final class AtReader {
     }
 
     /**
+     * {@code INVOKE_STRING} 的判别式：上游 {@code BeforeStringInvoke} 必读命名参数 {@code ldc}
+     * （{@code points/BeforeStringInvoke.java:108-116}），并要求目标签名恰为 {@code (Ljava/lang/String;)V}
+     * （同文件 {@code :117-120}）。两件缺一件它就抛，我们也一样，只是换成带码的拒绝。
+     */
+    private static Optional<ConstantArgs> ldcDiscriminator(ParseContext context, String origin,
+            Map<String, String> args, Optional<String> target, List<InjectionRejection> sink) {
+        Optional<String> ldc = Optional.ofNullable(args.get("ldc"));
+        if (ldc.isEmpty() || ldc.get().isEmpty()) {
+            sink.add(refuse(context, InjectionRejectionCode.AT_ELEMENT_UNSUPPORTED,
+                    origin + "=INVOKE_STRING 必须写 args = {\"ldc=<字符串>\"}：它匹配的是「先用 LDC 压了那个"
+                            + "字符串、紧接着调用目标方法」这一对指令，没有 ldc 判别式就无从区分"
+                            + "（上游在这里抛 requires named argument \"ldc\"）；args 里现在有 " + args.keySet()));
+            return Optional.empty();
+        }
+        if (args.size() > 1) {
+            sink.add(refuse(context, InjectionRejectionCode.AT_ELEMENT_UNSUPPORTED,
+                    origin + "=INVOKE_STRING 的 args 只解释 ldc，多出来的 " + args.keySet()
+                            + " 上游也不读，忽略它们等于丢掉作者写的筛选条件"));
+            return Optional.empty();
+        }
+        Optional<dev.unimute.inject.injectAt.AtTarget> parsed =
+                target.flatMap(dev.unimute.inject.injectAt.AtTarget::parse);
+        if (parsed.isPresent() && !STRING_VOID_SIG.equals(parsed.get().descriptor())) {
+            sink.add(refuse(context, InjectionRejectionCode.AT_ELEMENT_UNSUPPORTED,
+                    origin + "=INVOKE_STRING 的目标签名必须是 " + STRING_VOID_SIG + "，而写的是 "
+                            + parsed.get().descriptor()
+                            + "：上游 BeforeStringInvoke 构造时就要求目标收一个 String、返回 void"));
+            return Optional.empty();
+        }
+        return Optional.of(new ConstantArgs(ConstantMatch.Kind.STRING, Optional.of(ldc.get())));
+    }
+
+    /**
      * 自定义 {@code at.value} 的两档归因，分成两个码是因为修复动作不同：
      * 类名形态是「上游允许写注入点实现的全限定类名」，裸 id 形态是「配置 plugin 注册的 id」。
      */
@@ -182,7 +223,21 @@ final class AtReader {
 
     /** {@code opcode} 只对这几类注入点有意义：它们天然的匹配键会命中多个操作码。 */
     private static final Set<AtKind> OPCODE_KINDS =
-            Set.of(AtKind.INVOKE, AtKind.FIELD, AtKind.LOAD, AtKind.STORE);
+            Set.of(AtKind.INVOKE, AtKind.FIELD, AtKind.LOAD, AtKind.STORE, AtKind.JUMP);
+
+    /** 上游 {@code JumpInsnPoint} 接受的跳转操作码（{@code points/JumpInsnPoint.java:47-51}）。 */
+    private static final java.util.Set<Integer> JUMP_OPCODES = java.util.Set.of(
+            org.objectweb.asm.Opcodes.IFEQ, org.objectweb.asm.Opcodes.IFNE, org.objectweb.asm.Opcodes.IFLT,
+            org.objectweb.asm.Opcodes.IFGE, org.objectweb.asm.Opcodes.IFGT, org.objectweb.asm.Opcodes.IFLE,
+            org.objectweb.asm.Opcodes.IF_ICMPEQ, org.objectweb.asm.Opcodes.IF_ICMPNE,
+            org.objectweb.asm.Opcodes.IF_ICMPLT, org.objectweb.asm.Opcodes.IF_ICMPGE,
+            org.objectweb.asm.Opcodes.IF_ICMPGT, org.objectweb.asm.Opcodes.IF_ICMPLE,
+            org.objectweb.asm.Opcodes.IF_ACMPEQ, org.objectweb.asm.Opcodes.IF_ACMPNE,
+            org.objectweb.asm.Opcodes.GOTO, org.objectweb.asm.Opcodes.JSR,
+            org.objectweb.asm.Opcodes.IFNULL, org.objectweb.asm.Opcodes.IFNONNULL);
+
+    /** 上游 {@code BeforeStringInvoke} 只认「一个 String 实参、返回 void」的目标签名。 */
+    private static final String STRING_VOID_SIG = "(Ljava/lang/String;)V";
 
     /** 供拒绝理由使用的种类清单，升序，保证同一输入给出同一段文本。 */
     private static String joinNames(Set<AtKind> kinds) {

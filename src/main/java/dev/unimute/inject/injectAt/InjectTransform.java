@@ -568,6 +568,50 @@ public final class InjectTransform {
             });
             return matched;
         }
+        if (at.kind() == AtKind.JUMP) {
+            // 上游 JumpInsnPoint（points/JumpInsnPoint.java:66-76）：只认跳转指令，opcode 未写则全部跳转。
+            List<HostScan.Instruction> matched = new ArrayList<>();
+            for (HostScan.Instruction instruction : inWindow) {
+                if (isJump(instruction.opcode()) && matchesOpcode(at, instruction)) {
+                    matched.add(instruction);
+                }
+            }
+            return matched;
+        }
+        if (at.kind() == AtKind.INVOKE_STRING) {
+            // 上游 BeforeStringInvoke（points/BeforeStringInvoke.java:122-160）：匹配的调用之前那条指令
+            // 必须是压着同一个字符串的 LDC；判别式在 AtReader 里已保证存在。
+            List<HostScan.Instruction> matched = new ArrayList<>();
+            Optional<String> ldc = at.constant()
+                    .flatMap(dev.unimute.inject.ConstantArgs::value)
+                    .filter(value -> value instanceof String)
+                    .map(value -> (String) value);
+            if (ldc.isEmpty()) {
+                return matched;
+            }
+            at.target().flatMap(AtTarget::parse).ifPresent(target -> {
+                String key = target.describe();
+                List<HostScan.Instruction> instructions = facts.instructions();
+                for (HostScan.Instruction instruction : inWindow) {
+                    if (!instruction.key().equals(key) || !matchesOpcode(at, instruction)) {
+                        continue;
+                    }
+                    int previous = instruction.index() - 1;
+                    if (previous < 0 || previous >= instructions.size()) {
+                        continue;
+                    }
+                    boolean pushed = instructions.get(previous).constant()
+                            .filter(value -> value.kind() == dev.unimute.inject.ConstantMatch.Kind.STRING)
+                            .flatMap(dev.unimute.inject.ConstantValue::value)
+                            .filter(value -> ldc.get().equals(value))
+                            .isPresent();
+                    if (pushed) {
+                        matched.add(instruction);
+                    }
+                }
+            });
+            return matched;
+        }
         Optional<String> memberKey = at.target().flatMap(literal -> memberKeyOf(at.kind(), literal));
         if (memberKey.isPresent()) {
             List<HostScan.Instruction> matched = new ArrayList<>();
@@ -723,6 +767,13 @@ public final class InjectTransform {
         boolean store = next.opcode() >= org.objectweb.asm.Opcodes.ISTORE
                 && next.opcode() <= org.objectweb.asm.Opcodes.ASTORE;
         return store ? landing + 1 : landing;
+    }
+
+    /** 跳转指令（{@code JumpInsnNode} 那一族，不含 switch）。 */
+    private static boolean isJump(int opcode) {
+        return (opcode >= org.objectweb.asm.Opcodes.IFEQ && opcode <= org.objectweb.asm.Opcodes.JSR)
+                || opcode == org.objectweb.asm.Opcodes.IFNULL
+                || opcode == org.objectweb.asm.Opcodes.IFNONNULL;
     }
 
     /** 调用键 {@code L<owner>;<name>(…)T} 是否返回非 void：{@code INVOKE_ASSIGN} 只认有返回值的调用。 */

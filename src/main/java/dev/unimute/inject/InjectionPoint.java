@@ -18,7 +18,8 @@ import java.util.OptionalInt;
  * @param shift      {@code @At.shift}，未声明时为空
  * @param shiftAmount {@code @At.by}，未声明时为空（{@code BEFORE}/{@code AFTER} 缺省 1）
  * @param opcode     {@code @At.opcode}，未声明时为空：只匹配这个操作码的指令
- * @param constant   {@code @At("CONSTANT")} 的 {@code args} 判别式，未声明时为空
+ * @param constant   {@code @At("CONSTANT")} 的 {@code args} 判别式；{@code INVOKE_STRING} 借用这一格
+ *                   装 {@code args.ldc} 那个字符串（上游 {@code BeforeStringInvoke} 的命名参数）
  */
 public record InjectionPoint(
         AtKind kind,
@@ -37,7 +38,7 @@ public record InjectionPoint(
         Objects.requireNonNull(shiftAmount, "injectionPoint.shiftAmount");
         Objects.requireNonNull(opcode, "injectionPoint.opcode");
         Objects.requireNonNull(constant, "injectionPoint.constant");
-        if (constant.isPresent() && kind != AtKind.CONSTANT) {
+        if (constant.isPresent() && kind != AtKind.CONSTANT && kind != AtKind.INVOKE_STRING) {
             throw new IllegalArgumentException("注入点 " + kind + " 不接受常量判别式 " + constant.get().describe());
         }
         if (AtKind.TARGET_BEARING.contains(kind) && target.isEmpty()) {

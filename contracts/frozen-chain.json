@@ -1682,5 +1682,15 @@
     "parentCommit" : "4ee27c81b047fef897cfff3a68bfdd5db275273e",
     "changed" : [ "src/test/java/com/example/mixin/UnrecognizedSelectorShapeMixin.java", "src/test/java/dev/unimute/boot/BootVersionStringTest.java", "src/test/java/dev/unimute/boot/PlayerVisibleVersionTest.java", "src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java", "src/test/java/dev/unimute/convert/SelectorShapeJudgementTest.java", "src/test/java/dev/unimute/depend/DependencyGraphTest.java", "src/test/java/dev/unimute/depend/DependencyMappingTest.java", "src/test/java/dev/unimute/inject/arg/ArgAtTargetCarriedTest.java" ],
     "reason" : "新增 2 项、变更 6 项、移除 0 项。新增 src/test/java/com/example/mixin/UnrecognizedSelectorShapeMixin.java 与 src/test/java/dev/unimute/inject/arg/ArgAtTargetCarriedTest.java；变更 src/test/java/dev/unimute/boot/BootVersionStringTest.java、src/test/java/dev/unimute/boot/PlayerVisibleVersionTest.java、src/test/java/dev/unimute/inject/MixinSliceFamilyTest.java、src/test/java/dev/unimute/inject/SelectorShapeJudgementTest.java、src/test/java/dev/unimute/depend/DependencyGraphTest.java 与 src/test/java/dev/unimute/depend/DependencyMappingTest.java（各层口径与能力变化后的断言）。依据 CLS-016 与 CLS-004。"
+  }, {
+    "seq" : 168,
+    "version" : "1.2.195",
+    "manifestSha256" : "66e02babbc4ff67526c9bb23703239ff3dbcb64a6cca33c45d5fceb6d83333a9",
+    "anchorSha256" : "c80ee85d694e82e10d4aab3470c150582e93a92511cb4798f1f638d187d1bea4",
+    "previousEntrySha256" : "c790c093cadfb498a0583d94384ca57ebbccd4c71ac2f9e6ad49e73ddf26c500",
+    "commit" : "43545fdb9ad9493b6951627fe57d0d81f2835267",
+    "parentCommit" : "95d9d728e6e26457ee18e81fbd942fdd978dfdc4",
+    "changed" : [ "contracts/clauses.json" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项。变更 contracts/clauses.json：CLS-005 挂的两条执行器里有两条已被 L4 改写成覆盖度对子（missingInjectionTargetRefusesLoadAsLoaderDefect 已不存在），改指到新的两条用例。另在同批里给 docs/ir-spec-v1.md 的 artifact 表补 breaks 行（schema 已有，规格文档落后）。依据 CLS-005 与 CLS-013。"
   } ]
 }

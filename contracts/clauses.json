@@ -77,7 +77,11 @@
       "enforcedBy": [
         {
           "kind": "TEST",
-          "ref": "dev.unimute.preflight.MixinPreflightTest#missingInjectionTargetRefusesLoadAsLoaderDefect"
+          "ref": "dev.unimute.preflight.MixinPreflightTest#missingTargetClassWithIncompleteIndexIsOurDebt"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.preflight.MixinPreflightTest#missingTargetClassWithCompleteIndexIsTheModsDeclarationsFault"
         },
         {
           "kind": "TEST",

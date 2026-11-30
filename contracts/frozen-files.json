@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.194",
+  "frozenVersion" : "1.2.195",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "新增 2 项、变更 6 项、移除 0 项。新增 src/test/java/com/example/mixin/UnrecognizedSelectorShapeMixin.java 与 src/test/java/dev/unimute/inject/arg/ArgAtTargetCarriedTest.java；变更 src/test/java/dev/unimute/boot/BootVersionStringTest.java、src/test/java/dev/unimute/boot/PlayerVisibleVersionTest.java、src/test/java/dev/unimute/inject/MixinSliceFamilyTest.java、src/test/java/dev/unimute/inject/SelectorShapeJudgementTest.java、src/test/java/dev/unimute/depend/DependencyGraphTest.java 与 src/test/java/dev/unimute/depend/DependencyMappingTest.java（各层口径与能力变化后的断言）。依据 CLS-016 与 CLS-004。",
-    "added" : [ "src/test/java/com/example/mixin/UnrecognizedSelectorShapeMixin.java", "src/test/java/dev/unimute/inject/arg/ArgAtTargetCarriedTest.java" ],
-    "changed" : [ "src/test/java/dev/unimute/boot/BootVersionStringTest.java（8e3fad2fdfdc7843a6256ce14e5837b845e86cbfc4ae23f782849003191f6eb8 → 9745fa66f5fd0dce728130b4ca2e517b5cd57ed4760fdaf832bcc8002ef0864a）", "src/test/java/dev/unimute/boot/PlayerVisibleVersionTest.java（9137b66e942406af90b5ee3527f1b082e1cec8938b3de399c70813c4eeb7300c → ebd91246cb472b132ced83a4a6b8a7db2cfc28ac0e78f5c4e75a99340a20ba0c）", "src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java（f8a3ee91df46a1852fff6432d1eee0df63417f344a44f4b45020330730b9dd88 → cc997c69327fa75d5757d3eb91b3cc84e097d40ef86beb2917dd9e279ac7f675）", "src/test/java/dev/unimute/convert/SelectorShapeJudgementTest.java（9d72a0b36005b06c9fdee374800f48d6f8143ac0b04bd0e9c91d239b7c3180b1 → 5c7176eaacf7fa535a0f404d16e34017d5444521db987f4e6b996f6551909383）", "src/test/java/dev/unimute/depend/DependencyGraphTest.java（1d238514f36f21e01a0b3dfc45309fd553bb2e5f30c0181c71cf23b5aa6e14c7 → 0d7db7683e1ded89043b2cead8d2cbac234de693f8e2205e41ae8141d0b7f5cb）", "src/test/java/dev/unimute/depend/DependencyMappingTest.java（5b16258c3be60dd84f30d2ea8f6e2d8252f2c86b5fb866e84dd06c15c6bad8cf → 5189525178142404e2c11af580db70057fe07cf54ac07412dc821ef3194023cb）" ],
+    "reason" : "新增 0 项、变更 1 项、移除 0 项。变更 contracts/clauses.json：CLS-005 挂的两条执行器里有两条已被 L4 改写成覆盖度对子（missingInjectionTargetRefusesLoadAsLoaderDefect 已不存在），改指到新的两条用例。另在同批里给 docs/ir-spec-v1.md 的 artifact 表补 breaks 行（schema 已有，规格文档落后）。依据 CLS-005 与 CLS-013。",
+    "added" : [ ],
+    "changed" : [ "contracts/clauses.json（61c7f3196e730dff6907c5f2c8036ed61395d92a616a900b9106fd54d6d42da3 → 862c88754673067664c8dc0cbdb45e7294bca32c43841d0d093a93212c4bd15f）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -883,6 +883,11 @@
     "added" : [ "src/test/java/com/example/mixin/UnrecognizedSelectorShapeMixin.java", "src/test/java/dev/unimute/inject/arg/ArgAtTargetCarriedTest.java" ],
     "changed" : [ "src/test/java/dev/unimute/boot/BootVersionStringTest.java（8e3fad2fdfdc7843a6256ce14e5837b845e86cbfc4ae23f782849003191f6eb8 → 9745fa66f5fd0dce728130b4ca2e517b5cd57ed4760fdaf832bcc8002ef0864a）", "src/test/java/dev/unimute/boot/PlayerVisibleVersionTest.java（9137b66e942406af90b5ee3527f1b082e1cec8938b3de399c70813c4eeb7300c → ebd91246cb472b132ced83a4a6b8a7db2cfc28ac0e78f5c4e75a99340a20ba0c）", "src/test/java/dev/unimute/convert/MixinSliceFamilyTest.java（f8a3ee91df46a1852fff6432d1eee0df63417f344a44f4b45020330730b9dd88 → cc997c69327fa75d5757d3eb91b3cc84e097d40ef86beb2917dd9e279ac7f675）", "src/test/java/dev/unimute/convert/SelectorShapeJudgementTest.java（9d72a0b36005b06c9fdee374800f48d6f8143ac0b04bd0e9c91d239b7c3180b1 → 5c7176eaacf7fa535a0f404d16e34017d5444521db987f4e6b996f6551909383）", "src/test/java/dev/unimute/depend/DependencyGraphTest.java（1d238514f36f21e01a0b3dfc45309fd553bb2e5f30c0181c71cf23b5aa6e14c7 → 0d7db7683e1ded89043b2cead8d2cbac234de693f8e2205e41ae8141d0b7f5cb）", "src/test/java/dev/unimute/depend/DependencyMappingTest.java（5b16258c3be60dd84f30d2ea8f6e2d8252f2c86b5fb866e84dd06c15c6bad8cf → 5189525178142404e2c11af580db70057fe07cf54ac07412dc821ef3194023cb）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "新增 0 项、变更 1 项、移除 0 项。变更 contracts/clauses.json：CLS-005 挂的两条执行器里有两条已被 L4 改写成覆盖度对子（missingInjectionTargetRefusesLoadAsLoaderDefect 已不存在），改指到新的两条用例。另在同批里给 docs/ir-spec-v1.md 的 artifact 表补 breaks 行（schema 已有，规格文档落后）。依据 CLS-005 与 CLS-013。",
+    "added" : [ ],
+    "changed" : [ "contracts/clauses.json（61c7f3196e730dff6907c5f2c8036ed61395d92a616a900b9106fd54d6d42da3 → 862c88754673067664c8dc0cbdb45e7294bca32c43841d0d093a93212c4bd15f）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -1218,7 +1223,7 @@
     "sha256" : "788df4cb2e843ac26e6f2a4b68497993c2a883da7c0ae00e34a09b92032d1237"
   }, {
     "path" : "contracts/clauses.json",
-    "sha256" : "61c7f3196e730dff6907c5f2c8036ed61395d92a616a900b9106fd54d6d42da3"
+    "sha256" : "862c88754673067664c8dc0cbdb45e7294bca32c43841d0d093a93212c4bd15f"
   }, {
     "path" : "contracts/verification-commands.json",
     "sha256" : "1685ed20bb9dc06c4133f3edce9dfd54bfc99a295b53ecb06991b11fd6f1394c"

@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "43eac89e2f6e81463bce0033d005b8fbfada93db9d4d12fabd0e251313324607",
+  "sha256" : "66e02babbc4ff67526c9bb23703239ff3dbcb64a6cca33c45d5fceb6d83333a9",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "新增 2 项、变更 6 项、移除 0 项。新增 src/test/java/com/example/mixin/UnrecognizedSelectorShapeMixin.java 与 src/test/java/dev/unimute/inject/arg/ArgAtTargetCarriedTest.java；变更 src/test/java/dev/unimute/boot/BootVersionStringTest.java、src/test/java/dev/unimute/boot/PlayerVisibleVersionTest.java、src/test/java/dev/unimute/inject/MixinSliceFamilyTest.java、src/test/java/dev/unimute/inject/SelectorShapeJudgementTest.java、src/test/java/dev/unimute/depend/DependencyGraphTest.java 与 src/test/java/dev/unimute/depend/DependencyMappingTest.java（各层口径与能力变化后的断言）。依据 CLS-016 与 CLS-004。",
-  "chainVersion" : "1.2.194"
+  "lastChangeReason" : "新增 0 项、变更 1 项、移除 0 项。变更 contracts/clauses.json：CLS-005 挂的两条执行器里有两条已被 L4 改写成覆盖度对子（missingInjectionTargetRefusesLoadAsLoaderDefect 已不存在），改指到新的两条用例。另在同批里给 docs/ir-spec-v1.md 的 artifact 表补 breaks 行（schema 已有，规格文档落后）。依据 CLS-005 与 CLS-013。",
+  "chainVersion" : "1.2.195"
 }

@@ -32,6 +32,12 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * 真实 NeoForge 制品端到端：真正的 Modrinth 下载件走 {@link LoaderPipeline#loadAgainstHostJar}（生产入口）。
  *
+ * <p><b>本用例面向 1.21.1 语料</b>（`~/.capy/work/round4/mods` 整批是 1.21.1 NeoForge 件），
+ * 而产品当前只服务 1.20.1，所以它现在记在整合分支的「已知红清单」里，归属「1.21 阶段重写验收规格」。
+ * <b>1.20.1 的闸是 {@link Corpus1201ProductionPathTest}</b>（45 件台账逐件基线）。
+ * 不许为了让它变绿去换语料或放宽断言——那 8 件是逐件钉死期望的（连 sha256 都对表），
+ * 换路径只会换出一个「看着绿」的版本，等于把错的钉成规格。
+ *
  * <h2>为什么走生产入口而不是直接调用转换器</h2>
  *
  * <p>转换器单测只能证明「我的解析器同意我的样本」；监测项 M7 要看的是真实制品在装配层（转换 → 预检 → 静态计划）

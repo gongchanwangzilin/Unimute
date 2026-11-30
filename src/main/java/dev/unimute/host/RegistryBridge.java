@@ -640,37 +640,45 @@ public final class RegistryBridge {
      * 宿主加载器独占定义，父加载器引用它就是两个不同的 {@code Class}。本类早就是那条边界的唯一反射入口
      * （{@code load}/{@code method}/{@code invoke}），所以投递也挂在这里，不另造一个反射帮工。
      *
-     * <p><b>与上游的差异（两处，都是缺件而不是选择）</b>：
-     * <ol>
-     *   <li>上游<b>按模组各投一次</b>（每个模组一条自己的 mod bus）。我们全进程只有一条总线
-     *       （{@code ForgeEventBus.INSTANCE}），所以投一次、所有 {@code @SubscribeEvent} 监听器各收到一次；
-     *       按模组投 N 次会让每个监听器收到 N 次，那更糟。</li>
-     *   <li>事件里的 {@code ModContainer} 取「当前活动容器」：我们还没有逐模组的容器切换时机，
-     *       收到它的监听器若读 {@code getContainer()} 会看到同一个容器。</li>
-     * </ol>
-     * 两处都写进返回值的那一行，随启动摘要出去。
+     * <p><b>投递方式</b>（与上游一致的那部分）：<b>按模组各投一次</b>，每次事件的
+     * {@code ModContainer} 就是那个模组的容器——监听器里写
+     * {@code if (event.getContainer().getModId().equals("mymod"))} 的模组能在自己那一次命中。
+     * 单总线上做到这一点靠 {@code EventDispatch.postModBus}：投 N 次，但每次只派发给「登记时模组上下文
+     * 就是这个 id」的监听器，所以没有监听器会收到重复投递。
      *
-     * @return 一行自证（投递了几次、有几个监听器可收、当时阶段名），供启动摘要打印
+     * <p><b>仍然与上游不同的两处，写进返回值那一行</b>：
+     * <ol>
+     *   <li>上游每个模组有自己的 mod bus 对象；我们全进程一个 {@code ForgeEventBus.INSTANCE}，
+     *       {@code bus == otherBus} 这类身份比较在两模组之间会成立（上游为假）；</li>
+     *   <li>{@code owner} 为空的登记项（宿主/集成自己登记、当时没有模组上下文）收不到按模组投递的事件，
+     *       条数单独报出来（{@code ownerless=}），不静默。</li>
+     * </ol>
+     *
+     * @param modIds 这一次要为其投递的模组 id（按启动计划给出，顺序即投递顺序）
+     * @return 一行自证（投了几个模组、可收的监听器总数、多少条没有归属），供启动摘要打印
      */
-    public static String postCommonSetup() {
+    public static String postCommonSetup(java.util.Collection<String> modIds) {
         ClassLoader loader = requireLoader();
         Class<?> eventType = load(loader, "net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent");
         Class<?> stageType = load(loader, "net.minecraftforge.fml.ModLoadingStage");
         Class<?> containerType = load(loader, "net.minecraftforge.fml.ModContainer");
-        Object container = invoke(method(load(loader, "net.minecraftforge.fml.ModLoadingContext"), "getActiveContainer"),
-                invoke(method(load(loader, "net.minecraftforge.fml.ModLoadingContext"), "get"), null));
-        if (container == null) {
-            throw new Absent(LANDING_GAP_CODE,
-                    "投递 FMLCommonSetupEvent 时没有活动容器：模组的 setup 回调需要一个 ModContainer，"
-                            + "而没有容器说明这次装配里模组上下文没被置上");
-        }
+        Class<?> containers = load(loader, "dev.unimute.host.shims.ForgeModContainers");
+        Method forMod = method(containers, "forMod", String.class);
         Object stage = stageOf(stageType, "COMMON_SETUP");
-        Object event = construct(eventType, containerType, container, stage);
-        boolean canceled = EventDispatch.post(event);
-        return "forge-lifecycle stage=COMMON_SETUP posted=1 canceled=" + canceled
-                + " listeners=" + EventDispatch.subscribers().size()
-                + " container=" + modIdOfContainer(container)
-                + " divergence=上游按模组各投一次/容器逐模组切换，我们只有一条总线";
+        int posted = 0;
+        int canceled = 0;
+        for (String modId : modIds) {
+            Object container = invoke(forMod, null, modId);
+            Object event = construct(eventType, containerType, container, stage);
+            if (EventDispatch.postModBus(modId, event)) {
+                canceled++;
+            }
+            posted++;
+        }
+        return "forge-lifecycle stage=COMMON_SETUP mods=" + modIds.size() + " posted=" + posted
+                + " canceled=" + canceled + " listeners=" + EventDispatch.subscribers().size()
+                + " ownerless=" + EventDispatch.ownerless()
+                + " divergence=上游每模组一条 mod bus（身份不等），我们单总线按 owner 过滤投递";
     }
 
     /** {@code ModLoadingStage} 的常量按名字取：按序号取会在上游插入常量时静默错位。 */
@@ -703,13 +711,6 @@ public final class RegistryBridge {
         }
         throw new Absent(LANDING_GAP_CODE, eventType.getName() + " 没有 (ModContainer, ModLoadingStage) 构造器："
                 + "我们的垫片与上游形状不一致");
-    }
-
-    /** 容器自报的模组 id，进自证行用；读不出来就写 {@code UNKNOWN}，不编一个。 */
-    private static String modIdOfContainer(Object container) {
-        return publicMethod(container.getClass(), "getModId", 0)
-                .map(method -> String.valueOf(invoke(method, container)))
-                .orElse(UNKNOWN);
     }
 
     /** 造一个原版标识符实例（{@code namespace:path}）；句柄返回 {@code ResourceLocation} 时用它，避免自己拼字段。 */

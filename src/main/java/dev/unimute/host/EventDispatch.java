@@ -60,10 +60,11 @@ public final class EventDispatch {
      * @param method          {@code @SubscribeEvent} 方法；{@code null} 表示这是 {@code Consumer} 形态
      * @param target          监听器实例（方法形态）或 {@code Consumer} 本身
      * @param seq             登记序号，同优先级时按它排
+     * @param owner           登记时的模组上下文（{@code HostBridge.currentMod()}）；空串表示「没有模组上下文」
      * @param reason          未派发时的理由；可派发时为空串
      */
     public record Subscriber(String form, String className, Class<?> eventType, int priority,
-            boolean receiveCancelled, Method method, Object target, long seq, String reason) {
+            boolean receiveCancelled, Method method, Object target, long seq, String owner, String reason) {
 
         /** 这条登记项今天能不能真的收到事件（{@code Consumer} 的静态类型读不出时走派发时探测，同样算能收）。 */
         public boolean dispatchable() {
@@ -82,10 +83,12 @@ public final class EventDispatch {
             }
             if (probing()) {
                 return "forge-bus listener=" + className + " form=" + form
-                        + " event=派发时探测 priority=" + priority + " " + reason;
+                        + " event=派发时探测 priority=" + priority
+                        + " owner=" + (owner.isEmpty() ? "<none>" : owner) + " " + reason;
             }
             return "forge-bus listener=" + className + " form=" + form
-                    + " event=" + eventType.getName() + " priority=" + priority;
+                    + " event=" + eventType.getName() + " priority=" + priority
+                    + " owner=" + (owner.isEmpty() ? "<none>" : owner);
         }
     }
 
@@ -126,7 +129,8 @@ public final class EventDispatch {
             int priority = priorityOrdinal(annotation.get("priority"));
             boolean receiveCancelled = Boolean.TRUE.equals(annotation.get("receiveCanceled"));
             Subscriber entry = new Subscriber("object@" + priorityName(priority), target.getClass().getName(),
-                    parameters[0], priority, receiveCancelled, method, target, SEQ.incrementAndGet(), "");
+                    parameters[0], priority, receiveCancelled, method, target, SEQ.incrementAndGet(),
+                    ownerOf(target), "");
             SUBSCRIBERS.add(entry);
             created.add(entry);
         }
@@ -155,7 +159,7 @@ public final class EventDispatch {
                 : "Consumer 的事件类型静态读不出（方法引用 / 擦除后的 lambda）：改为派发时探测，"
                         + "首次成功投递后固化类型，此后按类型过滤";
         Subscriber entry = new Subscriber("consumer@" + priorityName(ordinal), listener.getClass().getName(),
-                eventType, ordinal, true, null, listener, SEQ.incrementAndGet(), note);
+                eventType, ordinal, true, null, listener, SEQ.incrementAndGet(), ownerOf(listener), note);
         SUBSCRIBERS.add(entry);
         return List.of(entry);
     }
@@ -176,6 +180,48 @@ public final class EventDispatch {
      * @throws IllegalStateException 监听器抛出受检异常，或它不可访问（那两种都不该被静默吞掉）
      */
     public static boolean post(Object event) {
+        return dispatch(event, subscriber -> true);
+    }
+
+    /**
+     * 按模组投递（上游 mod bus 的语义）：只派发给「登记时模组上下文是这个 id」的监听器。
+     *
+     * <p>为什么需要它：上游每个模组一条自己的 mod bus，{@code FMLCommonSetupEvent} 按模组各投一次、
+     * 每次 {@code container} 切到那个模组。我们全进程只有一条总线，若照上游投 N 次，每个监听器会收到
+     * N 次；若只投一次，写 {@code if (event.getContainer().getModId().equals("mymod"))} 的模组只有第一个
+     * 命中，其余分支永远不成立——**而日志里一切正常**。所以：投 N 次 + 按登记时的 owner 过滤。
+     *
+     * @param modId 这一次投递属于哪个模组
+     * @return 与 {@link #post} 同义：事件可取消且已被取消
+     */
+    public static boolean postModBus(String modId, Object event) {
+        if (modId == null || modId.isBlank()) {
+            throw new IllegalArgumentException("postModBus 的模组 id 为空：没有归属的投递会让监听器读到别人的事件");
+        }
+        String previous = HostBridge.currentMod();
+        HostBridge.enter(modId);
+        try {
+            return dispatch(event, subscriber -> subscriber.owner().equals(modId));
+        } finally {
+            if (previous == null) {
+                HostBridge.leave();
+            } else {
+                HostBridge.enter(previous);
+            }
+        }
+    }
+
+    /**
+     * 这次投递里有几个监听器因为「没有模组归属」而被按模组投递跳过（进启动摘要，不静默）。
+     *
+     * <p>为什么单独给一个数：{@code owner} 为空的是集成方或宿主自己登记的，它们收不到按模组投递的事件。
+     * 这条缺口如果只写在注释里，症状是「某个集成的 setup 不跑」，而玩家只会看到功能缺失。
+     */
+    public static int ownerless() {
+        return (int) SUBSCRIBERS.stream().filter(entry -> entry.dispatchable() && entry.owner().isEmpty()).count();
+    }
+
+    private static boolean dispatch(Object event, java.util.function.Predicate<Subscriber> scope) {
         if (event == null) {
             throw new IllegalArgumentException("post(null)：没有事件可派发");
         }
@@ -186,7 +232,7 @@ public final class EventDispatch {
         Method setPhase = finder(event.getClass(), "setPhase", 1);
         int lastPhase = -1;
         for (Subscriber subscriber : ordered) {
-            if (!subscriber.dispatchable() || !accepts(subscriber, event)) {
+            if (!subscriber.dispatchable() || !scope.test(subscriber) || !accepts(subscriber, event)) {
                 continue;
             }
             if (Boolean.TRUE.equals(invoke(isCanceled, event)) && !subscriber.receiveCancelled()) {
@@ -419,6 +465,12 @@ public final class EventDispatch {
     }
 
     private static Subscriber unresolved(String form, String className, String reason) {
-        return new Subscriber(form, className, null, -1, true, null, null, SEQ.incrementAndGet(), reason);
+        return new Subscriber(form, className, null, -1, true, null, null, SEQ.incrementAndGet(), "", reason);
+    }
+
+    /** 登记时的模组归属：没有上下文（集成/宿主自己登记）时是空串，进台账写成 {@code <none>}。 */
+    private static String ownerOf(Object listener) {
+        String current = HostBridge.currentMod();
+        return current == null ? "" : current;
     }
 }

@@ -1,8 +1,10 @@
 package dev.unimute.host;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -14,13 +16,19 @@ import java.util.Optional;
  * 就等于在最该保持干净的那条路上再插一根引线（真实事故：诊断代码里一次 {@code Class.forName}
  * 让 {@code LogUtils.<clinit>} 以 {@code ClassCircularityError} 死掉，日志上看起来像游戏崩了）。
  *
+ * <h2>阶段名只有一份来源：看门狗自己的 {@code STAGE_ORDER}</h2>
+ * <p>我们<b>不写阶段 id 字面量</b>。调用方给的是「这一段叫什么」的**段名**（{@code client-jar}），
+ * 完整 id 从看门狗的 {@code STAGE_ORDER} 里按「冒号后面的那一段」唯一匹配出来。
+ * 一个 id 两份字面量的失效症状是「看门狗说这个阶段不认识」，看起来像看门狗坏了、其实是名字没对上，
+ * 而这种错只能靠人手核对发现——所以干脆让它不可能发生。
+ *
+ * <p>匹配不到（看门狗改过段名、或者根本不在）时打一行 {@code WATCHDOG_STAGE_UNMATCHED} 并且**不发送**
+ * 那一格：发送一个看门狗不认识的 id 只会换来一条更难读的告警，而我们要的信息（这一段没心跳）
+ * 已经由我们这行说清楚了。
+ *
  * <p><b>为什么用反射而不是直接 import</b>：{@code boot/**} 属于 L6，两条层分支各自独立推进。
  * 直接引用会让本层的树在没有 L6 那批文件时编译不过（层与层之间不该有编译期耦合），
- * 反射加一行「缺席」自证则两种树都能编。缺席时**只印一次**：
- * {@code watchdog absent …}——「没接线」和「接了线但看门狗没说话」在报表上必须是两句话。
- *
- * <p>注意：{@code stage}/{@code note} 的语义完全由看门狗定义（阶段名、预算、转储），
- * 这里只是转发，不做任何取舍——阶段名与看门狗自己的 {@code STAGE_ORDER} 对齐。
+ * 反射加一行「缺席」自证则两种树都能编。缺席时**只印一次** {@code watchdog absent …}。
  */
 final class WatchdogHooks {
 
@@ -33,37 +41,55 @@ final class WatchdogHooks {
 
     private static volatile String absentReason = "";
 
+    /** 已经报过「这个段名对不上看门狗的表」的段名：一行一个，不刷屏。 */
+    private static final java.util.Set<String> unmatchedReported = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
     private WatchdogHooks() {}
 
-    /** 打开客户端 jar 之前的阶段名：看门狗的段序里这一段之后才是模组扫描。 */
-    static final String STAGE_CLIENT_JAR = "boot:client-jar";
-
-    /** 模组扫描（转换 + 预检装配）这一段。 */
-    static final String STAGE_MODS_SCAN = "boot:mods-scan";
-
-    /** 注册表激活完成的那一刻。 */
-    static final String STAGE_REGISTRY_ACTIVE = "boot:registry-active";
-
-    /** 每个模组构造（入口点执行）之前。 */
-    static final String STAGE_MOD_CTOR = "mod:mod-ctor";
-
-    static final String NOTE_REGISTRY_ACTIVE = "registry.active";
-
-    static final String NOTE_MODS_CONSTRUCTED = "mods.constructed";
-
-    /** 看门狗要写 {@code <gameDir>/unimute-watchdog.log}；拿不到游戏目录时它自己会拒，这里只转发。 */
     static void start(Path gameDirectory) {
         bridge().ifPresent(ready -> invoke(ready.start(), "start", gameDirectory));
     }
 
-    /** 一段开始了：{@code classCount} 是该段预计处理的类数（看门狗用它算预算），不知道就给 0。 */
-    static void stage(String stage, String detail, int classCount) {
-        bridge().ifPresent(ready -> invoke(ready.stage(), "stage", stage, detail, classCount));
+    /**
+     * 一段开始了。
+     *
+     * @param tail 段名（完整 id 冒号后面那一段，例如 {@code client-jar}）；完整 id 从看门狗的
+     *             {@code STAGE_ORDER} 里匹配
+     * @param detail 人读的一句话（不含 id，id 看门狗自己会写）
+     * @param classCount 该段预计处理的类数（看门狗用它算预算），不知道就给 0
+     */
+    static void stage(String tail, String detail, int classCount) {
+        Optional<Bridge> ready = bridge();
+        if (ready.isEmpty()) {
+            return;
+        }
+        Optional<String> id = ready.get().stageId(tail);
+        if (id.isEmpty()) {
+            if (unmatchedReported.add(tail)) {
+                System.out.println("WATCHDOG_STAGE_UNMATCHED: 看门狗的 STAGE_ORDER 里没有以 \" :" + tail
+                        + "\" 结尾的段，这一段的心跳不发送（发一个它不认识的 id 只会换来更难读的告警）；"
+                        + "阶段表=" + ready.get().stageOrder());
+            }
+            return;
+        }
+        invoke(ready.get().stage(), "stage", id.get(), detail, classCount);
     }
 
-    /** 两格状态位。 */
-    static void note(String key, String value) {
-        bridge().ifPresent(ready -> invoke(ready.note(), "note", key, value));
+    /** 两格状态位。键名同样从看门狗的公开常量读，不在这里写第二份。 */
+    static void note(String constantName, String value) {
+        Optional<Bridge> ready = bridge();
+        if (ready.isEmpty()) {
+            return;
+        }
+        Optional<String> key = ready.get().constant(constantName);
+        if (key.isEmpty()) {
+            if (unmatchedReported.add(constantName)) {
+                System.out.println("WATCHDOG_STAGE_UNMATCHED: 看门狗没有公开常量 " + constantName
+                        + "，这一格状态位不登记");
+            }
+            return;
+        }
+        invoke(ready.get().note(), "note", key.get(), value);
     }
 
     private static Optional<Bridge> bridge() {
@@ -81,7 +107,8 @@ final class WatchdogHooks {
             return Optional.of(new Bridge(
                     owner.getMethod("start", Path.class),
                     owner.getMethod("stage", String.class, String.class, int.class),
-                    owner.getMethod("note", String.class, String.class)));
+                    owner.getMethod("note", String.class, String.class),
+                    stageOrderOf(owner)));
         } catch (ClassNotFoundException absent) {
             absentReason = "类不在本类加载器可见范围：" + absent.getMessage();
         } catch (NoSuchMethodException changed) {
@@ -90,6 +117,21 @@ final class WatchdogHooks {
         System.out.println("watchdog absent component=" + COMPONENT + " reason=" + absentReason
                 + "（没有看门狗时阶段心跳不存在，本次启动的「卡在哪一段」只能从别的行推）");
         return Optional.empty();
+    }
+
+    /** 读 {@code STAGE_ORDER}；读不出来就给空表（之后每一次 stage 都会报 {@code UNMATCHED}，一次一段）。 */
+    private static List<String> stageOrderOf(Class<?> owner) {
+        try {
+            Field field = owner.getField("STAGE_ORDER");
+            Object value = field.get(null);
+            if (value instanceof List<?> order) {
+                return order.stream().filter(String.class::isInstance).map(String.class::cast).toList();
+            }
+        } catch (NoSuchFieldException | IllegalAccessException | RuntimeException unreadable) {
+            System.out.println("WATCHDOG_STAGE_UNMATCHED: 读不到看门狗的 STAGE_ORDER（" + unreadable
+                    + "），所有阶段心跳都不发送");
+        }
+        return List.of();
     }
 
     /**
@@ -112,6 +154,28 @@ final class WatchdogHooks {
                 + cause);
     }
 
-    /** 解析到的三个入口；{@code null} 表示没有看门狗。 */
-    private record Bridge(Method start, Method stage, Method note) {}
+    /** 解析到的入口 + 看门狗公开的阶段表；{@code STAGE_ORDER} 是阶段名的唯一来源。 */
+    private record Bridge(Method start, Method stage, Method note, List<String> stageOrder) {
+
+        /** 段名 → 完整阶段 id：恰好在表里出现一次才算匹配（两次以上说明看门狗自己重名，不猜）。 */
+        Optional<String> stageId(String tail) {
+            return unique(stageOrder.stream().filter(id -> id.endsWith(":" + tail)).toList());
+        }
+
+        /** 公开 String 常量的值（{@code NOTE_REGISTRY_ACTIVE} 这类）。 */
+        Optional<String> constant(String fieldName) {
+            try {
+                Field field = Class.forName(OWNER, false, WatchdogHooks.class.getClassLoader())
+                        .getField(fieldName);
+                Object value = field.get(null);
+                return value instanceof String text ? Optional.of(text) : Optional.empty();
+            } catch (ReflectiveOperationException | RuntimeException absent) {
+                return Optional.empty();
+            }
+        }
+
+        private static Optional<String> unique(List<String> candidates) {
+            return candidates.size() == 1 ? Optional.of(candidates.get(0)) : Optional.empty();
+        }
+    }
 }

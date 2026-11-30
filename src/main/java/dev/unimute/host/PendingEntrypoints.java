@@ -158,13 +158,12 @@ public final class PendingEntrypoints {
             if (stopped.contains(item.modId())) {
                 continue;
             }
-            WatchdogHooks.stage(WatchdogHooks.STAGE_MOD_CTOR, item.modId(), 1);
+            WatchdogHooks.stage("mod-ctor", item.modId(), 1);
             try {
                 executed.add(invoker.invoke(item.loader(), item.modId(), item.entrypoint()).describe());
                 executedIndexes.add(index);
                 modsConstructed++;
-                WatchdogHooks.note(WatchdogHooks.NOTE_MODS_CONSTRUCTED,
-                        modsConstructed + "/" + deferringModCount());
+                WatchdogHooks.note("NOTE_MODS_CONSTRUCTED", modsConstructed + "/" + deferringModCount());
             } catch (ModClassLoader.HostFailureException failure) {
                 recordFailure(index, item, stopped, refuseFailure(failure.failure()));
             } catch (RuntimeException | LinkageError unclassified) {
@@ -182,8 +181,7 @@ public final class PendingEntrypoints {
         }
         // 入口点全部跑完（含失败的）：把「跑完」与「跑到一半」在看门狗那一侧分开。跑完就写满格的分母，
         // 否则卡死与跑完在转储里都是同一个残数。
-        WatchdogHooks.note(WatchdogHooks.NOTE_MODS_CONSTRUCTED,
-                modsConstructed + "/" + deferringModCount());
+        WatchdogHooks.note("NOTE_MODS_CONSTRUCTED", modsConstructed + "/" + deferringModCount());
         // 这一行的格式被既有用例逐字断言，不许改；deferred 的条数由上面那行 `entrypoints deferred pending=N` 给出，
         // 失败原因由紧跟的 `entrypoints failed …` 行给出——三者合起来才分得清「没登记」与「登记了没跑成」。
         ledger.accept("entrypoints ran=" + executed.size());

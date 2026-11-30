@@ -34,22 +34,6 @@ public final class ModsScreen {
 
     /** 屏打不开时台账行的前缀（验收按这一整行数，别改措辞）。 */
 
-    /**
-     * 「Open Folder」拿不到桌面能力时的码。
-     *
-     * <p><b>待主/ L1 登记进 {@code HostCodes}</b>：本类属于 L5 的 UI 面，{@code failure/**} 不是这一栏。
-     * 登记之前先把常量放在这里、产出点只引用它——不写裸串（裸串在按码聚合的报表里会被算成「未登记码」）。
-     */
-    static final String OPEN_FOLDER_UNAVAILABLE = "UI_MODS_OPEN_FOLDER_UNAVAILABLE";
-
-    /**
-     * 「Config…」这一版不提供的原因（Forge 有 {@code configButton}，只在选中件带配置时可用）。
-     *
-     * <p>我们现在没有「每个模组的配置模型」，所以**不装死按钮**：底栏写一行说明，日志同样一行码。
-     * 待配置模型落地后再换成真按钮。
-     */
-    static final String CONFIG_UNAVAILABLE = "UI_MODS_CONFIG_UNAVAILABLE";
-
 
     static final String UNAVAILABLE_LEDGER = "unimute ui mods-screen unavailable";
 
@@ -101,7 +85,8 @@ public final class ModsScreen {
     private static final String OTHER_SECTION = "其它";
 
     /** 当前选中的条目（屏幕关闭后保留，重新打开还在原来那一行）。 */
-    private static int selected;
+    /** 当前选中项：{@code -1} = 报告摘要（左列第一项），{@code >=0} = 第几件制品。 */
+    private static int selected = -1;
 
     /** 详情的第一行可见行（分页用）与该屏能显示几行。 */
     private static int scroll;
@@ -191,7 +176,7 @@ public final class ModsScreen {
     /** 打开模组屏（「Mods」按钮按下的动作）。 */
     public static void open() {
         if (configReported.compareAndSet(false, true)) {
-            System.out.println(CONFIG_UNAVAILABLE + ": 本版没有「每个模组的配置模型」，"
+            System.out.println(HostCodes.UI_MODS_CONFIG_UNAVAILABLE + ": 本版没有「每个模组的配置模型」，"
                     + "所以底栏不提供 Config… 按钮（不装死按钮），说明写在底栏那行");
         }
         try {
@@ -248,7 +233,10 @@ public final class ModsScreen {
         Object font = ScreenSupport.field(screen, "field_22793");
         int height = ScreenSupport.intField(screen, "field_22790");
         int top = rowsTop(api, font);
-        int room = Math.max(0, (contentBottom(height) - top) / ROW_HEIGHT);
+        // 第一行是报告摘要（进入这一屏先看到「进了多少 / 带缺口多少 / 拒了多少」），制品从第二行起。
+        ScreenSupport.addButton(screen, SUMMARY_LABEL, rowsLeft(), top, rowLabelWidth(), ROW_HEIGHT - 4,
+                ModsScreen::selectSummary);
+        int room = Math.max(0, (contentBottom(height) - top) / ROW_HEIGHT - 1);
         int count = Math.min(rows.size(), room);
         rowLabels = new String[rows.size()];
         rowLabelsElided = new boolean[rows.size()];
@@ -260,7 +248,7 @@ public final class ModsScreen {
             rowSubtitles[index] = subtitle(entry);
             String fitted = api.fit(font, rowLabels[index], rowLabelWidth());
             rowLabelsElided[index] = !fitted.equals(rowLabels[index]);
-            ScreenSupport.addButton(screen, fitted, rowsLeft(), top + index * ROW_HEIGHT,
+            ScreenSupport.addButton(screen, fitted, rowsLeft(), top + (index + 1) * ROW_HEIGHT,
                     rowLabelWidth(), ROW_HEIGHT - 4, () -> select(row));
         }
         // 第二行与按钮无关：报告里每一件都有（缺值也写成「报告未携带」），所以整列一次填满。
@@ -286,7 +274,7 @@ public final class ModsScreen {
         }
         listOverflow = rows.size() - count;
         if (listOverflow > 0) {
-            System.out.println("unimute ui mods list overflow shown=" + count + " total=" + rows.size()
+            System.out.println(HostCodes.UI_MODS_LIST_OVERFLOW + ": shown=" + count + " total=" + rows.size()
                     + " not_listed=" + listOverflow
                     + " reason=左列一屏只放得下 " + room + " 行且本版列表不可滚动；界面上会写出未列出的件数");
         }
@@ -563,6 +551,15 @@ public final class ModsScreen {
 
     // ---- 状态与数据 ----
 
+    /** 左列第一项：报告摘要。 */
+    private static void selectSummary() {
+        selected = -1;
+        System.out.println("unimute ui mods select summary " + LoadOutcomeModel.from(LoadReportHandle.current()).headline());
+    }
+
+    /** 一行报告摘要的文案：进了多少 / 带缺口多少 / 拒了多少（数字与详情同源）。 */
+    private static final String SUMMARY_LABEL = "Report summary";
+
     private static void select(int row) {
         selected = row;
         scroll = 0;
@@ -608,6 +605,9 @@ public final class ModsScreen {
     private static String detailHeadline(List<LoadOutcomeModel.Row> rows, int totalLines) {
         if (rows.isEmpty()) {
             return "详情";
+        }
+        if (selected < 0 || rows.isEmpty()) {
+            return "Load report — summary";
         }
         LoadOutcomeModel.Row row = rows.get(Math.min(selected, rows.size() - 1));
         String headline = row.artifact() + " — " + row.status();
@@ -678,8 +678,11 @@ public final class ModsScreen {
      */
     private static List<String> detailLines(
             List<LoadOutcomeModel.Row> rows, ScreenSupport.Api api, Object font, int maxWidth) {
+        if (selected < 0) {
+            return summaryLines(api, font, maxWidth);
+        }
         if (rows.isEmpty()) {
-            return LoadOutcomeModel.wrap("没有可显示的制品。详见界面下方的加载报告入口。", api.measurer(font), maxWidth);
+            return LoadOutcomeModel.wrap("Nothing was loaded for this launch.", api.measurer(font), maxWidth);
         }
         LoadOutcomeModel.Row row = rows.get(Math.min(selected, rows.size() - 1));
         List<String> lines = new java.util.ArrayList<>();
@@ -717,6 +720,40 @@ public final class ModsScreen {
         sectionNames = names.toArray(new String[0]);
         sectionStarts = starts.stream().mapToInt(Integer::intValue).toArray();
         sectionLines = counts.stream().mapToInt(Integer::intValue).toArray();
+        return lines;
+    }
+
+    /**
+     * 报告摘要（左列第一项）：进了多少件、带缺口多少、拒了多少，以及**逐条拒的理由码**。
+     *
+     * <p>与制品详情读的是同一个对象（{@link LoadOutcomeModel} ← {@code LoadReportHandle} ← 落盘那份），
+     * 所以「屏幕说 3 件、文件里 5 件」这类分叉在这里不可能发生。被拒的每件都带码——只有名字等于让人
+     * 自己去翻 json。
+     */
+    private static List<String> summaryLines(ScreenSupport.Api api, Object font, int maxWidth) {
+        LoadOutcomeModel model = LoadOutcomeModel.from(LoadReportHandle.current());
+        List<String> lines = new java.util.ArrayList<>();
+        lines.addAll(LoadOutcomeModel.wrap("Loaded: " + model.rows().size() + " artifact(s)",
+                api.measurer(font), maxWidth));
+        lines.addAll(LoadOutcomeModel.wrap("Capabilities we gave up: " + model.gaps(),
+                api.measurer(font), maxWidth));
+        lines.addAll(LoadOutcomeModel.wrap("Refused artifacts: " + model.refused(),
+                api.measurer(font), maxWidth));
+        if (model.unknown() > 0) {
+            lines.addAll(LoadOutcomeModel.wrap("Could not be judged: " + model.unknown(),
+                    api.measurer(font), maxWidth));
+        }
+        for (LoadOutcomeModel.Row row : model.rows()) {
+            if (row.losses().isEmpty()) {
+                continue;
+            }
+            String head = row.status().startsWith("REFUSED") ? "Refused: " : "Gaps: ";
+            lines.addAll(LoadOutcomeModel.wrap(head + row.artifact() + " — " + row.losses().size() + " item(s)",
+                    api.measurer(font), maxWidth));
+            for (String loss : row.losses()) {
+                lines.addAll(LoadOutcomeModel.wrap("    " + loss, api.measurer(font), maxWidth));
+            }
+        }
         return lines;
     }
 
@@ -766,7 +803,7 @@ public final class ModsScreen {
      * {@code public final java.io.File}），有 {@code mods/} 就开 mods，没有就开游戏目录本身。
      *
      * <p>拿不到桌面能力（无 AWT Desktop、无头环境、被安全管理器挡住）时**带码降级**：一行
-     * {@link #OPEN_FOLDER_UNAVAILABLE} 写清原因，按钮留着但点了只打日志——静默无反应是最坏的形态。
+     * {@link #HostCodes.UI_MODS_OPEN_FOLDER_UNAVAILABLE} 写清原因，按钮留着但点了只打日志——静默无反应是最坏的形态。
      */
     private static void openModsFolder() {
         try {
@@ -795,7 +832,7 @@ public final class ModsScreen {
 
     /** 打不开目录时的唯一出口：一行码 + 原因，不静默。 */
     private static void refuseFolder(String why) {
-        System.out.println(OPEN_FOLDER_UNAVAILABLE + ": " + why + "；按钮仍在，但这次没能打开目录");
+        System.out.println(HostCodes.UI_MODS_OPEN_FOLDER_UNAVAILABLE + ": " + why + "；按钮仍在，但这次没能打开目录");
     }
 
     /**
@@ -881,7 +918,7 @@ public final class ModsScreen {
         api.scissorOn(graphics, listPanelLeft() + PADDING, top, listPanelRight() - PADDING, bottom);
         for (int index = 0; index < count; index++) {
             api.draw(graphics, font, api.fit(font, rowSubtitles[index], rowLabelWidth()),
-                    rowsLeft(), top + index * ROW_HEIGHT + 16, FOOTER_COLOR);
+                    rowsLeft(), top + (index + 1) * ROW_HEIGHT + 16, FOOTER_COLOR);
         }
         api.scissorOff(graphics);
     }

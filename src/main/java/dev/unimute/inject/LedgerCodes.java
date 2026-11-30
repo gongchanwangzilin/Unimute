@@ -123,6 +123,18 @@ public final class LedgerCodes {
      */
     public static final String INJECTION_EXPECT_COUNT_MISMATCH = "INJECTION_EXPECT_COUNT_MISMATCH";
 
+    /**
+     * Forge 补丁形态的静态成员没能追加到原版类上。
+     *
+     * <p>上游 Forge 的补丁直接落在原版类上，模组字节里写的是 {@code invokestatic <原版类>.<补丁成员>}——
+     * owner 就是原版类。我们追加不上时，那条调用会在运行期变成 {@code NoSuchMethodError}，
+     * 而日志里长得像模组的错；带这个码拒绝，玩家看到的是「这个功能我们没补上」。
+     *
+     * <p>与 {@code TARGET_MEMBER_UNRESOLVED} 分开：那一条是「模组要注入的成员找不到」，这一条是
+     * 「我们该补的成员没补上」——归因在两侧，修复动作也不同。
+     */
+    public static final String CLIENT_RENDER_TYPE_PATCH_ABSENT = "CLIENT_RENDER_TYPE_PATCH_ABSENT";
+
     /** 参数族变换（{@code @ModifyArg} 一类）的落点解析出来了，但字节码改写还没有实现。 */
     public static final String ARG_TRANSFORM_UNIMPLEMENTED = "ARG_TRANSFORM_UNIMPLEMENTED";
 

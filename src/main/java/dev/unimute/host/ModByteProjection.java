@@ -698,18 +698,38 @@ final class ModByteProjection {
                     + " desc=" + descriptor
                     + " desc-srg=" + asSrg
                     + " desc-intermediary=" + asIntermediary
-                    + " stage=" + missStage(owner, asSrg)
+                    + " stage=" + missStage(owner, asSrg, sameName)
+                    + " blame=" + missBlame(owner, asSrg, sameName)
                     + " table-rows-with-this-name=" + sameName);
         }
 
         /**
-         * 三跳链上断在哪一步：{@code mojmap->srg} 这一跳没翻动（srg 描述符里仍是原类名），
-         * 还是两跳都翻成了、srg 表里确实没有这条成员。缺这一步，miss 行只能说「没查到」，
-         * 而「表里没有」与「我们没归一化」是两件事，必须分得开。
+         * 断在哪一步，三档（L3 的四桶表定的口径）：
+         * <ul>
+         *   <li>{@code desc-not-spelled-srg} —— 描述符第一跳没动（srg 拼写里仍是原类名）：**我们的归一化债**；</li>
+         *   <li>{@code descriptor-row-missing} —— 表里**有**这个名字的行，但没有一条的描述符对得上：
+         *       正是「join 在同描述符多成员处整批跳过」那 17716 条的形态，**我们的 join 债**；</li>
+         *   <li>{@code member-absent-in-table} —— 这个名字在表里一行都没有：**映射覆盖债**（要扩表，不是修 join）。</li>
+         * </ul>
+         *
+         * <p>分这三档的理由：三种债的处置完全不同（改归一化 / 改 join / 扩表），而它们在运行期
+         * 表现得一模一样（都是 {@code NoSuchMethodError}）。合成一句「没查到」等于把处置也合成一个。
          */
-        private static String missStage(String owner, String asSrg) {
+        private static String missStage(String owner, String asSrg, long sameName) {
             String spelled = owner.replace('.', '/');
-            return asSrg.contains(spelled) ? "mojmap->srg" : "srg-member-name";
+            if (asSrg.contains(spelled)) {
+                return "desc-not-spelled-srg";
+            }
+            return sameName == 0 ? "member-absent-in-table" : "descriptor-row-missing";
+        }
+
+        /** 归因：前两档是我们的（归一化 / join），第三档是表覆盖不足（扩表），不是模组写错。 */
+        private static String missBlame(String owner, String asSrg, long sameName) {
+            String spelled = owner.replace('.', '/');
+            if (asSrg.contains(spelled) || sameName > 0) {
+                return "ours";
+            }
+            return "mapping-coverage";
         }
 
         @Override

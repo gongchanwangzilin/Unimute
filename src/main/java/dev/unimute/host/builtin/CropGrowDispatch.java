@@ -1,5 +1,6 @@
 package dev.unimute.host.builtin;
 
+import dev.unimute.failure.CapabilityGapCodes;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -69,7 +70,7 @@ public final class CropGrowDispatch {
         if (result == Result.ALLOW && REPORTED.add(position.toString())) {
             System.out.println("crop-grow allow-unsupported pos=" + position
                     + " state=" + blockState + " note=宿主无法强制推进生长，按原版随机刻继续"
-                    + " (BLOCK_EVENT_GROW_ALLOW_UNSUPPORTED)");
+                    + " (" + CapabilityGapCodes.Code.BLOCK_EVENT_GROW_ALLOW_UNSUPPORTED.code() + ")");
         }
         PENDING.get().put(position, blockState);
         return false;

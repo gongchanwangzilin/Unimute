@@ -1,5 +1,6 @@
 package dev.unimute.host;
 
+import dev.unimute.failure.CapabilityGapCodes;
 import dev.unimute.preflight.host.JarInjectionTargetRegistry;
 import dev.unimute.convert.GapLedger;
 import dev.unimute.failure.Attribution;
@@ -1014,7 +1015,7 @@ public final class LoaderMain {
                 if (!unreached.isEmpty()) {
                     out.println("interface-injection gap artifact=" + artifact.getKey()
                             + " interfaces=" + String.join(",", unreached)
-                            + " code=INTERFACE_INJECTION_REFERENCE_UNREACHED");
+                            + " code=" + CapabilityGapCodes.Code.INTERFACE_INJECTION_REFERENCE_UNREACHED.code());
                 }
             }
             // 自证：宿主加载器里到底能不能取到 ASM。过去这一条只能靠「没报错」推断，

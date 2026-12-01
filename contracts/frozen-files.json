@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.208",
+  "frozenVersion" : "1.2.209",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "合并 L4 与 L2 两批带入的用例更新，加上本次新增的类初始化探针闸门：新增 6 项、变更 11 项、移除 0 项。新增全是夹具与用例：src/test/java/com/example/mixin/AntMixin.java、src/test/java/dev/unimute/convert/LoaderClaimsNotAModTest.java、src/test/java/dev/unimute/convert/RefMapKeyFormsTest.java、src/test/java/dev/unimute/convert/ReflectiveSymbolsTest.java、src/test/java/dev/unimute/convert/ModpackManifestTest.java、src/test/java/dev/unimute/convert/forge/AccessTransformerBlockTest.java。变更里有 build.gradle（新增 classInitProbe 任务并挂进 check）与三份收紧的 convert 用例（NeoForgeConverterTest、FabricDeclarationParsingTest、Corpus1201ProductionPathTest，由 anyMatch 收紧成恰好一条加码加原文加位置），其余七份是随 L4 与 L2 的判据落地一并更新的期望与夹具（Mixin 侧声明、Mixin 版本闸门、作者名、读取器族、真实制品、目标版本闸门、命名空间守卫）。依据 CLS-002（不许静默少记、缺口必须可被报表按码聚合）与 CLS-006。",
-    "added" : [ "src/test/java/com/example/mixin/AntMixin.java", "src/test/java/dev/unimute/convert/LoaderClaimsNotAModTest.java", "src/test/java/dev/unimute/convert/RefMapKeyFormsTest.java", "src/test/java/dev/unimute/convert/ReflectiveSymbolsTest.java", "src/test/java/dev/unimute/convert/classification/ModpackManifestTest.java", "src/test/java/dev/unimute/convert/forge/AccessTransformerBlockTest.java" ],
-    "changed" : [ "build.gradle（eb4bc85a009fe9b070fed4c188df5c767d30d6c580a3e3f7c7212aa8fa3d3260 → be9c5936470cf5ef945cec8cad13e5ddb197c617bc456fceb59b2afcaee0cafc）", "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java（95490f26e75d694e36ab5ddab6b64b3220492ab9798c1609be992d61efbb383c → 4ec02147840dcf2a984c407683c1efbe363b063a215240813b86fde9adb6e8ab）", "src/test/java/dev/unimute/convert/FabricDeclarationParsingTest.java（6cc2bb1db36f86e0db0f7b9179f08079579e87a42b97b9013e4c54c1fd2f1736 → 8d2ca5cfa38e76e9200ca330157961d784da40fdcd1183927331da07d3a8a367）", "src/test/java/dev/unimute/convert/MixinSideDeclarationTest.java（3bfa0ef4c00691026657186069889b22afff5d6f3992a755bd527111fd309b44 → 9af0f87502c36a464631368243c85d42f0ca18a480c1c9543585845d77cfc1ad）", "src/test/java/dev/unimute/convert/MixinVersionGatesTest.java（bf6d0dc616a40bd1506d65d8ce5760380ca80b87efefc13a2f99f1afc77acc24 → 13f6ec6bb6d42c75d1d0e607fe655f71137d28e5f367bf82c1ceaea9a36906d9）", "src/test/java/dev/unimute/convert/ModAuthorsTest.java（73ac8583e86581ff5a873c0c155d1fc49f58a4b1c370780e9b491b6eb9f2669f → b536e53d2f2e79c9c70e5f2030ab21f42c992c49a1720277ec269b8efcfe1042）", "src/test/java/dev/unimute/convert/NeoForgeConverterTest.java（76851c51bb3c548045aab6379ad941f8726994fb907535a1507c60baf96b3f02 → 8ac1c4a8b47626beea6bf1c94f54b9269c561c7018f4b387d3ecca77b496f8e3）", "src/test/java/dev/unimute/convert/ReaderAnnotationFamilyTest.java（cc3622e75d41cb175306fc54ef184911c7fc273c9d59b934600e7e6041081be2 → 7986ea867cf4eec45ac1d0dd7c833cda08ef104533182689185680a96d1190c7）", "src/test/java/dev/unimute/convert/RealArtifactTest.java（92de092ff60f5b4e60e81d9204c5f2ca72bfa7fd7b0dc9316dc38d99b42d3fb8 → 87a270c3738acea111487aba8839ca93b74881e1f4507df86097418b7548079c）", "src/test/java/dev/unimute/convert/TargetVersionGateTest.java（874129de60491d2c06cc702f2d34f89205e23756fda4ff0709db070f2baaa702 → 6e173b1f2528af8834755c55b8ef704240ae2cf77e428679624e18ff7ca40318）", "src/test/java/dev/unimute/convert/TinyNamespaceGuardTest.java（10c0f824c8f066a06b42fcdf5578cee15cbd55c94661fb703495ea6a1192a5df → fc7848f43a64b05dd66c859f4861d1ba1eadd02dcc983a3df79fb48dd655c5fc）" ],
+    "reason" : "CLS-005 新增 4 项、变更 2 项、移除 0 项：src/main/java/dev/unimute/failure/CapabilityGapCodes.java 登记 INTERFACE_INJECTION_REFERENCE_UNREACHED 与 BLOCK_EVENT_GROW_ALLOW_UNSUPPORTED 两条能力缺口码，独立清单 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 同步加两条并新增垫片面缺口家族",
+    "added" : [ "src/test/java/net/minecraftforge/common/ForgeCommonBasicsTest.java", "src/test/java/net/minecraftforge/fml/ForgeFmlLifecycleShimsTest.java", "src/test/java/net/minecraftforge/fml/loading/ForgeFmlLoadingShimsTest.java", "src/test/java/net/minecraftforge/registries/ForgeRegistriesSurfaceTest.java" ],
+    "changed" : [ "build.gradle（be9c5936470cf5ef945cec8cad13e5ddb197c617bc456fceb59b2afcaee0cafc → 7338ae2a88fcd1343539067af47ddd7e2ae64b387c14d40fc57485aee4c103d9）", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（8e0150d71ced728527f04efe4bbf3ea682336d3c631483a33dd8f612979e8604 → 8872d057c411669a5e89cd3caf5a9f4643b5f93ecc2063cbb8b26597214b547b）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -953,6 +953,11 @@
     "added" : [ "src/test/java/com/example/mixin/AntMixin.java", "src/test/java/dev/unimute/convert/LoaderClaimsNotAModTest.java", "src/test/java/dev/unimute/convert/RefMapKeyFormsTest.java", "src/test/java/dev/unimute/convert/ReflectiveSymbolsTest.java", "src/test/java/dev/unimute/convert/classification/ModpackManifestTest.java", "src/test/java/dev/unimute/convert/forge/AccessTransformerBlockTest.java" ],
     "changed" : [ "build.gradle（eb4bc85a009fe9b070fed4c188df5c767d30d6c580a3e3f7c7212aa8fa3d3260 → be9c5936470cf5ef945cec8cad13e5ddb197c617bc456fceb59b2afcaee0cafc）", "src/test/java/dev/unimute/convert/Corpus1201ProductionPathTest.java（95490f26e75d694e36ab5ddab6b64b3220492ab9798c1609be992d61efbb383c → 4ec02147840dcf2a984c407683c1efbe363b063a215240813b86fde9adb6e8ab）", "src/test/java/dev/unimute/convert/FabricDeclarationParsingTest.java（6cc2bb1db36f86e0db0f7b9179f08079579e87a42b97b9013e4c54c1fd2f1736 → 8d2ca5cfa38e76e9200ca330157961d784da40fdcd1183927331da07d3a8a367）", "src/test/java/dev/unimute/convert/MixinSideDeclarationTest.java（3bfa0ef4c00691026657186069889b22afff5d6f3992a755bd527111fd309b44 → 9af0f87502c36a464631368243c85d42f0ca18a480c1c9543585845d77cfc1ad）", "src/test/java/dev/unimute/convert/MixinVersionGatesTest.java（bf6d0dc616a40bd1506d65d8ce5760380ca80b87efefc13a2f99f1afc77acc24 → 13f6ec6bb6d42c75d1d0e607fe655f71137d28e5f367bf82c1ceaea9a36906d9）", "src/test/java/dev/unimute/convert/ModAuthorsTest.java（73ac8583e86581ff5a873c0c155d1fc49f58a4b1c370780e9b491b6eb9f2669f → b536e53d2f2e79c9c70e5f2030ab21f42c992c49a1720277ec269b8efcfe1042）", "src/test/java/dev/unimute/convert/NeoForgeConverterTest.java（76851c51bb3c548045aab6379ad941f8726994fb907535a1507c60baf96b3f02 → 8ac1c4a8b47626beea6bf1c94f54b9269c561c7018f4b387d3ecca77b496f8e3）", "src/test/java/dev/unimute/convert/ReaderAnnotationFamilyTest.java（cc3622e75d41cb175306fc54ef184911c7fc273c9d59b934600e7e6041081be2 → 7986ea867cf4eec45ac1d0dd7c833cda08ef104533182689185680a96d1190c7）", "src/test/java/dev/unimute/convert/RealArtifactTest.java（92de092ff60f5b4e60e81d9204c5f2ca72bfa7fd7b0dc9316dc38d99b42d3fb8 → 87a270c3738acea111487aba8839ca93b74881e1f4507df86097418b7548079c）", "src/test/java/dev/unimute/convert/TargetVersionGateTest.java（874129de60491d2c06cc702f2d34f89205e23756fda4ff0709db070f2baaa702 → 6e173b1f2528af8834755c55b8ef704240ae2cf77e428679624e18ff7ca40318）", "src/test/java/dev/unimute/convert/TinyNamespaceGuardTest.java（10c0f824c8f066a06b42fcdf5578cee15cbd55c94661fb703495ea6a1192a5df → fc7848f43a64b05dd66c859f4861d1ba1eadd02dcc983a3df79fb48dd655c5fc）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "CLS-005 新增 4 项、变更 2 项、移除 0 项：src/main/java/dev/unimute/failure/CapabilityGapCodes.java 登记 INTERFACE_INJECTION_REFERENCE_UNREACHED 与 BLOCK_EVENT_GROW_ALLOW_UNSUPPORTED 两条能力缺口码，独立清单 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 同步加两条并新增垫片面缺口家族",
+    "added" : [ "src/test/java/net/minecraftforge/common/ForgeCommonBasicsTest.java", "src/test/java/net/minecraftforge/fml/ForgeFmlLifecycleShimsTest.java", "src/test/java/net/minecraftforge/fml/loading/ForgeFmlLoadingShimsTest.java", "src/test/java/net/minecraftforge/registries/ForgeRegistriesSurfaceTest.java" ],
+    "changed" : [ "build.gradle（be9c5936470cf5ef945cec8cad13e5ddb197c617bc456fceb59b2afcaee0cafc → 7338ae2a88fcd1343539067af47ddd7e2ae64b387c14d40fc57485aee4c103d9）", "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（8e0150d71ced728527f04efe4bbf3ea682336d3c631483a33dd8f612979e8604 → 8872d057c411669a5e89cd3caf5a9f4643b5f93ecc2063cbb8b26597214b547b）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -1290,6 +1295,10 @@
     "src/test/java/dev/unimute/testsupport/Pipeline.java" : [ ],
     "src/test/java/net/fabricmc/api/ModInitializer.java" : [ "onInitialize" ],
     "src/test/java/net/minecraft/client/MinecraftClient.java" : [ "tick" ],
+    "src/test/java/net/minecraftforge/common/ForgeCommonBasicsTest.java" : [ "defaultActionSetsAreImmutableAndHoldTheUpstreamMembers", "plantTypeIsRegisteredOnDemandAndRejectsInvalidNames", "toolActionGetRegistersUnknownNamesInsteadOfReturningNull", "toolActionNamesAreTheUpstreamStringsNotTheFieldNames" ],
+    "src/test/java/net/minecraftforge/fml/ForgeFmlLifecycleShimsTest.java" : [ "aFailingDeferredTaskIsRethrownAfterTheOthersRan", "configEventFactoriesBuildTheThreeDistinctSubtypes", "deferredWorkDoesNotRunUntilTheStageFlushes", "matches" ],
+    "src/test/java/net/minecraftforge/fml/loading/ForgeFmlLoadingShimsTest.java" : [ "effectiveSideFollowsTheThreadGroup", "fmlEnvironmentAnswersRuntimeIdentity", "obfuscationReflectionHelperReadsAndWritesPrivateFields", "pathsResolveUnderGameDirAndCreateDirectories", "remapNameReturnsTheNameItWasGivenWhenTheHostAlreadyProjectedIt", "versionInfoJoinsMcWithForgeAndMcp" ],
+    "src/test/java/net/minecraftforge/registries/ForgeRegistriesSurfaceTest.java" : [ "declaredFieldsAreSubsetOfUpstream", "everyGapIsNamedInTheWhitelist", "whitelistOnlyNamesUpstreamFields" ],
     "src/test/java/org/jetbrains/annotations/Nullable.java" : [ ],
     "src/test/java/org/spongepowered/asm/mixin/Mixin.java" : [ ],
     "src/test/java/org/spongepowered/asm/mixin/Overwrite.java" : [ ],
@@ -1297,7 +1306,7 @@
   },
   "files" : [ {
     "path" : "build.gradle",
-    "sha256" : "be9c5936470cf5ef945cec8cad13e5ddb197c617bc456fceb59b2afcaee0cafc"
+    "sha256" : "7338ae2a88fcd1343539067af47ddd7e2ae64b387c14d40fc57485aee4c103d9"
   }, {
     "path" : "contracts/clauses.json",
     "sha256" : "0d1c0f7fa4c71dcb20fece73583fe658c446d234da99747efde092e3bb46630a"
@@ -1858,7 +1867,7 @@
     "sha256" : "2f2e595e6f87d5a1f316ec27f8857b8f2b6aaa174171e36d4f17ff51a1a50b55"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java",
-    "sha256" : "8e0150d71ced728527f04efe4bbf3ea682336d3c631483a33dd8f612979e8604"
+    "sha256" : "8872d057c411669a5e89cd3caf5a9f4643b5f93ecc2063cbb8b26597214b547b"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapTest.java",
     "sha256" : "858268e62461b5474e1603628bb41c4ac02024b7f5f0555e6932f252d4461661"
@@ -2465,6 +2474,18 @@
   }, {
     "path" : "src/test/java/net/minecraft/client/MinecraftClient.java",
     "sha256" : "a70eed048462cdfb247a52c13e72b4c7d625d774256f9b7f1392eb1c038e9569"
+  }, {
+    "path" : "src/test/java/net/minecraftforge/common/ForgeCommonBasicsTest.java",
+    "sha256" : "538d90192ef736e7634ad6a963188c7fe4b7ba8fa244be6849515889df947bb4"
+  }, {
+    "path" : "src/test/java/net/minecraftforge/fml/ForgeFmlLifecycleShimsTest.java",
+    "sha256" : "488cb834e4f2c0c57baf04dea1e435be36caffba09f64728cfbe8eeda4167a56"
+  }, {
+    "path" : "src/test/java/net/minecraftforge/fml/loading/ForgeFmlLoadingShimsTest.java",
+    "sha256" : "8b4aba4f82b88fc7cb54247143b634fbfd00e9345938b27e071b1e69678fe947"
+  }, {
+    "path" : "src/test/java/net/minecraftforge/registries/ForgeRegistriesSurfaceTest.java",
+    "sha256" : "f7a7eb2fba741cde29ed30c67272720ddf75b2e5dc41075188982869bd120a34"
   }, {
     "path" : "src/test/java/org/jetbrains/annotations/Nullable.java",
     "sha256" : "7a89477e8ed7dac9f5e0b9f0f7b3b87c23cd891cfbdba80cc2bee238f0bcd5b2"

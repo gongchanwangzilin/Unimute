@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "06267f0d5f69cf5227137a88e593402bb5632f1665383d10acce5b4f8c5dea25",
+  "sha256" : "08aab4a511704c3831be5882bde60365d6fd60517acc76bbd0bb86ff68e116d9",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "合并 L4 与 L2 两批带入的用例更新，加上本次新增的类初始化探针闸门：新增 6 项、变更 11 项、移除 0 项。新增全是夹具与用例：src/test/java/com/example/mixin/AntMixin.java、src/test/java/dev/unimute/convert/LoaderClaimsNotAModTest.java、src/test/java/dev/unimute/convert/RefMapKeyFormsTest.java、src/test/java/dev/unimute/convert/ReflectiveSymbolsTest.java、src/test/java/dev/unimute/convert/ModpackManifestTest.java、src/test/java/dev/unimute/convert/forge/AccessTransformerBlockTest.java。变更里有 build.gradle（新增 classInitProbe 任务并挂进 check）与三份收紧的 convert 用例（NeoForgeConverterTest、FabricDeclarationParsingTest、Corpus1201ProductionPathTest，由 anyMatch 收紧成恰好一条加码加原文加位置），其余七份是随 L4 与 L2 的判据落地一并更新的期望与夹具（Mixin 侧声明、Mixin 版本闸门、作者名、读取器族、真实制品、目标版本闸门、命名空间守卫）。依据 CLS-002（不许静默少记、缺口必须可被报表按码聚合）与 CLS-006。",
-  "chainVersion" : "1.2.208"
+  "lastChangeReason" : "CLS-005 新增 4 项、变更 2 项、移除 0 项：src/main/java/dev/unimute/failure/CapabilityGapCodes.java 登记 INTERFACE_INJECTION_REFERENCE_UNREACHED 与 BLOCK_EVENT_GROW_ALLOW_UNSUPPORTED 两条能力缺口码，独立清单 src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 同步加两条并新增垫片面缺口家族",
+  "chainVersion" : "1.2.209"
 }

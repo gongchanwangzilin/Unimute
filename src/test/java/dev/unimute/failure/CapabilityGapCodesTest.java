@@ -96,7 +96,9 @@ class CapabilityGapCodesTest {
             "MIXIN_TARGET_NAME_NOT_PROJECTED",
             "UNIQUE_CLASS_LEVEL_UNSUPPORTED",
             "NESTED_LIBRARY_SKIPPED",
-            "NESTED_LIBRARY_UNISOLATED");
+            "NESTED_LIBRARY_UNISOLATED",
+            "INTERFACE_INJECTION_REFERENCE_UNREACHED",
+            "BLOCK_EVENT_GROW_ALLOW_UNSUPPORTED");
 
     /** 转换侧缺口码族：元数据与制品形态我们还没做到的，与宿主侧缺口分开登记。 */
     private static final Set<String> SOURCE_SIDE_GAPS = Set.of(
@@ -163,6 +165,16 @@ class CapabilityGapCodesTest {
             "UI_BRAND_TITLE_FAILED",
             "UI_BRAND_TITLE_THREAD_UNPROVEN");
 
+    /**
+     * 垫片面缺口码族：模组引用了我们没铺到的 Forge 接口，或上游事件语义我们做不到的 ALLOW。
+     *
+     * <p>与 {@link #DIAGNOSTIC_SIDE_GAPS} 分开：那几条讲我们自己的诊断面（条款表、身份、品牌），
+     * 这两条讲垫片面铺得够不够——补救动作不同，一个是补表，一个是补语义。
+     */
+    private static final Set<String> INJECTION_SURFACE_GAPS = Set.of(
+            "INTERFACE_INJECTION_REFERENCE_UNREACHED",
+            "BLOCK_EVENT_GROW_ALLOW_UNSUPPORTED");
+
     @Test
     void registeredSetMatchesDeclaredCodesExactly() {
         assertEquals(EXPECTED, CapabilityGapCodes.all(), "能力缺口码登记表与独立清单不一致：新增码必须同时登记");
@@ -207,6 +219,7 @@ class CapabilityGapCodesTest {
                             || LAUNCH_SIDE_GAPS.contains(code)
                             || INDEX_SIDE_GAPS.contains(code)
                             || DIAGNOSTIC_SIDE_GAPS.contains(code)
+                            || INJECTION_SURFACE_GAPS.contains(code)
                             || code.equals("SOURCE_LOADER_UNSUPPORTED")
                             || code.equals("ENTRYPOINT_ARGUMENT_UNSUPPORTED")
                             || code.equals("MIXIN_INJECTOR_UNSUPPORTED")

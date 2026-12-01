@@ -327,6 +327,20 @@ public final class CapabilityGapCodes {
         REGISTRY_SLOT_UNSUPPORTED,
         /** 注册调用可识别但参数形态无法映射到 UMIR。 */
         REGISTRY_UNMAPPED,
+        /**
+         * 模组字节里引用了 {@code net/minecraftforge} 包下某个接口，而接口注入表里没有任何原版类被补成实现它。
+         *
+         * <p>归<b>我方债</b>：表是我们铺的，铺不全是我们没做到；模组引用的接口本身是存在的。
+         * 进 gaps 台账与启动摘要「本次加载我们放弃了什么」，判决 PARTIALLY_EFFECTIVE，不进通过率分子。
+         */
+        INTERFACE_INJECTION_REFERENCE_UNREACHED,
+        /**
+         * {@code BlockEvent.CropGrowEvent} 的 {@code ALLOW} 结果我们做不到（原版那一处只有 SET/RESULT 语义）。
+         *
+         * <p>归<b>我方债</b>：上游有的能力我们没实现，不是模组写错。玩家看到的是：这条作物生长被允许/拒绝
+         * 的判定没有生效，作物照常生长。
+         */
+        BLOCK_EVENT_GROW_ALLOW_UNSUPPORTED,
         /** 事件 API 可识别但形态无法映射。 */
         EVENT_UNMAPPED,
         /** 客户端 API 可识别但形态无法映射。 */
@@ -565,7 +579,10 @@ public final class CapabilityGapCodes {
             Code.CLAUSE_REGISTRY_UNAVAILABLE.code(),
             Code.MOD_IDENTITY_UNKNOWN.code(),
             Code.UI_BRAND_TITLE_FAILED.code(),
-            Code.UI_BRAND_TITLE_THREAD_UNPROVEN.code());
+            Code.UI_BRAND_TITLE_THREAD_UNPROVEN.code(),
+            // 2026-12-01 第二批：接口注入引用未覆盖 / 作物生长 ALLOW 不支持。两条都算我方债。
+            Code.INTERFACE_INJECTION_REFERENCE_UNREACHED.code(),
+            Code.BLOCK_EVENT_GROW_ALLOW_UNSUPPORTED.code());
 
     /**
      * 枚举里有、但<b>不算我方债</b>的码：判据上它们讲的是模组自己的事。

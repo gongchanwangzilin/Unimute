@@ -124,6 +124,24 @@ dependencies {
     // 同样 compileOnly：运行期由 version json 的 libraries 提供，打进产物就是同一个 FQN 两份定义。
     compileOnly files('libs/guava-31.1-jre.jar')
 
+    // logging：`com.mojang.logging.LogUtils` 是 MC 自己的日志门面，垫片（`Tags`、`ChunkRenderTypeSet`
+    // 一类）的静态块用它取 logger。`libs/minecraft-1.20.1-intermediary.jar` 里没有这个包，
+    // 而类初始化探针要在**运行期 classpath** 上真的把那些静态块跑一遍——编译期能过、探测期缺类，
+    // 得到的是「探针视野窄」而不是「垫片有缺陷」，两者必须分开。
+    // 来源：`D:/Minecraft/meta/libraries/com/mojang/logging/1.1.1/logging-1.1.1.jar`，
+    // sha256=c1756eaf0685da94142bacc84309bb7ccddf65e004638c3299ab645710b5938c；
+    // 版本取自 `D:/Minecraft/meta/versions/1.20.1-47.4.28/1.20.1-47.4.28.json` 的 libraries 段原文。
+    // 同样 compileOnly：运行期由 version json 的 libraries 提供，打进产物就是同一个 FQN 两份定义。
+    compileOnly files('libs/logging-1.1.1.jar')
+
+    // slf4j-api：`com.mojang.logging.LogUtils` 自己返回 `org.slf4j.Logger`，所以垫片静态块的下一条
+    // 依赖就是 `org.slf4j.MarkerFactory`——探针把 `logging` 补上之后才露出这一条。
+    // 来源：`D:/Minecraft/meta/libraries/org/slf4j/slf4j-api/2.0.1/slf4j-api-2.0.1.jar`，
+    // sha256=b36b99b8d99ea7857554d9b25dfdbd1fb25378c926f7b9e0249983c99335b2c4；
+    // 版本取自同一份 version json 的 libraries 段原文（`org.slf4j:slf4j-api:2.0.1`）。
+    // 同样 compileOnly：运行期由 version json 的 libraries 提供。
+    compileOnly files('libs/slf4j-api-2.0.1.jar')
+
 
     testImplementation platform('org.junit:junit-bom:6.1.3')
     testImplementation 'org.junit.jupiter:junit-jupiter'
@@ -190,10 +208,17 @@ tasks.register('staticCheck', JavaExec) {
 // 逐个 initialize 一遍：任何 ExceptionInInitializerError / 缺我们自己的类都判失败。
 tasks.register('classInitProbe', JavaExec) {
     group = 'verification'
-    description = '真的初始化判定与记账类，抓类初始化失败（编译/静态检查/审计器都看不见这一类）'
-    classpath = sourceSets.main.runtimeClasspath
+    description = '真的初始化判定与记账类与运行期垫片，抓类初始化失败（编译/静态检查/审计器都看不见这一类）'
+    // 必须带 compileClasspath：MC 与 gson/fastutil/authlib 都是 compileOnly，只在运行期 classpath 上探
+    // 会让每个引用游戏类型的垫片都在初始化时缺类——那不是缺陷，是探针自己视野窄。
+    classpath = sourceSets.main.runtimeClasspath + sourceSets.main.compileClasspath
     mainClass = 'dev.unimute.check.ClassInitProbe'
     args = [layout.buildDirectory.dir('classes/java/main').get().asFile.absolutePath]
+    // 探针要把 1400 多个类真的加载进来（含垫片与 MC 库），JAVA_TOOL_OPTIONS 里那份「压到最小」的堆参数
+    // 会让它在提交 metaspace 时直接 native OOM——这不是代码问题。探针自己的 JVM 单独给一份：
+    // 堆小、metaspace 大（类元数据在那儿），并且写在 args 之后，覆盖 JAVA_TOOL_OPTIONS。
+    jvmArgs = ['-Xmx320m', '-XX:MaxMetaspaceSize=768m', '-XX:CompressedClassSpaceSize=256m',
+               '-XX:+UseSerialGC', '-XX:ReservedCodeCacheSize=64m', '-Xss1m']
     dependsOn classes
 }
 

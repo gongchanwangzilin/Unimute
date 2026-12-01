@@ -31,14 +31,27 @@ on:
         description: 'mixed-format：每行 <url> <sha512>，最多三件（Fabric / Forge / NeoForge）'
         required: false
         default: ''
+      # 只给「在 main 上按需跑全量构建」用。前面四个手动 job 里，
+      # freeze / probe / mixed-format 都不编译，于是手动跑完会留下一个 build: skipped 的头——
+      # 「skipped 不是 pass」，那等于 main 的最新一笔没人编过。
+      full_build:
+        description: '跑一次完整的编译 + staticCheck + 测试（不触发放行 job）'
+        required: false
+        default: ''
       mixed_label:
         description: 'mixed-format：本次实际覆盖了哪几种格式，例如 fabric+forge（无 neoforge 样本时明写）'
+        required: false
+        default: ''
+      # 只给 xver 用：跨版本相容性判定在**真实制品**上跑一遍（不是夹具）。
+      # 两个带 sha256 的固定 URL 写在这个 job 里：钉住的就是这两件，换了就是换了证据。
+      xver:
+        description: '跨版本判定：real = 下载两件固定真实制品并对 1.20.1 表判定'
         required: false
         default: ''
 
 jobs:
   build:
-    if: github.event_name != 'workflow_dispatch'
+    if: github.event_name != 'workflow_dispatch' || inputs.full_build != ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -65,6 +78,14 @@ jobs:
           ./gradlew --no-daemon --max-workers=2
           -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
           compileJava compileTestJava staticCheck
+
+      # runner 上没有 git 身份，于是任何「在临时仓里提交」的用例都以 "git commit 失败" 结束——
+      # 那个红与产品无关，却和真实缺陷混在同一张清单里。修环境，不修改测试。
+      - name: Give the runner a git identity
+        run: |
+          git config --global user.name "unimute-ci"
+          git config --global user.email "unimute-ci@example.invalid"
+          git config --global init.defaultBranch main
 
       - name: Test
         if: always()
@@ -121,7 +142,7 @@ jobs:
 
   # 手动触发：本机不能跑 gradle，契约重新冻结只能在 runner 上做，产物交回由人提交。
   freeze:
-    if: github.event_name == 'workflow_dispatch' && inputs.tests == '' && inputs.mixed_artifacts == ''
+    if: github.event_name == 'workflow_dispatch' && inputs.full_build == '' && inputs.tests == '' && inputs.mixed_artifacts == '' && inputs.xver == ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -162,6 +183,71 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  xver:
+    if: github.event_name == 'workflow_dispatch' && inputs.xver == 'real'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Compile
+        run: >
+          ./gradlew --no-daemon --max-workers=2
+          -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
+          compileJava
+
+      - name: Build the 1.20.1 symbol table from the committed index jar
+        run: >
+          python3 tools/version-table/gen.py
+          --version 1.20.1 --namespace intermediary
+          --jar libs/minecraft-1.20.1-intermediary.jar
+          --out-dir build/xver-tables
+
+      - name: Fetch the pinned real artifacts
+        run: |
+          set -euo pipefail
+          mkdir -p build/xver-artifacts
+          fetch() {
+            curl -fsSL -o "build/xver-artifacts/$2" "$1"
+            echo "$3  build/xver-artifacts/$2" | sha256sum -c -
+          }
+          fetch 'https://cdn.modrinth.com/data/AANobbMI/versions/OihdIimA/sodium-fabric-0.5.13%2Bmc1.20.1.jar'             'sodium-0.5.13-mc1.20.1.jar'             '688c26029ce69f0b1f7cf936866656ca6723228ac46c4aef5b5f793b1e6abd22'
+          fetch 'https://cdn.modrinth.com/data/AANobbMI/versions/S7r4WOXY/sodium-fabric-0.8.14-beta.2%2Bmc1.21.1.jar'             'sodium-0.8.14-mc1.21.1.jar'             '16f150585f324b59b7e97cd61fa7d4f82c1d678eb8f9ae3986d1606f0952f49d'
+
+      - name: Judge both artifacts against the 1.20.1 table
+        run: |
+          set -uo pipefail
+          CP=$(./gradlew -q --no-daemon printRuntimeClasspath | tail -n1)
+          for artifact in build/xver-artifacts/*.jar; do
+            name=$(basename "$artifact" .jar)
+            java -cp "$CP" dev.unimute.preflight.version.XVersionMain               --artifact "$artifact" --target 1.20.1 --namespace intermediary               --tables build/xver-tables --out "build/xver-$name.json"
+            echo "exit=$? artifact=$name"
+          done
+
+      - name: Upload the ledgers
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xver-${{ github.sha }}
+          path: build/xver-*.json
+          retention-days: 7
+          if-no-files-found: warn
+
   # 手动触发：只跑点名的那一条（或几条）测试，把结论原样带回来。
   #
   # 存在理由只有一个：有一类结论**读代码分不开**——例如夹具 jar 里的类到底 extends Object，
@@ -169,7 +255,7 @@ jobs:
   # 在很长一段时间里没有合规做法，只能靠猜。它不是闸门：不改 main、不挡任何合并、
   # 只有人点名时才跑；tests 留空时本 job 直接跳过（那时跑的是 freeze）。
   probe:
-    if: github.event_name == 'workflow_dispatch' && inputs.tests != '' && inputs.mixed_artifacts == ''
+    if: github.event_name == 'workflow_dispatch' && inputs.full_build == '' && inputs.tests != '' && inputs.mixed_artifacts == '' && inputs.xver == ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -192,8 +278,10 @@ jobs:
 
       # --info：断言消息与夹具路径都在这个级别；没有它，一条「期望 A 实际 B」看不出
       # 是夹具写错了还是投影丢了东西。失败不提前退出，报告要完整。
+      # 不许加 continue-on-error：它让 conclusion 永远是 success，
+      # 于是「probe 绿」既可能是真通过、也可能是真失败——两条路读出来一样。
+      # 派这个 job 的人要的是判定，不是不挡路；不挡路的形态另有一个 job。
       - name: Run the named tests
-        continue-on-error: true
         run: >
           ./gradlew --no-daemon --max-workers=2
           -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
@@ -220,7 +308,7 @@ jobs:
   # 装载器 facet 只是上传者的声明，不是制品的属性——所以每件都要读它自己的描述符，
   # 并把「我们判定它是什么格式、凭什么」打印出来。
   mixed-format:
-    if: github.event_name == 'workflow_dispatch' && inputs.mixed_artifacts != ''
+    if: github.event_name == 'workflow_dispatch' && inputs.full_build == '' && inputs.mixed_artifacts != ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

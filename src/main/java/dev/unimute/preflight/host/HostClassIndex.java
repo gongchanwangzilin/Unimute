@@ -770,10 +770,14 @@ public final class HostClassIndex {
     /**
      * 该类的字节码事实：直接父类名与声明的方法（含 {@code <init>} / {@code <clinit>}，原样保留字面名称）。
      *
+     * <p>入参先归一到条目键的点分写法再查——{@code net/minecraft/class_1} 与
+     * {@code net.minecraft.class_1} 是同一个类的两种写法，只有一种能命中就会让「我们查了」变成
+     * 「没有这个类」。这条缺口在 {@code HostIndexJarBuilderTest} 两条用例上各露过一次。
+     *
      * @return 空 Optional 表示宿主里没有这个类
      */
     public Optional<ClassFacts> facts(String className) {
-        return Optional.ofNullable(classes.get(canonicalOf(className)));
+        return Optional.ofNullable(classes.get(canonicalOf(normalizeClassName(className))));
     }
 
     /**

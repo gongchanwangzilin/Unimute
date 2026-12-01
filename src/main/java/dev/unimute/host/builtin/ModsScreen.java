@@ -854,8 +854,14 @@ public final class ModsScreen {
      * <p>目录来自 {@code class_310#field_1697}（{@code Minecraft#runDirectory}，编译期 jar 里就是
      * {@code public final java.io.File}），有 {@code mods/} 就开 mods，没有就开游戏目录本身。
      *
-     * <p>拿不到桌面能力（无 AWT Desktop、无头环境、被安全管理器挡住）时**带码降级**：一行
-     * {@link #HostCodes.UI_MODS_OPEN_FOLDER_UNAVAILABLE} 写清原因，按钮留着但点了只打日志——静默无反应是最坏的形态。
+     * <p>打开方式**优先外部进程、参数列表显式给出、不经过 shell**：Windows 用 {@code explorer.exe}、
+     * macOS 用 {@code /usr/bin/open}、其余用 {@code xdg-open}。之所以不用 {@code java.awt.Desktop}：
+     * ① Linux 上 AWT 往往根本没有桌面实现，而 {@code xdg-open} 在同一条机器上能成；
+     * ② macOS 上从已经跑着 GLFW 的主线程碰 AWT/AppKit 正是 {@code -XStartOnFirstThread} 崩溃的常见来路。
+     * 这条按钮只在客户端主线程上被点，两个后果都赔不起。
+     *
+     * <p>一个启动器都没有时**带码降级**：一行 {@link #HostCodes.UI_MODS_OPEN_FOLDER_UNAVAILABLE} 写清
+     * 找的是哪个启动器、什么错，按钮留着但点了只打日志——静默无反应是最坏的形态。
      */
     private static void openModsFolder() {
         try {
@@ -870,15 +876,53 @@ public final class ModsScreen {
             }
             java.io.File mods = new java.io.File(gameDir, "mods");
             java.io.File target = mods.isDirectory() ? mods : gameDir;
-            if (!java.awt.Desktop.isDesktopSupported()
-                    || !java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
-                refuseFolder("本机没有可用的桌面 OPEN 能力（headless 或 AWT 不可用）");
-                return;
-            }
-            java.awt.Desktop.getDesktop().open(target);
-            System.out.println("unimute ui mods open-folder path=" + target);
-        } catch (java.io.IOException | RuntimeException failed) {
+            openWithPlatformLauncher(target.toPath());
+        } catch (RuntimeException failed) {
+            // 这里只接运行期异常：`openWithPlatformLauncher` 自己把 IOException 收成了带码降级，
+            // 再在 catch 里写 IOException 就是「try 体里永远不会抛」的编译错（Java 直接拒绝）。
             refuseFolder(String.valueOf(failed));
+        }
+    }
+
+    /**
+     * 按平台选一个目录启动器并启动它：命令与参数分开给，不拼字符串、不经过 shell。
+     *
+     * <p>路径原样作为一个参数传：含空格、中文、&amp; 的目录在这里不会被解释成别的东西。
+     */
+    private static void openWithPlatformLauncher(java.nio.file.Path directory) {
+        String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
+        List<String> command;
+        // explorer.exe 成功时也常返回 1：它把请求交给正在跑的 shell 就退出了。拿它的退出码判「目录没打开」，
+        // 等于给每一次成功的点击记一条失败。只有 /usr/bin/open 与 xdg-open 的退出码承载「打开成功与否」。
+        boolean exitCodeMeaningful;
+        if (os.startsWith("windows")) {
+            command = List.of("explorer.exe", directory.toString());
+            exitCodeMeaningful = false;
+        } else if (os.startsWith("mac")) {
+            command = List.of("/usr/bin/open", directory.toString());
+            exitCodeMeaningful = true;
+        } else {
+            command = List.of("xdg-open", directory.toString());
+            exitCodeMeaningful = true;
+        }
+        try {
+            // 输出与错误都丢掉、只保留退出状态：不丢会被管道缓冲区卡住子进程，而阻塞的不是我们想要的信息。
+            // 退出码非零意味着「启动器在，但没打开」（xdg-open 有装但没有文件管理器就是这么失败的），
+            // 这条以前被整条丢掉——按钮什么都没发生，日志里却写着正常打开。异步观察，不在客户端主线程上等。
+            Process started = new ProcessBuilder(command)
+                    .redirectErrorStream(true)
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .start();
+            System.out.println("unimute ui mods open-folder requested path=" + directory
+                    + " launcher=" + command.get(0) + " os=" + os);
+            started.onExit().thenAccept(finished -> {
+                if (exitCodeMeaningful && finished.exitValue() != 0) {
+                    refuseFolder("目录启动器 " + command.get(0) + " 以退出码 " + finished.exitValue()
+                            + " 结束（os=" + os + "，目录没打开）");
+                }
+            });
+        } catch (java.io.IOException absent) {
+            refuseFolder("本机找不到目录启动器 " + command.get(0) + "（os=" + os + "，" + absent.getMessage() + "）");
         }
     }
 

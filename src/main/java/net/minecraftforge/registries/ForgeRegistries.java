@@ -61,23 +61,22 @@ public final class ForgeRegistries {
     public static final IForgeRegistry<Object> BIOMES = handle("minecraft:worldgen/biome");
     public static final IForgeRegistry<Object> STRUCTURES = handle("minecraft:worldgen/structure");
 
-    /*
-     * 身份不变式的落地在别处，改这个文件的人必须知道（主导者 2026-12-01 裁定）：
-     *
-     * <p>「{@code ForgeRegistries.ITEMS} 与 {@code RegistryManager.ACTIVE.getRegistry("minecraft:item")}
-     * 拿到的是同一个实例」这条不变式，**不由本类的 {@code <clinit>} 维护**——本类初始化时只造自报名字的句柄，
-     * 不往任何全局表里塞东西。塞那一步在整合树的 {@code RegistryManager.ensureIssuedHandlesRegistered()}：
-     * 它按 {@code ForgeRegistryHandle.issued()} 把已发出的句柄补进 {@code ACTIVE}，
-     * 由 {@code getRegistry(...)} / {@code getRegistryNamesForSyncToClient()} / {@code getVanillaRegistryKeys()}
-     * 三个入口在回答前调用。
-     *
-     * <p>为什么不在 {@code <clinit>} 里做：宿主/加载器「是否已就位」是时间性条件，
-     * 而 {@code <clinit>} 一抛异常，这个 {@code Class} 就被标成 erroneous，
-     * 之后每一次访问都是 {@code NoClassDefFoundError}——哪怕条件早已满足。一次早访问 = 整个 JVM 生命周期永久坏死。
-     * 所以时序判据一律放使用点，本类只放常量与句柄。
-     */
     private ForgeRegistries() {}
 
+    /**
+     * 建一张表。{@code ForgeRegistryHandle.of} 保证同名同实例，所以身份比较与当 Map 键都成立。
+     *
+     * <p><b>这里不登记进 {@code RegistryManager}</b>。把句柄写进注册表是「时间性前置条件」，
+     * 放在 {@code <clinit>} 里就天然不合法：字段初始化一旦抛出，JVM 会把整个类标成
+     * {@code Class erroneous}，此后每一次访问（哪怕只是读一个没被用到的字段）都变成
+     * {@code NoClassDefFoundError}，且这一状态贯穿整条 JVM 生命周期、不可恢复。
+     * 「谁建的表谁进 ACTIVE」这条不变式落在 {@code RegistryManager.ensureIssuedHandlesRegistered()}，
+     * 由它在使用点（注册路径真正取表时）校对并补齐，不在类初始化期替它做。
+     *
+     * <p>注：改成这个方法不写 {@code ACTIVE} 之后，三路合并会把整合侧「建表即写 ACTIVE」
+     * 那一行原样并回来——本文件相对含该行的版本是「删除了它」，合并时保留本侧即可；
+     * 若合并后又出现 {@code putRegistry} 调用，按本条注释处理，不要留着。
+     */
     private static IForgeRegistry<Object> handle(String registryName) {
         return ForgeRegistryHandle.of(registryName);
     }

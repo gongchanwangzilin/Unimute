@@ -141,7 +141,16 @@ public final class LoadReportWriter {
                 // 真实事故：台账里一条配置级拒绝（`targetClass` 为空）让 Detail 的不变式抛出来，
                 // 于是整次启动被归成 INTERNAL_DEFECT，玩家看到游戏起不来——真因是一行报表没拼出来。
                 // 这一件留下自证，其余制品照旧出报表；台账本身不合规由产出侧修，两边都要有。
-                artifacts.add(unassembledArtifact(mod, reportDefect(name, broken)));
+                //
+                // **已经拼出来的明细不许丢**：此前这里整份替换成「报表缺陷」一行，于是台账里一条未登记的码
+                // 就把这一件其余所有注入明细一起吞掉（sodium 那 30 条拒绝、refused=60 全落进这个洞）。
+                // 现在把缺陷行**追加**在已拼出的明细之后：能读的照旧能读，坏掉的那一条自己占一行。
+                details.add(reportDefect(name, broken));
+                artifacts.add(new LoadReport.Artifact(
+                        name,
+                        loaderOf(mod.sourceLoader()),
+                        LoadReport.Verdict.PARTIALLY_EFFECTIVE,
+                        List.copyOf(details)));
             }
         }
         return new LoadReport(artifacts);
@@ -496,6 +505,12 @@ public final class LoadReportWriter {
         }
         com.fasterxml.jackson.databind.node.ObjectNode root = report.toJson();
         root.put("phase", phase.text());
+        // 条款表取不到时的登记：没有这一栏，读的人分不清「每条 refusal 的 clause 都核对过」与「一条都没核对」。
+        // 空数组 = 我们查过、没有缺口；整栏缺席 = 没人问过。两者必须能分开，所以无缺口时也写。
+        root.set(
+                "clauseGaps",
+                new com.fasterxml.jackson.databind.ObjectMapper()
+                        .valueToTree(dev.unimute.contract.ClauseRegistry.unavailableGaps()));
         // 同一对象的两处投影：日志那一行里的 path/landing 必须在文件里也读得到，
         // 否则「界面/文件说 X、日志说 Y」这种裂缝又回来了。
         if (survey != null) {

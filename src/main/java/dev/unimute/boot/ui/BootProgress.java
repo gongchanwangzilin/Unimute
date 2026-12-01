@@ -127,7 +127,6 @@ public final class BootProgress implements AutoCloseable {
     /** 证据开关：设了就按真实界面代码离屏渲染一帧到该目录。 */
     public static final String DUMP_PROPERTY = "unimute.splash.dump";
 
-    /** 默认硬超时秒数：过渡窗口不该比这更久地占着屏幕。 */
     /**
      * 硬上限：这是我们<b>自己的</b>窗口的最长存活时间，不是「游戏起来没起来」的判据。
      *

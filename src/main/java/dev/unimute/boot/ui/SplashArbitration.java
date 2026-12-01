@@ -81,9 +81,14 @@ final class SplashArbitration {
             }
         }
         if (kept.isEmpty()) {
-            return new Snapshot(Status.EMPTY, List.of(),
-                    "盘上那份 " + SUMMARY_FILE + " 是空的（写方在没有发现时也必须落一行 clean，"
-                            + "否则「干净」与「没写」在盘上长得一样）");
+            // 空文件是**写方缺陷**，登记在册的码是 UI_ARBITRATION_SUMMARY_EMPTY（归我方）：它必须有个产出点，
+            // 否则码表里那一条只是注释。它和 UNREADABLE 分开发，是因为处置完全不同——
+            // 一个是「写方该落 clean 却没落」，一个是「盘上读不动」。
+            String reason = "盘上那份 " + SUMMARY_FILE + " 是空的（写方在没有发现时也必须落一行 clean，"
+                    + "否则「干净」与「没写」在盘上长得一样）";
+            out.accept("UNIMUTE_PROGRESS arbitration=empty code="
+                    + dev.unimute.failure.HostCodes.UI_ARBITRATION_SUMMARY_EMPTY + " reason=" + reason);
+            return new Snapshot(Status.EMPTY, List.of(), reason);
         }
         return new Snapshot(Status.PRESENT, List.copyOf(kept), "");
     }
@@ -91,13 +96,13 @@ final class SplashArbitration {
     /**
      * 读失败的唯一出口：码与原因打进台账，状态记 {@link Status#UNREADABLE}（不折成缺席、也不静默）。
      *
-     * <p>用的是 {@code UI_LOAD_REPORT_UNREADABLE}：启动屏读的两份盘上数据（加载报告、本次启动说明）
-     * 读不出来是<b>同一件事</b>——写方都是原子写，读不出只可能是磁盘、权限或外部改动，归环境。
-     * 如果 L1 认为两份要分开统计，加一个 {@code UI_ARBITRATION_SUMMARY_UNREADABLE} 之后换掉这里，
-     * 那一刻这一档的归因才变；在那之前共用，好过写一个没登记的裸串。
+     * <p>用的是 {@code UI_ARBITRATION_SUMMARY_UNREADABLE}（L1 已登记）：它与加载报告那份
+     * {@code UI_LOAD_REPORT_UNREADABLE} 同档但<b>分开统计</b>——一份是本次加载的报告，一份是裁决摘要，
+     * 排查路径一个看加载、一个看冲突。此前共用后者的理由（「L1 还没登记这份」）已经不成立，所以换掉。
      */
     private static Snapshot reportDefect(String reason, Consumer<String> out) {
-        out.accept("UNIMUTE_PROGRESS arbitration=unreadable code=" + dev.unimute.failure.HostCodes.UI_LOAD_REPORT_UNREADABLE
+        out.accept("UNIMUTE_PROGRESS arbitration=unreadable code="
+                + dev.unimute.failure.HostCodes.UI_ARBITRATION_SUMMARY_UNREADABLE
                 + " reason=" + reason);
         return new Snapshot(Status.UNREADABLE, List.of(), reason);
     }

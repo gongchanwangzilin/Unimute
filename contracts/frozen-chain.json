@@ -1782,5 +1782,15 @@
     "parentCommit" : "8a78fdf4c5f1d52ca30d1793878fcc59a3129d9a",
     "changed" : [ "src/test/java/dev/unimute/failure/HostCodesTest.java" ],
     "reason" : "CLS-030 涉及的登记与产出对应关系判据改造：HostCodesTest 不再钉死码表大小，改为每个码要么在 src/main/java 有一处 HostCodes.<名> 引用、要么列入声明的待接清单（每条形如「归哪层、何时消」），清单只许变小；新增 0 项、变更 1 项（src/test/java/dev/unimute/failure/HostCodesTest.java）、移除 0 项。"
+  }, {
+    "seq" : 178,
+    "version" : "1.2.204",
+    "manifestSha256" : "73703478de0e61b56bd4630565fd278317ff5c264637b03ef3d83f933d367be7",
+    "anchorSha256" : "86a9b00c86195bc5081cf346f616914436728844f1d3f865a01be58fe42861ad",
+    "previousEntrySha256" : "b66ca893667f4f3fe8e5adf9a0f117a971905046e2425a07156bf3bfba2272b2",
+    "commit" : "32944516ab6df9970ad34d86e6da2131eca8b4d4",
+    "parentCommit" : "d492595fd69eec6ebbc2fa39ddc9df44cf0e383a",
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java" ],
+    "reason" : "CLS-030 / CLS-025 的独立清单同步：CapabilityGapCodes 新增四枚跨版本禁忌面码（MIXIN_TARGET_ID_CHANGED、OVERWRITE_ON_CHANGED_BODY、TARGET_MEMBER_ABSENT_SINCE_UPGRADE、MIXIN_TARGET_AMBIGUOUS_SAME_NAME），src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 的 EXPECTED 与插槽缺口清单同步；新增 0 项、变更 1 项（src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java）、移除 0 项。"
   } ]
 }

@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.203",
+  "frozenVersion" : "1.2.204",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "CLS-030 涉及的登记与产出对应关系判据改造：HostCodesTest 不再钉死码表大小，改为每个码要么在 src/main/java 有一处 HostCodes.<名> 引用、要么列入声明的待接清单（每条形如「归哪层、何时消」），清单只许变小；新增 0 项、变更 1 项（src/test/java/dev/unimute/failure/HostCodesTest.java）、移除 0 项。",
+    "reason" : "CLS-030 / CLS-025 的独立清单同步：CapabilityGapCodes 新增四枚跨版本禁忌面码（MIXIN_TARGET_ID_CHANGED、OVERWRITE_ON_CHANGED_BODY、TARGET_MEMBER_ABSENT_SINCE_UPGRADE、MIXIN_TARGET_AMBIGUOUS_SAME_NAME），src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 的 EXPECTED 与插槽缺口清单同步；新增 0 项、变更 1 项（src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java）、移除 0 项。",
     "added" : [ ],
-    "changed" : [ "src/test/java/dev/unimute/failure/HostCodesTest.java（761527efd94e9393ffde292b4246c066c6870b3f7dd50f6ef54c33aece5df569 → 484b6bc0be8de9b9ecd5102b87f12245e501426da72beb6540da6f0c6c76bc11）" ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（6b63204c2400a6b189b55a41f4302a261f4f503e1ea9b36b7db3d7f36220a1a4 → cb428405c21841ba145742c6d2a0f09aa3e11d9d56f8705529c4cb1cbf1f8beb）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -928,6 +928,11 @@
     "added" : [ ],
     "changed" : [ "src/test/java/dev/unimute/failure/HostCodesTest.java（761527efd94e9393ffde292b4246c066c6870b3f7dd50f6ef54c33aece5df569 → 484b6bc0be8de9b9ecd5102b87f12245e501426da72beb6540da6f0c6c76bc11）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "CLS-030 / CLS-025 的独立清单同步：CapabilityGapCodes 新增四枚跨版本禁忌面码（MIXIN_TARGET_ID_CHANGED、OVERWRITE_ON_CHANGED_BODY、TARGET_MEMBER_ABSENT_SINCE_UPGRADE、MIXIN_TARGET_AMBIGUOUS_SAME_NAME），src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java 的 EXPECTED 与插槽缺口清单同步；新增 0 项、变更 1 项（src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java）、移除 0 项。",
+    "added" : [ ],
+    "changed" : [ "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java（6b63204c2400a6b189b55a41f4302a261f4f503e1ea9b36b7db3d7f36220a1a4 → cb428405c21841ba145742c6d2a0f09aa3e11d9d56f8705529c4cb1cbf1f8beb）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -1803,7 +1808,7 @@
     "sha256" : "2f2e595e6f87d5a1f316ec27f8857b8f2b6aaa174171e36d4f17ff51a1a50b55"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapCodesTest.java",
-    "sha256" : "6b63204c2400a6b189b55a41f4302a261f4f503e1ea9b36b7db3d7f36220a1a4"
+    "sha256" : "cb428405c21841ba145742c6d2a0f09aa3e11d9d56f8705529c4cb1cbf1f8beb"
   }, {
     "path" : "src/test/java/dev/unimute/failure/CapabilityGapTest.java",
     "sha256" : "858268e62461b5474e1603628bb41c4ac02024b7f5f0555e6932f252d4461661"

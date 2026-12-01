@@ -289,6 +289,9 @@ if [ "$RUN" = "0" ]; then
 fi
 
 # 同机同时只跑一个启动测试（跨线程共用的锁）。僵死判据：超过 30 分钟，或锁里没有属主。
+# 锁所在的那一层目录先建出来：干净 runner 上没有 `~/.capy/work`，于是 `mkdir "$RUN_LOCK"`
+# 会因父目录不存在而失败，而失败又被读成「别人正在跑」——一条不存在的锁把启动挡在门外。
+mkdir -p "$(dirname "$RUN_LOCK")"
 STALE=$((30 * 60))
 
 take_run_lock() {
@@ -304,7 +307,7 @@ if ! take_run_lock; then
         echo "note: clearing stale run lock (${age}s, owner=$(cat "$RUN_LOCK/owner" 2>/dev/null || echo none))" >&2
         rm -rf "$RUN_LOCK"
     fi
-    take_run_lock || fail "别人正在跑启动测试: $(cat "$RUN_LOCK/owner" 2>/dev/null)"
+    take_run_lock || fail "别人正在跑启动测试（锁 $RUN_LOCK，属主 $(cat "$RUN_LOCK/owner" 2>/dev/null || echo 读不到)）；同机同时只允许一个启动测试"
 fi
 LOCK_OWNED=1
 

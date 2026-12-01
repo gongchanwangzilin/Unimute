@@ -1,0 +1,17 @@
+{
+  "recordType": "REMOVAL",
+  "recordId": "REM-1909",
+  "round": 19,
+  "removed": [
+    {
+      "path": "src/test/java/dev/unimute/convert/ConversionCacheTest.java",
+      "sha256": "c8d6b3dd04ced35e248595d91e2e3bc363ba68150cd2cc7d8bd679c44629608f",
+      "reason": "被测对象已被删除：产品对每件制品只转换一次，ConversionCache 从来没有第二个消费方，是死代码；删掉它时它的用例跟着走——用例随被测对象一起删，不是为了让闸门变绿而删。CLS-009 那一轮把与它同族的本地重复码常量换成了 Refusals 里的登记码，删缓存这一笔只是接着把没人用的那一层收掉。没有替代文件承接这份覆盖，因为没有东西剩下可覆盖。决定与授权：主导者（本轮）。"
+    },
+    {
+      "path": "src/test/java/dev/unimute/convert/ConversionCacheGapsTest.java",
+      "sha256": "00c1439b5ec90e4d7fc906d7863f74a1ca43d38380f542022701a1f76f063144",
+      "reason": "同上：它断言的是被删的 ConversionCache 在缺口路径上的行为，被测类型不存在了，这份用例留下只能验一个仓里没有的类型。删它不是因为红，是因为它测的东西没了。缺口语义本身仍有消费者与用例（缺口经 GapLedger 走进报表），这里只是取消了「缓存那一层」这个并不存在的第二份实现。决定与授权：主导者（本轮）。"
+    }
+  ]
+}

@@ -1,8 +1,8 @@
 {
   "algorithm" : "sha256",
   "path" : "contracts/frozen-files.json",
-  "sha256" : "5074337f7ac4d3c2e74f68c999d73ddddf85551353bda7f0b53d7e8a3e82685e",
+  "sha256" : "864e5817cb7c3e56f005df58ed51b99082c6111422326314ce5578790cb0eab3",
   "note" : "清单自身的哈希（清单无法登记自己）。改清单必须同时改本文件，两次改动都会出现在 diff 中——本机制要求人工复核这一对改动。lastChangeReason 是本次重算理由的副本：只改清单里的理由会让两侧不一致。",
-  "lastChangeReason" : "新增 0 项、变更 1 项、移除 0 项。变更 src/test/java/dev/unimute/preflight/host/JarInjectionTargetBareNameTest.java：补一条跨命名空间歧义的负例（同名既是方法又是字段仍拒绝，detail 列两个候选）。依据 CLS-005。",
-  "chainVersion" : "1.2.197"
+  "lastChangeReason" : "CLS-016 合并 L4 语义那一批后重算冻结清单：六份注入面用例随批进入清单，含 src/test/java/dev/unimute/inject/SrgMemberProjectionMojmapTest.java、src/test/java/dev/unimute/inject/InjectionSurfaceWriterTest.java、src/test/java/dev/unimute/inject/arg/ModifyVariableStoreLoadDispatchTest.java、src/test/java/dev/unimute/inject/injectAt/MergeArgHandlerTest.java、src/test/java/dev/unimute/inject/patch/ForgeVanillaPatchTableTest.java、src/test/java/dev/unimute/inject/patch/PatchedMemberReaderSideTest.java；新增 6 项、变更 0 项、移除 0 项。",
+  "chainVersion" : "1.2.207"
 }

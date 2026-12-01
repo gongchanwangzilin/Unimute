@@ -93,17 +93,6 @@ public enum InjectionRejectionCode {
     /** 注解上出现未解释的元素（例如 {@code @Inject.require}、{@code @ModifyVariable.index}）。 */
     ELEMENT_UNSUPPORTED,
 
-    /**
-     * {@code @Inject(locals = ...)}：捕获面尚未实现。
-     *
-     * <p>为什么给它一个专码而不是并进 {@code ELEMENT_UNSUPPORTED}：{@code locals} 曾经在
-     * {@code InjectParser} 的白名单里，于是 113 条 {@code CAPTURE_FAILHARD}/{@code CAPTURE_SOFT} 被**接受**、
-     * 台账写 {@code APPLIED}、实际按 {@code NO_CAPTURE} 跑——**假生效**。它比带码拒绝更糟：
-     * 拒绝在报表上看得见，假 APPLIED 看不见，玩家少功能而日志干干净净。
-     *
-     * <p><b>放开条件：与捕获实现同一批放开，不许分两批。</b>
-     */
-    INJECT_LOCALS_UNSUPPORTED,
 
     /** {@code @Accessor} 没有给出显式字段名。 */
     ACCESSOR_FIELD_MISSING,

@@ -423,7 +423,7 @@ public final class FabricConverter {
                         Optional.empty(),
                         "目标版本闸门拒绝： " + mismatch.detail(),
                         List.of(MOD_JSON_ENTRY + "#/depends/minecraft"),
-                        "TARGET_VERSION_MISMATCH");
+                        Refusals.TARGET_VERSION_MISMATCH);
             }
             if (verdict instanceof TargetVersion.Unparseable unparseable) {
                 // 声明了但语法坏：这是制品写坏了，不是「我们没实现」。原文必须贴出来。

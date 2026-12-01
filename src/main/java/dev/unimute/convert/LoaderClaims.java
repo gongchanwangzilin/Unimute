@@ -141,20 +141,12 @@ public final class LoaderClaims {
     /** 事件码：有结论，但按的是固定序（证据级完全相同，且编号串没给答案）。 */
     public static final String CODE_CLASSIFY_TIE = dev.unimute.failure.EventCodes.CLASSIFY_TIE;
 
-    /**
-     * 事件码：证据级平票，由编号串判开。
-     *
-     * <p><b>这一条还没进 {@code failure/EventCodes}</b>（那是主的路径）。在它登记之前，本码在报表里
-     * 会被算成「未登记事件码」——已在交付报告里单列给主。
-     */
-    public static final String CODE_CLASSIFY_TAG = "CLASSIFY_VERSION_TAG";
+    /** 事件码：证据级平票，由编号串判开。 */
+    public static final String CODE_CLASSIFY_TAG = dev.unimute.failure.EventCodes.CLASSIFY_VERSION_TAG;
 
-    /**
-     * 事件码：编号串与更高级的证据相反。两条依据都打出来，不静默择一。
-     *
-     * <p>同 {@link #CODE_CLASSIFY_TAG}：尚未在 {@code failure/EventCodes} 登记。
-     */
-    public static final String CODE_CLASSIFY_TAG_CONTRADICTS = "VERSION_TAG_CONTRADICTS_EVIDENCE";
+    /** 事件码：编号串与更高级的证据相反。两条依据都打出来，不静默择一。 */
+    public static final String CODE_CLASSIFY_TAG_CONTRADICTS =
+            dev.unimute.failure.EventCodes.VERSION_TAG_CONTRADICTS_EVIDENCE;
 
     /** 事件码：有结论，来源是启动器实例、缓存或用户之一。 */
     public static final String CODE_CLASSIFY_CHOICE = dev.unimute.failure.EventCodes.CLASSIFY_CHOICE;

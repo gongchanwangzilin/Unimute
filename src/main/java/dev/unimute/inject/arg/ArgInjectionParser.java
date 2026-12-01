@@ -1,5 +1,8 @@
 package dev.unimute.inject.arg;
 
+import dev.unimute.inject.BareNameExpansion;
+import dev.unimute.inject.TargetMethodInventory;
+
 import dev.unimute.inject.AtKind;
 import dev.unimute.preflight.selector.SelectorShapes;
 import java.util.ArrayList;
@@ -55,8 +58,8 @@ public final class ArgInjectionParser {
 
     private static final Set<AtKind> INVOKE_ONLY = Set.of(AtKind.INVOKE);
     private static final Set<AtKind> VARIABLE_POINTS = Set.of(
-            AtKind.HEAD, AtKind.RETURN, AtKind.TAIL, AtKind.INVOKE, AtKind.INVOKE_ASSIGN, AtKind.JUMP,
-            AtKind.FIELD, AtKind.NEW, AtKind.STORE, AtKind.LOAD, AtKind.CONSTANT);
+            AtKind.HEAD, AtKind.RETURN, AtKind.TAIL, AtKind.INVOKE, AtKind.FIELD, AtKind.NEW,
+            AtKind.STORE, AtKind.LOAD, AtKind.CONSTANT);
     private static final Set<AtKind> SLICE_ENDPOINT_POINTS = Set.of(
             AtKind.HEAD, AtKind.RETURN, AtKind.TAIL, AtKind.INVOKE, AtKind.FIELD, AtKind.NEW,
             AtKind.CONSTANT);
@@ -67,6 +70,18 @@ public final class ArgInjectionParser {
      * @param mixinClassBytes class 文件字节
      */
     public ArgParseResult parse(byte[] mixinClassBytes) {
+        return parse(mixinClassBytes, null);
+    }
+
+    /**
+     * 带目标类成员清单的解析：裸名选择器由 {@link BareNameExpansion} 展开成逐方法的计划。
+     *
+     * @param mixinClassBytes class 文件字节
+     * @param inventory       目标类成员清单；为空时裸名按缺口记，原因写进台账
+     */
+    public ArgParseResult parse(byte[] mixinClassBytes, TargetMethodInventory inventory) {
+        // inventory 只作为参数往下传，不存成实例字段：同一个解析器实例被并发复用时，
+        // 实例字段会让两次解析互相覆盖（AGENTS.md 第 6 条确定性）。
         AnnotationScan.Scan scan;
         try {
             scan = AnnotationScan.scan(mixinClassBytes);
@@ -97,7 +112,7 @@ public final class ArgInjectionParser {
                 for (AnnotationScan.Annotated annotation : method.annotations()) {
                     Optional<ArgKind> kind = kindOf(annotation.descriptor());
                     if (kind.isPresent()) {
-                        plans.addAll(parseAnnotation(scan, method, annotation, kind.get(), refusals, gaps));
+                        plans.addAll(parseAnnotation(scan, method, annotation, kind.get(), inventory, refusals, gaps));
                     }
                 }
             }
@@ -114,6 +129,7 @@ public final class ArgInjectionParser {
             AnnotationScan.AnnotatedMethod method,
             AnnotationScan.Annotated annotation,
             ArgKind kind,
+            TargetMethodInventory inventory,
             List<ArgRefusal> refusals,
             List<ArgGap> gaps) {
         String subject = scan.className();
@@ -138,6 +154,7 @@ public final class ArgInjectionParser {
         }
 
         List<MemberRef> selectors = new ArrayList<>();
+        List<String> bareNames = new ArrayList<>();
         List<String> methodSelectors = values.texts("method");
         for (String selector : methodSelectors) {
             Optional<MemberRef> parsed = MemberRef.parseMethod(selector);
@@ -155,16 +172,22 @@ public final class ArgInjectionParser {
                 break;
             }
             if (disposition == SelectorShapes.Disposition.GAP) {
-                gaps.add(gap(subject, declaration, ArgGapCode.SELECTOR_SHAPE_UNIMPLEMENTED,
+                gaps.add(gap(subject, declaration, soleTarget(scan), ArgGapCode.SELECTOR_SHAPE_UNIMPLEMENTED,
                         "@" + name + " 的选择器 \"" + selector + "\" 是合法形态（"
                                 + SelectorShapes.classOf(selector) + "）：上游按量词/正则匹配全部成员，"
                                 + "本骨架只解释带描述符的精确选择器，因此这条声明不注入，同一类的其余声明照常加载"));
                 continue;
             }
-            gaps.add(gap(subject, declaration, ArgGapCode.SELECTOR_WITHOUT_DESCRIPTOR_UNSUPPORTED,
+            if (inventory != null) {
+                // 有成员清单就展开：裸名在上游是合法写法（MemberInfo.java:871-913、InjectionInfo.java:601-602），
+                // 展开成逐方法之后 ArgPlan 的落点仍是「名字+描述符」两维齐全。
+                bareNames.add(selector);
+                continue;
+            }
+            gaps.add(gap(subject, declaration, soleTarget(scan), ArgGapCode.SELECTOR_WITHOUT_DESCRIPTOR_UNSUPPORTED,
                     "@" + name + " 的选择器 \"" + selector + "\" 是合法的不带描述符形态：上游 MemberInfo 保留"
                             + "空描述符并按名字匹配全部重载（MemberInfo.java:871-913、InjectionInfo.java:601-602），"
-                            + "而 ArgPlan 的落点只有名字+描述符一维，装不下「名字匹配全部重载」，"
+                            + "本层还没拿到目标类成员清单（调用方未提供 inventory），无法展开成名字+描述符，"
                             + "因此这条声明不注入，同一类的其余声明照常加载"));
         }
         if (selectors.isEmpty() && methodSelectors.isEmpty()) {
@@ -245,7 +268,8 @@ public final class ArgInjectionParser {
         final List<String> plannedVariableNames = variableNames;
         final boolean plannedArgsOnly = argsOnly;
         return at.flatMap(queryAt -> slice.map(querySlice -> plansFor(
-                        queryAt, querySlice, method, selectors, scan, kind, plannedArgumentIndex,
+                        queryAt, querySlice, method, selectors, bareNames, gaps, scan, kind, inventory,
+                        plannedArgumentIndex,
                         plannedVariableIndex, plannedVariableOrdinal, plannedVariableNames, plannedArgsOnly,
                         subject, name, sliceWritten, require, expect, allow)))
                 .orElseGet(List::of);
@@ -257,8 +281,11 @@ public final class ArgInjectionParser {
             Slice querySlice,
             AnnotationScan.AnnotatedMethod method,
             List<MemberRef> selectors,
+            List<String> bareNames,
+            List<ArgGap> gaps,
             AnnotationScan.Scan scan,
             ArgKind kind,
+            TargetMethodInventory inventory,
             Integer argumentIndex,
             Integer variableIndex,
             Integer variableOrdinal,
@@ -293,6 +320,39 @@ public final class ArgInjectionParser {
                         require,
                         expect,
                         allow));
+            }
+        }
+        for (String targetClass : scan.targets()) {
+            for (String bare : bareNames) {
+                switch (BareNameExpansion.expand(inventory, targetClass, bare)) {
+                    case BareNameExpansion.Result.Expanded expanded -> {
+                        for (String member : expanded.methods()) {
+                            Optional<MemberRef> ref = MemberRef.parseMethod(member);
+                            if (ref.isEmpty()) {
+                                gaps.add(gap(subject, method.member(), targetClass,
+                                        ArgGapCode.SELECTOR_WITHOUT_DESCRIPTOR_UNSUPPORTED,
+                                        "裸名 \"" + bare + "\" 在 " + targetClass + " 上展开到 \"" + member
+                                                + "\"，但它不是本层能解释的名字+描述符形态，这条声明不注入"));
+                                continue;
+                            }
+                            plans.add(new ArgPlan(
+                                    kind, targetClass, ref.get().name().orElseThrow(), ref.get().descriptor(),
+                                    queryAt, querySlice,
+                                    optionalInt(argumentIndex), optionalInt(variableIndex),
+                                    optionalInt(variableOrdinal), variableNames, argsOnly, handler,
+                                    subject, name, sliceWritten, require, expect, allow));
+                        }
+                    }
+                    case BareNameExpansion.Result.Absent absent -> gaps.add(gap(subject, method.member(),
+                            targetClass, ArgGapCode.TARGET_METHOD_ABSENT,
+                            "@" + name + " 的选择器 \"" + bare + "\" 在 " + targetClass + " 里不存在同名方法"
+                                    + "（该类声明了 " + absent.declaredMethods() + " 个方法）；"
+                                    + "这一条要改的是模组的写法，不是加载器"));
+                    case BareNameExpansion.Result.Unresolvable unresolvable -> gaps.add(gap(
+                            subject, method.member(), targetClass, ArgGapCode.TARGET_CLASS_ABSENT,
+                            "裸名 \"" + bare + "\" 无法展开：" + targetClass + " 的成员表取不到（"
+                                    + unresolvable.reason() + "）；这是我们的类表视野问题，不是模组写错"));
+                }
             }
         }
         return plans;
@@ -524,7 +584,7 @@ public final class ArgInjectionParser {
             List<ArgRefusal> refusals,
             List<ArgGap> gaps) {
         Optional<MemberRef> target = switch (kind) {
-            case INVOKE, INVOKE_ASSIGN -> MemberRef.parseMethod(targetText);
+            case INVOKE -> MemberRef.parseMethod(targetText);
             case FIELD -> MemberRef.parseField(targetText);
             case NEW -> MemberRef.parseType(targetText);
             default -> Optional.empty();
@@ -542,7 +602,7 @@ public final class ArgInjectionParser {
         ArgGapCode code = disposition == SelectorShapes.Disposition.GAP
                 ? ArgGapCode.AT_TARGET_SHAPE_UNIMPLEMENTED
                 : ArgGapCode.AT_TARGET_WITHOUT_DESCRIPTOR_UNSUPPORTED;
-        gaps.add(gap(subject, declaration, code,
+        gaps.add(gap(subject, declaration, "", code,
                 origin + " 的 target=\"" + targetText + "\" 是合法形态（" + SelectorShapes.classOf(targetText)
                         + "）：上游按成员选择器（量词/正则/缺描述符的名字）匹配，本骨架这一维只装得下"
                         + kind + " 的「名字+描述符」，因此这条声明不注入，同一类的其余声明照常加载"));
@@ -598,9 +658,22 @@ public final class ArgInjectionParser {
         return new ArgRefusal(code, subject, declaration, reason);
     }
 
+    /**
+     * 一条缺口的构造点。<b>目标类只在唯一时给</b>：多目标时随便挑一个会让台账读成「只有这一条目标受影响」，
+     * 而真实形状是「这条声明在每一个目标上都没承载」。
+     *
+     * <p>为什么必须带目标类：台账的 {@code owner} 一栏是按目标类算的（宿主 / 制品 / 平台）。此前这一列填的是
+     * <b>Mixin 类自己</b>，于是每一条「我们没承载」都被记成 {@code owner=MOD}——读的人以为这是模组自己的类，
+     * 而理由正文写的是我们没拿到成员清单。归因错一次，玩家就去找模组作者，作者会说不是他的问题。
+     */
     private static ArgGap gap(
-            String subject, String declaration, ArgGapCode code, String reason) {
-        return new ArgGap(code, subject, declaration, reason);
+            String subject, String declaration, String targetClass, ArgGapCode code, String reason) {
+        return new ArgGap(code, subject, declaration, targetClass, reason);
+    }
+
+    /** 唯一目标类；多目标或没有目标时为空。 */
+    private static String soleTarget(AnnotationScan.Scan scan) {
+        return scan.targets().size() == 1 ? scan.targets().get(0) : "";
     }
 
     private static ArgParseResult refuseUnreadableClass(RuntimeException malformed) {

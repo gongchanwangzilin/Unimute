@@ -104,6 +104,24 @@ final class HostMembers {
         if (!member.contains("(")) {
             return fieldDeclaringClass(internalName, member);
         }
+        // 构造器与静态初始化器**不参与继承**（JVMS 4.4.2 / 5.4.3.3：`<init>` / `<clinit>` 只在命名的那个类上解析，
+        // 父类的构造器不会成为子类的成员）。沿父链找会把 `@Inject(method = "<init>")` 挪到某个父类的构造器上，
+        // 而那条构造器根本不会被模组的目标类调用：落点还在、台账看着有进展，实际打在一个没人走的方法里。
+        // 真实样本（krypton 0.2.3，`flushconsolidation.ClientConnectionMixin`）：`@Mixin(class_2535)`、
+        // `method = "<init>"` 在本类只匹配到 `<init>(Lnet/minecraft/class_2598;)V` 时还正常，而
+        // `<init>()V` 这套在 `class_2535` 上不存在，父链把它归位到 `io/netty/channel/SimpleChannelInboundHandler`，
+        // 于是该 Mixin 的 `@Shadow field_11651` 在归位后的类里当然不存在，报成 `MERGE_SHADOW_MEMBER_ABSENT`——
+        // 一条把我们的归位错误写成「模组声明不存在」的假缺口。
+        if (member.startsWith("<init>") || member.startsWith("<clinit>")) {
+            ClassInfo self = classes.get(internalName);
+            if (self == null) {
+                return new Lookup.Missing("请求的类 " + internalName + " 的字节码不在本次输入里，无法核对 " + member);
+            }
+            return self.methods().contains(member)
+                    ? new Lookup.Found(internalName, member)
+                    : new Lookup.Missing("类 " + internalName + " 自己没有声明 " + member
+                            + "（构造器与静态初始化器不继承，父类上的同名成员不是它的成员）");
+        }
         Set<String> unreadable = new TreeSet<>();
         java.util.List<String> level = new java.util.ArrayList<>();
         java.util.List<String> next = new java.util.ArrayList<>();

@@ -8,6 +8,7 @@ import dev.unimute.inject.arg.ArgPlan;
 import dev.unimute.inject.arg.ArgPoint;
 import dev.unimute.inject.arg.ArgPointResolver;
 import dev.unimute.inject.arg.ArgRefusal;
+import dev.unimute.inject.arg.ArgRefusalCode;
 import dev.unimute.inject.arg.ArgResolveResult;
 import dev.unimute.inject.injectAt.HandlerLookup;
 import dev.unimute.inject.injectAt.HandlerMethod;
@@ -468,19 +469,17 @@ public final class InjectionEngine {
         relocate(injectPlansByClass, hosts, members, mixinBytes, targets.translation(), ledger);
 
         Map<String, byte[]> carried = new TreeMap<>();
+        // 先把每条实参族计划归位到它成员的**真实声明者**上，再按类分批：合入必须发生在任何改写之前，
+        // 否则同一个类的第二个 Mixin 会合进一份已经被插入过调用指令的字节里（帧与槽位都会跟着变）。
+        Map<String, List<PlannedArg>> argByDeclaring = new TreeMap<>();
         for (Map.Entry<String, List<PlannedArg>> entry : argPlansByClass.entrySet()) {
             for (PlannedArg planned : entry.getValue()) {
                 ArgPlan plan = planned.plan();
                 HostMembers.Lookup lookup = members.declaringClass(entry.getKey(), plan.targetSelector());
                 if (lookup instanceof HostMembers.Lookup.Found found) {
-                    PlannedArg retargeted =
-                            new PlannedArg(retargetArg(plan, found.declaredBy()), planned.mixinClass());
-                    byte[] host = carried.getOrDefault(found.declaredBy(), hosts.get(found.declaredBy()));
-                    ClassTransform applied = applyArgPlan(retargeted, host, handlers, hosts);
-                    ledger.addAll(applied.ledger());
-                    if (applied.bytes() != null) {
-                        carried.put(found.declaredBy(), applied.bytes());
-                    }
+                    argByDeclaring
+                            .computeIfAbsent(found.declaredBy(), unused -> new ArrayList<>())
+                            .add(new PlannedArg(retargetArg(plan, found.declaredBy()), planned.mixinClass()));
                 } else if (lookup instanceof HostMembers.Lookup.Ambiguous ambiguous) {
                     ledger.add(new LedgerEntry(planned.mixinClass(), plan.annotation(), plan.kind().name(),
                             plan.targetClass(), plan.targetSelector(), plan.at().describe(), sliceOf(plan),
@@ -494,13 +493,33 @@ public final class InjectionEngine {
                 }
             }
         }
+        // 实例处理器要能从混合类自己的实例取值：上游靠 MixinMerge 把处理器搬进宿主，调用点压的 this
+        // 就是宿主实例。这里先把实参族用到的实例处理器合进去，再交给 ArgTransform 落地。
+        Set<String> mergedPairs = new TreeSet<>();
+        Map<String, HandlerMethod> mergedByArgs = new TreeMap<>();
+        mergeArgHandlers(argByDeclaring, carried, hosts, handlers, mixinBytes, targets.translation(),
+                mergedPairs, mergedByArgs, ledger);
+        HandlerLookup argLookup = mergedByArgs.isEmpty()
+                ? handlers
+                : new MergedHandlerLookup(handlers, mergedByArgs);
+        for (Map.Entry<String, List<PlannedArg>> entry : argByDeclaring.entrySet()) {
+            for (PlannedArg planned : entry.getValue()) {
+                byte[] host = carried.getOrDefault(entry.getKey(), hosts.get(entry.getKey()));
+                ClassTransform applied = applyArgPlan(planned, host, argLookup, hosts);
+                ledger.addAll(applied.ledger());
+                if (applied.bytes() != null) {
+                    carried.put(entry.getKey(), applied.bytes());
+                }
+            }
+        }
 
         Map<String, byte[]> transformed = new TreeMap<>(carried);
         for (Map.Entry<String, List<InjectionPlan>> entry : injectPlansByClass.entrySet()) {
             ClassTransform outcome = transformClass(
                     entry.getKey(), entry.getValue(),
                     carried.getOrDefault(entry.getKey(), hosts.get(entry.getKey())),
-                    handlers, mixinBytes, optionalMixins, hosts, targets.translation(), requiredCount);
+                    handlers, mixinBytes, optionalMixins, hosts, targets.translation(), requiredCount,
+                    mergedPairs, mergedByArgs);
             ledger.addAll(outcome.ledger());
             if (outcome.bytes() != null) {
                 transformed.put(entry.getKey(), outcome.bytes());
@@ -620,19 +639,23 @@ public final class InjectionEngine {
         String mixinClass = mixin.className().replace('/', '.');
 
         if (containsArgAnnotation(bytes)) {
-            ArgParseResult parsed = argParser.parse(bytes);
+            // 目标类清单一起交下去：arg 侧的裸名展开要看得到目标类的方法表（含父类与接口）。
+            ArgParseResult parsed = argParser.parse(bytes, inventory);
             if (parsed instanceof ArgParseResult.Rejected rejected) {
                 for (ArgRefusal refusal : rejected.refusals()) {
-                    ledger.add(parseRefusal(mixinClass, "（配置级）" + mixinClass, refusal.declaration(), refusal.code().name(),
-                            refusal.reason()));
+                    ledger.add(parseRefusal(mixinClass, "（配置级）" + mixinClass, refusal.declaration(),
+                            ledgerCodeOf(refusal.code()), refusal.reason()));
                 }
             } else if (parsed instanceof ArgParseResult.Accepted accepted) {
                 // 缺口不是拒绝（AGENTS.md「缺口是债，不是通过」）：这条声明放弃、同一类其余声明照常加载，
                 // 但放弃必须落在台账上——否则玩家少了一处功能而无处可查。码分两种，理由带上选择器原文。
                 for (ArgGap gap : accepted.gaps()) {
                     String code = ledgerCodeOf(gap.code());
-                    ledger.add(new LedgerEntry(mixinClass, annotationOf(gap.reason()), "", mixinClass, "", "", "",
-                            Status.SKIPPED, code, "", clauseTag(code) + " " + gap.summary()));
+                    // 目标类一栏必须是**真实目标**，不许填 Mixin 类自己：那一栏会被换算成 owner
+                    // （HOST/MOD/PLATFORM），填自己的话每条「我们没承载」都会被记成 owner=MOD，
+                    // 读起来像是模组的类有问题——而理由正文写的正是我们没拿到成员清单。
+                    ledger.add(new LedgerEntry(mixinClass, annotationOf(gap.reason()), "", gap.targetClass(), "",
+                            "", "", Status.SKIPPED, code, "", clauseTag(code) + " " + gap.summary()));
                 }
                 for (ArgPlan plan : accepted.plans()) {
                     argPlansByClass
@@ -646,13 +669,13 @@ public final class InjectionEngine {
         if (parsed instanceof InjectionPlanResult.Rejected rejected) {
             for (InjectionRejection rejection : rejected.rejections()) {
                 ledger.add(parseRefusal(mixinClass, rejection.targetClass(), rejection.declaration(),
-                        rejection.code().name(), rejection.reason()));
+                        ledgerCodeOf(rejection.code()), rejection.reason()));
             }
             return;
         }
         for (InjectionRejection rejection : ((InjectionPlanResult.Accepted) parsed).rejections()) {
             ledger.add(parseRefusal(mixinClass, rejection.targetClass(), rejection.declaration(),
-                    rejection.code().name(), rejection.reason()));
+                    ledgerCodeOf(rejection.code()), rejection.reason()));
         }
         // 缺口不是拒绝：这条声明缺席，同一类的其余计划照常落地。码与理由一起进台账，
         // 报表按码聚合时能直接数出「我们没承载多少条」，而不必去读日志。
@@ -814,9 +837,14 @@ public final class InjectionEngine {
      * 就必须在台账里看得见，静默按覆写关系落地和静默跳过一样不合法。
      */
     private static InjectionPlan retargetMember(InjectionPlan plan, String declaringInternal, String member) {
-        int paren = member.indexOf('(');
-        return new InjectionPlan(declaringInternal.replace('/', '.'), member.substring(0, paren),
-                Optional.of(member.substring(paren)), plan.kind(), plan.handler(), plan.at(), plan.slice(), plan.sourceRef(),
+        // 字段选择器没有括号（`name:desc` / 合入侧的 `name+desc`），按 `(` 切会在字段上抛 StringIndexOutOfBounds
+        // ——而字段级投影正是 `@Accessor`/`@Shadow` 的主战场，这条路径第一次被走通就会撞上。
+        Optional<MemberSelectorText> parsed = MemberSelectorText.parse(member);
+        String name = parsed.map(MemberSelectorText::name).orElse(member);
+        Optional<String> descriptor = parsed.map(text -> Optional.of(text.descriptor()))
+                .orElse(Optional.empty());
+        return new InjectionPlan(declaringInternal.replace('/', '.'), name,
+                descriptor, plan.kind(), plan.handler(), plan.at(), plan.slice(), plan.sourceRef(),
                 plan.cancellable(), plan.selector(), Optional.of(declaringInternal), plan.require(), plan.expect(),
                 plan.constant(), plan.allow(), plan.group());
     }
@@ -882,7 +910,9 @@ public final class InjectionEngine {
             Set<String> optionalMixins,
             Map<String, byte[]> classTable,
             TargetNameTranslation translation,
-            int requiredCount) {
+            int requiredCount,
+            Set<String> preMergedPairs,
+            Map<String, HandlerMethod> preMergedHandlers) {
         List<LedgerEntry> ledger = new ArrayList<>();
         if (host == null) {
             for (InjectionPlan plan : plans) {
@@ -930,6 +960,11 @@ public final class InjectionEngine {
             byMixin.computeIfAbsent(plan.sourceRef().mixinClass(), unused -> new ArrayList<>()).add(plan);
         }
         for (Map.Entry<String, List<InjectionPlan>> entry : byMixin.entrySet()) {
+            // 这个 Mixin 已经由实参族那条路合进同一个宿主类了：再合一次会把它的依赖成员搬第二遍
+            // （第二次撞名再改名一次），同一份状态就此有两个副本——那比不合更坏。
+            if (preMergedPairs.contains(hostInternal + "#" + entry.getKey())) {
+                continue;
+            }
             List<InjectionPlan> mergeable = new ArrayList<>();
             Set<String> keptOut = new TreeSet<>();
             for (InjectionPlan plan : entry.getValue()) {
@@ -959,8 +994,8 @@ public final class InjectionEngine {
                 continue;
             }
             List<String> renames = new ArrayList<>();
-            MixinMerge.Result merged = MixinMerge.merge(
-                    current, hostInternal, mixin, mergeable, mixinBytes, keptOut, classTable,
+            MixinMerge.Result merged = MixinMerge.mergeHandlers(
+                    current, hostInternal, mixin, MixinMerge.handlerNames(mergeable), mixinBytes, keptOut, classTable,
                     key -> translation.translateMember(entry.getKey().replace('.', '/'), hostInternal, key)
                             .orElse(key),
                     renames::add);
@@ -975,6 +1010,9 @@ public final class InjectionEngine {
                 }
             }
         }
+        // 实参族那条路合进来的处理器同样要进这张表：它的键是「Mixin 类#成员」，
+        // 与本类没合过的那些混在一起也不会串（同名成员来自不同 Mixin 类时键不同）。
+        mergedHandlers.putAll(preMergedHandlers);
         HandlerLookup lookup = mergedHandlers.isEmpty()
                 ? handlers
                 : new MergedHandlerLookup(handlers, mergedHandlers);
@@ -1354,13 +1392,94 @@ public final class InjectionEngine {
     }
 
     /**
+     * 把实参族用到的<b>实例</b>处理器合进宿主类。
+     *
+     * <p>为什么必须合：{@code @ModifyArg} 一族的处理器写在 Mixin 类里，可能是实例方法。上游的语义是
+     * 「Mixin 的成员就是目标类的成员」——合入之后调用点压进去的 {@code this} 是宿主实例，处理器读到的
+     * {@code @Shadow} 字段也就是宿主的字段。跨类直接调一个 Mixin 实例做不到这件事：那个实例身上没有宿主的
+     * 任何状态。合入之后 {@code ArgTransform} 里既有的 {@code ALOAD 0 + INVOKESPECIAL host.handler}
+     * 那条路就成立了，不需要为实参族再写一套调用形态。
+     *
+     * <p>静态处理器不合：跨类 {@code INVOKESTATIC} 本来就是合法形态，搬进宿主只会多一份字节。
+     *
+     * <p>合不进去时按缺口处理（带码 + 理由进台账，这一条不落地），同一类的其余声明照常加载——
+     * 合入失败的理由可能是我们的依赖树走不全，那不是模组写错注解。
+     */
+    private void mergeArgHandlers(
+            Map<String, List<PlannedArg>> argByDeclaring,
+            Map<String, byte[]> carried,
+            Map<String, byte[]> hosts,
+            HandlerTable handlers,
+            Map<String, byte[]> mixinBytes,
+            TargetNameTranslation translation,
+            Set<String> mergedPairs,
+            Map<String, HandlerMethod> mergedByArgs,
+            List<LedgerEntry> ledger) {
+        for (Map.Entry<String, List<PlannedArg>> entry : argByDeclaring.entrySet()) {
+            String hostInternal = entry.getKey();
+            Map<String, List<String>> byMixin = new TreeMap<>();
+            for (PlannedArg planned : entry.getValue()) {
+                String member = planned.plan().handler().member();
+                handlers.find(planned.mixinClass(), member)
+                        .filter(handler -> !handler.isStatic())
+                        .ifPresent(handler -> byMixin
+                                .computeIfAbsent(planned.mixinClass(), unused -> new ArrayList<>())
+                                .add(member));
+            }
+            Map<String, String[]> failures = new TreeMap<>();
+            for (Map.Entry<String, List<String>> mixinEntry : byMixin.entrySet()) {
+                if (!mergedPairs.add(hostInternal + "#" + mixinEntry.getKey())) {
+                    continue;
+                }
+                byte[] mixin = mixinBytes.get(mixinEntry.getKey());
+                if (mixin == null) {
+                    failures.put(mixinEntry.getKey(), new String[] {LedgerCodes.HANDLER_OWNER_UNAVAILABLE,
+                            "处理器表里没有 Mixin 类 " + mixinEntry.getKey() + " 的字节码，实例处理器无法合入宿主"});
+                    continue;
+                }
+                byte[] host = carried.getOrDefault(hostInternal, hosts.get(hostInternal));
+                MixinMerge.Result merged = MixinMerge.mergeHandlers(host, hostInternal, mixin, mixinEntry.getValue(),
+                        mixinBytes, Set.of(), hosts,
+                        key -> translation
+                                .translateMember(mixinEntry.getKey().replace('.', '/'), hostInternal, key)
+                                .orElse(key),
+                        unused -> { });
+                if (merged instanceof MixinMerge.Applied applied) {
+                    carried.put(hostInternal, applied.hostBytes());
+                    mergedByArgs.putAll(applied.handlers());
+                } else {
+                    MixinMerge.Refused refused = (MixinMerge.Refused) merged;
+                    failures.put(mixinEntry.getKey(), new String[] {refused.code().name(), refused.reason()});
+                }
+            }
+            if (failures.isEmpty()) {
+                continue;
+            }
+            List<PlannedArg> kept = new ArrayList<>();
+            for (PlannedArg planned : entry.getValue()) {
+                String[] failure = failures.get(planned.mixinClass());
+                if (failure == null) {
+                    kept.add(planned);
+                    continue;
+                }
+                ArgPlan plan = planned.plan();
+                ledger.add(new LedgerEntry(planned.mixinClass(), plan.annotation(), plan.kind().name(),
+                        plan.targetClass(), plan.targetSelector(), plan.at().describe(), sliceOf(plan),
+                        Status.REFUSED, failure[0], "", failure[1]));
+            }
+            entry.getValue().clear();
+            entry.getValue().addAll(kept);
+        }
+    }
+
+    /**
      * 一条实参族计划的完整落地：定位 → 找处理器 → 改写字节码。
      *
      * <p>定位与改写分成两步是为了让拒绝码指向真正的那一环：注入点找不到是 {@code ARG_POINT_UNMATCHED}
      * 一类，处理器形状不对是 {@code ARG_HANDLER_DESCRIPTOR_MISMATCH} 一类，两者混成一个码就查不出方向。
      */
     private ClassTransform applyArgPlan(
-            PlannedArg planned, byte[] host, HandlerTable handlers, Map<String, byte[]> classTable) {
+            PlannedArg planned, byte[] host, HandlerLookup handlers, Map<String, byte[]> classTable) {
         ArgPlan plan = planned.plan();
         if (isIndexSkeleton(host)) {
             return new ClassTransform(null, List.of(new LedgerEntry(planned.mixinClass(), plan.annotation(),
@@ -1475,6 +1594,29 @@ public final class InjectionEngine {
     }
 
     /**
+     * 实参族<b>拒绝</b>码 → 台账码。只有一枚要改，因为它已经不是台账里的码。
+     *
+     * <p>{@code ArgRefusalCode.TARGET_METHOD_ABSENT} 与「名字+描述符在宿主里不命中」是同一个事实，
+     * 主 2026-12-01 裁定只记 {@link LedgerCodes#TARGET_MEMBER_UNRESOLVED}、不再单立码（{@code 84147eb0b}
+     * 已把那枚台账码注销）。只注销常量而不改产出点，报表里就会出现一枚「未登记码」——按码聚合时那条
+     * 真实缺失会掉进「其它」，而台账看起来一切正常。
+     */
+    private static String ledgerCodeOf(ArgRefusalCode code) {
+        return switch (code) {
+            case TARGET_METHOD_ABSENT -> LedgerCodes.TARGET_MEMBER_UNRESOLVED;
+            default -> code.name();
+        };
+    }
+
+    /** 注入族拒绝码 → 台账码；同上，只有「目标方法不命中」这一枚要并进成员级的码。 */
+    private static String ledgerCodeOf(InjectionRejectionCode code) {
+        return switch (code) {
+            case TARGET_METHOD_ABSENT -> LedgerCodes.TARGET_MEMBER_UNRESOLVED;
+            default -> code.name();
+        };
+    }
+
+    /**
      * 实参族缺口码 → 台账码。
      *
      * <p>{@link ArgGapCode} 的每一枚各给自己的台账码（选择器与 {@code @At.target} 两处、各两枚），
@@ -1489,6 +1631,10 @@ public final class InjectionEngine {
             case SELECTOR_WITHOUT_DESCRIPTOR_UNSUPPORTED -> LedgerCodes.ARG_SELECTOR_WITHOUT_DESCRIPTOR;
             case AT_TARGET_SHAPE_UNIMPLEMENTED -> LedgerCodes.ARG_AT_TARGET_SHAPE_UNIMPLEMENTED;
             case AT_TARGET_WITHOUT_DESCRIPTOR_UNSUPPORTED -> LedgerCodes.ARG_AT_TARGET_WITHOUT_DESCRIPTOR;
+            // 「裸名展开后目标类里没有同名方法」与「名字+描述符在宿主里不命中」是同一件事：
+            // 一枚事实只给一个码，报表按码聚合时才不会把一份缺失拆成两栏。
+            case TARGET_METHOD_ABSENT -> LedgerCodes.TARGET_MEMBER_UNRESOLVED;
+            case TARGET_CLASS_ABSENT -> LedgerCodes.TARGET_CLASS_ABSENT;
         };
     }
 

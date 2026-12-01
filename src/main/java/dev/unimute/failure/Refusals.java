@@ -151,6 +151,14 @@ public final class Refusals {
     public static final String DEPENDENCY_UNRESOLVABLE = "DEPENDENCY_UNRESOLVABLE";
 
     /**
+     * 制品声明的目标版本与我们要加载的版本不符（三个转换器共用这一枚，此前是三处裸串）。
+     *
+     * <p>归 {@code MOD_DEFECT}：制品自己写了要哪个版本，我们按它写的内容判，不替它猜。
+     * detail 必须同时给「制品要求什么」与「我们是什么」——只给一边，玩家会以为是加载器不兼容。
+     */
+    public static final String TARGET_VERSION_MISMATCH = "TARGET_VERSION_MISMATCH";
+
+    /**
      * 同一制品在**同一个资源领域**里同时用了两族 API，且我们证不出它的运行期分支是互斥的。
      *
      * <p><b>什么情况才算命中</b>（判据写死，不许靠猜）：扫制品字节码的类型引用，
@@ -244,7 +252,8 @@ public final class Refusals {
             DEPENDENCY_UNRESOLVABLE,
             PROVIDES_IMPERSONATES,
             MIXIN_WILDCARD_NOT_EXPANDED,
-            ENTRYPOINT_NOT_REACHED);
+            ENTRYPOINT_NOT_REACHED,
+            TARGET_VERSION_MISMATCH);
 
     private Refusals() {}
 

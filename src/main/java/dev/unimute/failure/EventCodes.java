@@ -104,6 +104,178 @@ public final class EventCodes {
      */
     public static final String REPORT_STALE = "REPORT_STALE";
 
+    /**
+     * 这件制品**不是模组**，而是库（或只装着内嵌 jar 的外壳），按取证结论跳过装载。
+     *
+     * <p>只在**正面证据**成立时产出：{@code FMLModType ∈ {LIBRARY, GAMELIBRARY, LANGPROVIDER}}，
+     * 或外层没有任何描述符但确实装着内嵌 jar。纯「什么都没找到」不在此列——那仍然按
+     * {@code MOD_METADATA_MISSING} + {@code MOD_DEFECT} 拒。**没有正面证据的「不是模组」是猜**，
+     * 用它兜「我们看不懂」会把误杀记成正常跳过。
+     */
+    public static final String LIBRARY_ARTIFACT_SKIPPED = "LIBRARY_ARTIFACT_SKIPPED";
+
+    /**
+     * 这件制品里**有 N 条反射字符串**——「用字符串反射找类/成员」的计数。
+     *
+     * <p>这是**观测，不是债**。反射字符串是我们用来判「模组会不会在运行期去找一个我们看不见的名字」的
+     * 输入面之一；数出多少条只说明这件的面积，不说明我们做错了什么。
+     *
+     * <p>为什么必须单独成码、而且必须算事件：第一版把条数写进了 {@code notes}，而
+     * {@code HostLauncher#nestedGaps} 是**每行都变缺口**的，于是一件正常模组只要写上这个数就
+     * {@code gaps>0}，按既定口径立刻从 PASS 掉成「部分生效（我方债）」——xaerominimap 47 条、
+     * lithium 8 条差点全被这么算掉。**只有「有类读不出来」才是债**，那条走
+     * {@link dev.unimute.failure.CapabilityGapCodes}，不在这里。
+     */
+    public static final String REFLECTIVE_SYMBOLS = "REFLECTIVE_SYMBOLS";
+
+    /**
+     * 用制品文件名里的版本号标签补出了目标版本（描述符没写或写得不足时）。
+     *
+     * <p>算事件而不是拒绝：这是我们**怎么判出来的**的记账。标签与证据冲突时另见
+     * {@link #VERSION_TAG_CONTRADICTS_EVIDENCE}——那条说的是「标签与描述符互相矛盾」，这条说的是
+     * 「只有标签可用」。
+     */
+    public static final String CLASSIFY_VERSION_TAG = "CLASSIFY_VERSION_TAG";
+
+    /**
+     * 文件名里的版本标签与描述符里的证据**互相矛盾**：标签不采纳，按描述符判，并把两边原文写进同一行。
+     *
+     * <p>不许静默采纳任意一边——采纳标签会把写错文件名的 1.21 制品放进 1.20.1，采纳证据会把
+     * 「作者只改了文件名」的正常制品判成不兼容。两种结局都要能被人复核。
+     */
+    public static final String VERSION_TAG_CONTRADICTS_EVIDENCE = "VERSION_TAG_CONTRADICTS_EVIDENCE";
+
+    /**
+     * 实例目录里**没有任何整合包清单**：`modrinth.index.json` 与 `manifest.json` 都不在。
+     *
+     * <p>这是常见结局而不是异常：启动器装完包之后通常只留一个版本 id，清单本身不保留。
+     * 所以它必须进摘要而不是进拒绝——把「玩家机器上没有这个文件」记成一次拒绝，等于给玩家
+     * 造一个不存在的错，并且会把通过率的分母判死。它的唯一用途是让下一条判据能区分
+     * 「我们没找」与「找了但不在」。
+     *
+     * <p>前提：只在**实例根已经确定**之后才打这一行。根都没确定就记 ABSENT，等于把
+     * 「我们不知道去哪找」写成「那里没有」。
+     */
+    public static final String MANIFEST_ABSENT = "MANIFEST_ABSENT";
+
+    /**
+     * 同一个实例根下同时存在 mrpack（`modrinth.index.json`）与 CF（`manifest.json`）。
+     *
+     * <p>两种清单都在，说明这个目录被装过两次或换过包管理器。以 mrpack 为准：它带逐件 sha1，
+     * CF 清单只有 projectID/fileID、没有任何内容哈希。这条不是冲突判定，是「我们选了哪一份」
+     * 的记账——清单之间没有需要我们裁决的矛盾（跨粒度只筛不造）。
+     */
+    public static final String MANIFEST_BOTH_PRESENT = "MANIFEST_BOTH_PRESENT";
+
+    /**
+     * 文件叫 `manifest.json`，但**不是整合包清单**。
+     *
+     * <p>真实形态：本机全盘十几个 Edge 组件的 `manifest.json`（`manifestType="component"`），
+     * 以及任何别的软件的同名文件。判据是先读 `manifestType`（CF）或 `formatVersion`+`game`（mrpack），
+     * 判不出来整份作废——**不许先读别的键再挑着用**。
+     */
+    public static final String MANIFEST_FOREIGN = "MANIFEST_FOREIGN";
+
+    /**
+     * mrpack 的 `formatVersion` 不是 1。
+     *
+     * <p>与 {@link #MANIFEST_FOREIGN} 分开记：一个是「这不是我们的文件」，一个是「这可能是
+     * 未来的我们的文件，我们不猜」。合起来会让「我们有格式演进计划」这件事在报表里消失。
+     */
+    public static final String MANIFEST_FORMAT_UNSUPPORTED = "MANIFEST_FORMAT_UNSUPPORTED";
+
+    /**
+     * 清单里没有 MC 版本（CF 的 `minecraft.version`、mrpack 的 `dependencies.minecraft`）。
+     *
+     * <p>加载器家族的结论仍然可用，所以这不是「本行无证据」，只是少了版本这一栏。
+     */
+    public static final String MANIFEST_MINECRAFT_ABSENT = "MANIFEST_MINECRAFT_ABSENT";
+
+    /**
+     * mrpack 没有 `dependencies` 对象（CF 没有 `minecraft.modLoaders`）。
+     *
+     * <p>这一行必须先于 {@link #MANIFEST_NO_LOADER} 出现：前者是「表都没有」，后者是
+     * 「表在但里面没有加载器」。合成一条，之后分不出是包的形态老还是我们没读到。
+     */
+    public static final String MANIFEST_NO_DEPENDENCIES = "MANIFEST_NO_DEPENDENCIES";
+
+    /**
+     * 清单在、表也读到了，但**没有任何可用的加载器声明**（前缀全不认识，或 `modLoaders` 为空）。
+     *
+     * <p>结局是「本行不提供实例级证据」，不是拒绝：模组照常走单件级判据（描述符自述 + 字节证据）。
+     * 实例级只筛不造——它没有资格给制品补一个制品自己没写的声明，也没有资格因为自己缺失
+     * 就把制品判死。
+     */
+    public static final String MANIFEST_NO_LOADER = "MANIFEST_NO_LOADER";
+
+    /**
+     * 同一份清单里出现多个加载器家族（`modLoaders` 里 forge 与 fabric 并存，或 `dependencies`
+     * 里 `fabric-loader` 与 `forge` 并存）。
+     *
+     * <p>本行不提供证据，也不做裁决：真值由制品自己的描述符给出。这和「模组冲突」不是一回事——
+     * 那是两个来源抢同一个 id，这是同一个包说自己有两种跑法。
+     */
+    public static final String MANIFEST_LOADER_CONFLICT = "MANIFEST_LOADER_CONFLICT";
+
+    /**
+     * 加载器 id 的前缀不在白名单里（现在认 `forge` / `neoforge` / `fabric` / `quilt`）。
+     *
+     * <p>真实形态：`liteloader-1.12.2`。**不猜**：认不出就是认不出，留给
+     * {@link #MANIFEST_NO_LOADER} 收尾。猜错一次，等于给整包制品换一套装载格式。
+     */
+    public static final String MANIFEST_LOADER_UNRECOGNIZED = "MANIFEST_LOADER_UNRECOGNIZED";
+
+    /**
+     * 加载器 id 认得出，但家族被**归一**了（`quilt-0.2x` → fabric 家族）。
+     *
+     * <p>归一必须有痕迹：Quilt 跑 Fabric 制品是事实，但玩家可能在别处看到「这个包是 Quilt 包」，
+     * 报表要能解释为什么我们记的是 Fabric。
+     */
+    public static final String MANIFEST_LOADER_NORMALIZED = "MANIFEST_LOADER_NORMALIZED";
+
+    /**
+     * `dependencies` 里有我们不认识的键。
+     *
+     * <p>mrpack 规范明确写了「将来可能新增 id，实现方必须能处理未知键」。所以这是**合法输入**：
+     * 忽略该键、留一行、不崩、不猜它是不是加载器。它与「加载器冲突」分开，因为多一个未知键
+     * 不代表多一个声称。
+     */
+    public static final String MANIFEST_DEPENDENCY_UNKNOWN = "MANIFEST_DEPENDENCY_UNKNOWN";
+
+    /**
+     * 清单没有 `files[]`（CF 的 `files`、mrpack 的 `files`）。
+     *
+     * <p>实例级结论仍然可用，只是拿不到逐件身份。少了这一行，之后「为什么没有 sha1 可用」
+     * 只能靠翻日志重推。
+     */
+    public static final String MANIFEST_FILE_LIST_ABSENT = "MANIFEST_FILE_LIST_ABSENT";
+
+    /**
+     * 清单里的一项**缺身份键**：CF 缺 `projectID`/`fileID`，mrpack 缺 `path`/`hashes`。
+     *
+     * <p>跳过该项、不跳过整份：缺一项身份不等于这份清单在指挥我们做危险的事。整份作废只留给
+     * {@link #MANIFEST_PATH_UNSAFE}。
+     */
+    public static final String MANIFEST_FILE_UNIDENTIFIED = "MANIFEST_FILE_UNIDENTIFIED";
+
+    /**
+     * 某项缺某个算法的哈希（`hashes.sha1` 或 `hashes.sha512` 之一缺）。
+     *
+     * <p>**不许拿另一个算法凑**：sha1 是 Modrinth 反查的入参，用 sha512 顶替会让反查永远
+     * 查不到，而结论会被记成「社区没有这个模组」——把我们的入参错误算到社区头上。
+     */
+    public static final String MANIFEST_HASH_ABSENT = "MANIFEST_HASH_ABSENT";
+
+    /**
+     * 清单里的 `files[].path` 越界（`..`、盘符、绝对路径）。
+     *
+     * <p>结局是**整份作废**，不是丢掉那一项。理由：`path` 在指挥我们往哪写，一项越界就说明这份
+     * 清单来源不明——我们没有能力区分「作者写错」与「被篡改」，挑着用等于给敌意输入发一张
+     * 部分合格的证。代价很小：实例级只提供提示，废掉之后回落单件级证据，通过率不受影响。
+     * 这也与 Schema 一致：JSON Schema 校验整份文档，本来没有「只否掉一项」这个能力。
+     */
+    public static final String MANIFEST_PATH_UNSAFE = "MANIFEST_PATH_UNSAFE";
+
     /** 全部事件码，供摘要与审计遍历；顺序固定。 */
     private static final List<String> ALL = List.of(
             METADATA_STUB_IGNORED,
@@ -114,7 +286,26 @@ public final class EventCodes {
             LAUNCHER_CONTRADICTS_ARTIFACT,
             REPORT_ENTRY_MISSING,
             REPORT_PENDING,
-            REPORT_STALE);
+            REPORT_STALE,
+            LIBRARY_ARTIFACT_SKIPPED,
+            REFLECTIVE_SYMBOLS,
+            CLASSIFY_VERSION_TAG,
+            VERSION_TAG_CONTRADICTS_EVIDENCE,
+            MANIFEST_ABSENT,
+            MANIFEST_BOTH_PRESENT,
+            MANIFEST_FOREIGN,
+            MANIFEST_FORMAT_UNSUPPORTED,
+            MANIFEST_MINECRAFT_ABSENT,
+            MANIFEST_NO_DEPENDENCIES,
+            MANIFEST_NO_LOADER,
+            MANIFEST_LOADER_CONFLICT,
+            MANIFEST_LOADER_UNRECOGNIZED,
+            MANIFEST_LOADER_NORMALIZED,
+            MANIFEST_DEPENDENCY_UNKNOWN,
+            MANIFEST_FILE_LIST_ABSENT,
+            MANIFEST_FILE_UNIDENTIFIED,
+            MANIFEST_HASH_ABSENT,
+            MANIFEST_PATH_UNSAFE);
 
     private EventCodes() {}
 

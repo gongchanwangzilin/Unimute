@@ -70,6 +70,39 @@ public final class CapabilityGapCodes {
          */
         MIXIN_TARGET_MEMBER_AMBIGUOUS,
         /**
+         * 目标身份换了名字、描述符没变：**唯一硬动作是跳过那一处挂载并点名**，不硬拒整件制品。
+         *
+         * <p>归环境（版本跨度）：这是上游改了名字，不是模组写错，也不是我们看不懂。
+         * 跳过挂载是「这一处不生效」，整件制品照常加载——把整件拒掉会让玩家以为模组装坏了。
+         */
+        MIXIN_TARGET_ID_CHANGED,
+        /**
+         * {@code @Overwrite} 压在上游已经变过的体上：不让它生效并打印。
+         *
+         * <p>归环境（版本跨度）：上游那段的语义已经变了，用旧的覆写体盖上去会静默改掉新版行为，
+         * 比不生效更糟——玩家看到的是「新版功能莫名其妙坏了」。
+         *
+         * <p>与 {@code LedgerCodes.OVERWRITE_TARGET_ALREADY_REPLACED} **是两件事**：那个是两条 {@code @Overwrite}
+         * 撞同一个落点（模组之间的冲突），这个是上游那段的体变了（版本跨度）。混成一个码，报表就分不出
+         * 「两个模组打架」与「我们跨版本没跟上」——而这两件事的处置完全相反，一个要玩家去掉一个模组，
+         * 一个要我们更新覆写体。
+         */
+        OVERWRITE_ON_CHANGED_BODY,
+        /**
+         * 禁忌检测**判不出来**（派生表缺席、上游体取不到）：每条 `@Overwrite` 都是 UNPROVEN，**不是 SAME**。
+         *
+         * <p>归我方债。把「判不出来」写成「与上游相同」是最坏的形态：它会让一条已经不成立的覆写静默生效。
+         * 缺席就是缺席，宁可少一条判定，也不许拿默认值填。
+         */
+        MIXIN_TARGET_UNPROVEN,
+        /** 挂载成员只在新版本里整个不存在（不是判据错、不是没取到）。 */
+        TARGET_MEMBER_ABSENT_SINCE_UPGRADE,
+        /**
+         * 同名多条、不猜：**我方债**——上游有同名多条是常态，我们没做到「按语义选一条」，
+         * 所以跳过并记账，不按第一条硬塞。
+         */
+        MIXIN_TARGET_AMBIGUOUS_SAME_NAME,
+        /**
          * 目标成员存在，但对外不可访问：既不是 public / protected，也没有被 access widener 放宽。
          *
          * <p>判定是三态，理由文本里必须写清是哪一态，因为「不可访问」这个结论只对第三态成立：
@@ -255,6 +288,24 @@ public final class CapabilityGapCodes {
          * 产出链：{@code convert/NestedModules} → {@code LoaderPipeline#nestedNotes} → {@code HostLauncher#nestedGaps}。
          */
         NESTED_LIBRARY_SKIPPED,
+        /**
+         * 同一个库 id 由两个不同父制品各自内嵌：我们**各自识别出来了**，但运行期隔离不了，
+         * 于是两份都装进运行期并按「未隔离」记账，继续加载。
+         *
+         * <p>归我方债。三条分界，别混：
+         * <ul>
+         *   <li>{@link #NESTED_LIBRARY_SKIPPED} 是「我们主动没装」；这枚是「装了两份、隔离不了」——</li>
+         *   <li>{@code MOD_ID_DUPLICATE} 只在**同一作用域**内成立（两个顶层 / 嵌套×顶层 / 同父内两份），
+         *       跨父同名不归它：嵌套库的 id 作用域是父制品，上游 jarjar/JiJ 本来就按父隔离；</li>
+         *   <li>所以这枚既不是模组冲突，也不是「跳过」，是我们没做到运行期隔离。</li>
+         * </ul>
+         *
+         * <p>一行要能自己站住：{@code nested-library-unisolated id=<id> a=<父A>@<版本A> b=<父B>@<版本B>}。
+         * 默认继续加载并列出每一行，{@code --strict} 下中止。
+         * 实测口径：45 件语料跨父同名库 15 条（{@code mixinextras} 9 个父、{@code fabric-api-base} 4 个父、
+         * {@code fabric-key-binding-api-v1} / {@code fabric-resource-loader-v0} 各 3 个父）。
+         */
+        NESTED_LIBRARY_UNISOLATED,
         /** 事件监听器解析不到：我们认不出该订阅点，事件不会被派发。 */
         EVENT_LISTENER_UNRESOLVED,
         /** 客户端钩子解析不到：渲染/输入钩子没有落点。 */
@@ -470,6 +521,7 @@ public final class CapabilityGapCodes {
             Code.MIXIN_TARGET_NAME_NOT_PROJECTED.code(),
             Code.UNIQUE_CLASS_LEVEL_UNSUPPORTED.code(),
             Code.NESTED_LIBRARY_SKIPPED.code(),
+            Code.NESTED_LIBRARY_UNISOLATED.code(),
             Code.EVENT_LISTENER_UNRESOLVED.code(),
             Code.CLIENT_HOOK_UNRESOLVED.code(),
             Code.ENTRYPOINT_METHOD_REFERENCE_UNRESOLVED.code(),

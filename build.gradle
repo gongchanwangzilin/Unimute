@@ -155,6 +155,13 @@ tasks.named('processResources') {
 
 tasks.named('test') {
     useJUnitPlatform()
+    // 有界堆 + 定期换 JVM：这台机器 16 GB，六条层线程同时编时测试 JVM 会以
+    // `Native memory allocation (malloc) failed … Chunk::new` 半途死掉，而「死在 163/797 个用例上」
+    // 在报表里与「真红」长得一样——已经因此浪费过两轮完整验收。
+    // 设界之后测试要么跑完、要么红，不会以「进程死了」这种既非通过也非失败的状态收场。
+    maxHeapSize = '2g'
+    forkEvery = 200
+    maxParallelForks = 1
     // 门禁的输入必须显式声明：契约、监测清单、决策记录与交付文档任一变化都要让测试任务重跑。
     // 否则 ./gradlew check 会以「Task :test UP-TO-DATE」掩盖哈希失配（人工复核 A1 就是这么绕过去的）。
     inputs.files(fileTree('contracts'), fileTree('schema'), fileTree('records'), fileTree('docs'))

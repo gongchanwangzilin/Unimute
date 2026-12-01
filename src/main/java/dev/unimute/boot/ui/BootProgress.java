@@ -74,6 +74,14 @@ public final class BootProgress implements AutoCloseable {
     private static final int FIRST_MOD_ROW = 3;
     private static final int STATUS_ROW = FIRST_MOD_ROW + MOD_ROWS;
     private static final int COUNT_ROW = STATUS_ROW + 1;
+    /**
+     * 「本次启动说明」两行：上行写清单有几条（或写为什么没有），下行写第一条原文。
+     *
+     * <p>单独两行而不是塞进模组格：模组格回答「每件怎么了」，这一格回答「本次启动发现了什么」，
+     * 后者包含不触发选择的 WARNING——那是玩家最该看见、而日志里没人读的那一半。
+     */
+    private static final int NOTES_HEADER_ROW = COUNT_ROW + 1;
+    private static final int NOTES_ROW = NOTES_HEADER_ROW + 1;
 
     /**
      * 版面自上而下每一行的矩形——<b>摆放和验收共用这一份</b>。
@@ -98,6 +106,8 @@ public final class BootProgress implements AutoCloseable {
         rows.add(new java.awt.Rectangle(MARGIN_X, y, CONTENT_WIDTH, LINE_HEIGHT));
         y += LINE_HEIGHT + ROW_GAP;
         rows.add(new java.awt.Rectangle(MARGIN_X, y, CONTENT_WIDTH, LINE_HEIGHT));
+        y += LINE_HEIGHT + 2;
+        rows.add(new java.awt.Rectangle(MARGIN_X, y, CONTENT_WIDTH, LINE_HEIGHT + 2));
         return List.copyOf(rows);
     }
 
@@ -154,6 +164,8 @@ public final class BootProgress implements AutoCloseable {
     private final java.util.Set<SplashStep> seen = java.util.EnumSet.noneOf(SplashStep.class);
     private volatile String modSummary = "";
     private volatile SplashMods.Snapshot mods = SplashMods.unavailable("");
+    private volatile SplashArbitration.Snapshot arbitration =
+            new SplashArbitration.Snapshot(SplashArbitration.Status.ABSENT, List.of(), "");
     private volatile boolean closed;
 
     private BootProgress(SplashText text, PrintStream out, Optional<View> view, Optional<PrintStream> stdoutToTap) {
@@ -265,11 +277,20 @@ public final class BootProgress implements AutoCloseable {
         statusLabel.setFont(font.deriveFont(Font.PLAIN, 13f));
         statusLabel.setForeground(new Color(0xFF9A9A));
         statusLabel.setBounds(rows.get(STATUS_ROW));
-        for (JLabel label : List.of(title, stepLabel, modLabel, countLabel, statusLabel)) {
+        JLabel notesHeader = new JLabel();
+        notesHeader.setFont(font.deriveFont(Font.PLAIN, 13f));
+        notesHeader.setForeground(new Color(0xB0B0B0));
+        notesHeader.setBounds(rows.get(NOTES_HEADER_ROW));
+        JLabel notesLine = new JLabel();
+        notesLine.setFont(font.deriveFont(Font.PLAIN, 12f));
+        notesLine.setForeground(new Color(0xB0B0B0));
+        notesLine.setBounds(rows.get(NOTES_ROW));
+        for (JLabel label : List.of(title, stepLabel, modLabel, countLabel, statusLabel, notesHeader, notesLine)) {
             panel.add(label);
         }
 
-        View view = new View(frame, panel, stepLabel, modLabel, countLabel, statusLabel, List.copyOf(modRows));
+        View view = new View(frame, panel, stepLabel, modLabel, countLabel, statusLabel, notesHeader, notesLine,
+                List.copyOf(modRows));
         BootProgress progress = new BootProgress(text, out, Optional.of(view), Optional.of(System.out));
         frame.addWindowListener(new WindowAdapter() {
             @Override
@@ -298,6 +319,29 @@ public final class BootProgress implements AutoCloseable {
     }
 
     /**
+     * 「本次启动说明」那一格：读宿主落的 {@code unimute-arbitration.txt}，四档各打一行台账。
+     *
+     * <p>四档分着写的理由与 {@link SplashArbitration.Status} 一致：`没写` / `写了是空的` / `有内容` /
+     * `读不出来` 后果各不同，合成一行「说明不可用」会让读者以为我们的 bug 只有一种。
+     *
+     * <p>读在模组格之前：模组列表可能一件都没有（原版启动），而「本次发现了什么」恰恰是那种启动里
+     * 最需要说的一句话——先读它，才不会因为「零模组」提前返回而整格消失。
+     */
+    private void recordNotes(Path gameDirectory) {
+        arbitration = SplashArbitration.read(gameDirectory, out::println);
+        if (arbitration.status() == SplashArbitration.Status.UNREADABLE) {
+            return;
+        }
+        out.println("UNIMUTE_PROGRESS arbitration=" + switch (arbitration.status()) {
+            case ABSENT -> "absent";
+            case EMPTY -> "empty";
+            case PRESENT -> "present";
+            case UNREADABLE -> throw new IllegalStateException("UNREADABLE 已由拒绝汇落过台账，不该走到这里");
+        } + " lines=" + arbitration.lines().size()
+                + (arbitration.reason().isEmpty() ? "" : " reason=" + arbitration.reason()));
+    }
+
+    /**
      * 本轮的模组一栏。
      *
      * <p>零模组就明说零模组；有模组就读 {@code unimute-report.json}，<b>报告里写什么就显示什么</b>：
@@ -305,6 +349,7 @@ public final class BootProgress implements AutoCloseable {
      */
     public void begin(Path gameDirectory, List<Path> modJars) {
         out.println("UNIMUTE_PROGRESS mods=" + modJars.size());
+        recordNotes(gameDirectory);
         if (modJars.isEmpty()) {
             mods = SplashMods.unavailable("");
             modSummary = text.get("noMods");
@@ -499,6 +544,9 @@ public final class BootProgress implements AutoCloseable {
             renderModRows(present);
             present.countLabel().setText(text.get("observed") + " " + done + " / " + text.get("total") + " "
                     + SplashStep.count());
+            present.notesHeader().setText(text.get("notes") + ": " + notesHeaderText());
+            present.notesLine().setText(notesLineText());
+            present.notesLine().setForeground(notesColor());
             present.panel().setProgress(done / (float) SplashStep.count());
             present.panel().repaint();
             dumpFrame(present.panel());
@@ -525,6 +573,41 @@ public final class BootProgress implements AutoCloseable {
             row.setForeground(colorOf(mod.state()));
             row.setText("· " + mod.line(this::stateLabel));
         }
+    }
+
+    /**
+     * 说明格的上行：有几条，或为什么没有。
+     *
+     * <p>四档用四句话，其中「宿主没写」与「写了但空」都<b>不进</b>「0 条」那个形状——把这两件事写成 0，
+     * 玩家会以为本次启动确实干干净净，而其中一种是我们的写方没做到。
+     */
+    private String notesHeaderText() {
+        SplashArbitration.Snapshot snapshot = arbitration;
+        return switch (snapshot.status()) {
+            case PRESENT -> snapshot.lines().size() + " " + text.get("noteLines");
+            case ABSENT -> text.get("notesNone");
+            case EMPTY -> text.get("notesEmpty");
+            case UNREADABLE -> text.get("notesUnreadable");
+        };
+    }
+
+    /** 说明格的下行：第一条原文（写方给的行是 ASCII，符合早期界面口径）；没有内容时说出是哪个文件。 */
+    private String notesLineText() {
+        SplashArbitration.Snapshot snapshot = arbitration;
+        if (!snapshot.available()) {
+            return text.get("notesFile") + ": " + SplashArbitration.SUMMARY_FILE;
+        }
+        String first = snapshot.lines().get(0);
+        int rest = snapshot.lines().size() - 1;
+        return "· " + first + (rest > 0 ? " (" + text.get("moreMods") + " " + rest + ")" : "");
+    }
+
+    private java.awt.Color notesColor() {
+        return switch (arbitration.status()) {
+            case PRESENT -> new java.awt.Color(0xFFD08A);
+            case ABSENT -> new java.awt.Color(0x8A8A8A);
+            case EMPTY, UNREADABLE -> new java.awt.Color(0xFF9A9A);
+        };
     }
 
     private String stateLabel(SplashMods.State state) {
@@ -715,7 +798,8 @@ public final class BootProgress implements AutoCloseable {
 
     /** 图形环境的那几个部件：只有它们需要显示器，所以整组装进一个 Optional。 */
     private record View(JFrame frame, PaintPanel panel, JLabel stepLabel, JLabel modLabel,
-                        JLabel countLabel, JLabel statusLabel, List<JLabel> modRows) {
+                        JLabel countLabel, JLabel statusLabel, JLabel notesHeader, JLabel notesLine,
+                        List<JLabel> modRows) {
     }
 
     /**

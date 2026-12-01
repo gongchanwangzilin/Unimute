@@ -1,11 +1,11 @@
 {
-  "frozenVersion" : "1.2.220",
+  "frozenVersion" : "1.2.221",
   "note" : "契约冻结清单：内容哈希比对由 ContractIntegrityTest 执行，清单自身的哈希记录在 frozen-files.anchor.json。子 AI 对任何条目的改动都会导致构建失败；主 AI 修改契约必须运行 ./gradlew freezeContract 并在决策记录中留下理由。schema/ 与 contracts/ 下的新增文件同样受覆盖率检查约束。",
   "roots" : [ "schema", "contracts/clauses.json", "contracts/verification-commands.json", "contracts/version-identity.json", "build.gradle", "src/main/java/dev/unimute/contract", "src/main/java/dev/unimute/decision/AmendmentChecks.java", "src/main/java/dev/unimute/decision/EffectiveRecords.java", "src/test", "records" ],
   "lastChange" : {
-    "reason" : "冻结测试文件 src/test/java/dev/unimute/host/RealArtifactTraceTest.java 被修改： 让 UNIMUTE_REAL_MODS_STRICT 在语料缺席时失败而不是 abort（与 convert/RealArtifactTest 对齐）， 改为经 requireCorpus 一个出口。变更 1 项，新增 0，移除 0。受影响条款 CLS-016（冻结清单）： src/test/java/dev/unimute/host/RealArtifactTraceTest.java 内容变化但未申报，契约完整性如实报出。",
+    "reason" : "判决行补齐（ClauseCoverage 执法入口）：变更 1 项 src/main/java/dev/unimute/contract/ContractFreezerMain.java，新增 0，移除 0。该文件是 CLS-016（冻结清单）的执法入口，空理由拒绝路径在 exit=2 之前补一行 REFUSED/USAGE 判决行，退出码与判据不变，只多一行可归因的输出（理由来源 run 46696350517 / main @ c280b974b 的 NO-DECISION-EXIT）。注：ClassInitProbe 不在冻结清单内，故不计入变更数——上一版的 2 是错的，已被重算器的 diff 核对拦下。",
     "added" : [ ],
-    "changed" : [ "src/test/java/dev/unimute/host/RealArtifactTraceTest.java（ea17a841f488784e0b12063e088994096c68642f7f568e887f3cbdc7f693ba55 → bd48b74ae5cadbdc0a7222f51b050bb1714b12bc05b26c091d1d499276013593）" ],
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezerMain.java（c201a22dd3aca490b7ebdad8a15d29d608083740d3a92648b654b49c640e7cec → 61bbce3b228a5ae3253ddcb6ae19cc61d45c09b3c5d27c0fadf0a0792780bd6c）" ],
     "removed" : [ ]
   },
   "changes" : [ {
@@ -1013,6 +1013,11 @@
     "added" : [ ],
     "changed" : [ "src/test/java/dev/unimute/host/RealArtifactTraceTest.java（ea17a841f488784e0b12063e088994096c68642f7f568e887f3cbdc7f693ba55 → bd48b74ae5cadbdc0a7222f51b050bb1714b12bc05b26c091d1d499276013593）" ],
     "removed" : [ ]
+  }, {
+    "reason" : "判决行补齐（ClauseCoverage 执法入口）：变更 1 项 src/main/java/dev/unimute/contract/ContractFreezerMain.java，新增 0，移除 0。该文件是 CLS-016（冻结清单）的执法入口，空理由拒绝路径在 exit=2 之前补一行 REFUSED/USAGE 判决行，退出码与判据不变，只多一行可归因的输出（理由来源 run 46696350517 / main @ c280b974b 的 NO-DECISION-EXIT）。注：ClassInitProbe 不在冻结清单内，故不计入变更数——上一版的 2 是错的，已被重算器的 diff 核对拦下。",
+    "added" : [ ],
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezerMain.java（c201a22dd3aca490b7ebdad8a15d29d608083740d3a92648b654b49c640e7cec → 61bbce3b228a5ae3253ddcb6ae19cc61d45c09b3c5d27c0fadf0a0792780bd6c）" ],
+    "removed" : [ ]
   } ],
   "testMethods" : {
     "src/test/java/com/example/mixin/AmbiguousMixin.java" : [ "onTick" ],
@@ -1549,7 +1554,7 @@
     "sha256" : "78d94594d173d1b7d14c6720e1e1b280998eba50c42a8a8cae3edafbd08e1d74"
   }, {
     "path" : "src/main/java/dev/unimute/contract/ContractFreezerMain.java",
-    "sha256" : "c201a22dd3aca490b7ebdad8a15d29d608083740d3a92648b654b49c640e7cec"
+    "sha256" : "61bbce3b228a5ae3253ddcb6ae19cc61d45c09b3c5d27c0fadf0a0792780bd6c"
   }, {
     "path" : "src/main/java/dev/unimute/decision/AmendmentChecks.java",
     "sha256" : "1be2925dcc0d05b47604ae3b16c93ddcb723334c2a07a670d8959c68aa01aa7a"

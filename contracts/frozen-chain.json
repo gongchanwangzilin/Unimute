@@ -1958,5 +1958,15 @@
     "parentCommit" : "",
     "changed" : [ "src/test/java/dev/unimute/host/RealArtifactTraceTest.java" ],
     "reason" : "冻结测试文件 src/test/java/dev/unimute/host/RealArtifactTraceTest.java 被修改： 让 UNIMUTE_REAL_MODS_STRICT 在语料缺席时失败而不是 abort（与 convert/RealArtifactTest 对齐）， 改为经 requireCorpus 一个出口。变更 1 项，新增 0，移除 0。受影响条款 CLS-016（冻结清单）： src/test/java/dev/unimute/host/RealArtifactTraceTest.java 内容变化但未申报，契约完整性如实报出。"
+  }, {
+    "seq" : 195,
+    "version" : "1.2.221",
+    "manifestSha256" : "6e339b5eee094add290dbebfb1441d68d4ecc6819cf1ede3151f19692341607b",
+    "anchorSha256" : "c13f174e2183234e7e5487c8095f6c1189c018515148488f01c52f5fa70e89d2",
+    "previousEntrySha256" : "ee936d54bbe31b71bf1cafb0ed91fca8379fcbc3cbe643159ab9ab1728db5109",
+    "commit" : "25c7e0f26aec030923dd02e6046d2461b9fd238f",
+    "parentCommit" : "",
+    "changed" : [ "src/main/java/dev/unimute/contract/ContractFreezerMain.java" ],
+    "reason" : "判决行补齐（ClauseCoverage 执法入口）：变更 1 项 src/main/java/dev/unimute/contract/ContractFreezerMain.java，新增 0，移除 0。该文件是 CLS-016（冻结清单）的执法入口，空理由拒绝路径在 exit=2 之前补一行 REFUSED/USAGE 判决行，退出码与判据不变，只多一行可归因的输出（理由来源 run 46696350517 / main @ c280b974b 的 NO-DECISION-EXIT）。注：ClassInitProbe 不在冻结清单内，故不计入变更数——上一版的 2 是错的，已被重算器的 diff 核对拦下。"
   } ]
 }

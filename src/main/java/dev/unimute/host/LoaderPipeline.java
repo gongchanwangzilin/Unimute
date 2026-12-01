@@ -529,6 +529,11 @@ public final class LoaderPipeline {
         }
         java.util.Optional<Stage> duplicateId = duplicateModId(mods);
         if (duplicateId.isPresent()) {
+            // 首行说 REFUSED，逐件明细就不能写 PASS：两套事实会让按明细聚合的报表
+            // 把一件被拒的制品算成通过。
+            if (duplicateId.get() instanceof Stage.Refused refused) {
+                blameConflictArtifacts(refused.refusals());
+            }
             return duplicateId.get();
         }
         // 未承载声明从硬拒改成**能力缺口 + 继续加载**（我方债）：CLS-006 的「要么完整要么拒绝」说的是
@@ -1099,6 +1104,30 @@ public final class LoaderPipeline {
             return witness.minimalConflictSet().stream().findFirst();
         }
         return java.util.Optional.empty();
+    }
+
+    /**
+     * 冲突类拒绝回填到逐件判决：冲突见证里装的是**制品原文**（{@code a.jar} / {@code a.jar!/inner.jar}），
+     * 不是模组 id，所以走不了 {@link #blameArtifact} 那条按 id 匹配的路。
+     *
+     * <p>内嵌件归到它的外层制品上：明细行的单位是制品文件，内嵌层没有自己的明细行。
+     */
+    private void blameConflictArtifacts(List<LoadRefusal> refusals) {
+        for (LoadRefusal refusal : refusals) {
+            if (!(refusal.attribution() instanceof Attribution.ConflictWitness witness)) {
+                continue;
+            }
+            for (String involved : witness.minimalConflictSet()) {
+                String outer = ArtifactSources.outerFileName(involved);
+                for (int index = 0; index < artifactOutcomes.size(); index++) {
+                    ArtifactOutcome outcome = artifactOutcomes.get(index);
+                    if (outcome.artifact().equals(outer) && !outcome.refused()) {
+                        artifactOutcomes.set(index, new ArtifactOutcome(
+                                outcome.artifact(), outcome.modIds(), List.of(refusal), outcome.debts()));
+                    }
+                }
+            }
+        }
     }
 
     /** 预检阶段的拒绝回填到逐件判决里：明细行必须与首行一致，否则审查员读到的是两套事实。 */

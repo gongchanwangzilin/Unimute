@@ -450,10 +450,20 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         out.accept(namespaceOwnedLine());
     }
 
+    /** 我们亲手 define 过的类名 → 字节摘要，用来分辨「同一份」与「同名不同字节」。 */
+    private final Map<String, String> definedDigests = new java.util.concurrent.ConcurrentHashMap<>();
+
     /**
      * 在宿主加载器里定义一个由我们生成的类（例如 Forge 侧兼容垫片）。
      *
-     * <p>同一个名字只定义一次：重复定义是执行器自己的缺陷，因此直接返回已加载的那个类。
+     * <p><b>同名不等于同一份</b>：早先这里是「已经加载过就直接返回」，于是**第二份不同字节的同名类被无声丢掉**——
+     * 那是最不能留的形态（跑起来的是哪一份谁都说不清，症状还会以别人的名义出现）。现在分三种结局：
+     * <ul>
+     *   <li>字节摘要相同：这是同一次定义的重复请求，返回已加载的类，语义不变；</li>
+     *   <li>字节摘要不同：<b>抛</b> {@link IllegalStateException}，两个摘要都写进消息——重复定义是执行器自己的缺陷，
+     *       让它响亮失败，而不是悄悄用先到的那一份；</li>
+     *   <li>类已存在但我们没记过它的字节（由别的路径装进来的）：同样抛，消息里说明「无法判断是不是同一份」。</li>
+     * </ul>
      */
     public Class<?> define(String binaryName, byte[] bytecode) {
         Objects.requireNonNull(binaryName, "binaryName");
@@ -461,11 +471,43 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         synchronized (getClassLoadingLock(binaryName)) {
             Class<?> already = findLoadedClass(binaryName);
             if (already != null) {
-                return already;
+                String incoming = digestOf(bytecode);
+                String recorded = definedDigests.get(binaryName);
+                if (incoming.equals(recorded)) {
+                    return already;
+                }
+                if (recorded == null) {
+                    throw new IllegalStateException(
+                            "同名类已存在但本加载器没记过它的字节，无法判断是否同一份: " + binaryName
+                                    + " incoming=" + incoming + "（先到的那一份可能来自 findClass 那条路）");
+                }
+                throw new IllegalStateException(
+                        "同名类被两份不同字节定义: " + binaryName
+                                + " defined=" + recorded + " incoming=" + incoming
+                                + "（重复定义是执行器自己的缺陷，不许静默取先到的那一份）");
             }
             // 这条入口同样是我们写字节、我们定义：与 findClass 那条一样先过写回校验。
             WrittenBytecodeVerification.requireValid(binaryName, bytecode);
-            return defineClass(binaryName, bytecode, 0, bytecode.length);
+            Class<?> defined = defineClass(binaryName, bytecode, 0, bytecode.length);
+            definedDigests.put(binaryName, digestOf(bytecode));
+            return defined;
+        }
+    }
+
+    /**
+     * 字节的稳定摘要（SHA-256 十六进制）。只用于分辨「同一份」与「同名不同字节」，
+     * 不进任何报告或日志的判定口径，所以不需要按内容寻址那套更重的机制。
+     */
+    private static String digestOf(byte[] bytecode) {
+        try {
+            byte[] hash = java.security.MessageDigest.getInstance("SHA-256").digest(bytecode);
+            StringBuilder hex = new StringBuilder(hash.length * 2);
+            for (byte b : hash) {
+                hex.append(Character.forDigit((b >> 4) & 0xF, 16)).append(Character.forDigit(b & 0xF, 16));
+            }
+            return hex.toString();
+        } catch (java.security.NoSuchAlgorithmException missing) {
+            throw new IllegalStateException("JVM 没有 SHA-256", missing);
         }
     }
 

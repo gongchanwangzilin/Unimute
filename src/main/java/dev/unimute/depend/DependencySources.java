@@ -22,7 +22,7 @@ import java.util.Optional;
  * @param allTiers   这份素材是否覆盖了全部六档：{@code false} 表示调用方只给了「本次装载集合」，
  *                   第 3 档（制品自带）与第 5 档（垫片）根本没看。<b>这一位决定「找不到」能不能判模组</b>：
  *                   看不见那两档时，{@code REQUIRED} 落空只能记我方债——见
- *                   {@link DependencyGraph#CODE_DEPENDENCY_UNRESOLVABLE} 的降级路径
+ *                   `DependencyGraph.unresolved(...)` 里的降级路径（码是 {@link dev.unimute.failure.Refusals#DEPENDENCY_UNRESOLVABLE}）
  */
 public record DependencySources(List<Candidate> candidates, Map<String, String> shims, boolean allTiers) {
 

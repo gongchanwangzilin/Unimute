@@ -48,6 +48,37 @@ record ParseContext(
                 .orElse(requestedMember);
     }
 
+    /**
+     * 把 {@code @At(target = "L…;name(desc)")} 的 owner 与成员一并翻到宿主命名空间。
+     *
+     * <p>为什么这一格也要翻：`@At` 的 target 是**另一条指令**（被调用的方法/字段），它和选择器一样写在
+     * 制品的命名空间里——Forge 制品写 mojmap（`Lnet/minecraft/client/gui/widget/GridWidget;forEachChild(...)V`），
+     * Fabric 制品写 intermediary。宿主字节里只有一套名字，不翻就一条都匹配不上，
+     * 而落空会以 `AT_TARGET_NOT_FOUND` 之类的形状出现，读的人会去查模组的 `@At` 写错了没有。
+     *
+     * <p>三段一起给的形态才有 owner 可翻；解析不出来的字面量原样交回，由下游带码拒绝（那里才知道该报哪个码）。
+     */
+    InjectionPoint hostAtTarget(InjectionPoint at, String translatedTargetClass) {
+        return at.target()
+                .flatMap(dev.unimute.inject.injectAt.AtTarget::parse)
+                .map(parsed -> {
+                    String owner = switch (translation.translate(parsed.owner())) {
+                        case TargetNameTranslation.Outcome.Translated translated -> translated.internalName();
+                        case TargetNameTranslation.Outcome.ModOwnClass own -> own.internalName();
+                        case TargetNameTranslation.Outcome.NotInVersion absent -> parsed.owner();
+                        case TargetNameTranslation.Outcome.NotIndexed absent -> parsed.owner();
+                    };
+                    String name = translation
+                            .translateMemberName(mixinClassInternal(), owner, parsed.name(), parsed.descriptor())
+                            .orElse(parsed.name());
+                    return new InjectionPoint(at.kind(),
+                            java.util.Optional.of(new dev.unimute.inject.injectAt.AtTarget(
+                                    owner, name, parsed.descriptor()).describe()),
+                            at.ordinal(), at.shift(), at.shiftAmount(), at.opcode(), at.constant());
+                })
+                .orElse(at);
+    }
+
     /** 裸名在宿主命名空间里的一组拼写；翻译器说不翻（空集）时就是制品原文。 */
     java.util.Set<String> bareNames(String translatedTargetClass, String requestedName) {
         java.util.Set<String> translated =

@@ -368,6 +368,9 @@ abstract class SelectorParser implements InjectionAnnotationParser {
             if (!TargetChecks.requireDeclared(context, targetClass, resolved.get().selector(), rejections)) {
                 continue;
             }
+            // 注入点盯住的那条指令（`@At(target = …)`）与选择器同一套坐标系，一并翻到宿主命名空间：
+            // 宿主字节里只有一套名字，不翻的话匹配一条都落不上，而落空会被读成「模组的 @At 写错了」。
+            InjectionPoint hostAt = context.hostAtTarget(at, targetClass);
             if (constants.isEmpty()) {
                 if (kind.requiresConstant()) {
                     // 判别式一个都没读出来（全被拒）：此时既不能按「没有判别式」放行，也不能造一条
@@ -380,7 +383,7 @@ abstract class SelectorParser implements InjectionAnnotationParser {
                         Optional.of(resolved.get().descriptor()),
                         kind,
                         context.handlerMember(),
-                        Optional.of(at),
+                        Optional.of(hostAt),
                         slice,
                         new SourceRef(context.mixinClass(), "@" + annotationName(), context.handlerMember()),
                         cancellable, selector, Optional.empty(), require, expect, Optional.empty(), allow,
@@ -394,7 +397,7 @@ abstract class SelectorParser implements InjectionAnnotationParser {
                         Optional.of(resolved.get().descriptor()),
                         kind,
                         context.handlerMember(),
-                        Optional.of(at),
+                        Optional.of(hostAt),
                         slice,
                         new SourceRef(context.mixinClass(), "@" + annotationName(), context.handlerMember()),
                         cancellable, selector, Optional.empty(), require, expect, Optional.of(constant), allow,

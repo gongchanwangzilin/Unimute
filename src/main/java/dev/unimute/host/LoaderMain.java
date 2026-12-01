@@ -1562,10 +1562,13 @@ public final class LoaderMain {
             ResolvedLibraries libraries, List<Path> kept, int indexed, Consumer<String> log) {
         log.accept("host-index coverage=HOST_COMPLETE libs=" + kept.size()
                 + " source=" + (kept.isEmpty() ? "client-jar" : "client-jar+libraries")
-                + " provenance=none indexed=" + indexed
-                + (libraries.expected().isPresent()
-                        ? " declared=" + libraries.expected().getAsInt()
-                        : " declared=?"));
+                + " provenance=none indexed=" + indexed);
+        // 清单那一格单独一行：那一行是既有报表与用例钉住的固定措辞，往里加字段等于替别人改断言；
+        // 而「声明几条 / 解析几件 / 真正进了索引几件」三个数必须看得见，它们回答的是三个不同的问题。
+        if (libraries.expected().isPresent()) {
+            log.accept("host-index library-inventory declared=" + libraries.expected().getAsInt()
+                    + " resolved=" + libraries.jars().size() + " indexed=" + kept.size());
+        }
     }
 
     /**

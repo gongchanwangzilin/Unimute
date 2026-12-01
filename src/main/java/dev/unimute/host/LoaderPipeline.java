@@ -702,7 +702,16 @@ public final class LoaderPipeline {
      * {@code DEPENDENCY_MISSING}——性质错，玩家还会去装一个不需要装的 jar。
      */
     private Stage convertAs(SourceJar jar, LoaderClaims.Format format) {
-        Collector collector = new Collector(jar);
+        Collector collector;
+        try {
+            collector = new Collector(jar);
+        } catch (LinkageError unreachable) {
+            // 「我们的类取不到」与「制品有问题」必须分开：前者是环境（类目录在加载期间被换掉），
+            // 后者才是要写进逐件判决的那一类。真实事故：EXIT=3 崩在 `new Collector(jar)`，
+            // 报 NoClassDefFoundError: dev/unimute/host/LoaderPipeline$Collector，
+            // 而同一时刻 build/classes/java/main 里那个 class 文件在盘上。
+            throw selfClassUnreachable(jar, unreachable);
+        }
         switch (format) {
             case FORGE -> {
                 // 一个 jar 可以声明多个模组：`mods.toml` 里多段 `[[mods]]`（实测 `embeddium` 的 jar 同时声明
@@ -745,6 +754,51 @@ public final class LoaderPipeline {
             }
         }
         return collector.stage();
+    }
+
+    /**
+     * 我们自己的类在运行期取不到：类目录被重建、或类路径上少了那一格。
+     *
+     * <p><b>这是环境不满足，不是制品的问题，也不是「类没编出来」。</b>判据：异常里缺失的名字以
+     * {@code dev.unimute.} 开头（制品里的类不会出现在这条路径上），且 {@code LoaderPipeline} 本身已经
+     * 初始化成功——同一个类加载器、同一个 code source 下，外层类能取到、它的内部类取不到，只可能是
+     * 那份字节在两次解析之间从类路径上消失了。
+     *
+     * <p>证据一起进消息：定义加载器、{@code LoaderPipeline} 的 code source、以及缺失名字在**同一个加载器**
+     * 下的资源解析结果。这三样能在下一次复现时把「两份 LoaderPipeline」与「一份但被换掉」直接分开。
+     */
+    static final String SELF_CLASS_UNREACHABLE = "LOADER_SELF_CLASS_UNREACHABLE";
+
+    private IllegalStateException selfClassUnreachable(SourceJar jar, LinkageError unreachable) {
+        String missing = missingSelfClass(unreachable);
+        Class<?> self = LoaderPipeline.class;
+        ClassLoader loader = self.getClassLoader();
+        String resource = missing.isEmpty() || loader == null
+                ? "<未取到缺失类名>"
+                : String.valueOf(loader.getResource(missing.replace('.', '/') + ".class"));
+        return new IllegalStateException(SELF_CLASS_UNREACHABLE
+                + " artifact=" + jar.fileName()
+                + " 取不到的类=" + (missing.isEmpty() ? unreachable.getMessage() : missing)
+                + " loader=" + loader
+                + " codeSource=" + self.getProtectionDomain().getCodeSource()
+                + " resource=" + resource
+                + " —— 环境不满足：运行期类目录必须是稳定的（本次加载期间类目录被重建或替换，"
+                + "已加载的外层类与它引用的内部类分处两个时刻）；"
+                + "产品发行版从 jar 运行没有这个形态，构建目录在加载期间被重建时才会有", unreachable);
+    }
+
+    /** 异常链上第一个「我们自己」的缺失类名（点分）；链上没有就返回空串，不猜。 */
+    private static String missingSelfClass(LinkageError error) {
+        Throwable current = error;
+        while (current != null) {
+            String message = current.getMessage() == null ? "" : current.getMessage().trim();
+            if (message.startsWith("dev.unimute.") || message.startsWith("dev/unimute/")) {
+                return message.replace('/', '.');
+            }
+            Throwable next = current.getCause();
+            current = next == current ? null : next;
+        }
+        return "";
     }
 
     /**

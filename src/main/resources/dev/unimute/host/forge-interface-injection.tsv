@@ -1,0 +1,82 @@
+# Forge interface injection / superclass replacement delta (patched jar vs vanilla client jar)
+# alignment: mojmap internal names (vanilla is obfuscated, translated via client-mappings-1.20.1.txt)
+# only net/minecraft/** classes that actually differ are listed
+# columns: vanilla_internal \t intermediary \t addedInterfaces \t superChanged \t note
+net/minecraft/advancements/Advancement$Builder	net/minecraft/class_161$class_162	net.minecraftforge.common.extensions.IForgeAdvancementBuilder		
+net/minecraft/client/KeyMapping	net/minecraft/class_304	net.minecraftforge.client.extensions.IForgeKeyMapping		
+net/minecraft/client/Minecraft	net/minecraft/class_310	net.minecraftforge.client.extensions.IForgeMinecraft		
+net/minecraft/client/RecipeBookCategories	net/minecraft/class_314	net.minecraftforge.common.IExtensibleEnum		
+net/minecraft/client/gui/Font	net/minecraft/class_327	net.minecraftforge.client.extensions.IForgeFont		
+net/minecraft/client/gui/GuiGraphics	net/minecraft/class_332	net.minecraftforge.client.extensions.IForgeGuiGraphics		
+net/minecraft/client/model/HumanoidModel$ArmPose	net/minecraft/class_572$class_573	net.minecraftforge.common.IExtensibleEnum		
+net/minecraft/client/renderer/DimensionSpecialEffects	net/minecraft/class_5294	net.minecraftforge.client.extensions.IForgeDimensionSpecialEffects		
+net/minecraft/client/resources/model/BakedModel	net/minecraft/class_1087	net.minecraftforge.client.extensions.IForgeBakedModel		
+net/minecraft/client/resources/model/ModelBaker	net/minecraft/class_7775	net.minecraftforge.client.extensions.IForgeModelBaker		
+net/minecraft/client/resources/model/MultiPartBakedModel	net/minecraft/class_1095	net.minecraftforge.client.model.IDynamicBakedModel		
+net/minecraft/client/resources/model/WeightedBakedModel	net/minecraft/class_1097	net.minecraftforge.client.model.IDynamicBakedModel		
+net/minecraft/commands/CommandSourceStack	net/minecraft/class_2168	net.minecraftforge.common.extensions.IForgeCommandSourceStack		
+net/minecraft/core/Holder	net/minecraft/class_6880	java.util.function.Supplier,net.minecraftforge.registries.tags.IReverseTag		
+net/minecraft/core/HolderSet	net/minecraft/class_6885	net.minecraftforge.common.extensions.IForgeHolderSet		
+net/minecraft/data/tags/IntrinsicHolderTagsProvider$IntrinsicTagAppender	net/minecraft/class_7889$class_7890	net.minecraftforge.common.extensions.IForgeIntrinsicHolderTagAppender		
+net/minecraft/data/tags/TagsProvider$TagAppender	net/minecraft/class_2474$class_5124	net.minecraftforge.common.extensions.IForgeTagAppender		
+net/minecraft/network/FriendlyByteBuf	net/minecraft/class_2540	net.minecraftforge.common.extensions.IForgeFriendlyByteBuf		
+net/minecraft/network/protocol/game/ClientboundCustomPayloadPacket	net/minecraft/class_2658	net.minecraftforge.network.ICustomPacket		
+net/minecraft/network/protocol/game/ServerboundCustomPayloadPacket	net/minecraft/class_2817	net.minecraftforge.network.ICustomPacket		
+net/minecraft/network/protocol/login/ClientboundCustomQueryPacket	net/minecraft/class_2899	net.minecraftforge.network.ICustomPacket		
+net/minecraft/network/protocol/login/ServerboundCustomQueryPacket	net/minecraft/class_2913	net.minecraftforge.network.ICustomPacket		
+net/minecraft/resources/ResourceKey	net/minecraft/class_5321	java.lang.Comparable		
+net/minecraft/server/packs/PackResources	net/minecraft/class_3262	net.minecraftforge.common.extensions.IForgePackResources		
+net/minecraft/tags/TagBuilder	net/minecraft/class_3495	net.minecraftforge.common.extensions.IForgeRawTagBuilder		
+net/minecraft/world/effect/MobEffect	net/minecraft/class_1291	net.minecraftforge.common.extensions.IForgeMobEffect		
+net/minecraft/world/effect/MobEffectInstance	net/minecraft/class_1293	net.minecraftforge.common.extensions.IForgeMobEffectInstance		
+net/minecraft/world/entity/Entity	net/minecraft/class_1297	net.minecraftforge.common.extensions.IForgeEntity	net.minecraftforge.common.capabilities.CapabilityProvider  (vanilla java.lang.Object)	
+net/minecraft/world/entity/LivingEntity	net/minecraft/class_1309	net.minecraftforge.common.extensions.IForgeLivingEntity		
+net/minecraft/world/entity/MobCategory	net/minecraft/class_1311	net.minecraftforge.common.IExtensibleEnum		
+net/minecraft/world/entity/SpawnPlacements$Type	net/minecraft/class_1317$class_1319	net.minecraftforge.common.IExtensibleEnum		
+net/minecraft/world/entity/animal/MushroomCow	net/minecraft/class_1438	net.minecraftforge.common.IForgeShearable		
+net/minecraft/world/entity/animal/Sheep	net/minecraft/class_1472	net.minecraftforge.common.IForgeShearable		
+net/minecraft/world/entity/animal/SnowGolem	net/minecraft/class_1473	net.minecraftforge.common.IForgeShearable		
+net/minecraft/world/entity/boss/EnderDragonPart	net/minecraft/class_1508		net.minecraftforge.entity.PartEntity  (vanilla net.minecraft.world.entity.Entity)	
+net/minecraft/world/entity/player/Player	net/minecraft/class_1657	net.minecraftforge.common.extensions.IForgePlayer		
+net/minecraft/world/entity/raid/Raid$RaiderType	net/minecraft/class_3765$class_3766	net.minecraftforge.common.IExtensibleEnum		
+net/minecraft/world/entity/vehicle/AbstractMinecart	net/minecraft/class_1688	net.minecraftforge.common.extensions.IForgeAbstractMinecart		
+net/minecraft/world/entity/vehicle/Boat	net/minecraft/class_1690	net.minecraftforge.common.extensions.IForgeBoat		
+net/minecraft/world/inventory/MenuType	net/minecraft/class_3917	net.minecraftforge.common.extensions.IForgeMenuType		
+net/minecraft/world/inventory/RecipeBookType	net/minecraft/class_5421	net.minecraftforge.common.IExtensibleEnum		
+net/minecraft/world/item/DispensibleContainerItem	net/minecraft/class_5633	net.minecraftforge.common.extensions.IForgeDispensibleContainerItem		
+net/minecraft/world/item/FireworkRocketItem$Shape	net/minecraft/class_1781$class_1782	net.minecraftforge.common.IExtensibleEnum		
+net/minecraft/world/item/Item	net/minecraft/class_1792	net.minecraftforge.common.extensions.IForgeItem		
+net/minecraft/world/item/ItemDisplayContext	net/minecraft/class_811	net.minecraftforge.common.IExtensibleEnum		
+net/minecraft/world/item/ItemStack	net/minecraft/class_1799	net.minecraftforge.common.extensions.IForgeItemStack	net.minecraftforge.common.capabilities.CapabilityProvider  (vanilla java.lang.Object)	
+net/minecraft/world/item/Rarity	net/minecraft/class_1814	net.minecraftforge.common.IExtensibleEnum		
+net/minecraft/world/item/alchemy/Potion	net/minecraft/class_1842	net.minecraftforge.common.extensions.IForgePotion		
+net/minecraft/world/item/crafting/RecipeSerializer	net/minecraft/class_1865	net.minecraftforge.common.extensions.IForgeRecipeSerializer		
+net/minecraft/world/item/crafting/ShapedRecipe	net/minecraft/class_1869	net.minecraftforge.common.crafting.IShapedRecipe		
+net/minecraft/world/item/enchantment/Enchantment	net/minecraft/class_1887	net.minecraftforge.common.extensions.IForgeEnchantment		
+net/minecraft/world/item/enchantment/EnchantmentCategory	net/minecraft/class_1886	net.minecraftforge.common.IExtensibleEnum		
+net/minecraft/world/level/BlockAndTintGetter	net/minecraft/class_1920	net.minecraftforge.client.extensions.IForgeBlockAndTintGetter		
+net/minecraft/world/level/BlockGetter	net/minecraft/class_1922	net.minecraftforge.common.extensions.IForgeBlockGetter		
+net/minecraft/world/level/Level	net/minecraft/class_1937	net.minecraftforge.common.extensions.IForgeLevel	net.minecraftforge.common.capabilities.CapabilityProvider  (vanilla java.lang.Object)	
+net/minecraft/world/level/biome/BiomeSpecialEffects$GrassColorModifier	net/minecraft/class_4763$class_5486	net.minecraftforge.common.IExtensibleEnum		
+net/minecraft/world/level/block/BambooStalkBlock	net/minecraft/class_2211	net.minecraftforge.common.IPlantable		
+net/minecraft/world/level/block/BaseRailBlock	net/minecraft/class_2241	net.minecraftforge.common.extensions.IForgeBaseRailBlock		
+net/minecraft/world/level/block/Block	net/minecraft/class_2248	net.minecraftforge.common.extensions.IForgeBlock		
+net/minecraft/world/level/block/BucketPickup	net/minecraft/class_2263	net.minecraftforge.common.extensions.IForgeBucketPickup		
+net/minecraft/world/level/block/BushBlock	net/minecraft/class_2261	net.minecraftforge.common.IPlantable		
+net/minecraft/world/level/block/CactusBlock	net/minecraft/class_2266	net.minecraftforge.common.IPlantable		
+net/minecraft/world/level/block/DeadBushBlock	net/minecraft/class_2311	net.minecraftforge.common.IForgeShearable		
+net/minecraft/world/level/block/LeavesBlock	net/minecraft/class_2397	net.minecraftforge.common.IForgeShearable		
+net/minecraft/world/level/block/SeagrassBlock	net/minecraft/class_2476	net.minecraftforge.common.IForgeShearable		
+net/minecraft/world/level/block/StemGrownBlock	net/minecraft/class_2511	net.minecraftforge.common.IPlantable		
+net/minecraft/world/level/block/SugarCaneBlock	net/minecraft/class_2523	net.minecraftforge.common.IPlantable		
+net/minecraft/world/level/block/TallGrassBlock	net/minecraft/class_2526	net.minecraftforge.common.IForgeShearable		
+net/minecraft/world/level/block/VineBlock	net/minecraft/class_2541	net.minecraftforge.common.IForgeShearable		
+net/minecraft/world/level/block/WebBlock	net/minecraft/class_2560	net.minecraftforge.common.IForgeShearable		
+net/minecraft/world/level/block/entity/BlockEntity	net/minecraft/class_2586	net.minecraftforge.common.extensions.IForgeBlockEntity	net.minecraftforge.common.capabilities.CapabilityProvider  (vanilla java.lang.Object)	
+net/minecraft/world/level/block/state/BlockState	net/minecraft/class_2680	net.minecraftforge.common.extensions.IForgeBlockState		
+net/minecraft/world/level/chunk/LevelChunk	net/minecraft/class_2818	net.minecraftforge.common.capabilities.ICapabilityProviderImpl		
+net/minecraft/world/level/material/Fluid	net/minecraft/class_3611	net.minecraftforge.common.extensions.IForgeFluid		
+net/minecraft/world/level/material/FluidState	net/minecraft/class_3610	net.minecraftforge.common.extensions.IForgeFluidState		
+net/minecraft/world/level/pathfinder/BlockPathTypes	net/minecraft/class_7	net.minecraftforge.common.IExtensibleEnum		
+net/minecraft/world/level/portal/PortalForcer	net/minecraft/class_1946	net.minecraftforge.common.util.ITeleporter		
+net/minecraft/world/level/storage/LevelSummary	net/minecraft/class_34	net.minecraftforge.common.extensions.IForgeLevelSummary		

@@ -207,8 +207,10 @@ jobs:
 
       # --info：断言消息与夹具路径都在这个级别；没有它，一条「期望 A 实际 B」看不出
       # 是夹具写错了还是投影丢了东西。失败不提前退出，报告要完整。
+      # 不许加 continue-on-error：它让 conclusion 永远是 success，
+      # 于是「probe 绿」既可能是真通过、也可能是真失败——两条路读出来一样。
+      # 派这个 job 的人要的是判定，不是不挡路；不挡路的形态另有一个 job。
       - name: Run the named tests
-        continue-on-error: true
         run: >
           ./gradlew --no-daemon --max-workers=2
           -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"

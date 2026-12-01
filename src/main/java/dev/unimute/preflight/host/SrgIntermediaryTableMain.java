@@ -239,9 +239,9 @@ public final class SrgIntermediaryTableMain {
                 "table=" + tablePath.getFileName(),
                 "table.sha256=" + sha,
                 "format=tiny-v2",
-                "source.srg.path=" + tsrg.toAbsolutePath(),
+                "source.srg.name=" + tsrg.getFileName(),
                 "source.srg.sha256=" + sha256(Files.readAllBytes(tsrg)),
-                "source.intermediary.path=" + tiny.toAbsolutePath(),
+                "source.intermediary.name=" + tiny.getFileName(),
                 "source.intermediary.sha256=" + sha256(Files.readAllBytes(tiny)),
                 "generator=" + SrgIntermediaryTableMain.class.getName(),
                 "generator.class.sha256=" + generatorSha(),
@@ -257,6 +257,7 @@ public final class SrgIntermediaryTableMain {
                 "skipped.classes.no.intermediary=" + counts[4],
                 "skipped.descriptor.srg-untranslated=" + counts[2],
                 "");
+        ProvenancePaths.requireNoAbsolutePaths(provenance, tablePath.getFileName().toString());
         Files.write(
                 out.resolve(tablePath.getFileName().toString().replace(".tiny", ".properties")),
                 provenance.getBytes(StandardCharsets.UTF_8));

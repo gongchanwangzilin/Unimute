@@ -291,14 +291,14 @@ public final class ForgePatchSurfaceMain {
                 "columns=kind,class,member,descriptor,note,vanillaAccess,patchedAccess",
                 "access.encoding=asm-opcodes-decimal",
                 "namespace=intermediary",
-                "source.vanilla.path=" + vanillaJar.toAbsolutePath(),
+                "source.vanilla.name=" + vanillaJar.getFileName(),
                 "source.vanilla.sha256=" + sha256(Files.readAllBytes(vanillaJar)),
                 "source.vanilla.classes=" + vanilla.size(),
-                "source.patched.path=" + patchedJar.toAbsolutePath(),
+                "source.patched.name=" + patchedJar.getFileName(),
                 "source.patched.sha256=" + sha256(Files.readAllBytes(patchedJar)),
                 "source.patched.classes=" + patched.size(),
                 "source.patched.namespace=official->intermediary",
-                "source.mappings.path=" + mappings.toAbsolutePath(),
+                "source.mappings.name=" + mappings.getFileName(),
                 "source.mappings.sha256=" + sha256(Files.readAllBytes(mappings)),
                 "source.to.srg=" + (options.containsKey("to-srg") ? options.get("to-srg") : "none"),
                 "source.member.mappings=" + (options.containsKey("member-mappings")
@@ -333,6 +333,7 @@ public final class ForgePatchSurfaceMain {
                 "skipped.reason=" + (skipped.isEmpty() ? "none" : "补丁侧的类名投影不成 intermediary（无对照）"),
                 "");
         Path properties = out.resolve(table.getFileName().toString().replace(".tsv", ".properties"));
+        ProvenancePaths.requireNoAbsolutePaths(provenance, properties.getFileName().toString());
         Files.write(properties, provenance.getBytes(StandardCharsets.UTF_8));
 
         System.out.println("surface resolved scoped=" + tiers[Tier.SCOPED.ordinal()]

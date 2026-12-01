@@ -119,10 +119,10 @@ public final class MojmapIntermediaryTableMain {
                 "namespaces=" + TinyTableShape.of(TINY_HEADER).namespaceList(),
                 "member.descriptor.namespace=" + TinyTableShape.of(TINY_HEADER).memberDescriptorNamespace(),
                 "member.columns=mojmap-desc+mojmap-name+intermediary-name",
-                "source.mojmap.path=" + proguard.toAbsolutePath(),
+                "source.mojmap.name=" + proguard.getFileName(),
                 "source.mojmap.sha256=" + sha256(Files.readAllBytes(proguard)),
                 "source.mojmap.classes=" + toMojmap.classCount(),
-                "source.intermediary.path=" + tiny.toAbsolutePath(),
+                "source.intermediary.name=" + tiny.getFileName(),
                 "source.intermediary.sha256=" + sha256(Files.readAllBytes(tiny)),
                 "source.intermediary.classes=" + toIntermediary.classCount(),
                 "generator=" + MojmapIntermediaryTableMain.class.getName(),
@@ -139,6 +139,7 @@ public final class MojmapIntermediaryTableMain {
                 "members.joined=" + mappedMembers,
                 "");
         Path properties = out.resolve(table.getFileName().toString().replace(".tiny", ".properties"));
+        ProvenancePaths.requireNoAbsolutePaths(provenance, table.getFileName().toString());
         Files.write(properties, provenance.getBytes(StandardCharsets.UTF_8));
         System.out.println("table " + table);
         System.out.println("properties " + properties);

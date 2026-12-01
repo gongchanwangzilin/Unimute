@@ -247,32 +247,46 @@ abstract class SelectorParser implements InjectionAnnotationParser {
                         constants, plans, rejections);
                 continue;
             }
-            switch (BareNameExpansion.expand(context.inventory(), targetClass, bare)) {
-                case BareNameExpansion.Result.Unresolvable unresolvable -> rejections.add(refuse(context,
-                        InjectionRejectionCode.TARGET_CLASS_ABSENT,
-                        "宿主清单里没有目标类 " + unresolvable.targetClass() + "，无法核对裸名选择器 " + bare
-                                + "；" + unresolvable.reason()));
-                case BareNameExpansion.Result.Absent absent -> rejections.add(refuse(context,
-                        InjectionRejectionCode.TARGET_METHOD_ABSENT,
-                        "@" + annotationName() + " 的裸名选择器 " + absent.name() + " 在 " + absent.targetClass()
-                                + " 的成员表（含父类与接口，" + absent.declaredMethods() + " 条方法）里没有任何同名方法。"
-                                + "上游按名字匹配全部重载；该类的成员表在我们手里，查过全表都没有这个名字，"
-                                + "所以这是成员真的不存在，不是我们没看见"));
-                case BareNameExpansion.Result.Expanded expanded -> {
-                    for (String resolved : expanded.methods()) {
-                        // 计划里的 selector 保留制品原文（裸名），落点写解析出来的重载：台账上一眼能看出
-                        // 「这条是按名字展开的」，而不是以为模组写了一个带描述符的选择器。
-                        Optional<Member> parsed = Member.parse(resolved);
-                        if (parsed.isEmpty()) {
-                            rejections.add(refuse(context, InjectionRejectionCode.SELECTOR_MALFORMED,
-                                    "成员表里的 " + resolved + " 解析不出 name+descriptor：清单本身有病，"
-                                            + "不能静默丢掉这个重载"));
-                            continue;
+            // 裸名进字节查找之前先翻：制品写的是 mojmap/yarn 名（`initWidgets`），宿主成员表里是
+            // `method_*`，不翻的话「名字在、我们看不见」会被记成「成员不存在」——归因直接指向模组。
+            // 一个裸名在宿主里可能对应**多个**名字（同一 mojmap 名的各重载各叫各的），所以逐个展开再合并：
+            // 只用一个名字就会替模组少注入其余重载。
+            java.util.Set<String> hostNames = context.bareNames(targetClass, bare);
+            boolean expandedAny = false;
+            String absentTrace = "";
+            for (String hostName : hostNames) {
+                switch (BareNameExpansion.expand(context.inventory(), targetClass, hostName)) {
+                    case BareNameExpansion.Result.Unresolvable unresolvable -> rejections.add(refuse(context,
+                            InjectionRejectionCode.TARGET_CLASS_ABSENT,
+                            "宿主清单里没有目标类 " + unresolvable.targetClass() + "，无法核对裸名选择器 " + bare
+                                    + (hostName.equals(bare) ? "" : "（按投影后的 " + hostName + " 查）")
+                                    + "；" + unresolvable.reason()));
+                    case BareNameExpansion.Result.Absent absent -> absentTrace = "在 " + absent.targetClass()
+                            + " 的成员表（含父类与接口，" + absent.declaredMethods() + " 条方法）里没有任何同名方法"
+                            + (hostName.equals(bare) ? "" : "（制品写 " + bare + "，投影成 " + hostName + " 后查）");
+                    case BareNameExpansion.Result.Expanded expanded -> {
+                        expandedAny = true;
+                        for (String resolved : expanded.methods()) {
+                            // 计划里的 selector 保留制品原文（裸名），落点写解析出来的重载：台账上一眼能看出
+                            // 「这条是按名字展开的」，而不是以为模组写了一个带描述符的选择器。
+                            Optional<Member> parsed = Member.parse(resolved);
+                            if (parsed.isEmpty()) {
+                                rejections.add(refuse(context, InjectionRejectionCode.SELECTOR_MALFORMED,
+                                        "成员表里的 " + resolved + " 解析不出 name+descriptor：清单本身有病，"
+                                                + "不能静默丢掉这个重载"));
+                                continue;
+                            }
+                            collect(context, selector, parsed.get(), at, slice, cancellable, locals, require, expect,
+                                    allow, constants, plans, rejections);
                         }
-                        collect(context, selector, parsed.get(), at, slice, cancellable, locals, require, expect,
-                                allow, constants, plans, rejections);
                     }
                 }
+            }
+            if (!expandedAny && !absentTrace.isEmpty()) {
+                rejections.add(refuse(context, InjectionRejectionCode.TARGET_METHOD_ABSENT,
+                        "@" + annotationName() + " 的裸名选择器 " + bare + " " + absentTrace
+                                + "。上游按名字匹配全部重载；该类的成员表在我们手里，查过全表都没有这个名字，"
+                                + "所以这是成员真的不存在，不是我们没看见"));
             }
         }
     }

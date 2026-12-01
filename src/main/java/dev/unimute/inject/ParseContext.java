@@ -48,6 +48,13 @@ record ParseContext(
                 .orElse(requestedMember);
     }
 
+    /** 裸名在宿主命名空间里的一组拼写；翻译器说不翻（空集）时就是制品原文。 */
+    java.util.Set<String> bareNames(String translatedTargetClass, String requestedName) {
+        java.util.Set<String> translated =
+                translation.translateBareName(mixinClassInternal(), translatedTargetClass, requestedName);
+        return translated.isEmpty() ? java.util.Set.of(requestedName) : translated;
+    }
+
     /**
      * 成员名的翻译：命中就换名，未命中保留原文。描述符始终由调用方保留，翻译只换名字。
      */

@@ -150,6 +150,78 @@ public final class SrgMemberProjection implements TargetNameTranslation {
         return project(translatedClassInternal, requestedName, requestedDescriptor).map(Projected::name);
     }
 
+    /**
+     * 裸名（无描述符）的翻译：一个制品的裸名对应宿主里的<b>一组</b>名字。
+     *
+     * <p>裸名的语义是「该名字的全部重载」，而同一个 mojmap 名下的各重载在宿主里各叫各的 {@code method_*}。
+     * 所以这里回集合而不是单个名字：只回一个，调用方就会替模组少注入其余重载。
+     *
+     * <p>三态与带描述符那一路一致：表里有这一族就翻（{@code Mapped}）；类在表里、名字本来就叫这个就是 identity
+     * （{@code Set.of(name)}）；类根本不在表里（模组自有类、JDK、Netty 这类非 MC 库）交回空集——**「不翻」**，
+     * 调用方按原文核对，不许记成成员不存在。
+     */
+    @Override
+    public Set<String> translateBareName(
+            String mixinClassInternal, String translatedClassInternal, String requestedName) {
+        if (hasSrgPrefix(requestedName)) {
+            Optional<String> srg = srgBareName(translatedClassInternal, requestedName);
+            return srg.map(Set::of).orElseGet(Set::of);
+        }
+        for (HostNameMappings table : memberTables) {
+            Optional<Set<String>> answer = bareNameIn(table, translatedClassInternal, requestedName);
+            if (answer.isPresent()) {
+                return answer.get();
+            }
+        }
+        return Set.of();
+    }
+
+    /** SRG 裸名 → 官方名：{@code officialCandidates} 全表候选，唯一才采用（多候选是不同类上的同名成员，不猜）。 */
+    private Optional<String> srgBareName(String translatedClassInternal, String requestedName) {
+        Matcher srg = SRG_NAME.matcher(requestedName);
+        String name = srg.find() ? srg.group() : requestedName;
+        Optional<String> local = mappings.flatMap(table -> table.officialMember(translatedClassInternal, name));
+        if (local.isPresent()) {
+            return local;
+        }
+        return mappings.map(table -> table.officialCandidates(translatedClassInternal, name))
+                .filter(candidates -> candidates.size() == 1)
+                .map(candidates -> candidates.get(0));
+    }
+
+    /**
+     * 一张表回答一个裸名。空 Optional = 「这张表不回答」（这个类不在表里）。
+     *
+     * <p>次序：方法的全部宿主名（可以多个，分别对应不同重载）→ 字段的唯一宿主名 → 名字本来就是宿主名（identity）
+     * → 表里这个类一条成员行都没有（identity）→ 表里有行但这个名字不在（缺席，交回空集让调用方按原文核对，
+     * 由它记 {@code TARGET_METHOD_ABSENT}）。
+     *
+     * <p><b>非 MC 类的免翻译判据就在第一句</b>：{@code sourceClassName} 查不到这个宿主类，说明这张表根本没覆盖它
+     * （{@code io/netty/**}、模组自有类、JDK）。这类成员名在任何命名空间里都叫原名，翻它就是把正常声明打成
+     * 缺席——反向重映射的回归正是这么来的。
+     */
+    private Optional<Set<String>> bareNameIn(
+            HostNameMappings table, String hostClassInternal, String name) {
+        Optional<String> artifactOwner = table.sourceClassName(hostClassInternal);
+        if (artifactOwner.isEmpty()) {
+            return Optional.empty();
+        }
+        String owner = artifactOwner.get();
+        List<String> methods = table.mappedMembersByName(owner, name, HostNameMappings.MemberKind.METHOD);
+        if (!methods.isEmpty()) {
+            return Optional.of(Set.copyOf(methods));
+        }
+        List<String> fields = table.mappedMembersByName(owner, name, HostNameMappings.MemberKind.FIELD);
+        if (fields.size() == 1) {
+            return Optional.of(Set.of(fields.get(0)));
+        }
+        if (!table.sourceMemberNames(owner, name, HostNameMappings.MemberKind.METHOD).isEmpty()
+                || !table.sourceMemberNames(owner, name, HostNameMappings.MemberKind.FIELD).isEmpty()) {
+            return Optional.of(Set.of(name));
+        }
+        return table.memberRowCount(owner) == 0 ? Optional.of(Set.of(name)) : Optional.empty();
+    }
+
     /** 一次投影的结果：宿主命名空间里的成员名与描述符（描述符里的类名一并翻到宿主命名空间）。 */
     private record Projected(String name, String descriptor) {}
 

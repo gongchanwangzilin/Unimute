@@ -5,6 +5,7 @@ import dev.unimute.failure.CapabilityGapCodes;
 import dev.unimute.failure.FailureClassifier;
 import dev.unimute.failure.LoadRefusal;
 import dev.unimute.failure.Refusals;
+import dev.unimute.inject.TargetNameTranslation;
 import dev.unimute.ir.UmIr;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -37,6 +38,56 @@ import java.util.TreeSet;
 public final class MixinPreflight {
 
     private static final Set<UmIr.InjectionStrategy> EXCLUSIVE_STRATEGIES = Set.of(UmIr.InjectionStrategy.OVERWRITE);
+
+    /**
+     * 目标名的翻译入口（成员名与描述符里的类型 → 宿主命名空间），由装配方注入。
+     *
+     * <p><b>为什么预检也要翻</b>：plan 路的 selector 是模组原文（{@code class_1309#die} 这种 mojmap 成员名），
+     * 而宿主成员表按 intermediary 建。不翻的话，一条本来能落地的声明会在预检就被判成
+     * {@code MIXIN_TARGET_MEMBER_UNRESOLVED}——一条把我们的视野写成「模组目标不存在」的假缺口，
+     * 而且它发生在注入之前，注入侧翻不翻都救不回来。产品路实测：成员级拒绝里 208 条在这一路。
+     *
+     * <p>默认 {@link TargetNameTranslation#IDENTITY}：没有装配翻译时行为与引入这一维之前逐字相同。
+     */
+    private final TargetNameTranslation translation;
+
+    /** 不接翻译：成员名按字面量核对。 */
+    public MixinPreflight() {
+        this(TargetNameTranslation.IDENTITY);
+    }
+
+    public MixinPreflight(TargetNameTranslation translation) {
+        this.translation = java.util.Objects.requireNonNull(translation, "mixinPreflight.translation");
+    }
+
+    /**
+     * 一条目标在宿主命名空间里的写法。
+     *
+     * @param hostClass  宿主类内部名（翻译不出时就是制品原文）
+     * @param hostMember 宿主成员 {@code name+descriptor}（翻译不出时就是制品原文）
+     */
+    private record HostTarget(String hostClass, String hostMember) {}
+
+    /**
+     * 把一条注入目标翻到宿主命名空间。<b>类与成员都翻</b>，且两处落点（解析与插槽键）共用这一份，
+     * 不各写一份：两份翻译一旦分叉，预检说「成员存在」而静态计划按另一个名字记插槽，冲突判定就会漏。
+     */
+    private HostTarget translated(UmIr.MixinClass mixinClass, UmIr.InjectionTarget target) {
+        String mixinInternal = mixinClass.className().replace('.', '/');
+        // 翻译入口按内部名（`net/minecraft/class_433`）认名字，而 UMIR 里的目标类写成点分（`net.minecraft.class_433`）。
+        // 两种写法都要能进来：只认一种的话，另一个形态会一路「翻译不出」而不报错——判据从上线起不生效的那种形状。
+        String requestedInternal = target.targetClass().replace('.', '/');
+        String translatedInternal = switch (translation.translate(requestedInternal)) {
+            case TargetNameTranslation.Outcome.Translated translated -> translated.internalName();
+            // 制品自有类按原名找；「索引没覆盖」与「本版本确实没有」都不是这里能判的，原样交给下游带码拒绝。
+            case TargetNameTranslation.Outcome.ModOwnClass own -> own.internalName();
+            case TargetNameTranslation.Outcome.NotInVersion absent -> requestedInternal;
+            case TargetNameTranslation.Outcome.NotIndexed absent -> requestedInternal;
+        };
+        String hostMember = translation.translateMember(mixinInternal, translatedInternal, target.member())
+                .orElse(target.member());
+        return new HostTarget(translatedInternal.replace('/', '.'), hostMember);
+    }
 
     /**
      * 一个模组对一个插槽的占用声明，用于后续静态计划。
@@ -251,8 +302,12 @@ public final class MixinPreflight {
                     continue;
                 }
                 for (UmIr.InjectionTarget target : mixinClass.injectionTargets()) {
+                    // 进索引之前翻到宿主命名空间：制品写 mojmap 成员名（`die` / `getHeldItem`），
+                    // 宿主成员表是 intermediary（`method_*`）。按原文查必然落空，而落空会被写成
+                    // 「模组的目标不存在」——归因指向模组，实际是我们的名字坐标系没转。
+                    HostTarget host = translated(mixinClass, target);
                     InjectionTargetRegistry.Resolution resolution =
-                            registry.resolve(target.targetClass(), target.member());
+                            registry.resolve(host.hostClass(), host.hostMember());
                     if (!(resolution instanceof InjectionTargetRegistry.Resolution.Unresolved unresolved)) {
                         continue;
                     }
@@ -509,12 +564,15 @@ public final class MixinPreflight {
                                 + target.member() + "|" + target.origin().path() + "|" + target.origin().pointer())) {
                             continue;
                         }
-                        String key = target.targetClass() + "#" + target.member();
+                        // 插槽键也按宿主命名空间记：两个模组一个写 mojmap、一个写 intermediary 时，
+                        // 只有翻到同一套名字才可能撞在同一个键上——否则真实的 @Overwrite 冲突会静默漏判。
+                        HostTarget host = translated(mixinClass, target);
+                        String key = host.hostClass() + "#" + host.hostMember();
                         bySlot.computeIfAbsent(key, ignored -> new ArrayList<>())
                                 .add(new SlotClaim(
                                         mod.mod().id(),
-                                        target.targetClass(),
-                                        target.member(),
+                                        host.hostClass(),
+                                        host.hostMember(),
                                         target.strategy(),
                                         mod.side(),
                                         target.origin(),

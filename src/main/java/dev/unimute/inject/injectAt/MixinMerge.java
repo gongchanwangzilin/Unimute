@@ -95,7 +95,8 @@ public final class MixinMerge {
             byte[] mixinBytes,
             List<InjectionPlan> plans,
             Map<String, byte[]> relatives) {
-        return merge(hostBytes, hostInternal, mixinBytes, plans, relatives, Set.of(), Map.of());
+        return mergeHandlers(hostBytes, hostInternal, mixinBytes, handlerNames(plans), relatives, Set.of(), Map.of(),
+                java.util.function.UnaryOperator.identity(), unused -> { });
     }
 
     public static Result merge(
@@ -105,7 +106,8 @@ public final class MixinMerge {
             List<InjectionPlan> plans,
             Map<String, byte[]> relatives,
             Set<String> keptOut) {
-        return merge(hostBytes, hostInternal, mixinBytes, plans, relatives, keptOut, Map.of());
+        return mergeHandlers(hostBytes, hostInternal, mixinBytes, handlerNames(plans), relatives, keptOut, Map.of(),
+                java.util.function.UnaryOperator.identity(), unused -> { });
     }
 
     /**
@@ -127,8 +129,8 @@ public final class MixinMerge {
             Map<String, byte[]> relatives,
             Set<String> keptOut,
             Map<String, byte[]> classTable) {
-        return merge(hostBytes, hostInternal, mixinBytes, plans, relatives, keptOut, classTable,
-                unused -> { });
+        return mergeHandlers(hostBytes, hostInternal, mixinBytes, handlerNames(plans), relatives, keptOut, classTable,
+                java.util.function.UnaryOperator.identity(), unused -> { });
     }
 
     /**
@@ -147,7 +149,7 @@ public final class MixinMerge {
             Set<String> keptOut,
             Map<String, byte[]> classTable,
             java.util.function.Consumer<String> renameSink) {
-        return merge(hostBytes, hostInternal, mixinBytes, plans, relatives, keptOut, classTable,
+        return mergeHandlers(hostBytes, hostInternal, mixinBytes, handlerNames(plans), relatives, keptOut, classTable,
                 java.util.function.UnaryOperator.identity(), renameSink);
     }
 
@@ -162,11 +164,19 @@ public final class MixinMerge {
      *
      * @param memberProjection 成员键 → 宿主命名空间的键；翻不了时原样返回，{@code null} 退回原键
      */
-    public static Result merge(
+    /**
+     * 计划 → 处理器成员名。合入只关心「哪些成员要搬」，与注解种类无关：实参族（{@code @ModifyArg} 一族）
+     * 的实例处理器要落地，同样得先把它搬进宿主，否则调用点压进去的 {@code this} 是个不存在的接收者。
+     */
+    public static java.util.List<String> handlerNames(List<InjectionPlan> plans) {
+        return plans.stream().map(InjectionPlan::handler).toList();
+    }
+
+    public static Result mergeHandlers(
             byte[] hostBytes,
             String hostInternal,
             byte[] mixinBytes,
-            List<InjectionPlan> plans,
+            java.util.Collection<String> handlerMembers,
             Map<String, byte[]> relatives,
             Set<String> keptOut,
             Map<String, byte[]> classTable,
@@ -196,10 +206,7 @@ public final class MixinMerge {
             return refuseMixinUnreadable(malformed);
         }
 
-        Set<String> needed = new LinkedHashSet<>();
-        for (InjectionPlan plan : plans) {
-            needed.add(plan.handler());
-        }
+        Set<String> needed = new LinkedHashSet<>(handlerMembers);
         Closure closure = closure(tree, needed);
         if (closure.problem().isPresent()) {
             return new Refused(closure.problemCode().orElse(TransformRejectionCode.MERGE_MEMBER_ABSENT),
@@ -306,8 +313,7 @@ public final class MixinMerge {
         }
 
         Map<String, HandlerMethod> handlers = new TreeMap<>();
-        for (InjectionPlan plan : plans) {
-            String key = plan.handler();
+        for (String key : handlerMembers) {
             if (keptOut.contains(key)) {
                 continue;
             }
@@ -318,7 +324,7 @@ public final class MixinMerge {
             // 描述符必须跟 Copier 写出去的那份一致：合入后成员签名里凡是「混响类自身」的类型都会被换成宿主类，
             // 而发调用处压进第一个形参位的是宿主的 this。登记原样描述符会让两句话对不上——宿主类地址被塞进
             // 一个仍写着混响类的形参，校验器判 Argument 1: expected Lmixin; but found Lhost;。
-            handlers.put(plan.sourceRef().mixinClass() + "#" + key, new HandlerMethod(
+            handlers.put(mixin.name().replace('/', '.') + "#" + key, new HandlerMethod(
                     hostInternal, methodNames.get(key), remap.descriptor(member.descriptor()),
                     member.access(), false, member.coerced()));
         }
@@ -394,15 +400,6 @@ public final class MixinMerge {
             }
         }
         return local;
-    }
-
-    private static boolean isHandler(List<InjectionPlan> plans, String key) {
-        for (InjectionPlan plan : plans) {
-            if (plan.handler().equals(key)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /**

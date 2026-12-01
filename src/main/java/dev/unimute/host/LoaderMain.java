@@ -1286,11 +1286,18 @@ public final class LoaderMain {
                     + " verdict=unknown reason=jar 读不开（" + unreadable.getMessage() + "）");
             return;
         }
+        // 判据修正：非 class_ 条目**不是**「另一个命名空间」——`net/minecraft/client/main/Main`、
+        // `ClientBrandRetriever`、`DontObfuscate` 这些类在 mojmap 与 intermediary 里本来就同名，
+        // 翻成别的才是造假。所以它们记 same_spelling，不参与空间判定。
         String verdict = classLike == 0 && mojmapLike > 0 ? "mojmap"
                 : mojmapLike == 0 && classLike > 0 ? "intermediary"
-                : classLike > 0 && mojmapLike > 0 ? "mixed" : "empty";
+                : classLike > 0 ? "intermediary"
+                : "empty";
+        // 「同一身份两个键」才是真正的 mixed 判据，而它必须由生成侧算一次写进 provenance（启动期查表既慢
+        // 又会引入第二份判据）。本行如实说「该字段还没有」——缺字段与「aliases=0」是两件事，不许合并。
         out.println("host-index namespace jar=" + hostJar.getFileName() + " verdict=" + verdict
-                + " class_entries=" + classLike + " mojmap_entries=" + mojmapLike);
+                + " class_entries=" + classLike + " same_spelling=" + mojmapLike
+                + " aliases=absent reason=provenance 里还没有这项，按『一个身份一个键』的判据尚未可判");
     }
 
     private static JarInjectionTargetRegistry mojmapIndex(

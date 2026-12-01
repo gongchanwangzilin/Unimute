@@ -1,0 +1,54 @@
+{
+  "format": "unimute-symtab/1",
+  "version": "26.3-snapshot-2",
+  "namespace": "official",
+  "contentSha256": "8a05f9a05be1adcda5487ce4624ac3190a51d7f079af3540dc0706c4a34990e1",
+  "file": "26.3-snapshot-2--8a05f9a05be1.symtab.gz",
+  "generatedAt": "2026-12-01T17:37:26Z",
+  "generator": {
+    "name": "tools/symtab/gen_symtab.py",
+    "sha256": "c2e05ede2d0fa104a983042f5f3b3b50ff2da56d86468eb510f3a58e27795142"
+  },
+  "sources": {
+    "jar": "D:/Minecraft/meta/versions/26.3-snapshot-2/26.3-snapshot-2.jar",
+    "jarSha256": "df36db5e99d3d58d541af105d6066d6185fe841523a04955c8884521e86af59e",
+    "jarBytes": 40321754,
+    "note": "本机语料里的 26.3 快照 2 客户端 jar。自 26.1 起官方不再混淆，类与成员本来就是官方名，因此这一份不需要任何映射表。只读引用，不写回。",
+    "mapping": null,
+    "mappingSha256": null,
+    "mappingNamespace": null
+  },
+  "scope": {
+    "prefixes": [
+      "net/minecraft/"
+    ],
+    "scannedClasses": 11028,
+    "keptClasses": 10445,
+    "excludedOutsideScope": 583,
+    "scannedMembers": 145697,
+    "keptMembersNote": "上面 counts.members 只数作用域内的类；scannedMembers 是整只 jar 的成员数，两者之差就是 excludedOutsideScope 那些类自己的成员。两个数都写出来，是为了让「表里怎么比 jar 少了」能被自己解释，而不是要读者去猜。",
+    "excludedMeans": "客户端 jar 里不属于 net/minecraft/ 的类（加载器、语言适配层等）。库提供的类型（brigadier/joml/guava）本来就不在 jar 里，不在统计内。"
+  },
+  "classNames": {
+    "mapped": 0,
+    "identity": 11028,
+    "absent": 0
+  },
+  "memberNames": {
+    "explicit": 145697,
+    "propagated": 0,
+    "identity": 0,
+    "aliased": 0,
+    "conflicts": 0,
+    "collisions": 0,
+    "unrepresentable": 0
+  },
+  "counts": {
+    "classes": 10445,
+    "members": 138161,
+    "methods": 90908,
+    "fields": 47253,
+    "aliases": 0,
+    "aliasMeans": "上游映射表在同一个成员上登记了两个名字（记录组件 comp_NNNN 与方法名 method_NNNN，或多条接口各登记一个）。表里保留主名，另一个名字记为别名：查任何一个名字都算「有这个成员」，跨版本比对也按「主名或别名命中」算既有，两种登记都不会被读成缺席。"
+  }
+}

@@ -347,14 +347,13 @@ public final class MixinPreflight {
                         // 「类查不到」这一个码的归因由索引完整度决定：索引完整时它说的是「本版本确实没有这个类」
                         // （模组缺陷），索引不完整时它说的是「我们没看清」（加载器缺陷，举证责任在我们）。
                         // 把它无条件折进能力缺口桶，"分清模组缺陷与加载器缺陷"这条能力就退化成常量。
-                        // 归因读证据，不读码名：产物侧的那个码在到达这里之前已经被按视野完整度
-                        // 换过一次名（Refusals 的改写点），拿码名去比永远为假，下面两个覆盖度分支
-                        // 就成了不可达代码。视野是否完整由 refusal 自带的 view 结构性给出。
-                        boolean absentClass = unresolved.refusal().view().complete();
-                        // 畸形选择器（{@code "(I)V"}、"tick("、"tick()Vgarbage"）是**模组把字写坏了**，
-                        // 与我们的索引完整度无关：宿主清单再全，那段文本也不构成 name+descriptor。
-                        // 所以这一档不查 coverage——让 coverage 决定它的归因，会把「模组写错」记成「我们没看清」，
-                        // 那正是「把我们的债算成模组的错」的反向版本，代价同样是最贵的那种。
+                        // 一次判定，两档结局：视野完整 → 我们有权说「本版本确实没这个类」，制品事实归模组；
+                        // 视野不完整 → 我们无权说，同一个制品事实归我方债。只算这一个谓词，不许再拿 coverage
+                        // 另算一个布尔去和它做与运算——那正是「某谓词与其自身的否定相与」这种不可达分支的来源。
+                        boolean canAssertAbsence = unresolved.refusal().view().complete();
+                        // 这一档管的是「目标类在制品眼里没落地」那一族；畸形选择器是另一族，见下。
+                        boolean absentClass = CapabilityGapCodes.Code.MIXIN_TARGET_CLASS_UNRESOLVED.code()
+                                .equals(innerCode);
                         boolean modAuthoredSelector = CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_MALFORMED.code()
                                 .equals(innerCode);
                         InjectionTargetRegistry.ClassCoverage complete =
@@ -375,7 +374,7 @@ public final class MixinPreflight {
                                             "Mixin 声明里的成员选择器必须是 name+descriptor",
                                             List.of(target.origin().path() + " " + target.origin().pointer(),
                                                     target.targetClass() + "#" + target.member())))));
-                        } else if (absentClass && coverage != complete) {
+                        } else if (absentClass && !canAssertAbsence) {
                             refusals.add(Refusals.refuse(new FailureClassifier.Draft(
                                     // 只带制品事实：这个类在制品眼里没落地。码不携带判决——
                                     // 「我方未证」是归因，不是另一个名字。此前这里自造了
@@ -396,7 +395,7 @@ public final class MixinPreflight {
                                             "mixin-preflight",
                                             "required=true 的注入目标缺失时，必须能证明我方类表在该命名空间上完整",
                                             true))));
-                        } else if (absentClass && coverage == complete) {
+                        } else if (absentClass && canAssertAbsence) {
                             refusals.add(Refusals.refuse(new FailureClassifier.Draft(
                                     CapabilityGapCodes.Code.MIXIN_REQUIRED_TARGET_UNRESOLVED.code(),
                                     mod.mod().id(),

@@ -5,7 +5,6 @@ import java.io.PrintStream;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 
 /**
@@ -267,17 +266,17 @@ public final class WindowTitle {
     /**
      * 立刻改一次；{@code keepAsserting} 时在窗口出现前每 500 ms 试一次，出现后再重申若干次。
      *
+     * <p><b>不按平台关掉整个功能</b>：这里从前有一道 {@code os.name} 闸门，非 Windows 直接打一行
+     * {@code skipped reason=not-windows} 返回 0——那是缺陷，不是兼容。Linux 玩家一样跑 Java 版、
+     * 一样该看到我们的标题，而 GLFW 的 {@code glfwSetWindowTitle} 在 Windows / Linux / macOS 上是同一套 API。
+     * 能力有无交给 {@link #toolkit()} 判：判据是「本进程里解析不解析得到 GLFW」，不是「这台机器是什么系统」。
+     *
      * @return 本次真正被排上改名/已改名的窗口数（0 表示还没找到，或有别的失败，证据行里写清了是哪一种）
      */
     static int apply(String brand, PrintStream out, boolean keepAsserting, Thread ownerThread) {
         // 宿主在 launch(...) 里才把游戏加载器设成 TCCL，而守护线程创建时继承的是旧的那一份；
         // 所以要记住「游戏主线程」这个对象，每次尝试现取它的上下文加载器——而不是启动时抓一次。
         gameThread = ownerThread;
-        String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
-        if (!os.startsWith("windows")) {
-            out.println("UNIMUTE_TITLE skipped reason=not-windows os=" + os);
-            return 0;
-        }
         TitleReport report = new TitleReport(out);
         sink = report;
         try {
@@ -328,50 +327,136 @@ public final class WindowTitle {
      * 这种形态在日志里至少有一条可数的记录。
      */
     private static int scheduleOnMainThread(Object client, long windowHandle, String brand, PrintStream out) {
-        Runnable setTitle = () -> setTitle(windowHandle, brand, out);
+        boolean[] applied = {false};
+        Runnable setTitle = () -> applied[0] = setTitle(windowHandle, brand, out);
         Optional<Method> execute = findMethod(client.getClass(), "execute", Runnable.class);
-        return execute
-                .map(method -> invokeOnQueue(method, client, setTitle, out, windowHandle))
-                .orElseGet(() -> {
-                    reportDefect(out, CapabilityGapCodes.Code.UI_BRAND_TITLE_THREAD_UNPROVEN.code(),
-                            "windowHandle=" + windowHandle,
-                            "拿不到 Minecraft#execute 这条主线程队列，只能在当前线程直调 GLFW——"
-                                    + "GLFW 的窗口 API 只在主线程安全，这条在别的平台上可能不成立");
-                    setTitle.run();
-                    return 1;
-                });
+        if (execute.isEmpty()) {
+            reportDefect(out, CapabilityGapCodes.Code.UI_BRAND_TITLE_THREAD_UNPROVEN.code(),
+                    "windowHandle=" + windowHandle,
+                    "拿不到 Minecraft#execute 这条主线程队列，只能在当前线程直调 GLFW——"
+                            + "GLFW 的窗口 API 只在主线程安全，这条在别的平台上可能不成立");
+            setTitle.run();
+            return applied[0] ? 1 : 0;
+        }
+        return invokeOnQueue(execute.get(), client, setTitle, out, windowHandle) && applied[0] ? 1 : 0;
     }
 
-    private static int invokeOnQueue(
+    /** 把改名排进游戏主线程队列；排上了返回 {@code true}，排不上记一条码并返回 {@code false}。 */
+    private static boolean invokeOnQueue(
             Method execute, Object client, Runnable setTitle, PrintStream out, long windowHandle) {
         try {
             execute.invoke(client, setTitle);
-            return 1;
+            return true;
         } catch (IllegalAccessException | InvocationTargetException refused) {
             reportDefect(out, CapabilityGapCodes.Code.UI_BRAND_TITLE_THREAD_UNPROVEN.code(),
                     "windowHandle=" + windowHandle,
                     "排进主线程队列时失败（" + refused.getClass().getSimpleName() + ": "
                             + (refused.getCause() == null ? refused.getMessage() : refused.getCause()) + "）");
-            return 0;
+            return false;
         }
     }
 
-    /** 真正的那一次调用：{@code GLFW.glfwSetWindowTitle(long, CharSequence)}，失败必须留痕。 */
-    private static void setTitle(long windowHandle, String brand, PrintStream out) {
-        Optional<Object> glfw = invokeStatic(GLFW, "glfwSetWindowTitle",
-                new Class<?>[] {long.class, CharSequence.class}, windowHandle, brand);
-        if (glfw.isEmpty()) {
-            reportDefect(out, CapabilityGapCodes.Code.UI_BRAND_TITLE_FAILED.code(),
-                    "windowHandle=" + windowHandle,
-                    "拿不到 GLFW.glfwSetWindowTitle(long, CharSequence)，窗口标题仍是原版");
-            return;
+    /**
+     * 真正的那一次调用，交给 {@link #toolkit()}。
+     *
+     * <p>{@code true} 只在工具箱真的把标题设上时才返回——这一格是「标题变了没有」的唯一来源。
+     * 不许拿「调用没抛」代替它：{@code glfwSetWindowTitle} 的返回值是 {@code void}，反射回来必然是
+     * {@code null}，按返回值判成功会把每一次成功都记成失败。
+     */
+    private static boolean setTitle(long windowHandle, String brand, PrintStream out) {
+        if (!toolkit().setTitle(windowHandle, brand, out)) {
+            return false;
         }
         TitleReport report = sink;
         if (report == null) {
             out.println("UNIMUTE_TITLE set brand=" + brand + " windowHandle=" + windowHandle);
-            return;
+            return true;
         }
         report.set(brand, windowHandle);
+        return true;
+    }
+
+    /**
+     * 设窗口标题这一格的工具箱。
+     *
+     * <p>抽象的是「<b>这个进程里有没有能设标题的工具箱</b>」，不是「这台机器是不是 Windows」：
+     * 平台差异在 GLFW 内部，我们的判据只能落在「解析不解析得到它」上。两档都有产出点——
+     * 解析得到走 GLFW，解析不到走显式缺席；两支都不许静默返回「设好了」。
+     */
+    private interface TitleToolkit {
+
+        /** 设一次标题；设上了才算 {@code true}，设不上必须已经记过带码的证据。 */
+        boolean setTitle(long windowHandle, String brand, PrintStream out);
+    }
+
+    /**
+     * 游戏自己用的那条跨平台路：{@code GLFW.glfwSetWindowTitle(long, CharSequence)}。
+     *
+     * <p>LWJGL 不在编译期 classpath 上，所以是反射；类由 {@link #loadClass(String)} 按宿主给的加载器取到，
+     * 这里只持有解析好的那一份。
+     */
+    private static final class GlfwTitleToolkit implements TitleToolkit {
+
+        private final Class<?> glfw;
+
+        GlfwTitleToolkit(Class<?> glfw) {
+            this.glfw = glfw;
+        }
+
+        @Override
+        public boolean setTitle(long windowHandle, String brand, PrintStream out) {
+            Optional<Method> setter = findMethodQuietly(glfw, "glfwSetWindowTitle",
+                    new Class<?>[] {long.class, CharSequence.class});
+            if (setter.isEmpty()) {
+                reportDefect(out, CapabilityGapCodes.Code.UI_BRAND_TITLE_FAILED.code(),
+                        "windowHandle=" + windowHandle,
+                        "拿不到 GLFW.glfwSetWindowTitle(long, CharSequence)，窗口标题仍是原版");
+                return false;
+            }
+            try {
+                setter.get().invoke(null, windowHandle, brand);
+                return true;
+            } catch (IllegalAccessException | InvocationTargetException threw) {
+                reportDefect(out, CapabilityGapCodes.Code.UI_BRAND_TITLE_FAILED.code(),
+                        "windowHandle=" + windowHandle,
+                        "GLFW.glfwSetWindowTitle 抛了 "
+                                + (threw.getCause() == null ? threw : threw.getCause()));
+                return false;
+            }
+        }
+    }
+
+    /**
+     * 本进程里没有工具箱时的落点：<b>显式、带码、可断言的缺席</b>，不是「按平台关掉功能」。
+     *
+     * <p>唯一会走到这里的情形是 GLFW 解析不到（无 GL 启动、裁剪过的运行时、宿主加载器还没就绪）——
+     * 那是「这一次我们没有这个能力」，不是「这台机器的操作系统不支持」。所以它每次都产出
+     * {@code UI_BRAND_TITLE_FAILED} 一行带因的证据：日志里可数，玩家看得懂。
+     */
+    private static final class AbsentTitleToolkit implements TitleToolkit {
+
+        private final String why;
+
+        AbsentTitleToolkit(String why) {
+            this.why = why;
+        }
+
+        @Override
+        public boolean setTitle(long windowHandle, String brand, PrintStream out) {
+            reportDefect(out, CapabilityGapCodes.Code.UI_BRAND_TITLE_FAILED.code(),
+                    "windowHandle=" + windowHandle,
+                    "本进程里没有能设窗口标题的工具箱（" + why + "），窗口标题仍是原版");
+            return false;
+        }
+    }
+
+    /** 本次进程的工具箱：判据是「GLFW 能不能解析到」，不是 {@code os.name}。 */
+    private static TitleToolkit toolkit() {
+        Optional<Class<?>> glfw = loadClass(GLFW);
+        if (glfw.isPresent()) {
+            return new GlfwTitleToolkit(glfw.get());
+        }
+        return new AbsentTitleToolkit("解析不到 " + GLFW);
     }
 
     /**
@@ -415,15 +500,6 @@ public final class WindowTitle {
                 .findFirst();
     }
 
-    private static Optional<Object> invokeStatic(String className, String name, Class<?>[] parameters, Object... args) {
-        Optional<Class<?>> owner = loadClass(className);
-        return owner.flatMap(found -> findMethod(found, name, parameters)).flatMap(method -> call(method, null, args));
-    }
-
-    private static Optional<Object> invokeStatic(String className, String name) {
-        return invokeStatic(className, name, new Class<?>[0]);
-    }
-
     /**
      * 按候选名调用静态成员：先试 mojmap 名，再试 intermediary 名。
      *
@@ -458,10 +534,6 @@ public final class WindowTitle {
         reportDefect(SINK_OUT, CapabilityGapCodes.Code.UI_BRAND_TITLE_FAILED.code(), "windowHandle=-",
                 "成员不存在: " + target.getClass().getName() + " 上试过 " + names);
         return Optional.empty();
-    }
-
-    private static Optional<Object> invoke(Object target, String name) {
-        return findMethod(target.getClass(), name).flatMap(method -> call(method, target, new Object[0]));
     }
 
     private static Optional<Object> call(Method method, Object target, Object... args) {

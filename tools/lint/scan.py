@@ -270,22 +270,32 @@ class JavaFile:
         for node in self.walk():
             if node.kind != "class":
                 continue
+            name = ""
             for index in range(node.start, min(node.end, len(self.tokens) - 1)):
                 token = self.tokens[index]
-                if token.kind == "id" and token.text in ("class", "interface", "enum", "record"):
-                    following = self.tokens[index + 1] if index + 1 < len(self.tokens) else None
-                    if following is not None and following.kind == "id":
-                        spans.append((node.start, node.end, following.text))
-                    break
+                if token.kind != "id" or token.text not in ("class", "interface", "enum", "record"):
+                    continue
+                if self.text_at(index - 1) == ".":
+                    continue  # `Foo.class` in an annotation argument is not a declaration
+                following = self.tokens[index + 1] if index + 1 < len(self.tokens) else None
+                if following is not None and following.kind == "id":
+                    name = following.text
+                break
+            if name:
+                spans.append((node.start, node.end, name))
         return spans
 
-    def enclosing_type(self, index: int) -> str:
-        """Name of the innermost type declaration containing this token, "" when there is none."""
-        name = ""
-        for start, end, declared in self.types:
-            if start <= index <= end:
-                name = declared  # walk order is outermost first, so the last match is innermost
-        return name
+    def enclosing_types(self, index: int) -> Set[str]:
+        """Every type declaration containing this token, outer chain included.
+
+        A bare name inside a nested type resolves outward to the fields of its enclosing types, so
+        `A.message = …` inside `static class B` nested in `A` writes the field that `message` reads.
+        """
+        return {
+            declared
+            for start, end, declared in self.types
+            if start <= index <= end
+        }
 
     # -- structure ---------------------------------------------------------------------
 
@@ -1543,10 +1553,10 @@ def _local_holds_decision(
     write, and `mode == "ERROR"` upstream must not turn `println(mode)` into a decision line. This
     is a one-level syntactic trace — it does not follow branches, so an assignment in a branch is
     accepted on the same footing as one before the branch, which is the boundary of the rule.
-    A qualification by `this`, or by the type that encloses the use (`A.field = …` inside class
-    `A`), names storage the bare name also reaches, so it counts. Any other qualifier names a
-    different object — a write through class `A` is not evidence for a bare `field` read inside
-    class `B` — and is skipped.
+    A qualification by `this`, or by one of the types that encloses the use (`A.field = …` inside
+    class `A`, including from a type nested in `A`), names storage the bare name also reaches, so it
+    counts. Any other qualifier names a different object — a write through class `A` is not evidence
+    for a bare `field` read inside a sibling class `B` — and is skipped.
 
     Declared scope, so the next reader does not have to infer it from what is missing: this trace
     handles one level of storage identity and one path. Local shadowing is not modelled, and a write
@@ -1562,7 +1572,7 @@ def _local_holds_decision(
             continue
         if java.text_at(index - 1) == ".":
             qualifier = java.text_at(index - 2)
-            if qualifier != "this" and qualifier != java.enclosing_type(stop):
+            if qualifier != "this" and qualifier not in java.enclosing_types(stop):
                 continue
         last = index
     if last is None:
@@ -2317,6 +2327,39 @@ class A {
 }
 """,
         True,
+    ),
+    (
+        "NO-DECISION-EXIT",
+        "legit: annotated class whose annotation names a class literal",
+        """
+@Deprecated(since = "1")
+class A {
+    static String message;
+    public static void main(String[] args) {
+        A.message = "REFUSED/USAGE: missing argument";
+        System.err.println(message);
+        System.exit(2);
+    }
+}
+""",
+        False,
+    ),
+    (
+        "NO-DECISION-EXIT",
+        "legit: nested type writes the field of its enclosing type",
+        """
+class A {
+    static String message;
+    static class B {
+        void run() {
+            A.message = "REFUSED/USAGE: missing argument";
+            System.err.println(message);
+            System.exit(2);
+        }
+    }
+}
+""",
+        False,
     ),
     (
         "NO-DECISION-EXIT",

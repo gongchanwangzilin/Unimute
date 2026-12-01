@@ -277,12 +277,10 @@ jobs:
             gradle-${{ runner.os }}-
 
       # --info：断言消息与夹具路径都在这个级别；没有它，一条「期望 A 实际 B」看不出
-      # 是夹具写错了还是投影丢了东西。
-      #
-      # 不许写 continue-on-error：报告由下面 `if: always()` 的上传步骤保证，与这一步红不红无关；
-      # 而 continue-on-error 会让「两条用例红着」的 run 报成 success——2026-12-01 实测踩到：
-      # 日志里 `16 tests completed, 2 failed` 与 `BUILD FAILED`，作业结论却是 success。
-      # 判据行是给人看的，作业结论是给机器看的，两者必须说同一件事。
+      # 是夹具写错了还是投影丢了东西。失败不提前退出，报告要完整。
+      # 不许加 continue-on-error：它让 conclusion 永远是 success，
+      # 于是「probe 绿」既可能是真通过、也可能是真失败——两条路读出来一样。
+      # 派这个 job 的人要的是判定，不是不挡路；不挡路的形态另有一个 job。
       - name: Run the named tests
         run: >
           ./gradlew --no-daemon --max-workers=2

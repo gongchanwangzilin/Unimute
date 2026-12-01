@@ -586,8 +586,9 @@ public final class DependencyGraph {
      * <p>{@code DEPENDENCY_UNRESOLVABLE} 的定义是「我们看不懂/查不到」，它进的是能力缺口台账；
      * 而「依赖没装」与「装错了版本」是安装侧的事实（四类非我方问题里的「不正常依赖」）。
      * 把这两类记成 {@code DEPENDENCY_UNRESOLVABLE}，等于把玩家的安装问题算成我们的能力缺口：
-     * 条数不变，性质从「模组/环境」翻成「我方债」，是回归。真正属于我方债的只有
-     * 「平台自带模块我们还没提供」这一种。
+     * 条数不变，性质从「模组/环境」翻成「我方债」，是回归。真正属于我方债的只有两种：
+     * 「平台自带模块我们还没提供」，以及<b>这次素材里根本没包含第 3、5 档</b>（那时「找不到」
+     * 只说明我们没看，见 {@link #tiersInvisible}）。
      */
     private LoadRefusal unresolved(LoadedMod mod, UmIr.Dependency declaration) {
         java.util.Optional<DependencySources.Candidate> present = sources.anyWithId(declaration.modId());
@@ -599,8 +600,38 @@ public final class DependencyGraph {
             return unresolvable(mod, declaration, "没有任何制品提供 " + declaration.modId()
                     + "，它属于平台自带模块：本加载器还没提供这一块（我方债）");
         }
+        if (!sources.allTiers()) {
+            // 这次只递进来「本次装载集合」：第 3 档（制品自带）与第 5 档（垫片）我们根本没看。
+            // 在这个前提下说「制品缺依赖」，等于替自己的视野缺口找替罪羊——夹带里明明带着的那一份
+            // 会被判成模组缺陷。所以这里换码记我方债，并把「哪两档没看」写进证据行。
+            return tiersInvisible(mod, declaration);
+        }
         return missing(mod, declaration, "本次加载集合里没有任何制品提供 " + declaration.modId()
                 + "（安装侧：它必须和这个模组装进同一个加载集合），声明范围" + phraseOf(declaration));
+    }
+
+    /**
+     * 素材不全时的落空：{@code DEPENDENCY_UNRESOLVABLE}（我们没看全），不是「依赖没装」。
+     *
+     * <p>这一条的存在理由只有一个：<b>「查不到」不等于「不存在」</b>。产品当前走
+     * {@link DependencySources#loadedOnly}，那份素材里既没有夹带清单也没有垫片表，于是「六档都不行」
+     * 实际上只是「两档没找」。判成 {@code DEPENDENCY_MISSING} 会把一件自带依赖的正常制品记成模组缺陷，
+     * 而玩家会去找模组作者——两边都输。
+     */
+    private LoadRefusal tiersInvisible(LoadedMod mod, UmIr.Dependency declaration) {
+        return Refusals.refuse(new FailureClassifier.Draft(
+                Refusals.DEPENDENCY_UNRESOLVABLE,
+                mod.modId() + " -> " + declaration.modId(),
+                "CLS-006",
+                "模组 " + mod.modId() + " 声明必需依赖 " + declaration.modId() + "（范围"
+                        + phraseOf(declaration) + "），我们只在「本次装载集合」里找过：制品自带（JiJ / 夹带）"
+                        + "与我们的垫片这两档这次没有参与判定，所以「找不到」不能当作「它没带」。"
+                        + "这是我们的接线缺口（我方债），不是制品缺依赖；"
+                        + "复核方式：把夹带清单与 shims() 一起构成 DependencySources 再调 resolve(...)",
+                new Attribution.LoaderInternal(
+                        "depend/DependencyGraph",
+                        "依赖求值必须看全六档：同加载器、制品自带、跨加载器、垫片",
+                        false)));
     }
 
     /** 六档都不行的拒绝：明细要写清缺哪个 id、要求什么范围、我们查过哪些来源。 */

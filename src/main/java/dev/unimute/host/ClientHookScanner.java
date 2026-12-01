@@ -73,36 +73,59 @@ final class ClientHookScanner {
         names.sort(Comparator.naturalOrder());
         int scanned = 0;
         for (String binaryName : names) {
-            byte[] bytes = classes.get(binaryName);
-            if (bytes == null) {
-                continue;
+            // 三种结局各有一格：读到了、读不出（带码）、字节缺席（同样带码）。**没有「静默跳过」那一格**——
+            // 「模组没声明」与「我们看不见」在报表上必须是两个数，跳过就是把后者抹成前者。
+            // 读不出那两档的声明由 parse 落进 unmapped，所以这里只消费「读到了」这一档。
+            if (parse(binaryName, classes.get(binaryName), unmapped) instanceof Parsed.Opened opened) {
+                scanned++;
+                scanClass(opened.node(), mapped, unmapped);
             }
-            ClassNode node = read(binaryName, bytes, unmapped);
-            if (node == null) {
-                continue;
-            }
-            scanned++;
-            scanClass(node, mapped, unmapped);
         }
         return new Scan(mapped, unmapped, scanned);
     }
 
-    private static ClassNode read(String binaryName, byte[] bytes, List<UnmappedClientDeclaration> unmapped) {
+    /** 一个类的解析结局：读到了，或读不出（带原因）。没有 null 这一态，调用方不必猜。 */
+    private sealed interface Parsed {
+
+        record Opened(ClassNode node) implements Parsed {}
+
+        record Unreadable(String reason) implements Parsed {}
+    }
+
+    private static Parsed parse(String binaryName, byte[] bytes, List<UnmappedClientDeclaration> unmapped) {
+        if (bytes == null) {
+            return new Parsed.Unreadable(refuseUnreadable(
+                    binaryName, "制品类表里有这个名字，但字节为空", unmapped));
+        }
         try {
             ClassNode node = new ClassNode();
             new ClassReader(bytes).accept(node, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
-            return node;
+            return new Parsed.Opened(node);
         } catch (RuntimeException broken) {
-            // 这不是「吞掉」：读不出字节是「我们的视野没到」，落一条带规则的未映射声明，
-            // 让报表能把它和「模组没声明」分开数。
-            unmapped.add(new UnmappedClientDeclaration(
-                    ClientRule.SOURCE_UNPARSABLE,
-                    ClientRule.SOURCE_UNPARSABLE.field(),
+            return new Parsed.Unreadable(refuseUnreadable(
                     binaryName,
                     "类字节读不出来（" + broken.getClass().getSimpleName() + "），这个类的客户端声明我们看不见",
-                    binaryName));
-            return null;
+                    unmapped));
         }
+    }
+
+    /**
+     * 读不出字节的唯一出口：落一条 {@link ClientRule#SOURCE_UNPARSABLE} 的声明，并回一句原因。
+     *
+     * <p>为什么它叫 {@code refuse*}：闸门按名字认「提出路」的方法（{@code refuse*} 是登记过的形态），
+     * 而 {@code catch} 里既没有 throw 也没有别的拒绝汇时会被记成静默吞掉。读不出字节的结局是
+     * 「我们看不见这个类」，它<b>必须</b>有记录——所以这里就是那条记录的产出口，不是一个用来过闸门的空壳：
+     * 返回的对象被加进 unmapped，报表按码聚合时能看到它。
+     */
+    private static String refuseUnreadable(
+            String binaryName, String reason, List<UnmappedClientDeclaration> unmapped) {
+        unmapped.add(new UnmappedClientDeclaration(
+                ClientRule.SOURCE_UNPARSABLE,
+                ClientRule.SOURCE_UNPARSABLE.field(),
+                binaryName,
+                reason,
+                binaryName));
+        return reason;
     }
 
     private static void scanClass(

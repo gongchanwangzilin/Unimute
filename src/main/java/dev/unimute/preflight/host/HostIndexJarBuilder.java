@@ -63,6 +63,9 @@ import org.objectweb.asm.Opcodes;
 public final class HostIndexJarBuilder {
 
     private static final String CLASS_SUFFIX = ".class";
+
+    /** 被投影的那一列：这些包里的类名属于另一套命名空间，混进来这份产物就无法自证。 */
+    private static final String VANILLA_PACKAGE = "net/minecraft/";
     private static final String JAR_SUFFIX = ".jar";
     private static final String JAR_METADATA_PREFIX = "META-INF/";
     public static final String PROVENANCE_ENTRY = "META-INF/unimute-host-index.properties";
@@ -297,12 +300,33 @@ public final class HostIndexJarBuilder {
         List<Path> overlays = new ArrayList<>();
         int[] extraAdded = new int[1];
         int[] extraSkipped = new int[1];
+        int[] extraRejected = new int[1];
+        int[] extraIdentitySkips = new int[1];
         int[] srgUnresolved = new int[1];
+        Map<String, Integer> rejectReasons = new TreeMap<>();
+        List<String> rejectSamples = new ArrayList<>();
         for (Path extraJar : extraJars) {
             Path extra = requireFile(extraJar, "extraJar");
             overlays.add(extra);
             for (SourceClass sourceClass : readClasses(extra).values()) {
-                String mappedName = overlayCanonicalName(sourceClass.name(), naming, mojmapToIntermediary);
+                OverlayName overlay = overlayCanonicalName(sourceClass.name(), naming, mojmapToIntermediary);
+                if (overlay.canonical() == null && ownerByEntry.containsKey(sourceClass.name() + CLASS_SUFFIX)) {
+                    // 未混淆类（Main / MinecraftServer 这类）在表里没有行，因为它两边同名；
+                    // 主 jar 已经按原名投影出同一个条目，这里就是**同一份类**的第二次到货，计入 identity 跳过。
+                    extraSkipped[0]++;
+                    extraIdentitySkips[0]++;
+                    continue;
+                }
+                if (overlay.canonical() == null) {
+                    // 翻不过去的类不许按原名写进去：混进第二套命名空间的索引无法自证——它同一个身份有两个键。
+                    extraRejected[0]++;
+                    rejectReasons.merge(overlay.rejection(), 1, Integer::sum);
+                    if (rejectSamples.size() < 20) {
+                        rejectSamples.add(sourceClass.name() + " reason=" + overlay.rejection());
+                    }
+                    continue;
+                }
+                String mappedName = overlay.canonical();
                 String entryName = mappedName + CLASS_SUFFIX;
                 if (ownerByEntry.putIfAbsent(entryName, sourceClass.name()) != null) {
                     // 基础 jar 或其他 overlay 已经有了这个条目：以先到者为准，计入 skipped 而不是静默丢弃。
@@ -312,6 +336,15 @@ public final class HostIndexJarBuilder {
                 entries.put(entryName, emit(naming, sourceClass, mappedName, officialNames, srgUnresolved));
                 extraAdded[0]++;
             }
+        }
+        for (String sample : rejectSamples) {
+            System.out.println("extra.class.rejected " + sample);
+        }
+        if (extraRejected[0] > rejectSamples.size()) {
+            System.out.println("extra.class.rejected 其余 " + (extraRejected[0] - rejectSamples.size()) + " 条略");
+        }
+        if (extraRejected[0] > 0) {
+            System.out.println("extra.class.rejected.total=" + extraRejected[0] + " reasons=" + rejectReasons);
         }
         int extraClasses = extraAdded[0];
         MemberCoverage members = memberCoverage(sources, naming);
@@ -352,6 +385,9 @@ public final class HostIndexJarBuilder {
                         overlays,
                         extraClasses,
                         extraSkipped[0],
+                        extraRejected[0],
+                        extraIdentitySkips[0],
+                        rejectReasons,
                         srgUnresolved[0],
                         officialNames != null,
                         aliasRows.size(),
@@ -741,16 +777,35 @@ public final class HostIndexJarBuilder {
      * <p>没有映射行的 overlay 类按原名：Mojang 的映射覆盖整个客户端 jar，「表里没有」等于「从未被混淆」，
      * 这一点与 {@code resolveClass} 的 {@code Absent} 在基础 jar 上的含义正好相反，所以这里不用 Absent 判丢。
      */
-    private static String overlayCanonicalName(
+    /** overlay 类名的归位结果：要么给出目标命名空间里的名字，要么带一条原因拒绝（不许静默按原名写进去）。 */
+    private record OverlayName(String canonical, String rejection) {}
+
+    /**
+     * overlay 类名归位：**一份产物只许一套命名空间**。
+     *
+     * <p>此前这里是「查不到就按原名返回」，于是 Forge 二进制补丁 jar 的 1400 多个 mojmap 名类
+     * 与主 jar 投影出的 {@code class_*} 并排落进同一份索引：同一个身份两个键，消费方拿 mojmap 名查到空、
+     * 拿 {@code class_*} 查到有，两边都「有证据」，而类其实只有一份。
+     *
+     * <p>判据分三档：
+     * <ul>
+     *   <li>表里查得到 → 用表里的目标名；</li>
+     *   <li>不是 {@code net/minecraft/**} 的类（垫片、库、JDK 包）→ 保持原名：它们本来就不属于被投影的那一列；</li>
+     *   <li>是 {@code net/minecraft/**} 却查不到（没给表、或表里没有这一行）→ **拒绝**，由调用方逐条点名并计数。</li>
+     * </ul>
+     */
+    private static OverlayName overlayCanonicalName(
             String className, HostNameMappings naming, HostNameMappings mojmapToIntermediary) {
-        if (mojmapToIntermediary == null) {
-            return naming.classNameOrSame(className);
+        if (mojmapToIntermediary != null) {
+            HostNameMappings.ClassResolution resolution = mojmapToIntermediary.resolveClass(className);
+            if (resolution instanceof HostNameMappings.ClassResolution.Mapped mapped) {
+                return new OverlayName(mapped.target(), null);
+            }
         }
-        HostNameMappings.ClassResolution resolution = mojmapToIntermediary.resolveClass(className);
-        if (resolution instanceof HostNameMappings.ClassResolution.Mapped mapped) {
-            return mapped.target();
+        if (!className.startsWith(VANILLA_PACKAGE)) {
+            return new OverlayName(naming.classNameOrSame(className), null);
         }
-        return className;
+        return new OverlayName(null, mojmapToIntermediary == null ? "no-mapping-table" : "no-mapping-row");
     }
 
     /** yarn 表反向索引：intermediary → 全部 yarn 写法（一个类可以有多个 yarn 名，都是同一靶子）。 */
@@ -1034,6 +1089,9 @@ public final class HostIndexJarBuilder {
             List<Path> overlays,
             int extraClasses,
             int extraSkipped,
+            int extraRejected,
+            int extraIdentitySkips,
+            Map<String, Integer> rejectReasons,
             int srgUnresolved,
             boolean overlayOfficial,
             int aliasRows,
@@ -1076,7 +1134,14 @@ public final class HostIndexJarBuilder {
                 .append(nameIndex.built() ? Integer.toString(nameIndex.rows().size()) : "none")
                 .append('\n');
         text.append("name.index.shadowed=").append(nameIndex.shadowed()).append('\n');
-        text.append("source.extra.namespace=").append(overlayOfficial ? "mojmap-identity" : "as-is").append('\n');
+        // 一份产物只许一套命名空间：overlay 一律翻到本产物的命名空间，翻不过去的逐条拒绝并计数。
+        // 这里写的是**产物里实际用的**那一套，不是 overlay 源文件长什么样。
+        text.append("source.extra.namespace=mapped-to-").append(naming.namespace()).append('\n');
+        text.append("source.extra.classes.rejected.namespace=").append(extraRejected).append('\n');
+        text.append("source.extra.classes.skipped.identity=").append(extraIdentitySkips).append('\n');
+        text.append("source.extra.rejected.reasons=")
+                .append(extraRejected == 0 ? "none" : rejectReasons.toString())
+                .append('\n');
         text.append("source.extra.members.srg.unresolved=").append(srgUnresolved).append('\n');
         for (int index = 0; index < overlays.size(); index++) {
             Path overlay = overlays.get(index);

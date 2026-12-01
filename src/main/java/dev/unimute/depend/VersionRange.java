@@ -277,7 +277,18 @@ public sealed interface VersionRange {
         record Unparseable(String reason) implements Parsed {}
     }
 
-    /** 解析一段范围文本。{@code null} 或空白视为不可解析——没有范围就不能当满足。 */
+    /**
+     * 制品是不是**真写了**版本范围。{@code null} 与空白都是「没写」，与「写了但语法坏」是两件事：
+     * 前者是模组没提要求，我们没有可违反的东西（按满足处理）；后者才是我们看不懂。
+     *
+     * <p>调用方必须先问这一句再 {@link #evaluate}——{@code evaluate} 只回答「这个范围能否求值」，
+     * 它不区分「没写」和「写坏」，因为对一个真的空范围文本来说两者在语法上无从分辨。
+     */
+    static boolean declaresRange(String text) {
+        return text != null && !text.isBlank();
+    }
+
+    /** 解析一段范围文本。空白文本在这里是不可解析的：调 {@link #evaluate} 之前先用 {@link #declaresRange} 判来源。 */
     static Parsed parse(String text) {
         if (text == null || text.isBlank()) {
             return new Parsed.Unparseable("版本范围为空");

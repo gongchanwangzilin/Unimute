@@ -50,6 +50,10 @@ public final class InjectionWiring {
     /**
      * 变换后的宿主字节 + 台账 + 三态计数 + 缺口 + ② 的落地状态。
      *
+     * <p>{@code applied} 拆成 {@code appliedBuiltin} / {@code appliedMod} 两栏：前者是宿主自有注入源
+     * （每次启动都跑、与任何模组声明无关），后者才是模组 mixin 真正落地的那部分。合成一栏时，
+     * 「16 件制品 × 34 条内置源」会显示成 544 条的进步，而模组侧可能只有 9 条。
+     *
      * <p>台账存两份、各有用处：{@code ledgerLines} 是打给人看的成品行（含 {@code source=BUILTIN} 标记），
      * {@code ledger} 是同一个台账的结构化本体，供 {@link LoadReportWriter} 按模组分行装配报表——
      * 从成品行反解字段会在措辞一改时静默失配，所以不解析字符串。
@@ -59,6 +63,8 @@ public final class InjectionWiring {
             List<String> ledgerLines,
             List<InjectionEngine.LedgerEntry> ledger,
             int applied,
+            int appliedBuiltin,
+            int appliedMod,
             int located,
             int refused,
             List<HostRunner.Gap> gaps,
@@ -77,6 +83,30 @@ public final class InjectionWiring {
                 throw new IllegalArgumentException(
                         "Applied.bootstrapHook 不得为 null：钩子装没装上必须是显式事实，不能用缺席表达");
             }
+            if (appliedBuiltin < 0 || appliedMod < 0 || appliedBuiltin + appliedMod != applied) {
+                throw new IllegalStateException("applied 必须正好等于两栏之和：applied=" + applied
+                        + " appliedBuiltin=" + appliedBuiltin + " appliedMod=" + appliedMod
+                        + "（这条不变式是「两栏不许互相顶替」的唯一执行点：宿主自有的注入源每次启动都跑，"
+                        + "把它算进模组那一栏，报表上就会出现一条模组根本不该有的进步曲线）");
+            }
+        }
+
+        /**
+         * 两栏来源行：{@code source=BUILTIN} 是宿主自有注入源（每次启动都跑，与模组无关），
+         * {@code source=MOD} 是模组 mixin 真正落地的那部分。
+         *
+         * <p>为什么要拆：宿主自有的 34 条注入源乘上 16 件制品就是 544 条 {@code applied}，
+         * 而落在模组 mixin 上的可能只有 9 条。合成一栏时那个 544 量的只是「几件制品走到了注入层」，
+         * 不是注入质量——每一轮它都会涨，于是每轮都显示一条假的进步曲线。
+         */
+        public String appliedSourceLine() {
+            return appliedSourceLine(appliedBuiltin, appliedMod);
+        }
+
+        /** 两栏来源行的唯一格式：行首必须是 {@code injection }，与台账行同一个解析器。 */
+        static String appliedSourceLine(int builtin, int mod) {
+            return "injection applied-source source=BUILTIN n=" + builtin + " source=MOD n=" + mod
+                    + " total=" + (builtin + mod);
         }
 
         @Override
@@ -248,7 +278,8 @@ public final class InjectionWiring {
         List<HostRunner.Gap> allGaps = new ArrayList<>(batch.gaps());
         allGaps.addAll(gaps);
         return new Applied(batch.transformedClasses(), batch.ledgerLines(), batch.ledger(), batch.applied(),
-                batch.located(), batch.refused(), allGaps, batch.bootstrapHook());
+                batch.appliedBuiltin(), batch.appliedMod(), batch.located(), batch.refused(), allGaps,
+                batch.bootstrapHook());
     }
 
     /**
@@ -384,6 +415,9 @@ public final class InjectionWiring {
             // 归属由引擎按目标类算（owner=HOST|MOD），来源只有我们知道：宿主的自建注入标 BUILTIN。
             lines.add("injection " + described + (builtinSource(entry) ? " source=BUILTIN" : ""));
         }
+        int appliedBuiltin = countApplied(outcome.ledger(), true);
+        int appliedMod = countApplied(outcome.ledger(), false);
+        lines.add(Applied.appliedSourceLine(appliedBuiltin, appliedMod));
         // 台账里一行都没有的注入源，比「被拒」更隐蔽：它连计划都没生成，日志里干干净净。
         // 正因为干净，必须显式点名——「某个钩子没生效」与「某个钩子不存在」在日志里必须长得不一样。
         for (String builtin : BUILTIN_HOOK_CLASSES) {
@@ -398,10 +432,31 @@ public final class InjectionWiring {
                 lines,
                 outcome.ledger(),
                 outcome.of(InjectionEngine.Status.APPLIED).size(),
+                appliedBuiltin,
+                appliedMod,
                 outcome.of(InjectionEngine.Status.LOCATED).size(),
                 outcome.of(InjectionEngine.Status.REFUSED).size(),
                 gaps,
                 hookStatusOf(outcome.ledger()));
+    }
+
+    /**
+     * {@code applied} 按来源分栏计数：{@code builtin=true} 数宿主自有注入源，{@code false} 数模组 mixin。
+     *
+     * <p>判据只有 {@link #BUILTIN_HOOK_CLASSES} 一份，与台账行上那个 {@code source=BUILTIN} 标记同源——
+     * 两处判据各写一份，迟早在某一行上分叉（行上标 BUILTIN、计数进 MOD），而报表只看得到计数。
+     */
+    private static int countApplied(List<InjectionEngine.LedgerEntry> ledger, boolean builtin) {
+        int count = 0;
+        for (InjectionEngine.LedgerEntry entry : ledger) {
+            if (entry.status() != InjectionEngine.Status.APPLIED) {
+                continue;
+            }
+            if (builtinSource(entry) == builtin) {
+                count++;
+            }
+        }
+        return count;
     }
 
     /** 这条台账行是不是宿主自有注入源写的。 */

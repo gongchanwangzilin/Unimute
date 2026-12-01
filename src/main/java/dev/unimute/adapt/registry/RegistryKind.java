@@ -41,12 +41,19 @@ public enum RegistryKind {
     RECIPE_SERIALIZER("minecraft:recipe_serializer", "Registries.RECIPE_SERIALIZER", Set.of("RecipeSerializer")),
     ENCHANTMENT("minecraft:enchantment", "Registries.ENCHANTMENT", Set.of("Enchantment")),
     POTION("minecraft:potion", "Registries.POTION", Set.of("Potion")),
-    STATUS_EFFECT("minecraft:status_effect", "Registries.STATUS_EFFECT", Set.of("StatusEffect")),
+    // 键名以 1.20.1 客户端 jar 的字节为准：`class_7924`（Registries）里的字符串只有 `mob_effect`，
+    // `status_effect` 在整个 jar 里一条都没有。此前写成 status_effect，于是快照器去解析一张不存在的注册表。
+    STATUS_EFFECT("minecraft:mob_effect", "Registries.STATUS_EFFECT", Set.of("StatusEffect")),
     FLUID("minecraft:fluid", "Registries.FLUID", Set.of("Fluid")),
     ATTRIBUTE("minecraft:attribute", "Registries.ATTRIBUTE", Set.of("Attribute")),
     CREATIVE_MODE_TAB("minecraft:creative_mode_tab", "Registries.CREATIVE_MODE_TAB", Set.of("CreativeModeTab")),
     COMMAND_ARGUMENT_TYPE("minecraft:command_argument_type", "Registries.COMMAND_ARGUMENT_TYPE",
             Set.of("ArgumentTypeInfo")),
+    /**
+     * 判据触发器。**键还没被写真**：1.20.1 客户端 jar 里 `trigger_type` 一条都没有，
+     * 连 `class_7924` 的注册表名清单里也没有这一项（54 个名字里没有它）。所以这个键目前是**未验证**的，
+     * 快照器会在它身上逐条拒并点名原因——一个键未验证的槽位，不许拖垮另外十七个。
+     */
     TRIGGER_TYPE("minecraft:trigger_type", "Registries.TRIGGER_TYPE", Set.of("CriterionTrigger"));
 
     private static final Map<String, RegistryKind> WHITELIST = buildWhitelist();

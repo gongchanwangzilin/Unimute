@@ -54,6 +54,17 @@ final class RegistryReadbackWiring {
         for (RegistryKind kind : RegistryKind.values()) {
             String registryId = kind.key();
             Object registry = registries.get(registryId);
+            if (registry == null) {
+                // 键写错或这个版本没有这张表：说清「这一格没有」，别让它变成一个读不出内容的空注册表。
+                views.add(new RegistrySnapshotter.View(
+                        kind,
+                        "BuiltInRegistries[" + registryId + "]",
+                        () -> {
+                            throw new IllegalStateException("BuiltInRegistries 里没有键 " + registryId
+                                    + " 对应的注册表（1.20.1 的注册表名清单里没有它）");
+                        }));
+                continue;
+            }
             views.add(new RegistrySnapshotter.View(
                     kind,
                     "BuiltInRegistries[" + registryId + "]",
@@ -69,14 +80,9 @@ final class RegistryReadbackWiring {
      * {@code REGISTRY_SLOT_UNSUPPORTED}，detail 点名是哪张表、因为什么。
      */
     static Optional<RegistryReadback.Snapshot> snapshot(ClassLoader loader, Consumer<HostRunner.Gap> gaps) {
+        List<RegistrySnapshotter.View> views;
         try {
-            return Optional.of(RegistrySnapshotter.take(views(loader)));
-        } catch (RegistrySnapshotter.SnapshotFailed unreadable) {
-            gaps.accept(refuseReadback(
-                    unreadable.kind() == null ? "registry-readback" : unreadable.kind().key(),
-                    unreadable.source(),
-                    unreadable.getMessage()));
-            return Optional.empty();
+            views = views(loader);
         } catch (RuntimeException | LinkageError unreadable) {
             // 连内建注册表都枚举不出来（类不在、静态初始化炸了）：同样是视野缺口，照样不崩游戏。
             gaps.accept(refuseReadback(
@@ -85,6 +91,29 @@ final class RegistryReadbackWiring {
                     unreadable.getClass().getSimpleName() + ": " + unreadable.getMessage()));
             return Optional.empty();
         }
+        // **一张表读不出来只算那一张**：此前一张表失败就抛掉整份快照，于是「两张判定路径一次都没跑过」
+        // 而报表看上去一切正常。现在逐张取，失败的当场落一条缺口（点名哪张表、为什么），其余的照旧进快照。
+        Map<RegistryKind, Map<String, String>> entries = new LinkedHashMap<>();
+        for (RegistrySnapshotter.View view : views) {
+            try {
+                entries.putAll(RegistrySnapshotter.take(List.of(view)).entries());
+            } catch (RegistrySnapshotter.SnapshotFailed unreadable) {
+                gaps.accept(refuseReadback(
+                        unreadable.kind() == null ? view.kind().key() : unreadable.kind().key(),
+                        unreadable.source(),
+                        unreadable.getMessage()));
+            } catch (RuntimeException | LinkageError unreadable) {
+                gaps.accept(refuseReadback(
+                        view.kind().key(),
+                        view.source(),
+                        unreadable.getClass().getSimpleName() + ": " + unreadable.getMessage()));
+            }
+        }
+        if (entries.isEmpty()) {
+            // 一张都没读到：这不叫「空快照」，叫「我们什么都没看见」，交给调用方按缺口处理。
+            return Optional.empty();
+        }
+        return Optional.of(new RegistryReadback.Snapshot(entries));
     }
 
     /**

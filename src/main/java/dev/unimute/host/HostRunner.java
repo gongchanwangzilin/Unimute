@@ -885,6 +885,14 @@ public final class HostRunner implements AutoCloseable {
                     SUBSCRIBER_REASON,
                     className));
         }
+        // 人话行：走上游能加载、我们跳过了的模型要单独说一句。只在台账里躺一行等于没告诉玩家。
+        long skippedNoParent = models.unmapped().stream()
+                .filter(entry -> entry.shape().endsWith("parent=<缺省>"))
+                .count();
+        if (skippedNoParent > 0) {
+            System.out.println("client models mod=" + modId + " skipped-no-parent=" + skippedNoParent
+                    + "（这些模型没有父模型：原版把缺省 parent 当 null，是能加载的；我们还没支持，跳过了，已记缺口）");
+        }
         System.out.println("client declarations mod=" + modId + " scanned=" + subscribers.scannedClasses()
                 + " subscriber-classes=" + subscribers.subscriberClasses().size()
                 + " hook-classes=" + hooks.scannedClasses() + " registrations=" + registrations.size()

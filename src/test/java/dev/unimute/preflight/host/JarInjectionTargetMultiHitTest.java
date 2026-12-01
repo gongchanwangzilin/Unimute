@@ -117,21 +117,27 @@ class JarInjectionTargetMultiHitTest {
     }
 
     @Test
-    void theMultiHitListAgreesWithTheSingleValueResolution(@TempDir Path directory) throws IOException {
+    void theMultiHitListAgreesWithTheMultipleResolution(@TempDir Path directory) throws IOException {
         JarInjectionTargetRegistry registry = registryWithMethods(
                 directory, "net/minecraft/Dup", "tick:()V", "tick:(I)V");
 
         JarInjectionTargetRegistry.MemberHits.Fetched hits = assertInstanceOf(
                 JarInjectionTargetRegistry.MemberHits.Fetched.class,
                 registry.hitsIn("net/minecraft/Dup", "tick"));
-        JarInjectionTargetRegistry.Resolution.Resolved resolved = assertInstanceOf(
-                JarInjectionTargetRegistry.Resolution.Resolved.class,
-                registry.resolve("net/minecraft/Dup", "tick"));
+        JarInjectionTargetRegistry.Resolution.Multiple multiple = assertInstanceOf(
+                JarInjectionTargetRegistry.Resolution.Multiple.class,
+                registry.resolve("net/minecraft/Dup", "tick"),
+                "裸名多命中给的是「命中了几条」，不是我们替上游挑的那一条");
 
         assertEquals(
-                hits.members().get(0).text(),
-                resolved.member(),
-                "多命中那一档与单值解析必须落在同一个成员上，两个入口给出两个落点就是两个真相");
+                hits.members().stream().map(JarInjectionTargetRegistry.Hit::text).toList(),
+                multiple.matches().stream()
+                        .map(member -> member.descriptor().startsWith("(")
+                                ? member.name() + member.descriptor()
+                                : member.name() + ":" + member.descriptor())
+                        .toList(),
+                "取数原语与契约给的是同一组成员：两个入口给出两个集合就是两个真相");
+        assertEquals(2, multiple.count(), "命中几条要能自己数出来");
         assertEquals(
                 hits.matches(),
                 registry.choices().get(0).expandCount(),

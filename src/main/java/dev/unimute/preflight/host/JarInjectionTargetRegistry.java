@@ -234,11 +234,11 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
      */
     private final Set<String> unjudgedMembers = new TreeSet<>();
     /**
-     * 「上游会替我们选，但我们选了什么必须有人能看见」的那一类行。
+     * 「这次请求命中了哪几条、按什么次序」的那一类行。
      *
-     * <p>目前只有一处产出：裸名多候选时按上游口径取第一条（其余不注入）。它**不是拒绝**，
-     * 所以不进拒绝码表；观测码用 {@code MIXIN_TARGET_FIRST_CANDIDATE_CHOSEN}。
-     * 一次加载建一份、解析是单线程的，列表不加同步。
+     * <p>目前只有一处产出：裸名多候选。它**不是拒绝**，所以不进拒绝码表；观测码用
+     * {@code MIXIN_TARGET_FIRST_CANDIDATE_CHOSEN}，其中 {@code chosen} 是<b>兼容字段</b>（次序上的第一条），
+     * 判决本身已经改成 {@link Resolution.Multiple} 交给注入层。一次加载建一份、解析是单线程的，列表不加同步。
      */
     private final List<Choice> choices = new ArrayList<>();
     /**
@@ -1343,7 +1343,16 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 skipped,
                 ordered.size(),
                 expanded));
-        return new Resolution.Resolved(className, chosen.getKey(), chosen.getValue());
+        if (ordered.size() < 2) {
+            return new Resolution.Resolved(className, chosen.getKey(), chosen.getValue());
+        }
+        // 多命中不是我们该替上游拍板的事：契约给的是「命中了几条」，选择权在注入层。
+        // 唯一的映射是既有的 hitsOf（取数原语），declaredBy 是我们的内部出处，不进契约。
+        List<Resolution.Member> matches = new ArrayList<>(ordered.size());
+        for (Hit hit : hitsOf(declarers)) {
+            matches.add(new Resolution.Member(hit.name(), hit.descriptor(), hit.access()));
+        }
+        return new Resolution.Multiple(className, memberText, matches);
     }
 
     private Set<String> factsAt(String className) {
@@ -1375,10 +1384,11 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
     }
 
     /**
-     * 一次加载里我们替上游做过的选择（裸名多候选取第一条）。
+     * 一次加载里裸名多候选的次序账（{@code chosen} 是兼容字段，判决已改为 {@link Resolution.Multiple}）。
      *
      * <p>消费者（L4 的注入台账 / L5 的启动摘要）负责把 {@link #choiceLines()} 原样印出来——
-     * 这一栏的意义是「我们选了什么」，玩家与模组作者都能看见；把它藏起来正是项目口径里最贵的那类错。
+     * 这一栏的意义是「这次请求命中了哪几条、按什么次序」，玩家与模组作者都能看见；把它藏起来正是
+     * 项目口径里最贵的那类错。
      */
     public List<Choice> choices() {
         return List.copyOf(choices);

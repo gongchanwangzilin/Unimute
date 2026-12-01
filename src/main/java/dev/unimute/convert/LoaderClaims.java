@@ -370,7 +370,7 @@ public final class LoaderClaims {
             return new Ambiguous(claims, ambiguousDetail(substantive), notes.contradictions);
         }
         List<Claim> candidates = narrowed(substantive, instance, notes);
-        Optional<Tag> tag = formatTag(jar);
+        Optional<Tag> tag = formatTag(jar, notes);
         Decision decision = launcherDecision(candidates, substantive, instance)
                 .or(() -> cacheDecision(candidates, jar, cache))
                 .orElseGet(() -> evidenceDecision(candidates, jar, cache, asker, notes, tag));
@@ -521,17 +521,24 @@ public final class LoaderClaims {
      * <p>三类词只认一个（{@code neoforge} 先于 {@code forge}）：两个以上不同格式同时出现时编号串没有信号，
      * 返回空——那种制品确实不该靠名字判。
      */
-    private static Optional<Tag> formatTag(SourceJar jar) throws IOException {
+    private static Optional<Tag> formatTag(SourceJar jar, Notes notes) throws IOException {
         List<String> texts = new ArrayList<>();
         texts.add(jar.fileName());
         if (jar.has(FABRIC_DESCRIPTOR)) {
             texts.add(JSON.readTree(jar.requireEntry(FABRIC_DESCRIPTOR)).path("version").asText(""));
         }
-        if (jar.has(NEOFORGE_DESCRIPTOR)) {
-            texts.add(versionOf(NEOFORGE_DESCRIPTOR, jar));
-        }
-        if (jar.has(FORGE_DESCRIPTOR)) {
-            texts.add(versionOf(FORGE_DESCRIPTOR, jar));
+        for (String descriptor : List.of(NEOFORGE_DESCRIPTOR, FORGE_DESCRIPTOR)) {
+            if (!jar.has(descriptor)) {
+                continue;
+            }
+            DescriptorVersion version = versionOf(descriptor, jar);
+            if (!version.reason().isEmpty()) {
+                // 「我们主动不取」必须说出来：占位描述符的版本号是包装渠道的说明，不是格式信号。
+                // 与「这个键根本不存在」是两件事——前者是决策，后者是事实，两栏不许合成一个空串。
+                notes.decision(dev.unimute.failure.EventCodes.METADATA_STUB_IGNORED
+                        + " stub=" + descriptor + " reason=" + version.reason());
+            }
+            texts.add(version.text());
         }
         Set<Format> found = new TreeSet<>();
         String matched = "";
@@ -552,13 +559,22 @@ public final class LoaderClaims {
 
     /**
      * 一份 toml 的 {@code version} 字段，占位描述符除外——占位描述符是包装渠道的说明，不能当格式依据。
+     *
+     * <p><b>三态，不许折成一个空串</b>：{@code text} 有值 = 取到了；{@code text} 为空且
+     * {@code reason} 为空 = 这份描述符里<b>本来就没有</b> version 键（事实，不构成「我们没取到」）；
+     * {@code reason} 非空 = 我们<b>主动不取</b>（占位描述符），这条决策必须进启动摘要，
+     * 否则「按定义不用它」和「读的时候失败了」在数据上长得一模一样。
      */
-    private static String versionOf(String descriptor, SourceJar jar) throws IOException {
+    private record DescriptorVersion(String text, String reason) {}
+
+    private static DescriptorVersion versionOf(String descriptor, SourceJar jar) throws IOException {
         String text = new String(jar.requireEntry(descriptor), StandardCharsets.UTF_8);
         if (isPlaceholderDescriptor(text)) {
-            return "";
+            return new DescriptorVersion(
+                    "", "占位描述符（connector:placeholder=true）：version 描述的是包装/发行渠道，"
+                            + "不是格式信号，因此不参与编号判定");
         }
-        return firstModsTableValue(text, "version").orElse("");
+        return new DescriptorVersion(firstModsTableValue(text, "version").orElse(""), "");
     }
 
     /** 一段文本里的来源格式词，{@code neoforge} 先判（它含 {@code forge}）。 */

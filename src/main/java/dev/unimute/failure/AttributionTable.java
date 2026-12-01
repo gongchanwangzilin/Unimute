@@ -85,6 +85,18 @@ public final class AttributionTable {
         table.put(Refusals.MIXIN_WILDCARD_NOT_EXPANDED, Debt.OUR_DEBT);
         // 入口点声明了却没跑到：可能是我们的调度，也可能是制品自身链接失败，先记我方债，具体原因由更细的明细说。
         table.put(Refusals.ENTRYPOINT_NOT_REACHED, Debt.OUR_DEBT);
+        // 归因表的每一个键都必须有「声明处」：拒绝码在 Refusals 里声明，缺口码在 CapabilityGapCodes 里声明。
+        // 这条校验原先只由用例比对一份手抄清单，于是产品里没人读 — 一个拼错的码串会安静地留在表里，
+        // 而报表按码聚合时它既不算拒绝也不算缺口。写在静态初始化里：错了当场炸，且是生产路径上炸。
+        java.util.Set<String> declared = new java.util.LinkedHashSet<>(Refusals.declaredCodes());
+        declared.addAll(CapabilityGapCodes.all());
+        declared.addAll(CapabilityGapCodes.notCapabilityGaps());
+        for (String code : table.keySet()) {
+            if (!declared.contains(code)) {
+                throw new IllegalStateException("归因表里的码没有声明处（既不在 Refusals.declaredCodes，"
+                        + "也不在 CapabilityGapCodes）：" + code + "——报表会把它算成未登记码");
+            }
+        }
         TABLE = Collections.unmodifiableMap(table);
     }
 

@@ -158,6 +158,11 @@ public final class ClassInitProbe {
         for (String prefix : PACKAGES) {
             Path dir = root.resolve(prefix);
             if (!Files.isDirectory(dir)) {
+                // 「配置里列了这个包、目录却不在」与「这个包里没有类」在日志上必须分开：
+                // 前者是包路径写错或包被删了，后者是探针范围正常。留一行，别静默跳过。
+                System.out.println("探针范围 package=" + prefix
+                        + " absent（配置里列了这个包，但产物里没有这个目录：包路径写错，或这个包已不存在；"
+                        + "本包一个类都没探）");
                 continue;
             }
             try (Stream<Path> files = Files.walk(dir)) {

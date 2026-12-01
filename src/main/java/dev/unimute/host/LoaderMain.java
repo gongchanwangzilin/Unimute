@@ -383,9 +383,22 @@ public final class LoaderMain {
         // 不并进来就一律答成「不知道」——那是把我们的视野缺口记到模组头上。并进来之后 coverage 才敢说 COMPLETE：
         // 它同时要求「客户端 jar + 全部库在索引里」与「制品表在手上」，少一样都退回 INCOMPLETE。
         if (!modJars.isEmpty()) {
-            index = index.withArtifactClasses(artifactIndex(modJars));
-            out.println("host-index " + index.attributionEvidence("net.minecraft.client.main.Main")
-                    + " indexed=" + index.size());
+            dev.unimute.preflight.host.HostClassIndex.ArtifactIndex artifacts = artifactIndex(modJars);
+            for (dev.unimute.preflight.host.HostClassIndex.FailedSource unreadable : artifacts.failed()) {
+                // 一件读不动的制品是**那一件**的事（MOD_ARCHIVE_UNREADABLE 那族），不许把整次启动打死；
+                // 但它必须响亮：没有这一行，「这件没进表」与「这件没这个类」在报表上分不出来。
+                out.println("host-index artifact-unreadable " + unreadable.source().path().getFileName()
+                        + " reason=" + unreadable.reason());
+            }
+            if (artifacts.complete()) {
+                index = index.withArtifactClasses(artifacts.index());
+                out.println("host-index " + index.attributionEvidence("net.minecraft.client.main.Main")
+                        + " indexed=" + index.size());
+            } else {
+                // 半张制品表不许拿去声称 COMPLETE：少看一件就等于少看一批，而 COMPLETE 是「归因给模组」的举证门槛。
+                out.println("host-index coverage=INCOMPLETE reasons:artifact-unreadable="
+                        + artifacts.failed().size() + " skipped-artifact-table=yes（未读的制品一个类都没进表）");
+            }
         }
         LoaderPipeline pipeline = new LoaderPipeline();
         // 转换器的目标类名归位表来自同一次宿主投影：Jade 这类制品的 refmap 只有成员键、没有类级映射，
@@ -1348,7 +1361,8 @@ public final class LoaderMain {
     }
 
     /** 本批制品的类表（先到者胜，被丢的那份记在索引的 shadowed 里）。 */
-    private static dev.unimute.preflight.host.HostClassIndex artifactIndex(List<Path> modJars) throws IOException {
+    private static dev.unimute.preflight.host.HostClassIndex.ArtifactIndex artifactIndex(List<Path> modJars)
+            throws IOException {
         List<dev.unimute.preflight.host.HostClassIndex.IndexSource> sources = new ArrayList<>();
         for (Path jar : modJars) {
             sources.add(dev.unimute.preflight.host.HostClassIndex.IndexSource.artifact(

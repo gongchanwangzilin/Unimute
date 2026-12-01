@@ -480,7 +480,7 @@ public final class HostClassIndex {
      * 取先到的那份不改变任何模组的解析结果，而抛异常会把一个能跑的批次判死——那正是「把我们的判据错误
      * 算成模组的问题」的老路。取舍不是静默的：被丢的那份逐条记 {@link Shadowed}。
      */
-    public static HostClassIndex ofArtifacts(List<IndexSource> sources) throws IOException {
+    public static ArtifactIndex ofArtifacts(List<IndexSource> sources) throws IOException {
         Objects.requireNonNull(sources, "制品索引源不得为空");
         if (sources.isEmpty()) {
             throw new IllegalArgumentException("制品索引源不得为空");
@@ -490,6 +490,7 @@ public final class HostClassIndex {
         Map<String, SourceKind> kinds = new TreeMap<>();
         Map<String, Set<String>> interfaces = new TreeMap<>();
         List<Shadowed> shadowed = new ArrayList<>();
+        List<FailedSource> failed = new ArrayList<>();
         for (IndexSource source : sources) {
             if (source.kind() != SourceKind.ARTIFACT) {
                 throw new IllegalArgumentException(
@@ -499,11 +500,38 @@ public final class HostClassIndex {
             if (!Files.isRegularFile(jar)) {
                 throw new IllegalArgumentException("索引源不是文件: " + source.label());
             }
+            // 逐源独立读，成功才合并：读到一半挂掉的 jar 一个条目都不许留下。
+            // 留在索引里的半份数据会让某个类的 super 链来自一个我们其实拒绝了的制品，
+            // 那种错最后表现为「注入打到了不该打的地方」，而且查不出来源。
+            Map<String, ClassFacts> one = new TreeMap<>();
+            Map<String, String> oneOrigins = new TreeMap<>();
+            Map<String, SourceKind> oneKinds = new TreeMap<>();
+            Map<String, Set<String>> oneInterfaces = new TreeMap<>();
+            List<Shadowed> oneShadowed = new ArrayList<>();
             try (InputStream raw = Files.newInputStream(jar)) {
-                indexJarStream(raw, 0, source, index, origins, kinds, interfaces, shadowed, true);
+                indexJarStream(raw, 0, source, one, oneOrigins, oneKinds, oneInterfaces, oneShadowed, true);
+            } catch (IOException | CorruptClassException unreadable) {
+                // 只接这两种：读不动（IO/坏 zip）与类字节坏。别的 RuntimeException 是**我们自己的**缺陷，
+                // 在这里接住就等于把它伪装成「模组 jar 读不了」，那正是本项目最贵的一类误判。
+                failed.add(new FailedSource(source, unreadable.getClass().getSimpleName()
+                        + ": " + unreadable.getMessage()));
+                continue;
             }
+            for (Map.Entry<String, ClassFacts> entry : one.entrySet()) {
+                ClassFacts previous = index.putIfAbsent(entry.getKey(), entry.getValue());
+                if (previous != null && !previous.equals(entry.getValue())) {
+                    shadowed.add(new Shadowed(entry.getKey(), origins.get(entry.getKey()), source.label()));
+                }
+                origins.putIfAbsent(entry.getKey(), oneOrigins.get(entry.getKey()));
+                SourceKind incoming = oneKinds.get(entry.getKey());
+                kinds.merge(entry.getKey(), incoming,
+                        (existing, candidate) -> rank(existing) >= rank(candidate) ? existing : candidate);
+                interfaces.computeIfAbsent(entry.getKey(), key -> new TreeSet<>())
+                        .addAll(oneInterfaces.getOrDefault(entry.getKey(), Set.of()));
+            }
+            shadowed.addAll(oneShadowed);
         }
-        return new HostClassIndex(index, origins, kinds, interfaces, shadowed);
+        return new ArtifactIndex(new HostClassIndex(index, origins, kinds, interfaces, shadowed), failed);
     }
 
     /**
@@ -882,6 +910,29 @@ public final class HostClassIndex {
         }
         return closureComplete ? Assignability.NO : Assignability.UNKNOWN;
     }
+
+    /**
+     * 建制品索引的结果：能读的进索引，读不动的**逐条连原因**回去。
+     *
+     * <p>为什么不整体抛：一张读不动的制品是<b>那一件</b>的问题（`MOD_ARCHIVE_UNREADABLE` 那一族），
+     * 把整次启动打死会把「一件坏 jar」变成「加载器崩了」——那个形状我们花了两轮才消掉。
+     *
+     * <p>{@link #complete()} 为假时，调用方不许据此声称自己的制品视野是完整的：
+     * 少看一件就等于少看一批，而这正是「目标是模组的缺陷」那一档归因的举证门槛。
+     */
+    public record ArtifactIndex(HostClassIndex index, List<FailedSource> failed) {
+        public ArtifactIndex {
+            Objects.requireNonNull(index, "artifactIndex.index 不得为空");
+            failed = List.copyOf(failed);
+        }
+
+        public boolean complete() {
+            return failed.isEmpty();
+        }
+    }
+
+    /** 一个读不动的索引源：哪一份、为什么（原因原文带上，别让调用方只能猜）。 */
+    public record FailedSource(IndexSource source, String reason) {}
 
     /** 确定性快照：类名升序，每个类的方法升序，均为不可变结构。 */
     public Map<String, ClassFacts> snapshot() {

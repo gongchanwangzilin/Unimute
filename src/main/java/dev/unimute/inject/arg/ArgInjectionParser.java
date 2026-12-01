@@ -2,6 +2,7 @@ package dev.unimute.inject.arg;
 
 import dev.unimute.inject.BareNameExpansion;
 import dev.unimute.inject.TargetMethodInventory;
+import dev.unimute.inject.TargetNameTranslation;
 
 import dev.unimute.inject.AtKind;
 import dev.unimute.preflight.selector.SelectorShapes;
@@ -70,7 +71,7 @@ public final class ArgInjectionParser {
      * @param mixinClassBytes class 文件字节
      */
     public ArgParseResult parse(byte[] mixinClassBytes) {
-        return parse(mixinClassBytes, null);
+        return parse(mixinClassBytes, null, TargetNameTranslation.IDENTITY);
     }
 
     /**
@@ -80,6 +81,22 @@ public final class ArgInjectionParser {
      * @param inventory       目标类成员清单；为空时裸名按缺口记，原因写进台账
      */
     public ArgParseResult parse(byte[] mixinClassBytes, TargetMethodInventory inventory) {
+        return parse(mixinClassBytes, inventory, TargetNameTranslation.IDENTITY);
+    }
+
+    /**
+     * 带目标名翻译的解析：{@code @Mixin(targets=...)} 里写的是制品命名空间的名字，进字节查找前必须换到宿主命名空间。
+     *
+     * <p>翻译有两种失败，<b>不许落同一个码</b>：{@code NotInVersion}（该命名空间索引完整、确实没有这个类）归模组；
+     * {@code NotIndexed}（我们没覆盖这个命名空间）归我方债，走 {@link ArgGapCode#TARGET_NOT_INDEXED}。
+     * 合成一个码就是拿不完整的视野去判模组有罪。
+     *
+     * @param mixinClassBytes class 文件字节
+     * @param inventory       目标类成员清单；为空时裸名按缺口记
+     * @param translation     目标类名翻译；{@link TargetNameTranslation#IDENTITY} 表示原样使用
+     */
+    public ArgParseResult parse(
+            byte[] mixinClassBytes, TargetMethodInventory inventory, TargetNameTranslation translation) {
         // inventory 只作为参数往下传，不存成实例字段：同一个解析器实例被并发复用时，
         // 实例字段会让两次解析互相覆盖（AGENTS.md 第 6 条确定性）。
         AnnotationScan.Scan scan;
@@ -107,6 +124,7 @@ public final class ArgInjectionParser {
 
         List<ArgPlan> plans = new ArrayList<>();
         List<ArgGap> gaps = new ArrayList<>();
+        scan = withTranslatedTargets(scan, translation, refusals, gaps);
         if (scan.hasMixin() && !scan.targets().isEmpty()) {
             for (AnnotationScan.AnnotatedMethod method : scan.methods()) {
                 for (AnnotationScan.Annotated annotation : method.annotations()) {
@@ -122,6 +140,39 @@ public final class ArgInjectionParser {
             return new ArgParseResult.Rejected(sortedRefusals(refusals));
         }
         return new ArgParseResult.Accepted(sortedPlans(plans), sortedGaps(gaps));
+    }
+
+    /**
+     * 把 {@code @Mixin(targets=...)} 里的类名换到宿主命名空间，两种失败各自落在它该在的账上。
+     *
+     * <p>成功的两种形态原样往下走：{@code Translated}（命中我方类表）与 {@code ModOwnClass}
+     * （制品自己的类，缺失与否由制品字节说了算）。
+     */
+    private static AnnotationScan.Scan withTranslatedTargets(
+            AnnotationScan.Scan scan,
+            TargetNameTranslation translation,
+            List<ArgRefusal> refusals,
+            List<ArgGap> gaps) {
+        List<String> translated = new ArrayList<>();
+        for (String requested : scan.targets()) {
+            switch (translation.translate(requested)) {
+                case TargetNameTranslation.Outcome.Translated mapped -> translated.add(mapped.internalName());
+                case TargetNameTranslation.Outcome.ModOwnClass own -> translated.add(own.internalName());
+                case TargetNameTranslation.Outcome.NotInVersion absent -> refusals.add(new ArgRefusal(
+                        ArgRefusalCode.TARGET_CLASS_ABSENT,
+                        scan.className(),
+                        requested,
+                        "目标类 " + requested + " 不在本版本里：" + absent.evidence()));
+                case TargetNameTranslation.Outcome.NotIndexed notIndexed -> gaps.add(new ArgGap(
+                        ArgGapCode.TARGET_NOT_INDEXED,
+                        scan.className(),
+                        "<class>",
+                        requested,
+                        "目标类 " + requested + " 所在的命名空间我们没覆盖：" + notIndexed.evidence()
+                                + "；这是我们的视野缺口，不是模组写错"));
+            }
+        }
+        return new AnnotationScan.Scan(scan.className(), scan.hasMixin(), translated, scan.methods());
     }
 
     private List<ArgPlan> parseAnnotation(

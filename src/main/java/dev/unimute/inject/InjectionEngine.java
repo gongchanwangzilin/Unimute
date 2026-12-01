@@ -652,7 +652,7 @@ public final class InjectionEngine {
 
         if (containsArgAnnotation(bytes)) {
             // 目标类清单一起交下去：arg 侧的裸名展开要看得到目标类的方法表（含父类与接口）。
-            ArgParseResult parsed = argParser.parse(bytes, inventory);
+            ArgParseResult parsed = argParser.parse(bytes, inventory, translation);
             if (parsed instanceof ArgParseResult.Rejected rejected) {
                 for (ArgRefusal refusal : rejected.refusals()) {
                     ledger.add(parseRefusal(mixinClass, "（配置级）" + mixinClass, refusal.declaration(),
@@ -1659,6 +1659,9 @@ public final class InjectionEngine {
             case SELECTOR_WITHOUT_DESCRIPTOR_UNSUPPORTED -> LedgerCodes.ARG_SELECTOR_WITHOUT_DESCRIPTOR;
             case AT_TARGET_SHAPE_UNIMPLEMENTED -> LedgerCodes.ARG_AT_TARGET_SHAPE_UNIMPLEMENTED;
             case AT_TARGET_WITHOUT_DESCRIPTOR_UNSUPPORTED -> LedgerCodes.ARG_AT_TARGET_WITHOUT_DESCRIPTOR;
+            // 「目标类名所在的命名空间我们没覆盖」在报表里归到视野未覆盖那一档（我方债），
+            // 但台账理由里保留 TARGET_NOT_INDEXED 这个更具体的事实，审计时才数得清是「覆盖不全」还是别的。
+            case TARGET_NOT_INDEXED -> dev.unimute.failure.CapabilityGapCodes.Code.MIXIN_TARGET_COVERAGE_UNPROVEN.code();
             // 「裸名展开后目标类里没有同名方法」与「名字+描述符在宿主里不命中」是同一件事：
             // 一枚事实只给一个码，报表按码聚合时才不会把一份缺失拆成两栏。
             case TARGET_METHOD_ABSENT -> LedgerCodes.TARGET_MEMBER_UNRESOLVED;

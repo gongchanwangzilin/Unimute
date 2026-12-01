@@ -117,7 +117,8 @@ public final class InjectTransform {
             reader.accept(new InjectingClassVisitor(writer, byMember, locals),
                     needsFrames ? ClassReader.EXPAND_FRAMES : 0);
         } catch (IllegalStateException unresolved) {
-            return refuseUnresolvedHierarchy(planned, unresolved);
+            return refuseUnresolvedHierarchy(planned,
+                    unresolved.getMessage() == null ? unresolved.toString() : unresolved.getMessage());
         }
         // 算不出层级走值通道，与 ArgTransform/RedirectTransform/OverwriteTransform 同一条处置：
         // 非空即丢掉这一份字节码并带 FRAME_HIERARCHY_UNRESOLVED 拒绝。
@@ -932,21 +933,13 @@ public final class InjectTransform {
     }
 
     /** 值通道（`frameFailure()`）与异常通道共用一处拒绝构造：两条路给出的码必须相同。 */
-    private static TransformResult refuseUnresolvedHierarchy(List<PlannedSite> planned, String failure) {
-        return refuseWithDetail(planned, failure);
-    }
 
-    private static TransformResult refuseUnresolvedHierarchy(
-            List<PlannedSite> planned, RuntimeException unresolved) {
-        return refuseWithDetail(planned, Failures.messageOf(unresolved));
-    }
-
-    private static TransformResult refuseWithDetail(List<PlannedSite> planned, String failure) {
+    private static TransformResult refuseUnresolvedHierarchy(List<PlannedSite> planned, String reason) {
         List<TransformRejection> rejections = new ArrayList<>();
         for (PlannedSite site : planned) {
             rejections.add(new TransformRejection(TransformRejectionCode.FRAME_HIERARCHY_UNRESOLVED,
                     site.site().targetClass(), site.site().member(), "<handler>",
-                    "这条注入要重算栈帧（要传 CallbackInfo 或按取消状态短路），但类型解析失败：" + failure
+                    "这条注入要重算栈帧（要传 CallbackInfo 或按取消状态短路），但类型解析失败：" + reason
                             + "；不猜父类，宁可拒绝"));
         }
         return new TransformResult.Rejected(rejections);

@@ -24,8 +24,13 @@ import java.util.Set;
  */
 public class DatagenModLoader {
 
-    /** datagen 运行没被实现：{@link #begin} 的唯一结局。 */
-    public static final String UNSUPPORTED = "DATAGEN_UNSUPPORTED";
+    /**
+     * datagen 运行没被实现：{@link #begin} 的唯一结局。
+     *
+     * <p>字面值只在 {@code dev.unimute.failure.HostCodes} 定义一次，与 {@code ModelProvider#DATAGEN_UNSUPPORTED}
+     * 同值——「datagen 我们没做」是同一件事，两枚码会让报表把它拆成两栏，谁都不像是主因。
+     */
+    public static final String UNSUPPORTED = dev.unimute.failure.HostCodes.DATAGEN_PROVIDERS_UNSUPPORTED;
 
     /** 上游有公开构造器（类不是工具类形态），照抄。 */
     public DatagenModLoader() {}

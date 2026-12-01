@@ -378,8 +378,8 @@ public final class LoaderMain {
         for (LoaderPipeline.ArtifactOutcome outcome : pipeline.artifactOutcomes()) {
             if (outcome.refused()) {
                 for (LoadRefusal refusal : outcome.refusals()) {
-                    out.println("REFUSED " + outcome.artifact() + " code=" + refusal.code()
-                            + " detail=" + refusal.detail());
+                    out.println("REFUSED " + outcome.artifact() + " " + dev.unimute.failure.RefusalLine.fields()
+                            .code(refusal.code()).detail(refusal.detail()).render());
                 }
             } else {
                 out.println("PASS " + outcome.artifact() + " mods=" + String.join(",", outcome.modIds()));
@@ -593,8 +593,10 @@ public final class LoaderMain {
         // 无法选择的结论（全局影响这一类）不能问「选哪边」，只能拒绝并把理由印全。
         for (dev.unimute.host.arbitration.ArbitrationFinding finding : prepared.result().blockingFindings()) {
             if (finding.options() == dev.unimute.host.arbitration.ArbitrationFinding.Options.BLOCKED) {
-                out.println("REFUSED code=" + LaunchChoice.UNAVAILABLE + " subject=" + finding.subject()
-                        + " reason=这条结论没有可选项（不是玩家能选的冲突） detail=" + finding.logLine());
+                out.println("REFUSED " + dev.unimute.failure.RefusalLine.fields().code(LaunchChoice.UNAVAILABLE)
+                        .subject(finding.subject())
+                        .reason("这条结论没有可选项（不是玩家能选的冲突）")
+                        .detail(finding.logLine()).render());
                 return EXIT_REFUSED;
             }
         }
@@ -615,17 +617,21 @@ public final class LoaderMain {
         for (dev.unimute.host.arbitration.ArbitrationFinding finding : prepared.toAsk()) {
             java.util.Optional<LaunchChoice> ui = LaunchChoice.installed();
             if (ui.isEmpty()) {
-                out.println("REFUSED code=" + LaunchChoice.UNAVAILABLE + " subject=" + finding.subject()
-                        + " reason=有冲突需要玩家裁决，但当前没有可用的选择界面（无头启动或界面未装上）；"
-                        + "我们不替你挑边 detail=" + finding.logLine());
+                out.println("REFUSED " + dev.unimute.failure.RefusalLine.fields().code(LaunchChoice.UNAVAILABLE)
+                        .subject(finding.subject())
+                        .reason("有冲突需要玩家裁决，但当前没有可用的选择界面（无头启动或界面未装上）；"
+                                + "我们不替你挑边")
+                        .detail(finding.logLine()).render());
                 return EXIT_REFUSED;
             }
             dev.unimute.host.arbitration.LaunchChoiceModel model =
                     new dev.unimute.host.arbitration.LaunchChoiceModel(finding);
             int picked = ui.get().ask(model.title(), model.lines(), model.optionCount());
             if (picked < 0) {
-                out.println("REFUSED code=" + LaunchChoice.UNAVAILABLE + " subject=" + finding.subject()
-                        + " reason=玩家关窗或没有选择；我们不替你挑边 detail=" + finding.logLine());
+                out.println("REFUSED " + dev.unimute.failure.RefusalLine.fields().code(LaunchChoice.UNAVAILABLE)
+                        .subject(finding.subject())
+                        .reason("玩家关窗或没有选择；我们不替你挑边")
+                        .detail(finding.logLine()).render());
                 return EXIT_REFUSED;
             }
             model.selectOption(picked);

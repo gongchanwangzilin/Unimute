@@ -145,6 +145,26 @@ public final class CodeLabels {
                 "补一份 fabric.mod.json / mods.toml / neoforge.mods.toml；我们查过的三份与条目数见证据段。",
                 "CLS-006"));
         register(map, new Label(
+                Refusals.MOD_METADATA_UNREADABLE, Owner.MOD_DEFECT,
+                "这个模组的描述文件读不出来（文件坏了），因此装不上。",
+                "重新下载该制品；描述文件本身没坏的话不该出现这一条。",
+                "CLS-006"));
+        register(map, new Label(
+                Refusals.NOT_A_FORGE_MOD_ARTIFACT, Owner.MOD_DEFECT,
+                "这个包按 Forge 装载，但里面没有能读的 Forge 描述，因此装不上。",
+                "确认发布的是 Forge 版本的包（mods.toml 在 META-INF 下）。",
+                "CLS-006"));
+        register(map, new Label(
+                Refusals.NOT_A_NEOFORGE_MOD_ARTIFACT, Owner.MOD_DEFECT,
+                "这个包按 NeoForge 装载，但里面没有能读的 NeoForge 描述，因此装不上。",
+                "确认发布的是 NeoForge 版本的包。",
+                "CLS-006"));
+        register(map, new Label(
+                Refusals.STAGE_OUTCOME_UNKNOWN, Owner.LOADER_DEBT,
+                "加载流程走到最后没给出结论，这次装载停住了。",
+                "这是我们自己的漏档，模组作者不用改；请把日志里的阶段名报给我们。",
+                "CLS-004"));
+        register(map, new Label(
                 Refusals.MOD_ARCHIVE_UNREADABLE, Owner.MOD_DEFECT,
                 "这个模组文件损坏或下载不完整，读不出来；这件模组这次没有加载。重新下载一次再试。",
                 "重新下载该制品；还失败就是包本身坏了，不是加载环境的问题。",
@@ -552,6 +572,11 @@ public final class CodeLabels {
                 "这个模组描述里点名的入口类在包里不存在；游戏可以继续，它的初始化不会执行。",
                 "debt=<待分配>；模组作者无需改动。",
                 "CLS-006"));
+        register(map, new Label(
+                CapabilityGapCodes.Code.MOD_BYTES_NOT_PROJECTED.code(), Owner.LOADER_DEBT,
+                "这批模组的字节我们没有可用的映射表做投影，一部分名字对不上；游戏可以继续，但对不上的部分不会生效。",
+                "装好映射表再启动即可；模组作者不用改。",
+                "CLS-006"));
 
         // evidence: 键名 + 描述符路径
         register(map, new Label(
@@ -566,13 +591,6 @@ public final class CodeLabels {
                 "这个模组没有写它是给哪个游戏版本做的，我们无从核对；不影响加载。",
                 "模组作者可以补上对游戏版本的声明；玩家不需要做任何事。",
                 "CLS-028"));
-
-        // evidence: 多模组声明条数 + id 列表
-        register(map, new Label(
-                CapabilityGapCodes.Code.MULTI_MOD_ARTIFACT_UNSUPPORTED.code(), Owner.LOADER_DEBT,
-                "这个包里装了几个模组，我们还不拆分；游戏可以继续，只会按一个模组装载。",
-                "debt=<待分配>；模组作者无需改动。",
-                "CLS-006"));
 
         // evidence: 区间原文 + 我们支持的语法表
         register(map, new Label(

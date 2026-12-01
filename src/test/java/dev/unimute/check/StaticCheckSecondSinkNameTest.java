@@ -65,7 +65,18 @@ class StaticCheckSecondSinkNameTest {
 
         List<Finding> findings = StaticCheckRunner.check(List.of(source));
 
-        assertEquals(List.of(), findings, "认得的汇名不得被自己的规则误报");
+        // 两个判据必须分开问，混在「findings 为空」里就有一半永远问不出来：
+        // 1. 认得的汇名（reportDefect）不得命中 SC008——这是这条用例的题目；
+        // 2. 这份夹具确实另写了一份已登记码的字面量，SC009 必须命中——那是 CLS-030 的题目，
+        //    它的命中不是误报，所以不许为了「一条不报」把它藏掉。
+        assertEquals(
+                List.of(),
+                findings.stream().filter(finding -> finding.rule() == RuleId.SC008).toList(),
+                "认得的汇名不得被自己的规则误报");
+        assertEquals(
+                1,
+                findings.stream().filter(finding -> finding.rule() == RuleId.SC009).count(),
+                () -> "夹具里那份 UI_SPLASH_STATUS_FAILED 的副本必须被 SC009 认出来，实际: " + findings);
     }
 
     @Test

@@ -37,6 +37,7 @@ public final class HostIndexJarMain {
     private static final String MOJMAP_FLAG = "--mojmap";
     private static final String ALIAS_FLAG_TSV = "--alias-table";
     private static final String YARN_FLAG = "--yarn-alias";
+    private static final String SRG_INTERMEDIARY_FLAG = "--srg-intermediary";
 
     private HostIndexJarMain() {}
 
@@ -51,6 +52,7 @@ public final class HostIndexJarMain {
         Path mojmapTable = null;
         Path aliasTable = null;
         Path yarnAlias = null;
+        Path srgToIntermediaryTable = null;
         for (int index = 4; index < args.length; index += 2) {
             if (index + 1 >= args.length) {
                 usage();
@@ -63,6 +65,7 @@ public final class HostIndexJarMain {
                 case MOJMAP_FLAG -> mojmapTable = Path.of(args[index + 1]);
                 case ALIAS_FLAG_TSV -> aliasTable = Path.of(args[index + 1]);
                 case YARN_FLAG -> yarnAlias = Path.of(args[index + 1]);
+                case SRG_INTERMEDIARY_FLAG -> srgToIntermediaryTable = Path.of(args[index + 1]);
                 default -> {
                     usage();
                     return;
@@ -83,12 +86,17 @@ public final class HostIndexJarMain {
         HostNameMappings mojmapToIntermediary = aliasTable == null
                 ? null
                 : HostNameMappings.fromTinyV2("intermediary", aliasTable);
+        HostNameMappings srgToIntermediary = srgToIntermediaryTable == null
+                ? null
+                : HostNameMappings.fromTinyV2("intermediary", srgToIntermediaryTable);
         Path output = Path.of(args[3]);
         HostIndexJarBuilder.Projection projection = java.nio.file.Files.isDirectory(output)
                 ? HostIndexJarBuilder.projectAddressed(
-                        Path.of(args[0]), output, naming, extras, officialNames, mojmapToIntermediary, yarnAlias)
+                        Path.of(args[0]), output, naming, extras, officialNames, mojmapToIntermediary,
+                        srgToIntermediary, yarnAlias)
                 : HostIndexJarBuilder.project(
-                        Path.of(args[0]), output, naming, extras, officialNames, mojmapToIntermediary, yarnAlias);
+                        Path.of(args[0]), output, naming, extras, officialNames, mojmapToIntermediary,
+                        srgToIntermediary, yarnAlias);
         PrintStream out = new PrintStream(System.out, true, StandardCharsets.UTF_8);
         out.println("namespace=" + projection.namespace());
         out.println("source.classes=" + projection.sourceClasses());

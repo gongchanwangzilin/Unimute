@@ -25,7 +25,9 @@ import org.objectweb.asm.Opcodes;
  */
 class RedirectNonZeroMatchDumpTest {
 
-    private static final String RUN_GATE = "run(Lcom/mojang/blaze3d/systems/RenderSystem;)Z";
+    /** 描述符只写描述符——把方法名一起写进来会被 ASM 当成非法描述符。 */
+    private static final String RUN_GATE_DESCRIPTOR = "(Lcom/mojang/blaze3d/systems/RenderSystem;)Z";
+    private static final String RUN_GATE = "run" + RUN_GATE_DESCRIPTOR;
     private static final String RENDER_SYSTEM = TransformFixtures.RENDER_SYSTEM;
     private static final String HANDLER_DESCRIPTOR = "(L" + RENDER_SYSTEM + ";)Z";
     private static final String HANDLER_MEMBER = "redirect" + HANDLER_DESCRIPTOR;
@@ -35,7 +37,7 @@ class RedirectNonZeroMatchDumpTest {
         List<String> steps = new ArrayList<>();
         for (int index = 0; index < 3; index++) {
             steps.add(index == ordinal
-                    ? "call " + TransformFixtures.HANDLER + " redirect " + HANDLER_DESCRIPTOR
+                    ? "call " + TransformFixtures.HANDLER.replace('.', '/') + " redirect " + HANDLER_DESCRIPTOR
                     : "call " + RENDER_SYSTEM + " isOnRenderThread ()Z");
             steps.add("insn " + Opcodes.POP);
         }
@@ -45,11 +47,12 @@ class RedirectNonZeroMatchDumpTest {
     }
 
     private static TransformResult.Transformed transformWith(int ordinal) {
-        byte[] host = TransformFixtures.host("run", RUN_GATE, TransformFixtures.renderGate(3));
+        byte[] host = TransformFixtures.host("run", RUN_GATE_DESCRIPTOR, TransformFixtures.renderGate(3));
         TransformResult result = RedirectTransform.apply(
                 host,
                 List.of(TransformFixtures.redirectPlan(
-                        "run", RUN_GATE, HANDLER_MEMBER, AtKind.INVOKE, TransformFixtures.RENDER_GATE, ordinal)),
+                        "run", RUN_GATE_DESCRIPTOR, HANDLER_MEMBER, AtKind.INVOKE, TransformFixtures.RENDER_GATE,
+                        ordinal)),
                 TransformFixtures.handlers(
                         TransformFixtures.handlerClass(TransformFixtures.HANDLER, HANDLER_MEMBER)));
         return assertInstanceOf(TransformResult.Transformed.class, result);
@@ -63,7 +66,8 @@ class RedirectNonZeroMatchDumpTest {
         assertEquals(
                 1,
                 TransformFixtures.calls(
-                        transformed.bytes(), RUN_GATE, TransformFixtures.HANDLER, "redirect", HANDLER_DESCRIPTOR));
+                        transformed.bytes(), RUN_GATE, TransformFixtures.HANDLER.replace('.', '/'), "redirect",
+                        HANDLER_DESCRIPTOR));
         assertEquals(2, TransformFixtures.calls(transformed.bytes(), RUN_GATE, RENDER_SYSTEM, "isOnRenderThread", "()Z"));
     }
 
@@ -75,6 +79,7 @@ class RedirectNonZeroMatchDumpTest {
         assertEquals(
                 1,
                 TransformFixtures.calls(
-                        transformed.bytes(), RUN_GATE, TransformFixtures.HANDLER, "redirect", HANDLER_DESCRIPTOR));
+                        transformed.bytes(), RUN_GATE, TransformFixtures.HANDLER.replace('.', '/'), "redirect",
+                        HANDLER_DESCRIPTOR));
     }
 }

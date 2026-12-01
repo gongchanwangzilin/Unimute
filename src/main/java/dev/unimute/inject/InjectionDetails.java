@@ -94,6 +94,14 @@ public final class InjectionDetails {
             throw new IllegalStateException("台账里的拒绝没有码：" + entry.targetClass() + "#" + entry.targetMember()
                     + " 由 " + entry.mixinClass() + " 声明；没码的拒绝在报表里会落进「其它」");
         }
+        if (status.negative() && !LedgerCodes.isRegistered(code)) {
+            // 没登记的码在按码聚合里同样落进「其它」，后果与没码一样——一条真实的放弃就此消失。
+            // 这里抛而不是补一条日志：报表是交付物，交付物里出现一个我们不认识的码，说明产出点与登记表已经分叉，
+            // 那个分叉迟早会让另一条统计对不上，越早炸越便宜。
+            throw new IllegalStateException("台账里的拒绝带着未登记的码：" + code + "（" + entry.targetClass() + "#"
+                    + entry.targetMember() + " 由 " + entry.mixinClass() + " 声明）；"
+                    + "登记表里没有它，报表按码聚合时这一条会被算进「其它」");
+        }
         return new LoadReport.Detail(
                 LoadReport.Kind.INJECTION, subject(entry), status, code, reason(entry));
     }

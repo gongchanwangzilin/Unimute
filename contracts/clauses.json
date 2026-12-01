@@ -77,7 +77,11 @@
       "enforcedBy": [
         {
           "kind": "TEST",
-          "ref": "dev.unimute.preflight.MixinPreflightTest#missingInjectionTargetRefusesLoadAsLoaderDefect"
+          "ref": "dev.unimute.preflight.MixinPreflightTest#missingTargetClassWithIncompleteIndexIsOurDebt"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.preflight.MixinPreflightTest#missingTargetClassWithCompleteIndexIsTheModsDeclarationsFault"
         },
         {
           "kind": "TEST",
@@ -577,6 +581,37 @@
         {
           "kind": "TEST",
           "ref": "dev.unimute.check.HostCodeDuplicateConstantTest#theRegistryItselfMayDeclareItsOwnCodes"
+        }
+      ]
+    },
+    {
+      "id": "CLS-031",
+      "title": "锚点声明必须写清命名套、描述符与相位证据",
+      "statement": "每条锚点声明（kind 为 EVENT / TICK / REGISTRY_WINDOW）必须显式携带 anchor.namespace（intermediary 或 mojmap）与 anchor.descriptor——定位成员是「名字 + 描述符」，只按名字会命中同描述符的另一条。phase 为 BEFORE_CALL / AFTER_CALL 时必须携带 selector 三元组（相位相对的那一次调用，不是下标），phase 为 AT_HEAD / AT_RETURN 时禁止携带 selector。source 为 DECLARED_BY_UPSTREAM 时必须携带 evidence，没有证据的相位只许进报警栏。kind 为 REGISTRY_WINDOW 时必须携带 window（openPhase / close / lateRegister）。字段与取值由 schema/anchor-declaration.schema.json 唯一承载，执行器是 AnchorDeclarationSchemaTest。",
+      "enforcedBy": [
+        {
+          "kind": "SCHEMA",
+          "ref": "schema/anchor-declaration.schema.json"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.contract.AnchorDeclarationSchemaTest#topLevelRequiredFieldsAreExactlyTheSpecifiedSix"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.contract.AnchorDeclarationSchemaTest#anchorRefCarriesNamespaceAndDescriptorAndForbidsUnknownKeys"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.contract.AnchorDeclarationSchemaTest#selectorIsRequiredForCallPhasesAndForbiddenForBoundaryPhases"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.contract.AnchorDeclarationSchemaTest#upstreamDeclaredPhaseRequiresEvidence"
+        },
+        {
+          "kind": "TEST",
+          "ref": "dev.unimute.contract.AnchorDeclarationSchemaTest#registryWindowCarriesOpenCloseAndLateRegister"
         }
       ]
     }

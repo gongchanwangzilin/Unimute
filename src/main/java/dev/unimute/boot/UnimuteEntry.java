@@ -8,7 +8,9 @@ import dev.unimute.boot.ui.WindowTitle;
 import dev.unimute.boot.watchdog.Watchdog;
 import java.io.IOException;
 import java.nio.file.Path;
+import dev.unimute.boot.launchchoice.LaunchChoiceWindow;
 import dev.unimute.host.HostLauncher;
+import dev.unimute.host.LaunchChoice;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -45,7 +47,7 @@ public final class UnimuteEntry {
     public static final String SELF_CHECK = "--unimute-selfcheck";
 
     /** 版本 json 当前的 {@code mainClass}（原版 profile 是 {@code net.minecraft.client.main.Main}）。 */
-    public static final String BOOTSTRAP_LAUNCHER = "cpw.mods.bootstraplauncher.BootstrapLauncher";
+    public static final String BOOTSTRAP_LAUNCHER = LoaderBootstraps.FORGE_BOOTSTRAP_LAUNCHER;
 
     /**
      * 引导链把「原版 profile 的 mainClass 是谁」用这个系统属性传进来。
@@ -223,6 +225,26 @@ public final class UnimuteEntry {
     }
 
     /**
+     * 把选择窗装进宿主那一侧的接缝（{@link LaunchChoice#install}）。
+     *
+     * <p>装的是<b>能力</b>，不是「弹一次窗」：宿主真的要裁决时才问，不需要就一次都不问。
+     * 无头环境**不装**——宿主那边 `installed()` 为空会带码拒绝装载、理由写「没有可用的选择界面」；
+     * 装一个只会抛的实现，拒绝理由会变成「玩家没选」，归因正好错一格。
+     *
+     * <p>窗建不出来（有显示器但 AWT 建不了）**不在这里兜**：那种情形原样抛到 {@link #launch} 的
+     * `catch (Throwable)`，由崩溃页带码说明「是加载器自身的问题」。折成「玩家没选」等于把我们的缺陷
+     * 记到玩家头上——那正是这套三分法要防的事。
+     */
+    private static void installChoiceWindow() {
+        if (!LaunchChoiceWindow.showable()) {
+            System.out.println("UNIMUTE_LAUNCH_CHOICE installed=false reason=headless");
+            return;
+        }
+        LaunchChoice.install((title, lines, optionCount) -> LaunchChoiceWindow.ask(title, lines, optionCount));
+        System.out.println("UNIMUTE_LAUNCH_CHOICE installed=true window=boot/launchchoice");
+    }
+
+    /**
      * 接缝的唯一调用点：把三个码原样打到 stdout，交给进程退出码。
      *
      * <p>每条终局都同时告诉界面怎么收场（成功交棒 / 带码拒绝 / 崩溃）——窗口留在桌面上不消失是缺陷，
@@ -232,6 +254,8 @@ public final class UnimuteEntry {
         try {
             // 接缝之后的阶段由宿主自己推进（建加载器 / 打开客户端 jar / 装载模组 / AT / 注入 / 入口点），
             // 它们各自调用 Watchdog.stage(...)；这里只标「已交给接缝」这一格。
+            // 选择界面在交给宿主之前装好：宿主仲裁时问它，问不到就按「不挑边」拒绝装载。
+            installChoiceWindow();
             Watchdog.stage(Watchdog.STAGE_HOST_LOADER, "HostLauncher.launch hostJar=" + request.hostJar(), 0);
             HostLauncher.launch(LaunchRequest.passThrough(args), request.hostJar(), request.mappings(),
                     request.libraries(), request.modJars());
@@ -320,7 +344,7 @@ public final class UnimuteEntry {
      */
     private static void assertVanillaTargetDeclared() {
         String declared = System.getProperty(BOOTSTRAP_MAIN_PROPERTY, "net.minecraft.client.main.Main");
-        if (declared.equals(BOOTSTRAP_LAUNCHER) || declared.startsWith("net.fabricmc.")) {
+        if (LoaderBootstraps.isLoaderBootstrap(declared)) {
             throw BootRefusal.refuse(BootCode.BOOT_LOADER_PROFILE_REFUSED,
                     "被换掉的 mainClass 是第三方加载器启动器: " + declared);
         }

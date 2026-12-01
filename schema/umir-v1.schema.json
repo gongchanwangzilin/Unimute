@@ -109,6 +109,38 @@
           "description": "制品字节数。",
           "type": "integer",
           "minimum": 1
+        },
+        "breaks": {
+          "description": "本制品声明的「不兼容」条目（Fabric breaks / Forge 的等价键）。可不出现，也可为 null——null 与空表同义，表示没有这类声明。这一栏不参与拒绝判决，只由冲突仲裁消费。",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "modId",
+              "versionRange",
+              "source"
+            ],
+            "properties": {
+              "modId": {
+                "description": "被声明为不兼容的模组 id。",
+                "type": "string",
+                "minLength": 1
+              },
+              "versionRange": {
+                "description": "不兼容的版本区间，原文照抄声明（不做求值）。",
+                "type": "string"
+              },
+              "source": {
+                "description": "这条声明出自哪个文件的哪个键（报关用）。",
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
         }
       }
     },
@@ -401,6 +433,15 @@
             "UNKNOWN",
             null
           ]
+        },
+        "requiredCount": {
+          "description": "这条注入声明的匹配数要求（上游 @Inject(require=N)）：0 表示「没有计数要求，零匹配也合格」，1 表示至少一处，N>1 表示至少 N 处。缺键表示声明里没写 require（上游缺省值 0），**不许写 null**——「没写」与「写了 0」在上游语义里等价，但一个说「作者没提要求」、一个说「作者明说要 0 处也能有」，回报表里要分得开。",
+          "type": "integer",
+          "minimum": 0
+        },
+        "priority": {
+          "description": "同一落点上多条声明的稳定次序（上游 @Mixin(priority=…)）：数值越大越先应用。缺键表示作者没写，按上游缺省 1000 处理；**不许写 null**——null 会与「缺键」在下游读成两件事，而我们的读法只有一种。",
+          "type": "integer"
         }
       }
     },

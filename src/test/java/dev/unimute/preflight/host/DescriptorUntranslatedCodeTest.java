@@ -26,12 +26,28 @@ class DescriptorUntranslatedCodeTest {
     private static final String HOST = "net.minecraft.Entity";
 
     @Test
-    void descriptorTypeWeCannotTranslateIsOurDebtNotTheMods(@TempDir Path directory) throws IOException {
+    void literalHitWinsEvenWhenTheDescriptorTypeHasNoProjection(@TempDir Path directory) throws IOException {
+        // 判据先按字面比：宿主类逐字符声明了 tick(Lnet/minecraft/class_1234;)V，解析就该成功。
+        // 先查「描述符里的类型可不可换」再比字面，会把真实存在的声明判成我方债——那是误杀，
+        // 而且是最坏的一种：我们对着正确的模组说「这行我们没做到」。
         JarInjectionTargetRegistry registry = registry(directory)
                 .defining(HOST, "java/lang/Object", new String[] {"tick:(Lnet/minecraft/class_1234;)V"}, new String[0])
                 .build();
 
-        // class_1234 既不在索引里，也没有映射表可查：拿它去比宿主成员表得出的「不一致」不成立。
+        assertInstanceOf(
+                JarInjectionTargetRegistry.Resolution.Resolved.class,
+                registry.resolve(HOST, "tick(Lnet/minecraft/class_1234;)V"),
+                "字面命中优先：描述符里的类型换不过去，不影响「宿主就声明了这一条」这个事实");
+    }
+
+    @Test
+    void unprojectableDescriptorAgainstADifferentDeclarationIsOurDebt(@TempDir Path directory) throws IOException {
+        // 这一对才是那条码的真正形态：宿主声明的是另一个签名，而制品要的那个类型我们换不过去——
+        // 于是「宿主没有这一条」这句话我们证不出来（可能只是名字不对），举证责任在我们这边。
+        JarInjectionTargetRegistry registry = registry(directory)
+                .defining(HOST, "java/lang/Object", new String[] {"tick:(Ljava/lang/String;)V"}, new String[0])
+                .build();
+
         JarInjectionTargetRegistry.Resolution.Unresolved unresolved = assertInstanceOf(
                 JarInjectionTargetRegistry.Resolution.Unresolved.class,
                 registry.resolve(HOST, "tick(Lnet/minecraft/class_1234;)V"));
@@ -39,7 +55,7 @@ class DescriptorUntranslatedCodeTest {
         assertEquals(
                 "MIXIN_TARGET_DESCRIPTOR_UNTRANSLATED",
                 unresolved.refusal().code(),
-                "描述符里的类型换不过去时必须记我方债，不许算成模组写错");
+                "描述符里的类型换不过去、而宿主声明的是另一个签名：这一档记我方债，不许算成模组写错");
         assertTrue(
                 unresolved.refusal().detail().contains("class_1234"),
                 "detail 要点名换不过去的那个类型: " + unresolved.refusal().detail());

@@ -72,11 +72,45 @@ public final class LedgerCodes {
     /** 声明的匹配数要求（{@code require}）没达到：实际命中数少于要求。 */
     public static final String INJECTION_REQUIRE_COUNT_UNMET = "INJECTION_REQUIRE_COUNT_UNMET";
 
+    /**
+     * 注入点一处都没匹配，而模组没有声明 {@code require}（上游缺省 0 = 宽容放行）。
+     *
+     * <p>按上游语义这是**合法结局**，不是失败：它照样要进台账并与「匹配上了」分开计数——否则一处注入
+     * 静默没落地，报表里既不在「生效」也不在「拒绝」，只在「其它」。
+     */
+    public static final String INJECTION_ZERO_MATCH_TOLERATED = "INJECTION_ZERO_MATCH_TOLERATED";
+
     /** {@code @ModifyArg} 一类参数变换在 v1 没实现：落点找到了，改写没有。 */
     public static final String ARG_TRANSFORM_UNIMPLEMENTED = "ARG_TRANSFORM_UNIMPLEMENTED";
 
     /** {@code @Shadow} 声明的成员在宿主里不存在。 */
     public static final String SHADOW_MEMBER_ABSENT = "SHADOW_MEMBER_ABSENT";
+
+    public static final String INJECT_LANDING_CONFLICT = "INJECT_LANDING_CONFLICT";
+    public static final String MEMBER_PROJECTION_UNAVAILABLE = "MEMBER_PROJECTION_UNAVAILABLE";
+    public static final String HOST_BYTES_INDEX_SKELETON = "HOST_BYTES_INDEX_SKELETON";
+    public static final String INJECT_PLAN_UNRESOLVED_AT_ARBITRATION = "INJECT_PLAN_UNRESOLVED_AT_ARBITRATION";
+    public static final String INJECTION_CLASS_ROLLED_BACK = "INJECTION_CLASS_ROLLED_BACK";
+    public static final String INJECTION_ALLOW_COUNT_EXCEEDED = "INJECTION_ALLOW_COUNT_EXCEEDED";
+    public static final String INJECTION_EXPECT_COUNT_MISMATCH = "INJECTION_EXPECT_COUNT_MISMATCH";
+    public static final String CLIENT_RENDER_TYPE_PATCH_ABSENT = "CLIENT_RENDER_TYPE_PATCH_ABSENT";
+    public static final String ARG_SELECTOR_SHAPE_UNIMPLEMENTED = "ARG_SELECTOR_SHAPE_UNIMPLEMENTED";
+    public static final String ARG_SELECTOR_WITHOUT_DESCRIPTOR = "ARG_SELECTOR_WITHOUT_DESCRIPTOR";
+    public static final String ARG_AT_TARGET_SHAPE_UNIMPLEMENTED = "ARG_AT_TARGET_SHAPE_UNIMPLEMENTED";
+    public static final String ARG_AT_TARGET_WITHOUT_DESCRIPTOR = "ARG_AT_TARGET_WITHOUT_DESCRIPTOR";
+    public static final String SELECTOR_SHAPE_UNIMPLEMENTED = "SELECTOR_SHAPE_UNIMPLEMENTED";
+    public static final String ACCESSOR_FIELD_ABSENT = "ACCESSOR_FIELD_ABSENT";
+    public static final String ACCESSOR_FIELD_DESCRIPTOR_MISMATCH = "ACCESSOR_FIELD_DESCRIPTOR_MISMATCH";
+    public static final String ACCESSOR_STATIC_MISMATCH = "ACCESSOR_STATIC_MISMATCH";
+    public static final String GENERATED_MEMBER_SKIPPED = "GENERATED_MEMBER_SKIPPED";
+    public static final String INVOKER_METHOD_ABSENT = "INVOKER_METHOD_ABSENT";
+    public static final String INVOKER_METHOD_DESCRIPTOR_MISMATCH = "INVOKER_METHOD_DESCRIPTOR_MISMATCH";
+    public static final String INVOKER_STATIC_MISMATCH = "INVOKER_STATIC_MISMATCH";
+    public static final String INVOKER_TARGET_ABSTRACT = "INVOKER_TARGET_ABSTRACT";
+    public static final String INVOKER_FACTORY_SHAPE_UNSUPPORTED = "INVOKER_FACTORY_SHAPE_UNSUPPORTED";
+    public static final String GENERATED_MEMBER_EXISTS = "GENERATED_MEMBER_EXISTS";
+    public static final String GROUP_MIN_UNMET = "GROUP_MIN_UNMET";
+    public static final String GROUP_MAX_EXCEEDED = "GROUP_MAX_EXCEEDED";
 
     /** 全部台账码，顺序固定；{@link #all()} 与 {@link #tryOf(String)} 都读这一份。 */
     private static final Map<String, String> DESCRIPTIONS = descriptions();
@@ -96,8 +130,35 @@ public final class LedgerCodes {
         map.put(HANDLER_OWNER_UNAVAILABLE, "处理器 owner 类拿不到");
         map.put(OVERWRITE_TARGET_ALREADY_REPLACED, "同一落点已被另一条计划写过");
         map.put(INJECTION_REQUIRE_COUNT_UNMET, "匹配数没达到 require");
+        map.put(INJECTION_ZERO_MATCH_TOLERATED, "注入点一处都没匹配，而模组没有声明 require（上游缺省 0）：按上游语义放行，"
+                + "但这个注入点确实没有生效");
         map.put(ARG_TRANSFORM_UNIMPLEMENTED, "参数变换在 v1 未实现");
         map.put(SHADOW_MEMBER_ABSENT, "@Shadow 声明的成员不存在");
+        map.put(INJECT_LANDING_CONFLICT, "两条 {@code @Redirect} 落在**同一个落点**上（身份键全同）");
+        map.put(MEMBER_PROJECTION_UNAVAILABLE, "成员选择器是 SRG 名，而成员级投影没给出宿主命名空间里的对照");
+        map.put(HOST_BYTES_INDEX_SKELETON, "目标类的字节是「索引骨架」：只保签名与成员表，方法没有 Code 属性");
+        map.put(INJECT_PLAN_UNRESOLVED_AT_ARBITRATION, "走到落点仲裁时，这条计划还没有目标描述符");
+        map.put(INJECTION_CLASS_ROLLED_BACK, "这一条本来已经写出字节，但同一个类里另一条注入的要求没满足，整类回退，字节被丢弃");
+        map.put(INJECTION_ALLOW_COUNT_EXCEEDED, "注解用 {@code allow} 允许的匹配处数被超过（上游 javadoc：「至多这么多处注入点」）");
+        map.put(INJECTION_EXPECT_COUNT_MISMATCH, "注解用 {@code expect} 断言的匹配处数对不上（上游 javadoc：「断言此处应当有几次匹配」）");
+        map.put(CLIENT_RENDER_TYPE_PATCH_ABSENT, "Forge 补丁形态的静态成员没能追加到原版类上");
+        map.put(ARG_SELECTOR_SHAPE_UNIMPLEMENTED, "实参族注解的选择器是合法形态（带量词或正则，{@code name*}、{@code /pattern/}），");
+        map.put(ARG_SELECTOR_WITHOUT_DESCRIPTOR, "实参族注解的选择器是合法的不带描述符形态（{@code tick}、{@code <init>}、{@code Owne");
+        map.put(ARG_AT_TARGET_SHAPE_UNIMPLEMENTED, "实参族注解的 {@code @At(target=…)} 是合法形态（带量词或正则，{@code name*}、{@co");
+        map.put(ARG_AT_TARGET_WITHOUT_DESCRIPTOR, "实参族注解的 {@code @At(target=…)} 是合法的不带描述符形态（{@code mix}、{@code ");
+        map.put(SELECTOR_SHAPE_UNIMPLEMENTED, "选择器是合法的量词/正则形态（{@code name*}、{@code name+}、{@code *}、{@code ");
+        map.put(ACCESSOR_FIELD_ABSENT, "{@code @Accessor} 的目标类自己没有声明这个字段（上游只在目标类自身的成员表里找）");
+        map.put(ACCESSOR_FIELD_DESCRIPTOR_MISMATCH, "{@code @Accessor} 的目标字段名字在、描述符不同；定位口径是名字 + 描述符，不按名字单独匹配");
+        map.put(ACCESSOR_STATIC_MISMATCH, "{@code @Accessor} 的处理器是 static，而目标字段是实例字段（上游 {@code checkMod");
+        map.put(GENERATED_MEMBER_SKIPPED, "生成式成员的桥方法没有写入：目标类已经声明了同名同描述符的方法，接口已被既有成员满足");
+        map.put(INVOKER_METHOD_ABSENT, "{@code @Invoker} 的目标类自己没有声明这个目标方法");
+        map.put(INVOKER_METHOD_DESCRIPTOR_MISMATCH, "{@code @Invoker} 的目标方法名字在、描述符不同；转发要求描述符逐字一致");
+        map.put(INVOKER_STATIC_MISMATCH, "{@code @Invoker} 的处理器是 static，而目标方法是实例方法（上游 {@code checkModi");
+        map.put(INVOKER_TARGET_ABSTRACT, "{@code @Invoker} 的目标方法是 abstract：目标类自己不提供可调用的落点");
+        map.put(INVOKER_FACTORY_SHAPE_UNSUPPORTED, "{@code @Invoker} 指向构造器，但处理器不是 static，或返回值不是目标类类型");
+        map.put(GENERATED_MEMBER_EXISTS, "要生成的桥方法与目标类既有成员同名同描述符：不覆盖既有成员");
+        map.put(GROUP_MIN_UNMET, "{@code @Group} 要求组内至少落成 N 处，实际不足（上游 {@code InjectorGroupInfo");
+        map.put(GROUP_MAX_EXCEEDED, "{@code @Group} 允许组内至多落成 N 处，实际超出（上游同方法的 {@code total > max} ");
         return Map.copyOf(map);
     }
 

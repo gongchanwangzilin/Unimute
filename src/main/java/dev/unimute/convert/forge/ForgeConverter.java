@@ -310,7 +310,7 @@ public final class ForgeConverter {
     public Outcome convert(SourceJar jar) {
         if (!jar.has(MODS_TOML)) {
             LoadRefusal refusal = Refusals.refuse(new FailureClassifier.Draft(
-                    "NOT_A_FORGE_MOD_ARTIFACT",
+                    Refusals.NOT_A_FORGE_MOD_ARTIFACT,
                     jar.fileName(),
                     "CLS-006",
                     "制品缺少 " + MODS_TOML + "：没有可判定的 Forge 模组元数据",
@@ -383,13 +383,14 @@ public final class ForgeConverter {
                     .thenComparing(IgnoredDeclaration::pointer));
             GapLedger.Split split = GapLedger.split(unmapped, metadataKeys);
             if (!split.blocked().isEmpty()) {
+                // 审核 IR 只装「导致这次拒绝的声明」（blocked），不装观察项：观测不是制品声明。
                 UmIr.Mod audit = assemble(
                         identities.get(0),
                         entrypoints.get(0),
                         resolveSide(identities.get(0).id()),
                         mixins,
                         dependencyMapping.dependencies(),
-                        unmapped);
+                        split.blocked());
                 LoadRefusal refusal = Refusals.capabilityGap(
                         "forge-converter",
                         "还有未登记能力缺口码的声明：不许编码，也不许静默跳过，只能拒绝",
@@ -518,7 +519,7 @@ public final class ForgeConverter {
                     minecraftRange(), "forge", loaderVersionEvidence("forge"), MODS_TOML);
             if (verdict instanceof TargetVersion.Mismatch mismatch) {
                 refuseModDefect(
-                        "TARGET_VERSION_MISMATCH",
+                        dev.unimute.failure.Refusals.TARGET_VERSION_MISMATCH,
                         "目标版本闸门拒绝： " + mismatch.detail(),
                         List.of(MODS_TOML + "#loaderVersion"));
             }

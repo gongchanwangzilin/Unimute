@@ -358,8 +358,8 @@ public final class PendingEntrypoints {
         failures.add(refusal);
         failedIndexes.put(index, refusal.code());
         stopped.add(item.modId());
-        ledger.accept("entrypoints failed mod=" + item.modId() + " slot=" + item.entrypoint().slot()
-                + " code=" + refusal.code() + " subject=" + refusal.subject()
-                + " detail=" + refusal.detail());
+        ledger.accept("entrypoints failed mod=" + item.modId() + " slot=" + item.entrypoint().slot() + " "
+                + dev.unimute.failure.RefusalLine.fields()
+                        .code(refusal.code()).subject(refusal.subject()).detail(refusal.detail()).render());
     }
 }

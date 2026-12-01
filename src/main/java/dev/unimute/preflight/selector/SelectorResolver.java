@@ -119,7 +119,31 @@ public final class SelectorResolver {
          * 「这个成员声明在 owner 上」，比裸名更强而不是更弱——前缀不是要丢掉的噪声，
          * 它把查找范围从「目标类的整条继承链」收窄到一个具体类型。
          */
-        record Qualified(String owner, String member) implements Parsed {}
+        record Qualified(String owner, String member, QualifierForm form) implements Parsed {
+
+            /**
+             * 兼容入口：既有调用点只认「{@code Lowner;member}」那种写法，按那一档记账。
+             *
+             * <p>新代码请用三参数构造器：形态本身是判定的一部分，默认值会把「这次是哪种写法」抹掉。
+             */
+            public Qualified(String owner, String member) {
+                this(owner, member, QualifierForm.SEMICOLON);
+            }
+        }
+
+        /**
+         * 声明者前缀的两种写法。两者的语义相同（成员声明在 owner 上），但**来源不同**：
+         * {@code Lowner;member} 是 Mixin 注解与部分 refmap 的写法，{@code owner/member} 是 refmap 的另一种产出形态。
+         *
+         * <p>为什么要记它：将来有人问「你们怎么理解 {@code a/b()V}」，答案必须是「按带 owner 的成员选择器理解，
+         * 用的是斜杠形态」，而不是一句「我们认得」。留痕比多一个枚举值贵得多。
+         */
+        public enum QualifierForm {
+            /** {@code Lnet/minecraft/class_437;method_25426()V} */
+            SEMICOLON,
+            /** {@code net/minecraft/class_437/method_25426()V} */
+            SLASH
+        }
 
         /**
          * 带描述符的字段选择器：{@code name:Ldesc;} / {@code name:I}。
@@ -238,9 +262,20 @@ public final class SelectorResolver {
         }
         int qualifier = text.indexOf(';');
         if (qualifier > 1 && CLASS_PATH.matcher(text.substring(0, qualifier)).matches()) {
-            // 两种写法：Lowner;member（描述符形态）与 owner/member（斜杠形态，refmap 产出里很常见）。
             int start = text.startsWith("L") ? 1 : 0;
-            return new Parsed.Qualified(text.substring(start, qualifier), text.substring(qualifier + 1));
+            return new Parsed.Qualified(
+                    text.substring(start, qualifier), text.substring(qualifier + 1), Parsed.QualifierForm.SEMICOLON);
+        }
+        // 斜杠形态：`owner/member`。refmap 产出里很常见，从前判 MALFORMED 会误杀正常模组——
+        // 前缀不是噪声，它把查找范围收窄到那个类型，比裸名更强。
+        int slash = text.lastIndexOf('/');
+        if (slash > 0 && CLASS_PATH.matcher(text.substring(0, slash)).matches()) {
+            String member = text.substring(slash + 1);
+            if (NAME.matcher(member).matches()
+                    || EXPLICIT.matcher(member).matches()
+                    || EXPLICIT_FIELD.matcher(member).matches()) {
+                return new Parsed.Qualified(text.substring(0, slash), member, Parsed.QualifierForm.SLASH);
+            }
         }
         if (text.length() > 1 && text.startsWith("/") && text.endsWith("/")) {
             return new Parsed.Regex(text.substring(1, text.length() - 1));

@@ -151,6 +151,7 @@ public final class LoaderPipeline {
      * 而真实启动走的是装配路径（宿主索引 + 成员投影），那条路必须显式传进来。
      * 没有表时装配层会印一行自述，不会静默地「什么都没投影」。
      */
+    // 运行期命名空间按**目标版本**的档案给（这是装配前的默认值；制品自己的版本声明由转换器逐件判）。
     private TargetProjection targetProjection = TargetProjection.shared(MappingProfile.minecraft1201());
 
     private FabricConverter fabricConverter = new FabricConverter(MappingProfile.minecraft1201(), targetProjection);
@@ -832,15 +833,15 @@ public final class LoaderPipeline {
             java.util.Set<String> blamed = new java.util.TreeSet<>();
             for (LoadRefusal gap : gaps) {
                 blamedModOf(gap).ifPresent(blamed::add);
-                unmappedDebts.add("放弃：" + gap.code() + " clause=" + gap.clause()
-                        + " subject=" + gap.subject() + " detail=" + gap.detail());
+                unmappedDebts.add("放弃：" + gap.code() + " " + dev.unimute.failure.RefusalLine.fields()
+                        .clause(gap.clause()).subject(gap.subject()).detail(gap.detail()).render());
             }
             if (blamed.isEmpty()) {
                 // 归不到具体模组：说明拒绝来自注入面之外（或我们算不出归属）。最后一招是把所有模组的
                 // 注入声明一起摘掉再判一次——游戏能起来、缺口逐条在账上，比整组拒绝强。
                 for (LoadRefusal gap : gaps) {
-                    unmappedDebts.add("放弃：" + gap.code() + " clause=" + gap.clause()
-                            + " subject=" + gap.subject() + " detail=" + gap.detail());
+                    unmappedDebts.add("放弃：" + gap.code() + " " + dev.unimute.failure.RefusalLine.fields()
+                            .clause(gap.clause()).subject(gap.subject()).detail(gap.detail()).render());
                 }
                 survivors.replaceAll(LoaderPipeline::withoutMixins);
                 planned = preflight(survivors, host);
@@ -928,7 +929,7 @@ public final class LoaderPipeline {
      */
     private LoadRefusal refuseUnknownOutcome(Object subject, Object outcome) {
         return Refusals.refuse(new FailureClassifier.Draft(
-                "STAGE_OUTCOME_UNKNOWN",
+                Refusals.STAGE_OUTCOME_UNKNOWN,
                 "loader-pipeline",
                 "CLS-018",
                 "装配层收到未登记的阶段结果类型 " + outcome.getClass().getName()

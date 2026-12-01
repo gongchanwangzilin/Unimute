@@ -59,6 +59,10 @@ public final class AttributionTable {
         // 模组侧：文本不成形、元数据缺失/歧义、同一制品重复注册。
         table.put(CapabilityGapCodes.Code.MIXIN_TARGET_MEMBER_MALFORMED.code(), Debt.MOD_DEFECT);
         table.put(Refusals.MOD_METADATA_MISSING, Debt.MOD_DEFECT);
+        table.put(Refusals.MOD_METADATA_UNREADABLE, Debt.MOD_DEFECT);
+        table.put(Refusals.NOT_A_FORGE_MOD_ARTIFACT, Debt.MOD_DEFECT);
+        table.put(Refusals.NOT_A_NEOFORGE_MOD_ARTIFACT, Debt.MOD_DEFECT);
+        table.put(Refusals.STAGE_OUTCOME_UNKNOWN, Debt.OUR_DEBT);
         table.put(Refusals.MOD_METADATA_AMBIGUOUS, Debt.MOD_DEFECT);
         table.put(Refusals.MOD_ARCHIVE_UNREADABLE, Debt.MOD_DEFECT);
         table.put(Refusals.DEPENDENCY_CYCLE, Debt.MOD_DEFECT);

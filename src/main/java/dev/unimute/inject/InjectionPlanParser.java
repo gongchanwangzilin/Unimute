@@ -196,6 +196,7 @@ public final class InjectionPlanParser {
         }
 
         List<InjectionPlan> plans = new ArrayList<>();
+        List<SelectorGap> gaps = new ArrayList<>();
         if (scan.hasMixin() && !resolvedTargets.isEmpty()) {
             for (MixinScanner.Handler handler : scan.handlers()) {
                 ParseContext context = new ParseContext(
@@ -219,6 +220,7 @@ public final class InjectionPlanParser {
                         AnnotationParse parsed = parser.parse(context, annotation.elements());
                         plans.addAll(parsed.plans());
                         rejections.addAll(parsed.rejections());
+                        gaps.addAll(parsed.gaps());
                     }
                 }
                 if (group.rejected()) {
@@ -234,7 +236,17 @@ public final class InjectionPlanParser {
         if (plans.isEmpty() && !rejections.isEmpty()) {
             return new InjectionPlanResult.Rejected(sortedRejections(rejections));
         }
-        return new InjectionPlanResult.Accepted(sortedPlans(plans), sortedRejections(rejections));
+        return new InjectionPlanResult.Accepted(sortedPlans(plans), sortedRejections(rejections), sortedGaps(gaps));
+    }
+
+    /** 缺口按码、目标类、声明、选择器排序：结果与字节码里的声明顺序无关。 */
+    private static List<SelectorGap> sortedGaps(List<SelectorGap> gaps) {
+        List<SelectorGap> sorted = new ArrayList<>(gaps);
+        sorted.sort(Comparator.comparing(SelectorGap::code)
+                .thenComparing(SelectorGap::targetClass)
+                .thenComparing(SelectorGap::handlerMember)
+                .thenComparing(SelectorGap::selector));
+        return List.copyOf(sorted);
     }
 
     /**

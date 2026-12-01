@@ -59,12 +59,34 @@ class InjectionPlanParserTest {
     }
 
     @Test
-    void injectSelectorWithoutDescriptorIsRejected() {
-        InjectionPlanResult result = parse(tickMixin()
-                .handler("onTick", "()V", MixinFixture.INJECT, elements -> elements.selectors("tick").at("HEAD")));
+    void injectBareNameSelectorExpandsToEveryOverload() {
+        TargetMethodInventory overloads = TargetMethodInventory.of(Map.of(HOST, Set.of("tick()V", "tick(I)V")));
+        InjectionPlanResult result = new InjectionPlanParser().parse(
+                tickMixin()
+                        .handler("onTick", "()V", MixinFixture.INJECT,
+                                elements -> elements.selectors("tick").at("HEAD"))
+                        .build(),
+                overloads);
 
-        assertEquals(List.of(InjectionRejectionCode.SELECTOR_WITHOUT_DESCRIPTOR), codes(result));
-        assertTrue(rejections(result).get(0).reason().contains("缺少方法描述符"), rejections(result).get(0).reason());
+        List<InjectionPlan> plans = plans(result);
+        assertEquals(List.of("()V", "(I)V"), plans.stream().map(InjectionPlan::targetDescriptor).toList(),
+                "上游对不带描述符的选择器按名字匹配全部重载（MemberInfo.parse + Configure.SELECT_MEMBER），"
+                        + "只挑一个就是替模组少注入");
+        assertEquals(List.of("tick", "tick"), plans.stream().map(InjectionPlan::selector).toList(),
+                "计划里的 selector 保留制品原文，落点写展开出来的重载");
+        assertEquals(2, plans.size(), "展开条数必须等于重载数");
+    }
+
+    @Test
+    void bareNameWithNoOverloadIsAModFault() {
+        InjectionPlanResult result = parse(tickMixin()
+                .handler("onTick", "()V", MixinFixture.INJECT, elements -> elements.selectors("myTick").at("HEAD")));
+
+        assertEquals(List.of(InjectionRejectionCode.TARGET_METHOD_ABSENT), codes(result),
+                "类在成员表里、全表都没有这个名字：归模组（成员真的不存在），不是我们的缺口——"
+                        + "我们的类表看不全时走的是 TARGET_CLASS_ABSENT 那一档");
+        assertTrue(rejections(result).get(0).reason().contains("2 条方法"),
+                "拒绝理由要写出我们查过多少条方法，读的人才复核得了：" + rejections(result).get(0).reason());
     }
 
     @Test
@@ -90,27 +112,53 @@ class InjectionPlanParserTest {
     }
 
     @Test
-    void injectKnownButUnsupportedAtKindIsRejected() {
+    void atKindUnsupportedByThisAnnotationIsRejected() {
         InjectionPlanResult result = parse(tickMixin()
-                .handler("onTick", "()V", MixinFixture.INJECT, elements -> elements.selectors("tick()V").at("FIELD")));
+                .handler("onTick", "()V", MixinFixture.REDIRECT,
+                        elements -> elements.selectors("tick()V").at("TAIL")));
 
-        assertEquals(List.of(InjectionRejectionCode.AT_KIND_UNSUPPORTED), codes(result));
+        assertEquals(List.of(InjectionRejectionCode.AT_KIND_UNSUPPORTED), codes(result),
+                "TAIL 是内置注入点，@Redirect 只承担 INVOKE/FIELD/NEW：种类已知、这个注解不支持，"
+                        + "不能判成未知种类，也不能收下");
     }
 
     @Test
     void injectUnknownAtLiteralIsRejected() {
         InjectionPlanResult result = parse(tickMixin()
-                .handler("onTick", "()V", MixinFixture.INJECT, elements -> elements.selectors("tick()V").at("JUMP")));
+                .handler("onTick", "()V", MixinFixture.INJECT, elements -> elements.selectors("tick()V").at("NOPE")));
 
         assertEquals(List.of(InjectionRejectionCode.AT_KIND_UNKNOWN), codes(result));
     }
 
     @Test
-    void injectAtShiftIsRejectedInsteadOfIgnored() {
-        InjectionPlanResult result = parse(tickMixin()
-                .handler("onTick", "()V", MixinFixture.INJECT, elements -> elements.selectors("tick()V").atWithShift("HEAD", "AFTER")));
+    void injectJumpProducesJumpPlan() {
+        InjectionPlan plan = plans(parse(tickMixin()
+                .handler("onTick", "()V", MixinFixture.INJECT, elements -> elements.selectors("tick()V").at("JUMP"))))
+                .get(0);
 
-        assertEquals(List.of(InjectionRejectionCode.AT_ELEMENT_UNSUPPORTED), codes(result));
+        assertEquals(AtKind.JUMP, plan.at().orElseThrow().kind(),
+                "JUMP 是内置注入点（上游 JumpInsnPoint），计划里必须原样带着它：判成未知种类等于把能力丢掉");
+    }
+
+    @Test
+    void injectAtShiftIsReadIntoTheInjectionPoint() {
+        InjectionPlan plan = plans(parse(tickMixin()
+                .handler("onTick", "()V", MixinFixture.INJECT,
+                        elements -> elements.selectors("tick()V").atWithShift("HEAD", "AFTER"))))
+                .get(0);
+
+        assertEquals(AtShift.AFTER, plan.at().orElseThrow().shift().orElseThrow(),
+                "shift=AFTER 必须被读进注入点：读丢了会把注入打在调用之前，模组行为变了而日志里一切正常");
+    }
+
+    @Test
+    void atShiftOutsideTheVocabularyIsRejected() {
+        InjectionPlanResult result = parse(tickMixin()
+                .handler("onTick", "()V", MixinFixture.INJECT,
+                        elements -> elements.selectors("tick()V").atWithShift("HEAD", "SIDEWAYS")));
+
+        assertEquals(List.of(InjectionRejectionCode.AT_ELEMENT_UNSUPPORTED), codes(result),
+                "词表外的 shift 值读不懂就必须拒，不许当成没写");
     }
 
     @Test
@@ -319,35 +367,53 @@ class InjectionPlanParserTest {
     }
 
     @Test
-    void sliceEndpointWithUnknownKindIsRejected() {
+    void sliceEndpointWithUnsupportedKindIsRejected() {
         InjectionPlanResult result = parse(tickMixin()
                 .handler("onTick", "()V", MixinFixture.INJECT, elements -> elements
                         .selectors("tick()V")
                         .at("INVOKE", INVOKE_TICK)
                         .slice("JUMP", null, "TAIL", null)));
 
-        assertEquals(List.of(InjectionRejectionCode.AT_KIND_UNKNOWN), codes(result));
+        assertEquals(List.of(InjectionRejectionCode.MIXIN_SLICE_UNSUPPORTED), codes(result),
+                "JUMP 是已知的注入点种类（只是不适用于切片端点）：判成未知种类会把「我们的端点没实现」"
+                        + "写成「模组写了不存在的种类」");
     }
 
     @Test
     void unmappedMethodAnnotationIsRejected() {
         InjectionPlanResult result = parse(tickMixin()
+                .handler("onWrapped", "(I)I",
+                        "Lorg/spongepowered/asm/mixin/injection/WrapOperation;",
+                        elements -> elements.selectors("tick()V").at("INVOKE", INVOKE_TICK)));
+
+        assertEquals(List.of(InjectionRejectionCode.UNMAPPED_ANNOTATION), codes(result));
+        assertTrue(rejections(result).get(0).reason().contains("WrapOperation"), rejections(result).get(0).reason());
+    }
+
+    @Test
+    void modifyConstantWithNonConstantAtKindIsRejected() {
+        InjectionPlanResult result = parse(tickMixin()
                 .handler("onConstant", "(I)I",
                         "Lorg/spongepowered/asm/mixin/injection/ModifyConstant;",
                         elements -> elements.selectors("tick()V").at("INVOKE", INVOKE_TICK)));
 
-        assertEquals(List.of(InjectionRejectionCode.UNMAPPED_ANNOTATION), codes(result));
-        assertTrue(rejections(result).get(0).reason().contains("ModifyConstant"), rejections(result).get(0).reason());
+        assertTrue(codes(result).contains(InjectionRejectionCode.AT_KIND_UNSUPPORTED),
+                "@ModifyConstant 已映射，它的注入点只有 CONSTANT；写 INVOKE 必须带码拒绝，不许收下当没看见："
+                        + codes(result));
     }
 
     @Test
-    void oneRejectedHandlerDiscardsEveryPlanOfTheClass() {
+    void oneRejectedHandlerDoesNotDiscardTheOthers() {
         InjectionPlanResult result = parse(tickMixin()
                 .handler("onTick", "()V", MixinFixture.INJECT, elements -> elements.selectors("tick()V").at("HEAD"))
-                .handler("onBroken", "()V", MixinFixture.INJECT, elements -> elements.selectors("tick").at("HEAD")));
+                .handler("onBroken", "()V", MixinFixture.INJECT, elements -> elements.selectors("tick()V").at("FIELD")));
 
-        assertInstanceOf(InjectionPlanResult.Rejected.class, result);
-        assertEquals(List.of(InjectionRejectionCode.SELECTOR_WITHOUT_DESCRIPTOR), codes(result));
+        InjectionPlanResult.Accepted accepted = assertInstanceOf(InjectionPlanResult.Accepted.class, result);
+        assertEquals(1, accepted.plans().size(),
+                "另一条合法计划照常成立：整类连坐会把同一次加载里十几条本来能落地的注入一起丢掉");
+        assertEquals(List.of(InjectionRejectionCode.AT_TARGET_MISSING),
+                accepted.rejections().stream().map(InjectionRejection::code).toList(),
+                "坏掉的那条仍然逐条进台账（FIELD 缺 target），不是被忽略");
     }
 
     @Test

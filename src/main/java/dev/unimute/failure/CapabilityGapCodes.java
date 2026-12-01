@@ -232,6 +232,16 @@ public final class CapabilityGapCodes {
          */
         MIXIN_DECLARATION_MISSING,
         /**
+         * 注入类收到了，而它自己**没有声明 {@code @Mixin(targets=…)}**。
+         *
+         * <p>归模组侧：类是它给的、注解是它漏的，与我们看不看得见目标无关。此前这一行挂的是
+         * {@link #MIXIN_TARGET_CLASS_UNRESOLVED}（「你想改的类不在我们看到的游戏类里」）——那句话是假的，
+         * 我们明明收到了这个类；也不是 {@link #MIXIN_DECLARATION_MISSING}（那条的意思是一个注入类都
+         * 没接到，是我方债）。两条都是错归因，所以单立一条，clause 用 CLS-032（模组声明缺陷不得折成
+         * 加载器插槽不完备）。
+         */
+        MIXIN_TARGETS_UNDECLARED,
+        /**
          * 制品声明了一份 refmap 文件，而那个文件**不在制品里**。
          *
          * <p>**归我方债**：上游 {@code ReferenceMapper:258-279} 在缺表时返回 {@code DEFAULT_MAPPER} 并继续，
@@ -601,6 +611,7 @@ public final class CapabilityGapCodes {
             Code.ACCESS_TRANSFORMER_UNRESOLVED.code(),
             Code.ACCESS_TRANSFORMER_SOURCE_MISSING.code(),
             Code.MIXIN_DECLARATION_MISSING.code(),
+            Code.MIXIN_TARGETS_UNDECLARED.code(),
             Code.REFMAP_DECLARED_BUT_ABSENT.code(),
             Code.MIXIN_TARGET_NAME_NOT_PROJECTED.code(),
             Code.UNIQUE_CLASS_LEVEL_UNSUPPORTED.code(),
@@ -681,6 +692,7 @@ public final class CapabilityGapCodes {
             Set.of(
                     Code.MIXIN_TARGET_MEMBER_MALFORMED.code(),
                     Code.MIXIN_REQUIRED_TARGET_UNRESOLVED.code(),
+                    Code.MIXIN_TARGETS_UNDECLARED.code(),
                     // 描述符已翻译成功之后才对不上：模组写错了签名，不是我们没做到。
                     Code.MIXIN_TARGET_SIGNATURE_MISMATCH.code(),
                     /**

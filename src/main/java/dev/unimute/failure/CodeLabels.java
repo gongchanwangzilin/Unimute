@@ -505,6 +505,11 @@ public final class CodeLabels {
 
         // evidence: 声明的配置数 + 实际接到的注入类数
         register(map, new Label(
+                CapabilityGapCodes.Code.MIXIN_TARGETS_UNDECLARED.code(), Owner.MOD_DEFECT,
+                "这个模组的注入类没有写清楚要改哪个类（缺 @Mixin(targets=…)）；这件模组这次没有加载。",
+                "补上 @Mixin(targets = \"<目标类全名>\")，或删掉这个注入类。",
+                "CLS-032"));
+        register(map, new Label(
                 CapabilityGapCodes.Code.MIXIN_DECLARATION_MISSING.code(), Owner.LOADER_DEBT,
                 "这个模组声明了注入配置，我们却一个注入类都没接到；游戏可以继续，它的注入不会生效。",
                 "debt=<待分配>；模组作者无需改动。",

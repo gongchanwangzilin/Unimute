@@ -12,6 +12,19 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      # 只给 probe 用：一条测试的全限定名（可带通配）。留空则跑 freeze。
+      tests:
+        description: '只跑这些测试（gradle --tests 的取值，例如 dev.unimute.foo.BarTest）'
+        required: false
+        default: ''
+      # 只给 freeze 用：重算冻结清单的理由。必须写出新增/变更/移除数量与至少一个真实路径，
+      # 并点名受影响条款。以前它写死在 ci.yml 里——那等于理由由上一个改工作流的人决定，
+      # 而需要理由的是这一次重算。写死在文件里的不是理由，是文本。
+      reason:
+        description: 'freeze：为什么必须重算（数量 + 真实路径 + 受影响条款）'
+        required: false
+        default: ''
 
 jobs:
   build:
@@ -98,7 +111,7 @@ jobs:
 
   # 手动触发：本机不能跑 gradle，契约重新冻结只能在 runner 上做，产物交回由人提交。
   freeze:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.tests == ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -126,11 +139,7 @@ jobs:
           freezeContract
           -PcontractChangeReason="$CONTRACT_CHANGE_REASON"
         env:
-          CONTRACT_CHANGE_REASON: >-
-            冻结测试文件 src/test/java/dev/unimute/host/RealArtifactTraceTest.java 被修改：
-            让 UNIMUTE_REAL_MODS_STRICT 在语料缺席时失败而不是 abort（与 convert/RealArtifactTest 对齐），
-            改为经 requireCorpus 一个出口。变更 1 项，新增 0，移除 0。受影响条款 CLS-016（冻结清单）：
-            src/test/java/dev/unimute/host/RealArtifactTraceTest.java 内容变化但未申报，契约完整性如实报出。
+          CONTRACT_CHANGE_REASON: ${{ inputs.reason }}
 
       - name: Upload frozen manifests
         uses: actions/upload-artifact@v4
@@ -142,3 +151,51 @@ jobs:
             contracts/frozen-chain.json
           retention-days: 7
           if-no-files-found: error
+
+  # 手动触发：只跑点名的那一条（或几条）测试，把结论原样带回来。
+  #
+  # 存在理由只有一个：有一类结论**读代码分不开**——例如夹具 jar 里的类到底 extends Object，
+  # 还是投影把 super 丢了。两个结论对应相反的修法，而本机不许构建，于是「跑一条测试」
+  # 在很长一段时间里没有合规做法，只能靠猜。它不是闸门：不改 main、不挡任何合并、
+  # 只有人点名时才跑；tests 留空时本 job 直接跳过（那时跑的是 freeze）。
+  probe:
+    if: github.event_name == 'workflow_dispatch' && inputs.tests != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      # --info：断言消息与夹具路径都在这个级别；没有它，一条「期望 A 实际 B」看不出
+      # 是夹具写错了还是投影丢了东西。失败不提前退出，报告要完整。
+      - name: Run the named tests
+        continue-on-error: true
+        run: >
+          ./gradlew --no-daemon --max-workers=2
+          -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=512m"
+          test --tests "${{ inputs.tests }}" --info
+
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: probe-report-${{ github.sha }}
+          path: |
+            build/reports/tests
+            build/test-results
+          retention-days: 7
+          if-no-files-found: warn

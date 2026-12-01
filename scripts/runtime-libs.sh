@@ -43,7 +43,12 @@ fi
 
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
-printf '%s\n' "$resolved" | tr ';' '\n' > "$WORK/entries"
+# 分隔符按形态判，不按平台判：Windows 的 classpath 用 ';'（而盘符里带 ':'），Linux/macOS 用 ':'。
+# 写死 ';' 的后果在 2026-12-01 的 runner 上出现过一次——整条 classpath 被当成一个路径，
+# 报「classpath 里的 jar 不存在」，而真因是入口 jar 在 Linux 上从来没被打出来过。
+CP_SEP=':'
+case "$resolved" in *';'*) CP_SEP=';' ;; esac
+printf '%s\n' "$resolved" | tr "$CP_SEP" '\n' > "$WORK/entries"
 
 # 路径 → 坐标。缓存布局里的三段之后就是 group/artifact/version；不在缓存布局里的（我们自己产出的目录、
 # 别人塞进来的 jar）一律报错，不猜——猜出来的坐标会写进 bundled=，那正是缺 tiny-remapper 的成因。

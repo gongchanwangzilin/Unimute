@@ -95,16 +95,21 @@ public final class CompatibilityJudge {
         Map<String, Finding> findings = new LinkedHashMap<>();
         Map<String, Integer> skipped = new LinkedHashMap<>();
         for (ArtifactScan.Ref ref : artifact.refs()) {
-            if (artifact.ownClasses().contains(ref.owner())) {
+            String owner = elementOf(ref.owner());
+            if (owner.isEmpty()) {
+                skipped.merge("primitive-array", 1, Integer::sum);
+                continue;
+            }
+            if (artifact.ownClasses().contains(owner)) {
                 skipped.merge("self", 1, Integer::sum);
                 continue;
             }
-            if (SymbolTable.outOfScope(ref.owner())) {
+            if (SymbolTable.outOfScope(owner)) {
                 skipped.merge("jdk-or-shim", 1, Integer::sum);
                 continue;
             }
             if (ArtifactScan.KIND_CLASS.equals(ref.kind())) {
-                judgeClassReference(ref, view, findings);
+                judgeClassReference(ref, owner, view, findings);
             } else {
                 judgeMemberReference(ref, view, findings);
             }
@@ -113,8 +118,28 @@ public final class CompatibilityJudge {
                 XVersionCodes.CALLS_NO_ABSENT_UNPROVEN, XVersionCodes.CALLS_EXISTING_ONLY, skipped, true);
     }
 
-    private void judgeClassReference(ArtifactScan.Ref ref, ViewCoverage.Counter view, Map<String, Finding> findings) {
-        SymbolTable.ClassStatus status = table.classStatus(ref.owner());
+    /**
+     * 数组描述符取到元素类型：{@code [Lnet/minecraft/class_310;} → {@code net/minecraft/class_310}，
+     * 基本类型数组（{@code [B} / {@code [F} / {@code [I}）返回空串表示「不是版本的事」。
+     *
+     * <p>不处理这一层时，真语料的 uncovered 里会混着成百上千条 {@code [B}：那是 JVM 的基本类型数组，
+     * 与 Minecraft 版本无关，却会把每件制品都压成「未证」——**全表都是未证的报表和不报表一样没用**，
+     * 而它看上去很谨慎。
+     */
+    private static String elementOf(String owner) {
+        String name = owner;
+        while (name.startsWith("[")) {
+            name = name.substring(1);
+        }
+        if (name.length() == 1) {
+            return "";
+        }
+        return name.startsWith("L") && name.endsWith(";") ? name.substring(1, name.length() - 1) : name;
+    }
+
+    private void judgeClassReference(ArtifactScan.Ref ref, String owner, ViewCoverage.Counter view,
+            Map<String, Finding> findings) {
+        SymbolTable.ClassStatus status = table.classStatus(owner);
         if (status instanceof SymbolTable.ClassStatus.Present) {
             view.checked();
         } else if (status instanceof SymbolTable.ClassStatus.Absent absent) {

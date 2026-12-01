@@ -488,16 +488,80 @@ public final class ArtifactScan {
                 for (String spec : specs) {
                     String rest = spec.trim();
                     String declaredOwner = null;
-                    int semicolon = rest.indexOf(';');
-                    int paren = rest.indexOf('(');
-                    if (rest.startsWith("L") && semicolon > 0 && (paren < 0 || semicolon < paren)) {
-                        declaredOwner = rest.substring(1, semicolon);
-                        rest = rest.substring(semicolon + 1);
+                    if (rest.startsWith("L")) {
+                        int semicolon = rest.indexOf(';');
+                        int paren = rest.indexOf('(');
+                        if (semicolon > 0 && (paren < 0 || semicolon < paren)) {
+                            declaredOwner = rest.substring(1, semicolon);
+                            rest = rest.substring(semicolon + 1).trim();
+                        }
                     }
-                    for (String part : rest.split(";")) {
-                        resolve(declaredOwner, part.trim());
+                    for (String part : splitSelectors(rest)) {
+                        resolve(declaredOwner, part);
                     }
                 }
+            }
+
+            /**
+             * 按「一条选择器 = {@code name(desc)}」切分，**不许按 {@code ;} 直接 split**。
+             *
+             * <p>描述符自己就带 {@code ;}：{@code method_1550(Lnet/minecraft/class_2561;)V} 里那个分号
+             * 是对象类型的分界。按 {@code ;} 切会把一条选择器切成两半，前半截变成「只有方法名、没有描述符」，
+             * 于是真语料上每一条带对象参数或对象返回值的注入都记成「未证」——iris 一行里 244 条理由全是这个形状。
+             * 未证不是错，但它让一整类声明永远查不了，也就永远拿不到答案。
+             */
+            /** 跳过返回值类型：数组维度若干、{@code L…;} 或单字母基本类型。 */
+            private int skipReturnType(String text, int start) {
+                int position = start;
+                while (position < text.length() && text.charAt(position) == '[') {
+                    position++;
+                }
+                if (position < text.length() && text.charAt(position) == 'L') {
+                    int semicolon = text.indexOf(';', position);
+                    return semicolon < 0 ? text.length() : semicolon + 1;
+                }
+                return Math.min(position + 1, text.length());
+            }
+
+            private List<String> splitSelectors(String text) {
+                List<String> selectors = new ArrayList<>();
+                int index = 0;
+                while (index < text.length()) {
+                    int paren = text.indexOf('(', index);
+                    if (paren < 0) {
+                        String tail = text.substring(index).trim();
+                        if (!tail.isEmpty()) {
+                            selectors.add(tail);
+                        }
+                        return selectors;
+                    }
+                    int depth = 0;
+                    int end = -1;
+                    for (int position = paren; position < text.length(); position++) {
+                        char character = text.charAt(position);
+                        if (character == '(') {
+                            depth++;
+                        } else if (character == ')') {
+                            depth--;
+                            if (depth == 0) {
+                                end = position;
+                                break;
+                            }
+                        }
+                    }
+                    if (end < 0) {
+                        selectors.add(text.substring(index).trim());
+                        return selectors;
+                    }
+                    // 返回值类型也属于这条选择器：()V / ()Lnet/minecraft/class_310; / ()[B
+                    int after = skipReturnType(text, end + 1);
+                    selectors.add(text.substring(index, after).trim());
+                    index = after;
+                    while (index < text.length() && (text.charAt(index) == ';' || Character.isWhitespace(text.charAt(index)))) {
+                        index++;
+                    }
+                }
+                return selectors;
             }
 
             private void resolve(String declaredOwner, String spec) {

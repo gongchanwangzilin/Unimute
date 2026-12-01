@@ -109,6 +109,15 @@ public final class XVersionCodes {
     /** 目标版本没有对应的表：拒，**绝不回落到最近的版本**。 */
     public static final String VERSION_UNSUPPORTED = "XV_VERSION_UNSUPPORTED";
 
+    /**
+     * 制品字节码的命名空间与表的命名空间不是同一套写法：**不可比，拒**。
+     *
+     * <p>为什么必须拒而不是照答：mojmap 写的 {@code net/minecraft/client/gui/screens/Screen} 打一张 intermediary
+     * 表（{@code net/minecraft/class_437}）时，查到的每一条都会是「不存在」。那不是模组的错，是我们拿错了表——
+     * 而这个错的方向恰好是**指控制品**，报表会理直气壮地说「它引用了不存在的类」。
+     */
+    public static final String NOT_COMPARABLE_NAMESPACE = "XV_NOT_COMPARABLE_NAMESPACE";
+
     /** 制品读不动（不是 zip、条目损坏）：拒，并说清是哪一件。 */
     public static final String ARTIFACT_UNREADABLE = "XV_ARTIFACT_UNREADABLE";
 
@@ -186,6 +195,7 @@ public final class XVersionCodes {
         map.put(TABLE_REJECTED, Owner.LOADER_DEFECT);
         map.put(TABLE_FINGERPRINT_MISMATCH, Owner.LOADER_DEFECT);
         map.put(VERSION_UNSUPPORTED, Owner.ENVIRONMENT);
+        map.put(NOT_COMPARABLE_NAMESPACE, Owner.ENVIRONMENT);
         map.put(ARTIFACT_UNREADABLE, Owner.MOD_DEFECT);
         return Map.copyOf(map);
     }
@@ -211,6 +221,7 @@ public final class XVersionCodes {
         map.put(TABLE_REJECTED, "符号表不可用，判定中止");
         map.put(TABLE_FINGERPRINT_MISMATCH, "符号表和它的自述对不上，判定中止");
         map.put(VERSION_UNSUPPORTED, "这个目标版本没有符号表，判定中止");
+        map.put(NOT_COMPARABLE_NAMESPACE, "制品的写法和这张表不是同一套名字，不能比");
         map.put(ARTIFACT_UNREADABLE, "这件制品读不出来");
         return Map.copyOf(map);
     }

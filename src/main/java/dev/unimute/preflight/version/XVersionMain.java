@@ -61,7 +61,14 @@ public final class XVersionMain {
         }
         VersionTables.Loaded loaded;
         try {
-            loaded = VersionTables.load(tables).table(target, namespace);
+            VersionTables tableSet = VersionTables.load(tables);
+            if (!tableSet.hasTable(target, namespace) && tableSet.hasVersion(target)) {
+                return failWith(XVersionCodes.NOT_COMPARABLE_NAMESPACE,
+                        "目标 " + target + " 只有 " + tableSet.versions() + " 这些版本的 intermediary 表，"
+                                + "而这件制品的字节码是 " + namespace
+                                + "：两套名字之间没有投影，照答会把每一条引用都算成不存在");
+            }
+            loaded = tableSet.table(target, namespace);
         } catch (TableRejected rejected) {
             return failWith(rejected.code(), rejected.detail());
         } catch (IOException error) {

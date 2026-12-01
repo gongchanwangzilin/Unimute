@@ -99,6 +99,8 @@ class XVersionCodesCoverageTest {
         emitted.addAll(runWithTables(noCoverage, "--artifact", calls.toString(), "--target", "1.20.1"));
         emitted.addAll(runWithTables(corrupt, "--artifact", calls.toString(), "--target", "1.20.1"));
         emitted.addAll(runWithTables(STUB, "--artifact", broken.toString(), "--target", "1.20.1"));
+        emitted.addAll(runRaw("--artifact", calls.toString(), "--target", "1.20.1",
+                "--namespace", "mojmap", "--tables", STUB.toString()));
         emitted.addAll(runWithTables(STUB, "--artifact", halfChecked.toString(), "--target", "1.20.1"));
         emitted.addAll(runWithTables(STUB, "--artifact", halfModifies.toString(), "--target", "1.20.1"));
         emitted.addAll(runWithTables(STUB, "--artifact", halfTargets.toString(), "--target", "1.20.1"));
@@ -112,6 +114,24 @@ class XVersionCodesCoverageTest {
         Set<String> copy = new TreeSet<>(left);
         copy.removeAll(right);
         return copy;
+    }
+
+    /** 原样跑一次（命名空间由调用方给）：用来产出「制品的写法与表不是同一套」这一族的码。 */
+    private Set<String> runRaw(String... args) {
+        PrintStream original = System.out;
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        Set<String> codes = new LinkedHashSet<>();
+        try {
+            System.setOut(new PrintStream(buffer, true, StandardCharsets.UTF_8));
+            XVersionMain.run(args);
+        } finally {
+            System.setOut(original);
+        }
+        Matcher matcher = CODE.matcher(buffer.toString(StandardCharsets.UTF_8));
+        while (matcher.find()) {
+            codes.add(matcher.group());
+        }
+        return codes;
     }
 
     private Set<String> runWithTables(Path tables, String... arguments) {

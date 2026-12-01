@@ -1515,6 +1515,8 @@ def _local_holds_decision(
     write, and `mode == "ERROR"` upstream must not turn `println(mode)` into a decision line. This
     is a one-level syntactic trace — it does not follow branches, so an assignment in a branch is
     accepted on the same footing as one before the branch, which is the boundary of the rule.
+    A qualification by `this` still reaches the same field a bare name reads, so it counts; a write
+    through any other receiver names a different object and is not evidence.
     """
     tokens = java.tokens
     last = None
@@ -1523,7 +1525,7 @@ def _local_holds_decision(
             continue
         if java.text_at(index + 1) != "=" or java.text_at(index + 2) == "=":
             continue
-        if java.text_at(index - 1) == ".":
+        if java.text_at(index - 1) == "." and java.text_at(index - 2) != "this":
             continue
         last = index
     if last is None:
@@ -2228,6 +2230,21 @@ class A {
 class A {
     public static void main(String[] args) {
         System.err.println("REFUSED/USAGE: missing argument");
+        System.exit(2);
+    }
+}
+""",
+        False,
+    ),
+    (
+        "NO-DECISION-EXIT",
+        "legit: decision field assigned through this",
+        """
+class A {
+    private String message;
+    public static void main(String[] args) {
+        this.message = "REFUSED/USAGE: missing argument";
+        System.err.println(message);
         System.exit(2);
     }
 }

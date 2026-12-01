@@ -117,6 +117,39 @@ public final class HostRunner implements AutoCloseable {
             "net/minecraftforge/event/entity/player/PlayerEvent$PlayerLoggedOutEvent", EventKind.PLAYER_LEAVE);
 
     /**
+     * 本路径**有派发点**的事件种类：{@code run} 在这里真的调用一次 {@link HostEvents#fire(EventKind, Object)}。
+     *
+     * <p>为什么这张表必须存在：{@link EventKind} 有六个身份，而能触发它们的协作对象并不都在这条路径上——
+     * 玩家进出要一个玩家实例，我们这条装载/启动路径里没有。订阅如果只进表不派发，报告里它和「派发过」长得一模一样，
+     * 玩家看到的是功能静默缺失；所以表外的每一种，凡是有人订阅，都要在报告成型之前落一行缺口，写明缺的是协作对象。
+     */
+    private static final java.util.Set<EventKind> DISPATCHED = java.util.EnumSet.of(
+            EventKind.SERVER_STARTING, EventKind.SERVER_STARTED, EventKind.SERVER_STOPPING, EventKind.SERVER_STOPPED);
+
+    /**
+     * 表外事件种类的订阅：记下过、但本路径发不出回调，逐条落缺口。
+     *
+     * <p>与 {@code unresolved} / {@code incomplete} 分开写：那两种是**派发时**没接上（监听器解析不到、荷载不全），
+     * 这一种是**根本到不了派发**。三种都进同一栏「派发了但没落地」，理由必须让人直接看懂缺的是哪一档。
+     */
+    static List<Gap> subscriptionsWithoutDispatch(HostEvents events) {
+        List<Gap> gaps = new ArrayList<>();
+        for (EventKind kind : EventKind.values()) {
+            if (DISPATCHED.contains(kind)) {
+                continue;
+            }
+            for (HostEvents.Subscription subscription : events.subscriptions(kind)) {
+                gaps.add(new Gap(
+                        "EVENT_DISPATCH_INCOMPLETE",
+                        subscription.modId(),
+                        kind.key() + " <- " + subscription.callbackClass() + "#" + subscription.callbackMethod()
+                                + "：本路径没有能触发它的协作对象（玩家实例），订阅记下了但回调不会发生"));
+            }
+        }
+        return gaps;
+    }
+
+    /**
      * 我们承载的六种事件类型的**父类型**（内部名 → 人话）。
      *
      * <p>为什么单列一张表：订阅父类型在上游是合法且常见的写法——{@code ServerLifecycleEvent} 的回调会收到
@@ -668,6 +701,9 @@ public final class HostRunner implements AutoCloseable {
         }
         collect(dispatch(EventKind.SERVER_STOPPING, "stopping"), gaps, failures);
         collect(dispatch(EventKind.SERVER_STOPPED, "stopped"), gaps, failures);
+        // 六个身份里只有四个在这条路径上有派发点：剩下两种凡是有人订阅，都要在这里落一行缺口，
+        // 否则「记下了」与「派发过」在报告里长得一样。放在四次派发之后：那时订阅表已经是本次的终态。
+        gaps.addAll(subscriptionsWithoutDispatch(events));
 
         Report report =
                 new Report(executed, registered, subscribed, clientHookLines, gaps, ticks, summary, unmeasured);
@@ -1335,7 +1371,7 @@ public final class HostRunner implements AutoCloseable {
         failures.addAll(asRefusals(dispatch.failures()));
         for (HostEvents.Subscription subscription : dispatch.unresolved()) {
             Gap gap = new Gap(
-                    "EVENT_LISTENER_UNRESOLVED",
+                    CapabilityGapCodes.Code.EVENT_LISTENER_UNRESOLVED.code(),
                     subscription.modId(),
                     subscription.kind().key() + " <- " + subscription.callbackClass() + "#"
                             + subscription.callbackMethod());

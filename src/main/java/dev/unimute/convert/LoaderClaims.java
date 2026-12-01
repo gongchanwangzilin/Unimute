@@ -448,8 +448,16 @@ public final class LoaderClaims {
     /**
      * {@code META-INF/MANIFEST.MF} 主节里的 {@code FMLModType}。
      *
-     * <p>读不出来就返回空——「读不了清单」不构成「不是模组」的证据，那件制品照旧按描述符判。
-     * 头名大小写不敏感（RFC 822 的头名规范上不区分大小写），值只取到行尾。
+     * <p>头名大小写不敏感（RFC 822 的头名规范上不区分大小写），值只取到行尾。
+     *
+     * <h2>为什么这里没有「读不出来 → 当作没这个键」那一支</h2>
+     *
+     * <p>{@link SourceJar#has(String)} 与 {@link SourceJar#requireEntry(String)} 查的是<b>同一张内存表</b>：
+     * 解压（以及压缩炸弹、坏中央目录那些失败）都发生在 {@link SourceJar#read} 那一层，读不出来的制品在那里
+     * 就已经是 {@code Outcome.Refused}，到不了这里。{@code new String(byte[], UTF_8)} 对畸形字节只做替换、
+     * 不抛。所以「条目在、却取不出来」只剩一种解释——内存表与 {@code has()} 不一致，那是我们自己的一致性缺陷。
+     * 把它降级成「没有这个键」正是这条链路最贵的错法：那会让一件自称 {@code LIBRARY} 的坏档案按
+     * 「不是模组」被静默跳过，或者反过来把库判成模组。所以这一支抛出，不返回空。
      */
     private static java.util.Optional<String> manifestModType(SourceJar jar) {
         String entry = "META-INF/MANIFEST.MF";
@@ -459,8 +467,11 @@ public final class LoaderClaims {
         String text;
         try {
             text = new String(jar.requireEntry(entry), java.nio.charset.StandardCharsets.UTF_8);
-        } catch (RuntimeException unreadable) {
-            return java.util.Optional.empty();
+        } catch (RuntimeException inconsistent) {
+            throw new IllegalStateException(
+                    "条目表说 " + entry + " 在 " + jar.fileName() + " 里，取出来却失败——"
+                            + "这是 has() 与条目表不一致的内部缺陷，不许退化成「没有 FMLModType 这个键」",
+                    inconsistent);
         }
         for (String line : text.lines().toList()) {
             int colon = line.indexOf(':');

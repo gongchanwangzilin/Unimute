@@ -466,6 +466,10 @@ public final class UnimuteEntry {
     private static int refuse(Path gameDirectory, BootFailure.Kind kind, String code, String detail,
                             Throwable original, Optional<BootProgress> progress) {
         System.out.println("UNIMUTE_LAUNCH_REFUSED code=" + code + " detail=" + detail);
+        // 结论已定：先把看门狗收了，再去做「等人读完」这件事。
+        // 收了之后剩下的等待是给人看的（失败页上屏、玩家点关闭），不是启动卡住——两者在日志里长得一样，
+        // 所以必须在这里把那条线划出来，而不是让它自己 20 秒后再落一行 stage-timeout。
+        Watchdog.decided(kind.name() + " code=" + code);
         BootFailure.Page page = BootFailure.page(kind, code, detail, original, gameDirectory);
         if (kind == BootFailure.Kind.CRASHED) {
             original.printStackTrace(System.out);

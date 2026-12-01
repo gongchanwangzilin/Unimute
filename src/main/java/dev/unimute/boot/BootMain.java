@@ -1,9 +1,12 @@
 package dev.unimute.boot;
 
-import java.io.BufferedReader;
+import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.FileDescriptor;
+import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.io.PrintStream;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
@@ -99,7 +102,23 @@ public final class BootMain {
 
     /** 进程入口。 */
     public static void main(String[] args) throws IOException, InterruptedException {
-        System.exit(run(args, System.out, System.err));
+        PrintStream out = utf8(FileDescriptor.out);
+        PrintStream err = utf8(FileDescriptor.err);
+        // 也换掉 System.out/err：引导链里散着几处直接打印，日志的编码不能取决于「这一行走的是哪条流」。
+        System.setOut(out);
+        System.setErr(err);
+        System.exit(run(args, out, err));
+    }
+
+    /**
+     * 父进程自己的输出固定成 UTF-8，<b>不看控制台代码页</b>。
+     *
+     * <p>实测那一轮：日志里中文全是乱码，而字节本身是好的——{@code System.out} 按控制台代码页
+     * （这台机器是 GBK）编码，读的人按 UTF-8 打开，于是「加载器把中文写坏了」和「读者解错了」长得一样。
+     * 我们自己写的日志只有一种编码才对：UTF-8。
+     */
+    private static PrintStream utf8(FileDescriptor descriptor) {
+        return new PrintStream(new FileOutputStream(descriptor), true, StandardCharsets.UTF_8);
     }
 
     /** 一次调用，返回退出码而不是直接终止进程：用例可以复用同一条路径。 */
@@ -389,16 +408,19 @@ public final class BootMain {
     private static Thread pump(java.io.InputStream stream, PrintStream echo, Deque<String> tail,
             AtomicReference<IOException> failure, String name) {
         Thread thread = new Thread(() -> {
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    echo.println(line);
-                    synchronized (tail) {
-                        tail.addLast(line);
-                        while (tail.size() > DECISION_TAIL_LINES) {
-                            tail.removeFirst();
-                        }
+            try (BufferedInputStream bytes = new BufferedInputStream(stream)) {
+                ByteArrayOutputStream line = new ByteArrayOutputStream();
+                int next;
+                while ((next = bytes.read()) >= 0) {
+                    if (next == '\n') {
+                        emitChildLine(echo, tail, line.toByteArray());
+                        line.reset();
+                    } else {
+                        line.write(next);
                     }
+                }
+                if (line.size() > 0) {
+                    emitChildLine(echo, tail, line.toByteArray());
                 }
             } catch (IOException unreadable) {
                 // 读不动这条流：不是「忽略」，是一条带码的事实——记进 failure，由判读那一步消费。
@@ -409,6 +431,45 @@ public final class BootMain {
         thread.setDaemon(true);
         thread.start();
         return thread;
+    }
+
+    /** 一条子进程输出行：回显并留进末尾窗口。行尾的 {@code \r}（Windows 的 {@code \r\n}）不进正文。 */
+    private static void emitChildLine(PrintStream echo, Deque<String> tail, byte[] bytes) {
+        int length = bytes.length;
+        if (length > 0 && bytes[length - 1] == '\r') {
+            length--;
+        }
+        String line = decodeChildLine(bytes, length);
+        echo.println(line);
+        synchronized (tail) {
+            tail.addLast(line);
+            while (tail.size() > DECISION_TAIL_LINES) {
+                tail.removeFirst();
+            }
+        }
+    }
+
+    /**
+     * 子进程输出的一行怎么解码：<b>先按 UTF-8，解不动再按本机默认字符集</b>——两个方向都必须能读。
+     *
+     * <p>子 JVM 的输出编码不由我们单方面决定：我们自己那几行（{@code UNIMUTE_*}）在带
+     * {@code -Dstdout.encoding=UTF-8} 时是 UTF-8，而游戏里的日志框架跟着控制台代码页走，
+     * 模组名里的中文往往按 GBK 落字节。上一版固定按 UTF-8 解，那几行整行变成 U+FFFD，
+     * 于是「加载器把中文写坏了」与「我们解错了」在日志里分不开。
+     *
+     * <p>判据是严格解码会不会留下替换字符 U+FFFD：GBK 字节凑成合法 UTF-8 序列的概率极低，
+     * 所以「有替换字符 ⇒ 不是 UTF-8」这个判断在真机上稳定；反过来（合法 UTF-8 被当成 GBK 解）
+     * 不会发生，因为我们只在 UTF-8 失败后才退回。判决行本身是 ASCII，两种解都还原成原文，
+     * 因此这条降级<b>不会影响任何判读</b>，只影响中文是否可读。
+     */
+    static String decodeChildLine(byte[] bytes, int length) {
+        return decodeChildLine(bytes, length, Charset.defaultCharset());
+    }
+
+    /** 同上，退回用的字符集由调用方给：用例用它钉住「UTF-8 优先、解不动才退回」这两条分支。 */
+    static String decodeChildLine(byte[] bytes, int length, Charset fallback) {
+        String utf8 = new String(bytes, 0, length, StandardCharsets.UTF_8);
+        return utf8.indexOf('\uFFFD') >= 0 ? new String(bytes, 0, length, fallback) : utf8;
     }
 
     private static String firstLineStartingWith(Deque<String> tail, String prefix) {

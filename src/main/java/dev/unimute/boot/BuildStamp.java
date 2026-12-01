@@ -71,13 +71,17 @@ public final class BuildStamp {
     }
 
     /**
-     * 窗口标题上的后缀：{@code " · 55a81f89"}；拿不到构建戳时是 {@code " · unknown"}。
+     * 窗口标题上的后缀：{@code " - 55a81f89"}；拿不到构建戳时是 {@code " - unknown"}。
      *
      * <p>拿不到也照样显示 {@code unknown}，不留空：空后缀与「这一版没有构建戳」看起来一样，
      * 而后者恰恰是我们要让人看见的那件事。
+     *
+     * <p>分隔符必须是 ASCII。上一版用的是间隔号 {@code U+00B7}，于是加载器<b>自己的默认品牌串</b>
+     * 一进 {@code SplashText.requireAscii} 就被当场拒掉（{@code launch-choice} 标题、烤进纹理的版本串
+     * 三处都吃这一串）。早期屏幕只许 ASCII 这条规则没有例外，我们的品牌串更不该是它的第一个违反者。
      */
     public static String titleSuffix() {
-        return " · " + current().sha;
+        return " - " + current().sha;
     }
 
     /** 启动日志首行：{@code build=<sha> time=<ISO-8601> tree=<branch>}，与标题同源。 */

@@ -181,7 +181,11 @@ public final class LoaderPipeline {
     }
     private final EntrypointArgumentPreflight entrypointArguments = new EntrypointArgumentPreflight();
     private final EntrypointArgumentProvider entrypointArgumentProvider = NeoForgeEntrypointArguments.declared();
-    private final MixinPreflight preflight = new MixinPreflight();
+    // 预检与注入共用同一个懒加载 SRG 实例：两处各建一份，就会出现「预检说成员在、注入说不在」。
+    private final MixinPreflight preflight = new MixinPreflight(
+            dev.unimute.inject.SrgMemberProjection.ofMemberTables(
+                    ModByteProjection.srgBridge().map(ModByteProjection.SrgBridge::tables)
+                            .orElse(java.util.List.of())));
 
     public sealed interface Verdict {
         /**
@@ -442,15 +446,18 @@ public final class LoaderPipeline {
      * 但静默并进同一个类空间会让模组按另一份实现的版本走分支，而症状会在别人的代码里出现，
      * 所以两个父制品与各自版本必须在这一行里点出来。
      *
-     * <p>缺口码待 {@code failure/CapabilityGapCodes} 登记（那一栏不归本层），登记之前这条只落在
-     * 启动输出里、不进报表台账——宁可在报表里缺席，也不用一个语义不同的码去凑数。
+     * <p>缺口码 {@link dev.unimute.failure.CapabilityGapCodes.Code#NESTED_LIBRARY_UNISOLATED}：
+     * 跨父内嵌同名库、各自识别得出但运行期隔离不了，归我方债——默认继续加载，{@code --strict} 中止。
+     * 与 {@code NESTED_LIBRARY_SKIPPED}（我们主动没装）、{@code MOD_ID_DUPLICATE}（同一作用域内碰撞）
+     * 是三种不同的结局，不许并成一个码。
      */
     private static void reportIsolateless(ModIdScopes.Collision.Isolateless isolateless) {
         List<String> sources = new ArrayList<>();
         for (ModIdScopes.Claim claim : isolateless.claims()) {
             sources.add(claim.describe());
         }
-        System.out.println("mod-id-scope-isolateless id=" + isolateless.modId()
+        System.out.println(dev.unimute.failure.CapabilityGapCodes.Code.NESTED_LIBRARY_UNISOLATED.code()
+                + " id=" + isolateless.modId()
                 + " parents=" + isolateless.parents().size()
                 + " sources=" + String.join(",", sources)
                 + " —— 两个父制品各带一份同名库，运行期未隔离（同一 id 的两份实现会并进同一个类空间）；"
@@ -605,6 +612,18 @@ public final class LoaderPipeline {
                 System.out.println("mod-format chosen-by-user file=" + jar.fileName()
                         + " format=" + answered.get().label() + "（前两级判不出来，由用户选定）");
                 return withNestedModules(path, convertAs(jar, answered.get()));
+            }
+            case LoaderClaims.NotAMod notAMod -> {
+                // 有正面证据说它不是模组（MANIFEST 声明为库 / 外层无描述符但装着内嵌 jar）：跳过。
+                // 不是拒绝、不进缺口台账——把它记成 MOD_METADATA_MISSING 是给玩家造一个不存在的错。
+                // 它的类仍进类集合：随包库的类可能被别的模组引用，丢掉就是又一例「我们视野里不存在」。
+                String line = dev.unimute.failure.EventCodes.LIBRARY_ARTIFACT_SKIPPED
+                        + " artifact=" + jar.fileName()
+                        + " basis=" + notAMod.basis()
+                        + " reason=" + notAMod.basisText();
+                System.out.println(line);
+                formatNotes.add(line);
+                return new Stage.Converted(List.of(), Map.of(), LoadClassSet.ofJar(path));
             }
             case LoaderClaims.Unsubstantiated unsubstantiated -> {
                 return new Stage.Refused(List.of(refuseMissingMetadata(jar, unsubstantiated.detail())));

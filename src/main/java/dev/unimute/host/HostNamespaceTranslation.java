@@ -94,7 +94,10 @@ final class HostNamespaceTranslation implements TargetNameTranslation {
         List<HostNameMappings> tables = ModByteProjection.srgBridge()
                 .map(ModByteProjection.SrgBridge::tables)
                 .orElse(List.of());
-        return new HostNamespaceTranslation(hostClasses, tables, refMaps);
+        // 类级翻译与成员级投影是两段，必须叠在同一个实例上：预检按类名问、注入按成员名问，
+        // 两条路看到的「宿主叫什么」必须是同一份答案（各建一份就是「预检说在、注入说不在」）。
+        return dev.unimute.inject.SrgMemberProjection.over(
+                new HostNamespaceTranslation(hostClasses, tables, refMaps), tables);
     }
 
     /**

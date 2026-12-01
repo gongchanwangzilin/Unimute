@@ -3,6 +3,7 @@ package dev.unimute.inject;
 import dev.unimute.inject.arg.ArgGap;
 import dev.unimute.inject.arg.ArgGapCode;
 import dev.unimute.inject.arg.ArgInjectionParser;
+import dev.unimute.inject.arg.ArgKind;
 import dev.unimute.inject.arg.ArgParseResult;
 import dev.unimute.inject.arg.ArgPlan;
 import dev.unimute.inject.arg.ArgPoint;
@@ -507,21 +508,41 @@ public final class InjectionEngine {
         }
         // 实例处理器要能从混合类自己的实例取值：上游靠 MixinMerge 把处理器搬进宿主，调用点压的 this
         // 就是宿主实例。这里先把实参族用到的实例处理器合进去，再交给 ArgTransform 落地。
+        //
+        // 合入产生的字节先留在 {@link ArgMerge} 里，**只有这个宿主真的被改写时才并进 carried**：
+        // 处理器搬进了宿主、一个调用点都没写出去，就是「字节被改过、台账写着没做」，下游会把这份字节当成
+        // 原样的宿主定义进运行期。同理，没写成的宿主也不登记「已合过」——否则 transformClass 会因此跳过它
+        // 自己该做的合入，注入调用指向一个从没写出去的成员。
+        Map<String, ArgMerge> argMerges =
+                mergeArgHandlers(argByDeclaring, hosts, handlers, mixinBytes, targets.translation(), ledger);
+        Map<String, HandlerMethod> allMerged = new TreeMap<>();
+        for (ArgMerge merge : argMerges.values()) {
+            allMerged.putAll(merge.handlers());
+        }
+        HandlerLookup argLookup = allMerged.isEmpty()
+                ? handlers
+                : new MergedHandlerLookup(handlers, allMerged);
         Set<String> mergedPairs = new TreeSet<>();
         Map<String, HandlerMethod> mergedByArgs = new TreeMap<>();
-        mergeArgHandlers(argByDeclaring, carried, hosts, handlers, mixinBytes, targets.translation(),
-                mergedPairs, mergedByArgs, ledger);
-        HandlerLookup argLookup = mergedByArgs.isEmpty()
-                ? handlers
-                : new MergedHandlerLookup(handlers, mergedByArgs);
         for (Map.Entry<String, List<PlannedArg>> entry : argByDeclaring.entrySet()) {
+            ArgMerge merge = argMerges.get(entry.getKey());
+            byte[] working = merge == null ? hosts.get(entry.getKey()) : merge.bytes();
+            boolean rewritten = false;
             for (PlannedArg planned : entry.getValue()) {
-                byte[] host = carried.getOrDefault(entry.getKey(), hosts.get(entry.getKey()));
-                ClassTransform applied = applyArgPlan(planned, host, argLookup, hosts);
+                ClassTransform applied = applyArgPlan(planned, working, argLookup, hosts);
                 ledger.addAll(applied.ledger());
                 if (applied.bytes() != null) {
-                    carried.put(entry.getKey(), applied.bytes());
+                    working = applied.bytes();
+                    rewritten = true;
                 }
+            }
+            if (!rewritten) {
+                continue;
+            }
+            carried.put(entry.getKey(), working);
+            if (merge != null) {
+                mergedPairs.addAll(merge.pairs());
+                mergedByArgs.putAll(merge.handlers());
             }
         }
 
@@ -1422,20 +1443,23 @@ public final class InjectionEngine {
      * <p>合不进去时按缺口处理（带码 + 理由进台账，这一条不落地），同一类的其余声明照常加载——
      * 合入失败的理由可能是我们的依赖树走不全，那不是模组写错注解。
      */
-    private void mergeArgHandlers(
+    private Map<String, ArgMerge> mergeArgHandlers(
             Map<String, List<PlannedArg>> argByDeclaring,
-            Map<String, byte[]> carried,
             Map<String, byte[]> hosts,
             HandlerTable handlers,
             Map<String, byte[]> mixinBytes,
             TargetNameTranslation translation,
-            Set<String> mergedPairs,
-            Map<String, HandlerMethod> mergedByArgs,
             List<LedgerEntry> ledger) {
+        Map<String, ArgMerge> merges = new TreeMap<>();
         for (Map.Entry<String, List<PlannedArg>> entry : argByDeclaring.entrySet()) {
             String hostInternal = entry.getKey();
             Map<String, List<String>> byMixin = new TreeMap<>();
             for (PlannedArg planned : entry.getValue()) {
+                if (!hasRewrite(planned.plan().kind())) {
+                    // 这个族本层没有改写实现：处理器搬进宿主也不会有人调它，宿主字节却被改了——
+                    // 台账写着「定位到了、没实现」，下游拿到的是一份被改过的类。合入这一步就不该发生。
+                    continue;
+                }
                 String member = planned.plan().handler().member();
                 handlers.find(planned.mixinClass(), member)
                         .filter(handler -> !handler.isStatic())
@@ -1443,18 +1467,17 @@ public final class InjectionEngine {
                                 .computeIfAbsent(planned.mixinClass(), unused -> new ArrayList<>())
                                 .add(member));
             }
+            byte[] host = hosts.get(hostInternal);
+            Map<String, HandlerMethod> mergedHandlers = new TreeMap<>();
+            Set<String> pairs = new TreeSet<>();
             Map<String, String[]> failures = new TreeMap<>();
             for (Map.Entry<String, List<String>> mixinEntry : byMixin.entrySet()) {
-                if (!mergedPairs.add(hostInternal + "#" + mixinEntry.getKey())) {
-                    continue;
-                }
                 byte[] mixin = mixinBytes.get(mixinEntry.getKey());
                 if (mixin == null) {
                     failures.put(mixinEntry.getKey(), new String[] {LedgerCodes.HANDLER_OWNER_UNAVAILABLE,
                             "处理器表里没有 Mixin 类 " + mixinEntry.getKey() + " 的字节码，实例处理器无法合入宿主"});
                     continue;
                 }
-                byte[] host = carried.getOrDefault(hostInternal, hosts.get(hostInternal));
                 MixinMerge.Result merged = MixinMerge.mergeHandlers(host, hostInternal, mixin, mixinEntry.getValue(),
                         mixinBytes, Set.of(), hosts,
                         key -> translation
@@ -1462,12 +1485,16 @@ public final class InjectionEngine {
                                 .orElse(key),
                         unused -> { });
                 if (merged instanceof MixinMerge.Applied applied) {
-                    carried.put(hostInternal, applied.hostBytes());
-                    mergedByArgs.putAll(applied.handlers());
+                    host = applied.hostBytes();
+                    mergedHandlers.putAll(applied.handlers());
+                    pairs.add(hostInternal + "#" + mixinEntry.getKey());
                 } else {
                     MixinMerge.Refused refused = (MixinMerge.Refused) merged;
                     failures.put(mixinEntry.getKey(), new String[] {refused.code().name(), refused.reason()});
                 }
+            }
+            if (!mergedHandlers.isEmpty()) {
+                merges.put(hostInternal, new ArgMerge(host, mergedHandlers, pairs));
             }
             if (failures.isEmpty()) {
                 continue;
@@ -1487,6 +1514,32 @@ public final class InjectionEngine {
             entry.getValue().clear();
             entry.getValue().addAll(kept);
         }
+        return merges;
+    }
+
+    /**
+     * 一个宿主类上「实参族合入实例处理器」的产物，尚未并入交付。
+     *
+     * <p>单独成一份的原因见 {@code run} 里的调用点：合入本身已经改了宿主字节，而属不属实的判据是
+     * 「这个宿主有没有任何一条注入真的写出去」，那要等落地之后才知道。
+     *
+     * @param bytes    合入之后的宿主字节
+     * @param handlers 合入进宿主的成员：键为 {@code Mixin类#成员}，供 {@code MergedHandlerLookup} 用
+     * @param pairs    {@code 宿主#Mixin类}：本类已经合过这个 Mixin，后续 {@code transformClass} 不许再合一遍
+     */
+    private record ArgMerge(byte[] bytes, Map<String, HandlerMethod> handlers, Set<String> pairs) {}
+
+    /**
+     * 本层有没有这个注解族的字节码改写实现。
+     *
+     * <p>只对 {@code @ModifyArgs} 为否：它要 {@code org/spongepowered/…/invoke/arg/Args} 一族垫片。
+     *
+     * <p>写成谓词而不是两处 {@code kind == MODIFY_ARGS}：合入实例处理器与落地改写都要问「这个族会不会真的
+     * 写字节」，两处各写一遍，将来新增一个未实现的族时必有一处漏改；而漏在合入那一侧的后果不是「少一条注入」
+     * ——宿主类会被改过（处理器搬进去了）、台账写着 {@code LOCATED}，下游拿到一份被改却没注入的字节。
+     */
+    private static boolean hasRewrite(ArgKind kind) {
+        return kind != ArgKind.MODIFY_ARGS;
     }
 
     /**
@@ -1509,7 +1562,7 @@ public final class InjectionEngine {
         // 判据必须落在**这里**而不是落到改写器里靠断言兜：断言抛出来是 `[INTERNAL_DEFECT]`、exit 3，
         // 既不进拒绝码表也不进缺口台账——等于这件事从统计里消失了（sodium 那发就是这么消失的）。
         // 带码的降级才是可读的：目标已定位、我们没实现，玩家少一处功能但看得到一行。
-        if (plan.kind() == dev.unimute.inject.arg.ArgKind.MODIFY_ARGS) {
+        if (!hasRewrite(plan.kind())) {
             return new ClassTransform(null, List.of(new LedgerEntry(planned.mixinClass(), plan.annotation(),
                     plan.kind().name(), plan.targetClass(), plan.targetSelector(), plan.at().describe(),
                     sliceOf(plan), Status.LOCATED, LedgerCodes.ARG_TRANSFORM_UNIMPLEMENTED, "",

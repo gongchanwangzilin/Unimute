@@ -71,7 +71,10 @@ class XVersionCodesCoverageTest {
                 "com/example/OnNamed", FixtureJars.spec("com/example/OnNamed")
                         .superName("com/example/lib/Named").override("doIt", "()V").bytes()));
         Path halfTargets = FixtureJars.jar(temp.resolve("jars"), "half-targets.jar", Map.of("com/example/NamedMixin",
-                FixtureJars.spec("com/example/NamedMixin").mixins("com/example/lib/Named").inject("hook", "doIt()V").bytes()));
+                FixtureJars.spec("com/example/NamedMixin")
+                        .mixins(HOST)
+                        .inject("hook", "method_1550()V")
+                        .inject("alsoHook", "Lcom/example/lib/Named;doIt()V").bytes()));
         Path broken = temp.resolve("broken.jar");
         Files.writeString(broken, "not a zip");
 

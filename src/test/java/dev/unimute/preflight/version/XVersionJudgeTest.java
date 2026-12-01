@@ -218,8 +218,9 @@ class XVersionJudgeTest {
     @Test
     void targetMembersThatWereNotIndexedLeaveTheTargetsVerdictUnproven() throws IOException {
         Path jar = jarOf("half-targets.jar", FixtureJars.spec("com/example/NamedMixin")
-                .mixins("com/example/lib/Named")
-                .inject("hook", "doIt()V"));
+                .mixins(HOST)
+                .inject("hook", PRESENT_METHOD + "()V")
+                .inject("alsoHook", "Lcom/example/lib/Named;doIt()V"));
         Judgement targets = judge(jar, "1.20.1", CompatibilityJudge.JUDGEMENT_TARGETS);
         assertEquals(XVersionCodes.TARGETS_NO_ABSENT_UNPROVEN, targets.verdict());
         assertEquals(List.of(), targets.findings());

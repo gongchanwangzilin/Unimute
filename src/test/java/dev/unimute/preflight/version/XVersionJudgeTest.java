@@ -242,14 +242,14 @@ class XVersionJudgeTest {
                 CompatibilityJudge.JUDGEMENT_CALLS, XVersionCodes.CALLS_EXISTING_ONLY, partial, List.of(), Map.of());
         IllegalStateException thrown = assertThrows(IllegalStateException.class,
                 () -> new XVersionReport("artifact.jar", "0000000000000000000000000000000000000000000000000000000000000000",
-                        "1.20.1", "intermediary", table.identity(), table.coverage(), Map.of(), List.of(lying)));
+                        "1.20.1", "intermediary", table.identity(), table.coverage(), Map.of(), List.of(lying), 0));
         assertTrue(thrown.getMessage().contains("没核完"), thrown.getMessage());
 
         CompatibilityJudge.Judgement honest = new CompatibilityJudge.Judgement(
                 CompatibilityJudge.JUDGEMENT_CALLS, XVersionCodes.CALLS_NO_ABSENT_UNPROVEN, partial, List.of(), Map.of());
         XVersionReport accepted = new XVersionReport(
                 "artifact.jar", "0000000000000000000000000000000000000000000000000000000000000000",
-                "1.20.1", "intermediary", table.identity(), table.coverage(), Map.of(), List.of(honest));
+                "1.20.1", "intermediary", table.identity(), table.coverage(), Map.of(), List.of(honest), 0);
         assertEquals(XVersionCodes.CALLS_NO_ABSENT_UNPROVEN, accepted.judgements().get(0).verdict());
         assertFalse(accepted.judgements().get(0).decisive());
     }

@@ -26,7 +26,8 @@ public record XVersionReport(
         SymbolTable.Identity table,
         List<SymbolTable.Prefix> coverage,
         Map<String, Object> tableSource,
-        List<CompatibilityJudge.Judgement> judgements) {
+        List<CompatibilityJudge.Judgement> judgements,
+        int nestedJars) {
 
     public XVersionReport {
         Objects.requireNonNull(artifact, "artifact");
@@ -77,6 +78,7 @@ public record XVersionReport(
                 + " table=" + table.version() + "/" + table.namespace() + "@" + table.sha256().substring(0, 8)
                 + " classes=" + table.classes() + " members=" + table.members()
                 + " hierarchy=" + (table.hierarchy() ? "present" : "absent")
+                + " nested=" + nestedJars
                 + " coverage=" + coverageText());
         for (CompatibilityJudge.Judgement judgement : judgements) {
             lines.add("xver-judgement id=" + judgement.id() + " verdict=" + judgement.verdict()
@@ -205,6 +207,8 @@ public record XVersionReport(
         root.put("judgements", judgementJson);
         root.put("codeCounts", new TreeMap<>(codeCounts()));
         root.put("skippedTotal", totalSkipped());
+        // JiJ（jar-in-jar）里也有类要判：0 也写出来，读者才分得清「没有嵌套 jar」与「没展开」。
+        root.put("nestedJars", nestedJars);
         return root;
     }
 

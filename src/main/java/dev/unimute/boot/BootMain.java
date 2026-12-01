@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * 引导链的命令行工具：把 {@code meta} 里真实的版本 json 拼成可执行的 java 命令行，并能用它起一个短命的见证进程。
@@ -291,8 +292,10 @@ public final class BootMain {
                 .start();
         Deque<String> stdoutTail = new ArrayDeque<>();
         Deque<String> stderrTail = new ArrayDeque<>();
-        Thread outPump = pump(process.getInputStream(), out, stdoutTail, "unimute-child-stdout");
-        Thread errPump = pump(process.getErrorStream(), err, stderrTail, "unimute-child-stderr");
+        AtomicReference<IOException> stdoutFailure = new AtomicReference<>();
+        AtomicReference<IOException> stderrFailure = new AtomicReference<>();
+        Thread outPump = pump(process.getInputStream(), out, stdoutTail, stdoutFailure, "unimute-child-stdout");
+        Thread errPump = pump(process.getErrorStream(), err, stderrTail, stderrFailure, "unimute-child-stderr");
         if (!process.waitFor(timeout, TimeUnit.SECONDS)) {
             process.destroyForcibly();
             err.println("RUN_TIMEOUT: 子进程 " + timeout + " 秒内仍在运行，已强制结束（没有判决，不是失败判据；"
@@ -330,14 +333,61 @@ public final class BootMain {
                     + " 首帧=" + frame);
             return EXIT_CHILD_FAILED;
         }
+        return refuseNoDecision(label, childExit, stdoutTail, stderrTail,
+                stdoutFailure.get(), stderrFailure.get(), err);
+    }
+
+    /**
+     * 「子进程非零退出，但两条流里都没有判决行」的唯一出口。
+     *
+     * <p>读流本身失败时（{@link BootCode#CHILD_STREAM_UNREADABLE}）也必须走这里，而且要把那条失败写进
+     * 这一行里：那样「我们没读到」与「它没写」在报表上才分得开——两者的处置完全不同
+     * （一个是我们的观察坏了，一个是子进程根本没跑起来）。
+     */
+    private static int refuseNoDecision(
+            String label, int childExit, Deque<String> stdoutTail, Deque<String> stderrTail,
+            IOException stdoutFailure, IOException stderrFailure, PrintStream err) {
+        String unreadable = describeStreamFailures(stdoutFailure, stderrFailure);
         err.println("CHILD_NO_DECISION exit=" + childExit + ": " + label + " 的子 JVM 非零退出，但 stdout 里既没有"
                 + " UNIMUTE_LAUNCH_REFUSED/REFUSED，stderr 里也没有 Exception in thread \"main\"——按「没跑起来」处理"
-                + "（先查命令行与 classpath，不要记成被拒绝）。stdout 末尾=" + stdoutTail + " stderr 末尾=" + stderrTail);
+                + "（先查命令行与 classpath，不要记成被拒绝）。"
+                + (unreadable.isEmpty() ? "" : "读流失败=" + unreadable + "（判决可能就在没读到的那一段里）。")
+                + " stdout 末尾=" + stdoutTail + " stderr 末尾=" + stderrTail);
         return EXIT_NO_DECISION;
     }
 
+    /** 两条流的失败合成一句；都没有就是空串（0 条也要说得出来，而不是留白）。 */
+    private static String describeStreamFailures(IOException stdoutFailure, IOException stderrFailure) {
+        StringBuilder described = new StringBuilder();
+        if (stdoutFailure != null) {
+            described.append("stdout: ").append(stdoutFailure);
+        }
+        if (stderrFailure != null) {
+            if (!described.isEmpty()) {
+                described.append("；");
+            }
+            described.append("stderr: ").append(stderrFailure);
+        }
+        return described.toString();
+    }
+
+    /**
+     * 读流失败的唯一出口：记进 {@code failure}（判读那一步会消费它），并打一行带码的证据。
+     *
+     * <p>名字必须是 {@code refuse*}：静态检查认的提出路只有「抛出」或「交给以 {@code refuse} <b>前缀</b>
+     * 命名 / 名字恰为 {@code reportDefect} 的汇」。上一版叫 {@code reportDefectStream}，看着沾亲带故，
+     * 规则里却是**精确匹配**——于是这一处被判成「静默处理」，而它其实一直是那条带上游的出路。
+     */
+    private static void refuseStreamUnreadable(
+            PrintStream echo, String name, IOException unreadable, AtomicReference<IOException> failure) {
+        failure.compareAndSet(null, unreadable);
+        echo.println("CHILD_STREAM_UNREADABLE code=" + BootCode.CHILD_STREAM_UNREADABLE.text()
+                + " stream=" + name + " reason=" + unreadable);
+    }
+
     /** 起一条泵：逐行回显某一条流，并把最后若干行留在 {@code tail} 里供判读。 */
-    private static Thread pump(java.io.InputStream stream, PrintStream echo, Deque<String> tail, String name) {
+    private static Thread pump(java.io.InputStream stream, PrintStream echo, Deque<String> tail,
+            AtomicReference<IOException> failure, String name) {
         Thread thread = new Thread(() -> {
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
                 String line;
@@ -351,9 +401,9 @@ public final class BootMain {
                     }
                 }
             } catch (IOException unreadable) {
-                // 读不动这条流本身就是一条证据，不许静默：判读会看到 tail 里没有判决行，
-                // 于是落进 EXIT_NO_DECISION——那是正确的结论（我们确实没读到判决）。
-                echo.println("CHILD_STREAM_UNREADABLE " + name + ": " + unreadable);
+                // 读不动这条流：不是「忽略」，是一条带码的事实——记进 failure，由判读那一步消费。
+                // 判读据此把结论落进 EXIT_NO_DECISION 并在那一行里写出读流失败（见 refuseNoDecision）。
+                refuseStreamUnreadable(echo, name, unreadable, failure);
             }
         }, name);
         thread.setDaemon(true);

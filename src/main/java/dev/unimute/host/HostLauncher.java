@@ -302,7 +302,10 @@ public final class HostLauncher {
         // mod 类重映射的默认来源：宿主索引自带的别名表（mojmap → intermediary）；
         // -Dunimute.modMappings 降级为覆盖项——玩家与启动器都不会传那个属性。
         ModByteProjection.useIndexAliasesFromJar(hostJar);
-        InjectionWiring.Applied injection = InjectionWiring.apply(planned.mods(), jarsByFileName, classTable);
+        // 类型层级端口接本次启动真正在用的那份索引：{@code @Coerce} 的宽返回靠它判三态，
+        // 没有它就永远落 UNKNOWN（我方债），有它才能在确知可赋值时补 CHECKCAST。
+        InjectionWiring.Applied injection = InjectionWiring.apply(
+                planned.mods(), jarsByFileName, classTable, HostTypeAssignability.of(index));
         HostClassLoader.reportNamespaceOwnership(out);
         reportInjection(injection, classTable.size(), hostClasses.size(), libraries.size(), out);
 

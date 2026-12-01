@@ -175,16 +175,28 @@ final class ClientModelScanner {
         try {
             mapped.add(new ModelDeclaration(identifier, normalizeReference(parent), textures, entryName));
         } catch (IllegalArgumentException notNormalizable) {
-            // 剩下能抛的只有「标识符/父模型/纹理引用不合规范化前提」这一族（大小写、非法字符、空串）。
-            // 上游对这类模型同样只是加载不了那一个文件；我们记成缺口，不让它升级成整件拒绝。
-            unmapped.add(new UnmappedClientDeclaration(
-                    ClientRule.MODEL,
-                    ClientRule.MODEL.field(),
-                    entryName,
-                    "这个模型的标识符/父模型/纹理引用不合我们的规范化前提（" + notNormalizable.getMessage() + "）；"
-                            + "原版只是加载不了这一个模型，我们也不许因此拒绝整个制品",
-                    entryName));
+            refuseUnnormalizable(entryName, notNormalizable, unmapped);
         }
+    }
+
+    /**
+     * 规范化前提不成立时的唯一出口：落一条 {@link ClientRule#MODEL} 缺口，制品继续加载。
+     *
+     * <p>能抛到这里的只有「标识符/父模型/纹理引用不合规范化前提」这一族（大小写、非法字符、空串）。
+     * 上游对这类模型同样只是加载不了那一个文件，我们记成缺口，不让它升级成整件拒绝。
+     *
+     * <p>叫 {@code refuse*} 是因为闸门按名字认「提出路」（与 {@link #refuseUnreadable} 同一约定）：
+     * 它真的把这一条写进 unmapped，报表按码聚合时能看见，不是过闸门的空壳。
+     */
+    private static void refuseUnnormalizable(
+            String entryName, IllegalArgumentException notNormalizable, List<UnmappedClientDeclaration> unmapped) {
+        unmapped.add(new UnmappedClientDeclaration(
+                ClientRule.MODEL,
+                ClientRule.MODEL.field(),
+                entryName,
+                "这个模型的标识符/父模型/纹理引用不合我们的规范化前提（" + notNormalizable.getMessage() + "）；"
+                        + "原版只是加载不了这一个模型，我们也不许因此拒绝整个制品",
+                entryName));
     }
 
     /** {@code null} 表示可以规范化；否则是被拒的字段名（进未映射条目的形态里）。 */

@@ -269,8 +269,13 @@ public final class XrefCoverageMain {
                     int version, int access, String name, String signature, String superName, String[] interfaces) {
                 classRef(counts, subject, name, mojmapToIntermediary, hostClasses);
                 if (superName == null) {
-                    // 只有 java/lang/Object 的类头省略父类。单列一格，才分得清「本来没有」与「我们漏读」。
-                    counts.classWithoutSuper++;
+                    // 省略父类只有两处合法：java/lang/Object 自己，和 module-info（super_class 恒为 0）。
+                    // 其它类 head 上出现 0 号常量池索引是畸形——记 unread，不许混进「本来没有父类」。
+                    if (name.equals("java/lang/Object") || name.equals("module-info")) {
+                        counts.classWithoutSuper++;
+                    } else {
+                        refuse(counts, subject, "null-super-name");
+                    }
                 } else {
                     classRef(counts, subject, superName, mojmapToIntermediary, hostClasses);
                 }
@@ -340,6 +345,12 @@ public final class XrefCoverageMain {
             // 常量池索引 0 会让 ASM 回 null。合法的 null 只有一处：类头上省略的父类（java/lang/Object），
             // 那一路由 visit 自己数 classWithoutSuper。其余位置的 null 是畸形，不许冒充「这个类没有父类」。
             refuse(counts, subject, "null-class-name");
+            return;
+        }
+        if (internalName.isEmpty()) {
+            // 空名不可能是 any 原版类的合法写法，也不会命中 VANILLA_PACKAGE——不在这里拦，它就被当
+            // 「不在分母里」悄悄丢掉，与描述符里的 `L;` 同一个坑。
+            refuse(counts, subject, "empty-class-name");
             return;
         }
         if (internalName.startsWith("[")) {

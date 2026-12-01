@@ -851,6 +851,16 @@ public final class LoaderMain {
     static final String HOST_CLASS_CONFLICT = "HOST_CLASS_CONFLICT";
 
     /**
+     * 宿主 jar 的命名空间混合：同一个身份在那份 jar 里有两个键（例如既按 intermediary 编、又留了官方名）。
+     *
+     * <p><b>现在还不产出</b>：判它需要一个「一个身份一个键」的别名表（`aliases`），而那张表由 L3 生成、
+     * 尚未进 provenance。此前这一格用「{@code class_} 条目为 0」顶替，那是另一种事实——官方名空间与
+     * 无混淆空间在那两个计数上分不开。所以这一档现在**判不出来就写判不出来**：不默认放行、不默认拒绝，
+     * 等 aliases 到齐再接真正的判据。码先登记在这里，是因为指纹行要能写出「还差哪一档」。
+     */
+    static final String HOST_NAMESPACE_MIXED = "HOST_NAMESPACE_MIXED";
+
+    /**
      * 未承载声明的完整清单出口：{@code --dump-unmapped <path>}，省略路径则写 stdout。
      *
      * <p>拒绝行只印预算内的条目并指向这里，因此这个入口必须能复跑：每行
@@ -1289,15 +1299,23 @@ public final class LoaderMain {
         // 判据修正：非 class_ 条目**不是**「另一个命名空间」——`net/minecraft/client/main/Main`、
         // `ClientBrandRetriever`、`DontObfuscate` 这些类在 mojmap 与 intermediary 里本来就同名，
         // 翻成别的才是造假。所以它们记 same_spelling，不参与空间判定。
-        String verdict = classLike == 0 && mojmapLike > 0 ? "mojmap"
-                : mojmapLike == 0 && classLike > 0 ? "intermediary"
-                : classLike > 0 ? "intermediary"
-                : "empty";
+        // 三态：能判的判，判不出来的写判不出来。`class_ 条目为 0` 这一格**不许**推导成「官方名空间」——
+        // 官方名 jar 与「无混淆（identity）jar」在这两个计数上一模一样：两者的类名都不是 class_ 形态。
+        // 猜「mojmap」在 26 那种无混淆版本上就是一次假判定，而它会被当成放行依据。
+        boolean intermediary = classLike > 0;
+        String verdict = intermediary ? "intermediary" : mojmapLike > 0 ? "undecided" : "empty";
+        String reason = intermediary
+                ? "有 class_ 条目，这个 jar 按 intermediary 编"
+                : mojmapLike > 0
+                        ? "class_ 条目为 0：官方名空间与无混淆空间在这两个计数上分不开，"
+                                + "要等 provenance 说出命名空间或 aliases 表到齐才能判"
+                        : "net/minecraft/ 下一个类条目都没有";
         // 「同一身份两个键」才是真正的 mixed 判据，而它必须由生成侧算一次写进 provenance（启动期查表既慢
         // 又会引入第二份判据）。本行如实说「该字段还没有」——缺字段与「aliases=0」是两件事，不许合并。
         out.println("host-index namespace jar=" + hostJar.getFileName() + " verdict=" + verdict
                 + " class_entries=" + classLike + " same_spelling=" + mojmapLike
-                + " aliases=absent reason=provenance 里还没有这项，按『一个身份一个键』的判据尚未可判");
+                + " aliases=absent pending=" + HOST_NAMESPACE_MIXED + " reason=" + reason
+                + "；mixed 那一档（同一身份两个键）等 aliases 到齐才可判，现在既不放行也不拒绝");
     }
 
     private static JarInjectionTargetRegistry mojmapIndex(

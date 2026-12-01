@@ -100,6 +100,34 @@ public final class NestedModules {
                 entries = List.copyOf(entries);
                 notes = List.copyOf(notes);
             }
+
+            /**
+             * 给依赖求值用的夹带清单：外层制品文件名 → （它夹带的载荷 modId → 载荷版本）。
+             *
+             * <p>为什么由本类出这一份：哪些条目算「被夹带的一层载荷」、外层是谁，只有 {@link NestedModules}
+             * 定义过。让消费方自己去解析 {@code outer!/inner} 字符串，就是同一条判据的第二份实现——
+             * 两份判据早晚分叉，而分叉的表现是「夹带里明明带着的依赖被判成缺失」。
+             *
+             * <p>形状与 {@code depend/DependencySources.Candidate#bundled()} 一致，装配层直接搬过去即可
+             * （配合 {@code DependencySources(..., allTiers=true)}，第 3 档才真正参与判定）。
+             * 外层制品即使什么都没夹带也会出现，值为空表——这样装配层按文件名一一对应，不必判空。
+             */
+            public java.util.Map<String, java.util.Map<String, String>> bundledByArtifact() {
+                java.util.Map<String, java.util.Map<String, String>> byOuter = new java.util.TreeMap<>();
+                for (Entry entry : entries) {
+                    java.util.Map<String, String> bundled =
+                            byOuter.computeIfAbsent(entry.outerArtifact(), outer -> new java.util.TreeMap<>());
+                    if (entry.nested()) {
+                        // 同一外层里同 id 出现两次（复式夹带）时保留第一个：载荷清单只回答「带了哪个版本」，
+                        // 「带了两份」由 NestedModules 自己的冲突判据管，不在这里静默叠加。
+                        bundled.putIfAbsent(entry.modId(), entry.version());
+                    }
+                }
+                java.util.Map<String, java.util.Map<String, String>> frozen = new java.util.TreeMap<>();
+                byOuter.forEach((outer, bundled) ->
+                        frozen.put(outer, java.util.Collections.unmodifiableMap(bundled)));
+                return java.util.Collections.unmodifiableMap(frozen);
+            }
         }
 
         record Refused(LoadRefusal refusal) implements Result {}

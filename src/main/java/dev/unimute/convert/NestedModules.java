@@ -130,6 +130,27 @@ public final class NestedModules {
     }
 
     /**
+     * 反射样字符串的观测行（D7-9）：外层加一层内嵌一起扫，只在认出符号或读不出来时才印。
+     *
+     * <p>为什么印在转换这一层：这些符号只活在常量池的一条字符串里，过了这次读取就再也拿不到；
+     * 而「哪些符号跨版本会变」由符号表那一侧判，本层只交事实。
+     * 为什么只在非空时印：多数制品没有反射引用 Minecraft 符号，件件印一行会把启动摘要淹掉；
+     * 但<b>读不出来的类必须印</b>——零命中与没读到是两件事，后者印出来才不会被读成前者。
+     */
+    private static void reportReflectiveSymbols(SourceJar jar, List<String> notes) {
+        List<ReflectiveSymbols.Scan> scans = new ArrayList<>();
+        scans.add(ReflectiveSymbols.scan(jar));
+        for (String nestedPath : jar.nestedJars()) {
+            jar.sub(nestedPath).ifPresent(view -> scans.add(ReflectiveSymbols.scan(view)));
+        }
+        ReflectiveSymbols.Scan combined = ReflectiveSymbols.merge(scans);
+        if (combined.symbols().isEmpty() && combined.unresolvedClasses() == 0) {
+            return;
+        }
+        notes.add(combined.reportLine(jar.fileName()));
+    }
+
+    /**
      * 本地分类缓存：没有这个文件是常态，安静跳过；文件在但读不了时记一行降级并退回无缓存。
      *
      * <p>为什么「缺失安静、损坏留痕」：缓存是我们自己的产物，没有它只是少一次加速；
@@ -233,6 +254,7 @@ public final class NestedModules {
             List<String> notes)
             throws IOException {
         SourceJar jar = SourceJar.open(jarPath);
+        reportReflectiveSymbols(jar, notes);
         List<Entry> entries = new ArrayList<>();
         if (descriptorOf(jar).isPresent()) {
             Step outer = convertOne(jar, jar.fileName(), "", notes, profile, targetProjection, instance, cache);

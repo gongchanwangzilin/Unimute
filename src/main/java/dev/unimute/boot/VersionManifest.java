@@ -101,6 +101,11 @@ public record VersionManifest(
         return allowed;
     }
 
+    /** 把 json 里的 {@code rules} 数组解析成规则模型：求值只有 {@link #allows} 这一份实现，别的入口只许转调它。 */
+    public static List<LaunchRule> rulesOf(JsonNode rules) {
+        return parseRules(rules);
+    }
+
     /** 把一条模板按规则展开成实参列表；不放行的模板贡献零个实参。 */
     public static List<String> valuesOf(
             List<TemplateArgument> templates, LaunchTarget target, Map<String, String> features) {

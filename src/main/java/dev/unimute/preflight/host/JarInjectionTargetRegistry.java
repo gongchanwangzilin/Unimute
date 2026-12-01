@@ -758,6 +758,9 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
                 projection,
                 null,
                 AccessWidenerView.empty(),
+                // 这条入口的参数表里没有「库清单」这一类东西，它从不在能知道库数量的位置上：
+                // 报 0 是在说一件我们没被告知的事。空才是诚实的答复，与「类不存在 / 我们看不见它」
+                // 是同一组区分（0 只属于「拿到了一张不含库的清单」那一路）。
                 Optional.empty(),
                 ClassCoverage.INCOMPLETE,
                 new IndexProvenance(BuildSource.CLIENT_JAR, ProvenanceState.ABSENT));
@@ -849,6 +852,8 @@ public final class JarInjectionTargetRegistry implements InjectionTargetRegistry
             throw new IllegalArgumentException("索引源不得为空");
         }
         HostClassIndex index = HostClassIndex.ofSources(sources).inNamespace(naming);
+        // 覆盖度从证据算，不从「走了这条工厂」推：只有客户端 jar、没有库清单时，索引里缺的类可能是
+        // 「库里有而我们没并」——那时说 COMPLETE 就是把我们的视野缺口判成模组没有这个类。
         Optional<String> digest = Optional.of(sourceDigest(sources));
         if (inventory == null) {
             // 没拿到清单：源是我们真读过的（provenance 照实说 present），但「本版本还有没有别的库」

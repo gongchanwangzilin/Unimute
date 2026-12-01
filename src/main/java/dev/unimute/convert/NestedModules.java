@@ -364,6 +364,17 @@ public final class NestedModules {
      * <p>归因是 {@code MOD_DEFECT} 而不是冲突：冲突的举证要求「两个互不相同的成员各自单独存在时都通过」，
      * 而 {@code List.of(a.jar, a.jar)} 去重后只剩一个成员，见证永远凑不齐，{@code FailureClassifier}
      * 会把这条降级成「加载器未证」——把模组写重记成我们的错。模组作者看到的是「你把这个 id 写了两遍」。
+     *
+     * <p><b>「同一来源读两遍」当前为什么不可达</b>（这三条是它的上游判据，任何一条被放宽都会让它重新可达）：
+     * ① Forge 的 {@code identitiesOf}（{@code ForgeConverter:419} 起）对同一 {@code modId} 的第二个
+     * {@code [[mods]]} 表直接判 {@code FORGE_MOD_METADATA_INVALID}；② NeoForge 对
+     * {@code modTables().size() > 1} 直接判 {@code NEOFORGE_MOD_METADATA_INVALID}（{@code NeoForgeConverter:341}）；
+     * ③ Fabric 一份 {@code fabric.mod.json} 只有一个 id，而内嵌 jar 由 {@code SourceJar#nestedJars()} 从
+     * {@code entries} 的键枚举，天然去重。
+     *
+     * <p><b>若上述任一条被放宽（例如将来支持「一个描述符多个模组」），这里必须仍然拒同一来源的重复</b>：
+     * 放过去等于把两份声明并成一份、装配层按 id 去重后静默少一个模组——玩家少功能且日志里什么都没有。
+     * 所以这个守卫是防御，不是死代码；它现在的用途是保证那条判据的方向不会随上游放宽而反转。
      */
     private static Optional<LoadRefusal> collisionRefusal(Map<String, List<Entry>> byModId, SourceJar jar) {
         for (Map.Entry<String, List<Entry>> group : byModId.entrySet()) {

@@ -27,6 +27,16 @@ on:
         type: boolean
         required: false
         default: false
+      mods:
+        # 两个**独立**用例，不是一个的两种程度：
+        #   none  —— 空 mods 目录，这是玩家最常见的首次启动（零模组必须合法）
+        #   probe —— 放进我们自己的入口点探针，判「入口点真的被执行」那一条
+        # 默认 none：拿探针去替零模组那条打掩护，就是把 L5 的缺陷藏起来。
+        description: '模组场景：none = 空 mods 目录（玩家首次启动形态）；probe = 只放我们的入口点探针'
+        type: choice
+        options: [none, probe]
+        required: false
+        default: none
 
 permissions:
   contents: read
@@ -126,6 +136,18 @@ jobs:
           bash scripts/fetch-mappings.sh --meta "$SANDBOX/meta" --version "$MC_VERSION"
           echo "UNIMUTE_MAPPINGS=$SANDBOX/meta/mappings/mappings.tiny" >> "$GITHUB_ENV"
 
+      # 入口点探针：只链我们自己的 net.fabricmc.api.ModInitializer 垫片，不碰 Forge、不碰 mixin。
+      # 这条用例只回答一件事——入口点调用链真的跑到了。与零模组那条**并列**，不是它的替代。
+      - name: Probe mod
+        if: inputs.mods == 'probe'
+        run: |
+          set -euo pipefail
+          mkdir -p "$SANDBOX/probe-mod/classes" "$SANDBOX/run/mods"
+          javac -cp build/classes/java/main -d "$SANDBOX/probe-mod/classes" scripts/probe-mod/EntryProbe.java
+          cp scripts/probe-mod/fabric.mod.json "$SANDBOX/probe-mod/classes/"
+          ( cd "$SANDBOX/probe-mod/classes" && jar --create --file "$SANDBOX/run/mods/unimute-entry-probe.jar" . )
+          echo "PROBE_MOD jar=$SANDBOX/run/mods/unimute-entry-probe.jar bytes=$(stat -c %s "$SANDBOX/run/mods/unimute-entry-probe.jar")"
+
       # 只留 level.dat 的世界骨架：区块全丢，客户端必须自己生成，`Preparing spawn area` 才会单调爬升。
       - name: World skeleton
         run: bash scripts/worldgen.sh --sandbox "$SANDBOX" --world unimute-probe
@@ -147,7 +169,9 @@ jobs:
         if: always()
         run: |
           set -uo pipefail
-          bash scripts/sandbox-evidence.sh --log "$SANDBOX/out/run.log"
+          extra=""
+          if [ "${{ inputs.mods }}" = "probe" ]; then extra="--expect-entrypoint"; fi
+          bash scripts/sandbox-evidence.sh --log "$SANDBOX/out/run.log" $extra
 
       - name: Upload sandbox log
         if: always()

@@ -23,9 +23,14 @@
 set -uo pipefail
 
 LOG=""
+# 入口点探针那一行是**另一条用例**（mods=probe），不进四件证据：
+# 四件证据回答「引导链起来了」，它回答「入口点真的被执行」。两个问题分开判，
+# 免得有人把「探针没打出 token」读成「atlas 失败」，或者反过来。
+EXPECT_ENTRYPOINT=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --log) LOG=$2; shift 2 ;;
+        --expect-entrypoint) EXPECT_ENTRYPOINT=1; shift ;;
         -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit 2 ;;
     esac
@@ -113,7 +118,17 @@ case "$verdict_line" in
     *) miss "verdict（判决行不是 RAN：${verdict_line:-缺失}）" ;;
 esac
 
-if [ "$MISS" -gt 0 ]; then
+if [ "$EXPECT_ENTRYPOINT" = "1" ]; then
+    token=$(grep -a -m1 'UNIMUTE_ENTRYPOINT_PROBE OK' "$LOG" || true)
+    if [ -n "$token" ]; then
+        echo "OK   ENTRYPOINT ${token#*UNIMUTE_ENTRYPOINT_PROBE }（入口点真的被执行）"
+    else
+        echo "MISS ENTRYPOINT（日志里没有 UNIMUTE_ENTRYPOINT_PROBE OK：这条是入口点用例，不并进四件证据）"
+        ENTRYPOINT_MISS=1
+    fi
+fi
+
+if [ "$MISS" -gt 0 ] || [ "${ENTRYPOINT_MISS:-0}" = "1" ]; then
     echo "SANDBOX_EVIDENCE verdict=fail ok=$OK/4 missing=$MISS log=$LOG"
     exit 1
 fi

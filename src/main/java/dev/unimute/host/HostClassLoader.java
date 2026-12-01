@@ -22,8 +22,19 @@ import java.util.zip.ZipFile;
  * 宿主类加载器：从宿主 jar 里定义游戏类，并优先使用注入层返回的**变换后字节**。
  *
  * <p>为什么需要它：注入改的是宿主类（{@code net.minecraft.*}），这些类不能从 JVM 的 classpath 上先被
- * 加载掉——一旦先加载，变换后的字节就永远没机会上场。所以宿主类只由本加载器定义，父加载器是平台加载器
- * （{@code java.*} 仍在平台之上），模组类由各自的 {@link ModClassLoader} 定义，它们的父是本加载器。
+ * 加载掉——一旦先加载，变换后的字节就永远没机会上场。所以宿主类只由本加载器定义，模组类由各自的
+ * {@link ModClassLoader} 定义，它们的父是本加载器。
+ *
+ * <p><b>两个工厂的父加载器不同，差别是实打实的</b>（早先这里写「父加载器是平台加载器」，
+ * 与下面第三域的「第三方库唯一主人是 app 加载器」自相矛盾）：
+ * <ul>
+ *   <li>{@link #open}：父 = **平台加载器**。{@code java.*} 正常，但 netty / gson / slf4j 这些在 app 加载器上的
+ *       第三方库**一条都解析不到**——需要第三方库的调用方不许走这条；</li>
+ *   <li>{@link #openRemapped}：父 = 本类所属的 **app 加载器**（{@code OUR_CLASSES}），第三方库可解析，
+ *       这也是类头第三域所指的那条路。</li>
+ * </ul>
+ * 两条路都在构造前打一行 {@code host-loader parent=… path=…}，让「本次走的是哪条路」在日志里可见，
+ * 不靠读代码推。
  *
  * <p><b>可见性是双向的</b>（2026-11-30 修，起因是 Sodium 的真崩溃）：注入会把模组的代码合进宿主类
  * （{@code @Overwrite} 进 {@code class_8251}），那段字节在运行期由**本加载器**解析它的引用，所以
@@ -292,6 +303,12 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
             throw new IOException("宿主 jar 不存在或不是普通文件: " + hostJar.getFileName());
         }
         ClassLoader platform = ClassLoader.getPlatformClassLoader();
+        // 父加载器写进启动摘要：这条路的第三方库解析不了（见类头第三域与 open/openRemapped 的差异说明）。
+        // 打印而不是只在 javadoc 里写，是因为「本次走的是哪条路」属于运行期事实，读者不该靠读代码猜。
+        System.out.println("host-loader parent=platform path=open"
+                + " third-party-libs=unresolvable"
+                + "（netty/gson/slf4j 这类库在 app 加载器上，本路父是平台加载器，故一条都解析不到；"
+                + "需要第三方库时走 openRemapped）");
         return new HostClassLoader(hostJar, transformed, null, Map.of(), platform);
     }
 
@@ -321,6 +338,9 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         // → SLF4JServiceProvider not a subtype → ClassCircularityError → HOST_LOADER_UNRESOLVED。
         // 这不是 slf4j 一家的事，netty/brigadier/guava 全在那一批里，只是还没撞到 instanceof。
         ClassLoader parent = OUR_CLASSES;
+        System.out.println("host-loader parent=app path=openRemapped"
+                + " third-party-libs=resolvable"
+                + "（父是本类所属的 app 加载器；这也是类头第三域「第三方库唯一主人」所指的那条）");
         return new HostClassLoader(
                 vanillaJar, transformed, game, readExclusiveLibraryClasses(jars), parent);
     }
@@ -464,6 +484,11 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
      *       让它响亮失败，而不是悄悄用先到的那一份；</li>
      *   <li>类已存在但我们没记过它的字节（由别的路径装进来的）：同样抛，消息里说明「无法判断是不是同一份」。</li>
      * </ul>
+     *
+     * <p><b>边界（未处理，别误判成设计如此）</b>：若「同名不同字节」来自**两个不同制品**（两个模组各自 shade
+     * 了同一个库的不同版本），那在语义上是**模组间冲突**，按项目口径应当「显式拒绝 + 给出两个来源 + 停」，
+     * 而不是走这里的内部不变量抛成 {@code EXIT=3}。今天语料里没见到这种形态，所以暂按执行器不变量抛；
+     * 真见到时应改成带码的制品级拒绝（需要拿到两个来源）。
      */
     public Class<?> define(String binaryName, byte[] bytecode) {
         Objects.requireNonNull(binaryName, "binaryName");

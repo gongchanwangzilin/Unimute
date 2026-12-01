@@ -75,13 +75,18 @@ class RedirectCoercedReturnTest {
 
     /** 一个返回 {@code Object} 的静态处理器；{@code coerce} 为真时在方法上写 {@code @Coerce}。 */
     private static byte[] handlerClass(boolean coerce) {
+        return handlerClass(coerce, "Ljava/lang/Object;");
+    }
+
+    /** 同上，返回类型可指定：用来构造「标了 @Coerce 但我们判不了这个宽度」那一档。 */
+    private static byte[] handlerClass(boolean coerce, String returnType) {
         ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_FRAMES);
         writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, "bench/Handler", null, "java/lang/Object", null);
         writer.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "()V", null, null)
                 .visitCode();
         writer.visitEnd();
         MethodVisitor method = writer.visitMethod(
-                Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "onField", "()Ljava/lang/Object;", null, null);
+                Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "onField", "()" + returnType, null, null);
         if (coerce) {
             method.visitAnnotation(COERCE, false).visitEnd();
         }
@@ -95,6 +100,10 @@ class RedirectCoercedReturnTest {
     }
 
     private static TransformResult transform(boolean coerce) {
+        return transform(coerce, "Ljava/lang/Object;");
+    }
+
+    private static TransformResult transform(boolean coerce, String returnType) {
         byte[] host = TransformFixtures.host("run", "()V", visitor -> {
             visitor.visitFieldInsn(Opcodes.GETSTATIC, CLOCK, FIELD, "L" + TICKER + ";");
             visitor.visitInsn(Opcodes.POP);
@@ -103,8 +112,8 @@ class RedirectCoercedReturnTest {
         return RedirectTransform.apply(
                 host,
                 List.of(TransformFixtures.redirectPlan(
-                        "run", "()V", "onField()Ljava/lang/Object;", AtKind.FIELD, FIELD_KEY, null)),
-                TransformFixtures.handlers(TransformFixtures.HANDLER, handlerClass(coerce)));
+                        "run", "()V", "onField()" + returnType, AtKind.FIELD, FIELD_KEY, null)),
+                TransformFixtures.handlers(TransformFixtures.HANDLER, handlerClass(coerce, returnType)));
     }
 
     @Test
@@ -119,6 +128,19 @@ class RedirectCoercedReturnTest {
                 instructions(transformed.bytes()),
                 "标了 @Coerce 的宽返回要放行，并在调用后按目标类型补 CHECKCAST——少了这一步，"
                         + "类加载时校验器会判「找到 Object、要 Ticker」");
+    }
+
+    @Test
+    void coercedWidthWeCannotJudgeIsRecordedAsOurOwnDebt() {
+        // Number 不是 Ticker 的父类型吗？不是——Ticker 不继承 Number。这样一个宽度上游靠类层级表判得出来，
+        // 我们判不了，于是必须落「我方债」那一档，而不是模组签名错误那一档。
+        TransformResult result = transform(true, "Ljava/lang/Number;");
+
+        List<String> codes = assertInstanceOf(TransformResult.Rejected.class, result).rejections().stream()
+                .map(rejection -> rejection.code().name())
+                .toList();
+        assertTrue(codes.contains("HANDLER_COERCION_UNSUPPORTED"),
+                "标了 @Coerce 而宽度判不了，是我们缺类层级表，不记模组缺陷：" + codes);
     }
 
     @Test

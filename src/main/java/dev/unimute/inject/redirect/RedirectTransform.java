@@ -252,8 +252,7 @@ public final class RedirectTransform {
             }
             ReturnShape returnShape = returnShape(handler, expected);
             if (returnShape.refused()) {
-                sink.add(refuse(plan, TransformRejectionCode.REDIRECT_HANDLER_DESCRIPTOR_MISMATCH,
-                        returnShape.refusal()));
+                sink.add(refuse(plan, returnShape.code(), returnShape.refusal()));
                 continue;
             }
             if (handler.needsReceiver() && facts.isStatic()) {
@@ -330,8 +329,7 @@ public final class RedirectTransform {
             }
             ReturnShape returnShape = returnShape(handler, expected);
             if (returnShape.refused()) {
-                sink.add(refuse(plan, TransformRejectionCode.REDIRECT_HANDLER_DESCRIPTOR_MISMATCH,
-                        returnShape.refusal()));
+                sink.add(refuse(plan, returnShape.code(), returnShape.refusal()));
                 continue;
             }
             if (handler.needsReceiver() && facts.isStatic()) {
@@ -469,14 +467,14 @@ public final class RedirectTransform {
      * @param castDescriptor 需要补 {@code CHECKCAST} 时的目标描述符；{@code null} 表示不用补
      * @param refusal        非 {@code null} 表示拒绝理由
      */
-    private record ReturnShape(String castDescriptor, String refusal) {
+    private record ReturnShape(String castDescriptor, TransformRejectionCode code, String refusal) {
 
         static ReturnShape pass(String castDescriptor) {
-            return new ReturnShape(castDescriptor, null);
+            return new ReturnShape(castDescriptor, null, null);
         }
 
-        static ReturnShape refuse(String reason) {
-            return new ReturnShape(null, reason);
+        static ReturnShape refuse(TransformRejectionCode code, String reason) {
+            return new ReturnShape(null, code, reason);
         }
 
         boolean refused() {
@@ -493,14 +491,20 @@ public final class RedirectTransform {
         if (handler.returnMatches(expected)) {
             return ReturnShape.pass(null);
         }
-        if (!handler.returnCoercible(expected)) {
-            return ReturnShape.refuse("处理器 " + handler.name() + " 声明返回 " + handler.returnType().getDescriptor()
-                    + "，被替换的位置要 " + expected.getDescriptor()
-                    + (handler.returnCoerced()
-                            ? "：方法上虽标了 @Coerce，但这个宽度不是上游 canCoerce 认得的那一档"
-                            : "：上游这里要求方法上标 @Coerce，否则算签名错误"));
+        if (handler.returnCoercible(expected)) {
+            return ReturnShape.pass(handler.returnCast(expected).orElse(null));
         }
-        return ReturnShape.pass(handler.returnCast(expected).orElse(null));
+        // 标了 @Coerce 而我们宽度不认，归我方债：上游有类层级表，能放行，模组没写错。
+        boolean cited = handler.returnCoerced();
+        return ReturnShape.refuse(
+                cited
+                        ? TransformRejectionCode.HANDLER_COERCION_UNSUPPORTED
+                        : TransformRejectionCode.REDIRECT_HANDLER_DESCRIPTOR_MISMATCH,
+                "处理器 " + handler.name() + " 声明返回 " + handler.returnType().getDescriptor()
+                        + "，被替换的位置要 " + expected.getDescriptor()
+                        + (cited
+                                ? "：方法上标了 @Coerce，但这个宽度要类层级表才判得了，我们没有那张表"
+                                : "：上游这里要求方法上标 @Coerce，否则算签名错误"));
     }
 
     /**

@@ -280,11 +280,15 @@ public final class ConstantTransform {
         }
         Type returned = Type.getReturnType(handler.descriptor());
         if (!handler.returnCoercible(constantType)) {
-            return new Failure(TransformRejectionCode.CONSTANT_HANDLER_SHAPE_UNSUPPORTED,
+            // 与 @Redirect 同一分法：标了 @Coerce 而宽度判不了，归我方债（缺类层级表）；没标是签名错误，归模组。
+            return new Failure(
+                    handler.returnCoerced()
+                            ? TransformRejectionCode.HANDLER_COERCION_UNSUPPORTED
+                            : TransformRejectionCode.CONSTANT_HANDLER_SHAPE_UNSUPPORTED,
                     "处理器 " + plan.handler() + " 的返回类型应为 " + constantType.getDescriptor()
                             + "，实际是 " + returned.getDescriptor()
                             + (handler.returnCoerced()
-                                    ? "：方法上虽标了 @Coerce，但这个宽度不是上游 canCoerce 认得的那一档"
+                                    ? "：方法上标了 @Coerce，但这个宽度要类层级表才判得了，我们没有那张表"
                                     : "：上游这里要求方法上标 @Coerce，否则算签名错误"));
         }
         String captureFailure = captureFailure(params, 1, targetArgs);

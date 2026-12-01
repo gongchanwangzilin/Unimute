@@ -159,6 +159,16 @@ public enum TransformRejectionCode {
     /** 处理器描述符与被替换的调用不等价，替换后会改变栈上形状。 */
     REDIRECT_HANDLER_DESCRIPTOR_MISMATCH,
 
+    /**
+     * 处理器标了 {@code @Coerce}、处心声明了一个比目标更宽的返回类型，而这一档宽度我们判不了：
+     * 上游用类层级表（{@code Injector#canCoerce} 的 {@code hasSuperClass}）就能放行，我们没有那张表。
+     *
+     * <p><b>归我方债，不是模组缺陷</b>：模组没写错，上游在那个位置是能工作的。所以这一档必须与
+     * {@link #REDIRECT_HANDLER_DESCRIPTOR_MISMATCH}（没标 {@code @Coerce} 的签名错误，归模组）分开记——
+     * 文案可以共用，性质只能有一个。目前只放行 {@code java/lang/Object} 父档（不查表就成立）。
+     */
+    HANDLER_COERCION_UNSUPPORTED,
+
     /** 注解写了 {@code require = N}，但目标方法里只匹配到更少的注入点：上游语义是硬失败，不降级。 */
     REDIRECT_REQUIRE_UNMET,
 

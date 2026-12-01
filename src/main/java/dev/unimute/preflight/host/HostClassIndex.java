@@ -1,5 +1,7 @@
 package dev.unimute.preflight.host;
 
+import dev.unimute.failure.LoadRefusal;
+import dev.unimute.failure.Refusals;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -513,8 +515,15 @@ public final class HostClassIndex {
             } catch (IOException | CorruptClassException unreadable) {
                 // 只接这两种：读不动（IO/坏 zip）与类字节坏。别的 RuntimeException 是**我们自己的**缺陷，
                 // 在这里接住就等于把它伪装成「模组 jar 读不了」，那正是本项目最贵的一类误判。
-                failed.add(new FailedSource(source, unreadable.getClass().getSimpleName()
-                        + ": " + unreadable.getMessage()));
+                // 记录走唯一拒绝汇：`Refusals.capabilityGap` 决定这个码归谁（MOD_ARCHIVE_UNREADABLE → 模组缺陷），
+                // 调用方原样收下这条记录去打印，不必从异常消息里再解析一遍码。
+                failed.add(new FailedSource(source, Refusals.capabilityGap(
+                        "host-index",
+                        "制品索引源必须可读：读不动的那一件一个类都不进表",
+                        "CLS-006",
+                        Refusals.MOD_ARCHIVE_UNREADABLE,
+                        source.label(),
+                        unreadable.getClass().getSimpleName() + ": " + unreadable.getMessage())));
                 continue;
             }
             for (Map.Entry<String, ClassFacts> entry : one.entrySet()) {
@@ -931,8 +940,15 @@ public final class HostClassIndex {
         }
     }
 
-    /** 一个读不动的索引源：哪一份、为什么（原因原文带上，别让调用方只能猜）。 */
-    public record FailedSource(IndexSource source, String reason) {}
+    /**
+     * 一个读不动的索引源：哪一份、为什么（原因原文带上，别让调用方只能猜）。
+     *
+     * <p>为什么带 {@link LoadRefusal} 而不是一个字符串：这条失败必须走**唯一的拒绝汇**产出
+     * （{@code Refusals.capabilityGap}），归属才与别的拒绝同源；抱一个裸串出去，报表按码聚合时它既不是
+     * 拒绝也不是缺口，一条真实的失败就这么消失在「其它」里。拒绝记录只在这里**构造**，不进 tally：
+     * 同一件制品的判决由它自己的转换阶段给（{@code SourceJar} 那条路），这里只负责让「没进表」这件事可读。
+     */
+    public record FailedSource(IndexSource source, LoadRefusal refusal) {}
 
     /** 确定性快照：类名升序，每个类的方法升序，均为不可变结构。 */
     public Map<String, ClassFacts> snapshot() {

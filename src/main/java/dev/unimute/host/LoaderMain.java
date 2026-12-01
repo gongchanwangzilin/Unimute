@@ -388,7 +388,8 @@ public final class LoaderMain {
                 // 一件读不动的制品是**那一件**的事（MOD_ARCHIVE_UNREADABLE 那族），不许把整次启动打死；
                 // 但它必须响亮：没有这一行，「这件没进表」与「这件没这个类」在报表上分不出来。
                 out.println("host-index artifact-unreadable " + unreadable.source().path().getFileName()
-                        + " reason=" + unreadable.reason());
+                        + " code=" + unreadable.refusal().code()
+                        + " reason=" + unreadable.refusal().detail());
             }
             if (artifacts.complete()) {
                 index = index.withArtifactClasses(artifacts.index());

@@ -85,6 +85,37 @@ public enum BootCode {
     /** 游戏目录下的 {@code mods} 存在但列不出来：拿不到模组清单就不能假装「零模组」。 */
     MODS_DIRECTORY_UNREADABLE,
 
+    /**
+     * 无头引导找不到「版本门类」：没有任何类的常量池同时引用 {@code version.json} 与 {@code Game version}。
+     * 多半是这份 jar 不是原版客户端 jar（或是被裁剪/替换过的），不是我们的判据写错。
+     */
+    HEADLESS_VERSION_GATE_CLASS_MISSING,
+
+    /**
+     * 同时引用那两个字符串的类不止一个：判据给不出唯一答案，我们不猜。
+     * 与 {@link #HEADLESS_VERSION_GATE_CLASS_MISSING} 分开——那一枚是「没有」，这一枚是「多了」，
+     * 处置完全不同（换 jar / 收紧判据）。
+     */
+    HEADLESS_VERSION_GATE_CLASS_AMBIGUOUS,
+
+    /**
+     * 门类找到了，但里面没有「方法体 ldc 了 version.json 的无参静态方法」或「…Game version…」那一条：
+     * 判据在这一版上落了空（我们按内容定位，字符串换了就命中不了）。
+     */
+    HEADLESS_VERSION_DETECTOR_MISSING,
+
+    /**
+     * 取版本仍然抛（检测方法自己抛、返回 null，或检测后取版本还抛）：闸门没开。
+     * detail 带原始异常的类名与消息，不含「先跑起来再看」这种兜底。
+     */
+    HEADLESS_VERSION_GATE_STILL_THROWS,
+
+    /**
+     * 检测跑完了，但取出的版本对象里找不到 {@code version.json} 声明的 id / world_version / protocol_version：
+     * 说明我们读的不是那份 json，或者这一版的字段形态变了。detail 打出实际字段（类型=值）。
+     */
+    HEADLESS_VERSION_DETECTION_INCOMPLETE,
+
     /** 命令行用法错误：缺选项、不认识的选项、不认识的子命令。 */
     USAGE;
 

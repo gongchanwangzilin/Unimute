@@ -62,7 +62,12 @@ public final class SplashArbitrationProbe {
         check("empty 状态", empty.status() == SplashArbitration.Status.EMPTY, empty.status().toString());
         check("empty 说了是写方缺陷", empty.reason().contains("空"), empty.reason());
         check("empty 不折成有内容", empty.lines().isEmpty() && !empty.available(), "");
-        check("empty 不写台账码", sink.isEmpty(), String.join("|", sink));
+        // 空文件是**写方缺陷**，它的码已在码表里（UI_ARBITRATION_SUMMARY_EMPTY），所以这里必须见到产出点：
+        // 「登记了却从不产出」与「产出了却没登记」是同一个病，只是从哪一侧看。
+        check("empty 台账里落了一行带码记录", sink.size() == 1 && sink.get(0).contains("code="),
+                String.join("|", sink));
+        check("empty 的码是 UI_ARBITRATION_SUMMARY_EMPTY",
+                sink.size() == 1 && sink.get(0).contains("UI_ARBITRATION_SUMMARY_EMPTY"), String.join("|", sink));
 
         // 3. present：三行内容 + 一个空行
         Files.writeString(file, "1. [warning] overlapping family example-x\n   what: sample\n\n   why:  sample\n",
@@ -86,6 +91,9 @@ public final class SplashArbitrationProbe {
                 broken.reason());
         check("unreadable 台账里落了一行带码记录", sink.size() == 1 && sink.get(0).contains("code="),
                 String.join("|", sink));
+        // 与加载报告那份分开统计：读的是裁决摘要，就用摘要自己的码。
+        check("unreadable 的码是 UI_ARBITRATION_SUMMARY_UNREADABLE",
+                sink.size() == 1 && sink.get(0).contains("UI_ARBITRATION_SUMMARY_UNREADABLE"), String.join("|", sink));
 
         System.out.println("PASSED=" + passed + " FAILED=" + failed);
         if (failed > 0) {

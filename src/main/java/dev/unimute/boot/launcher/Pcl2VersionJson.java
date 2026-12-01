@@ -44,9 +44,6 @@ public final class Pcl2VersionJson {
     /** 我们版本的默认 id，同时决定 {@code versions/<id>/<id>.json} 的文件名。 */
     public static final String DEFAULT_ID = "1.20.1-unimute";
 
-    /** 别名指向的原版版本。它必须作为独立版本装在启动器里，PCL2 会检查它的 json 是否存在。 */
-    public static final String BASE_VERSION = "1.20.1";
-
     /** 我们入口所在的库坐标；PCL2 与 {@link dev.unimute.boot.VersionManifest} 都按这个坐标推 {@code libraries/} 下的路径。 */
     public static final String ENTRY_LIBRARY = "dev.unimute:unimute-boot:0.1.0";
 
@@ -134,6 +131,9 @@ public final class Pcl2VersionJson {
     public static ObjectNode create(JsonNode source, JsonNode base, String id, List<String> extraJvmArguments,
                                     List<String> bundledLibraries) {
         requireSafeId(id);
+        // 父版本的 id 只从父 json 里取，不在本类再写一份「1.20.1」之类的字面量：别名指向哪个原版版本
+        // 是那份 json 的事实，两处各写一份就会出现「引用的是 A、生成为 B」。操作前提是那个父版本必须
+        // 作为独立版本装在启动器里（PCL2 会检查它的 json 是否存在），这不是我们生成的产物。
         String baseId = base.path("id").asText("");
         if (baseId.isBlank()) {
             throw BootRefusal.refuse(BootCode.VERSION_JSON_INVALID, "父版本 json 缺 id，无法确定 inheritsFrom");

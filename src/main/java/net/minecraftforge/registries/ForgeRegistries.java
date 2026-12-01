@@ -29,8 +29,7 @@ public final class ForgeRegistries {
     public static final IForgeRegistry<Object> FLUIDS = handle("minecraft:fluid");
     public static final IForgeRegistry<Object> MOB_EFFECTS = handle("minecraft:mob_effect");
     public static final IForgeRegistry<Object> SOUND_EVENTS = handle("minecraft:sound_event");
-    public static final IForgeRegistry<Object> PARTICLES = handle("minecraft:particle_type");
-    public static final IForgeRegistry<Object> PARTICLE_TYPES = PARTICLES;
+    public static final IForgeRegistry<Object> PARTICLE_TYPES = handle("minecraft:particle_type");
     public static final IForgeRegistry<Object> ENCHANTMENTS = handle("minecraft:enchantment");
     public static final IForgeRegistry<Object> POTIONS = handle("minecraft:potion");
     public static final IForgeRegistry<Object> RECIPE_SERIALIZERS = handle("minecraft:recipe_serializer");
@@ -41,25 +40,10 @@ public final class ForgeRegistries {
     public static final IForgeRegistry<Object> POI_TYPES = handle("minecraft:point_of_interest_type");
     public static final IForgeRegistry<Object> VILLAGER_PROFESSIONS = handle("minecraft:villager_profession");
     public static final IForgeRegistry<Object> FEATURES = handle("minecraft:feature");
-    public static final IForgeRegistry<Object> STRUCTURE_TYPES = handle("minecraft:worldgen/structure_type");
-    public static final IForgeRegistry<Object> STRUCTURE_PIECE_TYPES = handle("minecraft:worldgen/structure_piece");
-    public static final IForgeRegistry<Object> PLACEMENT_MODIFIER_TYPES = handle("minecraft:worldgen/placement_modifier_type");
-    public static final IForgeRegistry<Object> BIOME_SOURCE_TYPES = handle("minecraft:worldgen/biome_source");
-    public static final IForgeRegistry<Object> CHUNK_GENERATOR_TYPES = handle("minecraft:worldgen/chunk_generator");
-    public static final IForgeRegistry<Object> BLOCK_PREDICATE_TYPES = handle("minecraft:worldgen/block_predicate_type");
-    public static final IForgeRegistry<Object> CARVERS = handle("minecraft:carver");
-    public static final IForgeRegistry<Object> DATA_SERIALIZERS = handle("minecraft:data_serializer_type");
-    public static final IForgeRegistry<Object> LOOT_ITEM_FUNCTIONS = handle("minecraft:loot_function");
-    public static final IForgeRegistry<Object> LOOT_NUMBER_PROVIDER_TYPES = handle("minecraft:loot_number_provider_type");
-    public static final IForgeRegistry<Object> LOOT_NBT_PROVIDER_TYPES = handle("minecraft:loot_nbt_provider_type");
-    public static final IForgeRegistry<Object> LOOT_POOL_ENTRY_TYPES = handle("minecraft:loot_pool_entry_type");
-    public static final IForgeRegistry<Object> LOOT_CONDITION_TYPES = handle("minecraft:loot_condition_type");
-    public static final IForgeRegistry<Object> LOOT_SCORE_PROVIDER_TYPES = handle("minecraft:loot_score_provider_type");
     /** 命令参数类型注册表：上游字段类型的泛型实参是 {@code ArgumentTypeInfo<?,?>}（MC 类型，运行期是
      *  intermediary 名），擦除后就是 {@code IForgeRegistry}，与这里声明的描述符一致。 */
     public static final IForgeRegistry<Object> COMMAND_ARGUMENT_TYPES = handle("minecraft:command_argument_type");
     public static final IForgeRegistry<Object> BIOMES = handle("minecraft:worldgen/biome");
-    public static final IForgeRegistry<Object> STRUCTURES = handle("minecraft:worldgen/structure");
 
     /** 上游 {@code ForgeRegistries} 里有、此前本文件漏掉的十张原版注册表（按 {@code javap -p} 字段表补齐）。 */
     public static final IForgeRegistry<Object> PAINTING_VARIANTS = handle("minecraft:painting_variant");

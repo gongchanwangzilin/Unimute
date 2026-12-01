@@ -81,6 +81,10 @@ public final class VersionLineage {
             if (version.isBlank()) {
                 throw new IOException(SymtabCodes.LINEAGE_MALFORMED + ": " + where + " 的 versions 里有空标识");
             }
+            if (version.contains("--")) {
+                throw new IOException(SymtabCodes.LINEAGE_MALFORMED
+                        + ": " + where + " 里版本标识「" + version + "」含 --，与表文件名的分隔符撞车");
+            }
             if (order.put(version, order.size()) != null) {
                 throw new IOException(SymtabCodes.LINEAGE_MALFORMED
                         + ": " + where + " 里版本 " + version + " 出现了两次——同一个版本标识只能有一个位置");
@@ -97,7 +101,16 @@ public final class VersionLineage {
                 throw new IOException(SymtabCodes.LINEAGE_MALFORMED
                         + ": " + where + " 声明了版本 " + version + "，却没有给它表文件名");
             }
-            tables.put(version, table.asText());
+            String file = table.asText();
+            // 谱系把 1.21.1 指向 1.20.1 的表，是一条能一路走到底的错：表自己的版本校验比的是**文件名里的**版本，
+            // 而查询用的是**谱系里的**版本。两者不一致时，下游会拿着 1.20.1 的数据回答「1.21.1 里有没有」——
+            // 每个 1.21.1 才有的符号都会被答成「没有」。所以这条必须在读谱系时就拒。
+            if (!file.startsWith(version + "--")) {
+                throw new IOException(SymtabCodes.LINEAGE_MALFORMED
+                        + ": " + where + " 把版本 " + version + " 指向了 " + file
+                        + "，文件名开头不是「" + version + "--」——这条目的表属于别的版本");
+            }
+            tables.put(version, file);
         }
         for (var entry : tableNodes.properties()) {
             if (!order.containsKey(entry.getKey())) {

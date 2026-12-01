@@ -123,10 +123,7 @@ public final class SymbolTable {
 
     public boolean hasMember(SymbolKind kind, String owner, String name, String descriptor) {
         ClassEntry entry = classes.get(owner);
-        if (entry == null) {
-            return false;
-        }
-        return entry.declares(kind, name, descriptor);
+        return entry != null && entry.declares(kind, name, descriptor);
     }
 
     /**

@@ -24,6 +24,12 @@ import java.util.List;
  */
 public final class SymbolQueryMain {
 
+    /** 表本身读不出来（带码的原文跟在后面）。 */
+    private static final String UNREADABLE = "UNREADABLE";
+
+    /** 参数写错了。 */
+    private static final String BAD_ARGUMENT = "BADARGUMENT";
+
     private static final String USAGE = String.join(System.lineSeparator(),
             "用法：",
             "  SymbolQueryMain --versions",
@@ -45,12 +51,21 @@ public final class SymbolQueryMain {
         try {
             System.exit(run(arguments));
         } catch (SymbolLookup.UncheckedSymtab error) {
-            System.out.println("UNREADABLE " + error.getMessage());
-            System.exit(3);
+            System.exit(failWith(UNREADABLE, error.getMessage(), 3));
         } catch (IllegalArgumentException error) {
-            System.out.println("BADARGUMENT " + error.getMessage());
-            System.exit(2);
+            System.exit(failWith(BAD_ARGUMENT, error.getMessage(), 2));
         }
+    }
+
+    /**
+     * 唯一的失败汇：印一行「码 + 原文」，再给退出码。
+     *
+     * <p>名字是固定的（{@code failWith}）：静态检查只认这一类汇，别的名字等于「把异常静默处理掉」。
+     * 表读不出来与参数写错用两个不同的行首，脚本按行首聚合时不会把两者并成一栏。
+     */
+    private static int failWith(String code, String detail, int exitCode) {
+        System.out.println(code + " " + detail);
+        return exitCode;
     }
 
     private static int run(List<String> arguments) throws IOException {
@@ -71,7 +86,7 @@ public final class SymbolQueryMain {
         if (arguments.contains("--facts")) {
             String version = value(arguments, "--facts");
             if (version == null) {
-                System.out.println("BADARGUMENT --facts 需要一个版本标识");
+                System.out.println(BAD_ARGUMENT + " --facts 需要一个版本标识");
                 return 2;
             }
             SymbolLookup.TableFacts facts = lookup.facts(version);
@@ -84,7 +99,7 @@ public final class SymbolQueryMain {
         String version = value(arguments, "--version");
         String owner = value(arguments, "--class");
         if (version == null || owner == null) {
-            System.out.println("BADARGUMENT 需要 --version 与 --class（见 --help）");
+            System.out.println(BAD_ARGUMENT + " 需要 --version 与 --class（见 --help）");
             return 2;
         }
         boolean wantOrigin = arguments.contains("--origin");
@@ -97,7 +112,7 @@ public final class SymbolQueryMain {
             return 0;
         }
         if (member.size() != 2) {
-            System.out.println("BADARGUMENT --member 需要「名字 + 描述符」两个参数，读到 " + member.size() + " 个");
+            System.out.println(BAD_ARGUMENT + " --member 需要「名字 + 描述符」两个参数，读到 " + member.size() + " 个");
             return 2;
         }
         SymbolKind kind = SymbolKind.parse(valueOr(arguments, "--kind", "method"));

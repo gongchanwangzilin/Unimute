@@ -61,6 +61,10 @@ DESCRIPTOR_CLASS_REF = re.compile(r"L([^;]+);")
 
 MAX_PROPAGATION_ROUNDS = 64
 
+# 类文件访问位（JVM 规范 Table 4.6-A）
+ACC_PRIVATE = 0x0002
+ACC_STATIC = 0x0008
+
 
 class SymtabError(RuntimeError):
     """生成期的硬失败。不跳过、不降级：静默少算比失败更贵。"""
@@ -74,8 +78,10 @@ class ClassSymbols:
     name: str
     super_name: str | None
     interfaces: tuple
-    methods: set = field(default_factory=set)  # (name, descriptor)
+    methods: set = field(default_factory=set)   # (name, descriptor)
     fields: set = field(default_factory=set)
+    method_access: dict = field(default_factory=dict)  # (name, descriptor) → access
+    field_access: dict = field(default_factory=dict)
 
 
 _CONSTANT_SIZES = {
@@ -154,13 +160,15 @@ def read_class(data: bytes) -> ClassSymbols:
         None if super_class == 0 else _class_name(pool, super_class),
         interfaces,
     )
-    for target in (symbols.fields, symbols.methods):
+    for target, access_map in ((symbols.fields, symbols.field_access), (symbols.methods, symbols.method_access)):
         (member_count,) = struct.unpack_from(">H", data, pos)
         pos += 2
         for _ in range(member_count):
-            _access, name_index, desc_index, attr_count = struct.unpack_from(">HHHH", data, pos)
+            access, name_index, desc_index, attr_count = struct.unpack_from(">HHHH", data, pos)
             pos += 8
-            target.add((pool[name_index], pool[desc_index]))
+            member = (pool[name_index], pool[desc_index])
+            target.add(member)
+            access_map[member] = access
             pos = _skip_attributes(data, pos, attr_count)
     return symbols
 
@@ -332,8 +340,15 @@ def name_members(classes: dict, mapping: Mapping | None) -> tuple:
         key = (kind, member_name, descriptor)
         if key in naming[name].names:
             continue
+        if not _overridable(classes[name], kind, member_name, descriptor):
+            naming[name].names[key] = member_name
+            naming[name].origin[key] = "identity"
+            continue
         found = []
         for ancestor in ancestors[name]:
+            parent = classes.get(ancestor)
+            if parent is None or not _overridable(parent, kind, member_name, descriptor):
+                continue
             mapped = explicit.get((ancestor,) + key)
             if mapped is not None and mapped not in found:
                 found.append(mapped)
@@ -388,6 +403,25 @@ def _resolve_collisions(classes: dict, naming: dict) -> tuple:
                 if len(still) > 1:
                     unresolved += 1
     return collisions, unresolved
+
+
+def _overridable(symbols, kind: str, member_name: str, descriptor: str) -> bool:
+    """这条声明能不能被覆写（也就能不能沿用祖先的名字）。
+
+    只有**实例的、非 private 的方法**才有可能覆写/被覆写。私有的同名方法是一个**不同的成员**：
+    上游会把名字登记在那条私有方法上（实测 `class_1044.e()V` 是 private → `method_22604`），
+    把它沿继承链搬到子类的公开 `e()V` 上，子类就会凭空多出一个它运行期并不叫的名字——
+    查那个名字会得到 PRESENT，而模组按那个名字去反射会 NoSuchMethodError。这就是「假 PRESENT」，
+    比漏报更贵，因为下游会拿它当真。
+
+    字段一律不传播：字段没有覆写这回事，子类声明同名字段是**另一个**字段。
+    """
+    if kind != "M" or member_name in ("<init>", "<clinit>"):
+        return False
+    access = symbols.method_access.get((member_name, descriptor))
+    if access is None:
+        return False
+    return (access & (ACC_PRIVATE | ACC_STATIC)) == 0
 
 
 def _ancestors_nearest_first(classes: dict) -> dict:
@@ -492,7 +526,8 @@ def build_table(spec: dict) -> Table:
 
 
 def _require_sum(label: str, stats: dict, total: int) -> None:
-    counted = sum(value for key, value in stats.items() if key not in ("conflicts", "aliased"))
+    counted = sum(value for key, value in stats.items()
+                  if key not in ("conflicts", "aliased", "collisions", "unrepresentable"))
     if counted != total:
         raise SymtabError(f"{label}统计三桶相加 {counted} ≠ 总数 {total}：有成员没被算进任何一桶")
 

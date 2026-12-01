@@ -7,8 +7,8 @@
     "26.3-snapshot-2"
   ],
   "tables": {
-    "1.20.1": "1.20.1--3575203ecfda.symtab.gz",
-    "1.21.1": "1.21.1--dbb40b84f557.symtab.gz",
+    "1.20.1": "1.20.1--31a1386b84da.symtab.gz",
+    "1.21.1": "1.21.1--f6b6e5bb0de8.symtab.gz",
     "26.3-snapshot-2": "26.3-snapshot-2--8a05f9a05be1.symtab.gz"
   },
   "versionNotes": {

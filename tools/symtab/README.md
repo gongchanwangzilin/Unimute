@@ -9,8 +9,8 @@
 
 | 版本 | 命名空间 | 类 | 成员 | 别名 | 来源 |
 | --- | --- | --- | --- | --- | --- |
-| `1.20.1` | `intermediary` | 7413 | 95946 | 132 | `D:/Minecraft/meta/versions/1.20.1-47.4.28/1.20.1-47.4.28.jar` + Fabric `intermediary-1.20.1`（tiny v2） |
-| `1.21.1` | `intermediary` | 8246 | 110746 | 95 | `D:/Minecraft/meta/versions/1.21.1-0.20.1/1.21.1-0.20.1.jar` + Fabric `intermediary-1.21.1`（tiny v1） |
+| `1.20.1` | `intermediary` | 7413 | 95946 | 0 | `D:/Minecraft/meta/versions/1.20.1-47.4.28/1.20.1-47.4.28.jar` + Fabric `intermediary-1.20.1`（tiny v2） |
+| `1.21.1` | `intermediary` | 8246 | 110746 | 0 | `D:/Minecraft/meta/versions/1.21.1-0.20.1/1.21.1-0.20.1.jar` + Fabric `intermediary-1.21.1`（tiny v1） |
 | `26.3-snapshot-2` | `official` | 10445 | 138161 | 0 | `D:/Minecraft/meta/versions/26.3-snapshot-2/26.3-snapshot-2.jar`（去混淆，identity） |
 
 每份表旁边有一份 `*.provenance.json`：来源 jar 与映射表的路径和 sha256、生成时间、生成器自身的 sha256、
@@ -38,6 +38,9 @@ A<TAB><kind><TAB><owner><TAB><name><TAB><descriptor>
 - **成员必须「名字 + 描述符」**：同名不同描述符的重载遍地都是，只按名字查会命中另一条。
 - **别名**（`A` 行）：上游映射表偶尔在同一成员上登记两个名字（记录组件的 `comp_NNNN` 与方法名 `method_NNNN`，
   或多条接口各登记一个）。主名一份、另一个记别名，查哪个都算「有这个成员」。
+  格式与读端都支持，但**现在这三份表的别名数都是 0**——把传播收窄到「可覆写的声明」之后，就不再有
+  一个成员拿到两个名字的情形。保留这一格是因为它证明过的形态真实存在过（第一版 1.20.1 表有 132 条），
+  换个映射来源就可能再出现；表头里 `aliases=0` 是明确的数，不是「没写」。
 - **不做继承查找**：表里是**这个类自己声明的**成员。「类存在」推不出「成员存在」。
 
 ## 版本谱系
@@ -82,7 +85,8 @@ python tools/symtab/gen_symtab.py --self-check-remap tools/symtab/specs/1.20.1-r
 ## 证据边界
 
 - 26.3 那份只证明「去混淆版本可以被表达成一份普通数据（identity）」，**不证明**我们实现了 26.x 的垫片面。
-- 1.21.1 那份的成员名来自 Fabric 官方映射表；「主名」在少数层级里与仓里 1.20.1 投影挑的不是同一个名字，
-  所以用别名兜住。跨版本比对按「主名或别名命中」算既有。
+- 成员名**只向上**传播，而且只沿「可覆写的声明」（实例的、非 private 的方法）：私有方法不是覆写关系，
+  把它的名字搬到子类的公开同名方法上会造出假 PRESENT（实测 `class_1044.e()V` 是 private → `method_22604`，
+  子类 `class_1059.e()V` 正确是 `method_4622`）。字段一律不传播——字段没有覆写。
 - 表只覆盖客户端 jar 里 `net/minecraft/` 下的类。库提供的类型（brigadier / joml / guava）本来就不在 jar 里，
   不在统计内——把它们也算进来会冒出「26.3 新增了 com/mojang/math」这种假结论。

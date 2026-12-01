@@ -4,10 +4,10 @@
   "namespace": "official",
   "contentSha256": "8a05f9a05be1adcda5487ce4624ac3190a51d7f079af3540dc0706c4a34990e1",
   "file": "26.3-snapshot-2--8a05f9a05be1.symtab.gz",
-  "generatedAt": "2026-12-01T17:37:26Z",
+  "generatedAt": "2026-12-01T17:44:37Z",
   "generator": {
     "name": "tools/symtab/gen_symtab.py",
-    "sha256": "c2e05ede2d0fa104a983042f5f3b3b50ff2da56d86468eb510f3a58e27795142"
+    "sha256": "bb47541626f32cfd183a42d22c2a8f523ac6fdfa4c48202e5c842ac859928966"
   },
   "sources": {
     "jar": "D:/Minecraft/meta/versions/26.3-snapshot-2/26.3-snapshot-2.jar",

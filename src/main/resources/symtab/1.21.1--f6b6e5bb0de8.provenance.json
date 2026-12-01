@@ -1,54 +1,54 @@
 {
   "format": "unimute-symtab/1",
-  "version": "1.20.1",
+  "version": "1.21.1",
   "namespace": "intermediary",
-  "contentSha256": "3575203ecfdaf889b9b43c9e0b6ad0c7d5cda534d51f20bf32e05b0afbcbb9e3",
-  "file": "1.20.1--3575203ecfda.symtab.gz",
-  "generatedAt": "2026-12-01T17:37:06Z",
+  "contentSha256": "f6b6e5bb0de8be72c7cac669955bb0875fbf178600dac18fbd33f1b5a32a3f05",
+  "file": "1.21.1--f6b6e5bb0de8.symtab.gz",
+  "generatedAt": "2026-12-01T17:44:31Z",
   "generator": {
     "name": "tools/symtab/gen_symtab.py",
-    "sha256": "22204adf10586990bba7a8ac96f012916c3749a32dd6bcff875a1a3398a0a34d"
+    "sha256": "bb47541626f32cfd183a42d22c2a8f523ac6fdfa4c48202e5c842ac859928966"
   },
   "sources": {
-    "jar": "D:/Minecraft/meta/versions/1.20.1-47.4.28/1.20.1-47.4.28.jar",
-    "jarSha256": "56b71336d2b4fdffd197f56595b0da93e32a946f78f382a299b8f4b92758bb0f",
-    "jarBytes": 23028853,
-    "note": "本机语料里的 1.20.1 客户端 jar（混淆名）。只读引用，不写回。",
-    "mapping": "C:/Users/Administrator/.capy/work/host-jar/maps/intermediary-1.20.1-v2.jar",
-    "mappingSha256": "26b60a7dac40e19609cdf095f7124a79ea426d8a84344bc8883c7210f0294799",
+    "jar": "D:/Minecraft/meta/versions/1.21.1-0.20.1/1.21.1-0.20.1.jar",
+    "jarSha256": "499f6897d1837516680f3114072d8106e11c9adcd933fe5cf051b551089b0c99",
+    "jarBytes": 26836906,
+    "note": "本机语料里的 1.21.1 客户端 jar（混淆名）。只读引用，不写回。",
+    "mapping": "D:/Minecraft/meta/libraries/net/fabricmc/intermediary/1.21.1/intermediary-1.21.1.jar",
+    "mappingSha256": "6059157dfb4a536ec151697004f74f6004b7d346b289c2f89849e0e585aa36fa",
     "mappingNamespace": "intermediary（由映射表给出）"
   },
   "scope": {
     "prefixes": [
       "net/minecraft/"
     ],
-    "scannedClasses": 7436,
-    "keptClasses": 7413,
+    "scannedClasses": 8269,
+    "keptClasses": 8246,
     "excludedOutsideScope": 23,
-    "scannedMembers": 96612,
+    "scannedMembers": 111338,
     "keptMembersNote": "上面 counts.members 只数作用域内的类；scannedMembers 是整只 jar 的成员数，两者之差就是 excludedOutsideScope 那些类自己的成员。两个数都写出来，是为了让「表里怎么比 jar 少了」能被自己解释，而不是要读者去猜。",
     "excludedMeans": "客户端 jar 里不属于 net/minecraft/ 的类（加载器、语言适配层等）。库提供的类型（brigadier/joml/guava）本来就不在 jar 里，不在统计内。"
   },
   "classNames": {
-    "mapped": 7413,
-    "identity": 10,
-    "absent": 13
+    "mapped": 8245,
+    "identity": 0,
+    "absent": 24
   },
   "memberNames": {
-    "explicit": 68666,
-    "propagated": 13889,
-    "identity": 14057,
-    "aliased": 132,
-    "conflicts": 126,
+    "explicit": 78922,
+    "propagated": 14887,
+    "identity": 17529,
+    "aliased": 0,
+    "conflicts": 0,
     "collisions": 0,
     "unrepresentable": 0
   },
   "counts": {
-    "classes": 7413,
-    "members": 95946,
-    "methods": 63059,
-    "fields": 32887,
-    "aliases": 132,
+    "classes": 8246,
+    "members": 110746,
+    "methods": 73085,
+    "fields": 37661,
+    "aliases": 0,
     "aliasMeans": "上游映射表在同一个成员上登记了两个名字（记录组件 comp_NNNN 与方法名 method_NNNN，或多条接口各登记一个）。表里保留主名，另一个名字记为别名：查任何一个名字都算「有这个成员」，跨版本比对也按「主名或别名命中」算既有，两种登记都不会被读成缺席。"
   }
 }

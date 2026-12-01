@@ -285,7 +285,8 @@ class XVersionJudgeTest {
         SymbolTable flat = VersionTables.load(noHierarchy).table("1.20.1", "intermediary").table();
         Judgement quiet = new CompatibilityJudge(flat).judge(ArtifactScan.scan(artifact)).get(0);
         assertEquals(List.of(), quiet.findings(), "没有父子链就不许有「成员不存在」这条结论");
-        assertEquals(XVersionCodes.UNPROVEN, quiet.verdict());
+        assertEquals(XVersionCodes.CALLS_NO_ABSENT_UNPROVEN, quiet.verdict(),
+                "核过的那部分都在，继承来的那一条没核到——这就是半肯定，不是空判也不是通过");
         assertTrue(quiet.view().reasons().stream().anyMatch(reason -> reason.contains("父子关系")),
                 "原因要写明为什么未核：" + quiet.view().reasons());
     }
@@ -319,7 +320,11 @@ class XVersionJudgeTest {
                 .mixins(HOST)
                 .inject("hook", "method_1550(Lnet/minecraft/class_2561;)V"));
         Judgement targets = judge(jar, "1.20.1", CompatibilityJudge.JUDGEMENT_TARGETS);
-        assertEquals(List.of(), targets.findings(), "成员不存在是缺席；这里只该是「表里没有这个名字」");
+        assertEquals(1, targets.findings().size(),
+                "一条选择器只该产生一条结论：view=" + targets.view().describe());
+        assertEquals("method_1550(Lnet/minecraft/class_2561;)V", targets.findings().get(0).symbol()
+                .substring(targets.findings().get(0).symbol().indexOf('#') + 1),
+                "结论里的描述符必须是原样那一条，不是被切成两半的「只有方法名」");
         assertEquals(1, targets.view().checked() + targets.view().unchecked(),
                 "一条选择器只该产生一个目标：view=" + targets.view().describe());
         assertTrue(targets.view().reasons().stream().noneMatch(reason -> reason.contains("只有方法名")),

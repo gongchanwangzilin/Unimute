@@ -86,6 +86,11 @@ public final class VersionTables {
         return loaded;
     }
 
+    /** 这个 (版本, 命名空间) 有没有表——用来把「这版没有表」与「这版只有另一套写法的表」分开报。 */
+    public boolean hasTable(String version, String namespace) {
+        return tables.containsKey(key(version, namespace));
+    }
+
     /** 这个版本有没有任何命名空间的表（给「这版我们根本没做」与「这版缺这套写法」分开报用）。 */
     public boolean hasVersion(String version) {
         for (Loaded loaded : tables.values()) {

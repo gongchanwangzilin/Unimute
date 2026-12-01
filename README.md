@@ -97,7 +97,7 @@ java -Dunimute.mappings=<官方→intermediary 的 Tiny v2 映射文件> \
 
 - `-Dunimute.mappings` 必填，缺省以 `MAPPINGS_ABSENT` 拒绝：没有映射表就无法把 intermediary 名解析成官方名。
 - `-Dunimute.srgMapping` 是模组字节的命名空间投影表（Forge 制品字节里是 mojmap 类名 + SRG 成员名，宿主只认 intermediary）。**必须给两张表，顺序是先 srg→intermediary、后 mojmap→intermediary**，Windows 用分号分隔；少一张不是「效果差一点」，Forge 制品的类名会整批解析不出来。缺这个属性时，引用官方名的制品带码拒（`MOD_MAPPINGS_ABSENT`）。
-- 客户端 jar 与库清单由启动器提供，模组放在游戏目录的 `mods/` 下。入口 jar 里不含这三样。
+- 客户端 jar 与库清单由**外部启动器**按原版启动参数提供（它们不在入口 jar 里），模组放在游戏目录的 `mods/` 下；游戏本身始终由我们的入口类起，不由任何上游加载器起。
 - 契约文件（`contracts/clauses.json`、`contracts/version-identity.json`）随 jar 发布，读法是类路径优先；日志里的 `loader-identity source=classpath:…` 是它生效的证据，出现 `source=repo:` 说明还在靠开发机兜底。
 
 退出码：`0` 计划、`1` 拒绝、`2` 参数错、`3` 加载器崩溃、`5` 打包闸门拒绝、`90` 看门狗主动停机。判决行在 **stdout**（`PASS` / `REFUSED` 及其下的逐条 `refusal`）；**「没有判决行」是没跑起来，不是被拒绝**。`exit=1` 同时是「拒绝」与「JVM 未捕获崩溃」的默认码，判读必须三项同看：退出码、判决行、有没有 `Exception in thread "main"`。

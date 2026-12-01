@@ -1175,7 +1175,9 @@ public final class NeoForgeConverter {
                                 classEntry,
                                 "注入 " + injection.targetMember() + " 声明了 require = " + declaredRequire
                                         + "，配置的 injectors.defaultRequire = " + requiredCount
-                                        + "：IR v1 没有逐注入的计数槽位，这条按配置值执行（能力缺口）"));
+                                        + "：这一条的计数要求已随 InjectionTarget.requiredCount 带进 IR，"
+                                        + "但注入引擎当前只按配置级计数执行，这条实际按配置值 "
+                                        + requiredCount + " 落地（我方债；注入侧读该槽位后这条缺口退役）"));
                     }
                     if (injection.slice() != null && injection.slice().hasUnrecognized()) {
                         refuseModSlice(className, classEntry, injection, configEntry);
@@ -1247,7 +1249,8 @@ public final class NeoForgeConverter {
                             injection.strategy(),
                             new UmIr.Origin(SOURCE_LOADER, jar.qualify(classEntry), injection.location()),
                             injection.slice(),
-                            space.ir()));
+                            space.ir(),
+                            declaredRequire));
                 }
             }
             targets.sort(Comparator.comparing(UmIr.InjectionTarget::targetClass)

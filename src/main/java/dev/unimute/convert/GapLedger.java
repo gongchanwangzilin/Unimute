@@ -246,7 +246,8 @@ public final class GapLedger {
             return CapabilityGapCodes.Code.REFMAP_DECLARED_BUT_ABSENT.code();
         }
         if (declaration.startsWith("mixinRequire.override")) {
-            // 逐注解 require 与配置级 defaultRequire 不一致：IR v1 没有逐注入的计数槽位，按配置值执行是能力缺口。
+            // 逐注解 require 与配置级 defaultRequire 不一致：槽位已在 IR 上（InjectionTarget.requiredCount），
+            // 但注入引擎还没读它，按配置值执行是能力缺口。
             return CapabilityGapCodes.Code.MIXIN_REQUIRE_COUNT_UNSUPPORTED.code();
         }
         if (metadataKeys.contains(declaration)) {

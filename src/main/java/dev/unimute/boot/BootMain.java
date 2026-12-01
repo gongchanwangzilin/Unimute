@@ -450,7 +450,7 @@ public final class BootMain {
     }
 
     /**
-     * 子进程输出的一行怎么解码：<b>先按 UTF-8，解不动再按本机默认字符集</b>——两个方向都必须能读。
+     * 子进程输出的一行怎么解码：<b>先按 UTF-8，解不动再按本机编码</b>（{@code native.encoding}）——两个方向都必须能读。
      *
      * <p>子 JVM 的输出编码不由我们单方面决定：我们自己那几行（{@code UNIMUTE_*}）在带
      * {@code -Dstdout.encoding=UTF-8} 时是 UTF-8，而游戏里的日志框架跟着控制台代码页走，
@@ -463,13 +463,30 @@ public final class BootMain {
      * 因此这条降级<b>不会影响任何判读</b>，只影响中文是否可读。
      */
     static String decodeChildLine(byte[] bytes, int length) {
-        return decodeChildLine(bytes, length, Charset.defaultCharset());
+        return decodeChildLine(bytes, length, nativeChildCharset());
     }
 
     /** 同上，退回用的字符集由调用方给：用例用它钉住「UTF-8 优先、解不动才退回」这两条分支。 */
     static String decodeChildLine(byte[] bytes, int length, Charset fallback) {
         String utf8 = new String(bytes, 0, length, StandardCharsets.UTF_8);
         return utf8.indexOf('\uFFFD') >= 0 ? new String(bytes, 0, length, fallback) : utf8;
+    }
+
+    /**
+     * 退回时用的字符集：<b>本机编码（{@code native.encoding}），不是 JVM 默认字符集</b>。
+     *
+     * <p>这两者在 JDK 18+ 上通常<b>不是一回事</b>：JEP 400 把 {@code Charset.defaultCharset()} 固定成 UTF-8，
+     * 而控制台/系统区域给出的编码仍然是 {@code native.encoding}（Windows 中文系统上是 {@code GBK}）。
+     * 拿默认字符集做退回，退回的那一步解的还是 UTF-8——替换字符一个不少，等于没修，而调用点看起来「有兜底」。
+     */
+    static Charset nativeChildCharset() {
+        return nativeChildCharset(System.getProperty("native.encoding"));
+    }
+
+    /** 取值这一步单独可测：属性缺席或名字不认识时退回 UTF-8，而不是让一条日志行把整个泵打挂。 */
+    static Charset nativeChildCharset(String nativeEncoding) {
+        return nativeEncoding != null && Charset.isSupported(nativeEncoding)
+                ? Charset.forName(nativeEncoding) : StandardCharsets.UTF_8;
     }
 
     private static String firstLineStartingWith(Deque<String> tail, String prefix) {

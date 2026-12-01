@@ -192,7 +192,7 @@ PACK_LOG=$("$PYTHON" "$PACK_SCRIPT" --stage "$PACK_STAGE" --out "$PACK_OUT" 2>&1
     exit 3
 }
 printf '%s\n' "$PACK_LOG"
-PACKED_SHA=$(printf '%s\n' "$PACK_LOG" | sed -n 's/^ENTRY_JAR_SHA256=//p' | head -1)
+PACKED_SHA=$(printf '%s' "$PACK_LOG" | sed -n 's/^ENTRY_JAR_SHA256=//p' | sed -n '1p')
 [ -n "${PACKED_SHA:-}" ] || { echo "打包器没有打印产物 sha256：核对的输入无法与刚打出来的字节对齐" >&2; exit 3; }
 
 # 核对的对象只能是**落盘后的最终路径**：先证明盘上这份就是刚打出来的那一份。

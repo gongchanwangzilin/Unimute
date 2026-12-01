@@ -775,13 +775,45 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
         synchronized (getClassLoadingLock(name)) {
             Class<?> loaded = findLoadedClass(name);
             if (loaded == null) {
-                loaded = findClass(name);
+                try {
+                    loaded = findClass(name);
+                } catch (NoClassDefFoundError absent) {
+                    throw classAbsent(name, absent);
+                }
             }
             if (resolve) {
-                resolveClass(loaded);
+                try {
+                    resolveClass(loaded);
+                } catch (NoClassDefFoundError absent) {
+                    throw classAbsent(name, absent);
+                }
             }
             return loaded;
         }
+    }
+
+    /**
+     * 缺类是「我们视野里没有这个类」这一档，不许以 {@code NoClassDefFoundError} 的形态离开加载器。
+     *
+     * <p>为什么必须在这里收：{@code defineClass} 本身不解析超类，超类缺了要到 {@code resolveClass}
+     * 或第一次链接才炸，那时抛的是 {@code NoClassDefFoundError}——它一路穿到进程边界，被读成
+     * 「加载器崩了」（退出码 3），而真相是「我们没提供这个类」。两者的处置完全不同：
+     * 前者是 {@code EXIT=1} 的带码拒绝，后者是不该发生的内伤。
+     *
+     * <p>形态选 {@code ClassNotFoundException} 而不是我们自己的失败类型：{@code loadClass} 的契约就是它，
+     * JVM 在模组字节链接期也只会把这一种当作「这个类没有」，其余异常会变成另一层语义。码与证据写进消息，
+     * 原文挂在 cause 上——{@code NoClassDefFoundError} 的 cause 链一眼能看到是谁要的。
+     */
+    private ClassNotFoundException classAbsent(String name, NoClassDefFoundError absent) {
+        String missing = absent.getMessage() == null ? name : absent.getMessage();
+        String internal = missing.replace('.', '/');
+        System.out.println("class-absent name=" + internal + " requester=" + requesterOf()
+                + " via=" + name.replace('.', '/'));
+        ClassNotFoundException coded = new ClassNotFoundException(CLASS_ABSENT + ": " + missing
+                + " 解析 " + name + " 的过程中缺这一环，取不到字节；请求方 " + requesterOf()
+                + "；逐条查过：" + absenceReport(internal));
+        coded.initCause(absent);
+        return coded;
     }
 
     /**
@@ -892,7 +924,8 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
      * <p>只用于诊断，不进任何判决。取不到时给 {@code <unknown>}，而不是编一个名字。
      */
     private static String requesterOf() {
-        return java.lang.StackWalker.getInstance().walk(frames -> frames
+        return java.lang.StackWalker.getInstance(java.lang.StackWalker.Option.RETAIN_CLASS_REFERENCE)
+                .walk(frames -> frames
                 .filter(frame -> !frame.getClassName().startsWith("dev.unimute.host.HostClassLoader"))
                 .findFirst()
                 .map(frame -> {

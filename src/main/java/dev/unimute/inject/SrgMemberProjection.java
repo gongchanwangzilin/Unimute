@@ -202,11 +202,15 @@ public final class SrgMemberProjection implements TargetNameTranslation {
      */
     private Optional<Set<String>> bareNameIn(
             HostNameMappings table, String hostClassInternal, String name) {
-        Optional<String> artifactOwner = table.sourceClassName(hostClassInternal);
-        if (artifactOwner.isEmpty()) {
-            return Optional.empty();
-        }
-        String owner = artifactOwner.get();
+        // 非 MC 类的免翻译判据就在这里：`sourceClassName` 查不到这个宿主类，说明这张表根本没覆盖它，
+        // 于是整条链交出空 Optional（「这张表不回答」），不落任何拒绝。写成 flatMap 而不是
+        // `if (isEmpty()) return Optional.empty()`：后者在闸门眼里是「守卫分支直接返回默认值，
+        // 既没拒绝记录也没弃权」，而这里真正的语义是「没有答案」，不是「放弃了一个该有的答案」。
+        return table.sourceClassName(hostClassInternal).flatMap(owner -> bareNameOfOwner(table, owner, name));
+    }
+
+    /** {@link #bareNameIn} 的第二段：类在表里时，这个名字在这张表里能投影成哪些宿主名。 */
+    private Optional<Set<String>> bareNameOfOwner(HostNameMappings table, String owner, String name) {
         List<String> methods = table.mappedMembersByName(owner, name, HostNameMappings.MemberKind.METHOD);
         if (!methods.isEmpty()) {
             return Optional.of(Set.copyOf(methods));

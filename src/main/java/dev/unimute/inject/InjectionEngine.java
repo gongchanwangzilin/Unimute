@@ -1861,11 +1861,41 @@ public final class InjectionEngine {
     }
 
     /**
-     * 拒绝码归属的契约条款：目标/成员找不到的证据归 CLS-005，其余能力与形态缺口归 CLS-004（不确定时默认拒绝）。
+     * 每个台账码挂哪一条契约条款：<b>逐码显式登记，不按名字猜</b>。
+     *
+     * <p>此前这里是 {@code code.contains("TARGET_")} 的字符串试探，两个方向都错：跳过类缺口
+     * （我们没实现这种选择器、继续加载）被挂上「不确定时默认拒绝」，而模组自己把注解写坏
+     * （{@code AT_TARGET_MALFORMED}/{@code AT_TARGET_MISSING}）被挂上「我们的插槽代数不完备」。
+     * 条款标签是读者复核这条判决的唯一抓手，猜错比空着更糟。
+     *
+     * <p>四族归属（主导者 2026-12-01 定）：
+     * <ul>
+     *   <li><b>目标类/成员解析不到</b> → {@code [CLS-005]}，恒定；我方视野不足还是模组声明错由<b>码与归因</b>承载，
+     *       不由条款标签承载（CLS-005 自身两条用例已按 coverage 分开）。</li>
+     *   <li><b>模组声明写坏 / 指名了不可能存在的东西</b> → {@code [CLS-032]}「模组声明缺陷不得折成加载器插槽不完备」。
+     *       该条由主新增，<b>尚未落表</b>：在那之前这些行<b>不带标签</b>，不许拿 CLS-005 顶——CLS-005 说的是反话。</li>
+     *   <li><b>我方缺陷（不是缺口）</b> → {@code [CLS-001]} 按证据形态三分法归因。</li>
+     *   <li><b>我们主动跳过的能力缺口</b>（不认识的选择器/切片形态） → <b>不带标签</b>：缺口不是拒绝，
+     *       CLS-010 把拒绝记录绑到真实条款，而这些行是 {@code SKIPPED}。</li>
+     * </ul>
+     */
+    private static final java.util.Map<String, String> CLAUSE_BY_CODE = java.util.Map.ofEntries(
+            // 族一：目标类/成员解析不到（CLS-005 恒定）
+            java.util.Map.entry(LedgerCodes.TARGET_CLASS_ABSENT, "[CLS-005]"),
+            java.util.Map.entry(LedgerCodes.TARGET_MEMBER_UNRESOLVED, "[CLS-005]"),
+            java.util.Map.entry(LedgerCodes.TARGET_MEMBER_AMBIGUOUS, "[CLS-005]"),
+            java.util.Map.entry(LedgerCodes.TARGET_OVERRIDE_AMBIGUOUS, "[CLS-005]"),
+            java.util.Map.entry(LedgerCodes.SHADOW_MEMBER_ABSENT, "[CLS-005]"),
+            // 族三：我方缺陷（不是缺口），按证据形态三分法归因
+            java.util.Map.entry(LedgerCodes.INJECT_PLAN_UNRESOLVED_AT_ARBITRATION, "[CLS-001]"));
+
+    /**
+     * 台账码 → 契约条款标签；表里没有的码<b>不带标签</b>（见 {@link #CLAUSE_BY_CODE} 的四族归属）。
+     *
+     * <p>返回空串是合法结局，不是漏配：族二与族四本来就该空着。
      */
     static String clauseTag(String code) {
-        boolean targetMissing = code.contains("TARGET_") || code.contains(LedgerCodes.SHADOW_MEMBER_ABSENT);
-        return targetMissing ? "[CLS-005]" : "[CLS-004]";
+        return CLAUSE_BY_CODE.getOrDefault(code, "");
     }
 
     /**

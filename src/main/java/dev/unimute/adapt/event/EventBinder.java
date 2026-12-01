@@ -63,9 +63,12 @@ public final class EventBinder {
                 for (UnmappedEventSubscription unmapped : scan.unmapped()) {
                     // 认不出的订阅形态是适配面不全（我方债），记缺口继续加载；--strict 下才中止。
                     gaps.add(new HostRunner.Gap(
-                            "EVENT_UNMAPPED",
+                            unmapped.code(),
                             modId,
-                            "事件订阅形态认不出（适配面缺口）: " + unmapped.message()));
+                            (UnmappedEventSubscription.DEFAULT_CODE.equals(unmapped.code())
+                                    ? "事件订阅形态认不出（适配面缺口）: "
+                                    : "")
+                                    + unmapped.message()));
                 }
                 for (EventSubscription subscription : scan.subscriptions()) {
                     EventKind kind = EventKind.byKey().get(subscription.eventType());

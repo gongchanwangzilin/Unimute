@@ -17,6 +17,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 产出 {@code mojmap → intermediary} 的 tiny v2 表：类级 + 成员级，按内容寻址，带 provenance。
@@ -35,6 +37,8 @@ import java.util.TreeSet;
 public final class MojmapIntermediaryTableMain {
 
     private static final String TINY_HEADER = "tiny\t2\t0\tmojmap\tintermediary";
+
+    private static final Pattern CONTENT_ADDRESS = Pattern.compile("-(\\p{XDigit}{8})\\.tiny$");
 
     private MojmapIntermediaryTableMain() {}
 
@@ -80,8 +84,10 @@ public final class MojmapIntermediaryTableMain {
         TreeMap<String, TreeSet<String>> members = new TreeMap<>();
         int mappedMembers = 0;
         int unmappedMembers = 0;
+        int membersOwnerUnknown = 0;
         for (HostNameMappings.MemberEntry entry : toIntermediary.memberEntries()) {
             if (!classes.containsKey(toMojmap.classNameOrSame(entry.owner()))) {
+                membersOwnerUnknown++;
                 continue;
             }
             Optional<String> mojmapName =
@@ -136,6 +142,9 @@ public final class MojmapIntermediaryTableMain {
                 "identity.classes.names=" + String.join(",", identityClasses),
                 "table.members=" + memberLines,
                 "members.without.mojmap.name=" + unmappedMembers,
+                "members.owner.not.in.table=" + membersOwnerUnknown,
+                "skipped.rows=" + (membersOwnerUnknown + unmappedMembers)
+                        + " reasons:owner-not-in-table,no-mojmap-name",
                 "members.joined=" + mappedMembers,
                 "");
         Path properties = out.resolve(table.getFileName().toString().replace(".tiny", ".properties"));
@@ -152,10 +161,15 @@ public final class MojmapIntermediaryTableMain {
 
     private static void check(Map<String, List<String>> options) throws IOException {
         Path table = single(options, "table");
+        byte[] tableBytes = Files.readAllBytes(table);
+        String tableSha = sha256(tableBytes);
+        requireTableContentAddress(table, tableSha);
+        Map<String, String> provenance = readTableProvenance(table, tableSha);
         Map<String, String> classes = new TreeMap<>();
         Map<String, TreeSet<String>> memberNames = new TreeMap<>();
         String currentOwner = null;
-        for (String line : Files.readAllLines(table, StandardCharsets.UTF_8)) {
+        int memberRows = 0;
+        for (String line : new String(tableBytes, StandardCharsets.UTF_8).split("\n")) {
             if (line.startsWith("c\t")) {
                 String[] cells = line.split("\t", -1);
                 currentOwner = cells[1];
@@ -174,8 +188,17 @@ public final class MojmapIntermediaryTableMain {
             String[] cells = line.split("\t", -1);
             if (cells.length >= 5 && (cells[1].equals("m") || cells[1].equals("f"))) {
                 memberNames.computeIfAbsent(currentOwner, ignored -> new TreeSet<>()).add(cells[3]);
+                memberRows++;
             }
         }
+        // 表也是产物：名字里的内容 sha8、旁边 .properties 的指纹与行列数，读之前先核一遍。
+        // 「最新版」在这种产物上没有意义，它只有内容——拿一份名字对不上内容的表去判制品，结论会集体失真。
+        requireRecordedCount(provenance, "table.classes", classes.size(), table);
+        requireRecordedCount(provenance, "table.members", memberRows, table);
+        System.out.println("table: " + table.getFileName() + " sha256=" + tableSha
+                + " content.address=" + (contentAddress(table) == null ? "none" : "verified")
+                + " provenance=" + (provenance.isEmpty() ? "absent" : "present")
+                + " classes=" + classes.size() + " members=" + memberRows);
         java.util.Set<String> hostNames = new java.util.HashSet<>();
         for (String host : options.getOrDefault("host", List.of())) {
             try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(Path.of(host).toFile())) {
@@ -192,6 +215,10 @@ public final class MojmapIntermediaryTableMain {
         int referencedMembers = 0;
         for (String jar : options.getOrDefault("jar", List.of())) {
             Scan scan = scanJar(Path.of(jar));
+            // 跳过要留痕：非 class 条目（META-INF/、assets/ 之类）既不是类也不是成员，
+            // 「扫过了没算」与「压根没扫」在报表上长得一模一样，所以 0 也要自己说出来。
+            System.out.println("scan " + jar + ": entries.class=" + scan.classes().size()
+                    + " entries.skipped=" + scan.skippedEntries() + " reasons:not-a-class");
             for (String name : scan.classes()) {
                 if (!name.startsWith("net/minecraft/")) {
                     continue;
@@ -257,16 +284,18 @@ public final class MojmapIntermediaryTableMain {
         }
     }
 
-    record Scan(TreeSet<String> classes, TreeSet<String> members) {}
+    record Scan(TreeSet<String> classes, TreeSet<String> members, int skippedEntries) {}
 
     static Scan scanJar(Path jar) throws IOException {
         TreeSet<String> classes = new TreeSet<>();
         TreeSet<String> members = new TreeSet<>();
+        int skipped = 0;
         try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(jar.toFile())) {
             java.util.Enumeration<? extends java.util.zip.ZipEntry> entries = zip.entries();
             while (entries.hasMoreElements()) {
                 java.util.zip.ZipEntry entry = entries.nextElement();
                 if (!entry.getName().endsWith(".class")) {
+                    skipped++;
                     continue;
                 }
                 byte[] bytes = zip.getInputStream(entry).readAllBytes();
@@ -274,7 +303,7 @@ public final class MojmapIntermediaryTableMain {
                         org.objectweb.asm.ClassReader.SKIP_DEBUG | org.objectweb.asm.ClassReader.SKIP_FRAMES);
             }
         }
-        return new Scan(classes, members);
+        return new Scan(classes, members, skipped);
     }
 
     private static final class ReferenceCollector extends org.objectweb.asm.ClassVisitor {
@@ -400,6 +429,57 @@ public final class MojmapIntermediaryTableMain {
             throw new IllegalArgumentException("--" + key + " 必须给且只能给一次，实际 " + values.size() + " 次");
         }
         return Path.of(values.get(0));
+    }
+
+    /** 文件名里的内容 sha8，没有就是 null（手写的表名）。 */
+    private static String contentAddress(Path table) {
+        Matcher address = CONTENT_ADDRESS.matcher(table.getFileName().toString());
+        return address.find() ? address.group(1) : null;
+    }
+
+    /** 名字里的 sha8 与字节不符 ⇒ 这份表被人改过，或者名字是手写的。 */
+    private static void requireTableContentAddress(Path table, String sha) {
+        String address = contentAddress(table);
+        if (address != null && !sha.startsWith(address)) {
+            throw new IllegalStateException("文件名里的内容 sha8=" + address + " 与表内容 sha256=" + sha
+                    + " 前八位不符: " + table);
+        }
+    }
+
+    /**
+     * 旁边的 .properties：缺席不算不符，但输出里必须写成 {@code provenance=absent}。
+     * 「没有指纹」与「指纹对上了」是两个结论，省略掉前者会让后者凭空成立。
+     */
+    private static Map<String, String> readTableProvenance(Path table, String sha) throws IOException {
+        String name = table.getFileName().toString();
+        Path properties = table.resolveSibling(name.substring(0, name.length() - ".tiny".length()) + ".properties");
+        if (!Files.isRegularFile(properties)) {
+            return Map.of();
+        }
+        Map<String, String> read = new LinkedHashMap<>();
+        for (String line : Files.readAllLines(properties, StandardCharsets.UTF_8)) {
+            int split = line.indexOf('=');
+            if (split > 0) {
+                read.put(line.substring(0, split), line.substring(split + 1));
+            }
+        }
+        String recorded = read.get("table.sha256");
+        if (recorded == null) {
+            throw new IllegalStateException("provenance 里没有 table.sha256，无法核对表内容: " + properties);
+        }
+        if (!recorded.equals(sha)) {
+            throw new IllegalStateException("provenance 记的 table.sha256=" + recorded + " 与表内容 sha256=" + sha
+                    + " 不一致，这份 .properties 属于另一份表: " + table);
+        }
+        return read;
+    }
+
+    private static void requireRecordedCount(Map<String, String> provenance, String key, int actual, Path table) {
+        String recorded = provenance.get(key);
+        if (recorded != null && !recorded.equals(Integer.toString(actual))) {
+            throw new IllegalStateException("provenance 记的 " + key + "=" + recorded + "，而表里实际有 " + actual
+                    + " 行——这份 .properties 与表不是同一版: " + table);
+        }
     }
 
     private static String sha256(byte[] bytes) {

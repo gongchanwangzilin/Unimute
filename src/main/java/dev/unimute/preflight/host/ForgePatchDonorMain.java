@@ -316,15 +316,19 @@ public final class ForgePatchDonorMain {
 
     private static Map<String, byte[]> readEntries(Path jar) throws IOException {
         Map<String, byte[]> entries = new LinkedHashMap<>();
+        int skipped = 0;
         try (ZipInputStream in = new ZipInputStream(Files.newInputStream(jar))) {
             ZipEntry entry;
             while ((entry = in.getNextEntry()) != null) {
                 if (!entry.getName().endsWith(".class")) {
+                    skipped++;
                     continue;
                 }
                 entries.put(entry.getName(), in.readAllBytes());
             }
         }
+        System.out.println("source " + jar.getFileName() + ": entries.class=" + entries.size()
+                + " entries.skipped=" + skipped + " reasons:not-a-class");
         return entries;
     }
 

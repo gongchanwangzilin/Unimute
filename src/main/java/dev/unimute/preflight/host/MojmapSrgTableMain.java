@@ -78,9 +78,11 @@ public final class MojmapSrgTableMain {
         TreeMap<String, TreeSet<String>> members = new TreeMap<>();
         int joinedMembers = 0;
         int membersWithoutSrg = 0;
+        int membersOwnerUnknown = 0;
         for (HostNameMappings.MemberEntry entry : toMojmap.memberEntries()) {
             String mojmapOwner = toMojmap.classNameOrSame(entry.owner());
             if (!classes.containsKey(mojmapOwner)) {
+                membersOwnerUnknown++;
                 continue;
             }
             Optional<String> srgName =
@@ -138,6 +140,9 @@ public final class MojmapSrgTableMain {
                 "table.methods=" + methodLines,
                 "members.joined=" + joinedMembers,
                 "members.without.srg.name=" + membersWithoutSrg,
+                "members.owner.not.in.table=" + membersOwnerUnknown,
+                "skipped.rows=" + (membersOwnerUnknown + membersWithoutSrg)
+                        + " reasons:owner-not-in-table,no-srg-name",
                 "classes.without.mojmap.name=" + classesWithoutMojmap,
                 "");
         Path properties = out.resolve(table.getFileName().toString().replace(".tiny", ".properties"));

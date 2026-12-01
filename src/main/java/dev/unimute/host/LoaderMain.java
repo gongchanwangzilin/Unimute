@@ -379,6 +379,14 @@ public final class LoaderMain {
         // 名字表自证：alias 表装没装、回答了多少个名字。它与上面那行 provenance 回答的是同一个问题——
         // 「我们凭什么说某个名字不存在」。没装时打 none 而不是 0：0 是「表在但空」。
         out.println("host-index alias " + index.aliasAudit().orElse("none"));
+        // 本批制品的类表：iris 注 sodium、indium 注 sodium 这类目标永远不在宿主 jar 里，
+        // 不并进来就一律答成「不知道」——那是把我们的视野缺口记到模组头上。并进来之后 coverage 才敢说 COMPLETE：
+        // 它同时要求「客户端 jar + 全部库在索引里」与「制品表在手上」，少一样都退回 INCOMPLETE。
+        if (!modJars.isEmpty()) {
+            index = index.withArtifactClasses(artifactIndex(modJars));
+            out.println("host-index " + index.attributionEvidence("net.minecraft.client.main.Main")
+                    + " indexed=" + index.size());
+        }
         LoaderPipeline pipeline = new LoaderPipeline();
         // 转换器的目标类名归位表来自同一次宿主投影：Jade 这类制品的 refmap 只有成员键、没有类级映射，
         // renameClass 无从下手，只能由装配层把这张表递进去（{@code TargetProjection.shared()} 在没有属性时恒空）。
@@ -1260,11 +1268,11 @@ public final class LoaderMain {
         }
         dev.unimute.preflight.host.HostNameMappings mojmapSide =
                 dev.unimute.preflight.host.HostNameMappings.fromProguardText("mojmap", mojmap);
-        dev.unimute.preflight.host.HostClassIndex index =
-                dev.unimute.preflight.host.HostClassIndex.ofSources(sources).inNamespace(mojmapSide);
-        out.println("host-index mojmap classes=" + index.classCount() + " sources=" + sources.size());
-        reportIndexProvenance(kept, index.classCount(), out::println);
-        return JarInjectionTargetRegistry.withIndex(index, projection);
+        JarInjectionTargetRegistry registry =
+                JarInjectionTargetRegistry.fromClientSources(sources, mojmapSide, projection);
+        out.println("host-index mojmap classes=" + registry.size() + " sources=" + sources.size());
+        reportIndexProvenance(kept, registry.size(), out::println);
+        return registry;
     }
 
     /**
@@ -1331,10 +1339,22 @@ public final class LoaderMain {
         }
         dev.unimute.preflight.host.HostNameMappings naming =
                 dev.unimute.preflight.host.HostNameMappings.fromTinyV2("intermediary", mappings);
-        dev.unimute.preflight.host.HostClassIndex index =
-                dev.unimute.preflight.host.HostClassIndex.ofSources(sources).inNamespace(naming);
-        reportIndexProvenance(kept, index.classCount(), log);
-        return new JarInjectionTargetRegistry(index);
+        // 索引与「这份索引完不完整」必须由同一个出口给出：两者分两处写时，coverage 那一半迟早没人填，
+        // 而它一旦没人填，「这个类本版本确实没有」就只能永远记成我们的债。
+        JarInjectionTargetRegistry registry =
+                JarInjectionTargetRegistry.fromClientSources(sources, naming, null);
+        reportIndexProvenance(kept, registry.size(), log);
+        return registry;
+    }
+
+    /** 本批制品的类表（先到者胜，被丢的那份记在索引的 shadowed 里）。 */
+    private static dev.unimute.preflight.host.HostClassIndex artifactIndex(List<Path> modJars) throws IOException {
+        List<dev.unimute.preflight.host.HostClassIndex.IndexSource> sources = new ArrayList<>();
+        for (Path jar : modJars) {
+            sources.add(dev.unimute.preflight.host.HostClassIndex.IndexSource.artifact(
+                    jar.getFileName().toString(), jar));
+        }
+        return dev.unimute.preflight.host.HostClassIndex.ofArtifacts(sources);
     }
 
     /**

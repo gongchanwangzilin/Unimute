@@ -6,8 +6,11 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Deque;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -463,7 +466,41 @@ public final class HostClassIndex {
                 throw new IllegalArgumentException("索引源不是文件: " + source.label());
             }
             try (InputStream raw = Files.newInputStream(jar)) {
-                indexJarStream(raw, 0, source, index, origins, kinds, interfaces, shadowed);
+                indexJarStream(raw, 0, source, index, origins, kinds, interfaces, shadowed, false);
+            }
+        }
+        return new HostClassIndex(index, origins, kinds, interfaces, shadowed);
+    }
+
+    /**
+     * 从**本批制品**建索引：同名类先到者胜，被丢的那份进 {@link #shadowed()}。
+     *
+     * <p>为什么制品之间允许先到者胜，而宿主源之间不允许：Fabric 给每个模组各自的类加载器，
+     * 两个模组各带一份同名类、字节不同，在运行期都是合法的（各自加载自己那份）。索引只是一张查表，
+     * 取先到的那份不改变任何模组的解析结果，而抛异常会把一个能跑的批次判死——那正是「把我们的判据错误
+     * 算成模组的问题」的老路。取舍不是静默的：被丢的那份逐条记 {@link Shadowed}。
+     */
+    public static HostClassIndex ofArtifacts(List<IndexSource> sources) throws IOException {
+        Objects.requireNonNull(sources, "制品索引源不得为空");
+        if (sources.isEmpty()) {
+            throw new IllegalArgumentException("制品索引源不得为空");
+        }
+        Map<String, ClassFacts> index = new TreeMap<>();
+        Map<String, String> origins = new TreeMap<>();
+        Map<String, SourceKind> kinds = new TreeMap<>();
+        Map<String, Set<String>> interfaces = new TreeMap<>();
+        List<Shadowed> shadowed = new ArrayList<>();
+        for (IndexSource source : sources) {
+            if (source.kind() != SourceKind.ARTIFACT) {
+                throw new IllegalArgumentException(
+                        "ofArtifacts 只收制品源，收到 " + source.kind() + "（" + source.label() + "）");
+            }
+            Path jar = requirePath(source.path(), "source.path");
+            if (!Files.isRegularFile(jar)) {
+                throw new IllegalArgumentException("索引源不是文件: " + source.label());
+            }
+            try (InputStream raw = Files.newInputStream(jar)) {
+                indexJarStream(raw, 0, source, index, origins, kinds, interfaces, shadowed, true);
             }
         }
         return new HostClassIndex(index, origins, kinds, interfaces, shadowed);
@@ -540,7 +577,8 @@ public final class HostClassIndex {
                 throw new IllegalStateException("制品 " + label + " 的类清单包含 " + internalName
                         + "，但取不到它的字节：清单与字节不是同一份快照，不能拿它当索引基准");
             }
-            indexClass(bytes, internalName + CLASS_SUFFIX, source, index, origins, kinds, interfaces, List.of());
+            indexClass(bytes, internalName + CLASS_SUFFIX, source, index, origins, kinds, interfaces, List.<Shadowed>of(),
+                    false);
         }
         return new HostClassIndex(index, origins, kinds, interfaces, List.of());
     }
@@ -577,7 +615,7 @@ public final class HostClassIndex {
                         + "，但取不到它的字节：清单与字节不是同一份快照，不能拿它当索引基准");
             }
             indexClass(bytes, internalName + CLASS_SUFFIX, source, merged, mergedOrigins, mergedKinds,
-                    mergedInterfaces, mergedShadowed);
+                    mergedInterfaces, mergedShadowed, false);
         }
         return new HostClassIndex(merged, mergedOrigins, mergedKinds, mergedInterfaces, mergedShadowed, aliases);
     }
@@ -606,7 +644,8 @@ public final class HostClassIndex {
                         origins,
                         kinds,
                         interfaces,
-                        List.of());
+                        List.<Shadowed>of(),
+                        false);
             }
         }
         return new HostClassIndex(index, origins, kinds, interfaces, List.of());
@@ -784,6 +823,66 @@ public final class HostClassIndex {
         return Optional.of(types);
     }
 
+    /**
+     * 「{@code from} 能不能赋给 {@code to}」的三个答案。**只有三个，没有第四个**：
+     * 凡是查不全的都必须落在 {@link #UNKNOWN} 上，让消费方走缺口码——默认成 YES 会让一段注定失败的
+     * 注入在运行期抛 {@code ClassCastException}，而那时症状出现在别人身上。
+     */
+    public enum Assignability {
+        YES,
+        NO,
+        UNKNOWN
+    }
+
+    /**
+     * 类型层级查询：{@code from} 能否赋给 {@code to}（沿父类链 + 接口闭包，走 {@link #superTypes(String)} 这一份数据）。
+     *
+     * <p>只回答这一个问题，故意不提供「取父类」「取接口列表」那类通用查询：通用查询很快就会被拿来自造第二张层级表，
+     * 而两张表迟早不一致——那时「能不能赋值」会有两个答案，且谁也说不清哪个对。
+     *
+     * <p>三档判据：
+     * <ul>
+     *   <li>{@code to} 是 {@code java.lang.Object}：{@link Assignability#YES}——这是 JVM 层面的事实，不需要索引支撑；</li>
+     *   <li>两个类都在索引里、闭包走完没遇到 {@code to}：{@link Assignability#NO}；</li>
+     *   <li>任一类不在索引里，或闭包在某个索引外的类型处断掉：{@link Assignability#UNKNOWN}——
+     *       断掉的链不能拿来证明「不是父子」。</li>
+     * </ul>
+     */
+    public Assignability assignable(String from, String to) {
+        String target = canonicalOf(normalizeClassName(to));
+        String source = canonicalOf(normalizeClassName(from));
+        if (source.equals(target)) {
+            return Assignability.YES;
+        }
+        if (ROOT_CLASS_NAME.equals(target)) {
+            return Assignability.YES;
+        }
+        if (!classes.containsKey(source) || !classes.containsKey(target)) {
+            return Assignability.UNKNOWN;
+        }
+        Deque<String> pending = new ArrayDeque<>();
+        Set<String> seen = new HashSet<>();
+        pending.add(source);
+        boolean closureComplete = true;
+        while (!pending.isEmpty()) {
+            String name = pending.poll();
+            if (!seen.add(name)) {
+                continue;
+            }
+            if (name.equals(target)) {
+                return Assignability.YES;
+            }
+            Optional<Set<String>> supers = superTypes(name);
+            if (supers.isEmpty()) {
+                // 链断在一个索引里没有的类型上：这条链没走完，NO 就无从谈起。
+                closureComplete = false;
+                continue;
+            }
+            pending.addAll(supers.get());
+        }
+        return closureComplete ? Assignability.NO : Assignability.UNKNOWN;
+    }
+
     /** 确定性快照：类名升序，每个类的方法升序，均为不可变结构。 */
     public Map<String, ClassFacts> snapshot() {
         Map<String, ClassFacts> copy = new LinkedHashMap<>();
@@ -817,7 +916,8 @@ public final class HostClassIndex {
             Map<String, String> origins,
             Map<String, SourceKind> kinds,
             Map<String, Set<String>> interfaces,
-            List<Shadowed> shadowed)
+            List<Shadowed> shadowed,
+            boolean tolerateArtifactClash)
             throws IOException {
         if (depth > MAX_NESTED_DEPTH) {
             throw new IllegalStateException("jar 内嵌层数超过 " + MAX_NESTED_DEPTH + " 层，无法确定该走哪一层: "
@@ -831,9 +931,10 @@ public final class HostClassIndex {
                     byte[] nested = readEntry(zip);
                     indexJarStream(
                             new ByteArrayInputStream(nested), depth + 1, source, sink, origins, kinds, interfaces,
-                            shadowed);
+                            shadowed, tolerateArtifactClash);
                 } else if (!entry.isDirectory() && name.endsWith(CLASS_SUFFIX) && !name.startsWith(JAR_METADATA_PREFIX)) {
-                    indexClass(readEntry(zip), name, source, sink, origins, kinds, interfaces, shadowed);
+                    indexClass(readEntry(zip), name, source, sink, origins, kinds, interfaces, shadowed,
+                            tolerateArtifactClash);
                 }
                 zip.closeEntry();
                 entry = zip.getNextEntry();
@@ -849,7 +950,8 @@ public final class HostClassIndex {
             Map<String, String> origins,
             Map<String, SourceKind> kinds,
             Map<String, Set<String>> interfaces,
-            List<Shadowed> shadowed) {
+            List<Shadowed> shadowed,
+            boolean tolerateArtifactClash) {
         ClassReader reader;
         try {
             reader = new ClassReader(bytes);
@@ -868,7 +970,9 @@ public final class HostClassIndex {
         if (previous != null && !previous.equals(facts)) {
             SourceKind existingKind = kinds.get(className);
             boolean libraryOnlyPair = existingKind == SourceKind.LIBRARY && source.kind() == SourceKind.LIBRARY;
-            if (!libraryOnlyPair) {
+            boolean artifactOnlyPair = tolerateArtifactClash
+                    && existingKind == SourceKind.ARTIFACT && source.kind() == SourceKind.ARTIFACT;
+            if (!libraryOnlyPair && !artifactOnlyPair) {
                 // 宿主与任何源重名、或两份制品重名且事实不同：classpath 语义解释不了，必须人看。
                 throw new ConflictingClassException(className, origins.get(className), source.label());
             }

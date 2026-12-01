@@ -12,6 +12,7 @@ import net.minecraft.class_2378;
 import net.minecraft.class_2960;
 import net.minecraft.class_5321;
 import net.minecraft.class_6880;
+import net.minecraft.class_7923;
 
 /**
  * 一个注册项的活句柄（对标 Forge 1.20.1 的 {@code net.minecraftforge.registries.RegistryObject}，
@@ -30,10 +31,6 @@ import net.minecraft.class_6880;
  *
  * <p><b>未实现</b>（按「宁可不声明也不编假值」的口径，显式抛出并说明缺的那一块）：
  * <ol>
- *   <li>{@link #getHolder()}：上游返回注册表给那条记录的 {@code Holder<T>}。我们只把值落进原版注册表、
- *       没有保存 Holder，且 {@code RegistryBridge} 目前不提供「按句柄/按键取 Holder」的入口（那是本文件之外的改动）。
- *       拿 {@code Holder.direct(value)} 顶替是**另一个对象**：模组对 {@code Holder.Reference} 的判等、
- *       {@code unwrap()} 的分支都会走错，属于「静默错」，比链接失败更贵，所以不顶替。</li>
  *   <li>{@link #getKey()} 在**由 {@code DeferredRegister} 登记**的句柄上：句柄里带着命名空间、路径与桥句柄，
  *       但没有目标注册表的名字，算不出 {@code ResourceKey}（上游的 key 是
  *       {@code ResourceKey.create(registryName, name)}）。需要 {@code RegistryBridge} 按句柄吐出注册表名，
@@ -288,22 +285,23 @@ public final class RegistryObject<T> implements Supplier<T> {
     }
 
     /**
-     * 上游:455 的 {@code Optional<Holder<T>>}——**未实现**。
+     * 上游:455 的 {@code Optional<Holder<T>>}——按上游那条路现算：
+     * {@code BuiltInRegistries.REGISTRY.get(registryName).getHolder(key)}。
      *
-     * <p>我们只把值落进原版注册表，没有保存那条记录对应的 {@code Holder<T>}；{@code RegistryBridge}
-     * 也不提供「按句柄/按键取 Holder」的入口。用 {@code Holder.direct(value)} 顶替会造出一个与注册表里
-     * 那条记录不同的 Holder（模组按 {@code Holder.Reference} 判等、按 {@code unwrap()} 分支时走错），
-     * 属于静默错，所以这里显式抛。缺席时给空的 {@code Optional}——那是上游对缺席的取值，不是编的。
+     * <p>不缓存 {@code Holder}（上游在 {@code updateReference} 时缓存；我们的事件总线还没接进启动路径，
+     * 缓存会让「注册表后来变了」这件事看不见）。注册表或该键不在时返回 {@link Optional#empty()}——
+     * 那是上游对缺席的取值，不是编的。它<b>不</b>用 {@code Holder.direct(value)} 顶替：那会造出一个与注册表里
+     * 那条记录不同的 Holder（模组按 {@code Holder.Reference} 判等、按 {@code unwrap()} 分支时走错）。
      *
-     * @throws UnsupportedOperationException 项已落地时（我们给不出它的 Holder）
+     * @throws UnsupportedOperationException 这个句柄由 {@code DeferredRegister} 登记，不带目标注册表名
      */
+    @SuppressWarnings("unchecked")
     public Optional<class_6880<T>> getHolder() {
-        if (isPresent()) {
-            throw new UnsupportedOperationException(
-                    "未实现：RegistryObject.getHolder() 需要注册表记录对应的 Holder<T>，我们只保存了值；"
-                            + "补这一路要给 RegistryBridge 加「按句柄/按键取 Holder」的入口（本文件之外的改动）");
+        Object vanilla = class_7923.field_41167.method_10223(new class_2960(registryId()));
+        if (!(vanilla instanceof class_2378<?> registry)) {
+            return Optional.empty();
         }
-        return Optional.empty();
+        return ((class_2378<T>) registry).method_40264(getKey()).map(reference -> (class_6880<T>) reference);
     }
 
     /**

@@ -844,6 +844,11 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
             }
             return defineClass(name, bytes, 0, bytes.length);
         }
+        // 诊断行（只印不改行为）：缺类时把「谁在要它、那个类是谁定义的」打出来。
+        // 这条的存在理由很具体：一次真实启动里 Forge 模组引用 mojmap 名而宿主是 intermediary 空间，
+        // 报出来的只有一句 NoClassDefFoundError——分不清「投影没跑」与「投影跑了但没换掉」。
+        // 判据是「请求方由哪个加载器定义」：ModClassLoader ⇒ 投影该跑而过；HostClassLoader/父层 ⇒ 投影根本没跑。
+        System.out.println("class-absent name=" + internal + " requester=" + requesterOf());
         throw new ClassNotFoundException(CLASS_ABSENT + ": " + name + " 取不到字节；逐条查过："
                 + absenceReport(internal)
                 + (startsWith(internal, EXCLUSIVE_PREFIXES)
@@ -879,6 +884,25 @@ public final class HostClassLoader extends URLClassLoader implements ClassDefine
             append(text, "父加载器[" + parent.getName() + "]", found == null ? "没有" : "有 " + found);
         }
         return text.toString();
+    }
+
+    /**
+     * 缺类时的请求方：第一个不属于本加载器的栈帧，附上「那个类实际由哪个加载器定义」。
+     *
+     * <p>只用于诊断，不进任何判决。取不到时给 {@code <unknown>}，而不是编一个名字。
+     */
+    private static String requesterOf() {
+        return java.lang.StackWalker.getInstance().walk(frames -> frames
+                .filter(frame -> !frame.getClassName().startsWith("dev.unimute.host.HostClassLoader"))
+                .findFirst()
+                .map(frame -> {
+                    String cls = frame.getClassName();
+                    Class<?> owner = frame.getDeclaringClass();
+                    ClassLoader definedBy = owner == null ? null : owner.getClassLoader();
+                    return cls + " definedBy="
+                            + (definedBy == null ? "<bootstrap>" : definedBy.getClass().getSimpleName());
+                })
+                .orElse("<unknown>"));
     }
 
     private static void probe(StringBuilder text, String source, boolean present) {

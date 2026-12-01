@@ -454,6 +454,13 @@ public final class LoaderMain {
         for (String note : pipeline.dependencyNotes()) {
             out.println("dependencies " + note);
         }
+        // 条款登记表取不到时的缺口：拒绝记录照旧构造，但「引用条款」那一栏无法核对。
+        // 正常时这一行是 0——0 也要打，「没有缺口」与「这条路没接上」在别的日志里长得一模一样。
+        List<String> clauseGaps = dev.unimute.contract.ClauseRegistry.unavailableGaps();
+        out.println("clause-registry unavailable-gaps=" + clauseGaps.size());
+        for (String gap : clauseGaps) {
+            out.println("clause-registry gap " + gap);
+        }
         // 逐件判决先行：组模式下每件制品都要有一行，被拒的那件只记它自己。
         // 此前聚合处遇到第一件拒绝就整批结束，45 件语料那次只有 1 件有判决行、44 件连转换都没做——
         // 没有逐件判决就没有通过率。

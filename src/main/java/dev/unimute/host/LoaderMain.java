@@ -1561,9 +1561,11 @@ public final class LoaderMain {
     private static void reportIndexProvenance(
             ResolvedLibraries libraries, List<Path> kept, int indexed, Consumer<String> log) {
         log.accept("host-index coverage=HOST_COMPLETE libs=" + kept.size()
-                + (libraries.expected().isPresent() ? " declared=" + libraries.expected().getAsInt() : "")
                 + " source=" + (kept.isEmpty() ? "client-jar" : "client-jar+libraries")
-                + " provenance=none indexed=" + indexed);
+                + " provenance=none indexed=" + indexed
+                + (libraries.expected().isPresent()
+                        ? " declared=" + libraries.expected().getAsInt()
+                        : " declared=?"));
     }
 
     /**
